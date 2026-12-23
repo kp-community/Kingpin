@@ -46,8 +46,8 @@ static void Mod_DiscardRefused (void);
 static model_t	**mod_blocks;
 static int		mod_numknown;		// slots in use (some may be empty)
 
-// the inline * models of the current map are kept separate, in blocks added as a map needs them and kept until shutdown
-// like the table's
+// the inline * models of the current map are kept separate, in blocks as many as the map needs: a block the map uses is
+// not moved, so a model_t pointer the client holds stays valid while the map is loaded
 static model_t	**mod_inline;
 static int		mod_inlineroom;		// the inline models the blocks hold
 
@@ -102,11 +102,17 @@ static model_t *Mod_Inline (int num)
 	return &mod_inline[num / MOD_BLOCK_MODELS][num % MOD_BLOCK_MODELS];
 }
 
-// room for count inline models; false when there is no memory for it
+// room for count inline models, and no more blocks than that (the models past a map's count are not reached: "*N" is
+// checked against the map's); false when there is no memory for it
 static qboolean Mod_InlineRoom (int count)
 {
 	model_t	**blocks, *block;
 
+	while (mod_inlineroom - MOD_BLOCK_MODELS >= count)
+	{
+		mod_inlineroom -= MOD_BLOCK_MODELS;
+		free (mod_inline[mod_inlineroom / MOD_BLOCK_MODELS]);
+	}
 	while (mod_inlineroom < count)
 	{
 		blocks = realloc (mod_inline, (mod_inlineroom / MOD_BLOCK_MODELS + 1) * sizeof(*mod_inline));
@@ -481,12 +487,6 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 ===============================================================================
 */
 
-// the records of a lump of the map
-static int Mod_Count (const rbsp_t *map, int lump)
-{
-	return map->info.lumps[lump].count;
-}
-
 // the map refused with the decoder's reason (an ERR_DROP leaves the load: ri.Sys_Error does not return)
 static _Noreturn void Mod_Refuse (const rbsp_t *map)
 {
@@ -579,7 +579,7 @@ Mod_BuildVertexes
 static void Mod_BuildVertexes (const rbsp_t *map)
 {
 	mvertex_t	*out;
-	int			i, count = Mod_Count (map, LUMP_VERTEXES);
+	int			i, count = RBSP_Count (map, LUMP_VERTEXES);
 
 	out = Mod_Alloc (count * sizeof(*out));
 	loadmodel->vertexes = out;
@@ -617,7 +617,7 @@ static void Mod_BuildSubmodels (const rbsp_t *map)
 {
 	dmodel_t	in;
 	mmodel_t	*out;
-	int			i, j, count = Mod_Count (map, LUMP_MODELS);
+	int			i, j, count = RBSP_Count (map, LUMP_MODELS);
 
 	out = Mod_Alloc (count * sizeof(*out));
 	loadmodel->submodels = out;
@@ -647,7 +647,7 @@ static void Mod_BuildEdges (rbsp_t *map)
 {
 	bspedge_t	in;
 	medge_t		*out;
-	int			i, count = Mod_Count (map, LUMP_EDGES);
+	int			i, count = RBSP_Count (map, LUMP_EDGES);
 
 	out = Mod_Alloc ((count + 1) * sizeof(*out));
 	loadmodel->edges = out;
@@ -737,7 +737,7 @@ static void Mod_BuildTexinfo (rbsp_t *map)
 {
 	texinfo_t	src;
 	mtexinfo_t	*dst, *frame;
-	int			texNum, count = Mod_Count (map, LUMP_TEXINFO);
+	int			texNum, count = RBSP_Count (map, LUMP_TEXINFO);
 	char		texName[sizeof(src.texture) + 1];
 
 	dst = Mod_Alloc (count*sizeof(*dst));
@@ -780,7 +780,7 @@ static void Mod_TexinfoImages (rbsp_t *map)
 
 	for (texNum = 0, dst = loadmodel->texinfo; texNum < loadmodel->numtexinfo; texNum++, dst++)
 	{
-		RBSP_Texinfo (map, texNum, &src);
+		RBSP_Texinfo (map, texNum, &src);		// checked by Mod_BuildTexinfo
 		Mod_TexName (&src, texName);
 		Com_sprintf (imageName, sizeof(imageName), "textures/%s.tga", texName);
 
@@ -1000,7 +1000,7 @@ static void Mod_BuildFaces (rbsp_t *map)
 {
 	bspface_t	src;
 	msurface_t	*dst;
-	int			count = Mod_Count (map, LUMP_FACES), faceNum;
+	int			count = RBSP_Count (map, LUMP_FACES), faceNum;
 	int			styleNum, axis;
 
 	// with a map overlay the array has room for its surfaces after the faces
@@ -1065,6 +1065,7 @@ static void Mod_LoadFaces (rbsp_t *map, int skyverts)
 	int			faceNum;
 
 	Mod_BuildFaces (map);
+	GL_WarpFree ();
 
 	currentmodel = loadmodel;
 	GL_BeginBuildingLightmaps (loadmodel);
@@ -1156,13 +1157,13 @@ static int Mod_FaceClaimedTwice (const mnode_t *nodes, int count)
 =================
 Mod_BuildNodes
 
-The nodes, their children checked (Mod_TreeDepth); the walks' stack for a tree of depth nodes; every node's and leaf's
-parent
+The nodes, their children checked (Mod_TreeDepth); the walks' stack for a tree of depth nodes; the parent of every node
+and leaf of the world's tree (the nodes of other trees keep the hunk's zero: no parent)
 =================
 */
 static void Mod_BuildNodes (rbsp_t *map, int depth)
 {
-	int			i, j, count = Mod_Count (map, LUMP_NODES);
+	int			i, j, count = RBSP_Count (map, LUMP_NODES);
 	bspnode_t	in;
 	mnode_t 	*out;
 
@@ -1212,7 +1213,7 @@ static void Mod_BuildLeafs (rbsp_t *map)
 {
 	bspleaf_t	src;
 	mleaf_t		*dst;
-	int			leafNum, axis, count = Mod_Count (map, LUMP_LEAFS);
+	int			leafNum, axis, count = RBSP_Count (map, LUMP_LEAFS);
 
 	dst = Mod_Alloc (count*sizeof(*dst));
 
@@ -1243,7 +1244,7 @@ Mod_BuildMarksurfaces
 */
 static void Mod_BuildMarksurfaces (rbsp_t *map)
 {
-	int			i, j, count = Mod_Count (map, LUMP_LEAFFACES);
+	int			i, j, count = RBSP_Count (map, LUMP_LEAFFACES);
 	msurface_t	**out;
 
 	out = Mod_Alloc ( count*sizeof(*out));
@@ -1266,7 +1267,7 @@ Mod_BuildSurfedges
 */
 static void Mod_BuildSurfedges (rbsp_t *map)
 {
-	int		i, *out, count = Mod_Count (map, LUMP_SURFEDGES);
+	int		i, *out, count = RBSP_Count (map, LUMP_SURFEDGES);
 
 	out = Mod_Alloc ( count*sizeof(*out));
 
@@ -1289,7 +1290,7 @@ static void Mod_BuildPlanes (const rbsp_t *map)
 	int			i, j;
 	cplane_t	*out;
 	dplane_t 	in;
-	int			count = Mod_Count (map, LUMP_PLANES);
+	int			count = RBSP_Count (map, LUMP_PLANES);
 	int			bits;
 
 	out = Mod_Alloc ( count*2*sizeof(*out));
@@ -1325,7 +1326,7 @@ static int Mod_TreeDepth (rbsp_t *map)
 {
 	int		*parent, depth;
 
-	parent = malloc (Mod_Count (map, LUMP_NODES) * sizeof(*parent));
+	parent = malloc (RBSP_Count (map, LUMP_NODES) * sizeof(*parent));
 	if (!parent)
 		Mod_NoMemory ();
 	depth = RBSP_TreeDepth (map, parent);
@@ -1341,32 +1342,35 @@ Mod_FaceBytes
 
 The hunk bytes of the faces' polygons: GL_BuildPolygonFromSurface's for a face that is not warped, the pieces
 GL_SubdivideSurface cuts a warped face into, and the sky's clip scratch for the most vertexes of a sky polygon (into
-*skyverts; -1 without a sky face). A face the faces' checks refuse counts for nothing.
+*skyverts; -1 without a sky face), a warped one's pieces included. A face the faces' checks refuse counts for nothing;
+the count stops once the map's memory passes INT_MAX bytes (the map is refused).
 =================
 */
 static long long Mod_FaceBytes (const rbsp_t *map, int *skyverts)
 {
 	long long	bytes = 0;
 	vec3_t		*points;
-	int			faceNum, numedges, flags;
+	int			faceNum, numedges, flags, largest;
 
 	*skyverts = -1;
-	for (faceNum = 0; faceNum < Mod_Count (map, LUMP_FACES); faceNum++)
+	GL_WarpFree ();			// what a refused load left
+	for (faceNum = 0; faceNum < RBSP_Count (map, LUMP_FACES) && bytes <= INT_MAX; faceNum++)
 	{
 		numedges = RBSP_FaceShape (map, faceNum, &flags);
 		if (numedges < 0)
 			continue;
-		if ((flags & SURF_SKY) && *skyverts < numedges + ((flags & SURF_WARP) ? WARP_LEVELS + 1 : 0))
-			*skyverts = numedges + ((flags & SURF_WARP) ? WARP_LEVELS + 1 : 0);
-		if (!(flags & SURF_WARP))
+		if (flags & SURF_WARP)
+		{
+			points = GL_WarpPoints (numedges);
+			bytes += GL_WarpBytes (RBSP_FacePoints (map, faceNum, points, numedges), &largest);
+		}
+		else
 		{
 			bytes += HUNK_BYTES ((long long)sizeof(glpoly_t) + (numedges - 4LL) * VERTEXSIZE * (long long)sizeof(float));
-			continue;
+			largest = numedges;
 		}
-		points = GL_WarpPoints (numedges);
-		if (!points)
-			Mod_NoMemory ();
-		bytes += GL_WarpBytes (RBSP_FacePoints (map, faceNum, points, numedges));
+		if ((flags & SURF_SKY) && largest > *skyverts)
+			*skyverts = largest;
 	}
 	if (*skyverts >= 0)
 		bytes += HUNK_BYTES (sizeof(mskyclip_t)) + HUNK_BYTES (GL_SkyClipBytes (*skyverts));
@@ -1383,22 +1387,22 @@ allocation in whole cache lines, summed in 64 bits
 */
 static long long Mod_MapBytes (const rbsp_t *map, int depth, int *skyverts)
 {
-	int			numtexinfo = Mod_Count (map, LUMP_TEXINFO);
+	int			numtexinfo = RBSP_Count (map, LUMP_TEXINFO);
 	long long	rowbytes = ((map->numclusters + 31LL) >> 5) * 4, bytes;
 
-	bytes = HUNK_BYTES ((long long)Mod_Count (map, LUMP_VERTEXES) * sizeof(mvertex_t))
-		+ HUNK_BYTES ((Mod_Count (map, LUMP_EDGES) + 1LL) * sizeof(medge_t))
-		+ HUNK_BYTES ((long long)Mod_Count (map, LUMP_SURFEDGES) * sizeof(int))
+	bytes = HUNK_BYTES ((long long)RBSP_Count (map, LUMP_VERTEXES) * sizeof(mvertex_t))
+		+ HUNK_BYTES ((RBSP_Count (map, LUMP_EDGES) + 1LL) * sizeof(medge_t))
+		+ HUNK_BYTES ((long long)RBSP_Count (map, LUMP_SURFEDGES) * sizeof(int))
 		+ HUNK_BYTES (2LL * map->info.lumps[LUMP_LIGHTING].filelen)
-		+ HUNK_BYTES (2LL * Mod_Count (map, LUMP_PLANES) * sizeof(cplane_t))
+		+ HUNK_BYTES (2LL * RBSP_Count (map, LUMP_PLANES) * sizeof(cplane_t))
 		+ HUNK_BYTES ((long long)numtexinfo * sizeof(mtexinfo_t)) + numtexinfo * HUNK_BYTES (sizeof(rm_wmat_t))
-		+ HUNK_BYTES ((long long)Mod_Count (map, LUMP_FACES) * sizeof(msurface_t))
-		+ HUNK_BYTES ((long long)Mod_Count (map, LUMP_LEAFFACES) * sizeof(msurface_t *))
+		+ HUNK_BYTES ((long long)RBSP_Count (map, LUMP_FACES) * sizeof(msurface_t))
+		+ HUNK_BYTES ((long long)RBSP_Count (map, LUMP_LEAFFACES) * sizeof(msurface_t *))
 		+ (map->vis ? HUNK_BYTES (map->info.lumps[LUMP_VISIBILITY].filelen) + 3 * HUNK_BYTES (rowbytes) : 0)
-		+ HUNK_BYTES ((long long)Mod_Count (map, LUMP_LEAFS) * sizeof(mleaf_t))
-		+ HUNK_BYTES ((long long)Mod_Count (map, LUMP_NODES) * sizeof(mnode_t))
+		+ HUNK_BYTES ((long long)RBSP_Count (map, LUMP_LEAFS) * sizeof(mleaf_t))
+		+ HUNK_BYTES ((long long)RBSP_Count (map, LUMP_NODES) * sizeof(mnode_t))
 		+ HUNK_BYTES ((depth + 1LL) * sizeof(mwalk_t))				// the walks' stack
-		+ HUNK_BYTES ((long long)Mod_Count (map, LUMP_MODELS) * sizeof(mmodel_t));
+		+ HUNK_BYTES ((long long)RBSP_Count (map, LUMP_MODELS) * sizeof(mmodel_t));
 	return bytes + Mod_FaceBytes (map, skyverts);
 }
 
@@ -1440,51 +1444,16 @@ static void Mod_LogBspx (const rbsp_t *map)
 
 /*
 =================
-Mod_LoadBrushModel
+Mod_BuildInline
 
-A map, IBSP or QBSP: its file checked whole (RBSP_Open, gl_bsp.c), its memory reserved from its counts, then each lump
-built after the ones it refers to
+Each submodel becomes an inline model sharing the world's data (the first is the world itself)
 =================
 */
-static void Mod_LoadBrushModel (model_t *mod, void *buffer)
+static void Mod_BuildInline (model_t *mod)
 {
-	rbsp_t		map;
 	mmodel_t	*submodel;
-	long long	bytes;
-	int			subNum, depth, skyverts;
+	int			subNum;
 
-	loadmodel->type = mod_brush;
-	if (loadmodel != Mod_Slot (0))
-		ri.Sys_Error (ERR_DROP, "Loaded a brush model after the world");
-	if (!RBSP_Open (&map, buffer, modfilelen, mod->name))
-		Mod_Refuse (&map);
-	Mod_LogBspx (&map);
-
-	// the map overlay (maps/NAME.overlay.glb), checked against this file
-	OVL_Begin (mod, (const byte *)buffer, modfilelen, &map.info);
-
-	depth = Mod_TreeDepth (&map);
-	bytes = Mod_MapBytes (&map, depth, &skyverts);
-	loadmodel->extradata = bytes <= INT_MAX ? Hunk_TryBegin ((int)bytes) : NULL;
-	if (!loadmodel->extradata || !Mod_InlineRoom (Mod_Count (&map, LUMP_MODELS)))
-		Mod_NoMemory ();
-
-	Mod_BuildVertexes (&map);
-	Mod_BuildEdges (&map);
-	Mod_BuildSurfedges (&map);
-	Mod_BuildLighting (&map);
-	Mod_BuildPlanes (&map);
-	Mod_BuildTexinfo (&map);
-	Mod_TexinfoImages (&map);
-	Mod_LoadFaces (&map, skyverts);
-	Mod_BuildMarksurfaces (&map);
-	Mod_BuildVisibility (&map);
-	Mod_BuildLeafs (&map);
-	Mod_BuildNodes (&map, depth);
-	Mod_BuildSubmodels (&map);
-	mod->numframes = 2;		// regular and alternate animation
-
-	// each submodel becomes an inline model sharing the world's data
 	for (subNum = 0; subNum < mod->numsubmodels; subNum++)
 	{
 		model_t	*inlineModel;
@@ -1511,6 +1480,53 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 
 		inlineModel->numleafs = submodel->visleafs;
 	}
+}
+
+/*
+=================
+Mod_LoadBrushModel
+
+A map, IBSP or QBSP: its file checked whole (RBSP_Open, gl_bsp.c), its memory reserved from its counts, then each lump
+built after the ones it refers to
+=================
+*/
+static void Mod_LoadBrushModel (model_t *mod, void *buffer)
+{
+	rbsp_t		map;
+	long long	bytes;
+	int			depth, skyverts;
+
+	loadmodel->type = mod_brush;
+	if (loadmodel != Mod_Slot (0))
+		ri.Sys_Error (ERR_DROP, "Loaded a brush model after the world");
+	if (!RBSP_Open (&map, buffer, modfilelen, mod->name))
+		Mod_Refuse (&map);
+	Mod_LogBspx (&map);
+
+	// the map overlay (maps/NAME.overlay.glb), checked against this file
+	OVL_Begin (mod, (const byte *)buffer, modfilelen, &map.info);
+
+	depth = Mod_TreeDepth (&map);
+	bytes = Mod_MapBytes (&map, depth, &skyverts);
+	loadmodel->extradata = bytes <= INT_MAX ? Hunk_TryBegin ((int)bytes) : NULL;
+	if (!loadmodel->extradata || !Mod_InlineRoom (RBSP_Count (&map, LUMP_MODELS)))
+		Mod_NoMemory ();
+
+	Mod_BuildVertexes (&map);
+	Mod_BuildEdges (&map);
+	Mod_BuildSurfedges (&map);
+	Mod_BuildLighting (&map);
+	Mod_BuildPlanes (&map);
+	Mod_BuildTexinfo (&map);
+	Mod_TexinfoImages (&map);
+	Mod_LoadFaces (&map, skyverts);
+	Mod_BuildMarksurfaces (&map);
+	Mod_BuildVisibility (&map);
+	Mod_BuildLeafs (&map);
+	Mod_BuildNodes (&map, depth);
+	Mod_BuildSubmodels (&map);
+	mod->numframes = 2;		// regular and alternate animation
+	Mod_BuildInline (mod);
 
 	OVL_Finish (mod);			// the overlay surfaces' leaves
 	LP_LoadMapFile (mod);		// the map's light paint

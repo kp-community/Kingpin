@@ -87,7 +87,6 @@ typedef struct
 // a map author's flag on a translucent face: it keeps the lightmap the map was compiled with (no neutral fill)
 #define SURF_BAKED_LIGHT	0x10000
 
-// !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct
 {
 	int				v[2];
@@ -363,14 +362,15 @@ typedef struct mskyclip_s
 long long	GL_SkyClipBytes (int maxverts);		// the hunk bytes of the scratch for polygons of maxverts vertexes
 void		GL_SkyClipSet (mskyclip_t *clip, int maxverts, byte *mem);	// the scratch laid out in mem
 
-// A warped face is cut by GL_SubdivideSurface (gl_warp.c) in at most WARP_LEVELS levels, into pieces whose polygons have
-// at most numedges + WARP_LEVELS + 1 vertexes (with the centre and the closing copy). GL_WarpPoints gives room for a
-// face's vertexes in the order of its edges, and for its cuts (NULL: no memory); GL_WarpBytes, the hunk bytes the pieces
-// of the numverts vertexes put there take (0 for a face that is refused when it is built: numverts below 0, a vertex out
-// of range), and gives the room back.
+// A warped face is cut by GL_SubdivideSurface (gl_warp.c) in at most WARP_LEVELS levels, on buffers sized from the
+// counts of each cut. GL_WarpPoints gives room for a face's vertexes in the order of its edges (no memory refuses the
+// map); GL_WarpBytes, the hunk bytes the pieces of the numverts vertexes put there take, and the most vertexes of a
+// piece's polygon (with its centre and the closing copy) into *largest (0 and 0 for a face that is refused when it is
+// built: numverts below 0, a vertex out of range); GL_WarpFree gives the buffers back.
 #define	WARP_LEVELS	40
 vec3_t		*GL_WarpPoints (int numedges);
-long long	GL_WarpBytes (int numverts);
+long long	GL_WarpBytes (int numverts, int *largest);
+void		GL_WarpFree (void);
 
 void	Mod_FreeAll (void);
 void	Mod_Shutdown (void);

@@ -60,9 +60,9 @@ void *Hunk_Begin (int maxsize)
 void *Hunk_TryBegin (int maxsize)
 {
 	cursize = 0;
-	hunkmaxsize = maxsize;
 	hunktry = true;
 	membase = VirtualAlloc (NULL, maxsize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	hunkmaxsize = membase ? maxsize : 0;		// none: an allocation after a failed begin is NULL too
 	return membase;
 }
 
@@ -73,11 +73,16 @@ void *Hunk_Alloc (int size)
 	// round to cacheline
 	size = (size+31)&~31;
 
-	if (hunktry && (size < 0 || size > hunkmaxsize - cursize))
-		return NULL;		// past a map's reservation: the map is refused
+	if (hunktry)
+	{
+		if (size < 0 || size > hunkmaxsize - cursize)
+			return NULL;		// past a map's reservation: the map is refused
+		cursize += size;
+		return membase + cursize - size;
+	}
 
 #ifdef VIRTUAL_ALLOC
-	// commit pages as needed (a hunk of Hunk_TryBegin's is committed already)
+	// commit pages as needed
 	buf = cursize + size ? VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE) : membase;	// nothing to commit for an empty first block
 	if (!buf)
 	{

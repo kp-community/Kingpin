@@ -57,7 +57,7 @@ void *Hunk_TryBegin (int maxsize)
 	void	*p;
 
 	cursize = 0;
-	hunkmaxsize = maxsize;
+	hunkmaxsize = 0;		// until the reservation is made: an allocation after a failed begin is NULL too
 	hunktry = true;
 	membase = NULL;
 	if (numhunkmaps == maxhunkmaps)
@@ -73,6 +73,7 @@ void *Hunk_TryBegin (int maxsize)
 	if (p == MAP_FAILED)
 		return NULL;
 	membase = p;
+	hunkmaxsize = maxsize;
 	hunkmaps[numhunkmaps].base = membase;
 	hunkmaps[numhunkmaps].size = (size_t)maxsize;
 	numhunkmaps++;

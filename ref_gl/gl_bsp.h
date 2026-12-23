@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
 // gl_bsp.h: the renderer's map decoder (gl_bsp.c). The bytes of a map file, IBSP or QBSP, and its header's facts in;
 // its records out as plain values in native byte order, each checked against the counts of the lumps it numbers. It
 // allocates nothing and prints nothing: a function that finds a record not sound returns false (or -1) with the
-// refusal, which names the file, in the map's error. Needs bsplump.h first.
+// refusal, which names the file where today's message does, in the map's error. Needs bsplump.h first.
 #ifndef GL_BSP_H
 #define GL_BSP_H
 
@@ -43,6 +43,9 @@ qboolean	RBSP_Open (rbsp_t *map, const void *data, int length, const char *name)
 // with no parent down to a leaf, or -1.
 int			RBSP_TreeDepth (rbsp_t *map, int *parent);
 
+// the records of a lump (its count of whole records)
+int			RBSP_Count (const rbsp_t *map, int lump);
+
 // Record i of a lump (0 <= i < its count), checked against the counts of the lumps it numbers.
 void		RBSP_Vertex (const rbsp_t *map, int i, vec3_t out);
 qboolean	RBSP_Edge (rbsp_t *map, int i, bspedge_t *out);
@@ -59,7 +62,7 @@ void		RBSP_Model (const rbsp_t *map, int i, dmodel_t *out);
 const byte	*RBSP_Bytes (const rbsp_t *map, int lump, int *length);
 
 // Before the faces are checked, for sizing what they will take: a face's edge count and its texinfo's flags (-1: its
-// texinfo is not in the texinfo lump, or its edge count is below 0), and its vertexes in its edges' order, an edge 0 or
+// texinfo or its edges are not in their lumps), and its vertexes in its edges' order, an edge 0 or
 // one used backwards giving its second vertex (the count, or -1 for a face whose edges or vertexes are not in their
 // lumps, or that has more than max).
 int			RBSP_FaceShape (const rbsp_t *map, int i, int *flags);

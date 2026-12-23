@@ -21,10 +21,10 @@ See the GNU General Public License for more details.
 #include "../qcommon/bsplump.h"
 #include "gl_bsp.h"
 
-static qboolean Refuse (rbsp_t *map, const char *fmt, ...) KP_PRINTF (2, 3);
+static qboolean RBSP_Refuse (rbsp_t *map, const char *fmt, ...) KP_PRINTF (2, 3);
 
 // the refusal's text into the map's error; false
-static qboolean Refuse (rbsp_t *map, const char *fmt, ...)
+static qboolean RBSP_Refuse (rbsp_t *map, const char *fmt, ...)
 {
 	va_list	ap;
 
@@ -34,13 +34,13 @@ static qboolean Refuse (rbsp_t *map, const char *fmt, ...)
 	return false;
 }
 
-static int Count (const rbsp_t *map, int lump)
+int RBSP_Count (const rbsp_t *map, int lump)
 {
 	return map->info.lumps[lump].count;
 }
 
 // the first byte of record i of a lump (inside the file: RBSP_Open checked it)
-static const byte *Item (const rbsp_t *map, int lump, int i)
+static const byte *RBSP_Item (const rbsp_t *map, int lump, int i)
 {
 	const bsplump_t	*l = &map->info.lumps[lump];
 
@@ -56,7 +56,7 @@ The whole file
 */
 
 // the visibility lump: its cluster count, and the two rows of every cluster inside it
-static qboolean OpenVisibility (rbsp_t *map)
+static qboolean RBSP_OpenVisibility (rbsp_t *map)
 {
 	const bsplump_t	*l = &map->info.lumps[LUMP_VISIBILITY];
 	const byte		*vis = map->data + l->fileofs;
@@ -65,15 +65,15 @@ static qboolean OpenVisibility (rbsp_t *map)
 	if (!l->filelen)
 		return true;
 	if (l->filelen < (int)sizeof(int))
-		return Refuse (map, "MOD_LoadBmodel: funny visibility lump in %s", map->name);
+		return RBSP_Refuse (map, "MOD_LoadBmodel: funny visibility lump in %s", map->name);
 	numclusters = BSP_Int (vis);
 	if (numclusters < 0 || numclusters > (l->filelen - (int)sizeof(int)) / (int)sizeof(((dvis_t *)0)->bitofs[0]))
-		return Refuse (map, "MOD_LoadBmodel: bad cluster count %i in %s", numclusters, map->name);
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad cluster count %i in %s", numclusters, map->name);
 	for (i = 0; i < 2 * numclusters; i++)
 	{
 		offset = BSP_Int (vis + sizeof(int) + i * sizeof(int));
 		if (offset < 0 || offset >= l->filelen)
-			return Refuse (map, "MOD_LoadBmodel: bad visibility offset %i in %s", offset, map->name);
+			return RBSP_Refuse (map, "MOD_LoadBmodel: bad visibility offset %i in %s", offset, map->name);
 	}
 	map->vis = true;
 	map->numclusters = numclusters;
@@ -82,9 +82,9 @@ static qboolean OpenVisibility (rbsp_t *map)
 
 qboolean RBSP_Open (rbsp_t *map, const void *data, int length, const char *name)
 {
-	// the lumps the renderer reads, in the order it builds from them
+	// the lumps the renderer reads, in the order it builds from them, and the areas, whose count bounds a leaf's area
 	static const int	lumps[] = { LUMP_VERTEXES, LUMP_EDGES, LUMP_SURFEDGES, LUMP_LIGHTING, LUMP_PLANES, LUMP_TEXINFO,
-		LUMP_FACES, LUMP_LEAFFACES, LUMP_VISIBILITY, LUMP_LEAFS, LUMP_NODES, LUMP_MODELS };
+		LUMP_FACES, LUMP_LEAFFACES, LUMP_VISIBILITY, LUMP_LEAFS, LUMP_NODES, LUMP_MODELS, LUMP_AREAS };
 	int					i;
 
 	memset (map, 0, sizeof(*map));
@@ -92,25 +92,25 @@ qboolean RBSP_Open (rbsp_t *map, const void *data, int length, const char *name)
 	map->length = length;
 	map->name = name;
 	if (BSP_ReadHeader (data, length, BSP_Layout (data, length), &map->info) == BSP_ERR_SHORT)
-		return Refuse (map, "Mod_LoadBrushModel: %s is shorter than a map's header", name);
+		return RBSP_Refuse (map, "Mod_LoadBrushModel: %s is shorter than a map's header", name);
 	if (map->info.version != BSPVERSION)
-		return Refuse (map, "Mod_LoadBrushModel: %s has wrong version number (%i should be %i)", name, map->info.version,
+		return RBSP_Refuse (map, "Mod_LoadBrushModel: %s has wrong version number (%i should be %i)", name, map->info.version,
 			BSPVERSION);
 
 	for (i = 0; i < (int)(sizeof(lumps) / sizeof(lumps[0])); i++)
 		if (!map->info.lumps[lumps[i]].inside || !map->info.lumps[lumps[i]].whole)
-			return Refuse (map, "MOD_LoadBmodel: funny lump size in %s", name);
-	if (Count (map, LUMP_SURFEDGES) < 1)
-		return Refuse (map, "MOD_LoadBmodel: bad surfedges count in %s: %i", name, Count (map, LUMP_SURFEDGES));
-	if (Count (map, LUMP_PLANES) < 1)
-		return Refuse (map, "MOD_LoadBmodel: no planes in %s", name);
-	if (Count (map, LUMP_LEAFS) < 1)
-		return Refuse (map, "MOD_LoadBmodel: no leafs in %s", name);
-	if (Count (map, LUMP_NODES) < 1)
-		return Refuse (map, "MOD_LoadBmodel: no nodes in %s", name);
-	if (Count (map, LUMP_MODELS) < 1)
-		return Refuse (map, "MOD_LoadBmodel: no models in %s", name);
-	return OpenVisibility (map);
+			return RBSP_Refuse (map, "MOD_LoadBmodel: funny lump size in %s", name);
+	if (RBSP_Count (map, LUMP_SURFEDGES) < 1)
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad surfedges count in %s: %i", name, RBSP_Count (map, LUMP_SURFEDGES));
+	if (RBSP_Count (map, LUMP_PLANES) < 1)
+		return RBSP_Refuse (map, "MOD_LoadBmodel: no planes in %s", name);
+	if (RBSP_Count (map, LUMP_LEAFS) < 1)
+		return RBSP_Refuse (map, "MOD_LoadBmodel: no leafs in %s", name);
+	if (RBSP_Count (map, LUMP_NODES) < 1)
+		return RBSP_Refuse (map, "MOD_LoadBmodel: no nodes in %s", name);
+	if (RBSP_Count (map, LUMP_MODELS) < 1)
+		return RBSP_Refuse (map, "MOD_LoadBmodel: no models in %s", name);
+	return RBSP_OpenVisibility (map);
 }
 
 /*
@@ -127,7 +127,7 @@ stack: it goes down child 0 first, and back up through the parents, where the ch
 parent's child 1 is still to do. With one parent at most for every node, it never meets a cycle: no node on a cycle can
 be reached from a node with no parent.
 */
-static int TreeDepth (const rbsp_t *map, const int *parent, int root, int *visited)
+static int RBSP_WalkDepth (const rbsp_t *map, const int *parent, int root, int *visited)
 {
 	bspnode_t	n;
 	int			node = root, next = 0, path = 1, depth = 1, child;
@@ -161,10 +161,10 @@ static int TreeDepth (const rbsp_t *map, const int *parent, int root, int *visit
 }
 
 // every child inside its lump, and no node the child of two nodes: each node's parent into parent (-1: none)
-static qboolean SetParents (rbsp_t *map, int *parent)
+static qboolean RBSP_SetParents (rbsp_t *map, int *parent)
 {
 	bspnode_t	n;
-	int			i, j, child, count = Count (map, LUMP_NODES);
+	int			i, j, child, count = RBSP_Count (map, LUMP_NODES);
 
 	for (i = 0; i < count; i++)
 		parent[i] = -1;
@@ -175,9 +175,9 @@ static qboolean SetParents (rbsp_t *map, int *parent)
 		{
 			child = n.children[j];
 			if (child >= 0 && (child >= count || parent[child] >= 0))
-				return Refuse (map, "MOD_LoadBmodel: bad child %i of node %i in %s", child, i, map->name);
-			if (child < 0 && -1 - child >= Count (map, LUMP_LEAFS))
-				return Refuse (map, "MOD_LoadBmodel: bad leaf %i of node %i in %s", -1 - child, i, map->name);
+				return RBSP_Refuse (map, "MOD_LoadBmodel: bad child %i of node %i in %s", child, i, map->name);
+			if (child < 0 && -1 - child >= RBSP_Count (map, LUMP_LEAFS))
+				return RBSP_Refuse (map, "MOD_LoadBmodel: bad leaf %i of node %i in %s", -1 - child, i, map->name);
 			if (child >= 0)
 				parent[child] = i;
 		}
@@ -187,9 +187,9 @@ static qboolean SetParents (rbsp_t *map, int *parent)
 
 int RBSP_TreeDepth (rbsp_t *map, int *parent)
 {
-	int		i, count = Count (map, LUMP_NODES), visited = 0, depth = 0, d;
+	int		i, count = RBSP_Count (map, LUMP_NODES), visited = 0, depth = 0, d;
 
-	if (!SetParents (map, parent))
+	if (!RBSP_SetParents (map, parent))
 		return -1;
 
 	// every node is in the tree of a node with no parent: fewer than all of them means a cycle
@@ -197,14 +197,14 @@ int RBSP_TreeDepth (rbsp_t *map, int *parent)
 	{
 		if (parent[i] >= 0)
 			continue;
-		d = TreeDepth (map, parent, i, &visited);
+		d = RBSP_WalkDepth (map, parent, i, &visited);
 		if (d > depth)
 			depth = d;
 	}
 	if (visited < count)
-		Refuse (map, "MOD_LoadBmodel: the nodes of %s are not a tree", map->name);
+		RBSP_Refuse (map, "MOD_LoadBmodel: the nodes of %s are not a tree", map->name);
 	else if (parent[0] >= 0)
-		Refuse (map, "MOD_LoadBmodel: the root node of %s has a parent", map->name);
+		RBSP_Refuse (map, "MOD_LoadBmodel: the root node of %s has a parent", map->name);
 	else
 		return depth;
 	return -1;
@@ -220,7 +220,7 @@ The records
 
 void RBSP_Vertex (const rbsp_t *map, int i, vec3_t out)
 {
-	const byte	*in = Item (map, LUMP_VERTEXES, i);
+	const byte	*in = RBSP_Item (map, LUMP_VERTEXES, i);
 
 	out[0] = BSP_Float (in);
 	out[1] = BSP_Float (in + 4);
@@ -229,25 +229,25 @@ void RBSP_Vertex (const rbsp_t *map, int i, vec3_t out)
 
 qboolean RBSP_Edge (rbsp_t *map, int i, bspedge_t *out)
 {
-	int		numvertexes = Count (map, LUMP_VERTEXES);
+	int		numvertexes = RBSP_Count (map, LUMP_VERTEXES);
 
 	BSP_Edge (&map->info, map->data, i, out);
 	if (out->v[0] < 0 || out->v[0] >= numvertexes || out->v[1] < 0 || out->v[1] >= numvertexes)
-		return Refuse (map, "MOD_LoadBmodel: bad vertex number in edge %i of %s", i, map->name);
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad vertex number in edge %i of %s", i, map->name);
 	return true;
 }
 
 qboolean RBSP_Surfedge (rbsp_t *map, int i, int *edge)
 {
-	*edge = BSP_Int (Item (map, LUMP_SURFEDGES, i));
-	if (*edge <= -Count (map, LUMP_EDGES) || *edge >= Count (map, LUMP_EDGES))
-		return Refuse (map, "MOD_LoadBmodel: bad edge number %i in %s", *edge, map->name);
+	*edge = BSP_Int (RBSP_Item (map, LUMP_SURFEDGES, i));
+	if (*edge <= -RBSP_Count (map, LUMP_EDGES) || *edge >= RBSP_Count (map, LUMP_EDGES))
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad edge number %i in %s", *edge, map->name);
 	return true;
 }
 
 void RBSP_Plane (const rbsp_t *map, int i, dplane_t *out)
 {
-	const byte	*in = Item (map, LUMP_PLANES, i);
+	const byte	*in = RBSP_Item (map, LUMP_PLANES, i);
 	int			j;
 
 	for (j = 0; j < 3; j++)
@@ -258,7 +258,7 @@ void RBSP_Plane (const rbsp_t *map, int i, dplane_t *out)
 
 qboolean RBSP_Texinfo (rbsp_t *map, int i, texinfo_t *out)
 {
-	const byte	*in = Item (map, LUMP_TEXINFO, i);
+	const byte	*in = RBSP_Item (map, LUMP_TEXINFO, i);
 	int			j;
 
 	for (j = 0; j < 8; j++)
@@ -267,28 +267,28 @@ qboolean RBSP_Texinfo (rbsp_t *map, int i, texinfo_t *out)
 	out->value = BSP_Int (in + offsetof (texinfo_t, value));
 	memcpy (out->texture, in + offsetof (texinfo_t, texture), sizeof(out->texture));
 	out->nexttexinfo = BSP_Int (in + offsetof (texinfo_t, nexttexinfo));
-	if (out->nexttexinfo >= Count (map, LUMP_TEXINFO))
-		return Refuse (map, "MOD_LoadBmodel: bad texinfo chain number %i in %s", out->nexttexinfo, map->name);
+	if (out->nexttexinfo >= RBSP_Count (map, LUMP_TEXINFO))
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad texinfo chain number %i in %s", out->nexttexinfo, map->name);
 	return true;
 }
 
 qboolean RBSP_Face (rbsp_t *map, int i, bspface_t *out)
 {
 	BSP_Face (&map->info, map->data, i, out);
-	if (out->numedges < 0 || out->firstedge < 0 || out->firstedge > Count (map, LUMP_SURFEDGES) - out->numedges)
-		return Refuse (map, "MOD_LoadBmodel: bad edges of face %i in %s", i, map->name);
-	if (out->planenum < 0 || out->planenum >= Count (map, LUMP_PLANES))
-		return Refuse (map, "MOD_LoadBmodel: bad plane number %i of face %i in %s", out->planenum, i, map->name);
-	if (out->texinfo < 0 || out->texinfo >= Count (map, LUMP_TEXINFO))
-		return Refuse (map, "MOD_LoadBmodel: bad texinfo number");
+	if (out->numedges < 0 || out->firstedge < 0 || out->firstedge > RBSP_Count (map, LUMP_SURFEDGES) - out->numedges)
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad edges of face %i in %s", i, map->name);
+	if (out->planenum < 0 || out->planenum >= RBSP_Count (map, LUMP_PLANES))
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad plane number %i of face %i in %s", out->planenum, i, map->name);
+	if (out->texinfo < 0 || out->texinfo >= RBSP_Count (map, LUMP_TEXINFO))
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad texinfo number");
 	return true;
 }
 
 qboolean RBSP_LeafFace (rbsp_t *map, int i, int *face)
 {
 	*face = BSP_LeafFace (&map->info, map->data, i);
-	if (*face < 0 || *face >= Count (map, LUMP_FACES))
-		return Refuse (map, "Mod_ParseMarksurfaces: bad surface number");
+	if (*face < 0 || *face >= RBSP_Count (map, LUMP_FACES))
+		return RBSP_Refuse (map, "Mod_ParseMarksurfaces: bad surface number");
 	return true;
 }
 
@@ -296,13 +296,13 @@ qboolean RBSP_Leaf (rbsp_t *map, int i, bspleaf_t *out)
 {
 	BSP_Leaf (&map->info, map->data, i, out);
 	if (out->contents == -1)		// the walks of the tree tell a node from a leaf by this value
-		return Refuse (map, "Mod_LoadLeafs: bad contents of leaf %i in %s", i, map->name);
+		return RBSP_Refuse (map, "Mod_LoadLeafs: bad contents of leaf %i in %s", i, map->name);
 	if (out->cluster < -1 || (map->vis && out->cluster >= map->numclusters))
-		return Refuse (map, "Mod_LoadLeafs: bad cluster number %i in %s", out->cluster, map->name);
-	if (out->area < 0 || out->area >= Count (map, LUMP_AREAS))
-		return Refuse (map, "MOD_LoadBmodel: bad area number %i of leaf %i in %s", out->area, i, map->name);
-	if (out->firstleafface < 0 || out->numleaffaces < 0 || out->firstleafface > Count (map, LUMP_LEAFFACES) - out->numleaffaces)
-		return Refuse (map, "Mod_LoadLeafs: bad firstleafface number %i (%i faces) in %s", out->firstleafface, out->numleaffaces,
+		return RBSP_Refuse (map, "Mod_LoadLeafs: bad cluster number %i in %s", out->cluster, map->name);
+	if (out->area < 0 || out->area >= RBSP_Count (map, LUMP_AREAS))
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad area number %i of leaf %i in %s", out->area, i, map->name);
+	if (out->firstleafface < 0 || out->numleaffaces < 0 || out->firstleafface > RBSP_Count (map, LUMP_LEAFFACES) - out->numleaffaces)
+		return RBSP_Refuse (map, "Mod_LoadLeafs: bad firstleafface number %i (%i faces) in %s", out->firstleafface, out->numleaffaces,
 			map->name);
 	return true;
 }
@@ -310,16 +310,16 @@ qboolean RBSP_Leaf (rbsp_t *map, int i, bspleaf_t *out)
 qboolean RBSP_Node (rbsp_t *map, int i, bspnode_t *out)
 {
 	BSP_Node (&map->info, map->data, i, out);
-	if (out->planenum < 0 || out->planenum >= Count (map, LUMP_PLANES))
-		return Refuse (map, "MOD_LoadBmodel: bad plane number %i of node %i in %s", out->planenum, i, map->name);
-	if (out->firstface < 0 || out->numfaces < 0 || out->firstface > Count (map, LUMP_FACES) - out->numfaces)
-		return Refuse (map, "MOD_LoadBmodel: bad faces of node %i in %s", i, map->name);
+	if (out->planenum < 0 || out->planenum >= RBSP_Count (map, LUMP_PLANES))
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad plane number %i of node %i in %s", out->planenum, i, map->name);
+	if (out->firstface < 0 || out->numfaces < 0 || out->firstface > RBSP_Count (map, LUMP_FACES) - out->numfaces)
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad faces of node %i in %s", i, map->name);
 	return true;
 }
 
 void RBSP_Model (const rbsp_t *map, int i, dmodel_t *out)
 {
-	const byte	*in = Item (map, LUMP_MODELS, i);
+	const byte	*in = RBSP_Item (map, LUMP_MODELS, i);
 	int			j;
 
 	for (j = 0; j < 3; j++)
@@ -352,9 +352,10 @@ int RBSP_FaceShape (const rbsp_t *map, int i, int *flags)
 	bspface_t	f;
 
 	BSP_Face (&map->info, map->data, i, &f);
-	if (f.texinfo < 0 || f.texinfo >= Count (map, LUMP_TEXINFO) || f.numedges < 0)
+	if (f.texinfo < 0 || f.texinfo >= RBSP_Count (map, LUMP_TEXINFO) || f.numedges < 0 || f.firstedge < 0
+		|| f.firstedge > RBSP_Count (map, LUMP_SURFEDGES) - f.numedges)
 		return -1;
-	*flags = BSP_Int (Item (map, LUMP_TEXINFO, f.texinfo) + offsetof (texinfo_t, flags));
+	*flags = BSP_Int (RBSP_Item (map, LUMP_TEXINFO, f.texinfo) + offsetof (texinfo_t, flags));
 	return f.numedges;
 }
 
@@ -362,19 +363,19 @@ int RBSP_FacePoints (const rbsp_t *map, int i, vec3_t *out, int max)
 {
 	bspface_t	f;
 	bspedge_t	e;
-	int			k, edge, v, numedges = Count (map, LUMP_EDGES);
+	int			k, edge, v, numedges = RBSP_Count (map, LUMP_EDGES);
 
 	BSP_Face (&map->info, map->data, i, &f);
-	if (f.numedges < 0 || f.numedges > max || f.firstedge < 0 || f.firstedge > Count (map, LUMP_SURFEDGES) - f.numedges)
+	if (f.numedges < 0 || f.numedges > max || f.firstedge < 0 || f.firstedge > RBSP_Count (map, LUMP_SURFEDGES) - f.numedges)
 		return -1;
 	for (k = 0; k < f.numedges; k++)
 	{
-		edge = BSP_Int (Item (map, LUMP_SURFEDGES, f.firstedge + k));
+		edge = BSP_Int (RBSP_Item (map, LUMP_SURFEDGES, f.firstedge + k));
 		if (edge <= -numedges || edge >= numedges)
 			return -1;
 		BSP_Edge (&map->info, map->data, edge > 0 ? edge : -edge, &e);
 		v = edge > 0 ? e.v[0] : e.v[1];
-		if (v < 0 || v >= Count (map, LUMP_VERTEXES))
+		if (v < 0 || v >= RBSP_Count (map, LUMP_VERTEXES))
 			return -1;
 		RBSP_Vertex (map, v, out[k]);
 	}

@@ -1089,6 +1089,19 @@ def zigzag_points(n: int) -> list[list[float]]:
     return [[10.0 if i % 2 == 0 else 118.0, 8.0 * i, 0.0] for i in range(n)]
 
 
+# a face of a community map: 20 vertexes whose distances to the line y = 384 its first cut is at zigzag (the x
+# extent keeps it from being cut on x first)
+GALLEON_POINTS = [
+    [10.0 + 2 * i, 384.0 + d, 0.0]
+    for i, d in enumerate((-16, 6, -16, -16, 6, 8, 8, -14, 8, 8, -14, 8, 8, -14, 8, 8, -14, -16, -16, 6))
+]
+# 16 vertexes on alternate sides of x = 64, at heights that make the halves of the cut on x zigzag about y = 64
+TWO_AXES_POINTS = [
+    [10.0 if i % 2 == 0 else 118.0, y, 0.0]
+    for i, y in enumerate((10, 90, 10, 10, 10, 10, 118, 10, 90, 40, 90, 10, 40, 90, 90, 10))
+]
+
+
 def huge_warp_map(faces: int) -> bsp.Bsp:
     """base() with a warped square 32000 units across, which GL_SubdivideSurface cuts into 250,000 pieces of 64 units,
     held by `faces` faces"""
@@ -1118,18 +1131,19 @@ def warp_cases() -> Iterator[Case]:
         tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
         bsp.add_polygon(b, ngon_points(n), texinfo=tex)
         yield loads(f"bsp.warp.edges_{n}", "BSP-WARP-01", f"a warped face of {n} edges: no limit", b, was=was)
-    zigzag = base()
-    tex = bsp.add_texinfo(zigzag, "gen/warp", flags=bsp.SURF_WARP)
-    bsp.add_polygon(zigzag, zigzag_points(12), texinfo=tex)
-    yield refuses(
-        "bsp.warp.not_convex",
-        "BSP-WARP-01",
-        "a warped face whose 12 vertexes are on alternate sides of the line it is cut at: a half outgrows a convex one",
-        zigzag,
-        rf"GL_SubdivideSurface: a warped face is not convex in {NAME}",
-        was="accept",
-        why="a damaged face: no compiler writes one, and its pieces would not fit the room a convex face's have",
-    )
+    for name, doc, points in (
+        ("not_convex", "12 vertexes on alternate sides of the line it is cut at first", zigzag_points(12)),
+        ("galleon", "20 vertexes whose first cut gives a half of 23", GALLEON_POINTS),
+        (
+            "two_axes",
+            "16 vertexes whose cuts on x, then on y, each give a half of more than one vertex more",
+            TWO_AXES_POINTS,
+        ),
+    ):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+        bsp.add_polygon(b, points, texinfo=tex)
+        yield loads(f"bsp.warp.{name}", "BSP-WARP-01", f"a warped face that is not convex: {doc}", b)
     for label, centre, ok in (
         ("near", 100.0, True),
         ("beyond_9999", 12000.0, True),
@@ -1178,6 +1192,18 @@ def qbsp_cases() -> Iterator[Case]:
     bsp.fill(many, bsp.LUMP_FACES, 70000)
     many.leaffaces = [69999]
     yield loads("bsp.qbsp.faces_70000", "BSP-LF-01", "70,000 faces, a leaf's face the last of them", many)
+    for label, flags in (("plain", 0), ("warped", bsp.SURF_WARP), ("sky", bsp.SURF_SKY)):
+        b = bsp.widen(base())
+        b.faces[0].texinfo = bsp.add_texinfo(b, "gen/edges", flags=flags)
+        b.faces[0].numedges = INT_MAX
+        yield refuses(
+            f"bsp.qbsp.face_edges_int_max_{label}",
+            "BSP-FACE-01",
+            f"a {label} face of {INT_MAX} edges in the QBSP layout",
+            b,
+            rf"bad edges of face 0 in {NAME}",
+            was="n/a",
+        )
     yield walked(
         "bsp.qbsp.walk_chain_1500",
         "a room cut by 1500 planes in a chain, in the QBSP layout",

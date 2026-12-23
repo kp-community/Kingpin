@@ -3364,8 +3364,8 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 				tmax = ht;
 			}
 		}
-		s->extents[0] = (short)((smax - 1) * 16);
-		s->extents[1] = (short)((tmax - 1) * 16);
+		s->extents[0] = (smax - 1) * 16;
+		s->extents[1] = (tmax - 1) * 16;
 		nsamp += smax * tmax * 3 * pc->nstyles;
 	}
 	ovl.samplesize = nsamp;
@@ -3715,8 +3715,8 @@ static void OVL_Combine (msurface_t *s, byte *page, int W)
 			int		tw = min (16, smax - x0), th = min (16, tmax - y0);
 
 			t = *s;
-			t.extents[0] = (short)((tw - 1) * 16);
-			t.extents[1] = (short)((th - 1) * 16);
+			t.extents[0] = (tw - 1) * 16;
+			t.extents[1] = (th - 1) * 16;
 			for (k = 0; k < nst; k++)
 				for (y = 0; y < th; y++)
 					memcpy (tile + (k * tw * th + y * tw) * 3, s->samples + ((size_t)k * smax * tmax + (size_t)(y0 + y) * smax + x0) * 3, tw * 3);
@@ -3835,7 +3835,7 @@ static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const 
 			node = node->children[side == 2];
 		}
 		if (node->contents != CONTENTS_SOLID && ((mleaf_t *)node)->cluster >= 0)
-			OVL_AddLeaf ((int)((mleaf_t *)node - mod->leafs), ovl.nleafs, cap);		// a box reaches each leaf once
+			OVL_AddLeaf ((int)((mleaf_t *)node - mod->leafs), ovl.nleafs, cap);		// appended, as each visit of a leaf is
 		if (!top)
 			return;
 		node = mod->walk[--top].node;
@@ -4446,9 +4446,9 @@ surface and that the map does not block (a segment from a point of the surface, 
 enters no solid leaf of the BSP, or enters it less than OVL_WSUNK units before the light: a lamp sunk into an old wall). Assumed: the BSP
 stands in for the overlay's own walls (there is no ray test against the overlay), which is right where the overlay follows the old rooms.
 */
-static float OVL_RayFrac (model_t *mod, const mnode_t *node, const float *p1, const float *p2, float f1, float f2)
+static float OVL_RayFrac (model_t *mod, const mnode_t *node, const float *p1, const float *p2)
 {
-	mwalk_t	piece = { NULL, 0, NULL, { p1[0], p1[1], p1[2] }, { p2[0], p2[1], p2[2] }, { f1, f2 } };
+	mwalk_t	piece = { NULL, 0, NULL, { p1[0], p1[1], p1[2] }, { p2[0], p2[1], p2[2] }, { 0, 1 } };
 	float	d1, d2, f;
 	int		top = 0;
 
@@ -4481,7 +4481,7 @@ float OVL_SolidFrac (model_t *mod, const float *p1, const float *p2)
 {
 	if (mod->submodels[0].headnode < 0)		// a world that is a single leaf has no nodes
 		return (mod->leafs[-1 - mod->submodels[0].headnode].contents & CONTENTS_SOLID) ? 0.0f : 2.0f;
-	return OVL_RayFrac (mod, mod->nodes + mod->submodels[0].headnode, p1, p2, 0, 1);
+	return OVL_RayFrac (mod, mod->nodes + mod->submodels[0].headnode, p1, p2);
 }
 
 // the highest overlay surface straight below p within maxdown units (its height, water or not, its piece's name)
@@ -4617,7 +4617,7 @@ static void OVL_WaterLights (model_t *mod)
 					a[k] = (v < 0 ? c[k] : p->verts[v][k]) + 0.5f * nrm[k];
 				VectorSubtract (l->pos, a, d);
 				len = (float)sqrt (DotProduct (d, d));
-				f = OVL_RayFrac (mod, mod->nodes, a, l->pos, 0, 1);
+				f = OVL_RayFrac (mod, mod->nodes, a, l->pos);
 				if (f > 1.0f || (1.0f - f) * len < OVL_WSUNK)
 					seen = 1;
 			}
