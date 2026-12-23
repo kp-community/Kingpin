@@ -73,8 +73,9 @@ typedef struct edict_s edict_t;
 typedef struct gclient_s gclient_t;
 
 /*
-Game features: optional behaviour a game library asks the server for. The original game asks for none, and every one is
-off unless the game asks.
+Game features: optional behaviour a game library asks the server for. They are not part of the Kingpin 1.21 game
+interface: the original game asks for none, every one is off unless the game asks, and a game that asks for none is
+called as the original game is.
 
 - The server sets the cvar sv_features (read only) to the bits it has before it loads the game library, and sets
   g_features to 0. In its Init, the game reads sv_features (gi.cvar ("sv_features", "0", 0)) and sets g_features to the
