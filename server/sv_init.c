@@ -504,7 +504,7 @@ static void SV_CheckFrameRate (void)
 	if (!fps || fps % 10 || 1000 % fps)
 	{
 		Com_Printf ("sv_fps %s is not a rate this server runs at (10, 20, 40, 50 or 100): it runs at 10\n", sv_fps->string);
-		Cvar_FullSet ("sv_fps", "10", CVAR_LATCH);
+		Cvar_ForceSet ("sv_fps", "10");
 		return;
 	}
 	bytes = SV_RingEntries (fps) * (int)sizeof(entity_state_t);
@@ -512,7 +512,7 @@ static void SV_CheckFrameRate (void)
 	{
 		Com_Printf ("sv_fps %i needs %i MB for the frames of %i clients: it runs at 10\n",
 			fps, (int)(bytes / (1024 * 1024)), (int)maxclients->value);
-		Cvar_FullSet ("sv_fps", "10", CVAR_LATCH);
+		Cvar_ForceSet ("sv_fps", "10");
 	}
 }
 
@@ -538,7 +538,7 @@ static void SV_SetFrameRate (qboolean nogame)
 			Com_Printf ("sv_fps %i: the game does not support it; the server runs at 10\n", (int)sv_fps->value);
 	}
 	svs.frame_msec = 1000 / fps;
-	sv_fps->flags = CVAR_LATCH | (fps != 10 ? CVAR_SERVERINFO : 0);
+	sv_fps->flags = (sv_fps->flags & ~CVAR_SERVERINFO) | (fps != 10 ? CVAR_SERVERINFO : 0);	// an operator's seta stays archived
 }
 
 /*
