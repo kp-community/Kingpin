@@ -353,25 +353,27 @@ static qboolean SV_CheckChallenge (netadr_t adr, int challenge, int *rtt)
 SV_RefuseOnClosedLevel
 
 On a level that is not open, a request that is not the local client's gets the print that says why,
-and nothing else: the answer is cut so that it is no longer than the request, and there is none when
-even an empty text would be longer. Returns true when the request is refused
+and nothing else: the text is cut from its end so that the answer, line feed included, is no longer
+than the request, and there is none when even an empty text would be longer. Returns true when the
+request is refused
 =================
 */
 static qboolean SV_RefuseOnClosedLevel (netadr_t adr)
 {
 	char	text[MAX_STRING_CHARS], answer[MAX_STRING_CHARS];
-	int		length, limit;
+	int		limit;
 
 	if (sv_level_open || NET_IsLocalAddress (adr))
 		return false;
 
 	Com_DPrintf ("%s: refused, the level is not open\n", NET_AdrToString (adr));
 	SV_ClosedLevelText (text, sizeof(text));
-	Com_sprintf (answer, sizeof(answer), "print\n%s\n", text);
-	length = (int)strlen (answer);
 	limit = net_message.cursize - 4;		// the request, less the marker the answer carries too
-	if (limit >= 6)		// "print" and its line feed: the least that is a print
-		Netchan_OutOfBand (NS_SERVER, adr, length < limit ? length : limit, (byte *)answer);
+	if (limit >= 7)		// "print", its line feed and the text's: the least that is a print
+	{
+		Com_sprintf (answer, sizeof(answer), "print\n%.*s\n", limit - 7, text);
+		Netchan_OutOfBand (NS_SERVER, adr, (int)strlen (answer), (byte *)answer);
+	}
 	return true;
 }
 

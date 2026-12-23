@@ -190,6 +190,11 @@ frozen from the release that carries them). `Draw2DQuads` clamps a picture to it
 lies outside 0..1 with `R2D_REPEAT` (its own wrap mode is put back afterwards); a name of NULL ignores the flag, and a
 flag bit that is not defined draws nothing.
 
+The renderer's host capabilities gain `REFEX_HOST_AREABYTES`, and `refdef_t` gains `areabytes`, the length of the view's
+area bits, read only when the host declares the bit (`ref_gl/ref_ex.h`, `ref_gl/ref.h`). The engine declares it, so a
+module that fills a `refdef_t` of its own with `areabits` set also sets `areabytes`, or zeroes the structure first (0 is
+the 32 bytes of the original game).
+
 Provisional: asset sources (`qcommon/kpassets.h`, `KP_HAVE_ASSET_SOURCES`, reached through `client/client.h`). The header is the
 contract (KP-RFC 0001 section 7.3): the calls, when the list is made, what a source says of an asset, the origin values,
 and what upstream keeps for itself (links, writes, listings, streamed opens, the game library, downloads). It offers, beyond
