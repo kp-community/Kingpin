@@ -21,6 +21,8 @@ See the GNU General Public License for more details.
 
 #include <limits.h>
 
+extern sizebuf_t	cmd_text;	// the engine's command buffer (qcommon/cmd.c)
+
 #define MAX_AT			256
 #define MAX_SCENE		65536		// the longest scene file
 #define MAX_SETS		16
@@ -555,7 +557,8 @@ Server mode: the wakes until Sys_Quit (the scenario's end); false when the run f
 scripted clients send what is due, and the server reads it in the wake. With --wake every the server wakes every
 millisecond, the nearest picture of the dedicated server's own loop; with --wake events only when a client sends, an
 operator's line, the next held datagram (Host_NextHeld), the next server frame (SV_Frame's sv.time) or a KPNP connection's
-next datagram (SV_KpnpSleep, as the dedicated server's sleep) is due.
+next datagram (SV_KpnpSleep, as the dedicated server's sleep) is due, or a command waits in the command buffer (a line a
+map change deferred, which a client's begin releases), so that it runs when --wake every runs it.
 */
 static qboolean RunServer (void)
 {
@@ -575,6 +578,8 @@ static qboolean RunServer (void)
 				next = Host_NextHeld ();
 			if (next_at < num_at && at[next_at].frame < next)
 				next = at[next_at].frame;
+			if (cmd_text.cursize)
+				next = now + 1;
 			if (next <= now)
 				next = now + 1;
 		}
