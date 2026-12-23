@@ -112,6 +112,7 @@ void SV_DropClient (client_t *drop)
 	}
 
 	SV_FreeDownload (drop);
+	SV_AntilagAck (drop->edict, -1);
 
 	drop->state = cs_zombie;		// become free in a few seconds
 	drop->name[0] = 0;
@@ -871,6 +872,7 @@ void SV_RunGameFrame (void)
 			if (perf_on)
 				perf_game_s += KPLog_Time () - perf_t;
 		}
+		SV_AntilagRecord ();
 
 		// never get more than one tic behind
 		if (sv.time < svs.realtime)
@@ -974,11 +976,11 @@ void SV_Frame (int msec)
 	if (!sv_timedemo->value && svs.realtime < sv.time)
 	{
 		// never let the time get too far off
-		if (sv.time - svs.realtime > 100)
+		if (sv.time - svs.realtime > SV_FRAME_MSEC)
 		{
 			if (sv_showclamp->value)
 				Com_Printf ("sv lowclamp\n");
-			svs.realtime = sv.time - 100;
+			svs.realtime = sv.time - SV_FRAME_MSEC;
 		}
 		NET_Sleep(sv.time - svs.realtime);
 		return;
@@ -1188,6 +1190,7 @@ void SV_Init (void)
 	sv_paused = Cvar_Get ("paused", "0", 0);
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
 	SV_DemoInit ();
+	SV_AntilagInit ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
 	allow_download = Cvar_Get ("allow_download", "1", 0);
 	allow_download_players  = Cvar_Get ("allow_download_players", "1", CVAR_ARCHIVE);

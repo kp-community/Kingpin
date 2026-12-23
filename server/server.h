@@ -40,6 +40,8 @@ typedef enum {
 // some qc commands are only valid before the server has finished
 // initializing (precache commands, static sounds / objects, etc)
 
+#define	SV_FRAME_MSEC	100		// a game frame: sv.time is sv.framenum * SV_FRAME_MSEC (demos play at their own rate)
+
 /* Quake II 3.19's server_t, with Kingpin's object-bounds cache at the end */
 typedef struct
 {
@@ -48,7 +50,7 @@ typedef struct
 	qboolean	attractloop;		// running cinematics and demos for the local system only
 	qboolean	loadgame;			// client begins should reuse existing entity
 
-	unsigned	time;				// always sv.framenum * 100 msec
+	unsigned	time;				// always sv.framenum * SV_FRAME_MSEC in a game
 	int			framenum;
 
 	char		name[MAX_QPATH];			// map name, or cinematic name
@@ -356,6 +358,15 @@ qboolean SV_DemoHold (void);
 void SV_DemoCount (void);
 int SV_DemoFramesDue (void);
 qboolean SV_DemoWait (void);
+
+// sv_antilag.c: lag compensation for instant-hit shots (sv_antilag)
+void SV_AntilagInit (void);				// SV_Init
+void SV_AntilagClear (void);			// SV_ClearWorld: a new level or a loadgame
+void SV_AntilagRecord (void);			// after each game frame
+void SV_AntilagAck (edict_t *player, int acked);	// a move: its acknowledged frame's time, -1 none
+void SV_AntilagThink (edict_t *player, int msec);	// before each command runs
+qboolean SV_AntilagBegin (edict_t *shooter, const vec3_t start, const vec3_t mins, const vec3_t maxs, int contentmask);	// true: players moved
+void SV_AntilagEnd (trace_t *trace);	// after a trace Begin returned true for
 
 void SV_Multicast (vec3_t origin, multicast_t to);
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,

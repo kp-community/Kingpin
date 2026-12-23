@@ -5,6 +5,6 @@ game stub
 reference preset=linux-gcc
 set profile=b7ae7c39a09804af wake=any
 wire clients=2 ticks=61 all=e7a101f1e240898d per=1:e2acf282e8f5f7d8,2:065c1fdf5d641747 blocks=d9743ba791f2a694ecb851946208
-state ticks=61 q=8a3b2f119af99888 ev=2a3827f3c73561f5 blocks=be8bd1efb7a9f077e7c66bfa5f14
+state ticks=61 q=6124553ba0caaf21 ev=2a3827f3c73561f5 blocks=8067d1efb7a9f077e7c66bfa5f14
 trace ticks=61 calls=1673 ge=11e251dcc2aeb8d8 gi=8797fb454135244e blocks=de8bbe3a11e88e1f0c739a6f3108
 file demos/rigdemo.dm2 sha256=de7a84a6df507cfa

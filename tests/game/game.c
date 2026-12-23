@@ -55,6 +55,8 @@ static game_export_t	ge;
 // what cmdlog told of each client (not in game_client_t: the engine's trace holds the size the game allocates for it)
 static struct { short forward, side, up; byte buttons; } cmdlast[64];
 static int				cmdlog;			// the scene's `cmdlog 1` line: the moves and impulses of the client's commands are told to it and team chat is marked
+static int				guns;			// the scene's `guns 1` line: a client's attack fires a shot (Game_Shoot)
+static byte				attacklast[64];	// each client's buttons at its last command, for guns
 static edict_t			*edicts;
 static game_client_t	*clients;
 static int				maxclients;
@@ -363,6 +365,17 @@ static void Scene_Set (int argc, char **argv)
 	gi.linkentity (ent);
 }
 
+// puts a client at the origin of three words
+static void Scene_Origin (edict_t *ent, char **argv)
+{
+	int		i;
+
+	Scene_Vector (argv, ent->s.origin);
+	for (i = 0; i < 3; i++)
+		ent->client->ps.pmove.origin[i] = (short)(ent->s.origin[i] * 8);
+	gi.linkentity (ent);
+}
+
 static void Scene_Ps (int argc, char **argv)
 {
 	edict_t			*ent;
@@ -376,12 +389,7 @@ static void Scene_Ps (int argc, char **argv)
 	ps = &ent->client->ps;
 	field = argv[3];
 	if (!strcmp (field, "origin") && argc == 7)
-	{
-		Scene_Vector (argv + 4, ent->s.origin);
-		for (i = 0; i < 3; i++)
-			ps->pmove.origin[i] = (short)(ent->s.origin[i] * 8);
-		gi.linkentity (ent);
-	}
+		Scene_Origin (ent, argv + 4);
 	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "normal"))
 		ps->pmove.pm_type = PM_NORMAL;
 	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "spectator"))
@@ -715,6 +723,18 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Need (argc, 1, verb);
 		cmdlog = Scene_Int (argv[3], 0, 1);
 	}
+	else if (!strcmp (verb, "guns"))
+	{
+		Scene_Need (argc, 1, verb);
+		guns = Scene_Int (argv[3], 0, 1);
+	}
+	else if (!strcmp (verb, "teleport"))
+	{
+		Scene_Need (argc, 3, verb);
+		ent = Scene_Player (verb);
+		Scene_Origin (ent, argv + 3);
+		ent->s.event = EV_PLAYER_TELEPORT;
+	}
 	else if (!strcmp (verb, "idle"))
 	{
 		Scene_Need (argc, 0, verb);
@@ -898,11 +918,26 @@ static void Game_LogCommand (edict_t *ent, usercmd_t *ucmd)
 		gi.cprintf (ent, PRINT_HIGH, "impulse %d\n", ucmd->impulse);
 }
 
+// guns: a point trace that players stop (MASK_SHOT) from the client's eye along its view, told on the console as
+// `shot SHOOTER HIT X Y Z` (HIT 0: the world or nothing; the end rounded)
+static void Game_Shoot (edict_t *ent)
+{
+	vec3_t	start, forward, end;
+	trace_t	tr;
+
+	VectorAdd (ent->s.origin, ent->client->ps.viewoffset, start);
+	AngleVectors (ent->client->ps.viewangles, forward, NULL, NULL);
+	VectorMA (start, 8192, forward, end);
+	tr = gi.trace (start, vec3_origin, vec3_origin, end, ent, MASK_SHOT);
+	gi.dprintf ("shot %d %d %d %d %d\n", (int)(ent - edicts), tr.ent ? (int)(tr.ent - edicts) : 0,
+		(int)floorf (tr.endpos[0] + 0.5f), (int)floorf (tr.endpos[1] + 0.5f), (int)floorf (tr.endpos[2] + 0.5f));
+}
+
 static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 {
 	gclient_t	*client = ent->client;
 	pmove_t		pm;
-	int			i;
+	int			i, n = (int)(ent - edicts) & 63;
 
 	memset (&pm, 0, sizeof(pm));
 	pm.s = client->ps.pmove;
@@ -922,6 +957,9 @@ static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 	}
 	client->ps.viewoffset[2] = pm.viewheight;
 	gi.linkentity (ent);
+	if (guns && (ucmd->buttons & BUTTON_ATTACK) && !(attacklast[n] & BUTTON_ATTACK))
+		Game_Shoot (ent);
+	attacklast[n] = ucmd->buttons;
 }
 
 static void Game_ClientCommand (edict_t *ent)
@@ -1021,6 +1059,8 @@ static void Game_Init (void)
 {
 	maxclients = (int)gi.cvar ("maxclients", "1", 0)->value;
 	cmdlog = 0;
+	guns = 0;
+	memset (attacklast, 0, sizeof(attacklast));
 	ge.max_edicts = MAX_EDICTS;
 	ge.edict_size = sizeof(edict_t);
 	edicts = gi.TagMalloc (ge.max_edicts * sizeof(edict_t), TAG_GAME);

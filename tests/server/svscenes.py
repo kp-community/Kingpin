@@ -49,15 +49,22 @@ class Client:
     rate: int = RATE
     options: list[str] = field(default_factory=list)
     query: bool = False
+    buttons: int = field(default=0, init=False)
 
     def __post_init__(self) -> None:
         if self.query:
             return
         self.info(rate=self.rate)
 
-    def move(self, msec: int, *, yaw: float = 0, pitch: float = 0, fwd: int = 0, side: int = 0, up: int = 0) -> None:
-        """move commands for msec milliseconds, one every MOVE_MSEC"""
+    def move(
+        self, msec: int, *, yaw: float = 0, pitch: float = 0, fwd: int = 0, side: int = 0, up: int = 0, buttons: int = 0
+    ) -> None:
+        """move commands for msec milliseconds, one every MOVE_MSEC; the buttons are written once a move has pressed
+        one (a move that names no field keeps its last value)"""
         cmd = f"angles={short(pitch)},{short(yaw)},0 forwardmove={fwd} sidemove={side} upmove={up}"
+        if buttons or self.buttons:
+            cmd += f" buttons={buttons}"
+        self.buttons = buttons
         self.lines.extend([f"u {MOVE_MSEC} {cmd}"] * (msec // MOVE_MSEC))
 
     def info(self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = RATE) -> None:
@@ -819,4 +826,117 @@ def reliable_overflow() -> Scenario:
     s.expect(1, "zombie", 3500)
     s.expect(1, "free", 5800)
     s.expect(2, "spawned", 5500)
+    return s
+
+
+LAG_FRAME = 70  # the frame of a lag compensation scenario's shot
+LAG_DELAYED = 30  # the first of the shooter's datagrams from the server that is delayed
+LAG_SHOOTER = (64, 32, 32)  # where the shooter stands, looking along +y (yaw 90) at the target's path
+LAG_SEEN, LAG_NOW = (64, 160, 32), (192, 160, 32)  # the target in the shooter's line, and clear of it
+
+
+def lag_shot(
+    f: Callable[[], Scenario],
+    delay: int,
+    *,
+    antilag: str = "",
+    seen: tuple[int, int, int] = LAG_SEEN,
+    now: tuple[int, int, int] = LAG_NOW,
+    shooter: tuple[int, int, int] = LAG_SHOOTER,
+    yaw: float = 90,
+    teleport: bool = False,
+) -> Scenario:
+    """a lag compensation scenario (sv_antilag): the shooter (client 1) sees the server delay milliseconds late and
+    fires once at frame LAG_FRAME; the target (client 2) stands at seen until the last frame the shooter can see then,
+    and at now from the frame after (with a teleport event when teleport). Both are frozen and placed by the game, so
+    only the script moves them. The shooter's view stands from delay + 80 to delay milliseconds behind the frame (the
+    newest frame it acknowledges is delay old; each of its five moves a frame moves the view 20 ms on), so the target
+    leaves seen a frame after the newest frame that view reaches, and a view a frame later or earlier still finds it
+    at seen."""
+    s = new(f, 8000)
+    s.doc += (
+        " The shooter and the target are frozen where the game puts them at frame 20; the shooter presses attack in one"
+        f" move a frame, and the game shoots at frame {LAG_FRAME}'s press only. The server's datagrams to the shooter"
+        f" are {delay} ms late from the {LAG_DELAYED}th on: its handshake takes fewer, and once it is in the game it is"
+        f" sent one a frame, so the delay starts within three seconds of its join and holds for well over a second"
+        " before the shot."
+    )
+    if antilag:
+        s.set("sv_antilag", antilag)
+    c = s.client(500)
+    for _ in range(7500 // 100):
+        c.move(MOVE_MSEC, yaw=yaw, buttons=1)
+        c.move(100 - MOVE_MSEC, yaw=yaw)
+    s.client(600).move(MOVE_MSEC)
+    s.net(f"delay s2c 1 {LAG_DELAYED}..400 by {delay}")
+    s.sv(20, "player", 1)
+    s.sv(20, "ps", "pm_type", "freeze")
+    s.sv(20, "ps", "origin", *shooter)
+    s.sv(20, "player", 2)
+    s.sv(20, "ps", "pm_type", "freeze")
+    leaves = LAG_FRAME - delay // 100 + 2
+    for frame in range(20, LAG_FRAME + 2):
+        if frame == leaves and teleport:
+            s.sv(frame, "teleport", *now)
+        else:
+            s.sv(frame, "ps", "origin", *(seen if frame < leaves else now))
+    s.sv(LAG_FRAME, "guns", 1)
+    s.sv(LAG_FRAME + 1, "guns", 0)
+    s.expect(1, "spawned", 7500)
+    s.expect(2, "spawned", 7500)
+    return s
+
+
+@scenario
+def antilag_hit() -> Scenario:
+    """Lag compensation: a shooter who sees the server 200 ms late fires at a target where he sees it, which has
+    since stepped out of the line of fire; the server puts the target back for the shot, and it hits."""
+    s = lag_shot(antilag_hit, 200)
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def antilag_off() -> Scenario:
+    """The shot of antilag_hit with lag compensation off (sv_antilag 0): it misses the target, which stands clear of the
+    line of fire."""
+    s = lag_shot(antilag_off, 200, antilag="0")
+    s.expect_con("shot 1 0 ")
+    return s
+
+
+@scenario
+def antilag_cap() -> Scenario:
+    """A shooter who sees the server 800 ms late fires at a target where he sees it; the server reaches back only
+    500 ms (the default cap), where the target already stood clear of the line of fire, and the shot misses."""
+    s = lag_shot(antilag_cap, 800)
+    s.expect_con("shot 1 0 ")
+    return s
+
+
+@scenario
+def antilag_cap_raised() -> Scenario:
+    """The shot of antilag_cap with the cap raised to 1000 ms (sv_antilag 1000): the server reaches back the whole
+    800 ms, and the shot hits."""
+    s = lag_shot(antilag_cap_raised, 800, antilag="1000")
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def antilag_teleport() -> Scenario:
+    """The shot of antilag_hit, but the target teleports out of the line of fire: no shot reaches back past a teleport,
+    so the server takes the target out for the shot, and it misses."""
+    s = lag_shot(antilag_teleport, 200, teleport=True)
+    s.expect_con("shot 1 0 ")
+    return s
+
+
+@scenario
+def antilag_inside() -> Scenario:
+    """A shooter who sees the server 200 ms late stands inside the target's box as he sees it, but not its box now, and
+    fires away from it: the server leaves a target whose box held the shot's start where it is now, so the shot does
+    not start inside it and misses."""
+    s = lag_shot(antilag_inside, 200, seen=(72, 64, 32), now=(192, 192, 32), shooter=(64, 64, 32), yaw=180)
+    s.expect_con("shot 1 0 ")
     return s

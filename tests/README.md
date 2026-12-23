@@ -473,7 +473,11 @@ cl 140 +forward
   muzzle flash: KIND 1, 2 or 3 is `svc_muzzleflash`, `svc_muzzleflash2` or `svc_muzzleflash3`, sent from the entity's
   origin, or the player's for a number past the game's entities), `damage SLOT AMOUNT BY` (the health goes down; at 0
   the client is dead, the game prints who was killed by whom, and BY gets a frag), `respawn SLOT` (back at the start,
-  spectating, with 100 health), `idle` (the game asks to be suspended while the server is empty), `changemap MAP`.
+  spectating, with 100 health), `idle` (the game asks to be suspended while the server is empty), `guns 0|1` (while 1,
+  a command whose attack button goes down fires a shot: a point trace that players stop (`MASK_SHOT`) from the
+  client's eye along its view, 8192 units, printed on the server's console as `shot SHOOTER HIT X Y Z`, the entity
+  numbers, HIT 0 for the world or nothing, and the end rounded; 0 until a line says otherwise), `teleport X Y Z` (the
+  player to that origin, as `ps origin`, with a teleport event), `changemap MAP`.
   Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a
   wrong one ends the map with a game error naming the line, and the scene fails. The game answers a client's `players`
   command with a line `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its
@@ -650,6 +654,12 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `timeout` | the operator sets the timeout to four seconds; one client stops sending, one leaves without a word, one stays; the server drops the first two as timed out |
 | `rate` | one client has a rate of 1000 and one the default, both in the near room among twenty moving entities; the server suppresses frames to the first |
 | `reliable_overflow` | the game prints forty long lines to one client in one frame, more than a reliable message holds; the server drops it |
+| `antilag_hit` | lag compensation (`sv_antilag`): a shooter who sees the server 200 ms late fires where he sees a target that has since stepped out of the line of fire; the server puts the target back for the shot and it hits (`shot 1 2`) |
+| `antilag_off` | the same shot with `sv_antilag 0`: it misses (`shot 1 0`) |
+| `antilag_cap` | a shooter 800 ms late: the server reaches back only the default 500 ms, where the target already stood clear, and the shot misses |
+| `antilag_cap_raised` | the same shot with `sv_antilag 1000`: the server reaches back the whole 800 ms and it hits |
+| `antilag_teleport` | the shot of `antilag_hit`, but the target teleports out of the line of fire: no shot reaches back past a teleport, and it misses |
+| `antilag_inside` | the shooter stands inside the target's box as he sees it, not its box now, and fires away from it: the target stays where it is now for the shot, which misses |
 
 ## The server log
 
@@ -775,7 +785,7 @@ does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has
 `door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, `file (path)` for a file the play writes, and its clients from
 `client (join, leave, options=(...), query=False, rate=...)`: the options are the client line's (`challenge=wrong`,
 `rejoin=T`, `silent`, `handshake`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a
-player's holds `move`, `cmd` and `wait`. A pull request that changes a hash file says which
+player's holds `move` (with `buttons` for the attack), `cmd` and `wait`. A pull request that changes a hash file says which
 keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
 
 ## The real engine

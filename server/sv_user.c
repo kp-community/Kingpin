@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_user.c -- server code for moving users
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
 #include "server.h"
 
 edict_t	*sv_player;
@@ -973,9 +974,27 @@ USER CMD EXECUTION
 
 
 
+/*
+==================
+SV_AckedTime
+
+The time of the frame a move acknowledges, for lag compensation, or -1 when it is not one the server still holds (or its
+time would not fit an int). Only the window is checked, not that this client was sent that frame: a newer claim only
+shortens the rewind.
+==================
+*/
+static int SV_AckedTime (int lastframe)
+{
+	if (lastframe > 0 && lastframe <= sv.framenum && lastframe > sv.framenum - UPDATE_BACKUP
+		&& lastframe <= INT_MAX / SV_FRAME_MSEC)
+		return lastframe * SV_FRAME_MSEC;
+	return -1;
+}
+
 void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 
 {
+	SV_AntilagThink (cl->edict, cmd->msec);
 	cl->commandMsec -= cmd->msec;
 
 	if (cl->commandMsec < 0 && sv_enforcetime->value )
@@ -1099,6 +1118,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 			if (!sv_paused->value)
 			{
 				net_drop = cl->netchan.dropped;
+				SV_AntilagAck (cl->edict, SV_AckedTime (lastframe));
 				if (net_drop < 20)
 				{
 

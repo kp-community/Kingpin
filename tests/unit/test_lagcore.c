@@ -1,0 +1,450 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// unit tests of the parts of lag compensation that hold no engine state (server/sv_lagcore.c): the box history of a
+// player, its lookup by time and the shot clock
+#include <string.h>
+#include "acutest.h"
+#include "fakes.h"
+#include "../../server/sv_lagcore.h"
+
+#define FRAME		100			// a game frame in milliseconds
+#define NO_BOX		-100000.0f	// x_at: no box at that time (no test records this x)
+
+static const vec3_t	stand_mins = {-16, -16, -24}, stand_maxs = {16, 16, 48};
+
+static laghistory_t history (void)
+{
+	laghistory_t	h;
+
+	memset (&h, 0xff, sizeof(h));
+	SV_LagClear (&h);
+	return h;
+}
+
+// a standing player at x at this time
+static void record_x (laghistory_t *h, int time, float x)
+{
+	vec3_t	origin = {0, 0, 0};
+
+	origin[0] = x;
+	SV_LagRecord (h, time, origin, stand_mins, stand_maxs);
+}
+
+// the x of the box at time, or NO_BOX when there is none
+static float x_at (const laghistory_t *h, int time)
+{
+	lagbox_t	box;
+
+	if (!SV_LagBoxAt (h, time, &box))
+		return NO_BOX;
+	return box.origin[0];
+}
+
+static qboolean same_vec (const vec3_t a, const vec3_t b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+static void test_cleared_history_has_no_box (void)
+{
+	laghistory_t	h = history ();
+	int				t;
+
+	for (t = -FRAME ; t <= 3000 ; t += 50)
+	{
+		TEST_CHECK (x_at (&h, t) == NO_BOX);
+		TEST_MSG ("time %d", t);
+	}
+}
+
+static void test_one_record (void)
+{
+	laghistory_t	h = history ();
+	lagbox_t		box;
+
+	record_x (&h, 1000, 64);
+	TEST_CHECK (x_at (&h, 999) == NO_BOX);
+	TEST_CHECK (x_at (&h, 900) == NO_BOX);
+	TEST_CHECK (SV_LagBoxAt (&h, 1000, &box));
+	TEST_CHECK (box.time == 1000 && box.origin[0] == 64 && box.origin[1] == 0 && box.origin[2] == 0);
+	TEST_CHECK (same_vec (box.mins, stand_mins) && same_vec (box.maxs, stand_maxs));
+	TEST_CHECK (x_at (&h, 1100) == 64);
+	TEST_CHECK (SV_LagBoxAt (&h, 1100, &box) && box.time == 1000);
+}
+
+static void test_interpolation (void)
+{
+	laghistory_t	h = history ();
+	vec3_t			from = {0, 0, 0}, to = {100, -200, 40};
+	const vec3_t	to_mins = {-32, -8, -40}, to_maxs = {16, 16, 24};
+	lagbox_t		box;
+
+	SV_LagRecord (&h, 1000, from, stand_mins, stand_maxs);
+	SV_LagRecord (&h, 1100, to, to_mins, to_maxs);
+
+	TEST_CHECK (SV_LagBoxAt (&h, 1050, &box));
+	TEST_CHECK (box.time == 1050);
+	TEST_CHECK (box.origin[0] == 50 && box.origin[1] == -100 && box.origin[2] == 20);
+	TEST_CHECK (box.mins[0] == -24 && box.mins[1] == -12 && box.mins[2] == -32);
+	TEST_CHECK (box.maxs[0] == 16 && box.maxs[1] == 16 && box.maxs[2] == 36);
+
+	TEST_CHECK (SV_LagBoxAt (&h, 1000, &box));
+	TEST_CHECK (same_vec (box.origin, from) && same_vec (box.mins, stand_mins) && same_vec (box.maxs, stand_maxs));
+	TEST_CHECK (SV_LagBoxAt (&h, 1100, &box));
+	TEST_CHECK (same_vec (box.origin, to) && same_vec (box.mins, to_mins) && same_vec (box.maxs, to_maxs));
+	TEST_CHECK (x_at (&h, 1075) == 75);
+}
+
+// a path that is not a straight line: each time between two records takes those two, not the newest
+static void test_interpolation_between_older_records (void)
+{
+	laghistory_t	h = history ();
+	int				i;
+
+	for (i = 0 ; i <= 5 ; i++)
+		record_x (&h, 1000 + i * FRAME, (float)(i * i * 10));
+	for (i = 0 ; i < 5 ; i++)
+	{
+		TEST_CHECK (x_at (&h, 1000 + i * FRAME + 50) == (float)(i * i * 10 + (i + 1) * (i + 1) * 10) / 2);
+		TEST_MSG ("between records %d and %d", i, i + 1);
+	}
+}
+
+// two records of one time (no frame between them): that time and later give the newer one, earlier ones a finite box
+static void test_records_sharing_a_time (void)
+{
+	laghistory_t	h = history ();
+
+	record_x (&h, 1000, 10);
+	record_x (&h, 1100, 20);
+	record_x (&h, 1100, 30);
+	record_x (&h, 1200, 40);
+	TEST_CHECK (x_at (&h, 1100) == 30);
+	TEST_CHECK (x_at (&h, 1150) == 35);
+	TEST_CHECK (x_at (&h, 1050) == 15);
+}
+
+static void test_break_hides_what_came_before (void)
+{
+	laghistory_t	h = history ();
+
+	record_x (&h, 1000, 10);
+	record_x (&h, 1100, 20);
+	SV_LagBreak (&h);
+	record_x (&h, 1300, 30);
+	record_x (&h, 1400, 40);
+
+	TEST_CHECK (x_at (&h, 1000) == NO_BOX);
+	TEST_CHECK (x_at (&h, 1100) == NO_BOX);
+	TEST_CHECK (x_at (&h, 1200) == NO_BOX);
+	TEST_CHECK (x_at (&h, 1299) == NO_BOX);
+	TEST_CHECK (x_at (&h, 1300) == 30);
+	TEST_CHECK (x_at (&h, 1350) == 35);
+	TEST_CHECK (x_at (&h, 1500) == 40);
+}
+
+// a player solid again before his next record: the newest record is the break
+static void test_newest_break_has_no_box (void)
+{
+	laghistory_t	h = history ();
+	int				t;
+
+	record_x (&h, 1000, 10);
+	record_x (&h, 1100, 20);
+	SV_LagBreak (&h);
+	for (t = 0 ; t <= 2000 ; t += 50)
+	{
+		TEST_CHECK (x_at (&h, t) == NO_BOX);
+		TEST_MSG ("time %d", t);
+	}
+}
+
+static void test_wrap_around (void)
+{
+	laghistory_t	h = history ();
+	lagbox_t		box;
+	int				i;
+
+	int				t;
+	float			expected;
+
+	for (i = 1 ; i <= LAG_HISTORY + 4 ; i++)
+		record_x (&h, i * FRAME, i);
+
+	// the oldest record held is frame 5, the newest frame 20; every pair of slots between them, across the array's end
+	for (t = 0 ; t <= (LAG_HISTORY + 6) * FRAME ; t += 50)
+	{
+		expected = (float)t / FRAME;
+		if (expected < 5)
+			expected = 5;
+		if (expected > 20)
+			expected = 20;
+		TEST_CHECK (x_at (&h, t) == expected);
+		TEST_MSG ("time %d", t);
+	}
+	TEST_CHECK (SV_LagBoxAt (&h, 50, &box) && box.time == 5 * FRAME);
+}
+
+// a player who joined later: nothing before his first record, whatever the slot held before
+static void test_joined_later (void)
+{
+	laghistory_t	h = history ();
+	int				i;
+
+	for (i = 1 ; i <= LAG_HISTORY + 4 ; i++)
+		record_x (&h, i * FRAME, 1000 + i);
+	SV_LagClear (&h);
+	record_x (&h, 30 * FRAME, 1);
+	record_x (&h, 31 * FRAME, 2);
+
+	TEST_CHECK (x_at (&h, 20 * FRAME) == NO_BOX);
+	TEST_CHECK (x_at (&h, 30 * FRAME - 1) == NO_BOX);
+	TEST_CHECK (x_at (&h, 30 * FRAME) == 1);
+	TEST_CHECK (x_at (&h, 31 * FRAME) == 2);
+}
+
+static void test_teleport_event_breaks_every_time (void)
+{
+	laghistory_t	h = history ();
+	int				i;
+
+	record_x (&h, 1000, 10);
+	for (i = 1 ; i <= 3 ; i++)
+	{
+		SV_LagTeleport (&h, true, false);
+		record_x (&h, 1000 + i * FRAME, 10 + i);
+		TEST_CHECK (x_at (&h, 1000 + i * FRAME) == 10 + i);
+		TEST_CHECK (x_at (&h, 1000 + i * FRAME - 50) == NO_BOX);
+		TEST_MSG ("event %d", i);
+	}
+}
+
+static void test_teleport_flag_breaks_on_its_rising_edge (void)
+{
+	laghistory_t	h = history ();
+	int				i;
+
+	record_x (&h, 1000, 10);
+	SV_LagTeleport (&h, false, true);
+	record_x (&h, 1100, 20);
+	TEST_CHECK (x_at (&h, 1050) == NO_BOX);
+
+	// still set while the player sends no commands: the records accumulate
+	for (i = 2 ; i <= 5 ; i++)
+	{
+		SV_LagTeleport (&h, false, true);
+		record_x (&h, 1000 + i * FRAME, 20);
+	}
+	TEST_CHECK (x_at (&h, 1250) == 20);
+	TEST_CHECK (x_at (&h, 1100) == 20);
+	TEST_CHECK (x_at (&h, 1050) == NO_BOX);
+
+	// cleared, then set again: a break again
+	SV_LagTeleport (&h, false, false);
+	record_x (&h, 1600, 30);
+	TEST_CHECK (x_at (&h, 1550) == 25);
+	SV_LagTeleport (&h, false, true);
+	record_x (&h, 1700, 40);
+	TEST_CHECK (x_at (&h, 1700) == 40);
+	TEST_CHECK (x_at (&h, 1650) == NO_BOX);
+}
+
+static void test_clear_resets_the_teleport_flag (void)
+{
+	laghistory_t	h = history ();
+
+	TEST_CHECK (!h.teleport_flag);
+	SV_LagTeleport (&h, false, true);
+	TEST_CHECK (h.teleport_flag);
+	SV_LagClear (&h);
+	TEST_CHECK (!h.teleport_flag);
+
+	// so the flag set at the first record after the clear breaks
+	record_x (&h, 1000, 10);
+	SV_LagTeleport (&h, false, true);
+	record_x (&h, 1100, 20);
+	TEST_CHECK (x_at (&h, 1050) == NO_BOX);
+}
+
+static void test_contains (void)
+{
+	lagbox_t	box;
+	vec3_t		p;
+	int			axis;
+
+	memset (&box, 0, sizeof(box));
+	VectorSet (box.origin, 100, 200, 300);
+	VectorCopy (stand_mins, box.mins);
+	VectorCopy (stand_maxs, box.maxs);
+
+	TEST_CHECK (SV_LagBoxContains (&box, box.origin));
+	for (axis = 0 ; axis < 3 ; axis++)
+	{
+		VectorCopy (box.origin, p);
+		p[axis] = box.origin[axis] + box.mins[axis];
+		TEST_CHECK (SV_LagBoxContains (&box, p));
+		TEST_MSG ("low face of axis %d", axis);
+		p[axis] -= 0.5f;
+		TEST_CHECK (!SV_LagBoxContains (&box, p));
+		TEST_MSG ("below axis %d", axis);
+		p[axis] = box.origin[axis] + box.maxs[axis];
+		TEST_CHECK (SV_LagBoxContains (&box, p));
+		TEST_MSG ("high face of axis %d", axis);
+		p[axis] += 0.5f;
+		TEST_CHECK (!SV_LagBoxContains (&box, p));
+		TEST_MSG ("above axis %d", axis);
+	}
+}
+
+static lagclock_t clock_unset (void)
+{
+	lagclock_t	c;
+
+	memset (&c, 0x55, sizeof(c));
+	SV_LagClockClear (&c);
+	return c;
+}
+
+static void test_clock_unset_until_acked (void)
+{
+	lagclock_t	c = clock_unset ();
+
+	TEST_CHECK (c.acked == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+
+	SV_LagAck (&c, 5000);
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == 4900);
+
+	SV_LagAck (&c, -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+}
+
+// early in a level, where the window alone would not refuse it
+static void test_clock_unset_early_in_a_level (void)
+{
+	lagclock_t	c = clock_unset ();
+
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (SV_LagShotTime (&c, 100, FRAME, 500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 1500, FRAME, 1500) == -1);
+}
+
+static void test_think_does_nothing_while_unset (void)
+{
+	lagclock_t	c = clock_unset ();
+
+	c.shot = 1234;
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (c.shot == 1234 && c.acked == -1);
+}
+
+// the view advances with the commands, held within a frame behind the acknowledged frame
+static void test_think_clamps (void)
+{
+	lagclock_t	c = clock_unset ();
+
+	SV_LagAck (&c, 5000);
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (c.shot == 4900);
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (c.shot == 4930);
+	SV_LagThink (&c, FRAME, 50);
+	TEST_CHECK (c.shot == 4980);
+	SV_LagThink (&c, FRAME, 50);
+	TEST_CHECK (c.shot == 5000);
+	SV_LagThink (&c, FRAME, 255);
+	TEST_CHECK (c.shot == 5000);
+
+	// a newer frame: the view moves on from where it stood, at least to a frame behind it
+	SV_LagAck (&c, 5100);
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (c.shot == 5030);
+	SV_LagAck (&c, 5500);
+	SV_LagThink (&c, FRAME, 0);
+	TEST_CHECK (c.shot == 5400);
+
+	// an older one (a reordered move): held at it
+	SV_LagAck (&c, 5200);
+	SV_LagThink (&c, FRAME, 10);
+	TEST_CHECK (c.shot == 5200);
+}
+
+static void test_shot_time_bounds (void)
+{
+	lagclock_t	c = clock_unset ();
+
+	SV_LagAck (&c, 5000);
+	SV_LagThink (&c, FRAME, 30);
+	SV_LagThink (&c, FRAME, 30);		// 4930
+	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == 4930);
+	TEST_CHECK (SV_LagShotTime (&c, 5100, FRAME, 500) == 4930);
+	TEST_CHECK (SV_LagShotTime (&c, 5100, FRAME, 100) == 5000);
+	TEST_CHECK (SV_LagShotTime (&c, 5300, FRAME, 300) == 5000);
+	TEST_CHECK (SV_LagShotTime (&c, 4900, FRAME, 500) == 4900);
+	TEST_CHECK (SV_LagShotTime (&c, 6400, FRAME, 1500) == 4930);
+}
+
+// an acknowledged frame older than the frames a history holds is no bound
+static void test_shot_time_old_ack (void)
+{
+	lagclock_t	c = clock_unset ();
+	int			now;
+
+	SV_LagAck (&c, 5000);
+	SV_LagThink (&c, FRAME, 100);
+	now = 5000 + LAG_HISTORY * FRAME;
+	TEST_CHECK (SV_LagShotTime (&c, now - 1, FRAME, 1500) == now - 1 - 1500);
+	TEST_CHECK (SV_LagShotTime (&c, now, FRAME, 1500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, now + FRAME, FRAME, 1500) == -1);
+}
+
+static void test_clock_clear_unsets (void)
+{
+	lagclock_t	c = clock_unset ();
+
+	SV_LagAck (&c, 5000);
+	SV_LagThink (&c, FRAME, 30);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) != -1);
+	SV_LagClockClear (&c);
+	TEST_CHECK (c.acked == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+}
+
+TEST_LIST = {
+	{ "cleared_history_has_no_box", test_cleared_history_has_no_box },
+	{ "one_record", test_one_record },
+	{ "interpolation", test_interpolation },
+	{ "interpolation_between_older_records", test_interpolation_between_older_records },
+	{ "records_sharing_a_time", test_records_sharing_a_time },
+	{ "break_hides_what_came_before", test_break_hides_what_came_before },
+	{ "newest_break_has_no_box", test_newest_break_has_no_box },
+	{ "wrap_around", test_wrap_around },
+	{ "joined_later", test_joined_later },
+	{ "teleport_event_breaks_every_time", test_teleport_event_breaks_every_time },
+	{ "teleport_flag_breaks_on_its_rising_edge", test_teleport_flag_breaks_on_its_rising_edge },
+	{ "clear_resets_the_teleport_flag", test_clear_resets_the_teleport_flag },
+	{ "contains", test_contains },
+	{ "clock_unset_until_acked", test_clock_unset_until_acked },
+	{ "clock_unset_early_in_a_level", test_clock_unset_early_in_a_level },
+	{ "think_does_nothing_while_unset", test_think_does_nothing_while_unset },
+	{ "think_clamps", test_think_clamps },
+	{ "shot_time_bounds", test_shot_time_bounds },
+	{ "shot_time_old_ack", test_shot_time_old_ack },
+	{ "clock_clear_unsets", test_clock_clear_unsets },
+	{ NULL, NULL }
+};

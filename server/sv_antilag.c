@@ -1,0 +1,283 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * sv_antilag.c: lag compensation for instant-hit shots, as kpded2 does it (sv_antilag): for the length of a player's
+ * shot trace, the other players are put back where that player saw them.
+ *
+ * Every game frame records the box of each player entity (1 to maxclients, bots included). A point MASK_SHOT trace from
+ * a living player whose clock is set moves the other players to their boxes at that player's shot time, and the end of
+ * the trace puts them back.
+ */
+#include <limits.h>
+#include "server.h"
+#include "sv_lagcore.h"
+
+_Static_assert (LAG_HISTORY == UPDATE_BACKUP, "a history holds the frames a client can acknowledge");
+
+#define ANTILAG_DEFAULT_CAP		500									// ms, for sv_antilag 1
+#define ANTILAG_MAX_CAP			((UPDATE_BACKUP - 1) * SV_FRAME_MSEC)	// ms, the reach of a history
+
+typedef struct
+{
+	laghistory_t	history;
+	lagclock_t		clock;
+	vec3_t			origin, mins, maxs;		// where a moved player is now, while a trace has him rewound
+	qboolean		moved;					// set to his rewound box for the current trace
+	qboolean		unlinked;				// taken out of the world for the current trace: not there at the shot time
+} antilag_t;
+
+static cvar_t		*sv_antilag;
+static cvar_t		*game_antilag;			// the game library's own antilag cvar, NULL when it has none
+static qboolean		game_antilag_looked;	// game_antilag looked up on this level
+static antilag_t	antilag[MAX_CLIENTS];	// player entity n is antilag[n - 1]
+
+// the number of player entities, 1 to this
+static int SV_AntilagPlayers (void)
+{
+	int		n;
+
+	n = (int)maxclients->value;
+	return n > MAX_CLIENTS ? MAX_CLIENTS : n;
+}
+
+// sv.time as the history's time, or -1 past the times an int holds (some 24 days on one level): nothing is rewound then
+static int SV_AntilagNow (void)
+{
+	return sv.time > (unsigned)INT_MAX ? -1 : (int)sv.time;
+}
+
+// the record of a player entity, NULL for any other entity
+static antilag_t *SV_AntilagSlot (const edict_t *ent)
+{
+	int		n;
+
+	if (!ent)
+		return NULL;
+	n = (int)NUM_FOR_EDICT(ent);
+	if (n < 1 || n > SV_AntilagPlayers ())
+		return NULL;
+	return &antilag[n - 1];
+}
+
+void SV_AntilagInit (void)
+{
+	sv_antilag = Cvar_Get ("sv_antilag", "1", CVAR_SERVERINFO);
+	SV_AntilagClear ();
+}
+
+void SV_AntilagClear (void)
+{
+	int		i;
+
+	for (i = 0 ; i < MAX_CLIENTS ; i++)
+	{
+		SV_LagClear (&antilag[i].history);
+		SV_LagClockClear (&antilag[i].clock);
+		antilag[i].moved = antilag[i].unlinked = false;
+	}
+	game_antilag = NULL;
+	game_antilag_looked = false;
+}
+
+static void SV_AntilagRecordPlayer (antilag_t *lag, const edict_t *ent, int now)
+{
+	qboolean	event, flag;
+
+	if (!ent->inuse)
+	{
+		SV_LagBreak (&lag->history);
+		SV_LagClockClear (&lag->clock);
+		return;
+	}
+	if (!ent->client || ent->solid == SOLID_NOT)
+	{
+		SV_LagBreak (&lag->history);
+		return;
+	}
+	event = ent->s.event == EV_PLAYER_TELEPORT || ent->s.event == EV_OTHER_TELEPORT;
+	flag = (ent->client->ps.pmove.pm_flags & PMF_TIME_TELEPORT) != 0;
+	SV_LagTeleport (&lag->history, event, flag);
+	SV_LagRecord (&lag->history, now, ent->s.origin, ent->mins, ent->maxs);
+}
+
+void SV_AntilagRecord (void)
+{
+	int		i, n, now;
+
+	now = SV_AntilagNow ();
+	if (sv.state != ss_game || now < 0)
+		return;
+	n = SV_AntilagPlayers ();
+	for (i = 1 ; i <= n ; i++)
+		SV_AntilagRecordPlayer (&antilag[i - 1], EDICT_NUM(i), now);
+}
+
+void SV_AntilagAck (edict_t *player, int acked)
+{
+	antilag_t	*lag;
+
+	lag = SV_AntilagSlot (player);
+	if (lag)
+		SV_LagAck (&lag->clock, acked);
+}
+
+void SV_AntilagThink (edict_t *player, int msec)
+{
+	antilag_t	*lag;
+
+	lag = SV_AntilagSlot (player);
+	if (lag)
+		SV_LagThink (&lag->clock, SV_FRAME_MSEC, msec);
+}
+
+// how far back a shot reaches, in ms; a value above the history's reach works as that reach, said once per change
+static int SV_AntilagCap (void)
+{
+	int		cap;
+
+	if (sv_antilag->value > ANTILAG_MAX_CAP)
+	{
+		if (sv_antilag->modified)
+			Com_Printf ("sv_antilag %s is above the maximum: it works as %i\n", sv_antilag->string, ANTILAG_MAX_CAP);
+		cap = ANTILAG_MAX_CAP;
+	}
+	else
+	{
+		cap = (int)sv_antilag->value;
+		if (cap == 1)
+			cap = ANTILAG_DEFAULT_CAP;
+	}
+	sv_antilag->modified = false;
+	return cap;
+}
+
+// true while the game library's own antilag cvar is on; looked up at the first shot of a level
+static qboolean SV_AntilagGameOwn (void)
+{
+	if (!game_antilag_looked)
+	{
+		game_antilag_looked = true;
+		game_antilag = Cvar_FindVar ("antilag");
+		if (game_antilag && game_antilag->value)
+			Com_Printf ("The game's own antilag is on: sv_antilag does nothing while it stays on\n");
+	}
+	return game_antilag && game_antilag->value;
+}
+
+static qboolean SV_AntilagIsPoint (const vec3_t mins, const vec3_t maxs)
+{
+	return !mins[0] && !mins[1] && !mins[2] && !maxs[0] && !maxs[1] && !maxs[2];
+}
+
+// the time the shooter's trace sees the other players at, or -1 when it is not a compensated shot
+static int SV_AntilagShotTime (const edict_t *shooter, const vec3_t mins, const vec3_t maxs, int contentmask)
+{
+	antilag_t	*lag;
+	int			now;
+
+	if (!(sv_antilag->value >= 1))		// off (a value that is not a number too)
+		return -1;
+	if ((contentmask & MASK_SHOT) != MASK_SHOT || !SV_AntilagIsPoint (mins, maxs))
+		return -1;
+	lag = SV_AntilagSlot (shooter);
+	if (!lag || (shooter->svflags & SVF_DEADMONSTER))
+		return -1;
+	now = SV_AntilagNow ();
+	if (sv.state != ss_game || now < 0 || SV_AntilagGameOwn ())
+		return -1;
+	return SV_LagShotTime (&lag->clock, now, SV_FRAME_MSEC, SV_AntilagCap ());
+}
+
+// puts one player where he was at time for the trace from start; true when he was moved or taken out
+static qboolean SV_AntilagMove (antilag_t *lag, edict_t *ent, const vec3_t start, int time)
+{
+	lagbox_t	box;
+
+	if (!ent->inuse || ent->solid == SOLID_NOT || !ent->area.prev)
+		return false;
+	if (!SV_LagBoxAt (&lag->history, time, &box))
+	{
+		SV_UnlinkEdict (ent);
+		lag->unlinked = true;
+		return true;
+	}
+	if (SV_LagBoxContains (&box, start))
+		return false;
+	if (VectorCompare (box.origin, ent->s.origin) && VectorCompare (box.mins, ent->mins)
+		&& VectorCompare (box.maxs, ent->maxs))
+		return false;
+	VectorCopy (ent->s.origin, lag->origin);
+	VectorCopy (ent->mins, lag->mins);
+	VectorCopy (ent->maxs, lag->maxs);
+	VectorCopy (box.origin, ent->s.origin);
+	VectorCopy (box.mins, ent->mins);
+	VectorCopy (box.maxs, ent->maxs);
+	SV_LinkEdict (ent);
+	lag->moved = true;
+	return true;
+}
+
+qboolean SV_AntilagBegin (edict_t *shooter, const vec3_t start, const vec3_t mins, const vec3_t maxs, int contentmask)
+{
+	int			i, n, time;
+	qboolean	rewound;
+
+	time = SV_AntilagShotTime (shooter, mins, maxs, contentmask);
+	if (time < 0)
+		return false;
+	rewound = false;
+	n = SV_AntilagPlayers ();
+	for (i = 1 ; i <= n ; i++)
+	{
+		edict_t	*ent = EDICT_NUM(i);
+
+		if (ent != shooter && SV_AntilagMove (&antilag[i - 1], ent, start, time))
+			rewound = true;
+	}
+	return rewound;
+}
+
+// puts one player back; a hit on his rewound box is moved onto his body where it is now (plane.dist of an entity hit
+// is relative to the entity's origin, so it holds for both)
+static void SV_AntilagRestore (antilag_t *lag, edict_t *ent, trace_t *trace)
+{
+	vec3_t	offset;
+
+	if (lag->moved)
+	{
+		if (trace->ent == ent)
+		{
+			VectorSubtract (lag->origin, ent->s.origin, offset);
+			VectorAdd (trace->endpos, offset, trace->endpos);
+		}
+		VectorCopy (lag->origin, ent->s.origin);
+		VectorCopy (lag->mins, ent->mins);
+		VectorCopy (lag->maxs, ent->maxs);
+	}
+	SV_LinkEdict (ent);
+	lag->moved = lag->unlinked = false;
+}
+
+void SV_AntilagEnd (trace_t *trace)
+{
+	int		i, n;
+
+	n = SV_AntilagPlayers ();
+	for (i = 1 ; i <= n ; i++)
+	{
+		if (antilag[i - 1].moved || antilag[i - 1].unlinked)
+			SV_AntilagRestore (&antilag[i - 1], EDICT_NUM(i), trace);
+	}
+}

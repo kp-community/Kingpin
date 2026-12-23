@@ -142,6 +142,7 @@ void SV_ClearWorld (void)
 	sv_numareanodes = 0;
 	memset (sv_hull_reported, 0, sizeof(sv_hull_reported));
 	SV_CreateAreaNode (0, sv.models[1]->mins, sv.models[1]->maxs);
+	SV_AntilagClear ();
 }
 
 
@@ -638,6 +639,7 @@ Passedict and edicts owned by passedict are explicitly not checked.
 trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *passedict, int contentmask)
 {
 	moveclip_t	clip;
+	qboolean	rewound;
 
 	if (!mins)
 		mins = vec3_origin;
@@ -665,8 +667,11 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 	// create the bounding box of the entire move
 	SV_TraceBounds ( start, clip.mins2, clip.maxs2, end, clip.boxmins, clip.boxmaxs );
 
-	// clip to other solid entities
+	// clip to other solid entities, with the other players where this player saw them (sv_antilag)
+	rewound = SV_AntilagBegin (passedict, start, mins, maxs, contentmask);
 	SV_ClipMoveToEntities ( &clip );
+	if (rewound)
+		SV_AntilagEnd (&clip.trace);
 
 	return clip.trace;
 }
