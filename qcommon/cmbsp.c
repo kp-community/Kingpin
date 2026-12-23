@@ -617,6 +617,23 @@ static cmbcode_t (*const cmb_loaders[]) (cmbmap_t *map, const byte *data, const 
 	CMB_LoadAreas, CMB_LoadVisibility, CMB_LoadLeafs, CMB_LoadNodes, CMB_LoadSubmodels, CMB_LoadEntityString
 };
 
+// the header: a file shorter than a map's header, of another version, or of an identifier that is neither layout's
+static cmbcode_t CMB_CheckHeader (int length, const bspinfo_t *info, cmberror_t *err)
+{
+	if (length < (int)sizeof (dheader_t))
+		return CMB_FailHeader (err, CMB_ERR_SHORT, 0);
+	if (info->version != BSPVERSION)
+		return CMB_FailHeader (err, CMB_ERR_VERSION, info->version);
+	switch (info->layout)
+	{
+	case BSP_IBSP:
+	case BSP_QBSP:
+		return CMB_OK;
+	default:
+		return CMB_Fail (err, CMB_ERR_IDENT, "Map is neither IBSP nor QBSP");
+	}
+}
+
 /*
 =================
 CMB_Decode
@@ -632,18 +649,8 @@ cmbcode_t CMB_Decode (const byte *data, int length, const bspinfo_t *info, cmbma
 
 	assert (length >= 0 && (data || !length));
 	assert (info && map && err);
-	if (length < (int)sizeof (dheader_t))
-		return CMB_FailHeader (err, CMB_ERR_SHORT, 0);
-	if (info->version != BSPVERSION)
-		return CMB_FailHeader (err, CMB_ERR_VERSION, info->version);
-	switch (info->layout)
-	{
-	case BSP_IBSP:
-	case BSP_QBSP:
-		break;
-	default:
-		return CMB_Fail (err, CMB_ERR_IDENT, "Map is neither IBSP nor QBSP");
-	}
+	if ((code = CMB_CheckHeader (length, info, err)) != CMB_OK)
+		return code;
 
 	for (i=0 ; i<(int)(sizeof (cmb_loaders) / sizeof (cmb_loaders[0])) ; i++)
 		if ((code = cmb_loaders[i] (map, data, info, err)) != CMB_OK)

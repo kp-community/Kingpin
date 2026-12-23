@@ -149,6 +149,10 @@ def qbsp_wide() -> bsp.Bsp:
 def qbsp_cases() -> Iterator[Case]:
     doc = "a QBSP map with a number above 65,535 in each widened field"
     yield loads_past("bsp.cm.qbsp_wide", "BSP-CM-01", doc, qbsp_wide())
+    b = bsp.parse(bsp.twin(bsp.minimal().build()))
+    b.leafs[1].cluster = INT_MAX - 31
+    doc = "a QBSP leaf in cluster INT_MAX - 31: the cluster count would pass INT_MAX - 31, past what a row can hold"
+    yield refuses("bsp.cm.qbsp_cluster_count", "BSP-CM-01", doc, b, r"Map leaf 1 has a bad cluster, area or brushes")
 
 
 # ---- brushes and their sides (BSP-CM-02) ----

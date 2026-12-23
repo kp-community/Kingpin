@@ -20,8 +20,9 @@ oddities are pinned as the engine has them today."""
 from collections.abc import Iterator, Sequence
 
 from loaders.cases import Case, Query, ctrace
-from loaders.cases.cm_space import CHAIN, chain
+from loaders.cases.cm_space import CHAIN, WALLS, chain, chain_box, chain_leafs
 from loaders.cases.cm_trace import BOX, SOLID_MASK, fr, hit, inside, lined, stuck, trace
+from loaders.formats import cmoracle
 from loaders.formats import cmquery as q
 from loaders.formats import cmworld as w
 
@@ -258,9 +259,62 @@ def chain_cases() -> Iterator[Case]:
     )
 
 
+DEEP = 131072  # the cuts of gen_deep: a tree whose walks need a stack far deeper than a call stack holds
+
+
+def deep_cases() -> Iterator[Case]:
+    b = chain(DEEP)
+    world = cmoracle.brushes(b)
+    stand = ((-16, -16, -24), (16, 16, 32))
+    near, far = (0.5, 128, 64), (255.5, 128, 64)
+    near_low, far_low = (0.5, 128, -64), (255.5, 128, -64)
+
+    def floor_hit(start: Vec, end: Vec, box: tuple[Vec, Vec] = ((0, 0, 0), (0, 0, 0))) -> Query:
+        """a sweep down to the floor's brush, the one brush of the map, at the fraction the clip of the brush alone
+        gives (its leaf, the solid one, has no bounds the oracle's trace could cull it by)"""
+        (floor,) = world
+        fraction = cmoracle.clip(floor, start, end, box)[0]
+        return Query(trace(start, end, box), {"ss": "0", "ct": "1"}, near={"fr": ((fraction,), F)})
+
+    yield ctrace(
+        "cm.trace.deep_tree",
+        "CM-TR-B1",
+        f"the room cut by {DEEP} planes (gen_deep): sweeps along the cuts and down to the floor from either end (from "
+        "the far end every cut leaves its slab for later), across them at the far end (one path, nothing left for "
+        "later) and across them with a box that spans a thousand slabs; position tests; the leaves of boxes across "
+        "many slabs, across all of them and across the floor; the head node test of the whole tree",
+        b,
+        [
+            Query(trace(near, far), q.nohit(far)),
+            Query(trace(far, near), q.nohit(near)),
+            Query(trace(near, far, stand), q.nohit(far)),
+            Query(trace(far, near, stand), q.nohit(near)),
+            floor_hit(near, far_low),
+            floor_hit(far, near_low),
+            floor_hit(near, far_low, stand),
+            floor_hit(far, near_low, stand),
+            Query(trace((255.5, 8, 64), (255.5, 248, 64)), q.nohit((255.5, 248, 64))),
+            Query(trace((128, 8, 64), (128, 248, 64), ((-1, -1, -1), (1, 1, 1))), q.nohit((128, 248, 64))),
+            Query(trace((128, 128, 64), (128, 128, 64), ((-120, -16, -16), (120, 16, 16))), q.nohit((128, 128, 64))),
+            # into the floor, but the 1,024 leaves the position test lists are slabs (a unit holds 512, and the test
+            # widens the box by a unit each way): the floor's leaf comes after them, so the box is not found in it
+            Query(trace((250, 128, 8), (250, 128, 8), ((-1, -16, -16), (1, 16, 16))), q.nohit((250, 128, 8))),
+            Query(q.leafs(*chain_box(254.0, 255.0), n=1100), chain_leafs(b, 254.0, 255.0, 1100)),
+            Query(q.leafs(*chain_box(0.25, 255.75), n=1100), chain_leafs(b, 0.25, 255.75, 1100)),
+            Query(
+                q.leafs(*chain_box(255.0, 255.5, floor=True), n=1100), chain_leafs(b, 255.0, 255.5, 1100, floor=True)
+            ),
+            Query("hvis 0 00", {"vis": "0"}),
+            Query("hvis 0 01", {"vis": "1"}),
+            Query(f"hvis {WALLS + DEEP - 1} 00", {"vis": "0"}),
+        ],
+    )
+
+
 def cases() -> Iterator[Case]:
     yield from wedge_cases()
     yield from split_cases()
     yield from quirk_cases()
     yield from many_cases()
     yield from chain_cases()
+    yield from deep_cases()

@@ -31,11 +31,11 @@ int			checkcount;
 char		map_name[MAX_QPATH];
 static bspinfo_t	map_facts;		// the header facts of the file the loaded map was read from
 
-// The collision map's memory, both blocks from malloc and freed when the next map replaces them: the records of the map
-// file, with room after them for the box hull's (CM_AllocRecords), and the visibility rows and the walks' stacks, sized
-// once the records are known (CM_AllocWalks). The arrays below point into them; before the first load there are none.
+// The collision map's memory, two blocks freed when the next map replaces them: the records of the map file, with room
+// after them for the box hull's (CM_AllocMap), and the visibility rows, the area portal states and the walks' stacks,
+// sized once the records are known (CM_AllocWalks). The arrays below point into them; before the first load there are
+// none.
 static void	*cm_records, *cm_walks;
-static int	cm_records_bytes;		// the records block's size, counted with the walks' block against INT_MAX
 
 int			numbrushsides;
 cbrushside_t *map_brushsides;
@@ -245,14 +245,13 @@ static byte *CM_AllocWalks (const cmbmap_t *map, int records)
 	return block;
 }
 
-// the collision map becomes the decoded map, its records in the block records of bytes bytes and its rows and stacks in
-// walks (CM_AllocWalks); the blocks of the map it replaces are freed
-static void CM_Adopt (const cmbmap_t *map, byte *records, int bytes, byte *walks)
+// the collision map becomes the decoded map, its records in the block records and its rows, states and stacks in walks
+// (CM_AllocWalks); the blocks of the map it replaces are freed
+static void CM_Adopt (const cmbmap_t *map, byte *records, byte *walks)
 {
 	free (cm_records);
 	free (cm_walks);
 	cm_records = records;
-	cm_records_bytes = bytes;
 	cm_walks = walks;
 	map_surfaces = map->surfaces;
 	map_planes = map->planes;
@@ -313,7 +312,7 @@ static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qbool
 		free (records);
 		return code;
 	}
-	CM_Adopt (&map, records, bytes, walks);
+	CM_Adopt (&map, records, walks);
 	return CMB_OK;
 }
 
@@ -342,7 +341,7 @@ static void CM_EmptyMap (void)
 			free (records);
 			Com_Error (ERR_DROP, "not enough memory for the empty map");
 		}
-		CM_Adopt (&map, records, bytes, walks);
+		CM_Adopt (&map, records, walks);
 	}
 	numleafs = 1;
 	numclusters = 1;
@@ -1499,12 +1498,10 @@ void FloodArea_r (carea_t *area, int floodnum)
 		{
 			area->floodnum = floodnum;
 			area->floodvalid = floodvalid;
-			flood_stack[top].area = (int)(area - map_areas);
-			flood_stack[top++].next = 0;
+			flood_stack[top++] = (cmflood_t){ (int)(area - map_areas), 0 };
 		}
 		else if (area->floodnum != floodnum)
 			Com_Error (ERR_DROP, "FloodArea_r: reflooded");
-
 		for (area = NULL; top && !area; )
 		{
 			f = &flood_stack[top - 1];

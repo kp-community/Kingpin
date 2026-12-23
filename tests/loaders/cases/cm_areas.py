@@ -44,13 +44,15 @@ def bits(area: int, count: int, row: str) -> Query:
     return Query(f"areabits {area}", {"n": str(count), "bits": row, "guard": "ok"})
 
 
-def block(words: dict[int, int]) -> dict[str, str]:
-    """what the portal state's answer holds for these nonzero words: the digest of the 1,024 words and the list"""
-    data = bytearray(4096)
+def block(words: dict[int, int], count: int = 1024) -> dict[str, str]:
+    """what the portal state's answer holds for these nonzero words of count (1,024 unless the map has more area portal
+    records): the digest of the words, the list, and the count where it is not 1,024"""
+    data = bytearray(4 * count)
     for index, value in words.items():
         struct.pack_into("<i", data, 4 * index, value)
     listed = ",".join(f"{i}:{v}" for i, v in sorted(words.items())) or "-"
-    return {"sha": hashlib.sha256(bytes(data)).hexdigest()[:16], "nz": listed}
+    got = {"sha": hashlib.sha256(bytes(data)).hexdigest()[:16], "nz": listed}
+    return got if count == 1024 else got | {"words": str(count)}  # noqa: PLR2004 (the state every map keeps)
 
 
 def drops(line: str, msg: str) -> Query:
@@ -343,6 +345,107 @@ def row_rooms(rooms: int) -> bsp.Bsp:
     return bsp.parse(gen_bsp.many_areas(rooms))
 
 
+def row_text(row: bytes) -> str:
+    """a row as the answer writes it (cmquery.c): its bytes in hex up to 64, else its length, the start of its SHA-256
+    and its first and last 16 bytes"""
+    if len(row) <= 64:  # noqa: PLR2004 (the answer's own rule)
+        return row.hex()
+    return f"len{len(row)}:{hashlib.sha256(row).hexdigest()[:16]}:{row[:16].hex()}.{row[-16:].hex()}"
+
+
+def area_row(count: int, flood: range) -> str:
+    """the bit row of a map of count areas with the areas of flood set"""
+    row = bytearray((count + 7) >> 3)
+    for a in flood:
+        row[a >> 3] |= 1 << (a & 7)
+    return row_text(bytes(row))
+
+
+def wide_cases() -> Iterator[Case]:
+    rooms = 3000  # gen_areas: 3,001 areas, past 256 and past the 2,040 a frame's 255 bytes hold
+    areas = rooms + 1
+    size = (areas + 7) >> 3
+    yield ctrace(
+        "cm.ar.wide_rows",
+        "CM-AB-2",
+        f"{rooms} rooms in a row (gen_areas, QBSP), each its own area: with every portal open one flood holds them "
+        "all; with portal 2,500 closed the row splits there, past 2,040 (the area bits of a frame of 255 bytes); "
+        "connections across 256 and 2,040, and the rows of areas on each side",
+        bsp.parse(gen_bsp.many_areas(rooms, qbsp=True)),
+        [
+            *(portal(p) for p in range(1, rooms)),
+            conn(1, rooms, want=True),
+            conn(256, 2041, want=True),
+            bits(1, size, area_row(areas, range(1, areas))),
+            portal(2500, 0),
+            conn(1, 2500, want=True),
+            conn(2500, 2501, want=False),
+            conn(257, 2041, want=True),
+            conn(2041, 3000, want=False),
+            conn(2600, 3000, want=True),
+            bits(2041, size, area_row(areas, range(1, 2501))),
+            bits(2600, size, area_row(areas, range(2501, areas))),
+            bits(0, size, area_row(areas, range(areas))),
+        ],
+    )
+
+
+def own_portals(count: int, last: int) -> bsp.Bsp:
+    """two areas, area 1 listing count area portal records that lead back to it, numbered from 0, the last one last"""
+    numbers = [*range(count - 1), last]
+    return w.areas(2, {1: [(n, 1) for n in numbers]})
+
+
+def state_cases() -> Iterator[Case]:
+    yield ctrace(
+        "cm.ps.records_1024",
+        "CM-PS-3",
+        "a map of 1,024 area portal records: the portal state is the 1,024 words of every map, the last portal in "
+        "the last word",
+        own_portals(1024, 1023),
+        [
+            portal(1023),
+            Query("wportal", block({1023: 1})),
+            done("rportal 1023:2"),
+            Query("wportal", block({1023: 2})),
+        ],
+    )
+    long_block = block({1024: 1}, 1025)
+    yield ctrace(
+        "cm.ps.records_1025",
+        "CM-PS-3",
+        "a map of 1,025 area portal records: the portal state holds a word for each, the one past 1,024 too, and is "
+        "read back as long",
+        own_portals(1025, 1024),
+        [
+            portal(1024),
+            Query("wportal", long_block),
+            done("rportal - words=1025"),
+            Query("wportal", block({}, 1025)),
+            done("rportal 1024:1 words=1025"),
+            Query("wportal", long_block),
+        ],
+    )
+    for count, number in ((1025, 1025), (2, 1024)):
+        msg = f"Map area portal {count - 1} has a bad number"
+        yield ctrace(
+            f"cm.ar.portal_number_{count}_{number}",
+            "CM-AR-5",
+            f"a map of {count} area portal records, the last numbered {number}: refused, a portal's number must be "
+            "below the portal states kept (1,024, or the count of records where it is more)",
+            own_portals(count, number),
+            [Query("load . cl=0 flush=1", {"drop": "1", "msg": msg})],
+            load=False,
+        )
+    yield ctrace(
+        "cm.ar.portal_number_2_1023",
+        "CM-AR-5",
+        "a map of 2 area portal records, the last numbered 1,023: the last of the 1,024 portal states, taken",
+        own_portals(2, 1023),
+        [portal(1), Query("wportal", block({1: 1}))],
+    )
+
+
 def long_cases() -> Iterator[Case]:
     rooms = 255  # 256 areas
     every = range(1, rooms)
@@ -376,3 +479,5 @@ def cases() -> Iterator[Case]:
     yield from file_cases()
     yield from count_cases()
     yield from long_cases()
+    yield from wide_cases()
+    yield from state_cases()
