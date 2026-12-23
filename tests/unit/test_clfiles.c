@@ -22,13 +22,14 @@ See the GNU General Public License for more details.
 //   answer order  a length below 0                       skipped                                   want_types
 //                 a type the game does not download     skipped (.dll, .props, .gltf)             want_types
 //                 a file under players/                  skipped, any case                         want_types
+//                 a PAK file, an image the renderer keeps   skipped (x.pak, pics/conchars.tga)        want_types
 //                 no KPNP level's list current           skipped                                   want_types
-//   replacement   download_replacements 0                skipped                                   want_replacement
-//                 its format's setting off               skipped                                   want_replacement
-//                 the player's own replacement           skipped (X.md3 against a server's X.glb)  want_replacement
-//                 the player's own sidecar               skipped (X.frames)                        want_replacement
-//                 its original not in the list           skipped                                   want_replacement
-//                 its original held or fetched           fetched                                   want_replacement
+//   new model     no original listed or installed        fetched (.glb, its .frames and .eject)     want_new_model
+//                 a file beside no model                 skipped                                   want_new_model
+//                 beside a new model the player has      fetched                                   want_new_model
+//                 an original installed                  skipped: never a replacement              want_new_model
+//                 an original in the list                skipped: the original only                want_new_model
+//                 its format's setting off               skipped                                   want_new_model
 //   held          the store has it                       held, tied at the level's load            want_held
 //                 the installed file is the same         held, not tied                            want_held
 //                 the installed file differs             fetched                                   want_held
@@ -42,14 +43,18 @@ See the GNU General Public License for more details.
 //                 as long as the entry, wrong bytes      fetched from 0                            whole_partial
 //                 longer than the entry                  begun again: fetched from 0               whole_partial
 //   data          at the bytes held / elsewhere          written / refused                         data_offset
+//                 answered "fetch" from 0                no partial file until the first bytes     data_offset
 //                 a DONE                                 in the store, tied, nothing pending       data_offset
-//                 a write that fails                     refused, partial file dropped, DONE fails data_write_fails
+//                 a write that fails                     refused, partial file dropped, the line   data_write_fails
+//                                                        printed; DONE fails only a needed entry
+//   ties          no memory for the level's ties         false, nothing tied                       level_ends
 //   failed        a FAILED                               partial file dropped, the line printed    failed_drops
 //   level         a new LEVEL                            untied, answers and fetches end           level_ends
-//   redownload    no list / the list / a name            false / store's copies removed / one       redownload
+//   redownload    no list / a name not fetched / a name  -1 / 0, still tied / one removed, untied  redownload
+//                 the list                               the store's copies removed
 //   line          a KPNP fetch running                   "file: Nk / Mk (P%)"                      download_line
-//   protocol 32   a replacement or sidecar, no original  wanted                                    replacement_p32
-//                 an .mdx or .md2 original installed    not wanted                                replacement_p32
+//   protocol 32   a new model format, no original        wanted                                    new_model_p32
+//                 an .mdx or .md2 original installed     not wanted; nor with the format off       new_model_p32
 //   log           the level loads                        one kpnp.files event                      files_event
 #include <stdio.h>
 
@@ -87,6 +92,9 @@ static fs_tie_t		tied[MAX_FAKE];			// what FS_TieLevel was given last
 static int			num_tied, untied;		// untied: the calls of FS_UntieLevel
 static qboolean		part_read_only;			// FS_StorePartOpen gives a stream that cannot be written
 static qboolean		part_unreadable;		// FS_StorePartRead fails
+static qboolean		tie_fails;				// FS_TieLevel has no memory
+
+const char *const	fs_original_types[2] = { ".mdx", ".md2" };
 
 static byte Content (int id, int offset)
 {
@@ -183,7 +191,7 @@ qboolean FS_FileHash (const char *name, int *length, fs_hash_t *hash)
 
 qboolean FS_DownloadAllowed (const char *name)
 {
-	static const char	*types[] = { ".bsp", ".tga", ".wav", ".mdx", ".md2", ".glb", ".md3", ".frames", ".eject" };
+	static const char	*types[] = { ".bsp", ".tga", ".wav", ".mdx", ".md2", ".glb", ".md3", ".frames", ".eject", ".pak" };
 	const char			*type = strrchr (name, '.');
 	int					i;
 
@@ -283,27 +291,20 @@ void FS_StoreRemove (const fs_hash_t *hash)
 			stored[i] = stored[--num_stored];
 }
 
-void FS_TieLevel (const fs_tie_t *ties, int count)
+qboolean FS_TieLevel (const fs_tie_t *ties, int count)
 {
 	num_tied = count < MAX_FAKE ? count : MAX_FAKE;
+	if (tie_fails)
+		num_tied = 0;
 	if (num_tied)
 		memcpy (tied, ties, sizeof(tied[0]) * (size_t)num_tied);
+	return !tie_fails;
 }
 
 void FS_UntieLevel (void)
 {
 	num_tied = 0;
 	untied++;
-}
-
-qboolean FS_FileTied (const char *name)
-{
-	int		i;
-
-	for (i = 0; i < num_tied; i++)
-		if (!Q_stricmp (tied[i].path, (char *)name))
-			return true;
-	return false;
 }
 
 // ---- the level ----
@@ -323,10 +324,8 @@ static void Start (void)
 		FS_StorePartDrop (&h);
 	}
 	num_installed = num_stored = num_tied = untied = 0;
-	part_read_only = part_unreadable = false;
+	part_read_only = part_unreadable = tie_fails = false;
 	memset (&cls, 0, sizeof(cls));
-	CL_FilesInit ();
-	Cvar_Get ("download_replacements", "1", 0)->value = 1;
 	Cvar_Get ("r_gltf", "1", 0)->value = 1;
 	Cvar_Get ("r_md3", "1", 0)->value = 1;
 	next_entry = 0;
@@ -373,33 +372,33 @@ static void test_want_types (void)
 	TEST_CHECK (Want ("models/a/b.gltf", 10, 4) == CLF_SKIP);
 	TEST_CHECK (Want ("players/male/tris.mdx", 10, 5) == CLF_SKIP);
 	TEST_CHECK (Want ("Players/male/a.tga", 10, 6) == CLF_SKIP);
+	TEST_CHECK (Want ("x.pak", 10, 8) == CLF_SKIP);
+	TEST_CHECK (Want ("pics/Conchars.tga", 10, 9) == CLF_SKIP);
 	TEST_CHECK (!CL_FilesPending ());
 	CL_FilesEnd ();
 	TEST_CHECK (Want ("maps/a.bsp", 10, 7) == CLF_SKIP);
 	TEST_CHECK (PartLength (7) == -1);
 }
 
-static void test_want_replacement (void)
+static void test_want_new_model (void)
 {
 	Start ();
-	TEST_CHECK (Want ("models/a/b.glb", 10, 1) == CLF_SKIP);		// no original in the list
-	Install ("models/a/b.mdx", 10, 2);
-	TEST_CHECK (Want ("models/a/b.mdx", 10, 2) == CLF_HAVE);
-	TEST_CHECK (Want ("models/a/b.glb", 10, 3) == CLF_FETCH);
-	TEST_CHECK (Want ("models/a/b.md3", 10, 4) == CLF_FETCH);
-	TEST_CHECK (Want ("models/a/b.eject", 10, 5) == CLF_FETCH);
-	TEST_CHECK (Want ("models/c/d.md2", 10, 6) == CLF_FETCH);	// an original fetched
-	TEST_CHECK (Want ("models/c/d.frames", 10, 7) == CLF_FETCH);
-	Install ("models/c/d.frames", 10, 9);
-	TEST_CHECK (Want ("models/c/D.frames", 10, 8) == CLF_SKIP);	// the player's own sidecar
-	Install ("models/c/d.md3", 10, 10);
-	TEST_CHECK (Want ("models/c/d.glb", 10, 11) == CLF_SKIP);	// the player's own replacement
+	TEST_CHECK (Want ("models/n/m.glb", 10, 16) == CLF_FETCH);	// no original listed or installed: a new model
+	TEST_CHECK (Want ("models/n/m.frames", 10, 17) == CLF_FETCH);	// beside a new model in the list
+	TEST_CHECK (Want ("models/n/m.eject", 10, 18) == CLF_FETCH);
+	TEST_CHECK (Want ("models/s/t.frames", 10, 19) == CLF_SKIP);	// beside no model
+	Install ("models/s/t.md3", 10, 20);
+	TEST_CHECK (Want ("models/s/t.frames", 10, 21) == CLF_FETCH);	// beside a new model the player has
+	Install ("models/e/f.md2", 10, 22);
+	TEST_CHECK (Want ("models/e/f.glb", 10, 23) == CLF_SKIP);	// an original installed: never a replacement
+	TEST_CHECK (Want ("models/e/f.eject", 10, 24) == CLF_SKIP);
+	TEST_CHECK (Want ("models/a/b.mdx", 10, 2) == CLF_FETCH);		// an original in the list
+	TEST_CHECK (Want ("models/a/b.glb", 10, 3) == CLF_SKIP);		// ... takes the original only
+	TEST_CHECK (Want ("models/a/b.md3", 10, 4) == CLF_SKIP);
+	TEST_CHECK (Want ("models/a/b.frames", 10, 5) == CLF_SKIP);
 	Cvar_Get ("r_md3", "1", 0)->value = 0;
-	TEST_CHECK (Want ("models/c/d.glb", 10, 12) == CLF_FETCH);	// ... which is not drawn with its format off
 	TEST_CHECK (Want ("models/c/d.md3", 10, 13) == CLF_SKIP);	// the format's setting off
-	Cvar_Get ("download_replacements", "1", 0)->value = 0;
-	TEST_CHECK (Want ("models/a/b.frames", 10, 14) == CLF_SKIP);
-	TEST_CHECK (Want ("models/a/b.mdx", 10, 15) == CLF_FETCH);	// an original is not a replacement
+	TEST_CHECK (Want ("models/c/d.glb", 10, 14) == CLF_FETCH);
 }
 
 static void test_want_held (void)
@@ -422,7 +421,7 @@ static void test_want_held (void)
 		TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_SKIP);
 	}
 	TEST_CHECK (CL_FilesPending ());
-	CL_FilesApply ();
+	CL_FilesApply (0);
 	TEST_CHECK (num_tied == 1);
 	TEST_CHECK (!strcmp (tied[0].path, "textures/a.tga"));
 	for (i = 0; i < num_tied; i++)
@@ -513,7 +512,7 @@ static void test_whole_partial (void)
 	MakePart (3, 12, false);
 	e = Entry ("maps/c.bsp", 10, 3);
 	TEST_CHECK (CL_FileWant (&e, 3, &from) == CLF_FETCH);
-	TEST_CHECK (from == 0 && PartLength (3) == 0);
+	TEST_CHECK (from == 0 && PartLength (3) == -1);		// (made again with the first bytes)
 }
 
 // ---- the fetch's bytes ----
@@ -528,18 +527,20 @@ static void test_data_offset (void)
 	e = Entry ("models/a/b.mdx", 8, 1);
 	TEST_CHECK (CL_FileWant (&e, 4, &from) == CLF_FETCH);
 	TEST_CHECK (CL_FilesPending ());
+	TEST_CHECK (PartLength (1) == -1);					// no partial file until the first bytes
 	for (i = 0; i < 8; i++)
 		buf[i] = Content (1, i);
 	TEST_CHECK (!CL_FileData (e.entry, 2, buf + 2, 2));	// not at the bytes held
 	TEST_CHECK (!CL_FileData (e.entry + 1, 0, buf, 2));	// not an entry being fetched
 	TEST_CHECK (CL_FileData (e.entry, 0, buf, 4));
+	TEST_CHECK (PartLength (1) >= 0);
 	TEST_CHECK (!CL_FileData (e.entry, 0, buf, 4));
 	TEST_CHECK (CL_FileData (e.entry, 4, buf + 4, 4));
 	TEST_CHECK (CL_FileDone (e.entry));
 	TEST_CHECK (!CL_FilesPending ());
 	TEST_CHECK (Stored (1));
-	TEST_CHECK (!CL_FileDone (e.entry));					// ended already
-	CL_FilesApply ();
+	TEST_CHECK (CL_FileDone (e.entry));					// ended already: nothing to store
+	CL_FilesApply (0);
 	TEST_CHECK (num_tied == 1 && !strcmp (tied[0].path, "models/a/b.mdx") && tied[0].length == 8);
 }
 
@@ -557,10 +558,19 @@ static void test_data_write_fails (void)
 	TEST_CHECK (PartLength (1) == -1);
 	part_read_only = false;
 	TEST_CHECK (!CL_FileData (e.entry, 0, buf, 4));		// the rest is not written
-	TEST_CHECK (!CL_FileDone (e.entry));
+	TEST_CHECK (CL_FileDone (e.entry));					// not needed: the level goes on without it
 	TEST_CHECK (!Stored (1));
 	TEST_CHECK (!CL_FilesPending ());
 	TEST_CHECK (strstr (fake_log, "Download of maps/a.bsp failed") != NULL);
+
+	e = Entry ("maps/b.bsp", 4, 2);
+	e.needed = true;
+	TEST_CHECK (CL_FileWant (&e, 5, &from) == CLF_FETCH);
+	part_read_only = true;
+	TEST_CHECK (!CL_FileData (e.entry, 0, buf, 4));
+	part_read_only = false;
+	TEST_CHECK (!CL_FileDone (e.entry));					// needed: the level cannot be loaded
+	TEST_CHECK (!Stored (2));
 }
 
 static void test_failed_drops (void)
@@ -595,7 +605,7 @@ static void test_level_ends (void)
 	TEST_CHECK (CL_FileWant (&e, 7, &from) == CLF_FETCH);
 	buf[0] = Content (2, 0);
 	TEST_CHECK (CL_FileData (e.entry, 0, buf, 1));
-	CL_FilesApply ();
+	CL_FilesApply (0);
 	TEST_CHECK (num_tied == 1);
 	untied = 0;
 	CL_FilesLevel (2);
@@ -605,6 +615,13 @@ static void test_level_ends (void)
 	TEST_CHECK (PartLength (2) == 1);					// and its partial file is kept
 	e.serial = 1;
 	TEST_CHECK (CL_FileWant (&e, 7, &from) == CLF_SKIP);	// an entry of the level before
+
+	Start ();
+	stored[num_stored++] = 1;
+	TEST_CHECK (Want ("textures/a.tga", 10, 1) == CLF_HAVE);
+	tie_fails = true;
+	TEST_CHECK (!CL_FilesApply (0));						// no memory for the ties: nothing is tied
+	TEST_CHECK (num_tied == 0);
 }
 
 static void test_redownload (void)
@@ -615,7 +632,7 @@ static void test_redownload (void)
 
 	Start ();
 	CL_FilesEnd ();
-	TEST_CHECK (!CL_FilesRedownload (NULL));				// protocol 32's redownload
+	TEST_CHECK (CL_FilesRedownload (NULL) == -1);			// protocol 32's redownload
 	CL_FilesLevel (1);
 	stored[num_stored++] = 1;
 	Install ("sound/a.wav", 10, 3);
@@ -626,44 +643,41 @@ static void test_redownload (void)
 	buf[0] = Content (2, 0);
 	buf[1] = Content (2, 1);
 	TEST_CHECK (CL_FileData (e.entry, 0, buf, 2) && CL_FileDone (e.entry));
-	CL_FilesApply ();
+	CL_FilesApply (0);
 	TEST_CHECK (num_tied == 2);
-	TEST_CHECK (CL_FilesRedownload ("MAPS/A.BSP"));
+	TEST_CHECK (CL_FilesRedownload ("sound/a.wav") == 0);	// installed: nothing is removed, and the connection stays
+	TEST_CHECK (Installed ("sound/a.wav") != NULL);
+	TEST_CHECK (num_tied == 2);
+	TEST_CHECK (CL_FilesRedownload ("MAPS/A.BSP") == 1);
 	TEST_CHECK (num_tied == 0);							// untied first
 	TEST_CHECK (!Stored (2) && Stored (1));
-	TEST_CHECK (CL_FilesRedownload ("sound/a.wav"));		// installed: nothing is removed
-	TEST_CHECK (Installed ("sound/a.wav") != NULL);
-	TEST_CHECK (CL_FilesRedownload (NULL));
+	TEST_CHECK (CL_FilesRedownload (NULL) == 2);			// (the map's copy is gone already)
 	TEST_CHECK (!Stored (1));
 }
 
-// ---- the rule for replacements over protocol 32 ----
+// ---- the rule for new models over protocol 32 ----
 
-static void test_replacement_p32 (void)
+static void test_new_model_p32 (void)
 {
 	Start ();
-	TEST_CHECK (CL_ReplacementWanted ("models/a/b.glb", false));		// a complete new model
-	TEST_CHECK (CL_ReplacementWanted ("models/a/b.md3", false));
-	TEST_CHECK (CL_ReplacementWanted ("models/a/b.frames", false));
-	TEST_CHECK (CL_ReplacementWanted ("models/a/b.eject", false));
+	TEST_CHECK (CL_NewModelWanted ("models/a/b.glb", false));		// a new model
+	TEST_CHECK (CL_NewModelWanted ("models/a/b.md3", false));
+	TEST_CHECK (CL_NewModelWanted ("models/a/b.frames", false));
+	TEST_CHECK (CL_NewModelWanted ("models/a/b.eject", false));
 	Install ("models/a/b.mdx", 100, 1);
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.glb", false));
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.frames", false));
+	TEST_CHECK (!CL_NewModelWanted ("models/a/b.glb", false));
+	TEST_CHECK (!CL_NewModelWanted ("models/a/b.frames", false));
 	num_installed = 0;
 	Install ("models/a/b.md2", 100, 1);
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.md3", false));
+	TEST_CHECK (!CL_NewModelWanted ("models/a/b.md3", false));
 	num_installed = 0;
-	Cvar_Get ("download_replacements", "1", 0)->value = 0;
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.glb", false));
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.frames", false));
-	Cvar_Get ("download_replacements", "1", 0)->value = 1;
 	Cvar_Get ("r_gltf", "1", 0)->value = 0;
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.glb", false));
-	TEST_CHECK (CL_ReplacementWanted ("models/a/b.md3", false));
+	TEST_CHECK (!CL_NewModelWanted ("models/a/b.glb", false));
+	TEST_CHECK (CL_NewModelWanted ("models/a/b.md3", false));
 	Cvar_Get ("r_md3", "1", 0)->value = 0;
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.md3", false));
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.mdx", false));
-	TEST_CHECK (!CL_ReplacementWanted ("models/a/b.tga", false));
+	TEST_CHECK (!CL_NewModelWanted ("models/a/b.md3", false));
+	TEST_CHECK (!CL_NewModelWanted ("models/a/b.mdx", false));
+	TEST_CHECK (!CL_NewModelWanted ("models/a/b.tga", false));
 }
 
 // ---- the console's line ----
@@ -704,16 +718,16 @@ static void test_files_event (void)
 	stored[num_stored++] = 1;
 	TEST_CHECK (Want ("textures/a.tga", 10, 1) == CLF_HAVE);
 	TEST_CHECK (Want ("a.dll", 10, 2) == CLF_SKIP);
-	CL_FilesApply ();
+	CL_FilesApply (0);
 	TEST_CHECK (strstr (fake_log, "kpnp.files serial=1 entries=2 held_store=1 held_installed=0 fetched=0 "
-		"fetched_bytes=0 resumed=0 skipped=1 failed=0") != NULL);
+		"fetched_bytes=0 resumed=0 skipped=1 failed=0 answers_waited=0") != NULL);
 	TEST_MSG ("%s", fake_log);
 	kplog_max[LA_NET] = 0;
 }
 
 TEST_LIST = {
 	{ "want_types", test_want_types },
-	{ "want_replacement", test_want_replacement },
+	{ "want_new_model", test_want_new_model },
 	{ "want_held", test_want_held },
 	{ "total", test_total },
 	{ "resume_from", test_resume_from },
@@ -723,7 +737,7 @@ TEST_LIST = {
 	{ "failed_drops", test_failed_drops },
 	{ "level_ends", test_level_ends },
 	{ "redownload", test_redownload },
-	{ "replacement_p32", test_replacement_p32 },
+	{ "new_model_p32", test_new_model_p32 },
 	{ "download_line", test_download_line },
 	{ "files_event", test_files_event },
 	{ NULL, NULL }

@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
 cl_files.c: the client's side of a level's files (see cl_files.h). Over KPNP each entry of the level's list is answered
-in the order the server lists it: skipped (a type or folder the client does not take, a replacement the player does not
-want, too much from one server), held (the store has its content, or the installed file is the same), or fetched into a
+in the order the server lists it: skipped (a type or folder the client does not take, a new model format beside a model
+the player or the list has, too much from one server), held (the store has its content, or the installed file is the same), or fetched into a
 partial file of the store, from the bytes an earlier fetch left. The library fetches the entries in the order they were
 answered, one at a time, so the fetch running is the first entry answered "fetch" that has not ended. A fetch that ends
 enters the store when its bytes on disk are the entry's; the level's paths are tied to the store's content just before
@@ -45,6 +45,7 @@ typedef struct
 	int			held;		// the bytes of its partial file now
 	int			given;		// of from, the bytes given back for the resume's check
 	qboolean	bad;		// a write failed: the fetch cannot enter the store
+	qboolean	needed;		// the level cannot be played without it
 	clf_state_t	state;
 } clf_entry_t;
 
@@ -65,7 +66,6 @@ static struct
 	int			pending;	// fetches queued or running
 	FILE		*part;		// the partial file being written, of list[open]
 	int			open;
-	fs_tie_t	*ties;		// what FS_TieLevel was given
 	int			start;		// Sys_Milliseconds at the level's LEVEL
 
 	// the level's kpnp.files event
@@ -75,13 +75,6 @@ static struct
 
 static clf_total_t	*clf_totals;		// kept while the program runs: a reconnect does not start a server's total again
 static int			clf_num_totals;
-
-static cvar_t	*download_replacements;
-
-void CL_FilesInit (void)
-{
-	download_replacements = Cvar_Get ("download_replacements", "1", CVAR_ARCHIVE);
-}
 
 /*
 ==============================================================================
@@ -112,6 +105,7 @@ static clf_entry_t *CLF_Add (const cl_fileentry_t *e, clf_state_t state)
 	f->tie.hash = e->hash;
 	f->tie.length = e->length;
 	f->entry = e->entry;
+	f->needed = e->needed;
 	f->state = state;
 	return f;
 }
@@ -240,24 +234,30 @@ static int64_t *CLF_Total (unsigned address)
 	return &clf_totals[clf_num_totals++].bytes;
 }
 
-// the store has the entry's content, or the search finds the path with its length and hash
-static qboolean CLF_Held (const cl_fileentry_t *e)
+// the entry's content is held: in the store (*state CLF_STORED), or the installed file the search finds has its length
+// and hash (CLF_INSTALLED)
+static qboolean CLF_Held (const cl_fileentry_t *e, clf_state_t *state)
 {
 	fs_hash_t	hash;
 	int			length;
 
-	if (FS_StoreHas (&e->hash, e->length) && CLF_Add (e, CLF_STORED))
-	{
+	*state = CLF_STORED;
+	if (FS_StoreHas (&e->hash, e->length))
+		return true;
+	*state = CLF_INSTALLED;
+	return FS_FileHash (e->path, &length, &hash) && length == e->length && !memcmp (&hash, &e->hash, sizeof(hash));
+}
+
+// "have" for an entry held; a skip when there is no memory to keep it
+static cl_answer_t CLF_Have (const cl_fileentry_t *e, clf_state_t state)
+{
+	if (!CLF_Add (e, state))
+		return CLF_SKIP;
+	if (state == CLF_STORED)
 		clf.held_store++;
-		return true;
-	}
-	if (FS_FileHash (e->path, &length, &hash) && length == e->length && !memcmp (&hash, &e->hash, sizeof(hash))
-		&& CLF_Add (e, CLF_INSTALLED))
-	{
+	else
 		clf.held_installed++;
-		return true;
-	}
-	return false;
+	return CLF_HAVE;
 }
 
 // the bytes of the entry's partial file, which is made when there is none; false: it cannot be written. One longer than
@@ -287,20 +287,15 @@ static cl_answer_t CLF_Fetch (const cl_fileentry_t *e, unsigned server, int *fro
 
 	if (!CLF_PartHeld (e, &held))
 		return CLF_SKIP;
-	if (held == e->length && FS_StoreCommit (&e->hash, e->length) && CLF_Add (e, CLF_STORED))
-	{
-		clf.held_store++;
-		return CLF_HAVE;
-	}
+	if (held == e->length && FS_StoreCommit (&e->hash, e->length))
+		return CLF_Have (e, CLF_STORED);
 	if (held == e->length)
 		held = 0;		// (the commit removed it)
+	if (!held)
+		FS_StorePartDrop (&e->hash);	// made again with the fetch's first bytes (CL_FileData): none is left for an entry never fetched
 	total = CLF_Total (server);
 	if (!total || *total + (e->length - held) > CLF_TOTAL_MAX || !(f = CLF_Add (e, CLF_FETCHING)))
-	{
-		if (!held)
-			FS_StorePartDrop (&e->hash);
 		return CLF_SKIP;
-	}
 	*total += e->length - held;
 	f->from = f->held = held;
 	clf.pending++;
@@ -310,16 +305,22 @@ static cl_answer_t CLF_Fetch (const cl_fileentry_t *e, unsigned server, int *fro
 	return CLF_FETCH;
 }
 
-// in this order: a type or folder never fetched (player models and skins are not offered over KPNP), a replacement the
-// player does not want, the content held, an entry the server does not send, a fetch
+/*
+In this order: a type or folder never fetched (player models and skins, and PAK files, are not offered over KPNP; an image
+the renderer keeps across levels), a new model format that is not a new model, the content held, an entry the server does
+not send, a fetch
+*/
 static cl_answer_t CLF_Answer (const cl_fileentry_t *e, unsigned server, int *from)
 {
-	if (e->length < 0 || !FS_DownloadAllowed (e->path) || !Q_strncasecmp ((char *)e->path, "players/", 8))
+	clf_state_t	state;
+
+	if (e->length < 0 || !FS_DownloadAllowed (e->path) || !Q_strncasecmp ((char *)e->path, "players/", 8)
+		|| DL_HasType (e->path, ".pak") || DL_RendererKeeps (e->path))
 		return CLF_SKIP;
-	if (DL_ReplacementType (e->path) && !CL_ReplacementWanted (e->path, true))
+	if (DL_NewModelType (e->path) && !CL_NewModelWanted (e->path, true))
 		return CLF_SKIP;
-	if (CLF_Held (e))
-		return CLF_HAVE;
+	if (CLF_Held (e, &state))
+		return CLF_Have (e, state);
 	if (!e->in_band)
 		return CLF_SKIP;
 	return CLF_Fetch (e, server, from);
@@ -374,12 +375,12 @@ qboolean CL_FileDone (unsigned entry)
 	qboolean	stored;
 
 	if (!f)
-		return false;
+		return true;
 	if (clf.part && &clf.list[clf.open] == f && !CLF_Close ())
 		CLF_Bad (f, true);
 	stored = !f->bad && FS_StoreCommit (&f->tie.hash, f->tie.length);
 	CLF_End (f, stored, "it could not be stored");
-	return stored;
+	return stored || !f->needed;
 }
 
 void CL_FileFailed (unsigned entry, const char *why)
@@ -435,8 +436,6 @@ static void CLF_Clear (void)
 {
 	CLF_Close ();
 	FS_UntieLevel ();
-	free (clf.ties);
-	clf.ties = NULL;
 	clf.count = clf.next = clf.pending = 0;
 	clf.entries = clf.held_store = clf.held_installed = clf.fetched = clf.resumed = clf.skipped = clf.failed = 0;
 	clf.fetched_bytes = 0;
@@ -451,26 +450,33 @@ void CL_FilesLevel (unsigned serial)
 }
 
 // the level's kpnp.files event, when it loads
-static void CLF_Log (void)
+static void CLF_Log (int answers_waited)
 {
 	KPLOG (LA_NET, LL_INFO, "kpnp.files", "serial=%u entries=%d held_store=%d held_installed=%d fetched=%d "
-		"fetched_bytes=%lld resumed=%d skipped=%d failed=%d seconds=%.1f", clf.serial, clf.entries, clf.held_store,
-		clf.held_installed, clf.fetched, (long long)clf.fetched_bytes, clf.resumed, clf.skipped, clf.failed,
-		(Sys_Milliseconds () - clf.start) / 1000.0);
+		"fetched_bytes=%lld resumed=%d skipped=%d failed=%d answers_waited=%d seconds=%.1f", clf.serial, clf.entries,
+		clf.held_store, clf.held_installed, clf.fetched, (long long)clf.fetched_bytes, clf.resumed, clf.skipped,
+		clf.failed, answers_waited, (Sys_Milliseconds () - clf.start) / 1000.0);
 }
 
-// the entries the store holds open its content for this level; with no memory for the list, none is tied
-void CL_FilesApply (void)
+qboolean CL_FilesApply (int answers_waited)
 {
-	int		i, n = 0;
+	fs_tie_t	*ties;
+	qboolean	tied;
+	int			i, n = 0;
 
-	CLF_Log ();
-	free (clf.ties);
-	clf.ties = clf.count ? malloc (sizeof(*clf.ties) * (size_t)clf.count) : NULL;
-	for (i = 0; clf.ties && i < clf.count; i++)
+	CLF_Log (answers_waited);
+	ties = clf.count ? malloc (sizeof(*ties) * (size_t)clf.count) : NULL;
+	if (clf.count && !ties)
+	{
+		FS_UntieLevel ();
+		return false;
+	}
+	for (i = 0; i < clf.count; i++)
 		if (clf.list[i].state == CLF_STORED || clf.list[i].state == CLF_FETCHED)
-			clf.ties[n++] = clf.list[i].tie;
-	FS_TieLevel (clf.ties, n);
+			ties[n++] = clf.list[i].tie;
+	tied = FS_TieLevel (ties, n);
+	free (ties);
+	return tied;
 }
 
 void CL_FilesEnd (void)
@@ -485,115 +491,103 @@ void CL_FilesEnd (void)
 /*
 ==============================================================================
 
-REPLACEMENTS, THE CONSOLE LINE, REDOWNLOAD
+NEW MODELS, THE CONSOLE LINE, REDOWNLOAD
 
 ==============================================================================
 */
 
-// the level's list holds stem's original (stem with .mdx or .md2), held or being fetched
-static qboolean CLF_OriginalListed (const char *stem)
+// stem + .mdx or .md2, or (models) + .glb or .md3: in the level's list, held or being fetched (listed), or else installed
+static qboolean CLF_Model (const char *stem, qboolean models, qboolean listed)
 {
 	char	name[MAX_QPATH];
-	int		i;
+	int		i, n = models ? dl_num_new_types : (int)(sizeof(fs_original_types) / sizeof(fs_original_types[0]));
 
-	for (i = 0; i < (int)(sizeof(dl_original_types) / sizeof(dl_original_types[0])); i++)
-		if (snprintf (name, sizeof(name), "%s%s", stem, dl_original_types[i]) < (int)sizeof(name) && CLF_Listed (name))
+	for (i = 0; i < n; i++)
+	{
+		if (models && !dl_new_types[i].model)
+			continue;
+		if (snprintf (name, sizeof(name), "%s%s", stem, models ? dl_new_types[i].type : fs_original_types[i])
+			< (int)sizeof(name) && (listed ? CLF_Listed (name) : FS_LoadFile (name, NULL) != -1))
 			return true;
+	}
 	return false;
 }
 
 /*
-A KPNP level's replacement or sidecar, whose original's name without its type is stem: not when the player has a
-replacement of their own for the model, or this file of their own (a sidecar), and only beside an original the level's
-list holds, whose frame count the replacement is checked against.
+A server never sends a replacement of a model the player has: a new model format (.glb, .md3) or a file beside one
+(.frames, .eject) is downloaded only for a new model, with no original (stem + .mdx or .md2) installed, and its format
+on. Over protocol 32 a download stays in the game folder for good. Over KPNP, for that level only, and further: no
+original in the level's list (the server's list names the original first), and a file beside a model only when the
+model itself is in the list or installed. The search finds only the player's own files here: the tie of the level
+before was dropped at this level's start.
 */
-static qboolean CLF_KpnpReplacement (const char *name, const char *stem)
+qboolean CL_NewModelWanted (const char *name, qboolean kpnp)
 {
-	char	model[MAX_QPATH];
+	const dl_newtype_t	*type = DL_NewModelType (name);
+	char				stem[MAX_QPATH];
 
-	if (snprintf (model, sizeof(model), "%s%s", stem, dl_original_types[0]) >= (int)sizeof(model)
-		|| DL_PlayerReplacement (model))
+	if (!type || !DL_FormatOn (name) || !DL_ModelStem (name, stem, sizeof(stem)) || CLF_Model (stem, false, false))
 		return false;
-	if (!FS_FileTied (name) && FS_LoadFile ((char *)name, NULL) > 0)
+	if (!kpnp)
+		return true;
+	if (CLF_Model (stem, false, true))
 		return false;
-	return CLF_OriginalListed (stem);
+	return type->model || CLF_Model (stem, true, true) || CLF_Model (stem, true, false);
 }
 
-// an original model (stem with .mdx or .md2) is installed
-static qboolean CLF_OriginalInstalled (const char *stem)
-{
-	char	name[MAX_QPATH];
-	int		i;
-
-	for (i = 0; i < (int)(sizeof(dl_original_types) / sizeof(dl_original_types[0])); i++)
-		if (snprintf (name, sizeof(name), "%s%s", stem, dl_original_types[i]) < (int)sizeof(name)
-			&& FS_LoadFile (name, NULL) != -1)
-			return true;
-	return false;
-}
-
-/*
-Over protocol 32 a download stays in the game folder for good, so a replacement or sidecar is downloaded only for a
-model the player has no original of (a complete new model), never beside an installed one. Over KPNP a server's
-replacement is used for that level only. Either way only with download_replacements and the format's setting on.
-*/
-qboolean CL_ReplacementWanted (const char *name, qboolean kpnp)
-{
-	char	stem[MAX_QPATH];
-
-	if (!download_replacements->value || !DL_FormatOn (name) || !DL_OriginalOf (name, stem, sizeof(stem)))
-		return false;
-	if (kpnp)
-		return CLF_KpnpReplacement (name, stem);
-	return !CLF_OriginalInstalled (stem);
-}
-
-// the line of the KPNP fetch running
-static qboolean CLF_KpnpLine (char *text, int size)
+// the KPNP fetch running: its path, its kilobytes held and in all, the percent held; false: none runs
+static qboolean CLF_KpnpProgress (const char **path, int *have, int *total, int *percent)
 {
 	const clf_entry_t	*f = CLF_Active ();
-	int					length;
 
 	if (!f)
 		return false;
-	length = f->tie.length;
-	Com_sprintf (text, size, "%s: %dk / %dk (%d%%)", f->tie.path, f->held / 1024, length / 1024,
-		length ? (int)((int64_t)f->held * 100 / length) : 100);
+	*path = f->tie.path;
+	*have = f->held / 1024;
+	*total = f->tie.length / 1024;
+	*percent = f->tie.length ? (int)((int64_t)f->held * 100 / f->tie.length) : 100;
 	return true;
 }
 
 qboolean CL_DownloadLine (char *text, int size)
 {
-	int		have, total;
+	const char	*name = cls.downloadname;
+	int			have, total, percent = cls.downloadpercent;
 
-	if (!cls.download)
-		return CLF_KpnpLine (text, size);
-	CL_DownloadProgressKB (&have, &total);		// fast-downloads: a kpded2 transfer counts its own way
-	Com_sprintf (text, size, "%s: %dk / %dk (%d%%)", cls.downloadname, have, total, cls.downloadpercent);
+	if (cls.download)
+		CL_DownloadProgressKB (&have, &total);		// fast-downloads: a kpded2 transfer counts its own way
+	else if (!CLF_KpnpProgress (&name, &have, &total, &percent))
+		return false;
+	Com_sprintf (text, size, "%s: %dk / %dk (%d%%)", name, have, total, percent);
 	return true;
 }
 
-// the store's copies of the level's files (or of name) are removed, untied first; nothing installed is touched
-qboolean CL_FilesRedownload (const char *name)
+// the entry's content is the store's, and redownload names it (any entry when name is NULL)
+static qboolean CLF_Redownloads (const clf_entry_t *f, const char *name)
 {
-	clf_entry_t	*f;
-	int			i, n = 0;
+	return (f->state == CLF_STORED || f->state == CLF_FETCHED) && (!name || !Q_stricmp ((char *)f->tie.path, (char *)name));
+}
+
+int CL_FilesRedownload (const char *name)
+{
+	int		i, n = 0;
 
 	if (!clf.current)
-		return false;
+		return -1;
+	for (i = 0; i < clf.count; i++)
+		n += CLF_Redownloads (&clf.list[i], name);
+	if (!n)
+	{
+		if (name)
+			Com_Printf ("redownload: %s was not fetched for this level\n", name);
+		else
+			Com_Printf ("redownload: no file was fetched for this level\n");
+		return 0;
+	}
 	FS_UntieLevel ();
 	for (i = 0; i < clf.count; i++)
-	{
-		f = &clf.list[i];
-		if ((f->state == CLF_STORED || f->state == CLF_FETCHED) && (!name || !Q_stricmp (f->tie.path, (char *)name)))
-		{
-			FS_StoreRemove (&f->tie.hash);
-			n++;
-		}
-	}
-	if (name && !n)
-		Com_Printf ("redownload: %s was not fetched for this level\n", name);
-	else
-		Com_Printf ("redownload: %d fetched files removed; they are fetched again\n", n);
-	return true;
+		if (CLF_Redownloads (&clf.list[i], name))
+			FS_StoreRemove (&clf.list[i].tie.hash);
+	Com_Printf ("redownload: %d fetched files removed; they are fetched again\n", n);
+	return n;
 }

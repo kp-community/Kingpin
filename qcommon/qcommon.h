@@ -811,6 +811,7 @@ qboolean	FS_PathIsAbsolute (const char *path);	// a path that starts with '/' or
 qboolean	FS_NameLeavesGame (const char *name);	// a name that can reach outside the game folders: "..", a leading / or backslash, or a ':'
 qboolean	FS_NameInGame (const char *name);	// a name from a command that stays in the game folders (no "..", ":" or leading slash); prints why when not
 qboolean	FS_NameInGameUnder (const char *prefix, const char *name);	// the same for a name read under a folder (prefix, with its slash): ".." is allowed while the joined name stays in the game folders
+extern const char *const	fs_original_types[2];	// ".mdx", ".md2": the original models the renderer's other formats (.glb .md3) and their .frames and .eject stand beside
 qboolean	FS_DownloadAllowed (const char *name);	// the type of file the game downloads (not a program library, script or the like); client and server both check it
 extern	qboolean	fs_gamedir_changed;	// the game directory has changed since the game started: config.cfg is no longer written (the menus say so)
 char	*FS_BaseGamedir (void);		// where files for main are written
@@ -833,11 +834,12 @@ int		FS_LoadFile (char *path, void **buffer);
 #define	FS_HIT_LINK		1	// in the file a link names,
 #define	FS_HIT_FOLDER	2	// loose in a game folder,
 #define	FS_HIT_PACK		3	// in a pak file,
-#define	FS_HIT_MODULE	4	// supplied by a module (qcommon/kpassets.h)
+#define	FS_HIT_MODULE	4	// supplied by a module (qcommon/kpassets.h),
+#define	FS_HIT_TIED		5	// in the store, for a name the files of a server's level tie (fs_store.c)
 typedef struct
 {
 	int		kind;	// FS_HIT_*
-	int		rank;	// the game directory's rank (0 for a link's file), -1 when there is no file
+	int		rank;	// the game directory's rank (0 for a link's file, the game folder in play's for a tied name's), -1 when there is no file
 } fsfrom_t;
 int		FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from);	// FS_LoadFile that also says where it found the file
 int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: one a server could have sent, run as server text
@@ -881,7 +883,8 @@ typedef struct
 
 qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (cached); false: none, or it cannot be read
 qboolean	FS_StoreHas (const fs_hash_t *hash, int length);	// the store holds content of this hash and length
-FILE		*FS_StorePartOpen (const fs_hash_t *hash, int *held);	// the partial file of a fetch, opened to append (exclusively where that is cheap), *held its bytes; NULL: it cannot be written
+FILE		*FS_StorePartOpen (const fs_hash_t *hash, int *held);	// the partial file of a fetch, opened to append, *held its bytes; NULL: it cannot be written. Not exclusive: two games fetching one hash both fail the commit's check, and the file is fetched again
+
 qboolean	FS_StorePartRead (const fs_hash_t *hash, int offset, byte *buf, int len);	// len bytes of the partial file from offset
 void		FS_StorePartDrop (const fs_hash_t *hash);	// removes the partial file
 qboolean	FS_StoreCommit (const fs_hash_t *hash, int length);	// the partial file enters the store when its length and SHA-256, read again from disk, are these; otherwise it is removed
@@ -894,7 +897,7 @@ typedef struct
 	int			length;
 } fs_tie_t;
 
-void		FS_TieLevel (const fs_tie_t *ties, int count);	// these paths open the store's content, until FS_UntieLevel or the next FS_TieLevel
+qboolean	FS_TieLevel (const fs_tie_t *ties, int count);	// these paths open the store's content, until FS_UntieLevel or the next FS_TieLevel; false: no memory for them, and nothing is tied
 void		FS_UntieLevel (void);
 qboolean	FS_FileTied (const char *name);	// the name opens the store's content now
 qboolean	FS_TieFind (const char *name, char *path, int size);	// for the search (files.c): the store's file on disk that a tied name opens

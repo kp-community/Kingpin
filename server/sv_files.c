@@ -16,14 +16,13 @@ See the GNU General Public License for more details.
 sv_files.c: what the server offers for download, one rule for both protocols' requests, and a level's file list for KPNP
 clients (KP-RFC 0003 12.1): the files a level uses that the server holds as loose files of its own, each with its length
 and SHA-256. A file in a pak is not listed, but for the map, which is listed for the check without the server sending it;
-nor is a player model: the game names one when its player begins, after the list was sent.
+nor is a player model: the game names one when its player begins, after the list was sent. A new model format (.glb,
+.md3) and the files beside one (.frames, .eject) are listed only for a new model, one the server has no original of:
+a server never sends a replacement of a model.
 */
 #include "server.h"
 #include "../qcommon/dlnames.h"
 #include "../client/cl_skins.h"
-
-#define	SVF_MD3_NAMES	256		// the images an MD3 can name: one for each surface, at the renderer's surface limit
-#define	SVF_BESIDE		4		// the files beside a model that a server sends (DL_ReplacementFiles)
 
 _Static_assert (MAX_SKINNAME <= MAX_QPATH, "a skin name of a model's table fits a path of the list");
 
@@ -113,18 +112,34 @@ static size_t SVF_BodySize (const sv_file_t *f)
 	return SVF_VarintSize (len) + len + SVF_VarintSize ((uint64_t)f->length) + FS_HASH_BYTES + 1;
 }
 
-// the end of name is type, in any letter case
-static qboolean SVF_Typed (const char *name, const char *type)
+// a file the list should hold that it does not: counted, and named on the developer's console with the reason
+static qboolean SVF_LeftOut (svf_list_t *l, const char *name, const char *why)
 {
-	size_t	n = strlen (name), t = strlen (type);
+	l->left_out++;
+	Com_DPrintf ("KPNP: %s is not in the level's file list: %s\n", name, why);
+	return false;
+}
 
-	return n > t && !Q_stricmp ((char *)name + n - t, (char *)type);
+// a new model format or a file beside one, whose model has an original (.mdx, .md2) on the server: a replacement
+static qboolean SVF_Replacement (const char *name)
+{
+	char	stem[MAX_QPATH], original[MAX_QPATH];
+	int		i;
+
+	if (!DL_ModelStem (name, stem, sizeof(stem)))
+		return false;
+	for (i = 0; i < (int)(sizeof(fs_original_types) / sizeof(fs_original_types[0])); i++)
+		if (snprintf (original, sizeof(original), "%s%s", stem, fs_original_types[i]) < (int)sizeof(original)
+			&& FS_LoadFile (original, NULL) >= 0)
+			return true;
+	return false;
 }
 
 /*
 Adds a file to the list; true when the list holds it, from now or before (its name in any letter case). Only the needed
 file, the map, is listed when the server does not send it. A name of 64 bytes or more, one that can leave the game
-folders or has a backslash, and a file the list has no room for or that cannot be read, are left out and counted.
+folders or has a backslash, and a file the list has no room for or that cannot be read, are left out and counted. A
+file of no bytes is not listed: there is nothing to send; nor is a replacement of a model (SVF_Replacement).
 */
 static qboolean SVF_Add (svf_list_t *l, const char *name, qboolean needed)
 {
@@ -135,33 +150,30 @@ static qboolean SVF_Add (svf_list_t *l, const char *name, qboolean needed)
 
 	if (!name[0])
 		return false;
-	if (strlen (name) >= MAX_QPATH || FS_NameLeavesGame (name) || strchr (name, '\\'))
-	{
-		l->left_out++;
-		return false;
-	}
+	if (strlen (name) >= MAX_QPATH)
+		return SVF_LeftOut (l, name, "a path of 64 bytes or more");
+	if (FS_NameLeavesGame (name) || strchr (name, '\\'))
+		return SVF_LeftOut (l, name, "a path that leaves the game folders");
 	for (i = 0; i < l->num; i++)
 		if (!Q_stricmp ((char *)name, l->out[i].path))
 			return true;
-	if (!needed && SVF_NameInDir (name, "players/"))
+	if (!needed && (!Q_strncasecmp ((char *)name, "players/", 8) || SVF_Replacement (name)))
 		return false;
 	in_band = SV_FileListed (name);
 	if (!needed && !in_band)
 		return false;
 
 	f = &l->out[l->num];
-	if (l->num == l->max || !FS_FileHash (name, &f->length, &f->hash))
-	{
-		l->left_out++;
+	if (l->num == l->max)
+		return SVF_LeftOut (l, name, "the list is full");
+	if (!FS_FileHash (name, &f->length, &f->hash))
+		return SVF_LeftOut (l, name, "it cannot be read");
+	if (!f->length)
 		return false;
-	}
 	strcpy (f->path, name);
 	size = SVF_BodySize (f);
 	if (size > l->body_max - l->body)
-	{
-		l->left_out++;
-		return false;
-	}
+		return SVF_LeftOut (l, name, "the list is full");
 	f->needed = needed;
 	f->in_band = in_band;
 	l->body += size;
@@ -175,13 +187,7 @@ static void SVF_AddMade (svf_list_t *l, qboolean made, const char *name)
 	if (made)
 		SVF_Add (l, name, false);
 	else
-		l->left_out++;
-}
-
-// what snprintf returned: the text was written whole into size bytes
-static qboolean SVF_Whole (int n, size_t size)
-{
-	return n >= 0 && (size_t)n < size;
+		SVF_LeftOut (l, name, "its whole name does not fit");
 }
 
 // the skins of an alias model's table (.md2, .mdx); a name without its end in its 64 bytes is left out and counted
@@ -194,26 +200,20 @@ static void SVF_SkinTable (svf_list_t *l, const byte *buf, int len)
 	{
 		skin = (const char *)buf + ofs + k * MAX_SKINNAME;
 		if (!memchr (skin, 0, MAX_SKINNAME))
-			l->left_out++;
+			SVF_LeftOut (l, "a skin of a model", "its name has no end");
 		else
 			SVF_Add (l, skin, false);
 	}
 }
 
-// the images an MD3 names; a name without a type is a .tga, as the renderer reads it
+// the images an MD3 names
 static void SVF_Md3Images (svf_list_t *l, const byte *buf, int len)
 {
-	static char	names[SVF_MD3_NAMES][MAX_QPATH];
-	char		path[MAX_QPATH];
-	int			i, n = CL_Md3SkinNames (buf, len, names, SVF_MD3_NAMES);
+	char	names[CL_MD3_IMAGES][MAX_QPATH];
+	int		i, n = CL_Md3SkinNames (buf, len, names, CL_MD3_IMAGES);
 
 	for (i = 0; i < n; i++)
-	{
-		if (strchr (names[i], '.'))
-			SVF_Add (l, names[i], false);
-		else
-			SVF_AddMade (l, SVF_Whole (snprintf (path, sizeof(path), "%s.tga", names[i]), sizeof(path)), path);
-	}
+		SVF_Add (l, names[i], false);
 }
 
 // the images a model file names: an .md2's or .mdx's skin table, an .md3's shaders
@@ -221,9 +221,9 @@ static void SVF_ModelImages (svf_list_t *l, const char *name)
 {
 	byte		*buf;
 	int			len;
-	qboolean	md3 = SVF_Typed (name, ".md3");
+	qboolean	md3 = DL_HasType (name, ".md3");
 
-	if (!md3 && !SVF_Typed (name, ".md2") && !SVF_Typed (name, ".mdx"))
+	if (!md3 && !DL_HasType (name, ".md2") && !DL_HasType (name, ".mdx"))
 		return;
 	len = FS_LoadFile ((char *)name, (void **)&buf);
 	if (!buf)
@@ -235,19 +235,20 @@ static void SVF_ModelImages (svf_list_t *l, const char *name)
 	FS_FreeFile (buf);
 }
 
-// a model a configuration string names, the images it names, and the files the server has beside it (a replacement,
-// with its images, and the sidecars)
+// a model a configuration string names (not a replacement), the images it names, and beside a new model the files the
+// server has beside it
 static void SVF_Model (svf_list_t *l, const char *name)
 {
-	char	beside[SVF_BESIDE][MAX_QPATH];
+	char	beside[DL_SIDECARS][MAX_QPATH];
 	int		i, n;
 
+	if (SVF_Replacement (name))
+		return;
 	SVF_Add (l, name, false);
 	SVF_ModelImages (l, name);
-	n = DL_ReplacementFiles (name, beside, SVF_BESIDE);
+	n = DL_SidecarFiles (name, beside);
 	for (i = 0; i < n; i++)
-		if (SVF_Add (l, beside[i], false))
-			SVF_ModelImages (l, beside[i]);
+		SVF_Add (l, beside[i], false);
 }
 
 // the models after the map (not an inline model, "*", nor a player's, "#")
@@ -281,8 +282,7 @@ static void SVF_SkyTextures (svf_list_t *l, const char *sky)
 	int		i;
 
 	for (i = 0; i < 7 && sky[0]; i++)
-		SVF_AddMade (l, SVF_Whole (snprintf (path, sizeof(path), "env/%s%s.tga", sky, dl_sky_sides[i]), sizeof(path)),
-			path);
+		SVF_AddMade (l, DL_SkyFile (sky, i, path, sizeof(path)), path);
 	for (i = 0; i < CM_NumTextures (); i++)
 		if (CM_TextureName (i)[0])
 			SVF_AddMade (l, DL_TextureFile (CM_TextureName (i), path, sizeof(path)), path);

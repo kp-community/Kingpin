@@ -19,7 +19,8 @@ See the GNU General Public License for more details.
 #include <stddef.h>
 #include <stdint.h>
 
-#define SHA256_HEX	65		// 64 lower-case hex digits and a terminator
+#define SHA256_BYTES	32		// the digest
+#define SHA256_HEX		65		// its 64 lower-case hex digits and a terminator
 
 typedef struct
 {
@@ -31,7 +32,8 @@ typedef struct
 
 void	SHA256_Init (sha256_t *c);
 void	SHA256_Update (sha256_t *c, const void *data, size_t n);
-void	SHA256_Hex (sha256_t *c, char *hex);
+void	SHA256_Final (sha256_t *c, unsigned char digest[SHA256_BYTES]);	// the digest of what was added; c is used up
+void	SHA256_Hex (sha256_t *c, char *hex);	// SHA256_Final as hex
 void	SHA256_Of (const void *data, size_t n, char *hex);
 
 #endif

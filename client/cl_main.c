@@ -1834,13 +1834,13 @@ byte *precache_model; // used for skin checking in alias models
 As the community patch: more of what a map and its players need is downloaded, all over the stock "download" /
 "download5" requests (no protocol change): sounds with the "sound/" prefix, the sky's six sides and its window reflection, the skins named
 inside every .md2 / .mdx (downloaded or not), and a new player model's skinfolder.txt, extras.txt and the extras its variant uses.
-Beyond the patch: a model the server names as .glb or .md3 when the player has no original of it (CL_CheckOrDownloadFile
-asks for no replacement of an installed model), the images inside every .md3, and the .frames and .eject beside a .glb or
-.md3 the player has.
+Beyond the patch: a new model the server names as .glb or .md3, one the player has no original of (CL_CheckOrDownloadFile:
+a server never replaces a model the player has), the images inside every .md3, and the .frames and .eject beside a .glb
+or .md3 the player has.
 */
 static int	dl_skin_model;		// models phase: the CS_MODELS index whose skins are being checked
 static int	dl_skin_index;		// and the next skin in it
-static int	dl_side;			// and the next of dl_beside (dlnames.c) to ask for beside it (CL_CheckModelFrames)
+static int	dl_side;			// and the next file beside it to ask for (CL_CheckModelFrames)
 static int	dl_sky;				// sky phase: next of the 7 files
 static int	dl_fixed;			// sounds phase: the next of dl_fixed_files (dlnames.c) to ask for
 static int	dl_gender;			// sounds phase: which gender (0 male, 1 female) of a "*" player sound is asked for next
@@ -1872,27 +1872,23 @@ static qboolean CL_DownloadNewModel (const char *model, qboolean add)
 }
 static int	dl_extra;			// the current player's next extras entry
 
-#define	DL_MD3_SKINS	64		// the most images an .md3 may name: the renderer refuses a model with more
-
-// the images named in model file `name` (.md3), a name without a type as a .tga (as the renderer reads it); false when a
-// download was started (*idx is the next image to check)
+// the images named in model file `name` (.md3); false when a download was started (*idx is the next image to check)
 static qboolean CL_CheckMd3Skins (const char *name, int *idx)
 {
 	byte	*buf;
 	int		len, num, k;
-	char	names[DL_MD3_SKINS][MAX_QPATH], skin[MAX_QPATH];
+	char	names[CL_MD3_IMAGES][MAX_QPATH];
 
 	len = FS_LoadFile ((char *)name, (void **)&buf);
 	if (!buf)
 		return true;
-	num = CL_Md3SkinNames (buf, len, names, DL_MD3_SKINS);
+	num = CL_Md3SkinNames (buf, len, names, CL_MD3_IMAGES);
 	FS_FreeFile (buf);
 
 	for (k = *idx; k < num; k++)
 	{
 		*idx = k + 1;
-		if (snprintf (skin, sizeof(skin), "%s%s", names[k], strchr (COM_SkipPath (names[k]), '.') ? "" : ".tga") < (int)sizeof(skin)
-			&& !CL_CheckOrDownloadFile (skin))
+		if (!CL_CheckOrDownloadFile (names[k]))
 			return false;
 	}
 	return true;
@@ -1937,18 +1933,15 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 // false when a download was started (dl_side is the next one to ask for)
 static qboolean CL_CheckModelFrames (const char *name)
 {
-	char	stem[MAX_QPATH], side[MAX_QPATH];
+	char	side[DL_SIDECARS][MAX_QPATH];
+	int		n;
 
-	if (!DL_ReplacementType (name) || !DL_OriginalOf (name, stem, sizeof(stem)) || FS_LoadFile ((char *)name, NULL) == -1)
+	if (FS_LoadFile ((char *)name, NULL) == -1)
 		return true;
-	while (dl_side < dl_num_beside)
-	{
-		const dl_beside_t	*b = &dl_beside[dl_side++];
-
-		if (!b->model && snprintf (side, sizeof(side), "%s%s", stem, b->type) < (int)sizeof(side)
-			&& !CL_CheckOrDownloadFile (side))
+	n = DL_SidecarFiles (name, side);		// (none beside another name)
+	while (dl_side < n)
+		if (!CL_CheckOrDownloadFile (side[dl_side++]))
 			return false;
-	}
 	dl_side = 0;
 	return true;
 }
@@ -2304,9 +2297,7 @@ void CL_RequestNextDownload (void)
 	if (precache_check == ENV_CNT+1) {
 		// the sky (CS_SKY): its six sides and the window reflection map (gl_warp.c R_SetSky); Kingpin had no sky step
 		while (dl_sky < 7 && cl.configstrings[CS_SKY][0]) {
-			Com_sprintf(fn, sizeof(fn), "env/%s%s.tga", cl.configstrings[CS_SKY], dl_sky_sides[dl_sky]);
-			dl_sky++;
-			if (!CL_CheckOrDownloadFile(fn))
+			if (DL_SkyFile (cl.configstrings[CS_SKY], dl_sky++, fn, sizeof(fn)) && !CL_CheckOrDownloadFile(fn))
 				return; // started a download
 		}
 		precache_check = TEXTURE_CNT;
@@ -2341,7 +2332,7 @@ same server, which downloads it again. "redownload" alone refreshes the map that
 server offers; "redownload <file>" also refreshes that file (a path below the game directory, such as maps/foo.bsp).
 The server's own wording of the kick is not known without a wire capture, so this does not read it.
 On a KPNP level whose file list is current, nothing installed is moved: the store's copies of what the level fetched (or
-of the named file) are dropped (CL_FilesRedownload), and the client connects again.
+of the named file) are dropped (CL_FilesRedownload), and the client connects again when any was.
 =================
 */
 static int CL_RedlExists (void *ctx, const char *name)
@@ -2391,6 +2382,8 @@ static int CL_RedlMove (const char *relname)
 
 void CL_Redownload_f (void)
 {
+	int		removed;
+
 	if (!cls.servername[0])
 	{
 		Com_Printf ("redownload: no server to reconnect to; connect to one first\n");
@@ -2401,9 +2394,11 @@ void CL_Redownload_f (void)
 		Com_Printf ("usage: redownload [file]\n");
 		return;
 	}
-	if (CL_FilesRedownload (Cmd_Argc () == 2 ? Cmd_Argv (1) : NULL))
+	removed = CL_FilesRedownload (Cmd_Argc () == 2 ? Cmd_Argv (1) : NULL);
+	if (removed >= 0)
 	{
-		CL_Reconnect_f ();
+		if (removed)
+			CL_Reconnect_f ();		// (nothing removed: the connection stays)
 		return;
 	}
 	if (Cmd_Argc () == 2)
@@ -2573,7 +2568,6 @@ void CL_InitLocal (void)
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
 	CL_KpnpInit ();
-	CL_FilesInit ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the

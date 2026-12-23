@@ -36,6 +36,8 @@ The tie is read by the search (files.c), the sound loader thread's included; it 
 #define STORE_BLOCK			0x10000				// bytes hashed at a time
 #define HASH_CACHE_SIZE		4096				// files whose hash is kept; the cache is cleared when it is full
 
+_Static_assert (FS_HASH_BYTES == SHA256_BYTES, "a file's hash is a SHA-256 digest");
+
 static byte		fs_store_block[STORE_BLOCK];	// the main thread's reads for a hash
 
 /*
@@ -176,8 +178,8 @@ void FS_StoreRemove (const fs_hash_t *hash)
 		FS_remove (path);
 }
 
-// the SHA-256 of the next len bytes of f, as hex; false when they cannot all be read
-static qboolean FS_HashStream (FILE *f, int len, char *hex)
+// the SHA-256 of the next len bytes of f; false when they cannot all be read
+static qboolean FS_HashStream (FILE *f, int len, fs_hash_t *hash)
 {
 	sha256_t	c;
 	int			block;
@@ -191,22 +193,21 @@ static qboolean FS_HashStream (FILE *f, int len, char *hex)
 		SHA256_Update (&c, fs_store_block, block);
 		len -= block;
 	}
-	SHA256_Hex (&c, hex);
+	SHA256_Final (&c, hash->b);
 	return true;
 }
 
 // whether the partial file of hash holds length bytes whose SHA-256 is hash
 static qboolean FS_StorePartGood (const char *part, const fs_hash_t *hash, int length)
 {
-	char		hex[SHA256_HEX], want[SHA256_HEX];
+	fs_hash_t	read;
 	FILE		*f;
 	qboolean	good;
 
 	f = FS_fopen (part, "rb");
 	if (!f)
 		return false;
-	FS_HashHex (hash, want);
-	good = FS_filelength (f) == length && FS_HashStream (f, length, hex) && !strcmp (hex, want);
+	good = FS_filelength (f) == length && FS_HashStream (f, length, &read) && !memcmp (read.b, hash->b, sizeof(read.b));
 	fclose (f);
 	return good;
 }
@@ -290,26 +291,10 @@ static void FS_HashedAdd (const fs_hashed_t *id)
 	fs_hashed[fs_numhashed++] = *id;
 }
 
-// the value of a lower-case hex digit
-static int FS_HexDigit (char c)
-{
-	return c >= 'a' ? c - 'a' + 10 : c - '0';
-}
-
-// the hash SHA256_Hex gave as hex digits
-static void FS_HashFromHex (const char *hex, fs_hash_t *hash)
-{
-	int		i;
-
-	for (i = 0 ; i < FS_HASH_BYTES ; i++)
-		hash->b[i] = (byte)(FS_HexDigit (hex[i * 2]) << 4 | FS_HexDigit (hex[i * 2 + 1]));
-}
-
 qboolean FS_FileHash (const char *name, int *length, fs_hash_t *hash)
 {
 	fs_hashed_t	id;
 	const fs_hashed_t	*e;
-	char		hex[SHA256_HEX];
 	FILE		*f;
 	int			len;
 	qboolean	known, ok = true;
@@ -321,12 +306,8 @@ qboolean FS_FileHash (const char *name, int *length, fs_hash_t *hash)
 	e = known ? FS_HashedFind (&id) : NULL;
 	if (e)
 		id.hash = e->hash;
-	else if ((ok = FS_HashStream (f, len, hex)))
-	{
-		FS_HashFromHex (hex, &id.hash);
-		if (known)
-			FS_HashedAdd (&id);
-	}
+	else if ((ok = FS_HashStream (f, len, &id.hash)) && known)
+		FS_HashedAdd (&id);
 	fclose (f);
 	if (!ok)
 		return false;
@@ -429,7 +410,7 @@ static int FS_TieSort (const fs_tie_t *ties, int count, fs_tie_t *set)
 	return n;
 }
 
-void FS_TieLevel (const fs_tie_t *ties, int count)
+qboolean FS_TieLevel (const fs_tie_t *ties, int count)
 {
 	fs_tie_t	*set = NULL;
 	int			n = 0;
@@ -437,7 +418,10 @@ void FS_TieLevel (const fs_tie_t *ties, int count)
 	if (count > 0 && (size_t)count <= SIZE_MAX / sizeof(*set))
 		set = malloc (count * sizeof(*set));
 	if (count > 0 && !set)
-		Com_Printf ("The files of the server's level cannot be used: out of memory\n");
+	{
+		FS_TieSet (NULL, 0);
+		return false;
+	}
 	if (set)
 		n = FS_TieSort (ties, count, set);
 	if (!n)
@@ -446,6 +430,7 @@ void FS_TieLevel (const fs_tie_t *ties, int count)
 		set = NULL;
 	}
 	FS_TieSet (set, n);
+	return true;
 }
 
 void FS_UntieLevel (void)

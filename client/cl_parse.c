@@ -331,7 +331,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		return true;
 	}
 
-	if (DL_ReplacementType (filename) && !CL_ReplacementWanted (filename, false))
+	if (DL_NewModelType (filename) && !CL_NewModelWanted (filename, false))
 		return true;
 
 	if (CL_DownloadIsMissing (filename))

@@ -63,11 +63,12 @@ static qboolean CL_Md3Span (int end, int ofs, int count, int size)
 	return ofs >= 0 && count >= 0 && (int64_t)ofs + (int64_t)count * size <= end;
 }
 
-// adds the surface's image name to names; false for a damaged shader list or one name too many
+// adds the surface's image file to names; false for a damaged shader list, a name too long, or one name too many
 static qboolean CL_Md3Surface (const byte *surf, int size, char names[][MAX_QPATH], int max, int *num)
 {
-	int			nshaders = CL_Md3Int (surf + 76), ofs = CL_Md3Int (surf + 92), i;
-	const char	*name;
+	int			nshaders = CL_Md3Int (surf + 76), ofs = CL_Md3Int (surf + 92), i, made;
+	const char	*name, *last;
+	char		file[MAX_QPATH];
 
 	if (nshaders < 0 || nshaders > MD3_MAX_SHADERS)
 		return false;
@@ -81,12 +82,16 @@ static qboolean CL_Md3Surface (const byte *surf, int size, char names[][MAX_QPAT
 	name = (const char *)surf + ofs;
 	if (!name[0])
 		return true;
+	last = strrchr (name, '/');
+	made = snprintf (file, sizeof(file), "%s%s", name, strchr (last ? last : name, '.') ? "" : ".tga");
+	if (made < 0 || made >= (int)sizeof(file))
+		return false;
 	for (i = 0; i < *num; i++)
-		if (!strcmp (names[i], name))
+		if (!strcmp (names[i], file))
 			return true;
 	if (*num == max)
 		return false;
-	strcpy (names[(*num)++], name);
+	strcpy (names[(*num)++], file);
 	return true;
 }
 

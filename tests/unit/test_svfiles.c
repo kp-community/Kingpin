@@ -27,21 +27,29 @@ See the GNU General Public License for more details.
 //   source        missing; a module's asset              not sent                                  sendable_source
 //                 a map in a pak; a model in a pak       not sent; sent, not listed                sendable_source
 //                 a loose file; a link's file            sent and listed                           sendable_source
-//   list order    every kind of name a level has         map, models (skins, replacements with     build_order
-//                                                        their images, sidecars), sounds, images,
-//                                                        sky, textures, fixed files, download list
+//                 a tied name's file                     sent, not listed                          sendable_source
+//   list order    every kind of name a level has         map, models (skins; a new model's images  build_order
+//                                                        and sidecars), sounds, images, sky,
+//                                                        textures, fixed files, download list
 //   the map       in a pak; loose; switch off            listed, needed, not sent; sent; not sent  build_map
 //                 none                                   nothing listed                            build_empty
-//   models        a player's model, a model in a pak,    not listed; its files beside listed      build_models
-//                 an MD3's image without a type          as a .tga
+//   models        a player's model, a model in a pak     not listed                                build_models
+//                 an original (loose or in a pak) with   the original's files only: never a        build_models
+//                 a .glb, .md3, .frames beside it        replacement
+//                 a .glb or .md3 with no original        listed with its .frames and .eject, an    build_models
+//                                                        .md3's images (a name without a type
+//                                                        as a .tga)
+//                 players/ in other letter case          not listed                                build_models
 //   sounds        a player's sound by gender             not listed                                build_sounds
 //   names         the same path in other letter case     listed once                               build_case
 //                 a space                                listed (KPNP's path check is sv_kpnp.c's) build_space
 //                 64 bytes or more made; a skin name     left out, counted                         build_long
 //                 without its end
+//                 an MD3 image too long with its .tga    the MD3's images not read (cl_skins.c)    build_long
 //                 leaving the game, a backslash          left out, counted                         build_leaves
 //   limits        the bodies' bytes; the entries         left out, counted                         build_limits
 //                 a file that cannot be hashed           left out, counted                         build_limits
+//                 a file of no bytes                     not listed, not counted                   build_limits
 //   settings      allow_download 0; each switch          only the map, not sent; that folder's     build_settings
 //                                                        files left out
 #include "acutest.h"
@@ -147,6 +155,13 @@ const char *const	dl_fixed_files[] = { "pics/fixed.tga", "sound/fixed fixed.wav"
 const int			dl_num_fixed = 2;
 const char *const	dl_sky_sides[7] = { "rt", "bk", "lf", "ft", "up", "dn", "winrefl" };
 
+qboolean DL_HasType (const char *name, const char *type)
+{
+	size_t	n = strlen (name), t = strlen (type);
+
+	return n > t && !Q_stricmp ((char *)name + n - t, (char *)type);
+}
+
 static qboolean Join (char *out, int size, const char *prefix, const char *name, const char *suffix)
 {
 	int		n = snprintf (out, (size_t)size, "%s%s%s", prefix, name, suffix);
@@ -169,17 +184,37 @@ qboolean DL_TextureFile (const char *name, char *out, int size)
 	return Join (out, size, "textures/", name, ".tga");
 }
 
-// beside a .mdx: X.glb, X.md3, X.frames, X.eject
-int DL_ReplacementFiles (const char *model, char out[][MAX_QPATH], int max)
+qboolean DL_SkyFile (const char *sky, int side, char *out, int size)
+{
+	int		n = snprintf (out, (size_t)size, "env/%s%s.tga", sky, dl_sky_sides[side]);
+
+	return n >= 0 && n < size;
+}
+
+const char *const	fs_original_types[2] = { ".mdx", ".md2" };
+
+// the name without its type, for a .glb, .md3, .frames or .eject
+qboolean DL_ModelStem (const char *name, char *out, int size)
 {
 	static const char *const	types[] = { ".glb", ".md3", ".frames", ".eject" };
-	int							stem = (int)strlen (model) - 4, i;
+	int							i;
 
-	if (stem <= 0 || strcmp (model + stem, ".mdx") || max < 4)
-		return 0;
 	for (i = 0; i < 4; i++)
-		snprintf (out[i], MAX_QPATH, "%.*s%s", stem, model, types[i]);
-	return 4;
+		if (DL_HasType (name, types[i]))
+			return Join (out, size, "", name, "") && (out[strlen (name) - strlen (types[i])] = 0, true);
+	return false;
+}
+
+// beside a .glb or .md3: X.frames, X.eject
+int DL_SidecarFiles (const char *model, char out[DL_SIDECARS][MAX_QPATH])
+{
+	int		stem = (int)strlen (model) - 4;
+
+	if (stem <= 0 || (strcmp (model + stem, ".glb") && strcmp (model + stem, ".md3")))
+		return 0;
+	snprintf (out[0], MAX_QPATH, "%.*s.frames", stem, model);
+	snprintf (out[1], MAX_QPATH, "%.*s.eject", stem, model);
+	return 2;
 }
 
 // ---- the model files: a table of 64-byte names stands for an alias model's skins and an MD3's images ----
@@ -190,12 +225,15 @@ int CL_ModelSkinTable (const byte *buf, int len, int *ofs)
 	return len / MAX_SKINNAME;
 }
 
+// a name without a '.' is a .tga; one that does not fit then refuses the file
 int CL_Md3SkinNames (const byte *buf, int len, char names[][MAX_QPATH], int max)
 {
 	int		i, n = len / MAX_QPATH < max ? len / MAX_QPATH : max;
 
 	for (i = 0; i < n; i++)
-		memcpy (names[i], buf + i * MAX_QPATH, MAX_QPATH);
+		if (!Join (names[i], MAX_QPATH, "", (const char *)buf + i * MAX_QPATH, strchr ((const char *)buf + i * MAX_QPATH,
+			'.') ? "" : ".tga"))
+			return 0;
 	return n;
 }
 
@@ -313,12 +351,14 @@ static void test_sendable_source (void)
 	Put (2, "models/mod/tris.mdx", FS_HIT_MODULE);
 	Put (3, "maps/loose.bsp", FS_HIT_FOLDER);
 	Put (4, "models/link/tris.mdx", FS_HIT_LINK);
+	Put (5, "models/tied/tris.mdx", FS_HIT_TIED);
 	TEST_CHECK (!SV_FileSendable ("maps/missing.bsp") && !SV_FileListed ("maps/missing.bsp"));
 	TEST_CHECK (!SV_FileSendable ("models/mod/tris.mdx") && !SV_FileListed ("models/mod/tris.mdx"));
 	TEST_CHECK (!SV_FileSendable ("maps/pak.bsp") && !SV_FileListed ("maps/pak.bsp"));
 	TEST_CHECK (SV_FileSendable ("models/pak/tris.mdx") && !SV_FileListed ("models/pak/tris.mdx"));
 	TEST_CHECK (SV_FileSendable ("maps/loose.bsp") && SV_FileListed ("maps/loose.bsp"));
 	TEST_CHECK (SV_FileSendable ("models/link/tris.mdx") && SV_FileListed ("models/link/tris.mdx"));
+	TEST_CHECK (!SV_FileListed ("models/tied/tris.mdx"));		// a server's file of another server's level
 	allow_download_maps->value = 0;
 	TEST_CHECK (!SV_FileListed ("maps/loose.bsp"));
 }
@@ -336,16 +376,17 @@ static void test_build_empty (void)
 static void test_build_order (void)
 {
 	static const char	skins[1][MAX_SKINNAME] = { "models/m/skin.tga" };
-	static const char	images[1][MAX_QPATH] = { "models/m/q3" };
+	static const char	images[1][MAX_QPATH] = { "models/n/q3" };
 	static const char *const	expect[] = {
-		"maps/x.bsp", "models/m/tris.mdx", "models/m/skin.tga", "models/m/tris.glb", "models/m/tris.md3",
-		"models/m/q3.tga", "models/m/tris.frames", "models/m/tris.eject", "sound/s.wav", "pics/p.tga", "env/skyrt.tga",
-		"env/skywinrefl.tga", "textures/w/t.tga", "pics/fixed.tga", "pics/dl.tga"
+		"maps/x.bsp", "models/m/tris.mdx", "models/m/skin.tga", "models/n/q3.md3", "models/n/q3.tga", "models/n/q3.frames",
+		"models/n/q3.eject", "sound/s.wav", "pics/p.tga", "env/skyrt.tga", "env/skywinrefl.tga", "textures/w/t.tga",
+		"pics/fixed.tga", "pics/dl.tga"
 	};
 
 	Start ();
 	strcpy (cs[CS_MODELS+1], "maps/x.bsp");
 	strcpy (cs[CS_MODELS+2], "models/m/tris.mdx");
+	strcpy (cs[CS_MODELS+3], "models/n/q3.md3");
 	strcpy (cs[CS_SOUNDS+1], "s.wav");
 	strcpy (cs[CS_IMAGES+1], "/pics/p.tga");
 	strcpy (cs[CS_SKY], "sky");
@@ -360,19 +401,20 @@ static void test_build_order (void)
 	Put (4, "env/skyrt.tga", FS_HIT_FOLDER);
 	Put (5, "pics/p.tga", FS_HIT_FOLDER);
 	Put (6, "sound/s.wav", FS_HIT_FOLDER);
-	Put (7, "models/m/tris.eject", FS_HIT_FOLDER);
-	Put (8, "models/m/tris.frames", FS_HIT_FOLDER);
-	Put (9, "models/m/q3.tga", FS_HIT_FOLDER);
-	PutData (10, "models/m/tris.md3", images, sizeof(images));
-	Put (11, "models/m/tris.glb", FS_HIT_FOLDER);
+	Put (7, "models/n/q3.eject", FS_HIT_FOLDER);
+	Put (8, "models/n/q3.frames", FS_HIT_FOLDER);
+	Put (9, "models/n/q3.tga", FS_HIT_FOLDER);
+	PutData (10, "models/n/q3.md3", images, sizeof(images));
+	Put (11, "models/m/tris.glb", FS_HIT_FOLDER);		// beside an original: never listed
 	Put (12, "models/m/skin.tga", FS_HIT_FOLDER);
 	PutData (13, "models/m/tris.mdx", skins, sizeof(skins));
 	Put (14, "maps/x.bsp", FS_HIT_FOLDER);
-	CheckList (Build (1), expect, 15);
+	Put (15, "models/m/tris.frames", FS_HIT_FOLDER);
+	CheckList (Build (1), expect, 14);
 	TEST_CHECK (left == 0);
 	TEST_CHECK (out[0].needed && out[0].in_band);
-	TEST_CHECK (!out[3].needed && out[3].in_band && out[3].length == 100 && out[3].hash.b[0] == 12);
-	TEST_CHECK (SV_FileOf (14) == &out[14] && SV_FileOf (15) == NULL);
+	TEST_CHECK (!out[3].needed && out[3].in_band && out[3].length == sizeof(images) && out[3].hash.b[0] == 11);
+	TEST_CHECK (SV_FileOf (13) == &out[13] && SV_FileOf (14) == NULL);
 }
 
 static void test_build_map (void)
@@ -393,20 +435,27 @@ static void test_build_map (void)
 
 static void test_build_models (void)
 {
-	static const char *const	expect[] = { "models/pak/tris.glb", "models/pak/tris.frames" };
+	static const char *const	expect[] = { "models/g/tris.glb", "models/g/tris.frames", "models/g/tris.eject" };
 
 	Start ();
 	strcpy (cs[CS_MODELS+2], "players/male/tris.mdx");
 	strcpy (cs[CS_MODELS+3], "*1");
 	strcpy (cs[CS_MODELS+4], "#w_pistol.mdx");
 	strcpy (cs[CS_MODELS+5], "models/pak/tris.mdx");
+	strcpy (cs[CS_MODELS+6], "models/g/tris.glb");		// a model of its own: no original
+	strcpy (dl[0], "Players/male/skin.tga");
 	Put (0, "players/male/tris.mdx", FS_HIT_FOLDER);
 	Put (1, "players/male/tris.glb", FS_HIT_FOLDER);
 	Put (2, "models/pak/tris.mdx", FS_HIT_PACK);
 	Put (3, "models/pak/tris.glb", FS_HIT_FOLDER);
 	Put (4, "models/pak/tris.frames", FS_HIT_FOLDER);
 	Put (5, "models/pak/tris.md3", FS_HIT_PACK);
-	CheckList (Build (0), expect, 2);
+	Put (6, "models/g/tris.glb", FS_HIT_FOLDER);
+	Put (7, "models/g/tris.frames", FS_HIT_FOLDER);
+	Put (8, "models/g/tris.eject", FS_HIT_FOLDER);
+	Put (9, "Players/male/skin.tga", FS_HIT_FOLDER);
+	strcpy (cs[CS_MODELS+7], "models/pak/tris.glb");		// named directly, beside an original in a pak: a replacement
+	CheckList (Build (1), expect, 3);
 	TEST_CHECK (left == 0);
 }
 
@@ -471,13 +520,13 @@ static void test_build_long (void)
 	memcpy (skins[1] + MAX_SKINNAME - 5, ".tga", 4);
 	PutData (0, "models/m/tris.mdx", skins, sizeof(skins));
 	Put (1, skins[1], FS_HIT_FOLDER);
-	// an MD3 image of 61 characters, which .tga makes 65
+	// an MD3 image of 61 characters, which .tga makes 65: the renderer refuses the model, and its images are not listed
 	strcpy (cs[CS_MODELS+3], "models/q/tris.md3");
 	memset (images[0], 'e', 61);
 	PutData (2, "models/q/tris.md3", images, sizeof(images));
 	TEST_CHECK (Build (0) == 3);
 	TEST_CHECK (!strcmp (out[1].path, skins[1]));
-	TEST_CHECK (left == 4);
+	TEST_CHECK (left == 3);
 	TEST_MSG ("%d left out", left);
 }
 
@@ -517,6 +566,9 @@ static void test_build_limits (void)
 	TEST_CHECK (left == 1);
 	TEST_CHECK (SV_FilesBuild ((const char (*)[MAX_QPATH])cs, NULL, 0, out, 1, 2 * one, &left) == 1);
 	TEST_CHECK (left == 2);
+	files[1].length = 0;		// nothing to send: not listed, and not counted
+	TEST_CHECK (SV_FilesBuild ((const char (*)[MAX_QPATH])cs, NULL, 0, out, 32, 2 * one, &left) == 1);
+	TEST_CHECK (left == 1);
 }
 
 static void test_build_settings (void)

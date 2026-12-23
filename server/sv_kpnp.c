@@ -482,6 +482,8 @@ static qboolean SVK_FileBytes (client_t *cl, const kpnp_server_event *ev)
 	b.data = kpnp_span_of (cl->download + offset, left < ev->u.file_need.max_bytes ? (size_t)left
 		: ev->u.file_need.max_bytes);
 	r = kpnp_server_file_bytes (svk, ev->conn, &b);
+	if (r == KPNP_OK && b.data.n == left)
+		SVK_FileFree (cl);		// the last bytes: the library keeps what it must send again, and a later need loads the file again
 	return r != KPNP_E_INVALID && r != KPNP_E_BUFFER;
 }
 
@@ -682,6 +684,9 @@ static int SVK_ManifestEntries (int n)
 		if (!SVK_PathChecked (svk_files[i].path))
 		{
 			left_out++;
+			Com_DPrintf ("KPNP: %s is not in the level's file list: a path a client refuses\n", svk_files[i].path);
+			if (svk_files[i].needed)
+				Com_Printf ("KPNP players need the map installed: its name cannot be listed\n");
 			continue;
 		}
 		e = &svk_entries[svk_num_entries];
@@ -739,6 +744,8 @@ static void SVK_Manifest (void)
 		Com_Printf ("KPNP: the list of the level's files could not be declared (%d)\n", r);
 		svk_num_entries = 0;
 	}
+	else if (left_path + left_out)
+		Com_Printf ("KPNP: %d of the level's files are not in its list (developer 1 names them)\n", left_path + left_out);
 	SVK_LogManifest (left_path, left_out, t);
 }
 

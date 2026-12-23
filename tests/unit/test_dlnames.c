@@ -12,63 +12,35 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the names of a level's files (qcommon/dlnames.c), as both protocols' downloads name them. The file
-// system is a fake: a list of the names it finds and of the names tied to a level.
+// unit tests of the names of a level's files (qcommon/dlnames.c), as both protocols' downloads name them.
 //
 // Partitions (what, partition, representative input, case):
 //
 //   fixed list    the files every game needs             77 names, each with a folder and a type    fixed_files
 //   sky           the seven sides                        rt .. dn, winrefl                         sky_sides
+//                 a sky's file; one that does not fit    env/ + sky + side + .tga; none            sky_sides
+//   type          the last part's type, any case         yes; not a folder's dot, not another      has_type
 //   sound         a name; a "#" path; a "*" sound; ""     sound/ + name; the path; none; none       sound_file
 //                 a name that does not fit out           none, never cut                           sound_file
 //   image         a "/" path; a bare name                the path; none                            image_file
 //   texture       a name                                 textures/ + name + .tga                   texture_file
-//   beside        an .mdx, an .md2, another type         the four a server may send; none          replacement_files
-//                 max below four; a name near 64 bytes   the first max; the ones that fit          replacement_files
-//   types         .glb .md3 .frames .eject, any case     a type sent beside a model                replacement_type
-//                 .gltf .mdx .props, no type             not                                       replacement_type
-//   original      a replacement, a sidecar               its name without the type                 original_of
-//                 an original, no type, out too small    none                                      original_of
+//   sidecars      a .glb, an .md3                        its .frames and .eject                    sidecar_files
+//                 an .mdx, .md2, .gltf, .frames, no type none: never a replacement                 sidecar_files
+//                 the table's files beside a model       DL_SIDECARS                               sidecar_files
+//                 a name near 64 bytes                   the ones that fit                         sidecar_files
+//   types         .glb .md3 (models), .frames .eject     a new model format, any case              new_model_type
+//                 .gltf .mdx .props, no type             not                                       new_model_type
+//   stem          a new model, a file beside one         its name without the type                 model_stem
+//                 an original, no type, out too small    none                                      model_stem
 //   format        r_gltf 0, r_md3 0, a sidecar           off, off, on                              format_on
-//   own copy      a .gltf found; a tied .glb; .glb off   the player's own; not; not                player_replacement
+//   kept images   the console fonts, any case; others    kept; not                                 renderer_keeps
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/dlnames.h"
 
-// ---- the file system ----
-
-static const char	*found[8];		// the names the search finds
-static const char	*tied[8];		// the names tied to the level
-
-static qboolean Listed (const char *const *list, const char *name)
-{
-	int		i;
-
-	for (i = 0; i < 8 && list[i]; i++)
-		if (!Q_stricmp ((char *)list[i], (char *)name))
-			return true;
-	return false;
-}
-
-int FS_LoadFile (char *path, void **buffer)
-{
-	if (buffer)
-		*buffer = NULL;
-	return Listed (found, path) ? 100 : -1;
-}
-
-qboolean FS_FileTied (const char *name)
-{
-	return Listed (tied, name);
-}
-
 static void Start (void)
 {
-	int		i;
-
 	Fake_Reset ();
-	for (i = 0; i < 8; i++)
-		found[i] = tied[i] = NULL;
 	Cvar_Get ("r_gltf", "1", 0)->value = 1;
 	Cvar_Get ("r_md3", "1", 0)->value = 1;
 }
@@ -92,9 +64,23 @@ static void test_fixed_files (void)
 
 static void test_sky_sides (void)
 {
+	char	out[MAX_QPATH], tight[16];
+
 	TEST_CHECK (!strcmp (dl_sky_sides[0], "rt"));
 	TEST_CHECK (!strcmp (dl_sky_sides[5], "dn"));
 	TEST_CHECK (!strcmp (dl_sky_sides[6], "winrefl"));
+	TEST_CHECK (DL_SkyFile ("night", 6, out, sizeof(out)) && !strcmp (out, "env/nightwinrefl.tga"));
+	TEST_CHECK (DL_SkyFile ("night", 0, tight, sizeof(tight)) && !strcmp (tight, "env/nightrt.tga"));
+	TEST_CHECK (!DL_SkyFile ("nights", 0, tight, sizeof(tight)));
+}
+
+static void test_has_type (void)
+{
+	TEST_CHECK (DL_HasType ("x.pak", ".pak"));
+	TEST_CHECK (DL_HasType ("models/a/B.PAK", ".pak"));
+	TEST_CHECK (!DL_HasType ("models/a.pak/b", ".pak"));
+	TEST_CHECK (!DL_HasType ("models/a/b.pak2", ".pak"));
+	TEST_CHECK (!DL_HasType ("pak", ".pak"));
 }
 
 // ---- the names of configuration strings ----
@@ -132,56 +118,57 @@ static void test_texture_file (void)
 	TEST_CHECK (!DL_TextureFile ("bar/wall123", tight, sizeof(tight)));
 }
 
-// ---- the files beside a model ----
+// ---- new models ----
 
-static void test_replacement_files (void)
+static void test_sidecar_files (void)
 {
-	static const char	model[] = "models/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mdx";
-	char				out[8][MAX_QPATH];
+	static const char	model[] = "models/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.glb";
+	char				out[DL_SIDECARS][MAX_QPATH];
+	int					i, sidecars = 0;
 
 	Start ();
-	TEST_CHECK (DL_ReplacementFiles ("models/props/chair/tris.mdx", out, 8) == 4);
-	TEST_CHECK (!strcmp (out[0], "models/props/chair/tris.glb"));
-	TEST_CHECK (!strcmp (out[1], "models/props/chair/tris.md3"));
-	TEST_CHECK (!strcmp (out[2], "models/props/chair/tris.frames"));
-	TEST_CHECK (!strcmp (out[3], "models/props/chair/tris.eject"));
-	TEST_CHECK (DL_ReplacementFiles ("models/weapons/grenade/tris.md2", out, 8) == 4);
-	TEST_CHECK (!strcmp (out[0], "models/weapons/grenade/tris.glb"));
-	TEST_CHECK (DL_ReplacementFiles ("models/props/chair/tris.glb", out, 8) == 0);
-	TEST_CHECK (DL_ReplacementFiles ("models/props/chair/tris", out, 8) == 0);
-	TEST_CHECK (DL_ReplacementFiles ("models/props/chair/tris.mdx", out, 2) == 2);
-	TEST_CHECK (!strcmp (out[1], "models/props/chair/tris.md3"));
+	for (i = 0; i < dl_num_new_types; i++)
+		sidecars += !dl_new_types[i].model;
+	TEST_CHECK (sidecars == DL_SIDECARS);
+	TEST_CHECK (DL_SidecarFiles ("models/props/chair/tris.glb", out) == 2);
+	TEST_CHECK (!strcmp (out[0], "models/props/chair/tris.frames") && !strcmp (out[1], "models/props/chair/tris.eject"));
+	TEST_CHECK (DL_SidecarFiles ("models/props/chair/tris.MD3", out) == 2);
+	TEST_CHECK (DL_SidecarFiles ("models/props/chair/tris.mdx", out) == 0);		// an original: never a replacement beside it
+	TEST_CHECK (DL_SidecarFiles ("models/props/chair/tris.md2", out) == 0);
+	TEST_CHECK (DL_SidecarFiles ("models/props/chair/tris.gltf", out) == 0);
+	TEST_CHECK (DL_SidecarFiles ("models/props/chair/tris.frames", out) == 0);
+	TEST_CHECK (DL_SidecarFiles ("models/props/chair/tris", out) == 0);
+	TEST_CHECK (DL_SidecarFiles ("models/props.x/chair", out) == 0);
 
-	// 57 characters before the type: X.glb and X.md3 have 61, X.eject 63, X.frames 64, which does not fit
-	TEST_CHECK (strlen (model) == 61);
-	TEST_CHECK (DL_ReplacementFiles (model, out, 8) == 3);
-	TEST_CHECK (strlen (out[2]) == 63 && !strcmp (out[2] + 57, ".eject"));
+	// 58 characters before the type: X.eject has 64, which does not fit; X.frames 65
+	TEST_CHECK (strlen (model) == 62);
+	TEST_CHECK (DL_SidecarFiles (model, out) == 0);
 }
 
-static void test_replacement_type (void)
+static void test_new_model_type (void)
 {
 	Start ();
-	TEST_CHECK (DL_ReplacementType ("models/a/b.glb"));
-	TEST_CHECK (DL_ReplacementType ("models/a/b.GLB"));
-	TEST_CHECK (DL_ReplacementType ("models/a/b.md3"));
-	TEST_CHECK (DL_ReplacementType ("models/a/b.frames"));
-	TEST_CHECK (DL_ReplacementType ("players/a/b.eject"));
-	TEST_CHECK (!DL_ReplacementType ("models/a/b.gltf"));
-	TEST_CHECK (!DL_ReplacementType ("models/a/b.mdx"));
-	TEST_CHECK (!DL_ReplacementType ("models/a/b.mdx.props"));
-	TEST_CHECK (!DL_ReplacementType ("models/a.b/c"));
+	TEST_CHECK (DL_NewModelType ("models/a/b.glb") && DL_NewModelType ("models/a/b.glb")->model);
+	TEST_CHECK (DL_NewModelType ("models/a/b.GLB") != NULL);
+	TEST_CHECK (DL_NewModelType ("models/a/b.md3") && DL_NewModelType ("models/a/b.md3")->model);
+	TEST_CHECK (DL_NewModelType ("models/a/b.frames") && !DL_NewModelType ("models/a/b.frames")->model);
+	TEST_CHECK (DL_NewModelType ("players/a/b.eject") && !DL_NewModelType ("players/a/b.eject")->model);
+	TEST_CHECK (!DL_NewModelType ("models/a/b.gltf"));
+	TEST_CHECK (!DL_NewModelType ("models/a/b.mdx"));
+	TEST_CHECK (!DL_NewModelType ("models/a/b.mdx.props"));
+	TEST_CHECK (!DL_NewModelType ("models/a.b/c"));
 }
 
-static void test_original_of (void)
+static void test_model_stem (void)
 {
 	char	out[MAX_QPATH], tight[10];
 
 	Start ();
-	TEST_CHECK (DL_OriginalOf ("models/a/b.glb", out, sizeof(out)) && !strcmp (out, "models/a/b"));
-	TEST_CHECK (DL_OriginalOf ("models/a/b.frames", out, sizeof(out)) && !strcmp (out, "models/a/b"));
-	TEST_CHECK (!DL_OriginalOf ("models/a/b.mdx", out, sizeof(out)));
-	TEST_CHECK (!DL_OriginalOf ("models/a/b", out, sizeof(out)));
-	TEST_CHECK (!DL_OriginalOf ("models/a/b.glb", tight, sizeof(tight)));
+	TEST_CHECK (DL_ModelStem ("models/a/b.glb", out, sizeof(out)) && !strcmp (out, "models/a/b"));
+	TEST_CHECK (DL_ModelStem ("models/a/b.frames", out, sizeof(out)) && !strcmp (out, "models/a/b"));
+	TEST_CHECK (!DL_ModelStem ("models/a/b.mdx", out, sizeof(out)));
+	TEST_CHECK (!DL_ModelStem ("models/a/b", out, sizeof(out)));
+	TEST_CHECK (!DL_ModelStem ("models/a/b.glb", tight, sizeof(tight)));
 }
 
 static void test_format_on (void)
@@ -197,35 +184,27 @@ static void test_format_on (void)
 	TEST_CHECK (DL_FormatOn ("models/a/b.tga"));
 }
 
-static void test_player_replacement (void)
+static void test_renderer_keeps (void)
 {
-	Start ();
-	TEST_CHECK (!DL_PlayerReplacement ("models/a/b.mdx"));
-	found[0] = "models/a/b.gltf";
-	TEST_CHECK (DL_PlayerReplacement ("models/a/b.mdx"));
-	TEST_CHECK (!DL_PlayerReplacement ("models/a/b.glb"));		// not an original's name
-	found[0] = "models/a/b.glb";
-	tied[0] = "models/a/b.glb";
-	TEST_CHECK (!DL_PlayerReplacement ("models/a/b.mdx"));		// the server's, for this level
-	tied[0] = NULL;
-	TEST_CHECK (DL_PlayerReplacement ("models/a/b.md2"));
-	Cvar_Get ("r_gltf", "1", 0)->value = 0;
-	TEST_CHECK (!DL_PlayerReplacement ("models/a/b.mdx"));		// the renderer would not draw it
-	found[0] = "models/a/b.frames";
-	Cvar_Get ("r_gltf", "1", 0)->value = 1;
-	TEST_CHECK (!DL_PlayerReplacement ("models/a/b.mdx"));		// a sidecar is not a replacement
+	TEST_CHECK (DL_RendererKeeps ("pics/conchars.tga"));
+	TEST_CHECK (DL_RendererKeeps ("PICS/CONCHARS2.TGA"));
+	TEST_CHECK (DL_RendererKeeps ("pics/conchars3.tga"));
+	TEST_CHECK (DL_RendererKeeps ("pics/conchars_high_11x11.tga"));
+	TEST_CHECK (!DL_RendererKeeps ("pics/conchars4.tga"));
+	TEST_CHECK (!DL_RendererKeeps ("pics/h_hmg.tga"));
 }
 
 TEST_LIST = {
 	{ "fixed_files", test_fixed_files },
 	{ "sky_sides", test_sky_sides },
+	{ "has_type", test_has_type },
 	{ "sound_file", test_sound_file },
 	{ "image_file", test_image_file },
 	{ "texture_file", test_texture_file },
-	{ "replacement_files", test_replacement_files },
-	{ "replacement_type", test_replacement_type },
-	{ "original_of", test_original_of },
+	{ "sidecar_files", test_sidecar_files },
+	{ "new_model_type", test_new_model_type },
+	{ "model_stem", test_model_stem },
 	{ "format_on", test_format_on },
-	{ "player_replacement", test_player_replacement },
+	{ "renderer_keeps", test_renderer_keeps },
 	{ NULL, NULL }
 };

@@ -27,37 +27,37 @@ See the GNU General Public License for more details.
 extern const char *const	dl_fixed_files[];
 extern const int			dl_num_fixed;
 
-// the sky's six sides and its window reflection: "env/" + the sky's name + a side + ".tga"
+// the sky's six sides and its window reflection (DL_SkyFile)
 extern const char *const	dl_sky_sides[7];
 
 /*
-The files a model can have beside it. The candidates of the renderer's replacement search are copied from it
-(ref_gl/gl_rmgltf.c, RM_FindRep: X.glb, X.gltf, X.md3 beside X.mdx or X.md2, each under its format's setting), because
-the engine cannot ask the renderer; the sidecars are the frame mapping and animation (X.frames) and the casing file an
-eject event needs (X.eject). A .gltf is never downloaded: its buffers and images are other files.
+The new model formats a server may send (the renderer's .glb and .md3) and the files beside such a model: the frame
+mapping and animation (X.frames) and the casing file an eject event needs (X.eject). They are downloaded only for a new
+model: one with no original (X.mdx or X.md2, fs_original_types in qcommon.h) anywhere. A server never sends a
+replacement of a model the player has; a .gltf is never sent (its buffers and images are other files).
 */
 typedef struct
 {
 	const char	*type;		// ".glb"
-	qboolean	model;		// a candidate of the replacement search (else a sidecar)
-	qboolean	download;	// a server may send it
-	const char	*setting;	// the renderer's setting that turns the format on, NULL for a sidecar
-} dl_beside_t;
+	qboolean	model;		// a model (else a file beside one)
+	const char	*setting;	// the renderer's setting that turns the format on, NULL for a file beside a model
+} dl_newtype_t;
 
-extern const dl_beside_t	dl_beside[];
-extern const int			dl_num_beside;
+extern const dl_newtype_t	dl_new_types[];
+extern const int			dl_num_new_types;
 
-// the types of the original model a replacement or sidecar stands beside
-extern const char *const	dl_original_types[2];	// ".mdx", ".md2"
+enum { DL_SIDECARS = 2 };	// the files beside a new model (.frames, .eject): the most DL_SidecarFiles gives
 
+qboolean	DL_HasType (const char *name, const char *type);	// the name's type (from its last '.' after its last '/') is type, in any letter case
 qboolean	DL_SoundFile (const char *cs, char *out, int size);		// a sound's configuration string as its file: "sound/" + name, a "#" name as the path; false for a per-model ("*") sound and an empty string
 qboolean	DL_ImageFile (const char *cs, char *out, int size);		// a picture's configuration string as its file: only a "/" name is a path from the game folder
 qboolean	DL_TextureFile (const char *name, char *out, int size);	// a map texture's file: "textures/" + name + ".tga"
+qboolean	DL_SkyFile (const char *sky, int side, char *out, int size);	// a side of the sky's (dl_sky_sides): "env/" + sky + side + ".tga"
 
-int			DL_ReplacementFiles (const char *model, char out[][MAX_QPATH], int max);	// beside an .mdx or .md2: X.glb, X.md3, X.frames, X.eject (the types a server may send), at most max; a name that does not fit is left out
-qboolean	DL_ReplacementType (const char *name);	// a type a server may send beside a model (.glb, .md3, .frames, .eject)
-qboolean	DL_OriginalOf (const char *replacement, char *out, int size);	// the name beside which a replacement or sidecar stands, without its type: the original is out + a dl_original_types type
-qboolean	DL_FormatOn (const char *name);	// the renderer's setting of the name's format is on (r_gltf, r_md3); true for a sidecar
-qboolean	DL_PlayerReplacement (const char *model);	// the player has a replacement of their own for model (X.mdx or X.md2): a candidate whose format is on, found by the search, not tied
+int			DL_SidecarFiles (const char *model, char out[DL_SIDECARS][MAX_QPATH]);	// beside a new model (X.glb, X.md3): X.frames and X.eject, each whole (one that does not fit is left out); none beside another name
+const dl_newtype_t	*DL_NewModelType (const char *name);	// the row of a new model format or a file beside one (.glb, .md3, .frames, .eject), or NULL
+qboolean	DL_ModelStem (const char *name, char *out, int size);	// a new model's or its file's name without its type: its original, if there is one, is out + a fs_original_types type
+qboolean	DL_FormatOn (const char *name);	// the renderer's setting of the name's format is on (r_gltf, r_md3); true for a file beside a model
+qboolean	DL_RendererKeeps (const char *name);	// an image the renderer keeps when the files behind names change (the console fonts): a server's copy would outlive its level
 
 #endif

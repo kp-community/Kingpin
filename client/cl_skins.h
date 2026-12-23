@@ -30,11 +30,13 @@ See the GNU General Public License for more details.
 // renderer loads no more) or its table does not lie inside the file.
 int CL_ModelSkinTable (const byte *buf, int len, int *ofs);
 
-// The image names an MD3 file image of len bytes gives its surfaces (each surface's first shader, which is what the
-// renderer draws), each once, in the order of the surfaces: how many there are, at most max. 0 when the file is shorter
-// than its header, has another ident or version, has a surface or shader list that does not lie inside the file or a
-// shader name with no end inside its 64 bytes, or names more than max images. A name may have no type (the renderer
-// adds .tga).
+#define	CL_MD3_IMAGES	64		// the most images an MD3 names that the renderer loads: it refuses a model that names more
+
+// The image files an MD3 file image of len bytes gives its surfaces (each surface's first shader, which is what the
+// renderer draws), as the renderer reads them: a name whose last part has no type is a .tga. Each file once, in the order
+// of the surfaces: how many there are, at most max. 0 when the file is shorter than its header, has another ident or
+// version, has a surface or shader list that does not lie inside the file or a shader name with no end inside its 64
+// bytes, names a file whose name does not fit MAX_QPATH with its .tga, or names more than max images.
 int CL_Md3SkinNames (const byte *buf, int len, char names[][MAX_QPATH], int max);
 
 #endif

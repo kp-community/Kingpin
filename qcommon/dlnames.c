@@ -101,16 +101,22 @@ const int			dl_num_fixed = sizeof(dl_fixed_files) / sizeof(dl_fixed_files[0]);
 
 const char *const	dl_sky_sides[7] = { "rt", "bk", "lf", "ft", "up", "dn", "winrefl" };
 
-const dl_beside_t	dl_beside[] = {
-	{".glb", true, true, "r_gltf"},
-	{".gltf", true, false, "r_gltf"},
-	{".md3", true, true, "r_md3"},
-	{".frames", false, true, NULL},
-	{".eject", false, true, NULL}
+const dl_newtype_t	dl_new_types[] = {
+	{".glb", true, "r_gltf"},
+	{".md3", true, "r_md3"},
+	{".frames", false, NULL},
+	{".eject", false, NULL}
 };
-const int			dl_num_beside = sizeof(dl_beside) / sizeof(dl_beside[0]);
+const int			dl_num_new_types = sizeof(dl_new_types) / sizeof(dl_new_types[0]);
 
-const char *const	dl_original_types[2] = { ".mdx", ".md2" };
+/*
+The images the renderer keeps when the files behind names change (ref_gl/gl_image.c, GL_FreeImages: the four console
+fonts gl_draw.c loads; its other kept textures are made in memory, not read from files). A server's copy would stay in use
+after its level, so none is taken from a server.
+*/
+static const char *const	dl_kept_images[] = {
+	"pics/conchars.tga", "pics/conchars2.tga", "pics/conchars3.tga", "pics/conchars_high_11x11.tga"
+};
 
 // out = prefix + name + suffix, whole, or false
 static qboolean DL_Join (char *out, int size, const char *prefix, const char *name, const char *suffix)
@@ -141,6 +147,13 @@ qboolean DL_TextureFile (const char *name, char *out, int size)
 	return DL_Join (out, size, "textures/", name, ".tga");
 }
 
+qboolean DL_SkyFile (const char *sky, int side, char *out, int size)
+{
+	int		n = snprintf (out, (size_t)size, "env/%s%s.tga", sky, dl_sky_sides[side]);
+
+	return n >= 0 && n < size;
+}
+
 // the type of name (its last '.' after its last '/'), or NULL
 static const char *DL_Type (const char *name)
 {
@@ -149,90 +162,73 @@ static const char *DL_Type (const char *name)
 	return strrchr (file ? file : name, '.');
 }
 
-// the row of dl_beside for name's type, or NULL
-static const dl_beside_t *DL_Beside (const char *name)
+qboolean DL_HasType (const char *name, const char *type)
+{
+	const char	*t = DL_Type (name);
+
+	return t && !Q_stricmp ((char *)t, (char *)type);
+}
+
+const dl_newtype_t *DL_NewModelType (const char *name)
 {
 	const char	*type = DL_Type (name);
 	int			i;
 
 	if (!type)
 		return NULL;
-	for (i = 0; i < dl_num_beside; i++)
-		if (!Q_stricmp ((char *)type, (char *)dl_beside[i].type))
-			return &dl_beside[i];
+	for (i = 0; i < dl_num_new_types; i++)
+		if (!Q_stricmp ((char *)type, (char *)dl_new_types[i].type))
+			return &dl_new_types[i];
 	return NULL;
 }
 
-// the length of model's name without its type when the type is an original's (.mdx, .md2), else -1
-static int DL_OriginalStem (const char *model)
+int DL_SidecarFiles (const char *model, char out[DL_SIDECARS][MAX_QPATH])
 {
-	const char	*type = DL_Type (model);
+	const dl_newtype_t	*own = DL_NewModelType (model);
+	const char			*type = DL_Type (model);
+	int					i, n = 0, made;
 
-	if (!type || type == model || (Q_stricmp ((char *)type, (char *)dl_original_types[0])
-		&& Q_stricmp ((char *)type, (char *)dl_original_types[1])))
-		return -1;
-	return (int)(type - model);
-}
-
-// out (MAX_QPATH bytes) = the first stem characters of model + type, whole, or false
-static qboolean DL_BesideName (char *out, const char *model, int stem, const char *type)
-{
-	int		n = snprintf (out, MAX_QPATH, "%.*s%s", stem, model, type);
-
-	return n >= 0 && n < MAX_QPATH;
-}
-
-int DL_ReplacementFiles (const char *model, char out[][MAX_QPATH], int max)
-{
-	int		stem = DL_OriginalStem (model), i, n = 0;
-
-	if (stem < 0)
+	if (!own || !own->model || type == model)
 		return 0;
-	for (i = 0; i < dl_num_beside && n < max; i++)
-		if (dl_beside[i].download && DL_BesideName (out[n], model, stem, dl_beside[i].type))
+	for (i = 0; i < dl_num_new_types && n < DL_SIDECARS; i++)
+	{
+		if (dl_new_types[i].model)
+			continue;
+		made = snprintf (out[n], MAX_QPATH, "%.*s%s", (int)(type - model), model, dl_new_types[i].type);
+		if (made >= 0 && made < MAX_QPATH)
 			n++;
+	}
 	return n;
 }
 
-qboolean DL_ReplacementType (const char *name)
+qboolean DL_ModelStem (const char *name, char *out, int size)
 {
-	const dl_beside_t	*b = DL_Beside (name);
-
-	return b && b->download;
-}
-
-qboolean DL_OriginalOf (const char *replacement, char *out, int size)
-{
-	const char	*type = DL_Type (replacement);
+	const char	*type = DL_Type (name);
 	int			stem;
 
-	if (!DL_Beside (replacement) || type == replacement)
+	if (!DL_NewModelType (name) || type == name)
 		return false;
-	stem = (int)(type - replacement);
+	stem = (int)(type - name);
 	if (stem >= size)
 		return false;
-	memcpy (out, replacement, (size_t)stem);
+	memcpy (out, name, (size_t)stem);
 	out[stem] = 0;
 	return true;
 }
 
 qboolean DL_FormatOn (const char *name)
 {
-	const dl_beside_t	*b = DL_Beside (name);
+	const dl_newtype_t	*t = DL_NewModelType (name);
 
-	return !b || !b->setting || Cvar_Get ((char *)b->setting, "1", 0)->value != 0;
+	return !t || !t->setting || Cvar_Get ((char *)t->setting, "1", 0)->value != 0;
 }
 
-qboolean DL_PlayerReplacement (const char *model)
+qboolean DL_RendererKeeps (const char *name)
 {
-	char	name[MAX_QPATH];
-	int		stem = DL_OriginalStem (model), i;
+	int		i;
 
-	if (stem < 0)
-		return false;
-	for (i = 0; i < dl_num_beside; i++)
-		if (dl_beside[i].model && DL_BesideName (name, model, stem, dl_beside[i].type) && DL_FormatOn (name)
-			&& !FS_FileTied (name) && FS_LoadFile (name, NULL) > 0)
+	for (i = 0; i < (int)(sizeof(dl_kept_images) / sizeof(dl_kept_images[0])); i++)
+		if (!Q_stricmp ((char *)name, (char *)dl_kept_images[i]))
 			return true;
 	return false;
 }

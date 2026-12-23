@@ -29,6 +29,8 @@ See the GNU General Public License for more details.
 // The image names of an MD3 file (CL_Md3SkinNames):
 //
 //   file          two surfaces, three shaders, a repeat  the first shader of each, once            md3_good
+//   type          a name with no type in its last part   with .tga (a folder's dot is not a type); md3_good
+//                                                        "x" and "x.tga" are one file
 //                 cut inside a surface or its shaders    refused                                   md3_cut
 //   offsets       surfaces or shaders outside the file   refused                                   md3_bad_offsets
 //                 or inside the surface's header
@@ -36,6 +38,7 @@ See the GNU General Public License for more details.
 //                 a name with no end in its 64 bytes,    refused, also when the name is not the     md3_no_terminator
 //                 in the first shader or a later one     first shader's
 //                 63 characters                          kept whole                                md3_long_name
+//                 60 without a type: 64 with .tga        refused                                   md3_long_name
 //                 an empty first shader, no shaders      no name                                   md3_no_image
 #include "acutest.h"
 #include "fakes.h"
@@ -232,16 +235,19 @@ static char	md3_names[8][MAX_QPATH];
 static void test_md3_good (void)
 {
 	static const char *const	a[] = { "models/x/skin", "models/x/unused.tga", NULL };
-	static const char *const	b[] = { "models/x/skin", NULL };
+	static const char *const	b[] = { "models/x/skin.tga", NULL };
 	static const char *const	c[] = { "models/x/eyes.png", NULL };
+	static const char *const	d[] = { "models/x.y/face", NULL };
 
-	md3_begin (3);
+	md3_begin (4);
 	md3_surface (a);
 	md3_surface (b);
 	md3_surface (c);
-	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 2);
-	TEST_CHECK (!strcmp (md3_names[0], "models/x/skin"));
+	md3_surface (d);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 3);
+	TEST_CHECK (!strcmp (md3_names[0], "models/x/skin.tga"));
 	TEST_CHECK (!strcmp (md3_names[1], "models/x/eyes.png"));
+	TEST_CHECK (!strcmp (md3_names[2], "models/x.y/face.tga"));
 }
 
 static void test_md3_cut (void)
@@ -321,6 +327,16 @@ static void test_md3_long_name (void)
 	md3_surface (a);
 	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 1);
 	TEST_CHECK (!strcmp (md3_names[0], name));
+
+	{
+		static const char	bare[] = "models/x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";	// 60 characters
+		static const char *const	b[] = { bare, NULL };
+
+		TEST_CHECK (strlen (bare) == 60);
+		md3_begin (1);
+		md3_surface (b);
+		TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);		// 64 with its .tga: no room for its end
+	}
 }
 
 static void test_md3_no_image (void)

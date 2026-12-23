@@ -40,6 +40,7 @@ static struct
 	kpnp_level_serial	held;		// the READY of a level that waits for its fetches; 0: none
 	kpnp_file_answer	*answers;	// the level's file answers, in order; from answered on the library has not taken them
 	int				num_answers, answered, max_answers;
+	int				answers_waited;	// the times an answer waited for the library's room this level (the kpnp.files event)
 	struct
 	{
 		qboolean			on;		// a FILE_RESUME's held bytes are being given back
@@ -338,7 +339,8 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 
 	int			i;
 
-	CL_FilesApply ();
+	if (!CL_FilesApply (clk.answers_waited))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the client has no memory for the level's files");
 	if (!map[0] || FS_LoadFile (map, NULL) < 0)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s is not installed", map);
 	if (!CL_LoadLevel (&checksum))
@@ -388,7 +390,10 @@ static qboolean CLK_Answers (clk_close_t *why)
 		a = &clk.answers[clk.answered];
 		r = kpnp_client_file_answer (clk.client, a);
 		if (r == KPNP_E_BUFFER)
+		{
+			clk.answers_waited++;
 			return true;		// (the next frame, after its events are taken)
+		}
 		if (r == KPNP_E_INVALID)
 			return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the file entry %u could not be answered", (unsigned)a->entry.v);
 		if (r != KPNP_OK && a->answer == KPNP_FILE_FETCH)
@@ -553,7 +558,8 @@ static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
 			(int)ev->u.file_data.data.n);
 		return true;
 	case KPNP_CEV_FILE_DONE:
-		CL_FileDone (ev->u.file_done.entry.v);
+		if (!CL_FileDone (ev->u.file_done.entry.v))
+			return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "a file the level needs could not be stored");
 		return true;
 	case KPNP_CEV_FILE_FAILED:
 		CLK_FileFailed (ev);
@@ -602,7 +608,7 @@ static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 	clk.cleared = false;
 	clk.entered = false;
 	clk.held.v = 0;
-	clk.num_answers = clk.answered = 0;
+	clk.num_answers = clk.answered = clk.answers_waited = 0;
 	memset (&clk.resume, 0, sizeof(clk.resume));
 	CL_FilesLevel ((unsigned)ev->u.level.serial.v);
 	return CL_KpnpLevel (ev, why);
