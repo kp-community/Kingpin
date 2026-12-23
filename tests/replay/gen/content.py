@@ -14,6 +14,7 @@
 
 import shutil
 import struct
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +121,14 @@ ROOMS: dict[str, dict[str, Any]] = {
 }
 # the two-room maps in the QBSP map layout: each one's name, and the map of ROOMS whose QBSP twin it is
 QBSP_ROOMS: dict[str, str] = {"gen_rooms_q": "gen_rooms"}
+# the maps at the limits the QBSP layout lifts, by name: the builder, its size, and whether the file is in the QBSP
+# layout (gen_areas' faces have more vertices than an IBSP edge can number)
+LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
+    "gen_chain": (bsp.deep_chain, 1500, False),
+    "gen_deep": (bsp.deep_chain, 131072, False),
+    "gen_areas": (bsp.many_areas, 3000, True),
+    "gen_polys": (bsp.polygon_room, 200, False),
+}
 
 
 def _world(root: Path) -> None:
@@ -129,6 +138,8 @@ def _world(root: Path) -> None:
         write(root, f"maps/{name}.bsp", bsp.two_rooms(**kwargs))
     for name, ibsp in QBSP_ROOMS.items():
         write(root, f"maps/{name}.bsp", bsp.two_rooms(**ROOMS[ibsp], qbsp=True))
+    for name, (builder, size, qbsp) in LIMIT_MAPS.items():
+        write(root, f"maps/{name}.bsp", builder(size, qbsp=qbsp))
     _overlays(root)
     _images(root)
     _limits(root)

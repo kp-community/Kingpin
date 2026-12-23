@@ -470,3 +470,161 @@ def two_rooms(
         b.lighting.clear()
         b.faces = [(p, side, first, n, ti, st, min(0, lo)) for p, side, first, n, ti, st, lo in b.faces]
     return b.pack(ents, vis, areas, portals, qbsp=qbsp, bspx=bspx)
+
+
+# ---- maps at the limits the QBSP layout lifts: a deep node tree, many areas, faces of many edges ----
+
+NO_LIGHT: Styles = (STYLE_NONE, STYLE_NONE, STYLE_NONE, STYLE_NONE)  # a face with no lightmap
+LIT: Styles = (0, STYLE_NONE, STYLE_NONE, STYLE_NONE)  # a face with one lightmap, of style 0
+WORLD_EXTENT = 4096  # a map's coordinates stay within this many units of the origin (the game's movement holds no more)
+ONE_CLUSTER = struct.pack("<3i", 1, 12, 13) + bytes([1, 1])  # visibility: one cluster, which sees and hears itself
+START = '{\n"classname" "info_player_start"\n"origin" "64 128 24"\n}\n'
+# each wall of a box room: the axis it lies across, and whether the room is on its front
+ROOM_WALLS = {
+    "floor": (2, True),
+    "ceil": (2, False),
+    "x0": (0, True),
+    "x1": (0, False),
+    "y0": (1, True),
+    "y1": (1, False),
+}
+
+
+def _box_faces(
+    b: Bsp, x0: float, x1: float, *, ends: tuple[bool, bool], styles: Styles, floor_ceil: bool = True
+) -> dict[str, list[int]]:
+    """the faces of a room from x0 to x1 (ROOM_SIZE wide in y, ROOM_HEIGHT high), one face a wall: the floor and the
+    ceiling (unless floor_ceil is False), the walls at y 0 and ROOM_SIZE, and the end walls at x0 and x1 that `ends`
+    asks for; the gen textures"""
+    w, h = ROOM_SIZE, ROOM_HEIGHT
+    fa: dict[str, list[int]] = {}
+    if floor_ceil:
+        fa["floor"] = [b.face(2, 0, 0, (x0, x1, 0, w), "gen/floor", styles=styles)]
+        fa["ceil"] = [b.face(2, h, 1, (x0, x1, 0, w), "gen/ceil", styles=styles)]
+    if ends[0]:
+        fa["x0"] = [b.face(0, x0, 0, (0, w, 0, h), "gen/wall", styles=styles)]
+    if ends[1]:
+        fa["x1"] = [b.face(0, x1, 1, (0, w, 0, h), "gen/wall", styles=styles)]
+    fa["y0"] = [b.face(1, 0, 0, (x0, x1, 0, h), "gen/wall", styles=styles)]
+    fa["y1"] = [b.face(1, w, 1, (x0, x1, 0, h), "gen/wall", styles=styles)]
+    return fa
+
+
+def _box_chain(b: Bsp, fa: dict[str, list[int]], x0: float, x1: float, target: int) -> int:
+    """the chain of nodes of a room's walls (_box_faces), each holding its wall's face, down to target (a node, or
+    -(leaf + 1)); returns its first node"""
+    dist = {"floor": 0, "ceil": ROOM_HEIGHT, "x0": x0, "x1": x1, "y0": 0, "y1": ROOM_SIZE}
+    walls: list[Wall] = [(ROOM_WALLS[n][0], dist[n], ROOM_WALLS[n][1], fs) for n, fs in fa.items()]
+    return _chain(b, walls, target, ((x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT)))
+
+
+def _new_map(x1: float) -> Bsp:
+    """a map over x 0..x1 with its solid leaf 0, which the walls' chains end in, holding the floor's brush (made first,
+    so that its planes have numbers a 16-bit brush side holds)"""
+    b = Bsp()
+    b.leaf(CONTENTS_SOLID, -1, 0, (0, 0, 0), (0, 0, 0), faces=[])
+    b.leaf_brushes[0] = [b.brush((0, 0, -16), (x1, ROOM_SIZE, 0))]
+    return b
+
+
+def _world(
+    b: Bsp,
+    root: int,
+    x1: float,
+    areas: Sequence[tuple[int, int]],
+    portals: Sequence[tuple[int, int]] = (),
+    *,
+    sky: bool = False,
+    qbsp: bool = False,
+) -> bytes:
+    """the file of a map (_new_map) whose world is the tree from root over x 0..x1, with one cluster and the player
+    start in the first room; sky: the worldspawn names the gen sky"""
+    b.models = [((0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT), (0, 0, 0), root, 0, len(b.faces))]
+    world = '{\n"classname" "worldspawn"\n' + ('"sky" "gen"\n' if sky else "") + "}\n"
+    return b.pack(world + START, ONE_CLUSTER, areas, portals, qbsp=qbsp)
+
+
+def deep_chain(depth: int, *, qbsp: bool = False) -> bytes:
+    """a gen_rooms-sized room whose inside is cut along x by `depth` parallel planes at distinct positions: node i has
+    plane i, its back child a leaf (an empty slab) and its front child node i + 1, the last node's front child the last
+    slab, so the tree is as deep as it has nodes, plus the room's six walls above them. Every slab is in cluster 0 and
+    area 1 and shares one leaf-face range, the room's faces (16-bit leaf-face fields hold); no brushes in the slabs.
+    qbsp: the QBSP map layout"""
+    b = _new_map(ROOM_SIZE)
+    fa = _box_faces(b, 0, ROOM_SIZE, ends=(True, True), styles=LIT)
+    room = sorted(f for fs in fa.values() for f in fs)
+    first = len(b.leaffaces)
+    b.leaffaces += room
+    # the walls' chain first, so that its first node is node 0, the root; it ends in the first cut, or in the one slab
+    root = _box_chain(b, fa, 0, ROOM_SIZE, len(fa) if depth else -2)
+    cuts = [ROOM_SIZE * (i + 1) / (depth + 1) for i in range(depth)]
+    box = (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT)
+    nodes = [b.node(0, x, (math.floor(cuts[i - 1]) if i else 0, 0, 0), box, []) for i, x in enumerate(cuts)]
+    edges = [0.0, *cuts, float(ROOM_SIZE)]
+    for i in range(depth + 1):
+        lo, hi = (math.floor(edges[i]), 0, 0), (math.ceil(edges[i + 1]), ROOM_SIZE, ROOM_HEIGHT)
+        b.leafs.append((0, 0, 1, lo, hi, first, len(room)))
+    for i, n in enumerate(nodes):  # slab i is leaf 1 + i
+        front = nodes[i + 1] if i + 1 < depth else -(1 + depth + 1)
+        b.nodes[n].children = [front, -(1 + i + 1)]
+    return _world(b, root, ROOM_SIZE, [(0, 0), (0, 0)], qbsp=qbsp)
+
+
+def many_areas(count: int, *, qbsp: bool = False) -> bytes:
+    """`count` rooms in a row along x, room k in area k + 1, each as wide and high as gen_rooms' and as long as fits
+    the row within WORLD_EXTENT units (ROOM_SIZE at most); each next pair is joined by a doorway in their shared wall
+    (y 96..160, z 0..96) with area portal k + 1 (closed unless a case opens it); the player start in the first room. No
+    lighting (the faces have no lightmap). The walls split the rooms as a balanced tree. qbsp: the QBSP map layout"""
+    if not 0 < count <= WORLD_EXTENT:
+        msg = f"{count} rooms do not fit a row of {WORLD_EXTENT} units"
+        raise ValueError(msg)
+    step = min(ROOM_SIZE, WORLD_EXTENT // count)
+    b = _new_map(step * count)
+    pieces = [(0, 96, 0, ROOM_HEIGHT), (160, ROOM_SIZE, 0, ROOM_HEIGHT), (96, 160, 96, ROOM_HEIGHT)]
+    shared = {
+        k: {side: [b.face(0, step * k, side, r, "gen/wall", styles=NO_LIGHT) for r in pieces] for side in (1, 0)}
+        for k in range(1, count)
+    }
+
+    def build(lo: int, hi: int) -> int:
+        """the tree of rooms lo..hi - 1: a node or -(leaf + 1)"""
+        x0, x1 = step * lo, step * hi
+        if hi - lo == 1:
+            fa = _box_faces(b, x0, x1, ends=(lo == 0, hi == count), styles=NO_LIGHT)
+            seen = [f for fs in fa.values() for f in fs] + shared.get(lo, {}).get(0, []) + shared.get(hi, {}).get(1, [])
+            leaf = b.leaf(0, 0, lo + 1, (x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT), faces=sorted(seen))
+            return _box_chain(b, fa, x0, x1, -(leaf + 1))
+        mid = (lo + hi) // 2
+        node = b.node(0, step * mid, (x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT), shared[mid][1] + shared[mid][0])
+        b.nodes[node].children = [build(mid, hi), build(lo, mid)]
+        return node
+
+    root = build(0, count)
+    areas: list[tuple[int, int]] = [(0, 0)]
+    portals: list[tuple[int, int]] = []
+    for k in range(count):
+        links = ([(k, k)] if k else []) + ([(k + 1, k + 2)] if k + 1 < count else [])
+        areas.append((len(links), len(portals)))
+        portals += links
+    return _world(b, root, step * count, areas, portals, qbsp=qbsp)
+
+
+def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
+    """a gen_rooms-sized room whose ceiling is one sky face and whose floor is one warped (SURF_WARP) face, each a
+    regular polygon of `edges` edges inside the room's square; the four walls are lit as gen_rooms' are. qbsp: the QBSP
+    map layout"""
+    b = _new_map(ROOM_SIZE)
+    r = ROOM_SIZE / 2
+    turns = [2 * math.pi * i / edges for i in range(edges)]
+    ring = [(r + r * math.cos(a), r + r * math.sin(a)) for a in turns]
+    floor = [(x, y, 0.0) for x, y in ring]
+    ceil = [(x, y, float(ROOM_HEIGHT)) for x, y in ring]
+    fa = {
+        "floor": [b.polygon(2, 0, 0, floor, ti=b.tex("gen/water", 2, SURF_WARP), styles=NO_LIGHT, lightofs=-1)],
+        "ceil": [b.polygon(2, ROOM_HEIGHT, 1, ceil, ti=b.tex("gen/sky", 2, SURF_SKY), styles=NO_LIGHT, lightofs=-1)],
+    }
+    fa |= _box_faces(b, 0, ROOM_SIZE, ends=(True, True), styles=LIT, floor_ceil=False)
+    room = sorted(f for fs in fa.values() for f in fs)
+    leaf = b.leaf(0, 0, 1, (0, 0, 0), (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT), faces=room)
+    root = _box_chain(b, fa, 0, ROOM_SIZE, -(leaf + 1))
+    return _world(b, root, ROOM_SIZE, [(0, 0), (0, 0)], sky=True, qbsp=qbsp)

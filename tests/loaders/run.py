@@ -180,7 +180,8 @@ def check_twins() -> list[str]:
     """the QBSP twin (bsp.twin) of each map is lossless, and build(parse(twin)) is the twin: the minimal maps, the other
     layouts (two lumps that share bytes have no twin: widen() refuses them), the extremes of every narrower field, a map
     with a lump of the twelve that is not whole records and another version, and every IBSP map the replay tests
-    generate that parse() takes; widen() refuses a widened lump that is not whole records"""
+    generate that parse() takes but the maps at the limits (check_generator_qbsp() compares their twins, once); widen()
+    refuses a widened lump that is not whole records"""
     small, layouts = laid_out()
     shared = small.build(layouts.pop("shared"))
     files = {"minimal(lit=False)": bsp.minimal(lit=False).build(), "minimal(lit=True)": small.build()}
@@ -193,7 +194,7 @@ def check_twins() -> list[str]:
     files |= {
         name: data
         for name, data in generated_maps().items()
-        if name not in UNREADABLE and Path(name).stem not in content.QBSP_ROOMS
+        if name not in UNREADABLE and Path(name).stem not in {**content.QBSP_ROOMS, **content.LIMIT_MAPS}
     }
     problems = []
     for name, data in files.items():
@@ -217,7 +218,8 @@ def check_generator_qbsp() -> list[str]:
     that they are; the damaged maps (gen_bad_*) are a two-room map with bytes changed after it is packed, and the world
     limit maps (gen_t3_*, gen/limits.py) are written in the IBSP layout only, so the generator has no QBSP form of
     either, and check_twins() checks their twins. The QBSP maps the generator writes (content.QBSP_ROOMS) are the
-    twins of their two-room maps"""
+    twins of their two-room maps, and each map at the limits (content.LIMIT_MAPS) written in the IBSP layout has its
+    builder's QBSP form as its twin"""
     problems = []
     maps = generated_maps()
     rooms = [maps[f"{name}.bsp"] for name in content.ROOMS]
@@ -230,8 +232,14 @@ def check_generator_qbsp() -> list[str]:
         want, got = bsp.twin(maps[f"{ibsp}.bsp"]), maps[f"{name}.bsp"]
         if got != want:
             problems.append(f"{name}: it and the twin of {ibsp} differ at {first_difference(want, got)}")
+    for name, (builder, size, qbsp) in content.LIMIT_MAPS.items():
+        want, got = builder(size, qbsp=True), maps[f"{name}.bsp"]
+        if not qbsp:
+            got = bsp.twin(got)
+        if got != want:
+            problems.append(f"{name}: its twin and its builder's QBSP form differ at {first_difference(want, got)}")
     for name, data in maps.items():
-        known = data in rooms or Path(name).stem in content.QBSP_ROOMS
+        known = data in rooms or Path(name).stem in {**content.QBSP_ROOMS, **content.LIMIT_MAPS}
         if not known and not name.startswith(("gen_bad_", "gen_t3_")):
             problems.append(f"{name}: the generator writes no QBSP form of it to compare with")
     return problems
