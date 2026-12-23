@@ -552,6 +552,20 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 		client->datagram.overflowed = true;
 }
 
+// no frame keeps a slot of a block that is gone
+static void SV_ClearFrameAreaBits (void)
+{
+	client_t	*cl;
+	int			i;
+
+	for (cl = svs.clients; cl < svs.clients + (int)maxclients->value; cl++)
+		for (i = 0; i < UPDATE_BACKUP; i++)
+		{
+			cl->frames[i].areabits = NULL;
+			cl->frames[i].areabytes = 0;
+		}
+}
+
 /*
 ============
 SV_SizeFrameBuffers
@@ -561,13 +575,14 @@ Sizes the frames' area bits and the merged visibility row from the loaded map
 */
 void SV_SizeFrameBuffers (void)
 {
-	static byte	*block;
+	byte		*block;
 	uint64_t	total;
 	int			words, bytes;
 
-	free (block);
-	block = NULL;
+	free (fatpvs);
 	fatpvs = frame_areabits = NULL;
+	frame_pvslongs = frame_areabytes = 0;
+	SV_ClearFrameAreaBits ();
 
 	words = (CM_NumClusters () + 31) >> 5;
 	bytes = (CM_NumAreas () + 7) >> 3;
@@ -580,7 +595,8 @@ void SV_SizeFrameBuffers (void)
 	frame_pvslongs = words;
 	frame_areabytes = bytes;
 	if (bytes > MAX_FRAME_AREABYTES)
-		Com_DPrintf ("map %s: %i bytes of area bits, a protocol 32 frame carries %i\n", sv.name, bytes, MAX_FRAME_AREABYTES);
+		KPLOG (LA_MAP, LL_DEBUG, "map.areabits", "map=%s bytes=%d frame=%d", KPLog_Q (sv.name), bytes,
+			MAX_FRAME_AREABYTES);
 }
 
 /*
@@ -605,8 +621,11 @@ Points the frame at its client's slot in the block and writes the visible areas 
 */
 static void SV_FrameAreaBits (client_t *client, client_frame_t *frame, int clientarea)
 {
+	size_t	slot;
+
 	SV_CheckFrameSizes ();
-	frame->areabits = frame_areabits + ((size_t)(client - svs.clients) * UPDATE_BACKUP + (frame - client->frames)) * frame_areabytes;
+	slot = (size_t)(client - svs.clients) * UPDATE_BACKUP + (size_t)(frame - client->frames);
+	frame->areabits = frame_areabits + slot * (size_t)frame_areabytes;
 	frame->areabytes = CM_WriteAreaBits (frame->areabits, clientarea);
 }
 
@@ -637,6 +656,7 @@ void SV_FatPVS (vec3_t org)
 		Com_Error (ERR_FATAL, "SV_FatPVS: count < 1");
 	SV_CheckFrameSizes ();
 	longs = (CM_NumClusters()+31)>>5;
+
 	// convert leafs to clusters
 	for (i=0 ; i<count ; i++)
 		leafs[i] = CM_LeafCluster(leafs[i]);
