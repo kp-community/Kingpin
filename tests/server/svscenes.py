@@ -2298,6 +2298,7 @@ def kpnp_files_resume_damaged() -> Scenario:
         "closed reason=5 cause=",
     )
     s.expect_no_kpnp(2, "entered")
+    s.expect_no_kpnp(2, "fault")
     s.expect_no_kpnp(2, f"{DONE}{FILE_MAP} ")
     s.expect_kpnp(3, f"file answer path={FILE_MAP} serial=1 entry=0 fetch from=0")
     s.expect_kpnp_order(3, f"{DONE}{FILE_MAP} bytes=", "entered serial=1")

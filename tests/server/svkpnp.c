@@ -939,7 +939,7 @@ static void Enter (skc_t *k, kpnp_level_serial serial)
 	}
 	else if (r == KPNP_E_STATE)	// a later LEVEL, read already, replaced the level before it was entered
 		Logf (k, "stale ready serial=%llu", (unsigned long long)serial.v);
-	else
+	else if (r != KPNP_E_CLOSED)	// (closed: the library ended the connection over a needed entry; its CLOSED follows)
 		Fault (k, "enter refused");
 }
 
