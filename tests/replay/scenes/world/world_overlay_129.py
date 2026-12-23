@@ -15,25 +15,22 @@ from gen.scene import Scene
 from gen.tiles import VIEW
 from scenes.common import caption, room, scene
 
-CAPTION = "overlay refused: the tiles draw, no overlay quads"
+CAPTION = "overlay of two quads on 126 + 2 pages: loaded"
 
 
 @scene(
     "picture",
     [1, 2],
     counts={
-        1: {"batched": 0, "immediate": 4032, "overlay": 0},
-        2: {"batched": 4032, "draws": 126, "immediate": 0, "overlay": 0},
+        1: {"batched": 0, "immediate": 0, "shader": 4036, "draws": 128, "overlay": 4},
+        2: {"batched": 0, "immediate": 0, "shader": 4036, "draws": 128, "overlay": 4},
     },
-    refuses="more than 128",
-    logs=[
-        "shader path (126 lightmap pages x 4 style",
-        "the map has 126 lightmap pages and the overlay 2: more than 128",
-    ],
+    logs=["shader path (126 lightmap pages + 2 of the map overlay x 4 style slots)"],
 )
 def world_overlay_129(s: Scene) -> None:
-    """a map of 126 lightmap pages with a map overlay of two would have 129: the overlay is refused as a whole and the
-    map draws without it, on the fixed-function path"""
+    """a map of 126 lightmap pages with a map overlay of two: 129 pages with the dynamic one, past the original game's
+    128, which the page tables now hold: the overlay loads, and every surface (4,032 tiles and the quads' four
+    triangles) is on the world shader, in 128 draws"""
     room(s, "gen_t3_ovl129")
     for _ in range(2):
         s.frame(VIEW, twod=caption(CAPTION))

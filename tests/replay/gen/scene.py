@@ -25,6 +25,7 @@ ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 136, 104
 
 Colour = tuple[float, float, float]
 Light = tuple[Vec, Vec, float]
+KpExt = tuple[float, float, float, float]  # a dynamic light's kp_ext
 # origin, colour, alpha and the particle type (0, plain, when left out)
 Particle = tuple[Vec, int, float] | tuple[Vec, int, float, int]
 Lightpaint = tuple[Vec, float, Vec]  # origin, radius, (intensity, red, green, blue)
@@ -286,7 +287,7 @@ class Scene:
         flare_dlights: Sequence[Light] = (),
         lightpaints: Sequence[Lightpaint] = (),
         weather: Sequence[Particle] = (),
-        kp_ext: Sequence[tuple[float, float, float, float]] = (),
+        kp_ext: Sequence[KpExt] = (),
         shot: bool = False,
     ) -> None:
         """one frame: view = dict(org, ang, fov_x, fov_y, x, y, w, h, blend); ents: dicts of entity fields; twod:
@@ -371,7 +372,7 @@ class Scene:
                 self.line(f"ls {k} rgb={vec((r, g, b))} white={f(max(r, g, b))}")
                 self.ls_sent[k] = st[k]
 
-    def lights(self, tag: str, lights: Sequence[Light], kp_ext: Sequence[tuple[float, float, float, float]] = ()) -> None:
+    def lights(self, tag: str, lights: Sequence[Light], kp_ext: Sequence[KpExt] = ()) -> None:
         for k, d in enumerate(lights):
             ext = ",".join(f(x) for x in kp_ext[k]) if k < len(kp_ext) else "0,0,0,0"
             self.line(f"{tag} {k} origin={vec(d[0])} color={vec(d[1])} intensity={f(d[2])} kp_ext={ext}")

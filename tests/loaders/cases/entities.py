@@ -106,7 +106,10 @@ def size_cases() -> Iterator[Case]:
     yield loads("ent.size.one_zero_byte", "ENT-03", "an entity lump of one zero byte", b"\0")
     yield loads("ent.size.limit", "ENT-03", f"an entity lump of {limit} bytes, with no zero byte", WORLD + b" " * fill)
     yield loads(
-        "ent.size.limit_minus_1", "ENT-03", "an entity lump of one byte under Kingpin 1.21's limit", WORLD + b" " * (fill - 1)
+        "ent.size.limit_minus_1",
+        "ENT-03",
+        "an entity lump of one byte under Kingpin 1.21's limit",
+        WORLD + b" " * (fill - 1),
     )
     yield loads(
         "ent.size.limit_ending_in_zero",

@@ -237,13 +237,20 @@ without `__init__.py`, one without a `@scene` function of its name, or one whose
 
 ## The world limits
 
-The scenes of the group `world` put the renderer's world tables at, and past, their limits, and pin what it does there:
-the lightmap pages (126 pages in a map, the 127th refused, the widest and the tallest lightmap a page takes, a map overlay
-whose pages make 128), the 2,048 buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
-fixed-function path, the world shader's two sets and a brush entity), the 8 MB index stream (a bucket of 699,050
-triangles is drawn, one of 699,051 and every bucket after it are not), inline model 1,023 and `*1024`, and 65,536 leaves
-and clusters (the visibility rows the renderer decompresses and merges). The map's hunk (the polygons of a map that
-are more than it holds) is a loader test, `loader.worst.map_hunk`: the game ends.
+The scenes of the group `world` put the renderer's world tables at, and past, the limits the original game and this
+renderer once had, and pin what it does there; the tables are now sized from the map, so each of those maps loads and
+draws whole: the lightmap pages (126 to 130 pages in a map, and 300 with a model and a picture registered after the map
+and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap a page takes; a map overlay whose
+pages make 128 or 129), the buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
+fixed-function path, the world shader's two sets and a brush entity), the index stream (a bucket of more than 699,050
+triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the renderer decompresses
+and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
+1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
+`gen_areas_o`, 256, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face) have the scenes `world_chain`,
+`world_deep`, `world_areas` and `world_polys`; `world_zline` walks a line light along `gen_chain`'s 1,500 planes, and
+`world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
+original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
+polygons.
 
 `gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
 each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a
@@ -263,13 +270,10 @@ of its page (`uploads`) and draws it at once; when the index stream cannot hold 
 of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left undrawn show the clear
 colour, which a bless requires of every pixel.
 
-When a later change moves one of these limits (the buckets and the index buffer sized from the map, the lightmap pages,
-the hunk), these are the scenes whose frames move on purpose, and the change's pull request names each re-blessed frame:
-`world_buckets_2049` (the middle tile shows texture D, not E, and the draws are 2,049, not 2,051), `world_buckets_2049_shader`,
-`world_buckets_8193`, `world_buckets_combo`, `world_buckets_props` and `world_buckets_entity` (the tiles that fall back to
-the fixed-function path join the shader's draws), `world_ibo_cut` (the block and C are drawn), `world_pages_127` and
-`world_pages_130` (the map loads), `world_overlay_129` (the overlay loads, if its limit moves), and
-`loader.worst.map_hunk`. The other `world` scenes do not move.
+The scene builder's `frame()` takes `areabytes` (the length the host gives, when it is not that of `areabits`) and
+`kp_ext` (the dynamic lights' `kp_ext`, in their order; a light without one has 0, as before). A map that the driver
+cannot give video memory for is refused (`loader.ref.bsp_render`, `bsp.vram.*`: `kploader`'s OpenGL reports
+`GL_OUT_OF_MEMORY` from a case's `vram` texture image on), and the same map then loads.
 
 ## The headless test host
 
@@ -559,6 +563,19 @@ once without and once with `cl_stereo`; `scene` instead has them read and change
 the renderer's list with what the registrants left); no scene registers them otherwise, and the command is not in the game
 itself.
 
+**The QBSP scenes.** `map_areaportal_q` and `player_walk_q` play `map_areaportal` and `player_walk` on `gen_rooms_q`,
+`gen_rooms` in the QBSP layout (`Scene.like` names the scene repeated). Their check plays the original scene too and
+compares the two: the client-state logs may differ only as `host/qbsp.rules` allows (the map's name and checksum, and
+the length of the datagrams that carry them; `cldiff.py`'s verdicts SAME, TINY and EXPECTED pass), and the digests in
+no frame outside the `calls` section. `qbsp_deep_walk` walks the player along and across `gen_deep` while a box glides
+down the chain; `qbsp_areas_walk` and `qbsp_areas_ibsp_walk` walk through the rooms of `gen_areas` (3,001 areas: each
+frame carries the 255 bytes a protocol 32 frame holds) and `gen_areas_i` (301 areas, 38 bytes) while an area portal
+opens and closes. `Scene.frame_text` is text every `frame` line of the client-state log must hold (` areabytes=255`,
+` areabytes=38`); the null renderer's digest has the length (` areabytes=N`, and that many bytes) because `kphost`'s
+host has `REFEX_HOST_AREABYTES`, as the engine does. `replay/run.py play --qbsp-twins --retail-game DIR --out DIR` plays the
+retail scenes on the QBSP twins of their maps, written into a `pak1.pak` in a copy of the game folder under `--out`
+(never into DIR), and fails a scene whose log shows no twins' pak.
+
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it
 changes. Keep to well-formed messages within the protocol's limits, as a game sends them.
@@ -618,7 +635,8 @@ sv 0 spawn 6 models/gen/box.md2 160 64 0
 expect 1 spawned at 1500
 ```
 
-- `map NAME`, `set NAME VALUE` (a setting on the engine's command line), `end TIME` (milliseconds of the virtual clock).
+- `map NAME` (`Scenario.map`: `gen_rooms` unless the scenario names another), `set NAME VALUE` (a setting on the engine's
+  command line), `end TIME` (milliseconds of the virtual clock).
 - `client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]`: scripted client N (from 1) at a numeric address and port, with
   its qport, joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's
   folder). The options: `challenge=wrong` (it connects with its challenge plus one), `silent` (it leaves without the
@@ -707,6 +725,11 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `antilag_cap_raised` | the same shot with `sv_antilag 1000`: the server reaches back the whole 800 ms and it hits |
 | `antilag_teleport` | the shot of `antilag_hit`, but the target teleports out of the line of fire: no shot reaches back past a teleport, and it misses |
 | `antilag_inside` | the shooter stands inside the target's box as he sees it, not its box now, and fires away from it: the target stays where it is now for the shot, which misses |
+| `closed_level_refusal` | a protocol 32 client asks for a level on `gen_rooms_q`, a map the original game cannot load: after its challenge it is refused with the print that names the map, and the console says the level is not open |
+| `closed_level_by_areas` | the same on `gen_areas_i`, a map of the original layout with 301 areas |
+| `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer starts with the print and is no longer than the request |
+| `closed_level_change` | one client is in the game when the operator changes to `gen_rooms_q` (`gamemap`): the server drops it with the print and the disconnect; back on `gen_rooms` (`map`) a client that asks is let in |
+| `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 256 areas, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
 
 ## The server log
 
@@ -979,7 +1002,14 @@ are bytes changed after packing, which the generator has no QBSP form of); that 
 layouts, have the sizes and the field widths, signs and order of `WIDENED`; that `lossless()` reports every one-byte
 change of a twin; that `narrow()` refuses each field out of range; and that the twins of the valid map cases (maps a
 loader takes) up to 16 KiB are lossless. `loaders/run.py twins DIR` writes the twin of every valid map case, of any
-size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits).
+size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits). The
+selftest checks the maps of `LIMIT_MAPS` in up to four worker processes (`WORKERS`; CTest gives the test `PROCESSORS
+4`), each against its builder's QBSP form, and leaves them out of the twin round trip.
+
+**`loader.qbsp_twins`** (`run.py twins-compare --dir DIR --ref-exe kploader --cm-exe kpcmodel`; labels `loader`, `unit`
+and `generated`) loads each valid map case and its QBSP twin in both loaders, the collision query cases with their
+answers, and compares the results with the file's path and name, the words IBSP and QBSP and the file checksums taken
+out: a difference is a FAIL line with the case's name. It writes its own cases into `DIR`.
 
 **`loader.bspfacts`** (labels `loader`, `unit` and `generated`; needs the cases) runs `kpbspfacts`, a program built from
 `qcommon/bsplump.c` (the header and lump table both map loaders read), on every `.bsp` of the cases folder and prints,
@@ -1194,7 +1224,7 @@ leaves in clusters, with the visibility lump's own bytes) and `cma_*` (area grap
 | `cm_space` | `CM_PointLeafnum` and `CM_BoxLeafnums`, down to a rounding step from a slanted plane |
 | `cm_vis` | visibility rows (PVS and PHS), `CM_HeadnodeVisible`, leaf clusters and areas, inline models, counts, surfaces |
 | `cm_areas` | area portals, the flood, area bit rows, the portal state |
-| `cm_state` | what answers depend on besides the map: the shared box hull, the row buffers, a map loaded again or replaced, the empty map |
+| `cm_state` | what answers depend on besides the map: the shared box hull, the row buffers, a map loaded again or replaced, the empty map (which a refused load leaves) |
 | `cm_nomap` | the engine before any map was loaded (a group of its own, so that nothing runs before it) |
 | `cm_limits` | `CM_LoadMap`'s refusals, and the box hull where a map's arrays are full |
 
@@ -1239,6 +1269,13 @@ The answer lines are compared as digests of blocks of 64 lines with `answers/ret
 the game's data is in the repository; every platform gives the same answers today. A block that differs is named with
 its first query; every query and its answer are in `OUT/MAP.answers.txt` (`--out`, in CTest
 `build/<preset>/tests/loaders/retail`), to compare with the answers of a build that passes.
+
+`retail.py check --twins` runs the same queries on each map's QBSP twin and holds its answers to the same digests (give
+it an `--out` of its own). `--time N` also reports how long one run of each map's queries takes inside the program, in
+milliseconds: `kpcmodel --repeat N` runs each `ctrace` case's queries N times more, timed and not answered, and its
+result line carries `repeat=N seconds=S`. The time is a report, not a check. `cmquery.c`'s `wportal` and `rportal`
+write and read the portal state block a save holds (the map's count of portals, at least 1,024 words: `words=W` after
+the answer when there are not 1,024).
 
 `retail.py bless --game DIR --exe PROGRAM --out DIR` writes the digests. Where a platform's arithmetic would give other
 bits, `bless --variants` run with its `kpcmodel` writes only its own blocks, `BLOCK@PLATFORM SHA` after the common one,
@@ -1290,7 +1327,8 @@ only the player may, and an asset a source supplies with each origin.
 `assets` the asset sources through the file system's lookups (order, rank, length, the origin an asset declares and the filter
 of a server's, a source that does not do what it said, folders and paks a module inserts and moves, the streamed open, a
 change of game folder, the list assembled again at a module's request, a read of the sources after a source, and the sound loader thread with a source in the list). These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
-folder) and `args` (`key=value` words the manifest line hands the loader).
+folder) and `args` (`key=value` words the manifest line hands the loader; `vram:N` has `kploader`'s OpenGL report
+`GL_OUT_OF_MEMORY` from the case's Nth texture image on).
 
 **Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,
 version 4) headers and records as `qcommon/qfiles.h` has them, and an `Alias` container with a list for each section
