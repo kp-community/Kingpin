@@ -460,7 +460,7 @@ static void test_store_by_hash (void)
 {
 	fs_hash_t	hash;
 	fs_tie_t	tie;
-	char		store[MAX_OSPATH];
+	char		store[MAX_OSPATH * 2];
 	int			i, len = (int)strlen (content_a);
 
 	Begin ("store_by_hash");
