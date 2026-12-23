@@ -24,6 +24,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_dlsched.h"
 #include "cl_xdl.h"
 #include "cl_sys.h"
+#include "cl_files.h"
+#include "../qcommon/dlnames.h"
 
 /* CL_GetSkinFolders' buffer: three 64-byte folder names (body, head, legs) */
 char	cl_skinfolders[192];
@@ -328,6 +330,9 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		Com_Printf ("Refusing to download %s: the game does not download a file of that name or type\n", filename);
 		return true;
 	}
+
+	if (DL_ReplacementType (filename) && !CL_ReplacementWanted (filename, false))
+		return true;
 
 	if (CL_DownloadIsMissing (filename))
 		return true;		// N2: the server said it does not have it

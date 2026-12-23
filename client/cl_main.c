@@ -1834,9 +1834,13 @@ byte *precache_model; // used for skin checking in alias models
 As the community patch: more of what a map and its players need is downloaded, all over the stock "download" /
 "download5" requests (no protocol change): sounds with the "sound/" prefix, the sky's six sides and its window reflection, the skins named
 inside every .md2 / .mdx (downloaded or not), and a new player model's skinfolder.txt, extras.txt and the extras its variant uses.
+Beyond the patch: a model the server names as .glb or .md3 when the player has no original of it (CL_CheckOrDownloadFile
+asks for no replacement of an installed model), the images inside every .md3, and the .frames and .eject beside a .glb or
+.md3 the player has.
 */
 static int	dl_skin_model;		// models phase: the CS_MODELS index whose skins are being checked
 static int	dl_skin_index;		// and the next skin in it
+static int	dl_side;			// and the next of dl_beside (dlnames.c) to ask for beside it (CL_CheckModelFrames)
 static int	dl_sky;				// sky phase: next of the 7 files
 static int	dl_fixed;			// sounds phase: the next of dl_fixed_files (dlnames.c) to ask for
 static int	dl_gender;			// sounds phase: which gender (0 male, 1 female) of a "*" player sound is asked for next
@@ -1868,7 +1872,33 @@ static qboolean CL_DownloadNewModel (const char *model, qboolean add)
 }
 static int	dl_extra;			// the current player's next extras entry
 
-// the skins named in model file `name` (.md2 / .mdx); false when a download was started (*idx is the next skin to check)
+#define	DL_MD3_SKINS	64		// the most images an .md3 may name: the renderer refuses a model with more
+
+// the images named in model file `name` (.md3), a name without a type as a .tga (as the renderer reads it); false when a
+// download was started (*idx is the next image to check)
+static qboolean CL_CheckMd3Skins (const char *name, int *idx)
+{
+	byte	*buf;
+	int		len, num, k;
+	char	names[DL_MD3_SKINS][MAX_QPATH], skin[MAX_QPATH];
+
+	len = FS_LoadFile ((char *)name, (void **)&buf);
+	if (!buf)
+		return true;
+	num = CL_Md3SkinNames (buf, len, names, DL_MD3_SKINS);
+	FS_FreeFile (buf);
+
+	for (k = *idx; k < num; k++)
+	{
+		*idx = k + 1;
+		if (snprintf (skin, sizeof(skin), "%s%s", names[k], strchr (COM_SkipPath (names[k]), '.') ? "" : ".tga") < (int)sizeof(skin)
+			&& !CL_CheckOrDownloadFile (skin))
+			return false;
+	}
+	return true;
+}
+
+// the skins named in model file `name` (.md2 / .mdx / .md3); false when a download was started (*idx is the next skin to check)
 static qboolean CL_CheckModelSkins (const char *name, int *idx)
 {
 	byte	*buf;
@@ -1876,7 +1906,11 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 	char	skin[MAX_QPATH];
 
 	n = strlen (name);
-	if (n < 5 || name[0] == '*' || name[0] == '#' || (Q_stricmp ((char *)name + n - 4, ".md2") && Q_stricmp ((char *)name + n - 4, ".mdx")))
+	if (n < 5 || name[0] == '*' || name[0] == '#')
+		return true;
+	if (!Q_stricmp ((char *)name + n - 4, ".md3"))
+		return CL_CheckMd3Skins (name, idx);
+	if (Q_stricmp ((char *)name + n - 4, ".md2") && Q_stricmp ((char *)name + n - 4, ".mdx"))
 		return true;
 	len = FS_LoadFile ((char *)name, (void **)&buf);
 	if (!buf)
@@ -1896,6 +1930,26 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 		}
 	}
 	FS_FreeFile (buf);
+	return true;
+}
+
+// the sidecars (.frames, .eject) beside model file `name` when it is a .glb or .md3 the player has, each asked for once;
+// false when a download was started (dl_side is the next one to ask for)
+static qboolean CL_CheckModelFrames (const char *name)
+{
+	char	stem[MAX_QPATH], side[MAX_QPATH];
+
+	if (!DL_ReplacementType (name) || !DL_OriginalOf (name, stem, sizeof(stem)) || FS_LoadFile ((char *)name, NULL) == -1)
+		return true;
+	while (dl_side < dl_num_beside)
+	{
+		const dl_beside_t	*b = &dl_beside[dl_side++];
+
+		if (!b->model && snprintf (side, sizeof(side), "%s%s", stem, b->type) < (int)sizeof(side)
+			&& !CL_CheckOrDownloadFile (side))
+			return false;
+	}
+	dl_side = 0;
 	return true;
 }
 
@@ -1994,9 +2048,10 @@ void CL_RequestNextDownload (void)
 				if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check++]))
 				return; // started a download
 		}
-		// then the skins every model names (Quake II 3.20 did the same in a second pass)
+		// then the skins every model names (Quake II 3.20 did the same in a second pass), and the sidecars beside it
 		while (dl_skin_model < MAX_MODELS && cl.configstrings[CS_MODELS+dl_skin_model][0]) {
-			if (!CL_CheckModelSkins (cl.configstrings[CS_MODELS+dl_skin_model], &dl_skin_index))
+			if (!CL_CheckModelSkins (cl.configstrings[CS_MODELS+dl_skin_model], &dl_skin_index)
+				|| !CL_CheckModelFrames (cl.configstrings[CS_MODELS+dl_skin_model]))
 				return; // started a download
 			dl_skin_model++;
 			dl_skin_index = 0;
@@ -2406,6 +2461,7 @@ void CL_Precache_f (void)
 	precache_spawncount = atoi(Cmd_Argv(1));
 	dl_skin_model = 1;		// (0 isn't used)
 	dl_skin_index = 0;
+	dl_side = 0;
 	dl_sky = 0;
 	dl_gender = 0;
 	dl_fixed = 0;
