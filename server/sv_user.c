@@ -1044,6 +1044,17 @@ ucmd_t ucmds[] =
 	{NULL, NULL}
 };
 
+// a protocol 32 sign-on or download command from a KPNP client, which signs on through KPNP and downloads nothing:
+// counted, not run
+static qboolean SV_IgnoredOverKpnp (const ucmd_t *u)
+{
+	if (!u->signon || !sv_client->kpnp.id)
+		return false;
+	sv_client->kpnp.counts.signon_ignored++;
+	Com_DPrintf ("%s's \"%s\" ignored: KPNP client\n", sv_client->name, u->name);
+	return true;
+}
+
 /*
 ==================
 SV_ExecuteUserCommand
@@ -1061,7 +1072,8 @@ void SV_ExecuteUserCommand (char *s)
 	for (u=ucmds ; u->name ; u++)
 		if (!strcmp (Cmd_Argv(0), u->name) )
 		{
-			u->func ();
+			if (!SV_IgnoredOverKpnp (u))
+				u->func ();
 			break;
 		}
 

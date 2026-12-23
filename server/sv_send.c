@@ -165,7 +165,7 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 SV_BroadcastCommand
 
 Sends text to all active protocol 32 clients: the commands of a level
-change, which a KPNP connection does with its own close and connect
+change, which a KPNP connection is told as a new level
 =================
 */
 void SV_BroadcastCommand (char *fmt, ...)
@@ -721,7 +721,7 @@ void SV_SendClientMessages (void)
 	SV_KpnpTick ();
 	now = KPLog_Time ();
 	if (perf_on)
-		perf_send_kpnp_s += now - t;
+		perf_kpnp_tick_s += now - t;
 	t = now;
 
 	// send a message to each connected client; one clock read after each send times it

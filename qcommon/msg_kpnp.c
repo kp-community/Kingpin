@@ -281,10 +281,32 @@ const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count)
 	return msgk_class_binds;
 }
 
+// "name:form.encoding.param" for each field, ":exact" after an exact one, joined by commas; a text longer than size
+// ends after the last field that fits whole, with "..." when that fits
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size)
 {
-	if (size)
-		text[0] = 0;
+	const kpnp_field_desc	*f;
+	size_t					i, len = 0;
+	int						n;
+
+	if (!size)
+		return;
+	text[0] = 0;
+	for (i = 0; i < c->field_count; i++)
+	{
+		f = &c->fields[i];
+		n = snprintf (text + len, size - len, "%s%s:%llu.%llu.%llu%s", i ? "," : "", f->bind->name,
+			(unsigned long long)f->form, (unsigned long long)f->enc, (unsigned long long)f->param,
+			(f->flags & KPNP_FIELD_EXACT) ? ":exact" : "");
+		if (n < 0 || (size_t)n >= size - len)
+		{
+			text[len] = 0;
+			if (size - len > 3)
+				memcpy (text + len, "...", 4);
+			return;
+		}
+		len += (size_t)n;
+	}
 }
 
 const struct kpnp_table_desc *MSG_KpnpTableDescs (size_t *count)

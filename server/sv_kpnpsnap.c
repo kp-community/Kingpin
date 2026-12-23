@@ -118,6 +118,23 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 	return KPNP_OK;
 }
 
+// one kpnp.decl event a class declared, at the debug level: its fields in declared order
+static void SVK_LogClasses (const kpnp_class_desc *classes, size_t num_classes)
+{
+	char	text[2048];		// (kp.player's 69 fields take about 1,250 bytes)
+	size_t	i;
+
+	if (!KPLOG_ON (LA_NET, LL_DEBUG))
+		return;
+	for (i = 0; i < num_classes; i++)
+	{
+		MSG_KpnpClassText (&classes[i], text, sizeof(text));
+		KPLOG (LA_NET, LL_DEBUG, "kpnp.decl", "map=%s class=%s id=%u kind=%llu field_count=%u fields=%s",
+			KPLog_Q (sv.name), classes[i].name, classes[i].id.v, (unsigned long long)classes[i].kind,
+			(unsigned)classes[i].field_count, text);
+	}
+}
+
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	const kpnp_table_desc	*tables;
@@ -139,7 +156,10 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
 	if (r == KPNP_OK)
+	{
+		SVK_LogClasses (classes, num_classes);
 		r = SVK_DeclareStrings (svk, &decl->entries);
+	}
 	if (r == KPNP_OK)
 		r = SVK_DeclareBaselines (svk, &decl->baselines);
 	decl->tables = (int)num_tables;
