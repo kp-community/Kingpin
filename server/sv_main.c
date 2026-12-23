@@ -671,7 +671,8 @@ SV_SetLevelOpen
 Keeps SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients. When it
 is not, the connected protocol 32 clients that are not local are sent why, whatever their message level,
 and dropped; a game that asked for all disconnects hears of each. KPNP clients stay: SV_KpnpLevel sends
-them the new level
+them the new level. The console line is chosen by SV_KpnpOn before SV_KpnpLevel runs, so a level KPNP
+then fails to declare prints its "KPNP off" line after it
 ==================
 */
 void SV_SetLevelOpen (qboolean open)
@@ -686,8 +687,8 @@ void SV_SetLevelOpen (qboolean open)
 		return;
 
 	if (SV_KpnpOn ())
-		who = dedicated->value ? "by protocol 32 clients: only KPNP clients can join"
-			: "by protocol 32 clients: only KPNP clients and the local client can join";
+		who = dedicated->value ? "over the original network protocol: only KPNP clients can join"
+			: "over the original network protocol: only KPNP clients and the local client can join";
 	else
 		who = dedicated->value ? "by network clients: no client can join"
 			: "by network clients: only the local client can join";

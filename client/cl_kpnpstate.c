@@ -42,9 +42,9 @@ static kpnp_class_id	ks_classes[MAX_EDICTS];
 static msgk_entity_t	ks_rows[MAX_EDICTS];
 static msgk_player_t	ks_player;
 
-// the newest snapshot's area bits, which cl.frame points at: a run for the loaded map's areas, made at the level's first
-// snapshot that carries any, and freed only where cl is cleared (CL_KpnpLevel), since cl.frames[] and cl.refdef hold
-// the pointer too
+// the newest snapshot's area bits, which cl.frame points at: a run for the loaded map's areas, never fewer than the 32
+// bytes a renderer that does not read areabytes reads, made at the level's first snapshot that carries any, and freed
+// only where cl is cleared (CL_KpnpLevel), since cl.frames[] and cl.refdef hold the pointer too
 static byte				*ks_vis;
 static int				ks_vis_areas;	// the areas it was made for
 
@@ -280,9 +280,10 @@ static qboolean KS_AreaBits (const kpnp_client_event *ev, clk_close_t *why)
 {
 	const kpnp_span	vis = ev->u.snapshot.vis;
 	const int		areas = ks_vis ? ks_vis_areas : CM_NumAreas ();
-	const size_t	size = ((size_t)areas + 7) >> 3;
+	const size_t	bytes = ((size_t)areas + 7) >> 3;
+	const size_t	size = bytes > MAX_MAP_AREAS / 8 ? bytes : MAX_MAP_AREAS / 8;
 
-	if (vis.n > size)
+	if (vis.n > bytes)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's area bits are %llu bytes, the map has %i "
 			"areas", (unsigned long long)vis.n, areas);
 	if (!vis.n)

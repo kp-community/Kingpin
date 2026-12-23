@@ -34,7 +34,6 @@ static struct
 	qboolean		closing;		// closed from here: the CLOSED event is awaited
 	qboolean		cleared;		// "not sent over KPNP" has been said this level
 	qboolean		entered;		// the level's map is loaded and its ENTER sent: its snapshots can be read
-	kpnp_gamedir	game;			// the game folder of the connection's first level; len 0: no level yet
 	netkpnp_clock_t	clock;
 	char			userinfo[KPNP_USERINFO_MAX + 1];	// the user information the library has not yet taken
 	char			console[KPNP_COMMAND_TEXT_MAX + 1];	// the console command it has not yet taken
@@ -338,25 +337,19 @@ static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
 	clk.entered = r == KPNP_OK;
 	if (clk.entered)
 		clk.level.t_enter = KPLog_Time ();
-	if (r != KPNP_OK && r != KPNP_E_CLOSED)
+	// KPNP_E_STATE: a later LEVEL, read already, replaced this one before its ENTER; its events follow
+	if (r != KPNP_OK && r != KPNP_E_CLOSED && r != KPNP_E_STATE)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the level could not be entered (%d)", (int)r);
 	return true;
 }
 
 /*
-A LEVEL: the client's state starts again for it. A later one on the connection is a level change, which shows the
-loading plaque as protocol 32's does; it keeps the game folder, since a server that changes it restarts instead.
+A LEVEL: the client's state starts again for it. A later one on the connection (serials count from 1) is a level
+change, which shows the loading plaque as protocol 32's does.
 */
 static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 {
-	const kpnp_gamedir	*game = &ev->u.level.game;
-
-	if (!clk.game.len)
-		clk.game = *game;
-	else if (!kpnp_gamedir_eq (game, &clk.game))
-		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the level changes the game folder from \"%s\" to \"%s\" "
-			"without a restart", clk.game.text, game->text);
-	else
+	if (ev->u.level.serial.v > 1)
 		SCR_BeginLoadingPlaque ();
 
 	clk.cleared = false;

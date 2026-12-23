@@ -113,14 +113,14 @@ static void Perf_Report (double now, float hitch_ms, const char *map)
 	KPLOG (LA_PERF, LL_INFO, "perf.window", "seconds=%.1f frames=%d fps=%.1f frame_ms=%.2f p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f max_ms=%.2f"
 		" hitches=%d hitch_ms=%d sv_ms=%.2f game_ms=%.2f cl_ms=%.2f ref_ms=%.2f"
 		" present_p50_ms=%.2f present_p95_ms=%.2f present_p99_ms=%.2f clock_rate=%.3f cmd_rate=%.3f"
-		" pump_max_ms=%.2f pump_sum_ms=%.2f msgs_max=%u send_p32_sum_ms=%.2f send_kpnp_sum_ms=%.2f kpnp_tick_ms=%.2f"
+		" pump_max_ms=%.2f pump_sum_ms=%.2f msgs_max=%u send_p32_sum_ms=%.2f send_kpnp_sum_ms=%.2f kpnp_tick_sum_ms=%.2f"
 		" p32_clients=%d kpnp_clients=%d"
 		" map=%s",
 		secs, frames, frames / secs, sum_s * 1000.0 / frames, Percentile (50), Percentile (95), Percentile (99), max_s * 1000.0,
 		hitches, (int)hitch_ms, (sv_s - game_s) * 1000.0 / frames, game_s * 1000.0 / frames, (cl_s - ref_s) * 1000.0 / frames,
 		ref_s * 1000.0 / frames, PercentileOf (present_samples, npresent, 50), PercentileOf (present_samples, npresent, 95),
 		PercentileOf (present_samples, npresent, 99), clock_rate, cmd_rate, pump_max_us * 0.001, pump_sum_us * 0.001, msgs_max,
-		send_p32_s * 1000.0, send_kpnp_s * 1000.0, kpnp_tick_s * 1000.0 / frames, p32_clients_max, kpnp_clients_max,
+		send_p32_s * 1000.0, send_kpnp_s * 1000.0, kpnp_tick_s * 1000.0, p32_clients_max, kpnp_clients_max,
 		KPLog_Q (map[0] ? map : "-"));
 	if ((clock_rate && (clock_rate < 0.98 || clock_rate > 1.02)) || (cmd_rate && (cmd_rate < 0.98 || cmd_rate > 1.02)))
 		KPLOG (LA_PERF, LL_WARN, "perf.rate", "clock_rate=%.3f cmd_rate=%.3f seconds=%.1f fps=%.1f", clock_rate, cmd_rate,

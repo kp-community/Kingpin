@@ -226,14 +226,17 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 	SVK_SendLevel (cl);
 }
 
-// the client is in the level: spawned as protocol 32's "begin" does
+// the client is in the level: spawned as protocol 32's "begin" does. While the level is due, the connection's level is
+// still the one before, and an ENTER is for that one
 static void SVK_Enter (kpnp_conn_id c)
 {
 	client_t	*cl = SVK_Slot (c);
 
-	if (cl && !cl->kpnp.level.t_enter)
+	if (!cl || cl->kpnp.level_due)
+		return;
+	if (!cl->kpnp.level.t_enter)
 		cl->kpnp.level.t_enter = KPLog_Time ();
-	if (!cl || cl->state != cs_connected || sv.state != ss_game)
+	if (cl->state != cs_connected || sv.state != ss_game)
 		return;
 	cl->kpnp.entered = true;
 	SV_ClientBegin (cl);
@@ -263,16 +266,26 @@ static void SVK_Input (kpnp_conn_id c, kpnp_cmd_num num, kpnp_span row)
 	cl->lastcmd = cmd;
 }
 
+// the length of text up to its first byte 0xFF: the text is cut where protocol 32's reader ends a string, so no KPNP
+// client gets a byte to the game that a protocol 32 client could not send
+static size_t SVK_P32Length (kpnp_span text)
+{
+	const uint8_t	*end = text.n ? memchr (text.p, 0xff, text.n) : NULL;
+
+	return end ? (size_t)(end - text.p) : text.n;
+}
+
 // a console command of the client's, run as protocol 32's string command is
 static void SVK_Command (kpnp_conn_id c, kpnp_span text)
 {
 	client_t	*cl = SVK_Slot (c);
 	char		s[KPNP_COMMAND_TEXT_MAX + 1];
+	size_t		n = SVK_P32Length (text);
 
 	if (!cl)
 		return;
-	memcpy (s, text.p, text.n);
-	s[text.n] = 0;
+	memcpy (s, text.p, n);
+	s[n] = 0;
 	sv_client = cl;
 	SV_ExecuteUserCommand (s);
 }
@@ -336,7 +349,7 @@ static void SVK_Userinfo (kpnp_conn_id c, kpnp_span text)
 	client_t	*cl = SVK_Slot (c);
 
 	if (cl)
-		SV_SetUserinfo (cl, (const char *)text.p, text.n);
+		SV_SetUserinfo (cl, (const char *)text.p, SVK_P32Length (text));
 }
 
 // takes every event the library has: a library that is not drained holds its connections back
@@ -606,8 +619,9 @@ static kpnp_result SVK_Ask (const kpnp_addr *from, const char *text, kpnp_connec
 	return kpnp_server_connect (svk, &req, Netkpnp_Now (&svk_clock), ans);
 }
 
-// whether the library refused the request: its refusal is sent, or nothing when no refusal fits in the request's length
-static qboolean SVK_Refused (const kpnp_connect_ans *ans)
+// sends the library's refusal of the request (nothing when no refusal fits in the request's length), and says whether
+// it refused
+static qboolean SVK_SendRefusal (const kpnp_connect_ans *ans)
 {
 	if (ans->kind == KPNP_ANS_REFUSE)
 		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\n%s", ans->text);
@@ -623,7 +637,7 @@ sv_door_t SV_KpnpClosedDoor (const char *text)
 		return SV_DOOR_P32;
 	if (SVK_Word ())
 		return SV_DOOR_KPNP;
-	if (SVK_Ask (&from, text, &ans) == KPNP_OK && SVK_Refused (&ans))
+	if (SVK_Ask (&from, text, &ans) == KPNP_OK && SVK_SendRefusal (&ans))
 		return SV_DOOR_ANSWERED;
 	return SV_DOOR_P32;
 }
@@ -639,7 +653,7 @@ static const char *SVK_Answered (client_t *cl, const client_kpnp_t *old, kpnp_re
 	}
 	if (r != KPNP_OK)
 		return "";		// protocol 32: the library could not answer (no level yet, the random source failed)
-	if (SVK_Refused (ans))
+	if (SVK_SendRefusal (ans))
 		return NULL;
 	if (ans->kind != KPNP_ANS_ACCEPT)
 		return "";		// protocol 32: the client did not ask
@@ -656,7 +670,8 @@ static const char *SVK_Answered (client_t *cl, const client_kpnp_t *old, kpnp_re
 }
 
 // On a level that is not open, the local client's request without the connect word is protocol 32's and is not put to
-// the library, which would refuse it, and nothing else gets in unless the library accepts it as KPNP.
+// the library, which would refuse it, and nothing else gets in unless the library accepts it as KPNP. The library
+// refuses with the sentence only on such a level, so only there is it given one.
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 {
 	static kpnp_connect_ans	ans;
@@ -669,8 +684,9 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 	{
 		if (open || !local || SVK_Word ())
 		{
-			SV_ClosedLevelText (refusal, sizeof(refusal));
-			text = SVK_Answered (cl, old, SVK_Ask (&from, refusal, &ans), &ans);
+			if (!open)
+				SV_ClosedLevelText (refusal, sizeof(refusal));
+			text = SVK_Answered (cl, old, SVK_Ask (&from, open ? NULL : refusal, &ans), &ans);
 		}
 		SVK_CloseOld (old, cl->kpnp.id);
 	}
@@ -713,7 +729,8 @@ void SV_KpnpFrame (void)
 		return;
 	now = Netkpnp_Now (&svk_clock);
 
-	// the library keeps a connection that sends anything but its HELLO
+	// the library ends a pending connection five seconds after its last answer, but answers a repeated request again;
+	// a client that keeps asking without its HELLO is dropped here (its slot keeps the first answer's time)
 	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
 		if (cl->kpnp.id && !cl->kpnp.hello && curtime - cl->kpnp.answered > SVK_HELLO_MS)
 			SV_DropClient (cl);
@@ -784,16 +801,12 @@ void SV_KpnpTick (void)
 	SV_KpnpStoreTick (svk);
 }
 
-// the client's snapshot, sent at once; a client whose reliable unit did not fit is dropped. The slot's protocol 32
-// buffers, which a command of protocol 32's (download2 to download4) can still write and nothing sends, are emptied.
-// The events the send gives (a command the library stopped waiting for, a close) are taken at the next frame's start,
+// the client's snapshot, sent at once; a client whose reliable unit did not fit is dropped. The events the send gives (a command the library stopped waiting for, a close) are taken at the next frame's start,
 // so no command runs while the frames are sent.
 void SV_KpnpSend (client_t *cl)
 {
 	if (sv.state != ss_game)
 		return;
-	SZ_Clear (&cl->netchan.message);
-	SZ_Clear (&cl->datagram);
 	if (cl->kpnp.overflowed)
 	{
 		SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", cl->name);
