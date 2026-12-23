@@ -111,6 +111,9 @@ foreach(_scene IN LISTS _scenes)
 			TIMEOUT 60)
 	endif()
 endforeach()
+# gen_deep: each trace of qbsp_deep_walk goes down a chain of 131,078 nodes, which takes several times the minute of
+# the other scenes under the sanitizers
+set_tests_properties(host.scene.qbsp_deep_walk PROPERTIES TIMEOUT 900)
 add_test(NAME host.retail_demos
 	COMMAND ${_play} demos --kphost $<TARGET_FILE:kphost> --game "${KP_GAME_DIR}" --demos "${KP_DEMO_DIR}"
 		--out "${_work}/out/retail" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail")
