@@ -828,7 +828,7 @@ THE CLIENT
 
 void CL_KpnpInit (void)
 {
-	cl_kpnp = Cvar_Get ("cl_kpnp", "0", 0);
+	cl_kpnp = Cvar_Get ("cl_kpnp", "1", 0);
 }
 
 void CL_KpnpWord (int request_len, char *word, int size)
