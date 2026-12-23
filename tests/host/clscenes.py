@@ -3700,7 +3700,9 @@ def kpnp_print_spoof() -> Scene:
     log shows its print between the connect and the server's answer): the text is shown and the attempt goes on, so
     the client enters the game over KPNP."""
     s = new_kpnp(kpnp_print_spoof)
-    for frame in range(1, 7):  # the attempt is open in frame 2; the others show the print does no harm before or after
+    # the attempt is open in frame 2; the others show the print does no harm before or after it (none later: a print
+    # from frame 5 on meets the server's "entered the game" in an order the two protocols do not share)
+    for frame in range(1, 5):
         s.cl(frame, 'host_spoof 127.0.0.1:27999 print "Server is full"')
     s.prints.append("Server is full")
     s.never += ["The server refused the connection.", "The server's answer cannot be used with KPNP"]
