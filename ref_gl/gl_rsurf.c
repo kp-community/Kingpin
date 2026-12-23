@@ -2070,7 +2070,6 @@ void GL_BeginBuildingLightmaps (model_t *model)
 		gl_state.lightmap_textures = TEXNUM_LIGHTMAPS;
 
 	gl_lms.current_lightmap_texture = 1;
-	LM_GrowChains (2);
 
 	// the lightmaps' internal format follows gl_monolightmap
 	switch (toupper (gl_monolightmap->string[0]))
