@@ -19,6 +19,7 @@ import argparse
 import dataclasses
 import functools
 import json
+import os
 import re
 import shutil
 import struct
@@ -26,7 +27,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -62,6 +64,11 @@ LAYOUTS = 2  # the record sets of a map file: IBSP and QBSP
 FILES_JSON = "files.json"  # in the cases folder: each case's file, which a case's fields may name ({file})
 # the engine loaders kpcmodel runs (cmrun.c); a group's other engine cases need the whole engine (kphost)
 KPCMODEL_LOADERS = ("cmap", "cmap_cache", "ctrace")
+WORKERS = min(4, os.cpu_count() or 1)  # the selftest's processes: Construct takes seconds on each large map
+
+# runs a function over items, one result each, in order: the builtin map, or a pool's
+Item = tuple[str, bytes]
+Pmap = Callable[[Callable[[Item], list[str]], Iterable[Item]], Iterable[list[str]]]
 
 
 def first_difference(a: bytes, b: bytes) -> str:
@@ -159,24 +166,35 @@ def generated_maps() -> dict[str, bytes]:
     }
 
 
-def check_generated() -> list[str]:
+def generated_problems(item: Item) -> list[str]:
+    """a generated map: build(parse(file)) is the file (a damaged one: parse() refuses it)"""
+    name, data = item
+    if name not in UNREADABLE:
+        return check_round_trip(name, data)
+    try:
+        bsp.parse(data)
+    except FormatError:
+        return []
+    return [f"{name}: parse() takes a file that has a lump outside it"]
+
+
+def check_generated(pmap: Pmap = map) -> list[str]:
     """every map the replay tests generate: build(parse(file)) is the file"""
-    problems = []
     maps = generated_maps()
-    for name, data in maps.items():
-        if name not in UNREADABLE:
-            problems += check_round_trip(name, data)
-            continue
-        try:
-            bsp.parse(data)
-        except FormatError:
-            continue
-        problems.append(f"{name}: parse() takes a file that has a lump outside it")
     print(f"{len(maps)} generated maps")
-    return problems
+    return [
+        p for problems in pmap(generated_problems, sorted(maps.items(), key=lambda m: -len(m[1]))) for p in problems
+    ]
 
 
-def check_twins() -> list[str]:
+def twin_problems(item: Item) -> list[str]:
+    """the QBSP twin of a map is lossless, and build(parse(twin)) is the twin"""
+    name, data = item
+    twin = bsp.twin(data)
+    return [f"{name}: {p}" for p in bsp.lossless(data, twin)] + check_round_trip(f"{name}, twin", twin)
+
+
+def check_twins(pmap: Pmap = map) -> list[str]:
     """the QBSP twin (bsp.twin) of each map is lossless, and build(parse(twin)) is the twin: the minimal maps, the other
     layouts (two lumps that share bytes have no twin: widen() refuses them), the extremes of every narrower field, a map
     with a lump of the twelve that is not whole records and another version, and every IBSP map the replay tests
@@ -196,10 +214,7 @@ def check_twins() -> list[str]:
         for name, data in generated_maps().items()
         if name not in UNREADABLE and Path(name).stem not in {**content.QBSP_ROOMS, **content.LIMIT_MAPS}
     }
-    problems = []
-    for name, data in files.items():
-        twin = bsp.twin(data)
-        problems += [f"{name}: {p}" for p in bsp.lossless(data, twin)] + check_round_trip(f"{name}, twin", twin)
+    problems = [p for found in pmap(twin_problems, sorted(files.items(), key=lambda f: -len(f[1]))) for p in found]
     short = bsp.minimal(lit=True)
     short.raw[bsp.LUMP_NODES] = short.lump_bytes(bsp.LUMP_NODES)[:-1]
     for name, data in (
@@ -209,6 +224,18 @@ def check_twins() -> list[str]:
         if refusal(functools.partial(bsp.twin, data)) is None:
             problems.append(f"widen() takes a map with {name}")
     print(f"{len(files)} QBSP twins")
+    return problems
+
+
+def check_limit_twins(maps: Mapping[str, bytes]) -> list[str]:
+    """the twin of each map at the limits (content.LIMIT_MAPS) written in the IBSP layout is its builder's QBSP form"""
+    problems = []
+    for name, (builder, size, qbsp) in content.LIMIT_MAPS.items():
+        want, got = builder(size, qbsp=True), maps[f"{name}.bsp"]
+        if not qbsp:
+            got = bsp.twin(got)
+        if got != want:
+            problems.append(f"{name}: its twin and its builder's QBSP form differ at {first_difference(want, got)}")
     return problems
 
 
@@ -232,12 +259,6 @@ def check_generator_qbsp() -> list[str]:
         want, got = bsp.twin(maps[f"{ibsp}.bsp"]), maps[f"{name}.bsp"]
         if got != want:
             problems.append(f"{name}: it and the twin of {ibsp} differ at {first_difference(want, got)}")
-    for name, (builder, size, qbsp) in content.LIMIT_MAPS.items():
-        want, got = builder(size, qbsp=True), maps[f"{name}.bsp"]
-        if not qbsp:
-            got = bsp.twin(got)
-        if got != want:
-            problems.append(f"{name}: its twin and its builder's QBSP form differ at {first_difference(want, got)}")
     for name, data in maps.items():
         known = data in rooms or Path(name).stem in {**content.QBSP_ROOMS, **content.LIMIT_MAPS}
         if not known and not name.startswith(("gen_bad_", "gen_t3_")):
@@ -538,23 +559,29 @@ def check_paks() -> list[str]:
 
 
 def selftest() -> int:
-    """the formats against the generated maps and models and against known values; 0 when all hold"""
-    problems = (
-        check_checksums()
-        + check_minimal()
-        + check_layouts()
-        + check_generated()
-        + check_twins()
-        + check_generator_qbsp()
-        + check_builders()
-        + check_qbsp_records()
-        + check_lossless_detects()
-        + check_narrow_refusals()
-        + check_case_twins()
-        + check_models()
-        + check_pictures()
-        + check_paks()
-    )
+    """the formats against the generated maps and models and against known values; 0 when all hold. The large maps take
+    seconds each in Construct, so the checks of the maps run in worker processes: the maps at the limits start first, in
+    one worker, beside the rest"""
+    maps = generated_maps()  # made once here: the workers are given the files, not the generator
+    with ProcessPoolExecutor(WORKERS) as pool:
+        limits = pool.submit(check_limit_twins, maps)
+        problems = (
+            check_checksums()
+            + check_minimal()
+            + check_layouts()
+            + check_generated(pool.map)
+            + check_twins(pool.map)
+            + check_generator_qbsp()
+            + check_builders()
+            + check_qbsp_records()
+            + check_lossless_detects()
+            + check_narrow_refusals()
+            + check_case_twins()
+            + check_models()
+            + check_pictures()
+            + check_paks()
+            + limits.result()
+        )
     for line in problems:
         print(f"FAIL {line}")
     return 1 if problems else 0
@@ -1007,6 +1034,94 @@ def bspfacts(args: argparse.Namespace) -> int:
     return 1 if problems else 0
 
 
+# ---- twins-compare: each map case and its QBSP twin, in both loaders ----
+
+TWIN = ".twin"  # appended to a case's name (and the file name it fixes) for its QBSP twin
+NOT_COMPARED = ("checksum",)  # results that are of the file's own bytes: the twin's file is another file
+LAYOUT_WORDS = re.compile(r"\b[IQ]BSP\b")  # what a refusal says about the layout of the map file
+
+
+def twin_case(c: Case, twin: bytes) -> Case:
+    """the case for the QBSP twin of c's map: the same expectations and queries, the twin's bytes"""
+    base, dot, ext = c.path.rpartition(".")
+    return dataclasses.replace(c, name=c.name + TWIN, data=twin, path=f"{base}{TWIN}{dot}{ext}" if c.path else "")
+
+
+def twin_text(value: str, file: str) -> str:
+    """a result's value with what is the file's own (its name) and the layout's (IBSP, QBSP) taken out"""
+    return LAYOUT_WORDS.sub("BSP", value.replace(file, "FILE").replace(Path(file).stem, "FILE"))
+
+
+def twin_result_difference(a: dict[str, str], b: dict[str, str], files: tuple[str, str]) -> str:
+    """what the result for the twin has that the original's does not (empty: the same, apart from the file's own
+    values and the layout's words in a refusal)"""
+    for key in sorted(a.keys() | b.keys()):
+        if key.startswith(NOT_COMPARED):
+            continue
+        have, got = a.get(key), b.get(key)
+        if (have, got) != (None, None) and (
+            have is None or got is None or twin_text(have, files[0]) != twin_text(got, files[1])
+        ):
+            return f"{key}: the file gives {have}, its twin {got}"
+    return ""
+
+
+def twin_answers_difference(a: dict[int, str], b: dict[int, str]) -> str:
+    """the first query whose answer for the twin is not the original's (empty: all are)"""
+    for i in sorted(a.keys() | b.keys()):
+        if a.get(i) != b.get(i):
+            return f"query {i}: the file gives {a.get(i)}, its twin {b.get(i)}"
+    return ""
+
+
+def twin_run(args: argparse.Namespace, out: Path, side: str, group: str, exe: str) -> tuple[str, str]:
+    """a loader program (kploader on the ref side, kpcmodel on the engine side) on a group of the twins folder: its
+    results text, and what to say when it left none"""
+    ns = argparse.Namespace(exe=exe, side=side, group=group, timeout=args.timeout)
+    results = results_file(ns, out)
+    status = run_loader(ns, out, results)
+    return (results.read_text() if results.exists() else ""), status
+
+
+def twins_compare(args: argparse.Namespace) -> int:
+    """each valid map case and its QBSP twin loaded by the renderer's loader and the collision loader: the same results
+    (counts, values, refusals, answers). A difference is a FAIL line with the case's name; 77 when no case has a twin"""
+    twins, _ = twinned()
+    if not twins:
+        print("no valid map case has a QBSP twin")
+        return SKIPPED
+    by_name = {c.name: c for c in case_list.all_cases()}
+    cases = [by_name[n] for n in twins]
+    pairs = [(c, twin_case(c, twins[c.name][1])) for c in cases]
+    out = Path(args.dir)
+    write_cases(out, cases + [t for _, t in pairs])
+    files = case_list.file_names(cases + [t for _, t in pairs])
+    failed = compared = 0
+    for side, exe in (("ref", args.ref_exe), ("engine", args.cm_exe)):
+        runs: dict[str, tuple[dict[str, dict[str, str]], dict[str, dict[int, str]], str]] = {}
+        for group in sorted({c.group for c in cases}):
+            if any(c.group == group and c.expect(side) is not None for c in cases):
+                text, status = twin_run(args, out, side, group, exe)
+                runs[group] = (parse_results(text), parse_answers(text), status)
+        for original, twin in pairs:
+            if original.expect(side) is None or (side == "engine" and original.engine_loader not in KPCMODEL_LOADERS):
+                continue
+            results, answers, status = runs[original.group]
+            compared += 1
+            names = (original.name, twin.name)
+            if names[0] not in results or names[1] not in results:
+                why = f"no result ({status})"
+            elif isinstance(original.expect(side), Answers):
+                why = twin_answers_difference(answers.get(names[0], {}), answers.get(names[1], {}))
+            else:
+                why = twin_result_difference(results[names[0]], results[names[1]], (files[names[0]], files[names[1]]))
+            if why:
+                failed += 1
+                print(f"FAIL {original.name} ({side}): {why}")
+    print(f"{len(pairs)} twins, {compared} comparisons: {failed} differ")
+    return 1 if failed else 0
+
+
 def read_files(folder: Path) -> dict[str, str]:
     """each case's file, as write_cases wrote them into the cases folder"""
     files: dict[str, str] = json.loads((folder / FILES_JSON).read_text())
@@ -1137,8 +1252,7 @@ def main() -> int:  # noqa: C901, PLR0911, PLR0915
     if a.cmd == "twins":
         return write_twins(Path(a.dir))
     if a.cmd == "twins-compare":
-        print("twins-compare: no comparison is written yet")
-        return SKIPPED
+        return twins_compare(a)
     if a.cmd == "bspfacts":
         return bspfacts(a)
     if a.cmd == "list":
