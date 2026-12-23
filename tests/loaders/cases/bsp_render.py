@@ -19,6 +19,7 @@ import math
 import struct
 from collections.abc import Callable, Iterator, Mapping
 
+from gen import bsp as gen_bsp
 from loaders.cases import Case, Drop, Ok
 from loaders.cases.bsp_header import base
 from loaders.formats import bsp
@@ -1064,6 +1065,41 @@ def node_tree_cases() -> Iterator[Case]:
         yield refuses(f"bsp.node.{label}", "BSP-NODE-02", doc, b, msg, was="accept-unsafe")
 
 
+def tree_depth(b: bsp.Bsp) -> int:
+    """the most nodes on a path from node 0 down to a leaf (a loop: deep trees are deeper than Python's stack)"""
+    depth, pending = 0, [(0, 1)]
+    while pending:
+        node, d = pending.pop()
+        depth = max(depth, d)
+        pending += [(c, d + 1) for c in b.nodes[node].children if c >= 0]
+    return depth
+
+
+def walked(name: str, doc: str, b: bsp.Bsp) -> Case:
+    """a map the renderer takes, with the depth of its tree; the parents its loader gives every node and leaf are the
+    recursive walk's (the harness's oracle)"""
+    return Case(
+        name, "BSP-NODE-02", doc, b.build(), Ok({"nodedepth": str(tree_depth(b)), "parents": "ok"}), "accept", bsp=b
+    )
+
+
+def walk_cases() -> Iterator[Case]:
+    """the walks of the node tree: a tree deep enough for their stack to matter, and a leaf that two nodes hold"""
+    yield walked(
+        "bsp.node.walk_chain_1500",
+        "a room cut by 1500 planes in a chain: a tree 1506 nodes deep",
+        bsp.parse(gen_bsp.deep_chain(1500)),
+    )
+    shared = base()
+    shared.nodes = [
+        bsp.Node(0, [1, -2], [0, 0, 0], [64, 64, 0], 0, 1),
+        bsp.Node(0, [-2, -1], [0, 0, 0], [64, 64, 0], 0, 0),
+    ]
+    yield walked(
+        "bsp.node.walk_shared_leaf", "a leaf that two nodes hold: its parent is the last in the walk's order", shared
+    )
+
+
 def node_face_cases() -> Iterator[Case]:
     for label, first, num, ok in (
         ("fill_the_faces", 1, 1, True),
@@ -1291,6 +1327,7 @@ def cases() -> Iterator[Case]:
         leaf_area_cases,
         node_plane_cases,
         node_tree_cases,
+        walk_cases,
         node_face_cases,
         node_claim_cases,
         warp_cases,

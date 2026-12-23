@@ -504,6 +504,56 @@ static int Item_VisOfs (int i, char *out, size_t size)
 	return 0;
 }
 
+/*
+The parents' oracle: Mod_SetParent's walk as a recursion, kept here as the reference for the loader's own walk. Every
+node's and leaf's parent the loader set is the one the recursion gives (a leaf that two nodes hold: the last of them in
+the walk's order); the first that is not ends the program, so that every case after it fails. A tree deeper than
+ORACLE_DEPTH is left out: the recursion would need more of the program's stack than it has.
+*/
+#define ORACLE_DEPTH	4096
+
+static int Oracle_Slot (const model_t *m, const mnode_t *node)
+{
+	return node->contents == -1 ? (int)(node - m->nodes) : m->numnodes + (int)((const mleaf_t *)node - m->leafs);
+}
+
+static void Oracle_SetParent (const model_t *m, mnode_t *node, mnode_t *parent, mnode_t **want)
+{
+	want[Oracle_Slot (m, node)] = parent;
+	if (node->contents != -1)
+		return;
+	Oracle_SetParent (m, node->children[0], node, want);
+	Oracle_SetParent (m, node->children[1], node, want);
+}
+
+static void Oracle_CheckParents (const model_t *m)
+{
+	mnode_t		**want;
+	int			i, slots = m->numnodes + m->numleafs;
+
+	if (m->nodedepth > ORACLE_DEPTH)
+	{
+		fprintf (results, " parents=-");
+		return;
+	}
+	want = calloc (slots, sizeof (*want));
+	if (!want)
+		Imp_Sys_Error (ERR_FATAL, "no memory for the parents' oracle");
+	Oracle_SetParent (m, m->nodes, NULL, want);
+	for (i = 0; i < slots; i++)
+	{
+		const mnode_t	*got = i < m->numnodes ? m->nodes[i].parent : m->leafs[i - m->numnodes].parent;
+
+		if (got == want[i])
+			continue;
+		fprintf (results, "\n");		// the case's line ends here; the fatal error's own line follows
+		Imp_Sys_Error (ERR_FATAL, "the parent of %s %d is not the one the recursive walk gives", i < m->numnodes ? "node" : "leaf",
+				i < m->numnodes ? i : i - m->numnodes);
+	}
+	free (want);
+	fprintf (results, " parents=ok");
+}
+
 // the map: loaded as the client loads it (BeginRegistration, RegisterModel of the world), then the world's counts
 static void Map_Load (const char *file)
 {
@@ -526,7 +576,8 @@ static void Map_Report (void)
 	fprintf (results, " nummarksurfaces=%d numnodes=%d numsubmodels=%d lightsize=%d vissize=%d numclusters=%d",
 		world->nummarksurfaces, world->numnodes, world->numsubmodels, world->lightsize, world->vissize,
 		world->vis ? world->vis->numclusters : 0);
-	fprintf (results, " numleafs=%d", world->numleafs);
+	fprintf (results, " numleafs=%d nodedepth=%d", world->numleafs, world->nodedepth);
+	Oracle_CheckParents (world);
 	PrintList ("samples", world->numsurfaces, Item_Samples);
 	PrintList ("texturemins", world->numsurfaces, Item_TextureMins);
 	PrintList ("extents", world->numsurfaces, Item_Extents);
@@ -788,6 +839,7 @@ static void Run_Draw (const char *file)
 	re.RenderFrame (&fd);
 	re.EndFrame ();
 	fprintf (results, "result %s verdict=ok", case_name);
+	Oracle_CheckParents (r_worldmodel);
 }
 
 // ---- images ----
