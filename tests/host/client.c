@@ -255,7 +255,7 @@ static void Host_Spoof_f (void)
 		return;
 	}
 	if (!Host_QueueForClient (Cmd_Argv (1), data, len + 1))
-		Com_Printf ("usage: host_spoof ADDRESS WORD TEXT\n");
+		Com_Printf ("host_spoof: %s is no address\n", Cmd_Argv (1));
 }
 
 // the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (sdl/vid_sdl.c), with

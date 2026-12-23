@@ -22,7 +22,7 @@ where both sides keep it; the fields are in the order section 16 recommends. Com
 #include "msg_kpnp.h"
 #include "kpnp/kpnp.h"
 
-#define	MSGK_COUNT(a)	(sizeof(a) / sizeof(a[0]))
+#define	MSGK_COUNT(a)	(sizeof(a) / sizeof((a)[0]))
 
 /*
 ==============================================================================
@@ -33,9 +33,6 @@ X (number, id, name, first string, strings, longest value)
 
 ==============================================================================
 */
-
-// kp.level's longest value: the status bar's entry
-#define	MSGK_LEVEL_LENGTH	((CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH - 1)
 
 #define MSGK_TABLES(X) \
 	X (1, MODELS, "kp.models", CS_MODELS, MAX_MODELS, MAX_QPATH - 1) \

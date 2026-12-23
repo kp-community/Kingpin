@@ -406,11 +406,11 @@ void SV_KpnpStart (void)
 	// the values the server states in its HELLO (4.5, their defaults), and what one level may declare
 	memset (&limits, 0, sizeof(limits));
 	limits.size = sizeof(limits);
-	limits.mtu = 1200;
+	limits.mtu = NETKPNP_MTU;
 	limits.rate = kpnp_rate_of (25000);
-	limits.window = 65536;
+	limits.window = NETKPNP_WINDOW;
 	limits.max_message = 65536;
-	limits.ack_delay = kpnp_dur_of_ms (25);
+	limits.ack_delay = kpnp_dur_of_ms (NETKPNP_ACK_DELAY_MS);
 	limits.max_table_bytes = 4194304;
 	limits.max_manifest = 1048576;
 
@@ -449,7 +449,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 	}
 	// the CLOSE copies, the library's clock moved on by the time between them rather than waited for; the events are
 	// not handed on, as protocol 32 tells the game of no client at a shutdown
-	for (step = 0; step < 3; step++)
+	for (step = 0; step < NETKPNP_CLOSE_COPIES; step++)
 	{
 		kpnp_time_us	now = Netkpnp_Now (&svk_clock);
 
@@ -722,6 +722,8 @@ void SV_KpnpTick (void)
 
 // the client's snapshot, sent at once; a client whose reliable unit did not fit is dropped. The slot's protocol 32
 // buffers, which a command of protocol 32's (download2 to download4) can still write and nothing sends, are emptied.
+// The events the send gives (a command the library stopped waiting for, a close) are taken at the next frame's start,
+// so no command runs while the frames are sent.
 void SV_KpnpSend (client_t *cl)
 {
 	if (sv.state != ss_game)
@@ -743,7 +745,6 @@ void SV_KpnpSend (client_t *cl)
 		Netkpnp_LogLevel (cl->kpnp.id, "client", cl->name, &cl->kpnp.level);
 	}
 	SVK_Poll (SVK_Id (cl), cl, Netkpnp_Now (&svk_clock));
-	SVK_Events ();		// (it can free the slot: nothing touches cl after it)
 }
 
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)

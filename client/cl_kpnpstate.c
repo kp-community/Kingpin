@@ -23,7 +23,6 @@ raises an error. Compiled only in a build with libkpnp.
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
 
-#define	KS_VALUE_MAX		((CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH)	// the longest table value: the status bar's
 #define	KS_SOUND_MAX_ATTN	64.0f	// the widest attenuation a sound event may carry
 #define	KS_SOUND_MAX_OFFSET	64.0f	// the widest offset it may carry, in seconds
 
@@ -166,7 +165,7 @@ static int KS_SkinLength (int cs, const char *value)
 qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 {
 	const msgk_table_t	*t;
-	char				value[KS_VALUE_MAX];
+	char				value[MSGK_LEVEL_LENGTH + 1];
 	uint32_t			index;
 	int					i, cs;
 

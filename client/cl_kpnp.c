@@ -65,13 +65,13 @@ static void CLK_Limits (kpnp_limits *l)
 {
 	memset (l, 0, sizeof(*l));
 	l->size = sizeof(*l);
-	l->mtu = 1200;
+	l->mtu = NETKPNP_MTU;
 	l->rate = kpnp_rate_of (KPNP_PRE_HELLO_RATE);
-	l->window = 65536;
+	l->window = NETKPNP_WINDOW;
 	l->max_message = CLK_MAX_MESSAGE;
 	l->max_table_bytes = CLK_MAX_BYTES;
 	l->max_manifest = CLK_MAX_BYTES;
-	l->ack_delay = kpnp_dur_of_ms (25);
+	l->ack_delay = kpnp_dur_of_ms (NETKPNP_ACK_DELAY_MS);
 	l->max_entities = MAX_EDICTS;
 	l->max_classes = 64;
 	l->max_tables = CLK_MAX_TABLES;
@@ -714,7 +714,7 @@ void CL_KpnpDisconnect (void)
 	{
 		// the CLOSE copies, the library's clock moved on by the time between them rather than waited for
 		kpnp_client_close (clk.client, kpnp_close_reason_of (KPNP_CLOSE_FINISHED), "");
-		for (step = 0; step < 3; step++)
+		for (step = 0; step < NETKPNP_CLOSE_COPIES; step++)
 		{
 			CLK_Poll ();
 			CLK_Events (CLK_EventQuiet);

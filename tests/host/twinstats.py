@@ -43,14 +43,14 @@ def read_events(play: Path) -> list[Event]:
     return events
 
 
-def client_closed(kpnp: bool) -> Pick:  # noqa: FBT001
+def client_closed(*, kpnp: bool) -> Pick:
     """the client's close lines of the protocol: those with its counts"""
     if kpnp:
         return lambda ev, k: ev == "kpnp.closed" and "server" in k
     return lambda ev, k: ev == "client.disconnect" and k.get("protocol") == "32" and "bytes_sent" in k
 
 
-def server_closed(kpnp: bool) -> Pick:  # noqa: FBT001
+def server_closed(*, kpnp: bool) -> Pick:
     """the server's close lines of the protocol"""
     if kpnp:
         return lambda ev, k: ev == "kpnp.closed" and "client" in k
@@ -99,7 +99,7 @@ def numbers(events: list[Event], *, kpnp: bool) -> list[Row]:
     sending to it (its close line's, which leaves out KPNP's tick, shared by all connections; its protocol's in the
     perf windows, the tick included, with their seconds and the two divided), and the server's round trip (protocol 32:
     its ping, from a frame to the command that acknowledges it; KPNP: the transport's smoothed round trip)"""
-    cl, sv = client_closed(kpnp), server_closed(kpnp)
+    cl, sv = client_closed(kpnp=kpnp), server_closed(kpnp=kpnp)
     send = total(events, windows, "send_kpnp_sum_ms" if kpnp else "send_p32_sum_ms")
     seconds = total(events, windows, "seconds")
     return [

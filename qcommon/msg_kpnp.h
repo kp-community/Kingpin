@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 
 // a part run: the part count, the part mask and each part as protocol 32 writes them against an empty base
 #define	MSGK_PARTS_MAX		(2 + MAX_MODEL_PARTS * (4 + MAX_MODELPART_OBJECTS))
+#define	MSGK_LEVEL_LENGTH	((CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH - 1)	// kp.level's longest value: the status bar's
 #define	MSGK_LIGHTING_MAX	4		// a light run: the light bits, little-endian, or nothing for no lights
 
 typedef struct

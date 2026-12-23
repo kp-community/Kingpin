@@ -2002,10 +2002,10 @@ void CL_ServerSound (const msgk_sound_t *s)
 	vec3_t	pos;
 
 	if (s->entity >= MAX_EDICTS)
-		Com_Error (ERR_DROP,"CL_ParseStartSoundPacket: ent = %i", (int)s->entity);
+		Com_Error (ERR_DROP,"CL_ServerSound: ent = %i", (int)s->entity);
 
 	if (s->index >= MAX_SOUNDS)
-		Com_Error (ERR_DROP,"CL_ParseStartSoundPacket: sound = %i", (int)s->index);
+		Com_Error (ERR_DROP,"CL_ServerSound: sound = %i", (int)s->index);
 
 	if (!cl.sound_precache[s->index])
 		return;

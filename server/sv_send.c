@@ -26,6 +26,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 char sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 cvar_t	*voice_test;
 
+static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t *sound, qboolean p32);
+
 /*
 =============================================================================
 
@@ -162,7 +164,8 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 =================
 SV_BroadcastCommand
 
-Sends text to all active clients
+Sends text to all active protocol 32 clients: the commands of a level
+change, which a KPNP connection does with its own close and connect
 =================
 */
 void SV_BroadcastCommand (char *fmt, ...)
@@ -178,7 +181,7 @@ void SV_BroadcastCommand (char *fmt, ...)
 
 	MSG_WriteByte (&sv.multicast, svc_stufftext);
 	MSG_WriteString (&sv.multicast, string);
-	SV_Multicast (NULL, MULTICAST_ALL_R);
+	SV_MulticastSound (NULL, MULTICAST_ALL_R, NULL, true);
 }
 
 
@@ -187,14 +190,15 @@ void SV_BroadcastCommand (char *fmt, ...)
 SV_MulticastSound
 
 Sends the contents of sv.multicast to a subset of the clients,
-then clears sv.multicast. sound: the sound the contents start, or NULL.
+then clears sv.multicast. sound: the sound the contents start, or NULL;
+p32: protocol 32 clients only.
 
 MULTICAST_ALL	same as broadcast (origin can be NULL)
 MULTICAST_PVS	send to clients potentially visible from org
 MULTICAST_PHS	send to clients potentially hearable from org
 =================
 */
-static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t *sound)
+static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t *sound, qboolean p32)
 {
 	client_t	*client;
 	byte		*mask;
@@ -257,6 +261,8 @@ static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t
 			continue;
 		if (client->state != cs_spawned && !reliable)
 			continue;
+		if (p32 && client->kpnp.id)
+			continue;
 
 		if (mask)
 		{
@@ -281,7 +287,7 @@ static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t
 // gi.multicast: contents that start no sound
 void SV_Multicast (vec3_t origin, multicast_t to)
 {
-	SV_MulticastSound (origin, to, NULL);
+	SV_MulticastSound (origin, to, NULL, false);
 }
 
 /*
@@ -460,9 +466,9 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 		use_phs = false;
 
 	if (channel & CHAN_RELIABLE)
-		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS_R : MULTICAST_ALL_R, &snd);
+		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS_R : MULTICAST_ALL_R, &snd, false);
 	else
-		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS : MULTICAST_ALL, &snd);
+		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS : MULTICAST_ALL, &snd, false);
 }           
 
 
