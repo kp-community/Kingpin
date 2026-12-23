@@ -73,17 +73,11 @@ void *Hunk_Alloc (int size)
 	// round to cacheline
 	size = (size+31)&~31;
 
-	if (hunktry)
-	{
-		if (size < 0 || size > hunkmaxsize - cursize)
-			return NULL;
-		cursize += size;
-		return membase + cursize - size;
-	}
+	if (hunktry && (size < 0 || size > hunkmaxsize - cursize))
+		return NULL;		// past a map's reservation: the map is refused
 
 #ifdef VIRTUAL_ALLOC
-	// commit pages as needed
-//	buf = VirtualAlloc (membase+cursize, size, MEM_COMMIT, PAGE_READWRITE);
+	// commit pages as needed (a hunk of Hunk_TryBegin's is committed already)
 	buf = cursize + size ? VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE) : membase;	// nothing to commit for an empty first block
 	if (!buf)
 	{

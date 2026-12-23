@@ -487,15 +487,17 @@ static int Mod_Count (const rbsp_t *map, int lump)
 	return map->info.lumps[lump].count;
 }
 
-// the map refused with the decoder's reason
-static void Mod_Refuse (const rbsp_t *map)
+// the map refused with the decoder's reason (an ERR_DROP leaves the load: ri.Sys_Error does not return)
+static _Noreturn void Mod_Refuse (const rbsp_t *map)
 {
 	ri.Sys_Error (ERR_DROP, "%s", map->error);
+	abort ();
 }
 
-static void Mod_NoMemory (void)
+_Noreturn void Mod_NoMemory (void)
 {
 	ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: not enough memory for map %s", loadmodel->name);
+	abort ();
 }
 
 // memory of the map's hunk, which the map's counts reserved (Hunk_TryBegin); past the reservation the map is refused
@@ -1040,15 +1042,24 @@ static void Mod_BuildFaces (rbsp_t *map)
 	}
 }
 
+// the sky's clip scratch, for polygons of skyverts vertexes (below 0: the map has no sky face)
+static void Mod_BuildSkyScratch (int skyverts)
+{
+	if (skyverts < 0)
+		return;
+	loadmodel->skyscratch = Mod_Alloc (sizeof(mskyclip_t));
+	GL_SkyClipSet (loadmodel->skyscratch, skyverts, Mod_Alloc ((int)GL_SkyClipBytes (skyverts)));
+}
+
 /*
 =================
 Mod_LoadFaces
 
 The surfaces (Mod_BuildFaces), then, in the faces' order, the lightmaps and the polygons of those that are not warped,
-and the map overlay's triangles as surfaces too
+the map overlay's triangles as surfaces too, and the sky's clip scratch for sky polygons of skyverts vertexes
 =================
 */
-static void Mod_LoadFaces (rbsp_t *map)
+static void Mod_LoadFaces (rbsp_t *map, int skyverts)
 {
 	msurface_t	*surf;
 	int			faceNum;
@@ -1076,15 +1087,7 @@ static void Mod_LoadFaces (rbsp_t *map)
 
 	OVL_BuildSurfaces (loadmodel, loadmodel->numsurfaces);
 	GL_EndBuildingLightmaps ();
-}
-
-// the sky's clip scratch, for polygons of skyverts vertexes (below 0: the map has no sky face)
-static void Mod_BuildSkyScratch (int skyverts)
-{
-	if (skyverts < 0)
-		return;
-	loadmodel->skyscratch = Mod_Alloc (sizeof(mskyclip_t));
-	GL_SkyClipSet (loadmodel->skyscratch, skyverts, Mod_Alloc ((int)GL_SkyClipBytes (skyverts)));
+	Mod_BuildSkyScratch (skyverts);
 }
 
 
@@ -1473,8 +1476,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_BuildPlanes (&map);
 	Mod_BuildTexinfo (&map);
 	Mod_TexinfoImages (&map);
-	Mod_LoadFaces (&map);
-	Mod_BuildSkyScratch (skyverts);
+	Mod_LoadFaces (&map, skyverts);
 	Mod_BuildMarksurfaces (&map);
 	Mod_BuildVisibility (&map);
 	Mod_BuildLeafs (&map);

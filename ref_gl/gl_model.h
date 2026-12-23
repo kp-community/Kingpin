@@ -343,18 +343,22 @@ void	Mod_Modellist_f (void);
 // the bytes Hunk_Alloc takes for size bytes: whole cache lines
 #define	HUNK_BYTES(size)	(((long long)(size) + 31) & ~31LL)
 void	*Mod_Alloc (int size);		// the map's hunk while a map loads: refuses the map past the reservation
+_Noreturn void	Mod_NoMemory (void);	// refuses the map being loaded: not enough memory for it
 
-// The sky's clip (gl_warp.c, ClipSkyPolygon), sized at load for the map's largest sky polygon: stage s cuts a polygon of
-// at most cap[s] - 1 vertexes by a plane into halves of at most cap[s + 1] - 1, the last entry of each kept for the copy
-// of its first vertex that closes it.
+// The sky's clip (gl_warp.c, ClipSkyPolygon), sized at load for the map's largest sky polygon: each of its stages cuts a
+// polygon by a plane into two halves, the polygons of the next stage. Each array has room for the copy of a polygon's
+// first vertex that closes it.
 #define	SKY_STAGES	6
+typedef struct
+{
+	float		*dists;				// the distance and the side of each vertex of the stage's polygon
+	int			*sides;
+	vec3_t		*halves[2];
+} mskystage_t;
 typedef struct mskyclip_s
 {
-	int			cap[SKY_STAGES + 1];
-	vec3_t		*input;						// stage 0's polygon (R_AddSkySurface)
-	float		*dists[SKY_STAGES];
-	int			*sides[SKY_STAGES];
-	vec3_t		*halves[SKY_STAGES][2];		// the polygons of stage s + 1
+	vec3_t		*input;				// stage 0's polygon (R_AddSkySurface)
+	mskystage_t	stage[SKY_STAGES];
 } mskyclip_t;
 long long	GL_SkyClipBytes (int maxverts);		// the hunk bytes of the scratch for polygons of maxverts vertexes
 void		GL_SkyClipSet (mskyclip_t *clip, int maxverts, byte *mem);	// the scratch laid out in mem

@@ -538,7 +538,10 @@ static void Oracle_CheckParents (const model_t *m)
 	}
 	want = calloc (slots, sizeof (*want));
 	if (!want)
-		Imp_Sys_Error (ERR_FATAL, "no memory for the parents' oracle");
+	{
+		fprintf (stderr, "kploader: no memory for the parents' oracle\n");
+		exit (2);
+	}
 	Oracle_SetParent (m, m->nodes, NULL, want);
 	for (i = 0; i < slots; i++)
 	{

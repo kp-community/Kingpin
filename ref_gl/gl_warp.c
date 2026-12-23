@@ -270,7 +270,7 @@ void GL_SubdivideSurface (msurface_t *fa)
 	warpface = fa;
 	verts = GL_WarpPoints (fa->numedges);
 	if (!verts)
-		ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: not enough memory for a warped face of %s", loadmodel->name);
+		Mod_NoMemory ();
 
 	//
 	// convert edges back to a normal polygon
@@ -503,28 +503,23 @@ void GL_SkyClipSet (mskyclip_t *clip, int maxverts, byte *mem)
 	mem += cap[0] * sizeof (vec3_t);
 	for (s = 0; s < SKY_STAGES; s++)
 	{
-		clip->cap[s] = (int)cap[s];
-		clip->dists[s] = (float *)mem;
+		clip->stage[s].dists = (float *)mem;
 		mem += cap[s] * sizeof (float);
-		clip->sides[s] = (int *)mem;
+		clip->stage[s].sides = (int *)mem;
 		mem += cap[s] * sizeof (int);
-		clip->halves[s][0] = (vec3_t *)mem;
-		clip->halves[s][1] = clip->halves[s][0] + cap[s + 1];
+		clip->stage[s].halves[0] = (vec3_t *)mem;
+		clip->stage[s].halves[1] = clip->stage[s].halves[0] + cap[s + 1];
 		mem += 2 * cap[s + 1] * sizeof (vec3_t);
 	}
-	clip->cap[SKY_STAGES] = (int)cap[SKY_STAGES];
 }
 
 #define	ON_EPSILON		0.1			// point on plane side epsilon
 void ClipSkyPolygon (int nump, vec3_t vecs, int stage)
 {
-	const mskyclip_t	*clip = r_worldmodel->skyscratch;
+	const mskystage_t	*st = &r_worldmodel->skyscratch->stage[stage];
 	float		*plane, *vert;
 	qboolean	any_front, any_back;
 	float		dist, frac, coord;
-	float		*dists;
-	int			*sides;
-	vec3_t		*halves[2];
 	int			half_count[2];
 	int			vertnum, c;
 
@@ -535,10 +530,6 @@ void ClipSkyPolygon (int nump, vec3_t vecs, int stage)
 		return;
 	}
 
-	dists = clip->dists[stage];
-	sides = clip->sides[stage];
-	halves[0] = clip->halves[stage][0];
-	halves[1] = clip->halves[stage][1];
 	any_front = any_back = false;
 	plane = skyclip[stage];
 	for (vertnum = 0, vert = vecs; vertnum < nump; vertnum++, vert += 3)
@@ -547,16 +538,16 @@ void ClipSkyPolygon (int nump, vec3_t vecs, int stage)
 		if (dist > ON_EPSILON)
 		{
 			any_front = true;
-			sides[vertnum] = SIDE_FRONT;
+			st->sides[vertnum] = SIDE_FRONT;
 		}
 		else if (dist < -ON_EPSILON)
 		{
 			any_back = true;
-			sides[vertnum] = SIDE_BACK;
+			st->sides[vertnum] = SIDE_BACK;
 		}
 		else
-			sides[vertnum] = SIDE_ON;
-		dists[vertnum] = dist;
+			st->sides[vertnum] = SIDE_ON;
+		st->dists[vertnum] = dist;
 	}
 
 	if (!any_front || !any_back)
@@ -567,41 +558,42 @@ void ClipSkyPolygon (int nump, vec3_t vecs, int stage)
 	}
 
 	// split it; the first vertex is repeated after the last to close the loop
-	sides[vertnum] = sides[0];
-	dists[vertnum] = dists[0];
+	st->sides[vertnum] = st->sides[0];
+	st->dists[vertnum] = st->dists[0];
 	VectorCopy (vecs, (vecs + (vertnum * 3)));
 	half_count[0] = half_count[1] = 0;
 
 	for (vertnum = 0, vert = vecs; vertnum < nump; vertnum++, vert += 3)
 	{
-		if (sides[vertnum] != SIDE_BACK)
+		if (st->sides[vertnum] != SIDE_BACK)
 		{
-			VectorCopy (vert, halves[0][half_count[0]]);
+			VectorCopy (vert, st->halves[0][half_count[0]]);
 			half_count[0]++;
 		}
-		if (sides[vertnum] != SIDE_FRONT)
+		if (st->sides[vertnum] != SIDE_FRONT)
 		{
-			VectorCopy (vert, halves[1][half_count[1]]);
+			VectorCopy (vert, st->halves[1][half_count[1]]);
 			half_count[1]++;
 		}
 
-		if (sides[vertnum] == SIDE_ON || sides[vertnum + 1] == SIDE_ON || sides[vertnum + 1] == sides[vertnum])
+		if (st->sides[vertnum] == SIDE_ON || st->sides[vertnum + 1] == SIDE_ON
+			|| st->sides[vertnum + 1] == st->sides[vertnum])
 			continue;
 
 		// the edge crosses the plane: both halves get the crossing point
-		frac = dists[vertnum] / (dists[vertnum] - dists[vertnum + 1]);
+		frac = st->dists[vertnum] / (st->dists[vertnum] - st->dists[vertnum + 1]);
 		for (c = 0; c < 3; c++)
 		{
 			coord = vert[c] + frac * (vert[c + 3] - vert[c]);
-			halves[0][half_count[0]][c] = coord;
-			halves[1][half_count[1]][c] = coord;
+			st->halves[0][half_count[0]][c] = coord;
+			st->halves[1][half_count[1]][c] = coord;
 		}
 		half_count[0]++;
 		half_count[1]++;
 	}
 
-	ClipSkyPolygon (half_count[0], halves[0][0], stage + 1);
-	ClipSkyPolygon (half_count[1], halves[1][0], stage + 1);
+	ClipSkyPolygon (half_count[0], st->halves[0][0], stage + 1);
+	ClipSkyPolygon (half_count[1], st->halves[1][0], stage + 1);
 }
 
 /*

@@ -926,6 +926,15 @@ static int OVL_BspLumps (const byte *bsp, const bspinfo_t *info, ovl_bsp_t *b)
 	return 1;
 }
 
+// the texinfo number of face id of the map (inside the faces lump), as the face holds it
+static int OVL_FaceTexinfo (const ovl_bsp_t *b, int id)
+{
+	bspface_t	face;
+
+	BSP_Face (b->info, b->bsp, id, &face);
+	return face.texinfo;
+}
+
 // a piece's extras.kingpin
 static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const ovl_bsp_t *b, int *hidecap)
 {
@@ -953,8 +962,7 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const ovl_bsp
 					return OVL_Refuse ("piece '%s': hide_faces is not an array", pc->name);
 				while (J_Elem (&ap, &ev))
 				{
-					bspface_t	face;
-					int			id;
+					int		id;
 
 					if (!J_Int (ev, &id))
 						return OVL_Refuse ("piece '%s': hide_faces holds a value that is not an integer", pc->name);
@@ -962,8 +970,7 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const ovl_bsp
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is out of range (0..%d)", pc->name, id, b->nfaces - 1);
 					if (id < b->first0 || id >= b->first0 + b->num0)
 						return OVL_Refuse ("piece '%s': hide_faces: face %d belongs to an inline model (doors, lifts: not in this version)", pc->name, id);
-					BSP_Face (b->info, b->bsp, id, &face);
-					k = face.texinfo;
+					k = OVL_FaceTexinfo (b, id);
 					if (k >= 0 && k < b->ntinfo && (LittleLong (b->tinfo[k].flags) & SURF_SKY))
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is sky (sky faces cannot be hidden)", pc->name, id);
 					// water and translucent faces (warp, trans33, trans66) keep their 1999 pass unless a water piece replaces them
@@ -3793,6 +3800,22 @@ byte *OVL_SlotImage (int p, int k, int *w, int *h)
 	return out;
 }
 
+// a leaf into the list of the surface being built (from ovl.leafs[first]), once
+static void OVL_AddLeaf (int leaf, int first, int *cap)
+{
+	int		k;
+
+	for (k = first; k < ovl.nleafs; k++)
+		if (ovl.leafs[k] == leaf)
+			return;
+	if (ovl.nleafs == *cap)
+	{
+		*cap = *cap ? *cap * 2 : 8192;
+		ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_AddLeaf");
+	}
+	ovl.leafs[ovl.nleafs++] = leaf;
+}
+
 // the leaves of model 0 a box touches (solid leaves left out), child 0's before child 1's where it spans a node's plane
 static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const float *maxs, int *cap)
 {
@@ -3812,34 +3835,11 @@ static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const 
 			node = node->children[side == 2];
 		}
 		if (node->contents != CONTENTS_SOLID && ((mleaf_t *)node)->cluster >= 0)
-		{
-			if (ovl.nleafs == *cap)
-			{
-				*cap = *cap ? *cap * 2 : 8192;
-				ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_BoxLeafs");
-			}
-			ovl.leafs[ovl.nleafs++] = (int)((mleaf_t *)node - mod->leafs);
-		}
+			OVL_AddLeaf ((int)((mleaf_t *)node - mod->leafs), ovl.nleafs, cap);		// a box reaches each leaf once
 		if (!top)
 			return;
 		node = mod->walk[--top].node;
 	}
-}
-
-// a leaf into the list of the surface being built (from ovl.leafs[first]), once
-static void OVL_AddLeaf (int leaf, int first, int *cap)
-{
-	int		k;
-
-	for (k = first; k < ovl.nleafs; k++)
-		if (ovl.leafs[k] == leaf)
-			return;
-	if (ovl.nleafs == *cap)
-	{
-		*cap = *cap ? *cap * 2 : 8192;
-		ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_AddLeaf");
-	}
-	ovl.leafs[ovl.nleafs++] = leaf;
 }
 
 // the distance between two boxes (0 when they touch or overlap)
