@@ -3895,21 +3895,20 @@ def kpnp_stuff_begin() -> Scene:
 
 @scene
 def kpnp_crowd() -> Scene:
-    """A crowd over KPNP: 450 entities glide in one room from the client's entry to the end of the scene, every one
-    changing in every snapshot, more than the connection's rate carries, so that the server holds snapshots back (its
-    close line has paced time or snapshots dropped). The client's frames follow what arrives. The scene has its own
-    hash; the numbers of its protocol 32 twin are reported (twinstats.py) and its log's differences from the twin's are
-    shown, not failed on."""
+    """A crowd over KPNP: 150 entities glide in one room from the client's entry to the end of the scene, every one
+    changing in every snapshot. The client's frames follow what arrives. The scene has its own hash; the numbers of its
+    protocol 32 twin are reported (twinstats.py) and its log's differences from the twin's are shown, not failed on.
+    The client is the server's local one, whose rate the library does not apply (KP-RFC 0003 4.8), so nothing is held
+    back here: the held-back snapshots of a crowd are the twin runs' and the play-test's to show."""
     k = KPNP_FIRST
-    s = new_kpnp(kpnp_crowd, frames=600)
+    s = new_kpnp(kpnp_crowd)
     s.report_twin = True
-    for i in range(450):
-        column, row = i % 25, i // 25
-        x, y = 50 + 7 * column, 40 + 7 * row
+    for i in range(150):
+        column, row = i % 10, i // 10
+        x, y = 90 + 12 * column, 50 + 10 * row
         s.sv(0, "spawn", k + i, BOX, x, y, 0)
         sign = 1 if i % 2 else -1
         s.sv(ENTER, "glide", k + i, 0.2 * sign, 0.1 * -sign, 0.05 * sign, 0, 4 * sign, 0, 100)
-    s.log += [r"ev=kpnp\.closed conn=\S+ client=.* (paced_ms=[0-9.]*[1-9]|snaps_dropped=[1-9])"]
     s.log_never += [r"ev=kpnp\.closed .*cause=(fault|cannot_hold)", r"ev=kpnp\.closed .*reason=(cannot_hold|protocol)"]
     return s
 

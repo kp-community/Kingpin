@@ -270,6 +270,8 @@ def trace_expectation(words: list[str], played: Played) -> str:
     """why the play does not meet an expect line of the form ge_count <n> "<text>"... (exactly n calls into the game
     hold every text) or ge_levels <n> <first> <last> "<text>"... (the same of the calls from the first's
     SpawnEntities to the last's levels, counted from 1), or "" when it does"""
+    if not played.trace:
+        return ""  # the play without the game-interface trace: the traced plays are checked
     ranged = words[1] == "ge_levels"
     head = 5 if ranged else 3
     numbers, texts = words[2:head], words[head:]

@@ -1511,14 +1511,15 @@ def kpnp_map_change() -> Scenario:
     """Three clients are in the game, a protocol 32 one and two KPNP ones, the second of which is accepted but has not
     said hello yet. The operator changes the map with gamemap: the first KPNP client keeps its connection and is sent
     the new level (level serial 2), enters it and plays on, the protocol 32 client follows as before, and the second
-    says hello later and is sent the level that runs. Then two gamemap lines in a row (a frame apart), the first one's
-    LEVEL delayed on its way to the KPNP clients so that the second comes before any client entered the first's level:
-    each KPNP client is sent the last level and enters that one, and the game is
-    told of one ClientBegin for each client on it, none on the first. A gamemap is no ClientConnect or ClientDisconnect
-    for anyone. A map line then closes the KPNP connections with "connect again" (KP-RFC 0003 11.3, the server's
-    game starts again), the clients connect again from the challenge and are sent the level and spawned. The second
-    KPNP client says hello four seconds after its answer: the library ends a connection with no datagram five seconds
-    after its last answer, on both sides."""
+    says hello later and is sent the level that runs. Then two gamemap lines at once, the first one's LEVEL
+    delayed on its way to the KPNP clients: the second runs at the protocol 32 client's begin on the first's level (a
+    console line left after a map change waits for a client's begin, as in Quake II), before the server begins either
+    KPNP client on it. Each KPNP client is sent the last level and is begun on that one only, and the game is told of
+    one ClientBegin for each client on it, and on the first only of the protocol 32 client's. A gamemap is no
+    ClientConnect or ClientDisconnect for anyone. A map line then closes the KPNP connections with "connect again"
+    (KP-RFC 0003 11.3, the server's game starts again), the clients connect again from the challenge and are sent the
+    level and spawned. The second KPNP client says hello four seconds after its answer: the library ends a connection
+    with no datagram five seconds after its last answer, on both sides."""
     s = new(kpnp_map_change, 20000)
     s.set("sv_kpnp", "1")
     s.client(500, 19500, options=("kpnp",)).move(MOVE_MSEC)
@@ -1526,7 +1527,7 @@ def kpnp_map_change() -> Scenario:
     s.client(1500, 19500, options=("kpnp", "late=4000")).move(MOVE_MSEC)  # hello at about five and a half seconds
     s.op(4000, "gamemap gen_rooms2")
     s.op(10000, "gamemap gen_rooms")
-    s.op(10000, "gamemap gen_rooms2")  # three milliseconds later: the console takes a line a frame
+    s.op(10000, "gamemap gen_rooms2")  # left by the first's map change until a client's begin
     # the first of the pair's LEVEL datagrams to the KPNP clients arrive after the second's level has begun, so that
     # neither can enter the first (the positions are those of the server's datagrams to each client at 10000)
     s.net("delay s2c 1 108..109 by 50")
@@ -1564,13 +1565,17 @@ def kpnp_map_change() -> Scenario:
         s.expect_no_kpnp(number, "fault")
         s.expect_clean(number)
     s.expect_server_no_fault()
-    # the game: one ClientBegin each on the first gamemap's level, none on the replaced one, one on the last, and a
+    # the game: one ClientBegin each on the first gamemap's level, one on the last, and a
     # ClientConnect for no one in the gamemaps' levels (levels count from the game's start: 1 is the map, 2 the first
     # gamemap, 3 and 4 the two in a row, 5 the map line)
     for ent in (1, 2, 3):
         s.expect_ge_levels(1, 2, 2, "ClientBegin", f"ent={ent}")
         s.expect_ge_levels(1, 4, 4, "ClientBegin", f"ent={ent}")
-    s.expect_ge_levels(0, 3, 3, "ClientBegin")
+    # the replaced level: the protocol 32 client's begin, which runs the second gamemap (a console line left after a
+    # map change waits for a client's begin, as in Quake II); no KPNP client's
+    s.expect_ge_levels(1, 3, 3, "ClientBegin", "ent=2")
+    s.expect_ge_levels(0, 3, 3, "ClientBegin", "ent=1")
+    s.expect_ge_levels(0, 3, 3, "ClientBegin", "ent=3")
     s.expect_ge_levels(0, 2, 4, "ClientConnect ent=")
     s.expect_ge_levels(0, 2, 4, "ClientDisconnect")
     s.expect_ge_levels(3, 5, 5, "ClientConnect ent=")
