@@ -41,6 +41,7 @@ KPNP_KEY = re.compile(rb"(?m)^(oob out [^\n]*?)\\\\kpnp\\\\1(?![0-9])")  # the k
 SENT_FORMS = ("sent", "repeated", "sent_ends", "nosent")  # the forms of expect on a client's connectionless datagrams
 KPNP_FORMS = (*SENT_FORMS, "kpnp", "nokpnp", "kpnp_count", "kpnp_order")  # the forms of expect with a text
 OUT_LINE = re.compile(r"^out (\d+) .* hex=([0-9a-f]*)$")  # a datagram the server sent a protocol 32 client, as logged
+FILE_LINES = re.compile(rb"(?m)^(files entries=|file \d+ path=)[^\n]*\n")  # the level's file list, as the log writes it
 CID = re.compile(r"^client_connect .*\bcid=([0-9a-f]{8})\b")  # a KPNP accepting answer's connection identifier
 
 
@@ -127,10 +128,11 @@ def play_scenario(
 
 
 def drop_kpnp(log: Path) -> None:
-    """a server log without the key kpnp that a status reply, and so a connectionless line of the log, holds while
-    sv_kpnp is 1 (the key and its value between backslashes; no other line loses it), so that a play of a protocol 32
-    scenario with sv_kpnp 1 can meet the hashes of the play without"""
-    log.write_bytes(KPNP_KEY.sub(rb"\1", log.read_bytes()))
+    """a server log without what sv_kpnp 1 adds to a protocol 32 scenario's: the key kpnp that a status reply, and so a
+    connectionless line of the log, holds (the key and its value between backslashes), and the level's file list for
+    KPNP clients (its files and file lines), so that a play of a protocol 32 scenario with sv_kpnp 1 can meet the hashes
+    of the play without"""
+    log.write_bytes(FILE_LINES.sub(b"", KPNP_KEY.sub(rb"\1", log.read_bytes())))
 
 
 # ---- what a play must show ----
