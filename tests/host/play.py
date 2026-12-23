@@ -622,6 +622,19 @@ def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Pat
         print(f"{name}: FAIL: the digest differs from {like}'s: {differ or 'in its number of frames'}")
         return False
     return True
+
+
+def show_twin_numbers(name: str, kpnp: Path, twin: Path, *, write: bool) -> None:
+    """prints the numbers of a KPNP scene's play and its twin (twinstats.py), with write also into the scene's folder
+    (the twin's parent). Reported, never checked: a table that cannot be made fails nothing"""
+    try:
+        lines = twinstats.report(name, twin.parent, kpnp, twin) if write else twinstats.table(name, twin, kpnp)
+    except (OSError, ValueError, KeyError) as err:
+        print(f"{name}: the twin's numbers were not reported: {err!r}")
+        return
+    print("\n".join(lines))
+
+
 def check_twin(a: argparse.Namespace, name: str, scene: Path, kpnp: Path, twin: Path) -> bool:
     """plays a KPNP scene over protocol 32 (its twin: the same settings with cl_kpnp 0) and compares the two logs; the
     numbers of the two plays are reported (twinstats.py), not checked"""
@@ -634,7 +647,7 @@ def check_twin(a: argparse.Namespace, name: str, scene: Path, kpnp: Path, twin: 
         print(f"{name}: FAIL: {problem} (see {twin / 'clrec.txt'})")
         return False
     same = compare_twin(name, kpnp, twin, a.limit)
-    print("\n".join(twinstats.report(name, twin.parent, kpnp, twin)))
+    show_twin_numbers(name, kpnp, twin, write=True)
     return same
 
 
@@ -723,7 +736,7 @@ def cmd_twins(a: argparse.Namespace) -> int:
     out = Path(a.out)
     names = [n for n in clscenes.SCENES if (out / n / "play1").is_dir() and (out / n / "twin").is_dir()]
     for name in names:
-        print("\n".join(twinstats.report(name, out / name, out / name / "play1", out / name / "twin")))
+        show_twin_numbers(name, out / name / "play1", out / name / "twin", write=False)
     if not names:
         print(f"no KPNP scene's twin in {out}")
     return 0

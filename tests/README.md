@@ -644,12 +644,15 @@ commit, so the rules above apply to its report too.
 
 What the two protocols carried and cost is reported beside the comparison, never checked (`host/twinstats.py`): from
 each play's structured log (`last-run.log`, in its home folder), the client's close line (`client.disconnect` over
-protocol 32, `kpnp.closed` over KPNP) gives the bytes and datagrams each way and the frames or snapshots read, the
-server's close line its time sending to the client and the round trip, and the server's `perf.window` lines (a KPNP
-scene's plays use `perf_window 0.1`, which moves no hash) its protocol's send time. The table is printed and written to
-the scene's output folder as `twinstats.txt`; `play.py twins --out DIR` prints those of an earlier run. A value the log
-does not have is `-`: a protocol 32 server writes `client.closed` only when it drops the client, not when it quits at
-the scene's end.
+protocol 32, `kpnp.closed` over KPNP) gives the bytes and datagrams each way (on both protocols without the
+connectionless handshake, which they share), and `client.disconnect` the frames taken in; the server's close line
+(`client.closed`, `kpnp.closed`) gives its time sending to the client and its round trip, and its `perf.window` lines
+its protocol's send time (`send_p32_sum_ms`, `send_kpnp_sum_ms`) and the seconds they cover (a KPNP scene's plays use
+`perf_window 0.1`, which moves no hash). The close lines' send time leaves out KPNP's tick, which all its connections
+share, so the two compare in the windows' send time per second, which counts it; protocol 32's round trip is the
+server's ping (from a frame to the command that acknowledges it), KPNP's the transport's, so they do not make a ratio.
+The table is printed and written to the scene's output folder as `twinstats.txt`; `play.py twins --out DIR` prints
+those of an earlier run. A value the log does not have is `-`.
 
 | Scene | What |
 |---|---|

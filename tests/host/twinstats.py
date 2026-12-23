@@ -26,6 +26,7 @@ TABLE = "twinstats.txt"  # written into the scene's output folder
 
 Event = tuple[str, dict[str, str]]
 Pick = Callable[[str, dict[str, str]], bool]
+Row = tuple[str, float | None, bool]  # the row's name, its value, and whether the two plays' values make a ratio
 
 
 def read_events(play: Path) -> list[Event]:
@@ -37,7 +38,8 @@ def read_events(play: Path) -> list[Event]:
         if " ev=" not in line:
             continue
         keys = dict(w.split("=", 1) for w in cldiff.split_quoted(line) if "=" in w)
-        events.append((keys.pop("ev"), keys))
+        if "ev" in keys:  # (not a line with " ev=" only inside a quoted value)
+            events.append((keys.pop("ev"), keys))
     return events
 
 
@@ -55,42 +57,67 @@ def server_closed(kpnp: bool) -> Pick:  # noqa: FBT001
     return lambda ev, k: ev == "client.closed" and k.get("protocol") == "32"
 
 
+def disconnects(ev: str, k: dict[str, str]) -> bool:
+    """the client's client.disconnect lines with the frames it took in, on either protocol"""
+    return ev == "client.disconnect" and "frames_received" in k
+
+
 def windows(ev: str, _: dict[str, str]) -> bool:
     return ev == "perf.window"
 
 
+def values(events: list[Event], pick: Pick, key: str, scale: float) -> list[float]:
+    """a key's values in the events picked, as numbers (a value that is not one is left out)"""
+    out = []
+    for ev, k in events:
+        if pick(ev, k) and key in k:
+            try:
+                out.append(float(k[key]) * scale)
+            except ValueError:
+                continue
+    return out
+
+
 def total(events: list[Event], pick: Pick, key: str, scale: float = 1.0) -> float | None:
     """the sum of a key over the events picked; None when no event has it"""
-    values = [float(k[key]) * scale for ev, k in events if pick(ev, k) and key in k]
-    return sum(values) if values else None
+    found = values(events, pick, key, scale)
+    return sum(found) if found else None
 
 
 def last(events: list[Event], pick: Pick, key: str, scale: float = 1.0) -> float | None:
     """a key of the last event picked that has it; None when none has"""
-    values = [float(k[key]) * scale for ev, k in events if pick(ev, k) and key in k]
-    return values[-1] if values else None
+    found = values(events, pick, key, scale)
+    return found[-1] if found else None
 
 
-def numbers(events: list[Event], *, kpnp: bool) -> list[tuple[str, float | None]]:
-    """one play's rows: the client's view of the connection's traffic, the frames or snapshots it read, the server's
-    time sending to it (its close line's, and its protocol's in the perf windows, with their seconds), and the round
-    trip (protocol 32: the server's ping; KPNP: the client's smoothed round trip)"""
+def per(a: float | None, b: float | None) -> float | None:
+    return a / b if a is not None and b else None
+
+
+def numbers(events: list[Event], *, kpnp: bool) -> list[Row]:
+    """one play's rows: the client's view of the connection's traffic and the frames it took in, the server's time
+    sending to it (its close line's, which leaves out KPNP's tick, shared by all connections; its protocol's in the
+    perf windows, the tick included, with their seconds and the two divided), and the server's round trip (protocol 32:
+    its ping, from a frame to the command that acknowledges it; KPNP: the transport's smoothed round trip)"""
     cl, sv = client_closed(kpnp), server_closed(kpnp)
-    send = "send_kpnp_ms" if kpnp else "send_p32_ms"
+    send = total(events, windows, "send_kpnp_sum_ms" if kpnp else "send_p32_sum_ms")
+    seconds = total(events, windows, "seconds")
     return [
-        ("bytes to the server", total(events, cl, "bytes_sent")),
-        ("bytes from the server", total(events, cl, "bytes_received")),
-        ("datagrams to the server", total(events, cl, "datagrams_sent")),
-        ("datagrams from the server", total(events, cl, "datagrams_received")),
-        ("frames received", total(events, cl, "snaps_received" if kpnp else "frames_received")),
-        ("server send ms (close line)", total(events, sv, "send_ms")),
-        ("server send ms (windows)", total(events, windows, send)),
-        ("window seconds", total(events, windows, "seconds")),
+        ("bytes to the server", total(events, cl, "bytes_sent"), True),
+        ("bytes from the server", total(events, cl, "bytes_received"), True),
+        ("datagrams to the server", total(events, cl, "datagrams_sent"), True),
+        ("datagrams from the server", total(events, cl, "datagrams_received"), True),
+        ("frames taken in", total(events, disconnects, "frames_received"), True),
+        ("server send ms (close line; KPNP: without the tick)", total(events, sv, "send_ms"), False),
+        ("server send ms (windows)", send, False),
+        ("window seconds", seconds, False),
+        ("server send ms per window second", per(send, seconds), True),
         (
-            "round trip ms",
-            last(events, cl, "rtt_smoothed_us", 0.001) if kpnp else last(events, sv, "ping_ms"),
+            "round trip ms (server's: 32 the ping, KPNP the transport's)",
+            last(events, sv, "rtt_smoothed_us", 0.001) if kpnp else last(events, sv, "ping_ms"),
+            False,
         ),
-        ("connection seconds", total(events, cl, "seconds")),
+        ("connection seconds", total(events, cl, "seconds"), False),
     ]
 
 
@@ -101,15 +128,17 @@ def cell(value: float | None) -> str:
 
 
 def table(name: str, twin: Path, kpnp: Path) -> list[str]:
-    """the comparison of a scene's two plays, one row a number: protocol 32 (the twin), KPNP, and KPNP's share"""
-    rows = zip(numbers(read_events(twin), kpnp=False), numbers(read_events(kpnp), kpnp=True), strict=True)
+    """the comparison of a scene's two plays, one row a number: protocol 32 (the twin), KPNP, and KPNP's share where
+    the two values compare"""
+    rows = list(zip(numbers(read_events(twin), kpnp=False), numbers(read_events(kpnp), kpnp=True), strict=True))
+    width = max(len(label) for (label, _, _), _ in rows)
     out = [
-        f"{name}: protocol 32 (the twin) and KPNP, reported, not checked ('-': not in the log)",
-        f"  {'':28} {'protocol 32':>12} {'KPNP':>12} {'KPNP/32':>8}",
+        f"{name}: protocol 32 (the twin) and KPNP, reported, not checked ('-': not in the log, or no ratio)",
+        f"  {'':{width}} {'protocol 32':>12} {'KPNP':>12} {'KPNP/32':>8}",
     ]
-    for (label, a), (_, b) in rows:
-        ratio = f"{b / a:.2f}" if a and b is not None else "-"
-        out.append(f"  {label:28} {cell(a):>12} {cell(b):>12} {ratio:>8}")
+    for (label, a, ratio_wanted), (_, b, _) in rows:
+        ratio = f"{b / a:.2f}" if ratio_wanted and a and b is not None else "-"
+        out.append(f"  {label:{width}} {cell(a):>12} {cell(b):>12} {ratio:>8}")
     return out
 
 
