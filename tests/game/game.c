@@ -929,7 +929,8 @@ static void Game_Shoot (edict_t *ent)
 	AngleVectors (ent->client->ps.viewangles, forward, NULL, NULL);
 	VectorMA (start, 8192, forward, end);
 	tr = gi.trace (start, vec3_origin, vec3_origin, end, ent, MASK_SHOT);
-	gi.dprintf ("shot %d %d %d %d %d\n", (int)(ent - edicts), tr.ent ? (int)(tr.ent - edicts) : 0,
+	// in parentheses: with _FORTIFY_SOURCE, glibc's <stdio.h> defines dprintf as a function-like macro
+	(gi.dprintf) ("shot %d %d %d %d %d\n", (int)(ent - edicts), tr.ent ? (int)(tr.ent - edicts) : 0,
 		(int)floorf (tr.endpos[0] + 0.5f), (int)floorf (tr.endpos[1] + 0.5f), (int)floorf (tr.endpos[2] + 0.5f));
 }
 
