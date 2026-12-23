@@ -24,12 +24,26 @@ MAXCLIENTS = 4
 RATE = 25000  # a client's default rate
 MOVE_MSEC = 20  # the milliseconds of each move command
 BOX, TWOBOX, CUBE, BALL = "models/gen/box.md2", "models/gen/twobox.mdx", "models/gen/cube.md2", "models/gen/ball.mdx"
+SETTLE = 2  # the frames the server runs as a map settles: the stub game's frames count them, the server's do not
+FAST = 40  # the frame rate (sv_fps) of the scenarios of a fast server
+GMF_VARIABLE_FPS = 0x800  # kpded2's game feature (stub_features): the game follows sv_fps
 
 
 def short(degrees: float) -> int:
     """an angle as a move command carries it: a signed 16-bit share of a turn"""
     v = round(degrees * 65536 / 360) & 0xFFFF
     return v - 0x10000 if v >= 0x8000 else v  # noqa: PLR2004
+
+
+def at(frame: int, fps: int) -> int:
+    """the stub game's frame (an sv line's) at the time of its frame at 10 frames a second, on a server at fps: the
+    server's frames are 1000 / fps ms long and the settling frames are not stretched"""
+    return (frame - SETTLE) * fps // 10 + SETTLE
+
+
+def per(value: float, k: int) -> str:
+    """a glide's step for a server k times as fast, so it goes as far in the same time (4 at 10 a second, 1 at 40)"""
+    return f"{value / k:g}"
 
 
 def quoted(s: str) -> str:
@@ -161,6 +175,15 @@ class Scenario:
         """the server's console printed a line with text in it (as the log writes it); an error line that holds the text
         is expected, not a failure of the play"""
         self.expects.append(f'expect con "{text}"')
+
+    def expect_nocon(self, text: str) -> None:
+        """no line of the server's console holds text (as the log writes it)"""
+        self.expects.append(f'expect nocon "{text}"')
+
+    def fast(self, fps: int = FAST) -> None:
+        """the server runs at fps frames a second, with a stub game that follows sv_fps (GMF_VARIABLE_FPS)"""
+        self.set("sv_fps", str(fps))
+        self.set("stub_features", str(GMF_VARIABLE_FPS))
 
     def expect_gaps(self, number: int) -> None:
         """client number is not held to being sent a datagram in every ten server frames"""
@@ -748,24 +771,33 @@ def idle() -> Scenario:
     return s
 
 
-@scenario
-def serverrecord() -> Scenario:
-    """The operator starts a server demo with two clients in the game and stops it later; the game spawns and slides
-    entities and sends an explosion to everyone meanwhile. The demo's bytes are the same in every play."""
-    s = new(serverrecord, 6000)
+def server_demo(f: Callable[[], Scenario], fps: int) -> Scenario:
+    """serverrecord's play on a server at fps frames a second: the game's lines at the same times, its glides as far
+    in the same time"""
+    s = new(f, 6000)
+    k = fps // 10
+    if fps != 10:  # noqa: PLR2004
+        s.fast(fps)
     for join, kind in ((500, 0), (1000, 1)):
         round_walk(s.client(join), kind, 5500)
     s.op(1000, "serverrecord rigdemo")
-    s.sv(20, "spawn", s.first, BOX, 160, 64, 0)
-    s.sv(20, "glide", s.first, 0, 4, 0, 0, 10, 0, 30)
-    s.sv(25, "tent", "all", 160, 64, 32)
-    s.sv(30, "spawn", s.first + 1, BALL, 400, 200, 8)
-    s.sv(30, "glide", s.first + 1, -4, 0, 0, 0, 0, 0, 25)
+    s.sv(at(20, fps), "spawn", s.first, BOX, 160, 64, 0)
+    s.sv(at(20, fps), "glide", s.first, 0, per(4, k), 0, 0, per(10, k), 0, 30 * k)
+    s.sv(at(25, fps), "tent", "all", 160, 64, 32)
+    s.sv(at(30, fps), "spawn", s.first + 1, BALL, 400, 200, 8)
+    s.sv(at(30, fps), "glide", s.first + 1, per(-4, k), 0, 0, 0, 0, 0, 25 * k)
     s.op(5000, "serverstop")
     s.file("demos/rigdemo.dm2")
     s.expect(1, "spawned", 5500)
     s.expect(2, "spawned", 5500)
     return s
+
+
+@scenario
+def serverrecord() -> Scenario:
+    """The operator starts a server demo with two clients in the game and stops it later; the game spawns and slides
+    entities and sends an explosion to everyone meanwhile. The demo's bytes are the same in every play."""
+    return server_demo(serverrecord, 10)
 
 
 @scenario
@@ -985,6 +1017,8 @@ def lag_shot(
     shooter: tuple[int, int, int] = LAG_SHOOTER,
     yaw: float = 90,
     teleport: bool = False,
+    fps: int = 10,
+    options: tuple[str, ...] = (),
 ) -> Scenario:
     """a lag compensation scenario (sv_antilag): the shooter (client 1) sees the server delay milliseconds late and
     fires once at frame LAG_FRAME; the target (client 2) stands at seen until the last frame the shooter can see then,
@@ -992,36 +1026,40 @@ def lag_shot(
     only the script moves them. The shooter's view stands from delay + 80 to delay milliseconds behind the frame (the
     newest frame it acknowledges is delay old; each of its five moves a frame moves the view 20 ms on), so the target
     leaves seen a frame after the newest frame that view reaches, and a view a frame later or earlier still finds it
-    at seen."""
+    at seen. On a server at fps frames a second (options: the shooter's client line's) every line of the game comes at
+    its time at 10 (at), and attack counts for the 100 ms from LAG_FRAME's time, in which one press falls."""
     s = new(f, 8000)
     s.doc += (
-        " The shooter and the target are frozen where the game puts them at frame 20; the shooter presses attack in one"
-        f" move a frame, and the game shoots at frame {LAG_FRAME}'s press only. The server's datagrams to the shooter"
-        f" are {delay} ms late from the {LAG_DELAYED}th on: its handshake takes fewer, and once it is in the game it is"
-        f" sent one a frame, so the delay starts within three seconds of its join and holds for well over a second"
-        " before the shot."
+        f" The shooter and the target are frozen where the game puts them at frame {at(20, fps)}; the shooter presses"
+        f" attack in one move a frame, and the game shoots at frame {at(LAG_FRAME, fps)}'s press only. The server's"
+        f" datagrams to the shooter are {delay} ms late from the {LAG_DELAYED}th on: its handshake takes fewer, and"
+        " once it is in the game it is sent one a frame, so the delay starts within three seconds of its join and holds"
+        " for well over a second before the shot."
     )
     if antilag:
         s.set("sv_antilag", antilag)
-    c = s.client(500)
+    if fps != 10:  # noqa: PLR2004
+        s.fast(fps)
+    c = s.client(500, options=options)
     for _ in range(7500 // 100):
         c.move(MOVE_MSEC, yaw=yaw, buttons=1)
         c.move(100 - MOVE_MSEC, yaw=yaw)
     s.client(600).move(MOVE_MSEC)
     s.net(f"delay s2c 1 {LAG_DELAYED}..400 by {delay}")
-    s.sv(20, "player", 1)
-    s.sv(20, "ps", "pm_type", "freeze")
-    s.sv(20, "ps", "origin", *shooter)
-    s.sv(20, "player", 2)
-    s.sv(20, "ps", "pm_type", "freeze")
-    leaves = LAG_FRAME - delay // 100 + 2
-    for frame in range(20, LAG_FRAME + 2):
+    start = at(20, fps)
+    s.sv(start, "player", 1)
+    s.sv(start, "ps", "pm_type", "freeze")
+    s.sv(start, "ps", "origin", *shooter)
+    s.sv(start, "player", 2)
+    s.sv(start, "ps", "pm_type", "freeze")
+    leaves = at(LAG_FRAME - delay // 100 + 2, fps)
+    for frame in range(start, at(LAG_FRAME + 2, fps)):
         if frame == leaves and teleport:
             s.sv(frame, "teleport", *now)
         else:
             s.sv(frame, "ps", "origin", *(seen if frame < leaves else now))
-    s.sv(LAG_FRAME, "guns", 1)
-    s.sv(LAG_FRAME + 1, "guns", 0)
+    s.sv(at(LAG_FRAME, fps), "guns", 1)
+    s.sv(at(LAG_FRAME + 1, fps), "guns", 0)
     s.expect(1, "spawned", 7500)
     s.expect(2, "spawned", 7500)
     return s
@@ -1080,3 +1118,163 @@ def antilag_inside() -> Scenario:
     s = lag_shot(antilag_inside, 200, seen=(72, 64, 32), now=(192, 192, 32), shooter=(64, 64, 32), yaw=180)
     s.expect_con("shot 1 0 ")
     return s
+
+
+@scenario
+def antilag_hit_40() -> Scenario:
+    """The shot of antilag_hit on a server at 40 frames a second (sv_fps 40, a game that follows it) by a shooter sent
+    10 frames a second: the server keeps a box every 25 ms, puts the target back for the shot, and it hits."""
+    s = lag_shot(antilag_hit_40, 200, fps=FAST)
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def antilag_hit_40_fps() -> Scenario:
+    """The shot of antilag_hit_40 by a shooter that follows the server's rate (the connect word fps) and is sent 40
+    frames a second, 25 ms apart: the server puts the target back for the shot, and it hits."""
+    s = lag_shot(antilag_hit_40_fps, 200, fps=FAST, options=("fps",))
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def antilag_cap_40() -> Scenario:
+    """The shot of antilag_cap on a server at 40 frames a second: of the 800 ms the server reaches back only 500 ms (the
+    default cap), where the target already stood clear of the line of fire, and the shot misses."""
+    s = lag_shot(antilag_cap_40, 800, fps=FAST)
+    s.expect_con("shot 1 0 ")
+    return s
+
+
+def fast_server(f: Callable[[], Scenario], end: int = 4000) -> Scenario:
+    """a scenario on a server at FAST frames a second with a game that follows sv_fps"""
+    s = new(f, end)
+    s.fast()
+    return s
+
+
+@scenario
+def fps_refused() -> Scenario:
+    """The operator sets sv_fps 30, not a rate the server runs at: the console says so, the server runs at 10 and the
+    client plays."""
+    s = new(fps_refused, 4000)
+    s.set("sv_fps", "30")
+    s.client(500).move(MOVE_MSEC)
+    s.expect_con("sv_fps 30 is not a rate")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+@scenario
+def fps_unsupported() -> Scenario:
+    """The operator sets sv_fps 40 for a game that does not follow it (no variable frame rate in g_features): the
+    console says so, the server runs at 10 and the client plays."""
+    s = new(fps_unsupported, 4000)
+    s.set("sv_fps", str(FAST))
+    s.client(500).move(MOVE_MSEC)
+    s.expect_con("the game does not support it")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+@scenario
+def fps_legacy() -> Scenario:
+    """A server at 40 frames a second and a client that does not follow it (no connect word fps, as the original
+    game's client): the game is told it is sent 10 frames a second, and it walks, sent frames 100 ms apart and
+    numbered as a 10 Hz server numbers them (the hash file holds the wire)."""
+    s = fast_server(fps_legacy, 6000)
+    walk(s.client(500), [(1000, 0, 40, 0, 0), (1000, 180, 40, 0, 0)], 5000)
+    s.expect_con("framerate 1 10")
+    s.expect(1, "spawned", 5500)
+    return s
+
+
+@scenario
+def fps_client() -> Scenario:
+    """A server at 40 frames a second and a client that follows it (the connect word fps): told the server's rate, it
+    asks for it, and the game is told it is sent 40 frames a second."""
+    s = fast_server(fps_client)
+    walk(s.client(500, options=("fps",)), [(1000, 90, 30, 0, 0), (1000, 270, 30, 0, 0)], 3000)
+    s.expect_con("framerate 1 40")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+@scenario
+def fps_request() -> Scenario:
+    """A server at 40 frames a second and a client that asks for 30 updates a second, not a rate the server offers: it
+    is sent the highest rate below that divides the server's, 20 a second, and the game is told so."""
+    s = fast_server(fps_request)
+    s.client(500, options=("fps=30",)).move(MOVE_MSEC)
+    s.expect_con("framerate 1 20")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+@scenario
+def fps_slow_rate() -> Scenario:
+    """A server at 40 frames a second and a client that follows it with a rate of 5000, below the 15000 that more than
+    10 updates a second need: it is held at 10 a second, and the game is told so."""
+    s = fast_server(fps_slow_rate)
+    s.client(500, options=("fps",), rate=5000).move(MOVE_MSEC)
+    s.expect_con("framerate 1 10")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+EVENT_FRAMES = (43, 47)  # the stub game's frames of fps_events' two events (the server's 41 and 45)
+
+
+@scenario
+def fps_events() -> Scenario:
+    """A server at 40 frames a second and a client sent 10 frames a second, in every fourth server frame (those the
+    server numbers 0, 4, 8 and so on). In the stub game's frames 43 and 47 (the server's 41 and 45: the game counts the
+    two frames the server runs as the map settles), neither of them a frame the client is sent, the game teleports the
+    player (a teleport event) and gives an entity that has no model, effect or sound an event, its only news. Both
+    events reach the client in its next frame (the server's 44 and 48), the entity although nothing else of it changed
+    (the wire log shows it)."""
+    s = fast_server(fps_events)
+    s.client(500).move(MOVE_MSEC)
+    s.sv(0, "set", s.first, "origin", 160, 64, 16)
+    s.sv(EVENT_FRAMES[0], "teleport", 192, 96, 32)
+    s.sv(EVENT_FRAMES[1], "event", s.first, 1)
+    s.expect_con("framerate 1 10")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+@scenario
+def fps_mixed_ring() -> Scenario:
+    """It guards the size of the store of entity states that the clients' frames share on a fast server. Eight places:
+    six clients sent 40 frames a second (the connect word fps) and one sent 10 (none), all in the near room among 48
+    entities, half of them sliding, for eight seconds. The server's datagrams to the 10-update client arrive 900 ms
+    late, so it acknowledges frames about nine of its own back and the server builds its frames as deltas from those,
+    while each 40-update client takes the states of a new frame every 25 ms. No delta base may have been overwritten
+    meanwhile (the server would print "delta base for"), and every client stays in the game. The game prints each
+    client's rate once all are in."""
+    s = fast_server(fps_mixed_ring, 10000)
+    s.maxclients = 8
+    for i in range(7):
+        round_walk(s.client(500 + 250 * i, options=("fps",) if i < 6 else ()), 1 + i % 3, 9000)  # noqa: PLR2004
+    s.net("delay s2c 7 30..400 by 900")
+    for i in range(30):
+        s.sv(0, "spawn", s.first + i, BOX, 32 + 40 * (i % 6), 32 + 40 * (i // 6), 0)
+    for i in range(18):
+        s.sv(0, "spawn", s.first + 30 + i, BALL, 24 + 28 * (i % 8), 24 + 40 * (i // 8), 16)
+    for i in range(0, 48, 2):
+        s.sv(at(20, FAST), "glide", s.first + i, 0, per(1, 4), 0, 0, per(6, 4), 0, 280)
+    s.sv(at(60, FAST), "rates")
+    for c in s.clients:
+        s.expect(c.number, "spawned", 9500)
+    s.expect_con("framerate 1 40")
+    s.expect_con("framerate 7 10")
+    s.expect_nocon("delta base for")
+    return s
+
+
+@scenario
+def fps_serverrecord() -> Scenario:
+    """serverrecord on a server at 40 frames a second with a game that follows it: the demo holds every server frame,
+    the server's rate first; its bytes are the same in every play."""
+    return server_demo(fps_serverrecord, FAST)

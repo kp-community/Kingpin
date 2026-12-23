@@ -144,15 +144,24 @@ def unquote(token: str) -> str:
     return token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"' else token  # noqa: PLR2004
 
 
+def console_expectation(text: str, console: list[str], *, wanted: bool) -> str:
+    """why the console lines do not meet an expect con line (wanted: a line holds text) or an expect nocon line (none
+    does), or "" when they do"""
+    found = next((c for c in console if text in c), None)
+    if (found is not None) == wanted:
+        return ""
+    return f"the console printed {found!r}" if found is not None else "no such console line"
+
+
 def expectation(
     line: str, clients: Clients, sent: list[tuple[str, str]], console: list[str], inband: list[tuple[str, str]]
 ) -> str:
     """why the log does not meet the expect line, or "" when it does. The forms: "expect <client> <state> at <time>"
     (the server's record of the scripted client is in that state at that time; free when it has none), "expect
     <client> sent "<text>"" (a connectionless datagram to the client starts with text) and "expect con "<text>""
-    (a console line holds text), the strings as the log writes them; "expect <client> gaps" (the client is not held to
-    the datagram in every ten frames, see unsent) and "expect <client> suppressed" (a cl line of the client has
-    suppress above 0)"""
+    (a console line holds text), "expect nocon "<text>"" (no console line holds text), the strings as the log writes
+    them; "expect <client> gaps" (the client is not held to the datagram in every ten frames, see unsent) and "expect
+    <client> suppressed" (a cl line of the client has suppress above 0)"""
     words = cldiff.split_quoted(line)
     if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
         return ""
@@ -170,8 +179,8 @@ def expectation(
             else any(c == words[1] and hexed in h for c, h in inband)
         )
         return "" if was_sent else "no such datagram was sent"
-    if len(words) == 3 and words[1] == "con" and words[2].startswith('"'):  # noqa: PLR2004
-        return "" if any(unquote(words[2]) in c for c in console) else "no such console line"
+    if len(words) == 3 and words[1] in ("con", "nocon") and words[2].startswith('"'):  # noqa: PLR2004
+        return console_expectation(unquote(words[2]), console, wanted=words[1] == "con")
     return "not a form of expect line"
 
 

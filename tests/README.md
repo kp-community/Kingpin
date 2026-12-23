@@ -550,7 +550,11 @@ cl 140 +forward
   a command whose attack button goes down fires a shot: a point trace that players stop (`MASK_SHOT`) from the
   client's eye along its view, 8192 units, printed on the server's console as `shot SHOOTER HIT X Y Z`, the entity
   numbers, HIT 0 for the world or nothing, and the end rounded; 0 until a line says otherwise), `teleport X Y Z` (the
-  player to that origin, as `ps origin`, with a teleport event), `changemap MAP`.
+  player to that origin, as `ps origin`, with a teleport event), `event N EV` (entity N is in use from then on and has
+  event EV, 1 to 23 (`EV_ITEM_RESPAWN` to `EV_OTHER_TELEPORT`), for that frame; without a model, effect or sound the
+  event is all a client is sent of it), `rates` (with the game feature `GMF_VARIABLE_FPS`, see "The server
+  scenarios": a line `framerate ENT N` on the server's console for each client in the game, its entity number and the
+  frames a second the server wrote that it sends it; nothing without it), `changemap MAP`.
   Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a
   wrong one ends the map with a game error naming the line, and the scene fails. The game answers a client's `players`
   command with a line `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its
@@ -679,15 +683,28 @@ expect 1 spawned at 1500
   its qport, joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's
   folder). The options: `challenge=wrong` (it connects with its challenge plus one), `silent` (it leaves without the
   three `disconnect` datagrams), `handshake` (it writes a line `hs` with the reliable datagrams it was sent from its
-  `new` to its `precache` and a hash of the configstrings and baselines in them) and `rejoin=T` (after leaving it joins
-  again at T, from the same address with the same qport; T is later than LEAVE, which is not 0).
+  `new` to its `precache` and a hash of the configstrings and baselines in them), `rejoin=T` (after leaving it joins
+  again at T, from the same address with the same qport; T is later than LEAVE, which is not 0), `cmp` (it adds the
+  connect word `cmp=1`), and `fps` and `fps=N` (it adds kpded2's connect word `fps`, and when the server stuffs its
+  rate, `\x7Fp fps R`, it asks with its next datagram for N updates a second, or for R with `fps` or an N above R, by
+  the string command `\x7fp upd N`, as the engine's client does).
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
-  scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6.
+  scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6. The stub game counts
+  the two frames the server runs as a map settles, so its frame F is the server's F - 2, and on a server at 40 frames
+  a second (`set sv_fps 40`) its frames are 25 ms apart (`svscenes.py`'s `at` gives the frame at a 10 Hz frame's time).
+- The stub game reads the setting `stub_features` (0 when not set) in its `Init`: the bits of it that the server
+  offers in `sv_features` are the game features it sets in `g_features` (kpded2's; with none it sets nothing). With
+  `GMF_VARIABLE_FPS` (2048) it follows `sv_fps`, and prints `framerate ENT N` when a client enters the game (ENT its
+  entity number, N the frames a second the server wrote in its `gclient_s.framerate`) and for each client at a `rates`
+  line. Its clients' `gclient_s` hold kpded2's fields after `ping` (pov, team, noents, framerate), the size the game
+  allocated before they were added.
 - `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
-  line holds TEXT, and `expect N got "TEXT"`: a datagram of client N's connection (not a connectionless one) holds TEXT, all as the log writes them (`\x0a` is a new line). `expect N gaps`: client N is not held to the
+  line holds TEXT, and `expect N got "TEXT"`: a datagram of client N's connection (not a connectionless one)
+  holds TEXT, all as the log writes them (`\x0a` is a new line); `expect nocon "TEXT"`: no console line holds
+  TEXT. `expect N gaps`: client N is not held to the
   datagram in every ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log
   has `suppress` above 0 (the server held back frames to a client whose rate was too low).
 - `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
@@ -772,6 +789,18 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `too_many_inline_models` | one client is in the game when the operator starts `gen_t3_inline1024`, a map of 1,024 models, more than the protocol's 256 model numbers: the server refuses it with the error that names the limit and the client is dropped; back on `gen_rooms` (`map`) a client that asks is let in |
 | `open_level_by_lightmap` | a protocol 32 client joins and walks on `gen_luxels_o`, a map of the original layout with a lit face of 51 by 17 luxels (867, the most the original game's renderer takes): the level is open |
 | `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 130 areas and 256 area portal records, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
+| `antilag_hit_40` | the shot of `antilag_hit` on a server at 40 frames a second (`sv_fps 40`, `stub_features 2048`), the shooter sent 10 frames a second: it hits |
+| `antilag_hit_40_fps` | the same, the shooter with the option `fps`, sent 40 frames a second: it hits |
+| `antilag_cap_40` | the shot of `antilag_cap` on a server at 40 frames a second: the server reaches back only the default 500 ms of the 800 ms, and it misses |
+| `fps_refused` | `sv_fps 30`, not a rate the server runs at: the console says so (`sv_fps 30 is not a rate`), it runs at 10 and the client plays |
+| `fps_unsupported` | `sv_fps 40` for a game without `GMF_VARIABLE_FPS`: the console says `the game does not support it`, the server runs at 10 |
+| `fps_legacy` | a server at 40 frames a second and a client without the connect word `fps`: the game is told 10 (`framerate 1 10`), and it walks, sent frames 100 ms apart |
+| `fps_client` | the same with a client with the option `fps`: told the server's rate, it asks for it (`framerate 1 40`) |
+| `fps_request` | a client that asks for 30 updates a second (`fps=30`) on a server at 40: it gets 20 (`framerate 1 20`) |
+| `fps_slow_rate` | a client with the option `fps` and a rate of 5000, below 15000: held at 10 (`framerate 1 10`) |
+| `fps_events` | a client sent 10 frames a second on a server at 40; in frames it is not sent the game teleports the player and gives an entity with no model, effect or sound an event: both events reach the client in its next frame (the wire log) |
+| `fps_mixed_ring` | eight places, six clients sent 40 frames a second and one sent 10 whose datagrams arrive 900 ms late, among 48 entities: no delta base was overwritten in the entity states the frames share (`expect nocon "delta base for"`), every client stays |
+| `fps_serverrecord` | `serverrecord` on a server at 40 frames a second: the demo holds every server frame, the server's rate first; its hash is in the hash file |
 
 ## The server log
 
@@ -896,7 +925,8 @@ Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decor
 does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has `maxclients` (the door is entity
 `door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, `file (path)` for a file the play writes, and its clients from
 `client (join, leave, options=(...), query=False, rate=...)`: the options are the client line's (`challenge=wrong`,
-`rejoin=T`, `silent`, `handshake`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a
+`rejoin=T`, `silent`, `handshake`, `cmp`, `fps`, `fps=N`), `fast ()` puts the server at 40 frames a second with a game
+that follows it, a query client's file holds `oob (text)` and `wait (msec)` lines only, and a
 player's holds `move` (with `buttons` for the attack), `cmd` and `wait`. A pull request that changes a hash file says which
 keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
 

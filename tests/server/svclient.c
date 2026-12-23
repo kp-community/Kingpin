@@ -20,7 +20,8 @@ See the GNU General Public License for more details.
  * frame after its begin arrives it plays its input file (svin.c): a move command in each datagram, with the two before
  * it as the engine's client sends them, string commands and userinfo changes with the next move. It leaves at its
  * leave time as the engine's client does, or when the server sends it away. Options change that (Svclient_Option): it
- * connects with a wrong challenge, leaves without a word, or joins again after leaving. A query client (an input file
+ * connects with a wrong challenge, leaves without a word, joins again after leaving, or follows a fast server's update
+ * rate (the connect word fps, and the rate it asks for when told the server's). A query client (an input file
  * of oob and wait lines) sends those connectionless datagrams at its join time and never connects.
  *
  * It writes with the engine's own functions: the netchan, the move writer and the move checksum. Of what the server
@@ -74,6 +75,8 @@ typedef struct
 	int					rejoin;				// when it joins again after leaving (0: it does not)
 	qboolean			record;				// it writes a line for its handshake (the option handshake)
 	qboolean			compress;			// it adds the connect word cmp=1 (the option cmp)
+	int					fps;				// it adds the connect word fps and asks for this update rate (the option fps or
+											// fps=N; 0: the server's rate; -1: it does not)
 	int					hs_packets;			// the reliable datagrams that came from its new to its precache
 	char				(*hs_strings)[MAX_QPATH];	// the configstrings it was sent since its new
 	entity_state_t		*hs_bases;					// and the baselines
@@ -114,6 +117,7 @@ qboolean Svclient_Add (int number, const char *address, int qport, const char *i
 	c->join = c->next = join;
 	c->leave = leave;
 	c->lastframe = -1;
+	c->fps = -1;
 	return true;
 }
 
@@ -134,6 +138,15 @@ qboolean Svclient_Option (int number, const char *option)
 		c->record = true;
 	else if (!strcmp (option, "cmp"))
 		c->compress = true;
+	else if (!strcmp (option, "fps"))
+		c->fps = 0;
+	else if (!strncmp (option, "fps=", 4))
+	{
+		t = strtol (option + 4, &end, 10);
+		if (option[4] < '0' || option[4] > '9' || *end || t > INT_MAX)
+			return false;
+		c->fps = (int)t;
+	}
 	else if (!strncmp (option, "rejoin=", 7))
 	{
 		t = strtol (option + 7, &end, 10);
@@ -334,8 +347,9 @@ void Svclient_Frame (int now)
 			c->next = now + SVCLIENT_RESEND;
 			break;
 		case STATE_CONNECTING:
-			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"%s\n", PROTOCOL_VERSION, c->qport,
-				c->challenge + (c->wrong_challenge ? 1 : 0), c->input.info, c->compress ? " cmp=1" : "");
+			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"%s%s\n", PROTOCOL_VERSION, c->qport,
+				c->challenge + (c->wrong_challenge ? 1 : 0), c->input.info, c->compress ? " cmp=1" : "",
+				c->fps >= 0 ? " fps" : "");
 			OutOfBand (n, text);
 			c->next = now + SVCLIENT_RESEND;
 			break;
@@ -507,21 +521,30 @@ static qboolean FinalMessage (const byte *p, int len, qboolean *reconnect)
 	return k > 0 && p[k] == PRINT_HIGH && p[k - 1] == svc_print;
 }
 
-// a command the server stuffs at the end of a handshake chunk; false for any other text
+// a command the server stuffs at the end of a handshake chunk, or the server's rate ("\x7Fp fps R", kpded2's) to a
+// client with the option fps, which asks for its rate with its next datagram as the engine's client does
+// (CL_RequestUpdateRate); false for any other text
 static qboolean Stuffed (svclient_t *c, const byte *s, int n, int now)
 {
 	char	text[MAX_STRING_CHARS];
-	int		i;
+	int		i, rate;
 
 	if (n < 2 || n >= (int)sizeof(text) || s[n - 1] != '\n')
 		return false;
-	for (i = 0; i < n - 1; i++)
+	for (i = s[0] == 0x7f ? 1 : 0; i < n - 1; i++)
 		if (s[i] < 0x20 || s[i] > 0x7e)
 			return false;
 	memcpy (text, s, n - 1);
 	text[n - 1] = 0;
 
-	if (!strncmp (text, "cmd ", 4))
+	if (!strncmp (text, "\x7fp fps ", 7))
+	{
+		rate = atoi (text + 7);
+		if (c->fps < 0 || rate <= 0)
+			return false;
+		Reliable (c, clc_stringcmd, va ("\x7fp upd %i", c->fps > 0 && c->fps <= rate ? c->fps : rate));
+	}
+	else if (!strncmp (text, "cmd ", 4))
 		Reliable (c, clc_stringcmd, text + 4);
 	else if (!strncmp (text, "precache ", 9))
 	{
