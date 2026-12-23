@@ -353,11 +353,18 @@ static void Null_RenderFrame (refdef_t *fd)
 	RR_PutStruct (b, rr_refdef_fields, fd, HandleOf, NULL);
 	if (fd->areabits)
 	{
+		// with the host's areabytes cap the run is areabytes long (0: the original 32), and its length is printed
+		int		bytes = RR_AREABITS;
+
+		if (ri.caps & REFEX_HOST_AREABYTES)
+		{
+			RR_Printf (b, " areabytes=%d", fd->areabytes);
+			if (fd->areabytes)
+				bytes = fd->areabytes;
+		}
 		RR_Printf (b, " areabits=");
-		for (i = 0; i < RR_AREABITS; i++)
+		for (i = 0; i < bytes; i++)
 			RR_Printf (b, "%02x", fd->areabits[i]);
-		if ((ri.caps & REFEX_HOST_AREABYTES) && fd->areabytes > RR_AREABITS)
-			RR_Printf (b, " areabytes=%d", fd->areabytes);	// the run is longer than the bytes above: its length
 	}
 	RR_Printf (b, "\n");
 	for (i = 0; fd->lightstyles && i < MAX_LIGHTSTYLES; i++)
