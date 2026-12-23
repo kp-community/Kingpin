@@ -77,7 +77,7 @@ void SV_DemoBegin (int length)
 	sv_demo.base_count = -1;
 	sv_demo.start_pos = ftell (sv.demofile);
 	sv_demo.length = length;
-	sv_demo.msec = SV_FRAME_MSEC;
+	sv_demo.msec = SV_BASE_MSEC;
 }
 
 qboolean SV_DemoPlaying (void)
@@ -144,7 +144,7 @@ int SV_DemoFrames (void)
 
 int SV_DemoFrameMsec (void)
 {
-	return sv.state == ss_demo ? sv_demo.msec : SV_FRAME_MSEC;
+	return sv.state == ss_demo ? sv_demo.msec : svs.frame_msec;
 }
 
 void SV_DemoSetFrameMsec (int msec)

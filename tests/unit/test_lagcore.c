@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
 #include "../../server/sv_lagcore.h"
 
 #define FRAME		100			// a game frame in milliseconds
+#define WINDOW		(16 * FRAME)	// the stale-ack window of a client sent every frame
 #define NO_BOX		-100000.0f	// x_at: no box at that time (no test records this x)
 
 static const vec3_t	stand_mins = {-16, -16, -24}, stand_maxs = {16, 16, 48};
@@ -183,14 +184,15 @@ static void test_wrap_around (void)
 	for (i = 1 ; i <= LAG_HISTORY + 4 ; i++)
 		record_x (&h, i * FRAME, i);
 
-	// the oldest record held is frame 5, the newest frame 20; every pair of slots between them, across the array's end
+	// the oldest record held is frame 5, the newest frame LAG_HISTORY + 4; every pair of slots between them, across the
+	// array's end
 	for (t = 0 ; t <= (LAG_HISTORY + 6) * FRAME ; t += 50)
 	{
 		expected = (float)t / FRAME;
 		if (expected < 5)
 			expected = 5;
-		if (expected > 20)
-			expected = 20;
+		if (expected > LAG_HISTORY + 4)
+			expected = LAG_HISTORY + 4;
 		TEST_CHECK (x_at (&h, t) == expected);
 		TEST_MSG ("time %d", t);
 	}
@@ -322,16 +324,16 @@ static void test_clock_unset_until_acked (void)
 	lagclock_t	c = clock_unset ();
 
 	TEST_CHECK (c.acked == -1);
-	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) == -1);
 	SV_LagThink (&c, FRAME, 30);
-	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) == -1);
 
 	SV_LagAck (&c, 5000);
 	SV_LagThink (&c, FRAME, 30);
-	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == 4900);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) == 4900);
 
 	SV_LagAck (&c, -1);
-	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) == -1);
 }
 
 // early in a level, where the window alone would not refuse it
@@ -340,8 +342,8 @@ static void test_clock_unset_early_in_a_level (void)
 	lagclock_t	c = clock_unset ();
 
 	SV_LagThink (&c, FRAME, 30);
-	TEST_CHECK (SV_LagShotTime (&c, 100, FRAME, 500) == -1);
-	TEST_CHECK (SV_LagShotTime (&c, 1500, FRAME, 1500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 100, WINDOW, 500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 1500, WINDOW, 1500) == -1);
 }
 
 static void test_think_does_nothing_while_unset (void)
@@ -391,26 +393,30 @@ static void test_shot_time_bounds (void)
 	SV_LagAck (&c, 5000);
 	SV_LagThink (&c, FRAME, 30);
 	SV_LagThink (&c, FRAME, 30);		// 4930
-	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == 4930);
-	TEST_CHECK (SV_LagShotTime (&c, 5100, FRAME, 500) == 4930);
-	TEST_CHECK (SV_LagShotTime (&c, 5100, FRAME, 100) == 5000);
-	TEST_CHECK (SV_LagShotTime (&c, 5300, FRAME, 300) == 5000);
-	TEST_CHECK (SV_LagShotTime (&c, 4900, FRAME, 500) == 4900);
-	TEST_CHECK (SV_LagShotTime (&c, 6400, FRAME, 1500) == 4930);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) == 4930);
+	TEST_CHECK (SV_LagShotTime (&c, 5100, WINDOW, 500) == 4930);
+	TEST_CHECK (SV_LagShotTime (&c, 5100, WINDOW, 100) == 5000);
+	TEST_CHECK (SV_LagShotTime (&c, 5300, WINDOW, 300) == 5000);
+	TEST_CHECK (SV_LagShotTime (&c, 4900, WINDOW, 500) == 4900);
+	TEST_CHECK (SV_LagShotTime (&c, 6400, WINDOW, 1500) == 4930);
 }
 
-// an acknowledged frame older than the frames a history holds is no bound
+// an acknowledged frame a window or more before now is no bound; the window is the client's, 16 of its frames
 static void test_shot_time_old_ack (void)
 {
 	lagclock_t	c = clock_unset ();
-	int			now;
 
 	SV_LagAck (&c, 5000);
 	SV_LagThink (&c, FRAME, 100);
-	now = 5000 + LAG_HISTORY * FRAME;
-	TEST_CHECK (SV_LagShotTime (&c, now - 1, FRAME, 1500) == now - 1 - 1500);
-	TEST_CHECK (SV_LagShotTime (&c, now, FRAME, 1500) == -1);
-	TEST_CHECK (SV_LagShotTime (&c, now + FRAME, FRAME, 1500) == -1);
+
+	// a client sent 10 frames a second: 1600 ms
+	TEST_CHECK (SV_LagShotTime (&c, 6599, 1600, 1500) == 6599 - 1500);
+	TEST_CHECK (SV_LagShotTime (&c, 6600, 1600, 1500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 6700, 1600, 1500) == -1);
+
+	// a client sent 40 frames a second: 400 ms
+	TEST_CHECK (SV_LagShotTime (&c, 5399, 400, 100) == 5399 - 100);
+	TEST_CHECK (SV_LagShotTime (&c, 5400, 400, 100) == -1);
 }
 
 static void test_clock_clear_unsets (void)
@@ -419,10 +425,10 @@ static void test_clock_clear_unsets (void)
 
 	SV_LagAck (&c, 5000);
 	SV_LagThink (&c, FRAME, 30);
-	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) != -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) != -1);
 	SV_LagClockClear (&c);
 	TEST_CHECK (c.acked == -1);
-	TEST_CHECK (SV_LagShotTime (&c, 5000, FRAME, 500) == -1);
+	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) == -1);
 }
 
 TEST_LIST = {

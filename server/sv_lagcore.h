@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
 
 // vec3_t and qboolean come from q_shared.h, which has no include guard: include it (or server.h) before this header
 
-#define LAG_HISTORY	16		// records in a history, one per game frame: the frames the server holds (UPDATE_BACKUP)
+#define LAG_HISTORY	61		// records in a history, one per game frame: 1500 ms at 40 frames a second
 
 typedef struct
 {
@@ -51,6 +51,6 @@ qboolean SV_LagBoxContains (const lagbox_t *box, const vec3_t point);	// bounds 
 void SV_LagClockClear (lagclock_t *c);		// acked -1
 void SV_LagAck (lagclock_t *c, int acked);	// the newest acknowledged frame's time; -1 unsets
 void SV_LagThink (lagclock_t *c, int frame_msec, int msec);	// a command of msec runs
-int SV_LagShotTime (const lagclock_t *c, int now, int frame_msec, int cap);	// -1: no rewind
+int SV_LagShotTime (const lagclock_t *c, int now, int window, int cap);	// -1: no rewind (unset, or acked at or before now - window)
 
 #endif

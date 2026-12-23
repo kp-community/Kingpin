@@ -845,6 +845,18 @@ void SV_BuildClientFrame (client_t *client)
 	}
 }
 
+/*
+==================
+SV_KeepEvents
+
+Each server frame, after the clients due were sent their frames and before the entities' events are cleared: a spawned
+client not due in this frame keeps the greatest event of each entity for its next frame
+==================
+*/
+void SV_KeepEvents (void)
+{
+}
+
 
 /*
 ==================

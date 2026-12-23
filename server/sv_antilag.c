@@ -24,10 +24,9 @@ See the GNU General Public License for more details.
 #include "server.h"
 #include "sv_lagcore.h"
 
-_Static_assert (LAG_HISTORY == UPDATE_BACKUP, "a history holds the frames a client can acknowledge");
+#define ANTILAG_DEFAULT_CAP		500		// ms, for sv_antilag 1
 
-#define ANTILAG_DEFAULT_CAP		500									// ms, for sv_antilag 1
-#define ANTILAG_MAX_CAP			((UPDATE_BACKUP - 1) * SV_FRAME_MSEC)	// ms, the reach of a history
+_Static_assert ((LAG_HISTORY - 1) * (1000 / SV_FPS_MAX) >= ANTILAG_DEFAULT_CAP, "the default cap holds at every frame rate");
 
 typedef struct
 {
@@ -36,6 +35,7 @@ typedef struct
 	vec3_t			origin, mins, maxs;		// where a moved player is now, while a trace has him rewound
 	qboolean		moved;					// set to his rewound box for the current trace
 	qboolean		unlinked;				// taken out of the world for the current trace: not there at the shot time
+	int				interval;				// ms between the frames his client is sent (SV_AntilagAck)
 } antilag_t;
 
 static cvar_t		*sv_antilag;
@@ -85,6 +85,7 @@ void SV_AntilagClear (void)
 	{
 		SV_LagClear (&antilag[i].history);
 		SV_LagClockClear (&antilag[i].clock);
+		antilag[i].interval = SV_BASE_MSEC;
 		antilag[i].moved = antilag[i].unlinked = false;
 	}
 	game_antilag = NULL;
@@ -124,13 +125,16 @@ void SV_AntilagRecord (void)
 		SV_AntilagRecordPlayer (&antilag[i - 1], EDICT_NUM(i), now);
 }
 
-void SV_AntilagAck (edict_t *player, int acked)
+void SV_AntilagAck (edict_t *player, int acked, int interval)
 {
 	antilag_t	*lag;
 
 	lag = SV_AntilagSlot (player);
-	if (lag)
-		SV_LagAck (&lag->clock, acked);
+	if (!lag)
+		return;
+	SV_LagAck (&lag->clock, acked);
+	if (acked >= 0)
+		lag->interval = interval > 0 ? interval : SV_BASE_MSEC;
 }
 
 void SV_AntilagThink (edict_t *player, int msec)
@@ -139,19 +143,30 @@ void SV_AntilagThink (edict_t *player, int msec)
 
 	lag = SV_AntilagSlot (player);
 	if (lag)
-		SV_LagThink (&lag->clock, SV_FRAME_MSEC, msec);
+		SV_LagThink (&lag->clock, lag->interval, msec);
 }
 
-// how far back a shot reaches, in ms; a value above the history's reach works as that reach, said once per change
+// ms, the furthest back a shot can reach: the frames a client sent 10 a second can acknowledge, within the history
+static int SV_AntilagReach (void)
+{
+	int		acked, held;
+
+	acked = (UPDATE_BACKUP - 1) * SV_BASE_MSEC;
+	held = (LAG_HISTORY - 1) * svs.frame_msec;
+	return acked < held ? acked : held;
+}
+
+// how far back a shot reaches, in ms; a value above the reach works as the reach, said once per change
 static int SV_AntilagCap (void)
 {
-	int		cap;
+	int		cap, reach;
 
-	if (sv_antilag->value > ANTILAG_MAX_CAP)
+	reach = SV_AntilagReach ();
+	if (sv_antilag->value > reach)
 	{
 		if (sv_antilag->modified)
-			Com_Printf ("sv_antilag %s is above the maximum: it works as %i\n", sv_antilag->string, ANTILAG_MAX_CAP);
-		cap = ANTILAG_MAX_CAP;
+			Com_Printf ("sv_antilag %s is above the maximum: it works as %i\n", sv_antilag->string, reach);
+		cap = reach;
 	}
 	else
 	{
@@ -197,7 +212,7 @@ static int SV_AntilagShotTime (const edict_t *shooter, const vec3_t mins, const 
 	now = SV_AntilagNow ();
 	if (sv.state != ss_game || now < 0 || SV_AntilagGameOwn ())
 		return -1;
-	return SV_LagShotTime (&lag->clock, now, SV_FRAME_MSEC, SV_AntilagCap ());
+	return SV_LagShotTime (&lag->clock, now, UPDATE_BACKUP * lag->interval, SV_AntilagCap ());
 }
 
 // puts one player where he was at time for the trace from start; true when he was moved or taken out

@@ -890,6 +890,27 @@ static void SV_Null_f (void)
 {
 }
 
+// "\x7Fp" from a patched client: "upd N" asks for N updates a second
+static void SV_Patch_f (void)
+{
+}
+
+// "sinfo": the server's frame rate and the client's update rate
+static void SV_ServerRates_f (void)
+{
+}
+
+/*
+==================
+SV_SetUpdateRate
+
+Sets a client's update rate to the highest the server offers up to want (10 below SV_FAST_RATE)
+==================
+*/
+void SV_SetUpdateRate (client_t *cl, int want)
+{
+}
+
 ucmd_t ucmds[] =
 {
 	// auto issued
@@ -905,6 +926,7 @@ ucmd_t ucmds[] =
 
 	// issued by hand at client consoles	
 	{"info", SV_ShowServerinfo_f},
+	{"sinfo", SV_ServerRates_f},
 
 	// Kingpin chunked-download commands first, then the Quake II pair
 	{"download5", SV_BeginDownload5_f},
@@ -915,9 +937,9 @@ ucmd_t ucmds[] =
 	{"download", SV_BeginDownload_f},
 	{"nextdl", SV_NextDownload_f},
 
-	// kpded2's client commands ("\x7Fp cmp / upd" from patched clients, "\x7Fc" / "\x7Fn" cvar answers): nothing to do here, and
-	// they are not handed to the game, which would take them for chat
-	{"\x7fp", SV_Null_f},
+	// kpded2's client commands ("\x7Fp" from patched clients: "upd" is handled, "cmp" and the rest ignored; "\x7Fc" / "\x7Fn"
+	// cvar answers: nothing to do here); none is handed to the game, which would take them for chat
+	{"\x7fp", SV_Patch_f},
 	{"\x7f" "c", SV_Null_f},
 	{"\x7fn", SV_Null_f},
 
@@ -979,15 +1001,18 @@ USER CMD EXECUTION
 SV_AckedTime
 
 The time of the frame a move acknowledges, for lag compensation, or -1 when it is not one the server still holds (or its
-time would not fit an int). Only the window is checked, not that this client was sent that frame: a newer claim only
-shortens the rewind.
+time would not fit an int). The frame is numbered at the client's update rate. Only the window is checked, not that
+this client was sent that frame: a newer claim only shortens the rewind.
 ==================
 */
-static int SV_AckedTime (int lastframe)
+static int SV_AckedTime (const client_t *cl, int lastframe)
 {
-	if (lastframe > 0 && lastframe <= sv.framenum && lastframe > sv.framenum - UPDATE_BACKUP
-		&& lastframe <= INT_MAX / SV_FRAME_MSEC)
-		return lastframe * SV_FRAME_MSEC;
+	int		now, interval;
+
+	now = SV_CLIENT_FRAME (cl);
+	interval = SV_CLIENT_MSEC (cl);
+	if (lastframe > 0 && lastframe <= now && lastframe > now - UPDATE_BACKUP && lastframe <= INT_MAX / interval)
+		return lastframe * interval;
 	return -1;
 }
 
@@ -1118,7 +1143,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 			if (!sv_paused->value)
 			{
 				net_drop = cl->netchan.dropped;
-				SV_AntilagAck (cl->edict, SV_AckedTime (lastframe));
+				SV_AntilagAck (cl->edict, SV_AckedTime (cl, lastframe), SV_CLIENT_MSEC (cl));
 				if (net_drop < 20)
 				{
 

@@ -148,11 +148,11 @@ void SV_LagThink (lagclock_t *c, int frame_msec, int msec)
 		c->shot = c->acked - frame_msec;
 }
 
-int SV_LagShotTime (const lagclock_t *c, int now, int frame_msec, int cap)
+int SV_LagShotTime (const lagclock_t *c, int now, int window, int cap)
 {
 	int		shot;
 
-	if (c->acked < 0 || c->acked <= now - LAG_HISTORY * frame_msec)
+	if (c->acked < 0 || c->acked <= now - window)
 		return -1;
 	shot = c->shot;
 	if (shot > now)
