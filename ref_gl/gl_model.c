@@ -1972,8 +1972,8 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 				int			bn;
 				const byte	*bytes = Mod_SlotBytes (mat, RM_TEX_BASE, mat->image_ofs, mat->image_len, glb, &bn, &tofree);
 
-				if (!bytes && opt.mul[0] == 1 && opt.mul[1] == 1 && opt.mul[2] == 1 && opt.mul[3] == 1)
-					continue;			// no texture, white: nothing of its own (the original's rules stay)
+				if (!bytes && !rm->synth_origin && opt.mul[0] == 1 && opt.mul[1] == 1 && opt.mul[2] == 1 && opt.mul[3] == 1)
+					continue;			// no texture, white: nothing of its own (the original's rules stay; a glTF-only model has none: white)
 				Com_sprintf (imgname, sizeof(imgname), "*glb%d", imgcount++);
 				mat->image = GL_LoadEmbeddedEx (imgname, bytes, bn, &opt);
 				if (tofree)
