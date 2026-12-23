@@ -337,7 +337,7 @@ static qboolean FS_SearchEntry (const searchpath_t *search, char *filename, qboo
 }
 
 /*
-An original of the model whose replacement or sidecar is name (name without its type, with .mdx or .md2) is in a folder or pak of the
+An original of the model whose new-format file, or file beside one, is name (name without its type, with .mdx or .md2) is in a folder or pak of the
 path, a downloaded pak's included. Each entry of fs_searchpaths is asked directly: no module source, no link, no guard and no line, so
 the sound loader thread may run it. It does not see a link's file or a module's source.
 */

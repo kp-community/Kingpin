@@ -15,8 +15,8 @@ See the GNU General Public License for more details.
 /*
 cl_files.c: the client's side of a level's files (see cl_files.h). Over KPNP each entry of the level's list is answered
 in the order the server lists it: skipped (a type or folder the client does not take, a new model format beside a model
-the player or the list has, too much from one server), held (the store has its content, or the installed file is the same), or fetched into a
-partial file of the store, from the bytes an earlier fetch left. The library fetches the entries in the order they were
+the player or the list has, too much from one server), held (the store has its content, or the installed file is the
+same), or fetched into a partial file of the store, from the bytes an earlier fetch left. The library fetches the entries in the order they were
 answered, one at a time, so the fetch running is the first entry answered "fetch" that has not ended. A fetch that ends
 enters the store when its bytes on disk are the entry's; the level's paths are tied to the store's content just before
 the level loads, and untied at the next level and at the end of the connection.

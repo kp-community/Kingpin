@@ -1840,7 +1840,7 @@ or .md3 the player has.
 */
 static int	dl_skin_model;		// models phase: the CS_MODELS index whose skins are being checked
 static int	dl_skin_index;		// and the next skin in it
-static int	dl_side;			// and the next file beside it to ask for (CL_CheckModelFrames)
+static int	dl_side;			// and the next file beside it to ask for (CL_CheckModelSidecars)
 static int	dl_sky;				// sky phase: next of the 7 files
 static int	dl_fixed;			// sounds phase: the next of dl_fixed_files (dlnames.c) to ask for
 static int	dl_gender;			// sounds phase: which gender (0 male, 1 female) of a "*" player sound is asked for next
@@ -1904,9 +1904,9 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 	n = strlen (name);
 	if (n < 5 || name[0] == '*' || name[0] == '#')
 		return true;
-	if (!Q_stricmp ((char *)name + n - 4, ".md3"))
+	if (DL_HasType (name, ".md3"))
 		return CL_CheckMd3Skins (name, idx);
-	if (Q_stricmp ((char *)name + n - 4, ".md2") && Q_stricmp ((char *)name + n - 4, ".mdx"))
+	if (!DL_HasType (name, ".md2") && !DL_HasType (name, ".mdx"))
 		return true;
 	len = FS_LoadFile ((char *)name, (void **)&buf);
 	if (!buf)
@@ -1931,7 +1931,7 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 
 // the sidecars (.frames, .eject) beside model file `name` when it is a .glb or .md3 the player has, each asked for once;
 // false when a download was started (dl_side is the next one to ask for)
-static qboolean CL_CheckModelFrames (const char *name)
+static qboolean CL_CheckModelSidecars (const char *name)
 {
 	char	side[DL_SIDECARS][MAX_QPATH];
 	int		n;
@@ -2044,7 +2044,7 @@ void CL_RequestNextDownload (void)
 		// then the skins every model names (Quake II 3.20 did the same in a second pass), and the sidecars beside it
 		while (dl_skin_model < MAX_MODELS && cl.configstrings[CS_MODELS+dl_skin_model][0]) {
 			if (!CL_CheckModelSkins (cl.configstrings[CS_MODELS+dl_skin_model], &dl_skin_index)
-				|| !CL_CheckModelFrames (cl.configstrings[CS_MODELS+dl_skin_model]))
+				|| !CL_CheckModelSidecars (cl.configstrings[CS_MODELS+dl_skin_model]))
 				return; // started a download
 			dl_skin_model++;
 			dl_skin_index = 0;

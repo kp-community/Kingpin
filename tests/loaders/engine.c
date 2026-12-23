@@ -682,12 +682,12 @@ static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, 
 // the content of the case's file into the store (fs_store.c), as a fetch would leave it; its hash and length in the tie
 static qboolean VfsStore (const char *dir, const char *file, fs_tie_t *tie)
 {
-	char		path[MAX_OSPATH], hex[SHA256_HEX];
+	char		path[MAX_OSPATH];
 	byte		*data;
 	FILE		*f, *part;
 	long		len;
-	int			held, i;
-	unsigned	byte_value;
+	int			held;
+	sha256_t	c;
 
 	Com_sprintf (path, sizeof (path), "%s/%s", dir, file);
 	f = fopen (path, "rb");
@@ -704,9 +704,9 @@ static qboolean VfsStore (const char *dir, const char *file, fs_tie_t *tie)
 		return false;
 	}
 	fclose (f);
-	SHA256_Of (data, (size_t)len, hex);
-	for (i = 0; i < FS_HASH_BYTES && sscanf (hex + i * 2, "%2x", &byte_value) == 1; i++)
-		tie->hash.b[i] = (byte)byte_value;
+	SHA256_Init (&c);
+	SHA256_Update (&c, data, (size_t)len);
+	SHA256_Final (&c, tie->hash.b);
 	tie->length = (int)len;
 	part = FS_StorePartOpen (&tie->hash, &held);
 	if (part)

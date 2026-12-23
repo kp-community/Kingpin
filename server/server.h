@@ -144,7 +144,7 @@ typedef struct
 	msgk_counts_t	counts;			// what it carried, for the kpnp.closed event
 	double			send_s;			// seconds spent sending to it (SV_SendClientMessages: its snapshot, datagrams and the
 									// library's events; not the tick, which is all connections'), for kpnp.closed
-	unsigned		file_entry;		// the entry of the level's file list whose file is in the slot's download buffer
+	unsigned		file_entry;		// the entry of the level's file list whose file is in the slot's download buffer, or whose failure waits (fail_due)
 	qboolean		file_loaded;	// the buffer holds that file
 	qboolean		fail_due;		// a failure of the entry's transfer did not fit: told again after the next poll
 } client_kpnp_t;

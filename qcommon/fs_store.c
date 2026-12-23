@@ -236,7 +236,8 @@ qboolean FS_StoreCommit (const fs_hash_t *hash, int length)
 THE CACHE OF FILE HASHES
 
 A file's hash is kept by the file's identity: the name it was asked by, and of the file the search opened (a loose file, or
-the pak file a member is in) its length, time, device and number, where the asked file starts in it and its length.
+the pak file a member is in) its length, time, device and number, where the asked file starts in it and its length. On
+Windows the number is always 0, so a file is known by its name, length and time (to the second) there.
 
 =============================================================================
 */

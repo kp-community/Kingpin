@@ -41,7 +41,7 @@ typedef enum
 	CLF_SKIP		// use what the client would use without the list
 } cl_answer_t;
 
-cl_answer_t	CL_FileWant (const cl_fileentry_t *e, unsigned server, int *from);	// the answer to an entry; server: the IP address the total of fetched bytes counts against (1 GiB per server IP address while the program runs: several servers of one host share it)
+cl_answer_t	CL_FileWant (const cl_fileentry_t *e, unsigned server, int *from);	// the answer to an entry; server: the IP address the total of fetched bytes counts against (a total per server IP address while the program runs, cl_files.c's CLF_TOTAL_MAX: several servers of one host share it)
 qboolean	CL_FileData (unsigned entry, int offset, const byte *data, int len);	// bytes of a fetch; false: not written (not at the bytes held, or the write failed)
 qboolean	CL_FileDone (unsigned entry);	// the fetch passed its checks: the file enters the store when its bytes on disk are the entry's; false only when it did not and the level needs it (the level cannot be loaded): any other failed store prints its line
 void		CL_FileFailed (unsigned entry, const char *why);	// the fetch failed: its partial file is dropped

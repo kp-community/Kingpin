@@ -59,7 +59,7 @@ kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
 # a level's files: their names, the offer rule, the client's answers and the store of fetched files
 kp_unit_test(dlnames ../../qcommon/dlnames.c)
-kp_unit_test(svfiles ../../server/sv_files.c)
+kp_unit_test(svfiles ../../server/sv_files.c ../../qcommon/dlnames.c)
 kp_unit_test(clfiles ../../client/cl_files.c ../../qcommon/dlnames.c)
 kp_unit_test(fsstore ../../qcommon/fs_store.c)
 # KPNP's classes and tables, against libkpnp (cmake/kpnp.cmake)

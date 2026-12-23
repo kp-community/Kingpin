@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 // unit tests of what the server offers for download (server/sv_files.c): the rule both protocols' requests and a KPNP
 // level's file list share, and that list. The file system is a fake: where the search finds each name, and its bytes.
-// The names a configuration string makes (dlnames.c) and the skins a model file names (cl_skins.c) are fakes too, each
-// as simple as the rule it stands for.
+// The names a configuration string makes are dlnames.c's own; the skins a model file names (cl_skins.c) are fakes, as
+// simple as the rule they stand for.
 //
 // Partitions (what, partition, representative input, case):
 //
@@ -149,82 +149,9 @@ const char *CM_TextureName (int i)
 	return textures[i];
 }
 
-// ---- the names (dlnames.c's rules, as simple as the cases need) ----
-
-const char *const	dl_fixed_files[] = { "pics/fixed.tga", "sound/fixed fixed.wav" };
-const int			dl_num_fixed = 2;
-const char *const	dl_sky_sides[7] = { "rt", "bk", "lf", "ft", "up", "dn", "winrefl" };
-
-qboolean DL_HasType (const char *name, const char *type)
-{
-	size_t	n = strlen (name), t = strlen (type);
-
-	return n > t && !Q_stricmp ((char *)name + n - t, (char *)type);
-}
-
-static qboolean Join (char *out, int size, const char *prefix, const char *name, const char *suffix)
-{
-	int		n = snprintf (out, (size_t)size, "%s%s%s", prefix, name, suffix);
-
-	return n >= 0 && n < size;
-}
-
-qboolean DL_SoundFile (const char *cs, char *out, int size)
-{
-	return cs[0] && cs[0] != '*' && Join (out, size, cs[0] == '#' ? "" : "sound/", cs + (cs[0] == '#'), "");
-}
-
-qboolean DL_ImageFile (const char *cs, char *out, int size)
-{
-	return cs[0] == '/' && Join (out, size, "", cs + 1, "");
-}
-
-qboolean DL_TextureFile (const char *name, char *out, int size)
-{
-	return Join (out, size, "textures/", name, ".tga");
-}
-
-qboolean DL_SkyFile (const char *sky, int side, char *out, int size)
-{
-	int		n = snprintf (out, (size_t)size, "env/%s%s.tga", sky, dl_sky_sides[side]);
-
-	return n >= 0 && n < size;
-}
+// ---- the names: dlnames.c itself; its originals' types are files.c's ----
 
 const char *const	fs_original_types[2] = { ".mdx", ".md2" };
-
-// the name without its type, for a .glb, .md3, .frames or .eject
-qboolean DL_ModelStem (const char *name, char *out, int size)
-{
-	static const char *const	types[] = { ".glb", ".md3", ".frames", ".eject" };
-	int							i;
-
-	for (i = 0; i < 4; i++)
-		if (DL_HasType (name, types[i]))
-			return Join (out, size, "", name, "") && (out[strlen (name) - strlen (types[i])] = 0, true);
-	return false;
-}
-
-// stem.mdx or stem.md2 (original), or stem.glb or stem.md3, is in the table
-qboolean DL_ModelFound (const char *stem, qboolean original)
-{
-	char	name[MAX_QPATH];
-
-	return (Join (name, sizeof(name), "", stem, original ? ".mdx" : ".glb") && Find (name))
-		|| (Join (name, sizeof(name), "", stem, original ? ".md2" : ".md3") && Find (name));
-}
-
-// beside a .glb or .md3: X.frames, X.eject
-int DL_SidecarFiles (const char *model, char out[DL_SIDECARS][MAX_QPATH])
-{
-	int		stem = (int)strlen (model) - 4;
-
-	if (stem <= 0 || (strcmp (model + stem, ".glb") && strcmp (model + stem, ".md3")))
-		return 0;
-	snprintf (out[0], MAX_QPATH, "%.*s.frames", stem, model);
-	snprintf (out[1], MAX_QPATH, "%.*s.eject", stem, model);
-	return 2;
-}
 
 // ---- the model files: a table of 64-byte names stands for an alias model's skins and an MD3's images ----
 
@@ -237,12 +164,16 @@ int CL_ModelSkinTable (const byte *buf, int len, int *ofs)
 // a name without a '.' is a .tga; one that does not fit then refuses the file
 int CL_Md3SkinNames (const byte *buf, int len, char names[][MAX_QPATH], int max)
 {
-	int		i, n = len / MAX_QPATH < max ? len / MAX_QPATH : max;
+	const char	*name;
+	int			i, n = len / MAX_QPATH < max ? len / MAX_QPATH : max, made;
 
 	for (i = 0; i < n; i++)
-		if (!Join (names[i], MAX_QPATH, "", (const char *)buf + i * MAX_QPATH, strchr ((const char *)buf + i * MAX_QPATH,
-			'.') ? "" : ".tga"))
+	{
+		name = (const char *)buf + i * MAX_QPATH;
+		made = snprintf (names[i], MAX_QPATH, "%s%s", name, strchr (name, '.') ? "" : ".tga");
+		if (made < 0 || made >= MAX_QPATH)
 			return 0;
+	}
 	return n;
 }
 
@@ -389,7 +320,7 @@ static void test_build_order (void)
 	static const char *const	expect[] = {
 		"maps/x.bsp", "models/m/tris.mdx", "models/m/skin.tga", "models/n/q3.md3", "models/n/q3.tga", "models/n/q3.frames",
 		"models/n/q3.eject", "sound/s.wav", "pics/p.tga", "env/skyrt.tga", "env/skywinrefl.tga", "textures/w/t.tga",
-		"pics/fixed.tga", "pics/dl.tga"
+		"pics/armor.tga", "pics/dl.tga"
 	};
 
 	Start ();
@@ -404,7 +335,7 @@ static void test_build_order (void)
 	num_textures = 1;
 	// in the table in another order than the list's
 	Put (0, "pics/dl.tga", FS_HIT_FOLDER);
-	Put (1, "pics/fixed.tga", FS_HIT_FOLDER);
+	Put (1, "pics/armor.tga", FS_HIT_FOLDER);
 	Put (2, "textures/w/t.tga", FS_HIT_FOLDER);
 	Put (3, "env/skywinrefl.tga", FS_HIT_FOLDER);
 	Put (4, "env/skyrt.tga", FS_HIT_FOLDER);
@@ -499,10 +430,10 @@ static void test_build_case (void)
 // the list keeps a name KPNP's path rules refuse: sv_kpnp.c leaves it out of what it declares, and counts it there
 static void test_build_space (void)
 {
-	static const char *const	expect[] = { "sound/fixed fixed.wav" };
+	static const char *const	expect[] = { "sound/actors/player/step water/watr_in.wav" };
 
 	Start ();
-	Put (0, "sound/fixed fixed.wav", FS_HIT_FOLDER);
+	Put (0, "sound/actors/player/step water/watr_in.wav", FS_HIT_FOLDER);
 	CheckList (Build (0), expect, 1);
 }
 

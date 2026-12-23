@@ -109,6 +109,9 @@ const dl_newtype_t	dl_new_types[] = {
 };
 const int			dl_num_new_types = sizeof(dl_new_types) / sizeof(dl_new_types[0]);
 
+_Static_assert (sizeof(dl_new_types) / sizeof(dl_new_types[0]) == DL_MODEL_NAMES + DL_SIDECARS,
+	"dl_new_types holds DL_MODEL_NAMES models and DL_SIDECARS files beside one");
+
 /*
 The images the renderer keeps when the files behind names change (ref_gl/gl_image.c, GL_FreeImages: the four console
 fonts gl_draw.c loads; its other kept textures are made in memory, not read from files). A server's copy would stay in use
@@ -221,11 +224,17 @@ int DL_ModelNames (const char *stem, qboolean original, char out[DL_MODEL_NAMES]
 	const char	*types[DL_MODEL_NAMES];
 	int			i, n = 0, t = 0;
 
-	for (i = 0; original && i < DL_MODEL_NAMES; i++)
-		types[t++] = fs_original_types[i];
-	for (i = 0; !original && i < dl_num_new_types && t < DL_MODEL_NAMES; i++)
-		if (dl_new_types[i].model)
-			types[t++] = dl_new_types[i].type;
+	if (original)
+	{
+		for (i = 0; i < DL_MODEL_NAMES; i++)
+			types[t++] = fs_original_types[i];
+	}
+	else
+	{
+		for (i = 0; i < dl_num_new_types; i++)
+			if (dl_new_types[i].model && t < DL_MODEL_NAMES)
+				types[t++] = dl_new_types[i].type;
+	}
 	for (i = 0; i < t; i++)
 		if (DL_Join (out[n], MAX_QPATH, "", stem, types[i]))
 			n++;

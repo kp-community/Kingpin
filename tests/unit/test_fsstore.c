@@ -196,16 +196,12 @@ static const char	content_b[] = "another file, of other bytes and of another len
 // the SHA-256 of text
 static fs_hash_t HashOf (const char *text)
 {
-	char		hex[SHA256_HEX];
+	sha256_t	c;
 	fs_hash_t	h;
-	int			i, b;
 
-	SHA256_Of (text, strlen (text), hex);
-	for (i = 0 ; i < FS_HASH_BYTES ; i++)
-	{
-		sscanf (hex + i * 2, "%2x", &b);	// NOLINT(cert-err34-c): SHA256_Of gives hex digits
-		h.b[i] = (byte)b;
-	}
+	SHA256_Init (&c);
+	SHA256_Update (&c, text, strlen (text));
+	SHA256_Final (&c, h.b);
 	return h;
 }
 
