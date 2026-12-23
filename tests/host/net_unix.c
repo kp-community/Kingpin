@@ -212,10 +212,15 @@ static void Enqueue (netsrc_t to, netadr_t from, const void *data, int length)
 	queued++;
 }
 
-// a datagram the client reads as if from from (host_spoof)
-void Host_QueueForClient (netadr_t from, const void *data, int length)
+// a datagram the client reads as if from the address from (host_spoof); false when from is no address
+int Host_QueueForClient (char *from, const void *data, int length)
 {
-	Enqueue (NS_CLIENT, from, data, length);
+	netadr_t	adr;
+
+	if (!NET_StringToAdr (from, &adr))
+		return false;
+	Enqueue (NS_CLIENT, adr, data, length);
+	return true;
 }
 
 // a datagram between the server and a scripted client arrives: the client is handed one the server sent, the

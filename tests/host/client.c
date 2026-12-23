@@ -240,11 +240,10 @@ static void Host_State_f (void)
 // host_spoof ADDRESS WORD TEXT: a connectionless datagram "WORD\nTEXT\n" from ADDRESS reaches the client
 static void Host_Spoof_f (void)
 {
-	char		data[MAX_MSGLEN];
-	netadr_t	from;
-	int			len;
+	char	data[MAX_MSGLEN];
+	int		len;
 
-	if (Cmd_Argc () != 4 || !NET_StringToAdr (Cmd_Argv (1), &from))
+	if (Cmd_Argc () != 4)
 	{
 		Com_Printf ("usage: host_spoof ADDRESS WORD TEXT\n");
 		return;
@@ -255,7 +254,8 @@ static void Host_Spoof_f (void)
 		Com_Printf ("host_spoof: the text is too long\n");
 		return;
 	}
-	Host_QueueForClient (from, data, len + 1);
+	if (!Host_QueueForClient (Cmd_Argv (1), data, len + 1))
+		Com_Printf ("usage: host_spoof ADDRESS WORD TEXT\n");
 }
 
 // the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (sdl/vid_sdl.c), with
