@@ -401,6 +401,7 @@ def play_demo(kphost: str, game: str, demo: Path, play: Path) -> int:
     play.mkdir(parents=True, exist_ok=True)
     args = ["--demo", demo.name, "--configstrings", str((play / "configstrings.txt").resolve())]
     args += ["--clrec", str((play / "clrec.txt").resolve()), "+set", "null_digest", "digest.txt"]
+    args += ["+set", "cl_kpnp", "0"]  # a demo of the original protocol, as it was recorded
     code = run_host(kphost, game, args, play, demo)
     written = play / "home" / ".kingpin" / "main" / "digest.txt"
     if written.is_file():
@@ -474,7 +475,8 @@ def cmd_generated(a: argparse.Namespace) -> int:
     rec = out / "record"
     rec.mkdir(parents=True)
     args = ["--at", str(RECORD_FROM), "record generated", "--at", str(SAY_AT), "say hello from the generated demo"]
-    args += ["--at", str(RECORD_TO), "stop", "--at", str(RECORD_TO + 1), "quit", "+map", GENERATED_MAP]
+    args += ["--at", str(RECORD_TO), "stop", "--at", str(RECORD_TO + 1), "quit"]
+    args += ["+set", "cl_kpnp", "0", "+map", GENERATED_MAP]  # a demo of the original protocol
     code = run_host(a.kphost, a.game, args, rec)
     demo = rec / "home" / ".kingpin" / "main" / "demos" / "generated.dm2"
     if code or not demo.is_file():

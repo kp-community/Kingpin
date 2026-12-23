@@ -108,7 +108,8 @@ def play_scenario(
         args += ["--game-library", library]
     profile = [setting.split(maxsplit=1) for setting in SERVER_PROFILE]
     config = "".join(f'set {name} "{value}"\n' for name, value in [*profile, *(settings or [])])
-    home_files: dict[str, str | bytes] = {**svscenes.SCENARIOS[scenario.stem]().content}
+    made = svscenes.SCENARIOS.get(scenario.stem)  # (a scenario svtwin.py writes is not a registered one)
+    home_files: dict[str, str | bytes] = {**made().content} if made else {}
     if config:
         home_files["config.cfg"] = config
     start = time.monotonic()
