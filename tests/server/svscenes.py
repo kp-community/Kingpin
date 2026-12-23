@@ -2323,7 +2323,7 @@ def kpnp_files_offer() -> Scenario:
     s.expect_kpnp(1, "closed reason=5 cause=")
     s.expect_no_kpnp(1, "entered")
     s.expect_no_kpnp(1, "fault")
-    s.expect_log("kpnp.closed", "client=bot01", "by_peer=0")
+    s.expect_log("kpnp.closed", "client=bot01", "reason=file", "by_peer=1")
     s.expect_server_no_fault()
     return s
 

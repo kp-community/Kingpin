@@ -38,7 +38,7 @@ See the GNU General Public License for more details.
  * A level's manifest is answered as the options say (fetch=TEXT, skip=TEXT: an entry whose path holds TEXT, "*" every
  * one; every other entry is held): what it fetches it keeps in memory, by content, for the rest of the process, so that a
  * later connection resumes a part (the library's FILE_RESUME) or holds a whole file. stop=N ends the connection once N
- * bytes of a fetch are held, alter=TEXT appends a byte to the server's own file of the first entry whose path holds TEXT
+ * bytes of a fetch are held, keeping only those N of a larger piece (as a connection lost there would), alter=TEXT appends a byte to the server's own file of the first entry whose path holds TEXT
  * (a file that changed after the manifest was made), damage flips the first byte of a held part before it is given back
  * for a resume (the library's check of the whole then fails), and files writes a line for each entry. The answers go to
  * the library in the order the entries came; one it has no room for waits, with those after it, while the events go on
@@ -757,6 +757,8 @@ static qboolean SendAnswers (skc_t *k)
 			return false;
 		if (r == KPNP_E_STATE)		// the level was replaced since the entry was read
 			Logf (k, "file answer stale serial=%llu entry=%u", (unsigned long long)a->serial.v, a->entry.v);
+		else if (r == KPNP_E_CLOSED)	// the library closed the connection meanwhile (a needed entry lost): its CLOSED follows
+			break;
 		else if (r != KPNP_OK)
 			Logf (k, "fault file answer refused result=%d", (int)r);
 	}
@@ -975,6 +977,8 @@ static void DataEvent (skc_t *k, const kpnp_client_event *ev)
 			c->held);
 		return;
 	}
+	if (k->opt.stop && !k->stopped && c->held + n > k->opt.stop && k->opt.stop < c->size)
+		n = c->held < k->opt.stop ? (size_t)(k->opt.stop - c->held) : 0;	// (what a connection lost there holds)
 	memcpy (c->data + c->held, ev->u.file_data.data.p, n);
 	c->held += n;
 	if (k->opt.stop && !k->stopped && c->held >= k->opt.stop && c->held < c->size)
