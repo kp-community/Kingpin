@@ -289,6 +289,7 @@ void SV_DropClient (client_t *drop);
 void SV_FreeDownload (client_t *cl);
 int SV_Rand (void);
 void SV_StepClientRand (void);
+void SV_ClosedLevelText (char *text, int size);	// why a level that is not open refuses protocol 32 clients, no line feed
 void SV_SetLevelOpen (qboolean open);	// whether the level that starts is open to protocol 32 clients (SV_SpawnServer)
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)

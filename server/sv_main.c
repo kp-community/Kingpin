@@ -305,12 +305,12 @@ static qboolean	sv_level_open = true;	// SV_SetLevelOpen: the level that runs is
 =================
 SV_ClosedLevelText
 
-The reason a level that is not open refuses protocol 32 clients, as the print shows it
+The reason a level that is not open refuses protocol 32 clients, with no line feed (the print adds its own)
 =================
 */
-static void SV_ClosedLevelText (char *text, int size)
+void SV_ClosedLevelText (char *text, int size)
 {
-	Com_sprintf (text, size, "The map %s is larger than Kingpin 1.21 can load. Join with a client that loads larger maps.\n", sv.name);
+	Com_sprintf (text, size, "The map %s cannot be played with Kingpin 1.21 or over its network protocol.", sv.name);
 }
 
 /*
@@ -359,17 +359,18 @@ even an empty text would be longer. Returns true when the request is refused
 */
 static qboolean SV_RefuseOnClosedLevel (netadr_t adr)
 {
-	char	text[MAX_MSGLEN], answer[MAX_MSGLEN];
+	char	text[MAX_STRING_CHARS], answer[MAX_STRING_CHARS];
 	int		length, limit;
 
 	if (sv_level_open || NET_IsLocalAddress (adr))
 		return false;
 
+	Com_DPrintf ("%s: refused, the level is not open\n", NET_AdrToString (adr));
 	SV_ClosedLevelText (text, sizeof(text));
-	Com_sprintf (answer, sizeof(answer), "print\n%s", text);
+	Com_sprintf (answer, sizeof(answer), "print\n%s\n", text);
 	length = (int)strlen (answer);
 	limit = net_message.cursize - 4;		// the request, less the marker the answer carries too
-	if (limit >= 6)
+	if (limit >= 6)		// "print" and its line feed: the least that is a print
 		Netchan_OutOfBand (NS_SERVER, adr, length < limit ? length : limit, (byte *)answer);
 	return true;
 }
@@ -582,29 +583,29 @@ gotnewcl:
 ==================
 SV_SetLevelOpen
 
-SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients
+Keeps SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients. When it
+is not, the connected clients that are not local are told why and dropped; a game that asked for all
+disconnects hears of each
 ==================
 */
 void SV_SetLevelOpen (qboolean open)
 {
 	int			i;
 	client_t	*cl;
-	char		text[MAX_MSGLEN];
+	char		text[MAX_STRING_CHARS];
 
 	sv_level_open = open;
 	if (open)
 		return;
 
+	Com_Printf ("The map %s is not open to Kingpin 1.21 clients: only the local client can join.\n", sv.name);
 	SV_ClosedLevelText (text, sizeof(text));
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{
 		if (cl->state < cs_connected || NET_IsLocalAddress (cl->netchan.remote_address))
 			continue;
-		MSG_WriteByte (&cl->netchan.message, svc_print);
-		MSG_WriteByte (&cl->netchan.message, PRINT_HIGH);
-		MSG_WriteString (&cl->netchan.message, text);
+		SV_ClientPrintf (cl, PRINT_HIGH, "%s\n", text);
 		SV_DropClient (cl);
-		Netchan_Transmit (&cl->netchan, 0, NULL);
 	}
 }
 

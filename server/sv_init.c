@@ -341,6 +341,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	unsigned	checksum;
 	int			airaccel;
 	double		t1;
+	qboolean	open;
 
 	SV_LoadInfoBegin (server, serverstate, loadgame);
 
@@ -406,7 +407,6 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	Com_sprintf (sv.configstrings[CS_MAPCHECKSUM],sizeof(sv.configstrings[CS_MAPCHECKSUM]),
 		"%i", checksum);
 	SV_SizeFrameBuffers ();
-	SV_SetLevelOpen (serverstate != ss_game || BSP_FitsOriginal (CM_MapFacts ()));
 
 	airaccel = 121;
 
@@ -449,7 +449,10 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	// all precaches are complete
 	sv.state = serverstate;
 	Com_SetServerState (sv.state);
-	
+
+	open = serverstate != ss_game || BSP_FitsOriginal (CM_MapFacts ());
+	SV_SetLevelOpen (open);
+
 	// create a baseline for more efficient communications
 	SV_CreateBaseline ();
 

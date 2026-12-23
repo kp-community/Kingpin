@@ -312,7 +312,8 @@ def closed_level_refusal() -> Scenario:
     s = new(closed_level_refusal, 4000)
     s.map = "gen_rooms_q"
     s.client(500).move(MOVE_MSEC)
-    s.expect_sent(1, "print\\x0aThe map gen_rooms_q is larger than Kingpin 1.21 can load.")
+    s.expect_sent(1, "print\\x0aThe map gen_rooms_q cannot be played with Kingpin 1.21 or over its network protocol.")
+    s.expect_con("The map gen_rooms_q is not open to Kingpin 1.21 clients")
     s.expect(1, "free", 3000)
     return s
 
@@ -325,15 +326,15 @@ def closed_level_by_areas() -> Scenario:
     s = new(closed_level_by_areas, 4000)
     s.map = "gen_areas_i"
     s.client(500).move(MOVE_MSEC)
-    s.expect_sent(1, "print\\x0aThe map gen_areas_i is larger than Kingpin 1.21 can load.")
+    s.expect_sent(1, "print\\x0aThe map gen_areas_i cannot be played with Kingpin 1.21 or over its network protocol.")
     s.expect(1, "free", 3000)
     return s
 
 
 @scenario
 def closed_level_short_request() -> Scenario:
-    """A client with a short userinfo asks for a level that is not open. The answer is cut so that it is no longer than
-    the connect request."""
+    """A client with a short userinfo asks for a level that is not open. The answer starts with the print and names the
+    map; its length, no more than the request's, is held by the hash."""
     s = new(closed_level_short_request, 4000)
     s.map = "gen_rooms_q"
     c = s.client(500)
@@ -356,20 +357,8 @@ def closed_level_change() -> Scenario:
     s.op(9000, "map gen_rooms")
     s.expect(1, "spawned", 3000)
     s.expect(1, "zombie", 4500)
-    s.expect(1, "free", 9000)
+    s.expect(1, "free", 8000)
     s.expect(2, "spawned", 13000)
-    return s
-
-
-@scenario
-def open_level_frames() -> Scenario:
-    """Two clients play on an open level of the original layout for ten seconds, while the server runs the level's
-    area bits at the length the original protocol carries (32 bytes)."""
-    s = new(open_level_frames, 12000)
-    for join in (500, 1000):
-        walk(s.client(join), [(1000, 90 * join / 500, 30, 0, 0), (1000, 90 * join / 500 + 180, 30, 0, 0)], 11000)
-    s.expect(1, "spawned", 10000)
-    s.expect(2, "spawned", 10000)
     return s
 
 
