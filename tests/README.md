@@ -1908,6 +1908,25 @@ To add a unit test:
 The program is built as the engine is (its compiler flags, `-Werror` where CI sets it), so a warning in a test fails the
 build.
 
+## The movement module tests
+
+A movement module (`qcommon/kpmovecode.h`) is one WebAssembly file that the engine runs in place of `Pmove`. The tests run
+one reference module, the engine's own `qcommon/pmove.c` compiled to WebAssembly (`tests/movecode/`, see its `README.md`),
+committed as the C header `tests/movecode/move_wasm.h` so that every compiler runs the same bytes.
+
+| Test | What |
+|---|---|
+| `unit.movecode_tape` (`unit/test_movecode_tape.c`) | the determinism test: the reference module runs a tape of 33 edge records (every field at its limits, each movement type, the flags) and 20,000 records from a seeded integer generator, in a world that is a pure function of the bits of each call's arguments (no floating point arithmetic: every float it returns is built from bits and is finite; the number and order of calls are hashed too). The checked outputs of every step and its result go into one SHA-256, which must be the blessed digest on every compiler and platform. It also checks that a second run on the same instance (the memory is restored before each call) and a run on a second instance give the same digest, that a refused step leaves `pm` and `step` as they were, and that the world is pure |
+| `host.movecode_local` (`host/movelocal.py`) | a listen server with no KPNP: the client scene `player_walk` is played with `sv_movement` empty (the scene's hash file holds), with the reference module (the server logs the `move.module` event with the module's SHA-256, the local client's prediction does not miss, the stub game's player's origins are the control's) and with the module's first byte changed (the refusal is logged, and the walk is the control's). Linux, where `kphost` builds; skipped (77) where it is not built |
+
+To bless the tape's digest (after a change of the module, of `qcommon/pmove.c` or of the tape), build and run the test on
+the compilers (`linux-gcc`, `linux-clang`, `win32-release`): `tape_digest` fails and prints the digest; the three must
+print one digest, which goes into `BLESSED_DIGEST` in `test_movecode_tape.c`. A digest that differs between compilers is
+a defect in the runtime or the bridge, not a reason to bless two.
+
+To rebuild the module: `python tests/movecode/build.py` (clang with the wasm32 target and wasm-ld 23.1.7 made the header
+that is committed; `--check` rebuilds it and compares, and is skipped where that clang is not installed).
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
