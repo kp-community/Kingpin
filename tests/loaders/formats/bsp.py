@@ -956,10 +956,13 @@ def _start_twin(b: Bsp, into: str) -> Bsp:
 def widen(b: Bsp) -> Bsp:
     """an IBSP map as the QBSP map layout: the same values in the seven wider lumps, the other twelve as they are, the
     header's ident QBSP and the file's layout (order, alignment, gaps, trailing bytes). FormatError for a widened lump
-    that is not whole records and for a layout with lumps that share bytes (neither can have a twin)"""
+    that is not whole records and for a layout with lumps that share bytes or a lump at an offset the wider lumps would
+    move (neither can have a twin; an empty lump at an offset inside the header, such as the (0, 0) of a lump a compiler
+    left out, stays where it is)"""
     c = _start_twin(b, "QBSP")
-    if b.layout.at:
-        msg = f"lumps {sorted(b.layout.at)} share bytes: the map has no QBSP twin"
+    shared = sorted(lump for lump, ofs in b.layout.at.items() if b.lump_bytes(lump) or ofs >= HEADER_SIZE)
+    if shared:
+        msg = f"lumps {shared} share bytes: the map has no QBSP twin"
         raise FormatError(msg)
     for lump, (_, qbsp) in RECORD_PAIRS.items():
         name = LUMP_NAMES[lump]

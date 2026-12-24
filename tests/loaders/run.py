@@ -223,7 +223,29 @@ def check_twins(pmap: Pmap = map) -> list[str]:
     ):
         if refusal(functools.partial(bsp.twin, data)) is None:
             problems.append(f"widen() takes a map with {name}")
+    problems += check_empty_lump_twin()
     print(f"{len(files)} QBSP twins")
+    return problems
+
+
+def check_empty_lump_twin() -> list[str]:
+    """a map with an empty lump whose header entry is (0, 0) has a QBSP twin that keeps the entry, and narrow() of the
+    twin builds the original file"""
+    small = bsp.minimal(lit=False)
+    data = small.build(Layout(at={bsp.LUMP_POP: 0}))
+    name = "a map with an empty lump at offset 0"
+    if int.from_bytes(data[8 + bsp.LUMP_POP * 8 :][:8], "little") != 0:
+        return [f"{name}: the lump's header entry is not (0, 0)"]
+    try:
+        twin = bsp.twin(data)
+        back = bsp.narrow(bsp.parse(twin)).build()
+    except FormatError as e:
+        return [f"{name}: {e}"]
+    problems = []
+    if twin[8 + bsp.LUMP_POP * 8 :][:8] != bytes(8):
+        problems.append(f"{name}: the twin's header does not keep (0, 0) for the lump")
+    if back != data:
+        problems.append(f"{name}: narrow() of its twin differs from the map at {first_difference(data, back)}")
     return problems
 
 
