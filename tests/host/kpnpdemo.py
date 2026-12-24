@@ -64,6 +64,7 @@ CAUSES = (
 )
 SIGNATURE = bytes.fromhex("4b504e500d0a1a0a")
 LIMIT = 10  # differences shown
+ALIGN = 6  # the frames of the demo that tell where in the live play it began
 TIED = "tied"  # the name the tied-file test records under
 TIED_WAIT = 180  # seconds a program of the tied-file test may take
 TWO_MINUTES = 120  # the demo seconds going back is measured for
@@ -173,23 +174,40 @@ def error_problem(out: Path) -> str:
 # ---- the same as live ----
 
 
-def cut(log: cldiff.Log, first: int, last: int) -> cldiff.Log:
-    """the log's frames from the frame number first to the one last (the lines after the last frame are left out)"""
-    return dataclasses.replace(log, groups=[g for g in log.groups if g.frame is not None and first <= g.frame <= last])
+def max_tick(group: cldiff.Group) -> int:
+    """the host frame of the last tick line a group holds (-1: none)"""
+    return max((int(x.split()[1]) for x in group.ticks), default=-1)
+
+
+def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log] | None:
+    """the two logs' frames from the demo's second to its last. The live log's frames are found by the demo's first
+    frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked at; the
+    first frame of each is left out: the demo's holds all its state, the live log's only what changed. None: no
+    such frames"""
+    a = [g for g in live.groups if g.frame is not None]
+    b = [g for g in demo.groups if g.frame is not None]
+    key = [g.frame for g in b[:ALIGN]]
+    start = next(
+        (i for i in range(len(a)) if [g.frame for g in a[i : i + ALIGN]] == key and max_tick(a[i]) >= RECORD_FROM), None
+    )
+    if start is None or len(a) - start < len(b):
+        return None
+    return (
+        dataclasses.replace(live, groups=a[start + 1 : start + len(b)]),
+        dataclasses.replace(demo, groups=b[1:]),
+    )
 
 
 def same_as_live(rec: Recording, out: Path) -> bool:
-    """the demo's client-state log against the live play's, from the second frame the demo shows (the first holds all
-    its state, the live log's only what changed) to the demo's last, with kpnpdemo.rules"""
+    """the demo's client-state log against the live play's, from the demo's second frame to its last, with
+    kpnpdemo.rules"""
     live = cldiff.read_log(rec.live / "clrec.txt")
     demo = cldiff.read_log(out / "clrec.txt")
-    frames = [g.frame for g in demo.groups if g.frame is not None]
-    if len(frames) < MIN_FRAMES:
-        return fail(rec.name, f"the demo showed {len(frames)} frames")
+    both = aligned(live, demo)
+    if not both or demo.frames < MIN_FRAMES:
+        return fail(rec.name, f"the demo shows {demo.frames} frames, which the live play's log does not hold")
     shown: list[str] = []
-    verdict = cldiff.report(
-        cut(live, frames[1], frames[-1]), cut(demo, frames[1], frames[-1]), cldiff.read_rules(RULES), LIMIT, shown
-    )
+    verdict = cldiff.report(both[0], both[1], cldiff.read_rules(RULES), LIMIT, shown)
     if verdict not in ("SAME", "TINY", "EXPECTED"):
         print("\n".join(f"  {x}" for x in shown))
         return fail(
@@ -317,7 +335,7 @@ def check_chain(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     held = any('"nextserver" is "echo NEXTSERVER_RAN"' in x for x in text)
     ran = any(x.strip() == "NEXTSERVER_RAN" for x in text)
     cause, _ = ended_with(leave)
-    if code or ran or not held or cause != "disconnect" or "host_state client 0 server 0" not in text:
+    if code or ran or not held or cause != "disconnect" or "host_state client 1 server 0" not in text:
         said = [x for x in text if "host_state" in x]
         return fail(
             "chain", f"disconnect: exit {code}, nextserver run {ran}, still held {held}, cause {cause!r}, state {said}"
@@ -402,19 +420,19 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     # the wheel: up (speed 2); down twice (half a step slower, then stopped); stopped, ctrl and the wheel up
     # plays a snapshot and stops; the demo is then left to play on at speed 1
     fast = folder / "fast"
-    played(a, fast, rec.data, [*close, (30, "host_key mwheelup"), (40, "host_demo")])
+    played(a, fast, rec.data, [*close, (30, "host_key mwheel_u"), (40, "host_demo")])
     wheel = folder / "step"
     stops = [
         *close,
-        (30, "host_key mwheeldown"),
-        (40, "host_key mwheeldown"),
+        (30, "host_key mwheel_d"),
+        (40, "host_key mwheel_d"),
         (50, "host_demo"),
-        (60, "host_key ctrl+mwheelup"),
+        (60, "host_key ctrl+mwheel_u"),
         (70, "host_demo"),
-        (80, "host_key ctrl+mwheelup"),
+        (80, "host_key ctrl+mwheel_u"),
         (90, "host_demo"),
-        (100, "host_key mwheelup"),
-        (110, "host_key mwheelup"),
+        (100, "host_key mwheel_u"),
+        (110, "host_key mwheel_u"),
         (120, "host_demo"),
     ]
     played(a, wheel, rec.data, stops)
@@ -503,7 +521,7 @@ def check_tied(a: argparse.Namespace, out: Path) -> bool:
                 results[name] = (
                     ended and c.proc.returncode == 0,
                     [kpnpdl.fields(x) for x in c.events("demo.play")],
-                    (folder / f"{name}.stdout.txt").read_text(errors="replace"),
+                    (c.writes / "main" / "qconsole.log").read_text(errors="replace"),
                 )
         finally:
             setup.stop(server)

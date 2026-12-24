@@ -2,4 +2,4 @@
 # (kpnpdemo.py, "host.kpnp_demo" in tests/README.md): A is the live play, B the demo, both cut to the demo's second frame
 # and its last. cldiff.py's rule lines, "KIND KEY # reason".
 any kpkt * # a KPNP connection's datagrams: a demo's play has none
-any print # the client logs a print while it parses a datagram, and a demo's play reads none
+any event print # the client logs a print while it parses a datagram, and a demo's play reads none
