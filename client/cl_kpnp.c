@@ -16,8 +16,9 @@ See the GNU General Public License for more details.
 cl_kpnp.c: the client's side of KPNP, the Kingpin Network Protocol (KP-RFC 0003), through libkpnp: the setting cl_kpnp
 (1, the default: the connect request offers KPNP; 0: protocol 32 only). One object serves one connection attempt, from
 its connect word to the end of the connection, or one demo's play (a demo player, whose events take the same handlers as
-a connection's). This file holds the object, sends what the library polls out and takes its events; cl_kpnpstate.c makes the client's state of what an event gives, and a state call that refuses closes the
-connection here. The connection's channel is set up as protocol 32's is, for its address and its counters, and never
+a connection's). This file holds the object, sends what the library polls out and takes its events; cl_kpnpstate.c
+makes the client's state of what an event gives, and a state call that refuses closes the connection here (ends a demo's
+play). The connection's channel is set up as protocol 32's is, for its address and its counters, and never
 sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include <limits.h>

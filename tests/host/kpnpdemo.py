@@ -211,9 +211,9 @@ def check_scene(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     if cause != "end" or lines != [END]:
         return fail(rec.name, f"the play ended with cause {cause!r} and the lines {lines}, not the end record's")
     events = [k for ev, k in twinstats.read_events(folder) if ev == "demo.play"]
-    shown = len([g for g in cldiff.read_log(folder / "clrec.txt").groups if g.frame is not None])
-    if len(events) != 1 or int(events[0]["snapshots"]) < shown:
-        return fail(rec.name, f"its demo.play event is not one of the {shown} frames shown: {events}")
+    shown = sum(1 for x in (folder / "clrec.txt").read_text(errors="replace").splitlines() if " valid=1 " in x)
+    if len(events) != 1 or int(events[0]["snapshots"]) != shown:
+        return fail(rec.name, f"its demo.play event is not one of the {shown} snapshots shown: {events}")
     if not same_as_live(rec, folder):
         return False
     print(f"{rec.name}: ok: {len(rec.data)} bytes recorded, played to its end, {shown} frames, the same as live")
@@ -318,7 +318,10 @@ def check_chain(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     ran = any(x.strip() == "NEXTSERVER_RAN" for x in text)
     cause, _ = ended_with(leave)
     if code or ran or not held or cause != "disconnect" or "host_state client 0 server 0" not in text:
-        return fail("chain", f"disconnect: exit {code}, nextserver run {ran}, still held {held}, cause {cause!r}")
+        said = [x for x in text if "host_state" in x]
+        return fail(
+            "chain", f"disconnect: exit {code}, nextserver run {ran}, still held {held}, cause {cause!r}, state {said}"
+        )
     print("chain: ok: two demos in order; disconnect during play neither runs nor clears nextserver")
     return True
 
@@ -392,13 +395,17 @@ def snapshots(out: Path) -> int:
 def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     folder = out / "speed"
     base = folder / "normal"
-    played(a, base, rec.data)
+    played(a, base, rec.data, [(29, "host_keydest")])
+    # the wheel goes to the demo while the keys go to the game: the console is closed first if the play began with it
+    where = next((x.split()[1] for x in console(base) if x.startswith("host_keydest ")), "")
+    close = [(25, "toggleconsole")] if where == "console" else []
     # the wheel: up (speed 2); down twice (half a step slower, then stopped); stopped, ctrl and the wheel up
     # plays a snapshot and stops; the demo is then left to play on at speed 1
     fast = folder / "fast"
-    played(a, fast, rec.data, [(30, "host_key mwheelup"), (40, "host_demo")])
+    played(a, fast, rec.data, [*close, (30, "host_key mwheelup"), (40, "host_demo")])
     wheel = folder / "step"
     stops = [
+        *close,
         (30, "host_key mwheeldown"),
         (40, "host_key mwheeldown"),
         (50, "host_demo"),
@@ -421,7 +428,11 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
         or snapshots(base) != snapshots(fast)
         or not HALF[0] < ticks(fast) / ticks(base) < HALF[1]
     ):
-        ok = fail("speed", f"at speed 2: {one}, ticks {ticks(fast)} against {ticks(base)}, snapshots {snapshots(fast)}")
+        ok = fail(
+            "speed",
+            f"at speed 2: {one}, ticks {ticks(fast)} against {ticks(base)}, snapshots {snapshots(fast)}, "
+            f"keys went to {where!r}",
+        )
     rows = host_demo(wheel)
     stepped = (
         len(rows) == SHOWN
@@ -435,7 +446,8 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     if not m or int(m[1]) != snapshots(timed) or snapshots(timed) != snapshots(base):
         ok = fail(
             "speed",
-            f"timedemo 1: {m and m[0]!r} frames, {snapshots(timed)} snapshots, {snapshots(base)} at normal speed",
+            f"timedemo 1: {m and m[0]!r} frames, {snapshots(timed)} snapshots, {snapshots(base)} at normal speed; "
+            f"it said {console(timed)[-4:]}",
         )
     if ok:
         print("speed: ok: speed 2, stop, a step at a time, timedemo 1: a frame for each snapshot")
