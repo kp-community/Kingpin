@@ -41,7 +41,8 @@ endforeach()
 # kpnp a status reply then holds, which the play leaves out. Not the scenarios of a level that is not open: with sv_kpnp 1
 # a refusal carries KPNP's ending and the console's line names KPNP clients, and those scenarios have KPNP twins of their
 # own
-set(_kpnp_differ closed_level_refusal closed_level_by_areas closed_level_short_request closed_level_change)
+set(_kpnp_differ closed_level_refusal closed_level_by_areas closed_level_by_lightmap closed_level_short_request
+	closed_level_change closed_level_change_quiet)
 if(KP_KPNP_DIR)
 	foreach(_scenario IN LISTS _scenarios)
 		if(_scenario AND NOT _scenario MATCHES "^kpnp_" AND NOT _scenario IN_LIST _kpnp_differ)

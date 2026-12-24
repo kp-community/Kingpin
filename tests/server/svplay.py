@@ -297,13 +297,13 @@ def files_expectation(words: list[str], played: Played) -> str:
 
 
 def out_expectation(words: list[str], played: Played) -> str:
-    """why the play does not meet an expect line of the form <client> out_text "<text>" (a datagram the server sent the
-    protocol 32 client holds the text, as ASCII) or <client> no_out_text "<text>" (none does), or "" when it does"""
+    """why the play does not meet an expect line of the form <client> got "<text>" (a datagram of the protocol 32
+    client's connection holds the text, as ASCII) or <client> nogot "<text>" (none does), or "" when it does"""
     if len(words) != 4 or not words[3].startswith('"'):  # noqa: PLR2004
         return "not a form of expect line"
     needle = unquote(words[3]).encode("latin-1")
     found = sum(needle in data for c, data in played.out if c == words[1])
-    if words[2] == "no_out_text":
+    if words[2] == "nogot":
         return f"{found} datagrams hold it" if found else ""
     return "" if found else "no datagram holds it"
 
@@ -396,8 +396,8 @@ FILE_FORMS = ("file", "no_file", "file_count", "file_order")
 
 # the forms of expect with a function of their own, by the word that names them (the second, or the first for ge_*)
 FORMS: dict[str, Callable[[list[str], Played], str]] = {
-    "out_text": out_expectation,
-    "no_out_text": out_expectation,
+    "got": out_expectation,
+    "nogot": out_expectation,
     "ge_count": trace_expectation,
     "ge_levels": trace_expectation,
     "status_ping": status_expectation,
@@ -433,8 +433,8 @@ def expectation(line: str, played: Played) -> str:
     "expect <client> gaps" (the client is not held to the datagram in every ten frames, see unsent) and "expect
     <client> suppressed" (a cl line of the client has suppress above 0); and the forms "expect <client> sent_ends
     "<text>"" (a connectionless datagram to the client ends with text), "expect <client> nosent "<text>"" (none starts
-    with it), "expect <client> out_text "<text>"" and "expect <client> no_out_text "<text>"" (a datagram of the server's
-    to the protocol 32 client holds the bytes, or none does), "expect ge_count <n> "<text>"..." (exactly n calls into
+    with it), "expect <client> got "<text>"" and "expect <client> nogot "<text>"" (a datagram of the protocol 32
+    client's connection holds the bytes, or none does), "expect ge_count <n> "<text>"..." (exactly n calls into
     the game hold every text of the game-interface trace), "expect ge_levels <n> <first> <last> "<text>"..." (the same
     from the first to the last level the game started, a level being the calls from a SpawnEntities to the next),
     "expect <client> status_ping "<name>" <least> <most>" and "expect <client> status_rtt "<name>" <within>" (the last

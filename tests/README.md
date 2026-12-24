@@ -804,8 +804,8 @@ expect 1 spawned at 1500
   "TEXT"...`: lines hold each TEXT in that order, and `expect N conn "TEXT"...`: for each KPNP connection the server
   accepted for client N (the `cid=` of its answers), an event holds `conn=` with that identifier and every TEXT, all
   as the log writes them (`\x0a` is a new line). `expect N sent_ends "TEXT"`: a connectionless datagram to client N
-  ends with TEXT, `expect N nosent "TEXT"`: none starts with it; `expect N out_text "TEXT"` and `expect N no_out_text
-  "TEXT"`: a datagram the server sent protocol 32 client N holds TEXT (as ASCII), or none does; `expect ge_count C
+  ends with TEXT, `expect N nosent "TEXT"`: none starts with it; `expect N got "TEXT"` and `expect N nogot "TEXT"`: a
+  datagram of protocol 32 client N's connection (not a connectionless one) holds TEXT (as ASCII), or none does; `expect ge_count C
   "TEXT"...`: exactly C calls into the game (the game-interface trace's `ge` lines) hold every TEXT, `expect ge_levels C
   FIRST LAST "TEXT"...`: the same among the calls of the levels FIRST to LAST the game started (from 1; a level runs
   from one SpawnEntities to the next); `expect N status_ping "NAME" LEAST MOST`: the last status reply to query client N

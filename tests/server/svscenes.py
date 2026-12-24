@@ -197,13 +197,13 @@ class Scenario:
         """no connectionless datagram the server sent client number starts with text"""
         self.expects.append(f'expect {number} nosent "{text}"')
 
-    def expect_out_text(self, number: int, text: str) -> None:
-        """a datagram the server sent protocol 32 client number holds text (an in-game print, say)"""
-        self.expects.append(f'expect {number} out_text "{text}"')
+    def expect_got(self, number: int, text: str) -> None:
+        """a datagram of client number's connection, sent in the game, holds text (as the log writes it)"""
+        self.expects.append(f'expect {number} got "{text}"')
 
-    def expect_no_out_text(self, number: int, text: str) -> None:
-        """no datagram the server sent protocol 32 client number holds text"""
-        self.expects.append(f'expect {number} no_out_text "{text}"')
+    def expect_no_got(self, number: int, text: str) -> None:
+        """no datagram of client number's connection holds text"""
+        self.expects.append(f'expect {number} nogot "{text}"')
 
     def expect_ge_count(self, count: int, *texts: str) -> None:
         """exactly count calls into the game, in the game-interface trace, hold every one of texts"""
@@ -275,16 +275,12 @@ class Scenario:
         """no line of the server's console has all of texts in it"""
         self.expects.append("expect nocon " + " ".join(f'"{t}"' for t in texts))
 
-    def expect_nocon(self, text: str) -> None:
-        """no line of the server's console holds text (as the log writes it)"""
-        self.expects.append(f'expect nocon "{text}"')
-
     def fast(self, fps: int = FAST) -> None:
         """the server runs at fps frames a second, with a stub game that follows sv_fps (GMF_VARIABLE_FPS); none of the
         server's refusals (each ends "runs at 10") may print"""
         self.set("sv_fps", str(fps))
         self.sv(0, "features", GMF_VARIABLE_FPS)
-        self.expect_nocon("runs at 10")
+        self.expect_no_con("runs at 10")
 
     def expect_log(self, *texts: str) -> None:
         """an event of the server's structured log (last-run.log, from the event's name on: the server's kpnp.closed is
@@ -591,7 +587,7 @@ def closed_level_change_quiet() -> Scenario:
     s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
     s.op(4000, "gamemap gen_rooms_q")
     s.expect(1, "spawned", 3000)
-    s.expect_out_text(1, "This client can't play the map gen_rooms_q over the network.")
+    s.expect_got(1, "This client can't play the map gen_rooms_q over the network.")
     s.expect(1, "free", 7000)
     return s
 
@@ -1472,7 +1468,7 @@ def fps_mixed_ring() -> Scenario:
         s.expect(c.number, "spawned", 9500)
     s.expect_con("framerate 1 40")
     s.expect_con("framerate 7 10")
-    s.expect_nocon("delta base for")
+    s.expect_no_con("delta base for")
     return s
 
 
@@ -1893,8 +1889,8 @@ def kpnp_signon_cmd() -> Scenario:
     s.expect_ge_count(3, "ClientCommand", "ent=1")  # the empty command, "say xy" and "players"; none of the thirteen
     s.expect_con("bot01: xy")
     s.expect_no_con("xy", "zw")
-    s.expect_out_text(2, "bot01: xy")
-    s.expect_no_out_text(2, "zw")
+    s.expect_got(2, "bot01: xy")
+    s.expect_no_got(2, "zw")
     s.expect(1, "spawned", 4000)
     s.expect(1, "free", 4900)
     s.expect(2, "spawned", 4500)
@@ -1983,9 +1979,7 @@ def kpnp_overflow() -> Scenario:
 
 REFUSED = "print\\x0aThis client can't play the map {} over the network."  # a refusal's sentence, as the log has it
 KPNP_END = " (kpnp=1)\\x0a"  # what a server with KPNP adds to a refusal of a connect request (KP-RFC 0003 4.3)
-CLOSED_CONSOLE = (
-    "The map {} can't be played over the original network protocol: only KPNP clients and the local client can join."
-)
+CLOSED_CONSOLE = "The map {} can't be played over the original network protocol: only KPNP clients can join."
 
 
 @scenario
@@ -2113,8 +2107,8 @@ def kpnp_closed_change() -> Scenario:
     s.expect(2, "spawned", 3000)
     s.expect(2, "zombie", 4500)
     s.expect(2, "free", 8000)
-    s.expect_out_text(2, "This client can't play the map gen_rooms_q over the network.")
-    s.expect_no_out_text(2, "(kpnp=1)")
+    s.expect_got(2, "This client can't play the map gen_rooms_q over the network.")
+    s.expect_no_got(2, "(kpnp=1)")
     s.expect_sent(3, REFUSED.format("gen_rooms_q") + KPNP_END)
     s.expect(3, "free", 7500)
     s.expect(4, "spawned", 13500)
@@ -2510,9 +2504,9 @@ def p32_download_models() -> Scenario:
         c.cmd(f"download {svfiles.P32}b.{ext}")
     c.move(1000)
     for ext in ("glb", "md3", "frames", "eject"):
-        s.expect_out_text(1, svfiles.marker("p32", ext))
-        s.expect_no_out_text(1, svfiles.marker("p32b", ext))
-        s.expect_no_out_text(2, svfiles.marker("p32", ext))
+        s.expect_got(1, svfiles.marker("p32", ext))
+        s.expect_no_got(1, svfiles.marker("p32b", ext))
+        s.expect_no_got(2, svfiles.marker("p32", ext))
     s.expect(1, "spawned", 7500)
     s.expect(2, "spawned", 7500)
     return s
