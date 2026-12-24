@@ -28,9 +28,6 @@ See the GNU General Public License for more details.
 // the HELLO's software text: the release as players see it (Com_ReleaseText)
 #define	NETKPNP_SOFTWARE	KP_ID_NAME_PREFIX "Kingpin " KP_RELEASE KP_ID_RELEASE_TAIL
 
-#define	NETKPNP_CLOSE_COPIES	3		// a close sends its CLOSE this many times (5.6)
-#define	NETKPNP_COPY_MS		50		// this far apart
-
 // the values of a HELLO both sides state as the defaults (4.5)
 #define	NETKPNP_MTU			1200
 #define	NETKPNP_WINDOW		65536
@@ -51,7 +48,8 @@ qboolean Netkpnp_Usable (void);
 // the library's memory (malloc) and random bytes (fill)
 void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd, kpnp_result (*fill) (void *ctx, kpnp_mspan out));
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock);
-void Netkpnp_Advance (netkpnp_clock_t *clock, int msec);	// moves the clock on without waiting
+// moves the clock on to wake without waiting; false, and the clock as it was, when wake is never or not later than it
+qboolean Netkpnp_AdvanceTo (netkpnp_clock_t *clock, kpnp_time_us wake);
 int Netkpnp_SleepMs (netkpnp_clock_t *clock, kpnp_time_us wake, int msec);	// at most msec, less when wake is sooner
 
 qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out);			// false for an address the library does not take

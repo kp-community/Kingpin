@@ -78,9 +78,12 @@ kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 	return kpnp_time_of (clock->now);
 }
 
-void Netkpnp_Advance (netkpnp_clock_t *clock, int msec)
+qboolean Netkpnp_AdvanceTo (netkpnp_clock_t *clock, kpnp_time_us wake)
 {
-	clock->now += (uint64_t)msec * 1000u;
+	if (wake.v == KPNP_TIME_NEVER || wake.v <= Netkpnp_Now (clock).v)
+		return false;
+	clock->now = wake.v;
+	return true;
 }
 
 int Netkpnp_SleepMs (netkpnp_clock_t *clock, kpnp_time_us wake, int msec)

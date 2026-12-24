@@ -606,7 +606,7 @@ void SV_KpnpStart (void)
 
 void SV_KpnpShutdown (qboolean reconnect)
 {
-	int					i, step;
+	int					i;
 	kpnp_server_event	ev;
 
 	if (!svk)
@@ -620,9 +620,10 @@ void SV_KpnpShutdown (qboolean reconnect)
 		SVK_Close (cl, reconnect ? KPNP_CLOSE_RESTART : KPNP_CLOSE_FINISHED, "");
 		memset (&cl->kpnp, 0, sizeof(cl->kpnp));
 	}
-	// the CLOSE copies, the library's clock moved on by the time between them rather than waited for; the events are
-	// not handed on, as protocol 32 tells the game of no client at a shutdown
-	for (step = 0; step < NETKPNP_CLOSE_COPIES; step++)
+	// the CLOSE copies: the closing connections are polled at each time the library wakes for, its clock moved on to it
+	// rather than waited for, until each has ended; the events are not handed on, as protocol 32 tells the game of no
+	// client at a shutdown
+	do
 	{
 		kpnp_time_us	now = Netkpnp_Now (&svk_clock);
 
@@ -635,10 +636,12 @@ void SV_KpnpShutdown (qboolean reconnect)
 			if (kpnp_server_next_event (svk, &ev) != KPNP_OK)
 				break;
 			if (ev.kind == KPNP_SEV_CLOSED)		// logged; the game is told of no client at a shutdown
+			{
 				SVK_LogEnded (ev.conn, &ev.u.closed, ev.u.closed.summary);
+				SVK_Closed (ev.conn);
+			}
 		}
-		Netkpnp_Advance (&svk_clock, NETKPNP_COPY_MS);
-	}
+	} while (num_closing && Netkpnp_AdvanceTo (&svk_clock, kpnp_server_wake (svk)));
 	kpnp_server_destroy (svk);
 	svk = NULL;
 	svk_level = false;

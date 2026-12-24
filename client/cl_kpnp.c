@@ -1023,20 +1023,18 @@ void CL_KpnpUserinfo (const char *info)
 
 void CL_KpnpDisconnect (void)
 {
-	int		step;
-
 	if (!clk.client)
 		return;
 	if (clk.open)
 	{
-		// the CLOSE copies, the library's clock moved on by the time between them rather than waited for
+		// the CLOSE copies: the connection is polled at each time the library wakes for, its clock moved on to it rather
+		// than waited for, until it has ended
 		kpnp_client_close (clk.client, kpnp_close_reason_of (KPNP_CLOSE_FINISHED), "");
-		for (step = 0; step < NETKPNP_CLOSE_COPIES; step++)
+		do
 		{
 			CLK_Poll ();
 			CLK_Events (CLK_EventQuiet);
-			Netkpnp_Advance (&clk.clock, NETKPNP_COPY_MS);
-		}
+		} while (Netkpnp_AdvanceTo (&clk.clock, kpnp_client_wake (clk.client)));
 	}
 	CLK_Destroy ();
 }
