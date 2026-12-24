@@ -651,7 +651,7 @@ expect 1 spawned at 1500
 - `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
-  line holds TEXT, both as the log writes them (`\x0a` is a new line). `expect N gaps`: client N is not held to the
+  line holds TEXT, and `expect N got "TEXT"`: a datagram of client N's connection (not a connectionless one) holds TEXT, all as the log writes them (`\x0a` is a new line). `expect N gaps`: client N is not held to the
   datagram in every ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log
   has `suppress` above 0 (the server held back frames to a client whose rate was too low).
 - `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
@@ -727,10 +727,11 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `antilag_cap_raised` | the same shot with `sv_antilag 1000`: the server reaches back the whole 800 ms and it hits |
 | `antilag_teleport` | the shot of `antilag_hit`, but the target teleports out of the line of fire: no shot reaches back past a teleport, and it misses |
 | `antilag_inside` | the shooter stands inside the target's box as he sees it, not its box now, and fires away from it: the target stays where it is now for the shot, which misses |
-| `closed_level_refusal` | a protocol 32 client asks for a level on `gen_rooms_q`, a map the original game cannot load: after its challenge it is refused with the print that names the map, and the console says the level is not open |
+| `closed_level_refusal` | a protocol 32 client asks for a level on `gen_rooms_q`, a map the original game cannot load: after its challenge it is refused with the print that names the map, and the console says that no client can join |
 | `closed_level_by_areas` | the same on `gen_areas_i`, a map of the original layout with 301 areas |
 | `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer is the print, its text cut from the end to the request's length, line feed kept |
 | `closed_level_change` | one client is in the game when the operator changes to `gen_rooms_q` (`gamemap`): the server drops it with the print and the disconnect; back on `gen_rooms` (`map`) a client that asks is let in |
+| `closed_level_change_quiet` | the client in the game asked for chat only (`msg 3`) when the operator changes to `gen_rooms_q`: it still gets the print that says why, before the disconnect |
 | `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 256 areas, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
 
 ## The server log

@@ -67,10 +67,12 @@ class Client:
         self.buttons = buttons
         self.lines.extend([f"u {MOVE_MSEC} {cmd}"] * (msec // MOVE_MSEC))
 
-    def info(self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = RATE) -> None:
+    def info(self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = RATE, msg: int = 0) -> None:
         """a userinfo: the first is the one the client connects with, a later one a change (the name is botNN unless
-        given)"""
+        given; msg, when above 0, is the message level the client asks for)"""
         info = f"\\name\\{name or f'bot{self.number:02d}'}\\skin\\{skin}\\rate\\{rate}\\hand\\0\\fov\\90\\ver\\122"
+        if msg:
+            info += f"\\msg\\{msg}"
         self.lines.append(f"info {quoted(info)}")
 
     def cmd(self, text: str) -> None:
@@ -150,6 +152,10 @@ class Scenario:
     def expect_sent(self, number: int, text: str) -> None:
         """the server sent client number a connectionless datagram that starts with text (as the log writes it)"""
         self.expects.append(f'expect {number} sent "{text}"')
+
+    def expect_got(self, number: int, text: str) -> None:
+        """a datagram of client number's connection, sent in the game, holds text (as the log writes it)"""
+        self.expects.append(f'expect {number} got "{text}"')
 
     def expect_con(self, text: str) -> None:
         """the server's console printed a line with text in it (as the log writes it)"""
@@ -313,7 +319,7 @@ def closed_level_refusal() -> Scenario:
     s.map = "gen_rooms_q"
     s.client(500).move(MOVE_MSEC)
     s.expect_sent(1, "print\\x0aThis client can't play the map gen_rooms_q over the network.")
-    s.expect_con("The map gen_rooms_q can't be played by network clients: only the local client can join.")
+    s.expect_con("The map gen_rooms_q can't be played by network clients: no client can join.")
     s.expect(1, "free", 3000)
     return s
 
@@ -372,6 +378,23 @@ def closed_level_change() -> Scenario:
     s.expect(1, "zombie", 4500)
     s.expect(1, "free", 8000)
     s.expect(2, "spawned", 13000)
+    return s
+
+
+@scenario
+def closed_level_change_quiet() -> Scenario:
+    """The client that is in the game on an open level asked for chat only (msg 3) when the operator changes to a level
+    of the QBSP layout: it still gets the print that says why, before the disconnect."""
+    s = new(closed_level_change_quiet, 8000)
+    c = s.client(500)
+    c.lines = []
+    c.info(msg=3)
+    walk(c, [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3900)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.op(4000, "gamemap gen_rooms_q")
+    s.expect(1, "spawned", 3000)
+    s.expect_got(1, "This client can't play the map gen_rooms_q over the network.")
+    s.expect(1, "free", 7000)
     return s
 
 

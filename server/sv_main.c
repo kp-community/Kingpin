@@ -586,8 +586,8 @@ gotnewcl:
 SV_SetLevelOpen
 
 Keeps SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients. When it
-is not, the connected clients that are not local are told why and dropped; a game that asked for all
-disconnects hears of each
+is not, the connected clients that are not local are sent why, whatever their message level, and dropped;
+a game that asked for all disconnects hears of each
 ==================
 */
 void SV_SetLevelOpen (qboolean open)
@@ -600,13 +600,16 @@ void SV_SetLevelOpen (qboolean open)
 	if (open)
 		return;
 
-	Com_Printf ("The map %s can't be played by network clients: only the local client can join.\n", sv.name);
+	Com_Printf ("The map %s can't be played by network clients: %s.\n", sv.name,
+		dedicated->value ? "no client can join" : "only the local client can join");
 	SV_ClosedLevelText (text, sizeof(text));
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{
 		if (cl->state < cs_connected || NET_IsLocalAddress (cl->netchan.remote_address))
 			continue;
-		SV_ClientPrintf (cl, PRINT_HIGH, "%s\n", text);
+		MSG_WriteByte (&cl->netchan.message, svc_print);
+		MSG_WriteByte (&cl->netchan.message, PRINT_HIGH);
+		MSG_WriteString (&cl->netchan.message, va ("%s\n", text));
 		SV_DropClient (cl);
 	}
 }

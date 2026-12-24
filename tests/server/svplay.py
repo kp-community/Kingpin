@@ -132,7 +132,9 @@ def unquote(token: str) -> str:
     return token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"' else token  # noqa: PLR2004
 
 
-def expectation(line: str, clients: Clients, sent: list[tuple[str, str]], console: list[str]) -> str:
+def expectation(
+    line: str, clients: Clients, sent: list[tuple[str, str]], console: list[str], inband: list[tuple[str, str]]
+) -> str:
     """why the log does not meet the expect line, or "" when it does. The forms: "expect <client> <state> at <time>"
     (the server's record of the scripted client is in that state at that time; free when it has none), "expect
     <client> sent "<text>"" (a connectionless datagram to the client starts with text) and "expect con "<text>""
@@ -147,9 +149,15 @@ def expectation(line: str, clients: Clients, sent: list[tuple[str, str]], consol
     if len(words) == 5 and words[3] == "at" and words[4].isdigit():  # noqa: PLR2004
         found = clients.at(int(words[4])).get(words[1], "free")
         return "" if found == words[2] else f"it is {found}"
-    if len(words) == 4 and words[2] == "sent" and words[3].startswith('"'):  # noqa: PLR2004
+    if len(words) == 4 and words[2] in ("sent", "got") and words[3].startswith('"'):  # noqa: PLR2004
         text = unquote(words[3])
-        return "" if any(c == words[1] and t.startswith(text) for c, t in sent) else "no such datagram was sent"
+        hexed = text.encode("latin-1").hex()
+        was_sent = (
+            any(c == words[1] and t.startswith(text) for c, t in sent)
+            if words[2] == "sent"
+            else any(c == words[1] and hexed in h for c, h in inband)
+        )
+        return "" if was_sent else "no such datagram was sent"
     if len(words) == 3 and words[1] == "con" and words[2].startswith('"'):  # noqa: PLR2004
         return "" if any(unquote(words[2]) in c for c in console) else "no such console line"
     return "not a form of expect line"
@@ -161,8 +169,9 @@ def expectations(scenario: Path, log: Path) -> list[str]:
     lines = log.read_text(encoding="latin-1").splitlines()
     sent = [(w[2], unquote(w[3])) for w in map(cldiff.split_quoted, (x for x in lines if x.startswith("oob out ")))]
     console = [unquote(x[4:]) for x in lines if x.startswith("con ")]
+    inband = [(w[1], w[-1].removeprefix("hex=")) for w in (x.split() for x in lines if x.startswith("out "))]
     expects = [x for x in scenario.read_text().splitlines() if x.startswith("expect ")]
-    return [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console))]
+    return [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console, inband))]
 
 
 def exempt_clients(scenario: Path) -> set[str]:
