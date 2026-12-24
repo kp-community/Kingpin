@@ -132,12 +132,13 @@ def limit_cases() -> Iterator[Case]:
 
 def qbsp_wide() -> bsp.Bsp:
     """minimal() in the QBSP layout with a number above 65,535 in each field that widens: 70,001 planes, brushes and
-    areas; the node on plane 70,000; leaf 1 in cluster 70,000 (no visibility: 70,001 clusters) and area 70,000; leaf 0's
-    one leaf brush at 70,000, naming brush 70,000, whose one side is on plane 70,000"""
+    areas; the node on plane 70,000; leaf 1 in cluster 70,000 (the visibility lump has 70,001 clusters) and area
+    70,000; leaf 0's one leaf brush at 70,000, naming brush 70,000, whose one side is on plane 70,000"""
     b = bsp.parse(bsp.twin(bsp.minimal().build()))
     b.planes = b.planes + [b.planes[0]] * (70001 - len(b.planes))
     b.nodes[0].planenum = 70000
     b.areas = [bsp.Area(0, 0)] * 70001
+    b.visibility = bsp.visibility(70001)
     b.leafs[1].cluster, b.leafs[1].area = 70000, 70000
     b.leafbrushes = [0] * 70000 + [70000]
     b.leafs[0].firstleafbrush = 70000
@@ -431,10 +432,24 @@ def leaf_cases() -> Iterator[Case]:
             b,
             r"Map leaf 1 has a bad cluster, area or brushes",
         )
-    far = bsp.minimal()
-    far.leafs[1].cluster = 0x7FFF
+    last = bsp.minimal()
+    last.visibility = b""
+    last.leafs[1].cluster = len(last.leafs) - 1
     yield loads(
-        "bsp.cm.leaf_cluster_far_without_visibility", "BSP-LEAF-01", "a leaf in cluster 32767, no visibility", far
+        "bsp.cm.leaf_cluster_last_without_visibility",
+        "BSP-LEAF-01",
+        f"a leaf in cluster {len(last.leafs) - 1}, one below the leaf count, no visibility",
+        last,
+    )
+    far = bsp.minimal()
+    far.visibility = b""
+    far.leafs[1].cluster = len(far.leafs)
+    yield refuses(
+        "bsp.cm.leaf_cluster_far_without_visibility",
+        "BSP-LEAF-01",
+        f"a leaf in cluster {len(far.leafs)}, the leaf count, no visibility",
+        far,
+        r"Map leaf 1 has a bad cluster, area or brushes",
     )
 
 
