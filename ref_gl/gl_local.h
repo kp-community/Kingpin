@@ -540,6 +540,7 @@ void	R_ModulesAssetSourcesChanged (void);
 void	R_ModulesMapRegistering (void);
 
 void R_RenderView (refdef_t *fd);
+void R_ReadHostRefdef (refdef_t *to, const refdef_t *host);	// the host's refdef_t into ours: its own size is read, the rest is zero
 
 // view set-up
 #define R_ZNEAR	4.0			// the view's near plane

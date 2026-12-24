@@ -1210,28 +1210,39 @@ void R_Flash( void )
 
 /*
 ================
+R_ReadHostRefdef
+
+The host's view definition into one of ours. A host whose refdef_t is shorter than ours (ri.refdef_size) gives zero for
+the fields it does not have
+================
+*/
+void R_ReadHostRefdef (refdef_t *to, const refdef_t *host)
+{
+	int		copy_size = ri.refdef_size;
+
+	if (copy_size < REFDEF_SIZE_RETAIL)
+		copy_size = REFDEF_SIZE_RETAIL;
+	if ((size_t)copy_size >= sizeof (*to))
+		*to = *host;
+	else
+	{
+		memcpy (to, host, copy_size);
+		memset ((byte *)to + copy_size, 0, sizeof (*to) - copy_size);
+	}
+}
+
+/*
+================
 R_CopyRefdef
 
-The host's view definition into r_newrefdef. A host whose refdef_t is shorter than ours (ri.refdef_size) gives zero for
-the fields it does not have. r_newrefdef.areabytes is then the length of the area bits R_AreaVisible reads, by ref_ex.h's
-rule: the original 32 bytes without REFEX_HOST_AREABYTES or with 0, the host's length above 0, none below 0
+The host's view definition into r_newrefdef. r_newrefdef.areabytes is then the length of the area bits R_AreaVisible
+reads, by ref_ex.h's rule: the original 32 bytes without REFEX_HOST_AREABYTES or with 0, the host's length above 0, none
+below 0
 ================
 */
 static void R_CopyRefdef (const refdef_t *refdef)
 {
-	int		copy_size;
-
-	// the host's refdef may be shorter than ours: the fields it does not have are zero
-	copy_size = ri.refdef_size;
-	if (copy_size < REFDEF_SIZE_RETAIL)
-		copy_size = REFDEF_SIZE_RETAIL;
-	if ((size_t)copy_size >= sizeof (r_newrefdef))
-		r_newrefdef = *refdef;
-	else
-	{
-		memcpy (&r_newrefdef, refdef, copy_size);
-		memset ((byte *)&r_newrefdef + copy_size, 0, sizeof (r_newrefdef) - copy_size);
-	}
+	R_ReadHostRefdef (&r_newrefdef, refdef);
 
 	if (!(ri.caps & REFEX_HOST_AREABYTES) || !r_newrefdef.areabytes)
 		r_newrefdef.areabytes = AREABYTES_ORIGINAL;

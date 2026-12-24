@@ -1251,7 +1251,7 @@ static void P_RenderFrame (refdef_t *fd)
 
 	if (!(fd->rdflags & RDF_NOWORLDMODEL) && ((r_testdl && r_testdl->string[0]) || (r_testdl2 && r_testdl2->string[0]) || (r_testlp && r_testlp->string[0])))
 	{
-		rd = *fd;
+		R_ReadHostRefdef (&rd, fd);
 		if (nd > MAX_DLIGHTS - 2)
 			nd = MAX_DLIGHTS - 2;
 		if (nd)
