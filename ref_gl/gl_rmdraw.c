@@ -62,9 +62,9 @@ static const float *RM_LightPoint (const entity_t *ent, const rm_posed_t *posed)
 // the entity's pose of this frame, when the model draws can stream it; NULL: it is drawn from its frames
 static const rm_posed_t *RM_EntityPose (const entity_t *ent, rmodel_t *rm)
 {
-	const rm_posed_t	*posed = RM_PosedEntity (ent, rm);
-
-	return posed && RMG_PosedStream () ? posed : NULL;
+	if (!RM_EntityHasPose (ent) || !RMG_PosedStream ())
+		return NULL;
+	return RM_PosedEntity (ent, rm);
 }
 
 // grows mins / maxs to take in the box of a frame

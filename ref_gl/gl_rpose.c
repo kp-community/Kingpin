@@ -32,6 +32,7 @@ typedef struct rm_pose_s
 {
 	unsigned		handle;				// never 0
 	int				num_pieces;			// the highest sub-object of the meshes + 1
+	unsigned		objects;			// the sub-objects the meshes use, a bit each (the numbering of RM_ObjectHidden)
 	signed char		*piece;				// [num_poseverts]: the object of the first mesh that uses the point, -1 for none
 
 	int				has_binding, bind_top;
@@ -89,6 +90,7 @@ static int Pose_BuildPieces (const rmodel_t *rm, rm_pose_data_t *pd)
 	int			m, ix, top = 0;
 
 	memset (pd->piece, -1, (size_t)n);
+	pd->objects = 0;
 	for (m = 0; m < rm->num_meshes; m++)
 	{
 		const rm_mesh_t	*mesh = &rm->meshes[m];
@@ -98,6 +100,8 @@ static int Pose_BuildPieces (const rmodel_t *rm, rm_pose_data_t *pd)
 			return 0;
 		if (mesh->object >= top)
 			top = mesh->object + 1;
+		if (mesh->num_indexes > 0)
+			pd->objects |= 1u << (mesh->object & 31);
 		for (ix = mesh->first_index; ix < mesh->first_index + mesh->num_indexes; ix++)
 		{
 			const int	rv = rm->indexes[ix];
@@ -214,7 +218,7 @@ static const float *Pose_FrameNormal (const rmodel_t *rm, int frame, int i)
 	static const float	none[3] = {0, 0, 0};
 	const size_t		at = (size_t)frame * rm->num_poseverts + i;
 
-	if (rm->fnorm)
+	if (rm->fnorm && rm->props.normals != RMP_NORMALS_TABLE)
 		return rm->fnorm + at * 3;
 	if (rm->vframes && rm->vframes[at].lightnormalindex < NUMVERTEXNORMALS)
 		return r_avertexnormals[rm->vframes[at].lightnormalindex];
@@ -426,6 +430,8 @@ static const rm_posed_t *Pose_Compute (int ref, rmodel_t *rm, unsigned hidden)
 	pd = Pose_Data (rm);
 	if (!pd)
 		why = RP_MODEL_KIND;
+	else if (hidden && !(pd->objects & ~hidden))
+		return NULL;		// every sub-object is hidden: nothing to pose or draw
 	else
 	{
 		Pose_ModelView (rm, pd, &view);
@@ -442,12 +448,17 @@ static const rm_posed_t *Pose_Compute (int ref, rmodel_t *rm, unsigned hidden)
 	return NULL;
 }
 
+int RM_EntityHasPose (const entity_t *e)
+{
+	return s_active && e->anim >= RPOSE_HANDLE;
+}
+
 const rm_posed_t *RM_PosedEntity (const entity_t *e, rmodel_t *rm)
 {
 	unsigned	hidden;
 	int			ref, i;
 
-	if (!s_active || e->anim < RPOSE_HANDLE || !rm)
+	if (!RM_EntityHasPose (e) || !rm)
 		return NULL;
 	if (s_cache_serial != s_set_serial)
 		Pose_ClearCache ();

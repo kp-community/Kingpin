@@ -571,6 +571,7 @@ typedef struct
 // the posed result of an entity whose anim is a reference into this frame's SetEntityPoses; NULL for an unposed or
 // refused entity (drawn from its frames). Only the model draw's entry (RM_DrawEntity_) calls it
 const rm_posed_t	*RM_PosedEntity (const entity_t *e, rmodel_t *rm);
+int		RM_EntityHasPose (const entity_t *e);							// whether the entity refers to a pose of this frame's set
 void	R_SetEntityPoses (const rposes_t *poses);									// refexport_t.SetEntityPoses
 int		R_SetModelPoseBinding (struct model_s *model, const rpose_binding_t *binding);	// refexport_t.SetModelPoseBinding
 int		R_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out);		// refexport_t.ModelPosePoints
