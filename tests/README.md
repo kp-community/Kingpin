@@ -273,7 +273,8 @@ colour, which a bless requires of every pixel.
 The scene builder's `frame()` takes `areabytes` (the length the host gives, when it is not that of `areabits`) and
 `kp_ext` (the dynamic lights' `kp_ext`, in their order; a light without one has 0, as before). A map that the driver
 cannot give video memory for is refused (`loader.ref.bsp_render`, `bsp.vram.*`: `kploader`'s OpenGL reports
-`GL_OUT_OF_MEMORY` from a case's `vram` texture image on), and the same map then loads.
+`GL_OUT_OF_MEMORY` from a case's `vram` texture image on, or from its `vrambuf` buffer store on), and the same map then
+loads.
 
 ## The headless test host
 
@@ -1329,7 +1330,7 @@ only the player may, and an asset a source supplies with each origin.
 of a server's, a source that does not do what it said, folders and paks a module inserts and moves, the streamed open, a
 change of game folder, the list assembled again at a module's request, a read of the sources after a source, and the sound loader thread with a source in the list). These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
 folder) and `args` (`key=value` words the manifest line hands the loader; `vram:N` has `kploader`'s OpenGL report
-`GL_OUT_OF_MEMORY` from the case's Nth texture image on).
+`GL_OUT_OF_MEMORY` from the case's Nth texture image on; `vrambuf:N`, from its Nth buffer store on).
 
 **Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,
 version 4) headers and records as `qcommon/qfiles.h` has them, and an `Alias` container with a list for each section

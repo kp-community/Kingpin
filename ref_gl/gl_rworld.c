@@ -584,6 +584,8 @@ static void WL_Prepare (model_t *m)
 	qglBufferData (GLC_ARRAY_BUFFER, (glc_sizeiptr)rw_nverts * 4, wl_dshadow, GLC_DYNAMIC_DRAW);
 	qglBindBuffer (GLC_ARRAY_BUFFER, 0);
 	GLV_Invalidate ();
+	if (LM_OutOfVideoMemory ())
+		LM_NoVideoMemory ();
 
 	// raw style pages (the map overlay's after the BSP's)
 	wl_nbsppages = LM_NumPages ();
@@ -651,6 +653,8 @@ void RW_Build (model_t *m)
 	free (buf);
 	if (!GLB_CreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total, nsurf)))
 		Mod_NoMemory ();
+	if (LM_OutOfVideoMemory ())
+		LM_NoVideoMemory ();
 	RW_SizeSets (nsurf);
 	rw_surfaces = m->surfaces;
 	rw_model = m;

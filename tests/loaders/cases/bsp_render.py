@@ -1311,7 +1311,18 @@ def video_memory_cases() -> Iterator[Case]:
             args={"vram": str(after)},
             why=VRAM_WHY,
         )
-    yield loads("bsp.vram.after_refusal", "BSP-LIT-01", "the map, after its two refusals", b)
+    yield Case(
+        "bsp.vram.world_buffer",
+        "BSP-LIT-01",
+        "no video memory for the world's vertex buffer (the case's vrambuf argument: from that buffer store on)",
+        b.build(),
+        Drop(rf"not enough video memory for map {NAME}"),
+        "accept",
+        bsp=b,
+        args={"vrambuf": "1"},
+        why=VRAM_WHY,
+    )
+    yield loads("bsp.vram.after_refusal", "BSP-LIT-01", "the map, after its refusals", b)
 
 
 def node_claim_cases() -> Iterator[Case]:

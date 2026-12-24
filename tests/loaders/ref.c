@@ -45,6 +45,7 @@ See the GNU General Public License for more details.
 
 int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);		// gl_rmain.c
 void Null_FailTextures (int after);												// refgl.c
+void Null_FailBuffers (int after);												// refgl.c
 void LoadTGA (char *name, byte **pic, int *width, int *height);			// gl_image.c, whose header declares only LoadPCX
 image_t *GL_LoadWal (char *name);
 
@@ -1330,6 +1331,7 @@ static void EndCase (const char *loader)
 {
 	armed = false;
 	Null_FailTextures (0);
+	Null_FailBuffers (0);
 	RestoreCaseCvars ();
 	if (!strcmp (loader, "draw"))
 		Restart ();
@@ -1357,6 +1359,7 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	if (cvars)
 		SetCaseCvars (cvars);
 	Null_FailTextures (ArgInt ("vram", 0));		// the texture image from which the video memory has run out
+	Null_FailBuffers (ArgInt ("vrambuf", 0));	// and the buffer store
 	asked_skins = !strcmp (loader, "model");
 	if (!strcmp (loader, "map"))
 		Run_Map (file);

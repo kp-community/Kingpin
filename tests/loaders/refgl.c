@@ -45,6 +45,8 @@ static GLuint	names;			// the last texture, buffer, shader or program name hande
 static byte		*mapped;		// the memory of the mapped buffer
 static int		teximage_fail;	// Null_FailTextures: the texture image from which the memory has run out (0: never)
 static int		teximages;		// the texture images made since
+static int		bufdata_fail;	// Null_FailBuffers: the buffer store from which the memory has run out (0: never)
+static int		bufdatas;		// the buffer stores made since
 static GLenum	error_flag;		// what glGetError gives next
 
 // from the after-th texture image on, counted from now (0: never), the memory has run out: each sets GL_OUT_OF_MEMORY,
@@ -54,6 +56,19 @@ void Null_FailTextures (int after)
 	teximage_fail = after;
 	teximages = 0;
 	error_flag = GL_NO_ERROR;
+}
+
+// from the after-th buffer store on, counted from now (0: never), the memory has run out as for a texture image
+void Null_FailBuffers (int after)
+{
+	bufdata_fail = after;
+	bufdatas = 0;
+}
+
+static void APIENTRY Null_BufferData (GLenum target, glc_sizeiptr size, const void *data, GLenum usage)
+{
+	if (bufdata_fail && ++bufdatas >= bufdata_fail)
+		error_flag = GL_OUT_OF_MEMORY;
 }
 
 static void APIENTRY Null_TexImage2D (GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
@@ -218,7 +233,7 @@ static const struct { const char *name; void *fn; } answers[] =
 	{ "glGetShaderInfoLog", (void *)Null_GetInfoLog }, { "glGetProgramInfoLog", (void *)Null_GetInfoLog },
 	{ "glGetUniformLocation", (void *)Null_GetUniformLocation }, { "glGetVertexAttribiv", (void *)Null_GetVertexAttribiv },
 	{ "glMapBufferRange", (void *)Null_MapBufferRange }, { "glUnmapBuffer", (void *)Null_UnmapBuffer },
-	{ "glGetBufferSubData", (void *)Null_GetBufferSubData },
+	{ "glGetBufferSubData", (void *)Null_GetBufferSubData }, { "glBufferData", (void *)Null_BufferData },
 	{ "glCheckFramebufferStatus", (void *)Null_CheckFramebufferStatus },
 	{ "glMultiTexCoord2fARB", (void *)Null_MultiTexCoord2f }, { "glActiveTextureARB", (void *)Null_SelectUnit },
 	{ "glClientActiveTextureARB", (void *)Null_SelectUnit },
