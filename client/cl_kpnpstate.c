@@ -56,17 +56,18 @@ static unsigned		ks_seen[MAX_EDICTS];
 
 static qboolean		ks_stuff_noted;		// a discarded stuffed command has been named in this level
 
-// the tick of each of the last snapshots by its number, to find a snapshot's base among the frames held, and the tick of
-// the snapshot before; ks_base_at and ks_prev_at map an entity's number to its place (plus one) in the base's frame and
-// in the frame before while the snapshot is compared with them
+// the tick of each of the last snapshots by its number, to find a snapshot's base among the frames held; the tick of the
+// snapshot before and of its base (-1 for none); ks_base_at, ks_prev_at and ks_pbase_at map an
+// entity's number to its place (plus one) in the frame of the base, of the snapshot before and of its base while the
+// snapshot is compared with them
 #define	KS_SNAP_RING	64
 static struct
 {
 	uint64_t	number;
 	int			tick;
 }				ks_snap_ticks[KS_SNAP_RING];
-static int		ks_prev_tick;
-static short	ks_base_at[MAX_EDICTS], ks_prev_at[MAX_EDICTS];
+static int		ks_prev_tick, ks_prev_base_tick;
+static short	ks_base_at[MAX_EDICTS], ks_prev_at[MAX_EDICTS], ks_pbase_at[MAX_EDICTS];
 
 /*
 ==============================================================================
@@ -117,7 +118,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	ks_snap_no = 1;
 	memset (ks_seen, 0, sizeof(ks_seen));
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
-	ks_prev_tick = -1;
+	ks_prev_tick = ks_prev_base_tick = -1;
 	ks_stuff_noted = false;
 
 	usec = ev->u.level.tick_len.v;
@@ -351,51 +352,66 @@ static void KS_IndexFrame (const frame_t *f, short *at, qboolean set)
 	}
 }
 
-// the entities of the snapshot that are at their row in the base's frame and were elsewhere in the frame before it
-static uint64_t KS_CountBack (const frame_t *base, const frame_t *prev)
+/*
+The entities of the snapshot that are at their row in the base's frame (as the base has them: the snapshot left them out)
+while the snapshot before showed them at another row that was newer: one that its own base did not have, or one that its
+own base, a newer snapshot than this one's, had. An entity held back for a while and then shown at the row of a newer
+base is catching up, and is not counted. A row is the entity's origin.
+*/
+static uint64_t KS_CountBack (const frame_t *base, const frame_t *prev, const frame_t *pbase, qboolean pbase_newer)
 {
 	uint64_t	found = 0;
 	int			i, n;
 
 	KS_IndexFrame (base, ks_base_at, true);
 	KS_IndexFrame (prev, ks_prev_at, true);
+	KS_IndexFrame (pbase, ks_pbase_at, true);
 	for (i = 0; i < cl.frame.num_entities; i++)
 	{
 		const entity_state_t	*now = KS_FrameState (&cl.frame, i);
+		const entity_state_t	*was, *before;
 
 		n = now->number;
 		if (n < 1 || n >= MAX_EDICTS || !ks_base_at[n] || !ks_prev_at[n])
 			continue;
-		if (KS_SameOrigin (KS_FrameState (base, ks_base_at[n] - 1)->origin, now->origin)
-			&& !KS_SameOrigin (KS_FrameState (prev, ks_prev_at[n] - 1)->origin, now->origin))
+		was = KS_FrameState (prev, ks_prev_at[n] - 1);
+		if (!KS_SameOrigin (KS_FrameState (base, ks_base_at[n] - 1)->origin, now->origin)
+			|| KS_SameOrigin (was->origin, now->origin))
+			continue;
+		before = ks_pbase_at[n] ? KS_FrameState (pbase, ks_pbase_at[n] - 1) : NULL;
+		if (!before || !KS_SameOrigin (before->origin, was->origin) || pbase_newer)
 			found++;
 	}
 	KS_IndexFrame (base, ks_base_at, false);
 	KS_IndexFrame (prev, ks_prev_at, false);
+	KS_IndexFrame (pbase, ks_pbase_at, false);
 	return found;
 }
 
 /*
-The step-backs of the snapshot just read into cl.frame: the entities it shows at the row its base had, after the snapshot
-before showed them at another (the base is older than that snapshot, and the entity was held back). Counted when both
-frames are still held whole, and the base is one of the last KS_SNAP_RING snapshots; otherwise not.
+The step-backs of the snapshot just read into cl.frame (KS_CountBack): counted when the frames of its base, of the snapshot
+before and of that one's base are still held whole, and the base is one of the last KS_SNAP_RING snapshots, and the snapshot
+before is newer than the base; otherwise not.
 */
 static uint64_t KS_StepBacks (const kpnp_client_event *ev)
 {
 	const uint64_t	base = ev->u.snapshot.base.v;
+	const uint64_t	number = ev->u.snapshot.number.v;
 	const int		tick = cl.frame.serverframe;
-	const frame_t	*bf = NULL, *pf;
+	const int		base_tick = base && ks_snap_ticks[base % KS_SNAP_RING].number == base
+		? ks_snap_ticks[base % KS_SNAP_RING].tick : -1;
+	const frame_t	*bf = KS_HeldFrame (base_tick);
+	const frame_t	*pf = KS_HeldFrame (ks_prev_tick);
+	const frame_t	*pbf = KS_HeldFrame (ks_prev_base_tick);
 	uint64_t		found = 0;
 
-	if (base && ks_snap_ticks[base % KS_SNAP_RING].number == base)
-		bf = KS_HeldFrame (ks_snap_ticks[base % KS_SNAP_RING].tick);
-	pf = KS_HeldFrame (ks_prev_tick);
-	if (bf && pf && bf->serverframe < pf->serverframe && pf->serverframe < tick)
-		found = KS_CountBack (bf, pf);
+	if (bf && pf && pbf && bf->serverframe < pf->serverframe && pf->serverframe < tick)
+		found = KS_CountBack (bf, pf, pbf, pbf->serverframe > bf->serverframe);
 
-	ks_snap_ticks[ev->u.snapshot.number.v % KS_SNAP_RING].number = ev->u.snapshot.number.v;
-	ks_snap_ticks[ev->u.snapshot.number.v % KS_SNAP_RING].tick = tick;
+	ks_snap_ticks[number % KS_SNAP_RING].number = number;
+	ks_snap_ticks[number % KS_SNAP_RING].tick = tick;
 	ks_prev_tick = tick;
+	ks_prev_base_tick = base_tick;
 	return found;
 }
 
