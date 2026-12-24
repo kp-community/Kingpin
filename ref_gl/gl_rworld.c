@@ -138,6 +138,7 @@ static void WL_Free (void)
 	if (wl_dvbo)
 		qglDeleteBuffers (1, &wl_dvbo);
 	wl_dvbo = 0;
+	gl_state.currenttextures[1] = -1;		// a deleted style texture may be the one bound
 	free (wl_dshadow);
 	wl_dshadow = NULL;
 	wl_ready = 0;

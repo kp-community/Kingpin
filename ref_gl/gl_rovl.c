@@ -5596,11 +5596,14 @@ void OVL_Finish (model_t *mod)
 	ovl.off_said = 0;
 }
 
-// Mod_Free of a brush model: the overlay's memory (the surface array was malloc'd here)
+// Mod_Free of a brush model: the overlay's memory (the surface array was malloc'd here). A model refused after
+// OVL_Begin and before the surface array is made leaves the overlay without one, and it goes too
 void OVL_FreeModel (model_t *mod)
 {
 	msurface_t	*arr;
 
+	if (!ovl.surfarray && ovl.model == mod)
+		OVL_Clear ();
 	if (!ovl.surfarray || mod->surfaces != ovl.surfarray)
 		return;
 	arr = ovl.surfarray;

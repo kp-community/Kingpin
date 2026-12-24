@@ -349,6 +349,11 @@ static void Mod_DiscardRefused (void)
 	if (mod_loadingfile)
 		ri.FS_FreeFile (mod_loadingfile);
 	mod_loadingfile = NULL;
+	if (model == Mod_Slot (0))		// the world's slot only: a refused model of another slot never owned the world's buffers
+	{
+		LM_FreeMap ();
+		GL_WarpFree ();
+	}
 	Mod_Free (model);
 }
 

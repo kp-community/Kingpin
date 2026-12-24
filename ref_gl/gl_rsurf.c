@@ -2169,12 +2169,18 @@ qboolean LM_OutOfVideoMemory (void)
 	return out;
 }
 
-// the textures of the map's lighting are deleted now (its page textures and the world shader's style textures, with
-// the world's buffers), the rest of the map when the refused model is freed (Mod_Free)
-_Noreturn void LM_NoVideoMemory (void)
+// the map's lighting textures (its page textures and the world shader's style textures) and the world's buffers are
+// deleted
+void LM_FreeMap (void)
 {
 	RW_Free ();
 	LM_FreeUnusedPages (0);
+}
+
+// the map's GL memory is given back now, the rest of the map when the refused model is freed (Mod_Free)
+_Noreturn void LM_NoVideoMemory (void)
+{
+	LM_FreeMap ();
 	GL_EnableMultitexture (false);
 	ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: not enough video memory for map %s", currentmodel->name);
 	abort ();

@@ -444,6 +444,7 @@ qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bit
 image_t *R_TextureAnimation (mtexinfo_t *tex);
 int LM_NumPages (void);
 void LM_Shutdown (void);
+void LM_FreeMap (void);					// gl_rsurf.c: the map's page textures, style textures and world buffers are deleted
 qboolean LM_OutOfVideoMemory (void);			// gl_rsurf.c: the driver ran out of memory for a texture since the last call
 _Noreturn void LM_NoVideoMemory (void);			// gl_rsurf.c: refuses the map being loaded, its lighting's textures deleted
 void GL_BuildPolygonFromSurface (msurface_t *fa);
