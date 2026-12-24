@@ -290,7 +290,7 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 
 	id = kpnp_conn_id_of (cl->kpnp.id);
 	due = false;
-	r = kpnp_server_snapshot_due (svk, id, kpnp_time_of (0), &due);	// (the time is not read: the interval is in ticks)
+	r = kpnp_server_snapshot_due (svk, id, &due);
 	if (r != KPNP_OK)
 	{
 		SVK_SnapshotResult (r, cl);
