@@ -12,8 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the client's movement prediction (client/cl_predcore.c) with the engine's own Pmove (qcommon/pmove.c) on small
-// fake worlds: a floor at z = 0, and a floor with one step in it
+// unit tests of the client's movement prediction (client/cl_predcore.c) with the engine's own movement (PM_Step,
+// qcommon/pmove.c) on small fake worlds: a floor at z = 0, and a floor with one step in it
 #include "acutest.h"
 #include "fakes.h"
 #include "../../client/cl_predcore.h"
@@ -121,7 +121,7 @@ static predin_t in_default (void)
 	in.cmds = ring;
 	in.realtime = 1000;
 	in.frametime = 0.01f;
-	in.predict = true;
+	in.move = PM_Step;
 	in.trace = floor_trace;
 	in.pointcontents = no_contents;
 	return in;
@@ -181,7 +181,7 @@ static int same_in (const predin_t *a, const predin_t *b)
 		&& a->ack == b->ack && a->current == b->current && a->snap_nearest == b->snap_nearest && a->cmds == b->cmds
 		&& !memcmp (&a->pending, &b->pending, sizeof(a->pending))
 		&& a->pending_msec == b->pending_msec && same_vec (a->viewangles, b->viewangles) && a->realtime == b->realtime
-		&& a->frametime == b->frametime && a->move_frac == b->move_frac && a->async == b->async && a->predict == b->predict
+		&& a->frametime == b->frametime && a->move_frac == b->move_frac && a->async == b->async && a->move == b->move
 		&& a->trace == b->trace && a->pointcontents == b->pointcontents;
 }
 
@@ -309,7 +309,7 @@ static void test_prediction_off (void)
 		if (k)
 			in.base.pm_flags = PMF_NO_PREDICTION;
 		else
-			in.predict = false;
+			in.move = NULL;
 		p = pred_default ();
 		p.origin[0] = 99;
 		before = p;
@@ -605,6 +605,7 @@ static void test_move_frac (void)
 	}
 }
 
+// the server's rounding reaches the movement through PM_Step, which leaves Pmove's global false after the step
 static void test_snap_nearest (void)
 {
 	predin_t		in = in_default ();
@@ -627,6 +628,7 @@ static void test_snap_nearest (void)
 	TEST_CHECK (differ);
 }
 
+// the vehicle angles come from the step: PM_Step copies Pmove's global, and only the two vehicles keep them
 static void test_vehicle_vec (void)
 {
 	static const int types[] = { PM_HOVERCAR_GROUND, PM_BIKE, PM_NORMAL, PM_HOVERCAR };

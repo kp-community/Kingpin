@@ -65,6 +65,7 @@ cvar_t	*sv_compress;
 cvar_t	*sv_snap_nearest;
 cvar_t	*sv_fps;
 static cvar_t	*sv_maxrate;	// the operator's cap on each client's rate (0: none)
+cvar_t	*sv_movement;
 static time_t	sv_start_time;	// SV_Init, for sv_uptime
 static unsigned int	sv_randseed;	// SV_Rand's generator: sv_seed, or from the system's random source (SV_Init)
 
@@ -1464,6 +1465,7 @@ void SV_Init (void)
 	sv_snap_nearest = Cvar_Get ("sv_snap_nearest", "0", 0);	// 1: round the positions of clients that sent "snp" (as kpded2)
 	sv_fps = Cvar_Get ("sv_fps", "10", CVAR_LATCH);			// the game's frame rate, for a game that follows it (kpded2)
 	sv_maxrate = Cvar_Get ("sv_maxrate", "0", 0);			// above 0: the most a remote client's rate can be (at least 100; 2500 over KPNP)
+	sv_movement = Cvar_Get ("sv_movement", "", CVAR_LATCH);	// a movement module run in place of Pmove (qcommon/movelevel.h); empty: Pmove
 	sv_start_time = time (NULL);
 	sv_randseed = (unsigned int)strtoul (Cvar_Get ("sv_seed", "0", CVAR_NOSET)->string, NULL, 10);
 	if (!sv_randseed)

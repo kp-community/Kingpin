@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/dlnames.h"
 #include "cl_xdl.h"
 #include "cl_master.h"
+#include "../qcommon/movelevel.h"
 #include <errno.h>
 
 char	parental_buf[32];
@@ -1609,6 +1610,7 @@ static void CL_ClientConnect (const char *line)
 	if (answer == CLK_ENDED)
 		return;
 	Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
+	Movelevel_ClientLocal (NET_IsLocalAddress (cls.netchan.remote_address));
 	cls.frames_received = 0;
 	if (answer == CLK_P32)
 	{

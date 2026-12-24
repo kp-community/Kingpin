@@ -1710,3 +1710,18 @@ void Pmove (pmove_t *pmove)
 	PM_SnapPosition ();
 }
 
+/*
+================
+PM_Step
+
+Pmove with its two globals as arguments: pm_snap_nearest is set from step for the call and is false after it, and
+pm_vehicle_vec is copied to step
+================
+*/
+void PM_Step (pmove_t *pmove, pmstep_t *step)
+{
+	pm_snap_nearest = step->snap_nearest;
+	Pmove (pmove);
+	pm_snap_nearest = false;
+	VectorCopy (pm_vehicle_vec, step->vehicle_vec);
+}

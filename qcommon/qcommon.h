@@ -792,6 +792,17 @@ float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) 
 
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; the client copies it to cl.pred.vehicle_vec
 
+// what one movement step takes and gives besides its pmove_t: Pmove's two globals as values
+typedef struct
+{
+	qboolean	snap_nearest;	// in: round the final position to the nearest eighth instead of towards 0
+	vec3_t		vehicle_vec;	// out: vehicle pitch (0) and roll (2) from the ground probes, as pm_vehicle_vec
+} pmstep_t;
+
+typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step);	// one movement step: PM_Step, or a movement module's
+
+void PM_Step (pmove_t *pm, pmstep_t *step);	// Pmove with snap_nearest set from step and pm_vehicle_vec copied to it
+
 /*
 ==============================================================
 
@@ -830,6 +841,7 @@ int		FS_filelength (FILE *f);
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present
+int		FS_LoadGameFolderFile (const char *path, int max, void **buffer);	// FS_LoadFile of the loose file in the game folder in play only (no pak, no other folder); -1 also when it is longer than max
 #define	FS_HIT_NONE		0	// where a search of the path found a file: not found,
 #define	FS_HIT_LINK		1	// in the file a link names,
 #define	FS_HIT_FOLDER	2	// loose in a game folder,

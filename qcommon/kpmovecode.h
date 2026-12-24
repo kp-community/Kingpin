@@ -1,0 +1,146 @@
+/*
+SPDX-License-Identifier: MIT
+
+Copyright (C) 2026 The Community Kingpin contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+*/
+/*
+ * kpmovecode.h: the interface between the engine and a movement module, version 1. One header for the engine's side and
+ * for the module's author; it includes nothing of the engine.
+ *
+ * A movement module is one WebAssembly 1.0 file that the engine runs in place of its own player movement (Pmove), on the
+ * server and in the client's prediction. The engine and the module exchange the fixed records below through the module's
+ * memory: every field is a 32-bit little-endian value, and no pointer crosses.
+ *
+ * The module imports exactly these two functions from KPM_IMPORT_MODULE, with exactly these types; any other import, or
+ * either of these with another type, refuses the file:
+ *  - KPM_IMPORT_TRACE (f32 start[3], f32 mins[3], f32 maxs[3], f32 end[3], i32 offset, i32 length): the engine traces the
+ *    box through the world and writes one kpm_trace_t at offset in the module's memory; length is sizeof (kpm_trace_t).
+ *    A pair that does not name a record inside the memory traps the call.
+ *  - KPM_IMPORT_POINTCONTENTS (f32 x, f32 y, f32 z) -> i32: the contents at that point.
+ * It exports:
+ *  - KPM_EXPORT_MEMORY: one memory whose minimum equals its maximum, at most KPM_MAX_PAGES pages;
+ *  - KPM_EXPORT_IO_OFFSET () -> i32: where in that memory the module keeps its kpm_io_t (asked once, at load);
+ *  - KPM_EXPORT_MOVE (): one movement step: reads io.in, writes io.out;
+ *  - optionally the mutable i32 global KPM_EXPORT_STACK_POINTER, restored with the memory before each call.
+ * It has no start function, no table import and no other mutable global.
+ *
+ * What a module may rely on: its host calls are answered as the engine's world answers them, in the order made; its memory
+ * (and the stack pointer) is its first image at the start of every call; its floating point is WebAssembly's. It has no
+ * clock, random source, file, print or other player. Every value it writes to io.out is checked before the engine uses
+ * any of it: a value out of range, a float that is not finite or an entity token the call was not given refuses the
+ * whole step.
+ *
+ * A change to anything here is a new version of the interface, never an edit of this one.
+ */
+#ifndef KPMOVECODE_H
+#define KPMOVECODE_H
+
+#include <stdint.h>
+
+#define KPM_MAX_FILE		1048576		// a module's file, at most, in bytes
+#define KPM_MAX_PAGES		4			// its memory, at most, in WebAssembly pages of 64 KiB
+#define KPM_MAXTOUCH		32			// the entities one step can report touching (MAXTOUCH)
+#define KPM_MAX_TOKENS		4096		// the entity tokens one step can be given (one per trace that hits an entity)
+
+// the names the module imports from and exports
+#define KPM_IMPORT_MODULE			"env"
+#define KPM_IMPORT_TRACE			"kp_trace"
+#define KPM_IMPORT_POINTCONTENTS	"kp_pointcontents"
+#define KPM_EXPORT_MEMORY			"memory"
+#define KPM_EXPORT_IO_OFFSET		"kp_io_offset"
+#define KPM_EXPORT_MOVE				"kp_move"
+#define KPM_EXPORT_STACK_POINTER	"__stack_pointer"
+
+// the player's movement state (pmove_state_t), each field widened to 32 bits; the range each field has on the wire
+typedef struct
+{
+	int32_t		pm_type;			// PM_NORMAL to PM_FREEZE
+	int32_t		origin[3];			// 1/8 units, -32768 to 32767
+	int32_t		velocity[3];		// 1/8 units a second, -32768 to 32767
+	int32_t		pm_flags;			// 0 to 255
+	int32_t		pm_time;			// 0 to 255, in 8 ms units
+	int32_t		gravity;			// -32768 to 32767
+	int32_t		delta_angles[3];	// -32768 to 32767, as SHORT2ANGLE reads them
+	int32_t		runscale;			// 0 to 255
+} kpm_state_t;
+
+// one command (usercmd_t), each field widened to 32 bits
+typedef struct
+{
+	int32_t		msec;				// 0 to 255
+	int32_t		buttons;			// 0 to 255
+	int32_t		angles[3];			// -32768 to 32767
+	int32_t		forwardmove, sidemove, upmove;	// -32768 to 32767
+	int32_t		impulse;			// 0 to 255
+	int32_t		lightlevel;			// 0 to 255
+} kpm_cmd_t;
+
+// what a step reads
+typedef struct
+{
+	kpm_state_t	s;
+	kpm_cmd_t	cmd;
+	int32_t		snapinitial;		// 1: s was changed outside the movement
+	int32_t		snap_nearest;		// 1: round the final position to the nearest eighth instead of towards 0
+} kpm_in_t;
+
+// what a step writes
+typedef struct
+{
+	kpm_state_t	s;
+	int32_t		numtouch;			// 0 to KPM_MAXTOUCH
+	int32_t		touch[KPM_MAXTOUCH];	// tokens of the entities touched, as this call's traces gave them
+	float		viewangles[3];		// clamped as the movement clamps them
+	float		viewheight;
+	float		mins[3], maxs[3];	// the bounding box
+	int32_t		groundentity;		// token of the entity stood on (from this call's traces), 0 = none
+	int32_t		watertype;			// CONTENTS_* of the water the player is in
+	int32_t		waterlevel;			// 0 to 3
+	int32_t		footsteptype;		// the surface under the player, for footstep sounds
+	int32_t		wall_collision;		// 1: a vehicle hit a wall
+	float		vehicle_vec[3];		// vehicle pitch (0) and roll (2) from the ground probes
+} kpm_out_t;
+
+// what the engine writes for one trace (KPM_IMPORT_TRACE)
+typedef struct
+{
+	int32_t		allsolid;			// 1: the box was in a solid the whole way
+	int32_t		startsolid;			// 1: it started in a solid
+	float		fraction;			// 0 to 1: how far it went
+	float		endpos[3];			// where it stopped
+	float		normal[3];			// the plane it hit
+	float		dist;
+	int32_t		plane_type, signbits;
+	int32_t		contents;			// CONTENTS_* of what it hit
+	int32_t		surface_flags;		// SURF_* of the surface it hit, 0 = none
+	int32_t		ent;				// token of the entity it hit, 0 = none (the world, or nothing)
+} kpm_trace_t;
+
+// the record the module keeps at KPM_EXPORT_IO_OFFSET
+typedef struct
+{
+	kpm_in_t	in;
+	kpm_out_t	out;
+} kpm_io_t;
+
+_Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
+_Static_assert (sizeof (kpm_cmd_t) == 40, "kpm_cmd_t is 40 bytes");
+_Static_assert (sizeof (kpm_in_t) == 104, "kpm_in_t is 104 bytes");
+_Static_assert (sizeof (kpm_out_t) == 260, "kpm_out_t is 260 bytes");
+_Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
+_Static_assert (sizeof (kpm_io_t) == 364, "kpm_io_t is 364 bytes");
+
+#endif

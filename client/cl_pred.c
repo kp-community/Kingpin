@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+#include "../qcommon/movelevel.h"
 
 /*
 ===================
@@ -32,7 +33,7 @@ void CL_CheckPredictionError (void)
 	int		len;
 	frame_t	*oldframe;
 
-	if (!cl_predict->value || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
+	if (!cl_predict->value || !Movelevel_Client () || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
 		return;
 
 	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, cl.frame.playerstate.pmove.origin, delta);
@@ -83,7 +84,7 @@ void CL_PredictMovement (void)
 	in.frametime = cls.frametime;
 	in.move_frac = cl_move_frac;
 	in.async = cl_async_on;
-	in.predict = cl_predict->value != 0;
+	in.move = cl_predict->value ? Movelevel_Client () : NULL;
 	in.trace = CL_PMTrace;
 	in.pointcontents = CL_PMpointcontents;
 

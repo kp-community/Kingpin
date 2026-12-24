@@ -329,6 +329,7 @@ extern	cvar_t		*sv_compress;			// 1: the spawn data of a client that sent "cmp=1
 extern	cvar_t		*sv_snap_nearest;		// 1: positions of clients that sent "snp" are rounded to the nearest eighth
 extern	cvar_t		*sv_uptime;				// 1: the server's uptime in the server browser replies
 extern	cvar_t		*sv_fps;				// the game's frame rate (SV_InitGame)
+extern	cvar_t		*sv_movement;			// the movement module's file, loaded with the game library (SV_InitGameProgs)
 
 extern	client_t	*sv_client;
 extern	edict_t		*sv_player;

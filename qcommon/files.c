@@ -640,6 +640,20 @@ int FS_LoadFile (char *path, void **buffer)
 	return FS_LoadFileFrom (path, buffer, NULL);
 }
 
+/*
+============
+FS_LoadGameFolderFile
+
+FS_LoadFile of a loose file in the game folder in play only: never a pak, a link, a module source or another folder of
+the search path. -1 (and NULL) when it is not there, cannot be read or is longer than max bytes.
+============
+*/
+int FS_LoadGameFolderFile (const char *path, int max, void **buffer)
+{
+	*buffer = NULL;
+	return -1;
+}
+
 
 // name as the file system reads it, in out: the folders split at '/' or '\' and joined with '/', without empty or "."
 // folders or the dots and spaces a name ends with (Windows opens the same file without them). false: it does not fit

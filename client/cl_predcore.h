@@ -23,8 +23,8 @@ See the GNU General Public License for more details.
  *  - Everything a predin_t points to is borrowed for the call and kept by no one.
  *  - A prediction_t holds values only, no pointers. Only cl_predcore.c writes it (and the first valid frame's placement in
  *    cl_ents.c, which puts the view where the server put the player).
- *  - Besides its arguments the core touches Pmove's two globals: pm_snap_nearest is set around the Pmove calls and is false
- *    after them, and pm_vehicle_vec is read after each Pmove.
+ *  - The core touches no global: it moves the player with the step function predin_t names (PM_Step, or a movement
+ *    module's), which takes the server's rounding and gives the vehicle angles as values.
  *
  * q_shared.h (or qcommon.h) comes first: this header needs its types.
  */
@@ -58,8 +58,8 @@ typedef struct
 	float			move_frac;		// the part of this frame's time the commands do not cover, in milliseconds
 	qboolean		async;			// several frames are drawn per command
 
-	// settings
-	qboolean		predict;		// cl_predict
+	// the movement: one step of it, as the server runs it; NULL: do not predict
+	pmstepfn_t		move;
 
 	// the world, as pmove_t takes it
 	trace_t			(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
@@ -74,7 +74,7 @@ typedef struct
 	vec3_t		error;				// the last miss, eased out by the view over one snapshot interval
 	float		step;				// stair step the view is lowered by
 	unsigned	step_time;			// when it was taken
-	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last Pmove; written only for a hovercar on the ground or a bike
+	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last step; written only for a hovercar on the ground or a bike
 
 	short		origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
 	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)

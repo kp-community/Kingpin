@@ -103,7 +103,8 @@ set(KP_ENGINE_SOURCES
 	client/snd_async.c client/snd_codec.c client/snd_dma.c client/snd_mem.c client/snd_mix.c client/snd_music.c
 	client/snd_reverb.c client/snd_set.c client/snd_setplay.c
 	qcommon/bsplump.c qcommon/cmbsp.c qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/dlnames.c qcommon/files.c qcommon/fmt_image.c qcommon/fs_hash.c
-	qcommon/kpassets.c qcommon/kplog.c qcommon/kpmodule.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
+	qcommon/kpassets.c qcommon/kplog.c qcommon/kpmodule.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/movecode.c
+	qcommon/movecode_check.c qcommon/movecode_wamr.c qcommon/movelevel.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	server/sv_antilag.c server/sv_ccmds.c server/sv_demo.c server/sv_ext.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
 	server/sv_deflate.c server/sv_files.c server/sv_init.c server/sv_lagcore.c server/sv_main.c server/sv_send.c server/sv_user.c
 	server/sv_world.c ${KP_KPNP_SOURCES}
@@ -119,8 +120,9 @@ else()
 	add_executable(kingpin ${KP_ENGINE_SOURCES})
 endif()
 add_dependencies(kingpin kp_buildid)
-# the WebAssembly runtime the movement modules run in
+# the WebAssembly runtime the movement modules run in, and the one file that includes its API
 target_link_libraries(kingpin PRIVATE kp_wamr)
+kp_wamr_include(qcommon/movecode_wamr.c)
 target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 set_target_properties(kingpin PROPERTIES OUTPUT_NAME "${KP_ENGINE_NAME}")

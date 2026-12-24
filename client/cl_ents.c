@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <limits.h>
 #include "client.h"
+#include "../qcommon/movelevel.h"
 
 /* Data of this file */
 vec3_t	flame2_muzzle_mins = {-2, -2, -4};
@@ -2745,7 +2746,7 @@ void CL_CalcViewValues (void)
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
 	// calculate the origin
-	if ((cl_predict->value) && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
+	if (cl_predict->value && Movelevel_Client () && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
 	{	// use predicted values
 		unsigned	delta;
 
