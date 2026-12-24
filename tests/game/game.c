@@ -321,6 +321,8 @@ static const struct
 	{ "statusbar", CS_STATUSBAR, 1 },
 	{ "light", CS_LIGHTS, MAX_LIGHTSTYLES },
 	{ "sound", CS_SOUNDS, MAX_SOUNDS },
+	{ "lightflare", CS_LIGHTFLARES, MAX_LIGHTFLARES },
+	{ "junior", CS_JUNIORS, MAX_JUNIOR_STRINGS },
 	{ "general", CS_GENERAL, MAX_GENERAL }
 };
 

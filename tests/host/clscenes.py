@@ -3703,6 +3703,28 @@ def kpnp_stuff() -> Scene:
 
 
 @scene
+def kpnp_kingpin() -> Scene:
+    """Kingpin's own state over KPNP, against the protocol 32 twin: the level's two fogs (density and colour), a light
+    flare and two junior lights, set before the client loads the level, an entity lit by the junior lights, one with
+    second render flags (renderfx2) and a light flare set in the middle of the level."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_kingpin)
+    s.sv(0, "cs", "density", 0, "0.0025")
+    s.sv(0, "cs", "fogval", 0, "0.5 0.4 0.3")
+    s.sv(0, "cs", "density2", 0, "0.001")
+    s.sv(0, "cs", "fogval2", 0, "0.2 0.2 0.6")
+    s.sv(0, "cs", "lightflare", 0, "1 2 160 96 64 24")
+    s.sv(0, "cs", "junior", 0, "160 96 48 1 0.5 0.25 200 0")
+    s.sv(0, "cs", "junior", 1, "220 128 48 0.25 0.5 1 150 0")
+    s.sv(0, "spawn", k, BALL, 180, 112, 0)
+    s.sv(0, "set", k, "lighting", 0, 1)
+    s.sv(0, "spawn", k + 1, BOX, 200, 64, 0)
+    s.sv(ENTER, "set", k + 1, "renderfx2", RF2_PASSLIGHT)
+    s.sv(ENTER + 4, "cs", "lightflare", 1, "1 1 200 64 72 16")
+    return s
+
+
+@scene
 def kpnp_stuff_macro() -> Scene:
     """A stuffed command for the server holds cvar macros: the client fills them in before it sends the command, as
     the protocol 32 client does (the server's say shows the player's value), and refuses the player's private cvar, so
