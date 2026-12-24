@@ -45,6 +45,9 @@ static kpnp_server	*svk;						// NULL: KPNP off
 static qboolean		svk_level;					// the object holds a declared level
 static msgk_level_log_t	svk_decl;				// the level and what it has declared: each connection's kpnp.level copies it
 static netkpnp_clock_t	svk_clock;
+static unsigned		svk_levels;					// the levels begun since the server was set up (the library's serial)
+static int			svk_drain_max;				// the most events one drain of the library's ring took since the last kpnp.server line
+static uint64_t		svk_ended_dropped;			// events_dropped of the connections that ended since the server was set up
 
 typedef struct
 {
@@ -371,6 +374,7 @@ static void SVK_LogEnded (kpnp_conn_id c, const kpnp_ev_closed *closed, const kp
 		memcpy (text, closed->text.p, closed->text.n);
 		text[closed->text.n] = 0;
 	}
+	svk_ended_dropped += sum->stats->events_dropped;
 	n = k->counts;
 	if (k->level.t_level)
 		n.table_sets = (uint64_t)(svk_decl.entries - k->level.entries);
@@ -508,17 +512,25 @@ static void SVK_FileNeed (const kpnp_server_event *ev)
 		SVK_FileFail (cl, entry);
 }
 
+// the events one drain took: the library's ring held that many at the drain's start (so long as no event was dropped)
+static void SVK_DrainNote (int taken)
+{
+	if (taken > svk_drain_max)
+		svk_drain_max = taken;
+}
+
 // takes every event the library has: a library that is not drained holds its connections back
 static void SVK_Events (void)
 {
 	kpnp_server_event	ev;
+	int					taken;
 
-	for (;;)
+	for (taken = 0;; taken++)
 	{
 		memset (&ev, 0, sizeof(ev));
 		ev.size = sizeof(ev);
 		if (kpnp_server_next_event (svk, &ev) != KPNP_OK)
-			return;
+			break;
 		switch (ev.kind)
 		{
 		case KPNP_SEV_CONNECTED:
@@ -552,6 +564,31 @@ static void SVK_Events (void)
 			break;		// the client's own events and parameters are not used yet
 		}
 	}
+	SVK_DrainNote (taken);
+}
+
+// one kpnp.server event: what the library's event ring held at the most in a drain, and the events it dropped, since the
+// last one; for the level that is ending, and at the server's end
+static void SVK_LogServer (void)
+{
+	kpnp_conn_stats	st;
+	uint64_t		dropped = svk_ended_dropped;
+	int				i;
+
+	if (!svk_levels || !KPLOG_ON (LA_NET, LL_INFO))
+		return;
+	for (i = 0; svs.clients && i < maxclients->value; i++)
+	{
+		if (!svs.clients[i].kpnp.id)
+			continue;
+		memset (&st, 0, sizeof(st));
+		st.size = sizeof(st);
+		if (kpnp_server_conn_stats (svk, SVK_Id (&svs.clients[i]), &st) == KPNP_OK)
+			dropped += st.events_dropped;
+	}
+	KPLOG (LA_NET, LL_INFO, "kpnp.server", "level=%u events_drain_max=%d events_dropped=%llu", svk_levels, svk_drain_max,
+		(unsigned long long)dropped);
+	svk_drain_max = 0;
 }
 
 /*
@@ -602,6 +639,9 @@ void SV_KpnpStart (void)
 	cfg.software = NETKPNP_SOFTWARE;
 
 	svk_clock.last = curtime;
+	svk_levels = 0;
+	svk_drain_max = 0;
+	svk_ended_dropped = 0;
 	r = kpnp_server_create (&cfg, &svk);
 	if (r != KPNP_OK)
 		Com_Printf ("KPNP off: the server could not be set up (%d)\n", r);
@@ -645,6 +685,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 			}
 		}
 	} while (num_closing && Netkpnp_AdvanceTo (&svk_clock, kpnp_server_wake (svk)));
+	SVK_LogServer ();
 	kpnp_server_destroy (svk);
 	svk = NULL;
 	svk_level = false;
@@ -773,6 +814,8 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 	if (!svk)
 		return;
 
+	SVK_LogServer ();
+	svk_levels++;
 	memset (&svk_decl, 0, sizeof(svk_decl));
 	Com_sprintf (svk_decl.map, sizeof(svk_decl.map), "%s", map);
 	svk_decl.tick_ms = frame_msec;

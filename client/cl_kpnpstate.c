@@ -56,6 +56,18 @@ static unsigned		ks_seen[MAX_EDICTS];
 
 static qboolean		ks_stuff_noted;		// a discarded stuffed command has been named in this level
 
+// the tick of each of the last snapshots by its number, to find a snapshot's base among the frames held, and the tick of
+// the snapshot before; ks_base_at and ks_prev_at map an entity's number to its place (plus one) in the base's frame and
+// in the frame before while the snapshot is compared with them
+#define	KS_SNAP_RING	64
+static struct
+{
+	uint64_t	number;
+	int			tick;
+}				ks_snap_ticks[KS_SNAP_RING];
+static int		ks_prev_tick;
+static short	ks_base_at[MAX_EDICTS], ks_prev_at[MAX_EDICTS];
+
 /*
 ==============================================================================
 
@@ -104,6 +116,8 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	ks_num_tables = 0;
 	ks_snap_no = 1;
 	memset (ks_seen, 0, sizeof(ks_seen));
+	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
+	ks_prev_tick = -1;
 	ks_stuff_noted = false;
 
 	usec = ev->u.level.tick_len.v;
@@ -304,6 +318,87 @@ static qboolean KS_AreaBits (const kpnp_client_event *ev, clk_close_t *why)
 	return true;
 }
 
+// the frame of a tick, when it is still held whole: in the ring of frames and with its entities in the ring of entities
+static const frame_t *KS_HeldFrame (int tick)
+{
+	const frame_t	*f = &cl.frames[tick & UPDATE_MASK];
+
+	if (tick < 0 || f->serverframe != tick || !f->valid || cl.parse_entities - f->parse_entities > MAX_PARSE_ENTITIES)
+		return NULL;
+	return f;
+}
+
+static const entity_state_t *KS_FrameState (const frame_t *f, int i)
+{
+	return &cl_parse_entities[(f->parse_entities + i) & (MAX_PARSE_ENTITIES - 1)];
+}
+
+static qboolean KS_SameOrigin (const vec3_t a, const vec3_t b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+// at[] for the frame's entities (plus one), or cleared
+static void KS_IndexFrame (const frame_t *f, short *at, qboolean set)
+{
+	int		i, n;
+
+	for (i = 0; i < f->num_entities; i++)
+	{
+		n = KS_FrameState (f, i)->number;
+		if (n > 0 && n < MAX_EDICTS)
+			at[n] = set ? (short)(i + 1) : 0;
+	}
+}
+
+// the entities of the snapshot that are at their row in the base's frame and were elsewhere in the frame before it
+static uint64_t KS_CountBack (const frame_t *base, const frame_t *prev)
+{
+	uint64_t	found = 0;
+	int			i, n;
+
+	KS_IndexFrame (base, ks_base_at, true);
+	KS_IndexFrame (prev, ks_prev_at, true);
+	for (i = 0; i < cl.frame.num_entities; i++)
+	{
+		const entity_state_t	*now = KS_FrameState (&cl.frame, i);
+
+		n = now->number;
+		if (n < 1 || n >= MAX_EDICTS || !ks_base_at[n] || !ks_prev_at[n])
+			continue;
+		if (KS_SameOrigin (KS_FrameState (base, ks_base_at[n] - 1)->origin, now->origin)
+			&& !KS_SameOrigin (KS_FrameState (prev, ks_prev_at[n] - 1)->origin, now->origin))
+			found++;
+	}
+	KS_IndexFrame (base, ks_base_at, false);
+	KS_IndexFrame (prev, ks_prev_at, false);
+	return found;
+}
+
+/*
+The step-backs of the snapshot just read into cl.frame: the entities it shows at the row its base had, after the snapshot
+before showed them at another (the base is older than that snapshot, and the entity was held back). Counted when both
+frames are still held whole, and the base is one of the last KS_SNAP_RING snapshots; otherwise not.
+*/
+static uint64_t KS_StepBacks (const kpnp_client_event *ev)
+{
+	const uint64_t	base = ev->u.snapshot.base.v;
+	const int		tick = cl.frame.serverframe;
+	const frame_t	*bf = NULL, *pf;
+	uint64_t		found = 0;
+
+	if (base && ks_snap_ticks[base % KS_SNAP_RING].number == base)
+		bf = KS_HeldFrame (ks_snap_ticks[base % KS_SNAP_RING].tick);
+	pf = KS_HeldFrame (ks_prev_tick);
+	if (bf && pf && bf->serverframe < pf->serverframe && pf->serverframe < tick)
+		found = KS_CountBack (bf, pf);
+
+	ks_snap_ticks[ev->u.snapshot.number.v % KS_SNAP_RING].number = ev->u.snapshot.number.v;
+	ks_snap_ticks[ev->u.snapshot.number.v % KS_SNAP_RING].tick = tick;
+	ks_prev_tick = tick;
+	return found;
+}
+
 // SNAPSHOT: the snapshot read whole into cl.frame
 qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
 	clk_close_t *why)
@@ -356,6 +451,7 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 			return false;
 		}
 
+	counts->stepbacks += KS_StepBacks (ev);
 	cls.netchan.incoming_acknowledged = (int)input;
 	CL_FrameArrived ();
 	return true;

@@ -250,6 +250,12 @@ static size_t SVK_ViewList (client_t *cl, client_frame_t *frame, kpnp_entity *vi
 	return (size_t)count;
 }
 
+// the entities of the frame that the snapshot leaves out, as their numbers are at or above the client's max_entities
+static void SVK_CountCut (client_t *cl, const client_frame_t *frame, size_t held)
+{
+	cl->kpnp.counts.cut_entities += (uint64_t)frame->num_entities - held;
+}
+
 static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 {
 	switch (r)
@@ -307,6 +313,8 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 	view.vis = kpnp_span_of (frame->areabits, (size_t)frame->areabytes);
 	view.visible = svk_visible;
 	r = kpnp_server_snapshot (svk, id, &view);
+	if (r == KPNP_OK)
+		SVK_CountCut (cl, frame, view.visible_count);
 	SVK_SnapshotResult (r, cl);
 	return r;
 }
