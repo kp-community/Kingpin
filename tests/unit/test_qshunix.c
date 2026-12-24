@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 // unit tests of the platform layer both binaries compile outside Windows (unix/q_shunix.c): the clock, folders, files,
 // the case of a path and the home folder. The program has no fakes: the two services the file calls besides the shared
-// code are Com_Printf and Sys_Error, below. The renderer's own hunk (ref_gl/q_shunix.c) needs the renderer's headers
-// and is not tested here. The expected values are written here by hand.
+// code are Com_Printf and Sys_Error, below. The renderer's own hunk (ref_gl/q_shunix.c) is compiled in too; only its
+// sizes that are refused are tested here. The expected values are written here by hand.
 //
 // Partitions (function, partition, representative input, case):
 //
@@ -32,7 +32,10 @@ See the GNU General Public License for more details.
 //                                                                                            case_path_backslash_and_minus_one
 //   Sys_HomeDir       HOME set                       "$HOME/.kingpin"                        home_dir_from_home
 //                     HOME not set                   ""                                      home_dir_no_home
+//   Hunk_Alloc        sizes -1, -31, INT_MAX,        refused, hunk unchanged: "Hunk_Alloc overflow", or NULL
+//                     INT_MAX - 30                   after Hunk_TryBegin                     hunk_bad_sizes
 #include <limits.h>
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -47,10 +50,31 @@ void Com_Printf (char *fmt, ...)
 	(void)fmt;
 }
 
+static jmp_buf	error_jump;
+static int		error_armed;
+static char		error_text[256];
+
 _Noreturn void Sys_Error (char *fmt, ...)
 {
-	(void)fmt;
+	va_list		ap;
+
+	va_start (ap, fmt);
+	vsnprintf (error_text, sizeof(error_text), fmt, ap);
+	va_end (ap);
+	if (error_armed)
+		longjmp (error_jump, 1);
 	abort ();
+}
+
+// run one allocation that must end in Sys_Error: the text, or "" when it did not
+static const char *alloc_error (int size)
+{
+	error_text[0] = 0;
+	error_armed = 1;
+	if (!setjmp (error_jump))
+		Hunk_Alloc (size);
+	error_armed = 0;
+	return error_text;
 }
 
 static char	tmp[PATH_MAX];
@@ -230,6 +254,36 @@ static void test_home_dir_no_home (void)
 	TEST_CHECK (strcmp (Sys_HomeDir (), "") == 0);
 }
 
+// sizes that cannot be rounded to 32 or are negative: the error (NULL in a hunk begun by Hunk_TryBegin), and the hunk is as it was
+static void test_hunk_bad_sizes (void)
+{
+	static const int	sizes[] = { -1, -31, INT_MAX, INT_MAX - 30 };
+	byte				*base = Hunk_Begin (4000);
+	int					i;
+
+	TEST_CHECK (Hunk_Alloc (64) == base);
+	for (i = 0; i < (int)(sizeof(sizes) / sizeof(sizes[0])); i++)
+	{
+		TEST_CHECK (strcmp (alloc_error (sizes[i]), "Hunk_Alloc overflow") == 0);
+		TEST_MSG ("size %i", sizes[i]);
+		TEST_CHECK (Hunk_End () == 64);
+	}
+	TEST_CHECK (Hunk_Alloc (32) == base + 64);
+	Hunk_Free (base);
+
+	base = Hunk_TryBegin (4000);
+	TEST_ASSERT (base != NULL);
+	TEST_CHECK (Hunk_Alloc (64) == base);
+	for (i = 0; i < (int)(sizeof(sizes) / sizeof(sizes[0])); i++)
+	{
+		TEST_CHECK (Hunk_Alloc (sizes[i]) == NULL);
+		TEST_MSG ("size %i", sizes[i]);
+		TEST_CHECK (Hunk_End () == 64);
+	}
+	TEST_CHECK (Hunk_Alloc (32) == base + 64);
+	Hunk_Free (base);
+}
+
 TEST_LIST = {
 	{ "ms_never_decreases", test_ms_never_decreases },
 	{ "ms_counts_milliseconds", test_ms_counts_milliseconds },
@@ -243,5 +297,6 @@ TEST_LIST = {
 	{ "case_path_backslash_and_minus_one", test_case_path_backslash_and_minus_one },
 	{ "home_dir_from_home", test_home_dir_from_home },
 	{ "home_dir_no_home", test_home_dir_no_home },
+	{ "hunk_bad_sizes", test_hunk_bad_sizes },
 	{ NULL, NULL }
 };

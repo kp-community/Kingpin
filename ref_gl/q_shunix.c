@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 */
 #include <sys/mman.h>
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <time.h>
@@ -90,15 +91,16 @@ void *Hunk_Begin (int maxsize)
 
 void *Hunk_Alloc (int size)
 {
-	// round to cacheline
-	size = (size+31)&~31;
-
-	if (size < 0 || size > hunkmaxsize - cursize)
+	// a size that cannot be rounded to 32, or that does not fit in what is left of the reservation
+	if (size < 0 || size > INT_MAX - 31 || ((size+31)&~31) > hunkmaxsize - cursize)
 	{
 		if (hunktry)
 			return NULL;
 		Sys_Error ("Hunk_Alloc overflow");
 	}
+
+	// round to cacheline
+	size = (size+31)&~31;
 	cursize += size;
 
 	return membase + cursize - size;

@@ -29,10 +29,13 @@ See the GNU General Public License for more details.
 //                     sizes 1, 31, 32, 33            rounded up to 32, contiguous            hunk_rounding
 //                     memory                         zero and writable                       hunk_zeroed_writable
 //                     the whole reservation (4000)   accepted; 1 more: "Hunk_Alloc overflow" hunk_total_and_overflow
+//                     sizes -1, -31, INT_MAX,        refused, hunk unchanged: the error, or NULL after
+//                     INT_MAX - 30                   Hunk_TryBegin                           hunk_bad_sizes
 //   Hunk_End          the bytes used                 the sum of the rounded sizes            hunk_end_used
 //   Hunk_Free         NULL; a hunk that was used     nothing; its address space given back   hunk_free_and_again
 //   Hunk_Begin        again after that               the first block at the new base         hunk_free_and_again
 //                     VirtualAlloc reserve or commit fails: not run, it needs a failing allocator
+#include <limits.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <direct.h>
@@ -191,6 +194,36 @@ static void test_hunk_total_and_overflow (void)
 	Hunk_Free (base);
 }
 
+// sizes that cannot be rounded to 32 or are negative: the error (NULL in a hunk begun by Hunk_TryBegin), and the hunk is as it was
+static void test_hunk_bad_sizes (void)
+{
+	static const int	sizes[] = { -1, -31, INT_MAX, INT_MAX - 30 };
+	byte				*base = Hunk_Begin (4000);
+	int					i;
+
+	TEST_CHECK (Hunk_Alloc (64) == base);
+	for (i = 0; i < (int)(sizeof(sizes) / sizeof(sizes[0])); i++)
+	{
+		TEST_CHECK (strcmp (alloc_error (sizes[i]), "Hunk_Alloc overflow") == 0);
+		TEST_MSG ("size %i", sizes[i]);
+		TEST_CHECK (Hunk_End () == 64);
+	}
+	TEST_CHECK (Hunk_Alloc (32) == base + 64);
+	Hunk_Free (base);
+
+	base = Hunk_TryBegin (4000);
+	TEST_ASSERT (base != NULL);
+	TEST_CHECK (Hunk_Alloc (64) == base);
+	for (i = 0; i < (int)(sizeof(sizes) / sizeof(sizes[0])); i++)
+	{
+		TEST_CHECK (Hunk_Alloc (sizes[i]) == NULL);
+		TEST_MSG ("size %i", sizes[i]);
+		TEST_CHECK (Hunk_End () == 64);
+	}
+	TEST_CHECK (Hunk_Alloc (32) == base + 64);
+	Hunk_Free (base);
+}
+
 static void test_hunk_end_used (void)
 {
 	byte	*base = Hunk_Begin (1 << 20);
@@ -229,6 +262,7 @@ TEST_LIST = {
 	{ "hunk_rounding", test_hunk_rounding },
 	{ "hunk_zeroed_writable", test_hunk_zeroed_writable },
 	{ "hunk_total_and_overflow", test_hunk_total_and_overflow },
+	{ "hunk_bad_sizes", test_hunk_bad_sizes },
 	{ "hunk_end_used", test_hunk_end_used },
 	{ "hunk_free_and_again", test_hunk_free_and_again },
 	{ NULL, NULL }

@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // into both.
 #include "gl_local.h"
 #include <windows.h>
+#include <limits.h>
 #include <stdio.h>
 
 //===============================================================================
@@ -70,31 +71,31 @@ void *Hunk_Alloc (int size)
 {
 	void	*buf;
 
+	// a size that cannot be rounded to 32, or that does not fit in what is left of the reservation
+	if (size < 0 || size > INT_MAX - 31 || ((size+31)&~31) > hunkmaxsize - cursize)
+	{
+		if (hunktry)
+			return NULL;		// past a map's reservation: the map is refused
+		Sys_Error ("Hunk_Alloc overflow");
+	}
+
 	// round to cacheline
 	size = (size+31)&~31;
 
-	if (hunktry)
-	{
-		if (size < 0 || size > hunkmaxsize - cursize)
-			return NULL;		// past a map's reservation: the map is refused
-		cursize += size;
-		return membase + cursize - size;
-	}
-
 #ifdef VIRTUAL_ALLOC
-	// commit pages as needed
-	buf = cursize + size ? VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE) : membase;	// nothing to commit for an empty first block
-	if (!buf)
+	if (!hunktry)
 	{
-		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
-		Sys_Error ("VirtualAlloc commit failed.\n%s", (char *)buf);
+		// commit pages as needed
+		buf = cursize + size ? VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE) : membase;	// nothing to commit for an empty first block
+		if (!buf)
+		{
+			FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
+			Sys_Error ("VirtualAlloc commit failed.\n%s", (char *)buf);
+		}
 	}
 #endif
 	cursize += size;
-	if (cursize > hunkmaxsize)
-		Sys_Error ("Hunk_Alloc overflow");
-
-	return (void *)(membase+cursize-size);
+	return membase + cursize - size;
 }
 
 int Hunk_End (void)
