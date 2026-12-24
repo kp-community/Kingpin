@@ -221,8 +221,8 @@ typedef struct refexport_s
 	// does not know, model NULL, not an alias model, no render data, a skeletal replacement, more than RPOSE_MAX_PIECES
 	// pieces, a frame or old frame outside its frames, a backlerp outside 0..1, no memory). query->with names other
 	// models of the body: out->joins then gives where their pieces join this model's and each other's; a with model it
-	// cannot use (or whose frames do not include frame and old frame) gives no joins, never a refusal of the points; there are no joins when a model is named twice or is
-	// the asked model, or when the points of the body's models together pass 32768
+	// cannot use (or whose frames do not include frame and old frame) gives no joins, never a refusal of the points; there are
+	// no joins when a model is named twice or is the asked model, or when the points of the body's models together pass 32768
 	int		(*ModelPosePoints) (const rpose_query_t *query, rpose_points_t *out);
 } refexport_t;
 

@@ -69,7 +69,7 @@ typedef struct
 	const unsigned char		(*weights)[4];	// [num_points]; the four sum above 0 for every point that is drawn
 } rpose_binding_t;
 
-#define RPOSE_MAX_WITH			7			// other models of one body a query names (a body of eight parts: body, head, legs, hat, cigar, weapon, ...)
+#define RPOSE_MAX_WITH			7			// other models of one body a query names (a body of eight parts)
 #define RPOSE_MAX_JOINS			64			// joins one query gives
 
 // where two pieces join: two pieces that share a seam, and the seam's centre at the frame asked
@@ -87,11 +87,14 @@ typedef struct
 	struct model_s			*model;
 	int						frame, oldframe;
 	float					backlerp;
-	int						num_with;	struct model_s *const	*with;	// the other models of the body (0 to RPOSE_MAX_WITH; their frame counts may differ, the joins are found over the frames every model of the body has, and there are none when frame or oldframe is outside one of them); 0 / NULL: this one alone; no joins when a model is named twice or is the asked model
+	// the other models of the body (0 to RPOSE_MAX_WITH); 0 / NULL: this one alone. Their frame counts may differ: the joins are
+	// found over the frames every model of the body has, and there are none when frame or oldframe is outside one of them, when
+	// a model is named twice or when one is the asked model
+	int						num_with;	struct model_s *const	*with;
 } rpose_query_t;
 
-// the model as a frame shows it (ModelPosePoints): filled by the renderer within size (the members it knows; a caller built with a later,
-// longer record zeroes it before the call). The pointers are the
+// the model as a frame shows it (ModelPosePoints): filled by the renderer within size (the members it knows; a caller
+// built with a later, longer record zeroes it before the call). The pointers are the
 // renderer's, valid until its next call, a map registration or the renderer's shutdown. It comes from a model file a
 // server can have sent: the counts and pieces are within the limits stated here, but the points are the file's,
 // unchecked (they can be huge or not finite), and a join's centre is only known to be finite
@@ -103,7 +106,9 @@ typedef struct
 	const signed char		*piece;		// [num_points]: the piece (sub-object) of each point, -1 when no triangle uses it
 	int						num_pieces;	// the model's pieces: its highest sub-object + 1, 1 for a model without (at most RPOSE_MAX_PIECES)
 	int						num_frames;
-	int						num_joins;	const rpose_join_t	*joins;	// 0 when there are none, a with model cannot be used, a model is named twice or is the asked model, the points of the body's models together pass 32768, or the search gives up
+	// 0 joins when there are none, a with model cannot be used, a model is named twice or is the asked model, the points of the
+	// body's models together pass 32768, or the search gives up
+	int						num_joins;	const rpose_join_t	*joins;
 } rpose_points_t;
 
 #endif	// RPOSE_H
