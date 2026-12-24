@@ -144,23 +144,20 @@ See the GNU General Public License for more details.
  *
  * Order: the registrations' AssetSourcesAssembling calls in the order they registered (the order of the outside
  * folders in the build input), each seeing the list as the calls before it left it; the last writer wins. Lookups ask
- * the sources in list order. No source can stop a lookup but by having the name, and for the names a server's level ties
- * to its files (a KPNP level's files, kept apart from the game folders) no source is asked at all. Where upstream does
- * work of its own: its sources are laid down before the first call, and its lookups of a tied name and of links come
- * before every source.
- * What upstream keeps for itself: the names a server's level ties to its files, found before every source and a link,
- * as a server's files ranked as the game folder in play (KP_AssetRead, KP_AssetHas and KP_AssetRank, which read the
- * sources, do not see them); links (the link command), tried before every source; every write (config, saves,
- * screenshots, demos, downloads) goes to the game folder as before, never through a source; the game library is found
- * only in upstream's own game folders; listings (FS_ListFiles, the dir command, the menus' lists, the music check) and
+ * the sources in list order. No source can stop a lookup but by having the name. Where upstream does work of its own:
+ * its sources are laid down before the first call, and its lookups of links come before every source.
+ * What upstream keeps for itself: links (the link command), tried before every source; every write (config, saves,
+ * screenshots, demos, downloads over either protocol) goes to the game folder, never through a source; the game
+ * library is found only in upstream's own game folders; listings (FS_ListFiles, the dir command, the menus' lists, the music check) and
  * the autoexec.cfg probe see only upstream's folders on disk, so a module source's assets are not listed, as a pack's
  * are not; streamed opens (a cinematic, a server's demo playback) do not ask module sources in this version; upstream's
  * sources can be moved but not removed; a server never offers a module source's asset as a download. The files of a folder
  * or pack a module inserted are offered and sent under upstream's download rules, as the files of its own folders and packs
  * are, and keeping KP-RFC 0001 section 14.1 for them is the module's. A module asset that overrides a file of a type the
  * game downloads makes that name one this server does not offer and this client does not take as its copy of a
- * server's file; over KPNP the client may still fetch the server's file for a level, and that file, not the module's
- * asset, then opens the name for that level. Keeping KP-RFC 0001 section 14.1 for that name is then the module's.
+ * server's file: over KPNP the client keeps the module's asset and fetches nothing under that name, and a level that
+ * needs the name (its map) is refused as one whose file differs. Keeping KP-RFC 0001 section 14.1 for that name is
+ * then the module's.
  * Ranks: replacements (a .png for a .pcx, an .ogg for a .wav) go by rank. Upstream numbers the ranks again at each
  * assembly so that a game folder with its packs, a folder or pack a module inserted, and an upstream entry moved so
  * that it is adjacent to no entry of its game folder are each a group ranked by its place. A folder or pack inserted

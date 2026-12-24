@@ -250,8 +250,6 @@ is gone: include `ref_gl/ref.h`. The renderer's `ref_gl/q_shared.h` and `ref_gl/
 `game/q_shared.h` and `game/q_shared.c`. `ref_gl/qfiles.h` is gone: include `qcommon/qfiles.h`. `ref_gl/game.h` is gone: include
 `game/game.h`. `ref_gl/anorms.h` is gone: include `client/anorms.h`. `ref_gl/winquake.h` is gone, and nothing replaces it.
 
-Module calls, `AssetSourcesChanged` (both parts) now also comes when the files of a server's level begin or stop standing
-in for names (a KPNP level's files): before such a level is loaded, when the next level of that connection begins, when
-the connection ends and at a `redownload` over KPNP, only when the set of names or their content changed. `GameFolderChanged` does not follow it then, and no source
-is asked to register again. Such a name is found before every source, a module's included; `KP_AssetRead`, `KP_AssetHas`
-and `KP_AssetRank` do not see it.
+Module calls, `AssetSourcesChanged` (both parts) now also comes when the player's `redownload` has moved a file of the
+game folders aside, before it connects again. `GameFolderChanged` does not follow it then, and no source is asked to
+register again. A file a download adds (over either protocol) brings no call.
