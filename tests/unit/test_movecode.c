@@ -336,6 +336,37 @@ static int World_PointContents (vec3_t point)
 
 // ---- helpers ----
 
+static qboolean Test_SameVec (const float *a, const float *b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+static qboolean Test_SameState (const pmove_state_t *a, const pmove_state_t *b)
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		if (a->origin[i] != b->origin[i] || a->velocity[i] != b->velocity[i] || a->delta_angles[i] != b->delta_angles[i])
+			return false;
+	return a->pm_type == b->pm_type && a->pm_flags == b->pm_flags && a->pm_time == b->pm_time && a->gravity == b->gravity
+		&& a->runscale == b->runscale;
+}
+
+// the state and every output of a step
+static qboolean Test_SameStep (const pmove_t *a, const pmove_t *b)
+{
+	int		i;
+
+	if (!Test_SameState (&a->s, &b->s) || a->numtouch != b->numtouch || a->groundentity != b->groundentity
+		|| a->viewheight != b->viewheight || a->watertype != b->watertype || a->waterlevel != b->waterlevel
+		|| a->footsteptype != b->footsteptype || a->wall_collision != b->wall_collision)
+		return false;
+	for (i = 0; i < MAXTOUCH; i++)
+		if (a->touchents[i] != b->touchents[i])
+			return false;
+	return Test_SameVec (a->viewangles, b->viewangles) && Test_SameVec (a->mins, b->mins) && Test_SameVec (a->maxs, b->maxs);
+}
+
 static void Test_Pmove (pmove_t *pm)
 {
 	memset (pm, 0, sizeof(*pm));
@@ -377,8 +408,8 @@ static void Test_Refused (movecode_t *m, pmove_t *pm, const char *expect)
 	stepbefore = step;
 	TEST_CHECK (!Movecode_Run (m, pm, &step, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, expect) != NULL, "reason \"%s\" has \"%s\"", why, expect);
-	TEST_CHECK (!memcmp (pm, &before, sizeof(before)));
-	TEST_CHECK (!memcmp (&step, &stepbefore, sizeof(step)));
+	TEST_CHECK (Test_SameStep (pm, &before));
+	TEST_CHECK (step.snap_nearest == stepbefore.snap_nearest && Test_SameVec (step.vehicle_vec, stepbefore.vehicle_vec));
 }
 
 static qboolean Test_Run (movecode_t *m, pmove_t *pm)
@@ -506,7 +537,7 @@ static void test_run_copy (void)
 	before = pm;
 	if (Test_Run (m, &pm))
 	{
-		TEST_CHECK (!memcmp (&pm.s, &before.s, sizeof(pm.s)));
+		TEST_CHECK (Test_SameState (&pm.s, &before.s));
 		TEST_CHECK (pm.numtouch == 0 && pm.groundentity == NULL && pm.viewheight == 0);
 		TEST_CHECK (world_traces == 0);
 	}
@@ -668,14 +699,27 @@ static void test_run_recursion (void)
 	Movecode_Close (m);
 }
 
-// the engine's error path leaves through a world callback with longjmp, in the middle of a step: each next step runs in a
-// new instance, and gives what the first step gave
+// a step whose first trace leaves by longjmp, as the engine's error path leaves through a world callback
+static void Test_Abandon (movecode_t *m, pmove_t *pm)
+{
+	pmstep_t	step;
+	char		why[256];
+
+	memset (&step, 0, sizeof(step));
+	world_escape = true;
+	if (setjmp (world_jump))
+		return;
+	Movecode_Run (m, pm, &step, why, sizeof(why));
+	TEST_CHECK_ (false, "the step returned: %s", why);
+}
+
+// steps abandoned in the middle: each next step runs in a new instance, and gives what the first step gave
 static void test_run_abandoned (void)
 {
-	int				blocks = fake_zone_blocks;
-	movecode_t		*m = OPEN (mod_trace);
-	pmove_t			pm, reference;
-	volatile int	i;
+	int			blocks = fake_zone_blocks;
+	movecode_t	*m = OPEN (mod_trace);
+	pmove_t		pm, reference;
+	int			i;
 
 	Test_Pmove (&reference);
 	reference.cmd.angles[1] = 2048;
@@ -684,34 +728,16 @@ static void test_run_abandoned (void)
 	for (i = 0; i < 1000; i++)
 	{
 		pm = reference;
-		world_escape = true;
-		if (!setjmp (world_jump))
-		{
-			pmstep_t	step;
-			char		why[256];
-
-			memset (&step, 0, sizeof(step));
-			Movecode_Run (m, &pm, &step, why, sizeof(why));
-			TEST_CHECK_ (false, "the step returned");
-			break;
-		}
+		Test_Abandon (m, &pm);
 	}
 	Test_Pmove (&pm);
 	pm.cmd.angles[1] = 2048;
 	pm.cmd.forwardmove = sizeof(kpm_trace_t);
 	if (Test_Run (m, &pm))
-		TEST_CHECK (!memcmp (&pm, &reference, sizeof(pm)));
+		TEST_CHECK (Test_SameStep (&pm, &reference));
 
 	// and an instance left in a step closes
-	world_escape = true;
-	if (!setjmp (world_jump))
-	{
-		pmstep_t	step;
-		char		why[256];
-
-		memset (&step, 0, sizeof(step));
-		Movecode_Run (m, &pm, &step, why, sizeof(why));
-	}
+	Test_Abandon (m, &pm);
 	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
