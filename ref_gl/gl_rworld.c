@@ -651,7 +651,7 @@ void RW_Build (model_t *m)
 	}
 	GLB_CreateStatic (&rw_vbo, GLC_ARRAY_BUFFER, buf, total * 28);
 	free (buf);
-	if (!GLB_CreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total, nsurf)))
+	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total, nsurf)))
 		Mod_NoMemory ();
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();

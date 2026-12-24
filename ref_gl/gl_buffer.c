@@ -89,7 +89,7 @@ void GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size)
 	Reg_Add (b, 0);
 }
 
-qboolean GLB_CreateStream (glbuf_t *b, GLenum target, int size)
+qboolean GLB_TryCreateStream (glbuf_t *b, GLenum target, int size)
 {
 	memset (b, 0, sizeof (*b));
 	if (!glcaps.entry_points)
@@ -105,6 +105,12 @@ qboolean GLB_CreateStream (glbuf_t *b, GLenum target, int size)
 	qglBufferData (target, size, NULL, GLC_STREAM_DRAW);
 	Reg_Add (b, 1);
 	return true;
+}
+
+void GLB_CreateStream (glbuf_t *b, GLenum target, int size)
+{
+	if (!GLB_TryCreateStream (b, target, size))
+		ri.Sys_Error (ERR_FATAL, "GLB_CreateStream: out of memory (%u bytes)", (unsigned)size);
 }
 
 void GLB_StreamCommit (glbuf_t *b)
