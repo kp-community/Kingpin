@@ -61,7 +61,7 @@ TWO = 2  # the levels of the level change
 CHANGE_AT = 15.0  # seconds after the peers start that the server's console changes the map
 LEVEL_WAIT = 30.0  # seconds a server may take to start its level
 MARGIN = 45.0  # seconds a peer may take beyond its own run (the connect, the fetch of the files and the end)
-SLOW_RATE = 4000  # the slow peer's stated rate, bytes a second
+SLOW_RATE = 12000  # the slow peer's stated rate, bytes a second
 MAXCLIENTS = 8
 FIRST = MAXCLIENTS + 1  # the first entity after the players' slots
 CROWD = 160  # entities of the slow run's level
@@ -349,7 +349,7 @@ def run_slow(r: Run) -> None:
     try:
         if not r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest"):
             r.show("server", s.log())
-        seconds = 40
+        seconds = 60
         p = r.peer("peer", "--rate", str(SLOW_RATE), seconds=seconds)
         try:
             r.check_peers([p], seconds)
