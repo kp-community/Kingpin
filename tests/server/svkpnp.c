@@ -51,7 +51,8 @@ See the GNU General Public License for more details.
  *   file altered path=, file damaged path=
  *   ready held serial=                                    READY with a fetch not over: entered when the last one ends
  *
- * The options view=N (it states max_entities N, up to the greatest a client can state), idle (it sends no command),
+ * The options view=N (it states max_entities N, up to the greatest a client can state), rate=N (it states a rate of N
+ * bytes a second, up to the greatest 4.5 allows, in place of the default 25000), idle (it sends no command),
  * garble (the first INPUT it sends carries a count of commands the protocol does not allow), signon (the console
  * command "say signon" is the fourteen sign-on and download commands of protocol 32 and a chat line in its place,
  * three of them with a byte 0xFF), late=MS (it says
@@ -107,6 +108,7 @@ See the GNU General Public License for more details.
 typedef struct
 {
 	uint32_t	view;			// max_entities it states (0: the default)
+	uint32_t	rate;			// the rate it states, bytes a second (0: the default)
 	int			late;			// milliseconds after the server's answer before it says anything (0: at once)
 	qboolean	garble;
 	qboolean	signon;			// SK_SIGNON_MARK sends the sign-on and download commands of protocol 32
@@ -370,6 +372,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->idle = true;
 	else if (!strncmp (option, "view=", 5) && Count (option + 5, KPNP_CLIENT_LIMIT_MAX, &v))
 		o->view = (uint32_t)v;
+	else if (!strncmp (option, "rate=", 5) && Count (option + 5, UINT32_MAX, &v))
+		o->rate = (uint32_t)v;
 	else if (!strncmp (option, "late=", 5) && Count (option + 5, INT_MAX / 2 - 1, &v))
 		o->late = (int)v;
 	else if (FileOption (o, option))
@@ -403,7 +407,7 @@ static qboolean Create (int number)
 	memset (&limits, 0, sizeof(limits));
 	limits.size = sizeof(limits);
 	limits.mtu = 1200;
-	limits.rate = kpnp_rate_of (k->opt.lab ? SK_LAB_RATE : 25000);
+	limits.rate = kpnp_rate_of (k->opt.lab ? SK_LAB_RATE : k->opt.rate ? k->opt.rate : 25000);
 	limits.window = 65536;
 	limits.max_message = 65536;
 	limits.max_table_bytes = 4194304;

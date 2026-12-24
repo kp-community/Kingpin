@@ -64,7 +64,8 @@ SCENE, MIXED_SCENE = "twin_walk", "twin_mixed"  # the walk's case scene name; th
 # the fight's: the names libkpnp's lab files give the scene at each set of limits (the join pairs by them)
 FIGHT_SCENES = {"engine": "fight-engine", "lab": "fight"}
 FIGHT_MIXED_SCENE = "twin_fight_mixed"
-LIMITS_RATE = {"engine": 25000, "lab": 1000000}  # the rate a client states, bytes a second
+LIMITS_RATE = {"engine": 40000, "lab": 1000000}  # the rate a KPNP client states, bytes a second (the engine's: its rate
+# at its default); a protocol 32 client asks for svscenes.RATE, as the engine does
 FIGHT_MOVERS, FIGHT_POOL = 200, 6  # the movers, and the projectile entities each client uses in turn
 FIGHT_SHOT_MS, FIGHT_SHOT_LIFE = 500, 10  # a client's shots apart (at least), and a projectile's life, server frames
 FIGHT_LEG_MSEC = 600  # a client walks out and back in legs of this length
@@ -348,7 +349,8 @@ def client_options(a: argparse.Namespace, *, kpnp: bool, s: svscenes.Scenario) -
     """a scripted client's options: for KPNP, the limits it states and whether it counts step-backs"""
     if not kpnp:
         return ()
-    return ("kpnp", *(("lab",) if a.limits == "lab" else ()), *((f"stepbacks={s.maxclients}",) if a.stepbacks else ()))
+    limits = ("lab",) if a.limits == "lab" else (f"rate={LIMITS_RATE[a.limits]}",)
+    return ("kpnp", *limits, *((f"stepbacks={s.maxclients}",) if a.stepbacks else ()))
 
 
 def fight_walk(c: svscenes.Client, kind: int, until: int) -> None:
@@ -379,13 +381,11 @@ def fight_script(clients: int, kpnp: frozenset[int], seed: int, a: argparse.Name
     s.set("sv_kpnp", "1" if kpnp else "0")
     joins = join_times(rng, clients)
     kinds = [rng.randrange(4) for _ in range(clients)]
-    rate = LIMITS_RATE[a.limits]
     for i in range(clients):
         c = s.client(
             joins[i],
             joins[-1] + PLAY_MSEC + LEAVE_STEP * i,
             options=client_options(a, kpnp=i + 1 in kpnp, s=s),
-            rate=rate,
         )
         fight_walk(c, kinds[i], PLAY_MSEC)
     s.end = -(-(joins[-1] + PLAY_MSEC + LEAVE_STEP * clients + 1500) // 1000) * 1000
@@ -436,7 +436,7 @@ def play_run(a: argparse.Namespace, clients: int, kpnp: frozenset[int], folder: 
         (folder / file).write_text(text, newline="\n")
     run = Run(clients, kpnp, max(c.join for c in s.clients) + STEADY_AFTER, min(c.leave for c in s.clients))
     run.events = events_by_frame(s)
-    run.rate = LIMITS_RATE[a.limits] if a.scene == "fight" else svscenes.RATE
+    run.rate = LIMITS_RATE[a.limits] if a.scene == "fight" and kpnp else svscenes.RATE
     run.present_ms = [c.leave - c.join for c in s.clients]
     run.stepbacks = a.stepbacks
     code, run.seconds = svplay.play_scenario(
@@ -837,8 +837,9 @@ def cmake_value(cache: str, key: str) -> str:
 
 
 def machine() -> dict[str, object]:
-    """the machine as the platform tells: os, cpu and ram where /proc has them, and the logical processors"""
-    m: dict[str, object] = {"os": platform.platform()}
+    """the machine as the platform tells: os (as libkpnp's lab writes it, so that its join sees one machine), cpu and
+    ram where /proc has them, and the logical processors"""
+    m: dict[str, object] = {"os": f"{platform.system()} {platform.release()} {platform.version()}"}
     if os.cpu_count():
         m["threads"] = os.cpu_count()
     try:

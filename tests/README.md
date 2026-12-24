@@ -772,12 +772,13 @@ expect 1 spawned at 1500
   `\x7Fp fps R`, it asks with its next datagram for N updates a second, or for R with `fps` or an N above R, by the
   string command `\x7fp upd N`, as the engine's client does) and `kpnp` (it asks for KPNP, KP-RFC 0003, with its connect
   word, through libkpnp's client; refused by a host built without libkpnp, see below). With `kpnp`, also: `view=N` (it
-  states that it holds N entities, up to 4294967295), `idle` (it sends no command), `garble` (the first INPUT it sends
-  carries a count of commands the protocol does not allow), `signon` (its input file's `say signon` sends protocol 32's
-  twelve sign-on and download commands, two forms of `begin` with a byte 0xFF and a chat line with one, which no input
-  file can hold), `late=MS` (it sends nothing until MS milliseconds after the server's answer, so it is accepted but has
-  not said hello; the library ends such a connection after five seconds) and `word=TEXT` (its connect request carries
-  TEXT as its connect word, which libkpnp's client would not write).
+  states that it holds N entities, up to 4294967295), `rate=N` (it states a rate of N bytes a second, up to 4294967295,
+  in place of 25000), `idle` (it sends no command), `garble` (the first INPUT it sends carries a count of commands the
+  protocol does not allow), `signon` (its input file's `say signon` sends protocol 32's twelve sign-on and download
+  commands, two forms of `begin` with a byte 0xFF and a chat line with one, which no input file can hold), `late=MS` (it
+  sends nothing until MS milliseconds after the server's answer, so it is accepted but has not said hello; the library
+  ends such a connection after five seconds) and `word=TEXT` (its connect request carries TEXT as its connect word,
+  which libkpnp's client would not write).
   With `kpnp`, a level's file list (KP-RFC 0003 section 12): `files` (each manifest entry and its answer are lines of the
   log), `fetch=TEXT` and `skip=TEXT` (an entry whose path holds TEXT, `*` for every one, is fetched or skipped; any
   other is held; fetched content is kept in memory for the process, so a later connection resumes or holds it),
@@ -986,8 +987,9 @@ visible entities or events per snapshot of their own yet.
 
 `svtwin.py` takes `--scene walk|fight` (walk, the default, is the script above; fight puts every client and 200 movers in one
 room, each client shooting every 500 ms: a temporary entity, a sound and a projectile that glides for a second),
-`--limits lab|engine` (engine: every client states the engine's limits, a rate of 25000, an MTU of 1200 and 32 parts; lab:
-libkpnp's lab scene's) and `--stepbacks`, off by default and left off in a timed run, which has each scripted KPNP client
+`--limits lab|engine` (engine: every KPNP client states the engine's limits, a rate of 40000 as the engine's client does
+while `rate` is at its default, an MTU of 1200 and 32 parts, and every protocol 32 client asks for 25000; lab: libkpnp's lab
+scene's) and `--stepbacks`, off by default and left off in a timed run, which has each scripted KPNP client
 count the step-backs and gaps it sees: an entity a snapshot shows at its base's row (the whole row) while the snapshot
 before showed another row, and one the previous snapshot showed that is absent now and shown again later. This count also
 takes in an entity that was held back and catches up to a newer base, so it can only be higher than the engine's own
