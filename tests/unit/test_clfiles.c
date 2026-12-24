@@ -55,6 +55,7 @@ See the GNU General Public License for more details.
 //                                                        printed; DONE fails only a needed entry
 //   commit        a file of that name appeared           not kept, the partial file removed        commit_refused
 //                 other bytes on disk                    not kept; a needed one fails the level    commit_refused
+//                 a file there the search does not see   not kept: the rename never replaces it    commit_blind
 //   failed        a FAILED                               partial file dropped, the line printed    failed_drops
 //   level         a new LEVEL                            answers and fetches end                   level_ends
 //   differs       the map the level needs                named for redownload, the line printed    file_differs
@@ -103,6 +104,7 @@ static int			num_made;				// the files the unit wrote or renamed to
 static qboolean		outside;				// the unit wrote outside the game folder
 static qboolean		part_read_only;			// a partial file opened to append cannot be written
 static qboolean		part_unreadable;		// a partial file cannot be read
+static qboolean		search_blind;			// the search does not see the game folder (a link, a file it cannot open)
 
 const char *const	fs_original_types[2] = { ".mdx", ".md2" };
 
@@ -149,9 +151,17 @@ FILE *FS_fopen (const char *path, const char *mode)
 	return fopen (path, IsPart (path) && mode[0] == 'a' && part_read_only ? "rb" : mode);
 }
 
+// as the engine's: never replaces a file
 int FS_rename (const char *from, const char *to)
 {
+	FILE	*f = fopen (to, "rb");
+
 	Made (to);
+	if (f)
+	{
+		fclose (f);
+		return -1;
+	}
 	return rename (from, to);
 }
 
@@ -223,7 +233,7 @@ static qboolean Found (const char *name, int *length, int *id)
 			return true;
 		}
 	snprintf (path, sizeof(path), "%s/%s", game, name);
-	return DiskContent (path, length, id);
+	return !search_blind && DiskContent (path, length, id);
 }
 
 static void Install (const char *name, int length, int id)
@@ -345,7 +355,7 @@ static void Start (const char *name)
 		remove (path);
 	}
 	num_installed = num_made = 0;
-	outside = part_read_only = part_unreadable = false;
+	outside = part_read_only = part_unreadable = search_blind = false;
 	cl_redl_map[0] = 0;
 	memset (&cls, 0, sizeof(cls));
 	Cvar_Get ("r_gltf", "1", 0)->value = 1;
@@ -673,6 +683,35 @@ static void test_commit_refused (void)
 	TEST_CHECK (strstr (fake_log, "Download of maps/a.bsp failed: its bytes on disk are not the server's") != NULL);
 }
 
+// a file of the entry's name in the game folder that the search does not see: the player's bytes stay
+static void test_commit_blind (void)
+{
+	cl_fileentry_t	e;
+	byte			buf[4];
+	char			path[MAX_OSPATH * 2];
+	FILE			*f;
+	int				from, i;
+
+	Start ("commit_blind");
+	search_blind = true;
+	e = Entry ("sound/b.wav", 4, 1);
+	TEST_CHECK (CL_FileWant (&e, 6, &from) == CLF_FETCH);
+	for (i = 0; i < 4; i++)
+		buf[i] = Content (1, i);
+	TEST_CHECK (CL_FileData (e.entry, 0, buf, 4));
+	snprintf (path, sizeof(path), "%s/sound/b.wav", game);
+	f = fopen (path, "wb");
+	TEST_ASSERT (f != NULL);
+	for (i = 0; i < 9; i++)
+		fputc (Content (7, i), f);
+	fclose (f);
+	TEST_CHECK (CL_FileDone (e.entry));					// not needed: the level goes on
+	search_blind = false;
+	TEST_CHECK (OnDisk ("sound/b.wav") == 7 && PartLength ("sound/b.wav") == -1);
+	TEST_CHECK (strstr (fake_log, "Download of sound/b.wav failed: it could not be written") != NULL);
+	TEST_MSG ("%s", fake_log);
+}
+
 static void test_failed_drops (void)
 {
 	cl_fileentry_t	e;
@@ -805,6 +844,7 @@ TEST_LIST = {
 	{ "data_offset", test_data_offset },
 	{ "data_write_fails", test_data_write_fails },
 	{ "commit_refused", test_commit_refused },
+	{ "commit_blind", test_commit_blind },
 	{ "failed_drops", test_failed_drops },
 	{ "level_ends", test_level_ends },
 	{ "file_differs", test_file_differs },

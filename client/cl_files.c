@@ -246,9 +246,9 @@ static void CLF_Bad (clf_entry_t *f, qboolean drop)
 
 /*
 The partial file of path takes its name when its length and SHA-256 on disk are these, the search finds no file of that
-name (one in a pak or in the base folder counts: a download never writes over a file), and a new model format is still
-wanted (the list may have named its original after it); otherwise it is removed. NULL when it took its name, else why
-not.
+name (one in a pak or in the base folder counts), a new model format is still wanted (the list may have named its
+original after it), and no file of that name is in the game folder (FS_rename never replaces one); otherwise it is
+removed. NULL when it took its name, else why not.
 */
 static const char *CLF_Commit (const char *path, int length, const fs_hash_t *hash)
 {

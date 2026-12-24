@@ -157,7 +157,7 @@ int FS_rename (const char *from, const char *to)
 {
 	char	name1[MAX_OSPATH * 2], name2[MAX_OSPATH * 2];
 
-	return rename (FS_DiskPath (name1, from), FS_DiskPath (name2, to));
+	return Sys_Rename (FS_DiskPath (name1, from), FS_DiskPath (name2, to));
 }
 
 int FS_remove (const char *path)

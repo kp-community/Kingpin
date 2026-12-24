@@ -859,7 +859,8 @@ FS_fopen, FS_rename and FS_remove take paths the engine names in the file system
 FS_Gamedir gives, a log). A '\' in the path is a '/', and below the folders the game directories are in (basedir,
 cddir, the home folder) and in a relative path, names are matched without regard to case, as Windows matches them.
 FS_fopen opens a path to read as given and, when that fails, with the names on disk (FS_CasePath) if they differ;
-other modes, FS_rename and FS_remove use the names on disk.
+other modes, FS_rename and FS_remove use the names on disk. FS_rename never replaces a file: it fails when a file of
+the new name exists, on every system (Sys_Rename).
 FS_CasePath changes path in place to the names on disk, as far as they exist, and says whether the whole path exists.
 On Windows only a basedir or cddir at its start takes that cvar's spelling, and it returns true.
 */
@@ -1049,6 +1050,7 @@ void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception 
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
+int		Sys_Rename (const char *from, const char *to);	// renames a file, as rename does, but fails when to exists (0: renamed)
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_RandomBytes (void *buffer, size_t size);	// fills buffer from the system's random source
 void	Sys_AllowTaskSwitch (void);	// Com_Error calls it: the player can switch away from the game again (Windows: Alt+Tab, even with win_allowalttab 0)

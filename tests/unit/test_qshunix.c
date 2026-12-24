@@ -25,6 +25,8 @@ See the GNU General Public License for more details.
 //                     the first call keeps 16 bits   the clock's low 16 bits, below 65536    ms_first_value
 //   Sys_Mkdir         a new folder; one that exists  no error either time                    mkdir_new_and_existing
 //   Sys_FileExists    a file; a folder; missing      true; true; false                       file_exists
+//   Sys_Rename        to a free name                 renamed, from gone                      rename_never_replaces
+//                     to a file that exists          fails, both files as they were          rename_never_replaces
 //   Sys_CasePath      the names on disk              "maps/some_map.bsp": "Maps/Some_Map.bsp" case_path_finds_names
 //                     a missing file; missing folder false, the existing parts corrected     case_path_missing
 //                     the first keep characters      kept as given                           case_path_keep
@@ -187,6 +189,48 @@ static void test_file_exists (void)
 	remove_tree ();
 }
 
+// path's first byte, or -1 when it cannot be read
+static int first_byte (const char *path)
+{
+	FILE	*f = fopen (path, "rb");
+	int		c;
+
+	if (!f)
+		return -1;
+	c = fgetc (f);
+	fclose (f);
+	return c;
+}
+
+static void write_byte (const char *path, int c)
+{
+	FILE	*f = fopen (path, "wb");
+
+	TEST_CHECK (f != NULL);
+	if (!f)
+		return;
+	fputc (c, f);
+	fclose (f);
+}
+
+static void test_rename_never_replaces (void)
+{
+	char	from[PATH_MAX + 32], to[PATH_MAX + 32], free_name[PATH_MAX + 32];
+
+	make_tree ();
+	snprintf (from, sizeof(from), "%s/Maps/new.tmp", tmp);
+	snprintf (to, sizeof(to), "%s/Maps/Some_Map.bsp", tmp);
+	snprintf (free_name, sizeof(free_name), "%s/Maps/other.bsp", tmp);
+	write_byte (from, 'n');
+	write_byte (to, 'o');
+	TEST_CHECK (Sys_Rename (from, to) != 0);
+	TEST_CHECK (first_byte (to) == 'o' && first_byte (from) == 'n');
+	TEST_CHECK (Sys_Rename (from, free_name) == 0);
+	TEST_CHECK (first_byte (free_name) == 'n' && !Sys_FileExists (from));
+	unlink (free_name);
+	remove_tree ();
+}
+
 static void test_case_path_finds_names (void)
 {
 	char	path[PATH_MAX + 32], want[PATH_MAX + 32];
@@ -291,6 +335,7 @@ TEST_LIST = {
 	{ "ms_first_value", test_ms_first_value },
 	{ "mkdir_new_and_existing", test_mkdir_new_and_existing },
 	{ "file_exists", test_file_exists },
+	{ "rename_never_replaces", test_rename_never_replaces },
 	{ "case_path_finds_names", test_case_path_finds_names },
 	{ "case_path_missing", test_case_path_missing },
 	{ "case_path_keep", test_case_path_keep },

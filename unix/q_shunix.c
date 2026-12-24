@@ -70,6 +70,15 @@ qboolean Sys_FileExists (const char *path)
 	return access (path, F_OK) == 0;
 }
 
+// a second name made first, so that a file already at to is never replaced, as on Windows
+int Sys_Rename (const char *from, const char *to)
+{
+	if (link (from, to))
+		return -1;
+	unlink (from);
+	return 0;
+}
+
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return ftruncate (fileno (f), (off_t)length);

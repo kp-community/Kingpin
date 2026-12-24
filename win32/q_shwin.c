@@ -92,6 +92,12 @@ qboolean Sys_FileExists (const char *path)
 	return _access (path, 0) == 0;
 }
 
+// rename here never replaces a file
+int Sys_Rename (const char *from, const char *to)
+{
+	return rename (from, to);
+}
+
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return _chsize (_fileno (f), length);

@@ -23,6 +23,9 @@ See the GNU General Public License for more details.
 //                     curtime is the last result     the global and the return value         ms_curtime
 //                     the first call keeps 16 bits   the clock's low 16 bits, below 65536    ms_first_value
 //   Sys_Mkdir         a new folder; one that exists  no error either time                    mkdir_new_and_existing
+//   Sys_FileExists    a file; missing                true; false                             rename_never_replaces
+//   Sys_Rename        to a free name                 renamed, from gone                      rename_never_replaces
+//                     to a file that exists          fails, both files as they were          rename_never_replaces
 //   Sys_CasePath      Windows matches case itself    true, the path as it was                case_path_unchanged
 //   Sys_HomeDir       no home folder                 ""                                      home_dir_empty
 //   Hunk_Alloc        a first block of size 0        the base, no error                      hunk_empty_first_block
@@ -44,7 +47,7 @@ See the GNU General Public License for more details.
 
 #include "acutest.h"
 #include "../../game/q_shared.h"
-#include "../../qcommon/q_shsys.h"
+#include "../../qcommon/qcommon.h"
 
 static jmp_buf	error_jump;
 static int		error_armed;
@@ -131,6 +134,51 @@ static void test_mkdir_new_and_existing (void)
 	Sys_Mkdir (path);
 	TEST_CHECK (_access (path, 0) == 0);
 	_rmdir (path);
+}
+
+// path's first byte, or -1 when it cannot be read
+static int first_byte (const char *path)
+{
+	FILE	*f = fopen (path, "rb");
+	int		c;
+
+	if (!f)
+		return -1;
+	c = fgetc (f);
+	fclose (f);
+	return c;
+}
+
+static void write_byte (const char *path, int c)
+{
+	FILE	*f = fopen (path, "wb");
+
+	TEST_CHECK (f != NULL);
+	if (!f)
+		return;
+	fputc (c, f);
+	fclose (f);
+}
+
+static void test_rename_never_replaces (void)
+{
+	char	dir[260], from[300], to[300], free_name[300];
+
+	snprintf (dir, sizeof(dir), "%s/kp_unit_qshwin_rn_%d", getenv ("TEMP") ? getenv ("TEMP") : ".",
+		(int)GetCurrentProcessId ());
+	Sys_Mkdir (dir);
+	snprintf (from, sizeof(from), "%s/new.tmp", dir);
+	snprintf (to, sizeof(to), "%s/map.bsp", dir);
+	snprintf (free_name, sizeof(free_name), "%s/other.bsp", dir);
+	write_byte (from, 'n');
+	write_byte (to, 'o');
+	TEST_CHECK (Sys_Rename (from, to) != 0);
+	TEST_CHECK (first_byte (to) == 'o' && first_byte (from) == 'n');
+	TEST_CHECK (Sys_Rename (from, free_name) == 0);
+	TEST_CHECK (first_byte (free_name) == 'n' && !Sys_FileExists (from));
+	remove (to);
+	remove (free_name);
+	_rmdir (dir);
 }
 
 static void test_case_path_unchanged (void)
@@ -256,6 +304,7 @@ TEST_LIST = {
 	{ "ms_curtime", test_ms_curtime },
 	{ "ms_first_value", test_ms_first_value },
 	{ "mkdir_new_and_existing", test_mkdir_new_and_existing },
+	{ "rename_never_replaces", test_rename_never_replaces },
 	{ "case_path_unchanged", test_case_path_unchanged },
 	{ "home_dir_empty", test_home_dir_empty },
 	{ "hunk_empty_first_block", test_hunk_empty_first_block },
