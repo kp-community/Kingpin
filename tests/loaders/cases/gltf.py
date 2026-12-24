@@ -1044,7 +1044,7 @@ def check_cases() -> Iterator[Case]:  # noqa: C901, PLR0915
         want: Expect = built(nummaterials="1", meshes="0:0:3:1") if msg is None else Refuse(msg)
         return case(
             f"gltf.image.{label}",
-            "GLTF-C47" if "path" in label or label == "file_missing" else "GLTF-C46",
+            "GLTF-C47" if "path" in label else "GLTF-C46",
             label.replace("_", " "),
             g,
             want,
@@ -1066,7 +1066,7 @@ def check_cases() -> Iterator[Case]:  # noqa: C901, PLR0915
         Refuse(r"material '\?': the base colour texture has no PNG or JPEG image source"),
     )
     yield image_case("data_other_media", {"uri": "data:image/webp;base64,AAAA"}, r"only PNG and JPEG are supported")
-    yield image_case("file_missing", {"uri": "nothere.png"}, r"nothere\.png not found")
+    yield from missing_image_cases()
     yield image_case("no_source", {}, r"glTF|has no data")
     yield image_case("bufferview_no_mime", {"bufferView": 0}, r"only PNG and JPEG are supported|has no data")
     yield image_case(
@@ -1085,6 +1085,75 @@ def check_cases() -> Iterator[Case]:  # noqa: C901, PLR0915
         "COLOR_0 is not drawn: one line",
         g,
         Ok({**STATIC, "diag": "re:^3:COLOR_0 \\(vertex colours\\) on 1 primitive"}),
+    )
+
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + bytes(16)
+IMAGE_SLOTS = (  # (the slot's name in the messages, where its textureInfo goes in the material)
+    ("base colour", ("pbrMetallicRoughness", "baseColorTexture")),
+    ("metallic-roughness", ("pbrMetallicRoughness", "metallicRoughnessTexture")),
+    ("emissive", ("emissiveTexture",)),
+    ("normal", ("normalTexture",)),
+    ("occlusion", ("occlusionTexture",)),
+)
+
+
+def image_in_slot(slot: int, image: dict[str, Any]) -> Glb:
+    """the triangle with a material whose texture in one slot is this image"""
+    g = tri()
+    g.doc["images"] = [image]
+    g.doc["textures"] = [{"source": 0}]
+    node: dict[str, Any] = {}
+    where = IMAGE_SLOTS[slot][1]
+    target = node
+    for key in where[:-1]:
+        target = target.setdefault(key, {})
+    target[where[-1]] = {"index": 0}
+    g.doc["materials"] = [node]
+    g.doc["meshes"][0]["primitives"][0]["material"] = 0
+    return g
+
+
+def missing_image_cases() -> Iterator[Case]:
+    """a texture whose image file is not there is drawn as if the material named no texture in that slot"""
+    for slot, (label, _) in enumerate(IMAGE_SLOTS):
+        said = (
+            r"re:^3:image 'img' \("
+            + label
+            + r" of material '\?'\): models/gen/nothere\.png not found \(drawn without it\)$"
+        )
+        yield case(
+            f"gltf.image.file_missing_{label.replace(' ', '_').replace('-', '_')}",
+            "GLTF-S40",
+            f"the {label} image file is not there: the slot has no image, one line",
+            image_in_slot(slot, {"uri": "nothere.png", "name": "img"}),
+            built(nummaterials="1", meshes="0:0:3:1", imgfiles="-,-,-,-,-", diag=said),
+        )
+    found = ",".join("models/gen/found.png" if t == 0 else "-" for t in range(5))
+    yield case(
+        "gltf.image.file_found",
+        "GLTF-S40",
+        "an image file that is there is read from its place",
+        image_in_slot(0, {"uri": "found.png", "name": "img"}),
+        built(nummaterials="1", meshes="0:0:3:1", imgfiles=found, diag="-"),
+        files={"models/gen/found.png": PNG_BYTES},
+    )
+    yield case(
+        "gltf.image.file_found_unsupported",
+        "GLTF-S40",
+        "an image file that is there but is not PNG or JPEG is still refused",
+        image_in_slot(0, {"uri": "found.webp", "name": "img"}),
+        Refuse(r"image 'img' \(base colour of material '\?'\) is of an unknown type: only PNG and JPEG are supported"),
+        files={"models/gen/found.webp": PNG_BYTES},
+    )
+    g = image_in_slot(0, {"uri": "nothere.png", "name": "img"})
+    g.doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = [0.25, 0.5, 0.75, 1]
+    yield case(
+        "gltf.image.file_missing_keeps_factor",
+        "GLTF-S40",
+        "a missing base colour image leaves the material's base colour factor",
+        g,
+        built(nummaterials="1", mats="re:^%:0:0:0:1:0.25,0.5,0.75,1", imgfiles="-,-,-,-,-"),
     )
 
 
@@ -2170,6 +2239,13 @@ def fallback_cases() -> Iterator[Case]:
         return case(name, part, doc, g, want, loader="gltforigin", **kw)
 
     yield origin_case("gltf.origin.static", "GLTF-S36", "a static file gives one frame", tri(), Ok({"frames": "1"}))
+    yield origin_case(
+        "gltf.origin.image_missing",
+        "GLTF-S40",
+        "a glTF-only model whose base colour image file is not there still gets its original",
+        image_in_slot(0, {"uri": "nothere.png", "name": "img"}),
+        Ok({"frames": "1"}),
+    )
     yield origin_case(
         "gltf.origin.targets",
         "GLTF-S36",

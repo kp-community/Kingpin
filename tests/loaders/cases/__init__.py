@@ -362,6 +362,7 @@ DECLARED_PARTS = (
     "GLTF-S36",
     "GLTF-S37",
     "GLTF-S38",
+    "GLTF-S40",
     "PAK-01",
     "PAK-02",
     "PAK-03",
