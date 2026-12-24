@@ -64,6 +64,9 @@ CAUSES = (
 )
 SIGNATURE = bytes.fromhex("4b504e500d0a1a0a")
 LIMIT = 10  # differences shown
+TIED = "tied"  # the name the tied-file test records under
+TIED_WAIT = 180  # seconds a program of the tied-file test may take
+TWO_MINUTES = 120  # the demo seconds going back is measured for
 SHOWN = 4  # the host_demo lines the wheel run asks for
 HALF = (0.4, 0.6)  # the ticks of a play at speed 2, against one at speed 1
 
@@ -249,7 +252,10 @@ def damaged(data: bytes) -> dict[str, bytes]:
     """copies of a recording, each damaged in one way"""
     rec = records(data)
     third = rec[len(rec) // 3]
-    flip = lambda i: data[:i] + bytes([data[i] ^ 0x5A]) + data[i + 1 :]  # noqa: E731
+
+    def flip(i: int) -> bytes:
+        return data[:i] + bytes([data[i] ^ 0x5A]) + data[i + 1 :]
+
     swapped = data[: rec[0][0]] + data[rec[1][0] : rec[1][2]] + data[rec[0][0] : rec[0][2]] + data[rec[1][2] :]
     return {
         "cut_third": data[: len(data) // 3],
@@ -436,6 +442,89 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     return ok
 
 
+# ---- a tied file ----
+
+
+def check_tied(a: argparse.Namespace, out: Path) -> bool:
+    """a recording made against the engine's dedicated server on the content kpnpdl.py serves, whose map the client
+    fetched into its store and does not have installed: played with the store as it is, the demo shows its level
+    and ends; played with the store emptied, it ends with the map's "not installed" line (no error)"""
+    import kpnpcontent  # noqa: PLC0415
+    import kpnpdl  # noqa: PLC0415
+
+    folder = out / "tied"
+    folder.mkdir(parents=True)
+    ns = argparse.Namespace(
+        kingpin=a.kingpin, renderer=a.renderer, sdl=None, game_library=a.game_library, game=None, out=str(folder)
+    )
+    with tempfile.TemporaryDirectory(prefix="kpnpdemo-tied-", ignore_cleanup_errors=True) as t:
+        setup = kpnpdl.generated_setup(ns, Path(t))
+        mode = kpnpdl.Generated(setup)
+        server = mode.server("server", (), kpnpcontent.SCENE)
+        try:
+            if not mode.manifest_ready(server):
+                return fail("tied", "the server logged no kpnp.manifest")
+            root = mode.client_root("client")
+            play_script = f"demomap {TIED}.kpnp\nw5\n{NEXT_QUIT}\nw1000\n"
+            record = setup.start(
+                "record",
+                root,
+                kpnpdl.KPNP,
+                kpnpdl.connect() + "w1000\n" * 2 + f"record {TIED}\n" + "w100\n" * 3 + "stop\nw20\nquit\n",
+                [],
+            )
+            ended = record.wait_for(lambda: record.proc.poll() is not None, TIED_WAIT)
+            setup.stop(record)
+            made = [kpnpdl.fields(x) for x in record.events("demo.record")]
+            if not ended or not made or not kpnpdl.entered(record) or int(made[0]["bytes"]) < len(SIGNATURE):
+                return fail(
+                    "tied",
+                    f"the recording client: ended {ended}, recorded {made}, in the level {kpnpdl.entered(record)}",
+                )
+            results = {}
+            for name, empty in (("kept", False), ("emptied", True)):
+                if empty:
+                    shutil.rmtree(record.store())
+                c = setup.start(name, root, kpnpdl.KPNP, play_script, [])
+                ended = c.wait_for(lambda c=c: c.proc.poll() is not None, TIED_WAIT)  # type: ignore[misc]
+                setup.stop(c)
+                results[name] = (
+                    ended and c.proc.returncode == 0,
+                    [kpnpdl.fields(x) for x in c.events("demo.play")],
+                    (folder / f"{name}.stdout.txt").read_text(errors="replace"),
+                )
+        finally:
+            setup.stop(server)
+    kept, emptied = results["kept"], results["emptied"]
+    problems = []
+    if not kept[0] or [k.get("cause") for k in kept[1]] != ["end"] or int(kept[1][0]["snapshots"]) < MIN_FRAMES:
+        problems.append(f"with the store as it was: {kept[:2]}")
+    if not emptied[0] or [k.get("cause") for k in emptied[1]] != ["state"] or "is not installed" not in emptied[2]:
+        problems.append(f"with the store emptied: {emptied[:2]}")
+    if "ERROR" in kept[2] or "ERROR" in emptied[2]:
+        problems.append("a play printed an error")
+    if problems:
+        return fail("tied", "; ".join(problems))
+    print("tied: ok: the recording's map is in the store: played; with the store emptied: the map is not installed")
+    return True
+
+
+def report_rate(a: argparse.Namespace, rec: Recording, out: Path) -> None:
+    """what going back would cost, as a figure, not a check: the recording played with `timedemo 1` (every snapshot at
+    once, nothing drawn but the null renderer's calls) takes this many real seconds for the demo's seconds; going back
+    plays the demo again from its start up to the point it goes back to"""
+    folder = out / rec.name / "timedemo"
+    if played(a, folder, rec.data, settings=("timedemo 1",)):
+        return
+    found = [k for ev, k in twinstats.read_events(folder) if ev == "demo.play"]
+    if found:
+        demo, real = float(found[0]["seconds"]), float(found[0]["real_seconds"])
+        print(
+            f"{rec.name}: timedemo 1 plays {demo:.1f} s of demo in {real:.2f} s, "
+            f"{real / demo * TWO_MINUTES:.1f} s for two minutes"
+        )
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     for name in ("kphost", "kingpin", "renderer", "game-library", "game", "out"):
@@ -456,10 +545,13 @@ def main() -> int:
             continue
         recordings[name] = rec
         ok = check_scene(a, rec, out) and ok
+    if "kpnp_crowd" in recordings:
+        report_rate(a, recordings["kpnp_crowd"], out)
     hud = recordings.get("kpnp_hud")
     if hud:
         for check in (check_damaged, check_chain, check_refused, check_speed):
             ok = check(a, hud, out) and ok
+    ok = check_tied(a, out) and ok
     return 0 if ok else 1
 
 
