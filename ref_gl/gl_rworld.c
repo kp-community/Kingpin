@@ -34,6 +34,8 @@ See the GNU General Public License for more details.
  *    everything when the capability check fails or gl_dynamic / gl_lightmap / saturate / mono lightmaps are set.
  */
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
+#include <limits.h>
+
 #include "gl_local.h"
 #include "gl_glstate.h"
 #include "gl_core.h"
