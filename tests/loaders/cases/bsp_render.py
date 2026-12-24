@@ -15,11 +15,13 @@ vertexes, edges, surfedges, lighting, planes, texinfo, faces (edges, plane, exte
 faces, visibility, leafs, nodes and models, each at the boundaries of its values. The collision loader is not run on
 these maps (tests/README.md, "The loader tests")."""
 
+import dataclasses
 import math
 import struct
 from collections.abc import Callable, Iterator, Mapping
 
 from gen import bsp as gen_bsp
+from gen import formats as gen_formats
 from loaders.cases import Case, Drop, Ok
 from loaders.cases.bsp_header import base
 from loaders.formats import bsp
@@ -647,6 +649,15 @@ def extent_exempt_cases() -> Iterator[Case]:
         bsp.add_quad(b, 3, 3, texinfo=tex, lightofs=0)
         b.faces[1].numedges = 0
         yield loads(f"bsp.extents.{kind}_no_edges", "BSP-FACE-03", f"a {kind} face without edges", b)
+    # a sky face without edges on a picture with alpha: the fence fit has no vertex to read
+    # (a face with a lightmap and no edges is refused for its extents: no_edges)
+    b = base()
+    tex = bsp.add_texinfo(b, "gen/fence", flags=bsp.SURF_SKY | bsp.SURF_ALPHA)
+    bsp.add_quad(b, 3, 3, texinfo=tex, lightofs=0)
+    b.faces[1].numedges = 0
+    case = loads("bsp.extents.sky_alpha_no_edges", "BSP-FACE-03", "a sky face without edges on a picture with alpha", b)
+    fence = gen_formats.tga(4, 4, [(255, 255, 255, 128)] * 16)
+    yield dataclasses.replace(case, files={"textures/gen/fence.tga": fence})
 
 
 def style_cases() -> Iterator[Case]:

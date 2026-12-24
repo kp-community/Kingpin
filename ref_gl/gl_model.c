@@ -932,7 +932,7 @@ static void Mod_FitFenceTile (msurface_t *surf)
 	float		half, base, lowest, highest, *vert;
 	int			vertNum;
 
-	if (!(surf->texinfo->flags & SURF_ALPHA) || !image->has_alpha || !poly || poly->next || poly->chain)
+	if (!(surf->texinfo->flags & SURF_ALPHA) || !image->has_alpha || !poly || poly->numverts < 1 || poly->next || poly->chain)
 		return;
 
 	lowest = highest = poly->verts[0][4];

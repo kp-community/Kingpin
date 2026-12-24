@@ -794,7 +794,8 @@ static void R_AlphaSurfaceCenter (const msurface_t *surf, vec3_t center)
 		VectorClear (center);
 		for (i = 0, v = poly->verts[0]; i < poly->numverts; i++, v += VERTEXSIZE)
 			VectorAdd (center, v, center);
-		VectorScale (center, 1.0f / poly->numverts, center);
+		if (poly->numverts > 0)
+			VectorScale (center, 1.0f / poly->numverts, center);
 	}
 	if (surf->alpha_entity)
 		R_BrushEntityToWorld (surf->alpha_entity, center, center);

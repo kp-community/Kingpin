@@ -186,6 +186,13 @@ static void Warp_Piece (int numverts, float *verts)
 		poly->verts[vertnum + 1][4] = t;
 	}
 
+	// a face without edges has a piece of two vertexes, both at the origin
+	if (numverts < 1)
+	{
+		memset (poly->verts, 0, 2 * sizeof (poly->verts[0]));
+		return;
+	}
+
 	VectorScale (centre, (1.0 / numverts), poly->verts[0]);
 	poly->verts[0][3] = sum_s / numverts;
 	poly->verts[0][4] = sum_t / numverts;
