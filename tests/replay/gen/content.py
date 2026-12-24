@@ -199,9 +199,14 @@ def _models(root: Path) -> None:
     write(root, "models/gen/twobox.mdx", formats.mdx(two, ["models/gen/twobox.tga", "models/gen/twobox_b.tga"]))
     # a body of two models, each of two pieces, whose boxes meet face to face: the lower model's top face is the upper
     # one's bottom face (the entity pose scenes' joins), 4 frames that lift both by 2 a frame; the upper model's top
-    # piece rises 4 a frame more, so it touches the piece below it at frame 0 only (no join)
-    for name, z0, skin in (("bodylow", 0, skin_a), ("bodyup", 24, skin_b)):
-        lift = [[(0, 0, 2 * f), (0, 0, (6 if name == "bodyup" else 2) * f)] for f in range(4)]
+    # piece rises 4 a frame more, so it touches the piece below it at frame 0 only (no join); bodyup6 is bodyup with two
+    # more frames at the end
+    for name, z0, skin, nframes in (
+        ("bodylow", 0, skin_a, 4),
+        ("bodyup", 24, skin_b, 4),
+        ("bodyup6", 24, skin_b, 6),
+    ):
+        lift = [[(0, 0, 2 * f), (0, 0, (2 if name == "bodylow" else 6) * f)] for f in range(nframes)]
         parts = [(0, (-16, -16, z0), (16, 16, z0 + 12)), (1, (-16, -16, z0 + 12), (16, 16, z0 + 24))]
         write(root, f"models/gen/{name}.tga", skin)
         write(

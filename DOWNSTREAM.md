@@ -165,8 +165,8 @@ a posed entry gets neither its scale nor an animation request, and `kpframe.h` n
 the value `KP_SceneEntityPose` set; and the limits (`KP_POSE_MAX_PIECES`, `KP_POSE_MAX_POSES`, `KP_POSE_MAX_SCENE_PIECES`,
 `KP_POSE_MAX_COORD`, `KP_POSE_MAX_SCALE`, one reference for each entry), with a piece that mirrors (a determinant not
 above 0) refused and, in this renderer, a budget of posed points in a frame (the header names it); the query names at most
-`RPOSE_MAX_WITH` other models of the body, all with the asked model's frame count, and gives at most `RPOSE_MAX_JOINS`
-joins. The extended renderer table gains `SetEntityPoses`, `SetModelPoseBinding` and
+`RPOSE_MAX_WITH` other models of the body, whose frame counts may differ (the joins are found over the frames every model
+of the body has, and there are none for a frame outside one of them), and gives at most `RPOSE_MAX_JOINS` joins. The extended renderer table gains `SetEntityPoses`, `SetModelPoseBinding` and
 `ModelPosePoints` (`ref_gl/ref_ex.h`, appended after `DrawCharStyle`, frozen from the release that carries them), with the types
 of `ref_gl/rpose.h`. `SetEntityPoses` is the client's call: a module does not call it, since its own set would replace the
 scene's; its poses go through `KP_ScenePoseAdd`.

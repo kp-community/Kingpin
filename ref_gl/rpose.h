@@ -69,7 +69,7 @@ typedef struct
 	const unsigned char		(*weights)[4];	// [num_points]; the four sum above 0 for every point that is drawn
 } rpose_binding_t;
 
-#define RPOSE_MAX_WITH			3			// other models of one body a query names (legs, body, head: the asked one and 2 more; 3 for a hat)
+#define RPOSE_MAX_WITH			7			// other models of one body a query names (a body of eight parts: body, head, legs, hat, cigar, weapon, ...)
 #define RPOSE_MAX_JOINS			64			// joins one query gives
 
 // where two pieces join: two pieces that share a seam, and the seam's centre at the frame asked
@@ -87,7 +87,7 @@ typedef struct
 	struct model_s			*model;
 	int						frame, oldframe;
 	float					backlerp;
-	int						num_with;	struct model_s *const	*with;	// the other models of the body (0 to RPOSE_MAX_WITH, same frame count); 0 / NULL: this one alone; no joins when a model is named twice or is the asked model
+	int						num_with;	struct model_s *const	*with;	// the other models of the body (0 to RPOSE_MAX_WITH; their frame counts may differ, the joins are found over the frames every model of the body has, and there are none when frame or oldframe is outside one of them); 0 / NULL: this one alone; no joins when a model is named twice or is the asked model
 } rpose_query_t;
 
 // the model as a frame shows it (ModelPosePoints): filled by the renderer within size (the members it knows; a caller built with a later,

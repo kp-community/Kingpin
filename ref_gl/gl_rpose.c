@@ -537,6 +537,7 @@ typedef struct
 	rm_pose_data_t	*pd[1 + RPOSE_MAX_WITH];
 	int				first_point[1 + RPOSE_MAX_WITH], first_piece[1 + RPOSE_MAX_WITH];
 	int				num_points;				// in all
+	int				num_frames;				// the smallest frame count of the models
 } pose_body_t;
 
 static float			(*s_qpts)[3];			// the body's points at the frame asked: the asked model's are the first
@@ -554,6 +555,7 @@ static int Pose_Body (const rpose_query_t *q, rmodel_t *rm, rm_pose_data_t *pd, 
 	b->rm[0] = rm;
 	b->pd[0] = pd;
 	b->num_points = rm->num_poseverts;
+	b->num_frames = rm->num_frames;
 	if (q->num_with == 0)
 		return 1;
 	if (q->num_with < 0 || q->num_with > RPOSE_MAX_WITH || !q->with)
@@ -563,7 +565,8 @@ static int Pose_Body (const rpose_query_t *q, rmodel_t *rm, rm_pose_data_t *pd, 
 		rmodel_t	*w = Pose_ModelOf (q->with[i]);
 		rm_pose_data_t	*wd = Pose_Data (w);
 
-		if (!wd || w->num_frames != rm->num_frames || w->num_poseverts > RM_MAX_POSEVERTS - b->num_points)
+		if (!wd || q->frame >= w->num_frames || q->oldframe >= w->num_frames
+			|| w->num_poseverts > RM_MAX_POSEVERTS - b->num_points)
 			goto refused;
 		for (j = 0; j < b->num_models; j++)
 			if (b->rm[j] == w)
@@ -573,12 +576,15 @@ static int Pose_Body (const rpose_query_t *q, rmodel_t *rm, rm_pose_data_t *pd, 
 		b->first_point[b->num_models] = b->num_points;
 		b->first_piece[b->num_models] = b->first_piece[b->num_models - 1] + b->pd[b->num_models - 1]->num_pieces;
 		b->num_points += w->num_poseverts;
+		if (w->num_frames < b->num_frames)
+			b->num_frames = w->num_frames;
 		b->num_models++;
 	}
 	return 1;
 refused:
 	b->num_models = 1;
 	b->num_points = rm->num_poseverts;
+	b->num_frames = rm->num_frames;
 	Pose_Say (POSE_LOG_BODY, "joins", "a model named with the asked one cannot be used, so there are no joins");
 	return 0;
 }
@@ -723,7 +729,7 @@ static int Pose_Seams (const pose_body_t *b, pose_search_t *s, const rp_seam_t *
 		*found = pd->seams;
 		return pd->num_seams;
 	}
-	nf = RP_JoinFrames (b->rm[0]->num_frames, frames);
+	nf = RP_JoinFrames (b->num_frames, frames);
 	work = RP_JoinWorkSize (b->num_points);
 	if (nf < 1 || nf > RP_JOIN_FRAMES || !work)
 		return -1;
