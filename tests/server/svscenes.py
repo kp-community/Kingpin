@@ -339,8 +339,9 @@ def closed_level_by_areas() -> Scenario:
 
 @scenario
 def open_level_by_areas() -> Scenario:
-    """A client with the protocol of Kingpin 1.21 joins a level of the original map layout that has 256 areas, the most
-    the original game takes: the level is open, the client is let in and walks, and each frame carries the 32 bytes of
+    """A client with the protocol of Kingpin 1.21 joins a level of the original map layout that has 130 areas and 256
+    area portal records, the most the original game takes: the level is open, the client is let in and walks, and each
+    frame carries the 32 bytes of
     area bits the protocol holds."""
     s = new(open_level_by_areas, 4000)
     s.map = "gen_areas_o"

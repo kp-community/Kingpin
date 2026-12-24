@@ -246,7 +246,7 @@ fixed-function path, the world shader's two sets and a brush entity), the index 
 triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the renderer decompresses
 and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
 1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
-`gen_areas_o`, 256, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face) have the scenes `world_chain`,
+`gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face) have the scenes `world_chain`,
 `world_deep`, `world_areas` and `world_polys`; `world_zline` walks a line light along `gen_chain`'s 1,500 planes, and
 `world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
 original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
@@ -732,7 +732,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer is the print, its text cut from the end to the request's length, line feed kept |
 | `closed_level_change` | one client is in the game when the operator changes to `gen_rooms_q` (`gamemap`): the server drops it with the print and the disconnect; back on `gen_rooms` (`map`) a client that asks is let in |
 | `closed_level_change_quiet` | the client in the game asked for chat only (`msg 3`) when the operator changes to `gen_rooms_q`: it still gets the print that says why, before the disconnect |
-| `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 256 areas, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
+| `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 130 areas and 256 area portal records, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
 
 ## The server log
 
