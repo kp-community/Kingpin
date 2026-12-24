@@ -14,14 +14,14 @@
 
   kpnpdemo.py --kphost EXE --kingpin EXE --renderer LIB --game-library LIB --game DIR --out DIR
 
-The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change and kpnp_crowd are played in kphost with `record kpd`
-from their first frame in the game to a `stop` before their end. Each recording is played back by a second run of
-kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its client-state
-log is compared with the live play's from the second frame the demo shows to its last, with kpnpdemo.rules. Then, on
-recordings of kpnp_hud:
-  damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record header and
-            in a record's body, and with the first two records swapped: each ends play with a line and its cause, and
-            `nextserver` runs
+The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change and kpnp_crowd are played in kphost with
+`record kpd` from their first frame in the game to a `stop` before their end. Each recording is played back by a second
+run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its
+client-state log is compared with the live play's from the second frame the demo shows to its last, with
+kpnpdemo.rules. Then, on recordings of kpnp_hud:
+  damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record
+            header and in a record's body, and with the first two records swapped: each ends play with a line and its
+            cause, and `nextserver` runs
   chain     two demos played one after the other by `nextserver`; `disconnect` during play neither runs nor clears it
   refused   `record` while a demo plays; `demomap` of a .kpnp file on a dedicated server
   speed     the wheel's speed, stop and step; `timedemo 1` takes one frame for each snapshot
@@ -45,12 +45,27 @@ SKIP = 77  # CTest's skip code
 SCENES = ("kpnp_entities", "kpnp_effects", "kpnp_hud", "kpnp_level_change", "kpnp_crowd")
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given
+RECORD_FROM = 30  # the frame `record` is asked at: the client is in the game
 NEXT_QUIT = "set nextserver quit"
 MIN_FRAMES = 20  # the frames a recording of a scene must show at least
 END = "The demo ended."  # the line the end record gives
-CAUSES = ("end", "cut", "broken", "extension", "limit", "peer_close", "refused", "protocol", "fault", "state", "disconnect")
+CAUSES = (
+    "end",
+    "cut",
+    "broken",
+    "extension",
+    "limit",
+    "peer_close",
+    "refused",
+    "protocol",
+    "fault",
+    "state",
+    "disconnect",
+)
 SIGNATURE = bytes.fromhex("4b504e500d0a1a0a")
 LIMIT = 10  # differences shown
+SHOWN = 4  # the host_demo lines the wheel run asks for
+HALF = (0.4, 0.6)  # the ticks of a play at speed 2, against one at speed 1
 
 
 @dataclasses.dataclass
@@ -76,7 +91,8 @@ def read(path: Path) -> bytes:
 def record_scene(a: argparse.Namespace, name: str, out: Path) -> Recording | None:
     """the scene played live with `record kpd` from its first frame in the game to a `stop` ten frames before its end"""
     sc = clscenes.SCENES[name]()
-    sc.cl(clscenes.ENTER, f"record {RECORDING}")
+    sc.cl(RECORD_FROM - 1, "host_state")
+    sc.cl(RECORD_FROM, f"record {RECORDING}")
     sc.cl(sc.frames - 10, "stop")
     folder = out / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -88,17 +104,22 @@ def record_scene(a: argparse.Namespace, name: str, out: Path) -> Recording | Non
         return None
     file = folder / "live" / "home" / ".kingpin" / "main" / "demos" / f"{RECORDING}.kpnp"
     if not file.is_file() or file.stat().st_size < len(SIGNATURE):
-        fail(name, f"the live play left no recording ({file})")
+        said = [x for x in console(folder / "live") if "record" in x.lower() or "KPNP" in x or "host_state" in x]
+        fail(name, f"the live play left no recording ({file}); it said {said[:5]}")
         return None
     events = twinstats.read_events(folder / "live")
     made = [k for ev, k in events if ev == "demo.record"]
-    if len(made) != 1 or int(made[0].get("bytes", "-1")) != file.stat().st_size or int(made[0]["server_frames"]) < MIN_FRAMES:
+    if (
+        len(made) != 1
+        or int(made[0].get("bytes", "-1")) != file.stat().st_size
+        or int(made[0]["server_frames"]) < MIN_FRAMES
+    ):
         fail(name, f"its demo.record event is not one of a whole recording: {made}")
         return None
     return Recording(name, read(file), folder / "live", sc.frames)
 
 
-def play_demo(  # noqa: PLR0913
+def play_demo(
     a: argparse.Namespace,
     out: Path,
     demos: dict[str, bytes],
@@ -120,8 +141,10 @@ def play_demo(  # noqa: PLR0913
     )
 
 
-def played(a: argparse.Namespace, out: Path, data: bytes, extra: list[tuple[int, str]] | None = None, **kw: object) -> int:
-    """the demo played to its end: `demomap` at frame 1 and `set nextserver quit` at frame 2 (after the demomap cleared it)"""
+def played(
+    a: argparse.Namespace, out: Path, data: bytes, extra: list[tuple[int, str]] | None = None, **kw: object
+) -> int:
+    """the demo played to its end: `demomap` at frame 1 and `set nextserver quit` at frame 2 (`demomap` cleared it)"""
     at = [(1, f"demomap {RECORDING}.kpnp"), (2, NEXT_QUIT), *(extra or [])]
     return play_demo(a, out, {RECORDING: data}, at, **kw)  # type: ignore[arg-type]
 
@@ -139,7 +162,7 @@ def ended_with(out: Path) -> tuple[str, list[str]]:
 
 
 def error_problem(out: Path) -> str:
-    """"" when the run printed no error (an error that drops the connection prints a line of ERROR:)"""
+    """ "" when the run printed no error (an error that drops the connection prints a line of ERROR:)"""
     bad = next((x for x in console(out) if "ERROR" in x), "")
     return f"the console shows an error, {bad!r}" if bad else ""
 
@@ -161,10 +184,14 @@ def same_as_live(rec: Recording, out: Path) -> bool:
     if len(frames) < MIN_FRAMES:
         return fail(rec.name, f"the demo showed {len(frames)} frames")
     shown: list[str] = []
-    verdict = cldiff.report(cut(live, frames[1], frames[-1]), cut(demo, frames[1], frames[-1]), cldiff.read_rules(RULES), LIMIT, shown)
+    verdict = cldiff.report(
+        cut(live, frames[1], frames[-1]), cut(demo, frames[1], frames[-1]), cldiff.read_rules(RULES), LIMIT, shown
+    )
     if verdict not in ("SAME", "TINY", "EXPECTED"):
         print("\n".join(f"  {x}" for x in shown))
-        return fail(rec.name, f"the demo's log differs from the live play's ({verdict}; A is the live play, B the demo)")
+        return fail(
+            rec.name, f"the demo's log differs from the live play's ({verdict}; A is the live play, B the demo)"
+        )
     return True
 
 
@@ -235,7 +262,7 @@ def damaged(data: bytes) -> dict[str, bytes]:
 
 
 def check_damaged(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
-    """each damaged copy ends play with a line and a cause (never an error), and then `nextserver` runs (the run ends)"""
+    """each damaged copy ends play with a line and a cause (never an error), then `nextserver` runs (the run ends)"""
     ok = True
     for name, data in damaged(rec.data).items():
         folder = out / "damaged" / name
@@ -243,7 +270,10 @@ def check_damaged(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
         cause, lines = ended_with(folder)
         problem = error_problem(folder)
         if code or problem or cause not in CAUSES or len(lines) != 1:
-            ok = fail(f"damaged {name}", f"exit {code}, cause {cause!r}, lines {lines} {problem} (see {folder / 'console.log'})")
+            ok = fail(
+                f"damaged {name}",
+                f"exit {code}, cause {cause!r}, lines {lines} {problem} (see {folder / 'console.log'})",
+            )
         else:
             print(f"damaged {name}: ok: cause {cause}: {lines[0]}")
     return ok
@@ -253,19 +283,29 @@ def check_damaged(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
 
 
 def check_chain(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
-    """two demos, the first's end running `nextserver` (set after its demomap, as a demo's loop is) and the second's, set
-    once it has started, quitting; then `disconnect` during play, with `nextserver` set: not run, not cleared"""
+    """two demos, the first's end running `nextserver` (set after its demomap, as a demo's loop is) and the second's,
+    set once it has started, quitting; then `disconnect` during play, with `nextserver` set: not run, not cleared"""
     folder = out / "chain"
     first = rec.frames  # the host frames a play of the demo takes, at most
     at = [(1, "demomap a.kpnp"), (2, 'set nextserver "demomap b.kpnp"'), (first + 20, NEXT_QUIT)]
     code = play_demo(a, folder, {"a": rec.data, "b": rec.data}, at)
     events = [(k.get("file", ""), k.get("cause", "")) for ev, k in twinstats.read_events(folder) if ev == "demo.play"]
-    ok = not code and [c for _, c in events] == ["end", "end"] and [Path(f).name for f, _ in events] == ["a.kpnp", "b.kpnp"]
+    ok = (
+        not code
+        and [c for _, c in events] == ["end", "end"]
+        and [Path(f).name for f, _ in events] == ["a.kpnp", "b.kpnp"]
+    )
     if not ok:
         return fail("chain", f"exit {code}, plays {events} (see {folder / 'console.log'})")
     leave = out / "leave"
-    at = [(1, "demomap a.kpnp"), (2, 'set nextserver "echo NEXTSERVER_RAN"'), (60, "disconnect"), (70, "nextserver"),
-          (80, "host_state"), (90, "quit")]
+    at = [
+        (1, "demomap a.kpnp"),
+        (2, 'set nextserver "echo NEXTSERVER_RAN"'),
+        (60, "disconnect"),
+        (70, "nextserver"),
+        (80, "host_state"),
+        (90, "quit"),
+    ]
     code = play_demo(a, leave, {"a": rec.data}, at)
     text = console(leave)
     held = any('"nextserver" is "echo NEXTSERVER_RAN"' in x for x in text)
@@ -310,7 +350,7 @@ def dedicated_refusal(a: argparse.Namespace, out: Path) -> bool:
 
 def check_refused(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     folder = out / "refused"
-    code = played(a, folder, rec.data, [(40, f"record x"), (50, "stop")])
+    code = played(a, folder, rec.data, [(40, "record x"), (50, "stop")])
     text = console(folder)
     said = sum(1 for x in text if x.startswith("A demo's play is not recorded"))
     left = list((folder / "home").rglob("x.kpnp"))
@@ -347,28 +387,50 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     folder = out / "speed"
     base = folder / "normal"
     played(a, base, rec.data)
-    # the wheel: up (speed 2), down twice (1, then half a step slower), down again (stopped); stopped, ctrl and the wheel up
+    # the wheel: up (speed 2); down twice (half a step slower, then stopped); stopped, ctrl and the wheel up
     # plays a snapshot and stops; the demo is then left to play on at speed 1
     fast = folder / "fast"
     played(a, fast, rec.data, [(30, "host_key mwheelup"), (40, "host_demo")])
     wheel = folder / "step"
-    stops = [(30, "host_key mwheeldown"), (40, "host_key mwheeldown"), (50, "host_demo"), (60, "host_key ctrl+mwheelup"),
-             (70, "host_demo"), (80, "host_key ctrl+mwheelup"), (90, "host_demo"), (100, "host_key mwheelup"),
-             (110, "host_key mwheelup"), (120, "host_demo")]
+    stops = [
+        (30, "host_key mwheeldown"),
+        (40, "host_key mwheeldown"),
+        (50, "host_demo"),
+        (60, "host_key ctrl+mwheelup"),
+        (70, "host_demo"),
+        (80, "host_key ctrl+mwheelup"),
+        (90, "host_demo"),
+        (100, "host_key mwheelup"),
+        (110, "host_key mwheelup"),
+        (120, "host_demo"),
+    ]
     played(a, wheel, rec.data, stops)
     timed = folder / "timedemo"
     played(a, timed, rec.data, settings=("timedemo 1",))
     ok = True
     one = host_demo(fast)
-    if not one or one[0][:2] != (True, 2.0) or snapshots(base) != snapshots(fast) or not 0.4 < ticks(fast) / ticks(base) < 0.6:
+    if (
+        not one
+        or one[0][:2] != (True, 2.0)
+        or snapshots(base) != snapshots(fast)
+        or not HALF[0] < ticks(fast) / ticks(base) < HALF[1]
+    ):
         ok = fail("speed", f"at speed 2: {one}, ticks {ticks(fast)} against {ticks(base)}, snapshots {snapshots(fast)}")
     rows = host_demo(wheel)
-    stepped = len(rows) == 4 and rows[0][:2] == (True, 0.0) and rows[1][1:] == (0.0, rows[0][2] + 1) and rows[2][1:] == (0.0, rows[0][2] + 2)
+    stepped = (
+        len(rows) == SHOWN
+        and rows[0][:2] == (True, 0.0)
+        and rows[1][1:] == (0.0, rows[0][2] + 1)
+        and rows[2][1:] == (0.0, rows[0][2] + 2)
+    )
     if not stepped or rows[3][1] != 1.0:
         ok = fail("speed", f"stop and step: {rows}")
     m = next((re.match(r"(\d+) frames, ", x) for x in console(timed) if re.match(r"\d+ frames, ", x)), None)
     if not m or int(m[1]) != snapshots(timed) or snapshots(timed) != snapshots(base):
-        ok = fail("speed", f"timedemo 1: {m and m[0]!r} frames, {snapshots(timed)} snapshots, {snapshots(base)} at normal speed")
+        ok = fail(
+            "speed",
+            f"timedemo 1: {m and m[0]!r} frames, {snapshots(timed)} snapshots, {snapshots(base)} at normal speed",
+        )
     if ok:
         print("speed: ok: speed 2, stop, a step at a time, timedemo 1: a frame for each snapshot")
     return ok

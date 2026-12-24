@@ -256,19 +256,22 @@ static qboolean CL_RecordCheck (void)
 	return FS_NameInGame (Cmd_Argv(1));
 }
 
-// record <demoname> on a KPNP connection: demos/<demoname>.kpnp, made by the library's recorder
-static void CL_RecordKpnp (void)
+// record <demoname> on a KPNP connection (demos/<demoname>.kpnp, made by the library's recorder); false: it is not one
+static qboolean CL_RecordKpnp (void)
 {
 	char	name[MAX_OSPATH];
 
+	if (!CL_KpnpActive ())
+		return false;
 	if (CL_DemoPlaying ())
 	{
 		Com_Printf ("A demo's play is not recorded.\n");
-		return;
+		return true;
 	}
 	Com_sprintf (name, sizeof(name), "%s/demos/%s.kpnp", FS_Gamedir(), Cmd_Argv(1));
 	Com_Printf ("recording to %s.\n", name);
 	CL_KpnpRecord (name);
+	return true;
 }
 
 /*
@@ -290,13 +293,8 @@ void CL_Record_f (void)
 	entity_state_t	*ent;
 	entity_state_t	nullstate;
 
-	if (!CL_RecordCheck ())
+	if (!CL_RecordCheck () || CL_RecordKpnp ())
 		return;
-	if (CL_KpnpActive ())
-	{
-		CL_RecordKpnp ();
-		return;
-	}
 
 	//
 	// open the demo file

@@ -1215,6 +1215,9 @@ static qboolean CLK_PlayCreate (void)
 	kpnp_result					r;
 
 	CLK_Limits (&limits);
+	limits.mtu = limits.window = limits.max_message = 0;		// a player states only what it can hold, no connection's figures
+	limits.rate = kpnp_rate_of (0);
+	limits.ack_delay = kpnp_dur_of_ms (0);
 	Netkpnp_Ports (&alloc, &rnd);
 	memset (&cfg, 0, sizeof(cfg));
 	cfg.size = sizeof(cfg);

@@ -374,7 +374,7 @@ void CLD_PlayEnd (const char *cause)
 	if (!cld_play.on)
 		return;
 	KPLOG (LA_CLIENT, LL_INFO, "demo.play", "file=%s seconds=%.1f snapshots=%d cause=%s real_seconds=%.1f",
-		KPLog_Q (cld_play.name), (double)(cld_play.time / 1000) / 1000.0, cld_play.snapshots, cause,
+		KPLog_Q (cld_play.name), (double)cld_play.time / 1e6, cld_play.snapshots, cause,
 		KPLog_Time () - cld_play.t0);
 	CLD_Reset ();
 }
