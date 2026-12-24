@@ -607,9 +607,8 @@ void SV_SetLevelOpen (qboolean open)
 	{
 		if (cl->state < cs_connected || NET_IsLocalAddress (cl->netchan.remote_address))
 			continue;
-		MSG_WriteByte (&cl->netchan.message, svc_print);
-		MSG_WriteByte (&cl->netchan.message, PRINT_HIGH);
-		MSG_WriteString (&cl->netchan.message, va ("%s\n", text));
+		cl->messagelevel = PRINT_LOW;
+		SV_ClientPrintf (cl, PRINT_HIGH, "%s\n", text);
 		SV_DropClient (cl);
 	}
 }
