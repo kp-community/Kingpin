@@ -21,8 +21,8 @@ See the GNU General Public License for more details.
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "q_shared.h"
-#include "qfiles.h"
+#include "../game/q_shared.h"
+#include "../qcommon/qfiles.h"
 #include "gl_rposecore.h"
 
 #define JOIN_END		-1		// the end of a bucket's chain (an empty bucket)

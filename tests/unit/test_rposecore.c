@@ -29,8 +29,8 @@ See the GNU General Public License for more details.
 #include <string.h>
 #include "acutest.h"
 #include "../../ref_gl/gl_rposecore.h"
-#include "../../ref_gl/q_shared.h"
-#include "../../ref_gl/qfiles.h"
+#include "../../game/q_shared.h"
+#include "../../qcommon/qfiles.h"
 
 static volatile float	vnan, vinf;		// a NaN and an infinity that the compiler does not fold
 

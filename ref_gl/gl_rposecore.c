@@ -20,8 +20,8 @@ See the GNU General Public License for more details.
 #include <float.h>
 #include <math.h>
 #include <string.h>
-#include "q_shared.h"
-#include "qfiles.h"
+#include "../game/q_shared.h"
+#include "../qcommon/qfiles.h"
 #include "gl_rposecore.h"
 
 static const char *const rp_reason_text[] =

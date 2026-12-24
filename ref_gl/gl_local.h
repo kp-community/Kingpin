@@ -505,7 +505,7 @@ extern int		ml_shadowed[12];
 extern int		rm_bml_max, rm_bml_static;	// the model's lighting lights: most lights, and how many of them are static
 extern int		rm_bml_nodl;		// the dynamic lights are not among the 12 (the shader adds them per vertex)
 extern float	rm_lfv_ambient;		// the model's lighting ambient
-#define RM_MAX_POSEVERTS	32768	// pose vertices of a replacement (glTF) model; the MD2/MDX loaders still enforce MAX_VERTS. Sizes s_lerped and the reflection-map per-vertex caches
+#include "gl_rposecore.h"	// RM_MAX_POSEVERTS
 extern vec3_t	OutVertexColors[RM_MAX_POSEVERTS];
 void ML_Gather (const float *sample_origin);	// the light point: the entity's origin, or its pose's lighting origin
 void ML_VertexLightNormal (int vert, const float *normal);

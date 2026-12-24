@@ -19,8 +19,8 @@ See the GNU General Public License for more details.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../ref_gl/q_shared.h"
-#include "../../ref_gl/qfiles.h"
+#include "../../game/q_shared.h"
+#include "../../qcommon/qfiles.h"
 
 #define MAXP		4096
 #define MAXSEAMS	RP_MAX_SEAM_PAIRS
