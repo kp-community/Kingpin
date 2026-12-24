@@ -257,9 +257,9 @@ static const char *CLF_Commit (const char *path, int length, const fs_hash_t *ha
 	char		part[MAX_OSPATH * 2], name[MAX_OSPATH * 2];
 	const char	*why = NULL;
 
-	if (!CLF_PartName (path, part, sizeof(part)) || snprintf (name, sizeof(name), "%s/%s", FS_Gamedir (), path)
-		>= (int)sizeof(name))
+	if (!CLF_PartName (path, part, sizeof(part)))
 		return "its name is too long";
+	snprintf (name, sizeof(name), "%.*s", (int)strlen (part) - 4, part);
 	if (!FS_DiskFileIs (part, length, hash))
 		why = "its bytes on disk are not the server's";
 	else if (FS_FileGamedir ((char *)path) >= 0)
@@ -356,25 +356,27 @@ void CL_FileDiffers (const char *path)
 
 // a file of the entry's name with other content is the player's: never written over, and used. One the level needs ends
 // the connection (the library closes it when a needed entry is skipped)
-static cl_answer_t CLF_Differs (const cl_fileentry_t *e)
+static cl_answer_t CLF_Kept (const cl_fileentry_t *e)
 {
 	if (e->needed)
 		CL_FileDiffers (e->path);
 	return CLF_SKIP;
 }
 
-// a fetch from the partial file's bytes, which a whole partial file of the entry's bytes does not need; at most
-// CLF_TOTAL_MAX from one server
+// a fetch from the partial file's bytes, at most CLF_TOTAL_MAX from one server. A whole partial file of the entry's bytes
+// takes its name instead, and the entry is held (counted as held_installed)
 static cl_answer_t CLF_Fetch (const cl_fileentry_t *e, unsigned server, int *from)
 {
 	clf_entry_t	*f;
 	int64_t		*total;
 	int			held = CLF_PartHeld (e->path, e->length);
 
-	if (held == e->length && !CLF_Commit (e->path, e->length, &e->hash))
-		return CLF_Have (e);
 	if (held == e->length)
+	{
+		if (!CLF_Commit (e->path, e->length, &e->hash))
+			return CLF_Have (e);
 		held = 0;		// (the commit removed it)
+	}
 	total = CLF_Total (server);
 	if (!total || *total + (e->length - held) > CLF_TOTAL_MAX || !(f = CLF_Add (e, CLF_FETCHING)))
 		return CLF_SKIP;
@@ -396,7 +398,7 @@ static cl_answer_t CLF_Answer (const cl_fileentry_t *e, unsigned server, int *fr
 	if (CLF_Held (e))
 		return CLF_Have (e);
 	if (FS_FileGamedir ((char *)e->path) >= 0)
-		return CLF_Differs (e);
+		return CLF_Kept (e);
 	if (!e->in_band)
 		return CLF_SKIP;
 	return CLF_Fetch (e, server, from);

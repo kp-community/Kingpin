@@ -45,10 +45,10 @@ The runs, in order (every one is run, and every failure reported, even after an 
   many      (generated) a level that names 240 small sounds the client lacks: every one fetched (the client's
             kpnp.files line counts in answers_waited the answers held back for the library's room; a list of this
             size does not fill it, so that count is not checked)
-  p32       (generated) the same content over protocol 32 (cl_kpnp 0): the map is downloaded into the game folder as
-            before; a glTF file the server names for a model the client has is not asked for, nor its .frames; a
-            model named directly as a glTF file is downloaded with its .frames and .eject, and an MD3 model with the
-            two images it names (one named without a type, asked as a .tga)
+  p32       (generated) the same content over protocol 32 (cl_kpnp 0): the map is downloaded into the game folder; a
+            glTF file the server names for a model the client has is not asked for, nor its .frames; a model named
+            directly as a glTF file is downloaded with its .frames and .eject, and an MD3 model with the two images it
+            names (one named without a type, asked as a .tga)
 The logs of every program go to --out.
 """
 

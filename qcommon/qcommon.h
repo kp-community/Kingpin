@@ -876,7 +876,7 @@ typedef struct
 } fs_hash_t;		// a SHA-256
 
 qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (fs_hash.c, cached); false: none, a module's asset, or it cannot be read
-qboolean	FS_DiskFileIs (const char *path, int length, const fs_hash_t *hash);	// the file at path on disk (as FS_fopen takes it) has this length and SHA-256
+qboolean	FS_DiskFileIs (const char *path, int length, const fs_hash_t *hash);	// the file at path on disk (as FS_fopen takes it) has this length and SHA-256 (main thread)
 
 
 /*
