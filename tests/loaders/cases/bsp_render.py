@@ -616,10 +616,23 @@ def extent_shape_cases() -> Iterator[Case]:
             bad_extents,
             was="fatal",
         )
-    # one coordinate that is not a number is left out of the extents, the others give them
+    # one coordinate that is not a number among finite ones: no extents, so the lit face is refused
     skip = lit_quad_map(3, 3)
     skip.vertexes[-1].point = [nan, 0.0, 0.0]
-    yield loads("bsp.extents.nan_vertex_skipped", "BSP-FACE-03", "a lit face with one vertex that is NaN", skip)
+    yield refuses(
+        "bsp.extents.nan_vertex_refused",
+        "BSP-FACE-03",
+        "a lit face with one vertex that is NaN among finite ones",
+        skip,
+        bad_extents,
+        was="fatal",
+    )
+    # every S coordinate below -100,000 texels: the extents are those of the face's size
+    low = base()
+    tex = bsp.add_texinfo(low, "gen/fine", vecs=[[1.0, 0.0, 0.0, -200000.0], [0.0, -1.0, 0.0, 0.0]])
+    bsp.add_quad(low, 3, 3, texinfo=tex, lightofs=0)
+    bsp.pack_lighting(low)
+    yield loads("bsp.extents.below_100000", "BSP-FACE-03", "a lit face of 3 by 3 luxels with S below -100,000", low)
 
 
 def extent_exempt_cases() -> Iterator[Case]:

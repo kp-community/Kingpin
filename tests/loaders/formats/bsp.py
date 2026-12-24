@@ -105,8 +105,7 @@ BLOCK_WIDTH = BLOCK_HEIGHT = 128
 MAX_LIGHTMAP_LUXELS = 34 * 34 * 3 * 4 >> 4
 MAX_NODE_DEPTH = 2048  # the most ancestors a node has
 
-# the renderer's surface extents (CalcSurfaceExtents): start values, and the range a coordinate must be inside
-EXTENT_MIN_START, EXTENT_MAX_START = 999999.0, -99999.0
+# the renderer's surface extents (CalcSurfaceExtents): the range a coordinate must be inside
 MAX_SURFACE_COORD = 100000000.0
 
 # gl_test_specular 1: the textures (matched anywhere in the name) that get the specular flag
@@ -459,18 +458,24 @@ class Bsp:
         """the renderer's (texturemins, extents) of a face on each texture axis, computed in C float arithmetic as it
         does; an axis it gives no extents (no edges, a coordinate that is not a number or out of range) is (0, -1)"""
         vecs = self.texinfo[self.faces[face].texinfo].vecs
-        lo = [EXTENT_MIN_START, EXTENT_MIN_START]
-        hi = [EXTENT_MAX_START, EXTENT_MAX_START]
-        for p in self.face_vertices(face):
+        lo: list[float] = []
+        hi: list[float] = []
+        bad = [False, False]
+        for i, p in enumerate(self.face_vertices(face)):
             for j in range(2):
                 val = f32(
                     f32(f32(f32(p[0] * vecs[j][0]) + f32(p[1] * vecs[j][1])) + f32(p[2] * vecs[j][2])) + vecs[j][3]
                 )
-                lo[j] = min(lo[j], val)
-                hi[j] = max(hi[j], val)
+                bad[j] = bad[j] or not (-MAX_SURFACE_COORD < val < MAX_SURFACE_COORD)
+                if i == 0:
+                    lo.append(val)
+                    hi.append(val)
+                else:
+                    lo[j] = min(lo[j], val)
+                    hi[j] = max(hi[j], val)
         axes = []
         for j in range(2):
-            if not (lo[j] > -MAX_SURFACE_COORD and hi[j] < MAX_SURFACE_COORD and lo[j] <= hi[j]):
+            if not lo or bad[j]:
                 axes.append((0, -1))
                 continue
             bmin, bmax = math.floor(f32(lo[j] / 16)), math.ceil(f32(hi[j] / 16))

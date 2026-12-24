@@ -824,9 +824,7 @@ void CalcSurfaceExtents (msurface_t *s)
 	mvertex_t	*v;
 	mtexinfo_t	*tex;
 	int		bmins[2], bmaxs[2];
-
-	mins[0] = mins[1] = 999999;
-	maxs[0] = maxs[1] = -99999;
+	qboolean	bad[2] = {false, false};
 
 	tex = s->texinfo;
 	
@@ -844,9 +842,11 @@ void CalcSurfaceExtents (msurface_t *s)
 				v->position[1] * tex->vecs[j][1] +
 				v->position[2] * tex->vecs[j][2] +
 				tex->vecs[j][3];
-			if (val < mins[j])
+			if (!(val > -MAX_SURFACE_COORD && val < MAX_SURFACE_COORD))
+				bad[j] = true;
+			if (i == 0 || val < mins[j])
 				mins[j] = val;
-			if (val > maxs[j])
+			if (i == 0 || val > maxs[j])
 				maxs[j] = val;
 		}
 	}
@@ -854,7 +854,7 @@ void CalcSurfaceExtents (msurface_t *s)
 	for (i=0 ; i<2 ; i++)
 	{	
 		// no edges, or a coordinate that is not a number or out of range: no extents (Mod_FaceSamples refuses a lit surface)
-		if (!(mins[i] > -MAX_SURFACE_COORD && maxs[i] < MAX_SURFACE_COORD && mins[i] <= maxs[i]))
+		if (s->numedges <= 0 || bad[i])
 		{
 			s->texturemins[i] = 0;
 			s->extents[i] = -1;
