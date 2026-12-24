@@ -28,8 +28,8 @@ The runs, in order (every one is run, and every failure reported):
   slow      one peer that states a rate far below the server's snapshots, with more entities in the level than that rate
             carries: it exits 0 (the server holds entities back and the peer's judge accepts them) and the server's end
             line for it counts a time paced above zero
-  record    one peer that records its run (--demo): the file is made, then the engine's client plays it with demomap
-            to its end
+  record    one peer that records its run (--demo): the file is made, then the engine's client plays it with demomap:
+            play ends cleanly whatever it refuses (a demo.play event, its line, nextserver run), and why is printed
   client    the engine's client with the null renderer against kpnp-peer as a server (--files 4): the peer's classic
             level has no map the client holds, so the client may refuse it; whatever it does, it ends cleanly (a close
             with a reason and its line, the program still running, no fatal error); what it did with the files is
@@ -293,19 +293,21 @@ def run_slow(r: Run) -> None:
 
 
 def play_demo(r: Run, demo: Path) -> None:
-    """the engine's client plays a file the peer recorded, to its end (the program quits at the end of play)"""
+    """the engine's client plays a file the peer recorded: play ends cleanly, whatever it refuses (its demo.play event,
+    the line that says why, nextserver run: the program quits), and the cause is printed"""
     root = r.base / "play-client"
     (root / "main" / "demos").mkdir(parents=True)
     kc.client_game(root)
     shutil.copyfile(r.a.game_library, root / "main" / "gamex86_64.so")
     shutil.copyfile(demo, root / "main" / "demos" / demo.name)
     ns = argparse.Namespace(**{**vars(r.a), "game": None, "sdl": None})
-    # demomap clears nextserver (as map does), so it is set after
-    script = f"demomap {demo.name}\nset nextserver quit\n" + "w1000\n" * 600
+    # demomap clears nextserver (as map does), so it is set after; nothing waits behind it, so that the quit the end of
+    # play queues runs at once
+    script = f"demomap {demo.name}\nset nextserver quit\n"
     c = Engine("play", ns, root, settings=(*KPNP, "s_initsound 0", "log_level debug"), script=script, scene=[])
     try:
         ended = c.wait_for(lambda: c.proc.poll() is not None, 60)
-        r.check(ended, "the engine's client did not reach the end of the peer's recording")
+        r.check(ended, "the engine's client's play of the peer's recording did not end")
         r.check(c.proc.poll() == 0, f"the engine's client ended with status {c.proc.poll()}")
         log = c.log()
         r.note(f"play: {len(log.splitlines())} log lines, ended={ended}")
@@ -313,6 +315,10 @@ def play_demo(r: Run, demo: Path) -> None:
         for line in plays:
             r.note(line.split("ev=", 1)[-1][:300])
         r.check(len(plays) == 1, "the play logged no demo.play event")
+        output = Path(r.a.out) / "play.stdout.txt"
+        for line in output.read_text(errors="replace").splitlines() if output.is_file() else []:
+            if line.startswith(("The demo", "The file", "The recorded")):
+                r.note(f"play: {line[:300]}")
         if not ended or any(w in log for w in FATAL):
             r.show("play client", log)
         for word in FATAL:

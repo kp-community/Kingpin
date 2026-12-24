@@ -120,14 +120,16 @@ if(KP_KPNP_DIR)
 	add_test(NAME host.kpnp_download
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdl.py" --generated --kingpin $<TARGET_FILE:kingpin>
 			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --out "${_work}/out/kpnpdl")
-	set_tests_properties(host.kpnp_download PROPERTIES LABELS "host;generated" TIMEOUT 1800 SKIP_RETURN_CODE 77)
+	# kpnpdl.py's server port is the fetch test's and the demo test's tied-file case's: one at a time
+	set_tests_properties(host.kpnp_download PROPERTIES LABELS "host;generated" TIMEOUT 1800 SKIP_RETURN_CODE 77
+		RESOURCE_LOCK kpnpdl_port)
 	# a KPNP demo recorded and played by the engine (kpnpdemo.py), on the generated content the replay tests write
 	add_test(NAME host.kpnp_demo
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdemo.py" --kphost $<TARGET_FILE:kphost>
 			--kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame>
 			--game "${_work}/game" --out "${_work}/out/kpnpdemo")
 	set_tests_properties(host.kpnp_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 1200
-		SKIP_RETURN_CODE 77)
+		SKIP_RETURN_CODE 77 RESOURCE_LOCK kpnpdl_port)
 	# the engine and a built kpnp-peer (libkpnp's tests) talking to each other; skipped unless one is named
 	set(KP_KPNP_PEER "" CACHE FILEPATH "a built kpnp-peer (libkpnp's tests) for the interoperability test")
 	if(KP_KPNP_PEER)

@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_sys.h"
 #include "cl_files.h"
 #include "../qcommon/dlnames.h"
+#include "../qcommon/msg_tent.h"
 
 /* CL_GetSkinFolders' buffer: three 64-byte folder names (body, head, legs) */
 char	cl_skinfolders[192];
@@ -2365,6 +2366,21 @@ static qboolean CL_LegacyMessage (int cmd)
 	}
 }
 
+// the messages whose parse ends the connection with an error for a bad value are read once on a copy first, so that a
+// LEGACY unit's bad value (a server's, or a demo's) refuses the unit instead
+static qboolean CL_LegacyReadable (int cmd)
+{
+	sizebuf_t	peek = net_message;
+	mflash_t	mf;
+	tent_t		te;
+
+	if (cmd == svc_temp_entity)
+		return MSG_ReadTEnt (&peek, &te);
+	if (cmd == svc_muzzleflash || cmd == svc_muzzleflash2 || cmd == svc_muzzleflash3)
+		return MSG_ReadMuzzleFlash (&peek, &mf);
+	return true;
+}
+
 /*
 =====================
 CL_ParseLegacy
@@ -2397,7 +2413,7 @@ legacy_t CL_ParseLegacy (const byte *data, int len, void (*forward) (const char 
 			if (net_message.readcount <= net_message.cursize && !CL_KpnpStuffText (s, forward))
 				result = LEGACY_DISCONNECT;
 		}
-		else if (CL_LegacyMessage (cmd))
+		else if (CL_LegacyMessage (cmd) && CL_LegacyReadable (cmd))
 			CL_ParseCommand (cmd);
 		else
 			result = LEGACY_BAD;

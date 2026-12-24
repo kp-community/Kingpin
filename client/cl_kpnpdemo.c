@@ -80,30 +80,48 @@ void CLD_RecordSnapshot (void)
 		cld_rec.snapshots++;
 }
 
+static kpnp_result CLD_Take (kpnp_client *client, size_t *len)
+{
+	kpnp_mspan	buf;
+
+	*len = 0;
+	buf.p = cld_rec.buf;
+	buf.n = cld_rec.size;
+	return kpnp_client_demo_take (client, buf, len);
+}
+
+// gives the recording up (no memory, a failed write): the library's recorder is stopped and what it still holds is
+// dropped, so that the connection can record again
+static void CLD_RecordGiveUp (kpnp_client *client, const char *why)
+{
+	size_t	len;
+
+	kpnp_client_demo_stop (client);
+	while (CLD_Take (client, &len) == KPNP_OK && len)
+		;
+	CLD_RecordClose (why);
+}
+
 // writes what the library has recorded
 void CLD_RecordTake (kpnp_client *client)
 {
-	kpnp_mspan	buf;
 	size_t		len;
 	kpnp_result	r;
 
 	while (cld_rec.file)
 	{
-		len = 0;
-		buf.p = cld_rec.buf;
-		buf.n = cld_rec.size;
-		r = kpnp_client_demo_take (client, buf, &len);
+		r = CLD_Take (client, &len);
 		if (r == KPNP_E_BUFFER)
 		{
 			if (!CLD_Grow (len))
-				CLD_RecordClose ("no memory for it");
+				CLD_RecordGiveUp (client, "no memory for it");
 		}
 		else if (r == KPNP_E_NOMEM)
 			CLD_RecordClose ("it used up the library's room for it");
 		else if (r != KPNP_OK || !len)
 			return;
 		else if (fwrite (cld_rec.buf, 1, len, cld_rec.file) != len)
-			CLD_RecordClose ("the file could not be written");
+			CLD_RecordGiveUp (client, "the file could not be written");
 		else
 			cld_rec.bytes += (long)len;
 	}
@@ -235,7 +253,6 @@ qboolean CLD_PlayStart (const char *path)
 static qboolean CLD_Feed (kpnp_demo_player *p)
 {
 	size_t		taken = 0, want;
-	kpnp_result	r;
 
 	if (cld_play.finished)
 		return false;
@@ -251,9 +268,11 @@ static qboolean CLD_Feed (kpnp_demo_player *p)
 			return kpnp_demo_player_finish (p) == KPNP_OK;
 		}
 	}
-	r = kpnp_demo_player_feed (p, kpnp_span_of (cld_play.piece + cld_play.used, cld_play.len - cld_play.used), &taken);
+	// what the player refuses it takes none of, and says why in its CLOSED event; a player that takes nothing has
+	// nothing new to give
+	(void)kpnp_demo_player_feed (p, kpnp_span_of (cld_play.piece + cld_play.used, cld_play.len - cld_play.used), &taken);
 	cld_play.used += taken;
-	return r == KPNP_OK || taken;
+	return taken > 0;
 }
 
 // the time of the held event as paced: a gap longer than CLD_GAP_MAX counts as that long
@@ -326,7 +345,8 @@ void CLD_PlayFrame (void)
 	{
 		// the frame's time is the speed's already; with a fixed frame time it is that, times the speed
 		ms = fixedtime->value ? fixedtime->value * cld_play.speed : cls.frametime * 1000.0;
-		cld_play.clock += (uint64_t)(ms * 1000.0);
+		if (ms > 0)		// (a frame moves the clock by a gap's length at the most)
+			cld_play.clock += (uint64_t)((ms < CLD_GAP_MAX ? ms : CLD_GAP_MAX) * 1000.0);
 	}
 }
 
@@ -354,7 +374,7 @@ void CLD_PlayState (cl_kpnpplay_t *out)
 	out->speed = cld_play.speed;
 	out->time_scale = cl_timedemo->value ? 1 : cld_play.step ? DEMO_SPEED_MAX : cld_play.speed > 0 ? cld_play.speed : 1;
 	out->snapshots = cld_play.snapshots;
-	out->msec = (int)(cld_play.time / 1000);
+	out->msec = cld_play.time / 1000 < INT_MAX ? (int)(cld_play.time / 1000) : INT_MAX;
 	out->percent = cld_play.length > 0 ? (int)((cld_play.length - cld_play.remaining) * 100.0 / cld_play.length) : 0;
 }
 

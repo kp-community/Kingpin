@@ -1255,7 +1255,8 @@ server runs). The runs:
 `host/kpnppeer.py` (`host.kpnp_peer`, labels `host`, `generated` and `peer`; registered only when `KP_KPNP_PEER` names a
 built kpnp-peer, libkpnp's test peer) runs the engine against an independent client and server written on the library
 alone: the engine's dedicated server with one peer, with a level change, with four peers, with a peer that states a low
-rate (the server holds entities back: `paced_ms` above 0); a peer's recording played by the engine's client; and the
+rate (the server holds entities back: `paced_ms` above 0); a peer's recording played by the engine's client, which ends
+cleanly whatever it refuses; and the
 engine's client against the peer as a server, which must end cleanly whatever it refuses. The docstrings of both scripts
 say what each run checks.
 

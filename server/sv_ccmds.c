@@ -530,13 +530,13 @@ static qboolean SV_MapCommandKpnp (char *map)
 		Com_Printf ("KPNP demos are played by the client: not on a dedicated server\n");
 		return true;
 	}
-	Cvar_Set ("nextserver", "");
-	if (svs.initialized)
-		SV_Shutdown ("Server quit\n", false);
 	if (SV_LocalPath (map))
 		Com_sprintf (path, sizeof(path), "%s", map);
 	else
 		Com_sprintf (path, sizeof(path), "demos/%s", map);
+	Cvar_Set ("nextserver", "");
+	if (svs.initialized)
+		SV_Shutdown ("Server quit\n", false);
 	CL_KpnpPlay (path);
 	return true;
 }

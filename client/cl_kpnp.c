@@ -792,7 +792,7 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 	case LEGACY_BAD:
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
 	case LEGACY_DISCONNECT:
-		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, "");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, clk.player ? "The recorded server disconnected." : "");
 	default:
 		return true;
 	}
@@ -1239,6 +1239,7 @@ qboolean CL_KpnpPlay (const char *path)
 	if (!Netkpnp_Usable ())
 		return false;
 	CL_Disconnect ();
+	CLK_Destroy ();		// an attempt that ended without CL_Disconnect (a bad address on a resend) leaves its client
 	if (!CLK_PlayCreate () || !CLD_PlayStart (path))
 	{
 		CLK_Destroy ();
