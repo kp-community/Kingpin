@@ -65,16 +65,9 @@ CAUSES = (
 SIGNATURE = bytes.fromhex("4b504e500d0a1a0a")
 LIMIT = 10  # differences shown
 SETTLE = 12  # the frames after a level change in which the live play's log is still taking in the level's declarations
-# the line a play ends with when the map its level names is not the one in the store (the client has one of its own)
-# the line of a demo whose map is not the one held: the level needs it and it is not held, or it is not installed or
-# not the server's when the level loads
-NOT_THE_MAP = re.compile(
-    r"^(the demo needs \S+, which is not held here|the map \S+ (is not installed|differs from the server's))$",
-    re.MULTILINE,
-)
 ALIGN = 6  # the frames of the demo that tell where in the live play it began
-TIED = "tied"  # the name the tied-file test records under
-TIED_WAIT = 180  # seconds a program of the tied-file test may take
+FETCHED = "fetched"  # the name the fetched-map test records under
+FETCHED_WAIT = 180  # seconds a program of the fetched-map test may take
 TWO_MINUTES = 120  # the demo seconds going back is measured for
 SHOWN = 4  # the host_demo lines the wheel run asks for
 HALF = (0.4, 0.6)  # the ticks of a play at speed 2, against one at speed 1
@@ -486,73 +479,90 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     return ok
 
 
-# ---- a tied file ----
+# ---- a fetched map ----
 
 
-def check_tied(a: argparse.Namespace, out: Path) -> bool:
-    """a recording made against the engine's dedicated server on the content kpnpdl.py serves: the client fetched the
-    server's map into its store (it has one of its own under that name, a different file). Played with the store as it
-    is, the demo's manifest ties the map to the stored file: it shows its level and ends. Played with the store
-    emptied, the client's own map is not the server's, and the manifest says the level needs it: the play ends with a
-    line that says so, and no error"""
+def check_fetched(a: argparse.Namespace, out: Path) -> bool:
+    """a recording made against the engine's dedicated server on the content kpnpdl.py serves: the client, which has no
+    map of that name, fetched the server's into its game folder. Played from that folder, the map is held with the
+    manifest's hash: the demo shows its level and ends. With another map of that name in its place, the manifest says
+    the level needs the server's: the play ends with a line that says so, no error, and the client's map is left as it
+    is"""
     import kpnpcontent  # noqa: PLC0415
     import kpnpdl  # noqa: PLC0415
 
-    folder = out / "tied"
+    folder = out / FETCHED
     folder.mkdir(parents=True)
     ns = argparse.Namespace(
         kingpin=a.kingpin, renderer=a.renderer, sdl=None, game_library=a.game_library, game=None, out=str(folder)
     )
-    with tempfile.TemporaryDirectory(prefix="kpnpdemo-tied-", ignore_cleanup_errors=True) as t:
+    with tempfile.TemporaryDirectory(prefix="kpnpdemo-fetched-", ignore_cleanup_errors=True) as t:
         setup = kpnpdl.generated_setup(ns, Path(t))
         mode = kpnpdl.Generated(setup)
+        rel = f"maps/{setup.map}.bsp"
         server = mode.server("server", (), kpnpcontent.SCENE)
         try:
             if not mode.manifest_ready(server):
-                return fail("tied", "the server logged no kpnp.manifest")
+                return fail(FETCHED, "the server logged no kpnp.manifest")
             root = mode.client_root("client")
-            play_script = f"demomap {TIED}.kpnp\nw5\n{NEXT_QUIT}\nw1000\n"
+            play_script = f"demomap {FETCHED}.kpnp\nw5\n{NEXT_QUIT}\nw1000\n"
             record = setup.start(
                 "record",
                 root,
                 kpnpdl.KPNP,
-                kpnpdl.connect() + "w1000\n" * 2 + f"record {TIED}\n" + "w100\n" * 3 + "stop\nw20\nquit\n",
+                kpnpdl.connect() + "w1000\n" * 2 + f"record {FETCHED}\n" + "w100\n" * 3 + "stop\nw20\nquit\n",
                 [],
             )
-            ended = record.wait_for(lambda: record.proc.poll() is not None, TIED_WAIT)
+            ended = record.wait_for(lambda: record.proc.poll() is not None, FETCHED_WAIT)
             setup.stop(record)
             made = [kpnpdl.fields(x) for x in record.events("demo.record")]
+            mine = record.game() / rel
             if not ended or not made or not kpnpdl.entered(record) or int(made[0]["bytes"]) < len(SIGNATURE):
                 return fail(
-                    "tied",
+                    FETCHED,
                     f"the recording client: ended {ended}, recorded {made}, in the level {kpnpdl.entered(record)}",
                 )
-            results = {}
-            for name, empty in (("kept", False), ("emptied", True)):
-                if empty:
-                    shutil.rmtree(record.store())
+            if not mine.is_file() or mine.read_bytes() != setup.server_files[rel]:
+                return fail(FETCHED, f"the server's map was not fetched into {mine.parent}")
+            results: dict[str, Played] = {}
+            for name, replaced in (("held", False), ("other", True)):
+                if replaced:
+                    mine.write_bytes(setup.own_map)
                 c = setup.start(name, root, kpnpdl.KPNP, play_script, [])
-                ended = c.wait_for(lambda c=c: c.proc.poll() is not None, TIED_WAIT)  # type: ignore[misc]
+                ended = c.wait_for(lambda c=c: c.proc.poll() is not None, FETCHED_WAIT)  # type: ignore[misc]
                 setup.stop(c)
                 results[name] = (
                     ended and c.proc.returncode == 0,
                     [kpnpdl.fields(x) for x in c.events("demo.play")],
                     (c.writes / "main" / "qconsole.log").read_text(errors="replace"),
                 )
+            kept = mine.read_bytes() == setup.own_map and not kpnpdl.partial(mine).exists()
         finally:
             setup.stop(server)
-    kept, emptied = results["kept"], results["emptied"]
-    problems = []
-    if not kept[0] or [k.get("cause") for k in kept[1]] != ["end"] or int(kept[1][0]["snapshots"]) < MIN_FRAMES:
-        problems.append(f"with the store as it was: {kept[:2]}")
-    if not emptied[0] or [k.get("cause") for k in emptied[1]] != ["state"] or not NOT_THE_MAP.search(emptied[2]):
-        problems.append(f"with the store emptied: {emptied[:2]}, its console ended: {emptied[2].splitlines()[-6:]}")
-    if "ERROR" in kept[2] or "ERROR" in emptied[2]:
-        problems.append("a play printed an error")
+    problems = fetched_problems(rel, results["held"], results["other"])
+    if not kept:
+        problems.append("the play with another map changed the client's map")
     if problems:
-        return fail("tied", "; ".join(problems))
-    print("tied: ok: the recording's map is in the store: played; with the store emptied: the map is not the server's")
+        return fail(FETCHED, "; ".join(problems))
+    print(f"{FETCHED}: ok: the map fetched into the game folder: played; another map of that name: the demo needs it")
     return True
+
+
+Played = tuple[bool, list[dict[str, str]], str]  # a play's clean exit, its demo.play events and its console
+
+
+def fetched_problems(rel: str, held: Played, other: Played) -> list[str]:
+    """the fetched map's play reached its end; the other map's ended with the needed-file line; neither printed an
+    error"""
+    problems = []
+    if not held[0] or [k.get("cause") for k in held[1]] != ["end"] or int(held[1][0]["snapshots"]) < MIN_FRAMES:
+        problems.append(f"with the fetched map: {held[:2]}")
+    needs = f"the demo needs {rel}, which is not held here"
+    if not other[0] or [k.get("cause") for k in other[1]] != ["state"] or needs not in other[2].splitlines():
+        problems.append(f"with another map: {other[:2]}, its console ended: {other[2].splitlines()[-6:]}")
+    if "ERROR" in held[2] or "ERROR" in other[2]:
+        problems.append("a play printed an error")
+    return problems
 
 
 def report_rate(a: argparse.Namespace, rec: Recording, out: Path) -> None:
@@ -597,7 +607,7 @@ def main() -> int:
     if hud:
         for check in (check_damaged, check_chain, check_refused, check_speed):
             ok = check(a, hud, out) and ok
-    ok = check_tied(a, out) and ok
+    ok = check_fetched(a, out) and ok
     return 0 if ok else 1
 
 

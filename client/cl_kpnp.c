@@ -566,8 +566,8 @@ static qboolean CLK_FileWant (const kpnp_client_event *ev, clk_close_t *why)
 
 	if (CLK_FileEntry (ev, &e))
 		answer = CL_FileWant (&e, CLK_Address (), &from);
-	// a recording's manifest takes no answer: only content held with its hash is tied, and a file the level needs that
-	// is not held ends play, as the server would close a connection that cannot hold it
+	// a recording's manifest takes no answer: nothing is fetched or written, and a file the level needs that is not held
+	// with its hash ends play, as the server would close a connection that cannot hold it
 	if (clk.player)
 		return answer == CLF_HAVE || !(ev->u.file_want.flags & KPNP_MANIFEST_NEEDED)
 			|| CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the demo needs %s, which is not held here",

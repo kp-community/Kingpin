@@ -1250,7 +1250,7 @@ server runs). The runs:
 | chain | two demos chained by `nextserver` play in order; `disconnect` during play neither runs nor clears it |
 | refused | `record` while a demo plays; `demomap x.kpnp` on a dedicated server |
 | speed | the wheel's speed, stop and step, read from `demo.play`; `timedemo 1` draws one frame for each snapshot |
-| tied | a recording of the engine's dedicated server on `host/kpnpcontent.py`'s content, whose map the client fetched into its store: it plays the same with the store as it is, and with the store emptied ends play with the map's line |
+| fetched | a recording of the engine's dedicated server on `host/kpnpcontent.py`'s content, whose map the client (with no map of that name) fetched into its game folder: it plays to its end from that folder; with another map of that name in its place it ends play with the line that the demo needs the map, and the client's map is left as it is |
 
 `host/kpnppeer.py` (`host.kpnp_peer`, labels `host`, `generated` and `peer`; registered only when `KP_KPNP_PEER` names a
 built kpnp-peer, libkpnp's test peer) runs the engine against an independent client and server written on the library
