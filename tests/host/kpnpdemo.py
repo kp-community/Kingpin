@@ -64,6 +64,7 @@ CAUSES = (
 )
 SIGNATURE = bytes.fromhex("4b504e500d0a1a0a")
 LIMIT = 10  # differences shown
+SETTLE = 12  # the frames after a level change in which the live play's log is still taking in the level's declarations
 ALIGN = 6  # the frames of the demo that tell where in the live play it began
 TIED = "tied"  # the name the tied-file test records under
 TIED_WAIT = 180  # seconds a program of the tied-file test may take
@@ -181,9 +182,8 @@ def max_tick(group: cldiff.Group) -> int:
 
 def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log] | None:
     """the two logs' frames from the demo's second to its last. The live log's frames are found by the demo's first
-    frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked at; the
-    first frame of each is left out: the demo's holds all its state, the live log's only what changed. None: no
-    such frames"""
+    frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked at.
+    None: no such frames"""
     a = [g for g in live.groups if g.frame is not None]
     b = [g for g in demo.groups if g.frame is not None]
     key = [g.frame for g in b[:ALIGN]]
@@ -192,9 +192,16 @@ def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log]
     )
     if start is None or len(a) - start < len(b):
         return None
+    a = a[start : start + len(b)]
+    # the live log takes a level's declarations in over several frames, the demo's all at once, and the first frame of
+    # the demo holds all its state: those frames are left out of both
+    drop = {0}
+    for i in range(1, len(b)):
+        if b[i].frame < b[i - 1].frame:  # type: ignore[operator]
+            drop.update(range(i, i + SETTLE))
     return (
-        dataclasses.replace(live, groups=a[start + 1 : start + len(b)]),
-        dataclasses.replace(demo, groups=b[1:]),
+        dataclasses.replace(live, groups=[g for i, g in enumerate(a) if i not in drop]),
+        dataclasses.replace(demo, groups=[g for i, g in enumerate(b) if i not in drop]),
     )
 
 
@@ -530,7 +537,7 @@ def check_tied(a: argparse.Namespace, out: Path) -> bool:
     if not kept[0] or [k.get("cause") for k in kept[1]] != ["end"] or int(kept[1][0]["snapshots"]) < MIN_FRAMES:
         problems.append(f"with the store as it was: {kept[:2]}")
     if not emptied[0] or [k.get("cause") for k in emptied[1]] != ["state"] or "is not installed" not in emptied[2]:
-        problems.append(f"with the store emptied: {emptied[:2]}")
+        problems.append(f"with the store emptied: {emptied[:2]}, its console ended: {emptied[2].splitlines()[-6:]}")
     if "ERROR" in kept[2] or "ERROR" in emptied[2]:
         problems.append("a play printed an error")
     if problems:
