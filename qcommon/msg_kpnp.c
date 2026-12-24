@@ -78,6 +78,7 @@ enum
 {
 	MSGK_UINT = 0x00,
 	MSGK_SINT = 0x01,
+	MSGK_DELTA = 0x02,		// signed, sent as the difference from the field's start value
 	MSGK_ANGLE = 0x03,
 	MSGK_INDEX = 0x04,
 	MSGK_ENTNUM = 0x05,
@@ -111,10 +112,10 @@ enum
 	X (R, gunframe, "gunframe", KPNP_CT_I32, ps.gunframe, MSGK_SINT, 0, 0) \
 	X (R, viewangles_y, "viewangles.y", KPNP_CT_F32_DEG, ps.viewangles[1], MSGK_ANGLE, 16, 0) \
 	X (R, viewoffset_z, "viewoffset.z", KPNP_CT_F32, ps.viewoffset[2], MSGK_SINT, 8192, 0) \
-	X (R, pm_origin_x, "pm.origin.x", KPNP_CT_I16, ps.pmove.origin[0], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_origin_x, "pm.origin.x", KPNP_CT_I16, ps.pmove.origin[0], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
 	X (R, pm_velocity_x, "pm.velocity.x", KPNP_CT_I16, ps.pmove.velocity[0], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
 	X (R, pm_velocity_y, "pm.velocity.y", KPNP_CT_I16, ps.pmove.velocity[1], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
-	X (R, pm_origin_y, "pm.origin.y", KPNP_CT_I16, ps.pmove.origin[1], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_origin_y, "pm.origin.y", KPNP_CT_I16, ps.pmove.origin[1], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
 	X (R, viewangles_x, "viewangles.x", KPNP_CT_F32_DEG, ps.viewangles[0], MSGK_ANGLE, 16, 0) \
 	X (R, pm_velocity_z, "pm.velocity.z", KPNP_CT_I16, ps.pmove.velocity[2], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
 	X (R, kick_angles_x, "kick_angles.x", KPNP_CT_F32, ps.kick_angles[0], MSGK_SINT, 4, 0) \
@@ -127,7 +128,7 @@ enum
 	X (R, kick_angles_y, "kick_angles.y", KPNP_CT_F32, ps.kick_angles[1], MSGK_SINT, 4, 0) \
 	X (R, viewoffset_y, "viewoffset.y", KPNP_CT_F32, ps.viewoffset[1], MSGK_SINT, 4, 0) \
 	X (R, blend_r, "blend.r", KPNP_CT_F32, ps.blend[0], MSGK_UINT, 255, 0) \
-	X (R, pm_origin_z, "pm.origin.z", KPNP_CT_I16, ps.pmove.origin[2], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_origin_z, "pm.origin.z", KPNP_CT_I16, ps.pmove.origin[2], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
 	X (R, parts, "parts", KPNP_CT_BYTES, parts, MSGK_BYTES, MSGK_PARTS_MAX, 0) \
 	X (R, blend_g, "blend.g", KPNP_CT_F32, ps.blend[1], MSGK_UINT, 255, 0) \
 	X (R, blend_b, "blend.b", KPNP_CT_F32, ps.blend[2], MSGK_UINT, 255, 0) \
@@ -178,18 +179,19 @@ enum
 	MSGK_STAT (X, R, 28) \
 	MSGK_STAT (X, R, 29)
 
-// kp.entity, at the step protocol 32 sends it. alpha is not sent: protocol 32 does not send it either.
+// kp.entity, at the step protocol 32 sends it, the origins as differences from the record's start. alpha is not sent:
+// protocol 32 does not send it either.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 8, 0) \
-	X (R, origin_y, "origin.y", KPNP_CT_F32, s.origin[1], MSGK_SINT, 8, 0) \
-	X (R, origin_x, "origin.x", KPNP_CT_F32, s.origin[0], MSGK_SINT, 8, 0) \
+	X (R, origin_y, "origin.y", KPNP_CT_F32, s.origin[1], MSGK_DELTA, 8, 0) \
+	X (R, origin_x, "origin.x", KPNP_CT_F32, s.origin[0], MSGK_DELTA, 8, 0) \
 	X (R, effects, "effects", KPNP_CT_U32, s.effects, MSGK_UINT, 0, 0) \
-	X (R, origin_z, "origin.z", KPNP_CT_F32, s.origin[2], MSGK_SINT, 8, 0) \
+	X (R, origin_z, "origin.z", KPNP_CT_F32, s.origin[2], MSGK_DELTA, 8, 0) \
 	X (R, renderfx2, "renderfx2", KPNP_CT_U32, s.renderfx2, MSGK_UINT, 0, 0) \
-	X (R, old_origin_x, "old_origin.x", KPNP_CT_F32, s.old_origin[0], MSGK_SINT, 8, 0) \
-	X (R, old_origin_y, "old_origin.y", KPNP_CT_F32, s.old_origin[1], MSGK_SINT, 8, 0) \
-	X (R, old_origin_z, "old_origin.z", KPNP_CT_F32, s.old_origin[2], MSGK_SINT, 8, 0) \
+	X (R, old_origin_x, "old_origin.x", KPNP_CT_F32, s.old_origin[0], MSGK_DELTA, 8, 0) \
+	X (R, old_origin_y, "old_origin.y", KPNP_CT_F32, s.old_origin[1], MSGK_DELTA, 8, 0) \
+	X (R, old_origin_z, "old_origin.z", KPNP_CT_F32, s.old_origin[2], MSGK_DELTA, 8, 0) \
 	X (R, angles_z, "angles.z", KPNP_CT_F32_DEG, s.angles[2], MSGK_ANGLE, 8, 0) \
 	X (R, lighting, "lighting", KPNP_CT_BYTES, lighting, MSGK_BYTES, MSGK_LIGHTING_MAX, 0) \
 	X (R, angles_x, "angles.x", KPNP_CT_F32_DEG, s.angles[0], MSGK_ANGLE, 8, 0) \
@@ -202,7 +204,9 @@ enum
 	X (R, sound, "sound", KPNP_CT_I32, s.sound, MSGK_INDEX, MSGK_T_SOUNDS, 0) \
 	X (R, scale, "scale", KPNP_CT_F32, s.scale, MSGK_REAL32, 0, 0)
 
-// kp.sound: protocol 32's sound message, its delays as one offset (16)
+// kp.sound: protocol 32's sound message, its delays as one offset (16): the volume and the attenuation at protocol 32's
+// steps, the offset in 64000ths of a second (both its thousandths and Kingpin's sixty-fourths), all signed, since the
+// registered default of 1 is added to the volume and the attenuation sent
 #define MSGK_SOUND_FIELDS(X, R) \
 	X (R, entity, "entity", KPNP_CT_U32, entity, MSGK_ENTNUM, 0, 0) \
 	X (R, index, "index", KPNP_CT_U32, index, MSGK_INDEX, MSGK_T_SOUNDS, 0) \
@@ -211,9 +215,9 @@ enum
 	X (R, origin_x, "origin.x", KPNP_CT_F32, origin[0], MSGK_SINT, 8, 0) \
 	X (R, origin_y, "origin.y", KPNP_CT_F32, origin[1], MSGK_SINT, 8, 0) \
 	X (R, origin_z, "origin.z", KPNP_CT_F32, origin[2], MSGK_SINT, 8, 0) \
-	X (R, volume, "volume", KPNP_CT_F32, volume, MSGK_UINT, 255, 0) \
-	X (R, attenuation, "attenuation", KPNP_CT_F32, attenuation, MSGK_REAL32, 0, 0) \
-	X (R, offset, "offset", KPNP_CT_F32, offset, MSGK_REAL32, 0, 0)
+	X (R, volume, "volume", KPNP_CT_F32, volume, MSGK_SINT, 255, 0) \
+	X (R, attenuation, "attenuation", KPNP_CT_F32, attenuation, MSGK_SINT, 64, 0) \
+	X (R, offset, "offset", KPNP_CT_F32, offset, MSGK_SINT, 64000, 0)
 
 // X (row, the class's number, kind, name)
 #define MSGK_CLASSES(X) \
