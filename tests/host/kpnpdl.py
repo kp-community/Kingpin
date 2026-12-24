@@ -26,8 +26,9 @@ The runs, in order (every one is run, and every failure reported, even after an 
             and .eject, in the manifest's order, into the game folder it writes to, and plays; its game folders gain
             exactly the files fetched, each the server's; the glTF file the server has beside the model is not
             offered, nor (generated) a glTF-only model whose original the client has installed; (generated) the
-            client's own sound, other bytes than the server's, is kept; the server leaves the 64-byte path out and
-            counts it; the file of length zero is not listed
+            client's own sound, other bytes than the server's under another letter case, is kept and no second file
+            of that name appears; the server leaves the 64-byte path out and counts it; the file of length zero is not
+            listed
   again     a second connection fetches nothing; after it, in the same program, a local game on the same map reads
             the map fetched (the open lines) and (generated) the client's own sound
   resume    a client quit when part of the map has arrived (no partial file but the map's); the next connection
@@ -388,7 +389,8 @@ def run_fetch(s: Setup, m: Mode, server: Engine) -> Engine:
     after = c.game_files()
     check_gained(s, run, before, after, number(line, "fetched"))
     for rel, data in s.own.items():
-        s.check(run, after.get(rel) == sha(data), f"the client's own {rel} was not kept")
+        mine = [x for x in after if x.lower() == rel.lower()]
+        s.check(run, [after[x] for x in mine] == [sha(data)], f"the client's own {rel} was not kept alone: {mine}")
     s.check(run, entered(c), "the client did not reach the level's snapshots")
     return c
 
@@ -699,6 +701,8 @@ def generated_setup(a: argparse.Namespace, base: Path) -> Setup:
     def client(root: Path) -> None:
         kc.client_game(root)
         shutil.copyfile(a.game_library, root / "main" / "gamex86_64.so")
+        sound = root / "main" / kc.SOUND  # under another letter case than the server's list names it
+        sound.rename(sound.with_name(sound.name.upper()))
 
     order = [f"maps/{kc.MAP}.bsp", kc.MODEL, kc.NEW_GLB, kc.NEW_FRAMES, kc.NEW_EJECT]
     own = {kc.SOUND: kc.client_files()[kc.SOUND]}

@@ -104,7 +104,7 @@ static installed_t	installed[MAX_FAKE];	// the files the search finds, besides t
 static int			num_installed;
 static char			game[MAX_OSPATH];		// the game folder in play: the case's
 static int			num_made;				// the files the unit wrote or renamed to
-static qboolean		outside;				// the unit wrote outside the game folder
+static qboolean		outside;				// the unit wrote or removed a file outside the game folder
 static qboolean		part_read_only;			// a partial file opened to append cannot be written
 static qboolean		part_unreadable;		// a partial file cannot be read
 static qboolean		search_blind;			// the search does not see the game folder (a link, a file it cannot open)
@@ -125,11 +125,17 @@ static fs_hash_t Hash (int id)
 	return h;
 }
 
-// a file the unit writes: counted, and whether it is in the game folder
-static void Made (const char *path)
+// a file the unit writes or removes: whether it is in the game folder
+static void Touched (const char *path)
 {
 	if (strncmp (path, game, strlen (game)) || path[strlen (game)] != '/')
 		outside = true;
+}
+
+// a file the unit writes: counted
+static void Made (const char *path)
+{
+	Touched (path);
 	num_made++;
 }
 
@@ -170,6 +176,7 @@ int FS_rename (const char *from, const char *to)
 
 int FS_remove (const char *path)
 {
+	Touched (path);
 	return remove (path);
 }
 
@@ -477,6 +484,7 @@ static void test_new_model_order (void)
 	TEST_CHECK (OnDisk ("models/h/x.frames") == -2 && PartLength ("models/h/x.frames") == -1);
 	TEST_CHECK (strstr (fake_log, "Download of models/h/x.glb failed: it is not a new model's") != NULL);
 	TEST_MSG ("%s", fake_log);
+	TEST_CHECK (!outside);
 }
 
 // a file beside a new model whose own fetch failed: there is no model for it to be beside
@@ -495,6 +503,7 @@ static void test_new_model_lost (void)
 	TEST_CHECK (OnDisk ("models/n/m.frames") == -2 && PartLength ("models/n/m.frames") == -1);
 	TEST_CHECK (strstr (fake_log, "Download of models/n/m.frames failed: it is not a new model's") != NULL);
 	TEST_MSG ("%s", fake_log);
+	TEST_CHECK (!outside);
 }
 
 static void test_want_held (void)
@@ -575,6 +584,7 @@ static void test_resume_from (void)
 	}
 	TEST_CHECK (CL_FileDone (e.entry));
 	TEST_CHECK (OnDisk ("maps/a.bsp") == 1 && PartLength ("maps/a.bsp") == -1);
+	TEST_CHECK (!outside);
 
 	Start ("resume_from");
 	MakePart ("maps/b.bsp", 2, 10, false);
@@ -586,6 +596,7 @@ static void test_resume_from (void)
 	TEST_CHECK (PartLength ("maps/b.bsp") == -1);
 	buf[0] = Content (2, 0);
 	TEST_CHECK (CL_FileData (e.entry, 0, buf, 1));		// fetched from 0
+	TEST_CHECK (!outside);
 }
 
 static void test_whole_partial (void)
@@ -607,6 +618,7 @@ static void test_whole_partial (void)
 	e = Entry ("maps/c.bsp", 10, 3);
 	TEST_CHECK (CL_FileWant (&e, 3, &from) == CLF_FETCH);
 	TEST_CHECK (from == 0 && PartLength ("maps/c.bsp") == -1);	// (made again with the first bytes)
+	TEST_CHECK (!outside);
 }
 
 static void test_zero_length (void)
@@ -689,6 +701,7 @@ static void test_data_write_fails (void)
 	part_read_only = false;
 	TEST_CHECK (!CL_FileDone (e.entry));					// needed: the level cannot be loaded
 	TEST_CHECK (OnDisk ("maps/b.bsp") == -2);
+	TEST_CHECK (!outside);
 }
 
 // a file of the entry's name the search finds by the fetch's end (in a pak, the base folder or the game folder): the fetch
@@ -720,6 +733,7 @@ static void test_commit_refused (void)
 	TEST_CHECK (!CL_FileDone (e.entry));					// needed: the level cannot be loaded
 	TEST_CHECK (PartLength ("maps/a.bsp") == -1 && OnDisk ("maps/a.bsp") == -2);
 	TEST_CHECK (strstr (fake_log, "Download of maps/a.bsp failed: its bytes on disk are not the server's") != NULL);
+	TEST_CHECK (!outside);
 }
 
 // a file of the entry's name in the game folder that the search does not see: the player's bytes stay
@@ -749,6 +763,7 @@ static void test_commit_blind (void)
 	TEST_CHECK (OnDisk ("sound/b.wav") == 7 && PartLength ("sound/b.wav") == -1);
 	TEST_CHECK (strstr (fake_log, "Download of sound/b.wav failed: it could not be written") != NULL);
 	TEST_MSG ("%s", fake_log);
+	TEST_CHECK (!outside);
 }
 
 static void test_failed_drops (void)
@@ -768,6 +783,7 @@ static void test_failed_drops (void)
 	TEST_CHECK (!CL_FilesPending ());
 	TEST_CHECK (strstr (fake_log, "Download of maps/a.bsp failed: the server cannot send it") != NULL);
 	TEST_MSG ("%s", fake_log);
+	TEST_CHECK (!outside);
 }
 
 static void test_level_ends (void)
@@ -789,6 +805,7 @@ static void test_level_ends (void)
 	TEST_CHECK (PartLength ("maps/a.bsp") == 1);		// and its partial file is kept
 	TEST_CHECK (OnDisk ("maps/a.bsp") == -2);
 	TEST_CHECK (CL_FileWant (&e, 7, &from) == CLF_SKIP);	// an entry of the level before
+	TEST_CHECK (!outside);
 }
 
 static void test_file_differs (void)
