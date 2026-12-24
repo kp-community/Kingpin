@@ -746,23 +746,13 @@ static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 	return true;
 }
 
-// the client a snapshot's rows are read from: the connection's, or the one inside the demo's player. A demo sends no
-// commands, so the command a snapshot applied stands for the newest one sent.
-static const kpnp_client *CLK_View (const kpnp_client_event *ev)
-{
-	if (!clk.player)
-		return clk.client;
-	if (ev->u.snapshot.input_applied.v < INT_MAX)
-		cls.netchan.outgoing_sequence = (int)ev->u.snapshot.input_applied.v + 1;
-	return kpnp_demo_player_client (clk.player);
-}
-
-// a snapshot of a level that is entered: until then the map that sizes its area bits may not be loaded
+// a snapshot of a level that is entered: until then the map that sizes its area bits may not be loaded. Its rows are read
+// from the connection's client, or from the one inside the demo's player.
 static qboolean CLK_Snapshot (const kpnp_client_event *ev, clk_close_t *why)
 {
 	if (!clk.entered)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "a snapshot before the level was entered");
-	return CL_KpnpSnapshot (CLK_View (ev), ev, &clk.counts, why);
+	return CL_KpnpSnapshot (clk.player ? kpnp_demo_player_client (clk.player) : clk.client, ev, &clk.counts, why);
 }
 
 // the commands a demo's stuffed text asks the server for are dropped: there is no server

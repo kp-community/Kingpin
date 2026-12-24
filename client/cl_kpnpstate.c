@@ -417,6 +417,20 @@ static uint64_t KS_StepBacks (const kpnp_client_event *ev)
 	return found;
 }
 
+/*
+The command a snapshot applied: one this client sent. A demo's commands are those of the client that recorded it, and this
+client sends none while it plays, so the one a demo's snapshot names stands for the newest sent.
+*/
+static qboolean KS_Applied (uint64_t input, clk_close_t *why)
+{
+	if (cl.attractloop && input < INT_MAX)
+		cls.netchan.outgoing_sequence = (int)input + 1;
+	if (input >= (uint64_t)cls.netchan.outgoing_sequence)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the snapshot applies command %llu, the newest sent is %i",
+			(unsigned long long)input, cls.netchan.outgoing_sequence - 1);
+	return true;
+}
+
 // SNAPSHOT: the snapshot read whole into cl.frame
 qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
 	clk_close_t *why)
@@ -429,9 +443,8 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	if (ev->u.snapshot.entities > MAX_EDICTS)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a snapshot of %llu entities, the most held is %i",
 			(unsigned long long)ev->u.snapshot.entities, MAX_EDICTS);
-	if (input >= (uint64_t)cls.netchan.outgoing_sequence)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the snapshot applies command %llu, the newest sent is %i",
-			(unsigned long long)input, cls.netchan.outgoing_sequence - 1);
+	if (!KS_Applied (input, why))
+		return false;
 	if (tick > (uint64_t)(INT_MAX / cls.frame_msec))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's tick %llu is out of range",
 			(unsigned long long)tick);
@@ -455,6 +468,8 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	if (!(cl.frame.playerstate.fov >= 1 && cl.frame.playerstate.fov <= 179))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a field of view of %g",
 			cl.frame.playerstate.fov);
+	if (cl.attractloop)
+		cl.frame.playerstate.pmove.pm_flags |= PMF_NO_PREDICTION;	// a demo's view is the recorded one, as protocol 32's
 	cl.frame.serverframe = (int)tick;
 	cl.frame.deltaframe = -1;
 	cl.frame.valid = true;
