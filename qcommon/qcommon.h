@@ -704,7 +704,7 @@ CMODEL
 cmodel_t	*CM_LoadMap (char *name, qboolean clientload, unsigned *checksum);
 void		CM_SourcesChanged (void);
 qboolean	CM_SourcesStale (void);	// 1 while a change is marked: the last load did not read the file again (a client load while the local server runs)
-const struct bspinfo_s	*CM_MapFacts (void);	// the loaded map's header facts (bsplump.h); NULL with no map and after a refused load
+qboolean	CM_FitsOriginal (void);	// whether the loaded map is one clients of protocol 32 can play (counts and face lightmaps within what the original game takes); false with no map and after a refused load
 cmodel_t	*CM_InlineModel (char *name);	// *1, *2, etc
 
 int			CM_NumClusters (void);

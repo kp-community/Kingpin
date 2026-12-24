@@ -819,20 +819,13 @@ CalcSurfaceExtents
 Fills in s->texturemins[] and s->extents[]
 ================
 */
-// the texture coordinates of a surface's vertices are inside this many texels (so that their grid cells fit an int)
-#define	MAX_SURFACE_COORD	100000000.0f
-
 void CalcSurfaceExtents (msurface_t *s)
 {
-	float	mins[2], maxs[2], val;
-	int		i,j, e;
+	bspaxis_t	axis[2] = {{0}};
+	int			i, j, e;
 	mvertex_t	*v;
-	mtexinfo_t	*tex;
-	int		bmins[2], bmaxs[2];
-	qboolean	bad[2] = {false, false};
+	mtexinfo_t	*tex = s->texinfo;
 
-	tex = s->texinfo;
-	
 	for (i=0 ; i<s->numedges ; i++)
 	{
 		e = loadmodel->surfedges[s->firstedge+i];
@@ -840,36 +833,19 @@ void CalcSurfaceExtents (msurface_t *s)
 			v = &loadmodel->vertexes[loadmodel->edges[e].v[0]];
 		else
 			v = &loadmodel->vertexes[loadmodel->edges[-e].v[1]];
-		
+
 		for (j=0 ; j<2 ; j++)
-		{
-			val = v->position[0] * tex->vecs[j][0] + 
-				v->position[1] * tex->vecs[j][1] +
-				v->position[2] * tex->vecs[j][2] +
-				tex->vecs[j][3];
-			if (!(val > -MAX_SURFACE_COORD && val < MAX_SURFACE_COORD))
-				bad[j] = true;
-			if (i == 0 || val < mins[j])
-				mins[j] = val;
-			if (i == 0 || val > maxs[j])
-				maxs[j] = val;
-		}
+			BSP_AxisAdd (&axis[j], BSP_TexCoord (v->position, tex->vecs[j]), i == 0);
 	}
 
 	for (i=0 ; i<2 ; i++)
-	{	
+	{
 		// no edges, or a coordinate that is not a number or out of range: no extents (Mod_FaceSamples refuses a lit surface)
-		if (s->numedges <= 0 || bad[i])
+		if (s->numedges <= 0 || !BSP_AxisExtents (&axis[i], &s->texturemins[i], &s->extents[i]))
 		{
 			s->texturemins[i] = 0;
 			s->extents[i] = -1;
-			continue;
 		}
-		bmins[i] = floor(mins[i]/16);
-		bmaxs[i] = ceil(maxs[i]/16);
-
-		s->texturemins[i] = bmins[i] * 16;
-		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
 	}
 }
 

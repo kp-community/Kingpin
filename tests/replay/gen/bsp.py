@@ -611,6 +611,27 @@ def many_areas(count: int, *, qbsp: bool = False) -> bytes:
     return _world(b, root, step * count, areas, portals, qbsp=qbsp)
 
 
+def lightmap_room(columns: int, *, rows: int, qbsp: bool = False) -> bytes:
+    """a gen_rooms-sized room of walls with no lighting whose floor is lit, its lightmap `columns` luxels wide and
+    `rows` high (the floor's texture axes are scaled to give it): the one face of the map with a lightmap of that
+    size, as the original game's renderer sees it. qbsp: the QBSP map layout"""
+    b = _new_map(ROOM_SIZE)
+    side = float(ROOM_SIZE)
+    scale = (16 * (columns - 1) / side, 16 * (rows - 1) / side)
+    corners: list[Point] = [(0.0, 0.0, 0.0), (side, 0.0, 0.0), (side, side, 0.0), (0.0, side, 0.0)]
+    lightofs = len(b.lighting)
+    b.lighting += bytes((160, 160, 160)) * (columns * rows)
+    fa = {
+        "floor": [b.polygon(2, 0, 0, corners, ti=b.tex("gen/floor", 2, scale=scale), styles=LIT, lightofs=lightofs)],
+        "ceil": [b.face(2, ROOM_HEIGHT, 1, (0, ROOM_SIZE, 0, ROOM_SIZE), "gen/ceil", styles=NO_LIGHT)],
+    }
+    fa |= _box_faces(b, 0, ROOM_SIZE, ends=(True, True), styles=NO_LIGHT, floor_ceil=False)
+    room = sorted(f for fs in fa.values() for f in fs)
+    leaf = b.leaf(0, 0, 1, (0, 0, 0), (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT), faces=room)
+    root = _box_chain(b, fa, 0, ROOM_SIZE, -(leaf + 1))
+    return _world(b, root, ROOM_SIZE, [(0, 0), (0, 0)], qbsp=qbsp)
+
+
 def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
     """a gen_rooms-sized room whose ceiling is one sky face and whose floor is one warped (SURF_WARP) face, each a
     regular polygon of `edges` edges inside the room's square; the four walls are lit as gen_rooms' are. qbsp: the QBSP

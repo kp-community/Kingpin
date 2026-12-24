@@ -351,6 +351,31 @@ def open_level_by_areas() -> Scenario:
 
 
 @scenario
+def closed_level_by_lightmap() -> Scenario:
+    """A client with the protocol of Kingpin 1.21 asks for a level of the original map layout that has a face with a
+    lightmap of 31 by 28 luxels, 868, one more than the original game's renderer takes, and nothing else past its
+    limits. The server refuses it as it refuses a level of the QBSP layout."""
+    s = new(closed_level_by_lightmap, 4000)
+    s.map = "gen_luxels_i"
+    s.client(500).move(MOVE_MSEC)
+    s.expect_sent(1, "print\\x0aThis client can't play the map gen_luxels_i over the network.")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def open_level_by_lightmap() -> Scenario:
+    """A client with the protocol of Kingpin 1.21 joins a level of the original map layout that has a face with a
+    lightmap of 51 by 17 luxels, 867, the most the original game's renderer takes: the level is open and the client is
+    let in and walks."""
+    s = new(open_level_by_lightmap, 4000)
+    s.map = "gen_luxels_o"
+    walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3000)
+    s.expect(1, "spawned", 2000)
+    return s
+
+
+@scenario
 def closed_level_short_request() -> Scenario:
     """A client with a short userinfo asks for a level that is not open. The answer is the print, its text cut from the
     end to the request's length and ended by its line feed."""

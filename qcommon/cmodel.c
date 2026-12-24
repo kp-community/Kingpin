@@ -30,6 +30,7 @@ int			checkcount;
 
 char		map_name[MAX_QPATH];
 static bspinfo_t	map_facts;		// the header facts of the file the loaded map was read from
+static qboolean		map_fits_original;	// the loaded map is one clients of protocol 32 can play (CM_FitsOriginal)
 
 // The collision map's memory, two blocks freed when the next map replaces them: the records of the map file, with room
 // after them for the box hull's (CM_AllocMap), and the visibility rows, the area portal states and the walks' stacks,
@@ -342,6 +343,7 @@ static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qbool
 		return code;
 	}
 	CM_Adopt (&map, records, &walks);
+	map_fits_original = BSP_FitsOriginal (&map_facts) && BSP_LightmapsFitOriginal (&map_facts, data);
 	return CMB_OK;
 }
 
@@ -369,6 +371,7 @@ static void CM_EmptyMap (void)
 		Com_Error (ERR_DROP, "not enough memory for the empty map");
 	}
 	CM_Adopt (&map, records, &walks);
+	map_fits_original = false;
 }
 
 /*
@@ -493,14 +496,16 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 
 /*
 ==================
-CM_MapFacts
+CM_FitsOriginal
 
-The header facts of the file the loaded map was read from; NULL with no map loaded (none asked for, or a refused load)
+Whether the loaded map is one clients of protocol 32 can play: its lumps and counts are within what they load
+(BSP_FitsOriginal) and every face's lightmap is one their renderer builds (BSP_LightmapsFitOriginal). False with no map
+loaded (none asked for, or a refused load)
 ==================
 */
-const bspinfo_t *CM_MapFacts (void)
+qboolean CM_FitsOriginal (void)
 {
-	return map_name[0] ? &map_facts : NULL;
+	return map_name[0] && map_fits_original;
 }
 
 /*

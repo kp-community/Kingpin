@@ -84,6 +84,14 @@ See the GNU General Public License for more details.
 //   F03 FitsOriginal a lump not in the file          one byte past the end, shifted, negative offset: false;
 //                                                    pop outside: true                                      fits_lumps_in_file
 //   F04 FitsOriginal a lump of part records          one byte over, one short: false; whole: true           fits_part_record
+//   F05 LightmapsFit a lightmap the original takes   127 by 6, 6 by 128, 51 by 17 (867 luxels): true        lightmaps_fit
+//   F06 LightmapsFit a lightmap it does not          128 by 1, 1 by 129, 31 by 28 (868), 52 by 17: false    lightmaps_too_large
+//   F07 LightmapsFit a face without a lightmap       sky, warp, both: 300 by 300 and no edges: true         lightmaps_sky_warp
+//   F08 LightmapsFit no lighting offset              31 by 28: false (the face is built all the same)       lightmaps_no_offset
+//   F09 LightmapsFit no extents                      no edges, a NaN coordinate, one out of range: false    lightmaps_no_extents
+//   F10 LightmapsFit an index one past its count     texinfo, surface edges (first, count, negative), edge
+//                                                    number (and its negative, INT_MIN), vertex: false      lightmaps_indexes
+//   F11 LightmapsFit no faces, or a bad face among good  true; the second of two bad: false                lightmaps_faces
 #include <limits.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -1337,6 +1345,235 @@ static void test_fits_part_record (void)
 	}
 }
 
+// ---- BSP_LightmapsFitOriginal: an image of one face on a rectangle of s by t luxels (16 texels a luxel) ----
+
+typedef struct
+{
+	byte	*b;
+	int		length;
+} lmimage_t;
+
+enum { LM_VERTS = 4, LM_EDGES = 5, LM_SURFEDGES = 4 };		// the vertexes of the rectangle, its edges (0 is not used)
+
+// the offsets of the lumps in the image
+#define LM_VERT_OFS		HEADER_SIZE
+#define LM_EDGE_OFS		(LM_VERT_OFS + LM_VERTS * (int)sizeof(dvertex_t))
+#define LM_SURFEDGE_OFS	(LM_EDGE_OFS + LM_EDGES * (int)sizeof(dedge_t))
+#define LM_TEXINFO_OFS	(LM_SURFEDGE_OFS + LM_SURFEDGES * (int)sizeof(int))
+#define LM_FACE_OFS		(LM_TEXINFO_OFS + (int)sizeof(texinfo_t))
+#define LM_LENGTH		(LM_FACE_OFS + (int)sizeof(dface_t))
+
+// the face's record fields (dface_t)
+static void lm_face (lmimage_t *m, int firstedge, int numedges, int texinfo, int lightofs)
+{
+	put_int (m->b, LM_FACE_OFS + 4, (unsigned int)firstedge);
+	put_short (m->b, LM_FACE_OFS + 8, (unsigned int)numedges);
+	put_short (m->b, LM_FACE_OFS + 10, (unsigned int)texinfo);
+	put_int (m->b, LM_FACE_OFS + 16, (unsigned int)lightofs);
+}
+
+// one face, its four edges and vertexes of an s by t luxel rectangle in the texture axes (1 0 0) and (0 1 0), and its
+// texinfo with the flags given
+static lmimage_t lm_image (int s, int t, int flags)
+{
+	lmimage_t	m = { header (LM_LENGTH), LM_LENGTH };
+	const float	x = 16.0f * (float)(s - 1), y = 16.0f * (float)(t - 1);
+	const float	points[LM_VERTS][2] = { { 0, 0 }, { 0, y }, { x, y }, { x, 0 } };
+	int			i;
+
+	for (i = 0; i < LM_VERTS; i++)
+	{
+		put_float (m.b, LM_VERT_OFS + i * (int)sizeof(dvertex_t), points[i][0]);
+		put_float (m.b, LM_VERT_OFS + i * (int)sizeof(dvertex_t) + 4, points[i][1]);
+	}
+	for (i = 1; i < LM_EDGES; i++)
+	{
+		put_short (m.b, LM_EDGE_OFS + i * (int)sizeof(dedge_t), (unsigned int)(i - 1));
+		put_short (m.b, LM_EDGE_OFS + i * (int)sizeof(dedge_t) + 2, (unsigned int)(i % LM_VERTS));
+		put_int (m.b, LM_SURFEDGE_OFS + (i - 1) * (int)sizeof(int), (unsigned int)i);
+	}
+	put_float (m.b, LM_TEXINFO_OFS, 1.0f);							// vecs[0] = (1 0 0 0)
+	put_float (m.b, LM_TEXINFO_OFS + 4 * (int)sizeof(float) + 4, 1.0f);	// vecs[1] = (0 1 0 0)
+	put_int (m.b, LM_TEXINFO_OFS + (int)offsetof(texinfo_t, flags), (unsigned int)flags);
+	lm_face (&m, 0, LM_SURFEDGES, 0, 0);
+	set_lump (m.b, LUMP_VERTEXES, LM_VERT_OFS, LM_VERTS * (int)sizeof(dvertex_t));
+	set_lump (m.b, LUMP_EDGES, LM_EDGE_OFS, LM_EDGES * (int)sizeof(dedge_t));
+	set_lump (m.b, LUMP_SURFEDGES, LM_SURFEDGE_OFS, LM_SURFEDGES * (int)sizeof(int));
+	set_lump (m.b, LUMP_TEXINFO, LM_TEXINFO_OFS, (int)sizeof(texinfo_t));
+	set_lump (m.b, LUMP_FACES, LM_FACE_OFS, (int)sizeof(dface_t));
+	return m;
+}
+
+// whether the image's lightmaps are ones the original game takes
+static qboolean lm_fit (const lmimage_t *m)
+{
+	bspinfo_t	info = facts (m->b, m->length, BSP_IBSP);
+
+	TEST_CHECK (BSP_FitsOriginal (&info));
+	return BSP_LightmapsFitOriginal (&info, m->b);
+}
+
+// the image of a rectangle of s by t luxels is (not) one the original game takes
+static void lm_expect (int s, int t, int flags, qboolean fits)
+{
+	lmimage_t	m = lm_image (s, t, flags);
+
+	TEST_CHECK_ (lm_fit (&m) == fits, "%d by %d luxels, flags %d", s, t, flags);
+	free (m.b);
+}
+
+static void test_lightmaps_fit (void)
+{
+	Fake_Reset ();
+	lm_expect (1, 1, 0, true);
+	lm_expect (127, 6, 0, true);
+	lm_expect (6, 128, 0, true);
+	lm_expect (51, 17, 0, true);		// 867 luxels
+	lm_expect (17, 51, 0, true);
+	lm_expect (127, 1, 0, true);
+	lm_expect (1, 128, 0, true);
+}
+
+static void test_lightmaps_too_large (void)
+{
+	Fake_Reset ();
+	lm_expect (128, 1, 0, false);
+	lm_expect (1, 129, 0, false);
+	lm_expect (31, 28, 0, false);		// 868 luxels
+	lm_expect (52, 17, 0, false);
+	lm_expect (300, 300, 0, false);
+}
+
+static void test_lightmaps_sky_warp (void)
+{
+	int		flags;
+
+	Fake_Reset ();
+	for (flags = SURF_SKY; flags <= (SURF_SKY | SURF_WARP); flags += SURF_SKY)
+	{
+		lmimage_t	m;
+
+		lm_expect (300, 300, flags, true);
+		m = lm_image (3, 3, flags);
+		lm_face (&m, 0, 0, 0, 0);		// no edges at all
+		TEST_CHECK_ (lm_fit (&m), "flags %d, no edges", flags);
+		lm_face (&m, -1, 20000, 0, 0);	// a range of surface edges that is not there
+		TEST_CHECK_ (lm_fit (&m), "flags %d, no surface edges", flags);
+		free (m.b);
+	}
+	lm_expect (300, 300, SURF_WARP | 0x1000, true);		// with other flags
+}
+
+static void test_lightmaps_no_offset (void)
+{
+	lmimage_t	m;
+
+	Fake_Reset ();
+	m = lm_image (31, 28, 0);
+	lm_face (&m, 0, LM_SURFEDGES, 0, -1);
+	TEST_CHECK (!lm_fit (&m));
+	free (m.b);
+	m = lm_image (31, 27, 0);
+	lm_face (&m, 0, LM_SURFEDGES, 0, -1);
+	TEST_CHECK (lm_fit (&m));
+	free (m.b);
+}
+
+static void test_lightmaps_no_extents (void)
+{
+	lmimage_t	m;
+	float		out_of_range[2] = { 1.0e9f, -1.0e9f };
+	int			i;
+
+	Fake_Reset ();
+	m = lm_image (3, 3, 0);
+	lm_face (&m, 0, 0, 0, 0);
+	TEST_CHECK (!lm_fit (&m));
+	free (m.b);
+	m = lm_image (3, 3, 0);
+	put_int (m.b, LM_VERT_OFS + 2 * (int)sizeof(dvertex_t), 0x7fc00000u);		// a NaN among the others
+	TEST_CHECK (!lm_fit (&m));
+	free (m.b);
+	for (i = 0; i < 2; i++)
+	{
+		m = lm_image (3, 3, 0);
+		put_float (m.b, LM_VERT_OFS + (int)sizeof(dvertex_t) + 4, out_of_range[i]);
+		TEST_CHECK_ (!lm_fit (&m), "a coordinate of %g", out_of_range[i]);
+		free (m.b);
+	}
+}
+
+// one index of the face's way to a vertex set to a value outside its lump
+static void test_lightmaps_indexes (void)
+{
+	lmimage_t	m;
+
+	Fake_Reset ();
+	m = lm_image (3, 3, 0);
+	TEST_CHECK (lm_fit (&m));
+	lm_face (&m, 0, LM_SURFEDGES, 1, 0);		// the texinfo past the last
+	TEST_CHECK (!lm_fit (&m));
+	lm_face (&m, 0, LM_SURFEDGES, -1, 0);
+	TEST_CHECK (!lm_fit (&m));
+	lm_face (&m, 1, LM_SURFEDGES, 0, 0);		// the last surface edge one past
+	TEST_CHECK (!lm_fit (&m));
+	lm_face (&m, 0, LM_SURFEDGES + 1, 0, 0);
+	TEST_CHECK (!lm_fit (&m));
+	lm_face (&m, LM_SURFEDGES, 1, 0, 0);
+	TEST_CHECK (!lm_fit (&m));
+	lm_face (&m, -1, LM_SURFEDGES, 0, 0);
+	TEST_CHECK (!lm_fit (&m));
+	lm_face (&m, 0, -1, 0, 0);
+	TEST_CHECK (!lm_fit (&m));
+	lm_face (&m, INT_MAX, 2, 0, 0);
+	TEST_CHECK (!lm_fit (&m));
+	free (m.b);
+
+	m = lm_image (3, 3, 0);
+	put_int (m.b, LM_SURFEDGE_OFS, LM_EDGES);		// edge number past the last
+	TEST_CHECK (!lm_fit (&m));
+	put_int (m.b, LM_SURFEDGE_OFS, (unsigned int)-LM_EDGES);
+	TEST_CHECK (!lm_fit (&m));
+	put_int (m.b, LM_SURFEDGE_OFS, 0x80000000u);		// INT_MIN has no negative
+	TEST_CHECK (!lm_fit (&m));
+	put_int (m.b, LM_SURFEDGE_OFS, 0x7fffffffu);
+	TEST_CHECK (!lm_fit (&m));
+	free (m.b);
+
+	m = lm_image (3, 3, 0);
+	put_short (m.b, LM_EDGE_OFS + (int)sizeof(dedge_t), LM_VERTS);		// a vertex past the last
+	TEST_CHECK (!lm_fit (&m));
+	put_short (m.b, LM_EDGE_OFS + (int)sizeof(dedge_t), 65535);
+	TEST_CHECK (!lm_fit (&m));
+	free (m.b);
+}
+
+static void test_lightmaps_faces (void)
+{
+	bspinfo_t	info;
+	byte		*b;
+	int			length = HEADER_SIZE + 2 * (int)sizeof(dface_t) + (int)sizeof(texinfo_t);
+	int			texinfo = HEADER_SIZE, faces = HEADER_SIZE + (int)sizeof(texinfo_t);
+
+	Fake_Reset ();
+	b = header (length);
+	set_lump (b, LUMP_TEXINFO, texinfo, (int)sizeof(texinfo_t));
+	set_lump (b, LUMP_FACES, faces, 0);
+	info = facts (b, length, BSP_IBSP);
+	TEST_CHECK (BSP_LightmapsFitOriginal (&info, b));		// no faces
+	// two faces on the texinfo, which has neither sky nor warp, with no edges and so no extents
+	set_lump (b, LUMP_FACES, faces, 2 * (int)sizeof(dface_t));
+	info = facts (b, length, BSP_IBSP);
+	TEST_CHECK (!BSP_LightmapsFitOriginal (&info, b));
+	// a texinfo that is sky: both fit
+	put_int (b, texinfo + (int)offsetof(texinfo_t, flags), SURF_SKY);
+	TEST_CHECK (BSP_LightmapsFitOriginal (&info, b));
+	// the second one on a texinfo that is not there
+	put_short (b, faces + (int)sizeof(dface_t) + 10, 1);
+	TEST_CHECK (!BSP_LightmapsFitOriginal (&info, b));
+	free (b);
+}
+
 TEST_LIST = {
 	{ "short_negative", test_short_negative },
 	{ "short_empty", test_short_empty },
@@ -1401,5 +1638,12 @@ TEST_LIST = {
 	{ "fits_layouts", test_fits_layouts },
 	{ "fits_lumps_in_file", test_fits_lumps_in_file },
 	{ "fits_part_record", test_fits_part_record },
+	{ "lightmaps_fit", test_lightmaps_fit },
+	{ "lightmaps_too_large", test_lightmaps_too_large },
+	{ "lightmaps_sky_warp", test_lightmaps_sky_warp },
+	{ "lightmaps_no_offset", test_lightmaps_no_offset },
+	{ "lightmaps_no_extents", test_lightmaps_no_extents },
+	{ "lightmaps_indexes", test_lightmaps_indexes },
+	{ "lightmaps_faces", test_lightmaps_faces },
 	{ NULL, NULL }
 };

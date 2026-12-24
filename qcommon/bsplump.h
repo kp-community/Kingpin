@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
 //
 // The engine's collision loader and the renderer's map loader both start from these facts and each applies its own policy
 // and its own messages. This file is compiled into both as the same source, as sha256.c is; nothing is linked across them.
-// It keeps no state, calls nothing but memset, memcpy and memcmp, and refuses nothing: a lump that lies outside the file
+// It keeps no state, calls nothing but memset, memcpy, memcmp, floor and ceil, and refuses nothing: a lump that lies outside the file
 // is reported as outside, a record is read as it is, and the caller decides what that means. BSP_ReadHeader reads the
 // first 160 bytes of the file; the record readers read the record they are asked for; BSP_ReadBspx reads the directory
 // after the lumps.
@@ -26,6 +26,7 @@ See the GNU General Public License for more details.
 #ifndef BSPLUMP_H
 #define BSPLUMP_H
 
+#include <math.h>
 #include <string.h>
 
 #include "qfiles.h"
@@ -141,8 +142,58 @@ int			BSP_ReadBspx (const void *data, int length, const bspinfo_t *info, bspxlum
 
 // True for an IBSP file whose lumps all lie in the file as whole records and whose counts are within what the clients that
 // join with protocol 32 can load (the limits of bsplump.c); false for every other layout. The server's test of whether a
-// level is open to Kingpin 1.21 clients calls it; the renderer compiles it unused.
+// map is one clients of protocol 32 can play calls it; the renderer compiles it unused.
 qboolean	BSP_FitsOriginal (const bspinfo_t *info);
+
+// True when every face with a lightmap (its texinfo has neither SURF_SKY nor SURF_WARP) of the IBSP file image data has
+// extents and a lightmap the original game's renderer can build: below 128 luxels wide, at most 128 high and at most 867
+// in all (the limits of bsplump.c). The file's lumps must all be inside it and whole (BSP_FitsOriginal says so); the
+// records are the file's, so every index a face leads to is tested against its lump's count, and a face that names
+// something outside does not fit. The server's test calls it; the renderer compiles it unused.
+qboolean	BSP_LightmapsFitOriginal (const bspinfo_t *info, const void *data);
+
+// The extents of a face on one texture axis, from the coordinates of its vertexes. A coordinate is a vertex's position
+// dotted with the axis (four floats: the direction and the offset); the coordinates of a face must all be numbers inside
+// MAX_SURFACE_COORD texels, so that their cells of 16 texels fit an int. The renderer's CalcSurfaceExtents and
+// BSP_LightmapsFitOriginal both use these, so that they cannot disagree.
+#define	MAX_SURFACE_COORD	100000000.0f
+
+typedef struct
+{
+	float		mins, maxs;			// the lowest and the highest coordinate added
+	qboolean	bad;				// a coordinate that is not a number, or out of range, was added
+} bspaxis_t;
+
+static inline float BSP_TexCoord (const float *position, const float *axis)
+{
+	return position[0] * axis[0] + position[1] * axis[1] + position[2] * axis[2] + axis[3];
+}
+
+// the coordinate of a face's next vertex (first: of its first one)
+static inline void BSP_AxisAdd (bspaxis_t *a, float coord, qboolean first)
+{
+	if (!(coord > -MAX_SURFACE_COORD && coord < MAX_SURFACE_COORD))
+		a->bad = true;
+	if (first || coord < a->mins)
+		a->mins = coord;
+	if (first || coord > a->maxs)
+		a->maxs = coord;
+}
+
+// The texture mins and the extents of the axis, both multiples of 16 (the grid of lightmap luxels the face's coordinates
+// fall in); false, and neither set, when a coordinate was bad.
+static inline qboolean BSP_AxisExtents (const bspaxis_t *a, int *texturemins, int *extents)
+{
+	int		lo, hi;
+
+	if (a->bad)
+		return false;
+	lo = (int)floor (a->mins / 16);
+	hi = (int)ceil (a->maxs / 16);
+	*texturemins = lo * 16;
+	*extents = (hi - lo) * 16;
+	return true;
+}
 
 // Little-endian fields of a file image, read byte by byte: no alignment is needed and the host's byte order does not matter.
 static inline unsigned int BSP_UInt (const byte *p)

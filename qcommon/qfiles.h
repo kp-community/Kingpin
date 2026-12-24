@@ -285,7 +285,7 @@ typedef struct miptex_s
 
 // what Kingpin 1.21's collision and renderer loaders take of each lump (BSP_FitsOriginal tests a map against them,
 // except for the models, faces and area portals: it takes 255 models, 32768 faces and
-// MAX_MAP_AREAS area portals)
+// MAX_MAP_AREAS area portals; BSP_LightmapsFitOriginal tests each face's lightmap against its renderer's page and light block)
 #define	MAX_MAP_MODELS		1024
 #define	MAX_MAP_BRUSHES		8192
 #define	MAX_MAP_ENTITIES	2048

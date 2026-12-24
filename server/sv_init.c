@@ -20,7 +20,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
-#include "../qcommon/bsplump.h"
 
 // As in Quake II 3.19: svs and sv live here (plus the *Index scratch name).
 server_static_t	svs;				// persistant server info
@@ -450,7 +449,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	sv.state = serverstate;
 	Com_SetServerState (sv.state);
 
-	open = serverstate != ss_game || BSP_FitsOriginal (CM_MapFacts ());
+	open = serverstate != ss_game || CM_FitsOriginal ();
 	SV_SetLevelOpen (open);
 
 	// create a baseline for more efficient communications

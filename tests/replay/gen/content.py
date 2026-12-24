@@ -15,6 +15,7 @@
 import shutil
 import struct
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +131,9 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     "gen_areas_i": (bsp.many_areas, 300, False),
     "gen_areas_o": (bsp.many_areas, 129, False),
     "gen_polys": (bsp.polygon_room, 200, False),
+    # a lit face of 31 x 28 luxels (868, one more than the original game's renderer takes) and one of 51 x 17 (867)
+    "gen_luxels_i": (partial(bsp.lightmap_room, rows=28), 31, False),
+    "gen_luxels_o": (partial(bsp.lightmap_room, rows=17), 51, False),
 }
 
 
