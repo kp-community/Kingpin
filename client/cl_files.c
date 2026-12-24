@@ -263,7 +263,7 @@ static const char *CLF_Commit (const char *path, int length, const fs_hash_t *ha
 	else if (FS_FileGamedir ((char *)path) >= 0)
 		why = "a file of that name is there now";
 	else if (DL_NewModelType (path) && !CL_NewModelWanted (path, true))
-		why = "the level's list names its model's original";
+		why = "it is not a new model's";
 	else if (FS_rename (part, name))
 		why = "it could not be written";
 	if (why)

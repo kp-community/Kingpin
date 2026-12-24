@@ -33,6 +33,7 @@ See the GNU General Public License for more details.
 //                 an original in the list                skipped: the original only                want_new_model
 //                 its format's setting off               skipped                                   want_new_model
 //                 listed before its original             fetched, not kept: only the original      new_model_order
+//                 beside a model whose fetch failed      fetched, not kept                         new_model_lost
 //   held          the installed file is the same         held                                      want_held
 //                 a file of that name with other bytes   skipped, kept: no line                    want_held
 //                 ... or another length                  skipped, kept                             want_held
@@ -472,7 +473,25 @@ static void test_new_model_order (void)
 	TEST_CHECK (OnDisk ("models/h/x.mdx") == 2);						// the original only
 	TEST_CHECK (OnDisk ("models/h/x.glb") == -2 && PartLength ("models/h/x.glb") == -1);
 	TEST_CHECK (OnDisk ("models/h/x.frames") == -2 && PartLength ("models/h/x.frames") == -1);
-	TEST_CHECK (strstr (fake_log, "Download of models/h/x.glb failed: the level's list names its model's original") != NULL);
+	TEST_CHECK (strstr (fake_log, "Download of models/h/x.glb failed: it is not a new model's") != NULL);
+	TEST_MSG ("%s", fake_log);
+}
+
+// a file beside a new model whose own fetch failed: there is no model for it to be beside
+static void test_new_model_lost (void)
+{
+	cl_fileentry_t	glb, frames;
+	int				from;
+
+	Start ("new_model_lost");
+	glb = Entry ("models/n/m.glb", 4, 1);
+	frames = Entry ("models/n/m.frames", 4, 3);
+	TEST_CHECK (CL_FileWant (&glb, 1, &from) == CLF_FETCH);
+	TEST_CHECK (CL_FileWant (&frames, 1, &from) == CLF_FETCH);
+	CL_FileFailed (glb.entry, "the server cannot send it");
+	TEST_CHECK (Fetch (&frames));
+	TEST_CHECK (OnDisk ("models/n/m.frames") == -2 && PartLength ("models/n/m.frames") == -1);
+	TEST_CHECK (strstr (fake_log, "Download of models/n/m.frames failed: it is not a new model's") != NULL);
 	TEST_MSG ("%s", fake_log);
 }
 
@@ -837,6 +856,7 @@ TEST_LIST = {
 	{ "want_types", test_want_types },
 	{ "want_new_model", test_want_new_model },
 	{ "new_model_order", test_new_model_order },
+	{ "new_model_lost", test_new_model_lost },
 	{ "want_held", test_want_held },
 	{ "total", test_total },
 	{ "resume_from", test_resume_from },
