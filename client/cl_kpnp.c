@@ -33,6 +33,9 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 #define	CLK_RESUME_PIECE	(16 * 1024)			// a resumed fetch's held bytes are given back in pieces of this size,
 #define	CLK_RESUME_FRAME	(1024 * 1024)		// and at most this many a frame
 #define	CLK_FETCH_RATE		2000000				// the rate stated while fetching a level's files when max_download_rate is 0 (B/s)
+#define	CLK_RATE			40000				// the rate stated in play while rate is at its default (B/s): a crowded fight needs
+												// more than protocol 32's 25000
+#define	CLK_RATE_MIN		2500				// the least rate stated: a peer reads a lower one as this (KP-RFC 0003 4.5)
 #define	CLK_ACK_DELAY_MS	5					// the most the client holds back an acknowledgement: the server keeps one
 												// piece of a file unacknowledged, so a fetch runs at a piece per round trip
 
@@ -44,7 +47,7 @@ static struct
 	qboolean		closing;		// closed from here: the CLOSED event is awaited
 	qboolean		cleared;		// "not sent over KPNP" has been said this level
 	qboolean		entered;		// the level's map is loaded and its ENTER sent: its snapshots can be read
-	qboolean		fetch_rate;		// the fetch rate is stated (CLK_FetchRate)
+	uint64_t		rate;			// the rate the library was given last: the HELLO's, then each PARAM's (CLK_Rate)
 	kpnp_level_serial	held;		// the READY of a level that waits for its fetches; 0: none
 	kpnp_file_answer	*answers;	// the level's file answers, in order; from answered on the library has not taken them
 	int				num_answers, answered, max_answers;
@@ -85,12 +88,25 @@ THE OBJECT
 ==============================================================================
 */
 
+/*
+The rate stated in play (KP-RFC 0003 4.5): the player's rate, from CLK_RATE_MIN to the most 4.5 allows. While rate is at
+its default, which protocol 32 servers are asked for, CLK_RATE: a player can still set a lower one.
+*/
+static uint64_t CLK_PlayRate (void)
+{
+	if (!strcmp (rate->string, CL_RATE_DEFAULT))
+		return CLK_RATE;
+	if (!(rate->value > CLK_RATE_MIN))		// (a value that is not a number too)
+		return CLK_RATE_MIN;
+	return rate->value < (float)UINT32_MAX ? (uint64_t)rate->value : UINT32_MAX;	// (2^32 as a float)
+}
+
 static void CLK_Limits (kpnp_limits *l)
 {
 	memset (l, 0, sizeof(*l));
 	l->size = sizeof(*l);
 	l->mtu = NETKPNP_MTU;
-	l->rate = kpnp_rate_of (KPNP_PRE_HELLO_RATE);
+	l->rate = kpnp_rate_of (CLK_PlayRate ());
 	l->window = NETKPNP_WINDOW;
 	l->max_message = CLK_MAX_MESSAGE;
 	l->max_table_bytes = CLK_MAX_BYTES;
@@ -153,6 +169,7 @@ static qboolean CLK_Create (void)
 		CLK_Destroy ();
 		return false;
 	}
+	clk.rate = limits.rate.v;
 	clk.clock.last = curtime;
 	return true;
 }
@@ -685,28 +702,36 @@ static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
 }
 
 /*
-While a fetch of the level's files is queued or running, the client states (PARAM, 4.6) a higher rate:
-max_download_rate when it is set, else CLK_FETCH_RATE, as protocol 32's downloads are held to max_download_rate alone.
-Once none is left, the rate of its HELLO again.
+The rate to state: while a fetch of the level's files is queued or running a higher one, max_download_rate when it is set,
+else CLK_FETCH_RATE, as protocol 32's downloads are held to max_download_rate alone; otherwise the rate of play.
 */
-static void CLK_FetchRate (void)
+static uint64_t CLK_WantedRate (qboolean fetching)
 {
-	qboolean			fetching = CL_FilesPending ();
+	if (!fetching)
+		return CLK_PlayRate ();
+	if (max_download_rate->value > 0 && max_download_rate->value < (float)UINT32_MAX)	// (2^32 as a float)
+		return (uint64_t)max_download_rate->value;
+	return CLK_FETCH_RATE;
+}
+
+// each frame: a rate other than the one stated last is stated (PARAM, 4.6), so a change of the player's rate reaches the
+// server during play, and a fetch's end goes back to the rate of play; its kpnp.rate event
+static void CLK_Rate (void)
+{
+	const qboolean		fetching = CL_FilesPending ();
+	const uint64_t		want = CLK_WantedRate (fetching);
 	kpnp_param_change	p;
 
-	if (fetching == clk.fetch_rate)
+	if (want == clk.rate)
 		return;
 	memset (&p, 0, sizeof(p));
 	p.size = sizeof(p);
 	p.has_rate = 1;
-	if (!fetching)
-		p.rate = kpnp_rate_of (KPNP_PRE_HELLO_RATE);
-	else if (max_download_rate->value > 0 && max_download_rate->value < (float)UINT32_MAX)	// (2^32 as a float)
-		p.rate = kpnp_rate_of ((uint64_t)max_download_rate->value);
-	else
-		p.rate = kpnp_rate_of (CLK_FETCH_RATE);
-	if (kpnp_client_param (clk.client, &p) == KPNP_OK)		// (otherwise again next frame)
-		clk.fetch_rate = fetching;
+	p.rate = kpnp_rate_of (want);
+	if (kpnp_client_param (clk.client, &p) != KPNP_OK)
+		return;		// (again next frame)
+	clk.rate = want;
+	KPLOG (LA_NET, LL_INFO, "kpnp.rate", "conn=%08x rate=%llu fetching=%d", clk.conn, (unsigned long long)want, fetching);
 }
 
 // each frame: the answers the library could not take, a resume's held bytes, and the load of a level that waited for its
@@ -725,7 +750,7 @@ static void CLK_FilesWork (void)
 		return;
 	}
 	CLK_Resume ();
-	CLK_FetchRate ();
+	CLK_Rate ();
 	if (!serial.v || CLK_FilesWaiting ())
 		return;
 	clk.held.v = 0;

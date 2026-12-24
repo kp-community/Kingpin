@@ -660,6 +660,7 @@ extern 	kbutton_t 	in_speed;
 extern	cvar_t	*cl_physical_memory;	// defined in cl_main.c (CL_CheckSystem)
 
 extern	cvar_t	*rate;	// cl_main.c
+#define	CL_RATE_DEFAULT	"25000"	// rate's default: the original's was 4000; 25000 as the community patch (the menu's "T1/LAN")
 void CL_CopyString (char *dst, const char *src, int size);	// cl_main.c: strncpy (dst, src, size - 1), terminated at size - 1
 float CalcFov (float fov_x, float width, float height);	// cl_view.c
 float V_DemoFov (float recorded);	// cl_view.c, cl_demofov

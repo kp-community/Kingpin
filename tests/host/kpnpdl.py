@@ -28,10 +28,11 @@ The runs, in order (every one is run, and every failure reported, even after an 
             offered, nor (generated) a glTF-only model whose original the client has installed; (generated) the
             client's own sound, other bytes than the server's under another letter case, is kept and no second file
             of that name appears; the server leaves the 64-byte path out and counts it; the file of length zero is not
-            listed
+            listed; the client's HELLO states the rate of play (40000, its setting rate at the default), it states a
+            higher rate while it fetches and the rate of play again after (kpnp.rate)
   again     a second connection fetches nothing and reads the map fetched (the open lines) and (generated) the
-            client's own sound; then a new program from the same folders plays a local game on that map, and reads the
-            map fetched
+            client's own sound; a rate set during play is stated (kpnp.rate); then a new program from the same folders
+            plays a local game on that map, and reads the map fetched
   resume    a client quit when part of the map has arrived (no partial file but the map's); the next connection
             resumes the fetch (resumed=1). Then on other folders: the partial map damaged before the next connection,
             whose fetch then fails and closes it (the map is needed), and a third that fetches the map from its start;
@@ -91,6 +92,8 @@ CLIENT = ("in_script 1", "cl_maxfps 60", "r_maxfps 60", "cd_nocd 1")
 KPNP = (*CLIENT, "cl_kpnp 1")  # a client of the KPNP runs; the p32 run's has cl_kpnp 0
 HELD_FRAMES = 1500  # the frames a client of the "again" run plays the level before it disconnects (at cl_maxfps 60)
 HELD_SECONDS = HELD_FRAMES // 60
+PLAY_RATE = 40000  # the rate a client states in play while its setting rate is at its default (cl_kpnp.c)
+LOW_RATE = 10000  # the rate the "again" run's client sets during play
 FIELD = re.compile(r'(\w+)=("(?:[^"\\]|\\.)*"|\S*)')
 
 
@@ -415,6 +418,13 @@ def run_fetch(s: Setup, m: Mode, server: Engine) -> Engine:
         mine = [x for x in after if x.lower() == rel.lower()]
         s.check(run, [after[x] for x in mine] == [sha(data)], f"the client's own {rel} was not kept alone: {mine}")
     s.check(run, entered(c), "the client did not reach the level's snapshots")
+    conn = fields(c.events("kpnp.open")[0]).get("conn") if c.events("kpnp.open") else "-"
+    opened = [fields(x) for x in server.events("kpnp.open")]
+    opened_rate = [int(x.get("rate", "-1")) for x in opened if x.get("conn") == conn and "client" in x]
+    s.check(run, opened_rate == [PLAY_RATE], f"the client's HELLO did not state {PLAY_RATE}: {opened_rate}")
+    rates = [number(x, "rate") for x in c.events("kpnp.rate")]
+    fetch_then_play = rates[1:] == [PLAY_RATE] and rates[0] > PLAY_RATE
+    s.check(run, fetch_then_play, f"kpnp.rate: {rates}, not a fetch's rate then {PLAY_RATE}")
     return c
 
 
@@ -433,7 +443,7 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
     client's own sound; then a new program from those folders plays a local game on the same map: the map fetched"""
     run = "again"
     root = first.root
-    script = connect() + held_script() + "disconnect\n"
+    script = connect() + held_script() + f"rate {LOW_RATE}\nw100\ndisconnect\n"
     scene = [f"sv 0 model {s.model}", *([kc.cs_sound(1, kc.SOUND)] if m.generated else [])]
     # the open lines are debug lines; the sounds are loaded on the main thread (s_async 0), which prints theirs before
     # the level's map.load event
@@ -447,6 +457,8 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
     held = number(line, "held_installed")
     s.check(run, number(line, "fetched") == 0 and held >= len(s.order), f"kpnp.files: {line!r}")
     s.check(run, entered(c), "the client did not reach the level's snapshots")
+    rates = [number(x, "rate") for x in c.events("kpnp.rate")]
+    s.check(run, rates == [LOW_RATE], f"the rate set during play was not stated alone: {rates}")
     s.check(run, c.game_files() == before, "the game folders changed")
     for rel in (f"maps/{s.map}.bsp", *s.own):
         s.check(run, opened(c.log(), rel), f"no open line names {rel} in the game folders while connected")
