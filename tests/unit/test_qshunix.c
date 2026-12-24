@@ -13,9 +13,11 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the platform layer both binaries compile outside Windows (unix/q_shunix.c): the clock, folders, files,
-// the case of a path and the home folder. The program has no fakes: the two services the file calls besides the shared
-// code are Com_Printf and Sys_Error, below. The renderer's own hunk (ref_gl/q_shunix.c) is compiled in too; only its
-// sizes that are refused are tested here. The expected values are written here by hand.
+// the case of a path and the home folder; and of the engine's rename (unix/sys_rename.c). The program has no fakes of
+// the engine: the two services the files call besides the shared code are Com_Printf and Sys_Error, below. Of the
+// system's calls, renameat2 and link are this program's own: they pass to the kernel unless a case makes them fail as a
+// file system without them does. The renderer's own hunk (ref_gl/q_shunix.c) is compiled in too; only its sizes that
+// are refused are tested here. The expected values are written here by hand.
 //
 // Partitions (function, partition, representative input, case):
 //
@@ -27,6 +29,9 @@ See the GNU General Public License for more details.
 //   Sys_FileExists    a file; a folder; missing      true; true; false                       file_exists
 //   Sys_Rename        to a free name                 renamed, from gone                      rename_never_replaces
 //                     to a file that exists          fails, both files as they were          rename_never_replaces
+//                     no renameat2 flag (EINVAL)     the same, by a second name              rename_without_noreplace
+//                     no renameat2 (ENOSYS), no      the same, by a look and rename          rename_without_links
+//                     second names (EPERM, EOPNOTSUPP)
 //   Sys_CasePath      the names on disk              "maps/some_map.bsp": "Maps/Some_Map.bsp" case_path_finds_names
 //                     a missing file; missing folder false, the existing parts corrected     case_path_missing
 //                     the first keep characters      kept as given                           case_path_keep
@@ -36,11 +41,16 @@ See the GNU General Public License for more details.
 //                     HOME not set                   ""                                      home_dir_no_home
 //   Hunk_Alloc        sizes -1, -31, INT_MAX,        refused, hunk unchanged: "Hunk_Alloc overflow", or NULL
 //                     INT_MAX - 30                   after Hunk_TryBegin                     hunk_bad_sizes
+#define _GNU_SOURCE		// renameat2, syscall
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <setjmp.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -80,6 +90,39 @@ static const char *alloc_error (int size)
 }
 
 static char	tmp[PATH_MAX];
+
+// the errors renameat2 and link fail with (0: they pass to the kernel), and how often each was called
+static int	renameat2_error, link_error;
+static int	renameat2_calls, link_calls;
+
+int renameat2 (int olddirfd, const char *oldpath, int newdirfd, const char *newpath, unsigned int flags)
+{
+	renameat2_calls++;
+	if (renameat2_error)
+	{
+		errno = renameat2_error;
+		return -1;
+	}
+	return (int)syscall (SYS_renameat2, olddirfd, oldpath, newdirfd, newpath, flags);
+}
+
+int link (const char *oldpath, const char *newpath)
+{
+	link_calls++;
+	if (link_error)
+	{
+		errno = link_error;
+		return -1;
+	}
+	return linkat (AT_FDCWD, oldpath, AT_FDCWD, newpath, 0);
+}
+
+static void fail_renames (int renameat2_with, int link_with)
+{
+	renameat2_error = renameat2_with;
+	link_error = link_with;
+	renameat2_calls = link_calls = 0;
+}
 
 // a folder of the test's own with Maps/Some_Map.bsp in it; tmp is its name
 static void make_tree (void)
@@ -213,7 +256,8 @@ static void write_byte (const char *path, int c)
 	fclose (f);
 }
 
-static void test_rename_never_replaces (void)
+// Sys_Rename onto a file that exists fails and leaves both files; onto a free name it renames
+static void check_rename (void)
 {
 	char	from[PATH_MAX + 32], to[PATH_MAX + 32], free_name[PATH_MAX + 32];
 
@@ -229,6 +273,30 @@ static void test_rename_never_replaces (void)
 	TEST_CHECK (first_byte (free_name) == 'n' && !Sys_FileExists (from));
 	unlink (free_name);
 	remove_tree ();
+}
+
+static void test_rename_never_replaces (void)
+{
+	fail_renames (0, 0);
+	check_rename ();
+	TEST_CHECK (renameat2_calls == 2 && link_calls == 0);
+}
+
+static void test_rename_without_noreplace (void)
+{
+	fail_renames (EINVAL, 0);
+	check_rename ();
+	TEST_CHECK (renameat2_calls == 2 && link_calls == 2);
+}
+
+static void test_rename_without_links (void)
+{
+	fail_renames (ENOSYS, EPERM);
+	check_rename ();
+	TEST_CHECK (renameat2_calls == 2 && link_calls == 2);
+	fail_renames (ENOSYS, EOPNOTSUPP);
+	check_rename ();
+	TEST_CHECK (renameat2_calls == 2 && link_calls == 2);
 }
 
 static void test_case_path_finds_names (void)
@@ -336,6 +404,8 @@ TEST_LIST = {
 	{ "mkdir_new_and_existing", test_mkdir_new_and_existing },
 	{ "file_exists", test_file_exists },
 	{ "rename_never_replaces", test_rename_never_replaces },
+	{ "rename_without_noreplace", test_rename_without_noreplace },
+	{ "rename_without_links", test_rename_without_links },
 	{ "case_path_finds_names", test_case_path_finds_names },
 	{ "case_path_missing", test_case_path_missing },
 	{ "case_path_keep", test_case_path_keep },

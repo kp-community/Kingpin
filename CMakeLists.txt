@@ -83,8 +83,8 @@ if(WIN32)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
 	set(KP_PLATFORM_SOURCES
-		unix/in_joy_null.c unix/kplog_unix.c unix/net_udp.c unix/q_shunix.c unix/sys_signal.c unix/sys_tcp.c
-		unix/sys_unix.c)
+		unix/in_joy_null.c unix/kplog_unix.c unix/net_udp.c unix/q_shunix.c unix/sys_rename.c unix/sys_signal.c
+		unix/sys_tcp.c unix/sys_unix.c)
 endif()
 
 # the SDL3 layer: the window, input and sound
