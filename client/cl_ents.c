@@ -884,7 +884,7 @@ static void CL_ParseAreaBits (frame_t *frame)
 	int			len;
 
 	len = MSG_ReadByte (&net_message);
-	if (len > (int)sizeof(frame->areabits))
+	if (len < 0 || len > (int)sizeof(frame->areabits))
 		Com_Error (ERR_DROP, "CL_ParseFrame: areabits length %i", len);
 	MSG_ReadData (&net_message, frame->areabits, len);
 	frame->areabytes = len;
