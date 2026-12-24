@@ -69,7 +69,7 @@ See the GNU General Public License for more details.
 //   A10 the accessors the last record of a lump      ending at the end of the file, at an odd offset         last_record
 //   A11 the accessors an unknown layout              read as IBSP records                                    unknown_reads_ibsp
 //   L01 BSP_Layout  each identifier                  IBSP, QBSP; IBSQ, QBSp, zeros: BSP_UNKNOWN             layout_idents
-//   L02 BSP_Layout  a short file                     0 (NULL), 1, 3 bytes: BSP_UNKNOWN; 4 bytes read        layout_short
+//   L02 BSP_Layout  a short file                     0 (NULL), 1, 3, -1, INT_MIN: BSP_UNKNOWN; 4 bytes read layout_short
 //   X01 ReadBspx    no directory                     the file ends with the lumps; 3 bytes after; not BSPX  bspx_none
 //   X02 ReadBspx    one entry                        name, offset, length, inside; a 24-byte name ends      bspx_one
 //   X03 ReadBspx    several entries                  three; max 1 fills one and returns 3; max 0, out NULL  bspx_several
@@ -78,8 +78,12 @@ See the GNU General Public License for more details.
 //   X06 ReadBspx    a directory cut short            BSPX with no count, with 3 of its bytes: BSP_ERR_BSPX  bspx_cut_short
 //   X07 ReadBspx    where it starts                  after the lump that ends last, rounded up to 4; a lump
 //                                                    outside the file does not count; the header's end      bspx_start
-//   F01 FitsOriginal each lump at its limit          true; one past: false; lighting and pop: any size      fits_limits
+//   F01 FitsOriginal each lump at its limit          true; one past: false (models 255, faces 32768, lighting
+//                                                    4 * MAX_MAP_LIGHTING); pop: any size                   fits_limits
 //   F02 FitsOriginal other layouts                   an empty QBSP or unknown file: false; empty IBSP: true fits_layouts
+//   F03 FitsOriginal a lump not in the file          one byte past the end, shifted, negative offset: false;
+//                                                    pop outside: true                                      fits_lumps_in_file
+//   F04 FitsOriginal a lump of part records          one byte over, one short: false; whole: true           fits_part_record
 #include <limits.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -1029,6 +1033,7 @@ static void test_layout_short (void)
 	set_ident (b, "QBSP");
 	TEST_CHECK (BSP_Layout (b, 1) == BSP_UNKNOWN && BSP_Layout (b, 3) == BSP_UNKNOWN);
 	TEST_CHECK (BSP_Layout (b, 4) == BSP_QBSP);
+	TEST_CHECK (BSP_Layout (b, -1) == BSP_UNKNOWN && BSP_Layout (b, INT_MIN) == BSP_UNKNOWN);
 	free (b);
 }
 
@@ -1217,9 +1222,11 @@ static void test_bspx_start (void)
 
 static void test_fits_limits (void)
 {
-	// the planes, nodes, leafs, leaf brushes, brushes and brush sides less the box hull's room
-	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536 - 12, 65536, 0x100000, 65536 - 6, 8192, 65536, -1,
-		65536 - 1, 65536, 65536 - 1, 128000, 255999, 1024, 8192 - 1, 65536 - 6, -1, 256, 1024 };
+	// the planes, nodes, leafs, leaf brushes, brushes and brush sides less the box hull's room; the models one less than
+	// a byte numbers (the world is model 1), the faces a signed 16-bit leaf face number, the lighting four times
+	// MAX_MAP_LIGHTING
+	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536 - 12, 65536, 0x100000, 65536 - 6, 8192, 32768, 4 * 0x200000,
+		65536 - 1, 65536, 65536 - 1, 128000, 255999, 255, 8192 - 1, 65536 - 6, -1, 256, 1024 };
 	int					lump;
 
 	Fake_Reset ();
@@ -1253,7 +1260,9 @@ static void test_fits_layouts (void)
 	bspinfo_t	info;
 
 	Fake_Reset ();
-	TEST_CHECK (BSP_FitsOriginal (&(bspinfo_t){ .layout = BSP_IBSP }));
+	set_ident (b, "IBSP");
+	info = facts (b, HEADER_SIZE, BSP_IBSP);
+	TEST_CHECK (BSP_FitsOriginal (&info));
 	set_ident (b, "QBSP");
 	info = facts (b, HEADER_SIZE, BSP_QBSP);
 	TEST_CHECK (!BSP_FitsOriginal (&info));
@@ -1261,6 +1270,71 @@ static void test_fits_layouts (void)
 	info = facts (b, HEADER_SIZE, BSP_UNKNOWN);
 	TEST_CHECK (!BSP_FitsOriginal (&info));
 	free (b);
+}
+
+// a map within every count that has one lump outside the file, or one that is not whole records, is not playable
+static void test_fits_lumps_in_file (void)
+{
+	static const int	lumps[] = { LUMP_VERTEXES, LUMP_PLANES, LUMP_ENTITIES, LUMP_LIGHTING, LUMP_AREAPORTALS };
+	int					i;
+
+	Fake_Reset ();
+	for (i = 0; i < (int)(sizeof(lumps) / sizeof(lumps[0])); i++)
+	{
+		int			lump = lumps[i];
+		int			size = BSP_RecordSize (BSP_IBSP, lump);
+		byte		*b = header (HEADER_SIZE + 4 * size);
+		bspinfo_t	info;
+
+		set_lump (b, lump, HEADER_SIZE, 4 * size);
+		info = facts (b, HEADER_SIZE + 4 * size, BSP_IBSP);
+		TEST_CHECK_ (BSP_FitsOriginal (&info), "lump %d inside", lump);
+		info = facts (b, HEADER_SIZE + 4 * size - 1, BSP_IBSP);		// one byte of the lump is not in the file
+		TEST_CHECK_ (!BSP_FitsOriginal (&info), "lump %d outside", lump);
+		set_lump (b, lump, HEADER_SIZE + 1, 4 * size);
+		info = facts (b, HEADER_SIZE + 4 * size, BSP_IBSP);			// starts a byte later: ends past the file
+		TEST_CHECK_ (!BSP_FitsOriginal (&info), "lump %d shifted out", lump);
+		set_lump (b, lump, -HEADER_SIZE, 4 * size);
+		info = facts (b, HEADER_SIZE + 4 * size, BSP_IBSP);			// a negative offset
+		TEST_CHECK_ (!BSP_FitsOriginal (&info), "lump %d at a negative offset", lump);
+		free (b);
+	}
+	// the pop lump no loader reads may lie anywhere
+	{
+		byte		*b = header (HEADER_SIZE);
+		bspinfo_t	info;
+
+		set_lump (b, LUMP_POP, HEADER_SIZE + 100, 8);
+		info = facts (b, HEADER_SIZE, BSP_IBSP);
+		TEST_CHECK (BSP_FitsOriginal (&info));
+		free (b);
+	}
+}
+
+static void test_fits_part_record (void)
+{
+	static const int	lumps[] = { LUMP_VERTEXES, LUMP_PLANES, LUMP_FACES, LUMP_MODELS };
+	int					i;
+
+	Fake_Reset ();
+	for (i = 0; i < (int)(sizeof(lumps) / sizeof(lumps[0])); i++)
+	{
+		int			lump = lumps[i];
+		int			size = BSP_RecordSize (BSP_IBSP, lump);
+		byte		*b = header (HEADER_SIZE + 2 * size);
+		bspinfo_t	info;
+
+		set_lump (b, lump, HEADER_SIZE, size + 1);					// a record and one byte over
+		info = facts (b, HEADER_SIZE + 2 * size, BSP_IBSP);
+		TEST_CHECK_ (!BSP_FitsOriginal (&info), "lump %d one byte over", lump);
+		set_lump (b, lump, HEADER_SIZE, size - 1);					// less than a record
+		info = facts (b, HEADER_SIZE + 2 * size, BSP_IBSP);
+		TEST_CHECK_ (!BSP_FitsOriginal (&info), "lump %d one byte short", lump);
+		set_lump (b, lump, HEADER_SIZE, 2 * size);
+		info = facts (b, HEADER_SIZE + 2 * size, BSP_IBSP);
+		TEST_CHECK_ (BSP_FitsOriginal (&info), "lump %d whole", lump);
+		free (b);
+	}
 }
 
 TEST_LIST = {
@@ -1325,5 +1399,7 @@ TEST_LIST = {
 	{ "bspx_start", test_bspx_start },
 	{ "fits_limits", test_fits_limits },
 	{ "fits_layouts", test_fits_layouts },
+	{ "fits_lumps_in_file", test_fits_lumps_in_file },
+	{ "fits_part_record", test_fits_part_record },
 	{ NULL, NULL }
 };

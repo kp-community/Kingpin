@@ -139,9 +139,9 @@ typedef struct
 } bspxlump_t;
 int			BSP_ReadBspx (const void *data, int length, const bspinfo_t *info, bspxlump_t *out, int max);
 
-// True for an IBSP file whose lump counts are all within what Kingpin 1.21's collision and renderer loaders take (the
-// MAX_MAP_* limits of qfiles.h, none on the lighting); false for every other layout. The server's test of whether a level is open to Kingpin
-// 1.21 clients calls it; the renderer compiles it unused.
+// True for an IBSP file whose lumps all lie in the file as whole records and whose counts are within what the clients that
+// join with protocol 32 can load (the limits of bsplump.c); false for every other layout. The server's test of whether a
+// level is open to Kingpin 1.21 clients calls it; the renderer compiles it unused.
 qboolean	BSP_FitsOriginal (const bspinfo_t *info);
 
 // Little-endian fields of a file image, read byte by byte: no alignment is needed and the host's byte order does not matter.
