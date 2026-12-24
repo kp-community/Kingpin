@@ -240,13 +240,15 @@ without `__init__.py`, one without a `@scene` function of its name, or one whose
 The scenes of the group `world` put the renderer's world tables at, and past, the limits the original game and this
 renderer once had, and pin what it does there; the tables are now sized from the map, so each of those maps loads and
 draws whole: the lightmap pages (126 to 130 pages in a map, and 300 with a model and a picture registered after the map
-and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap a page takes; a map overlay whose
+and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap 1.21's page takes; two lightmaps larger
+than its page and light block, on a page the map sizes, `world_lightmap_large` and `world_lightmap_large_nomt`; a map overlay whose
 pages make 128 or 129), the buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
 fixed-function path, the world shader's two sets and a brush entity), the index stream (a bucket of more than 699,050
 triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the renderer decompresses
 and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
 1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
-`gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face) have the scenes `world_chain`,
+`gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face;
+`gen_luxels_i` and `gen_luxels_o`, in the IBSP layout, one lit face of 31 x 28 luxels, one more than the original game's renderer holds, and one of 51 x 17, the most it holds) have the scenes `world_chain`,
 `world_deep`, `world_areas` and `world_polys`; `world_zline` walks a line light along `gen_chain`'s 1,500 planes, and
 `world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
 original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
@@ -729,9 +731,11 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `antilag_inside` | the shooter stands inside the target's box as he sees it, not its box now, and fires away from it: the target stays where it is now for the shot, which misses |
 | `closed_level_refusal` | a protocol 32 client asks for a level on `gen_rooms_q`, a map the original game cannot load: after its challenge it is refused with the print that names the map, and the console says that no client can join |
 | `closed_level_by_areas` | the same on `gen_areas_i`, a map of the original layout with 301 areas |
+| `closed_level_by_lightmap` | the same on `gen_luxels_i`, a map of the original layout with a lit face of 31 by 28 luxels (868, one more than the original game's renderer takes) |
 | `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer is the print, its text cut from the end to the request's length, line feed kept |
 | `closed_level_change` | one client is in the game when the operator changes to `gen_rooms_q` (`gamemap`): the server drops it with the print and the disconnect; back on `gen_rooms` (`map`) a client that asks is let in |
 | `closed_level_change_quiet` | the client in the game asked for chat only (`msg 3`) when the operator changes to `gen_rooms_q`: it still gets the print that says why, before the disconnect |
+| `open_level_by_lightmap` | a protocol 32 client joins and walks on `gen_luxels_o`, a map of the original layout with a lit face of 51 by 17 luxels (867, the most the original game's renderer takes): the level is open |
 | `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 130 areas and 256 area portal records, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
 
 ## The server log
@@ -1096,8 +1100,9 @@ it do not run: a case that expects one runs alone (`--only`).
 The renderer-only map cases (`cases/bsp_render.py`) are one map for each partition of the renderer's lumps, made from
 the small valid map with the builders of `formats/bsp.py` (`add_quad` is a face whose lightmap has a chosen size in
 luxels, `add_texinfo` and the texinfo chains, `visibility`, `node_chain`, `pack_lighting`), at the boundary of each
-value. The values the loader must report come from the container, so the limits (`MAX_MAP_*`, the lightmap page, the
-most luxels the renderer's light map builder holds) are named once, in `formats/bsp.py`. The collision loader is not
+value. The values the loader must report come from the container, so the limits (`MAX_MAP_*`, the original game's lightmap
+page and the most luxels its light map builder holds, which the renderer no longer has but the network test keeps, and the
+largest texture of the test's OpenGL) are named once, in `formats/bsp.py`. The collision loader is not
 run on them.
 
 The `draw` loader draws a map: the renderer is started again (as `vid_restart` starts it) with the case's variables,
@@ -1106,8 +1111,8 @@ loads it with its inline models registered, and one frame is drawn from above th
 each inline model at the origin, every light style at full and no dynamic light. The result is `verdict=ok` when
 nothing refused the frame; after the case the renderer is started again with the variables restored. `cases/bsp_draw.py`
 draws an inline model with a lit face and a sky face, which has no lightmap, with multitexture and without: a sky face
-a lightmap page holds, one 2048 luxels wide (the most a face's extents hold) whose T axis is out of range, and one wider
-and one taller than a page.
+a lightmap page holds, one 2048 luxels wide whose T axis is out of range, and one wider and one taller than 1.21's page;
+and one with a lit face of 300 by 40 luxels, on lightmap pages of 512 by 128.
 
 **The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
 
