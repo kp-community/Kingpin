@@ -1129,6 +1129,23 @@ def missing_image_cases() -> Iterator[Case]:
             image_in_slot(slot, {"uri": "nothere.png", "name": "img"}),
             built(nummaterials="1", meshes="0:0:3:1", imgfiles="-,-,-,-,-", diag=said),
         )
+    name = "gltf.image.file_missing_text_form"
+    data, files = text_form(image_in_slot(0, {"uri": "nothere.png", "name": "img"}), name)
+    yield case(
+        name,
+        "GLTF-S40",
+        "a .gltf whose base colour image file is not there: the slot has no image, one line",
+        data,
+        built(
+            nummaterials="1",
+            meshes="0:0:3:1",
+            imgfiles="-,-,-,-,-",
+            diag=r"re:^3:image 'img' \(base colour of material '\?'\): "
+            r"models/gen/nothere\.png not found \(drawn without it\)$",
+        ),
+        ext="gltf",
+        files=files,
+    )
     found = ",".join("models/gen/found.png" if t == 0 else "-" for t in range(5))
     yield case(
         "gltf.image.file_found",
