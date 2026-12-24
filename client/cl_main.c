@@ -2899,9 +2899,11 @@ void CL_FixCvarCheats (void)
 	int			i;
 	cheatvar_t	*var;
 
-	if ( !strcmp(cl.configstrings[CS_MAXCLIENTS], "1") 
+	if ( !strcmp(cl.configstrings[CS_MAXCLIENTS], "1")
 		|| !cl.configstrings[CS_MAXCLIENTS][0] )
 		return;		// single player can cheat
+	if (CL_KpnpActive () && !CL_KpnpConn ())
+		return;		// a KPNP demo's play is alone, whatever server it was recorded on
 
 	// find all the cvars if we haven't done it yet
 	if (!numcheatvars)
