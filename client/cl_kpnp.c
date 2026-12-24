@@ -361,6 +361,7 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 			|| atoi (cl.configstrings[CS_MODELS+i] + 1) >= CM_NumInlineModels ()))
 			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the map has no brush model %s",
 				cl.configstrings[CS_MODELS+i]);
+	cl_redl_map[0] = 0;
 	CL_RegisterSounds ();
 	CL_PrepRefresh ();
 	r = kpnp_client_enter (clk.client, serial);
