@@ -681,6 +681,29 @@ static void GapStep (skc_t *k, unsigned e, const sksnap_t *prev, const sksnap_t 
 	}
 }
 
+// an entity's step-back: begun when this snapshot shows it at its base's row after the one before showed it elsewhere, and
+// ended (with its line) when a snapshot shows it at another row or not at all
+static void BackStep (skc_t *k, unsigned e, const sksnap_t *prev, const sksnap_t *base, const sksnap_t *now)
+{
+	skback_t	*back = &k->count->back[e];
+
+	if (back->hash)
+	{
+		if (now->present[e] && now->hash[e] == back->hash)
+			back->snaps++;
+		else
+			BackEnd (k, e);
+	}
+	if (!back->hash && prev && base && now->present[e] && base->present[e] && prev->present[e]
+		&& now->hash[e] == base->hash[e] && prev->hash[e] != base->hash[e])
+	{
+		back->hash = now->hash[e];
+		back->snaps = 1;
+		back->dist = Distance (now->origin[e], prev->origin[e]);
+		back->at = now->number;
+	}
+}
+
 // a snapshot's step-backs and gaps against the snapshot before it and its base (each when the ring still has it)
 static void CountSnapshot (skc_t *k, unsigned long long number, unsigned long long base, const kpnp_rows_out *out)
 {
@@ -698,21 +721,7 @@ static void CountSnapshot (skc_t *k, unsigned long long number, unsigned long lo
 	c->old_based += base && c->last && base != c->last;
 	for (e = 1; e < SK_ENTITIES; e++)
 	{
-		if (c->back[e].hash)
-		{
-			if (now->present[e] && now->hash[e] == c->back[e].hash)
-				c->back[e].snaps++;
-			else
-				BackEnd (k, e);
-		}
-		if (prev && b && !c->back[e].hash && now->present[e] && b->present[e] && prev->present[e]
-			&& now->hash[e] == b->hash[e] && prev->hash[e] != b->hash[e])
-		{
-			c->back[e].hash = now->hash[e];
-			c->back[e].snaps = 1;
-			c->back[e].dist = Distance (now->origin[e], prev->origin[e]);
-			c->back[e].at = number;
-		}
+		BackStep (k, e, prev, b, now);
 		c->held += b && now->present[e] && b->present[e] && now->hash[e] == b->hash[e];
 		GapStep (k, e, prev, b, now);
 	}
