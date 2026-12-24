@@ -58,9 +58,26 @@ See the GNU General Public License for more details.
  * nothing until MS milliseconds after the server's answer, so it is connected but has not said hello) and word=TEXT
  * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
- * library's client does not. svkpnp_null.c stands in for this file without libkpnp.
+ * library's client does not. The option lab states the limits of libkpnp's lab clients (a rate of 1,000,000 bytes a second
+ * and at most 4 parts to a snapshot) in place of the engine's (25000 and 32). The option stepbacks=N counts what the
+ * hold-back does to the entities the client sees, with the entities 1 to N the players:
+ *
+ *   stepback e= dist= snaps= player= at=        an entity a snapshot showed with the row its base had, after the
+ *                                               snapshot before showed it with another: on screen it jumps back by dist
+ *                                               origin units, and stays at that row for snaps snapshots (a line when
+ *                                               it ends); at is the number of the snapshot that began it
+ *   gap e= dist= snaps= player= at=             an entity the snapshot before showed, absent from a snapshot whose base
+ *                                               did not hold it and shown again at most 16 snapshots later: snaps
+ *                                               snapshots absent, dist from where it was to where it came back
+ *   counted stepbacks= step_snaps= step_players= gaps= gap_players= snaps= based= old_based= held=
+ *                                               the totals, before the close line, with the snapshots counted, those
+ *                                               with a base, those whose base is not the snapshot before, and the
+ *                                               entity rows that are their base's
+ *
+ * svkpnp_null.c stands in for this file without libkpnp.
  */
 #include <limits.h>
+#include <math.h>
 #include <stdarg.h>
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/msg_kpnp.h"
@@ -81,6 +98,10 @@ See the GNU General Public License for more details.
 #define	SK_MATCH		48
 #define	SK_PIECE		16384		// the bytes of a held part given back to the library in one call
 #define	SK_SIGNON_MARK	"say signon"	// the console command of the input file that the option signon expands
+#define	SK_HISTORY		64			// the snapshots kept for the step-back count (the library keeps at most 32 as bases)
+#define	SK_GAP_MOST		16			// the snapshots an entity may be absent and be counted as a gap when it comes back
+#define	SK_LAB_RATE		1000000		// the rate libkpnp's lab clients state, bytes a second
+#define	SK_LAB_PARTS	4			// the parts to a snapshot they state
 
 // the options of a client: what it asks for and what it does to what it sends
 typedef struct
@@ -97,6 +118,8 @@ typedef struct
 	unsigned long long	stop;	// it ends the connection once this many bytes of a fetch are held (0: never)
 	char		alter[SK_MATCH];	// it changes the server's file of the first entry whose path holds this
 	qboolean	damage;			// it damages a held part before it gives it back for a resume
+	qboolean	lab;			// it states the limits of libkpnp's lab clients, not the engine's
+	int			players;		// it counts step-backs and gaps (the option stepbacks=N), the entities 1 to this the players
 } skopt_t;
 
 // the content a client fetched, by hash and length: kept for the process, so that a later connection resumes or holds it
@@ -110,6 +133,44 @@ typedef struct
 } skstore_t;
 
 static skstore_t	store[SK_STORE];
+
+// what a snapshot showed of each entity: whether it was there, a hash of its row and its origin
+typedef struct
+{
+	unsigned long long	number;		// the snapshot's number (0: the slot holds none)
+	byte				present[SK_ENTITIES];
+	uint32_t			hash[SK_ENTITIES];
+	float				origin[SK_ENTITIES][3];
+} sksnap_t;
+
+// an entity held at the row of a step-back
+typedef struct
+{
+	uint32_t			hash;		// the row (0: not in a step-back)
+	unsigned			snaps;		// the snapshots it has been shown at that row
+	float				dist;
+	unsigned long long	at;
+} skback_t;
+
+// an entity absent from the snapshots after one that showed it
+typedef struct
+{
+	unsigned			absent;		// the snapshots (0: it is not absent)
+	float				from[3];
+	unsigned long long	at;
+} skgap_t;
+
+// the step-backs and gaps a client has counted
+typedef struct
+{
+	sksnap_t			ring[SK_HISTORY];
+	unsigned long long	last;		// the number of the snapshot before (0: none in this level)
+	skback_t			back[SK_ENTITIES];
+	skgap_t				gap[SK_ENTITIES];
+	unsigned long long	backs, back_snaps, back_players, gaps, gap_players;
+	unsigned long long	snaps, based, old_based;		// the snapshots, those with a base, and those whose base is not the one before
+	unsigned long long	held;		// the entity rows that are the base's (an entity held back, or one that did not change)
+} skcount_t;
 
 // a held part of a fetch the library asked for, given back in pieces
 typedef struct
@@ -150,6 +211,7 @@ typedef struct
 	int				num_answers, taken;
 	skresume_t		resume;
 	int				now;
+	skcount_t		*count;			// the step-back count (the option stepbacks)
 } skc_t;
 
 _Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row is read into an entity's");
@@ -239,6 +301,7 @@ static void Destroy (skc_t *k)
 {
 	kpnp_client_destroy (k->client);
 	FreeRows (k);
+	free (k->count);
 	memset (k, 0, sizeof(*k));
 }
 
@@ -297,6 +360,10 @@ qboolean Svkpnp_Option (int number, const char *option)
 
 	if (!strcmp (option, "garble"))
 		o->garble = true;
+	else if (!strcmp (option, "lab"))
+		o->lab = true;
+	else if (!strncmp (option, "stepbacks=", 10) && Count (option + 10, SK_ENTITIES, &v))
+		o->players = (int)v;
 	else if (!strcmp (option, "signon"))
 		o->signon = true;
 	else if (!strcmp (option, "idle"))
@@ -330,11 +397,13 @@ static qboolean Create (int number)
 	k->number = number;
 	k->opt = options[number];
 	options[number].late = 0;		// the delay is of the first connection only
+	if (k->opt.players && !(k->count = calloc (1, sizeof(*k->count))))
+		Sys_Error ("svkpnp: out of memory");
 	// the RFC's defaults (4.5), but what the client's option view says
 	memset (&limits, 0, sizeof(limits));
 	limits.size = sizeof(limits);
 	limits.mtu = 1200;
-	limits.rate = kpnp_rate_of (25000);
+	limits.rate = kpnp_rate_of (k->opt.lab ? SK_LAB_RATE : 25000);
 	limits.window = 65536;
 	limits.max_message = 65536;
 	limits.max_table_bytes = 4194304;
@@ -345,7 +414,7 @@ static qboolean Create (int number)
 	limits.max_tables = 64;
 	limits.max_table_entries = 65536;
 	limits.history = 32;
-	limits.max_parts = 32;
+	limits.max_parts = k->opt.lab ? SK_LAB_PARTS : 32;
 	memset (&alloc, 0, sizeof(alloc));
 	alloc.size = sizeof(alloc);
 	alloc.allocate = Allocate;
@@ -527,6 +596,156 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 		shown[0] ? shown : " none");
 }
 
+
+// ---- the step-backs and gaps of the hold-back ----
+
+static uint32_t RowHash (const msgk_entity_t *row)
+{
+	const byte	*b = (const byte *)row;
+	uint32_t	h = 2166136261u;
+	size_t		i;
+
+	for (i = 0; i < sizeof(*row); i++)
+		h = (h ^ b[i]) * 16777619u;
+	return h ? h : 1;
+}
+
+static float Distance (const float *a, const float *b)
+{
+	return sqrtf ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+// the snapshot's entities as the ring keeps them
+static void CountFill (skc_t *k, sksnap_t *now, unsigned long long number, const kpnp_rows_out *out)
+{
+	msgk_entity_t	row;
+	size_t			i;
+	unsigned		e;
+
+	memset (now, 0, sizeof(*now));
+	now->number = number;
+	for (i = 0; i < out->count; i++)
+	{
+		e = k->ents[i].v;
+		if (e == 0 || e >= SK_ENTITIES || k->class_of[i].v != MSGK_ENTITY)
+			continue;
+		memcpy (&row, (const byte *)k->rows + i * sizeof(row), sizeof(row));
+		now->present[e] = 1;
+		now->hash[e] = RowHash (&row);
+		memcpy (now->origin[e], row.s.origin, sizeof(now->origin[e]));
+	}
+}
+
+// an entity that was at the row of a step-back is not any more (or never again): the step-back's line
+static void BackEnd (skc_t *k, unsigned e)
+{
+	skcount_t	*c = k->count;
+	skback_t	*b = &c->back[e];
+	qboolean	player = (int)e <= k->opt.players;
+
+	Logf (k, "stepback e=%u dist=%.1f snaps=%u player=%d at=%llu", e, b->dist, b->snaps, player, b->at);
+	c->backs++;
+	c->back_snaps += b->snaps;
+	c->back_players += player;
+	memset (b, 0, sizeof(*b));
+}
+
+// an entity the snapshot before showed is absent from this one, whose base did not hold it: it may come back
+static void GapStep (skc_t *k, unsigned e, const sksnap_t *prev, const sksnap_t *base, const sksnap_t *now)
+{
+	skcount_t	*c = k->count;
+	skgap_t		*g = &c->gap[e];
+	qboolean	player = (int)e <= k->opt.players;
+
+	if (now->present[e])
+	{
+		if (g->absent)
+		{
+			Logf (k, "gap e=%u dist=%.1f snaps=%u player=%d at=%llu", e, Distance (g->from, now->origin[e]), g->absent,
+				player, g->at);
+			c->gaps++;
+			c->gap_players += player;
+		}
+		memset (g, 0, sizeof(*g));
+	}
+	else if (g->absent)
+	{
+		if (++g->absent > SK_GAP_MOST)
+			memset (g, 0, sizeof(*g));
+	}
+	else if (prev && prev->present[e] && base && !base->present[e])
+	{
+		g->absent = 1;
+		g->at = now->number;
+		memcpy (g->from, prev->origin[e], sizeof(g->from));
+	}
+}
+
+// a snapshot's step-backs and gaps against the snapshot before it and its base (each when the ring still has it)
+static void CountSnapshot (skc_t *k, unsigned long long number, unsigned long long base, const kpnp_rows_out *out)
+{
+	skcount_t		*c = k->count;
+	sksnap_t		*now = &c->ring[number % SK_HISTORY], *prev = NULL, *b = NULL;
+	unsigned		e;
+
+	if (c->last && c->last < number && number - c->last < SK_HISTORY)
+		prev = &c->ring[c->last % SK_HISTORY];
+	if (base && base < number && number - base < SK_HISTORY && c->ring[base % SK_HISTORY].number == base)
+		b = &c->ring[base % SK_HISTORY];
+	CountFill (k, now, number, out);
+	c->snaps++;
+	c->based += base != 0;
+	c->old_based += base && c->last && base != c->last;
+	for (e = 1; e < SK_ENTITIES; e++)
+	{
+		if (c->back[e].hash)
+		{
+			if (now->present[e] && now->hash[e] == c->back[e].hash)
+				c->back[e].snaps++;
+			else
+				BackEnd (k, e);
+		}
+		if (prev && b && !c->back[e].hash && now->present[e] && b->present[e] && prev->present[e]
+			&& now->hash[e] == b->hash[e] && prev->hash[e] != b->hash[e])
+		{
+			c->back[e].hash = now->hash[e];
+			c->back[e].snaps = 1;
+			c->back[e].dist = Distance (now->origin[e], prev->origin[e]);
+			c->back[e].at = number;
+		}
+		c->held += b && now->present[e] && b->present[e] && now->hash[e] == b->hash[e];
+		GapStep (k, e, prev, b, now);
+	}
+	c->last = number;
+}
+
+// the level changed: no snapshot of the one before is a base, and what was held or absent is not carried over
+static void CountLevel (skc_t *k)
+{
+	skcount_t	*c = k->count;
+	unsigned	e;
+
+	for (e = 1; e < SK_ENTITIES; e++)
+		if (c->back[e].hash)
+			BackEnd (k, e);
+	memset (c->ring, 0, sizeof(c->ring));
+	memset (c->gap, 0, sizeof(c->gap));
+	c->last = 0;
+}
+
+// the connection ended: the step-backs still held, and the totals
+static void CountClosed (skc_t *k)
+{
+	skcount_t	*c = k->count;
+
+	CountLevel (k);
+	Logf (k, "counted stepbacks=%llu step_snaps=%llu step_players=%llu gaps=%llu gap_players=%llu snaps=%llu "
+		"based=%llu old_based=%llu held=%llu", c->backs, c->back_snaps, c->back_players, c->gaps, c->gap_players,
+		c->snaps, c->based, c->old_based, c->held);
+	c->backs = c->back_snaps = c->back_players = c->gaps = c->gap_players = 0;
+	c->snaps = c->based = c->old_based = c->held = 0;
+}
+
 static void SnapshotEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	kpnp_rows_out	out;
@@ -579,6 +798,8 @@ static void SnapshotEvent (skc_t *k, const kpnp_client_event *ev)
 		Logf (k, "vis bytes=%u", (unsigned)ev->u.snapshot.vis.n);
 	k->vis = (long)ev->u.snapshot.vis.n;
 	SnapshotLine (k, ev, &out);
+	if (k->count)
+		CountSnapshot (k, ev->u.snapshot.number.v, ev->u.snapshot.base.v, &out);
 }
 
 static void SoundEvent (skc_t *k, const kpnp_client_event *ev)
@@ -672,6 +893,8 @@ static void ClosedEvent (skc_t *k, const kpnp_client_event *ev)
 	char					text[SK_LINE], name[64];
 	size_t					n = 0, d;
 
+	if (k->count)
+		CountClosed (k);
 	text[0] = 0;
 	if (sum && sum->stats)
 	{
@@ -1033,6 +1256,8 @@ static void LevelEvent (skc_t *k, const kpnp_client_event *ev)
 	Logf (k, "level serial=%llu map=%s open=%u", (unsigned long long)ev->u.level.serial.v, map,
 		(unsigned)((ev->u.level.flags & KPNP_LEVEL_OPEN) != 0));
 	k->vis = -1;
+	if (k->count)
+		CountLevel (k);
 	k->level = ev->u.level.serial.v;
 	memset (k->fetch_of, 0, sizeof(k->fetch_of));
 	k->fetching = 0;

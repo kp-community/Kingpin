@@ -992,6 +992,17 @@ count the step-backs and gaps it sees: an entity a snapshot shows at its base's 
 elsewhere, and one the previous snapshot showed that is absent now and shown again later. The client logs a line for each
 and a total at its end, with the distance (origin units), the snapshots it lasted, and whether the entity is a player.
 
+The scene's statistics (`visible_per_snapshot`, `changes_per_frame`, `events_per_snapshot`) are read from the server's
+view of the world, the same for both protocols, so that the lab's `join` pairs the cases; the fight's cases are named
+`fight-engine` or `fight` after the limits (the names libkpnp's lab files use), and the half and half play, which no case
+pairs with, is written to `twin-mixed.json`, apart from `twin.json`. The snapshot spacing written is the server's frame
+spacing. Beside the figures `twin.txt` gives, for each case, each client's bytes a second against its stated rate and what
+the server held back (KPNP: time paced; protocol 32: frames suppressed by the rate and messages that overflowed), and says
+when the hold-back was not exercised; `stepbacks.txt` (with `--stepbacks`) and `extra.json` hold the counts. The stub game
+takes at most 1024 `sv` lines, so with many clients the fight's clients shoot less often than every 500 ms (the table says
+how often). `--requiet N` records the share of the machine other work takes beside each play and runs a play again, up to
+N times, when it is over 5 %. `.claude/tools/kp-twin.ps1` runs it through the Linux runner.
+
 CTest's `server.twin` (label `twin` only, so a `server|scenes` run never includes it; built only with libkpnp) runs it at
 two clients and one repeat. The full run is `svtwin.py --kphost KPHOST --game GAME --out DIR --clients 1,4,16
 --repeats 5`.

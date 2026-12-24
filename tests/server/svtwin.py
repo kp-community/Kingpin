@@ -21,6 +21,17 @@ a registered scenario and none has a hash. From each play's logs svtwin reads th
 server's send time by phase and the scene's own statistics, and writes them as one kpnp-lab/1 file (the libkpnp
 repository's tests/perf/lab/results-schema.md, side `engine`) and as a table of text.
 
+The scene is the walk (the script above) or a fight: every client and 200 movers in one room, each client shooting (a
+temporary entity, a sound and a projectile that glides for a second), as libkpnp's lab scene `fight`. The clients state
+the engine's limits or the lab's. The scene's statistics are the scene's, not what was sent: they are read from the
+server's view of the world (the entities each spawned client should see, the entities the game changed in a server
+frame, the events the game made), so that the two protocols give the same figures and the lab's join pairs them.
+What the protocols did with the budget is reported beside: for each client the bytes a second sent against the rate it
+stated, and what the server held back (KPNP: the time paced; protocol 32: the frames its rate suppressed, and the
+messages that overflowed). With --stepbacks the scripted KPNP clients count the step-backs and gaps of the hold-back
+(svkpnp.c), which are written to stepbacks.txt; the timed run leaves it off, so that the KPNP side does no work the
+other has not.
+
 A figure the play does not give is left out of the file, never written as 0. The play's clock is virtual and every play
 of one script gives the same datagrams, so the byte, datagram and scene figures are the first play's (a repeat that
 differs is said); only the times of the server's phases are of real time, and those are taken over all repeats."""
@@ -49,7 +60,24 @@ import play
 import twinstats
 
 SCHEMA = "kpnp-lab/1"
-SCENE, MIXED_SCENE = "twin_walk", "twin_mixed"  # the case's scene name; the half and half play's
+SCENE, MIXED_SCENE = "twin_walk", "twin_mixed"  # the walk's case scene name; the half and half play's
+# the fight's: the names libkpnp's lab files give the scene at each set of limits (the join pairs by them)
+FIGHT_SCENES = {"engine": "fight-engine", "lab": "fight"}
+FIGHT_MIXED_SCENE = "twin_fight_mixed"
+LIMITS_RATE = {"engine": 25000, "lab": 1000000}  # the rate a client states, bytes a second
+FIGHT_MOVERS, FIGHT_POOL = 200, 6  # the movers, and the projectile entities each client uses in turn
+FIGHT_SHOT_MS, FIGHT_SHOT_LIFE = 500, 10  # a client's shots apart (at least), and a projectile's life, server frames
+FIGHT_LEG_MSEC = 600  # a client walks out and back in legs of this length
+SV_LINE_LIMIT = 1000  # the sv lines the stub game takes (it stops a scenario at 1024): fewer shots when more are needed
+SHOT_LINES = 5  # the sv lines of a shot: temporary entity, sound, projectile's spawn, glide and removal
+EVENT_VERBS = ("sound", "psound", "tent", "te")  # the sv lines that make an event every client sees
+STEPBACK_VISIBLE = (
+    8  # a step-back of more than this many origin units is one a player sees (one snapshot of walking is 30)
+)
+GAP_MOST = 16  # the snapshots an entity may be absent and be counted as a gap when it comes back (svkpnp.c)
+DELAYED_FROM, DELAYED_DATAGRAMS = 300, 4000  # the datagrams of a client the option --delay covers (after its sign-on)
+CLOCK_TICKS = 100  # the jiffies a second of /proc/stat (Linux counts in 1/100 s)
+LOAD_LIMIT = 0.05  # the share of the machine other work may take beside a timed repeat
 STEADY_AFTER = 2000  # milliseconds after the last client joined that the steady window opens
 JOIN_FROM, JOIN_STEP, JOIN_JITTER = 500, 250, 100  # the first join, the step between joins and the seeded shift (ms)
 PLAY_MSEC = 20000  # how long each client plays after the last one joined
@@ -69,9 +97,16 @@ PHASES = (("s.tick", ("kpnp_tick_sum",)), ("s.snap", ("send_kpnp_sum", "send_p32
 WAKE_LINE = re.compile(r"^wake (\d+) msec=(\d+)")
 DATAGRAM = re.compile(r"^(in|out|kin|kout) (\d+) .*?\blen=(\d+)")
 FRAME_LINE = re.compile(r"^frame (\d+) time=(\d+)")
+ENTITY_LINE = re.compile(r"^([ex]) (\d+)")  # an entity in use (e) or no longer (x)
+CLIENT_LINE = re.compile(r"^cl (\d+) state=(\w+)")
+CONSOLE_LINE = re.compile(r'^con ".*?(msg|datagram) overflowed for (\S+?)(?:\\n)?"')
+BACK_LINE = re.compile(r"^(stepback|gap) e=(\d+) dist=([0-9.]+) snaps=(\d+) player=(\d) at=(\d+)")
+COUNTED_LINE = re.compile(
+    r"^counted stepbacks=(\d+) step_snaps=(\d+) step_players=(\d+) gaps=(\d+) gap_players=(\d+) snaps=(\d+) "
+    r"based=(\d+) old_based=(\d+) held=(\d+)"
+)
 KPNP_LINE = re.compile(r'^kpnp (\d+) "(\S+)(?: (.*))?"$')
 SNAP_ENTS = re.compile(r"\bents=(\d+)")
-SPAWNED = re.compile(r"^cl (\d+) state=spawned")  # the slot of a client in the game
 
 
 @dataclass
@@ -83,6 +118,10 @@ class Run:
     steady_from: int  # milliseconds of the virtual clock
     steady_to: int
     seconds: float = 0.0  # the play's real time
+    events: dict[int, int] = field(default_factory=dict)  # the events the game makes in a server frame, by frame
+    rate: int = 0  # the rate the clients state, bytes a second
+    present_ms: list[int] = field(default_factory=list)  # the milliseconds each client is in the game
+    stepbacks: bool = False  # the scripted KPNP clients count step-backs and gaps
 
 
 @dataclass
@@ -101,6 +140,16 @@ class Figures:
     slots: set[int] = field(default_factory=set)  # the slots that reached the game
     accepted: set[int] = field(default_factory=set)  # the scripted clients the server accepted as KPNP clients
     windows: list[dict[str, float]] = field(default_factory=list)  # the server's perf.window events
+    sent_visible: list[int] = field(default_factory=list)  # the entities KPNP snapshots held (what was sent)
+    sent_events: list[int] = field(default_factory=list)  # the events between one KPNP snapshot and the next
+    made_events: int = 0  # the events the game made in the steady window, one to each frame
+    got_events: int = 0  # the events the KPNP clients were given in it
+    overflows: dict[str, int] = field(default_factory=dict)  # protocol 32: messages that overflowed, by client name
+    backs: list[tuple[str, int, float, int, int]] = field(
+        default_factory=list
+    )  # (stepback or gap, client, dist, snaps, player)
+    counted: dict[int, tuple[int, ...]] = field(default_factory=dict)  # a client's totals at its end
+    held: list[dict[str, float]] = field(default_factory=list)  # what the server held back from each client (read_held)
 
 
 class Reader:
@@ -115,6 +164,9 @@ class Reader:
         self.last_frame = -1
         self.last_snap: dict[int, int] = {}
         self.events: dict[int, int] = {}
+        self.in_use: set[int] = set()
+        self.spawned: set[int] = set()  # the slots of the clients in the game
+        self.frame = -1
 
     def steady(self) -> bool:
         return self.run.steady_from <= self.now <= self.run.steady_to
@@ -131,20 +183,53 @@ class Reader:
         elif m := DATAGRAM.match(line):
             self.datagram(m[1], int(m[2]), int(m[3]))
         elif m := FRAME_LINE.match(line):
-            self.in_frame, self.changes = True, 0
+            self.in_frame, self.changes, self.frame = True, 0, int(m[1])
             if self.last_frame >= 0 and self.steady():
                 self.f.frame_ms.append(int(m[2]) - self.last_frame)
             self.last_frame = int(m[2])
-        elif line.startswith("e ") and self.in_frame:
-            self.changes += 1
+        elif m := ENTITY_LINE.match(line):
+            self.entity(m[1], int(m[2]))
         elif line.startswith("c ") and self.in_frame:
             self.in_frame = False
             if self.steady():
-                self.f.changes.append(self.changes)
-        elif m := SPAWNED.match(line):
-            self.f.slots.add(int(m[1]))
-        elif m := KPNP_LINE.match(line):
+                self.end_frame()
+        elif m := CLIENT_LINE.match(line):
+            self.client_state(int(m[1]), m[2])
+        else:
+            self.other(line)
+
+    def other(self, line: str) -> None:
+        """a line of a KPNP client's library, or of the server's console"""
+        if m := KPNP_LINE.match(line):
             self.kpnp(int(m[1]), m[2], m[3] or "")
+        elif m := CONSOLE_LINE.match(line):
+            self.f.overflows[m[2]] = self.f.overflows.get(m[2], 0) + 1
+
+    def entity(self, kind: str, number: int) -> None:
+        """an entity of the server's frame that is in use (e) or is no longer (x)"""
+        if kind == "x":
+            self.in_use.discard(number)
+        else:
+            self.in_use.add(number)
+            self.changes += self.in_frame
+
+    def client_state(self, slot: int, state: str) -> None:
+        """the server's record of a client: whether it is in the game"""
+        if state == "spawned":
+            self.spawned.add(slot)
+            self.f.slots.add(slot)
+        else:
+            self.spawned.discard(slot)
+
+    def end_frame(self) -> None:
+        """the end of a server frame in the steady window: the scene's statistics of it, as the server has the world. A
+        client should see every entity in use but its own; the game made the events its script makes in the frame"""
+        self.f.changes.append(self.changes)
+        for slot in sorted(self.spawned):
+            self.f.visible.append(len(self.in_use) - (slot in self.in_use))
+        made = self.run.events.get(self.frame, 0)
+        self.f.events.append(made)
+        self.f.made_events += made
 
     def datagram(self, kind: str, client: int, length: int) -> None:
         """a datagram the server read or sent: in the run's figures, and the steady window's if it falls in it"""
@@ -165,14 +250,38 @@ class Reader:
         elif word == "snap":
             if self.steady():
                 if m := SNAP_ENTS.search(rest):
-                    self.f.visible.append(int(m[1]))
+                    self.f.sent_visible.append(int(m[1]))
                 if client in self.last_snap:
-                    self.f.events.append(self.events.get(client, 0))
+                    self.f.sent_events.append(self.events.get(client, 0))
                     self.f.snap_us.append((self.now - self.last_snap[client]) * 1000)
             self.last_snap[client] = self.now
             self.events[client] = 0
         elif word in ("event", "legacy"):
             self.events[client] = self.events.get(client, 0) + 1
+            self.f.got_events += self.steady()
+        elif m := BACK_LINE.match(f"{word} {rest}"):
+            self.f.backs.append((m[1], client, float(m[3]), int(m[4]), int(m[5])))
+        elif m := COUNTED_LINE.match(f"{word} {rest}"):
+            self.f.counted[client] = tuple(int(x) for x in m.groups())
+
+
+def read_held(folder: Path) -> list[dict[str, float]]:
+    """what the server held back from each client, from the close lines of the play's structured log: a KPNP client's
+    time paced (paced_ms) and its bytes and seconds, a protocol 32 client's frames the rate suppressed (rate_suppressed)
+    and its bytes and frames"""
+    out = []
+    for ev, keys in twinstats.read_events(folder):
+        if (ev == "kpnp.closed" and "client" in keys) or (ev == "client.closed" and keys.get("protocol") == "32"):
+            out.append(
+                {
+                    k: float(v)
+                    for k, v in keys.items()
+                    if k in ("paced_ms", "rate_suppressed", "bytes_sent", "seconds", "frames_sent")
+                    and re.fullmatch(r"[0-9.]+", v)
+                }
+                | {"kpnp": float(ev == "kpnp.closed")}
+            )
+    return out
 
 
 def read_windows(folder: Path) -> list[dict[str, float]]:
@@ -187,19 +296,34 @@ def read_windows(folder: Path) -> list[dict[str, float]]:
 # ---- the script ----
 
 
-def script(clients: int, kpnp: frozenset[int], seed: int) -> svscenes.Scenario:
+def events_by_frame(s: svscenes.Scenario) -> dict[int, int]:
+    """the events the game makes in each server frame of the script: the sounds and temporary entities all see"""
+    out: dict[int, int] = {}
+    for frame, line in s.sv_lines:
+        if line.split()[2] in EVENT_VERBS:
+            out[frame] = out.get(frame, 0) + 1
+    return out
+
+
+def join_times(rng: random.Random, clients: int) -> list[int]:
+    return [JOIN_FROM + JOIN_STEP * i + rng.randrange(JOIN_JITTER) for i in range(clients)]
+
+
+def walk_script(clients: int, kpnp: frozenset[int], seed: int, a: argparse.Namespace) -> svscenes.Scenario:
     """Clients join a quarter of a second apart (with a seeded shift), each walks one of four ways for twenty
     seconds, and they leave in turn. The game spawns sixty entities in the near room, glides twenty of them, spawns and
     removes some while the clients are in, and plays sounds from entities and at positions. The seed makes the joins,
     the ways, the sounds and the entities' positions; which clients ask for KPNP changes nothing else."""
     rng = random.Random(seed)  # noqa: S311
-    s = svscenes.Scenario(" ".join((script.__doc__ or "").split()), 0)
+    s = svscenes.Scenario(" ".join((walk_script.__doc__ or "").split()), 0)
     s.maxclients = max(2, clients)  # (one place would make the server a single-player one, with no KPNP)
     s.set("sv_kpnp", "1" if kpnp else "0")
-    joins = [JOIN_FROM + JOIN_STEP * i + rng.randrange(JOIN_JITTER) for i in range(clients)]
+    joins = join_times(rng, clients)
     kinds = [rng.randrange(4) for _ in range(clients)]
     for i in range(clients):
-        c = s.client(joins[i], joins[-1] + PLAY_MSEC + LEAVE_STEP * i, options=("kpnp",) if i + 1 in kpnp else ())
+        c = s.client(
+            joins[i], joins[-1] + PLAY_MSEC + LEAVE_STEP * i, options=client_options(a, kpnp=i + 1 in kpnp, s=s)
+        )
         svscenes.round_walk(c, kinds[i], PLAY_MSEC)
     s.end = -(-(joins[-1] + PLAY_MSEC + LEAVE_STEP * clients + 1500) // 1000) * 1000
     first, late = s.first, joins[-1] // 100 + 10  # (the server's frames are 100 milliseconds)
@@ -221,15 +345,102 @@ def script(clients: int, kpnp: frozenset[int], seed: int) -> svscenes.Scenario:
     return s
 
 
+def client_options(a: argparse.Namespace, *, kpnp: bool, s: svscenes.Scenario) -> tuple[str, ...]:
+    """a scripted client's options: for KPNP, the limits it states and whether it counts step-backs"""
+    if not kpnp:
+        return ()
+    return ("kpnp", *(("lab",) if a.limits == "lab" else ()), *((f"stepbacks={s.maxclients}",) if a.stepbacks else ()))
+
+
+def fight_walk(c: svscenes.Client, kind: int, until: int) -> None:
+    """a client's short walk out and back along one of four lines, so that it stays in the room"""
+    yaw = 45 * kind
+    svscenes.walk(c, [(FIGHT_LEG_MSEC, yaw, 40, 0, 0), (FIGHT_LEG_MSEC, yaw + 180, 40, 0, 0)], until)
+
+
+def shot_period(clients: int) -> int:
+    """the time between one client's shots, in milliseconds: FIGHT_SHOT_MS, or more (a whole number of server frames)
+    when the stub game could not hold the sv lines of that many shots (the movers' spawns and glides take the rest)"""
+    room = SV_LINE_LIMIT - 2 * FIGHT_MOVERS
+    period = FIGHT_SHOT_MS
+    while clients * -(-PLAY_MSEC // period) * SHOT_LINES > room:
+        period += 100
+    return period
+
+
+def fight_script(clients: int, kpnp: frozenset[int], seed: int, a: argparse.Namespace) -> svscenes.Scenario:
+    """Clients join a quarter of a second apart (with a seeded shift) and walk short legs in one room for twenty
+    seconds. The game spawns two hundred movers in the same room that glide all the while, so that every client sees
+    them all, and each client shoots every half second at a seeded offset: a temporary entity and a sound at the
+    shooter, and a projectile that glides for a second and goes. The seed makes the joins, the ways, the movers and the
+    offsets;
+    which clients ask for KPNP changes nothing else."""
+    rng = random.Random(seed)  # noqa: S311
+    s = svscenes.Scenario(" ".join((fight_script.__doc__ or "").split()), 0)
+    s.maxclients = max(2, clients)
+    s.set("sv_kpnp", "1" if kpnp else "0")
+    joins = join_times(rng, clients)
+    kinds = [rng.randrange(4) for _ in range(clients)]
+    rate = LIMITS_RATE[a.limits]
+    for i in range(clients):
+        c = s.client(
+            joins[i],
+            joins[-1] + PLAY_MSEC + LEAVE_STEP * i,
+            options=client_options(a, kpnp=i + 1 in kpnp, s=s),
+            rate=rate,
+        )
+        fight_walk(c, kinds[i], PLAY_MSEC)
+    s.end = -(-(joins[-1] + PLAY_MSEC + LEAVE_STEP * clients + 1500) // 1000) * 1000
+    first, late = s.first, joins[-1] // 100 + 10
+    for i in range(FIGHT_MOVERS):
+        model = (svscenes.BOX, svscenes.BALL, svscenes.CUBE)[i % 3]
+        s.sv(0, "spawn", first + i, model, 24 + rng.randrange(300), 24 + rng.randrange(180), rng.randrange(40))
+        move = (rng.choice((-1, 1)) * rng.randrange(1, 4), rng.choice((-1, 1)) * rng.randrange(0, 3), 0)
+        s.sv(20, "glide", first + i, *move, 0, rng.randrange(8), 0, 200)
+    period = shot_period(clients) // 100  # server frames
+    pool = first + FIGHT_MOVERS
+    for i in range(clients):
+        at, number = late + rng.randrange(period), 0
+        while at < late + PLAY_MSEC // 100:
+            where = (128 + rng.randrange(-40, 40), 128 + rng.randrange(-40, 40), 32)
+            s.sv(at, "tent", "all", *where)
+            s.sv(at, "psound", *where, 0, "gen/beep.wav", 1, 1)
+            shot = pool + i * FIGHT_POOL + number % FIGHT_POOL
+            s.sv(at, "spawn", shot, svscenes.BALL, *where)
+            s.sv(at + 1, "glide", shot, rng.choice((-1, 1)) * 12, rng.choice((-1, 1)) * 12, 0, 0, 0, 0, FIGHT_SHOT_LIFE)
+            s.sv(at + FIGHT_SHOT_LIFE, "remove", shot)
+            at, number = at + period, number + 1
+    return s
+
+
+def script(clients: int, kpnp: frozenset[int], seed: int, a: argparse.Namespace) -> svscenes.Scenario:
+    """the scene's script (--scene)"""
+    s = (fight_script if a.scene == "fight" else walk_script)(clients, kpnp, seed, a)
+    for i in range(clients if a.delay else 0):  # (a slow link: the base of a snapshot is older)
+        s.net(f"delay c2s {i + 1} {DELAYED_FROM}..{DELAYED_DATAGRAMS} by {a.delay}")
+    return s
+
+
+def scene_name(a: argparse.Namespace, *, mixed: bool) -> str:
+    """the case's scene name: the walk's, or the fight's as libkpnp's lab files name it at these limits"""
+    if a.scene == "fight":
+        return FIGHT_MIXED_SCENE if mixed else FIGHT_SCENES[a.limits]
+    return MIXED_SCENE if mixed else SCENE
+
+
 def play_run(a: argparse.Namespace, clients: int, kpnp: frozenset[int], folder: Path) -> tuple[Run, Figures] | None:
     """one play of the seeded script with the clients in kpnp over KPNP: its figures, or None when the play failed or
     was not what was asked for (a client that never reached the game, a KPNP client the server did not accept, or a
     protocol 32 client it did)"""
-    s = script(clients, kpnp, a.seed)
+    s = script(clients, kpnp, a.seed, a)
     folder.mkdir(parents=True, exist_ok=True)
     for file, text in s.files(SCENE).items():
         (folder / file).write_text(text, newline="\n")
     run = Run(clients, kpnp, max(c.join for c in s.clients) + STEADY_AFTER, min(c.leave for c in s.clients))
+    run.events = events_by_frame(s)
+    run.rate = LIMITS_RATE[a.limits] if a.scene == "fight" else svscenes.RATE
+    run.present_ms = [c.leave - c.join for c in s.clients]
+    run.stepbacks = a.stepbacks
     code, run.seconds = svplay.play_scenario(
         a.kphost,
         a.game,
@@ -244,6 +455,7 @@ def play_run(a: argparse.Namespace, clients: int, kpnp: frozenset[int], folder: 
         return None
     f = Reader(run).read(folder / "svrec.txt")
     f.windows = read_windows(folder)
+    f.held = read_held(folder)
     if len(f.slots) < clients or f.accepted != set(kpnp):
         print(f"svtwin: {folder.name}: {len(f.slots)} of {clients} in the game, KPNP accepted {sorted(f.accepted)}")
         return None
@@ -337,12 +549,14 @@ class Case:
 
     clients: int
     protocol: str  # kpnp, p32 or mixed
+    scene: str  # the case's scene name
     runs: list[tuple[Run, Figures]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    loads: list[float | None] = field(default_factory=list)  # the share of the machine other work took beside each play
 
     @property
     def name(self) -> str:
-        return f"{MIXED_SCENE if self.protocol == 'mixed' else SCENE}_{self.clients}_{self.protocol}"
+        return f"{self.scene}_{self.clients}_{self.protocol}"
 
 
 def server_cpu(c: Case) -> dict[str, object]:
@@ -377,7 +591,7 @@ def case_json(c: Case) -> dict[str, Any]:
         sent["bytes"][way] = {w: p[0] for w, p in parts.items()}
         sent["datagrams"][way] = {w: p[1] for w, p in parts.items()}
     out: dict[str, Any] = {
-        "scene": MIXED_SCENE if c.protocol == "mixed" else SCENE,
+        "scene": c.scene,
         "scene_source": "synthetic",
         "clients": c.clients,
         "protocol": "p32" if c.protocol == "p32" else "kpnp",
@@ -388,8 +602,8 @@ def case_json(c: Case) -> dict[str, Any]:
         "steady_us": us,
         **sent,
     }
-    if f.snap_us or f.frame_ms:
-        out["snap_usec"] = int(statistics.median(f.snap_us) if f.snap_us else statistics.median(f.frame_ms) * 1000)
+    if f.frame_ms:  # (the scene's: the spacing of the server's frames, which both protocols are sent at)
+        out["snap_usec"] = int(statistics.median(f.frame_ms) * 1000)
     if stats := scene_stats(f):
         out["scene_stats"] = stats
     if c.protocol == "mixed":
@@ -438,14 +652,158 @@ def table(cases: list[Case]) -> str:
     return "\n".join(lines)
 
 
+def pct(values: list[float], p: int) -> float:
+    """the value at the nearest rank p percent of the way up (0 for none)"""
+    v = sorted(values)
+    return v[min(len(v) - 1, max(0, -(-p * len(v) // 100) - 1))] if v else 0.0
+
+
+def spread(values: list[float]) -> str:
+    """median, 90th percentile and most of values, as text"""
+    return f"median {pct(values, 50):.1f}, p90 {pct(values, 90):.1f}, most {max(values, default=0):.1f}"
+
+
+def evidence(c: Case) -> dict[str, Any]:
+    """whether the play reached the budget: each client's bytes a second in the steady window against the rate it
+    stated, and what the server held back (KPNP: the time paced; protocol 32: the frames its rate suppressed and the
+    messages that overflowed). A case that held nothing back did not exercise the hold-back"""
+    run, f = c.runs[0]
+    us = (run.steady_to - run.steady_from) * 1000
+    got = f.counts.get(("s2c", "steady"), {})
+    per_second = [got.get(n, [0, 0])[1] * 1000000 / us for n in range(1, run.clients + 1)]
+    paced = [h.get("paced_ms", 0) for h in f.held if h.get("kpnp")]
+    suppressed = [h.get("rate_suppressed", 0) for h in f.held if not h.get("kpnp")]
+    out: dict[str, Any] = {
+        "stated_rate": run.rate,
+        "bytes_per_second": per_second,
+        "share_of_rate": [x / run.rate for x in per_second],
+        "paced_ms": paced,
+        "rate_suppressed": suppressed,
+        "overflowed": sum(f.overflows.values()),
+    }
+    out["exercised"] = any(paced) or any(suppressed) or bool(f.overflows)
+    return out
+
+
+def evidence_text(c: Case) -> str:
+    e = evidence(c)
+    share = [100 * x for x in e["share_of_rate"]]
+    line = f"{c.name}: bytes a second sent to a client against its rate {e['stated_rate']}: {spread(share)} %"
+    if e["paced_ms"]:
+        paced = sum(1 for x in e["paced_ms"] if x)
+        line += f"; KPNP time paced (ms): {spread(e['paced_ms'])}, {paced} of {len(e['paced_ms'])} clients"
+    if e["rate_suppressed"]:
+        line += f"; protocol 32 frames suppressed by the rate: {spread(e['rate_suppressed'])}"
+    if c.protocol != "kpnp" or e["overflowed"]:
+        line += f"; messages that overflowed: {e['overflowed']}"
+    return f"{line}; hold-back {'exercised' if e['exercised'] else 'NOT exercised'}"
+
+
+def back_figures(c: Case, kind: str) -> dict[str, Any]:
+    """the step-backs (kind stepback) or gaps (gap) the scripted KPNP clients of the case's first play counted: their
+    number and how often for each client-minute, the distance (origin units) and how many snapshots each lasted, how
+    many
+    were of a player, and how many a player would see (more than STEPBACK_VISIBLE units)"""
+    run, f = c.runs[0]
+    rows = [(d, n, pl) for k, _, d, n, pl in f.backs if k == kind]
+    minutes = sum(run.present_ms[i - 1] for i in run.kpnp) / 60000
+    dist, snaps = [d for d, _, _ in rows], [float(n) for _, n, _ in rows]
+    return {
+        "count": len(rows),
+        "per_client_minute": len(rows) / minutes if minutes else 0.0,
+        "visible": sum(1 for d in dist if d > STEPBACK_VISIBLE),
+        "players": sum(pl for _, _, pl in rows),
+        "distance": {"median": pct(dist, 50), "p90": pct(dist, 90), "most": max(dist, default=0.0)},
+        "snapshots": {"median": pct(snaps, 50), "p90": pct(snaps, 90), "most": max(snaps, default=0.0)},
+        "client_minutes": minutes,
+    }
+
+
+def stepback_text(cases: list[Case]) -> str:
+    """the step-backs and gaps of each case with KPNP clients, with the evidence that its budget was reached"""
+    lines = [
+        "step-backs: an entity a snapshot shows at its base's row after the snapshot before showed it elsewhere;",
+        (
+            "gaps: an entity the snapshot before showed, absent from one whose base did not hold it, back within "
+            f"{GAP_MOST} snapshots; visible: a distance over {STEPBACK_VISIBLE} origin units."
+        ),
+        "Every figure is from the case's first play.",
+    ]
+    for c in cases:
+        if not c.runs or c.protocol == "p32":
+            continue
+        e = evidence(c)
+        lines.append("")
+        lines.append(
+            evidence_text(c)
+            if e["exercised"]
+            else evidence_text(c) + ": hold-back not exercised, no count is a measure"
+        )
+        for kind, name in (("stepback", "step-backs"), ("gap", "gaps")):
+            b = back_figures(c, kind)
+            lines.append(
+                f"  {name}: {b['count']} in {b['client_minutes']:.1f} client-minutes "
+                f"({b['per_client_minute']:.2f} a client-minute), "
+                f"{b['visible']} visible, {b['players']} of players; distance {b['distance']['median']:.1f} / "
+                f"{b['distance']['p90']:.1f} / {b['distance']['most']:.1f} (median / p90 / most); lasted "
+                f"{b['snapshots']['median']:.0f} / {b['snapshots']['p90']:.0f} / {b['snapshots']['most']:.0f} snapshots"
+            )
+        _, f = c.runs[0]
+        mine = [sum(v[i] for v in f.counted.values()) for i in (0, 3, 5, 6, 7, 8)]
+        lines.append(
+            f"  clients' own totals at their end ({len(f.counted)} clients): {mine[0]} step-backs, {mine[1]} gaps, "
+            f"{mine[2]} snapshots, {mine[3]} with a base, {mine[4]} with a base older than the snapshot before, "
+            f"{mine[5]} entity rows that are their base's"
+        )
+    return "\n".join(lines)
+
+
+def cpu_seconds() -> tuple[float, float, float] | None:
+    """(the machine's busy and total processor seconds so far, this process's children's), or None where /proc has no
+    figure"""
+    try:
+        parts = Path("/proc/stat").read_text().splitlines()[0].split()[1:]
+        jiffies = [int(x) for x in parts]
+    except (OSError, ValueError, IndexError):
+        return None
+    tick = CLOCK_TICKS
+    total = sum(jiffies[:8]) / tick  # (user nice system idle iowait irq softirq steal)
+    busy = total - (jiffies[3] + jiffies[4]) / tick
+    own = os.times()
+    return busy, total, own.children_user + own.children_system
+
+
+def load_beside(before: tuple[float, float, float] | None, after: tuple[float, float, float] | None) -> float | None:
+    """the share of the machine that work other than this process's children took between two readings"""
+    if not before or not after or after[1] <= before[1]:
+        return None
+    return max(0.0, ((after[0] - before[0]) - (after[2] - before[2])) / (after[1] - before[1]))
+
+
+def timed_play(a: argparse.Namespace, c: Case, kpnp: frozenset[int], folder: Path) -> tuple[Run, Figures] | None:
+    """a play of the case, run again (up to --requiet times) while other work took more than LOAD_LIMIT of the machine
+    beside it; the share beside the play that is kept is in the case's loads"""
+    got = None
+    for attempt in range(a.requiet + 1):
+        before = cpu_seconds()
+        got = play_run(a, c.clients, kpnp, folder)
+        beside = load_beside(before, cpu_seconds())
+        if beside is not None and beside > LOAD_LIMIT and attempt < a.requiet and got:
+            c.notes.append(f"{folder.name}: other work took {beside:.0%} of the machine: run again")
+            continue
+        c.loads.append(beside)
+        break
+    return got
+
+
 def build_cases(a: argparse.Namespace, out: Path) -> list[Case]:
     """every case: all KPNP and all protocol 32 at each client count, repeated, and one half and half play"""
     cases: list[Case] = []
     for n in a.clients:
         for protocol, kpnp in (("kpnp", frozenset(range(1, n + 1))), ("p32", frozenset[int]())):
-            c = Case(n, protocol)
+            c = Case(n, protocol, scene_name(a, mixed=False))
             for r in range(a.repeats):
-                if got := play_run(a, n, kpnp, out / f"n{n}_{protocol}_r{r + 1}"):
+                if got := timed_play(a, c, kpnp, out / f"n{n}_{protocol}_r{r + 1}"):
                     c.runs.append(got)
             if len(c.runs) < a.repeats:
                 c.notes.append(f"{a.repeats - len(c.runs)} of {a.repeats} plays failed")
@@ -454,8 +812,10 @@ def build_cases(a: argparse.Namespace, out: Path) -> list[Case]:
             cases.append(c)
     n = max(a.clients)
     if n >= 2:  # noqa: PLR2004
-        c = Case(n, "mixed")  # every other client asks for KPNP, so that both have each way of walking
-        if got := play_run(a, n, frozenset(range(1, n + 1, 2)), out / f"n{n}_mixed"):
+        c = Case(
+            n, "mixed", scene_name(a, mixed=True)
+        )  # every other client asks for KPNP, so that both have each way of walking
+        if got := timed_play(a, c, frozenset(range(1, n + 1, 2)), out / f"n{n}_mixed"):
             c.runs.append(got)
         cases.append(c)
     return cases
@@ -534,6 +894,13 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=DEFAULT_SEED, help="the script's seed")
     p.add_argument("--wake", default="every", choices=svplay.WAKES)
     p.add_argument("--perf-window", default=PERF_WINDOW, help="the seconds of the server's perf windows (real time)")
+    p.add_argument("--scene", default="walk", choices=("walk", "fight"))
+    p.add_argument("--limits", default="engine", choices=("lab", "engine"))
+    p.add_argument("--stepbacks", action="store_true")
+    p.add_argument("--requiet", type=int, default=0)
+    p.add_argument(
+        "--delay", type=int, default=0, help="milliseconds each client's datagrams to the server are delayed"
+    )
     a = p.parse_args()
     a.clients = [int(x) for x in a.clients.split(",")]
     out = Path(a.out)
@@ -544,13 +911,61 @@ def main() -> int:
     if not done:
         print("svtwin: no play gave figures")
         return 1
-    result = {"schema": SCHEMA, "run": run_json(a), "cases": [case_json(c) for c in done]}
-    (out / "twin.json").write_text(json.dumps(result, indent=1) + "\n")
-    text = "\n".join([table(cases), "", *mark(cases)])
+    run = run_json(a)
+    pairs = [c for c in done if c.protocol != "mixed"]
+    (out / "twin.json").write_text(
+        json.dumps({"schema": SCHEMA, "run": run, "cases": [case_json(c) for c in pairs]}, indent=1) + "\n"
+    )
+    if mixed := [
+        c for c in done if c.protocol == "mixed"
+    ]:  # (a case no other pairs with: a file of its own, so that the lab's join has none to refuse)
+        (out / "twin-mixed.json").write_text(
+            json.dumps({"schema": SCHEMA, "run": run, "cases": [case_json(c) for c in mixed]}, indent=1) + "\n"
+        )
+    head = [f"scene {a.scene}, limits {a.limits}, seed {a.seed}, {a.repeats} repeat(s)"]
+    if a.scene == "fight" and (period := shot_period(max(a.clients))) > FIGHT_SHOT_MS:
+        head.append(
+            f"shots: every {period} ms at {max(a.clients)} clients, not {FIGHT_SHOT_MS} (sv lines: {SV_LINE_LIMIT})"
+        )
+    text = "\n".join([*head, table(cases), "", *mark(cases), "", *notes(done), *(evidence_text(c) for c in done)])
     (out / "twin.txt").write_text(text + "\n")
+    if a.stepbacks:
+        (out / "stepbacks.txt").write_text(stepback_text(done) + "\n")
+    extra = {
+        c.name: {
+            "evidence": evidence(c),
+            **(
+                {"stepbacks": back_figures(c, "stepback"), "gaps": back_figures(c, "gap")}
+                if a.stepbacks and c.protocol != "p32"
+                else {}
+            ),
+        }
+        for c in done
+    }
+    (out / "extra.json").write_text(json.dumps(extra, indent=1) + "\n")
     print(text)
+    if a.stepbacks:
+        print()
+        print(stepback_text(done))
     print(f"svtwin: {len(done)} cases in {time.monotonic() - start:.0f} s: {out / 'twin.json'}")
     return 0 if len(done) == len(cases) else 1
+
+
+def notes(cases: list[Case]) -> list[str]:
+    """what the plays' figures leave out: the scene as the clients were sent it, and the load beside each play"""
+    out = []
+    for c in cases:
+        _, f = c.runs[0]
+        if f.sent_visible or f.sent_events:
+            out.append(
+                f"note: {c.name}: KPNP snapshots held {spread([float(x) for x in f.sent_visible])} entities, "
+                f"the server's view {spread([float(x) for x in f.visible])}; {f.got_events} events given to the "
+                f"clients, {f.made_events} made (each given to every client, so about "
+                f"{f.made_events * len(c.runs[0][0].kpnp)})"
+            )
+        if shown := [x for x in c.loads if x is not None]:
+            out.append(f"note: {c.name}: other work beside the plays, share of the machine: {max(shown):.1%} at most")
+    return out
 
 
 if __name__ == "__main__":
