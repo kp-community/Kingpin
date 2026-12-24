@@ -67,6 +67,16 @@ FIRST = MAXCLIENTS + 1  # the first entity after the players' slots
 CROWD = 160  # entities of the slow run's level
 LINUX = sys.platform.startswith("linux")
 SECOND_MAP = kc.P32_MAP  # the other generated map
+CLOSE_KEYS = (
+    "reason",
+    "cause",
+    "snaps_sent",
+    "snaps_dropped",
+    "direct_dropped",
+    "bytes_sent",
+    "paced_ms",
+    "window_stalled_ms",
+)
 FATAL = ("Com_Error", "ev=error", "level=error", "ERROR:", "Segmentation", "assertion")
 
 
@@ -201,8 +211,12 @@ class Peer:
         return [parse(line) for line in self.path.read_text(errors="replace").splitlines()]
 
     def summary(self) -> str:
-        last = [e for e in self.events() if e.get("summary")]
-        return f"ok={last[-1].get('ok')} why={last[-1].get('why')!r}" if last else "no summary line"
+        events = self.events()
+        last = [e for e in events if e.get("summary")]
+        why = "; ".join(
+            f"{e['what']}: {e.get('detail')}" for e in events if e.get("what") in ("fault", "fail", "judge")
+        )
+        return f"ok={last[-1].get('ok')} {why}" if last else "no summary line"
 
     def seen(self) -> str:
         """the kinds of event the peer logged, each once, in the order first seen"""
@@ -342,7 +356,7 @@ def run_slow(r: Run) -> None:
             r.check(s.wait_events("kpnp.closed", 1, 15), "the server logged no kpnp.closed")
             lines = closed_lines(s)
             for line in lines:
-                r.note(line.split("ev=", 1)[-1][:400])
+                r.note(" ".join(f"{k}={v}" for k, v in fields(line).items() if k in CLOSE_KEYS))
             paced = [number(x, "paced_ms") for x in lines]
             r.check(bool(paced) and max(paced) > 0, f"the server's end line shows no time paced: {paced}")
             r.server_clean(s)
