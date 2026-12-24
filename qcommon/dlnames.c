@@ -112,15 +112,6 @@ const int			dl_num_new_types = sizeof(dl_new_types) / sizeof(dl_new_types[0]);
 _Static_assert (sizeof(dl_new_types) / sizeof(dl_new_types[0]) == DL_MODEL_NAMES + DL_SIDECARS,
 	"dl_new_types holds DL_MODEL_NAMES models and DL_SIDECARS files beside one");
 
-/*
-The images the renderer keeps when the files behind names change (ref_gl/gl_image.c, GL_FreeImages: the four console
-fonts gl_draw.c loads; its other kept textures are made in memory, not read from files). A server's copy would stay in use
-after its level, so none is taken from a server.
-*/
-static const char *const	dl_kept_images[] = {
-	"pics/conchars.tga", "pics/conchars2.tga", "pics/conchars3.tga", "pics/conchars_high_11x11.tga"
-};
-
 // out = prefix + name + suffix, whole, or false
 static qboolean DL_Join (char *out, int size, const char *prefix, const char *name, const char *suffix)
 {
@@ -257,14 +248,4 @@ qboolean DL_FormatOn (const char *name)
 	const dl_newtype_t	*t = DL_NewModelType (name);
 
 	return !t || !t->setting || Cvar_Get ((char *)t->setting, "1", 0)->value != 0;
-}
-
-qboolean DL_RendererKeeps (const char *name)
-{
-	int		i;
-
-	for (i = 0; i < (int)(sizeof(dl_kept_images) / sizeof(dl_kept_images[0])); i++)
-		if (!Q_stricmp ((char *)name, (char *)dl_kept_images[i]))
-			return true;
-	return false;
 }

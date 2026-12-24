@@ -834,12 +834,11 @@ int		FS_LoadFile (char *path, void **buffer);
 #define	FS_HIT_LINK		1	// in the file a link names,
 #define	FS_HIT_FOLDER	2	// loose in a game folder,
 #define	FS_HIT_PACK		3	// in a pak file,
-#define	FS_HIT_MODULE	4	// supplied by a module (qcommon/kpassets.h),
-#define	FS_HIT_TIED		5	// in the store, for a name the files of a server's level tie (fs_store.c)
+#define	FS_HIT_MODULE	4	// supplied by a module (qcommon/kpassets.h)
 typedef struct
 {
 	int		kind;	// FS_HIT_*
-	int		rank;	// the game directory's rank (0 for a link's file, the game folder in play's for a tied name's), -1 when there is no file
+	int		rank;	// the game directory's rank (0 for a link's file), -1 when there is no file
 } fsfrom_t;
 int		FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from);	// FS_LoadFile that also says where it found the file
 int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: one a server could have sent, run as server text
@@ -869,37 +868,14 @@ int		FS_rename (const char *from, const char *to);
 int		FS_remove (const char *path);
 qboolean	FS_CasePath (char *path);
 
-/*
-The store of the files a client fetches over KPNP (fs_store.c): content found by its SHA-256 under .downloads/ in the
-writable root, apart from the game folders, never under a name a server sent. The tie makes the paths a level's file list
-names open the store's content, for that level of that connection only: FS_TieLevel before the level loads, FS_UntieLevel
-at its end; each change of the set stops and frees the sounds and tells the asset sources' users (FS_SourcesChanged).
-*/
 #define	FS_HASH_BYTES	32
 typedef struct
 {
 	byte	b[FS_HASH_BYTES];
 } fs_hash_t;		// a SHA-256
 
-qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (cached); false: none, a module's asset, or it cannot be read
-qboolean	FS_StoreHas (const fs_hash_t *hash, int length);	// the store holds content of this hash and length
-FILE		*FS_StorePartOpen (const fs_hash_t *hash, int *held);	// the partial file of a fetch, opened to append, *held its bytes; NULL: it cannot be written. Not exclusive: two games fetching one hash both fail the commit's check, and the file is fetched again
-qboolean	FS_StorePartRead (const fs_hash_t *hash, int offset, byte *buf, int len);	// len bytes of the partial file from offset
-void		FS_StorePartDrop (const fs_hash_t *hash);	// removes the partial file
-qboolean	FS_StoreCommit (const fs_hash_t *hash, int length);	// the partial file enters the store when its length and SHA-256, read again from disk, are these; otherwise it is removed
-void		FS_StoreRemove (const fs_hash_t *hash);	// removes the store's content of this hash
-
-typedef struct
-{
-	char		path[MAX_QPATH];	// a path the level's file list names
-	fs_hash_t	hash;				// the store's content it opens
-	int			length;
-} fs_tie_t;
-
-qboolean	FS_TieLevel (const fs_tie_t *ties, int count);	// these paths open the store's content, until FS_UntieLevel or the next FS_TieLevel; false: no memory for them, and nothing is tied
-void		FS_UntieLevel (void);
-qboolean	FS_FileTied (const char *name);	// the name opens the store's content now
-qboolean	FS_TieFind (const char *name, char *path, int size);	// for the search (files.c): the store's file on disk that a tied name opens
+qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (fs_hash.c, cached); false: none, a module's asset, or it cannot be read
+qboolean	FS_DiskFileIs (const char *path, int length, const fs_hash_t *hash);	// the file at path on disk (as FS_fopen takes it) has this length and SHA-256
 
 
 /*

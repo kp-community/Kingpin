@@ -23,22 +23,26 @@ one of the models the game names; skipped (77) without the retail game.
 
 The runs, in order (every one is run, and every failure reported, even after an earlier one failed):
   fetch     the client fetches the map, the model and (generated) a model that is only a glTF file with its .frames
-            and .eject, in the manifest's order, into the store, by hash, with nothing new in its game folders, and
-            plays; the glTF file the server has beside the model is not offered, nor (generated) a glTF-only model
-            whose original the client has installed; the server leaves the 64-byte path out and counts it; the file of
-            length zero is not listed
+            and .eject, in the manifest's order, into the game folder it writes to, and plays; its game folders gain
+            exactly the files fetched, each the server's; the glTF file the server has beside the model is not
+            offered, nor (generated) a glTF-only model whose original the client has installed; (generated) the
+            client's own sound, other bytes than the server's, is kept; the server leaves the 64-byte path out and
+            counts it; the file of length zero is not listed
   again     a second connection fetches nothing; after it, in the same program, a local game on the same map reads
-            the client's own files again (the open lines), the sound too: no content outlives its tie
+            the map fetched (the open lines) and (generated) the client's own sound
   resume    a client quit when part of the map has arrived (no partial file but the map's); the next connection
             resumes the fetch (resumed=1). Then on other folders: the partial map damaged before the next connection,
-            whose fetch then fails and closes it (the map is needed), and a third that fetches the map from its start
+            whose fetch then fails and closes it (the map is needed), and a third that fetches the map from its start;
+            and a partial map of other bytes, shorter than the map, left under the map's partial name: the same
+  differs   (generated) a client whose own map of the server's map's name is another: it plays its map in a local
+            game, connects and is closed with reason 5 and the redownload line; redownload keeps its map as a
+            backup, and the client fetches the server's map and plays
   hostile   a server whose file changed in place after the level began (generated: the entry fails, its partial
             file is dropped), with a file above the client's total of 1 GiB (generated: skipped, never fetched), and
-            with allow_download_maps 0: a client whose map is another than the server's (generated) or that has none
-            (retail) is closed with reason 5 and its text
-  many      (generated) a level that names 240 small sounds the client lacks: every one fetched and stored (the
-            client's kpnp.files line counts in answers_waited the answers held back for the library's room; a list
-            of this size does not fill it, so that count is not checked)
+            with allow_download_maps 0: a client that has no map is closed with reason 5 and its text
+  many      (generated) a level that names 240 small sounds the client lacks: every one fetched (the client's
+            kpnp.files line counts in answers_waited the answers held back for the library's room; a list of this
+            size does not fill it, so that count is not checked)
   p32       (generated) the same content over protocol 32 (cl_kpnp 0): the map is downloaded into the game folder as
             before; a glTF file the server names for a model the client has is not asked for, nor its .frames; a
             model named directly as a glTF file is downloaded with its .frames and .eject, and an MD3 model with the
@@ -71,7 +75,6 @@ LEVEL_WAIT = 30.0  # seconds a server may take to start its level, and a fetch t
 HUGE_WAIT = 300.0  # the same for the server that hashes the file of 1 GiB at its level's start (sanitizer builds too)
 RESUME_WAIT = 60.0  # seconds to start a client and hold a third of the map (the retail map: about 20 at the rate)
 LINUX = sys.platform.startswith("linux")
-STORE = ".downloads"  # the client's store, under the folder it writes to
 WAITS = (
     'alias w5 "wait;wait;wait;wait;wait"\n'
     'alias w20 "w5;w5;w5;w5"\n'
@@ -104,6 +107,11 @@ def number(line: str, key: str) -> int:
         return -1
 
 
+def writes(root: Path) -> Path:
+    """the folder a program in root writes to (its downloads): its home folder's on Linux, the base folder here"""
+    return root.parent / f"{root.name}-home" / ".kingpin" if LINUX else root
+
+
 class Engine:
     """a program in a folder of its own (root: its base folder, the game folder root/main): on Linux started from a
     folder beside it holding the program, the null renderer and SDL3, with its home folder beside it too; on Windows
@@ -124,8 +132,7 @@ class Engine:
         exe = bindir / Path(a.kingpin).name
         exe.chmod(0o755)
         self.logfile = self.home / ".kingpin" / "last-run.log" if LINUX else bindir / "last-run.log"
-        # the folder the program writes to (downloads, the store): the home folder's on Linux, the base folder's here
-        self.writes = self.home / ".kingpin" if LINUX else root
+        self.writes = writes(root)
         (root / "main" / SCRIPT).write_text(WAITS + script)
         self.logfile.unlink(missing_ok=True)  # an earlier program's in the same folders: never read as this one's
         args = [str(exe)]
@@ -184,8 +191,9 @@ class Engine:
         self.output.close()
         (self.out / f"{self.name}.log").write_text(self.log())
 
-    def store(self) -> Path:
-        return self.writes / STORE
+    def game(self) -> Path:
+        """the game folder the program writes to: where its downloads go"""
+        return self.writes / "main"
 
     def game_files(self) -> dict[str, str]:
         """every file of the program's game folders but those the engine writes itself, with its hash"""
@@ -198,12 +206,9 @@ class Engine:
         return found
 
 
-def store_path(store: Path, digest: str) -> Path:
-    return store / digest[:2] / digest
-
-
-def part_path(store: Path, digest: str) -> Path:
-    return store / "part" / digest
+def partial(p: Path) -> Path:
+    """the partial file of a fetch into p"""
+    return p.with_name(p.name + ".tmp")
 
 
 @dataclass
@@ -213,12 +218,13 @@ class Setup:
     a: argparse.Namespace
     base: Path
     map: str  # the map the server plays
-    local_map: str  # the map of the local game after the "again" run's connection: it names the same files
     server_files: dict[str, bytes]  # the files the checks name, as the server has them
     order: list[str]  # the files fetched, in the manifest's order
     model: str  # the model with the glTF file beside it
     glb: str  # the glTF file beside it, which a server never offers
     client_files: Callable[[Path], None]  # writes a client's own game folder
+    own: dict[str, bytes] = field(default_factory=dict)  # files of the client's own that the server has other bytes of
+    own_map: bytes = b""  # a map of the server's map's name that is the client's own ("differs"; none: not run)
     fails: list[str] = field(default_factory=list)
     engines: list[Engine] = field(default_factory=list)
 
@@ -322,22 +328,34 @@ def wait_level(c: Engine) -> bool:
     return c.wait_for(lambda: entered(c) or bool(c.events("kpnp.closed")))
 
 
-def check_stored(s: Setup, run: str, c: Engine, rels: list[str]) -> list[tuple[int, str]]:
-    """each of rels is in the client's store, by the server's hash: its (write time, name), in the order of rels"""
-    stored = []
+def check_fetched(s: Setup, run: str, c: Engine, rels: list[str]) -> list[tuple[int, str]]:
+    """each of rels is in the game folder the client writes to, with the server's bytes, and its partial file is gone:
+    its (write time, name), in the order of rels"""
+    fetched = []
     for rel in rels:
-        digest = sha(s.server_files[rel])
-        p = store_path(c.store(), digest)
-        if s.check(run, p.is_file(), f"{rel} is not in the store as {p.relative_to(c.writes)}"):
-            s.check(run, sha(p.read_bytes()) == digest, f"the store's copy of {rel} is not the server's")
-            stored.append((p.stat().st_mtime_ns, rel))
-    return stored
+        p = c.game() / rel
+        if s.check(run, p.is_file(), f"{rel} was not fetched into {p.parent}"):
+            s.check(run, p.read_bytes() == s.server_files[rel], f"the fetched {rel} is not the server's")
+            fetched.append((p.stat().st_mtime_ns, rel))
+        s.check(run, not partial(p).exists(), f"the partial file of {rel} is still there")
+    return fetched
 
 
-def check_not_stored(s: Setup, run: str, c: Engine, rels: list[str], why: str) -> None:
+def check_not_fetched(s: Setup, run: str, c: Engine, rels: list[str], why: str) -> None:
     for rel in rels:
         data = s.server_files[rel]
-        s.check(run, not store_path(c.store(), sha(data)).exists(), f"{rel} is in the store: {why}")
+        s.check(run, c.game_files().get(rel) != sha(data), f"{rel} was fetched: {why}")
+
+
+def check_gained(s: Setup, run: str, before: dict[str, str], after: dict[str, str], fetched: int) -> None:
+    """the game folders gained exactly the files fetched, each the server's, and changed no file they had"""
+    gained = sorted(set(after) - set(before))
+    s.check(run, set(before) <= set(after), f"files went: {sorted(set(before) - set(after))}")
+    s.check(run, all(after[rel] == before[rel] for rel in before if rel in after), "a file the client had changed")
+    s.check(run, len(gained) == fetched, f"the game folders gained {gained}, not the {fetched} files fetched")
+    for rel in gained:
+        ok = rel in s.server_files and after[rel] == sha(s.server_files[rel])
+        s.check(run, ok, f"{rel} is in the game folders and is not a file of the server's")
 
 
 def run_fetch(s: Setup, m: Mode, server: Engine) -> Engine:
@@ -347,7 +365,7 @@ def run_fetch(s: Setup, m: Mode, server: Engine) -> Engine:
         man = server.events("kpnp.manifest")[-1]
         s.check(run, number(man, "left_out") >= 1, f"the 64-byte path was not left out and counted: {man!r}")
     root = m.client_root("client1")
-    # the sounds of the level loaded by the sound loader thread, which reads the files the level's fetch tied
+    # the level's sounds loaded by the sound loader thread
     c = s.start("fetch", root, (*KPNP, "s_initsound 1"), connect(), [])
     before = c.game_files()
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
@@ -355,19 +373,22 @@ def run_fetch(s: Setup, m: Mode, server: Engine) -> Engine:
     s.check(run, not c.events("kpnp.closed") or entered(c), f"closed: {c.events('kpnp.closed')[-1:]}")
     line = files_line(c)
     s.check(run, number(line, "fetched") >= len(s.order) and number(line, "failed") == 0, f"kpnp.files: {line!r}")
-    stored = check_stored(s, run, c, [*s.order, *([kc.SOUND] if m.generated else [])])
+    fetched = check_fetched(s, run, c, s.order)
     # the manifest's order: one fetch at a time, so each is written no earlier than the one before (a tie in time is
     # two small files written in one clock tick)
-    times = [t for t, rel in stored if rel in s.order]
+    times = [t for t, _ in fetched]
     if len(times) == len(s.order):
         s.check(run, times == sorted(times), f"not fetched in the manifest's order {s.order}")
-    check_not_stored(s, run, c, [s.glb], "a server never offers a file beside a model's original")
+    check_not_fetched(s, run, c, [s.glb], "a server never offers a file beside a model's original")
     if m.generated:
-        check_not_stored(s, run, c, [kc.FRAMES], "a server never offers a file beside a model's original")
-        check_not_stored(s, run, c, [kc.OWN_GLB], "the client has an original of that model")
-        check_not_stored(s, run, c, [kc.LONG], "the file under the 64-byte path was fetched")
-        s.check(run, not store_path(c.store(), sha(b"")).exists(), "the file of length zero was fetched")
-    s.check(run, c.game_files() == before, f"the game folders changed: {sorted(set(c.game_files()) ^ set(before))}")
+        check_not_fetched(s, run, c, [kc.FRAMES], "a server never offers a file beside a model's original")
+        check_not_fetched(s, run, c, [kc.OWN_GLB], "the client has an original of that model")
+        check_not_fetched(s, run, c, [kc.LONG], "the file under the 64-byte path was fetched")
+        s.check(run, sha(b"") not in c.game_files().values(), "the file of length zero was fetched")
+    after = c.game_files()
+    check_gained(s, run, before, after, number(line, "fetched"))
+    for rel, data in s.own.items():
+        s.check(run, after.get(rel) == sha(data), f"the client's own {rel} was not kept")
     s.check(run, entered(c), "the client did not reach the level's snapshots")
     return c
 
@@ -377,13 +398,17 @@ def held_script() -> str:
     return "w1000\n" * (HELD_FRAMES // 1000) + "w100\n" * (HELD_FRAMES % 1000 // 100)
 
 
+def opened(log: str, rel: str) -> bool:
+    """an open line of the log names the file rel as the search found it in a game folder (".../main/<rel>")"""
+    return any("FindFile: " in x and x.rstrip('"').endswith(f"/main/{rel}") for x in log.splitlines())
+
+
 def run_again(s: Setup, m: Mode, first: Engine) -> None:
-    """a second connection from the same folders fetches nothing; then a local game on the same map, in the same
-    program, reads the client's own files: the map (the collision map read again) and the sound"""
+    """a second connection from the same folders fetches nothing and reads the map fetched and (generated) the
+    client's own sound; then a local game on the same map, in the same program, plays the map fetched"""
     run = "again"
     root = first.root
-    script = connect() + held_script() + "disconnect\n" + f"map {s.local_map}\n"
-    stored = sorted(p.name for p in first.store().rglob("*") if p.is_file())
+    script = connect() + held_script() + "disconnect\n" + f"map {s.map}\n"
     scene = [f"sv 0 model {s.model}", *([kc.cs_sound(1, kc.SOUND)] if m.generated else [])]
     # the open lines are debug lines; the sounds are loaded on the main thread (s_async 0), which prints theirs before
     # the level's map.load event
@@ -395,25 +420,20 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
     def local_loaded() -> bool:
         log = c.log()
         cut = log.find(" ev=client.disconnect ")
-        return cut >= 0 and f" ev=map.load map={s.local_map} " in log[cut:]
+        return cut >= 0 and f" ev=map.load map={s.map} " in log[cut:]
 
     s.check(run, c.wait_for(local_loaded, WAIT + HELD_SECONDS), "the local game did not load after the disconnect")
     s.stop(c)
     line = files_line(c)
-    s.check(run, number(line, "fetched") == 0 and number(line, "held_store") >= len(s.order), f"kpnp.files: {line!r}")
+    held = number(line, "held_installed")
+    s.check(run, number(line, "fetched") == 0 and held >= len(s.order), f"kpnp.files: {line!r}")
     s.check(run, entered(c), "the client did not reach the level's snapshots")
-    s.check(run, sorted(p.name for p in first.store().rglob("*") if p.is_file()) == stored, "the store changed")
     s.check(run, c.game_files() == before, "the game folders changed")
     log = c.log()
     cut = log.find(" ev=client.disconnect ")
-    during, after = (log[:cut], log[cut:]) if cut >= 0 else (log, "")
-    map_hash = sha(s.server_files[f"maps/{s.map}.bsp"])
-    s.check(run, map_hash in during, "no open line names the store's map while connected")
-    # the open lines name the file as the search found it, from the base folder: "./main/<path>"
-    for rel in (f"maps/{s.local_map}.bsp", kc.SOUND) if m.generated else ():
-        opened = [x for x in after.splitlines() if "FindFile: " in x and x.rstrip('"').endswith(f"/main/{rel}")]
-        s.check(run, bool(opened), f"the local game did not read the client's own {rel} again")
-    s.check(run, STORE not in after, f"the local game opened a file of the store ({STORE} named after the end)")
+    during = log[:cut] if cut >= 0 else log
+    for rel in (f"maps/{s.map}.bsp", *s.own):
+        s.check(run, opened(during, rel), f"no open line names {rel} in the game folders while connected")
 
 
 def stop_part_way(s: Setup, run: str, name: str, root: Path) -> Path:
@@ -421,14 +441,15 @@ def stop_part_way(s: Setup, run: str, name: str, root: Path) -> Path:
     the connection's rate (max_download_rate), so that it takes seconds: at the rate a fetch states by default the map
     is in before a third of it could be seen. The setting is archived, so a later client in the same folders fetches at
     that rate too"""
-    data = s.server_files[f"maps/{s.map}.bsp"]
+    rel = f"maps/{s.map}.bsp"
+    data = s.server_files[rel]
     c = s.start(name, root, (*KPNP, "s_initsound 0", f"max_download_rate {kc.RATE}"), connect(), [])
-    part = part_path(c.store(), sha(data))
+    part = partial(c.game() / rel)
 
     def third() -> bool:
         return part.is_file() and part.stat().st_size >= len(data) // 3
 
-    s.check(run, c.wait_for(third, RESUME_WAIT), f"no partial map of {len(data) // 3} bytes or more in {STORE}/part")
+    s.check(run, c.wait_for(third, RESUME_WAIT), f"no partial map of {len(data) // 3} bytes or more as {part.name}")
     s.stop(c)
     held = part.stat().st_size if part.is_file() else 0
     s.check(run, 0 < held < len(data), f"the partial map holds {held} of {len(data)} bytes after the quit")
@@ -439,50 +460,92 @@ def run_resume(s: Setup, m: Mode) -> None:
     """a client quit with part of the map; its next connection resumes"""
     run = "resume"
     root = m.client_root("client3")
-    digest = sha(s.server_files[f"maps/{s.map}.bsp"])
+    rel = f"maps/{s.map}.bsp"
     part = stop_part_way(s, run, "resume1", root)
     # only the fetch that ran has a partial file: an entry answered "fetch" makes none before its first bytes
-    parts = sorted(p.name for p in part.parent.iterdir()) if part.parent.is_dir() else []
-    s.check(run, parts == [digest], f"{STORE}/part holds {parts}, not the map's partial file alone")
+    parts = sorted(p.name for p in writes(root).rglob("*.tmp"))
+    s.check(run, parts == [part.name], f"the partial files are {parts}, not the map's alone")
     c = s.start("resume2", root, (*KPNP, "s_initsound 0"), connect(), [])
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
     line = files_line(c)
     s.check(run, number(line, "resumed") == 1, f"kpnp.files: {line!r}")
-    p = store_path(c.store(), digest)
-    s.check(run, p.is_file() and sha(p.read_bytes()) == digest, "the resumed map is not the server's in the store")
-    s.check(run, not part.exists(), "the partial map is still there")
+    check_fetched(s, run, c, [rel])
     s.check(run, entered(c), "the client did not reach the level's snapshots")
 
 
-def run_resume_damaged(s: Setup, m: Mode) -> None:
-    """a partial map with one byte changed: the resumed fetch fails the library's check of the whole, the map is
-    needed so the connection is closed, and the next connection fetches the map from its first byte"""
-    run = "resume-damaged"
-    root = m.client_root("client3d")
+def fails_then_fetches(s: Setup, run: str, root: Path, part: Path, name: str) -> None:
+    """a client whose partial map is not the start of the server's: the resumed fetch fails the library's check of the
+    whole, the map is needed so the connection is closed, the partial file is removed, and the next connection fetches
+    the map from its first byte"""
     rel = f"maps/{s.map}.bsp"
-    digest = sha(s.server_files[rel])
-    part = stop_part_way(s, run, "damaged1", root)
-    if part.is_file():
-        data = bytearray(part.read_bytes())
-        data[len(data) // 2] ^= 0xFF
-        part.write_bytes(bytes(data))
-    c = s.start("damaged2", root, (*KPNP, "s_initsound 0"), connect(), [])
-    s.check(run, c.wait_event("kpnp.closed"), "the client with the damaged partial map was not closed")
+    c = s.start(f"{name}2", root, (*KPNP, "s_initsound 0"), connect(), [])
+    s.check(run, c.wait_event("kpnp.closed"), "the client with the partial map of other bytes was not closed")
     s.stop(c)
     closed = fields(c.events("kpnp.closed")[-1]) if c.events("kpnp.closed") else {}
     s.check(run, closed.get("reason") == "file", f"kpnp.closed: {closed}")
     s.check(run, f"Download of {rel} failed" in c.log(), f"no line 'Download of {rel} failed'")
     s.check(run, not entered(c), "the client entered the level with a damaged map")
-    s.check(run, not part.exists(), "the damaged partial map is still there")
-    c = s.start("damaged3", root, (*KPNP, "s_initsound 0"), connect(), [])
+    s.check(run, not part.exists(), "the partial map of other bytes is still there")
+    s.check(run, not (c.game() / rel).exists(), "the map of other bytes took the map's name")
+    c = s.start(f"{name}3", root, (*KPNP, "s_initsound 0"), connect(), [])
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
     line = files_line(c)
     s.check(run, number(line, "resumed") == 0 and number(line, "fetched") >= 1, f"kpnp.files: {line!r}")
-    p = store_path(c.store(), digest)
-    s.check(run, p.is_file() and sha(p.read_bytes()) == digest, "the map fetched again is not the server's")
+    check_fetched(s, run, c, [rel])
     s.check(run, entered(c), "the client did not reach the level's snapshots")
+
+
+def run_resume_damaged(s: Setup, m: Mode) -> None:
+    """a partial map with one byte changed"""
+    run = "resume-damaged"
+    root = m.client_root("client3d")
+    part = stop_part_way(s, run, "damaged1", root)
+    if part.is_file():
+        data = bytearray(part.read_bytes())
+        data[len(data) // 2] ^= 0xFF
+        part.write_bytes(bytes(data))
+    fails_then_fetches(s, run, root, part, "damaged")
+
+
+def run_stale_partial(s: Setup, m: Mode) -> None:
+    """a file of other bytes, shorter than the map, under the map's partial name (another server's fetch of a map of
+    that name, say)"""
+    run = "stale-partial"
+    root = m.client_root("client3s")
+    data = s.server_files[f"maps/{s.map}.bsp"]
+    part = partial(writes(root) / "main" / "maps" / f"{s.map}.bsp")
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(bytes(b ^ 0x5A for b in data[: len(data) // 4]))
+    fails_then_fetches(s, run, root, part, "stale")
+
+
+def run_differs(s: Setup, m: Mode) -> None:
+    """(generated) a client whose own map of the server's map's name is another: it plays its map in a local game,
+    connects and is closed with reason 5 and the redownload line; in the same program redownload keeps its map as a
+    backup (the collision map of the local game is not kept), and the client fetches the server's map and plays"""
+    run = "differs"
+    rel = f"maps/{s.map}.bsp"
+    root = m.client_root("client8")
+    mine = writes(root) / "main" / rel  # where redownload moves it from: the folder the program writes to
+    mine.parent.mkdir(parents=True, exist_ok=True)
+    mine.write_bytes(s.own_map)
+    script = f"map {s.map}\n" + "w100\n" * 3 + connect() + "w1000\n" + "redownload\n"
+    c = s.start("differs", root, (*KPNP, "s_initsound 0", "deathmatch 0"), script, [])
+    s.check(run, c.wait_for(lambda: entered(c), WAIT + 20), "the client did not play the level after redownload")
+    s.stop(c)
+    log = c.log()
+    first_load, first_close = log.find(f" ev=map.load map={s.map} "), log.find(" ev=kpnp.closed ")
+    s.check(run, 0 <= first_load < first_close, "the local game did not load its own map before connecting")
+    closed = fields(c.events("kpnp.closed")[0]) if c.events("kpnp.closed") else {}
+    s.check(run, closed.get("reason") == "file", f"the first connection was not closed with reason 5: {closed}")
+    s.check(run, f"Local {rel} differs from the server's: redownload" in log, "no redownload line")
+    moved = any("redownload: " in x and f"/main/{rel} kept as " in x for x in log.splitlines())
+    s.check(run, moved, "redownload did not move the map")
+    s.check(run, mine.is_file() and mine.read_bytes() == s.server_files[rel], "the map is not the server's after it")
+    bak = mine.with_name(mine.name + ".bak")
+    s.check(run, bak.is_file() and bak.read_bytes() == s.own_map, f"the client's own map is not kept as {bak.name}")
 
 
 def hostile_changed(s: Setup, m: Mode, server: Engine) -> None:
@@ -503,11 +566,11 @@ def hostile_changed(s: Setup, m: Mode, server: Engine) -> None:
     line = files_line(c)
     s.check(run, number(line, "failed") >= 1, f"the changed file did not fail: {line!r}")
     s.check(run, f"Download of {changed} failed" in c.log(), f"no line 'Download of {changed} failed'")
-    for digest in (sha(old), sha(new)):
-        s.check(run, not store_path(c.store(), digest).exists(), "the changed file is in the store")
-        s.check(run, not part_path(c.store(), digest).exists(), "the changed file's partial file is kept")
+    p = c.game() / changed
+    s.check(run, not p.exists(), "the changed file was kept")
+    s.check(run, not partial(p).exists(), "the changed file's partial file is kept")
     s.check(run, number(line, "skipped") >= 1, f"the file above the total was not skipped: {line!r}")
-    huge = [p for p in c.store().rglob("*") if p.is_file() and p.stat().st_size > (1 << 20)]
+    huge = [p for p in c.game().rglob("*") if p.is_file() and p.stat().st_size > (1 << 20)]
     s.check(run, not huge, f"a file above the total was written: {huge}")
     s.check(run, entered(c), "the client did not play on after a file not needed failed")
 
@@ -522,8 +585,7 @@ def run_hostile(s: Setup, m: Mode) -> None:
         s.check(run, m.manifest_ready(server, HUGE_WAIT), "the server logged no kpnp.manifest")
         if m.generated:
             hostile_changed(s, m, server)
-        # the map is needed and not offered: generated, the client's own map is another than the server's (its hash
-        # differs); retail, the client has none
+        # the map is needed and not offered, and the client has none
         c = s.start("hostile2", m.client_root("client5"), (*KPNP, "s_initsound 0"), connect(), [])
         s.check(run, c.wait_event("kpnp.closed"), "the client without the server's map was not closed")
         s.stop(c)
@@ -535,8 +597,7 @@ def run_hostile(s: Setup, m: Mode) -> None:
 
 
 def run_many(s: Setup, m: Mode) -> None:
-    """(generated) a level of 240 small sounds the client lacks, the map held: every sound fetched and stored, and the
-    client's answers waited for room in the library at least once"""
+    """(generated) a level of 240 small sounds the client lacks, the map held: every sound fetched"""
     run = "many"
     server = m.server("server-many", (), kc.MANY_SCENE)
     try:
@@ -549,7 +610,7 @@ def run_many(s: Setup, m: Mode) -> None:
         s.stop(c)
         line = files_line(c)
         s.check(run, number(line, "fetched") >= len(kc.MANY) and number(line, "failed") == 0, f"kpnp.files: {line!r}")
-        check_stored(s, run, c, kc.MANY)
+        check_fetched(s, run, c, kc.MANY)
         s.check(run, entered(c), "the client did not reach the level's snapshots")
     finally:
         s.stop(server)
@@ -569,7 +630,7 @@ def run_p32(s: Setup, m: Mode) -> None:
         loaded = c.wait_for(lambda: f" ev=map.load map={kc.P32_MAP} " in c.log())
         s.check(run, loaded, "the protocol 32 client did not load the level")
         s.stop(c)
-        main = c.writes / "main"
+        main = c.game()
         wanted = (
             f"maps/{kc.P32_MAP}.bsp",
             kc.NEW_GLB,
@@ -586,7 +647,6 @@ def run_p32(s: Setup, m: Mode) -> None:
         for folder in (root / "main", main):
             for rel in (kc.GLB, kc.FRAMES):
                 s.check(run, not (folder / rel).exists(), f"{rel} was downloaded for a model the client has")
-        s.check(run, not c.store().exists(), f"protocol 32 wrote to {STORE}")
     finally:
         s.stop(server)
 
@@ -599,6 +659,9 @@ def run_all(s: Setup, m: Mode) -> None:
         run_again(s, m, first)
         run_resume(s, m)
         run_resume_damaged(s, m)
+        run_stale_partial(s, m)
+        if s.own_map:
+            run_differs(s, m)
     finally:
         s.stop(server)
     run_hostile(s, m)
@@ -627,7 +690,7 @@ def retail_setup(a: argparse.Namespace, base: Path) -> Setup | None:
     png = formats.png(16, 16, formats.checker(16, 16, (250, 180, 40), (40, 40, 200), cell=4))
     files = {f"maps/{RETAIL_COPY}.bsp": bsp, RETAIL_GLB: formats.glb_box((-14, -14, 0), (14, 14, 28), png)}
     order = [f"maps/{RETAIL_COPY}.bsp"]
-    return Setup(a, base, RETAIL_COPY, "kpdm1", files, order, RETAIL_MODEL, RETAIL_GLB, lambda _: None)
+    return Setup(a, base, RETAIL_COPY, files, order, RETAIL_MODEL, RETAIL_GLB, lambda _: None)
 
 
 def generated_setup(a: argparse.Namespace, base: Path) -> Setup:
@@ -638,7 +701,8 @@ def generated_setup(a: argparse.Namespace, base: Path) -> Setup:
         shutil.copyfile(a.game_library, root / "main" / "gamex86_64.so")
 
     order = [f"maps/{kc.MAP}.bsp", kc.MODEL, kc.NEW_GLB, kc.NEW_FRAMES, kc.NEW_EJECT]
-    return Setup(a, base, kc.MAP, kc.MAP, files, order, kc.MODEL, kc.GLB, client)
+    own = {kc.SOUND: kc.client_files()[kc.SOUND]}
+    return Setup(a, base, kc.MAP, files, order, kc.MODEL, kc.GLB, client, own, kc.client_map())
 
 
 def main() -> int:

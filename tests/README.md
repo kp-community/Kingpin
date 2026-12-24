@@ -1180,12 +1180,14 @@ The runs; each one runs whatever the others found, and every failure is reported
 
 | Run | What it shows |
 |---|---|
-| fetch | the map, a model and a model that is only a `.glb` with its `.frames` and `.eject` are fetched into `.downloads/<2 hex>/<64 hex>` in the list's order, and nothing new appears in the game folders. A `.glb` beside a model's original is never offered (a server never sends a replacement), nor taken for a model whose original the client has. The 64-byte path is left out and counted (`left_out=`), and an empty file is not listed |
-| again | nothing is fetched; a local game on the same map afterwards reads the client's own map and sound again (no server's content outlives its level) |
-| resume | a client stopped part way through the map leaves only the map's partial file, and the next connection resumes it (`resumed=1`) |
+| fetch | the map, a model and a model that is only a `.glb` with its `.frames` and `.eject` are fetched into the game folder the client writes to, in the list's order; the game folders gain exactly the files fetched, each the server's. A `.glb` beside a model's original is never offered (a server never sends a replacement), nor taken for a model whose original the client has; (generated) the client's own sound, of other bytes than the server's, is kept. The 64-byte path is left out and counted (`left_out=`), and an empty file is not listed |
+| again | nothing is fetched (`held_installed=`), and the client reads the map fetched and (generated) its own sound; a local game on the same map afterwards plays the map fetched |
+| resume | a client stopped part way through the map leaves only the map's partial file (`<map>.bsp.tmp`), and the next connection resumes it (`resumed=1`) |
 | resume-damaged | a damaged partial map fails the entry and closes the connection (`reason=file`); the next connection fetches it from 0 |
-| hostile | a file changed in place fails (generated); a file over the 1 GiB total is skipped (generated); a client whose map differs from the server's, with `allow_download_maps 0`, leaves with reason `file` (generated: the bad hash; retail: the missing map) |
-| many | (generated) 240 sounds are fetched and stored; `kpnp.files` counts in `answers_waited=` the answers that waited for the library's room (a list of this size does not fill it, so the count is not checked) |
+| stale-partial | a partial map of other bytes, shorter than the map: the same as resume-damaged |
+| differs | (generated) a client that has played its own map of the server's map's name in a local game is closed with reason `file` and the redownload line; `redownload` keeps its map as `.bak`, and the client fetches the server's map and plays |
+| hostile | a file changed in place fails (generated); a file over the 1 GiB total is skipped (generated); a client without the map, with `allow_download_maps 0`, leaves with reason `file` |
+| many | (generated) 240 sounds are fetched; `kpnp.files` counts in `answers_waited=` the answers that waited for the library's room (a list of this size does not fill it, so the count is not checked) |
 | p32 | (generated, `cl_kpnp 0`) protocol 32: the map goes into the game folder as before; a model named as `.glb` that the client has no original of arrives with its `.frames` and `.eject`, an `.md3` with the images it names (a name without a type asked for as `.tga`); a `.glb` named for a model the client has is not asked for |
 
 The logs go to `--out`. Its waits follow the connection's rate (`kpnpcontent.RATE`, 25,000 bytes a second).

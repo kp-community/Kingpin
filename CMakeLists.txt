@@ -99,7 +99,7 @@ set(KP_ENGINE_SOURCES
 	client/cl_xdl.c client/console.c client/in_main.c client/keys.c client/kpframe.c client/kppose.c client/kpscreen.c client/menu.c client/qmenu.c
 	client/snd_async.c client/snd_codec.c client/snd_dma.c client/snd_mem.c client/snd_mix.c client/snd_music.c
 	client/snd_reverb.c client/snd_set.c client/snd_setplay.c
-	qcommon/bsplump.c qcommon/cmbsp.c qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/dlnames.c qcommon/files.c qcommon/fmt_image.c qcommon/fs_store.c
+	qcommon/bsplump.c qcommon/cmbsp.c qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/dlnames.c qcommon/files.c qcommon/fmt_image.c qcommon/fs_hash.c
 	qcommon/kpassets.c qcommon/kplog.c qcommon/kpmodule.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	server/sv_antilag.c server/sv_ccmds.c server/sv_demo.c server/sv_ext.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
 	server/sv_deflate.c server/sv_files.c server/sv_init.c server/sv_lagcore.c server/sv_main.c server/sv_send.c server/sv_user.c

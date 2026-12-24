@@ -61,6 +61,5 @@ enum { DL_MODEL_NAMES = 2 };	// the files of a model in one kind: X.mdx and X.md
 int			DL_ModelNames (const char *stem, qboolean original, char out[DL_MODEL_NAMES][MAX_QPATH]);	// the model stem's files of that kind (fs_original_types, or dl_new_types' models), those that fit
 qboolean	DL_ModelFound (const char *stem, qboolean original);	// the search finds one of DL_ModelNames
 qboolean	DL_FormatOn (const char *name);	// the renderer's setting of the name's format is on (r_gltf, r_md3); true for a file beside a model
-qboolean	DL_RendererKeeps (const char *name);	// an image the renderer keeps when the files behind names change (the console fonts): a server's copy would outlive its level
 
 #endif

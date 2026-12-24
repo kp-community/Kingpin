@@ -27,7 +27,6 @@ See the GNU General Public License for more details.
 //   source        missing; a module's asset              not sent                                  sendable_source
 //                 a map in a pak; a model in a pak       not sent; sent, not listed                sendable_source
 //                 a loose file; a link's file            sent and listed                           sendable_source
-//                 a tied name's file                     sent, not listed                          sendable_source
 //   list order    every kind of name a level has         map, models (skins; a new model's images  build_order
 //                                                        and sidecars), sounds, images, sky,
 //                                                        textures, fixed files, download list
@@ -293,14 +292,12 @@ static void test_sendable_source (void)
 	Put (2, "models/mod/tris.mdx", FS_HIT_MODULE);
 	Put (3, "maps/loose.bsp", FS_HIT_FOLDER);
 	Put (4, "models/link/tris.mdx", FS_HIT_LINK);
-	Put (5, "models/tied/tris.mdx", FS_HIT_TIED);
 	TEST_CHECK (!SV_FileSendable ("maps/missing.bsp") && !SV_FileListed ("maps/missing.bsp"));
 	TEST_CHECK (!SV_FileSendable ("models/mod/tris.mdx") && !SV_FileListed ("models/mod/tris.mdx"));
 	TEST_CHECK (!SV_FileSendable ("maps/pak.bsp") && !SV_FileListed ("maps/pak.bsp"));
 	TEST_CHECK (SV_FileSendable ("models/pak/tris.mdx") && !SV_FileListed ("models/pak/tris.mdx"));
 	TEST_CHECK (SV_FileSendable ("maps/loose.bsp") && SV_FileListed ("maps/loose.bsp"));
 	TEST_CHECK (SV_FileSendable ("models/link/tris.mdx") && SV_FileListed ("models/link/tris.mdx"));
-	TEST_CHECK (!SV_FileListed ("models/tied/tris.mdx"));		// a server's file of another server's level
 	allow_download_maps->value = 0;
 	TEST_CHECK (!SV_FileListed ("maps/loose.bsp"));
 }

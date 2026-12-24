@@ -337,8 +337,8 @@ static qboolean CLK_Class (const kpnp_client_event *ev, clk_close_t *why)
 	return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "this client cannot hold the class %s", ev->u.cls.name.text);
 }
 
-// the level is loaded here, with the paths of its fetched and stored files tied: its map must be found, installed or
-// fetched, and be the same as the server's
+// the level is loaded here, once its files are held or fetched: its map must be found, installed or fetched, and be the
+// same as the server's
 static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 {
 	char		*map = cl.configstrings[CS_MODELS+1];
@@ -347,12 +347,14 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 
 	int			i;
 
-	if (!CL_FilesApply (clk.answers_waited))
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the client has no memory for the level's files");
+	CL_FilesLog (clk.answers_waited);
 	if (!map[0] || FS_LoadFile (map, NULL) < 0)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s is not installed", map);
 	if (!CL_LoadLevel (&checksum))
+	{
+		CL_FileDiffers (map);
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s differs from the server's", map);
+	}
 	// the brush models the refresh looks up (CM_InlineModel ends the level on a number the map does not have)
 	for (i = 1; i < MAX_MODELS && cl.configstrings[CS_MODELS+i][0]; i++)
 		if (cl.configstrings[CS_MODELS+i][0] == '*' && (atoi (cl.configstrings[CS_MODELS+i] + 1) < 1
@@ -567,7 +569,7 @@ static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
 		return true;
 	case KPNP_CEV_FILE_DONE:
 		if (!CL_FileDone (ev->u.file_done.entry.v))
-			return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "a file the level needs could not be stored");
+			return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "a file the level needs could not be written");
 		return true;
 	case KPNP_CEV_FILE_FAILED:
 		CLK_FileFailed (ev);

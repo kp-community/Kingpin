@@ -23,13 +23,11 @@ a .tga) and a .png (NEW_MD3_PNG); the many small sounds of the "many" run (MANY)
 layout (P32_MAP), the one protocol 32 can play. The stub game names the models and sounds in its configuration strings
 by a scene (SCENE, and the others below: the scene the stub game library reads from KP_GAME_SCENE).
 
-The nine textures have the same bytes, so one hash is fetched once and the store's commit of each other entry is a
-commit onto content already stored: on Linux this is the system's run of that case (the Windows rename's is a unit
-case of the store).
+The nine textures have the same bytes under nine names: each is fetched into its own file.
 
-The client's game folder: its own MODEL and SOUND (other bytes than the server's: the server's are fetched and used
-for the server's level only), its own MAP (the two-room map without the padding: likewise), and OWN, the original of
-OWN_GLB. A local game on MAP then reads the client's files again.
+The client's game folder: its own SOUND (other bytes than the server's: never written over, and used), and OWN, the
+original of OWN_GLB. client_map() is a map of MAP's name that is the client's own (the two-room map without the
+padding): the server's differs from it.
 """
 
 import struct
@@ -149,15 +147,19 @@ def server_game(root: Path) -> dict[str, bytes]:
     return files
 
 
+def client_map() -> bytes:
+    """a client's own map of MAP's name, which is not the server's"""
+    return bsp.two_rooms(**content.ROOMS["gen_rooms"], qbsp=True)
+
+
+def client_files() -> dict[str, bytes]:
+    """the client's own game folder's files, by path"""
+    return {SOUND: wav(60), OWN: _box(30)}
+
+
 def client_game(root: Path) -> dict[str, bytes]:
     """writes the client's own game folder (root/main): the files the checks name, by path"""
-    files = {
-        f"maps/{MAP}.bsp": bsp.two_rooms(**content.ROOMS["gen_rooms"], qbsp=True),
-        MODEL: _box(40),
-        SKIN: content.texture((60, 60, 200), (220, 220, 240)),
-        SOUND: wav(60),
-        OWN: _box(30),
-    }
+    files = client_files()
     for rel, data in files.items():
         content.write(root, rel, data)
     return files

@@ -2331,8 +2331,7 @@ PAK or a different map version: moves the stale file to a backup (".bak", never 
 same server, which downloads it again. "redownload" alone refreshes the map that failed the version check (cl_redl_map) and every PAK the
 server offers; "redownload <file>" also refreshes that file (a path below the game directory, such as maps/foo.bsp).
 The server's own wording of the kick is not known without a wire capture, so this does not read it.
-On a KPNP level whose file list is current, nothing installed is moved: the store's copies of what the level fetched (or
-of the named file) are dropped (CL_FilesRedownload), and the client connects again when any was.
+A KPNP connection takes the same steps: with no file of that name left, the level's list has it fetched.
 =================
 */
 static int CL_RedlExists (void *ctx, const char *name)
@@ -2348,7 +2347,7 @@ static int CL_RedlExists (void *ctx, const char *name)
 static int CL_RedlMove (const char *relname)
 {
 	char	path[MAX_OSPATH], bak[MAX_OSPATH + 8];
-	int		dirs, found = 0;
+	int		dirs, found = 0, moved = 0;
 
 	for (dirs = 0; dirs < 2; dirs++)
 	{
@@ -2364,7 +2363,15 @@ static int CL_RedlMove (const char *relname)
 		if (FS_rename (path, bak))
 			Com_Printf ("redownload: cannot move %s (in use?)\n", path);
 		else
+		{
 			Com_Printf ("redownload: %s kept as %s\n", path, bak);
+			moved = 1;
+		}
+	}
+	if (moved)
+	{
+		CL_SourcesChange ();
+		FS_SourcesChanged ();
 	}
 	if (!found)
 	{
@@ -2382,8 +2389,6 @@ static int CL_RedlMove (const char *relname)
 
 void CL_Redownload_f (void)
 {
-	int		removed;
-
 	if (!cls.servername[0])
 	{
 		Com_Printf ("redownload: no server to reconnect to; connect to one first\n");
@@ -2392,13 +2397,6 @@ void CL_Redownload_f (void)
 	if (Cmd_Argc () > 2)
 	{
 		Com_Printf ("usage: redownload [file]\n");
-		return;
-	}
-	removed = CL_FilesRedownload (Cmd_Argc () == 2 ? Cmd_Argv (1) : NULL);
-	if (removed >= 0)
-	{
-		if (removed)
-			CL_Reconnect_f ();		// (nothing removed: the connection stays)
 		return;
 	}
 	if (Cmd_Argc () == 2)
@@ -2412,7 +2410,7 @@ void CL_Redownload_f (void)
 	}
 	else if (cl_redl_map[0])
 		CL_RedlMove (cl_redl_map);
-	else
+	else if (!CL_KpnpActive ())
 		Com_Printf ("redownload: no map version error was seen; the PAK files the server offers are refreshed\n");
 	cl_redl_map[0] = 0;
 

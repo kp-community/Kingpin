@@ -279,9 +279,9 @@ typedef struct
 	int					kind;		// FS_HIT_*
 	qboolean			linked;		// the name is a link's, whether its file is there or not
 	qboolean			onmain;		// the sound loader thread's search met a module source before a hit: the main thread loads
-	qboolean			serverall;	// an entry a module inserted as a server's, a pak that arrived by download, a tied name's file
-	int					rank;		// the game directory's (0 for a link's file, the game folder in play's for a tied name's)
-	char				path[MAX_OSPATH * 2];	// a link's, a tied name's or a folder's file on disk (a folder's name is up to MAX_OSPATH - 11 and the file's name below it)
+	qboolean			serverall;	// an entry a module inserted as a server's, a pak that arrived by download
+	int					rank;		// the game directory's (0 for a link's file)
+	char				path[MAX_OSPATH * 2];	// a link's or a folder's file on disk (a folder's name is up to MAX_OSPATH - 11 and the file's name below it)
 	const char			*folder;	// a folder's: the folder
 	const pack_t		*pack;		// a pak's: the pak and the file in it
 	const packfile_t	*entry;
@@ -402,24 +402,8 @@ static qboolean FS_SearchList (char *filename, int flags, fshit_t *hit, FILE **f
 }
 
 /*
-A name the files of a server's level tie (fs_store.c): the store's file, whose path FS_TieFind put in the hit, found as a file
-that a server sent, ranked as the game folder in play. Not found when the file is not there: a tied name opens nothing else.
-*/
-static qboolean FS_SearchTied (fshit_t *hit, FILE **file)
-{
-	*file = hit->path[0] ? FS_fopen (hit->path, "rb") : NULL;
-	if (!*file)
-		return false;
-	hit->kind = FS_HIT_TIED;
-	hit->serverall = true;
-	hit->rank = fs_gamedir_rank;
-	return true;
-}
-
-/*
-The one search of the path by name (FS_OpenFile, FS_FileGamedir): a tied name first (unless the asset sources refuse every name),
-then links, then each folder and pak in turn (the assembled list's order when there is one). The hit says which of them has the
-file. *file is a folder's or link's file, open (the caller closes it), else NULL. flags: FS_SEARCH_*. Prints nothing and writes
+The one search of the path by name (FS_OpenFile, FS_FileGamedir), unless the asset sources refuse every name: links first, then
+each folder and pak in turn (the assembled list's order when there is one). The hit says which of them has the file. *file is a folder's or link's file, open (the caller closes it), else NULL. flags: FS_SEARCH_*. Prints nothing and writes
 no global: the sound loader thread runs it.
 */
 static qboolean FS_Search (char *filename, int flags, fshit_t *hit, FILE **file)
@@ -435,9 +419,6 @@ static qboolean FS_Search (char *filename, int flags, fshit_t *hit, FILE **file)
 
 	if (!(flags & FS_SEARCH_THREAD) && FS_SourcesActive () && FS_SourcesRefuse (filename))
 		return false;
-
-	if (FS_TieFind (filename, hit->path, sizeof(hit->path)))
-		return FS_SearchTied (hit, file);
 
 	// check for links
 	for (link = fs_links ; link ; link=link->next)
@@ -512,8 +493,6 @@ static int FS_OpenFile (char *filename, FILE **file, fshit_t *hit, char *msg, in
 	{
 		if (hit->kind == FS_HIT_LINK)
 			snprintf (msg, msgsize, "link file: %s\n", hit->path);
-		else if (hit->kind == FS_HIT_TIED)
-			snprintf (msg, msgsize, "tied file: %s : %s\n", filename, hit->path);
 		else
 			snprintf (msg, msgsize, "FindFile: %s\n", hit->path);
 		len = FS_filelength (*file);
@@ -740,7 +719,7 @@ static qboolean FS_DownloadWrote (const char *path, const fshit_t *hit)
 }
 
 // whether a server could have sent the file the hit found: any file of a pak that arrived by download or of an entry a module
-// inserted as a server's, a tied name's file, a loose or link file a download writes, what a module source declares as a server's
+// inserted as a server's, a loose or link file a download writes, what a module source declares as a server's
 static qboolean FS_HitFromServer (const fshit_t *hit, const char *path)
 {
 	if (hit->kind == FS_HIT_MODULE)

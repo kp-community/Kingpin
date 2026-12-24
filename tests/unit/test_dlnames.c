@@ -35,7 +35,6 @@ See the GNU General Public License for more details.
 //   model files   an original's, a new model's names     X.mdx X.md2; X.glb X.md3; none too long   model_names
 //                 found by the search, any case          found; not the other kind                 model_names
 //   format        r_gltf 0, r_md3 0, a sidecar           off, off, on                              format_on
-//   kept images   the console fonts, any case; others    kept; not                                 renderer_keeps
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/dlnames.h"
@@ -229,16 +228,6 @@ static void test_format_on (void)
 	TEST_CHECK (DL_FormatOn ("models/a/b.tga"));
 }
 
-static void test_renderer_keeps (void)
-{
-	TEST_CHECK (DL_RendererKeeps ("pics/conchars.tga"));
-	TEST_CHECK (DL_RendererKeeps ("PICS/CONCHARS2.TGA"));
-	TEST_CHECK (DL_RendererKeeps ("pics/conchars3.tga"));
-	TEST_CHECK (DL_RendererKeeps ("pics/conchars_high_11x11.tga"));
-	TEST_CHECK (!DL_RendererKeeps ("pics/conchars4.tga"));
-	TEST_CHECK (!DL_RendererKeeps ("pics/h_hmg.tga"));
-}
-
 TEST_LIST = {
 	{ "fixed_files", test_fixed_files },
 	{ "sky_sides", test_sky_sides },
@@ -251,6 +240,5 @@ TEST_LIST = {
 	{ "model_stem", test_model_stem },
 	{ "model_names", test_model_names },
 	{ "format_on", test_format_on },
-	{ "renderer_keeps", test_renderer_keeps },
 	{ NULL, NULL }
 };

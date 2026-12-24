@@ -57,11 +57,11 @@ kp_unit_test(kppose ../../client/kppose.c)
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
-# a level's files: their names, the offer rule, the client's answers and the store of fetched files
+# a level's files: their names, the offer rule, the client's answers and the cache of file hashes
 kp_unit_test(dlnames ../../qcommon/dlnames.c)
 kp_unit_test(svfiles ../../server/sv_files.c ../../qcommon/dlnames.c)
 kp_unit_test(clfiles ../../client/cl_files.c ../../qcommon/dlnames.c)
-kp_unit_test(fsstore ../../qcommon/fs_store.c)
+kp_unit_test(fshash ../../qcommon/fs_hash.c)
 # KPNP's classes and tables, against libkpnp (cmake/kpnp.cmake)
 if(KP_KPNP_DIR)
 	kp_unit_test(msg_kpnp ../../qcommon/msg_kpnp.c ../../qcommon/msg.c)
