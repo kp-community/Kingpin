@@ -21,7 +21,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // GL_RSURF.C: surface-related refresh code
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include <assert.h>
-#include <limits.h>
 
 #include "gl_local.h"
 #include "gl_core.h"
@@ -117,14 +116,20 @@ static void LM_PageMade (int page)
 		gl_lms.pages_made = page + 1;
 }
 
-// frees the pages' chains; the page textures go with the GL context
-void LM_Shutdown (void)
+// the page buffer and its column table are freed
+static void LM_FreePageBuffer (void)
 {
 	free (gl_lms.allocated);
 	free (gl_lms.lightmap_buffer);
 	gl_lms.allocated = NULL;
 	gl_lms.lightmap_buffer = NULL;
 	gl_lms.width = gl_lms.height = 0;
+}
+
+// frees the pages' chains, the page buffer and the light block; the page textures go with the GL context
+void LM_Shutdown (void)
+{
+	LM_FreePageBuffer ();
 	R_FreeLightBlock ();
 	free (gl_lms.lightmap_surfaces);
 	gl_lms.lightmap_surfaces = NULL;
@@ -1889,9 +1894,6 @@ static qboolean LM_AllocBlock (int w, int h, int *x, int *y)
 	int		i, j;
 	int		best, best2;
 
-	if (!GL_LightmapFits (w, h))
-		return false;
-
 	best = gl_lms.height;
 
 	for (i=0 ; i<gl_lms.width-w ; i++)
@@ -1999,11 +2001,10 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 
 /*
 ========================
-GL_LightmapFits
+GL_MaxLightmapSide
 
-The most luxels a lightmap is wide or tall, and whether a lightmap of w by h luxels is one a page the video driver can make holds (LM_AllocBlock): a page is wider than
-its widest lightmap, and as tall as its tallest or taller. The pages have always been made at least BLOCK_WIDTH by BLOCK_HEIGHT
-whatever the driver reports, so the bound is the largest power of two the driver's largest texture holds, and at least 128.
+The most luxels a lightmap page is wide or tall: the largest power of two the video driver's largest texture holds, and
+at least BLOCK_WIDTH, the size the pages have always been made at whatever the driver reports
 ========================
 */
 int GL_MaxLightmapSide (void)
@@ -2015,6 +2016,14 @@ int GL_MaxLightmapSide (void)
 	return side;
 }
 
+/*
+========================
+GL_LightmapFits
+
+Whether a lightmap of w by h luxels is one a page the video driver can make holds: a page is wider than its widest
+lightmap (LM_AllocBlock), and as tall as its tallest or taller
+========================
+*/
 qboolean GL_LightmapFits (int w, int h)
 {
 	int		most = GL_MaxLightmapSide ();
@@ -2088,8 +2097,9 @@ lightstyle_t *GL_NeutralStyles (void)
 LM_SizePages
 
 All the pages of a map have one size, as large as its widest and tallest lightmaps need: a power of two from BLOCK_WIDTH
-and BLOCK_HEIGHT up, wider than the widest lightmap (LM_AllocBlock) and at least as tall as the tallest. The page
-buffer and its column table are made again when the size changes.
+and BLOCK_HEIGHT up, wider than the widest lightmap (LM_AllocBlock) and at least as tall as the tallest. Each of those
+lightmaps is one GL_LightmapFits takes, so the page is no larger than GL_MaxLightmapSide. The page buffer and its column
+table are made again when the size changes.
 ==================
 */
 static void LM_SizePages (int widest, int tallest)
@@ -2097,34 +2107,21 @@ static void LM_SizePages (int widest, int tallest)
 	int		w = BLOCK_WIDTH, h = BLOCK_HEIGHT;
 
 	while (w <= widest)
-	{
-		if (w > INT_MAX / 2)
-			Mod_NoMemory ();
 		w *= 2;
-	}
 	while (h < tallest)
-	{
-		if (h > INT_MAX / 2)
-			Mod_NoMemory ();
 		h *= 2;
-	}
 	if (!BSP_CountFits (w, LIGHTMAP_BYTES) || !BSP_CountFits (h, w * LIGHTMAP_BYTES))
 		Mod_NoMemory ();
+	if (w == gl_lms.width && h == gl_lms.height)
+		return;
 
-	if (w != gl_lms.width || h != gl_lms.height || !gl_lms.lightmap_buffer)
-	{
-		free (gl_lms.allocated);
-		free (gl_lms.lightmap_buffer);
-		gl_lms.allocated = NULL;
-		gl_lms.lightmap_buffer = NULL;
-		gl_lms.width = gl_lms.height = 0;
-		gl_lms.allocated = (int *)calloc ((size_t)w, sizeof (int));
-		gl_lms.lightmap_buffer = (byte *)calloc ((size_t)w * h, LIGHTMAP_BYTES);
-		if (!gl_lms.allocated || !gl_lms.lightmap_buffer)
-			Mod_NoMemory ();
-		gl_lms.width = w;
-		gl_lms.height = h;
-	}
+	LM_FreePageBuffer ();
+	gl_lms.allocated = (int *)calloc ((size_t)w, sizeof (int));
+	gl_lms.lightmap_buffer = (byte *)calloc ((size_t)w * h, LIGHTMAP_BYTES);
+	if (!gl_lms.allocated || !gl_lms.lightmap_buffer)
+		Mod_NoMemory ();
+	gl_lms.width = w;
+	gl_lms.height = h;
 }
 
 /*
