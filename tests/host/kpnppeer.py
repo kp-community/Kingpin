@@ -62,6 +62,8 @@ CHANGE_AT = 15.0  # seconds after the peers start that the server's console chan
 LEVEL_WAIT = 30.0  # seconds a server may take to start its level
 MARGIN = 45.0  # seconds a peer may take beyond its own run (the connect, the fetch of the files and the end)
 SLOW_RATE = 4000  # the slow peer's stated rate, bytes a second
+MAXCLIENTS = 8
+FIRST = MAXCLIENTS + 1  # the first entity after the players' slots
 CROWD = 160  # entities of the slow run's level
 LINUX = sys.platform.startswith("linux")
 SECOND_MAP = kc.P32_MAP  # the other generated map
@@ -95,7 +97,7 @@ class Server:
             "public 0",
             "sv_kpnp 1",
             "deathmatch 1",
-            "maxclients 8",
+            f"maxclients {MAXCLIENTS}",
         )
         for s in settings:
             args += ["+set", *s.split(maxsplit=1)]
@@ -256,9 +258,9 @@ def scene_for(entities: int) -> list[str]:
     lines = [f"sv 0 model {kc.MODEL}"]
     cols = 16
     for i in range(entities):
-        n = 3 + i
+        n = FIRST + i
         lines.append(f"sv 0 spawn {n} {kc.MODEL} {64 + 24 * (i % cols)} {64 + 24 * (i // cols)} 0")
-    lines += [f"sv 1 glide {3 + i} 0 4 0 0 1 0 900" for i in range(entities)]
+    lines += [f"sv 1 glide {FIRST + i} 0 4 0 0 1 0 900" for i in range(entities)]
     return lines
 
 
