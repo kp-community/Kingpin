@@ -999,9 +999,9 @@ pairs with, is written to `twin-mixed.json`, apart from `twin.json`. The snapsho
 spacing. Beside the figures `twin.txt` gives, for each case, each client's bytes a second against its stated rate and what
 the server held back (KPNP: time paced; protocol 32: frames suppressed by the rate and messages that overflowed), and says
 when the hold-back was not exercised; `stepbacks.txt` (with `--stepbacks`) and `extra.json` hold the counts. The stub game
-takes at most 1024 `sv` lines, so with many clients the fight's clients shoot less often than every 500 ms (the table says
-how often). `--requiet N` records the share of the machine other work takes beside each play and runs a play again, up to
-N times, when it is over 5 %. `.claude/tools/kp-twin.ps1` runs it through the Linux runner.
+takes at most 8192 `sv` lines, so with very many clients the fight's clients would shoot less often than every 500 ms
+(the table says so when they do). `--requiet N` records the share of the machine other work takes beside each play and
+runs a play again, up to N times, when it is over 5 %.
 
 CTest's `server.twin` (label `twin` only, so a `server|scenes` run never includes it; built only with libkpnp) runs it at
 two clients and one repeat. The full run is `svtwin.py --kphost KPHOST --game GAME --out DIR --clients 1,4,16
@@ -1015,9 +1015,11 @@ The engine's structured log (`last-run.log`) holds, besides the events named abo
   is the client's count of entities a snapshot showed at its base's row after a newer snapshot showed them elsewhere (0 on
   the server's line), and `cut_entities` the server's count of entities left out of snapshots at the client's `max_entities`
   (0 on the client's line).
-- `kpnp.server`, one for the server as a whole, at each level's start and at the server's end: `level=<serial>
-  events_drain_max=<n> events_dropped=<sum>`, the most library events taken in one drain of the server frame and the sum of
-  the connections' dropped events; `events_drain_max` is the ring's occupancy while `events_dropped` is 0.
+- `kpnp.server`, one for the server as a whole, for each level when the next begins and for the last at the server's end:
+  `level=<serial> events_drain_max=<n> events_dropped=<sum>`, the most library events one drain took during that level
+  and the events the connections dropped since the server started; `events_drain_max` is the ring's occupancy while
+  `events_dropped` is 0.
+- `demo.record` and `demo.play`, one for each KPNP recording and each KPNP demo's play (`host.kpnp_demo`).
 
 ## The server log
 
@@ -1231,6 +1233,28 @@ The runs; each one runs whatever the others found, and every failure is reported
 | p32 | (generated, `cl_kpnp 0`) protocol 32: the map goes into the game folder; a model named as `.glb` that the client has no original of arrives with its `.frames` and `.eject`, an `.md3` with the images it names (a name without a type asked for as `.tga`); a `.glb` named for a model the client has is not asked for |
 
 The logs go to `--out`. Its waits follow the connection's rate (`kpnpcontent.RATE`, 25,000 bytes a second).
+
+## The KPNP demo and peer tests
+
+`host/kpnpdemo.py` (`host.kpnp_demo`, labels `host` and `generated`, Linux with libkpnp) records KPNP connections in kphost
+with `record kpd` and plays each recording in a second kphost run with `demomap kpd.kpnp` and `set nextserver quit` (no
+server runs). The runs:
+
+| Run | What it shows |
+|---|---|
+| same as live | the scenes `kpnp_entities`, `kpnp_effects`, `kpnp_hud`, `kpnp_level_change` and `kpnp_crowd`: the demo's client-state log is the live play's from the demo's second frame to its last, but for `host/kpnpdemo.rules` (no datagrams, no prints of a datagram's parse); the frames in which a level's declarations arrive are left out of both |
+| damaged | copies of a recording cut at a third and inside a record header, with a byte changed in the signature, in a record header and in a body, and with the first two records swapped: each ends play with one line and its cause, never an error, and `nextserver` runs |
+| chain | two demos chained by `nextserver` play in order; `disconnect` during play neither runs nor clears it |
+| refused | `record` while a demo plays; `demomap x.kpnp` on a dedicated server |
+| speed | the wheel's speed, stop and step, read from `demo.play`; `timedemo 1` draws one frame for each snapshot |
+| tied | a recording of the engine's dedicated server on `host/kpnpcontent.py`'s content, whose map the client fetched into its store: it plays the same with the store as it is, and with the store emptied ends play with the map's line |
+
+`host/kpnppeer.py` (`host.kpnp_peer`, labels `host`, `generated` and `peer`; registered only when `KP_KPNP_PEER` names a
+built kpnp-peer, libkpnp's test peer) runs the engine against an independent client and server written on the library
+alone: the engine's dedicated server with one peer, with a level change, with four peers, with a peer that states a low
+rate (the server holds entities back: `paced_ms` above 0); a peer's recording played by the engine's client; and the
+engine's client against the peer as a server, which must end cleanly whatever it refuses. The docstrings of both scripts
+say what each run checks.
 
 ## The save test
 

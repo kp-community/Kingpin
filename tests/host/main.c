@@ -22,7 +22,7 @@ See the GNU General Public License for more details.
 #include <limits.h>
 
 #define MAX_AT			256
-#define MAX_SCENE		65536		// the longest scene file
+#define MAX_SCENE		(1 << 20)	// the longest scene file
 #define MAX_SETS		16
 #define SERVER_ADDRESS	"10.0.0.254:27910"	// where the scripted clients send
 #define SERVER_LATE		60000		// milliseconds past its end after which a server scenario fails

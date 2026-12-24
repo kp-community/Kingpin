@@ -122,7 +122,7 @@ line ends the map with a game error that names it.
 ==============================================================================
 */
 
-#define MAX_SCENE_LINES	1024
+#define MAX_SCENE_LINES	8192
 #define MAX_SCENE_ARGS	16
 #define SCENE_LINE		256
 
