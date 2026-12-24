@@ -778,6 +778,8 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 	level.map = map;
 	level.title = title;
 	level.movement = "kp.pmove";
+	level.entity_capacity = (size_t)ge->max_edicts;			// every tick's rows (SV_KpnpStoreTick)
+	level.vis_bytes = (size_t)((CM_NumAreas () + 7) >> 3);	// every view's area bits (CM_WriteAreaBits)
 
 	r = kpnp_server_level_begin (svk, &level);
 	if (r == KPNP_OK)
