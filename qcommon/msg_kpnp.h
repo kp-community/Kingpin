@@ -134,6 +134,8 @@ typedef struct
 	uint64_t	snaps_gone;		// the client: snapshot events whose rows the library no longer held
 	uint64_t	rows_read;		// the client: rows read from snapshots
 	uint64_t	read_us;		// the client: microseconds spent reading them
+	uint64_t	stepbacks;		// the client: entities a snapshot showed at its base's row after a newer snapshot showed them elsewhere
+	uint64_t	cut_entities;	// the server: entities left out of snapshots at the client's max_entities
 } msgk_counts_t;
 
 #endif

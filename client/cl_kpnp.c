@@ -1048,3 +1048,41 @@ void CL_KpnpDisconnect (void)
 	}
 	CLK_Destroy ();
 }
+
+qboolean CL_KpnpRecord (const char *path)
+{
+	return false;
+}
+
+void CL_KpnpStopRecord (void)
+{
+}
+
+qboolean CL_KpnpRecording (void)
+{
+	return false;
+}
+
+qboolean CL_KpnpPlay (const char *path)
+{
+	return false;
+}
+
+void CL_KpnpPlayState (cl_kpnpplay_t *out)
+{
+	memset (out, 0, sizeof(*out));
+	out->speed = 1;
+	out->time_scale = 1;
+}
+
+void CL_KpnpPlaySetSpeed (float speed)
+{
+}
+
+void CL_KpnpPlayStep (void)
+{
+}
+
+void CL_KpnpPlayBack (int msec)
+{
+}

@@ -1114,6 +1114,7 @@ qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH]);	// the 
 qboolean	SV_DemoPlaying (void);			// the server is playing a demo file
 float		SV_DemoSpeed (void);			// 1 normal, 0 stopped (1 when no demo plays)
 float		SV_DemoTimeScale (void);		// by what the main loop's time runs for it
+float		CL_DemoTimeScale (void);		// by what the main loop's time runs for a demo: a KPNP demo's in the client, else the server's (SV_DemoTimeScale)
 void		SV_DemoSetSpeed (float speed);
 void		SV_DemoStep (void);				// plays one message and stops
 qboolean	SV_DemoStopped (void);			// stopped, or about to step

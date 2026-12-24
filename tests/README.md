@@ -323,6 +323,8 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/dedicated.py` | runs the engine's own program as a dedicated server and checks its console (`host.dedicated_console`) |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
 | `host/kpnp.rules` | the intended differences between a KPNP scene's client-state log and its protocol 32 twin's (see "The KPNP scenes") |
+| `host/kpnpdemo.rules` | the intended differences between a KPNP demo's client-state log played back and the connection's it recorded (see `host.kpnp_demo`) |
+| `host/kpnpdemo.py`, `host/kpnppeer.py` | the runners of `host.kpnp_demo` and `host.kpnp_peer`; each exits 77 (skipped) when it cannot run |
 | `host/twinstats.py`, `host/test_twinstats.py` | the numbers of a KPNP scene's play and its protocol 32 twin, side by side (see "The KPNP scenes"); its tests |
 | `host/kpnptables.c` | in a build with libkpnp, the tables the server declares as the host has them: `host_kpnp_widen "NAME ENTRIES"` widens one (the scene `kpnp_table_bound`); and the loaded map's area count as the host states it: `host_areas N` makes it N, set after the server has sized its frames (the scene `kpnp_vis_long`) |
 | `host/hashes/` | the hash files: `generated.clhash`, `scenes/<scene>.clhash` for the client scenes, and `retail/<demo>.clhash` for kp-bench's demos |
@@ -384,6 +386,8 @@ The tests:
 | `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
 | `host.kpnp_download` | Linux, in a build with libkpnp: the two-engine fetch test over KPNP on generated content (see "The KPNP fetch test"); labels `host` and `generated` |
 | `host.engine_kpnp_download` | Windows, in a build with libkpnp: the same on the retail game (see "The KPNP fetch test"); skipped without `KP_GAME_DIR` |
+| `host.kpnp_demo` | in a build with libkpnp: a KPNP connection recorded into a `.kpnp` demo and the demo played back by the engine (`host/kpnpdemo.py`); labels `host` and `generated`; its client-state logs are compared with `host/kpnpdemo.rules` |
+| `host.kpnp_peer` | in a build with libkpnp and `KP_KPNP_PEER` (a built kpnp-peer from libkpnp's tests): the engine and the peer talk to each other (`host/kpnppeer.py`); labels `host`, `generated` and `peer`; not registered without `KP_KPNP_PEER` |
 | `host.engine_saves` | Windows: saves, a level change and loads in the engine on the retail game (see "The save test"); skipped without `KP_GAME_DIR`; also loads a save made by Kingpin 1.21 when `KP_SAVE121_DIR` names one |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
@@ -980,9 +984,29 @@ more than 5 % is marked. The byte, datagram and scene figures are the first play
 same datagrams); only the phases' times are of real time, and are taken over every repeat. The protocol 32 plays have no
 visible entities or events per snapshot of their own yet.
 
+`svtwin.py` takes `--scene walk|fight` (walk, the default, is the script above; fight puts every client and 200 movers in one
+room, each client shooting every 500 ms: a temporary entity, a sound and a projectile that glides for a second),
+`--limits lab|engine` (engine: every client states the engine's limits, a rate of 25000, an MTU of 1200 and 32 parts; lab:
+libkpnp's lab scene's) and `--stepbacks`, off by default and left off in a timed run, which has each scripted KPNP client
+count the step-backs and gaps it sees: an entity a snapshot shows at its base's row after a newer snapshot showed it
+elsewhere, and one the previous snapshot showed that is absent now and shown again later. The client logs a line for each
+and a total at its end, with the distance (origin units), the snapshots it lasted, and whether the entity is a player.
+
 CTest's `server.twin` (label `twin` only, so a `server|scenes` run never includes it; built only with libkpnp) runs it at
 two clients and one repeat. The full run is `svtwin.py --kphost KPHOST --game GAME --out DIR --clients 1,4,16
 --repeats 5`.
+
+## The KPNP log events the tests read
+
+The engine's structured log (`last-run.log`) holds, besides the events named above:
+
+- `kpnp.closed`, each side's close line. Its counts end with `stepbacks=N cut_entities=N`, always printed: `stepbacks`
+  is the client's count of entities a snapshot showed at its base's row after a newer snapshot showed them elsewhere (0 on
+  the server's line), and `cut_entities` the server's count of entities left out of snapshots at the client's `max_entities`
+  (0 on the client's line).
+- `kpnp.server`, one for the server as a whole, at each level's start and at the server's end: `level=<serial>
+  events_drain_max=<n> events_dropped=<sum>`, the most library events taken in one drain of the server frame and the sum of
+  the connections' dropped events; `events_drain_max` is the ring's occupancy while `events_dropped` is 0.
 
 ## The server log
 

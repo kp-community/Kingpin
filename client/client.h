@@ -758,7 +758,7 @@ void CL_KpnpWord (int request_len, char *word, int size);
 clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_connect line, or a print's text, from the server
 qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
 void CL_KpnpFrame (void);					// polls the connection and takes its events
-qboolean CL_KpnpActive (void);				// a KPNP connection is open
+qboolean CL_KpnpActive (void);				// a KPNP connection is open or a KPNP demo plays
 qboolean CL_KpnpWakeDue (void);				// and the time the library asked to be polled at has come (kpnp_client_wake)
 uint32_t CL_KpnpConn (void);				// its identifier, the same on both sides (the log events' conn); 0: none
 void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequence becomes the next one's number
@@ -767,6 +767,39 @@ void CL_KpnpUserinfo (const char *info);
 void CL_KpnpDisconnect (void);				// closes the connection and the attempt
 // a LEGACY unit's stuffed text: never console text; a command for the server goes to forward. False: it ends the connection
 qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command));
+
+// a KPNP demo's play, for cl_demoplay.c's queries
+typedef struct
+{
+	qboolean	playing;		// a KPNP demo plays
+	qboolean	stopped;		// stopped, or about to step
+	qboolean	going_back;		// being played again up to an earlier point: nothing runs twice, no sound
+	float		speed;			// 1 normal, 0 stopped
+	float		time_scale;		// by what the main loop's time runs for it (as SV_DemoTimeScale)
+	int			snapshots;		// snapshots played since the demo began
+	int			msec;			// the demo's time played
+	int			percent;		// how far into the file
+} cl_kpnpplay_t;
+
+qboolean	CL_KpnpRecord (const char *path);	// records the KPNP connection into path (a .kpnp file); false, with its line, when it cannot start
+void		CL_KpnpStopRecord (void);			// ends the KPNP recording: the library's end record, the file closed, its demo.record event
+qboolean	CL_KpnpRecording (void);			// a KPNP recording runs
+qboolean	CL_KpnpPlay (const char *path);		// plays a KPNP demo file (a game path, or a full local path); false, with its line, when it cannot start
+void		CL_KpnpPlayState (cl_kpnpplay_t *out);	// the KPNP demo's play; playing false (and the rest 0, speed 1) when none plays
+void		CL_KpnpPlaySetSpeed (float speed);	// 0 to 16
+void		CL_KpnpPlayStep (void);				// plays to the next snapshot, then stops
+void		CL_KpnpPlayBack (int msec);			// goes back msec of the demo and stops; 0: from its start
+
+// demo play, as the client asks about it: a protocol 32 demo on the local server, or a KPNP demo in the client (cl_demoplay.c)
+qboolean	CL_DemoPlaying (void);
+float		CL_DemoSpeed (void);			// 1 normal, 0 stopped (1 when no demo plays)
+qboolean	CL_DemoStopped (void);			// stopped, or about to step
+qboolean	CL_DemoGoingBack (void);		// being played again up to an earlier point: nothing runs twice, no sound
+int			CL_DemoFrames (void);			// frames played since it began (protocol 32: messages; KPNP: snapshots)
+int			CL_DemoSeconds (void);			// seconds of it played
+int			CL_DemoPercent (void);			// how far into the file
+void		CL_DemoSetFrameMsec (int msec);	// a protocol 32 demo's server plays a message at that interval
+void		CL_DemoMark (int sequence);		// a protocol 32 demo's frames begin after that packet
 
 legacy_t CL_ParseLegacy (const byte *data, int len, void (*forward) (const char *command));
 // the steps protocol 32's parse and KPNP's share, once the values are read

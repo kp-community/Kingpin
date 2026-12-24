@@ -145,3 +145,55 @@ void CL_DemoFrame (void)
 	}
 	SV_DemoSetSpeed (0);
 }
+
+// the queries the client asks about demo play: today a protocol 32 demo on the local server
+
+qboolean CL_DemoPlaying (void)
+{
+	return SV_DemoPlaying ();
+}
+
+float CL_DemoSpeed (void)
+{
+	return SV_DemoSpeed ();
+}
+
+qboolean CL_DemoStopped (void)
+{
+	return SV_DemoStopped ();
+}
+
+qboolean CL_DemoGoingBack (void)
+{
+	return SV_DemoRewinding ();
+}
+
+int CL_DemoFrames (void)
+{
+	return SV_DemoFrames ();
+}
+
+int CL_DemoSeconds (void)
+{
+	return SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
+}
+
+int CL_DemoPercent (void)
+{
+	return SV_DemoPercent ();
+}
+
+void CL_DemoSetFrameMsec (int msec)
+{
+	SV_DemoSetFrameMsec (msec);
+}
+
+void CL_DemoMark (int sequence)
+{
+	SV_DemoMark (sequence);
+}
+
+float CL_DemoTimeScale (void)
+{
+	return SV_DemoTimeScale ();
+}

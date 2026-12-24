@@ -121,6 +121,23 @@ if(KP_KPNP_DIR)
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdl.py" --generated --kingpin $<TARGET_FILE:kingpin>
 			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --out "${_work}/out/kpnpdl")
 	set_tests_properties(host.kpnp_download PROPERTIES LABELS "host;generated" TIMEOUT 1800 SKIP_RETURN_CODE 77)
+	# a KPNP demo recorded and played by the engine (kpnpdemo.py), on the generated content the replay tests write
+	add_test(NAME host.kpnp_demo
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdemo.py" --kphost $<TARGET_FILE:kphost>
+			--kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame>
+			--game "${_work}/game" --out "${_work}/out/kpnpdemo")
+	set_tests_properties(host.kpnp_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 1200
+		SKIP_RETURN_CODE 77)
+	# the engine and a built kpnp-peer (libkpnp's tests) talking to each other; skipped unless one is named
+	set(KP_KPNP_PEER "" CACHE FILEPATH "a built kpnp-peer (libkpnp's tests) for the interoperability test")
+	if(KP_KPNP_PEER)
+		add_test(NAME host.kpnp_peer
+			COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnppeer.py" --kingpin $<TARGET_FILE:kingpin>
+				--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --peer "${KP_KPNP_PEER}"
+				--out "${_work}/out/kpnppeer")
+		set_tests_properties(host.kpnp_peer PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;peer" TIMEOUT 900
+			SKIP_RETURN_CODE 77)
+	endif()
 endif()
 add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
 set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)
