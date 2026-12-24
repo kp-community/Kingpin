@@ -353,35 +353,37 @@ static void KS_IndexFrame (const frame_t *f, short *at, qboolean set)
 }
 
 /*
-The entities of the snapshot that are at their row in the base's frame (as the base has them: the snapshot left them out)
-while the snapshot before showed them at another row that was newer: one that its own base did not have, or one that its
-own base, a newer snapshot than this one's, had. An entity held back for a while and then shown at the row of a newer
-base is catching up, and is not counted. A row is the entity's origin.
+Whether entity now, of the snapshot, is a step-back: at its row in the base's frame (as the base has it: the snapshot left
+it out) while the snapshot before showed it at another row that was newer: one that its own base did not have, or one that
+its own base, a newer snapshot than this one's, had. An entity held back for a while and then shown at the row of a newer
+base is catching up, and is not a step-back. A row is the entity's origin. The tables say where the entity is in each frame.
 */
+static qboolean KS_IsStepBack (const entity_state_t *now, const frame_t *base, const frame_t *prev, const frame_t *pbase,
+	qboolean pbase_newer)
+{
+	const int				n = now->number;
+	const entity_state_t	*was, *before;
+
+	if (n < 1 || n >= MAX_EDICTS || !ks_base_at[n] || !ks_prev_at[n])
+		return false;
+	was = KS_FrameState (prev, ks_prev_at[n] - 1);
+	if (!KS_SameOrigin (KS_FrameState (base, ks_base_at[n] - 1)->origin, now->origin)
+		|| KS_SameOrigin (was->origin, now->origin))
+		return false;
+	before = ks_pbase_at[n] ? KS_FrameState (pbase, ks_pbase_at[n] - 1) : NULL;
+	return !before || !KS_SameOrigin (before->origin, was->origin) || pbase_newer;
+}
+
 static uint64_t KS_CountBack (const frame_t *base, const frame_t *prev, const frame_t *pbase, qboolean pbase_newer)
 {
 	uint64_t	found = 0;
-	int			i, n;
+	int			i;
 
 	KS_IndexFrame (base, ks_base_at, true);
 	KS_IndexFrame (prev, ks_prev_at, true);
 	KS_IndexFrame (pbase, ks_pbase_at, true);
 	for (i = 0; i < cl.frame.num_entities; i++)
-	{
-		const entity_state_t	*now = KS_FrameState (&cl.frame, i);
-		const entity_state_t	*was, *before;
-
-		n = now->number;
-		if (n < 1 || n >= MAX_EDICTS || !ks_base_at[n] || !ks_prev_at[n])
-			continue;
-		was = KS_FrameState (prev, ks_prev_at[n] - 1);
-		if (!KS_SameOrigin (KS_FrameState (base, ks_base_at[n] - 1)->origin, now->origin)
-			|| KS_SameOrigin (was->origin, now->origin))
-			continue;
-		before = ks_pbase_at[n] ? KS_FrameState (pbase, ks_pbase_at[n] - 1) : NULL;
-		if (!before || !KS_SameOrigin (before->origin, was->origin) || pbase_newer)
-			found++;
-	}
+		found += KS_IsStepBack (KS_FrameState (&cl.frame, i), base, prev, pbase, pbase_newer);
 	KS_IndexFrame (base, ks_base_at, false);
 	KS_IndexFrame (prev, ks_prev_at, false);
 	KS_IndexFrame (pbase, ks_pbase_at, false);
