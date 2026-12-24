@@ -1041,7 +1041,7 @@ void CL_ResetServerRate (void)
 	cls.snapfix = false;
 	cl_upd_asked = 0;
 	cls.frame_msec = 100;
-	SV_DemoSetFrameMsec (100);
+	CL_DemoSetFrameMsec (100);
 }
 
 void CL_SetUpdateRate (int fps)
@@ -1057,7 +1057,7 @@ void CL_SetUpdateRate (int fps)
 		Com_Printf ("kpded2: %i updates a second\n", fps);
 	cls.update_fps = fps;
 	cls.frame_msec = msec;
-	SV_DemoSetFrameMsec (msec);		// a demo server plays a recorded message at that interval
+	CL_DemoSetFrameMsec (msec);		// a demo server plays a recorded message at that interval
 }
 
 void CL_RequestUpdateRate (void)
@@ -2214,12 +2214,12 @@ static void CL_ParseCommand (int cmd)
 		if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14) || !strcmp (s, "cmd spawnack\n"))
 			cl_soundload.trips++;
 		if (!strncmp (s, "precache", 8))
-			SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
+			CL_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
 		if (CL_ParsePatchCmd (s))		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
 			break;
-		if (SV_DemoRewinding ())		// going back reads the frames again: nothing runs twice
+		if (CL_DemoGoingBack ())		// going back reads the frames again: nothing runs twice
 			break;
-		if ((cl.attractloop || SV_DemoPlaying ()) && !CL_DemoStuffAllowed (s))
+		if ((cl.attractloop || CL_DemoPlaying ()) && !CL_DemoStuffAllowed (s))
 		{
 			Com_DPrintf ("demo: stuffed command not run: %s\n", s);
 			break;

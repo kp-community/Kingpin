@@ -1051,7 +1051,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 		}
 	}
 
-	ts_scale = (timescale->value ? timescale->value : 1) * SV_DemoTimeScale ();
+	ts_scale = (timescale->value ? timescale->value : 1) * CL_DemoTimeScale ();
 	if (fixedtime->value)
 	{
 		msec = fixedtime->value;

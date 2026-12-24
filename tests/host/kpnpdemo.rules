@@ -1,0 +1,4 @@
+# The intended differences between a KPNP demo's client-state log played back and the connection's it recorded
+# (kpnpdemo.py, "host.kpnp_demo" in tests/README.md): A is the live play, B the demo, both cut to the demo's second frame
+# and its last. cldiff.py's rule lines, "KIND KEY # reason".
+only-a event print # the client logs a print while it parses a datagram, and a demo's play reads none

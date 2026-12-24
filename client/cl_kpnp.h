@@ -46,4 +46,28 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	clk_close_t *why);
 qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why);		// EVENT: a sound (kp.sound) is started
 
+
+/*
+cl_kpnpdemo.c: the files of KPNP demos. A recording's bytes are taken from the connection's client and written; a demo's
+bytes are read in pieces and fed to its player, and its events come out at the pace of their records.
+*/
+#define	CLD_PIECE		(16 * 1024)		// the bytes of a demo read at a time
+#define	CLD_GAP_MAX		5000			// the longest gap (ms) between two records that play is held for
+
+void CLD_Reset (void);		// forgets any recording or play
+qboolean CLD_Recording (void);
+void CLD_RecordSnapshot (void);		// a snapshot was read
+qboolean CLD_RecordStart (kpnp_client *client, const char *path, kpnp_time_us now);	// false, with its line, when it cannot
+void CLD_RecordTake (kpnp_client *client);		// writes what the library has recorded
+void CLD_RecordStop (kpnp_client *client);		// the library's end record, the bytes written, the file closed
+void CLD_RecordEnd (kpnp_client *client);		// the connection ends: what is recorded is written and the file closed
+qboolean CLD_PlayStart (const char *path);		// opens the file of a game path under demos/ or a full local path
+void CLD_PlayFrame (void);						// once a frame: the play's clock moves on
+qboolean CLD_PlayNext (kpnp_demo_player *p, kpnp_client_event *ev);	// the next event, once its time has come
+void CLD_PlaySetSpeed (float speed);
+void CLD_PlayStep (void);
+void CLD_PlayState (cl_kpnpplay_t *out);
+const char *CLD_PlayName (void);
+void CLD_PlayEnd (const char *cause);			// ends the play: its demo.play event and the file closed
+
 #endif

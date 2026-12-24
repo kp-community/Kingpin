@@ -209,6 +209,11 @@ void CL_Stop_f (void)
 	int		len;
 	long	bytes;
 
+	if (CL_KpnpRecording ())
+	{
+		CL_KpnpStopRecord ();
+		return;
+	}
 	if (!cls.demorecording)
 	{
 		Com_Printf ("Not recording a demo.\n");
@@ -236,7 +241,7 @@ static qboolean CL_RecordCheck (void)
 		return false;
 	}
 
-	if (cls.demorecording)
+	if (cls.demorecording || CL_KpnpRecording ())
 	{
 		Com_Printf ("Already recording.\n");
 		return false;
@@ -248,13 +253,22 @@ static qboolean CL_RecordCheck (void)
 		return false;
 	}
 
-	if (CL_KpnpActive ())
-	{
-		Com_Printf ("Recording a KPNP connection is not supported yet.\n");
-		return false;
-	}
-
 	return FS_NameInGame (Cmd_Argv(1));
+}
+
+// record <demoname> on a KPNP connection: demos/<demoname>.kpnp, made by the library's recorder
+static void CL_RecordKpnp (void)
+{
+	char	name[MAX_OSPATH];
+
+	if (CL_DemoPlaying ())
+	{
+		Com_Printf ("A demo's play is not recorded.\n");
+		return;
+	}
+	Com_sprintf (name, sizeof(name), "%s/demos/%s.kpnp", FS_Gamedir(), Cmd_Argv(1));
+	Com_Printf ("recording to %s.\n", name);
+	CL_KpnpRecord (name);
 }
 
 /*
@@ -278,6 +292,11 @@ void CL_Record_f (void)
 
 	if (!CL_RecordCheck ())
 		return;
+	if (CL_KpnpActive ())
+	{
+		CL_RecordKpnp ();
+		return;
+	}
 
 	//
 	// open the demo file
@@ -596,12 +615,14 @@ int				cl_log_reconnect;	// set by a map change's reconnect (cl_parse.c svc_reco
 // " protocol=32"; "" before the server has accepted
 static const char *CL_ProtocolText (void)
 {
-	static char	text[40];
+	static char	text[MAX_OSPATH + 40];
 
 	if (cls.state < ca_connected)
 		return "";		// (not yet known)
-	if (CL_KpnpActive ())
+	if (CL_KpnpConn ())
 		Com_sprintf (text, sizeof(text), " protocol=kpnp conn=%08x", CL_KpnpConn ());
+	else if (CL_KpnpActive ())
+		Com_sprintf (text, sizeof(text), " protocol=kpnp demo=%s", KPLog_Q (cls.servername));
 	else
 		Com_sprintf (text, sizeof(text), " protocol=32");
 	return text;
@@ -3600,7 +3621,7 @@ void CL_Frame (int msec)
 	// the perf window's check of the clocks (kpperf.c): how far the client's clock went in this frame, against the
 	// performance counter. Only frames of a running game at the real clock count (not a hitch, where the times are capped)
 	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !fixedtime->value
-		&& (!timescale->value || timescale->value == 1) && SV_DemoTimeScale () == 1 && extra_exact <= 200;
+		&& (!timescale->value || timescale->value == 1) && CL_DemoTimeScale () == 1 && extra_exact <= 200;
 	if (rate_live)
 	{
 		perf_real_ms += extra_exact;

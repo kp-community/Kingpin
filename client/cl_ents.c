@@ -2702,7 +2702,7 @@ void CL_ViewDrag (qboolean down)
 		view_drag = false;
 		return;
 	}
-	if (!cl.attractloop || cls.state != ca_active || SV_DemoSpeed () != 0)
+	if (!cl.attractloop || cls.state != ca_active || CL_DemoSpeed () != 0)
 		return;
 	view_drag = true;
 	cl.viewangles[PITCH] = cl.refdef.viewangles[PITCH];
@@ -2712,7 +2712,7 @@ void CL_ViewDrag (qboolean down)
 
 qboolean CL_ViewDragging (void)
 {
-	return view_drag && cl.attractloop && SV_DemoSpeed () == 0;
+	return view_drag && cl.attractloop && CL_DemoSpeed () == 0;
 }
 
 // the view looks where the hand-turned angles say

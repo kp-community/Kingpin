@@ -130,7 +130,7 @@ void CL_AddNetgraph (void)
 	// see what the latency was on this packet
 	in = cls.netchan.incoming_acknowledged & (CMD_BACKUP-1);
 	ping = (cls.realtime - cl.cmd_time[in]) * (1.0f/15);
-	if (SV_DemoPlaying ())
+	if (CL_DemoPlaying ())
 		ping = 0;
 	else if (!Com_ServerState () && !net_noidle->value
 		&& !cl.cmds[in].forwardmove && !cl.cmds[in].sidemove && !cl.cmds[in].upmove)
@@ -2582,10 +2582,10 @@ static void SCR_DrawFPS (void)
 
 	if (!cl_showfps)
 		cl_showfps = Cvar_Get ("showfps", "0", CVAR_ARCHIVE);	// community-patch name (was cl_showfps)
-	if (SV_DemoSpeed () != 1)
+	if (CL_DemoSpeed () != 1)
 	{
-		seconds = SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
-		Com_sprintf (speed, sizeof(speed), "SPEED: %gx | %d:%02d | %d%%", SV_DemoSpeed (), seconds / 60, seconds % 60, SV_DemoPercent ());
+		seconds = CL_DemoSeconds ();
+		Com_sprintf (speed, sizeof(speed), "SPEED: %gx | %d:%02d | %d%%", CL_DemoSpeed (), seconds / 60, seconds % 60, CL_DemoPercent ());
 		SCR_DrawFPSText (speed);
 		t0 = 0;
 		return;
@@ -2927,7 +2927,7 @@ void SCR_UpdateScreen (void)
 			SCR_DrawNet ();
 			SCR_CheckDrawCenterString ();
 
-			if (!Com_ServerState() || deathmatch->value || (cl.attractloop && SV_DemoSpeed () == 0))
+			if (!Com_ServerState() || deathmatch->value || (cl.attractloop && CL_DemoSpeed () == 0))
 				SCR_DrawCrosshairName ();
 
 			if (scr_timegraph->value)

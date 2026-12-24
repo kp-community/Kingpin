@@ -15,8 +15,8 @@ See the GNU General Public License for more details.
 /*
 cl_kpnp.c: the client's side of KPNP, the Kingpin Network Protocol (KP-RFC 0003), through libkpnp: the setting cl_kpnp
 (1, the default: the connect request offers KPNP; 0: protocol 32 only). One object serves one connection attempt, from
-its connect word to the end of the connection. This file holds the object, sends what the library polls out and takes
-its events; cl_kpnpstate.c makes the client's state of what an event gives, and a state call that refuses closes the
+its connect word to the end of the connection, or one demo's play (a demo player, whose events take the same handlers as
+a connection's). This file holds the object, sends what the library polls out and takes its events; cl_kpnpstate.c makes the client's state of what an event gives, and a state call that refuses closes the
 connection here. The connection's channel is set up as protocol 32's is, for its address and its counters, and never
 sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 */
@@ -38,6 +38,7 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 static struct
 {
 	kpnp_client		*client;		// NULL: no attempt
+	kpnp_demo_player	*player;	// NULL: no demo plays (and a demo's play has no client of its own: never both)
 	qboolean		open;			// the server accepted a KPNP connection
 	qboolean		closing;		// closed from here: the CLOSED event is awaited
 	qboolean		cleared;		// "not sent over KPNP" has been said this level
@@ -69,6 +70,12 @@ static cvar_t			*cl_kpnp;
 static byte				clk_legacy[CLK_MAX_MESSAGE];	// the LEGACY unit being parsed, copied out of the library's span
 static byte				clk_piece[CLK_RESUME_PIECE];	// a piece of a resumed fetch's held bytes
 
+// a connection is open: the library calls on clk.client are made. While a demo plays there is no client, and none are.
+static qboolean CLK_Live (void)
+{
+	return clk.client && clk.open;
+}
+
 /*
 ==============================================================================
 
@@ -98,7 +105,9 @@ static void CLK_Limits (kpnp_limits *l)
 
 static void CLK_Destroy (void)
 {
+	CLD_RecordEnd (clk.client);
 	kpnp_client_destroy (clk.client);
+	kpnp_demo_player_destroy (clk.player);
 	free (clk.answers);
 	memset (&clk, 0, sizeof(clk));
 }
@@ -126,6 +135,7 @@ static qboolean CLK_Create (void)
 	cfg.alloc = &alloc;
 	cfg.random = &rnd;
 	cfg.level_arena_budget = CLK_ARENA_BUDGET;
+	cfg.keep_table_values = 1;		// so that a recording can start in a level
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.versions = &version;
 	cfg.version_count = 1;
@@ -186,6 +196,8 @@ static qboolean CLK_Taken (kpnp_result r, const char *what)
 // sends the user information and the console command the library could not take when they were given
 static void CLK_Retry (void)
 {
+	if (!clk.client)
+		return;
 	if (clk.userinfo[0] && CLK_Taken (kpnp_client_userinfo (clk.client, clk.userinfo), "user information"))
 		clk.userinfo[0] = 0;
 	if (clk.console[0] && CLK_Taken (kpnp_client_console (clk.client, clk.console), "command"))
@@ -215,11 +227,37 @@ CLOSING
 ==============================================================================
 */
 
-// closes the connection and sends its CLOSE; the CLOSED event ends it
+// the end of a demo's play, by the player's own end or the client's refusal: its line, its demo.play event, the
+// connection ended, and then the text of nextserver run (the player's own setting, taken first) as a protocol 32 demo's
+// end runs it. A client that leaves play by its own path (CL_Disconnect) neither runs nor clears it.
+static void CLK_PlayEnd (const char *line, const char *cause)
+{
+	char	next[MAX_STRING_CHARS];
+
+	if (line[0])
+		Com_Printf ("%s\n", line);
+	Com_sprintf (next, sizeof(next), "%s", Cvar_VariableString ("nextserver"));
+	Cvar_Set ("nextserver", "");
+	CLD_PlayEnd (cause);
+	CL_Drop ();
+	if (next[0])
+	{
+		Cbuf_AddText (next);
+		Cbuf_AddText ("\n");
+	}
+}
+
+// closes the connection and sends its CLOSE; the CLOSED event ends it. A demo's play ends with the refusal's line.
 static void CLK_Close (const clk_close_t *why)
 {
-	kpnp_result	r = kpnp_client_close (clk.client, why->reason, why->text);
+	kpnp_result	r;
 
+	if (clk.player)
+	{
+		CLK_PlayEnd (why->text, "state");
+		return;
+	}
+	r = kpnp_client_close (clk.client, why->reason, why->text);
 	if (r == KPNP_OK)
 	{
 		clk.closing = true;
@@ -302,6 +340,53 @@ static void CLK_Closed (const kpnp_ev_closed *c)
 	com_drop_reason = NULL;
 }
 
+#define	CLK_ANY	0xffffffffu
+
+// how a demo's play ended, by the CLOSED event's cause and the diagnostic: the line for the player (the text of the
+// recorded CLOSE, or of the refusal, follows it) and the demo.play event's word
+static const struct
+{
+	uint32_t	cause, diag;
+	const char	*tag, *words;
+} clk_ends[] =
+{
+	{ KPNP_CAUSE_DEMO, 0, "end", "The demo ended." },
+	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_CUT, "cut", "The demo file is cut short: play ended at its last whole record." },
+	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_BROKEN, "broken", "The demo file has a malformed record: play ended before it." },
+	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_EXT, "extension", "The demo uses an extension this client lacks." },
+	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_LIMIT, "limit", "The demo states a limit above this client's." },
+	{ KPNP_CAUSE_PEER, CLK_ANY, "peer_close", "The recorded connection was closed: " },
+	{ KPNP_CAUSE_PROTOCOL, KPNP_DIAG_DEMO_REFUSED, "refused", "The file is not a KPNP demo: " },
+	{ KPNP_CAUSE_PROTOCOL, CLK_ANY, "protocol", "The demo breaks the protocol: " },
+	{ CLK_ANY, CLK_ANY, "fault", "The demo could not be played: " }
+};
+
+// the demo player's CLOSED event
+static void CLK_PlayEnded (const kpnp_ev_closed *c)
+{
+	char	text[KPNP_CLOSE_TEXT_MAX + 1], line[KPNP_CLOSE_TEXT_MAX + 128];
+	size_t	n = c->text.n < KPNP_CLOSE_TEXT_MAX ? c->text.n : KPNP_CLOSE_TEXT_MAX;
+	int		i = 0;
+
+	if (n)
+		memcpy (text, c->text.p, n);
+	text[n] = 0;
+	while ((clk_ends[i].cause != c->cause && clk_ends[i].cause != CLK_ANY)
+		|| (clk_ends[i].diag != c->summary->close_diag && clk_ends[i].diag != CLK_ANY))
+		i++;
+	Com_sprintf (line, sizeof(line), "%s%s", clk_ends[i].words, text);
+	CLK_PlayEnd (line, clk_ends[i].tag);
+}
+
+// a closed connection's or a demo's end
+static void CLK_Ended (const kpnp_ev_closed *c)
+{
+	if (clk.player)
+		CLK_PlayEnded (c);
+	else
+		CLK_Closed (c);
+}
+
 /*
 ==============================================================================
 
@@ -328,6 +413,12 @@ static qboolean CLK_Class (const kpnp_client_event *ev, clk_close_t *why)
 	if (ev->u.cls.bound || !CLK_Binds (ev->u.cls.kind, ev->u.cls.name.text))
 		return true;
 	return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "this client cannot hold the class %s", ev->u.cls.name.text);
+}
+
+// ENTER: tells the server a live connection's level is loaded. A demo's level counts as entered.
+static kpnp_result CLK_Enter (kpnp_level_serial serial)
+{
+	return clk.player ? KPNP_OK : kpnp_client_enter (clk.client, serial);
 }
 
 // the level is loaded here, once its files are held or fetched: its map must be found, installed or fetched, and be the
@@ -357,7 +448,7 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 	cl_redl_map[0] = 0;
 	CL_RegisterSounds ();
 	CL_PrepRefresh ();
-	r = kpnp_client_enter (clk.client, serial);
+	r = CLK_Enter (serial);
 	clk.entered = r == KPNP_OK;
 	if (clk.entered)
 		clk.level.t_enter = KPLog_Time ();
@@ -454,7 +545,7 @@ static qboolean CLK_FileEntry (const kpnp_client_event *ev, cl_fileentry_t *e)
 	e->length = (int)ev->u.file_want.file_size;
 	memcpy (e->hash.b, ev->u.file_want.hash.b, sizeof(e->hash.b));
 	e->needed = (ev->u.file_want.flags & KPNP_MANIFEST_NEEDED) != 0;
-	e->in_band = (ev->u.file_want.flags & KPNP_MANIFEST_IN_BAND) != 0;
+	e->in_band = !clk.player && (ev->u.file_want.flags & KPNP_MANIFEST_IN_BAND) != 0;	// (a demo's file is never fetched)
 	return true;
 }
 
@@ -468,6 +559,8 @@ static qboolean CLK_FileWant (const kpnp_client_event *ev, clk_close_t *why)
 
 	if (CLK_FileEntry (ev, &e))
 		answer = CL_FileWant (&e, CLK_Address (), &from);
+	if (clk.player)
+		return true;		// a recording's manifest is for information: only content held with its hash is tied
 	memset (&a, 0, sizeof(a));
 	a.size = sizeof(a);
 	a.entry = ev->u.file_want.entry;
@@ -553,6 +646,8 @@ static void CLK_Resume (void)
 // the level's file events; any other kind passes
 static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
 {
+	if (clk.player && ev->kind != KPNP_CEV_FILE_WANT)
+		return true;		// a demo's file bytes are not written
 	switch (ev->kind)
 	{
 	case KPNP_CEV_FILE_WANT:
@@ -641,15 +736,33 @@ static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 	clk.num_answers = clk.answered = clk.answers_waited = 0;
 	memset (&clk.resume, 0, sizeof(clk.resume));
 	CL_FilesLevel ((unsigned)ev->u.level.serial.v);
-	return CL_KpnpLevel (ev, why);
+	if (!CL_KpnpLevel (ev, why))
+		return false;
+	cl.attractloop = clk.player != NULL;	// as a protocol 32 demo's serverdata sets it
+	return true;
 }
 
-// a snapshot of a level that is entered: until then the map that sizes its area bits may not be loaded
+// a snapshot of a level that is entered: until then the map that sizes its area bits may not be loaded. The rows are read
+// from the client, or from the client inside the demo's player; a demo sends no commands, so the command a snapshot applied
+// stands for the newest one sent.
 static qboolean CLK_Snapshot (const kpnp_client_event *ev, clk_close_t *why)
 {
+	const kpnp_client	*view = clk.client;
+
 	if (!clk.entered)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "a snapshot before the level was entered");
-	return CL_KpnpSnapshot (clk.client, ev, &clk.counts, why);
+	if (clk.player)
+	{
+		view = kpnp_demo_player_client (clk.player);
+		if (ev->u.snapshot.input_applied.v < INT_MAX)
+			cls.netchan.outgoing_sequence = (int)ev->u.snapshot.input_applied.v + 1;
+	}
+	return CL_KpnpSnapshot (view, ev, &clk.counts, why);
+}
+
+// the commands a demo's stuffed text asks the server for are dropped: there is no server
+static void CLK_NoServer (const char *command)
+{
 }
 
 // a command a server's stuffed text asks for goes through the command buffer as the "cmd" line a protocol 32 client
@@ -676,7 +789,7 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes longer than the client takes");
 	if (unit.n)
 		memcpy (clk_legacy, unit.p, unit.n);
-	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, CLK_ServerCommand))
+	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, clk.player ? CLK_NoServer : CLK_ServerCommand))
 	{
 	case LEGACY_BAD:
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
@@ -743,7 +856,8 @@ static void CLK_Note (const kpnp_client_event *ev)
 	switch (ev->kind)
 	{
 	case KPNP_CEV_CONNECTED:
-		CLK_LogOpen (&ev->u.connected);
+		if (!clk.player)
+			CLK_LogOpen (&ev->u.connected);
 		break;
 	case KPNP_CEV_LEVEL:
 		CLK_LevelBegin (ev);
@@ -767,6 +881,7 @@ static void CLK_Note (const kpnp_client_event *ev)
 		clk.level.t_ready = KPLog_Time ();
 		break;
 	case KPNP_CEV_SNAPSHOT:
+		CLD_RecordSnapshot ();
 		CLK_SnapshotSeen (ev);
 		break;
 	case KPNP_CEV_EVENT:
@@ -795,7 +910,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 		CLK_Retry ();
 		break;
 	case KPNP_CEV_CLOSED:
-		CLK_Closed (&ev->u.closed);
+		CLK_Ended (&ev->u.closed);
 		return;
 	case KPNP_CEV_LEVEL:
 		ok = CLK_Level (ev, &why);
@@ -840,17 +955,25 @@ static void CLK_EventQuiet (const kpnp_client_event *ev)
 		CLK_LogClosed (&ev->u.closed, text);
 }
 
+// the next event of the connection's client or of the demo's player (when its time has come); false: none now
+static qboolean CLK_Next (kpnp_client_event *ev)
+{
+	memset (ev, 0, sizeof(*ev));
+	ev->size = sizeof(*ev);
+	if (clk.player)
+		return CLD_PlayNext (clk.player, ev);
+	return kpnp_client_next_event (clk.client, ev) == KPNP_OK;
+}
+
 // takes every event the library has: a library that is not drained holds its connection back. A handler can end the
 // connection and with it the object.
 static void CLK_Events (void (*handle) (const kpnp_client_event *ev))
 {
 	kpnp_client_event	ev;
 
-	while (clk.client)
+	while (clk.client || clk.player)
 	{
-		memset (&ev, 0, sizeof(ev));
-		ev.size = sizeof(ev);
-		if (kpnp_client_next_event (clk.client, &ev) != KPNP_OK)
+		if (!CLK_Next (&ev))
 			return;
 		handle (&ev);
 	}
@@ -952,6 +1075,8 @@ qboolean CL_KpnpDatagram (void)
 
 	if (!CL_KpnpActive ())
 		return false;
+	if (!CLK_Live ())
+		return true;		// (a demo's play takes no datagram)
 	if (!NET_CompareAdr (net_from, cls.netchan.remote_address))
 	{
 		Com_DPrintf ("%s: KPNP datagram ignored, not from the server\n", NET_AdrToString (net_from));
@@ -962,32 +1087,44 @@ qboolean CL_KpnpDatagram (void)
 	// (a datagram the library refuses ends the connection, and its CLOSED event follows)
 	kpnp_client_datagram (clk.client, d, Netkpnp_Now (&clk.clock));
 	CLK_Events (CLK_Event);
+	CLD_RecordTake (clk.client);
+	return true;
+}
+
+// a demo's play: its clock moves on and the events whose time has come are taken. False: no demo plays.
+static qboolean CLK_PlayFrame (void)
+{
+	if (!clk.player)
+		return false;
+	CLD_PlayFrame ();
+	CLK_Events (CLK_Event);
 	return true;
 }
 
 void CL_KpnpFrame (void)
 {
-	if (!CL_KpnpActive ())
+	if (!CL_KpnpActive () || CLK_PlayFrame ())
 		return;
 	CLK_ClearChannel ();
 	CLK_Retry ();				// (it polls)
 	CLK_Events (CLK_Event);		// every frame: an event queued by any poll since the last one is taken here
 	CLK_FilesWork ();
+	CLD_RecordTake (clk.client);
 }
 
 qboolean CL_KpnpActive (void)
 {
-	return clk.client && clk.open;
+	return CLK_Live () || clk.player;
 }
 
 qboolean CL_KpnpWakeDue (void)
 {
-	return CL_KpnpActive () && Netkpnp_Now (&clk.clock).v >= kpnp_client_wake (clk.client).v;
+	return CLK_Live () && Netkpnp_Now (&clk.clock).v >= kpnp_client_wake (clk.client).v;
 }
 
 uint32_t CL_KpnpConn (void)
 {
-	return CL_KpnpActive () ? clk.conn : 0;
+	return CLK_Live () ? clk.conn : 0;
 }
 
 void CL_KpnpCommand (const usercmd_t *cmd)
@@ -995,7 +1132,7 @@ void CL_KpnpCommand (const usercmd_t *cmd)
 	kpnp_cmd_num	num;
 	kpnp_result		r;
 
-	if (!CL_KpnpActive () || clk.closing)
+	if (!CLK_Live () || clk.closing)
 		return;
 	r = kpnp_client_command (clk.client, cmd, Netkpnp_Now (&clk.clock), &num);
 	if (r == KPNP_OK)
@@ -1007,7 +1144,7 @@ void CL_KpnpCommand (const usercmd_t *cmd)
 
 void CL_KpnpConsole (const char *text)
 {
-	if (!CL_KpnpActive () || clk.closing)
+	if (!CLK_Live () || clk.closing)
 		return;
 	if (strlen (text) > KPNP_COMMAND_TEXT_MAX || clk.console[0])
 	{
@@ -1020,7 +1157,7 @@ void CL_KpnpConsole (const char *text)
 
 void CL_KpnpUserinfo (const char *info)
 {
-	if (!CL_KpnpActive () || clk.closing)
+	if (!CLK_Live () || clk.closing)
 		return;
 	if (strlen (info) > KPNP_USERINFO_MAX)
 	{
@@ -1033,8 +1170,9 @@ void CL_KpnpUserinfo (const char *info)
 
 void CL_KpnpDisconnect (void)
 {
-	if (!clk.client)
+	if (!clk.client && !clk.player)
 		return;
+	CLD_PlayEnd ("disconnect");		// (the one event of a demo's play, whoever ends it first)
 	if (clk.open)
 	{
 		// the CLOSE copies: the connection is polled at each time the library wakes for, its clock moved on to it rather
@@ -1051,38 +1189,82 @@ void CL_KpnpDisconnect (void)
 
 qboolean CL_KpnpRecord (const char *path)
 {
-	return false;
+	return CLK_Live () && CLD_RecordStart (clk.client, path, Netkpnp_Now (&clk.clock));
 }
 
 void CL_KpnpStopRecord (void)
 {
+	if (clk.client)
+		CLD_RecordStop (clk.client);
 }
 
 qboolean CL_KpnpRecording (void)
 {
-	return false;
+	return CLD_Recording ();
+}
+
+// makes the demo's player and binds the engine's rows to the classes; false (and nothing held) for a failure
+static qboolean CLK_PlayCreate (void)
+{
+	const kpnp_class_bind		*binds;
+	size_t						nbinds;
+	kpnp_demo_player_config		cfg;
+	kpnp_limits					limits;
+	kpnp_allocator				alloc;
+	kpnp_random					rnd;
+	kpnp_result					r;
+
+	CLK_Limits (&limits);
+	Netkpnp_Ports (&alloc, &rnd);
+	memset (&cfg, 0, sizeof(cfg));
+	cfg.size = sizeof(cfg);
+	cfg.limits = &limits;
+	cfg.alloc = &alloc;
+	cfg.level_arena_budget = CLK_ARENA_BUDGET;
+	cfg.max_message = CLK_MAX_MESSAGE;
+	r = kpnp_demo_player_create (&cfg, &clk.player);
+	if (r == KPNP_OK)
+	{
+		binds = MSG_KpnpBinds (&nbinds);
+		r = kpnp_demo_player_bind (clk.player, binds, nbinds);
+	}
+	if (r != KPNP_OK)
+		Com_Printf ("KPNP: the demo could not be played: the client could not be set up (%d)\n", (int)r);
+	return r == KPNP_OK;
 }
 
 qboolean CL_KpnpPlay (const char *path)
 {
-	return false;
+	if (!Netkpnp_Usable ())
+		return false;
+	CL_Disconnect ();
+	if (!CLK_PlayCreate () || !CLD_PlayStart (path))
+	{
+		CLK_Destroy ();
+		return false;
+	}
+	cls.state = ca_connected;
+	Com_sprintf (cls.servername, sizeof(cls.servername), "%s", CLD_PlayName ());
+	SCR_BeginLoadingPlaque ();
+	return true;
 }
 
 void CL_KpnpPlayState (cl_kpnpplay_t *out)
 {
-	memset (out, 0, sizeof(*out));
-	out->speed = 1;
-	out->time_scale = 1;
+	CLD_PlayState (out);
 }
 
 void CL_KpnpPlaySetSpeed (float speed)
 {
+	CLD_PlaySetSpeed (speed);
 }
 
 void CL_KpnpPlayStep (void)
 {
+	CLD_PlayStep ();
 }
 
 void CL_KpnpPlayBack (int msec)
 {
+	Com_Printf ("Going back is not available for KPNP demos.\n");
 }

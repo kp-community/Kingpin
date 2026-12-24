@@ -1038,7 +1038,7 @@ While a demo plays the mouse wheel controls it; true when it did
 static qboolean Key_WheelDemo (int key, qboolean down)
 {
 	// while a demo plays the wheel controls it (cl_demoplay.c)
-	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && cls.key_dest == key_game && SV_DemoPlaying ())
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && cls.key_dest == key_game && CL_DemoPlaying ())
 	{
 		if (down)
 			CL_DemoWheel (key == K_MWHEELUP ? 1 : -1, keydown[K_SHIFT], keydown[K_CTRL]);

@@ -89,8 +89,8 @@ void V_ClearScene (void)
 
 	CL_AnimBeginScene ();
 	KP_ScenePosesClear ();
-	lightpaints_held = SV_DemoSpeed () == 0 && SV_DemoFrames () == demo_frames;
-	demo_frames = SV_DemoFrames ();
+	lightpaints_held = CL_DemoSpeed () == 0 && CL_DemoFrames () == demo_frames;
+	demo_frames = CL_DemoFrames ();
 	r_numdlights = 0;
 	r_numentities = 0;
 	r_numhidden = 0;

@@ -53,6 +53,34 @@ void CL_DemoWheel (int dir, qboolean shift, qboolean ctrl)
 	wheel_ctrl = ctrl;
 }
 
+// whether a KPNP demo plays; its play when it does
+static qboolean CL_DemoKpnp (cl_kpnpplay_t *play)
+{
+	CL_KpnpPlayState (play);
+	return play->playing;
+}
+
+// the controls: a KPNP demo's own, or the local server's for a protocol 32 demo
+static void CL_DemoSetSpeed (float speed)
+{
+	cl_kpnpplay_t	play;
+
+	if (CL_DemoKpnp (&play))
+		CL_KpnpPlaySetSpeed (speed);
+	else
+		SV_DemoSetSpeed (speed);
+}
+
+static void CL_DemoStep (void)
+{
+	cl_kpnpplay_t	play;
+
+	if (CL_DemoKpnp (&play))
+		CL_KpnpPlayStep ();
+	else
+		SV_DemoStep ();
+}
+
 // the client takes in the messages of the demo up to the frame the server went back to
 static void CL_DemoRewind (int back)
 {
@@ -91,6 +119,32 @@ static void CL_DemoRewind (int back)
 	SCR_ClearCenterString ();
 }
 
+// back one frame (one_frame) or a second; a KPNP demo's own length of time
+static void CL_DemoBack (qboolean one_frame)
+{
+	cl_kpnpplay_t	play;
+
+	if (CL_DemoKpnp (&play))
+		CL_KpnpPlayBack (one_frame ? cls.frame_msec : 1000);
+	else
+		CL_DemoRewind (one_frame ? 1 : 1000 / SV_DemoFrameMsec ());
+}
+
+// plays the demo again from its start
+static void CL_DemoRestart (void)
+{
+	cl_kpnpplay_t	play;
+
+	if (CL_DemoKpnp (&play))
+	{
+		CL_KpnpPlayBack (0);
+		return;
+	}
+	SV_DemoRestart ();
+	cls.state = ca_connected;
+	SV_SendClientMessages ();
+}
+
 /*
 ==================
 CL_DemoFrame
@@ -105,15 +159,15 @@ void CL_DemoFrame (void)
 	if (!wheel_pending)
 		return;
 	wheel_pending = false;
-	if (!SV_DemoPlaying ())
+	if (!CL_DemoPlaying ())
 		return;
 
-	speed = SV_DemoSpeed ();
+	speed = CL_DemoSpeed ();
 	if (wheel_ctrl)
 	{
 		if (wheel_dir > 0)
 		{
-			SV_DemoStep ();
+			CL_DemoStep ();
 			speed_time = curtime;
 			return;
 		}
@@ -126,7 +180,7 @@ void CL_DemoFrame (void)
 
 	if (to >= 0)
 	{
-		SV_DemoSetSpeed (to);
+		CL_DemoSetSpeed (to);
 		speed_time = curtime;
 		return;
 	}
@@ -136,51 +190,63 @@ void CL_DemoFrame (void)
 	{
 		if (wheel_shift)
 		{
-			SV_DemoRestart ();
-			cls.state = ca_connected;
-			SV_SendClientMessages ();
+			CL_DemoRestart ();
 			return;
 		}
-		CL_DemoRewind (wheel_ctrl ? 1 : 1000 / SV_DemoFrameMsec ());
+		CL_DemoBack (wheel_ctrl);
 	}
-	SV_DemoSetSpeed (0);
+	CL_DemoSetSpeed (0);
 }
 
-// the queries the client asks about demo play: today a protocol 32 demo on the local server
+// the queries the client asks about demo play: a KPNP demo plays in the client, a protocol 32 demo on the local server
 
 qboolean CL_DemoPlaying (void)
 {
-	return SV_DemoPlaying ();
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) || SV_DemoPlaying ();
 }
 
 float CL_DemoSpeed (void)
 {
-	return SV_DemoSpeed ();
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) ? play.speed : SV_DemoSpeed ();
 }
 
 qboolean CL_DemoStopped (void)
 {
-	return SV_DemoStopped ();
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) ? play.stopped : SV_DemoStopped ();
 }
 
 qboolean CL_DemoGoingBack (void)
 {
-	return SV_DemoRewinding ();
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) ? play.going_back : SV_DemoRewinding ();
 }
 
 int CL_DemoFrames (void)
 {
-	return SV_DemoFrames ();
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) ? play.snapshots : SV_DemoFrames ();
 }
 
 int CL_DemoSeconds (void)
 {
-	return SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) ? play.msec / 1000 : SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
 }
 
 int CL_DemoPercent (void)
 {
-	return SV_DemoPercent ();
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) ? play.percent : SV_DemoPercent ();
 }
 
 void CL_DemoSetFrameMsec (int msec)
@@ -195,5 +261,7 @@ void CL_DemoMark (int sequence)
 
 float CL_DemoTimeScale (void)
 {
-	return SV_DemoTimeScale ();
+	cl_kpnpplay_t	play;
+
+	return CL_DemoKpnp (&play) ? play.time_scale : SV_DemoTimeScale ();
 }

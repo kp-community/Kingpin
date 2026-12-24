@@ -196,7 +196,7 @@ static void Host_AnyKey_f (void)
 // host_demo: whether a demo is playing, at what speed (0 is stopped) and how many of its messages have been played
 static void Host_Demo_f (void)
 {
-	Com_Printf ("host_demo playing %d speed %g messages %d\n", SV_DemoPlaying (), SV_DemoSpeed (), SV_DemoFrames ());
+	Com_Printf ("host_demo playing %d speed %g messages %d\n", CL_DemoPlaying (), CL_DemoSpeed (), CL_DemoFrames ());
 }
 
 // host_unprep: what a vid_restart does to the client before the renderer is loaded again (sdl/vid_sdl.c): the world is no
