@@ -90,7 +90,7 @@ See the GNU General Public License for more details.
 #define OVL_MAXSURFS	(1 << 20)
 #define OVL_MAXPAGES	64
 #define OVL_LM_MAXDIM	2048
-#define OVL_CPU_TEXELS	867			// the most luxels of an overlay surface the CPU lightmap paths take; a larger one is SURF_OVL_GPU
+#define OVL_CPU_TEXELS	867			// an overlay surface of more luxels is SURF_OVL_GPU: the world shader draws it, the CPU lightmap paths do not
 #define OVL_LEAF_EPS	1.0f		// the surface box is grown by this much before it is pushed down the BSP (a face on a node plane stays in its leaf)
 #define OVL_HIDE_NEAR	64.0f		// a surface seen through hidden faces takes the leaves of those within this many units of the nearest (estimated)
 
@@ -3696,7 +3696,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 	memset (ovl_mergefail, 0, sizeof(ovl_mergefail));
 }
 
-// the combined static lightmap of a surface into its page (R_BuildLightMap, in tiles when the rectangle is larger than its buffer)
+// the combined static lightmap of a surface into its page (R_BuildLightMap, in tiles of 16 by 16 when the rectangle is more than OVL_CPU_TEXELS luxels)
 static void OVL_Combine (msurface_t *s, byte *page, int W)
 {
 	int		smax = (s->extents[0] >> 4) + 1, tmax = (s->extents[1] >> 4) + 1;

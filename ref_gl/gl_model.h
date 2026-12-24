@@ -75,7 +75,7 @@ typedef struct
 #define SURF_HIDDEN			(SURF_HIDDEN_OVL|SURF_HIDDEN_DIAG)
 // surfaces of the map overlay (gl_rovl.c), stored after the BSP faces in the world's surface array
 #define SURF_OVERLAY		0x800		// an overlay triangle: in no node or leaf list; drawn by OVL_Draw through GL_RenderLightmappedPoly
-#define SURF_OVL_GPU		0x1000		// its lightmap rectangle is too large for the CPU lightmap paths (R_BuildLightMap): the world shader only
+#define SURF_OVL_GPU		0x1000		// its lightmap rectangle is more than OVL_CPU_TEXELS luxels: drawn by the world shader only, not the CPU lightmap paths (R_BuildLightMap)
 // a translucent face without light data: no lightmap, drawn flat (set at load)
 #define SURF_UNLIT			0x2000
 // an alpha-tested face whose polygon fits one tile of its texture: the texture's T wrap is clamped to the edge (set at load)
