@@ -730,6 +730,122 @@ static int SV_FrameEvent (const client_t *client, int e, const edict_t *ent)
 	return client->events[e];
 }
 
+// where a client's view is from: the eye, its area and the clusters its PHS holds (SV_ClientView)
+typedef struct
+{
+	edict_t	*clent;
+	vec3_t	org;
+	int		area;
+	byte	*phs;
+} sv_view_t;
+
+/*
+=============
+SV_ClientView
+
+The client's view for this frame: the frame's area bits and player state, and the merged PVS (fatpvs) of its eye
+=============
+*/
+static void SV_ClientView (client_t *client, client_frame_t *frame, sv_view_t *v)
+{
+	int		i, leafnum;
+
+	v->clent = client->edict;
+
+	// find the client's PVS
+	for (i=0 ; i<3 ; i++)
+		v->org[i] = v->clent->client->ps.pmove.origin[i]*0.125 + v->clent->client->ps.viewoffset[i];
+
+	leafnum = CM_PointLeafnum (v->org);
+	v->area = CM_LeafArea (leafnum);
+
+	// calculate the visible areas
+	SV_FrameAreaBits (client, frame, v->area);
+
+	// grab the current player_state_t
+	frame->ps = v->clent->client->ps;
+
+	SV_FatPVS (v->org);
+	v->phs = CM_ClusterPHS (CM_LeafCluster (leafnum));
+}
+
+/*
+=============
+SV_EntityShown
+
+Whether the client's view shows the entity, with the event it is sent with (which alone can make it shown)
+=============
+*/
+static qboolean SV_EntityShown (const sv_view_t *v, const edict_t *ent, int event)
+{
+	int		i, l;
+	byte	*bitvector;
+
+	// ignore ents without visible models
+	if (ent->svflags & SVF_NOCLIENT)
+		return false;
+
+	// ignore ents without visible models unless they have an effect
+	if (!ent->s.num_parts && !ent->s.modelindex && !ent->s.effects && !ent->s.sound && !event)
+		return false;
+
+	// ignore if not touching a PV leaf
+	if (ent == v->clent)
+		return true;
+
+	// check area
+	if (!CM_AreasConnected (v->area, ent->areanum))
+	{	// doors can legally straddle two areas, so
+		// we may need to check another one
+		if (!ent->areanum2
+			|| !CM_AreasConnected (v->area, ent->areanum2))
+			return false;		// blocked by a door
+	}
+
+	// beams check the PHS, everything else the PVS
+	// FIXME: if an ent has a model and a sound, but isn't
+	// in the PVS, only the PHS, clear the model
+	if (ent->s.renderfx & RF_BEAM)
+		bitvector = v->phs;
+	else
+		bitvector = fatpvs;
+
+	if (ent->num_clusters == -1)
+	{	// too many leafs for individual check, go by headnode
+		if (!CM_HeadnodeVisible (ent->headnode, bitvector))
+			return false;
+	}
+	else
+	{	// check individual leafs
+		for (i=0 ; i < ent->num_clusters ; i++)
+		{
+			l = ent->clusternums[i];
+			if (bitvector[l >> 3] & (1 << (l&7) ))
+				break;
+		}
+		if (i == ent->num_clusters)
+			return false;		// not visible
+	}
+
+	if (!(ent->s.renderfx & RF_BEAM) && !ent->s.modelindex && !ent->s.num_parts)
+	{	// don't send sounds if they will be attenuated away
+		vec3_t	delta;
+		float	len;
+
+		VectorSubtract (v->org, ent->s.origin, delta);
+		len = VectorLength (delta);
+		if (len > 400)
+			return false;
+	}
+	return true;
+}
+
+// kpded2's GMF_CLIENTNOENTS: the game asked for no entities for this client (a spectator not allowed to watch)
+static qboolean SV_NoEntities (const edict_t *clent)
+{
+	return (svs.game_features & GMF_CLIENTNOENTS) && SV_GCLIENT_EXT (clent)->noents;
+}
+
 /*
 =============
 SV_BuildClientFrame
@@ -740,20 +856,13 @@ copies off the playerstat and areabits.
 */
 void SV_BuildClientFrame (client_t *client)
 {
-	int		e, i, event;
-	vec3_t	org;
+	int		e, event;
 	edict_t	*ent;
-	edict_t	*clent;
 	client_frame_t	*frame;
 	entity_state_t	*state;
-	int		l;
-	int		clientarea, clientcluster;
-	int		leafnum;
-	byte	*clientphs;
-	byte	*bitvector;
+	sv_view_t	view;
 
-	clent = client->edict;
-	if (!clent->client)
+	if (!client->edict->client)
 		return;		// not in game yet
 
 	// this is the frame we are creating
@@ -761,94 +870,22 @@ void SV_BuildClientFrame (client_t *client)
 
 	frame->senttime = svs.realtime; // save it for ping calc later
 
-	// find the client's PVS
-	for (i=0 ; i<3 ; i++)
-		org[i] = clent->client->ps.pmove.origin[i]*0.125 + clent->client->ps.viewoffset[i];
-
-	leafnum = CM_PointLeafnum (org);
-	clientarea = CM_LeafArea (leafnum);
-	clientcluster = CM_LeafCluster (leafnum);
-
-	// calculate the visible areas
-	SV_FrameAreaBits (client, frame, clientarea);
-
-	// grab the current player_state_t
-	frame->ps = clent->client->ps;
-
-
-	SV_FatPVS (org);
-	clientphs = CM_ClusterPHS (clientcluster);
+	SV_ClientView (client, frame, &view);
 
 	// build up the list of visible entities
 	frame->num_entities = 0;
 	frame->first_entity = svs.next_client_entities;
 	frame->entities_made = svs.entities_made;
 
-	// kpded2's GMF_CLIENTNOENTS: the game asked for no entities for this client (a spectator not allowed to watch)
-	if ((svs.game_features & GMF_CLIENTNOENTS) && SV_GCLIENT_EXT (clent)->noents)
+	if (SV_NoEntities (view.clent))
 		return;
 
 	for (e=1 ; e<ge->num_edicts ; e++)
 	{
 		ent = EDICT_NUM(e);
-
-		// ignore ents without visible models
-		if (ent->svflags & SVF_NOCLIENT)
-			continue;
-
-		// ignore ents without visible models unless they have an effect
 		event = SV_FrameEvent (client, e, ent);
-		if (!ent->s.num_parts && !ent->s.modelindex && !ent->s.effects && !ent->s.sound && !event)
+		if (!SV_EntityShown (&view, ent, event))
 			continue;
-
-		// ignore if not touching a PV leaf
-		if (ent != clent)
-		{
-			// check area
-			if (!CM_AreasConnected (clientarea, ent->areanum))
-			{	// doors can legally straddle two areas, so
-				// we may need to check another one
-				if (!ent->areanum2
-					|| !CM_AreasConnected (clientarea, ent->areanum2))
-					continue;		// blocked by a door
-			}
-
-			// beams check the PHS, everything else the PVS
-			// FIXME: if an ent has a model and a sound, but isn't
-			// in the PVS, only the PHS, clear the model
-			if (ent->s.renderfx & RF_BEAM)
-				bitvector = clientphs;
-			else
-				bitvector = fatpvs;
-
-			if (ent->num_clusters == -1)
-			{	// too many leafs for individual check, go by headnode
-				if (!CM_HeadnodeVisible (ent->headnode, bitvector))
-					continue;
-			}
-			else
-			{	// check individual leafs
-				for (i=0 ; i < ent->num_clusters ; i++)
-				{
-					l = ent->clusternums[i];
-					if (bitvector[l >> 3] & (1 << (l&7) ))
-						break;
-				}
-				if (i == ent->num_clusters)
-					continue;		// not visible
-			}
-
-			if (!(ent->s.renderfx & RF_BEAM) && !ent->s.modelindex && !ent->s.num_parts)
-			{	// don't send sounds if they will be attenuated away
-				vec3_t	delta;
-				float	len;
-
-				VectorSubtract (org, ent->s.origin, delta);
-				len = VectorLength (delta);
-				if (len > 400)
-					continue;
-			}
-		}
 
 		// add it to the circular client_entities array
 		state = &svs.client_entities[svs.next_client_entities];
@@ -866,7 +903,7 @@ void SV_BuildClientFrame (client_t *client)
 
 		// kpded2's GMF_CLIENTPOV: the player this client looks through (eyecam chase) is sent without a model, so it is not in the
 		// way of the view; its sounds, effects and events stay. Not solid, so its name is not shown under the crosshair
-		if ((svs.game_features & GMF_CLIENTPOV) && e == SV_GCLIENT_EXT (clent)->pov + 1 && ent != clent)
+		if ((svs.game_features & GMF_CLIENTPOV) && e == SV_GCLIENT_EXT (view.clent)->pov + 1 && ent != view.clent)
 		{
 			state->modelindex = 0;
 			state->num_parts = 0;
@@ -878,6 +915,40 @@ void SV_BuildClientFrame (client_t *client)
 	}
 	svs.entities_made += frame->num_entities;
 	memset (client->events, 0, sizeof(client->events));		// the kept events went out with this frame
+}
+
+/*
+=============
+SV_BuildClientView
+
+The entities SV_BuildClientFrame would put in the client's frame, by number only, in rising order and below limit
+(numbers holds limit); the frame gets the area bits and the player state. For a client whose entities' states are read from
+elsewhere (KPNP's tick rows): no state is copied and the frame keeps no entities. Returns the count.
+=============
+*/
+int SV_BuildClientView (client_t *client, client_frame_t *frame, int limit, int *numbers)
+{
+	int		e, count;
+	edict_t	*ent;
+	sv_view_t	view;
+
+	if (!client->edict->client)
+		return 0;		// not in game yet
+
+	SV_ClientView (client, frame, &view);
+	frame->num_entities = 0;
+	if (SV_NoEntities (view.clent))
+		return 0;
+
+	count = 0;
+	for (e=1 ; e<ge->num_edicts && e<limit ; e++)
+	{
+		ent = EDICT_NUM(e);
+		if (SV_EntityShown (&view, ent, SV_FrameEvent (client, e, ent)))
+			numbers[count++] = e;
+	}
+	memset (client->events, 0, sizeof(client->events));
+	return count;
 }
 
 /*

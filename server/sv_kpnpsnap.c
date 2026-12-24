@@ -236,22 +236,18 @@ kpnp_result SV_KpnpStoreTick (kpnp_server *svk)
 	return r;
 }
 
-// the numbers of the frame's entities that the client can hold; the frame lists them in rising order, which the
-// library requires and checks
-static size_t SVK_ViewList (const client_t *cl, const client_frame_t *frame, kpnp_entity *visible)
+// the numbers of the entities the client's view shows that it can hold, in rising order, which the library requires
+// and checks; the frame gets the area bits and the player state
+static size_t SVK_ViewList (client_t *cl, client_frame_t *frame, kpnp_entity *visible)
 {
-	size_t	count;
-	int		i, number;
+	static int	numbers[MAX_EDICTS];
+	int			limit, count, i;
 
-	count = 0;
-	for (i = 0; i < frame->num_entities; i++)
-	{
-		number = svs.client_entities[(frame->first_entity + i) % svs.num_client_entities].number;
-		if ((uint32_t)number >= cl->kpnp.max_entities)
-			break;
-		visible[count++] = kpnp_entity_of ((uint32_t)number);
-	}
-	return count;
+	limit = cl->kpnp.max_entities < MAX_EDICTS ? (int)cl->kpnp.max_entities : MAX_EDICTS;
+	count = SV_BuildClientView (cl, frame, limit, numbers);
+	for (i = 0; i < count; i++)
+		visible[i] = kpnp_entity_of ((uint32_t)numbers[i]);
+	return (size_t)count;
 }
 
 static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
@@ -283,7 +279,7 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 {
 	msgk_player_t		player;
 	kpnp_view			view;
-	const client_frame_t	*frame;
+	client_frame_t		*frame;
 	kpnp_conn_id		id;
 	bool				due;
 	kpnp_result			r;
@@ -299,18 +295,17 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 	if (!due)
 		return KPNP_EMPTY;
 
-	SV_BuildClientFrame (cl);
-	frame = &cl->frames[sv.framenum & UPDATE_MASK];
+	memset (&view, 0, sizeof(view));
+	frame = &cl->frames[SV_CLIENT_FRAME (cl) & UPDATE_MASK];
+	view.visible_count = SVK_ViewList (cl, frame, svk_visible);
 	MSG_KpnpPlayerRow (&player, &frame->ps);
 
-	memset (&view, 0, sizeof(view));
 	view.size = sizeof(view);
 	view.player_class = kpnp_class_id_of (MSGK_PLAYER);
 	view.input_applied = kpnp_cmd_num_of (cl->kpnp.input_applied);
 	view.player_row = &player;
 	view.vis = kpnp_span_of (frame->areabits, (size_t)frame->areabytes);
 	view.visible = svk_visible;
-	view.visible_count = SVK_ViewList (cl, frame, svk_visible);
 	r = kpnp_server_snapshot (svk, id, &view);
 	SVK_SnapshotResult (r, cl);
 	return r;
