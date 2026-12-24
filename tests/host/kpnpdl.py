@@ -604,6 +604,7 @@ def run_many(s: Setup, m: Mode) -> None:
         s.check(run, m.manifest_ready(server), "the server logged no kpnp.manifest")
         root = m.client_root("client7")
         held = root / "main" / "maps" / f"{s.map}.bsp"
+        held.parent.mkdir(parents=True, exist_ok=True)
         held.write_bytes(s.server_files[f"maps/{s.map}.bsp"])  # the server's own copy: only the sounds are fetched
         c = s.start("many", root, (*KPNP, "s_initsound 0"), connect(), [])
         s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
