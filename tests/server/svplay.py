@@ -64,6 +64,13 @@ def scenario_line(name: str) -> str:
     return f"scenario sha256={h.hexdigest()}"
 
 
+def expected_console(scenario: Path) -> list[str]:
+    """the texts of the scenario's "expect con" lines: an error line of the console that holds one is the scenario's
+    expectation, not a failure (a map the server refuses)"""
+    lines = (cldiff.split_quoted(x) for x in scenario.read_text().splitlines() if x.startswith("expect con "))
+    return [unquote(w[2]) for w in lines if len(w) == 3]  # noqa: PLR2004
+
+
 def play_scenario(
     kphost: str, game: str, scenario: Path, wake: str, out: Path, *, trace: bool = True, library: str = ""
 ) -> tuple[int, float]:
@@ -81,7 +88,12 @@ def play_scenario(
     start = time.monotonic()
     code = play.run_host(kphost, game, args, out)
     seconds = time.monotonic() - start
-    errors = [x for x in (out / "console.log").read_text(errors="replace").splitlines() if any(e in x for e in ERRORS)]
+    named = expected_console(scenario)
+    errors = [
+        x
+        for x in (out / "console.log").read_text(errors="replace").splitlines()
+        if any(e in x for e in ERRORS) and not any(t in x for t in named)
+    ]
     if errors and not code:
         print(f"{scenario.stem}: {errors[0]}")
         code = 1

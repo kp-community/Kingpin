@@ -417,6 +417,11 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	//
 	SV_ClearWorld ();
 	
+	// the inline models take the model numbers after the world's, which the protocol sends as a byte
+	if (CM_NumInlineModels () >= MAX_MODELS)
+		Com_Error (ERR_DROP, "SV_SpawnServer: map has too many inline models (%i >= %i)",
+			CM_NumInlineModels (), MAX_MODELS);
+
 	for (i=1 ; i< CM_NumInlineModels() ; i++)
 	{
 		Com_sprintf (sv.configstrings[CS_MODELS+1+i], sizeof(sv.configstrings[CS_MODELS+1+i]),

@@ -158,7 +158,8 @@ class Scenario:
         self.expects.append(f'expect {number} got "{text}"')
 
     def expect_con(self, text: str) -> None:
-        """the server's console printed a line with text in it (as the log writes it)"""
+        """the server's console printed a line with text in it (as the log writes it); an error line that holds the text
+        is expected, not a failure of the play"""
         self.expects.append(f'expect con "{text}"')
 
     def expect_gaps(self, number: int) -> None:
@@ -421,6 +422,24 @@ def closed_level_change_quiet() -> Scenario:
     s.expect(1, "spawned", 3000)
     s.expect_got(1, "This client can't play the map gen_rooms_q over the network.")
     s.expect(1, "free", 7000)
+    return s
+
+
+@scenario
+def too_many_inline_models() -> Scenario:
+    """One client is in the game when the operator starts a map of 1,024 models (the world and 1,023 inline ones, the
+    most a map has), more than the protocol's 256 model numbers: the server refuses the map with an error that names
+    the limit and writes nothing past its model table, and drops the client. The operator then starts the first map
+    again and a client that asks is let in."""
+    s = new(too_many_inline_models, 9000)
+    walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3900)
+    s.client(7000).move(MOVE_MSEC)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.op(4000, "map gen_t3_inline1024")
+    s.op(6000, "map gen_rooms")
+    s.expect(1, "spawned", 3000)
+    s.expect_con("SV_SpawnServer: map has too many inline models (1024 >= 256)")
+    s.expect(2, "spawned", 8500)
     return s
 
 

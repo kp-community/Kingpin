@@ -735,6 +735,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer is the print, its text cut from the end to the request's length, line feed kept |
 | `closed_level_change` | one client is in the game when the operator changes to `gen_rooms_q` (`gamemap`): the server drops it with the print and the disconnect; back on `gen_rooms` (`map`) a client that asks is let in |
 | `closed_level_change_quiet` | the client in the game asked for chat only (`msg 3`) when the operator changes to `gen_rooms_q`: it still gets the print that says why, before the disconnect |
+| `too_many_inline_models` | one client is in the game when the operator starts `gen_t3_inline1024`, a map of 1,024 models, more than the protocol's 256 model numbers: the server refuses it with the error that names the limit and the client is dropped; back on `gen_rooms` (`map`) a client that asks is let in |
 | `open_level_by_lightmap` | a protocol 32 client joins and walks on `gen_luxels_o`, a map of the original layout with a lit face of 51 by 17 luxels (867, the most the original game's renderer takes): the level is open |
 | `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 130 areas and 256 area portal records, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
 
