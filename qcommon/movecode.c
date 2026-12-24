@@ -13,21 +13,405 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // movecode.c: a movement module's instance and one movement step run in it (movecode.h)
+//
+// The module and the engine share only the records of kpmovecode.h, copied into and out of the module's memory. An entity
+// a trace hits is given to the module as a token, the trace's number among the step's traces that hit one; what the step
+// writes is checked whole before any of it reaches pmove_t.
 #include "qcommon.h"
 #include "movecode.h"
+#include "movecode_rt.h"
+#include "kpmovecode.h"
 
+#include <limits.h>
+#include <stddef.h>
+
+_Static_assert (KPM_MAXTOUCH == MAXTOUCH, "a step's touch list is pmove_t's");
+
+#define MOVECODE_WHY	128		// why a host call was refused
+
+struct movecode_s
+{
+	mcrt_t			*rt;
+	int				move;					// the handle of KPM_EXPORT_MOVE
+	uint32_t		io;						// where in the memory the module keeps its kpm_io_t
+	uint32_t		memsize;
+	byte			*image;					// the memory as the module was instantiated, memsize bytes
+	qboolean		hasstack;				// KPM_EXPORT_STACK_POINTER is exported; its first value
+	int32_t			stack;
+	qboolean		running;				// a step is in the module: still set at the next step, it was left by longjmp
+	pmove_t			*pm;					// the world of the step running, NULL between steps
+	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
+	struct edict_s	*tokens[KPM_MAX_TOKENS];
+	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
+};
+
+// the step's output fields that are 32-bit integers, and their ranges
+static const struct
+{
+	const char	*name;
+	size_t		offset;
+	int			count;
+	int32_t		min, max;
+} movecode_ints[] = {
+	{ "s.pm_type", offsetof (kpm_out_t, s.pm_type), 1, PM_NORMAL, PM_FREEZE },
+	{ "s.origin", offsetof (kpm_out_t, s.origin), 3, SHRT_MIN, SHRT_MAX },
+	{ "s.velocity", offsetof (kpm_out_t, s.velocity), 3, SHRT_MIN, SHRT_MAX },
+	{ "s.pm_flags", offsetof (kpm_out_t, s.pm_flags), 1, 0, 255 },
+	{ "s.pm_time", offsetof (kpm_out_t, s.pm_time), 1, 0, 255 },
+	{ "s.gravity", offsetof (kpm_out_t, s.gravity), 1, SHRT_MIN, SHRT_MAX },
+	{ "s.delta_angles", offsetof (kpm_out_t, s.delta_angles), 3, SHRT_MIN, SHRT_MAX },
+	{ "s.runscale", offsetof (kpm_out_t, s.runscale), 1, 0, 255 },
+	{ "numtouch", offsetof (kpm_out_t, numtouch), 1, 0, KPM_MAXTOUCH },
+	{ "waterlevel", offsetof (kpm_out_t, waterlevel), 1, 0, 3 },
+};
+
+// the step's output fields that are floats, which must be finite
+static const struct
+{
+	const char	*name;
+	size_t		offset;
+	int			count;
+} movecode_floats[] = {
+	{ "viewangles", offsetof (kpm_out_t, viewangles), 3 },
+	{ "viewheight", offsetof (kpm_out_t, viewheight), 1 },
+	{ "mins", offsetof (kpm_out_t, mins), 3 },
+	{ "maxs", offsetof (kpm_out_t, maxs), 3 },
+	{ "vehicle_vec", offsetof (kpm_out_t, vehicle_vec), 3 },
+};
+
+/*
+==============================================================================
+
+THE HOST CALLS
+
+==============================================================================
+*/
+
+static int MC_Refuse (movecode_t *m, const char *fmt, ...) KP_PRINTF (2, 3);
+
+// a host call refused: the reason kept for the step, and -1 to trap the call
+static int MC_Refuse (movecode_t *m, const char *fmt, ...)
+{
+	va_list		args;
+
+	va_start (args, fmt);
+	vsnprintf (m->hostwhy, sizeof(m->hostwhy), fmt, args);
+	va_end (args);
+	return -1;
+}
+
+// count arguments' bits as floats; false: one is not finite
+static qboolean MC_Floats (const uint32_t *args, float *v, int count)
+{
+	int		i;
+
+	for (i = 0 ; i < count ; i++)
+	{
+		memcpy (&v[i], &args[i], sizeof(v[i]));
+		if (!isfinite (v[i]))
+			return false;
+	}
+	return true;
+}
+
+// KPM_IMPORT_TRACE: the record's place and the tokens left are checked before the world is asked
+static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize)
+{
+	movecode_t	*m = ctx;
+	uint32_t	offset = args[12], length = args[13];
+	vec3_t		start, mins, maxs, end;
+	kpm_trace_t	out;
+	trace_t		tr;
+
+	if (!m->pm)
+		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_TRACE);
+	if (length != sizeof(kpm_trace_t) || (uint64_t)offset + length > memsize)
+		return MC_Refuse (m, "%s: a record of %u bytes at %u (%d bytes inside the memory of %u)", KPM_IMPORT_TRACE,
+			length, offset, (int)sizeof(kpm_trace_t), memsize);
+	if (m->numtokens == KPM_MAX_TOKENS)
+		return MC_Refuse (m, "%s: the step's %d entity tokens are used up", KPM_IMPORT_TRACE, KPM_MAX_TOKENS);
+	if (!MC_Floats (args, start, 3) || !MC_Floats (args + 3, mins, 3) || !MC_Floats (args + 6, maxs, 3)
+		|| !MC_Floats (args + 9, end, 3))
+		return MC_Refuse (m, "%s: an argument that is not a finite number", KPM_IMPORT_TRACE);
+
+	tr = m->pm->trace (start, mins, maxs, end);
+	memset (&out, 0, sizeof(out));
+	out.allsolid = tr.allsolid != 0;
+	out.startsolid = tr.startsolid != 0;
+	out.fraction = tr.fraction;
+	VectorCopy (tr.endpos, out.endpos);
+	VectorCopy (tr.plane.normal, out.normal);
+	out.dist = tr.plane.dist;
+	out.plane_type = tr.plane.type;
+	out.signbits = tr.plane.signbits;
+	out.contents = tr.contents;
+	out.surface_flags = tr.surface ? tr.surface->flags : 0;
+	if (tr.ent)
+	{
+		m->tokens[m->numtokens++] = tr.ent;
+		out.ent = m->numtokens;
+	}
+	memcpy (memory + offset, &out, sizeof(out));
+	return 0;
+}
+
+// KPM_IMPORT_POINTCONTENTS
+static int MC_PointContents (void *ctx, const uint32_t args[3], int32_t *result)
+{
+	movecode_t	*m = ctx;
+	vec3_t		point;
+
+	if (!m->pm)
+		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_POINTCONTENTS);
+	if (!MC_Floats (args, point, 3))
+		return MC_Refuse (m, "%s: an argument that is not a finite number", KPM_IMPORT_POINTCONTENTS);
+	*result = m->pm->pointcontents (point);
+	return 0;
+}
+
+/*
+==============================================================================
+
+INSTANCES
+
+==============================================================================
+*/
+
+// the exports, the memory's first image and the place of the module's records
+static qboolean MC_Start (movecode_t *m, char *why, int whysize)
+{
+	byte	*memory;
+	int32_t	offset;
+	int		io;
+
+	m->move = Mcrt_Function (m->rt, KPM_EXPORT_MOVE, 0);
+	io = Mcrt_Function (m->rt, KPM_EXPORT_IO_OFFSET, 1);
+	memory = Mcrt_Memory (m->rt, &m->memsize);
+	if (m->move < 0 || io < 0 || !memory || !m->memsize)
+	{
+		snprintf (why, whysize, "the runtime finds no %s, %s or memory", KPM_EXPORT_MOVE, KPM_EXPORT_IO_OFFSET);
+		return false;
+	}
+	m->image = Z_Malloc (m->memsize);
+	memcpy (m->image, memory, m->memsize);
+	m->hasstack = Mcrt_GetGlobal (m->rt, KPM_EXPORT_STACK_POINTER, &m->stack);
+
+	if (!Mcrt_Call (m->rt, io, &offset, why, whysize))
+		return false;
+	if (offset < 0 || (uint64_t)offset + sizeof(kpm_io_t) > m->memsize)
+	{
+		snprintf (why, whysize, "%s gave %d: the %d bytes of the records do not fit in the memory of %u", KPM_EXPORT_IO_OFFSET,
+			offset, (int)sizeof(kpm_io_t), m->memsize);
+		return false;
+	}
+	m->io = (uint32_t)offset;
+	return true;
+}
+
+/*
+=================
+Movecode_Open
+=================
+*/
 movecode_t *Movecode_Open (const byte *data, int length, char *why, int whysize)
 {
-	snprintf (why, whysize, "movement modules are not built");
-	return NULL;
+	static const mcrt_host_t	host = { MC_Trace, MC_PointContents };
+	movecode_t					*m;
+
+	if (!Movecode_Check (data, length, why, whysize))
+		return NULL;
+	m = Z_Malloc (sizeof(*m));
+	m->rt = Mcrt_Load (data, length, &host, m, why, whysize);
+	if (!m->rt || !MC_Start (m, why, whysize))
+	{
+		Movecode_Close (m);
+		return NULL;
+	}
+	return m;
 }
 
+/*
+=================
+Movecode_Close
+=================
+*/
 void Movecode_Close (movecode_t *m)
 {
+	if (!m)
+		return;
+	Mcrt_Unload (m->rt);
+	if (m->image)
+		Z_Free (m->image);
+	Z_Free (m);
 }
 
+/*
+==============================================================================
+
+ONE STEP
+
+==============================================================================
+*/
+
+static void MC_In (kpm_in_t *in, const pmove_t *pm, qboolean snap_nearest)
+{
+	int		i;
+
+	memset (in, 0, sizeof(*in));
+	in->s.pm_type = pm->s.pm_type;
+	for (i = 0 ; i < 3 ; i++)
+	{
+		in->s.origin[i] = pm->s.origin[i];
+		in->s.velocity[i] = pm->s.velocity[i];
+		in->s.delta_angles[i] = pm->s.delta_angles[i];
+		in->cmd.angles[i] = pm->cmd.angles[i];
+	}
+	in->s.pm_flags = pm->s.pm_flags;
+	in->s.pm_time = pm->s.pm_time;
+	in->s.gravity = pm->s.gravity;
+	in->s.runscale = pm->s.runscale;
+	in->cmd.msec = pm->cmd.msec;
+	in->cmd.buttons = pm->cmd.buttons;
+	in->cmd.forwardmove = pm->cmd.forwardmove;
+	in->cmd.sidemove = pm->cmd.sidemove;
+	in->cmd.upmove = pm->cmd.upmove;
+	in->cmd.impulse = pm->cmd.impulse;
+	in->cmd.lightlevel = pm->cmd.lightlevel;
+	in->snapinitial = pm->snapinitial != 0;
+	in->snap_nearest = snap_nearest != 0;
+}
+
+static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, char *why, int whysize)
+{
+	if (token >= 1 && token <= m->numtokens)
+		return true;
+	snprintf (why, whysize, "%s wrote %s %d: the step's traces gave %d tokens", KPM_EXPORT_MOVE, name, token, m->numtokens);
+	return false;
+}
+
+// every value of the step's output in its range, every float finite, every token one the step's traces gave
+static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, char *why, int whysize)
+{
+	int32_t	v;
+	float	f;
+	int		i, j;
+
+	for (i = 0 ; i < (int)(sizeof(movecode_ints) / sizeof(movecode_ints[0])) ; i++)
+		for (j = 0 ; j < movecode_ints[i].count ; j++)
+		{
+			memcpy (&v, (const byte *)out + movecode_ints[i].offset + j * sizeof(v), sizeof(v));
+			if (v < movecode_ints[i].min || v > movecode_ints[i].max)
+			{
+				snprintf (why, whysize, "%s wrote %s %d (%d to %d)", KPM_EXPORT_MOVE, movecode_ints[i].name, v,
+					movecode_ints[i].min, movecode_ints[i].max);
+				return false;
+			}
+		}
+	for (i = 0 ; i < (int)(sizeof(movecode_floats) / sizeof(movecode_floats[0])) ; i++)
+		for (j = 0 ; j < movecode_floats[i].count ; j++)
+		{
+			memcpy (&f, (const byte *)out + movecode_floats[i].offset + j * sizeof(f), sizeof(f));
+			if (!isfinite (f))
+			{
+				snprintf (why, whysize, "%s wrote %s that is not a finite number", KPM_EXPORT_MOVE, movecode_floats[i].name);
+				return false;
+			}
+		}
+	for (i = 0 ; i < out->numtouch ; i++)
+		if (!MC_Token (m, "a touched entity", out->touch[i], why, whysize))
+			return false;
+	return !out->groundentity || MC_Token (m, "groundentity", out->groundentity, why, whysize);
+}
+
+// the checked output into pm and step
+static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmstep_t *step)
+{
+	int		i;
+
+	pm->s.pm_type = (pmtype_t)out->s.pm_type;
+	for (i = 0 ; i < 3 ; i++)
+	{
+		pm->s.origin[i] = (short)out->s.origin[i];
+		pm->s.velocity[i] = (short)out->s.velocity[i];
+		pm->s.delta_angles[i] = (short)out->s.delta_angles[i];
+	}
+	pm->s.pm_flags = (byte)out->s.pm_flags;
+	pm->s.pm_time = (byte)out->s.pm_time;
+	pm->s.gravity = (short)out->s.gravity;
+	pm->s.runscale = (byte)out->s.runscale;
+	pm->numtouch = out->numtouch;
+	for (i = 0 ; i < out->numtouch ; i++)
+		pm->touchents[i] = m->tokens[out->touch[i] - 1];
+	VectorCopy (out->viewangles, pm->viewangles);
+	pm->viewheight = out->viewheight;
+	VectorCopy (out->mins, pm->mins);
+	VectorCopy (out->maxs, pm->maxs);
+	pm->groundentity = out->groundentity ? m->tokens[out->groundentity - 1] : NULL;
+	pm->watertype = out->watertype;
+	pm->waterlevel = out->waterlevel;
+	pm->footsteptype = out->footsteptype;
+	pm->wall_collision = out->wall_collision;
+	VectorCopy (out->vehicle_vec, step->vehicle_vec);
+}
+
+// the memory and the stack pointer as the module was instantiated; a step left by longjmp first gets a new instance
+static byte *MC_Restore (movecode_t *m, char *why, int whysize)
+{
+	byte		*memory;
+	uint32_t	size;
+
+	if (m->running)
+	{
+		if (!Mcrt_Reset (m->rt, why, whysize))
+			return NULL;
+		m->running = false;
+	}
+	memory = Mcrt_Memory (m->rt, &size);
+	if (!memory || size != m->memsize)
+	{
+		snprintf (why, whysize, "the module's memory is not the size it had");
+		return NULL;
+	}
+	memcpy (memory, m->image, m->memsize);
+	if (m->hasstack)
+		Mcrt_SetGlobal (m->rt, KPM_EXPORT_STACK_POINTER, m->stack);
+	return memory;
+}
+
+/*
+=================
+Movecode_Run
+=================
+*/
 qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, int whysize)
 {
-	snprintf (why, whysize, "movement modules are not built");
-	return false;
+	byte		*memory = MC_Restore (m, why, whysize);
+	kpm_in_t	in;
+	kpm_out_t	out;
+	qboolean	called;
+
+	if (!memory)
+		return false;
+	MC_In (&in, pm, step->snap_nearest);
+	memcpy (memory + m->io, &in, sizeof(in));
+
+	m->pm = pm;
+	m->numtokens = 0;
+	m->hostwhy[0] = 0;
+	m->running = true;
+	called = Mcrt_Call (m->rt, m->move, NULL, why, whysize);
+	m->running = false;
+	m->pm = NULL;
+	if (!called)
+	{
+		if (m->hostwhy[0])
+			snprintf (why, whysize, "%s", m->hostwhy);
+		return false;
+	}
+
+	memcpy (&out, memory + m->io + offsetof (kpm_io_t, out), sizeof(out));
+	if (!MC_CheckOut (m, &out, why, whysize))
+		return false;
+	MC_Out (m, &out, pm, step);
+	return true;
 }

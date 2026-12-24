@@ -14,10 +14,386 @@ See the GNU General Public License for more details.
 */
 // unit tests of the movement modules' check and bridge (qcommon/movecode.c, movecode_check.c) and their runtime seam
 // (qcommon/movecode_wamr.c)
+//
+// The modules are small WebAssembly files written here byte by byte, built from the section macros below. Every section
+// and function body gets its size from the compiler (two-byte LEB128 sizes, which WebAssembly allows). The modules that run
+// keep their kpm_io_t at 1024 (IO_*). The world is a floor at z 0 and a box entity standing on it from x 100 to 200,
+// 32 units high.
+//
+// Partitions (function, partition, case):
+//
+//   Movecode_Check   valid modules, with and without imports, a custom section, an own table    check_valid
+//                    header, section sizes and ids, imports, start, table, memory, globals,       check_refusals
+//                    exports: each refused with its reason
+//                    over KPM_MAX_FILE                                                            check_too_big
+//   Movecode_Open    a refused file: the check's reason; nothing kept                             open_refused
+//                    the runtime refuses the code                                                 open_runtime_refuses
+//                    kp_io_offset's records inside the memory, and one byte past it               open_io_range
+//   Movecode_Run     a copy of the state                                                          run_copy
+//                    a trace and point contents: the floor (world) and the box entity            run_trace
+//                    an output out of range, not finite, or with a token not given               run_bad_output
+//                    a record pair outside the memory or of the wrong length                      run_bad_pair
+//                    the token limit                                                              run_tokens
+//                    memory and stack pointer restored before every step                          run_restores
+//                    unbounded recursion traps; the next step works                               run_recursion
+//                    a world callback left by longjmp; the next step works                        run_abandoned
+#include <setjmp.h>
+
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_fs.h"
 #include "../../qcommon/movecode.h"
+#include "../../qcommon/kpmovecode.h"
+
+// ---- the modules ----
+
+// a size as a two-byte LEB128, and a list of bytes preceded by its size
+#define LEB2(n)				(byte)(((n) & 0x7F) | 0x80), (byte)((n) >> 7)
+#define SIZED(...)			LEB2 (sizeof ((const byte[]){ __VA_ARGS__ })), __VA_ARGS__
+#define SECTION(id, ...)	id, SIZED (__VA_ARGS__)
+#define BODY(...)			SIZED (__VA_ARGS__)
+
+#define HEADER				0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00
+#define I32					0x7F
+#define F32					0x7D
+
+#define NAME_ENV			0x03, 'e', 'n', 'v'
+#define NAME_TRACE			0x08, 'k', 'p', '_', 't', 'r', 'a', 'c', 'e'
+#define NAME_POINTCONTENTS	0x10, 'k', 'p', '_', 'p', 'o', 'i', 'n', 't', 'c', 'o', 'n', 't', 'e', 'n', 't', 's'
+#define NAME_MEMORY			0x06, 'm', 'e', 'm', 'o', 'r', 'y'
+#define NAME_IO				0x0C, 'k', 'p', '_', 'i', 'o', '_', 'o', 'f', 'f', 's', 'e', 't'
+#define NAME_MOVE			0x07, 'k', 'p', '_', 'm', 'o', 'v', 'e'
+#define NAME_SP				0x0F, '_', '_', 's', 't', 'a', 'c', 'k', '_', 'p', 'o', 'i', 'n', 't', 'e', 'r'
+
+// the records' places (unsigned LEB128 offsets): kpm_io_t at 1024, io.out at 1128
+#define IO_IN_S				0x80, 0x08		// 1024: io.in.s
+#define IO_IN_ORIGIN0		0x84, 0x08		// 1028: io.in.s.origin[0]
+#define IO_IN_BUTTONS		0xBC, 0x08		// 1084: io.in.cmd.buttons
+#define IO_IN_ANGLES0		0xC0, 0x08		// 1088: io.in.cmd.angles[0]
+#define IO_IN_ANGLES1		0xC4, 0x08		// 1092: io.in.cmd.angles[1]
+#define IO_IN_FORWARD		0xCC, 0x08		// 1100: io.in.cmd.forwardmove
+#define IO_IN_UPMOVE		0xD4, 0x08		// 1108: io.in.cmd.upmove
+#define IO_OUT				0xE8, 0x08		// 1128: io.out (io.out.s)
+#define IO_OUT_ORIGIN0		0xEC, 0x08		// 1132: io.out.s.origin[0]
+#define IO_OUT_PM_TIME		0x88, 0x09		// 1160: io.out.s.pm_time
+#define IO_OUT_VIEWHEIGHT	0xB0, 0x0A		// 1328: io.out.viewheight
+#define IO_OUT_GROUND		0xCC, 0x0A		// 1356: io.out.groundentity
+#define IO_OUT_WATERTYPE	0xD0, 0x0A		// 1360: io.out.watertype
+
+// instructions
+#define CONST0				0x41, 0x00					// i32.const 0
+#define LOAD(...)			0x28, 0x02, __VA_ARGS__		// i32.load (aligned to 4) at the address on the stack + offset
+#define STORE(...)			0x36, 0x02, __VA_ARGS__		// i32.store
+#define F32_0				0x43, 0x00, 0x00, 0x00, 0x00
+#define F32_64				0x43, 0x00, 0x00, 0x80, 0x42
+#define F32_MINUS64			0x43, 0x00, 0x00, 0x80, 0xC2
+#define F32_16				0x43, 0x00, 0x00, 0x80, 0x41
+#define F32_MINUS16			0x43, 0x00, 0x00, 0x80, 0xC1
+#define F32_32				0x43, 0x00, 0x00, 0x00, 0x42
+#define F32_MINUS24			0x43, 0x00, 0x00, 0xC0, 0xC1
+#define F32_MINUS8			0x43, 0x00, 0x00, 0x00, 0xC1
+
+// io.out.s = io.in.s, local 0 the byte index
+#define COPY_STATE \
+	0x03, 0x40,										/* loop */ \
+		0x20, 0x00, 0x20, 0x00, LOAD (IO_IN_S), STORE (IO_OUT),	/* out.s[i] = in.s[i] */ \
+		0x20, 0x00, 0x41, 0x04, 0x6A, 0x22, 0x00,	/* i += 4 */ \
+		0x41, 0x38, 0x47, 0x0D, 0x00,				/* again while i != 56 */ \
+	0x0B
+// (io.in.cmd.angles[0] << 16) | (io.in.cmd.angles[1] & 0xFFFF): a 32-bit value from the command
+#define ANGLES_WORD \
+	CONST0, LOAD (IO_IN_ANGLES0), 0x41, 0x10, 0x74, \
+	CONST0, LOAD (IO_IN_ANGLES1), 0x41, 0xFF, 0xFF, 0x03, 0x71, 0x72
+
+// the minimal module's sections: types 0 () -> () and 1 () -> i32; functions 0 kp_io_offset, 1 kp_move; one page of memory
+#define TYPES_MIN			SECTION (1, 0x02, 0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32)
+#define FUNCTIONS_MIN		SECTION (3, 0x02, 0x01, 0x00)
+#define MEMORY_ONE			SECTION (5, 0x01, 0x01, 0x01, 0x01)
+#define EXPORTS_MIN			SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01)
+#define BODY_IO				BODY (0x00, 0x41, 0x80, 0x08, 0x0B)			// return 1024
+#define BODY_COPY			BODY (0x01, 0x01, I32, COPY_STATE, 0x0B)
+#define CODE_MIN			SECTION (10, 0x02, BODY_IO, BODY_COPY)
+
+// the full modules' sections: types 2 and 3 are the host calls', imported as functions 0 and 1; functions 2 kp_io_offset
+// and 3 kp_move; global 0, __stack_pointer, starts at 65536
+#define TYPES_ALL			SECTION (1, 0x04, 0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32, \
+	0x60, 0x0E, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, I32, I32, 0x00, \
+	0x60, 0x03, F32, F32, F32, 0x01, I32)
+#define IMPORTS_BOTH		SECTION (2, 0x02, NAME_ENV, NAME_TRACE, 0x00, 0x02, NAME_ENV, NAME_POINTCONTENTS, 0x00, 0x03)
+#define FUNCTIONS_FULL		SECTION (3, 0x02, 0x01, 0x00)
+#define GLOBAL_SP			SECTION (6, 0x01, I32, 0x01, 0x41, 0x80, 0x80, 0x04, 0x0B)
+#define EXPORTS_FULL		SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x02, NAME_MOVE, 0x00, 0x03, \
+	NAME_SP, 0x03, 0x00)
+#define MODULE_FULL(...) \
+	HEADER, TYPES_ALL, IMPORTS_BOTH, FUNCTIONS_FULL, MEMORY_ONE, GLOBAL_SP, EXPORTS_FULL, \
+	SECTION (10, 0x02, BODY_IO, BODY (__VA_ARGS__))
+
+// kp_move copies io.in.s to io.out.s, and leaves the rest of io.out 0
+static const byte mod_copy[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN, CODE_MIN };
+
+// kp_move copies the state, then traces a box (mins -16 -16 -24, maxs 16 16 32) from (origin[0], 0, 64) down to
+// (origin[0], 0, -64), 1 + cmd.upmove times (at least once), into the record at ANGLES_WORD with the length cmd.forwardmove;
+// then groundentity = the last trace's ent, viewheight = its fraction, watertype = the point contents at (0, 0, -8)
+static const byte mod_trace[] = { MODULE_FULL (
+	0x01, 0x02, I32,								// locals 0 (a counter) and 1 (the record's offset)
+	COPY_STATE,
+	ANGLES_WORD, 0x21, 0x01,						// local 1 = the record's offset
+	CONST0, 0x21, 0x00,								// local 0 = 0
+	0x03, 0x40,										// loop
+		CONST0, LOAD (IO_IN_ORIGIN0), 0xB2, F32_0, F32_64,			// start
+		F32_MINUS16, F32_MINUS16, F32_MINUS24, F32_16, F32_16, F32_32,	// mins, maxs
+		CONST0, LOAD (IO_IN_ORIGIN0), 0xB2, F32_0, F32_MINUS64,		// end
+		0x20, 0x01, CONST0, LOAD (IO_IN_FORWARD),	// offset, length
+		0x10, 0x00,									// call kp_trace
+		0x20, 0x00, 0x41, 0x01, 0x6A, 0x22, 0x00,	// local 0 += 1
+		CONST0, LOAD (IO_IN_UPMOVE), 0x48, 0x0D, 0x00,	// again while local 0 < cmd.upmove
+	0x0B,
+	CONST0, 0x20, 0x01, LOAD (0x38), STORE (IO_OUT_GROUND),			// groundentity = trace.ent
+	CONST0, 0x20, 0x01, LOAD (0x08), STORE (IO_OUT_VIEWHEIGHT),		// viewheight = trace.fraction
+	CONST0, F32_0, F32_0, F32_MINUS8, 0x10, 0x01, STORE (IO_OUT_WATERTYPE),	// watertype = kp_pointcontents
+	0x0B) };
+
+// kp_move copies the state, then writes ANGLES_WORD at io.out + cmd.forwardmove
+static const byte mod_poke[] = { MODULE_FULL (
+	0x01, 0x01, I32,
+	COPY_STATE,
+	CONST0, LOAD (IO_IN_FORWARD), ANGLES_WORD, STORE (IO_OUT),
+	0x0B) };
+
+// kp_move adds 1 to the word at 0 and 16 bytes to the stack pointer's depth: s.pm_time = the word,
+// s.origin[0] = the stack pointer / 16
+static const byte mod_count[] = { MODULE_FULL (
+	0x00,
+	CONST0, CONST0, LOAD (0x00), 0x41, 0x01, 0x6A, STORE (0x00),	// word += 1
+	0x23, 0x00, 0x41, 0x10, 0x6B, 0x24, 0x00,						// __stack_pointer -= 16
+	CONST0, CONST0, LOAD (0x00), STORE (IO_OUT_PM_TIME),
+	CONST0, 0x23, 0x00, 0x41, 0x04, 0x75, STORE (IO_OUT_ORIGIN0),
+	0x0B) };
+
+// kp_move calls itself while cmd.buttons is not 0
+static const byte mod_recurse[] = { MODULE_FULL (
+	0x00,
+	CONST0, LOAD (IO_IN_BUTTONS), 0x04, 0x40, 0x10, 0x03, 0x0B,
+	0x0B) };
+
+// the minimal module with a custom section between two others and its own table of 3 entries
+static const byte mod_custom_table[] = {
+	HEADER, TYPES_MIN,
+	SECTION (0, 0x04, 'n', 'o', 't', 'e', 0xFF, 0x00),			// custom "note"
+	FUNCTIONS_MIN,
+	SECTION (4, 0x01, 0x70, 0x01, 0x03, 0x03),					// table: funcref, 3 to 3
+	MEMORY_ONE, EXPORTS_MIN, CODE_MIN };
+
+// the minimal module, kp_move leaving an i32 on the stack: the runtime's validation refuses it
+static const byte mod_bad_code[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
+	SECTION (10, 0x02, BODY_IO, BODY (0x00, CONST0, 0x0B)) };
+
+// the minimal module with kp_io_offset giving 65172 (the records end at the memory's end) and 65173
+static const byte mod_io_last[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
+	SECTION (10, 0x02, BODY (0x00, 0x41, 0x94, 0xFD, 0x03, 0x0B), BODY_COPY) };
+static const byte mod_io_past[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
+	SECTION (10, 0x02, BODY (0x00, 0x41, 0x95, 0xFD, 0x03, 0x0B), BODY_COPY) };
+
+// ---- the refused modules ----
+
+static const byte ref_version[] = { 0x00, 'a', 's', 'm', 0x02, 0x00, 0x00, 0x00 };
+static const byte ref_past_end[] = { HEADER, 0x01, LEB2 (100), 0x00 };
+static const byte ref_long_size[] = { HEADER, 0x01, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00 };	// a size of six bytes
+static const byte ref_section12[] = { HEADER, TYPES_MIN, 0x0C, 0x01, 0x00 };
+static const byte ref_order[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, EXPORTS_MIN, MEMORY_ONE, CODE_MIN };
+static const byte ref_start[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN, SECTION (8, 0x01), CODE_MIN };
+// imports: env.foo; mod.kp_trace; a long name with a control byte; kp_trace as () -> (); kp_pointcontents twice;
+// a table and a memory
+static const byte ref_import_foo[] = {
+	HEADER, TYPES_MIN, SECTION (2, 0x01, NAME_ENV, 0x03, 'f', 'o', 'o', 0x00, 0x00) };
+static const byte ref_import_module[] = {
+	HEADER, TYPES_ALL, SECTION (2, 0x01, 0x03, 'm', 'o', 'd', NAME_TRACE, 0x00, 0x02) };
+static const byte ref_import_long[] = {
+	HEADER, TYPES_MIN, SECTION (2, 0x01, NAME_ENV,
+	0x28, 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 0x01, 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b',
+	'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 0x00, 0x00) };
+static const byte ref_import_type[] = { HEADER, TYPES_ALL, SECTION (2, 0x01, NAME_ENV, NAME_TRACE, 0x00, 0x00) };
+static const byte ref_import_twice[] = {
+	HEADER, TYPES_ALL, SECTION (2, 0x02, NAME_ENV, NAME_POINTCONTENTS, 0x00, 0x03, NAME_ENV, NAME_POINTCONTENTS, 0x00, 0x03) };
+static const byte ref_import_table[] = {
+	HEADER, TYPES_MIN, SECTION (2, 0x01, NAME_ENV, 0x05, 't', 'a', 'b', 'l', 'e', 0x01, 0x70, 0x00, 0x01) };
+static const byte ref_import_memory[] = {
+	HEADER, TYPES_MIN, SECTION (2, 0x01, NAME_ENV, NAME_MEMORY, 0x02, 0x01, 0x01, 0x01) };
+// a table of 65537 entries
+static const byte ref_table[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (4, 0x01, 0x70, 0x00, 0x81, 0x80, 0x04), MEMORY_ONE, EXPORTS_MIN, CODE_MIN };
+// memory: none; two; no maximum; minimum 1 and maximum 2; 5 pages
+static const byte ref_no_memory[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, EXPORTS_MIN, CODE_MIN };
+static const byte ref_two_memories[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x02, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01), EXPORTS_MIN, CODE_MIN };
+static const byte ref_no_maximum[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x01, 0x00, 0x01), EXPORTS_MIN, CODE_MIN };
+static const byte ref_min_max[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x01, 0x01, 0x01, 0x02), EXPORTS_MIN, CODE_MIN };
+static const byte ref_pages[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x01, 0x01, 0x05, 0x05), EXPORTS_MIN, CODE_MIN };
+// globals: a mutable one not exported; two mutable ones; a mutable i64 exported as __stack_pointer
+static const byte ref_global_hidden[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (6, 0x01, I32, 0x01, CONST0, 0x0B), EXPORTS_MIN, CODE_MIN };
+static const byte ref_global_two[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (6, 0x02, I32, 0x01, CONST0, 0x0B, I32, 0x01, CONST0, 0x0B),
+	EXPORTS_MIN, CODE_MIN };
+static const byte ref_global_i64[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (6, 0x01, 0x7E, 0x01, 0x42, 0x00, 0x0B),
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_SP, 0x03, 0x00), CODE_MIN };
+// exports: no kp_move; kp_move as () -> i32; no memory
+static const byte ref_no_move[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (7, 0x02, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00), CODE_MIN };
+static const byte ref_move_type[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
+	SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x00), CODE_MIN };
+static const byte ref_no_memory_export[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (7, 0x02, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01), CODE_MIN };
+
+#define REFUSAL(module, why)	{ #module, module, sizeof(module), why }
+
+static const struct
+{
+	const char	*name;
+	const byte	*data;
+	int			length;
+	const char	*why;
+} refusals[] = {
+	REFUSAL (ref_version, "not a WebAssembly 1.0 module"),
+	REFUSAL (ref_past_end, "a section runs past the end of the file"),
+	REFUSAL (ref_long_size, "a section runs past the end of the file"),
+	REFUSAL (ref_section12, "section 12 is not a WebAssembly 1.0 section"),
+	REFUSAL (ref_order, "section 5 is out of order or repeated"),
+	REFUSAL (ref_start, "a start function (no code may run when the module loads)"),
+	REFUSAL (ref_import_foo, "import env.foo is not a movement host call"),
+	REFUSAL (ref_import_module, "import mod.kp_trace is not a movement host call"),
+	REFUSAL (ref_import_long, "import env.aaaaaaaaaa?bbbbbbbbbbbbbbbbbbbbb is not a movement host call"),
+	REFUSAL (ref_import_type, "import kp_trace has the wrong type"),
+	REFUSAL (ref_import_twice, "import kp_pointcontents twice"),
+	REFUSAL (ref_import_table, "import env.table is not a function"),
+	REFUSAL (ref_import_memory, "import env.memory is not a function"),
+	REFUSAL (ref_table, "a table of 65537 entries, over the limit of 65536"),
+	REFUSAL (ref_no_memory, "no memory"),
+	REFUSAL (ref_two_memories, "2 memories: a module has exactly one"),
+	REFUSAL (ref_no_maximum, "the memory has no maximum (its minimum must equal its maximum)"),
+	REFUSAL (ref_min_max, "the memory's minimum of 1 pages is not its maximum of 2"),
+	REFUSAL (ref_pages, "a memory of 5 pages (1 to 4)"),
+	REFUSAL (ref_global_hidden, "global 0 is mutable: only an exported i32 __stack_pointer may be"),
+	REFUSAL (ref_global_two, "globals 0 and 1 are mutable: only __stack_pointer may be"),
+	REFUSAL (ref_global_i64, "global 0 is mutable: only an exported i32 __stack_pointer may be"),
+	REFUSAL (ref_no_move, "no export kp_move () -> ()"),
+	REFUSAL (ref_move_type, "export kp_move is not a function () -> ()"),
+	REFUSAL (ref_no_memory_export, "no export memory"),
+};
+
+// ---- the world ----
+
+static byte			world_entities[2];
+#define WORLD		((struct edict_s *)&world_entities[0])
+#define BOX			((struct edict_s *)&world_entities[1])
+static csurface_t	world_surface = { "floor", 0, 0 };
+static int			world_traces;		// the traces asked for
+static qboolean		world_escape;		// the next trace leaves by longjmp to world_jump
+static jmp_buf		world_jump;
+
+// the floor at z 0, the box's top at z 32 for x 100 to 200; only a box moving down hits either
+static trace_t World_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	float	top = start[0] >= 100 && start[0] <= 200 ? 32 : 0;
+	float	bottom = start[2] + mins[2], travel = start[2] - end[2];
+	trace_t	tr;
+
+	world_traces++;
+	if (world_escape)
+	{
+		world_escape = false;
+		longjmp (world_jump, 1);
+	}
+	memset (&tr, 0, sizeof(tr));
+	tr.fraction = 1;
+	VectorCopy (end, tr.endpos);
+	tr.surface = &world_surface;
+	if (travel > 0 && bottom >= top && end[2] + mins[2] < top)
+	{
+		tr.fraction = (bottom - top) / travel;
+		tr.endpos[2] = top - mins[2];
+		tr.plane.normal[2] = 1;
+		tr.plane.dist = top;
+		tr.contents = CONTENTS_SOLID;
+		tr.ent = top ? BOX : WORLD;
+	}
+	return tr;
+}
+
+static int World_PointContents (vec3_t point)
+{
+	return point[2] < 0 ? CONTENTS_SOLID : 0;
+}
+
+// ---- helpers ----
+
+static void Test_Pmove (pmove_t *pm)
+{
+	memset (pm, 0, sizeof(*pm));
+	pm->s.pm_type = PM_NORMAL;
+	pm->s.origin[0] = 16;
+	pm->s.origin[1] = -8;
+	pm->s.origin[2] = 200;
+	pm->s.velocity[0] = 300;
+	pm->s.pm_flags = PMF_ON_GROUND;
+	pm->s.gravity = 800;
+	pm->s.delta_angles[1] = -1000;
+	pm->s.runscale = 100;
+	pm->cmd.msec = 16;
+	pm->trace = World_Trace;
+	pm->pointcontents = World_PointContents;
+	world_traces = 0;
+	world_escape = false;
+}
+
+static movecode_t *Test_Open (const byte *data, int length)
+{
+	char		why[256] = "";
+	movecode_t	*m = Movecode_Open (data, length, why, sizeof(why));
+
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	return m;
+}
+
+#define OPEN(module)	Test_Open (module, sizeof(module))
+
+// a step that must be refused with why: pm and step left as they were
+static void Test_Refused (movecode_t *m, pmove_t *pm, const char *expect)
+{
+	pmstep_t	step, stepbefore;
+	pmove_t		before = *pm;
+	char		why[256] = "";
+
+	memset (&step, 0x55, sizeof(step));
+	stepbefore = step;
+	TEST_CHECK (!Movecode_Run (m, pm, &step, why, sizeof(why)));
+	TEST_CHECK_ (strstr (why, expect) != NULL, "reason \"%s\" has \"%s\"", why, expect);
+	TEST_CHECK (!memcmp (pm, &before, sizeof(before)));
+	TEST_CHECK (!memcmp (&step, &stepbefore, sizeof(step)));
+}
+
+static qboolean Test_Run (movecode_t *m, pmove_t *pm)
+{
+	pmstep_t	step;
+	char		why[256] = "";
+	qboolean	ran;
+
+	memset (&step, 0, sizeof(step));
+	ran = Movecode_Run (m, pm, &step, why, sizeof(why));
+	TEST_CHECK_ (ran, "run: %s", why);
+	return ran;
+}
+
+// ---- the tests ----
 
 // a module's stored file is named by the hex of its hash's first bytes
 static void test_store_path (void)
@@ -33,7 +409,328 @@ static void test_store_path (void)
 	TEST_MSG ("%s", path);
 }
 
+static void test_check_valid (void)
+{
+	static const struct { const char *name; const byte *data; int length; } valid[] = {
+		{ "copy", mod_copy, sizeof(mod_copy) },
+		{ "trace", mod_trace, sizeof(mod_trace) },
+		{ "poke", mod_poke, sizeof(mod_poke) },
+		{ "count", mod_count, sizeof(mod_count) },
+		{ "recurse", mod_recurse, sizeof(mod_recurse) },
+		{ "custom and table", mod_custom_table, sizeof(mod_custom_table) },
+	};
+	char	why[256];
+	int		i;
+
+	for (i = 0; i < (int)(sizeof(valid) / sizeof(valid[0])); i++)
+	{
+		why[0] = 0;
+		TEST_CHECK_ (Movecode_Check (valid[i].data, valid[i].length, why, sizeof(why)), "%s: %s", valid[i].name, why);
+	}
+}
+
+static void test_check_refusals (void)
+{
+	char	why[256];
+	int		i;
+
+	for (i = 0; i < (int)(sizeof(refusals) / sizeof(refusals[0])); i++)
+	{
+		why[0] = 0;
+		TEST_CHECK_ (!Movecode_Check (refusals[i].data, refusals[i].length, why, sizeof(why)), "%s refused", refusals[i].name);
+		TEST_CHECK_ (!strcmp (why, refusals[i].why), "%s: \"%s\"", refusals[i].name, why);
+	}
+	TEST_CHECK (!Movecode_Check (NULL, 0, why, sizeof(why)));
+	TEST_CHECK (!strcmp (why, "not a WebAssembly 1.0 module"));
+	// a reason is cut to the buffer and terminated
+	TEST_CHECK (!Movecode_Check (ref_import_foo, sizeof(ref_import_foo), why, 7));
+	TEST_CHECK (!strcmp (why, "import"));
+}
+
+static void test_check_too_big (void)
+{
+	byte	*data = calloc (1, KPM_MAX_FILE + 1);
+	char	why[256] = "";
+
+	TEST_ASSERT (data != NULL);
+	memcpy (data, mod_copy, sizeof(mod_copy));
+	TEST_CHECK (!Movecode_Check (data, KPM_MAX_FILE + 1, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "1048577 bytes, over the limit of 1048576"), "%s", why);
+	free (data);
+}
+
+static void test_open_refused (void)
+{
+	int		blocks = fake_zone_blocks;
+	char	why[256] = "";
+
+	TEST_CHECK (!Movecode_Open (ref_import_foo, sizeof(ref_import_foo), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "import env.foo is not a movement host call"), "%s", why);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+static void test_open_runtime_refuses (void)
+{
+	int		blocks = fake_zone_blocks;
+	char	why[256] = "";
+
+	TEST_CHECK (Movecode_Check (mod_bad_code, sizeof(mod_bad_code), why, sizeof(why)));
+	TEST_CHECK (!Movecode_Open (mod_bad_code, sizeof(mod_bad_code), why, sizeof(why)));
+	TEST_CHECK_ (strstr (why, "type mismatch") != NULL, "%s", why);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+static void test_open_io_range (void)
+{
+	int			blocks = fake_zone_blocks;
+	char		why[256] = "";
+	movecode_t	*m = OPEN (mod_io_last);
+
+	Movecode_Close (m);
+	TEST_CHECK (!Movecode_Open (mod_io_past, sizeof(mod_io_past), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "kp_io_offset gave 65173: the 364 bytes of the records do not fit in the memory of 65536"),
+		"%s", why);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+static void test_run_copy (void)
+{
+	int			blocks = fake_zone_blocks;
+	movecode_t	*m = OPEN (mod_copy);
+	pmove_t		pm, before;
+
+	Test_Pmove (&pm);
+	pm.numtouch = 5;
+	pm.groundentity = BOX;
+	pm.viewheight = 22;
+	before = pm;
+	if (Test_Run (m, &pm))
+	{
+		TEST_CHECK (!memcmp (&pm.s, &before.s, sizeof(pm.s)));
+		TEST_CHECK (pm.numtouch == 0 && pm.groundentity == NULL && pm.viewheight == 0);
+		TEST_CHECK (world_traces == 0);
+	}
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the trace module on the floor and on the box: the ground entity is the trace's entity, through its token
+static void test_run_trace (void)
+{
+	movecode_t	*m = OPEN (mod_trace);
+	pmove_t		pm;
+
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = 2048;				// the record at 2048
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	if (Test_Run (m, &pm))
+	{
+		TEST_CHECK (pm.groundentity == WORLD);
+		TEST_CHECK_ (pm.viewheight == 0.3125f, "fraction %g", pm.viewheight);	// (64 - 24) / 128
+		TEST_CHECK (pm.watertype == CONTENTS_SOLID);
+		TEST_CHECK (pm.s.origin[0] == 16 && pm.s.origin[2] == 200 && world_traces == 1);
+	}
+	Test_Pmove (&pm);
+	pm.s.origin[0] = 150;
+	pm.cmd.angles[1] = 2048;
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	if (Test_Run (m, &pm))
+	{
+		TEST_CHECK (pm.groundentity == BOX);
+		TEST_CHECK_ (pm.viewheight == 0.0625f, "fraction %g", pm.viewheight);	// (40 - 32) / 128
+	}
+	Movecode_Close (m);
+}
+
+// each refused output: written at io.out + forwardmove as (angles[0] << 16) | angles[1]
+static void test_run_bad_output (void)
+{
+	static const struct { int offset; int high, low; const char *why; } cases[] = {
+		{ 200, 0x7FC0, 0, "kp_move wrote viewheight that is not a finite number" },		// NaN
+		{ 188, 0x7F80, 0, "kp_move wrote viewangles that is not a finite number" },		// infinity
+		{ 248 + 8, 0xFF80, 0, "kp_move wrote vehicle_vec that is not a finite number" },	// -infinity
+		{ 4, 0, 40000, "kp_move wrote s.origin 40000 (-32768 to 32767)" },
+		{ 40, -1, -32769, "kp_move wrote s.delta_angles -32769 (-32768 to 32767)" },
+		{ 0, 0, 10, "kp_move wrote s.pm_type 10 (0 to 9)" },
+		{ 28, 0, 256, "kp_move wrote s.pm_flags 256 (0 to 255)" },
+		{ 56, 0, 33, "kp_move wrote numtouch 33 (0 to 32)" },
+		{ 56, 0, 1, "kp_move wrote a touched entity 0: the step's traces gave 0 tokens" },
+		{ 228, 0, 1, "kp_move wrote groundentity 1: the step's traces gave 0 tokens" },
+		{ 236, 0, 4, "kp_move wrote waterlevel 4 (0 to 3)" },
+	};
+	int			blocks = fake_zone_blocks;
+	movecode_t	*m = OPEN (mod_poke);
+	pmove_t		pm;
+	int			i;
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Test_Pmove (&pm);
+		pm.cmd.forwardmove = (short)cases[i].offset;
+		pm.cmd.angles[0] = (short)cases[i].high;
+		pm.cmd.angles[1] = (short)cases[i].low;
+		TEST_CASE_ ("%d", i);
+		Test_Refused (m, &pm, cases[i].why);
+	}
+	// and a value in range goes through
+	Test_Pmove (&pm);
+	pm.cmd.forwardmove = 236;
+	pm.cmd.angles[1] = 3;
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.waterlevel == 3);
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// a record pair outside the memory or of the wrong length traps before the world is asked
+static void test_run_bad_pair (void)
+{
+	static const struct { uint32_t offset; int length; } cases[] = {
+		{ 0xFFFFFFF0u, 60 },			// wraps in 32 bits
+		{ 2048, 59 },
+		{ 2048, 61 },
+		{ 65536 - 59, 60 },				// one byte past the memory
+		{ 65536, 60 },
+	};
+	movecode_t	*m = OPEN (mod_trace);
+	pmove_t		pm;
+	int			i;
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Test_Pmove (&pm);
+		pm.cmd.angles[0] = (short)(cases[i].offset >> 16);
+		pm.cmd.angles[1] = (short)(cases[i].offset & 0xFFFF);
+		pm.cmd.forwardmove = (short)cases[i].length;
+		TEST_CASE_ ("%u, %d", cases[i].offset, cases[i].length);
+		Test_Refused (m, &pm, "kp_trace: a record of ");
+		TEST_CHECK (world_traces == 0);
+	}
+	// the last record that fits
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = (short)(65536 - 60);
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.groundentity == WORLD);
+	Movecode_Close (m);
+}
+
+// KPM_MAX_TOKENS traces that hit an entity are answered; the next one traps without a trace
+static void test_run_tokens (void)
+{
+	movecode_t	*m = OPEN (mod_trace);
+	pmove_t		pm;
+
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = 2048;
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	pm.cmd.upmove = KPM_MAX_TOKENS;
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.groundentity == WORLD && world_traces == KPM_MAX_TOKENS);
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = 2048;
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	pm.cmd.upmove = KPM_MAX_TOKENS + 1;
+	Test_Refused (m, &pm, "kp_trace: the step's 4096 entity tokens are used up");
+	TEST_CHECK (world_traces == KPM_MAX_TOKENS);
+	Movecode_Close (m);
+}
+
+// every step sees the first memory image and stack pointer, whatever the step before wrote
+static void test_run_restores (void)
+{
+	movecode_t	*m = OPEN (mod_count);
+	pmove_t		pm;
+	int			i;
+
+	for (i = 0; i < 3; i++)
+	{
+		Test_Pmove (&pm);
+		if (Test_Run (m, &pm))
+		{
+			TEST_CHECK_ (pm.s.pm_time == 1, "step %d: word %d", i, pm.s.pm_time);
+			TEST_CHECK_ (pm.s.origin[0] == (65536 - 16) / 16, "step %d: stack pointer / 16 = %d", i, pm.s.origin[0]);
+		}
+	}
+	Movecode_Close (m);
+}
+
+static void test_run_recursion (void)
+{
+	movecode_t	*m = OPEN (mod_recurse);
+	pmove_t		pm;
+
+	Test_Pmove (&pm);
+	pm.cmd.buttons = 1;
+	Test_Refused (m, &pm, "stack overflow");
+	Test_Pmove (&pm);
+	Test_Run (m, &pm);
+	Movecode_Close (m);
+}
+
+// the engine's error path leaves through a world callback with longjmp, in the middle of a step: each next step runs in a
+// new instance, and gives what the first step gave
+static void test_run_abandoned (void)
+{
+	int				blocks = fake_zone_blocks;
+	movecode_t		*m = OPEN (mod_trace);
+	pmove_t			pm, reference;
+	volatile int	i;
+
+	Test_Pmove (&reference);
+	reference.cmd.angles[1] = 2048;
+	reference.cmd.forwardmove = sizeof(kpm_trace_t);
+	Test_Run (m, &reference);
+	for (i = 0; i < 1000; i++)
+	{
+		pm = reference;
+		world_escape = true;
+		if (!setjmp (world_jump))
+		{
+			pmstep_t	step;
+			char		why[256];
+
+			memset (&step, 0, sizeof(step));
+			Movecode_Run (m, &pm, &step, why, sizeof(why));
+			TEST_CHECK_ (false, "the step returned");
+			break;
+		}
+	}
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = 2048;
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	if (Test_Run (m, &pm))
+		TEST_CHECK (!memcmp (&pm, &reference, sizeof(pm)));
+
+	// and an instance left in a step closes
+	world_escape = true;
+	if (!setjmp (world_jump))
+	{
+		pmstep_t	step;
+		char		why[256];
+
+		memset (&step, 0, sizeof(step));
+		Movecode_Run (m, &pm, &step, why, sizeof(why));
+	}
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
 TEST_LIST = {
 	{ "store_path", test_store_path },
+	{ "check_valid", test_check_valid },
+	{ "check_refusals", test_check_refusals },
+	{ "check_too_big", test_check_too_big },
+	{ "open_refused", test_open_refused },
+	{ "open_runtime_refuses", test_open_runtime_refuses },
+	{ "open_io_range", test_open_io_range },
+	{ "run_copy", test_run_copy },
+	{ "run_trace", test_run_trace },
+	{ "run_bad_output", test_run_bad_output },
+	{ "run_bad_pair", test_run_bad_pair },
+	{ "run_tokens", test_run_tokens },
+	{ "run_restores", test_run_restores },
+	{ "run_recursion", test_run_recursion },
+	{ "run_abandoned", test_run_abandoned },
 	{ NULL, NULL }
 };
