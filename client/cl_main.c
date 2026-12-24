@@ -3474,6 +3474,11 @@ void CL_Frame (int msec)
 	extratime += msec;
 	extra_exact += sys_frame_exact_ms;
 
+	// a KPNP connection is polled on any pass of the main loop at the time the library asks for (an acknowledgement held
+	// for the next command, a datagram the rate held back), after the datagrams that waited are read
+	if (CL_KpnpWakeDue ())
+		CL_ReadPackets ();
+
 	// a running download is served on every pass of the main loop, before any frame limit (rate, cl_maxfps, vsync); the
 	// screen is then drawn at most every CL_DL_RENDER_MS (the progress display)
 	if (!cl_timedemo->value && CL_DownloadPump ())

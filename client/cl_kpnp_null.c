@@ -47,6 +47,11 @@ qboolean CL_KpnpActive (void)
 	return false;
 }
 
+qboolean CL_KpnpWakeDue (void)
+{
+	return false;
+}
+
 uint32_t CL_KpnpConn (void)
 {
 	return 0;

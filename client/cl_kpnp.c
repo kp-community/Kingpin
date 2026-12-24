@@ -974,6 +974,11 @@ qboolean CL_KpnpActive (void)
 	return clk.client && clk.open;
 }
 
+qboolean CL_KpnpWakeDue (void)
+{
+	return CL_KpnpActive () && Netkpnp_Now (&clk.clock).v >= kpnp_client_wake (clk.client).v;
+}
+
 uint32_t CL_KpnpConn (void)
 {
 	return CL_KpnpActive () ? clk.conn : 0;
