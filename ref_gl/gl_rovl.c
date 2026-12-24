@@ -5663,13 +5663,17 @@ static void OVL_LightLeafs (dlight_t *dlight, unsigned lightBit, mnode_t *node)
 		while (node->contents == -1)
 		{
 			planeDist = DotProduct (dlight->origin, node->plane->normal) - node->plane->dist;
-			if (!(planeDist > dlight->intensity) && !(planeDist < -dlight->intensity))
+			if (planeDist > dlight->intensity)
+				node = node->children[0];
+			else if (planeDist < -dlight->intensity)
+				node = node->children[1];
+			else
 			{
 				if (top > ovl.model->nodedepth)
 					ri.Sys_Error (ERR_DROP, "OVL_LightLeafs: the walk is deeper than the node tree of %s", ovl.model->name);
 				ovl.model->walk[top++].node = node->children[1];
+				node = node->children[0];
 			}
-			node = node->children[planeDist < -dlight->intensity];
 		}
 		leafIndex = (int)((mleaf_t *)node - ovl.model->leafs);
 		if (ovl.leafframe[leafIndex] != r_framecount)
