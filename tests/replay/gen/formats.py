@@ -203,6 +203,13 @@ def _anorms() -> tuple[Point, ...]:
 
 
 def normal_index(n: Vec) -> int:
+    """the index of the format's normal nearest n"""
+    return _nearest_normal(tuple(n))
+
+
+@cache
+def _nearest_normal(n: Point) -> int:
+    """normal_index's search, once for each normal (the generated models share a few)"""
     anorms = _anorms()
     return max(range(len(anorms)), key=lambda i: sum(a * b for a, b in zip(anorms[i], n, strict=True)))
 

@@ -1050,7 +1050,9 @@ container with one list per lump, a builder, a parser, a small valid file and th
 The builder lays the file out from the container (`Layout`: the order of the lumps, their alignment, gaps before them,
 lumps that share bytes, trailing bytes) and can write header offsets and lengths over the valid ones
 (`Bsp.build(fileofs=..., filelen=...)`), so a damaged file is a one-line change of a valid one. `bsp.minimal()` is the
-smallest map both loaders take; `bsp.parse()` reads any map file back into the container. The derived values
+smallest map both loaders take; `bsp.parse()` reads any map file back into the container. A map's lumps are read and
+written with struct formats made from their Construct records (`bsp.Codec`): the same bytes, many times faster on the
+maps of tens of thousands of records. The derived values
 (`Bsp.count()`, `face_extents()` in the renderer's float arithmetic, `face_lightmap_bytes()`) are what a case compares
 a loader's answer with. `loaders/formats/common.py` holds what the formats share: the layout engine and the engine's
 block checksum (MD4, its four words exclusive-ored).
@@ -1059,7 +1061,7 @@ block checksum (MD4, its four words exclusive-ored).
 test vectors of RFC 1320; `build(parse(file))` is the file for `bsp.minimal()`, for it laid out in other ways (lumps reversed, unaligned,
 with gaps, with trailing bytes, with two lumps sharing bytes) and for every map `replay/run.py content` writes (two
 of those are damaged so that the format cannot describe them, and must be refused). `ctest -L loader` runs the loader
-tests; there is no loader and no game data in this one.
+tests; there is no loader and no game data in this one. It needs the cases (`loader.cases`): it reads their valid maps.
 
 **The QBSP map layout** (32-bit fields, which other Quake II engines and compilers use) has the header and the 19 lumps
 of IBSP with the ident `QBSP`, and wider records in seven lumps: nodes, leafs, faces, edges, brush sides, leaf faces and
@@ -1078,15 +1080,18 @@ map, so that each writer checks the other (the overlay maps are copies of a two-
 are bytes changed after packing, which the generator has no QBSP form of); that the records of the seven lumps, in both
 layouts, have the sizes and the field widths, signs and order of `WIDENED`; that `lossless()` reports every one-byte
 change of a twin; that `narrow()` refuses each field out of range; and that the twins of the valid map cases (maps a
-loader takes) up to 16 KiB are lossless. `loaders/run.py twins DIR` writes the twin of every valid map case, of any
+loader takes) up to 16 KiB are lossless (`selftest --cases DIR` reads them from the folder `loader.cases` wrote, as the
+CTest test does; without it they are made for the run). `loaders/run.py twins DIR` writes the twin of every valid map case, of any
 size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits). The
-selftest checks the maps of `LIMIT_MAPS` in up to four worker processes (`WORKERS`; CTest gives the test `PROCESSORS
-4`), each against its builder's QBSP form, and leaves them out of the twin round trip.
+selftest checks the maps of `LIMIT_MAPS` in up to four worker processes (`WORKERS`), each against its builder's QBSP
+form, and leaves them out of the twin round trip.
 
 **`loader.qbsp_twins`** (`run.py twins-compare --dir DIR --ref-exe kploader --cm-exe kpcmodel`; labels `loader`, `unit`
-and `generated`) loads each valid map case and its QBSP twin in both loaders, the collision query cases with their
-answers, and compares the results with the file's path and name, the words IBSP and QBSP and the file checksums taken
-out: a difference is a FAIL line with the case's name. It writes its own cases into `DIR`.
+and `generated`) loads each valid map case up to 16 KiB and its QBSP twin in both loaders, the collision query cases with
+their answers, and compares the results with the file's path and name, the words IBSP and QBSP and the file checksums
+taken out: a difference is a FAIL line with the case's name. It writes its own cases into `DIR`. `twins-compare --all`
+takes the maps of any size, the counts at their limits included: that is `loader.qbsp_twins_all`, label `prerelease`
+(see "CI").
 
 **`loader.bspfacts`** (labels `loader`, `unit` and `generated`; needs the cases) runs `kpbspfacts`, a program built from
 `qcommon/bsplump.c` (the header and lump table both map loaders read), on every `.bsp` of the cases folder and prints,
@@ -1121,13 +1126,15 @@ The known differences from Kingpin 1.21 that cases mark (each is the behaviour t
 | D-13 | a sprite of no frames |
 
 `loaders/run.py` has the commands: `cases DIR` writes `DIR/game/main/<folder>/c<number>.<ext>` for each case and the
-manifest `DIR/cases.txt`, with `DIR/files.json` (each case's file); `check` reads both and makes only its group's
+manifest `DIR/cases.txt`, with `DIR/files.json` (each case's file) and `DIR/index.json` (the partition ids and the
+names of the valid map cases, which `coverage`, `bspfacts` and `selftest` read rather than make every case again); `check` reads the first two and makes only its group's
 cases; `check --cases DIR --group G --side ref|engine --exe EXE [--timeout S]` runs the program on a group and compares
 its results with the cases (each program writes its own `results-PROGRAM-GROUP.txt` in the cases folder; without `--exe`
 it compares the results of an earlier run of the side's own program, `kploader` or `kphost`), printing `FAIL`, `KNOWN` and
 `FIXED` lines; a program stopped at `--timeout` leaves the cases after the one it was on without a result, and a group
-with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
-(`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case;
+with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage [--cases DIR]` fails when a partition id the cases declare
+(`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case (with `--cases`, from
+`DIR/index.json`);
 `seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
 `rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
 harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
@@ -1380,7 +1387,7 @@ CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`
 `kploader` on a group and compares and, outside Windows, `loader.engine.<group>` runs `kphost` on it (one test of each
 kind for each `cases/<group>.py`, label `unit`; `loader.cmodel.<group>` runs `kpcmodel` on each `cm_*` group and on
 `bsp_header`, `bsp_collision` and `entities`, on every platform), `loader.bspfacts` checks the header and lump facts of
-every map case (above), and `loader.coverage` checks the declared partitions (label `selftest`). `bsp_header` has
+every map case (above), and `loader.coverage` checks the declared partitions (label `selftest`; it needs the cases too). `bsp_header` has
 the map's header and the places of its lumps, on both loaders: each loader refuses a damaged lump it reads and ignores
 one it does not (the renderer reads 12 of the 19 lumps, the collision loader 12, 6 of them the same), the checksum, and
 loading a map again. `bsp_collision` has every lump of the collision map at the boundaries of its values (the counts at
@@ -1591,16 +1598,20 @@ retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipp
 (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the
 build (the retail demos show as skipped). Every job runs `ctest -j 4` (the runner's four cores) on the suites that can
 find something there, chosen by label. Label `selftest` marks the test scripts' own tests (`loader.selftest`,
-`loader.coverage`, `host.cldiff`, `server.diff`): Python only, no engine code.
+`loader.coverage`, `host.cldiff`, `server.diff`): Python only, no engine code. Label `prerelease` marks the slow tests of
+rare regressions, which a quicker test covers on every pull request (`loader.qbsp_twins_all`: the twins of the large
+maps, beside `loader.qbsp_twins` on the small ones): the pull requests and `main` leave them out, and a version tag (a
+release) or a run started by hand (`workflow_dispatch`, to try a release candidate first) runs them in a step of their
+own, "Pre-release tests", in the jobs that run the loader tests.
 
-| Job | ctest | Why |
-|---|---|---|
-| `win32-release` | every test | the renderer tests on the shipped build, the loaders on x86 |
-| `win64` | `-LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
-| `linux-gcc` | every test | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
-| `linux-clang` | `-LE 'loader\|worst\|selftest'` | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
-| `linux-asan` | `-LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
-| `linux-tsan` | `-LE 'loader\|worst\|selftest'` | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
+| Job | ctest | Pre-release tests | Why |
+|---|---|---|---|
+| `win32-release` | `-LE prerelease` | `-L prerelease` | the renderer tests on the shipped build, the loaders on x86 |
+| `win64` | `-LE "selftest\|prerelease"` | `-L prerelease -LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
+| `linux-gcc` | `-LE prerelease` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
+| `linux-clang` | `-LE 'loader\|worst\|selftest'` | | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
+| `linux-asan` | `-LE 'selftest\|prerelease'` | `-L prerelease -LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
+| `linux-tsan` | `-LE 'loader\|worst\|selftest'` | | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
 
 The same run by hand, in a build configured with `-DKP_BUILD_TESTS=ON`, for example
 `ctest --test-dir build/linux-tsan -j 4 --output-on-failure -LE 'loader|worst|selftest'`. The tests can run side by

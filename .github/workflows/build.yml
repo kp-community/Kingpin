@@ -1,9 +1,12 @@
 name: Build
 
+# a version tag (and a run by hand, to try a release candidate first) also runs the pre-release tests: label prerelease,
+# the slow tests of rare regressions (tests/README.md, "CI")
 on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -21,16 +24,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # every test
+          # every test (the pre-release ones on a release)
           - preset: win32-release
             vcarch: x64_x86
             mesa: x86
-            tests: ''
+            tests: -LE prerelease
+            prerelease: -L prerelease
           # the same on x64; the test scripts' own tests (label selftest: Python only) run in win32-release
           - preset: win64
             vcarch: x64
             mesa: x64
-            tests: -LE selftest
+            tests: -LE "selftest|prerelease"
+            prerelease: -L prerelease -LE selftest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,6 +105,11 @@ jobs:
       - name: Renderer tests
         shell: cmd
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
+
+      - name: Pre-release tests
+        if: matrix.prerelease && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        shell: cmd
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.prerelease }}
 
       # the example downstream built in through the build entry, and the order of its modules' calls
       # (tests/downstream/README.md)
@@ -183,15 +193,17 @@ jobs:
       # (tests/README.md, "CI", says why for each job)
       matrix:
         include:
-          # every test
+          # every test (the pre-release ones on a release)
           - preset: linux-gcc
-            tests: ''
+            tests: -LE prerelease
+            prerelease: -L prerelease
           # the engine as clang optimises it, uninstrumented; the loader tests run in linux-gcc and linux-asan
           - preset: linux-clang
             tests: -LE 'loader|worst|selftest'
           # the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included
           - preset: linux-asan
-            tests: -LE selftest
+            tests: -LE 'selftest|prerelease'
+            prerelease: -L prerelease -LE selftest
           # the engine's threads run in the host's tests and the scenes; the loader tests run on one thread
           - preset: linux-tsan
             tests: -LE 'loader|worst|selftest'
@@ -245,6 +257,11 @@ jobs:
       - name: Tests
         id: tests
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
+
+      # the jobs whose selection holds loader tests
+      - name: Pre-release tests
+        if: matrix.prerelease && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.prerelease }}
 
       # the example downstream built in through the build entry, and the order of its modules' calls
       # (tests/downstream/README.md)

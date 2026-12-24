@@ -21,9 +21,9 @@ import math
 import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
-from construct import Array, Bytes, Construct, Float32l, GreedyRange, Int8ul, Int16sl, Int16ul, Int32sl, Int32ul
+from construct import Array, Bytes, Construct, Float32l, FormatField, Int8ul, Int16sl, Int16ul, Int32sl, Int32ul
 from construct_typed import DataclassMixin, DataclassStruct, csfield
 
 from loaders.formats.common import MASK32, FormatError, Layout, block_checksum, f32, place, read_layout
@@ -344,6 +344,87 @@ LUMP_ITEMS_QBSP: "tuple[Construct[Any, Any] | None, ...]" = tuple(
 RECORDS = {"IBSP": LUMP_ITEMS, "QBSP": LUMP_ITEMS_QBSP}  # a container's record set by name
 
 
+LIST_DEPTH = 2  # a record's field is at most a list of lists
+
+
+class Codec:
+    """a lump's records read and written with one struct format made from the Construct record: the same bytes and
+    values as the record's own parse() and build(), and many times faster on the maps of tens of thousands of records.
+    Each field is a number, a list of them, a list of such lists or bytes of a fixed length (any other is refused when
+    the codec is made); a list or bytes of another length is refused, as Construct refuses it"""
+
+    def __init__(self, item: "Construct[Any, Any]") -> None:
+        record: Any = item  # the attributes of the Construct classes read here are not in their stubs
+        self.cls: type | None = getattr(record, "dc_type", None)  # None: the lump is plain numbers
+        subcons = record.subcon.subcons if self.cls else [record]
+        chars = []
+        # each field: its name; count, the length of its list (0: one value); row, the length of each of its lists
+        # (0: a list of values, not of lists); the length of a bytes field
+        self.fields: list[tuple[str, int, int, int | None]] = []
+        for sub in subcons:
+            con = sub.subcon if self.cls else sub
+            counts: list[int] = []
+            while isinstance(con, Array):
+                counts.append(cast("int", con.count))  # a fixed count: the records have no other
+                con = con.subcon
+            if isinstance(con, Bytes) and not counts:
+                chars.append(f"{con.length}s")
+                self.fields.append((sub.name, 0, 0, cast("int", con.length)))
+            elif isinstance(con, FormatField) and len(counts) <= LIST_DEPTH:
+                count, row = [*counts, 0, 0][:2]
+                chars.append(con.fmtstr[1:] * max(count, 1) * max(row, 1))
+                self.fields.append((sub.name, count, row, None))
+            else:
+                msg = f"{sub.name}: a field the codec cannot read"
+                raise FormatError(msg)
+        self.struct = struct.Struct("<" + "".join(chars))
+
+    def parse(self, chunk: bytes) -> list[Any]:
+        """the records of a lump of whole records"""
+        if self.cls is None:
+            return [v for (v,) in self.struct.iter_unpack(chunk)]
+        out = []
+        for values in self.struct.iter_unpack(chunk):
+            k = 0
+            kw: dict[str, Any] = {}
+            for name, count, row, length in self.fields:
+                if length is not None or count == 0:
+                    kw[name] = values[k]
+                    k += 1
+                elif row == 0:
+                    kw[name] = list(values[k : k + count])
+                    k += count
+                else:
+                    kw[name] = [list(values[k + i * row : k + (i + 1) * row]) for i in range(count)]
+                    k += count * row
+            out.append(self.cls(**kw))
+        return out
+
+    def build(self, record: object) -> bytes:
+        """one record's bytes"""
+        if self.cls is None:
+            return self.struct.pack(record)
+        flat: list[Any] = []
+        for name, count, row, length in self.fields:
+            value = getattr(record, name)
+            if length is not None and len(value) != length:
+                msg = f"{self.cls.__name__}.{name}: {len(value)} bytes, the field has {length}"
+                raise FormatError(msg)
+            if length is not None or count == 0:
+                flat.append(value)
+                continue
+            lists = value if row else [value]
+            if len(lists) != (count if row else 1) or any(len(v) != (row or count) for v in lists):
+                msg = f"{self.cls.__name__}.{name}: not the field's {count} values" + (f" of {row}" if row else "")
+                raise FormatError(msg)
+            for v in lists:
+                flat += v
+        return self.struct.pack(*flat)
+
+
+CODECS = {name: tuple(item and Codec(item) for item in items) for name, items in RECORDS.items()}
+
+
 def item_size(lump: int, records: str = "IBSP") -> int:
     """the size of one record of a lump (1 for the lumps of bytes)"""
     item = RECORDS[records][lump]
@@ -402,14 +483,14 @@ class Bsp:
         if lump in self.raw:
             return self.raw[lump]
         value = getattr(self, LUMP_NAMES[lump])
-        item = RECORDS[self.records][lump]
-        if item is None:
+        codec = CODECS[self.records][lump]
+        if codec is None:
             return bytes(value)
         # each record object is built once, however often the list holds it (a lump at its limit repeats one record)
         built: dict[int, bytes] = {}
         for r in value:
             if id(r) not in built:
-                built[id(r)] = bytes(item.build(r))
+                built[id(r)] = codec.build(r)
         return b"".join(built[id(r)] for r in value)
 
     def build(
@@ -693,13 +774,13 @@ def parse(data: bytes) -> Bsp:
     b = Bsp(ident=header.ident, version=header.version, layout=layout, records=records)
     for i, (ofs, length) in enumerate(entries):
         chunk = data[ofs : ofs + length]
-        item = RECORDS[records][i]
-        if item is None:
+        codec = CODECS[records][i]
+        if codec is None:
             setattr(b, LUMP_NAMES[i], chunk)
         elif length % item_size(i, records):
             b.raw[i] = chunk
         else:
-            setattr(b, LUMP_NAMES[i], list(GreedyRange(item).parse(chunk)))
+            setattr(b, LUMP_NAMES[i], codec.parse(chunk))
     return b
 
 

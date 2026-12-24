@@ -62,9 +62,12 @@ SKIPPED = 77  # check and worst: no case of the group or file is for the side (C
 ANSWERS = Path(__file__).resolve().parent / "answers"  # the collision answers each group pins, GROUP.txt
 LAYOUTS = 2  # the record sets of a map file: IBSP and QBSP
 FILES_JSON = "files.json"  # in the cases folder: each case's file, which a case's fields may name ({file})
+# in the cases folder: the partition ids of its cases and the names of its valid map cases, which coverage, bspfacts and
+# selftest read instead of making every case again
+INDEX_JSON = "index.json"
 # the engine loaders kpcmodel runs (cmrun.c); a group's other engine cases need the whole engine (kphost)
 KPCMODEL_LOADERS = ("cmap", "cmap_cache", "ctrace")
-WORKERS = min(4, os.cpu_count() or 1)  # the selftest's processes: Construct takes seconds on each large map
+WORKERS = min(4, os.cpu_count() or 1)  # the selftest's processes: the large maps take seconds each
 
 # runs a function over items, one result each, in order: the builtin map, or a pool's
 Item = tuple[str, bytes]
@@ -396,6 +399,24 @@ def check_qbsp_records() -> list[str]:
     return problems
 
 
+def check_codecs() -> list[str]:
+    """bsp.Codec reads and writes each lump's record as its Construct record does, in both layouts: the same values
+    from a record of zeros and from one of the bytes 1, 2, 3 ... (none of their floats is a NaN), and the same bytes"""
+    problems = []
+    for records, items in bsp.RECORDS.items():
+        for lump, item in enumerate(items):
+            codec = bsp.CODECS[records][lump]
+            if item is None or codec is None:
+                continue
+            for data in (bytes(item.sizeof()), bytes(range(1, item.sizeof() + 1))):
+                mine, theirs = codec.parse(data), item.parse(data)
+                if mine != [theirs] or codec.build(theirs) != data or item.build(mine[0]) != data:
+                    problems.append(
+                        f"lump {bsp.LUMP_NAMES[lump]} ({records}): the codec reads {mine}, Construct {theirs}"
+                    )
+    return problems
+
+
 def check_lossless_detects() -> list[str]:
     """lossless() reports a file that is not the twin: each byte of the minimal map's twin changed in turn, a byte
     added at the end, the extremes' twin with a signed field widened as unsigned (cluster -1 as 65535) and with its leaf
@@ -461,30 +482,34 @@ def check_narrow_refusals() -> list[str]:
 TWIN_LIMIT = 16 * 1024
 
 
-def twinned(limit: int | None = None) -> tuple[dict[str, tuple[bytes, bytes]], int]:
-    """the loader cases that have a QBSP twin, by name with their file and its twin: a map some loader takes or
-    answers queries on (an Ok or Answers result), IBSP, in whole records and with no lumps sharing bytes, of at most
-    `limit` bytes; and how many valid
-    maps have none"""
-    valid = [
-        c
-        for c in case_list.all_cases()
-        if c.bsp is not None and (isinstance(c.ref, Ok) or isinstance(c.engine, Ok | Answers))
-    ]
+def valid_map(c: Case) -> bool:
+    """a map case some loader takes or answers queries on (an Ok or Answers result)"""
+    return c.bsp is not None and (isinstance(c.ref, Ok) or isinstance(c.engine, Ok | Answers))
+
+
+def twinned(
+    limit: int | None = None, maps: Mapping[str, bytes] | None = None
+) -> tuple[dict[str, tuple[bytes, bytes]], int]:
+    """the valid map cases (maps: their files by case name; default: made now) that have a QBSP twin, by name with
+    their file and its twin: IBSP, in whole records and with no lumps sharing bytes, of at most `limit` bytes; and how
+    many valid maps have none"""
+    if maps is None:
+        maps = {c.name: c.data for c in case_list.all_cases() if valid_map(c)}
     out = {}
-    for c in valid:
-        if c.data[:4] != bsp.IDENT or (limit is not None and len(c.data) > limit):
+    for name, data in maps.items():
+        if data[:4] != bsp.IDENT or (limit is not None and len(data) > limit):
             continue
         try:
-            out[c.name] = (c.data, bsp.twin(c.data))
+            out[name] = (data, bsp.twin(data))
         except FormatError:
             continue
-    return out, len(valid) - len(out)
+    return out, len(maps) - len(out)
 
 
-def check_case_twins() -> list[str]:
-    """the QBSP twin of each valid map case up to TWIN_LIMIT bytes is lossless"""
-    twins, others = twinned(TWIN_LIMIT)
+def check_case_twins(cases: Path | None) -> list[str]:
+    """the QBSP twin of each valid map case up to TWIN_LIMIT bytes is lossless (cases: the folder run.py cases wrote;
+    default: the cases are made now)"""
+    twins, others = twinned(TWIN_LIMIT, valid_maps(cases) if cases else None)
     problems = [f"{name}: {p}" for name, (data, qbsp) in twins.items() for p in bsp.lossless(data, qbsp)]
     if not twins:
         problems.append("no valid map case has a QBSP twin")
@@ -583,10 +608,11 @@ def check_paks() -> list[str]:
     return problems
 
 
-def selftest() -> int:
-    """the formats against the generated maps and models and against known values; 0 when all hold. The large maps take
-    seconds each in Construct, so the checks of the maps run in worker processes: the maps at the limits start first, in
-    one worker, beside the rest"""
+def selftest(cases: Path | None) -> int:
+    """the formats against the generated maps and models and against known values; 0 when all hold (cases: the folder
+    run.py cases wrote, whose valid maps check_case_twins() reads; default: the cases are made now). The large maps take
+    seconds each, so the checks of the maps run in worker processes: the maps at the limits start first, in one worker,
+    beside the rest"""
     maps = generated_maps()  # made once here: the workers are given the files, not the generator
     with ProcessPoolExecutor(WORKERS) as pool:
         limits = pool.submit(check_limit_twins, {f"{n}.bsp": maps[f"{n}.bsp"] for n in content.LIMIT_MAPS})
@@ -599,9 +625,10 @@ def selftest() -> int:
             + check_generator_qbsp()
             + check_builders()
             + check_qbsp_records()
+            + check_codecs()
             + check_lossless_detects()
             + check_narrow_refusals()
-            + check_case_twins()
+            + check_case_twins(cases)
             + check_models()
             + check_pictures()
             + check_paks()
@@ -626,8 +653,9 @@ def case_extras(c: Case, *, hand_only: bool) -> Mapping[str, bytes]:
 
 def write_cases(out: Path, only: list[Case] | None = None, *, hand_only: bool = False) -> list[Case]:
     """OUT/game/main/<folder>/c<number>.<ext> for each case, the files the renderer needs to start (the palette), the
-    home folder the loaders may write to, OUT/cases.txt: a line for each case and side, and OUT/files.json: each case's
-    file, which check reads. hand_only: a collision case's queries file keeps only the queries that have a hand value
+    home folder the loaders may write to, OUT/cases.txt: a line for each case and side, OUT/files.json: each case's
+    file, which check reads, and OUT/index.json: the partition ids and the valid map cases, which coverage, bspfacts and
+    selftest read. hand_only: a collision case's queries file keeps only the queries that have a hand value
     (to measure what the hand-worked answers alone reach; the answers then do not match their numbers)"""
     shutil.rmtree(out, ignore_errors=True)
     main = out / "game" / "main"
@@ -663,6 +691,8 @@ def write_cases(out: Path, only: list[Case] | None = None, *, hand_only: bool = 
                 lines.append(line)
     (out / "cases.txt").write_text("\n".join(lines) + "\n", newline="\n")
     (out / FILES_JSON).write_text(json.dumps({c.name: files[c.name] for c in cases}), newline="\n")
+    index = {"parts": sorted({c.part for c in cases}), "maps": [c.name for c in cases if valid_map(c)]}
+    (out / INDEX_JSON).write_text(json.dumps(index), newline="\n")
     return cases
 
 
@@ -1029,7 +1059,7 @@ def bspfacts(args: argparse.Namespace) -> int:
     valid map case: the same counts, inside and whole as the original"""
     maps = {n: d for n, d in game_files(Path(args.cases)).items() if n.endswith(".bsp")}
     named = read_files(Path(args.cases))
-    twins, _ = twinned(None if args.all else TWIN_LIMIT)
+    twins, _ = twinned(None if args.all else TWIN_LIMIT, valid_maps(Path(args.cases)))
     problems = []
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -1116,9 +1146,10 @@ def twin_run(args: argparse.Namespace, out: Path, side: str, group: str, exe: st
 
 
 def twins_compare(args: argparse.Namespace) -> int:
-    """each valid map case and its QBSP twin loaded by the renderer's loader and the collision loader: the same results
-    (counts, values, refusals, answers). A difference is a FAIL line with the case's name; 77 when no case has a twin"""
-    twins, _ = twinned()
+    """each valid map case up to TWIN_LIMIT bytes (all: of any size) and its QBSP twin loaded by the renderer's loader
+    and the collision loader: the same results (counts, values, refusals, answers). A difference is a FAIL line with the
+    case's name; 77 when no case has a twin"""
+    twins, _ = twinned(None if args.all else TWIN_LIMIT)
     if not twins:
         print("no valid map case has a QBSP twin")
         return SKIPPED
@@ -1159,6 +1190,18 @@ def read_files(folder: Path) -> dict[str, str]:
     """each case's file, as write_cases wrote them into the cases folder"""
     files: dict[str, str] = json.loads((folder / FILES_JSON).read_text())
     return files
+
+
+def read_index(folder: Path) -> dict[str, list[str]]:
+    """the partition ids and the valid map cases of the cases folder, as write_cases wrote them"""
+    index: dict[str, list[str]] = json.loads((folder / INDEX_JSON).read_text())
+    return index
+
+
+def valid_maps(folder: Path) -> dict[str, bytes]:
+    """the files of the valid map cases in the cases folder, by case name"""
+    files = read_files(folder)
+    return {n: (folder / "game" / "main" / files[n]).read_bytes() for n in read_index(folder)["maps"]}
 
 
 def game_files(cases: Path) -> dict[str, bytes]:
@@ -1202,9 +1245,9 @@ def seeds(out: Path, cases: Path | None) -> int:
     return 0
 
 
-def coverage() -> int:
-    """every partition id the cases declare has a case"""
-    have = {c.part for c in case_list.all_cases()}
+def coverage(cases: Path | None) -> int:
+    """every partition id the cases declare has a case (cases: the folder run.py cases wrote; default: made now)"""
+    have = set(read_index(cases)["parts"]) if cases else {c.part for c in case_list.all_cases()}
     missing = [p for p in case_list.DECLARED_PARTS if p not in have]
     undeclared = sorted(have - set(case_list.DECLARED_PARTS))
     for p in missing:
@@ -1221,7 +1264,8 @@ TIMEOUT_HELP = "seconds the program may run (default: no limit); the cases it di
 def main() -> int:  # noqa: C901, PLR0911, PLR0915
     p = argparse.ArgumentParser(description="The loader tests (tests/README.md).")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("selftest", help="check the formats against the generated maps")
+    st = sub.add_parser("selftest", help="check the formats against the generated maps")
+    st.add_argument("--cases", help="the folder run.py cases wrote (default: the cases are made for the run)")
     c = sub.add_parser("cases", help="write the case files and the manifest")
     c.add_argument("dir")
     c.add_argument("--hand-only", action="store_true", help="collision cases: only the queries with a hand value")
@@ -1260,16 +1304,18 @@ def main() -> int:  # noqa: C901, PLR0911, PLR0915
     tc.add_argument("--ref-exe", required=True, help="kploader")
     tc.add_argument("--cm-exe", required=True, help="kpcmodel")
     tc.add_argument("--timeout", type=float, help=TIMEOUT_HELP)
+    tc.add_argument("--all", action="store_true", help="the twins of the maps of any size (minutes)")
     bf = sub.add_parser(
         "bspfacts", help="qcommon/bsplump.c's facts on every map case and its QBSP twin, against Python's own"
     )
     bf.add_argument("--exe", required=True, help="kpbspfacts")
     bf.add_argument("--cases", required=True, help="the folder run.py cases wrote")
     bf.add_argument("--all", action="store_true", help="the twins of the maps of any size (a few minutes)")
-    sub.add_parser("coverage", help="every declared partition has a case")
+    cv = sub.add_parser("coverage", help="every declared partition has a case")
+    cv.add_argument("--cases", help="the folder run.py cases wrote (default: the cases are made for the run)")
     a = p.parse_args()
     if a.cmd == "selftest":
-        return selftest()
+        return selftest(Path(a.cases) if a.cases else None)
     if a.cmd == "cases":
         print(f"{len(write_cases(Path(a.dir), hand_only=a.hand_only))} cases in {a.dir}")
         return 0
@@ -1294,7 +1340,7 @@ def main() -> int:  # noqa: C901, PLR0911, PLR0915
         for g in case_list.groups():
             print(g if a.names else f"{g}: {len(case_list.load(g))} cases")
         return 0
-    return coverage()
+    return coverage(Path(a.cases) if a.cases else None)
 
 
 if __name__ == "__main__":

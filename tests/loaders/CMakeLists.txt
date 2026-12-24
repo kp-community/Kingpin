@@ -5,7 +5,8 @@
 #   loader.engine.<group>  kphost --loader-cases (the engine's loaders; not on Windows) on a group, then the check
 #   loader.cmodel.<group>  kpcmodel (the collision cases, on every platform) on a cm_* group, then the check
 #   loader.coverage      every declared partition id has a case
-#   loader.qbsp_twins    each map case and its QBSP twin give the same results in kploader and kpcmodel
+#   loader.qbsp_twins    each map case up to 16 KiB and its QBSP twin give the same results in kploader and kpcmodel
+#   loader.qbsp_twins_all  the same for the maps of any size (label prerelease)
 #   loader.retail.ctrace the collision answers on the original game's maps (with KP_GAME_DIR)
 # kploader and kpcmodel build on every platform.
 
@@ -87,16 +88,19 @@ set_target_properties(kpbspfacts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CU
 set(_loader_seconds 300)
 math(EXPR _test_seconds "${_loader_seconds} + 60")
 set(_skipped 77)
+# COST: with no timings of its own (a new CI runner), ctest starts the costliest tests first; the slow tests below, and
+# loader.cases, which most wait for, are given their seconds
 
-add_test(NAME loader.selftest COMMAND "${Python3_EXECUTABLE}" -B "${_run}" selftest)
+add_test(NAME loader.selftest COMMAND "${Python3_EXECUTABLE}" -B "${_run}" selftest --cases "${_cases}")
 add_test(NAME loader.cases COMMAND "${Python3_EXECUTABLE}" -B "${_run}" cases "${_cases}")
-add_test(NAME loader.coverage COMMAND "${Python3_EXECUTABLE}" -B "${_run}" coverage)
+add_test(NAME loader.coverage COMMAND "${Python3_EXECUTABLE}" -B "${_run}" coverage --cases "${_cases}")
 set_tests_properties(loader.selftest loader.cases loader.coverage PROPERTIES TIMEOUT ${_test_seconds})
-set_tests_properties(loader.cases PROPERTIES LABELS "loader;generated" FIXTURES_SETUP loader_cases)
-# the two that run no loader, only Python (tests/README.md, "CI")
-set_tests_properties(loader.selftest loader.coverage PROPERTIES LABELS "loader;generated;selftest")
-# the self-test checks the large maps in worker processes (run.py WORKERS, at most four)
-set_tests_properties(loader.selftest PROPERTIES PROCESSORS 4)
+set_tests_properties(loader.cases PROPERTIES LABELS "loader;generated" FIXTURES_SETUP loader_cases COST 60)
+# the two that run no loader, only Python (tests/README.md, "CI"); they read the cases loader.cases wrote, and the
+# self-test reads the map files, so it takes turns with the cache case of bsp_header (below)
+set_tests_properties(loader.selftest loader.coverage PROPERTIES LABELS "loader;generated;selftest"
+	FIXTURES_REQUIRED loader_cases)
+set_tests_properties(loader.selftest PROPERTIES RESOURCE_LOCK loader_cmap_cache COST 30)
 
 # the header and lump facts of every map case, in both layouts, and of its QBSP twin (run.py bspfacts); the sanitizers stop on
 # undefined behaviour here as in unit.bsplump
@@ -104,16 +108,22 @@ add_test(NAME loader.bspfacts COMMAND "${Python3_EXECUTABLE}" -B "${_run}" bspfa
 set_tests_properties(loader.bspfacts PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT ${_test_seconds}
 	ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
 # the cache case of bsp_header moves its map file aside and puts it back (tests/loaders/cmapcase.c): the tests that read
-# that file, this one (every map of the cases) and each program's run of bsp_header, take turns
-set_tests_properties(loader.bspfacts PROPERTIES RESOURCE_LOCK loader_cmap_cache)
+# that file, this one and loader.selftest (every map of the cases) and each program's run of bsp_header, take turns
+set_tests_properties(loader.bspfacts PROPERTIES RESOURCE_LOCK loader_cmap_cache COST 30)
 
 # each map case and its QBSP twin, loaded by the renderer's loader (kploader) and the collision loader (kpcmodel), give the
-# same results (run.py twins-compare)
+# same results (run.py twins-compare): the maps up to 16 KiB, and in loader.qbsp_twins_all those of any size (the larger
+# ones are the counts at their limits; label prerelease, tests/README.md, "CI"). Each makes the cases it loads in a folder
+# of its own, so neither waits for loader.cases.
 add_test(NAME loader.qbsp_twins
 	COMMAND "${Python3_EXECUTABLE}" -B "${_run}" twins-compare --dir "${CMAKE_CURRENT_BINARY_DIR}/twins"
 		--ref-exe $<TARGET_FILE:kploader> --cm-exe $<TARGET_FILE:kpcmodel> --timeout ${_loader_seconds})
-set_tests_properties(loader.qbsp_twins PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated"
-	TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped} RESOURCE_LOCK loader_cmap_cache)
+add_test(NAME loader.qbsp_twins_all
+	COMMAND "${Python3_EXECUTABLE}" -B "${_run}" twins-compare --all --dir "${CMAKE_CURRENT_BINARY_DIR}/twins-all"
+		--ref-exe $<TARGET_FILE:kploader> --cm-exe $<TARGET_FILE:kpcmodel> --timeout ${_loader_seconds})
+set_tests_properties(loader.qbsp_twins PROPERTIES LABELS "loader;unit;generated" COST 40)
+set_tests_properties(loader.qbsp_twins_all PROPERTIES LABELS "loader;unit;generated;prerelease" COST 60)
+set_tests_properties(loader.qbsp_twins loader.qbsp_twins_all PROPERTIES TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped})
 
 # one test for each group (a cases/<group>.py file); a group added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _groups COMMAND_ERROR_IS_FATAL ANY)
