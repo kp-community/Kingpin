@@ -599,7 +599,7 @@ static void CLK_FetchRate (void)
 	p.has_rate = 1;
 	if (!fetching)
 		p.rate = kpnp_rate_of (KPNP_PRE_HELLO_RATE);
-	else if (max_download_rate->value > 0 && max_download_rate->value < UINT32_MAX)
+	else if (max_download_rate->value > 0 && max_download_rate->value < (float)UINT32_MAX)	// (2^32 as a float)
 		p.rate = kpnp_rate_of ((uint64_t)max_download_rate->value);
 	else
 		p.rate = kpnp_rate_of (CLK_FETCH_RATE);
