@@ -29,7 +29,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 int			checkcount;
 
 char		map_name[MAX_QPATH];
-static bspinfo_t	map_facts;		// the header facts of the file the loaded map was read from
 static qboolean		map_fits_original;	// the loaded map is one clients of protocol 32 can play (CM_FitsOriginal)
 
 // The collision map's memory, two blocks freed when the next map replaces them: the records of the map file, with room
@@ -315,13 +314,14 @@ static void CM_Adopt (const cmbmap_t *map, byte *records, const cmwalks_t *w)
 ==================
 CM_Decode
 
-The map file data, length bytes, decoded into arrays of its own (and its header facts into map_facts). On CMB_OK they are
-the collision map's; on a refusal, or with *fits false (the arrays could not be had), they are freed and the collision
-map stays the empty map CM_LoadMap made.
+The map file data, length bytes, decoded into arrays of its own. On CMB_OK they are the collision map's, and whether
+clients of protocol 32 can play it is kept (CM_FitsOriginal); on a refusal, or with *fits false (the arrays could not
+be had), they are freed and the collision map stays the empty map CM_LoadMap made.
 ==================
 */
 static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qboolean *fits)
 {
+	bspinfo_t	facts;
 	cmbmap_t	map;
 	cmbcode_t	code = CMB_OK;
 	cmwalks_t	walks;
@@ -329,11 +329,11 @@ static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qbool
 	int			bytes;
 	qboolean	walked = false;
 
-	BSP_ReadHeader (data, length, BSP_Layout (data, length), &map_facts);
+	BSP_ReadHeader (data, length, BSP_Layout (data, length), &facts);
 	memset (&map, 0, sizeof (map));
-	records = CM_AllocMap (&map_facts, &map, &bytes);
+	records = CM_AllocMap (&facts, &map, &bytes);
 	if (records)
-		code = CMB_Decode (data, length, &map_facts, &map, err);
+		code = CMB_Decode (data, length, &facts, &map, err);
 	if (records && code == CMB_OK)
 		walked = CM_AllocWalks (&map, bytes, &walks);
 	*fits = records && (code != CMB_OK || walked);
@@ -343,7 +343,7 @@ static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qbool
 		return code;
 	}
 	CM_Adopt (&map, records, &walks);
-	map_fits_original = BSP_FitsOriginal (&map_facts) && BSP_LightmapsFitOriginal (&map_facts, data);
+	map_fits_original = BSP_FitsOriginal (&facts) && BSP_LightmapsFitOriginal (&facts, data);
 	return CMB_OK;
 }
 
@@ -505,7 +505,7 @@ loaded (none asked for, or a refused load)
 */
 qboolean CM_FitsOriginal (void)
 {
-	return map_name[0] && map_fits_original;
+	return map_fits_original;
 }
 
 /*
