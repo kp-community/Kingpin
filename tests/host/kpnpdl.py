@@ -417,9 +417,12 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
 
 
 def stop_part_way(s: Setup, run: str, name: str, root: Path) -> Path:
-    """a client that is stopped once a third of the map is in its partial file: the partial file"""
+    """a client that is stopped once a third of the map is in its partial file: the partial file. Its fetch is held to
+    the connection's rate (max_download_rate), so that it takes seconds: at the rate a fetch states by default the map
+    is in before a third of it could be seen. The setting is archived, so a later client in the same folders fetches at
+    that rate too"""
     data = s.server_files[f"maps/{s.map}.bsp"]
-    c = s.start(name, root, (*KPNP, "s_initsound 0"), connect(), [])
+    c = s.start(name, root, (*KPNP, "s_initsound 0", f"max_download_rate {kc.RATE}"), connect(), [])
     part = part_path(c.store(), sha(data))
 
     def third() -> bool:
