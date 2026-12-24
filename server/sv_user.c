@@ -615,8 +615,8 @@ void SV_ClientBegin (client_t *cl)
 	// the file of a finished download stays loaded until here, for a chunk the client asks for again
 	SV_FreeDownload (cl);
 
-	memset (sv_client->events, 0, sizeof (sv_client->events));		// no kept event crosses a level change
-	SV_TellGameRate (sv_client);
+	memset (cl->events, 0, sizeof (cl->events));		// no kept event crosses a level change
+	SV_TellGameRate (cl);
 
 	// call the game begin function
 	ge->ClientBegin (sv_player);
@@ -937,13 +937,16 @@ static void SV_ServerRates_f (void)
 ==================
 SV_SetUpdateRate
 
-Sets a client's update rate to the highest the server offers up to want (10 below SV_FAST_RATE)
+Sets a client's update rate to the highest the server offers up to want (10 below SV_FAST_RATE); a KPNP client's
+stays the server's
 ==================
 */
 void SV_SetUpdateRate (client_t *cl, int want)
 {
 	int		fps, r;
 
+	if (cl->kpnp.id)
+		return;		// a KPNP client follows its level's tick: every server frame
 	fps = SV_SERVER_FPS;
 	if (want <= 0 || want > fps)
 		want = fps;

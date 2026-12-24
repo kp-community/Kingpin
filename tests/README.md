@@ -794,7 +794,8 @@ expect 1 spawned at 1500
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, `expect N repeated "TEXT"`: more
   than one does and they are all the same (an answer sent again), `expect N kpnp "TEXT"`: a `kpnp N` line of the log
   starts with TEXT, `expect N nokpnp "TEXT"`: none does, `expect N kpnp_count "TEXT" C`: exactly C
-  do, `expect N kpnp_order "TEXT"...`: lines start with each TEXT in that order (others may lie between), `expect con
+  do, `expect N kpnp_order "TEXT"...`: lines start with each TEXT in that order (others may lie between), `expect N
+  kpnp_ticks S`: each snapshot client N read is of the tick S after the one before (its `snap` lines' `tick=`), `expect con
   "TEXT"...`: a console line holds every TEXT, `expect nocon "TEXT"...`: none does, `expect log "TEXT"...` and
   `expect nolog "TEXT"...`: the same of the events of the structured log the play left (`last-run.log`, each event
   from its name on: the server's `kpnp.closed` is there and never on the console), `expect log_count C
@@ -927,6 +928,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `fps_events` | a client sent 10 frames a second on a server at 40; in frames it is not sent the game teleports the player and gives an entity with no model, effect or sound an event: both events reach the client in its next frame (the wire log) |
 | `fps_mixed_ring` | eight places, six clients sent 40 frames a second and one sent 10 whose datagrams arrive 900 ms late, among 48 entities: no delta base was overwritten in the entity states the frames share (`expect nocon "delta base for"`), every client stays |
 | `fps_serverrecord` | `serverrecord` on a server at 40 frames a second: the demo holds every server frame, the server's rate first; its hash is in the hash file |
+| `kpnp_fps40` | a server at 40 frames a second (`sv_fps 40`, `features 2048`), two KPNP clients and a protocol 32 client that asks for 20 updates a second (`fps=20`): each KPNP client is sent a snapshot in every server frame (`expect N kpnp_ticks 1`) and the game is told 40 (`framerate 1 40`, `framerate 2 40`); the protocol 32 client is sent every second frame (`framerate 3 20`) |
 | `kpnp_join` | with `sv_kpnp 1` a client asks for KPNP and is accepted, says hello, is sent the level, enters it and is spawned, beside a protocol 32 client; it leaves with its CLOSE and its slot is free at once |
 | `kpnp_loss` | a KPNP client's first datagram is lost, and some of the server's to it are lost, repeated and swapped; it still reaches the level |
 | `kpnp_kick` | the operator kicks a KPNP client: its connection is closed as removed, with the kick's text |

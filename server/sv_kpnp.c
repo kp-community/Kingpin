@@ -1072,9 +1072,9 @@ void SV_KpnpTick (void)
 	SV_KpnpStoreTick (svk);
 }
 
-// the client's snapshot, sent at once; a client whose reliable unit did not fit is dropped. The events the send
-// gives (a command the library stopped waiting for, a close) are taken at the next frame's start, so no command runs
-// while the frames are sent.
+// the client's snapshot, sent at once in each frame it is due (every frame: a KPNP client is sent each declared tick);
+// a client whose reliable unit did not fit is dropped. The events the send gives (a command the library stopped waiting
+// for, a close) are taken at the next frame's start, so no command runs while the frames are sent.
 void SV_KpnpSend (client_t *cl)
 {
 	if (sv.state != ss_game)
@@ -1088,7 +1088,7 @@ void SV_KpnpSend (client_t *cl)
 	if (!cl->kpnp.entered)
 		return;
 
-	if (SV_KpnpWriteSnapshot (svk, cl) == KPNP_OK && !cl->kpnp.level.t_snapshot)
+	if (SV_CLIENT_DUE (cl) && SV_KpnpWriteSnapshot (svk, cl) == KPNP_OK && !cl->kpnp.level.t_snapshot)
 	{
 		cl->kpnp.level.t_snapshot = KPLog_Time ();
 		Netkpnp_LogLevel (cl->kpnp.id, "client", cl->name, &cl->kpnp.level);

@@ -239,6 +239,10 @@ class Scenario:
         """kpnp lines of client number start with each of texts, in that order (others may lie between)"""
         self.expects.append(f"expect {number} kpnp_order " + " ".join(f'"{t}"' for t in texts))
 
+    def expect_kpnp_ticks(self, number: int, step: int) -> None:
+        """each snapshot KPNP client number read is of the tick step after the one before"""
+        self.expects.append(f"expect {number} kpnp_ticks {step}")
+
     def expect_file(self, *texts: str) -> None:
         """a line of the server's file list (the log's file lines, written when it changes: the server's own list,
         before the paths the protocol refuses are left out) holds every one of texts"""
@@ -1480,6 +1484,26 @@ def fps_serverrecord() -> Scenario:
 
 
 # ---- KPNP (KP-RFC 0003): scenarios named kpnp_*, played only by a build with libkpnp ----
+
+
+@scenario
+def kpnp_fps40() -> Scenario:
+    """A server at 40 frames a second with a game that follows sv_fps, two KPNP clients and a protocol 32 client that
+    asks for 20 updates a second (fps=20): each KPNP client is sent a snapshot in every server frame, each of the tick
+    after the one before, and the game is told 40; the protocol 32 client is sent every second frame, and the game is
+    told 20. The KPNP clients leave with their CLOSE."""
+    s = fast_server(kpnp_fps40, 6000)
+    s.set("sv_kpnp", "1")
+    for number, join in ((1, 500), (2, 600)):
+        walk(s.client(join, 5000, options=("kpnp",)), [(1000, 90, 30, 0, 0), (1000, 270, 30, 0, 0)], 4000)
+        s.expect_con(f"framerate {number} {FAST}")
+        s.expect_kpnp_ticks(number, 1)
+        s.expect_left(number)
+        s.expect_gaps(number)
+    walk(s.client(700, options=("fps=20",)), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 5000)
+    s.expect_con("framerate 3 20")
+    s.expect(3, "spawned", 5500)
+    return s
 
 
 @scenario

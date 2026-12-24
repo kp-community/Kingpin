@@ -629,6 +629,8 @@ gotnewcl:
 	accept = SV_KpnpConnect (newcl, &oldkpnp);
 	if (!accept)
 		return;		// refused, or a full server: answered
+	if (newcl->kpnp.id)
+		newcl->framediv = 1;	// a KPNP client is sent a snapshot each tick its level declares (SV_KpnpLevel)
 
 	// get the game a chance to reject this connection or modify the userinfo
 	if (!(ge->ClientConnect (ent, userinfo)))

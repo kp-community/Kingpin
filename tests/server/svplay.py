@@ -15,6 +15,7 @@
 
 import argparse
 import hashlib
+import itertools
 import re
 import shutil
 import sys
@@ -40,6 +41,7 @@ ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game 
 KPNP_KEY = re.compile(rb"(?m)^(oob out [^\n]*?)\\\\kpnp\\\\1(?![0-9])")  # the key in a reply of the server's, as logged
 SENT_FORMS = ("sent", "repeated", "sent_ends", "nosent")  # the forms of expect on a client's connectionless datagrams
 KPNP_FORMS = (*SENT_FORMS, "kpnp", "nokpnp", "kpnp_count", "kpnp_order")  # the forms of expect with a text
+SNAP_TICK = re.compile(r"^snap n=\d+ tick=(\d+) ")  # a scripted KPNP client's kpnp line for a snapshot it read
 OUT_LINE = re.compile(r"^out (\d+) .* hex=([0-9a-f]*)$")  # a datagram the server sent a protocol 32 client, as logged
 FILE_LINES = re.compile(rb"(?m)^(files entries=|file \d+ path=)[^\n]*\n")  # the level's file list, as the log writes it
 CID = re.compile(r"^client_connect .*\bcid=([0-9a-f]{8})\b")  # a KPNP accepting answer's connection identifier
@@ -306,6 +308,18 @@ def out_expectation(words: list[str], played: Played) -> str:
     return "" if found else "no datagram holds it"
 
 
+def ticks_expectation(words: list[str], played: Played) -> str:
+    """why the play does not meet an expect line of the form <client> kpnp_ticks <n> (each snapshot the KPNP client
+    read is of the tick n after the one before), or "" when it does"""
+    if len(words) != 4 or not words[3].isdigit():  # noqa: PLR2004
+        return "not a form of expect line"
+    ticks = [int(m[1]) for c, t in played.kpnp if c == words[1] and (m := SNAP_TICK.match(t))]
+    steps = sorted({b - a for a, b in itertools.pairwise(ticks)})
+    if len(ticks) < 2:  # noqa: PLR2004
+        return f"{len(ticks)} snapshots"
+    return "" if steps == [int(words[3])] else f"the ticks of the snapshots step by {steps}"
+
+
 def trace_expectation(words: list[str], played: Played) -> str:
     """why the play does not meet an expect line of the form ge_count <n> "<text>"... (exactly n calls into the game
     hold every text) or ge_levels <n> <first> <last> "<text>"... (the same of the calls from the first's
@@ -388,6 +402,7 @@ FORMS: dict[str, Callable[[list[str], Played], str]] = {
     "ge_levels": trace_expectation,
     "status_ping": status_expectation,
     "status_rtt": status_expectation,
+    "kpnp_ticks": ticks_expectation,
 }
 
 
@@ -408,7 +423,8 @@ def expectation(line: str, played: Played) -> str:
     "<text>"" (more than one does, and they are all the same: an answer sent again), "expect <client> kpnp
     "<text>"" (a KPNP client's library told it something that starts with text: a kpnp line), "expect <client> nokpnp
     "<text>"" (none did), "expect <client> kpnp_count "<text>" <n>" (exactly n kpnp lines start with text), "expect
-    <client> kpnp_order "<text>"..." (kpnp lines start with each text, in that order), "expect con "<text>"..." (a
+    <client> kpnp_order "<text>"..." (kpnp lines start with each text, in that order), "expect <client> kpnp_ticks
+    <n>" (each snapshot the client read is of the tick n after the one before), "expect con "<text>"..." (a
     console line holds every text), "expect nocon "<text>"..." (none does), "expect log "<text>"..." and "expect
     nolog "<text>"..." (the same of the events of the structured log, from the event's name on: the server's
     kpnp.closed is there and never on the console), "expect log_count <n> "<text>"..." (exactly n events hold every
