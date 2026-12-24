@@ -3703,6 +3703,23 @@ def kpnp_stuff() -> Scene:
 
 
 @scene
+def kpnp_stuff_macro() -> Scene:
+    """A stuffed command for the server holds cvar macros: the client fills them in before it sends the command, as
+    the protocol 32 client does (the server's say shows the player's value), and refuses the player's private cvar, so
+    the password is not sent. Both clients show the same lines (the twin of stuff_refused's last two commands)."""
+    s = new_kpnp(kpnp_stuff_macro)
+    s.cl(20, "set rcon_password kpsecret")
+    s.cl(21, "set kpshared visible")
+    s.sv(ENTER, "stuff", "cmd say $rcon_password\ncmd say shared $kpshared\n")
+    s.prints += [
+        "rcon_password can only be used locally: cmd say $rcon_password",
+        "unnamed: shared visible",
+    ]
+    s.never += ["kpsecret", "$kpshared"]
+    return s
+
+
+@scene
 def kpnp_print_spoof() -> Scene:
     """A refusal print arrives from an address other than the server's while the client is connecting (host_spoof, a
     command of the host that puts a connectionless datagram in the client's queue from the given address; the first

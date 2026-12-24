@@ -659,8 +659,18 @@ static qboolean CLK_Snapshot (const kpnp_client_event *ev, clk_close_t *why)
 	return CL_KpnpSnapshot (clk.client, ev, &clk.counts, why);
 }
 
-// the game's bytes: protocol 32 messages, parsed from a copy (a stuffed command calls into the library, which ends its
-// span, and an error that drops the connection destroys the object); game data is not read yet
+// a command a server's stuffed text asks for goes through the command buffer as the "cmd" line a protocol 32 client
+// runs, so that cvar macros are filled in (and the player's private cvars refused) before it is sent
+static void CLK_ServerCommand (const char *command)
+{
+	char	line[KPNP_COMMAND_TEXT_MAX + 8];
+
+	Com_sprintf (line, sizeof(line), "cmd %s\n", command);
+	Cbuf_AddServerText (line);
+}
+
+// the game's bytes: protocol 32 messages, parsed from a copy (an error that drops the connection destroys the object);
+// game data is not read yet
 static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 {
 	kpnp_span	unit = ev->u.game_bytes.unit;
@@ -673,7 +683,7 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes longer than the client takes");
 	if (unit.n)
 		memcpy (clk_legacy, unit.p, unit.n);
-	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, CL_KpnpConsole))
+	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, CLK_ServerCommand))
 	{
 	case LEGACY_BAD:
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
@@ -1002,7 +1012,6 @@ void CL_KpnpCommand (const usercmd_t *cmd)
 	CLK_Poll ();
 }
 
-// (called from inside a handler, by CL_ParseLegacy: it must not drain the events)
 void CL_KpnpConsole (const char *text)
 {
 	if (!CL_KpnpActive () || clk.closing)
