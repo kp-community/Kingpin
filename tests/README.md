@@ -1013,11 +1013,12 @@ two clients and one repeat. The full run is `svtwin.py --kphost KPHOST --game GA
 
 The engine's structured log (`last-run.log`) holds, besides the events named above:
 
-- `kpnp.closed`, each side's close line. Its counts end with `stepbacks=N cut_entities=N`, always printed: `stepbacks`
-  is the client's count of entities a snapshot showed at its base's origin after a newer snapshot showed them elsewhere,
-  leaving out an entity that was held back and catches up to a newer base, and counted only while the frames it needs are
-  still held (0 on the server's line), and `cut_entities` the server's count of entities left out of snapshots at the client's `max_entities`
-  (0 on the client's line).
+- `kpnp.closed`, each side's close line. Its counts end with `stepbacks=N gaps=N cut_entities=N`, always printed:
+  `stepbacks` is the client's count of entities a snapshot showed at its base's origin after a newer snapshot showed them
+  elsewhere, leaving out an entity that was held back and catches up to a newer base, and counted only while the frames it
+  needs are still held (0 on the server's line); `gaps` the client's count of entities a snapshot showed that the snapshot
+  read before it left out and the one before that showed (0 on the server's line); and `cut_entities` the server's count
+  of entities left out of snapshots at the client's `max_entities` (0 on the client's line).
 - `kpnp.server`, one for the server as a whole, for each level when the next begins and for the last at the server's end:
   `level=<serial> events_drain_max=<n> events_dropped=<sum>`, the most library events one drain took during that level
   and the events the connections dropped since the server started; `events_drain_max` is the ring's occupancy while

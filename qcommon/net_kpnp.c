@@ -255,13 +255,14 @@ void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *l
 
 	Com_sprintf (out, size, "map=%s seconds=%.1f bytes_sent=%llu bytes_received=%llu commands=%llu applied=%llu "
 		"units=%llu sound_events=%llu table_sets=%llu paced_ms=%llu window_stalled_ms=%llu signon_ignored=%llu "
-		"snaps_gone=%llu rows_read=%llu read_us=%llu stepbacks=%llu cut_entities=%llu",
+		"snaps_gone=%llu rows_read=%llu read_us=%llu stepbacks=%llu gaps=%llu cut_entities=%llu",
 		KPLog_Q (level->map[0] ? level->map : "-"), st->age.v / 1000000.0, (unsigned long long)st->bytes_sent,
 		(unsigned long long)st->bytes_received, (unsigned long long)n->commands, (unsigned long long)n->applied,
 		(unsigned long long)n->units, (unsigned long long)n->sound_events, (unsigned long long)n->table_sets,
 		(unsigned long long)(st->paced.v / 1000), (unsigned long long)(st->window_stalled.v / 1000),
 		(unsigned long long)n->signon_ignored, (unsigned long long)n->snaps_gone, (unsigned long long)n->rows_read,
-		(unsigned long long)n->read_us, (unsigned long long)n->stepbacks, (unsigned long long)n->cut_entities);
+		(unsigned long long)n->read_us, (unsigned long long)n->stepbacks, (unsigned long long)n->gaps,
+		(unsigned long long)n->cut_entities);
 }
 
 int Netkpnp_Ms (double from, double to)

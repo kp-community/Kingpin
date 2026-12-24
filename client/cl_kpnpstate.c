@@ -50,7 +50,8 @@ static int				ks_vis_areas;	// the areas it was made for
 
 _Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row must fit the rows' stride");
 
-// the snapshot's number, and for each entity the number of the last snapshot that held it
+// the snapshot's number (the level's first is 2), and for each entity the number of the last snapshot that held it (0:
+// none)
 static unsigned		ks_snap_no;
 static unsigned		ks_seen[MAX_EDICTS];
 
@@ -259,8 +260,9 @@ static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_eve
 	return r;
 }
 
-// entity i of the rows read, into the frame
-static qboolean KS_FrameEntity (size_t i, clk_close_t *why)
+// entity i of the rows read, into the frame; counts takes a gap: the entity was in the snapshot before the last, not in
+// the last
+static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *why)
 {
 	const unsigned	number = ks_entities[i].v;
 	entity_state_t	s;
@@ -280,6 +282,7 @@ static qboolean KS_FrameEntity (size_t i, clk_close_t *why)
 	CL_SetModelLighting (&s, lightbits);
 
 	continued = ks_seen[number] == ks_snap_no - 1;
+	counts->gaps += ks_seen[number] && ks_seen[number] == ks_snap_no - 2;
 	ks_seen[number] = ks_snap_no;
 	// as protocol 32's client: the old origin of an entity that stays is its origin in the frame before; a beam's is
 	// the server's
@@ -478,7 +481,7 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	cl.frame.parse_entities = cl.parse_entities;
 	ks_snap_no++;
 	for (i = 0; i < count; i++)
-		if (!KS_FrameEntity (i, why))
+		if (!KS_FrameEntity (i, counts, why))
 		{
 			cl.frame.valid = false;		// the last whole picture stays up until the connection ends
 			return false;
