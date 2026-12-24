@@ -65,6 +65,8 @@ CAUSES = (
 SIGNATURE = bytes.fromhex("4b504e500d0a1a0a")
 LIMIT = 10  # differences shown
 SETTLE = 12  # the frames after a level change in which the live play's log is still taking in the level's declarations
+# the line a play ends with when the map its level names is not the one in the store (the client has one of its own)
+NOT_THE_MAP = re.compile(r"^the map \S+ (is not installed|differs from the server's)$", re.MULTILINE)
 ALIGN = 6  # the frames of the demo that tell where in the live play it began
 TIED = "tied"  # the name the tied-file test records under
 TIED_WAIT = 180  # seconds a program of the tied-file test may take
@@ -483,9 +485,11 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
 
 
 def check_tied(a: argparse.Namespace, out: Path) -> bool:
-    """a recording made against the engine's dedicated server on the content kpnpdl.py serves, whose map the client
-    fetched into its store and does not have installed: played with the store as it is, the demo shows its level
-    and ends; played with the store emptied, it ends with the map's "not installed" line (no error)"""
+    """a recording made against the engine's dedicated server on the content kpnpdl.py serves: the client fetched the
+    server's map into its store (it has one of its own under that name, a different file). Played with the store as it
+    is, the demo's manifest ties the map to the stored file: it shows its level and ends. Played with the store
+    emptied, the client's own map is not the server's: the play ends with a line that says so (a client with no map
+    would say it is not installed), and no error"""
     import kpnpcontent  # noqa: PLC0415
     import kpnpdl  # noqa: PLC0415
 
@@ -536,13 +540,13 @@ def check_tied(a: argparse.Namespace, out: Path) -> bool:
     problems = []
     if not kept[0] or [k.get("cause") for k in kept[1]] != ["end"] or int(kept[1][0]["snapshots"]) < MIN_FRAMES:
         problems.append(f"with the store as it was: {kept[:2]}")
-    if not emptied[0] or [k.get("cause") for k in emptied[1]] != ["state"] or "is not installed" not in emptied[2]:
+    if not emptied[0] or [k.get("cause") for k in emptied[1]] != ["state"] or not NOT_THE_MAP.search(emptied[2]):
         problems.append(f"with the store emptied: {emptied[:2]}, its console ended: {emptied[2].splitlines()[-6:]}")
     if "ERROR" in kept[2] or "ERROR" in emptied[2]:
         problems.append("a play printed an error")
     if problems:
         return fail("tied", "; ".join(problems))
-    print("tied: ok: the recording's map is in the store: played; with the store emptied: the map is not installed")
+    print("tied: ok: the recording's map is in the store: played; with the store emptied: the map is not the server's")
     return True
 
 
