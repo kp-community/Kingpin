@@ -202,6 +202,10 @@ static void SubdividePolygon (int numverts, float *verts, int level)
 	float		*dist, split, frac;
 	float		*vert;
 
+	// a count past INT_MAX is a map that is refused: its exact size is not needed
+	if (warp_count && *warp_count > INT_MAX)
+		return;
+
 	BoundPoly (numverts, verts, mins, maxs);
 
 	for (axis = 0; axis < 3; axis++)

@@ -1185,6 +1185,24 @@ def warp_cases() -> Iterator[Case]:
         )
 
 
+def warp_range_cases() -> Iterator[Case]:
+    """a warped face whose vertexes visit the corners of the whole range is cut into a piece for every 64-unit cell:
+    its pieces are counted only until the map is past the memory it may take"""
+    r = 16384.0
+    corners = [[-r, -r, -r], [r, -r, -r], [r, r, -r], [-r, r, -r], [-r, r, r], [r, r, r], [r, -r, r], [-r, -r, r]]
+    b = base()
+    tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+    bsp.add_polygon(b, corners, texinfo=tex)
+    yield refuses(
+        "bsp.warp.fills_range",
+        "BSP-WARP-02",
+        "a warped face of 8 vertexes at the corners of the cube from -16384 to 16384",
+        b,
+        rf"not enough memory for map {NAME}",
+        was="hang",
+    )
+
+
 def qbsp_cases() -> Iterator[Case]:
     """the QBSP layout: a map loads as its IBSP form does, and counts past 65,535 that only its 32-bit fields number"""
     yield loads("bsp.qbsp.base", "BSP-HDR-01", "base() in the QBSP layout", bsp.widen(base()))
@@ -1407,6 +1425,7 @@ def cases() -> Iterator[Case]:
         node_face_cases,
         node_claim_cases,
         warp_cases,
+        warp_range_cases,
         memory_cases,
         video_memory_cases,
         qbsp_cases,
