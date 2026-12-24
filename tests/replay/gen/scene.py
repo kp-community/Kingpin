@@ -328,8 +328,8 @@ class Scene:
         """one frame: view = dict(org, ang, fov_x, fov_y, x, y, w, h, blend); ents: dicts of entity fields; twod:
         x-line texts drawn after RenderFrame, with the q2d data lines of Draw2DQuads before their call; anims: a list of
         request dicts (SetEntityAnims before RenderFrame) or None; poses: (poses, references) as for entity_poses, sent
-        before RenderFrame, or None; areabytes: the length the host gives, when not that of areabits; kp_ext: the dlights'
-        kp_ext, in their order (the rest 0)"""
+        before RenderFrame, or None; areabytes: the length the host gives, when not that of areabits; kp_ext: the
+        dlights' kp_ext, in their order (the rest 0)"""
         self.time += dt
         self.frame_no += 1
         self.clock()
