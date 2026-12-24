@@ -22,10 +22,10 @@ def models_only_part_skins(s: Scene) -> None:
     (md3, glb), _ = room(s, models=["models/gen/md3only.mdx", "models/gen/glbonly.mdx"])
     s.model_skin(md3, "models/gen/twobox_b.tga")
     s.model_skin(glb, "models/gen/twobox_b.tga")
-    parts = {"has_parts": 1, "skinnum_parts": (1, 0, 0, 0, 0, 0, 0, 0)}
+    skins = (1, 0, 0, 0, 0, 0, 0, 0)
     e: list[Entity] = [
-        {"model": md3, "origin": (180, 160, 0), "angles": (0, 30, 0), **parts},
-        {"model": glb, "origin": (180, 96, 0), "angles": (0, 30, 0), **parts},
+        {"model": md3, "origin": (180, 160, 0), "angles": (0, 30, 0), "has_parts": 1, "skinnum_parts": skins},
+        {"model": glb, "origin": (180, 96, 0), "angles": (0, 30, 0), "has_parts": 1, "skinnum_parts": skins},
     ]
     for _ in range(2):
         s.frame(EYE, e, twod=caption("part skins on md3 only and glb only: orange post, green and white block"))
