@@ -312,44 +312,43 @@ static int ent_index (const struct edict_s *e)
 	return (int)((p - base) / sizeof(world_ents[0]));
 }
 
-// the result, and when the step was accepted every output of it; the little-endian bytes of the words go to the hash
-static void hash_step (tape_hash_t *t, qboolean ok, const pmove_t *pm, const pmstep_t *step)
+// every output of a step
+static void put_outputs (tape_hash_t *t, const pmove_t *pm, const pmstep_t *step)
+{
+	int		i;
+
+	put (t, (uint32_t)pm->s.pm_type);
+	for (i = 0; i < 3; i++)
+	{
+		put (t, (uint32_t)(int32_t)pm->s.origin[i]);
+		put (t, (uint32_t)(int32_t)pm->s.velocity[i]);
+		put (t, (uint32_t)(int32_t)pm->s.delta_angles[i]);
+		put_float (t, pm->viewangles[i]);
+		put_float (t, pm->mins[i]);
+		put_float (t, pm->maxs[i]);
+		put_float (t, step->vehicle_vec[i]);
+	}
+	put (t, pm->s.pm_flags);
+	put (t, pm->s.pm_time);
+	put (t, (uint32_t)(int32_t)pm->s.gravity);
+	put (t, pm->s.runscale);
+	put (t, (uint32_t)pm->numtouch);
+	for (i = 0; i < pm->numtouch && i < MAXTOUCH; i++)
+		put (t, (uint32_t)ent_index (pm->touchents[i]));
+	put_float (t, pm->viewheight);
+	put (t, (uint32_t)ent_index (pm->groundentity));
+	put (t, (uint32_t)pm->watertype);
+	put (t, (uint32_t)pm->waterlevel);
+	put (t, (uint32_t)pm->footsteptype);
+	put (t, (uint32_t)pm->wall_collision);
+}
+
+// the words so far, as little-endian bytes, into the hash; none left
+static void flush (tape_hash_t *t)
 {
 	uint8_t		bytes[sizeof(t->words)];
 	int			i;
 
-	t->count = 0;
-	put (t, ok ? 1u : 0u);
-	put (t, (uint32_t)world_calls);
-	put (t, (uint32_t)world_chain);
-	put (t, (uint32_t)(world_chain >> 32));
-	if (ok)
-	{
-		put (t, (uint32_t)pm->s.pm_type);
-		for (i = 0; i < 3; i++)
-		{
-			put (t, (uint32_t)(int32_t)pm->s.origin[i]);
-			put (t, (uint32_t)(int32_t)pm->s.velocity[i]);
-			put (t, (uint32_t)(int32_t)pm->s.delta_angles[i]);
-			put_float (t, pm->viewangles[i]);
-			put_float (t, pm->mins[i]);
-			put_float (t, pm->maxs[i]);
-			put_float (t, step->vehicle_vec[i]);
-		}
-		put (t, pm->s.pm_flags);
-		put (t, pm->s.pm_time);
-		put (t, (uint32_t)(int32_t)pm->s.gravity);
-		put (t, pm->s.runscale);
-		put (t, (uint32_t)pm->numtouch);
-		for (i = 0; i < pm->numtouch && i < MAXTOUCH; i++)
-			put (t, (uint32_t)ent_index (pm->touchents[i]));
-		put_float (t, pm->viewheight);
-		put (t, (uint32_t)ent_index (pm->groundentity));
-		put (t, (uint32_t)pm->watertype);
-		put (t, (uint32_t)pm->waterlevel);
-		put (t, (uint32_t)pm->footsteptype);
-		put (t, (uint32_t)pm->wall_collision);
-	}
 	for (i = 0; i < t->count; i++)
 	{
 		bytes[4 * i] = (uint8_t)t->words[i];
@@ -358,6 +357,31 @@ static void hash_step (tape_hash_t *t, qboolean ok, const pmove_t *pm, const pms
 		bytes[4 * i + 3] = (uint8_t)(t->words[i] >> 24);
 	}
 	SHA256_Update (&t->sha, bytes, (size_t)t->count * 4);
+	t->count = 0;
+}
+
+// the result, and when the step was accepted every output of it
+static void hash_step (tape_hash_t *t, qboolean ok, const pmove_t *pm, const pmstep_t *step)
+{
+	put (t, ok ? 1u : 0u);
+	put (t, (uint32_t)world_calls);
+	put (t, (uint32_t)world_chain);
+	put (t, (uint32_t)(world_chain >> 32));
+	if (ok)
+		put_outputs (t, pm, step);
+	flush (t);
+}
+
+// the SHA-256 of a step's outputs: two equal ones are two equal states
+static void outputs_digest (const pmove_t *pm, const pmstep_t *step, char *hex)
+{
+	tape_hash_t	t;
+
+	SHA256_Init (&t.sha);
+	t.count = 0;
+	put_outputs (&t, pm, step);
+	flush (&t);
+	SHA256_Hex (&t.sha, hex);
 }
 
 typedef struct
@@ -372,9 +396,9 @@ static void run_tape (movecode_t *m, int count, tape_result_t *res)
 {
 	tape_hash_t	t;
 	rng_t		r;
-	pmove_t		pm, before_pm;
-	pmstep_t	step, before_step;
-	char		why[128];
+	pmove_t		pm;
+	pmstep_t	step;
+	char		why[128], before[SHA256_HEX], after[SHA256_HEX];
 	int			i;
 
 	memset (res, 0, sizeof(*res));
@@ -389,13 +413,13 @@ static void run_tape (movecode_t *m, int count, tape_result_t *res)
 			edge_record (i, &pm, &step);
 		else
 			random_record (&r, &pm, &step);
-		memcpy (&before_pm, &pm, sizeof(pm));
-		memcpy (&before_step, &step, sizeof(step));
+		outputs_digest (&pm, &step, before);
 		ok = Movecode_Run (m, &pm, &step, why, sizeof(why));
 		if (!ok)
 		{
 			res->refused++;
-			if (memcmp (&pm, &before_pm, sizeof(pm)) || memcmp (&step, &before_step, sizeof(step)))
+			outputs_digest (&pm, &step, after);
+			if (strcmp (before, after))
 				res->changed++;
 		}
 		hash_step (&t, ok, &pm, &step);
@@ -516,7 +540,7 @@ static void test_world_is_pure (void)
 		a[0] = (float)i;
 		one = world_trace (a, b, c, d);
 		two = world_trace (a, b, c, d);
-		TEST_CHECK (!memcmp (&one.endpos, &two.endpos, sizeof(one.endpos)) && one.fraction == two.fraction && one.ent == two.ent);
+		TEST_CHECK (VectorCompare (one.endpos, two.endpos) && one.fraction == two.fraction && one.ent == two.ent);
 		TEST_CHECK (world_pointcontents (a) == world_pointcontents (a));
 		TEST_CHECK (one.fraction >= 0 && one.fraction <= 1);
 	}
