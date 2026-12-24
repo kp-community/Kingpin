@@ -48,6 +48,17 @@ def edges() -> bytes:
     return m.pack()
 
 
+def large() -> bytes:
+    """a map with a lightmap of 200 x 40 luxels and one of 40 x 200 (each of more than 867 luxels, and wider or taller
+    than 1.21's page: the pages are 256 x 256), of four colours each, then 14 tiles of 30 x 16"""
+    cols, rows = EDGES
+    m = TileMap(T30, cols, rows)
+    wide, tall = Kind(200, 40, quadrants=True), Kind(40, 200, quadrants=True)
+    tiles = [Tile(0, 0, 0, SWITCHED, wide), Tile(1, 0, 1, SWITCHED, tall)]
+    m.wall(0, tiles + [Tile(i, 0, i % LIGHTS, SWITCHED) for i in range(2, cols * rows)])
+    return m.pack()
+
+
 PAGES125 = (40, 100)  # 4,000 tiles of 30 x 16: 125 pages of 32 (a tall grid: the picture shows its middle)
 OVERLAYS = {  # map name: (the grid of its tiles, the tiles, the overlay's lightmap pages)
     "gen_t3_ovl128": (PAGES, 4032, 1),  # 126 + 1 = 128 lightmap pages in all, the most there are
@@ -267,6 +278,7 @@ def maps() -> dict[str, bytes]:
         "gen_t3_pages130": all_cells(T30, *PAGES, tiles=4129, styles=SWITCHED),
         "gen_t3_pages300": all_cells(T30, 100, 96, styles=SWITCHED),
         "gen_t3_edges": edges(),
+        "gen_t3_large": large(),
         "gen_t3_vis65536": vis65536(),
         "gen_t3_vis_few": vis_few(),
         "gen_t3_inline1024": bsp.two_rooms("gen", padding=MAX_MODELS - 2),

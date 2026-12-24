@@ -450,11 +450,15 @@ _Noreturn void LM_NoVideoMemory (void);			// gl_rsurf.c: refuses the map being l
 void GL_BuildPolygonFromSurface (msurface_t *fa);
 void GL_CreateSurfaceLightmap (msurface_t *surf);
 qboolean GL_LightmapFits (int w, int h);
+int GL_MaxLightmapSide (void);					// gl_rsurf.c: the largest power of two a lightmap page can be: the driver's largest texture rounded down, at least 128
 qboolean R_SurfaceHasLightmap (const msurface_t *surf);
-void GL_BeginBuildingLightmaps (model_t *m);
+void GL_BeginBuildingLightmaps (model_t *m, int widest, int tallest);
+void LM_PageSize (int *w, int *h);				// gl_rsurf.c: the size of every lightmap page of the map, in luxels
 void GL_EndBuildingLightmaps (void);
 void R_SetCacheState (msurface_t *surf);		// gl_light.c
 void R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
+byte *R_LightmapScratch (int luxels);				// gl_light.c: room for one lightmap of luxels luxels in texture format, asked for before R_BuildLightMap
+void R_FreeLightBlock (void);						// gl_light.c: the light block and the scratch are freed
 qboolean LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist, int ownOffset);
 
 // the texels of every lightmap page: blue, green, red, alpha, the layout drivers keep textures in (gl_core.h)

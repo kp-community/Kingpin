@@ -12,10 +12,11 @@
 # See the GNU General Public License for more details.
 """bsp_draw.py: a map drawn for one frame (kploader's "draw" loader), with its inline model in view, with and without
 multitexture (gl_ext_multitexture, which the renderer reads when it starts). The model has a lit face and a sky face,
-which has no lightmap: one a lightmap page could hold, one whose texture's T axis is out of the range the renderer gives
-extents in, so that its lightmap would be no luxel high and as wide as a face's extents can be, and one wider and one
-taller than a page. A face that ended the game in 1.21 comes last, so that the cases before it still run when one
-does. The collision loader is not run on these maps (tests/README.md, "The loader tests")."""
+which has no lightmap: one a lightmap page could hold, one whose texture's T axis is out of the range the renderer
+gives extents in, so that its lightmap would be no luxel high and as wide as a face's extents can be, and one wider
+and one taller than 1.21's page. A lit face of 300 by 40 luxels, on a page of 512 by 128, is drawn too. A face that
+ended the game in 1.21 comes last, so that the cases before it still run when one does. The collision loader is not
+run on these maps (tests/README.md, "The loader tests")."""
 
 from collections.abc import Iterator
 
@@ -24,7 +25,7 @@ from loaders.cases import Case, Ok
 from loaders.cases.bsp_header import base
 from loaders.formats import bsp
 
-# the widest lightmap a face's extents (a short in the renderer) give: 16 * (2048 - 1) texels
+# the widest lightmap a face's extents give in these cases: 16 * (2048 - 1) texels
 WIDEST = 2048
 
 # the sky faces: (name, what it is, s and t luxels, the T axis out of range, what 1.21 does without multitexture)
@@ -46,6 +47,16 @@ def model_map(s: int, t: int, *, t_out_of_range: bool) -> bsp.Bsp:
     bsp.add_quad(b, s, t, texinfo=sky)
     bsp.pack_lighting(b, [0, lit])
     b.models.append(bsp.Model([0.0, 0.0, 0.0], [64.0, 64.0, 0.0], [0.0, 0.0, 0.0], 0, lit, 2))
+    return b
+
+
+def large_lit_map(s: int, t: int) -> bsp.Bsp:
+    """base() with an inline model of two lit faces facing up at the origin: one of 3 by 3 luxels, and one of s by t"""
+    b = base()
+    small = bsp.add_quad(b, 3, 3)
+    big = bsp.add_quad(b, s, t)
+    bsp.pack_lighting(b, [0, small, big])
+    b.models.append(bsp.Model([0.0, 0.0, 0.0], [64.0, 64.0, 0.0], [0.0, 0.0, 0.0], 0, small, 2))
     return b
 
 
@@ -85,6 +96,22 @@ def polygon_cases() -> Iterator[Case]:
     )
 
 
+def large_cases() -> Iterator[Case]:
+    """a lit face of 300 by 40 luxels, which 1.21 has no page for: the lightmap pages are 512 by 128"""
+    data = large_lit_map(300, 40).build()
+    for label, value in (("multitexture", "1"), ("no_multitexture", "0")):
+        yield Case(
+            f"bsp.draw.lit_300x40_{label}",
+            "BSP-DRAW-01",
+            f"an inline model with a lit face of 300 by 40 luxels, drawn with gl_ext_multitexture {value}",
+            data,
+            Ok(),
+            "fatal",
+            loader="draw",
+            cvars={"gl_ext_multitexture": value},
+        )
+
+
 def cases() -> Iterator[Case]:
     yield from polygon_cases()
     for name, doc, s, t, out_of_range, was_off in SKY_FACES:
@@ -100,3 +127,4 @@ def cases() -> Iterator[Case]:
                 loader="draw",
                 cvars={"gl_ext_multitexture": value},
             )
+    yield from large_cases()

@@ -90,7 +90,7 @@ See the GNU General Public License for more details.
 #define OVL_MAXSURFS	(1 << 20)
 #define OVL_MAXPAGES	64
 #define OVL_LM_MAXDIM	2048
-#define OVL_CPU_TEXELS	867			// R_BuildLightMap's s_blocklights holds this many texels (gl_light.c: size > sizeof (s_blocklights) >> 4)
+#define OVL_CPU_TEXELS	867			// the most luxels of an overlay surface the CPU lightmap paths take; a larger one is SURF_OVL_GPU
 #define OVL_LEAF_EPS	1.0f		// the surface box is grown by this much before it is pushed down the BSP (a face on a node plane stays in its leaf)
 #define OVL_HIDE_NEAR	64.0f		// a surface seen through hidden faces takes the leaves of those within this many units of the nearest (estimated)
 
@@ -3662,8 +3662,10 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		if (pp->copy && s->texinfo == mod->surfaces[pp->host].texinfo && !(r_overlay_diag->value == 5))
 		{
 			const msurface_t	*h = &mod->surfaces[pp->host];
+			int					pagew, pageh;
 
-			if (h->samples && s->samples && !memcmp (h->styles, s->styles, 4) && h->light_s == s->light_s && h->light_t == s->light_t
+			LM_PageSize (&pagew, &pageh);		// the copy's texture coordinates are fractions of the overlay page: the face's page must be the same size
+			if (pg->w == pagew && pg->h == pageh && h->samples && s->samples && !memcmp (h->styles, s->styles, 4) && h->light_s == s->light_s && h->light_t == s->light_t
 				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !memcmp (h->samples, s->samples, smax * tmax * 3 * pc->nstyles)
 				&& h->lightmaptexturenum > 0)
 			{

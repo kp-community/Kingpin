@@ -886,7 +886,7 @@ False when the samples' offset is not inside the lightdata.
 */
 static qboolean Mod_NeutralLightmap (msurface_t *surf)
 {
-	int		size = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1) * 3;
+	int		size = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1) * 3;		// Mod_FaceSamples has seen that this fits an int
 	int		level = (int)(gl_state.inverse_intensity * 255);
 	int		lightOffset = (int)(surf->samples - loadmodel->lightdata);
 
@@ -959,27 +959,35 @@ static void Mod_FitFenceTile (msurface_t *surf)
 =================
 Mod_FaceSamples
 
-The lighting samples of a face, at lightOffset in the lightdata (-1: none, NULL). A surface with a lightmap is refused when its
-extents do not fit the lightmap pages, with or without samples, or its lightmap (one for each of its styles) is not inside the
-lighting. A surface without a lightmap has no samples when its offset is outside the lighting. A map without lighting has no
-samples on any face.
+The lighting samples of a face, at lightOffset in the lightdata (-1: none, NULL). A surface with a lightmap is refused when it
+has no extents, or its lightmap is larger than the video driver's textures, with or without samples, or its lightmap (one for
+each of its styles) is not inside the lighting. A surface without a lightmap has no samples when its offset is outside the
+lighting. A map without lighting has no samples on any face.
 =================
 */
 static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceNum)
 {
-	int		nummaps, luxels;
+	int		nummaps, luxels, w, h;
 
 	if (surf->texinfo->flags & SURF_NOLIGHTMAP)
 		return (lightOffset >= 0 && lightOffset <= loadmodel->lightsize) ? loadmodel->lightdata + lightOffset : NULL;
 
-	if (surf->extents[0] < 0 || surf->extents[1] < 0 || !GL_LightmapFits ((surf->extents[0] >> 4) + 1, (surf->extents[1] >> 4) + 1))
+	if (surf->extents[0] < 0 || surf->extents[1] < 0)
 		ri.Sys_Error (ERR_DROP, "Bad surface extents of face %i in %s", faceNum, loadmodel->name);
+	w = (surf->extents[0] >> 4) + 1;
+	h = (surf->extents[1] >> 4) + 1;
+	if (!GL_LightmapFits (w, h))
+		ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: the lightmap of face %i in %s is %i by %i luxels, more than the video driver's textures hold (%i)",
+			faceNum, loadmodel->name, w, h, GL_MaxLightmapSide ());
+	// a lightmap is built in the light block (12 bytes a luxel) and its scratch (4): the byte counts must fit an int
+	if (!BSP_CountFits (w, h) || !BSP_CountFits (w * h, 16))
+		Mod_NoMemory ();
 	if (lightOffset == -1 || !loadmodel->lightdata)
 		return NULL;
-	luxels = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1);
+	luxels = w * h;
 	for (nummaps = 0; nummaps < MAXLIGHTMAPS && surf->styles[nummaps] != 255; nummaps++)
 		;
-	if (lightOffset < 0 || nummaps * luxels * 3 > loadmodel->lightsize - lightOffset)
+	if (lightOffset < 0 || lightOffset > loadmodel->lightsize || (nummaps > 0 && luxels > (loadmodel->lightsize - lightOffset) / (3 * nummaps)))
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad lighting offset %i of face %i in %s", lightOffset, faceNum, loadmodel->name);
 	return loadmodel->lightdata + lightOffset;
 }
@@ -1058,13 +1066,24 @@ the map overlay's triangles as surfaces too, and the sky's clip scratch for sky 
 static void Mod_LoadFaces (rbsp_t *map, int skyverts)
 {
 	msurface_t	*surf;
-	int			faceNum;
+	int			faceNum, widest = 0, tallest = 0;
 
 	Mod_BuildFaces (map);
 	GL_WarpFree ();
 
+	// the lightmap pages are sized for the largest lightmap (a translucent face found unlit later is counted too)
+	for (faceNum = 0, surf = loadmodel->surfaces; faceNum < loadmodel->numsurfaces; faceNum++, surf++)
+	{
+		if (surf->texinfo->flags & SURF_NOLIGHTMAP)
+			continue;
+		if ((surf->extents[0] >> 4) + 1 > widest)
+			widest = (surf->extents[0] >> 4) + 1;
+		if ((surf->extents[1] >> 4) + 1 > tallest)
+			tallest = (surf->extents[1] >> 4) + 1;
+	}
+
 	currentmodel = loadmodel;
-	GL_BeginBuildingLightmaps (loadmodel);
+	GL_BeginBuildingLightmaps (loadmodel, widest, tallest);
 	for (faceNum = 0, surf = loadmodel->surfaces; faceNum < loadmodel->numsurfaces; faceNum++, surf++)
 	{
 		if (!(surf->texinfo->flags & SURF_NOLIGHTMAP))

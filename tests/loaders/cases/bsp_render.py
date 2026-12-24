@@ -485,8 +485,8 @@ def lit_quad_map(s: int, t: int) -> bsp.Bsp:
 
 
 def extent_cases() -> Iterator[Case]:
-    # the page: a lightmap is at most BLOCK_WIDTH - 1 luxels wide and BLOCK_HEIGHT high; and at most MAX_LIGHTMAP_LUXELS
-    # in all, which is what the renderer's light map builder holds (Quake II's limit too)
+    # the original game's page: a lightmap is at most BLOCK_WIDTH - 1 luxels wide and BLOCK_HEIGHT high, and at most
+    # MAX_LIGHTMAP_LUXELS in all, which is what its light map builder holds
     wide, tall, most = bsp.BLOCK_WIDTH - 1, bsp.BLOCK_HEIGHT, bsp.MAX_LIGHTMAP_LUXELS
     for s, t, label in (
         (1, 1, "1x1"),
@@ -498,34 +498,54 @@ def extent_cases() -> Iterator[Case]:
         (17, most // 17, "all_luxels_tall"),
     ):
         yield loads(f"bsp.extents.fits_{label}", "BSP-FACE-03", f"a lightmap of {s} by {t} luxels", lit_quad_map(s, t))
-    # 1.21 finds such a lightmap no place on the page, nor on a new one: the fatal "Consecutive calls to LM_AllocBlock"
-    for s, t, label in (
-        (wide + 1, 1, "too_wide"),
-        (1, tall + 1, "too_tall"),
-        (wide + 1, tall + 1, "too_big"),
+    # The renderer has no limit of its own on a lightmap (its pages and light block are sized from the map): these
+    # are the lightmaps 1.21 refuses, with the fatal "Consecutive calls to LM_AllocBlock" or "Bad s_blocklights size"
+    for s, t, label, was in (
+        (wide + 1, 1, "too_wide", "fatal"),
+        (1, tall + 1, "too_tall", "fatal"),
+        (wide + 1, tall + 1, "too_big", "fatal"),
+        (wide, tall, "over_luxels_page_fit", "drop"),
+        (wide, most // wide + 1, "over_luxels_widest_one_row_more", "drop"),
+        (most // tall + 1, tall, "over_luxels_tallest_one_column_more", "drop"),
+        (most // 17 + 1, 17, "over_luxels_one_luxel_more", "drop"),
     ):
+        yield loads(
+            f"bsp.extents.{label}",
+            "BSP-FACE-03",
+            f"a lightmap of {s} by {t} = {s * t} luxels: more than the original game's page or light block holds",
+            lit_quad_map(s, t),
+            was=was,
+        )
+    # large faces, lit and with no lighting offset: the pages grow to a power of two that holds them
+    for s, t, label in (
+        (300, 300, "300x300"),
+        (2047, 2, "2047x2"),
+        (2, 2048, "2x2048"),
+        (bsp.MAX_DRIVER_TEXTURE - 1, 1, "widest_the_driver_takes"),
+        (1, bsp.MAX_DRIVER_TEXTURE, "tallest_the_driver_takes"),
+    ):
+        doc = f"a lit lightmap of {s} by {t} luxels"
+        yield loads(f"bsp.extents.large_{label}", "BSP-FACE-03", doc, lit_quad_map(s, t), was="fatal")
+    unlit = base()
+    bsp.add_quad(unlit, 300, 300, lightofs=-1)
+    doc = "a lightmap of 300 by 300 luxels with no lighting offset"
+    yield loads("bsp.extents.large_unlit_300x300", "BSP-FACE-03", doc, unlit, was="fatal")
+    # a lightmap larger than the video driver's textures is refused before anything is uploaded
+    most = bsp.MAX_DRIVER_TEXTURE
+    for s, t, label in ((most, 1, "too_wide_for_driver"), (1, most + 1, "too_tall_for_driver")):
         yield refuses(
             f"bsp.extents.{label}",
             "BSP-FACE-03",
-            f"a lightmap of {s} by {t} luxels: not a place on a page",
+            f"a lightmap of {s} by {t} luxels: more than the video driver's textures hold",
             lit_quad_map(s, t),
-            rf"Bad surface extents of face 1 in {NAME}",
+            rf"the lightmap of face 1 in {NAME} is {s} by {t} luxels, "
+            rf"more than the video driver's textures hold \({most}\)",
             was="fatal",
         )
-    for s, t, label in (
-        (wide, tall, "page_fit"),
-        (wide, most // wide + 1, "widest_one_row_more"),
-        (most // tall + 1, tall, "tallest_one_column_more"),
-        (most // 17 + 1, 17, "one_luxel_more"),
-    ):
-        yield refuses(
-            f"bsp.extents.over_luxels_{label}",
-            "BSP-FACE-03",
-            f"a lightmap of {s} by {t} = {s * t} luxels, more than the {most} the light map builder holds",
-            lit_quad_map(s, t),
-            r"Bad s_blocklights size",
-            was="drop",
-        )
+    # after a map with large pages the next map has the smallest again
+    yield loads(
+        "bsp.extents.large_then_base", "BSP-FACE-03", "a map after one with 300 by 300 luxels", base(), was="accept"
+    )
 
 
 def extent_shape_cases() -> Iterator[Case]:
@@ -598,8 +618,8 @@ def extent_shape_cases() -> Iterator[Case]:
             was=was,
             why=why,
         )
-    # a lightmap wider than the page with no height was given columns past the end of the page's allocation table; in
-    # 1.21 neither lightmap has a place on a page (the axis that is not a number gives hundreds of luxels)
+    # a lightmap wider than 1.21's page with no height has no extents and is refused; one with a height loads (in 1.21
+    # neither has a place on a page: the axis that is not a number gives hundreds of luxels)
     wide = bsp.BLOCK_WIDTH + 32
     for label, t_axis in (
         ("no_height", [0.0, nan, 0.0, 0.0]),
@@ -610,14 +630,23 @@ def extent_shape_cases() -> Iterator[Case]:
         bsp.add_polygon(
             b, [[0.0, 0.0, 0.0], [0.0, 64.0, 0.0], [64.0, 64.0, 0.0], [64.0, 0.0, 0.0]], texinfo=tex, lightofs=-1
         )
-        yield refuses(
-            f"bsp.extents.unlit_wide_{label}",
-            "BSP-FACE-03",
-            f"a face with no lightmap offset and a lightmap {wide + 1} luxels wide ({label.replace('_', ' ')})",
-            b,
-            bad_extents,
-            was="fatal",
-        )
+        if label == "no_height":
+            yield refuses(
+                f"bsp.extents.unlit_wide_{label}",
+                "BSP-FACE-03",
+                f"a face with no lightmap offset and a lightmap {wide + 1} luxels wide ({label.replace('_', ' ')})",
+                b,
+                bad_extents,
+                was="fatal",
+            )
+        else:
+            yield loads(
+                f"bsp.extents.unlit_wide_{label}",
+                "BSP-FACE-03",
+                f"a face with no lightmap offset and a lightmap {wide + 1} luxels wide ({label.replace('_', ' ')})",
+                b,
+                was="fatal",
+            )
     # one coordinate that is not a number among finite ones: no extents, so the lit face is refused
     skip = lit_quad_map(3, 3)
     skip.vertexes[-1].point = [nan, 0.0, 0.0]

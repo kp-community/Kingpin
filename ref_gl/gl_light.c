@@ -674,7 +674,51 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 
 //===================================================================
 
-static float s_blocklights[34*34*3];
+/*
+The light block (three floats a luxel) and the scratch of one lightmap in texture format (four bytes a luxel) have room for the
+largest lightmap built since GL_BeginBuildingLightmaps. Every face with a lightmap and every overlay surface of a page is built
+once while the map loads, so when the load ends the blocks hold the map's largest and no frame grows them.
+*/
+static float	*s_blocklights;
+static byte		*s_lightscratch;
+static int		s_lightroom;		// luxels both blocks have room for
+
+// gives both blocks room for luxels luxels
+static void R_LightBlockRoom (int luxels)
+{
+	float	*block;
+	byte	*scratch;
+
+	if (luxels <= s_lightroom)
+		return;
+	if (!BSP_CountFits (luxels, 3 * sizeof (float)))
+		Mod_NoMemory ();
+	block = (float *)realloc (s_blocklights, (size_t)luxels * 3 * sizeof (float));
+	if (!block)
+		Mod_NoMemory ();
+	s_blocklights = block;
+	scratch = (byte *)realloc (s_lightscratch, (size_t)luxels * 4);
+	if (!scratch)
+		Mod_NoMemory ();
+	s_lightscratch = scratch;
+	s_lightroom = luxels;
+}
+
+// a caller's copy of one lightmap of up to luxels luxels, in texture format; asked for before R_BuildLightMap for the same surface
+byte *R_LightmapScratch (int luxels)
+{
+	R_LightBlockRoom (luxels);
+	return s_lightscratch;
+}
+
+void R_FreeLightBlock (void)
+{
+	free (s_blocklights);
+	free (s_lightscratch);
+	s_blocklights = NULL;
+	s_lightscratch = NULL;
+	s_lightroom = 0;
+}
 
 // a distance along a texture axis in world units (scale from R_TexAxisScale), truncated; under 16 texture units it is
 // never made longer
@@ -828,8 +872,7 @@ void R_BuildLightMap (msurface_t *surf, byte *dest, int stride)
 	smax = (surf->extents[0]>>4)+1;
 	tmax = (surf->extents[1]>>4)+1;
 	size = smax*tmax;
-	if (size > (sizeof(s_blocklights)>>4) )
-		ri.Sys_Error (ERR_DROP, "Bad s_blocklights size");
+	R_LightBlockRoom (size);
 
 // set to full bright if no light data
 	if (!surf->samples)

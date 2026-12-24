@@ -364,8 +364,10 @@ static const char wl_fs[] =
 static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 {
 	int		smax = (s->extents[0] >> 4) + 1, tmax = (s->extents[1] >> 4) + 1, size = smax * tmax;
-	int		k, i, j;
-	byte	tmp[34 * 34 * 4];
+	int		k, i, j, pagew, pageh;
+	byte	*tmp = create ? NULL : R_LightmapScratch (size);
+
+	LM_PageSize (&pagew, &pageh);
 
 	for (k = 0; k < 4; k++)
 	{
@@ -378,8 +380,8 @@ static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 			continue;
 		if (create)
 		{
-			dst = pages[k] + (s->light_t * 128 + s->light_s) * 4;
-			stride = 128 * 4;
+			dst = pages[k] + ((size_t)s->light_t * pagew + s->light_s) * 4;
+			stride = pagew * 4;
 		}
 		else
 		{
@@ -455,19 +457,28 @@ static void WL_BspPages (model_t *m)
 {
 	byte		*pages[4];
 	msurface_t	*s = m->surfaces, *end = m->surfaces + m->numsurfaces;
-	int			p, k;
+	int			p, k, pagew, pageh;
 
+	LM_PageSize (&pagew, &pageh);
 	for (k = 0; k < 4; k++)
-		pages[k] = (byte *)R_Malloc (128 * 128 * 4, "WL_BspPages");
+	{
+		pages[k] = (byte *)malloc ((size_t)pagew * pageh * 4);
+		if (!pages[k])
+		{
+			while (k--)
+				free (pages[k]);
+			Mod_NoMemory ();
+		}
+	}
 	for (p = 1; p < wl_nbsppages; p++)
 	{
 		for (k = 0; k < 4; k++)
-			memset (pages[k], 0, 128 * 128 * 4);
+			memset (pages[k], 0, (size_t)pagew * pageh * 4);
 		for (; s < end && s->lightmaptexturenum <= p; s++)
 			if (s->vbo_n > 0 && s->lightmaptexturenum == p)
 				WL_UploadSlots (s, 1, pages);
 		for (k = 0; k < 4; k++)
-			WL_SlotTexture (p, k, 128, 128, pages[k]);
+			WL_SlotTexture (p, k, pagew, pageh, pages[k]);
 		if (LM_OutOfVideoMemory ())
 			break;
 	}

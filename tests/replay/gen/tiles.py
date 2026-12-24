@@ -54,6 +54,7 @@ class Kind:
 
     w: int
     h: int
+    quadrants: bool = False  # a lightmap of four colours, one in each quarter (a flat colour otherwise)
 
 
 T30, T15H, T2 = Kind(30, 16), Kind(15, 8), Kind(2, 2)
@@ -136,7 +137,13 @@ class TileMap:
         if (kind, light) not in self.blocks:
             self.blocks[kind, light] = len(self.bsp.lighting)
             for slot in range(SLOTS):
-                self.bsp.lighting += bytes(light_colour(light, slot)) * (kind.w * kind.h)
+                if kind.quadrants:
+                    for y in range(kind.h):
+                        for x in range(kind.w):
+                            quarter = 3 * (2 * y // kind.h) + 5 * (2 * x // kind.w)
+                            self.bsp.lighting += bytes(light_colour((light + quarter) % LIGHTS, slot))
+                else:
+                    self.bsp.lighting += bytes(light_colour(light, slot)) * (kind.w * kind.h)
         return self.blocks[kind, light]
 
     def register(self, count: int) -> None:

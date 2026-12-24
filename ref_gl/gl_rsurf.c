@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // GL_RSURF.C: surface-related refresh code
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include <assert.h>
+#include <limits.h>
 
 #include "gl_local.h"
 #include "gl_core.h"
@@ -54,11 +55,9 @@ static void R_ChainAlphaSurface (msurface_t *surf, struct entity_s *ent)
 	r_alpha_surfaces = surf;
 }
 
-#define DYNAMIC_LIGHT_WIDTH  128
-#define DYNAMIC_LIGHT_HEIGHT 128
-
 #define LIGHTMAP_BYTES 4
 
+// the smallest lightmap page; a map's pages are this size unless one of its lightmaps needs more (GL_BeginBuildingLightmaps)
 #define	BLOCK_WIDTH		128
 #define	BLOCK_HEIGHT	128
 
@@ -74,11 +73,12 @@ typedef struct
 	int			chains;				// pages lightmap_surfaces has room for: the map's and its overlay's at least
 	int			pages_made;			// the page textures that exist: pages 0 to pages_made - 1
 
-	int			allocated[BLOCK_WIDTH];
+	int			width, height;		// the size of every page of the map, in luxels
+	int			*allocated;			// width ints: the rows taken in each column of the page being filled
 
 	// the lightmap texture data needs to be kept in
 	// main memory so texsubimage can update properly
-	byte		lightmap_buffer[4*BLOCK_WIDTH*BLOCK_HEIGHT];
+	byte		*lightmap_buffer;	// 4 * width * height bytes
 } gllightmapstate_t;
 
 static gllightmapstate_t gl_lms;
@@ -120,6 +120,12 @@ static void LM_PageMade (int page)
 // frees the pages' chains; the page textures go with the GL context
 void LM_Shutdown (void)
 {
+	free (gl_lms.allocated);
+	free (gl_lms.lightmap_buffer);
+	gl_lms.allocated = NULL;
+	gl_lms.lightmap_buffer = NULL;
+	gl_lms.width = gl_lms.height = 0;
+	R_FreeLightBlock ();
 	free (gl_lms.lightmap_surfaces);
 	gl_lms.lightmap_surfaces = NULL;
 	gl_lms.chains = 0;
@@ -366,8 +372,8 @@ void DrawGLPolyChain( msurface_t *surf, float soffset, float toffset )
 ** blends them into the framebuffer.
 */
 // lightmap offset of a surface packed into the dynamic page, in texture coordinates
-#define DLIGHT_SOFS(surf)	(((surf)->light_s - (surf)->dlight_s) * (1.0 / 128.0))
-#define DLIGHT_TOFS(surf)	(((surf)->light_t - (surf)->dlight_t) * (1.0 / 128.0))
+#define DLIGHT_SOFS(surf)	(((surf)->light_s - (surf)->dlight_s) * (1.0 / gl_lms.width))
+#define DLIGHT_TOFS(surf)	(((surf)->light_t - (surf)->dlight_t) * (1.0 / gl_lms.height))
 
 void R_BlendLightmaps (void)
 {
@@ -461,8 +467,8 @@ void R_BlendLightmaps (void)
 			}
 
 			dest = gl_lms.lightmap_buffer;
-			dest += (surf->dlight_t * BLOCK_WIDTH + surf->dlight_s) * LIGHTMAP_BYTES;
-			R_BuildLightMap (surf, dest, BLOCK_WIDTH * LIGHTMAP_BYTES);
+			dest += (surf->dlight_t * gl_lms.width + surf->dlight_s) * LIGHTMAP_BYTES;
+			R_BuildLightMap (surf, dest, gl_lms.width * LIGHTMAP_BYTES);
 		}
 
 		// the surfaces still waiting in the page
@@ -576,13 +582,14 @@ void R_RenderBrushPoly (msurface_t *surf)
 	if ((style >= 32 || style == 0) && surf->dlightframe != r_framecount)
 	{
 		// a switched or constant style: rebuild the surface's part of its own page
-		unsigned	block[34 * 34];
+		byte		*block;
 		int			lm_width, lm_height;
 
 		lm_width = (surf->extents[0] >> 4) + 1;
 		lm_height = (surf->extents[1] >> 4) + 1;
 
-		R_BuildLightMap (surf, (void *)block, lm_width * 4);
+		block = R_LightmapScratch (lm_width * lm_height);
+		R_BuildLightMap (surf, block, lm_width * 4);
 		R_SetCacheState (surf);
 
 		GL_Bind (gl_state.lightmap_textures + surf->lightmaptexturenum);
@@ -1315,7 +1322,7 @@ static void GL_CountDlights (const msurface_t *surf)
 
 static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 {
-	static unsigned	block[128 * 128];
+	byte			*block;
 	int				slot, style, lm_width, lm_height;
 	qboolean		is_dynamic = false, had_dlights = false;
 	int				lm_page = surf->lightmaptexturenum;
@@ -1360,13 +1367,14 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 
 	lm_width = (surf->extents[0] >> 4) + 1;
 	lm_height = (surf->extents[1] >> 4) + 1;
+	block = R_LightmapScratch (lm_width * lm_height);
 
 	style = R_StyleAt (surf, slot);
 	if ((style >= 32 || style == 0) && surf->dlightframe != r_framecount)
 	{
 		// a switched or constant style: refresh the surface's part of its own page
 		PROF_BEGIN (PROF_LMBUILD);
-		R_BuildLightMap (surf, (void *)block, lm_width * 4);
+		R_BuildLightMap (surf, block, lm_width * 4);
 		R_SetCacheState (surf);
 		GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + surf->lightmaptexturenum);
 		qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
@@ -1390,7 +1398,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 		surf->dlightframe = r_framecount;
 
 	PROF_BEGIN (PROF_LMBUILD);
-	R_BuildLightMap (surf, (void *)block, lm_width * 4);
+	R_BuildLightMap (surf, block, lm_width * 4);
 	GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + 0);
 	qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 	PROF_END (PROF_LMBUILD);
@@ -1811,7 +1819,7 @@ void R_MarkLeaves (void)
 
 static void LM_InitBlock( void )
 {
-	memset( gl_lms.allocated, 0, sizeof( gl_lms.allocated ) );
+	memset( gl_lms.allocated, 0, gl_lms.width * sizeof( gl_lms.allocated[0] ) );
 }
 
 // pages 1 .. n-1 hold the static lightmaps of the loaded map
@@ -1842,7 +1850,7 @@ static void LM_UploadBlock( qboolean dynamic )
 	{
 		int i;
 
-		for ( i = 0; i < BLOCK_WIDTH; i++ )
+		for ( i = 0; i < gl_lms.width; i++ )
 		{
 			if ( gl_lms.allocated[i] > height )
 				height = gl_lms.allocated[i];
@@ -1851,7 +1859,7 @@ static void LM_UploadBlock( qboolean dynamic )
 		qglTexSubImage2D( GL_TEXTURE_2D, 
 						  0,
 						  0, 0,
-						  BLOCK_WIDTH, height,
+						  gl_lms.width, height,
 						  GL_LIGHTMAP_FORMAT,
 						  GL_LIGHTMAP_TYPE,
 						  gl_lms.lightmap_buffer );
@@ -1861,7 +1869,7 @@ static void LM_UploadBlock( qboolean dynamic )
 		qglTexImage2D( GL_TEXTURE_2D, 
 					   0, 
 					   gl_lms.internal_format,
-					   BLOCK_WIDTH, BLOCK_HEIGHT, 
+					   gl_lms.width, gl_lms.height,
 					   0, 
 					   GL_LIGHTMAP_FORMAT, 
 					   GL_LIGHTMAP_TYPE, 
@@ -1884,9 +1892,9 @@ static qboolean LM_AllocBlock (int w, int h, int *x, int *y)
 	if (!GL_LightmapFits (w, h))
 		return false;
 
-	best = BLOCK_HEIGHT;
+	best = gl_lms.height;
 
-	for (i=0 ; i<BLOCK_WIDTH-w ; i++)
+	for (i=0 ; i<gl_lms.width-w ; i++)
 	{
 		best2 = 0;
 
@@ -1904,7 +1912,7 @@ static qboolean LM_AllocBlock (int w, int h, int *x, int *y)
 		}
 	}
 
-	if (best + h > BLOCK_HEIGHT)
+	if (best + h > gl_lms.height)
 		return false;
 
 	for (i=0 ; i<w ; i++)
@@ -1973,13 +1981,13 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 		s -= fa->texturemins[0];
 		s += fa->light_s*16;
 		s += 8;
-		s /= BLOCK_WIDTH*16; //fa->texinfo->texture->width;
+		s /= gl_lms.width*16; //fa->texinfo->texture->width;
 
 		t = DotProduct (vec, fa->texinfo->vecs[1]) + fa->texinfo->vecs[1][3];
 		t -= fa->texturemins[1];
 		t += fa->light_t*16;
 		t += 8;
-		t /= BLOCK_HEIGHT*16; //fa->texinfo->texture->height;
+		t /= gl_lms.height*16; //fa->texinfo->texture->height;
 
 		poly->verts[i][5] = s;
 		poly->verts[i][6] = t;
@@ -1993,12 +2001,32 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 ========================
 GL_LightmapFits
 
-Whether a lightmap of w by h luxels can be given a place on a lightmap page (LM_AllocBlock)
+The most luxels a lightmap is wide or tall, and whether a lightmap of w by h luxels is one a page the video driver can make holds (LM_AllocBlock): a page is wider than
+its widest lightmap, and as tall as its tallest or taller. The pages have always been made at least BLOCK_WIDTH by BLOCK_HEIGHT
+whatever the driver reports, so the bound is the largest power of two the driver's largest texture holds, and at least 128.
 ========================
 */
+int GL_MaxLightmapSide (void)
+{
+	int		side = BLOCK_WIDTH;
+
+	while (side <= glcaps.max_texture_size / 2)
+		side *= 2;
+	return side;
+}
+
 qboolean GL_LightmapFits (int w, int h)
 {
-	return w > 0 && w < BLOCK_WIDTH && h > 0 && h <= BLOCK_HEIGHT;
+	int		most = GL_MaxLightmapSide ();
+
+	return w > 0 && w < most && h > 0 && h <= most;
+}
+
+// the size of a lightmap page of the map being built
+void LM_PageSize (int *w, int *h)
+{
+	*w = gl_lms.width;
+	*h = gl_lms.height;
 }
 
 /*
@@ -2031,10 +2059,10 @@ void GL_CreateSurfaceLightmap (msurface_t *surf)
 	surf->lightmaptexturenum = gl_lms.current_lightmap_texture;
 
 	base = gl_lms.lightmap_buffer;
-	base += (surf->light_t * BLOCK_WIDTH + surf->light_s) * LIGHTMAP_BYTES;
+	base += (surf->light_t * gl_lms.width + surf->light_s) * LIGHTMAP_BYTES;
 
 	R_SetCacheState( surf );
-	R_BuildLightMap (surf, base, BLOCK_WIDTH*LIGHTMAP_BYTES);
+	R_BuildLightMap (surf, base, gl_lms.width*LIGHTMAP_BYTES);
 }
 
 
@@ -2057,15 +2085,62 @@ lightstyle_t *GL_NeutralStyles (void)
 
 /*
 ==================
-GL_BeginBuildingLightmaps
+LM_SizePages
 
+All the pages of a map have one size, as large as its widest and tallest lightmaps need: a power of two from BLOCK_WIDTH
+and BLOCK_HEIGHT up, wider than the widest lightmap (LM_AllocBlock) and at least as tall as the tallest. The page
+buffer and its column table are made again when the size changes.
 ==================
 */
-void GL_BeginBuildingLightmaps (model_t *model)
+static void LM_SizePages (int widest, int tallest)
 {
-	static const unsigned	blank_page[BLOCK_WIDTH * BLOCK_HEIGHT] = { 0 };		// all zero
+	int		w = BLOCK_WIDTH, h = BLOCK_HEIGHT;
 
-	memset (gl_lms.allocated, 0, sizeof (gl_lms.allocated));
+	while (w <= widest)
+	{
+		if (w > INT_MAX / 2)
+			Mod_NoMemory ();
+		w *= 2;
+	}
+	while (h < tallest)
+	{
+		if (h > INT_MAX / 2)
+			Mod_NoMemory ();
+		h *= 2;
+	}
+	if (!BSP_CountFits (w, LIGHTMAP_BYTES) || !BSP_CountFits (h, w * LIGHTMAP_BYTES))
+		Mod_NoMemory ();
+
+	if (w != gl_lms.width || h != gl_lms.height || !gl_lms.lightmap_buffer)
+	{
+		free (gl_lms.allocated);
+		free (gl_lms.lightmap_buffer);
+		gl_lms.allocated = NULL;
+		gl_lms.lightmap_buffer = NULL;
+		gl_lms.width = gl_lms.height = 0;
+		gl_lms.allocated = (int *)calloc ((size_t)w, sizeof (int));
+		gl_lms.lightmap_buffer = (byte *)calloc ((size_t)w * h, LIGHTMAP_BYTES);
+		if (!gl_lms.allocated || !gl_lms.lightmap_buffer)
+			Mod_NoMemory ();
+		gl_lms.width = w;
+		gl_lms.height = h;
+	}
+}
+
+/*
+==================
+GL_BeginBuildingLightmaps
+
+The lightmaps of the map are built next: widest by tallest luxels is the largest of the faces that get one (0 by 0: none).
+==================
+*/
+void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
+{
+	byte	*blank_page;
+
+	R_FreeLightBlock ();
+	LM_SizePages (widest, tallest);
+	LM_InitBlock ();
 
 	r_framecount = 1;		// no cached dynamic lights
 
@@ -2108,7 +2183,11 @@ void GL_BeginBuildingLightmaps (model_t *model)
 	GL_Bind (gl_state.lightmap_textures + 0);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, BLOCK_WIDTH, BLOCK_HEIGHT, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, blank_page);
+	blank_page = (byte *)calloc ((size_t)gl_lms.width * gl_lms.height, LIGHTMAP_BYTES);
+	if (!blank_page)
+		Mod_NoMemory ();
+	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, gl_lms.width, gl_lms.height, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, blank_page);
+	free (blank_page);
 	LM_PageMade (0);
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();
