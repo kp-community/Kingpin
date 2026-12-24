@@ -17,10 +17,16 @@ RUN mkdir /tmp/sdl && tar -xzf /tmp/sdl.tar.gz -C /tmp/sdl --strip-components=1 
 		-DCMAKE_INSTALL_LIBDIR=lib -DSDL_TEST_LIBRARY=OFF \
 	&& cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --strip
 
+# the WebAssembly runtime compiled into the engine (cmake/wamr.cmake), from its release archive
+ARG WAMR_VERSION=2.4.6
+ADD --checksum=sha256:6a8de3f74671a72698b4bd61a96c1ce8966db077b2adad7b720757cfd9caff62 \
+	https://github.com/bytecodealliance/wasm-micro-runtime/archive/refs/tags/WAMR-$WAMR_VERSION.tar.gz /tmp/wamr.tar.gz
+RUN mkdir /tmp/wamr && tar -xzf /tmp/wamr.tar.gz -C /tmp/wamr --strip-components=1
+
 COPY . /src
 WORKDIR /src
 ARG COMMIT
-RUN : "${COMMIT:?}" && cmake --preset linux-gcc -DCMAKE_C_COMPILER=$CC -DSDL3_ROOT=/opt/sdl3 \
+RUN : "${COMMIT:?}" && cmake --preset linux-gcc -DCMAKE_C_COMPILER=$CC -DSDL3_ROOT=/opt/sdl3 -DKP_WAMR_DIR=/tmp/wamr \
 		-DKP_BUILDID_OVERRIDE=$(echo $COMMIT | cut -c1-12) \
 	&& cmake --build --preset linux-gcc && cmake --install build/linux-gcc --prefix /package
 
@@ -40,6 +46,8 @@ RUN : "${SOURCE_URL:?}" "${SOURCE_DATE_EPOCH:?}" \
 		"Licensed under the GNU General Public License, version 2 or later (see LICENSE)." "" \
 		"The complete corresponding source code of this release, the renderer included (ref_gl/), is available at:" \
 		"$SOURCE_URL" "" "libSDL3.so.0 is SDL $SDL3_VERSION (see SDL3-LICENSE.txt): https://github.com/libsdl-org/SDL" \
+		"The engine includes WAMR $WAMR_VERSION, the WebAssembly Micro Runtime (see WAMR-LICENSE.txt):" \
+		"https://github.com/bytecodealliance/wasm-micro-runtime/releases/tag/WAMR-$WAMR_VERSION" \
 		> /package/SOURCE.txt \
 	&& mkdir /out && cd /package && tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -c * \
 		| gzip -9n > /out/kingpin-$version-linux-x86_64.tar.gz

@@ -17,6 +17,8 @@
 # (cmake/downstream.cmake); empty by default.
 # -DKP_KPNP_DIR=<folder> builds libkpnp, the KPNP protocol library, from a checkout of it into the engine
 # (cmake/kpnp.cmake); empty by default.
+# -DKP_WAMR_DIR=<folder>: the source of WAMR 2.4.6, the WebAssembly runtime built into the engine (cmake/wamr.cmake);
+# thirdparty/wamr by default.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
@@ -28,6 +30,7 @@ include(cmake/buildid.cmake)
 include(cmake/downstream.cmake)
 include(cmake/kpnp.cmake)
 kp_downstream_read()
+include(cmake/wamr.cmake)
 
 # 3.2.12 is the first SDL3 whose wheel events count whole clicks
 find_package(SDL3 3.2.12 CONFIG COMPONENTS SDL3-shared)
@@ -116,6 +119,8 @@ else()
 	add_executable(kingpin ${KP_ENGINE_SOURCES})
 endif()
 add_dependencies(kingpin kp_buildid)
+# the WebAssembly runtime the movement modules run in
+target_link_libraries(kingpin PRIVATE kp_wamr)
 target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 set_target_properties(kingpin PROPERTIES OUTPUT_NAME "${KP_ENGINE_NAME}")
@@ -163,10 +168,11 @@ if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 
 # what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer,
-# main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows; on Windows SDL3_kpc.dll or
-# SDL3_kpc64.dll, and its licence)
+# main/retail.cfg, the licence of the WebAssembly runtime built into the engine, and the SDL3 library the engine loads
+# (libSDL3.so.0 outside Windows; on Windows SDL3_kpc.dll or SDL3_kpc64.dll, and its licence)
 install(TARGETS kingpin ref_gl RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES ship/main/retail.cfg DESTINATION main)
+install(FILES "${KP_WAMR_DIR}/LICENSE" DESTINATION . RENAME WAMR-LICENSE.txt)
 if(WIN32)
 	install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION . RENAME "${KP_SDL_NAME}.dll")
 	install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)

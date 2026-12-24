@@ -80,6 +80,7 @@
 			<Component Directory="DocsDir"><File Source="$(var.Docs)\CREDITS.md" /></Component>
 			<Component Directory="DocsDir"><File Source="$(var.Docs)\ref_gl-CREDITS.md" /></Component>
 			<Component Directory="DocsDir"><File Source="$(var.X86)\SDL3-LICENSE.txt" /></Component>
+			<Component Directory="DocsDir"><File Source="$(var.X86)\WAMR-LICENSE.txt" /></Component>
 			<Component Directory="DocsDir"><File Source="$(var.Docs)\SOURCE.txt" /></Component>
 			<Component Directory="KINGPINDIR">
 				<RegistryValue Root="HKLM" Key="Software\Community Kingpin" Name="InstallDir" Type="string" Value="[KINGPINDIR]" KeyPath="yes" />

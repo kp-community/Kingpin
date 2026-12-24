@@ -41,8 +41,12 @@ These files are included unchanged and keep their own licences, which are compat
 |---|---|---|
 | `client/stb_vorbis.c` | stb_vorbis 1.25, an Ogg Vorbis decoder, by Sean Barrett and contributors | MIT or public domain (your choice) |
 | `tests/unit/acutest.h` | Acutest (commit 31751b4, 2024-01-24), a unit test header, by Martin Mitáš and Garrett D'Amore; used by the tests only, not shipped (it carries its own licence text) | MIT |
+| The WebAssembly runtime the movement modules run in (its files, listed in `cmake/wamr.cmake`, are compiled into the engine) | WAMR 2.4.6, the WebAssembly Micro Runtime (commit 0fa4211), by the Bytecode Alliance and its contributors; its licence ships beside the engine as `WAMR-LICENSE.txt` | Apache-2.0 with LLVM exception |
 
 The full licence text is at the end of the file.
+
+Builds that include WAMR are distributed under the terms of the GNU General Public License, version 3: Apache-2.0 is
+compatible with version 3, and all of this project's code is licensed under version 2 or later.
 
 ## Trademarks
 
