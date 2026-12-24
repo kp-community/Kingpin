@@ -652,6 +652,67 @@ static void test_vehicle_vec (void)
 	}
 }
 
+// ---- a step function of the test's own ----
+
+#define REC_MAX		8
+
+static struct
+{
+	int			count;
+	usercmd_t	cmd[REC_MAX];
+	qboolean	snap[REC_MAX];
+} rec;
+
+// records each step's command and rounding, moves the player 8 units along x and gives vehicle angles of its own
+static void Record_Step (pmove_t *pm, pmstep_t *step)
+{
+	if (rec.count < REC_MAX)
+	{
+		rec.cmd[rec.count] = pm->cmd;
+		rec.snap[rec.count] = step->snap_nearest;
+	}
+	rec.count++;
+	pm->s.origin[0] += 64;
+	VectorSet (step->vehicle_vec, 3, 0, -4);
+}
+
+// the core runs each command the server has not acknowledged once, in order, then the pending one, through the step
+// function it is given and with the server's rounding; the vehicle angles are that function's
+static void test_step_function (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+	int				i, k;
+
+	for (k = 0; k < 2; k++)
+	{
+		in = in_default ();
+		p = pred_default ();
+		memset (&rec, 0, sizeof(rec));
+		in.move = Record_Step;
+		in.snap_nearest = k;
+		in.base.pm_type = k ? PM_BIKE : PM_NORMAL;	// a vehicle's pending command is not run
+		commands (&in, 3, 0, 0);
+		for (i = 1; i <= 3; i++)
+		{
+			ring[(in.ack + i) & (CMD_BACKUP - 1)].forwardmove = (short)(100 + i);
+			ring[(in.ack + i) & (CMD_BACKUP - 1)].msec = (byte)(10 + i);
+		}
+		in.pending.forwardmove = 7;
+		in.pending.msec = 5;
+		in.pending_msec = 5;
+		pm_vehicle_vec[0] = 55;
+		TEST_CHECK (CL_Predict (&in, &p));
+		TEST_CHECK (rec.count == (k ? 3 : 4));
+		for (i = 0; i < 3; i++)
+			TEST_CHECK (rec.cmd[i].forwardmove == 101 + i && rec.cmd[i].msec == 11 + i && rec.snap[i] == k);
+		TEST_CHECK (k || (rec.cmd[3].forwardmove == 7 && rec.snap[3] == 0));
+		TEST_CHECK (p.origins[(in.ack + 3) & (CMD_BACKUP - 1)][0] == 3 * 64);
+		TEST_CHECK (k ? (p.vehicle_vec[0] == 3 && p.vehicle_vec[2] == -4) : p.vehicle_vec[0] == 0);
+		TEST_MSG ("case %d: %d steps, vehicle %g", k, rec.count, p.vehicle_vec[0]);
+	}
+}
+
 // ---- the snapshot check ----
 
 static void test_check_exact (void)
@@ -783,6 +844,7 @@ TEST_LIST = {
 	{ "move_frac", test_move_frac },
 	{ "snap_nearest", test_snap_nearest },
 	{ "vehicle_vec", test_vehicle_vec },
+	{ "step_function", test_step_function },
 	{ "check_exact", test_check_exact },
 	{ "check_miss", test_check_miss },
 	{ "check_teleport", test_check_teleport },
