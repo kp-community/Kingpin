@@ -530,6 +530,24 @@ def extent_cases() -> Iterator[Case]:
     bsp.add_quad(unlit, 300, 300, lightofs=-1)
     doc = "a lightmap of 300 by 300 luxels with no lighting offset"
     yield loads("bsp.extents.large_unlit_300x300", "BSP-FACE-03", doc, unlit, was="fatal")
+    # the lighting a large lightmap needs ends at the lighting lump's end, or one byte past it
+    short = lit_quad_map(300, 300)
+    short.lighting = short.lighting[:-1]
+    yield refuses(
+        "bsp.extents.large_lighting_one_byte_short",
+        "BSP-FACE-03",
+        "a lit lightmap of 300 by 300 luxels whose last sample is not in the lighting",
+        short,
+        rf"bad lighting offset \d+ of face 1 in {NAME}",
+        was="fatal",
+    )
+    # a translucent face of that size is given its neutral lightmap in the lighting lump
+    trans = base()
+    tex = bsp.add_texinfo(trans, "gen/glass", flags=bsp.SURF_TRANS33)
+    bsp.add_quad(trans, 300, 300, texinfo=tex, lightofs=0)
+    bsp.pack_lighting(trans)
+    doc = "a translucent lightmap of 300 by 300 luxels"
+    yield loads("bsp.extents.large_translucent_300x300", "BSP-FACE-03", doc, trans, was="fatal")
     # a lightmap larger than the video driver's textures is refused before anything is uploaded
     most = bsp.MAX_DRIVER_TEXTURE
     for s, t, label in ((most, 1, "too_wide_for_driver"), (1, most + 1, "too_tall_for_driver")):
