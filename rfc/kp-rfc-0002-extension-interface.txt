@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0002
-Category: Standards Track                                      Draft -06
+Category: Standards Track                                      Draft -07
 Updates: none                                              December 2026
 
 
@@ -120,7 +120,9 @@ Table of Contents
 
    Movement rules announced to clients, and anything else visible on
    the network, are outside this document.  Protocol 32 is not changed
-   by anything specified here.
+   by anything specified here.  An extension defined under this
+   document MAY be visible on the network, for example through KPNP
+   [KPRFC3]; its defining document specifies that (Section 7).
 
 2.  Terminology
 
@@ -441,6 +443,11 @@ Table of Contents
 
    o  how the conformance probe tests it;
 
+   o  whether the name is also listed in the HELLO messages of KPNP
+      [KPRFC3], and if so what it means for the extension to be active
+      on a connection, and what a server does with a connection on
+      which it is not;
+
    o  any effect on behaviour that clients or other modules can
       observe, with the opt-in that enables it.
 
@@ -538,7 +545,10 @@ Table of Contents
    read-only views where the module has no need to write.
 
    This document adds nothing to the network protocol, so it creates
-   no new surface reachable by clients or other hosts.
+   no new surface reachable by clients or other hosts.  An extension
+   that is also carried by KPNP creates a surface of its own, and the
+   document that defines it covers that surface in its own security
+   considerations (Section 7).
 
 10.  Registry Considerations
 
@@ -551,7 +561,9 @@ Table of Contents
    o  the maturity (Section 4.3);
    o  the document that defines it;
    o  the date it was added;
-   o  the successor, if deprecated.
+   o  the successor, if deprecated;
+   o  whether the name is carried in KPNP HELLO [KPRFC3], and which
+      document says what that means.
 
    Registration policies:
 
@@ -594,6 +606,8 @@ Table of Contents
    [KPEXT]    Game module extension interface, as declared by the
               header "game/kp_ext.h" of the Community Kingpin source
               (MIT licence).
+
+   [KPRFC3]   "Kingpin Network Protocol, Version 1", KP-RFC 0003.
 
 Appendix A.  Example
 
@@ -771,6 +785,51 @@ Appendix B.  Open Issues
          and no table for the server to reject, so the question no
          longer arises.
 
+   B.9.  One name as an extension of the game interface and of KPNP.
+         The first extension to be defined under this document,
+         "KP_DRAFT_MOVE_WIDE_1", gives a module player
+         positions that protocol 32 cannot carry, so the server runs
+         such a level for KPNP clients only and needs to know that a
+         client understands the wider position.  Sections 1.2, 7 and
+         10 let one name be both the extension a module asks for and
+         the name a KPNP client lists in its HELLO [KPRFC3], with one
+         defining document for both.  Should one name serve both uses?
+         The options: one name and one contract, as written; or a
+         second name for the wire, with its own definition kept in
+         step with the first, and a statement of how a client that
+         offers it says that it understands the wider position.
+         KP-RFC 0003 has the same question.  Affects Sections 1.2, 7,
+         9 and 10.
+         Recommendation: one name while the extension is a draft,
+         because a second name is a second contract to keep in step;
+         look at it again when the extension becomes final.
+
+   B.10. Registering a draft extension.  The registry of Section 10
+         is created empty, and its first entry would be
+         "KP_DRAFT_MOVE_WIDE_1", a draft.  The policy for names with
+         the prefix "KP" asks for the defining document and its
+         conformance test in the same change, while Section 4.3 asks
+         for a probe that passes on both the Community Kingpin server
+         and kpded2 only before a name becomes final.  The proposed
+         entry: defining party Community Kingpin; maturity draft;
+         defined by the project's write-up of the extension and its
+         header "game/kp_move_wide.h"; the date of the merge; no
+         successor; carried in KPNP HELLO with no block and no bytes
+         (KP-RFC 0003, Section 4.7); conformance test, the test
+         game's probe command, which runs every check of the
+         write-up's probe list on the Community Kingpin server.
+         Should a draft name be registered, and is a probe on one
+         server its conformance test?  The options: register the
+         draft when the code that offers it merges, as proposed; or
+         register only final names, and leave drafts unregistered
+         until then.  The layout of the registry file is also still
+         to be chosen.  Affects Sections 4.3 and 10.
+         Recommendation: register the draft when its code merges,
+         with the one-server probe as its test, because a module
+         author and a maintainer of KPNP can then find what the name
+         means and where it is used while it is a draft, and the
+         two-server pass is what Section 4.3 asks of a final name.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-12): first draft for owner review.
@@ -846,3 +905,16 @@ Appendix C.  Change Log
    and keeps no compatibility path for it: a module built to Draft -05
    runs on its fallbacks, as it does on a Kingpin 1.21 server.  B.1,
    B.4 and B.7 are resolved again, and B.8 is withdrawn.
+
+   Draft -07 (2026-12-24): an extension that is also carried by KPNP
+   [KPRFC3].  Section 1.2 says that an extension defined under this
+   document can be visible on the network, as its defining document
+   specifies.  Section 7 asks a defining document whether its name is
+   also listed in KPNP HELLO, and if so what it means for it to be
+   active on a connection and what a server does with a connection on
+   which it is not.  Section 9 says that such an extension's document
+   covers the surface it adds.  Section 10 adds to each registry entry
+   whether the name is carried in KPNP HELLO.  [KPRFC3] is added to
+   the Informative References.  B.9 (one name as an extension of the
+   game interface and of KPNP) and B.10 (registering a draft
+   extension) are opened.
