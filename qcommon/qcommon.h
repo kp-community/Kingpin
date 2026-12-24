@@ -1073,6 +1073,7 @@ const char *CL_SourcesProblem (void);	// why a reassembly of the asset sources i
 void CL_SourcesChanged (void);		// after the asset sources have changed: frees the images; a map in play is registered again
 int CL_ReloadSounds (void);		// after a reassembly: with a map in play every named sound loads again at once; the number loaded, -1 with no map in play
 void CL_Drop (void);
+qboolean CL_KpnpPlay (const char *path);	// plays a KPNP demo file (a game path, or a full local path); false, with its line, when it cannot start
 void CL_DrawingReset (void);	// after an error's jump: no frame is being drawn
 void CL_Shutdown (void);
 void CL_Frame (int msec);
@@ -1111,6 +1112,7 @@ qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also u
 qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH]);	// the local server's table into the client's; false when no server runs
 
 // playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
+#define	DEMO_SPEED_MAX	16				// the fastest playback
 qboolean	SV_DemoPlaying (void);			// the server is playing a demo file
 float		SV_DemoSpeed (void);			// 1 normal, 0 stopped (1 when no demo plays)
 float		SV_DemoTimeScale (void);		// by what the main loop's time runs for it

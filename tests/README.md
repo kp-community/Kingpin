@@ -988,9 +988,11 @@ visible entities or events per snapshot of their own yet.
 room, each client shooting every 500 ms: a temporary entity, a sound and a projectile that glides for a second),
 `--limits lab|engine` (engine: every client states the engine's limits, a rate of 25000, an MTU of 1200 and 32 parts; lab:
 libkpnp's lab scene's) and `--stepbacks`, off by default and left off in a timed run, which has each scripted KPNP client
-count the step-backs and gaps it sees: an entity a snapshot shows at its base's row after a newer snapshot showed it
-elsewhere, and one the previous snapshot showed that is absent now and shown again later. The client logs a line for each
-and a total at its end, with the distance (origin units), the snapshots it lasted, and whether the entity is a player.
+count the step-backs and gaps it sees: an entity a snapshot shows at its base's row (the whole row) while the snapshot
+before showed another row, and one the previous snapshot showed that is absent now and shown again later. This count also
+takes in an entity that was held back and catches up to a newer base, so it can only be higher than the engine's own
+(`stepbacks` below). The client logs a line for each and a total at its end, with the distance (origin units), the
+snapshots it lasted, and whether the entity is a player.
 
 The scene's statistics (`visible_per_snapshot`, `changes_per_frame`, `events_per_snapshot`) are read from the server's
 view of the world, the same for both protocols, so that the lab's `join` pairs the cases; the fight's cases are named
@@ -1012,8 +1014,9 @@ two clients and one repeat. The full run is `svtwin.py --kphost KPHOST --game GA
 The engine's structured log (`last-run.log`) holds, besides the events named above:
 
 - `kpnp.closed`, each side's close line. Its counts end with `stepbacks=N cut_entities=N`, always printed: `stepbacks`
-  is the client's count of entities a snapshot showed at its base's row after a newer snapshot showed them elsewhere (0 on
-  the server's line), and `cut_entities` the server's count of entities left out of snapshots at the client's `max_entities`
+  is the client's count of entities a snapshot showed at its base's origin after a newer snapshot showed them elsewhere,
+  leaving out an entity that was held back and catches up to a newer base, and counted only while the frames it needs are
+  still held (0 on the server's line), and `cut_entities` the server's count of entities left out of snapshots at the client's `max_entities`
   (0 on the client's line).
 - `kpnp.server`, one for the server as a whole, for each level when the next begins and for the last at the server's end:
   `level=<serial> events_drain_max=<n> events_dropped=<sum>`, the most library events one drain took during that level

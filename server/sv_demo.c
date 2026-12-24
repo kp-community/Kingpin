@@ -29,7 +29,6 @@ each message as it goes. The client may take in a message after the server has r
 packet number of each message it sent, and the client names the packet that carried "precache".
 */
 
-#define DEMO_SPEED_MAX	16		// the fastest playback
 #define DEMO_SENT		16		// the messages sent that are kept (a power of two)
 #define DEMO_BURST_MS	3000	// the most demo time one frame catches up (a long frame cannot stall a fast demo)
 

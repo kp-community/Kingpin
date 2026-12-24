@@ -71,9 +71,8 @@ FIGHT_LEG_MSEC = 600  # a client walks out and back in legs of this length
 SV_LINE_LIMIT = 8000  # the sv lines the stub game takes (it stops a scenario at 8192): fewer shots when more are needed
 SHOT_LINES = 5  # the sv lines of a shot: temporary entity, sound, projectile's spawn, glide and removal
 EVENT_VERBS = ("sound", "psound", "tent", "te")  # the sv lines that make an event every client sees
-STEPBACK_VISIBLE = (
-    8  # a step-back of more than this many origin units is one a player sees (one snapshot of walking is 30)
-)
+# a step-back of more than this many origin units is one a player sees (one snapshot of walking is 30)
+STEPBACK_VISIBLE = 8
 GAP_MOST = 16  # the snapshots an entity may be absent and be counted as a gap when it comes back (svkpnp.c)
 DELAYED_FROM, DELAYED_DATAGRAMS = 300, 4000  # the datagrams of a client the option --delay covers (after its sign-on)
 CLOCK_TICKS = 100  # the jiffies a second of /proc/stat (Linux counts in 1/100 s)
@@ -373,8 +372,7 @@ def fight_script(clients: int, kpnp: frozenset[int], seed: int, a: argparse.Name
     seconds. The game spawns two hundred movers in the same room that glide all the while, so that every client sees
     them all, and each client shoots every half second at a seeded offset: a temporary entity and a sound at the
     shooter, and a projectile that glides for a second and goes. The seed makes the joins, the ways, the movers and the
-    offsets;
-    which clients ask for KPNP changes nothing else."""
+    offsets; which clients ask for KPNP changes nothing else."""
     rng = random.Random(seed)  # noqa: S311
     s = svscenes.Scenario(" ".join((fight_script.__doc__ or "").split()), 0)
     s.maxclients = max(2, clients)

@@ -784,9 +784,8 @@ typedef struct
 qboolean	CL_KpnpRecord (const char *path);	// records the KPNP connection into path (a .kpnp file); false, with its line, when it cannot start
 void		CL_KpnpStopRecord (void);			// ends the KPNP recording: the library's end record, the file closed, its demo.record event
 qboolean	CL_KpnpRecording (void);			// a KPNP recording runs
-qboolean	CL_KpnpPlay (const char *path);		// plays a KPNP demo file (a game path, or a full local path); false, with its line, when it cannot start
 void		CL_KpnpPlayState (cl_kpnpplay_t *out);	// the KPNP demo's play; playing false (and the rest 0, speed 1) when none plays
-void		CL_KpnpPlaySetSpeed (float speed);	// 0 to 16
+void		CL_KpnpPlaySetSpeed (float speed);	// 0 to DEMO_SPEED_MAX
 void		CL_KpnpPlayStep (void);				// plays to the next snapshot, then stops
 void		CL_KpnpPlayBack (int msec);			// goes back msec of the demo and stops; 0: from its start
 

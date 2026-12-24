@@ -233,19 +233,18 @@ CLOSING
 // end runs it. A client that leaves play by its own path (CL_Disconnect) neither runs nor clears it.
 static void CLK_PlayEnd (const char *line, const char *cause)
 {
-	char	next[MAX_STRING_CHARS];
+	char	*next = Cvar_VariableString ("nextserver");
 
 	if (line[0])
 		Com_Printf ("%s\n", line);
-	Com_sprintf (next, sizeof(next), "%s", Cvar_VariableString ("nextserver"));
-	Cvar_Set ("nextserver", "");
-	CLD_PlayEnd (cause);
-	CL_Drop ();
 	if (next[0])
 	{
 		Cbuf_AddText (next);
 		Cbuf_AddText ("\n");
 	}
+	Cvar_Set ("nextserver", "");
+	CLD_PlayEnd (cause);
+	CL_Drop ();
 }
 
 // closes the connection and sends its CLOSE; the CLOSED event ends it. A demo's play ends with the refusal's line.
@@ -277,6 +276,16 @@ static void CLK_LogLevel (void)
 	Netkpnp_LogLevel (clk.conn, "server", cls.servername, &clk.level);
 }
 
+// the close text, cut to KPNP_CLOSE_TEXT_MAX, into text (KPNP_CLOSE_TEXT_MAX + 1 bytes)
+static void CLK_CloseText (const kpnp_ev_closed *c, char *text)
+{
+	size_t	n = c->text.n < KPNP_CLOSE_TEXT_MAX ? c->text.n : KPNP_CLOSE_TEXT_MAX;
+
+	if (n)
+		memcpy (text, c->text.p, n);
+	text[n] = 0;
+}
+
 // copies the close text into text (KPNP_CLOSE_TEXT_MAX + 1 bytes), and writes the wide event of a connection's end before
 // anything destroys the object: the summary's pointers end with it. A datagram that closes with KPNP_E_NOMEM (a snapshot
 // with no base that does not fit the level's memory) arrives here as a close for a failure of the client's own.
@@ -284,11 +293,8 @@ static void CLK_LogClosed (const kpnp_ev_closed *c, char *text)
 {
 	char					diag[1024], end[64], counts[512];
 	const kpnp_conn_stats	*st;
-	size_t					n = c->text.n < KPNP_CLOSE_TEXT_MAX ? c->text.n : KPNP_CLOSE_TEXT_MAX;
 
-	if (n)
-		memcpy (text, c->text.p, n);
-	text[n] = 0;
+	CLK_CloseText (c, text);
 	if (!KPLOG_ON (LA_NET, LL_INFO))
 		return;
 	CLK_LogLevel ();
@@ -366,12 +372,9 @@ static const struct
 static void CLK_PlayEnded (const kpnp_ev_closed *c)
 {
 	char	text[KPNP_CLOSE_TEXT_MAX + 1], line[KPNP_CLOSE_TEXT_MAX + 128];
-	size_t	n = c->text.n < KPNP_CLOSE_TEXT_MAX ? c->text.n : KPNP_CLOSE_TEXT_MAX;
 	int		i = 0;
 
-	if (n)
-		memcpy (text, c->text.p, n);
-	text[n] = 0;
+	CLK_CloseText (c, text);
 	while ((clk_ends[i].cause != c->cause && clk_ends[i].cause != CLK_ANY)
 		|| (clk_ends[i].diag != c->summary->close_diag && clk_ends[i].diag != CLK_ANY))
 		i++;
@@ -1198,7 +1201,7 @@ qboolean CL_KpnpRecording (void)
 	return CLD_Recording ();
 }
 
-// makes the demo's player and binds the engine's rows to the classes; false (and nothing held) for a failure
+// makes the demo's player and binds the engine's rows to the classes; false for a failure (the caller destroys what was made)
 static qboolean CLK_PlayCreate (void)
 {
 	const kpnp_class_bind		*binds;

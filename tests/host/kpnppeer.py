@@ -40,7 +40,6 @@ reaches.
 
 import argparse
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -79,91 +78,19 @@ CLOSE_KEYS = (
 FATAL = ("Com_Error", "ev=error", "level=error", "ERROR:", "Segmentation", "assertion")
 
 
-class Server:
-    """the engine's dedicated server in folders of its own: its console is a pipe, its log a file"""
+def start_server(a: argparse.Namespace, base: Path, name: str, level: str, scene: list[str]) -> Engine:
+    """the engine's dedicated server in folders of its own, on the generated content; its console is a pipe"""
+    root = base / name
+    kc.server_game(root)
+    shutil.copyfile(a.game_library, root / "main" / "gamex86_64.so")
+    ns = argparse.Namespace(**{**vars(a), "game": None, "sdl": None})
+    settings = ("dedicated 1", f"port {PORT}", "public 0", "sv_kpnp 1", "deathmatch 1", f"maxclients {MAXCLIENTS}")
+    return Engine(name, ns, root, settings=settings, script=f"map {level}\n", scene=scene, console=True)
 
-    def __init__(self, a: argparse.Namespace, base: Path, name: str, level: str, scene: list[str]) -> None:
-        self.name, self.out = name, Path(a.out)
-        root = base / name
-        kc.server_game(root)
-        shutil.copyfile(a.game_library, root / "main" / "gamex86_64.so")
-        bindir = base / f"{name}-bin"
-        bindir.mkdir()
-        for f in (Path(a.kingpin), Path(a.renderer), *sorted(Path(a.kingpin).parent.glob("libSDL3.so*"))):
-            shutil.copyfile(f, bindir / f.name)
-        exe = bindir / Path(a.kingpin).name
-        exe.chmod(0o755)
-        home = base / f"{name}-home"
-        home.mkdir()
-        self.logfile = home / ".kingpin" / "last-run.log"
-        (root / "main" / "peer.cfg").write_text(f"map {level}\n")
-        args = [str(exe)]
-        settings = (
-            "ip 127.0.0.1",
-            "logfile 2",
-            "dedicated 1",
-            f"port {PORT}",
-            "public 0",
-            "sv_kpnp 1",
-            "deathmatch 1",
-            f"maxclients {MAXCLIENTS}",
-        )
-        for s in settings:
-            args += ["+set", *s.split(maxsplit=1)]
-        env = dict(os.environ, KP_EXTPROBE="none", HOME=str(home), KP_GAME_SCENE=kc.scene_text(scene))
-        for driver in ("SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER", "SDL_AUDIO_DRIVER", "SDL_AUDIODRIVER"):
-            env[driver] = "dummy"
-        self.output = (self.out / f"{name}.stdout.txt").open("w")
-        self.proc = subprocess.Popen(  # noqa: S603
-            [*args, "+exec", "peer.cfg"],
-            cwd=root,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=self.output,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
 
-    def send(self, line: str) -> None:
-        if self.proc.stdin and self.proc.poll() is None:
-            self.proc.stdin.write(line + "\n")
-            self.proc.stdin.flush()
-
-    def log(self) -> str:
-        try:
-            return self.logfile.read_text(errors="replace")
-        except OSError:
-            return ""
-
-    def events(self, ev: str) -> list[str]:
-        return [line for line in self.log().splitlines() if f" ev={ev} " in line + " "]
-
-    def wait_events(self, ev: str, count: int, seconds: float) -> bool:
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if len(self.events(ev)) >= count:
-                return True
-            if self.proc.poll() is not None:
-                break
-            time.sleep(0.2)
-        return len(self.events(ev)) >= count
-
-    def stop(self) -> None:
-        if self.proc.poll() is None:
-            self.send("quit")
-            try:
-                self.proc.wait(10)
-            except subprocess.TimeoutExpired:
-                self.proc.terminate()
-                try:
-                    self.proc.wait(20)
-                except subprocess.TimeoutExpired:
-                    self.proc.kill()
-                    self.proc.wait()
-        if self.proc.stdin:
-            self.proc.stdin.close()
-        self.output.close()
-        (self.out / f"{self.name}.log").write_text(self.log())
+def wait_events(e: Engine, ev: str, count: int, seconds: float) -> bool:
+    """true when the program has logged count events ev within seconds"""
+    return e.wait_for(lambda: len(e.events(ev)) >= count, seconds)
 
 
 def parse(line: str) -> dict[str, object]:
@@ -244,8 +171,8 @@ class Run:
         for x in [*bad[:8], "...", *lines[-6:]]:
             print(f"    {title}| {x[:300]}", flush=True)
 
-    def server(self, level: str, scene: list[str]) -> Server:
-        return Server(self.a, self.base, f"{self.name}-server", level, scene)
+    def server(self, level: str, scene: list[str]) -> Engine:
+        return start_server(self.a, self.base, f"{self.name}-server", level, scene)
 
     def peer(self, name: str, *extra: str, seconds: int = SECONDS) -> Peer:
         args = ["connect", "--port", str(PORT), "--judge", "connection", "--seconds", str(seconds), *extra]
@@ -257,7 +184,7 @@ class Run:
             self.note(f"{p.name}: exit {code}, {p.summary()}, events {p.seen()}")
             self.check(code == 0, f"{p.name} did not pass: exit {code}, {p.summary()}")
 
-    def server_clean(self, server: Server) -> None:
+    def server_clean(self, server: Engine) -> None:
         log = server.log()
         self.check(server.proc.poll() is None, f"the server ended (status {server.proc.poll()})")
         for word in FATAL:
@@ -277,7 +204,7 @@ def scene_for(entities: int) -> list[str]:
     return lines
 
 
-def closed_lines(server: Server) -> list[str]:
+def closed_lines(server: Engine) -> list[str]:
     return server.events("kpnp.closed")
 
 
@@ -285,11 +212,11 @@ def run_server(r: Run) -> None:
     r.name = "server"
     s = r.server(kc.MAP, kc.SCENE)
     try:
-        r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
+        r.check(wait_events(s, "kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
         p = r.peer("peer")
         try:
             r.check_peers([p])
-            r.check(s.wait_events("kpnp.closed", 1, 15), "the server logged no kpnp.closed")
+            r.check(wait_events(s, "kpnp.closed", 1, 15), "the server logged no kpnp.closed")
             for line in closed_lines(s):
                 r.note(line.split("ev=", 1)[-1][:300])
             r.check(
@@ -307,13 +234,13 @@ def run_level(r: Run) -> None:
     r.name = "level"
     s = r.server(kc.MAP, kc.SCENE)
     try:
-        r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
+        r.check(wait_events(s, "kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
         p = r.peer("peer")
         try:
             time.sleep(CHANGE_AT)
             s.send(f"map {SECOND_MAP}")
             r.check_peers([p])
-            r.check(s.wait_events("kpnp.closed", 1, 15), "the server logged no kpnp.closed")
+            r.check(wait_events(s, "kpnp.closed", 1, 15), "the server logged no kpnp.closed")
             maps = [fields(x).get("map") for x in s.events("kpnp.manifest")]
             r.note(f"the server's manifests: {maps}")
             r.check(maps[:TWO] == [kc.MAP, SECOND_MAP], f"the server's manifests are for {maps}, not both maps")
@@ -330,10 +257,10 @@ def run_many(r: Run) -> None:
     s = r.server(kc.MAP, kc.SCENE)
     peers: list[Peer] = []
     try:
-        r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
+        r.check(wait_events(s, "kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
         peers = [r.peer(f"peer{i}") for i in range(count)]
         r.check_peers(peers)
-        r.check(s.wait_events("kpnp.closed", count, 15), f"the server logged fewer than {count} kpnp.closed")
+        r.check(wait_events(s, "kpnp.closed", count, 15), f"the server logged fewer than {count} kpnp.closed")
         r.check(len(s.events("kpnp.open")) >= count, f"the server logged {len(s.events('kpnp.open'))} kpnp.open lines")
         r.server_clean(s)
     finally:
@@ -346,13 +273,13 @@ def run_slow(r: Run) -> None:
     r.name = "slow"
     s = r.server(SECOND_MAP, scene_for(CROWD))
     try:
-        if not r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest"):
+        if not r.check(wait_events(s, "kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest"):
             r.show("server", s.log())
         seconds = 60
         p = r.peer("peer", "--rate", str(SLOW_RATE), seconds=seconds)
         try:
             r.check_peers([p], seconds)
-            r.check(s.wait_events("kpnp.closed", 1, 15), "the server logged no kpnp.closed")
+            r.check(wait_events(s, "kpnp.closed", 1, 15), "the server logged no kpnp.closed")
             lines = closed_lines(s)
             for line in lines:
                 r.note(" ".join(f"{k}={v}" for k, v in fields(line).items() if k in CLOSE_KEYS))
@@ -373,7 +300,8 @@ def play_demo(r: Run, demo: Path) -> None:
     shutil.copyfile(r.a.game_library, root / "main" / "gamex86_64.so")
     shutil.copyfile(demo, root / "main" / "demos" / demo.name)
     ns = argparse.Namespace(**{**vars(r.a), "game": None, "sdl": None})
-    script = f"set nextserver quit\ndemomap {demo.name}\n" + "w1000\n" * 600
+    # demomap clears nextserver (as map does), so it is set after
+    script = f"demomap {demo.name}\nset nextserver quit\n" + "w1000\n" * 600
     c = Engine("play", ns, root, settings=(*KPNP, "s_initsound 0", "log_level debug"), script=script, scene=[])
     try:
         ended = c.wait_for(lambda: c.proc.poll() is not None, 60)
@@ -381,6 +309,10 @@ def play_demo(r: Run, demo: Path) -> None:
         r.check(c.proc.poll() == 0, f"the engine's client ended with status {c.proc.poll()}")
         log = c.log()
         r.note(f"play: {len(log.splitlines())} log lines, ended={ended}")
+        plays = c.events("demo.play")
+        for line in plays:
+            r.note(line.split("ev=", 1)[-1][:300])
+        r.check(len(plays) == 1, "the play logged no demo.play event")
         if not ended or any(w in log for w in FATAL):
             r.show("play client", log)
         for word in FATAL:
@@ -394,7 +326,7 @@ def run_record(r: Run) -> None:
     s = r.server(kc.MAP, kc.SCENE)
     demo = Path(r.a.out) / "peer.kpnp"
     try:
-        r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
+        r.check(wait_events(s, "kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
         p = r.peer("peer", "--demo", str(demo), seconds=20)
         try:
             r.check_peers([p], 20)

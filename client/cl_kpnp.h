@@ -51,10 +51,6 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why);		// EVENT
 cl_kpnpdemo.c: the files of KPNP demos. A recording's bytes are taken from the connection's client and written; a demo's
 bytes are read in pieces and fed to its player, and its events come out at the pace of their records.
 */
-#define	CLD_PIECE		(16 * 1024)		// the bytes of a demo read at a time
-#define	CLD_GAP_MAX		5000			// the longest gap (ms) between two records that play is held for
-
-void CLD_Reset (void);		// forgets any recording or play
 qboolean CLD_Recording (void);
 void CLD_RecordSnapshot (void);		// a snapshot was read
 qboolean CLD_RecordStart (kpnp_client *client, const char *path, kpnp_time_us now);	// false, with its line, when it cannot

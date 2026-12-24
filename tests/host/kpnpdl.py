@@ -53,6 +53,7 @@ The logs of every program go to --out.
 """
 
 import argparse
+import contextlib
 import hashlib
 import os
 import re
@@ -120,8 +121,18 @@ class Engine:
     from root (the program writes its log beside itself). Its log file and output go to out when it stops."""
 
     def __init__(
-        self, name: str, a: argparse.Namespace, root: Path, *, settings: tuple[str, ...], script: str, scene: list[str]
+        self,
+        name: str,
+        a: argparse.Namespace,
+        root: Path,
+        *,
+        settings: tuple[str, ...],
+        script: str,
+        scene: list[str],
+        console: bool = False,
     ) -> None:
+        """console: the program's standard input is a pipe (a dedicated server's console): send() writes to it, and
+        stop() asks it to quit first"""
         self.name, self.out, self.root = name, Path(a.out), root
         self.home = root.parent / f"{root.name}-home"
         (root / "main").mkdir(parents=True, exist_ok=True)
@@ -154,7 +165,7 @@ class Engine:
             [*args, "+exec", SCRIPT],
             cwd=root,
             env=env,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if console else subprocess.DEVNULL,
             stdout=self.output,
             stderr=subprocess.STDOUT,
         )
@@ -182,7 +193,18 @@ class Engine:
     def wait_event(self, ev: str, seconds: float = WAIT) -> bool:
         return self.wait_for(lambda: bool(self.events(ev)), seconds)
 
+    def send(self, line: str) -> None:
+        """a line typed at the program's console (console=True)"""
+        if self.proc.stdin and self.proc.poll() is None:
+            self.proc.stdin.write((line + "\n").encode())
+            self.proc.stdin.flush()
+
     def stop(self) -> None:
+        if self.proc.stdin:
+            self.send("quit")
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.proc.wait(10)
+            self.proc.stdin.close()
         if self.proc.poll() is None:
             self.proc.terminate()
             try:

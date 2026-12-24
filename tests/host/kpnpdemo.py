@@ -88,10 +88,6 @@ def fail(name: str, message: str) -> bool:
     return False
 
 
-def read(path: Path) -> bytes:
-    return path.read_bytes()
-
-
 # ---- the plays ----
 
 
@@ -123,7 +119,7 @@ def record_scene(a: argparse.Namespace, name: str, out: Path) -> Recording | Non
     ):
         fail(name, f"its demo.record event is not one of a whole recording: {made}")
         return None
-    return Recording(name, read(file), folder / "live", sc.frames)
+    return Recording(name, file.read_bytes(), folder / "live", sc.frames)
 
 
 def play_demo(
@@ -416,20 +412,21 @@ def ticks(out: Path) -> int:
 
 
 def snapshots(out: Path) -> int:
-    return int(next(k["snapshots"] for ev, k in twinstats.read_events(out) if ev == "demo.play"))
+    """the snapshots the run's demo.play event counts; -1 when it logged none"""
+    return int(next((k["snapshots"] for ev, k in twinstats.read_events(out) if ev == "demo.play"), -1))
 
 
 def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     folder = out / "speed"
     base = folder / "normal"
-    played(a, base, rec.data, [(29, "host_keydest")])
+    codes = {"normal": played(a, base, rec.data, [(29, "host_keydest")])}
     # the wheel goes to the demo while the keys go to the game: the console is closed first if the play began with it
     where = next((x.split()[1] for x in console(base) if x.startswith("host_keydest ")), "")
     close = [(25, "toggleconsole")] if where == "console" else []
     # the wheel: up (speed 2); down twice (half a step slower, then stopped); stopped, ctrl and the wheel up
     # plays a snapshot and stops; the demo is then left to play on at speed 1
     fast = folder / "fast"
-    played(a, fast, rec.data, [*close, (30, "host_key mwheel_u"), (40, "host_demo")])
+    codes["fast"] = played(a, fast, rec.data, [*close, (30, "host_key mwheel_u"), (40, "host_demo")])
     wheel = folder / "step"
     stops = [
         *close,
@@ -444,9 +441,12 @@ def check_speed(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
         (110, "host_key mwheel_u"),
         (120, "host_demo"),
     ]
-    played(a, wheel, rec.data, stops)
+    codes["step"] = played(a, wheel, rec.data, stops)
     timed = folder / "timedemo"
-    played(a, timed, rec.data, settings=("timedemo 1",))
+    codes["timedemo"] = played(a, timed, rec.data, settings=("timedemo 1",))
+    failed = {k: v for k, v in codes.items() if v}
+    if failed:
+        return fail("speed", f"plays that did not end cleanly: {failed} (see {folder})")
     ok = True
     one = host_demo(fast)
     if (

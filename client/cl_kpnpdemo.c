@@ -112,18 +112,26 @@ void CLD_RecordTake (kpnp_client *client)
 qboolean CLD_RecordStart (kpnp_client *client, const char *path, kpnp_time_us now)
 {
 	FILE		*f;
+	byte		*buf = malloc (CLD_TAKE_SIZE);
 	kpnp_result	r;
 
+	if (!buf)
+	{
+		Com_Printf ("KPNP: the recording could not start: no memory for it\n");
+		return false;
+	}
 	FS_CreatePath ((char *)path);
 	f = FS_fopen (path, "wb");
 	if (!f)
 	{
+		free (buf);
 		Com_Printf ("KPNP: %s could not be opened for writing\n", path);
 		return false;
 	}
 	r = kpnp_client_demo_start (client, 0, now);
 	if (r != KPNP_OK)
 	{
+		free (buf);
 		fclose (f);
 		FS_remove (path);
 		Com_Printf ("KPNP: the recording could not start (%d)\n", (int)r);
@@ -131,15 +139,10 @@ qboolean CLD_RecordStart (kpnp_client *client, const char *path, kpnp_time_us no
 	}
 	memset (&cld_rec, 0, sizeof(cld_rec));
 	cld_rec.file = f;
+	cld_rec.buf = buf;
+	cld_rec.size = CLD_TAKE_SIZE;
 	Com_sprintf (cld_rec.name, sizeof(cld_rec.name), "%s", path);
 	cld_rec.t0 = KPLog_Time ();
-	cld_rec.buf = malloc (CLD_TAKE_SIZE);
-	cld_rec.size = cld_rec.buf ? CLD_TAKE_SIZE : 0;
-	if (!cld_rec.buf)
-	{
-		CLD_RecordClose ("no memory for it");
-		return false;
-	}
 	CLD_RecordTake (client);	// the signature and what the level has declared so far
 	return true;
 }
@@ -168,6 +171,9 @@ The file is read in pieces and fed to the player; its events come out at the pac
 ==============================================================================
 */
 
+#define	CLD_PIECE		(16 * 1024)		// the bytes of a demo read at a time
+#define	CLD_GAP_MAX		5000			// the longest gap (ms) between two records that play is held for
+
 static struct
 {
 	qboolean			on;
@@ -175,7 +181,6 @@ static struct
 	char				name[MAX_OSPATH];
 	long				remaining;		// the file's bytes not yet read (a file in a pack is read to its length)
 	long				length;
-	long				start;			// where the file began in what was opened
 	byte				piece[CLD_PIECE];	// the bytes read and not yet taken by the player: [used, len)
 	size_t				len, used;
 	qboolean			finished;		// the file's end has been given to the player
@@ -195,16 +200,6 @@ static struct
 } cld_play;
 
 #define	CLD_GAP_US		(CLD_GAP_MAX * 1000ULL)
-#define	CLD_SPEED_MAX	16
-
-// forgets any recording or play
-void CLD_Reset (void)
-{
-	if (cld_play.file)
-		fclose (cld_play.file);
-	CLD_RecordClose (NULL);
-	memset (&cld_play, 0, sizeof(cld_play));
-}
 
 qboolean CLD_PlayStart (const char *path)
 {
@@ -229,7 +224,6 @@ qboolean CLD_PlayStart (const char *path)
 	cld_play.on = true;
 	cld_play.file = f;
 	cld_play.length = cld_play.remaining = length;
-	cld_play.start = ftell (f);
 	cld_play.speed = 1;
 	cld_play.frame = -1;
 	cld_play.t0 = KPLog_Time ();
@@ -278,7 +272,7 @@ static void CLD_Pace (void)
 // takes the next event from the player into cld_play.held; false: it has none until it is fed more
 static qboolean CLD_Pull (kpnp_demo_player *p)
 {
-	int		fed = 0;
+	int		dry = 0;	// feeds that gave the player nothing more
 
 	for (;;)
 	{
@@ -290,7 +284,7 @@ static qboolean CLD_Pull (kpnp_demo_player *p)
 			CLD_Pace ();
 			return true;
 		}
-		if (!CLD_Feed (p) && fed++)
+		if (!CLD_Feed (p) && dry++)
 			return false;
 	}
 }
@@ -338,7 +332,7 @@ void CLD_PlayFrame (void)
 
 void CLD_PlaySetSpeed (float speed)
 {
-	cld_play.speed = speed < 0 ? 0 : speed > CLD_SPEED_MAX ? CLD_SPEED_MAX : speed;
+	cld_play.speed = speed < 0 ? 0 : speed > DEMO_SPEED_MAX ? DEMO_SPEED_MAX : speed;
 	cld_play.step = false;
 }
 
@@ -358,7 +352,7 @@ void CLD_PlayState (cl_kpnpplay_t *out)
 	out->playing = true;
 	out->stopped = cld_play.speed == 0 || cld_play.step;
 	out->speed = cld_play.speed;
-	out->time_scale = cl_timedemo->value ? 1 : cld_play.step ? CLD_SPEED_MAX : cld_play.speed > 0 ? cld_play.speed : 1;
+	out->time_scale = cl_timedemo->value ? 1 : cld_play.step ? DEMO_SPEED_MAX : cld_play.speed > 0 ? cld_play.speed : 1;
 	out->snapshots = cld_play.snapshots;
 	out->msec = (int)(cld_play.time / 1000);
 	out->percent = cld_play.length > 0 ? (int)((cld_play.length - cld_play.remaining) * 100.0 / cld_play.length) : 0;
@@ -376,5 +370,7 @@ void CLD_PlayEnd (const char *cause)
 	KPLOG (LA_CLIENT, LL_INFO, "demo.play", "file=%s seconds=%.1f snapshots=%d cause=%s real_seconds=%.1f",
 		KPLog_Q (cld_play.name), (double)cld_play.time / 1e6, cld_play.snapshots, cause,
 		KPLog_Time () - cld_play.t0);
-	CLD_Reset ();
+	if (cld_play.file)
+		fclose (cld_play.file);
+	memset (&cld_play, 0, sizeof(cld_play));
 }
