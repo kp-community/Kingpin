@@ -930,9 +930,9 @@ static const char *SVK_Answered (client_t *cl, const client_kpnp_t *old, kpnp_re
 	return ans->text;	// " kpnp=1 cid=...", its space included
 }
 
-// On a level that is not open, the local client's request without the connect word is protocol 32's and is not put to
-// the library, which would refuse it, and nothing else gets in unless the library accepts it as KPNP. The library
-// refuses with the sentence only on such a level, so only there is it given one.
+// Every request is put to the library. On a level that is not open, the local client's request without the connect word
+// is answered as protocol 32's, and nothing else gets in unless the library accepts it as KPNP. The library refuses with
+// the sentence only on such a level, so only there is it given one.
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 {
 	static kpnp_connect_ans	ans;
@@ -943,12 +943,9 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 
 	if (svk && Netkpnp_Addr (net_from, &from))
 	{
-		if (open || !local || SVK_HasConnectWord ())
-		{
-			if (!open)
-				SV_ClosedLevelText (refusal, sizeof(refusal));
-			text = SVK_Answered (cl, old, SVK_Ask (&from, open ? NULL : refusal, &ans), &ans);
-		}
+		if (!open)
+			SV_ClosedLevelText (refusal, sizeof(refusal));
+		text = SVK_Answered (cl, old, SVK_Ask (&from, open ? NULL : refusal, &ans), &ans);
 		SVK_CloseOld (old, cl->kpnp.id);
 	}
 	if (!open && !local && !cl->kpnp.id)
