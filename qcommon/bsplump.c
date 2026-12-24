@@ -342,56 +342,61 @@ qboolean BSP_FitsOriginal (const bspinfo_t *info)
 	return true;
 }
 
-// the lump of a file image, as bytes
-static const byte *LumpData (const bspinfo_t *info, const void *data, int lump)
+// the extents of a face on the texture axes of its texinfo record, from its vertexes; false when an index the face
+// leads to is outside its lump, or the face has no extents
+static qboolean FaceExtents (const bspinfo_t *info, const void *data, const bspface_t *face, const byte *texinfo,
+	int extents[2])
 {
-	return (const byte *)data + info->lumps[lump].fileofs;
+	bspedge_t		edge;
+	bspaxis_t		axis[2] = {{0}};
+	float			vecs[2][4], position[3];
+	const byte		*vertex;
+	int				texturemins, j, k, n, e, edgeNum, v;
+
+	for (k = 0; k < 2; k++)
+		for (n = 0; n < 4; n++)
+			vecs[k][n] = BSP_Float (texinfo + offsetof (texinfo_t, vecs) + (k * 4 + n) * sizeof(float));
+	if (face->firstedge < 0 || face->numedges <= 0 || face->firstedge > info->lumps[LUMP_SURFEDGES].count - face->numedges)
+		return false;
+	for (j = 0; j < face->numedges; j++)
+	{
+		e = BSP_Int (Record (info, data, LUMP_SURFEDGES, face->firstedge + j));
+		if (e == INT_MIN)
+			return false;
+		edgeNum = e >= 0 ? e : -e;
+		if (edgeNum >= info->lumps[LUMP_EDGES].count)
+			return false;
+		BSP_Edge (info, data, edgeNum, &edge);
+		v = edge.v[e < 0];
+		if (v < 0 || v >= info->lumps[LUMP_VERTEXES].count)
+			return false;
+		vertex = Record (info, data, LUMP_VERTEXES, v);
+		for (n = 0; n < 3; n++)
+			position[n] = BSP_Float (vertex + n * sizeof(float));
+		for (k = 0; k < 2; k++)
+			BSP_AxisAdd (&axis[k], BSP_TexCoord (position, vecs[k]), j == 0);
+	}
+	for (k = 0; k < 2; k++)
+		if (!BSP_AxisExtents (&axis[k], &texturemins, &extents[k]))
+			return false;
+	return true;
 }
 
 // whether face i of the file has extents and a lightmap the original game takes; a face without a lightmap does
 static qboolean FaceLightmapFits (const bspinfo_t *info, const void *data, int i)
 {
 	bspface_t		face;
-	bspaxis_t		axis[2] = {{0}};
-	const byte		*texinfo, *surfedges, *vertexes;
-	float			position[3], vec[4];
-	int				extents[2], texturemins, j, k, n, e, w, h;
+	const byte		*texinfo;
+	int				extents[2], w, h;
 
 	BSP_Face (info, data, i, &face);
 	if (face.texinfo < 0 || face.texinfo >= info->lumps[LUMP_TEXINFO].count)
 		return false;
-	texinfo = LumpData (info, data, LUMP_TEXINFO) + (size_t)face.texinfo * sizeof (texinfo_t);
+	texinfo = Record (info, data, LUMP_TEXINFO, face.texinfo);
 	if (BSP_Int (texinfo + offsetof (texinfo_t, flags)) & (SURF_SKY | SURF_WARP))
 		return true;
-
-	if (face.firstedge < 0 || face.numedges <= 0 || face.firstedge > info->lumps[LUMP_SURFEDGES].count - face.numedges)
+	if (!FaceExtents (info, data, &face, texinfo, extents))
 		return false;
-	surfedges = LumpData (info, data, LUMP_SURFEDGES);
-	vertexes = LumpData (info, data, LUMP_VERTEXES);
-	for (j = 0; j < face.numedges; j++)
-	{
-		bspedge_t	edge;
-		int			v;
-
-		e = BSP_Int (surfedges + (size_t)(face.firstedge + j) * sizeof (int));
-		if (e == INT_MIN || (e >= 0 ? e : -e) >= info->lumps[LUMP_EDGES].count)
-			return false;
-		BSP_Edge (info, data, e >= 0 ? e : -e, &edge);
-		v = edge.v[e >= 0 ? 0 : 1];
-		if (v < 0 || v >= info->lumps[LUMP_VERTEXES].count)
-			return false;
-		for (n = 0; n < 3; n++)
-			position[n] = BSP_Float (vertexes + (size_t)v * sizeof (dvertex_t) + n * sizeof (float));
-		for (k = 0; k < 2; k++)
-		{
-			for (n = 0; n < 4; n++)
-				vec[n] = BSP_Float (texinfo + (k * 4 + n) * sizeof (float));
-			BSP_AxisAdd (&axis[k], BSP_TexCoord (position, vec), j == 0);
-		}
-	}
-	for (k = 0; k < 2; k++)
-		if (!BSP_AxisExtents (&axis[k], &texturemins, &extents[k]))
-			return false;
 	w = (extents[0] >> 4) + 1;
 	h = (extents[1] >> 4) + 1;
 	return w < ORIGINAL_LM_WIDTH && h <= ORIGINAL_LM_HEIGHT && w * h <= ORIGINAL_LM_LUXELS;
