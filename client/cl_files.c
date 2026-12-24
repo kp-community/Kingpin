@@ -216,7 +216,9 @@ static qboolean CLF_Close (void)
 	return ok;
 }
 
-// f's partial file, open to append at f->held; made, with its folders, when there is none
+// f's partial file, open to append at f->held; made, with its folders, when there is none. It is not this program's
+// alone: two games in one folder fetching one file both write it, both fail (here or at the commit's check), and the
+// file is fetched again, as with protocol 32's partial files
 static qboolean CLF_Open (clf_entry_t *f)
 {
 	char	part[MAX_OSPATH * 2];
