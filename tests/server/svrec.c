@@ -125,7 +125,8 @@ static int				slots_seen;				// the slots written so far (maxclients can shrink 
 
 static void Flush (void)
 {
-	fwrite (buf.p, 1, buf.len, out);
+	if (!Host_FrameText (buf.p, (int)buf.len))
+		fwrite (buf.p, 1, buf.len, out);
 	buf.len = 0;
 }
 
@@ -475,6 +476,18 @@ void Svrec_Sent (int client, const void *data, int len)
 		Bytes (data, len, false);
 	}
 	Flush ();
+}
+
+void Svrec_Mark (void)
+{
+	if (Line () && buf.len)
+		Flush ();
+}
+
+void Svrec_Text (const void *text, int len)
+{
+	if (out)
+		fwrite (text, 1, (size_t)len, out);
 }
 
 void Svrec_Handshake (int client, int packets, const char *hash)

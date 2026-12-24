@@ -114,6 +114,8 @@ void	Svrec_Kpnp (int client, const char *text);			// what a scripted KPNP client
 void	Svrec_Print (const char *text);						// console text
 void	Svrec_State (void);									// after each wake
 void	Svrec_Trace (const char *text);						// a trace line (gitrace.c); also before the first wake
+void	Svrec_Mark (void);									// a datagram to a scripted client is kept: its wake line first
+void	Svrec_Text (const void *text, int len);				// lines of the log kept while a server frame was held
 
 // net_unix.c: the server scenario's impairment schedule (tests/README.md, "The server scenarios")
 int		Host_Impair (const char *line);	// a net line of the scenario; false: not one
@@ -121,6 +123,11 @@ int		Host_NextHeld (void);			// when the next held datagram is due (INT_MAX: non
 void	Host_Release (int now);			// delivers the held datagrams due by now
 int		Host_QueueForClient (char *from, const void *data, int length);	// host_spoof; false: from is no address
 void	Host_NetDrop (int msec);		// host_netdrop: every datagram to the client is dropped for msec of the virtual clock
+// while a server frame runs (hold true), what the server sends its scripted clients and the server log's lines are kept;
+// at hold false they are handed on in their order, so that the server's own timings leave out the log's and the
+// scripted clients' work
+void	Host_HoldFrame (int hold);
+int		Host_FrameText (const void *text, int length);	// a line of the server log, kept while held; false: not held
 
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);

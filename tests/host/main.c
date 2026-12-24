@@ -558,10 +558,17 @@ operator's line, the next held datagram (Host_NextHeld), the next server frame (
 next datagram (SV_KpnpSleep, as the dedicated server's sleep) is due, or a command waits in the command buffer (a line a
 map change deferred, which a client's begin releases), so that it runs when --wake every runs it.
 */
+// at an exit inside a server frame (Sys_Error): the server log gets what the frame sent and printed
+static void EndHeldFrame (void)
+{
+	Host_HoldFrame (false);
+}
+
 static qboolean RunServer (void)
 {
 	int		now = 0, next, due, held, check = 0;
 
+	atexit (EndHeldFrame);
 	StartEngine ();
 	for (;;)
 	{
@@ -591,7 +598,9 @@ static qboolean RunServer (void)
 		Svrec_Wake (next, next - now);
 		Host_Release (next);
 		Svclient_Frame (next);
+		Host_HoldFrame (true);
 		Qcommon_Frame (next - now);
+		Host_HoldFrame (false);
 		Svrec_State ();
 		now = next;
 		if (now >= check)
@@ -607,7 +616,10 @@ static qboolean RunServer (void)
 // after a server scenario: false when it opened a socket
 static qboolean EndServer (void)
 {
-	int		held = Host_OpenSockets ();
+	int		held;
+
+	Host_HoldFrame (false);		// the frame that quit
+	held = Host_OpenSockets ();
 
 	sockets = held > sockets ? held : sockets;
 	Svclient_Shutdown ();

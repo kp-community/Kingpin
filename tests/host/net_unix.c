@@ -15,7 +15,8 @@ See the GNU General Public License for more details.
 // the headless test host's network on Unix: the engine's unix/net_udp.c, with the datagrams between the client and
 // the server passing through one queue in place of its loopback and its sockets. In server mode the scripted clients
 // (tests/server/svclient.c) take the client's place, each at its own address: what they send waits in the queue for
-// the server, what the server sends them is handed to them at once, and the server log records both.
+// the server, what the server sends them is handed to them after the server's frame (Host_HoldFrame), and the server
+// log records both.
 //
 // A server scenario's net lines (Host_Impair) drop, repeat, swap or delay the datagrams of one scripted client in one
 // direction, by their position from the first (connectionless ones count). They are applied where a datagram is sent;
@@ -78,6 +79,12 @@ typedef struct
 	int			len;
 	byte		data[MAX_MSGLEN];
 } held_packet_t;
+
+// what the server sends its scripted clients during a frame, and the server log's lines, in the order they came
+// (Host_HoldFrame): a record is the client (0: a line of the log), the length and the bytes
+static byte				*frame_out;
+static size_t			frame_len, frame_size;
+static qboolean			frame_held;
 
 static impairment_t		impairments[HOST_IMPAIRMENTS];
 static int				num_impairments;
@@ -360,30 +367,90 @@ void Host_Release (int now)
 	}
 }
 
+// keeps a record for the end of the server's frame
+static void FrameKeep (int client, const void *data, int length)
+{
+	int		head[2] = { client, length };
+	size_t	need = frame_len + sizeof(head) + (size_t)length;
+
+	if (need > frame_size)
+	{
+		frame_size = need > 2 * frame_size ? need : 2 * frame_size;
+		frame_out = realloc (frame_out, frame_size);
+		if (!frame_out)
+		{
+			fprintf (stderr, "kphost: no memory for the server frame's %zu bytes of datagrams\n", need);
+			exit (2);
+		}
+	}
+	memcpy (frame_out + frame_len, head, sizeof(head));
+	memcpy (frame_out + frame_len + sizeof(head), data, (size_t)length);
+	frame_len = need;
+}
+
+// a datagram the server sends a scripted client: the server log records it, then the client is handed it
+static void ServerSent (int client, const void *data, int length)
+{
+	Svrec_Sent (client, data, length);
+	Impair (true, client, Svclient_Address (client), data, length);
+}
+
+void Host_HoldFrame (int hold)
+{
+	size_t	at;
+	int		head[2];
+
+	if (!hold && !frame_held)
+		return;		// nothing held (an error that comes while the held frame is handed on stops there)
+	frame_held = hold;
+	if (hold)
+		return;
+	for (at = 0; at < frame_len; at += sizeof(head) + (size_t)head[1])
+	{
+		memcpy (head, frame_out + at, sizeof(head));
+		if (head[0])
+			ServerSent (head[0], frame_out + at + sizeof(head), head[1]);
+		else
+			Svrec_Text (frame_out + at + sizeof(head), head[1]);
+	}
+	frame_len = 0;
+}
+
+int Host_FrameText (const void *text, int length)
+{
+	if (!frame_held)
+		return false;
+	FrameKeep (0, text, length);
+	return true;
+}
+
 // a datagram to the other side of the loopback, from a scripted client to the server, or from the server to a
-// scripted client; the host has no other address to send to
+// scripted client (kept to the end of the server's frame while it is held); the host has no other address to send to
 void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 {
 	int			client = sock == NS_CLIENT ? Svclient_Sending () : Svclient_Find (to);
 	netadr_t	from;
 
 	if (sock == NS_SERVER && client)
-		Svrec_Sent (client, data, length);
-	else
 	{
-		if (to.type != NA_LOOPBACK && !client)
-			return;
-		if (!client && sock == NS_CLIENT)
-			Clrec_Sent (data, length);
+		if (frame_held)
+		{
+			Svrec_Mark ();
+			FrameKeep (client, data, length);
+		}
+		else
+			ServerSent (client, data, length);
+		return;
 	}
+	if (to.type != NA_LOOPBACK && !client)
+		return;
+	if (!client && sock == NS_CLIENT)
+		Clrec_Sent (data, length);
 
 	memset (&from, 0, sizeof(from));
 	from.type = NA_LOOPBACK;
 	if (client)
-	{
-		from = Svclient_Address (client);
-		Impair (sock == NS_SERVER, client, from, data, length);
-	}
+		Impair (false, client, Svclient_Address (client), data, length);
 	else
 		Enqueue (sock == NS_CLIENT ? NS_SERVER : NS_CLIENT, from, data, length);
 }
