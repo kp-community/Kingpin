@@ -366,7 +366,7 @@ static qboolean SV_RefuseOnClosedLevel (netadr_t adr)
 	if (sv_level_open || NET_IsLocalAddress (adr))
 		return false;
 
-	Com_DPrintf ("%s: refused, the level is not open\n", NET_AdrToString (adr));
+	Com_DPrintf ("%s: refused, this map can't be played over the original protocol\n", NET_AdrToString (adr));
 	SV_ClosedLevelText (text, sizeof(text));
 	limit = net_message.cursize - 4;		// the request, less the marker the answer carries too
 	if (limit >= 7)		// "print", its line feed and the text's: the least that is a print
