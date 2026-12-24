@@ -147,6 +147,7 @@ typedef struct
 	unsigned		file_entry;		// the entry of the level's file list whose file is in the slot's download buffer, or whose failure waits (fail_due)
 	qboolean		file_loaded;	// the buffer holds that file
 	qboolean		fail_due;		// a failure of the entry's transfer did not fit: told again after the next poll
+	qboolean		fed;			// a datagram from it reached the library since its last poll
 } client_kpnp_t;
 
 // what a protocol 32 client's connection carried, for its client.closed event (sv_send.c); the datagrams and their bytes
