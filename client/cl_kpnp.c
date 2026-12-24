@@ -122,6 +122,8 @@ static qboolean CLK_Create (void)
 	kpnp_proto_ver			version = kpnp_proto_ver_of (CLK_VERSION);
 	kpnp_result				r;
 
+	if (!Netkpnp_Usable ())
+		return false;
 	CLK_Limits (&limits);
 	Netkpnp_Ports (&alloc, &rnd, CLK_Fill);
 
@@ -859,6 +861,7 @@ THE CLIENT
 void CL_KpnpInit (void)
 {
 	cl_kpnp = Cvar_Get ("cl_kpnp", "1", 0);
+	Netkpnp_Usable ();		// at start-up
 }
 
 void CL_KpnpWord (int request_len, char *word, int size)

@@ -173,7 +173,9 @@ inside its folder; its include folders may lie anywhere.
 The configure option `KP_KPNP_DIR` names a checkout of libkpnp, the library of the Kingpin Network Protocol
 (KP-RFC 0003), and builds it into the engine and the test host. libkpnp is not published yet. The option is empty by
 default, and the engine is then built without it. The library takes the engine's code generation flags and keeps its own warning flags.
-The engine is built and tested with libkpnp 0.1.0 (`KPNP_API_VERSION` 1).
+The engine is built and tested with libkpnp 0.1.0 (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 0). At start-up it
+checks that the library has the same interface version and the same revision or a later one, and leaves KPNP off
+with a console line when it has not.
 
 ## Release
 

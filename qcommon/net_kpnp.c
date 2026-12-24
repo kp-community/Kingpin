@@ -22,6 +22,22 @@ Compiled only in a build with libkpnp.
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX,
 	"the HELLO's software text is too long: shorten the downstream build's name or version suffix (kpidentity.h)");
 
+qboolean Netkpnp_Usable (void)
+{
+	static int		usable = -1;
+	const uint32_t	revision = KPNP_API_REVISION;	// (a variable: at revision 0 the comparison would be with a constant 0)
+
+	if (usable < 0)
+	{
+		usable = kpnp_api_version () == KPNP_API_VERSION && kpnp_api_revision () >= revision;
+		if (!usable)
+			Com_Printf ("KPNP off: the KPNP library has interface %u, revision %u; this engine needs interface %u, "
+				"revision %u or later\n", (unsigned)kpnp_api_version (), (unsigned)kpnp_api_revision (),
+				(unsigned)KPNP_API_VERSION, (unsigned)revision);
+	}
+	return usable;
+}
+
 // malloc, aligned by hand (the library asks for up to 16 bytes); the byte before the block holds its offset
 static void *Netkpnp_Allocate (void *ctx, size_t bytes, size_t align)
 {

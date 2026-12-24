@@ -44,6 +44,10 @@ typedef struct
 	int			last;		// curtime when now was last moved; set it to curtime before the clock is first read
 } netkpnp_clock_t;
 
+// whether the library has the interface the engine was built for (kpnp/version.h): the same version, and the same
+// revision or a later one; judged once, and the console says so the first time it is not
+qboolean Netkpnp_Usable (void);
+
 // the library's memory (malloc) and random bytes (fill)
 void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd, kpnp_result (*fill) (void *ctx, kpnp_mspan out));
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock);

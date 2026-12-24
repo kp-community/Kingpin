@@ -562,6 +562,7 @@ THE SERVER
 void SV_KpnpInit (void)
 {
 	sv_kpnp = Cvar_Get ("sv_kpnp", "0", CVAR_LATCH);
+	Netkpnp_Usable ();		// at start-up
 }
 
 void SV_KpnpStart (void)
@@ -572,7 +573,7 @@ void SV_KpnpStart (void)
 	kpnp_server_config	cfg;
 	kpnp_result			r;
 
-	if (!sv_kpnp->value || maxclients->value <= 1)
+	if (!sv_kpnp->value || maxclients->value <= 1 || !Netkpnp_Usable ())
 		return;
 
 	// the values the server states in its HELLO (4.5, their defaults), and what one level may declare
