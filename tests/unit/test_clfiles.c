@@ -47,6 +47,8 @@ See the GNU General Public License for more details.
 //                 as long as the entry, right bytes      held, under its name                      whole_partial
 //                 as long as the entry, wrong bytes      fetched from 0                            whole_partial
 //                 longer than the entry                  removed: fetched from 0                   whole_partial
+//                 a length of 0, no partial file         fetched; its DONE: kept                   zero_length
+//                 a length of 0, an empty partial        held, under its name                      zero_length
 //   data          at the bytes held / elsewhere          written / refused                         data_offset
 //                 answered "fetch" from 0                no partial file until the first bytes     data_offset
 //                 a DONE                                 under its name, nothing pending           data_offset
@@ -607,6 +609,24 @@ static void test_whole_partial (void)
 	TEST_CHECK (from == 0 && PartLength ("maps/c.bsp") == -1);	// (made again with the first bytes)
 }
 
+static void test_zero_length (void)
+{
+	cl_fileentry_t	e;
+	int				from;
+
+	Start ("zero_length");
+	e = Entry ("textures/a.tga", 0, 0);
+	TEST_CHECK (CL_FileWant (&e, 3, &from) == CLF_FETCH && from == 0);
+	TEST_CHECK (CL_FileDone (e.entry));
+	TEST_CHECK (OnDisk ("textures/a.tga") == 0 && PartLength ("textures/a.tga") == -1);
+	TEST_CHECK (!CL_FilesPending ());
+	MakePart ("textures/b.tga", 0, 0, false);
+	e = Entry ("textures/b.tga", 0, 0);
+	TEST_CHECK (CL_FileWant (&e, 3, &from) == CLF_HAVE);
+	TEST_CHECK (OnDisk ("textures/b.tga") == 0 && PartLength ("textures/b.tga") == -1);
+	TEST_CHECK (!outside);
+}
+
 // ---- the fetch's bytes ----
 
 static void test_data_offset (void)
@@ -861,6 +881,7 @@ TEST_LIST = {
 	{ "total", test_total },
 	{ "resume_from", test_resume_from },
 	{ "whole_partial", test_whole_partial },
+	{ "zero_length", test_zero_length },
 	{ "data_offset", test_data_offset },
 	{ "data_write_fails", test_data_write_fails },
 	{ "commit_refused", test_commit_refused },
