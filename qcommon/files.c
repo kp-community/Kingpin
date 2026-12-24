@@ -650,8 +650,29 @@ the search path. -1 (and NULL) when it is not there, cannot be read or is longer
 */
 int FS_LoadGameFolderFile (const char *path, int max, void **buffer)
 {
+	char	netpath[MAX_OSPATH * 2];
+	FILE	*f;
+	byte	*buf;
+	int		len;
+
 	*buffer = NULL;
-	return -1;
+	if (!FS_NameInGame (path) || snprintf (netpath, sizeof(netpath), "%s/%s", fs_gamedir, path) >= (int)sizeof(netpath))
+		return -1;
+	f = FS_fopen (netpath, "rb");
+	if (!f)
+		return -1;
+	len = FS_filelength (f);
+	buf = len >= 0 && len <= max ? Z_Malloc (len) : NULL;
+	if (buf && (int)fread (buf, 1, len, f) != len)
+	{
+		Z_Free (buf);
+		buf = NULL;
+	}
+	fclose (f);
+	if (!buf)
+		return -1;
+	*buffer = buf;
+	return len;
 }
 
 

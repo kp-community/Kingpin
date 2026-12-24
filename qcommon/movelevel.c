@@ -15,49 +15,312 @@ See the GNU General Public License for more details.
 // movelevel.c: which player movement each side runs (movelevel.h)
 #include "qcommon.h"
 #include "movelevel.h"
+#include "movecode.h"
+#include "kpmovecode.h"
+
+#define MOVELEVEL_WHY	256		// a refusal's reason, at most
+
+// a module one side runs
+typedef struct
+{
+	movecode_t	*code;
+	unsigned	failures;		// steps it failed since it was loaded
+} mlmodule_t;
+
+// one load of a module, for its event and its line
+typedef struct
+{
+	int			area;			// LA_SERVER or LA_CLIENT
+	const char	*side;			// "server" or "client"
+	const char	*source;		// the file's path
+	int			bytes;			// its length, -1 when it was not read
+	byte		hash[SHA256_BYTES];
+	char		why[MOVELEVEL_WHY];
+	int			start;			// Sys_Milliseconds when the load began
+} mlload_t;
+
+static struct
+{
+	mlmodule_t	m;
+	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
+	int			length;
+	byte		hash[SHA256_BYTES];
+} ml_server;
+
+static struct
+{
+	mlmodule_t	m;				// the module the level named
+	pmstepfn_t	move;			// what the client predicts with when it does not run the server's module
+	qboolean	local;			// the connection is to the local server
+} ml_client = { { NULL, 0 }, PM_Step, false };
+
+/*
+==================
+Movelevel_Frozen
+
+What a failed step gives, on both sides: Pmove's answer for a frozen player (the view angles clamped from the command,
+no movement), with pm's state and command kept. The ground probes did not run, so the vehicle angles are 0
+==================
+*/
+static void Movelevel_Frozen (pmove_t *pm, pmstep_t *step)
+{
+	pmove_t	frozen = *pm;
+
+	frozen.s.pm_type = PM_FREEZE;
+	Pmove (&frozen);
+	frozen.s = pm->s;
+	frozen.cmd = pm->cmd;
+	*pm = frozen;
+	VectorClear (step->vehicle_vec);
+}
+
+// one step in m; a failed one is answered frozen, and a line says so at the first failure and then each time the count
+// doubles
+static void Movelevel_Run (mlmodule_t *m, int area, const char *side, pmove_t *pm, pmstep_t *step)
+{
+	char	why[MOVELEVEL_WHY];
+
+	if (Movecode_Run (m->code, pm, step, why, sizeof(why)))
+		return;
+	Movelevel_Frozen (pm, step);
+	m->failures++;
+	if (!(m->failures & (m->failures - 1)))
+		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), answered as a frozen player: %s\n",
+			side, m->failures, why);
+}
+
+static void Movelevel_Release (mlmodule_t *m)
+{
+	Movecode_Close (m->code);
+	m->code = NULL;
+	m->failures = 0;
+}
+
+static void Movelevel_LoadBegin (mlload_t *load, int area, const char *side, const char *source)
+{
+	memset (load, 0, sizeof(*load));
+	load->area = area;
+	load->side = side;
+	load->source = source;
+	load->bytes = -1;
+	load->start = Sys_Milliseconds ();
+}
+
+static void Movelevel_Hash (mlload_t *load, const byte *data, int length)
+{
+	sha256_t	c;
+
+	SHA256_Init (&c);
+	SHA256_Update (&c, data, length);
+	SHA256_Final (&c, load->hash);
+	load->bytes = length;
+}
+
+// the load's event, and a line when it refused the module
+static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
+{
+	char	hex[SHA256_HEX] = "none";
+	int		i;
+
+	if (load->bytes >= 0)
+		for (i = 0 ; i < SHA256_BYTES ; i++)
+			snprintf (hex + i * 2, sizeof(hex) - i * 2, "%02x", load->hash[i]);
+	KPLOG (load->area, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
+		load->side, KPLog_Q (load->source), load->bytes, hex, loaded ? "loaded" : "refused", KPLog_Q (load->why),
+		Sys_Milliseconds () - load->start);
+	if (!loaded)
+		Com_PrintfArea (load->area, "Movement module %s refused on the %s: %s\n", load->source, load->side, load->why);
+}
+
+/*
+==================
+Movelevel_ServerLoad
+
+Reads the server's module once, refused from its length before it is read, and opens it from the same bytes
+==================
+*/
+static qboolean Movelevel_ServerLoad (mlload_t *load)
+{
+	char	name[MAX_OSPATH];
+	void	*file;
+	int		length;
+
+	if (snprintf (name, sizeof(name), "%s", load->source) >= (int)sizeof(name))
+	{
+		snprintf (load->why, sizeof(load->why), "the name is longer than %d characters", (int)sizeof(name) - 1);
+		return false;
+	}
+	length = FS_LoadFile (name, NULL);
+	if (length < 0)
+	{
+		snprintf (load->why, sizeof(load->why), "it is not found");
+		return false;
+	}
+	if (length > KPM_MAX_FILE)
+	{
+		snprintf (load->why, sizeof(load->why), "it is %d bytes, more than %d", length, KPM_MAX_FILE);
+		return false;
+	}
+	file = NULL;
+	length = FS_LoadFile (name, &file);
+	if (length < 0 || length > KPM_MAX_FILE)
+	{
+		if (file)
+			FS_FreeFile (file);
+		snprintf (load->why, sizeof(load->why), "it cannot be read, or it changed while it was read");
+		return false;
+	}
+	Movelevel_Hash (load, file, length);
+	ml_server.m.code = Movecode_Open (file, length, load->why, sizeof(load->why));
+	if (!ml_server.m.code)
+	{
+		FS_FreeFile (file);
+		return false;
+	}
+	ml_server.file = file;
+	ml_server.length = length;
+	memcpy (ml_server.hash, load->hash, SHA256_BYTES);
+	return true;
+}
 
 pmovefn_t Movelevel_ServerStart (const char *path)
 {
-	return Pmove;
+	mlload_t	load;
+	qboolean	loaded;
+
+	Movelevel_ServerStop ();
+	if (!path[0])
+		return Pmove;
+	Movelevel_LoadBegin (&load, LA_SERVER, "server", path);
+	loaded = Movelevel_ServerLoad (&load);
+	Movelevel_LoadEnd (&load, loaded);
+	return loaded ? Movelevel_Server : Pmove;
 }
 
 void Movelevel_ServerStop (void)
 {
+	Movelevel_Release (&ml_server.m);
+	if (ml_server.file)
+		FS_FreeFile (ml_server.file);
+	ml_server.file = NULL;
+	ml_server.length = 0;
 }
 
 void Movelevel_Server (pmove_t *pm)
 {
-	Pmove (pm);
+	pmstep_t	step;
+
+	if (!ml_server.m.code)
+	{	// a game library that moves a player after its module was let go (in its Shutdown)
+		Pmove (pm);
+		return;
+	}
+	step.snap_nearest = pm_snap_nearest;
+	Movelevel_Run (&ml_server.m, LA_SERVER, "server", pm, &step);
 }
 
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)
 {
-	*id = NULL;
-	*idlen = 0;
-	return MOVELEVEL_PMOVE;
+	if (!ml_server.m.code)
+	{
+		*id = NULL;
+		*idlen = 0;
+		return MOVELEVEL_PMOVE;
+	}
+	*id = ml_server.hash;
+	*idlen = SHA256_BYTES;
+	return MOVELEVEL_MODULE;
 }
 
 const byte *Movelevel_ServerFile (int *length, const byte **hash)
 {
-	*length = 0;
-	*hash = NULL;
-	return NULL;
+	*length = ml_server.length;
+	*hash = ml_server.file ? ml_server.hash : NULL;
+	return ml_server.file;
+}
+
+// the module the client's step runs: the server's on a local connection while it has one, else the level's
+static mlmodule_t *Movelevel_ClientModule (void)
+{
+	return ml_client.local && ml_server.m.code ? &ml_server.m : &ml_client.m;
+}
+
+static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step)
+{
+	Movelevel_Run (Movelevel_ClientModule (), LA_CLIENT, "client", pm, step);
 }
 
 void Movelevel_ClientLocal (qboolean local)
 {
+	Movelevel_ClientClear ();
+	ml_client.local = local;
+}
+
+// the level's module, read from the game folder only: its SHA-256 must be id. NULL: load->why says why
+static movecode_t *Movelevel_ClientLoad (mlload_t *load, const byte *id)
+{
+	void		*file;
+	int			length;
+	movecode_t	*code = NULL;
+
+	length = FS_LoadGameFolderFile (load->source, KPM_MAX_FILE, &file);
+	if (length < 0)
+	{
+		snprintf (load->why, sizeof(load->why), "it is not in the game folder, cannot be read or is over %d bytes", KPM_MAX_FILE);
+		return NULL;
+	}
+	Movelevel_Hash (load, file, length);
+	if (memcmp (load->hash, id, SHA256_BYTES))
+		snprintf (load->why, sizeof(load->why), "its SHA-256 is not the one the level names");
+	else
+		code = Movecode_Open (file, length, load->why, sizeof(load->why));
+	FS_FreeFile (file);
+	return code;
+}
+
+// why the client does not predict, when no module was read: false
+static qboolean Movelevel_NoPrediction (const char *why)
+{
+	Com_PrintfArea (LA_CLIENT, "No movement prediction for this level: %s\n", why);
+	return false;
 }
 
 qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen, qboolean offered)
 {
-	return !strcmp (movement, MOVELEVEL_PMOVE);
+	mlload_t	load;
+	char		path[MAX_QPATH];
+
+	Movelevel_Release (&ml_client.m);
+	ml_client.move = PM_Step;
+	if (!strcmp (movement, MOVELEVEL_PMOVE) || (ml_client.local && ml_server.m.code))
+		return true;
+	ml_client.move = NULL;
+	if (strcmp (movement, MOVELEVEL_MODULE))
+		return Movelevel_NoPrediction ("the level names a movement this client does not know");
+	if (!offered)
+		return Movelevel_NoPrediction ("the level names a movement module, and this client did not ask for them");
+	if (idlen != SHA256_BYTES)
+		return Movelevel_NoPrediction ("the level's movement module is not named by a SHA-256");
+	Movecode_StorePath (id, path, sizeof(path));
+	Movelevel_LoadBegin (&load, LA_CLIENT, "client", path);
+	ml_client.m.code = Movelevel_ClientLoad (&load, id);
+	Movelevel_LoadEnd (&load, ml_client.m.code != NULL);
+	if (!ml_client.m.code)
+		return false;
+	ml_client.move = Movelevel_ClientStep;
+	return true;
 }
 
 void Movelevel_ClientClear (void)
 {
+	Movelevel_Release (&ml_client.m);
+	ml_client.move = PM_Step;
+	ml_client.local = false;
 }
 
 pmstepfn_t Movelevel_Client (void)
 {
-	return PM_Step;
+	if (ml_client.local && ml_server.m.code)
+		return Movelevel_ClientStep;
+	return ml_client.move;
 }
