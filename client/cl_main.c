@@ -209,14 +209,12 @@ void CL_Stop_f (void)
 	int		len;
 	long	bytes;
 
-	if (CL_KpnpRecording ())
-	{
-		CL_KpnpStopRecord ();
-		return;
-	}
 	if (!cls.demorecording)
 	{
-		Com_Printf ("Not recording a demo.\n");
+		if (CL_KpnpRecording ())
+			CL_KpnpStopRecord ();
+		else
+			Com_Printf ("Not recording a demo.\n");
 		return;
 	}
 

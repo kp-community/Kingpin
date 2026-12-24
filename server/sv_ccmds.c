@@ -516,17 +516,20 @@ static qboolean SV_LocalPath (const char *path)
 SV_MapCommandKpnp
 
 A KPNP demo is played by the client, with no server: a local server is shut down, and the demo is a game path under
-demos/ or a full path on a local drive.
+demos/ or a full path on a local drive. False: map is not a KPNP demo's name.
 ==================
 */
-static void SV_MapCommandKpnp (const char *map)
+static qboolean SV_MapCommandKpnp (char *map)
 {
-	char	path[MAX_OSPATH];
+	char		path[MAX_OSPATH];
+	char		*ext = strrchr (map, '.');
 
+	if (!ext || Q_stricmp (ext, ".kpnp"))
+		return false;
 	if (dedicated->value)
 	{
 		Com_Printf ("KPNP demos are played by the client: not on a dedicated server\n");
-		return;
+		return true;
 	}
 	Cvar_Set ("nextserver", "");
 	if (svs.initialized)
@@ -536,6 +539,7 @@ static void SV_MapCommandKpnp (const char *map)
 	else
 		Com_sprintf (path, sizeof(path), "demos/%s", map);
 	CL_KpnpPlay (path);
+	return true;
 }
 
 /*
@@ -550,11 +554,8 @@ static void SV_MapCommand (qboolean attractloop, char *map)
 {
 	char	*ext = strrchr (map, '.');
 
-	if (ext && !Q_stricmp (ext, ".kpnp"))
-	{
-		SV_MapCommandKpnp (map);
+	if (SV_MapCommandKpnp (map))
 		return;
-	}
 	sv_demopath[0] = 0;
 	if (SV_LocalPath (map) && ext && !Q_stricmp (ext, ".dm2"))
 	{
