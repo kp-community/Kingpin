@@ -267,8 +267,8 @@ static qboolean CL_RecordKpnp (void)
 		return true;
 	}
 	Com_sprintf (name, sizeof(name), "%s/demos/%s.kpnp", FS_Gamedir(), Cmd_Argv(1));
-	Com_Printf ("recording to %s.\n", name);
-	CL_KpnpRecord (name);
+	if (CL_KpnpRecord (name))
+		Com_Printf ("recording to %s.\n", name);
 	return true;
 }
 

@@ -66,7 +66,12 @@ SIGNATURE = bytes.fromhex("4b504e500d0a1a0a")
 LIMIT = 10  # differences shown
 SETTLE = 12  # the frames after a level change in which the live play's log is still taking in the level's declarations
 # the line a play ends with when the map its level names is not the one in the store (the client has one of its own)
-NOT_THE_MAP = re.compile(r"^the map \S+ (is not installed|differs from the server's)$", re.MULTILINE)
+# the line of a demo whose map is not the one held: the level needs it and it is not held, or it is not installed or
+# not the server's when the level loads
+NOT_THE_MAP = re.compile(
+    r"^(the demo needs \S+, which is not held here|the map \S+ (is not installed|differs from the server's))$",
+    re.MULTILINE,
+)
 ALIGN = 6  # the frames of the demo that tell where in the live play it began
 TIED = "tied"  # the name the tied-file test records under
 TIED_WAIT = 180  # seconds a program of the tied-file test may take
@@ -488,8 +493,8 @@ def check_tied(a: argparse.Namespace, out: Path) -> bool:
     """a recording made against the engine's dedicated server on the content kpnpdl.py serves: the client fetched the
     server's map into its store (it has one of its own under that name, a different file). Played with the store as it
     is, the demo's manifest ties the map to the stored file: it shows its level and ends. Played with the store
-    emptied, the client's own map is not the server's: the play ends with a line that says so (a client with no map
-    would say it is not installed), and no error"""
+    emptied, the client's own map is not the server's, and the manifest says the level needs it: the play ends with a
+    line that says so, and no error"""
     import kpnpcontent  # noqa: PLC0415
     import kpnpdl  # noqa: PLC0415
 

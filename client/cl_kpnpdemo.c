@@ -15,6 +15,8 @@ See the GNU General Public License for more details.
 /*
 cl_kpnpdemo.c: recording a KPNP connection into a demo file and playing one back. Compiled only in a build with libkpnp.
 */
+#include <limits.h>
+
 #include "cl_kpnp.h"
 
 /*
