@@ -604,7 +604,8 @@ static void WL_Prepare (model_t *m)
 
 // the index stream's size for verts vertices of surfs surfaces: a bucket holds a surface once at most, so a stream
 // that holds every surface's triangles at once (verts - 2 x surfs of them, 12 bytes each) takes any bucket. RW_Build
-// refuses more than 1.5e9 bytes of vertices (28 each), so verts is under 53.6 million and the bytes under 643 million
+// refuses more vertices than the world shader's buffer (WL_STRIDE bytes each) holds in an int, so verts is under 38.4
+// million and the bytes under 460 million
 static int RW_IndexBytes (int verts, int surfs)
 {
 	int		bytes = (verts - 2 * surfs) * 12;
@@ -624,7 +625,7 @@ void RW_Build (model_t *m)
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)		// the map overlay's surfaces after the BSP faces
 		if (RW_Eligible (&m->surfaces[i]))
 			total += m->surfaces[i].polys->numverts;
-	if (!total || (double)total * 28 > 1.5e9)
+	if (!total || total > INT_MAX / WL_STRIDE)
 		return;
 	buf = (float *)malloc ((size_t)total * 28);
 	if (!buf)
