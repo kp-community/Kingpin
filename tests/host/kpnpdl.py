@@ -42,7 +42,9 @@ The runs, in order (every one is run, and every failure reported, even after an 
             backup, and the client fetches the server's map and plays
   hostile   a server whose file changed in place after the level began (generated: the entry fails, its partial
             file is dropped), with a file above the client's total of 1 GiB (generated: skipped, never fetched), and
-            with allow_download_maps 0: a client that has no map is closed with reason 5 and its text
+            with allow_download_maps 0: a client that has no map is closed with reason 5 and its text, and (generated)
+            one whose own map of that name is another is closed with reason 5 and no redownload line, and a
+            redownload leaves its map where it is
   many      (generated) a level that names 240 small sounds the client lacks: every one fetched (the client's
             kpnp.files line counts in answers_waited the answers held back for the library's room; a list of this
             size does not fill it, so that count is not checked)
@@ -626,8 +628,32 @@ def run_hostile(s: Setup, m: Mode) -> None:
         closed = fields(c.events("kpnp.closed")[-1]) if c.events("kpnp.closed") else {}
         s.check(run, closed.get("reason") == "file" and bool(closed.get("text")), f"kpnp.closed: {closed}")
         s.check(run, not entered(c), "the client without the server's map entered the level")
+        if s.own_map:
+            hostile_own_map(s, m)
     finally:
         s.stop(server)
+
+
+def hostile_own_map(s: Setup, m: Mode) -> None:
+    """(generated) a client whose own map of that name is another, against the server that does not send maps: closed
+    with reason 5 and the library's line that names the map, and no redownload line, since redownload could not fetch
+    the server's; a redownload then leaves the client's map where it is"""
+    run = "hostile"
+    root = m.client_root("client9")
+    mine = writes(root) / "main" / "maps" / f"{s.map}.bsp"
+    mine.parent.mkdir(parents=True, exist_ok=True)
+    mine.write_bytes(s.own_map)
+    script = connect() + "w100\n" * 6 + "redownload\n" + "w100\n" * 6 + "quit\n"
+    c = s.start("hostile3", root, (*KPNP, "s_initsound 0"), script, [])
+    s.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client with its own map did not quit")
+    s.stop(c)
+    closed = fields(c.events("kpnp.closed")[0]) if c.events("kpnp.closed") else {}
+    lost = f"needed file not held: maps/{s.map}.bsp"
+    s.check(run, closed.get("reason") == "file", f"the client with its own map was not closed with reason 5: {closed}")
+    s.check(run, closed.get("text") == lost and lost in c.log(), f"the client with its own map was not told {lost!r}")
+    s.check(run, "differs from the server's" not in c.log(), "the client with its own map got the redownload line")
+    kept = mine.is_file() and mine.read_bytes() == s.own_map and not mine.with_name(mine.name + ".bak").exists()
+    s.check(run, kept, "redownload moved the client's own map")
 
 
 def run_many(s: Setup, m: Mode) -> None:

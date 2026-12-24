@@ -355,10 +355,11 @@ void CL_FileDiffers (const char *path)
 }
 
 // a file of the entry's name with other content is the player's: never written over, and used. One the level needs ends
-// the connection (the library closes it when a needed entry is skipped)
+// the connection (the library closes it when a needed entry is skipped); redownload is offered only for one the server
+// sends (not a demo's, nor one a server with downloads off lists)
 static cl_answer_t CLF_Kept (const cl_fileentry_t *e)
 {
-	if (e->needed)
+	if (e->needed && e->in_band)
 		CL_FileDiffers (e->path);
 	return CLF_SKIP;
 }

@@ -486,8 +486,8 @@ def check_fetched(a: argparse.Namespace, out: Path) -> bool:
     """a recording made against the engine's dedicated server on the content kpnpdl.py serves: the client, which has no
     map of that name, fetched the server's into its game folder. Played from that folder, the map is held with the
     manifest's hash: the demo shows its level and ends. With another map of that name in its place, the manifest says
-    the level needs the server's: the play ends with a line that says so, no error, and the client's map is left as it
-    is"""
+    the level needs the server's: the play ends with a line that says so, no error and no redownload line, and the
+    client's map is left as it is, also by a `redownload` after the play (a demo's map is never fetched)"""
     import kpnpcontent  # noqa: PLC0415
     import kpnpdl  # noqa: PLC0415
 
@@ -506,6 +506,7 @@ def check_fetched(a: argparse.Namespace, out: Path) -> bool:
                 return fail(FETCHED, "the server logged no kpnp.manifest")
             root = mode.client_root("client")
             play_script = f"demomap {FETCHED}.kpnp\nw5\n{NEXT_QUIT}\nw1000\n"
+            redownload_script = f"demomap {FETCHED}.kpnp\nw100\nredownload\nw100\nquit\n"
             record = setup.start(
                 "record",
                 root,
@@ -528,7 +529,7 @@ def check_fetched(a: argparse.Namespace, out: Path) -> bool:
             for name, replaced in (("held", False), ("other", True)):
                 if replaced:
                     mine.write_bytes(setup.own_map)
-                c = setup.start(name, root, kpnpdl.KPNP, play_script, [])
+                c = setup.start(name, root, kpnpdl.KPNP, redownload_script if replaced else play_script, [])
                 ended = c.wait_for(lambda c=c: c.proc.poll() is not None, FETCHED_WAIT)  # type: ignore[misc]
                 setup.stop(c)
                 results[name] = (
@@ -536,12 +537,13 @@ def check_fetched(a: argparse.Namespace, out: Path) -> bool:
                     [kpnpdl.fields(x) for x in c.events("demo.play")],
                     (c.writes / "main" / "qconsole.log").read_text(errors="replace"),
                 )
-            kept = mine.read_bytes() == setup.own_map and not kpnpdl.partial(mine).exists()
+            kept = mine.is_file() and mine.read_bytes() == setup.own_map and not kpnpdl.partial(mine).exists()
+            kept = kept and not mine.with_name(mine.name + ".bak").exists()
         finally:
             setup.stop(server)
     problems = fetched_problems(rel, results["held"], results["other"])
     if not kept:
-        problems.append("the play with another map changed the client's map")
+        problems.append("the play with another map, or redownload after it, changed the client's map")
     if problems:
         return fail(FETCHED, "; ".join(problems))
     print(f"{FETCHED}: ok: the map fetched into the game folder: played; another map of that name: the demo needs it")
@@ -552,14 +554,16 @@ Played = tuple[bool, list[dict[str, str]], str]  # a play's clean exit, its demo
 
 
 def fetched_problems(rel: str, held: Played, other: Played) -> list[str]:
-    """the fetched map's play reached its end; the other map's ended with the needed-file line; neither printed an
-    error"""
+    """the fetched map's play reached its end; the other map's ended with the needed-file line and gave no redownload
+    line; neither printed an error"""
     problems = []
     if not held[0] or [k.get("cause") for k in held[1]] != ["end"] or int(held[1][0]["snapshots"]) < MIN_FRAMES:
         problems.append(f"with the fetched map: {held[:2]}")
     needs = f"the demo needs {rel}, which is not held here"
     if not other[0] or [k.get("cause") for k in other[1]] != ["state"] or needs not in other[2].splitlines():
         problems.append(f"with another map: {other[:2]}, its console ended: {other[2].splitlines()[-6:]}")
+    if "differs from the server's" in other[2]:
+        problems.append("the play with another map printed the redownload line")
     if "ERROR" in held[2] or "ERROR" in other[2]:
         problems.append("a play printed an error")
     return problems

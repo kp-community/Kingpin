@@ -1232,7 +1232,7 @@ The runs; each one runs whatever the others found, and every failure is reported
 | resume-damaged | a damaged partial map fails the entry and closes the connection (`reason=file`); the next connection fetches it from 0 |
 | stale-partial | a partial map of other bytes, shorter than the map: the same as resume-damaged |
 | differs | (generated) a client that has played its own map of the server's map's name in a local game is closed with reason `file` and the redownload line; `redownload` keeps its map as `.bak`, and the client fetches the server's map and plays |
-| hostile | a file changed in place fails (generated); a file over the 1 GiB total is skipped (generated); a client without the map, with `allow_download_maps 0`, leaves with reason `file` |
+| hostile | a file changed in place fails (generated); a file over the 1 GiB total is skipped (generated); a client without the map, with `allow_download_maps 0`, leaves with reason `file`; (generated) one with its own other map of that name leaves with reason `file` and no redownload line, and a `redownload` leaves its map where it is |
 | many | (generated) 240 sounds are fetched; `kpnp.files` counts in `answers_waited=` the answers that waited for the library's room (a list of this size does not fill it, so the count is not checked) |
 | p32 | (generated, `cl_kpnp 0`) protocol 32: the map goes into the game folder; a model named as `.glb` that the client has no original of arrives with its `.frames` and `.eject`, an `.md3` with the images it names (a name without a type asked for as `.tga`); a `.glb` named for a model the client has is not asked for |
 
@@ -1251,7 +1251,7 @@ server runs). The runs:
 | chain | two demos chained by `nextserver` play in order; `disconnect` during play neither runs nor clears it |
 | refused | `record` while a demo plays; `demomap x.kpnp` on a dedicated server |
 | speed | the wheel's speed, stop and step, read from `demo.play`; `timedemo 1` draws one frame for each snapshot |
-| fetched | a recording of the engine's dedicated server on `host/kpnpcontent.py`'s content, whose map the client (with no map of that name) fetched into its game folder: it plays to its end from that folder; with another map of that name in its place it ends play with the line that the demo needs the map, and the client's map is left as it is |
+| fetched | a recording of the engine's dedicated server on `host/kpnpcontent.py`'s content, whose map the client (with no map of that name) fetched into its game folder: it plays to its end from that folder; with another map of that name in its place it ends play with the line that the demo needs the map and no redownload line, and the client's map is left as it is, also by a `redownload` after the play |
 
 `host/kpnppeer.py` (`host.kpnp_peer`, labels `host`, `generated` and `peer`; registered only when `KP_KPNP_PEER` names a
 built kpnp-peer, libkpnp's test peer) runs the engine against an independent client and server written on the library

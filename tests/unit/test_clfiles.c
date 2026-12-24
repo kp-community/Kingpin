@@ -38,6 +38,7 @@ See the GNU General Public License for more details.
 //                 a file of that name with other bytes   skipped, kept: no line                    want_held
 //                 ... or another length                  skipped, kept                             want_held
 //                 ... and the level needs it             skipped, the redownload line, named       want_held
+//                 ... needed, the server does not send it skipped, no line, not named              want_held
 //                 not sent by the server                 skipped                                   want_held
 //   total         over 1 GiB from one address            skipped                                   total
 //                 another address                        its own total                             total
@@ -518,6 +519,11 @@ static void test_want_held (void)
 	TEST_CHECK (Want ("SOUND/A.wav", 20, 2) == CLF_HAVE);		// the installed file
 	TEST_CHECK (Want ("sound/b.wav", 20, 3) == CLF_SKIP);		// an installed file that differs: the player's, kept
 	TEST_CHECK (Want ("sound/a.wav", 21, 2) == CLF_SKIP);		// ... in its length
+	TEST_CHECK (!cl_redl_map[0] && !strstr (fake_log, "differs"));
+	e = Entry ("maps/a.bsp", 30, 6);
+	e.needed = true;
+	e.in_band = false;			// a demo's entry, or one a server with downloads off lists: redownload cannot fetch it
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_SKIP);
 	TEST_CHECK (!cl_redl_map[0] && !strstr (fake_log, "differs"));
 	e = Entry ("maps/a.bsp", 30, 6);
 	e.needed = true;

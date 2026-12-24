@@ -460,7 +460,8 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s is not installed", map);
 	if (!CL_LoadLevel (&checksum))
 	{
-		CL_FileDiffers (map);
+		if (!clk.player)
+			CL_FileDiffers (map);
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s differs from the server's", map);
 	}
 	// the brush models the refresh looks up (CM_InlineModel ends the level on a number the map does not have)
