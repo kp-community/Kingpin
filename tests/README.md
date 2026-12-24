@@ -1181,7 +1181,7 @@ The runs; each one runs whatever the others found, and every failure is reported
 | Run | What it shows |
 |---|---|
 | fetch | the map, a model and a model that is only a `.glb` with its `.frames` and `.eject` are fetched into the game folder the client writes to, in the list's order; the game folders gain exactly the files fetched, each the server's. A `.glb` beside a model's original is never offered (a server never sends a replacement), nor taken for a model whose original the client has; (generated) the client's own sound, of other bytes than the server's and under another letter case, is kept, and no second file of that name appears. The 64-byte path is left out and counted (`left_out=`), and an empty file is not listed |
-| again | nothing is fetched (`held_installed=`), and the client reads the map fetched and (generated) its own sound; a local game on the same map afterwards plays the map fetched |
+| again | nothing is fetched (`held_installed=`), and the client reads the map fetched and (generated) its own sound; a new program from the same folders then plays a local game on that map from the map fetched |
 | resume | a client stopped part way through the map leaves only the map's partial file (`<map>.bsp.tmp`), and the next connection resumes it (`resumed=1`) |
 | resume-damaged | a damaged partial map fails the entry and closes the connection (`reason=file`); the next connection fetches it from 0 |
 | stale-partial | a partial map of other bytes, shorter than the map: the same as resume-damaged |

@@ -29,8 +29,9 @@ The runs, in order (every one is run, and every failure reported, even after an 
             client's own sound, other bytes than the server's under another letter case, is kept and no second file
             of that name appears; the server leaves the 64-byte path out and counts it; the file of length zero is not
             listed
-  again     a second connection fetches nothing; after it, in the same program, a local game on the same map reads
-            the map fetched (the open lines) and (generated) the client's own sound
+  again     a second connection fetches nothing and reads the map fetched (the open lines) and (generated) the
+            client's own sound; then a new program from the same folders plays a local game on that map, and reads the
+            map fetched
   resume    a client quit when part of the map has arrived (no partial file but the map's); the next connection
             resumes the fetch (resumed=1). Then on other folders: the partial map damaged before the next connection,
             whose fetch then fails and closes it (the map is needed), and a third that fetches the map from its start;
@@ -407,10 +408,10 @@ def opened(log: str, rel: str) -> bool:
 
 def run_again(s: Setup, m: Mode, first: Engine) -> None:
     """a second connection from the same folders fetches nothing and reads the map fetched and (generated) the
-    client's own sound; then a local game on the same map, in the same program, plays the map fetched"""
+    client's own sound; then a new program from those folders plays a local game on the same map: the map fetched"""
     run = "again"
     root = first.root
-    script = connect() + held_script() + "disconnect\n" + f"map {s.map}\n"
+    script = connect() + held_script() + "disconnect\n"
     scene = [f"sv 0 model {s.model}", *([kc.cs_sound(1, kc.SOUND)] if m.generated else [])]
     # the open lines are debug lines; the sounds are loaded on the main thread (s_async 0), which prints theirs before
     # the level's map.load event
@@ -418,24 +419,21 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
     settings = (*KPNP, "log_level debug", "deathmatch 0", *sound)
     c = s.start("again", root, settings, script, scene)
     before = c.game_files()
-
-    def local_loaded() -> bool:
-        log = c.log()
-        cut = log.find(" ev=client.disconnect ")
-        return cut >= 0 and f" ev=map.load map={s.map} " in log[cut:]
-
-    s.check(run, c.wait_for(local_loaded, WAIT + HELD_SECONDS), "the local game did not load after the disconnect")
+    s.check(run, c.wait_event("client.disconnect", WAIT + HELD_SECONDS), "the client did not disconnect in time")
     s.stop(c)
     line = files_line(c)
     held = number(line, "held_installed")
     s.check(run, number(line, "fetched") == 0 and held >= len(s.order), f"kpnp.files: {line!r}")
     s.check(run, entered(c), "the client did not reach the level's snapshots")
     s.check(run, c.game_files() == before, "the game folders changed")
-    log = c.log()
-    cut = log.find(" ev=client.disconnect ")
-    during = log[:cut] if cut >= 0 else log
     for rel in (f"maps/{s.map}.bsp", *s.own):
-        s.check(run, opened(during, rel), f"no open line names {rel} in the game folders while connected")
+        s.check(run, opened(c.log(), rel), f"no open line names {rel} in the game folders while connected")
+    local_settings = (*CLIENT, "log_level debug", "deathmatch 0", "s_initsound 0")
+    local = s.start("again-local", root, local_settings, f"map {s.map}\n", [])
+    loaded = local.wait_for(lambda: f" ev=map.load map={s.map} " in local.log())
+    s.stop(local)
+    s.check(run, loaded, "the local game did not load the map fetched")
+    s.check(run, opened(local.log(), f"maps/{s.map}.bsp"), "no open line of the local game names the map fetched")
 
 
 def stop_part_way(s: Setup, run: str, name: str, root: Path) -> Path:
