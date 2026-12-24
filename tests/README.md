@@ -958,7 +958,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `kpnp_files_altered` | a file changes on the server's disk after the list was made: its fetch fails at the server on the length; not needed, so the client enters |
 | `kpnp_files_level_change` | a `gamemap` during a fetch: the fetch ends with the level, the client is sent the next level's list and enters that level |
 | `kpnp_files_ready_window` | while the client holds its READY for a fetch, a table entry and a sound on a reliable channel reach it (the entry first); a print to everyone is not sent before it enters |
-| `p32_download_models` | the server's side of protocol 32's model downloads: `download` of a `.glb`, `.md3`, `.frames` and `.eject` file is answered; with `allow_download_models 0` it is refused |
+| `p32_download_models` | the server's side of protocol 32's model downloads: `download` of a `.glb`, `.md3`, `.frames` and `.eject` file is answered; with `allow_download_models 0` it is refused; a second client that says it is Kingpin 1.21 (`ver 121`) is sent none of them |
 
 ### The twin runs
 

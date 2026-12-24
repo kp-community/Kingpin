@@ -305,6 +305,29 @@ static void test_sendable_source (void)
 	TEST_CHECK (!SV_FileListed ("maps/loose.bsp"));
 }
 
+// the new model formats and the files beside them go only to a client that loads them
+static void test_for_version (void)
+{
+	static const char *const	new_names[] = { "models/a/b.glb", "models/a/b.md3", "models/a/b.frames", "models/a/b.eject" };
+	static const char *const	old_names[] = { "models/a/b.mdx", "pics/a.tga", "sound/a/b.wav" };
+	static const int			versions[] = { 100, 121, 122, 123 };
+	int							i, j;
+
+	for (i = 0; i < 4; i++)
+	{
+		for (j = 0; j < 4; j++)
+		{
+			TEST_CHECK (SV_FileForVersion (new_names[j], versions[i]) == (versions[i] >= 122));
+			TEST_MSG ("%s for version %d", new_names[j], versions[i]);
+		}
+		for (j = 0; j < 3; j++)
+		{
+			TEST_CHECK (SV_FileForVersion (old_names[j], versions[i]));
+			TEST_MSG ("%s for version %d", old_names[j], versions[i]);
+		}
+	}
+}
+
 // ---- the level's list ----
 
 static void test_build_empty (void)
@@ -549,6 +572,7 @@ TEST_LIST = {
 	{ "sendable_settings", test_sendable_settings },
 	{ "sendable_names", test_sendable_names },
 	{ "sendable_source", test_sendable_source },
+	{ "for_version", test_for_version },
 	{ "build_empty", test_build_empty },
 	{ "build_order", test_build_order },
 	{ "build_map", test_build_map },

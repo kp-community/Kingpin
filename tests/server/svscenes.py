@@ -66,11 +66,12 @@ class Client:
     options: list[str] = field(default_factory=list)
     query: bool = False
     buttons: int = field(default=0, init=False)
+    ver: int = 122
 
     def __post_init__(self) -> None:
         if self.query:
             return
-        self.info(rate=self.rate)
+        self.info(rate=self.rate, ver=self.ver)
 
     def move(
         self, msec: int, *, yaw: float = 0, pitch: float = 0, fwd: int = 0, side: int = 0, up: int = 0, buttons: int = 0
@@ -88,10 +89,12 @@ class Client:
         fields stay what the move before had"""
         self.lines.extend([f"u {MOVE_MSEC} impulse={number}", f"u {MOVE_MSEC} impulse=0"])
 
-    def info(self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = RATE, msg: int = 0) -> None:
+    def info(
+        self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = RATE, msg: int = 0, ver: int = 122
+    ) -> None:
         """a userinfo: the first is the one the client connects with, a later one a change (the name is botNN unless
-        given; msg, when above 0, is the message level the client asks for)"""
-        info = f"\\name\\{name or f'bot{self.number:02d}'}\\skin\\{skin}\\rate\\{rate}\\hand\\0\\fov\\90\\ver\\122"
+        given; msg, when above 0, is the message level the client asks for; ver is the release it states)"""
+        info = f"\\name\\{name or f'bot{self.number:02d}'}\\skin\\{skin}\\rate\\{rate}\\hand\\0\\fov\\90\\ver\\{ver}"
         if msg:
             info += f"\\msg\\{msg}"
         self.lines.append(f"info {quoted(info)}")
@@ -143,9 +146,16 @@ class Scenario:
         return self.maxclients + 2
 
     def client(
-        self, join: int, leave: int = 0, *, options: tuple[str, ...] = (), query: bool = False, rate: int = RATE
+        self,
+        join: int,
+        leave: int = 0,
+        *,
+        options: tuple[str, ...] = (),
+        query: bool = False,
+        rate: int = RATE,
+        ver: int = 122,
     ) -> Client:
-        c = Client(len(self.clients) + 1, join, leave, rate=rate, options=list(options), query=query)
+        c = Client(len(self.clients) + 1, join, leave, rate=rate, options=list(options), query=query, ver=ver)
         self.clients.append(c)
         return c
 
@@ -2451,7 +2461,9 @@ def p32_download_models() -> Scenario:
     """The server's side of protocol 32's model downloads (the client's side is the two-engine fetch test's): a
     protocol 32 client asks, with download, for the glb, md3, frames and eject files of a model, the types a server
     sends for models since they are the renderer's: each is sent, its bytes in the datagrams. Then the operator sets
-    allow_download_models 0: the same asks of other files are refused (nothing of them is sent)."""
+    allow_download_models 0: the same asks of other files are refused (nothing of them is sent). A second client says
+    it is Kingpin 1.21 (userinfo ver 121), which stores a file of these types and cannot load it: it asks for the same
+    four files after the first and is answered as for a file the server does not have (none of their bytes is sent)."""
     s = new(p32_download_models, 8000)
     s.set("allow_download", "1")
     s.set("allow_download_models", "1")
@@ -2461,6 +2473,12 @@ def p32_download_models() -> Scenario:
     for ext in ("glb", "md3", "frames", "eject"):
         c.move(100)
         c.cmd(f"download {svfiles.P32}.{ext}")
+    old = s.client(600, ver=121)
+    old.move(1900)
+    for ext in ("glb", "md3", "frames", "eject"):
+        old.move(100)
+        old.cmd(f"download {svfiles.P32}.{ext}")
+    old.move(3000)
     s.op(3500, "set allow_download_models 0")
     c.move(2500)
     for ext in ("glb", "md3", "frames", "eject"):
@@ -2470,5 +2488,7 @@ def p32_download_models() -> Scenario:
     for ext in ("glb", "md3", "frames", "eject"):
         s.expect_out_text(1, svfiles.marker("p32", ext))
         s.expect_no_out_text(1, svfiles.marker("p32b", ext))
+        s.expect_no_out_text(2, svfiles.marker("p32", ext))
     s.expect(1, "spawned", 7500)
+    s.expect(2, "spawned", 7500)
     return s

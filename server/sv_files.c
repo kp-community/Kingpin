@@ -79,6 +79,11 @@ qboolean SV_FileSendable (const char *name)
 	return SVF_Source (name) != FS_HIT_NONE;
 }
 
+qboolean SV_FileForVersion (const char *name, int version)
+{
+	return version >= SV_VERSION_NEW_FORMATS || !DL_NewModelType (name);
+}
+
 qboolean SV_FileListed (const char *name)
 {
 	int		kind = SVF_Source (name);

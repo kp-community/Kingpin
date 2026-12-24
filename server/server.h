@@ -161,6 +161,8 @@ typedef struct
 	double			send_s;			// seconds spent sending to it (SV_SendClientMessages)
 } client_p32_t;
 
+#define	SV_VERSION_NEW_FORMATS	122		// the first client_version that loads the new model formats (Kingpin 1.21 sends 121)
+
 /* Quake II 3.19's client_t; Kingpin adds client_version before surpressCount and one int before lastmessage */
 typedef struct client_s
 {
@@ -179,7 +181,7 @@ typedef struct client_s
 
 	int				message_size[RATE_MESSAGES];	// used to rate drop packets
 	int				rate;
-	int				client_version;		// userinfo "ver" (Kingpin addition), at least 100; SV_UserinfoChanged
+	int				client_version;		// userinfo "ver" (Kingpin addition), at least 100; SV_UserinfoChanged; 1.22 sends 122
 
 	int				surpressCount;		// number of messages rate suppressed (SV_RateDrop increments it when over rate;
 										// SV_WriteFrameToClient writes it as a byte and clears it)
@@ -453,6 +455,7 @@ typedef struct
 } sv_file_t;
 
 qboolean SV_FileSendable (const char *name);	// a file the server sends when asked: a type the game downloads, the allow_download settings, not a map in a pak, not a module's asset
+qboolean SV_FileForVersion (const char *name, int version);	// a file a client of that version (userinfo ver, client_version) can use: a new model format or a file beside one (.glb, .md3, .frames, .eject) only for SV_VERSION_NEW_FORMATS or later; Kingpin 1.21 stores such a file and cannot load it
 qboolean SV_FileListed (const char *name);		// a sendable file the server lists: one of its own loose files
 // the level's file list from its configuration strings and the game's download list (dl, ndl names), at most max entries
 // whose bodies in the list take at most body_max bytes; *left_out counts the names left out. Returns the entries made.

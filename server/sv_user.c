@@ -715,7 +715,7 @@ void SV_BeginDownload5_f (void)
 	if (Cmd_Argc() > 3)
 		offset = atoi(Cmd_Argv(3));		// in KB
 
-	if (!SV_FileSendable (name))
+	if (!SV_FileSendable (name) || !SV_FileForVersion (name, sv_client->client_version))
 	{
 		MSG_WriteByte (&sv_client->netchan.message, 24 /* Kingpin svc_download */);
 		MSG_WriteShort (&sv_client->netchan.message, -1);
@@ -798,7 +798,7 @@ void SV_BeginDownload_f(void)
 	if (Cmd_Argc() > 2)
 		offset = atoi(Cmd_Argv(2)); // downloaded offset
 
-	if (!SV_FileSendable (name))
+	if (!SV_FileSendable (name) || !SV_FileForVersion (name, sv_client->client_version))
 	{
 		MSG_WriteByte (&sv_client->netchan.message, svc_download);
 		MSG_WriteShort (&sv_client->netchan.message, -1);
