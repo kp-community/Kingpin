@@ -1224,9 +1224,9 @@ static void test_fits_limits (void)
 {
 	// the planes, nodes, leafs, leaf brushes, brushes and brush sides less the box hull's room; the models one less than
 	// a byte numbers (the world is model 1), the faces a signed 16-bit leaf face number, the lighting four times
-	// MAX_MAP_LIGHTING
+	// MAX_MAP_LIGHTING, the area portals no more than the areas
 	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536 - 12, 65536, 0x100000, 65536 - 6, 8192, 32768, 4 * 0x200000,
-		65536 - 1, 65536, 65536 - 1, 128000, 255999, 255, 8192 - 1, 65536 - 6, -1, 256, 1024 };
+		65536 - 1, 65536, 65536 - 1, 128000, 255999, 255, 8192 - 1, 65536 - 6, -1, 256, 256 };
 	int					lump;
 
 	Fake_Reset ();

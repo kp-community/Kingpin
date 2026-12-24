@@ -50,8 +50,9 @@ static const int record_size[2][HEADER_LUMPS] =
 // the most of each lump the clients that join with protocol 32 can load: records, or bytes for the lumps of bytes. No
 // limit on the lump no loader reads. The collision loader adds the box hull (CM_InitBoxHull) after the map's own records
 // and drops a map that leaves it no room: 12 planes, 6 nodes, 1 leaf, 1 leaf brush, 1 brush and 6 brush sides. The models
-// are numbered in a byte (MAX_MODELS) and the world is model 1; the clients read a leaf's face number as a signed 16-bit
-// value, so at most 32768 faces; they take 4 * MAX_MAP_LIGHTING bytes of lighting
+// are numbered in a byte (MAX_MODELS) and the world is model 1; the area portals are refused past MAX_MAP_AREAS; the
+// clients read a leaf's face number as a signed 16-bit value, so at most 32768 faces; they take 4 * MAX_MAP_LIGHTING
+// bytes of lighting
 static const int original_limit[HEADER_LUMPS] =
 {
 	[LUMP_ENTITIES] = MAX_MAP_ENTSTRING, [LUMP_PLANES] = MAX_MAP_PLANES - 12, [LUMP_VERTEXES] = MAX_MAP_VERTS,
@@ -60,7 +61,7 @@ static const int original_limit[HEADER_LUMPS] =
 	[LUMP_LEAFFACES] = MAX_MAP_LEAFFACES, [LUMP_LEAFBRUSHES] = MAX_MAP_LEAFBRUSHES - 1, [LUMP_EDGES] = MAX_MAP_EDGES,
 	[LUMP_SURFEDGES] = MAX_MAP_SURFEDGES - 1, [LUMP_MODELS] = MAX_MODELS - 1, [LUMP_BRUSHES] = MAX_MAP_BRUSHES - 1,
 	[LUMP_BRUSHSIDES] = MAX_MAP_BRUSHSIDES - 6, [LUMP_POP] = INT_MAX, [LUMP_AREAS] = MAX_MAP_AREAS,
-	[LUMP_AREAPORTALS] = MAX_MAP_AREAPORTALS
+	[LUMP_AREAPORTALS] = MAX_MAP_AREAS
 };
 
 // the record sizes of a layout: a file of an unknown layout has the IBSP ones
