@@ -72,6 +72,9 @@ set_target_properties(kpcmodel PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURR
 add_executable(kpbspfacts bspfacts.c "${PROJECT_SOURCE_DIR}/qcommon/bsplump.c")
 target_compile_definitions(kpbspfacts PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpbspfacts PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+if(NOT WIN32)
+	target_link_libraries(kpbspfacts PRIVATE m)
+endif()
 set_target_properties(kpbspfacts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 # ---- the tests ----
