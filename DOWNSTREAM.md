@@ -248,3 +248,8 @@ change, while a frame is drawn, during a map registration, while the client star
 the start-up assembly before it. The origin rules and download refusals apply at every lookup, so a reassembly changes none of
 them; acting on a server's word is the module's decision, and the header lists what it then answers for. The renderer part's
 `AssetSourcesChanged` now also comes at a reassembly.
+
+Shared headers: the engine and the renderer now compile one copy of each header the renderer had its own copy of. `client/ref.h`
+is gone: include `ref_gl/ref.h`. The renderer's `ref_gl/q_shared.h` and `ref_gl/q_shared.c` are gone: include and compile
+`game/q_shared.h` and `game/q_shared.c`. `ref_gl/qfiles.h` is gone: include `qcommon/qfiles.h`. `ref_gl/game.h` is gone: include
+`game/game.h`. `ref_gl/anorms.h` is gone: include `client/anorms.h`. `ref_gl/winquake.h` is gone, and nothing replaces it.
