@@ -158,7 +158,9 @@ static cmbcode_t CMB_LoadSurfaces (cmbmap_t *map, const byte *data, const bspinf
 	for ( i=0 ; i<count ; i++, in += l->size, out++)
 	{
 		strncpy (out->c.name, (const char *)in + offsetof (texinfo_t, texture), sizeof(out->c.name)-1);
+		out->c.name[sizeof(out->c.name)-1] = 0;
 		strncpy (out->rname, (const char *)in + offsetof (texinfo_t, texture), sizeof(out->rname)-1);
+		out->rname[sizeof(out->rname)-1] = 0;
 		out->c.flags = BSP_Int (in + offsetof (texinfo_t, flags));
 		out->c.value = BSP_Int (in + offsetof (texinfo_t, value));
 	}
@@ -323,8 +325,10 @@ static qboolean CMB_ReadLeaf (const cmbmap_t *map, const bspinfo_t *info, const 
 	out->area = in.area;
 	out->firstleafbrush = in.firstleafbrush;
 	out->numleafbrushes = in.numleafbrushes;
-	// the cluster count, one more than a cluster, stays where the rows' (n + 31) >> 5 cannot overflow
-	return out->cluster >= -1 && out->cluster <= INT_MAX - 32 && out->area >= 0 && out->area < map->numareas
+	// the cluster count, one more than a cluster, stays where the rows' (n + 31) >> 5 cannot overflow; with no
+	// visibility nothing else bounds a cluster, and a cluster is a set of leaves, so it is below the leaf count
+	return out->cluster >= -1 && out->cluster <= INT_MAX - 32 && (map->numvisibility || out->cluster < map->numleafs)
+		&& out->area >= 0 && out->area < map->numareas
 		&& out->firstleafbrush >= 0 && out->numleafbrushes >= 0
 		&& out->firstleafbrush <= map->numleafbrushes - out->numleafbrushes;
 }

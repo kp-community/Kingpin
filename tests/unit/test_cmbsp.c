@@ -70,7 +70,7 @@ See the GNU General Public License for more details.
 //               texture names                    32 characters, 3, 31: 15 and 31 kept, last bytes untouched texture_names
 //               model bounds                     one larger each way, the origin as read                     model_bounds
 //               visibility                       the lump's bytes, count and offsets native up to the one refused  visibility_buffer
-//   leafs       clusters                         none: 0; the most, with no visibility: 0x8000               leaf_clusters
+//   leafs       clusters                         none: 0; the most, with no visibility: 2                      leaf_clusters
 //               empty leaf                       the first from leaf 1; two; none (emptyleaf -1); leaf 0 not solid  empty_leaf
 //   tree        chains                           2, 64, 2049, 2050 nodes, each as deep as it is long; a wide tree;
 //                                                two parents (the child's number); a cycle; a node its own child;
@@ -1907,7 +1907,7 @@ static void test_plane_type (void)
 	spec_free (&s);
 }
 
-// the names: 15 characters of the 16 for the collision name, 31 of 32 for the other, the last byte of each not written
+// the names: 15 characters of the 16 for the collision name, 31 of 32 for the other, the last byte of each a NUL
 static void test_texture_names (void)
 {
 	static const char	long_name[33] = "0123456789abcdefghijklmnopqrstuv";
@@ -1923,11 +1923,11 @@ static void test_texture_names (void)
 	dec_init (&d);
 	decode_spec (&d, &s);
 	expect (&d, CMB_OK, NOFAULT);
-	TEST_CHECK (memcmp (d.m.surfaces[0].c.name, long_name, 15) == 0 && (byte)d.m.surfaces[0].c.name[15] == FILL);
-	TEST_CHECK (memcmp (d.m.surfaces[0].rname, long_name, 31) == 0 && (byte)d.m.surfaces[0].rname[31] == FILL);
-	TEST_CHECK (memcmp (d.m.surfaces[1].c.name, "abc\0\0\0\0\0\0\0\0\0\0\0\0", 15) == 0 && (byte)d.m.surfaces[1].c.name[15] == FILL);
-	TEST_CHECK (memcmp (d.m.surfaces[1].rname, "abc", 4) == 0 && d.m.surfaces[1].rname[30] == 0 && (byte)d.m.surfaces[1].rname[31] == FILL);
-	TEST_CHECK (d.m.surfaces[2].c.name[14] == 'z' && d.m.surfaces[2].rname[30] == 'z' && (byte)d.m.surfaces[2].rname[31] == FILL);
+	TEST_CHECK (memcmp (d.m.surfaces[0].c.name, long_name, 15) == 0 && (byte)d.m.surfaces[0].c.name[15] == 0);
+	TEST_CHECK (memcmp (d.m.surfaces[0].rname, long_name, 31) == 0 && (byte)d.m.surfaces[0].rname[31] == 0);
+	TEST_CHECK (memcmp (d.m.surfaces[1].c.name, "abc\0\0\0\0\0\0\0\0\0\0\0\0", 15) == 0 && (byte)d.m.surfaces[1].c.name[15] == 0);
+	TEST_CHECK (memcmp (d.m.surfaces[1].rname, "abc", 4) == 0 && d.m.surfaces[1].rname[30] == 0 && (byte)d.m.surfaces[1].rname[31] == 0);
+	TEST_CHECK (d.m.surfaces[2].c.name[14] == 'z' && d.m.surfaces[2].rname[30] == 'z' && (byte)d.m.surfaces[2].rname[31] == 0);
 	dec_free (&d);
 	spec_free (&s);
 }
@@ -2006,14 +2006,23 @@ static void test_leaf_clusters (void)
 	TEST_CHECK (d.m.numclusters == 1);
 	dec_free (&d);
 	spec_free (&s);
-	// with no visibility the clusters are not compared: the largest, 0x7fff
+	// with no visibility a cluster is below the leaf count (3): the largest, 2
 	good (&s);
 	blob_set (&s, LUMP_VISIBILITY, "", 0);
-	set16 (&s, LUMP_LEAFS, 2, LF_CLUS, 0x7fff);
+	set16 (&s, LUMP_LEAFS, 2, LF_CLUS, 2);
 	dec_init (&d);
 	decode_spec (&d, &s);
 	expect (&d, CMB_OK, NOFAULT);
-	TEST_CHECK (d.m.numclusters == 0x8000 && d.m.numvisibility == 0);
+	TEST_CHECK (d.m.numclusters == 3 && d.m.numvisibility == 0);
+	dec_free (&d);
+	spec_free (&s);
+	// a cluster equal to the leaf count is refused (with visibility the bounds are the rows above)
+	good (&s);
+	blob_set (&s, LUMP_VISIBILITY, "", 0);
+	set16 (&s, LUMP_LEAFS, 2, LF_CLUS, 3);
+	dec_init (&d);
+	decode_spec (&d, &s);
+	expect (&d, CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes");
 	dec_free (&d);
 	spec_free (&s);
 }
@@ -2295,7 +2304,8 @@ static void test_qbsp_good (void)
 }
 
 // QBSP fields past 16 bits: each number above 65,535 that is inside its count passes; one above INT_MAX reads as -1 and is
-// refused, as is one past the count; a cluster whose count would pass INT_MAX - 31 is refused
+// refused, as is one past the count; a cluster whose count would pass INT_MAX - 31 is refused, and with no visibility
+// so is one at or above the leaf count (70,003)
 static const mut_t qmuts[] =
 {
 	M32(LUMP_BRUSHSIDES, 1, QBS_PLANE, 70000) PASS(0),
@@ -2306,7 +2316,9 @@ static const mut_t qmuts[] =
 	M32(LUMP_LEAFBRUSHES, 1, 0, 70001) FAIL(CMB_ERR_LEAFBRUSH_BRUSH, "Map leaf brush 1 is not a brush", 1),
 	M32(LUMP_LEAFBRUSHES, 1, 0, 0xffffffffu) FAIL(CMB_ERR_LEAFBRUSH_BRUSH, "Map leaf brush 1 is not a brush", 1),
 	M32(LUMP_LEAFS, 2, QLF_CLUS, 70000) PASS(0),
-	M32(LUMP_LEAFS, 2, QLF_CLUS, INT_MAX - 32) PASS(0),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, 70002) PASS(0),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, 70003) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, INT_MAX - 32) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
 	M32(LUMP_LEAFS, 2, QLF_CLUS, INT_MAX - 31) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
 	M32(LUMP_LEAFS, 2, QLF_CLUS, INT_MAX) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
 	M32(LUMP_LEAFS, 2, QLF_CLUS, 0xfffffffeu) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
