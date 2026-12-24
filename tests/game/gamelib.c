@@ -91,6 +91,7 @@ void KP_EXT_CALL SetGameExtensions (kp_get_extension_t GetExtension)
 	Probe (!GetExtension (""), "NULL for an empty name");
 	memset (unterminated, 'A', sizeof(unterminated));
 	Probe (!GetExtension (unterminated), "NULL for a name with no end within 64 bytes");
+	Game_SetExtensions (GetExtension);		// the stub game's own lookups
 }
 
 static void ProbeInit (void)

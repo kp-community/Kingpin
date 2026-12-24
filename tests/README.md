@@ -270,7 +270,9 @@ triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the 
 and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
 1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
 `gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face;
-`gen_luxels_i` and `gen_luxels_o`, in the IBSP layout, one lit face of 31 x 28 luxels, one more than the original game's renderer holds, and one of 51 x 17, the most it holds) have the scenes `world_chain`,
+`gen_luxels_i` and `gen_luxels_o`, in the IBSP layout, one lit face of 31 x 28 luxels, one more than the original game's renderer holds, and one of 51 x 17, the most it holds;
+`gen_wide`, a corridor 80,000 units long in the QBSP layout, x from -40,000 to 40,000, 256 wide and high under a sky,
+with a pillar against its y = 0 wall every 2,048 units, for wide movement) have the scenes `world_chain`,
 `world_deep`, `world_areas` and `world_polys`; `world_zline` walks a line light along `gen_chain`'s 1,500 planes, and
 `world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
 original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
@@ -641,7 +643,16 @@ cl 140 +forward
   is given back), `filekeep PATH` (loaded and kept: the server releases it when the game ends), `filesource PATH SIZE`
   (the service's Source into SIZE bytes; a line `filesource [PATH] size=SIZE status=S name=NAME beyond=B`, B 1 when
   nothing past SIZE was written), `filebad` (Load and Source with each NULL argument, and Free of NULL and of a pointer
-  never given), `changemap MAP`.
+  never given),
+  `wide MINX MINY MINZ MAXX MAXY MAXZ` (wide movement, `game/kp_move_wide.h`:
+  the next level the game spawns is declared wide with these bounds in units, a line of frame 0 declaring the map it
+  belongs to; the game first makes two declarations the extension refuses, mins equal to maxs and a bound out of range,
+  and prints `wide declare EQUAL RANGE STATUS`, the three answers; on a wide level the clients move through the
+  extension's `Pmove`, `ClientBegin`, `teleport` and `ps origin` give the server the client's position with `SetPos`,
+  each printing `wide setpos SLOT STATUS`, and a move the extension refuses leaves the player where it was),
+  `wideprobe` (the extension's probe checklist from a server frame, for the player: one line `wideprobe CHECK STATUS ok`
+  for each check, `FAIL` in place of `ok` when the status is not the one the extension's rules give; on a classic level
+  `DeclareLevel`'s `BAD_TIME`, then `SetPos` and `Pmove` answering `NOT_WIDE`), `changemap MAP`.
   Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a
   wrong one ends the map with a game error naming the line, and the scene fails. The game answers a client's `players`
   command with a line `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its

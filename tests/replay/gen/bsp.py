@@ -667,3 +667,95 @@ def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
     }
     fa |= _box_faces(b, 0, ROOM_SIZE, ends=(True, True), styles=LIT, floor_ceil=False)
     return one_room(b, fa, sky=True, qbsp=qbsp)
+
+
+# ---- a map larger than the classic movement's range ----
+
+WIDE_HEIGHT = 256  # the corridor's height
+PILLAR_STEP, PILLAR_SIZE = 2048, 32  # the corridor's pillars: one every PILLAR_STEP units, PILLAR_SIZE square
+
+
+def wide_corridor(half_length: int, *, qbsp: bool = True) -> bytes:
+    """a corridor along x from -half_length to half_length, ROOM_SIZE wide (y 0..ROOM_SIZE) and WIDE_HEIGHT high, under
+    a sky ceiling, with an end wall at each end and a pillar against its y = 0 wall every PILLAR_STEP units (at x = k *
+    PILLAR_STEP), PILLAR_SIZE square and floor to ceiling. The corridor is cut halfway between the pillars into
+    stretches, one for each pillar, so that no face is much longer than PILLAR_STEP; each stretch's empty space is three
+    leaves around its pillar, and every solid is one brush in the solid leaf. One cluster; the player start at START.
+    qbsp: the QBSP map layout, which a map past the IBSP layout's 16-bit bounds needs"""
+    length, w, h, half = half_length, ROOM_SIZE, WIDE_HEIGHT, PILLAR_SIZE // 2
+    if length < PILLAR_STEP // 2:
+        msg = f"a corridor of half length {length} has no room for its pillar"
+        raise ValueError(msg)
+    n = (length - PILLAR_STEP // 2) // PILLAR_STEP
+    centres = [k * PILLAR_STEP for k in range(-n, n + 1)]
+    spans = [
+        (-length if k == -n else (2 * k - 1) * PILLAR_STEP // 2, length if k == n else (2 * k + 1) * PILLAR_STEP // 2)
+        for k in range(-n, n + 1)
+    ]
+    last = len(centres) - 1
+
+    b = Bsp()
+    b.leaf(CONTENTS_SOLID, -1, 0, (-length, 0, 0), (length, w, h), faces=[])
+    solids: list[tuple[Vec, Vec]] = [
+        ((-length, 0, -16), (length, w, 0)),
+        ((-length, 0, h), (length, w, h + 16)),
+        ((-length, -16, 0), (length, 0, h)),
+        ((-length, w, 0), (length, w + 16, h)),
+        ((-length - 16, 0, 0), (-length, w, h)),
+        ((length, 0, 0), (length + 16, w, h)),
+    ]
+    solids += [((c - half, 0, 0), (c + half, PILLAR_SIZE, h)) for c in centres]
+    b.leaf_brushes[0] = [b.brush(mn, mx) for mn, mx in solids]
+
+    floor = [b.face(2, 0, 0, (x0, x1, 0, w), "gen/floor", styles=LIT) for x0, x1 in spans]
+    ceil = [b.face(2, h, 1, (x0, x1, 0, w), "gen/sky", flags=SURF_SKY) for x0, x1 in spans]
+    wall0 = [b.face(1, 0, 0, (x0, x1, 0, h), "gen/wall", styles=LIT) for x0, x1 in spans]
+    wall1 = [b.face(1, w, 1, (x0, x1, 0, h), "gen/wall", styles=LIT) for x0, x1 in spans]
+    end0 = b.face(0, -length, 0, (0, w, 0, h), "gen/wall", styles=LIT)
+    end1 = b.face(0, length, 1, (0, w, 0, h), "gen/wall", styles=LIT)
+    pillars = [
+        (
+            b.face(1, PILLAR_SIZE, 0, (c - half, c + half, 0, h), "gen/door", styles=LIT),
+            b.face(0, c + half, 0, (0, PILLAR_SIZE, 0, h), "gen/door", styles=LIT),
+            b.face(0, c - half, 1, (0, PILLAR_SIZE, 0, h), "gen/door", styles=LIT),
+        )
+        for c in centres
+    ]
+
+    # the corridor's walls first, so that the root is node 0; the last one leads to the stretches
+    box = ((-length, 0, 0), (length, w, h))
+    walls: list[Wall] = [(2, 0, True, floor), (2, h, False, ceil), (1, 0, True, wall0), (1, w, False, wall1)]
+    walls += [(0, -length, True, [end0]), (0, length, False, [end1])]
+    chain = [b.node(ax, d, box[0], box[1], fs) for ax, d, _, fs in walls]
+    for k in range(len(chain) - 1):
+        b.nodes[chain[k]].children = [chain[k + 1], -1] if walls[k][2] else [-1, chain[k + 1]]
+
+    def stretch(k: int) -> int:
+        """stretch k: the nodes of its pillar's three faces, and the leaves on the open side of each"""
+        (x0, x1), c, (fy, fxp, fxm) = spans[k], centres[k], pillars[k]
+        seen = [floor[k], ceil[k], wall0[k], wall1[k], fy, fxp, fxm]
+        seen += ([end0] if k == 0 else []) + ([end1] if k == last else [])
+        open_y = b.leaf(0, 0, 1, (x0, PILLAR_SIZE, 0), (x1, w, h), faces=sorted(seen))
+        open_x1 = b.leaf(0, 0, 1, (c + half, 0, 0), (x1, PILLAR_SIZE, h), faces=sorted(seen))
+        open_x0 = b.leaf(0, 0, 1, (x0, 0, 0), (c - half, PILLAR_SIZE, h), faces=sorted(seen))
+        ny = b.node(1, PILLAR_SIZE, (x0, 0, 0), (x1, w, h), [fy])
+        nx1 = b.node(0, c + half, (x0, 0, 0), (x1, PILLAR_SIZE, h), [fxp])
+        nx0 = b.node(0, c - half, (x0, 0, 0), (c + half, PILLAR_SIZE, h), [fxm])
+        b.nodes[ny].children = [-(open_y + 1), nx1]
+        b.nodes[nx1].children = [-(open_x1 + 1), nx0]
+        b.nodes[nx0].children = [-1, -(open_x0 + 1)]  # in front: the pillar
+        return ny
+
+    def build(lo: int, hi: int) -> int:
+        """the tree of stretches lo..hi - 1, split along x at the stretches' ends"""
+        if hi - lo == 1:
+            return stretch(lo)
+        mid = (lo + hi) // 2
+        node = b.node(0, spans[mid][0], (spans[lo][0], 0, 0), (spans[hi - 1][1], w, h), [])
+        b.nodes[node].children = [build(mid, hi), build(lo, mid)]
+        return node
+
+    b.nodes[chain[-1]].children = [-1, build(0, len(centres))]
+    b.models = [((-length, 0, 0), (length, w, h), (0, 0, 0), chain[0], 0, len(b.faces))]
+    world = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n'
+    return b.pack(world + START, ONE_CLUSTER, [(0, 0), (0, 0)], (), qbsp=qbsp)
