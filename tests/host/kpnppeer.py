@@ -222,6 +222,13 @@ class Run:
     def note(self, text: str) -> None:
         print(f"  {self.name}: {text}", flush=True)
 
+    def show(self, title: str, log: str) -> None:
+        """the lines of a program's log that say what went wrong: its fatal lines and its last ones"""
+        lines = log.splitlines()
+        bad = [x for x in lines if any(w in x for w in FATAL)]
+        for x in [*bad[:8], "...", *lines[-6:]]:
+            print(f"    {title}| {x[:300]}", flush=True)
+
     def server(self, level: str, scene: list[str]) -> Server:
         return Server(self.a, self.base, f"{self.name}-server", level, scene)
 
@@ -239,7 +246,9 @@ class Run:
         log = server.log()
         self.check(server.proc.poll() is None, f"the server ended (status {server.proc.poll()})")
         for word in FATAL:
-            self.check(word not in log, f"the server's log has {word!r}")
+            if not self.check(word not in log, f"the server's log has {word!r}"):
+                self.show("server", log)
+                break
 
 
 def scene_for(entities: int) -> list[str]:
@@ -290,10 +299,9 @@ def run_level(r: Run) -> None:
             s.send(f"map {SECOND_MAP}")
             r.check_peers([p])
             r.check(s.wait_events("kpnp.closed", 1, 15), "the server logged no kpnp.closed")
-            maps = [fields(x).get("map") for x in s.events("kpnp.level")]
-            r.note(f"the connection's levels on the server: {maps}")
-            r.check(kc.MAP in maps and SECOND_MAP in maps, f"the server's kpnp.level lines name {maps}, not both maps")
-            r.check(len(s.events("kpnp.manifest")) >= TWO, "the server logged fewer than two manifests")
+            maps = [fields(x).get("map") for x in s.events("kpnp.manifest")]
+            r.note(f"the server's manifests: {maps}")
+            r.check(maps[:TWO] == [kc.MAP, SECOND_MAP], f"the server's manifests are for {maps}, not both maps")
             r.server_clean(s)
         finally:
             p.stop()
@@ -323,7 +331,8 @@ def run_slow(r: Run) -> None:
     r.name = "slow"
     s = r.server(SECOND_MAP, scene_for(CROWD))
     try:
-        r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest")
+        if not r.check(s.wait_events("kpnp.manifest", 1, LEVEL_WAIT), "the server logged no kpnp.manifest"):
+            r.show("server", s.log())
         seconds = 40
         p = r.peer("peer", "--rate", str(SLOW_RATE), seconds=seconds)
         try:
@@ -357,6 +366,8 @@ def play_demo(r: Run, demo: Path) -> None:
         r.check(c.proc.poll() == 0, f"the engine's client ended with status {c.proc.poll()}")
         log = c.log()
         r.note(f"play: {len(log.splitlines())} log lines, ended={ended}")
+        if not ended or any(w in log for w in FATAL):
+            r.show("play client", log)
         for word in FATAL:
             r.check(word not in log, f"the client's log has {word!r}")
     finally:
