@@ -10,8 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""kpnppeer.py: the engine and kpnp-peer, libkpnp's test peer, talking to each other (tests/README.md, "The KPNP peer
-test").
+"""kpnppeer.py: the engine and kpnp-peer, libkpnp's test peer, talking to each other.
 
   kpnppeer.py --kingpin EXE --renderer LIB --game-library LIB --peer EXE --out DIR
 
