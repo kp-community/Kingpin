@@ -1415,7 +1415,7 @@ server runs). The runs:
 
 | Run | What it shows |
 |---|---|
-| same as live | the scenes `kpnp_entities`, `kpnp_effects`, `kpnp_hud`, `kpnp_level_change` and `kpnp_crowd`: the demo's client-state log is the live play's from the demo's second frame to its last, but for `host/kpnpdemo.rules` (no datagrams, no prints of a datagram's parse); the frames in which a level's declarations arrive are left out of both |
+| same as live | the scenes `kpnp_entities`, `kpnp_effects`, `kpnp_hud`, `kpnp_level_change`, `kpnp_crowd`, `kpnp_wide_walk` (a wide level past 4,096 units) and `kpnp_wide_tent` (GAMEDATA): the demo's client-state log is the live play's from the demo's second frame to its last, but for `host/kpnpdemo.rules` (no datagrams, no prints of a datagram's parse); the frames in which a level's declarations arrive are left out of both |
 | damaged | copies of a recording cut at a third and inside a record header, with a byte changed in the signature, in a record header and in a body, and with the first two records swapped: each ends play with one line and its cause, never an error, and `nextserver` runs |
 | chain | two demos chained by `nextserver` play in order; `disconnect` during play neither runs nor clears it |
 | refused | `record` while a demo plays; `demomap x.kpnp` on a dedicated server |

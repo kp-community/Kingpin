@@ -871,7 +871,7 @@ static void Scene_TempEntity (int argc, char **argv)
 }
 
 // each coordinate within -bound to bound
-static qboolean Scene_InRange (const vec3_t v, float bound)
+static qboolean Scene_InRange (const vec3_t v, double bound)
 {
 	return fabsf (v[0]) <= bound && fabsf (v[1]) <= bound && fabsf (v[2]) <= bound;
 }
