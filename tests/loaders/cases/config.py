@@ -24,7 +24,7 @@ from loaders.formats.memsource import LOCAL, SERVER, memfile, read, spec, src
 from loaders.formats.pak import Entry, Pak
 from loaders.formats.text import (
     ALIAS_LOOP_COUNT,
-    BUFFER_SIZE,
+    BUFFER_SIZE_121,
     MAX_STRING_CHARS,
     MAX_STRING_TOKENS,
     MAX_TOKEN_CHARS,
@@ -280,18 +280,27 @@ def length_cases() -> Iterator[Case]:
         calls(local("z")),
         printed=console("Macro expansion loop, discarded."),
     )
-    # the text of a file in the command buffer
-    for size, ok in ((BUFFER_SIZE - 4, True), (BUFFER_SIZE - 3, False), (BUFFER_SIZE + 100, False)):
+    # the text of a file in the command buffer, which grows with it: the sizes around the most Kingpin 1.21's held, and
+    # far more, as the player's text and as the server's (a downloaded pak's config file)
+    for size, mode in (
+        (BUFFER_SIZE_121 - 4, "loose"),
+        (BUFFER_SIZE_121 - 3, "loose"),
+        (BUFFER_SIZE_121 + 100, "loose"),
+        (1 << 18, "loose"),
+        (BUFFER_SIZE_121 + 100, "dl"),
+    ):
         end = b"kprec end"
         filler = b"//" + b"x" * 97 + b"\n"
         text = filler * ((size - len(end)) // len(filler)) + b"\n" * ((size - len(end)) % len(filler)) + end
+        downloaded = mode == "dl"
         yield make(
-            f"cfg.length.file_{size}",
+            f"cfg.length.file_{size}" + ("_downloaded" if downloaded else ""),
             "CFG-02",
-            f"a file of {size} bytes: the command buffer holds {BUFFER_SIZE} with the end of its last line",
+            f"a file of {size} bytes{' of a downloaded pak' if downloaded else ''}: its last line runs (Kingpin 1.21's "
+            f"command buffer held {BUFFER_SIZE_121} bytes with the end of the last line, and refused a larger file)",
             text,
-            calls(local("end")) if ok else "-",
-            printed="" if ok else console("Cbuf_InsertText: overflow"),
+            calls(server("end") if downloaded else local("end")),
+            mode=mode,
         )
 
 

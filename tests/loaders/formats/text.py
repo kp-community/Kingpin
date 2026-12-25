@@ -10,17 +10,17 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""text.py: config text, the files exec reads: lines with the line ends a file may have, the sizes the command buffer
-and the tokenizer have, and the way the engine loader (`config` in engine.c) writes what ran: each call of its test
-command `kprec` as source[rest](arguments), the source L (the player's text) or S (the server's text), with every
-character outside letters, digits and `_./$:=@+*-` written as %XX."""
+"""text.py: config text, the files exec reads: lines with the line ends a file may have, the sizes the tokenizer has
+(and the size of Kingpin 1.21's command buffer), and the way the engine loader (`config` in engine.c) writes what ran:
+each call of its test command `kprec` as source[rest](arguments), the source L (the player's text) or S (the server's
+text), with every character outside letters, digits and `_./$:=@+*-` written as %XX."""
 
 from collections.abc import Sequence
 
 MAX_STRING_CHARS = 1024  # a line of text, and a line after the macros are expanded, is shorter than this
 MAX_STRING_TOKENS = 80  # the tokens of a line, the command's name too
 MAX_TOKEN_CHARS = 128  # a word of this many characters comes out empty; a quoted string is cut to one less
-BUFFER_SIZE = 16384  # the command buffer
+BUFFER_SIZE_121 = 16384  # Kingpin 1.21's command buffer, which refused text that did not fit (the engine's grows)
 ALIAS_LOOP_COUNT = 1024  # the 1024th run of an alias in one pass of the buffer, and every later one, is refused
 
 SAFE = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./$:=@+*-")

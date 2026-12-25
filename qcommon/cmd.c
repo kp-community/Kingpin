@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // cmd.c -- Quake script command processing module
 
+#include <limits.h>
 #include "qcommon.h"
 
 #define	MAX_ALIAS_NAME	32
@@ -76,10 +77,9 @@ server text too. The end of the buffer is always the player's text.
 
 static qboolean	cmd_from_server;
 
-sizebuf_t	cmd_text;
-byte		cmd_text_buf[16384];
+sizebuf_t	cmd_text;		// its storage grows with the text it holds (Cbuf_Room)
 
-byte		defer_text_buf[sizeof(cmd_text_buf) + 2];		// the text, the mark before it and the terminating 0
+static char	*defer_text;	// what Cbuf_CopyToDefer kept: the text, the mark before it and the terminating 0 (NULL: none)
 
 /*
 ============
@@ -88,7 +88,38 @@ Cbuf_Init
 */
 void Cbuf_Init (void)
 {
-	SZ_Init (&cmd_text, cmd_text_buf, sizeof(cmd_text_buf));
+	SZ_Init (&cmd_text, NULL, 0);
+}
+
+/*
+============
+Cbuf_Room
+
+Makes room for len more bytes and the mark Cbuf_SetSource may put before the text left; false when the buffer cannot grow
+to hold them (its size would pass what an int counts, or there is no memory)
+============
+*/
+static qboolean Cbuf_Room (size_t len)
+{
+	size_t	need, size;
+	byte	*grown;
+
+	if (len >= (size_t)(INT_MAX - cmd_text.cursize))
+		return false;
+	need = (size_t)cmd_text.cursize + len + 1;
+	if (need <= (size_t)cmd_text.maxsize)
+		return true;
+	size = (size_t)cmd_text.maxsize * 2;
+	if (size < need)
+		size = need;
+	if (size > INT_MAX)
+		size = INT_MAX;
+	grown = realloc (cmd_text.data, size);
+	if (!grown)
+		return false;
+	cmd_text.data = grown;
+	cmd_text.maxsize = (int)size;
+	return true;
 }
 
 // writes one marker byte at the end of the buffer
@@ -124,7 +155,7 @@ Adds command text at the end of the buffer, as server text when server is set
 */
 static void Cbuf_Add (char *text, qboolean server)
 {
-	if (cmd_text.cursize + strlen (text) + 2 >= cmd_text.maxsize)
+	if (!Cbuf_Room (strlen (text) + 2))
 	{
 		Com_Printf ("Cbuf_AddText: overflow\n");
 		return;
@@ -182,7 +213,7 @@ static void Cbuf_Insert (char *text, qboolean server, qboolean deferred)
 	byte	*temp = NULL;
 	int		templen = cmd_text.cursize;
 
-	if (templen + strlen (text) + 2 >= cmd_text.maxsize)
+	if (!Cbuf_Room (strlen (text) + 2))
 	{
 		Com_Printf ("Cbuf_InsertText: overflow\n");
 		return;
@@ -242,16 +273,22 @@ void Cbuf_InsertServerText (char *text)
 /*
 ============
 Cbuf_CopyToDefer
+
+Keeps the text in the buffer for Cbuf_InsertFromDefer, in place of what it kept before, and empties the buffer
 ============
 */
 void Cbuf_CopyToDefer (void)
 {
 	int		len = 0;
 
+	if (defer_text)
+		Z_Free (defer_text);
+	defer_text = Z_Malloc (cmd_text.cursize + 2);
 	if (cmd_from_server)
-		defer_text_buf[len++] = CBUF_SERVER;		// the rest of the current line's server text
-	memcpy (defer_text_buf + len, cmd_text_buf, cmd_text.cursize);
-	defer_text_buf[len + cmd_text.cursize] = 0;
+		defer_text[len++] = CBUF_SERVER;		// the rest of the current line's server text
+	if (cmd_text.cursize)
+		memcpy (defer_text + len, cmd_text.data, cmd_text.cursize);
+	defer_text[len + cmd_text.cursize] = 0;
 	cmd_text.cursize = 0;
 }
 
@@ -262,8 +299,11 @@ Cbuf_InsertFromDefer
 */
 void Cbuf_InsertFromDefer (void)
 {
-	Cbuf_Insert ((char *)defer_text_buf, false, true);
-	defer_text_buf[0] = 0;
+	if (!defer_text)
+		return;
+	Cbuf_Insert (defer_text, false, true);
+	Z_Free (defer_text);
+	defer_text = NULL;
 }
 
 
