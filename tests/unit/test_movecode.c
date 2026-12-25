@@ -193,6 +193,11 @@ static const byte mod_depth[] = {
 	SECTION (10, 0x03, BODY_IO, BODY (0x00, CONST0, LOAD (IO_IN_FORWARD), 0x10, 0x02, 0x0B),
 		BODY (0x01, 0x20, I32, 0x20, 0x00, 0x04, 0x40, 0x20, 0x00, 0x41, 0x01, 0x6B, 0x10, 0x02, 0x0B, 0x0B)) };
 
+// the minimal module whose kp_move declares KPM_MAX_LOCALS locals in two entries
+static const byte mod_locals_max[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
+	SECTION (10, 0x02, BODY_IO, BODY (0x02, 0xA8, 0xC3, 0x01, I32, 0xA8, 0xC3, 0x01, I32, 0x0B)) };
+
 // the minimal module with a custom section between two others and its own table of 3 entries
 static const byte mod_custom_table[] = {
 	HEADER, TYPES_MIN,
@@ -302,6 +307,13 @@ static const byte ref_move_type[] = {
 	SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x00), CODE_MIN };
 static const byte ref_no_memory_export[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (7, 0x02, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01), CODE_MIN };
+// locals: kp_move declares 50001 (two entries); a code count past the end; a body cut inside its locals
+static const byte ref_locals[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
+	SECTION (10, 0x02, BODY_IO, BODY (0x02, 0xA8, 0xC3, 0x01, I32, 0xA9, 0xC3, 0x01, I32, 0x0B)) };
+static const byte ref_code_count[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN, SECTION (10, 0x7F) };
+static const byte ref_locals_cut[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN, SECTION (10, 0x02, BODY_IO, 0x02, 0x01, 0x05) };
 // exports nothing else: kp_move also exported as "extra"; __stack_pointer as a function
 static const byte ref_export_extra[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
@@ -409,6 +421,9 @@ static const struct
 	REFUSAL (ref_memory_long, "the memory section is longer than its memory"),
 	REFUSAL (ref_globals_long, "the global section is longer than its globals"),
 	REFUSAL (ref_exports_long, "the export section is longer than its exports"),
+	REFUSAL (ref_locals, "function 1 has more than 50000 locals"),
+	REFUSAL (ref_code_count, "bad code count"),
+	REFUSAL (ref_locals_cut, "bad locals of function 1"),
 };
 
 // ---- the world ----
@@ -578,6 +593,7 @@ static void test_check_valid (void)
 		{ "count", mod_count, sizeof(mod_count) },
 		{ "recurse", mod_recurse, sizeof(mod_recurse) },
 		{ "custom and table", mod_custom_table, sizeof(mod_custom_table) },
+		{ "locals at the limit", mod_locals_max, sizeof(mod_locals_max) },
 	};
 	char	why[256];
 	int		i;

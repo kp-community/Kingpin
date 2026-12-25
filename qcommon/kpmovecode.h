@@ -51,8 +51,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *  - KPM_EXPORT_IO_OFFSET: where in that memory the module keeps its kpm_io_t (asked once, at load);
  *  - KPM_EXPORT_MOVE: one movement step: reads io.in, writes io.out;
  *  - KPM_EXPORT_STACK_POINTER: restored with the memory before each call.
- * It has no start function, no table import, at most one table of its own (of at most KPM_MAX_TABLE entries) and no
- * other mutable global.
+ * It has no start function, no table import, at most one table of its own (of at most KPM_MAX_TABLE entries), no
+ * other mutable global, and no function with more than KPM_MAX_LOCALS locals.
  *
  * What a module may rely on: its host calls are answered as the engine's world answers them, in the order made; its memory
  * (and the stack pointer) is its first image at the start of every call; its floating point is WebAssembly's; its own
@@ -73,6 +73,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAXTOUCH		32			// the entities one step can report touching (MAXTOUCH)
 #define KPM_MAX_TOKENS		4096		// the entity tokens one step can be given (one per trace that names an entity)
 #define KPM_MAX_TABLE		65536		// the entries of a module's own table, at most (its minimum)
+#define KPM_MAX_LOCALS		50000		// the locals one function of the module declares, at most
 #define KPM_MAX_ANGLE		360			// a view or vehicle angle a step writes, at most, from 0, in degrees
 #define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, at most, from 0, in units
 #define KPM_MIN_CALL_DEPTH	256			// calls among the module's own functions (of up to 32 locals each) that always fit

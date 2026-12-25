@@ -14,8 +14,9 @@ See the GNU General Public License for more details.
 */
 // movecode_check.c: the check of a movement module's bytes and the path its file is stored under (movecode.h); no runtime
 //
-// The check enforces kpmovecode.h's rules on the module's shape; it does not validate the code, which the runtime does when
-// it loads the module. Every count and size is read with a bounded reader and checked against the bytes left before use.
+// The check enforces kpmovecode.h's rules on the module's shape; of the code it reads only each function's locals, and leaves
+// the instructions to the runtime, which validates them when it loads the module. Every count and size is read with a
+// bounded reader and checked against the bytes left before use.
 #include "qcommon.h"
 #include "movecode.h"
 #include "kpmovecode.h"
@@ -26,7 +27,8 @@ See the GNU General Public License for more details.
 #define WASM_NONE			UINT32_MAX
 
 // the sections whose contents the check reads
-enum { SEC_CUSTOM, SEC_TYPE, SEC_IMPORT, SEC_FUNCTION, SEC_TABLE, SEC_MEMORY, SEC_GLOBAL, SEC_EXPORT, SEC_START };
+enum { SEC_CUSTOM, SEC_TYPE, SEC_IMPORT, SEC_FUNCTION, SEC_TABLE, SEC_MEMORY, SEC_GLOBAL, SEC_EXPORT, SEC_START, SEC_ELEMENT,
+	SEC_CODE };
 
 // value types, and the kinds of an import or export
 #define WASM_I32		0x7F
@@ -509,6 +511,35 @@ static qboolean W_CheckExports (wcheck_t *c)
 	return true;
 }
 
+// the locals each function body declares, at most KPM_MAX_LOCALS a function: the runtime sizes a function's record from
+// their count before it validates the code
+static qboolean W_CheckLocals (wcheck_t *c)
+{
+	wreader_t	r = c->section[SEC_CODE], body;
+	uint32_t	n, i, entries, j, count;
+	uint64_t	total;
+	byte		type;
+
+	if (!r.p)
+		return true;
+	if (!W_Count (&r, &n))
+		return W_Fail (c, "bad code count");
+	for (i = 0 ; i < n ; i++)
+	{
+		if (!W_Vector (&r, &body) || !W_Count (&body, &entries))
+			return W_Fail (c, "bad body of function %u", c->numimports + i);
+		for (total = 0, j = 0 ; j < entries ; j++)
+		{
+			if (!W_U32 (&body, &count) || !W_Byte (&body, &type))
+				return W_Fail (c, "bad locals of function %u", c->numimports + i);
+			total += count;
+			if (total > KPM_MAX_LOCALS)
+				return W_Fail (c, "function %u has more than %d locals", c->numimports + i, KPM_MAX_LOCALS);
+		}
+	}
+	return true;
+}
+
 /*
 ==============================================================================
 
@@ -564,7 +595,7 @@ qboolean Movecode_Check (const byte *data, int length, char *why, int whysize)
 	file.p = data + WASM_HEADER_BYTES;
 	file.end = data + length;
 	return W_CheckSections (&c, &file) && W_CheckTypes (&c) && W_CheckImports (&c) && W_CheckFunctions (&c)
-		&& W_CheckTable (&c) && W_CheckMemory (&c) && W_CheckGlobals (&c) && W_CheckExports (&c);
+		&& W_CheckTable (&c) && W_CheckMemory (&c) && W_CheckGlobals (&c) && W_CheckExports (&c) && W_CheckLocals (&c);
 }
 
 void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)
