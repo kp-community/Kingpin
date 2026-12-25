@@ -80,8 +80,10 @@ DEMO = "kpnpmove"  # the recording's name: demos/kpnpmove.kpnp
 DEMO_EXT = "The demo uses an extension this client lacks."  # the line of the demo player's refusal of an extension
 REFUSED = "This level needs movement-module support: use a Community Kingpin client over KPNP with cl_movecode 1."
 CANNOT_RUN = "this client cannot run the level's movement module "  # the client's close, before the module's path
-WALK = "+forward\nw40\n-forward\nw30\n+back\nw40\n-back\nw30\n" * 4  # four flights there and back, about 9 seconds
-NUDGE = f"echo {NUDGE_MARK}\ncmd nudge\nw60\n"  # the stub game's nudge: 16 units up, under the client's teleport bound
+# four flights there and back, about 9 seconds (in the frames of kpnpdl's WAITS aliases: 40 frames, then 30)
+WALK = "+forward\nw20\nw20\n-forward\nw20\nw5\nw5\n+back\nw20\nw20\n-back\nw20\nw5\nw5\n" * 4
+WALK_FRAMES = 4 * 140  # the frames the walk takes
+NUDGE = f"echo {NUDGE_MARK}\ncmd nudge\nw20\nw20\nw20\n"  # the stub game's nudge: 16 units up, under the teleport bound
 
 
 @dataclass
@@ -133,12 +135,15 @@ def walk_start(lines: list[str]) -> int | None:
     return mark_line(lines, WALK_MARK)
 
 
-def misses(c: Engine) -> tuple[list[str], list[str]]:
-    """the prediction misses the client showed during its walk, and after its nudge"""
+def misses(c: Engine) -> tuple[list[str], list[str]] | None:
+    """the prediction misses the client showed during its walk, and after its nudge; None when it did not walk (its
+    marks are missing, or fewer frames apart than the walk takes)"""
     lines = c.log().splitlines()
     start, nudge = walk_start(lines), mark_line(lines, NUDGE_MARK)
     if start is None or nudge is None:
-        return [], []
+        return None
+    if int(fields(lines[nudge]).get("f", "0")) - int(fields(lines[start]).get("f", "0")) < WALK_FRAMES:
+        return None
     return [x for x in lines[start:nudge] if MISS in x], [x for x in lines[nudge:] if MISS in x]
 
 
@@ -230,7 +235,11 @@ def run_fetch(r: Run, sha: str) -> Path:
     r.check(run, ok, f"the module is not in {stored} as the server has it")
     r.check(run, not partial(stored).exists(), "the module's partial file is still there")
     selected(r, run, c, sha)
-    missed, nudged = misses(c)
+    walked = misses(c)
+    if walked is None:
+        r.check(run, False, f"the client did not walk for {WALK_FRAMES} frames")  # noqa: FBT003
+        return root
+    missed, nudged = walked
     r.check(run, not missed, f"the client predicting with the module missed {len(missed)} times: {missed[:3]}")
     r.check(run, bool(nudged), "the client showed no prediction miss after the nudge: its misses are not counted")
     return root
