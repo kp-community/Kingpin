@@ -454,10 +454,10 @@ void Cbuf_InsertFromDefer (void);
 // is being loaded
 
 void Cbuf_Abort (void);
+// after an error left a command: the text left keeps its mode, and what runs next is the player's
 
 qboolean Cbuf_Pending (void);
 // whether commands wait in the buffer for the next Cbuf_Execute (the test host's wakes)
-// after an error left a command: the text left keeps its mode, and what runs next is the player's
 
 //===========================================================================
 

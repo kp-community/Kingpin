@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 /*
 cl_kpnp.c: the client's side of KPNP, the Kingpin Network Protocol (KP-RFC 0003), through libkpnp: the setting cl_kpnp
-(0, the default: protocol 32 only; 1: the connect request offers KPNP). One object serves one connection attempt, from
+(1, the default: the connect request offers KPNP; 0: protocol 32 only). One object serves one connection attempt, from
 its connect word to the end of the connection. This file holds the object, sends what the library polls out and takes
 its events; cl_kpnpstate.c makes the client's state of what an event gives, and a state call that refuses closes the
 connection here. The connection's channel is set up as protocol 32's is, for its address and its counters, and never
@@ -77,13 +77,6 @@ THE OBJECT
 ==============================================================================
 */
 
-static kpnp_result CLK_Fill (void *ctx, kpnp_mspan out)
-{
-	if (out.n)
-		Sys_RandomBytes (out.p, out.n);
-	return KPNP_OK;
-}
-
 static void CLK_Limits (kpnp_limits *l)
 {
 	memset (l, 0, sizeof(*l));
@@ -125,7 +118,7 @@ static qboolean CLK_Create (void)
 	if (!Netkpnp_Usable ())
 		return false;
 	CLK_Limits (&limits);
-	Netkpnp_Ports (&alloc, &rnd, CLK_Fill);
+	Netkpnp_Ports (&alloc, &rnd);
 
 	memset (&cfg, 0, sizeof(cfg));
 	cfg.size = sizeof(cfg);

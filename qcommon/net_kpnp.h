@@ -21,12 +21,12 @@ See the GNU General Public License for more details.
 #ifndef NET_KPNP_H
 #define NET_KPNP_H
 
-#include "kpidentity.h"
 #include "kpnp/kpnp.h"
 #include "msg_kpnp.h"
 
-// the HELLO's software text: the release as players see it (Com_ReleaseText)
-#define	NETKPNP_SOFTWARE	KP_ID_NAME_PREFIX "Kingpin " KP_RELEASE KP_ID_RELEASE_TAIL
+// the HELLO's software text: this project's release, also in a downstream build, which announces itself only by its
+// userinfo key (KP-RFC 0001, 8.3)
+#define	NETKPNP_SOFTWARE	"Kingpin " KP_RELEASE
 
 // the values of a HELLO both sides state as the defaults (4.5)
 #define	NETKPNP_MTU			1200
@@ -46,7 +46,7 @@ typedef struct
 qboolean Netkpnp_Usable (void);
 
 // the library's memory (malloc) and random bytes (fill)
-void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd, kpnp_result (*fill) (void *ctx, kpnp_mspan out));
+void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd);
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock);
 // moves the clock on to wake without waiting; false, and the clock as it was, when wake is never or not later than it
 qboolean Netkpnp_AdvanceTo (netkpnp_clock_t *clock, kpnp_time_us wake);

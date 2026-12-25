@@ -19,8 +19,7 @@ Compiled only in a build with libkpnp.
 #include "qcommon.h"
 #include "net_kpnp.h"
 
-_Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX,
-	"the HELLO's software text is too long: shorten the downstream build's name or version suffix (kpidentity.h)");
+_Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
 
 qboolean Netkpnp_Usable (void)
 {
@@ -60,7 +59,14 @@ static void Netkpnp_Release (void *ctx, void *p, size_t bytes)
 	free (b - b[-1]);
 }
 
-void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd, kpnp_result (*fill) (void *ctx, kpnp_mspan out))
+static kpnp_result Netkpnp_Fill (void *ctx, kpnp_mspan out)
+{
+	if (out.n)
+		Sys_RandomBytes (out.p, out.n);
+	return KPNP_OK;
+}
+
+void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 {
 	memset (alloc, 0, sizeof(*alloc));
 	alloc->size = sizeof(*alloc);
@@ -68,7 +74,7 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd, kpnp_result (*fill)
 	alloc->release = Netkpnp_Release;
 	memset (rnd, 0, sizeof(*rnd));
 	rnd->size = sizeof(*rnd);
-	rnd->fill = fill;
+	rnd->fill = Netkpnp_Fill;
 }
 
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
