@@ -1388,13 +1388,16 @@ void PM_DeadMove (void)
 PM_Fixed
 
 A value in eighths as it is stored, cut toward zero: narrow, as a short member holds it; otherwise saturating at
-the ends of the 32-bit range (not a number gives the lower end)
+the ends of the 32-bit range (an infinity too), and keep, the value stored before, for a value that is not a number
+(a world callback's trace can give one)
 ================
 */
-static int PM_Fixed (float v)
+static int PM_Fixed (float v, int keep)
 {
 	if (pml.narrow)
 		return (short)(int)v;
+	if (isnan (v))
+		return keep;
 	if (v >= 2147483648.0f)
 		return INT_MAX;
 	if (v >= -2147483648.0f)
@@ -1456,14 +1459,14 @@ void PM_SnapPosition (void)
 
 	// snap velocity to eigths
 	for (i=0 ; i<3 ; i++)
-		pml.w->velocity[i] = PM_Fixed (pml.velocity[i]*8);
+		pml.w->velocity[i] = PM_Fixed (pml.velocity[i]*8, pml.w->velocity[i]);
 
 	for (i=0 ; i<3 ; i++)
 	{
 		if (pm_snap_nearest)
 		{
 			// kpded2's "snp": round to the nearest eighth; the jitter goes towards the exact position
-			origin[i] = PM_Fixed (pml.origin[i] * 8 + (pml.origin[i] < 0 ? -0.5f : 0.5f));
+			origin[i] = PM_Fixed (pml.origin[i] * 8 + (pml.origin[i] < 0 ? -0.5f : 0.5f), pml.previous_origin[i]);
 			if (origin[i] * 0.125f == pml.origin[i])
 				sign[i] = 0;
 			else if (origin[i] * 0.125f < pml.origin[i])
@@ -1476,7 +1479,7 @@ void PM_SnapPosition (void)
 			sign[i] = 1;
 		else 
 			sign[i] = -1;
-		origin[i] = PM_Fixed (pml.origin[i]*8);
+		origin[i] = PM_Fixed (pml.origin[i]*8, pml.previous_origin[i]);
 		if (origin[i]*0.125 == pml.origin[i])
 			sign[i] = 0;
 	}
