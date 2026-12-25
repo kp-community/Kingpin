@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <limits.h>
 #include "server.h"
+#include "../qcommon/movelevel.h"
 
 edict_t	*sv_player;
 char	sv_demopath[MAX_OSPATH];
@@ -1132,9 +1133,16 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	pm_snap_nearest = cl->snapfix;
+	Movelevel_ServerPlayer (cl->snapfix, cl->movevalues);
 	ge->ClientThink (cl->edict, cmd);
-	pm_snap_nearest = false;
+	Movelevel_ServerPlayer (false, NULL);
+}
+
+int *SV_ClientMoveValues (int client)
+{
+	if (client < 0 || client >= maxclients->value || svs.clients[client].state < cs_connected)
+		return NULL;
+	return svs.clients[client].movevalues;
 }
 
 

@@ -111,11 +111,13 @@ static qboolean CL_StepSmooth (const predin_t *in, prediction_t *p, int z, int o
 }
 
 // one command's step in in->move from the position and velocity in *w: on a wide level the step moves *w itself
-// (step->wide), else pm's 16-bit state, which holds a classic level's values
+// (step->wide), else pm's 16-bit state, which holds a classic level's values. Every step reads the snapshot's movement
+// values, as the server gave them
 static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *step)
 {
 	int		i;
 
+	memcpy (step->values, in->values, sizeof(step->values));
 	if (step->wide)
 	{
 		in->move (pm, step);

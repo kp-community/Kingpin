@@ -1168,7 +1168,7 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 
 	r = kpnp_server_level_begin (svk, &level);
 	if (r == KPNP_OK)
-		r = SV_KpnpDeclare (svk, &svk_decl);
+		r = SV_KpnpDeclare (svk, &svk_decl, SV_MovementModule ());
 	if (r != KPNP_OK)
 	{
 		SVK_LevelRefused (level.game, map, r);

@@ -42,6 +42,7 @@ typedef struct
 	// from the last snapshot
 	pmove_state_t	base;			// the server's player movement state
 	pmwide_t		basew;			// its position and velocity in 32 bits, which prediction reads instead of base's
+	int				values[PM_NUM_VALUES];	// the player's movement values, which every step reads (pmstep_t.values)
 	qboolean		wide;			// the level is wide (CL_MOVE_WIDE): the step moves values held in 32 bits, not 16
 
 	// from the channel

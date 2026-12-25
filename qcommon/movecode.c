@@ -26,6 +26,7 @@ See the GNU General Public License for more details.
 #include <stddef.h>
 
 _Static_assert (KPM_MAXTOUCH == MAXTOUCH, "a step's touch list is pmove_t's");
+_Static_assert (KPM_NUM_VALUES == PM_NUM_VALUES && sizeof(int) == sizeof(int32_t), "a step's values are pmstep_t's");
 
 #define MOVECODE_WHY	128		// why a host call was refused
 
@@ -274,7 +275,7 @@ ONE STEP
 ==============================================================================
 */
 
-// the step's input: pm's state and command, the position and velocity from step->wide on a wide step
+// the step's input: pm's state and command, the position and velocity from step->wide on a wide step, step's values
 static void MC_In (kpm_in_t *in, const pmove_t *pm, const pmstep_t *step)
 {
 	int		i;
@@ -302,6 +303,7 @@ static void MC_In (kpm_in_t *in, const pmove_t *pm, const pmstep_t *step)
 	in->snapinitial = pm->snapinitial != 0;
 	in->snap_nearest = step->snap_nearest != 0;
 	in->wide = step->wide != NULL;
+	memcpy (in->values, step->values, sizeof(in->values));
 }
 
 static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, char *why, int whysize)

@@ -104,7 +104,7 @@ set(KP_ENGINE_SOURCES
 	qcommon/kpassets.c qcommon/kplog.c qcommon/kpmodule.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/movecode.c
 	qcommon/movecode_check.c qcommon/movecode_wamr.c qcommon/movelevel.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	server/sv_antilag.c server/sv_ccmds.c server/sv_collision.c server/sv_demo.c server/sv_ext.c server/sv_gamefile.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
-	server/sv_deflate.c server/sv_files.c server/sv_init.c server/sv_lagcore.c server/sv_main.c server/sv_send.c server/sv_user.c
+	server/sv_deflate.c server/sv_files.c server/sv_init.c server/sv_lagcore.c server/sv_main.c server/sv_movevalues.c server/sv_send.c server/sv_user.c
 	server/sv_movewide.c server/sv_world.c ${KP_KPNP_SOURCES}
 	${KP_SDL_SOURCES} client/vid_menu.c
 	${KP_PLATFORM_SOURCES}

@@ -40,8 +40,18 @@ typedef void (*pmovefn_t) (pmove_t *pm);
 // the game library's Pmove slot: Movelevel_Server when the module loaded, else Pmove. A module of the last game is let go first
 pmovefn_t	Movelevel_ServerStart (const char *path);
 
-// lets the server's module go (SV_ShutdownGameProgs: the game library is unloaded)
+// lets the server's module go (SV_ShutdownGameProgs: the game library is unloaded), and the player bound by
+// Movelevel_ServerPlayer with it: an error can long-jump out of the library's ClientThink, and the slots go with the game
 void		Movelevel_ServerStop (void);
+
+// the server: the player whose command runs (SV_ClientThink, around the game library's ClientThink): its rounding,
+// which pm_snap_nearest takes, and its slot's movement values (PM_NUM_VALUES), which each step of the server's module
+// reads. (false, NULL) after the command: a step then reads zeros
+void		Movelevel_ServerPlayer (qboolean snap_nearest, const int *values);
+
+// the server: the movement values that go with the protocol 32 frame it sends the local client now, kept for that
+// client's prediction until the next such frame
+void		Movelevel_ServerLocalValues (const int *values);
 
 // the game library's Pmove while the server's module is loaded
 void		Movelevel_Server (pmove_t *pm);
@@ -69,6 +79,12 @@ qboolean	Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 
 // the client: the connection closed; lets the selected module go and selects PM_Step
 void		Movelevel_ClientClear (void);
+
+// the client: a protocol 32 frame's movement values (PM_NUM_VALUES): on a local connection the ones the server kept with
+// the last frame it sent (the local client reads every frame sent before it predicts, so they are those of the frame it
+// predicts from), else zeros; zeros too from an accepted connection, or a game's start or end, until the next frame is
+// sent
+void		Movelevel_ClientLocalValues (int *values);
 
 // the step function the client predicts with: PM_Step, a module's, or NULL, no prediction (predict, the player's
 // cl_predict, is off, or the level's movement is one this client cannot run)

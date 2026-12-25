@@ -78,6 +78,7 @@ void CL_PredictMovement (void)
 	in.base = cl.frame.playerstate.pmove;
 	in.basew = cl.frame.pmw;
 	in.wide = cl.movement == CL_MOVE_WIDE;
+	memcpy (in.values, cl.frame.movevalues, sizeof(in.values));
 	in.ack = cls.netchan.incoming_acknowledged;
 	in.current = cls.netchan.outgoing_sequence;
 	in.snap_nearest = cls.snapfix;

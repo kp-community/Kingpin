@@ -135,7 +135,7 @@ static void SVK_LogClasses (const kpnp_class_desc *classes, size_t num_classes)
 	}
 }
 
-kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
+kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl, qboolean movevalues)
 {
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
@@ -151,7 +151,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 
 	// the tables first: the classes' index fields name them (7.2)
 	tables = MSG_KpnpTableDescs (&num_tables);
-	classes = MSG_KpnpClasses (&num_classes);
+	classes = MSG_KpnpClasses (movevalues, &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
@@ -302,6 +302,7 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 	frame = &cl->frames[SV_CLIENT_FRAME (cl) & UPDATE_MASK];
 	view.visible_count = SVK_ViewList (cl, frame, svk_visible, &cut);
 	MSG_KpnpPlayerRow (&player, &frame->ps, &frame->pmw);
+	memcpy (player.movevalues, cl->movevalues, sizeof(player.movevalues));	// the slot's now, as input_applied is
 
 	view.size = sizeof(view);
 	view.player_class = kpnp_class_id_of (MSGK_PLAYER);

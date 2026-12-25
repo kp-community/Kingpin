@@ -45,6 +45,8 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
+	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
+	int			local_values[PM_NUM_VALUES];	// those of the last protocol 32 frame sent to the local client
 } ml_server;
 
 static struct
@@ -229,6 +231,19 @@ void Movelevel_ServerStop (void)
 		FS_FreeFile (ml_server.file);
 	ml_server.file = NULL;
 	ml_server.length = 0;
+	Movelevel_ServerPlayer (false, NULL);
+	memset (ml_server.local_values, 0, sizeof(ml_server.local_values));
+}
+
+void Movelevel_ServerPlayer (qboolean snap_nearest, const int *values)
+{
+	pm_snap_nearest = snap_nearest;
+	ml_server.values = values;
+}
+
+void Movelevel_ServerLocalValues (const int *values)
+{
+	memcpy (ml_server.local_values, values, sizeof(ml_server.local_values));
 }
 
 void Movelevel_Server (pmove_t *pm)
@@ -240,8 +255,10 @@ void Movelevel_Server (pmove_t *pm)
 		Pmove (pm);
 		return;
 	}
+	memset (&step, 0, sizeof(step));
 	step.snap_nearest = pm_snap_nearest;
-	step.wide = NULL;
+	if (ml_server.values)
+		memcpy (step.values, ml_server.values, sizeof(step.values));
 	Movelevel_Run (&ml_server.m, LA_SERVER, "server", pm, &step);
 }
 
@@ -294,6 +311,15 @@ void Movelevel_ClientLocal (qboolean local)
 {
 	Movelevel_ClientClear ();
 	ml_client.local = local;
+	memset (ml_server.local_values, 0, sizeof(ml_server.local_values));
+}
+
+void Movelevel_ClientLocalValues (int *values)
+{
+	if (ml_client.local)
+		memcpy (values, ml_server.local_values, sizeof(ml_server.local_values));
+	else
+		memset (values, 0, sizeof(ml_server.local_values));
 }
 
 // the level's module, read from the game folder only: its SHA-256 must be id. NULL: load->why says why

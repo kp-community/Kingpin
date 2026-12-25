@@ -16,6 +16,8 @@ See the GNU General Public License for more details.
 // declarations and the client's bindings name the same fields, as libkpnp's registry has them, libkpnp takes both, the
 // tables hold every configuration string once, and the part and light runs come back as written. The expected bytes of
 // protocol 32's part write are written here by hand.
+#include <stddef.h>
+
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/msg_kpnp.h"
@@ -87,7 +89,7 @@ static void test_fields_match (void)
 	const kpnp_class_bind	*bind;
 	size_t					num_desc, num_bind, c, i, j;
 
-	desc = MSG_KpnpClasses (&num_desc);
+	desc = MSG_KpnpClasses (true, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_CHECK (num_desc == 4 && num_bind == 4);
 	for (c = 0; c < num_desc && c < num_bind; c++)
@@ -112,7 +114,8 @@ static void test_fields_match (void)
 }
 
 // each class and field is one the registry holds (16), declared as its type allows (7.4), an index field naming the
-// registry's table; the fields come in the registry's recommended order (7.2)
+// registry's table; the fields come in the registry's recommended order (7.2). The classes of a level without a movement
+// module: the movement values are not in the registry yet (player_values checks them)
 static void test_registry (void)
 {
 	const kpnp_class_desc	*desc;
@@ -124,7 +127,7 @@ static void test_registry (void)
 	bool					rest;
 	int						num_tables;
 
-	desc = MSG_KpnpClasses (&num);
+	desc = MSG_KpnpClasses (false, &num);
 	tables = MSG_KpnpTables (&num_tables);
 	for (c = 0; c < num; c++)
 	{
@@ -202,7 +205,7 @@ static void test_library_takes (void)
 	tables = MSG_KpnpTableDescs (&n);
 	r = kpnp_server_tables (server, tables, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_tables: %s", kpnp_result_name (r));
-	classes = MSG_KpnpClasses (&n);
+	classes = MSG_KpnpClasses (true, &n);
 	r = kpnp_server_classes (server, classes, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_classes: %s", kpnp_result_name (r));
 	kpnp_server_destroy (server);
@@ -417,9 +420,42 @@ static void test_player_text (void)
 	size_t					num;
 	char					text[2048];
 
-	desc = MSG_KpnpClasses (&num);
+	desc = MSG_KpnpClasses (false, &num);
 	MSG_KpnpClassText (&desc[1], text, sizeof(text));
 	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+}
+
+// the movement values are the player class's last PM_NUM_VALUES fields, pm.values.0 to 15, signed 32-bit and exact,
+// bound to the row's movevalues; a level without a movement module declares the same classes without them
+static void test_player_values (void)
+{
+	const kpnp_class_desc	*with, *without;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_desc	*f;
+	size_t					num_with, num_without, num_bind, i, first;
+	char					name[32];
+
+	with = MSG_KpnpClasses (true, &num_with);
+	without = MSG_KpnpClasses (false, &num_without);
+	bind = MSG_KpnpBinds (&num_bind);
+	TEST_ASSERT (num_with == 4 && num_without == 4 && num_bind == 4);
+	for (i = 0; i < 4; i++)
+	{
+		TEST_CASE (with[i].name);
+		TEST_CHECK (with[i].fields == without[i].fields && with[i].row_size == without[i].row_size);
+		TEST_CHECK (without[i].field_count == with[i].field_count - (i == 1 ? PM_NUM_VALUES : 0));
+	}
+	first = with[1].field_count - PM_NUM_VALUES;
+	for (i = 0; i < PM_NUM_VALUES; i++)
+	{
+		f = &with[1].fields[first + i];
+		snprintf (name, sizeof(name), "pm.values.%d", (int)i);
+		TEST_CASE (name);
+		TEST_CHECK (!strcmp (f->bind->name, name) && f->bind->ctype == KPNP_CT_I32);
+		TEST_CHECK (f->flags & KPNP_FIELD_EXACT);
+		TEST_CHECK (f->bind->offset == offsetof (msgk_player_t, movevalues) + i * sizeof(int));
+		TEST_CHECK (f->bind == &bind[1].fields[first + i]);
+	}
 }
 
 // the position and the velocity travel in 32 bits, bound to pmw; the reader gives them in ps cut to their low 16 bits
@@ -720,6 +756,7 @@ TEST_LIST =
 	{ "player_rows", test_player_rows },
 	{ "player_text", test_player_text },
 	{ "player_wide_row", test_player_wide_row },
+	{ "player_values", test_player_values },
 	{ "row_angles", test_row_angles },
 	{ "refusals", test_refusals },
 	{ "parts_bytes", test_parts_bytes },

@@ -55,16 +55,27 @@ static const byte module_exports_nomove[] = {
 	0x0c, 0x6b, 0x70, 0x5f, 0x69, 0x6f, 0x5f, 0x6f, 0x66, 0x66, 0x73, 0x65, 0x74, 0x00, 0x02,
 };
 
-// kp_io_offset: 1024; kp_move: out.s = in.s (14 words, 1024 -> 1132), out.viewheight (1132 + 200) = 7
+// kp_io_offset: 1024; kp_move: out.s = in.s (14 words, 1024 -> 1196), out.viewheight (1196 + 200) = 7
 static const byte module_code_copy[] = {
 	0x0a, 0x32, 0x02,
 	0x05, 0x00, 0x41, 0x80, 0x08, 0x0b,
 	0x2a, 0x01, 0x01, 0x7f,
-	0x03, 0x40, 0x20, 0x00, 0x20, 0x00, 0x28, 0x02, 0x80, 0x08, 0x36, 0x02, 0xec, 0x08,
+	0x03, 0x40, 0x20, 0x00, 0x20, 0x00, 0x28, 0x02, 0x80, 0x08, 0x36, 0x02, 0xac, 0x09,
 	0x20, 0x00, 0x41, 0x04, 0x6a, 0x22, 0x00, 0x41, 0x38, 0x49, 0x0d, 0x00, 0x0b,
-	0x41, 0x00, 0x43, 0x00, 0x00, 0xe0, 0x40, 0x38, 0x02, 0xb4, 0x0a, 0x0b,
+	0x41, 0x00, 0x43, 0x00, 0x00, 0xe0, 0x40, 0x38, 0x02, 0xf4, 0x0a, 0x0b,
 };
-_Static_assert (offsetof (kpm_io_t, out) == 1132 - 1024, "the copying module's places");
+
+// kp_io_offset: 1024; kp_move: out.s = in.s, out.s.pm_time (1196 + 32) = in.values[0] (1024 + 108)
+static const byte module_code_value[] = {
+	0x0a, 0x33, 0x02,
+	0x05, 0x00, 0x41, 0x80, 0x08, 0x0b,
+	0x2b, 0x01, 0x01, 0x7f,
+	0x03, 0x40, 0x20, 0x00, 0x20, 0x00, 0x28, 0x02, 0x80, 0x08, 0x36, 0x02, 0xac, 0x09,
+	0x20, 0x00, 0x41, 0x04, 0x6a, 0x22, 0x00, 0x41, 0x38, 0x49, 0x0d, 0x00, 0x0b,
+	0x41, 0x00, 0x41, 0x00, 0x28, 0x02, 0xec, 0x08, 0x36, 0x02, 0xcc, 0x09, 0x0b,
+};
+_Static_assert (offsetof (kpm_io_t, out) == 1196 - 1024 && offsetof (kpm_io_t, in.values) == 1132 - 1024,
+	"the modules' places");
 
 // kp_io_offset: 1024; kp_move: unreachable (every step traps)
 static const byte module_code_trap[] = {
@@ -100,6 +111,11 @@ static testmodule_t Module_Make (const byte *exports, int exportslen, const byte
 static testmodule_t Module_Copy (void)
 {
 	return Module_Make (module_exports, sizeof(module_exports), module_code_copy, sizeof(module_code_copy));
+}
+
+static testmodule_t Module_Value (void)
+{
+	return Module_Make (module_exports, sizeof(module_exports), module_code_value, sizeof(module_code_value));
 }
 
 static testmodule_t Module_Trap (void)
@@ -421,6 +437,79 @@ static void test_wide_step (void)
 	Reset ();
 }
 
+// ---- the movement values ----
+
+// the server's step reads the values of the player bound by Movelevel_ServerPlayer, as they are at the step, and zeros
+// with none bound; the binding sets the rounding too; a stop lets it go (an error can leave ClientThink without the
+// second call), and a step of the next game reads zeros
+static void test_server_values (void)
+{
+	testmodule_t	m = Module_Value ();
+	int				values[PM_NUM_VALUES];
+	pmove_t			pm;
+
+	Reset ();
+	FakeFS_Add ("move/v.wasm", m.data, m.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
+	memset (values, 0, sizeof(values));
+	values[0] = 42;
+	Movelevel_ServerPlayer (true, values);
+	TEST_CHECK (pm_snap_nearest);
+	pm = Player ();
+	Movelevel_Server (&pm);
+	TEST_CHECK (pm.s.pm_time == 42 && values[0] == 42);
+	values[0] = 43;									// a Set between steps: the next step reads it
+	pm = Player ();
+	Movelevel_Server (&pm);
+	TEST_CHECK (pm.s.pm_time == 43);
+	Movelevel_ServerPlayer (false, NULL);
+	TEST_CHECK (!pm_snap_nearest);
+	pm = Player ();
+	Movelevel_Server (&pm);
+	TEST_CHECK (pm.s.pm_time == 0);
+
+	// bound, then the game stops with no second call, and a new one starts: its steps read zeros
+	Movelevel_ServerPlayer (true, values);
+	Movelevel_ServerStop ();
+	TEST_CHECK (!pm_snap_nearest);
+	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
+	pm = Player ();
+	Movelevel_Server (&pm);
+	TEST_CHECK (pm.s.pm_time == 0);
+	Reset ();
+}
+
+// the local client's protocol 32 frame takes the values the server kept with the last frame it sent; a remote
+// connection, a new connection and a game's start read zeros
+static void test_local_values (void)
+{
+	int		sent[PM_NUM_VALUES], got[PM_NUM_VALUES];
+	int		i;
+
+	Reset ();
+	for (i = 0; i < PM_NUM_VALUES; i++)
+		sent[i] = -i - 1;
+	Movelevel_ClientLocal (true);
+	Movelevel_ServerLocalValues (sent);
+	memset (got, 0x55, sizeof(got));
+	Movelevel_ClientLocalValues (got);
+	TEST_CHECK (!memcmp (got, sent, sizeof(got)));
+
+	Movelevel_ClientLocal (true);					// a new connection
+	Movelevel_ClientLocalValues (got);
+	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1]);
+	Movelevel_ServerLocalValues (sent);
+	Movelevel_ServerStart ("");						// a game's start
+	Movelevel_ClientLocalValues (got);
+	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1]);
+	Movelevel_ServerLocalValues (sent);
+	Movelevel_ClientLocal (false);
+	Movelevel_ServerLocalValues (sent);
+	Movelevel_ClientLocalValues (got);
+	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1]);
+	Reset ();
+}
+
 // ---- the client's selection ----
 
 typedef struct
@@ -542,6 +631,8 @@ TEST_LIST = {
 	{ "local_client", test_local_client },
 	{ "failed_step", test_failed_step },
 	{ "wide_step", test_wide_step },
+	{ "server_values", test_server_values },
+	{ "local_values", test_local_values },
 	{ "select_refused", test_select_refused },
 	{ "select_pmove", test_select_pmove },
 	{ "select_module", test_select_module },

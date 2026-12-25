@@ -671,23 +671,29 @@ static struct
 	int			count;
 	usercmd_t	cmd[REC_MAX];
 	qboolean	snap[REC_MAX];
+	int			first[REC_MAX], last[REC_MAX];	// the step's first and last movement values
 } rec;
 
-// records each step's command and rounding, moves the player 8 units along x and gives vehicle angles of its own
+// records each step's command, rounding and values, moves the player 8 units along x and gives vehicle angles of its
+// own; it changes the values it was given, which no later step may see
 static void Record_Step (pmove_t *pm, pmstep_t *step)
 {
 	if (rec.count < REC_MAX)
 	{
 		rec.cmd[rec.count] = pm->cmd;
 		rec.snap[rec.count] = step->snap_nearest;
+		rec.first[rec.count] = step->values[0];
+		rec.last[rec.count] = step->values[PM_NUM_VALUES - 1];
 	}
+	step->values[0] = -1;
 	rec.count++;
 	pm->s.origin[0] += 64;
 	VectorSet (step->vehicle_vec, 3, 0, -4);
 }
 
 // the core runs each command the server has not acknowledged once, in order, then the pending one, through the step
-// function it is given and with the server's rounding; the vehicle angles are that function's
+// function it is given and with the server's rounding and the snapshot's movement values, the same for every command;
+// the vehicle angles are that function's
 static void test_step_function (void)
 {
 	predin_t		in = in_default ();
@@ -711,12 +717,16 @@ static void test_step_function (void)
 		in.pending.forwardmove = 7;
 		in.pending.msec = 5;
 		in.pending_msec = 5;
+		in.values[0] = 9;
+		in.values[PM_NUM_VALUES - 1] = INT_MIN;
 		pm_vehicle_vec[0] = 55;
 		TEST_CHECK (CL_Predict (&in, &p));
 		TEST_CHECK (rec.count == (k ? 3 : 4));
 		for (i = 0; i < 3; i++)
 			TEST_CHECK (rec.cmd[i].forwardmove == 101 + i && rec.cmd[i].msec == 11 + i && rec.snap[i] == k);
 		TEST_CHECK (k || (rec.cmd[3].forwardmove == 7 && rec.snap[3] == 0));
+		for (i = 0; i < rec.count && i < REC_MAX; i++)
+			TEST_CHECK_ (rec.first[i] == 9 && rec.last[i] == INT_MIN, "step %d's values", i);
 		TEST_CHECK (p.origins[(in.ack + 3) & (CMD_BACKUP - 1)][0] == 3 * 64);
 		TEST_CHECK (k ? (p.vehicle_vec[0] == 3 && p.vehicle_vec[2] == -4) : p.vehicle_vec[0] == 0);
 		TEST_MSG ("case %d: %d steps, vehicle %g", k, rec.count, p.vehicle_vec[0]);

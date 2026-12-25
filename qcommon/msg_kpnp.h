@@ -53,6 +53,8 @@ typedef struct
 	player_state_t	ps;				// every field but pm.origin and pm.velocity, which pmw holds
 	pmwide_t		pmw;			// the position and velocity, in 32 bits
 	msgk_parts_t	parts;
+	int				movevalues[PM_NUM_VALUES];	// pm.values.0 to 15: the KPNP files fill and read them beside
+												// MSG_KpnpPlayerRow and MSG_KpnpRowPlayer
 } msgk_player_t;
 
 #define	MSGK_SOUND_POSITIONED	1	// msgk_sound_t.flags: the sound plays at origin, not at its entity
@@ -84,11 +86,13 @@ typedef struct
 	int			first, count, length;
 } msgk_table_t;
 
-// the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c)
+// the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c).
+// Without movevalues the player class leaves out the movement values (its last PM_NUM_VALUES fields), which only a
+// level whose game runs a movement module declares; a client binds them always, and reads zeros where they are not
 struct kpnp_class_desc;
 struct kpnp_class_bind;
 struct kpnp_table_desc;
-const struct kpnp_class_desc *MSG_KpnpClasses (size_t *count);
+const struct kpnp_class_desc *MSG_KpnpClasses (qboolean movevalues, size_t *count);
 const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
 // a class's fields in declared order, each with its form, encoding and parameter, for the log
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);

@@ -838,14 +838,17 @@ float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) 
 
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; PM_Step copies it to its pmstep_t
 
-// what one movement step takes and gives besides its pmove_t: Pmove's two globals as values, and on a wide level the
-// position and velocity in 32 bits
+#define	PM_NUM_VALUES	16	// a player's movement values (game/kp_move_values.h), which a movement module's step reads
+
+// what one movement step takes and gives besides its pmove_t: Pmove's two globals as values, on a wide level the
+// position and velocity in 32 bits, and the player's movement values
 typedef struct
 {
 	qboolean	snap_nearest;	// in: round the final position to the nearest eighth instead of towards 0
 	pmwide_t	*wide;			// in and out: a wide step's position and velocity, which it reads and writes in place of
 								// pm->s's (borrowed for the call); NULL: a classic step, on pm->s's 16 bits
 	vec3_t		vehicle_vec;	// out: vehicle pitch (0) and roll (2) from the ground probes, as pm_vehicle_vec
+	int			values[PM_NUM_VALUES];	// in: the player's movement values, which a module reads (PM_Step does not)
 } pmstep_t;
 
 typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step);	// one movement step: PM_Step, or a movement module's

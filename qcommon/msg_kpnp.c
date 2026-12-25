@@ -106,6 +106,9 @@ enum
 	X (R, lightlevel, "lightlevel", KPNP_CT_U8, lightlevel, MSGK_UINT, 0, KPNP_FIELD_EXACT)
 
 #define	MSGK_STAT(X, R, n)	X (R, stats_##n, "stats." #n, KPNP_CT_I16, ps.stats[n], MSGK_SINT, 0, 0)
+// a movement value (game/kp_move_values.h): exact, as every movement state is (7.4); the player class's last fields
+#define	MSGK_VALUE(X, R, n)	X (R, values_##n, "pm.values." #n, KPNP_CT_I32, movevalues[n], MSGK_SINT, 0, \
+	KPNP_FIELD_EXACT)
 
 // kp.player: the movement state is exact and at the precision the game library holds it (14.3), the position and the
 // velocity in 32 bits (pmw); the rest at the step protocol 32 sends it
@@ -178,7 +181,23 @@ enum
 	MSGK_STAT (X, R, 26) \
 	MSGK_STAT (X, R, 27) \
 	MSGK_STAT (X, R, 28) \
-	MSGK_STAT (X, R, 29)
+	MSGK_STAT (X, R, 29) \
+	MSGK_VALUE (X, R, 0) \
+	MSGK_VALUE (X, R, 1) \
+	MSGK_VALUE (X, R, 2) \
+	MSGK_VALUE (X, R, 3) \
+	MSGK_VALUE (X, R, 4) \
+	MSGK_VALUE (X, R, 5) \
+	MSGK_VALUE (X, R, 6) \
+	MSGK_VALUE (X, R, 7) \
+	MSGK_VALUE (X, R, 8) \
+	MSGK_VALUE (X, R, 9) \
+	MSGK_VALUE (X, R, 10) \
+	MSGK_VALUE (X, R, 11) \
+	MSGK_VALUE (X, R, 12) \
+	MSGK_VALUE (X, R, 13) \
+	MSGK_VALUE (X, R, 14) \
+	MSGK_VALUE (X, R, 15)
 
 // kp.entity, at the step protocol 32 sends it, the origins as differences from the record's start. alpha is not sent:
 // protocol 32 does not send it either.
@@ -271,13 +290,22 @@ static const kpnp_field_desc msgk_sound_descs[] = {MSGK_SOUND_FIELDS (MSGK_DESC,
 #define MSGK_CLASS_BIND(R, num, kind, name) \
 	{sizeof(kpnp_class_bind), 0, kind, name, sizeof(MSGK_ROW_##R), msgk_##R##_binds, MSGK_COUNT (msgk_##R##_binds)},
 
+// the same without the player's movement values, its last PM_NUM_VALUES fields
+#define MSGK_CLASS_DESC_NO_VALUES(R, num, kind, name) \
+	{sizeof(kpnp_class_desc), {num}, kind, 0, name, sizeof(MSGK_ROW_##R), msgk_##R##_descs, \
+		MSGK_COUNT (msgk_##R##_descs) - ((num) == MSGK_PLAYER ? PM_NUM_VALUES : 0)},
+
 static const kpnp_class_desc msgk_classes[] = {MSGK_CLASSES (MSGK_CLASS_DESC)};
+static const kpnp_class_desc msgk_classes_no_values[] = {MSGK_CLASSES (MSGK_CLASS_DESC_NO_VALUES)};
 static const kpnp_class_bind msgk_class_binds[] = {MSGK_CLASSES (MSGK_CLASS_BIND)};
 
-const struct kpnp_class_desc *MSG_KpnpClasses (size_t *count)
+_Static_assert (MSGK_F_player_values_15 == MSGK_COUNT (msgk_player_descs) - 1
+	&& MSGK_F_player_values_0 == MSGK_COUNT (msgk_player_descs) - PM_NUM_VALUES, "the values are the player's last fields");
+
+const struct kpnp_class_desc *MSG_KpnpClasses (qboolean movevalues, size_t *count)
 {
 	*count = MSGK_COUNT (msgk_classes);
-	return msgk_classes;
+	return movevalues ? msgk_classes : msgk_classes_no_values;
 }
 
 const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count)

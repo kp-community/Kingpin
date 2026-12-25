@@ -360,10 +360,11 @@ int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
 
 // ---- the server's other KPNP file ----
 
-kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
+kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl, qboolean movevalues)
 {
 	(void)svk;
 	(void)decl;
+	(void)movevalues;
 	return KPNP_E_STATE;
 }
 

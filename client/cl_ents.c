@@ -1050,6 +1050,7 @@ void CL_ParseFrame (void)
 	cl.frame.deltaframe = MSG_ReadLong (&net_message);
 	if (cl.frame.serverframe < 0 || (cls.frame_msec > 0 && cl.frame.serverframe > INT_MAX / cls.frame_msec))
 		Com_Error (ERR_DROP, "CL_ParseFrame: server frame %i", cl.frame.serverframe);
+	Movelevel_ClientLocalValues (cl.frame.movevalues);
 
 	// BIG HACK to let old demos continue to work
 	if (cls.serverProtocol != 26)

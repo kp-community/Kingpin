@@ -469,6 +469,7 @@ static qboolean KS_FramePlayer (clk_close_t *why)
 
 	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate, &cl.frame.pmw))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the player: bad parts");
+	memcpy (cl.frame.movevalues, ks_player.movevalues, sizeof(cl.frame.movevalues));
 	for (i = 0; i < 3 && cl.movement == CL_MOVE_CLASSIC; i++)
 		if (!KS_Short (w->origin[i]) || !KS_Short (w->velocity[i]))
 			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a position of %i,%i,%i or a velocity of "

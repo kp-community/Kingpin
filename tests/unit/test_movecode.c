@@ -46,6 +46,7 @@ See the GNU General Public License for more details.
 //   Movecode_Run     an immutable __stack_pointer: opens and runs                                  run_fixed_stack_pointer
 //                    a wide step: in.wide, the 32-bit position and velocity in and out; out of     run_wide
 //                    16 bits accepted for them only
+//                    the step's values reach in.values; nothing of the step writes them           run_values
 #include <limits.h>
 #include <math.h>
 #include <setjmp.h>
@@ -79,7 +80,7 @@ See the GNU General Public License for more details.
 #define NAME_SP				0x0F, '_', '_', 's', 't', 'a', 'c', 'k', '_', 'p', 'o', 'i', 'n', 't', 'e', 'r'
 #define NAME_POST			0x12, '_', '_', 'p', 'o', 's', 't', '_', 'i', 'n', 's', 't', 'a', 'n', 't', 'i', 'a', 't', 'e'
 
-// the records' places (unsigned LEB128 offsets): kpm_io_t at 1024, io.out at 1132
+// the records' places (unsigned LEB128 offsets): kpm_io_t at 1024, io.out at 1196
 #define IO_IN_S				LEB2 (1024)		// io.in.s
 #define IO_IN_ORIGIN0		LEB2 (1028)		// io.in.s.origin[0]
 #define IO_IN_BUTTONS		LEB2 (1084)		// io.in.cmd.buttons
@@ -88,14 +89,18 @@ See the GNU General Public License for more details.
 #define IO_IN_FORWARD		LEB2 (1100)		// io.in.cmd.forwardmove
 #define IO_IN_UPMOVE		LEB2 (1108)		// io.in.cmd.upmove
 #define IO_IN_WIDE			LEB2 (1128)		// io.in.wide
-#define IO_OUT				LEB2 (1132)		// io.out (io.out.s)
-#define IO_OUT_ORIGIN0		LEB2 (1136)		// io.out.s.origin[0]
-#define IO_OUT_PM_TIME		LEB2 (1164)		// io.out.s.pm_time
-#define IO_OUT_VIEWHEIGHT	LEB2 (1332)		// io.out.viewheight
-#define IO_OUT_GROUND		LEB2 (1360)		// io.out.groundentity
-#define IO_OUT_WATERTYPE	LEB2 (1364)		// io.out.watertype
-_Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_t, out) == 1132 - 1024
-	&& offsetof (kpm_io_t, out.watertype) == 1364 - 1024, "the records' places above");
+#define IO_IN_VALUE0		LEB2 (1132)		// io.in.values[0]
+#define IO_IN_VALUE15		LEB2 (1192)		// io.in.values[15]
+#define IO_OUT				LEB2 (1196)		// io.out (io.out.s)
+#define IO_OUT_ORIGIN0		LEB2 (1200)		// io.out.s.origin[0]
+#define IO_OUT_PM_FLAGS		LEB2 (1224)		// io.out.s.pm_flags
+#define IO_OUT_PM_TIME		LEB2 (1228)		// io.out.s.pm_time
+#define IO_OUT_VIEWHEIGHT	LEB2 (1396)		// io.out.viewheight
+#define IO_OUT_GROUND		LEB2 (1424)		// io.out.groundentity
+#define IO_OUT_WATERTYPE	LEB2 (1428)		// io.out.watertype
+_Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_t, in.values) == 1132 - 1024
+	&& offsetof (kpm_io_t, out) == 1196 - 1024 && offsetof (kpm_io_t, out.watertype) == 1428 - 1024,
+	"the records' places above");
 
 // instructions
 #define CONST0				0x41, 0x00					// i32.const 0
@@ -177,6 +182,14 @@ static const byte mod_poke[] = { MODULE_FULL (
 	CONST0, LOAD (IO_IN_FORWARD), ANGLES_WORD, STORE (IO_OUT),
 	0x0B) };
 
+// kp_move copies the state, then writes in.values[0] as s.pm_time and in.values[15] as s.pm_flags
+static const byte mod_values[] = { MODULE_FULL (
+	0x01, 0x01, I32,
+	COPY_STATE,
+	CONST0, CONST0, LOAD (IO_IN_VALUE0), STORE (IO_OUT_PM_TIME),
+	CONST0, CONST0, LOAD (IO_IN_VALUE15), STORE (IO_OUT_PM_FLAGS),
+	0x0B) };
+
 // kp_move copies the state, then writes in.wide as s.pm_time
 static const byte mod_wide[] = { MODULE_FULL (
 	0x01, 0x01, I32,
@@ -226,13 +239,13 @@ static const byte mod_bad_code[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
 	SECTION (10, 0x02, BODY_IO, BODY (0x00, CONST0, 0x0B)) };
 
-// the minimal module with kp_io_offset giving 65168 (the records end at the memory's end) and 65169
+// the minimal module with kp_io_offset giving 65104 (the records end at the memory's end) and 65105
 static const byte mod_io_last[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
-	SECTION (10, 0x02, BODY (0x00, 0x41, 0x90, 0xFD, 0x03, 0x0B), BODY_COPY) };
+	SECTION (10, 0x02, BODY (0x00, 0x41, 0xD0, 0xFC, 0x03, 0x0B), BODY_COPY) };
 static const byte mod_io_past[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
-	SECTION (10, 0x02, BODY (0x00, 0x41, 0x91, 0xFD, 0x03, 0x0B), BODY_COPY) };
+	SECTION (10, 0x02, BODY (0x00, 0x41, 0xD1, 0xFC, 0x03, 0x0B), BODY_COPY) };
 
 // the full module's imports and functions, and a function 4 exported as __post_instantiate that asks for the point
 // contents: a name the runtime would call while it makes the instance
@@ -703,7 +716,7 @@ static void test_open_io_range (void)
 
 	Movecode_Close (m);
 	TEST_CHECK (!Movecode_Open (mod_io_past, sizeof(mod_io_past), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "kp_io_offset gave 65169: the 368 bytes of the records do not fit in the memory of 65536"),
+	TEST_CHECK_ (!strcmp (why, "kp_io_offset gave 65105: the 432 bytes of the records do not fit in the memory of 65536"),
 		"%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
@@ -1053,7 +1066,7 @@ static void test_open_io_refused (void)
 	TEST_CHECK (!Movecode_Open (mod_io_host, sizeof(mod_io_host), why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
 	TEST_CHECK (!Movecode_Open (mod_io_negative, sizeof(mod_io_negative), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "kp_io_offset gave -1: the 368 bytes of the records do not fit in the memory of 65536"),
+	TEST_CHECK_ (!strcmp (why, "kp_io_offset gave -1: the 432 bytes of the records do not fit in the memory of 65536"),
 		"%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
@@ -1159,6 +1172,31 @@ static void test_run_wide (void)
 	Movecode_Close (m);
 }
 
+// the step's movement values are the module's in.values, every one of them, and the step leaves them as they were
+static void test_run_values (void)
+{
+	movecode_t	*m = OPEN (mod_values);
+	pmove_t		pm;
+	pmstep_t	step;
+	char		why[256] = "";
+	int			i, before[PM_NUM_VALUES];
+
+	Test_Pmove (&pm);
+	memset (&step, 0, sizeof(step));
+	for (i = 0; i < PM_NUM_VALUES; i++)
+		step.values[i] = 1000 + i;
+	step.values[0] = 77;
+	step.values[PM_NUM_VALUES - 1] = PMF_DUCKED;
+	memcpy (before, step.values, sizeof(before));
+	TEST_CHECK_ (Movecode_Run (m, &pm, &step, why, sizeof(why)), "run: %s", why);
+	TEST_CHECK (pm.s.pm_time == 77 && pm.s.pm_flags == PMF_DUCKED);
+	TEST_CHECK (!memcmp (step.values, before, sizeof(before)));
+	Test_Pmove (&pm);
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.s.pm_time == 0 && pm.s.pm_flags == 0);	// zeros
+	Movecode_Close (m);
+}
+
 TEST_LIST = {
 	{ "store_path", test_store_path },
 	{ "check_valid", test_check_valid },
@@ -1182,5 +1220,6 @@ TEST_LIST = {
 	{ "open_io_refused", test_open_io_refused },
 	{ "run_fixed_stack_pointer", test_run_fixed_stack_pointer },
 	{ "run_wide", test_run_wide },
+	{ "run_values", test_run_values },
 	{ NULL, NULL }
 };

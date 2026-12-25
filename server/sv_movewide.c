@@ -266,7 +266,8 @@ static void MW_MoveOut (const pmove_t *p, const pmwide_t *w, kp_pmove_wide_t *ou
 MW_Pmove
 
 The server's move in 32 bits through the library's world: the engine's, or the server's movement module while one is
-loaded (movelevel.h). Rounding to the nearest eighth is the named client's own ("snp"), off for -1, for this call only
+loaded (movelevel.h). Rounding to the nearest eighth is the named client's own ("snp"), off for -1, for this call only,
+and so are the movement values the module reads (KP_DRAFT_MOVE_VALUES_1): the named slot's, zeros for -1
 ===============
 */
 static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
@@ -285,6 +286,8 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	memset (&step, 0, sizeof(step));
 	step.snap_nearest = client >= 0 && svs.clients[client].snapfix;
 	step.wide = &w;
+	if (client >= 0)
+		memcpy (step.values, svs.clients[client].movevalues, sizeof(step.values));
 	snap = pm_snap_nearest;
 	mw.inside = true;
 	mw.world = move_world;

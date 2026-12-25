@@ -59,6 +59,7 @@ kp_unit_test(kpscreen ../../client/kpscreen.c)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
+kp_unit_test(svmovevalues ../../server/sv_movevalues.c)
 # wide movement: the server's side of the extension (sv_movewide.c) with the engine's move, against fakes of the server
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)

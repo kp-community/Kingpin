@@ -1571,6 +1571,7 @@ void SV_Init (void)
 	SV_DemoInit ();
 	SV_AntilagInit ();
 	SV_ObjectBoundsRegister ();
+	SV_MoveValuesRegister ();
 	SV_CollisionRegister ();
 	SV_GameFileRegister ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);

@@ -241,6 +241,7 @@ typedef struct client_s
 
 	client_kpnp_t		kpnp;				// a KPNP client's connection; its netchan is never sent
 	client_p32_t		p32;				// what a protocol 32 client's connection carried
+	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_VALUES_1): zero with the slot
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -586,6 +587,10 @@ void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
 void SV_ObjectBoundsRegister (void);	// offers KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h); at start-up
 void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c, game/kp_collision.h); at start-up
+void SV_MoveValuesRegister (void);	// offers KP_DRAFT_MOVE_VALUES_1 (sv_movevalues.c, game/kp_move_values.h); at start-up
+// slot client's movement values while it holds a connection the server accepted (cs_connected or later), else NULL
+// (sv_user.c)
+int *SV_ClientMoveValues (int client);
 // sv_gamefile.c: the file service of game libraries (game/kp_file.h)
 void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
 void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned

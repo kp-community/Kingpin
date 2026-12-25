@@ -63,6 +63,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * any of it: a value out of range (for the position and the velocity, the range of the step's width), a float that is
  * not finite or an entity token the call was not given refuses the whole step.
  *
+ * io.in.values are the player's movement values, which the game library gives the module (KP_DRAFT_MOVE_VALUES_1,
+ * game/kp_move_values.h): the library sets them on events and on changes of state (a pickup, fuel running out), every
+ * step of that player reads them, on the server and in the client's prediction alike, and the module changes them by
+ * no means. A step that is no player's command (the game moves a bot or a monster) reads zeros.
+ *
  * This is version 1 of the interface until it ships in a release. Until then it is changed in place, and a module is
  * built again against the header of the engine it runs on; once released, a change is a new version, never an edit.
  */
@@ -71,6 +76,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
 #include <stdint.h>
 
+#define KPM_NUM_VALUES		16			// a player's movement values, which a step reads
 #define KPM_MAX_FILE		1048576		// a module's file, at most, in bytes
 #define KPM_MAX_PAGES		4			// its memory, at most, in WebAssembly pages of 64 KiB
 #define KPM_MAXTOUCH		32			// the entities one step can report touching (MAXTOUCH)
@@ -124,6 +130,7 @@ typedef struct
 	int32_t		snapinitial;		// 1: s was changed outside the movement
 	int32_t		snap_nearest;		// 1: round the final position to the nearest eighth instead of towards 0
 	int32_t		wide;				// 1: the level is wide: s.origin and s.velocity, in and out, take the 32-bit range
+	int32_t		values[KPM_NUM_VALUES];	// the player's movement values (any value); zeros for no player's command
 } kpm_in_t;
 
 // what a step writes
@@ -168,9 +175,9 @@ typedef struct
 
 _Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
 _Static_assert (sizeof (kpm_cmd_t) == 40, "kpm_cmd_t is 40 bytes");
-_Static_assert (sizeof (kpm_in_t) == 108, "kpm_in_t is 108 bytes");
+_Static_assert (sizeof (kpm_in_t) == 172, "kpm_in_t is 172 bytes");
 _Static_assert (sizeof (kpm_out_t) == 260, "kpm_out_t is 260 bytes");
 _Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
-_Static_assert (sizeof (kpm_io_t) == 368, "kpm_io_t is 368 bytes");
+_Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
 
 #endif

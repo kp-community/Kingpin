@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include "../qcommon/movelevel.h"
 
 // As in Quake II 3.19 sv_outputbuf is defined here; voice_test is read here (SV_StartSound).
 char sv_outputbuf[SV_OUTPUTBUF_LENGTH];
@@ -500,6 +501,8 @@ qboolean SV_SendClientDatagram (client_t *client)
 	// send over all the relevant entity_state_t
 	// and the player_state_t
 	SV_WriteFrameToClient (client, &msg);
+	if (NET_IsLocalAddress (client->netchan.remote_address))
+		Movelevel_ServerLocalValues (client->movevalues);	// for the local client's prediction of this frame
 
 	// copy the accumulated multicast datagram
 	// for this client out to the message
