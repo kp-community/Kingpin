@@ -360,7 +360,7 @@ static const char wl_fs[] =
 	"}\n";
 
 // raw style pages: create 0 = upload this surface's slots into the existing textures, 1 = copy them into the four
-// buffers of its page
+// buffers of its page; the slots up to the first unused style (255), as the other readers of the samples take them
 static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 {
 	int		smax = (s->extents[0] >> 4) + 1, tmax = (s->extents[1] >> 4) + 1, size = smax * tmax;
@@ -369,15 +369,12 @@ static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 
 	LM_PageSize (&pagew, &pageh);
 
-	for (k = 0; k < 4; k++)
+	for (k = 0; k < 4 && (s->samples ? s->styles[k] != 255 : k == 0); k++)
 	{
 		byte	*src = s->samples ? s->samples + k * size * 3 : NULL;
 		byte	*dst;
 		int		stride;
-		int		valid = s->samples ? (s->styles[k] != 255) : (k == 0);
 
-		if (!valid)
-			continue;
 		if (create)
 		{
 			dst = pages[k] + ((size_t)s->light_t * pagew + s->light_s) * 4;

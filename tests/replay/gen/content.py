@@ -109,16 +109,22 @@ def _textures(root: Path, ts: str, tint: RGB) -> None:
         write(root, f"env/{ts}{suf}.tga", sky)
 
 
-# the two-room maps by file name: the arguments of bsp.two_rooms (the texture set, and what differs from the default)
+# the two-room maps by file name: the arguments of bsp.two_rooms (the texture set, and what differs from the default);
+# DRY: no sky, water or window
+DRY = {"sky": False, "water": False, "window": False}
 ROOMS: dict[str, dict[str, Any]] = {
     "gen_rooms": {"texset": "gen"},
     "gen_rooms2": {"texset": "gen2", "light": (120, 140, 190), "styles_a": (0, 255, 255, 255)},
     "gen_glassdoor": {"texset": "gen", "glass_door": True},
-    "gen_dry": {"texset": "gen", "sky": False, "water": False, "window": False},
+    "gen_dry": {"texset": "gen", **DRY},
     "gen_panes": {"texset": "gen", "left": "panes"},
     "gen_fences": {"texset": "gen", "left": "fences"},
     "gen_unlit": {"texset": "gen", "lit": False},
     "gen_img": {"texset": "genimg"},
+    # room A's floor with the styles 0, none, 0, 0 and with 0, none, none, none: the same lighting (one style, as every
+    # reader takes the styles up to the first unused one), so the two maps draw the same
+    "gen_stylegap": {"texset": "gen", "styles_a": (0, 255, 0, 0), **DRY},
+    "gen_stylegap_one": {"texset": "gen", "styles_a": (0, 255, 255, 255), **DRY},
 }
 # the two-room maps in the QBSP map layout: each one's name, and the map of ROOMS whose QBSP twin it is
 QBSP_ROOMS: dict[str, str] = {"gen_rooms_q": "gen_rooms"}
