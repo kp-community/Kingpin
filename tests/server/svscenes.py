@@ -3001,6 +3001,33 @@ def kpnp_movecode() -> Scenario:
     return s
 
 
+@scenario
+def wide_movecode() -> Scenario:
+    """The server runs the test movement module (sv_movement) when the stub game declares its level wide: the
+    declaration is answered UNAVAILABLE and the console says why; the level is not wide, and its LEVEL names the module
+    (kp.movecode and its SHA-256), not wide movement. A KPNP client with movement modules on fetches the module and
+    enters."""
+    s = new(wide_movecode, 5000)
+    module = modfile.module_bytes()
+    sha = hashlib.sha256(module).hexdigest()
+    s.set("sv_kpnp", "1")
+    s.set("sv_movement", MOVE_PATH)
+    s.content = {MOVE_PATH: module}
+    s.sv(0, "wide", *WIDE_BOUNDS)
+    s.client(500, 4500, options=("kpnp", "movecode", "files", "fetch=kpmove/")).move(MOVE_MSEC)
+    s.expect_con("wide declare 2 2 4")
+    s.expect_con(
+        "The game asked for a wide level, and runs a movement module (sv_movement), which moves players in the classic"
+        " range: the level is not wide."
+    )
+    s.expect_no_con("uses wide movement")
+    s.expect_kpnp_order(1, "level serial=1", f"movement name=kp.movecode id={sha}", "entered serial=1")
+    s.expect_no_kpnp(1, "movement name=kp.pmove.wide")
+    s.expect_gaps(1)
+    s.expect(1, "spawned", 4000)
+    return s
+
+
 # ---- wide movement (game/kp_move_wide.h): a level the stub game declares wide, played over KPNP only ----
 
 WIDE_MAP = "gen_wide"  # the corridor along x, from -40,000 to 40,000 (tests/replay/gen/bsp.py)

@@ -577,6 +577,7 @@ void SV_MoveWideRegister (void);			// at start-up (SV_Init): offers the extensio
 void SV_MoveWideBegin (qboolean can_serve);
 void SV_MoveWideSpawned (void);				// SpawnEntities has returned
 qboolean SV_MoveWideLevel (void);			// the game library declared wide movement for this level
+qboolean SV_MoveWideRefused (void);		// it asked for a wide level this level, and DeclareLevel answered UNAVAILABLE
 // client's wide position and velocity, false when the game library has given none for the slot's connection this
 // level (the caller then widens the player state's own)
 qboolean SV_MoveWidePos (int client, pmwide_t *out);

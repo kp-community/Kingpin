@@ -43,8 +43,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_TIME     not while the server's call of the library's SpawnEntities runs
 //   BAD_VALUE    level NULL; or for an axis mins not below maxs, or either outside -268,435,455 to 268,435,455
 //   UNAVAILABLE  the server cannot serve a wide level now: a server built without KPNP, a dedicated server whose sv_kpnp
-//                is 0 (no one could join), and any level that is not a game (a cinematic, a demo, a picture). A listen
-//                server or single player always can: the server plays its own player over KPNP whatever sv_kpnp says
+//                is 0 (no one could join), a game whose server runs a movement module (which moves players in the
+//                classic range; the server prints a line), and any level that is not a game (a cinematic, a demo, a
+//                picture). Otherwise a listen server or single player always can: the server plays its own player over
+//                KPNP whatever sv_kpnp says
 //   OK           the level is wide; a second call during the same SpawnEntities replaces the first
 // The server checks the bounds' range, keeps them and prints them in one developer line; nothing else reads them, and
 // neither SetPos nor Pmove tests a position against them. Every level starts classic: a library declares again in each

@@ -350,14 +350,20 @@ static void SV_MulticastInit (void)
 SV_SpawnEntities
 
 The game library spawns the level's entities. Before it, wide movement starts the level (a wide level can be served
-only for a game, when KPNP can serve it); during it, the library may declare the level wide
+only for a game, when KPNP can serve it, and not while the game runs a movement module, which moves its players in the
+classic range); during it, the library may declare the level wide
 ==================
 */
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 {
-	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
+	qboolean	module = SV_MovementModule ();
+
+	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide () && !module);
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();
+	if (module && SV_MoveWideRefused ())
+		Com_Printf ("The game asked for a wide level, and runs a movement module (sv_movement), which moves players in "
+			"the classic range: the level is not wide.\n");
 }
 
 /*
