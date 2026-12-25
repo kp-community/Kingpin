@@ -434,7 +434,8 @@ qboolean LGrid_Sample (const lightgrid_t *grid, const vec3_t p, lgridlight_t *ou
 	if (total < 1e-6)
 		return false;
 	for (c = 0; c < light.count; c++)
-		VectorScale (light.rgb[c], (float)(1 / total), light.rgb[c]);
+		for (j = 0; j < 3; j++)
+			light.rgb[c][j] = (float)(light.rgb[c][j] / total);
 	*out = light;
 	return true;
 }
