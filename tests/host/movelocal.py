@@ -40,6 +40,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import clscenes
 import play
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
@@ -153,7 +154,8 @@ def run(a: argparse.Namespace) -> list[str]:
     if code:
         return [f"control: the play ended with {code} (see {out / 'control' / 'console.log'})"]
     held = play.Hashes(HERE / "hashes" / "scenes", generated=True)
-    result = play.check_hashes(SCENE, out / "control", scene, a.game, held, play_set=play.SCENE_SET)
+    play_set = play.scene_set(clscenes.SCENES[SCENE]())
+    result = play.check_hashes(SCENE, out / "control", scene, a.game, held, play_set=play_set)
     if not result.startswith("ok"):
         problems.append(f"control: {result}")
     if events(out / "control"):
