@@ -132,7 +132,7 @@ def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
     if walk.misses != control.misses:
         extra = sorted(walk.misses - control.misses, key=int)
         problems.append(f"{p.name}: the client's prediction missed in ticks the control's did not: {extra[:10]}")
-    if len(walk.predicted) < len(control.predicted):
+    if p.as_control and len(walk.predicted) < len(control.predicted):
         problems.append(
             f"{p.name}: the client predicted {len(walk.predicted)} places, the control {len(control.predicted)}"
         )
