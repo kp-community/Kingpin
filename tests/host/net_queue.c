@@ -188,7 +188,7 @@ qboolean NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_messag
 	*net_from = queue[i].from;
 	if (sock == NS_CLIENT)
 		Clrec_Received (queue[i].data, queue[i].len);
-	else if (net_from->type != NA_LOOPBACK)
+	else if (net_from->type != NA_LOOPBACK || Svclient_Find (*net_from))
 		Svrec_Received (Svclient_Find (*net_from), queue[i].data, queue[i].len);
 
 	queued--;
