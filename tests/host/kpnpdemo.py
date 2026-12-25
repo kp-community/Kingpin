@@ -43,7 +43,15 @@ import play
 import twinstats
 
 SKIP = 77  # CTest's skip code
-SCENES = ("kpnp_entities", "kpnp_effects", "kpnp_hud", "kpnp_level_change", "kpnp_crowd", "kpnp_wide_walk", "kpnp_wide_tent")
+SCENES = (
+    "kpnp_entities",
+    "kpnp_effects",
+    "kpnp_hud",
+    "kpnp_level_change",
+    "kpnp_crowd",
+    "kpnp_wide_walk",
+    "kpnp_wide_tent",
+)
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given
 RECORD_FROM = 30  # the frame `record` is asked at: the client is in the game
