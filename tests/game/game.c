@@ -1123,6 +1123,12 @@ static void Game_ClientCommand (edict_t *ent)
 			if (edicts[i].inuse)
 				gi.cprintf (ent, PRINT_HIGH, "%d %s\n", i, Name (&edicts[i]));
 	}
+	else if (!strcmp (cmd, "nudge"))
+	{	// the player 16 units up at once, a place no prediction foresees (tests/host/kpnpmove.py)
+		ent->client->ps.pmove.origin[2] += 16 * 8;
+		ent->s.origin[2] += 16;
+		gi.linkentity (ent);
+	}
 	else
 		gi.cprintf (ent, PRINT_HIGH, "Unknown command \"%s\"\n", cmd);
 }

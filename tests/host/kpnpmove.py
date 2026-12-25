@@ -28,7 +28,8 @@ The runs, in order (every one is run, and every failure reported):
   server     the server loads the module: its event with the module's SHA-256, and its console line
   fetch      a KPNP client offers the movement modules' extension (its kpnp.open names it), fetches the module into
              kpmove/<hex>.wasm in the game folder it writes to (the server's bytes, no partial file left), selects it
-             for prediction (its move.module event, with the module's SHA-256) and walks without a prediction miss
+             for prediction (its move.module event, with the module's SHA-256) and walks without a prediction miss;
+             the stub game's nudge (16 units up at once) then shows one, so misses are counted
   again      a second connection from the same folders holds the file (nothing fetched, the file unchanged) and
              selects it again
   off        a client with cl_movecode 0 does not offer the extension and fetches nothing; the server closes it at its
@@ -40,6 +41,12 @@ The runs, in order (every one is run, and every failure reported):
              never enters
   oversize   a file under the store path one byte longer than a module may be: the same, refused for its length
   p32        a protocol 32 client is refused with the same sentence as the off run's, never enters and stores nothing
+With --demo (host.kpnp_movecode_demo), instead:
+  record     a client with movement modules on fetches the module, selects it, records its walk (demos/kpnpmove.kpnp)
+  play       another client, in folders that do not hold the module, plays the recording to its end: a demo never
+             refuses for its movement (no close, no line that it cannot run the module) and fetches nothing. libkpnp
+             0.1.0's demo player ends play of a recording whose server activated an extension it does not implement
+             (kp-network-protocol issue #1): that end, after a record run that passed, and only that end, skips (77)
 Linux only (the stub game library and the generated content are); skipped (77) elsewhere, and when the engine has no
 KPNP. The logs of every program go to --out."""
 
@@ -48,6 +55,7 @@ import hashlib
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -64,12 +72,16 @@ MODULE_PATH = "movecode/move.wasm"  # the server's module in its game folder, an
 EVENT = "move.module"  # a side's record of the module it loaded or refused
 MISS = "prediction miss on "  # cl_showmiss's line
 WALK_MARK = "kpnpmove: the walk begins"  # echoed once the client has had time to enter the level
+NUDGE_MARK = "kpnpmove: the nudge"  # echoed after the walk, before the stub game moves the player unforeseen
 ENTER_WAIT = "w1000\n"  # the frames a client is given to connect, fetch and enter: about 17 seconds at cl_maxfps 60
 ENTERED = " entered the game"  # the stub game's print when a player begins
 NO_PREDICTION = "No movement prediction for this level: "
+DEMO = "kpnpmove"  # the recording's name: demos/kpnpmove.kpnp
+DEMO_EXT = "The demo uses an extension this client lacks."  # the line of the demo player's refusal of an extension
 REFUSED = "This level needs movement-module support: use a Community Kingpin client over KPNP with cl_movecode 1."
 CANNOT_RUN = "this client cannot run the level's movement module "  # the client's close, before the module's path
 WALK = "+forward\nw40\n-forward\nw30\n+back\nw40\n-back\nw30\n" * 4  # four flights there and back, about 9 seconds
+NUDGE = f"echo {NUDGE_MARK}\ncmd nudge\nw60\n"  # the stub game's nudge: 16 units up, under the client's teleport bound
 
 
 @dataclass
@@ -107,21 +119,27 @@ class Run:
 
 def script(*, walk: bool) -> str:
     """a client's script: it connects, gives itself time to enter the level, shows its prediction misses from then on,
-    walks (walk) and quits"""
+    walks and is nudged (walk) and quits"""
     enter = f"connect 127.0.0.1:{PORT}\n{ENTER_WAIT}echo {WALK_MARK}\nset cl_showmiss 1\n"
-    return enter + (WALK if walk else "") + "disconnect\nw20\nquit\n"
+    return enter + (WALK + NUDGE if walk else "") + "disconnect\nw20\nquit\n"
+
+
+def mark_line(lines: list[str], mark: str) -> int | None:
+    """the line of the log where a mark was echoed (the echo, not the command)"""
+    return next((i for i, x in enumerate(lines) if mark in x and "echo" not in x), None)
 
 
 def walk_start(lines: list[str]) -> int | None:
-    """the line of the log where the walk began (the echoed mark, not the command)"""
-    return next((i for i, x in enumerate(lines) if WALK_MARK in x and "echo" not in x), None)
+    return mark_line(lines, WALK_MARK)
 
 
-def misses(c: Engine) -> list[str]:
-    """the prediction misses the client showed after its walk began"""
+def misses(c: Engine) -> tuple[list[str], list[str]]:
+    """the prediction misses the client showed during its walk, and after its nudge"""
     lines = c.log().splitlines()
-    start = walk_start(lines)
-    return [x for x in lines[start:] if MISS in x] if start is not None else []
+    start, nudge = walk_start(lines), mark_line(lines, NUDGE_MARK)
+    if start is None or nudge is None:
+        return [], []
+    return [x for x in lines[start:nudge] if MISS in x], [x for x in lines[nudge:] if MISS in x]
 
 
 def module_events(e: Engine, side: str) -> list[dict[str, str]]:
@@ -211,8 +229,9 @@ def run_fetch(r: Run, sha: str) -> Path:
     r.check(run, ok, f"the module is not in {stored} as the server has it")
     r.check(run, not partial(stored).exists(), "the module's partial file is still there")
     selected(r, run, c, sha)
-    missed = misses(c)
+    missed, nudged = misses(c)
     r.check(run, not missed, f"the client predicting with the module missed {len(missed)} times: {missed[:3]}")
+    r.check(run, bool(nudged), "the client showed no prediction miss after the nudge: its misses are not counted")
     return root
 
 
@@ -282,6 +301,56 @@ def run_p32(r: Run) -> None:
     r.check(run, not r.store(root).exists(), "the protocol 32 client stored the module")
 
 
+def run_record(r: Run, sha: str) -> bytes | None:
+    """a client with movement modules on fetches and selects the module and records its walk; the recording's bytes"""
+    run = "record"
+    root = r.base / "client-record"
+    script = (
+        f"connect 127.0.0.1:{PORT}\n{ENTER_WAIT}echo {WALK_MARK}\nrecord {DEMO}\n{WALK}stop\nw20\n"
+        "disconnect\nw20\nquit\n"
+    )
+    c = r.start(run, root, (*KPNP, "s_initsound 0"), script)
+    r.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+    r.stop(c)
+    lines = c.log().splitlines()
+    entered = next((i for i, x in enumerate(lines) if ENTERED in x), None)
+    mark = walk_start(lines)
+    r.check(run, entered is not None and mark is not None and entered < mark, "the client was not in the game")
+    selected(r, run, c, sha)
+    recording = writes(root) / "main" / "demos" / f"{DEMO}.kpnp"
+    ok = r.check(run, recording.is_file() and recording.stat().st_size > 0, f"no recording in {recording}")
+    return recording.read_bytes() if ok else None
+
+
+def run_play(r: Run, data: bytes) -> bool:
+    """the recording played in folders that do not hold the module, to its end; false when libkpnp's demo player ended
+    play for the recording's extension (kp-network-protocol issue #1)"""
+    run = "play"
+    root = r.base / "client-play"
+    demos = writes(root) / "main" / "demos"
+    demos.mkdir(parents=True)
+    (demos / f"{DEMO}.kpnp").write_bytes(data)
+    script = f"demomap {DEMO}.kpnp\nw20\nset nextserver quit\nw1000\nw1000\nquit\n"
+    c = r.start(run, root, (*KPNP, "s_initsound 0"), script)
+    r.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+    r.stop(c)
+    ends = [fields(x) for x in c.events("demo.play")]
+    if [x.get("cause") for x in ends] == ["extension"] and DEMO_EXT in c.log():
+        return False
+    r.check(run, [x.get("cause") for x in ends] == ["end"], f"the demo's play did not reach its end: {ends}")
+    r.check(run, CANNOT_RUN not in c.log(), f"the client's console has a line {CANNOT_RUN!r}")
+    r.check(run, not c.events("kpnp.closed"), f"a connection was closed: {c.events('kpnp.closed')}")
+    stores = [p for folder in (root, writes(root)) for p in (folder / "main" / "kpmove").glob("*")]
+    r.check(run, not stores, f"the demo's play stored {stores}")
+    return True
+
+
+def run_demo(r: Run, _server: Engine, sha: str) -> bool:
+    """the record and play runs; false when the play was ended by issue #1"""
+    data = run_record(r, sha)
+    return True if data is None or r.fails else run_play(r, data)
+
+
 def start_server(r: Run) -> Engine:
     root = r.base / "server"
     (root / "main" / MODULE_PATH).parent.mkdir(parents=True)
@@ -299,29 +368,34 @@ def start_server(r: Run) -> Engine:
     return r.start("server", root, settings, f"map {MAP}\n")
 
 
-def run_all(r: Run) -> bool:
-    """every run; false when the engine has no KPNP"""
+def run_all(r: Run, server: Engine, sha: str) -> bool:
+    """every run but the demo's"""
+    run_server(r, server, sha)
+    root = run_fetch(r, sha)
+    run_again(r, root, sha)
+    run_off(r)
+    run_installed(r, sha)
+    other = bytes(b ^ 0x5A for b in r.module)
+    run_held_file(r, "other", other, "its SHA-256 is not the one the level names", {"bytes": str(len(other))})
+    oversize = r.module + bytes(modfile.max_file() + 1 - len(r.module))
+    too_long = "it is not in the game folder, cannot be read or is over "
+    run_held_file(r, "oversize", oversize, too_long, {"bytes": "-1", "sha256": "none"})  # never read
+    run_p32(r)
+    return True
+
+
+def served(r: Run, runs: Callable[[Run, Engine, str], bool]) -> bool | None:
+    """runs, while the server runs its level; None when the engine has no KPNP"""
     sha = hashlib.sha256(r.module).hexdigest()
     server = start_server(r)
     try:
         level = server.wait_event("kpnp.manifest", LEVEL_WAIT)
         if not level and " ev=map.load " in server.log() and " ev=kpnp." not in server.log():
-            return False
+            return None
         r.check("server", level, "the server logged no kpnp.manifest")
-        run_server(r, server, sha)
-        root = run_fetch(r, sha)
-        run_again(r, root, sha)
-        run_off(r)
-        run_installed(r, sha)
-        other = bytes(b ^ 0x5A for b in r.module)
-        run_held_file(r, "other", other, "its SHA-256 is not the one the level names", {"bytes": str(len(other))})
-        oversize = r.module + bytes(modfile.max_file() + 1 - len(r.module))
-        too_long = "it is not in the game folder, cannot be read or is over "
-        run_held_file(r, "oversize", oversize, too_long, {"bytes": "-1", "sha256": "none"})  # never read
-        run_p32(r)
+        return runs(r, server, sha)
     finally:
         r.stop(server)
-    return True
 
 
 def main() -> int:
@@ -331,6 +405,7 @@ def main() -> int:
     p.add_argument("--game-library", required=True, help="the stub game library")
     p.add_argument("--game", required=True, help="the generated content (every program's base folder)")
     p.add_argument("--out", required=True, help="the programs' logs")
+    p.add_argument("--demo", action="store_true", help="the record and play runs instead of the others")
     a = p.parse_args()
     if not LINUX:
         print("kpnpmove: needs Linux (the stub game library and the generated content): skipped")
@@ -342,15 +417,22 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="kpnpmove-", ignore_cleanup_errors=True) as t:
         r = Run(a, Path(t), modfile.variant())
         try:
-            kpnp = run_all(r)
+            kpnp = served(r, run_demo if a.demo else run_all)
         finally:
             r.stop(*list(r.engines))
-    if not kpnp:
+    if kpnp is None:
         print("kpnpmove: the engine has no KPNP: skipped")
         return SKIP
     if r.fails:
         print(f"kpnpmove: {len(r.fails)} checks failed (the programs' logs are in {out})")
         return 1
+    if kpnp is False:
+        print(
+            "kpnpmove: skipped: the recording passed its checks, and libkpnp's demo player ended its play because the"
+            " recording's server activated an extension the library does not implement (kp-network-protocol issue #1;"
+            " the library this engine was built with lacks the fix)"
+        )
+        return SKIP
     print("kpnpmove: ok")
     return 0
 

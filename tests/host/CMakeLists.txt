@@ -173,7 +173,15 @@ if(KP_KPNP_DIR)
 			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --game "${_work}/game"
 			--out "${_work}/out/kpnpmove")
 	set_tests_properties(host.kpnp_movecode PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 900
-		SKIP_RETURN_CODE 77)
+		SKIP_RETURN_CODE 77 RESOURCE_LOCK kpnpmove_port)
+	# a recording of a client with the module, played where the module is not: a demo never refuses for its movement.
+	# Skipped while libkpnp's demo player refuses a recording with the extension (kp-network-protocol issue #1)
+	add_test(NAME host.kpnp_movecode_demo
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpmove.py" --demo --kingpin $<TARGET_FILE:kingpin>
+			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --game "${_work}/game"
+			--out "${_work}/out/kpnpmove_demo")
+	set_tests_properties(host.kpnp_movecode_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated"
+		TIMEOUT 600 SKIP_RETURN_CODE 77 RESOURCE_LOCK kpnpmove_port)
 	# the engine and a built kpnp-peer (libkpnp's tests) talking to each other; skipped unless one is named
 	set(KP_KPNP_PEER "" CACHE FILEPATH "a built kpnp-peer (libkpnp's tests) for the interoperability test")
 	if(KP_KPNP_PEER)
