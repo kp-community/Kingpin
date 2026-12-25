@@ -267,11 +267,11 @@ static void Wide_Think (edict_t *ent, usercmd_t *ucmd)
 {
 	gclient_t				*client = ent->client;
 	kp_pmove_wide_t			pm;
-	kp_move_wide_world_t	world = { ent, Wide_Trace, Wide_Contents };
+	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
 	int						i, status;
 
 	Wide_Input (ent, ucmd, &pm);
-	status = wide->Pmove (Wide_Slot (ent), &pm, &world);
+	status = wide->Pmove (Wide_Slot (ent), &pm, &move_world);
 	if (cmdlog)
 		Game_LogCommand (ent, ucmd);
 	if (status != KP_MOVE_WIDE_OK)
@@ -365,39 +365,39 @@ static void Probe_SetPos (edict_t *ent, int slot)
 // the checks of a wide level's Pmove
 static void Probe_Pmove (edict_t *ent, int slot)
 {
-	kp_move_wide_world_t	world = { ent, Wide_Trace, Wide_Contents }, bad;
+	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents }, bad;
 	kp_pmove_wide_t			pm;
 	int						status;
 
 	Wide_Input (ent, NULL, &pm);
-	Probe_Line ("pmove_null_pm", wide->Pmove (-1, NULL, &world), KP_MOVE_WIDE_BAD_VALUE);
+	Probe_Line ("pmove_null_pm", wide->Pmove (-1, NULL, &move_world), KP_MOVE_WIDE_BAD_VALUE);
 	Probe_Line ("pmove_null_world", wide->Pmove (-1, &pm, NULL), KP_MOVE_WIDE_BAD_VALUE);
-	bad = world;
+	bad = move_world;
 	bad.Trace = NULL;
 	Probe_Line ("pmove_null_trace", wide->Pmove (-1, &pm, &bad), KP_MOVE_WIDE_BAD_VALUE);
-	bad = world;
+	bad = move_world;
 	bad.PointContents = NULL;
 	Probe_Line ("pmove_null_contents", wide->Pmove (-1, &pm, &bad), KP_MOVE_WIDE_BAD_VALUE);
 	pm.s.pm_type = PM_FREEZE + 1;
-	Probe_Line ("pmove_pm_type", wide->Pmove (-1, &pm, &world), KP_MOVE_WIDE_BAD_VALUE);
+	Probe_Line ("pmove_pm_type", wide->Pmove (-1, &pm, &move_world), KP_MOVE_WIDE_BAD_VALUE);
 	Wide_Input (ent, NULL, &pm);
 	pm.s.pm_type = PM_NORMAL;		// a move that traces, whatever the player's own type
-	bad = world;
+	bad = move_world;
 	bad.Trace = Probe_FarTrace;
 	Probe_Line ("pmove_entity", wide->Pmove (-1, &pm, &bad), KP_MOVE_WIDE_BAD_VALUE);
 	Wide_Input (ent, NULL, &pm);
 	pm.s.pm_type = PM_NORMAL;
 	probe_inner_pm = pm;
-	probe_world = world;
+	probe_world = move_world;
 	probe_inner = -1;
 	bad.Trace = Probe_InsideTrace;
 	status = wide->Pmove (-1, &pm, &bad);
 	Probe_Line ("pmove_inside", probe_inner, KP_MOVE_WIDE_BAD_TIME);
 	Probe_Line ("pmove_outside", status, KP_MOVE_WIDE_OK);
 	Wide_Input (ent, NULL, &pm);
-	Probe_Line ("pmove_minus1", wide->Pmove (-1, &pm, &world), KP_MOVE_WIDE_OK);
+	Probe_Line ("pmove_minus1", wide->Pmove (-1, &pm, &move_world), KP_MOVE_WIDE_OK);
 	Wide_Input (ent, NULL, &pm);
-	status = wide->Pmove (slot, &pm, &world);
+	status = wide->Pmove (slot, &pm, &move_world);
 	Probe_Line ("pmove_slot", status, KP_MOVE_WIDE_OK);
 	if (status == KP_MOVE_WIDE_OK)
 		wide_state[slot] = pm.s;	// the slot's position is the move's
@@ -406,7 +406,7 @@ static void Probe_Pmove (edict_t *ent, int slot)
 // the probe checklist of the extension's write-up, from a server frame, for the scene's player ent
 static void Wide_Probe (edict_t *ent)
 {
-	kp_move_wide_world_t	world = { ent, Wide_Trace, Wide_Contents };
+	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
 	kp_pmove_wide_t			pm;
 	int						slot = Wide_Slot (ent);
 
@@ -420,7 +420,7 @@ static void Wide_Probe (edict_t *ent)
 	{
 		Wide_Input (ent, NULL, &pm);
 		Probe_Line ("setpos_classic", wide->SetPos (slot, &wide_state[slot].pos), KP_MOVE_WIDE_NOT_WIDE);
-		Probe_Line ("pmove_classic", wide->Pmove (slot, &pm, &world), KP_MOVE_WIDE_NOT_WIDE);
+		Probe_Line ("pmove_classic", wide->Pmove (slot, &pm, &move_world), KP_MOVE_WIDE_NOT_WIDE);
 		return;
 	}
 	Probe_SetPos (ent, slot);

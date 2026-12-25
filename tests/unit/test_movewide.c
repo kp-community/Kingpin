@@ -54,7 +54,7 @@ static void KP_EXT_CALL world_trace (void *user, const float start[3], const flo
 	const float end[3], kp_move_wide_trace_t *out);
 static int32_t KP_EXT_CALL world_contents (void *user, const float point[3]);
 
-static const kp_move_wide_world_t	world = { &world_user, world_trace, world_contents };
+static const kp_move_wide_world_t	move_world = { &world_user, world_trace, world_contents };
 
 static void KP_EXT_CALL world_trace (void *user, const float start[3], const float mins[3], const float maxs[3],
 	const float end[3], kp_move_wide_trace_t *out)
@@ -73,7 +73,7 @@ static void KP_EXT_CALL world_trace (void *user, const float start[3], const flo
 	if (trace_mode == TRACE_REENTER)
 	{
 		memset (&inner, 0, sizeof(inner));
-		reenter_status = table->Pmove (-1, &inner, &world);
+		reenter_status = table->Pmove (-1, &inner, &move_world);
 	}
 
 	memset (out, 0, sizeof(*out));
@@ -271,26 +271,26 @@ static void test_pmove_refused (void)
 
 	setup (true, false);
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_NOT_WIDE);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_NOT_WIDE);
 	TEST_CHECK (table->Pmove (0, NULL, NULL) == KP_MOVE_WIDE_NOT_WIDE);
 
 	setup (true, true);
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (-2, &pm, &world) == KP_MOVE_WIDE_BAD_CLIENT);
-	TEST_CHECK (table->Pmove (TEST_SLOTS, &pm, &world) == KP_MOVE_WIDE_BAD_CLIENT);
-	TEST_CHECK (table->Pmove (3, NULL, &world) == KP_MOVE_WIDE_BAD_CLIENT);
-	TEST_CHECK (table->Pmove (0, NULL, &world) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (table->Pmove (-2, &pm, &move_world) == KP_MOVE_WIDE_BAD_CLIENT);
+	TEST_CHECK (table->Pmove (TEST_SLOTS, &pm, &move_world) == KP_MOVE_WIDE_BAD_CLIENT);
+	TEST_CHECK (table->Pmove (3, NULL, &move_world) == KP_MOVE_WIDE_BAD_CLIENT);
+	TEST_CHECK (table->Pmove (0, NULL, &move_world) == KP_MOVE_WIDE_BAD_VALUE);
 	TEST_CHECK (table->Pmove (0, &pm, NULL) == KP_MOVE_WIDE_BAD_VALUE);
-	partial = world;
+	partial = move_world;
 	partial.Trace = NULL;
 	TEST_CHECK (table->Pmove (0, &pm, &partial) == KP_MOVE_WIDE_BAD_VALUE);
-	partial = world;
+	partial = move_world;
 	partial.PointContents = NULL;
 	TEST_CHECK (table->Pmove (-1, &pm, &partial) == KP_MOVE_WIDE_BAD_VALUE);
 	pm.s.pm_type = PM_FREEZE + 1;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_BAD_VALUE);
 	pm.s.pm_type = -1;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_BAD_VALUE);
 	TEST_CHECK (trace_calls == 0);
 	TEST_CHECK (!SV_MoveWidePos (0, &w));
 }
@@ -306,7 +306,7 @@ static void test_pmove_slot (void)
 	setup (true, true);
 	floor_entity = 3;
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (trace_calls > 0 && trace_user == &world_user);
 	TEST_CHECK (pm.s.pos.origin[0] == 512 && pm.s.pos.origin[1] == 1024 && pm.s.pos.origin[2] == 192);
 	TEST_CHECK (pm.s.pm_type == PM_NORMAL && (pm.s.pm_flags & PMF_ON_GROUND));
@@ -324,7 +324,7 @@ static void test_pmove_slot (void)
 	// in the air: no ground entity
 	stand (&pm, 64);
 	pm.s.pos.origin[2] = 100 * 8;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.groundentity == KP_MOVE_WIDE_NO_ENTITY && !(pm.s.pm_flags & PMF_ON_GROUND));
 	TEST_CHECK (pm.s.pos.velocity[2] < 0);
 }
@@ -338,7 +338,7 @@ static void test_pmove_noslot (void)
 
 	setup (true, true);
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (-1, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (-1, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.groundentity == 0);
 	for (i = 0; i < TEST_SLOTS; i++)
 		TEST_CHECK (!SV_MoveWidePos (i, &w));
@@ -358,17 +358,17 @@ static void test_pmove_bad_entity (void)
 	{
 		floor_entity = bad[i];
 		stand (&pm, 64);
-		TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_BAD_VALUE);
+		TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_BAD_VALUE);
 		TEST_CHECK (pm.groundentity == KP_MOVE_WIDE_NO_ENTITY && pm.viewheight > 0);
 		TEST_CHECK (!SV_MoveWidePos (0, &w));
 	}
 	TEST_CHECK (table->SetPos (0, &pos) == KP_MOVE_WIDE_OK);		// a kept position stays as it was
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_BAD_VALUE);
 	TEST_CHECK (SV_MoveWidePos (0, &w) && w.origin[0] == 4096);
 	floor_entity = TEST_EDICTS - 1;
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.groundentity == TEST_EDICTS - 1);
 	TEST_CHECK (SV_MoveWidePos (0, &w));
 }
@@ -382,7 +382,7 @@ static void test_pmove_reentrant (void)
 	trace_mode = TRACE_REENTER;
 	reenter_status = -1;
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (reenter_status == KP_MOVE_WIDE_BAD_TIME);
 }
 
@@ -396,20 +396,20 @@ static void test_pmove_long_jump (void)
 	trace_mode = TRACE_JUMP;
 	stand (&pm, 64);
 	if (!setjmp (trace_jump))
-		table->Pmove (0, &pm, &world);
+		table->Pmove (0, &pm, &move_world);
 	trace_mode = TRACE_FLOOR;
-	TEST_CHECK (table->Pmove (-1, &pm, &world) == KP_MOVE_WIDE_BAD_TIME);	// as the jump left it
+	TEST_CHECK (table->Pmove (-1, &pm, &move_world) == KP_MOVE_WIDE_BAD_TIME);	// as the jump left it
 
 	SV_MoveWideBegin (true);
 	TEST_CHECK (!pm_snap_nearest);
 	SV_MoveWideSpawned ();
 	TEST_CHECK (declare (true, &corridor) == KP_MOVE_WIDE_OK);
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (-1, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (-1, &pm, &move_world) == KP_MOVE_WIDE_OK);
 
 	setup (true, true);						// a game loaded after a shutdown
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (-1, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (-1, &pm, &move_world) == KP_MOVE_WIDE_OK);
 }
 
 // rounding to the nearest eighth is the named client's own, off for -1, for the call only
@@ -420,16 +420,16 @@ static void test_pmove_snap (void)
 	setup (true, true);
 	test_clients[0].snapfix = true;
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK && trace_snap);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK && trace_snap);
 	TEST_CHECK (!pm_snap_nearest);
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (1, &pm, &world) == KP_MOVE_WIDE_OK && !trace_snap);
+	TEST_CHECK (table->Pmove (1, &pm, &move_world) == KP_MOVE_WIDE_OK && !trace_snap);
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (-1, &pm, &world) == KP_MOVE_WIDE_OK && !trace_snap);
+	TEST_CHECK (table->Pmove (-1, &pm, &move_world) == KP_MOVE_WIDE_OK && !trace_snap);
 
 	pm_snap_nearest = true;					// within the ClientThink of a client that rounds
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (1, &pm, &world) == KP_MOVE_WIDE_OK && !trace_snap);
+	TEST_CHECK (table->Pmove (1, &pm, &move_world) == KP_MOVE_WIDE_OK && !trace_snap);
 	TEST_CHECK (pm_snap_nearest);
 	pm_snap_nearest = false;
 }
@@ -444,29 +444,29 @@ static void test_pmove_world (void)
 	setup (true, true);
 	water_below = 100;
 	stand (&pm, 64);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.waterlevel > 0 && (pm.watertype & CONTENTS_WATER) && contents_user == &world_user);
 
 	water_below = -1e9f;
 	stand (&pm, 64);
 	pm.s.pos.velocity[0] = 800;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK && pm.s.pos.velocity[0] < 800);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK && pm.s.pos.velocity[0] < 800);
 	floor_flags = SURF_SLICK | SURF_WOOD;
 	stand (&pm, 64);
 	pm.s.pos.velocity[0] = 800;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK && pm.s.pos.velocity[0] == 800);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK && pm.s.pos.velocity[0] == 800);
 	TEST_CHECK (pm.footsteptype == 7);
 
 	trace_mode = TRACE_SOLID;
 	stand (&pm, 64);
 	pm.cmd.forwardmove = 400;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.s.pos.origin[0] == 512 && pm.s.pos.origin[1] == 1024 && pm.s.pos.origin[2] == 192);
 
 	trace_mode = TRACE_SILENT;
 	stand (&pm, 64);
 	pm.s.pos.origin[2] = 100 * 8;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.groundentity == KP_MOVE_WIDE_NO_ENTITY && pm.s.pos.origin[2] < 800 && pm.s.pos.velocity[2] < 0);
 }
 
@@ -483,7 +483,7 @@ static void test_pmove_command (void)
 	pm.cmd.forwardmove = 400;
 	pm.cmd.angles[YAW] = (int16_t)ANGLE2SHORT (90.0f);
 	for (i = 0; i < 4; i++)
-		TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+		TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.s.pos.origin[0] == 512 && pm.s.pos.origin[1] > 1024);
 	TEST_CHECK (fabsf (pm.viewangles[YAW] - 90) < 0.01f);
 
@@ -491,7 +491,7 @@ static void test_pmove_command (void)
 	pm.cmd.forwardmove = 400;
 	pm.s.pm_flags = PMF_TIME_TELEPORT;
 	pm.s.pm_time = 50;
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.s.pos.origin[0] == 512 && pm.s.pos.origin[1] == 1024 && pm.s.pm_time < 50);
 }
 
@@ -503,7 +503,7 @@ static void test_pmove_far (void)
 
 	setup (true, true);
 	stand (&pm, 20000);
-	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (pm.s.pos.origin[0] == 160000 && pm.s.pos.origin[2] == 192);
 	TEST_MSG ("origin %d %d %d", (int)pm.s.pos.origin[0], (int)pm.s.pos.origin[1], (int)pm.s.pos.origin[2]);
 	TEST_CHECK (SV_MoveWidePos (0, &w) && w.origin[0] == 160000);

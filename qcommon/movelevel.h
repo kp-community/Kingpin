@@ -16,10 +16,11 @@ See the GNU General Public License for more details.
  * movelevel.h: which player movement each side runs, Pmove or a movement module (movecode.h).
  *
  * The server loads its module (sv_movement) once per game, with the game library, and lets it go with the game library;
- * while one is loaded the game library's gi.Pmove runs it. The client predicts with PM_Step, with a module it selected
- * for the level, with the server's own module when it is connected to the local server, or not at all. A step a module
- * fails holds the player in place, on both sides alike: Pmove's answer with no time passed (the box, view height, ground
- * and water where the player stands, the view angles from the command), the state and the command kept.
+ * while one is loaded the game library's gi.Pmove runs it, and so does the wide Pmove on a wide level. The client
+ * predicts with PM_Step, with a module it selected for the level, with the server's own module when it is connected to
+ * the local server, or not at all. A step a module fails holds the player in place, on both sides alike: Pmove's answer
+ * with no time passed (the box, view height, ground and water where the player stands, the view angles from the
+ * command), the state and the command kept.
  *
  * qcommon.h comes first: this header needs its types.
  */
@@ -30,6 +31,8 @@ See the GNU General Public License for more details.
 #define MOVELEVEL_MODULE	"kp.movecode"	// a movement module, named by its SHA-256
 #define MOVELEVEL_PMOVE_WIDE	"kp.pmove.wide"	// the engine's own on 32-bit positions (game/kp_move_wide.h), named by
 										// KP_DRAFT_MOVE_WIDE_1; never selected here: the client predicts it as kp.pmove
+#define MOVELEVEL_MODULE_WIDE	"kp.movecode.wide"	// a movement module on 32-bit positions, named by its SHA-256; never
+										// selected here: the client predicts it as kp.movecode
 
 typedef void (*pmovefn_t) (pmove_t *pm);
 
@@ -42,6 +45,10 @@ void		Movelevel_ServerStop (void);
 
 // the game library's Pmove while the server's module is loaded
 void		Movelevel_Server (pmove_t *pm);
+
+// the server: one step of the movement it runs, the module while one is loaded, else PM_Step; for the wide Pmove
+// (game/kp_move_wide.h), whose step names its rounding and moves its 32-bit position (step->wide)
+void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step);
 
 // the movement the server runs, MOVELEVEL_PMOVE or MOVELEVEL_MODULE; for a module, *id and *idlen are its SHA-256 (else
 // NULL and 0)

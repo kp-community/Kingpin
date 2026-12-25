@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 // error routine: every failure is a status (KP-RFC 0002, Section 6).
 
 #include "server.h"
+#include "../qcommon/movelevel.h"
 #include "../game/kp_move_wide.h"
 
 // a client slot's wide position
@@ -38,7 +39,6 @@ static struct
 	qboolean				can_serve;	// SV_MoveWideBegin's answer: a wide level can be served now
 	qboolean				spawning;	// the library's SpawnEntities runs
 	qboolean				wide;		// the library declared the level wide
-	qboolean				refused;	// the library asked for a wide level this level, and was answered UNAVAILABLE
 	kp_move_wide_level_t	bounds;		// the declaration's bounds, which only its line reads
 	mw_slot_t				*slots;		// maxclients of them, for the game that runs; NULL until its first level
 	int						numslots;
@@ -71,10 +71,7 @@ static int32_t KP_EXT_CALL MW_DeclareLevel (const kp_move_wide_level_t *level)
 			|| level->maxs[i] > KP_MOVE_WIDE_BOUND)
 			return KP_MOVE_WIDE_BAD_VALUE;
 	if (!mw.can_serve)
-	{
-		mw.refused = true;
 		return KP_MOVE_WIDE_UNAVAILABLE;
-	}
 
 	mw.wide = true;
 	mw.bounds = *level;
@@ -197,7 +194,7 @@ static int MW_PointContents (vec3_t point)
 }
 
 // the statuses Pmove tests before it moves, in their order; OK to move
-static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const kp_move_wide_world_t *world)
+static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
 {
 	if (!mw.wide)
 		return KP_MOVE_WIDE_NOT_WIDE;
@@ -205,7 +202,7 @@ static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const 
 		return KP_MOVE_WIDE_BAD_TIME;
 	if (client != -1 && !MW_Slot (client))
 		return KP_MOVE_WIDE_BAD_CLIENT;
-	if (!pm || !world || !world->Trace || !world->PointContents || pm->s.pm_type < PM_NORMAL
+	if (!pm || !move_world || !move_world->Trace || !move_world->PointContents || pm->s.pm_type < PM_NORMAL
 		|| pm->s.pm_type > PM_FREEZE)
 		return KP_MOVE_WIDE_BAD_VALUE;
 	return KP_MOVE_WIDE_OK;
@@ -268,28 +265,31 @@ static void MW_MoveOut (const pmove_t *p, const pmwide_t *w, kp_pmove_wide_t *ou
 ===============
 MW_Pmove
 
-The engine's move in 32 bits through the library's world. Rounding to the nearest eighth is the named client's own
-("snp"), off for -1, for this call only
+The server's move in 32 bits through the library's world: the engine's, or the server's movement module while one is
+loaded (movelevel.h). Rounding to the nearest eighth is the named client's own ("snp"), off for -1, for this call only
 ===============
 */
-static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *world)
+static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
 {
 	pmove_t		p;
 	pmwide_t	w;
+	pmstep_t	step;
 	qboolean	snap;
 	int32_t		status;
 
-	status = MW_PmoveStatus (client, pm, world);
+	status = MW_PmoveStatus (client, pm, move_world);
 	if (status != KP_MOVE_WIDE_OK)
 		return status;
 
 	MW_MoveIn (pm, &p, &w);
+	memset (&step, 0, sizeof(step));
+	step.snap_nearest = client >= 0 && svs.clients[client].snapfix;
+	step.wide = &w;
 	snap = pm_snap_nearest;
-	pm_snap_nearest = client >= 0 && svs.clients[client].snapfix;
 	mw.inside = true;
-	mw.world = world;
+	mw.world = move_world;
 	mw.bad_entity = false;
-	PM_MoveState (&p, &w, false);
+	Movelevel_ServerStep (&p, &step);
 	mw.inside = false;
 	mw.world = NULL;
 	pm_snap_nearest = snap;
@@ -334,7 +334,6 @@ void SV_MoveWideBegin (qboolean can_serve)
 	mw.can_serve = can_serve;
 	mw.spawning = true;
 	mw.wide = false;
-	mw.refused = false;
 	memset (&mw.bounds, 0, sizeof(mw.bounds));
 	mw.inside = false;
 	mw.world = NULL;
@@ -360,16 +359,6 @@ SV_MoveWideLevel
 qboolean SV_MoveWideLevel (void)
 {
 	return mw.wide;
-}
-
-/*
-===============
-SV_MoveWideRefused
-===============
-*/
-qboolean SV_MoveWideRefused (void)
-{
-	return mw.refused;
 }
 
 /*

@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
  *  - A prediction_t holds values only, no pointers. Only cl_predcore.c writes it (and the first valid frame's placement in
  *    cl_ents.c, which puts the view where the server put the player).
  *  - The core touches no global: it moves the player with the step function predin_t names (PM_Step, or a movement
- *    module's), or on a wide level with PM_StepWide, each of which takes the server's rounding and gives the vehicle
+ *    module's), which takes the server's rounding (and on a wide level the 32-bit position) and gives the vehicle
  *    angles as values.
  *
  * q_shared.h (or qcommon.h) comes first: this header needs its types.
@@ -42,7 +42,7 @@ typedef struct
 	// from the last snapshot
 	pmove_state_t	base;			// the server's player movement state
 	pmwide_t		basew;			// its position and velocity in 32 bits, which prediction reads instead of base's
-	qboolean		wide;			// the level's movement is the wide move (CL_MOVE_WIDE): values held in 32 bits, not 16
+	qboolean		wide;			// the level is wide (CL_MOVE_WIDE): the step moves values held in 32 bits, not 16
 
 	// from the channel
 	int				ack;			// last command the server has run
@@ -61,7 +61,7 @@ typedef struct
 	float			move_frac;		// the part of this frame's time the commands do not cover, in milliseconds
 	qboolean		async;			// several frames are drawn per command
 
-	// the movement: one step of it, as the server runs it (with wide, PM_StepWide runs in its place); NULL: do not predict
+	// the movement: one step of it, as the server runs it; NULL: do not predict
 	pmstepfn_t		move;
 
 	// the world, as pmove_t takes it
@@ -84,8 +84,8 @@ typedef struct
 	int			pending_step_seq;	// the same for the pending command
 } prediction_t;
 
-// runs the unacknowledged commands (and the pending one) from in->base, the position and velocity from in->basew (the
-// wide move with in->wide); updates p. Returns false when more than CMD_BACKUP commands are outstanding: p is left as
+// runs the unacknowledged commands (and the pending one) from in->base, the position and velocity from in->basew (held in
+// 32 bits with in->wide); updates p. Returns false when more than CMD_BACKUP commands are outstanding: p is left as
 // it was
 qboolean CL_Predict (const predin_t *in, prediction_t *p);
 

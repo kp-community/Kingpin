@@ -1100,21 +1100,24 @@ static void SVK_Manifest (void)
 	SVK_CodeEntry ();
 }
 
-// the movement the level names (7.1): on a wide level kp.pmove.wide with the extension's name as its identity; else the
-// engine's own, or the server's module by its SHA-256
+// the movement the level names (7.1): the engine's own, or the server's module by its SHA-256. On a wide level the
+// engine's own is kp.pmove.wide with the extension's name as its identity, and the module is kp.movecode.wide
 static void SVK_Movement (kpnp_level_desc *level)
 {
 	const byte	*id;
 	int			idlen;
 
-	if (SV_LevelWide ())
+	level->movement = Movelevel_ServerMovement (&id, &idlen);
+	level->move_id = kpnp_span_of (id, (size_t)idlen);
+	if (!SV_LevelWide ())
+		return;
+	if (idlen)
+		level->movement = MOVELEVEL_MODULE_WIDE;
+	else
 	{
 		level->movement = MOVELEVEL_PMOVE_WIDE;
 		level->move_id = kpnp_span_of (KP_MOVE_WIDE_DRAFT1, sizeof(KP_MOVE_WIDE_DRAFT1) - 1);
-		return;
 	}
-	level->movement = Movelevel_ServerMovement (&id, &idlen);
-	level->move_id = kpnp_span_of (id, (size_t)idlen);
 }
 
 // the library refused the level: KPNP is off, and its clients are dropped. A wide level cannot then be played by

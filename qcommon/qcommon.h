@@ -838,17 +838,20 @@ float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) 
 
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; PM_Step copies it to its pmstep_t
 
-// what one movement step takes and gives besides its pmove_t: Pmove's two globals as values
+// what one movement step takes and gives besides its pmove_t: Pmove's two globals as values, and on a wide level the
+// position and velocity in 32 bits
 typedef struct
 {
 	qboolean	snap_nearest;	// in: round the final position to the nearest eighth instead of towards 0
+	pmwide_t	*wide;			// in and out: a wide step's position and velocity, which it reads and writes in place of
+								// pm->s's (borrowed for the call); NULL: a classic step, on pm->s's 16 bits
 	vec3_t		vehicle_vec;	// out: vehicle pitch (0) and roll (2) from the ground probes, as pm_vehicle_vec
 } pmstep_t;
 
 typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step);	// one movement step: PM_Step, or a movement module's
 
-void PM_Step (pmove_t *pm, pmstep_t *step);	// Pmove with snap_nearest set from step and pm_vehicle_vec copied to it
-void PM_StepWide (pmove_t *pm, pmwide_t *w, pmstep_t *step);	// PM_Step's wide twin: PM_MoveState on *w, not narrow
+// Pmove with snap_nearest set from step and pm_vehicle_vec copied to it; with step->wide, PM_MoveState on it, not narrow
+void PM_Step (pmove_t *pm, pmstep_t *step);
 
 /*
 ==============================================================

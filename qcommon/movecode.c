@@ -45,26 +45,28 @@ struct movecode_s
 	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
 };
 
-// the step's output fields that are 32-bit integers, and their ranges
+// the step's output fields that are 32-bit integers, and their ranges; on a wide step every value of a wide field is in
+// range
 static const struct
 {
 	const char	*name;
 	size_t		offset;
 	int			count;
 	int32_t		min, max;
+	qboolean	wide;
 } movecode_ints[] = {
-	{ "s.pm_type", offsetof (kpm_out_t, s.pm_type), 1, PM_NORMAL, PM_FREEZE },
-	{ "s.origin", offsetof (kpm_out_t, s.origin), 3, SHRT_MIN, SHRT_MAX },
-	{ "s.velocity", offsetof (kpm_out_t, s.velocity), 3, SHRT_MIN, SHRT_MAX },
-	{ "s.pm_flags", offsetof (kpm_out_t, s.pm_flags), 1, 0, 255 },
-	{ "s.pm_time", offsetof (kpm_out_t, s.pm_time), 1, 0, 255 },
-	{ "s.gravity", offsetof (kpm_out_t, s.gravity), 1, SHRT_MIN, SHRT_MAX },
-	{ "s.delta_angles", offsetof (kpm_out_t, s.delta_angles), 3, SHRT_MIN, SHRT_MAX },
-	{ "s.runscale", offsetof (kpm_out_t, s.runscale), 1, 0, 255 },
-	{ "numtouch", offsetof (kpm_out_t, numtouch), 1, 0, KPM_MAXTOUCH },
-	{ "waterlevel", offsetof (kpm_out_t, waterlevel), 1, 0, 3 },
-	{ "footsteptype", offsetof (kpm_out_t, footsteptype), 1, 0, 8 },
-	{ "wall_collision", offsetof (kpm_out_t, wall_collision), 1, 0, 1 },
+	{ "s.pm_type", offsetof (kpm_out_t, s.pm_type), 1, PM_NORMAL, PM_FREEZE, false },
+	{ "s.origin", offsetof (kpm_out_t, s.origin), 3, SHRT_MIN, SHRT_MAX, true },
+	{ "s.velocity", offsetof (kpm_out_t, s.velocity), 3, SHRT_MIN, SHRT_MAX, true },
+	{ "s.pm_flags", offsetof (kpm_out_t, s.pm_flags), 1, 0, 255, false },
+	{ "s.pm_time", offsetof (kpm_out_t, s.pm_time), 1, 0, 255, false },
+	{ "s.gravity", offsetof (kpm_out_t, s.gravity), 1, SHRT_MIN, SHRT_MAX, false },
+	{ "s.delta_angles", offsetof (kpm_out_t, s.delta_angles), 3, SHRT_MIN, SHRT_MAX, false },
+	{ "s.runscale", offsetof (kpm_out_t, s.runscale), 1, 0, 255, false },
+	{ "numtouch", offsetof (kpm_out_t, numtouch), 1, 0, KPM_MAXTOUCH, false },
+	{ "waterlevel", offsetof (kpm_out_t, waterlevel), 1, 0, 3, false },
+	{ "footsteptype", offsetof (kpm_out_t, footsteptype), 1, 0, 8, false },
+	{ "wall_collision", offsetof (kpm_out_t, wall_collision), 1, 0, 1, false },
 	// watertype is a set of CONTENTS_* bits: every value is one
 };
 
@@ -272,7 +274,8 @@ ONE STEP
 ==============================================================================
 */
 
-static void MC_In (kpm_in_t *in, const pmove_t *pm, qboolean snap_nearest)
+// the step's input: pm's state and command, the position and velocity from step->wide on a wide step
+static void MC_In (kpm_in_t *in, const pmove_t *pm, const pmstep_t *step)
 {
 	int		i;
 
@@ -280,8 +283,8 @@ static void MC_In (kpm_in_t *in, const pmove_t *pm, qboolean snap_nearest)
 	in->s.pm_type = pm->s.pm_type;
 	for (i = 0 ; i < 3 ; i++)
 	{
-		in->s.origin[i] = pm->s.origin[i];
-		in->s.velocity[i] = pm->s.velocity[i];
+		in->s.origin[i] = step->wide ? step->wide->origin[i] : pm->s.origin[i];
+		in->s.velocity[i] = step->wide ? step->wide->velocity[i] : pm->s.velocity[i];
 		in->s.delta_angles[i] = pm->s.delta_angles[i];
 		in->cmd.angles[i] = pm->cmd.angles[i];
 	}
@@ -297,7 +300,8 @@ static void MC_In (kpm_in_t *in, const pmove_t *pm, qboolean snap_nearest)
 	in->cmd.impulse = pm->cmd.impulse;
 	in->cmd.lightlevel = pm->cmd.lightlevel;
 	in->snapinitial = pm->snapinitial != 0;
-	in->snap_nearest = snap_nearest != 0;
+	in->snap_nearest = step->snap_nearest != 0;
+	in->wide = step->wide != NULL;
 }
 
 static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, char *why, int whysize)
@@ -308,15 +312,18 @@ static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, 
 	return false;
 }
 
-// every value of the step's output in its range, every float finite and in its range, every token one the step's traces
-// gave
-static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, char *why, int whysize)
+// every value of the step's output in its range (a wide step's position and velocity in any), every float finite and
+// in its range, every token one the step's traces gave
+static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, qboolean wide, char *why, int whysize)
 {
 	int32_t	v;
 	float	f;
 	int		i, j;
 
 	for (i = 0 ; i < (int)(sizeof(movecode_ints) / sizeof(movecode_ints[0])) ; i++)
+	{
+		if (wide && movecode_ints[i].wide)
+			continue;	// any 32-bit value
 		for (j = 0 ; j < movecode_ints[i].count ; j++)
 		{
 			memcpy (&v, (const byte *)out + movecode_ints[i].offset + j * sizeof(v), sizeof(v));
@@ -327,6 +334,7 @@ static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, char *wh
 				return false;
 			}
 		}
+	}
 	for (i = 0 ; i < (int)(sizeof(movecode_floats) / sizeof(movecode_floats[0])) ; i++)
 		for (j = 0 ; j < movecode_floats[i].count ; j++)
 		{
@@ -349,7 +357,7 @@ static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, char *wh
 	return !out->groundentity || MC_Token (m, "groundentity", out->groundentity, why, whysize);
 }
 
-// the checked output into pm and step
+// the checked output into pm and step: a wide step's position and velocity into step->wide, pm->s's left
 static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmstep_t *step)
 {
 	int		i;
@@ -357,8 +365,16 @@ static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmst
 	pm->s.pm_type = (pmtype_t)out->s.pm_type;
 	for (i = 0 ; i < 3 ; i++)
 	{
-		pm->s.origin[i] = (short)out->s.origin[i];
-		pm->s.velocity[i] = (short)out->s.velocity[i];
+		if (step->wide)
+		{
+			step->wide->origin[i] = out->s.origin[i];
+			step->wide->velocity[i] = out->s.velocity[i];
+		}
+		else
+		{
+			pm->s.origin[i] = (short)out->s.origin[i];
+			pm->s.velocity[i] = (short)out->s.velocity[i];
+		}
 		pm->s.delta_angles[i] = (short)out->s.delta_angles[i];
 	}
 	pm->s.pm_flags = (byte)out->s.pm_flags;
@@ -427,7 +443,7 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, in
 
 	if (!memory)
 		return false;
-	MC_In (&in, pm, step->snap_nearest);
+	MC_In (&in, pm, step);
 	memcpy (memory + m->io, &in, sizeof(in));
 
 	m->pm = pm;
@@ -443,7 +459,7 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, in
 	if (!memory)
 		return false;
 	memcpy (&out, memory + m->io + offsetof (kpm_io_t, out), sizeof(out));
-	if (!MC_CheckOut (m, &out, why, whysize))
+	if (!MC_CheckOut (m, &out, step->wide != NULL, why, whysize))
 		return false;
 	MC_Out (m, &out, pm, step);
 	return true;

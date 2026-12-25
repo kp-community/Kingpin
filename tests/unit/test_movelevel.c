@@ -14,6 +14,8 @@ See the GNU General Public License for more details.
 */
 // unit tests of which player movement each side runs (qcommon/movelevel.c), with the real movement modules' bridge and
 // runtime, on small modules and files the test adds
+#include <stddef.h>
+
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_fs.h"
@@ -53,15 +55,16 @@ static const byte module_exports_nomove[] = {
 	0x0c, 0x6b, 0x70, 0x5f, 0x69, 0x6f, 0x5f, 0x6f, 0x66, 0x66, 0x73, 0x65, 0x74, 0x00, 0x02,
 };
 
-// kp_io_offset: 1024; kp_move: out.s = in.s (14 words, 1024 -> 1128), out.viewheight (1128 + 200) = 7
+// kp_io_offset: 1024; kp_move: out.s = in.s (14 words, 1024 -> 1132), out.viewheight (1132 + 200) = 7
 static const byte module_code_copy[] = {
 	0x0a, 0x32, 0x02,
 	0x05, 0x00, 0x41, 0x80, 0x08, 0x0b,
 	0x2a, 0x01, 0x01, 0x7f,
-	0x03, 0x40, 0x20, 0x00, 0x20, 0x00, 0x28, 0x02, 0x80, 0x08, 0x36, 0x02, 0xe8, 0x08,
+	0x03, 0x40, 0x20, 0x00, 0x20, 0x00, 0x28, 0x02, 0x80, 0x08, 0x36, 0x02, 0xec, 0x08,
 	0x20, 0x00, 0x41, 0x04, 0x6a, 0x22, 0x00, 0x41, 0x38, 0x49, 0x0d, 0x00, 0x0b,
-	0x41, 0x00, 0x43, 0x00, 0x00, 0xe0, 0x40, 0x38, 0x02, 0xb0, 0x0a, 0x0b,
+	0x41, 0x00, 0x43, 0x00, 0x00, 0xe0, 0x40, 0x38, 0x02, 0xb4, 0x0a, 0x0b,
 };
+_Static_assert (offsetof (kpm_io_t, out) == 1132 - 1024, "the copying module's places");
 
 // kp_io_offset: 1024; kp_move: unreachable (every step traps)
 static const byte module_code_trap[] = {
@@ -303,7 +306,7 @@ static void test_local_client (void)
 	TEST_ASSERT (Movelevel_Client (true) != PM_Step && Movelevel_Client (true) != NULL);
 	TEST_CHECK (Movelevel_Client (false) == NULL);
 	pm = Player ();
-	step.snap_nearest = false;
+	memset (&step, 0, sizeof(step));
 	Movelevel_Client (true) (&pm, &step);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
@@ -343,6 +346,7 @@ static void test_failed_step (void)
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
 	Movelevel_ClientLocal (true);
+	memset (&step, 0, sizeof(step));
 
 	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
 	{
@@ -378,6 +382,42 @@ static void test_failed_step (void)
 	TEST_CHECK (lines == 4);
 	TEST_CHECK (strstr (fake_log, "(8 so far), the player is held in place for it") != NULL);
 	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
+// ---- a wide step ----
+
+// the server's step for the wide Pmove: PM_Step without a module, the module's with one, on the 32-bit position and
+// velocity; a failed one holds them as they were
+static void test_wide_step (void)
+{
+	testmodule_t	copy = Module_Copy (), trap = Module_Trap ();
+	pmove_t			a = Player (), b = Player ();
+	pmwide_t		wa = { { 400000, 0, 200 }, { 40, 0, 0 } }, wb = wa, before = wa;
+	pmstep_t		sa, sb;
+
+	Reset ();
+	memset (&sa, 0, sizeof(sa));
+	sa.wide = &wa;
+	sb = sa;
+	sb.wide = &wb;
+	Movelevel_ServerStep (&a, &sa);
+	PM_Step (&b, &sb);
+	TEST_CHECK (Same_Step (&a, &b) && !memcmp (&wa, &wb, sizeof(wa)) && wa.origin[0] != before.origin[0]);
+
+	FakeFS_Add ("move/c.wasm", copy.data, copy.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm") == Movelevel_Server);
+	a = Player ();
+	wa = before;
+	Movelevel_ServerStep (&a, &sa);
+	TEST_CHECK (a.viewheight == MODULE_VIEWHEIGHT && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
+
+	FakeFS_Add ("move/t.wasm", trap.data, trap.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/t.wasm") == Movelevel_Server);
+	a = Player ();
+	Movelevel_ServerStep (&a, &sa);
+	TEST_CHECK (a.viewheight == 36 && a.maxs[2] == 48 && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
+	TEST_CHECK (strstr (fake_log, "a step failed on the server (1 so far)") != NULL);
 	Reset ();
 }
 
@@ -469,7 +509,7 @@ static void test_select_module (void)
 	TEST_ASSERT (move != NULL && move != PM_Step);
 	TEST_CHECK (strstr (fake_log, "move.module side=client") != NULL && strstr (fake_log, "result=loaded") != NULL);
 	pm = Player ();
-	step.snap_nearest = false;
+	memset (&step, 0, sizeof(step));
 	move (&pm, &step);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
@@ -501,6 +541,7 @@ TEST_LIST = {
 	{ "server_module", test_server_module },
 	{ "local_client", test_local_client },
 	{ "failed_step", test_failed_step },
+	{ "wide_step", test_wide_step },
 	{ "select_refused", test_select_refused },
 	{ "select_pmove", test_select_pmove },
 	{ "select_module", test_select_module },

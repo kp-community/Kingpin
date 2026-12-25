@@ -59,18 +59,26 @@ static struct
 Movelevel_Held
 
 What a failed step gives, on both sides: Pmove's answer for the player with no time passed (the box, view height, ground
-and water where it stands, the view angles from the command), with pm's state and command kept. A jump is dropped, as it
-would leave the ground for a step that did not happen. The ground probes did not run, so the vehicle angles are 0
+and water where it stands, the view angles from the command), with pm's state and command kept, and on a wide step the
+position and velocity in step->wide. A jump is dropped, as it would leave the ground for a step that did not happen. The
+ground probes did not run, so the vehicle angles are 0
 ==================
 */
 static void Movelevel_Held (pmove_t *pm, pmstep_t *step)
 {
-	pmove_t	held = *pm;
+	pmove_t		held = *pm;
+	pmwide_t	w;
 
 	held.cmd.msec = 0;
 	if (held.cmd.upmove > 0)
 		held.cmd.upmove = 0;
-	Pmove (&held);
+	if (step->wide)
+	{
+		w = *step->wide;
+		PM_MoveState (&held, &w, false);
+	}
+	else
+		Pmove (&held);
 	held.s = pm->s;
 	held.cmd = pm->cmd;
 	*pm = held;
@@ -233,7 +241,16 @@ void Movelevel_Server (pmove_t *pm)
 		return;
 	}
 	step.snap_nearest = pm_snap_nearest;
+	step.wide = NULL;
 	Movelevel_Run (&ml_server.m, LA_SERVER, "server", pm, &step);
+}
+
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step)
+{
+	if (ml_server.m.code)
+		Movelevel_Run (&ml_server.m, LA_SERVER, "server", pm, step);
+	else
+		PM_Step (pm, step);
 }
 
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)

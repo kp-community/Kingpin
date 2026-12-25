@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the test movement module: the engine's own player movement (qcommon/pmove.c, compiled into the module) behind the
-// interface of qcommon/kpmovecode.h. kp_move fills a pmove_t from the input record, runs PM_Step and writes the output
-// record; the world's two functions are the module's two imports.
+// interface of qcommon/kpmovecode.h. kp_move fills a pmove_t from the input record, runs PM_Step (wide when the input
+// says so) and writes the output record; the world's two functions are the module's two imports.
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/kpmovecode.h"
 
@@ -71,7 +71,8 @@ EXPORT(kp_io_offset) int32_t kp_io_offset (void)
 	return (int32_t)(uintptr_t)&io;
 }
 
-static void read_input (const kpm_in_t *in, pmove_t *pm)
+// the input as PM_Step takes it: a wide step's position and velocity into *w, a classic one's into pm->s
+static void read_input (const kpm_in_t *in, pmove_t *pm, pmwide_t *w)
 {
 	int		i;
 
@@ -79,6 +80,8 @@ static void read_input (const kpm_in_t *in, pmove_t *pm)
 	pm->s.pm_type = (pmtype_t)in->s.pm_type;
 	for (i = 0 ; i < 3 ; i++)
 	{
+		w->origin[i] = in->s.origin[i];
+		w->velocity[i] = in->s.velocity[i];
 		pm->s.origin[i] = (short)in->s.origin[i];
 		pm->s.velocity[i] = (short)in->s.velocity[i];
 		pm->s.delta_angles[i] = (short)in->s.delta_angles[i];
@@ -108,8 +111,8 @@ static void write_output (const pmove_t *pm, const pmstep_t *step, kpm_out_t *ou
 	out->s.pm_type = pm->s.pm_type;
 	for (i = 0 ; i < 3 ; i++)
 	{
-		out->s.origin[i] = pm->s.origin[i];
-		out->s.velocity[i] = pm->s.velocity[i];
+		out->s.origin[i] = step->wide ? step->wide->origin[i] : pm->s.origin[i];
+		out->s.velocity[i] = step->wide ? step->wide->velocity[i] : pm->s.velocity[i];
 		out->s.delta_angles[i] = pm->s.delta_angles[i];
 		out->viewangles[i] = pm->viewangles[i];
 		out->mins[i] = pm->mins[i];
@@ -134,10 +137,12 @@ static void write_output (const pmove_t *pm, const pmstep_t *step, kpm_out_t *ou
 EXPORT(kp_move) void kp_move (void)
 {
 	pmove_t		pm;
+	pmwide_t	w;
 	pmstep_t	step;
 
-	read_input (&io.in, &pm);
+	read_input (&io.in, &pm, &w);
 	step.snap_nearest = io.in.snap_nearest != 0;
+	step.wide = io.in.wide ? &w : NULL;
 	VectorClear (step.vehicle_vec);
 	PM_Step (&pm, &step);
 	write_output (&pm, &step, &io.out);

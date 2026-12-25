@@ -23,7 +23,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * A movement module is one WebAssembly 1.0 file that the engine runs in place of its own player movement (Pmove), on the
  * server and in the client's prediction. The engine and the module exchange the fixed records below through the module's
  * memory: every field is a 32-bit little-endian value, and no pointer crosses. A module uses WebAssembly 1.0 instructions
- * only; an engine may refuse anything later.
+ * only; an engine may refuse anything later. On a level the game declared wide (game/kp_move_wide.h) the player's
+ * position and velocity are 32-bit values (kpm_in_t.wide is 1); on any other level they are protocol 32's 16 bits.
  *
  * The module may import these two functions from KPM_IMPORT_MODULE (either, both or neither), with exactly these types;
  * any other import, or either of these with another type, refuses the file. As a module's C source declares them:
@@ -59,10 +60,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * (and the stack pointer) is its first image at the start of every call; its floating point is WebAssembly's; its own
  * functions can call each other KPM_MIN_CALL_DEPTH deep (deeper may trap, on some engines and not others). It has no
  * clock, random source, file, print or other player. Every value it writes to io.out is checked before the engine uses
- * any of it: a value out of range, a float that is not finite or an entity token the call was not given refuses the
- * whole step.
+ * any of it: a value out of range (for the position and the velocity, the range of the step's width), a float that is
+ * not finite or an entity token the call was not given refuses the whole step.
  *
- * A change to anything here is a new version of the interface, never an edit of this one.
+ * This is version 1 of the interface until it ships in a release. Until then it is changed in place, and a module is
+ * built again against the header of the engine it runs on; once released, a change is a new version, never an edit.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -77,7 +79,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_LOCALS		50000		// the locals one function of the module declares, at most
 #define KPM_MAX_ANGLE		360			// a view or vehicle angle a step writes, at most, from 0, in degrees
 #define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, and the box of a trace, at most, from 0, in units
-#define KPM_MAX_COORD		65536		// a coordinate given to a host call (a trace's start and end, a point), at most, from 0, in units
+#define KPM_MAX_COORD		268435456	// a coordinate given to a host call (a trace's start and end, a point), at most, from 0, in
+										// units: the 32-bit range of eighths (2^31 / 8), whatever the level
 #define KPM_MIN_CALL_DEPTH	256			// calls among the module's own functions (of up to 32 locals each) that always fit
 
 // the names the module imports from and exports
@@ -93,8 +96,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 typedef struct
 {
 	int32_t		pm_type;			// PM_NORMAL to PM_FREEZE
-	int32_t		origin[3];			// 1/8 units, -32768 to 32767
-	int32_t		velocity[3];		// 1/8 units a second, -32768 to 32767
+	int32_t		origin[3];			// 1/8 units, -32768 to 32767; a wide step: any 32-bit value
+	int32_t		velocity[3];		// 1/8 units a second, -32768 to 32767; a wide step: any 32-bit value
 	int32_t		pm_flags;			// 0 to 255
 	int32_t		pm_time;			// 0 to 255, in 8 ms units
 	int32_t		gravity;			// -32768 to 32767
@@ -120,6 +123,7 @@ typedef struct
 	kpm_cmd_t	cmd;
 	int32_t		snapinitial;		// 1: s was changed outside the movement
 	int32_t		snap_nearest;		// 1: round the final position to the nearest eighth instead of towards 0
+	int32_t		wide;				// 1: the level is wide: s.origin and s.velocity, in and out, take the 32-bit range
 } kpm_in_t;
 
 // what a step writes
@@ -164,9 +168,9 @@ typedef struct
 
 _Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
 _Static_assert (sizeof (kpm_cmd_t) == 40, "kpm_cmd_t is 40 bytes");
-_Static_assert (sizeof (kpm_in_t) == 104, "kpm_in_t is 104 bytes");
+_Static_assert (sizeof (kpm_in_t) == 108, "kpm_in_t is 108 bytes");
 _Static_assert (sizeof (kpm_out_t) == 260, "kpm_out_t is 260 bytes");
 _Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
-_Static_assert (sizeof (kpm_io_t) == 364, "kpm_io_t is 364 bytes");
+_Static_assert (sizeof (kpm_io_t) == 368, "kpm_io_t is 368 bytes");
 
 #endif

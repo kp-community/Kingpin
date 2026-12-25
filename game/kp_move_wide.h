@@ -43,10 +43,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_TIME     not while the server's call of the library's SpawnEntities runs
 //   BAD_VALUE    level NULL; or for an axis mins not below maxs, or either outside -268,435,455 to 268,435,455
 //   UNAVAILABLE  the server cannot serve a wide level now: a server built without KPNP, a dedicated server whose sv_kpnp
-//                is 0 (no one could join), a game whose server runs a movement module (which moves players in the
-//                classic range; the server prints a line), and any level that is not a game (a cinematic, a demo, a
-//                picture). Otherwise a listen server or single player always can: the server plays its own player over
-//                KPNP whatever sv_kpnp says
+//                is 0 (no one could join), and any level that is not a game (a cinematic, a demo, a picture). A listen
+//                server or single player always can: the server plays its own player over KPNP whatever sv_kpnp says
 //   OK           the level is wide; a second call during the same SpawnEntities replaces the first
 // The server checks the bounds' range, keeps them and prints them in one developer line; nothing else reads them, and
 // neither SetPos nor Pmove tests a position against them. Every level starts classic: a library declares again in each
@@ -62,35 +60,38 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   OK           kept for that connection: when the slot is given to another connection it reads as none again
 // pos is read during the call only.
 //
-// Pmove (client, pm, world): the engine's movement step, the rules of gi.Pmove, on pm->s with the position and velocity
-// in 32 bits. client is the slot whose player moves (checked as for SetPos), or -1 for a move that belongs to no slot
-// (a bot, a test). Statuses, in this order:
+// Pmove (client, pm, move_world): the server's movement step, the rules of gi.Pmove, on pm->s with the position and
+// velocity in 32 bits. client is the slot whose player moves (checked as for SetPos), or -1 for a move that belongs to
+// no slot (a bot, a test). The step is the engine's own, or, while the server runs a movement module (its operator's
+// sv_movement; the interface is qcommon/kpmovecode.h), the module's, as gi.Pmove's is on a classic level: the module
+// moves the 32-bit position and velocity (its input's wide is 1), and a step it fails holds the player in place (the
+// position and velocity unchanged, the status OK). Statuses, in this order:
 //   NOT_WIDE     the level is not wide
-//   BAD_TIME     called from inside one of world's callbacks
+//   BAD_TIME     called from inside one of move_world's callbacks
 //   BAD_CLIENT   as for SetPos, client -1 allowed
-//   BAD_VALUE    pm, world, Trace or PointContents NULL, or pm->s.pm_type outside PM_NORMAL (0) to PM_FREEZE (9)
+//   BAD_VALUE    pm, move_world, Trace or PointContents NULL, or pm->s.pm_type outside PM_NORMAL (0) to PM_FREEZE (9)
 //   OK           pm holds the moved state and the outputs (touchents and groundentity as entity numbers); with client
 //                at or above 0, the result's position and velocity are the slot's wide position
 //   BAD_VALUE    after the move: a Trace gave an entity outside -1 to the number of entities minus one, which the move
 //                read as none; pm is written all the same, and the slot's position is not changed
-// With any other status the slot's position is unchanged. The move keeps every rule, constant, float operation and
-// order of the classic move; where the classic move stores a value in 16 bits, the wide move stores it in 32, a float
-// position or velocity outside the 32-bit range is held at the range's end, and one that is not a number (a Trace can
-// give one) keeps the value it had before the move. Where every stored value lies within 16 bits it gives the classic
-// move's result bit for bit. runscale is carried through Pmove unchanged; the client is sent ps.pmove's. Rounding to
-// the nearest eighth (kpded2's "snp") is the named client's own setting; with client -1 it is off. Positions are exact
-// to an eighth up to 2,097,152 units from the centre and coarser beyond (the world is float); server and client
-// compute the same, so prediction agrees anywhere.
-// pm is read and written during the call only; world and what it points to are used only during the call.
+// With any other status the slot's position is unchanged. The engine's move keeps every rule, constant, float
+// operation and order of the classic move; where the classic move stores a value in 16 bits, the wide move stores it in
+// 32, a float position or velocity outside the 32-bit range is held at the range's end, and one that is not a number
+// (a Trace can give one) keeps the value it had before the move. Where every stored value lies within 16 bits it gives
+// the classic move's result bit for bit. runscale is carried through Pmove unchanged; the client is sent ps.pmove's.
+// Rounding to the nearest eighth (kpded2's "snp") is the named client's own setting; with client -1 it is off.
+// Positions are exact to an eighth up to 2,097,152 units from the centre and coarser beyond (the world is float);
+// server and client compute the same, so prediction agrees anywhere.
+// pm is read and written during the call only; move_world and what it points to are used only during the call.
 //
-// The world's callbacks. Pmove calls world->Trace and world->PointContents as the classic move calls pm.trace and
-// pm.pointcontents, in the same order, with world->user. They run on the main thread, inside the Pmove call, and may
-// call gi.trace and gi.pointcontents (game.h): no other import of the game interface and no function of this table.
-// Pmove is not called from inside a callback of gi.Pmove either. To give the classic move's outputs, a Trace reports
-// what gi.trace reports: entity 0 (the world) when nothing is hit. A callback reports no failure: a Trace that cannot
-// answer fills its record with fraction 1, endpos = end and entity -1 (no entity). A Trace fills every member of its
-// record; the server reads the plane through normal and dist and the surface
-// through surface_flags only, and the move keeps the ground's flags by value, so the record may be reused.
+// The world's callbacks. Pmove calls move_world->Trace and move_world->PointContents as the classic move calls pm.trace
+// and pm.pointcontents, in the same order, with move_world->user. They run on the main thread, inside the Pmove call,
+// and may call gi.trace and gi.pointcontents (game.h): no other import of the game interface and no function of this
+// table. Pmove is not called from inside a callback of gi.Pmove either. To give the classic move's outputs, a Trace
+// reports what gi.trace reports: entity 0 (the world) when nothing is hit. A callback reports no failure: a Trace that
+// cannot answer fills its record with fraction 1, endpos = end and entity -1 (no entity). A Trace fills every member of
+// its record; the server reads the plane through normal and dist and the surface through surface_flags only, and the
+// move keeps the ground's flags by value, so the record may be reused.
 //
 // The player state a wide library keeps. The library keeps its own copy of each player's wide state (it saves it in
 // its saves) and keeps gclient_t.ps.pmove's other fields as on a classic level: the server reads pm_type, pm_flags,
@@ -110,8 +111,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    ClientDisconnect for it, then ClientConnect and ClientBegin, as for a player who leaves and joins. A library that
 //    carries a player's state from level to level (inventory, health) keeps it itself across that disconnect. Within
 //    wide levels, and from a wide level to a classic one, the player is not reconnected.
-//  - The level's movement (LEVEL's movement and move_id) is "kp.pmove.wide" with the identity "KP_DRAFT_MOVE_WIDE_1".
-//    The player record's pm.origin and pm.velocity come from the slot's wide position.
+//  - The level's movement (LEVEL's movement and move_id) is "kp.pmove.wide" with the identity "KP_DRAFT_MOVE_WIDE_1";
+//    while the server runs a movement module, "kp.movecode.wide" with the module's SHA-256, and the client predicts
+//    with the module, wide. The player record's pm.origin and pm.velocity come from the slot's wide position.
 //  - What the library writes through the write calls of the game interface goes to clients as KPNP GAMEDATA, so a
 //    position written with gi.WritePosition arrives whole.
 //  - serverrecord is refused (it writes protocol 32).
@@ -237,7 +239,7 @@ typedef struct kp_move_wide_draft1_s
 {
 	int32_t		(KP_EXT_CALL *DeclareLevel) (const kp_move_wide_level_t *level);
 	int32_t		(KP_EXT_CALL *SetPos) (int32_t client, const kp_move_wide_pos_t *pos);
-	int32_t		(KP_EXT_CALL *Pmove) (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *world);
+	int32_t		(KP_EXT_CALL *Pmove) (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world);
 } kp_move_wide_draft1_t;
 
 // the layout on 32-bit and 64-bit platforms alike (a pointer and a function pointer the same size)

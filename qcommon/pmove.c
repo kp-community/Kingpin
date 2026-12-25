@@ -1741,28 +1741,17 @@ void Pmove (pmove_t *pmove)
 PM_Step
 
 Pmove with its two globals as arguments: pm_snap_nearest is set from step for the call and is false after it, and
-pm_vehicle_vec is copied to step
+pm_vehicle_vec is copied to step. A wide step moves the position and velocity in step->wide, held in 32 bits
+(PM_MoveState, not narrow)
 ================
 */
 void PM_Step (pmove_t *pmove, pmstep_t *step)
 {
 	pm_snap_nearest = step->snap_nearest;
-	Pmove (pmove);
-	pm_snap_nearest = false;
-	VectorCopy (pm_vehicle_vec, step->vehicle_vec);
-}
-
-/*
-================
-PM_StepWide
-
-PM_Step on the position and velocity in *w, held in 32 bits (PM_MoveState, not narrow)
-================
-*/
-void PM_StepWide (pmove_t *pmove, pmwide_t *w, pmstep_t *step)
-{
-	pm_snap_nearest = step->snap_nearest;
-	PM_MoveState (pmove, w, false);
+	if (step->wide)
+		PM_MoveState (pmove, step->wide, false);
+	else
+		Pmove (pmove);
 	pm_snap_nearest = false;
 	VectorCopy (pm_vehicle_vec, step->vehicle_vec);
 }

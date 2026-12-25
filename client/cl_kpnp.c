@@ -458,22 +458,29 @@ static kpnp_result CLK_Enter (kpnp_level_serial serial)
 	return clk.player ? KPNP_OK : kpnp_client_enter (clk.client, serial);
 }
 
+// the LEVEL names a movement module, on a classic level or a wide one
+static qboolean CLK_NamesModule (void)
+{
+	return !strcmp (clk.move.name, MOVELEVEL_MODULE) || !strcmp (clk.move.name, MOVELEVEL_MODULE_WIDE);
+}
+
 /*
-The movement the level names is selected for prediction (movelevel.h); a wide level's is the engine's own, which the
-prediction runs wide (cl.movement). Where the movement modules' extension is active and the level names a module, a
+The movement the level names is selected for prediction (movelevel.h); on a wide level (cl.movement) the prediction runs
+it wide, the engine's own or a module. Where the movement modules' extension is active and the level names a module, a
 client that does not end up running it cannot play the level, as it cannot without its map: the connection closes,
 naming the module and why. A demo's play predicts as it always has: its positions are the recording's.
 */
 static qboolean CLK_Movement (clk_close_t *why)
 {
-	char	path[MAX_QPATH], reason[KPNP_CLOSE_TEXT_MAX + 1];
+	char		path[MAX_QPATH], reason[KPNP_CLOSE_TEXT_MAX + 1];
+	qboolean	module = CLK_NamesModule ();
 
 	if (clk.player)
 		return true;
-	if (cl.movement == CL_MOVE_WIDE)		// the engine's own move, run wide (PM_StepWide in place of PM_Step)
+	if (cl.movement == CL_MOVE_WIDE && !module)		// the engine's own move, run wide
 		return Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, clk.movecode, reason, sizeof(reason));
-	if (Movelevel_ClientSelect (clk.move.name, clk.move.id, clk.move.idlen, clk.movecode, reason, sizeof(reason))
-		|| !clk.movecode || strcmp (clk.move.name, MOVELEVEL_MODULE))
+	if (Movelevel_ClientSelect (module ? MOVELEVEL_MODULE : clk.move.name, clk.move.id, clk.move.idlen, clk.movecode,
+		reason, sizeof(reason)) || !clk.movecode || !module)
 		return true;
 	if (clk.move.idlen != SHA256_BYTES)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module: %s", reason);
@@ -593,7 +600,7 @@ static unsigned CLK_Address (void)
 static qboolean CLK_CodeEntry (const kpnp_client_event *ev)
 {
 	return !clk.player && clk.movecode && !NET_IsLocalAddress (cls.netchan.remote_address)
-		&& !strcmp (clk.move.name, MOVELEVEL_MODULE) && clk.move.idlen == SHA256_BYTES
+		&& CLK_NamesModule () && clk.move.idlen == SHA256_BYTES
 		&& !memcmp (ev->u.file_want.hash.b, clk.move.id, SHA256_BYTES);
 }
 

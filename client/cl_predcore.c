@@ -110,15 +110,15 @@ static qboolean CL_StepSmooth (const predin_t *in, prediction_t *p, int z, int o
 	return false;
 }
 
-// one command's step from the position and velocity in *w: the wide move with in->wide, else in->move on pm's 16-bit
-// state, which holds a classic level's values
+// one command's step in in->move from the position and velocity in *w: on a wide level the step moves *w itself
+// (step->wide), else pm's 16-bit state, which holds a classic level's values
 static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *step)
 {
 	int		i;
 
-	if (in->wide)
+	if (step->wide)
 	{
-		PM_StepWide (pm, w, step);
+		in->move (pm, step);
 		return;
 	}
 	for (i = 0; i < 3; i++)
@@ -135,7 +135,7 @@ static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *ste
 CL_Predict
 
 Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state (the
-position and velocity from in->basew: the wide move's with in->wide, else the classic move's 16-bit ones), and writes
+position and velocity from in->basew: held in 32 bits with in->wide, else the classic move's 16-bit ones), and writes
 the result to p: the view origin and angles, the stair step, the vehicle angles and the origin after each command. Besides
 in and the movement's results, it reads only what it wrote to p before (the origins, and the commands whose stair step it
 has taken). Returns false when more than CMD_BACKUP commands are outstanding: p is left as it was.
@@ -182,6 +182,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	frame = 0;
 
 	step.snap_nearest = in->snap_nearest;	// the server rounds this client's position the same way (kpded2's "snp")
+	step.wide = in->wide ? &w : NULL;
 
 	// run frames
 	while (++ack < current)

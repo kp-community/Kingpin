@@ -42,10 +42,10 @@ movecode_t	*Movecode_Open (const byte *data, int length, char *why, int whysize)
 // frees an instance (NULL is allowed)
 void		Movecode_Close (movecode_t *m);
 
-// one movement step in m, as Pmove (pm) would take it: the module's memory is restored, pm's state and command and
-// step->snap_nearest are given to it, its traces and point contents are pm's, and what it writes is checked before
-// anything of pm or step->vehicle_vec is written. false (pm and step left as they were): the call trapped or what it
-// wrote was refused; why says which
+// one movement step in m, as PM_Step (pm, step) would take it: the module's memory is restored, pm's state and command,
+// step->snap_nearest and on a wide step the position and velocity in step->wide are given to it, its traces and point
+// contents are pm's, and what it writes is checked (on a wide step against the 32-bit range) before anything of pm or
+// step is written. false (pm and step left as they were): the call trapped or what it wrote was refused; why says which
 qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, int whysize);
 
 // the game-relative path a module with this SHA-256 is stored under: "kpmove/" and the hex of the hash's first

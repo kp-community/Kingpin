@@ -13,10 +13,12 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the server services server/sv_movewide.c calls, as the tests control them: the extension registry and the memory
-// of the zone, maxclients (set by the test, from fakes.c's Cvar_Get), the client slots and the game's entities
+// of the zone, maxclients (set by the test, from fakes.c's Cvar_Get), the client slots and the game's entities, and the
+// server's step with no movement module loaded
 #include <stdlib.h>
 #include "fakes.h"
 #include "../../server/server.h"
+#include "../../qcommon/movelevel.h"
 
 cvar_t			*maxclients;
 server_static_t	svs;				// the test points clients at its own slots
@@ -43,4 +45,10 @@ void *Z_Malloc (int size)
 void Z_Free (void *ptr)
 {
 	free (ptr);
+}
+
+// the server runs no movement module: its step is the engine's
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step)
+{
+	PM_Step (pm, step);
 }
