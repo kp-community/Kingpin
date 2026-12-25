@@ -367,11 +367,18 @@ static uint32_t W_FunctionType (const wcheck_t *c, uint32_t index)
 	return type;
 }
 
+// limits: a flags byte, a minimum and, when bit 0 of the flags is set, a maximum (else *max is UINT32_MAX)
+static qboolean W_Limits (wreader_t *r, byte *flags, uint32_t *min, uint32_t *max)
+{
+	*max = UINT32_MAX;
+	return W_Byte (r, flags) && W_U32 (r, min) && (!(*flags & 1) || W_U32 (r, max));
+}
+
 // the module's own table, if it has one (WebAssembly 1.0 allows one), of at most KPM_MAX_TABLE entries
 static qboolean W_CheckTable (wcheck_t *c)
 {
 	wreader_t	r = c->section[SEC_TABLE];
-	uint32_t	n, min, max = 0;
+	uint32_t	n, min, max;
 	byte		type, flags;
 
 	if (!r.p)
@@ -382,12 +389,11 @@ static qboolean W_CheckTable (wcheck_t *c)
 		return W_Fail (c, "more than one table");
 	if (n == 0)
 		return r.p == r.end || W_Fail (c, "the table section is longer than its tables");
-	if (!W_Byte (&r, &type) || type != WASM_FUNCREF || !W_Byte (&r, &flags) || flags > 1 || !W_U32 (&r, &min)
-		|| (flags && !W_U32 (&r, &max)))
+	if (!W_Byte (&r, &type) || type != WASM_FUNCREF || !W_Limits (&r, &flags, &min, &max) || flags > 1)
 		return W_Fail (c, "bad table");
 	if (min > KPM_MAX_TABLE)
 		return W_Fail (c, "a table of %u entries, over the limit of %d", min, KPM_MAX_TABLE);
-	if (flags && max < min)
+	if (max < min)
 		return W_Fail (c, "the table's maximum of %u entries is under its minimum of %u", max, min);
 	return r.p == r.end || W_Fail (c, "the table section is longer than its tables");
 }
@@ -407,11 +413,11 @@ static qboolean W_CheckMemory (wcheck_t *c)
 		return W_Fail (c, "no memory");
 	if (n != 1)
 		return W_Fail (c, "%u memories: a module has exactly one", n);
-	if (!W_Byte (&r, &flags) || !W_U32 (&r, &min))
+	if (!W_Limits (&r, &flags, &min, &max))
 		return W_Fail (c, "bad memory limits");
 	if (flags == 0)
 		return W_Fail (c, "the memory has no maximum (its minimum must equal its maximum)");
-	if (flags != 1 || !W_U32 (&r, &max))
+	if (flags != 1)
 		return W_Fail (c, "bad memory limits");
 	if (min != max)
 		return W_Fail (c, "the memory's minimum of %u pages is not its maximum of %u", min, max);
