@@ -278,7 +278,7 @@ static const char wl_fs[] =
 	"uniform vec3 u_eye;\n"
 	"uniform sampler2D u_envtex;\n"
 	"#endif\n"
-	"float axis_dist (vec3 dp, vec3 axis)\n"	// as R_AddDynamicLights: in world units, but under 16 texture units never longer
+	"float axis_dist (vec3 dp, vec3 axis)\n"	// as R_AddDynamicLights: in world units, but under one luxel (16 units on the axis) never longer
 	"{\n"
 	"\tfloat d = abs (dot (dp, axis)), k = inversesqrt (dot (axis, axis));\n"
 	"\treturn floor (d >= 16.0 || k < 1.0 ? d * k : d);\n"

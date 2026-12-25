@@ -1176,6 +1176,7 @@ static void Mod_FineLightmaps (rbsp_t *map, const char *off)
 
 	if (!found)
 		return;
+	m->finelm = 1;
 	if (off || found < 0)
 	{
 		R_Printf (PRINT_DEVELOPER, "map fine lightmaps: %s: %s\n", off ? "not used" : "ignored", off ? off : reason);

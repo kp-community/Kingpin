@@ -54,10 +54,10 @@ static int AppendLightGrid (char *buf, int size, int n, const r_logmap_t *m)
 	return n;
 }
 
-// the map's fine lightmaps: the faces that have one and those kept at 16 units, and why; nothing for a map without them
+// the map's fine lightmaps: the faces that have one and those kept at 16 units, and why; nothing for a map without the lump
 static int AppendFineLightmaps (char *buf, int size, int n, const r_logmap_t *m)
 {
-	if (!m->finelm_faces && !m->finelm_kept16 && !m->finelm_reason[0])
+	if (!m->finelm)
 		return n;
 	n = Append (buf, size, n, " finelm_faces=%d finelm_kept16=%d", m->finelm_faces, m->finelm_kept16);
 	if (m->finelm_reason[0])

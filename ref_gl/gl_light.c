@@ -160,7 +160,7 @@ void R_TexAxisScale (float (*vecs)[4], float *scale)
 =============
 R_TexAxisInt
 
-A position or distance along a texture axis truncated to an int; one beyond the range of an int, or not a
+A position or distance along a texture or lightmap axis truncated to an int; one beyond the range of an int, or not a
 number, gives TEXAXIS_FAR (with its sign), farther than any face's extents or any light's reach
 =============
 */
@@ -179,7 +179,7 @@ R_LightReaches
 
 Whether a light at origin (in the space of the surface) can light the surface: it is on the side the surface
 faces (a translucent surface takes light from both sides), and the point of the surface nearest to it is
-within the light's radius of the lightmap's rectangle, measured on the texture axes in world units
+within the light's radius of the lightmap's rectangle, measured on its axes (R_LightmapVecs) in world units
 =============
 */
 static qboolean R_LightReaches (const dlight_t *dlight, const vec3_t origin, const msurface_t *surf)
@@ -757,8 +757,8 @@ void R_FreeLightBlock (void)
 	s_lightroom = 0;
 }
 
-// a distance along a texture axis in world units (scale from R_TexAxisScale), truncated; under 16 texture units it is
-// never made longer
+// a distance along a lightmap axis (R_LightmapVecs) in world units (scale from R_TexAxisScale), truncated; under 16
+// units on the axis (one luxel) it is never made longer
 static int DlightAxisDist (float dist, float scale)
 {
 	double	d = fabs (dist);

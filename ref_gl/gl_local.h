@@ -850,7 +850,8 @@ typedef struct
 	int		lightgrid;							// gl_model.c: the map's light grid used (1), ignored (-1), or none (0)
 	int		lightgrid_points;
 	char	lightgrid_reason[256];				// why it is ignored: as long as a map's refusal (RBSP_ERRORLEN, gl_bsp.h)
-	int		finelm_faces, finelm_kept16;		// gl_model.c: faces with a fine lightmap (DECOUPLED_LM), faces kept at 16 units
+	int		finelm;								// gl_model.c: the map has a fine lightmap lump (DECOUPLED_LM), usable or not, or a damaged BSPX directory
+	int		finelm_faces, finelm_kept16;		// faces with a fine lightmap, faces kept at 16 units
 	char	finelm_reason[256];					// why the lump is not used, or the first face kept and why: as long as lightgrid_reason
 	int		lightmap_pages, overlay_pages;		// gl_rworld.c: shader path pages of the map, of its overlay
 	char	overlay_file[64];					// gl_rovl.c: the map overlay, "" without one
