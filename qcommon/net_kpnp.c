@@ -197,12 +197,24 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 
 const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count)
 {
-	*count = 0;
-	return NULL;
+	// the movement modules' extension numbers nothing (no block) and its offer carries no bytes after the name
+	static const kpnp_ext_offer	offers[] = { { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } } };
+
+	*count = movecode ? sizeof(offers) / sizeof(offers[0]) : 0;
+	return movecode ? offers : NULL;
 }
 
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
 {
+	size_t	i;
+
+	for (i = 0; i < hello->ext_count; i++)
+	{
+		const kpnp_ext_info	*e = kpnp_strided_at (hello->ext, i);
+
+		if (!strcmp (e->name.text, name))
+			return true;
+	}
 	return false;
 }
 

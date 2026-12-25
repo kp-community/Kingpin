@@ -26,6 +26,8 @@ request without a connect word the library can accept is refused by the library 
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "sv_kpnp.h"
+#include "../qcommon/movecode.h"
+#include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
@@ -65,6 +67,7 @@ static sv_file_t			svk_files[SVK_FILES_MAX];		// the level's file list (SV_Files
 static kpnp_manifest_entry	svk_entries[SVK_FILES_MAX];		// what of it the level declares, in the library's numbering
 static int					svk_entry_file[SVK_FILES_MAX];	// the index in svk_files of each
 static int					svk_num_entries;
+static int					svk_code_entry = -1;	// the entry of the server's movement module after them; -1: none
 static qboolean				svk_file_given;		// a need of a file's bytes was answered with bytes since this was cleared
 static qboolean				svk_fed_unknown;	// a datagram reached the library from an address no slot has
 
@@ -634,6 +637,21 @@ static void SVK_FileRetry (client_t *cl)
 		SVK_FileFail (cl, cl->kpnp.file_entry);
 }
 
+// the movement module's entry in the slot's download buffer: a copy of the bytes the server runs, which are never read
+// from the disk again
+static qboolean SVK_CodeLoad (client_t *cl, unsigned entry)
+{
+	const byte	*hash, *data = Movelevel_ServerFile (&cl->downloadsize, &hash);
+
+	if (!data)
+		return false;
+	cl->download = Z_Malloc (cl->downloadsize);
+	memcpy (cl->download, data, (size_t)cl->downloadsize);
+	cl->kpnp.file_entry = entry;
+	cl->kpnp.file_loaded = true;
+	return true;
+}
+
 // the entry's file in the slot's download buffer, loaded at the entry's first need when the server still sends it and
 // its length is still the list's (a file changed since the level began fails at once); false when it is not there
 static qboolean SVK_FileLoad (client_t *cl, unsigned entry)
@@ -643,6 +661,8 @@ static qboolean SVK_FileLoad (client_t *cl, unsigned entry)
 	if (cl->kpnp.file_loaded && cl->download && cl->kpnp.file_entry == entry)
 		return true;
 	SVK_FileFree (cl);
+	if (svk_code_entry >= 0 && entry == (unsigned)svk_code_entry)
+		return SVK_CodeLoad (cl, entry);
 	if (!f || !f->in_band || !SV_FileSendable (f->path))
 		return false;
 	cl->downloadsize = FS_LoadFile ((char *)f->path, (void **)&cl->download);
@@ -792,6 +812,20 @@ void SV_KpnpInit (void)
 	Netkpnp_Usable ();		// at start-up
 }
 
+// the values the server states in its HELLO (4.5, their defaults), and what one level may declare
+static void SVK_Limits (kpnp_limits *l)
+{
+	memset (l, 0, sizeof(*l));
+	l->size = sizeof(*l);
+	l->mtu = NETKPNP_MTU;
+	l->rate = kpnp_rate_of (25000);
+	l->window = NETKPNP_WINDOW;
+	l->max_message = 65536;
+	l->ack_delay = kpnp_dur_of_ms (NETKPNP_ACK_DELAY_MS);
+	l->max_table_bytes = 4194304;
+	l->max_manifest = SVK_MANIFEST_MAX;
+}
+
 void SV_KpnpStart (void)
 {
 	kpnp_limits			limits;
@@ -803,17 +837,7 @@ void SV_KpnpStart (void)
 	if (!sv_kpnp->value || maxclients->value <= 1 || !Netkpnp_Usable ())
 		return;
 
-	// the values the server states in its HELLO (4.5, their defaults), and what one level may declare
-	memset (&limits, 0, sizeof(limits));
-	limits.size = sizeof(limits);
-	limits.mtu = NETKPNP_MTU;
-	limits.rate = kpnp_rate_of (25000);
-	limits.window = NETKPNP_WINDOW;
-	limits.max_message = 65536;
-	limits.ack_delay = kpnp_dur_of_ms (NETKPNP_ACK_DELAY_MS);
-	limits.max_table_bytes = 4194304;
-	limits.max_manifest = SVK_MANIFEST_MAX;
-
+	SVK_Limits (&limits);
 	Netkpnp_Ports (&alloc, &rnd);
 
 	memset (&cfg, 0, sizeof(cfg));
@@ -824,6 +848,7 @@ void SV_KpnpStart (void)
 	cfg.max_connections = (size_t)maxclients->value;
 	cfg.max_pending = (size_t)maxclients->value;
 	cfg.software = NETKPNP_SOFTWARE;
+	cfg.ext = Netkpnp_Extensions (true, &cfg.ext_count);
 
 	svk_clock.last = curtime;
 	svk_levels = 0;
@@ -960,6 +985,34 @@ static void SVK_LogManifest (int left_path, int left_out, double seconds)
 		(int)(seconds * 1000.0 + 0.5));
 }
 
+// the server's movement module as an entry of its own, declared after the level's list and numbered on from it: under the
+// path its SHA-256 names, in-band and not needed, so that a client without the extension skips it as a file of a type it
+// does not take. A refusal costs only this entry.
+static void SVK_CodeEntry (void)
+{
+	kpnp_manifest_entry	e;
+	const byte			*hash;
+	char				path[MAX_QPATH];
+	int					length;
+	kpnp_result			r;
+
+	svk_code_entry = -1;
+	if (!Movelevel_ServerFile (&length, &hash))
+		return;
+	Movecode_StorePath (hash, path, sizeof(path));
+	memset (&e, 0, sizeof(e));
+	e.size = sizeof(e);
+	e.flags = KPNP_MANIFEST_IN_BAND;
+	e.file_size = (uint64_t)length;
+	e.path = path;
+	memcpy (e.hash.b, hash, sizeof(e.hash.b));
+	r = kpnp_server_manifest (svk, &e, 1);
+	if (r == KPNP_OK)
+		svk_code_entry = svk_num_entries;
+	else
+		Com_Printf ("KPNP: the movement module could not be listed with the level's files (%d)\n", r);
+}
+
 // the level's file list (12.1), before the level is sent to any connection; a list the library refuses is a console
 // line, and the level has none. What a slot held of the level before is let go.
 static void SVK_Manifest (void)
@@ -987,6 +1040,17 @@ static void SVK_Manifest (void)
 	else if (left_path + left_out)
 		Com_Printf ("KPNP: %d of the level's files are not in its list (developer 1 names them)\n", left_path + left_out);
 	SVK_LogManifest (left_path, left_out, t);
+	SVK_CodeEntry ();
+}
+
+// the movement the level names (7.1): the engine's own, or the server's module by its SHA-256
+static void SVK_Movement (kpnp_level_desc *level)
+{
+	const byte	*id;
+	int			idlen;
+
+	level->movement = Movelevel_ServerMovement (&id, &idlen);
+	level->move_id = kpnp_span_of (id, (size_t)idlen);
 }
 
 // Every level after the first is sent on the same connections (11.2). A restart and a change of the game folder go
@@ -1014,7 +1078,7 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 	level.game = game[0] ? game : BASEDIRNAME;
 	level.map = map;
 	level.title = title;
-	level.movement = "kp.pmove";
+	SVK_Movement (&level);
 	level.entity_capacity = (size_t)ge->max_edicts;			// every tick's rows (SV_KpnpStoreTick)
 	level.vis_bytes = (size_t)((CM_NumAreas () + 7) >> 3);	// every view's area bits (CM_WriteAreaBits)
 
