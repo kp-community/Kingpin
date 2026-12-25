@@ -38,6 +38,10 @@ See the GNU General Public License for more details.
 //                    unbounded recursion traps; the next step works                               run_recursion
 //                    a world callback left by longjmp; the next step works                        run_abandoned
 //   Mcrt_Load        a host call while the instance is made traps                                 host_call_instantiating
+//   the runtime      bulk memory refused at load; an indirect call of another type traps           runtime_features
+//   Movecode_Run     a host call with an argument that is not finite                              run_nan_argument
+//   Movecode_Open    kp_io_offset makes a host call, or answers below 0                           open_io_refused
+//   Movecode_Run     an immutable __stack_pointer: opens and runs                                  run_fixed_stack_pointer
 #include <setjmp.h>
 
 #include "acutest.h"
@@ -95,6 +99,7 @@ See the GNU General Public License for more details.
 #define F32_32				0x43, 0x00, 0x00, 0x00, 0x42
 #define F32_MINUS24			0x43, 0x00, 0x00, 0xC0, 0xC1
 #define F32_MINUS8			0x43, 0x00, 0x00, 0x00, 0xC1
+#define F32_NAN				0x43, 0x00, 0x00, 0xC0, 0x7F
 
 // io.out.s = io.in.s, local 0 the byte index
 #define COPY_STATE \
@@ -207,6 +212,31 @@ static const byte mod_post[] = {
 	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x02, NAME_MOVE, 0x00, 0x03, NAME_POST, 0x00, 0x04),
 	SECTION (10, 0x03, BODY_IO, BODY_COPY, BODY (0x00, F32_0, F32_0, F32_0, 0x10, 0x01, 0x1A, 0x0B)) };
 
+// what the runtime is built to refuse or trap, though the check reads no code: kp_move fills memory (bulk memory, not
+// WebAssembly 1.0); kp_move calls table entry 0, kp_io_offset, as a function () -> ()
+static const byte mod_bulk[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
+	SECTION (10, 0x02, BODY_IO, BODY (0x00, CONST0, CONST0, CONST0, 0xFC, 0x0B, 0x00, 0x0B)) };
+static const byte mod_indirect[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (4, 0x01, 0x70, 0x00, 0x01), MEMORY_ONE, EXPORTS_MIN,
+	SECTION (9, 0x01, 0x00, CONST0, 0x0B, 0x01, 0x00),
+	SECTION (10, 0x02, BODY_IO, BODY (0x00, CONST0, 0x11, 0x00, 0x00, 0x0B)) };
+
+// kp_move asks for the point contents at (NaN, 0, 0)
+static const byte mod_nan[] = { MODULE_FULL (0x00, F32_NAN, F32_0, F32_0, 0x10, 0x01, 0x1A, 0x0B) };
+
+// kp_io_offset asks for the point contents before it answers 1024; kp_io_offset answers -1
+static const byte mod_io_host[] = {
+	HEADER, TYPES_ALL, IMPORTS_BOTH, FUNCTIONS_FULL, MEMORY_ONE, GLOBAL_SP, EXPORTS_FULL,
+	SECTION (10, 0x02, BODY (0x00, F32_0, F32_0, F32_0, 0x10, 0x01, 0x1A, 0x41, 0x80, 0x08, 0x0B), BODY_COPY) };
+static const byte mod_io_negative[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN, SECTION (10, 0x02, BODY (0x00, 0x41, 0x7F, 0x0B), BODY_COPY) };
+
+// the copying module with an immutable i32 global exported as __stack_pointer: it opens, and nothing is restored there
+static const byte mod_fixed_sp[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (6, 0x01, I32, 0x00, CONST0, 0x0B),
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_SP, 0x03, 0x00), CODE_MIN };
+
 // ---- the refused modules ----
 
 static const byte ref_version[] = { 0x00, 'a', 's', 'm', 0x02, 0x00, 0x00, 0x00 };
@@ -268,6 +298,46 @@ static const byte ref_export_extra[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
 	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, 0x05, 'e', 'x', 't', 'r', 'a', 0x00,
 	0x01), CODE_MIN };
+// an imported global; kp_move exported as the imported kp_trace; no kp_io_offset; kp_io_offset of type () -> ();
+// memory exported as a function
+static const byte ref_import_global[] = { HEADER, TYPES_MIN, SECTION (2, 0x01, NAME_ENV, 0x01, 'g', 0x03, I32, 0x00) };
+static const byte ref_move_imported[] = {
+	HEADER, TYPES_ALL, IMPORTS_BOTH, FUNCTIONS_FULL, MEMORY_ONE,
+	SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x02, NAME_MOVE, 0x00, 0x00),
+	SECTION (10, 0x02, BODY_IO, BODY_COPY) };
+static const byte ref_no_io[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (7, 0x02, NAME_MEMORY, 0x02, 0x00, NAME_MOVE, 0x00, 0x01), CODE_MIN };
+static const byte ref_io_type[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
+	SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x01, NAME_MOVE, 0x00, 0x01), CODE_MIN };
+static const byte ref_memory_kind[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
+	SECTION (7, 0x03, NAME_MEMORY, 0x00, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01), CODE_MIN };
+// a shared memory (flags 3) and a 64-bit one (flags 4)
+static const byte ref_memory_shared[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x01, 0x03, 0x01, 0x01), EXPORTS_MIN, CODE_MIN };
+static const byte ref_memory_64[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x01, 0x04, 0x01), EXPORTS_MIN, CODE_MIN };
+// tables: two; of another type; a maximum under the minimum
+static const byte ref_two_tables[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (4, 0x02, 0x70, 0x00, 0x01, 0x70, 0x00, 0x01), MEMORY_ONE, EXPORTS_MIN, CODE_MIN };
+static const byte ref_table_type[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (4, 0x01, 0x6F, 0x00, 0x01), MEMORY_ONE, EXPORTS_MIN, CODE_MIN };
+static const byte ref_table_max[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (4, 0x01, 0x70, 0x01, 0x03, 0x02), MEMORY_ONE, EXPORTS_MIN, CODE_MIN };
+// a function type with two results
+static const byte ref_two_results[] = { HEADER, SECTION (1, 0x01, 0x60, 0x00, 0x02, I32, I32) };
+// counts that cannot be read, or that are more than the bytes left
+static const byte ref_import_count[] = { HEADER, TYPES_MIN, SECTION (2, 0x7F) };
+static const byte ref_table_count[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (4, 0x80) };
+static const byte ref_memory_count[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x80) };
+// a byte left over after each section's entries
+static const byte ref_types_long[] = { HEADER, SECTION (1, 0x01, 0x60, 0x00, 0x00, 0x00) };
+static const byte ref_imports_long[] = { HEADER, TYPES_MIN, SECTION (2, 0x00, 0x00) };
+static const byte ref_functions_long[] = { HEADER, TYPES_MIN, SECTION (3, 0x02, 0x01, 0x00, 0x00) };
+static const byte ref_table_long[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (4, 0x01, 0x70, 0x00, 0x01, 0x00) };
+static const byte ref_memory_long[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, SECTION (5, 0x01, 0x01, 0x01, 0x01, 0x00) };
+static const byte ref_globals_long[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (6, 0x00, 0x00) };
+static const byte ref_exports_long[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (7, 0x00, 0x00) };
 static const byte ref_export_kind[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
 	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_SP, 0x00, 0x01), CODE_MIN };
@@ -309,6 +379,27 @@ static const struct
 	REFUSAL (ref_export_extra, "export extra (kind 0) is not one a movement module has"),
 	REFUSAL (ref_export_kind, "export __stack_pointer (kind 0) is not one a movement module has"),
 	REFUSAL (mod_post, "export __post_instantiate (kind 0) is not one a movement module has"),
+	REFUSAL (ref_import_global, "import env.g is not a function"),
+	REFUSAL (ref_move_imported, "export kp_move is not a function () -> ()"),
+	REFUSAL (ref_no_io, "no export kp_io_offset () -> i32"),
+	REFUSAL (ref_io_type, "export kp_io_offset is not a function () -> i32"),
+	REFUSAL (ref_memory_kind, "export memory (kind 0) is not one a movement module has"),
+	REFUSAL (ref_memory_shared, "bad memory limits"),
+	REFUSAL (ref_memory_64, "bad memory limits"),
+	REFUSAL (ref_two_tables, "more than one table"),
+	REFUSAL (ref_table_type, "bad table"),
+	REFUSAL (ref_table_max, "the table's maximum of 2 entries is under its minimum of 3"),
+	REFUSAL (ref_two_results, "function type 0 has more than one result"),
+	REFUSAL (ref_import_count, "bad import count"),
+	REFUSAL (ref_table_count, "bad table count"),
+	REFUSAL (ref_memory_count, "bad memory count"),
+	REFUSAL (ref_types_long, "the type section is longer than its types"),
+	REFUSAL (ref_imports_long, "the import section is longer than its imports"),
+	REFUSAL (ref_functions_long, "the function section is longer than its functions"),
+	REFUSAL (ref_table_long, "the table section is longer than its tables"),
+	REFUSAL (ref_memory_long, "the memory section is longer than its memory"),
+	REFUSAL (ref_globals_long, "the global section is longer than its globals"),
+	REFUSAL (ref_exports_long, "the export section is longer than its exports"),
 };
 
 // ---- the world ----
@@ -779,6 +870,59 @@ static void test_run_abandoned (void)
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
+// the runtime's build refuses an instruction past WebAssembly 1.0 at load, and traps an indirect call of another type
+static void test_runtime_features (void)
+{
+	movecode_t	*m;
+	pmove_t		pm;
+	char		why[256] = "";
+
+	TEST_CHECK (Movecode_Check (mod_bulk, sizeof(mod_bulk), why, sizeof(why)));
+	TEST_CHECK (!Movecode_Open (mod_bulk, sizeof(mod_bulk), why, sizeof(why)));
+	TEST_CHECK_ (strstr (why, "unsupported opcode fc 0b") != NULL, "bulk memory: %s", why);
+	m = OPEN (mod_indirect);
+	Test_Pmove (&pm);
+	Test_Refused (m, &pm, "type mismatch");
+	Movecode_Close (m);
+}
+
+// a host call with an argument that is not finite traps before the world is asked
+static void test_run_nan_argument (void)
+{
+	movecode_t	*m = OPEN (mod_nan);
+	pmove_t		pm;
+
+	Test_Pmove (&pm);
+	Test_Refused (m, &pm, "kp_pointcontents: an argument that is not a finite number");
+	Movecode_Close (m);
+}
+
+// kp_io_offset making a host call, or answering below 0, refuses the module with the bridge's reason
+static void test_open_io_refused (void)
+{
+	int		blocks = fake_zone_blocks;
+	char	why[256] = "";
+
+	TEST_CHECK (!Movecode_Open (mod_io_host, sizeof(mod_io_host), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
+	TEST_CHECK (!Movecode_Open (mod_io_negative, sizeof(mod_io_negative), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "kp_io_offset gave -1: the 364 bytes of the records do not fit in the memory of 65536"),
+		"%s", why);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// an immutable global exported as __stack_pointer: the module opens and runs, and nothing is restored there
+static void test_run_fixed_stack_pointer (void)
+{
+	movecode_t	*m = OPEN (mod_fixed_sp);
+	pmove_t		pm;
+
+	Test_Pmove (&pm);
+	Test_Run (m, &pm);
+	Test_Run (m, &pm);
+	Movecode_Close (m);
+}
+
 static int Host_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize)
 {
 	world_traces++;
@@ -824,5 +968,9 @@ TEST_LIST = {
 	{ "run_recursion", test_run_recursion },
 	{ "run_abandoned", test_run_abandoned },
 	{ "host_call_instantiating", test_host_call_instantiating },
+	{ "runtime_features", test_runtime_features },
+	{ "run_nan_argument", test_run_nan_argument },
+	{ "open_io_refused", test_open_io_refused },
+	{ "run_fixed_stack_pointer", test_run_fixed_stack_pointer },
 	{ NULL, NULL }
 };
