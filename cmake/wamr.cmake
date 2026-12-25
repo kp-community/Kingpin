@@ -92,6 +92,15 @@ endif()
 if(KP_SANITIZE)
 	target_compile_options(kp_wamr PRIVATE -fno-sanitize=alignment)
 endif()
+# AddressSanitizer's fake stack is off for the runtime alone: the runtime checks the native stack left by comparing the
+# address of a local with the thread's stack, and a local on the fake stack (use-after-return detection) is not on it
+if(KP_SANITIZE AND "${CMAKE_C_FLAGS}" MATCHES "-fsanitize=[a-z,]*address")
+	if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+		target_compile_options(kp_wamr PRIVATE -fsanitize-address-use-after-return=never)
+	else()
+		target_compile_options(kp_wamr PRIVATE --param=asan-use-after-return=0)
+	endif()
+endif()
 if(WIN32)
 	# win_clock.c calls NtQueryTimerResolution; win_socket.c's functions are compiled, though nothing starts them
 	target_link_libraries(kp_wamr INTERFACE ntdll ws2_32)
