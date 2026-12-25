@@ -110,7 +110,7 @@ static int Warp_AxisCuts (double span)
 	int		cuts = 1;
 
 	for (; span >= 72; cuts++)
-		span = span / 2 + SUBDIVIDE_SIZE / 2;
+		span = span / 2 + SUBDIVIDE_SIZE * 0.5;
 	return cuts;
 }
 
