@@ -31,11 +31,9 @@ cvar_t	*verbose;
 
 #define	MAXPRINTMSG	4096
 
-#define MAX_NUM_ARGVS	50
-
 
 int		com_argc;
-char	*com_argv[MAX_NUM_ARGVS+1];
+char	**com_argv;		// the command line's arguments and a NULL, allocated once (COM_InitArgv)
 
 int		realtime;
 
@@ -498,8 +496,9 @@ void COM_InitArgv (int argc, char **argv)
 {
 	int		i;
 
-	if (argc > MAX_NUM_ARGVS)
-		Com_Error (ERR_FATAL, "argc > MAX_NUM_ARGVS");
+	com_argv = malloc (((size_t)argc + 1) * sizeof(*com_argv));
+	if (!com_argv)
+		Sys_Error ("no memory for the %i command line arguments", argc);
 	com_argc = argc;
 	for (i=0 ; i<argc ; i++)
 	{
@@ -512,20 +511,7 @@ void COM_InitArgv (int argc, char **argv)
 		else
 			com_argv[i] = argv[i];
 	}
-}
-
-/*
-================
-COM_AddParm
-
-Adds the given string at the end of the current argument list
-================
-*/
-void COM_AddParm (char *parm)
-{
-	if (com_argc == MAX_NUM_ARGVS)
-		Com_Error (ERR_FATAL, "COM_AddParm: MAX_NUM)ARGS");
-	com_argv[com_argc++] = parm;
+	com_argv[argc] = NULL;
 }
 
 

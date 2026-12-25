@@ -21,7 +21,6 @@ See the GNU General Public License for more details.
 
 #include <limits.h>
 
-#define MAX_ENGINE_ARGS	51			// the engine takes 50 arguments (COM_InitArgv), and the NULL
 #define MAX_AT			256
 #define MAX_SCENE		65536		// the longest scene file
 #define MAX_SETS		16
@@ -44,7 +43,7 @@ static char		*home, *demo, *scene_map;
 static char		*scene, *scene_cl;		// the scene file's text, and a copy its cl lines' commands point into
 static qboolean	casepath_test;
 static const char	*loader_cases, *loader_out, *loader_group, *loader_only;	// --loader-cases and its options
-static char		*engine_argv[MAX_ENGINE_ARGS];
+static char		**engine_argv;			// the engine's command line, and a NULL (AddArgs)
 static int		engine_argc;
 static at_t		at[MAX_AT];				// in server mode: the operator's lines, at milliseconds
 static int		num_at, next_at;
@@ -369,7 +368,7 @@ const char *Host_GameLibrary (void)
 	return game_library;
 }
 
-// appends arguments, up to a NULL, to the engine's command line
+// appends arguments, up to a NULL, to the engine's command line, which grows with them and ends with a NULL
 static void AddArgs (char *arg, ...)
 {
 	va_list	ap;
@@ -377,13 +376,16 @@ static void AddArgs (char *arg, ...)
 	va_start (ap, arg);
 	for (; arg; arg = va_arg (ap, char *))
 	{
-		if (engine_argc == MAX_ENGINE_ARGS - 1)
+		char	**grown = realloc (engine_argv, ((size_t)engine_argc + 2) * sizeof(*engine_argv));
+
+		if (!grown)
 		{
-			fprintf (stderr, "kphost: more than %d arguments for the engine (each set line of a scenario is three)\n",
-				MAX_ENGINE_ARGS - 1);
+			fprintf (stderr, "kphost: no memory for the engine's command line\n");
 			exit (2);
 		}
+		engine_argv = grown;
 		engine_argv[engine_argc++] = arg;
+		engine_argv[engine_argc] = NULL;
 	}
 	va_end (ap);
 }
@@ -467,7 +469,6 @@ static void Options (int argc, char **argv)
 		AddArgs ("+demomap", demo, NULL);
 	if (scene)
 		AddArgs ("+map", scene_map, NULL);
-	engine_argv[engine_argc] = NULL;
 }
 
 // after each frame: false when the run failed

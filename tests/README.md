@@ -768,7 +768,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `handshake` | two clients join one after the other and each writes a line with the number of reliable datagrams it was sent from its `new` to its `precache` and a hash of the configstrings and baselines in them: its hash file holds the count and the data hash, so a change to how the server paces the handshake shows as a count and not as other data |
 | `userinfo_commands` | one client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands players, score and info; the game stuffs a line into its command buffer |
 | `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
-| `console` | the operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
+| `console` | the operator reads back the five settings the server was started with, then runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
 | `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
 | `serverrecord` | the operator starts a server demo with two clients in the game and stops it later while the game spawns and slides entities and sends an explosion; the demo's hash is in the hash file |
 | `downloads` | a client downloads a file a block at a time with `download` and `nextdl`, asks for a name the server refuses and one that is not there, and downloads another file with `download5` and `nextdl2` |

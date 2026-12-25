@@ -56,9 +56,8 @@ unsigned	sys_frame_time;
 
 static HANDLE		qwclsemaphore;
 
-#define	MAX_NUM_ARGVS	128
 int			argc;
-char		*argv[MAX_NUM_ARGVS];
+char		**argv;
 
 
 /*
@@ -668,10 +667,15 @@ ParseCommandLine
 */
 void ParseCommandLine (LPSTR lpCmdLine)
 {
+	// room for the program's name, a NULL and the most arguments the line can hold: (length + 1) / 2, each a character
+	// and a separator but the last
+	argv = malloc (((strlen (lpCmdLine) + 1) / 2 + 2) * sizeof(*argv));
+	if (!argv)
+		Sys_Error ("no memory for the command line");
 	argc = 1;
 	argv[0] = "exe";
 
-	while (*lpCmdLine && (argc < MAX_NUM_ARGVS))
+	while (*lpCmdLine)
 	{
 		while (*lpCmdLine && ((*lpCmdLine <= 32) || (*lpCmdLine > 126)))
 			lpCmdLine++;
@@ -692,7 +696,7 @@ void ParseCommandLine (LPSTR lpCmdLine)
 			
 		}
 	}
-
+	argv[argc] = NULL;
 }
 
 /*

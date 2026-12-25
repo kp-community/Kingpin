@@ -738,9 +738,15 @@ def command_text() -> Scenario:
 
 @scenario
 def console() -> Scenario:
-    """The operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick on the console of a server with
-    two clients in the game; the kicked client's place goes through its zombie time."""
+    """The operator reads back the five settings the server was started with on its command line, then runs
+    serverinfo, dumpuser, say, set, sv, heartbeat and kick on the console of a server with two clients in the game;
+    the kicked client's place goes through its zombie time."""
     s = new(console, 6500)
+    for name, value in (("hostname", "RigStart"), ("timelimit", "17"), ("fraglimit", "23"), ("cashlimit", "41")):
+        s.set(name, value)
+    for i, (name, value) in enumerate((("maxclients", str(s.maxclients)), *s.sets)):
+        s.op(1700 + 100 * i, name)
+        s.expect_con(f'\\"{name}\\" is \\"{value}\\"')
     s.client(500).move(MOVE_MSEC)
     s.client(700).move(MOVE_MSEC)
     for time, command in (
