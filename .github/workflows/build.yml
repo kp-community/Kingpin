@@ -1,7 +1,9 @@
 name: Build
 
-# a version tag (and a run by hand, to try a release candidate first) also runs the pre-release tests: label prerelease,
-# the slow tests of rare regressions (tests/README.md, "CI")
+# Pull requests and pushes to main run one quick compiler per platform: win32-release and linux-gcc, and the Python
+# checks. A version tag (and a run by hand, to try a release candidate first) also runs the slow checks, win64,
+# linux-clang, linux-asan and linux-tsan (the jobs *-release-compilers, which share their steps with windows and linux),
+# and the pre-release tests: label prerelease, the slow tests of rare regressions (tests/README.md, "CI").
 on:
   pull_request:
   push:
@@ -30,13 +32,7 @@ jobs:
             mesa: x86
             tests: -LE prerelease
             prerelease: -L prerelease
-          # the same on x64; the test scripts' own tests (label selftest: Python only) run in win32-release
-          - preset: win64
-            vcarch: x64
-            mesa: x64
-            tests: -LE "selftest|prerelease"
-            prerelease: -L prerelease -LE selftest
-    steps:
+    steps: &windows-steps
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -184,6 +180,23 @@ jobs:
           print(f"{len(sources)} file(s) checked, {found} finding(s) on changed lines.")
           sys.exit(1 if found else 0)
 
+  # the slow Windows compiler, on a release only: the steps of the windows job
+  windows-release-compilers:
+    name: Windows (${{ matrix.preset }})
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the same on x64; the test scripts' own tests (label selftest: Python only) run in win32-release
+          - preset: win64
+            vcarch: x64
+            mesa: x64
+            tests: -LE "selftest|prerelease"
+            prerelease: -L prerelease -LE selftest
+    steps: *windows-steps
+
   linux:
     name: Linux (${{ matrix.preset }})
     runs-on: ubuntu-24.04
@@ -197,17 +210,7 @@ jobs:
           - preset: linux-gcc
             tests: -LE prerelease
             prerelease: -L prerelease
-          # the engine as clang optimises it, uninstrumented; the loader tests run in linux-gcc and linux-asan
-          - preset: linux-clang
-            tests: -LE 'loader|worst|selftest'
-          # the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included
-          - preset: linux-asan
-            tests: -LE 'selftest|prerelease'
-            prerelease: -L prerelease -LE selftest
-          # the engine's threads run in the host's tests and the scenes; the loader tests run on one thread
-          - preset: linux-tsan
-            tests: -LE 'loader|worst|selftest'
-    steps:
+    steps: &linux-steps
       # the whole history: a failed client scene or server scenario is explained against the commit that last changed
       # its hash file
       - uses: actions/checkout@v4
@@ -307,6 +310,29 @@ jobs:
           name: server-scenario-field-diffs
           path: build/linux-gcc/tests/server/out/explained/explain/*.txt
           if-no-files-found: ignore
+
+  # the slow Linux compilers, on a release only: the steps of the linux job
+  linux-release-compilers:
+    name: Linux (${{ matrix.preset }})
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      # as in the linux job: the suites each job runs, by ctest label
+      matrix:
+        include:
+          # the engine as clang optimises it, uninstrumented (the client scenes' cc=clang hash lines); the loader tests
+          # run in linux-gcc and linux-asan
+          - preset: linux-clang
+            tests: -LE 'loader|worst|selftest'
+          # the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included
+          - preset: linux-asan
+            tests: -LE 'selftest|prerelease'
+            prerelease: -L prerelease -LE selftest
+          # the engine's threads run in the host's tests and the scenes; the loader tests run on one thread
+          - preset: linux-tsan
+            tests: -LE 'loader|worst|selftest'
+    steps: *linux-steps
 
   python:
     name: Python (tests)

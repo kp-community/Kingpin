@@ -1521,8 +1521,9 @@ calls, and the test controls those fakes. The unit's own code is the engine's, n
 [Acutest](https://github.com/mity/acutest) (`tests/unit/acutest.h`, one header, MIT licence kept in its header: the version
 of commit `31751b4089c93b46a9fd8a8183a695f772de66de`, 2024-01-24, SHA-256
 `dd7be5716a7811ae2d967c0e6e660393291583ba3e1712d4083570337ab3f619`; Acutest has no tagged releases). They build and run
-on every platform and every compiler of CI, with the sanitizers. Their CTest names start with `unit.`; they carry the label
-`unit`, which the loader tests (see "The loader tests") also carry, so `-L ^unit$` runs both and `-R ^unit\.` only these:
+on every platform and every compiler of CI, with the sanitizers (the slow compilers and the sanitizers on a release:
+see "CI"). Their CTest names start with `unit.`; they carry the label `unit`, which the loader tests (see "The loader
+tests") also carry, so `-L ^unit$` runs both and `-R ^unit\.` only these:
 
 ```
 ctest --test-dir build/linux-gcc -R ^unit\. --output-on-failure
@@ -1591,7 +1592,14 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 ## CI
 
-The two Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with
+Pull requests and pushes to `main` run one quick compiler per platform: the `win32-release` and `linux-gcc` jobs of
+`.github/workflows/build.yml`, and the `Python (tests)` job. The slow compilers, `win64`, `linux-clang`, `linux-asan`
+and `linux-tsan` (the jobs `windows-release-compilers` and `linux-release-compilers`, which run the same steps as
+`windows` and `linux`), run only on a version tag (`v*`, a release) and on a run started by hand (`workflow_dispatch`,
+to try a release candidate first). The `Runs` column of the table below says which. Before a release, run the Build
+workflow by hand on the candidate.
+
+The two Windows jobs (`win32-release`, `win64`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. The four Linux jobs
@@ -1604,14 +1612,19 @@ maps, beside `loader.qbsp_twins` on the small ones): the pull requests and `main
 release) or a run started by hand (`workflow_dispatch`, to try a release candidate first) runs them in a step of their
 own, "Pre-release tests", in the jobs that run the loader tests.
 
-| Job | ctest | Pre-release tests | Why |
-|---|---|---|---|
-| `win32-release` | `-LE prerelease` | `-L prerelease` | the renderer tests on the shipped build, the loaders on x86 |
-| `win64` | `-LE "selftest\|prerelease"` | `-L prerelease -LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
-| `linux-gcc` | `-LE prerelease` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
-| `linux-clang` | `-LE 'loader\|worst\|selftest'` | | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
-| `linux-asan` | `-LE 'selftest\|prerelease'` | `-L prerelease -LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
-| `linux-tsan` | `-LE 'loader\|worst\|selftest'` | | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
+| Job | Runs | ctest | Pre-release tests | Why |
+|---|---|---|---|---|
+| `win32-release` | always | `-LE prerelease` | `-L prerelease` | the renderer tests on the shipped build, the loaders on x86 |
+| `win64` | release | `-LE "selftest\|prerelease"` | `-L prerelease -LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
+| `linux-gcc` | always | `-LE prerelease` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
+| `linux-clang` | release | `-LE 'loader\|worst\|selftest'` | | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
+| `linux-asan` | release | `-LE 'selftest\|prerelease'` | `-L prerelease -LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
+| `linux-tsan` | release | `-LE 'loader\|worst\|selftest'` | | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
+
+"always" is every pull request, push to `main`, version tag and run by hand; "release" is a version tag or a run by
+hand. So on a pull request only `linux-gcc`'s `cc=gcc` lines of the client scenes are checked: a change that moves a
+scene's hash is still blessed on `linux-gcc` and `linux-clang` (each adds its own `raw` line), and the clang lines are
+checked on the next release run.
 
 The same run by hand, in a build configured with `-DKP_BUILD_TESTS=ON`, for example
 `ctest --test-dir build/linux-tsan -j 4 --output-on-failure -LE 'loader|worst|selftest'`. The tests can run side by
