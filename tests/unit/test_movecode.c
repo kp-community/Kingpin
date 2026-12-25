@@ -609,6 +609,12 @@ static void test_run_bad_output (void)
 		{ 56, 0, 1, "kp_move wrote a touched entity 0: the step's traces gave 0 tokens" },
 		{ 228, 0, 1, "kp_move wrote groundentity 1: the step's traces gave 0 tokens" },
 		{ 236, 0, 4, "kp_move wrote waterlevel 4 (0 to 3)" },
+		{ 240, 0, 9, "kp_move wrote footsteptype 9 (0 to 8)" },
+		{ 240, -1, -1, "kp_move wrote footsteptype -1 (0 to 8)" },
+		{ 244, 0, 2, "kp_move wrote wall_collision 2 (0 to 1)" },
+		{ 188, 0x43C8, 0, "kp_move wrote viewangles 400 (-360 to 360)" },				// 400.0f
+		{ 216, 0xC59C, 0x4000, "kp_move wrote maxs -5000 (-4096 to 4096)" },			// -5000.0f
+		{ 248, 0x43B5, 0x0080, "kp_move wrote vehicle_vec 362.004 (-360 to 360)" },	// 362.00391f
 	};
 	int			blocks = fake_zone_blocks;
 	movecode_t	*m = OPEN (mod_poke);
@@ -630,6 +636,16 @@ static void test_run_bad_output (void)
 	pm.cmd.angles[1] = 3;
 	if (Test_Run (m, &pm))
 		TEST_CHECK (pm.waterlevel == 3);
+	Test_Pmove (&pm);
+	pm.cmd.forwardmove = 240;
+	pm.cmd.angles[1] = 8;
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.footsteptype == 8);
+	Test_Pmove (&pm);
+	pm.cmd.forwardmove = 216;
+	pm.cmd.angles[0] = (short)0x4580;		// 4096.0f
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.maxs[0] == 4096);
 	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }

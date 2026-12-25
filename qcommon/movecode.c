@@ -63,20 +63,24 @@ static const struct
 	{ "s.runscale", offsetof (kpm_out_t, s.runscale), 1, 0, 255 },
 	{ "numtouch", offsetof (kpm_out_t, numtouch), 1, 0, KPM_MAXTOUCH },
 	{ "waterlevel", offsetof (kpm_out_t, waterlevel), 1, 0, 3 },
+	{ "footsteptype", offsetof (kpm_out_t, footsteptype), 1, 0, 8 },
+	{ "wall_collision", offsetof (kpm_out_t, wall_collision), 1, 0, 1 },
+	// watertype is a set of CONTENTS_* bits: every value is one
 };
 
-// the step's output fields that are floats, which must be finite
+// the step's output fields that are floats, which must be finite and at most limit from 0
 static const struct
 {
 	const char	*name;
 	size_t		offset;
 	int			count;
+	float		limit;
 } movecode_floats[] = {
-	{ "viewangles", offsetof (kpm_out_t, viewangles), 3 },
-	{ "viewheight", offsetof (kpm_out_t, viewheight), 1 },
-	{ "mins", offsetof (kpm_out_t, mins), 3 },
-	{ "maxs", offsetof (kpm_out_t, maxs), 3 },
-	{ "vehicle_vec", offsetof (kpm_out_t, vehicle_vec), 3 },
+	{ "viewangles", offsetof (kpm_out_t, viewangles), 3, KPM_MAX_ANGLE },
+	{ "viewheight", offsetof (kpm_out_t, viewheight), 1, KPM_MAX_EXTENT },
+	{ "mins", offsetof (kpm_out_t, mins), 3, KPM_MAX_EXTENT },
+	{ "maxs", offsetof (kpm_out_t, maxs), 3, KPM_MAX_EXTENT },
+	{ "vehicle_vec", offsetof (kpm_out_t, vehicle_vec), 3, KPM_MAX_ANGLE },
 };
 
 /*
@@ -289,7 +293,8 @@ static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, 
 	return false;
 }
 
-// every value of the step's output in its range, every float finite, every token one the step's traces gave
+// every value of the step's output in its range, every float finite and in its range, every token one the step's traces
+// gave
 static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, char *why, int whysize)
 {
 	int32_t	v;
@@ -314,6 +319,12 @@ static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, char *wh
 			if (!isfinite (f))
 			{
 				snprintf (why, whysize, "%s wrote %s that is not a finite number", KPM_EXPORT_MOVE, movecode_floats[i].name);
+				return false;
+			}
+			if (f < -movecode_floats[i].limit || f > movecode_floats[i].limit)
+			{
+				snprintf (why, whysize, "%s wrote %s %g (%g to %g)", KPM_EXPORT_MOVE, movecode_floats[i].name, f,
+					-movecode_floats[i].limit, movecode_floats[i].limit);
 				return false;
 			}
 		}

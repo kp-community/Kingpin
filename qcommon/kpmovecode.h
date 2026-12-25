@@ -54,6 +54,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_PAGES		4			// its memory, at most, in WebAssembly pages of 64 KiB
 #define KPM_MAXTOUCH		32			// the entities one step can report touching (MAXTOUCH)
 #define KPM_MAX_TOKENS		4096		// the entity tokens one step can be given (one per trace that hits an entity)
+#define KPM_MAX_ANGLE		360			// a view or vehicle angle a step writes, at most, from 0, in degrees
+#define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, at most, from 0, in units
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -103,15 +105,15 @@ typedef struct
 	kpm_state_t	s;
 	int32_t		numtouch;			// 0 to KPM_MAXTOUCH
 	int32_t		touch[KPM_MAXTOUCH];	// tokens of the entities touched, as this call's traces gave them
-	float		viewangles[3];		// clamped as the movement clamps them
-	float		viewheight;
-	float		mins[3], maxs[3];	// the bounding box
+	float		viewangles[3];		// clamped as the movement clamps them; -KPM_MAX_ANGLE to KPM_MAX_ANGLE
+	float		viewheight;			// -KPM_MAX_EXTENT to KPM_MAX_EXTENT
+	float		mins[3], maxs[3];	// the bounding box; -KPM_MAX_EXTENT to KPM_MAX_EXTENT
 	int32_t		groundentity;		// token of the entity stood on (from this call's traces), 0 = none
-	int32_t		watertype;			// CONTENTS_* of the water the player is in
+	int32_t		watertype;			// CONTENTS_* bits of the water the player is in (any set)
 	int32_t		waterlevel;			// 0 to 3
-	int32_t		footsteptype;		// the surface under the player, for footstep sounds
-	int32_t		wall_collision;		// 1: a vehicle hit a wall
-	float		vehicle_vec[3];		// vehicle pitch (0) and roll (2) from the ground probes
+	int32_t		footsteptype;		// 0 to 8: the surface under the player, for footstep sounds
+	int32_t		wall_collision;		// 0, or 1: a vehicle hit a wall
+	float		vehicle_vec[3];		// vehicle pitch (0) and roll (2) from the ground probes; -KPM_MAX_ANGLE to KPM_MAX_ANGLE
 } kpm_out_t;
 
 // what the engine writes for one trace (KPM_IMPORT_TRACE)
