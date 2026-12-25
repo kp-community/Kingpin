@@ -67,7 +67,7 @@ float	pm_hovercar_accel = 3;				/* hovercar acceleration */
 vec3_t	pm_vehicle_mins = {-4, -4, 0};		/* hull mins of the vehicle ground probes */
 vec3_t	pm_vehicle_maxs = {4, 4, 4};		/* hull maxs of the vehicle ground probes */
 
-vec3_t	pm_vehicle_vec;					/* vehicle pitch (0) and roll (2) from the ground probes, read by cl_predcore.c */
+vec3_t	pm_vehicle_vec;					/* vehicle pitch (0) and roll (2) from the ground probes, copied by PM_Step */
 
 /*
 
