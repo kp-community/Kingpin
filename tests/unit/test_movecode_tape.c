@@ -416,6 +416,7 @@ static void run_tape (movecode_t *m, int count, tape_result_t *res)
 #endif
 	memset (res, 0, sizeof(*res));
 	SHA256_Init (&t.sha);
+	t.count = 0;
 	r.s = TAPE_SEED;
 	world_reset ();
 	for (i = 0; i < count; i++)
