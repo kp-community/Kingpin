@@ -583,6 +583,7 @@ it is changing to a different game directory.
 */
 void SV_ShutdownGameProgs (void)
 {
+	Movelevel_ServerStop ();
 	if (!ge)
 		return;
 	SV_GameExtensionsShutdown ();
@@ -590,7 +591,6 @@ void SV_ShutdownGameProgs (void)
 	if (ge != &no_game)
 		Sys_UnloadGame ();
 	ge = NULL;
-	Movelevel_ServerStop ();
 	svs.game_features = 0;
 	Cvar_ForceSet ("g_features", "0");
 	Cvar_ForceSet ("g_idle", "0");
