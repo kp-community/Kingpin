@@ -46,7 +46,7 @@ void Com_Printf (char *msg, ...)
 // not call the game's imports, so it records the first check that failed; the game's Init then reports it with the
 // import error, which ends the scenario, as does an Init that no call of SetGameExtensions came before. With the
 // environment variable KP_EXTPROBE set to "none" the module expects no table for the test extension, as in the
-// engine's own program, which registers no extension (host.dedicated_console).
+// engine's own program, which does not register it (host.dedicated_console).
 static kp_get_extension_t	get_extension;
 static const char			*probe_failed;
 static int					probe_calls;
@@ -73,6 +73,7 @@ void KP_EXT_CALL SetGameExtensions (kp_get_extension_t GetExtension)
 	const host_test_extension_t	*table;
 
 	get_extension = GetExtension;
+	Game_SetExtensions (GetExtension);
 	probe_calls++;
 	Probe (GetExtension != NULL, "the server's GetExtension");
 	if (!GetExtension)

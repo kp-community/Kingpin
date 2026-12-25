@@ -104,7 +104,7 @@ kp_set_game_extensions_t Sys_GetGameExtensionEntry (void)
 	kp_set_game_extensions_t	set;
 
 	if (!game_library)
-		return NULL;
+		return Game_SetExtensions;		// the stub game linked in
 	*(void **)&set = dlsym (game_library, KP_SET_GAME_EXTENSIONS_NAME);
 	return set;
 }

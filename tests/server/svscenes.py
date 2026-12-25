@@ -910,6 +910,35 @@ def console() -> Scenario:
 
 
 @scenario
+def object_bounds() -> Scenario:
+    """The game loads the part boxes of three MDX models and of a missing one with gi.GetObjectBounds and asks the
+    server's object bounds extension how many frames each block it was given holds; it loads one model again (the
+    server's cache gives the same blocks) and asks for slots that hold no block; it clears the server's cache and fills
+    its first slot again with another model."""
+    s = new(object_bounds, 3000)
+    s.client(500).move(MOVE_MSEC)
+    six = "models/gen/bodyup6.mdx"
+    s.sv(3, "bounds", TWOBOX, BALL, six, "models/gen/missing.mdx")
+    s.sv(4, "bounds", TWOBOX)
+    s.sv(4, "boundsframes", 0, -1, 6, 2048, 2049)
+    s.sv(5, "boundsclear")
+    s.sv(5, "bounds", BALL)
+    s.sv(5, "boundsframes", 1, 2)
+    for line in (
+        f"bounds {TWOBOX} slots=1,2 frames=8,8",
+        f"bounds {BALL} slots=3 frames=2",
+        f"bounds {six} slots=4,5 frames=6,6",
+        "bounds models/gen/missing.mdx slots=- frames=-",
+        "boundsframes 0=0 -1=0 6=0 2048=0 2049=0",
+        f"bounds {BALL} slots=1 frames=2",
+        "boundsframes 1=2 2=8",
+    ):
+        s.expect_con(line)
+    s.expect(1, "spawned", 3000)
+    return s
+
+
+@scenario
 def idle() -> Scenario:
     """The game suspends itself on a server with no client; a client connects later, the game wakes and the client
     plays."""

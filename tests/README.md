@@ -308,7 +308,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | Path | What |
 |---|---|
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
-| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
+| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines; the stub game linked in gets the server's `GetExtension` as a game library's `SetGameExtensions` would (KP-RFC 0002) |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes; `host_spoof ADDRESS WORD TEXT`, which puts a connectionless datagram `WORD`, new line, `TEXT`, new line in the client's queue as if from ADDRESS; `host_netdrop MS`, which loses every datagram the server sends the client for the next MS milliseconds (1 to 60000) of the virtual clock (`net_unix.c`), what the client sends still arriving |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
@@ -317,7 +317,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect (but one named `refused`, which it refuses with a `rejmsg`), enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
-| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library` and `host.dedicated_console`): its `GetGameAPI`, a scene without `sv` lines unless `KP_GAME_SCENE` holds the text of one (its `sv` lines played, frame 0's while the level loads: `host.kpnp_download`), and a `SetGameExtensions` that is the module's side of the extension interface's probe (KP-RFC 0002): it checks the lookups through the server's `GetExtension`, and its `Init` ends the scenario if one gave a wrong answer or no call of `SetGameExtensions` came before it. With `KP_EXTPROBE` set to `none` it expects no test extension (the engine's own program registers none: `host.dedicated_console`) |
+| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library` and `host.dedicated_console`): its `GetGameAPI`, a scene without `sv` lines unless `KP_GAME_SCENE` holds the text of one (its `sv` lines played, frame 0's while the level loads: `host.kpnp_download`), and a `SetGameExtensions` that is the module's side of the extension interface's probe (KP-RFC 0002): it checks the lookups through the server's `GetExtension`, and its `Init` ends the scenario if one gave a wrong answer or no call of `SetGameExtensions` came before it. With `KP_EXTPROBE` set to `none` it expects no test extension (the engine's own program does not register it: `host.dedicated_console`) |
 | `host/play.py` | plays demos and client scenes in `kphost` and checks them |
 | `host/clscenes.py` | the client scenes (see "The client scenes") |
 | `host/dedicated.py` | runs the engine's own program as a dedicated server and checks its console (`host.dedicated_console`) |
@@ -570,7 +570,11 @@ cl 140 +forward
   scenarios": a line `framerate ENT N` on the server's console for each client in the game, its entity number and the
   frames a second the server wrote that it sends it; nothing without it), `features N` (a line of frame 0 only, read
   when the game starts rather than at its frame: the game feature bits the game sets in its `Init`, of which only
-  `GMF_VARIABLE_FPS`, 2048, is allowed), `changemap MAP`.
+  `GMF_VARIABLE_FPS`, 2048, is allowed), `bounds FILE...` (`gi.GetObjectBounds` on each MDX file into a part of its
+  own, then a line `bounds FILE slots=A,B frames=X,Y` on the server's console: the slots the server set in the part
+  and the frame count its object bounds extension, `game/kp_object_bounds.h`, gives for each; `-` for none, or
+  without the extension), `boundsframes SLOT...` (a line `boundsframes SLOT=N ...` with the extension's count for each
+  slot), `boundsclear` (`gi.ClearObjectBoundsCached`, and the game's bounds array is empty again), `changemap MAP`.
   Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a
   wrong one ends the map with a game error naming the line, and the scene fails. The game answers a client's `players`
   command with a line `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its
@@ -899,6 +903,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
 | `console` | the operator reads back the five settings the server was started with, then runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
 | `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
+| `object_bounds` | the game loads the part boxes of three MDX models and a missing one (`gi.GetObjectBounds`) and asks the server's object bounds extension (`game/kp_object_bounds.h`) for each block's frame count; a second load of one model gives the same blocks, slots that hold no block give 0, and a block loaded after the game clears the server's cache gives its own count |
 | `serverrecord` | the operator starts a server demo with two clients in the game and stops it later while the game spawns and slides entities and sends an explosion; the demo's hash is in the hash file |
 | `downloads` | a client downloads a file a block at a time with `download` and `nextdl`, asks for a name the server refuses and one that is not there, and downloads another file with `download5` and `nextdl2` |
 | `loss` | two clients walk while datagrams are lost, repeated, swapped and delayed in both directions, and all the server's datagrams to one client are lost for three seconds, more than the frames the server keeps, while the game changes a configstring |

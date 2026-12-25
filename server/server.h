@@ -45,6 +45,7 @@ typedef enum {
 								// more, and a demo's unless it says otherwise
 #define	SV_FPS_MAX		100		// sv_fps runs at 10, 20, 40, 50 or 100 (a multiple of 10 that divides 1000)
 #define	SV_FAST_RATE	15000	// a client whose rate is below this is sent 10 frames a second (kpded2)
+#define	MAX_OBJECTBOUNDS	0x800	// the blocks PF_GetObjectBounds puts in the game's bounds array (Kingpin 1.21's limit)
 
 /* Quake II 3.19's server_t, with Kingpin's object-bounds cache at the end */
 typedef struct
@@ -72,12 +73,13 @@ typedef struct
 	FILE		*demofile;
 	qboolean	timedemo;		// don't time sync
 
-	// Kingpin addition: PF_GetObjectBounds keeps its MDX object-bounds cache here (256 names, 256 x 8 indexes, a count);
-	// SV_SpawnServer clears it with the rest of sv.
+	// Kingpin addition: PF_GetObjectBounds keeps its MDX object-bounds cache here (256 names, 256 x 8 indexes, a count)
+	// and the frame count of each block it gave the game; SV_SpawnServer clears them with the rest of sv.
 	char		objectbounds_names[256][MAX_QPATH];
 	int			objectbounds_index[256][8];
 	int			num_objectbounds_cached;			// PF_ClearObjectBoundsCached zeroes it
 	qboolean	objectbounds_refused[256];			// the file is missing or damaged; the part is left as it is
+	int			objectbounds_frames[MAX_OBJECTBOUNDS];	// the boxes in the block at each index of the game's array (FrameCount)
 
 	// kpded2's download list (SV_ImageIndex, only for a game that set g_features): files the game named with imageindex, sent to a
 	// connecting client in place of the image names so that it downloads them; the image names follow at "begin" (SV_Begin_f)
@@ -534,6 +536,7 @@ void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NU
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
+void SV_ObjectBoundsRegister (void);	// offers KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h); at start-up
 void PF_StopRender (void);
 void PF_SaveCurrentGame (void);
 void SV_InitEdict (edict_t *e);

@@ -19,6 +19,8 @@ See the GNU General Public License for more details.
 #include <setjmp.h>
 #include <stdio.h>
 
+#include "../../game/kp_ext.h"
+
 #define OOB_TEXT	256		// the most of an out-of-band datagram's text the logs write
 
 // the environment, in the logs' host lines
@@ -131,5 +133,6 @@ int		Host_FrameText (const void *text, int length);	// a line of the server log,
 
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);
+void KP_EXT_CALL		Game_SetExtensions (kp_get_extension_t GetExtension);	// its SetGameExtensions
 
 #endif

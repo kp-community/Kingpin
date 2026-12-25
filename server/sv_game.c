@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include "../game/kp_object_bounds.h"
 
 game_export_t	*ge;
 
@@ -115,7 +116,7 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	for (i8 = 0; i8 < 8; i8++)
 		model_part->object_bounds[i8] = 0;
 
-	if (*numbounds > 0x800)
+	if (*numbounds < 0 || *numbounds > MAX_OBJECTBOUNDS)
 	{
 		Com_Printf ("MDX_GetObjectBounds: Out of ObjectBounds items\n\n");
 		FS_FreeFile (buf);
@@ -125,16 +126,18 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	sv.objectbounds_refused[sv.num_objectbounds_cached] = false;
 	memset (sv.objectbounds_index[sv.num_objectbounds_cached], 0, 0x20);
 	// the original game loops over every sub-object, but objectbounds_index and model_part->object_bounds hold
-	// MAX_MODELPART_OBJECTS (8) entries and the game's bounds array 0x800; models/props/truck/1st.mdx and last.mdx
-	// have 25 sub-objects, which overflowed both. Keep the first 8 (the only ones the 8-bit part masks can address).
+	// MAX_MODELPART_OBJECTS (8) entries and the game's bounds array MAX_OBJECTBOUNDS; models/props/truck/1st.mdx and
+	// last.mdx have 25 sub-objects, which overflowed both. Keep the first 8 (the only ones the 8-bit part masks can
+	// address).
 	if (hdr.num_subobjects > MAX_MODELPART_OBJECTS)
 		Com_DPrintf ("MDX_GetObjectBounds: %s has %i sub-objects, using the first %i\n", mdx_filename, hdr.num_subobjects, MAX_MODELPART_OBJECTS);
-	for (i8 = 0; i8 < nobjects && *numbounds < 0x800; i8++)
+	for (i8 = 0; i8 < nobjects && *numbounds < MAX_OBJECTBOUNDS; i8++)
 	{
 		memj = Z_TagMalloc (hdr.num_frames * (int)sizeof(dmdxbbox_t), 0x2fe);
 		srck = datak + hdr.ofs_bboxframes + i8 * hdr.num_frames * sizeof(dmdxbbox_t);
 		memcpy (memj, srck, hdr.num_frames * sizeof(dmdxbbox_t));
 		bounds[*numbounds] = memj;
+		sv.objectbounds_frames[*numbounds] = hdr.num_frames;
 		model_part->object_bounds[i8] = *numbounds + 1;
 		sv.objectbounds_index[sv.num_objectbounds_cached][i8] = model_part->object_bounds[i8];
 		(*numbounds)++;
@@ -144,6 +147,28 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	strcpy (model_part->objectbounds_filename, mdx_filename);
 	sv.num_objectbounds_cached++;
 	FS_FreeFile (buf);
+}
+
+/*
+================
+SV_ObjectBoundsFrameCount
+
+FrameCount of KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h): the boxes in the block PF_GetObjectBounds gave the
+game under slot (an object_bounds value, the array index plus one) during this map, or 0
+================
+*/
+static int32_t KP_EXT_CALL SV_ObjectBoundsFrameCount (int32_t slot)
+{
+	if (slot < 1 || slot > MAX_OBJECTBOUNDS)
+		return 0;
+	return sv.objectbounds_frames[slot - 1];
+}
+
+static const kp_object_bounds_draft1_t	objectbounds_table = { SV_ObjectBoundsFrameCount };
+
+void SV_ObjectBoundsRegister (void)
+{
+	SV_RegisterExtension (KP_OBJECT_BOUNDS_DRAFT1, &objectbounds_table);
 }
 
 void PF_StopRender (void)

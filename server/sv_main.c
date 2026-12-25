@@ -1413,6 +1413,7 @@ void SV_Init (void)
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
 	SV_DemoInit ();
 	SV_AntilagInit ();
+	SV_ObjectBoundsRegister ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
 	allow_download = Cvar_Get ("allow_download", "1", 0);
 	allow_download_players  = Cvar_Get ("allow_download_players", "1", CVAR_ARCHIVE);

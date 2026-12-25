@@ -20,10 +20,12 @@ See the GNU General Public License for more details.
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
+#include "../../game/kp_object_bounds.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
 #define TAG_LEVEL	766		// freed at each map
+#define MAX_BOUNDS	0x800	// the game's bounds array, as large as the server fills (Kingpin 1.21's size)
 #define CENTER_FRAMES	20		// a centre print every 20 server frames
 // the messages the game writes itself (qcommon/qcommon.h): the muzzle flashes, a temporary entity, the layout string,
 // the inventory's counts and text for the client's command buffer
@@ -74,7 +76,9 @@ static edict_t			*edicts;
 static game_client_t	*clients;
 static int				maxclients;
 static int				framenum;
-static int				numbounds;
+static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this map
+static void				*bounds[MAX_BOUNDS];
+static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
 static edict_t			*mover;
 static edict_t			*pm_passent;
 static int				ammo_icon;
@@ -639,6 +643,61 @@ static void Scene_Respawn (int argc, char **argv)
 	gi.bprintf (PRINT_MEDIUM, "%s respawned\n", Name (ent));
 }
 
+// the server's object bounds extension (game/kp_object_bounds.h), or NULL
+static const kp_object_bounds_draft1_t *Scene_ObjectBounds (void)
+{
+	return get_extension ? get_extension (KP_OBJECT_BOUNDS_DRAFT1) : NULL;
+}
+
+// `bounds FILE...`: gi.GetObjectBounds on each MDX file, then `bounds FILE slots=A,B,... frames=X,Y,...`, the slots
+// it set in the part and the frame count the server's extension gives for each (`frames=-` without the extension)
+static void Scene_Bounds (int argc, char **argv)
+{
+	const kp_object_bounds_draft1_t	*ext = Scene_ObjectBounds ();
+	model_part_t	part;
+	char			slots[128], frames[128];
+	int				i, a;
+
+	if (argc < 4)
+		Scene_Error ("no file for", argv[2]);
+	for (a = 3; a < argc; a++)
+	{
+		memset (&part, 0, sizeof(part));
+		gi.GetObjectBounds (argv[a], &part);
+		slots[0] = frames[0] = 0;
+		for (i = 0; i < MAX_MODELPART_OBJECTS && part.object_bounds[i]; i++)
+		{
+			snprintf (slots + strlen (slots), sizeof(slots) - strlen (slots), "%s%d", i ? "," : "", part.object_bounds[i]);
+			if (ext)
+				snprintf (frames + strlen (frames), sizeof(frames) - strlen (frames), "%s%d", i ? "," : "",
+					(int)ext->FrameCount (part.object_bounds[i]));
+		}
+		(gi.dprintf) ("bounds %s slots=%s frames=%s\n", argv[a], i ? slots : "-", ext && i ? frames : "-");
+	}
+}
+
+// `boundsframes SLOT...`: `boundsframes SLOT=N ...`, the frame count the server's extension gives for each slot (`-`
+// without the extension)
+static void Scene_BoundsFrames (int argc, char **argv)
+{
+	const kp_object_bounds_draft1_t	*ext = Scene_ObjectBounds ();
+	char	text[256];
+	int		a, slot;
+
+	if (argc < 4)
+		Scene_Error ("no slot for", argv[2]);
+	snprintf (text, sizeof(text), "boundsframes");
+	for (a = 3; a < argc; a++)
+	{
+		slot = Scene_Int (argv[a], -0x10000, 0x10000);
+		if (ext)
+			snprintf (text + strlen (text), sizeof(text) - strlen (text), " %d=%d", slot, (int)ext->FrameCount (slot));
+		else
+			snprintf (text + strlen (text), sizeof(text) - strlen (text), " %d=-", slot);
+	}
+	(gi.dprintf) ("%s\n", text);
+}
+
 // runs one sv line; false when it ends the map
 static qboolean Scene_Run (int argc, char **argv)
 {
@@ -808,6 +867,16 @@ static qboolean Scene_Run (int argc, char **argv)
 	{
 		Scene_Need (argc, 2, verb);
 		gi.SetAreaPortalState (Scene_Int (argv[3], 1, 1), !strcmp (argv[4], "open"));
+	}
+	else if (!strcmp (verb, "bounds"))
+		Scene_Bounds (argc, argv);
+	else if (!strcmp (verb, "boundsframes"))
+		Scene_BoundsFrames (argc, argv);
+	else if (!strcmp (verb, "boundsclear"))
+	{
+		Scene_Need (argc, 0, verb);
+		gi.ClearObjectBoundsCached ();
+		numbounds = 0;
 	}
 	else if (!strcmp (verb, "changemap"))
 	{
@@ -1064,6 +1133,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	int		i;
 
 	gi.FreeTags (TAG_LEVEL);
+	numbounds = 0;		// the server's blocks were level memory
 	memset (edicts, 0, ge.max_edicts * sizeof(edict_t));
 	for (i = 0; i < maxclients; i++)
 		edicts[i + 1].client = (gclient_t *)&clients[i];
@@ -1170,6 +1240,7 @@ static void Game_Init (void)
 
 static void Game_Shutdown (void)
 {
+	get_extension = NULL;
 	gi.FreeTags (TAG_LEVEL);
 	gi.FreeTags (TAG_GAME);
 }
@@ -1194,12 +1265,18 @@ static int *Game_GetNumObjectBounds (void)
 
 static void *Game_GetObjectBoundsPointer (void)
 {
-	return NULL;
+	return bounds;
 }
 
 static int Game_GetNumJuniors (void)
 {
 	return 0;
+}
+
+// the stub game's SetGameExtensions: the host's for the stub game linked in (sys_unix.c), gamelib.c's for the library
+void KP_EXT_CALL Game_SetExtensions (kp_get_extension_t GetExtension)
+{
+	get_extension = GetExtension;
 }
 
 game_export_t *Game_GetAPI (game_import_t *import)
