@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include "../qcommon/movelevel.h"
 
 /* data defined in this file */
 cvar_t	*g_vehicle_test;
@@ -313,16 +314,37 @@ static qboolean	sv_level_open = true;	// SV_SetLevelOpen: the level that runs is
 
 /*
 =================
+SV_MovementModule
+=================
+*/
+qboolean SV_MovementModule (void)
+{
+	const byte	*id;
+	int			idlen;
+
+	return !strcmp (Movelevel_ServerMovement (&id, &idlen), MOVELEVEL_MODULE);
+}
+
+/*
+=================
 SV_ClosedLevelText
 
-The reason a level that is not open refuses protocol 32 clients, with no line feed (the print adds its own). The map's
-name is given in printable ASCII: any other byte is written as '?'
+The reason a level that is not open refuses protocol 32 clients, with no line feed (the print adds its own): the game's
+movement module, which a KPNP client with movement modules on runs (the same text closes a KPNP client that does not),
+or the map. The map's name is given in printable ASCII: any other byte is written as '?'
 =================
 */
 void SV_ClosedLevelText (char *text, int size)
 {
 	char	name[sizeof(sv.name)];
 	int		i;
+
+	if (SV_MovementModule () && SV_KpnpOn ())
+	{
+		Com_sprintf (text, size, "This level needs movement-module support: use a Community Kingpin client over KPNP "
+			"with cl_movecode 1.");
+		return;
+	}
 
 	for (i=0 ; i<(int)sizeof(name)-1 && sv.name[i] ; i++)
 		name[i] = (sv.name[i] >= ' ' && sv.name[i] <= '~') ? sv.name[i] : '?';
@@ -671,8 +693,8 @@ gotnewcl:
 ==================
 SV_SetLevelOpen
 
-Keeps SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients. When it
-is not, the connected protocol 32 clients that are not local are sent why, whatever their message level,
+Keeps SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients (its map
+fits the original game, and the game runs no movement module). When it is not, the connected protocol 32 clients that are not local are sent why, whatever their message level,
 and dropped; a game that asked for all disconnects hears of each. KPNP clients stay: SV_KpnpLevel sends
 them the new level. The console line is chosen by SV_KpnpOn before SV_KpnpLevel runs, so a level KPNP
 then fails to declare prints its "KPNP off" line after it
@@ -696,6 +718,9 @@ void SV_SetLevelOpen (qboolean open)
 		who = dedicated->value ? "by network clients: no client can join"
 			: "by network clients: only the local client can join";
 	Com_Printf ("The map %s can't be played %s.\n", sv.name, who);
+	if (SV_MovementModule () && SV_KpnpOn ())
+		Com_Printf ("The game runs a movement module: a KPNP client can join only with movement modules on "
+			"(cl_movecode 1).\n");
 	SV_ClosedLevelText (text, sizeof(text));
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{

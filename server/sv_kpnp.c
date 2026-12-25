@@ -456,6 +456,21 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 		curtime - cl->kpnp.answered, text);
 }
 
+// a client that did not take up the movement modules' extension cannot run the game's module: closed (reason 3) with the
+// text a protocol 32 client is refused with, and dropped. The local client runs the server's own module.
+static qboolean SVK_Admitted (client_t *cl, const kpnp_ev_hello *hello)
+{
+	char	text[MAX_STRING_CHARS];
+
+	if (!SV_MovementModule () || NET_IsLocalAddress (cl->netchan.remote_address)
+		|| Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVECODE))
+		return true;
+	SV_ClosedLevelText (text, sizeof(text));
+	SVK_Close (cl, KPNP_CLOSE_EXTENSION, text);
+	SV_DropClient (cl);
+	return false;
+}
+
 static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 {
 	client_t	*cl = SVK_Slot (c);
@@ -463,6 +478,8 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 	if (!cl)
 		return;
 	SVK_LogOpen (cl, hello);
+	if (!SVK_Admitted (cl, hello))
+		return;
 	cl->kpnp.hello = true;
 	cl->kpnp.max_entities = hello->limits->max_entities < MAX_EDICTS ? hello->limits->max_entities : MAX_EDICTS;
 	cl->kpnp.rate_stated = hello->limits->rate.v;

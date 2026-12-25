@@ -449,7 +449,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	sv.state = serverstate;
 	Com_SetServerState (sv.state);
 
-	open = serverstate != ss_game || CM_FitsOriginal ();
+	open = serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule ());
 	SV_SetLevelOpen (open);
 
 	// create a baseline for more efficient communications
