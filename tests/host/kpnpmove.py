@@ -409,7 +409,14 @@ def main() -> int:
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    with tempfile.TemporaryDirectory(prefix="kpnpmove-", ignore_cleanup_errors=True) as t:
+    with (
+        tempfile.TemporaryDirectory(prefix="kpnpmove-", ignore_cleanup_errors=True) as t,
+        tempfile.TemporaryDirectory(prefix="kpm", dir="/tmp") as short,
+    ):
+        # every program's base folder (cddir) is a short one whose main is a link to --game's: the stub game library
+        # builds file names under cddir in 64-character buffers, and the engine refuses a cddir too long for them
+        (Path(short) / "main").symlink_to(Path(a.game).resolve() / "main", target_is_directory=True)
+        a.game = short
         r = Run(a, Path(t), modfile.variant())
         try:
             kpnp = served(r, run_demo if a.demo else run_all)
