@@ -1965,10 +1965,13 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 Pull requests and pushes to `main` run one quick compiler per platform: the `win32-release` and `linux-gcc` jobs of
 `.github/workflows/build.yml`, and the `Python (tests)` job. The slow compilers, `win64`, `linux-clang`, `linux-asan`
-and `linux-tsan` (the jobs `windows-release-compilers` and `linux-release-compilers`, which run the same steps as
-`windows` and `linux`), run only on a version tag (`v*`, a release) and on a run started by hand (`workflow_dispatch`,
-to try a release candidate first). The `Runs` column of the table below says which. Before a release, run the Build
-workflow by hand on the candidate.
+and `linux-tsan` (a job each, with the same steps as `windows` or `linux`), run only on a version tag (`v*`, a release)
+and on a run started by hand (`workflow_dispatch`, to try a release candidate first). The `Runs` column of the table
+below says which. Before a release, run the Build workflow by hand on the candidate. Each job is named after its
+compiler, `Windows (win64)` or `Linux (linux-asan)` for example, with no matrix, so a job a pull request skips is listed
+under that name too. A pull request also runs `clang-tidy (changed lines)`, a job of its own beside the builds:
+clang-tidy with the repository's `.clang-tidy` on the changed `.c` files, failing on a finding on a line the pull
+request adds or changes; it configures `win32-release` for the generated headers and builds nothing else.
 
 The two Windows jobs (`win32-release`, `win64`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
@@ -2016,4 +2019,7 @@ server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs 
 Every Windows and Linux job then configures a second build tree, `build/<preset>-downstream`, with the example
 downstream built in (`-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second`), builds it with
 warnings as errors and runs `ctest -L downstream` there: the modules' calls on that compiler and platform
-(`downstream/README.md`).
+(`downstream/README.md`). Both builds compile through [ccache](https://ccache.dev/) (the Linux package; on Windows
+the release archive, checked by its SHA-256), within the job only: the second build takes from it every object the
+first compiled from the same preprocessed source and options, and compiles the rest (the modules' files and the files
+that differ without libkpnp or with the modules' list of calls). Its statistics follow the second build in the log.

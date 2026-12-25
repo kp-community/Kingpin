@@ -1,11 +1,12 @@
 name: Build
 
 # Pull requests and pushes to main run one quick compiler per platform: win32-release and linux-gcc, and the Python
-# checks. A version tag (and a run by hand, to try a release candidate first) also runs the slow checks, win64,
-# linux-clang, linux-asan and linux-tsan (the jobs *-release-compilers, which share their steps with windows and linux),
-# and the pre-release tests: label prerelease, the slow tests of rare regressions (tests/README.md, "CI"). Every job
-# builds and tests the engine with libkpnp, the KPNP library, at the tag KPNP_REF; its "Example downstream" build is
-# without it, as the shipped builds are.
+# checks; a pull request also runs clang-tidy on the lines it changes. A version tag (and a run by hand, to try a release
+# candidate first) also runs the slow checks, win64, linux-clang, linux-asan and linux-tsan (one job each, with the steps
+# of windows or linux), and the pre-release tests: label prerelease, the slow tests of rare regressions (tests/README.md,
+# "CI"). Every job builds and tests the engine with libkpnp, the KPNP library, at the tag KPNP_REF; its "Example
+# downstream" build is without it, as the shipped builds are. The jobs name their compiler in a plain name, not from a
+# matrix: a job skipped on a pull request is listed under its name as written.
 on:
   pull_request:
   push:
@@ -23,44 +24,62 @@ concurrency:
 env:
   # the libkpnp release the engine is built and tested with: a tag of kp-community/kp-network-protocol
   KPNP_REF: v0.1.0
+  # ccache, the builds' compiler launcher: paths under the checkout are hashed as relative ones and the build folder is
+  # left out, so the example downstream's build takes every object of the job's first build that it would compile the same
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_NOHASHDIR: 1
 
 jobs:
+  # Each build job's env: PRESET (the CMake preset), TESTS (the ctest label selection), PRERELEASE (the pre-release tests'
+  # selection, empty for none), and on Windows VCARCH (vcvarsall's argument) and MESA (the Mesa build's folder)
   windows:
-    name: Windows (${{ matrix.preset }})
+    name: Windows (win32-release)
     runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # every test (the pre-release ones on a release)
-          - preset: win32-release
-            vcarch: x64_x86
-            mesa: x86
-            tests: -LE prerelease
-            prerelease: -L prerelease
+    # every test (the pre-release ones on a release)
+    env:
+      PRESET: win32-release
+      VCARCH: x64_x86
+      MESA: x86
+      TESTS: -LE prerelease
+      PRERELEASE: -L prerelease
     steps: &windows-steps
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       # libkpnp at KPNP_REF, built into the engine and the tests (KP_KPNP_DIR, cmake/kpnp.cmake)
-      - uses: actions/checkout@v4
+      - &libkpnp
+        uses: actions/checkout@v4
         with:
           repository: kp-community/kp-network-protocol
           ref: ${{ env.KPNP_REF }}
           path: deps/libkpnp
 
-      - name: Compiler environment
+      - &compiler-environment
+        name: Compiler environment
         shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
-          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.vcarch }} || exit /b 1
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" ${{ env.VCARCH }} || exit /b 1
           echo PATH=%PATH%>>"%GITHUB_ENV%"
           echo INCLUDE=%INCLUDE%>>"%GITHUB_ENV%"
           echo LIB=%LIB%>>"%GITHUB_ENV%"
           echo LIBPATH=%LIBPATH%>>"%GITHUB_ENV%"
           echo VSINSTALLDIR=%VSINSTALLDIR%>>"%GITHUB_ENV%"
           cl 2>&1 | findstr /c:"Version"
+
+      # ccache: the release archive, checked by its SHA-256, on the PATH after the compiler's
+      - name: ccache
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP\ccache.zip"
+          curl.exe -sSfL -o $archive https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "E3084BD3660319DD27D561EDB95E33A926B11CA1617985EA50ED8A2EC24FE80E") {
+            throw "the ccache archive's SHA-256 is not the pinned one"
+          }
+          Expand-Archive $archive -DestinationPath $env:RUNNER_TEMP
+          "PATH=$env:RUNNER_TEMP\ccache-4.14.4-windows-x86_64;$env:PATH" | Add-Content $env:GITHUB_ENV
 
       # The renderer tests' picture hashes were made on Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the pal1000/mesa-dist-win
       # build of that release, checked by its SHA-256 and kept in the cache.
@@ -86,7 +105,8 @@ jobs:
 
       # SDL3: the SDL project's development archive for Visual C, checked by its SHA-256 and unpacked into deps/, where
       # the presets look
-      - name: SDL3
+      - &sdl3-windows
+        name: SDL3
         shell: pwsh
         run: |
           $archive = "$env:RUNNER_TEMP\SDL3-devel-3.4.20-VC.zip"
@@ -99,7 +119,8 @@ jobs:
 
       # the loader tests read and write the file formats with Construct: the packages of tests/requirements.txt, with
       # their hashes, in a virtual environment (tests/README.md, "The loader tests")
-      - name: Python packages for the loader tests
+      - &python-windows
+        name: Python packages for the loader tests
         shell: cmd
         run: |
           python -m venv "%RUNNER_TEMP%\loader-venv" || exit /b 1
@@ -108,29 +129,220 @@ jobs:
       - name: Build
         shell: cmd
         run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
-          cmake --build --preset ${{ matrix.preset }}
+          cmake --preset ${{ env.PRESET }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ env.MESA }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
+          cmake --build --preset ${{ env.PRESET }}
 
       - name: Renderer tests
         shell: cmd
-        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
+        run: ctest --test-dir build/${{ env.PRESET }} --output-on-failure --no-tests=error -j 4 ${{ env.TESTS }}
 
       - name: Pre-release tests
-        if: matrix.prerelease && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        if: env.PRERELEASE && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         shell: cmd
-        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.prerelease }}
+        run: ctest --test-dir build/${{ env.PRESET }} --output-on-failure --no-tests=error -j 4 ${{ env.PRERELEASE }}
 
       # the example downstream built in through the build entry, and the order of its modules' calls
-      # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too
+      # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too. A full
+      # build, whose unchanged objects come from ccache (its statistics show how many)
       - name: Example downstream
         shell: cmd
         run: |
-          cmake --preset ${{ matrix.preset }} -B build/${{ matrix.preset }}-downstream -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
-          cmake --build build/${{ matrix.preset }}-downstream || exit /b 1
-          ctest --test-dir build/${{ matrix.preset }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
+          cmake --preset ${{ env.PRESET }} -B build/${{ env.PRESET }}-downstream -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ env.MESA }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
+          cmake --build build/${{ env.PRESET }}-downstream || exit /b 1
+          ccache --show-stats
+          ctest --test-dir build/${{ env.PRESET }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
+
+  # the slow Windows compiler, on a release only: the steps of the windows job, on x64; the test scripts' own tests (label
+  # selftest: Python only) run in win32-release
+  win64:
+    name: Windows (win64)
+    if: &release startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    env:
+      PRESET: win64
+      VCARCH: x64
+      MESA: x64
+      TESTS: -LE "selftest|prerelease"
+      PRERELEASE: -L prerelease -LE selftest
+    steps: *windows-steps
+
+  linux:
+    name: Linux (linux-gcc)
+    runs-on: ubuntu-24.04
+    # the suites each job runs, by ctest label: the tests that can fail there for a reason of their own
+    # (tests/README.md, "CI", says why for each job); here every test (the pre-release ones on a release)
+    env:
+      PRESET: linux-gcc
+      TESTS: -LE prerelease
+      PRERELEASE: -L prerelease
+    steps: &linux-steps
+      # the whole history: a failed client scene or server scenario is explained against the commit that last changed
+      # its hash file
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ env.PRESET == 'linux-gcc' && '0' || '1' }}
+
+      - *libkpnp
+
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev ccache
+      # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built (without a display
+      # backend: the Linux jobs compile and do not open windows) and kept in the cache
+      - name: SDL3 (cache)
+        id: sdl3
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-3.4.20-console-ubuntu-24.04
+
+      - name: SDL3 (build)
+        if: steps.sdl3.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/sdl.tar.gz" https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
+          echo "f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f  $RUNNER_TEMP/sdl.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/sdl" && tar -xzf "$RUNNER_TEMP/sdl.tar.gz" -C "$RUNNER_TEMP/sdl" --strip-components=1
+          cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DSDL_TEST_LIBRARY=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
+          cmake --build "$RUNNER_TEMP/sdl/build" && cmake --install "$RUNNER_TEMP/sdl/build"
+
+      # the loader tests read and write the file formats with Construct: the packages of tests/requirements.txt, with
+      # their hashes, in a virtual environment (tests/README.md, "The loader tests")
+      - name: Python packages for the loader tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/loader-venv"
+          "$RUNNER_TEMP/loader-venv/bin/python" -m pip install --require-hashes -r tests/requirements.txt
+
+      - name: Build
+        run: |
+          cmake --preset ${{ env.PRESET }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
+          cmake --build --preset ${{ env.PRESET }}
+
+      # the sanitizers' runtimes need at most 28 bits of mmap randomisation (the runner's kernel may use more)
+      - name: Sanitizer memory layout
+        if: env.PRESET == 'linux-asan' || env.PRESET == 'linux-tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      # the headless test host on the generated content, the client scenes and the server scenarios included, side by
+      # side (-j 4, the runner's cores): each test writes files of its own, and only host.kpnp_download and
+      # host.kpnp_demo open sockets (on 127.0.0.1, one at a time)
+      - name: Tests
+        id: tests
+        run: ctest --test-dir build/${{ env.PRESET }} --output-on-failure --no-tests=error -j 4 ${{ env.TESTS }}
+
+      # the jobs whose selection holds loader tests
+      - name: Pre-release tests
+        if: env.PRERELEASE && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        run: ctest --test-dir build/${{ env.PRESET }} --output-on-failure --no-tests=error -j 4 ${{ env.PRERELEASE }}
+
+      # the example downstream built in through the build entry, and the order of its modules' calls
+      # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too. A full
+      # build, whose unchanged objects come from ccache (its statistics show how many)
+      - name: Example downstream
+        run: |
+          cmake --preset ${{ env.PRESET }} -B build/${{ env.PRESET }}-downstream -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
+          cmake --build build/${{ env.PRESET }}-downstream
+          ccache --show-stats
+          ctest --test-dir build/${{ env.PRESET }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
+
+      # a client scene that failed: its field diff against kphost built at the commit of its hash file
+      # (tests/README.md, "The client scenes"), in the log and as an artifact
+      - name: Client scenes' field diffs
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        env:
+          SDL3_ROOT: ${{ runner.temp }}/sdl3
+          KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
+        run: >-
+          python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --game build/linux-gcc/tests/host/game
+          --out build/linux-gcc/tests/host/out/explained --hashes tests/host/hashes/scenes --explain
+
+      - name: Client scenes' field diffs (artifact)
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-scene-field-diffs
+          path: build/linux-gcc/tests/host/out/explained/explain/*.txt
+          if-no-files-found: ignore
+
+      # a server scenario that failed: its field diff against kphost built at the commit of its hash file
+      # (tests/README.md, "The server scenarios"), in the log and as an artifact
+      - name: Server scenarios' field diffs
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        env:
+          SDL3_ROOT: ${{ runner.temp }}/sdl3
+          KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
+        run: >-
+          python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kphost
+          --game build/linux-gcc/tests/host/game --out build/linux-gcc/tests/server/out/explained
+          --hashes tests/server/hashes --explain
+
+      - name: Server scenarios' field diffs (artifact)
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-scenario-field-diffs
+          path: build/linux-gcc/tests/server/out/explained/explain/*.txt
+          if-no-files-found: ignore
+
+  # the slow Linux compilers, on a release only: the steps of the linux job
+  # the engine as clang optimises it, uninstrumented (the client scenes' cc=clang hash lines); the loader tests run in
+  # linux-gcc and linux-asan
+  linux-clang:
+    name: Linux (linux-clang)
+    if: *release
+    runs-on: ubuntu-24.04
+    env:
+      PRESET: linux-clang
+      TESTS: -LE 'loader|worst|selftest'
+      PRERELEASE: ''
+    steps: *linux-steps
+
+  # the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included
+  linux-asan:
+    name: Linux (linux-asan)
+    if: *release
+    runs-on: ubuntu-24.04
+    env:
+      PRESET: linux-asan
+      TESTS: -LE 'selftest|prerelease'
+      PRERELEASE: -L prerelease -LE selftest
+    steps: *linux-steps
+
+  # the engine's threads run in the host's tests and the scenes; the loader tests run on one thread
+  linux-tsan:
+    name: Linux (linux-tsan)
+    if: *release
+    runs-on: ubuntu-24.04
+    env:
+      PRESET: linux-tsan
+      TESTS: -LE 'loader|worst|selftest'
+      PRERELEASE: ''
+    steps: *linux-steps
+
+  # clang-tidy on the lines a pull request changes, beside the build jobs: the win32-release configure gives it the
+  # generated headers, and no build is needed
+  clang-tidy:
+    name: clang-tidy (changed lines)
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2022
+    env:
+      VCARCH: x64_x86
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - *libkpnp
+      - *compiler-environment
+      - *sdl3-windows
+      - *python-windows
+
+      - name: Generated headers
+        shell: cmd
+        run: |
+          cmake --preset win32-release -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
+          cmake --build --preset win32-release --target kp_buildid ref_buildid tests/loaders/gen/loader_glstubs.h
 
       - name: clang-tidy on the lines the pull request changes
-        if: github.event_name == 'pull_request' && matrix.preset == 'win32-release'
         shell: python
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -195,170 +407,6 @@ jobs:
 
           print(f"{len(sources)} file(s) checked, {found} finding(s) on changed lines.")
           sys.exit(1 if found else 0)
-
-  # the slow Windows compiler, on a release only: the steps of the windows job
-  windows-release-compilers:
-    name: Windows (${{ matrix.preset }})
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # the same on x64; the test scripts' own tests (label selftest: Python only) run in win32-release
-          - preset: win64
-            vcarch: x64
-            mesa: x64
-            tests: -LE "selftest|prerelease"
-            prerelease: -L prerelease -LE selftest
-    steps: *windows-steps
-
-  linux:
-    name: Linux (${{ matrix.preset }})
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      # the suites each job runs, by ctest label: the tests that can fail there for a reason of their own
-      # (tests/README.md, "CI", says why for each job)
-      matrix:
-        include:
-          # every test (the pre-release ones on a release)
-          - preset: linux-gcc
-            tests: -LE prerelease
-            prerelease: -L prerelease
-    steps: &linux-steps
-      # the whole history: a failed client scene or server scenario is explained against the commit that last changed
-      # its hash file
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: ${{ matrix.preset == 'linux-gcc' && '0' || '1' }}
-
-      # libkpnp at KPNP_REF, built into the engine and the tests (KP_KPNP_DIR, cmake/kpnp.cmake)
-      - uses: actions/checkout@v4
-        with:
-          repository: kp-community/kp-network-protocol
-          ref: ${{ env.KPNP_REF }}
-          path: deps/libkpnp
-
-      - name: Packages
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev
-      # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built (without a display
-      # backend: the Linux jobs compile and do not open windows) and kept in the cache
-      - name: SDL3 (cache)
-        id: sdl3
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/sdl3
-          key: sdl3-3.4.20-console-ubuntu-24.04
-
-      - name: SDL3 (build)
-        if: steps.sdl3.outputs.cache-hit != 'true'
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/sdl.tar.gz" https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
-          echo "f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f  $RUNNER_TEMP/sdl.tar.gz" | sha256sum -c
-          mkdir "$RUNNER_TEMP/sdl" && tar -xzf "$RUNNER_TEMP/sdl.tar.gz" -C "$RUNNER_TEMP/sdl" --strip-components=1
-          cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DSDL_TEST_LIBRARY=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
-          cmake --build "$RUNNER_TEMP/sdl/build" && cmake --install "$RUNNER_TEMP/sdl/build"
-
-      # the loader tests read and write the file formats with Construct: the packages of tests/requirements.txt, with
-      # their hashes, in a virtual environment (tests/README.md, "The loader tests")
-      - name: Python packages for the loader tests
-        run: |
-          python3 -m venv "$RUNNER_TEMP/loader-venv"
-          "$RUNNER_TEMP/loader-venv/bin/python" -m pip install --require-hashes -r tests/requirements.txt
-
-      - name: Build
-        run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
-          cmake --build --preset ${{ matrix.preset }}
-
-      # the sanitizers' runtimes need at most 28 bits of mmap randomisation (the runner's kernel may use more)
-      - name: Sanitizer memory layout
-        if: matrix.preset == 'linux-asan' || matrix.preset == 'linux-tsan'
-        run: sudo sysctl vm.mmap_rnd_bits=28
-
-      # the headless test host on the generated content, the client scenes and the server scenarios included, side by
-      # side (-j 4, the runner's cores): each test writes files of its own, and only host.kpnp_download and
-      # host.kpnp_demo open sockets (on 127.0.0.1, one at a time)
-      - name: Tests
-        id: tests
-        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
-
-      # the jobs whose selection holds loader tests
-      - name: Pre-release tests
-        if: matrix.prerelease && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
-        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.prerelease }}
-
-      # the example downstream built in through the build entry, and the order of its modules' calls
-      # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too
-      - name: Example downstream
-        run: |
-          cmake --preset ${{ matrix.preset }} -B build/${{ matrix.preset }}-downstream -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
-          cmake --build build/${{ matrix.preset }}-downstream
-          ctest --test-dir build/${{ matrix.preset }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
-
-      # a client scene that failed: its field diff against kphost built at the commit of its hash file
-      # (tests/README.md, "The client scenes"), in the log and as an artifact
-      - name: Client scenes' field diffs
-        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
-        env:
-          SDL3_ROOT: ${{ runner.temp }}/sdl3
-          KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
-        run: >-
-          python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --game build/linux-gcc/tests/host/game
-          --out build/linux-gcc/tests/host/out/explained --hashes tests/host/hashes/scenes --explain
-
-      - name: Client scenes' field diffs (artifact)
-        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
-        uses: actions/upload-artifact@v4
-        with:
-          name: client-scene-field-diffs
-          path: build/linux-gcc/tests/host/out/explained/explain/*.txt
-          if-no-files-found: ignore
-
-      # a server scenario that failed: its field diff against kphost built at the commit of its hash file
-      # (tests/README.md, "The server scenarios"), in the log and as an artifact
-      - name: Server scenarios' field diffs
-        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
-        env:
-          SDL3_ROOT: ${{ runner.temp }}/sdl3
-          KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
-        run: >-
-          python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kphost
-          --game build/linux-gcc/tests/host/game --out build/linux-gcc/tests/server/out/explained
-          --hashes tests/server/hashes --explain
-
-      - name: Server scenarios' field diffs (artifact)
-        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
-        uses: actions/upload-artifact@v4
-        with:
-          name: server-scenario-field-diffs
-          path: build/linux-gcc/tests/server/out/explained/explain/*.txt
-          if-no-files-found: ignore
-
-  # the slow Linux compilers, on a release only: the steps of the linux job
-  linux-release-compilers:
-    name: Linux (${{ matrix.preset }})
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      # as in the linux job: the suites each job runs, by ctest label
-      matrix:
-        include:
-          # the engine as clang optimises it, uninstrumented (the client scenes' cc=clang hash lines); the loader tests
-          # run in linux-gcc and linux-asan
-          - preset: linux-clang
-            tests: -LE 'loader|worst|selftest'
-          # the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included
-          - preset: linux-asan
-            tests: -LE 'selftest|prerelease'
-            prerelease: -L prerelease -LE selftest
-          # the engine's threads run in the host's tests and the scenes; the loader tests run on one thread
-          - preset: linux-tsan
-            tests: -LE 'loader|worst|selftest'
-    steps: *linux-steps
 
   python:
     name: Python (tests)
