@@ -386,3 +386,8 @@ int RBSP_Bspx (const rbsp_t *map, bspxlump_t *out, int max)
 {
 	return BSP_ReadBspx (map->data, map->length, &map->info, out, max);
 }
+
+int RBSP_BspxLump (rbsp_t *map, const char *name, const byte **data, int *length)
+{
+	return 0;
+}

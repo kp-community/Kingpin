@@ -315,6 +315,7 @@ typedef struct model_s
 
 	byte		*lightdata;
 	int			lightsize;		// bytes of lightdata; the map's own copy of it follows, which light paint never changes
+	struct lightgrid_s	*lightgrid;	// the map's light grid (BSPX LIGHTGRID_OCTREE, gl_bspx.h) in its memory; NULL: none
 
 	// for alias models and skins
 	image_t		*skins[MAX_MD2SKINS];

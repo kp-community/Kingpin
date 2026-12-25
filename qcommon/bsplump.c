@@ -330,6 +330,11 @@ int BSP_ReadBspx (const void *data, int length, const bspinfo_t *info, bspxlump_
 	return count;
 }
 
+int BSP_FindBspx (const void *data, int length, const bspinfo_t *info, const char *name, bspxlump_t *out)
+{
+	return 0;
+}
+
 qboolean BSP_FitsOriginal (const bspinfo_t *info)
 {
 	int		i;

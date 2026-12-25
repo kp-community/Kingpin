@@ -140,6 +140,11 @@ typedef struct
 } bspxlump_t;
 int			BSP_ReadBspx (const void *data, int length, const bspinfo_t *info, bspxlump_t *out, int max);
 
+// The first entry of the BSPX directory whose name is name (at most BSPX_NAMELEN characters, the rest of the entry's
+// name zero bytes) into *out: 1; 0 when the file has no directory or no such entry; BSP_ERR_BSPX when the directory is
+// damaged (as BSP_ReadBspx). Whether the entry lies in the file is out->inside.
+int			BSP_FindBspx (const void *data, int length, const bspinfo_t *info, const char *name, bspxlump_t *out);
+
 // True for an IBSP file whose lumps all lie in the file as whole records and whose counts are within what the clients that
 // join with protocol 32 can load (the limits of bsplump.c); false for every other layout. The server's test of whether a
 // map is one clients of protocol 32 can play calls it; the renderer compiles it unused.

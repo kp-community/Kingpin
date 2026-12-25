@@ -71,4 +71,8 @@ int			RBSP_FacePoints (const rbsp_t *map, int i, vec3_t *out, int max);
 // the BSPX directory after the lumps, as BSP_ReadBspx reads it
 int			RBSP_Bspx (const rbsp_t *map, bspxlump_t *out, int max);
 
+// A BSPX lump by name (BSP_FindBspx): 1 with its bytes and length; 0 when the map has none; -1 when the directory is
+// damaged or the lump does not lie in the file (map->error says which)
+int			RBSP_BspxLump (rbsp_t *map, const char *name, const byte **data, int *length);
+
 #endif
