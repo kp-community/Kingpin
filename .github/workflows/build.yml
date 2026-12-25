@@ -3,7 +3,9 @@ name: Build
 # Pull requests and pushes to main run one quick compiler per platform: win32-release and linux-gcc, and the Python
 # checks. A version tag (and a run by hand, to try a release candidate first) also runs the slow checks, win64,
 # linux-clang, linux-asan and linux-tsan (the jobs *-release-compilers, which share their steps with windows and linux),
-# and the pre-release tests: label prerelease, the slow tests of rare regressions (tests/README.md, "CI").
+# and the pre-release tests: label prerelease, the slow tests of rare regressions (tests/README.md, "CI"). Every job
+# builds and tests the engine with libkpnp, the KPNP library, at the tag KPNP_REF; its "Example downstream" build is
+# without it, as the shipped builds are.
 on:
   pull_request:
   push:
@@ -17,6 +19,10 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # the libkpnp release the engine is built and tested with: a tag of kp-community/kp-network-protocol
+  KPNP_REF: v0.1.0
 
 jobs:
   windows:
@@ -36,6 +42,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # libkpnp at KPNP_REF, built into the engine and the tests (KP_KPNP_DIR, cmake/kpnp.cmake)
+      - uses: actions/checkout@v4
+        with:
+          repository: kp-community/kp-network-protocol
+          ref: ${{ env.KPNP_REF }}
+          path: deps/libkpnp
 
       - name: Compiler environment
         shell: cmd
@@ -95,7 +108,7 @@ jobs:
       - name: Build
         shell: cmd
         run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
+          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
           cmake --build --preset ${{ matrix.preset }}
 
       - name: Renderer tests
@@ -108,7 +121,7 @@ jobs:
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.prerelease }}
 
       # the example downstream built in through the build entry, and the order of its modules' calls
-      # (tests/downstream/README.md)
+      # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too
       - name: Example downstream
         shell: cmd
         run: |
@@ -157,6 +170,7 @@ jobs:
                   "/I../build/win32-release/gen", "/I../build/win32-release/ref_gl/gen",
                   "/I../../build/win32-release/tests/loaders/gen", "/I../../ref_gl"]
           args += ["/I" + inc for inc in glob.glob(os.path.join(root, "deps", "SDL3-*", "include"))]
+          args += ["/I" + os.path.join(root, "deps", "libkpnp", "include")]
           finding = re.compile(r"^(.+?):(\d+):\d+: (warning|error): (.+)$")
           found = 0
           for src in sources:
@@ -217,6 +231,13 @@ jobs:
         with:
           fetch-depth: ${{ matrix.preset == 'linux-gcc' && '0' || '1' }}
 
+      # libkpnp at KPNP_REF, built into the engine and the tests (KP_KPNP_DIR, cmake/kpnp.cmake)
+      - uses: actions/checkout@v4
+        with:
+          repository: kp-community/kp-network-protocol
+          ref: ${{ env.KPNP_REF }}
+          path: deps/libkpnp
+
       - name: Packages
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev
       # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built (without a display
@@ -247,7 +268,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
+          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
           cmake --build --preset ${{ matrix.preset }}
 
       # the sanitizers' runtimes need at most 28 bits of mmap randomisation (the runner's kernel may use more)
@@ -256,7 +277,8 @@ jobs:
         run: sudo sysctl vm.mmap_rnd_bits=28
 
       # the headless test host on the generated content, the client scenes and the server scenarios included, side by
-      # side (-j 4, the runner's cores): each test writes files of its own and none opens a socket
+      # side (-j 4, the runner's cores): each test writes files of its own, and only host.kpnp_download opens sockets
+      # (on 127.0.0.1)
       - name: Tests
         id: tests
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
@@ -267,7 +289,7 @@ jobs:
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.prerelease }}
 
       # the example downstream built in through the build entry, and the order of its modules' calls
-      # (tests/downstream/README.md)
+      # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too
       - name: Example downstream
         run: |
           cmake --preset ${{ matrix.preset }} -B build/${{ matrix.preset }}-downstream -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
@@ -280,6 +302,7 @@ jobs:
         if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
         env:
           SDL3_ROOT: ${{ runner.temp }}/sdl3
+          KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
         run: >-
           python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --game build/linux-gcc/tests/host/game
           --out build/linux-gcc/tests/host/out/explained --hashes tests/host/hashes/scenes --explain
@@ -298,6 +321,7 @@ jobs:
         if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
         env:
           SDL3_ROOT: ${{ runner.temp }}/sdl3
+          KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
         run: >-
           python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kphost
           --game build/linux-gcc/tests/host/game --out build/linux-gcc/tests/server/out/explained

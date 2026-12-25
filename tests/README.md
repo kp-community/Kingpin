@@ -1812,7 +1812,10 @@ workflow by hand on the candidate.
 The two Windows jobs (`win32-release`, `win64`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
-retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. The four Linux jobs
+retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. Every job builds the engine
+and the tests with libkpnp (`KP_KPNP_DIR`), checked out at the tag `KPNP_REF` of `.github/workflows/build.yml`, so the
+KPNP scenes and scenarios run there; its "Example downstream" build is without the library, as the shipped builds are,
+so the engine's build without it is compiled too. The four Linux jobs
 (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the
 build (the retail demos show as skipped). Every job runs `ctest -j 4` (the runner's four cores) on the suites that can
 find something there, chosen by label. Label `selftest` marks the test scripts' own tests (`loader.selftest`,
@@ -1840,7 +1843,8 @@ The same run by hand, in a build configured with `-DKP_BUILD_TESTS=ON`, for exam
 `ctest --test-dir build/linux-tsan -j 4 --output-on-failure -LE 'loader|worst|selftest'`. The tests can run side by
 side: each writes files of its own (a folder of its own under `build/<preset>/tests/`, or for a loader group its own
 results file in the shared cases folder) and the host plays in a new home folder; on Linux none opens a socket (the
-host's packet queue; the dedicated server starts with `noudp 1`). On Windows only `host.engine_download_loss` opens
+host's packet queue; the dedicated server starts with `noudp 1`) but `host.kpnp_download`, whose two engines talk over
+127.0.0.1. On Windows only `host.engine_download_loss` opens
 sockets, on 127.0.0.1 (the server's 27940, the relay's 27941 and the clients' own).
 
 The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. When a test

@@ -8,8 +8,9 @@ set(KP_KPNP_DIR "" CACHE PATH "A libkpnp checkout to build the KPNP server into 
 
 if(KP_KPNP_DIR)
 	# The library takes the engine's code generation (it is part of the shipped binary) but not its warning flags: it
-	# sets stricter ones on its own targets, and MSVC warns when /W4 overrides /W3. The warning flags are one entry of
-	# the directory's options (cmake/compiler.cmake), left out while the library is added.
+	# builds with the compiler's default warnings (its own stricter set, KPNP_WARNINGS, is off when it is not the top
+	# project). The warning flags are one entry of the directory's options (cmake/compiler.cmake), left out while the
+	# library is added.
 	get_directory_property(_kp_opts COMPILE_OPTIONS)
 	string(REPLACE ";${KP_WARNING_OPTIONS}" "" _kp_lib_opts "${_kp_opts}")
 	set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_kp_lib_opts}")
