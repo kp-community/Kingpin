@@ -2181,6 +2181,7 @@ static void CL_ParseCommand (int cmd)
 		break;
 
 	case svc_reconnect:
+		Cbuf_Execute ();		// a "changing" stuffed before it runs first, so that it does not undo the reconnect
 		Com_DPrintf ("Server disconnected, reconnecting\n");	// a map change; map.load tells how it went
 		cl_log_reconnect = 1;
 		SCR_StopCinematic ();
