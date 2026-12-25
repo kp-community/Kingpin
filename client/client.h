@@ -118,8 +118,9 @@ extern int num_cl_weaponmodels;
 
 #include "cl_predcore.h"
 
-// the movement a level names (KP-RFC 0003, Section 7.1), which decides how the client predicts its player
-#define	CL_MOVE_CLASSIC		0	// kp.pmove with no identity, and every protocol 32 level: the classic move
+// the movement a level names (KP-RFC 0003, Section 7.1): how wide the player's position is, and which move the client
+// predicts it with (movelevel.h chooses the step)
+#define	CL_MOVE_CLASSIC		0	// kp.pmove with no identity, a movement module and every protocol 32 level: 16 bits
 #define	CL_MOVE_WIDE		1	// kp.pmove.wide with KP_DRAFT_MOVE_WIDE_1's identity: the move on 32-bit positions
 #define	CL_MOVE_NONE		2	// any other: the client does not predict
 

@@ -22,6 +22,8 @@ raises an error. Compiled only in a build with libkpnp.
 #include "cl_kpnp.h"
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
+#include "../qcommon/movelevel.h"
+#include "../game/kp_move_wide.h"
 
 #define	KS_SOUND_MAX_ATTN	64.0f	// the widest attenuation a sound event may carry
 #define	KS_SOUND_MAX_OFFSET	64.0f	// the widest offset it may carry, in seconds
@@ -108,6 +110,21 @@ THE LEVEL AND ITS TABLES
 ==============================================================================
 */
 
+// the movement the level names (7.1): kp.pmove with no identity, or a movement module (whose positions are the classic
+// move's), is classic; kp.pmove.wide with the extension's name the wide move; the client does not predict any other
+static int KS_Movement (const kpnp_client_event *ev)
+{
+	const char		*name = ev->u.level.movement.text;
+	const kpnp_span	id = ev->u.level.move_id;
+
+	if ((!strcmp (name, MOVELEVEL_PMOVE) && !id.n) || !strcmp (name, MOVELEVEL_MODULE))
+		return CL_MOVE_CLASSIC;
+	if (!strcmp (name, "kp.pmove.wide") && id.n == sizeof(KP_MOVE_WIDE_DRAFT1) - 1
+		&& !memcmp (id.p, KP_MOVE_WIDE_DRAFT1, id.n))
+		return CL_MOVE_WIDE;
+	return CL_MOVE_NONE;
+}
+
 // LEVEL: the level's data and the player
 qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 {
@@ -142,6 +159,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	ks_vis = NULL;
 	// the count only has to differ from the last level's: the library's serial starts again with each connection
 	CL_ServerData (cl.servercount + 1, false, game, (int)player - 1, title);
+	cl.movement = KS_Movement (ev);
 	cl_soundload.trips = -1;
 	cls.frame_msec = (int)(usec / 1000);
 	cls.serverProtocol = PROTOCOL_VERSION;
@@ -434,6 +452,36 @@ static qboolean KS_Applied (uint64_t input, clk_close_t *why)
 	return true;
 }
 
+static qboolean KS_Short (int v)
+{
+	return v >= SHRT_MIN && v <= SHRT_MAX;
+}
+
+/*
+The snapshot's player into cl.frame. On a level of the classic move a position or a velocity beyond 16 bits is a value
+the client does not hold there, as the 16-bit fields protocol 32 and the classic move keep them.
+*/
+static qboolean KS_FramePlayer (clk_close_t *why)
+{
+	const pmwide_t	*w = &cl.frame.pmw;
+	int				i;
+
+	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate, &cl.frame.pmw))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the player: bad parts");
+	for (i = 0; i < 3 && cl.movement == CL_MOVE_CLASSIC; i++)
+		if (!KS_Short (w->origin[i]) || !KS_Short (w->velocity[i]))
+			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a position of %i,%i,%i or a velocity of "
+				"%i,%i,%i eighths, beyond the classic move's 16 bits", w->origin[0], w->origin[1], w->origin[2],
+				w->velocity[0], w->velocity[1], w->velocity[2]);
+	if ((unsigned)cl.frame.playerstate.gunindex >= MAX_MODELS)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: gun model %i is not held",
+			cl.frame.playerstate.gunindex);
+	if (!(cl.frame.playerstate.fov >= 1 && cl.frame.playerstate.fov <= 179))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a field of view of %g",
+			cl.frame.playerstate.fov);
+	return true;
+}
+
 // SNAPSHOT: the snapshot read whole into cl.frame
 qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
 	clk_close_t *why)
@@ -461,16 +509,8 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, "the snapshot could not be read (%i)", (int)r);
 
 	memset (&cl.frame, 0, sizeof(cl.frame));
-	if (!KS_AreaBits (ev, why))
+	if (!KS_AreaBits (ev, why) || !KS_FramePlayer (why))
 		return false;
-	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate, &cl.frame.pmw))
-		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the player: bad parts");
-	if ((unsigned)cl.frame.playerstate.gunindex >= MAX_MODELS)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: gun model %i is not held",
-			cl.frame.playerstate.gunindex);
-	if (!(cl.frame.playerstate.fov >= 1 && cl.frame.playerstate.fov <= 179))
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a field of view of %g",
-			cl.frame.playerstate.fov);
 	if (cl.attractloop)
 		cl.frame.playerstate.pmove.pm_flags |= PMF_NO_PREDICTION;	// a demo's view is the recorded one, as protocol 32's
 	cl.frame.serverframe = (int)tick;

@@ -80,7 +80,7 @@ static struct
 } clk;
 
 static cvar_t			*cl_kpnp;
-static byte				clk_legacy[CLK_MAX_MESSAGE];	// the LEGACY unit being parsed, copied out of the library's span
+static byte				clk_legacy[CLK_MAX_MESSAGE];	// the game's unit being parsed, copied out of the library's span
 static byte				clk_piece[CLK_RESUME_PIECE];	// a piece of a resumed fetch's held bytes
 
 // a connection is open: the library calls on clk.client are made. While a demo plays there is no client, and none are.
@@ -459,10 +459,10 @@ static kpnp_result CLK_Enter (kpnp_level_serial serial)
 }
 
 /*
-The movement the level names is selected for prediction (movelevel.h). Where the movement modules' extension is active and
-the level names a module, a client that does not end up running it cannot play the level, as it cannot without its map:
-the connection closes, naming the module and why. A demo's play predicts as it always has: its positions are the
-recording's.
+The movement the level names is selected for prediction (movelevel.h); a wide level's is the engine's own, which the
+prediction runs wide (cl.movement). Where the movement modules' extension is active and the level names a module, a
+client that does not end up running it cannot play the level, as it cannot without its map: the connection closes,
+naming the module and why. A demo's play predicts as it always has: its positions are the recording's.
 */
 static qboolean CLK_Movement (clk_close_t *why)
 {
@@ -470,6 +470,8 @@ static qboolean CLK_Movement (clk_close_t *why)
 
 	if (clk.player)
 		return true;
+	if (cl.movement == CL_MOVE_WIDE)		// the engine's own move, run wide (PM_StepWide in place of PM_Step)
+		return Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, clk.movecode, reason, sizeof(reason));
 	if (Movelevel_ClientSelect (clk.move.name, clk.move.id, clk.move.idlen, clk.movecode, reason, sizeof(reason))
 		|| !clk.movecode || strcmp (clk.move.name, MOVELEVEL_MODULE))
 		return true;
@@ -850,21 +852,21 @@ static void CLK_ServerCommand (const char *command)
 	Cbuf_AddServerText (line);
 }
 
-// the game's bytes: protocol 32 messages, parsed from a copy (an error that drops the connection destroys the object);
-// game data is not read yet
+// the game's bytes: protocol 32 messages (LEGACY), or the items of the game's write calls (GAMEDATA, 9.3), parsed from a
+// copy (an error that drops the connection destroys the object)
 static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 {
 	kpnp_span	unit = ev->u.game_bytes.unit;
+	qboolean	gamedata = ev->u.game_bytes.kind == KPNP_GB_GAMEDATA;
 
-	if (ev->u.game_bytes.kind == KPNP_GB_GAMEDATA)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "game data is not read by this client yet");
-	if (ev->u.game_bytes.kind != KPNP_GB_LEGACY)
+	if (!gamedata && ev->u.game_bytes.kind != KPNP_GB_LEGACY)
 		return true;
 	if (unit.n > sizeof(clk_legacy))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes longer than the client takes");
 	if (unit.n)
 		memcpy (clk_legacy, unit.p, unit.n);
-	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, NULL, clk.player ? CLK_NoServer : CLK_ServerCommand))
+	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, gamedata ? MSG_KpnpGameDataItem : NULL,
+		clk.player ? CLK_NoServer : CLK_ServerCommand))
 	{
 	case LEGACY_BAD:
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
