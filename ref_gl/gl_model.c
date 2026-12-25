@@ -1450,6 +1450,7 @@ typedef struct
 	const byte		*lump;				// the lump's bytes in the file, and their length
 	int				length;
 	lgridfacts_t	facts;				// what LGrid_Check counted
+	long long		bytes;				// the block LGrid_Build lays the grid out in (LGrid_Bytes)
 	qboolean		present;			// the map has the lump
 	qboolean		usable;				// it passed LGrid_Check
 	char			reason[RBSP_ERRORLEN];	// why it is not used
@@ -1475,7 +1476,8 @@ static long long Mod_LightGridBytes (rbsp_t *map, modlightgrid_t *grid)
 		grid->usable = LGrid_Check (grid->lump, grid->length, &grid->facts, grid->reason, (int)sizeof(grid->reason));
 	if (!grid->usable)
 		return 0;
-	return HUNK_BYTES (sizeof(lightgrid_t)) + HUNK_BYTES (LGrid_Bytes (&grid->facts, grid->length));
+	grid->bytes = LGrid_Bytes (&grid->facts, grid->length);
+	return HUNK_BYTES (sizeof(lightgrid_t)) + HUNK_BYTES (grid->bytes);
 }
 
 // what became of the map's light grid, in the developer log and the map's wide event
@@ -1513,8 +1515,7 @@ static void Mod_BuildLightGrid (modlightgrid_t *grid)
 	if (grid->usable)
 	{
 		lightgrid = Mod_Alloc (sizeof(*lightgrid));
-		if (LGrid_Build (grid->lump, grid->length, &grid->facts, Mod_Alloc ((int)LGrid_Bytes (&grid->facts, grid->length)),
-			lightgrid))
+		if (LGrid_Build (grid->lump, grid->length, &grid->facts, Mod_Alloc ((int)grid->bytes), lightgrid))
 			loadmodel->lightgrid = lightgrid;
 		else
 			snprintf (grid->reason, sizeof(grid->reason), "the octree is not a tree");

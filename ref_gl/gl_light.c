@@ -581,11 +581,11 @@ int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 R_GridLight
 
 The map's light grid at p (LGrid_Sample) for a model being drawn in a view of the world, with the light styles and
-gl_modulate as LightPointSurfaces applies them to a lightmap sample. False, and color not set, without a grid sample
-there; the light level R_SetLightLevel takes (no model being drawn) stays the floor's.
+gl_modulate as LightPointSurfaces applies them to a lightmap sample, replaces color; without a grid sample there, color
+is left as it is. The light level R_SetLightLevel takes (no model being drawn) stays the floor's.
 ===============
 */
-static qboolean R_GridLight (const vec3_t p, vec3_t color)
+static void R_GridLight (const vec3_t p, vec3_t color)
 {
 	lgridlight_t		light;
 	const lightstyle_t	*style;
@@ -594,7 +594,7 @@ static qboolean R_GridLight (const vec3_t p, vec3_t color)
 	if (!r_worldmodel->lightgrid || !r_newrefdef.lightstyles || !currentmodel
 		|| (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
 		|| !LGrid_Sample (r_worldmodel->lightgrid, p, &light))
-		return false;
+		return;
 	VectorClear (color);
 	for (i = 0; i < light.count; i++)
 	{
@@ -602,7 +602,6 @@ static qboolean R_GridLight (const vec3_t p, vec3_t color)
 		for (channel = 0; channel < 3; channel++)
 			color[channel] += light.rgb[i][channel] * gl_modulate->value * style->rgb[channel] * (1.0f/255);
 	}
-	return true;
 }
 
 /*
