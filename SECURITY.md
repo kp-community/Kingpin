@@ -30,6 +30,9 @@ A **vulnerability** is a way for untrusted input to break:
 - **integrity**: write memory it should not, run commands or change settings that only the player may (local-only
   commands, write-protected settings), write files outside the game's folders, or load code.
 
+A movement module (`qcommon/kpmovecode.h`) runs in a sandbox: a way for one to get out of it, on a server or a client,
+is a vulnerability, whoever installed the module.
+
 **Denial of service** (a crash, hang or fatal exit caused by untrusted input) is an ordinary bug: report it as a public
 issue. A crash can hide a memory error, though. If it comes from reading or writing outside a buffer or from using
 freed memory, or you cannot tell, report it privately: we move it to a public issue if it is only a denial of service.
