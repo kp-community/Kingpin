@@ -1,0 +1,36 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// the fake libkpnp of fakes_svkpnp.c, as test_svkpnp.c controls it
+#ifndef KP_UNIT_FAKES_SVKPNP_H
+#define KP_UNIT_FAKES_SVKPNP_H
+
+#include "../../server/sv_kpnp.h"
+
+// a unit of game bytes the library was given
+typedef struct
+{
+	qboolean	reliable;
+	int			size;
+	byte		data[MAX_MSGLEN];
+} fake_unit_t;
+
+#define FAKE_MAX_UNITS	16
+
+extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
+extern int			fake_unit_count;
+extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
+extern int			fake_drops;					// the calls of SV_DropClient
+
+#endif

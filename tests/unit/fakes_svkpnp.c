@@ -1,0 +1,510 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// a fake libkpnp and the server services server/sv_kpnp.c calls, as test_svkpnp.c controls them. The library makes one
+// server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units) and has no events
+// or files; every other server service does nothing
+#include <stdlib.h>
+#include "fakes.h"
+#include "fakes_svkpnp.h"
+#include "../../qcommon/movecode.h"
+#include "../../qcommon/movelevel.h"
+#include "kpnp/codec/negotiate.h"
+
+cvar_t			*maxclients;
+cvar_t			*sv_paused;
+cvar_t			*sv_movement;
+edict_t			*sv_player;
+server_static_t	svs;
+server_t		sv;
+client_t		*sv_client;
+game_export_t	*ge;
+netadr_t		net_from;
+sizebuf_t		net_message;
+
+fake_unit_t		fake_units[FAKE_MAX_UNITS];
+int				fake_unit_count;
+kpnp_result		fake_level_result;
+int				fake_drops;
+
+static int		fake_server;		// what the server object points at
+
+// ---- the library ----
+
+kpnp_result kpnp_server_create (const kpnp_server_config *cfg, kpnp_server **out)
+{
+	(void)cfg;
+	*out = (kpnp_server *)&fake_server;
+	return KPNP_OK;
+}
+
+void kpnp_server_destroy (kpnp_server *s)
+{
+	(void)s;
+}
+
+kpnp_result kpnp_server_game_bytes (kpnp_server *s, kpnp_conn_id c, const kpnp_game_bytes *g)
+{
+	fake_unit_t	*u;
+
+	(void)s;
+	(void)c;
+	if (fake_unit_count == FAKE_MAX_UNITS || g->unit.n > sizeof(u->data))
+		return KPNP_E_LIMIT;
+	u = &fake_units[fake_unit_count++];
+	u->reliable = g->reliable;
+	u->size = (int)g->unit.n;
+	memcpy (u->data, g->unit.p, g->unit.n);
+	return KPNP_OK;
+}
+
+kpnp_result kpnp_server_level (kpnp_server *s, kpnp_conn_id c, kpnp_entity player)
+{
+	(void)s;
+	(void)c;
+	(void)player;
+	return fake_level_result;
+}
+
+kpnp_result kpnp_server_conn_stats (const kpnp_server *s, kpnp_conn_id c, kpnp_conn_stats *out)
+{
+	(void)s;
+	(void)c;
+	(void)out;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_next_event (kpnp_server *s, kpnp_server_event *ev)
+{
+	(void)s;
+	(void)ev;
+	return KPNP_EMPTY;
+}
+
+kpnp_result kpnp_server_poll (kpnp_server *s, kpnp_conn_id c, kpnp_time_us now, kpnp_outgoing *out, kpnp_addr *to)
+{
+	(void)s;
+	(void)c;
+	(void)now;
+	(void)out;
+	(void)to;
+	return KPNP_EMPTY;
+}
+
+kpnp_time_us kpnp_server_wake (const kpnp_server *s)
+{
+	kpnp_time_us	never;
+
+	(void)s;
+	memset (&never, 0xff, sizeof(never));
+	return never;
+}
+
+kpnp_result kpnp_server_cancel (kpnp_server *s, kpnp_conn_id c)
+{
+	(void)s;
+	(void)c;
+	return KPNP_OK;
+}
+
+kpnp_result kpnp_server_close (kpnp_server *s, kpnp_conn_id c, kpnp_close_reason r, const char *text)
+{
+	(void)s;
+	(void)c;
+	(void)r;
+	(void)text;
+	return KPNP_OK;
+}
+
+kpnp_result kpnp_server_connect (kpnp_server *s, const kpnp_connect_req *req, kpnp_time_us now, kpnp_connect_ans *out)
+{
+	(void)s;
+	(void)req;
+	(void)now;
+	(void)out;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_datagram (kpnp_server *s, const kpnp_addr *from, kpnp_span d, kpnp_time_us now)
+{
+	(void)s;
+	(void)from;
+	(void)d;
+	(void)now;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_file_bytes (kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b)
+{
+	(void)s;
+	(void)c;
+	(void)b;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_file_fail (kpnp_server *s, kpnp_conn_id c, const kpnp_file_ref *f)
+{
+	(void)s;
+	(void)c;
+	(void)f;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d)
+{
+	(void)s;
+	(void)d;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_manifest (kpnp_server *s, const kpnp_manifest_entry *e, size_t n)
+{
+	(void)s;
+	(void)e;
+	(void)n;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_send_event (kpnp_server *s, kpnp_conn_id c, const kpnp_event_out *e)
+{
+	(void)s;
+	(void)c;
+	(void)e;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_server_param (kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p)
+{
+	(void)s;
+	(void)c;
+	(void)p;
+	return KPNP_E_STATE;
+}
+
+kpnp_result kpnp_connect_word_find (kpnp_span request, kpnp_span *word)
+{
+	(void)request;
+	(void)word;
+	return KPNP_EMPTY;
+}
+
+kpnp_result kpnp_connect_word_parse (kpnp_span word, kpnp_versions *out)
+{
+	(void)word;
+	(void)out;
+	return KPNP_E_MALFORMED;
+}
+
+kpnp_result kpnp_path_check (const kpnp_manifest_path *m, kpnp_path *out)
+{
+	(void)m;
+	(void)out;
+	return KPNP_E_MALFORMED;
+}
+
+// ---- the engine's KPNP ports ----
+
+qboolean Netkpnp_Usable (void)
+{
+	return true;
+}
+
+void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
+{
+	memset (alloc, 0, sizeof(*alloc));
+	memset (rnd, 0, sizeof(*rnd));
+}
+
+kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
+{
+	kpnp_time_us	t;
+
+	(void)clock;
+	memset (&t, 0, sizeof(t));
+	return t;
+}
+
+qboolean Netkpnp_AdvanceTo (netkpnp_clock_t *clock, kpnp_time_us wake)
+{
+	(void)clock;
+	(void)wake;
+	return false;
+}
+
+int Netkpnp_SleepMs (netkpnp_clock_t *clock, kpnp_time_us wake, int msec)
+{
+	(void)clock;
+	(void)wake;
+	return msec;
+}
+
+qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out)
+{
+	(void)a;
+	memset (out, 0, sizeof(*out));
+	return true;
+}
+
+void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out)
+{
+	(void)a;
+	memset (out, 0, sizeof(*out));
+}
+
+void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to)
+{
+	(void)sock;
+	(void)data;
+	(void)len;
+	(void)to;
+}
+
+const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count)
+{
+	(void)movecode;
+	*count = 0;
+	return NULL;
+}
+
+qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
+{
+	(void)hello;
+	(void)name;
+	return false;
+}
+
+void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *level, const msgk_counts_t *n, char *out,
+	int size)
+{
+	(void)sum;
+	(void)level;
+	(void)n;
+	if (size > 0)
+		out[0] = 0;
+}
+
+void Netkpnp_DiagText (const kpnp_conn_summary *sum, char *out, int size)
+{
+	(void)sum;
+	if (size > 0)
+		out[0] = 0;
+}
+
+void Netkpnp_EndText (const kpnp_ev_closed *closed, char *out, int size)
+{
+	(void)closed;
+	if (size > 0)
+		out[0] = 0;
+}
+
+void Netkpnp_HelloText (const kpnp_ev_hello *hello, const kpnp_limits *client, char *out, int size)
+{
+	(void)hello;
+	(void)client;
+	if (size > 0)
+		out[0] = 0;
+}
+
+void Netkpnp_LogDiag (uint32_t conn, const kpnp_ev_diag *diag)
+{
+	(void)conn;
+	(void)diag;
+}
+
+void Netkpnp_LogLevel (uint32_t conn, const char *peer_key, const char *peer, msgk_level_log_t *level)
+{
+	(void)conn;
+	(void)peer_key;
+	(void)peer;
+	(void)level;
+}
+
+// ---- the server's other KPNP file ----
+
+kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
+{
+	(void)svk;
+	(void)decl;
+	return KPNP_E_STATE;
+}
+
+kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
+{
+	(void)svk;
+	(void)index;
+	return KPNP_E_STATE;
+}
+
+kpnp_result SV_KpnpStoreTick (kpnp_server *svk)
+{
+	(void)svk;
+	return KPNP_E_STATE;
+}
+
+kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
+{
+	(void)svk;
+	(void)cl;
+	return KPNP_EMPTY;
+}
+
+// ---- the movement modules: none ----
+
+const char *Movelevel_ServerMovement (const byte **id, int *idlen)
+{
+	*id = NULL;
+	*idlen = 0;
+	return NULL;
+}
+
+const byte *Movelevel_ServerFile (int *length, const byte **hash)
+{
+	*length = 0;
+	*hash = NULL;
+	return NULL;
+}
+
+void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)
+{
+	(void)hash;
+	if (size > 0)
+		path[0] = 0;
+}
+
+// ---- the server ----
+
+qboolean SV_MovementModule (void)
+{
+	return false;
+}
+
+qboolean SV_LevelOpen (void)
+{
+	return true;
+}
+
+void SV_DropClient (client_t *drop)
+{
+	fake_drops++;
+	drop->state = cs_zombie;
+}
+
+void SV_ClosedLevelText (char *text, int size)
+{
+	Com_sprintf (text, size, "closed");
+}
+
+void SV_BroadcastPrintf (int level, char *fmt, ...)
+{
+	(void)level;
+	(void)fmt;
+}
+
+void SV_ClientBegin (client_t *cl)
+{
+	(void)cl;
+}
+
+void SV_ClientEdict (client_t *cl)
+{
+	(void)cl;
+}
+
+void SV_ClientThink (client_t *cl, usercmd_t *cmd)
+{
+	(void)cl;
+	(void)cmd;
+}
+
+void SV_ExecuteUserCommand (char *s)
+{
+	(void)s;
+}
+
+void SV_SetUserinfo (client_t *cl, const char *s, size_t len)
+{
+	(void)cl;
+	(void)s;
+	(void)len;
+}
+
+void SV_FreeDownload (client_t *cl)
+{
+	(void)cl;
+}
+
+int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
+	size_t body_max, int *left_out)
+{
+	(void)cs;
+	(void)dl;
+	(void)ndl;
+	(void)out;
+	(void)max;
+	(void)body_max;
+	*left_out = 0;
+	return 0;
+}
+
+const sv_file_t *SV_FileOf (unsigned entry)
+{
+	(void)entry;
+	return NULL;
+}
+
+qboolean SV_FileSendable (const char *name)
+{
+	(void)name;
+	return false;
+}
+
+void *Z_Malloc (int size)
+{
+	void	*p = calloc (1, (size_t)size);
+
+	if (!p)
+		abort ();
+	return p;
+}
+
+int CM_NumAreas (void)
+{
+	return 1;
+}
+
+int FS_LoadFile (char *path, void **buffer)
+{
+	(void)path;
+	if (buffer)
+		*buffer = NULL;
+	return -1;
+}
+
+qboolean NET_CompareAdr (netadr_t a, netadr_t b)
+{
+	return a.type == b.type && a.port == b.port && !memcmp (a.ip, b.ip, sizeof(a.ip));
+}
+
+qboolean NET_IsLocalAddress (netadr_t adr)
+{
+	return adr.type == NA_LOOPBACK;
+}
+
+void Netchan_OutOfBandPrint (int net_socket, netadr_t adr, char *format, ...)
+{
+	(void)net_socket;
+	(void)adr;
+	(void)format;
+}
+

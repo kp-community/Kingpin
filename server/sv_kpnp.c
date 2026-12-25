@@ -37,6 +37,7 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #define	SVK_FILES_MAX		4096				// the entries of a level's file list
 #define	SVK_RATE_MIN		2500				// the least rate a peer reads (KP-RFC 0003 4.5): a lower one is read as this
 #define	SVK_CAP_MS			1000				// sv_maxrate judges a second of sends, and gives an interval of at most that
+#define	SVK_HELD_HEAD		2					// a held unit's length (two bytes, low first) before its bytes
 // what the counts of the list's bodies take (12.1): a body but the last holds more than KPNP_MAX_MESSAGE_MIN / 2 bytes of
 // entries, and fewer than 2^21 of them (a count of 3 bytes)
 #define	SVK_COUNTS_MAX		(3 * (SVK_MANIFEST_MAX / (KPNP_MAX_MESSAGE_MIN / 2) + 1))
@@ -213,31 +214,40 @@ static void SVK_GameBytes (client_t *cl, const byte *data, int size, qboolean re
 }
 
 // a unit for a client whose level is due: the library takes nothing for it until the level is sent, so a reliable unit
-// of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, after its length in two bytes, and
+// of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, after its length (SVK_HELD_HEAD), and
 // follows the level's READY as a unit of its own (the library judges each unit by its first byte), as it reaches a
-// protocol 32 client that is still loading; an unreliable unit or a sound is dropped, as for such a client
+// protocol 32 client that is still loading; an unreliable unit or a sound is dropped, as for such a client. A unit that
+// does not fit beside what is held is not written: the client loses its place, as an overflowed reliable message costs
+// it in protocol 32, so the buffer only ever holds whole units
 static void SVK_Hold (client_t *cl, const sizebuf_t *unit, qboolean reliable)
 {
-	byte	length[2] = { unit->cursize & 0xff, (unit->cursize >> 8) & 0xff };
+	sizebuf_t	*held = &cl->netchan.message;
+	byte		length[SVK_HELD_HEAD] = { unit->cursize & 0xff, (unit->cursize >> 8) & 0xff };
 
-	if (!reliable)
+	if (!reliable || cl->kpnp.overflowed)
 		return;
-	SZ_Write (&cl->netchan.message, length, sizeof(length));
-	SZ_Write (&cl->netchan.message, unit->data, unit->cursize);
-	if (cl->netchan.message.overflowed)
+	if (held->cursize + SVK_HELD_HEAD + unit->cursize > held->maxsize)
+	{
 		cl->kpnp.overflowed = true;
+		return;
+	}
+	SZ_Write (held, length, sizeof(length));
+	SZ_Write (held, unit->data, unit->cursize);
 }
 
-// the units SVK_Hold kept, each to the library
+// the units SVK_Hold kept, each to the library; none for a client that has lost its place (it is dropped at its next
+// send)
 static void SVK_SendHeld (client_t *cl)
 {
-	const byte	*held = cl->netchan.message.data;
-	int			at, size;
+	const sizebuf_t	*held = &cl->netchan.message;
+	int				at, size;
 
-	for (at = 0; at + 2 <= cl->netchan.message.cursize; at += 2 + size)
+	for (at = 0; !cl->kpnp.overflowed && at + SVK_HELD_HEAD <= held->cursize; at += SVK_HELD_HEAD + size)
 	{
-		size = held[at] | held[at + 1] << 8;
-		SVK_GameBytes (cl, held + at + 2, size, true);
+		size = held->data[at] | held->data[at + 1] << 8;
+		if (at + SVK_HELD_HEAD + size > held->cursize)
+			break;		// (a guard: only SVK_Hold writes this buffer for a KPNP client, in whole units)
+		SVK_GameBytes (cl, held->data + at + SVK_HELD_HEAD, size, true);
 	}
 	SZ_Clear (&cl->netchan.message);
 }
