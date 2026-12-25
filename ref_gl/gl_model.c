@@ -639,21 +639,21 @@ static void Mod_BuildSubmodels (const rbsp_t *map)
 =================
 Mod_MapDiagonal
 
-The length of the diagonal of the bounds of the world's head node (or leaf), which hold every face of the world: no two
-of its points are farther apart. Not submodel 0's bounds, which some compilers write as +-99999 or past it. 0 when the
-length is not a finite number
+The length of the diagonal of the bounds of the world's first node, where the world walk starts, which hold every face
+the world draws: no two of its points are farther apart. Not submodel 0's bounds, which some compilers write as +-99999
+or past it. 0 when the far plane it gives would not be a finite number
 =================
 */
 static float Mod_MapDiagonal (const model_t *mod)
 {
-	const float	*mins = mod->firstnode >= 0 ? mod->nodes[mod->firstnode].minmaxs : mod->leafs[-1 - mod->firstnode].minmaxs;
+	const float	*mins = mod->nodes->minmaxs;
 	const float	*maxs = mins + 3;
 	vec3_t		size;
 	float		length;
 
 	VectorSubtract (maxs, mins, size);
 	length = VectorLength (size);
-	return isfinite (length) ? length : 0;
+	return isfinite (length * 2) ? length : 0;
 }
 
 /*

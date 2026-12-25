@@ -729,7 +729,7 @@ void R_DrawSkyBox (void)
 {
 	int		face;
 
-	sky_size = R_SkySize (r_worldmodel->diagonal);
+	sky_size = R_SkySize ();
 	qglPushMatrix ();
 	qglTranslatef (r_origin[0], r_origin[1], r_origin[2]);
 

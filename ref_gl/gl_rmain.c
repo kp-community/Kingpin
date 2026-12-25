@@ -1096,29 +1096,25 @@ void R_GunPerspective (float zNear)
 =============
 R_SkySize / R_FarPlane
 
-The sky box is centred on the view, so it holds the whole map when its half width passes the map's diagonal, the
-greatest distance between two of the map's points. A larger box puts the far plane at 1.75 times its half width, past
-its corners (1.73 times); a diagonal up to R_SKYSIZE - 64 (no world: 0) keeps R_SKYSIZE and R_ZFAR.
+For the map loaded. The sky box is centred on the view, so it holds the whole map when its half width passes the map's
+diagonal, the greatest distance between two of the map's points. A larger box puts the far plane at 1.75 times its half
+width, past its corners (1.73 times); a diagonal up to R_SKYSIZE - 64 (no world: 0) keeps R_SKYSIZE and R_ZFAR.
 =============
 */
 float	r_farplane = R_ZFAR;
 
-float R_SkySize (float diagonal)
+float R_SkySize (void)
 {
+	float	diagonal = r_worldmodel ? r_worldmodel->diagonal : 0;
+
 	return diagonal + 64 > R_SKYSIZE ? diagonal + 64 : R_SKYSIZE;
 }
 
-float R_FarPlane (float diagonal)
+float R_FarPlane (void)
 {
-	float	sky = R_SkySize (diagonal);
+	float	sky = R_SkySize ();
 
 	return sky > R_SKYSIZE ? sky * 1.75f : (float)R_ZFAR;
-}
-
-// the diagonal of the map loaded, 0 with none
-static float R_WorldDiagonal (void)
-{
-	return r_worldmodel ? r_worldmodel->diagonal : 0;
 }
 
 /*
@@ -1360,7 +1356,7 @@ void R_RenderView (refdef_t *refdef)
 
 	PROF_BEGIN (PROF_SETUP_GL);
 	R_SetFrustum ();
-	R_SetupGL (R_FarPlane (R_WorldDiagonal ()));
+	R_SetupGL (R_FarPlane ());
 	PROF_END (PROF_SETUP_GL);
 
 	PROF_BEGIN (PROF_SETUP_MARK);
