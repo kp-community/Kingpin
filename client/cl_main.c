@@ -76,6 +76,7 @@ cvar_t	*cl_autoskins;
 cvar_t	*cl_footsteps;
 cvar_t	*cl_timeout;
 cvar_t	*cl_predict;
+cvar_t	*cl_movecode;
 //cvar_t	*cl_minfps;
 cvar_t	*cl_maxfps;
 cvar_t	*cl_master;			// the master server of the Join Server list, "host[:port]"; empty = none
@@ -2590,6 +2591,7 @@ void CL_InitLocal (void)
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
 	CL_KpnpInit ();
+	cl_movecode = Cvar_Get ("cl_movecode", "1", CVAR_ARCHIVE);	// 0: a KPNP connection does not offer the movement modules' extension, so no server's module is fetched or run (and the client does not predict where one runs)
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the

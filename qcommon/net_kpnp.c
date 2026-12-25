@@ -195,6 +195,17 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 		Com_sprintf (out, size, "%llu", (unsigned long long)value);
 }
 
+const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count)
+{
+	*count = 0;
+	return NULL;
+}
+
+qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
+{
+	return false;
+}
+
 // the names of the extensions, comma-separated; what does not fit is left out
 static void Netkpnp_ExtNames (const kpnp_ext_info *ext, size_t count, char *out, int size)
 {

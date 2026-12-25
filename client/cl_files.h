@@ -32,6 +32,7 @@ typedef struct
 	fs_hash_t	hash;
 	qboolean	needed;				// the level cannot be played without it
 	qboolean	in_band;			// the server sends it
+	qboolean	code;				// the movement module of KP_DRAFT_MOVECODE_1 (net_kpnp.h): stored under the path its hash names
 } cl_fileentry_t;
 
 typedef enum

@@ -28,6 +28,9 @@ See the GNU General Public License for more details.
 // userinfo key (KP-RFC 0001, 8.3)
 #define	NETKPNP_SOFTWARE	"Kingpin " KP_RELEASE
 
+// the extension under which a server offers its movement module and a client fetches it (qcommon/movelevel.h)
+#define	NETKPNP_EXT_MOVECODE	"KP_DRAFT_MOVECODE_1"
+
 // the values of a HELLO both sides state as the defaults (4.5)
 #define	NETKPNP_MTU			1200
 #define	NETKPNP_WINDOW		65536
@@ -55,6 +58,11 @@ int Netkpnp_SleepMs (netkpnp_clock_t *clock, kpnp_time_us wake, int msec);	// at
 qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out);			// false for an address the library does not take
 void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
 void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
+
+// the extensions a side offers in its HELLO (4.7), *count of them: NETKPNP_EXT_MOVECODE when movecode is true
+const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count);
+// whether the peer's HELLO names the extension name as active on the connection
+qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name);
 
 // the diagnostics a connection met, "NAME=count" each, the names without their KPNP_DIAG_ prefix (the kpnp.closed
 // event's diag on both sides); what does not fit in size bytes is left out
