@@ -65,21 +65,6 @@ static qboolean				svk_fed_unknown;	// a datagram reached the library from an ad
 /*
 ==============================================================================
 
-PORTS: the random bytes; the rest are net_kpnp.c's
-
-==============================================================================
-*/
-
-static kpnp_result SVK_Fill (void *ctx, kpnp_mspan out)
-{
-	if (out.n)
-		Sys_RandomBytes (out.p, out.n);
-	return KPNP_OK;
-}
-
-/*
-==============================================================================
-
 CONNECTIONS
 
 ==============================================================================
@@ -219,15 +204,33 @@ static void SVK_GameBytes (client_t *cl, const byte *data, int size, qboolean re
 }
 
 // a unit for a client whose level is due: the library takes nothing for it until the level is sent, so a reliable unit
-// of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, and follows the level's READY, as it
-// reaches a protocol 32 client that is still loading; an unreliable unit or a sound is dropped, as for such a client
+// of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, after its length in two bytes, and
+// follows the level's READY as a unit of its own (the library judges each unit by its first byte), as it reaches a
+// protocol 32 client that is still loading; an unreliable unit or a sound is dropped, as for such a client
 static void SVK_Hold (client_t *cl, const sizebuf_t *unit, qboolean reliable)
 {
+	byte	length[2] = { unit->cursize & 0xff, (unit->cursize >> 8) & 0xff };
+
 	if (!reliable)
 		return;
+	SZ_Write (&cl->netchan.message, length, sizeof(length));
 	SZ_Write (&cl->netchan.message, unit->data, unit->cursize);
 	if (cl->netchan.message.overflowed)
 		cl->kpnp.overflowed = true;
+}
+
+// the units SVK_Hold kept, each to the library
+static void SVK_SendHeld (client_t *cl)
+{
+	const byte	*held = cl->netchan.message.data;
+	int			at, size;
+
+	for (at = 0; at + 2 <= cl->netchan.message.cursize; at += 2 + size)
+	{
+		size = held[at] | held[at + 1] << 8;
+		SVK_GameBytes (cl, held + at + 2, size, true);
+	}
+	SZ_Clear (&cl->netchan.message);
 }
 
 // sends the level to a client that has said hello, then what was held while it was due; one that cannot be sent the
@@ -238,11 +241,8 @@ static void SVK_SendLevel (client_t *cl)
 
 	r = kpnp_server_level (svk, SVK_Id (cl), kpnp_entity_of ((uint32_t)(cl - svs.clients) + 1));
 	cl->kpnp.level_due = r == KPNP_E_BUFFER;
-	if (r == KPNP_OK && cl->netchan.message.cursize)
-	{
-		SVK_GameBytes (cl, cl->netchan.message.data, cl->netchan.message.cursize, true);
-		SZ_Clear (&cl->netchan.message);
-	}
+	if (r == KPNP_OK)
+		SVK_SendHeld (cl);
 	if (r == KPNP_OK)
 		SVK_LevelSent (cl);
 	if (r == KPNP_OK || r == KPNP_E_BUFFER || r == KPNP_E_CLOSED)
@@ -590,7 +590,7 @@ void SV_KpnpStart (void)
 	limits.max_table_bytes = 4194304;
 	limits.max_manifest = SVK_MANIFEST_MAX;
 
-	Netkpnp_Ports (&alloc, &rnd, SVK_Fill);
+	Netkpnp_Ports (&alloc, &rnd);
 
 	memset (&cfg, 0, sizeof(cfg));
 	cfg.size = sizeof(cfg);
