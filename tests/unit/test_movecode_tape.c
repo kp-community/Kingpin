@@ -33,6 +33,8 @@ See the GNU General Public License for more details.
 //                   the tape on a second instance             the same digest                                   tape_second_instance
 //                   a refused step                            pm and step as they were                          tape_refusals_leave_pm
 //                   the world's answers                       a fixed function of the arguments' bits           world_is_pure
+#include <float.h>
+
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_fs.h"
@@ -94,7 +96,11 @@ static uint32_t bits_of (float f)
 // a finite float of either sign with the exponent in lo .. lo + span - 1
 static uint32_t make_bits (rng_t *r, uint32_t lo, uint32_t span)
 {
-	return ((uint32_t)(rng_next (r) >> 63) << 31) | ((lo + rng_below (r, span)) << 23) | (uint32_t)(rng_next (r) & 0x7FFFFF);
+	uint32_t	sign = (uint32_t)(rng_next (r) >> 63);
+	uint32_t	exponent = lo + rng_below (r, span);
+	uint32_t	mantissa = (uint32_t)(rng_next (r) & 0x7FFFFF);
+
+	return (sign << 31) | (exponent << 23) | mantissa;
 }
 
 // ---- the world: a pure function of the call's argument bits ----
@@ -142,7 +148,11 @@ static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	VectorCopy (end, tr.endpos);
 	kind = rng_below (&r, 10);
 	if (kind < 3)
-		return tr;					// nothing in the way
+	{	// nothing in the way; the server's world names the world entity on a miss too
+		if (rng_below (&r, 2))
+			tr.ent = (struct edict_s *)&world_ents[0];
+		return tr;
+	}
 	if (kind == 3)
 	{
 		tr.allsolid = tr.startsolid = true;
@@ -401,6 +411,9 @@ static void run_tape (movecode_t *m, int count, tape_result_t *res)
 	char		why[128], before[SHA256_HEX], after[SHA256_HEX];
 	int			i;
 
+#if defined(_MSC_VER) && defined(_M_IX86)
+	_controlfp (_PC_24, _MCW_PC);	// the engine's x87 precision (win32/sys_win.c)
+#endif
 	memset (res, 0, sizeof(*res));
 	SHA256_Init (&t.sha);
 	r.s = TAPE_SEED;
