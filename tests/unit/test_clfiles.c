@@ -962,7 +962,9 @@ static void GameFile (const char *name, int id, int length, qboolean bad)
 	snprintf (path, sizeof(path), "%s/%s", game, name);
 	FS_CreatePath (path);
 	f = fopen (path, "wb");
-	TEST_ASSERT (f != NULL);
+	TEST_CHECK (f != NULL);
+	if (!f)
+		return;
 	for (i = 0; i < length; i++)
 		fputc (bad && i == length - 1 ? Content (id, i) ^ 0xff : Content (id, i), f);
 	fclose (f);
