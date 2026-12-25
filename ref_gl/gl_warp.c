@@ -22,7 +22,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "gl_local.h"
 #include "gl_prof.h"
-#include <float.h>
 #include <limits.h>
 
 char	skyname[MAX_QPATH];
@@ -59,8 +58,8 @@ typedef struct
 	int		room[2], distroom;
 } warplevel_t;
 
-static float		warp_range = WARP_RANGE;	// GL_WarpRange
-static int			warp_levels = 40;	// GL_WarpRange's for WARP_RANGE
+static float		warp_range;			// GL_WarpRange, for the map being loaded
+static int			warp_levels;
 static warplevel_t	*warp_level;		// warp_levelroom entries, the first warp_levels in use
 static int			warp_levelroom;
 static vec3_t		*warp_points;		// the face's vertexes (GL_WarpPoints)
@@ -103,8 +102,9 @@ void GL_WarpFree (void)
 	warp_pointsroom = 0;
 }
 
-// the most cuts on one axis of a polygon that spans span units on it (see the cuts above): the first, then one for each
-// half that still spans 72 units
+// the most cuts on one axis of a polygon that spans span units on it (see the cuts above): one cut, then one more for
+// each span of 72 units or more, the polygon's and then each half's: one more than the cuts can be, as the 40 levels of
+// a 16,384 range always were
 static int Warp_AxisCuts (double span)
 {
 	int		cuts = 1;
@@ -123,7 +123,7 @@ void GL_WarpRange (const vec3_t mins, const vec3_t maxs)
 	for (axis = 0; axis < 3; axis++)
 	{
 		reach = (fabs (mins[axis]) > fabs (maxs[axis]) ? fabs (mins[axis]) : fabs (maxs[axis])) + SUBDIVIDE_SIZE;
-		if (reach > warp_range && reach <= FLT_MAX)
+		if (reach > warp_range && isfinite (reach))
 			warp_range = (float)reach;
 	}
 	warp_levels = 3 * Warp_AxisCuts (2.0 * warp_range) + 1;

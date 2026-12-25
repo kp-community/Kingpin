@@ -645,13 +645,14 @@ give the range of the warped faces' vertexes (GL_WarpRange), and the length of t
 its points are farther apart; 0 when the far plane it gives would not be a finite number)
 =================
 */
-static void Mod_WorldSize (const rbsp_t *map)
+static void Mod_WorldSize (rbsp_t *map)
 {
 	bspnode_t	node;
 	vec3_t		size;
 	float		length;
 
-	BSP_Node (&map->info, map->data, 0, &node);		// RBSP_Open refuses a map without nodes
+	if (!RBSP_Node (map, 0, &node))		// RBSP_Open refuses a map without nodes; a bad node 0 refuses it here
+		Mod_Refuse (map);
 	VectorSubtract (node.maxs, node.mins, size);
 	length = VectorLength (size);
 	loadmodel->diagonal = isfinite (length * 2) ? length : 0;

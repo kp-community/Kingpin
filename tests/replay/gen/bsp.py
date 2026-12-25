@@ -479,6 +479,13 @@ LIT: Styles = (0, STYLE_NONE, STYLE_NONE, STYLE_NONE)  # a face with one lightma
 WORLD_EXTENT = 4096  # a map's coordinates stay within this many units of the origin (the game's movement holds no more)
 ONE_CLUSTER = struct.pack("<3i", 1, 12, 13) + bytes([1, 1])  # visibility: one cluster, which sees and hears itself
 START = '{\n"classname" "info_player_start"\n"origin" "64 128 24"\n}\n'
+
+
+def start_at(origin: Vec) -> str:
+    """a player start entity at origin (START is the one at 64 128 24)"""
+    return '{\n"classname" "info_player_start"\n"origin" "' + " ".join(f"{v:g}" for v in origin) + '"\n}\n'
+
+
 # each wall of a box room: the axis it lies across, and whether the room is on its front
 ROOM_WALLS = {
     "floor": (2, True),
@@ -537,12 +544,14 @@ def _world(
     sky: bool = False,
     qbsp: bool = False,
     bspx: Sequence[tuple[bytes, bytes]] = (),
+    start: str = START,
 ) -> bytes:
     """the file of a map (_new_map) whose world is the tree from root over x 0..x1, with one cluster and the player
-    start in the first room; sky: the worldspawn names the gen sky; bspx: the lumps of its BSPX directory"""
+    start `start` (START: in the first room); sky: the worldspawn names the gen sky; bspx: the lumps of its BSPX
+    directory"""
     b.models = [((0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT), (0, 0, 0), root, 0, len(b.faces))]
     world = '{\n"classname" "worldspawn"\n' + ('"sky" "gen"\n' if sky else "") + "}\n"
-    return b.pack(world + START, ONE_CLUSTER, areas, portals, qbsp=qbsp, bspx=bspx)
+    return b.pack(world + start, ONE_CLUSTER, areas, portals, qbsp=qbsp, bspx=bspx)
 
 
 def room_map() -> Bsp:
@@ -671,8 +680,8 @@ def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
 
 def far_water_room(x0: int, *, qbsp: bool = True) -> bytes:
     """a gen_rooms-sized room from x = x0 whose floor is one warped (SURF_WARP) face; the walls and the ceiling are lit
-    as gen_rooms' are. With x0 past 16,384, the warped face lies past the original game's maps. qbsp: the QBSP map
-    layout"""
+    as gen_rooms' are, and the player start is in the room, 64 units from its x0 end. With x0 past 16,384, the warped
+    face lies past the original game's maps. qbsp: the QBSP map layout"""
     x1 = x0 + ROOM_SIZE
     b = _new_map(x1)
     fa = {
@@ -683,7 +692,7 @@ def far_water_room(x0: int, *, qbsp: bool = True) -> bytes:
     room = sorted(f for fs in fa.values() for f in fs)
     leaf = b.leaf(0, 0, 1, (x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT), faces=room)
     root = _box_chain(b, fa, x0, x1, -(leaf + 1))
-    return _world(b, root, x1, [(0, 0), (0, 0)], qbsp=qbsp)
+    return _world(b, root, x1, [(0, 0), (0, 0)], qbsp=qbsp, start=start_at((x0 + 64, 128, 24)))
 
 
 # ---- a map larger than the classic movement's range ----

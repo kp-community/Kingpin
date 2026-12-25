@@ -1273,6 +1273,47 @@ def warp_range_cases() -> Iterator[Case]:
         rf"not enough memory for map {NAME}",
         was="hang",
     )
+    yield from warp_bounds_cases()
+
+
+FLT_MAX = 3.4028234663852886e38
+
+
+def warp_bounds_case(bounds: tuple[list[float], list[float]], points: list[list[float]]) -> bsp.Bsp:
+    """base() in the QBSP layout (whose node bounds are floats) with node 0's bounds set and one warped face"""
+    b = base()
+    tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+    bsp.add_polygon(b, points, texinfo=tex)
+    q = bsp.widen(b)
+    q.nodes[0].mins, q.nodes[0].maxs = bounds
+    return q
+
+
+def warp_bounds_cases() -> Iterator[Case]:
+    """the range a warped face's vertexes may lie in is node 0's bounds and 64 units more on each axis, at least 16,384:
+    bounds that are not finite numbers are left out, and bounds at the largest float make a range with room for a face
+    whose pieces are counted only until the map is past the memory it may take"""
+    far = ([0.0, 0.0, 0.0], [30000.0, 64.0, 64.0])
+    refused = rf"GL_SubdivideSurface: a vertex of a warped face is out of range in {NAME}"
+    for label, centre, ok in (("inside", 30000.0, True), ("past", 30200.0, False)):
+        doc = f"node 0's bounds to x = 30,000 and a warped face of 32 units across around x = {centre:g}"
+        b = warp_bounds_case(far, ngon_points(4, 16.0, (centre, 0.0)))
+        if ok:
+            yield loads(f"bsp.warp.bounds_{label}", "BSP-WARP-02", doc, b, was="drop")
+        else:
+            yield refuses(f"bsp.warp.bounds_{label}", "BSP-WARP-02", doc, b, refused, was="drop")
+    for label, value in (("infinity", math.inf), ("minus_infinity", -math.inf), ("nan", math.nan)):
+        doc = f"node 0's bounds at x = {label.replace('_', ' ')} and a warped face around x = 100"
+        b = warp_bounds_case(([value, 0.0, 0.0], [value, 64.0, 64.0]), ngon_points(4, 16.0, (100.0, 0.0)))
+        yield loads(f"bsp.warp.bounds_{label}", "BSP-WARP-02", doc, b, was="drop")
+    doc = "node 0's bounds at x = nan and a warped face around x = 20,000, past the least range"
+    b = warp_bounds_case(([math.nan, 0.0, 0.0], [math.nan, 64.0, 64.0]), ngon_points(4, 16.0, (20000.0, 0.0)))
+    yield refuses("bsp.warp.bounds_nan_past", "BSP-WARP-02", doc, b, refused, was="drop")
+    r = 1.0e30
+    corners = [[-r, -r, -r], [r, -r, -r], [r, r, -r], [-r, r, -r], [-r, r, r], [r, r, r], [r, -r, r], [-r, -r, r]]
+    doc = "node 0's bounds at the largest float and a warped face of 8 vertexes at the corners of the cube of 1e30"
+    b = warp_bounds_case(([-FLT_MAX] * 3, [FLT_MAX] * 3), corners)
+    yield refuses("bsp.warp.bounds_largest", "BSP-WARP-02", doc, b, rf"not enough memory for map {NAME}", was="drop")
 
 
 def qbsp_cases() -> Iterator[Case]:
