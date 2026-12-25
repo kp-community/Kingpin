@@ -398,6 +398,7 @@ static void test_select_refused (void)
 {
 	static const selectcase_t	cases[] = {
 		{ "kp.other", SHA256_BYTES, true, 0, "does not know" },
+		{ MOVELEVEL_PMOVE, SHA256_BYTES, true, 0, "does not know" },	// the engine's movement names no identity
 		{ MOVELEVEL_MODULE, SHA256_BYTES, false, 0, "did not ask" },
 		{ MOVELEVEL_MODULE, SHA256_BYTES - 1, true, 0, "not named by a SHA-256" },
 		{ MOVELEVEL_MODULE, SHA256_BYTES, true, 0, "not in the game folder" },

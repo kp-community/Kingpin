@@ -256,10 +256,16 @@ const byte *Movelevel_ServerFile (int *length, const byte **hash)
 	return ml_server.file;
 }
 
+// the client is connected to the local server while it runs a module: the client predicts with that module
+static qboolean Movelevel_LocalModule (void)
+{
+	return ml_client.local && ml_server.m.code != NULL;
+}
+
 // the module the client's step runs: the server's on a local connection while it has one, else the level's
 static mlmodule_t *Movelevel_ClientModule (void)
 {
-	return ml_client.local && ml_server.m.code ? &ml_server.m : &ml_client.m;
+	return Movelevel_LocalModule () ? &ml_server.m : &ml_client.m;
 }
 
 static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step)
@@ -302,7 +308,7 @@ qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = PM_Step;
-	if (!strcmp (movement, MOVELEVEL_PMOVE) || (ml_client.local && ml_server.m.code))
+	if ((!strcmp (movement, MOVELEVEL_PMOVE) && !idlen) || Movelevel_LocalModule ())
 		return true;
 	ml_client.move = NULL;
 	if (strcmp (movement, MOVELEVEL_MODULE))
@@ -333,7 +339,7 @@ pmstepfn_t Movelevel_Client (qboolean predict)
 {
 	if (!predict)
 		return NULL;
-	if (ml_client.local && ml_server.m.code)
+	if (Movelevel_LocalModule ())
 		return Movelevel_ClientStep;
 	return ml_client.move;
 }
