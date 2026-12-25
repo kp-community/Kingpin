@@ -173,7 +173,7 @@ int Host_Impair (const char *line)
 // the oldest datagram queued for sock, taken out of the queue
 qboolean NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_message)
 {
-	int		i;
+	int		i, client;
 
 	if (sock == NS_CLIENT)
 		Clrec_Parsed ();
@@ -188,8 +188,12 @@ qboolean NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_messag
 	*net_from = queue[i].from;
 	if (sock == NS_CLIENT)
 		Clrec_Received (queue[i].data, queue[i].len);
-	else if (net_from->type != NA_LOOPBACK || Svclient_Find (*net_from))
-		Svrec_Received (Svclient_Find (*net_from), queue[i].data, queue[i].len);
+	else
+	{
+		client = Svclient_Find (*net_from);
+		if (net_from->type != NA_LOOPBACK || client)
+			Svrec_Received (client, queue[i].data, queue[i].len);
+	}
 
 	queued--;
 	memmove (&queue[i], &queue[i + 1], (queued - i) * sizeof(queue[0]));

@@ -38,7 +38,7 @@ static struct
 	qboolean				can_serve;	// SV_MoveWideBegin's answer: a wide level can be served now
 	qboolean				spawning;	// the library's SpawnEntities runs
 	qboolean				wide;		// the library declared the level wide
-	qboolean				refused;	// it asked for a wide level this level, and was answered UNAVAILABLE
+	qboolean				refused;	// the library asked for a wide level this level, and was answered UNAVAILABLE
 	kp_move_wide_level_t	bounds;		// the declaration's bounds, which only its line reads
 	mw_slot_t				*slots;		// maxclients of them, for the game that runs; NULL until its first level
 	int						numslots;
