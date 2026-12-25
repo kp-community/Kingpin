@@ -1592,7 +1592,7 @@ def fine_overlay_case() -> Case:
         Ok({k: coarse[k] for k in ("samples", "texturemins", "extents")}),
         "accept",
         bsp=q,
-        extras={"overlay.glb": overlay_for(data, drawn=True)},
+        extras={"overlay.glb": overlay_for(data)},
     )
 
 
