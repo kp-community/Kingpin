@@ -163,7 +163,8 @@ static void test_held_edge (void)
 	SV_KpnpUnit (cl, unit (full, 'a', false), true, NULL);
 	TEST_CHECK (!cl->kpnp.overflowed && cl->netchan.message.cursize == cl->netchan.message.maxsize);
 	SV_KpnpFrame ();
-	TEST_CHECK (fake_unit_count == 1 && given (0, KPNP_GB_LEGACY, full, svc_print) && fake_units[0].data[full - 1] == 'a');
+	TEST_CHECK (fake_unit_count == 1 && given (0, KPNP_GB_LEGACY, full, svc_print));
+	TEST_CHECK (fake_units[0].data[full - 1] == 'a');
 
 	setup ();
 	SV_KpnpUnit (cl, unit (full + 1, 'b', false), true, NULL);
