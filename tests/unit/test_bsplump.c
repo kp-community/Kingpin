@@ -1231,11 +1231,11 @@ static void test_bspx_start (void)
 	free (b);
 }
 
-// a name written into the directory entry i of d (bspx_dir's layout), zero bytes after it
+// a name shorter than an entry's written into the directory entry i of d (bspx_dir's layout), zero bytes after it
 static void bspx_name (byte *d, int i, const char *name)
 {
 	memset (d + 8 + 32 * i, 0, 24);
-	memcpy (d + 8 + 32 * i, name, strlen (name));
+	memcpy (d + 8 + 32 * i, name, strlen (name) + 1);
 }
 
 static void test_bspx_find_none (void)
@@ -1286,7 +1286,7 @@ static void test_bspx_find_names (void)
 	TEST_CHECK (strlen (whole) == BSPX_NAMELEN);
 	bspx_name (d, 0, "LIGHTGRID_OCTREE");
 	bspx_name (d, 1, "LIGHT");
-	memcpy (d + 8 + 64, whole, BSPX_NAMELEN);
+	memset (d + 8 + 64, 'N', BSPX_NAMELEN);
 	b = bspx_file (4, d, n, &info);
 	// a prefix of an entry's name is not that entry; an entry's name is not a longer one
 	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + n, &info, "LIGHTGRID", &out) == 0);

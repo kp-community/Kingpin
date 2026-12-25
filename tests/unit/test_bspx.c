@@ -88,13 +88,18 @@ typedef struct
 
 static void w_bytes (wr_t *w, const void *p, int n)
 {
-	if (w->n + n > w->room)
+	byte	*grown;
+
+	if (!w->b || w->n + n > w->room)
 	{
 		w->room = (w->n + n) * 2;
-		w->b = realloc (w->b, w->room);
-		TEST_ASSERT (w->b != NULL);
+		grown = realloc (w->b, w->room);
+		if (!grown)
+			abort ();
+		w->b = grown;
 	}
-	memcpy (w->b + w->n, p, n);
+	if (n)
+		memcpy (w->b + w->n, p, n);
 	w->n += n;
 }
 
