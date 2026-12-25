@@ -82,7 +82,7 @@ REFUSED = "This level needs movement-module support: use a Community Kingpin cli
 CANNOT_RUN = "this client cannot run the level's movement module "  # the client's close, before the module's path
 # four flights there and back, about 9 seconds (in the frames of kpnpdl's WAITS aliases: 40 frames, then 30)
 WALK = "+forward\nw20\nw20\n-forward\nw20\nw5\nw5\n+back\nw20\nw20\n-back\nw20\nw5\nw5\n" * 4
-WALK_FRAMES = 4 * 140  # the frames the walk takes
+WALK_FRAMES = 4 * 70  # the frames the walk takes at the least: half its waits (a frame can run more than one)
 NUDGE = f"echo {NUDGE_MARK}\ncmd nudge\nw20\nw20\nw20\n"  # the stub game's nudge: 16 units up, under the teleport bound
 
 
