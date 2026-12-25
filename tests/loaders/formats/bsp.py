@@ -26,7 +26,7 @@ from typing import Any, TypeVar, cast
 from construct import Array, Bytes, Construct, Float32l, FormatField, Int8ul, Int16sl, Int16ul, Int32sl, Int32ul
 from construct_typed import DataclassMixin, DataclassStruct, csfield
 
-from loaders.formats.bspx import LGRID_NAME, lightgrid
+from loaders.formats.bspx import DLM_NAME, LGRID_NAME, FineFrame, fine_face, fine_records, lightgrid, max_lightmap_side
 from loaders.formats.common import MASK32, FormatError, Layout, block_checksum, f32, place, read_layout
 
 IDENT = b"IBSP"
@@ -671,23 +671,25 @@ class Bsp:
     def render_fields(self, cvars: Mapping[str, str] | None = None) -> dict[str, str]:
         """what the renderer's map loader reports for this map when it loads it (kploader's "map" loader, as text): the
         counts of the lumps it reads, the sizes of the lighting and visibility, and per item the values it holds (each
-        face's lighting offset ("-": no samples), extents, styles and plane; each plane, texinfo, leaf, node and
-        model; the marksurfaces; each cluster's offsets; the light grid); a map with no lighting has no samples on any
-        face. cvars: the renderer's variables the case sets (gl_test_specular)"""
+        face's lighting offset ("-": no samples), extents, styles and plane, those of its fine lightmap when it takes
+        one; each plane, texinfo, leaf, node and model; the marksurfaces; each cluster's offsets; the light grid); a map
+        with no lighting has no samples on any face. cvars: the renderer's variables the case sets (gl_test_specular,
+        r_finelightmaps)"""
         test_specular = int((cvars or {}).get("gl_test_specular", "0"))
-        lighting = self.lump_bytes(LUMP_LIGHTING)
+        lightsize = len(self.lump_bytes(LUMP_LIGHTING))
+        fine = self.fine_frames(cvars)
         samples, mins, extents, styles, planes = [], [], [], [], []
         for i, face in enumerate(self.faces):
             flags = self.texinfo[face.texinfo].flags
-            if face.lightofs == -1 or not lighting:
-                samples.append("-")
-            elif flags & SURF_NOLIGHTMAP:  # a surface without a lightmap has samples when the offset is inside
-                samples.append(str(face.lightofs) if 0 <= face.lightofs <= len(lighting) else "-")
+            if i in fine:
+                samples.append(str(fine[i].samples))
+                mins.append(":".join(str(v) for v in fine[i].texturemins))
+                extents.append(":".join(str(v) for v in fine[i].extents))
             else:
-                samples.append(str(face.lightofs))
-            axes = [(-8192, 16384)] * 2 if flags & SURF_WARP else self.face_axes(i)  # warped: fixed extents
-            mins.append(f"{axes[0][0]}:{axes[1][0]}")
-            extents.append(f"{axes[0][1]}:{axes[1][1]}")
+                samples.append(self.face_samples(i, lightsize))
+                axes = [(-8192, 16384)] * 2 if flags & SURF_WARP else self.face_axes(i)  # warped: fixed extents
+                mins.append(f"{axes[0][0]}:{axes[1][0]}")
+                extents.append(f"{axes[0][1]}:{axes[1][1]}")
             styles.append(":".join(str(v) for v in face.styles))
             planes.append(f"{face.planenum}{'b' if face.side else ''}")
         ntex = range(len(self.texinfo))
@@ -725,6 +727,36 @@ class Bsp:
             "visofs": ",".join(self.vis_offsets()) or "-",
             "lightgrid": self.lightgrid_text(),
         }
+
+    def face_samples(self, face: int, lightsize: int) -> str:
+        """the offset of a face's samples in the lighting (lightsize bytes) as the renderer keeps it, "-" for none"""
+        f = self.faces[face]
+        if f.lightofs == -1 or not lightsize:
+            return "-"
+        if self.texinfo[f.texinfo].flags & SURF_NOLIGHTMAP:  # a surface without a lightmap: when the offset is inside
+            return str(f.lightofs) if 0 <= f.lightofs <= lightsize else "-"
+        return str(f.lightofs)
+
+    def fine_frames(self, cvars: Mapping[str, str] | None = None) -> dict[int, FineFrame]:
+        """the faces that take their fine lightmap (formats/bspx.py fine_face), by face number, with its frame: none
+        when r_finelightmaps is 0 in the case's cvars, or the BSPX directory has no DECOUPLED_LM lump (the first entry
+        of the name is the lump) of one record for each face; the page is the test OpenGL's (MAX_DRIVER_TEXTURE)"""
+        lump = next((data for name, data in self.bspx or () if name == DLM_NAME), None)
+        records = None if lump is None else fine_records(lump, len(self.faces))
+        if records is None or float((cvars or {}).get("r_finelightmaps", "1")) == 0:
+            return {}
+        lightsize = len(self.lump_bytes(LUMP_LIGHTING))
+        side = max_lightmap_side(MAX_DRIVER_TEXTURE)
+        out = {}
+        for i, rec in enumerate(records):
+            no_lightmap = self.texinfo[self.faces[i].texinfo].flags & SURF_NOLIGHTMAP
+            lit = not no_lightmap and self.face_samples(i, lightsize) != "-"
+            frame, _ = fine_face(
+                rec, lit=lit, nummaps=self.face_styles(i), lightsize=lightsize, points=self.face_vertices(i), side=side
+            )
+            if frame:
+                out[i] = frame
+        return out
 
     def lightgrid_text(self) -> str:
         """the light grid the renderer keeps: NODES:LEAFS:POINTS:ROOT (formats/bspx.py GridFacts) of the first

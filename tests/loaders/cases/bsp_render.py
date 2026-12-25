@@ -12,8 +12,8 @@
 # See the GNU General Public License for more details.
 """bsp_render.py: every lump of a map in the renderer's map loader:
 vertexes, edges, surfedges, lighting, planes, texinfo, faces (edges, plane, extents, styles, light offsets), leaf
-faces, visibility, leafs, nodes, models and the BSPX light grid, each at the boundaries of its values. The collision
-loader is not run on these maps (tests/README.md, "The loader tests")."""
+faces, visibility, leafs, nodes, models, the BSPX light grid and fine lightmaps, each at the boundaries of its values.
+The collision loader is not run on these maps (tests/README.md, "The loader tests")."""
 
 import dataclasses
 import math
@@ -24,8 +24,8 @@ from gen import bsp as gen_bsp
 from gen import bspxlight
 from gen import formats as gen_formats
 from loaders.cases import Case, Drop, Ok
-from loaders.cases.bsp_header import base
-from loaders.formats import bsp
+from loaders.cases.bsp_header import base, overlay_for
+from loaders.formats import bsp, bspx
 
 NAME = r"maps/c\d+\.bsp"  # the renderer's messages name the file
 INT_MAX, INT_MIN = 0x7FFFFFFF, -0x80000000
@@ -1422,6 +1422,180 @@ def lightgrid_cases() -> Iterator[Case]:
         yield Case(f"bsp.lightgrid.{label}", "BSP-BSPX-01", what, damaged, Ok(), "accept", bsp=plain)
 
 
+# ---- the BSPX fine lightmaps, DECOUPLED_LM (BSP-BSPX-02): each map loads, and each face takes its fine lightmap or
+# keeps its 16-unit one ----
+
+FINE_LUXEL = 8.0  # fine_room()'s fine lightmaps: a luxel every 8 units on the world axes x and y
+FINE_AXES = bspxlight.world_axes(2)
+SECOND_FACE = [[64.0, 0.0, 0.0], [64.0, 64.0, 0.0], [128.0, 64.0, 0.0], [128.0, 0.0, 0.0]]
+FINE_SAMPLE = 200  # the level of every fine luxel (the 16-unit ones are 128)
+Rec = bspxlight.FineRecord
+
+
+def fine_samples(b: bsp.Bsp, face: int, width: int, height: int) -> int:
+    """a fine lightmap of width x height luxels for each of the face's styles, appended to the lighting; its offset"""
+    offset = len(b.lighting)
+    b.lighting += bytes([FINE_SAMPLE]) * (b.face_styles(face) * width * height * 3)
+    return offset
+
+
+def fine_record(b: bsp.Bsp, face: int, luxel: float = FINE_LUXEL) -> Rec:
+    """a fine lightmap of the face (on the plane z = 0) on the world axes x and y, `luxel` units a luxel, as a compiler
+    lays it out: its samples appended to the lighting, and its record"""
+    w, h, rows = bspxlight.luxel_frame(b.face_vertices(face), FINE_AXES, luxel)
+    return w, h, fine_samples(b, face, w, h), rows
+
+
+def fine_room() -> tuple[bsp.Bsp, list[Rec]]:
+    """base()'s floor face and a second one beside it (x 64 to 128), each with a 16-unit lightmap of 5 x 5 luxels, then
+    after both a fine lightmap of 9 x 9 for each in the lighting; and the two faces' records"""
+    b = base()
+    bsp.add_polygon(b, SECOND_FACE)
+    bsp.pack_lighting(b)
+    return b, [fine_record(b, 0), fine_record(b, 1)]
+
+
+def changed(
+    rec: Rec, *, size: tuple[int, int] | None = None, offset: int | None = None, row0: bspxlight.Row | None = None
+) -> Rec:
+    """the record with its size, its offset or its first row replaced"""
+    w, h, ofs, rows = rec
+    w, h = size or (w, h)
+    return w, h, ofs if offset is None else offset, (row0 or rows[0], rows[1])
+
+
+def shifted(rec: Rec, luxels: float) -> Rec:
+    """the record with its vertices `luxels` further along its first axis"""
+    r = rec[3][0]
+    return changed(rec, row0=(r[0], r[1], r[2], r[3] + luxels))
+
+
+def fine_case(  # noqa: PLR0917 (the case's parts)
+    label: str,
+    what: str,
+    b: bsp.Bsp,
+    lumps: list[tuple[bytes, bytes]],
+    fine: tuple[int, ...],
+    cvars: Mapping[str, str] | None = None,
+) -> Case:
+    """the map with these BSPX lumps, whose faces `fine` must take their fine lightmaps by the reference
+    (formats/bspx.py), the others keeping their 16-unit ones (a case the reference reads otherwise is a mistake here)"""
+    b.bspx = lumps
+    got = tuple(sorted(b.fine_frames(cvars)))
+    if got != fine:
+        msg = f"bsp.finelm.{label}: the reference gives faces {got} their fine lightmaps, not {fine}"
+        raise ValueError(msg)
+    return loads(f"bsp.finelm.{label}", "BSP-BSPX-02", what, b, cvars=cvars)
+
+
+def dlm(records: list[Rec]) -> list[tuple[bytes, bytes]]:
+    return [(bspxlight.DLM_NAME, bspxlight.decoupled_lm(records))]
+
+
+def one_face_damage(b: bsp.Bsp, face: int, rec: Rec) -> Iterator[tuple[str, str, Rec, bool]]:
+    """(label, what, record, fine): records of a face of fine_room() b that keep its 16-unit lightmap, and the passing
+    ones beside them"""
+    end = len(b.lighting) - b.face_styles(face) * rec[0] * rec[1] * 3
+    r = rec[3][0]
+    yield "offset_at_end", "its samples the last bytes of the lighting: fine", changed(rec, offset=end), True
+    yield "offset_past", "its samples one byte past the end of the lighting", changed(rec, offset=end + 1), False
+    yield "offset_none", "offset -1: no fine lightmap", changed(rec, offset=bspxlight.DLM_NONE), False
+    yield "offset_negative", "offset -3", changed(rec, offset=-3), False
+    yield "width_0", "a width of 0", changed(rec, size=(0, rec[1])), False
+    yield "row_nan", "a NaN in its first row", changed(rec, row0=(math.nan, r[1], r[2], r[3])), False
+    # its vertices lie on luxels 0 to 8 of 9 along the first axis; the renderer takes them within [-1, 9]
+    for shift, fits in ((-0.99, True), (-1.01, False), (0.99, True), (1.01, False)):
+        label = f"vertex_{'low' if shift < 0 else 'high'}_{'in' if fits else 'out'}"
+        what = f"its vertices {shift:+} luxel along its first axis: {'fine' if fits else 'one outside [-1, width]'}"
+        yield label, what, shifted(rec, shift), fits
+
+
+def fine_lightmap_cases() -> Iterator[Case]:
+    """the fine lightmaps of a map's BSPX directory (DECOUPLED_LM): a face takes its fine lightmap (kploader reports its
+    samples, texturemins 0:0 and extents 16 x (size - 1)) when its record is sound, and keeps its 16-unit lightmap when
+    the record is not, the face has none, r_finelightmaps is 0, the map has an overlay, or the lump is not one record
+    for each face"""
+    b, recs = fine_room()
+    yield fine_case("good", "two faces, each with a fine lightmap of 9 x 9 luxels: both fine", b, dlm(recs), (0, 1))
+    lump = bspxlight.decoupled_lm(recs)
+    name = bspxlight.DLM_NAME
+    for label, what, data in (
+        ("short", "the lump one byte short of two records: ignored", lump[:-1]),
+        ("long", "the lump one byte longer than two records: ignored", lump + b"\0"),
+    ):
+        b, _ = fine_room()
+        yield fine_case(label, what, b, [(name, data)], ())
+    b, _ = fine_room()
+    first = "two entries of the name: the first, one byte short, is the lump: ignored"
+    yield fine_case("first_entry_short", first, b, [(name, lump[:-1]), (name, lump)], ())
+    b, _ = fine_room()
+    yield fine_case("cvar_off", "r_finelightmaps 0: both 16-unit", b, dlm(recs), (), {"r_finelightmaps": "0"})
+    b, _ = fine_room()
+    grid = (bspxlight.LGRID_NAME, bspxlight.eight_leaves(GRID_DIST, (4, 4, 4), GRID_MINS, (2, 2, 2), styled))
+    yield fine_case(
+        "beside_grid", "the lump after a light grid: both fine, the grid kept", b, [grid, *dlm(recs)], (0, 1)
+    )
+    for face in (0, 1):
+        for label, what, rec, fits in one_face_damage(fine_room()[0], face, recs[face]):
+            b, records = fine_room()
+            records[face] = rec
+            fine = (0, 1) if fits else (1 - face,)
+            yield fine_case(f"face{face}_{label}", f"face {face}: {what}", b, dlm(records), fine)
+        b, records = fine_room()
+        b.faces[face].texinfo = bsp.add_texinfo(b, "gen/sky", flags=bsp.SURF_SKY)
+        yield fine_case(f"face{face}_sky", f"face {face} a sky face with a sound record", b, dlm(records), (1 - face,))
+    yield from fine_size_cases()
+    yield fine_overlay_case()
+
+
+def fine_size_cases() -> Iterator[Case]:
+    """fine lightmaps at the size limits, each on one face of fine_room(): the widest the test's lightmap page takes,
+    one luxel wider, a size whose byte count overflows an int, and a coarse one smaller than the 16-unit lightmap"""
+    side = bspx.max_lightmap_side(bsp.MAX_DRIVER_TEXTURE)
+    for face, w, fits in ((1, side - 1, True), (0, side, False)):
+        b, records = fine_room()
+        rows = (FINE_AXES[0][0] / FINE_LUXEL, 0.0, 0.0, records[face][3][0][3]), (0.0, 1.0 / 64, 0.0, 0.0)
+        records[face] = w, 1, fine_samples(b, face, w, 1), rows
+        what = (
+            f"face {face}: a fine lightmap of {w} x 1 luxels, {'the widest' if fits else 'wider than'} the page takes"
+        )
+        yield fine_case(f"face{face}_width_{w}", what, b, dlm(records), (0, 1) if fits else (1 - face,))
+    b, records = fine_room()
+    records[1] = changed(records[1], size=(65535, 65535), offset=0)
+    yield fine_case(
+        "face1_size_past_int_max", "face 1: 65535 x 65535 luxels, past INT_MAX bytes", b, dlm(records), (0,)
+    )
+    b, records = fine_room()
+    records[1] = fine_record(b, 1, 32.0)
+    coarse = (
+        "face 1: a fine lightmap of 32-unit luxels (3 x 3, smaller than its 16-unit one), the lighting's last bytes"
+    )
+    yield fine_case("face1_coarse", coarse, b, dlm(records), (0, 1))
+
+
+def fine_overlay_case() -> Case:
+    """a map with an overlay keeps its 16-unit lightmaps. The case is in the QBSP layout: the QBSP twin of an IBSP case
+    keeps its overlay, made for the original's bytes, which the twin's file then refuses"""
+    b, records = fine_room()
+    b.bspx = dlm(records)
+    q = bsp.widen(b)
+    if sorted(q.fine_frames()) != [0, 1]:
+        msg = "bsp.finelm.overlay: without the overlay, the reference gives the faces of the map no fine lightmap"
+        raise ValueError(msg)
+    data = q.build()
+    coarse = q.render_fields({"r_finelightmaps": "0"})
+    return Case(
+        "bsp.finelm.overlay",
+        "BSP-BSPX-02",
+        "a QBSP map with fine lightmaps and an overlay made for it: both faces 16-unit",
+        data,
+        Ok({k: coarse[k] for k in ("samples", "texturemins", "extents")}),
+        "accept",
+        bsp=q,
+        extras={"overlay.glb": overlay_for(data)},
+    )
+
+
 def polygon_cases() -> Iterator[Case]:
     """the room of a 200-edge sky ceiling and a 200-edge warped floor (the generated map gen_polys)"""
     yield loads(
@@ -1616,6 +1790,7 @@ def cases() -> Iterator[Case]:
         qbsp_cases,
         bspx_cases,
         lightgrid_cases,
+        fine_lightmap_cases,
         polygon_cases,
         model_count_cases,
         model_range_cases,

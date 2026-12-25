@@ -11,11 +11,14 @@
 #
 # See the GNU General Public License for more details.
 """bspx.py: the BSPX lighting lumps a map compiler writes after a map's lumps, as the renderer must take them, worked
-out from the format's rules (not from the renderer's code): LIGHTGRID_OCTREE, the map's light at the points of a 3D grid
-(little-endian, packed). lightgrid() says whether a lump is a grid the renderer keeps, and what it counts."""
+out from the format's rules (not from the renderer's code), little-endian and packed: LIGHTGRID_OCTREE, the map's light
+at the points of a 3D grid, and DECOUPLED_LM, a second, finer lightmap for each face. lightgrid() says whether a lump
+is a grid the renderer keeps, and what it counts; fine_records() and fine_face() which faces take their fine
+lightmap, and the frame it gives them."""
 
 import math
 import struct
+from collections.abc import Sequence
 from typing import NamedTuple
 
 LGRID_NAME = b"LIGHTGRID_OCTREE"
@@ -169,3 +172,114 @@ def lightgrid(lump: bytes) -> tuple[GridFacts | None, str]:
     if not_a_tree(nodes, root):
         return None, "the octree is not a tree"
     return GridFacts(len(nodes), numleafs, numpoints, child_kind(root)), ""
+
+
+# ---- DECOUPLED_LM ----
+
+DLM_NAME = b"DECOUPLED_LM"
+DLM_RECORD = struct.Struct("<2Hi8f")  # width, height (luxels), offset into the lighting lump, two rows: 40 bytes
+DLM_NONE = -1  # an offset: no fine lightmap
+BLOCK_WIDTH = 128  # the smallest lightmap page, whatever the video driver reports
+LIGHT_BLOCK_BYTES = 16  # a lightmap is built in the light block (12 bytes a luxel) and its scratch (4)
+RGB_BYTES = 3
+INT_MAX = 0x7FFFFFFF
+
+Row = tuple[float, float, float, float]
+
+
+class FineRecord(NamedTuple):
+    """a face's record: its fine lightmap's size, the offset of its samples in the lighting lump, its rows (a world
+    point p is at lightmap position (rows[0] . (p, 1), rows[1] . (p, 1)), and luxel (i, j) is lit at (i, j))"""
+
+    width: int
+    height: int
+    offset: int
+    rows: tuple[Row, Row]
+
+
+class FineFrame(NamedTuple):
+    """a face's lightmap frame with its fine lightmap, as kploader reports it: the samples' offset in the lighting,
+    texturemins and extents (the 16-unit lightmap's fields, now the fine one's)"""
+
+    samples: int
+    texturemins: tuple[int, int]
+    extents: tuple[int, int]
+
+
+def fine_records(lump: bytes, numfaces: int) -> list[FineRecord] | None:
+    """the records of a DECOUPLED_LM lump, one for each face in face order; None when its length is not exactly that
+    (the renderer ignores the whole lump)"""
+    if len(lump) != numfaces * DLM_RECORD.size:
+        return None
+    out = []
+    for k in range(numfaces):
+        w, h, offset, *rows = DLM_RECORD.unpack_from(lump, k * DLM_RECORD.size)
+        out.append(
+            FineRecord(w, h, offset, ((rows[0], rows[1], rows[2], rows[3]), (rows[4], rows[5], rows[6], rows[7])))
+        )
+    return out
+
+
+def max_lightmap_side(max_texture: int) -> int:
+    """the most luxels a lightmap page is wide or tall: the largest power of two the video driver's largest texture
+    holds, BLOCK_WIDTH at least"""
+    side = BLOCK_WIDTH
+    while side <= max_texture // 2:
+        side *= 2
+    return side
+
+
+def lightmap_fits(w: int, h: int, side: int) -> bool:
+    """whether a page of `side` luxels holds a lightmap of w by h: a page is wider than its widest lightmap"""
+    return 0 < w < side and 0 < h <= side
+
+
+def count_fits(count: int, size: int) -> bool:
+    """whether count things of size bytes fit an int"""
+    return count <= INT_MAX // size
+
+
+def _record_reason(rec: FineRecord, nummaps: int, lightsize: int, side: int) -> str:
+    """why a record whose offset is not DLM_NONE does not fit, from its numbers alone ("": it fits)"""
+    numbers = (*rec.rows[0], *rec.rows[1])
+    reasons = (
+        (rec.width < 1 or rec.height < 1, f"a fine lightmap of {rec.width} x {rec.height} luxels"),
+        (not all(math.isfinite(x) for x in numbers), "a row is not finite"),
+        (any(row[:3] == (0.0, 0.0, 0.0) for row in rec.rows), "a row's direction is zero"),
+        (
+            rec.offset < 0 or nummaps * rec.width * rec.height * RGB_BYTES > lightsize - rec.offset,
+            f"{nummaps} lightmaps of {rec.width} x {rec.height} at {rec.offset} are not inside {lightsize} bytes",
+        ),
+        (not lightmap_fits(rec.width, rec.height, side), f"no lightmap page of {side} luxels holds it"),
+        (
+            not count_fits(rec.width, rec.height) or not count_fits(rec.width * rec.height, LIGHT_BLOCK_BYTES),
+            "its light block does not fit an int",
+        ),
+    )
+    return next((why for bad, why in reasons if bad), "")
+
+
+def point_fits(rec: FineRecord, p: Sequence[float]) -> bool:
+    """whether a point lies on the record's lightmap: its position within [-1, width] x [-1, height], computed in double
+    from the file's floats (NaN does not)"""
+    s, t = (row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3] for row in rec.rows)
+    return -1 <= s <= rec.width and -1 <= t <= rec.height
+
+
+def fine_face(
+    rec: FineRecord, *, lit: bool, nummaps: int, lightsize: int, points: Sequence[Sequence[float]], side: int
+) -> tuple[FineFrame | None, str]:
+    """a face's fine lightmap as the renderer takes it: lit, whether the face has a 16-unit lightmap with samples (not
+    sky or warped, a lighting offset); nummaps its light styles; lightsize the lighting lump's length; points its
+    vertices; side the lightmap page's (max_lightmap_side). The frame it gives the face and "", or None and why the face
+    keeps its 16-unit lightmap (the record's offset DLM_NONE included)"""
+    if not lit:
+        return None, "the face has no 16-unit lightmap"
+    if rec.offset == DLM_NONE:
+        return None, "no fine lightmap"
+    why = _record_reason(rec, nummaps, lightsize, side)
+    if not why and not all(point_fits(rec, p) for p in points):
+        why = "a vertex is outside the fine lightmap"
+    if why:
+        return None, why
+    return FineFrame(rec.offset, (0, 0), (16 * (rec.width - 1), 16 * (rec.height - 1))), ""
