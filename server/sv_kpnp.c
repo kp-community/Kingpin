@@ -1145,6 +1145,15 @@ qboolean SV_KpnpOn (void)
 	return svk != NULL;
 }
 
+qboolean SV_KpnpServesWide (void)
+{
+	return svk != NULL;
+}
+
+void SV_KpnpWideLevel (void)
+{
+}
+
 int SV_KpnpPing (const client_t *cl)
 {
 	kpnp_conn_stats	st;

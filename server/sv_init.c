@@ -330,12 +330,60 @@ static void SV_LoadInfoBegin (const char *server, server_state_t serverstate, qb
 	KPLOG (LA_MAP, LL_DEBUG, "map.begin", "map=%s kind=%s", KPLog_Q (server), sv_loadinfo.kind);
 }
 
+/*
+==================
+SV_MulticastInit
+
+The multicast buffer, with the log of the write calls into it, which GAMEDATA sends
+==================
+*/
+static void SV_MulticastInit (void)
+{
+	SZ_Init (&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
+	sv.multicast_log.item = sv.multicast_items;
+	sv.multicast_log.max = sizeof(sv.multicast_items) / sizeof(sv.multicast_items[0]);
+	sv.multicast.log = &sv.multicast_log;
+}
+
+/*
+==================
+SV_SpawnEntities
+
+The game library spawns the level's entities. Before it, wide movement starts the level (a wide level can be served
+only for a game, when KPNP can serve it); during it, the library may declare the level wide
+==================
+*/
+static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
+{
+	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
+	SV_MoveWideSpawning (true);
+	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
+	SV_MoveWideSpawning (false);
+}
+
+/*
+==================
+SV_DecideLevel
+
+Once the entities are spawned: whether the level is open to protocol 32 clients (a game's only when its map fits the
+original game's limits, the game runs no movement module and the level is not wide), and whether it is wide
+==================
+*/
+static void SV_DecideLevel (server_state_t serverstate)
+{
+	qboolean	wide = SV_MoveWideLevel ();
+
+	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
+	if (wide)
+		SV_KpnpWideLevel ();		// the server object for the local client
+	SV_SetLevelWide (wide);			// after SV_SetLevelOpen: drops what open drops, then reconnects the local player
+}
+
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
 {
 	unsigned	checksum;
 	int			airaccel;
 	double		t1;
-	qboolean	open;
 
 	SV_LoadInfoBegin (server, serverstate, loadgame);
 
@@ -364,7 +412,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// save name for levels that don't set message
 	strcpy (sv.configstrings[CS_NAME], server);
-	SZ_Init (&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
+	SV_MulticastInit ();
 
 	strcpy (sv.name, server);
 
@@ -439,7 +487,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	Com_SetServerState (sv.state);
 
 	// load and spawn all other entities
-	ge->SpawnEntities ( sv.name, CM_EntityString(), spawnpoint );
+	SV_SpawnEntities (spawnpoint, serverstate);
 
 	// run two frames to allow everything to settle
 	ge->RunFrame ();
@@ -449,8 +497,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	sv.state = serverstate;
 	Com_SetServerState (sv.state);
 
-	open = serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule ());
-	SV_SetLevelOpen (open);
+	SV_DecideLevel (serverstate);
 
 	// create a baseline for more efficient communications
 	SV_CreateBaseline ();

@@ -2387,10 +2387,13 @@ CL_ParseLegacy
 
 A KPNP connection's LEGACY unit (KP-RFC 0003, 9.2): protocol 32 messages of the
 numbers 9.2 lists, each read whole. Stuffed text is not console text: it goes
-to CL_KpnpStuffText with forward.
+to CL_KpnpStuffText with forward. item: NULL for a LEGACY unit's bytes, else
+the reader of a GAMEDATA unit's items, which the MSG_Read calls take their
+values from.
 =====================
 */
-legacy_t CL_ParseLegacy (const byte *data, int len, void (*forward) (const char *command))
+legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
+	void (*forward) (const char *command))
 {
 	legacy_t	result;
 	char		*s;
@@ -2401,6 +2404,8 @@ legacy_t CL_ParseLegacy (const byte *data, int len, void (*forward) (const char 
 	net_message.data = (byte *)data;		// read, never written
 	net_message.maxsize = net_message.cursize = len;
 	net_message.readcount = 0;
+	net_message.item = item;
+	net_message.item_refused = false;
 	cl_parse_depth = 1;
 
 	result = LEGACY_OK;

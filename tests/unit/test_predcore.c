@@ -718,7 +718,7 @@ static void test_step_function (void)
 static void test_check_exact (void)
 {
 	prediction_t	p = pred_default ();
-	short			server[3] = { 40, 50, 60 };
+	int				server[3] = { 40, 50, 60 };
 	int				delta[3];
 
 	Fake_Reset ();
@@ -732,7 +732,7 @@ static void test_check_exact (void)
 static void test_check_miss (void)
 {
 	prediction_t	p = pred_default ();
-	short			server[3] = { 48, 50, 60 }, predicted[3] = { 40, 50, 60 };
+	int				server[3] = { 48, 50, 60 }, predicted[3] = { 40, 50, 60 };
 	int				delta[3];
 
 	Fake_Reset ();
@@ -748,7 +748,7 @@ static void test_check_miss (void)
 static void test_check_teleport (void)
 {
 	prediction_t	p = pred_default ();
-	short			predicted[3] = { 0, 0, 0 }, server[3];
+	int				predicted[3] = { 0, 0, 0 }, server[3];
 	int				delta[3];
 
 	Fake_Reset ();
@@ -809,7 +809,8 @@ static void test_check_then_predict (void)
 		Pmove (&srv);
 		if (k > 10)
 		{
-			int len = CL_PredictCheck (&p, ack, srv.s.origin, delta);
+			int	origin[3] = { srv.s.origin[0], srv.s.origin[1], srv.s.origin[2] };
+			int len = CL_PredictCheck (&p, ack, origin, delta);
 
 			if (len > worst)
 				worst = len;

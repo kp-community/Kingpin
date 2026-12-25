@@ -30,7 +30,7 @@ error the view eases out is set from it and the ring is corrected. Over PRED_TEL
 Returns the sum of the absolute values of delta.
 ===================
 */
-int CL_PredictCheck (prediction_t *p, int ack, const short origin[3], int delta[3])
+int CL_PredictCheck (prediction_t *p, int ack, const int origin[3], int delta[3])
 {
 	int		frame;
 	int		i;

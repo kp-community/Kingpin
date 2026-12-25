@@ -1725,3 +1725,50 @@ void PM_Step (pmove_t *pmove, pmstep_t *step)
 	pm_snap_nearest = false;
 	VectorCopy (pm_vehicle_vec, step->vehicle_vec);
 }
+
+/*
+================
+PM_WidenState
+
+A 16-bit position and velocity as 32-bit ones
+================
+*/
+void PM_WidenState (const pmove_state_t *s, pmwide_t *w)
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+	{
+		w->origin[i] = s->origin[i];
+		w->velocity[i] = s->velocity[i];
+	}
+}
+
+/*
+================
+PM_MoveState
+
+One move with the position and velocity in *w, held in pm->s's 16 bits for the move; pm->s.origin and
+pm->s.velocity are as they were afterwards
+================
+*/
+void PM_MoveState (pmove_t *pmove, pmwide_t *w, qboolean narrow)
+{
+	short	origin[3], velocity[3];
+	int		i;
+
+	for (i = 0; i < 3; i++)
+	{
+		origin[i] = pmove->s.origin[i];
+		velocity[i] = pmove->s.velocity[i];
+		pmove->s.origin[i] = (short)w->origin[i];
+		pmove->s.velocity[i] = (short)w->velocity[i];
+	}
+	Pmove (pmove);
+	PM_WidenState (&pmove->s, w);
+	for (i = 0; i < 3; i++)
+	{
+		pmove->s.origin[i] = origin[i];
+		pmove->s.velocity[i] = velocity[i];
+	}
+}

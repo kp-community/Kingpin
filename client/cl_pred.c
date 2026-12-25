@@ -32,11 +32,13 @@ void CL_CheckPredictionError (void)
 	int		delta[3];
 	int		len;
 	frame_t	*oldframe;
+	pmwide_t	w;
 
 	if (!Movelevel_Client (cl_predict->value != 0) || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
 		return;
 
-	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, cl.frame.playerstate.pmove.origin, delta);
+	PM_WidenState (&cl.frame.playerstate.pmove, &w);
+	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, w.origin, delta);
 	if (len <= PRED_TELEPORT)
 	{
 		if (cl_showmiss->value && (delta[0] || delta[1] || delta[2]) )
@@ -72,6 +74,7 @@ void CL_PredictMovement (void)
 
 	memset (&in, 0, sizeof(in));
 	in.base = cl.frame.playerstate.pmove;
+	PM_WidenState (&in.base, &in.basew);
 	in.ack = cls.netchan.incoming_acknowledged;
 	in.current = cls.netchan.outgoing_sequence;
 	in.snap_nearest = cls.snapfix;

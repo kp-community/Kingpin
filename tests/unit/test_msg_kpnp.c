@@ -378,20 +378,21 @@ static void test_player_rows (void)
 {
 	static player_state_t	ps, back;
 	static msgk_player_t	row;
+	pmwide_t				pmw = {{0}};		// the player's position and velocity, as ps's
 	int						i;
 
 	memset (&ps, 0, sizeof(ps));
 	ps.gunframe = 3;
-	MSG_KpnpPlayerRow (&row, &ps);
+	MSG_KpnpPlayerRow (&row, &ps, &pmw);
 	TEST_CHECK (row.parts.len == 0);
-	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back) && parts_equal (back.model_parts, ps.model_parts));
+	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back, &pmw) && parts_equal (back.model_parts, ps.model_parts));
 	TEST_CHECK (back.gunframe == 3);
 
 	for (i = 0; i < MAX_MODEL_PARTS; i++)
 		set_part (&ps.model_parts[i], 200 + i, i, 9);
-	MSG_KpnpPlayerRow (&row, &ps);
+	MSG_KpnpPlayerRow (&row, &ps, &pmw);
 	TEST_CHECK (row.parts.len == MSGK_PARTS_MAX - 1 - 1);	// no count; part 0 has no hidden object
-	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back) && parts_equal (back.model_parts, ps.model_parts));
+	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back, &pmw) && parts_equal (back.model_parts, ps.model_parts));
 }
 
 // angles from 0 to 360 read back from -180 to 180, as protocol 32's reads give them
@@ -401,6 +402,7 @@ static void test_row_angles (void)
 	static msgk_entity_t	row;
 	static player_state_t	ps, pback;
 	static msgk_player_t	prow;
+	pmwide_t				pmw = {{0}};		// the player's position and velocity, as ps's
 	unsigned				bits;
 
 	memset (&s, 0, sizeof(s));
@@ -411,8 +413,8 @@ static void test_row_angles (void)
 
 	memset (&ps, 0, sizeof(ps));
 	VectorSet (ps.viewangles, 180, 359.5f, 90);
-	MSG_KpnpPlayerRow (&prow, &ps);
-	TEST_CHECK (MSG_KpnpRowPlayer (&prow, &pback));
+	MSG_KpnpPlayerRow (&prow, &ps, &pmw);
+	TEST_CHECK (MSG_KpnpRowPlayer (&prow, &pback, &pmw));
 	TEST_CHECK (pback.viewangles[0] == -180 && pback.viewangles[1] == -0.5f && pback.viewangles[2] == 90);
 }
 
@@ -423,6 +425,7 @@ static void test_refusals (void)
 	static msgk_entity_t	row, bad;
 	static player_state_t	ps;
 	static msgk_player_t	prow;
+	pmwide_t				pmw = {{0}};		// the player's position and velocity, as ps's
 	unsigned				bits;
 
 	memset (&s, 0, sizeof(s));
@@ -452,9 +455,9 @@ static void test_refusals (void)
 
 	memset (&ps, 0, sizeof(ps));
 	set_part (&ps.model_parts[0], 6, 0, 0);
-	MSG_KpnpPlayerRow (&prow, &ps);
+	MSG_KpnpPlayerRow (&prow, &ps, &pmw);
 	prow.parts.len--;
-	TEST_CHECK (!MSG_KpnpRowPlayer (&prow, &ps));
+	TEST_CHECK (!MSG_KpnpRowPlayer (&prow, &ps, &pmw));
 }
 
 /*

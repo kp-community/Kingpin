@@ -40,6 +40,8 @@ typedef struct
 {
 	// from the last snapshot
 	pmove_state_t	base;			// the server's player movement state
+	pmwide_t		basew;			// its position and velocity in 32 bits, which prediction reads instead of base's
+	qboolean		wide;			// the level's movement is the wide move (CL_MOVE_WIDE): values held in 32 bits, not 16
 
 	// from the channel
 	int				ack;			// last command the server has run
@@ -76,7 +78,7 @@ typedef struct
 	unsigned	step_time;			// when it was taken
 	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last step; written only for a hovercar on the ground or a bike
 
-	short		origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
+	int			origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
 	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)
 	int			pending_step_seq;	// the same for the pending command
 } prediction_t;
@@ -88,7 +90,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p);
 // a snapshot arrived: compares the server's origin after command ack with what was predicted for it, sets p->error and
 // corrects the ring. delta gets the difference in 1/8 units; returns the sum of its absolute values. Over PRED_TELEPORT the
 // error is cleared instead
-int CL_PredictCheck (prediction_t *p, int ack, const short origin[3], int delta[3]);
+int CL_PredictCheck (prediction_t *p, int ack, const int origin[3], int delta[3]);
 
 // the player was placed by the server: there is no miss to ease out
 void CL_PredictClearError (prediction_t *p);

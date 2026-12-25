@@ -312,6 +312,7 @@ void SV_StepClientRand (void)
 }
 
 static qboolean	sv_level_open = true;	// SV_SetLevelOpen: the level that runs is open to protocol 32 clients
+static qboolean	sv_level_wide;			// SV_SetLevelWide: the level that runs uses wide movement
 
 /*
 =================
@@ -365,6 +366,28 @@ SV_LevelOpen
 qboolean SV_LevelOpen (void)
 {
 	return sv_level_open;
+}
+
+/*
+=================
+SV_SetLevelWide
+
+Keeps SV_SpawnServer's answer to whether the level that starts uses wide movement
+=================
+*/
+void SV_SetLevelWide (qboolean wide)
+{
+	sv_level_wide = wide;
+}
+
+/*
+=================
+SV_LevelWide
+=================
+*/
+qboolean SV_LevelWide (void)
+{
+	return sv_level_wide;
 }
 
 /*
@@ -1510,6 +1533,7 @@ void SV_Init (void)
 
 	sv_reconnect_limit = Cvar_Get ("sv_reconnect_limit", "3", CVAR_ARCHIVE);
 	SV_KpnpInit ();
+	SV_MoveWideRegister ();
 
 	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
 }

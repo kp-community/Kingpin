@@ -463,7 +463,7 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	memset (&cl.frame, 0, sizeof(cl.frame));
 	if (!KS_AreaBits (ev, why))
 		return false;
-	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate))
+	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate, &cl.frame.pmw))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the player: bad parts");
 	if ((unsigned)cl.frame.playerstate.gunindex >= MAX_MODELS)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: gun model %i is not held",

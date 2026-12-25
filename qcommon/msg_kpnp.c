@@ -445,15 +445,49 @@ qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigne
 	return MSGK_ReadParts (&row->parts, &s->num_parts, s->model_parts) && MSGK_ReadLighting (&row->lighting, lightbits);
 }
 
-void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps)
+// the player list binds ps's 16-bit position and velocity: pmw goes through them
+void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw)
 {
+	int		i;
+
 	row->ps = *ps;
+	row->pmw = *pmw;
+	for (i = 0; i < 3; i++)
+	{
+		row->ps.pmove.origin[i] = (short)pmw->origin[i];
+		row->ps.pmove.velocity[i] = (short)pmw->velocity[i];
+	}
 	MSGK_WriteParts (&row->parts, NULL, ps->model_parts);
 }
 
-qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps)
+qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw)
 {
+	int		i;
+
 	*ps = row->ps;
+	for (i = 0; i < 3; i++)
+	{
+		pmw->origin[i] = ps->pmove.origin[i];
+		pmw->velocity[i] = ps->pmove.velocity[i];
+	}
 	MSGK_SignedAngles (ps->viewangles);
 	return MSGK_ReadParts (&row->parts, NULL, ps->model_parts);
+}
+
+/*
+==============================================================================
+
+GAMEDATA
+
+==============================================================================
+*/
+
+int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
+{
+	return -1;		// not sent as GAMEDATA
+}
+
+qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out)
+{
+	return false;
 }

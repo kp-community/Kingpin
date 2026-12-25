@@ -53,6 +53,15 @@ qboolean SV_KpnpOn (void)
 	return false;
 }
 
+qboolean SV_KpnpServesWide (void)
+{
+	return false;
+}
+
+void SV_KpnpWideLevel (void)
+{
+}
+
 int SV_KpnpPing (const client_t *cl)
 {
 	return 0;

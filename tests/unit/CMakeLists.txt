@@ -47,6 +47,8 @@ kp_unit_test(netchan ../../qcommon/net_chan.c ../../qcommon/msg.c)
 kp_unit_test(master ../../client/cl_master.c ../../client/cl_srvlist.c fake_tcp.c)
 kp_unit_test(srvlist ../../client/cl_srvlist.c)
 kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
+# the write log and the item reader of the message buffers (GAMEDATA)
+kp_unit_test(msgitems ../../qcommon/msg.c)
 kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes
@@ -57,6 +59,8 @@ kp_unit_test(kpscreen ../../client/kpscreen.c)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
+# wide movement: the server's side of the extension (sv_movewide.c) with the engine's move, against fakes of the server
+kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 kp_unit_test(kppose ../../client/kppose.c)
 

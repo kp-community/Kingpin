@@ -83,6 +83,34 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 //============================================================================
 
+// the kinds of a GAMEDATA item (KP-RFC 0003, Section 9.3)
+enum { MI_BYTE = 1, MI_SHORT, MI_LONG, MI_FLOAT, MI_STRING, MI_POS, MI_DIR, MI_ANGLE };
+
+// one write call of the game's, as GAMEDATA carries it
+typedef struct
+{
+	int			kind;			// MI_*
+	union
+	{
+		int64_t		num;		// MI_BYTE, MI_SHORT, MI_LONG: the integer passed; MI_DIR, MI_ANGLE: the byte written
+		int64_t		pos[3];		// MI_POS: each coordinate times 8, cut toward zero
+		uint32_t	f32;		// MI_FLOAT: its bits
+		struct
+		{
+			const char	*text;	// its bytes, not ended by a zero, in the buffer's data: the item does not outlive them
+			int			len;
+		} str;					// MI_STRING
+	} u;
+} msgitem_t;
+
+// the write calls made into a buffer, in order (sizebuf_t.log)
+typedef struct
+{
+	msgitem_t	*item;			// storage for max items, the owner's
+	int			count, max;
+	qboolean	unusable;		// a raw write, or a full log: the items no longer match the bytes
+} msglog_t;
+
 typedef struct sizebuf_s
 {
 	qboolean	allowoverflow;	// if false, do a Com_Error
@@ -91,6 +119,11 @@ typedef struct sizebuf_s
 	int		maxsize;
 	int		cursize;
 	int		readcount;
+	msglog_t	*log;			// NULL, or the log every MSG_Write call into this buffer adds its item to
+	// NULL: the MSG_Read calls read bytes. Else they read GAMEDATA items: it takes the next item at data + readcount and
+	// moves readcount past it; false for a malformed item or a value outside its range (item_refused is then set)
+	qboolean	(*item) (struct sizebuf_s *msg, msgitem_t *out);
+	qboolean	item_refused;	// the item reader refused an item: the message is a protocol error
 } sizebuf_t;
 
 void SZ_Init (sizebuf_t *buf, byte *data, int length);
@@ -787,7 +820,19 @@ Common between server and client so prediction matches
 extern float pm_airaccelerate;
 extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the nearest eighth instead of towards 0 (kpded2's "snp")
 
-void Pmove (pmove_t *pmove);
+// a player's position and velocity at 1/8 unit in 32 bits: what wide movement keeps beyond pmove_state_t's 16 bits
+typedef struct
+{
+	int		origin[3];
+	int		velocity[3];
+} pmwide_t;
+
+// one move with the position and velocity in *w (in and out); pm->s.origin and pm->s.velocity are neither read nor
+// written. narrow: every value is stored as pmove_state_t's 16 bits store it, which is Kingpin 1.21's move; otherwise
+// in 32 bits, a float position or velocity outside the 32-bit range saturating at its end
+void PM_MoveState (pmove_t *pm, pmwide_t *w, qboolean narrow);
+void Pmove (pmove_t *pmove);		// gi.Pmove: PM_MoveState on pm->s's own position and velocity, narrow
+void PM_WidenState (const pmove_state_t *s, pmwide_t *w);	// a 16-bit position and velocity as 32-bit ones
 float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) limited to +-89, the limit of Pmove, the client's view and its prediction
 
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; PM_Step copies it to its pmstep_t

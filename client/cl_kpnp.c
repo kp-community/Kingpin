@@ -864,7 +864,7 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes longer than the client takes");
 	if (unit.n)
 		memcpy (clk_legacy, unit.p, unit.n);
-	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, clk.player ? CLK_NoServer : CLK_ServerCommand))
+	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, NULL, clk.player ? CLK_NoServer : CLK_ServerCommand))
 	{
 	case LEGACY_BAD:
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");

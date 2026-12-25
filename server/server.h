@@ -68,6 +68,8 @@ typedef struct
 	// it is only used to marshall data until SV_Multicast is called
 	sizebuf_t	multicast;
 	byte		multicast_buf[MAX_MSGLEN];
+	msglog_t	multicast_log;		// the game's write calls into multicast, for GAMEDATA (a call writes at least a byte,
+	msgitem_t	multicast_items[MAX_MSGLEN];	// so the buffer's size bounds the log)
 
 	// demo server information
 	FILE		*demofile;
@@ -121,6 +123,7 @@ typedef struct
 	int					areabytes;
 	byte				*areabits;		// portalarea visibility bits: this frame's slot in the block SV_SizeFrameBuffers makes, set when the frame is built (NULL until then)
 	player_state_t		ps;
+	pmwide_t			pmw;				// the player's position and velocity in 32 bits (the PVS origin and the KPNP row's)
 	int					num_entities;
 	int					first_entity;		// into the circular sv_packet_entities[]
 	unsigned			entities_made;		// svs.entities_made when this frame was built (SV_DeltaBaseHeld)
@@ -137,6 +140,7 @@ typedef struct
 	int				answered;		// curtime of the first accepting answer of the identifier: its HELLO is due within
 									// a time, which an answer repeated for a lost one does not restart
 	qboolean		hello;			// the client's HELLO has arrived (the library's CONNECTED)
+	qboolean		wide;			// its HELLO offered KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h): it can play a wide level
 	qboolean		level_due;		// its level did not fit the connection yet: queued again after the next poll
 	uint32_t		max_entities;	// entity numbers the client can hold: its view is cut below this
 	uint64_t		input_applied;	// the number of the newest command taken from the client
@@ -348,6 +352,10 @@ void SV_ClosedLevelText (char *text, int size);	// why a level that is not open 
 qboolean SV_MovementModule (void);		// the game runs a movement module (sv_movement): its levels are not open to protocol 32 clients
 void SV_SetLevelOpen (qboolean open);	// whether the level that starts is open to protocol 32 clients (SV_SpawnServer)
 qboolean SV_LevelOpen (void);			// whether the level that runs is open to protocol 32 clients (SV_SetLevelOpen)
+// whether the level that starts uses wide movement (SV_SpawnServer, after SV_SetLevelOpen): a wide level drops what a
+// level that is not open drops, and a local protocol 32 player in the game is reconnected, to come back over KPNP
+void SV_SetLevelWide (qboolean wide);
+qboolean SV_LevelWide (void);			// whether the level that runs uses wide movement (SV_SetLevelWide)
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)
 qboolean SV_GameSpyInit (int queryport, char *ip);
@@ -506,6 +514,12 @@ void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote 
 // a unit for a KPNP client (SV_ClientUnit): never drops the client, which a game call may be sending to
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
 void SV_KpnpConfigstring (int index);			// configstring index changed during the game
+// a wide level can be served now: a build with libkpnp, and not a dedicated server with sv_kpnp 0
+qboolean SV_KpnpServesWide (void);
+// a wide level starts: makes the server object for the local client if there is none, whatever sv_kpnp and maxclients
+// say (ERR_DROP when it cannot: the level does not start; this is server code, never inside an extension call); a
+// listen server with sv_kpnp 0 prints that only the host can join
+void SV_KpnpWideLevel (void);
 
 //
 // sv_ccmds.c
@@ -543,6 +557,22 @@ void SV_ShutdownGameProgs (void);
 void SV_RegisterExtension (const char *name, const void *table);
 void SV_GameExtensionsInit (void);		// SetGameExtensions, after GetGameAPI and before Init
 void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NULL and extensions can register
+
+//
+// sv_movewide.c: wide movement, the extension KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h). Each client slot keeps the
+// last wide position and velocity the game library gave it, for the connection that held the slot then (the slot's
+// lastconnect and kpnp.id when it was given): a slot given to another connection reads as none.
+//
+void SV_MoveWideRegister (void);			// at start-up (SV_Init): offers the extension
+// a level starts, before SpawnEntities: no declaration, no slot's position kept, the re-entrance and world reset;
+// can_serve: a wide level can be served now (server asks sv_clients); DeclareLevel answers UNAVAILABLE without it
+void SV_MoveWideBegin (qboolean can_serve);
+void SV_MoveWideSpawning (qboolean spawning);	// SpawnEntities runs: the only time DeclareLevel is allowed
+qboolean SV_MoveWideLevel (void);			// the game library declared wide movement for this level
+// client's wide position and velocity, false when the game library has given none for the slot's connection this
+// level (the caller then widens the player state's own)
+qboolean SV_MoveWidePos (int client, pmwide_t *out);
+void SV_MoveWideShutdown (void);			// the game is shut down: the slots are freed
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);

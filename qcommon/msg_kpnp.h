@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
  * msg_kpnp.h: the rows KPNP (KP-RFC 0003) sends of the engine's state, its four classes and its configuration string
  * tables. The entity and player rows hold the engine's own structures; only what no engine structure holds is staged
  * beside them: the model parts and the lights, as runs of protocol 32's bytes. Also what the server and the client keep
- * of a connection for its log events (net_kpnp.c writes them). Engine types only. Needs game/q_shared.h first.
+ * of a connection for its log events (net_kpnp.c writes them), and GAMEDATA. Engine types only. Needs qcommon/qcommon.h
+ * first.
  */
 #ifndef MSG_KPNP_H
 #define MSG_KPNP_H
@@ -49,7 +50,8 @@ typedef struct
 // a row of kp.player
 typedef struct
 {
-	player_state_t	ps;
+	player_state_t	ps;				// every field but pm.origin and pm.velocity, which pmw holds
+	pmwide_t		pmw;			// the position and velocity, in 32 bits
 	msgk_parts_t	parts;
 } msgk_player_t;
 
@@ -104,8 +106,17 @@ const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of
 // protocol 32's reads do.
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
-void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps);
-qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps);
+// The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's
+// reader gives them in pmw, and in ps cut to their low 16 bits.
+void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw);
+qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw);
+
+// GAMEDATA (KP-RFC 0003, Section 9.3). A logged unit as GAMEDATA items: the bytes written to out (at most size); -1 when
+// they do not fit, the log is unusable, or an item is refused (the unit is then not sent as GAMEDATA)
+int MSG_KpnpGameData (const msglog_t *log, byte *out, int size);
+// sizebuf_t.item for a GAMEDATA body: the next item at data + readcount. It keeps no state outside the buffer, so a copy
+// of the buffer reads the same items
+qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out);
 
 // a level's sign-on on one connection, for its kpnp.level event: the KPLog_Time of each step, 0 until it is reached (the
 // LEVEL sent or received; READY, which the server queues with the level; ENTER received or sent; the first snapshot
