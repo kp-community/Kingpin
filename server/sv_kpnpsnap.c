@@ -301,7 +301,6 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 	memset (&view, 0, sizeof(view));
 	frame = &cl->frames[SV_CLIENT_FRAME (cl) & UPDATE_MASK];
 	view.visible_count = SVK_ViewList (cl, frame, svk_visible, &cut);
-	PM_WidenState (&frame->ps.pmove, &frame->pmw);
 	MSG_KpnpPlayerRow (&player, &frame->ps, &frame->pmw);
 
 	view.size = sizeof(view);

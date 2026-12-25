@@ -741,29 +741,44 @@ typedef struct
 
 /*
 =============
+SV_FramePlayerPos
+
+The frame's player position and velocity in 32 bits (the wide position the game library gave the client, else the
+player state's own), and the eye the client sees from
+=============
+*/
+static void SV_FramePlayerPos (const client_t *client, client_frame_t *frame, vec3_t org)
+{
+	int		i;
+
+	if (!SV_MoveWidePos ((int)(client - svs.clients), &frame->pmw))
+		PM_WidenState (&frame->ps.pmove, &frame->pmw);
+	for (i=0 ; i<3 ; i++)
+		org[i] = frame->pmw.origin[i]*0.125 + frame->ps.viewoffset[i];
+}
+
+/*
+=============
 SV_ClientView
 
-The client's view for this frame: the frame's area bits and player state, and the merged PVS (fatpvs) of its eye
+The client's view for this frame: the frame's player state and area bits, and the merged PVS (fatpvs) of its eye
 =============
 */
 static void SV_ClientView (client_t *client, client_frame_t *frame, sv_view_t *v)
 {
-	int		i, leafnum;
+	int		leafnum;
 
 	v->clent = client->edict;
 
-	// find the client's PVS
-	for (i=0 ; i<3 ; i++)
-		v->org[i] = v->clent->client->ps.pmove.origin[i]*0.125 + v->clent->client->ps.viewoffset[i];
+	// grab the current player_state_t, and the eye for the client's PVS
+	frame->ps = v->clent->client->ps;
+	SV_FramePlayerPos (client, frame, v->org);
 
 	leafnum = CM_PointLeafnum (v->org);
 	v->area = CM_LeafArea (leafnum);
 
 	// calculate the visible areas
 	SV_FrameAreaBits (client, frame, v->area);
-
-	// grab the current player_state_t
-	frame->ps = v->clent->client->ps;
 
 	SV_FatPVS (v->org);
 	v->phs = CM_ClusterPHS (CM_LeafCluster (leafnum));
