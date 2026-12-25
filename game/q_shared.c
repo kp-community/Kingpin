@@ -1290,6 +1290,33 @@ void Info_RemoveKey (char *s, char *key)
 }
 
 
+/*
+==================
+Info_Validate
+
+Some characters are illegal in info strings because they
+can mess up the server's parsing
+==================
+*/
+qboolean Info_Validate (char *s)
+{
+	char	*skin, *last;
+
+	if (strstr (s, "\""))
+		return false;
+	if (strstr (s, ";"))
+		return false;
+
+	// Kingpin: "skin" must be a folder name, a slash and eleven characters (the parts' skin numbers)
+	skin = Info_ValueForKey (s, "skin");
+	last = strrchr (skin, '/');
+	if (!last || strlen (last) != 12)
+		return false;
+	if (strchr (skin, '/') == skin)
+		return false;
+	return true;
+}
+
 void Info_SetValueForKey (char *s, char *key, char *value)
 {
 	char	newi[MAX_INFO_STRING], *v;
