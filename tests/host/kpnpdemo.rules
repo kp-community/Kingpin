@@ -3,3 +3,4 @@
 # and its last. cldiff.py's rule lines, "KIND KEY # reason".
 any kpkt * # a KPNP connection's datagrams: a demo's play has none
 any event print # the client logs a print while it parses a datagram, and a demo's play reads none
+changed field ps.pm_flags # a demo's frames carry PMF_NO_PREDICTION (its view is the recorded one, as a protocol 32 demo's): the flag shows for a player whose own flags the scene moves
