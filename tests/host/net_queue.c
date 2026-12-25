@@ -47,7 +47,6 @@ typedef struct
 static host_packet_t	queue[HOST_QUEUE];
 static int				queued;
 
-#define HOST_IMPAIRMENTS	64
 #define HOST_HELD			32
 #define HOST_MAX_DELAY		60000
 
@@ -80,7 +79,7 @@ static byte				*frame_out;
 static size_t			frame_len, frame_size;
 static qboolean			frame_held;
 
-static impairment_t		impairments[HOST_IMPAIRMENTS];
+static impairment_t		*impairments;
 static int				num_impairments;
 static int				sent[2][SVCLIENT_MAX + 1];	// the datagrams sent so far, by direction (1: to a client) and client
 static held_packet_t	held[HOST_HELD];
@@ -164,9 +163,10 @@ int Host_Impair (const char *line)
 		&& (!ParseWord (&line, "by") || !ParseNumber (&line, &imp.msec) || imp.msec < 1 || imp.msec > HOST_MAX_DELAY))
 		return false;
 	SkipSpace (&line);
-	if (*line || num_impairments == HOST_IMPAIRMENTS)
+	if (*line)
 		return false;
 
+	impairments = Host_Realloc (impairments, (size_t)num_impairments + 1, sizeof(*impairments));
 	impairments[num_impairments++] = imp;
 	return true;
 }

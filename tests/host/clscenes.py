@@ -1616,7 +1616,7 @@ def sound_table_full() -> Scene:
     entity's sound as the map spawns), which the client registers in place of the sounds of the map before."""
     s = new(sound_table_full, frames=700)
     names = [f"z{k:04d}" for k in range(1600)]
-    for k in range(0, len(names), 35):  # (a scene line holds at most 255 characters)
+    for k in range(0, len(names), 35):  # 35 names to a line
         s.sv(ENTER + k // 70, "stuff", "play " + " ".join(names[k : k + 35]) + "\n")
     for k in range(10):
         s.sv(ENTER + 25, "cs", "sound", 300 + k, f"gen/cs{k}.wav")

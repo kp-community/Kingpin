@@ -126,10 +126,6 @@ line ends the map with a game error that names it.
 ==============================================================================
 */
 
-#define MAX_SCENE_LINES	8192
-#define MAX_SCENE_ARGS	16
-#define SCENE_LINE		256
-
 typedef struct
 {
 	vec3_t	move, turn;		// added to the origin and the angles each frame
@@ -142,7 +138,8 @@ typedef struct
 	int		number;			// its line number in the file
 } scene_line_t;
 
-static scene_line_t	scene_lines[MAX_SCENE_LINES];
+static scene_line_t	*scene_lines;
+static char		*scene_cut, **scene_argv;	// a copy of a line that Scene_Split cuts, and its words (Scene_Load sizes them)
 static int		scene_count, scene_next, scene_line;	// the lines, the next to run, the one running (for errors)
 static qboolean	scene_on;			// a scene is played (it may have no sv lines)
 static qboolean	scene_halted;		// a changemap ran: nothing more until the next map
@@ -155,7 +152,8 @@ static void Scene_Error (const char *what, const char *arg)
 	gi.error ("scene line %d: %s %s", scene_line, what, arg);
 }
 
-// splits a line into words; a quoted string is one word, without its quotes
+// splits a line into words; a quoted string is one word, without its quotes. A line of n characters has at most n / 2 + 1
+// words (a word and the blank after it, or a quoted empty word, take two)
 static int Scene_Split (char *s, char **argv)
 {
 	int		argc = 0;
@@ -167,8 +165,6 @@ static int Scene_Split (char *s, char **argv)
 			s++;
 		if (!*s || *s == '#')
 			return argc;
-		if (argc == MAX_SCENE_ARGS)
-			Scene_Error ("more words than", "16");
 		if (*s != '"')
 		{
 			argv[argc++] = s;
@@ -895,17 +891,16 @@ static qboolean Scene_Run (int argc, char **argv)
 // runs the lines of the map up to this frame
 static void Scene_Frame (void)
 {
-	char	line[SCENE_LINE], *argv[MAX_SCENE_ARGS];
 	int		argc;
 
 	while (!scene_halted && scene_next < scene_count)
 	{
-		snprintf (line, sizeof(line), "%s", scene_lines[scene_next].text);
-		argc = Scene_Split (line, argv);
-		if (Scene_Int (argv[1], 0, 100000) > framenum)
+		strcpy (scene_cut, scene_lines[scene_next].text);
+		argc = Scene_Split (scene_cut, scene_argv);
+		if (Scene_Int (scene_argv[1], 0, 100000) > framenum)
 			return;
 		scene_line = scene_lines[scene_next++].number;
-		if (!Scene_Run (argc, argv))
+		if (!Scene_Run (argc, scene_argv))
 			scene_halted = true;
 	}
 }
@@ -937,17 +932,26 @@ static void Scene_Move (void)
 static void Scene_Load (void)
 {
 	static char	*text;
-	const char	*scene = Host_Scene ();
-	char		*s, *end, line[SCENE_LINE], *argv[MAX_SCENE_ARGS];
+	const char	*scene = Host_Scene (), *t;
+	char		*s, *end;
 	int			n, argc, frame, last = 0;
+	size_t		lines = 0, longest = 0, len;
 
 	if (text || !scene)
 		return;
 	scene_on = true;
 	if (!*scene)
 		return;		// nothing to keep (a game library's scene): the copy would outlive the library, which kphost unloads
+	for (t = scene; *t; t += len + (t[len] == '\n'), lines++)
+	{	// the lines and the longest, for the sizes of what keeps and splits them
+		len = strcspn (t, "\n");
+		longest = len > longest ? len : longest;
+	}
 	text = malloc (strlen (scene) + 1);
-	if (!text)
+	scene_lines = malloc (lines * sizeof(*scene_lines));
+	scene_cut = malloc (longest + 1);
+	scene_argv = malloc ((longest / 2 + 1) * sizeof(*scene_argv));
+	if (!text || !scene_lines || !scene_cut || !scene_argv)
 	{
 		gi.error ("scene: out of memory");
 		return;
@@ -964,27 +968,25 @@ static void Scene_Load (void)
 		if (strncmp (s, "sv ", 3))
 			continue;
 		scene_line = n;
-		if (scene_count == MAX_SCENE_LINES || strlen (s) >= SCENE_LINE)
-			Scene_Error ("too many sv lines, or this one too long:", s);
-		snprintf (line, sizeof(line), "%s", s);
-		argc = Scene_Split (line, argv);
+		strcpy (scene_cut, s);
+		argc = Scene_Split (scene_cut, scene_argv);
 		if (argc < 3)
 		{
 			Scene_Error ("no frame or no verb:", s);
 			continue;
 		}
-		frame = Scene_Int (argv[1], 0, 100000);
+		frame = Scene_Int (scene_argv[1], 0, 100000);
 		if (frame < last)
-			Scene_Error ("its frame is before the line above's:", argv[1]);
-		if (!strcmp (argv[2], "features"))
+			Scene_Error ("its frame is before the line above's:", scene_argv[1]);
+		if (!strcmp (scene_argv[2], "features"))
 		{	// read here, not at its frame: the game sets its features in its Init, before the map is spawned
-			Scene_Need (argc, 1, argv[2]);
+			Scene_Need (argc, 1, scene_argv[2]);
 			if (frame)
-				Scene_Error ("features is a line of frame 0:", argv[1]);
-			scene_features = Scene_Flags (argv[3], GMF_VARIABLE_FPS);
+				Scene_Error ("features is a line of frame 0:", scene_argv[1]);
+			scene_features = Scene_Flags (scene_argv[3], GMF_VARIABLE_FPS);
 			continue;
 		}
-		last = strcmp (argv[2], "changemap") ? frame : 0;
+		last = strcmp (scene_argv[2], "changemap") ? frame : 0;
 		scene_lines[scene_count].text = s;
 		scene_lines[scene_count++].number = n;
 	}

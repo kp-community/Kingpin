@@ -20,10 +20,8 @@ See the GNU General Public License for more details.
 #include "host.h"
 
 #include <limits.h>
+#include <stdint.h>
 
-#define MAX_AT			256
-#define MAX_SCENE		(1 << 20)	// the longest scene file
-#define MAX_SETS		16
 #define SERVER_ADDRESS	"10.0.0.254:27910"	// where the scripted clients send
 #define SERVER_LATE		60000		// milliseconds past its end after which a server scenario fails
 
@@ -45,7 +43,7 @@ static qboolean	casepath_test;
 static const char	*loader_cases, *loader_out, *loader_group, *loader_only;	// --loader-cases and its options
 static char		**engine_argv;			// the engine's command line, and a NULL (AddArgs)
 static int		engine_argc;
-static at_t		at[MAX_AT];				// in server mode: the operator's lines, at milliseconds
+static at_t		*at;					// in server mode: the operator's lines, at milliseconds
 static int		num_at, next_at;
 static int		msec = 10, max_frames = 100000;
 static FILE		*configstrings, *clrec, *svrec;
@@ -56,7 +54,7 @@ static char		*game_library;			// in server mode: the game library to play in pla
 static int		server_end;				// when the server scenario ends (its end line)
 static int		sockets;				// the most sockets the process held in server mode
 static const char	*assets_spec;	// the server scenario's assets line: the host's asset sources (loaders/assets.c)
-static char		*sets[MAX_SETS * 2];	// the server scenario's set lines: name, value
+static char		**sets;					// the server scenario's set lines: name, value
 static int		num_sets;
 
 static void Usage (void)
@@ -83,13 +81,22 @@ static FILE *OpenOut (const char *path)
 	return f;
 }
 
-static void AddAt (int frame, char *command)
+// array resized for count elements of size bytes; the host exits when there is no memory for them
+void *Host_Realloc (void *array, size_t count, size_t size)
 {
-	if (num_at == MAX_AT)
+	void	*resized = count <= SIZE_MAX / size ? realloc (array, count * size) : NULL;
+
+	if (!resized)
 	{
-		fprintf (stderr, "kphost: more than %d commands at frames\n", MAX_AT);
+		fprintf (stderr, "kphost: no memory for %zu elements of %zu bytes\n", count, size);
 		exit (2);
 	}
+	return resized;
+}
+
+static void AddAt (int frame, char *command)
+{
+	at = Host_Realloc (at, (size_t)num_at + 1, sizeof(*at));
 	at[num_at].frame = frame;
 	at[num_at++].command = command;
 }
@@ -98,20 +105,22 @@ static void AddAt (int frame, char *command)
 static void ReadText (const char *path)
 {
 	FILE	*f = fopen (path, "rb");
-	size_t	len;
+	long	len;
 
-	scene = malloc (MAX_SCENE + 1);
-	scene_cl = malloc (MAX_SCENE + 1);
-	if (!f || !scene || !scene_cl)
+	if (f && !fseek (f, 0, SEEK_END) && (len = ftell (f)) >= 0 && !fseek (f, 0, SEEK_SET))
+	{
+		scene = Host_Realloc (NULL, (size_t)len + 1, 1);
+		scene_cl = Host_Realloc (NULL, (size_t)len + 1, 1);
+		if (fread (scene, 1, (size_t)len, f) != (size_t)len)
+			len = -1;
+	}
+	else
+		len = -1;
+	if (f)
+		fclose (f);
+	if (len < 0)
 	{
 		fprintf (stderr, "kphost: cannot read %s\n", path);
-		exit (2);
-	}
-	len = fread (scene, 1, MAX_SCENE + 1, f);
-	fclose (f);
-	if (len > MAX_SCENE)
-	{
-		fprintf (stderr, "kphost: %s is longer than %d bytes\n", path, MAX_SCENE);
 		exit (2);
 	}
 	scene[len] = 0;
@@ -247,8 +256,9 @@ static qboolean ReadSet (const char *path, char **line)
 {
 	char	*name, *value;
 
-	if (num_sets == MAX_SETS || !(name = Word (line))[0] || !(value = Word (line))[0])
+	if (!(name = Word (line))[0] || !(value = Word (line))[0])
 		return false;
+	sets = Host_Realloc (sets, ((size_t)num_sets + 1) * 2, sizeof(*sets));
 	sets[num_sets * 2] = name;
 	sets[num_sets++ * 2 + 1] = value;
 	return true;
@@ -376,14 +386,7 @@ static void AddArgs (char *arg, ...)
 	va_start (ap, arg);
 	for (; arg; arg = va_arg (ap, char *))
 	{
-		char	**grown = realloc (engine_argv, ((size_t)engine_argc + 2) * sizeof(*engine_argv));
-
-		if (!grown)
-		{
-			fprintf (stderr, "kphost: no memory for the engine's command line\n");
-			exit (2);
-		}
-		engine_argv = grown;
+		engine_argv = Host_Realloc (engine_argv, (size_t)engine_argc + 2, sizeof(*engine_argv));
 		engine_argv[engine_argc++] = arg;
 		engine_argv[engine_argc] = NULL;
 	}

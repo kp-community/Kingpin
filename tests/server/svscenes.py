@@ -418,6 +418,35 @@ def join_leave() -> Scenario:
     return s
 
 
+@scenario
+def long_scenario() -> Scenario:
+    """A scenario with more lines of each kind than the host once took. Twenty set lines, the last of which names the
+    server; three hundred operator lines, each an echo of its number, and one that prints the server's name; seventy
+    net lines, each delaying a datagram to the client by two seconds; over eight thousand sv lines, a hundred a frame,
+    that change an entity's frame; and an inventory line of fifty items, longer than 256 characters and of more than
+    sixteen words. One client joins, stays for eleven and a half seconds and leaves."""
+    s = new(long_scenario, 16000)
+    s.client(500, 12000).move(MOVE_MSEC)
+    for i in range(19):
+        s.set(f"host_line{i:02d}", str(i))
+    s.set("hostname", "long_scenario")
+    for i in range(300):
+        s.op(1000 + 10 * i, f"echo opline{i + 1}")
+    s.op(4500, "hostname")
+    for position in range(30, 100):
+        s.net(f"delay s2c 1 {position} by 2000")
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    for i in range(8300):
+        s.sv(1 + i // 100, "set", s.first, "frame", i % 4)
+    s.sv(40, "inventory", *(w for item in range(1, 51) for w in (item, 100)))
+    s.expect(1, "spawned", 1500)
+    s.expect_con("opline300")
+    s.expect_no_con("kphost: datagram")  # none dropped: the host holds 32 delayed datagrams at most (net_queue.c)
+    s.expect_con("hostname", "long_scenario")
+    s.expect(1, "free", 16000)
+    return s
+
+
 def walk(c: Client, legs: list[tuple[int, float, int, int, int]], until: int) -> None:
     """moves along the legs (milliseconds, yaw, forward, side, up), again and again, for until milliseconds"""
     time = 0

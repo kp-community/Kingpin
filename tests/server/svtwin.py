@@ -67,10 +67,8 @@ FIGHT_MIXED_SCENE = "twin_fight_mixed"
 LIMITS_RATE = {"engine": 40000, "lab": 1000000}  # the rate a KPNP client states, bytes a second (the engine's: its rate
 # at its default); a protocol 32 client asks for svscenes.RATE, as the engine does
 FIGHT_MOVERS, FIGHT_POOL = 200, 6  # the movers, and the projectile entities each client uses in turn
-FIGHT_SHOT_MS, FIGHT_SHOT_LIFE = 500, 10  # a client's shots apart (at least), and a projectile's life, server frames
+FIGHT_SHOT_MS, FIGHT_SHOT_LIFE = 500, 10  # a client's shots apart, and a projectile's life, server frames
 FIGHT_LEG_MSEC = 600  # a client walks out and back in legs of this length
-SV_LINE_LIMIT = 8000  # the sv lines the stub game takes (it stops a scenario at 8192): fewer shots when more are needed
-SHOT_LINES = 5  # the sv lines of a shot: temporary entity, sound, projectile's spawn, glide and removal
 EVENT_VERBS = ("sound", "psound", "tent", "te")  # the sv lines that make an event every client sees
 # a step-back of more than this many origin units is one a player sees (one snapshot of walking is 30)
 STEPBACK_VISIBLE = 8
@@ -359,16 +357,6 @@ def fight_walk(c: svscenes.Client, kind: int, until: int) -> None:
     svscenes.walk(c, [(FIGHT_LEG_MSEC, yaw, 40, 0, 0), (FIGHT_LEG_MSEC, yaw + 180, 40, 0, 0)], until)
 
 
-def shot_period(clients: int) -> int:
-    """the time between one client's shots, in milliseconds: FIGHT_SHOT_MS, or more (a whole number of server frames)
-    when the stub game could not hold the sv lines of that many shots (the movers' spawns and glides take the rest)"""
-    room = SV_LINE_LIMIT - 2 * FIGHT_MOVERS
-    period = FIGHT_SHOT_MS
-    while clients * -(-PLAY_MSEC // period) * SHOT_LINES > room:
-        period += 100
-    return period
-
-
 def fight_script(clients: int, kpnp: frozenset[int], seed: int, a: argparse.Namespace) -> svscenes.Scenario:
     """Clients join a quarter of a second apart (with a seeded shift) and walk short legs in one room for twenty
     seconds. The game spawns two hundred movers in the same room that glide all the while, so that every client sees
@@ -395,7 +383,7 @@ def fight_script(clients: int, kpnp: frozenset[int], seed: int, a: argparse.Name
         s.sv(0, "spawn", first + i, model, 24 + rng.randrange(300), 24 + rng.randrange(180), rng.randrange(40))
         move = (rng.choice((-1, 1)) * rng.randrange(1, 4), rng.choice((-1, 1)) * rng.randrange(0, 3), 0)
         s.sv(20, "glide", first + i, *move, 0, rng.randrange(8), 0, 200)
-    period = shot_period(clients) // 100  # server frames
+    period = FIGHT_SHOT_MS // 100  # server frames
     pool = first + FIGHT_MOVERS
     for i in range(clients):
         at, number = late + rng.randrange(period), 0
@@ -922,10 +910,6 @@ def main() -> int:
             json.dumps({"schema": SCHEMA, "run": run, "cases": [case_json(c) for c in mixed]}, indent=1) + "\n"
         )
     head = [f"scene {a.scene}, limits {a.limits}, seed {a.seed}, {a.repeats} repeat(s)"]
-    if a.scene == "fight" and (period := shot_period(max(a.clients))) > FIGHT_SHOT_MS:
-        head.append(
-            f"shots: every {period} ms at {max(a.clients)} clients, not {FIGHT_SHOT_MS} (sv lines: {SV_LINE_LIMIT})"
-        )
     text = "\n".join([*head, table(cases), "", *mark(cases), "", *notes(done), *(evidence_text(c) for c in done)])
     (out / "twin.txt").write_text(text + "\n")
     if a.stepbacks:

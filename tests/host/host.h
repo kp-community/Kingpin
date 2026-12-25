@@ -82,6 +82,7 @@ const char	*Host_Scene (void);	// the scene's text (kphost --scene), or the serv
 char		*Host_ConsoleInput (void);	// the server scenario's next operator line that is due, or NULL
 int			Host_Traced (void);			// server mode with the game-interface trace on
 const char	*Host_GameLibrary (void);	// server mode: the game library played in place of the stub game (NULL: the stub)
+void		*Host_Realloc (void *array, size_t count, size_t size);	// realloc for count elements; exits without memory
 
 // client.c
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each

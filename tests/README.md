@@ -856,9 +856,9 @@ expect 1 spawned at 1500
   `c2s` (to the server) or `s2c` (to the client), by their position from 1 (connectionless datagrams count). `net drop
   c2s 1 40` loses the 40th, `net drop s2c 2 30..32` the 30th to 32nd, `net dup c2s 1 80` delivers the 80th twice, `net
   swap s2c 2 70 71` holds the 70th until the 71st is sent and delivers it after that, and `net delay c2s 1 120 by 150`
-  delivers the 120th 150 ms after it was sent (`by` is 1 to 60000; a range delays each of them). Up to 64 lines; the
-  host applies them where it carries a datagram, and under `--wake events` the next held datagram's time is a wake. The
-  bytes of a datagram are never changed. The server log writes an `out` line when the server sends, so a lost `s2c`
+  delivers the 120th 150 ms after it was sent (`by` is 1 to 60000; a range delays each of them). The host
+  applies them where it carries a datagram, and under `--wake events` the next held datagram's time is a wake. The bytes
+  of a datagram are never changed. The server log writes an `out` line when the server sends, so a lost `s2c`
   datagram leaves its `out` line, and an `in` line when it reads, so a lost `c2s` datagram leaves none; the next
   datagrams then acknowledge older sequences, and a delayed one is read when it is due.
 - `file PATH`: a file the play writes under its game folder (`demos/NAME.dm2`, in the home folder's `.kingpin/main`);
@@ -917,6 +917,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | Scenario | What |
 |---|---|
 | `join_leave` | one client asks for a challenge, connects, follows the handshake, stands for two seconds and disconnects; its slot goes through its zombie time |
+| `long_scenario` | more lines of each kind than the host once took (20 `set`, 301 `op`, 70 `net` and 8,302 `sv` lines, and an `sv` line of more than 256 characters and 100 words), which kphost and the stub game size from the file; one client plays through it |
 | `round_4` | four clients join a second apart and move for thirty seconds in both rooms and through the doorway, one with a chat line; the game spawns, moves and removes entities and slides the door; they leave in turn |
 | `map_change` | two clients in the game; the operator types `gamemap` (the clients reconnect on the new spawn count), later `map` (the server restarts and they connect again from the challenge) |
 | `round_16` | sixteen clients join a quarter of a second apart and move for nine seconds, four ways; the game spawns seventy entities (forty of them after the clients are in, enough to fill some clients' frames to the datagram's limit), kills one client and respawns it, and removes ten entities |
@@ -1035,10 +1036,9 @@ view of the world, the same for both protocols, so that the lab's `join` pairs t
 pairs with, is written to `twin-mixed.json`, apart from `twin.json`. The snapshot spacing written is the server's frame
 spacing. Beside the figures `twin.txt` gives, for each case, each client's bytes a second against its stated rate and what
 the server held back (KPNP: time paced; protocol 32: frames suppressed by the rate and messages that overflowed), and says
-when the hold-back was not exercised; `stepbacks.txt` (with `--stepbacks`) and `extra.json` hold the counts. The stub game
-takes at most 8192 `sv` lines, so with very many clients the fight's clients would shoot less often than every 500 ms
-(the table says so when they do). `--requiet N` records the share of the machine other work takes beside each play and
-runs a play again, up to N times, when it is over 5 %.
+when the hold-back was not exercised; `stepbacks.txt` (with `--stepbacks`) and `extra.json` hold the counts. `--requiet N`
+records the share of the machine other work takes beside each play and runs a play again, up to N times, when it is
+over 5 %.
 
 CTest's `server.twin` (label `twin` only, so a `server|scenes` run never includes it; built only with libkpnp) runs it at
 two clients and one repeat. The full run is `svtwin.py --kphost KPHOST --game GAME --out DIR --clients 1,4,16
