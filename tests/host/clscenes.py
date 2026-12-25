@@ -28,6 +28,8 @@ EF_ROTATE, EF_COLOR_SHELL, EF_POWERSCREEN = 1, 0x100, 0x200
 EF_ANIM01, EF_ANIM23, EF_ANIM_ALL, EF_ANIM_ALLFAST = 0x400, 0x800, 0x1000, 0x2000
 RF_MINLIGHT, RF_FULLBRIGHT, RF_TRANSLUCENT, RF_GLOW = 1, 8, 32, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE = 1024, 2048, 4096
+RF_BEAM = 128
+EV_OTHER_TELEPORT = 23  # entity_event_t (game/q_shared.h)
 RF2_FLAMESHOOTER, RF2_FLAMETHROWER, RF2_PASSLIGHT = 1, 2048, 32768
 PMF_CHASECAM = 128
 RDF_UNDERWATER = 1
@@ -3721,6 +3723,30 @@ def kpnp_kingpin() -> Scene:
     s.sv(0, "spawn", k + 1, BOX, 200, 64, 0)
     s.sv(ENTER, "set", k + 1, "renderfx2", RF2_PASSLIGHT)
     s.sv(ENTER + 4, "cs", "lightflare", 1, "1 1 200 64 72 16")
+    return s
+
+
+@scene
+def kpnp_old_origin() -> Scene:
+    """An entity's old origin over KPNP, against the protocol 32 twin: a beam, whose old origin is its other end, moved
+    each frame; an entity that teleports with its event, one moved more than 512 units without one, and one spawned
+    during the level where it stays; the player teleports. A KPNP row carries a beam's old origin and no other's; the
+    client takes the others from the origins, as protocol 32's client does for an entity it shows already."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_old_origin)
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(0, "spawn", k + 1, CUBE, 200, 160, 0)
+    s.sv(0, "set", k + 1, "renderfx", RF_BEAM)
+    s.sv(0, "set", k + 1, "frame", 4)  # a beam's width
+    for f in range(ENTER, ENTER + 12):
+        s.sv(f, "set", k + 1, "origin", 200 + 2 * (f - ENTER), 160, 0)
+        s.sv(f, "set", k + 1, "old_origin", 120, 96 + 4 * (f - ENTER), 16)
+    s.sv(ENTER + 2, "set", k, "origin", 176, 96, 0)
+    s.sv(ENTER + 4, "set", k, "origin", 120, 200, 0)
+    s.sv(ENTER + 4, "event", k, EV_OTHER_TELEPORT)
+    s.sv(ENTER + 6, "set", k, "origin", 760, 200, 0)
+    s.sv(ENTER + 8, "spawn", k + 2, BALL, 180, 128, 0)
+    s.sv(ENTER + 10, "teleport", 128, 128, 24)
     return s
 
 

@@ -536,9 +536,10 @@ cl 140 +forward
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map (10 per second). Frame 0 is the map's
   spawn, before the client is in, so what it spawns is in the baselines; the client enters the game at frame 3. A
   map's lines go in the order of their frames; `changemap` ends the map and the lines after it belong to the next.
-  The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
-  `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `sound` (its loop sound), `part I MODEL SKIN`, `lighting [I [J
-  [K]]]` (the indexes of its directional lights, 0 to 1022; none for no lights)), `glide N DX DY DZ DPITCH DYAW DROLL
+  The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `old_origin` (for that frame),
+  `angles`, `model`, `frame`, `skin`, `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `sound` (its loop sound),
+  `part I MODEL SKIN`, `lighting [I [J [K]]]` (the indexes of its directional lights, 0 to 1022; none for no lights)),
+  `glide N DX DY DZ DPITCH DYAW DROLL
   FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
   `fogval2`, `sky`, `statusbar`, `light`, `sound`, `lightflare`, `junior`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
   `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
@@ -683,6 +684,7 @@ twin, fails if its client-state log holds a wall-clock figure (a close line's or
 | `kpnp_hud` | prints of each level, centre prints, the layout, the inventory, the stats, the status bar, a chat line, configuration strings set during the level |
 | `kpnp_stuff` | a stuffed message: the say comes back as chat, the bind and the exec are discarded with a line, the sound is registered (no twin: protocol 32's client runs the bind and the exec) |
 | `kpnp_kingpin` | Kingpin's own state: the level's two fogs, a light flare and junior lights (configuration strings), an entity lit by the junior lights, second render flags, a light flare set in the level; as the protocol 32 twin draws them |
+| `kpnp_old_origin` | old origins: a beam's (its other end) moved each frame, an entity that teleports with its event, one moved more than 512 units, one spawned in the level and the player's teleport, each as the protocol 32 twin draws it (a KPNP row carries only a beam's old origin) |
 | `kpnp_stuff_macro` | a stuffed `cmd` with cvar macros: the client fills them in (the player's value is said) and refuses a private cvar, as the protocol 32 client does (twin) |
 | `kpnp_print_spoof` | a refusal print from another address while the client connects (`host_spoof`): the text is shown and the client enters the game over KPNP (no twin: such a print in the frame the client enters comes before the server's over protocol 32 and after it over KPNP) |
 | `kpnp_rcon` | an rcon command on a KPNP connection reaches the server and its output comes back |

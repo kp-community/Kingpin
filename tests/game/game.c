@@ -343,21 +343,31 @@ static void Scene_Configstring (int argc, char **argv)
 	Scene_Error ("not a configstring a scene sets:", argv[3]);
 }
 
+// the vector a set line names: the origin, the old origin (for that frame: the next starts from the origin again) or
+// the angles; NULL for another field
+static float *Scene_VectorField (entity_state_t *s, const char *field)
+{
+	if (!strcmp (field, "origin"))
+		return s->origin;
+	if (!strcmp (field, "old_origin"))
+		return s->old_origin;
+	return strcmp (field, "angles") ? NULL : s->angles;
+}
+
 static void Scene_Set (int argc, char **argv)
 {
 	edict_t			*ent;
 	entity_state_t	*s;
 	const char		*field;
+	float			*v;
 
 	if (argc < 5)
 		Scene_Error ("too few words for", "set");
 	ent = Scene_Entity (argv[3]);
 	s = &ent->s;
 	field = argv[4];
-	if (!strcmp (field, "origin") && argc == 8)
-		Scene_Vector (argv + 5, s->origin);
-	else if (!strcmp (field, "angles") && argc == 8)
-		Scene_Vector (argv + 5, s->angles);
+	if ((v = Scene_VectorField (s, field)) && argc == 8)
+		Scene_Vector (argv + 5, v);
 	else if (!strcmp (field, "model") && argc == 6)
 		s->modelindex = Scene_Model (argv[5]);
 	else if (!strcmp (field, "frame") && argc == 6)
@@ -368,7 +378,7 @@ static void Scene_Set (int argc, char **argv)
 		s->effects = Scene_Flags (argv[5], EF_ROTATE | EF_POWERSCREEN | EF_COLOR_SHELL | EF_ANIM01 | EF_ANIM23
 			| EF_ANIM_ALL | EF_ANIM_ALLFAST);
 	else if (!strcmp (field, "renderfx") && argc == 6)
-		s->renderfx = Scene_Flags (argv[5], RF_MINLIGHT | RF_FULLBRIGHT | RF_TRANSLUCENT | RF_GLOW | RF_SHELL_RED
+		s->renderfx = Scene_Flags (argv[5], RF_MINLIGHT | RF_FULLBRIGHT | RF_TRANSLUCENT | RF_BEAM | RF_GLOW | RF_SHELL_RED
 			| RF_SHELL_GREEN | RF_SHELL_BLUE);
 	else if (!strcmp (field, "renderfx2") && argc == 6)
 		s->renderfx2 = Scene_Flags (argv[5], RF2_FLAMESHOOTER | RF2_PASSLIGHT | RF2_FLAMETHROWER);
