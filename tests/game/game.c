@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
+#include "../../game/kp_collision.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -694,6 +695,172 @@ static void Scene_BoundsFrames (int argc, char **argv)
 	(gi.dprintf) ("%s\n", text);
 }
 
+// the server's collision extension (game/kp_collision.h); a scene that uses it fails without it
+static const kp_collision_draft1_t *Scene_Collision (const char *verb)
+{
+	const kp_collision_draft1_t	*ext = get_extension ? get_extension (KP_COLLISION_DRAFT1) : NULL;
+
+	if (!ext)
+		Scene_Error ("no collision extension for", verb);
+	return ext;
+}
+
+// `shape ENT KIND X Y Z YAW *1` or `shape ENT KIND X Y Z YAW MINS MAXS`: the entity in use at the origin, turned by the
+// yaw, solid as KIND says (not, trigger, bbox or bsp), shaped by the map's inline model *1 or by the box, and linked
+static void Scene_Shape (int argc, char **argv)
+{
+	static const char *const	kinds[] = {"not", "trigger", "bbox", "bsp"};	// SOLID_NOT to SOLID_BSP
+	edict_t	*ent;
+	int		kind;
+
+	if (argc != 10 && argc != 15)
+		Scene_Error ("not the number of words for", argv[2]);
+	ent = Scene_Entity (argv[3]);
+	for (kind = 0; kind < 4 && strcmp (argv[4], kinds[kind]); kind++)
+		;
+	if (kind == 4)
+		Scene_Error ("not a solid:", argv[4]);
+	gi.unlinkentity (ent);
+	ent->inuse = true;
+	ent->svflags = 0;
+	ent->solid = (solid_t)kind;
+	Scene_Vector (argv + 5, ent->s.origin);
+	VectorSet (ent->s.angles, 0, Scene_Float (argv[8]), 0);
+	if (argc == 10)
+	{
+		if (strcmp (argv[9], "*1"))
+			Scene_Error ("not the inline model *1:", argv[9]);
+		gi.setmodel (ent, "*1");
+	}
+	else
+	{
+		ent->s.modelindex = 0;
+		Scene_Vector (argv + 9, ent->mins);
+		Scene_Vector (argv + 12, ent->maxs);
+	}
+	gi.linkentity (ent);
+}
+
+// a vector as a scene's line writes it: two decimals, and no "-0.00"
+static void Scene_FormatVector (char *out, size_t size, const float *v)
+{
+	float	r[3];
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		r[i] = fabsf (v[i]) < 0.005f ? 0 : v[i];
+	snprintf (out, size, "%.2f,%.2f,%.2f", r[0], r[1], r[2]);
+}
+
+// `traceent ENT MASK START END [HALF]`: the extension's TraceEntity of a point (or of a cube HALF units each way)
+// through entity ENT, then `traceent ENT mask=MASK status=S allsolid=A startsolid=B fraction=F endpos=X,Y,Z normal=X,Y,Z
+// contents=C entity=E surface=NAME/FLAGS/VALUE` (NAME - for none)
+static void Scene_TraceEntity (int argc, char **argv)
+{
+	const kp_collision_draft1_t	*c = Scene_Collision (argv[2]);
+	kp_trace_draft1_t	r;
+	vec3_t	start, end, mins, maxs;
+	char	endpos[64], normal[64];
+	int		entity, mask, status;
+	float	half;
+
+	if (argc != 11 && argc != 12)
+		Scene_Error ("not the number of words for", argv[2]);
+	entity = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	Scene_Vector (argv + 5, start);
+	Scene_Vector (argv + 8, end);
+	half = argc == 12 ? Scene_Float (argv[11]) : 0;
+	VectorSet (mins, -half, -half, -half);
+	VectorSet (maxs, half, half, half);
+	mask = Scene_Int (argv[4], -1, 0x7fffffff);
+	status = c->TraceEntity (start, argc == 12 ? mins : NULL, argc == 12 ? maxs : NULL, end, entity, mask, &r);
+	Scene_FormatVector (endpos, sizeof(endpos), r.endpos);
+	Scene_FormatVector (normal, sizeof(normal), r.plane_normal);
+	(gi.dprintf) ("traceent %d mask=%d status=%d allsolid=%d startsolid=%d fraction=%.3f endpos=%s normal=%s contents=%d entity=%d "
+		"surface=%s/%d/%d\n", entity, mask, status, (int)r.allsolid, (int)r.startsolid, r.fraction, endpos, normal,
+		(int)r.contents, (int)r.entity, r.surface_name[0] ? r.surface_name : "-", (int)r.surface_flags,
+		(int)r.surface_value);
+}
+
+// `trace MASK START END`: gi.trace of a point, then `trace mask=MASK fraction=F entity=E end=X,Y,Z` (END as given)
+static void Scene_Trace (int argc, char **argv)
+{
+	trace_t	tr;
+	vec3_t	start, end;
+	char	to[64];
+	int		mask;
+
+	Scene_Need (argc, 7, argv[2]);
+	mask = Scene_Int (argv[3], -1, 0x7fffffff);
+	Scene_Vector (argv + 4, start);
+	Scene_Vector (argv + 7, end);
+	tr = gi.trace (start, NULL, NULL, end, NULL, mask);
+	Scene_FormatVector (to, sizeof(to), end);
+	(gi.dprintf) ("trace mask=%d fraction=%.3f entity=%d end=%s\n", mask, tr.fraction, tr.ent ? (int)(tr.ent - edicts) : -1,
+		to);
+}
+
+// the result TraceEntity gives for an argument it refuses or an entity it skips: nothing hit, the sweep ended at end
+static qboolean Scene_ClearTrace (const kp_trace_draft1_t *r, const float *end)
+{
+	kp_trace_draft1_t	clear;
+
+	memset (&clear, 0, sizeof(clear));
+	clear.fraction = 1;
+	if (end)
+		VectorCopy (end, clear.endpos);
+	clear.entity = -1;
+	return !memcmp (r, &clear, sizeof(clear));
+}
+
+// `tracebad ENT`: TraceEntity through entity ENT with each argument it refuses, then `tracebad null_start=S null_end=S
+// null_out=S nan_start=S nan_end=S inf_mins=S inverted=S negative=S past=S clear=C nullbox=N overlap=O`: the statuses,
+// C 1 when every refusal left a clear trace, N 1 when NULL mins and maxs gave what a box of zeros gives, and O 1 when a
+// sweep that starts at the last result's endpos, with that result as out, gave what a sweep from a copy of it gives
+static void Scene_TraceBad (int argc, char **argv)
+{
+	const kp_collision_draft1_t	*c = Scene_Collision (argv[2]);
+	const float	start[3] = {300, 128, 48}, end[3] = {500, 128, 48}, near[3] = {350, 128, 48}, zero[3] = {0, 0, 0};
+	const float	mn[3] = {-1, -1, -1}, mx[3] = {1, 1, 1}, notfinite[3] = {300, NAN, 48}, infinite[3] = {-INFINITY, -1, -1};
+	kp_trace_draft1_t	r, z;
+	vec3_t	from;
+	int		s[9], entity, clear = 1, nullbox, overlap;
+
+	Scene_Need (argc, 1, argv[2]);
+	entity = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	s[0] = c->TraceEntity (NULL, NULL, NULL, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[1] = c->TraceEntity (start, NULL, NULL, NULL, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, NULL);
+	s[2] = c->TraceEntity (start, NULL, NULL, end, entity, MASK_ALL, NULL);
+	s[3] = c->TraceEntity (notfinite, NULL, NULL, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[4] = c->TraceEntity (start, NULL, NULL, notfinite, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, NULL);		// an end that is not finite is not copied
+	s[5] = c->TraceEntity (start, infinite, mx, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[6] = c->TraceEntity (start, mx, mn, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[7] = c->TraceEntity (start, NULL, NULL, end, -1, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[8] = c->TraceEntity (start, NULL, NULL, end, ge.num_edicts, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+
+	c->TraceEntity (start, NULL, NULL, end, entity, MASK_ALL, &r);
+	c->TraceEntity (start, zero, zero, end, entity, MASK_ALL, &z);
+	nullbox = !memcmp (&r, &z, sizeof(r));
+
+	c->TraceEntity (start, NULL, NULL, near, entity, MASK_ALL, &r);
+	VectorCopy (r.endpos, from);
+	c->TraceEntity (from, NULL, NULL, end, entity, MASK_ALL, &z);
+	c->TraceEntity (r.endpos, NULL, NULL, end, entity, MASK_ALL, &r);
+	overlap = !memcmp (&r, &z, sizeof(r)) && r.fraction < 1;
+
+	(gi.dprintf) ("tracebad null_start=%d null_end=%d null_out=%d nan_start=%d nan_end=%d inf_mins=%d inverted=%d "
+		"negative=%d past=%d clear=%d nullbox=%d overlap=%d\n", s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], clear,
+		nullbox, overlap);
+}
+
 // runs one sv line; false when it ends the map
 static qboolean Scene_Run (int argc, char **argv)
 {
@@ -874,6 +1041,31 @@ static qboolean Scene_Run (int argc, char **argv)
 		gi.ClearObjectBoundsCached ();
 		numbounds = 0;
 	}
+	else if (!strcmp (verb, "shape"))
+		Scene_Shape (argc, argv);
+	else if (!strcmp (verb, "dead"))
+	{
+		Scene_Need (argc, 1, verb);
+		ent = Scene_Entity (argv[3]);
+		ent->svflags |= SVF_DEADMONSTER;
+		gi.linkentity (ent);
+	}
+	else if (!strcmp (verb, "solid"))
+	{	// the solid changes and the entity is not linked again, as a game may do
+		Scene_Need (argc, 2, verb);
+		Scene_Entity (argv[3])->solid = (solid_t)Scene_Int (argv[4], SOLID_NOT, SOLID_BSP);
+	}
+	else if (!strcmp (verb, "unlink"))
+	{
+		Scene_Need (argc, 1, verb);
+		gi.unlinkentity (Scene_Entity (argv[3]));
+	}
+	else if (!strcmp (verb, "traceent"))
+		Scene_TraceEntity (argc, argv);
+	else if (!strcmp (verb, "trace"))
+		Scene_Trace (argc, argv);
+	else if (!strcmp (verb, "tracebad"))
+		Scene_TraceBad (argc, argv);
 	else if (!strcmp (verb, "changemap"))
 	{
 		Scene_Need (argc, 1, verb);

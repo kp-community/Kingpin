@@ -548,6 +548,7 @@ void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NU
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
 void SV_ObjectBoundsRegister (void);	// offers KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h); at start-up
+void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c, game/kp_collision.h); at start-up
 void PF_StopRender (void);
 void PF_SaveCurrentGame (void);
 void SV_InitEdict (edict_t *e);
@@ -587,6 +588,11 @@ int SV_AreaEdicts (vec3_t mins, vec3_t maxs, edict_t **list, int maxcount, int a
 //
 // functions that interact with everything apropriate
 //
+struct cmodel_s *SV_InlineModel (const edict_t *ent);	// the map's inline model the model index names, or NULL
+qboolean SV_HullForEntity (edict_t *ent, int *headnode);
+// the clip tree gi.trace uses for a SOLID_BSP entity (its inline model) or any other (its box); false, and one warning
+// for the entity on this map, for a SOLID_BSP entity whose model index names no inline model
+
 int SV_PointContents (vec3_t p);
 // returns the CONTENTS_* value from the world at the given point.
 // Quake 2 extends this to also check entities, to allow moving liquids

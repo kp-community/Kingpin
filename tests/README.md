@@ -597,7 +597,16 @@ cl 140 +forward
   own, then a line `bounds FILE slots=A,B frames=X,Y` on the server's console: the slots the server set in the part
   and the frame count its object bounds extension, `game/kp_object_bounds.h`, gives for each; `-` for none, or
   without the extension), `boundsframes SLOT...` (a line `boundsframes SLOT=N ...` with the extension's count for each
-  slot), `boundsclear` (`gi.ClearObjectBoundsCached`, and the game's bounds array is empty again), `changemap MAP`.
+  slot), `boundsclear` (`gi.ClearObjectBoundsCached`, and the game's bounds array is empty again), `shape ENT KIND X Y Z
+  YAW *1` or `shape ENT KIND X Y Z YAW MINS MAXS` (the entity in use, solid as KIND says: `not`, `trigger`, `bbox` or
+  `bsp`, shaped by the map's inline model `*1` or by the box, turned by the yaw, and linked), `dead ENT` (it is a dead
+  body: `SVF_DEADMONSTER`), `solid ENT N` (its solid becomes N, 0 to 3, and it is not linked again, as a game may do), `unlink ENT`,
+  `traceent ENT MASK START END [HALF]` (the server's collision extension,
+  `game/kp_collision.h`, sweeps a point, or a cube HALF units each way, through entity ENT alone; then a line
+  `traceent ENT mask=MASK status=S ...` with the whole result), `trace MASK START END` (`gi.trace` of a point, then
+  `trace mask=MASK fraction=F entity=E end=X,Y,Z`), `tracebad ENT` (the extension with each argument it refuses, then a
+  line of their statuses, whether each left a clear trace, whether NULL mins and maxs sweep as a box of zeros, and
+  whether a sweep given the last result's endpos as start and that result as out goes as one from a copy), `changemap MAP`.
   Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a
   wrong one ends the map with a game error naming the line, and the scene fails. The game answers a client's `players`
   command with a line `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its
@@ -931,6 +940,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
 | `console` | the operator reads back the five settings the server was started with, then runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
 | `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
+| `entity_collision` | the game sweeps points and boxes through single entities with the server's collision extension (`game/kp_collision.h`) and compares some sweeps with `gi.trace`: the map's door (a point and a cube) and a turned copy of it, a box (a hit, a miss, a start inside, a cube wholly inside, a sweep that does not move), a box with a yaw, which is not turned, a box under the world's floor, which `gi.trace` stops at, trigger volumes of the door's model, turned and not, and of a model that is not the map's (its box), which `gi.trace` passes through, a dead body, which `gi.trace` leaves out, the entities that cannot be hit (not in use, unlinked, made `SOLID_NOT` while linked, `SOLID_BSP` with no model, the world), every argument the extension refuses, and a sweep that goes on from the last one's end in the same result |
 | `object_bounds` | the game loads the part boxes of three MDX models and a missing one (`gi.GetObjectBounds`) and asks the server's object bounds extension (`game/kp_object_bounds.h`) for each block's frame count; a second load of one model gives the same blocks, slots that hold no block give 0, and a block loaded after the game clears the server's cache gives its own count |
 | `serverrecord` | the operator starts a server demo with two clients in the game and stops it later while the game spawns and slides entities and sends an explosion; the demo's hash is in the hash file |
 | `downloads` | a client downloads a file a block at a time with `download` and `nextdl`, asks for a name the server refuses and one that is not there, and downloads another file with `download5` and `nextdl2` |

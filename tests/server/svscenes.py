@@ -35,6 +35,11 @@ BOX, TWOBOX, CUBE, BALL = "models/gen/box.md2", "models/gen/twobox.mdx", "models
 SETTLE = 2  # the frames the server runs as a map settles: the stub game's frames count them, the server's do not
 FAST = 40  # the frame rate (sv_fps) of the scenarios of a fast server
 GMF_VARIABLE_FPS = 0x800  # kpded2's game feature: the game follows sv_fps
+MASK_ALL = -1  # the contents masks of game/q_shared.h the collision scenario sweeps with
+CONTENTS_WATER = 32
+CONTENTS_MONSTER = 0x2000000
+CONTENTS_DEADMONSTER = 0x4000000
+MASK_PLAYERSOLID = 1 | 2 | 0x10000 | CONTENTS_MONSTER  # solid, window, player clip, monster
 
 
 def short(degrees: float) -> int:
@@ -980,6 +985,148 @@ def object_bounds() -> Scenario:
         "boundsframes 1=2 2=8",
     ):
         s.expect_con(line)
+    s.expect(1, "spawned", 3000)
+    return s
+
+
+def _point(words: str) -> str:
+    """a point of a scene line ("300 128 48") as the stub game's trace lines write it"""
+    return ",".join(f"{float(w):.2f}" for w in words.split())
+
+
+def _missed(status: int, start: int, end: str, entity: int) -> str:
+    """what a traceent line says after its mask of a sweep that hit nothing (start: startsolid)"""
+    return (
+        f"status={status} allsolid=0 startsolid={start} fraction=1.000 endpos={_point(end)} normal=0.00,0.00,0.00 "
+        f"contents=0 entity={entity} surface=-/0/0"
+    )
+
+
+def _hit(fraction: str, endpos: str, normal: str, what: str) -> str:
+    """what a traceent line says after its mask of a sweep stopped by the entity (what: its contents, entity and
+    surface)"""
+    return f"status=0 allsolid=0 startsolid=0 fraction={fraction} endpos={endpos} normal={normal} {what}"
+
+
+@scenario
+def entity_collision() -> Scenario:
+    """The game sweeps points and boxes through single entities with the server's collision extension and compares
+    some sweeps with gi.trace: the map's door, a turned copy of it, boxes, trigger volumes of the door's model (one
+    turned) and of a model that is not the map's, a dead body, a turned box, a box under the floor of the world, the
+    entities that cannot be hit, the arguments the extension refuses, and a sweep that goes on from the last one's
+    endpos."""
+    s = new(entity_collision, 3000)
+    s.client(500).move(MOVE_MSEC)
+    box = (-16, -16, -24, 16, 16, 32)
+    door, turned, solid, under, trigger, trigger_turned, trigger_box, dead = range(s.door, s.door + 8)
+    box_turned, free, unlinked, nonsolid, nomodel = range(dead + 1, dead + 6)
+    for e, kind, at, model in (
+        (turned, "bsp", (256, 0, 0, 90), ("*1",)),
+        (solid, "bbox", (400, 128, 48, 0), box),
+        (under, "bbox", (450, 60, -60, 0), box),  # under the floor, the world's one brush
+        (trigger, "trigger", (64, -64, 0, 0), ("*1",)),
+        (trigger_turned, "trigger", (64, -64, 0, 45), ("*1",)),
+        (trigger_box, "trigger", (400, 200, 48, 0), box),
+        (dead, "bbox", (400, 236, 48, 0), box),
+        (box_turned, "bbox", (400, 170, 48, 45), box),
+        (free, "bbox", (450, 20, 48, 0), box),  # out of the way of every gi.trace
+        (unlinked, "bbox", (450, 20, 48, 0), box),
+        (nonsolid, "bbox", (450, 20, 48, 0), box),
+        (nomodel, "bsp", (450, 20, 48, 0), box),
+    ):
+        s.sv(3, "shape", e, kind, *at, *model)
+    s.sv(3, "dead", dead)
+    s.sv(3, "set", trigger_box, "model", BOX)  # a model that is not one of the map's: the trigger is its box
+    s.sv(4, "remove", free)
+    s.sv(4, "unlink", unlinked)
+    s.sv(4, "solid", nonsolid, 0)  # SOLID_NOT, still linked
+    x0 = "-1.00,0.00,0.00"
+
+    def brush(e: int) -> str:  # the door's model: its brush's contents and the map's surface
+        return f"contents=1 entity={e} surface=gen/wall/0/0"
+
+    def cube(e: int) -> str:  # a box: CONTENTS_MONSTER and no surface
+        return f"contents={CONTENTS_MONSTER} entity={e} surface=-/0/0"
+
+    # each sweep: the entity (None: gi.trace), the mask, the start, the end, and what its line says after the mask
+    sweeps: list[tuple[int | None, int, str, str, str]] = [
+        (door, MASK_ALL, "200 128 48", "300 128 48", _hit("0.480", "247.97,128.00,48.00", x0, brush(door))),
+        (None, MASK_ALL, "200 128 48", "300 128 48", f"fraction=0.480 entity={door}"),
+        (door, MASK_ALL, "200 128 48", "220 128 48", _missed(0, 0, "220 128 48", -1)),
+        (door, MASK_ALL, "256 128 48", "300 128 48", _missed(0, 1, "300 128 48", door)),
+        (
+            turned,
+            MASK_ALL,
+            "100 200 48",
+            "100 300 48",
+            _hit("0.480", "100.00,247.97,48.00", "0.00,-1.00,0.00", brush(turned)),
+        ),
+        (None, MASK_ALL, "100 200 48", "100 300 48", f"fraction=0.480 entity={turned}"),
+        (turned, MASK_ALL, "200 128 48", "300 128 48", _missed(0, 0, "300 128 48", -1)),
+        (solid, MASK_ALL, "300 128 48", "500 128 48", _hit("0.420", "383.97,128.00,48.00", x0, cube(solid))),
+        (None, MASK_ALL, "300 128 48", "500 128 48", f"fraction=0.420 entity={solid}"),
+        (solid, MASK_ALL, "300 128 100", "500 128 100", _missed(0, 0, "500 128 100", -1)),
+        (solid, MASK_ALL, "400 128 48", "500 128 48", _missed(0, 1, "500 128 48", solid)),
+        (
+            under,
+            MASK_ALL,
+            "450 60 48",
+            "450 60 -150",
+            _hit("0.384", "450.00,60.00,-27.97", "0.00,0.00,1.00", cube(under)),
+        ),
+        (None, MASK_ALL, "450 60 48", "450 60 -150", "fraction=0.242 entity=0"),  # stopped by the floor
+        (trigger, MASK_ALL, "300 64 48", "400 64 48", _hit("0.120", "311.97,64.00,48.00", x0, brush(trigger))),
+        (None, MASK_ALL, "300 64 48", "400 64 48", "fraction=1.000 entity=0"),  # through the trigger
+        (trigger, MASK_PLAYERSOLID, "300 64 48", "400 64 48", _hit("0.120", "311.97,64.00,48.00", x0, brush(trigger))),
+        (trigger, CONTENTS_WATER, "300 64 48", "400 64 48", _missed(0, 0, "400 64 48", -1)),
+        (
+            trigger_turned,
+            MASK_ALL,
+            "300 64 48",
+            "400 64 48",
+            _hit("0.120", "311.97,64.00,48.00", x0, brush(trigger_turned)),
+        ),
+        (
+            trigger_box,
+            MASK_ALL,
+            "300 200 48",
+            "500 200 48",
+            _hit("0.420", "383.97,200.00,48.00", x0, cube(trigger_box)),
+        ),
+        (dead, CONTENTS_MONSTER, "300 236 48", "500 236 48", _hit("0.420", "383.97,236.00,48.00", x0, cube(dead))),
+        (None, CONTENTS_MONSTER, "300 236 48", "500 236 48", "fraction=1.000 entity=0"),  # without the dead body
+        (dead, CONTENTS_DEADMONSTER, "300 236 48", "500 236 48", _missed(0, 0, "500 236 48", -1)),
+        (dead, MASK_ALL, "300 236 48", "500 236 48", _hit("0.420", "383.97,236.00,48.00", x0, cube(dead))),
+        (box_turned, MASK_ALL, "300 170 48", "500 170 48", _hit("0.420", "383.97,170.00,48.00", x0, cube(box_turned))),
+        *(
+            (e, MASK_ALL, "350 20 48", "550 20 48", _missed(1, 0, "550 20 48", -1))
+            for e in (free, unlinked, nonsolid, nomodel, 0)
+        ),
+    ]
+    for who, mask, start, end, said in sweeps:
+        s.sv(4, *(("trace",) if who is None else ("traceent", who)), mask, start, end)
+        if who is None:
+            s.expect_con(f"trace mask={mask} {said} end={_point(end)}")
+        else:
+            s.expect_con(f"traceent {who} mask={mask} {said}")
+    inside = f"0 entity={solid} surface=-/0/0"
+    for start, end, half, said in (
+        ("400 128 48", "405 128 48", (1,), "fraction=0.000 endpos=400.00,128.00,48.00"),  # a cube wholly inside
+        ("395 128 48", "395 128 48", (), "fraction=0.000 endpos=395.00,128.00,48.00"),  # no move, inside
+    ):
+        s.sv(4, "traceent", solid, MASK_ALL, start, end, *half)
+        s.expect_con(
+            f"traceent {solid} mask={MASK_ALL} status=0 allsolid=1 startsolid=1 {said} normal=0.00,0.00,0.00 "
+            f"contents={inside}"
+        )
+    s.sv(4, "traceent", door, MASK_ALL, "200 128 48", "300 128 48", 4)  # a cube
+    s.expect_con(f"traceent {door} mask={MASK_ALL} " + _hit("0.440", "243.97,128.00,48.00", x0, brush(door)))
+    s.sv(4, "tracebad", solid)
+    s.expect_con(
+        "tracebad null_start=-1 null_end=-1 null_out=-1 nan_start=-1 nan_end=-1 inf_mins=-1 inverted=-1 negative=-1 "
+        "past=-1 clear=1 nullbox=1 overlap=1"
+    )
+    s.expect_con(f"WARNING: entity {nomodel} is SOLID_BSP, but model index 0 is not a brush model")
     s.expect(1, "spawned", 3000)
     return s
 

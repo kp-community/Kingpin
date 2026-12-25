@@ -61,8 +61,6 @@ int		area_type;
 
 static qboolean	sv_hull_reported[MAX_EDICTS];	// entities SV_HullForEntity has reported on this map
 
-qboolean SV_HullForEntity (edict_t *ent, int *headnode);
-
 
 // ClearLink is used for new headnodes
 void ClearLink (link_t *l)
@@ -473,6 +471,12 @@ int SV_PointContents (vec3_t p)
 
 
 
+// the inline model of the map an entity's model index names, or NULL (an index that names another model, or none)
+cmodel_t *SV_InlineModel (const edict_t *ent)
+{
+	return (unsigned)ent->s.modelindex < MAX_MODELS ? sv.models[ent->s.modelindex] : NULL;
+}
+
 /*
 ================
 SV_HullForEntity
@@ -490,7 +494,7 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 // decide which clipping hull to use, based on the size
 	if (ent->solid == SOLID_BSP)
 	{	// explicit hulls in the BSP model
-		model = (unsigned)ent->s.modelindex < MAX_MODELS ? sv.models[ent->s.modelindex] : NULL;
+		model = SV_InlineModel (ent);
 
 		if (!model)
 		{
