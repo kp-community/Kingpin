@@ -87,6 +87,10 @@ called as the original game is.
   engine's gclient_t ends in 4 bytes of padding after ping). Each field has its fixed place: a game keeps the fields up
   to the last one whose bit it sets (all four for GMF_VARIABLE_FPS). The server reads or writes a field only while the
   game has set its bit.
+- Setting any bit also changes imageindex, as kpded2 does for a game written for it: a name with a '/' after its
+  first character goes on the list of files connecting clients download (SV_DownloadIndex), and only a name that
+  starts with "/pics/" gets an image index; any other name gets 0. So such a game names its pictures in full under
+  "/pics/".
 */
 #define GMF_CLIENTPOV				1		// pov: the player whose eyes this client looks through is sent to it without a model
 #define GMF_WANT_ALL_DISCONNECTS	8		// ClientDisconnect also for clients that never entered the game (or were between levels)
