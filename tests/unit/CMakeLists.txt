@@ -32,8 +32,10 @@ kp_unit_test(qbytes)
 kp_unit_test(skins ../../client/cl_skins.c)
 kp_unit_test(bsplump ../../qcommon/bsplump.c)
 kp_unit_test(cmbsp ../../qcommon/cmbsp.c ../../qcommon/bsplump.c)
-# the sanitizers print an undefined-behaviour report and go on unless told to stop: this test must not pass with one
-set_tests_properties(unit.bsplump unit.cmbsp PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
+# the BSPX lighting lumps' checks, layout and lookup (the light grid)
+kp_unit_test(bspx ../../ref_gl/gl_bspx.c)
+# the sanitizers print an undefined-behaviour report and go on unless told to stop: these tests must not pass with one
+set_tests_properties(unit.bsplump unit.cmbsp unit.bspx PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
 if(WIN32)
 	kp_unit_test(qshwin NOFAKES ../../win32/q_shwin.c ../../ref_gl/q_shwin.c)
 	target_link_libraries(test_qshwin PRIVATE winmm)
@@ -72,8 +74,6 @@ set_tests_properties(unit.movecode_module PROPERTIES LABELS unit SKIP_RETURN_COD
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
-# the BSPX lighting lumps' checks, layout and lookup (the light grid)
-kp_unit_test(bspx ../../ref_gl/gl_bspx.c)
 # a level's files: their names, the offer rule, the client's answers (with the path a movement module is stored under)
 # and the cache of file hashes
 kp_unit_test(dlnames ../../qcommon/dlnames.c)

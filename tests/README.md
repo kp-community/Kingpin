@@ -300,6 +300,21 @@ cannot give video memory for is refused (`loader.ref.bsp_render`, `bsp.vram.*`: 
 `GL_OUT_OF_MEMORY` from a case's `vram` texture image on, or from its `vrambuf` buffer store on), and the same map then
 loads.
 
+## The BSPX light grid
+
+A map compiler can write a light grid in the BSPX directory after a map's lumps (the lump `LIGHTGRID_OCTREE`,
+`ref_gl/gl_bspx.h`): the map's light at the points of a 3D grid, which the renderer lights models by instead of the
+lightmap under them. `gen/bspxlight.py` encodes the lump (`lightgrid_octree()`, the one encoder, which the loader cases
+use too) and makes the maps of the scene `world_lightgrid` (`maps()`, which `gen/content.py` writes): the two-room map
+lit dark (40) with no water or sky, so that nothing in view changes with the time, with a grid bright at the model
+(`gen_lgrid`), the same with the model's block occluded (`gen_lgrid_occl`), a grid of a blue and a red row 128 units
+apart (`gen_lgrid_mix`), and no grid (`gen_lgrid_none`). Its frames: the model bright with the grid, with
+`r_directional_lighting` 0 and 2 (the floor term); dark without it, at 0 and 2; dark with the occluded grid, which must
+give the frame of the map without one (`same=`); and three models, at the red row, halfway (lit by the mix of the two)
+and at the blue row. The lump's checks, its layout and the lookup are tested on their own (`unit/test_bspx.c`); the
+loader cases are `BSP-BSPX-01` (`cases/bsp_render.py`, with the reference decoder `formats/bspx.py`, see "The loader
+tests").
+
 ## The headless test host
 
 `kphost` (in `host/`) is the engine's client and server in one program, with no window, no sound device and no network,
@@ -1407,8 +1422,9 @@ of IBSP with the ident `QBSP`, and wider records in seven lumps: nodes, leafs, f
 leaf brushes. `bsp.py` has those records (`QNode`, `QLeaf`, `QFace`, `QEdge`, `QBrushside`, with the field names of the
 IBSP ones), and `parse()` reads a `QBSP` file with them; a container's `records` names the set it holds, apart from its
 `ident`, so that a damaged map can carry any ident. `widen()` makes an IBSP map's twin in the QBSP layout (the same
-values in the same layout: lump order, alignment, gaps and trailing bytes; a map with a widened lump that is not whole
-records, or with lumps that share bytes, has none) and `twin()` does it to a file; `narrow()` is the way back and
+values in the same layout: lump order, alignment, gaps and trailing bytes, but for a BSPX directory in the trailing
+bytes as `bspx_directory()` writes it, which is written again after the wider lumps so that its offsets are the twin's;
+a map with a widened lump that is not whole records, or with lumps that share bytes, has none) and `twin()` does it to a file; `narrow()` is the way back and
 refuses, naming the field, a value the IBSP field cannot hold. `lossless(ibsp, qbsp)` lists what keeps a file from being
 a map's lossless twin: every value of the seven lumps, read from both files with the struct formats of `WIDENED` rather
 than the Construct records, and `narrow()` of it, which must build the map byte for byte. The replay generator writes
@@ -1416,7 +1432,8 @@ the two-room maps (`gen/content.py`, `ROOMS`) in the QBSP layout too, with its o
 selftest checks that the twins of the minimal maps, its layouts, `extremes()` (a map with the boundary values of every
 narrower field) and every generated map are lossless; that `widen()` gives the generator's QBSP file for each two-room
 map, so that each writer checks the other (the overlay maps are copies of a two-room map; the damaged ones, `gen_bad_*`,
-are bytes changed after packing, which the generator has no QBSP form of); that the records of the seven lumps, in both
+are bytes changed after packing, which the generator has no QBSP form of); that the twin of each light-grid map
+(`gen/bspxlight.py`) is the generator's QBSP form of it, and that the reference decoder takes each of their grids; that the records of the seven lumps, in both
 layouts, have the sizes and the field widths, signs and order of `WIDENED`; that `lossless()` reports every one-byte
 change of a twin; that `narrow()` refuses each field out of range; and that the twins of the valid map cases (maps a
 loader takes) up to 16 KiB are lossless (`selftest --cases DIR` reads them from the folder `loader.cases` wrote, as the
@@ -1508,7 +1525,9 @@ result bsp.hdr.valid verdict=ok numvertexes=4 numedges=5 ... samples=0 texturemi
 lighting and visibility, and a list for each kind of item: for each face its lighting offset (`-`: no samples),
 `texturemins`, `extents`, `styles` and plane; for each texinfo its number of frames, flags and world material; the
 pictures the texinfo asked for (`textures`); each plane's values; each leaf's cluster, area and faces; each node's
-plane and faces; each model's head node and faces; the marksurfaces and each cluster's visibility offsets. A case
+plane and faces; each model's head node and faces; the marksurfaces and each cluster's visibility offsets; and the
+light grid it keeps (`lightgrid=`: `-` when the map has none or the renderer ignores it, else
+`NODES:LEAFS:POINTS:ROOT`, ROOT `o` for an occluded block, `l` for a leaf, `n` for a node). A case
 that sets renderer variables (`cvars`, `gl_test_specular`) has them set while its map loads (the manifest line
 carries `cvars=name:value,...`). An `ERR_FATAL` ends the program after writing the case's line, so the cases after
 it do not run: a case that expects one runs alone (`--only`).
@@ -1891,7 +1910,8 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/test_qtext.c` | the shared text functions: the two tokenizers (limits, comments, quotes), the case-folding comparisons, `Com_sprintf`, `va`, `kp_strlwr` and the path functions |
 | `unit/test_qinfo.c` | the info strings: reading, removing, setting (every refusal and the 511 and 512 limits in a 512-byte buffer) |
 | `unit/test_qrand.c`, `unit/test_qbytes.c` | the seeded random sequence, and the byte-swap set, `Q_fabs`, `Q_log2` and `Com_PageInMemory` |
-| `unit/test_bsplump.c` | the header and lump table of a map file (`qcommon/bsplump.c`, shared by the collision loader and the renderer's map loader): headers built byte by byte, the length, ident and version as read, every lump inside, past the end, negative, empty, shared or in the header, the 32-bit sums that wrap, whole records and part of one, the record sizes of both layouts, the guard on a count, the little-endian field readers, and `BSP_FitsOriginal` (each lump at its limit and one record over, lumps inside the file and whole records, the models, faces, lighting and area portals the network test takes); the test stops on any undefined behaviour the sanitizers find |
+| `unit/test_bsplump.c` | the header and lump table of a map file (`qcommon/bsplump.c`, shared by the collision loader and the renderer's map loader): headers built byte by byte, the length, ident and version as read, every lump inside, past the end, negative, empty, shared or in the header, the 32-bit sums that wrap, whole records and part of one, the record sizes of both layouts, the guard on a count, the little-endian field readers, a BSPX lump by name (`BSP_FindBspx`: none, the first of several and of two of one name, a prefix of a name and a name longer than one, a name of all 24 bytes, a damaged directory, an entry outside the file), and `BSP_FitsOriginal` (each lump at its limit and one record over, lumps inside the file and whole records, the models, faces, lighting and area portals the network test takes); the test stops on any undefined behaviour the sanitizers find |
+| `unit/test_bspx.c` | the BSPX light grid (`ref_gl/gl_bspx.c`, linked on its own): grid lumps built byte by byte, each in a buffer of exactly its bytes; every bound of the check (the header, the spacing, origin and size, the node and leaf counts against the bytes left, a leaf's box near `INT_MAX`, its points, a point's count byte, every child and the root), the tree rule (the root a child, a node with two parents, an unreachable node, a chain of 20,000 nodes with no depth cap), the block the grid is laid out in, and the lookup against values worked out by hand (at a point, between points, occluded corners, outside the grid, a leaf that does not hold a corner, styles merged and style 255 left out, a point that is not a number); the test stops on any undefined behaviour the sanitizers find |
 | `unit/test_cmbsp.c` | the collision map's decode (`qcommon/cmbsp.c`, with `qcommon/bsplump.c`): map files built byte by byte, damaged ones included, decoded into arrays of exactly the most the decode may write: every fault in the order the lumps are read, each count and field at its limits, the byte order and sign of every field, the node tree, and what a refused decode leaves |
 | `unit/test_qshwin.c`, `unit/test_qshunix.c` | the platform layer both binaries compile (`win32/q_shwin.c`, `unix/q_shunix.c`), on its own platform: the clock (never decreases, counts milliseconds, `curtime`, the first call keeps 16 bits), folders, whether a file is there (on Linux), the case of a path (on Linux: the names on disk, a missing part, the first `keep` characters, a backslash), the home folder (on Linux: from `HOME`, none without it); on Windows also the renderer's hunk (`ref_gl/q_shwin.c`: a first block of size 0, rounding to 32, zeroed writable memory, the whole reservation and one byte over, `Hunk_End`, the address space given back, begin and free and begin again, and the sizes `Hunk_Alloc` refuses: negative, or too near `INT_MAX` to round, on Linux too). These programs link no fakes: the test supplies `Sys_Error` and `Com_Printf` |
 
