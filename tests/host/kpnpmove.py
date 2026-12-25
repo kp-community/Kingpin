@@ -44,9 +44,10 @@ The runs, in order (every one is run, and every failure reported):
 With --demo (host.kpnp_movecode_demo), instead:
   record     a client with movement modules on fetches the module, selects it, records its walk (demos/kpnpmove.kpnp)
   play       another client, in folders that do not hold the module, plays the recording to its end: a demo never
-             refuses for its movement (no close, no line that it cannot run the module) and fetches nothing. libkpnp
-             0.1.0's demo player ends play of a recording whose server activated an extension it does not implement
-             (kp-network-protocol issue #1): that end, after a record run that passed, and only that end, skips (77)
+             refuses for its movement (no close, no line that it cannot run the module) and fetches nothing. The demo
+             players of libkpnp 0.3.0 and earlier end play of a recording whose server activated an extension they do
+             not implement (kp-network-protocol issue #1): that end, after a record run that passed, and only that end,
+             skips (77)
 Linux only, as kpnpdl.py's generated runs (the engine programs with SDL's dummy drivers, a base folder linked under
 /tmp); skipped (77) elsewhere, and when the engine has no KPNP. The logs of every program go to --out."""
 

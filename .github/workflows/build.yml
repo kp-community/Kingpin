@@ -23,7 +23,7 @@ concurrency:
 
 env:
   # the libkpnp release the engine is built and tested with: a tag of kp-community/kp-network-protocol
-  KPNP_REF: v0.1.0
+  KPNP_REF: v0.3.1
   # ccache, the builds' compiler launcher: paths under the checkout are hashed as relative ones and the build folder is
   # left out, so the example downstream's build takes every object of the job's first build that it would compile the same
   CCACHE_BASEDIR: ${{ github.workspace }}
