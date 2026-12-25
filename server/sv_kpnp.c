@@ -29,6 +29,7 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #include "../qcommon/movecode.h"
 #include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
+#include "../game/kp_move_wide.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
 #define	SVK_FILE_ROUNDS		8					// polls in one pass of the main loop while each gets bytes of a file asked for
@@ -38,16 +39,19 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #define	SVK_FILES_MAX		4096				// the entries of a level's file list
 #define	SVK_RATE_MIN		2500				// the least rate a peer reads (KP-RFC 0003 4.5): a lower one is read as this
 #define	SVK_CAP_MS			1000				// sv_maxrate judges a second of sends, and gives an interval of at most that
-#define	SVK_HELD_HEAD		2					// a held unit's length (two bytes, low first) before its bytes
+#define	SVK_HELD_HEAD		3					// a held unit's kind and its length (two bytes, low first) before its bytes
 // what the counts of the list's bodies take (12.1): a body but the last holds more than KPNP_MAX_MESSAGE_MIN / 2 bytes of
 // entries, and fewer than 2^21 of them (a count of 3 bytes)
 #define	SVK_COUNTS_MAX		(3 * (SVK_MANIFEST_MAX / (KPNP_MAX_MESSAGE_MIN / 2) + 1))
+#define	SVK_ITEMS_MAX		(4 * MAX_MSGLEN)	// a unit's GAMEDATA items: an item takes at most three times its bytes
 
 _Static_assert (MAX_QPATH <= KPNP_PATH_MAX, "a path of the file list fits a manifest path");
 _Static_assert (sizeof(kpnp_sha256) == sizeof(fs_hash_t), "a manifest entry's hash is the file's SHA-256");
 
 static cvar_t		*sv_kpnp;
 static kpnp_server	*svk;						// NULL: KPNP off
+static qboolean		svk_remote;					// other machines may join over KPNP: sv_kpnp 1 (else svk serves the local
+												// client only, made for a wide level)
 static qboolean		svk_level;					// the object holds a declared level
 static msgk_level_log_t	svk_decl;				// the level and what it has declared: each connection's kpnp.level copies it
 static netkpnp_clock_t	svk_clock;
@@ -191,17 +195,17 @@ static void SVK_LevelSent (client_t *cl)
 	cl->kpnp.level.t_level = cl->kpnp.level.t_ready = KPLog_Time ();
 }
 
-// a unit of protocol 32 messages to the library as game bytes; a reliable one that did not fit costs the client its
-// place, as an overflowed reliable message does in protocol 32 (the drop waits for SV_KpnpSend: this runs inside game
-// calls), and any other the library did not take is dropped
-static void SVK_GameBytes (client_t *cl, const byte *data, int size, qboolean reliable)
+// a unit to the library as game bytes of a kind (KPNP_GB_*): protocol 32 messages, or their GAMEDATA items; a reliable
+// one that did not fit costs the client its place, as an overflowed reliable message does in protocol 32 (the drop
+// waits for SV_KpnpSend: this runs inside game calls), and any other the library did not take is dropped
+static void SVK_GameBytes (client_t *cl, uint32_t kind, const byte *data, int size, qboolean reliable)
 {
 	kpnp_game_bytes	g;
 	kpnp_result		r;
 
 	memset (&g, 0, sizeof(g));
 	g.size = sizeof(g);
-	g.kind = KPNP_GB_LEGACY;
+	g.kind = kind;
 	g.unit = kpnp_span_of (data, (size_t)size);
 	g.reliable = reliable;
 	r = kpnp_server_game_bytes (svk, SVK_Id (cl), &g);
@@ -212,29 +216,31 @@ static void SVK_GameBytes (client_t *cl, const byte *data, int size, qboolean re
 }
 
 // a unit for a client whose level is due: the library takes nothing for it until the level is sent, so a reliable unit
-// of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, after its length (SVK_HELD_HEAD), and
-// follows the level's READY as a unit of its own (the library judges each unit by its first byte), as it reaches a
-// protocol 32 client that is still loading; an unreliable unit or a sound is dropped, as for such a client. A unit that
-// does not fit beside what is held is not written: the client loses its place, as an overflowed reliable message costs
-// it in protocol 32, so the buffer only ever holds whole units
-static void SVK_Hold (client_t *cl, const sizebuf_t *unit, qboolean reliable)
+// of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, and follows the level's READY as a
+// unit of its own (the library judges each unit by its first byte), as it reaches a protocol 32 client that is still
+// loading; an unreliable unit is dropped, as for such a client. It is held as a record: its kind, its length (two
+// bytes, low first), then its bytes (GAMEDATA items made when it was written, as its log is emptied after the call). A
+// unit that does not fit beside what is held (a GAMEDATA unit can be larger than the whole buffer) is not written: the
+// client loses its place, as an overflowed reliable message costs it in protocol 32, so the buffer only ever holds
+// whole records
+static void SVK_Hold (client_t *cl, uint32_t kind, const byte *data, int size, qboolean reliable)
 {
 	sizebuf_t	*held = &cl->netchan.message;
-	byte		length[SVK_HELD_HEAD] = { unit->cursize & 0xff, (unit->cursize >> 8) & 0xff };
+	byte		head[SVK_HELD_HEAD] = { (byte)kind, (byte)(size & 0xff), (byte)(size >> 8) };
 
 	if (!reliable || cl->kpnp.overflowed)
 		return;
-	if (held->cursize + SVK_HELD_HEAD + unit->cursize > held->maxsize)
+	if (held->cursize + SVK_HELD_HEAD + size > held->maxsize)
 	{
 		cl->kpnp.overflowed = true;
 		return;
 	}
-	SZ_Write (held, length, sizeof(length));
-	SZ_Write (held, unit->data, unit->cursize);
+	SZ_Write (held, head, sizeof(head));
+	SZ_Write (held, (void *)data, size);
 }
 
-// the units SVK_Hold kept, each to the library; none for a client that has lost its place (it is dropped at its next
-// send)
+// the units SVK_Hold kept, each to the library with its kind; none for a client that has lost its place (it is dropped
+// at its next send)
 static void SVK_SendHeld (client_t *cl)
 {
 	const sizebuf_t	*held = &cl->netchan.message;
@@ -242,12 +248,23 @@ static void SVK_SendHeld (client_t *cl)
 
 	for (at = 0; !cl->kpnp.overflowed && at + SVK_HELD_HEAD <= held->cursize; at += SVK_HELD_HEAD + size)
 	{
-		size = held->data[at] | held->data[at + 1] << 8;
+		size = held->data[at + 1] | held->data[at + 2] << 8;
 		if (at + SVK_HELD_HEAD + size > held->cursize)
-			break;		// (a guard: only SVK_Hold writes this buffer for a KPNP client, in whole units)
-		SVK_GameBytes (cl, held->data + at + SVK_HELD_HEAD, size, true);
+			break;		// (never: SVK_Hold writes whole records)
+		SVK_GameBytes (cl, held->data[at], held->data + at + SVK_HELD_HEAD, size, true);
 	}
 	SZ_Clear (&cl->netchan.message);
+}
+
+// on a wide level a connection whose HELLO did not offer the extension is closed before its LEVEL is sent (KP-RFC 0003
+// 4.7) and its slot let go; true when it was
+static qboolean SVK_CloseWithoutWide (client_t *cl)
+{
+	if (!SV_LevelWide () || cl->kpnp.wide)
+		return false;
+	SVK_Close (cl, KPNP_CLOSE_EXTENSION, "this level needs " KP_MOVE_WIDE_DRAFT1);
+	SV_DropClient (cl);
+	return true;
 }
 
 // sends the level to a client that has said hello, then what was held while it was due; one that cannot be sent the
@@ -256,12 +273,15 @@ static void SVK_SendLevel (client_t *cl)
 {
 	kpnp_result	r;
 
+	if (SVK_CloseWithoutWide (cl))
+		return;
 	r = kpnp_server_level (svk, SVK_Id (cl), kpnp_entity_of ((uint32_t)(cl - svs.clients) + 1));
 	cl->kpnp.level_due = r == KPNP_E_BUFFER;
 	if (r == KPNP_OK)
+	{
 		SVK_SendHeld (cl);
-	if (r == KPNP_OK)
 		SVK_LevelSent (cl);
+	}
 	if (r == KPNP_OK || r == KPNP_E_BUFFER || r == KPNP_E_CLOSED)
 		return;		// (closed: its CLOSED event follows)
 	Com_DPrintf ("KPNP: the level cannot be sent to %s (%d)\n", cl->name, r);
@@ -493,6 +513,7 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 	if (!SVK_Admitted (cl, hello))
 		return;
 	cl->kpnp.hello = true;
+	cl->kpnp.wide = Netkpnp_HasExtension (hello, KP_MOVE_WIDE_DRAFT1);
 	cl->kpnp.max_entities = hello->limits->max_entities < MAX_EDICTS ? hello->limits->max_entities : MAX_EDICTS;
 	cl->kpnp.rate_stated = hello->limits->rate.v;
 	cl->kpnp.snap_own = hello->limits->snap_interval.v;
@@ -855,16 +876,15 @@ static void SVK_Limits (kpnp_limits *l)
 	l->max_manifest = SVK_MANIFEST_MAX;
 }
 
-void SV_KpnpStart (void)
+// the server object, offering wide movement, and the movement modules' extension when the game runs a module;
+// false when it could not be made, with a console line
+static qboolean SVK_Create (void)
 {
 	kpnp_limits			limits;
 	kpnp_allocator		alloc;
 	kpnp_random			rnd;
 	kpnp_server_config	cfg;
 	kpnp_result			r;
-
-	if (!sv_kpnp->value || maxclients->value <= 1 || !Netkpnp_Usable ())
-		return;
 
 	SVK_Limits (&limits);
 	Netkpnp_Ports (&alloc, &rnd);
@@ -877,7 +897,7 @@ void SV_KpnpStart (void)
 	cfg.max_connections = (size_t)maxclients->value;
 	cfg.max_pending = (size_t)maxclients->value;
 	cfg.software = NETKPNP_SOFTWARE;
-	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] != 0, &cfg.ext_count);	// only a game with a module needs it
+	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] != 0, &cfg.ext_count);
 
 	svk_clock.last = curtime;
 	svk_levels = 0;
@@ -886,6 +906,12 @@ void SV_KpnpStart (void)
 	r = kpnp_server_create (&cfg, &svk);
 	if (r != KPNP_OK)
 		Com_Printf ("KPNP off: the server could not be set up (%d)\n", r);
+	return r == KPNP_OK;
+}
+
+void SV_KpnpStart (void)
+{
+	svk_remote = sv_kpnp->value && maxclients->value > 1 && Netkpnp_Usable () && SVK_Create ();
 }
 
 void SV_KpnpShutdown (qboolean reconnect)
@@ -930,6 +956,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 	kpnp_server_destroy (svk);
 	svk = NULL;
 	svk_level = false;
+	svk_remote = false;
 	num_closing = 0;
 }
 
@@ -1073,12 +1100,19 @@ static void SVK_Manifest (void)
 	SVK_CodeEntry ();
 }
 
-// the movement the level names (7.1): the engine's own, or the server's module by its SHA-256
+// the movement the level names (7.1): on a wide level kp.pmove.wide with the extension's name as its identity; else the
+// engine's own, or the server's module by its SHA-256
 static void SVK_Movement (kpnp_level_desc *level)
 {
 	const byte	*id;
 	int			idlen;
 
+	if (SV_LevelWide ())
+	{
+		level->movement = "kp.pmove.wide";
+		level->move_id = kpnp_span_of (KP_MOVE_WIDE_DRAFT1, sizeof(KP_MOVE_WIDE_DRAFT1) - 1);
+		return;
+	}
 	level->movement = Movelevel_ServerMovement (&id, &idlen);
 	level->move_id = kpnp_span_of (id, (size_t)idlen);
 }
@@ -1136,22 +1170,26 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 
 void SV_KpnpInfo (char *info)
 {
-	if (svk)
+	if (svk_remote)
 		Info_SetValueForKey (info, "kpnp", "1");	// the versions accepted, as in the connect word (14.6)
 }
 
 qboolean SV_KpnpOn (void)
 {
-	return svk != NULL;
+	return svk_remote;
 }
 
 qboolean SV_KpnpServesWide (void)
 {
-	return svk != NULL;
+	return Netkpnp_Usable () && (!dedicated->value || sv_kpnp->value);
 }
 
 void SV_KpnpWideLevel (void)
 {
+	if (!svk && !SVK_Create ())
+		Com_Error (ERR_DROP, "This level uses wide movement, and KPNP could not be set up for the local client");
+	if (!dedicated->value && !sv_kpnp->value && maxclients->value > 1)
+		Com_Printf ("This level uses wide movement: only the host can join (sv_kpnp is 0).\n");
 }
 
 int SV_KpnpPing (const client_t *cl)
@@ -1229,12 +1267,18 @@ static qboolean SVK_SendRefusal (const kpnp_connect_ans *ans)
 	return ans->kind == KPNP_ANS_REFUSE || ans->kind == KPNP_ANS_SILENT;
 }
 
+// a request from net_from is put to the library: sv_kpnp decides for other machines, the local client's always is
+static qboolean SVK_Admits (void)
+{
+	return svk && (svk_remote || NET_IsLocalAddress (net_from));
+}
+
 sv_door_t SV_KpnpClosedDoor (const char *text)
 {
 	kpnp_connect_ans	ans;
 	kpnp_addr			from;
 
-	if (!svk || !svk_level || !Netkpnp_Addr (net_from, &from))
+	if (!SVK_Admits () || !svk_level || !Netkpnp_Addr (net_from, &from))
 		return SV_DOOR_P32;
 	if (SVK_HasConnectWord ())
 		return SV_DOOR_KPNP;
@@ -1281,7 +1325,7 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 	const char				*text = "";
 	qboolean				open = SV_LevelOpen (), local = NET_IsLocalAddress (net_from);
 
-	if (svk && Netkpnp_Addr (net_from, &from))
+	if (SVK_Admits () && Netkpnp_Addr (net_from, &from))
 	{
 		if (!open)
 			SV_ClosedLevelText (refusal, sizeof(refusal));
@@ -1465,24 +1509,11 @@ void SV_KpnpSend (client_t *cl)
 		SVK_CapWindow (cl);
 }
 
-void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
+// a sound as an event, under the rule of game bytes
+static void SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliable)
 {
 	kpnp_event_out	ev;
 
-	if (!unit->cursize || unit->data[0] == svc_configstring)	// (the tables carry configuration strings)
-		return;
-	if (cl->kpnp.level_due)
-	{
-		SVK_Hold (cl, unit, reliable && !sound);
-		return;
-	}
-	if (!sound)
-	{
-		SVK_GameBytes (cl, unit->data, unit->cursize, reliable);
-		return;
-	}
-
-	// a sound as an event, under the same rule
 	memset (&ev, 0, sizeof(ev));
 	ev.size = sizeof(ev);
 	ev.cls = kpnp_class_id_of (MSGK_SOUND);
@@ -1502,6 +1533,48 @@ void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const 
 	default:
 		break;
 	}
+}
+
+// a unit as its level sends it: on a wide level what the game wrote (a buffer with a log) goes as GAMEDATA items (9.3),
+// and one whose log no longer matches its bytes (a raw write) is dropped, as protocol 32's bytes cannot hold it; any other
+// is protocol 32's bytes. Gives the kind and the bytes; *size is -1 for a unit dropped
+static uint32_t SVK_GameDataUnit (const sizebuf_t *unit, byte **data, int *size)
+{
+	static byte	items[SVK_ITEMS_MAX];
+
+	*data = unit->data;
+	*size = unit->cursize;
+	if (!SV_LevelWide () || !unit->log)
+		return KPNP_GB_LEGACY;
+	*data = items;
+	*size = MSG_KpnpGameData (unit->log, items, sizeof(items));
+	if (*size < 0)
+		Com_DPrintf ("KPNP: a unit of %d bytes (message %d) is not sent: it cannot be written as GAMEDATA%s\n",
+			unit->cursize, unit->data[0], unit->log->unusable ? " (a raw write)" : "");
+	return KPNP_GB_GAMEDATA;
+}
+
+void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
+{
+	byte		*data;
+	int			size;
+	uint32_t	kind;
+
+	if (!unit->cursize || unit->data[0] == svc_configstring)	// (the tables carry configuration strings)
+		return;
+	if (sound)
+	{
+		if (!cl->kpnp.level_due)	// (a sound is not held)
+			SVK_Sound (cl, sound, reliable);
+		return;
+	}
+	kind = SVK_GameDataUnit (unit, &data, &size);
+	if (size < 0)
+		return;
+	if (cl->kpnp.level_due)
+		SVK_Hold (cl, kind, data, size, reliable);
+	else
+		SVK_GameBytes (cl, kind, data, size, reliable);
 }
 
 // a configuration string set during the game: the tables take it for the server, not a unit for each client

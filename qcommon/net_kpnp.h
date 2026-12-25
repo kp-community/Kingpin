@@ -59,7 +59,8 @@ qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out);			// false for an address th
 void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
 void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
 
-// the extensions a side offers in its HELLO (4.7), *count of them: NETKPNP_EXT_MOVECODE when movecode is true
+// the extensions a side offers in its HELLO (4.7), *count of them: wide movement (KP_MOVE_WIDE_DRAFT1,
+// game/kp_move_wide.h) always, and NETKPNP_EXT_MOVECODE when movecode is true
 const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count);
 // whether the peer's HELLO names the extension name as active on the connection
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name);

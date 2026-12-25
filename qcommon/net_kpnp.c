@@ -18,6 +18,7 @@ Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
 #include "net_kpnp.h"
+#include "../game/kp_move_wide.h"
 
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
 
@@ -197,11 +198,15 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 
 const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count)
 {
-	// the movement modules' extension numbers nothing (no block) and its offer carries no bytes after the name
-	static const kpnp_ext_offer	offers[] = { { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } } };
+	// neither extension numbers anything (no block), and neither offer carries bytes after the name
+	static const kpnp_ext_offer	offers[] =
+	{
+		{ sizeof(kpnp_ext_offer), 0, KP_MOVE_WIDE_DRAFT1, { NULL, 0 } },
+		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } }
+	};
 
-	*count = movecode ? sizeof(offers) / sizeof(offers[0]) : 0;
-	return movecode ? offers : NULL;
+	*count = movecode ? 2 : 1;
+	return offers;
 }
 
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)

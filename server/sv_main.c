@@ -370,14 +370,53 @@ qboolean SV_LevelOpen (void)
 
 /*
 =================
+SV_ReconnectLocal
+
+At a change to a wide level, the local protocol 32 player (a protocol 32 connection cannot hold the level) is sent
+away to connect again: the game library is told it left, as SV_DropClient tells it, the client is sent the print and
+svc_reconnect a restart sends (SV_FinalMessage), and the slot is freed. The client's new connect request carries its
+KPNP connect word, and the game library hears ClientConnect again
+=================
+*/
+static void SV_ReconnectLocal (void)
+{
+	int			i;
+	client_t	*cl;
+	byte		data[128];
+	sizebuf_t	msg;
+
+	SZ_Init (&msg, data, sizeof(data));
+	MSG_WriteByte (&msg, svc_print);
+	MSG_WriteByte (&msg, PRINT_HIGH);
+	MSG_WriteString (&msg, "This level uses wide movement: connecting again over KPNP\n");
+	MSG_WriteByte (&msg, svc_reconnect);
+	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
+	{
+		if (cl->state < cs_connected || cl->kpnp.id || !NET_IsLocalAddress (cl->netchan.remote_address))
+			continue;
+		ge->ClientDisconnect (cl->edict);
+		Netchan_Transmit (&cl->netchan, msg.cursize, msg.data);
+		SV_LogClosed (cl, "reconnect");
+		SV_FreeDownload (cl);
+		SV_AntilagAck (cl->edict, -1, 0);
+		cl->state = cs_free;
+		cl->name[0] = 0;
+	}
+}
+
+/*
+=================
 SV_SetLevelWide
 
-Keeps SV_SpawnServer's answer to whether the level that starts uses wide movement
+Keeps SV_SpawnServer's answer to whether the level that starts uses wide movement; once SV_SetLevelOpen has dropped
+the players a level that is not open drops, a wide level sends the local protocol 32 player away to connect over KPNP
 =================
 */
 void SV_SetLevelWide (qboolean wide)
 {
 	sv_level_wide = wide;
+	if (wide)
+		SV_ReconnectLocal ();
 }
 
 /*
@@ -427,9 +466,31 @@ static qboolean SV_CheckChallenge (netadr_t adr, int challenge, int *rtt)
 
 /*
 =================
+SV_LocalAdmitted
+
+A connect request on a level that is not open: true for the local client's, but on a wide level, where the local client
+plays over KPNP, the request goes on to the KPNP door. Otherwise text is the refusal's sentence: on a wide level the
+local client's says how it gets in
+=================
+*/
+static qboolean SV_LocalAdmitted (netadr_t adr, char *text, int size)
+{
+	qboolean	local = NET_IsLocalAddress (adr);
+
+	if (local && !sv_level_wide)
+		return true;
+	if (local)
+		Com_sprintf (text, size, "This level needs KPNP: set cl_kpnp 1 and connect again.");
+	else
+		SV_ClosedLevelText (text, size);
+	return false;
+}
+
+/*
+=================
 SV_RefuseOnClosedLevel
 
-On a level that is not open, a request that is not the local client's is refused, unless it asks for
+On a level that is not open, a request that is not the local client's (SV_LocalAdmitted) is refused, unless it asks for
 KPNP: SV_KpnpConnect answers that one after the slot search. KPNP answers the refusal when it can;
 otherwise the request gets the print that says why, and nothing else: the text is cut from its end so
 that the answer, line feed included, is no longer than the request, and there is none when even an
@@ -442,10 +503,9 @@ static qboolean SV_RefuseOnClosedLevel (netadr_t adr)
 	int			limit;
 	sv_door_t	door;
 
-	if (sv_level_open || NET_IsLocalAddress (adr))
+	if (sv_level_open || SV_LocalAdmitted (adr, text, sizeof(text)))
 		return false;
 
-	SV_ClosedLevelText (text, sizeof(text));
 	door = SV_KpnpClosedDoor (text);
 	if (door == SV_DOOR_KPNP)
 		return false;
@@ -729,6 +789,21 @@ gotnewcl:
 		Cvar_ForceSet ("g_idle", "0");		// a client wakes a game that suspended itself (SV_IdleFrame)
 }
 
+// the console line's reason a level that is not open gives, and who can join it: a wide level's names wide movement and
+// says that the local client plays it over KPNP (SV_SetLevelWide)
+static const char *SV_ClosedWho (void)
+{
+	if (SV_MoveWideLevel ())
+		return dedicated->value ? "uses wide movement: only KPNP clients can join"
+			: SV_KpnpOn () ? "uses wide movement: the local client plays it over KPNP, and only KPNP clients can join"
+			: "uses wide movement: the local client plays it over KPNP";
+	if (SV_KpnpOn ())
+		return dedicated->value ? "can't be played over the original network protocol: only KPNP clients can join"
+			: "can't be played over the original network protocol: only KPNP clients and the local client can join";
+	return dedicated->value ? "can't be played by network clients: no client can join"
+		: "can't be played by network clients: only the local client can join";
+}
+
 /*
 ==================
 SV_SetLevelOpen
@@ -745,19 +820,12 @@ void SV_SetLevelOpen (qboolean open)
 	int			i;
 	client_t	*cl;
 	char		text[MAX_STRING_CHARS];
-	const char	*who;
 
 	sv_level_open = open;
 	if (open)
 		return;
 
-	if (SV_KpnpOn ())
-		who = dedicated->value ? "over the original network protocol: only KPNP clients can join"
-			: "over the original network protocol: only KPNP clients and the local client can join";
-	else
-		who = dedicated->value ? "by network clients: no client can join"
-			: "by network clients: only the local client can join";
-	Com_Printf ("The map %s can't be played %s.\n", sv.name, who);
+	Com_Printf ("The map %s %s.\n", sv.name, SV_ClosedWho ());
 	if (SV_MovementModule () && SV_KpnpOn ())
 		Com_Printf ("The game runs a movement module: a KPNP client can join only with movement modules on "
 			"(cl_movecode 1).\n");

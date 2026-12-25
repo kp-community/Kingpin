@@ -1069,6 +1069,13 @@ void SV_ServerRecord_f (void)
 		return;
 	}
 
+	if (SV_LevelWide ())
+	{
+		Com_Printf ("This level uses wide movement: a server demo, written in the original network protocol, can't "
+			"hold it.\n");
+		return;
+	}
+
 	if (!FS_NameInGame (Cmd_Argv(1)))
 		return;
 
