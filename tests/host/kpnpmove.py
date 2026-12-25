@@ -156,9 +156,10 @@ def files_line(c: Engine) -> str:
     return lines[-1] if lines else ""
 
 
-def play(r: Run, name: str, root: Path, settings: tuple[str, ...], *, walk: bool) -> Engine:
-    """a client in root that connects, plays and quits; it must have entered the level before its walk began"""
-    c = r.start(name, root, (*settings, "s_initsound 0"), script(walk=walk))
+def play(r: Run, name: str, root: Path, settings: tuple[str, ...], commands: str) -> Engine:
+    """a client in root that runs commands (it connects, plays and quits); it must have entered the level before its
+    walk began"""
+    c = r.start(name, root, (*settings, "s_initsound 0"), commands)
     r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
     r.stop(c)
     lines = c.log().splitlines()
@@ -220,7 +221,7 @@ def run_fetch(r: Run, sha: str) -> Path:
     """the first connection fetches, selects and walks; returns its folders, which the next run uses"""
     run = "fetch"
     root = r.base / "client-fetch"
-    c = play(r, run, root, KPNP, walk=True)
+    c = play(r, run, root, KPNP, script(walk=True))
     r.check(run, offered(c), f"the client's kpnp.open does not name {modfile.extension()}")
     line = files_line(c)
     r.check(run, number(line, "fetched") >= 1 and number(line, "failed") == 0, f"kpnp.files: {line!r}")
@@ -239,7 +240,7 @@ def run_again(r: Run, root: Path, sha: str) -> None:
     run = "again"
     stored = r.store(root)
     before = stored.stat().st_mtime_ns if stored.is_file() else -1
-    c = play(r, run, root, KPNP, walk=False)
+    c = play(r, run, root, KPNP, script(walk=False))
     line = files_line(c)
     r.check(run, number(line, "fetched") == 0 and number(line, "failed") == 0, f"kpnp.files: {line!r}")
     after = stored.stat().st_mtime_ns if stored.is_file() else -2
@@ -266,7 +267,7 @@ def run_installed(r: Run, sha: str) -> None:
     installed = root / "main" / modfile.store_path(r.module)
     installed.parent.mkdir(parents=True)
     installed.write_bytes(r.module)
-    c = play(r, run, root, KPNP, walk=False)
+    c = play(r, run, root, KPNP, script(walk=False))
     line = files_line(c)
     r.check(run, number(line, "fetched") >= 1, f"the module in the installed folder was held: {line!r}")
     stored = r.store(root)
@@ -305,17 +306,11 @@ def run_record(r: Run, sha: str) -> bytes | None:
     """a client with movement modules on fetches and selects the module and records its walk; the recording's bytes"""
     run = "record"
     root = r.base / "client-record"
-    script = (
+    commands = (
         f"connect 127.0.0.1:{PORT}\n{ENTER_WAIT}echo {WALK_MARK}\nrecord {DEMO}\n{WALK}stop\nw20\n"
         "disconnect\nw20\nquit\n"
     )
-    c = r.start(run, root, (*KPNP, "s_initsound 0"), script)
-    r.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
-    r.stop(c)
-    lines = c.log().splitlines()
-    entered = next((i for i, x in enumerate(lines) if ENTERED in x), None)
-    mark = walk_start(lines)
-    r.check(run, entered is not None and mark is not None and entered < mark, "the client was not in the game")
+    c = play(r, run, root, KPNP, commands)
     selected(r, run, c, sha)
     recording = writes(root) / "main" / "demos" / f"{DEMO}.kpnp"
     ok = r.check(run, recording.is_file() and recording.stat().st_size > 0, f"no recording in {recording}")
