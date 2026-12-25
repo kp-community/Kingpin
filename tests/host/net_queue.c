@@ -366,16 +366,18 @@ static void FrameKeep (int client, const void *data, int length)
 {
 	int		head[2] = { client, length };
 	size_t	need = frame_len + sizeof(head) + (size_t)length;
+	byte	*grown;
 
 	if (need > frame_size)
 	{
 		frame_size = need > 2 * frame_size ? need : 2 * frame_size;
-		frame_out = realloc (frame_out, frame_size);
-		if (!frame_out)
+		grown = realloc (frame_out, frame_size);
+		if (!grown)
 		{
 			fprintf (stderr, "kphost: no memory for the server frame's %zu bytes of datagrams\n", need);
 			exit (2);
 		}
+		frame_out = grown;
 	}
 	memcpy (frame_out + frame_len, head, sizeof(head));
 	memcpy (frame_out + frame_len + sizeof(head), data, (size_t)length);
