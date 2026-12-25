@@ -438,26 +438,26 @@ static qboolean W_CheckGlobals (wcheck_t *c)
 	return r.p == r.end || W_Fail (c, "the global section is longer than its globals");
 }
 
+// one export: one of the four names kpmovecode.h gives, of its kind
 static qboolean W_CheckExport (wcheck_t *c, wreader_t *r)
 {
+	char		q[WASM_NAME_BYTES + 1];
 	wreader_t	name;
 	uint32_t	index;
 	byte		kind;
 
 	if (!W_Vector (r, &name) || !W_Byte (r, &kind) || kind > KIND_GLOBAL || !W_U32 (r, &index))
 		return W_Fail (c, "bad export");
-	if (W_NameIs (&name, KPM_EXPORT_MEMORY))
-	{
-		if (kind != KIND_MEMORY)
-			return W_Fail (c, "export %s is not the memory", KPM_EXPORT_MEMORY);
+	if (W_NameIs (&name, KPM_EXPORT_MEMORY) && kind == KIND_MEMORY)
 		c->memoryexported = true;
-	}
 	else if (W_NameIs (&name, KPM_EXPORT_IO_OFFSET) && kind == KIND_FUNCTION)
 		c->iofunction = index;
 	else if (W_NameIs (&name, KPM_EXPORT_MOVE) && kind == KIND_FUNCTION)
 		c->movefunction = index;
 	else if (W_NameIs (&name, KPM_EXPORT_STACK_POINTER) && kind == KIND_GLOBAL)
 		c->stackglobal = index;
+	else
+		return W_Fail (c, "export %s (kind %d) is not one a movement module has", W_Quote (&name, q), kind);
 	return true;
 }
 

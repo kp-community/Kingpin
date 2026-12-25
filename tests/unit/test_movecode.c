@@ -37,12 +37,14 @@ See the GNU General Public License for more details.
 //                    memory and stack pointer restored before every step                          run_restores
 //                    unbounded recursion traps; the next step works                               run_recursion
 //                    a world callback left by longjmp; the next step works                        run_abandoned
+//   Mcrt_Load        a host call while the instance is made traps                                 host_call_instantiating
 #include <setjmp.h>
 
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_fs.h"
 #include "../../qcommon/movecode.h"
+#include "../../qcommon/movecode_rt.h"
 #include "../../qcommon/kpmovecode.h"
 
 // ---- the modules ----
@@ -64,6 +66,7 @@ See the GNU General Public License for more details.
 #define NAME_IO				0x0C, 'k', 'p', '_', 'i', 'o', '_', 'o', 'f', 'f', 's', 'e', 't'
 #define NAME_MOVE			0x07, 'k', 'p', '_', 'm', 'o', 'v', 'e'
 #define NAME_SP				0x0F, '_', '_', 's', 't', 'a', 'c', 'k', '_', 'p', 'o', 'i', 'n', 't', 'e', 'r'
+#define NAME_POST			0x12, '_', '_', 'p', 'o', 's', 't', '_', 'i', 'n', 's', 't', 'a', 'n', 't', 'i', 'a', 't', 'e'
 
 // the records' places (unsigned LEB128 offsets): kpm_io_t at 1024, io.out at 1128
 #define IO_IN_S				0x80, 0x08		// 1024: io.in.s
@@ -197,6 +200,13 @@ static const byte mod_io_past[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, EXPORTS_MIN,
 	SECTION (10, 0x02, BODY (0x00, 0x41, 0x95, 0xFD, 0x03, 0x0B), BODY_COPY) };
 
+// the full module's imports and functions, and a function 4 exported as __post_instantiate that asks for the point
+// contents: a name the runtime would call while it makes the instance
+static const byte mod_post[] = {
+	HEADER, TYPES_ALL, IMPORTS_BOTH, SECTION (3, 0x03, 0x01, 0x00, 0x00), MEMORY_ONE,
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x02, NAME_MOVE, 0x00, 0x03, NAME_POST, 0x00, 0x04),
+	SECTION (10, 0x03, BODY_IO, BODY_COPY, BODY (0x00, F32_0, F32_0, F32_0, 0x10, 0x01, 0x1A, 0x0B)) };
+
 // ---- the refused modules ----
 
 static const byte ref_version[] = { 0x00, 'a', 's', 'm', 0x02, 0x00, 0x00, 0x00 };
@@ -253,6 +263,14 @@ static const byte ref_move_type[] = {
 	SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x00), CODE_MIN };
 static const byte ref_no_memory_export[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (7, 0x02, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01), CODE_MIN };
+// exports nothing else: kp_move also exported as "extra"; __stack_pointer as a function
+static const byte ref_export_extra[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, 0x05, 'e', 'x', 't', 'r', 'a', 0x00,
+	0x01), CODE_MIN };
+static const byte ref_export_kind[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_SP, 0x00, 0x01), CODE_MIN };
 
 #define REFUSAL(module, why)	{ #module, module, sizeof(module), why }
 
@@ -288,6 +306,9 @@ static const struct
 	REFUSAL (ref_no_move, "no export kp_move () -> ()"),
 	REFUSAL (ref_move_type, "export kp_move is not a function () -> ()"),
 	REFUSAL (ref_no_memory_export, "no export memory"),
+	REFUSAL (ref_export_extra, "export extra (kind 0) is not one a movement module has"),
+	REFUSAL (ref_export_kind, "export __stack_pointer (kind 0) is not one a movement module has"),
+	REFUSAL (mod_post, "export __post_instantiate (kind 0) is not one a movement module has"),
 };
 
 // ---- the world ----
@@ -742,6 +763,34 @@ static void test_run_abandoned (void)
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
+static int Host_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize)
+{
+	world_traces++;
+	return 0;
+}
+
+static int Host_PointContents (void *ctx, const uint32_t args[3], int32_t *result)
+{
+	world_traces++;
+	*result = 0;
+	return 0;
+}
+
+// a module the check would refuse, given to the runtime seam directly: a host call made while the runtime makes the
+// instance traps, the host is never asked, and the load fails with nothing kept
+static void test_host_call_instantiating (void)
+{
+	static const mcrt_host_t	host = { Host_Trace, Host_PointContents };
+	int							blocks = fake_zone_blocks;
+	char						why[256] = "";
+
+	world_traces = 0;
+	TEST_CHECK (Mcrt_Load (mod_post, sizeof(mod_post), &host, NULL, why, sizeof(why)) == NULL);
+	TEST_CHECK_ (strstr (why, "host call outside a call") != NULL, "%s", why);
+	TEST_CHECK (world_traces == 0);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
 TEST_LIST = {
 	{ "store_path", test_store_path },
 	{ "check_valid", test_check_valid },
@@ -758,5 +807,6 @@ TEST_LIST = {
 	{ "run_restores", test_run_restores },
 	{ "run_recursion", test_run_recursion },
 	{ "run_abandoned", test_run_abandoned },
+	{ "host_call_instantiating", test_host_call_instantiating },
 	{ NULL, NULL }
 };

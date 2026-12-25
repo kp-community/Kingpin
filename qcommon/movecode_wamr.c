@@ -83,13 +83,26 @@ static void Mcrt_Args (const uint64_t *slots, uint32_t *args, int count)
 		memcpy (&args[i], &slots[i], sizeof(args[i]));
 }
 
+// the seam's record of the instance making a host call; NULL (and the call traps) while the instance is still being made
+static mcrt_t *Mcrt_Caller (wasm_module_inst_t instance)
+{
+	mcrt_t	*rt = wasm_runtime_get_custom_data (instance);
+
+	if (!rt)
+		wasm_runtime_set_exception (instance, "host call outside a call");
+	return rt;
+}
+
 static void Mcrt_NativeTrace (wasm_exec_env_t env, uint64_t *slots)
 {
 	wasm_module_inst_t	instance = wasm_runtime_get_module_inst (env);
-	mcrt_t				*rt = wasm_runtime_get_custom_data (instance);
+	mcrt_t				*rt = Mcrt_Caller (instance);
 	uint32_t			args[14], size;
-	byte				*memory = Mcrt_Memory (rt, &size);
+	byte				*memory;
 
+	if (!rt)
+		return;
+	memory = Mcrt_Memory (rt, &size);
 	Mcrt_Args (slots, args, 14);
 	if (!memory || rt->host.trace (rt->ctx, args, memory, size))
 		wasm_runtime_set_exception (instance, "host call " KPM_IMPORT_TRACE " refused");
@@ -98,10 +111,12 @@ static void Mcrt_NativeTrace (wasm_exec_env_t env, uint64_t *slots)
 static void Mcrt_NativePointContents (wasm_exec_env_t env, uint64_t *slots)
 {
 	wasm_module_inst_t	instance = wasm_runtime_get_module_inst (env);
-	mcrt_t				*rt = wasm_runtime_get_custom_data (instance);
+	mcrt_t				*rt = Mcrt_Caller (instance);
 	uint32_t			args[3];
 	int32_t				result = 0;
 
+	if (!rt)
+		return;
 	Mcrt_Args (slots, args, 3);
 	if (rt->host.pointcontents (rt->ctx, args, &result))
 	{

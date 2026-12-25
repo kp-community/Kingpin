@@ -362,6 +362,7 @@ static byte *MC_Restore (movecode_t *m, char *why, int whysize)
 
 	if (m->running)
 	{
+		m->pm = NULL;
 		if (!Mcrt_Reset (m->rt, why, whysize))
 			return NULL;
 		m->running = false;
