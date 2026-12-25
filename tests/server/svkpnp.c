@@ -47,8 +47,8 @@ See the GNU General Public License for more details.
  * being taken (the library makes room as they are):
  *
  *   file want path= serial= entry= size= hash= flags=     an entry of the manifest (hash: its first 8 hex digits)
- *   file marked path= size= hash= needed= in_band= flags=  after it, an entry whose flags hold a bit of an
- *                                                         extension's (hash: all 64 hex digits)
+ *   file marked path= size= hash= needed= in_band= flags=  after it, the entry whose hash is the identity of the
+ *                                                         level's movement module (hash: all 64 hex digits)
  *   file answer path= serial= entry= have|skip|fetch from=   the answer
  *   file resume path= serial= entry= from=                the library asks for the bytes held
  *   file done path= bytes= serial= entry=, file failed path= why= serial= entry=, file stop path= held= serial= entry=,
@@ -223,6 +223,8 @@ typedef struct
 	skresume_t		resume;
 	int				now;
 	skcount_t		*count;			// the step-back count (the option stepbacks)
+	byte			move_id[SK_MOVE_ID];	// the identity of the level's movement, move_idlen bytes (0: the engine's own)
+	int				move_idlen;
 } skc_t;
 
 _Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row is read into an entity's");
@@ -1053,8 +1055,8 @@ static void Hex (char *out, size_t size, const byte *b, size_t n)
 		snprintf (out + 2 * i, size - 2 * i, "%02x", b[i]);
 }
 
-// an entry's lines (the option files): the want line, and the marked line when its flags hold a bit the base protocol
-// does not define (an extension's, as the movement module's code mark)
+// an entry's lines (the option files): the want line, and the marked line for the level's movement module, the entry
+// whose hash is the level's movement identity (a module's SHA-256)
 static void WantLines (skc_t *k, const kpnp_client_event *ev, const char *shown)
 {
 	const byte			*hash = ev->u.file_want.hash.b;
@@ -1064,7 +1066,7 @@ static void WantLines (skc_t *k, const kpnp_client_event *ev, const char *shown)
 	Logf (k, "file want path=%s serial=%llu entry=%u size=%llu hash=%02x%02x%02x%02x flags=%llu", shown,
 		(unsigned long long)ev->u.file_want.serial.v, ev->u.file_want.entry.v, size, hash[0], hash[1], hash[2], hash[3],
 		flags);
-	if (!(flags & ~(unsigned long long)(KPNP_MANIFEST_NEEDED | KPNP_MANIFEST_IN_BAND)))
+	if (k->move_idlen != (int)sizeof(ev->u.file_want.hash.b) || memcmp (hash, k->move_id, sizeof(ev->u.file_want.hash.b)))
 		return;
 	Hex (hex, sizeof(hex), hash, sizeof(ev->u.file_want.hash.b));
 	Logf (k, "file marked path=%s size=%llu hash=%s needed=%d in_band=%d flags=%llu", shown, size, hex,
@@ -1271,14 +1273,19 @@ static void FailedEvent (skc_t *k, const kpnp_client_event *ev)
 	FetchOver (k);
 }
 
-// a level's movement when it is not the engine's own: its name and its identity (a movement module's SHA-256), in hex
+// a level's movement: its identity kept for the marked line, and when it is not the engine's own a line with its name
+// and identity (a movement module's SHA-256) in hex
 static void MovementLine (skc_t *k, const kpnp_client_event *ev)
 {
 	char	name[KPNP_NAME_MAX + 1], id[2 * SK_MOVE_ID + 1];
 
+	k->move_idlen = 0;
 	Show (name, sizeof(name), ev->u.level.movement.text, ev->u.level.movement.len);
 	if (!strcmp (name, MOVELEVEL_PMOVE))
 		return;
+	k->move_idlen = ev->u.level.move_id.n < SK_MOVE_ID ? (int)ev->u.level.move_id.n : SK_MOVE_ID;
+	if (k->move_idlen)
+		memcpy (k->move_id, ev->u.level.move_id.p, (size_t)k->move_idlen);
 	Hex (id, sizeof(id), ev->u.level.move_id.p, ev->u.level.move_id.n);
 	Logf (k, "movement name=%s id=%s", name, id);
 }

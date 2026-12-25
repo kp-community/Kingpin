@@ -31,15 +31,15 @@ The runs, in order (every one is run, and every failure reported):
              for prediction (its move.module event, with the module's SHA-256) and walks without a prediction miss
   again      a second connection from the same folders holds the file (nothing fetched, the file unchanged) and
              selects it again
-  off        a client with cl_movecode 0 does not offer the extension, fetches nothing, says it does not predict on this
-             level, and plays the level
+  off        a client with cl_movecode 0 does not offer the extension and fetches nothing; the server closes it at its
+             HELLO (reason 3, extension) with the sentence that says what to use, and it never enters
   installed  the module's bytes in the client's installed game folder, not the one it writes to: not held (the store is
              the game folder in play alone), so the client fetches the module and selects it
   other      a file of other bytes under the module's store path: the client neither fetches the module nor writes over
-             that file, and refuses to predict with it (its SHA-256 is not the level's)
+             that file, refuses it (its SHA-256 is not the level's) and closes (reason 5, file), naming the module; it
+             never enters
   oversize   a file under the store path one byte longer than a module may be: the same, refused for its length
-  p32        a protocol 32 client walks as the KPNP client did: it predicts with Pmove, which the server's module is
-             not, and misses; it fetches nothing
+  p32        a protocol 32 client is refused with the same sentence as the off run's, never enters and stores nothing
 Linux only (the stub game library and the generated content are); skipped (77) elsewhere, and when the engine has no
 KPNP. The logs of every program go to --out."""
 
@@ -67,7 +67,8 @@ WALK_MARK = "kpnpmove: the walk begins"  # echoed once the client has had time t
 ENTER_WAIT = "w1000\n"  # the frames a client is given to connect, fetch and enter: about 17 seconds at cl_maxfps 60
 ENTERED = " entered the game"  # the stub game's print when a player begins
 NO_PREDICTION = "No movement prediction for this level: "
-NOT_ASKED = "the level names a movement module, and this client did not ask for them"
+REFUSED = "This level needs movement-module support: use a Community Kingpin client over KPNP with cl_movecode 1."
+CANNOT_RUN = "this client cannot run the level's movement module "  # the client's close, before the module's path
 WALK = "+forward\nw40\n-forward\nw30\n+back\nw40\n-back\nw30\n" * 4  # four flights there and back, about 9 seconds
 
 
@@ -152,6 +153,22 @@ def play(r: Run, name: str, root: Path, settings: tuple[str, ...], *, walk: bool
     return c
 
 
+def kept_out(r: Run, name: str, root: Path, settings: tuple[str, ...]) -> Engine:
+    """a client in root that connects and quits, and must never have entered the level"""
+    c = r.start(name, root, (*settings, "s_initsound 0"), script(walk=False))
+    r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+    r.stop(c)
+    r.check(name, ENTERED not in c.log(), "the client entered the game")
+    return c
+
+
+def closed(r: Run, run: str, c: Engine, reason: str, *, by_peer: bool) -> None:
+    """the connection's kpnp.closed event: closed for reason (by name), by the server (by_peer) or by the client"""
+    ends = [fields(x) for x in c.events("kpnp.closed")]
+    ok = any(x.get("reason") == reason and x.get("by_peer") == ("1" if by_peer else "0") for x in ends)
+    r.check(run, ok, f"the connection was not closed for {reason} by the {'server' if by_peer else 'client'}: {ends}")
+
+
 def selected(r: Run, run: str, c: Engine, sha: str) -> None:
     """the client selected the module of that SHA-256 for prediction, once, and predicts (a client that does not
     predict shows no miss either, and says why)"""
@@ -214,12 +231,13 @@ def run_again(r: Run, root: Path, sha: str) -> None:
 def run_off(r: Run) -> None:
     run = "off"
     root = r.base / "client-off"
-    c = play(r, run, root, (*KPNP, "cl_movecode 0"), walk=False)
+    c = kept_out(r, run, root, (*KPNP, "cl_movecode 0"))
     r.check(run, not offered(c), f"the client with cl_movecode 0 offered {modfile.extension()}")
     stores = [p for folder in (root, writes(root)) for p in (folder / "main" / "kpmove").glob("*")]
     r.check(run, not stores, f"the client with cl_movecode 0 stored {stores}")
     r.check(run, not module_events(c, "client"), "the client with cl_movecode 0 loaded or refused a module")
-    r.check(run, f"{NO_PREDICTION}{NOT_ASKED}" in c.log(), f"no line {NO_PREDICTION}{NOT_ASKED!r}")
+    closed(r, run, c, "extension", by_peer=True)
+    r.check(run, REFUSED in c.log(), f"the client's console has no line {REFUSED!r}")
 
 
 def run_installed(r: Run, sha: str) -> None:
@@ -240,23 +258,27 @@ def run_installed(r: Run, sha: str) -> None:
 
 def run_held_file(r: Run, run: str, data: bytes, reason: str, event: dict[str, str]) -> None:
     """a file of other bytes under the store path, in the folder the client writes to: kept as it is, not fetched over,
-    and refused for reason, with those fields in the client's event"""
+    refused for reason, with those fields in the client's event, and the connection closed by the client naming the
+    module"""
     root = r.base / f"client-{run}"
     stored = r.store(root)
     stored.parent.mkdir(parents=True)
     stored.write_bytes(data)
-    c = play(r, run, root, KPNP, walk=False)
+    c = kept_out(r, run, root, KPNP)
     line = files_line(c)
     r.check(run, number(line, "fetched") == 0 and number(line, "skipped") >= 1, f"kpnp.files: {line!r}")
     r.check(run, stored.read_bytes() == data, "the file under the store path was written over")
     refused(r, run, c, reason, event)
+    closed(r, run, c, "file", by_peer=False)
+    text = CANNOT_RUN + modfile.store_path(r.module)
+    r.check(run, text in c.log(), f"the client's console has no line {text!r}")
 
 
 def run_p32(r: Run) -> None:
     run = "p32"
     root = r.base / "client-p32"
-    c = play(r, run, root, (*CLIENT, "cl_kpnp 0"), walk=True)
-    r.check(run, bool(misses(c)), "the protocol 32 client predicting with Pmove did not miss: the walk shows nothing")
+    c = kept_out(r, run, root, (*CLIENT, "cl_kpnp 0"))
+    r.check(run, REFUSED in c.log(), f"the protocol 32 client's console has no line {REFUSED!r}")
     r.check(run, not r.store(root).exists(), "the protocol 32 client stored the module")
 
 
