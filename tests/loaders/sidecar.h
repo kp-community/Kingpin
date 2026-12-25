@@ -22,7 +22,7 @@ See the GNU General Public License for more details.
 // a name or message as a result line holds it: no spaces, a byte that is not a letter, a digit or one of _ . / - as %XX, "%" for none
 void Side_PutName (FILE *out, const char *s);
 void Side_Props (FILE *results, const char *name, const char *text, int kind);
-void Side_Frames (FILE *results, const char *name, const char *text, int num_frames, const char *frame_names, int use);
+void Side_Frames (FILE *results, const char *name, const char *text, int num_frames, const char *frame_names, int use, int files);
 void Side_Eject (FILE *results, const char *name, const unsigned char *text, int len, int files);
 void Side_Sset (FILE *results, const char *name, const unsigned char *text, int len, const char *self, int files, int strict);
 

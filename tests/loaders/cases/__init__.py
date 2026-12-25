@@ -206,6 +206,7 @@ DECLARED_PARTS = (
     "FRAMES-25",
     "FRAMES-26",
     "FRAMES-27",
+    "FRAMES-28",
     "EJECT-01",
     "EJECT-02",
     "EJECT-03",
