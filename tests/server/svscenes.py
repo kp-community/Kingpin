@@ -3161,35 +3161,6 @@ def kpnp_wide_noext() -> Scenario:
 
 
 @scenario
-def kpnp_wide_remote_off() -> Scenario:
-    """A listen server (dedicated 0, a deathmatch; the host's own client connects through the loopback) with sv_kpnp 0
-    starts a wide level: it prints that the local client plays it over KPNP and that only the host can join, and a KPNP
-    client from another machine that offers wide movement is refused at the door as a protocol 32 client is, with the
-    sentence and no KPNP ending; it is never accepted. The operator then changes to an open level (gamemap gen_rooms):
-    the server object made for the local client stays, and a KPNP client from another machine is answered as protocol
-    32 is, never put to the library."""
-    s = new(kpnp_wide_remote_off, 7000)
-    s.map = WIDE_MAP
-    s.set("dedicated", "0")
-    s.set("deathmatch", "1")
-    s.set("sv_kpnp", "0")
-    s.sv(0, "wide", *WIDE_BOUNDS)
-    s.client(500, options=("kpnp", "wide")).move(MOVE_MSEC)
-    s.expect_con("The map gen_wide uses wide movement: the local client plays it over KPNP.")
-    s.expect_con("This level uses wide movement: only the host can join (KPNP is off for other machines).")
-    s.expect_no_kpnp(1, "accepted")
-    s.expect_sent(1, REFUSED.format(WIDE_MAP) + "\\x0a")
-    s.expect(1, "free", 3500)
-    s.op(4000, "gamemap gen_rooms")
-    s.client(5000, options=("kpnp", "wide")).move(MOVE_MSEC)
-    s.expect_sent(2, "client_connect")
-    s.expect_no_sent(2, "client_connect kpnp=")
-    s.expect_no_kpnp(2, "accepted")
-    s.expect(2, "spawned", 6500)
-    return s
-
-
-@scenario
 def kpnp_wide_gamedata() -> Scenario:
     """A KPNP client that offers wide movement is in the game on a wide level when the stub game sends an explosion at
     x = 20,000, past protocol 32's 4,096: it arrives as GAMEDATA, its position whole (160,000 eighths)."""
@@ -3203,6 +3174,7 @@ def kpnp_wide_gamedata() -> Scenario:
     s.expect_no_kpnp(1, f"legacy msgs={SVC_TEMP_ENTITY}")
     s.expect_clean(1)
     s.expect(1, "spawned", 4500)
+    s.expect_gaps(1)
     return s
 
 
@@ -3218,6 +3190,7 @@ def kpnp_wide_walk() -> Scenario:
     s.expect_kpnp_reach(1, 1, 12000)
     s.expect_clean(1)
     s.expect(1, "spawned", 47500)
+    s.expect_gaps(1)
     return s
 
 

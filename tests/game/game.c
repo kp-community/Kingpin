@@ -381,10 +381,12 @@ static void Probe_Pmove (edict_t *ent, int slot)
 	pm.s.pm_type = PM_FREEZE + 1;
 	Probe_Line ("pmove_pm_type", wide->Pmove (-1, &pm, &world), KP_MOVE_WIDE_BAD_VALUE);
 	Wide_Input (ent, NULL, &pm);
+	pm.s.pm_type = PM_NORMAL;		// a move that traces, whatever the player's own type
 	bad = world;
 	bad.Trace = Probe_FarTrace;
 	Probe_Line ("pmove_entity", wide->Pmove (-1, &pm, &bad), KP_MOVE_WIDE_BAD_VALUE);
 	Wide_Input (ent, NULL, &pm);
+	pm.s.pm_type = PM_NORMAL;
 	probe_inner_pm = pm;
 	probe_world = world;
 	probe_inner = -1;

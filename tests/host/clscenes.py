@@ -4076,6 +4076,21 @@ def kpnp_wide_none() -> Scene:
 
 
 @scene
+def kpnp_wide_listen() -> Scene:
+    """A listen server with sv_kpnp 0 (a deathmatch for two) starts a wide level: the server object is made for the
+    local client alone, the console says that the local client plays the level over KPNP and that only the host can
+    join, and the host's player joins over KPNP through the in-memory loopback and is in the game at the end."""
+    s = new_wide(kpnp_wide_listen)
+    s.settings = ("sv_kpnp 0",)
+    s.prints += [
+        "The map gen_wide uses wide movement: the local client plays it over KPNP.",
+        "This level uses wide movement: only the host can join (KPNP is off for other machines).",
+        ENTERED,
+    ]
+    return s
+
+
+@scene
 def kpnp_wide_classic_range() -> Scene:
     """A classic level's player row with a position beyond 16 bits (host_kpnp_far: the server adds 300,000 eighths to
     the x it writes): the client cannot hold it on a level of kp.pmove, closes the connection with CANNOT_HOLD and a
