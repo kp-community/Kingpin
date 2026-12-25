@@ -100,14 +100,20 @@ void SHA256_Final (sha256_t *c, unsigned char digest[SHA256_BYTES])
 		digest[i] = (unsigned char)(c->h[i / 4] >> (24 - 8 * (i % 4)));
 }
 
+void SHA256_DigestHex (const unsigned char digest[SHA256_BYTES], char *hex)
+{
+	int		i;
+
+	for (i = 0; i < SHA256_BYTES; i++)
+		snprintf (hex + i * 2, SHA256_HEX - i * 2, "%02x", digest[i]);
+}
+
 void SHA256_Hex (sha256_t *c, char *hex)
 {
 	unsigned char	digest[SHA256_BYTES];
-	int				i;
 
 	SHA256_Final (c, digest);
-	for (i = 0; i < SHA256_BYTES; i++)
-		snprintf (hex + i * 2, SHA256_HEX - i * 2, "%02x", digest[i]);
+	SHA256_DigestHex (digest, hex);
 }
 
 void SHA256_Of (const void *data, size_t n, char *hex)

@@ -33,6 +33,7 @@ typedef struct
 void	SHA256_Init (sha256_t *c);
 void	SHA256_Update (sha256_t *c, const void *data, size_t n);
 void	SHA256_Final (sha256_t *c, unsigned char digest[SHA256_BYTES]);	// the digest of what was added; c is used up
+void	SHA256_DigestHex (const unsigned char digest[SHA256_BYTES], char *hex);	// a digest as hex (SHA256_HEX bytes)
 void	SHA256_Hex (sha256_t *c, char *hex);	// SHA256_Final as hex
 void	SHA256_Of (const void *data, size_t n, char *hex);
 

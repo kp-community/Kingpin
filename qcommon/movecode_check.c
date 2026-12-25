@@ -600,10 +600,8 @@ qboolean Movecode_Check (const byte *data, int length, char *why, int whysize)
 
 void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)
 {
-	char	hex[MOVECODE_STORE_ID * 2 + 1];
-	int		i;
+	char	hex[SHA256_HEX];
 
-	for (i = 0 ; i < MOVECODE_STORE_ID ; i++)
-		snprintf (hex + i * 2, sizeof(hex) - i * 2, "%02x", hash[i]);
-	snprintf (path, size, "kpmove/%s.wasm", hex);
+	SHA256_DigestHex (hash, hex);
+	snprintf (path, size, "kpmove/%.*s.wasm", MOVECODE_STORE_ID * 2, hex);
 }

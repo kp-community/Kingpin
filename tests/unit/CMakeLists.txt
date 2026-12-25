@@ -56,11 +56,12 @@ kp_unit_test(kppose ../../client/kppose.c)
 
 # the movement modules: the check, the bridge and the runtime seam with the runtime (fakes_fs.c: zone memory and files);
 # the determinism test (movecode_tape) runs a test module; movelevel picks the movement each side runs
-set(_movecode ../../qcommon/movecode.c ../../qcommon/movecode_check.c ../../qcommon/movecode_wamr.c fakes_fs.c)
+set(_movecode ../../qcommon/movecode.c ../../qcommon/movecode_check.c ../../qcommon/movecode_wamr.c
+	../../qcommon/sha256.c fakes_fs.c)
 kp_wamr_include(../../qcommon/movecode_wamr.c)
 kp_unit_test(movecode ${_movecode})
-kp_unit_test(movecode_tape ${_movecode} ../../qcommon/sha256.c)
-kp_unit_test(movelevel ../../qcommon/movelevel.c ${_movecode} ../../qcommon/pmove.c ../../qcommon/sha256.c)
+kp_unit_test(movecode_tape ${_movecode})
+kp_unit_test(movelevel ../../qcommon/movelevel.c ${_movecode} ../../qcommon/pmove.c)
 foreach(_t movecode movecode_tape movelevel)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()

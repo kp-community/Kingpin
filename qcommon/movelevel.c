@@ -130,11 +130,9 @@ static qboolean Movelevel_NoPrediction (const char *why)
 static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 {
 	char	hex[SHA256_HEX] = "none", line[MAX_QPATH + MOVELEVEL_WHY + 32];
-	int		i;
 
 	if (load->bytes >= 0)
-		for (i = 0 ; i < SHA256_BYTES ; i++)
-			snprintf (hex + i * 2, sizeof(hex) - i * 2, "%02x", load->hash[i]);
+		SHA256_DigestHex (load->hash, hex);
 	KPLOG (load->area, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
 		load->side, KPLog_Q (load->source), load->bytes, hex, loaded ? "loaded" : "refused", KPLog_Q (load->why),
 		(int)((KPLog_Time () - load->start) * 1000.0 + 0.5));
