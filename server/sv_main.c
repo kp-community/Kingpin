@@ -373,9 +373,11 @@ qboolean SV_LevelOpen (void)
 SV_ReconnectLocal
 
 At a change to a wide level, the local protocol 32 player (a protocol 32 connection cannot hold the level) is sent
-away to connect again: the game library is told it left, as SV_DropClient tells it, the client is sent the print and
-svc_reconnect a restart sends (SV_FinalMessage), and the slot is freed. The client's new connect request carries its
-KPNP connect word, and the game library hears ClientConnect again
+away to connect again: the game library is told it left, whatever it asked for (the slot is between levels, where
+SV_DropClient tells only a game that asked for all disconnects; such a game gets kpded2's ping -1, "reconnecting", as at
+a reconnect in SVC_DirectConnect), the client is sent the print and svc_reconnect a restart sends (SV_FinalMessage), and
+the slot is freed. The client's new connect request carries its KPNP connect word, and the game library hears
+ClientConnect again
 =================
 */
 static void SV_ReconnectLocal (void)
@@ -394,6 +396,8 @@ static void SV_ReconnectLocal (void)
 	{
 		if (cl->state < cs_connected || cl->kpnp.id || !NET_IsLocalAddress (cl->netchan.remote_address))
 			continue;
+		if (svs.game_features & GMF_WANT_ALL_DISCONNECTS)
+			cl->edict->client->ping = -1;
 		ge->ClientDisconnect (cl->edict);
 		Netchan_Transmit (&cl->netchan, msg.cursize, msg.data);
 		SV_LogClosed (cl, "reconnect");
@@ -793,9 +797,10 @@ gotnewcl:
 // says that the local client plays it over KPNP (SV_SetLevelWide)
 static const char *SV_ClosedWho (void)
 {
+	if (SV_MoveWideLevel () && dedicated->value)
+		return "uses wide movement: only KPNP clients can join";
 	if (SV_MoveWideLevel ())
-		return dedicated->value ? "uses wide movement: only KPNP clients can join"
-			: SV_KpnpOn () ? "uses wide movement: the local client plays it over KPNP, and only KPNP clients can join"
+		return SV_KpnpOn () ? "uses wide movement: the local client plays it over KPNP, and only KPNP clients can join"
 			: "uses wide movement: the local client plays it over KPNP";
 	if (SV_KpnpOn ())
 		return dedicated->value ? "can't be played over the original network protocol: only KPNP clients can join"

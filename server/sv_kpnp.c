@@ -1117,6 +1117,24 @@ static void SVK_Movement (kpnp_level_desc *level)
 	level->move_id = kpnp_span_of (id, (size_t)idlen);
 }
 
+// the library refused the level: KPNP is off, and its clients are dropped. A wide level cannot then be played by
+// anyone (the local client among them), so it does not start
+static void SVK_LevelRefused (const char *game, const char *map, kpnp_result r)
+{
+	int		i;
+
+	// (a game folder of other characters than letters, digits, _ and -, or a map name over 63 bytes, cannot be sent;
+	// KPNP_E_LIMIT: the level declares more than the library takes, or the game's entity limit is above the engine's;
+	// KPNP_E_NOMEM: its level budget is too small)
+	Com_Printf ("KPNP off: the level (game folder \"%s\", map \"%s\") could not be declared (%d)\n", game, map, r);
+	for (i = 0; i < maxclients->value; i++)
+		if (svs.clients[i].kpnp.id)
+			SV_DropClient (&svs.clients[i]);
+	SV_KpnpShutdown (false);
+	if (SV_LevelWide ())
+		Com_Error (ERR_DROP, "This level uses wide movement, and KPNP could not declare it");
+}
+
 // Every level after the first is sent on the same connections (11.2). A restart and a change of the game folder go
 // through SV_InitGame, whose shutdown closes every connection as a restart (11.3): the game folder can change nowhere
 // else while the server runs, as the game cvar is latched.
@@ -1124,7 +1142,6 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 {
 	kpnp_level_desc	level;
 	kpnp_result		r;
-	int				i;
 
 	if (!svk)
 		return;
@@ -1151,15 +1168,7 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 		r = SV_KpnpDeclare (svk, &svk_decl);
 	if (r != KPNP_OK)
 	{
-		// (a game folder of other characters than letters, digits, _ and -, or a map name over 63 bytes, cannot be
-		// sent; KPNP_E_LIMIT: the level declares more than the library takes, or the game's entity limit is above the
-		// engine's; KPNP_E_NOMEM: its level budget is too small)
-		Com_Printf ("KPNP off: the level (game folder \"%s\", map \"%s\") could not be declared (%d)\n", level.game, map,
-			r);
-		for (i = 0; i < maxclients->value; i++)
-			if (svs.clients[i].kpnp.id)
-				SV_DropClient (&svs.clients[i]);
-		SV_KpnpShutdown (false);
+		SVK_LevelRefused (level.game, map, r);
 		return;
 	}
 	SVK_Manifest ();
@@ -1181,15 +1190,15 @@ qboolean SV_KpnpOn (void)
 
 qboolean SV_KpnpServesWide (void)
 {
-	return Netkpnp_Usable () && (!dedicated->value || sv_kpnp->value);
+	return Netkpnp_Usable () && (!dedicated->value || svk_remote);
 }
 
 void SV_KpnpWideLevel (void)
 {
 	if (!svk && !SVK_Create ())
 		Com_Error (ERR_DROP, "This level uses wide movement, and KPNP could not be set up for the local client");
-	if (!dedicated->value && !sv_kpnp->value && maxclients->value > 1)
-		Com_Printf ("This level uses wide movement: only the host can join (sv_kpnp is 0).\n");
+	if (!dedicated->value && !svk_remote && maxclients->value > 1)
+		Com_Printf ("This level uses wide movement: only the host can join (KPNP is off for other machines).\n");
 }
 
 int SV_KpnpPing (const client_t *cl)
@@ -1314,8 +1323,20 @@ static const char *SVK_Answered (client_t *cl, const client_kpnp_t *old, kpnp_re
 	return ans->text;	// " kpnp=1 cid=...", its space included
 }
 
+// a request the library did not accept, on a level that is not open: refused unless it is the local client's on a level
+// that is not wide (on a wide level the local client is told to try again; any other was answered already)
+static qboolean SVK_Refused (const client_t *cl, qboolean open, qboolean local)
+{
+	if (open || cl->kpnp.id || (local && !SV_LevelWide ()))
+		return false;
+	if (local)
+		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\nKPNP could not answer: connect again.\n");
+	return true;
+}
+
 // Every request is put to the library. On a level that is not open, the local client's request without the connect word
-// is answered as protocol 32's, and nothing else gets in unless the library accepts it as KPNP. The library refuses with
+// is answered as protocol 32's (but on a wide level, which the local client plays over KPNP), and nothing else gets in
+// unless the library accepts it as KPNP. The library refuses with
 // the sentence only on such a level, so only there is it given one.
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 {
@@ -1332,9 +1353,7 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 		text = SVK_Answered (cl, old, SVK_Ask (&from, open ? NULL : refusal, &ans), &ans);
 		SVK_CloseOld (old, cl->kpnp.id);
 	}
-	if (!open && !local && !cl->kpnp.id)
-		return NULL;
-	return text;
+	return SVK_Refused (cl, open, local) ? NULL : text;
 }
 
 void SV_KpnpCancel (client_t *cl)
@@ -1350,7 +1369,7 @@ qboolean SV_KpnpDatagram (void)
 	kpnp_span	d;
 	kpnp_result	r;
 
-	if (!svk || !Netkpnp_Addr (net_from, &from))
+	if (!SVK_Admits () || !Netkpnp_Addr (net_from, &from))
 		return false;
 	d.p = net_message.data;
 	d.n = (size_t)net_message.cursize;
@@ -1568,6 +1587,8 @@ void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const 
 			SVK_Sound (cl, sound, reliable);
 		return;
 	}
+	if (cl->kpnp.level_due && !reliable)
+		return;		// (not held)
 	kind = SVK_GameDataUnit (unit, &data, &size);
 	if (size < 0)
 		return;

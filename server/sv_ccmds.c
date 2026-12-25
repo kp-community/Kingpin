@@ -548,6 +548,24 @@ static qboolean SV_MapCommandKpnp (char *map)
 
 /*
 ==================
+SV_ServerRecordEndWide
+
+A server demo is written in the original network protocol, which cannot hold a wide level (SV_ServerRecord_f refuses
+to begin one there): a recording begun on a level before ends when a wide level starts
+==================
+*/
+static void SV_ServerRecordEndWide (void)
+{
+	if (!svs.demofile || !SV_LevelWide ())
+		return;
+	fclose (svs.demofile);
+	svs.demofile = NULL;
+	Com_Printf ("This level uses wide movement: the server demo, written in the original network protocol, ends "
+		"here.\n");
+}
+
+/*
+==================
 SV_MapCommand
 
 SV_Map for the map a command gave. A .dm2 given by its full path on a local drive is played from there and not from
@@ -576,6 +594,7 @@ static void SV_MapCommand (qboolean attractloop, char *map)
 		map = name;
 	}
 	SV_Map (attractloop, map, false);
+	SV_ServerRecordEndWide ();
 }
 
 /*
