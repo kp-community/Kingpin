@@ -20,12 +20,13 @@ import hashlib
 import math
 import struct
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import Any, TypeVar, cast
 
 from construct import Array, Bytes, Construct, Float32l, FormatField, Int8ul, Int16sl, Int16ul, Int32sl, Int32ul
 from construct_typed import DataclassMixin, DataclassStruct, csfield
 
+from loaders.formats.bspx import LGRID_NAME, lightgrid
 from loaders.formats.common import MASK32, FormatError, Layout, block_checksum, f32, place, read_layout
 
 IDENT = b"IBSP"
@@ -671,8 +672,8 @@ class Bsp:
         """what the renderer's map loader reports for this map when it loads it (kploader's "map" loader, as text): the
         counts of the lumps it reads, the sizes of the lighting and visibility, and per item the values it holds (each
         face's lighting offset ("-": no samples), extents, styles and plane; each plane, texinfo, leaf, node and
-        model; the marksurfaces; each cluster's offsets); a map with no lighting has no samples on any face. cvars:
-        the renderer's variables the case sets (gl_test_specular)"""
+        model; the marksurfaces; each cluster's offsets; the light grid); a map with no lighting has no samples on any
+        face. cvars: the renderer's variables the case sets (gl_test_specular)"""
         test_specular = int((cvars or {}).get("gl_test_specular", "0"))
         lighting = self.lump_bytes(LUMP_LIGHTING)
         samples, mins, extents, styles, planes = [], [], [], [], []
@@ -722,7 +723,15 @@ class Bsp:
             "models": ",".join(f"{m.headnode}:{m.firstface}:{m.numfaces}" for m in self.models) or "-",
             "marksurfaces": ",".join(str(x) for x in self.leaffaces) or "-",
             "visofs": ",".join(self.vis_offsets()) or "-",
+            "lightgrid": self.lightgrid_text(),
         }
+
+    def lightgrid_text(self) -> str:
+        """the light grid the renderer keeps: NODES:LEAFS:POINTS:ROOT (formats/bspx.py GridFacts) of the first
+        LIGHTGRID_OCTREE lump of the BSPX directory, or "-" when there is none or the renderer ignores it"""
+        lump = next((data for name, data in self.bspx or () if name == LGRID_NAME), None)
+        facts = None if lump is None else lightgrid(lump)[0]
+        return facts.text() if facts else "-"
 
     def cm_fields(self, data: bytes) -> dict[str, str]:
         """what the collision map loader (CM_LoadMap) reports for this map, as the file `data` holds it: the counts of
@@ -921,6 +930,28 @@ def bspx_directory(end: int, lumps: Sequence[tuple[bytes, bytes]]) -> bytes:
     return bytes(start - end) + b"BSPX" + struct.pack("<i", len(lumps)) + entries + data
 
 
+def bspx_lumps(data: bytes) -> list[tuple[bytes, bytes]] | None:
+    """the (name, data) lumps of the BSPX directory after a map file's lumps, when the bytes after the lump that ends
+    last are what bspx_directory() writes for them; else None (no directory, a damaged one, or one laid out another
+    way)"""
+    inside = [ofs + length for ofs, length in _entries(data) if ofs >= 0 and length >= 0 and ofs + length <= len(data)]
+    end = max([HEADER_SIZE, *inside])
+    start = end + -end % 4
+    if data[start : start + 4] != b"BSPX" or len(data) < start + 8:
+        return None
+    count = struct.unpack_from("<i", data, start + 4)[0]
+    if not 0 <= count <= (len(data) - start - 8) // (BSPX_NAMELEN + 8):
+        return None
+    lumps = []
+    for k in range(count):
+        at = start + 8 + (BSPX_NAMELEN + 8) * k
+        ofs, length = struct.unpack_from("<ii", data, at + BSPX_NAMELEN)
+        if ofs < 0 or length < 0 or ofs + length > len(data):
+            return None
+        lumps.append((data[at : at + BSPX_NAMELEN].rstrip(b"\0"), data[ofs : ofs + length]))
+    return lumps if data[end:] == bspx_directory(end, lumps) else None
+
+
 def visibility(clusters: int, *, data: bytes = b"\xff", offsets: list[tuple[int, int]] | None = None) -> bytes:
     """a visibility lump of `clusters` clusters: the count, a pair of offsets for each (all the start of `data`, which
     follows the table, unless `offsets` says), then the data"""
@@ -1020,8 +1051,9 @@ def _convert(record: DataclassMixin, target: type[R], kinds: Mapping[str, str], 
 
 def _start_twin(b: Bsp, into: str) -> Bsp:
     """a new container for the record set `into` ("IBSP" or "QBSP"; the map holds the other), with the lumps that keep
-    their records (as the same objects: a container is not edited after it is made); FormatError when a widened lump is
-    not whole records"""
+    their records (as the same objects: a container is not edited after it is made) and the BSPX directory (one in the
+    trailing bytes as bspx_directory() writes it becomes the twin's bspx, so that the twin's build writes it again
+    after its own lumps); FormatError when a widened lump is not whole records"""
     if b.records == into:
         msg = f"the map holds {into} records already"
         raise FormatError(msg)
@@ -1030,6 +1062,11 @@ def _start_twin(b: Bsp, into: str) -> Bsp:
         msg = f"lump {LUMP_NAMES[raw[0]]} is not whole records: it has no {into} twin"
         raise FormatError(msg)
     c = Bsp(ident=QBSP_IDENT if into == "QBSP" else IDENT, version=b.version, layout=b.layout, records=into)
+    c.bspx = b.bspx
+    if b.bspx is None and b"BSPX" in b.layout.trailing[:8]:
+        lumps = bspx_lumps(b.build())
+        if lumps is not None:  # written again after the twin's lumps, so that its offsets are the twin's
+            c.bspx, c.layout = lumps, replace(b.layout, trailing=b"")
     for lump in UNCHANGED:
         name = LUMP_NAMES[lump]
         setattr(c, name, getattr(b, name))
@@ -1040,7 +1077,8 @@ def _start_twin(b: Bsp, into: str) -> Bsp:
 
 def widen(b: Bsp) -> Bsp:
     """an IBSP map as the QBSP map layout: the same values in the seven wider lumps, the other twelve as they are, the
-    header's ident QBSP and the file's layout (order, alignment, gaps, trailing bytes). FormatError for a widened lump
+    header's ident QBSP and the file's layout (order, alignment, gaps, trailing bytes; a BSPX directory as
+    bspx_directory() writes it is written again after the wider lumps). FormatError for a widened lump
     that is not whole records and for a layout with lumps that share bytes or a lump at an offset the wider lumps would
     move (neither can have a twin; an empty lump at an offset inside the header, such as the (0, 0) of a lump a compiler
     left out, stays where it is)"""

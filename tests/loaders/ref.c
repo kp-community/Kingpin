@@ -37,6 +37,7 @@ See the GNU General Public License for more details.
 #endif
 #include "../../ref_gl/gl_local.h"
 #include "../../ref_gl/gl_rmodel.h"
+#include "../../ref_gl/gl_bspx.h"
 #include "../../qcommon/fmt_image.h"
 #include "../../client/snd_codec.h"
 #include "sidecar.h"
@@ -572,6 +573,21 @@ static void Map_Load (const char *file)
 	re.RegisterModel ((char *)file);
 }
 
+// the light grid the map keeps: its node, leaf and point counts and what its root is (o: an occluded block, l: a leaf,
+// n: a node); "-" for none
+static void Map_LightGrid (void)
+{
+	const lightgrid_t	*g = world->lightgrid;
+
+	if (!g)
+	{
+		fprintf (results, " lightgrid=-");
+		return;
+	}
+	fprintf (results, " lightgrid=%d:%d:%d:%c", g->numnodes, g->numleafs, g->numpoints,
+		(g->root & LGRID_OCCLUDED) ? 'o' : (g->root & LGRID_LEAF) ? 'l' : 'n');
+}
+
 static void Map_Report (void)
 {
 	world = r_worldmodel;
@@ -601,6 +617,7 @@ static void Map_Report (void)
 	PrintList ("models", world->numsubmodels, Item_Model);
 	PrintList ("marksurfaces", world->nummarksurfaces, Item_MarkSurface);
 	PrintList ("visofs", world->vis ? world->vis->numclusters : 0, Item_VisOfs);
+	Map_LightGrid ();
 }
 
 // ---- models and sprites ----
