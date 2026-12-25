@@ -1334,10 +1334,10 @@ static qboolean SVK_Refused (const client_t *cl, qboolean open, qboolean local)
 	return true;
 }
 
-// Every request is put to the library. On a level that is not open, the local client's request without the connect word
-// is answered as protocol 32's (but on a wide level, which the local client plays over KPNP), and nothing else gets in
-// unless the library accepts it as KPNP. The library refuses with
-// the sentence only on such a level, so only there is it given one.
+// Every request the object admits (SVK_Admits) is put to the library. On a level that is not open, the local client's
+// request without the connect word is answered as protocol 32's (but on a wide level, which the local client plays over
+// KPNP), and nothing else gets in unless the library accepts it as KPNP. The library refuses with the sentence only on
+// such a level, so only there is it given one.
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 {
 	static kpnp_connect_ans	ans;

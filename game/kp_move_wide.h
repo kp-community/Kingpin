@@ -121,6 +121,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Rules for both: the movement name and its identity.
 //
 // The game host (2.0) does not carry this extension: a hosted module gets NULL.
+//
+// Depends on: KP-RFC 0002's entry point (kp_ext.h); a server serves a wide level only with KPNP (KP-RFC 0003).
+// Conformance: the engine's test game (tests/game/game.c, its wideprobe line) calls every function above with each
+// refused value and checks each status in the order given here.
 
 #ifndef KP_MOVE_WIDE_H
 #define KP_MOVE_WIDE_H
