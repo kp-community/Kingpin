@@ -331,7 +331,7 @@ SV_ClosedLevelText
 
 The reason a level that is not open refuses protocol 32 clients, with no line feed (the print adds its own): the game's
 movement module, which a KPNP client with movement modules on runs (the same text closes a KPNP client that does not),
-or the map. The map's name is given in printable ASCII: any other byte is written as '?'
+and which no remote client runs while KPNP is off, or the map. The map's name is given in printable ASCII: any other byte is written as '?'
 =================
 */
 void SV_ClosedLevelText (char *text, int size)
@@ -339,10 +339,14 @@ void SV_ClosedLevelText (char *text, int size)
 	char	name[sizeof(sv.name)];
 	int		i;
 
-	if (SV_MovementModule () && SV_KpnpOn ())
+	if (SV_MovementModule ())
 	{
-		Com_sprintf (text, size, "This level needs movement-module support: use a Community Kingpin client over KPNP "
-			"with cl_movecode 1.");
+		if (SV_KpnpOn ())
+			Com_sprintf (text, size, "This level needs movement-module support: use a Community Kingpin client over "
+				"KPNP with cl_movecode 1.");
+		else
+			Com_sprintf (text, size, "This level needs movement-module support, which this server gives no client over "
+				"the network.");
 		return;
 	}
 

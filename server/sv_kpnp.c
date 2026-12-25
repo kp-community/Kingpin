@@ -457,15 +457,19 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 }
 
 // a client that did not take up the movement modules' extension cannot run the game's module: closed (reason 3) with the
-// text a protocol 32 client is refused with, and dropped. The local client runs the server's own module.
+// text a protocol 32 client is refused with and the extension's name (4.7), and dropped. The local client runs the
+// server's own module.
 static qboolean SVK_Admitted (client_t *cl, const kpnp_ev_hello *hello)
 {
 	char	text[MAX_STRING_CHARS];
+	size_t	n;
 
 	if (!SV_MovementModule () || NET_IsLocalAddress (cl->netchan.remote_address)
 		|| Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVECODE))
 		return true;
 	SV_ClosedLevelText (text, sizeof(text));
+	n = strlen (text);
+	snprintf (text + n, sizeof(text) - n, " (extension %s)", NETKPNP_EXT_MOVECODE);
 	SVK_Close (cl, KPNP_CLOSE_EXTENSION, text);
 	SV_DropClient (cl);
 	return false;
@@ -865,7 +869,7 @@ void SV_KpnpStart (void)
 	cfg.max_connections = (size_t)maxclients->value;
 	cfg.max_pending = (size_t)maxclients->value;
 	cfg.software = NETKPNP_SOFTWARE;
-	cfg.ext = Netkpnp_Extensions (true, &cfg.ext_count);
+	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] != 0, &cfg.ext_count);	// only a game with a module needs it
 
 	svk_clock.last = curtime;
 	svk_levels = 0;
@@ -1027,7 +1031,8 @@ static void SVK_CodeEntry (void)
 	if (r == KPNP_OK)
 		svk_code_entry = svk_num_entries;
 	else
-		Com_Printf ("KPNP: the movement module could not be listed with the level's files (%d)\n", r);
+		Com_Printf ("KPNP: the movement module could not be listed with the level's files (%d): clients that do not "
+			"hold it cannot join\n", r);
 }
 
 // the level's file list (12.1), before the level is sent to any connection; a list the library refuses is a console

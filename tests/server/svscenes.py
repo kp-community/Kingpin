@@ -2705,7 +2705,7 @@ def kpnp_movecode() -> Scenario:
     files_left(s, 1)
     s.expect_gaps(1)
     s.expect(1, "spawned", 5000)
-    s.expect_kpnp(2, f"closed reason=3 cause=1 by_peer=1 text={MODULE_REFUSED}")
+    s.expect_kpnp(2, f"closed reason=3 cause=1 by_peer=1 text={MODULE_REFUSED} (extension {modfile.extension()})")
     s.expect_no_kpnp(2, "level serial=")
     s.expect_no_kpnp(2, "entered serial=")
     s.expect(2, "free", 3000)
