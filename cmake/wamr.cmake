@@ -87,8 +87,10 @@ if(MSVC)
 	# _MSC_BUILD is defined, or for export when it builds that DLL; linked into the program, it is neither
 	target_compile_options(kp_wamr PRIVATE /U_MSC_BUILD)
 endif()
-# the sanitizers' alignment check is off for the runtime alone: it reads and writes the module's memory and its operand
-# stack at any alignment, which x86 allows
+# the sanitizers' alignment check is off for the runtime alone, never for the engine's files: the runtime reads its
+# translated code, its operand stack and the module's memory at any alignment, which x86 and x86-64 allow (each access is
+# one scalar load or store, bounds-checked first). A port to a CPU that needs aligned access would build the runtime with
+# WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS=0; that switch alone does not clear these reports
 if(KP_SANITIZE)
 	target_compile_options(kp_wamr PRIVATE -fno-sanitize=alignment)
 endif()
