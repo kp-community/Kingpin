@@ -2959,7 +2959,8 @@ def kpnp_movecode() -> Scenario:
     modules' extension has it active on its connection, is sent the level (not open to protocol 32 clients) with the
     movement kp.movecode and the module's SHA-256, and one entry of the level's file list whose hash is that identity:
     under the path the hash names, the module's length and hash, in-band and not needed. It fetches the module (the
-    library checks the bytes against the hash) and enters. A KPNP client that does not offer the extension is closed
+    library checks the bytes against the hash) and enters; it states the lab clients' rate, since at the engine's
+    25,000 bytes a second the module's fetch costs a snapshot. A KPNP client that does not offer the extension is closed
     at its HELLO with reason 3 and the sentence that says what to use, is sent no level and has no slot after. A
     protocol 32 client is refused after its challenge with the same sentence and KPNP's ending, and is sent nothing of
     the module."""
@@ -2970,7 +2971,7 @@ def kpnp_movecode() -> Scenario:
     s.set("sv_kpnp", "1")
     s.set("sv_movement", MOVE_PATH)
     s.content = {MOVE_PATH: module}
-    s.client(500, 5500, options=("kpnp", "movecode", "files", "fetch=kpmove/")).move(MOVE_MSEC)
+    s.client(500, 5500, options=("kpnp", "movecode", "lab", "files", "fetch=kpmove/")).move(MOVE_MSEC)
     s.client(700, 5500, options=("kpnp", "files")).move(MOVE_MSEC)
     s.client(900).move(MOVE_MSEC)
     s.expect_con(f"Movement module {MOVE_PATH} loaded ({len(module)} bytes, SHA-256 {sha})")
