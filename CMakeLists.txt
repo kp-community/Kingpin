@@ -168,10 +168,12 @@ if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 
 # what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer,
-# main/retail.cfg, the licence of the WebAssembly runtime built into the engine, and the SDL3 library the engine loads
+# main/retail.cfg, the text of the GPL version 3 (the engine's licence) and the licence of the WebAssembly runtime built
+# into the engine, and the SDL3 library the engine loads
 # (libSDL3.so.0 outside Windows; on Windows SDL3_kpc.dll or SDL3_kpc64.dll, and its licence)
 install(TARGETS kingpin ref_gl RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES ship/main/retail.cfg DESTINATION main)
+install(FILES COPYING.GPL3 DESTINATION .)
 install(FILES "${KP_WAMR_DIR}/LICENSE" DESTINATION . RENAME WAMR-LICENSE.txt)
 if(WIN32)
 	install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION . RENAME "${KP_SDL_NAME}.dll")

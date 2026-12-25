@@ -85,8 +85,9 @@ with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` wri
 only, to compare two builds file for file.
 
 `cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
-`kingpin_kpc.exe`, `ref_kpc.dll`, `SDL3_kpc.dll` with its licence, `WAMR-LICENSE.txt` (the licence of the WebAssembly
-runtime in the engine) and `main\retail.cfg`. It replaces none of the
+`kingpin_kpc.exe`, `ref_kpc.dll`, `SDL3_kpc.dll` with its licence, `COPYING.GPL3` (the GPL, version 3, under which the
+engine is distributed), `WAMR-LICENSE.txt` (the licence of the WebAssembly runtime in the engine) and `main\retail.cfg`.
+It replaces none of the
 original game's files.
 
 For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`, with
@@ -203,13 +204,13 @@ The installer finds the Kingpin folder with its own custom actions (`installer\k
 
 The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
 be extracted into the Kingpin folder: the engine and its `.pdb`, the renderer and its `.pdb` built from `ref_gl/` at the
-same commit, the SDL3 DLL with `SDL3-LICENSE.txt`, `WAMR-LICENSE.txt`, `main\retail.cfg`, this README, `LICENSE`,
-`CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names
-the place of the complete corresponding source. Both programs are built from a clean working tree at the release's
-commit.
+same commit, the SDL3 DLL with `SDL3-LICENSE.txt`, `COPYING.GPL3`, `WAMR-LICENSE.txt`, `main\retail.cfg`, this README,
+`LICENSE`, `CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`,
+which names the place of the complete corresponding source. Both programs are built from a clean working tree at the
+release's commit.
 
 The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin_kpc64` and `ref_kpc64.so`, each with
-its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, `WAMR-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
+its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, `COPYING.GPL3`, `WAMR-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
 release and loads the window and sound systems only when they are used, so a dedicated server needs no X11 or sound
 libraries. `tools/linux/package.sh` builds it from the last commit into `dist/`, in a container (it needs Docker), and
 the same commit gives the same file. It runs on distributions with glibc 2.31 or later, which is most of them since
