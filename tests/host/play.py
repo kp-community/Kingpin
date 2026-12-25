@@ -57,8 +57,7 @@ KPNP_RULES = Path(__file__).with_name("kpnp.rules")
 # (twinstats.py); not one of the scene's settings: it moves no hash while the console shows no info lines (the host's
 # con_loglevel warn), and no KPNP scene shows them
 KPNP_PERF_WINDOW = "0.1"
-# a KPNP scene's own settings go into this file of the home folder, run with +exec: the engine takes at most 50
-# command-line arguments
+# a KPNP scene's own settings go into this file of the home folder, which the play runs with +exec
 KPNP_CFG = "kpnp_scene.cfg"
 KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
 CA_ACTIVE = 4  # the client state of a client in the game (client.h)

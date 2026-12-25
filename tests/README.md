@@ -636,8 +636,7 @@ The `kpnp_*` scenes play the engine's own client against its own server over KPN
 are registered only in a build with libkpnp. Each is played with two client slots, `deathmatch 1`, `sv_kpnp 1`,
 `net_origin_offset 0` (whole coordinates, so that protocol 32's origins are KPNP's), `net_compress 0` (so that the
 protocol 32 sign-on prints no note of compressed spawn data) and `cl_kpnp 1` (`play.py`'s
-`KPNP_SERVER`; these and `perf_window` are run from a file in the play's home folder, `kpnp_scene.cfg`, as the engine
-takes at most 50 command-line arguments), and fails unless its client-state log holds a `kpkt` line (a KPNP datagram) and no netchan datagram:
+`KPNP_SERVER`; these and `perf_window` are run from a file in the play's home folder, `kpnp_scene.cfg`), and fails unless its client-state log holds a `kpkt` line (a KPNP datagram) and no netchan datagram:
 the connection really was KPNP. Unless a scene says otherwise (`Scene.twin`), it is played once more with `cl_kpnp 0`,
 its protocol 32 twin, and the two logs are compared with `cldiff.py` and `host/kpnp.rules`, the intended differences
 (A is the twin, B the KPNP play): the netchan's datagrams, KPNP's `kpkt` lines, the frame delta, the baselines, and two
