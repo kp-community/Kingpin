@@ -42,6 +42,7 @@ from pathlib import Path
 
 import clscenes
 import play
+from kpnpdl import fields
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
 import modfile
@@ -73,23 +74,18 @@ class Play:
     as_control: bool
 
 
-def tokens(line: str) -> dict[str, str]:
-    """the key=value words of a log line"""
-    return dict(w.split("=", 1) for w in line.split() if "=" in w)
-
-
 def walk_of(clrec: Path) -> Walk:
     """the walk in a client-state log"""
     walk = Walk([], set(), set())
     for line in clrec.read_text(errors="replace").splitlines():
         if line.startswith("ps "):
-            found = tokens(line).get("origin")
+            found = fields(line).get("origin")
             if found:
                 walk.origins.append(found)
         elif line.startswith("tick "):
-            fields = tokens(line)
-            walk.predicted.add(fields.get("pred_org", ""))
-            if any(float(v) != 0 for v in fields.get("pred_err", "0").split(",")):
+            words = fields(line)
+            walk.predicted.add(words.get("pred_org", ""))
+            if any(float(v) != 0 for v in words.get("pred_err", "0").split(",")):
                 walk.misses.add(line.split()[1])
     return walk
 
@@ -99,7 +95,7 @@ def events(play_dir: Path) -> list[dict[str, str]]:
     log = play_dir / "home" / ".kingpin" / "last-run.log"
     if not log.is_file():
         return []
-    return [t for t in (tokens(x) for x in log.read_text(errors="replace").splitlines()) if t.get("ev") == EVENT]
+    return [t for t in (fields(x) for x in log.read_text(errors="replace").splitlines()) if t.get("ev") == EVENT]
 
 
 def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
