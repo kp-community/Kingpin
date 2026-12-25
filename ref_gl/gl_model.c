@@ -1033,19 +1033,172 @@ static void Mod_BuildSkyScratch (int skyverts)
 }
 
 /*
+==============================================================================
+
+Fine lightmaps (DECOUPLED_LM, gl_bspx.c): a face whose record fits takes its fine lightmap in place of its 16-unit one,
+in the same frame (texturemins, extents, samples) with its own axes (lmvecs, R_LightmapVecs)
+
+==============================================================================
+*/
+
+// why the map's fine lightmaps are not used, NULL when they are: the cvar, or a map overlay (made against 16-unit pages)
+static const char *Mod_NoFineLightmaps (void)
+{
+	if (!r_finelightmaps->value)
+		return "r_finelightmaps is 0";
+	if (OVL_Present (loadmodel))
+		return "the map has an overlay";
+	return NULL;
+}
+
+// the map's lump with a record for each face: 1 and *lump; 0 when it has none; -1 and why when it cannot be used
+static int Mod_FineLightmapLump (rbsp_t *map, const byte **lump, char *reason, int reasonsize)
+{
+	int		length, found = RBSP_BspxLump (map, DLM_NAME, lump, &length);
+
+	if (found < 0)
+		snprintf (reason, reasonsize, "%s", map->error);
+	else if (found && !DLM_Check (length, RBSP_Count (map, LUMP_FACES), reason, reasonsize))
+		found = -1;
+	return found;
+}
+
+/*
+=================
+Mod_FineLightmapBytes
+
+The memory of the fine lightmaps' axes, one pair of rows a face, when they are used and the map has a lump that can be;
+else 0 (the samples are in the lighting, which is already reserved)
+=================
+*/
+static long long Mod_FineLightmapBytes (rbsp_t *map, qboolean use)
+{
+	const byte	*lump;
+	char		reason[RBSP_ERRORLEN];
+
+	if (!use || Mod_FineLightmapLump (map, &lump, reason, (int)sizeof(reason)) <= 0)
+		return 0;
+	return HUNK_BYTES ((long long)RBSP_Count (map, LUMP_FACES) * sizeof(float [2][4]));
+}
+
+// whether a face's record fits the face: in the lighting, on a lightmap page, its block's byte counts within an int, and
+// every vertex of the face on it (walked as CalcSurfaceExtents walks them)
+static qboolean Mod_FineLightmapFits (const msurface_t *surf, const dlmface_t *rec, char *reason, int reasonsize)
+{
+	mvertex_t	*v;
+	int			nummaps, i, e;
+
+	for (nummaps = 0; nummaps < MAXLIGHTMAPS && surf->styles[nummaps] != 255; nummaps++)
+		;
+	if (!DLM_RecordFits (rec, nummaps, loadmodel->lightsize, reason, reasonsize))
+		return false;
+	if (!GL_LightmapFits (rec->width, rec->height) || !BSP_CountFits (rec->width, rec->height) || !BSP_CountFits (rec->width * rec->height, 16))
+	{
+		snprintf (reason, reasonsize, "%d by %d luxels, more than a lightmap page holds", rec->width, rec->height);
+		return false;
+	}
+	for (i = 0; i < surf->numedges; i++)
+	{
+		e = loadmodel->surfedges[surf->firstedge + i];
+		v = &loadmodel->vertexes[e >= 0 ? loadmodel->edges[e].v[0] : loadmodel->edges[-e].v[1]];
+		if (!DLM_PointFits (rec, v->position))
+		{
+			snprintf (reason, reasonsize, "a vertex off its lightmap");
+			return false;
+		}
+	}
+	return true;
+}
+
+// a face's frame set to its fine lightmap's, its axes (16 x the record's rows, so a luxel is 16 units on them) in axes
+static void Mod_FineLightmapSet (msurface_t *surf, const dlmface_t *rec, float (*axes)[4])
+{
+	int		j, k;
+
+	for (j = 0; j < 2; j++)
+	{
+		for (k = 0; k < 4; k++)
+			axes[j][k] = 16 * rec->rows[j][k];
+		surf->texturemins[j] = 0;
+	}
+	surf->extents[0] = 16 * (rec->width - 1);
+	surf->extents[1] = 16 * (rec->height - 1);
+	surf->samples = loadmodel->lightdata + rec->offset;
+	surf->lmvecs = axes;
+}
+
+// each face with a 16-unit lightmap and a record takes its fine lightmap where the record fits; counted into *m, with
+// the first face kept at 16 units and why
+static void Mod_FineLightmapFaces (const byte *lump, r_logmap_t *m)
+{
+	float		(*axes)[2][4] = Mod_Alloc (loadmodel->numsurfaces * (int)sizeof(*axes));
+	msurface_t	*surf;
+	dlmface_t	rec;
+	char		reason[BSPX_REASONLEN];
+	int			faceNum;
+
+	for (faceNum = 0, surf = loadmodel->surfaces; faceNum < loadmodel->numsurfaces; faceNum++, surf++)
+	{
+		if ((surf->texinfo->flags & SURF_NOLIGHTMAP) || !surf->samples)
+			continue;
+		DLM_Face (lump, faceNum, &rec);
+		if (rec.offset == DLM_NONE)
+			continue;
+		if (Mod_FineLightmapFits (surf, &rec, reason, (int)sizeof(reason)))
+		{
+			Mod_FineLightmapSet (surf, &rec, axes[faceNum]);
+			m->finelm_faces++;
+		}
+		else if (!m->finelm_kept16++)
+			snprintf (m->finelm_reason, sizeof(m->finelm_reason), "face %d: %s", faceNum, reason);
+	}
+}
+
+/*
+=================
+Mod_FineLightmaps
+
+The faces given their fine lightmaps (Mod_LoadFaces, after Mod_BuildFaces; Mod_FineLightmapBytes reserved their axes),
+or, with off (why they are not used), only that said. What became of them goes to the developer log and the map's wide
+event; a map without the lump says nothing.
+=================
+*/
+static void Mod_FineLightmaps (rbsp_t *map, const char *off)
+{
+	r_logmap_t	*m = &r_logstats.map;		// gl_logstats.c
+	const byte	*lump;
+	char		reason[RBSP_ERRORLEN];
+	int			found = Mod_FineLightmapLump (map, &lump, reason, (int)sizeof(reason));
+
+	if (!found)
+		return;
+	if (off || found < 0)
+	{
+		R_Printf (PRINT_DEVELOPER, "map fine lightmaps: %s: %s\n", off ? "not used" : "ignored", off ? off : reason);
+		snprintf (m->finelm_reason, sizeof(m->finelm_reason), "%s", off ? off : reason);
+		return;
+	}
+	Mod_FineLightmapFaces (lump, m);
+	R_Printf (PRINT_DEVELOPER, "map fine lightmaps: %d faces, %d kept at 16 units%s%s%s\n", m->finelm_faces, m->finelm_kept16,
+		m->finelm_kept16 ? " (" : "", m->finelm_reason, m->finelm_kept16 ? ")" : "");
+}
+
+/*
 =================
 Mod_LoadFaces
 
-The surfaces (Mod_BuildFaces), then, in the faces' order, the lightmaps and the polygons of those that are not warped,
-the map overlay's triangles as surfaces too, and the sky's clip scratch for sky polygons of skyverts vertexes
+The surfaces (Mod_BuildFaces) and their fine lightmaps (nofine: why they are not used), then, in the faces' order, the
+lightmaps and the polygons of those that are not warped, the map overlay's triangles as surfaces too, and the sky's clip
+scratch for sky polygons of skyverts vertexes
 =================
 */
-static void Mod_LoadFaces (rbsp_t *map, int skyverts)
+static void Mod_LoadFaces (rbsp_t *map, int skyverts, const char *nofine)
 {
 	msurface_t	*surf;
 	int			faceNum, widest = 0, tallest = 0;
 
 	Mod_BuildFaces (map);
+	Mod_FineLightmaps (map, nofine);
 	GL_WarpFree ();
 
 	// the lightmap pages are sized for the largest lightmap (a translucent face found unlit later is counted too)
@@ -1575,6 +1728,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 {
 	rbsp_t			map;
 	modlightgrid_t	grid;
+	const char		*nofine;
 	long long		bytes;
 	int				depth, skyverts;
 
@@ -1587,9 +1741,10 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 
 	// the map overlay (maps/NAME.overlay.glb), checked against this file
 	OVL_Begin (mod, (const byte *)buffer, modfilelen, &map.info);
+	nofine = Mod_NoFineLightmaps ();
 
 	depth = Mod_TreeDepth (&map);
-	bytes = Mod_MapBytes (&map, depth, &skyverts) + Mod_LightGridBytes (&map, &grid);
+	bytes = Mod_MapBytes (&map, depth, &skyverts) + Mod_LightGridBytes (&map, &grid) + Mod_FineLightmapBytes (&map, !nofine);
 	loadmodel->extradata = bytes <= INT_MAX ? Hunk_TryBegin ((int)bytes) : NULL;
 	if (!loadmodel->extradata || !Mod_InlineRoom (RBSP_Count (&map, LUMP_MODELS)))
 		Mod_NoMemory ();
@@ -1602,7 +1757,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_BuildPlanes (&map);
 	Mod_BuildTexinfo (&map);
 	Mod_TexinfoImages (&map);
-	Mod_LoadFaces (&map, skyverts);
+	Mod_LoadFaces (&map, skyverts, nofine);
 	Mod_BuildMarksurfaces (&map);
 	Mod_BuildVisibility (&map);
 	Mod_BuildLeafs (&map);

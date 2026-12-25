@@ -54,9 +54,20 @@ static int AppendLightGrid (char *buf, int size, int n, const r_logmap_t *m)
 	return n;
 }
 
+// the map's fine lightmaps: the faces that have one and those kept at 16 units, and why; nothing for a map without them
+static int AppendFineLightmaps (char *buf, int size, int n, const r_logmap_t *m)
+{
+	if (!m->finelm_faces && !m->finelm_kept16 && !m->finelm_reason[0])
+		return n;
+	n = Append (buf, size, n, " finelm_faces=%d finelm_kept16=%d", m->finelm_faces, m->finelm_kept16);
+	if (m->finelm_reason[0])
+		n = Append (buf, size, n, " finelm_reason=%s", KPLOG_RQ (m->finelm_reason));
+	return n;
+}
+
 /*
  * what 0: the video/GL state (mode, GL strings, what the GPU path and PBR can use)
- * what 1: the last map load (world buffer, lighting path, light grid, overlay, model buffers)
+ * what 1: the last map load (world buffer, lighting path, light grid, fine lightmaps, overlay, model buffers)
  * what 2: the frame just drawn (the number of live sprites)
  * Writes logfmt fields (no leading space) into buf; returns their length.
  */
@@ -87,6 +98,7 @@ int R_LogFields (int what, char *buf, int size)
 		else if (m->lightmap_pages)
 			n = Append (buf, size, n, " lighting=shader lightmap_pages=%d", m->lightmap_pages);
 		n = AppendLightGrid (buf, size, n, m);
+		n = AppendFineLightmaps (buf, size, n, m);
 		if (m->overlay_file[0])
 			n = Append (buf, size, n, " overlay=%s overlay_pieces=%d overlay_surfs=%d overlay_hidden_faces=%d overlay_pages=%d overlay_used=%d",
 				KPLOG_RQ (m->overlay_file), m->overlay_pieces, m->overlay_surfs, m->overlay_hidden, m->overlay_pages, m->overlay_used);

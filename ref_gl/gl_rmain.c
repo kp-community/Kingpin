@@ -1517,6 +1517,7 @@ void R_RenderFrame (refdef_t *refdef)
 
 
 cvar_t	*r_worldshader;		// 1: the world lighting shader (gl_rworld.c)
+cvar_t	*r_finelightmaps;	// 1: a map's fine lightmaps (DECOUPLED_LM, gl_model.c)
 
 // every cvar R_Register creates, in the order they are created
 static const struct
@@ -1618,6 +1619,7 @@ static const struct
 	{ &r_gltf,						"r_gltf",					"1",		0 },				// replacement .glb models, when a model is loaded
 	{ &r_dewobble,					"r_dewobble",				"1",		CVAR_ARCHIVE },	// MD2 / MDX positions smoothed in time, when a model is loaded (gl_rmhd.c)
 	{ &r_md3,						"r_md3",					"1",		0 },				// replacement .md3 models, when a model is loaded
+	{ &r_finelightmaps,				"r_finelightmaps",			"1",		0 },				// a map's fine lightmaps (DECOUPLED_LM); 0: its 16-unit lightmaps, when a map is loaded
 	{ &r_pbr,						"r_pbr",					"1",		CVAR_ARCHIVE },
 	{ &r_worldshader,				"r_worldshader",			"0",		CVAR_ARCHIVE },	// 1: world lighting per pixel in a shader	// PBR materials, when a model is loaded
 	{ &r_debug_lighting,			"r_debug_lighting",			"0",		0 },
