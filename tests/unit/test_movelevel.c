@@ -478,6 +478,22 @@ static void test_select_module (void)
 	Reset ();
 }
 
+// a module selected for the level, then a new connection: Movelevel_ClientLocal lets it go
+static void test_local_lets_go (void)
+{
+	testmodule_t	m = Module_Copy ();
+	char			path[MAX_QPATH], why[128];
+
+	Reset ();
+	Movecode_StorePath (m.hash, path, sizeof(path));
+	FakeFS_Add (path, m.data, m.length, true);
+	TEST_ASSERT (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true, why, sizeof(why)));
+	Movelevel_ClientLocal (false);
+	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (fake_zone_blocks == 0);
+	Reset ();
+}
+
 TEST_LIST = {
 	{ "server_no_module", test_server_no_module },
 	{ "server_refused", test_server_refused },
@@ -487,5 +503,6 @@ TEST_LIST = {
 	{ "select_refused", test_select_refused },
 	{ "select_pmove", test_select_pmove },
 	{ "select_module", test_select_module },
+	{ "local_lets_go", test_local_lets_go },
 	{ NULL, NULL }
 };
