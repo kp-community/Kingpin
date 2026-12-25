@@ -24,7 +24,8 @@ See the GNU General Public License for more details.
  *  - A prediction_t holds values only, no pointers. Only cl_predcore.c writes it (and the first valid frame's placement in
  *    cl_ents.c, which puts the view where the server put the player).
  *  - The core touches no global: it moves the player with the step function predin_t names (PM_Step, or a movement
- *    module's), which takes the server's rounding and gives the vehicle angles as values.
+ *    module's), or on a wide level with PM_StepWide, each of which takes the server's rounding and gives the vehicle
+ *    angles as values.
  *
  * q_shared.h (or qcommon.h) comes first: this header needs its types.
  */
@@ -60,7 +61,7 @@ typedef struct
 	float			move_frac;		// the part of this frame's time the commands do not cover, in milliseconds
 	qboolean		async;			// several frames are drawn per command
 
-	// the movement: one step of it, as the server runs it; NULL: do not predict
+	// the movement: one step of it, as the server runs it (with wide, PM_StepWide runs in its place); NULL: do not predict
 	pmstepfn_t		move;
 
 	// the world, as pmove_t takes it

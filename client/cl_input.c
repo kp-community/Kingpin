@@ -435,7 +435,7 @@ void CL_ClampPitch (void)
 	if (cl.frame.playerstate.pmove.pm_type == PM_BIKE)
 	{
 		for (i=0 ; i<3 ; i++)
-			vel[i] = cl.frame.playerstate.pmove.velocity[i] * 0.125;
+			vel[i] = cl.frame.pmw.velocity[i] * 0.125;
 		f = VectorLength (vel);
 		if (f < 50.0)
 		{

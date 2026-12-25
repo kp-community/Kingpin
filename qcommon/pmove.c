@@ -1755,6 +1755,21 @@ void PM_Step (pmove_t *pmove, pmstep_t *step)
 
 /*
 ================
+PM_StepWide
+
+PM_Step on the position and velocity in *w, held in 32 bits (PM_MoveState, not narrow)
+================
+*/
+void PM_StepWide (pmove_t *pmove, pmwide_t *w, pmstep_t *step)
+{
+	pm_snap_nearest = step->snap_nearest;
+	PM_MoveState (pmove, w, false);
+	pm_snap_nearest = false;
+	VectorCopy (pm_vehicle_vec, step->vehicle_vec);
+}
+
+/*
+================
 PM_WidenState
 
 A 16-bit position and velocity as 32-bit ones

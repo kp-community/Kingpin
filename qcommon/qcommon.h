@@ -847,6 +847,7 @@ typedef struct
 typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step);	// one movement step: PM_Step, or a movement module's
 
 void PM_Step (pmove_t *pm, pmstep_t *step);	// Pmove with snap_nearest set from step and pm_vehicle_vec copied to it
+void PM_StepWide (pmove_t *pm, pmwide_t *w, pmstep_t *step);	// PM_Step's wide twin: PM_MoveState on *w, not narrow
 
 /*
 ==============================================================

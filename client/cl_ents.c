@@ -952,32 +952,33 @@ void CL_FireEntityEvents (frame_t *frame)
 CL_OldPlayerState
 
 The player state the view is interpolated from: the previous frame's, or the current one when the previous frame was
-dropped or the player was teleported. *teleported (if not NULL) tells the teleport (or camera switch) apart
+dropped or the player was teleported. *teleported (if not NULL) tells the teleport (or camera switch) apart; *oldw (if not
+NULL) gets the same frame's position and velocity
 ===============
 */
-static player_state_t *CL_OldPlayerState (qboolean *teleported)
+static player_state_t *CL_OldPlayerState (qboolean *teleported, const pmwide_t **oldw)
 {
-	player_state_t	*ps, *ops;
+	const pmwide_t	*w = &cl.frame.pmw;
 	frame_t		*oldframe;
 	qboolean	jumped;
 
-	ps = &cl.frame.playerstate;
 	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
 	if (oldframe->serverframe != cl.frame.serverframe-1 || !oldframe->valid)
 		oldframe = &cl.frame;		// previous frame was dropped or invalid
-	ops = &oldframe->playerstate;
 
-	// see if the player entity was teleported this frame
-	jumped = fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
-		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
-		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
-		|| ps->stats[STAT_SWITCH_CAMERA];
+	// see if the player entity was teleported this frame (in double, which holds the difference of any two positions)
+	jumped = fabs ((double)oldframe->pmw.origin[0] - w->origin[0]) > 256*8
+		|| fabs ((double)oldframe->pmw.origin[1] - w->origin[1]) > 256*8
+		|| fabs ((double)oldframe->pmw.origin[2] - w->origin[2]) > 256*8
+		|| cl.frame.playerstate.stats[STAT_SWITCH_CAMERA];
 	if (jumped)
-		ops = ps;		// don't interpolate
+		oldframe = &cl.frame;		// don't interpolate
 	if (teleported)
 		*teleported = jumped;
+	if (oldw)
+		*oldw = &oldframe->pmw;
 
-	return ops;
+	return &oldframe->playerstate;
 }
 
 /*
@@ -994,7 +995,7 @@ static void CL_GunFrameObserve (void)
 	const player_state_t	*ops;
 	qboolean				teleported;
 
-	ops = CL_OldPlayerState (&teleported);
+	ops = CL_OldPlayerState (&teleported, NULL);
 	if (teleported || ps->gunframe == 0 || (ps->rdflags & RDF_NOLERP))
 	{
 		CL_FrameReset (&cl.gunblend);
@@ -1098,6 +1099,7 @@ void CL_ParseFrame (void)
 		Com_Error (ERR_DROP, "CL_ParseFrame: not playerinfo");
 	SHOWNET(svc_strings[cmd]);
 	CL_ParsePlayerstate (old, &cl.frame);
+	PM_WidenState (&cl.frame.playerstate.pmove, &cl.frame.pmw);	// what every reader of the position and velocity takes
 
 	// read packet entities
 	cmd = MSG_ReadByte (&net_message);
@@ -1180,9 +1182,9 @@ void CL_FrameArrived (void)
 		{
 			cls.state = ca_active;
 			cl.force_refdef = true;
-			cl.pred.origin[0] = cl.frame.playerstate.pmove.origin[0]*0.125;
-			cl.pred.origin[1] = cl.frame.playerstate.pmove.origin[1]*0.125;
-			cl.pred.origin[2] = cl.frame.playerstate.pmove.origin[2]*0.125;
+			cl.pred.origin[0] = cl.frame.pmw.origin[0]*0.125;
+			cl.pred.origin[1] = cl.frame.pmw.origin[1]*0.125;
+			cl.pred.origin[2] = cl.frame.pmw.origin[2]*0.125;
 			VectorCopy (cl.frame.playerstate.viewangles, cl.pred.angles);
 			if (cls.disable_servercount != cl.servercount
 				&& cl.refresh_prepped)
@@ -2146,7 +2148,7 @@ void CL_AddPacketEntities (frame_t *frame)
 
 				if (cl.attractloop)
 				{
-					player_state_t	*ops = CL_OldPlayerState (NULL);
+					player_state_t	*ops = CL_OldPlayerState (NULL, NULL);
 
 					for (i=0 ; i<3 ; i++)
 						demo_angles[i] = LerpAngle (ops->viewangles[i], cl.frame.playerstate.viewangles[i], cl_lerp_move);
@@ -2160,9 +2162,9 @@ void CL_AddPacketEntities (frame_t *frame)
 					amp = 3.5;
 				else if (pm_type == PM_BIKE)
 				{
-					vel[0] = cl.frame.playerstate.pmove.velocity[0] * 0.125;
-					vel[1] = cl.frame.playerstate.pmove.velocity[1] * 0.125;
-					vel[2] = cl.frame.playerstate.pmove.velocity[2] * 0.125;
+					vel[0] = cl.frame.pmw.velocity[0] * 0.125;
+					vel[1] = cl.frame.pmw.velocity[1] * 0.125;
+					vel[2] = cl.frame.pmw.velocity[2] * 0.125;
 					r = VectorLength (vel) * (1.0/600.0);
 					if (r > 1.0)
 						r = 1.0f;
@@ -2803,13 +2805,14 @@ void CL_CalcViewValues (void)
 	int			i;
 	float		lerp, backlerp;
 	player_state_t	*ps, *ops;
+	const pmwide_t	*oldw;
 	qboolean	teleported;
 	int			dt;
 	vec3_t		fwd, up, angs, dir, diff, tmp, endpt, target;
 	trace_t		trace;
 
 	ps = &cl.frame.playerstate;
-	ops = CL_OldPlayerState (&teleported);
+	ops = CL_OldPlayerState (&teleported, &oldw);
 
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
@@ -2834,9 +2837,8 @@ void CL_CalcViewValues (void)
 	else
 	{	// just use interpolated values
 		for (i=0 ; i<3 ; i++)
-			cl.refdef.vieworg[i] = ops->pmove.origin[i]*0.125 + ops->viewoffset[i] 
-				+ lerp * (ps->pmove.origin[i]*0.125 + ps->viewoffset[i] 
-				- (ops->pmove.origin[i]*0.125 + ops->viewoffset[i]) );
+			cl.refdef.vieworg[i] = oldw->origin[i]*0.125 + ops->viewoffset[i]
+				+ lerp * (cl.frame.pmw.origin[i]*0.125 + ps->viewoffset[i] - (oldw->origin[i]*0.125 + ops->viewoffset[i]));
 	}
 
 	// if not running a demo or on a locked frame, add the local angle movement
