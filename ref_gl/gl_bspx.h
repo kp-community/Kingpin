@@ -97,4 +97,34 @@ qboolean	LGrid_Build (const byte *lump, int length, const lgridfacts_t *facts, v
 // the rest are scaled to sum to 1. False when none is left or their weights sum below 1e-6 (then *out is not set).
 qboolean	LGrid_Sample (const lightgrid_t *grid, const vec3_t p, lgridlight_t *out);
 
+// ---- DECOUPLED_LM: a second, finer lightmap for each face ----
+// One record of DLM_RECORD_SIZE bytes for each face, in face order: uint16 width, uint16 height (luxels), int32 offset
+// into the lighting lump (DLM_NONE: no fine lightmap), float rows[2][4]. A world point p is at lightmap position
+// (rows[0] . (p, 1), rows[1] . (p, 1)), and luxel (i, j) is lit at (i, j). At offset, for each of the face's light
+// styles in the order of its 16-unit lightmap, width * height RGB luxels, row by row.
+#define DLM_NAME				"DECOUPLED_LM"
+#define DLM_RECORD_SIZE			40
+#define DLM_NONE				(-1)
+
+typedef struct
+{
+	int			width, height;
+	int			offset;
+	float		rows[2][4];
+} dlmface_t;
+
+// whether a lump of length bytes holds one record for each of numfaces faces
+qboolean	DLM_Check (int length, int numfaces, char *reason, int reasonsize);
+
+// record i of a lump DLM_Check passed (0 <= i < numfaces)
+void		DLM_Face (const byte *lump, int i, dlmface_t *out);
+
+// Whether a record whose offset is not DLM_NONE fits: width and height at least 1, the eight numbers finite, neither
+// row's direction zero, and nummaps lightmaps of width * height luxels inside the lighting's lightsize bytes from
+// offset (the products checked so they cannot overflow). Whether a lightmap page holds it is the caller's question.
+qboolean	DLM_RecordFits (const dlmface_t *rec, int nummaps, int lightsize, char *reason, int reasonsize);
+
+// whether the point p of the face lies on the record's lightmap: its position within [-1, width] x [-1, height]
+qboolean	DLM_PointFits (const dlmface_t *rec, const vec3_t p);
+
 #endif

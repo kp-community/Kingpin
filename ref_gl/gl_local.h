@@ -274,6 +274,7 @@ extern	cvar_t	*gl_shadowstyle;		// 0 = Kingpin 1.21 shadows (opaque), 1 = the co
 extern	cvar_t	*gl_dynamic;
 extern  cvar_t  *gl_monolightmap;
 extern  cvar_t  *r_worldshader;		// 1: world lighting per pixel (gl_rworld.c); a map overlay turns it on for its map
+extern  cvar_t  *r_finelightmaps;	// 1: a map's fine lightmaps (DECOUPLED_LM) where it has them, when the map is loaded
 extern	cvar_t	*gl_nobind;
 extern	cvar_t	*gl_round_down;
 extern	cvar_t	*gl_picmip;
@@ -388,6 +389,7 @@ qboolean RW_Plain (const msurface_t *surf);
 
 // gl_rovl.c: map overlays
 void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info);
+int OVL_Present (const model_t *mod);	// gl_rovl.c: the map being loaded has an overlay with surfaces
 msurface_t *OVL_SurfaceArray (model_t *mod, int count);
 void OVL_BuildSurfaces (model_t *mod, int count);
 void OVL_BuildPages (model_t *mod);
@@ -848,6 +850,8 @@ typedef struct
 	int		lightgrid;							// gl_model.c: the map's light grid used (1), ignored (-1), or none (0)
 	int		lightgrid_points;
 	char	lightgrid_reason[256];				// why it is ignored: as long as a map's refusal (RBSP_ERRORLEN, gl_bsp.h)
+	int		finelm_faces, finelm_kept16;		// gl_model.c: faces with a fine lightmap (DECOUPLED_LM), faces kept at 16 units
+	char	finelm_reason[256];					// why the lump is not used, or the first face kept and why: as long as lightgrid_reason
 	int		lightmap_pages, overlay_pages;		// gl_rworld.c: shader path pages of the map, of its overlay
 	char	overlay_file[64];					// gl_rovl.c: the map overlay, "" without one
 	int		overlay_pieces, overlay_surfs, overlay_hidden, overlay_used;

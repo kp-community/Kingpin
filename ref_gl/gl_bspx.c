@@ -439,3 +439,25 @@ qboolean LGrid_Sample (const lightgrid_t *grid, const vec3_t p, lgridlight_t *ou
 	*out = light;
 	return true;
 }
+
+qboolean DLM_Check (int length, int numfaces, char *reason, int reasonsize)
+{
+	snprintf (reason, reasonsize, "not built");
+	return false;
+}
+
+void DLM_Face (const byte *lump, int i, dlmface_t *out)
+{
+	memset (out, 0, sizeof(*out));
+}
+
+qboolean DLM_RecordFits (const dlmface_t *rec, int nummaps, int lightsize, char *reason, int reasonsize)
+{
+	snprintf (reason, reasonsize, "not built");
+	return false;
+}
+
+qboolean DLM_PointFits (const dlmface_t *rec, const vec3_t p)
+{
+	return false;
+}
