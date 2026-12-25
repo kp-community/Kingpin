@@ -291,13 +291,30 @@ def check_generator_qbsp() -> list[str]:
     return problems
 
 
+FINE_LUMP_MAPS = 2  # the fine-lightmap scene's maps with the lump: gen_finelm and gen_finelm_twin_b
+
+
+def check_fine_lightmaps(name: str, data: bytes) -> list[str]:
+    """a map of the fine-lightmap scene (gen/bspxlight.py fine_maps()) with a DECOUPLED_LM lump: the reference
+    (formats/bspx.py) gives every face whose record has a fine lightmap that fine lightmap"""
+    b = bsp.parse(data)
+    b.bspx = bsp.bspx_lumps(data)
+    lumps = dict(b.bspx or [])
+    records = bspx.fine_records(lumps[bspx.DLM_NAME], len(b.faces))
+    if records is None:
+        return [f"{name}: the reference ignores its fine lightmaps (the lump's length)"]
+    given = {i for i, rec in enumerate(records) if rec.offset != bspx.DLM_NONE}
+    taken = set(b.fine_frames())
+    return [] if taken == given else [f"{name}: the reference takes the fine lightmaps of faces {taken}, not {given}"]
+
+
 def check_bspx_maps() -> list[str]:
-    """the maps of the light-grid scenes (gen/bspxlight.py): the twin of each is the generator's QBSP form of it (so
-    widen() writes its BSPX directory again after the wider lumps), and the reference (formats/bspx.py) takes every
-    grid they hold"""
+    """the maps of the BSPX lighting scenes (gen/bspxlight.py): the twin of each is the generator's QBSP form of it (so
+    widen() writes its BSPX directory again after the wider lumps), the reference (formats/bspx.py) takes every grid
+    they hold, and every fine lightmap (check_fine_lightmaps)"""
     problems = []
     maps = generated_maps()
-    grids = 0
+    grids = fine = 0
     for name, want in bspxlight.maps(qbsp=True).items():
         data = maps[f"{name}.bsp"]
         got = bsp.twin(data)
@@ -309,9 +326,14 @@ def check_bspx_maps() -> list[str]:
             why = bspx.lightgrid(lumps[bspx.LGRID_NAME])[1]
             if why:
                 problems.append(f"{name}: the reference ignores its light grid: {why}")
+        if bspx.DLM_NAME in lumps:
+            fine += 1
+            problems += check_fine_lightmaps(name, data)
     if grids != len(bspxlight.grids()):
         problems.append(f"{grids} generated maps hold a light grid, not {len(bspxlight.grids())}")
-    print(f"{grids} generated light grids")
+    if fine != FINE_LUMP_MAPS:
+        problems.append(f"{fine} generated maps hold fine lightmaps, not {FINE_LUMP_MAPS}")
+    print(f"{grids} generated light grids, {fine} generated maps with fine lightmaps")
     return problems
 
 

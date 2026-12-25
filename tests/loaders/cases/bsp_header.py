@@ -477,9 +477,14 @@ def server_cases() -> Iterator[Case]:
     )
 
 
-def overlay_for(data: bytes, hide: tuple[int, ...] = (0,)) -> bytes:
-    """a map overlay (maps/NAME.overlay.glb) made for exactly these bytes of the map: one triangle that hides faces"""
+def overlay_for(data: bytes, hide: tuple[int, ...] = (0,), *, drawn: bool = False) -> bytes:
+    """a map overlay (maps/NAME.overlay.glb) made for exactly these bytes of the map: one triangle that hides faces.
+    The renderer refuses it once it has checked the map's lumps (the triangle has no material); drawn: the triangle
+    has a flat white material, so the renderer takes the overlay"""
     g = triangle(name="piece", extras={"kingpin": {"hide_faces": list(hide)}})
+    if drawn:
+        white = g.add("materials", {"pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0]}})
+        g.doc["meshes"][0]["primitives"][0]["material"] = white
     g.doc["asset"]["extras"] = {"kingpin": {"map_sha256": hashlib.sha256(data).hexdigest()}}
     return g.glb()
 

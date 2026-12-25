@@ -315,6 +315,35 @@ and at the blue row. The lump's checks, its layout and the lookup are tested on 
 loader cases are `BSP-BSPX-01` (`cases/bsp_render.py`, with the reference decoder `formats/bspx.py`, see "The loader
 tests").
 
+## BSPX fine lightmaps
+
+A map compiler can also write a second, finer lightmap for each face (the lump `DECOUPLED_LM`, `ref_gl/gl_bspx.h`: a
+record for each face with its size in luxels, the offset of its samples in the lighting and two rows that place it on
+the face). A face whose record fits draws its fine lightmap in place of its 16-unit one, through the same frame: the
+face's `texturemins`, `extents` and `samples` become the fine lightmap's, and its axes come from `R_LightmapVecs`
+(`ref_gl/gl_model.h`), so every reader of the frame (the polygon's lightmap coordinates, the world shader's axes,
+dynamic lights, light paint and the light point under a model) reads the fine lightmap. `r_finelightmaps 0`, or a map
+overlay, keeps every 16-unit lightmap. `gen/bspxlight.py` encodes the lump (`decoupled_lm()`) and makes the maps of the
+scene `world_finelightmaps` (`fine_maps()`, a box room whose wall in front of the view and floor have lightmaps of
+their own, the other faces flat grey): `gen_finelm`, the wall's fine lightmap a checkerboard of 4-unit luxels and the
+floor's red and blue halves of 8-unit luxels, on world axes as a compiler lays them out, over grey 16-unit lightmaps;
+`gen_finelm_none`, the same file without the lump; and the twins, `gen_finelm_twin_a` (16-unit lightmaps of a pattern,
+no lump) and `gen_finelm_twin_b` (grey 16-unit lightmaps and fine lightmaps of twin a's samples at 16 units a luxel on
+the texture's axes). Its 22 frames, each with a model on each half of the floor and each on the fixed-function path
+and on the world shader (`r_worldshader` 0 and 1): `gen_finelm` (the models take the colour under them: the light
+point reads the fine lightmap); `r_finelightmaps 0` and the map loaded again, all grey, which must give the frames of
+`gen_finelm_none` (`same=`, two pairs); `gen_finelm` with a dynamic light and with a light-paint stroke, which must lie
+on the fine luxels; and each twin plain, with the light and with the stroke, where twin b must give twin a's frames
+exactly (`same=`, six pairs): every reader of the frame gives the same numbers through `R_LightmapVecs` as through the
+texture's axes. The records' checks are tested on their own (`unit/test_bspx.c`); the loader cases are `BSP-BSPX-02`
+(`cases/bsp_render.py`, `fine_lightmap_cases()`, with the reference `formats/bspx.py` `fine_face()`): a good lump on
+two faces, a lump one byte short or long, each way a record does not fit (on each face, or on one for the large
+ones: past the lighting, a size of 0, wider than a page, a row that is not a number, a vertex a luxel and a bit off,
+an offset of -1, a sky face), the widest lightmap a page holds, a count of luxels past an int, a coarse lightmap of
+32-unit luxels smaller than the 16-unit one (a reader left on the 16-unit size reads past it), `r_finelightmaps 0`, a
+light grid beside it, and a map overlay on the QBSP twin. kploader's map report has no field of its own for them: a
+face that takes its fine lightmap reports the fine lightmap's offset, `texturemins` and `extents`.
+
 ## The headless test host
 
 `kphost` (in `host/`) is the engine's client and server in one program, with no window, no sound device and no network,
@@ -1450,7 +1479,7 @@ selftest checks that the twins of the minimal maps, its layouts, `extremes()` (a
 narrower field) and every generated map are lossless; that `widen()` gives the generator's QBSP file for each two-room
 map, so that each writer checks the other (the overlay maps are copies of a two-room map; the damaged ones, `gen_bad_*`,
 are bytes changed after packing, which the generator has no QBSP form of); that the twin of each light-grid map
-(`gen/bspxlight.py`) is the generator's QBSP form of it, and that the reference decoder takes each of their grids; that the records of the seven lumps, in both
+(`gen/bspxlight.py`) is the generator's QBSP form of it, and that the reference decoder takes each of their grids and gives each face of the fine-lightmap maps whose record has a fine lightmap that lightmap; that the records of the seven lumps, in both
 layouts, have the sizes and the field widths, signs and order of `WIDENED`; that `lossless()` reports every one-byte
 change of a twin; that `narrow()` refuses each field out of range; and that the twins of the valid map cases (maps a
 loader takes) up to 16 KiB are lossless (`selftest --cases DIR` reads them from the folder `loader.cases` wrote, as the
@@ -1540,12 +1569,12 @@ result bsp.hdr.valid verdict=ok numvertexes=4 numedges=5 ... samples=0 texturemi
 `kploader --cases DIR [--group G] [--only CASE] [--out FILE]`. The `map` loader loads the map the way the client does
 (`R_BeginRegistration`, `R_RegisterModel` of the world) and reports the counts of the lumps it reads, the sizes of the
 lighting and visibility, and a list for each kind of item: for each face its lighting offset (`-`: no samples),
-`texturemins`, `extents`, `styles` and plane; for each texinfo its number of frames, flags and world material; the
+`texturemins`, `extents` (a face that takes its fine lightmap, those of the fine lightmap), `styles` and plane; for each texinfo its number of frames, flags and world material; the
 pictures the texinfo asked for (`textures`); each plane's values; each leaf's cluster, area and faces; each node's
 plane and faces; each model's head node and faces; the marksurfaces and each cluster's visibility offsets; and the
 light grid it keeps (`lightgrid=`: `-` when the map has none or the renderer ignores it, else
 `NODES:LEAFS:POINTS:ROOT`, ROOT `o` for an occluded block, `l` for a leaf, `n` for a node). A case
-that sets renderer variables (`cvars`, `gl_test_specular`) has them set while its map loads (the manifest line
+that sets renderer variables (`cvars`, `gl_test_specular`, `r_finelightmaps`) has them set while its map loads (the manifest line
 carries `cvars=name:value,...`). An `ERR_FATAL` ends the program after writing the case's line, so the cases after
 it do not run: a case that expects one runs alone (`--only`).
 
@@ -1929,7 +1958,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/test_qinfo.c` | the info strings: reading, removing, setting (every refusal and the 511 and 512 limits in a 512-byte buffer) |
 | `unit/test_qrand.c`, `unit/test_qbytes.c` | the seeded random sequence, and the byte-swap set, `Q_fabs`, `Q_log2` and `Com_PageInMemory` |
 | `unit/test_bsplump.c` | the header and lump table of a map file (`qcommon/bsplump.c`, shared by the collision loader and the renderer's map loader): headers built byte by byte, the length, ident and version as read, every lump inside, past the end, negative, empty, shared or in the header, the 32-bit sums that wrap, whole records and part of one, the record sizes of both layouts, the guard on a count, the little-endian field readers, a BSPX lump by name (`BSP_FindBspx`: none, the first of several and of two of one name, a prefix of a name and a name longer than one, a name of all 24 bytes, a damaged directory, an entry outside the file), and `BSP_FitsOriginal` (each lump at its limit and one record over, lumps inside the file and whole records, the models, faces, lighting and area portals the network test takes); the test stops on any undefined behaviour the sanitizers find |
-| `unit/test_bspx.c` | the BSPX light grid (`ref_gl/gl_bspx.c`, linked on its own): grid lumps built byte by byte, each in a buffer of exactly its bytes; every bound of the check (the header, the spacing, origin and size, the node and leaf counts against the bytes left, a leaf's box near `INT_MAX`, its points, a point's count byte, every child and the root), the tree rule (the root a child, a node with two parents, an unreachable node, a chain of 20,000 nodes with no depth cap), the block the grid is laid out in, and the lookup against values worked out by hand (at a point, between points, occluded corners, outside the grid, a leaf that does not hold a corner, the order of a node's eight children, styles merged and style 255 left out, a point that is not a number); the test stops on any undefined behaviour the sanitizers find |
+| `unit/test_bspx.c` | the BSPX lighting lumps (`ref_gl/gl_bspx.c`, linked on its own). The light grid: grid lumps built byte by byte, each in a buffer of exactly its bytes; every bound of the check (the header, the spacing, origin and size, the node and leaf counts against the bytes left, a leaf's box near `INT_MAX`, its points, a point's count byte, every child and the root), the tree rule (the root a child, a node with two parents, an unreachable node, a chain of 20,000 nodes with no depth cap), the block the grid is laid out in, and the lookup against values worked out by hand (at a point, between points, occluded corners, outside the grid, a leaf that does not hold a corner, the order of a node's eight children, styles merged and style 255 left out, a point that is not a number). The fine lightmaps' records: the lump's length against the faces (a product that wraps in 32 bits), a record read field by field, and each check of a record (a size below 1, a number that is not finite, a row with no direction, samples past the lighting for each count of styles, a point on and just off the lightmap's edges, a point that is not a number); the test stops on any undefined behaviour the sanitizers find |
 | `unit/test_cmbsp.c` | the collision map's decode (`qcommon/cmbsp.c`, with `qcommon/bsplump.c`): map files built byte by byte, damaged ones included, decoded into arrays of exactly the most the decode may write: every fault in the order the lumps are read, each count and field at its limits, the byte order and sign of every field, the node tree, and what a refused decode leaves |
 | `unit/test_qshwin.c`, `unit/test_qshunix.c` | the platform layer both binaries compile (`win32/q_shwin.c`, `unix/q_shunix.c`), on its own platform: the clock (never decreases, counts milliseconds, `curtime`, the first call keeps 16 bits), folders, whether a file is there (on Linux), whether an open file is a file, not a folder (on Linux) or a device (on Windows), the case of a path (on Linux: the names on disk, a missing part, the first `keep` characters, a backslash), the home folder (on Linux: from `HOME`, none without it); on Windows also the renderer's hunk (`ref_gl/q_shwin.c`: a first block of size 0, rounding to 32, zeroed writable memory, the whole reservation and one byte over, `Hunk_End`, the address space given back, begin and free and begin again, and the sizes `Hunk_Alloc` refuses: negative, or too near `INT_MAX` to round, on Linux too). These programs link no fakes: the test supplies `Sys_Error` and `Com_Printf` |
 

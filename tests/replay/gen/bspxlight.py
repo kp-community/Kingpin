@@ -252,10 +252,9 @@ def lit_room(lights: Mapping[str, FaceLight], *, lump: bool = True, qbsp: bool =
     wall it leaves out is flat GREY): every face's 16-unit lightmap, then every fine lightmap after them in the lighting
     lump, and a DECOUPLED_LM lump of a record for each face (NO_FINE for a face without a fine lightmap); lump False:
     the same lighting, no BSPX directory. The player start in the room, one cluster; qbsp: the QBSP map layout"""
-    b = bsp.Bsp()
-    solid = b.leaf(bsp.CONTENTS_SOLID, -1, 0, (0, 0, 0), (0, 0, 0), faces=[])
-    b.leaf_brushes[solid] = [b.brush((0, 0, -16), (bsp.ROOM_SIZE, bsp.ROOM_SIZE, 0))]
+    b = bsp.room_map()
     dist = {"floor": 0, "ceil": bsp.ROOM_HEIGHT, "x0": 0, "x1": bsp.ROOM_SIZE, "y0": 0, "y1": bsp.ROOM_SIZE}
+    fa: dict[str, list[int]] = {}
     fine: list[tuple[list[Point], tuple[Axis, Axis], FineLight | None]] = []
     for name, (axis, front) in bsp.ROOM_WALLS.items():
         light = lights.get(name, FaceLight(flat(GREY)))
@@ -265,7 +264,7 @@ def lit_room(lights: Mapping[str, FaceLight], *, lump: bool = True, qbsp: bool =
         w, h, _ = luxel_frame(corners, tex_axes, 16)
         lightofs = len(b.lighting)
         b.lighting += luxels(w, h, light.coarse)
-        b.polygon(axis, dist[name], 0 if front else 1, corners, ti=ti, styles=bsp.LIT, lightofs=lightofs)
+        fa[name] = [b.polygon(axis, dist[name], 0 if front else 1, corners, ti=ti, styles=bsp.LIT, lightofs=lightofs)]
         fine.append((corners, tex_axes, light.fine))
     records: list[FineRecord] = []
     for corners, tex_axes, f in fine:
@@ -275,17 +274,7 @@ def lit_room(lights: Mapping[str, FaceLight], *, lump: bool = True, qbsp: bool =
         w, h, rows = luxel_frame(corners, f.axes or tex_axes, f.luxel)
         records.append((w, h, len(b.lighting), rows))
         b.lighting += luxels(w, h, f.colour)
-    faces = list(range(len(b.faces)))
-    box: tuple[Point, Point] = ((0, 0, 0), (bsp.ROOM_SIZE, bsp.ROOM_SIZE, bsp.ROOM_HEIGHT))
-    leaf = b.leaf(0, 0, 1, *box, faces=faces)
-    nodes = [b.node(axis, dist[name], *box, [face]) for face, (name, (axis, _)) in enumerate(bsp.ROOM_WALLS.items())]
-    for k, (_, front) in enumerate(bsp.ROOM_WALLS.values()):
-        inside = nodes[k + 1] if k + 1 < len(nodes) else -(leaf + 1)
-        b.nodes[nodes[k]].children = [inside, -(solid + 1)] if front else [-(solid + 1), inside]
-    b.models = [(*box, (0, 0, 0), nodes[0], 0, len(faces))]
-    world = '{\n"classname" "worldspawn"\n}\n' + bsp.START
-    bspx = [(DLM_NAME, decoupled_lm(records))] if lump else []
-    return b.pack(world, bsp.ONE_CLUSTER, [(0, 0), (0, 0)], [], qbsp=qbsp, bspx=bspx)
+    return bsp.one_room(b, fa, qbsp=qbsp, bspx=[(DLM_NAME, decoupled_lm(records))] if lump else [])
 
 
 # ---- the maps of the fine-lightmap scene (scenes/world/world_finelightmaps.py) ----

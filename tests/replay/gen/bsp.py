@@ -536,12 +536,34 @@ def _world(
     *,
     sky: bool = False,
     qbsp: bool = False,
+    bspx: Sequence[tuple[bytes, bytes]] = (),
 ) -> bytes:
     """the file of a map (_new_map) whose world is the tree from root over x 0..x1, with one cluster and the player
-    start in the first room; sky: the worldspawn names the gen sky"""
+    start in the first room; sky: the worldspawn names the gen sky; bspx: the lumps of its BSPX directory"""
     b.models = [((0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT), (0, 0, 0), root, 0, len(b.faces))]
     world = '{\n"classname" "worldspawn"\n' + ('"sky" "gen"\n' if sky else "") + "}\n"
-    return b.pack(world + START, ONE_CLUSTER, areas, portals, qbsp=qbsp)
+    return b.pack(world + START, ONE_CLUSTER, areas, portals, qbsp=qbsp, bspx=bspx)
+
+
+def room_map() -> Bsp:
+    """a map of one gen_rooms-sized room (_new_map), to add its walls' faces to and then make into a file (one_room)"""
+    return _new_map(ROOM_SIZE)
+
+
+def one_room(
+    b: Bsp,
+    fa: dict[str, list[int]],
+    *,
+    sky: bool = False,
+    qbsp: bool = False,
+    bspx: Sequence[tuple[bytes, bytes]] = (),
+) -> bytes:
+    """the file of a room_map() whose faces fa are its walls' by ROOM_WALLS name: one leaf holding them in cluster 0 and
+    area 1, and the walls' chain of nodes down to it; sky, qbsp and bspx as _world()"""
+    room = sorted(f for fs in fa.values() for f in fs)
+    leaf = b.leaf(0, 0, 1, (0, 0, 0), (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT), faces=room)
+    root = _box_chain(b, fa, 0, ROOM_SIZE, -(leaf + 1))
+    return _world(b, root, ROOM_SIZE, [(0, 0), (0, 0)], sky=sky, qbsp=qbsp, bspx=bspx)
 
 
 def deep_chain(depth: int, *, qbsp: bool = False) -> bytes:
@@ -615,7 +637,7 @@ def lightmap_room(columns: int, *, rows: int, qbsp: bool = False) -> bytes:
     """a gen_rooms-sized room of walls with no lighting whose floor is lit, its lightmap `columns` luxels wide and
     `rows` high (the floor's texture axes are scaled to give it): the one face of the map with a lightmap of that
     size, as the original game's renderer sees it. qbsp: the QBSP map layout"""
-    b = _new_map(ROOM_SIZE)
+    b = room_map()
     side = float(ROOM_SIZE)
     scale = (16 * (columns - 1) / side, 16 * (rows - 1) / side)
     corners: list[Point] = [(0.0, 0.0, 0.0), (side, 0.0, 0.0), (side, side, 0.0), (0.0, side, 0.0)]
@@ -626,17 +648,14 @@ def lightmap_room(columns: int, *, rows: int, qbsp: bool = False) -> bytes:
         "ceil": [b.face(2, ROOM_HEIGHT, 1, (0, ROOM_SIZE, 0, ROOM_SIZE), "gen/ceil", styles=NO_LIGHT)],
     }
     fa |= _box_faces(b, 0, ROOM_SIZE, ends=(True, True), styles=NO_LIGHT, floor_ceil=False)
-    room = sorted(f for fs in fa.values() for f in fs)
-    leaf = b.leaf(0, 0, 1, (0, 0, 0), (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT), faces=room)
-    root = _box_chain(b, fa, 0, ROOM_SIZE, -(leaf + 1))
-    return _world(b, root, ROOM_SIZE, [(0, 0), (0, 0)], qbsp=qbsp)
+    return one_room(b, fa, qbsp=qbsp)
 
 
 def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
     """a gen_rooms-sized room whose ceiling is one sky face and whose floor is one warped (SURF_WARP) face, each a
     regular polygon of `edges` edges inside the room's square; the four walls are lit as gen_rooms' are. qbsp: the QBSP
     map layout"""
-    b = _new_map(ROOM_SIZE)
+    b = room_map()
     r = ROOM_SIZE / 2
     turns = [2 * math.pi * i / edges for i in range(edges)]
     ring = [(r + r * math.cos(a), r + r * math.sin(a)) for a in turns]
@@ -647,7 +666,4 @@ def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
         "ceil": [b.polygon(2, ROOM_HEIGHT, 1, ceil, ti=b.tex("gen/sky", 2, SURF_SKY), styles=NO_LIGHT, lightofs=-1)],
     }
     fa |= _box_faces(b, 0, ROOM_SIZE, ends=(True, True), styles=LIT, floor_ceil=False)
-    room = sorted(f for fs in fa.values() for f in fs)
-    leaf = b.leaf(0, 0, 1, (0, 0, 0), (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT), faces=room)
-    root = _box_chain(b, fa, 0, ROOM_SIZE, -(leaf + 1))
-    return _world(b, root, ROOM_SIZE, [(0, 0), (0, 0)], sky=True, qbsp=qbsp)
+    return one_room(b, fa, sky=True, qbsp=qbsp)
