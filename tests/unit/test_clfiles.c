@@ -363,35 +363,6 @@ qboolean FS_DiskFileIs (const char *path, int length, const fs_hash_t *hash)
 	return id == hash->b[0] || (DiskSha (path, sha) && !memcmp (sha, hash->b, SHA256_BYTES));
 }
 
-// the loose file in the game folder alone, at most max bytes
-int FS_LoadGameFolderFile (const char *path, int max, void **buffer)
-{
-	char	name[MAX_OSPATH * 2];
-	FILE	*f;
-	int		length;
-
-	*buffer = NULL;
-	snprintf (name, sizeof(name), "%s/%s", game, path);
-	f = fopen (name, "rb");
-	if (!f)
-		return -1;
-	length = FS_filelength (f);
-	if (length <= max)
-		*buffer = malloc (length ? (size_t)length : 1);
-	if (*buffer && (int)fread (*buffer, 1, (size_t)length, f) != length)
-	{
-		free (*buffer);
-		*buffer = NULL;
-	}
-	fclose (f);
-	return *buffer ? length : -1;
-}
-
-void FS_FreeFile (void *buffer)
-{
-	free (buffer);
-}
-
 qboolean FS_DownloadAllowed (const char *name)
 {
 	static const char	*types[] = { ".bsp", ".tga", ".wav", ".mdx", ".md2", ".glb", ".md3", ".frames", ".eject", ".pak" };

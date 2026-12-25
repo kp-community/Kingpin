@@ -394,21 +394,20 @@ static cl_answer_t CLF_Fetch (const cl_fileentry_t *e, unsigned server, int *fro
 	return CLF_FETCH;
 }
 
-// the loose file in the game folder in play has the entry's length and SHA-256 (it is read whole: at most KPM_MAX_FILE)
+// the name on disk of a file of the game folder in play: false when it does not fit
+static qboolean CLF_GameFolderName (const char *path, char *name, int size)
+{
+	int		n = snprintf (name, (size_t)size, "%s/%s", FS_Gamedir (), path);
+
+	return n >= 0 && n < size;
+}
+
+// the loose file in the game folder in play has the entry's length and SHA-256
 static qboolean CLF_CodeHeld (const cl_fileentry_t *e)
 {
-	void		*file;
-	byte		hash[SHA256_BYTES];
-	sha256_t	c;
-	int			length = FS_LoadGameFolderFile (e->path, KPM_MAX_FILE, &file);
+	char	name[MAX_OSPATH * 2];
 
-	if (length < 0)
-		return false;
-	SHA256_Init (&c);
-	SHA256_Update (&c, file, (size_t)length);
-	SHA256_Final (&c, hash);
-	FS_FreeFile (file);
-	return length == e->length && !memcmp (hash, e->hash.b, sizeof(hash));
+	return CLF_GameFolderName (e->path, name, sizeof(name)) && FS_DiskFileIs (name, e->length, &e->hash);
 }
 
 // the game folder in play has a file of that name, whatever its length (one whose name does not fit counts)
@@ -416,9 +415,8 @@ static qboolean CLF_InGameFolder (const char *path)
 {
 	char	name[MAX_OSPATH * 2];
 	FILE	*f;
-	int		n = snprintf (name, sizeof(name), "%s/%s", FS_Gamedir (), path);
 
-	if (n < 0 || n >= (int)sizeof(name))
+	if (!CLF_GameFolderName (path, name, sizeof(name)))
 		return true;
 	f = FS_fopen (name, "rb");
 	if (f)
