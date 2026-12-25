@@ -3121,6 +3121,7 @@ def wide_probe() -> Scenario:
     s.expect_con("wideprobe pmove_slot ")
     s.expect_no_con("wideprobe", "FAIL")
     s.expect(1, "spawned", 4500)
+    s.expect_gaps(1)
     return s
 
 
