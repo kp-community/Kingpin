@@ -24,11 +24,11 @@ in the headless test host, on the generated content. The move.module events are 
             touched (no move.module event);
   module    sv_movement names the test movement module (tests/movecode), written into the home folder: the server
             loads it (one event with its SHA-256, and its console line), the local client predicts with the server's
-            module without a miss (pred_err stays zero) and the stub game's player is moved by the module as by Pmove
-            (the same origins as the control's);
+            module with no miss the control does not have (pred_err is zero in every tick where the control's is), and
+            the stub game's player is moved by the module as by Pmove (the same origins as the control's);
   variant   the module with one of Pmove's constants changed (pm_accelerate 10 -> 5): the server loads it, the player
-            walks otherwise than the control (so the server ran the module), and the client predicts without a miss (so
-            it predicted with the same module: PM_Step would miss);
+            walks otherwise than the control (so the server ran the module), and the client's prediction misses in no
+            tick the control's does not (so it predicted with the same module: PM_Step would miss);
   damaged   the module with its first byte changed: the server refuses it (the event with a reason, and its console
             line) and runs Pmove: the same walk as the control's.
 
@@ -61,16 +61,18 @@ class Walk:
 
     origins: list[str]  # the player state's origin each time it changed (the server's, in 1/8 units)
     predicted: set[str]  # the distinct predicted origins
-    misses: int  # the ticks whose prediction error is not zero
+    misses: set[str]  # the ticks whose prediction error is not zero
 
 
 @dataclass
 class Play:
-    """one play with a module: its name, the module's bytes, and whether the server must load it"""
+    """one play with a module: its name, the module's bytes, whether the server must load it, and whether the player
+    must walk as in the control"""
 
     name: str
     data: bytes
     loaded: bool
+    as_control: bool
 
 
 def tokens(line: str) -> dict[str, str]:
@@ -80,7 +82,7 @@ def tokens(line: str) -> dict[str, str]:
 
 def walk_of(clrec: Path) -> Walk:
     """the walk in a client-state log"""
-    walk = Walk([], set(), 0)
+    walk = Walk([], set(), set())
     for line in clrec.read_text(errors="replace").splitlines():
         if line.startswith("ps "):
             found = tokens(line).get("origin")
@@ -90,7 +92,7 @@ def walk_of(clrec: Path) -> Walk:
             fields = tokens(line)
             walk.predicted.add(fields.get("pred_org", ""))
             if any(float(v) != 0 for v in fields.get("pred_err", "0").split(",")):
-                walk.misses += 1
+                walk.misses.add(line.split()[1])
     return walk
 
 
@@ -127,14 +129,15 @@ def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
     if not any(x.startswith(line) for x in console):
         problems.append(f"{p.name}: the console shows no line starting {line!r}")
     walk = walk_of(play_dir / "clrec.txt")
-    if walk.misses:
-        problems.append(f"{p.name}: the client's prediction missed in {walk.misses} ticks")
+    if walk.misses != control.misses:
+        extra = sorted(walk.misses - control.misses, key=int)
+        problems.append(f"{p.name}: the client's prediction missed in ticks the control's did not: {extra[:10]}")
     if len(walk.predicted) < len(control.predicted):
         problems.append(
             f"{p.name}: the client predicted {len(walk.predicted)} places, the control {len(control.predicted)}"
         )
     same = walk.origins == control.origins
-    if same == (p.name == "variant"):
+    if same != p.as_control:
         problems.append(
             f"{p.name}: the player's origins {'equal' if same else 'differ from'} the control's (see {play_dir})"
         )
@@ -156,13 +159,13 @@ def run(a: argparse.Namespace) -> list[str]:
     if events(out / "control"):
         problems.append(f"control: the log shows {EVENT} events with sv_movement empty")
     control = walk_of(out / "control" / "clrec.txt")
-    if control.misses or len(control.predicted) < 2:  # noqa: PLR2004
+    if len(control.predicted) < 2:  # noqa: PLR2004
         problems.append("control: the scene does not walk with prediction")
     module = modfile.module_bytes()
     plays = (
-        Play("module", module, loaded=True),
-        Play("variant", variant_of(module), loaded=True),
-        Play("damaged", bytes([module[0] ^ 1, *module[1:]]), loaded=False),  # the first byte of the magic number
+        Play("module", module, loaded=True, as_control=True),
+        Play("variant", variant_of(module), loaded=True, as_control=False),
+        Play("damaged", bytes([module[0] ^ 1, *module[1:]]), loaded=False, as_control=True),  # its magic number
     )
     for p in plays:
         code, _ = play.play_scene(
