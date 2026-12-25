@@ -72,6 +72,8 @@ set_tests_properties(unit.movecode_module PROPERTIES LABELS unit SKIP_RETURN_COD
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
+# the BSPX lighting lumps' checks, layout and lookup (the light grid)
+kp_unit_test(bspx ../../ref_gl/gl_bspx.c)
 # a level's files: their names, the offer rule, the client's answers (with the path a movement module is stored under)
 # and the cache of file hashes
 kp_unit_test(dlnames ../../qcommon/dlnames.c)

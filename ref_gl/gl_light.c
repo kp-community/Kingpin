@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "gl_local.h"
 #include "gl_prof.h"
+#include "gl_bspx.h"
 
 int	r_dlightframecount;
 
@@ -577,7 +578,40 @@ int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 
 /*
 ===============
+R_GridLight
+
+The map's light grid at p (LGrid_Sample) for a model being drawn in a view of the world, with the light styles and
+gl_modulate as LightPointSurfaces applies them to a lightmap sample. False, and color not set, without a grid sample
+there; the light level R_SetLightLevel takes (no model being drawn) stays the floor's.
+===============
+*/
+static qboolean R_GridLight (const vec3_t p, vec3_t color)
+{
+	lgridlight_t		light;
+	const lightstyle_t	*style;
+	int					i, channel;
+
+	if (!r_worldmodel->lightgrid || !r_newrefdef.lightstyles || !currentmodel
+		|| (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
+		|| !LGrid_Sample (r_worldmodel->lightgrid, p, &light))
+		return false;
+	VectorClear (color);
+	for (i = 0; i < light.count; i++)
+	{
+		style = &r_newrefdef.lightstyles[light.style[i]];
+		for (channel = 0; channel < 3; channel++)
+			color[channel] += light.rgb[i][channel] * gl_modulate->value * style->rgb[channel] * (1.0f/255);
+	}
+	return true;
+}
+
+/*
+===============
 R_LightPoint
+
+The light at p for a model: the lightmap sample where a line straight down first meets a lit surface (which also sets
+lightspot and lightplane, the shadow's), or for a model being drawn the map's light grid where it has a sample there;
+then the dynamic lights
 ===============
 */
 // model property dlight response: R_DrawMeshModel sets these for a model whose value is not the default; 1 / 0 keep the 1999 formula
@@ -615,6 +649,7 @@ void R_LightPoint (vec3_t p, vec3_t color)
 	{
 		VectorCopy (pointcolor, color);
 	}
+	R_GridLight (p, color);
 
 	//
 	// add dynamic lights
@@ -643,8 +678,9 @@ void R_LightPoint (vec3_t p, vec3_t color)
 R_LightPointGround
 
 The world light colour under p: the lightmap sample (with its light styles) where a line straight down for depth units first
-meets a lit surface, without dynamic lights. White when the map has no lighting, the line hits nothing, or the
-view draws no world (a model on the HUD or in a menu, which has no light styles).
+meets a lit surface, without dynamic lights; for a model being drawn, the map's light grid where it has a sample at p
+replaces it. White when the map has no lighting, the line hits nothing, or the view draws no world (a model on the HUD
+or in a menu, which has no light styles).
 ===============
 */
 void R_LightPointGround (vec3_t p, float depth, vec3_t color)
@@ -667,6 +703,7 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 		color[0] = color[1] = color[2] = 1.0f;
 	else
 		VectorCopy (pointcolor, color);
+	R_GridLight (p, color);
 	VectorCopy (saved_spot, lightspot);		// the shadow's ground point belongs to R_LightPoint
 	lightplane = saved_plane;
 }

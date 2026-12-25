@@ -78,6 +78,11 @@ See the GNU General Public License for more details.
 //   X06 ReadBspx    a directory cut short            BSPX with no count, with 3 of its bytes: BSP_ERR_BSPX  bspx_cut_short
 //   X07 ReadBspx    where it starts                  after the lump that ends last, rounded up to 4; a lump
 //                                                    outside the file does not count; the header's end      bspx_start
+//   X08 FindBspx    a lump by name                   no directory: 0; found, first of several; a prefix of an
+//                                                    entry's name, and a name longer than it: 0; a name of all
+//                                                    24 bytes; two of one name: the first; a damaged
+//                                                    directory: BSP_ERR_BSPX; an entry outside the file:
+//                                                    found, not inside                                      bspx_find_*
 //   F01 FitsOriginal each lump at its limit          true; one past: false (models 255, faces 32768, lighting
 //                                                    4 * MAX_MAP_LIGHTING); pop: any size                   fits_limits
 //   F02 FitsOriginal other layouts                   an empty QBSP or unknown file: false; empty IBSP: true fits_layouts
@@ -1226,6 +1231,123 @@ static void test_bspx_start (void)
 	free (b);
 }
 
+// a name shorter than an entry's written into the directory entry i of d (bspx_dir's layout), zero bytes after it
+static void bspx_name (byte *d, int i, const char *name)
+{
+	memset (d + 8 + 32 * i, 0, 24);
+	memcpy (d + 8 + 32 * i, name, strlen (name) + 1);
+}
+
+static void test_bspx_find_none (void)
+{
+	byte		d[8 + 32];
+	bspinfo_t	info;
+	bspxlump_t	out;
+	byte		*b;
+	int			n = bspx_dir (d, 1, 1);
+
+	Fake_Reset ();
+	b = bspx_file (8, NULL, 0, &info);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 8, &info, "L0", &out) == 0);
+	free (b);
+	b = bspx_file (4, d, n, &info);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + n, &info, "L1", &out) == 0);
+	free (b);
+}
+
+static void test_bspx_find_first_of_several (void)
+{
+	byte		d[8 + 3 * 32];
+	bspinfo_t	info;
+	bspxlump_t	out;
+	byte		*b;
+	int			n = bspx_dir (d, 3, 3);
+
+	Fake_Reset ();
+	put_int (d, 8 + 32 + 28, 8);				// L1 is 8 bytes long
+	b = bspx_file (8, d, n, &info);
+	memset (&out, 0x5a, sizeof(out));
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 8 + n, &info, "L1", &out) == 1);
+	TEST_CHECK (!strcmp (out.name, "L1") && out.fileofs == 160 && out.filelen == 8 && out.inside);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 8 + n, &info, "L2", &out) == 1 && out.filelen == 4);
+	free (b);
+}
+
+static void test_bspx_find_names (void)
+{
+	static const char	whole[] = "NNNNNNNNNNNNNNNNNNNNNNNN";	// all 24 bytes of the entry
+	byte				d[8 + 3 * 32];
+	bspinfo_t			info;
+	bspxlump_t			out;
+	byte				*b;
+	int					n = bspx_dir (d, 3, 3);
+
+	Fake_Reset ();
+	TEST_CHECK (strlen (whole) == BSPX_NAMELEN);
+	bspx_name (d, 0, "LIGHTGRID_OCTREE");
+	bspx_name (d, 1, "LIGHT");
+	memset (d + 8 + 64, 'N', BSPX_NAMELEN);
+	b = bspx_file (4, d, n, &info);
+	// a prefix of an entry's name is not that entry; an entry's name is not a longer one
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + n, &info, "LIGHTGRID", &out) == 0);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + n, &info, "LIGHTS", &out) == 0);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + n, &info, "LIGHT", &out) == 1 && !strcmp (out.name, "LIGHT"));
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + n, &info, "LIGHTGRID_OCTREE", &out) == 1);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + n, &info, whole, &out) == 1 && !strcmp (out.name, whole));
+	free (b);
+}
+
+static void test_bspx_find_same_name (void)
+{
+	byte		d[8 + 2 * 32];
+	bspinfo_t	info;
+	bspxlump_t	out;
+	byte		*b;
+	int			n = bspx_dir (d, 2, 2);
+
+	Fake_Reset ();
+	bspx_name (d, 1, "L0");
+	put_int (d, 8 + 32 + 28, 8);				// the second L0 is 8 bytes long
+	b = bspx_file (8, d, n, &info);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 8 + n, &info, "L0", &out) == 1 && out.filelen == 4);
+	free (b);
+}
+
+static void test_bspx_find_damaged (void)
+{
+	byte		d[8 + 32];
+	bspinfo_t	info;
+	bspxlump_t	out;
+	byte		*b;
+
+	Fake_Reset ();
+	bspx_dir (d, 1, 1);
+	put_int (d, 4, 2);							// two entries, room for one
+	b = bspx_file (4, d, (int)sizeof(d), &info);
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 4 + (int)sizeof(d), &info, "L0", &out) == BSP_ERR_BSPX);
+	free (b);
+	b = bspx_file (4, d, 7, &info);				// BSPX and three bytes of the count
+	TEST_CHECK (BSP_FindBspx (b, HEADER_SIZE + 11, &info, "L0", &out) == BSP_ERR_BSPX);
+	free (b);
+}
+
+static void test_bspx_find_outside (void)
+{
+	byte		d[8 + 32];
+	bspinfo_t	info;
+	bspxlump_t	out;
+	byte		*b;
+	int			n = bspx_dir (d, 1, 1), length = HEADER_SIZE + 4 + 8 + 32;
+
+	Fake_Reset ();
+	put_int (d, 8 + 24, (unsigned int)length - 2);	// three bytes from two before the end
+	put_int (d, 8 + 28, 3);
+	b = bspx_file (4, d, n, &info);
+	TEST_CHECK (BSP_FindBspx (b, length, &info, "L0", &out) == 1);
+	TEST_CHECK (!out.inside && out.fileofs == length - 2 && out.filelen == 3);
+	free (b);
+}
+
 // ---- whether a map fits the original game ----
 
 static void test_fits_limits (void)
@@ -1634,6 +1756,12 @@ TEST_LIST = {
 	{ "bspx_count_past", test_bspx_count_past },
 	{ "bspx_cut_short", test_bspx_cut_short },
 	{ "bspx_start", test_bspx_start },
+	{ "bspx_find_none", test_bspx_find_none },
+	{ "bspx_find_first_of_several", test_bspx_find_first_of_several },
+	{ "bspx_find_names", test_bspx_find_names },
+	{ "bspx_find_same_name", test_bspx_find_same_name },
+	{ "bspx_find_damaged", test_bspx_find_damaged },
+	{ "bspx_find_outside", test_bspx_find_outside },
 	{ "fits_limits", test_fits_limits },
 	{ "fits_layouts", test_fits_layouts },
 	{ "fits_lumps_in_file", test_fits_lumps_in_file },

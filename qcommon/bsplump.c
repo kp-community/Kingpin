@@ -301,38 +301,69 @@ static int BspxStart (const bspinfo_t *info)
 	return end;
 }
 
+// The entry count of the directory, and in *at where its first entry starts: 0 when the file holds no directory,
+// BSP_ERR_BSPX when it starts one that does not lie in the file (no count, or more entries than the bytes after it
+// hold)
+static int BspxDirectory (const byte *p, int length, const bspinfo_t *info, int *at)
+{
+	int		pad, count;
+
+	*at = BspxStart (info);
+	pad = -*at & 3;
+	if (length - *at < pad + 4 || memcmp (p + *at + pad, "BSPX", 4))
+		return 0;
+	*at += pad + 4;
+	if (length - *at < 4)
+		return BSP_ERR_BSPX;
+	count = BSP_Int (p + *at);
+	*at += 4;
+	if (count < 0 || count > (length - *at) / BSPX_ENTRY)
+		return BSP_ERR_BSPX;
+	return count;
+}
+
+// the directory entry at p, in a file of length bytes
+static void BspxEntry (const byte *p, int length, bspxlump_t *out)
+{
+	memcpy (out->name, p, BSPX_NAMELEN);
+	out->name[BSPX_NAMELEN] = 0;
+	out->fileofs = BSP_Int (p + BSPX_NAMELEN);
+	out->filelen = BSP_Int (p + BSPX_NAMELEN + 4);
+	out->inside = Inside (out->fileofs, out->filelen, length);
+}
+
 int BSP_ReadBspx (const void *data, int length, const bspinfo_t *info, bspxlump_t *out, int max)
 {
 	const byte	*p = data;
-	int			at, pad, count, i;
+	int			at, count, i;
 
 	assert (info && max >= 0 && (out || !max));
-	at = BspxStart (info);
-	pad = -at & 3;
-	if (length - at < pad + 4 || memcmp (p + at + pad, "BSPX", 4))
-		return 0;
-	at += pad + 4;
-	if (length - at < 4)
-		return BSP_ERR_BSPX;
-	count = BSP_Int (p + at);
-	at += 4;
-	if (count < 0 || count > (length - at) / BSPX_ENTRY)
-		return BSP_ERR_BSPX;
-
+	count = BspxDirectory (p, length, info, &at);
 	for (i = 0; i < count && i < max; i++, at += BSPX_ENTRY)
-	{
-		memcpy (out[i].name, p + at, BSPX_NAMELEN);
-		out[i].name[BSPX_NAMELEN] = 0;
-		out[i].fileofs = BSP_Int (p + at + BSPX_NAMELEN);
-		out[i].filelen = BSP_Int (p + at + BSPX_NAMELEN + 4);
-		out[i].inside = Inside (out[i].fileofs, out[i].filelen, length);
-	}
+		BspxEntry (p + at, length, &out[i]);
 	return count;
 }
 
 int BSP_FindBspx (const void *data, int length, const bspinfo_t *info, const char *name, bspxlump_t *out)
 {
-	return 0;
+	const byte	*p = data;
+	byte		key[BSPX_NAMELEN] = {0};		// the name as an entry holds it: zero bytes after it
+	int			at, count, i;
+
+	assert (info && name && out);
+	for (i = 0; i < BSPX_NAMELEN && name[i]; i++)
+		key[i] = (byte)name[i];
+	assert (!name[i]);
+	count = BspxDirectory (p, length, info, &at);
+	for (i = 0; i < count; i++, at += BSPX_ENTRY)
+	{
+		if (!memcmp (p + at, key, BSPX_NAMELEN))
+		{
+			BspxEntry (p + at, length, out);
+			return 1;
+		}
+	}
+	return count < 0 ? count : 0;
 }
 
 qboolean BSP_FitsOriginal (const bspinfo_t *info)
