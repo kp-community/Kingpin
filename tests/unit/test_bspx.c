@@ -55,6 +55,8 @@ See the GNU General Public License for more details.
 //                                                  first: false; half a cell outside: the
 //                                                  inside corners only                          sample_outside
 //   S05 LGrid_Sample  a leaf that does not hold it the corners it does not hold left out        sample_wrong_leaf
+//   S08 LGrid_Sample  a node's children          each of the eight at its own grid point: child
+//                                                  4 x + 2 y + z                                sample_children
 //   S06 LGrid_Sample  styles                       two styles merged across corners; style
 //                                                  255 skipped                                  sample_styles
 //   S07 LGrid_Sample  p not a number or huge       NaN, infinity, 1e30: false                   sample_bad_point
@@ -871,6 +873,44 @@ static void test_sample_wrong_leaf (void)
 	free (lump);
 }
 
+static void test_sample_children (void)
+{
+	lghead_t	h = cube_head ();
+	const int	one3[3] = { 1, 1, 1 };
+	int			mins[3];
+	lightgrid_t	g;
+	wr_t		w = { 0 };
+	byte		*lump;
+	void		*mem;
+	int			length, k;
+
+	// a node at (1, 1, 1) over eight leaves of one point each, child k at x (k & 4), y (k & 2), z (k & 1) with red
+	// 10 (k + 1): a child order other than 4 x + 2 y + z reaches a leaf that does not hold the point
+	h.root = 0;
+	w_header (&w, &h);
+	w_u32 (&w, 1);
+	for (k = 0; k < 3; k++)
+		w_u32 (&w, 1);
+	for (k = 0; k < 8; k++)
+		w_u32 (&w, LGRID_LEAF | (unsigned)k);
+	w_u32 (&w, 8);
+	for (k = 0; k < 8; k++)
+	{
+		mins[0] = (k >> 2) & 1;
+		mins[1] = (k >> 1) & 1;
+		mins[2] = k & 1;
+		w_leaf (&w, mins, one3);
+		w_point (&w, 10 * (k + 1), 0, 0);
+	}
+	lump = w_done (&w, &length);
+	TEST_ASSERT (build (lump, length, &g, &mem));
+	for (k = 0; k < 8; k++)
+		TEST_CHECK_ (close_to (sample_red (&g, 8 * ((k >> 2) & 1), 8 * ((k >> 1) & 1), 8 * (k & 1)), 10 * (k + 1)),
+			"child %d", k);
+	free (mem);
+	free (lump);
+}
+
 static void test_sample_styles (void)
 {
 	lghead_t		h = cube_head ();
@@ -952,6 +992,7 @@ TEST_LIST = {
 	{ "sample_occluded", test_sample_occluded },
 	{ "sample_outside", test_sample_outside },
 	{ "sample_wrong_leaf", test_sample_wrong_leaf },
+	{ "sample_children", test_sample_children },
 	{ "sample_styles", test_sample_styles },
 	{ "sample_bad_point", test_sample_bad_point },
 	{ NULL, NULL }

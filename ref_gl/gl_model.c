@@ -1451,7 +1451,7 @@ typedef struct
 	int				length;
 	lgridfacts_t	facts;				// what LGrid_Check counted
 	long long		bytes;				// the block LGrid_Build lays the grid out in (LGrid_Bytes)
-	qboolean		present;			// the map has the lump
+	qboolean		present;			// the map has the lump, or a damaged BSPX directory that may hold it
 	qboolean		usable;				// it passed LGrid_Check
 	char			reason[RBSP_ERRORLEN];	// why it is not used
 } modlightgrid_t;
