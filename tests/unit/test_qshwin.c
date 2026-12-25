@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
 //                     the first call keeps 16 bits   the clock's low 16 bits, below 65536    ms_first_value
 //   Sys_Mkdir         a new folder; one that exists  no error either time                    mkdir_new_and_existing
 //   Sys_FileExists    a file; missing                true; false                             rename_never_replaces
+//   Sys_FileIsRegular a file; the device NUL, opened true; false                             file_is_regular
 //   Sys_Rename        to a free name                 renamed, from gone                      rename_never_replaces
 //                     to a file that exists          fails, both files as they were          rename_never_replaces
 //   Sys_CasePath      Windows matches case itself    true, the path as it was                case_path_unchanged
@@ -181,6 +182,31 @@ static void test_rename_never_replaces (void)
 	_rmdir (dir);
 }
 
+static void test_file_is_regular (void)
+{
+	char	path[300];
+	FILE	*f;
+
+	snprintf (path, sizeof(path), "%s/kp_unit_qshwin_reg_%d.tmp", getenv ("TEMP") ? getenv ("TEMP") : ".",
+		(int)GetCurrentProcessId ());
+	write_byte (path, 'r');
+	f = fopen (path, "rb");
+	TEST_CHECK (f != NULL);
+	if (f)
+	{
+		TEST_CHECK (Sys_FileIsRegular (f));
+		fclose (f);
+	}
+	remove (path);
+	f = fopen ("NUL", "rb");		// a device opens as a file does
+	TEST_CHECK (f != NULL);
+	if (f)
+	{
+		TEST_CHECK (!Sys_FileIsRegular (f));
+		fclose (f);
+	}
+}
+
 static void test_case_path_unchanged (void)
 {
 	char	path[] = "Maps/Some_Map.BSP";
@@ -305,6 +331,7 @@ TEST_LIST = {
 	{ "ms_first_value", test_ms_first_value },
 	{ "mkdir_new_and_existing", test_mkdir_new_and_existing },
 	{ "rename_never_replaces", test_rename_never_replaces },
+	{ "file_is_regular", test_file_is_regular },
 	{ "case_path_unchanged", test_case_path_unchanged },
 	{ "home_dir_empty", test_home_dir_empty },
 	{ "hunk_empty_first_block", test_hunk_empty_first_block },

@@ -1062,6 +1062,7 @@ void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception 
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
+qboolean	Sys_FileIsRegular (FILE *f);	// the open file is a file, not a folder or a device
 int		Sys_Rename (const char *from, const char *to);	// renames a file, as rename does, but fails when to exists (0: renamed)
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_RandomBytes (void *buffer, size_t size);	// fills buffer from the system's random source

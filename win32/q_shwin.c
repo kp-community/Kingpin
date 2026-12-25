@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <direct.h>
 #include <io.h>
 #include <share.h>
+#include <sys/stat.h>
 #include <conio.h>
 #include "../client/cl_sys.h"
 
@@ -90,6 +91,13 @@ const char *Sys_LogDir (void)
 qboolean Sys_FileExists (const char *path)
 {
 	return _access (path, 0) == 0;
+}
+
+qboolean Sys_FileIsRegular (FILE *f)
+{
+	struct _stat64	st;
+
+	return !_fstat64 (_fileno (f), &st) && (st.st_mode & _S_IFMT) == _S_IFREG;
 }
 
 // rename here never replaces a file

@@ -328,6 +328,11 @@ static qboolean FS_SearchEntry (const searchpath_t *search, char *filename, qboo
 		|| !FS_FileExists (hit->path))
 		return false;
 	*file = FS_fopen (hit->path, "rb");
+	if (*file && !Sys_FileIsRegular (*file))
+	{	// a folder or a device of that name (a folder opens on Linux) is not the file: the search goes on
+		fclose (*file);
+		*file = NULL;
+	}
 	if (!*file)
 		return false;
 	hit->kind = FS_HIT_FOLDER;
@@ -428,6 +433,11 @@ static qboolean FS_Search (char *filename, int flags, fshit_t *hit, FILE **file)
 			hit->linked = true;
 			snprintf (hit->path, sizeof(hit->path), "%s%s",link->to, filename+link->fromlength);
 			*file = FS_fopen (hit->path, "rb");
+			if (*file && !Sys_FileIsRegular (*file))
+			{	// a folder or a device: no file
+				fclose (*file);
+				*file = NULL;
+			}
 			if (!*file)
 				return false;
 			hit->kind = FS_HIT_LINK;

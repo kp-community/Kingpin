@@ -27,6 +27,7 @@ See the GNU General Public License for more details.
 //                     the first call keeps 16 bits   the clock's low 16 bits, below 65536    ms_first_value
 //   Sys_Mkdir         a new folder; one that exists  no error either time                    mkdir_new_and_existing
 //   Sys_FileExists    a file; a folder; missing      true; true; false                       file_exists
+//   Sys_FileIsRegular a file; a folder, opened       true; false                             file_is_regular
 //   Sys_Rename        to a free name                 renamed, from gone                      rename_never_replaces
 //                     to a file that exists          fails, both files as they were          rename_never_replaces
 //                     no renameat2 flag (EINVAL)     the same, by a second name              rename_without_noreplace
@@ -232,6 +233,31 @@ static void test_file_exists (void)
 	remove_tree ();
 }
 
+static void test_file_is_regular (void)
+{
+	char	path[PATH_MAX + 32];
+	FILE	*f;
+
+	make_tree ();
+	snprintf (path, sizeof(path), "%s/Maps/Some_Map.bsp", tmp);
+	f = fopen (path, "rb");
+	TEST_CHECK (f != NULL);
+	if (f)
+	{
+		TEST_CHECK (Sys_FileIsRegular (f));
+		fclose (f);
+	}
+	snprintf (path, sizeof(path), "%s/Maps", tmp);
+	f = fopen (path, "rb");		// a folder opens for reading here
+	TEST_CHECK (f != NULL);
+	if (f)
+	{
+		TEST_CHECK (!Sys_FileIsRegular (f));
+		fclose (f);
+	}
+	remove_tree ();
+}
+
 // path's first byte, or -1 when it cannot be read
 static int first_byte (const char *path)
 {
@@ -403,6 +429,7 @@ TEST_LIST = {
 	{ "ms_first_value", test_ms_first_value },
 	{ "mkdir_new_and_existing", test_mkdir_new_and_existing },
 	{ "file_exists", test_file_exists },
+	{ "file_is_regular", test_file_is_regular },
 	{ "rename_never_replaces", test_rename_never_replaces },
 	{ "rename_without_noreplace", test_rename_without_noreplace },
 	{ "rename_without_links", test_rename_without_links },
