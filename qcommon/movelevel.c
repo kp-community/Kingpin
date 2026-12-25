@@ -329,8 +329,10 @@ void Movelevel_ClientClear (void)
 	ml_client.local = false;
 }
 
-pmstepfn_t Movelevel_Client (void)
+pmstepfn_t Movelevel_Client (qboolean predict)
 {
+	if (!predict)
+		return NULL;
 	if (ml_client.local && ml_server.m.code)
 		return Movelevel_ClientStep;
 	return ml_client.move;

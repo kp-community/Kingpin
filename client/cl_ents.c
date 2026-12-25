@@ -2746,7 +2746,7 @@ void CL_CalcViewValues (void)
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
 	// calculate the origin
-	if (cl_predict->value && Movelevel_Client () && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
+	if (Movelevel_Client (cl_predict->value != 0) && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
 	{	// use predicted values
 		unsigned	delta;
 

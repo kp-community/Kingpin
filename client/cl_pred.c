@@ -33,7 +33,7 @@ void CL_CheckPredictionError (void)
 	int		len;
 	frame_t	*oldframe;
 
-	if (!cl_predict->value || !Movelevel_Client () || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
+	if (!Movelevel_Client (cl_predict->value != 0) || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
 		return;
 
 	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, cl.frame.playerstate.pmove.origin, delta);
@@ -84,7 +84,7 @@ void CL_PredictMovement (void)
 	in.frametime = cls.frametime;
 	in.move_frac = cl_move_frac;
 	in.async = cl_async_on;
-	in.move = cl_predict->value ? Movelevel_Client () : NULL;
+	in.move = Movelevel_Client (cl_predict->value != 0);
 	in.trace = CL_PMTrace;
 	in.pointcontents = CL_PMpointcontents;
 

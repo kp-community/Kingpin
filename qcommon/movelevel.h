@@ -60,7 +60,8 @@ qboolean	Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 // the client: the connection closed; lets the selected module go and selects PM_Step
 void		Movelevel_ClientClear (void);
 
-// the step function the client predicts with: PM_Step, a module's, or NULL (do not predict)
-pmstepfn_t	Movelevel_Client (void);
+// the step function the client predicts with: PM_Step, a module's, or NULL, no prediction (predict, the player's
+// cl_predict, is off, or the level's movement is one this client cannot run)
+pmstepfn_t	Movelevel_Client (qboolean predict);
 
 #endif

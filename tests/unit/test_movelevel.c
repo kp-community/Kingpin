@@ -289,7 +289,7 @@ static void test_server_module (void)
 // ---- the local client ----
 
 // a local connection predicts with the server's module while the server holds one, then with PM_Step again; a remote one
-// never does
+// never does; with prediction off neither predicts
 static void test_local_client (void)
 {
 	testmodule_t	m = Module_Copy ();
@@ -300,17 +300,19 @@ static void test_local_client (void)
 	Movelevel_ClientLocal (true);
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
 	Movelevel_ServerStart ("move/m.wasm");
-	TEST_ASSERT (Movelevel_Client () != PM_Step && Movelevel_Client () != NULL);
+	TEST_ASSERT (Movelevel_Client (true) != PM_Step && Movelevel_Client (true) != NULL);
+	TEST_CHECK (Movelevel_Client (false) == NULL);
 	pm = Player ();
 	step.snap_nearest = false;
-	Movelevel_Client () (&pm, &step);
+	Movelevel_Client (true) (&pm, &step);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
 	Movelevel_ClientLocal (false);
-	TEST_CHECK (Movelevel_Client () == PM_Step);
+	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (Movelevel_Client (false) == NULL);
 	Movelevel_ClientLocal (true);
 	Movelevel_ServerStop ();
-	TEST_CHECK (Movelevel_Client () == PM_Step);
+	TEST_CHECK (Movelevel_Client (true) == PM_Step);
 	Reset ();
 }
 
@@ -357,7 +359,7 @@ static void test_failed_step (void)
 		before = client = server;
 		Movelevel_Server (&server);
 		step.vehicle_vec[0] = 5;
-		Movelevel_Client () (&client, &step);
+		Movelevel_Client (true) (&client, &step);
 		TEST_CASE_ ("row %d", i);
 		TEST_CHECK (Same_State (&server.s, &before.s) && server.cmd.msec == before.cmd.msec
 			&& server.cmd.upmove == before.cmd.upmove && server.cmd.forwardmove == before.cmd.forwardmove);
@@ -416,14 +418,14 @@ static void test_select_refused (void)
 		if (cases[i].file >= 2)
 			FakeFS_Add (path, m.data, m.length, cases[i].file == 3);
 		TEST_CHECK (!Movelevel_ClientSelect (cases[i].movement, m.hash, cases[i].idlen, cases[i].offered));
-		TEST_CHECK (Movelevel_Client () == NULL);
+		TEST_CHECK (Movelevel_Client (true) == NULL);
 		TEST_CHECK (strstr (fake_log, "No movement prediction for this level: ") != NULL);
 		TEST_CHECK (strstr (fake_log, cases[i].why) != NULL);
 		TEST_CHECK (fake_zone_blocks == 0);
 		TEST_MSG ("case %d: %s", (int)i, fake_log);
 
 		Movelevel_ClientClear ();
-		TEST_CHECK (Movelevel_Client () == PM_Step);
+		TEST_CHECK (Movelevel_Client (true) == PM_Step);
 	}
 	Reset ();
 }
@@ -433,10 +435,10 @@ static void test_select_pmove (void)
 {
 	Reset ();
 	Movelevel_ClientLocal (true);
-	TEST_CHECK (Movelevel_Client () == PM_Step);
+	TEST_CHECK (Movelevel_Client (true) == PM_Step);
 	Movelevel_ClientSelect ("kp.other", NULL, 0, true);
 	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, false));
-	TEST_CHECK (Movelevel_Client () == PM_Step);
+	TEST_CHECK (Movelevel_Client (true) == PM_Step);
 	fake_log[0] = 0;
 	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, true));
 	TEST_CHECK (fake_log[0] == 0);
@@ -456,7 +458,7 @@ static void test_select_module (void)
 	Movecode_StorePath (m.hash, path, sizeof(path));
 	FakeFS_Add (path, m.data, m.length, true);
 	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true));
-	move = Movelevel_Client ();
+	move = Movelevel_Client (true);
 	TEST_ASSERT (move != NULL && move != PM_Step);
 	TEST_CHECK (strstr (fake_log, "move.module side=client") != NULL && strstr (fake_log, "result=loaded") != NULL);
 	pm = Player ();
@@ -465,7 +467,7 @@ static void test_select_module (void)
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
 	Movelevel_ClientClear ();
-	TEST_CHECK (Movelevel_Client () == PM_Step);
+	TEST_CHECK (Movelevel_Client (true) == PM_Step);
 	TEST_CHECK (fake_zone_blocks == 0);
 	Reset ();
 }
