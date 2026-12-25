@@ -637,23 +637,25 @@ static void Mod_BuildSubmodels (const rbsp_t *map)
 
 /*
 =================
-Mod_MapDiagonal
+Mod_WorldSize
 
-The length of the diagonal of the bounds of the world's first node, where the world walk starts, which hold every face
-the world draws: no two of its points are farther apart. Not submodel 0's bounds, which some compilers write as +-99999
-or past it. 0 when the far plane it gives would not be a finite number
+The bounds of the world's first node, where the world walk starts, which hold every face the world draws; not submodel
+0's bounds, which some compilers write as +-99999 or past it. Read from the file, before the faces are counted: they
+give the range of the warped faces' vertexes (GL_WarpRange), and the length of their diagonal is the map's (no two of
+its points are farther apart; 0 when the far plane it gives would not be a finite number)
 =================
 */
-static float Mod_MapDiagonal (const model_t *mod)
+static void Mod_WorldSize (const rbsp_t *map)
 {
-	const float	*mins = mod->nodes->minmaxs;
-	const float	*maxs = mins + 3;
+	bspnode_t	node;
 	vec3_t		size;
 	float		length;
 
-	VectorSubtract (maxs, mins, size);
+	BSP_Node (&map->info, map->data, 0, &node);		// RBSP_Open refuses a map without nodes
+	VectorSubtract (node.maxs, node.mins, size);
 	length = VectorLength (size);
-	return isfinite (length * 2) ? length : 0;
+	loadmodel->diagonal = isfinite (length * 2) ? length : 0;
+	GL_WarpRange (node.mins, node.maxs);
 }
 
 /*
@@ -1770,6 +1772,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	nofine = Mod_NoFineLightmaps ();		// once, before the reservation that depends on it
 
 	depth = Mod_TreeDepth (&map);
+	Mod_WorldSize (&map);
 	bytes = Mod_MapBytes (&map, depth, &skyverts) + Mod_LightGridBytes (&map, &grid) + Mod_FineLightmapBytes (&map, !nofine);
 	loadmodel->extradata = bytes <= INT_MAX ? Hunk_TryBegin ((int)bytes) : NULL;
 	if (!loadmodel->extradata || !Mod_InlineRoom (RBSP_Count (&map, LUMP_MODELS)))
@@ -1791,7 +1794,6 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_BuildSubmodels (&map);
 	mod->numframes = 2;		// regular and alternate animation
 	Mod_BuildInline (mod);
-	mod->diagonal = Mod_MapDiagonal (mod);
 
 	OVL_Finish (mod);			// the overlay surfaces' leaves
 	LP_LoadMapFile (mod);		// the map's light paint

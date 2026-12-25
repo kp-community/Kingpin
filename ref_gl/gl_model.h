@@ -372,13 +372,14 @@ typedef struct mskyclip_s
 long long	GL_SkyClipBytes (int maxverts);		// the hunk bytes of the scratch for polygons of maxverts vertexes
 void		GL_SkyClipSet (mskyclip_t *clip, int maxverts, byte *mem);	// the scratch laid out in mem
 
-// A warped face is cut by GL_SubdivideSurface (gl_warp.c) in at most WARP_LEVELS levels, on buffers sized from the
-// counts of each cut. GL_WarpPoints gives room for a face's vertexes in the order of its edges (no memory refuses the
-// map); GL_WarpBytes, the hunk bytes the pieces of the numverts vertexes put there take, and the most vertexes of a
-// piece's polygon (with its centre and the closing copy) into *largest (0 and 0 for a face that is refused when it is
-// built: numverts below 0, a vertex out of range); the count stops once it passes INT_MAX (the map is refused), so a
-// larger result is not exact. GL_WarpFree gives the buffers back.
-#define	WARP_LEVELS	40
+// A warped face is cut by GL_SubdivideSurface (gl_warp.c) in levels, on buffers sized from the counts of each cut.
+// GL_WarpRange sets, from the world's bounds, the range of the faces' vertexes and the most levels. GL_WarpPoints gives
+// room for a face's vertexes in the order of its edges (no memory refuses the map); GL_WarpBytes, the hunk bytes the
+// pieces of the numverts vertexes put there take, and the most vertexes of a piece's polygon (with its centre and the
+// closing copy) into *largest (0 and 0 for a face that is refused when it is built: numverts below 0, a vertex out of
+// range); the count stops once it passes INT_MAX (the map is refused), so a larger result is not exact. GL_WarpFree
+// gives the buffers back.
+void		GL_WarpRange (const vec3_t mins, const vec3_t maxs);
 vec3_t		*GL_WarpPoints (int numedges);
 long long	GL_WarpBytes (int numverts, int *largest);
 void		GL_WarpFree (void);

@@ -142,6 +142,8 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     "gen_luxels_o": (partial(bsp.lightmap_room, rows=17), 51, False),
     # a corridor 80,000 units long (wide movement's map), past the IBSP layout's 16-bit bounds
     "gen_wide": (bsp.wide_corridor, 40000, True),
+    # a room with a water floor at x = 30,000, past the 16,384 units the warped faces' range has at least
+    "gen_farwater": (bsp.far_water_room, 30000, True),
 }
 
 

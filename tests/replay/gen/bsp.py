@@ -669,6 +669,23 @@ def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
     return one_room(b, fa, sky=True, qbsp=qbsp)
 
 
+def far_water_room(x0: int, *, qbsp: bool = True) -> bytes:
+    """a gen_rooms-sized room from x = x0 whose floor is one warped (SURF_WARP) face; the walls and the ceiling are lit
+    as gen_rooms' are. With x0 past 16,384, the warped face lies past the original game's maps. qbsp: the QBSP map
+    layout"""
+    x1 = x0 + ROOM_SIZE
+    b = _new_map(x1)
+    fa = {
+        "floor": [b.face(2, 0, 0, (x0, x1, 0, ROOM_SIZE), "gen/water", flags=SURF_WARP)],
+        "ceil": [b.face(2, ROOM_HEIGHT, 1, (x0, x1, 0, ROOM_SIZE), "gen/ceil", styles=LIT)],
+    }
+    fa |= _box_faces(b, x0, x1, ends=(True, True), styles=LIT, floor_ceil=False)
+    room = sorted(f for fs in fa.values() for f in fs)
+    leaf = b.leaf(0, 0, 1, (x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT), faces=room)
+    root = _box_chain(b, fa, x0, x1, -(leaf + 1))
+    return _world(b, root, x1, [(0, 0), (0, 0)], qbsp=qbsp)
+
+
 # ---- a map larger than the classic movement's range ----
 
 WIDE_HEIGHT = 256  # the corridor's height

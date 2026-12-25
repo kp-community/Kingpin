@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "gl_local.h"
 #include "gl_prof.h"
+#include <float.h>
 #include <limits.h>
 
 char	skyname[MAX_QPATH];
@@ -32,15 +33,17 @@ image_t	*sky_images[6];
 msurface_t	*warpface;
 
 #define	SUBDIVIDE_SIZE	64
-#define	WARP_RANGE		16384.0		// the largest coordinate of a vertex of a warped face (the original game's maps' are within 4100)
+#define	WARP_RANGE		16384.0		// the least range of a warped face's vertexes (the original game's maps' are within 4100)
 //#define	SUBDIVIDE_SIZE	1024
 
 /*
-The cuts of a warped face (WARP_LEVELS, gl_model.h). A cut on an axis is at the 64-unit line nearest the middle of the
-polygon, so each half spans at most half the polygon's extent on that axis and 32 units more; and a half, which has a
-line at one end, is cut again on that axis only where it spans 72 units (a line inside it with 8 units on either side).
-A face spans at most 2 * WARP_RANGE units, so no half is cut more than 13 times on an axis: 39 levels of cuts, and the
-level that makes the pieces. The argument uses only the polygons' bounds, so it holds whatever their shape.
+The cuts of a warped face. A cut on an axis is at the 64-unit line nearest the middle of the polygon, so each half spans
+at most half the polygon's extent on that axis and 32 units more; and a half, which has a line at one end, is cut again
+on that axis only where it spans 72 units (a line inside it with 8 units on either side). Every vertex of a face lies
+within warp_range of the origin on each axis (GL_WarpRange: the world's bounds and SUBDIVIDE_SIZE more, at least
+WARP_RANGE), so a face spans at most 2 * warp_range units and Warp_AxisCuts counts the most cuts on an axis: warp_levels
+is three times that and the level that makes the pieces (40 for WARP_RANGE: 13 cuts on each axis). The argument uses
+only the polygons' bounds, so it holds whatever their shape.
 
 Each level has buffers of its own: the distances of the polygon it cuts and the two halves it makes, each grown to what
 the cut is counted to need just before it is written (a half has its side's vertexes and a point for each edge that
@@ -56,7 +59,10 @@ typedef struct
 	int		room[2], distroom;
 } warplevel_t;
 
-static warplevel_t	warp_level[WARP_LEVELS];
+static float		warp_range = WARP_RANGE;	// GL_WarpRange
+static int			warp_levels = 40;	// GL_WarpRange's for WARP_RANGE
+static warplevel_t	*warp_level;		// warp_levelroom entries, the first warp_levels in use
+static int			warp_levelroom;
 static vec3_t		*warp_points;		// the face's vertexes (GL_WarpPoints)
 static int			warp_pointsroom;
 static long long	*warp_count;		// GL_WarpBytes: the hunk bytes of the pieces, added up instead of made
@@ -83,20 +89,55 @@ void GL_WarpFree (void)
 {
 	int		level;
 
-	for (level = 0; level < WARP_LEVELS; level++)
+	for (level = 0; level < warp_levelroom; level++)
 	{
 		free (warp_level[level].half[0]);
 		free (warp_level[level].half[1]);
 		free (warp_level[level].dist);
 	}
-	memset (warp_level, 0, sizeof (warp_level));
+	free (warp_level);
+	warp_level = NULL;
+	warp_levelroom = 0;
 	free (warp_points);
 	warp_points = NULL;
 	warp_pointsroom = 0;
 }
 
+// the most cuts on one axis of a polygon that spans span units on it (see the cuts above): the first, then one for each
+// half that still spans 72 units
+static int Warp_AxisCuts (double span)
+{
+	int		cuts = 1;
+
+	for (; span >= 72; cuts++)
+		span = span / 2 + SUBDIVIDE_SIZE / 2;
+	return cuts;
+}
+
+void GL_WarpRange (const vec3_t mins, const vec3_t maxs)
+{
+	int		axis;
+	double	reach;
+
+	warp_range = WARP_RANGE;
+	for (axis = 0; axis < 3; axis++)
+	{
+		reach = (fabs (mins[axis]) > fabs (maxs[axis]) ? fabs (mins[axis]) : fabs (maxs[axis])) + SUBDIVIDE_SIZE;
+		if (reach > warp_range && reach <= FLT_MAX)
+			warp_range = (float)reach;
+	}
+	warp_levels = 3 * Warp_AxisCuts (2.0 * warp_range) + 1;
+}
+
 vec3_t *GL_WarpPoints (int numedges)
 {
+	if (warp_levelroom < warp_levels)
+	{
+		int		room = warp_levelroom;
+
+		warp_level = Warp_Grow (warp_level, &warp_levelroom, warp_levels, sizeof (*warp_level));
+		memset (warp_level + room, 0, (size_t)(warp_levelroom - room) * sizeof (*warp_level));
+	}
 	warp_count = NULL;		// what a refused count left
 	warp_points = Warp_Grow (warp_points, &warp_pointsroom, numedges + 1, sizeof (vec3_t));
 	return warp_points;
@@ -223,8 +264,8 @@ static void SubdividePolygon (int numverts, float *verts, int level)
 		if (maxs[axis] - split < 8 || split - mins[axis] < 8)
 			continue;
 
-		if (level + 1 == WARP_LEVELS)
-			ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a warped face is cut more than %i times in %s", WARP_LEVELS - 1,
+		if (level + 1 == warp_levels)
+			ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a warped face is cut more than %i times in %s", warp_levels - 1,
 				loadmodel->name);
 		if (numverts > INT_MAX / 2)
 			Mod_NoMemory ();		// a half has at most 1.5 times its polygon's vertexes, which stay an int
@@ -278,8 +319,8 @@ static qboolean Warp_InRange (int numverts)
 	int		i;
 
 	for (i = 0; i < numverts; i++)
-		if (!(fabs (warp_points[i][0]) <= WARP_RANGE && fabs (warp_points[i][1]) <= WARP_RANGE
-			&& fabs (warp_points[i][2]) <= WARP_RANGE))
+		if (!(fabs (warp_points[i][0]) <= warp_range && fabs (warp_points[i][1]) <= warp_range
+			&& fabs (warp_points[i][2]) <= warp_range))
 			return false;
 	return true;
 }
@@ -288,7 +329,7 @@ long long GL_WarpBytes (int numverts, int *largest)
 {
 	long long	bytes = 0;
 
-	// a face cut into pieces of 64 units with a vertex far outside any map would make millions of them: refused when built
+	// a face cut into pieces of 64 units with a vertex outside the map would make millions of them: refused when built
 	warp_largest = 0;
 	if (numverts >= 0 && Warp_InRange (numverts))
 	{
@@ -332,7 +373,7 @@ void GL_SubdivideSurface (msurface_t *fa)
 			vec = loadmodel->vertexes[loadmodel->edges[-lindex].v[1]].position;
 		VectorCopy (vec, verts[i]);
 	}
-	// a face is cut into pieces of 64 units, so a vertex far outside any map (or not a number) would make millions of them
+	// a face is cut into pieces of 64 units, so a vertex outside the map (or not a number) would make millions of them
 	if (!Warp_InRange (fa->numedges))
 		ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a vertex of a warped face is out of range in %s", loadmodel->name);
 
