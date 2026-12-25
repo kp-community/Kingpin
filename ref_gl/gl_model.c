@@ -1149,8 +1149,12 @@ static void Mod_FineLightmapFaces (const byte *lump, r_logmap_t *m)
 			Mod_FineLightmapSet (surf, &rec, axes[faceNum]);
 			m->finelm_faces++;
 		}
-		else if (!m->finelm_kept16++)
-			snprintf (m->finelm_reason, sizeof(m->finelm_reason), "face %d: %s", faceNum, reason);
+		else
+		{
+			if (!m->finelm_kept16)
+				snprintf (m->finelm_reason, sizeof(m->finelm_reason), "face %d: %s", faceNum, reason);
+			m->finelm_kept16++;
+		}
 	}
 }
 
@@ -1741,7 +1745,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 
 	// the map overlay (maps/NAME.overlay.glb), checked against this file
 	OVL_Begin (mod, (const byte *)buffer, modfilelen, &map.info);
-	nofine = Mod_NoFineLightmaps ();
+	nofine = Mod_NoFineLightmaps ();		// once, before the reservation that depends on it
 
 	depth = Mod_TreeDepth (&map);
 	bytes = Mod_MapBytes (&map, depth, &skyverts) + Mod_LightGridBytes (&map, &grid) + Mod_FineLightmapBytes (&map, !nofine);
