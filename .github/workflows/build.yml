@@ -171,6 +171,8 @@ jobs:
                   "/I../../build/win32-release/tests/loaders/gen", "/I../../ref_gl"]
           args += ["/I" + inc for inc in glob.glob(os.path.join(root, "deps", "SDL3-*", "include"))]
           args += ["/I" + os.path.join(root, "deps", "libkpnp", "include")]
+          # WAMR's API (qcommon/movecode_wamr.c), with its export macro empty as cmake/wamr.cmake gives it
+          args += ["/I" + os.path.join(root, "thirdparty", "wamr", "core", "iwasm", "include"), "/DWASM_RUNTIME_API_EXTERN="]
           finding = re.compile(r"^(.+?):(\d+):\d+: (warning|error): (.+)$")
           found = 0
           for src in sources:

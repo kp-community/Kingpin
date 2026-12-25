@@ -41,17 +41,18 @@ These files are included unchanged and keep their own licences, which are compat
 |---|---|---|
 | `client/stb_vorbis.c` | stb_vorbis 1.25, an Ogg Vorbis decoder, by Sean Barrett and contributors | MIT or public domain (your choice) |
 | `tests/unit/acutest.h` | Acutest (commit 31751b4, 2024-01-24), a unit test header, by Martin Mitáš and Garrett D'Amore; used by the tests only, not shipped (it carries its own licence text) | MIT |
-| The WebAssembly runtime the movement modules run in (its files, listed in `cmake/wamr.cmake`, are compiled into the engine) | WAMR 2.4.6, the WebAssembly Micro Runtime (commit 0fa4211), by the Bytecode Alliance and its contributors; its licence ships beside the engine as `WAMR-LICENSE.txt` | Apache-2.0 with LLVM exception |
+| `thirdparty/wamr/` | WAMR 2.4.6, the WebAssembly Micro Runtime, by the Bytecode Alliance and its contributors: the runtime the movement modules run in, compiled into the engine (only the files the build uses, unchanged; `thirdparty/wamr/README.md`). Its licence text is `thirdparty/wamr/LICENSE`, and ships beside the engine as `WAMR-LICENSE.txt` | Apache-2.0 with LLVM exception |
 
-The full licence text is at the end of the file.
+The full licence text of the first two is at the end of the file.
 
 `tests/movecode/kmath.c`, the sine, cosine and arc tangent of the test movement module (used by the tests only, not
 shipped), is derived from fdlibm: "Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at
 SunSoft, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software is freely
 granted, provided that this notice is preserved." The notice is kept in the file.
 
-Builds that include WAMR are distributed under the terms of the GNU General Public License, version 3: Apache-2.0 is
-compatible with version 3, and all of this project's code is licensed under version 2 or later.
+The source code of this project is licensed under the GNU General Public License, version 2 or later. The engine program
+includes WAMR, so it is distributed under version 3 of that licence (`COPYING.GPL3`): Apache-2.0 is compatible with
+version 3. The renderer does not include WAMR and is distributed under version 2 or later (`LICENSE`).
 
 ## Trademarks
 

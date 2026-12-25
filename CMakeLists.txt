@@ -17,8 +17,6 @@
 # (cmake/downstream.cmake); empty by default.
 # -DKP_KPNP_DIR=<folder> builds libkpnp, the KPNP protocol library, from a checkout of it into the engine
 # (cmake/kpnp.cmake); empty by default.
-# -DKP_WAMR_DIR=<folder>: the source of WAMR 2.4.6, the WebAssembly runtime built into the engine (cmake/wamr.cmake);
-# thirdparty/wamr by default.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)

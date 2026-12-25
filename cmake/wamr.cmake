@@ -1,24 +1,18 @@
 # The WebAssembly runtime the movement modules run in (qcommon/movecode_wamr.c): WAMR 2.4.6, the WebAssembly Micro
-# Runtime of the Bytecode Alliance, release tag WAMR-2.4.6, commit 0fa421193212b3fb45c7f59ec53662cc2851fcc7, from the
-# archive WAMR-2.4.6.tar.gz (SHA-256 6a8de3f74671a72698b4bd61a96c1ce8966db077b2adad7b720757cfd9caff62), its files
-# untouched. Apache-2.0 with the LLVM exception (its LICENSE ships beside the engine as WAMR-LICENSE.txt).
+# Runtime of the Bytecode Alliance, in thirdparty/wamr: the files of its release that this configuration compiles and
+# includes, untouched (thirdparty/wamr/README.md says which release and how to update it). Apache-2.0 with the LLVM
+# exception (its LICENSE ships beside the engine as WAMR-LICENSE.txt).
 #
-# KP_WAMR_DIR is the runtime's source folder (the archive's top folder); by default thirdparty/wamr in this source tree.
 # Only the fast interpreter is built: no AOT, no JIT, no WASI, no libc wrappers, no threads, no SIMD, no reference types,
 # no tail calls, no bulk memory, no instruction metering, software bounds checks, and the C version of invokeNative (no
-# assembler). The source list below names the files that configuration compiles, by their paths in the archive. WAMR's
+# assembler). The source list below names the files that configuration compiles, by their paths in the release. WAMR's
 # own build scripts are not used: the project's compiler flags apply to the runtime as to the rest of the engine.
 #   kp_wamr                        an OBJECT library: link it into a program (target_link_libraries) for the runtime
 #   kp_wamr_include(<source>...)   the sources of the calling folder that include the runtime's API (wasm_export.h)
 # Include after cmake/compiler.cmake (KP_SANITIZE); this file reads nothing else of this project's build, so another
 # project can include it.
 
-set(KP_WAMR_DIR "${CMAKE_CURRENT_LIST_DIR}/../thirdparty/wamr" CACHE PATH "WAMR 2.4.6's source (the release archive's top folder)")
-if(NOT EXISTS "${KP_WAMR_DIR}/core/iwasm/include/wasm_export.h")
-	message(FATAL_ERROR "KP_WAMR_DIR: no WAMR source in ${KP_WAMR_DIR} (core/iwasm/include/wasm_export.h). Unpack WAMR "
-		"2.4.6's release archive (WAMR-2.4.6.tar.gz, from the wasm-micro-runtime project's releases) and configure with "
-		"-DKP_WAMR_DIR=<its top folder>.")
-endif()
+set(KP_WAMR_DIR "${CMAKE_CURRENT_LIST_DIR}/../thirdparty/wamr")
 
 set(_kp_wamr_core
 	core/iwasm/common/arch/invokeNative_general.c core/iwasm/common/wasm_blocking_op.c core/iwasm/common/wasm_c_api.c

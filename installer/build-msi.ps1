@@ -53,8 +53,10 @@ Copy-Item (Join-Path $repo 'README.md'), (Join-Path $repo 'LICENSE'), (Join-Path
 Copy-Item (Join-Path $repo 'ref_gl\CREDITS.md') (Join-Path $docs 'ref_gl-CREDITS.md')
 $commit = (& git -C $repo rev-parse HEAD).Trim()
 Set-Content -Path (Join-Path $docs 'SOURCE.txt') -Encoding ascii -Value @(
-	"Community Kingpin $Version is free software under the GNU General Public License, version 2 or later (LICENSE).",
-	"The complete corresponding source code: $SourceUrl, commit $commit."
+	"Community Kingpin $Version is free software. Its source code is under the GNU General Public License, version 2 or later (LICENSE).",
+	"The engine program includes WAMR, the WebAssembly Micro Runtime, under the Apache License 2.0 with the LLVM exception",
+	"(WAMR-LICENSE.txt), so it is distributed under the GPL, version 3 (COPYING.GPL3). The renderer is distributed under version 2 or later.",
+	"The complete corresponding source code: $SourceUrl, commit $commit. WAMR's source is part of it (thirdparty/wamr/)."
 )
 
 New-Item -ItemType Directory -Force (Split-Path -Parent $Out) | Out-Null

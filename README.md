@@ -59,6 +59,9 @@ Prerequisites (Windows):
 - SDL3 3.2.12 or later: the development archive for Visual C (`SDL3-devel-<version>-VC.zip`, from the SDL project's
   releases), unpacked into `deps\` (one `SDL3-*` folder there), or named with `-DSDL3_ROOT=<folder>`.
 
+Movement modules run in WAMR, the WebAssembly runtime: its source is in the repository (`thirdparty/wamr/`) and the
+build compiles it into the engine, so nothing needs to be installed for it, on Windows or on Linux.
+
 In a Command Prompt, from the repository root:
 
 ```
@@ -82,7 +85,8 @@ with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` wri
 only, to compare two builds file for file.
 
 `cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
-`kingpin_kpc.exe`, `ref_kpc.dll`, `SDL3_kpc.dll` with its licence, and `main\retail.cfg`. It replaces none of the
+`kingpin_kpc.exe`, `ref_kpc.dll`, `SDL3_kpc.dll` with its licence, `WAMR-LICENSE.txt` (the licence of the WebAssembly
+runtime in the engine) and `main\retail.cfg`. It replaces none of the
 original game's files.
 
 For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`, with
@@ -199,13 +203,13 @@ The installer finds the Kingpin folder with its own custom actions (`installer\k
 
 The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
 be extracted into the Kingpin folder: the engine and its `.pdb`, the renderer and its `.pdb` built from `ref_gl/` at the
-same commit, the SDL3 DLL with `SDL3-LICENSE.txt`, `main\retail.cfg`, this README, `LICENSE`,
+same commit, the SDL3 DLL with `SDL3-LICENSE.txt`, `WAMR-LICENSE.txt`, `main\retail.cfg`, this README, `LICENSE`,
 `CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names
 the place of the complete corresponding source. Both programs are built from a clean working tree at the release's
 commit.
 
 The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin_kpc64` and `ref_kpc64.so`, each with
-its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
+its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, `WAMR-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
 release and loads the window and sound systems only when they are used, so a dedicated server needs no X11 or sound
 libraries. `tools/linux/package.sh` builds it from the last commit into `dist/`, in a container (it needs Docker), and
 the same commit gives the same file. It runs on distributions with glibc 2.31 or later, which is most of them since
@@ -220,13 +224,18 @@ and sound through SDL3), `game/` (only the files the engine shares with the game
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
 `CMakeLists.txt`; its documentation is on the kp-docs site). The renderer also compiles `game/q_shared.c` and the
 platform file `win32/q_shwin.c` or `unix/q_shunix.c` (beside its own `q_shwin.c` or `q_shunix.c`: the hunk, the clock
-in seconds and the loader thread), and includes `game/q_shared.h` and `qcommon/qfiles.h`.
+in seconds and the loader thread), and includes `game/q_shared.h` and `qcommon/qfiles.h`. `thirdparty/wamr/` is WAMR,
+the WebAssembly runtime the movement modules run in: the files of its release that the build uses, unchanged (its
+README says which release and how to update it).
 
 ## Licence
 
-GNU General Public License, version 2 or later (`LICENSE`; `gnu.txt` is the same text as id Software shipped it).
-Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the Community Kingpin contributors.
-Third-party files keep their own licences, see `CREDITS.md`.
+The source code is under the GNU General Public License, version 2 or later (`LICENSE`; `gnu.txt` is the same text as id
+Software shipped it). Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the Community
+Kingpin contributors. Third-party files keep their own licences, see `CREDITS.md`.
+
+The engine program includes WAMR (`thirdparty/wamr/`, Apache-2.0 with the LLVM exception), so it is distributed under
+the GPL, version 3 (`COPYING.GPL3`). The renderer is distributed under version 2 or later.
 
 Not affiliated with or endorsed by Interplay, Xatrix or id Software. Kingpin: Life of Crime is their trademark. You need
 your own copy of the game to run it.
