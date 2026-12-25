@@ -486,7 +486,7 @@ static void test_tape_digest (void)
 	TEST_ASSERT (m != NULL);
 	run_tape (m, EDGE_COUNT + TAPE_RANDOM, &res);
 	Movecode_Close (m);
-	TEST_CHECK (res.refused * 2 <= EDGE_COUNT + TAPE_RANDOM);
+	TEST_CHECK (res.refused == 0);		// the module is Pmove, whose every output the bridge takes
 	TEST_CHECK (!strcmp (res.digest, BLESSED_DIGEST));
 	TEST_MSG ("digest %s, %d of %d steps refused", res.digest, res.refused, EDGE_COUNT + TAPE_RANDOM);
 }

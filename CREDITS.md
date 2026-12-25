@@ -45,6 +45,11 @@ These files are included unchanged and keep their own licences, which are compat
 
 The full licence text is at the end of the file.
 
+`tests/movecode/kmath.c`, the sine, cosine and arc tangent of the test movement module (used by the tests only, not
+shipped), is derived from fdlibm: "Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at
+SunSoft, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software is freely
+granted, provided that this notice is preserved." The notice is kept in the file.
+
 Builds that include WAMR are distributed under the terms of the GNU General Public License, version 3: Apache-2.0 is
 compatible with version 3, and all of this project's code is licensed under version 2 or later.
 
