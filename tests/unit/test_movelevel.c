@@ -109,24 +109,6 @@ static testmodule_t Module_NoMove (void)
 	return Module_Make (module_exports_nomove, sizeof(module_exports_nomove), module_code_trap, sizeof(module_code_trap));
 }
 
-// whether this build runs modules: while the bridge refuses every module as not built, a case that needs one that loads
-// is skipped
-static int Modules_Built (void)
-{
-	testmodule_t	m = Module_Copy ();
-	movecode_t		*code;
-	char			why[256];
-
-	code = Movecode_Open (m.data, m.length, why, sizeof(why));
-	Movecode_Close (code);
-	if (!code && strstr (why, "not built"))
-	{
-		TEST_SKIP ("%s", why);
-		return 0;
-	}
-	return 1;
-}
-
 // ---- the engine services the unit calls that fakes.c does not give ----
 
 const char *KPLog_Q (const char *s)
@@ -264,8 +246,6 @@ static void test_server_module (void)
 	int				idlen, length, blocks;
 	pmove_t			pm;
 
-	if (!Modules_Built ())
-		return;
 	Reset ();
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
 	TEST_CHECK (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
@@ -301,8 +281,6 @@ static void test_local_client (void)
 	pmove_t			pm;
 	pmstep_t		step;
 
-	if (!Modules_Built ())
-		return;
 	Reset ();
 	Movelevel_ClientLocal (true);
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
@@ -333,8 +311,6 @@ static void test_failed_step (void)
 	const char		*p;
 	int				i, lines = 0;
 
-	if (!Modules_Built ())
-		return;
 	Reset ();
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
@@ -434,8 +410,6 @@ static void test_select_module (void)
 	pmstep_t		step;
 	pmstepfn_t		move;
 
-	if (!Modules_Built ())
-		return;
 	Reset ();
 	Movecode_StorePath (m.hash, path, sizeof(path));
 	FakeFS_Add (path, m.data, m.length, true);
