@@ -16,12 +16,19 @@ See the GNU General Public License for more details.
 // brushes, one line per command with the whole movement state and every output, compared with data/pmove_golden.txt.
 //   test_pmove              runs every case and compares with the golden file
 //   test_pmove --bless      writes the golden file
-//   test_pmove --time N     runs every case N times and prints how long it took (compared as without --time)
+//   test_pmove --time N     runs every case N times narrow and N times wide and prints how long each took (compared
+//                           as without --time)
 // Every float is printed as its bits, so a line that differs between two builds differs in the arithmetic. The case
 // table (cases[] below) names each case and groups them by what they cover: walking and the runs across the 16-bit
 // range, jumps and landing, ducking, teleport time, snapinitial, steps, walls and slopes, the ladder, water and the
 // slick floor, entities, and every other movement type. The state carries from each command to the next, as the
 // server keeps it between moves.
+// Every case runs twice: narrow through Pmove, then wide through PM_MoveState with 32-bit positions and velocities.
+// The wide lines must be the narrow ones up to the first result that does not fit 16 bits, and the wide move must not
+// touch pm->s's own position and velocity; both are checked here. The golden file's wide section (lines after
+// "wide ") holds the wide runs of the cases that leave 16 bits, then the wide-only cases (wide_cases[]) at the ends
+// of the 32-bit range.
+#include <limits.h>
 #include <time.h>
 
 #include "fakes.h"
@@ -382,12 +389,34 @@ static const pmcase_t cases[] =
 
 #define NUM_CASES	((int)(sizeof(cases) / sizeof(cases[0])))
 
+// cases run wide only: positions and velocities at the ends of the 32-bit range of eighths, where they saturate
+static const pmcase_t wide_cases[] =
+{
+	{"edge_fly_x", PM_SPECTATOR, {268435000.0f, BAND(0), 3900}, {0}, 0, 0, 800, 0, false, false, 0,
+		{{20, 50, 0, 0, 400, 0, 0}}},
+	{"edge_snap_x", PM_NORMAL, {268435456.0f, BAND(0) + 512, 0}, {0}, 0, 0, 800, 0, true, false, 0,
+		{{5, 50, 0, 0, 0, 0, 0}}},
+	{"edge_fall", PM_NORMAL, {0, BAND(0) + 512, 0}, {0, 0, -268435400.0f}, 0, 0, 800, 0, false, false, 0,
+		{{25, 50, 0, 0, 0, 0, 0}}},
+};
+
+#define NUM_WIDE_CASES	((int)(sizeof(wide_cases) / sizeof(wide_cases[0])))
+
 // ---- running and printing ----
 
-static char		*out;				// the text of every line
-static size_t	out_len, out_size;
+typedef struct
+{
+	char		*text;
+	size_t		len, size;
+} text_t;
 
-static void out_add (const char *fmt, ...)
+static text_t	out;				// the narrow lines, then the wide section: the golden file's text
+static text_t	wide_case;			// the lines of the wide run of one case
+static text_t	wide_section;		// the wide lines that differ from the narrow ones, each after "wide "
+static size_t	case_start[NUM_CASES + 1];	// where each case's narrow lines start in out
+static int		failures;			// wide runs that broke a rule (printed as they happen)
+
+static void out_add (text_t *t, const char *fmt, ...)
 {
 	va_list		argptr;
 	char		*more;
@@ -396,20 +425,27 @@ static void out_add (const char *fmt, ...)
 	for (;;)
 	{
 		va_start (argptr, fmt);
-		len = vsnprintf (out + out_len, out_size - out_len, fmt, argptr);
+		len = vsnprintf (t->text + t->len, t->size - t->len, fmt, argptr);
 		va_end (argptr);
-		if (len >= 0 && out_len + len < out_size)
+		if (len >= 0 && t->len + len < t->size)
 			break;
-		more = realloc (out, out_size * 2 + 65536);
+		more = realloc (t->text, t->size * 2 + 65536);
 		if (!more)
 		{
 			printf ("out of memory\n");
 			exit (2);
 		}
-		out = more;
-		out_size = out_size * 2 + 65536;
+		t->text = more;
+		t->size = t->size * 2 + 65536;
 	}
-	out_len += len;
+	t->len += len;
+}
+
+static void out_clear (text_t *t)
+{
+	t->len = 0;
+	if (t->text)
+		t->text[0] = 0;
 }
 
 static unsigned bits (float f)
@@ -420,46 +456,102 @@ static unsigned bits (float f)
 	return u;
 }
 
-static void out_floats (const char *tag, const float *v, int n)
+static void out_floats (text_t *t, const char *tag, const float *v, int n)
 {
 	int		i;
 
-	out_add (" %s=", tag);
+	out_add (t, " %s=", tag);
 	for (i = 0; i < n; i++)
-		out_add (i ? ",%08x" : "%08x", bits (v[i]));
+		out_add (t, i ? ",%08x" : "%08x", bits (v[i]));
 }
 
-static void out_line (const char *name, int cmd, const pmove_t *pm)
+// one line: the movement state with the position and velocity from *w, and every output
+static void out_line (text_t *t, const char *name, int cmd, const pmove_t *pm, const pmwide_t *w)
 {
 	const pmove_state_t	*s = &pm->s;
 	int					i;
 
-	out_add ("%s %i t=%i o=%i,%i,%i v=%i,%i,%i f=%i tm=%i g=%i da=%i,%i,%i", name, cmd, (int)s->pm_type,
-		s->origin[0], s->origin[1], s->origin[2], s->velocity[0], s->velocity[1], s->velocity[2], s->pm_flags, s->pm_time,
+	out_add (t, "%s %i t=%i o=%i,%i,%i v=%i,%i,%i f=%i tm=%i g=%i da=%i,%i,%i", name, cmd, (int)s->pm_type,
+		w->origin[0], w->origin[1], w->origin[2], w->velocity[0], w->velocity[1], w->velocity[2], s->pm_flags, s->pm_time,
 		s->gravity, s->delta_angles[0], s->delta_angles[1], s->delta_angles[2]);
-	out_floats ("va", pm->viewangles, 3);
-	out_floats ("vh", &pm->viewheight, 1);
-	out_floats ("mn", pm->mins, 3);
-	out_floats ("mx", pm->maxs, 3);
-	out_add (" ge=%i wt=%i wl=%i nt=%i te=", edict_num (pm->groundentity), pm->watertype, pm->waterlevel, pm->numtouch);
+	out_floats (t, "va", pm->viewangles, 3);
+	out_floats (t, "vh", &pm->viewheight, 1);
+	out_floats (t, "mn", pm->mins, 3);
+	out_floats (t, "mx", pm->maxs, 3);
+	out_add (t, " ge=%i wt=%i wl=%i nt=%i te=", edict_num (pm->groundentity), pm->watertype, pm->waterlevel, pm->numtouch);
 	for (i = 0; i < pm->numtouch; i++)
-		out_add (i ? ",%i" : "%i", edict_num (pm->touchents[i]));
-	out_add (" fs=%i wc=%i", pm->footsteptype, pm->wall_collision);
-	out_floats ("vv", pm_vehicle_vec, 3);
-	out_add ("\n");
+		out_add (t, i ? ",%i" : "%i", edict_num (pm->touchents[i]));
+	out_add (t, " fs=%i wc=%i", pm->footsteptype, pm->wall_collision);
+	out_floats (t, "vv", pm_vehicle_vec, 3);
+	out_add (t, "\n");
 }
 
-static void run_case (const pmcase_t *c)
+// units as eighths cut toward zero, saturating at the ends of the 32-bit range
+static int eighths (float units)
+{
+	float	v = units * 8;
+
+	if (v >= 2147483648.0f)
+		return INT_MAX;
+	return v >= -2147483648.0f ? (int)v : INT_MIN;
+}
+
+static qboolean fits_16 (const pmwide_t *w)
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		if (w->origin[i] != (short)w->origin[i] || w->velocity[i] != (short)w->velocity[i])
+			return false;
+	return true;
+}
+
+// one move: narrow through Pmove, with *w widened from pm->s; wide through PM_MoveState, which must leave pm->s's
+// position and velocity as they were
+static void move (const char *name, int cmd, pmove_t *pm, pmwide_t *w, qboolean narrow)
+{
+	static const short	mark[3] = {0x1234, -0x1235, 0x2345};
+
+	if (narrow)
+	{
+		Pmove (pm);
+		PM_WidenState (&pm->s, w);
+		return;
+	}
+	VectorCopy (mark, pm->s.origin);
+	VectorCopy (mark, pm->s.velocity);
+	PM_MoveState (pm, w, false);
+	if (memcmp (pm->s.origin, mark, sizeof(mark)) || memcmp (pm->s.velocity, mark, sizeof(mark)))
+	{
+		printf ("wide %s %i: pm->s's position or velocity changed\n", name, cmd);
+		failures++;
+	}
+}
+
+static int case_commands (const pmcase_t *c)
+{
+	int		i, n = 0;
+
+	for (i = 0; i < MAX_PHASES; i++)
+		n += c->phases[i].count;
+	return n;
+}
+
+// runs a case narrow or wide; returns the first command whose wide result does not fit 16 bits, -1 when none does
+static int run_case (const pmcase_t *c, text_t *t, qboolean narrow)
 {
 	pmove_t		pm;
-	int			i, n, cmd = 0;
+	pmwide_t	w;
+	int			i, n, cmd = 0, first_wide = -1;
 
 	memset (&pm, 0, sizeof(pm));
 	pm.s.pm_type = c->pm_type;
 	for (i = 0; i < 3; i++)
 	{
-		pm.s.origin[i] = (short)(int)(c->origin[i] * 8);
-		pm.s.velocity[i] = (short)(int)(c->velocity[i] * 8);
+		w.origin[i] = eighths (c->origin[i]);
+		w.velocity[i] = eighths (c->velocity[i]);
+		pm.s.origin[i] = (short)w.origin[i];
+		pm.s.velocity[i] = (short)w.velocity[i];
 	}
 	pm.s.pm_flags = (byte)c->pm_flags;
 	pm.s.pm_time = (byte)c->pm_time;
@@ -486,22 +578,119 @@ static void run_case (const pmcase_t *c)
 			pm.trace = world_trace;
 			pm.pointcontents = world_contents;
 			mover_z = c->mover_step * cmd;
-			Pmove (&pm);
-			out_line (c->name, cmd, &pm);
+			move (c->name, cmd, &pm, &w, narrow);
+			if (first_wide < 0 && !fits_16 (&w))
+				first_wide = cmd;
+			out_line (t, c->name, cmd, &pm, &w);
 		}
 	}
 	pm_snap_nearest = false;
+	return first_wide;
+}
+
+// the next line of *p without its end (a CR before the LF too), *p moved past it; NULL at the end
+static const char *next_line (const char **p, int *len)
+{
+	const char	*start = *p, *end;
+
+	if (!*start)
+		return NULL;
+	end = strchr (start, '\n');
+	if (!end)
+		end = start + strlen (start);
+	*p = *end ? end + 1 : end;
+	*len = (int)(end - start);
+	if (*len && start[*len - 1] == '\r')
+		(*len)--;
+	return start;
+}
+
+// the first count lines of a and b are the same; prints the first that is not
+static qboolean same_lines (const char *a, const char *b, int count, const char *name)
+{
+	const char	*la, *lb;
+	int			alen, blen, i;
+
+	for (i = 0; i < count; i++)
+	{
+		la = next_line (&a, &alen);
+		lb = next_line (&b, &blen);
+		if (!la || !lb || alen != blen || memcmp (la, lb, alen))
+		{
+			printf ("wide %s %i differs from narrow within 16 bits\n  narrow: %.*s\n  wide:   %.*s\n", name, i,
+				la ? alen : 0, la ? la : "", lb ? blen : 0, lb ? lb : "");
+			return false;
+		}
+	}
+	return true;
+}
+
+// adds the wide run's lines to the wide section, each after "wide "
+static void add_wide_lines (void)
+{
+	const char	*p = wide_case.text, *line;
+	int			len;
+
+	while ((line = next_line (&p, &len)) != NULL)
+		out_add (&wide_section, "wide %.*s\n", len, line);
+}
+
+static void run_narrow (void)
+{
+	int		i;
+
+	out_clear (&out);
+	for (i = 0; i < NUM_CASES; i++)
+	{
+		case_start[i] = out.len;
+		run_case (&cases[i], &out, true);
+	}
+	case_start[NUM_CASES] = out.len;
+}
+
+// every case wide: the same lines as narrow up to the first result that does not fit 16 bits (asserted); a case
+// with such a result, and each wide-only case, is added to the wide section
+static void run_wide (void)
+{
+	int		i, first_wide, count;
+
+	out_clear (&wide_section);
+	for (i = 0; i < NUM_CASES + NUM_WIDE_CASES; i++)
+	{
+		const pmcase_t	*c = i < NUM_CASES ? &cases[i] : &wide_cases[i - NUM_CASES];
+
+		out_clear (&wide_case);
+		first_wide = run_case (c, &wide_case, false);
+		if (i >= NUM_CASES)
+		{
+			add_wide_lines ();
+			continue;
+		}
+		count = first_wide < 0 ? case_commands (c) : first_wide;
+		if (!same_lines (out.text + case_start[i], wide_case.text, count, c->name))
+			failures++;
+		if (first_wide >= 0)
+			add_wide_lines ();
+	}
 }
 
 static void run_all (void)
 {
-	int		i;
+	failures = 0;
+	run_narrow ();
+	run_wide ();
+	out_add (&out, "%s", wide_section.text ? wide_section.text : "");
+}
 
-	out_len = 0;
-	if (out)
-		out[0] = 0;
-	for (i = 0; i < NUM_CASES; i++)
-		run_case (&cases[i]);
+// runs fn repeat times and prints how long it took
+static void time_runs (void (*fn) (void), int repeat, int numcases, const char *how)
+{
+	clock_t		start = clock ();
+	int			i;
+
+	for (i = 0; i < repeat; i++)
+		fn ();
+	printf ("%i runs of %i cases %s: %.1f ms\n", repeat, numcases, how, (clock () - start) * 1000.0 / CLOCKS_PER_SEC);
 }
 
 // ---- the golden file ----
@@ -527,23 +716,6 @@ static char *read_file (const char *path)
 	text[len] = 0;
 	fclose (f);
 	return text;
-}
-
-// the next line of *p without its end (a CR before the LF too), *p moved past it; NULL at the end
-static const char *next_line (const char **p, int *len)
-{
-	const char	*start = *p, *end;
-
-	if (!*start)
-		return NULL;
-	end = strchr (start, '\n');
-	if (!end)
-		end = start + strlen (start);
-	*p = *end ? end + 1 : end;
-	*len = (int)(end - start);
-	if (*len && start[*len - 1] == '\r')
-		(*len)--;
-	return start;
 }
 
 static int compare (const char *golden, const char *got)
@@ -574,7 +746,6 @@ int main (int argc, char **argv)
 	char		*expect;
 	int			i, repeat = 0;
 	qboolean	bless = false;
-	clock_t		start;
 	FILE		*f;
 
 	for (i = 1; i < argc; i++)
@@ -594,15 +765,19 @@ int main (int argc, char **argv)
 	run_all ();
 	if (repeat > 0)
 	{
-		start = clock ();
-		for (i = 0; i < repeat; i++)
-			run_all ();
-		printf ("%i runs of %i cases: %.1f ms\n", repeat, NUM_CASES, (clock () - start) * 1000.0 / CLOCKS_PER_SEC);
+		time_runs (run_narrow, repeat, NUM_CASES, "narrow");
+		time_runs (run_wide, repeat, NUM_CASES + NUM_WIDE_CASES, "wide");
+		run_all ();
+	}
+	if (failures)
+	{
+		printf ("%i wide runs broke a rule\n", failures);
+		return 1;
 	}
 	if (bless)
 	{
 		f = fopen (golden, "wb");
-		if (!f || fwrite (out, 1, out_len, f) != out_len)
+		if (!f || fwrite (out.text, 1, out.len, f) != out.len)
 		{
 			printf ("cannot write %s\n", golden);
 			return 1;
@@ -617,7 +792,7 @@ int main (int argc, char **argv)
 		printf ("cannot read %s (--bless writes it)\n", golden);
 		return 1;
 	}
-	i = compare (expect, out);
+	i = compare (expect, out.text);
 	free (expect);
 	return i ? 1 : 0;
 }

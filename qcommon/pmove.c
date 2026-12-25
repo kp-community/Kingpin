@@ -18,6 +18,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#include <limits.h>
+
 #include "qcommon.h"
 
 
@@ -37,12 +39,15 @@ typedef struct
 	float		frametime;
 
 
-	csurface_t	*groundsurface;
+	int			groundflags;	// the ground surface's flags, kept at the ground trace
 	cplane_t	groundplane;
 	int			groundcontents;
 
-	vec3_t		previous_origin;
+	int			previous_origin[3];
 	qboolean	ladder;
+
+	pmwide_t	*w;				// the stored position and velocity, in eighths
+	qboolean	narrow;			// every value stored as pmove_state_t's 16 bits store it
 } pml_t;
 
 pmove_t		*pm;
@@ -391,7 +396,7 @@ void PM_Friction (void)
 	drop = 0;
 
 // apply ground friction
-	if ((pm->groundentity && pml.groundsurface && !(pml.groundsurface->flags & SURF_SLICK) ) || (pml.ladder) )
+	if ((pm->groundentity && !(pml.groundflags & SURF_SLICK) ) || (pml.ladder) )
 	{
 		friction = pm_friction;
 		if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR || pm->s.pm_type == PM_BIKE)
@@ -918,7 +923,7 @@ void PM_CatagorizePosition (void)
 	{
 		trace = pm->trace (pml.origin, pm->mins, pm->maxs, point);
 		pml.groundplane = trace.plane;
-		pml.groundsurface = trace.surface;
+		pml.groundflags = trace.surface->flags;
 		pml.groundcontents = trace.contents;
 
 		// Kingpin: footstep type from the surface flags
@@ -1378,6 +1383,44 @@ void PM_DeadMove (void)
 }
 
 
+/*
+================
+PM_Fixed
+
+A value in eighths as it is stored, cut toward zero: narrow, as a short member holds it; otherwise saturating at
+the ends of the 32-bit range (not a number gives the lower end)
+================
+*/
+static int PM_Fixed (float v)
+{
+	if (pml.narrow)
+		return (short)(int)v;
+	if (v >= 2147483648.0f)
+		return INT_MAX;
+	if (v >= -2147483648.0f)
+		return (int)v;
+	return INT_MIN;
+}
+
+/*
+================
+PM_Hold
+
+base + delta, in eighths, as it is stored: narrow, as a short member holds it; otherwise saturating at the ends of
+the 32-bit range
+================
+*/
+static int PM_Hold (int base, int delta)
+{
+	if (pml.narrow)
+		return (short)(base + delta);
+	if (delta > 0 && base > INT_MAX - delta)
+		return INT_MAX;
+	if (delta < 0 && base < INT_MIN - delta)
+		return INT_MIN;
+	return base + delta;
+}
+
 qboolean	PM_GoodPosition (void)
 {
 	trace_t	trace;
@@ -1388,7 +1431,7 @@ qboolean	PM_GoodPosition (void)
 		return true;
 
 	for (i=0 ; i<3 ; i++)
-		origin[i] = end[i] = pm->s.origin[i]*0.125;
+		origin[i] = end[i] = pml.w->origin[i]*0.125;
 	trace = pm->trace (origin, pm->mins, pm->maxs, end);
 
 	return !trace.allsolid;
@@ -1406,23 +1449,24 @@ void PM_SnapPosition (void)
 {
 	int		sign[3];
 	int		i, j, bits;
-	short	base[3];
+	int		base[3];
+	int		*origin = pml.w->origin;
 	// try all single bits first
 	static int jitterbits[8] = {0,4,1,2,3,5,6,7};
 
 	// snap velocity to eigths
 	for (i=0 ; i<3 ; i++)
-		pm->s.velocity[i] = (int)(pml.velocity[i]*8);
+		pml.w->velocity[i] = PM_Fixed (pml.velocity[i]*8);
 
 	for (i=0 ; i<3 ; i++)
 	{
 		if (pm_snap_nearest)
 		{
 			// kpded2's "snp": round to the nearest eighth; the jitter goes towards the exact position
-			pm->s.origin[i] = (int)(pml.origin[i] * 8 + (pml.origin[i] < 0 ? -0.5f : 0.5f));
-			if (pm->s.origin[i] * 0.125f == pml.origin[i])
+			origin[i] = PM_Fixed (pml.origin[i] * 8 + (pml.origin[i] < 0 ? -0.5f : 0.5f));
+			if (origin[i] * 0.125f == pml.origin[i])
 				sign[i] = 0;
-			else if (pm->s.origin[i] * 0.125f < pml.origin[i])
+			else if (origin[i] * 0.125f < pml.origin[i])
 				sign[i] = 1;
 			else
 				sign[i] = -1;
@@ -1432,71 +1476,28 @@ void PM_SnapPosition (void)
 			sign[i] = 1;
 		else 
 			sign[i] = -1;
-		pm->s.origin[i] = (int)(pml.origin[i]*8);
-		if (pm->s.origin[i]*0.125 == pml.origin[i])
+		origin[i] = PM_Fixed (pml.origin[i]*8);
+		if (origin[i]*0.125 == pml.origin[i])
 			sign[i] = 0;
 	}
-	VectorCopy (pm->s.origin, base);
+	VectorCopy (origin, base);
 
 	// try all combinations
 	for (j=0 ; j<8 ; j++)
 	{
 		bits = jitterbits[j];
-		VectorCopy (base, pm->s.origin);
 		for (i=0 ; i<3 ; i++)
-			if (bits & (1<<i) )
-				pm->s.origin[i] += sign[i];
+			origin[i] = PM_Hold (base[i], (bits & (1<<i)) ? sign[i] : 0);
 
 		if (PM_GoodPosition ())
 			return;
 	}
 
 	// go back to the last position
-	VectorCopy (pml.previous_origin, pm->s.origin);
+	VectorCopy (pml.previous_origin, origin);
 //	Com_DPrintf ("using previous_origin\n");
 }
 
-#if 0
-//NO LONGER USED
-/*
-================
-PM_InitialSnapPosition
-
-================
-*/
-void PM_InitialSnapPosition (void)
-{
-	int		x, y, z;
-	short	base[3];
-
-	VectorCopy (pm->s.origin, base);
-
-	for (z=1 ; z>=-1 ; z--)
-	{
-		pm->s.origin[2] = base[2] + z;
-		for (y=1 ; y>=-1 ; y--)
-		{
-			pm->s.origin[1] = base[1] + y;
-			for (x=1 ; x>=-1 ; x--)
-			{
-				pm->s.origin[0] = base[0] + x;
-				if (PM_GoodPosition ())
-				{
-					pml.origin[0] = pm->s.origin[0]*0.125;
-					pml.origin[1] = pm->s.origin[1]*0.125;
-					pml.origin[2] = pm->s.origin[2]*0.125;
-					VectorCopy (pm->s.origin, pml.previous_origin);
-					return;
-				}
-			}
-		}
-	}
-
-	Com_DPrintf ("Bad InitialSnapPosition\n");
-}
-#else
-
-#endif
 /*
 ================
 PM_InitialSnapPosition
@@ -1506,21 +1507,22 @@ PM_InitialSnapPosition
 void PM_InitialSnapPosition(void)
 {
 	int        x, y, z;
-	short      base[3];
+	int        base[3];
+	int        *origin = pml.w->origin;
 
-	VectorCopy (pm->s.origin, base);
+	VectorCopy (origin, base);
 
 	for ( z =1 ; z>=-1 ; z--) {
-		pm->s.origin[2] = base[2] + z;
+		origin[2] = PM_Hold (base[2], z);
 		for ( y =1 ; y>=-1 ; y--) {
-			pm->s.origin[1] = base[1] + y;
+			origin[1] = PM_Hold (base[1], y);
 			for ( x =1 ; x>=-1 ; x--) {
-				pm->s.origin[0] = base[0] + x;
+				origin[0] = PM_Hold (base[0], x);
 				if (PM_GoodPosition ()) {
-					pml.origin[0] = pm->s.origin[0]*0.125;
-					pml.origin[1] = pm->s.origin[1]*0.125;
-					pml.origin[2] = pm->s.origin[2]*0.125;
-					VectorCopy (pm->s.origin, pml.previous_origin);
+					pml.origin[0] = origin[0]*0.125;
+					pml.origin[1] = origin[1]*0.125;
+					pml.origin[2] = origin[2]*0.125;
+					VectorCopy (origin, pml.previous_origin);
 					return;
 				}
 			}
@@ -1580,12 +1582,13 @@ void PM_ClampAngles (void)
 
 /*
 ================
-Pmove
+PM_MoveState
 
-Can be called by either the server or the client
+One move with the position and velocity in *w (in and out); pm->s.origin and pm->s.velocity are neither read nor
+written. Can be called by either the server or the client
 ================
 */
-void Pmove (pmove_t *pmove)
+void PM_MoveState (pmove_t *pmove, pmwide_t *w, qboolean narrow)
 {
 	pm = pmove;
 
@@ -1599,19 +1602,19 @@ void Pmove (pmove_t *pmove)
 	pm->footsteptype = pm->wall_collision = 0;
 
 	// clear all pmove local vars
-	memset (&pml, 0, sizeof(pml));
+	pml = (pml_t){ .w = w, .narrow = narrow };
 
 	// convert origin and velocity to float values
-	pml.origin[0] = pm->s.origin[0]*0.125;
-	pml.origin[1] = pm->s.origin[1]*0.125;
-	pml.origin[2] = pm->s.origin[2]*0.125;
+	pml.origin[0] = w->origin[0]*0.125;
+	pml.origin[1] = w->origin[1]*0.125;
+	pml.origin[2] = w->origin[2]*0.125;
 
-	pml.velocity[0] = pm->s.velocity[0]*0.125;
-	pml.velocity[1] = pm->s.velocity[1]*0.125;
-	pml.velocity[2] = pm->s.velocity[2]*0.125;
+	pml.velocity[0] = w->velocity[0]*0.125;
+	pml.velocity[1] = w->velocity[1]*0.125;
+	pml.velocity[2] = w->velocity[2]*0.125;
 
 	// save old org in case we get stuck
-	VectorCopy (pm->s.origin, pml.previous_origin);
+	VectorCopy (w->origin, pml.previous_origin);
 
 	pml.frametime = pm->cmd.msec * 0.001;
 
@@ -1712,6 +1715,27 @@ void Pmove (pmove_t *pmove)
 
 /*
 ================
+Pmove
+
+gi.Pmove: one move with pm->s's own position and velocity, stored in its 16 bits
+================
+*/
+void Pmove (pmove_t *pmove)
+{
+	pmwide_t	w;
+	int			i;
+
+	PM_WidenState (&pmove->s, &w);
+	PM_MoveState (pmove, &w, true);
+	for (i = 0; i < 3; i++)
+	{
+		pmove->s.origin[i] = (short)w.origin[i];
+		pmove->s.velocity[i] = (short)w.velocity[i];
+	}
+}
+
+/*
+================
 PM_Step
 
 Pmove with its two globals as arguments: pm_snap_nearest is set from step for the call and is false after it, and
@@ -1741,34 +1765,5 @@ void PM_WidenState (const pmove_state_t *s, pmwide_t *w)
 	{
 		w->origin[i] = s->origin[i];
 		w->velocity[i] = s->velocity[i];
-	}
-}
-
-/*
-================
-PM_MoveState
-
-One move with the position and velocity in *w, held in pm->s's 16 bits for the move; pm->s.origin and
-pm->s.velocity are as they were afterwards
-================
-*/
-void PM_MoveState (pmove_t *pmove, pmwide_t *w, qboolean narrow)
-{
-	short	origin[3], velocity[3];
-	int		i;
-
-	for (i = 0; i < 3; i++)
-	{
-		origin[i] = pmove->s.origin[i];
-		velocity[i] = pmove->s.velocity[i];
-		pmove->s.origin[i] = (short)w->origin[i];
-		pmove->s.velocity[i] = (short)w->velocity[i];
-	}
-	Pmove (pmove);
-	PM_WidenState (&pmove->s, w);
-	for (i = 0; i < 3; i++)
-	{
-		pmove->s.origin[i] = origin[i];
-		pmove->s.velocity[i] = velocity[i];
 	}
 }
