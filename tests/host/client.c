@@ -259,7 +259,7 @@ static void Host_Spoof_f (void)
 }
 
 // host_netdrop MS: every datagram the server sends the client is lost for the next MS milliseconds of the virtual clock
-// (net_unix.c); what the client sends still arrives. A link that is down for a while (the scene kpnp_starved)
+// (net_queue.c); what the client sends still arrives. A link that is down for a while (the scene kpnp_starved)
 static void Host_NetDrop_f (void)
 {
 	int		msec = atoi (Cmd_Argv (1));

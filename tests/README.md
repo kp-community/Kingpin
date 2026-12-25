@@ -2,7 +2,8 @@
 
 Two sets of tests, both built with the CMake option `KP_BUILD_TESTS` and run with CTest: on Windows the renderer tests
 (below), elsewhere the headless test host (see "The headless test host") and its server scenarios (see "The server
-scenarios"). On Windows the option also builds the host's null renderer for the real engine (see "The real engine").
+scenarios"). On Windows the option also builds the host's null renderer for the real engine (see "The real engine"), and
+the host itself, which plays the server scenarios there on the x86 build with an x86 game library (see "On Windows x86").
 
 The renderer tests check the renderer (`ref_kpc.dll`, `ref_kpc64.dll` on x64) through its interface with the engine, without the game, and without game data except in
 the retail scenes, which draw your own Kingpin 1.21 data.
@@ -63,7 +64,8 @@ For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
   mismatches) and `shots.txt` (the hash lines of the frames).
 - `KP_GAME_DIR` is a Kingpin 1.21 folder (the one with `main\pak0.pak`) for the retail scenes; without it they show
   as skipped.
-- The renderer tests build on Windows only for now. Elsewhere the option builds the headless test host instead.
+- The renderer tests build on Windows only for now. Elsewhere the option builds the headless test host and all its
+  tests instead (on Windows x86 it builds the host for the server scenarios only).
 
 ## The retail scenes
 
@@ -303,14 +305,17 @@ loads.
 `kphost` (in `host/`) is the engine's client and server in one program, with no window, no sound device and no network,
 on a clock that moves only when the host says so, so two runs are the same. It compiles the engine's own sources (the
 `KP_ENGINE_SOURCES` list of the top-level `CMakeLists.txt`) with its own system files in place of the platform's. It
-builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`).
+builds on Linux (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`), where all of its tests run, and on Windows
+(`win32-release`), where it plays the server scenarios (see "On Windows x86").
 
 | Path | What |
 |---|---|
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
-| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines; the stub game linked in gets the server's `GetExtension` as a game library's `SetGameExtensions` would (KP-RFC 0002) |
-| `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
-| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes; `host_spoof ADDRESS WORD TEXT`, which puts a connectionless datagram `WORD`, new line, `TEXT`, new line in the client's queue as if from ADDRESS; `host_netdrop MS`, which loses every datagram the server sends the client for the next MS milliseconds (1 to 60000) of the virtual clock (`net_unix.c`), what the client sends still arriving |
+| `host/sys_host.c` | the system layer every system shares: `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; in server mode the console's input is the scenario's operator lines |
+| `host/sys_unix.c`, `host/sys_win.c` | the system's own part: the engine's `unix/q_shunix.c` or `win32/q_shwin.c` with the functions the host replaces renamed out of the way; the home folder (on Windows from `HOME`, as on Linux: the engine on Windows has none); the game library (`dlopen`, `LoadLibrary`), and without one the stub game linked in, which gets the server's `GetExtension` as a game library's `SetGameExtensions` would (KP-RFC 0002); the sockets the process holds; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`, `win32/sys_tcp.c`) |
+| `host/net_queue.c` | every datagram between the client and the server passing through one queue in place of the engine's loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
+| `host/net_unix.c`, `host/net_win.c` | the engine's `unix/net_udp.c` or `win32/net_wins.c`, with the functions `net_queue.c` replaces renamed out of the way |
+| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes; `host_spoof ADDRESS WORD TEXT`, which puts a connectionless datagram `WORD`, new line, `TEXT`, new line in the client's queue as if from ADDRESS; `host_netdrop MS`, which loses every datagram the server sends the client for the next MS milliseconds (1 to 60000) of the virtual clock (`net_queue.c`), what the client sends still arriving |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/frameevents.c` | the console command `host_frameevents`: two recording observers of the client's frame events (`client/kpframe.h`), for the frame event scenes; `host_hudreassemble` asks for a reassembly of the asset sources from the next `HudDrawing` |
 | `loaders/assets.c` | the host's asset sources (`qcommon/kpassets.h`): a registration of its own and a memory source of named assets, which the loader cases lay over a case's folder (`assets=SPEC`, see "The loader tests") and a server scenario's `assets` line lays before the server starts |
@@ -332,7 +337,10 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 
 `unix/q_shunix.c` and `unix/net_udp.c` are left out of the host's list of engine sources: `sys_unix.c` and
 `net_unix.c` include them, with the functions they replace renamed out of the way. `unix/sys_unix.c` and
-`unix/sys_signal.c` are left out too: the host has its own system layer (`tests/host/sys_unix.c`) and no signal handling.
+`unix/sys_signal.c` are left out too: the host has its own system layer (`sys_host.c`, `sys_unix.c`) and no signal
+handling. On Windows the same holds for `win32/q_shwin.c` and `win32/net_wins.c` (`sys_win.c`, `net_win.c`), and
+`win32/sys_win.c`, `conproc.c`, `sys_crash.c`, `sys_sdldll.c`, `win_focus.c`, `in_joy.c` (`unix/in_joy_null.c` in its
+place) and the version resource are left out.
 
 ```
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
@@ -1138,7 +1146,7 @@ python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kph
 
 | Command | What |
 |---|---|
-| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S] [--game-library FILE] [--set NAME VALUE]... [--drop-kpnp]` | checks the scenarios; `--bless` writes the hash files once the checks above hold; `--game-library` plays them against that game library (`kphost --game-library`); `--set` plays them with a further setting, written to the new home folder's `config.cfg` (the command line has no room for more in some scenarios): with `--set sv_kpnp 1` every scenario must give its hashes but where a status reply carries the key `kpnp` (CTest's runs with it leave out the `closed_level_*` scenarios, whose refusal and console line name KPNP then, and which have KPNP twins); `--drop-kpnp` leaves that key out of the plays' logs, so that they meet the hashes of the plays without (it cannot bless) |
+| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless \| --no-trace-hash]] [--only A,B] [--explain] [--max-seconds S] [--game-library FILE] [--set NAME VALUE]... [--drop-kpnp]` | checks the scenarios; `--bless` writes the hash files once the checks above hold; `--game-library` plays them against that game library (`kphost --game-library`); `--set` plays them with a further setting, written to the new home folder's `config.cfg` (the command line has no room for more in some scenarios): with `--set sv_kpnp 1` every scenario must give its hashes but where a status reply carries the key `kpnp` (CTest's runs with it leave out the `closed_level_*` scenarios, whose refusal and console line name KPNP then, and which have KPNP twins); `--drop-kpnp` leaves that key out of the plays' logs, so that they meet the hashes of the plays without (it cannot bless); `--no-trace-hash` leaves the hash files' `trace` line out of the check (see "On Windows x86") |
 | `scenario NAME`, `scenario --names` | prints a scenario's files, or the scenarios' names |
 | `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE] [--normalise]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`), normalised with `--normalise` |
 | `wakes --kphost EXE --game DIR --out DIR [--only A,B]` | plays each scenario under both wake schedules and compares the two logs |
@@ -1166,6 +1174,50 @@ does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has
 that follows it, a query client's file holds `oob (text)` and `wait (msec)` lines only, and a
 player's holds `move` (with `buttons` for the attack), `cmd` and `wait`. A pull request that changes a hash file says which
 keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
+
+### On Windows x86
+
+On Windows `KP_BUILD_TESTS` builds `kphost.exe` with the x86 compiler the engine ships with (`win32-release`; not
+`win64`), and the stub game as an x86 game library (`kpgame.dll`, exporting `GetGameAPI` and `SetGameExtensions`), so the scenarios play
+with the 32-bit layouts of `game.h` against a 32-bit game library, such as a game project's own `gamex86.dll`. The
+command line is the one above. As on Linux the home folder is `HOME`'s `.kingpin` (the engine on Windows has none: the
+host gives it one, so a play writes its files where the checks look for them), the host opens no socket (it counts
+the process's rows in the system's UDP and TCP tables, which hold every socket bound to an address), and a game library
+that cannot be loaded ends the play with `LoadLibrary`'s error code, with no dialog box.
+
+The hash files are those blessed on Linux (x86-64). Measured on every scenario (2026-12-25): the `handshake`, `wire`,
+`state` and `file` lines are the same on Windows x86; the `trace` line is not, because the trace holds the sizes the
+stub game allocates for its edicts and clients (`gi TagMalloc`), which follow the pointer size. So the Windows tests run
+`svplay.py` with `--no-trace-hash`: the trace is still written, the plays are still compared with each other and with
+the play without the trace, and the hash files' other lines are checked; `--bless` with it is refused, so hash files
+are blessed on Linux only. A game project that keeps its own hash files checks its x86 build the same way, against the
+files blessed with its 64-bit build.
+
+| Test | On Windows |
+|---|---|
+| `host.content` | the generated game folder |
+| `server.game_library` | `join_leave` against `kpgame.dll`, the x86 game library: every pull request |
+| `server.scenario.<name>` | every scenario, label `prerelease`: before a release (about a minute at `-j 4`); in a build with libkpnp also the `kpnp_*` scenarios and the `.sv_kpnp` plays |
+| `server.twin` | in a build with libkpnp, labels `twin` and `prerelease` |
+| `server.diff` | as on Linux |
+
+The host's other tests (the client scenes, the demos, the loader cases) run on Linux only; `--casepath-test` fails on
+Windows, which matches names without regard to case itself.
+
+A game project runs its x86 game library in it, from a build of this repository at the commit its hash files name, in
+a Developer Command Prompt for x86 (`tools\vc14env.cmd`), with the Python of `requirements.txt` (see "The loader tests"):
+
+```
+cmake --preset win32-release -B build\win32-tests -DKP_BUILD_TESTS=ON -DPython3_EXECUTABLE=<venv>\Scripts\python.exe
+cmake --build build\win32-tests --target kphost kpgame
+ctest --test-dir build\win32-tests -R "^(host\.content|server\.game_library)$"
+python tests\server\svplay.py scenarios --kphost build\win32-tests\tests\host\kphost.exe ^
+  --game build\win32-tests\tests\host\game --out %TEMP%\scenarios --game-library <its build>\gamex86.dll --only join_leave
+```
+
+`host.content` writes the generated game folder (`build\win32-tests\tests\host\game`); `server.game_library` checks
+the host with the stub game. A game project that checks the scenarios against hash files of its own, blessed with its
+64-bit build, passes them to `svplay.py` with `--hashes` and `--no-trace-hash`.
 
 ## The real engine
 
@@ -1899,7 +1951,7 @@ own, "Pre-release tests", in the jobs that run the loader tests.
 
 | Job | Runs | ctest | Pre-release tests | Why |
 |---|---|---|---|---|
-| `win32-release` | always | `-LE prerelease` | `-L prerelease` | the renderer tests on the shipped build, the loaders on x86 |
+| `win32-release` | always | `-LE prerelease` | `-L prerelease` | the renderer tests on the shipped build, the loaders on x86, the server scenarios on x86 (`server.game_library`; every scenario in the pre-release tests) |
 | `win64` | release | `-LE "selftest\|prerelease"` | `-L prerelease -LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
 | `linux-gcc` | always | `-LE prerelease` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
 | `linux-clang` | release | `-LE 'loader\|worst\|selftest'` | | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |

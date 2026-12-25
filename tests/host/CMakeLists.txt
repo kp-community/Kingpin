@@ -1,6 +1,7 @@
 # kphost, the headless test host: the engine's own sources (KP_ENGINE_SOURCES) with the host's system layer, and its
-# tests (tests/README.md, "The headless test host"). On every platform: the host's null renderer as a renderer library
-# for the engine; on Windows, the tests of the engine with it (tests/README.md, "The real engine").
+# tests (tests/README.md, "The headless test host"). On Windows: with the x86 build, kphost and the stub game library
+# for the server scenarios (tests/server), and the host's null renderer as a renderer library for the engine, with the engine's tests
+# (tests/README.md, "The real engine").
 
 set(KP_DEMO_DIR "" CACHE PATH "Demos recorded on the Kingpin 1.21 data (kp-bench's): the retail demo tests play them")
 set(_play "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/play.py")
@@ -62,19 +63,34 @@ if(WIN32)
 			--out "${_work}/out/saves"
 			--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail" ${_orig})
 	set_tests_properties(host.engine_saves PROPERTIES LABELS "host;retail" TIMEOUT 1800 SKIP_RETURN_CODE 77)
-	return()
+	# kphost plays the server scenarios on Windows with the x86 build only (tests/README.md, "On Windows x86")
+	if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+		return()
+	endif()
 endif()
 
-# sys_unix.c and net_unix.c include these two with their clock and their packet functions replaced; sys_unix.c also
-# stands in for the system layer (unix/sys_tcp.c's threads and TCP connection are the engine's own)
+# kphost: the engine's sources with the host's system layer in place of the platform's (sys_host.c, with sys_unix.c or
+# sys_win.c, which include the platform's q_shunix.c or q_shwin.c with the functions they replace renamed out of the
+# way), its network in place of the platform's (net_queue.c, with net_unix.c or net_win.c, which include net_udp.c or
+# net_wins.c the same way), and client.c, snd_null.c and ref_null.c in place of the SDL3 layer's window, input and sound
 set(_engine ${KP_ENGINE_SOURCES})
-list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c unix/sys_signal.c unix/sys_unix.c)
-# client.c, snd_null.c and ref_null.c stand in for the SDL3 layer's window, input and sound
+if(WIN32)
+	# also the program's entry and console, its crash report, its window's focus, the joystick (unix/in_joy_null.c's
+	# none instead) and the version resource
+	list(REMOVE_ITEM _engine win32/q_shwin.c win32/net_wins.c win32/sys_win.c win32/conproc.c win32/sys_crash.c
+		win32/sys_sdldll.c win32/win_focus.c win32/in_joy.c ${KP_RESOURCE})
+	list(APPEND _engine unix/in_joy_null.c)
+	set(_host_sys sys_win.c net_win.c)
+else()
+	# also the signal handling; unix/sys_tcp.c's threads and TCP connection are the engine's own
+	list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c unix/sys_signal.c unix/sys_unix.c)
+	set(_host_sys sys_unix.c net_unix.c)
+endif()
 list(REMOVE_ITEM _engine ${KP_SDL_SOURCES})
 list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 
 add_executable(kphost
-	main.c client.c frameevents.c screenlayers.c posetest.c clrec.c net_unix.c ref_null.c ${_null_anim} snd_null.c sys_unix.c ../game/game.c ../replay/refrec.c
+	main.c client.c frameevents.c screenlayers.c posetest.c clrec.c net_queue.c ref_null.c ${_null_anim} snd_null.c sys_host.c ${_host_sys} ../game/game.c ../replay/refrec.c
 	../replay/rrfields.c ../server/svrec.c ../server/gitrace.c ../loaders/engine.c ../loaders/assets.c ../loaders/cmapcase.c ../loaders/cmquery.c ../loaders/manifest.c ../loaders/sound.c ${_engine})
 # compiled as the engine is: its definitions, its generated headers and hidden symbols
 target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
@@ -82,23 +98,39 @@ target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRE
 add_dependencies(kphost kp_buildid)
 # the downstream modules' engine files, which the engine's list of calls names (cmake/downstream.cmake)
 kp_downstream_test_host(kphost ENGINE)
-target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
-target_link_libraries(kphost PRIVATE ${KP_KPNP_LIBRARIES})
-if(KP_KPNP_DIR)
-	# the server's tables as the host declares them, and the map's area count as it states it (kpnptables.c)
-	target_sources(kphost PRIVATE kpnptables.c)
-	target_link_options(kphost PRIVATE -Wl,--wrap=MSG_KpnpTableDescs -Wl,--wrap=CM_NumAreas)
+if(WIN32)
+	# the system libraries the engine's files call here (no SDL3, no window), and iphlpapi for Host_OpenSockets
+	target_link_libraries(kphost PRIVATE kpsvclient winmm ws2_32 iphlpapi kernel32)
+else()
+	target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
+	if(KP_KPNP_DIR)
+		# the server's tables as the host declares them, and the map's area count as it states it (kpnptables.c): for
+		# the client scenes, which run on Linux only (GNU ld's --wrap)
+		target_sources(kphost PRIVATE kpnptables.c)
+		target_link_options(kphost PRIVATE -Wl,--wrap=MSG_KpnpTableDescs -Wl,--wrap=CM_NumAreas)
+	endif()
 endif()
+target_link_libraries(kphost PRIVATE ${KP_KPNP_LIBRARIES})
 set_target_properties(kphost PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-# the stub game as a game library of its own, which server.game_library and host.dedicated_console load
+# the stub game as a game library of its own, which server.game_library and host.dedicated_console load; on Windows its
+# exports are named as the engine looks them up
 add_library(kpgame MODULE ../game/game.c ../game/gamelib.c ../../game/q_shared.c)
 target_compile_definitions(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+if(WIN32)
+	target_link_options(kpgame PRIVATE /EXPORT:GetGameAPI /EXPORT:SetGameExtensions)
+endif()
 set_target_properties(kpgame PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
+# the generated game folder, which the host's tests and the server scenarios play on
 add_test(NAME host.content
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../replay/run.py" content "${_work}/game")
 set_tests_properties(host.content PROPERTIES FIXTURES_SETUP host_data LABELS host)
+# the host's own tests run on Linux; on Windows kphost plays the server scenarios (tests/server)
+if(WIN32)
+	return()
+endif()
+
 add_test(NAME host.generated_demo
 	COMMAND ${_play} generated --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/generated"
 		--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes")

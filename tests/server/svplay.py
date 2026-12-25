@@ -103,7 +103,8 @@ def play_scenario(
     log when drop (drop_kpnp): the server log; the exit code (1 also when the console holds an error) and the seconds
     it took"""
     out.mkdir(parents=True, exist_ok=True)
-    args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
+    # with forward slashes: kphost finds the input files beside the scenario's file by its last "/"
+    args = ["--server", scenario.resolve().as_posix(), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
     if not trace:
         args += ["--trace", "off"]
     if library:
@@ -568,9 +569,11 @@ def written_files(scenario: Path, out: Path, folders: list[str]) -> tuple[dict[s
     return found, ""
 
 
-def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes, files: dict[str, str]) -> str:
-    """checks (or blesses) a play's log and the files it wrote against the scenario's hash file; returns "ok" or a
-    failure"""
+def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes, files: dict[str, str], *, trace: bool = True) -> str:
+    """checks (or blesses) a play's log and the files it wrote against the scenario's hash file, without its trace line
+    when trace is false (the trace holds the sizes of the game's edicts and clients, which follow the pointer size, so
+    a play on another architecture than the blessing's gives another); returns "ok" or a failure"""
+    unchecked = {"reference"} if trace else {"reference", "trace"}
     path = hashes.folder / f"{name}.svhash"
     old = path.read_text().splitlines() if path.is_file() else []
     if old and old[0] != SVHASH:
@@ -588,16 +591,23 @@ def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes, files: dict[st
     if not old:
         return f"no hash file {path} (bless it with --bless)"
     for key, line in new.items():
-        if key != "reference" and held.get(key) != line:
+        if key not in unchecked and held.get(key) != line:
             return f"{key} differs: {held.get(key)} in the hash file, {line} now" + play.first_block(
                 held.get(key, ""), line
             )
-    for key in held.keys() - new.keys():
+    for key in held.keys() - new.keys() - unchecked:
         return f"the hash file has a line {held[key]} that this play does not give"
     return "ok"
 
 
 # ---- checking a scenario ----
+
+
+def hash_note(a: argparse.Namespace, hashes: play.Hashes | None) -> str:
+    """what a scenario's ok line says of its hashes: blessed, or checked without the trace line"""
+    if hashes and hashes.bless:
+        return " (blessed)"
+    return " (the trace hash not compared)" if hashes and a.no_trace_hash else ""
 
 
 def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Hashes | None) -> str:
@@ -662,7 +672,7 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     if failed:
         print(f"{name}: FAIL: {'; '.join(failed)}")
         return "fail"
-    result = check_hashes(name, logs[WAKES[0]], hashes, files) if hashes else "ok"
+    result = check_hashes(name, logs[WAKES[0]], hashes, files, trace=not a.no_trace_hash) if hashes else "ok"
     if result != "ok":
         print(f"{name}: FAIL: {result}")
         print(f"  svplay.py explain --kphost KPHOST --game DIR --scenario {name} --hashes {a.hashes} --out DIR")
@@ -671,9 +681,8 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     if a.max_seconds and max(times) > a.max_seconds:
         print(f"{name}: FAIL: a play took {took}, more than {a.max_seconds} s")
         return "fail"
-    blessed = " (blessed)" if hashes and hashes.bless else ""
     print(
-        f"{name}: ok{blessed}: played twice and once under each wake schedule and once without the trace, "
+        f"{name}: ok{hash_note(a, hashes)}: played twice and once under each wake schedule and once without the trace, "
         f"{logs[WAKES[0]].frames} frames, same log, the same hashes under both schedules and without the trace, "
         f"{took} at most"
     )
@@ -697,6 +706,9 @@ def cmd_scenarios(a: argparse.Namespace) -> int:
         return 2
     if a.drop_kpnp and a.bless:
         print("--drop-kpnp plays against the hash files as they are: it cannot bless them")
+        return 2
+    if a.bless and a.no_trace_hash:
+        print("--bless with --no-trace-hash would write hash files without the trace line")
         return 2
     a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
     a.game_library = str(Path(a.game_library).resolve()) if a.game_library else ""
@@ -839,6 +851,11 @@ def main() -> int:
         "--drop-kpnp",
         action="store_true",
         help="leave the key kpnp out of the plays' logs, which a status reply holds with --set sv_kpnp 1",
+    )
+    sc.add_argument(
+        "--no-trace-hash",
+        action="store_true",
+        help="leave the hash files' trace line out of the check (a play on another architecture than the blessing's)",
     )
     sc.set_defaults(run=cmd_scenarios)
     ex.add_argument("--scenario", required=True, help="the scenario's name (svscenes.py)")

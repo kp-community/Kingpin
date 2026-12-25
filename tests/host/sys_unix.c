@@ -12,16 +12,15 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// the headless test host's system layer on Unix: the engine's unix/q_shunix.c with the virtual clock in place of its
-// own
+// the headless test host's system layer on Unix (the part every system shares is sys_host.c): the engine's
+// unix/q_shunix.c with the virtual clock in place of its own
 #include <dirent.h>
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
-#include <setjmp.h>
 
-#define Sys_Milliseconds	Sys_HostMilliseconds
+#define Sys_Milliseconds	Sys_UnixMilliseconds
 #include "../../unix/q_shunix.c"		// NOLINT(bugprone-suspicious-include)
 #undef Sys_Milliseconds
 
@@ -29,14 +28,6 @@ See the GNU General Public License for more details.
 #include "../server/gitrace.h"
 
 const char	host_os[] = "linux";
-int			host_time;
-jmp_buf		host_quit;
-
-int Sys_Milliseconds (void)
-{
-	curtime = host_time;
-	return curtime;
-}
 
 // Sys_HomeDir reads it from HOME
 void Host_SetHome (const char *dir)
@@ -44,50 +35,13 @@ void Host_SetHome (const char *dir)
 	setenv ("HOME", dir, 1);
 }
 
-double Sys_MicroSeconds (void)
-{
-	return host_time * 1000.0;
-}
-
-void Sys_Error (char *error, ...)
-{
-	va_list	ap;
-	char	text[1024];
-
-	va_start (ap, error);
-	vsnprintf (text, sizeof(text), error, ap);
-	va_end (ap);
-	fprintf (stderr, "kphost: Sys_Error: %s\n", text);
-	KPLOG (LA_CORE, LL_ERROR, "sys.error", "msg=%s", KPLog_Q (text));
-	KPLog_Shutdown ();
-	exit (3);
-}
-
-// after Com_Quit has shut the client and the server down
-void Sys_Quit (void)
-{
-	longjmp (host_quit, 1);
-}
-
 void Sys_Init (void)
 {
-}
-
-char *Sys_ConsoleInput (void)
-{
-	return Host_ConsoleInput ();
 }
 
 int Sys_ConsoleInputFd (void)
 {
 	return -1;
-}
-
-void Sys_ConsoleOutput (char *string)
-{
-	fputs (string, stdout);
-	Clrec_Print (string);
-	Svrec_Print (string);
 }
 
 static void	*game_library;		// --game-library's, while the server runs its game
@@ -132,37 +86,9 @@ struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
 	return Host_Traced () ? Gitrace_Wrap (parms, get_api, Svrec_Trace) : get_api (parms);
 }
 
-void Sys_AllowTaskSwitch (void)
-{
-}
-
-void Sys_CrashReport (const char *why, void *exception_pointers)
-{
-}
-
-uint64_t Sys_PhysicalMemory (void)
-{
-	return (uint64_t)1 << 30;
-}
-
-// the system's random source as a fixed sequence, so that plays repeat
-void Sys_RandomBytes (void *buffer, size_t size)
-{
-	static unsigned int	seed = 1;
-	unsigned char		*p = buffer;
-
-	while (size--)
-		*p++ = (unsigned char)Q_rand_r (&seed);
-}
-
 void Sys_Setenv (const char *name, const char *value)
 {
 	setenv (name, value, 1);
-}
-
-int Sys_ParentalLock (char *password, int size)
-{
-	return 0;
 }
 
 // how many of the process's open files are sockets (Linux's /proc/self/fd)

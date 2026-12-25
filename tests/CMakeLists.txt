@@ -1,6 +1,7 @@
 # The tests (KP_BUILD_TESTS), registered with CTest (tests/README.md says how to run them): on Windows the renderer
-# tests (kpreplay, the replay host, and a test per replay scene) and the null renderer for the real engine; elsewhere
-# the headless test host (host/) and its server scenarios (server/).
+# tests (kpreplay, the replay host, and a test per replay scene), the null renderer for the real engine and the server
+# scenarios in the headless test host; elsewhere the headless test host (host/) with all its tests and its server
+# scenarios (server/).
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
@@ -23,8 +24,11 @@ add_subdirectory(unit)
 add_subdirectory(host)
 add_subdirectory(loaders)
 add_subdirectory(downstream)
-if(NOT WIN32)
+# the server scenarios: on Windows with the x86 build only (tests/README.md, "On Windows x86")
+if(NOT WIN32 OR CMAKE_SIZEOF_VOID_P EQUAL 4)
 	add_subdirectory(server)
+endif()
+if(NOT WIN32)
 	return()
 endif()
 

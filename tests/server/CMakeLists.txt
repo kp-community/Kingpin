@@ -1,5 +1,5 @@
 # The server scenarios (tests/README.md, "The server scenarios"): the scripted clients' library, which kphost links, the
-# server diff's own tests and a test per scenario.
+# server diff's own tests and a test per scenario, on Linux and on Windows x86 (tests/README.md, "On Windows x86").
 
 # a client's KPNP side (the option kpnp) with libkpnp, a stand-in without it
 if(KP_KPNP_DIR)
@@ -16,6 +16,19 @@ target_link_libraries(kpsvclient PRIVATE ${KP_KPNP_LIBRARIES})
 
 set(_svplay "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svplay.py")
 set(_game "${CMAKE_CURRENT_BINARY_DIR}/../host/game")
+# A 32-bit build checks the hash files, blessed on Linux x86-64, but for their trace line, which holds the sizes of the
+# stub game's edicts and clients (gi TagMalloc), which follow the pointer size. On Windows the scenarios run before a
+# release (label prerelease), as do the twin runs; server.game_library, the x86 game library, on every pull request.
+set(_hash_check)
+set(_scenario_labels "server;generated;scenarios")
+set(_twin_labels twin)
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+	set(_hash_check --no-trace-hash)
+endif()
+if(WIN32)
+	string(APPEND _scenario_labels ";prerelease")
+	string(APPEND _twin_labels ";prerelease")
+endif()
 
 add_test(NAME server.diff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_svdiff.py")
 set_tests_properties(server.diff PROPERTIES LABELS "server;generated;selftest" TIMEOUT 60)
@@ -32,9 +45,9 @@ foreach(_scenario IN LISTS _scenarios)
 		add_test(NAME server.scenario.${_scenario}
 			COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
 				--out "${CMAKE_CURRENT_BINARY_DIR}/out/scenarios" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
-				--only ${_scenario})
+				--only ${_scenario} ${_hash_check})
 		set_tests_properties(server.scenario.${_scenario} PROPERTIES FIXTURES_REQUIRED host_data
-			LABELS "server;generated;scenarios" TIMEOUT 60)
+			LABELS "${_scenario_labels}" TIMEOUT 60)
 	endif()
 endforeach()
 # a build with libkpnp plays every protocol 32 scenario a second time with sv_kpnp 1: the same hashes, but for the key
@@ -49,9 +62,9 @@ if(KP_KPNP_DIR)
 			add_test(NAME server.scenario.${_scenario}.sv_kpnp
 				COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
 					--out "${CMAKE_CURRENT_BINARY_DIR}/out/scenarios_sv_kpnp" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
-					--only ${_scenario} --set sv_kpnp 1 --drop-kpnp)
+					--only ${_scenario} --set sv_kpnp 1 --drop-kpnp ${_hash_check})
 			set_tests_properties(server.scenario.${_scenario}.sv_kpnp PROPERTIES FIXTURES_REQUIRED host_data
-				LABELS "server;generated;scenarios" TIMEOUT 60)
+				LABELS "${_scenario_labels}" TIMEOUT 60)
 		endif()
 	endforeach()
 endif()
@@ -61,7 +74,7 @@ if(KP_KPNP_DIR)
 	add_test(NAME server.twin
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svtwin.py" --kphost $<TARGET_FILE:kphost>
 			--game "${_game}" --out "${CMAKE_CURRENT_BINARY_DIR}/out/twin")
-	set_tests_properties(server.twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "twin" TIMEOUT 3600)
+	set_tests_properties(server.twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "${_twin_labels}" TIMEOUT 3600)
 endif()
 # join_leave against the stub game loaded as a game library: the same hashes as with the stub game linked in. The
 # library is also the probe of the extension interface (KP-RFC 0002): kphost registers a test extension, the library's
@@ -69,6 +82,6 @@ endif()
 add_test(NAME server.game_library
 	COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/out/game_library" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
-		--only join_leave --game-library $<TARGET_FILE:kpgame>)
+		--only join_leave --game-library $<TARGET_FILE:kpgame> ${_hash_check})
 set_tests_properties(server.game_library PROPERTIES ENVIRONMENT_MODIFICATION "KP_EXTPROBE=unset:"
 	FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)

@@ -59,13 +59,15 @@ struct refimport_s;
 struct game_import_s;
 struct game_export_s;
 
-// sys_unix.c
-extern const char	host_os[];		// the system's name, in the client-state log
+// sys_host.c
 extern int			host_time;		// the virtual clock (Sys_Milliseconds), in milliseconds
 extern jmp_buf		host_quit;		// Sys_Quit returns here
+
+// sys_unix.c, sys_win.c
+extern const char	host_os[];		// the system's name, in the client-state log
 void	Host_SetHome (const char *dir);	// the folder the engine writes its own files under
 int		Host_CasePathThreads (const char *dir);	// threads look up names in a folder at once; 0: all answers right
-int		Host_OpenSockets (void);				// how many of the process's open files are sockets
+int		Host_OpenSockets (void);				// how many sockets the process holds
 
 // loaders/engine.c: the loader cases of side engine in the manifest, results to out_path; 0 when all ran
 int		Loader_RunCases (const char *manifest_path, const char *out_path, const char *group, const char *only);
@@ -119,7 +121,7 @@ void	Svrec_Trace (const char *text);						// a trace line (gitrace.c); also befo
 void	Svrec_Mark (void);									// a datagram to a scripted client is kept: its wake line first
 void	Svrec_Text (const void *text, int len);				// lines of the log kept while a server frame was held
 
-// net_unix.c: the server scenario's impairment schedule (tests/README.md, "The server scenarios")
+// net_queue.c: the server scenario's impairment schedule (tests/README.md, "The server scenarios")
 int		Host_Impair (const char *line);	// a net line of the scenario; false: not one
 int		Host_NextHeld (void);			// when the next held datagram is due (INT_MAX: none)
 void	Host_Release (int now);			// delivers the held datagrams due by now
