@@ -668,7 +668,7 @@ void PART_DrawWeatherSprites (int n, const particle_t particles[]);
 extern const entity_t	*r_dlight_ent;		// the brush entity being drawn (its surfaces are lit in its own space), NULL for the world
 void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out);
 void R_DlightOrigin (const dlight_t *light, vec3_t origin);
-void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale);
+void R_TexAxisScale (float (*vecs)[4], float *scale);
 int R_TexAxisInt (double value);
 void R_MarkLineLight (dlight_t *light, unsigned bit);
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model);

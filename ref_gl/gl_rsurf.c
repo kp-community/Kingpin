@@ -1934,6 +1934,7 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 	medge_t		*pedges, *r_pedge;
 	float		*vec;
 	float		s, t;
+	float		(*lmvecs)[4] = R_LightmapVecs (fa);
 	glpoly_t	*poly;
 	vec3_t		total;
 
@@ -1979,13 +1980,13 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 		//
 		// lightmap texture coordinates
 		//
-		s = DotProduct (vec, fa->texinfo->vecs[0]) + fa->texinfo->vecs[0][3];
+		s = DotProduct (vec, lmvecs[0]) + lmvecs[0][3];
 		s -= fa->texturemins[0];
 		s += fa->light_s*16;
 		s += 8;
 		s /= gl_lms.width*16; //fa->texinfo->texture->width;
 
-		t = DotProduct (vec, fa->texinfo->vecs[1]) + fa->texinfo->vecs[1][3];
+		t = DotProduct (vec, lmvecs[1]) + lmvecs[1][3];
 		t -= fa->texturemins[1];
 		t += fa->light_t*16;
 		t += 8;

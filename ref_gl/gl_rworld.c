@@ -42,7 +42,7 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 
 #define RW_IBO_BYTES	(8 << 20)	// the index stream's least size
-#define WL_STRIDE		56			// 7 floats, 4 style bytes, 2 x vec3 (texinfo vecs)
+#define WL_STRIDE		56			// 7 floats, 4 style bytes, 2 x vec3 (the lightmap's axes)
 #define WL_A_STYLES		10			// generic attribute locations (8 and up alias the fixed texcoords on some drivers: stay clear of 0..9)
 #define WL_A_DLI		11
 #define WL_A_VEC0		12
@@ -238,8 +238,8 @@ void RW_Shutdown (void)
 static const char wl_vs[] =
 	"attribute vec4 a_styles;\n"		// WL_A_STYLES: the four style numbers of the surface (255 = none, 254 = fullbright, no data)
 	"attribute vec4 a_dli;\n"			// WL_A_DLI: up to four dlight indices (255 = none)
-	"attribute vec3 a_vec0;\n"			// WL_A_VEC0: texinfo vecs[0].xyz
-	"attribute vec3 a_vec1;\n"			// WL_A_VEC1: texinfo vecs[1].xyz
+	"attribute vec3 a_vec0;\n"			// WL_A_VEC0: the lightmap's axes (R_LightmapVecs), [0].xyz
+	"attribute vec3 a_vec1;\n"			// WL_A_VEC1: the lightmap's axes (R_LightmapVecs), [1].xyz
 	"uniform vec3 u_ls[256];\n"			// lightstyle rgb * gl_modulate
 	"varying vec2 v_st, v_lm;\n"
 	"varying vec3 v_pos, v_s0, v_s1, v_s2, v_s3, v_vec0, v_vec1;\n"
@@ -560,7 +560,7 @@ static void WL_Prepare (model_t *m)
 		wl_u_dc = GLP_Uniform (&wl_prog, "u_dc");
 		wl_u_fogon = GLP_Uniform (&wl_prog, "u_fogon");
 	}
-	// vertices: the 7 floats, the style bytes, the two texinfo vectors
+	// vertices: the 7 floats, the style bytes, the lightmap's two axes
 	vb = (byte *)malloc ((size_t)rw_nverts * WL_STRIDE);
 	if (!vb)
 		Mod_NoMemory ();
@@ -582,8 +582,8 @@ static void WL_Prepare (model_t *m)
 				o[28] = 254;
 				o[29] = o[30] = o[31] = 255;
 			}
-			memcpy (o + 32, s->texinfo->vecs[0], 12);
-			memcpy (o + 44, s->texinfo->vecs[1], 12);
+			memcpy (o + 32, R_LightmapVecs (s)[0], 12);
+			memcpy (o + 44, R_LightmapVecs (s)[1], 12);
 		}
 	}
 	GLB_CreateStatic (&wl_vbo, GLC_ARRAY_BUFFER, vb, rw_nverts * WL_STRIDE);
