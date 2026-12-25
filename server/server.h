@@ -150,6 +150,14 @@ typedef struct
 	qboolean		file_loaded;	// the buffer holds that file
 	qboolean		fail_due;		// a failure of the entry's transfer did not fit: told again after the next poll
 	qboolean		fed;			// a datagram from it reached the library since its last poll
+	uint64_t		rate_stated;	// the rate it states, bytes a second (its HELLO, then its PARAMs)
+	uint64_t		snap_own;		// the snapshot interval it asks for, microseconds (its "snap_usec")
+	uint32_t		snap_want;		// the interval sv_maxrate gives it, in ticks (0: none yet, the library follows its own)
+	uint32_t		snap_set;		// the interval the library was given (snap_want, until a PARAM finds room)
+	uint32_t		snap_most;		// the longest snap_want, for kpnp.closed
+	int				window_frame;	// the server frame its second of sends began (SVK_CapWindow)
+	uint64_t		window_bytes;	// its bytes sent then
+	uint64_t		window_snaps;	// its snapshots sent then
 } client_kpnp_t;
 
 // what a protocol 32 client's connection carried, for its client.closed event (sv_send.c); the datagrams and their bytes
@@ -493,6 +501,7 @@ void SV_KpnpKicked (client_t *cl);				// before a kick's drop: closes as "remove
 int SV_KpnpSleep (int msec);					// at most msec, less when a connection has something due sooner
 void SV_KpnpTick (void);						// before the frame's messages are sent: the world as KPNP clients see it
 void SV_KpnpSend (client_t *cl);				// a KPNP client's messages of the frame
+void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote KPNP client's cap
 // a unit for a KPNP client (SV_ClientUnit): never drops the client, which a game call may be sending to
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
 void SV_KpnpConfigstring (int index);			// configstring index changed during the game

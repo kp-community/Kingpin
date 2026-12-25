@@ -1463,7 +1463,7 @@ def maxrate_fps() -> Scenario:
     s.op(2500, "sv_maxrate 0")
     s.sv(at(50, FAST), "rates")
     s.expect_con("framerate 1 10")
-    s.expect_nocon("framerate 1 40")
+    s.expect_no_con("framerate 1 40")
     s.expect_con("framerate 2 40")
     s.expect_rate(1, 10000, 2400)
     s.expect_rate(1, 15000, 2600)
@@ -1603,6 +1603,38 @@ def kpnp_fps40() -> Scenario:
     walk(s.client(700, options=("fps=20",)), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 5000)
     s.expect_con("framerate 3 20")
     s.expect(3, "spawned", 5500)
+    return s
+
+
+@scenario
+def kpnp_maxrate() -> Scenario:
+    """sv_maxrate caps what a KPNP client is sent through its snapshot interval, as the library paces it to the rate it
+    states: on a server at 40 frames a second started with sv_maxrate 5000, client 1 states 40000 and client 2 states
+    4000, and both are given 10 snapshots a second (a cap below 15000, as for protocol 32), whose bytes stay under the
+    cap when forty-eight turning entities appear. The operator lifts the cap, and both are given their own interval
+    again, a tick. Once client 2 has left the operator sets sv_maxrate 100, which reads as 2500, the least a KPNP peer
+    reads: client 1 is given 10 snapshots a second, and after a second whose bytes pass the cap, fewer."""
+    s = fast_server(kpnp_maxrate, 9000)
+    s.set("sv_kpnp", "1")
+    s.set("sv_maxrate", "5000")
+    s.client(500, 8500, options=("kpnp", "rate=40000")).move(7500)
+    s.client(600, 6000, options=("kpnp", "rate=4000")).move(5000)
+    for i in range(48):
+        s.sv(at(25, FAST), "spawn", s.first + i, BOX, 24 + 28 * (i % 8), 24 + 40 * (i // 8), 0)
+        s.sv(at(25, FAST), "glide", s.first + i, 0, 0, 0, 5, 7, 3, 1000)
+    s.op(5000, "sv_maxrate 0")
+    s.op(6500, "sv_maxrate 100")
+    s.expect_conn(1, "kpnp.snap_cap", "client=bot01", "stated=40000 cap=5000 sent=0 interval_us=100000")
+    s.expect_conn(1, "kpnp.snap_cap", "client=bot01", "stated=40000 cap=0 sent=0 interval_us=25000")
+    s.expect_conn(1, "kpnp.snap_cap", "client=bot01", "stated=40000 cap=2500 sent=0 interval_us=100000")
+    s.expect_conn(1, "kpnp.snap_cap", "client=bot01", "stated=40000 cap=2500 sent=", "interval_us=150000")
+    s.expect_conn(1, "kpnp.closed", "client=bot01", "cap_interval_us=150000 ")
+    s.expect_left(1)
+    s.expect_conn(2, "kpnp.snap_cap", "client=bot02", "stated=4000 cap=5000 sent=0 interval_us=100000")
+    s.expect_conn(2, "kpnp.snap_cap", "client=bot02", "stated=4000 cap=0 sent=0 interval_us=25000")
+    s.expect_conn(2, "kpnp.closed", "client=bot02", "cap_interval_us=100000 ")
+    s.expect_gaps(1)
+    s.expect_gaps(2)
     return s
 
 

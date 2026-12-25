@@ -33,6 +33,8 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #define	SVK_CLOSING_MAX	(MAX_CLIENTS * 2)	// connections the server closed that still have CLOSE datagrams to send
 #define	SVK_MANIFEST_MAX	1048576				// the bytes of a level's file list in its bodies (max_manifest, 4.5)
 #define	SVK_FILES_MAX		4096				// the entries of a level's file list
+#define	SVK_RATE_MIN		2500				// the least rate a peer reads (KP-RFC 0003 4.5): a lower one is read as this
+#define	SVK_CAP_MS			1000				// sv_maxrate judges a second of sends, and gives an interval of at most that
 // what the counts of the list's bodies take (12.1): a body but the last holds more than KPNP_MAX_MESSAGE_MIN / 2 bytes of
 // entries, and fewer than 2^21 of them (a count of 3 bytes)
 #define	SVK_COUNTS_MAX		(3 * (SVK_MANIFEST_MAX / (KPNP_MAX_MESSAGE_MIN / 2) + 1))
@@ -48,6 +50,7 @@ static netkpnp_clock_t	svk_clock;
 static unsigned		svk_levels;					// the levels begun since the server was set up (the library's serial)
 static int			svk_drain_max;				// the most events one drain of the library's ring took since the last kpnp.server line
 static uint64_t		svk_ended_dropped;			// events_dropped of the connections that ended since the server was set up
+static uint64_t		svk_maxrate;				// sv_maxrate: above 0, the cap on what a remote client is sent (SV_KpnpMaxRate)
 
 typedef struct
 {
@@ -257,6 +260,181 @@ static void SVK_SendLevel (client_t *cl)
 /*
 ==============================================================================
 
+THE RATE
+
+The library paces what it sends a client to the rate the client states (KP-RFC 0003 5.5). sv_maxrate caps a remote
+client through the interval the server sends it snapshots at (4.6), as protocol 32's cap drops frames: each second of
+server frames the bytes the library sent the client are judged against the cap. Over it, the interval grows at once
+in proportion; one tick shorter would have kept within it, the interval shrinks by a tick. It stays between the
+client's own interval (at least SV_BASE_MSEC while its rate or the cap is below SV_FAST_RATE, as for protocol 32) and
+a second. Reliable units and files are never held back. A client over the loopback is not capped, as the library does
+not pace it either (4.8). A client sv_maxrate never held keeps the interval it asks for: the server sets none.
+
+==============================================================================
+*/
+
+// microseconds in whole ticks of the server's frame, rounded up, one at least
+static uint32_t SVK_Ticks (uint64_t usec)
+{
+	const uint64_t	tick = (uint64_t)svs.frame_msec * 1000;
+	const uint64_t	n = (usec + tick - 1) / tick;
+
+	return n ? (uint32_t)n : 1;
+}
+
+// ticks of the server's frame in microseconds
+static uint64_t SVK_Usec (uint32_t ticks)
+{
+	return (uint64_t)ticks * svs.frame_msec * 1000;
+}
+
+// the cap that holds a client: 0 for none, and for a client over the loopback
+static uint64_t SVK_Cap (const client_t *cl)
+{
+	return cl->netchan.remote_address.type == NA_LOOPBACK ? 0 : svk_maxrate;
+}
+
+// the interval a client is sent its snapshots at now, in ticks
+static uint32_t SVK_Interval (const client_t *cl)
+{
+	return cl->kpnp.snap_want ? cl->kpnp.snap_want : SVK_Ticks (cl->kpnp.snap_own);
+}
+
+// gives the library the interval sv_maxrate wants for a client when it was not given yet; one it cannot take now (no
+// level sent yet, or no room for its PARAM) is given from SV_KpnpFrame, and one it refuses otherwise is not given again
+static void SVK_SendInterval (client_t *cl)
+{
+	kpnp_param_change	p;
+	kpnp_result			r;
+
+	if (cl->kpnp.snap_want == cl->kpnp.snap_set || cl->kpnp.level_due)
+		return;
+	memset (&p, 0, sizeof(p));
+	p.size = sizeof(p);
+	p.has_snap_interval = 1;
+	p.snap_interval = kpnp_dur_of (SVK_Usec (cl->kpnp.snap_want));
+	r = kpnp_server_param (svk, SVK_Id (cl), &p);
+	if (r == KPNP_E_STATE || r == KPNP_E_BUFFER)
+		return;
+	if (r != KPNP_OK)
+		Com_DPrintf ("KPNP: the snapshot interval of %s was refused (%d)\n", cl->name, r);
+	cl->kpnp.snap_set = cl->kpnp.snap_want;
+}
+
+// sets a client's interval to ticks, kept between the bounds the cap gives (THE RATE above); with no cap, its own
+// interval once the server has set one, as the library then no longer follows the client's. Its kpnp.snap_cap event
+// when that changes, with the bytes of the second that changed it (0 for a change of the cap or of the client's PARAM)
+static void SVK_CapInterval (client_t *cl, uint64_t ticks, uint64_t sent)
+{
+	const uint64_t	cap = SVK_Cap (cl);
+	const uint64_t	rate = cl->kpnp.rate_stated < cap ? cl->kpnp.rate_stated : cap;
+	const uint32_t	base = SVK_Ticks (SV_BASE_MSEC * 1000);		// 10 snapshots a second
+	uint32_t		lo = SVK_Ticks (cl->kpnp.snap_own), hi;
+
+	if (!cap)
+	{
+		if (!cl->kpnp.snap_want)
+			return;
+		ticks = lo;
+	}
+	else
+	{
+		if (rate < SV_FAST_RATE && lo < base)
+			lo = base;
+		hi = SVK_Ticks (SVK_CAP_MS * 1000);		// (at least lo: a client asks for a second at most, 4.5)
+		ticks = ticks < lo ? lo : ticks > hi ? hi : ticks;
+	}
+	if (ticks == SVK_Interval (cl))
+		return;
+	cl->kpnp.snap_want = (uint32_t)ticks;
+	if (cap && cl->kpnp.snap_most < cl->kpnp.snap_want)
+		cl->kpnp.snap_most = cl->kpnp.snap_want;
+	KPLOG (LA_NET, LL_INFO, "kpnp.snap_cap", "conn=%08x client=%s stated=%llu cap=%llu sent=%llu interval_us=%llu "
+		"own_us=%llu", cl->kpnp.id, KPLog_Q (cl->name), (unsigned long long)cl->kpnp.rate_stated,
+		(unsigned long long)cap, (unsigned long long)sent, (unsigned long long)SVK_Usec (cl->kpnp.snap_want),
+		(unsigned long long)cl->kpnp.snap_own);
+	SVK_SendInterval (cl);
+}
+
+// a second of a client's sends begins now: what it was sent before is not judged
+static void SVK_WindowStart (client_t *cl)
+{
+	kpnp_conn_stats	st;
+
+	memset (&st, 0, sizeof(st));
+	st.size = sizeof(st);
+	if (kpnp_server_conn_stats (svk, SVK_Id (cl), &st) != KPNP_OK)
+		return;
+	cl->kpnp.window_frame = sv.framenum;
+	cl->kpnp.window_bytes = st.bytes_sent;
+	cl->kpnp.window_snaps = st.snaps_sent;
+}
+
+// at the end of each second of server frames of a client in the level: under a cap, the bytes the library sent it in
+// that second set its interval (THE RATE above). A second with no snapshot, or sent while the library has not yet
+// taken a new interval, is not judged
+static void SVK_CapWindow (client_t *cl)
+{
+	kpnp_conn_stats	st;
+	uint64_t		sent, ticks, cap;
+
+	if (sv.framenum - cl->kpnp.window_frame < (int)SVK_Ticks (SVK_CAP_MS * 1000))
+		return;
+	memset (&st, 0, sizeof(st));
+	st.size = sizeof(st);
+	if (kpnp_server_conn_stats (svk, SVK_Id (cl), &st) != KPNP_OK)
+		return;
+	sent = st.bytes_sent - cl->kpnp.window_bytes;
+	cap = SVK_Cap (cl);
+	ticks = SVK_Interval (cl);
+	if (cap && st.snaps_sent != cl->kpnp.window_snaps && cl->kpnp.snap_set == cl->kpnp.snap_want)
+	{
+		if (sent > cap)
+			ticks = (ticks * sent + cap - 1) / cap;
+		else if (ticks > 1 && sent * ticks <= cap * (ticks - 1))
+			ticks--;
+		SVK_CapInterval (cl, ticks, sent);
+	}
+	SVK_WindowStart (cl);
+}
+
+// the client stated a new rate or interval
+static void SVK_Param (kpnp_conn_id c, const kpnp_ev_param *param)
+{
+	client_t	*cl = SVK_Slot (c);
+
+	if (!cl)
+		return;
+	if (param->has_rate)
+		cl->kpnp.rate_stated = param->rate.v;
+	if (param->has_snap_interval)
+		cl->kpnp.snap_own = param->snap_interval.v;
+	SVK_CapInterval (cl, SVK_Interval (cl), 0);
+	if (cl->kpnp.entered)
+		SVK_WindowStart (cl);
+}
+
+// a new cap applies to each client at once, from the shortest interval it gives, and to its sends from now on
+void SV_KpnpMaxRate (float max)
+{
+	client_t	*cl;
+	int			i;
+
+	// read as 4.5 reads a rate: at least 2500, at most 4294967295
+	svk_maxrate = max <= 0 ? 0 : max < SVK_RATE_MIN ? SVK_RATE_MIN : max < 4294967295.0 ? (uint64_t)max : 4294967295u;
+	for (i = 0, cl = svs.clients; cl && i < maxclients->value; i++, cl++)
+	{
+		if (!cl->kpnp.hello)
+			continue;
+		SVK_CapInterval (cl, 0, 0);
+		if (cl->kpnp.entered)
+			SVK_WindowStart (cl);
+	}
+}
+
+/*
+==============================================================================
+
 EVENTS
 
 ==============================================================================
@@ -284,9 +462,13 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 	SVK_LogOpen (cl, hello);
 	cl->kpnp.hello = true;
 	cl->kpnp.max_entities = hello->limits->max_entities < MAX_EDICTS ? hello->limits->max_entities : MAX_EDICTS;
+	cl->kpnp.rate_stated = hello->limits->rate.v;
+	cl->kpnp.snap_own = hello->limits->snap_interval.v;
 	if (sv.state == ss_game)
 		SV_ClientEdict (cl);
 	SVK_SendLevel (cl);
+	if (cl->kpnp.hello)		// (not dropped)
+		SVK_CapInterval (cl, SVK_Interval (cl), 0);
 }
 
 // the client is in the level: spawned as protocol 32's "begin" does. While the level is due, the connection's level is
@@ -302,6 +484,7 @@ static void SVK_Enter (kpnp_conn_id c)
 	if (cl->state != cs_connected || sv.state != ss_game)
 		return;
 	cl->kpnp.entered = true;
+	SVK_WindowStart (cl);		// (what its level and its files took is not judged)
 	SV_ClientBegin (cl);
 }
 
@@ -382,9 +565,10 @@ static void SVK_LogEnded (kpnp_conn_id c, const kpnp_ev_closed *closed, const kp
 	Netkpnp_EndText (closed, end, sizeof(end));
 	Netkpnp_CountsText (sum, &k->level, &n, counts, sizeof(counts));
 	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "conn=%08x client=%s %s replaced=%d text=%s snaps_sent=%llu snaps_dropped=%llu "
-		"events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu rtt_smoothed_us=%llu "
-		"close_diag=%u diag=%s %s send_ms=%.2f", c.v, KPLog_Q (name), end, !closed, KPLog_Q (text),
+		"cap_interval_us=%llu events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu "
+		"rtt_smoothed_us=%llu close_diag=%u diag=%s %s send_ms=%.2f", c.v, KPLog_Q (name), end, !closed, KPLog_Q (text),
 		(unsigned long long)sum->stats->snaps_sent, (unsigned long long)sum->stats->snaps_dropped,
+		(unsigned long long)SVK_Usec (k->snap_most),
 		(unsigned long long)sum->stats->events_dropped, (unsigned long long)sum->stats->direct_dropped,
 		(unsigned long long)sum->stats->datagrams_sent, (unsigned long long)sum->stats->datagrams_received,
 		(unsigned long long)sum->stats->rtt_smoothed.v, sum->close_diag, KPLog_Q (diag), counts, k->send_s * 1000.0);
@@ -557,11 +741,14 @@ static void SVK_Events (void)
 		case KPNP_SEV_FILE_NEED:
 			SVK_FileNeed (&ev);
 			break;
+		case KPNP_SEV_PARAM:
+			SVK_Param (ev.conn, &ev.u.param);
+			break;
 		case KPNP_SEV_DIAGNOSTIC:
 			Netkpnp_LogDiag (ev.conn.v, &ev.u.diagnostic);
 			break;
 		default:
-			break;		// the client's own events and parameters are not used yet
+			break;		// the client's own events are not used yet
 		}
 	}
 	SVK_DrainNote (taken);
@@ -1107,8 +1294,11 @@ void SV_KpnpFrame (void)
 	}
 
 	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
+	{
 		if (cl->kpnp.level_due)
 			SVK_SendLevel (cl);
+		SVK_SendInterval (cl);
+	}
 }
 
 qboolean SV_KpnpDrop (client_t *cl)
@@ -1165,6 +1355,8 @@ void SV_KpnpTick (void)
 // for, a close) are taken at the next frame's start, so no command runs while the frames are sent.
 void SV_KpnpSend (client_t *cl)
 {
+	qboolean	first = false;
+
 	if (sv.state != ss_game)
 		return;
 	if (cl->kpnp.overflowed)
@@ -1180,8 +1372,13 @@ void SV_KpnpSend (client_t *cl)
 	{
 		cl->kpnp.level.t_snapshot = KPLog_Time ();
 		Netkpnp_LogLevel (cl->kpnp.id, "client", cl->name, &cl->kpnp.level);
+		first = true;
 	}
 	SVK_Poll (SVK_Id (cl), cl, Netkpnp_Now (&svk_clock));
+	if (first)
+		SVK_WindowStart (cl);		// (the level's first snapshot, with no base, is not judged)
+	else
+		SVK_CapWindow (cl);
 }
 
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)

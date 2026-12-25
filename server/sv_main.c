@@ -1184,7 +1184,7 @@ static void SV_SetClientRate (client_t *cl)
 		SV_SetUpdateRate (cl, 10);
 }
 
-// sv_maxrate changed: every client's rate is set again from its userinfo
+// sv_maxrate changed: every client's rate is set again from its userinfo, and a KPNP client's snapshot interval
 static void SV_CheckMaxRate (void)
 {
 	int			i;
@@ -1196,6 +1196,7 @@ static void SV_CheckMaxRate (void)
 	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
 		if (cl->state >= cs_connected)
 			SV_SetClientRate (cl);
+	SV_KpnpMaxRate (sv_maxrate->value);
 }
 
 /*
@@ -1462,7 +1463,7 @@ void SV_Init (void)
 	sv_compress = Cvar_Get ("sv_compress", "1", 0);			// 1: compressed spawn data for clients that sent "cmp=1" (kpded2)
 	sv_snap_nearest = Cvar_Get ("sv_snap_nearest", "0", 0);	// 1: round the positions of clients that sent "snp" (as kpded2)
 	sv_fps = Cvar_Get ("sv_fps", "10", CVAR_LATCH);			// the game's frame rate, for a game that follows it (kpded2)
-	sv_maxrate = Cvar_Get ("sv_maxrate", "0", 0);			// above 0: the most a remote client's rate can be (at least 100)
+	sv_maxrate = Cvar_Get ("sv_maxrate", "0", 0);			// above 0: the most a remote client's rate can be (at least 100; 2500 over KPNP)
 	sv_start_time = time (NULL);
 	sv_randseed = (unsigned int)strtoul (Cvar_Get ("sv_seed", "0", CVAR_NOSET)->string, NULL, 10);
 	if (!sv_randseed)

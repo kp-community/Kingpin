@@ -93,6 +93,10 @@ void SV_KpnpSend (client_t *cl)
 {
 }
 
+void SV_KpnpMaxRate (float max)
+{
+}
+
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
 {
 }
