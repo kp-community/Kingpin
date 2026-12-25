@@ -55,7 +55,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * other mutable global.
  *
  * What a module may rely on: its host calls are answered as the engine's world answers them, in the order made; its memory
- * (and the stack pointer) is its first image at the start of every call; its floating point is WebAssembly's. It has no
+ * (and the stack pointer) is its first image at the start of every call; its floating point is WebAssembly's; its own
+ * functions can call each other KPM_MIN_CALL_DEPTH deep (deeper may trap, on some engines and not others). It has no
  * clock, random source, file, print or other player. Every value it writes to io.out is checked before the engine uses
  * any of it: a value out of range, a float that is not finite or an entity token the call was not given refuses the
  * whole step.
@@ -74,6 +75,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_TABLE		65536		// the entries of a module's own table, at most (its minimum)
 #define KPM_MAX_ANGLE		360			// a view or vehicle angle a step writes, at most, from 0, in degrees
 #define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, at most, from 0, in units
+#define KPM_MIN_CALL_DEPTH	256			// calls among the module's own functions (of up to 32 locals each) that always fit
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"

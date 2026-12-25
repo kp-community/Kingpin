@@ -36,6 +36,7 @@ See the GNU General Public License for more details.
 //                    the token limit                                                              run_tokens
 //                    memory and stack pointer restored before every step                          run_restores
 //                    unbounded recursion traps; the next step works                               run_recursion
+//                    calls KPM_MIN_CALL_DEPTH deep work, far deeper trap                          run_call_depth
 //                    a world callback left by longjmp; the next step works                        run_abandoned
 //   Mcrt_Load        a host call while the instance is made traps                                 host_call_instantiating
 //   the runtime      bulk memory refused at load; an indirect call of another type traps           runtime_features
@@ -183,6 +184,14 @@ static const byte mod_recurse[] = { MODULE_FULL (
 	0x00,
 	CONST0, LOAD (IO_IN_BUTTONS), 0x04, 0x40, 0x10, 0x03, 0x0B,
 	0x0B) };
+
+// kp_move calls function 2 with cmd.forwardmove; function 2, of one parameter and 32 locals, calls itself with its
+// parameter less 1 until it is 0
+static const byte mod_depth[] = {
+	HEADER, SECTION (1, 0x03, 0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32, 0x60, 0x01, I32, 0x00),
+	SECTION (3, 0x03, 0x01, 0x00, 0x02), MEMORY_ONE, EXPORTS_MIN,
+	SECTION (10, 0x03, BODY_IO, BODY (0x00, CONST0, LOAD (IO_IN_FORWARD), 0x10, 0x02, 0x0B),
+		BODY (0x01, 0x20, I32, 0x20, 0x00, 0x04, 0x40, 0x20, 0x00, 0x41, 0x01, 0x6B, 0x10, 0x02, 0x0B, 0x0B)) };
 
 // the minimal module with a custom section between two others and its own table of 3 entries
 static const byte mod_custom_table[] = {
@@ -848,6 +857,21 @@ static void test_run_recursion (void)
 	Movecode_Close (m);
 }
 
+// a module's own functions of 32 locals call each other KPM_MIN_CALL_DEPTH deep; far deeper traps
+static void test_run_call_depth (void)
+{
+	movecode_t	*m = OPEN (mod_depth);
+	pmove_t		pm;
+
+	Test_Pmove (&pm);
+	pm.cmd.forwardmove = KPM_MIN_CALL_DEPTH;
+	Test_Run (m, &pm);
+	Test_Pmove (&pm);
+	pm.cmd.forwardmove = 30000;
+	Test_Refused (m, &pm, "stack overflow");
+	Movecode_Close (m);
+}
+
 // a step whose first trace leaves by longjmp, as the engine's error path leaves through a world callback
 static void Test_Abandon (movecode_t *m, pmove_t *pm)
 {
@@ -987,6 +1011,7 @@ TEST_LIST = {
 	{ "run_tokens", test_run_tokens },
 	{ "run_restores", test_run_restores },
 	{ "run_recursion", test_run_recursion },
+	{ "run_call_depth", test_run_call_depth },
 	{ "run_abandoned", test_run_abandoned },
 	{ "host_call_instantiating", test_host_call_instantiating },
 	{ "runtime_features", test_runtime_features },
