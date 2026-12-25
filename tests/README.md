@@ -789,14 +789,16 @@ expect 1 spawned at 1500
   protocol does not allow), `signon` (its input file's `say signon` sends protocol 32's twelve sign-on and download
   commands, two forms of `begin` with a byte 0xFF and a chat line with one, which no input file can hold), `late=MS` (it
   sends nothing until MS milliseconds after the server's answer, so it is accepted but has not said hello; the library
-  ends such a connection after five seconds) and `word=TEXT` (its connect request carries TEXT as its connect word,
-  which libkpnp's client would not write).
+  ends such a connection after five seconds), `word=TEXT` (its connect request carries TEXT as its connect word,
+  which libkpnp's client would not write) and `movecode` (it offers the extensions the engine's client offers with
+  movement modules on, `Netkpnp_Extensions`).
   With `kpnp`, a level's file list (KP-RFC 0003 section 12): `files` (each manifest entry and its answer are lines of the
   log), `fetch=TEXT` and `skip=TEXT` (an entry whose path holds TEXT, `*` for every one, is fetched or skipped; any
   other is held; fetched content is kept in memory for the process, so a later connection resumes or holds it),
   `stop=N` (it closes once N bytes of a fetch are held), `alter=TEXT` (it appends a byte to the server's file of the
   first entry that matches, as the server's disk changing under the list) and `damage` (it flips a held byte before a
-  resume's bytes are given back).
+  resume's bytes are given back). With `files`, an entry whose flags hold a bit the base protocol does not define (an
+  extension's mark, as the movement module's) also gets a line `file marked` with its whole hash.
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
   scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6. The stub game counts
@@ -883,14 +885,15 @@ request and hands the answer to the library: accepted as a KPNP client, its data
 then on (`kin` and `kout` lines of the log). It binds the engine's four classes, enters each level it is sent, and once
 in the game sends its input file's moves as commands and its console and userinfo lines; it leaves with its CLOSE. It
 reads every snapshot, event and unit of game bytes, and each thing its library tells it is a `kpnp` line of the log:
-`accepted`, `connected`, `level` (with the level's `open` bit), `class`, `table`, `tableset`, `ready`, `entered` (a
-level it entered), `stale ready` (a READY of a level a later LEVEL replaced before it was entered), `vis bytes` (the
-length of a snapshot's area bits, when it is not the last one's), `signon sent`, `snap` (the tick, the newest command the
-server applied, the entities and the player's origin), `stats`, `seen` and `gone` (an entity entering or leaving its
-snapshots), `event sound`, `legacy` (a unit of protocol 32 messages), `diag`, `kpnp_stats` (its connection's counters
-and diagnostics, at the end), `closed` with the reason, and `fault` (something the server sent that it should not
-have). A `gamemap` sends it the new level on its connection; a server closing with "connect again" (a `map`, or a
-change of game folder) sends it back to the challenge. The host and
+`accepted`, `connected`, `ext` (an extension active on the connection), `level` (with the level's `open` bit),
+`movement` (the level's movement and its identity in hex, when it is not `kp.pmove`), `class`, `table`, `tableset`,
+`ready`, `entered` (a level it entered), `stale ready` (a READY of a level a later LEVEL replaced before it was
+entered), `vis bytes` (the length of a snapshot's area bits, when it is not the last one's), `signon sent`, `snap` (the
+tick, the newest command the server applied, the entities and the player's origin), `stats`, `seen` and `gone` (an
+entity entering or leaving its snapshots), `event sound`, `legacy` (a unit of protocol 32 messages), `diag`,
+`kpnp_stats` (its connection's counters and diagnostics, at the end), `closed` with the reason, and `fault` (something
+the server sent that it should not have). A `gamemap` sends it the new level on its connection; a server closing with
+"connect again" (a `map`, or a change of game folder) sends it back to the challenge. The host and
 `kpsvclient` are built with libkpnp when the build names one (`KP_KPNP_DIR`, see the README); without it
 `server/svkpnp_null.c` refuses the option and the `kpnp_*` scenarios are not registered with CTest.
 
@@ -983,6 +986,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `kpnp_files_level_change` | a `gamemap` during a fetch: the fetch ends with the level, the client is sent the next level's list and enters that level |
 | `kpnp_files_ready_window` | while the client holds its READY for a fetch, a table entry and a sound on a reliable channel reach it (the entry first); a print to everyone is not sent before it enters |
 | `p32_download_models` | the server's side of protocol 32's model downloads: `download` of a `.glb`, `.md3`, `.frames` and `.eject` file is answered; with `allow_download_models 0` it is refused; a second client that says it is Kingpin 1.21 (`ver 121`) is sent none of them |
+| `kpnp_movecode` | the server runs the test movement module (`sv_movement`, see "The movement module tests") and says so; a KPNP client that offers the movement modules' extension has it active, is sent the level with `kp.movecode` and the module's SHA-256 and one entry marked as the extension's, under the path the hash names, in-band and not needed, fetches it and enters; one that does not offer it is sent the same movement and no such entry; a protocol 32 client beside them is sent nothing of the module |
 
 ### The twin runs
 

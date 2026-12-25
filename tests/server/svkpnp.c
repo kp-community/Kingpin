@@ -20,6 +20,8 @@ See the GNU General Public License for more details.
  * bytes and writes a server log line (Svrec_Kpnp) for each, so that a scenario can say what the server sent:
  *
  *   accepted, connected, level serial= map= open=, class, table, tableset TABLE INDEX VALUE, ready serial=,
+ *   ext name=                                   an extension active on the connection (after connected)
+ *   movement name= id=                          a level's movement, when it is not the engine's own (after level)
  *   entered serial=                             a level it entered; stale ready serial= a READY of a level that the
  *                                               server replaced before it was entered
  *   vis bytes=                                  the length of a snapshot's area bits, when it is not the last one's
@@ -45,6 +47,8 @@ See the GNU General Public License for more details.
  * being taken (the library makes room as they are):
  *
  *   file want path= serial= entry= size= hash= flags=     an entry of the manifest (hash: its first 8 hex digits)
+ *   file marked path= size= hash= needed= in_band= flags=  after it, an entry whose flags hold a bit of an
+ *                                                         extension's (hash: all 64 hex digits)
  *   file answer path= serial= entry= have|skip|fetch from=   the answer
  *   file resume path= serial= entry= from=                the library asks for the bytes held
  *   file done path= bytes= serial= entry=, file failed path= why= serial= entry=, file stop path= held= serial= entry=,
@@ -59,7 +63,8 @@ See the GNU General Public License for more details.
  * nothing until MS milliseconds after the server's answer, so it is connected but has not said hello) and word=TEXT
  * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
- * library's client does not. The option lab states the limits of libkpnp's lab clients (a rate of 1,000,000 bytes a second
+ * library's client does not. The option movecode offers the extensions the engine's client offers with movement modules
+ * on (Netkpnp_Extensions). The option lab states the limits of libkpnp's lab clients (a rate of 1,000,000 bytes a second
  * and at most 4 parts to a snapshot) in place of the engine's (25000 and 32). The option stepbacks=N counts what the
  * hold-back does to the entities the client sees, with the entities 1 to N the players:
  *
@@ -83,6 +88,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/msg_kpnp.h"
 #include "../../qcommon/net_kpnp.h"
+#include "../../qcommon/movelevel.h"
 #include "../host/host.h"
 #include "svclient.h"
 #include "kpnp/kpnp.h"
@@ -104,6 +110,7 @@ See the GNU General Public License for more details.
 #define	SK_GAP_MOST		16			// the snapshots an entity may be absent and be counted as a gap when it comes back
 #define	SK_LAB_RATE		1000000		// the rate libkpnp's lab clients state, bytes a second
 #define	SK_LAB_PARTS	4			// the parts to a snapshot they state
+#define	SK_MOVE_ID		64			// the bytes of a level's movement identity its line shows
 
 // the options of a client: what it asks for and what it does to what it sends
 typedef struct
@@ -122,6 +129,7 @@ typedef struct
 	char		alter[SK_MATCH];	// it changes the server's file of the first entry whose path holds this
 	qboolean	damage;			// it damages a held part before it gives it back for a resume
 	qboolean	lab;			// it states the limits of libkpnp's lab clients, not the engine's
+	qboolean	movecode;		// it offers the extensions of the engine's client with movement modules on
 	int			players;		// it counts step-backs and gaps (the option stepbacks=N), the entities 1 to this the players
 } skopt_t;
 
@@ -344,6 +352,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->garble = true;
 	else if (!strcmp (option, "lab"))
 		o->lab = true;
+	else if (!strcmp (option, "movecode"))
+		o->movecode = true;
 	else if (!strncmp (option, "stepbacks=", 10) && Count (option + 10, SK_ENTITIES, &v))
 		o->players = (int)v;
 	else if (!strcmp (option, "signon"))
@@ -408,6 +418,8 @@ static qboolean Create (int number)
 	cfg.software = "kpsvclient";
 	cfg.versions = &version;
 	cfg.version_count = 1;
+	if (k->opt.movecode)
+		cfg.ext = Netkpnp_Extensions (true, &cfg.ext_count);
 	if (kpnp_client_create (&cfg, &k->client) != KPNP_OK)
 		return false;
 	binds = MSG_KpnpBinds (&count);
@@ -1031,9 +1043,36 @@ static int FetchSlot (skc_t *k, const kpnp_client_event *ev, const char *shown)
 	return slot;
 }
 
+// bytes as lower-case hex digits, as many as fit out
+static void Hex (char *out, size_t size, const byte *b, size_t n)
+{
+	size_t	i;
+
+	out[0] = 0;
+	for (i = 0; i < n && 2 * i + 2 < size; i++)
+		snprintf (out + 2 * i, size - 2 * i, "%02x", b[i]);
+}
+
+// an entry's lines (the option files): the want line, and the marked line when its flags hold a bit the base protocol
+// does not define (an extension's, as the movement module's code mark)
+static void WantLines (skc_t *k, const kpnp_client_event *ev, const char *shown)
+{
+	const byte			*hash = ev->u.file_want.hash.b;
+	unsigned long long	flags = ev->u.file_want.flags, size = ev->u.file_want.file_size;
+	char				hex[2 * sizeof(ev->u.file_want.hash.b) + 1];
+
+	Logf (k, "file want path=%s serial=%llu entry=%u size=%llu hash=%02x%02x%02x%02x flags=%llu", shown,
+		(unsigned long long)ev->u.file_want.serial.v, ev->u.file_want.entry.v, size, hash[0], hash[1], hash[2], hash[3],
+		flags);
+	if (!(flags & ~(unsigned long long)(KPNP_MANIFEST_NEEDED | KPNP_MANIFEST_IN_BAND)))
+		return;
+	Hex (hex, sizeof(hex), hash, sizeof(ev->u.file_want.hash.b));
+	Logf (k, "file marked path=%s size=%llu hash=%s needed=%d in_band=%d flags=%llu", shown, size, hex,
+		(flags & KPNP_MANIFEST_NEEDED) != 0, (flags & KPNP_MANIFEST_IN_BAND) != 0, flags);
+}
+
 static void WantEvent (skc_t *k, const kpnp_client_event *ev)
 {
-	const byte		*hash = ev->u.file_want.hash.b;
 	unsigned		entry = ev->u.file_want.entry.v;
 	const char		*path = ev->u.file_want.path.text, *what = "have";
 	char			shown[KPNP_PATH_MAX + 1], from[40];
@@ -1045,9 +1084,7 @@ static void WantEvent (skc_t *k, const kpnp_client_event *ev)
 	Show (shown, sizeof(shown), path, ev->u.file_want.path.len);
 	from[0] = 0;
 	if (k->opt.files)
-		Logf (k, "file want path=%s serial=%llu entry=%u size=%llu hash=%02x%02x%02x%02x flags=%llu",
-			shown, (unsigned long long)ev->u.file_want.serial.v, entry, (unsigned long long)ev->u.file_want.file_size,
-			hash[0], hash[1], hash[2], hash[3], (unsigned long long)ev->u.file_want.flags);
+		WantLines (k, ev, shown);
 	Alter (k, shown);
 	memset (&a, 0, sizeof(a));
 	a.size = sizeof(a);
@@ -1234,6 +1271,18 @@ static void FailedEvent (skc_t *k, const kpnp_client_event *ev)
 	FetchOver (k);
 }
 
+// a level's movement when it is not the engine's own: its name and its identity (a movement module's SHA-256), in hex
+static void MovementLine (skc_t *k, const kpnp_client_event *ev)
+{
+	char	name[KPNP_NAME_MAX + 1], id[2 * SK_MOVE_ID + 1];
+
+	Show (name, sizeof(name), ev->u.level.movement.text, ev->u.level.movement.len);
+	if (!strcmp (name, MOVELEVEL_PMOVE))
+		return;
+	Hex (id, sizeof(id), ev->u.level.move_id.p, ev->u.level.move_id.n);
+	Logf (k, "movement name=%s id=%s", name, id);
+}
+
 // LEVEL: what the client kept of the level before goes
 static void LevelEvent (skc_t *k, const kpnp_client_event *ev)
 {
@@ -1242,6 +1291,7 @@ static void LevelEvent (skc_t *k, const kpnp_client_event *ev)
 	Show (map, sizeof(map), ev->u.level.map.p, ev->u.level.map.n);
 	Logf (k, "level serial=%llu map=%s open=%u", (unsigned long long)ev->u.level.serial.v, map,
 		(unsigned)((ev->u.level.flags & KPNP_LEVEL_OPEN) != 0));
+	MovementLine (k, ev);
 	k->vis = -1;
 	if (k->count)
 		CountLevel (k);
@@ -1307,6 +1357,19 @@ static void DiagnosticEvent (skc_t *k, const kpnp_client_event *ev)
 	Logf (k, "diag %s", !strncmp (text, "KPNP_DIAG_", 10) ? text + 10 : text);
 }
 
+// the extensions active on the connection, a line each (none: no line)
+static void ExtLines (skc_t *k, const kpnp_ev_hello *hello)
+{
+	size_t	i;
+
+	for (i = 0; i < hello->ext_count; i++)
+	{
+		const kpnp_ext_info	*e = kpnp_strided_at (hello->ext, i);
+
+		Logf (k, "ext name=%s", e->name.text);
+	}
+}
+
 // takes the library's events: enters each level, and says when the connection is over
 static svkpnp_state_t Events (skc_t *k)
 {
@@ -1326,6 +1389,7 @@ static svkpnp_state_t Events (skc_t *k)
 		{
 		case KPNP_CEV_CONNECTED:
 			Logf (k, "connected");
+			ExtLines (k, &ev.u.connected);
 			break;
 		case KPNP_CEV_LEVEL:
 			LevelEvent (k, &ev);
