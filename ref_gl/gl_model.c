@@ -637,6 +637,27 @@ static void Mod_BuildSubmodels (const rbsp_t *map)
 
 /*
 =================
+Mod_MapDiagonal
+
+The length of the diagonal of the bounds of the world's head node (or leaf), which hold every face of the world: no two
+of its points are farther apart. Not submodel 0's bounds, which some compilers write as +-99999 or past it. 0 when the
+length is not a finite number
+=================
+*/
+static float Mod_MapDiagonal (const model_t *mod)
+{
+	const float	*mins = mod->firstnode >= 0 ? mod->nodes[mod->firstnode].minmaxs : mod->leafs[-1 - mod->firstnode].minmaxs;
+	const float	*maxs = mins + 3;
+	vec3_t		size;
+	float		length;
+
+	VectorSubtract (maxs, mins, size);
+	length = VectorLength (size);
+	return isfinite (length) ? length : 0;
+}
+
+/*
+=================
 Mod_BuildEdges
 =================
 */
@@ -1770,6 +1791,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_BuildSubmodels (&map);
 	mod->numframes = 2;		// regular and alternate animation
 	Mod_BuildInline (mod);
+	mod->diagonal = Mod_MapDiagonal (mod);
 
 	OVL_Finish (mod);			// the overlay surfaces' leaves
 	LP_LoadMapFile (mod);		// the map's light paint

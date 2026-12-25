@@ -264,6 +264,7 @@ typedef struct model_s
 //		
 	vec3_t		mins, maxs;
 	float		radius;
+	float		diagonal;		// the world: the length of the diagonal of its bounds (Mod_MapDiagonal), 0 when not finite
 
 //
 // solid volume for clipping 

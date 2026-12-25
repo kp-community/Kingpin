@@ -681,14 +681,16 @@ void R_ClearSkyBox (void)
 }
 
 
+static float	sky_size;		// the sky box's half width for the map drawn (R_SkySize)
+
 void MakeSkyVec (float s, float t, int axis)
 {
 	vec3_t		v, b;
 	int			j, k;
 
-	b[0] = s*R_SKYSIZE;
-	b[1] = t*R_SKYSIZE;
-	b[2] = R_SKYSIZE;
+	b[0] = s*sky_size;
+	b[1] = t*sky_size;
+	b[2] = sky_size;
 
 	for (j=0 ; j<3 ; j++)
 	{
@@ -727,6 +729,7 @@ void R_DrawSkyBox (void)
 {
 	int		face;
 
+	sky_size = R_SkySize (r_worldmodel->diagonal);
 	qglPushMatrix ();
 	qglTranslatef (r_origin[0], r_origin[1], r_origin[2]);
 

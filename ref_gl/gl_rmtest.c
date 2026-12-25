@@ -774,7 +774,7 @@ static void PxWriteTGA (const char *path, const byte *rgb, int w, int h)
 
 static void PxSetup3D (int fog)
 {
-	R_SetupGL ();					// projection / modelview of the last frame
+	R_SetupGL (r_farplane);			// projection / modelview of the last frame
 	GL_EnableMultitexture (false);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	qglViewport (0, 0, PX_W, PX_H);
@@ -1504,7 +1504,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 		r_newrefdef.num_dlights = t->ndl;
 	}
 	r_newrefdef.time = 0.5f;
-	R_SetupGL ();
+	R_SetupGL (R_ZFAR);
 	GL_EnableMultitexture (false);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	qglEnable (GL_SCISSOR_TEST);

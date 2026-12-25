@@ -550,11 +550,14 @@ void R_ReadHostRefdef (refdef_t *to, const refdef_t *host);	// the host's refdef
 
 // view set-up
 #define R_ZNEAR	4.0			// the view's near plane
-#define R_ZFAR	57344.0		// the view's far plane: the sky box (R_SKYSIZE, corners at 1.73 times that) lies inside it
-#define R_SKYSIZE	33100	// half the sky box's width: beyond every point a map can hold
+#define R_ZFAR	57344.0		// the least far plane: the sky box of R_SKYSIZE (corners at 1.73 times that) lies inside it
+#define R_SKYSIZE	33100	// the least half width of the sky box
+extern	float	r_farplane;	// the far plane of the view's projection (R_SetupGL)
+float R_SkySize (float diagonal);
+float R_FarPlane (float diagonal);
 void MYgluPerspective (GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);
 void R_SetupFog (void);
-void R_SetupGL (void);
+void R_SetupGL (float zfar);
 void R_SetFrustum (void);
 void R_SetGL2D (void);
 void LP_ApplyFrame (void);

@@ -1094,10 +1094,35 @@ void R_GunPerspective (float zNear)
 
 /*
 =============
-R_SetupGL
+R_SkySize / R_FarPlane
+
+The sky box is centred on the view, so it holds the whole map when its half width passes the map's diagonal, the
+greatest distance between two of the map's points. A larger box puts the far plane at 1.75 times its half width, past
+its corners (1.73 times); a diagonal up to R_SKYSIZE - 64 (no world: 0) keeps R_SKYSIZE and R_ZFAR.
 =============
 */
-void R_SetupGL (void)
+float	r_farplane = R_ZFAR;
+
+float R_SkySize (float diagonal)
+{
+	return diagonal + 64 > R_SKYSIZE ? diagonal + 64 : R_SKYSIZE;
+}
+
+float R_FarPlane (float diagonal)
+{
+	float	sky = R_SkySize (diagonal);
+
+	return sky > R_SKYSIZE ? sky * 1.75f : (float)R_ZFAR;
+}
+
+/*
+=============
+R_SetupGL
+
+The view's viewport, projection (far plane zfar) and modelview
+=============
+*/
+void R_SetupGL (float zfar)
 {
 	float	screenaspect;
 //	float	yfov;
@@ -1115,7 +1140,8 @@ void R_SetupGL (void)
 //	yfov = 2*atan((float)r_newrefdef.height/r_newrefdef.width)*180/M_PI;
 	qglMatrixMode(GL_PROJECTION);
     qglLoadIdentity ();
-    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  R_ZNEAR,  R_ZFAR);
+    r_farplane = zfar;
+    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  R_ZNEAR,  zfar);
 
 	qglCullFace(GL_FRONT);
 	PROF_END (PROF_SETUP_VPPROJ);
@@ -1328,7 +1354,7 @@ void R_RenderView (refdef_t *refdef)
 
 	PROF_BEGIN (PROF_SETUP_GL);
 	R_SetFrustum ();
-	R_SetupGL ();
+	R_SetupGL (R_FarPlane (r_worldmodel ? r_worldmodel->diagonal : 0));
 	PROF_END (PROF_SETUP_GL);
 
 	PROF_BEGIN (PROF_SETUP_MARK);

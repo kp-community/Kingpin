@@ -731,7 +731,7 @@ static void POST_Emissive (GLuint src)
 		return;
 	}
 	pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
-	R_SetupGL ();							// the view's projection and modelview (R_Flash left 2D ones); its viewport is replaced
+	R_SetupGL (r_farplane);					// the view's projection and modelview (R_Flash left 2D ones); its viewport is replaced
 	qglViewport (0, 0, post.bw[1], post.bh[1]);
 	qglGetBooleanv (GL_DEPTH_WRITEMASK, &dm);
 	qglDisable (GL_CULL_FACE);
