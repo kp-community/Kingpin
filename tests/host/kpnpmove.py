@@ -55,7 +55,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kpnpdl import CLIENT, KPNP, LEVEL_WAIT, LINUX, WAIT, Engine, fields, number, partial, writes
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
-import modfile  # type: ignore[import-not-found]
+import modfile
 
 SKIP = 77  # ctest's skip code
 PORT = 27956  # a port of this test's own: it runs beside the other KPNP tests

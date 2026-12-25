@@ -25,7 +25,7 @@ from pathlib import Path
 import svfiles
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
-import modfile  # type: ignore[import-not-found]
+import modfile
 
 MAP = "gen_rooms"
 MAXCLIENTS = 4

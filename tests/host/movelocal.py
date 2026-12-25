@@ -51,9 +51,6 @@ HERE = Path(__file__).resolve().parent
 SCENE = "player_walk"
 MODULE_PATH = "movecode/move.wasm"  # the module's file in the home folder's main folder, and the sv_movement value
 EVENT = "move.module"  # the record of a module a side loaded or refused
-# pmove.c's pm_stopspeed 100, pm_maxspeed 300, pm_duckspeed 100, pm_accelerate 10, in the module's data, in order
-CONSTANTS = bytes.fromhex("0000c842 00009643 0000c842 00002041")
-VARIANT = bytes.fromhex("0000c842 00009643 0000c842 0000a040")  # pm_accelerate 5
 
 
 @dataclass
@@ -103,14 +100,6 @@ def events(play_dir: Path) -> list[dict[str, str]]:
     if not log.is_file():
         return []
     return [t for t in (tokens(x) for x in log.read_text(errors="replace").splitlines()) if t.get("ev") == EVENT]
-
-
-def variant_of(module: bytes) -> bytes:
-    """the module with pm_accelerate changed; its constants must be in it once"""
-    if module.count(CONSTANTS) != 1:
-        msg = f"the test module holds pmove.c's movement constants {module.count(CONSTANTS)} times, not once"
-        raise ValueError(msg)
-    return module.replace(CONSTANTS, VARIANT)
 
 
 def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
@@ -166,7 +155,7 @@ def run(a: argparse.Namespace) -> list[str]:
     module = modfile.module_bytes()
     plays = (
         Play("module", module, loaded=True, as_control=True),
-        Play("variant", variant_of(module), loaded=True, as_control=False),
+        Play("variant", modfile.variant(), loaded=True, as_control=False),
         Play("damaged", bytes([module[0] ^ 1, *module[1:]]), loaded=False, as_control=True),  # its magic number
     )
     for p in plays:
