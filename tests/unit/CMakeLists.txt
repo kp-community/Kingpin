@@ -72,10 +72,11 @@ set_tests_properties(unit.movecode_module PROPERTIES LABELS unit SKIP_RETURN_COD
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
-# a level's files: their names, the offer rule, the client's answers and the cache of file hashes
+# a level's files: their names, the offer rule, the client's answers (with the path a movement module is stored under)
+# and the cache of file hashes
 kp_unit_test(dlnames ../../qcommon/dlnames.c)
 kp_unit_test(svfiles ../../server/sv_files.c ../../qcommon/dlnames.c)
-kp_unit_test(clfiles ../../client/cl_files.c ../../qcommon/dlnames.c)
+kp_unit_test(clfiles ../../client/cl_files.c ../../qcommon/dlnames.c ../../qcommon/movecode_check.c ../../qcommon/sha256.c)
 kp_unit_test(fshash ../../qcommon/fs_hash.c)
 # KPNP's classes and tables, against libkpnp (cmake/kpnp.cmake)
 if(KP_KPNP_DIR)

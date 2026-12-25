@@ -165,6 +165,15 @@ if(KP_KPNP_DIR)
 			--game "${_work}/game" --out "${_work}/out/kpnpdemo")
 	set_tests_properties(host.kpnp_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 1200
 		SKIP_RETURN_CODE 77 RESOURCE_LOCK kpnpdl_port)
+	# a server's movement module fetched over KPNP (kpnpmove.py): the engine as a dedicated server with the stub game and
+	# as a client with the null renderer, on the generated content; the client stores the module, predicts with it and
+	# holds it on the next connection, and with cl_movecode 0 fetches nothing and does not predict
+	add_test(NAME host.kpnp_movecode
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpmove.py" --kingpin $<TARGET_FILE:kingpin>
+			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --game "${_work}/game"
+			--out "${_work}/out/kpnpmove")
+	set_tests_properties(host.kpnp_movecode PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 900
+		SKIP_RETURN_CODE 77)
 	# the engine and a built kpnp-peer (libkpnp's tests) talking to each other; skipped unless one is named
 	set(KP_KPNP_PEER "" CACHE FILEPATH "a built kpnp-peer (libkpnp's tests) for the interoperability test")
 	if(KP_KPNP_PEER)
