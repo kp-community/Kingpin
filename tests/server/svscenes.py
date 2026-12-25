@@ -1903,7 +1903,7 @@ def kpnp_view_cut() -> Scenario:
     """Two KPNP clients, one stating that it holds 64 entities, play in a level with an entity numbered 70. The game
     plays a sound from entity 70 and one from the first entity after the clients. The first client is sent no entity
     numbered 64 or above and no sound from one (entity 63 is sent, 64 is not), and stays connected; the second is sent
-    both."""
+    both. The server's close line counts the entities left out (cut_entities) for the first and none for the second."""
     s = new(kpnp_view_cut, 6000)
     s.set("sv_kpnp", "1")
     s.client(500, 5000, options=("kpnp", "view=64")).move(MOVE_MSEC)
@@ -1930,6 +1930,9 @@ def kpnp_view_cut() -> Scenario:
     s.expect_no_kpnp(1, "seen e=70 ")
     s.expect_no_kpnp(1, "event sound entity=70 ")
     s.expect_no_kpnp(1, "closed reason=2")
+    # the server counts what it left out: entities 64 and 70 for the first client, none for the second
+    s.expect_no_log("kpnp.closed", "client=bot01", "cut_entities=0")
+    s.expect_log("kpnp.closed", "client=bot02", "cut_entities=0")
     s.expect(1, "spawned", 4500)
     s.expect(2, "spawned", 4500)
     return s

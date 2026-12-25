@@ -364,6 +364,7 @@ static void SVK_LogEnded (kpnp_conn_id c, const kpnp_ev_closed *closed, const kp
 	client_kpnp_t			*k = SVK_State (c, &name);
 	msgk_counts_t			n;
 
+	svk_ended_dropped += sum->stats->events_dropped;	// (for the kpnp.server line, whether or not this line is written)
 	if (!KPLOG_ON (LA_NET, LL_INFO))
 		return;
 	if (!k)
@@ -374,7 +375,6 @@ static void SVK_LogEnded (kpnp_conn_id c, const kpnp_ev_closed *closed, const kp
 		memcpy (text, closed->text.p, closed->text.n);
 		text[closed->text.n] = 0;
 	}
-	svk_ended_dropped += sum->stats->events_dropped;
 	n = k->counts;
 	if (k->level.t_level)
 		n.table_sets = (uint64_t)(svk_decl.entries - k->level.entries);
