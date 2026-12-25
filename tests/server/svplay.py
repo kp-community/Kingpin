@@ -144,10 +144,13 @@ def drop_kpnp(log: Path) -> None:
 
 @dataclass
 class Clients:
-    """the scripted clients' states on the server through a log (its cl lines), and the times they changed"""
+    """the scripted clients' states and rates on the server through a log (its cl lines), and the times they
+    changed"""
 
     slots: dict[str, tuple[str, str]] = field(default_factory=dict)  # slot: scripted client, state
+    rates: dict[str, str] = field(default_factory=dict)  # slot: rate
     changes: list[tuple[int, dict[str, str]]] = field(default_factory=list)  # time, scripted client: state
+    rate_changes: list[tuple[int, dict[str, str]]] = field(default_factory=list)  # time, scripted client: rate
     suppressed: set[str] = field(default_factory=set)  # the scripted clients that had frames suppressed
 
     def apply(self, line: str, now: int) -> None:
@@ -157,16 +160,21 @@ class Clients:
         client, state = self.slots.get(words[1], ("0", "free"))
         f = cldiff.fields(words[2:])
         self.slots[words[1]] = (f.get("client", client), f.get("state", state))
+        self.rates[words[1]] = f.get("rate", self.rates.get(words[1], "0"))
         suppress = f.get("suppress", "0")
         if suppress.isdigit() and int(suppress) > 0:
             self.suppressed.add(self.slots[words[1]][0])
         self.changes.append((now, self.states()))
+        self.rate_changes.append((now, {c: self.rates[s] for s, (c, _) in self.slots.items() if c != "0"}))
 
     def states(self) -> dict[str, str]:
         return {client: state for client, state in self.slots.values() if client != "0"}
 
     def at(self, t: int) -> dict[str, str]:
         return next((states for now, states in reversed(self.changes) if now <= t), {})
+
+    def rates_at(self, t: int) -> dict[str, str]:
+        return next((rates for now, rates in reversed(self.rate_changes) if now <= t), {})
 
 
 def read_clients(path: Path) -> Clients:
@@ -430,8 +438,9 @@ def expectation(line: str, played: Played) -> str:
     kpnp.closed is there and never on the console), "expect log_count <n> "<text>"..." (exactly n events hold every
     text), "expect <client> conn "<text>"..." (for each KPNP connection the server accepted for the client, by the cid=
     of its answers, an event holds conn= with that identifier and every text), the strings as the log writes them;
-    "expect <client> gaps" (the client is not held to the datagram in every ten frames, see unsent) and "expect
-    <client> suppressed" (a cl line of the client has suppress above 0); and the forms "expect <client> sent_ends
+    "expect <client> gaps" (the client is not held to the datagram in every ten frames, see unsent), "expect
+    <client> suppressed" (a cl line of the client has suppress above 0) and "expect <client> rate <rate> at <time>"
+    (the server's rate for the scripted client at that time); and the forms "expect <client> sent_ends
     "<text>"" (a connectionless datagram to the client ends with text), "expect <client> nosent "<text>"" (none starts
     with it), "expect <client> got "<text>"" and "expect <client> nogot "<text>"" (a datagram of the protocol 32
     client's connection holds the bytes, or none does), "expect ge_count <n> "<text>"..." (exactly n calls into
@@ -451,9 +460,12 @@ def expectation(line: str, played: Played) -> str:
         return ""
     if len(words) == 3 and words[2] == "suppressed":  # noqa: PLR2004
         return "" if words[1] in played.clients.suppressed else "no frame was suppressed"
-    if len(words) == 5 and words[3] == "at" and words[4].isdigit():  # noqa: PLR2004
-        found = played.clients.at(int(words[4])).get(words[1], "free")
-        return "" if found == words[2] else f"it is {found}"
+    rate = len(words) == 6 and words[2] == "rate"  # noqa: PLR2004
+    if (len(words) == 5 or rate) and words[-2] == "at" and words[-1].isdigit():  # noqa: PLR2004
+        t = int(words[-1])
+        clients = played.clients
+        found = clients.rates_at(t).get(words[1], "none") if rate else clients.at(t).get(words[1], "free")
+        return "" if found == words[-3] else f"it is {found}"
     return text_expectation_line(words, played)
 
 

@@ -825,7 +825,8 @@ expect 1 spawned at 1500
   option `kpnp` that is never accepted as a KPNP client fails the scenario unless it says `expect N nokpnp
   "accepted"`. `expect N gaps`: client N is not held to the datagram in every
   ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log has `suppress`
-  above 0 (the server held back frames to a client whose rate was too low).
+  above 0 (the server held back frames to a client whose rate was too low), and `expect N rate R at TIME`: the
+  server's rate for client N (the `cl` lines' `rate`) is R at that time.
 - `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
   `c2s` (to the server) or `s2c` (to the client), by their position from 1 (connectionless datagrams count). `net drop
   c2s 1 40` loses the 40th, `net drop s2c 2 30..32` the 30th to 32nd, `net dup c2s 1 80` delivers the 80th twice, `net

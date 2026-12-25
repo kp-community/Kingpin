@@ -64,6 +64,7 @@ cvar_t	*sv_uptime;
 cvar_t	*sv_compress;
 cvar_t	*sv_snap_nearest;
 cvar_t	*sv_fps;
+static cvar_t	*sv_maxrate;	// the operator's cap on each client's rate (0: none)
 static time_t	sv_start_time;	// SV_Init, for sv_uptime
 static unsigned int	sv_randseed;	// SV_Rand's generator: sv_seed, or from the system's random source (SV_Init)
 
@@ -648,12 +649,11 @@ gotnewcl:
 	// parse some info from the info strings
 	strncpy (newcl->userinfo, userinfo, sizeof(newcl->userinfo)-1);
 	newcl->userinfo[sizeof(newcl->userinfo)-1] = 0;		// (already 0: newcl was cleared)
+	Netchan_Setup (NS_SERVER, &newcl->netchan , adr, qport);
 	SV_UserinfoChanged (newcl);
 
 	// send the connect packet to the client: for a KPNP client with the protocol's version and the connection's identifier
 	Netchan_OutOfBandPrint (NS_SERVER, adr, "client_connect%s", accept);
-
-	Netchan_Setup (NS_SERVER, &newcl->netchan , adr, qport);
 
 	newcl->state = cs_connected;
 	
@@ -1158,6 +1158,47 @@ static int SV_GameFramesDue (void)
 }
 
 /*
+=================
+SV_SetClientRate
+
+Sets a client's rate from its userinfo "rate" (5000 without one): 100 to 15000 and, when sv_maxrate is above 0, no
+more than that, but for a client over the loopback (a listen server's own player, whose frames are never dropped). A
+rate below SV_FAST_RATE moves a client sent more than 10 updates a second to 10.
+=================
+*/
+static void SV_SetClientRate (client_t *cl)
+{
+	char	*val;
+	int		max;
+
+	val = Info_ValueForKey (cl->userinfo, "rate");
+	cl->rate = val[0] ? atoi (val) : 5000;
+	max = 15000;
+	if (sv_maxrate->value > 0 && sv_maxrate->value < max && cl->netchan.remote_address.type != NA_LOOPBACK)
+		max = (int)sv_maxrate->value;
+	if (cl->rate > max)
+		cl->rate = max;
+	if (cl->rate < 100)
+		cl->rate = 100;
+	if (cl->rate < SV_FAST_RATE && cl->framediv < SV_BASE_MSEC / svs.frame_msec)
+		SV_SetUpdateRate (cl, 10);
+}
+
+// sv_maxrate changed: every client's rate is set again from its userinfo
+static void SV_CheckMaxRate (void)
+{
+	int			i;
+	client_t	*cl;
+
+	if (!sv_maxrate->modified)
+		return;
+	sv_maxrate->modified = false;
+	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
+		if (cl->state >= cs_connected)
+			SV_SetClientRate (cl);
+}
+
+/*
 ==================
 SV_Frame
 
@@ -1187,6 +1228,8 @@ void SV_Frame (int msec)
 	// get packets from clients
 	SV_ReadPackets ();
 	SV_KpnpFrame ();
+
+	SV_CheckMaxRate ();
 
 	if (SV_IdleFrame ())
 		return;
@@ -1343,20 +1386,7 @@ void SV_UserinfoChanged (client_t *cl)
 		cl->name[i] &= 127;
 
 	// rate command
-	val = Info_ValueForKey (cl->userinfo, "rate");
-	if (strlen(val))
-	{
-		i = atoi(val);
-		cl->rate = i;
-		if (cl->rate < 100)
-			cl->rate = 100;
-		if (cl->rate > 15000)
-			cl->rate = 15000;
-	}
-	else
-		cl->rate = 5000;
-	if (cl->rate < SV_FAST_RATE && cl->framediv < SV_BASE_MSEC / svs.frame_msec)
-		SV_SetUpdateRate (cl, 10);
+	SV_SetClientRate (cl);
 
 	// msg command
 	// ver command (Kingpin addition: client_version)
@@ -1432,6 +1462,7 @@ void SV_Init (void)
 	sv_compress = Cvar_Get ("sv_compress", "1", 0);			// 1: compressed spawn data for clients that sent "cmp=1" (kpded2)
 	sv_snap_nearest = Cvar_Get ("sv_snap_nearest", "0", 0);	// 1: round the positions of clients that sent "snp" (as kpded2)
 	sv_fps = Cvar_Get ("sv_fps", "10", CVAR_LATCH);			// the game's frame rate, for a game that follows it (kpded2)
+	sv_maxrate = Cvar_Get ("sv_maxrate", "0", 0);			// above 0: the most a remote client's rate can be (at least 100)
 	sv_start_time = time (NULL);
 	sv_randseed = (unsigned int)strtoul (Cvar_Get ("sv_seed", "0", CVAR_NOSET)->string, NULL, 10);
 	if (!sv_randseed)

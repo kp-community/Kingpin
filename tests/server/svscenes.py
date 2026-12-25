@@ -333,6 +333,10 @@ class Scenario:
         """client number is not held to being sent a datagram in every ten server frames"""
         self.expects.append(f"expect {number} gaps")
 
+    def expect_rate(self, number: int, rate: int, time: int) -> None:
+        """the server's rate for client number is rate at that time"""
+        self.expects.append(f"expect {number} rate {rate} at {time}")
+
     def expect_suppressed(self, number: int) -> None:
         """the server suppressed the frames to client number (its rate was too low) at some time"""
         self.expects.append(f"expect {number} suppressed")
@@ -1166,6 +1170,31 @@ def rate() -> Scenario:
 
 
 @scenario
+def maxrate_suppressed() -> Scenario:
+    """The rate scenario with both clients at the default rate, which lets its twenty moving entities through (as its
+    second client shows): two seconds in, the operator sets sv_maxrate 1000, and when the entities appear half a
+    second later the server suppresses frames to both, their rates held to 1000."""
+    s = new(maxrate_suppressed, 8000)
+    s.client(500).move(7000)
+    s.client(700).move(7000)
+    s.op(2000, "sv_maxrate 1000")
+    for i in range(20):
+        s.sv(25, "spawn", s.first + i, BOX, 100 + 10 * i, 64, 0)
+        s.sv(25, "glide", s.first + i, 0, 4, 0, 0, 10, 0, 100)
+    s.expect(1, "spawned", 7500)
+    s.expect(2, "spawned", 7500)
+    for n in (1, 2):
+        s.expect_rate(n, 15000, 1900)
+        s.expect_rate(n, 1000, 2100)
+        s.expect_rate(n, 1000, 7500)
+    s.expect_suppressed(1)
+    s.expect_suppressed(2)
+    s.expect_gaps(1)
+    s.expect_gaps(2)
+    return s
+
+
+@scenario
 def reliable_overflow() -> Scenario:
     """The game prints forty long lines to one client in one frame, more than a reliable message holds: the server
     drops that client and the other stays."""
@@ -1416,6 +1445,52 @@ def fps_rate_lowered() -> Scenario:
     s.sv(at(50, FAST), "rates")
     s.expect_con("framerate 1 40")
     s.expect_con("framerate 1 10")
+    s.expect(1, "spawned", 5500)
+    return s
+
+
+@scenario
+def maxrate_fps() -> Scenario:
+    """A server at 40 frames a second whose operator caps every client's rate with sv_maxrate 10000 on its command line,
+    and a client that follows it with the default rate of 25000: it is held to 10000, below the 15000 that more than 10
+    updates a second need, so it is sent 10 a second although it asks for 40. The operator then sets sv_maxrate 0: the
+    first client's rate is 15000 again (it is sent 10 a second until it asks again), and a second client that joins
+    after that is sent 40 a second; the game is told each rate."""
+    s = fast_server(maxrate_fps, 6000)
+    s.set("sv_maxrate", "10000")
+    s.client(500, options=("fps",)).move(5000)
+    s.client(3000, options=("fps",)).move(2500)
+    s.op(2500, "sv_maxrate 0")
+    s.sv(at(50, FAST), "rates")
+    s.expect_con("framerate 1 10")
+    s.expect_nocon("framerate 1 40")
+    s.expect_con("framerate 2 40")
+    s.expect_rate(1, 10000, 2400)
+    s.expect_rate(1, 15000, 2600)
+    s.expect_rate(2, 15000, 5500)
+    s.expect(1, "spawned", 5500)
+    s.expect(2, "spawned", 5500)
+    return s
+
+
+@scenario
+def maxrate_lowered() -> Scenario:
+    """A server at 40 frames a second and a client sent 40 updates a second (the connect word fps) at the default rate
+    of 25000, when the operator sets sv_maxrate 10000 in the game: its rate is held to 10000, below the 15000 that more
+    than 10 updates a second need, so it is moved to 10 a second at once, and the game is told so. The client then
+    states its rate of 25000 again, and it is still held to 10000."""
+    s = fast_server(maxrate_lowered, 6000)
+    c = s.client(500, options=("fps",))
+    c.move(3000)
+    c.info()
+    c.move(1500)
+    s.op(3000, "sv_maxrate 10000")
+    s.sv(at(50, FAST), "rates")
+    s.expect_con("framerate 1 40")
+    s.expect_con("framerate 1 10")
+    s.expect_rate(1, 15000, 2900)
+    s.expect_rate(1, 10000, 3100)
+    s.expect_rate(1, 10000, 5500)
     s.expect(1, "spawned", 5500)
     return s
 
