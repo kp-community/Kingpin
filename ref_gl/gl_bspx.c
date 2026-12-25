@@ -440,24 +440,78 @@ qboolean LGrid_Sample (const lightgrid_t *grid, const vec3_t p, lgridlight_t *ou
 	return true;
 }
 
+/*
+==============================================================================
+
+DECOUPLED_LM
+
+==============================================================================
+*/
+
+#define DLM_ROWS			8			// where a record's rows start in it
+
 qboolean DLM_Check (int length, int numfaces, char *reason, int reasonsize)
 {
-	snprintf (reason, reasonsize, "not built");
+	if ((long long)numfaces * DLM_RECORD_SIZE == length)
+		return true;
+	snprintf (reason, reasonsize, "%d bytes, not %d for each of %d faces", length, DLM_RECORD_SIZE, numfaces);
 	return false;
 }
 
 void DLM_Face (const byte *lump, int i, dlmface_t *out)
 {
-	memset (out, 0, sizeof(*out));
+	const byte	*p = lump + (size_t)i * DLM_RECORD_SIZE;
+	int			j, k;
+
+	out->width = (int)BSP_UShort (p);
+	out->height = (int)BSP_UShort (p + 2);
+	out->offset = BSP_Int (p + 4);
+	for (j = 0; j < 2; j++)
+		for (k = 0; k < 4; k++)
+			out->rows[j][k] = BSP_Float (p + DLM_ROWS + 16 * j + 4 * k);
+}
+
+// why a record whose offset is not DLM_NONE does not fit (DLM_RecordFits); NULL when it does
+static const char *DLM_RecordFault (const dlmface_t *rec, int nummaps, int lightsize)
+{
+	long long	luxels;		// below 2^62: no overflow
+	int			j, k;
+
+	if (rec->width < 1 || rec->height < 1)
+		return "a size below 1";
+	for (j = 0; j < 2; j++)
+	{
+		for (k = 0; k < 4; k++)
+			if (!isfinite (rec->rows[j][k]))
+				return "a number in its rows that is not finite";
+		if (rec->rows[j][0] == 0 && rec->rows[j][1] == 0 && rec->rows[j][2] == 0)
+			return "a row with no direction";
+	}
+	luxels = (long long)rec->width * rec->height;
+	if (rec->offset < 0 || rec->offset > lightsize || (nummaps > 0 && luxels > (lightsize - rec->offset) / (3LL * nummaps)))
+		return "its samples are not inside the lighting";
+	return NULL;
 }
 
 qboolean DLM_RecordFits (const dlmface_t *rec, int nummaps, int lightsize, char *reason, int reasonsize)
 {
-	snprintf (reason, reasonsize, "not built");
+	const char	*fault = DLM_RecordFault (rec, nummaps, lightsize);
+
+	if (!fault)
+		return true;
+	snprintf (reason, reasonsize, "%s", fault);
 	return false;
+}
+
+// a point's position on one of a record's rows
+static double DLM_RowAt (const float row[4], const vec3_t p)
+{
+	return (double)row[0] * p[0] + (double)row[1] * p[1] + (double)row[2] * p[2] + row[3];
 }
 
 qboolean DLM_PointFits (const dlmface_t *rec, const vec3_t p)
 {
-	return false;
+	double	s = DLM_RowAt (rec->rows[0], p), t = DLM_RowAt (rec->rows[1], p);
+
+	return s >= -1 && s <= rec->width && t >= -1 && t <= rec->height;		// false for a NaN
 }

@@ -60,6 +60,23 @@ See the GNU General Public License for more details.
 //   S06 LGrid_Sample  styles                       two styles merged across corners; style
 //                                                  255 skipped                                  sample_styles
 //   S07 LGrid_Sample  p not a number or huge       NaN, infinity, 1e30: false                   sample_bad_point
+//
+//   L01 DLM_Check       the length              0 for 0 faces and 40 for 1: pass; 39, 41: not;
+//                                               numfaces near INT_MAX / 40 (no overflow)         dlm_check
+//   L02 DLM_Face        a record's fields       sizes 0 and 65535 (unsigned), offset -1, the
+//                                               rows in order; the second of two records         dlm_face
+//   L03 DLM_RecordFits  the size                width 0, height 0: not; 65535 by 1: fits         dlm_size
+//   L04 DLM_RecordFits  the offset              negative but -1 (DLM_NONE is the caller's): not;
+//                                               samples ending at the lighting's end: fit; one
+//                                               luxel past it, an offset past it: not            dlm_offset
+//   L05 DLM_RecordFits  the styles              0 to 4 lightmaps exactly in the lighting: fit;
+//                                               a byte short: not; 65535 x 65535 x 3 x 4 bytes,
+//                                               past INT_MAX: not (no overflow)                  dlm_nummaps
+//   L06 DLM_RecordFits  the rows                each of the eight NaN, infinite, -infinite: not;
+//                                               a row with no direction (either row): not; one
+//                                               axis left in it: fits                            dlm_rows
+//   L07 DLM_PointFits   the point               on each edge of [-1, width] x [-1, height]: fits;
+//                                               just outside each: not; NaN, infinite: not       dlm_point
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -125,6 +142,13 @@ static void w_u8 (wr_t *w, int v)
 	byte	b = (byte)v;
 
 	w_bytes (w, &b, 1);
+}
+
+static void w_u16 (wr_t *w, int v)
+{
+	byte	b[2] = { (byte)v, (byte)(v >> 8) };
+
+	w_bytes (w, b, 2);
 }
 
 // the header's fields
@@ -968,6 +992,199 @@ static void test_sample_bad_point (void)
 	free (lump);
 }
 
+// ---- DECOUPLED_LM ----
+
+// a record of width by height luxels at offset 0 whose rows are the x and z axes, a luxel a unit
+static dlmface_t dlm_record (int width, int height)
+{
+	dlmface_t	rec = { width, height, 0, { { 1, 0, 0, 0 }, { 0, 0, 1, 0 } } };
+
+	return rec;
+}
+
+static qboolean dlm_fits (const dlmface_t *rec, int nummaps, int lightsize)
+{
+	char	reason[BSPX_REASONLEN];
+
+	reason[0] = 0;
+	if (DLM_RecordFits (rec, nummaps, lightsize, reason, (int)sizeof(reason)))
+		return true;
+	TEST_CHECK_ (reason[0] != 0, "a refusal says why");
+	return false;
+}
+
+static qboolean dlm_point (const dlmface_t *rec, float x, float y, float z)
+{
+	vec3_t	p = { x, y, z };
+
+	return DLM_PointFits (rec, p);
+}
+
+static void test_dlm_check (void)
+{
+	char	reason[BSPX_REASONLEN];
+
+	TEST_CHECK (DLM_Check (0, 0, reason, (int)sizeof(reason)));
+	TEST_CHECK (DLM_Check (DLM_RECORD_SIZE, 1, reason, (int)sizeof(reason)));
+	TEST_CHECK (DLM_Check (3 * DLM_RECORD_SIZE, 3, reason, (int)sizeof(reason)));
+	reason[0] = 0;
+	TEST_CHECK (!DLM_Check (DLM_RECORD_SIZE - 1, 1, reason, (int)sizeof(reason)));
+	TEST_CHECK_ (reason[0] != 0, "a refusal says why");
+	TEST_CHECK (!DLM_Check (DLM_RECORD_SIZE + 1, 1, reason, (int)sizeof(reason)));
+	TEST_CHECK (!DLM_Check (0, 1, reason, (int)sizeof(reason)));
+	TEST_CHECK (!DLM_Check (DLM_RECORD_SIZE, 0, reason, (int)sizeof(reason)));
+	// the most faces whose records fit an int, one more, and products that wrap in 32 bits
+	TEST_CHECK (DLM_Check (INT_MAX / DLM_RECORD_SIZE * DLM_RECORD_SIZE, INT_MAX / DLM_RECORD_SIZE, reason, (int)sizeof(reason)));
+	TEST_CHECK (!DLM_Check (INT_MAX, INT_MAX / DLM_RECORD_SIZE + 1, reason, (int)sizeof(reason)));
+	TEST_CHECK (!DLM_Check (INT_MAX / DLM_RECORD_SIZE * DLM_RECORD_SIZE, INT_MAX, reason, (int)sizeof(reason)));
+	TEST_CHECK (!DLM_Check (24, 107374183, reason, (int)sizeof(reason)));		// 107374183 x 40 is 2^32 + 24
+}
+
+static void test_dlm_face (void)
+{
+	static const float	rows[2][4] = { { 0.125f, -2, 3.5f, -1e6f }, { 0, 1, -0.5f, 7 } };
+	wr_t				w = { 0 };
+	dlmface_t			rec;
+	byte				*lump;
+	int					length, i, j, k;
+
+	for (i = 0; i < 2; i++)
+	{
+		w_u16 (&w, i ? 0 : 0xffff);
+		w_u16 (&w, i ? 0xffff : 0);
+		w_u32 (&w, i ? 0xffffffffu : 1234);
+		for (j = 0; j < 2; j++)
+			for (k = 0; k < 4; k++)
+				w_float (&w, rows[j][k] * (i + 1));
+	}
+	lump = w_done (&w, &length);
+	TEST_ASSERT (length == 2 * DLM_RECORD_SIZE);
+	for (i = 0; i < 2; i++)
+	{
+		DLM_Face (lump, i, &rec);
+		TEST_CHECK_ (rec.width == (i ? 0 : 65535) && rec.height == (i ? 65535 : 0), "record %d: %d by %d", i, rec.width, rec.height);
+		TEST_CHECK_ (rec.offset == (i ? DLM_NONE : 1234), "record %d: offset %d", i, rec.offset);
+		for (j = 0; j < 2; j++)
+			for (k = 0; k < 4; k++)
+				TEST_CHECK_ (rec.rows[j][k] == rows[j][k] * (i + 1), "record %d: row %d number %d", i, j, k);
+	}
+	free (lump);
+}
+
+static void test_dlm_size (void)
+{
+	dlmface_t	rec;
+
+	rec = dlm_record (0, 1);
+	TEST_CHECK (!dlm_fits (&rec, 1, 1000));
+	rec = dlm_record (1, 0);
+	TEST_CHECK (!dlm_fits (&rec, 1, 1000));
+	rec = dlm_record (1, 1);
+	TEST_CHECK (dlm_fits (&rec, 1, 3));
+	rec = dlm_record (65535, 1);
+	TEST_CHECK (dlm_fits (&rec, 1, 65535 * 3));
+	rec = dlm_record (1, 65535);
+	TEST_CHECK (dlm_fits (&rec, 1, 65535 * 3));
+}
+
+static void test_dlm_offset (void)
+{
+	dlmface_t	rec = dlm_record (4, 2);		// 24 bytes a style
+
+	rec.offset = -2;
+	TEST_CHECK (!dlm_fits (&rec, 1, 1000));
+	rec.offset = INT_MIN;
+	TEST_CHECK (!dlm_fits (&rec, 1, 1000));
+	rec.offset = 1000 - 24;
+	TEST_CHECK (dlm_fits (&rec, 1, 1000));
+	rec.offset = 1000 - 24 + 3;
+	TEST_CHECK (!dlm_fits (&rec, 1, 1000));
+	rec.offset = 1000 - 24 + 1;
+	TEST_CHECK (!dlm_fits (&rec, 1, 1000));
+	rec.offset = 1000;
+	TEST_CHECK (dlm_fits (&rec, 0, 1000));		// no style: nothing read
+	rec.offset = 1001;
+	TEST_CHECK (!dlm_fits (&rec, 0, 1000));
+	rec.offset = INT_MAX;
+	TEST_CHECK (!dlm_fits (&rec, 1, 1000));
+}
+
+static void test_dlm_nummaps (void)
+{
+	dlmface_t	rec = dlm_record (4, 2);
+	int			n;
+
+	rec.offset = 10;
+	for (n = 0; n <= 4; n++)
+	{
+		TEST_CHECK_ (dlm_fits (&rec, n, 10 + 24 * n), "%d styles", n);
+		if (n)
+			TEST_CHECK_ (!dlm_fits (&rec, n, 10 + 24 * n - 1), "%d styles, a byte short", n);
+	}
+	rec = dlm_record (65535, 65535);
+	TEST_CHECK (!dlm_fits (&rec, 4, INT_MAX));
+	TEST_CHECK (!dlm_fits (&rec, 1, INT_MAX));
+	TEST_CHECK (dlm_fits (&rec, 0, 0));
+}
+
+static void test_dlm_rows (void)
+{
+	dlmface_t	rec;
+	float		bad[3];
+	int			b, j, k;
+
+	init_nonfinite ();
+	bad[0] = vnan;
+	bad[1] = vinf;
+	bad[2] = -vinf;
+	for (j = 0; j < 2; j++)
+	{
+		for (k = 0; k < 4; k++)
+		{
+			for (b = 0; b < 3; b++)
+			{
+				rec = dlm_record (4, 2);
+				rec.rows[j][k] = bad[b];
+				TEST_CHECK_ (!dlm_fits (&rec, 1, 1000), "row %d number %d: %g", j, k, bad[b]);
+			}
+		}
+		rec = dlm_record (4, 2);
+		rec.rows[j][0] = rec.rows[j][1] = rec.rows[j][2] = 0;
+		rec.rows[j][3] = 5;
+		TEST_CHECK_ (!dlm_fits (&rec, 1, 1000), "row %d with no direction", j);
+		for (k = 0; k < 3; k++)
+		{
+			rec.rows[j][0] = rec.rows[j][1] = rec.rows[j][2] = 0;
+			rec.rows[j][k] = 0.25f;
+			TEST_CHECK_ (dlm_fits (&rec, 1, 1000), "row %d on axis %d alone", j, k);
+		}
+	}
+}
+
+static void test_dlm_point (void)
+{
+	// s = x / 2 + 2 is on [-1, 4] for x from -6 to 4; t = z / 4 + 1 is on [-1, 3] for z from -8 to 8
+	dlmface_t	rec = { 4, 3, 0, { { 0.5f, 0, 0, 2 }, { 0, 0, 0.25f, 1 } } };
+
+	init_nonfinite ();
+	TEST_CHECK (dlm_point (&rec, -6, 0, 0));
+	TEST_CHECK (dlm_point (&rec, 4, 0, 0));
+	TEST_CHECK (dlm_point (&rec, 0, 0, -8));
+	TEST_CHECK (dlm_point (&rec, 0, 0, 8));
+	TEST_CHECK (dlm_point (&rec, -6, 1e6f, 8));		// y is on neither row
+	TEST_CHECK (!dlm_point (&rec, -6.0625f, 0, 0));
+	TEST_CHECK (!dlm_point (&rec, 4.0625f, 0, 0));
+	TEST_CHECK (!dlm_point (&rec, 0, 0, -8.125f));
+	TEST_CHECK (!dlm_point (&rec, 0, 0, 8.125f));
+	TEST_CHECK (!dlm_point (&rec, vnan, 0, 0));
+	TEST_CHECK (!dlm_point (&rec, 0, vnan, 0));		// 0 x NaN is a NaN
+	TEST_CHECK (!dlm_point (&rec, 0, 0, vnan));
+	TEST_CHECK (!dlm_point (&rec, vinf, 0, 0));
+	TEST_CHECK (!dlm_point (&rec, 0, -vinf, 0));
+	rec.rows[1][3] = vnan;
+	TEST_CHECK (!dlm_point (&rec, 0, 0, 0));
+}
+
 TEST_LIST = {
 	{ "check_sound", test_check_sound },
 	{ "check_trailing", test_check_trailing },
@@ -995,5 +1212,12 @@ TEST_LIST = {
 	{ "sample_children", test_sample_children },
 	{ "sample_styles", test_sample_styles },
 	{ "sample_bad_point", test_sample_bad_point },
+	{ "dlm_check", test_dlm_check },
+	{ "dlm_face", test_dlm_face },
+	{ "dlm_size", test_dlm_size },
+	{ "dlm_offset", test_dlm_offset },
+	{ "dlm_nummaps", test_dlm_nummaps },
+	{ "dlm_rows", test_dlm_rows },
+	{ "dlm_point", test_dlm_point },
 	{ NULL, NULL }
 };
