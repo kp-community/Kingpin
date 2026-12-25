@@ -40,7 +40,8 @@ PROFILE = hashlib.sha256("\n".join(SERVER_PROFILE).encode()).hexdigest()[:16]
 ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game or the server failed
 KPNP_KEY = re.compile(rb"(?m)^(oob out [^\n]*?)\\\\kpnp\\\\1(?![0-9])")  # the key in a reply of the server's, as logged
 SENT_FORMS = ("sent", "repeated", "sent_ends", "nosent")  # the forms of expect on a client's connectionless datagrams
-KPNP_FORMS = (*SENT_FORMS, "kpnp", "nokpnp", "kpnp_count", "kpnp_order")  # the forms of expect with a text
+# the forms of expect with a text
+KPNP_FORMS = (*SENT_FORMS, "kpnp", "nokpnp", "kpnp_holds", "kpnp_count", "kpnp_order")
 SNAP_TICK = re.compile(r"^snap n=\d+ tick=(\d+) ")  # a scripted KPNP client's kpnp line for a snapshot it read
 OUT_LINE = re.compile(r"^out (\d+) .* hex=([0-9a-f]*)$")  # a datagram the server sent a protocol 32 client, as logged
 FILE_LINES = re.compile(rb"(?m)^(files entries=|file \d+ path=)[^\n]*\n")  # the level's file list, as the log writes it
@@ -194,13 +195,15 @@ def unquote(token: str) -> str:
 
 def text_expectation(form: str, texts: list[str], text: str) -> str:
     """why a client's connectionless datagrams or kpnp lines (texts) do not meet an expect line of the form sent,
-    repeated, sent_ends (a datagram ends with text), nosent, kpnp or nokpnp with text, or "" when they do"""
-    found = [t for t in texts if (t.endswith(text) if form == "sent_ends" else t.startswith(text))]
+    repeated, sent_ends (a datagram ends with text), nosent, kpnp, kpnp_holds (a kpnp line holds text anywhere) or
+    nokpnp with text, or "" when they do"""
+    holds = {"sent_ends": str.endswith, "kpnp_holds": str.__contains__}.get(form, str.startswith)
+    found = [t for t in texts if holds(t, text)]
     if form == "repeated":
         return "" if len(found) > 1 and len(set(found)) == 1 else f"sent as {found}"
     if form in ("nokpnp", "nosent"):
         return f"{len(found)} lines start so" if found else ""
-    return "" if found else f"no such {'kpnp line' if form == 'kpnp' else 'datagram was sent'}"
+    return "" if found else f"no such {'kpnp line' if form.startswith('kpnp') else 'datagram was sent'}"
 
 
 def count_expectation(texts: list[str], text: str, count: str) -> str:
@@ -446,7 +449,8 @@ def expectation(line: str, played: Played) -> str:
     "<text>"" (a KPNP client's library told it something that starts with text: a kpnp line), "expect <client> nokpnp
     "<text>"" (none did), "expect <client> kpnp_count "<text>" <n>" (exactly n kpnp lines start with text), "expect
     <client> kpnp_order "<text>"..." (kpnp lines start with each text, in that order), "expect <client> kpnp_ticks
-    <n>" (each snapshot the client read is of the tick n after the one before), "expect <client> kpnp_reach <entity>
+    <n>" (each snapshot the client read is of the tick n after the one before), "expect <client> kpnp_holds "<text>""
+    (a kpnp line holds text anywhere), "expect <client> kpnp_reach <entity>
     <x>" (a snapshot the client read lists the entity at an x of at least x units), "expect con "<text>"..." (a
     console line holds every text), "expect nocon "<text>"..." (none does), "expect log "<text>"..." and "expect
     nolog "<text>"..." (the same of the events of the structured log, from the event's name on: the server's

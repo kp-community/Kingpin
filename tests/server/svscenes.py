@@ -267,6 +267,10 @@ class Scenario:
         """kpnp lines of client number start with each of texts, in that order (others may lie between)"""
         self.expects.append(f"expect {number} kpnp_order " + " ".join(f'"{t}"' for t in texts))
 
+    def expect_kpnp_holds(self, number: int, text: str) -> None:
+        """a kpnp line of client number holds text anywhere"""
+        self.expects.append(f'expect {number} kpnp_holds "{text}"')
+
     def expect_kpnp_reach(self, number: int, entity: int, x: int) -> None:
         """a snapshot KPNP client number read lists entity at an x of at least x units (its snap line's first
         entities)"""
@@ -3161,8 +3165,10 @@ def kpnp_wide_remote_off() -> Scenario:
     """A listen server (dedicated 0, a deathmatch; the host's own client connects through the loopback) with sv_kpnp 0
     starts a wide level: it prints that the local client plays it over KPNP and that only the host can join, and a KPNP
     client from another machine that offers wide movement is refused at the door as a protocol 32 client is, with the
-    sentence and no KPNP ending; it is never accepted."""
-    s = new(kpnp_wide_remote_off, 4000)
+    sentence and no KPNP ending; it is never accepted. The operator then changes to an open level (gamemap gen_rooms):
+    the server object made for the local client stays, and a KPNP client from another machine is answered as protocol
+    32 is, never put to the library."""
+    s = new(kpnp_wide_remote_off, 7000)
     s.map = WIDE_MAP
     s.set("dedicated", "0")
     s.set("deathmatch", "1")
@@ -3170,10 +3176,16 @@ def kpnp_wide_remote_off() -> Scenario:
     s.sv(0, "wide", *WIDE_BOUNDS)
     s.client(500, options=("kpnp", "wide")).move(MOVE_MSEC)
     s.expect_con("The map gen_wide uses wide movement: the local client plays it over KPNP.")
-    s.expect_con("This level uses wide movement: only the host can join (sv_kpnp is 0).")
+    s.expect_con("This level uses wide movement: only the host can join (KPNP is off for other machines).")
     s.expect_no_kpnp(1, "accepted")
     s.expect_sent(1, REFUSED.format(WIDE_MAP) + "\\x0a")
     s.expect(1, "free", 3500)
+    s.op(4000, "gamemap gen_rooms")
+    s.client(5000, options=("kpnp", "wide")).move(MOVE_MSEC)
+    s.expect_sent(2, "client_connect")
+    s.expect_no_sent(2, "client_connect kpnp=")
+    s.expect_no_kpnp(2, "accepted")
+    s.expect(2, "spawned", 6500)
     return s
 
 
@@ -3206,4 +3218,82 @@ def kpnp_wide_walk() -> Scenario:
     s.expect_kpnp_reach(1, 1, 12000)
     s.expect_clean(1)
     s.expect(1, "spawned", 47500)
+    return s
+
+
+@scenario
+def kpnp_wide_sound() -> Scenario:
+    """A KPNP client that offers wide movement is in the game on a wide level when the stub game starts a sound at
+    x = 20,000, past protocol 32's 4,096, with no attenuation (sent to everyone): its kp.sound event carries the origin
+    whole, 20000,128,64."""
+    s = new(kpnp_wide_sound, 5000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.client(500, options=("kpnp", "wide")).move(MOVE_MSEC)
+    s.sv(30, "psound", 20000, 128, 64, 0, "gen/far.wav", 1, 0)
+    s.expect_kpnp(1, "event sound entity=0 ")
+    s.expect_kpnp_holds(1, " flags=1 ")
+    s.expect_kpnp_holds(1, " origin=20000.000,128.000,64.000 ")
+    s.expect_clean(1)
+    s.expect(1, "spawned", 4500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def wide_serverrecord_change() -> Scenario:
+    """The operator starts a server demo with a client in the game on an open level, then changes to a wide one
+    (gamemap): the recording ends at the change, with a line, and the demo holds the open level only, the same bytes in
+    every play."""
+    s = new(wide_serverrecord_change, 6000)
+    walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 5500)
+    wide(s, 20)
+    s.op(1000, "serverrecord widechange")
+    s.op(3000, f"gamemap {WIDE_MAP}")
+    s.file("demos/widechange.dm2")
+    s.expect_con("recording to")
+    s.expect_con("This level uses wide movement: the server demo, written in the original network protocol, ends here.")
+    s.expect_con(WIDE_DECLARED)
+    return s
+
+
+@scenario
+def kpnp_wide_change_noext() -> Scenario:
+    """A KPNP client that does not offer wide movement plays an open level when the operator changes to a wide one
+    (gamemap): the server closes its connection with reason 3 before it sends the new level, and its slot is free; a
+    KPNP client that offers it is sent the wide level on its connection and plays on."""
+    s = new(kpnp_wide_change_noext, 8000)
+    walk(s.client(500, options=("kpnp",)), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 7000)
+    walk(s.client(700, options=("kpnp", "wide")), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 7000)
+    wide(s, 20)
+    s.op(3000, f"gamemap {WIDE_MAP}")
+    s.expect_kpnp(1, "level serial=1 map=gen_rooms open=1")
+    s.expect_kpnp(1, "closed reason=3 cause=1 by_peer=1 text=this level needs KP_DRAFT_MOVE_WIDE_1")
+    s.expect_no_kpnp(1, "level serial=2")
+    s.expect(1, "free", 4000)
+    second = f"level serial=2 map={WIDE_MAP} open=0"
+    s.expect_kpnp_order(2, "level serial=1 map=gen_rooms open=1", second, WIDE_MOVEMENT, "entered serial=2")
+    s.expect(2, "spawned", 7500)
+    s.expect_gaps(1)
+    s.expect_gaps(2)
+    return s
+
+
+@scenario
+def wide_to_classic_local() -> Scenario:
+    """The server's local client plays a wide level over KPNP when the operator changes to an open level (gamemap): it
+    is not reconnected; the game hears no ClientDisconnect; the client is sent the open level on its connection, with
+    the classic movement (no movement line), enters it and plays on."""
+    s = new(wide_to_classic_local, 8000)
+    s.map = WIDE_MAP
+    wide(s)
+    walk(s.client(500, local=True, options=("kpnp", "wide")), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 7000)
+    s.op(3000, "gamemap gen_rooms")
+    first = f"level serial=1 map={WIDE_MAP} open=0"
+    s.expect_kpnp_order(1, first, WIDE_MOVEMENT, "level serial=2 map=gen_rooms open=1", "entered serial=2")
+    s.expect_kpnp_count(1, "movement ", 1)
+    s.expect_kpnp_count(1, "accepted", 1)
+    s.expect_ge_count(0, "ClientDisconnect")
+    s.expect(1, "spawned", 7500)
+    s.expect_gaps(1)
     return s
