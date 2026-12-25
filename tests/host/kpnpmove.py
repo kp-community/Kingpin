@@ -61,12 +61,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kpnpdl import CLIENT, KPNP, LEVEL_WAIT, LINUX, WAIT, Engine, fields, number, partial, writes
+from play import free_port
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
 import modfile
 
 SKIP = 77  # ctest's skip code
-PORT = 27956  # a port of this test's own: it runs beside the other KPNP tests
 MAP = "gen_rooms"  # a map of the generated content that protocol 32 clients can play
 MODULE_PATH = "movecode/move.wasm"  # the server's module in its game folder, and its sv_movement
 EVENT = "move.module"  # a side's record of the module it loaded or refused
@@ -95,6 +95,7 @@ class Run:
     module: bytes  # the server's module
     fails: list[str] = field(default_factory=list)
     engines: list[Engine] = field(default_factory=list)
+    port: int = field(default_factory=free_port)  # the server's
 
     def check(self, run: str, ok: bool, what: str) -> bool:  # noqa: FBT001
         if not ok:
@@ -119,10 +120,10 @@ class Run:
         return writes(root) / "main" / rel
 
 
-def script(*, walk: bool) -> str:
+def script(r: Run, *, walk: bool) -> str:
     """a client's script: it connects, gives itself time to enter the level, shows its prediction misses from then on,
     walks and is nudged (walk) and quits"""
-    enter = f"connect 127.0.0.1:{PORT}\n{ENTER_WAIT}echo {WALK_MARK}\nset cl_showmiss 1\n"
+    enter = f"connect 127.0.0.1:{r.port}\n{ENTER_WAIT}echo {WALK_MARK}\nset cl_showmiss 1\n"
     return enter + (WALK + NUDGE if walk else "") + "disconnect\nw20\nquit\n"
 
 
@@ -179,7 +180,7 @@ def play(r: Run, name: str, root: Path, settings: tuple[str, ...], commands: str
 
 def kept_out(r: Run, name: str, root: Path, settings: tuple[str, ...]) -> Engine:
     """a client in root that connects and quits, and must never have entered the level"""
-    c = r.start(name, root, (*settings, "s_initsound 0"), script(walk=False))
+    c = r.start(name, root, (*settings, "s_initsound 0"), script(r, walk=False))
     r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
     r.stop(c)
     r.check(name, ENTERED not in c.log(), "the client entered the game")
@@ -226,7 +227,7 @@ def run_fetch(r: Run, sha: str) -> Path:
     """the first connection fetches, selects and walks; returns its folders, which the next run uses"""
     run = "fetch"
     root = r.base / "client-fetch"
-    c = play(r, run, root, KPNP, script(walk=True))
+    c = play(r, run, root, KPNP, script(r, walk=True))
     r.check(run, offered(c), f"the client's kpnp.open does not name {modfile.extension()}")
     line = files_line(c)
     r.check(run, number(line, "fetched") >= 1 and number(line, "failed") == 0, f"kpnp.files: {line!r}")
@@ -249,7 +250,7 @@ def run_again(r: Run, root: Path, sha: str) -> None:
     run = "again"
     stored = r.store(root)
     before = stored.stat().st_mtime_ns if stored.is_file() else -1
-    c = play(r, run, root, KPNP, script(walk=False))
+    c = play(r, run, root, KPNP, script(r, walk=False))
     line = files_line(c)
     r.check(run, number(line, "fetched") == 0 and number(line, "failed") == 0, f"kpnp.files: {line!r}")
     after = stored.stat().st_mtime_ns if stored.is_file() else -2
@@ -276,7 +277,7 @@ def run_installed(r: Run, sha: str) -> None:
     installed = root / "main" / modfile.store_path(r.module)
     installed.parent.mkdir(parents=True)
     installed.write_bytes(r.module)
-    c = play(r, run, root, KPNP, script(walk=False))
+    c = play(r, run, root, KPNP, script(r, walk=False))
     line = files_line(c)
     r.check(run, number(line, "fetched") >= 1, f"the module in the installed folder was held: {line!r}")
     stored = r.store(root)
@@ -316,7 +317,7 @@ def run_record(r: Run, sha: str) -> bytes | None:
     run = "record"
     root = r.base / "client-record"
     commands = (
-        f"connect 127.0.0.1:{PORT}\n{ENTER_WAIT}echo {WALK_MARK}\nrecord {DEMO}\n{WALK}stop\nw20\n"
+        f"connect 127.0.0.1:{r.port}\n{ENTER_WAIT}echo {WALK_MARK}\nrecord {DEMO}\n{WALK}stop\nw20\n"
         "disconnect\nw20\nquit\n"
     )
     c = play(r, run, root, KPNP, commands)
@@ -362,7 +363,7 @@ def start_server(r: Run) -> Engine:
     shutil.copyfile(r.a.game_library, root / "main" / "gamex86_64.so")
     settings = (
         "dedicated 1",
-        f"port {PORT}",
+        f"port {r.port}",
         "public 0",
         "sv_kpnp 1",
         "deathmatch 1",

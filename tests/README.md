@@ -1272,13 +1272,14 @@ the null renderer, the retail game) runs a deathmatch on a copy, under another n
 `host/udprelay.py`, a relay on 127.0.0.1 that drops the one datagram from the server that carries the last 1 KB chunk of the file (a
 `svc_pushdownload` message), once. The client asks for the chunk again (`nextdl2 N`, after the scheduler's
 timeout, `client/cl_dlsched.c`) and must end with the whole file, byte for byte: the test compares its SHA-256 with the pak's. It fails when the
-file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`, the server uses port
-27940 and the relay 27941.
+file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`; the server's port and the
+relay's are ports the system picks, free when the test starts.
 
 ## The KPNP fetch test
 
-`host/kpnpdl.py` starts two engine programs on 127.0.0.1, each in new folders: a server, and a client whose renderer library
-is the null renderer (on Linux with SDL's `dummy` video and audio drivers, `in_script 1`). Two ctest names run it:
+`host/kpnpdl.py` starts two engine programs on 127.0.0.1, each in new folders: a server, on a port the system picks (free
+when the test starts, so tests run at once on one machine do not meet), and a client whose renderer library is the null
+renderer (on Linux with SDL's `dummy` video and audio drivers, `in_script 1`). Two ctest names run it:
 
 - `host.kpnp_download` (labels `host` and `generated`, Linux): `--generated`, a dedicated server with the stub game library
   on the content of `host/kpnpcontent.py`. Its configuration strings are named by a scene the stub game reads from the
@@ -1942,7 +1943,7 @@ it. The tests are registered only in a build with libkpnp.
 | Test | What |
 |---|---|
 | `server.scenario.kpnp_movecode` | the server scenario of that name (see "The server scenarios"): what the server sends a scripted client that offers the extension, and how it refuses one that does not and a protocol 32 client; on Windows x86 too, as every scenario ("On Windows x86") |
-| `host.kpnp_movecode` (`host/kpnpmove.py`) | the engine program as a dedicated server with the stub game library on the generated content, its module the reference module with `pm_accelerate` 5 (so that a client that predicts with `Pmove` misses), and as clients with the null renderer, on `127.0.0.1` (port 27956, its own, shared with the demo test below by a resource lock): a KPNP client offers the extension, fetches the module into `kpmove/<hex>.wasm` in the game folder it writes to, selects it (its `move.module` event) and flies back and forth (the stub game's players are spectators) with no prediction miss, then is moved 16 units at once by the stub game's `nudge` command and shows a miss (so its misses are counted); a second connection holds the file and fetches nothing; with `cl_movecode 0` the client offers nothing, stores nothing and is closed by the server at its HELLO (reason 3) with the sentence that says what to use; the module's bytes in the client's installed game folder are not held (it fetches them into the folder it writes to); a file of other bytes, and one a byte longer than a module may be, under the store path are neither fetched over nor run, and the client closes (reason 5) naming the module; a protocol 32 client is refused with the same sentence. None of the refused clients enters. Linux only, as `host.kpnp_download`'s generated run; skipped (77) where the engine has no KPNP |
+| `host.kpnp_movecode` (`host/kpnpmove.py`) | the engine program as a dedicated server with the stub game library on the generated content, its module the reference module with `pm_accelerate` 5 (so that a client that predicts with `Pmove` misses), and as clients with the null renderer, on `127.0.0.1` (the server on a port the system picks, as in `host.kpnp_download`): a KPNP client offers the extension, fetches the module into `kpmove/<hex>.wasm` in the game folder it writes to, selects it (its `move.module` event) and flies back and forth (the stub game's players are spectators) with no prediction miss, then is moved 16 units at once by the stub game's `nudge` command and shows a miss (so its misses are counted); a second connection holds the file and fetches nothing; with `cl_movecode 0` the client offers nothing, stores nothing and is closed by the server at its HELLO (reason 3) with the sentence that says what to use; the module's bytes in the client's installed game folder are not held (it fetches them into the folder it writes to); a file of other bytes, and one a byte longer than a module may be, under the store path are neither fetched over nor run, and the client closes (reason 5) naming the module; a protocol 32 client is refused with the same sentence. None of the refused clients enters. Linux only, as `host.kpnp_download`'s generated run; skipped (77) where the engine has no KPNP |
 | `host.kpnp_movecode_demo` (`host/kpnpmove.py --demo`) | the same server; a KPNP client with the module records its walk (`demos/kpnpmove.kpnp`), and another client, in folders that do not hold the module, plays the recording to its end: a demo's play never refuses for its movement, closes nothing and fetches nothing. **Skipped (77) with libkpnp 0.1.0**: its demo player ends play of a recording whose server activated an extension the library does not implement (kp-network-protocol issue #1). The skip is taken only for that end (the demo player's "extension" cause and its line) after a recording that passed its checks; any other result fails. The skip goes when the engine's libkpnp carries the fix |
 
 ## Python checks
@@ -2007,9 +2008,11 @@ The same run by hand, in a build configured with `-DKP_BUILD_TESTS=ON`, for exam
 `ctest --test-dir build/linux-tsan -j 4 --output-on-failure -LE 'loader|worst|selftest'`. The tests can run side by
 side: each writes files of its own (a folder of its own under `build/<preset>/tests/`, or for a loader group its own
 results file in the shared cases folder) and the host plays in a new home folder; on Linux none opens a socket (the
-host's packet queue; the dedicated server starts with `noudp 1`) but `host.kpnp_download`, whose two engines talk over
-127.0.0.1. On Windows only `host.engine_download_loss` opens
-sockets, on 127.0.0.1 (the server's 27940, the relay's 27941 and the clients' own).
+host's packet queue; the dedicated server starts with `noudp 1`) but the KPNP tests (`host.kpnp_download`,
+`host.kpnp_demo`, `host.kpnp_movecode`, `host.kpnp_movecode_demo`, `host.kpnp_peer`), whose engines talk over
+127.0.0.1. On Windows only `host.engine_download_loss` and `host.engine_kpnp_download` open sockets, on 127.0.0.1. Each
+of these servers (and the relay) is on a port the system picks, free when the test starts, so two runs on one machine,
+from two build folders, do not meet.
 
 The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. When a test
 fails in `linux-gcc`, the job plays the client scenes again with `--explain` (it checks out the whole history for that)

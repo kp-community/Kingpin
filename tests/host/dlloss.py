@@ -38,7 +38,6 @@ import udprelay
 SKIP = 77  # ctest's skip code: no retail data
 MAP = "maps/kpdm1.bsp"
 COPY = "dltest"  # the map's name on the server
-SERVER_PORT, RELAY_PORT = 27940, 27941
 WAIT = (
     'alias w5 "wait;wait;wait;wait;wait"\n'
     'alias w20 "w5;w5;w5;w5"\n'
@@ -92,7 +91,8 @@ def check(a: argparse.Namespace) -> int:
         print(f"no {MAP} in {pak}: skipped")
         return SKIP
     sha = hashlib.sha256(data).hexdigest()
-    relay = udprelay.Relay(RELAY_PORT, SERVER_PORT)
+    server_port = play.free_port()
+    relay = udprelay.Relay(server_port)
     relay.drop_final_chunk = len(data)
     relay.start()
     procs: list[subprocess.Popen[bytes]] = []
@@ -108,11 +108,11 @@ def check(a: argparse.Namespace) -> int:
                 "deathmatch 1",
                 "allow_download 1",
                 "allow_download_maps 1",
-                f"port {SERVER_PORT}",
+                f"port {server_port}",
             )
             procs.append(start(a, sroot, WAIT + f"map {COPY}\n" + "w1000\n" * 600, server))
             time.sleep(8)  # the map loads
-            procs.append(start(a, croot, f"connect 127.0.0.1:{RELAY_PORT}\n", ("deathmatch 0",)))
+            procs.append(start(a, croot, f"connect 127.0.0.1:{relay.port}\n", ("deathmatch 0",)))
             deadline = time.monotonic() + a.seconds
             while time.monotonic() < deadline and not got.is_file():
                 time.sleep(1)

@@ -223,8 +223,8 @@ jobs:
         run: sudo sysctl vm.mmap_rnd_bits=28
 
       # the headless test host on the generated content, the client scenes and the server scenarios included, side by
-      # side (-j 4, the runner's cores): each test writes files of its own, and only host.kpnp_download and
-      # host.kpnp_demo open sockets (on 127.0.0.1, one at a time)
+      # side (-j 4, the runner's cores): each test writes files of its own, and only the KPNP tests open sockets
+      # (on 127.0.0.1, each server on a port the system picks)
       - name: Tests
         id: tests
         run: ctest --test-dir build/${{ env.PRESET }} --output-on-failure --no-tests=error -j 4 ${{ env.TESTS }}

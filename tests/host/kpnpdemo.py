@@ -511,7 +511,7 @@ def check_fetched(a: argparse.Namespace, out: Path) -> bool:
                 "record",
                 root,
                 kpnpdl.KPNP,
-                kpnpdl.connect() + "w1000\n" * 2 + f"record {FETCHED}\n" + "w100\n" * 3 + "stop\nw20\nquit\n",
+                setup.connect() + "w1000\n" * 2 + f"record {FETCHED}\n" + "w100\n" * 3 + "stop\nw20\nquit\n",
                 [],
             )
             ended = record.wait_for(lambda: record.proc.poll() is not None, FETCHED_WAIT)

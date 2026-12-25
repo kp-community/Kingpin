@@ -18,6 +18,7 @@ import hashlib
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -903,6 +904,15 @@ def cmd_scene(a: argparse.Namespace) -> int:
 
 
 # ---- the real engine ----
+
+
+def free_port() -> int:
+    """a UDP port on 127.0.0.1 that nothing holds now, for a test's server: the system picks it, and the socket is
+    closed before the port is handed on, so that tests run at once on one machine each have a port of their own"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port: int = s.getsockname()[1]
+        return port
 
 
 def engine_into(root: Path, a: argparse.Namespace) -> Path:

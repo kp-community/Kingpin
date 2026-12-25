@@ -51,9 +51,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kpnpcontent as kc
 from kpnpdl import KPNP, Engine, fields, number
+from play import free_port
 
 SKIP = 77  # ctest's skip code
-PORT = 27951
 SECONDS = 30  # a peer's run
 TWO = 2  # the levels of the level change
 CHANGE_AT = 15.0  # seconds after the peers start that the server's console changes the map
@@ -78,13 +78,13 @@ CLOSE_KEYS = (
 FATAL = ("Com_Error", "ev=error", "level=error", "ERROR:", "Segmentation", "assertion")
 
 
-def start_server(a: argparse.Namespace, base: Path, name: str, level: str, scene: list[str]) -> Engine:
-    """the engine's dedicated server in folders of its own, on the generated content; its console is a pipe"""
+def start_server(a: argparse.Namespace, base: Path, name: str, level: str, scene: list[str], *, port: int) -> Engine:
+    """the engine's dedicated server in folders of its own, at port, on the generated content; its console is a pipe"""
     root = base / name
     kc.server_game(root)
     shutil.copyfile(a.game_library, root / "main" / "gamex86_64.so")
     ns = argparse.Namespace(**{**vars(a), "game": None, "sdl": None})
-    settings = ("dedicated 1", f"port {PORT}", "public 0", "sv_kpnp 1", "deathmatch 1", f"maxclients {MAXCLIENTS}")
+    settings = ("dedicated 1", f"port {port}", "public 0", "sv_kpnp 1", "deathmatch 1", f"maxclients {MAXCLIENTS}")
     return Engine(name, ns, root, settings=settings, script=f"map {level}\n", scene=scene, console=True)
 
 
@@ -152,6 +152,7 @@ class Peer:
 class Run:
     def __init__(self, a: argparse.Namespace, base: Path) -> None:
         self.a, self.base = a, base
+        self.port = free_port()  # every server's: the engine's and the peer's
         self.fails: list[str] = []
         self.name = ""
 
@@ -172,10 +173,10 @@ class Run:
             print(f"    {title}| {x[:300]}", flush=True)
 
     def server(self, level: str, scene: list[str]) -> Engine:
-        return start_server(self.a, self.base, f"{self.name}-server", level, scene)
+        return start_server(self.a, self.base, f"{self.name}-server", level, scene, port=self.port)
 
     def peer(self, name: str, *extra: str, seconds: int = SECONDS) -> Peer:
-        args = ["connect", "--port", str(PORT), "--judge", "connection", "--seconds", str(seconds), *extra]
+        args = ["connect", "--port", str(self.port), "--judge", "connection", "--seconds", str(seconds), *extra]
         return Peer(self.a, f"{self.name}-{name}", args)
 
     def check_peers(self, peers: list[Peer], seconds: int = SECONDS) -> None:
@@ -349,13 +350,13 @@ def run_record(r: Run) -> None:
 
 def run_client(r: Run) -> None:
     r.name = "client"
-    peer = Peer(r.a, "client-peer", ["serve", "--port", str(PORT), "--files", "4", "--seconds", str(SECONDS)])
+    peer = Peer(r.a, "client-peer", ["serve", "--port", str(r.port), "--files", "4", "--seconds", str(SECONDS)])
     root = r.base / "client"
     (root / "main").mkdir(parents=True)
     kc.client_game(root)
     shutil.copyfile(r.a.game_library, root / "main" / "gamex86_64.so")
     ns = argparse.Namespace(**{**vars(r.a), "game": None, "sdl": None})
-    c = Engine("client", ns, root, settings=(*KPNP, "s_initsound 0"), script=f"connect 127.0.0.1:{PORT}\n", scene=[])
+    c = Engine("client", ns, root, settings=(*KPNP, "s_initsound 0"), script=f"connect 127.0.0.1:{r.port}\n", scene=[])
     try:
         closed = c.wait_event("kpnp.closed", SECONDS + MARGIN)
         r.check(closed, "the client logged no kpnp.closed")

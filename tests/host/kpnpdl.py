@@ -71,11 +71,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kpnpcontent as kc
+import play
 from dlloss import read_from_pak
 from gen import formats
 
 SKIP = 77  # ctest's skip code: no retail data
-PORT = 27946
 WAIT = 120.0  # seconds a step may take (the retail map's fetch at the connection's rate takes about a minute)
 LEVEL_WAIT = 30.0  # seconds a server may take to start its level, and a fetch to reach a third of the map
 HUGE_WAIT = 300.0  # the same for the server that hashes the file of 1 GiB at its level's start (sanitizer builds too)
@@ -256,6 +256,7 @@ class Setup:
     own_map: bytes = b""  # a map of the server's map's name that is the client's own ("differs"; none: not run)
     fails: list[str] = field(default_factory=list)
     engines: list[Engine] = field(default_factory=list)
+    port: int = field(default_factory=play.free_port)  # the server's
 
     def check(self, run: str, ok: bool, what: str) -> bool:  # noqa: FBT001
         if not ok:
@@ -267,6 +268,10 @@ class Setup:
         e = Engine(name, self.a, root, settings=settings, script=script, scene=scene)
         self.engines.append(e)
         return e
+
+    def connect(self) -> str:
+        """a client's script line that connects to the server"""
+        return f"connect 127.0.0.1:{self.port}\n"
 
     def stop(self, *engines: Engine) -> None:
         for e in engines:
@@ -309,7 +314,7 @@ class Generated(Mode):
         if kc.cs_sound(5, kc.HUGE) in scene:
             with (root / "main" / kc.HUGE).open("wb") as f:  # sparse: no gigabyte written
                 f.truncate(kc.HUGE_BYTES)
-        common = ("dedicated 1", f"port {PORT}", "public 0", "sv_kpnp 1", "deathmatch 1", "maxclients 4")
+        common = ("dedicated 1", f"port {self.s.port}", "public 0", "sv_kpnp 1", "deathmatch 1", "maxclients 4")
         script = f"map {level or self.s.map}\n"
         return self.s.start(name, root, (*common, *settings), script, scene)
 
@@ -326,7 +331,7 @@ class Retail(Mode):
             "s_initsound 0",
             "in_script 1",
             "cd_nocd 1",
-            f"port {PORT}",
+            f"port {self.s.port}",
             "deathmatch 1",
             "maxclients 4",
             "sv_kpnp 1",
@@ -336,10 +341,6 @@ class Retail(Mode):
 
 
 # ---- the runs ----
-
-
-def connect(port: int = PORT) -> str:
-    return f"connect 127.0.0.1:{port}\n"
 
 
 def entered(c: Engine) -> bool:
@@ -395,7 +396,7 @@ def run_fetch(s: Setup, m: Mode, server: Engine) -> Engine:
         s.check(run, number(man, "left_out") >= 1, f"the 64-byte path was not left out and counted: {man!r}")
     root = m.client_root("client1")
     # the level's sounds loaded by the sound loader thread
-    c = s.start("fetch", root, (*KPNP, "s_initsound 1"), connect(), [])
+    c = s.start("fetch", root, (*KPNP, "s_initsound 1"), s.connect(), [])
     before = c.game_files()
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
@@ -445,7 +446,7 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
     client's own sound; then a new program from those folders plays a local game on the same map: the map fetched"""
     run = "again"
     root = first.root
-    script = connect() + held_script() + f"rate {LOW_RATE}\nw100\ndisconnect\n"
+    script = s.connect() + held_script() + f"rate {LOW_RATE}\nw100\ndisconnect\n"
     scene = [f"sv 0 model {s.model}", *([kc.cs_sound(1, kc.SOUND)] if m.generated else [])]
     # the open lines are debug lines; the sounds are loaded on the main thread (s_async 0), which prints theirs before
     # the level's map.load event
@@ -479,7 +480,7 @@ def stop_part_way(s: Setup, run: str, name: str, root: Path) -> Path:
     that rate too"""
     rel = f"maps/{s.map}.bsp"
     data = s.server_files[rel]
-    c = s.start(name, root, (*KPNP, "s_initsound 0", f"max_download_rate {kc.RATE}"), connect(), [])
+    c = s.start(name, root, (*KPNP, "s_initsound 0", f"max_download_rate {kc.RATE}"), s.connect(), [])
     part = partial(c.game() / rel)
 
     def third() -> bool:
@@ -501,7 +502,7 @@ def run_resume(s: Setup, m: Mode) -> None:
     # only the fetch that ran has a partial file: an entry answered "fetch" makes none before its first bytes
     parts = sorted(p.name for p in writes(root).rglob("*.tmp"))
     s.check(run, parts == [part.name], f"the partial files are {parts}, not the map's alone")
-    c = s.start("resume2", root, (*KPNP, "s_initsound 0"), connect(), [])
+    c = s.start("resume2", root, (*KPNP, "s_initsound 0"), s.connect(), [])
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
     line = files_line(c)
@@ -515,7 +516,7 @@ def fails_then_fetches(s: Setup, run: str, root: Path, part: Path, name: str) ->
     whole, the map is needed so the connection is closed, the partial file is removed, and the next connection fetches
     the map from its first byte"""
     rel = f"maps/{s.map}.bsp"
-    c = s.start(f"{name}2", root, (*KPNP, "s_initsound 0"), connect(), [])
+    c = s.start(f"{name}2", root, (*KPNP, "s_initsound 0"), s.connect(), [])
     s.check(run, c.wait_event("kpnp.closed"), "the client with the partial map of other bytes was not closed")
     s.stop(c)
     closed = fields(c.events("kpnp.closed")[-1]) if c.events("kpnp.closed") else {}
@@ -524,7 +525,7 @@ def fails_then_fetches(s: Setup, run: str, root: Path, part: Path, name: str) ->
     s.check(run, not entered(c), "the client entered the level with a damaged map")
     s.check(run, not part.exists(), "the partial map of other bytes is still there")
     s.check(run, not (c.game() / rel).exists(), "the map of other bytes took the map's name")
-    c = s.start(f"{name}3", root, (*KPNP, "s_initsound 0"), connect(), [])
+    c = s.start(f"{name}3", root, (*KPNP, "s_initsound 0"), s.connect(), [])
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
     line = files_line(c)
@@ -567,7 +568,7 @@ def run_differs(s: Setup, m: Mode) -> None:
     mine = writes(root) / "main" / rel  # where redownload moves it from: the folder the program writes to
     mine.parent.mkdir(parents=True, exist_ok=True)
     mine.write_bytes(s.own_map)
-    script = f"map {s.map}\n" + "w100\n" * 3 + connect() + "w1000\n" + "redownload\n"
+    script = f"map {s.map}\n" + "w100\n" * 3 + s.connect() + "w1000\n" + "redownload\n"
     c = s.start("differs", root, (*KPNP, "s_initsound 0", "deathmatch 0"), script, [])
     s.check(run, c.wait_for(lambda: entered(c), WAIT + 20), "the client did not play the level after redownload")
     s.stop(c)
@@ -596,7 +597,7 @@ def hostile_changed(s: Setup, m: Mode, server: Engine) -> None:
     held = root / "main" / "maps" / f"{s.map}.bsp"
     held.parent.mkdir(parents=True, exist_ok=True)
     held.write_bytes(s.server_files[f"maps/{s.map}.bsp"])  # the server's own copy
-    c = s.start("hostile1", root, (*KPNP, "s_initsound 0"), connect(), [])
+    c = s.start("hostile1", root, (*KPNP, "s_initsound 0"), s.connect(), [])
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
     line = files_line(c)
@@ -622,7 +623,7 @@ def run_hostile(s: Setup, m: Mode) -> None:
         if m.generated:
             hostile_changed(s, m, server)
         # the map is needed and not offered, and the client has none
-        c = s.start("hostile2", m.client_root("client5"), (*KPNP, "s_initsound 0"), connect(), [])
+        c = s.start("hostile2", m.client_root("client5"), (*KPNP, "s_initsound 0"), s.connect(), [])
         s.check(run, c.wait_event("kpnp.closed"), "the client without the server's map was not closed")
         s.stop(c)
         closed = fields(c.events("kpnp.closed")[-1]) if c.events("kpnp.closed") else {}
@@ -643,7 +644,7 @@ def hostile_own_map(s: Setup, m: Mode) -> None:
     mine = writes(root) / "main" / "maps" / f"{s.map}.bsp"
     mine.parent.mkdir(parents=True, exist_ok=True)
     mine.write_bytes(s.own_map)
-    script = connect() + "w100\n" * 6 + "redownload\n" + "w100\n" * 6 + "quit\n"
+    script = s.connect() + "w100\n" * 6 + "redownload\n" + "w100\n" * 6 + "quit\n"
     c = s.start("hostile3", root, (*KPNP, "s_initsound 0"), script, [])
     s.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client with its own map did not quit")
     s.stop(c)
@@ -666,7 +667,7 @@ def run_many(s: Setup, m: Mode) -> None:
         held = root / "main" / "maps" / f"{s.map}.bsp"
         held.parent.mkdir(parents=True, exist_ok=True)
         held.write_bytes(s.server_files[f"maps/{s.map}.bsp"])  # the server's own copy: only the sounds are fetched
-        c = s.start("many", root, (*KPNP, "s_initsound 0"), connect(), [])
+        c = s.start("many", root, (*KPNP, "s_initsound 0"), s.connect(), [])
         s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
         s.stop(c)
         line = files_line(c)
@@ -687,7 +688,7 @@ def run_p32(s: Setup, m: Mode) -> None:
         # the level has started (a server with KPNP lists its files)
         s.check(run, server.wait_event("kpnp.manifest", LEVEL_WAIT), "the server logged no kpnp.manifest")
         root = m.client_root("client6")
-        c = s.start("p32", root, (*CLIENT, "s_initsound 0", "cl_kpnp 0"), connect(), [])
+        c = s.start("p32", root, (*CLIENT, "s_initsound 0", "cl_kpnp 0"), s.connect(), [])
         loaded = c.wait_for(lambda: f" ev=map.load map={kc.P32_MAP} " in c.log())
         s.check(run, loaded, "the protocol 32 client did not load the level")
         s.stop(c)
