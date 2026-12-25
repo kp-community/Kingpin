@@ -33,6 +33,7 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
 #define	SVK_FILE_ROUNDS		8					// polls in one pass of the main loop while each gets bytes of a file asked for
 #define	SVK_CLOSING_MAX	(MAX_CLIENTS * 2)	// connections the server closed that still have CLOSE datagrams to send
+#define	SVK_DUE_MAX		(MAX_CLIENTS * 2)	// connections the library holds: max_connections + max_pending (SV_KpnpStart)
 #define	SVK_MANIFEST_MAX	1048576				// the bytes of a level's file list in its bodies (max_manifest, 4.5)
 #define	SVK_FILES_MAX		4096				// the entries of a level's file list
 #define	SVK_RATE_MIN		2500				// the least rate a peer reads (KP-RFC 0003 4.5): a lower one is read as this
@@ -70,7 +71,6 @@ static int					svk_entry_file[SVK_FILES_MAX];	// the index in svk_files of each
 static int					svk_num_entries;
 static int					svk_code_entry = -1;	// the entry of the server's movement module after them; -1: none
 static qboolean				svk_file_given;		// a need of a file's bytes was answered with bytes since this was cleared
-static qboolean				svk_fed_unknown;	// a datagram reached the library from an address no slot has
 
 /*
 ==============================================================================
@@ -109,8 +109,6 @@ static void SVK_Poll (kpnp_conn_id c, client_t *cl, kpnp_time_us now)
 	kpnp_addr		to;
 	netadr_t		adr;
 
-	if (cl)
-		cl->kpnp.fed = false;
 	for (;;)
 	{
 		memset (&out, 0, sizeof(out));
@@ -1293,22 +1291,6 @@ void SV_KpnpCancel (client_t *cl)
 	memset (&cl->kpnp, 0, sizeof(cl->kpnp));
 }
 
-// the connection a datagram from net_from fed is polled in this pass; one from an address no slot has (a connection the
-// library has not given the engine) has every connection polled
-static void SVK_Fed (void)
-{
-	client_t	*cl;
-	int			i;
-
-	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
-		if (cl->kpnp.id && NET_CompareAdr (cl->netchan.remote_address, net_from))
-		{
-			cl->kpnp.fed = true;
-			return;
-		}
-	svk_fed_unknown = true;
-}
-
 qboolean SV_KpnpDatagram (void)
 {
 	kpnp_addr	from;
@@ -1322,34 +1304,32 @@ qboolean SV_KpnpDatagram (void)
 	r = kpnp_server_datagram (svk, &from, d, Netkpnp_Now (&svk_clock));
 	if (r != KPNP_OK && r != KPNP_DISCARDED && r != KPNP_E_NOMEM)
 		return false;	// protocol 32's (5.2 test 5)
-	SVK_Fed ();
 	SVK_Events ();
 	return true;
 }
 
-// a connection has work of its own for a poll in this pass: a datagram fed it, or it has a file in its transfer, a file's
-// failure or its level waiting
+// a connection has work the library's due list does not count: a file in its transfer, a file's failure or its level
+// waiting
 static qboolean SVK_HasWork (const client_t *cl)
 {
-	return cl->kpnp.fed || cl->kpnp.file_loaded || cl->kpnp.fail_due || cl->kpnp.level_due;
+	return cl->kpnp.file_loaded || cl->kpnp.fail_due || cl->kpnp.level_due;
 }
 
-// every connection, the closing ones included, when the library's wake has come once the connections with work were
-// polled (it is the earliest time over all connections, and a datagram received makes it now until its connection is
-// polled), or when a datagram came from an address no slot holds
-static void SVK_PollWoken (kpnp_time_us now)
+// the connections the library lists as due (a datagram received, a time-out, pacing, a held event, a pending or a
+// closing connection), each with its slot if it has one
+static void SVK_PollDue (kpnp_time_us now)
 {
-	client_t	*cl;
-	int			i;
+	static kpnp_conn_id	due[SVK_DUE_MAX];
+	size_t				i, n;
+	kpnp_result			r;
 
-	if (!svk_fed_unknown && now.v < kpnp_server_wake (svk).v)
+	r = kpnp_server_due (svk, now, due, SVK_DUE_MAX, &n);
+	if (r == KPNP_E_INVALID)
 		return;
-	svk_fed_unknown = false;
-	for (i = 0; i < num_closing; i++)
-		SVK_Poll (closing[i].id, NULL, now);
-	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
-		if (cl->kpnp.id)
-			SVK_Poll (SVK_Id (cl), cl, now);
+	if (r == KPNP_E_BUFFER)
+		n = SVK_DUE_MAX;
+	for (i = 0; i < n; i++)
+		SVK_Poll (due[i], SVK_Slot (due[i]), now);
 }
 
 void SV_KpnpFrame (void)
@@ -1368,21 +1348,20 @@ void SV_KpnpFrame (void)
 		if (cl->kpnp.id && !cl->kpnp.hello && curtime - cl->kpnp.answered > SVK_HELLO_MS)
 			SV_DropClient (cl);
 
-	// Every pass, at the top level: the open connections with work of their own are polled, then every connection if
-	// the library's wake has come (SVK_PollWoken), then the events taken (those of a connect request, which
-	// SV_KpnpConnect leaves, and of any call that took the time). The library asks for a file's next bytes at a poll,
-	// when its stream has room, and its wake does not count that: room comes with an acknowledgement, which feeds the
-	// connection, and is acted on in the pass that read it. While each round gets bytes, another poll of every
-	// connection sends them and asks for more, so a fetch runs at the client's rate, not at one piece per wake or per
-	// frame.
+	// Every pass, at the top level: the connections the library lists as due are polled, then those with work it does
+	// not count, then the events taken (those of a connect request, which SV_KpnpConnect leaves, and of any call that
+	// took the time). The library asks for a file's next bytes at a poll, when its stream has room, and its due list
+	// does not count that: room comes with an acknowledgement, which makes the connection due, and is acted on in the
+	// pass that read it. While each round gets bytes, another poll of every connection sends them and asks for more,
+	// so a fetch runs at the client's rate, not at one piece per wake or per frame.
 	for (round = 0; round < SVK_FILE_ROUNDS; round++)
 	{
 		svk_file_given = false;
+		if (!round)
+			SVK_PollDue (now);
 		for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
 			if (cl->kpnp.id && (round || SVK_HasWork (cl)))
 				SVK_Poll (SVK_Id (cl), cl, now);
-		if (!round)
-			SVK_PollWoken (now);
 		SVK_Events ();
 		if (!svk_file_given)
 			break;

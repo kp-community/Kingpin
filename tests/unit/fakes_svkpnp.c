@@ -111,6 +111,16 @@ kpnp_time_us kpnp_server_wake (const kpnp_server *s)
 	return never;
 }
 
+kpnp_result kpnp_server_due (const kpnp_server *s, kpnp_time_us now, kpnp_conn_id *ids, size_t cap, size_t *n)
+{
+	(void)s;
+	(void)now;
+	(void)ids;
+	(void)cap;
+	*n = 0;
+	return KPNP_OK;
+}
+
 kpnp_result kpnp_server_cancel (kpnp_server *s, kpnp_conn_id c)
 {
 	(void)s;

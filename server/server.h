@@ -149,7 +149,6 @@ typedef struct
 	unsigned		file_entry;		// the entry of the level's file list whose file is in the slot's download buffer, or whose failure waits (fail_due)
 	qboolean		file_loaded;	// the buffer holds that file
 	qboolean		fail_due;		// a failure of the entry's transfer did not fit: told again after the next poll
-	qboolean		fed;			// a datagram from it reached the library since its last poll
 	uint64_t		rate_stated;	// the rate it states, bytes a second (its HELLO, then its PARAMs)
 	uint64_t		snap_own;		// the snapshot interval it asks for, microseconds (its "snap_usec")
 	uint32_t		snap_want;		// the interval sv_maxrate gives it, in ticks (0: none yet, the library follows its own)
