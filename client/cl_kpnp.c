@@ -25,6 +25,8 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 
 #include "cl_kpnp.h"
 #include "cl_files.h"
+#include "../qcommon/movecode.h"
+#include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
 
 #define	CLK_MAX_BYTES		(1024 * 1024)		// the tables' and the manifest's share of the level's memory
@@ -68,6 +70,13 @@ static struct
 	uint64_t		last_snap;		// the number of the newest snapshot read
 	msgk_level_log_t	level;		// the current level's sign-on, for its kpnp.level event
 	msgk_counts_t	counts;			// what the connection carried, for its kpnp.closed event
+	qboolean		movecode;		// the movement modules' extension is active on the connection
+	struct
+	{
+		char		name[KPNP_NAME_MAX + 1];	// the current level's movement (7.1)
+		byte		id[KPNP_MOVE_ID_MAX];		// and its identity, idlen bytes
+		int			idlen;
+	} move;
 } clk;
 
 static cvar_t			*cl_kpnp;
@@ -128,6 +137,7 @@ static void CLK_Destroy (void)
 	kpnp_demo_player_destroy (clk.player);
 	free (clk.answers);
 	memset (&clk, 0, sizeof(clk));
+	Movelevel_ClientClear ();
 }
 
 // makes the attempt's object and binds the engine's rows to the classes; false (and nothing held) for a failure
@@ -157,6 +167,7 @@ static qboolean CLK_Create (void)
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.versions = &version;
 	cfg.version_count = 1;
+	cfg.ext = Netkpnp_Extensions (cl_movecode->value != 0, &cfg.ext_count);
 
 	r = kpnp_client_create (&cfg, &clk.client);
 	if (r == KPNP_OK)
@@ -446,8 +457,28 @@ static kpnp_result CLK_Enter (kpnp_level_serial serial)
 	return clk.player ? KPNP_OK : kpnp_client_enter (clk.client, serial);
 }
 
+/*
+The movement the level names is selected for prediction (movelevel.h). Where the movement modules' extension is active and
+the level names a module, a client that does not end up running it cannot play the level, as it cannot without its map:
+the connection closes, naming the module. A demo's play predicts as it always has: its positions are the recording's.
+*/
+static qboolean CLK_Movement (clk_close_t *why)
+{
+	char	path[MAX_QPATH];
+
+	if (clk.player)
+		return true;
+	if (Movelevel_ClientSelect (clk.move.name, clk.move.id, clk.move.idlen, clk.movecode) || !clk.movecode
+		|| strcmp (clk.move.name, MOVELEVEL_MODULE))
+		return true;
+	if (clk.move.idlen != SHA256_BYTES)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module");
+	Movecode_StorePath (clk.move.id, path, sizeof(path));
+	return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module %s", path);
+}
+
 // the level is loaded here, once its files are held or fetched: its map must be found, installed or fetched, and be the
-// same as the server's
+// same as the server's, and the movement it names must be one the client can run
 static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 {
 	char		*map = cl.configstrings[CS_MODELS+1];
@@ -471,6 +502,8 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 			|| atoi (cl.configstrings[CS_MODELS+i] + 1) >= CM_NumInlineModels ()))
 			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the map has no brush model %s",
 				cl.configstrings[CS_MODELS+i]);
+	if (!CLK_Movement (why))
+		return false;
 	cl_redl_map[0] = 0;
 	CL_RegisterSounds ();
 	CL_PrepRefresh ();
@@ -551,6 +584,15 @@ static unsigned CLK_Address (void)
 	return (unsigned)ip[0] << 24 | (unsigned)ip[1] << 16 | (unsigned)ip[2] << 8 | ip[3];
 }
 
+// a FILE_WANT's entry is the movement module the LEVEL names: on a live connection to another machine (a local one runs the
+// server's own module) where the extension is active, its hash is the level's move_id
+static qboolean CLK_CodeEntry (const kpnp_client_event *ev)
+{
+	return !clk.player && clk.movecode && !NET_IsLocalAddress (cls.netchan.remote_address)
+		&& !strcmp (clk.move.name, MOVELEVEL_MODULE) && clk.move.idlen == SHA256_BYTES
+		&& !memcmp (ev->u.file_want.hash.b, clk.move.id, SHA256_BYTES);
+}
+
 // a FILE_WANT's entry in the engine's types; false: it is skipped before anything is looked up (a path the library refuses
 // or the engine cannot hold, a size the engine cannot count)
 static qboolean CLK_FileEntry (const kpnp_client_event *ev, cl_fileentry_t *e)
@@ -572,6 +614,7 @@ static qboolean CLK_FileEntry (const kpnp_client_event *ev, cl_fileentry_t *e)
 	memcpy (e->hash.b, ev->u.file_want.hash.b, sizeof(e->hash.b));
 	e->needed = (ev->u.file_want.flags & KPNP_MANIFEST_NEEDED) != 0;
 	e->in_band = !clk.player && (ev->u.file_want.flags & KPNP_MANIFEST_IN_BAND) != 0;	// (a demo's file is never fetched)
+	e->code = CLK_CodeEntry (ev);
 	return true;
 }
 
@@ -845,6 +888,17 @@ static void CLK_LogOpen (const kpnp_ev_hello *hello)
 		Netkpnp_Ms (clk.accepted, KPLog_Time ()), text);
 }
 
+// the movement a LEVEL names, kept for CLK_Movement (the library gives at most KPNP_MOVE_ID_MAX bytes of identity)
+static void CLK_LevelMovement (const kpnp_client_event *ev)
+{
+	size_t	n = ev->u.level.move_id.n < sizeof(clk.move.id) ? ev->u.level.move_id.n : sizeof(clk.move.id);
+
+	Com_sprintf (clk.move.name, sizeof(clk.move.name), "%s", ev->u.level.movement.text);
+	if (n)
+		memcpy (clk.move.id, ev->u.level.move_id.p, n);
+	clk.move.idlen = (int)n;
+}
+
 // a LEVEL: the level before it is written if its sign-on did not finish, and this one's begins
 static void CLK_LevelBegin (const kpnp_client_event *ev)
 {
@@ -857,6 +911,7 @@ static void CLK_LevelBegin (const kpnp_client_event *ev)
 		memcpy (clk.level.map, ev->u.level.map.p, n);
 	clk.level.tick_ms = (int)(ev->u.level.tick_len.v / 1000);
 	clk.level.t_level = KPLog_Time ();
+	CLK_LevelMovement (ev);
 }
 
 // a snapshot: the first after ENTER ends the level's sign-on; a number skipped (they run from 1, one by one) is a
@@ -937,6 +992,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 	switch (ev->kind)
 	{
 	case KPNP_CEV_CONNECTED:
+		clk.movecode = Netkpnp_HasExtension (&ev->u.connected, NETKPNP_EXT_MOVECODE);
 		CLK_Retry ();
 		break;
 	case KPNP_CEV_CLOSED:

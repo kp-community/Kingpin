@@ -67,6 +67,15 @@ See the GNU General Public License for more details.
 //   protocol 32   a new model format, no original        wanted                                    new_model_p32
 //                 an .mdx or .md2 original installed     not wanted; nor with the format off       new_model_p32
 //   log           the level loads                        one kpnp.files event                      files_event
+//   module        its store path, no file there          fetched; kept although the search finds    code_entry
+//                                                        a copy outside the game folder
+//                 the next level                         held: read from the game folder           code_entry
+//                 a file there with other bytes          skipped, kept                             code_entry
+//                 a file there over the size limit       skipped, kept: never fetched over it      code_entry
+//                 another path, or over the size limit   skipped                                   code_entry
+//                 marked needed, its bytes wrong         not kept; never fails the level           code_entry
+//                 a .wasm entry not marked (another      skipped: not a type the game downloads    code_entry
+//                 hash than the level's)
 #include <stdio.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -77,6 +86,8 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "../../client/client.h"
 #include "../../client/cl_files.h"
+#include "../../qcommon/movecode.h"
+#include "../../qcommon/kpmovecode.h"
 #include "fakes.h"
 
 // what cl_files.c reads and writes of the client
@@ -320,11 +331,65 @@ qboolean FS_FileHash (const char *name, int *length, fs_hash_t *hash)
 	return true;
 }
 
+// the SHA-256 of the file at path; false: there is none
+static qboolean DiskSha (const char *path, byte hash[SHA256_BYTES])
+{
+	FILE		*f = fopen (path, "rb");
+	sha256_t	c;
+	int			b;
+
+	if (!f)
+		return false;
+	SHA256_Init (&c);
+	while ((b = fgetc (f)) != EOF)
+	{
+		byte	one = (byte)b;
+
+		SHA256_Update (&c, &one, 1);
+	}
+	fclose (f);
+	SHA256_Final (&c, hash);
+	return true;
+}
+
+// a content's id in its hash's first byte, or (a movement module's) its SHA-256
 qboolean FS_DiskFileIs (const char *path, int length, const fs_hash_t *hash)
 {
+	byte	sha[SHA256_BYTES];
 	int		len, id;
 
-	return DiskContent (path, &len, &id) && len == length && id == hash->b[0];
+	if (!DiskContent (path, &len, &id) || len != length)
+		return false;
+	return id == hash->b[0] || (DiskSha (path, sha) && !memcmp (sha, hash->b, SHA256_BYTES));
+}
+
+// the loose file in the game folder alone, at most max bytes
+int FS_LoadGameFolderFile (const char *path, int max, void **buffer)
+{
+	char	name[MAX_OSPATH * 2];
+	FILE	*f;
+	int		length;
+
+	*buffer = NULL;
+	snprintf (name, sizeof(name), "%s/%s", game, path);
+	f = fopen (name, "rb");
+	if (!f)
+		return -1;
+	length = FS_filelength (f);
+	if (length <= max)
+		*buffer = malloc (length ? (size_t)length : 1);
+	if (*buffer && (int)fread (*buffer, 1, (size_t)length, f) != length)
+	{
+		free (*buffer);
+		*buffer = NULL;
+	}
+	fclose (f);
+	return *buffer ? length : -1;
+}
+
+void FS_FreeFile (void *buffer)
+{
+	free (buffer);
 }
 
 qboolean FS_DownloadAllowed (const char *name)
@@ -407,15 +472,21 @@ static cl_answer_t Want (const char *path, int length, int id)
 	return CL_FileWant (&e, 1, &from);
 }
 
-// the whole of e's content, then its DONE
-static qboolean Fetch (const cl_fileentry_t *e)
+// the whole of content id's bytes for e, then its DONE
+static qboolean FetchContent (const cl_fileentry_t *e, int id)
 {
 	byte	buf[64];
 	int		i;
 
 	for (i = 0; i < e->length && i < (int)sizeof(buf); i++)
-		buf[i] = Content (e->hash.b[0], i);
+		buf[i] = Content (id, i);
 	return CL_FileData (e->entry, 0, buf, e->length) && CL_FileDone (e->entry);
+}
+
+// the whole of e's content, then its DONE
+static qboolean Fetch (const cl_fileentry_t *e)
+{
+	return FetchContent (e, e->hash.b[0]);
 }
 
 // ---- the answers ----
@@ -879,6 +950,99 @@ static void test_download_line (void)
 	cls.download = NULL;
 }
 
+// ---- the movement module ----
+
+// a file of id's first length bytes in the game folder under name, the last byte wrong when bad
+static void GameFile (const char *name, int id, int length, qboolean bad)
+{
+	char	path[MAX_OSPATH * 2];
+	FILE	*f;
+	int		i;
+
+	snprintf (path, sizeof(path), "%s/%s", game, name);
+	FS_CreatePath (path);
+	f = fopen (path, "wb");
+	TEST_ASSERT (f != NULL);
+	for (i = 0; i < length; i++)
+		fputc (bad && i == length - 1 ? Content (id, i) ^ 0xff : Content (id, i), f);
+	fclose (f);
+}
+
+// the level's movement module of id's first length bytes (at most 64): its SHA-256, under the path it names
+static cl_fileentry_t CodeEntry (int id, int length)
+{
+	cl_fileentry_t	e = Entry ("", length, id);
+	char			path[MAX_OSPATH * 2];
+	byte			data[64];
+	sha256_t		c;
+	int				i;
+
+	for (i = 0; i < length; i++)
+		data[i] = Content (id, i);
+	SHA256_Init (&c);
+	SHA256_Update (&c, data, (size_t)length);
+	SHA256_Final (&c, e.hash.b);
+	Movecode_StorePath (e.hash.b, e.path, sizeof(e.path));
+	e.code = true;
+	snprintf (path, sizeof(path), "%s/%s", game, e.path);		// (the case's folder holds none of it yet)
+	remove (path);
+	snprintf (path, sizeof(path), "%s/%s.tmp", game, e.path);
+	remove (path);
+	return e;
+}
+
+static void test_code_entry (void)
+{
+	cl_fileentry_t	e, other;
+	int				from;
+
+	Start ("code_entry");
+	e = CodeEntry (1, 20);
+	Install (e.path, 20, 1);								// a copy outside the game folder: not held
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_FETCH && from == 0);
+	TEST_CHECK (FetchContent (&e, 1));
+	TEST_CHECK (OnDisk (e.path) == 1 && PartLength (e.path) == -1);	// kept: the search's copy does not stop it
+	TEST_CHECK (!CL_FilesPending ());
+
+	NextLevel ();
+	e.entry = next_entry++;
+	e.serial = level_serial;
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_HAVE);		// read from the game folder
+	num_installed = 0;
+
+	e = CodeEntry (2, 20);
+	GameFile (e.path, 2, 20, true);
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_SKIP);		// another file of that name: the player's
+	TEST_CHECK (OnDisk (e.path) == -1 && PartLength (e.path) == -1);
+
+	e = CodeEntry (3, 20);
+	GameFile (e.path, 3, KPM_MAX_FILE + 1, false);
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_SKIP);		// over the limit there: never fetched over it
+	TEST_CHECK (PartLength (e.path) == -1);
+
+	e = CodeEntry (4, 20);
+	snprintf (e.path, sizeof(e.path), "kpmove/4.wasm");
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_SKIP);		// not its store path
+	e = CodeEntry (4, 20);
+	e.length = KPM_MAX_FILE + 1;
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_SKIP);		// over the size limit
+	TEST_CHECK (strstr (fake_log, "the movement module's entry kpmove/4.wasm is skipped") != NULL);
+	TEST_MSG ("%s", fake_log);
+
+	e = CodeEntry (5, 20);
+	e.needed = true;
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_FETCH);
+	TEST_CHECK (FetchContent (&e, 7));							// bytes that are not the server's: never fail the level
+	TEST_CHECK (OnDisk (e.path) == -2 && PartLength (e.path) == -1);
+	TEST_CHECK (strstr (fake_log, "its bytes on disk are not the server's") != NULL);
+
+	other = CodeEntry (6, 20);
+	other.code = false;											// another hash than the level's: not marked
+	TEST_CHECK (CL_FileWant (&other, 1, &from) == CLF_SKIP);
+	TEST_CHECK (!CL_FilesPending ());
+	TEST_CHECK (!outside);
+}
+
 // ---- the log ----
 
 static void test_files_event (void)
@@ -915,5 +1079,6 @@ TEST_LIST = {
 	{ "new_model_p32", test_new_model_p32 },
 	{ "download_line", test_download_line },
 	{ "files_event", test_files_event },
+	{ "code_entry", test_code_entry },
 	{ NULL, NULL }
 };

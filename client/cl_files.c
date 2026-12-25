@@ -25,6 +25,8 @@ file of the player's, as protocol 32's downloads do.
 #include "client.h"
 #include "cl_files.h"
 #include "../qcommon/dlnames.h"
+#include "../qcommon/movecode.h"
+#include "../qcommon/kpmovecode.h"
 
 #define	CLF_TOTAL_MAX	((int64_t)1 << 30)	// the bytes one server address may make the client fetch while the program runs
 
@@ -48,6 +50,7 @@ typedef struct
 	int			given;		// of from, the bytes given back for the resume's check
 	qboolean	bad;		// a write failed: the fetch is not kept
 	qboolean	needed;		// the level cannot be played without it
+	qboolean	code;		// the level's movement module (CLF_CodeWant)
 	clf_state_t	state;
 } clf_entry_t;
 
@@ -108,6 +111,7 @@ static clf_entry_t *CLF_Add (const cl_fileentry_t *e, clf_state_t state)
 	f->length = e->length;
 	f->entry = e->entry;
 	f->needed = e->needed;
+	f->code = e->code;
 	f->state = state;
 	return f;
 }
@@ -248,11 +252,11 @@ static void CLF_Bad (clf_entry_t *f, qboolean drop)
 
 /*
 The partial file of path takes its name when its length and SHA-256 on disk are these, the search finds no file of that
-name (one in a pak or in the base folder counts), a new model format is still wanted (the list may have named its
-original after it), and no file of that name is in the game folder (FS_rename never replaces one); otherwise it is
-removed. NULL when it took its name, else why not.
+name (one in a pak or in the base folder counts; not asked for a movement module, code, which is read from the game folder
+alone), a new model format is still wanted (the list may have named its original after it), and no file of that name is
+in the game folder (FS_rename never replaces one); otherwise it is removed. NULL when it took its name, else why not.
 */
-static const char *CLF_Commit (const char *path, int length, const fs_hash_t *hash)
+static const char *CLF_Commit (const char *path, int length, const fs_hash_t *hash, qboolean code)
 {
 	char		part[MAX_OSPATH * 2], name[MAX_OSPATH * 2];
 	const char	*why = NULL;
@@ -262,7 +266,7 @@ static const char *CLF_Commit (const char *path, int length, const fs_hash_t *ha
 	snprintf (name, sizeof(name), "%.*s", (int)strlen (part) - 4, part);
 	if (!FS_DiskFileIs (part, length, hash))
 		why = "its bytes on disk are not the server's";
-	else if (FS_FileGamedir ((char *)path) >= 0)
+	else if (!code && FS_FileGamedir ((char *)path) >= 0)
 		why = "a file of that name is there now";
 	else if (DL_NewModelType (path) && !CL_NewModelWanted (path, true))
 		why = "it is not a new model's";
@@ -374,7 +378,7 @@ static cl_answer_t CLF_Fetch (const cl_fileentry_t *e, unsigned server, int *fro
 
 	if (held == e->length)
 	{
-		if (!CLF_Commit (e->path, e->length, &e->hash))
+		if (!CLF_Commit (e->path, e->length, &e->hash, e->code))
 			return CLF_Have (e);
 		held = 0;		// (the commit removed it)
 	}
@@ -390,10 +394,71 @@ static cl_answer_t CLF_Fetch (const cl_fileentry_t *e, unsigned server, int *fro
 	return CLF_FETCH;
 }
 
+// the loose file in the game folder in play has the entry's length and SHA-256 (it is read whole: at most KPM_MAX_FILE)
+static qboolean CLF_CodeHeld (const cl_fileentry_t *e)
+{
+	void		*file;
+	byte		hash[SHA256_BYTES];
+	sha256_t	c;
+	int			length = FS_LoadGameFolderFile (e->path, KPM_MAX_FILE, &file);
+
+	if (length < 0)
+		return false;
+	SHA256_Init (&c);
+	SHA256_Update (&c, file, (size_t)length);
+	SHA256_Final (&c, hash);
+	FS_FreeFile (file);
+	return length == e->length && !memcmp (hash, e->hash.b, sizeof(hash));
+}
+
+// the game folder in play has a file of that name, whatever its length (one whose name does not fit counts)
+static qboolean CLF_InGameFolder (const char *path)
+{
+	char	name[MAX_OSPATH * 2];
+	FILE	*f;
+	int		n = snprintf (name, sizeof(name), "%s/%s", FS_Gamedir (), path);
+
+	if (n < 0 || n >= (int)sizeof(name))
+		return true;
+	f = FS_fopen (name, "rb");
+	if (f)
+		fclose (f);
+	return f != NULL;
+}
+
+/*
+The level's movement module (cl_kpnp.c marks its entry), which is taken whatever FS_DownloadAllowed says: only under the
+path its SHA-256 names (Movecode_StorePath) and at most KPM_MAX_FILE, else skipped with a developer line. Held when the
+loose file in the game folder in play is the entry's, fetched when no file of that name is there, and skipped when one
+with other bytes is (the player's: never written over). It never counts as needed: whether the level can be played
+without it is cl_kpnp.c's question (CLK_Movement).
+*/
+static cl_answer_t CLF_CodeWant (const cl_fileentry_t *e, unsigned server, int *from)
+{
+	cl_fileentry_t	code = *e;
+	char			path[MAX_QPATH];
+
+	Movecode_StorePath (e->hash.b, path, sizeof(path));
+	if (strcmp (e->path, path) || e->length < 0 || e->length > KPM_MAX_FILE || CLF_Listed (e->path))
+	{
+		Com_DPrintf ("KPNP: the movement module's entry %s is skipped: not its own store path, listed already, or over "
+			"%d bytes\n", e->path, KPM_MAX_FILE);
+		return CLF_SKIP;
+	}
+	code.needed = false;
+	if (CLF_CodeHeld (&code))
+		return CLF_Have (&code);
+	if (CLF_InGameFolder (code.path) || !code.in_band)
+		return CLF_SKIP;
+	return CLF_Fetch (&code, server, from);
+}
+
 // in this order: an entry the client does not take, the installed file the same, a file of that name with other content,
-// an entry the server does not send, a fetch
+// an entry the server does not send, a fetch. The movement module has rules of its own.
 static cl_answer_t CLF_Answer (const cl_fileentry_t *e, unsigned server, int *from)
 {
+	if (e->code)
+		return CLF_CodeWant (e, server, from);
 	if (!CLF_Takes (e))
 		return CLF_SKIP;
 	if (CLF_Held (e))
@@ -458,7 +523,7 @@ qboolean CL_FileDone (unsigned entry)
 	if (!f->bad && (!CLF_Open (f) || !CLF_Close ()))
 		CLF_Bad (f, true);
 	if (!f->bad)
-		why = CLF_Commit (f->path, f->length, &f->hash);
+		why = CLF_Commit (f->path, f->length, &f->hash, f->code);
 	CLF_End (f, why);
 	return !why || !f->needed;
 }
