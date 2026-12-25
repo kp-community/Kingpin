@@ -5,9 +5,9 @@
 #
 # KP_WAMR_DIR is the runtime's source folder (the archive's top folder); by default thirdparty/wamr in this source tree.
 # Only the fast interpreter is built: no AOT, no JIT, no WASI, no libc wrappers, no threads, no SIMD, no reference types,
-# no bulk memory, no instruction metering, software bounds checks, and the C version of invokeNative (no assembler). The
-# source list below names the files that configuration compiles, by their paths in the archive. WAMR's own build
-# scripts are not used: the project's compiler flags apply to the runtime as to the rest of the engine.
+# no tail calls, no bulk memory, no instruction metering, software bounds checks, and the C version of invokeNative (no
+# assembler). The source list below names the files that configuration compiles, by their paths in the archive. WAMR's
+# own build scripts are not used: the project's compiler flags apply to the runtime as to the rest of the engine.
 #   kp_wamr                        an OBJECT library: link it into a program (target_link_libraries) for the runtime
 #   kp_wamr_include(<source>...)   the sources of the calling folder that include the runtime's API (wasm_export.h)
 # Include after cmake/compiler.cmake (KP_SANITIZE); this file reads nothing else of this project's build, so another
@@ -62,16 +62,25 @@ target_include_directories(kp_wamr PRIVATE
 	"${KP_WAMR_DIR}/core/iwasm/interpreter" "${KP_WAMR_DIR}/core/iwasm/include" "${KP_WAMR_DIR}/core/iwasm/common"
 	"${KP_WAMR_DIR}/core/shared/platform/${_kp_wamr_platform}" "${KP_WAMR_DIR}/core/shared/platform/include"
 	"${KP_WAMR_DIR}/core/shared/mem-alloc" "${KP_WAMR_DIR}/core/shared/utils")
+# The features a module can use are set here, also where the runtime's own default is already off, so that the sandbox's
+# feature set is stated in this file and survives a version change: no libc wrappers, WASI, threads, SIMD, reference
+# types, tail calls or bulk memory.
 # MODULE_INST_CONTEXT: without it the instance's common extra record has no member in this configuration, which MSVC's
 # C compiler refuses; it only adds the embedder's context slots. Set on every platform, for one runtime everywhere.
+# The two HW_BOUND_CHECK switches are required, not a choice of speed: the bridge abandons a call left by longjmp and
+# makes a new instance (qcommon/movecode.c), which is sound only while the runtime keeps no per-thread record of the
+# running call and installs no fault handler of its own beside the engine's (unit.movecode's run_abandoned).
+# HOST_SOCKET_INIT: the runtime starts nothing of the platform's sockets (on Windows, no WSAStartup); a module can reach
+# no socket call.
 # The two API macros are empty: the runtime is linked into the program, and nothing of it is exported.
 target_compile_definitions(kp_wamr PRIVATE ${_kp_wamr_target} ${_kp_wamr_platform_defs}
 	BH_MALLOC=wasm_runtime_malloc BH_FREE=wasm_runtime_free
 	WASM_ENABLE_INTERP=1 WASM_ENABLE_FAST_INTERP=1 WASM_ENABLE_INSTRUCTION_METERING=0 WASM_ENABLE_MINI_LOADER=0
-	WASM_ENABLE_MULTI_MODULE=0 WASM_ENABLE_SHARED_MEMORY=0 WASM_ENABLE_BULK_MEMORY=0 WASM_ENABLE_EXTENDED_CONST_EXPR=0
-	WASM_ENABLE_SHRUNK_MEMORY=0 WASM_ENABLE_QUICK_AOT_ENTRY=0 WASM_ENABLE_AOT_INTRINSICS=0
+	WASM_ENABLE_LIBC_BUILTIN=0 WASM_ENABLE_LIBC_WASI=0 WASM_ENABLE_THREAD_MGR=0 WASM_ENABLE_SIMD=0 WASM_ENABLE_REF_TYPES=0
+	WASM_ENABLE_TAIL_CALL=0 WASM_ENABLE_MULTI_MODULE=0 WASM_ENABLE_SHARED_MEMORY=0 WASM_ENABLE_BULK_MEMORY=0
+	WASM_ENABLE_EXTENDED_CONST_EXPR=0 WASM_ENABLE_SHRUNK_MEMORY=0 WASM_ENABLE_QUICK_AOT_ENTRY=0 WASM_ENABLE_AOT_INTRINSICS=0
 	WASM_ENABLE_MODULE_INST_CONTEXT=1 WASM_DISABLE_HW_BOUND_CHECK=1 WASM_DISABLE_STACK_HW_BOUND_CHECK=1
-	WASM_DISABLE_WAKEUP_BLOCKING_OP=0 WASM_GLOBAL_HEAP_SIZE=10485760
+	WASM_DISABLE_WAKEUP_BLOCKING_OP=0 WASM_ENABLE_HOST_SOCKET_INIT=1
 	WASM_RUNTIME_API_EXTERN= WASM_API_EXTERN=)
 if(MSVC)
 	# the runtime's headers mark its allocator (wasm_runtime_malloc, wasm_runtime_free) for import from a DLL whenever
@@ -84,11 +93,11 @@ if(KP_SANITIZE)
 	target_compile_options(kp_wamr PRIVATE -fno-sanitize=alignment)
 endif()
 if(WIN32)
-	# win_clock.c calls NtQueryTimerResolution
+	# win_clock.c calls NtQueryTimerResolution; win_socket.c's functions are compiled, though nothing starts them
 	target_link_libraries(kp_wamr INTERFACE ntdll ws2_32)
 else()
 	find_package(Threads REQUIRED)
-	target_link_libraries(kp_wamr INTERFACE Threads::Threads)
+	target_link_libraries(kp_wamr INTERFACE Threads::Threads m)
 endif()
 
 # the runtime's API for the sources named (of the calling folder): its include folder, and its export macro empty
