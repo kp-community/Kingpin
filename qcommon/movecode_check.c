@@ -23,7 +23,6 @@ See the GNU General Public License for more details.
 #define WASM_HEADER_BYTES	8
 #define WASM_SECTIONS		12		// the section ids of WebAssembly 1.0: 0 (custom) to 11 (data)
 #define WASM_NAME_BYTES		32		// of a name from the file, at most, quoted in a reason
-#define WASM_MAX_TABLE		65536	// the entries of a module's own table, at most
 #define WASM_NONE			UINT32_MAX
 
 // the sections whose contents the check reads
@@ -368,24 +367,28 @@ static uint32_t W_FunctionType (const wcheck_t *c, uint32_t index)
 	return type;
 }
 
-// the module's own table, if it has one (WebAssembly 1.0 allows one), of at most WASM_MAX_TABLE entries
+// the module's own table, if it has one (WebAssembly 1.0 allows one), of at most KPM_MAX_TABLE entries
 static qboolean W_CheckTable (wcheck_t *c)
 {
 	wreader_t	r = c->section[SEC_TABLE];
-	uint32_t	n, min, max;
+	uint32_t	n, min, max = 0;
 	byte		type, flags;
 
 	if (!r.p)
 		return true;
-	if (!W_U32 (&r, &n) || n > 1)
+	if (!W_U32 (&r, &n))
+		return W_Fail (c, "bad table count");
+	if (n > 1)
 		return W_Fail (c, "more than one table");
 	if (n == 0)
 		return r.p == r.end || W_Fail (c, "the table section is longer than its tables");
 	if (!W_Byte (&r, &type) || type != WASM_FUNCREF || !W_Byte (&r, &flags) || flags > 1 || !W_U32 (&r, &min)
 		|| (flags && !W_U32 (&r, &max)))
 		return W_Fail (c, "bad table");
-	if (min > WASM_MAX_TABLE)
-		return W_Fail (c, "a table of %u entries, over the limit of %d", min, WASM_MAX_TABLE);
+	if (min > KPM_MAX_TABLE)
+		return W_Fail (c, "a table of %u entries, over the limit of %d", min, KPM_MAX_TABLE);
+	if (flags && max < min)
+		return W_Fail (c, "the table's maximum of %u entries is under its minimum of %u", max, min);
 	return r.p == r.end || W_Fail (c, "the table section is longer than its tables");
 }
 
@@ -396,7 +399,11 @@ static qboolean W_CheckMemory (wcheck_t *c)
 	uint32_t	n, min, max;
 	byte		flags;
 
-	if (!r.p || !W_U32 (&r, &n) || n == 0)
+	if (!r.p)
+		return W_Fail (c, "no memory");
+	if (!W_U32 (&r, &n))
+		return W_Fail (c, "bad memory count");
+	if (n == 0)
 		return W_Fail (c, "no memory");
 	if (n != 1)
 		return W_Fail (c, "%u memories: a module has exactly one", n);

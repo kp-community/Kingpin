@@ -22,20 +22,37 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *
  * A movement module is one WebAssembly 1.0 file that the engine runs in place of its own player movement (Pmove), on the
  * server and in the client's prediction. The engine and the module exchange the fixed records below through the module's
- * memory: every field is a 32-bit little-endian value, and no pointer crosses.
+ * memory: every field is a 32-bit little-endian value, and no pointer crosses. A module uses WebAssembly 1.0 instructions
+ * only; an engine may refuse anything later.
  *
- * The module imports exactly these two functions from KPM_IMPORT_MODULE, with exactly these types; any other import, or
- * either of these with another type, refuses the file:
- *  - KPM_IMPORT_TRACE (f32 start[3], f32 mins[3], f32 maxs[3], f32 end[3], i32 offset, i32 length): the engine traces the
- *    box through the world and writes one kpm_trace_t at offset in the module's memory; length is sizeof (kpm_trace_t).
- *    A pair that does not name a record inside the memory traps the call.
- *  - KPM_IMPORT_POINTCONTENTS (f32 x, f32 y, f32 z) -> i32: the contents at that point.
- * It exports:
+ * The module may import these two functions from KPM_IMPORT_MODULE (either, both or neither), with exactly these types;
+ * any other import, or either of these with another type, refuses the file. As a module's C source declares them:
+ *
+ *   void    kp_trace (float start_x, float start_y, float start_z, float mins_x, float mins_y, float mins_z,
+ *                     float maxs_x, float maxs_y, float maxs_z, float end_x, float end_y, float end_z,
+ *                     int32_t offset, int32_t length);
+ *   int32_t kp_pointcontents (float x, float y, float z);
+ *
+ *  - KPM_IMPORT_TRACE: the engine traces the box through the world and writes one kpm_trace_t at offset in the module's
+ *    memory; length is sizeof (kpm_trace_t). A pair that does not name a record inside the memory traps the call, and so
+ *    does a trace after the step's KPM_MAX_TOKENS entity tokens are used up.
+ *  - KPM_IMPORT_POINTCONTENTS: the contents at that point.
+ * Every float argument of a host call must be finite, and a host call made outside KPM_EXPORT_MOVE (from
+ * KPM_EXPORT_IO_OFFSET, say) traps the call.
+ *
+ * It exports these, each of its kind, and nothing else:
+ *
+ *   memory                               KPM_EXPORT_MEMORY
+ *   int32_t kp_io_offset (void);         KPM_EXPORT_IO_OFFSET
+ *   void    kp_move (void);              KPM_EXPORT_MOVE
+ *   int32_t __stack_pointer;             KPM_EXPORT_STACK_POINTER (optional, a mutable global)
+ *
  *  - KPM_EXPORT_MEMORY: one memory whose minimum equals its maximum, at most KPM_MAX_PAGES pages;
- *  - KPM_EXPORT_IO_OFFSET () -> i32: where in that memory the module keeps its kpm_io_t (asked once, at load);
- *  - KPM_EXPORT_MOVE (): one movement step: reads io.in, writes io.out;
- *  - optionally the mutable i32 global KPM_EXPORT_STACK_POINTER, restored with the memory before each call.
- * It has no start function, no table import and no other mutable global.
+ *  - KPM_EXPORT_IO_OFFSET: where in that memory the module keeps its kpm_io_t (asked once, at load);
+ *  - KPM_EXPORT_MOVE: one movement step: reads io.in, writes io.out;
+ *  - KPM_EXPORT_STACK_POINTER: restored with the memory before each call.
+ * It has no start function, no table import, at most one table of its own (of at most KPM_MAX_TABLE entries) and no
+ * other mutable global.
  *
  * What a module may rely on: its host calls are answered as the engine's world answers them, in the order made; its memory
  * (and the stack pointer) is its first image at the start of every call; its floating point is WebAssembly's. It has no
@@ -53,7 +70,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_FILE		1048576		// a module's file, at most, in bytes
 #define KPM_MAX_PAGES		4			// its memory, at most, in WebAssembly pages of 64 KiB
 #define KPM_MAXTOUCH		32			// the entities one step can report touching (MAXTOUCH)
-#define KPM_MAX_TOKENS		4096		// the entity tokens one step can be given (one per trace that hits an entity)
+#define KPM_MAX_TOKENS		4096		// the entity tokens one step can be given (one per trace that names an entity)
+#define KPM_MAX_TABLE		65536		// the entries of a module's own table, at most (its minimum)
 #define KPM_MAX_ANGLE		360			// a view or vehicle angle a step writes, at most, from 0, in degrees
 #define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, at most, from 0, in units
 
@@ -128,7 +146,8 @@ typedef struct
 	int32_t		plane_type, signbits;
 	int32_t		contents;			// CONTENTS_* of what it hit
 	int32_t		surface_flags;		// SURF_* of the surface it hit, 0 = none
-	int32_t		ent;				// token of the entity it hit, 0 = none (the world, or nothing)
+	int32_t		ent;				// token of the entity the trace names, the world included; 0 = none. On the server
+									// a trace that hits nothing names the world too, on the client it names none
 } kpm_trace_t;
 
 // the record the module keeps at KPM_EXPORT_IO_OFFSET
