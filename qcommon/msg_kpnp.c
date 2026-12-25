@@ -21,6 +21,7 @@ where both sides keep it; the fields are in the order section 16 recommends. Com
 #include "qcommon.h"
 #include "msg_kpnp.h"
 #include "kpnp/kpnp.h"
+#include "kpnp/codec/gamebytes.h"
 
 #define	MSGK_COUNT(a)	(sizeof(a) / sizeof((a)[0]))
 
@@ -106,18 +107,18 @@ enum
 
 #define	MSGK_STAT(X, R, n)	X (R, stats_##n, "stats." #n, KPNP_CT_I16, ps.stats[n], MSGK_SINT, 0, 0)
 
-// kp.player: the movement state is exact and at the precision the game library holds it (14.3); the rest at the step
-// protocol 32 sends it
+// kp.player: the movement state is exact and at the precision the game library holds it (14.3), the position and the
+// velocity in 32 bits (pmw); the rest at the step protocol 32 sends it
 #define MSGK_PLAYER_FIELDS(X, R) \
 	X (R, gunframe, "gunframe", KPNP_CT_I32, ps.gunframe, MSGK_SINT, 0, 0) \
 	X (R, viewangles_y, "viewangles.y", KPNP_CT_F32_DEG, ps.viewangles[1], MSGK_ANGLE, 16, 0) \
 	X (R, viewoffset_z, "viewoffset.z", KPNP_CT_F32, ps.viewoffset[2], MSGK_SINT, 8192, 0) \
-	X (R, pm_origin_x, "pm.origin.x", KPNP_CT_I16, ps.pmove.origin[0], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
-	X (R, pm_velocity_x, "pm.velocity.x", KPNP_CT_I16, ps.pmove.velocity[0], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
-	X (R, pm_velocity_y, "pm.velocity.y", KPNP_CT_I16, ps.pmove.velocity[1], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
-	X (R, pm_origin_y, "pm.origin.y", KPNP_CT_I16, ps.pmove.origin[1], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_origin_x, "pm.origin.x", KPNP_CT_I32, pmw.origin[0], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_velocity_x, "pm.velocity.x", KPNP_CT_I32, pmw.velocity[0], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_velocity_y, "pm.velocity.y", KPNP_CT_I32, pmw.velocity[1], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_origin_y, "pm.origin.y", KPNP_CT_I32, pmw.origin[1], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
 	X (R, viewangles_x, "viewangles.x", KPNP_CT_F32_DEG, ps.viewangles[0], MSGK_ANGLE, 16, 0) \
-	X (R, pm_velocity_z, "pm.velocity.z", KPNP_CT_I16, ps.pmove.velocity[2], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_velocity_z, "pm.velocity.z", KPNP_CT_I32, pmw.velocity[2], MSGK_SINT, 8, KPNP_FIELD_EXACT) \
 	X (R, kick_angles_x, "kick_angles.x", KPNP_CT_F32, ps.kick_angles[0], MSGK_SINT, 4, 0) \
 	X (R, kick_angles_z, "kick_angles.z", KPNP_CT_F32, ps.kick_angles[2], MSGK_SINT, 4, 0) \
 	X (R, blend_a, "blend.a", KPNP_CT_F32, ps.blend[3], MSGK_UINT, 255, 0) \
@@ -128,7 +129,7 @@ enum
 	X (R, kick_angles_y, "kick_angles.y", KPNP_CT_F32, ps.kick_angles[1], MSGK_SINT, 4, 0) \
 	X (R, viewoffset_y, "viewoffset.y", KPNP_CT_F32, ps.viewoffset[1], MSGK_SINT, 4, 0) \
 	X (R, blend_r, "blend.r", KPNP_CT_F32, ps.blend[0], MSGK_UINT, 255, 0) \
-	X (R, pm_origin_z, "pm.origin.z", KPNP_CT_I16, ps.pmove.origin[2], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
+	X (R, pm_origin_z, "pm.origin.z", KPNP_CT_I32, pmw.origin[2], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
 	X (R, parts, "parts", KPNP_CT_BYTES, parts, MSGK_BYTES, MSGK_PARTS_MAX, 0) \
 	X (R, blend_g, "blend.g", KPNP_CT_F32, ps.blend[1], MSGK_UINT, 255, 0) \
 	X (R, blend_b, "blend.b", KPNP_CT_F32, ps.blend[2], MSGK_UINT, 255, 0) \
@@ -445,18 +446,10 @@ qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigne
 	return MSGK_ReadParts (&row->parts, &s->num_parts, s->model_parts) && MSGK_ReadLighting (&row->lighting, lightbits);
 }
 
-// the player list binds ps's 16-bit position and velocity: pmw goes through them
 void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw)
 {
-	int		i;
-
 	row->ps = *ps;
 	row->pmw = *pmw;
-	for (i = 0; i < 3; i++)
-	{
-		row->ps.pmove.origin[i] = (short)pmw->origin[i];
-		row->ps.pmove.velocity[i] = (short)pmw->velocity[i];
-	}
 	MSGK_WriteParts (&row->parts, NULL, ps->model_parts);
 }
 
@@ -465,10 +458,11 @@ qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide
 	int		i;
 
 	*ps = row->ps;
+	*pmw = row->pmw;
 	for (i = 0; i < 3; i++)
 	{
-		pmw->origin[i] = ps->pmove.origin[i];
-		pmw->velocity[i] = ps->pmove.velocity[i];
+		ps->pmove.origin[i] = (short)pmw->origin[i];
+		ps->pmove.velocity[i] = (short)pmw->velocity[i];
 	}
 	MSGK_SignedAngles (ps->viewangles);
 	return MSGK_ReadParts (&row->parts, NULL, ps->model_parts);
@@ -482,12 +476,105 @@ GAMEDATA
 ==============================================================================
 */
 
+// the MI_* kinds and libkpnp's are both 9.3's numbers, 1 to 8 in the same order
+_Static_assert (MI_BYTE == 1 && MI_SHORT == 2 && MI_LONG == 3 && MI_FLOAT == 4 && MI_STRING == 5 && MI_POS == 6
+	&& MI_DIR == 7 && MI_ANGLE == 8, "MI_* are 9.3's item kinds");
+_Static_assert (KPNP_GD_BYTE == 1 && KPNP_GD_SHORT == 2 && KPNP_GD_LONG == 3 && KPNP_GD_FLOAT == 4
+	&& KPNP_GD_STRING == 5 && KPNP_GD_POSITION == 6 && KPNP_GD_DIRECTION == 7 && KPNP_GD_ANGLE == 8,
+	"KPNP_GD_* are 9.3's item kinds");
+
+// a logged write call as libkpnp's item; false for a position with a coordinate
+// outside the 32-bit range, which a server must not send
+static qboolean MSGK_ItemOut (const msgitem_t *in, kpnp_gamedata_item *g)
+{
+	int		i;
+
+	memset (g, 0, sizeof(*g));
+	g->size = sizeof(*g);
+	g->kind = (uint32_t)in->kind;
+	switch (in->kind)
+	{
+	case MI_FLOAT:
+		g->f32 = in->u.f32;
+		break;
+	case MI_STRING:
+		g->text.p = (const uint8_t *)in->u.str.text;
+		g->text.n = (size_t)in->u.str.len;
+		break;
+	case MI_POS:
+		for (i = 0; i < 3; i++)
+		{
+			if (in->u.pos[i] < INT32_MIN || in->u.pos[i] > INT32_MAX)
+				return false;
+			g->pos[i] = in->u.pos[i];
+		}
+		break;
+	default:
+		g->num = in->u.num;
+		break;
+	}
+	return true;
+}
+
 int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
 {
-	return -1;		// not sent as GAMEDATA
+	kpnp_gamedata_item	g;
+	kpnp_mspan			rest;
+	size_t				used, len;
+	int					i;
+
+	if (log->unusable || size < 0)
+		return -1;
+	len = 0;
+	for (i = 0; i < log->count; i++)
+	{
+		rest.p = out + len;
+		rest.n = (size_t)size - len;
+		if (!MSGK_ItemOut (&log->item[i], &g) || kpnp_gamedata_write (&g, rest, &used) != KPNP_OK)
+			return -1;
+		len += used;
+	}
+	return (int)len;
+}
+
+// libkpnp's item as the engine's; a string's bytes stay in the body
+static void MSGK_ItemIn (const kpnp_gamedata_item *g, msgitem_t *out)
+{
+	out->kind = (int)g->kind;
+	if (g->kind == KPNP_GD_FLOAT)
+		out->u.f32 = g->f32;
+	else if (g->kind == KPNP_GD_STRING)
+	{
+		out->u.str.text = (const char *)g->text.p;
+		out->u.str.len = (int)g->text.n;		// within the body, whose length is an int
+	}
+	else if (g->kind == KPNP_GD_POSITION)
+		memcpy (out->u.pos, g->pos, sizeof(out->u.pos));
+	else
+		out->u.num = g->num;
 }
 
 qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out)
 {
-	return false;
+	kpnp_gamedata_item	g;
+	kpnp_span			in;
+	kpnp_result			r = KPNP_E_SHORT;
+	size_t				used;
+
+	memset (&g, 0, sizeof(g));
+	g.size = sizeof(g);
+	if (msg->readcount >= 0 && msg->readcount < msg->cursize)
+	{
+		in.p = msg->data + msg->readcount;
+		in.n = (size_t)(msg->cursize - msg->readcount);
+		r = kpnp_gamedata_read (in, &g, &used);
+	}
+	if (r != KPNP_OK)
+	{
+		msg->item_refused = true;
+		return false;
+	}
+	MSGK_ItemIn (&g, out);
+	msg->readcount += (int)used;
+	return true;
 }

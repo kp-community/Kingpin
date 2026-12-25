@@ -395,6 +395,70 @@ static void test_player_rows (void)
 	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back, &pmw) && parts_equal (back.model_parts, ps.model_parts));
 }
 
+// the text of kp.player's declaration, field by field (7.2)
+static void test_player_text (void)
+{
+	static const char		expect[] =
+		"gunframe:0.1.0,viewangles.y:0.3.16,viewoffset.z:0.1.8192,pm.origin.x:0.2.8:exact,"
+		"pm.velocity.x:0.1.8:exact,pm.velocity.y:0.1.8:exact,pm.origin.y:0.2.8:exact,viewangles.x:0.3.16,"
+		"pm.velocity.z:0.1.8:exact,kick_angles.x:0.1.4,kick_angles.z:0.1.4,blend.a:0.0.255,stats.18:0.1.0,"
+		"viewoffset.x:0.1.4,stats.3:0.1.0,stats.23:0.1.0,kick_angles.y:0.1.4,viewoffset.y:0.1.4,"
+		"blend.r:0.0.255,pm.origin.z:0.2.8:exact,parts:2.0.98,blend.g:0.0.255,blend.b:0.0.255,stats.11:0.1.0,"
+		"pm.flags:0.0.0:exact,rdflags:0.0.0,stats.17:0.1.0,gunindex:0.4.1,stats.2:0.1.0,stats.1:0.1.0,"
+		"stats.12:0.1.0,fov:0.1.1,pm.gravity:0.1.0:exact,pm.delta_angles.y:0.3.16:exact,stats.21:0.1.0,"
+		"stats.4:0.1.0,stats.15:0.1.0,stats.7:0.1.0,stats.8:0.1.0,stats.31:0.1.0,pm.type:0.0.0:exact,"
+		"stats.0:0.1.0,stats.16:0.1.0,stats.30:0.1.0,viewangles.z:0.3.16,pm.time:0.0.0:exact,"
+		"pm.delta_angles.x:0.3.16:exact,pm.delta_angles.z:0.3.16:exact,gunangles.x:0.1.4,gunangles.y:0.1.4,"
+		"gunangles.z:0.1.4,gunoffset.x:0.1.4,gunoffset.y:0.1.4,gunoffset.z:0.1.4,stats.5:0.1.0,stats.6:0.1.0,"
+		"stats.9:0.1.0,stats.10:0.1.0,stats.13:0.1.0,stats.14:0.1.0,stats.19:0.1.0,stats.20:0.1.0,"
+		"stats.22:0.1.0,stats.24:0.1.0,stats.25:0.1.0,stats.26:0.1.0,stats.27:0.1.0,stats.28:0.1.0,"
+		"stats.29:0.1.0";
+	const kpnp_class_desc	*desc;
+	size_t					num;
+	char					text[2048];
+
+	desc = MSG_KpnpClasses (&num);
+	MSG_KpnpClassText (&desc[1], text, sizeof(text));
+	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+}
+
+// the position and the velocity travel in 32 bits, bound to pmw; the reader gives them in ps cut to their low 16 bits
+static void test_player_wide_row (void)
+{
+	static player_state_t	ps, back;
+	static msgk_player_t	row;
+	pmwide_t				pmw = {{300000, -300000, INT32_MAX}, {40000, -40000, INT32_MIN}}, wback;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_bind	*f;
+	size_t					num, i, wide;
+	int						axis;
+
+	memset (&ps, 0, sizeof(ps));
+	ps.pmove.origin[0] = 99;		// pmw's is sent
+	ps.gunframe = 5;
+	MSG_KpnpPlayerRow (&row, &ps, &pmw);
+	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back, &wback) && back.gunframe == 5);
+	TEST_CHECK (!memcmp (&wback, &pmw, sizeof(pmw)));
+	TEST_CHECK (back.pmove.origin[0] == -27680 && back.pmove.origin[1] == 27680 && back.pmove.origin[2] == -1);
+	TEST_CHECK (back.pmove.velocity[0] == -25536 && back.pmove.velocity[1] == 25536 && back.pmove.velocity[2] == 0);
+
+	bind = MSG_KpnpBinds (&num);
+	wide = 0;
+	for (i = 0; i < bind[1].field_count; i++)
+	{
+		f = &bind[1].fields[i];
+		if (strncmp (f->name, "pm.origin.", 10) && strncmp (f->name, "pm.velocity.", 12))
+			continue;
+		TEST_CASE (f->name);
+		axis = f->name[strlen (f->name) - 1] - 'x';
+		TEST_CHECK (f->ctype == KPNP_CT_I32 && f->scale == 8 && f->count == 1 && f->stride == sizeof(int));
+		TEST_CHECK (f->offset == (f->name[3] == 'o' ? offsetof (msgk_player_t, pmw.origin)
+			: offsetof (msgk_player_t, pmw.velocity)) + axis * sizeof(int));
+		wide++;
+	}
+	TEST_CHECK (wide == 6);
+}
+
 // angles from 0 to 360 read back from -180 to 180, as protocol 32's reads give them
 static void test_row_angles (void)
 {
@@ -518,6 +582,133 @@ static void test_parts_bytes (void)
 	check_parts_bytes (from, to, skins, sizeof(skins));
 }
 
+/*
+==============================================================================
+
+GAMEDATA (9.3)
+
+==============================================================================
+*/
+
+// a buffer that reads the GAMEDATA items of body
+static void gamedata_reader (sizebuf_t *sb, const byte *body, int len)
+{
+	SZ_Init (sb, (byte *)body, len);	// read, never written
+	sb->cursize = len;
+	sb->item = MSG_KpnpGameDataItem;
+}
+
+// A.2's GAMEDATA body after its serial: a byte 4, a byte 10, the position (30000, -1, 12) and the direction 5, written
+// by the write calls into a buffer with a log, and read back
+static void test_gamedata_unit (void)
+{
+	static const byte	expect[] = {0x01, 0x08, 0x01, 0x14, 0x06, 0x80, 0xa6, 0x1d, 0x0f, 0xc0, 0x01, 0x07, 0x05};
+	msgitem_t			items[8];
+	msglog_t			log;
+	sizebuf_t			sb, rd;
+	byte				data[64], out[64];
+	vec3_t				pos = {30000, -1, 12}, dir;
+	int					len;
+
+	SZ_Init (&sb, data, sizeof(data));
+	memset (&log, 0, sizeof(log));
+	log.item = items;
+	log.max = 8;
+	sb.log = &log;
+	MSG_WriteByte (&sb, 4);
+	MSG_WriteByte (&sb, 10);
+	MSG_WritePos (&sb, pos);
+	MSG_WriteDir (&sb, bytedirs[5]);
+	len = MSG_KpnpGameData (&log, out, sizeof(out));
+	TEST_CHECK_ (len == sizeof(expect) && !memcmp (out, expect, sizeof(expect)), "%d bytes", len);
+
+	gamedata_reader (&rd, out, len);
+	TEST_CHECK (MSG_ReadByte (&rd) == 4);
+	TEST_CHECK (MSG_ReadByte (&rd) == 10);
+	MSG_ReadPos (&rd, pos);
+	TEST_CHECK (pos[0] == 30000 && pos[1] == -1 && pos[2] == 12);
+	MSG_ReadDir (&rd, dir);
+	TEST_CHECK (VectorCompare (dir, bytedirs[5]));
+	TEST_CHECK (rd.readcount == rd.cursize && !rd.item_refused);
+
+	TEST_CASE ("too small, unusable, a position GAMEDATA cannot carry");
+	TEST_CHECK (MSG_KpnpGameData (&log, out, (int)sizeof(expect) - 1) == -1);
+	log.unusable = true;
+	TEST_CHECK (MSG_KpnpGameData (&log, out, sizeof(out)) == -1);
+	SZ_Clear (&sb);
+	TEST_CHECK (MSG_KpnpGameData (&log, out, sizeof(out)) == 0);
+	pos[1] = 268435456;		// 2^31 eighths
+	MSG_WritePos (&sb, pos);
+	TEST_CHECK (MSG_KpnpGameData (&log, out, sizeof(out)) == -1);
+}
+
+// A.2: integer items wider than the layout's value keep their low bits; strings and floats come back as written
+static void test_gamedata_items (void)
+{
+	static const byte	wide[] = {0x01, 0xd8, 0x04, 0x01, 0x01, 0x02, 0xe0, 0xc5, 0x08};
+	static const byte	other[] = {0x05, 'h', 'i', 0x00, 0x04, 0x00, 0x00, 0xc0, 0x3f, 0x08, 0x40, 0x03, 0x01};
+	sizebuf_t			rd;
+
+	gamedata_reader (&rd, wide, sizeof(wide));
+	TEST_CHECK (MSG_ReadByte (&rd) == 44);
+	TEST_CHECK (MSG_ReadByte (&rd) == 255);
+	TEST_CHECK (MSG_ReadShort (&rd) == 4464);
+	TEST_CHECK (rd.readcount == rd.cursize && !rd.item_refused);
+
+	gamedata_reader (&rd, other, sizeof(other));
+	TEST_CHECK (!strcmp (MSG_ReadString (&rd), "hi") && MSG_ReadFloat (&rd) == 1.5f);
+	TEST_CHECK (MSG_ReadAngle (&rd) == 90 && MSG_ReadLong (&rd) == -1);
+	TEST_CHECK (rd.readcount == rd.cursize && !rd.item_refused);
+}
+
+// a GAMEDATA body the reader refuses: a protocol error, with protocol 32's read past the end
+static void check_refused (const char *what, const byte *body, int len, qboolean position)
+{
+	sizebuf_t	rd;
+	vec3_t		pos;
+
+	TEST_CASE (what);
+	gamedata_reader (&rd, body, len);
+	if (position)
+		MSG_ReadPos (&rd, pos);
+	else
+		MSG_ReadByte (&rd);
+	TEST_CHECK (rd.readcount == rd.cursize + 1 && rd.item_refused);
+}
+
+static void test_gamedata_refusals (void)
+{
+	static const byte	pos_2_31[] = {0x06, 0x00, 0x80, 0x80, 0x80, 0x80, 0x10, 0x00};
+	static const byte	pos_below[] = {0x06, 0x81, 0x80, 0x80, 0x80, 0x10, 0x00, 0x00};
+	static const byte	longs_2_31[] = {0x03, 0x00, 0x03, 0x80, 0x80, 0x80, 0x80, 0x10, 0x03, 0x00};
+	static const byte	byte_2_31[] = {0x01, 0x80, 0x80, 0x80, 0x80, 0x10};
+	static const byte	kind_9[] = {0x09, 0x00};
+	static const byte	kind_0[] = {0x00, 0x00};
+	static const byte	cut_short[] = {0x02};
+	static const byte	pos_cut[] = {0x06, 0x00, 0x00};
+	static const byte	no_zero[] = {0x05, 'a'};
+	static const byte	two_forms[] = {0x01, 0x80, 0x00};	// a varint not in its one form
+	static const byte	pos_bytes[] = {0x01, 0x00, 0x01, 0x00, 0x01, 0x00};
+	sizebuf_t			rd;
+
+	check_refused ("a coordinate at 2^31", pos_2_31, sizeof(pos_2_31), true);
+	check_refused ("a coordinate below -2^31", pos_below, sizeof(pos_below), true);
+	check_refused ("a long at 2^31 as a coordinate", longs_2_31, sizeof(longs_2_31), true);
+	check_refused ("an integer at 2^31", byte_2_31, sizeof(byte_2_31), false);
+	check_refused ("kind 9", kind_9, sizeof(kind_9), false);
+	check_refused ("kind 0", kind_0, sizeof(kind_0), false);
+	check_refused ("cut short", cut_short, sizeof(cut_short), false);
+	check_refused ("a position cut short", pos_cut, sizeof(pos_cut), true);
+	check_refused ("a string with no zero", no_zero, sizeof(no_zero), false);
+	check_refused ("a varint in a second form", two_forms, sizeof(two_forms), false);
+	check_refused ("bytes as a position", pos_bytes, sizeof(pos_bytes), true);
+	check_refused ("a position as a byte", pos_cut, sizeof(pos_cut), false);
+
+	TEST_CASE ("past the last item");
+	gamedata_reader (&rd, kind_0 + 1, 0);
+	TEST_CHECK (MSG_ReadByte (&rd) == -1 && rd.readcount == 1 && !rd.item_refused);
+}
+
 TEST_LIST =
 {
 	{ "fields_match", test_fields_match },
@@ -527,8 +718,13 @@ TEST_LIST =
 	{ "tables_cover", test_tables_cover },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
+	{ "player_text", test_player_text },
+	{ "player_wide_row", test_player_wide_row },
 	{ "row_angles", test_row_angles },
 	{ "refusals", test_refusals },
 	{ "parts_bytes", test_parts_bytes },
+	{ "gamedata_unit", test_gamedata_unit },
+	{ "gamedata_items", test_gamedata_items },
+	{ "gamedata_refusals", test_gamedata_refusals },
 	{ NULL, NULL }
 };
