@@ -119,17 +119,22 @@ static void Movelevel_Hash (mlload_t *load, const byte *data, int length)
 	load->bytes = length;
 }
 
-// why the client does not predict: false
-static qboolean Movelevel_NoPrediction (const char *why)
+// why the client does not predict (module: the path of a module that was refused, or NULL): the line, and reason copied
+// into why (whysize bytes); false
+static qboolean Movelevel_NoPrediction (const char *module, const char *reason, char *why, int whysize)
 {
-	Com_PrintfArea (LA_CLIENT, "No movement prediction for this level: %s\n", why);
+	if (module)
+		Com_PrintfArea (LA_CLIENT, "No movement prediction for this level: the module %s was refused: %s\n", module, reason);
+	else
+		Com_PrintfArea (LA_CLIENT, "No movement prediction for this level: %s\n", reason);
+	snprintf (why, (size_t)whysize, "%s", reason);
 	return false;
 }
 
-// the load's event, and its line: the server says what it loaded or refused, the client why it does not predict
+// the load's event, and on the server its line, what it loaded or refused (the client's line says why it does not predict)
 static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 {
-	char	hex[SHA256_HEX] = "none", line[MAX_QPATH + MOVELEVEL_WHY + 32];
+	char	hex[SHA256_HEX] = "none";
 
 	if (load->bytes >= 0)
 		SHA256_DigestHex (load->hash, hex);
@@ -137,14 +142,8 @@ static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 		load->side, KPLog_Q (load->source), load->bytes, hex, loaded ? "loaded" : "refused", KPLog_Q (load->why),
 		(int)((KPLog_Time () - load->start) * 1000.0 + 0.5));
 	if (load->area == LA_CLIENT)
-	{
-		if (!loaded)
-		{
-			snprintf (line, sizeof(line), "the module %s was refused: %s", load->source, load->why);
-			Movelevel_NoPrediction (line);
-		}
-	}
-	else if (loaded)
+		return;
+	if (loaded)
 		Com_PrintfArea (load->area, "Movement module %s loaded (%d bytes, SHA-256 %s)\n", load->source, load->bytes, hex);
 	else
 		Com_PrintfArea (load->area, "Movement module %s refused on the server: %s\n", load->source, load->why);
@@ -296,7 +295,7 @@ static movecode_t *Movelevel_ClientLoad (mlload_t *load, const byte *id)
 	return code;
 }
 
-qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen, qboolean offered)
+qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen, qboolean offered, char *why, int whysize)
 {
 	mlload_t	load;
 	char		path[MAX_QPATH];
@@ -307,17 +306,18 @@ qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 		return true;
 	ml_client.move = NULL;
 	if (strcmp (movement, MOVELEVEL_MODULE))
-		return Movelevel_NoPrediction ("the level names a movement this client does not know");
+		return Movelevel_NoPrediction (NULL, "the level names a movement this client does not know", why, whysize);
 	if (!offered)
-		return Movelevel_NoPrediction ("the level names a movement module, and this client did not ask for them");
+		return Movelevel_NoPrediction (NULL, "the level names a movement module, and this client did not ask for them", why,
+			whysize);
 	if (idlen != SHA256_BYTES)
-		return Movelevel_NoPrediction ("the level's movement module is not named by a SHA-256");
+		return Movelevel_NoPrediction (NULL, "the level's movement module is not named by a SHA-256", why, whysize);
 	Movecode_StorePath (id, path, sizeof(path));
 	Movelevel_LoadBegin (&load, LA_CLIENT, "client", path);
 	ml_client.m.code = Movelevel_ClientLoad (&load, id);
 	Movelevel_LoadEnd (&load, ml_client.m.code != NULL);
 	if (!ml_client.m.code)
-		return false;
+		return Movelevel_NoPrediction (path, load.why, why, whysize);
 	ml_client.move = Movelevel_ClientStep;
 	return true;
 }

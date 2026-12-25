@@ -460,21 +460,22 @@ static kpnp_result CLK_Enter (kpnp_level_serial serial)
 /*
 The movement the level names is selected for prediction (movelevel.h). Where the movement modules' extension is active and
 the level names a module, a client that does not end up running it cannot play the level, as it cannot without its map:
-the connection closes, naming the module. A demo's play predicts as it always has: its positions are the recording's.
+the connection closes, naming the module and why. A demo's play predicts as it always has: its positions are the
+recording's.
 */
 static qboolean CLK_Movement (clk_close_t *why)
 {
-	char	path[MAX_QPATH];
+	char	path[MAX_QPATH], reason[KPNP_CLOSE_TEXT_MAX + 1];
 
 	if (clk.player)
 		return true;
-	if (Movelevel_ClientSelect (clk.move.name, clk.move.id, clk.move.idlen, clk.movecode) || !clk.movecode
-		|| strcmp (clk.move.name, MOVELEVEL_MODULE))
+	if (Movelevel_ClientSelect (clk.move.name, clk.move.id, clk.move.idlen, clk.movecode, reason, sizeof(reason))
+		|| !clk.movecode || strcmp (clk.move.name, MOVELEVEL_MODULE))
 		return true;
 	if (clk.move.idlen != SHA256_BYTES)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module: %s", reason);
 	Movecode_StorePath (clk.move.id, path, sizeof(path));
-	return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module %s", path);
+	return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module %s: %s", path, reason);
 }
 
 // the level is loaded here, once its files are held or fetched: its map must be found, installed or fetched, and be the

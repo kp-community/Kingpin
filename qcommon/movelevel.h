@@ -54,8 +54,9 @@ const byte	*Movelevel_ServerFile (int *length, const byte **hash);
 void		Movelevel_ClientLocal (qboolean local);
 
 // the client: the movement a level names (movement, and a module's id of idlen bytes), offered: the client asked for that
-// movement's extension. Selects PM_Step, the module, or no prediction; false when it predicts nothing (a line says why)
-qboolean	Movelevel_ClientSelect (const char *movement, const byte *id, int idlen, qboolean offered);
+// movement's extension. Selects PM_Step, the module, or no prediction; false when it predicts nothing: a line says why,
+// and why (whysize bytes, at least 1) holds the reason
+qboolean	Movelevel_ClientSelect (const char *movement, const byte *id, int idlen, qboolean offered, char *why, int whysize);
 
 // the client: the connection closed; lets the selected module go and selects PM_Step
 void		Movelevel_ClientClear (void);

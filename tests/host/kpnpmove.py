@@ -259,7 +259,7 @@ def run_installed(r: Run, sha: str) -> None:
 def run_held_file(r: Run, run: str, data: bytes, reason: str, event: dict[str, str]) -> None:
     """a file of other bytes under the store path, in the folder the client writes to: kept as it is, not fetched over,
     refused for reason, with those fields in the client's event, and the connection closed by the client naming the
-    module"""
+    module and the reason"""
     root = r.base / f"client-{run}"
     stored = r.store(root)
     stored.parent.mkdir(parents=True)
@@ -270,8 +270,8 @@ def run_held_file(r: Run, run: str, data: bytes, reason: str, event: dict[str, s
     r.check(run, stored.read_bytes() == data, "the file under the store path was written over")
     refused(r, run, c, reason, event)
     closed(r, run, c, "file", by_peer=False)
-    text = CANNOT_RUN + modfile.store_path(r.module)
-    r.check(run, text in c.log(), f"the client's console has no line {text!r}")
+    text = f"{CANNOT_RUN}{modfile.store_path(r.module)}: {reason}"
+    r.check(run, text in c.log(), f"the client's console has no line with {text!r}")
 
 
 def run_p32(r: Run) -> None:
@@ -316,7 +316,8 @@ def run_all(r: Run) -> bool:
         other = bytes(b ^ 0x5A for b in r.module)
         run_held_file(r, "other", other, "its SHA-256 is not the one the level names", {"bytes": str(len(other))})
         oversize = r.module + bytes(modfile.max_file() + 1 - len(r.module))
-        run_held_file(r, "oversize", oversize, "over ", {"bytes": "-1", "sha256": "none"})  # never read
+        too_long = "it is not in the game folder, cannot be read or is over "
+        run_held_file(r, "oversize", oversize, too_long, {"bytes": "-1", "sha256": "none"})  # never read
         run_p32(r)
     finally:
         r.stop(server)

@@ -393,7 +393,7 @@ typedef struct
 	const char	*why;
 } selectcase_t;
 
-// every way a level's movement is not predicted: no prediction, and a line that says why
+// every way a level's movement is not predicted: no prediction, a line that says why, and the reason for the caller
 static void test_select_refused (void)
 {
 	static const selectcase_t	cases[] = {
@@ -406,7 +406,7 @@ static void test_select_refused (void)
 		{ MOVELEVEL_MODULE, SHA256_BYTES, true, 3, "was refused: no export kp_move" },
 	};
 	testmodule_t	m = Module_NoMove (), other = Module_Copy ();
-	char			path[MAX_QPATH];
+	char			path[MAX_QPATH], why[128];
 	size_t			i;
 
 	Movecode_StorePath (m.hash, path, sizeof(path));
@@ -417,10 +417,13 @@ static void test_select_refused (void)
 			FakeFS_Add (path, other.data, other.length, true);
 		if (cases[i].file >= 2)
 			FakeFS_Add (path, m.data, m.length, cases[i].file == 3);
-		TEST_CHECK (!Movelevel_ClientSelect (cases[i].movement, m.hash, cases[i].idlen, cases[i].offered));
+		why[0] = 0;
+		TEST_CHECK (!Movelevel_ClientSelect (cases[i].movement, m.hash, cases[i].idlen, cases[i].offered, why, sizeof(why)));
 		TEST_CHECK (Movelevel_Client (true) == NULL);
 		TEST_CHECK (strstr (fake_log, "No movement prediction for this level: ") != NULL);
 		TEST_CHECK (strstr (fake_log, cases[i].why) != NULL);
+		TEST_CHECK (why[0] && strstr (fake_log, why) != NULL && strlen (why) < sizeof(why));
+		TEST_CHECK (strstr (why, "No movement prediction") == NULL && strstr (why, path) == NULL);
 		TEST_CHECK (fake_zone_blocks == 0);
 		TEST_MSG ("case %d: %s", (int)i, fake_log);
 
@@ -433,14 +436,16 @@ static void test_select_refused (void)
 // the engine's movement is predicted with PM_Step, with no line, as is a local connection's when the server has no module
 static void test_select_pmove (void)
 {
+	char	why[128];
+
 	Reset ();
 	Movelevel_ClientLocal (true);
 	TEST_CHECK (Movelevel_Client (true) == PM_Step);
-	Movelevel_ClientSelect ("kp.other", NULL, 0, true);
-	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, false));
+	Movelevel_ClientSelect ("kp.other", NULL, 0, true, why, sizeof(why));
+	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, false, why, sizeof(why)));
 	TEST_CHECK (Movelevel_Client (true) == PM_Step);
 	fake_log[0] = 0;
-	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, true));
+	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, true, why, sizeof(why)));
 	TEST_CHECK (fake_log[0] == 0);
 	Reset ();
 }
@@ -453,11 +458,12 @@ static void test_select_module (void)
 	pmove_t			pm;
 	pmstep_t		step;
 	pmstepfn_t		move;
+	char			why[128];
 
 	Reset ();
 	Movecode_StorePath (m.hash, path, sizeof(path));
 	FakeFS_Add (path, m.data, m.length, true);
-	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true));
+	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true, why, sizeof(why)));
 	move = Movelevel_Client (true);
 	TEST_ASSERT (move != NULL && move != PM_Step);
 	TEST_CHECK (strstr (fake_log, "move.module side=client") != NULL && strstr (fake_log, "result=loaded") != NULL);
