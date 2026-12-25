@@ -44,6 +44,16 @@ static int Append (char *buf, int size, int n, const char *fmt, ...)
 	return n + k;
 }
 
+// the map's light grid: used, or ignored and why; nothing for a map without one
+static int AppendLightGrid (char *buf, int size, int n, const r_logmap_t *m)
+{
+	if (m->lightgrid > 0)
+		return Append (buf, size, n, " lightgrid=ok lightgrid_points=%d", m->lightgrid_points);
+	if (m->lightgrid < 0)
+		return Append (buf, size, n, " lightgrid=ignored lightgrid_reason=%s", KPLOG_RQ (m->lightgrid_reason));
+	return n;
+}
+
 /*
  * what 0: the video/GL state (mode, GL strings, what the GPU path and PBR can use)
  * what 1: the last map load (world buffer, lighting path, light grid, overlay, model buffers)
@@ -76,10 +86,7 @@ int R_LogFields (int what, char *buf, int size)
 			n = Append (buf, size, n, " lighting=cpu lighting_reason=%s", KPLOG_RQ (m->lighting_reason));
 		else if (m->lightmap_pages)
 			n = Append (buf, size, n, " lighting=shader lightmap_pages=%d", m->lightmap_pages);
-		if (m->lightgrid > 0)
-			n = Append (buf, size, n, " lightgrid=ok lightgrid_points=%d", m->lightgrid_points);
-		else if (m->lightgrid < 0)
-			n = Append (buf, size, n, " lightgrid=ignored lightgrid_reason=%s", KPLOG_RQ (m->lightgrid_reason));
+		n = AppendLightGrid (buf, size, n, m);
 		if (m->overlay_file[0])
 			n = Append (buf, size, n, " overlay=%s overlay_pieces=%d overlay_surfs=%d overlay_hidden_faces=%d overlay_pages=%d overlay_used=%d",
 				KPLOG_RQ (m->overlay_file), m->overlay_pieces, m->overlay_surfs, m->overlay_hidden, m->overlay_pages, m->overlay_used);

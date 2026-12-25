@@ -284,8 +284,8 @@ static void LGrid_BuildLeafs (lightgrid_t *g, int at)
 	}
 }
 
-// Whether the nodes are a tree: no node is named by two children (marks: a byte a node), and the root node by none.
-// Every node counts, whether the root reaches it or not.
+// Whether the nodes are a tree: no node is a child twice (of two nodes, or twice of one), and the root node never is
+// (marks: a byte a node). Every node's children count, whether the root reaches it or not.
 static qboolean LGrid_IsTree (const lightgrid_t *g, byte *marks)
 {
 	const lgridnode_t	*node = g->nodes;
