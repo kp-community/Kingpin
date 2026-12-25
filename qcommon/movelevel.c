@@ -56,36 +56,39 @@ static struct
 
 /*
 ==================
-Movelevel_Frozen
+Movelevel_Held
 
-What a failed step gives, on both sides: Pmove's answer for a frozen player (the view angles clamped from the command,
-no movement), with pm's state and command kept. The ground probes did not run, so the vehicle angles are 0
+What a failed step gives, on both sides: Pmove's answer for the player with no time passed (the box, view height, ground
+and water where it stands, the view angles from the command), with pm's state and command kept. A jump is dropped, as it
+would leave the ground for a step that did not happen. The ground probes did not run, so the vehicle angles are 0
 ==================
 */
-static void Movelevel_Frozen (pmove_t *pm, pmstep_t *step)
+static void Movelevel_Held (pmove_t *pm, pmstep_t *step)
 {
-	pmove_t	frozen = *pm;
+	pmove_t	held = *pm;
 
-	frozen.s.pm_type = PM_FREEZE;
-	Pmove (&frozen);
-	frozen.s = pm->s;
-	frozen.cmd = pm->cmd;
-	*pm = frozen;
+	held.cmd.msec = 0;
+	if (held.cmd.upmove > 0)
+		held.cmd.upmove = 0;
+	Pmove (&held);
+	held.s = pm->s;
+	held.cmd = pm->cmd;
+	*pm = held;
 	VectorClear (step->vehicle_vec);
 }
 
-// one step in m; a failed one is answered frozen, and a line says so at the first failure and then each time the count
-// doubles
+// one step in m; a failed one holds the player in place, and a line says so at the first failure and then each time the
+// count doubles
 static void Movelevel_Run (mlmodule_t *m, int area, const char *side, pmove_t *pm, pmstep_t *step)
 {
 	char	why[MOVELEVEL_WHY];
 
 	if (Movecode_Run (m->code, pm, step, why, sizeof(why)))
 		return;
-	Movelevel_Frozen (pm, step);
+	Movelevel_Held (pm, step);
 	m->failures++;
 	if (!(m->failures & (m->failures - 1)))
-		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), answered as a frozen player: %s\n",
+		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), the player is held in place for it: %s\n",
 			side, m->failures, why);
 }
 

@@ -136,6 +136,27 @@ static trace_t open_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return t;
 }
 
+// a floor at z 0, of the entity floor_entity: a box whose bottom moves down through it stops on it
+static byte	floor_entity;
+
+static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	trace_t	t = open_trace (start, mins, maxs, end);
+	float	bottom = start[2] + mins[2];
+
+	if (end[2] < start[2] && bottom >= 0 && end[2] + mins[2] < 0)
+	{
+		t.fraction = bottom / (start[2] - end[2]);
+		t.endpos[0] = start[0] + t.fraction * (end[0] - start[0]);
+		t.endpos[1] = start[1] + t.fraction * (end[1] - start[1]);
+		t.endpos[2] = -mins[2];
+		t.plane.normal[2] = 1;
+		t.contents = CONTENTS_SOLID;
+		t.ent = (struct edict_s *)&floor_entity;
+	}
+	return t;
+}
+
 static int no_contents (vec3_t point)
 {
 	return 0;
@@ -159,14 +180,19 @@ static pmove_t Player (void)
 	return pm;
 }
 
+// the same state, member by member
+static int Same_State (const pmove_state_t *a, const pmove_state_t *b)
+{
+	return a->pm_type == b->pm_type && !memcmp (a->origin, b->origin, sizeof(a->origin))
+		&& !memcmp (a->velocity, b->velocity, sizeof(a->velocity)) && a->pm_flags == b->pm_flags
+		&& a->pm_time == b->pm_time && a->gravity == b->gravity
+		&& !memcmp (a->delta_angles, b->delta_angles, sizeof(a->delta_angles)) && a->runscale == b->runscale;
+}
+
 // the same state and results of a step, member by member
 static int Same_Step (pmove_t *a, pmove_t *b)
 {
-	return a->s.pm_type == b->s.pm_type && !memcmp (a->s.origin, b->s.origin, sizeof(a->s.origin))
-		&& !memcmp (a->s.velocity, b->s.velocity, sizeof(a->s.velocity)) && a->s.pm_flags == b->s.pm_flags
-		&& a->s.pm_time == b->s.pm_time && a->s.gravity == b->s.gravity
-		&& !memcmp (a->s.delta_angles, b->s.delta_angles, sizeof(a->s.delta_angles)) && a->s.runscale == b->s.runscale
-		&& VectorCompare (a->viewangles, b->viewangles) && a->viewheight == b->viewheight
+	return Same_State (&a->s, &b->s) && VectorCompare (a->viewangles, b->viewangles) && a->viewheight == b->viewheight
 		&& VectorCompare (a->mins, b->mins) && VectorCompare (a->maxs, b->maxs)
 		&& a->numtouch == b->numtouch && a->groundentity == b->groundentity;
 }
@@ -301,12 +327,23 @@ static void test_local_client (void)
 
 // ---- a failed step ----
 
-// a step that traps is answered as Pmove answers for a frozen player, the same through the server's and the client's
-// function; a line says so at the first failure and each time the count doubles
+// a step that traps holds the player in place: Pmove's answer with no time passed (the box, view height, ground and water
+// where the player stands, the view angles from the command), the state and command kept, the same through the server's
+// and the client's function; a line says so at the first failure and each time the count doubles
 static void test_failed_step (void)
 {
+	static const struct
+	{
+		int			pm_flags, upmove;
+		qboolean	floor;
+		float		maxs2, viewheight;
+	} rows[] = {
+		{ 0, 0, false, 48, 36 },								// standing in the air
+		{ PMF_DUCKED | PMF_ON_GROUND, -200, false, 24, 18 },	// ducked
+		{ PMF_ON_GROUND, 200, true, 48, 36 },					// a jump on a floor: no jump, still on the floor
+	};
 	testmodule_t	m = Module_Trap ();
-	pmove_t			server, client;
+	pmove_t			server, client, before;
 	pmstep_t		step;
 	const char		*p;
 	int				i, lines = 0;
@@ -316,24 +353,39 @@ static void test_failed_step (void)
 	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
 	Movelevel_ClientLocal (true);
 
-	server = Player ();
-	Movelevel_Server (&server);
-	client = Player ();
-	step.vehicle_vec[0] = 5;
-	Movelevel_Client () (&client, &step);
-	TEST_CHECK (server.s.pm_type == PM_NORMAL && server.s.origin[0] == 80 && server.s.origin[2] == 200
-		&& server.s.velocity[0] == 40 && server.cmd.forwardmove == 200);
-	TEST_CHECK (fabs (server.viewangles[YAW] - 90) < 0.01 && server.viewheight == 0 && server.numtouch == 0
-		&& server.groundentity == NULL);
-	TEST_CHECK (Same_Step (&server, &client));
-	TEST_CHECK (step.vehicle_vec[0] == 0);
+	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		server = Player ();
+		server.s.origin[1] = 3;
+		server.s.pm_time = 20;
+		server.s.pm_flags = (byte)rows[i].pm_flags;
+		server.cmd.upmove = (short)rows[i].upmove;
+		if (rows[i].floor)
+		{
+			server.s.origin[2] = 24 * 8;
+			server.trace = floor_trace;
+		}
+		before = client = server;
+		Movelevel_Server (&server);
+		step.vehicle_vec[0] = 5;
+		Movelevel_Client () (&client, &step);
+		TEST_CASE_ ("row %d", i);
+		TEST_CHECK (Same_State (&server.s, &before.s) && server.cmd.msec == before.cmd.msec
+			&& server.cmd.upmove == before.cmd.upmove && server.cmd.forwardmove == before.cmd.forwardmove);
+		TEST_CHECK (fabs (server.viewangles[YAW] - 90) < 0.01 && server.viewheight == rows[i].viewheight);
+		TEST_CHECK (server.mins[0] == -16 && server.mins[1] == -16 && server.mins[2] == -24);
+		TEST_CHECK (server.maxs[0] == 16 && server.maxs[1] == 16 && server.maxs[2] == rows[i].maxs2);
+		TEST_CHECK (rows[i].floor ? server.groundentity == (struct edict_s *)&floor_entity : server.groundentity == NULL);
+		TEST_CHECK (Same_Step (&server, &client));
+		TEST_CHECK (step.vehicle_vec[0] == 0);
+	}
 
-	for (i = 0; i < 6; i++)
+	for (i = 0; i < 2; i++)
 		Movelevel_Server (&server);		// 8 failures in all
 	for (p = fake_log; (p = strstr (p, "a step failed")) != NULL; p++)
 		lines++;
 	TEST_CHECK (lines == 4);
-	TEST_CHECK (strstr (fake_log, "(8 so far)") != NULL);
+	TEST_CHECK (strstr (fake_log, "(8 so far), the player is held in place for it") != NULL);
 	TEST_MSG ("%s", fake_log);
 	Reset ();
 }

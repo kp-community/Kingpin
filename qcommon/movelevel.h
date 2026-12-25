@@ -17,8 +17,9 @@ See the GNU General Public License for more details.
  *
  * The server loads its module (sv_movement) once per game, with the game library, and lets it go with the game library;
  * while one is loaded the game library's gi.Pmove runs it. The client predicts with PM_Step, with a module it selected
- * for the level, with the server's own module when it is connected to the local server, or not at all. A module that
- * fails a step is answered as Pmove answers for a frozen player (PM_FREEZE), on both sides alike.
+ * for the level, with the server's own module when it is connected to the local server, or not at all. A step a module
+ * fails holds the player in place, on both sides alike: Pmove's answer with no time passed (the box, view height, ground
+ * and water where the player stands, the view angles from the command), the state and the command kept.
  *
  * qcommon.h comes first: this header needs its types.
  */
