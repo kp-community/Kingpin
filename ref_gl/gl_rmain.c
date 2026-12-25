@@ -1115,6 +1115,12 @@ float R_FarPlane (float diagonal)
 	return sky > R_SKYSIZE ? sky * 1.75f : (float)R_ZFAR;
 }
 
+// the diagonal of the map loaded, 0 with none
+static float R_WorldDiagonal (void)
+{
+	return r_worldmodel ? r_worldmodel->diagonal : 0;
+}
+
 /*
 =============
 R_SetupGL
@@ -1354,7 +1360,7 @@ void R_RenderView (refdef_t *refdef)
 
 	PROF_BEGIN (PROF_SETUP_GL);
 	R_SetFrustum ();
-	R_SetupGL (R_FarPlane (r_worldmodel ? r_worldmodel->diagonal : 0));
+	R_SetupGL (R_FarPlane (R_WorldDiagonal ()));
 	PROF_END (PROF_SETUP_GL);
 
 	PROF_BEGIN (PROF_SETUP_MARK);

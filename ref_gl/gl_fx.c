@@ -755,6 +755,16 @@ static void FX_Toggle (GLenum cap, int on)
 		qglDisable (cap);
 }
 
+// a soft program's uniforms (the copied depth's viewport, the softness, the view's far plane) and the copied depth
+static void FX_ApplySoft (glprog_t *p, int v, float soft)
+{
+	GLP_Set4fv (p, fx_prog_vp[v], fx_soft_vp);
+	GLP_Set1f (p, fx_prog_soft[v], soft);
+	GLP_Set1f (p, fx_prog_far[v], r_farplane);
+	GL_MBind (GL_TEXTURE1_SGIS, fx_soft_tex);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
+}
+
 // applies the fields of s that differ from what was last applied (all = 1: every field s has set)
 static void FX_Apply (const fxstate_t *s, int all)
 {
@@ -796,13 +806,7 @@ static void FX_Apply (const fxstate_t *s, int all)
 			GLP_Set4fv (p, fx_prog_tint[v], s->tint);
 			GLP_Set1f (p, fx_prog_fogon[v], GLS_FogOn () ? 1.0f : 0.0f);
 			if (v >= 2)
-			{
-				GLP_Set4fv (p, fx_prog_vp[v], fx_soft_vp);
-				GLP_Set1f (p, fx_prog_soft[v], s->soft);
-				GLP_Set1f (p, fx_prog_far[v], r_farplane);
-				GL_MBind (GL_TEXTURE1_SGIS, fx_soft_tex);
-				GL_SelectTexture (GL_TEXTURE0_SGIS);
-			}
+				FX_ApplySoft (p, v, s->soft);
 		}
 	}
 #undef FX_NEEDS
