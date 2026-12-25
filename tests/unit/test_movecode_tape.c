@@ -41,7 +41,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../movecode/move_wasm.h"
 
-#define BLESSED_DIGEST	"0000000000000000000000000000000000000000000000000000000000000000"
+#define BLESSED_DIGEST	"469c70bf049fcd6fe66bcfddb5f12d8fa0095f60d4352dd8b260345804ea74b0"
 
 #define EDGE_COUNT		33			// records of edge values, before the random ones
 #define TAPE_RANDOM		20000		// records from the generator
