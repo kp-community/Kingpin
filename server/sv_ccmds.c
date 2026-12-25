@@ -530,6 +530,11 @@ static qboolean SV_MapCommandKpnp (char *map)
 		Com_Printf ("KPNP demos are played by the client: not on a dedicated server\n");
 		return true;
 	}
+	if (strlen (map) + strlen ("demos/") >= sizeof(path))
+	{
+		Com_Printf ("%s is too long.\n", map);
+		return true;
+	}
 	if (SV_LocalPath (map))
 		Com_sprintf (path, sizeof(path), "%s", map);
 	else

@@ -46,7 +46,6 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	clk_close_t *why);
 qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why);		// EVENT: a sound (kp.sound) is started
 
-
 /*
 cl_kpnpdemo.c: the files of KPNP demos. A recording's bytes are taken from the connection's client and written; a demo's
 bytes are read in pieces and fed to its player, and its events come out at the pace of their records.

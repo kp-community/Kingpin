@@ -35,7 +35,7 @@ static struct
 	FILE		*file;			// NULL: no recording
 	char		name[MAX_OSPATH];
 	double		t0;				// KPLog_Time at the start
-	long		bytes;
+	uint64_t	bytes;
 	int			snapshots;		// the snapshots read since it began
 	byte		*buf;			// the bytes taken at a time
 	size_t		size;
@@ -64,8 +64,8 @@ static void CLD_RecordClose (const char *why)
 	if (why)
 		Com_Printf ("KPNP: the recording ended: %s\n", why);
 	fclose (cld_rec.file);
-	KPLOG (LA_CLIENT, LL_INFO, "demo.record", "file=%s seconds=%.1f server_frames=%d bytes=%ld map=%s",
-		KPLog_Q (cld_rec.name), KPLog_Time () - cld_rec.t0, cld_rec.snapshots, cld_rec.bytes,
+	KPLOG (LA_CLIENT, LL_INFO, "demo.record", "file=%s seconds=%.1f server_frames=%d bytes=%llu map=%s",
+		KPLog_Q (cld_rec.name), KPLog_Time () - cld_rec.t0, cld_rec.snapshots, (unsigned long long)cld_rec.bytes,
 		KPLog_Q (cl.configstrings[CS_MODELS+1]));
 	free (cld_rec.buf);
 	memset (&cld_rec, 0, sizeof(cld_rec));
@@ -93,7 +93,8 @@ static kpnp_result CLD_Take (kpnp_client *client, size_t *len)
 }
 
 // gives the recording up (no memory, a failed write): the library's recorder is stopped and what it still holds is
-// dropped, so that the connection can record again
+// dropped, so that the connection can record again (but for a record the buffer could not grow to hold: the library
+// keeps it, and a new recording on this connection does not start)
 static void CLD_RecordGiveUp (kpnp_client *client, const char *why)
 {
 	size_t	len;
@@ -125,7 +126,7 @@ void CLD_RecordTake (kpnp_client *client)
 		else if (fwrite (cld_rec.buf, 1, len, cld_rec.file) != len)
 			CLD_RecordGiveUp (client, "the file could not be written");
 		else
-			cld_rec.bytes += (long)len;
+			cld_rec.bytes += len;
 	}
 }
 
@@ -164,7 +165,7 @@ qboolean CLD_RecordStart (kpnp_client *client, const char *path, kpnp_time_us no
 	Com_sprintf (cld_rec.name, sizeof(cld_rec.name), "%s", path);
 	cld_rec.t0 = KPLog_Time ();
 	CLD_RecordTake (client);	// the signature and what the level has declared so far
-	return true;
+	return cld_rec.file != NULL;		// (false when that take gave the recording up)
 }
 
 void CLD_RecordStop (kpnp_client *client)

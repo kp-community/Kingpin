@@ -25,9 +25,10 @@ While a demo plays (as in MonkeyHarris's community patch) the mouse wheel contro
   Ctrl + wheel down    goes back one frame
   Shift + going back   plays the demo again from its start
 
-The server does the playing (sv_demo.c: it reads a recorded message per server frame, or none while stopped); here the wheel is
-turned into speeds, and going back is done by having the server read the file again up to the earlier frame while the client
-takes each message in, without a sound, a picture, a console line or a stuffed command.
+A protocol 32 demo is played by the server (sv_demo.c: it reads a recorded message per server frame, or none while stopped),
+a KPNP demo by the client (cl_kpnpdemo.c), which cannot go back in it. Here the wheel is turned into speeds, and going back
+is done by having the server read the file again up to the earlier frame while the client takes each message in, without a
+sound, a picture, a console line or a stuffed command.
 */
 
 #define DEMO_WHEEL_GAP		200		// ms between a change of speed and a notch that goes back
@@ -119,13 +120,13 @@ static void CL_DemoRewind (int back)
 	SCR_ClearCenterString ();
 }
 
-// back one frame (one_frame) or a second; a KPNP demo's own length of time
+// back one frame (one_frame) or a second (not for a KPNP demo)
 static void CL_DemoBack (qboolean one_frame)
 {
 	cl_kpnpplay_t	play;
 
 	if (CL_DemoKpnp (&play))
-		CL_KpnpPlayBack (one_frame ? cls.frame_msec : 1000);
+		CL_KpnpPlayBack ();
 	else
 		CL_DemoRewind (one_frame ? 1 : 1000 / SV_DemoFrameMsec ());
 }
@@ -137,7 +138,7 @@ static void CL_DemoRestart (void)
 
 	if (CL_DemoKpnp (&play))
 	{
-		CL_KpnpPlayBack (0);
+		CL_KpnpPlayBack ();
 		return;
 	}
 	SV_DemoRestart ();
@@ -225,7 +226,7 @@ qboolean CL_DemoGoingBack (void)
 {
 	cl_kpnpplay_t	play;
 
-	return CL_DemoKpnp (&play) ? play.going_back : SV_DemoRewinding ();
+	return !CL_DemoKpnp (&play) && SV_DemoRewinding ();		// (a KPNP demo does not go back)
 }
 
 int CL_DemoFrames (void)

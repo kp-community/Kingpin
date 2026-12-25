@@ -114,6 +114,6 @@ void CL_KpnpPlayStep (void)
 {
 }
 
-void CL_KpnpPlayBack (int msec)
+void CL_KpnpPlayBack (void)
 {
 }

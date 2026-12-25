@@ -774,7 +774,6 @@ typedef struct
 {
 	qboolean	playing;		// a KPNP demo plays
 	qboolean	stopped;		// stopped, or about to step
-	qboolean	going_back;		// being played again up to an earlier point: nothing runs twice, no sound
 	float		speed;			// 1 normal, 0 stopped
 	float		time_scale;		// by what the main loop's time runs for it (as SV_DemoTimeScale)
 	int			snapshots;		// snapshots played since the demo began
@@ -788,7 +787,7 @@ qboolean	CL_KpnpRecording (void);			// a KPNP recording runs
 void		CL_KpnpPlayState (cl_kpnpplay_t *out);	// the KPNP demo's play; playing false (and the rest 0, speed 1) when none plays
 void		CL_KpnpPlaySetSpeed (float speed);	// 0 to DEMO_SPEED_MAX
 void		CL_KpnpPlayStep (void);				// plays to the next snapshot, then stops
-void		CL_KpnpPlayBack (int msec);			// goes back msec of the demo and stops; 0: from its start
+void		CL_KpnpPlayBack (void);				// going back or playing again from the start: not available, its line
 
 // demo play, as the client asks about it: a protocol 32 demo on the local server, or a KPNP demo in the client (cl_demoplay.c)
 qboolean	CL_DemoPlaying (void);

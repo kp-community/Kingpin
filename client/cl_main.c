@@ -978,10 +978,15 @@ The server is changing levels
 */
 void CL_Reconnect_f (void)
 {
+	cl_kpnpplay_t	play;
+
 	//ZOID
 	//if we are downloading, we don't change!  This so we don't suddenly stop downloading a map
 	if (cls.download)
 		return;
+	CL_KpnpPlayState (&play);
+	if (play.playing)
+		return;		// a KPNP demo's play has no server to connect to again (its servername is the demo's file)
 
 	S_StopAllSounds ();
 	SCR_StopCinematic ();

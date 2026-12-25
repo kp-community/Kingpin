@@ -123,6 +123,7 @@ static void CLK_Limits (kpnp_limits *l)
 static void CLK_Destroy (void)
 {
 	CLD_RecordEnd (clk.client);
+	CLD_PlayEnd ("disconnect");		// (already ended on a disconnect: a guard's destroy ends it too)
 	kpnp_client_destroy (clk.client);
 	kpnp_demo_player_destroy (clk.player);
 	free (clk.answers);
@@ -703,15 +704,16 @@ static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
 }
 
 /*
-The rate to state: while a fetch of the level's files is queued or running a higher one, max_download_rate when it is set,
-else CLK_FETCH_RATE, as protocol 32's downloads are held to max_download_rate alone; otherwise the rate of play.
+The rate to state: while a fetch of the level's files is queued or running a higher one, max_download_rate when it is set
+(from CLK_RATE_MIN), else CLK_FETCH_RATE, as protocol 32's downloads are held to max_download_rate alone; otherwise the
+rate of play.
 */
 static uint64_t CLK_WantedRate (qboolean fetching)
 {
 	if (!fetching)
 		return CLK_PlayRate ();
 	if (max_download_rate->value > 0 && max_download_rate->value < (float)UINT32_MAX)	// (2^32 as a float)
-		return (uint64_t)max_download_rate->value;
+		return max_download_rate->value > CLK_RATE_MIN ? (uint64_t)max_download_rate->value : CLK_RATE_MIN;
 	return CLK_FETCH_RATE;
 }
 
@@ -1296,7 +1298,7 @@ void CL_KpnpPlayStep (void)
 	CLD_PlayStep ();
 }
 
-void CL_KpnpPlayBack (int msec)
+void CL_KpnpPlayBack (void)
 {
 	Com_Printf ("Going back is not available for KPNP demos.\n");
 }
