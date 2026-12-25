@@ -590,7 +590,7 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 	Logf (k, "snap n=%llu tick=%llu input=%llu ents=%u ps=%.3f,%.3f,%.3f list%s",
 		(unsigned long long)ev->u.snapshot.number.v, (unsigned long long)ev->u.snapshot.tick.v,
 		(unsigned long long)ev->u.snapshot.input_applied.v, (unsigned)out->count,
-		k->player.ps.pmove.origin[0] * 0.125, k->player.ps.pmove.origin[1] * 0.125, k->player.ps.pmove.origin[2] * 0.125,
+		k->player.pmw.origin[0] * 0.125, k->player.pmw.origin[1] * 0.125, k->player.pmw.origin[2] * 0.125,
 		shown[0] ? shown : " none");
 }
 
