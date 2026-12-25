@@ -300,7 +300,7 @@ static void test_local_client (void)
 	Movelevel_ClientLocal (true);
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
 	Movelevel_ServerStart ("move/m.wasm");
-	TEST_CHECK (Movelevel_Client () != PM_Step && Movelevel_Client () != NULL);
+	TEST_ASSERT (Movelevel_Client () != PM_Step && Movelevel_Client () != NULL);
 	pm = Player ();
 	step.snap_nearest = false;
 	Movelevel_Client () (&pm, &step);
@@ -457,7 +457,7 @@ static void test_select_module (void)
 	FakeFS_Add (path, m.data, m.length, true);
 	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true));
 	move = Movelevel_Client ();
-	TEST_CHECK (move != NULL && move != PM_Step);
+	TEST_ASSERT (move != NULL && move != PM_Step);
 	TEST_CHECK (strstr (fake_log, "move.module side=client") != NULL && strstr (fake_log, "result=loaded") != NULL);
 	pm = Player ();
 	step.snap_nearest = false;
