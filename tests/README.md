@@ -1933,6 +1933,17 @@ bless two.
 To rebuild the module: `python tests/movecode/build.py` (clang with the wasm32 target and wasm-ld 23.1.7 made the header
 that is committed). `unit.movecode_module` runs `build.py --check`.
 
+### A movement module over KPNP
+
+The server offers its module to KPNP clients that offer the movement modules' extension (`NETKPNP_EXT_MOVECODE` in
+`qcommon/net_kpnp.h`); such a client stores it in its game folder under a path made from its SHA-256 and predicts with
+it. Both tests are registered only in a build with libkpnp.
+
+| Test | What |
+|---|---|
+| `server.scenario.kpnp_movecode` | the server scenario of that name (see "The server scenarios"): what the server sends a scripted client that offers the extension, one that does not and a protocol 32 client |
+| `host.kpnp_movecode` (`host/kpnpmove.py`) | the engine program as a dedicated server with the stub game library on the generated content, its module the reference module with `pm_accelerate` 5 (so that a client that predicts with `Pmove` misses), and as clients with the null renderer, on `127.0.0.1` (port 27956, its own): a KPNP client offers the extension, fetches the module into `kpmove/<hex>.wasm` in the game folder it writes to, selects it (its `move.module` event) and flies back and forth (the stub game's players are spectators) with no prediction miss; a second connection holds the file and fetches nothing; with `cl_movecode 0` the client offers nothing, stores nothing, says it does not predict on the level and plays it; the module's bytes in the client's installed game folder are not held (it fetches them into the folder it writes to); a file of other bytes, and one a byte longer than a module may be, under the store path are neither fetched over nor run; a protocol 32 client flying the same way predicts with `Pmove` and misses. Linux only; skipped (77) where the engine has no KPNP |
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
