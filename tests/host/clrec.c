@@ -27,7 +27,9 @@ See the GNU General Public License for more details.
  *   cs <index> "<string>"                      a configstring that changed
  *   base <number> field=...                    an entity baseline's fields that changed
  *   layout "<text>", inv <item>=<count>...     the layout and the inventory items that changed
- *   frame <serverframe> delta= time= valid= nents= suppress= areabits=     a new server frame
+ *   frame <serverframe> delta= time= valid= nents= suppress= areabits= [areabytes=] [pmw=]     a new server frame;
+ *                                              pmw=: the player's position in eighths when it is beyond 16 bits (past
+ *                                              4,096 units, on a wide level)
  *   ps field=...                               the frame's player state fields that changed
  *   e <number> field=...                       an entity of the frame: the fields that changed since it was last written
  *                                              (an entity that was not in the last frame is written even if none did)
@@ -219,6 +221,17 @@ static void LayoutAndInventory (void)
 		buf.len = start;
 }
 
+// a position beyond the 16 bits of pmove_state_t
+static qboolean Wide (const int origin[3])
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		if (origin[i] < -32768 || origin[i] > 32767)
+			return true;
+	return false;
+}
+
 // the frame the client holds, when it is not the one last written
 static void Frame (void)
 {
@@ -238,6 +251,8 @@ static void Frame (void)
 		RR_Printf (&buf, "%02x", i < cl.frame.areabytes ? cl.frame.areabits[i] : 0);
 	if (cl.frame.areabytes > MAX_MAP_AREAS / 8)
 		RR_Printf (&buf, " areabytes=%d", cl.frame.areabytes);	// the run is longer than the bytes above: its length
+	if (Wide (cl.frame.pmw.origin))
+		RR_Printf (&buf, " pmw=%d,%d,%d", cl.frame.pmw.origin[0], cl.frame.pmw.origin[1], cl.frame.pmw.origin[2]);
 	RR_Printf (&buf, "\n");
 	ChangedLine ("ps", rr_player_fields, &cl.frame.playerstate, &ps_seen, sizeof (ps_seen), false);
 

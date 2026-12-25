@@ -107,10 +107,12 @@ if(WIN32)
 else()
 	target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
 	if(KP_KPNP_DIR)
-		# the server's tables as the host declares them, and the map's area count as it states it (kpnptables.c): for
-		# the client scenes, which run on Linux only (GNU ld's --wrap)
+		# the server's tables as the host declares them, the map's area count as it states it, the player's position
+		# and the levels' movement as the server sends them (kpnptables.c): for the client scenes, which run on Linux
+		# only (GNU ld's --wrap)
 		target_sources(kphost PRIVATE kpnptables.c)
-		target_link_options(kphost PRIVATE -Wl,--wrap=MSG_KpnpTableDescs -Wl,--wrap=CM_NumAreas)
+		target_link_options(kphost PRIVATE -Wl,--wrap=MSG_KpnpTableDescs -Wl,--wrap=CM_NumAreas
+			-Wl,--wrap=MSG_KpnpPlayerRow -Wl,--wrap=kpnp_server_level_begin)
 	endif()
 endif()
 target_link_libraries(kphost PRIVATE ${KP_KPNP_LIBRARIES})

@@ -522,11 +522,12 @@ def write_scene(name: str, folder: Path) -> Path:
 
 
 def scene_settings(sc: clscenes.Scene, *, twin: bool = False) -> tuple[str, ...]:
-    """the settings a scene is played with: the scene profile, and for a KPNP scene the server's and the client's. The
-    twin of a KPNP scene is played over protocol 32 with the same settings but cl_kpnp 0."""
+    """the settings a scene is played with: the scene profile, and for a KPNP scene the server's (with the scene's own
+    after them) and the client's. The twin of a KPNP scene is played over protocol 32 with the same settings but
+    cl_kpnp 0."""
     if not sc.kpnp:
         return SCENE_PROFILE
-    return (*SCENE_PROFILE, *KPNP_SERVER, f"cl_kpnp {0 if twin else 1}")
+    return (*SCENE_PROFILE, *KPNP_SERVER, *sc.settings, f"cl_kpnp {0 if twin else 1}")
 
 
 def scene_set(sc: clscenes.Scene) -> str:
@@ -579,17 +580,19 @@ def play_scene(
 # ---- the KPNP scenes: the connection was KPNP, and what protocol 32 shows of the same scene ----
 
 
-def kpnp_problem(play: Path, *, kpnp: bool) -> str:
+def kpnp_problem(play: Path, *, kpnp: bool, p32_first: bool = False) -> str:
     """what is wrong with a play's log of a KPNP scene: it must hold a kpkt line, so that the connection really was
     KPNP, and no sequenced netchan datagram the client took (protocol 32 was spoken; one the netchan refused, a KPNP
-    datagram after the connection closed, was not); its twin's log must hold no kpkt line; "" when
-    nothing"""
+    datagram after the connection closed, was not), but before its first kpkt line in a scene whose client speaks
+    protocol 32 first; its twin's log must hold no kpkt line; "" when nothing"""
     lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
     has = any(line.startswith(KPKT) for line in lines)
     if not kpnp:
         return "the log of the protocol 32 twin holds a kpkt line" if has else ""
     if not has:
         return "the log holds no kpkt line: the connection was not KPNP"
+    if p32_first:
+        lines = lines[next(i for i, line in enumerate(lines) if line.startswith(KPKT)) :]
     netchan = [
         x
         for x in lines
@@ -784,7 +787,9 @@ def checked_play(a: argparse.Namespace, name: str, scene: Path, play: Path) -> f
     if problem:
         print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'console.log'})")
         return None
-    problem = wall_clock_problem(play / "clrec.txt") or (kpnp_problem(play, kpnp=True) if sc.kpnp else "")
+    problem = wall_clock_problem(play / "clrec.txt") or (
+        kpnp_problem(play, kpnp=True, p32_first=sc.p32_first) if sc.kpnp else ""
+    )
     if problem:
         print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'clrec.txt'})")
         return None

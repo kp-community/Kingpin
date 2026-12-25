@@ -19,6 +19,10 @@ See the GNU General Public License for more details.
  * (the scene kpnp_table_bound); without it, the engine's own tables. It is linked with --wrap=CM_NumAreas too: with
  * the setting host_areas N the loaded map is said to have N areas, so the client sizes its area bits for fewer areas
  * than the server writes, as a client whose map has fewer areas than the server's would (the scene kpnp_vis_long).
+ * With --wrap=MSG_KpnpPlayerRow, the setting host_kpnp_far N adds N eighths to the x of the player's position the
+ * server writes, beyond the 16 bits of a classic level (the scene kpnp_wide_classic_range); with
+ * --wrap=kpnp_server_level_begin, the setting host_kpnp_movement NAME gives the server's levels that movement with no
+ * identity, one the client does not know (the scene kpnp_wide_none).
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
@@ -56,4 +60,30 @@ int __wrap_CM_NumAreas (void)
 	int		areas = (int)Cvar_VariableValue ("host_areas");
 
 	return areas > 0 ? areas : __real_CM_NumAreas ();
+}
+
+void __real_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw);
+void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw);
+
+void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw)
+{
+	pmwide_t	far = *pmw;
+
+	far.origin[0] += (int)Cvar_VariableValue ("host_kpnp_far");
+	__real_MSG_KpnpPlayerRow (row, ps, &far);
+}
+
+kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);
+kpnp_result __wrap_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);
+
+kpnp_result __wrap_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d)
+{
+	const char		*movement = Cvar_VariableString ("host_kpnp_movement");
+	kpnp_level_desc	other = *d;
+
+	if (!movement[0])
+		return __real_kpnp_server_level_begin (s, d);
+	other.movement = movement;
+	other.move_id = kpnp_span_of (NULL, 0);
+	return __real_kpnp_server_level_begin (s, &other);
 }

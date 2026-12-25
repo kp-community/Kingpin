@@ -75,6 +75,8 @@ class Scene:
     )  # files in the home folder's main folder (maps.lst, .frames)
     kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
     twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
+    settings: tuple[str, ...] = ()  # a KPNP scene's settings that replace or follow the server's (play.py KPNP_SERVER)
+    p32_first: bool = False  # a KPNP scene whose client speaks protocol 32 on a level before the KPNP one
     report_twin: bool = False  # the twin's differences from the log are reported, not failed (its numbers are, always)
     # checks of the play's structured log (last-run.log, which holds the info events kpnp.level and kpnp.closed of both
     # sides: the client's close line starts "ev=kpnp.closed server=", the server's "ev=kpnp.closed conn=... client="):
@@ -3992,4 +3994,125 @@ def kpnp_vis_long() -> Scene:
     s.cl(60, "set host_areas 0")  # after the first close
     s.prints.append("the snapshot's area bits are 376 bytes, the map has 8 areas")
     s.log += [CLIENT_CLOSED + r".* reason=cannot_hold "]
+    return s
+
+
+# ---- the client over KPNP on a wide level (the extension KP_DRAFT_MOVE_WIDE_1): positions past 4,096 units ----
+
+MAP_WIDE = "gen_wide"  # a corridor along x from -40,000 to 40,000, 256 wide and high (y and z 0 to 256)
+WIDE = (-40000, 0, 0, 40000, 256, 256)  # the stub game's wide line: the level that spawns next is declared wide
+WIDE_SINGLE = ("deathmatch 0", "maxclients 1", "sv_kpnp 0")  # a single player game: the host's own player only
+
+
+def new_wide(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
+    """a KPNP scene on gen_wide, declared wide as it spawns, with no protocol 32 twin (a wide level refuses protocol 32
+    clients); the connection ends normally"""
+    s = new_kpnp(f, frames, twin=False)
+    s.map = MAP_WIDE
+    s.sv(0, "wide", *WIDE)
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_wide_walk() -> Scene:
+    """The player walks along gen_wide's corridor from x = 3,950 past 4,096 units, where protocol 32's 16-bit position
+    ends: the server moves it through the extension, the snapshots carry the position whole, and the client predicts
+    each command with the wide move and misses no more than over kp.pmove (kpnp_player): nothing on a level floor. The
+    last frame holds the position past 16 bits (pmw=)."""
+    s = new_wide(kpnp_wide_walk, frames=400)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 3950, 128, 40)
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
+    s.cl(140, "+forward")
+    s.cl(300, "-forward")
+    s.never.append("prediction miss")
+    s.last_frame_text = " pmw="
+    return s
+
+
+@scene
+def kpnp_wide_view() -> Scene:
+    """The view at x = 30,000 of gen_wide, with a box in front of the player: the player's position in the frames
+    (pmw=), the view's origin and the box are where the server put them, not cut to 16 bits."""
+    s = new_wide(kpnp_wide_view)
+    s.sv(0, "spawn", KPNP_FIRST, BOX, 30100, 128, 0)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 30000, 128, 40)
+    s.last_frame_text = " pmw=240000,1024,"
+    return s
+
+
+@scene
+def kpnp_wide_tent() -> Scene:
+    """Two temporary entities near x = 20,000 of gen_wide, beside the player: the server sends the game's messages as
+    GAMEDATA (the items of its write calls) and the client reads each position whole, where protocol 32's short would
+    wrap. The connection stays open."""
+    s = new_wide(kpnp_wide_tent)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 20000, 128, 40)
+    te(s, ENTER + 4, "ROCKET_EXPLOSION", 20100, 128, 40)
+    te(s, ENTER + 8, "ROCKET_EXPLOSION", 20060, 90, 40)
+    s.last_frame_text = " pmw=160000,1024,"
+    return s
+
+
+@scene
+def kpnp_wide_none() -> Scene:
+    """A level whose movement the client does not know (host_kpnp_movement: the server names kp.pmove.test, with no
+    identity): the client stays connected and does not predict; the player walks by the server's frames alone."""
+    s = new_kpnp(kpnp_wide_none, twin=False)
+    s.settings = ("host_kpnp_movement kp.pmove.test",)  # before the level starts
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    s.cl(140, "+forward")
+    s.cl(190, "-forward")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_wide_classic_range() -> Scene:
+    """A classic level's player row with a position beyond 16 bits (host_kpnp_far: the server adds 300,000 eighths to
+    the x it writes): the client cannot hold it on a level of kp.pmove, closes the connection with CANNOT_HOLD and a
+    line naming the position, and takes nothing of the snapshot. The setting is then taken back, and the client, which
+    joins its own server again, plays on a new connection."""
+    s = new_kpnp(kpnp_wide_classic_range, twin=False)
+    s.cl(5, "set host_kpnp_far 300000")
+    s.cl(60, "set host_kpnp_far 0")  # after the first close
+    s.prints.append(
+        "the player: a position of 301024,1024,256 or a velocity of 0,0,0 eighths, beyond the classic move's 16 bits"
+    )
+    s.log += [CLIENT_CLOSED + r".* reason=cannot_hold "]
+    return s
+
+
+@scene
+def kpnp_wide_single() -> Scene:
+    """A single player game (maxclients 1, sv_kpnp 0) that goes from a classic level to a wide one: the host's player
+    joins gen_rooms over protocol 32, a pause and its end, then gamemap to gen_wide, which is declared wide: the server
+    tells the game the player left (ClientDisconnect), sends the client a reconnect, and the client joins the wide level
+    over KPNP through the in-memory loopback (the game hears ClientConnect and ClientBegin again). On the wide level a
+    pause and its end, then a save and a load of it (the stub game asks for the level the load spawns to be declared
+    wide again); the client joins the loaded level over KPNP and is in the game at the end."""
+    s = new_kpnp(kpnp_wide_single, frames=1100, twin=False)
+    s.settings = WIDE_SINGLE
+    s.p32_first = True
+    s.cl(60, "pause")
+    s.cl(80, "pause")
+    s.sv(ENTER + 5, "changemap", MAP_WIDE)
+    s.sv(0, "wide", *WIDE)
+    s.sv(5, "wide", *WIDE)  # for the level the load spawns
+    s.sv(30, "ps", "stat", 1, 100)  # STAT_HEALTH, once the player is in again: a player who is not dead can be saved
+    s.cl(600, "pause")
+    s.cl(630, "pause")
+    s.cl(680, "save wide1")
+    s.cl(760, "load wide1")
+    s.prints.append(ENTERED)
+    s.log += [CLIENT_CLOSED]
+    s.log_never += CLOSED_NORMAL
     return s
