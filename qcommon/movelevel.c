@@ -36,7 +36,7 @@ typedef struct
 	int			bytes;			// its length, -1 when it was not read
 	byte		hash[SHA256_BYTES];
 	char		why[MOVELEVEL_WHY];
-	int			start;			// Sys_Milliseconds when the load began
+	double		start;			// KPLog_Time when the load began
 } mlload_t;
 
 static struct
@@ -106,7 +106,7 @@ static void Movelevel_LoadBegin (mlload_t *load, int area, const char *side, con
 	load->side = side;
 	load->source = source;
 	load->bytes = -1;
-	load->start = Sys_Milliseconds ();
+	load->start = KPLog_Time ();
 }
 
 static void Movelevel_Hash (mlload_t *load, const byte *data, int length)
@@ -130,7 +130,7 @@ static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 			snprintf (hex + i * 2, sizeof(hex) - i * 2, "%02x", load->hash[i]);
 	KPLOG (load->area, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
 		load->side, KPLog_Q (load->source), load->bytes, hex, loaded ? "loaded" : "refused", KPLog_Q (load->why),
-		Sys_Milliseconds () - load->start);
+		(int)((KPLog_Time () - load->start) * 1000.0 + 0.5));
 	if (!loaded)
 		Com_PrintfArea (load->area, "Movement module %s refused on the %s: %s\n", load->source, load->side, load->why);
 }
