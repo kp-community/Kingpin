@@ -47,7 +47,6 @@ typedef struct
 static host_packet_t	queue[HOST_QUEUE];
 static int				queued;
 
-#define HOST_HELD			32
 #define HOST_MAX_DELAY		60000
 
 typedef enum { IMPAIR_DROP, IMPAIR_DUP, IMPAIR_SWAP, IMPAIR_DELAY } impair_kind_t;
@@ -82,8 +81,8 @@ static qboolean			frame_held;
 static impairment_t		*impairments;
 static int				num_impairments;
 static int				sent[2][SVCLIENT_MAX + 1];	// the datagrams sent so far, by direction (1: to a client) and client
-static held_packet_t	held[HOST_HELD];
-static int				num_held, held_order;
+static held_packet_t	*held;		// grown as more datagrams are held at once
+static int				num_held, held_size, held_order;
 
 static void SkipSpace (const char **s)
 {
@@ -247,13 +246,16 @@ static void Deliver (qboolean s2c, int client, netadr_t from, const void *data, 
 
 static void Hold (int due, qboolean s2c, int client, int partner, netadr_t from, const void *data, int length)
 {
-	held_packet_t	*h = &held[num_held];
+	held_packet_t	*h;
 
-	if (num_held == HOST_HELD || length > MAX_MSGLEN)
+	if (length > MAX_MSGLEN)
 	{
-		Com_Printf ("kphost: datagram of %d bytes dropped (%d held)\n", length, num_held);
+		Com_Printf ("kphost: datagram of %d bytes dropped\n", length);
 		return;
 	}
+	if (num_held == held_size)
+		held = Host_Realloc (held, (size_t)++held_size, sizeof(*held));
+	h = &held[num_held];
 	h->due = due;
 	h->s2c = s2c;
 	h->client = client;

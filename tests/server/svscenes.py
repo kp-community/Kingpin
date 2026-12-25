@@ -441,7 +441,7 @@ def long_scenario() -> Scenario:
     s.sv(40, "inventory", *(w for item in range(1, 51) for w in (item, 100)))
     s.expect(1, "spawned", 1500)
     s.expect_con("opline300")
-    s.expect_no_con("kphost: datagram")  # none dropped: the host holds 32 delayed datagrams at most (net_queue.c)
+    s.expect_no_con("kphost: datagram")  # none of the delayed datagrams dropped (net_queue.c)
     s.expect_con("hostname", "long_scenario")
     s.expect(1, "free", 16000)
     return s
