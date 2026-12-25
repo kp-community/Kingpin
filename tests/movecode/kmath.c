@@ -1,4 +1,18 @@
 /*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
  * kmath.c: the test movement module's own maths, with no host library: sin, cos, atan2 and the memory functions the
  * compiler calls.
  *
@@ -17,7 +31,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
-#include "kmath.h"
+#include <math.h>
 
 static const double
 	S1 = -1.66666666666666324348e-01, S2 = 8.33333333332248946124e-03, S3 = -1.98412698298579493134e-04,
@@ -56,7 +70,7 @@ static double reduce (double x, int *q)
 	return r;
 }
 
-double kp_sin (double x)
+static double kp_sin (double x)
 {
 	int		q;
 	double	r;
@@ -75,7 +89,7 @@ double kp_sin (double x)
 	}
 }
 
-double kp_cos (double x)
+static double kp_cos (double x)
 {
 	int		q;
 	double	r;
@@ -101,7 +115,7 @@ static const double aT[] = {
 	9.09088713343650656196e-02, -7.69187620504482999495e-02, 6.66107313738753120669e-02, -5.83357013379057348645e-02,
 	4.97687799461593236017e-02, -3.65315727442169155270e-02, 1.62858201153657823623e-02 };
 
-double kp_atan (double x)
+static double kp_atan (double x)
 {
 	double	ax, z, w, s1, s2;
 	int		id, neg = x < 0;
@@ -137,7 +151,7 @@ double kp_atan (double x)
 	return neg ? -z : z;
 }
 
-double kp_atan2 (double y, double x)
+static double kp_atan2 (double y, double x)
 {
 	double	z;
 	int		xinf, yinf;

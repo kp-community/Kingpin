@@ -64,6 +64,9 @@ kp_unit_test(movelevel ../../qcommon/movelevel.c ${_movecode} ../../qcommon/pmov
 foreach(_t movecode movecode_tape movelevel)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()
+# the test module's header is made from its sources: stale when they changed, rebuilt and compared where its clang is
+add_test(NAME unit.movecode_module COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/movecode/build.py" --check)
+set_tests_properties(unit.movecode_module PROPERTIES LABELS unit SKIP_RETURN_CODE 77)
 
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)

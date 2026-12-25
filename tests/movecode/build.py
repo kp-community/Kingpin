@@ -15,13 +15,14 @@
 
   build.py [--check]
 
-The module is the engine's own qcommon/pmove.c, the few functions of game/q_shared.c it calls, kmath.c and move.c,
-compiled by clang for wasm32 (WebAssembly 1.0 and mutable globals) and linked by wasm-ld with one 64 KiB page of
-memory and a 16 KiB stack. move_wasm.h holds the module's bytes, so every test gets the same module whatever compiler
-builds the tests.
+The module is the engine's own qcommon/pmove.c and game/q_shared.c (the linker keeps only what pmove.c calls), kmath.c
+and move.c, compiled by clang for wasm32 (WebAssembly 1.0 and mutable globals) and linked by wasm-ld with one 64 KiB
+page of memory and a 16 KiB stack. move_wasm.h holds the module's bytes, so every test gets the same module whatever
+compiler builds the tests, and a SHA-256 of its sources and switches.
 
---check rebuilds the module and compares it with the one in move_wasm.h. It exits 77 (skipped) where the clang and
-wasm-ld that made move_wasm.h (their versions are in its first comment) are not installed, 1 on a difference."""
+--check first compares that SHA-256 with the sources as they are now, and fails (1) when they changed or move_wasm.h is
+missing. Then it rebuilds the module and compares it with the one in move_wasm.h: it exits 77 (skipped) where the clang
+and wasm-ld that made move_wasm.h (their versions are in its first comment) are not installed, 1 on a difference."""
 
 import hashlib
 import os
@@ -65,19 +66,10 @@ LINK = [
     "--initial-memory=65536",
     "--max-memory=65536",
 ]
-ENGINE_SOURCES = ["qcommon/pmove.c"]
-MODULE_SOURCES = ["qshared_min.c", "kmath.c", "move.c"]
-# the functions of game/q_shared.c that pmove.c calls, copied unchanged
-SHARED_FUNCTIONS = [
-    "vectoangles",
-    "AngleVectors",
-    "VectorNormalize",
-    "VectorNormalize2",
-    "VectorMA",
-    "CrossProduct",
-    "VectorLength",
-    "VectorScale",
-]
+ENGINE_SOURCES = ["qcommon/pmove.c", "game/q_shared.c"]
+MODULE_SOURCES = ["kmath.c", "move.c"]
+# besides the sources, what the module's bytes depend on: the interface and the stand-in system headers
+INPUTS = ["qcommon/kpmovecode.h", *sorted(f"tests/movecode/sysinc/{f.name}" for f in (HERE / "sysinc").iterdir())]
 TOOLS = (("CLANG", "clang"), ("WASM_LD", "wasm-ld"))
 LLVM_DIRS = (r"C:\Program Files\LLVM\bin", r"C:\Program Files (x86)\LLVM\bin")
 
@@ -106,27 +98,20 @@ def version_of(tool: str) -> str:
     return found.group(1)
 
 
-def shared_functions(source: str) -> str:
-    """The text of SHARED_FUNCTIONS in game/q_shared.c: each from its definition line to the closing brace."""
-    lines = source.splitlines()
-    out = ["// the functions of game/q_shared.c that qcommon/pmove.c calls, copied unchanged (made by build.py)"]
-    out.append('#include "game/q_shared.h"')
-    out.append("vec3_t vec3_origin = {0,0,0};")
-    for name in SHARED_FUNCTIONS:
-        pattern = re.compile(rf"^[A-Za-z_][\w ]*\b{name}\s*\(")
-        start = next(i for i, line in enumerate(lines) if pattern.match(line))
-        end = next(i for i in range(start, len(lines)) if lines[i].startswith("}"))
-        out.extend(["", *lines[start : end + 1]])
-    return "\n".join(out) + "\n"
+def sources_digest() -> str:
+    """SHA-256 over the module's sources, the other files its bytes depend on, and the compiler and linker switches"""
+    h = hashlib.sha256()
+    names = [*ENGINE_SOURCES, *(f"tests/movecode/{n}" for n in MODULE_SOURCES), *INPUTS]
+    for name in names:
+        h.update(name.encode() + b"\0" + (ROOT / name).read_bytes() + b"\0")
+    h.update("\0".join([*COMPILE, *LINK]).encode())
+    return h.hexdigest()
 
 
 def build(clang: str, wasm_ld: str, work: Path) -> bytes:
     """Compiles and links the module in the folder work; returns its bytes."""
-    shared = work / "qshared_min.c"
-    shared.write_text(shared_functions((ROOT / "game/q_shared.c").read_text(encoding="utf-8")), encoding="utf-8")
     objects = []
-    sources = [ROOT / name for name in ENGINE_SOURCES]
-    sources += [shared if name == "qshared_min.c" else HERE / name for name in MODULE_SOURCES]
+    sources = [ROOT / name for name in ENGINE_SOURCES] + [HERE / name for name in MODULE_SOURCES]
     for source in sources:
         obj = work / (source.stem + ".o")
         command = [
@@ -149,26 +134,34 @@ def build(clang: str, wasm_ld: str, work: Path) -> bytes:
 
 
 def header_text(data: bytes, clang_version: str, ld_version: str) -> str:
-    """move_wasm.h: the module's bytes as a C array, its length and its SHA-256."""
+    """move_wasm.h: the module's bytes as a C array, its length and its SHA-256, and the SHA-256 of its sources."""
     digest = hashlib.sha256(data).hexdigest()
-    names = [*ENGINE_SOURCES, "game/q_shared.c (functions)", *(f"tests/movecode/{n}" for n in MODULE_SOURCES[1:])]
+    names = [*ENGINE_SOURCES, *(f"tests/movecode/{n}" for n in MODULE_SOURCES)]
     sources = "\n// ".join(textwrap.wrap(", ".join(names), 100))
     rows = ["	" + ",".join(f"0x{b:02x}" for b in data[i : i + 16]) + "," for i in range(0, len(data), 16)]
     return (
         f"// The test movement module, as bytes. Made by tests/movecode/build.py from\n// {sources},\n"
         f"// with clang {clang_version} and wasm-ld {ld_version}; do not edit.\n"
+        f"// sources: {sources_digest()}\n"
         f'#define MOVE_WASM_SHA256 "{digest}"\n'
         f"#define MOVE_WASM_LENGTH {len(data)}\n"
         "static const unsigned char move_wasm[MOVE_WASM_LENGTH] = {\n" + "\n".join(rows) + "\n};\n"
     )
 
 
-def recorded_versions() -> tuple[str, str] | None:
-    """The clang and wasm-ld versions named in move_wasm.h, or None when there is no header."""
-    if not HEADER.exists():
-        return None
-    found = re.search(r"clang (\S+) and wasm-ld ([^;]+);", HEADER.read_text(encoding="utf-8"))
-    return (found.group(1), found.group(2)) if found else None
+def recorded(text: str, pattern: str) -> tuple[str, ...] | None:
+    """The groups of pattern in move_wasm.h's text, or None."""
+    found = re.search(pattern, text)
+    return found.groups() if found else None
+
+
+def compare(text: str, old: str) -> int:
+    """--check's last step: 0 when the rebuilt header is the committed one, 1 when it differs"""
+    if text != old:
+        sys.stderr.write("build.py: move_wasm.h differs from a rebuild\n")
+        return 1
+    sys.stdout.write("move_wasm.h matches a rebuild\n")
+    return 0
 
 
 def main() -> int:
@@ -176,24 +169,24 @@ def main() -> int:
     if sys.argv[1:] and not check:
         sys.stderr.write(__doc__ or "")
         return 2
+    old = HEADER.read_text(encoding="utf-8") if HEADER.exists() else ""
+    if check and recorded(old, r"// sources: ([0-9a-f]{64})") != (sources_digest(),):
+        sys.stderr.write("build.py: move_wasm.h is missing, or its sources changed since it was made: run build.py\n")
+        return 1
     tools = [find_tool(*pair) for pair in TOOLS]
     if not all(tools):
         sys.stderr.write("build.py: clang or wasm-ld not found (set CLANG and WASM_LD)\n")
         return SKIP if check else 1
     clang, wasm_ld = str(tools[0]), str(tools[1])
     versions = (version_of(clang), version_of(wasm_ld))
-    recorded = recorded_versions()
-    if check and recorded != versions:
-        sys.stderr.write(f"build.py: move_wasm.h was made with clang/wasm-ld {recorded}, this is {versions}: skipped\n")
+    made_with = recorded(old, r"clang (\S+) and wasm-ld ([^;]+);")
+    if check and made_with != versions:
+        sys.stderr.write(f"build.py: move_wasm.h was made with clang/wasm-ld {made_with}, not {versions}: skipped\n")
         return SKIP
     with tempfile.TemporaryDirectory() as work:
         text = header_text(build(clang, wasm_ld, Path(work)), *versions)
     if check:
-        if text != HEADER.read_text(encoding="utf-8"):
-            sys.stderr.write("build.py: move_wasm.h differs from a rebuild\n")
-            return 1
-        sys.stdout.write("move_wasm.h matches a rebuild\n")
-        return 0
+        return compare(text, old)
     HEADER.write_text(text, encoding="utf-8", newline="\n")
     sys.stdout.write(f"wrote {HEADER} ({len(text)} bytes of text)\n")
     return 0
