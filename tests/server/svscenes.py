@@ -2695,7 +2695,7 @@ def kpnp_movecode() -> Scenario:
     s.expect_log_count(1, "move.module", "side=server", f"sha256={sha}", "result=loaded")
     movement = f"movement name=kp.movecode id={sha}"
     s.expect_kpnp_order(1, "connected", f"ext name={modfile.extension()}", "level serial=1", movement)
-    s.expect_kpnp(1, " open=0")
+    s.expect_kpnp(1, f"level serial=1 map={MAP} open=0")
     s.expect_kpnp_count(1, "ext name=", 1)
     s.expect_kpnp_count(1, "file marked ", 1)
     s.expect_kpnp(1, f"file marked path={store} size={len(module)} hash={sha} needed=0 in_band=1 ")
