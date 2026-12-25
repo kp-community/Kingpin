@@ -181,6 +181,17 @@ INSTANCES
 ==============================================================================
 */
 
+// a call into the module; when it traps on a host call the bridge refused, the reason is the bridge's
+static qboolean MC_Call (movecode_t *m, int function, int32_t *result, char *why, int whysize)
+{
+	m->hostwhy[0] = 0;
+	if (Mcrt_Call (m->rt, function, result, why, whysize))
+		return true;
+	if (m->hostwhy[0])
+		snprintf (why, whysize, "%s", m->hostwhy);
+	return false;
+}
+
 // the exports, the memory's first image and the place of the module's records
 static qboolean MC_Start (movecode_t *m, char *why, int whysize)
 {
@@ -200,7 +211,7 @@ static qboolean MC_Start (movecode_t *m, char *why, int whysize)
 	memcpy (m->image, memory, m->memsize);
 	m->hasstack = Mcrt_GetGlobal (m->rt, KPM_EXPORT_STACK_POINTER, &m->stack);
 
-	if (!Mcrt_Call (m->rt, io, &offset, why, whysize))
+	if (!MC_Call (m, io, &offset, why, whysize))
 		return false;
 	if (offset < 0 || (uint64_t)offset + sizeof(kpm_io_t) > m->memsize)
 	{
@@ -365,11 +376,22 @@ static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmst
 	VectorCopy (out->vehicle_vec, step->vehicle_vec);
 }
 
+// the module's memory, which must still have the size it had when the module was opened
+static byte *MC_Memory (movecode_t *m, char *why, int whysize)
+{
+	uint32_t	size;
+	byte		*memory = Mcrt_Memory (m->rt, &size);
+
+	if (memory && size == m->memsize)
+		return memory;
+	snprintf (why, whysize, "the module's memory is not the size it had");
+	return NULL;
+}
+
 // the memory and the stack pointer as the module was instantiated; a step left by longjmp first gets a new instance
 static byte *MC_Restore (movecode_t *m, char *why, int whysize)
 {
-	byte		*memory;
-	uint32_t	size;
+	byte	*memory;
 
 	if (m->running)
 	{
@@ -378,12 +400,9 @@ static byte *MC_Restore (movecode_t *m, char *why, int whysize)
 			return NULL;
 		m->running = false;
 	}
-	memory = Mcrt_Memory (m->rt, &size);
-	if (!memory || size != m->memsize)
-	{
-		snprintf (why, whysize, "the module's memory is not the size it had");
+	memory = MC_Memory (m, why, whysize);
+	if (!memory)
 		return NULL;
-	}
 	memcpy (memory, m->image, m->memsize);
 	if (m->hasstack)
 		Mcrt_SetGlobal (m->rt, KPM_EXPORT_STACK_POINTER, m->stack);
@@ -409,18 +428,16 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, in
 
 	m->pm = pm;
 	m->numtokens = 0;
-	m->hostwhy[0] = 0;
 	m->running = true;
-	called = Mcrt_Call (m->rt, m->move, NULL, why, whysize);
+	called = MC_Call (m, m->move, NULL, why, whysize);
 	m->running = false;
 	m->pm = NULL;
 	if (!called)
-	{
-		if (m->hostwhy[0])
-			snprintf (why, whysize, "%s", m->hostwhy);
 		return false;
-	}
 
+	memory = MC_Memory (m, why, whysize);
+	if (!memory)
+		return false;
 	memcpy (&out, memory + m->io + offsetof (kpm_io_t, out), sizeof(out));
 	if (!MC_CheckOut (m, &out, why, whysize))
 		return false;

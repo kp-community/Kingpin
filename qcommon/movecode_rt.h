@@ -49,11 +49,12 @@ mcrt_t		*Mcrt_Load (const byte *data, int length, const mcrt_host_t *host, void 
 void		Mcrt_Unload (mcrt_t *rt);
 
 // replaces the instance with a new one of the same loaded module: memory, globals and the interpreter as at Mcrt_Load.
-// false: why says why, and rt can only be unloaded
+// false: why says why, rt has no instance (every call below fails) and can only be unloaded
 qboolean	Mcrt_Reset (mcrt_t *rt, char *why, int whysize);
 
 // an exported function with no parameters and nresults i32 results (0 or 1; kpmovecode.h's exports are all of this
-// kind): its handle (0 or more), or -1 when the module exports no function of that name and type
+// kind): its handle (0 or more), or -1 when the module exports no function of that name and type. A handle stays good
+// across Mcrt_Reset
 int			Mcrt_Function (mcrt_t *rt, const char *name, int nresults);
 
 // the module's memory: its base, and its size in *size. Both stay the same until Mcrt_Reset or Mcrt_Unload

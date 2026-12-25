@@ -194,7 +194,7 @@ static void Mcrt_FreeInstance (mcrt_t *rt)
 }
 
 // a new instance of the loaded module (no heap for the module, MCRT_STACK_BYTES of interpreter stack), its functions
-// looked up again
+// looked up again; on a failure, no instance
 static qboolean Mcrt_Instantiate (mcrt_t *rt, char *why, int whysize)
 {
 	char	error[MCRT_ERROR_BYTES] = "";
@@ -211,6 +211,7 @@ static qboolean Mcrt_Instantiate (mcrt_t *rt, char *why, int whysize)
 	if (!rt->env)
 	{
 		snprintf (why, whysize, "no interpreter stack for the module");
+		Mcrt_FreeInstance (rt);
 		return false;
 	}
 	for (i = 0 ; i < rt->numfunctions ; i++)
@@ -219,6 +220,7 @@ static qboolean Mcrt_Instantiate (mcrt_t *rt, char *why, int whysize)
 		if (!rt->functions[i].function)
 		{
 			snprintf (why, whysize, "the new instance has no function %s", rt->functions[i].name);
+			Mcrt_FreeInstance (rt);
 			return false;
 		}
 	}
@@ -298,7 +300,8 @@ int Mcrt_Function (mcrt_t *rt, const char *name, int nresults)
 {
 	mcrtfunction_t	*f;
 
-	if (rt->numfunctions == MCRT_MAX_FUNCTIONS || strlen (name) >= MCRT_NAME_BYTES || nresults < 0 || nresults > 1)
+	if (!rt->instance || rt->numfunctions == MCRT_MAX_FUNCTIONS || strlen (name) >= MCRT_NAME_BYTES || nresults < 0
+		|| nresults > 1)
 		return -1;
 	f = &rt->functions[rt->numfunctions];
 	f->function = Mcrt_Lookup (rt->instance, name, nresults);
@@ -316,10 +319,13 @@ Mcrt_Memory
 */
 byte *Mcrt_Memory (mcrt_t *rt, uint32_t *size)
 {
-	wasm_memory_inst_t	memory = wasm_runtime_get_default_memory (rt->instance);
+	wasm_memory_inst_t	memory;
 	uint64_t			bytes;
 
 	*size = 0;
+	if (!rt->instance)
+		return NULL;
+	memory = wasm_runtime_get_default_memory (rt->instance);
 	if (!memory)
 		return NULL;
 	bytes = wasm_memory_get_cur_page_count (memory) * wasm_memory_get_bytes_per_page (memory);
@@ -334,7 +340,7 @@ static void *Mcrt_Global (mcrt_t *rt, const char *name)
 {
 	wasm_global_inst_t	global;
 
-	if (!wasm_runtime_get_export_global_inst (rt->instance, name, &global) || global.kind != WASM_I32 || !global.is_mutable)
+	if (!rt->instance || !wasm_runtime_get_export_global_inst (rt->instance, name, &global) || global.kind != WASM_I32 || !global.is_mutable)
 		return NULL;
 	return global.global_data;
 }
@@ -380,7 +386,7 @@ qboolean Mcrt_Call (mcrt_t *rt, int function, int32_t *result, char *why, int wh
 	uint32_t			cells[1] = { 0 };			// the arguments in, the result out
 	const char			*exception;
 
-	if (function < 0 || function >= rt->numfunctions)
+	if (!rt->instance || function < 0 || function >= rt->numfunctions)
 	{
 		snprintf (why, whysize, "no function %d", function);
 		return false;
