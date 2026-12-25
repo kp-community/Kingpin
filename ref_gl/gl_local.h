@@ -845,6 +845,9 @@ typedef struct
 	int		world_surfs, world_verts;			// gl_rworld.c: the world vertex buffer
 	int		lighting_cpu;						// 1: the CPU lightmap path (lighting_reason says why)
 	char	lighting_reason[96];
+	int		lightgrid;							// gl_model.c: the map's light grid used (1), ignored (-1), or none (0)
+	int		lightgrid_points;
+	char	lightgrid_reason[96];
 	int		lightmap_pages, overlay_pages;		// gl_rworld.c: shader path pages of the map, of its overlay
 	char	overlay_file[64];					// gl_rovl.c: the map overlay, "" without one
 	int		overlay_pieces, overlay_surfs, overlay_hidden, overlay_used;

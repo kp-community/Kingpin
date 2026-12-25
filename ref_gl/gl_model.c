@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_bsp.h"
+#include "gl_bspx.h"
 #include "gl_prof.h"
 #include "gl_rmodel.h"
 #include "gl_core.h"
@@ -1403,8 +1404,8 @@ static long long Mod_MapBytes (const rbsp_t *map, int depth, int *skyverts)
 =================
 Mod_LogBspx
 
-The BSPX directory some compilers write after the lumps: its lumps are not read, and a damaged directory refuses
-nothing. The developer log says what is there.
+The BSPX directory some compilers write after the lumps, listed: the developer log says what is there. The lumps the
+renderer reads are read by their own functions; a damaged directory refuses nothing.
 =================
 */
 #define	MOD_BSPX_LOGGED	16		// the entries the log names
@@ -1433,6 +1434,92 @@ static void Mod_LogBspx (const rbsp_t *map)
 		used += strlen (names + used);
 	}
 	RLOG (LA_MAP, LL_DEBUG, "map.bspx", "map=%s lumps=%d names=%s", KPLOG_RQ (map->name), count, KPLOG_RQ (names));
+}
+
+/*
+==============================================================================
+
+The light grid (LIGHTGRID_OCTREE, gl_bspx.c): found and checked before the map's memory is reserved, laid out in it
+after the lighting
+
+==============================================================================
+*/
+
+typedef struct
+{
+	const byte		*lump;				// the lump's bytes in the file, and their length
+	int				length;
+	lgridfacts_t	facts;				// what LGrid_Check counted
+	qboolean		present;			// the map has the lump
+	qboolean		usable;				// it passed LGrid_Check
+	char			reason[RBSP_ERRORLEN];	// why it is not used
+} modlightgrid_t;
+
+/*
+=================
+Mod_LightGridBytes
+
+The map's light grid found and checked: the memory it will take, 0 when the map has no lump that can be used
+=================
+*/
+static long long Mod_LightGridBytes (rbsp_t *map, modlightgrid_t *grid)
+{
+	int		found;
+
+	memset (grid, 0, sizeof(*grid));
+	found = RBSP_BspxLump (map, LGRID_NAME, &grid->lump, &grid->length);
+	grid->present = found != 0;
+	if (found < 0)
+		snprintf (grid->reason, sizeof(grid->reason), "%s", map->error);
+	else if (found)
+		grid->usable = LGrid_Check (grid->lump, grid->length, &grid->facts, grid->reason, (int)sizeof(grid->reason));
+	if (!grid->usable)
+		return 0;
+	return HUNK_BYTES (sizeof(lightgrid_t)) + HUNK_BYTES (LGrid_Bytes (&grid->facts, grid->length));
+}
+
+// what became of the map's light grid, in the developer log and the map's wide event
+static void Mod_LightGridLog (const modlightgrid_t *grid)
+{
+	r_logmap_t	*m = &r_logstats.map;		// gl_logstats.c
+
+	if (loadmodel->lightgrid)
+	{
+		R_Printf (PRINT_DEVELOPER, "map light grid: %d points\n", grid->facts.numpoints);
+		m->lightgrid = 1;
+		m->lightgrid_points = grid->facts.numpoints;
+		return;
+	}
+	R_Printf (PRINT_DEVELOPER, "map light grid: ignored: %s\n", grid->reason);
+	m->lightgrid = -1;
+	snprintf (m->lightgrid_reason, sizeof(m->lightgrid_reason), "%s", grid->reason);
+}
+
+/*
+=================
+Mod_BuildLightGrid
+
+The map's light grid laid out in the map's memory (Mod_LightGridBytes reserved it); none when the map has no usable
+lump or the octree is not a tree
+=================
+*/
+static void Mod_BuildLightGrid (modlightgrid_t *grid)
+{
+	lightgrid_t	*lightgrid;
+
+	loadmodel->lightgrid = NULL;
+	if (!grid->present)
+		return;
+	if (grid->usable)
+	{
+		lightgrid = Mod_Alloc (sizeof(*lightgrid));
+		if (LGrid_Build (grid->lump, grid->length, &grid->facts, Mod_Alloc ((int)LGrid_Bytes (&grid->facts, grid->length)),
+			lightgrid))
+			loadmodel->lightgrid = lightgrid;
+		else
+			snprintf (grid->reason, sizeof(grid->reason), "the octree is not a tree");
+	}
+	Mod_LightGridLog (grid);
 }
 
 /*
@@ -1485,9 +1572,10 @@ built after the ones it refers to
 */
 static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 {
-	rbsp_t		map;
-	long long	bytes;
-	int			depth, skyverts;
+	rbsp_t			map;
+	modlightgrid_t	grid;
+	long long		bytes;
+	int				depth, skyverts;
 
 	loadmodel->type = mod_brush;
 	if (loadmodel != Mod_Slot (0))
@@ -1500,7 +1588,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	OVL_Begin (mod, (const byte *)buffer, modfilelen, &map.info);
 
 	depth = Mod_TreeDepth (&map);
-	bytes = Mod_MapBytes (&map, depth, &skyverts);
+	bytes = Mod_MapBytes (&map, depth, &skyverts) + Mod_LightGridBytes (&map, &grid);
 	loadmodel->extradata = bytes <= INT_MAX ? Hunk_TryBegin ((int)bytes) : NULL;
 	if (!loadmodel->extradata || !Mod_InlineRoom (RBSP_Count (&map, LUMP_MODELS)))
 		Mod_NoMemory ();
@@ -1509,6 +1597,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_BuildEdges (&map);
 	Mod_BuildSurfedges (&map);
 	Mod_BuildLighting (&map);
+	Mod_BuildLightGrid (&grid);
 	Mod_BuildPlanes (&map);
 	Mod_BuildTexinfo (&map);
 	Mod_TexinfoImages (&map);

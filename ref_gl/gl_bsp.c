@@ -389,5 +389,22 @@ int RBSP_Bspx (const rbsp_t *map, bspxlump_t *out, int max)
 
 int RBSP_BspxLump (rbsp_t *map, const char *name, const byte **data, int *length)
 {
-	return 0;
+	bspxlump_t	lump;
+	int			found = BSP_FindBspx (map->data, map->length, &map->info, name, &lump);
+
+	if (!found)
+		return 0;
+	if (found == BSP_ERR_BSPX)
+	{
+		RBSP_Refuse (map, "the BSPX directory of %s is damaged", map->name);
+		return -1;
+	}
+	if (!lump.inside)
+	{
+		RBSP_Refuse (map, "the BSPX lump %s of %s does not lie in the file", name, map->name);
+		return -1;
+	}
+	*data = map->data + lump.fileofs;
+	*length = lump.filelen;
+	return 1;
 }
