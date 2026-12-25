@@ -149,6 +149,17 @@ double KPLog_Time (void)
 	return 0;
 }
 
+// a value quoted, as the log quotes one (no escapes: the tests' values have no quotes)
+const char *KPLog_Q (const char *s)
+{
+	static char	buf[4][512];
+	static int	next;
+
+	next = (next + 1) & 3;
+	snprintf (buf[next], sizeof(buf[next]), "\"%s\"", s);
+	return buf[next];
+}
+
 // ---- the downstream modules: the calling module, and the removal an extension point hands over ----
 
 int KP_ModuleCalling (void)

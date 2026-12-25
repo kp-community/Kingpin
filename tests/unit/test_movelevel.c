@@ -109,18 +109,6 @@ static testmodule_t Module_NoMove (void)
 	return Module_Make (module_exports_nomove, sizeof(module_exports_nomove), module_code_trap, sizeof(module_code_trap));
 }
 
-// ---- the engine services the unit calls that fakes.c does not give ----
-
-const char *KPLog_Q (const char *s)
-{
-	static char	buf[4][512];
-	static int	next;
-
-	next = (next + 1) & 3;
-	snprintf (buf[next], sizeof(buf[next]), "\"%s\"", s);
-	return buf[next];
-}
-
 // ---- the world and the player ----
 
 static csurface_t	no_surface;
@@ -280,6 +268,7 @@ static void test_server_module (void)
 	file = Movelevel_ServerFile (&length, &hash);
 	TEST_CHECK (file && length == m.length && !memcmp (file, m.data, m.length) && !memcmp (hash, m.hash, SHA256_BYTES));
 	TEST_CHECK (strstr (fake_log, "result=loaded") != NULL);
+	TEST_CHECK (strstr (fake_log, "Movement module move/m.wasm loaded (") != NULL);
 
 	pm = Player ();
 	Movelevel_Server (&pm);
@@ -412,7 +401,7 @@ static void test_select_refused (void)
 		{ MOVELEVEL_MODULE, SHA256_BYTES, true, 0, "not in the game folder" },
 		{ MOVELEVEL_MODULE, SHA256_BYTES, true, 1, "SHA-256 is not" },
 		{ MOVELEVEL_MODULE, SHA256_BYTES, true, 2, "not in the game folder" },
-		{ MOVELEVEL_MODULE, SHA256_BYTES, true, 3, "refused on the client" },
+		{ MOVELEVEL_MODULE, SHA256_BYTES, true, 3, "was refused: no export kp_move" },
 	};
 	testmodule_t	m = Module_NoMove (), other = Module_Copy ();
 	char			path[MAX_QPATH];
@@ -428,6 +417,7 @@ static void test_select_refused (void)
 			FakeFS_Add (path, m.data, m.length, cases[i].file == 3);
 		TEST_CHECK (!Movelevel_ClientSelect (cases[i].movement, m.hash, cases[i].idlen, cases[i].offered));
 		TEST_CHECK (Movelevel_Client () == NULL);
+		TEST_CHECK (strstr (fake_log, "No movement prediction for this level: ") != NULL);
 		TEST_CHECK (strstr (fake_log, cases[i].why) != NULL);
 		TEST_CHECK (fake_zone_blocks == 0);
 		TEST_MSG ("case %d: %s", (int)i, fake_log);

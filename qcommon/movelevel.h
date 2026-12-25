@@ -49,7 +49,8 @@ const char	*Movelevel_ServerMovement (const byte **id, int *idlen);
 const byte	*Movelevel_ServerFile (int *length, const byte **hash);
 
 // the client: its connection is to the local server (local) or to another; on a local one it predicts with the server's
-// module whenever one is loaded
+// module whenever one is loaded. Called once when a connection is accepted, before any Movelevel_ClientSelect of it: it
+// lets the last connection's selection go
 void		Movelevel_ClientLocal (qboolean local);
 
 // the client: the movement a level names (movement, and a module's id of idlen bytes), offered: the client asked for that

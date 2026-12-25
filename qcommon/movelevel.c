@@ -119,10 +119,17 @@ static void Movelevel_Hash (mlload_t *load, const byte *data, int length)
 	load->bytes = length;
 }
 
-// the load's event, and a line when it refused the module
+// why the client does not predict: false
+static qboolean Movelevel_NoPrediction (const char *why)
+{
+	Com_PrintfArea (LA_CLIENT, "No movement prediction for this level: %s\n", why);
+	return false;
+}
+
+// the load's event, and its line: the server says what it loaded or refused, the client why it does not predict
 static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 {
-	char	hex[SHA256_HEX] = "none";
+	char	hex[SHA256_HEX] = "none", line[MAX_QPATH + MOVELEVEL_WHY + 32];
 	int		i;
 
 	if (load->bytes >= 0)
@@ -131,8 +138,18 @@ static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 	KPLOG (load->area, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
 		load->side, KPLog_Q (load->source), load->bytes, hex, loaded ? "loaded" : "refused", KPLog_Q (load->why),
 		(int)((KPLog_Time () - load->start) * 1000.0 + 0.5));
-	if (!loaded)
-		Com_PrintfArea (load->area, "Movement module %s refused on the %s: %s\n", load->source, load->side, load->why);
+	if (load->area == LA_CLIENT)
+	{
+		if (!loaded)
+		{
+			snprintf (line, sizeof(line), "the module %s was refused: %s", load->source, load->why);
+			Movelevel_NoPrediction (line);
+		}
+	}
+	else if (loaded)
+		Com_PrintfArea (load->area, "Movement module %s loaded (%d bytes, SHA-256 %s)\n", load->source, load->bytes, hex);
+	else
+		Com_PrintfArea (load->area, "Movement module %s refused on the server: %s\n", load->source, load->why);
 }
 
 /*
@@ -279,13 +296,6 @@ static movecode_t *Movelevel_ClientLoad (mlload_t *load, const byte *id)
 		code = Movecode_Open (file, length, load->why, sizeof(load->why));
 	FS_FreeFile (file);
 	return code;
-}
-
-// why the client does not predict, when no module was read: false
-static qboolean Movelevel_NoPrediction (const char *why)
-{
-	Com_PrintfArea (LA_CLIENT, "No movement prediction for this level: %s\n", why);
-	return false;
 }
 
 qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen, qboolean offered)
