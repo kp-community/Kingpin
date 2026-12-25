@@ -534,9 +534,19 @@ def scene_set(sc: clscenes.Scene) -> str:
     return f"msec={MSEC} profile={profile}"
 
 
-def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = False) -> tuple[int, float]:
+def play_scene(
+    kphost: str,
+    game: str,
+    scene: Path,
+    play: Path,
+    *,
+    twin: bool = False,
+    extra: list[str] | None = None,
+    home_files: dict[str, str | bytes] | None = None,
+) -> tuple[int, float]:
     """one play of the scene in a new home folder with its settings (scene_settings): the digest and the client-state
-    log; the exit code and the seconds it took"""
+    log; the exit code and the seconds it took. extra: more command line arguments; home_files: more files for the home
+    folder's main folder, besides the scene's"""
     play.mkdir(parents=True, exist_ok=True)
     sc = clscenes.SCENES[scene.stem]()
     args = ["--scene", str(scene.resolve()), "--clrec", str((play / "clrec.txt").resolve())]
@@ -546,13 +556,14 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = 
         args += ["+set", *setting.split()]
     if not sc.kpnp:
         args += ["+set", "cl_kpnp", "0"]  # the original protocol, which a client without the setting no longer asks for
-    home_files = dict(sc.home_files)
+    files: dict[str, str | bytes] = {**sc.home_files, **(home_files or {})}
     if sc.kpnp:
         kpnp = (*settings[len(SCENE_PROFILE) :], f"perf_window {KPNP_PERF_WINDOW}")
-        home_files[KPNP_CFG] = "".join(f"set {setting}\n" for setting in kpnp)
+        files[KPNP_CFG] = "".join(f"set {setting}\n" for setting in kpnp)
         args += ["+exec", KPNP_CFG]
+    args += extra or []
     start = time.monotonic()
-    code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=home_files)
+    code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=files)
     seconds = time.monotonic() - start
     written = play / "home" / ".kingpin" / "main" / "digest.txt"
     if written.is_file():

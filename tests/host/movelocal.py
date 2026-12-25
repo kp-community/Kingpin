@@ -14,23 +14,26 @@
 """movelocal.py: a movement module on a listen server, with no KPNP in it (tests/README.md, "The movement module
 tests").
 
-  movelocal.py --kphost EXE [--game DIR] --out DIR
+  movelocal.py --kphost EXE --game DIR --out DIR
 
-The client scene player_walk (the player walks on the floor, the local client predicts each step) is played three times
-in the headless test host, on the generated content:
+The client scene player_walk (the player walks on the floor, the local client predicts each step) is played four times
+in the headless test host, on the generated content. The move.module events are read from each play's structured log
+(home/.kingpin/last-run.log, the lines with ev=move.module):
 
-  control   sv_movement empty: the client-state log's hashes are those of the scene's hash file (no module changes
-            nothing);
-  module    sv_movement names the test movement module (tests/movecode), written into the home folder: the server logs
-            the module loaded (the move.module event with its SHA-256), the local client predicts with the server's
+  control   sv_movement empty: the client-state log's hashes are those of the scene's hash file, and no module was
+            touched (no move.module event);
+  module    sv_movement names the test movement module (tests/movecode), written into the home folder: the server
+            loads it (one event with its SHA-256, and its console line), the local client predicts with the server's
             module without a miss (pred_err stays zero) and the stub game's player is moved by the module as by Pmove
             (the same origins as the control's);
-  damaged   the module with its first byte changed: the server logs that it refused the file and runs Pmove: the same
-            walk as the control's.
+  variant   the module with one of Pmove's constants changed (pm_accelerate 10 -> 5): the server loads it, the player
+            walks otherwise than the control (so the server ran the module), and the client predicts without a miss (so
+            it predicted with the same module: PM_Step would miss);
+  damaged   the module with its first byte changed: the server refuses it (the event with a reason, and its console
+            line) and runs Pmove: the same walk as the control's.
 
-The test module is the engine's own Pmove compiled to WebAssembly, so its walk is the control's. --kingpin and
---game-library are accepted, as the test's registration gives them, and not used: the session is the host's. Exit 77
-where kphost is not built (it builds on Linux only)."""
+The test module is the engine's own Pmove compiled to WebAssembly, so its walk is the control's. Exit 77 where kphost is
+not built (it builds on Linux only)."""
 
 import argparse
 import sys
@@ -40,13 +43,16 @@ from pathlib import Path
 import play
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
-import modfile  # type: ignore[import-not-found]
+import modfile
 
 SKIP = 77
 HERE = Path(__file__).resolve().parent
 SCENE = "player_walk"
 MODULE_PATH = "movecode/move.wasm"  # the module's file in the home folder's main folder, and the sv_movement value
-EVENT = "move.module"  # the server's record of a module it loaded or refused
+EVENT = "move.module"  # the record of a module a side loaded or refused
+# pmove.c's pm_stopspeed 100, pm_maxspeed 300, pm_duckspeed 100, pm_accelerate 10, in the module's data, in order
+CONSTANTS = bytes.fromhex("0000c842 00009643 0000c842 00002041")
+VARIANT = bytes.fromhex("0000c842 00009643 0000c842 0000a040")  # pm_accelerate 5
 
 
 @dataclass
@@ -56,6 +62,15 @@ class Walk:
     origins: list[str]  # the player state's origin each time it changed (the server's, in 1/8 units)
     predicted: set[str]  # the distinct predicted origins
     misses: int  # the ticks whose prediction error is not zero
+
+
+@dataclass
+class Play:
+    """one play with a module: its name, the module's bytes, and whether the server must load it"""
+
+    name: str
+    data: bytes
+    loaded: bool
 
 
 def tokens(line: str) -> dict[str, str]:
@@ -79,54 +94,55 @@ def walk_of(clrec: Path) -> Walk:
     return walk
 
 
-def events(console: Path) -> list[dict[str, str]]:
-    """the move.module events in a play's console output, as their key=value words"""
-    return [tokens(x) for x in console.read_text(errors="replace").splitlines() if EVENT in x]
+def events(play_dir: Path) -> list[dict[str, str]]:
+    """the move.module events in a play's structured log, as their key=value words"""
+    log = play_dir / "home" / ".kingpin" / "last-run.log"
+    if not log.is_file():
+        return []
+    return [t for t in (tokens(x) for x in log.read_text(errors="replace").splitlines()) if t.get("ev") == EVENT]
 
 
-def play_module(kphost: str, game: str, scene: Path, out: Path, module: bytes) -> int:
-    """one play of the scene with sv_movement naming the module, which is written to the home folder; the client-state
-    log and the console in out; the exit code (1 also when the console holds a game error)"""
-    out.mkdir(parents=True, exist_ok=True)
-    args = ["--scene", str(scene.resolve()), "--clrec", str((out / "clrec.txt").resolve())]
-    args += ["+set", "null_digest", "digest.txt"]
-    for setting in play.SCENE_PROFILE:
-        args += ["+set", *setting.split()]
-    args += ["+set", "con_loglevel", "info", "+set", "sv_movement", MODULE_PATH]
-    code = play.run_host(kphost, game, args, out, home_files={MODULE_PATH: module})
-    errors = [x for x in (out / "console.log").read_text(errors="replace").splitlines() if "Game Error" in x]
-    if errors and not code:
-        print(f"{out.name}: {errors[0]}")
-        code = 1
-    return code
+def variant_of(module: bytes) -> bytes:
+    """the module with pm_accelerate changed; its constants must be in it once"""
+    if module.count(CONSTANTS) != 1:
+        msg = f"the test module holds pmove.c's movement constants {module.count(CONSTANTS)} times, not once"
+        raise ValueError(msg)
+    return module.replace(CONSTANTS, VARIANT)
 
 
-def check_module(name: str, play_dir: Path, control: Walk, sha: str, *, loaded: bool) -> list[str]:
-    """what is wrong in a play with the module (loaded) or the damaged one: the server's record of it, the walk"""
-    found = events(play_dir / "console.log")
-    want = "loaded" if loaded else "refused"
+def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
+    """what is wrong in a play with a module: the server's record of it, its console line, the walk"""
+    found = events(play_dir)
+    want = "loaded" if p.loaded else "refused"
     mine = [e for e in found if e.get("side") == "server" and e.get("result") == want]
     if len(mine) != 1:
-        return [f"{name}: the console shows {len(mine)} server {EVENT} events with result={want} (all: {found})"]
+        return [f"{p.name}: the log shows {len(mine)} server {EVENT} events with result={want} (all: {found})"]
     problems = []
-    if loaded and mine[0].get("sha256") != sha:
-        problems.append(f"{name}: the module's sha256 is {mine[0].get('sha256')}, the file's is {sha}")
-    if not loaded and not mine[0].get("reason"):
-        problems.append(f"{name}: the refusal names no reason")
+    if p.loaded and mine[0].get("sha256") != sha:
+        problems.append(f"{p.name}: the module's sha256 is {mine[0].get('sha256')}, the file's is {sha}")
+    if not p.loaded and not mine[0].get("reason", "").strip('"'):
+        problems.append(f"{p.name}: the refusal names no reason")
+    line = f"Movement module {MODULE_PATH} {'loaded (' if p.loaded else 'refused on the server: '}"
+    console = (play_dir / "console.log").read_text(errors="replace").splitlines()
+    if not any(x.startswith(line) for x in console):
+        problems.append(f"{p.name}: the console shows no line starting {line!r}")
     walk = walk_of(play_dir / "clrec.txt")
     if walk.misses:
-        problems.append(f"{name}: the client's prediction missed in {walk.misses} ticks")
+        problems.append(f"{p.name}: the client's prediction missed in {walk.misses} ticks")
     if len(walk.predicted) < len(control.predicted):
         problems.append(
-            f"{name}: the client predicted {len(walk.predicted)} places, the control {len(control.predicted)}"
+            f"{p.name}: the client predicted {len(walk.predicted)} places, the control {len(control.predicted)}"
         )
-    if walk.origins != control.origins:
-        problems.append(f"{name}: the player's origins differ from the control's (see {play_dir / 'clrec.txt'})")
+    same = walk.origins == control.origins
+    if same == (p.name == "variant"):
+        problems.append(
+            f"{p.name}: the player's origins {'equal' if same else 'differ from'} the control's (see {play_dir})"
+        )
     return problems
 
 
 def run(a: argparse.Namespace) -> list[str]:
-    """plays the control, the module and the damaged module; what is wrong"""
+    """plays the control, then the module, its variant and the damaged module; what is wrong"""
     kphost, out = str(Path(a.kphost).resolve()), Path(a.out)
     scene = play.write_scene(SCENE, out)
     problems = []
@@ -137,17 +153,30 @@ def run(a: argparse.Namespace) -> list[str]:
     result = play.check_hashes(SCENE, out / "control", scene, a.game, held, play_set=play.SCENE_SET)
     if not result.startswith("ok"):
         problems.append(f"control: {result}")
+    if events(out / "control"):
+        problems.append(f"control: the log shows {EVENT} events with sv_movement empty")
     control = walk_of(out / "control" / "clrec.txt")
     if control.misses or len(control.predicted) < 2:  # noqa: PLR2004
         problems.append("control: the scene does not walk with prediction")
     module = modfile.module_bytes()
-    damaged = bytes([module[0] ^ 1, *module[1:]])  # the first byte of the magic number
-    for name, data, loaded in (("module", module, True), ("damaged", damaged, False)):
-        code = play_module(kphost, a.game, scene, out / name, data)
+    plays = (
+        Play("module", module, loaded=True),
+        Play("variant", variant_of(module), loaded=True),
+        Play("damaged", bytes([module[0] ^ 1, *module[1:]]), loaded=False),  # the first byte of the magic number
+    )
+    for p in plays:
+        code, _ = play.play_scene(
+            kphost,
+            a.game,
+            scene,
+            out / p.name,
+            extra=["+set", "sv_movement", MODULE_PATH],
+            home_files={MODULE_PATH: p.data},
+        )
         if code:
-            problems.append(f"{name}: the play ended with {code} (see {out / name / 'console.log'})")
+            problems.append(f"{p.name}: the play ended with {code} (see {out / p.name / 'console.log'})")
         else:
-            problems += check_module(name, out / name, control, modfile.sha256_hex(), loaded=loaded)
+            problems += check_module(p, out / p.name, control, modfile.sha256_hex(p.data))
     return problems
 
 
@@ -156,8 +185,6 @@ def main() -> int:
     p.add_argument("--kphost", required=True)
     p.add_argument("--game", required=True)
     p.add_argument("--out", required=True)
-    p.add_argument("--kingpin", default="", help="not used")
-    p.add_argument("--game-library", default="", help="not used")
     a = p.parse_args()
     if not Path(a.kphost).is_file():
         print(f"movelocal: {a.kphost} is not built: skipped")
@@ -166,7 +193,7 @@ def main() -> int:
     for line in problems:
         print(f"FAIL: {line}")
     if not problems:
-        print("movelocal: the control, the module and the damaged module played as they must")
+        print("movelocal: the control, the module, its variant and the damaged module played as they must")
     return 1 if problems else 0
 
 

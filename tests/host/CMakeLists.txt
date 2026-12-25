@@ -176,12 +176,11 @@ if(KP_KPNP_DIR)
 			SKIP_RETURN_CODE 77)
 	endif()
 endif()
-# a movement module on a listen server (movelocal.py): the server runs it, the local client predicts with it, a damaged
-# one is refused, and with none the client and the server are as without modules
+# a movement module on a listen server (movelocal.py): the server runs it and a variant of it, the local client predicts
+# with it, a damaged one is refused, and with none the client and the server are as without modules
 add_test(NAME host.movecode_local
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/movelocal.py" --kphost $<TARGET_FILE:kphost>
-		--kingpin $<TARGET_FILE:kingpin> --game-library $<TARGET_FILE:kpgame> --game "${_work}/game"
-		--out "${_work}/out/movecode_local")
+		--game "${_work}/game" --out "${_work}/out/movecode_local")
 set_tests_properties(host.movecode_local PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 300
 	SKIP_RETURN_CODE 77)
 add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
