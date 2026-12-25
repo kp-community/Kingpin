@@ -1099,7 +1099,7 @@ void CL_ParseFrame (void)
 		Com_Error (ERR_DROP, "CL_ParseFrame: not playerinfo");
 	SHOWNET(svc_strings[cmd]);
 	CL_ParsePlayerstate (old, &cl.frame);
-	PM_WidenState (&cl.frame.playerstate.pmove, &cl.frame.pmw);	// what every reader of the position and velocity takes
+	PM_WidenState (&cl.frame.playerstate.pmove, &cl.frame.pmw);
 
 	// read packet entities
 	cmd = MSG_ReadByte (&net_message);
@@ -2609,7 +2609,7 @@ void CL_AddPacketEntities (frame_t *frame)
 CL_AddViewWeapon
 ==============
 */
-void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
+void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops, const pmwide_t *oldw)
 {
 	entity_t	gun;		// view model
 	int			i, anim_handle;
@@ -2669,7 +2669,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 
 	anim_handle = gun_frame ? 0 : CL_AnimViewWeaponHandle ();
 
-	CL_CasingsGun (gun.origin, gun.angles, anim_handle, ps, ops);
+	CL_CasingsGun (gun.origin, gun.angles, anim_handle, &cl.frame.pmw, oldw);
 
 	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 	{
@@ -2980,7 +2980,7 @@ void CL_CalcViewValues (void)
 
 	// add the weapon
 	if (!(ps->pmove.pm_flags & PMF_CHASECAM) && !CL_ViewDragging ())
-		CL_AddViewWeapon (ps, ops);
+		CL_AddViewWeapon (ps, ops, oldw);
 }
 
 /*

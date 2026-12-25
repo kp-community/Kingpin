@@ -59,6 +59,7 @@ static void MSG_LogItem (sizebuf_t *sb, const msgitem_t *item)
 		log->unusable = true;
 }
 
+// an integer item (the test of the log saves filling the item for every write into a buffer without one)
 static void MSG_LogNum (sizebuf_t *sb, int kind, int64_t num)
 {
 	msgitem_t	item;
@@ -71,25 +72,24 @@ static void MSG_LogNum (sizebuf_t *sb, int kind, int64_t num)
 }
 
 // a coordinate in eighths of a unit, cut toward zero as protocol 32's write cuts it; one outside the 32-bit range, or
-// not a number, as a value just outside that range, which GAMEDATA does not carry
+// not a number, as a value outside that range whose low 16 bits are 0 (the bytes protocol 32 always wrote for it),
+// which GAMEDATA does not carry
 static int64_t MSG_Eighths (float f)
 {
 	double	e = (double)f * 8;
 
-	if (e >= 2147483648.0 || e != e)
-		return 2147483648LL;
+	if (e >= 2147483648.0 || isnan (e))
+		return 4294967296LL;
 	if (e <= -2147483649.0)
-		return -2147483649LL;
+		return -4294967296LL;
 	return (int64_t)e;
 }
 
-// item mode: the read past the end that a message cut short makes in protocol 32; refused: an item was there and it
-// is a protocol error. Always false
-static qboolean MSG_ItemFail (sizebuf_t *msg, qboolean refused)
+// item mode: the read past the end that a message cut short makes in protocol 32, also for an item that is refused.
+// Always false
+static qboolean MSG_ItemFail (sizebuf_t *msg)
 {
 	msg->readcount = msg->cursize + 1;
-	if (refused)
-		msg->item_refused = true;
 	return false;
 }
 
@@ -123,9 +123,9 @@ static qboolean MSG_NextItem (sizebuf_t *msg, msgitem_t *item)
 {
 	item->kind = 0;
 	if (msg->readcount < 0 || msg->readcount >= msg->cursize)
-		return MSG_ItemFail (msg, false);
+		return MSG_ItemFail (msg);
 	if (!msg->item (msg, item) || !MSG_ItemInRange (item))
-		return MSG_ItemFail (msg, true);
+		return MSG_ItemFail (msg);
 	return true;
 }
 
@@ -135,7 +135,7 @@ static qboolean MSG_TakeItem (sizebuf_t *msg, int kind, msgitem_t *item)
 	if (!MSG_NextItem (msg, item))
 		return false;
 	if (item->kind != kind)
-		return MSG_ItemFail (msg, true);
+		return MSG_ItemFail (msg);
 	return true;
 }
 
@@ -204,7 +204,7 @@ static void MSG_ItemPos (sizebuf_t *msg, vec3_t pos)
 				e[i] = next.u.num;
 		}
 		else
-			MSG_ItemFail (msg, true);
+			MSG_ItemFail (msg);
 	}
 	for (i = 0; i < 3; i++)
 		pos[i] = msg->readcount > msg->cursize ? -1.0f / 8 : (float)(e[i] * (1.0 / 8));
@@ -397,13 +397,16 @@ void MSG_WriteDir (sizebuf_t *sb, vec3_t dir)
 
 	bestd = 0;
 	best = 0;
-	for (i=0 ; dir && i<NUMVERTEXNORMALS ; i++)
+	if (dir)
 	{
-		d = DotProduct (dir, bytedirs[i]);
-		if (d > bestd)
+		for (i=0 ; i<NUMVERTEXNORMALS ; i++)
 		{
-			bestd = d;
-			best = i;
+			d = DotProduct (dir, bytedirs[i]);
+			if (d > bestd)
+			{
+				bestd = d;
+				best = i;
+			}
 		}
 	}
 	MSG_PutByte (sb, best);
@@ -416,9 +419,15 @@ void MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 	int		b;
 
 	b = sb->item ? MSG_ItemInt (sb, MI_DIR, 8, false) : MSG_ReadByte (sb);
-	if (b < 0 || b >= NUMVERTEXNORMALS)
+	if (b >= 0 && b < NUMVERTEXNORMALS)
+		VectorCopy (bytedirs[b], dir);
+	else if (sb->item)
+	{	// item mode: one out of the table ends the message as a read past its end does
+		MSG_ItemFail (sb);
+		VectorClear (dir);
+	}
+	else
 		Com_Error (ERR_DROP, "MSG_ReadDir: out of range");
-	VectorCopy (bytedirs[b], dir);
 }
 
 
@@ -835,9 +844,11 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 // reading functions
 //
 
+// reads bytes from the start (an item reader left by a GAMEDATA parse is no longer used)
 void MSG_BeginReading (sizebuf_t *msg)
 {
 	msg->readcount = 0;
+	msg->item = NULL;
 }
 
 // returns -1 if no more characters are available
@@ -966,7 +977,7 @@ char *MSG_ReadStringLine (sizebuf_t *msg_read)
 	int		l,c;
 	
 	if (msg_read->item)
-		MSG_ItemFail (msg_read, false);		// no GAMEDATA layout has it
+		MSG_ItemFail (msg_read);		// no GAMEDATA layout has it
 	l = 0;
 	do
 	{
@@ -1055,7 +1066,7 @@ void MSG_ReadData (sizebuf_t *msg_read, void *data, int len)
 	int		i;
 
 	if (msg_read->item)
-		MSG_ItemFail (msg_read, false);		// no GAMEDATA layout has it
+		MSG_ItemFail (msg_read);		// no GAMEDATA layout has it
 	for (i=0 ; i<len ; i++)
 		((byte *)data)[i] = MSG_ReadByte (msg_read);
 }

@@ -787,7 +787,6 @@ static void Scene_Ps (int argc, char **argv)
 		Scene_Error ("not a field ps takes, or not its values:", field);
 }
 
-// the client's inventory: the items named, the others empty
 // wide MINX MINY MINZ MAXX MAXY MAXZ: the level that spawns next is declared wide with these bounds (units); wideprobe:
 // the extension's probe checklist for the player
 static void Scene_Wide (int argc, char **argv)
@@ -811,6 +810,7 @@ static void Scene_Wide (int argc, char **argv)
 	wide_pending = true;
 }
 
+// the client's inventory: the items named, the others empty
 static void Scene_Inventory (int argc, char **argv)
 {
 	int		i;
@@ -868,6 +868,12 @@ static void Scene_TempEntity (int argc, char **argv)
 	Scene_Send (argv[3], origin, "tent");
 }
 
+// each coordinate within -bound to bound
+static qboolean Scene_InRange (const vec3_t v, float bound)
+{
+	return fabsf (v[0]) <= bound && fabsf (v[1]) <= bound && fabsf (v[2]) <= bound;
+}
+
 // a temporary entity of any layout: after the message number, one field for each letter of the layout, from the words
 // that follow (b byte, s short, p position (three words), d normal table index (a byte), a angle in degrees). The first
 // letter is a b, the type.
@@ -910,8 +916,8 @@ static void Scene_TEvent (int argc, char **argv)
 				Scene_Error ("the layout has more fields than words:", layout);
 			Scene_Vector (argv + word, v);
 			word += 3;
-			if (v[0] < -4095 || v[0] > 4095 || v[1] < -4095 || v[1] > 4095 || v[2] < -4095 || v[2] > 4095)
-				Scene_Error ("a position outside +-4095 in", layout);
+			if (!Scene_InRange (v, level_wide ? KP_MOVE_WIDE_BOUND : 4095))
+				Scene_Error ("a position outside the level's range in", layout);
 			gi.WritePosition (v);
 			if (!placed)
 				VectorCopy (v, origin);

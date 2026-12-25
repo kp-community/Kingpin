@@ -266,7 +266,7 @@ void CL_CasingEvent (const char *eject_name, int t_ms)
 }
 
 // CL_AddViewWeapon: the weapon as submitted this frame
-void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops)
+void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const pmwide_t *w, const pmwide_t *oldw)
 {
 	const ranim_req_t			*rq;
 	int							i;
@@ -280,7 +280,7 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 	{
 		gun.origin[i] = origin[i];
 		gun.angles[i] = angles[i];
-		gun.vel[i] = (ops->pmove.velocity[i] + cl.lerpfrac * (ps->pmove.velocity[i] - ops->pmove.velocity[i])) * 0.125f;
+		gun.vel[i] = (oldw->velocity[i] + cl.lerpfrac * ((float)w->velocity[i] - (float)oldw->velocity[i])) * 0.125f;
 	}
 	rq = CL_AnimReqOf (anim_handle);
 	gun.has_rigid = rq && rq->has_rigid;

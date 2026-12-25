@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 // a unit of game bytes the library was given
 typedef struct
 {
+	uint32_t	kind;
 	qboolean	reliable;
 	int			size;
 	byte		data[MAX_MSGLEN];
@@ -31,6 +32,9 @@ typedef struct
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
+extern qboolean		fake_level_wide;			// what SV_LevelWide answers
+extern int			fake_gamedata_size;			// the bytes MSG_KpnpGameData writes for a usable log
 extern int			fake_drops;					// the calls of SV_DropClient
+extern int			fake_requests;				// the connect requests and datagrams the library was given
 
 #endif

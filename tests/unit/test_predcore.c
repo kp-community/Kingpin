@@ -971,7 +971,8 @@ static void test_check_teleport_wide (void)
 	}
 }
 
-// the stair step's rise is taken in 64 bits: a ring holding the far end of the range is no step
+// the stair step's rise is taken in 64 bits: a ring holding the far end of the range is no step (an int rise wraps
+// to no step here too: a build that traps signed overflow tells the two apart)
 static void test_wide_step_far_ring (void)
 {
 	predin_t		in = in_default ();

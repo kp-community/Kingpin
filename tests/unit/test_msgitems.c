@@ -50,10 +50,7 @@ static int				test_malformed;		// the index of an item the reader refuses (malfo
 static qboolean test_item (sizebuf_t *msg, msgitem_t *out)
 {
 	if (msg->readcount == test_malformed)
-	{
-		msg->item_refused = true;
 		return false;
-	}
 	*out = test_items[msg->readcount++];
 	return true;
 }
@@ -93,10 +90,10 @@ static msgitem_t pos_item (int64_t x, int64_t y, int64_t z)
 	return item;
 }
 
-// the read stopped as protocol 32's read past the end leaves it; refused: an item was refused (a protocol error)
-static int stopped (const sizebuf_t *sb, qboolean refused)
+// the read stopped as protocol 32's read past the end leaves it (also for a refused item)
+static int stopped (const sizebuf_t *sb)
 {
-	return sb->readcount == sb->cursize + 1 && sb->item_refused == refused;
+	return sb->readcount == sb->cursize + 1;
 }
 
 /*
@@ -107,7 +104,7 @@ the write log
 ==============================================================================
 */
 
-// a buffer starts with no log, no item reader and nothing refused
+// a buffer starts with no log and no item reader
 static void test_init (void)
 {
 	sizebuf_t	sb;
@@ -116,7 +113,7 @@ static void test_init (void)
 	Fake_Reset ();
 	memset (&sb, 0xff, sizeof(sb));
 	SZ_Init (&sb, data, sizeof(data));
-	TEST_CHECK (!sb.log && !sb.item && !sb.item_refused && sb.data == data && sb.maxsize == sizeof(data));
+	TEST_CHECK (!sb.log && !sb.item && sb.data == data && sb.maxsize == sizeof(data));
 }
 
 // the write calls a game makes, into sb
@@ -168,7 +165,7 @@ static void test_log_writes (void)
 }
 
 // a position is one item whatever its size; its bytes are the low 16 bits of each coordinate's eighths, and a
-// coordinate outside the 32-bit range of eighths (or not a number) is logged just outside it
+// coordinate outside the 32-bit range of eighths (or not a number) is logged outside it with 0 as its low 16 bits
 static void test_log_far_pos (void)
 {
 	static const byte	bytes[] = {0x80, 0xa9, 0xf8, 0xff, 0x60, 0x00};	// 240000, -8, 96 cut to 16 bits
@@ -183,12 +180,13 @@ static void test_log_far_pos (void)
 	TEST_CHECK (test_log_items[0].u.pos[0] == 240000 && test_log_items[0].u.pos[1] == -8);
 
 	MSG_WritePos (&sb, outside);
-	TEST_CHECK (test_log_items[1].u.pos[0] == 2147483648LL && test_log_items[1].u.pos[1] == -2147483649LL);
+	TEST_CHECK (test_log_items[1].u.pos[0] == 4294967296LL && test_log_items[1].u.pos[1] == -4294967296LL);
 	TEST_CHECK (test_log_items[1].u.pos[2] == -7);		// cut toward zero
+	TEST_CHECK (!sb.data[6] && !sb.data[7] && !sb.data[8] && !sb.data[9] && sb.data[10] == 0xf9 && sb.data[11] == 0xff);
 
 	outside[0] = NAN;
 	MSG_WritePos (&sb, outside);
-	TEST_CHECK (test_log_items[2].u.pos[0] == 2147483648LL);
+	TEST_CHECK (test_log_items[2].u.pos[0] == 4294967296LL && !sb.data[12] && !sb.data[13]);
 
 	MSG_WritePos (&sb, edge);
 	TEST_CHECK (test_log_items[3].u.pos[0] == 2147483520LL && test_log_items[3].u.pos[1] == INT32_MIN);
@@ -291,7 +289,7 @@ static void test_read_narrowing (void)
 	TEST_CHECK (MSG_ReadLong (&sb) == INT32_MIN);
 	TEST_CHECK (MSG_ReadLong (&sb) == INT32_MAX);
 	TEST_CHECK (MSG_ReadByte (&sb) == 0);
-	TEST_CHECK (sb.readcount == sb.cursize && !sb.item_refused);
+	TEST_CHECK (sb.readcount == sb.cursize);
 }
 
 // a float by its bits, a string, an angle and a direction by their bytes
@@ -327,7 +325,7 @@ static void test_read_kinds (void)
 	TEST_CHECK (VectorCompare (dir, bytedirs[5]));
 	s = MSG_ReadString (&sb);
 	TEST_CHECK (strlen (s) == 2047 && s[0] == 'a');		// protocol 32's read keeps no more; the item is taken whole
-	TEST_CHECK (MSG_ReadByte (&sb) == 9 && sb.readcount == sb.cursize && !sb.item_refused);
+	TEST_CHECK (MSG_ReadByte (&sb) == 9 && sb.readcount == sb.cursize);
 }
 
 static int pos_is (const vec3_t pos, float x, float y, float z)
@@ -356,13 +354,33 @@ static void test_read_positions (void)
 	TEST_CHECK (pos_is (pos, 10000, 2, -3));
 	MSG_ReadPos (&sb, pos);
 	TEST_CHECK (pos_is (pos, -268435456.0f, 268435456.0f, 0.5f));
-	TEST_CHECK (sb.readcount == sb.cursize && !sb.item_refused);
+	TEST_CHECK (sb.readcount == sb.cursize);
 
 	TEST_CASE ("the ends of the range");
 	items[0] = pos_item (INT32_MIN, INT32_MAX, 0);
 	item_buffer (&sb, items, 1);
 	MSG_ReadPos (&sb, pos);
-	TEST_CHECK (pos[0] == -268435456.0f && pos[1] == 268435456.0f && !sb.item_refused);
+	TEST_CHECK (pos[0] == -268435456.0f && pos[1] == 268435456.0f);
+
+	TEST_CASE ("the nearest float to eighths that are no float's image");
+	items[0] = pos_item (16777217, 16777219, 0);
+	item_buffer (&sb, items, 1);
+	MSG_ReadPos (&sb, pos);
+	TEST_CHECK (pos_is (pos, 2097152.0f, 2097152.5f, 0));
+}
+
+// a far position written by the position call reads back as the float that was passed
+static void test_far_round_trip (void)
+{
+	vec3_t		sent = {3000000.25f, -268435456.0f, 1048576.125f};
+	vec3_t		pos;
+	sizebuf_t	sb;
+
+	log_buffer (&sb, TEST_LOG_MAX);
+	MSG_WritePos (&sb, sent);
+	item_buffer (&sb, test_log.item, test_log.count);
+	MSG_ReadPos (&sb, pos);
+	TEST_CHECK (VectorCompare (pos, sent) && sb.readcount == sb.cursize);
 }
 
 // a coordinate outside the 32-bit range of eighths, three integers of two kinds, or another kind is refused
@@ -376,13 +394,13 @@ static void test_read_position_refusals (void)
 	items[0] = pos_item (0, 2147483648LL, 0);
 	item_buffer (&sb, items, 1);
 	MSG_ReadPos (&sb, pos);
-	TEST_CHECK (stopped (&sb, true) && pos_is (pos, -0.125f, -0.125f, -0.125f));
+	TEST_CHECK (stopped (&sb) && pos_is (pos, -0.125f, -0.125f, -0.125f));
 
 	TEST_CASE ("a coordinate below -2^31");
 	items[0] = pos_item (-2147483649LL, 0, 0);
 	item_buffer (&sb, items, 1);
 	MSG_ReadPos (&sb, pos);
-	TEST_CHECK (stopped (&sb, true));
+	TEST_CHECK (stopped (&sb));
 
 	TEST_CASE ("a long at 2^31 as a coordinate");
 	items[0] = num_item (MI_LONG, 0);
@@ -390,26 +408,26 @@ static void test_read_position_refusals (void)
 	items[2] = num_item (MI_LONG, 0);
 	item_buffer (&sb, items, 3);
 	MSG_ReadPos (&sb, pos);
-	TEST_CHECK (stopped (&sb, true));
+	TEST_CHECK (stopped (&sb));
 
 	TEST_CASE ("a short, then a long");
 	items[1] = num_item (MI_SHORT, 0);
 	item_buffer (&sb, items, 3);
 	MSG_ReadPos (&sb, pos);
-	TEST_CHECK (stopped (&sb, true));
+	TEST_CHECK (stopped (&sb));
 
 	TEST_CASE ("a byte");
 	items[0] = num_item (MI_BYTE, 0);
 	item_buffer (&sb, items, 3);
 	MSG_ReadPos (&sb, pos);
-	TEST_CHECK (stopped (&sb, true));
+	TEST_CHECK (stopped (&sb));
 
 	TEST_CASE ("two shorts, then the end");
 	items[0] = num_item (MI_SHORT, 0);
 	items[1] = num_item (MI_SHORT, 0);
 	item_buffer (&sb, items, 2);
 	MSG_ReadPos (&sb, pos);
-	TEST_CHECK (stopped (&sb, false));
+	TEST_CHECK (stopped (&sb));
 }
 
 // an item of another kind, an integer outside the 32-bit range and an item the reader refuses are protocol errors; a
@@ -419,45 +437,52 @@ static void test_read_refusals (void)
 	msgitem_t	items[2];
 	sizebuf_t	sb;
 	byte		data[4];
+	vec3_t		dir = {1, 1, 1};
 
 	TEST_CASE ("another kind");
 	items[0] = num_item (MI_BYTE, 1);
 	item_buffer (&sb, items, 1);
-	TEST_CHECK (MSG_ReadShort (&sb) == -1 && stopped (&sb, true));
+	TEST_CHECK (MSG_ReadShort (&sb) == -1 && stopped (&sb));
 	item_buffer (&sb, items, 1);
-	TEST_CHECK (MSG_ReadAngle (&sb) == -1 * (360.0f / 256) && stopped (&sb, true));
+	TEST_CHECK (MSG_ReadAngle (&sb) == -1 * (360.0f / 256) && stopped (&sb));
 
 	TEST_CASE ("an integer outside the 32-bit range");
 	items[0] = num_item (MI_BYTE, 2147483648LL);
 	item_buffer (&sb, items, 1);
-	TEST_CHECK (MSG_ReadByte (&sb) == -1 && stopped (&sb, true));
+	TEST_CHECK (MSG_ReadByte (&sb) == -1 && stopped (&sb));
 	items[0] = num_item (MI_LONG, -2147483649LL);
 	item_buffer (&sb, items, 1);
-	TEST_CHECK (MSG_ReadLong (&sb) == -1 && stopped (&sb, true));
+	TEST_CHECK (MSG_ReadLong (&sb) == -1 && stopped (&sb));
+
+	TEST_CASE ("a direction out of the table");
+	items[0] = num_item (MI_DIR, 200);
+	item_buffer (&sb, items, 1);
+	MSG_ReadDir (&sb, dir);
+	TEST_CHECK (stopped (&sb) && !dir[0] && !dir[1] && !dir[2]);
 
 	TEST_CASE ("an item the reader refuses (cut short or malformed)");
 	items[0] = num_item (MI_BYTE, 7);
 	items[1] = num_item (MI_BYTE, 8);
 	item_buffer (&sb, items, 2);
 	test_malformed = 1;
-	TEST_CHECK (MSG_ReadByte (&sb) == 7 && !sb.item_refused);
-	TEST_CHECK (MSG_ReadByte (&sb) == -1 && stopped (&sb, true));
+	TEST_CHECK (MSG_ReadByte (&sb) == 7);
+	TEST_CHECK (MSG_ReadByte (&sb) == -1 && stopped (&sb));
 
 	TEST_CASE ("past the last item");
 	item_buffer (&sb, items, 1);
 	TEST_CHECK (MSG_ReadByte (&sb) == 7);
-	TEST_CHECK (MSG_ReadByte (&sb) == -1 && stopped (&sb, false));
-	TEST_CHECK (!strcmp (MSG_ReadString (&sb), "") && MSG_ReadFloat (&sb) == -1 && stopped (&sb, false));
+	TEST_CHECK (MSG_ReadByte (&sb) == -1 && stopped (&sb));
+	TEST_CHECK (!strcmp (MSG_ReadString (&sb), "") && MSG_ReadFloat (&sb) == -1 && stopped (&sb));
 	sb.readcount = 0;
 	sb.cursize = 0;
-	TEST_CHECK (MSG_ReadLong (&sb) == -1 && stopped (&sb, false));
+	TEST_CHECK (MSG_ReadLong (&sb) == -1 && stopped (&sb));
 
 	TEST_CASE ("the readers no GAMEDATA layout has");
 	item_buffer (&sb, items, 2);
 	MSG_ReadData (&sb, data, sizeof(data));
-	TEST_CHECK (stopped (&sb, false) && data[0] == 0xff);
+	TEST_CHECK (stopped (&sb) && data[0] == 0xff);
 	item_buffer (&sb, items, 2);
-	TEST_CHECK (!strcmp (MSG_ReadStringLine (&sb), "") && stopped (&sb, false));
+	TEST_CHECK (!strcmp (MSG_ReadStringLine (&sb), "") && stopped (&sb));
 }
 
 // the reader keeps no state outside the buffer: a copy reads the same items
@@ -513,13 +538,14 @@ static void test_round_trip (void)
 	TEST_CHECK (MSG_ReadAngle (&bytes) == MSG_ReadAngle (&items));
 	TEST_CHECK (MSG_ReadAngle16 (&bytes) == MSG_ReadAngle16 (&items));
 	TEST_CHECK (MSG_ReadCoord (&bytes) == MSG_ReadCoord (&items));
-	TEST_CHECK (bytes.readcount == bytes.cursize && items.readcount == items.cursize && !items.item_refused);
+	TEST_CHECK (bytes.readcount == bytes.cursize && items.readcount == items.cursize);
 }
 
 TEST_LIST = {
 	{ "init", test_init },
 	{ "log_writes", test_log_writes },
 	{ "log_far_pos", test_log_far_pos },
+	{ "far_round_trip", test_far_round_trip },
 	{ "log_clear", test_log_clear },
 	{ "log_raw_write", test_log_raw_write },
 	{ "log_overflow", test_log_overflow },

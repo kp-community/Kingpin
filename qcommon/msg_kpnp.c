@@ -476,7 +476,8 @@ GAMEDATA
 ==============================================================================
 */
 
-// the MI_* kinds and libkpnp's are both 9.3's numbers, 1 to 8 in the same order
+// the MI_* kinds and libkpnp's are both 9.3's numbers, 1 to 8 in the same order (each pinned to the numbers: comparing
+// the two enums with each other draws a warning from MSVC)
 _Static_assert (MI_BYTE == 1 && MI_SHORT == 2 && MI_LONG == 3 && MI_FLOAT == 4 && MI_STRING == 5 && MI_POS == 6
 	&& MI_DIR == 7 && MI_ANGLE == 8, "MI_* are 9.3's item kinds");
 _Static_assert (KPNP_GD_BYTE == 1 && KPNP_GD_SHORT == 2 && KPNP_GD_LONG == 3 && KPNP_GD_FLOAT == 4
@@ -570,10 +571,7 @@ qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out)
 		r = kpnp_gamedata_read (in, &g, &used);
 	}
 	if (r != KPNP_OK)
-	{
-		msg->item_refused = true;
 		return false;
-	}
 	MSGK_ItemIn (&g, out);
 	msg->readcount += (int)used;
 	return true;

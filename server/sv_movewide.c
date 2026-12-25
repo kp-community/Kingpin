@@ -17,10 +17,10 @@ See the GNU General Public License for more details.
 //
 // A library declares a level wide during its SpawnEntities, and then moves its players with 32-bit positions and
 // velocities. Each client slot keeps the last wide position the library gave it, for the connection that held the slot
-// then: a slot record names its connection by the slot's lastconnect and kpnp.id when it was written (read from
-// svs.clients, as the game's unicast reads a slot), and a record of another connection reads as none. Whether a wide
-// level can be served is the server's answer, given to SV_MoveWideBegin: nothing here asks the client code. Nothing here
-// calls the error routine: every failure is a status (KP-RFC 0002, Section 6).
+// then: a slot record names its connection by the slot's connection number when it was written (read from svs.clients,
+// as the game's unicast reads a slot), and a record of another connection reads as none. Whether a wide level can be
+// served is the server's answer, given to SV_MoveWideBegin: nothing here asks the client code. Nothing here calls the
+// error routine: every failure is a status (KP-RFC 0002, Section 6).
 
 #include "server.h"
 #include "../game/kp_move_wide.h"
@@ -29,8 +29,7 @@ See the GNU General Public License for more details.
 typedef struct
 {
 	qboolean	set;			// the library gave the slot a position this level
-	int			lastconnect;	// the connection it was given for: the slot's lastconnect and kpnp.id then
-	uint32_t	conn;
+	unsigned	connection;		// the connection it was given for (client_t.connection)
 	pmwide_t	pos;
 } mw_slot_t;
 
@@ -47,11 +46,11 @@ static struct
 	qboolean				bad_entity;	// that call's Trace gave an entity outside -1 to num_edicts - 1
 } mw;
 
-// the move reads a trace's surface through its flags only (pmove.c keeps the ground's by value), so one will do
+// the move reads a trace's surface through its flags only, at once, so one will do
 static csurface_t	mw_surface;
 
-KP_MOVE_WIDE_CHECK (maxtouch, KP_MOVE_WIDE_MAXTOUCH == MAXTOUCH);
-KP_MOVE_WIDE_CHECK (pm_freeze, PM_FREEZE == 9);
+_Static_assert (KP_MOVE_WIDE_MAXTOUCH == MAXTOUCH, "the library's touch list holds the move's");
+_Static_assert (PM_FREEZE == 9, "the header's pm_type range ends at PM_FREEZE");
 
 /*
 ===============
@@ -99,16 +98,22 @@ static mw_slot_t *MW_Slot (int32_t client)
 // whether slot's record was written for the connection that holds client's slot now
 static qboolean MW_SameConnection (const mw_slot_t *slot, int client)
 {
-	return slot->lastconnect == svs.clients[client].lastconnect && slot->conn == svs.clients[client].kpnp.id;
+	return slot->connection == svs.clients[client].connection;
 }
 
 // the slot's wide position becomes *pos, for the connection that holds it now
 static void MW_Keep (mw_slot_t *slot, int client, const pmwide_t *pos)
 {
 	slot->set = true;
-	slot->lastconnect = svs.clients[client].lastconnect;
-	slot->conn = svs.clients[client].kpnp.id;
+	slot->connection = svs.clients[client].connection;
 	slot->pos = *pos;
+}
+
+// the library's position and velocity as the engine's
+static void MW_PosIn (const kp_move_wide_pos_t *pos, pmwide_t *w)
+{
+	memcpy (w->origin, pos->origin, sizeof(w->origin));
+	memcpy (w->velocity, pos->velocity, sizeof(w->velocity));
 }
 
 /*
@@ -129,13 +134,13 @@ static int32_t KP_EXT_CALL MW_SetPos (int32_t client, const kp_move_wide_pos_t *
 	if (!pos)
 		return KP_MOVE_WIDE_BAD_VALUE;
 
-	memcpy (w.origin, pos->origin, sizeof(w.origin));
-	memcpy (w.velocity, pos->velocity, sizeof(w.velocity));
+	MW_PosIn (pos, &w);
 	MW_Keep (slot, client, &w);
 	return KP_MOVE_WIDE_OK;
 }
 
-// the entity of a number a Trace gave: NULL for none, and for a number outside -1 to num_edicts - 1, which marks the call
+// the entity of a number a Trace gave: NULL for none, and for a number outside -1 to num_edicts - 1, which marks the
+// call
 static edict_t *MW_Entity (int32_t number)
 {
 	if (number == KP_MOVE_WIDE_NO_ENTITY)
@@ -148,32 +153,18 @@ static edict_t *MW_Entity (int32_t number)
 	return EDICT_NUM (number);
 }
 
-// a plane's type for its normal: an axis for a normal along it, else the axis nearest it (PLANE_X to PLANE_ANYZ)
-static byte MW_PlaneType (const vec3_t normal)
-{
-	int		i;
-
-	for (i = 0; i < 3; i++)
-		if (normal[i] == 1.0f)
-			return (byte)(PLANE_X + i);
-	if (fabsf (normal[0]) >= fabsf (normal[1]) && fabsf (normal[0]) >= fabsf (normal[2]))
-		return PLANE_ANYX;
-	return fabsf (normal[1]) >= fabsf (normal[2]) ? PLANE_ANYY : PLANE_ANYZ;
-}
-
 /*
 ===============
 MW_Trace
 
-pmove_t's trace during a Pmove call: the library's world's Trace, its record as a trace_t. A record the Trace leaves
-alone reads as nothing hit
+pmove_t's trace during a Pmove call: the library's world's Trace, its record as a trace_t (the plane's normal and
+distance: the move reads nothing else of it). A record the Trace leaves alone reads as nothing hit
 ===============
 */
 static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
 	kp_move_wide_trace_t	rec;
 	trace_t					tr;
-	int						i;
 
 	memset (&rec, 0, sizeof(rec));
 	rec.fraction = 1;
@@ -188,10 +179,6 @@ static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	VectorCopy (rec.endpos, tr.endpos);
 	VectorCopy (rec.normal, tr.plane.normal);
 	tr.plane.dist = rec.dist;
-	tr.plane.type = MW_PlaneType (tr.plane.normal);
-	for (i = 0; i < 3; i++)
-		if (tr.plane.normal[i] < 0)
-			tr.plane.signbits |= 1 << i;
 	mw_surface.flags = rec.surface_flags;
 	tr.surface = &mw_surface;
 	tr.contents = rec.contents;
@@ -230,8 +217,7 @@ static void MW_MoveIn (const kp_pmove_wide_t *in, pmove_t *p, pmwide_t *w)
 	p->s.gravity = in->s.gravity;
 	memcpy (p->s.delta_angles, in->s.delta_angles, sizeof(p->s.delta_angles));
 	p->s.runscale = in->s.runscale;
-	memcpy (w->origin, in->s.pos.origin, sizeof(w->origin));
-	memcpy (w->velocity, in->s.pos.velocity, sizeof(w->velocity));
+	MW_PosIn (&in->s.pos, w);
 
 	p->cmd.msec = in->cmd.msec;
 	p->cmd.buttons = in->cmd.buttons;
@@ -328,9 +314,9 @@ void SV_MoveWideRegister (void)
 ===============
 SV_MoveWideBegin
 
-A level starts, before the library's SpawnEntities: nothing declared, no slot's position kept, no Pmove call running
-and no client's rounding set (a server error can long-jump out of a world callback). The slots are made at the game's
-first level, as many as maxclients
+A level starts, and the library's SpawnEntities with it, the only time DeclareLevel is allowed: nothing declared, no
+slot's position kept, no Pmove call running and no client's rounding set (a server error can long-jump out of a world
+callback). The slots are made at the game's first level, as many as maxclients
 ===============
 */
 void SV_MoveWideBegin (qboolean can_serve)
@@ -342,7 +328,7 @@ void SV_MoveWideBegin (qboolean can_serve)
 	}
 	memset (mw.slots, 0, sizeof(mw_slot_t) * mw.numslots);
 	mw.can_serve = can_serve;
-	mw.spawning = false;
+	mw.spawning = true;
 	mw.wide = false;
 	memset (&mw.bounds, 0, sizeof(mw.bounds));
 	mw.inside = false;
@@ -353,12 +339,12 @@ void SV_MoveWideBegin (qboolean can_serve)
 
 /*
 ===============
-SV_MoveWideSpawning
+SV_MoveWideSpawned
 ===============
 */
-void SV_MoveWideSpawning (qboolean spawning)
+void SV_MoveWideSpawned (void)
 {
-	mw.spawning = spawning;
+	mw.spawning = false;
 }
 
 /*

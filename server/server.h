@@ -68,8 +68,10 @@ typedef struct
 	// it is only used to marshall data until SV_Multicast is called
 	sizebuf_t	multicast;
 	byte		multicast_buf[MAX_MSGLEN];
-	msglog_t	multicast_log;		// the game's write calls into multicast, for GAMEDATA (a call writes at least a byte,
-	msgitem_t	multicast_items[MAX_MSGLEN];	// so the buffer's size bounds the log)
+	// the game's write calls into multicast, for GAMEDATA (a call writes at least a byte, so the buffer's size bounds the
+	// log)
+	msglog_t	multicast_log;
+	msgitem_t	multicast_items[MAX_MSGLEN];
 
 	// demo server information
 	FILE		*demofile;
@@ -217,6 +219,7 @@ typedef struct client_s
 	int				downloadid;	// Kingpin: the id the client gave this download, sent back with every chunk
 	int				lastmessage;		// sv.framenum when packet was last received
 	int				lastconnect;
+	unsigned		connection;			// the connection holding the slot: SVC_DirectConnect's count when it was made
 
 	int				challenge;			// challenge of this user, randomly generated
 
@@ -277,6 +280,7 @@ typedef struct
 	int			next_client_entities;		// next client_entity to use, wrapped below num_client_entities
 	entity_state_t	*client_entities;		// [num_client_entities]
 	unsigned	entities_made;				// entity states put in client_entities since the server started (unsigned: differences survive a wrap)
+	unsigned	connections;				// the connections made since the server started (client_t.connection)
 
 	int			last_heartbeat;
 
@@ -352,8 +356,8 @@ void SV_ClosedLevelText (char *text, int size);	// why a level that is not open 
 qboolean SV_MovementModule (void);		// the game runs a movement module (sv_movement): its levels are not open to protocol 32 clients
 void SV_SetLevelOpen (qboolean open);	// whether the level that starts is open to protocol 32 clients (SV_SpawnServer)
 qboolean SV_LevelOpen (void);			// whether the level that runs is open to protocol 32 clients (SV_SetLevelOpen)
-// whether the level that starts uses wide movement (SV_SpawnServer, after SV_SetLevelOpen): a wide level drops what a
-// level that is not open drops, and a local protocol 32 player in the game is reconnected, to come back over KPNP
+// whether the level that starts uses wide movement (SV_SpawnServer, before SV_SetLevelOpen): a local protocol 32 player
+// in the game is reconnected, to come back over KPNP
 void SV_SetLevelWide (qboolean wide);
 qboolean SV_LevelWide (void);			// whether the level that runs uses wide movement (SV_SetLevelWide)
 
@@ -495,12 +499,14 @@ void SV_KpnpInfo (char *info);					// adds the key "kpnp" to the server informat
 // ("" for protocol 32), or NULL when the request is answered already (refused, a full server)
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old);
 // a connect request on a level that is not open, before the slot search (SV_RefuseOnClosedLevel): SV_DOOR_P32 when KPNP
-// is off, has no level or could not answer (the engine refuses it as protocol 32); SV_DOOR_KPNP when the request
-// carries an argument beginning kpnp= (SV_KpnpConnect answers it); SV_DOOR_ANSWERED when libkpnp refused it and its
-// answer, if any, is sent. text: the refusal's sentence (SV_ClosedLevelText)
+// is off, has no level or could not answer, and for an address the object does not admit (another machine's, when the
+// object serves only the local client): the engine refuses it as protocol 32; SV_DOOR_KPNP when the request carries an
+// argument beginning kpnp= (SV_KpnpConnect answers it); SV_DOOR_ANSWERED when libkpnp refused it and its answer, if
+// any, is sent. text: the refusal's sentence (SV_ClosedLevelText)
 typedef enum { SV_DOOR_P32, SV_DOOR_KPNP, SV_DOOR_ANSWERED } sv_door_t;
 sv_door_t SV_KpnpClosedDoor (const char *text);
-qboolean SV_KpnpOn (void);					// the server has a KPNP object: KPNP clients can join
+// KPNP clients from other machines can join (the object was made with sv_kpnp 1); the local client can over any object
+qboolean SV_KpnpOn (void);
 int SV_KpnpPing (const client_t *cl);			// a KPNP client's ping: its connection's round trip in milliseconds, 0 for none yet
 void SV_KpnpCancel (client_t *cl);				// the game refused a client SV_KpnpConnect accepted
 qboolean SV_KpnpDatagram (void);				// net_message: true when it was KPNP's
@@ -514,7 +520,8 @@ void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote 
 // a unit for a KPNP client (SV_ClientUnit): never drops the client, which a game call may be sending to
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
 void SV_KpnpConfigstring (int index);			// configstring index changed during the game
-// a wide level can be served now: a build with libkpnp, and not a dedicated server with sv_kpnp 0
+// a wide level can be served now: a build with libkpnp, and not a dedicated server without KPNP for other machines
+// (sv_kpnp 0, or its object failed)
 qboolean SV_KpnpServesWide (void);
 // a wide level starts: makes the server object for the local client if there is none, whatever sv_kpnp and maxclients
 // say (ERR_DROP when it cannot: the level does not start; this is server code, never inside an extension call); a
@@ -560,14 +567,15 @@ void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NU
 
 //
 // sv_movewide.c: wide movement, the extension KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h). Each client slot keeps the
-// last wide position and velocity the game library gave it, for the connection that held the slot then (the slot's
-// lastconnect and kpnp.id when it was given): a slot given to another connection reads as none.
+// last wide position and velocity the game library gave it, for the connection that held the slot then
+// (client_t.connection): a slot given to another connection reads as none.
 //
 void SV_MoveWideRegister (void);			// at start-up (SV_Init): offers the extension
-// a level starts, before SpawnEntities: no declaration, no slot's position kept, the re-entrance and world reset;
-// can_serve: a wide level can be served now (server asks sv_clients); DeclareLevel answers UNAVAILABLE without it
+// a level starts, and the library's SpawnEntities with it, the only time DeclareLevel is allowed: no declaration, no
+// slot's position kept, the re-entrance and world reset; can_serve: a wide level can be served now (server asks
+// sv_clients); DeclareLevel answers UNAVAILABLE without it
 void SV_MoveWideBegin (qboolean can_serve);
-void SV_MoveWideSpawning (qboolean spawning);	// SpawnEntities runs: the only time DeclareLevel is allowed
+void SV_MoveWideSpawned (void);				// SpawnEntities has returned
 qboolean SV_MoveWideLevel (void);			// the game library declared wide movement for this level
 // client's wide position and velocity, false when the game library has given none for the slot's connection this
 // level (the caller then widens the player state's own)

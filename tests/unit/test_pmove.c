@@ -67,6 +67,8 @@ static struct fake_edict_s { int num; } edicts[NUM_EDICTS];
 static float		mover_z;			// how far the moving brushes are raised for the command being run
 static unsigned		trace_bad;			// not 0: the bits of a float every trace gives as its end and normal, as a
 										// module's world callback could (a wide-only case's)
+static qboolean		trace_solid;		// every position is solid: a trace that does not move is all in solid
+static qboolean		trace_bad_normal;	// trace_bad gives the normal only: the end is half way, a number
 
 static struct edict_s *edict (int num)
 {
@@ -160,6 +162,7 @@ static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	tr.fraction = 1;
 	tr.surface = &null_surface;
 	tr.ent = edict (0);
+	tr.allsolid = trace_solid && VectorCompare (start, end);
 	for (i = 0; i < numbrushes && !tr.allsolid; i++)
 		if (brushes[i].contents & MASK_PLAYERSOLID)
 			clip_box_to_brush (&brushes[i], mins, maxs, start, end, &tr);
@@ -170,7 +173,10 @@ static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 		tr.fraction = 0.5f;
 		for (i = 0; i < 3; i++)
 		{
-			memcpy (&tr.endpos[i], &trace_bad, sizeof(float));
+			if (trace_bad_normal)
+				tr.endpos[i] = start[i] + 0.5f * (end[i] - start[i]);
+			else
+				memcpy (&tr.endpos[i], &trace_bad, sizeof(float));
 			memcpy (&tr.plane.normal[i], &trace_bad, sizeof(float));
 		}
 	}
@@ -309,6 +315,8 @@ typedef struct
 	float		mover_step;			// the moving brushes rise by this (sink below 0) for every command
 	phase_t		phases[MAX_PHASES];
 	unsigned	trace_bad;			// wide-only cases: the bits of the float every trace gives (trace_bad above)
+	qboolean	solid;				// wide-only cases: every position is solid (trace_solid above)
+	qboolean	bad_normal;			// wide-only cases: trace_bad gives the normal only (trace_bad_normal above)
 } pmcase_t;
 
 #define STAND		24				// the origin's height above a floor for a standing player
@@ -367,6 +375,7 @@ static const pmcase_t cases[] =
 		{{20, 50, 0, 0, 400, 0, 0}}},
 	{"slick", PM_NORMAL, {0, BAND(5), STAND}, {0}, 0, 0, 800, 0, false, false, 0,
 		{{8, 50, 0, 0, 400, 0, 0}, {20, 50, 0, 0, 0, 0, 0}}},
+	// the player drifts an eighth from the wall each command, so the ladder trace hits it in commands 0 to 7 only
 	{"slick_wall", PM_NORMAL, {283.875f, BAND(5), STAND}, {60, -200, 0}, 0, 0, 800, 0, false, false, 0,
 		{{20, 50, 0, 0, 0, 0, 0}, {10, 50, 0, 0, 0, 0, 0}}},
 	// entities: a sinking platform, a conveyor, a box to touch
@@ -410,11 +419,18 @@ static const pmcase_t wide_cases[] =
 		{{5, 50, 0, 0, 0, 0, 0}}},
 	{"edge_fall", PM_NORMAL, {0, BAND(0) + 512, 0}, {0, 0, -268435400.0f}, 0, 0, 800, 0, false, false, 0,
 		{{25, 50, 0, 0, 0, 0, 0}}},
-	// every trace gives a NaN end and normal (the stored value is kept), then an infinite one (saturated)
+	// stuck at both ends of the range: every try of the initial snap and every jitter fails, so the start is restored
+	{"edge_stuck", PM_NORMAL, {268435456.0f, BAND(0), -268435456.0f}, {0}, 0, 0, 800, 0, true, false, 0,
+		{{2, 50, 0, 0, 0, 0, 0}}, 0, true},
+	// every trace gives a NaN end and normal (the stored value is kept), then an infinite one (not a number once the
+	// move has used it, so kept too)
 	{"bad_nan", PM_NORMAL, {0, BAND(0), STAND}, {100, 0, 0}, 0, 0, 800, 0, false, false, 0,
 		{{3, 50, 0, 0, 400, 0, 0}}, 0x7fc00000},
 	{"bad_inf", PM_NORMAL, {0, BAND(0), STAND}, {100, 0, 0}, 0, 0, 800, 0, false, false, 0,
 		{{3, 50, 0, 0, 400, 0, 0}}, 0x7f800000},
+	// a NaN normal with an end that is a number, in the air: the move takes it for ground and lands, every value finite
+	{"bad_nan_air", PM_NORMAL, {0, BAND(0), 600}, {100, 0, -300}, 0, 0, 800, 0, false, false, 0,
+		{{3, 50, 0, 0, 0, 0, 0}}, 0x7fc00000, false, true},
 };
 
 #define NUM_WIDE_CASES	((int)(sizeof(wide_cases) / sizeof(wide_cases[0])))
@@ -578,6 +594,8 @@ static int run_case (const pmcase_t *c, text_t *t, qboolean narrow)
 	VectorClear (pm_vehicle_vec);
 	mover_z = 0;
 	trace_bad = c->trace_bad;
+	trace_solid = c->solid;
+	trace_bad_normal = c->bad_normal;
 
 	for (i = 0; i < MAX_PHASES; i++)
 	{
@@ -604,6 +622,8 @@ static int run_case (const pmcase_t *c, text_t *t, qboolean narrow)
 	}
 	pm_snap_nearest = false;
 	trace_bad = 0;
+	trace_solid = false;
+	trace_bad_normal = false;
 	return first_wide;
 }
 

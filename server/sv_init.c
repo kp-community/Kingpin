@@ -356,9 +356,8 @@ only for a game, when KPNP can serve it); during it, the library may declare the
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 {
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
-	SV_MoveWideSpawning (true);
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
-	SV_MoveWideSpawning (false);
+	SV_MoveWideSpawned ();
 }
 
 /*
@@ -373,10 +372,11 @@ static void SV_DecideLevel (server_state_t serverstate)
 {
 	qboolean	wide = SV_MoveWideLevel ();
 
-	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
 	if (wide)
 		SV_KpnpWideLevel ();		// the server object for the local client
-	SV_SetLevelWide (wide);			// after SV_SetLevelOpen: drops what open drops, then reconnects the local player
+	SV_SetLevelWide (wide);			// reconnects the local protocol 32 player
+	// then the remote protocol 32 players are dropped from a level that is not open
+	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
 }
 
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)

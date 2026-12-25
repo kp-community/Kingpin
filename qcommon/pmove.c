@@ -1387,9 +1387,8 @@ void PM_DeadMove (void)
 ================
 PM_Fixed
 
-A value in eighths as it is stored, cut toward zero: narrow, as a short member holds it; otherwise saturating at
-the ends of the 32-bit range (an infinity too), and keep, the value stored before, for a value that is not a number
-(a world callback's trace can give one)
+A value in eighths as it is stored, cut toward zero. Narrow: as a short member holds it. Otherwise it saturates at
+the ends of the 32-bit range, and a value that is not a number gives keep, the value stored before
 ================
 */
 static int PM_Fixed (float v, int keep)

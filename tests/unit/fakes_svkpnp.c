@@ -13,8 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // a fake libkpnp and the server services server/sv_kpnp.c calls, as test_svkpnp.c controls them. The library makes one
-// server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units) and has no events
-// or files; every other server service does nothing
+// server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
+// connect requests and datagrams it is given (fake_requests) and has no events or files; every other server service
+// does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -23,6 +24,7 @@ See the GNU General Public License for more details.
 #include "kpnp/codec/negotiate.h"
 
 cvar_t			*maxclients;
+cvar_t			*dedicated;
 cvar_t			*sv_paused;
 cvar_t			*sv_movement;
 edict_t			*sv_player;
@@ -36,7 +38,10 @@ sizebuf_t		net_message;
 fake_unit_t		fake_units[FAKE_MAX_UNITS];
 int				fake_unit_count;
 kpnp_result		fake_level_result;
+qboolean		fake_level_wide;
+int				fake_gamedata_size;
 int				fake_drops;
+int				fake_requests;
 
 static int		fake_server;		// what the server object points at
 
@@ -63,6 +68,7 @@ kpnp_result kpnp_server_game_bytes (kpnp_server *s, kpnp_conn_id c, const kpnp_g
 	if (fake_unit_count == FAKE_MAX_UNITS || g->unit.n > sizeof(u->data))
 		return KPNP_E_LIMIT;
 	u = &fake_units[fake_unit_count++];
+	u->kind = g->kind;
 	u->reliable = g->reliable;
 	u->size = (int)g->unit.n;
 	memcpy (u->data, g->unit.p, g->unit.n);
@@ -139,6 +145,7 @@ kpnp_result kpnp_server_close (kpnp_server *s, kpnp_conn_id c, kpnp_close_reason
 
 kpnp_result kpnp_server_connect (kpnp_server *s, const kpnp_connect_req *req, kpnp_time_us now, kpnp_connect_ans *out)
 {
+	fake_requests++;
 	(void)s;
 	(void)req;
 	(void)now;
@@ -148,6 +155,7 @@ kpnp_result kpnp_server_connect (kpnp_server *s, const kpnp_connect_req *req, kp
 
 kpnp_result kpnp_server_datagram (kpnp_server *s, const kpnp_addr *from, kpnp_span d, kpnp_time_us now)
 {
+	fake_requests++;
 	(void)s;
 	(void)from;
 	(void)d;
@@ -340,6 +348,16 @@ void Netkpnp_LogLevel (uint32_t conn, const char *peer_key, const char *peer, ms
 	(void)level;
 }
 
+// ---- GAMEDATA: fake_gamedata_size bytes of 'G' for a usable log, -1 when they do not fit ----
+
+int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
+{
+	if (log->unusable || fake_gamedata_size > size)
+		return -1;
+	memset (out, 'G', fake_gamedata_size);
+	return fake_gamedata_size;
+}
+
 // ---- the server's other KPNP file ----
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
@@ -399,9 +417,14 @@ qboolean SV_MovementModule (void)
 	return false;
 }
 
+qboolean SV_LevelWide (void)
+{
+	return fake_level_wide;
+}
+
 qboolean SV_LevelOpen (void)
 {
-	return true;
+	return !fake_level_wide;
 }
 
 void SV_DropClient (client_t *drop)

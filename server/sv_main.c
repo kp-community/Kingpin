@@ -412,8 +412,8 @@ static void SV_ReconnectLocal (void)
 =================
 SV_SetLevelWide
 
-Keeps SV_SpawnServer's answer to whether the level that starts uses wide movement; once SV_SetLevelOpen has dropped
-the players a level that is not open drops, a wide level sends the local protocol 32 player away to connect over KPNP
+Keeps SV_SpawnServer's answer to whether the level that starts uses wide movement, before SV_SetLevelOpen; a wide
+level sends the local protocol 32 player away to connect over KPNP (SV_SetLevelOpen then drops the remote ones)
 =================
 */
 void SV_SetLevelWide (qboolean wide)
@@ -743,6 +743,7 @@ gotnewcl:
 	// this is the only place a client_t is ever initialized
 	oldkpnp = newcl->kpnp;
 	*newcl = temp;
+	newcl->connection = ++svs.connections;
 	sv_client = newcl;
 	edictnum = (newcl-svs.clients)+1;
 	ent = EDICT_NUM(edictnum);
@@ -797,9 +798,9 @@ gotnewcl:
 // says that the local client plays it over KPNP (SV_SetLevelWide)
 static const char *SV_ClosedWho (void)
 {
-	if (SV_MoveWideLevel () && dedicated->value)
+	if (sv_level_wide && dedicated->value)
 		return "uses wide movement: only KPNP clients can join";
-	if (SV_MoveWideLevel ())
+	if (sv_level_wide)
 		return SV_KpnpOn () ? "uses wide movement: the local client plays it over KPNP, and only KPNP clients can join"
 			: "uses wide movement: the local client plays it over KPNP";
 	if (SV_KpnpOn ())

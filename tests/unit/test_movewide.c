@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the server's side of wide movement (server/sv_movewide.c, game/kp_move_wide.h), with the engine's
-// move, against the fakes of fakes_movewide.c: the statuses of the three calls, the slots kept by connection, the world's
-// callbacks and what the move gives back. The move's own arithmetic is test_pmove's.
+// move, against the fakes of fakes_movewide.c: the statuses of the three calls, the slots kept by connection, the
+// world's callbacks and what the move gives back. The move's own arithmetic is test_pmove's.
 #include <setjmp.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -34,11 +34,15 @@ static const kp_move_wide_draft1_t	*table;
 
 static const kp_move_wide_level_t	corridor = { { -40000, 0, 0 }, { 40000, 256, 256 } };
 
-// the world: a floor at z = 0 under everything, given as entity floor_entity
-enum { TRACE_FLOOR, TRACE_REENTER, TRACE_JUMP };
+// the world: a floor at z = 0 under everything, given as entity floor_entity with surface flags floor_flags, and water
+// below water_below; or a Trace that calls Pmove, long-jumps, leaves its record alone, or answers all in solid
+enum { TRACE_FLOOR, TRACE_REENTER, TRACE_JUMP, TRACE_SILENT, TRACE_SOLID };
 
 static int			trace_mode;
 static int32_t		floor_entity;
+static int32_t		floor_flags;
+static float		water_below;
+static void			*contents_user;			// what the last PointContents was given
 static int			trace_calls;
 static void			*trace_user;			// what the last Trace was given
 static qboolean		trace_snap;				// pm_snap_nearest during the last Trace
@@ -59,12 +63,13 @@ static void KP_EXT_CALL world_trace (void *user, const float start[3], const flo
 	int				i;
 	kp_pmove_wide_t	inner;
 
-	(void)maxs;
 	trace_calls++;
 	trace_user = user;
 	trace_snap = pm_snap_nearest;
 	if (trace_mode == TRACE_JUMP)
 		longjmp (trace_jump, 1);
+	if (trace_mode == TRACE_SILENT)
+		return;
 	if (trace_mode == TRACE_REENTER)
 	{
 		memset (&inner, 0, sizeof(inner));
@@ -72,6 +77,14 @@ static void KP_EXT_CALL world_trace (void *user, const float start[3], const flo
 	}
 
 	memset (out, 0, sizeof(*out));
+	if (trace_mode == TRACE_SOLID)
+	{
+		out->allsolid = out->startsolid = 1;
+		for (i = 0; i < 3; i++)
+			out->endpos[i] = start[i];
+		out->entity = 0;
+		return;
+	}
 	out->fraction = 1;
 	for (i = 0; i < 3; i++)
 		out->endpos[i] = end[i];
@@ -85,15 +98,26 @@ static void KP_EXT_CALL world_trace (void *user, const float start[3], const flo
 	for (i = 0; i < 3; i++)
 		out->endpos[i] = start[i] + f * (end[i] - start[i]);
 	out->normal[2] = 1;
+	out->surface_flags = floor_flags;
 	out->contents = CONTENTS_SOLID;
 	out->entity = floor_entity;
 }
 
 static int32_t KP_EXT_CALL world_contents (void *user, const float point[3])
 {
-	(void)user;
-	(void)point;
-	return 0;
+	contents_user = user;
+	return point[2] < water_below ? CONTENTS_WATER : 0;
+}
+
+// a new level whose SpawnEntities calls DeclareLevel (level)
+static int32_t declare (qboolean can_serve, const kp_move_wide_level_t *level)
+{
+	int32_t		status;
+
+	SV_MoveWideBegin (can_serve);
+	status = table->DeclareLevel (level);
+	SV_MoveWideSpawned ();
+	return status;
 }
 
 // a new game with four slots (0 spawned, 1 connected over KPNP, 2 a zombie, 3 free) and a level; wide: declared wide
@@ -111,38 +135,30 @@ static void setup (qboolean can_serve, qboolean wide)
 	ge = &test_game;
 	svs.clients = test_clients;
 	test_clients[0].state = cs_spawned;
-	test_clients[0].lastconnect = 1000;
+	test_clients[0].connection = 1;
 	test_clients[1].state = cs_connected;
-	test_clients[1].lastconnect = 2000;
+	test_clients[1].connection = 2;
 	test_clients[1].kpnp.id = 7;
 	test_clients[2].state = cs_zombie;
 	test_clients[3].state = cs_free;
 	maxclients = Cvar_Get ("maxclients", "4", 0);
 	trace_mode = TRACE_FLOOR;
 	floor_entity = 0;
+	floor_flags = 0;
+	water_below = -1e9f;
+	contents_user = NULL;
 	trace_calls = 0;
 	pm_snap_nearest = false;
 
 	SV_MoveWideRegister ();
 	table = (const kp_move_wide_draft1_t *)fake_ext_table;
-	SV_MoveWideBegin (can_serve);
 	if (wide)
+		TEST_CHECK (declare (can_serve, &corridor) == KP_MOVE_WIDE_OK);
+	else
 	{
-		SV_MoveWideSpawning (true);
-		TEST_CHECK (table->DeclareLevel (&corridor) == KP_MOVE_WIDE_OK);
-		SV_MoveWideSpawning (false);
+		SV_MoveWideBegin (can_serve);
+		SV_MoveWideSpawned ();
 	}
-}
-
-// DeclareLevel within SpawnEntities
-static int32_t declare (const kp_move_wide_level_t *level)
-{
-	int32_t		status;
-
-	SV_MoveWideSpawning (true);
-	status = table->DeclareLevel (level);
-	SV_MoveWideSpawning (false);
-	return status;
 }
 
 // a player standing on the floor at x (units), still
@@ -172,26 +188,28 @@ static void test_declare (void)
 
 	setup (true, false);
 	TEST_CHECK (table->DeclareLevel (&corridor) == KP_MOVE_WIDE_BAD_TIME);
-	TEST_CHECK (declare (NULL) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (declare (true, NULL) == KP_MOVE_WIDE_BAD_VALUE);
 	level = corridor;
 	level.maxs[1] = level.mins[1];
-	TEST_CHECK (declare (&level) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (declare (true, &level) == KP_MOVE_WIDE_BAD_VALUE);
 	level = corridor;
 	level.maxs[0] = KP_MOVE_WIDE_BOUND + 1;
-	TEST_CHECK (declare (&level) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (declare (true, &level) == KP_MOVE_WIDE_BAD_VALUE);
 	level = corridor;
 	level.mins[2] = -KP_MOVE_WIDE_BOUND - 1;
-	TEST_CHECK (declare (&level) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (declare (true, &level) == KP_MOVE_WIDE_BAD_VALUE);
 	TEST_CHECK (!SV_MoveWideLevel ());
 	level.mins[2] = -KP_MOVE_WIDE_BOUND;
-	TEST_CHECK (declare (&level) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (declare (true, &level) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (SV_MoveWideLevel ());
 	TEST_CHECK (strstr (fake_log, "(-40000 0 -268435455) to (40000 256 256)") != NULL);
+	TEST_CHECK (table->DeclareLevel (&corridor) == KP_MOVE_WIDE_BAD_TIME);
 
 	SV_MoveWideBegin (false);
 	TEST_CHECK (!SV_MoveWideLevel ());
-	TEST_CHECK (declare (NULL) == KP_MOVE_WIDE_BAD_VALUE);
-	TEST_CHECK (declare (&corridor) == KP_MOVE_WIDE_UNAVAILABLE);
+	SV_MoveWideSpawned ();
+	TEST_CHECK (declare (false, NULL) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (declare (false, &corridor) == KP_MOVE_WIDE_UNAVAILABLE);
 	TEST_CHECK (!SV_MoveWideLevel ());
 }
 
@@ -231,16 +249,16 @@ static void test_slot_connection (void)
 	TEST_CHECK (table->SetPos (0, &pos) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (table->SetPos (1, &pos) == KP_MOVE_WIDE_OK);
 
-	test_clients[0].lastconnect = 3000;		// the slot given to another connection
+	test_clients[0].connection = 3;			// the slot given to another connection
 	TEST_CHECK (!SV_MoveWidePos (0, &w));
-	test_clients[1].kpnp.id = 8;			// another KPNP connection in the same millisecond
-	TEST_CHECK (!SV_MoveWidePos (1, &w));
+	TEST_CHECK (SV_MoveWidePos (1, &w));
 	TEST_CHECK (table->SetPos (0, &pos) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (SV_MoveWidePos (0, &w) && w.origin[0] == 160000);
 
 	SV_MoveWideBegin (true);				// the next level: nothing kept, and classic until declared
 	TEST_CHECK (!SV_MoveWidePos (0, &w));
-	TEST_CHECK (declare (&corridor) == KP_MOVE_WIDE_OK);
+	SV_MoveWideSpawned ();
+	TEST_CHECK (declare (true, &corridor) == KP_MOVE_WIDE_OK);
 	TEST_CHECK (!SV_MoveWidePos (0, &w));
 }
 
@@ -330,6 +348,7 @@ static void test_pmove_noslot (void)
 static void test_pmove_bad_entity (void)
 {
 	static const int32_t	bad[] = { 5000, TEST_EDICTS, -2 };
+	kp_move_wide_pos_t	pos = { { 4096, 1024, 192 }, { 0, 0, 0 } };
 	kp_pmove_wide_t	pm;
 	pmwide_t		w;
 	size_t			i;
@@ -343,6 +362,10 @@ static void test_pmove_bad_entity (void)
 		TEST_CHECK (pm.groundentity == KP_MOVE_WIDE_NO_ENTITY && pm.viewheight > 0);
 		TEST_CHECK (!SV_MoveWidePos (0, &w));
 	}
+	TEST_CHECK (table->SetPos (0, &pos) == KP_MOVE_WIDE_OK);		// a kept position stays as it was
+	stand (&pm, 64);
+	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_BAD_VALUE);
+	TEST_CHECK (SV_MoveWidePos (0, &w) && w.origin[0] == 4096);
 	floor_entity = TEST_EDICTS - 1;
 	stand (&pm, 64);
 	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
@@ -379,7 +402,8 @@ static void test_pmove_long_jump (void)
 
 	SV_MoveWideBegin (true);
 	TEST_CHECK (!pm_snap_nearest);
-	TEST_CHECK (declare (&corridor) == KP_MOVE_WIDE_OK);
+	SV_MoveWideSpawned ();
+	TEST_CHECK (declare (true, &corridor) == KP_MOVE_WIDE_OK);
 	stand (&pm, 64);
 	TEST_CHECK (table->Pmove (-1, &pm, &world) == KP_MOVE_WIDE_OK);
 
@@ -410,6 +434,67 @@ static void test_pmove_snap (void)
 	pm_snap_nearest = false;
 }
 
+// what the world says reaches the move: the water's contents (to the world's user), the floor's surface flags (a
+// slick floor keeps the velocity, its footsteps are wood's), a trace all in solid (the player does not move), and a
+// record the Trace leaves alone (nothing hit: the player falls)
+static void test_pmove_world (void)
+{
+	kp_pmove_wide_t	pm;
+
+	setup (true, true);
+	water_below = 100;
+	stand (&pm, 64);
+	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (pm.waterlevel > 0 && (pm.watertype & CONTENTS_WATER) && contents_user == &world_user);
+
+	water_below = -1e9f;
+	stand (&pm, 64);
+	pm.s.pos.velocity[0] = 800;
+	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK && pm.s.pos.velocity[0] < 800);
+	floor_flags = SURF_SLICK | SURF_WOOD;
+	stand (&pm, 64);
+	pm.s.pos.velocity[0] = 800;
+	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK && pm.s.pos.velocity[0] == 800);
+	TEST_CHECK (pm.footsteptype == 7);
+
+	trace_mode = TRACE_SOLID;
+	stand (&pm, 64);
+	pm.cmd.forwardmove = 400;
+	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (pm.s.pos.origin[0] == 512 && pm.s.pos.origin[1] == 1024 && pm.s.pos.origin[2] == 192);
+
+	trace_mode = TRACE_SILENT;
+	stand (&pm, 64);
+	pm.s.pos.origin[2] = 100 * 8;
+	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (pm.groundentity == KP_MOVE_WIDE_NO_ENTITY && pm.s.pos.origin[2] < 800 && pm.s.pos.velocity[2] < 0);
+}
+
+// the command reaches the move (a quarter turn and forward: along +y only, the view's yaw 90), and a teleport's time
+// holds the player still
+static void test_pmove_command (void)
+{
+	kp_pmove_wide_t	pm;
+	int				i;
+
+	setup (true, true);
+	stand (&pm, 64);
+	pm.s.delta_angles[1] = 0;
+	pm.cmd.forwardmove = 400;
+	pm.cmd.angles[YAW] = (int16_t)ANGLE2SHORT (90.0f);
+	for (i = 0; i < 4; i++)
+		TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (pm.s.pos.origin[0] == 512 && pm.s.pos.origin[1] > 1024);
+	TEST_CHECK (fabsf (pm.viewangles[YAW] - 90) < 0.01f);
+
+	stand (&pm, 64);
+	pm.cmd.forwardmove = 400;
+	pm.s.pm_flags = PMF_TIME_TELEPORT;
+	pm.s.pm_time = 50;
+	TEST_CHECK (table->Pmove (0, &pm, &world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (pm.s.pos.origin[0] == 512 && pm.s.pos.origin[1] == 1024 && pm.s.pm_time < 50);
+}
+
 // a player standing past 16 bits stays where it is, in 32 bits (the wide move)
 static void test_pmove_far (void)
 {
@@ -436,6 +521,8 @@ TEST_LIST = {
 	{ "pmove_reentrant", test_pmove_reentrant },
 	{ "pmove_long_jump", test_pmove_long_jump },
 	{ "pmove_snap", test_pmove_snap },
+	{ "pmove_world", test_pmove_world },
+	{ "pmove_command", test_pmove_command },
 	{ "pmove_far", test_pmove_far },
 	{ NULL, NULL }
 };

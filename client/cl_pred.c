@@ -58,12 +58,15 @@ void CL_CheckPredictionError (void)
 CL_PredictMovement
 
 Fills in what the prediction reads and runs it. Called once per drawn frame. A level whose movement the client cannot
-run (Movelevel_Client gives no step) is not predicted: only the view angles are set, as with cl_predict 0
+run (Movelevel_Client gives no step) is not predicted: only the view angles are set, as with cl_predict 0; on one whose
+movement it does not know (CL_MOVE_NONE) the predicted origin is the server's, which the crosshair's name and the lag
+record read
 =================
 */
 void CL_PredictMovement (void)
 {
 	predin_t	in;
+	int			i;
 
 	if (cls.state != ca_active)
 		return;
@@ -93,6 +96,9 @@ void CL_PredictMovement (void)
 
 	if (!CL_Predict (&in, &cl.pred) && cl_showmiss->value)
 		Com_Printf ("exceeded CMD_BACKUP\n");
+	if (cl.movement == CL_MOVE_NONE)
+		for (i=0 ; i<3 ; i++)
+			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
 }
 
 

@@ -629,7 +629,7 @@ static void test_gamedata_unit (void)
 	TEST_CHECK (pos[0] == 30000 && pos[1] == -1 && pos[2] == 12);
 	MSG_ReadDir (&rd, dir);
 	TEST_CHECK (VectorCompare (dir, bytedirs[5]));
-	TEST_CHECK (rd.readcount == rd.cursize && !rd.item_refused);
+	TEST_CHECK (rd.readcount == rd.cursize);
 
 	TEST_CASE ("too small, unusable, a position GAMEDATA cannot carry");
 	TEST_CHECK (MSG_KpnpGameData (&log, out, (int)sizeof(expect) - 1) == -1);
@@ -653,12 +653,12 @@ static void test_gamedata_items (void)
 	TEST_CHECK (MSG_ReadByte (&rd) == 44);
 	TEST_CHECK (MSG_ReadByte (&rd) == 255);
 	TEST_CHECK (MSG_ReadShort (&rd) == 4464);
-	TEST_CHECK (rd.readcount == rd.cursize && !rd.item_refused);
+	TEST_CHECK (rd.readcount == rd.cursize);
 
 	gamedata_reader (&rd, other, sizeof(other));
 	TEST_CHECK (!strcmp (MSG_ReadString (&rd), "hi") && MSG_ReadFloat (&rd) == 1.5f);
 	TEST_CHECK (MSG_ReadAngle (&rd) == 90 && MSG_ReadLong (&rd) == -1);
-	TEST_CHECK (rd.readcount == rd.cursize && !rd.item_refused);
+	TEST_CHECK (rd.readcount == rd.cursize);
 }
 
 // a GAMEDATA body the reader refuses: a protocol error, with protocol 32's read past the end
@@ -673,7 +673,7 @@ static void check_refused (const char *what, const byte *body, int len, qboolean
 		MSG_ReadPos (&rd, pos);
 	else
 		MSG_ReadByte (&rd);
-	TEST_CHECK (rd.readcount == rd.cursize + 1 && rd.item_refused);
+	TEST_CHECK (rd.readcount == rd.cursize + 1);
 }
 
 static void test_gamedata_refusals (void)
@@ -706,7 +706,7 @@ static void test_gamedata_refusals (void)
 
 	TEST_CASE ("past the last item");
 	gamedata_reader (&rd, kind_0 + 1, 0);
-	TEST_CHECK (MSG_ReadByte (&rd) == -1 && rd.readcount == 1 && !rd.item_refused);
+	TEST_CHECK (MSG_ReadByte (&rd) == -1 && rd.readcount == 1);
 }
 
 TEST_LIST =

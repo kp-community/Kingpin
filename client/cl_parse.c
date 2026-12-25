@@ -2406,7 +2406,6 @@ legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t 
 	net_message.maxsize = net_message.cursize = len;
 	net_message.readcount = 0;
 	net_message.item = item;
-	net_message.item_refused = false;
 	cl_parse_depth = 1;
 
 	result = LEGACY_OK;

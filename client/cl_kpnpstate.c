@@ -112,14 +112,14 @@ THE LEVEL AND ITS TABLES
 
 // the movement the level names (7.1): kp.pmove with no identity, or a movement module (whose positions are the classic
 // move's), is classic; kp.pmove.wide with the extension's name the wide move; the client does not predict any other
-static int KS_Movement (const kpnp_client_event *ev)
+static cl_move_t KS_Movement (const kpnp_client_event *ev)
 {
 	const char		*name = ev->u.level.movement.text;
 	const kpnp_span	id = ev->u.level.move_id;
 
 	if ((!strcmp (name, MOVELEVEL_PMOVE) && !id.n) || !strcmp (name, MOVELEVEL_MODULE))
 		return CL_MOVE_CLASSIC;
-	if (!strcmp (name, "kp.pmove.wide") && id.n == sizeof(KP_MOVE_WIDE_DRAFT1) - 1
+	if (!strcmp (name, MOVELEVEL_PMOVE_WIDE) && id.n == sizeof(KP_MOVE_WIDE_DRAFT1) - 1
 		&& !memcmp (id.p, KP_MOVE_WIDE_DRAFT1, id.n))
 		return CL_MOVE_WIDE;
 	return CL_MOVE_NONE;

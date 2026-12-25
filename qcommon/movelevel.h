@@ -28,6 +28,8 @@ See the GNU General Public License for more details.
 
 #define MOVELEVEL_PMOVE		"kp.pmove"		// the movement a level names: the engine's own
 #define MOVELEVEL_MODULE	"kp.movecode"	// a movement module, named by its SHA-256
+#define MOVELEVEL_PMOVE_WIDE	"kp.pmove.wide"	// the engine's own on 32-bit positions (game/kp_move_wide.h), named by
+										// KP_DRAFT_MOVE_WIDE_1; never selected here: the client predicts it as kp.pmove
 
 typedef void (*pmovefn_t) (pmove_t *pm);
 

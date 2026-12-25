@@ -121,9 +121,9 @@ typedef struct sizebuf_s
 	int		readcount;
 	msglog_t	*log;			// NULL, or the log every MSG_Write call into this buffer adds its item to
 	// NULL: the MSG_Read calls read bytes. Else they read GAMEDATA items: it takes the next item at data + readcount and
-	// moves readcount past it; false for a malformed item or a value outside its range (item_refused is then set)
+	// moves readcount past it; false for a malformed item. The MSG_Read calls refuse an integer or a coordinate outside
+	// 32 bits themselves. A refused item, as a missing one, leaves readcount past cursize, protocol 32's read past the end
 	qboolean	(*item) (struct sizebuf_s *msg, msgitem_t *out);
-	qboolean	item_refused;	// the item reader refused an item: the message is a protocol error
 } sizebuf_t;
 
 void SZ_Init (sizebuf_t *buf, byte *data, int length);
@@ -828,8 +828,9 @@ typedef struct
 } pmwide_t;
 
 // one move with the position and velocity in *w (in and out); pm->s.origin and pm->s.velocity are neither read nor
-// written. narrow: every value is stored as pmove_state_t's 16 bits store it, which is Kingpin 1.21's move; otherwise
-// in 32 bits, a float position or velocity outside the 32-bit range saturating at its end
+// written. narrow: *w holds 16-bit values and every value is stored as pmove_state_t's 16 bits store it, which is
+// Kingpin 1.21's move; otherwise in 32 bits: a float position or velocity outside the 32-bit range saturates at its
+// end, and one that is not a number leaves the value *w held before the move
 void PM_MoveState (pmove_t *pm, pmwide_t *w, qboolean narrow);
 void Pmove (pmove_t *pmove);		// gi.Pmove: PM_MoveState on pm->s's own position and velocity, narrow
 void PM_WidenState (const pmove_state_t *s, pmwide_t *w);	// a 16-bit position and velocity as 32-bit ones

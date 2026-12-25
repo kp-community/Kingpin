@@ -72,18 +72,22 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_VALUE    after the move: a Trace gave an entity outside -1 to the number of entities minus one, which the move
 //                read as none; pm is written all the same, and the slot's position is not changed
 // With any other status the slot's position is unchanged. The move keeps every rule, constant, float operation and
-// order of the classic move; where the classic move stores a value in 16 bits, the wide move stores it in 32, and a
-// float position or velocity outside the 32-bit range is held at the range's end. Where every stored value lies within
-// 16 bits it gives the classic move's result bit for bit. Rounding to the nearest eighth (kpded2's "snp") is the named
-// client's own setting; with client -1 it is off. Positions are exact to an eighth up to 2,097,152 units from the
-// centre and coarser beyond (the world is float); server and client compute the same, so prediction agrees anywhere.
+// order of the classic move; where the classic move stores a value in 16 bits, the wide move stores it in 32, a float
+// position or velocity outside the 32-bit range is held at the range's end, and one that is not a number (a Trace can
+// give one) keeps the value it had before the move. Where every stored value lies within 16 bits it gives the classic
+// move's result bit for bit. runscale is carried through Pmove unchanged; the client is sent ps.pmove's. Rounding to
+// the nearest eighth (kpded2's "snp") is the named client's own setting; with client -1 it is off. Positions are exact
+// to an eighth up to 2,097,152 units from the centre and coarser beyond (the world is float); server and client
+// compute the same, so prediction agrees anywhere.
 // pm is read and written during the call only; world and what it points to are used only during the call.
 //
 // The world's callbacks. Pmove calls world->Trace and world->PointContents as the classic move calls pm.trace and
 // pm.pointcontents, in the same order, with world->user. They run on the main thread, inside the Pmove call, and may
 // call gi.trace and gi.pointcontents (game.h): no other import of the game interface and no function of this table.
-// They report nothing: a Trace that cannot answer fills its record with fraction 1, endpos = end and entity -1 (nothing
-// hit). A Trace fills every member of its record; the server reads the plane through normal and dist and the surface
+// Pmove is not called from inside a callback of gi.Pmove either. To give the classic move's outputs, a Trace reports
+// what gi.trace reports: entity 0 (the world) when nothing is hit. A callback reports no failure: a Trace that cannot
+// answer fills its record with fraction 1, endpos = end and entity -1 (no entity). A Trace fills every member of its
+// record; the server reads the plane through normal and dist and the surface
 // through surface_flags only, and the move keeps the ground's flags by value, so the record may be reused.
 //
 // The player state a wide library keeps. The library keeps its own copy of each player's wide state (it saves it in
@@ -193,7 +197,7 @@ typedef struct kp_move_wide_trace_s
 	float		dist;
 	int32_t		surface_flags;		// the surface hit's flags (SURF_*), 0 for none
 	int32_t		contents;
-	int32_t		entity;				// 0 the world, or KP_MOVE_WIDE_NO_ENTITY
+	int32_t		entity;				// the entity hit (0 the world), KP_MOVE_WIDE_NO_ENTITY for none
 } kp_move_wide_trace_t;
 
 // the library's world, as Pmove asks it

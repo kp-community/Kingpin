@@ -84,13 +84,14 @@ typedef struct
 	int			pending_step_seq;	// the same for the pending command
 } prediction_t;
 
-// runs the unacknowledged commands (and the pending one) from in->base; updates p. Returns false when more than CMD_BACKUP
-// commands are outstanding: p is left as it was
+// runs the unacknowledged commands (and the pending one) from in->base, the position and velocity from in->basew (the
+// wide move with in->wide); updates p. Returns false when more than CMD_BACKUP commands are outstanding: p is left as
+// it was
 qboolean CL_Predict (const predin_t *in, prediction_t *p);
 
 // a snapshot arrived: compares the server's origin after command ack with what was predicted for it, sets p->error and
-// corrects the ring. delta gets the difference in 1/8 units; returns the sum of its absolute values. Over PRED_TELEPORT the
-// error is cleared instead
+// corrects the ring. delta gets the difference in 1/8 units; returns the sum of its absolute values (a difference or a
+// sum an int cannot hold is held at INT_MIN or INT_MAX). Over PRED_TELEPORT the error is cleared instead
 int CL_PredictCheck (prediction_t *p, int ack, const int origin[3], int delta[3]);
 
 // the player was placed by the server: there is no miss to ease out

@@ -1109,7 +1109,7 @@ static void SVK_Movement (kpnp_level_desc *level)
 
 	if (SV_LevelWide ())
 	{
-		level->movement = "kp.pmove.wide";
+		level->movement = MOVELEVEL_PMOVE_WIDE;
 		level->move_id = kpnp_span_of (KP_MOVE_WIDE_DRAFT1, sizeof(KP_MOVE_WIDE_DRAFT1) - 1);
 		return;
 	}
