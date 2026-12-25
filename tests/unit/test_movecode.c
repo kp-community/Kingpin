@@ -30,7 +30,7 @@ See the GNU General Public License for more details.
 //                    the runtime refuses the code                                                 open_runtime_refuses
 //                    kp_io_offset's records inside the memory, and one byte past it               open_io_range
 //   Movecode_Run     a copy of the state                                                          run_copy
-//                    a trace and point contents: the floor (world) and the box entity            run_trace
+//                    a trace and point contents: the floor (world), the box entity, a miss       run_trace
 //                    an output out of range, not finite, or with a token not given               run_bad_output
 //                    a record pair outside the memory or of the wrong length                      run_bad_pair
 //                    the token limit                                                              run_tokens
@@ -410,6 +410,8 @@ static byte			world_entities[2];
 static csurface_t	world_surface = { "floor", 0, 0 };
 static int			world_traces;		// the traces asked for
 static qboolean		world_escape;		// the next trace leaves by longjmp to world_jump
+static int			world_empty;		// 1: no floor and no box, a miss names no entity (as the client's world); 2: a miss
+										// names the world (as the server's)
 static jmp_buf		world_jump;
 
 // the floor at z 0, the box's top at z 32 for x 100 to 200; only a box moving down hits either
@@ -429,6 +431,11 @@ static trace_t World_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	tr.fraction = 1;
 	VectorCopy (end, tr.endpos);
 	tr.surface = &world_surface;
+	if (world_empty)
+	{
+		tr.ent = world_empty == 2 ? WORLD : NULL;
+		return tr;
+	}
 	if (travel > 0 && bottom >= top && end[2] + mins[2] < top)
 	{
 		tr.fraction = (bottom - top) / travel;
@@ -496,6 +503,7 @@ static void Test_Pmove (pmove_t *pm)
 	pm->pointcontents = World_PointContents;
 	world_traces = 0;
 	world_escape = false;
+	world_empty = 0;
 }
 
 static movecode_t *Test_Open (const byte *data, int length)
@@ -682,6 +690,19 @@ static void test_run_trace (void)
 		TEST_CHECK (pm.groundentity == BOX);
 		TEST_CHECK_ (pm.viewheight == 0.0625f, "fraction %g", pm.viewheight);	// (40 - 32) / 128
 	}
+	// a trace that hits nothing: a token when the world names an entity for it (the server's), else 0 (the client's)
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = 2048;
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	world_empty = 2;
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.groundentity == WORLD && pm.viewheight == 1);
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = 2048;
+	pm.cmd.forwardmove = sizeof(kpm_trace_t);
+	world_empty = 1;
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.groundentity == NULL && pm.viewheight == 1);
 	Movecode_Close (m);
 }
 
