@@ -36,10 +36,10 @@ TESTS = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of the replay tests
 
 from gen import bsp as gen_bsp  # noqa: E402
-from gen import content, formats  # noqa: E402
+from gen import bspxlight, content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
 from loaders.cases import BESIDE, ERR_FATAL, Answers, Case, Drop, Ok, Query, Refuse  # noqa: E402
-from loaders.formats import alias, bsp, cmquery, pak, pcx, sidecar, sp2, tga  # noqa: E402
+from loaders.formats import alias, bsp, bspx, cmquery, pak, pcx, sidecar, sp2, tga  # noqa: E402
 from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 from loaders.seeds import write_seeds  # noqa: E402
@@ -271,7 +271,7 @@ def check_generator_qbsp() -> list[str]:
     limit maps (gen_t3_*, gen/limits.py) are written in the IBSP layout only, so the generator has no QBSP form of
     either, and check_twins() checks their twins. The QBSP maps the generator writes (content.QBSP_ROOMS) are the
     twins of their two-room maps, and each map at the limits (content.LIMIT_MAPS) written in the IBSP layout has its
-    builder's QBSP form as its twin"""
+    builder's QBSP form as its twin; check_bspx_maps() checks the maps of gen/bspxlight.py"""
     problems = []
     maps = generated_maps()
     rooms = [maps[f"{name}.bsp"] for name in content.ROOMS]
@@ -285,9 +285,33 @@ def check_generator_qbsp() -> list[str]:
         if got != want:
             problems.append(f"{name}: it and the twin of {ibsp} differ at {first_difference(want, got)}")
     for name, data in maps.items():
-        known = data in rooms or Path(name).stem in {**content.QBSP_ROOMS, **content.LIMIT_MAPS}
+        known = data in rooms or Path(name).stem in {**content.QBSP_ROOMS, **content.LIMIT_MAPS, **bspxlight.maps()}
         if not known and not name.startswith(("gen_bad_", "gen_t3_")):
             problems.append(f"{name}: the generator writes no QBSP form of it to compare with")
+    return problems
+
+
+def check_bspx_maps() -> list[str]:
+    """the maps of the light-grid scenes (gen/bspxlight.py): the twin of each is the generator's QBSP form of it (so
+    widen() writes its BSPX directory again after the wider lumps), and the reference (formats/bspx.py) takes every
+    grid they hold"""
+    problems = []
+    maps = generated_maps()
+    grids = 0
+    for name, want in bspxlight.maps(qbsp=True).items():
+        data = maps[f"{name}.bsp"]
+        got = bsp.twin(data)
+        if got != want:
+            problems.append(f"{name}: widen() and the generator's QBSP file differ at {first_difference(want, got)}")
+        lumps = dict(bsp.bspx_lumps(data) or [])
+        if bspx.LGRID_NAME in lumps:
+            grids += 1
+            why = bspx.lightgrid(lumps[bspx.LGRID_NAME])[1]
+            if why:
+                problems.append(f"{name}: the reference ignores its light grid: {why}")
+    if grids != len(bspxlight.grids()):
+        problems.append(f"{grids} generated maps hold a light grid, not {len(bspxlight.grids())}")
+    print(f"{grids} generated light grids")
     return problems
 
 
@@ -623,6 +647,7 @@ def selftest(cases: Path | None) -> int:
             + check_generated(pool.map)
             + check_twins(pool.map)
             + check_generator_qbsp()
+            + check_bspx_maps()
             + check_builders()
             + check_qbsp_records()
             + check_codecs()

@@ -12,8 +12,8 @@
 # See the GNU General Public License for more details.
 """bsp_render.py: every lump of a map in the renderer's map loader:
 vertexes, edges, surfedges, lighting, planes, texinfo, faces (edges, plane, extents, styles, light offsets), leaf
-faces, visibility, leafs, nodes and models, each at the boundaries of its values. The collision loader is not run on
-these maps (tests/README.md, "The loader tests")."""
+faces, visibility, leafs, nodes, models and the BSPX light grid, each at the boundaries of its values. The collision
+loader is not run on these maps (tests/README.md, "The loader tests")."""
 
 import dataclasses
 import math
@@ -21,6 +21,7 @@ import struct
 from collections.abc import Callable, Iterator, Mapping
 
 from gen import bsp as gen_bsp
+from gen import bspxlight
 from gen import formats as gen_formats
 from loaders.cases import Case, Drop, Ok
 from loaders.cases.bsp_header import base
@@ -1301,7 +1302,8 @@ def qbsp_cases() -> Iterator[Case]:
 
 
 def bspx_cases() -> Iterator[Case]:
-    """a BSPX directory after the lumps is not read: a map with one, or with a damaged one, is the map without it"""
+    """the lumps LMSHIFT and FACENORMALS of a BSPX directory after the lumps are not read (the lighting lumps are:
+    lightgrid_cases): a map with them, or with a damaged directory, is the map without them"""
     good = base()
     good.bspx = [(b"LMSHIFT", bytes([4]) * 8), (b"FACENORMALS", bytes(16))]
     yield loads("bsp.bspx.good", "BSP-LUMP-06", "a map with a BSPX directory of two lumps", good)
@@ -1317,6 +1319,107 @@ def bspx_cases() -> Iterator[Case]:
         "accept",
         bsp=plain,
     )
+
+
+# ---- the BSPX light grid, LIGHTGRID_OCTREE (BSP-BSPX-01): each map loads, with the grid or without it ----
+
+GRID_DIST = (32.0, 32.0, 32.0)
+GRID_MINS = (-64.0, -64.0, 0.0)
+PAIRS_CYCLE = 6  # styled(): 0 to 4 pairs, then an occluded point
+LEAVES = [bspxlight.LEAF | k for k in range(bspxlight.CHILDREN)]  # tree(): leaf k as child k
+
+
+def styled(x: int, y: int, z: int) -> bspxlight.GridPoint:
+    """a point of 0 to 4 pairs of the styles 0, 1, 32 and 255 (which the lookup skips), or an occluded point"""
+    n = (x + 2 * y + 3 * z) % PAIRS_CYCLE
+    if n == PAIRS_CYCLE - 1:
+        return None
+    return [((0, 1, 32, 255)[k], 60 * k, 200 - 40 * k, 90) for k in range(n)]
+
+
+def tree(nodes: list[list[int]]) -> bytes:
+    """a grid of 2 x 2 x 2 points whose root is node 0, of nodes at (1, 1, 1) with these children, over eight leaves of
+    one point, leaf k the point of a node's child k (LEAVES)"""
+    size = (2, 2, 2)
+    leafs = [bspxlight.block(lo, n, styled) for lo, n in bspxlight.octants(size, (1, 1, 1))]
+    return bspxlight.lightgrid_octree(GRID_DIST, size, GRID_MINS, 0, [((1, 1, 1), c) for c in nodes], leafs)
+
+
+def one_point(pairs: int, *, tail: bytes = b"") -> bytes:
+    """a grid of one point of `pairs` pairs, its one leaf the root, and tail after it"""
+    leaf = ((0, 0, 0), (1, 1, 1), [[(0, 200, 180, 160)] * pairs])
+    return bspxlight.lightgrid_octree(GRID_DIST, (1, 1, 1), GRID_MINS, bspxlight.LEAF, [], [leaf], tail=tail)
+
+
+def with_bspx(*lumps: tuple[bytes, bytes]) -> bsp.Bsp:
+    b = base()
+    b.bspx = list(lumps)
+    return b
+
+
+def grid_lumps(good: bytes) -> Iterator[tuple[str, str, bytes]]:
+    """(name, what, lump): grids the renderer keeps and grids it ignores"""
+    count_at = bspxlight.LGRID_HEADER_SIZE
+    some, occluded = LEAVES[1:], [bspxlight.OCCLUDED] * (bspxlight.CHILDREN - 1)
+    chain = [[k + 1, *some] for k in range(999)] + [LEAVES]
+    past = bspxlight.block((1, 0, 0), (2, 2, 2), styled)
+    yield "good", "a node over eight leaves: points of 0 to 4 pairs of mixed styles, and occluded ones", good
+    one = bspxlight.one_leaf(GRID_DIST, (3, 2, 1), GRID_MINS, styled)
+    yield "one_leaf", "one leaf of 3 x 2 x 1 points, the root", one
+    yield "header_cut", "the header cut short: 40 of its 41 bytes", good[: count_at - 1]
+    yield "nodes_int_max", f"{INT_MAX} nodes", good[:count_at] + struct.pack("<I", INT_MAX) + good[count_at + 4 :]
+    yield "child_past_nodes", "a child that is node 1 of 1", tree([[1, *some]])
+    yield "child_past_leafs", "a child that is leaf 8 of 8", tree([[bspxlight.LEAF | 8, *some]])
+    yield "root_own_child", "the root node its own child: ignored", tree([[0, *some]])
+    yield "reached_own_child", "a node the root reaches that is its own child: ignored", tree([[1, *some]] * 2)
+    yield "unreached_own_child", "a node the root never reaches, its own child: kept", tree([LEAVES, [1, *occluded]])
+    yield (
+        "unreached_names_reached",
+        "a node the root never reaches whose child is node 1, which the root reaches: two parents, ignored",
+        tree([[1, *some], LEAVES, [1, *occluded]]),
+    )
+    yield "chain_1000", "a chain of 1000 nodes from the root, deeper than any depth cap: kept", tree(chain)
+    yield (
+        "leaf_past_grid",
+        "a leaf of 2 x 2 x 2 points from x 1 in a grid of 2 x 2 x 2",
+        bspxlight.lightgrid_octree(GRID_DIST, (2, 2, 2), GRID_MINS, bspxlight.LEAF, [], [past]),
+    )
+    yield "point_of_5", "a point of 5 pairs", one_point(5)
+    yield (
+        "occluded_root",
+        "an occluded root and no nodes or leaves: kept, a grid with no sample anywhere",
+        bspxlight.lightgrid_octree(GRID_DIST, (1, 1, 1), GRID_MINS, bspxlight.OCCLUDED, [], []),
+    )
+    yield "bytes_after", "9 bytes after the last leaf: kept", one_point(4, tail=b"\x07" * 9)
+
+
+def lightgrid_cases() -> Iterator[Case]:
+    """the light grid of a map's BSPX directory: a damaged grid, or one the directory does not hold whole, is ignored
+    and the map loads without it; the first entry of the name is the lump; the other lumps beside it are not read"""
+    good = bspxlight.eight_leaves(GRID_DIST, (4, 4, 4), GRID_MINS, (2, 2, 2), styled)
+    name = bspxlight.LGRID_NAME
+    for label, what, lump in grid_lumps(good):
+        yield loads(f"bsp.lightgrid.{label}", "BSP-BSPX-01", what, with_bspx((name, lump)))
+    others = ((b"LMSHIFT", bytes([4]) * 8), (b"FACENORMALS", bytes(16)))
+    beside = with_bspx(*others, (name, good))
+    yield loads("bsp.lightgrid.beside_others", "BSP-BSPX-01", "the grid after LMSHIFT and FACENORMALS", beside)
+    yield loads(
+        "bsp.lightgrid.first_entry_damaged",
+        "BSP-BSPX-01",
+        "two entries of the name: the first, a damaged grid, is the lump",
+        with_bspx((name, good[:40]), (name, good)),
+    )
+    plain = base()
+    data = plain.build()
+    start = len(data) + -len(data) % 4
+    at = start + 8 + bsp.BSPX_NAMELEN + 8  # the lump, after a directory of one entry
+    for label, what, count, length in (
+        ("entry_past_file", "a directory entry whose lump runs 4 bytes past the end of the file", 1, len(good) + 4),
+        ("directory_damaged", "a directory of 1000 entries in the room of one, the first a good grid", 1000, len(good)),
+    ):
+        entry = name.ljust(bsp.BSPX_NAMELEN, b"\0") + struct.pack("<ii", at, length)
+        damaged = data + bytes(start - len(data)) + b"BSPX" + struct.pack("<i", count) + entry + good
+        yield Case(f"bsp.lightgrid.{label}", "BSP-BSPX-01", what, damaged, Ok(), "accept", bsp=plain)
 
 
 def polygon_cases() -> Iterator[Case]:
@@ -1512,6 +1615,7 @@ def cases() -> Iterator[Case]:
         video_memory_cases,
         qbsp_cases,
         bspx_cases,
+        lightgrid_cases,
         polygon_cases,
         model_count_cases,
         model_range_cases,
