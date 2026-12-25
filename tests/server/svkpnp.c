@@ -32,6 +32,7 @@ See the GNU General Public License for more details.
  *   seen e= m= f= o=, gone e=                   an entity that appears in a snapshot, or leaves it
  *   event sound entity= index= ...              a kp.sound event; event class= for any other
  *   legacy msgs= print= center= stuff= layout=  a unit of protocol 32 messages: their numbers and their texts
+ *   gamedata ITEM... len=                       a unit of GAMEDATA items, and its length (GameDataEvent)
  *   diag NAME                                   a diagnostic of the library
  *   kpnp_stats snaps_received= ... NAME=n       the connection's statistics and every diagnostic it counted
  *   closed reason= cause= by_peer= text=
@@ -64,9 +65,11 @@ See the GNU General Public License for more details.
  * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
  * library's client does not. The option movecode offers the extensions the engine's client offers with movement modules
- * on (Netkpnp_Extensions). The option lab states the limits of libkpnp's lab clients (a rate of 1,000,000 bytes a second
- * and at most 4 parts to a snapshot) in place of the engine's (25000 and 32). The option stepbacks=N counts what the
- * hold-back does to the entities the client sees, with the entities 1 to N the players:
+ * on (Netkpnp_Extensions); the option wide offers only the extension of wide movement, KP_DRAFT_MOVE_WIDE_1, which the
+ * engine's client offers with them off, as a client that can play a wide level. The option lab states the limits of
+ * libkpnp's lab clients (a rate of 1,000,000 bytes a second and at most 4 parts to a snapshot) in place of the engine's
+ * (25000 and 32). The option stepbacks=N counts what the hold-back does to the entities the client sees, with the
+ * entities 1 to N the players:
  *
  *   stepback e= dist= snaps= player= at=        an entity a snapshot showed with the row its base had, after the
  *                                               snapshot before showed it with another: on screen it jumps back by dist
@@ -130,6 +133,7 @@ typedef struct
 	qboolean	damage;			// it damages a held part before it gives it back for a resume
 	qboolean	lab;			// it states the limits of libkpnp's lab clients, not the engine's
 	qboolean	movecode;		// it offers the extensions of the engine's client with movement modules on
+	qboolean	wide;			// it offers only the extension of wide movement, KP_DRAFT_MOVE_WIDE_1
 	int			players;		// it counts step-backs and gaps (the option stepbacks=N), the entities 1 to this the players
 } skopt_t;
 
@@ -356,6 +360,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->lab = true;
 	else if (!strcmp (option, "movecode"))
 		o->movecode = true;
+	else if (!strcmp (option, "wide"))
+		o->wide = true;
 	else if (!strncmp (option, "stepbacks=", 10) && Count (option + 10, SK_ENTITIES, &v))
 		o->players = (int)v;
 	else if (!strcmp (option, "signon"))
@@ -420,8 +426,8 @@ static qboolean Create (int number)
 	cfg.software = "kpsvclient";
 	cfg.versions = &version;
 	cfg.version_count = 1;
-	if (k->opt.movecode)
-		cfg.ext = Netkpnp_Extensions (true, &cfg.ext_count);
+	if (k->opt.movecode || k->opt.wide)
+		cfg.ext = Netkpnp_Extensions (k->opt.movecode, &cfg.ext_count);
 	if (kpnp_client_create (&cfg, &k->client) != KPNP_OK)
 		return false;
 	binds = MSG_KpnpBinds (&count);
@@ -884,6 +890,42 @@ static void LegacyEvent (skc_t *k, const kpnp_span unit)
 	}
 	net_message = saved;
 	Logf (k, "legacy msgs=%s%s%s", msgs, t ? " " : "", text);
+}
+
+// a unit of GAMEDATA items (KP-RFC 0003 9.3), each as its kind's letter and its value: b byte, s short, l long, f float
+// (its bits), t string, p position (eighths), d direction, a angle; "!" ends a body the codec refuses
+static void GameDataEvent (skc_t *k, kpnp_span unit)
+{
+	static const char	letters[] = "?bslftpda";
+	kpnp_gamedata_item	it;
+	char				items[SK_LINE - 64], part[200];
+	size_t				n = 0, used;
+	kpnp_span			rest = unit;
+
+	items[0] = 0;
+	while (rest.n)
+	{
+		memset (&it, 0, sizeof(it));
+		it.size = sizeof(it);
+		if (kpnp_gamedata_read (rest, &it, &used) != KPNP_OK)
+		{
+			Append (items, sizeof(items), &n, " !");
+			break;
+		}
+		if (it.kind == KPNP_GD_POSITION)
+			snprintf (part, sizeof(part), "%lld,%lld,%lld", (long long)it.pos[0], (long long)it.pos[1],
+				(long long)it.pos[2]);
+		else if (it.kind == KPNP_GD_FLOAT)
+			snprintf (part, sizeof(part), "%08x", it.f32);
+		else if (it.kind == KPNP_GD_STRING)
+			Show (part, sizeof(part), it.text.p, it.text.n);
+		else
+			snprintf (part, sizeof(part), "%lld", (long long)it.num);
+		Append (items, sizeof(items), &n, " %c%s", letters[it.kind < sizeof(letters) - 1 ? it.kind : 0], part);
+		rest.p += used;
+		rest.n -= used;
+	}
+	Logf (k, "gamedata%s len=%u", items, (unsigned)unit.n);
 }
 
 // the connection ended: its statistics, then how
@@ -1423,7 +1465,7 @@ static svkpnp_state_t Events (skc_t *k)
 			if (ev.u.game_bytes.kind == KPNP_GB_LEGACY)
 				LegacyEvent (k, ev.u.game_bytes.unit);
 			else
-				Logf (k, "gamedata len=%u", (unsigned)ev.u.game_bytes.unit.n);
+				GameDataEvent (k, ev.u.game_bytes.unit);
 			break;
 		case KPNP_CEV_DIAGNOSTIC:
 			DiagnosticEvent (k, &ev);

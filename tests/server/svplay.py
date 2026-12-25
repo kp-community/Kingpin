@@ -329,6 +329,18 @@ def ticks_expectation(words: list[str], played: Played) -> str:
     return "" if steps == [int(words[3])] else f"the ticks of the snapshots step by {steps}"
 
 
+def reach_expectation(words: list[str], played: Played) -> str:
+    """why the play does not meet an expect line of the form <client> kpnp_reach <entity> <x> (a snapshot the KPNP
+    client read lists the entity at an x of at least x units), or "" when it does"""
+    if len(words) != 5 or not words[3].isdigit() or not words[4].lstrip("-").isdigit():  # noqa: PLR2004
+        return "not a form of expect line"
+    shown = re.compile(rf" {words[3]}:m-?\d+f-?\d+@(-?[0-9.]+),")
+    xs = [float(m[1]) for c, t in played.kpnp if c == words[1] and t.startswith("snap ") for m in shown.finditer(t)]
+    if not xs:
+        return "no snapshot lists the entity"
+    return "" if max(xs) >= int(words[4]) else f"the entity reaches x = {max(xs)}"
+
+
 def trace_expectation(words: list[str], played: Played) -> str:
     """why the play does not meet an expect line of the form ge_count <n> "<text>"... (exactly n calls into the game
     hold every text) or ge_levels <n> <first> <last> "<text>"... (the same of the calls from the first's
@@ -412,6 +424,7 @@ FORMS: dict[str, Callable[[list[str], Played], str]] = {
     "status_ping": status_expectation,
     "status_rtt": status_expectation,
     "kpnp_ticks": ticks_expectation,
+    "kpnp_reach": reach_expectation,
 }
 
 
@@ -433,7 +446,8 @@ def expectation(line: str, played: Played) -> str:
     "<text>"" (a KPNP client's library told it something that starts with text: a kpnp line), "expect <client> nokpnp
     "<text>"" (none did), "expect <client> kpnp_count "<text>" <n>" (exactly n kpnp lines start with text), "expect
     <client> kpnp_order "<text>"..." (kpnp lines start with each text, in that order), "expect <client> kpnp_ticks
-    <n>" (each snapshot the client read is of the tick n after the one before), "expect con "<text>"..." (a
+    <n>" (each snapshot the client read is of the tick n after the one before), "expect <client> kpnp_reach <entity>
+    <x>" (a snapshot the client read lists the entity at an x of at least x units), "expect con "<text>"..." (a
     console line holds every text), "expect nocon "<text>"..." (none does), "expect log "<text>"..." and "expect
     nolog "<text>"..." (the same of the events of the structured log, from the event's name on: the server's
     kpnp.closed is there and never on the console), "expect log_count <n> "<text>"..." (exactly n events hold every

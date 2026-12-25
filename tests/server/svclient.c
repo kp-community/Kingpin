@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
  * rate (the connect word fps, and the rate it asks for when told the server's). A query client (an input file
  * of oob and wait lines) sends those connectionless datagrams at its join time and never connects. A client with the
  * option kpnp plays its input file through libkpnp's client once it has entered its level (svkpnp.c): its moves are
- * commands.
+ * commands. A client at the address "local" is the server's local client: its datagrams come from the loopback.
  *
  * It writes with the engine's own functions: the netchan, the move writer and the move checksum. Of what the server
  * sends it reads the challenge, the stuffed commands, the server's final message and the number of the frame it
@@ -82,6 +82,8 @@ typedef struct
 	int					fps;				// it adds the connect word fps and asks for this update rate (the option fps or
 											// fps=N; 0: the server's rate; -1: it does not)
 	qboolean			kpnp;				// it asks for KPNP (the option kpnp)
+	qboolean			later;				// with kpnp: its first connection is protocol 32's, and it asks for KPNP once
+											// the server has sent it svc_reconnect (the option later)
 	qboolean			accepted;			// its connection is a KPNP one, until it starts again
 	int					hs_packets;			// the reliable datagrams that came from its new to its precache
 	char				(*hs_strings)[MAX_QPATH];	// the configstrings it was sent since its new
@@ -92,11 +94,25 @@ static svclient_t	clients[SVCLIENT_MAX + 1];
 static netadr_t		server;
 static int			sending;
 
+// a client's address: a numeric one with a port, or "local", the loopback (one client: every loopback address is the
+// same)
+static qboolean Address (const char *address, netadr_t *adr)
+{
+	char	copy[64];
+
+	snprintf (copy, sizeof(copy), "%s", address);
+	if (strcmp (copy, "local"))
+		return copy[0] >= '0' && copy[0] <= '9' && NET_StringToAdr (copy, adr) && adr->port;
+	memset (adr, 0, sizeof(*adr));
+	adr->type = NA_LOOPBACK;
+	adr->port = PORT_CLIENT;		// (any port: the loopback has none)
+	return !Svclient_Find (*adr);
+}
+
 qboolean Svclient_Add (int number, const char *address, int qport, const char *input, int join, int leave, char *error,
 	int size)
 {
 	svclient_t		*c;
-	char			copy[64];
 
 	if (number < 1 || number > SVCLIENT_MAX || clients[number].used)
 	{
@@ -104,10 +120,10 @@ qboolean Svclient_Add (int number, const char *address, int qport, const char *i
 		return false;
 	}
 	c = &clients[number];
-	snprintf (copy, sizeof(copy), "%s", address);
-	if (copy[0] < '0' || copy[0] > '9' || !NET_StringToAdr (copy, &c->adr) || !c->adr.port)
+	if (!Address (address, &c->adr))
 	{
-		snprintf (error, size, "client %d: not a numeric address with a port: %s", number, address);
+		snprintf (error, size, "client %d: not a numeric address with a port, or a second local client: %s", number,
+			address);
 		return false;
 	}
 	if (qport < 0 || qport > 0xffff || join < 0 || (leave && leave <= join))
@@ -155,6 +171,8 @@ qboolean Svclient_Option (int number, const char *option)
 	}
 	else if (!strcmp (option, "kpnp") && Svkpnp_Available ())
 		c->kpnp = true;
+	else if (!strcmp (option, "later") && c->kpnp)
+		c->later = true;
 	else if (c->kpnp && Svkpnp_Option (number, option))	// the options of a KPNP client (after the option kpnp)
 		;
 	else if (!strncmp (option, "rejoin=", 7))
@@ -437,7 +455,7 @@ void Svclient_Frame (int now)
 				c->challenge + (c->wrong_challenge ? 1 : 0), c->input.info, c->compress ? " cmp=1" : "",
 				c->fps >= 0 ? " fps" : "");
 			word[0] = 0;
-			if (c->kpnp)		// the request's size with its four bytes of all ones and its line feed (KP-RFC 0003 4.1)
+			if (c->kpnp && !c->later)	// the request's size with its four bytes of all ones and its line feed (4.1)
 				Svkpnp_Word (n, 4 + (size_t)len + 1, word, sizeof(word));
 			snprintf (text + len, sizeof(text) - len, "%s\n", word);
 			OutOfBand (n, text);
@@ -487,7 +505,7 @@ static void Connectionless (svclient_t *c, const char *text, int now)
 	svkpnp_answer_t	kpnp = SVKPNP_P32;
 
 	// a client that asked for KPNP gives the answer to the library first
-	if (c->state == STATE_CONNECTING && c->kpnp && !strncmp (text, "client_connect", 14))
+	if (c->state == STATE_CONNECTING && c->kpnp && !c->later && !strncmp (text, "client_connect", 14))
 		kpnp = Svkpnp_Answer ((int)(c - clients), text, false, now);
 	if (kpnp == SVKPNP_KPNP)
 	{
@@ -702,7 +720,10 @@ static void Payload (svclient_t *c, const byte *p, int len, qboolean reliable, i
 	if (FinalMessage (p, len, &reconnect))
 	{
 		if (reconnect)
+		{
 			Restart (c, STATE_IDLE, now);
+			c->later = false;
+		}
 		else
 		{
 			c->state = STATE_LEFT;

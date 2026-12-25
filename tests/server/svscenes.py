@@ -67,7 +67,8 @@ def quoted(s: str) -> str:
 @dataclass
 class Client:
     """a scripted client: when it joins and leaves (milliseconds; leave 0: it stays), its options (the client line's
-    words after the input file), its rate, and its input file's lines; a query client has oob and wait lines only"""
+    words after the input file), its rate, and its input file's lines; a query client has oob and wait lines only; a
+    local one is the server's local client (its datagrams come from the loopback)"""
 
     number: int
     join: int
@@ -76,6 +77,7 @@ class Client:
     rate: int | str = RATE
     options: list[str] = field(default_factory=list)
     query: bool = False
+    local: bool = False
     buttons: int = field(default=0, init=False)
     ver: int = 122
 
@@ -132,6 +134,11 @@ class Client:
     def text(self) -> str:
         return "\n".join(["svin 1", *self.lines]) + "\n"
 
+    @property
+    def address(self) -> str:
+        """the client line's address: a remote player's own, or the loopback's"""
+        return "local" if self.local else f"10.0.0.{self.number}:27901"
+
 
 @dataclass
 class Scenario:
@@ -172,8 +179,11 @@ class Scenario:
         query: bool = False,
         rate: int | str = RATE,
         ver: int = 122,
+        local: bool = False,
     ) -> Client:
-        c = Client(len(self.clients) + 1, join, leave, rate=rate, options=list(options), query=query, ver=ver)
+        c = Client(
+            len(self.clients) + 1, join, leave, rate=rate, options=list(options), query=query, ver=ver, local=local
+        )
         self.clients.append(c)
         return c
 
@@ -256,6 +266,11 @@ class Scenario:
     def expect_kpnp_order(self, number: int, *texts: str) -> None:
         """kpnp lines of client number start with each of texts, in that order (others may lie between)"""
         self.expects.append(f"expect {number} kpnp_order " + " ".join(f'"{t}"' for t in texts))
+
+    def expect_kpnp_reach(self, number: int, entity: int, x: int) -> None:
+        """a snapshot KPNP client number read lists entity at an x of at least x units (its snap line's first
+        entities)"""
+        self.expects.append(f"expect {number} kpnp_reach {entity} {x}")
 
     def expect_kpnp_ticks(self, number: int, step: int) -> None:
         """each snapshot KPNP client number read is of the tick step after the one before"""
@@ -370,7 +385,7 @@ class Scenario:
         clients = [
             " ".join(
                 [
-                    f"client {c.number} 10.0.0.{c.number}:27901 {1000 + c.number} {c.join} {c.leave}",
+                    f"client {c.number} {c.address} {1000 + c.number} {c.join} {c.leave}",
                     f"{name}.{c.number}.txt",
                     *c.options,
                 ]
@@ -2960,7 +2975,8 @@ def kpnp_movecode() -> Scenario:
     movement = f"movement name=kp.movecode id={sha}"
     s.expect_kpnp_order(1, "connected", f"ext name={modfile.extension()}", "level serial=1", movement)
     s.expect_kpnp(1, f"level serial=1 map={MAP} open=0")
-    s.expect_kpnp_count(1, "ext name=", 1)
+    s.expect_kpnp(1, "ext name=KP_DRAFT_MOVE_WIDE_1")  # (the engine's client offers wide movement too)
+    s.expect_kpnp_count(1, "ext name=", 2)
     s.expect_kpnp_count(1, "file marked ", 1)
     s.expect_kpnp(1, f"file marked path={store} size={len(module)} hash={sha} needed=0 in_band=1 ")
     s.expect_kpnp_order(
@@ -2978,4 +2994,216 @@ def kpnp_movecode() -> Scenario:
     s.expect(3, "free", 3000)
     for text in ("kpmove/", MOVE_PATH, "kp.movecode"):
         s.expect_no_got(3, text)
+    return s
+
+
+# ---- wide movement (game/kp_move_wide.h): a level the stub game declares wide, played over KPNP only ----
+
+WIDE_MAP = "gen_wide"  # the corridor along x, from -40,000 to 40,000 (tests/replay/gen/bsp.py)
+WIDE_BOUNDS = (-40000, 0, 0, 40000, 256, 256)  # the region the stub game declares: the corridor
+WIDE_DECLARED = "wide declare 2 2 0"  # the stub game's two refused declarations (BAD_VALUE), then its own (OK)
+WIDE_CONSOLE = "The map {} uses wide movement: only KPNP clients can join."  # a dedicated server's line
+WIDE_LOCAL = "print\\x0aThis level needs KPNP: set cl_kpnp 1 and connect again."  # the local protocol 32 refusal
+WIDE_MOVEMENT = f"movement name=kp.pmove.wide id={b'KP_DRAFT_MOVE_WIDE_1'.hex()}"  # the scripted client's line for it
+SVC_TEMP_ENTITY, TE_EXPLOSION1 = 4, 6  # the stub game's explosion: its message and its type (the first two items)
+
+
+def wide(s: Scenario, frame: int = 0) -> None:
+    """the stub game declares a level wide: the map's own at frame 0 (while it loads), the next map's later; the server
+    serves it with sv_kpnp 1, the dedicated server's condition"""
+    s.set("sv_kpnp", "1")
+    s.sv(frame, "wide", *WIDE_BOUNDS)
+
+
+@scenario
+def wide_declared() -> Scenario:
+    """The stub game declares gen_wide wide while it spawns its entities on a dedicated server with sv_kpnp 1: its
+    declarations with equal bounds and with a bound out of range are refused (BAD_VALUE), its own is accepted (OK), and
+    the console's line names wide movement, which only KPNP clients can play."""
+    s = new(wide_declared, 3000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.expect_con(WIDE_DECLARED)
+    s.expect_con(WIDE_CONSOLE.format(WIDE_MAP))
+    return s
+
+
+@scenario
+def wide_unavailable() -> Scenario:
+    """A dedicated server with sv_kpnp 0 cannot serve a wide level (no client could join it): the stub game's
+    declaration of gen_rooms is answered UNAVAILABLE, the level stays open, and a protocol 32 client joins and walks."""
+    s = new(wide_unavailable, 4000)
+    s.set("sv_kpnp", "0")
+    s.sv(0, "wide", *WIDE_BOUNDS)
+    walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3500)
+    s.expect_con("wide declare 2 2 4")
+    s.expect_no_con("wide movement")
+    s.expect(1, "spawned", 3000)
+    return s
+
+
+@scenario
+def wide_p32_remote() -> Scenario:
+    """On a wide level a protocol 32 client from another machine is refused after its challenge with the sentence and
+    KPNP's ending, has no slot, and the game hears of no connection."""
+    s = new(wide_p32_remote, 4000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.client(500).move(MOVE_MSEC)
+    s.expect_sent(1, REFUSED.format(WIDE_MAP) + KPNP_END)
+    s.expect_ge_count(0, "ClientConnect")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def wide_local_p32() -> Scenario:
+    """On a wide level the server's local client asks to join over protocol 32: it is refused with the print that says
+    how it gets in (set cl_kpnp 1 and connect again), and has no slot."""
+    s = new(wide_local_p32, 4000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.client(500, local=True).move(MOVE_MSEC)
+    s.expect_sent(1, WIDE_LOCAL)
+    s.expect_ge_count(0, "ClientConnect")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def wide_change_local() -> Scenario:
+    """The server's local client plays an open level over protocol 32 when the operator changes to a wide one
+    (gamemap): the game hears ClientDisconnect for it, the client is sent the print and svc_reconnect, connects again
+    with its KPNP connect word, offering wide movement, and the game hears ClientConnect; it is sent the wide level,
+    enters it and is spawned."""
+    s = new(wide_change_local, 9000)
+    c = s.client(500, local=True, options=("kpnp", "later", "wide"))
+    walk(c, [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 8000)
+    wide(s, 20)
+    s.op(4000, f"gamemap {WIDE_MAP}")
+    s.expect(1, "spawned", 3500)
+    s.expect_con(WIDE_DECLARED)
+    s.expect_ge_levels(1, 2, 2, "ClientDisconnect")
+    s.expect_ge_levels(1, 2, 2, "ClientConnect ent=1")  # (the trace's line for the call; its answer is another)
+    s.expect_con(WIDE_CONSOLE.format(WIDE_MAP))
+    s.expect_kpnp_order(1, "accepted", f"level serial=1 map={WIDE_MAP} open=0", WIDE_MOVEMENT, "entered serial=1")
+    s.expect(1, "spawned", 8500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def wide_serverrecord() -> Scenario:
+    """On a wide level the operator asks for a server demo: serverrecord refuses with a line (the demo is written in
+    protocol 32, which cannot hold the level) and writes no file."""
+    s = new(wide_serverrecord, 3000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.op(1000, "serverrecord widedemo")
+    s.expect_con("This level uses wide movement: a server demo")
+    s.expect_no_con("recording to")
+    return s
+
+
+@scenario
+def wide_probe() -> Scenario:
+    """A KPNP client that offers wide movement is in the game on a wide level when the stub game runs the extension's
+    probe checklist (wideprobe): every check answers as the extension's rules say."""
+    s = new(wide_probe, 5000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.client(500, options=("kpnp", "wide")).move(MOVE_MSEC)
+    s.sv(30, "wideprobe")
+    s.expect_con("wideprobe pmove_slot ")
+    s.expect_no_con("wideprobe", "FAIL")
+    s.expect(1, "spawned", 4500)
+    return s
+
+
+@scenario
+def kpnp_wide_level() -> Scenario:
+    """A KPNP client that offers wide movement joins a wide level: its LEVEL has the open bit clear and names the
+    movement kp.pmove.wide with the identity KP_DRAFT_MOVE_WIDE_1; it enters, walks along the corridor and leaves with
+    its CLOSE, with nothing its library could not hold."""
+    s = new(kpnp_wide_level, 6000)
+    s.map = WIDE_MAP
+    wide(s)
+    walk(s.client(500, 5000, options=("kpnp", "wide")), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 4000)
+    s.expect_con(WIDE_DECLARED)
+    s.expect_kpnp_order(1, "accepted", f"level serial=1 map={WIDE_MAP} open=0", WIDE_MOVEMENT, "entered serial=1")
+    s.expect_left(1)
+    s.expect_clean(1)
+    s.expect(1, "spawned", 4500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_wide_noext() -> Scenario:
+    """A KPNP client that does not offer wide movement asks to join a wide level: it is accepted and says hello, and the
+    server closes its connection with reason 3 (a needed extension is not active) and a text that names the extension,
+    before any LEVEL; its slot is free."""
+    s = new(kpnp_wide_noext, 4000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.expect_kpnp(1, "accepted")
+    s.expect_kpnp(1, "closed reason=3 ")
+    s.expect_kpnp(1, "closed reason=3 cause=1 by_peer=1 text=this level needs KP_DRAFT_MOVE_WIDE_1")
+    s.expect_no_kpnp(1, "level ")
+    s.expect_log("kpnp.closed", "client=bot01", "reason=extension")
+    s.expect(1, "free", 3500)
+    return s
+
+
+@scenario
+def kpnp_wide_remote_off() -> Scenario:
+    """A listen server (dedicated 0, a deathmatch; the host's own client connects through the loopback) with sv_kpnp 0
+    starts a wide level: it prints that the local client plays it over KPNP and that only the host can join, and a KPNP
+    client from another machine that offers wide movement is refused at the door as a protocol 32 client is, with the
+    sentence and no KPNP ending; it is never accepted."""
+    s = new(kpnp_wide_remote_off, 4000)
+    s.map = WIDE_MAP
+    s.set("dedicated", "0")
+    s.set("deathmatch", "1")
+    s.set("sv_kpnp", "0")
+    s.sv(0, "wide", *WIDE_BOUNDS)
+    s.client(500, options=("kpnp", "wide")).move(MOVE_MSEC)
+    s.expect_con("The map gen_wide uses wide movement: the local client plays it over KPNP.")
+    s.expect_con("This level uses wide movement: only the host can join (sv_kpnp is 0).")
+    s.expect_no_kpnp(1, "accepted")
+    s.expect_sent(1, REFUSED.format(WIDE_MAP) + "\\x0a")
+    s.expect(1, "free", 3500)
+    return s
+
+
+@scenario
+def kpnp_wide_gamedata() -> Scenario:
+    """A KPNP client that offers wide movement is in the game on a wide level when the stub game sends an explosion at
+    x = 20,000, past protocol 32's 4,096: it arrives as GAMEDATA, its position whole (160,000 eighths)."""
+    s = new(kpnp_wide_gamedata, 5000)
+    s.map = WIDE_MAP
+    wide(s)
+    s.client(500, options=("kpnp", "wide")).move(MOVE_MSEC)
+    s.sv(30, "tent", "all", 20000, 128, 64)
+    s.expect_con(WIDE_DECLARED)
+    s.expect_kpnp_order(1, "entered serial=1", f"gamedata b{SVC_TEMP_ENTITY} b{TE_EXPLOSION1} p160000,1024,512 ")
+    s.expect_no_kpnp(1, f"legacy msgs={SVC_TEMP_ENTITY}")
+    s.expect_clean(1)
+    s.expect(1, "spawned", 4500)
+    return s
+
+
+@scenario
+def kpnp_wide_walk() -> Scenario:
+    """A KPNP client that offers wide movement walks along gen_wide's corridor from its start at x = 128 to past
+    x = 12,000, three times protocol 32's reach: the server moves it with the stub game's wide moves and its
+    snapshots show it there."""
+    s = new(kpnp_wide_walk, 48000)
+    s.map = WIDE_MAP
+    wide(s)
+    walk(s.client(500, options=("kpnp", "wide")), [(46000, 0, 400, 0, 0)], 47000)
+    s.expect_kpnp_reach(1, 1, 12000)
+    s.expect_clean(1)
+    s.expect(1, "spawned", 47500)
     return s
