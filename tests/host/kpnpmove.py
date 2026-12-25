@@ -47,8 +47,8 @@ With --demo (host.kpnp_movecode_demo), instead:
              refuses for its movement (no close, no line that it cannot run the module) and fetches nothing. libkpnp
              0.1.0's demo player ends play of a recording whose server activated an extension it does not implement
              (kp-network-protocol issue #1): that end, after a record run that passed, and only that end, skips (77)
-Linux only (the stub game library and the generated content are); skipped (77) elsewhere, and when the engine has no
-KPNP. The logs of every program go to --out."""
+Linux only, as kpnpdl.py's generated runs (the engine programs with SDL's dummy drivers, a base folder linked under
+/tmp); skipped (77) elsewhere, and when the engine has no KPNP. The logs of every program go to --out."""
 
 import argparse
 import hashlib
@@ -412,7 +412,7 @@ def main() -> int:
     p.add_argument("--demo", action="store_true", help="the record and play runs instead of the others")
     a = p.parse_args()
     if not LINUX:
-        print("kpnpmove: needs Linux (the stub game library and the generated content): skipped")
+        print("kpnpmove: needs Linux, as kpnpdl.py's generated runs: skipped")
         return SKIP
     a.sdl = None
     out = Path(a.out)

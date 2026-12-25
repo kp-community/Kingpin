@@ -32,8 +32,8 @@ in the headless test host, on the generated content. The move.module events are 
   damaged   the module with its first byte changed: the server refuses it (the event with a reason, and its console
             line) and runs Pmove: the same walk as the control's.
 
-The test module is the engine's own Pmove compiled to WebAssembly, so its walk is the control's. Exit 77 where kphost is
-not built (it builds on Linux only)."""
+The test module is the engine's own Pmove compiled to WebAssembly, so its walk is the control's. Linux only, as the
+client scenes (on Windows kphost plays the server scenarios only); exit 77 where kphost is not built."""
 
 import argparse
 import sys
