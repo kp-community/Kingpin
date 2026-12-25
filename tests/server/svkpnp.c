@@ -82,6 +82,7 @@ See the GNU General Public License for more details.
 #include <stdarg.h>
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/msg_kpnp.h"
+#include "../../qcommon/net_kpnp.h"
 #include "../host/host.h"
 #include "svclient.h"
 #include "kpnp/kpnp.h"
@@ -220,27 +221,6 @@ _Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's ro
 
 static skc_t	sk[SVCLIENT_MAX + 1];
 static skopt_t	options[SVCLIENT_MAX + 1];		// kept when a client starts again
-
-static void *Allocate (void *ctx, size_t bytes, size_t align)
-{
-	(void)ctx;
-	return aligned_alloc (align, (bytes + align - 1) / align * align);
-}
-
-static void Release (void *ctx, void *p, size_t bytes)
-{
-	(void)ctx;
-	(void)bytes;
-	free (p);
-}
-
-static kpnp_result Fill (void *ctx, kpnp_mspan out)
-{
-	(void)ctx;
-	if (out.n)
-		Sys_RandomBytes (out.p, out.n);
-	return KPNP_OK;
-}
 
 static kpnp_time_us Time (int now)
 {
@@ -419,13 +399,7 @@ static qboolean Create (int number)
 	limits.max_table_entries = 65536;
 	limits.history = 32;
 	limits.max_parts = k->opt.lab ? SK_LAB_PARTS : 32;
-	memset (&alloc, 0, sizeof(alloc));
-	alloc.size = sizeof(alloc);
-	alloc.allocate = Allocate;
-	alloc.release = Release;
-	memset (&rnd, 0, sizeof(rnd));
-	rnd.size = sizeof(rnd);
-	rnd.fill = Fill;
+	Netkpnp_Ports (&alloc, &rnd);		// the engine's allocator and random source (aligned_alloc is not in every C library)
 	memset (&cfg, 0, sizeof(cfg));
 	cfg.size = sizeof(cfg);
 	cfg.limits = &limits;
