@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
 #include "server.h"
 #include "../qcommon/movelevel.h"
 
@@ -508,6 +509,18 @@ static qboolean SV_TooSoon (const client_t *cl, netadr_t adr)
 	return since < (int)sv_reconnect_limit->value * 1000;
 }
 
+// a number of a client's userinfo (0 when it has none), held to at most hi and then at least lo
+static int SV_InfoNumber (const char *s, int lo, int hi)
+{
+	long	n = strtol (s, NULL, 10);
+
+	if (n > hi)
+		n = hi;
+	if (n < lo)
+		n = lo;
+	return (int)n;
+}
+
 /*
 ==================
 SV_ReadConnectWords
@@ -523,7 +536,7 @@ static void SV_ReadConnectWords (client_t *cl, char *userinfo)
 
 	cl->framediv = SV_BASE_MSEC / svs.frame_msec;
 	ver = Info_ValueForKey (userinfo, "ver");
-	if (!strncmp (ver, "121p", 4) && atoi (ver + 4) >= 11)
+	if (!strncmp (ver, "121p", 4) && SV_InfoNumber (ver + 4, 0, INT_MAX) >= 11)
 		cl->varfps = true;
 	for (i = 5; i < Cmd_Argc (); i++)
 	{
@@ -1201,15 +1214,11 @@ static void SV_SetClientRate (client_t *cl)
 	char	*val;
 	int		max;
 
-	val = Info_ValueForKey (cl->userinfo, "rate");
-	cl->rate = val[0] ? atoi (val) : 5000;
 	max = 15000;
 	if (sv_maxrate->value > 0 && sv_maxrate->value < max && cl->netchan.remote_address.type != NA_LOOPBACK)
 		max = (int)sv_maxrate->value;
-	if (cl->rate > max)
-		cl->rate = max;
-	if (cl->rate < 100)
-		cl->rate = 100;
+	val = Info_ValueForKey (cl->userinfo, "rate");
+	cl->rate = SV_InfoNumber (val[0] ? val : "5000", 100, max);
 	if (cl->rate < SV_FAST_RATE && cl->framediv < SV_BASE_MSEC / svs.frame_msec)
 		SV_SetUpdateRate (cl, 10);
 }
@@ -1419,24 +1428,14 @@ void SV_UserinfoChanged (client_t *cl)
 	// rate command
 	SV_SetClientRate (cl);
 
-	// msg command
 	// ver command (Kingpin addition: client_version)
-	val = Info_ValueForKey (cl->userinfo, "ver");
-	if (val && strlen(val))
-	{
-		i = atoi(val);
-		cl->client_version = i;
-		if (cl->client_version < 100)
-			cl->client_version = 100;
-	}
-	else
-		cl->client_version = 100;
+	cl->client_version = SV_InfoNumber (Info_ValueForKey (cl->userinfo, "ver"), 100, INT_MAX);
 
 	// msg command
 	val = Info_ValueForKey (cl->userinfo, "msg");
 	if (strlen(val))
 	{
-		cl->messagelevel = atoi(val);
+		cl->messagelevel = SV_InfoNumber (val, INT_MIN, INT_MAX);
 	}
 
 }

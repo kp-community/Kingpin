@@ -68,7 +68,7 @@ class Client:
     join: int
     leave: int
     lines: list[str] = field(default_factory=list)
-    rate: int = RATE
+    rate: int | str = RATE
     options: list[str] = field(default_factory=list)
     query: bool = False
     buttons: int = field(default=0, init=False)
@@ -96,10 +96,17 @@ class Client:
         self.lines.extend([f"u {MOVE_MSEC} impulse={number}", f"u {MOVE_MSEC} impulse=0"])
 
     def info(
-        self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = RATE, msg: int = 0, ver: int = 122
+        self,
+        *,
+        name: str = "",
+        skin: str = "male_thug/001 001 001",
+        rate: int | str = RATE,
+        msg: int = 0,
+        ver: int = 122,
     ) -> None:
         """a userinfo: the first is the one the client connects with, a later one a change (the name is botNN unless
-        given; msg, when above 0, is the message level the client asks for; ver is the release it states)"""
+        given; rate is a number or any text the client states; msg, when above 0, is the message level the client asks
+        for; ver is the release it states)"""
         info = f"\\name\\{name or f'bot{self.number:02d}'}\\skin\\{skin}\\rate\\{rate}\\hand\\0\\fov\\90\\ver\\{ver}"
         if msg:
             info += f"\\msg\\{msg}"
@@ -158,7 +165,7 @@ class Scenario:
         *,
         options: tuple[str, ...] = (),
         query: bool = False,
-        rate: int = RATE,
+        rate: int | str = RATE,
         ver: int = 122,
     ) -> Client:
         c = Client(len(self.clients) + 1, join, leave, rate=rate, options=list(options), query=query, ver=ver)
@@ -1172,6 +1179,25 @@ def rate() -> Scenario:
     s.expect(2, "spawned", 7500)
     s.expect_suppressed(1)
     s.expect_gaps(1)
+    return s
+
+
+@scenario
+def rate_text() -> Scenario:
+    """One client states rates that are not plain numbers between 100 and 15000: it connects with one past what any
+    integer holds, which the server holds to 15000, then states one as far below, held to 100, then 2^32 + 100 (which
+    a 32-bit integer would read as 100), held to 15000, then a word, read as 0 and held to 100, and last 8000 with
+    text after it, read as 8000."""
+    s = new(rate_text, 6000)
+    c = s.client(500, rate="99999999999999999999")
+    c.move(1000)
+    for text in ("-99999999999999999999", "4294967396", "fast", "8000bytes"):
+        c.info(rate=text)
+        c.move(800)
+    c.move(500)
+    for held, time in ((15000, 1200), (100, 2300), (15000, 3100), (100, 3900), (8000, 5000)):
+        s.expect_rate(1, held, time)
+    s.expect(1, "spawned", 5500)
     return s
 
 
