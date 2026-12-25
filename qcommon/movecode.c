@@ -104,15 +104,15 @@ static int MC_Refuse (movecode_t *m, const char *fmt, ...)
 	return -1;
 }
 
-// count arguments' bits as floats; false: one is not finite
-static qboolean MC_Floats (const uint32_t *args, float *v, int count)
+// count arguments' bits as floats; false: one is not a number from -limit to limit (the negated test is false for NaN too)
+static qboolean MC_Floats (const uint32_t *args, float *v, int count, float limit)
 {
 	int		i;
 
 	for (i = 0 ; i < count ; i++)
 	{
 		memcpy (&v[i], &args[i], sizeof(v[i]));
-		if (!isfinite (v[i]))
+		if (!(fabsf (v[i]) <= limit))
 			return false;
 	}
 	return true;
@@ -134,9 +134,12 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 			length, offset, (int)sizeof(kpm_trace_t), memsize);
 	if (m->numtokens == KPM_MAX_TOKENS)
 		return MC_Refuse (m, "%s: the step's %d entity tokens are used up", KPM_IMPORT_TRACE, KPM_MAX_TOKENS);
-	if (!MC_Floats (args, start, 3) || !MC_Floats (args + 3, mins, 3) || !MC_Floats (args + 6, maxs, 3)
-		|| !MC_Floats (args + 9, end, 3))
-		return MC_Refuse (m, "%s: an argument that is not a finite number", KPM_IMPORT_TRACE);
+	if (!MC_Floats (args, start, 3, KPM_MAX_COORD) || !MC_Floats (args + 9, end, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_TRACE, -KPM_MAX_COORD,
+			KPM_MAX_COORD);
+	if (!MC_Floats (args + 3, mins, 3, KPM_MAX_EXTENT) || !MC_Floats (args + 6, maxs, 3, KPM_MAX_EXTENT))
+		return MC_Refuse (m, "%s: a box value that is not a number from %d to %d", KPM_IMPORT_TRACE, -KPM_MAX_EXTENT,
+			KPM_MAX_EXTENT);
 
 	tr = m->pm->trace (start, mins, maxs, end);
 	memset (&out, 0, sizeof(out));
@@ -167,8 +170,9 @@ static int MC_PointContents (void *ctx, const uint32_t args[3], int32_t *result)
 
 	if (!m->pm)
 		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_POINTCONTENTS);
-	if (!MC_Floats (args, point, 3))
-		return MC_Refuse (m, "%s: an argument that is not a finite number", KPM_IMPORT_POINTCONTENTS);
+	if (!MC_Floats (args, point, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_POINTCONTENTS,
+			-KPM_MAX_COORD, KPM_MAX_COORD);
 	*result = m->pm->pointcontents (point);
 	return 0;
 }

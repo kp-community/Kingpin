@@ -37,8 +37,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    memory; length is sizeof (kpm_trace_t). A pair that does not name a record inside the memory traps the call, and so
  *    does a trace after the step's KPM_MAX_TOKENS entity tokens are used up.
  *  - KPM_IMPORT_POINTCONTENTS: the contents at that point.
- * Every float argument of a host call must be finite, and a host call made outside KPM_EXPORT_MOVE (from
- * KPM_EXPORT_IO_OFFSET, say) traps the call.
+ * Every float argument of a host call must be a number in its range: a coordinate (a trace's start and end, the point)
+ * from -KPM_MAX_COORD to KPM_MAX_COORD, a trace's mins and maxs from -KPM_MAX_EXTENT to KPM_MAX_EXTENT. Any other value
+ * traps the call, and so does a host call made outside KPM_EXPORT_MOVE (from KPM_EXPORT_IO_OFFSET, say).
  *
  * It exports these, each of its kind, and nothing else:
  *
@@ -75,7 +76,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_TABLE		65536		// the entries of a module's own table, at most (its minimum)
 #define KPM_MAX_LOCALS		50000		// the locals one function of the module declares, at most
 #define KPM_MAX_ANGLE		360			// a view or vehicle angle a step writes, at most, from 0, in degrees
-#define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, at most, from 0, in units
+#define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, and the box of a trace, at most, from 0, in units
+#define KPM_MAX_COORD		65536		// a coordinate given to a host call (a trace's start and end, a point), at most, from 0, in units
 #define KPM_MIN_CALL_DEPTH	256			// calls among the module's own functions (of up to 32 locals each) that always fit
 
 // the names the module imports from and exports

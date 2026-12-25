@@ -40,9 +40,11 @@ See the GNU General Public License for more details.
 //                    a world callback left by longjmp; the next step works                        run_abandoned
 //   Mcrt_Load        a host call while the instance is made traps                                 host_call_instantiating
 //   the runtime      bulk memory refused at load; an indirect call of another type traps           runtime_features
-//   Movecode_Run     a host call with an argument that is not finite                              run_nan_argument
+//   Movecode_Run     a host call's coordinates and box values at their limits, past them, NaN     run_argument_range
+//                    and infinities, for each argument of both host calls
 //   Movecode_Open    kp_io_offset makes a host call, or answers below 0                           open_io_refused
 //   Movecode_Run     an immutable __stack_pointer: opens and runs                                  run_fixed_stack_pointer
+#include <math.h>
 #include <setjmp.h>
 
 #include "acutest.h"
@@ -100,7 +102,6 @@ See the GNU General Public License for more details.
 #define F32_32				0x43, 0x00, 0x00, 0x00, 0x42
 #define F32_MINUS24			0x43, 0x00, 0x00, 0xC0, 0xC1
 #define F32_MINUS8			0x43, 0x00, 0x00, 0x00, 0xC1
-#define F32_NAN				0x43, 0x00, 0x00, 0xC0, 0x7F
 
 // io.out.s = io.in.s, local 0 the byte index
 #define COPY_STATE \
@@ -236,8 +237,29 @@ static const byte mod_indirect[] = {
 	SECTION (9, 0x01, 0x00, CONST0, 0x0B, 0x01, 0x00),
 	SECTION (10, 0x02, BODY_IO, BODY (0x00, CONST0, 0x11, 0x00, 0x00, 0x0B)) };
 
-// kp_move asks for the point contents at (NaN, 0, 0)
-static const byte mod_nan[] = { MODULE_FULL (0x00, F32_NAN, F32_0, F32_0, 0x10, 0x01, 0x1A, 0x0B) };
+// local 1 if cmd.buttons is k, else 0: the k-th argument of a host call
+#define ARG_IF(k)			0x20, 0x01, F32_0, CONST0, LOAD (IO_IN_BUTTONS), 0x41, k, 0x46, 0x1B
+
+// kp_move copies the state, takes ANGLES_WORD as a float's bits into local 1, and traces with that value as argument
+// cmd.buttons (0 to 11: start, mins, maxs, end) and 0 for the others, into the record at 0
+static const byte mod_range_trace[] = { MODULE_FULL (
+	0x02, 0x01, I32, 0x01, F32,						// local 0 (COPY_STATE's) and local 1 (the value)
+	COPY_STATE,
+	ANGLES_WORD, 0xBE, 0x21, 0x01,					// local 1 = ANGLES_WORD's bits as a float
+	ARG_IF (0), ARG_IF (1), ARG_IF (2), ARG_IF (3), ARG_IF (4), ARG_IF (5),
+	ARG_IF (6), ARG_IF (7), ARG_IF (8), ARG_IF (9), ARG_IF (10), ARG_IF (11),
+	CONST0, 0x41, 0x3C,								// offset 0, length 60
+	0x10, 0x00,										// call kp_trace
+	0x0B) };
+
+// the same for the point contents, with the value as argument cmd.buttons (0 to 2)
+static const byte mod_range_point[] = { MODULE_FULL (
+	0x02, 0x01, I32, 0x01, F32,
+	COPY_STATE,
+	ANGLES_WORD, 0xBE, 0x21, 0x01,
+	ARG_IF (0), ARG_IF (1), ARG_IF (2),
+	0x10, 0x01, 0x1A,								// call kp_pointcontents, drop
+	0x0B) };
 
 // kp_io_offset asks for the point contents before it answers 1024; kp_io_offset answers -1
 static const byte mod_io_host[] = {
@@ -433,6 +455,7 @@ static byte			world_entities[2];
 #define BOX			((struct edict_s *)&world_entities[1])
 static csurface_t	world_surface = { "floor", 0, 0 };
 static int			world_traces;		// the traces asked for
+static int			world_points;		// the point contents asked for
 static qboolean		world_escape;		// the next trace leaves by longjmp to world_jump
 static int			world_empty;		// 1: no floor and no box, a miss names no entity (as the client's world); 2: a miss
 										// names the world (as the server's)
@@ -474,6 +497,7 @@ static trace_t World_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 
 static int World_PointContents (vec3_t point)
 {
+	world_points++;
 	return point[2] < 0 ? CONTENTS_SOLID : 0;
 }
 
@@ -525,7 +549,7 @@ static void Test_Pmove (pmove_t *pm)
 	pm->cmd.msec = 16;
 	pm->trace = World_Trace;
 	pm->pointcontents = World_PointContents;
-	world_traces = 0;
+	world_traces = world_points = 0;
 	world_escape = false;
 	world_empty = 0;
 }
@@ -947,14 +971,60 @@ static void test_runtime_features (void)
 	Movecode_Close (m);
 }
 
-// a host call with an argument that is not finite traps before the world is asked
-static void test_run_nan_argument (void)
+// value as argument arg of m's host call: the step runs and asks the world once, or is refused with refusal before the
+// world is asked
+static void Test_Argument (movecode_t *m, int arg, float value, const char *refusal)
 {
-	movecode_t	*m = OPEN (mod_nan);
 	pmove_t		pm;
+	uint32_t	bits;
 
+	memcpy (&bits, &value, sizeof(bits));
 	Test_Pmove (&pm);
-	Test_Refused (m, &pm, "kp_pointcontents: an argument that is not a finite number");
+	pm.cmd.buttons = (byte)arg;
+	pm.cmd.angles[0] = (short)(bits >> 16);
+	pm.cmd.angles[1] = (short)(bits & 0xFFFF);
+	if (!refusal)
+	{
+		Test_Run (m, &pm);
+		TEST_CHECK_ (world_traces + world_points == 1, "argument %d, %g: the world asked %d times", arg, value,
+			world_traces + world_points);
+		return;
+	}
+	Test_Refused (m, &pm, refusal);
+	TEST_CHECK_ (world_traces + world_points == 0, "argument %d, %g: the world asked %d times", arg, value,
+		world_traces + world_points);
+}
+
+// every argument of a host call at its limits and the next floats past them, NaN and the infinities
+static void Test_Arguments (movecode_t *m, int arg, float limit, const char *refusal)
+{
+	Test_Argument (m, arg, limit, NULL);
+	Test_Argument (m, arg, -limit, NULL);
+	Test_Argument (m, arg, nextafterf (limit, INFINITY), refusal);
+	Test_Argument (m, arg, nextafterf (-limit, -INFINITY), refusal);
+	Test_Argument (m, arg, NAN, refusal);
+	Test_Argument (m, arg, INFINITY, refusal);
+	Test_Argument (m, arg, -INFINITY, refusal);
+}
+
+// a host call's coordinates are accepted to KPM_MAX_COORD from 0 and a trace's box values to KPM_MAX_EXTENT; any other
+// value traps the call before the world is asked
+static void test_run_argument_range (void)
+{
+	static const char	*trace_coord = "kp_trace: a coordinate that is not a number from -65536 to 65536";
+	static const char	*trace_box = "kp_trace: a box value that is not a number from -4096 to 4096";
+	movecode_t			*m = OPEN (mod_range_trace);
+	int					arg;
+
+	for (arg = 0; arg < 12; arg++)
+		if (arg >= 3 && arg < 9)
+			Test_Arguments (m, arg, KPM_MAX_EXTENT, trace_box);
+		else
+			Test_Arguments (m, arg, KPM_MAX_COORD, trace_coord);
+	Movecode_Close (m);
+	m = OPEN (mod_range_point);
+	for (arg = 0; arg < 3; arg++)
+		Test_Arguments (m, arg, KPM_MAX_COORD, "kp_pointcontents: a coordinate that is not a number from -65536 to 65536");
 	Movecode_Close (m);
 }
 
@@ -1031,7 +1101,7 @@ TEST_LIST = {
 	{ "run_abandoned", test_run_abandoned },
 	{ "host_call_instantiating", test_host_call_instantiating },
 	{ "runtime_features", test_runtime_features },
-	{ "run_nan_argument", test_run_nan_argument },
+	{ "run_argument_range", test_run_argument_range },
 	{ "open_io_refused", test_open_io_refused },
 	{ "run_fixed_stack_pointer", test_run_fixed_stack_pointer },
 	{ NULL, NULL }
