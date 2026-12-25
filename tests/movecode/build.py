@@ -68,6 +68,7 @@ LINK = [
 ]
 ENGINE_SOURCES = ["qcommon/pmove.c", "game/q_shared.c"]
 MODULE_SOURCES = ["kmath.c", "move.c"]
+SOURCES = [*ENGINE_SOURCES, *(f"tests/movecode/{n}" for n in MODULE_SOURCES)]
 # besides the sources, what the module's bytes depend on: the interface and the stand-in system headers
 INPUTS = ["qcommon/kpmovecode.h", *sorted(f"tests/movecode/sysinc/{f.name}" for f in (HERE / "sysinc").iterdir())]
 TOOLS = (("CLANG", "clang"), ("WASM_LD", "wasm-ld"))
@@ -101,8 +102,7 @@ def version_of(tool: str) -> str:
 def sources_digest() -> str:
     """SHA-256 over the module's sources, the other files its bytes depend on, and the compiler and linker switches"""
     h = hashlib.sha256()
-    names = [*ENGINE_SOURCES, *(f"tests/movecode/{n}" for n in MODULE_SOURCES), *INPUTS]
-    for name in names:
+    for name in [*SOURCES, *INPUTS]:
         h.update(name.encode() + b"\0" + (ROOT / name).read_bytes() + b"\0")
     h.update("\0".join([*COMPILE, *LINK]).encode())
     return h.hexdigest()
@@ -136,8 +136,7 @@ def build(clang: str, wasm_ld: str, work: Path) -> bytes:
 def header_text(data: bytes, clang_version: str, ld_version: str) -> str:
     """move_wasm.h: the module's bytes as a C array, its length and its SHA-256, and the SHA-256 of its sources."""
     digest = hashlib.sha256(data).hexdigest()
-    names = [*ENGINE_SOURCES, *(f"tests/movecode/{n}" for n in MODULE_SOURCES)]
-    sources = "\n// ".join(textwrap.wrap(", ".join(names), 100))
+    sources = "\n// ".join(textwrap.wrap(", ".join(SOURCES), 100))
     rows = ["	" + ",".join(f"0x{b:02x}" for b in data[i : i + 16]) + "," for i in range(0, len(data), 16)]
     return (
         f"// The test movement module, as bytes. Made by tests/movecode/build.py from\n// {sources},\n"
@@ -171,7 +170,11 @@ def main() -> int:
         return 2
     old = HEADER.read_text(encoding="utf-8") if HEADER.exists() else ""
     if check and recorded(old, r"// sources: ([0-9a-f]{64})") != (sources_digest(),):
-        sys.stderr.write("build.py: move_wasm.h is missing, or its sources changed since it was made: run build.py\n")
+        sys.stderr.write(
+            f"build.py: move_wasm.h is missing, or one of {', '.join([*SOURCES, *INPUTS])} or the build's switches "
+            f"changed since it was made (any edit of {' or '.join(ENGINE_SOURCES)} counts, even in a function the "
+            "module does not use): run python tests/movecode/build.py and commit the new move_wasm.h\n"
+        )
         return 1
     tools = [find_tool(*pair) for pair in TOOLS]
     if not all(tools):

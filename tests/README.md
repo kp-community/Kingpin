@@ -2000,7 +2000,9 @@ digest, which goes into `BLESSED_DIGEST` in `test_movecode_tape.c`, and `win64` 
 bless two.
 
 To rebuild the module: `python tests/movecode/build.py` (clang with the wasm32 target and wasm-ld 23.1.7 made the header
-that is committed). `unit.movecode_module` runs `build.py --check`.
+that is committed). `unit.movecode_module` runs `build.py --check`. Any edit of `qcommon/pmove.c` or `game/q_shared.c`,
+even in a function the module does not use, changes the sources' SHA-256 that `move_wasm.h` records, so run `build.py`
+and commit the new `move_wasm.h` with it; when only its `sources:` line changes, the module is the same.
 
 ### A movement module over KPNP
 
