@@ -1132,6 +1132,68 @@ def entity_collision() -> Scenario:
 
 
 @scenario
+def file_service() -> Scenario:
+    """The game reads files with the server's file service and asks where each is: loose files of the home folder
+    (one of them empty, one named in other letter case), a home file that hides the installation's pak file's, a pak
+    file's file behind a home folder of the same name, a file of a folder an asset source mounted, a file a link names,
+    a module source's asset and one it cannot give, a folder, a missing file, names the service refuses, source names
+    that do not fit their buffer, NULL arguments, and a buffer the game keeps and does not give back (the release
+    itself is the unit test's)."""
+    s = new(file_service, 3000)
+    s.client(500).move(MOVE_MSEC)
+    s.content = {
+        "kpfile/loose.txt": b"a loose file\n",
+        "kpfile/empty.txt": b"",
+        "pics/gen_dlpak.tga": b"home copy",  # the installation's pak9.pak has it too
+        "maps/gen_dlpak.bsp/inside.txt": b"a folder",  # a folder with the name of the installation's pak9.pak's map
+    }
+    s.sources(
+        "mem~kpfile/mod.txt~L~module%20bytes", "mem~kpfile/broken.txt~L~x~bad=zero", "src~0", "rawfolder~0~main/maps~L"
+    )
+    s.op(100, "link kpfile/linked/ main/maps/")
+    long = "kpfile/" + "n" * 52 + ".txt"  # 63 bytes
+    bad = ("../kpfile/loose.txt", "kpfile\\loose.txt", "c:/kpfile/loose.txt", "/kpfile/loose.txt", '""', long + "x")
+    found = (
+        ("kpfile/loose.txt", "size=13 zero=1 text=a loose file.", "home:main/-"),
+        ("KPFILE/LOOSE.TXT", "size=13 zero=1 text=a loose file.", "home:main/-"),
+        ("kpfile/empty.txt", "size=0 zero=1 text=-", "home:main/-"),
+        ("pics/gen_dlpak.tga", "size=9 zero=1 text=home copy", "home:main/-"),
+        ("maps/gen_dlpak.bsp", "size=14 zero=1 text=a map in a pak", "install:main/pak9.pak"),
+        ("gen_rooms.bsp", "size=", "mount:maps/-"),
+        ("kpfile/linked/gen_rooms.bsp", "size=", "link:-/-"),
+        ("kpfile/mod.txt", "size=12 zero=1 text=module bytes", "module:-/-"),
+    )
+    s.sv(3, "fileload", *(path for path, _, _ in found))
+    s.sv(3, "fileload", "kpfile", "kpfile/none.txt", long, "kpfile/broken.txt")
+    s.sv(3, "fileload", *bad)
+    for path, _, _ in found:
+        s.sv(4, "filesource", path, 64)
+    s.sv(4, "filesource", "kpfile", 64)
+    s.sv(4, "filesource", "../kpfile/loose.txt", 64)
+    for size in (12, 11, 1, 0):
+        s.sv(5, "filesource", "kpfile/loose.txt", size)
+    s.sv(5, "filebad")
+    s.sv(5, "filekeep", "kpfile/loose.txt")
+    for path, said, source in found:
+        s.expect_con(f"fileload [{path}] status=0 {said}")
+        s.expect_con(f"filesource [{path}] size=64 status=0 name={source} beyond=1")
+    for path, status in (("kpfile", 1), ("kpfile/none.txt", 1), (long, 1), ("kpfile/broken.txt", 5)):
+        s.expect_con(f"fileload [{path}] status={status} size=0 zero=0 text=-")
+    for path in bad:  # an expectation's text holds no backslash: the line is matched by the parts on either side
+        s.expect_con(*f"fileload [{path.strip(chr(34))}] status=2 size=0 zero=0 text=-".split("\\"))
+    s.expect_con("filesource [kpfile] size=64 status=1 name=- beyond=1")
+    s.expect_con("filesource [../kpfile/loose.txt] size=64 status=2 name=- beyond=1")
+    s.expect_con("filesource [kpfile/loose.txt] size=12 status=0 name=home:main/- beyond=1")
+    for size in (11, 1, 0):
+        s.expect_con(f"filesource [kpfile/loose.txt] size={size} status=6 name=- beyond=1")
+    s.expect_con("filebad load=2,2,2 source=2,2")
+    s.expect_con("filekeep [kpfile/loose.txt] status=0")
+    s.expect_con("asset sources: host_mem has kpfile/broken.txt but cannot load it")
+    s.expect(1, "spawned", 3000)
+    return s
+
+
+@scenario
 def idle() -> Scenario:
     """The game suspends itself on a server with no client; a client connects later, the game wakes and the client
     plays."""

@@ -853,6 +853,18 @@ typedef struct
 	int		rank;	// the game directory's rank (0 for a link's file), -1 when there is no file
 } fsfrom_t;
 int		FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from);	// FS_LoadFile that also says where it found the file
+#define	FS_GAME_NAME_MAX	63	// the longest game name the asset sources and the file service of game libraries take
+// the reads of a game name that never end in an error (the file service of game libraries): FS_TRY_*
+#define	FS_TRY_OK			0
+#define	FS_TRY_NOT_FOUND	1
+#define	FS_TRY_BAD_NAME		2	// not a game name: 1 to FS_GAME_NAME_MAX characters, '/' between folders, no "..", ':', backslash
+								// or leading '/'
+#define	FS_TRY_TOO_LARGE	3	// 2 GB or more, or a length that cannot be told
+#define	FS_TRY_NO_MEMORY	4
+#define	FS_TRY_IO_ERROR		5	// there, and not read whole
+#define	FS_SOURCE_BYTES		256	// what FS_FileSource writes, with its zero byte, at most
+int		FS_TryLoadFile (const char *path, void **data, int *length);	// FS_LoadFile's file in malloc'ed memory, a zero byte after it
+int		FS_FileSource (const char *path, char *source);	// where that file is: "install:main/pak0.pak", "home:mymod/-", ...
 int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: one a server could have sent, run as server text
 #define	FS_LOAD_ON_MAIN	(-2)	// the answer of the two thread lookups when the search meets a module source before a hit: the main thread loads
 int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent; -1 not there, FS_LOAD_ON_MAIN

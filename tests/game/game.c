@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
 #include "../../game/kp_collision.h"
+#include "../../game/kp_file.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -861,6 +862,90 @@ static void Scene_TraceBad (int argc, char **argv)
 		nullbox, overlap);
 }
 
+// the server's file service (game/kp_file.h); a scene that uses it fails without it
+static const kp_file_draft1_t *Scene_FileService (const char *verb)
+{
+	const kp_file_draft1_t	*ext = get_extension ? get_extension (KP_FILE_DRAFT1) : NULL;
+
+	if (!ext)
+		Scene_Error ("no file service for", verb);
+	return ext;
+}
+
+// `fileload PATH...`: the file service's Load of each path, then `fileload [PATH] status=S size=N zero=Z text=T`: the
+// zero byte after the file's bytes (1 when it is there), and the first 24 bytes with '.' for one that is not printable
+// (- for no buffer); the buffer is freed again
+static void Scene_FileLoad (int argc, char **argv)
+{
+	const kp_file_draft1_t	*f = Scene_FileService (argv[2]);
+	char		text[32];
+	void		*data;
+	uint32_t	size, i;
+	int			a, status;
+
+	if (argc < 4)
+		Scene_Error ("no path for", argv[2]);
+	for (a = 3; a < argc; a++)
+	{
+		status = f->Load (argv[a], &data, &size);
+		snprintf (text, sizeof(text), "-");
+		for (i = 0; data && i < size && i < 24; i++)
+		{
+			const char	c = ((const char *)data)[i];
+
+			text[i] = c >= ' ' && c <= '~' ? c : '.';
+			text[i + 1] = 0;
+		}
+		(gi.dprintf) ("fileload [%s] status=%d size=%u zero=%d text=%s\n", argv[a], status, size,
+			data && !((const char *)data)[size], text);
+		f->Free (data);
+	}
+}
+
+// `filekeep PATH`: Load, and the buffer is kept: the server releases it when the game ends
+static void Scene_FileKeep (int argc, char **argv)
+{
+	void		*data;
+	uint32_t	size;
+
+	Scene_Need (argc, 1, argv[2]);
+	(gi.dprintf) ("filekeep [%s] status=%d\n", argv[3], Scene_FileService (argv[2])->Load (argv[3], &data, &size));
+}
+
+// `filesource PATH SIZE`: the file service's Source of the path into SIZE bytes (0 to 64) of a buffer of 'x's, then
+// `filesource [PATH] size=SIZE status=S name=NAME beyond=B` (NAME - for none; B 1 when no byte past SIZE was written)
+static void Scene_FileSource (int argc, char **argv)
+{
+	const kp_file_draft1_t	*f = Scene_FileService (argv[2]);
+	char	name[80];
+	int		size, status, beyond;
+
+	Scene_Need (argc, 2, argv[2]);
+	size = Scene_Int (argv[4], 0, 64);
+	memset (name, 'x', sizeof(name));
+	status = f->Source (argv[3], name, (uint32_t)size);
+	for (beyond = size; beyond < (int)sizeof(name) && name[beyond] == 'x'; beyond++)
+		;
+	(gi.dprintf) ("filesource [%s] size=%d status=%d name=%s beyond=%d\n", argv[3], size, status,
+		size && name[0] ? name : "-", beyond == (int)sizeof(name));
+}
+
+// `filebad`: Load and Source with each NULL argument, then `filebad load=S,S,S source=S,S`; Free of NULL and of a
+// pointer the service never gave
+static void Scene_FileBad (int argc, char **argv)
+{
+	const kp_file_draft1_t	*f = Scene_FileService (argv[2]);
+	char		name[64];
+	void		*data;
+	uint32_t	size;
+
+	Scene_Need (argc, 0, argv[2]);
+	f->Free (NULL);
+	f->Free (name);
+	(gi.dprintf) ("filebad load=%d,%d,%d source=%d,%d\n", f->Load (NULL, &data, &size), f->Load ("a.txt", NULL, &size),
+		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
+}
+
 // runs one sv line; false when it ends the map
 static qboolean Scene_Run (int argc, char **argv)
 {
@@ -1066,6 +1151,14 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Trace (argc, argv);
 	else if (!strcmp (verb, "tracebad"))
 		Scene_TraceBad (argc, argv);
+	else if (!strcmp (verb, "fileload"))
+		Scene_FileLoad (argc, argv);
+	else if (!strcmp (verb, "filekeep"))
+		Scene_FileKeep (argc, argv);
+	else if (!strcmp (verb, "filesource"))
+		Scene_FileSource (argc, argv);
+	else if (!strcmp (verb, "filebad"))
+		Scene_FileBad (argc, argv);
 	else if (!strcmp (verb, "changemap"))
 	{
 		Scene_Need (argc, 1, verb);

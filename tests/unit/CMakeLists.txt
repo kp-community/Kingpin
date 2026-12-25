@@ -53,6 +53,7 @@ kp_unit_test(kpframe ../../client/kpframe.c)
 kp_unit_test(kpscreen ../../client/kpscreen.c)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
+kp_unit_test(svgamefile ../../server/sv_gamefile.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 kp_unit_test(kppose ../../client/kppose.c)
 

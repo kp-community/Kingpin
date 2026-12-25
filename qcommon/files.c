@@ -85,6 +85,7 @@ typedef struct searchpath_s
 	pack_t	*pack;		// only one of filename / pack will be used
 	int		gamedir_rank;	// which game directory added this entry (higher = later = higher priority)
 	struct searchpath_s *next;
+	const char	*root;	// where its game folder is, for FS_FileSource: "install", "home", "cd", or "mount" for one a module named
 } searchpath_t;
 
 searchpath_t	*fs_searchpaths;
@@ -283,6 +284,7 @@ typedef struct
 	int					rank;		// the game directory's (0 for a link's file)
 	char				path[MAX_OSPATH * 2];	// a link's or a folder's file on disk (a folder's name is up to MAX_OSPATH - 11 and the file's name below it)
 	const char			*folder;	// a folder's: the folder
+	const searchpath_t	*search;	// a folder's or a pak's: the entry of the path
 	const pack_t		*pack;		// a pak's: the pak and the file in it
 	const packfile_t	*entry;
 	fssourcehit_t		src;		// with an assembled list: the source's own answer (a module's: its length and origin)
@@ -316,6 +318,7 @@ static qboolean FS_SearchEntry (const searchpath_t *search, char *filename, qboo
 			{	// found it!
 				hit->kind = FS_HIT_PACK;
 				hit->rank = search->gamedir_rank;
+				hit->search = search;
 				hit->pack = pak;
 				hit->entry = &pak->files[i];
 				return true;
@@ -337,6 +340,7 @@ static qboolean FS_SearchEntry (const searchpath_t *search, char *filename, qboo
 		return false;
 	hit->kind = FS_HIT_FOLDER;
 	hit->rank = search->gamedir_rank;
+	hit->search = search;
 	hit->folder = search->filename;
 	return true;
 }
@@ -1212,9 +1216,9 @@ static void FS_FreeSearchPath (searchpath_t *s)
 
 /*
 Adds DIR, with the names of its folders on disk, and its pak files to the head of the search path with the rank
-fs_gamedir_rank, and makes it fs_gamedir.
+fs_gamedir_rank, and makes it fs_gamedir. root: where it is ("install", "home" or "cd").
 */
-static void FS_AddSearchDirectory (char *dir)
+static void FS_AddSearchDirectory (char *dir, const char *root)
 {
 	int				i;
 	searchpath_t	*search;
@@ -1232,6 +1236,7 @@ static void FS_AddSearchDirectory (char *dir)
 	search = Z_Malloc (sizeof(searchpath_t));
 	strcpy (search->filename, path);
 	search->gamedir_rank = fs_gamedir_rank;
+	search->root = root;
 	search->next = fs_searchpaths;
 	fs_searchpaths = search;
 
@@ -1249,6 +1254,7 @@ static void FS_AddSearchDirectory (char *dir)
 		search = Z_Malloc (sizeof(searchpath_t));
 		search->pack = pak;
 		search->gamedir_rank = fs_gamedir_rank;
+		search->root = root;
 		search->next = fs_searchpaths;
 		fs_searchpaths = search;		
 	}
@@ -1256,10 +1262,16 @@ static void FS_AddSearchDirectory (char *dir)
 
 }
 
-void FS_AddGameDirectory (char *dir)
+// a game folder of the cddir folder or of the installation (root "cd" or "install")
+static void FS_AddRootDirectory (char *dir, const char *root)
 {
 	fs_gamedir_rank++;
-	FS_AddSearchDirectory (dir);
+	FS_AddSearchDirectory (dir, root);
+}
+
+void FS_AddGameDirectory (char *dir)
+{
+	FS_AddRootDirectory (dir, "install");
 }
 
 /*
@@ -1283,7 +1295,7 @@ static void FS_AddHomeDirectory (char *dir)
 	Com_sprintf (path, sizeof(path), "%s/%s/", home, dir);
 	FS_CreatePath (path);
 	path[strlen (path) - 1] = 0;
-	FS_AddSearchDirectory (path);
+	FS_AddSearchDirectory (path, "home");
 }
 
 /*
@@ -1537,14 +1549,12 @@ owns them and hands each to FS_UpUnmount when it leaves the list (the next assem
 =============================================================================
 */
 
-#define FS_SOURCE_NAME_MAX	63		// the longest name a module source is asked for
-
 // a game name a module source may be asked for: relative, '/' between folders, no "..", ':' or backslash, 1 to 63 characters
 static int FS_SourceNameOK (const char *name)
 {
 	size_t	len = strlen (name);
 
-	return len && len <= FS_SOURCE_NAME_MAX && !FS_NameLeavesGame (name) && !strchr (name, '\\');
+	return len && len <= FS_GAME_NAME_MAX && !FS_NameLeavesGame (name) && !strchr (name, '\\');
 }
 
 // 1 when a server-origin module asset of this name is found: a type the game downloads, with config a config file too
@@ -1644,14 +1654,36 @@ static int FS_UpOrigin (void *entry, const char *name)
 	return FS_HitFromServer (&hit, name) ? KP_ORIGIN_SERVER : KP_ORIGIN_LOCAL;
 }
 
+/*
+Reads len bytes of the open file f into malloc'ed memory with a zero byte after them, and closes f: FS_TRY_OK and *data,
+FS_TRY_NO_MEMORY, or FS_TRY_IO_ERROR for a short read. Writes no global.
+*/
+static int FS_ReadAll (FILE *f, int len, char **data)
+{
+	char		*buf = malloc ((size_t)len + 1);
+	qboolean	ok = buf && (int)fread (buf, 1, len, f) == len;
+
+	fclose (f);
+	*data = NULL;
+	if (!buf)
+		return FS_TRY_NO_MEMORY;
+	if (!ok)
+	{
+		free (buf);
+		return FS_TRY_IO_ERROR;
+	}
+	buf[len] = 0;
+	*data = buf;
+	return FS_TRY_OK;
+}
+
 // the file's bytes in malloc'ed memory
 static int FS_UpRead (void *entry, const char *name, kpasset_t *asset)
 {
 	fshit_t		hit;
 	FILE		*f = NULL;
-	byte		*buf;
+	char		*buf;
 	int			len;
-	qboolean	ok;
 
 	if (!FS_SearchEntry (entry, (char *)name, false, &hit, &f))
 		return 0;
@@ -1670,15 +1702,8 @@ static int FS_UpRead (void *entry, const char *name, kpasset_t *asset)
 		fclose (f);
 		return 0;
 	}
-	buf = malloc ((size_t)len + 1);
-	ok = buf && (int)fread (buf, 1, len, f) == len;
-	fclose (f);
-	if (!ok)
-	{
-		free (buf);
+	if (FS_ReadAll (f, len, &buf) != FS_TRY_OK)
 		return 0;
-	}
-	buf[len] = 0;
 	asset->data = buf;
 	asset->length = len;
 	return 1;
@@ -1773,6 +1798,7 @@ static int FS_UpMount (int kind, const char *path, int server, kpupstreamentry_t
 	search = Z_Malloc (sizeof(searchpath_t));
 	search->pack = pak;
 	strcpy (search->filename, disk);
+	search->root = "mount";
 	e->kind = kind;
 	e->origin = server || (pak && pak->downloaded) ? KP_ORIGIN_SERVER : KP_ORIGIN_LOCAL;
 	e->entry = search;
@@ -1787,6 +1813,94 @@ static void FS_UpUnmount (void *entry)
 
 static const fsupstream_t	fs_upstream = {FS_UpCount, FS_UpGet, FS_UpHas, FS_UpOrigin, FS_UpRead, FS_SourceNameOK, FS_SourceServerSeen,
 	FS_UpMount, FS_UpUnmount};
+
+/*
+=============================================================================
+
+The reads of a game name that never end in an error (the file service of game libraries, server/sv_gamefile.c): the file
+FS_LoadFile finds, the same search with the same flags, and where it is.
+
+=============================================================================
+*/
+
+/*
+=============
+FS_TryLoadFile
+
+The file FS_LoadFile finds for path, in malloc'ed memory with a zero byte after it (the caller frees it with free), and
+its length. FS_TRY_*: the name is not a game name (FS_SourceNameOK, not looked for), not found, 2 GB or more, no memory,
+or a pak file that cannot be opened again, a short read or a module source that cannot give it (no memory for it
+included). Prints nothing but the asset sources' own lines.
+=============
+*/
+int FS_TryLoadFile (const char *path, void **data, int *length)
+{
+	char		msg[MAX_OSPATH * 3], *buf;
+	fshit_t		hit;
+	kpasset_t	asset;
+	FILE		*f;
+	int			len, status;
+
+	*data = NULL;
+	*length = 0;
+	if (!FS_SourceNameOK (path))
+		return FS_TRY_BAD_NAME;
+	len = FS_OpenFile ((char *)path, &f, &hit, msg, sizeof(msg), 0);
+	if (len == -1)
+		return FS_TRY_NOT_FOUND;
+	if (len == -2)
+		return FS_TRY_IO_ERROR;
+	if (len < 0)
+		return FS_TRY_TOO_LARGE;
+	if (hit.kind == FS_HIT_MODULE)
+	{
+		if (!FS_SourcesLoad (&hit.src, path, &asset))
+			return FS_TRY_IO_ERROR;
+		*data = (void *)asset.data;
+		*length = asset.length;
+		return FS_TRY_OK;
+	}
+	status = FS_ReadAll (f, len, &buf);
+	if (status == FS_TRY_OK)
+	{
+		*data = buf;
+		*length = len;
+	}
+	return status;
+}
+
+/*
+=============
+FS_FileSource
+
+Where the file FS_TryLoadFile reads for path is, without reading it: "ROOT:FOLDER/CONTAINER" in source (FS_SOURCE_BYTES):
+the root of its game folder ("install", "home", "cd", or "mount" for a folder or pak a module named), the game folder's
+name (the last part of the path of one a module named) and the pak file's name or "-" for a loose file; "link:-/-" for a
+link's file and "module:-/-" for a module source's. FS_TRY_OK, FS_TRY_BAD_NAME or FS_TRY_NOT_FOUND.
+=============
+*/
+int FS_FileSource (const char *path, char *source)
+{
+	kpupstreamentry_t	e;
+	fshit_t		hit;
+	FILE		*f;
+
+	source[0] = 0;
+	if (!FS_SourceNameOK (path))
+		return FS_TRY_BAD_NAME;
+	if (!FS_Search ((char *)path, 0, &hit, &f))
+		return FS_TRY_NOT_FOUND;
+	if (f)
+		fclose (f);
+	if (hit.kind == FS_HIT_LINK || hit.kind == FS_HIT_MODULE)
+		Com_sprintf (source, FS_SOURCE_BYTES, "%s:-/-", hit.kind == FS_HIT_LINK ? "link" : "module");
+	else
+	{
+		FS_UpNames (hit.search, &e);
+		Com_sprintf (source, FS_SOURCE_BYTES, "%s:%s/%s", hit.search->root, e.folder, hit.kind == FS_HIT_PACK ? e.name : "-");
+	}
+	return FS_TRY_OK;
+}
 
 /*
 ============
@@ -1988,7 +2102,7 @@ void FS_SetGamedir (char *dir)
 	{
 		Cvar_FullSet ("gamedir", dir, CVAR_SERVERINFO|CVAR_NOSET);
 		if (fs_cddir->string[0])
-			FS_AddGameDirectory (va("%s/%s", fs_cddir->string, dir) );
+			FS_AddRootDirectory (va("%s/%s", fs_cddir->string, dir), "cd");
 		FS_AddGameDirectory (va("%s/%s", fs_basedir->string, dir) );
 		FS_AddHomeDirectory (dir);
 	}
@@ -2305,7 +2419,7 @@ void FS_InitFilesystem (void)
 	if (fs_cddir->string[0])
 		FS_CheckPathLength ("cddir", fs_cddir->string, 5);
 	if (fs_cddir->string[0])
-		FS_AddGameDirectory (va("%s/main", fs_cddir->string) );
+		FS_AddRootDirectory (va("%s/main", fs_cddir->string), "cd");
 
 	//
 	// start up with baseq2 by default

@@ -549,6 +549,9 @@ void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
 void SV_ObjectBoundsRegister (void);	// offers KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h); at start-up
 void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c, game/kp_collision.h); at start-up
+// sv_gamefile.c: the file service of game libraries (game/kp_file.h)
+void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
+void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned
 void PF_StopRender (void);
 void PF_SaveCurrentGame (void);
 void SV_InitEdict (edict_t *e);

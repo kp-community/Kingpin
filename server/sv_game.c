@@ -588,6 +588,7 @@ void SV_ShutdownGameProgs (void)
 		return;
 	SV_GameExtensionsShutdown ();
 	ge->Shutdown ();
+	SV_GameFileRelease ();
 	if (ge != &no_game)
 		Sys_UnloadGame ();
 	ge = NULL;
