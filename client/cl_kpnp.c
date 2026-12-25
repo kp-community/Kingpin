@@ -390,9 +390,10 @@ static const struct
 	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_CUT, "cut", "The demo file is cut short: play ended at its last whole record." },
 	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_BROKEN, "broken", "The demo file has a malformed record: play ended before it." },
 	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_EXT, "extension", "The demo uses an extension this client lacks." },
-	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_LIMIT, "limit", "The demo states a limit above this client's." },
+	{ KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_LIMIT, "limit", "The demo goes beyond a limit of this client's: play ended there." },
 	{ KPNP_CAUSE_PEER, CLK_ANY, "peer_close", "The recorded connection was closed" },
 	{ KPNP_CAUSE_PROTOCOL, KPNP_DIAG_DEMO_REFUSED, "refused", "The file is not a KPNP demo" },
+	{ KPNP_CAUSE_PROTOCOL, KPNP_DIAG_DEMO_ORDER, "refused", "The file is not a KPNP demo" },
 	{ KPNP_CAUSE_PROTOCOL, CLK_ANY, "protocol", "The demo breaks the protocol" },
 	{ CLK_ANY, CLK_ANY, "fault", "The demo could not be played" }
 };
