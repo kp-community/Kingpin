@@ -1961,18 +1961,22 @@ static void CL_PredictedOrigin (vec3_t origin)
 CL_AddPlayerServerParts
 
 The parts of a custom player's entity (modelindex 255) that hold a server model (neither 0 nor 255) and that its own
-models and weapon did not draw (drawn: a bit for each part they drew), such as a vehicle a game puts in a free part of
-the rider. Each is drawn as the player is, at its origin and angles, with the part's skins and hidden objects (none
-under cl_parental_lock, as the player's own parts). The original game's players have no such part.
+models and weapon did not draw (drawn: a bit for each part they drew), such as a server model a game puts in a free
+part. Each is drawn at the player's origin and angles, with the part's skins and hidden objects (none under
+cl_parental_lock, as the player's own parts), at its first frame: the entity's frame numbers are its player model's,
+which a server model need not have. The original game's players have no such part.
 ===============
 */
-static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_t *s1, unsigned drawn, int anim_handle)
+static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_t *s1, unsigned drawn)
 {
 	entity_t	ent = *player;
 	int			j;
 
 	ent.skin = NULL;
 	ent.skinnum = 0;
+	ent.frame = ent.oldframe = 0;
+	ent.backlerp = 0;
+	ent.anim = 0;
 	for (j=0 ; j<s1->num_parts && j<MAX_MODEL_PARTS ; j++)
 	{
 		const model_part_t	*part = &s1->model_parts[j];
@@ -1983,7 +1987,7 @@ static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_
 		memcpy (ent.skinnum_parts, part->skinnum, sizeof(ent.skinnum_parts));
 		ent.has_parts = 1;
 		ent.invisible_objects = cl_parental_lock->value ? 0 : part->invisible_objects;
-		CL_ADD_ANIM_ENT (j);
+		V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, j);
 	}
 }
 
@@ -2517,7 +2521,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					ent.oldframe = keep_oldframe;
 				}
 
-				CL_AddPlayerServerParts (&ent, s1, drawn, anim_handle);
+				CL_AddPlayerServerParts (&ent, s1, drawn);
 			}
 			else
 			{
