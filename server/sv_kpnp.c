@@ -484,20 +484,39 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 		curtime - cl->kpnp.answered, text);
 }
 
-// a client that did not take up the movement modules' extension cannot run the game's module: closed (reason 3) with the
-// text a protocol 32 client is refused with and the extension's name (4.7), and dropped. The local client runs the
-// server's own module.
+// the extension the client's HELLO did not take up and needs for the game's movement module, with the sentence it is
+// refused with in text; NULL when it needs none. Any module needs the movement modules' extension (the sentence a
+// protocol 32 client is refused with), and one that declares its movement types and state record the declaring
+// modules' too. The local client runs the server's own module.
+static const char *SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello, char *text, int size)
+{
+	if (!SV_MovementModule () || NET_IsLocalAddress (cl->netchan.remote_address))
+		return NULL;
+	if (!Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVECODE))
+	{
+		SV_ClosedLevelText (text, size);
+		return NETKPNP_EXT_MOVECODE;
+	}
+	if (Movelevel_ServerDeclares () && !Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVEMODES))
+	{
+		snprintf (text, size, "This server's movement module needs a newer Community Kingpin client.");
+		return NETKPNP_EXT_MOVEMODES;
+	}
+	return NULL;
+}
+
+// a client that cannot run the game's module: closed (reason 3) with the sentence and the extension's name (4.7), and
+// dropped
 static qboolean SVK_Admitted (client_t *cl, const kpnp_ev_hello *hello)
 {
-	char	text[MAX_STRING_CHARS];
-	size_t	n;
+	char		text[MAX_STRING_CHARS];
+	const char	*missing = SVK_MissingExtension (cl, hello, text, sizeof(text));
+	size_t		n;
 
-	if (!SV_MovementModule () || NET_IsLocalAddress (cl->netchan.remote_address)
-		|| Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVECODE))
+	if (!missing)
 		return true;
-	SV_ClosedLevelText (text, sizeof(text));
 	n = strlen (text);
-	snprintf (text + n, sizeof(text) - n, " (extension %s)", NETKPNP_EXT_MOVECODE);
+	snprintf (text + n, sizeof(text) - n, " (extension %s)", missing);
 	SVK_Close (cl, KPNP_CLOSE_EXTENSION, text);
 	SV_DropClient (cl);
 	return false;
@@ -897,7 +916,7 @@ static qboolean SVK_Create (void)
 	cfg.max_connections = (size_t)maxclients->value;
 	cfg.max_pending = (size_t)maxclients->value;
 	cfg.software = NETKPNP_SOFTWARE;
-	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] != 0, &cfg.ext_count);
+	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] != 0, sv_movement->string[0] != 0, &cfg.ext_count);
 
 	svk_clock.last = curtime;
 	svk_levels = 0;

@@ -73,6 +73,10 @@ qboolean	Movelevel_ServerRecords (int *values, int *words);
 // Movecode_StateRefused of the server's module for words (PM_STATE_WORDS); -1 when the server runs none
 int			Movelevel_ServerStateRefused (const int *words);
 
+// whether the server's module declares its movement types and state record (Movecode_Declares); false when the server
+// runs none
+qboolean	Movelevel_ServerDeclares (void);
+
 // the words a step of movement type pm_type would read from state (PM_STATE_WORDS of them): state's, or zeros when it
 // is another type's (the owner rule, which each step applies to the record itself); state is not changed
 void		Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words);

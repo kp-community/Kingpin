@@ -30,6 +30,9 @@ See the GNU General Public License for more details.
 
 // the extension under which a server offers its movement module and a client fetches it (qcommon/movelevel.h)
 #define	NETKPNP_EXT_MOVECODE	"KP_DRAFT_MOVECODE_1"
+// the extension a client takes up when it runs movement modules that declare their movement types and a state record
+// (qcommon/kpmovecode.h); a server whose module declares them admits no other client
+#define	NETKPNP_EXT_MOVEMODES	"KP_DRAFT_MOVE_MODES_1"
 
 // the values of a HELLO both sides state as the defaults (4.5)
 #define	NETKPNP_MTU			1200
@@ -60,8 +63,9 @@ void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
 void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
 
 // the extensions a side offers in its HELLO (4.7), *count of them: wide movement (KP_MOVE_WIDE_DRAFT1,
-// game/kp_move_wide.h) always, and NETKPNP_EXT_MOVECODE when movecode is true
-const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count);
+// game/kp_move_wide.h) always, NETKPNP_EXT_MOVECODE when movecode is true, and NETKPNP_EXT_MOVEMODES when modes is true
+// too
+const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, qboolean modes, size_t *count);
 // whether the peer's HELLO names the extension name as active on the connection
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name);
 

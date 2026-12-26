@@ -288,9 +288,10 @@ void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to)
 	(void)to;
 }
 
-const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count)
+const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, qboolean modes, size_t *count)
 {
 	(void)movecode;
+	(void)modes;
 	*count = 0;
 	return NULL;
 }
@@ -401,6 +402,11 @@ const byte *Movelevel_ServerFile (int *length, const byte **hash)
 	*length = 0;
 	*hash = NULL;
 	return NULL;
+}
+
+qboolean Movelevel_ServerDeclares (void)
+{
+	return false;
 }
 
 void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)

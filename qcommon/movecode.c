@@ -499,3 +499,13 @@ int Movecode_StateRefused (const movecode_t *m, const int *words)
 {
 	return -1;
 }
+
+/*
+=================
+Movecode_Declares
+=================
+*/
+qboolean Movecode_Declares (const movecode_t *m)
+{
+	return false;
+}

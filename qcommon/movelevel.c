@@ -324,6 +324,11 @@ int Movelevel_ServerStateRefused (const int *words)
 	return ml_server.m.code ? Movecode_StateRefused (ml_server.m.code, words) : -1;
 }
 
+qboolean Movelevel_ServerDeclares (void)
+{
+	return ml_server.m.code && Movecode_Declares (ml_server.m.code);
+}
+
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)
 {
 	if (!ml_server.m.code)

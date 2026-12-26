@@ -196,17 +196,19 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 		Com_sprintf (out, size, "%llu", (unsigned long long)value);
 }
 
-const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, size_t *count)
+const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, qboolean modes, size_t *count)
 {
-	// neither extension numbers anything (no block), and neither offer carries bytes after the name; the movement
-	// modules' offer is the last, left out when movecode is false
+	// no extension numbers anything (no block), and no offer carries bytes after the name; the movement modules' offer
+	// comes after wide movement's, left out when movecode is false, and the declaring modules' is the last, left out
+	// unless both are true
 	static const kpnp_ext_offer	offers[] =
 	{
 		{ sizeof(kpnp_ext_offer), 0, KP_MOVE_WIDE_DRAFT1, { NULL, 0 } },
-		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } }
+		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } },
+		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEMODES, { NULL, 0 } }
 	};
 
-	*count = sizeof(offers) / sizeof(offers[0]) - !movecode;
+	*count = 1 + (movecode != 0) + (movecode && modes);
 	return offers;
 }
 

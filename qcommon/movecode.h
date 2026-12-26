@@ -59,6 +59,9 @@ void		Movecode_Records (const movecode_t *m, int *values, int *words);
 // the first of words (PM_STATE_WORDS) that m declares a float and that is not a finite number; -1 for none
 int			Movecode_StateRefused (const movecode_t *m, const int *words);
 
+// whether m declares its movement types and state record (kpmovecode.h's KPM_EXPORT_DECL_OFFSET)
+qboolean	Movecode_Declares (const movecode_t *m);
+
 // the game-relative path a module with this SHA-256 is stored under: "kpmove/" and the hex of the hash's first
 // MOVECODE_STORE_ID bytes, ".wasm"; size (path's) is at least MAX_QPATH
 void		Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size);
