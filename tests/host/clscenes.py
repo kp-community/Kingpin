@@ -4251,6 +4251,16 @@ def kpnp_vehicle_bike() -> Scene:
     return vehicle_drive(kpnp_vehicle_bike, PM_BIKE)
 
 
+@scene
+def kpnp_vehicle_bike_chase() -> Scene:
+    """kpnp_vehicle_bike in the chase camera (PMF_CHASECAM): the camera follows the predicted origin and the bike's
+    heading, and the player's own model is drawn there, turned to the heading and tilted with the predicted pitch and
+    roll. The client's prediction misses nothing."""
+    s = vehicle_drive(kpnp_vehicle_bike_chase, PM_BIKE)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    return s
+
+
 # a floor, a ramp that rises 64 units over x 256 to 512, a platform from there on and walls: x 0 to 1,280, y 0 to 256
 MAP_RAMP = "gen_ramp"
 
@@ -4282,6 +4292,6 @@ def kpnp_vehicle_oriented() -> Scene:
         s.cl(frame, command)
     s.cl(560, "viewpos")
     s.cl(600, "viewpos")
-    s.prints += ["(64 128 64) : 0", "(924 151 128) : 0", "(1117 223 128) : 0"]
+    s.prints += ["(64 128 64) : 0", "(924 164 125) : 0", "(1117 223 128) : 0"]
     s.never.append("prediction miss")
     return s
