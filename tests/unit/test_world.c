@@ -49,6 +49,7 @@ static cl_world_t view (int first, int count)
 	w.first = first;
 	w.count = count;
 	w.models = model_ptrs;
+	w.num_models = (int)(sizeof(model_ptrs) / sizeof(model_ptrs[0]));
 	return w;
 }
 

@@ -29,6 +29,7 @@ typedef struct
 {
 	char		name[KP_EXT_NAME_BYTES];
 	const void	*table;
+	qboolean	requested;		// the loaded module has looked it up (KP-RFC 0002, Section 8.1)
 } extension_t;
 
 static extension_t	extensions[MAX_EXTENSIONS];
@@ -159,8 +160,21 @@ static const void *KP_EXT_CALL SV_GetExtension (const char *name)
 		return NULL;
 	for (i = 0; i < num_extensions; i++)
 		if (!strcmp (extensions[i].name, name))
+		{
+			extensions[i].requested = true;
 			return extensions[i].table;
+		}
 	return NULL;
+}
+
+qboolean SV_ExtensionRequested (const char *name)
+{
+	int		i;
+
+	for (i = 0; i < num_extensions; i++)
+		if (!strcmp (extensions[i].name, name))
+			return extensions[i].requested;
+	return false;
 }
 
 /*
@@ -174,7 +188,10 @@ between SV_InitGameProgs' GetGameAPI and the module's Init.
 void SV_GameExtensionsInit (void)
 {
 	kp_set_game_extensions_t	set = Sys_GetGameExtensionEntry ();
+	int							i;
 
+	for (i = 0; i < num_extensions; i++)
+		extensions[i].requested = false;		// each load of a module asks afresh
 	ext_open = true;		// the module may look extensions up from inside SetGameExtensions
 	if (set)
 		set (SV_GetExtension);
