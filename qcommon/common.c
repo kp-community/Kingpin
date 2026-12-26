@@ -809,7 +809,7 @@ developer or verbose, or of a password cvar gives the log its settings again
 ============================================================================
 */
 
-static cvar_t	*log_file, *log_level, *log_keep, *log_flush, *log_private, *con_loglevel;
+static cvar_t	*log_file, *log_level, *log_keep, *log_flush, *log_private, *con_loglevel, *run_id, *log_max_mb;
 static cvar_t	*perf_window, *perf_hitch_ms;
 static cvar_t	*mapname;		// the map the perf window's report names ("" before the server's first map)
 static const char	*log_dir;	// the log file's folder (Sys_LogDir), made by Com_LogInit
@@ -834,6 +834,8 @@ static void Com_LogConfigure (void)
 	cfg.console_least = developer->value && verbose->value ? LL_DEBUG : LL_OFF;	// Com_DPrintf's old switch
 	cfg.flush = log_flush->value != 0;
 	cfg.privacy = log_private->string;
+	cfg.run = run_id->string;
+	cfg.max_mb = atoi (log_max_mb->string);
 	for (var = cvar_vars ; var && cfg.numsecrets < KPLOG_SECRETS ; var = var->next)
 		if (Com_IsPasswordCvar (var->name))
 			cfg.secrets[cfg.numsecrets++] = var->string;
@@ -844,7 +846,7 @@ static void Com_LogConfigure (void)
 // which reach the console, qconsole.log and the terminal), so it never runs inside itself and cfg's strings stay valid
 static void Com_LogCvarChanged (cvar_t *var)
 {
-	if (var == log_file || var == log_level || var == log_keep || var == log_flush || var == log_private
+	if (var == log_file || var == log_level || var == log_keep || var == log_flush || var == log_private || var == log_max_mb
 		|| var == con_loglevel || var == developer || var == verbose || Com_IsPasswordCvar (var->name))
 		Com_LogConfigure ();
 }
@@ -863,6 +865,8 @@ static void Com_LogInit (void)
 	log_flush = Cvar_Get ("log_flush", "0", 0);
 	log_private = Cvar_Get ("log_private", "1", 0);
 	con_loglevel = Cvar_Get ("con_loglevel", CON_LOGLEVEL_DEFAULT, 0);	// not archived: a saved level would outlive a changed default
+	run_id = Cvar_Get ("run_id", "", CVAR_NOSET);		// the command line names a run, for the logs of every program in it
+	log_max_mb = Cvar_Get ("log_max_mb", va ("%d", LOG_MAX_MB_DEFAULT), 0);
 	perf_window = Cvar_Get ("perf_window", "10", 0);
 	perf_hitch_ms = Cvar_Get ("perf_hitch_ms", "50", 0);
 	mapname = Cvar_Get ("mapname", "", 0);		// the server sets it, with its flags, at each map
