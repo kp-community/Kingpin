@@ -10,29 +10,42 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""modfile.py: the test movement module's bytes, read from move_wasm.h, for the tests written in Python."""
+"""modfile.py: the movement modules' bytes, read from the headers build.py writes, for the tests written in Python."""
 
 import hashlib
 import re
 from pathlib import Path
 
-HEADER = Path(__file__).resolve().parent / "move_wasm.h"
+HERE = Path(__file__).resolve().parent
+HEADER = HERE / "move_wasm.h"
+VEHICLE_HEADER = HERE / "vehicle" / "vehicle_wasm.h"
+
+
+def header_bytes(header: Path, prefix: str) -> bytes:
+    """The module of a header build.py wrote (its names start with prefix), checked against the length and SHA-256
+    the header names."""
+    text = header.read_text(encoding="utf-8")
+    length = re.search(rf"#define {prefix}_LENGTH (\d+)", text)
+    digest = re.search(rf'#define {prefix}_SHA256 "([0-9a-f]{{64}})"', text)
+    array = f"{prefix.lower()}["
+    if not length or not digest or array not in text:
+        msg = f"{header}: no length, SHA-256 or array"
+        raise ValueError(msg)
+    data = bytes(int(h, 16) for h in re.findall(r"0x([0-9a-f]{2})", text[text.index(array) :]))
+    if len(data) != int(length.group(1)) or hashlib.sha256(data).hexdigest() != digest.group(1):
+        msg = f"{header}: the bytes do not match the length and SHA-256 the header names"
+        raise ValueError(msg)
+    return data
 
 
 def module_bytes() -> bytes:
-    """The module of move_wasm.h, checked against the length and SHA-256 the header names."""
-    text = HEADER.read_text(encoding="utf-8")
-    length = re.search(r"#define MOVE_WASM_LENGTH (\d+)", text)
-    digest = re.search(r'#define MOVE_WASM_SHA256 "([0-9a-f]{64})"', text)
-    if not length or not digest or "move_wasm[" not in text:
-        msg = f"{HEADER}: no length, SHA-256 or array"
-        raise ValueError(msg)
-    array = text[text.index("move_wasm[") :]
-    data = bytes(int(h, 16) for h in re.findall(r"0x([0-9a-f]{2})", array))
-    if len(data) != int(length.group(1)) or hashlib.sha256(data).hexdigest() != digest.group(1):
-        msg = f"{HEADER}: the bytes do not match the length and SHA-256 the header names"
-        raise ValueError(msg)
-    return data
+    """The test module of move_wasm.h, checked against its length and SHA-256."""
+    return header_bytes(HEADER, "MOVE_WASM")
+
+
+def vehicle_bytes() -> bytes:
+    """The example vehicle module of vehicle/vehicle_wasm.h, checked against its length and SHA-256."""
+    return header_bytes(VEHICLE_HEADER, "VEHICLE_WASM")
 
 
 def write_module(path: Path) -> bytes:
@@ -50,7 +63,7 @@ def sha256_hex(data: bytes | None = None) -> str:
 # pmove.c's pm_stopspeed 100, pm_maxspeed 300, pm_duckspeed 100 and pm_accelerate 10, in the module's data, in order
 CONSTANTS = bytes.fromhex("0000c842 00009643 0000c842 00002041")
 VARIANT = bytes.fromhex("0000c842 00009643 0000c842 0000a040")  # pm_accelerate 5
-QCOMMON = Path(__file__).resolve().parents[2] / "qcommon"
+QCOMMON = HERE.parents[1] / "qcommon"
 
 
 def variant() -> bytes:
