@@ -267,11 +267,12 @@ enum
 	MSGK_STATE (X, R, 62) \
 	MSGK_STATE (X, R, 63)
 
-// kp.entity, at the step protocol 32 sends it, the origins as differences from the record's start. alpha is not sent:
-// protocol 32 does not send it either.
+// kp.entity, at the step protocol 32 sends it but for the angles, which have 16 bits (protocol 32's have 8), so that an
+// entity turning or leaning at speed is drawn smoothly; the origins as differences from the record's start. alpha is not
+// sent: protocol 32 does not send it either.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
-	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 8, 0) \
+	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \
 	X (R, origin_y, "origin.y", KPNP_CT_F32, s.origin[1], MSGK_DELTA, 8, 0) \
 	X (R, origin_x, "origin.x", KPNP_CT_F32, s.origin[0], MSGK_DELTA, 8, 0) \
 	X (R, effects, "effects", KPNP_CT_U32, s.effects, MSGK_UINT, 0, 0) \
@@ -280,9 +281,9 @@ enum
 	X (R, old_origin_x, "old_origin.x", KPNP_CT_F32, s.old_origin[0], MSGK_DELTA, 8, 0) \
 	X (R, old_origin_y, "old_origin.y", KPNP_CT_F32, s.old_origin[1], MSGK_DELTA, 8, 0) \
 	X (R, old_origin_z, "old_origin.z", KPNP_CT_F32, s.old_origin[2], MSGK_DELTA, 8, 0) \
-	X (R, angles_z, "angles.z", KPNP_CT_F32_DEG, s.angles[2], MSGK_ANGLE, 8, 0) \
+	X (R, angles_z, "angles.z", KPNP_CT_F32_DEG, s.angles[2], MSGK_ANGLE, 16, 0) \
 	X (R, lighting, "lighting", KPNP_CT_BYTES, lighting, MSGK_BYTES, MSGK_LIGHTING_MAX, 0) \
-	X (R, angles_x, "angles.x", KPNP_CT_F32_DEG, s.angles[0], MSGK_ANGLE, 8, 0) \
+	X (R, angles_x, "angles.x", KPNP_CT_F32_DEG, s.angles[0], MSGK_ANGLE, 16, 0) \
 	X (R, event, "event", KPNP_CT_I32, s.event, MSGK_SINT, 0, 0) \
 	X (R, modelindex, "modelindex", KPNP_CT_I32, s.modelindex, MSGK_INDEX, MSGK_T_MODELS, 0) \
 	X (R, parts, "parts", KPNP_CT_BYTES, parts, MSGK_BYTES, MSGK_PARTS_MAX, 0) \
