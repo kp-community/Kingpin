@@ -41,7 +41,7 @@ static int			ks_num_tables;
 // classes are written by the read and not used (a class this engine has no binding for gives an empty row)
 static kpnp_entity		ks_entities[MAX_EDICTS];
 static kpnp_class_id	ks_classes[MAX_EDICTS];
-static msgk_entity_t	ks_rows[MAX_EDICTS];
+static msgk_row_t		ks_rows[MAX_EDICTS];
 static msgk_player_t	ks_player;
 
 // the newest snapshot's area bits, which cl.frame points at: a run for the loaded map's areas, never fewer than the 32
@@ -49,8 +49,6 @@ static msgk_player_t	ks_player;
 // only where cl is cleared (CL_KpnpLevel), since cl.frames[] and cl.refdef hold the pointer too
 static byte				*ks_vis;
 static int				ks_vis_areas;	// the areas it was made for
-
-_Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row must fit the rows' stride");
 
 // the snapshot's number (the level's first is 2), and for each entity the number of the last snapshot that held it (0:
 // none)
@@ -290,7 +288,7 @@ static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *wh
 
 	if (number < 1 || number >= MAX_EDICTS)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "entity number %u", number);
-	if (!MSG_KpnpRowEntity (&ks_rows[i], &s, &lightbits))
+	if (!MSG_KpnpRowEntity (&ks_rows[i].entity, &s, &lightbits))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "entity %u: bad parts or lighting", number);
 
 	if ((unsigned)s.modelindex >= MAX_MODELS || (unsigned)s.sound >= MAX_SOUNDS)
@@ -470,6 +468,7 @@ static qboolean KS_FramePlayer (clk_close_t *why)
 	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate, &cl.frame.pmw))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the player: bad parts");
 	memcpy (cl.frame.movevalues, ks_player.movevalues, sizeof(cl.frame.movevalues));
+	memcpy (cl.frame.movestate, ks_player.movestate, sizeof(cl.frame.movestate));
 	for (i = 0; i < 3 && cl.movement == CL_MOVE_CLASSIC; i++)
 		if (!KS_Short (w->origin[i]) || !KS_Short (w->velocity[i]))
 			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a position of %i,%i,%i or a velocity of "

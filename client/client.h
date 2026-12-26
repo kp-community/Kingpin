@@ -65,6 +65,8 @@ typedef struct
 	int				parse_entities;	// non-masked index into cl_parse_entities array
 	int				movevalues[PM_NUM_VALUES];	// the player's movement values: the KPNP row's, or a local protocol 32
 												// frame's (movelevel)
+	int				movestate[PM_STATE_WORDS];	// the player's movement state words: the KPNP row's, or a local protocol
+												// 32 frame's (movelevel)
 } frame_t;
 
 // a change of a model's frame being blended (cl_ents.c, CL_FrameBlend)

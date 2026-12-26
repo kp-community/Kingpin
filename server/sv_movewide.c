@@ -52,6 +52,7 @@ static csurface_t	mw_surface;
 
 _Static_assert (KP_MOVE_WIDE_MAXTOUCH == MAXTOUCH, "the library's touch list holds the move's");
 _Static_assert (PM_FREEZE == 9, "the header's pm_type range ends at PM_FREEZE");
+_Static_assert (PM_MODE_FIRST == 16 && PM_MODE_LAST == 255, "the header's pm_type range goes on with 16 to 255");
 
 /*
 ===============
@@ -203,7 +204,7 @@ static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const 
 	if (client != -1 && !MW_Slot (client))
 		return KP_MOVE_WIDE_BAD_CLIENT;
 	if (!pm || !move_world || !move_world->Trace || !move_world->PointContents || pm->s.pm_type < PM_NORMAL
-		|| pm->s.pm_type > PM_FREEZE)
+		|| (pm->s.pm_type > PM_FREEZE && pm->s.pm_type < PM_MODE_FIRST) || pm->s.pm_type > PM_MODE_LAST)
 		return KP_MOVE_WIDE_BAD_VALUE;
 	return KP_MOVE_WIDE_OK;
 }
@@ -261,13 +262,29 @@ static void MW_MoveOut (const pmove_t *p, const pmwide_t *w, kp_pmove_wide_t *ou
 	out->wall_collision = p->wall_collision;
 }
 
+// the step of a Pmove for client (-1: none) on the position and velocity in *w: the client's rounding, its slot's
+// movement values and a copy of its slot's movement state record in *state (zeros for -1)
+static void MW_StepFor (int32_t client, pmstep_t *step, pmwide_t *w, pmstate_t *state)
+{
+	memset (step, 0, sizeof(*step));
+	memset (state, 0, sizeof(*state));
+	step->snap_nearest = client >= 0 && svs.clients[client].snapfix;
+	step->wide = w;
+	if (client < 0)
+		return;
+	memcpy (step->values, svs.clients[client].movevalues, sizeof(step->values));
+	*state = svs.clients[client].movestate;
+}
+
 /*
 ===============
 MW_Pmove
 
 The server's move in 32 bits through the library's world: the engine's, or the server's movement module while one is
 loaded (movelevel.h). Rounding to the nearest eighth is the named client's own ("snp"), off for -1, for this call only,
-and so are the movement values the module reads (KP_DRAFT_MOVE_VALUES_1): the named slot's, zeros for -1
+and so are the movement values the module reads (KP_DRAFT_MOVE_VALUES_1): the named slot's, zeros for -1. The step
+runs with a copy of the named slot's movement state record (KP_DRAFT_MOVE_STATE_1), kept only when the call answers OK;
+with -1 it reads zeros and keeps nothing
 ===============
 */
 static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
@@ -275,6 +292,7 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	pmove_t		p;
 	pmwide_t	w;
 	pmstep_t	step;
+	pmstate_t	st;
 	qboolean	snap;
 	int32_t		status;
 
@@ -283,16 +301,12 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 		return status;
 
 	MW_MoveIn (pm, &p, &w);
-	memset (&step, 0, sizeof(step));
-	step.snap_nearest = client >= 0 && svs.clients[client].snapfix;
-	step.wide = &w;
-	if (client >= 0)
-		memcpy (step.values, svs.clients[client].movevalues, sizeof(step.values));
+	MW_StepFor (client, &step, &w, &st);
 	snap = pm_snap_nearest;
 	mw.inside = true;
 	mw.world = move_world;
 	mw.bad_entity = false;
-	Movelevel_ServerStep (&p, &step);
+	Movelevel_ServerStep (&p, &step, client >= 0 ? &st : NULL);
 	mw.inside = false;
 	mw.world = NULL;
 	pm_snap_nearest = snap;
@@ -301,7 +315,10 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	if (mw.bad_entity)
 		return KP_MOVE_WIDE_BAD_VALUE;
 	if (client >= 0)
+	{
 		MW_Keep (&mw.slots[client], client, &w);
+		svs.clients[client].movestate = st;
+	}
 	return KP_MOVE_WIDE_OK;
 }
 

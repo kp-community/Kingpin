@@ -47,7 +47,17 @@ void		Movecode_Close (movecode_t *m);
 // traces and point contents are pm's, and what it writes is checked (on a wide step against the 32-bit range) before
 // anything of pm or step is written. false (pm and step left as they were): the call trapped or what it wrote was
 // refused; why says which
-qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, int whysize);
+qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize);
+
+// whether a step of movement type pm_type runs in m: a type it declares, or any for a module that declares none
+qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
+
+// the movement values m reads (*values) and its state record's words (*words), as it declares them; KPM_NUM_VALUES and
+// 0 for a module that declares none
+void		Movecode_Records (const movecode_t *m, int *values, int *words);
+
+// the first of words (PM_STATE_WORDS) that m declares a float and that is not a finite number; -1 for none
+int			Movecode_StateRefused (const movecode_t *m, const int *words);
 
 // the game-relative path a module with this SHA-256 is stored under: "kpmove/" and the hex of the hash's first
 // MOVECODE_STORE_ID bytes, ".wasm"; size (path's) is at least MAX_QPATH

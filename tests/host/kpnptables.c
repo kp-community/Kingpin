@@ -22,7 +22,9 @@ See the GNU General Public License for more details.
  * With --wrap=MSG_KpnpPlayerRow, the setting host_kpnp_far N adds N eighths to the x of the player's position the
  * server writes, beyond the 16 bits of a classic level (the scene kpnp_wide_classic_range); with
  * --wrap=kpnp_server_level_begin, the setting host_kpnp_movement NAME gives the server's levels that movement with no
- * identity, one the client does not know (the scene kpnp_wide_none).
+ * identity, one the client does not know (the scene kpnp_wide_none). With --wrap=MSG_KpnpClasses, the setting
+ * host_kpnp_nostate (non-zero) makes the server declare none of the player's movement state words, which its movement
+ * module still keeps and sends nothing of (the scene kpnp_vehicle_withheld).
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
@@ -71,6 +73,14 @@ void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, con
 
 	far.origin[0] += (int)Cvar_VariableValue ("host_kpnp_far");
 	__real_MSG_KpnpPlayerRow (row, ps, &far);
+}
+
+const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, size_t *count);
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, size_t *count);
+
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, size_t *count)
+{
+	return __real_MSG_KpnpClasses (numvalues, Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate, count);
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);

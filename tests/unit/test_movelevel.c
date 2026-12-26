@@ -204,6 +204,24 @@ static int Same_Step (pmove_t *a, pmove_t *b)
 		&& a->numtouch == b->numtouch && a->groundentity == b->groundentity;
 }
 
+// move is the client's step for the engine's movement: PM_Step's result, the record untouched
+static qboolean Is_Native (pmstepfn_t move)
+{
+	pmove_t		a = Player (), b = Player ();
+	pmstep_t	sa, sb;
+	pmstate_t	state, before;
+
+	if (!move)
+		return false;
+	memset (&sa, 0, sizeof(sa));
+	sb = sa;
+	memset (&state, 0x55, sizeof(state));
+	before = state;
+	move (&a, &sa, &state);
+	PM_Step (&b, &sb);
+	return Same_Step (&a, &b) && !memcmp (&state, &before, sizeof(state));
+}
+
 // the server stopped, the client back on PM_Step, no file and the log empty and on
 static void Reset (void)
 {
@@ -319,19 +337,19 @@ static void test_local_client (void)
 	Movelevel_ClientLocal (true);
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
 	Movelevel_ServerStart ("move/m.wasm");
-	TEST_ASSERT (Movelevel_Client (true) != PM_Step && Movelevel_Client (true) != NULL);
+	TEST_ASSERT (Movelevel_Client (true) != NULL && !Is_Native (Movelevel_Client (true)));
 	TEST_CHECK (Movelevel_Client (false) == NULL);
 	pm = Player ();
 	memset (&step, 0, sizeof(step));
-	Movelevel_Client (true) (&pm, &step);
+	Movelevel_Client (true) (&pm, &step, NULL);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
 	Movelevel_ClientLocal (false);
-	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (Is_Native (Movelevel_Client (true)));
 	TEST_CHECK (Movelevel_Client (false) == NULL);
 	Movelevel_ClientLocal (true);
 	Movelevel_ServerStop ();
-	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (Is_Native (Movelevel_Client (true)));
 	Reset ();
 }
 
@@ -379,7 +397,7 @@ static void test_failed_step (void)
 		before = client = server;
 		Movelevel_Server (&server);
 		step.vehicle_vec[0] = 5;
-		Movelevel_Client (true) (&client, &step);
+		Movelevel_Client (true) (&client, &step, NULL);
 		TEST_CASE_ ("row %d", i);
 		TEST_CHECK (Same_State (&server.s, &before.s) && server.cmd.msec == before.cmd.msec
 			&& server.cmd.upmove == before.cmd.upmove && server.cmd.forwardmove == before.cmd.forwardmove);
@@ -417,7 +435,7 @@ static void test_wide_step (void)
 	sa.wide = &wa;
 	sb = sa;
 	sb.wide = &wb;
-	Movelevel_ServerStep (&a, &sa);
+	Movelevel_ServerStep (&a, &sa, NULL);
 	PM_Step (&b, &sb);
 	TEST_CHECK (Same_Step (&a, &b) && !memcmp (&wa, &wb, sizeof(wa)) && wa.origin[0] != before.origin[0]);
 
@@ -425,13 +443,13 @@ static void test_wide_step (void)
 	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm") == Movelevel_Server);
 	a = Player ();
 	wa = before;
-	Movelevel_ServerStep (&a, &sa);
+	Movelevel_ServerStep (&a, &sa, NULL);
 	TEST_CHECK (a.viewheight == MODULE_VIEWHEIGHT && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
 
 	FakeFS_Add ("move/t.wasm", trap.data, trap.length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/t.wasm") == Movelevel_Server);
 	a = Player ();
-	Movelevel_ServerStep (&a, &sa);
+	Movelevel_ServerStep (&a, &sa, NULL);
 	TEST_CHECK (a.viewheight == 36 && a.maxs[2] == 48 && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
 	TEST_CHECK (strstr (fake_log, "a step failed on the server (1 so far)") != NULL);
 	Reset ();
@@ -453,7 +471,7 @@ static void test_server_values (void)
 	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
 	memset (values, 0, sizeof(values));
 	values[0] = 42;
-	Movelevel_ServerPlayer (true, values);
+	Movelevel_ServerPlayer (true, values, NULL);
 	TEST_CHECK (pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
@@ -462,14 +480,14 @@ static void test_server_values (void)
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 43);
-	Movelevel_ServerPlayer (false, NULL);
+	Movelevel_ServerPlayer (false, NULL, NULL);
 	TEST_CHECK (!pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 0);
 
 	// bound, then the game stops with no second call, and a new one starts: its steps read zeros
-	Movelevel_ServerPlayer (true, values);
+	Movelevel_ServerPlayer (true, values, NULL);
 	Movelevel_ServerStop ();
 	TEST_CHECK (!pm_snap_nearest);
 	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
@@ -479,34 +497,38 @@ static void test_server_values (void)
 	Reset ();
 }
 
-// the local client's protocol 32 frame takes the values the server kept with the last frame it sent; a remote
-// connection, a new connection and a game's start read zeros
-static void test_local_values (void)
+// the local client's protocol 32 frame takes the values and state words the server kept with the last frame it sent; a
+// remote connection, a new connection and a game's start read zeros
+static void test_local_records (void)
 {
 	int		sent[PM_NUM_VALUES], got[PM_NUM_VALUES];
+	int		sentstate[PM_STATE_WORDS], gotstate[PM_STATE_WORDS];
 	int		i;
 
 	Reset ();
 	for (i = 0; i < PM_NUM_VALUES; i++)
 		sent[i] = -i - 1;
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		sentstate[i] = i + 1;
 	Movelevel_ClientLocal (true);
-	Movelevel_ServerLocalValues (sent);
+	Movelevel_ServerLocalRecords (sent, sentstate);
 	memset (got, 0x55, sizeof(got));
-	Movelevel_ClientLocalValues (got);
-	TEST_CHECK (!memcmp (got, sent, sizeof(got)));
+	memset (gotstate, 0x55, sizeof(gotstate));
+	Movelevel_ClientLocalRecords (got, gotstate);
+	TEST_CHECK (!memcmp (got, sent, sizeof(got)) && !memcmp (gotstate, sentstate, sizeof(gotstate)));
 
 	Movelevel_ClientLocal (true);					// a new connection
-	Movelevel_ClientLocalValues (got);
-	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1]);
-	Movelevel_ServerLocalValues (sent);
+	Movelevel_ClientLocalRecords (got, gotstate);
+	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1] && !gotstate[0] && !gotstate[PM_STATE_WORDS - 1]);
+	Movelevel_ServerLocalRecords (sent, sentstate);
 	Movelevel_ServerStart ("");						// a game's start
-	Movelevel_ClientLocalValues (got);
-	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1]);
-	Movelevel_ServerLocalValues (sent);
+	Movelevel_ClientLocalRecords (got, gotstate);
+	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1] && !gotstate[0] && !gotstate[PM_STATE_WORDS - 1]);
+	Movelevel_ServerLocalRecords (sent, sentstate);
 	Movelevel_ClientLocal (false);
-	Movelevel_ServerLocalValues (sent);
-	Movelevel_ClientLocalValues (got);
-	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1]);
+	Movelevel_ServerLocalRecords (sent, sentstate);
+	Movelevel_ClientLocalRecords (got, gotstate);
+	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1] && !gotstate[0] && !gotstate[PM_STATE_WORDS - 1]);
 	Reset ();
 }
 
@@ -558,7 +580,7 @@ static void test_select_refused (void)
 		TEST_MSG ("case %d: %s", (int)i, fake_log);
 
 		Movelevel_ClientClear ();
-		TEST_CHECK (Movelevel_Client (true) == PM_Step);
+		TEST_CHECK (Is_Native (Movelevel_Client (true)));
 	}
 	Reset ();
 }
@@ -570,10 +592,10 @@ static void test_select_pmove (void)
 
 	Reset ();
 	Movelevel_ClientLocal (true);
-	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (Is_Native (Movelevel_Client (true)));
 	Movelevel_ClientSelect ("kp.other", NULL, 0, true, why, sizeof(why));
 	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, false, why, sizeof(why)));
-	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (Is_Native (Movelevel_Client (true)));
 	fake_log[0] = 0;
 	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, true, why, sizeof(why)));
 	TEST_CHECK (fake_log[0] == 0);
@@ -595,15 +617,15 @@ static void test_select_module (void)
 	FakeFS_Add (path, m.data, m.length, true);
 	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true, why, sizeof(why)));
 	move = Movelevel_Client (true);
-	TEST_ASSERT (move != NULL && move != PM_Step);
+	TEST_ASSERT (move != NULL && !Is_Native (move));
 	TEST_CHECK (strstr (fake_log, "move.module side=client") != NULL && strstr (fake_log, "result=loaded") != NULL);
 	pm = Player ();
 	memset (&step, 0, sizeof(step));
-	move (&pm, &step);
+	move (&pm, &step, NULL);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
 	Movelevel_ClientClear ();
-	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (Is_Native (Movelevel_Client (true)));
 	TEST_CHECK (fake_zone_blocks == 0);
 	Reset ();
 }
@@ -619,7 +641,7 @@ static void test_local_lets_go (void)
 	FakeFS_Add (path, m.data, m.length, true);
 	TEST_ASSERT (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true, why, sizeof(why)));
 	Movelevel_ClientLocal (false);
-	TEST_CHECK (Movelevel_Client (true) == PM_Step);
+	TEST_CHECK (Is_Native (Movelevel_Client (true)));
 	TEST_CHECK (fake_zone_blocks == 0);
 	Reset ();
 }
@@ -632,7 +654,7 @@ TEST_LIST = {
 	{ "failed_step", test_failed_step },
 	{ "wide_step", test_wide_step },
 	{ "server_values", test_server_values },
-	{ "local_values", test_local_values },
+	{ "local_records", test_local_records },
 	{ "select_refused", test_select_refused },
 	{ "select_pmove", test_select_pmove },
 	{ "select_module", test_select_module },

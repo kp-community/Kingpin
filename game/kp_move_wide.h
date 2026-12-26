@@ -65,21 +65,25 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // no slot (a bot, a test). The step is the engine's own, or, while the server runs a movement module (its operator's
 // sv_movement; the interface is qcommon/kpmovecode.h), the module's, as gi.Pmove's is on a classic level: the module
 // moves the 32-bit position and velocity (its input's wide is 1), and a step it fails holds the player in place (the
-// position and velocity unchanged, the status OK). Statuses, in this order:
+// position and velocity unchanged, the status OK). With client at or above 0 the step is given the slot's movement
+// state record (game/kp_move_state.h), which is kept only when the call answers OK; with -1 it reads zeros and keeps
+// nothing. Statuses, in this order:
 //   NOT_WIDE     the level is not wide
 //   BAD_TIME     called from inside one of move_world's callbacks
 //   BAD_CLIENT   as for SetPos, client -1 allowed
-//   BAD_VALUE    pm, move_world, Trace or PointContents NULL, or pm->s.pm_type outside PM_NORMAL (0) to PM_FREEZE (9)
+//   BAD_VALUE    pm, move_world, Trace or PointContents NULL, or pm->s.pm_type not 0 to 9 (PM_NORMAL to PM_FREEZE) or
+//                16 to 255 (a movement module's own modes, qcommon/kpmovecode.h)
 //   OK           pm holds the moved state and the outputs (touchents and groundentity as entity numbers); with client
 //                at or above 0, the result's position and velocity are the slot's wide position
 //   BAD_VALUE    after the move: a Trace gave an entity outside -1 to the number of entities minus one, which the move
-//                read as none; pm is written all the same, and the slot's position is not changed
-// With any other status the slot's position is unchanged. The engine's move keeps every rule, constant, float
-// operation and order of the classic move; where the classic move stores a value in 16 bits, the wide move stores it in
-// 32, a float position or velocity outside the 32-bit range is held at the range's end, and one that is not a number
-// (a Trace can give one) keeps the value it had before the move. Where every stored value lies within 16 bits it gives
-// the classic move's result bit for bit. runscale is carried through Pmove unchanged; the client is sent ps.pmove's.
-// Rounding to the nearest eighth (kpded2's "snp") is the named client's own setting; with client -1 it is off.
+//                read as none; pm is written all the same, and the slot's position and record are not changed
+// With any other status the slot's position and record are unchanged. The engine's move keeps every rule, constant,
+// float operation and order of the classic move; where the classic move stores a value in 16 bits, the wide move stores
+// it in 32, a float position or velocity outside the 32-bit range is held at the range's end, and one that is not a
+// number (a Trace can give one) keeps the value it had before the move. Where every stored value lies within 16 bits it
+// gives the classic move's result bit for bit. runscale is carried through Pmove unchanged; the client is sent
+// ps.pmove's. Rounding to the nearest eighth (kpded2's "snp") is the named client's own setting; with client -1 it is
+// off.
 // Positions are exact to an eighth up to 2,097,152 units from the centre and coarser beyond (the world is float);
 // server and client compute the same, so prediction agrees anywhere.
 // pm is read and written during the call only; move_world and what it points to are used only during the call.
@@ -174,7 +178,8 @@ typedef struct kp_move_wide_pos_s
 typedef struct kp_move_wide_state_s
 {
 	kp_move_wide_pos_t	pos;
-	int32_t		pm_type;			// pmtype_t's numbers, PM_NORMAL (0) to PM_FREEZE (9)
+	int32_t		pm_type;			// 0 to 9 (PM_NORMAL to PM_FREEZE) or 16 to 255 (a movement module's own modes,
+									// qcommon/kpmovecode.h)
 	int16_t		gravity;
 	int16_t		delta_angles[3];
 	uint8_t		pm_flags;

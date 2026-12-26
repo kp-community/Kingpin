@@ -213,7 +213,7 @@ typedef struct
 	byte			models[MAX_MODELS], sounds[MAX_SOUNDS];	// the entries of kp.models and kp.sounds it was sent
 	byte			seen[SK_ENTITIES];
 	msgk_player_t	player;
-	msgk_entity_t	*rows;
+	msgk_row_t		*rows;
 	kpnp_entity		*ents;
 	kpnp_class_id	*class_of;
 	size_t			capacity;
@@ -230,8 +230,6 @@ typedef struct
 	byte			move_id[SK_MOVE_ID];	// the identity of the level's movement, move_idlen bytes (0: the engine's own)
 	int				move_idlen;
 } skc_t;
-
-_Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row is read into an entity's");
 
 static skc_t	sk[SVCLIENT_MAX + 1];
 static skopt_t	options[SVCLIENT_MAX + 1];		// kept when a client starts again
@@ -562,7 +560,7 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 			Fault (k, "entity number or class");
 			continue;
 		}
-		memcpy (&row, (const byte *)k->rows + i * sizeof(msgk_entity_t), sizeof(row));
+		row = k->rows[i].entity;
 		now_seen[number] = 1;
 		if (row.s.modelindex > 0 && row.s.modelindex < MAX_MODELS && row.s.modelindex != 255 && !k->models[row.s.modelindex])
 			Logf (k, "fault model e=%u m=%d has no entry of kp.models", number, row.s.modelindex);
@@ -627,7 +625,7 @@ static void CountFill (skc_t *k, sksnap_t *now, unsigned long long number, const
 		e = k->ents[i].v;
 		if (e == 0 || e >= SK_ENTITIES || k->class_of[i].v != MSGK_ENTITY)
 			continue;
-		memcpy (&row, (const byte *)k->rows + i * sizeof(row), sizeof(row));
+		row = k->rows[i].entity;
 		now->present[e] = 1;
 		now->hash[e] = RowHash (&row);
 		memcpy (now->origin[e], row.s.origin, sizeof(now->origin[e]));
@@ -770,14 +768,14 @@ static void SnapshotEvent (skc_t *k, const kpnp_client_event *ev)
 	{
 		FreeRows (k);
 		k->capacity = n;
-		k->rows = calloc (n ? n : 1, sizeof(msgk_entity_t));
+		k->rows = calloc (n ? n : 1, sizeof(msgk_row_t));
 		k->ents = calloc (n ? n : 1, sizeof(kpnp_entity));
 		k->class_of = calloc (n ? n : 1, sizeof(kpnp_class_id));
 		if (!k->rows || !k->ents || !k->class_of)
 			Sys_Error ("svkpnp: out of memory");
 	}
 	else
-		memset (k->rows, 0, n * sizeof(msgk_entity_t));
+		memset (k->rows, 0, n * sizeof(msgk_row_t));
 	memset (&k->player, 0, sizeof(k->player));
 	memset (&out, 0, sizeof(out));
 	out.size = sizeof(out);
@@ -785,7 +783,7 @@ static void SnapshotEvent (skc_t *k, const kpnp_client_event *ev)
 	out.entities = k->ents;
 	out.class_of = k->class_of;
 	out.rows = k->rows;
-	out.row_stride = sizeof(msgk_entity_t);
+	out.row_stride = sizeof(msgk_row_t);
 	out.capacity = n;
 	r = kpnp_client_snapshot_read (k->client, ev->u.snapshot.number, &out);
 	if (r != KPNP_OK)

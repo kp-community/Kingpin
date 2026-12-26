@@ -379,6 +379,17 @@ static void SV_DecideLevel (server_state_t serverstate)
 	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
 }
 
+// a client slot as a level starts: its player reconnects, and its movement state record starts afresh
+static void SV_SlotLevelStart (client_t *cl)
+{
+	if (cl->state > cs_connected)
+		cl->state = cs_connected;
+	cl->lastframe = -1;
+	cl->spawn_stage = spawn_none;
+	cl->spawn_sent = 0;
+	memset (&cl->movestate, 0, sizeof(cl->movestate));
+}
+
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
 {
 	unsigned	checksum;
@@ -422,14 +433,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// leave slots at start for clients only
 	for (i=0 ; i<maxclients->value ; i++)
-	{
-		// needs to reconnect
-		if (svs.clients[i].state > cs_connected)
-			svs.clients[i].state = cs_connected;
-		svs.clients[i].lastframe = -1;
-		svs.clients[i].spawn_stage = spawn_none;
-		svs.clients[i].spawn_sent = 0;
-	}
+		SV_SlotLevelStart (&svs.clients[i]);
 
 	sv.time = 1000;
 	

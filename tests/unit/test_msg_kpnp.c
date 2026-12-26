@@ -89,7 +89,7 @@ static void test_fields_match (void)
 	const kpnp_class_bind	*bind;
 	size_t					num_desc, num_bind, c, i, j;
 
-	desc = MSG_KpnpClasses (true, &num_desc);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_CHECK (num_desc == 4 && num_bind == 4);
 	for (c = 0; c < num_desc && c < num_bind; c++)
@@ -127,7 +127,7 @@ static void test_registry (void)
 	bool					rest;
 	int						num_tables;
 
-	desc = MSG_KpnpClasses (false, &num);
+	desc = MSG_KpnpClasses (0, 0, &num);
 	tables = MSG_KpnpTables (&num_tables);
 	for (c = 0; c < num; c++)
 	{
@@ -205,7 +205,7 @@ static void test_library_takes (void)
 	tables = MSG_KpnpTableDescs (&n);
 	r = kpnp_server_tables (server, tables, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_tables: %s", kpnp_result_name (r));
-	classes = MSG_KpnpClasses (true, &n);
+	classes = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, &n);
 	r = kpnp_server_classes (server, classes, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_classes: %s", kpnp_result_name (r));
 	kpnp_server_destroy (server);
@@ -420,31 +420,27 @@ static void test_player_text (void)
 	size_t					num;
 	char					text[2048];
 
-	desc = MSG_KpnpClasses (false, &num);
+	desc = MSG_KpnpClasses (0, 0, &num);
 	MSG_KpnpClassText (&desc[1], text, sizeof(text));
 	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 }
 
-// the movement values are the player class's last PM_NUM_VALUES fields, pm.values.0 to 15, signed 32-bit and exact,
-// bound to the row's movevalues; a level without a movement module declares the same classes without them
+// with every movement value and no state words, the values are the player class's last PM_NUM_VALUES fields,
+// pm.values.0 to 15, signed 32-bit and exact, bound to the row's movevalues; a level without a movement module declares
+// the same classes without them (each result is read before the next call, which rebuilds it)
 static void test_player_values (void)
 {
 	const kpnp_class_desc	*with, *without;
 	const kpnp_class_bind	*bind;
 	const kpnp_field_desc	*f;
-	size_t					num_with, num_without, num_bind, i, first;
+	size_t					num_with, num_without, num_bind, i, first, counts[4];
 	char					name[32];
 
-	with = MSG_KpnpClasses (true, &num_with);
-	without = MSG_KpnpClasses (false, &num_without);
+	with = MSG_KpnpClasses (PM_NUM_VALUES, 0, &num_with);
 	bind = MSG_KpnpBinds (&num_bind);
-	TEST_ASSERT (num_with == 4 && num_without == 4 && num_bind == 4);
+	TEST_ASSERT (num_with == 4 && num_bind == 4);
 	for (i = 0; i < 4; i++)
-	{
-		TEST_CASE (with[i].name);
-		TEST_CHECK (with[i].fields == without[i].fields && with[i].row_size == without[i].row_size);
-		TEST_CHECK (without[i].field_count == with[i].field_count - (i == 1 ? PM_NUM_VALUES : 0));
-	}
+		counts[i] = with[i].field_count;
 	first = with[1].field_count - PM_NUM_VALUES;
 	for (i = 0; i < PM_NUM_VALUES; i++)
 	{
@@ -455,6 +451,14 @@ static void test_player_values (void)
 		TEST_CHECK (f->flags & KPNP_FIELD_EXACT);
 		TEST_CHECK (f->bind->offset == offsetof (msgk_player_t, movevalues) + i * sizeof(int));
 		TEST_CHECK (f->bind == &bind[1].fields[first + i]);
+	}
+
+	without = MSG_KpnpClasses (0, 0, &num_without);
+	TEST_ASSERT (num_without == 4);
+	for (i = 0; i < 4; i++)
+	{
+		TEST_CASE (without[i].name);
+		TEST_CHECK (without[i].field_count == counts[i] - (i == 1 ? PM_NUM_VALUES : 0));
 	}
 }
 

@@ -23,9 +23,10 @@ See the GNU General Public License for more details.
 #include "server.h"
 #include "../qcommon/net_kpnp.h"
 
-// a level just begun (kpnp_server_level_begin): its tables, its classes (with the players' movement values when the game
-// runs a movement module), every configstring set so far, the baselines; what was declared is counted in decl
-kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl, qboolean movevalues);
+// a level just begun (kpnp_server_level_begin): its tables, its classes (with the players' movement values and state
+// words that the game's movement module declares, from movelevel), every configstring set so far, the baselines; what
+// was declared is counted in decl
+kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl);
 // configstring index, set during the game, as its table entry; KPNP_EMPTY for a string of no table
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index);
 // the world at sv.framenum as a tick, once a frame while a KPNP client is in the level

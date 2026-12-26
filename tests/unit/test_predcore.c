@@ -103,6 +103,12 @@ static int no_contents (vec3_t point)
 
 // ---- the input ----
 
+// the engine's own step as a step function, as the client predicts the engine's movement
+static void Native_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+{
+	PM_Step (pm, step);
+}
+
 static usercmd_t	ring[CMD_BACKUP];
 
 static predin_t in_default (void)
@@ -122,7 +128,7 @@ static predin_t in_default (void)
 	in.cmds = ring;
 	in.realtime = 1000;
 	in.frametime = 0.01f;
-	in.move = PM_Step;
+	in.move = Native_Step;
 	in.trace = floor_trace;
 	in.pointcontents = no_contents;
 	return in;
@@ -676,7 +682,7 @@ static struct
 
 // records each step's command, rounding and values, moves the player 8 units along x and gives vehicle angles of its
 // own; it changes the values it was given, which no later step may see
-static void Record_Step (pmove_t *pm, pmstep_t *step)
+static void Record_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
 	if (rec.count < REC_MAX)
 	{

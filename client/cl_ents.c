@@ -1050,7 +1050,7 @@ void CL_ParseFrame (void)
 	cl.frame.deltaframe = MSG_ReadLong (&net_message);
 	if (cl.frame.serverframe < 0 || (cls.frame_msec > 0 && cl.frame.serverframe > INT_MAX / cls.frame_msec))
 		Com_Error (ERR_DROP, "CL_ParseFrame: server frame %i", cl.frame.serverframe);
-	Movelevel_ClientLocalValues (cl.frame.movevalues);
+	Movelevel_ClientLocalRecords (cl.frame.movevalues, cl.frame.movestate);
 
 	// BIG HACK to let old demos continue to work
 	if (cls.serverProtocol != 26)
@@ -2843,7 +2843,7 @@ void CL_CalcViewValues (void)
 	}
 
 	// if not running a demo or on a locked frame, add the local angle movement
-	if ( ps->pmove.pm_type < PM_DEAD && !cl.attractloop )
+	if ((ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop)
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = cl.pred.angles[i];

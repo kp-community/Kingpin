@@ -64,11 +64,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // wide level the library names the player itself: the Pmove of KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h) with client
 // N runs the module with slot N's values, whenever it is called; with client -1 the module reads zeros. A step reads
 // the values as they are when it starts: a Set from inside a step (from the library's trace callback) takes effect from
-// the next step.
+// the next step. The module reads the first values it declares (all KP_MOVE_VALUES_COUNT for a module that declares
+// none; qcommon/kpmovecode.h); the others are kept as the last Set gave them, but no step reads them.
 //
 // What clients see. Slot N's values go to the client in slot N and to no other, with its player state in each snapshot:
-// over KPNP (KP-RFC 0003) as the player class's fields pm.values.0 to pm.values.15, which the server declares only on
-// the levels of a game that runs a movement module; to the listen server's own protocol 32 client within the process.
+// over KPNP (KP-RFC 0003) as the player class's fields pm.values.0 onwards, as many as the module declares values
+// (pm.values.0 to pm.values.15 for a module that declares none), which the server declares only on the levels of a game
+// that runs a movement module; to the listen server's own protocol 32 client within the process. The values the module
+// does not declare are not sent.
 // The client's prediction gives every command it runs again the values of the snapshot it predicts from, as the server
 // gave them. A value the library sets reaches the prediction with the first snapshot after it: the commands the client
 // sent before that are predicted with the values it had, so a Set shows to that player as one correction, like any

@@ -428,7 +428,7 @@ static void run_tape (movecode_t *m, int count, tape_result_t *res)
 		else
 			random_record (&r, &pm, &step);
 		outputs_digest (&pm, &step, before);
-		ok = Movecode_Run (m, &pm, &step, why, sizeof(why));
+		ok = Movecode_Run (m, &pm, &step, NULL, why, sizeof(why));
 		if (!ok)
 		{
 			res->refused++;

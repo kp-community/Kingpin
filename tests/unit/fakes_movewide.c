@@ -48,7 +48,7 @@ void Z_Free (void *ptr)
 }
 
 // the server runs no movement module: its step is the engine's
-void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step)
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
 	PM_Step (pm, step);
 }

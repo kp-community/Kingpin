@@ -47,11 +47,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   memory                               KPM_EXPORT_MEMORY
  *   int32_t kp_io_offset (void);         KPM_EXPORT_IO_OFFSET
  *   void    kp_move (void);              KPM_EXPORT_MOVE
+ *   int32_t kp_decl_offset (void);       KPM_EXPORT_DECL_OFFSET (optional)
  *   int32_t __stack_pointer;             KPM_EXPORT_STACK_POINTER (optional, a mutable global)
  *
  *  - KPM_EXPORT_MEMORY: one memory whose minimum equals its maximum, at most KPM_MAX_PAGES pages;
  *  - KPM_EXPORT_IO_OFFSET: where in that memory the module keeps its kpm_io_t (asked once, at load);
- *  - KPM_EXPORT_MOVE: one movement step: reads io.in, writes io.out;
+ *  - KPM_EXPORT_MOVE: one movement step: reads io.in (and its state record), writes io.out (and its state record);
+ *  - KPM_EXPORT_DECL_OFFSET: where in the memory's first image the module keeps its kpm_decl_t (asked once, at load,
+ *    after KPM_EXPORT_IO_OFFSET; the declaration is read from the first image, so it is initialised data, not
+ *    something the call writes);
  *  - KPM_EXPORT_STACK_POINTER: restored with the memory before each call.
  * It has no start function, no table import, at most one table of its own (of at most KPM_MAX_TABLE entries), no
  * other mutable global, and no function with more than KPM_MAX_LOCALS locals.
@@ -67,6 +71,38 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * game/kp_move_values.h): the library sets them on events and on changes of state (a pickup, fuel running out), every
  * step of that player reads them, on the server and in the client's prediction alike, and the module changes them by
  * no means. A step that is no player's command (the game moves a bot or a monster) reads zeros.
+ *
+ * The declaration. A module without KPM_EXPORT_DECL_OFFSET runs every step of every movement type, reads all
+ * KPM_NUM_VALUES values and keeps no state. A module with it declares, in a kpm_decl_t:
+ *  - modes: the movement types (pm_type) it runs. PM_NORMAL (0) to PM_FREEZE (9) are the engine's, and a module that
+ *    declares one runs it in the engine's place; KPM_MODE_FIRST to KPM_MODE_LAST are a module's own, which the game
+ *    library sets in the player's pm_type as it sets the engine's; 10 to 15 are the engine's, reserved. A step of a
+ *    movement type the module does not declare is the engine's own movement, run natively (a number from 10 up that no
+ *    module declares moves as the dead do). The client treats a mode from KPM_MODE_FIRST up as a plain player (free
+ *    view angles, every step predicted); a module that declares 2 to 5 (the engine's vehicles) takes the client's rules
+ *    of those numbers with them (a chase camera, the bike's yaw from the move keys, no step of the command not yet
+ *    sent).
+ *  - num_values: how many of io.in.values it reads (the first num_values; the others are zeros). Only those are sent
+ *    to clients.
+ *  - a state record: state_floats + state_ints 32-bit words at state_offset in its memory, the floats first. The engine
+ *    writes the record there before each step of a declared mode and reads it back after, on the server and in the
+ *    client's prediction alike: the module reads and writes it in place, and it is the only memory that lasts from one
+ *    step to the next (everything else is the first image again). Each float word must be finite after every step, or
+ *    the step is refused; an integer word may hold any bits. The engine never rounds or scales a word. The record
+ *    belongs to the mode whose step wrote it: a step of another movement type starts from zeros, so a module treats an
+ *    all-zero record as a fresh start. It is zeros too when the player's slot is given to a connection and at each
+ *    level's start, and for a step that is no player's command. A refused step (a trap, a refused output or word)
+ *    leaves the record as the step found it (zeros, when the record was another movement type's); the game library
+ *    may set it at events (KP_DRAFT_MOVE_STATE_1, game/kp_move_state.h).
+ *    Each player's record goes to that player's client with each snapshot (over KPNP, the player's state fields), and
+ *    the client's prediction runs its commands from it, each step's record the next one's.
+ * Refused at load, with the module: a declaration whose size is not sizeof (kpm_decl_t), num_modes outside 1 to
+ * KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to KPM_NUM_VALUES, a negative
+ * count or more than KPM_MAX_STATE words, or a record or declaration that does not lie inside the memory, or a record
+ * that overlaps the kpm_io_t. A step's io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a
+ * module without a declaration).
+ * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
+ * 16 a command), which keeps it stable at any msec.
  *
  * This is version 1 of the interface until it ships in a release. Until then it is changed in place, and a module is
  * built again against the header of the engine it runs on; once released, a change is a new version, never an edit.
@@ -88,6 +124,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_COORD		268435456	// a coordinate given to a host call (a trace's start and end, a point), at most, from 0, in
 										// units: the 32-bit range of eighths (2^31 / 8), whatever the level
 #define KPM_MIN_CALL_DEPTH	256			// calls among the module's own functions (of up to 32 locals each) that always fit
+#define KPM_MODE_FIRST		16			// a module's own movement types (pm_type): KPM_MODE_FIRST to KPM_MODE_LAST
+#define KPM_MODE_LAST		255
+#define KPM_MAX_MODES		16			// the movement types one module declares, at most
+#define KPM_MAX_STATE		64			// a state record's words, floats and integers together, at most
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -96,12 +136,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_EXPORT_MEMORY			"memory"
 #define KPM_EXPORT_IO_OFFSET		"kp_io_offset"
 #define KPM_EXPORT_MOVE				"kp_move"
+#define KPM_EXPORT_DECL_OFFSET		"kp_decl_offset"
 #define KPM_EXPORT_STACK_POINTER	"__stack_pointer"
 
 // the player's movement state (pmove_state_t), each field widened to 32 bits; the range each field has on the wire
 typedef struct
 {
-	int32_t		pm_type;			// PM_NORMAL to PM_FREEZE
+	int32_t		pm_type;			// PM_NORMAL to PM_FREEZE, or a mode the module declares
 	int32_t		origin[3];			// 1/8 units, -32768 to 32767; a wide step: any 32-bit value
 	int32_t		velocity[3];		// 1/8 units a second, -32768 to 32767; a wide step: any 32-bit value
 	int32_t		pm_flags;			// 0 to 255
@@ -173,11 +214,24 @@ typedef struct
 	kpm_out_t	out;
 } kpm_io_t;
 
+// what a module declares, at KPM_EXPORT_DECL_OFFSET in its first memory image
+typedef struct
+{
+	int32_t		size;					// sizeof (kpm_decl_t) in the header the module was built with
+	int32_t		num_modes;				// 1 to KPM_MAX_MODES
+	int32_t		modes[KPM_MAX_MODES];	// the first num_modes: PM_NORMAL to PM_FREEZE, or KPM_MODE_FIRST to KPM_MODE_LAST
+	int32_t		num_values;				// 0 to KPM_NUM_VALUES: the movement values the module reads
+	int32_t		state_floats;			// the state record's first words: floats, each finite after every step
+	int32_t		state_ints;				// the words after them: any 32-bit value; floats and integers at most KPM_MAX_STATE
+	int32_t		state_offset;			// where in the memory the module keeps its state record (any when it has no words)
+} kpm_decl_t;
+
 _Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
 _Static_assert (sizeof (kpm_cmd_t) == 40, "kpm_cmd_t is 40 bytes");
 _Static_assert (sizeof (kpm_in_t) == 172, "kpm_in_t is 172 bytes");
 _Static_assert (sizeof (kpm_out_t) == 260, "kpm_out_t is 260 bytes");
 _Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
+_Static_assert (sizeof (kpm_decl_t) == 88, "kpm_decl_t is 88 bytes");
 
 #endif

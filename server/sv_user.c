@@ -1133,9 +1133,9 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	Movelevel_ServerPlayer (cl->snapfix, cl->movevalues);
+	Movelevel_ServerPlayer (cl->snapfix, cl->movevalues, &cl->movestate);
 	ge->ClientThink (cl->edict, cmd);
-	Movelevel_ServerPlayer (false, NULL);
+	Movelevel_ServerPlayer (false, NULL, NULL);
 }
 
 int *SV_ClientMoveValues (int client)
@@ -1143,6 +1143,13 @@ int *SV_ClientMoveValues (int client)
 	if (client < 0 || client >= maxclients->value || svs.clients[client].state < cs_connected)
 		return NULL;
 	return svs.clients[client].movevalues;
+}
+
+pmstate_t *SV_ClientMoveState (int client)
+{
+	if (client < 0 || client >= maxclients->value || svs.clients[client].state < cs_connected)
+		return NULL;
+	return &svs.clients[client].movestate;
 }
 
 

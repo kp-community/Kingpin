@@ -18,6 +18,7 @@ declarations (its tables, its classes, the configuration strings set so far and 
 each frame and each client's view of it. Compiled only in a build with libkpnp.
 */
 #include "sv_kpnp.h"
+#include "../qcommon/movelevel.h"
 
 // the world of the newest tick, one row for every viewer, and each entity's class (0: not in the world)
 static msgk_entity_t	svk_world[MAX_EDICTS];
@@ -135,11 +136,12 @@ static void SVK_LogClasses (const kpnp_class_desc *classes, size_t num_classes)
 	}
 }
 
-kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl, qboolean movevalues)
+kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
+	int						numvalues, numstate;
 	kpnp_result				r;
 
 	svk_last_tick = -1;
@@ -151,7 +153,8 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl, qboolean m
 
 	// the tables first: the classes' index fields name them (7.2)
 	tables = MSG_KpnpTableDescs (&num_tables);
-	classes = MSG_KpnpClasses (movevalues, &num_classes);
+	Movelevel_ServerRecords (&numvalues, &numstate);
+	classes = MSG_KpnpClasses (numvalues, numstate, &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
@@ -277,6 +280,15 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 	}
 }
 
+// the player's row of cl's frame: its state, and the slot's movement values and state words as they are now, as
+// input_applied is (the words as the frame's movement type reads them); the slot is read, never written
+static void SVK_PlayerRow (const client_t *cl, const client_frame_t *frame, msgk_player_t *player)
+{
+	MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw);
+	memcpy (player->movevalues, cl->movevalues, sizeof(player->movevalues));
+	Movelevel_StateWords (&cl->movestate, frame->ps.pmove.pm_type, player->movestate);
+}
+
 kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 {
 	msgk_player_t		player;
@@ -301,8 +313,7 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 	memset (&view, 0, sizeof(view));
 	frame = &cl->frames[SV_CLIENT_FRAME (cl) & UPDATE_MASK];
 	view.visible_count = SVK_ViewList (cl, frame, svk_visible, &cut);
-	MSG_KpnpPlayerRow (&player, &frame->ps, &frame->pmw);
-	memcpy (player.movevalues, cl->movevalues, sizeof(player.movevalues));	// the slot's now, as input_applied is
+	SVK_PlayerRow (cl, frame, &player);
 
 	view.size = sizeof(view);
 	view.player_class = kpnp_class_id_of (MSGK_PLAYER);

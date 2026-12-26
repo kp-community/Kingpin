@@ -23,7 +23,7 @@ See the GNU General Public License for more details.
  *  - Everything a predin_t points to is borrowed for the call and kept by no one.
  *  - A prediction_t holds values only, no pointers. Only cl_predcore.c writes it (and the first valid frame's placement in
  *    cl_ents.c, which puts the view where the server put the player).
- *  - The core touches no global: it moves the player with the step function predin_t names (PM_Step, or a movement
+ *  - The core touches no global: it moves the player with the step function predin_t names (the engine's, or a movement
  *    module's), which takes the server's rounding (and on a wide level the 32-bit position) and gives the vehicle
  *    angles as values.
  *
@@ -68,6 +68,9 @@ typedef struct
 	// the world, as pmove_t takes it
 	trace_t			(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
 	int				(*pointcontents) (vec3_t point);
+
+	// from the last snapshot
+	int				state[PM_STATE_WORDS];	// the snapshot's movement state words, which the first step reads
 } predin_t;
 
 // what prediction keeps: its result, read by the view, and the origins it predicted for the commands sent. Values only

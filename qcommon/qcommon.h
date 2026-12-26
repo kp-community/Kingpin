@@ -839,6 +839,9 @@ float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) 
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; PM_Step copies it to its pmstep_t
 
 #define	PM_NUM_VALUES	16	// a player's movement values (game/kp_move_values.h), which a movement module's step reads
+#define	PM_MODE_FIRST	16		// movement types (pm_type) a movement module declares as its own: PM_MODE_FIRST to
+#define	PM_MODE_LAST	255		// PM_MODE_LAST (kpmovecode.h); 10 to 15 are the engine's
+#define	PM_STATE_WORDS	64		// a movement state record's words (kpmovecode.h's KPM_MAX_STATE)
 
 // what one movement step takes and gives besides its pmove_t: Pmove's two globals as values, on a wide level the
 // position and velocity in 32 bits, and the player's movement values
@@ -851,7 +854,17 @@ typedef struct
 	int			values[PM_NUM_VALUES];	// in: the player's movement values, which a module reads (PM_Step does not)
 } pmstep_t;
 
-typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step);	// one movement step: PM_Step, or a movement module's
+// a player's movement state record: the words a movement module keeps from one step to the next, which belong to the
+// movement type (mode) whose step wrote them
+typedef struct
+{
+	int			mode;
+	int			words[PM_STATE_WORDS];
+} pmstate_t;
+
+// one movement step: the engine's or a movement module's; state is the player's record, which a module's step reads
+// and writes (NULL: none, the module reads zeros and nothing is kept)
+typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step, pmstate_t *state);
 
 // Pmove with snap_nearest set from step and pm_vehicle_vec copied to it; with step->wide, PM_MoveState on it, not narrow
 void PM_Step (pmove_t *pm, pmstep_t *step);

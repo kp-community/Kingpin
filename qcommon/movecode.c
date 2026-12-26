@@ -27,6 +27,8 @@ See the GNU General Public License for more details.
 
 _Static_assert (KPM_MAXTOUCH == MAXTOUCH, "a step's touch list is pmove_t's");
 _Static_assert (KPM_NUM_VALUES == PM_NUM_VALUES && sizeof(int) == sizeof(int32_t), "a step's values are pmstep_t's");
+_Static_assert (PM_MODE_FIRST == KPM_MODE_FIRST && PM_MODE_LAST == KPM_MODE_LAST && PM_STATE_WORDS == KPM_MAX_STATE,
+	"a module's modes and state record are qcommon.h's");
 
 #define MOVECODE_WHY	128		// why a host call was refused
 
@@ -436,7 +438,7 @@ static byte *MC_Restore (movecode_t *m, char *why, int whysize)
 Movecode_Run
 =================
 */
-qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, int whysize)
+qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
 {
 	byte		*memory = MC_Restore (m, why, whysize);
 	kpm_in_t	in;
@@ -465,4 +467,35 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, char *why, in
 		return false;
 	MC_Out (m, &out, pm, step);
 	return true;
+}
+
+/*
+=================
+Movecode_Runs
+=================
+*/
+qboolean Movecode_Runs (const movecode_t *m, int pm_type)
+{
+	return true;
+}
+
+/*
+=================
+Movecode_Records
+=================
+*/
+void Movecode_Records (const movecode_t *m, int *values, int *words)
+{
+	*values = KPM_NUM_VALUES;
+	*words = 0;
+}
+
+/*
+=================
+Movecode_StateRefused
+=================
+*/
+int Movecode_StateRefused (const movecode_t *m, const int *words)
+{
+	return -1;
 }

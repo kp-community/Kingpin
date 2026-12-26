@@ -483,6 +483,17 @@ FRAME UPDATES
 
 
 
+// the movement values and state words of the frame just built for the local client, kept for its prediction of that
+// frame; the slot's record is read, not changed
+static void SV_LocalMoveRecords (const client_t *client)
+{
+	int		words[PM_STATE_WORDS];
+
+	Movelevel_StateWords (&client->movestate, client->frames[SV_CLIENT_FRAME (client) & UPDATE_MASK].ps.pmove.pm_type,
+		words);
+	Movelevel_ServerLocalRecords (client->movevalues, words);
+}
+
 /*
 =======================
 SV_SendClientDatagram
@@ -502,7 +513,7 @@ qboolean SV_SendClientDatagram (client_t *client)
 	// and the player_state_t
 	SV_WriteFrameToClient (client, &msg);
 	if (NET_IsLocalAddress (client->netchan.remote_address))
-		Movelevel_ServerLocalValues (client->movevalues);	// for the local client's prediction of this frame
+		SV_LocalMoveRecords (client);	// for the local client's prediction of this frame
 
 	// copy the accumulated multicast datagram
 	// for this client out to the message

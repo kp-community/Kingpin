@@ -110,17 +110,28 @@ static qboolean CL_StepSmooth (const predin_t *in, prediction_t *p, int z, int o
 	return false;
 }
 
+// the steps' start: the position and velocity from in->basew into *w, the server's rounding, on a wide level the step
+// moving *w, and the movement state record of the snapshot's movement type, which the steps read and write in turn
+static void CL_StepStart (const predin_t *in, pmstep_t *step, pmwide_t *w, pmstate_t *state)
+{
+	*w = in->basew;
+	step->snap_nearest = in->snap_nearest;	// the server rounds this client's position the same way (kpded2's "snp")
+	step->wide = in->wide ? w : NULL;
+	state->mode = in->base.pm_type;
+	memcpy (state->words, in->state, sizeof(state->words));
+}
+
 // one command's step in in->move from the position and velocity in *w: on a wide level the step moves *w itself
 // (step->wide), else pm's 16-bit state, which holds a classic level's values. Every step reads the snapshot's movement
-// values, as the server gave them
-static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *step)
+// values, as the server gave them, and the movement state record the step before left in *state
+static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *step, pmstate_t *state)
 {
 	int		i;
 
 	memcpy (step->values, in->values, sizeof(step->values));
 	if (step->wide)
 	{
-		in->move (pm, step);
+		in->move (pm, step, state);
 		return;
 	}
 	for (i = 0; i < 3; i++)
@@ -128,7 +139,7 @@ static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *ste
 		pm->s.origin[i] = (short)w->origin[i];
 		pm->s.velocity[i] = (short)w->velocity[i];
 	}
-	in->move (pm, step);
+	in->move (pm, step, state);
 	PM_WidenState (&pm->s, w);
 }
 
@@ -151,6 +162,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	pmove_t		pm;
 	pmstep_t	step;
 	pmwide_t	w;
+	pmstate_t	state;
 	int			i;
 	int			oldz;
 	int			frame_ran = 0;		// a command was predicted (see the end)
@@ -177,14 +189,11 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	pm.pointcontents = in->pointcontents;
 
 	pm.s = in->base;
-	w = in->basew;
+	CL_StepStart (in, &step, &w, &state);
 
 //	SCR_DebugGraph (current - ack - 1, 0);
 
 	frame = 0;
-
-	step.snap_nearest = in->snap_nearest;	// the server rounds this client's position the same way (kpded2's "snp")
-	step.wide = in->wide ? &w : NULL;
 
 	// run frames
 	while (++ack < current)
@@ -193,7 +202,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 		cmd = &in->cmds[frame];
 
 		pm.cmd = *cmd;
-		CL_Step (in, &pm, &w, &step);
+		CL_Step (in, &pm, &w, &step, &state);
 		frame_ran = 1;
 
 		// save for debug checking
@@ -226,7 +235,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	{
 		oldz = w.origin[2];
 		pm.cmd = in->pending;
-		CL_Step (in, &pm, &w, &step);
+		CL_Step (in, &pm, &w, &step, &state);
 		frame_ran = 1;
 
 		if (p->pending_step_seq != current && CL_StepSmooth (in, p, w.origin[2], oldz, &pm))
