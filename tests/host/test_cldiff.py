@@ -133,6 +133,18 @@ class Cldiff(LogTest):
         with self.assertRaises(SystemExit):
             cldiff.read_rules(self.dir / "rules")
 
+    def test_within_mod(self) -> None:
+        """a "within N mod M" rule takes numbers M apart as the same: 3 and 362.75 are 0.25 apart modulo 360"""
+        b = BASE.replace("e 1 origin=1,2,3", "e 1 origin=1,2,362.75")
+        verdict, out = self.run_diff(b, "within 0.5 mod 360 field e.origin # angles" + chr(10))
+        assert verdict == "EXPECTED", out
+        verdict, out = self.run_diff(b, "within 0.5 field e.origin # no modulus" + chr(10))
+        assert verdict == "DIFFERENT", out
+        for bad in ("within 0.5 mod 0 field e.origin # none", "within 0.5 mod field e.origin # no number"):
+            (self.dir / "rules").write_text(bad + chr(10))
+            with self.assertRaises(SystemExit):
+                cldiff.read_rules(self.dir / "rules")
+
     def test_kpkt_in_no_hash(self) -> None:
         """a KPNP datagram's line is a datagram: in no state hash"""
         a = cldiff.state_hashes(self.log("a.clrec", BASE))

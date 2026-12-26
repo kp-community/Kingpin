@@ -36,8 +36,8 @@ game-state logs:
 
 Rules file: one rule per line, "KIND KEY # reason"; KIND is only-a, only-b, changed or any; KEY is a difference's key,
 with * and ? as wildcards. "within N KEY # reason" lets two values of a field differ by up to N (each number of a
-vector), and the verdict is then EXPECTED. A rule without a reason is refused; a rule that matches nothing is reported
-as stale.
+vector), and the verdict is then EXPECTED; "within N mod M KEY # reason" takes numbers M apart as the same (angles:
+mod 360). A rule without a reason is refused; a rule that matches nothing is reported as stale.
 
 Also the hashes of a log, which the hash files hold: for a client-state log (`state_hashes`, clhash) q (every state
 line), ev (the events), ticks (the tick lines) and 16 bits per ten frames of state and events; for a server log
@@ -457,21 +457,31 @@ class Rule:
     reason: str
     used: int = 0
     within: float = 0.0  # a "within" rule's tolerance
+    modulus: float = 0.0  # its M, with "mod M": numbers M apart are the same
 
     def matches(self, d: Diff) -> bool:
         return self.kind != "within" and self.kind in ("any", d.kind) and fnmatch.fnmatchcase(d.key, self.key)
 
     def holds(self, key: str, a: str | None, b: str | None) -> bool:
-        """a "within" rule: two values of its key with the same count of numbers, each pair no further apart than N"""
+        """a "within" rule: two values of its key with the same count of numbers, each pair no further apart than N
+        (modulo M, with "mod M")"""
         if self.kind != "within" or a is None or b is None or not fnmatch.fnmatchcase(key, self.key):
             return False
         va, vb = a.split(","), b.split(",")
         try:
             return len(va) == len(vb) and all(
-                abs(float(x) - float(y)) <= self.within for x, y in zip(va, vb, strict=True)
+                self.apart(float(x), float(y)) <= self.within for x, y in zip(va, vb, strict=True)
             )
         except ValueError:
             return False
+
+    def apart(self, x: float, y: float) -> float:
+        """how far apart two numbers are, the shorter way round modulo M with a "mod M" rule"""
+        d = abs(x - y)
+        if self.modulus:
+            d %= self.modulus
+            d = min(d, self.modulus - d)
+        return d
 
 
 def rule_key(where: str) -> str:
@@ -708,17 +718,29 @@ def read_rules(path: Path) -> list[Rule]:
         body, _, reason = line.partition("#")
         parts = body.split(None, 1)
         within: float | None = 0.0
+        modulus: float | None = 0.0
         if parts and parts[0] == "within":
             words = body.split(None, 2)
             within = _tolerance(words[1]) if len(words) == 3 else None  # noqa: PLR2004
             parts = [words[0], words[2]] if len(words) == 3 else []  # noqa: PLR2004
-        if len(parts) != 2 or parts[0] not in RULE_KINDS or within is None or not reason.strip():  # noqa: PLR2004
+            if parts and parts[1].split(None, 1)[0] == "mod":
+                words = parts[1].split(None, 2)
+                modulus = _tolerance(words[1]) if len(words) == 3 else None  # noqa: PLR2004
+                modulus = modulus or None  # mod 0 means nothing
+                parts = [parts[0], words[2]] if len(words) == 3 else []  # noqa: PLR2004
+        if (
+            len(parts) != 2  # noqa: PLR2004
+            or parts[0] not in RULE_KINDS
+            or within is None
+            or modulus is None
+            or not reason.strip()
+        ):
             msg = (
                 f"{path}:{n}: a rule is 'KIND KEY # reason' (KIND: only-a, only-b, changed, any) or "
-                "'within N KEY # reason'"
+                "'within N [mod M] KEY # reason'"
             )
             raise SystemExit(msg)
-        rules.append(Rule(n, parts[0], parts[1].strip(), reason.strip(), within=within))
+        rules.append(Rule(n, parts[0], parts[1].strip(), reason.strip(), within=within, modulus=modulus))
     return rules
 
 
