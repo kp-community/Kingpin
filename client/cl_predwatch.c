@@ -18,7 +18,8 @@ See the GNU General Public License for more details.
 #include "cl_predcore.h"
 #include "cl_predwatch.h"
 
-#define PREDWATCH_VEC	48		// a position in 1/8 units as text: three numbers, two commas and the terminator
+// a position in 1/8 units as text: three %.12g numbers (19 characters at most each), two commas and the terminator
+#define PREDWATCH_VEC	64
 
 // v, in 1/8 units, as units: exact, comma-separated
 static const char *PredWatch_Eighths (char *buf, const int v[3])
