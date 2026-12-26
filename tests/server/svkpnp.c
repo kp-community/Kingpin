@@ -67,11 +67,10 @@ See the GNU General Public License for more details.
  * library's client does not. The option movecode offers the two extensions a client built before the declaring
  * movement modules offers with movement modules on (Netkpnp_Extensions), and with the option modes also the third,
  * KP_DRAFT_MOVE_MODES_1, which the engine's client offers now; the option wide offers only the extension of wide
- * movement, KP_DRAFT_MOVE_WIDE_1, which the
- * engine's client offers with them off, as a client that can play a wide level. The option lab states the limits of
- * libkpnp's lab clients (a rate of 1,000,000 bytes a second and at most 4 parts to a snapshot) in place of the engine's
- * (25000 and 32). The option stepbacks=N counts what the hold-back does to the entities the client sees, with the
- * entities 1 to N the players:
+ * movement, KP_DRAFT_MOVE_WIDE_1, which the engine's client offers with them off, as a client that can play a wide
+ * level. The option lab states the limits of libkpnp's lab clients (a rate of 1,000,000 bytes a second and at most 4
+ * parts to a snapshot) in place of the engine's (25000 and 32). The option stepbacks=N counts what the hold-back does
+ * to the entities the client sees, with the entities 1 to N the players:
  *
  *   stepback e= dist= snaps= player= at=        an entity a snapshot showed with the row its base had, after the
  *                                               snapshot before showed it with another: on screen it jumps back by dist

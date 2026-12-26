@@ -1198,7 +1198,7 @@ static qboolean Test_StepState (movecode_t *m, pmove_t *pm, pmstate_t *state, ch
 
 	memset (&step, 0, sizeof(step));
 	step.values[0] = 5;
-	pm->s.pm_type = (pmtype_t)16;
+	PM_SetType (&pm->s, 16);
 	return Movecode_Run (m, pm, &step, state, why, whysize);
 }
 
@@ -1400,7 +1400,7 @@ static void Test_StateKept (int variant, int upmove, const char *expect)
 
 	TEST_ASSERT (m != NULL);
 	Test_Pmove (&pm);
-	pm.s.pm_type = (pmtype_t)16;
+	PM_SetType (&pm.s, 16);
 	pm.cmd.upmove = (short)upmove;
 	before = pm;
 	Test_State (&state);

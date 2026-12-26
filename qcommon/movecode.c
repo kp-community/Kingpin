@@ -316,10 +316,7 @@ static qboolean MC_Start (movecode_t *m, char *why, int whysize)
 	io = Mcrt_Function (m->rt, KPM_EXPORT_IO_OFFSET, 1);
 	memory = Mcrt_Memory (m->rt, &m->memsize);
 	if (m->move < 0 || io < 0 || !memory || !m->memsize)
-	{
-		snprintf (why, whysize, "the runtime finds no %s, %s or memory", KPM_EXPORT_MOVE, KPM_EXPORT_IO_OFFSET);
-		return false;
-	}
+		return MC_Fail (why, whysize, "the runtime finds no %s, %s or memory", KPM_EXPORT_MOVE, KPM_EXPORT_IO_OFFSET);
 	m->image = Z_Malloc (m->memsize);
 	memcpy (m->image, memory, m->memsize);
 	m->hasstack = Mcrt_GetGlobal (m->rt, KPM_EXPORT_STACK_POINTER, &m->stack);
@@ -327,11 +324,8 @@ static qboolean MC_Start (movecode_t *m, char *why, int whysize)
 	if (!MC_Call (m, io, &offset, why, whysize))
 		return false;
 	if (offset < 0 || (uint64_t)offset + sizeof(kpm_io_t) > m->memsize)
-	{
-		snprintf (why, whysize, "%s gave %d: the %d bytes of the records do not fit in the memory of %u", KPM_EXPORT_IO_OFFSET,
-			offset, (int)sizeof(kpm_io_t), m->memsize);
-		return false;
-	}
+		return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the records do not fit in the memory of %u",
+			KPM_EXPORT_IO_OFFSET, offset, (int)sizeof(kpm_io_t), m->memsize);
 	m->io = (uint32_t)offset;
 	return MC_Declare (m, why, whysize);
 }
@@ -432,8 +426,8 @@ static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, 
 {
 	if (token >= 1 && token <= m->numtokens)
 		return true;
-	snprintf (why, whysize, "%s wrote %s %d: the step's traces gave %d tokens", KPM_EXPORT_MOVE, name, token, m->numtokens);
-	return false;
+	return MC_Fail (why, whysize, "%s wrote %s %d: the step's traces gave %d tokens", KPM_EXPORT_MOVE, name, token,
+		m->numtokens);
 }
 
 // every value of the step's output in its range (a wide step's position and velocity in any), every float finite and
@@ -452,11 +446,8 @@ static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, qboolean
 		{
 			memcpy (&v, (const byte *)out + movecode_ints[i].offset + j * sizeof(v), sizeof(v));
 			if (v < movecode_ints[i].min || v > movecode_ints[i].max)
-			{
-				snprintf (why, whysize, "%s wrote %s %d (%d to %d)", KPM_EXPORT_MOVE, movecode_ints[i].name, v,
+				return MC_Fail (why, whysize, "%s wrote %s %d (%d to %d)", KPM_EXPORT_MOVE, movecode_ints[i].name, v,
 					movecode_ints[i].min, movecode_ints[i].max);
-				return false;
-			}
 		}
 	}
 	for (i = 0 ; i < (int)(sizeof(movecode_floats) / sizeof(movecode_floats[0])) ; i++)
@@ -464,16 +455,11 @@ static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, qboolean
 		{
 			memcpy (&f, (const byte *)out + movecode_floats[i].offset + j * sizeof(f), sizeof(f));
 			if (!isfinite (f))
-			{
-				snprintf (why, whysize, "%s wrote %s that is not a finite number", KPM_EXPORT_MOVE, movecode_floats[i].name);
-				return false;
-			}
+				return MC_Fail (why, whysize, "%s wrote %s that is not a finite number", KPM_EXPORT_MOVE,
+					movecode_floats[i].name);
 			if (f < -movecode_floats[i].limit || f > movecode_floats[i].limit)
-			{
-				snprintf (why, whysize, "%s wrote %s %g (%g to %g)", KPM_EXPORT_MOVE, movecode_floats[i].name, f,
+				return MC_Fail (why, whysize, "%s wrote %s %g (%g to %g)", KPM_EXPORT_MOVE, movecode_floats[i].name, f,
 					-movecode_floats[i].limit, movecode_floats[i].limit);
-				return false;
-			}
 		}
 	for (i = 0 ; i < out->numtouch ; i++)
 		if (!MC_Token (m, "a touched entity", out->touch[i], why, whysize))
@@ -486,7 +472,7 @@ static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmst
 {
 	int		i;
 
-	pm->s.pm_type = (pmtype_t)out->s.pm_type;
+	PM_SetType (&pm->s, out->s.pm_type);
 	for (i = 0 ; i < 3 ; i++)
 	{
 		if (step->wide)

@@ -692,12 +692,12 @@ static int Same_Output (pmove_t *a, pmstep_t *sa, pmove_t *b, pmstep_t *sb)
 		&& VectorCompare (sa->vehicle_vec, sb->vehicle_vec) && !memcmp (sa->values, sb->values, sizeof(sa->values));
 }
 
-// the player, in movement type pm_type: a module's own modes are outside pmtype_t's named values
+// the player, in movement type pm_type
 static pmove_t Player_In (int pm_type)
 {
 	pmove_t	pm = Player ();
 
-	pm.s.pm_type = pm_type;		// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): a type past pmtype_t's names
+	PM_SetType (&pm.s, pm_type);
 	return pm;
 }
 

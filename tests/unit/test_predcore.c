@@ -782,7 +782,7 @@ static predin_t state_input (int pm_type)
 
 	memset (&srec, 0, sizeof(srec));
 	in.move = State_Step;
-	in.base.pm_type = pm_type;	// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): a module's types pass the names
+	PM_SetType (&in.base, pm_type);
 	commands (&in, 3, 100, 10);
 	in.pending.forwardmove = 100;
 	in.pending.msec = 5;

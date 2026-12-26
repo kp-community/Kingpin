@@ -212,8 +212,7 @@ typedef struct
 static void base_record (tape_step_t *t, int mode)
 {
 	memset (t, 0, sizeof(*t));
-	// a module's own movement types (16 up) are pm_type values the enum does not name
-	t->pm.s.pm_type = (pmtype_t)mode;	// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+	PM_SetType (&t->pm.s, mode);
 	t->pm.s.origin[2] = FLOOR_Z;
 	t->pm.s.gravity = 800;
 	t->pm.cmd.msec = 25;
@@ -336,7 +335,7 @@ static void random_record (rng_t *r, tape_step_t *t)
 	{
 		t->pm.snapinitial = false;
 		if (below (r, 50) == 0)
-			t->pm.s.pm_type = (pmtype_t)(MODE_CAR + MODE_BIKE - t->pm.s.pm_type);
+			PM_SetType (&t->pm.s, MODE_CAR + MODE_BIKE - t->pm.s.pm_type);
 	}
 	random_command (r, &t->pm.cmd);
 }

@@ -132,7 +132,7 @@ static void Step (int pm_type, int value0)
 	memset (values, 0, sizeof(values));
 	values[0] = value0;
 	memset (&pm, 0, sizeof(pm));
-	pm.s.pm_type = pm_type;		// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): a type past pmtype_t's names
+	PM_SetType (&pm.s, pm_type);
 	pm.cmd.msec = 50;
 	pm.trace = Open_Trace;
 	pm.pointcontents = No_Contents;

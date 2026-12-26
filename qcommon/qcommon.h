@@ -862,6 +862,13 @@ typedef struct
 	int			words[PM_STATE_WORDS];
 } pmstate_t;
 
+// puts movement type pm_type in s: the engine's (0 to PM_FREEZE), which pmtype_t names, or a movement module's own
+// (PM_MODE_FIRST to PM_MODE_LAST), which it does not
+static inline void PM_SetType (pmove_state_t *s, int pm_type)
+{
+	s->pm_type = (pmtype_t)pm_type;	// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): a module's own types
+}
+
 // one movement step: the engine's or a movement module's; state is the player's record, which a module's step reads
 // and writes (NULL: none, the module reads zeros and nothing is kept)
 typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step, pmstate_t *state);

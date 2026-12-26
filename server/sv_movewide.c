@@ -213,7 +213,7 @@ static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const 
 static void MW_MoveIn (const kp_pmove_wide_t *in, pmove_t *p, pmwide_t *w)
 {
 	memset (p, 0, sizeof(*p));
-	p->s.pm_type = (pmtype_t)in->s.pm_type;
+	PM_SetType (&p->s, in->s.pm_type);
 	p->s.pm_flags = in->s.pm_flags;
 	p->s.pm_time = in->s.pm_time;
 	p->s.gravity = in->s.gravity;
