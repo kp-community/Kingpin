@@ -18,6 +18,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 // msg.c -- message reading and writing (MSG_*) and the size buffers they write to (SZ_*)
+#include <limits.h>
+
 #include "qcommon.h"
 
 /*
