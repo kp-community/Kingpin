@@ -338,45 +338,49 @@ static void Watch_Trail (const movewho_t *who, const char *why)
 	const movetrail_t	*t, *prev = NULL;
 	char				keys[MOVEWATCH_KEYS], trail[WATCH_TRAIL_TEXT], entry[WATCH_ENTRY];
 	size_t				lens[MOVEWATCH_TRAIL], rest = 0, len = 0;
-	int					span, first, count, cut, i;
+	int					span, count, cut, i;
+	unsigned			first;		// the oldest entry's frame (the count may wrap)
 
 	if (!KPLOG_ON (LA_MOVE, LL_DEBUG))
 		return;
 	span = who->frame_msec > 0 ? MOVEWATCH_TRAIL_MSEC / who->frame_msec : MOVEWATCH_TRAIL;
 	span = span < 1 ? 1 : span > MOVEWATCH_TRAIL ? MOVEWATCH_TRAIL : span;
-	for (first = who->frame - span + 1; first < who->frame && !Watch_Trailed (w, first); first++)
+	for (count = span; count > 1 && !Watch_Trailed (w, (int)((unsigned)who->frame - (unsigned)(count - 1))); count--)
 		;
-	count = who->frame - first + 1;
+	first = (unsigned)who->frame - (unsigned)(count - 1);
 	for (i = 0; i < count; i++)		// each entry's text as one after the first, with its ';'
 	{
-		t = Watch_Trailed (w, first + i);
+		t = Watch_Trailed (w, (int)(first + (unsigned)i));
 		lens[i] = Watch_Entry (t, prev, entry, sizeof(entry)) + 1;
 		rest += lens[i];
 		if (t)
 			prev = t;
 	}
 	i = 0;
-	while (Watch_Entry (Watch_Trailed (w, first + i), NULL, entry, sizeof(entry)) + rest - lens[i] >= sizeof(trail))
+	while (i < count - 1
+		&& Watch_Entry (Watch_Trailed (w, (int)(first + (unsigned)i)), NULL, entry, sizeof(entry)) + rest - lens[i]
+			>= sizeof(trail))
 	{
 		do		// the oldest entry, and the empty ones after it, left out
 			rest -= lens[i++];
-		while (!Watch_Trailed (w, first + i));
+		while (i < count - 1 && !Watch_Trailed (w, (int)(first + (unsigned)i)));
 	}
 	cut = i > 0;
-	first += i;
+	first += (unsigned)i;
 	count -= i;
 
 	trail[0] = 0;
 	for (i = 0, prev = NULL; i < count; i++)
 	{
-		t = Watch_Trailed (w, first + i);
+		t = Watch_Trailed (w, (int)(first + (unsigned)i));
 		Watch_Entry (t, prev, entry, sizeof(entry));
 		len += (size_t)snprintf (trail + len, sizeof(trail) - len, "%s%s", i ? ";" : "", entry);
 		if (t)
 			prev = t;
 	}
 	KPLOG (LA_MOVE, LL_DEBUG, "move.trail", "%s why=%s first_frame=%d entries=%d span_ms=%d frame_ms=%d cut=%d trail=%s",
-		Movewatch_Keys (who, keys, sizeof(keys)), why, first, count, count * who->frame_msec, who->frame_msec, cut, trail);
+		Movewatch_Keys (who, keys, sizeof(keys)), why, (int)first, count, count * who->frame_msec, who->frame_msec, cut,
+		trail);
 }
 
 // the move.stuck event: the step that opened the episode, the player after it a (tr, the test where it ended); skipped:
