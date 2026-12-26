@@ -45,6 +45,7 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
+	int			player;			// the client number of the player whose command runs; -1: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
 	struct
@@ -127,8 +128,9 @@ void Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words)
 
 // one step in m of the player whose record is state (NULL: none): a movement type the module does not run is PM_Step's;
 // the module steps a copy of the record, which becomes the record only when the step succeeds; a failed step holds the
-// player in place, and a line says so at the first failure and then each time the count doubles
-static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state)
+// player in place, and a line says so at the first failure and then each time the count doubles. Which ran: "pmove",
+// "module" or "held"
+static const char *Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
 	char		why[MOVELEVEL_WHY];
 	pmstate_t	stepped;
@@ -137,7 +139,7 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
 	{
 		Movelevel_PMStep (pm, step);
-		return;
+		return "pmove";
 	}
 	if (state)
 		stepped = *state;
@@ -145,13 +147,184 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	{
 		if (state)
 			*state = stepped;
-		return;
+		return "module";
 	}
 	Movelevel_Held (pm, step);
 	m->failures++;
 	if (!(m->failures & (m->failures - 1)))
 		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), the player is held in place for it: %s\n",
 			area == LA_SERVER ? "server" : "client", m->failures, why);
+	return "held";
+}
+
+/*
+==============================================================================
+
+THE SERVER'S STUCK WATCH
+
+After each server step of a player, a position test of the box where the step left it. The first step of a run that
+ends inside a solid gives one move.stuck event with everything the step had and did, the first that ends clear again
+one move.free event; the steps between give none.
+
+==============================================================================
+*/
+
+typedef struct
+{
+	int			steps;			// steps in a row that ended inside a solid; 0: the last one ended clear
+	int			msec;			// their command time
+	vec3_t		origin;			// where the first of them ended
+	vec3_t		mins, maxs;		// the box the player's last step left
+	qboolean	boxed;			// mins and maxs hold one
+} mlstuck_t;
+
+// a step's player as it was before the step
+typedef struct
+{
+	vec3_t		origin, velocity;
+	int			pm_type;
+	qboolean	ground;
+} mlbefore_t;
+
+static mlstuck_t	ml_stuck[MAX_CLIENTS];
+
+// the step's position (velocity: its velocity) in units: step->wide's, else pm->s's
+static void Movelevel_Vec (const pmove_t *pm, const pmstep_t *step, qboolean velocity, vec3_t out)
+{
+	int		i;
+
+	for (i = 0 ; i < 3 ; i++)
+		if (velocity)
+			out[i] = (step->wide ? step->wide->velocity[i] : pm->s.velocity[i]) * 0.125f;
+		else
+			out[i] = (step->wide ? step->wide->origin[i] : pm->s.origin[i]) * 0.125f;
+}
+
+// the box mins..maxs at origin in the step's world (what is solid for this player)
+static trace_t Movelevel_Test (pmove_t *pm, const vec3_t origin, const vec3_t mins, const vec3_t maxs)
+{
+	vec3_t	o, a, b;
+
+	VectorCopy (origin, o);
+	VectorCopy (mins, a);
+	VectorCopy (maxs, b);
+	return pm->trace (o, a, b, o);
+}
+
+static const char *Movelevel_V (const float *v)
+{
+	static char	buf[8][64];
+	static int	n;
+	char		*b = buf[n++ & 7];
+
+	snprintf (b, sizeof(buf[0]), "%g,%g,%g", v[0], v[1], v[2]);
+	return b;
+}
+
+// count ints, comma-separated, hex when hex
+static const char *Movelevel_Ints (const int *v, int count, qboolean hex, char *buf, int size)
+{
+	int		i, len = 0;
+
+	buf[0] = 0;
+	for (i = 0 ; i < count && len < size ; i++)
+		len += snprintf (buf + len, (size_t)(size - len), hex ? "%s%x" : "%s%d", i ? "," : "", (unsigned)v[i]);
+	return count ? buf : "-";
+}
+
+// the move.stuck event: the step that left player inside a solid (tr, the test where it ended)
+static void Movelevel_Stuck (pmove_t *pm, const pmstep_t *step, const pmstate_t *state, int player, const mlbefore_t *b,
+	const char *how, const vec3_t origin, const trace_t *tr)
+{
+	const mlstuck_t		*s = &ml_stuck[player];
+	movecode_traces_t	t;
+	vec3_t				velocity, angles;
+	trace_t				was = { 0 }, grown = { 0 };
+	int					nvalues = 0, nwords = 0, i;
+	char				values[PM_NUM_VALUES * 12], words[PM_STATE_WORDS * 9];
+
+	Movelevel_Vec (pm, step, true, velocity);
+	for (i = 0 ; i < 3 ; i++)
+		angles[i] = SHORT2ANGLE (pm->cmd.angles[i]);
+	if (s->boxed)
+	{	// was the step's start clear in the box the player had, and in the box the step left?
+		was = Movelevel_Test (pm, b->origin, s->mins, s->maxs);
+		grown = Movelevel_Test (pm, b->origin, pm->mins, pm->maxs);
+	}
+	memset (&t, 0, sizeof(t));
+	if (!strcmp (how, "module"))
+		Movecode_Traces (ml_server.m.code, &t);
+	Movelevel_ServerRecords (&nvalues, &nwords);
+	KPLOG (LA_SERVER, LL_INFO, "move.stuck",
+		"player=%d map=%s step=%s type=%d>%d msec=%d fwd=%d side=%d up=%d buttons=%d angles=%s "
+		"from=%s to=%s vel=%s>%s ground=%d>%d mins=%s maxs=%s was_mins=%s was_maxs=%s from_clear=%s from_clear_newbox=%s "
+		"solid=%d%d contents=0x%x surface=%s "
+		"traces=%d startsolid=%d allsolid=%d stop=%d stop_from=%s stop_to=%s stop_box=%s..%s stop_at=%s stop_frac=%g "
+		"stop_normal=%s stop_dist=%g stop_contents=0x%x values=%s words=%s",
+		player, KPLog_Q (Cvar_VariableString ("mapname")), how, b->pm_type, pm->s.pm_type, pm->cmd.msec,
+		pm->cmd.forwardmove, pm->cmd.sidemove, pm->cmd.upmove, pm->cmd.buttons, Movelevel_V (angles),
+		Movelevel_V (b->origin), Movelevel_V (origin), Movelevel_V (b->velocity), Movelevel_V (velocity), b->ground,
+		pm->groundentity != NULL, Movelevel_V (pm->mins), Movelevel_V (pm->maxs),
+		s->boxed ? Movelevel_V (s->mins) : "-", s->boxed ? Movelevel_V (s->maxs) : "-",
+		s->boxed ? (was.startsolid ? "0" : "1") : "-", s->boxed ? (grown.startsolid ? "0" : "1") : "-",
+		tr->startsolid != 0, tr->allsolid != 0, tr->contents,
+		KPLog_Q (tr->surface && tr->surface->name[0] ? tr->surface->name : "-"),
+		t.traces, t.startsolid, t.allsolid, t.stopped, Movelevel_V (t.start), Movelevel_V (t.end), Movelevel_V (t.mins),
+		Movelevel_V (t.maxs), Movelevel_V (t.endpos), t.fraction, Movelevel_V (t.normal), t.dist, t.contents,
+		Movelevel_Ints (step->values, nvalues, false, values, sizeof(values)),
+		state ? Movelevel_Ints (state->words, nwords, true, words, sizeof(words)) : "-");
+}
+
+// after a server step of player: the stuck watch
+static void Movelevel_Watch (pmove_t *pm, const pmstep_t *step, const pmstate_t *state, int player, const mlbefore_t *b,
+	const char *how)
+{
+	mlstuck_t	*s = &ml_stuck[player];
+	vec3_t		origin;
+	trace_t		tr;
+
+	Movelevel_Vec (pm, step, false, origin);
+	tr = Movelevel_Test (pm, origin, pm->mins, pm->maxs);
+	if (tr.startsolid || tr.allsolid)
+	{
+		if (!s->steps)
+		{
+			Movelevel_Stuck (pm, step, state, player, b, how, origin, &tr);
+			VectorCopy (origin, s->origin);
+			s->msec = 0;
+		}
+		s->steps++;
+		s->msec += pm->cmd.msec;
+	}
+	else if (s->steps)
+	{
+		KPLOG (LA_SERVER, LL_INFO, "move.free", "player=%d map=%s step=%s type=%d steps=%d msec=%d stuck_at=%s free_at=%s",
+			player, KPLog_Q (Cvar_VariableString ("mapname")), how, pm->s.pm_type, s->steps, s->msec,
+			Movelevel_V (s->origin), Movelevel_V (origin));
+		s->steps = 0;
+	}
+	VectorCopy (pm->mins, s->mins);
+	VectorCopy (pm->maxs, s->maxs);
+	s->boxed = true;
+}
+
+// one server step of player (-1: none, not watched)
+static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, int player)
+{
+	mlbefore_t	b;
+	const char	*how;
+	qboolean	watch = player >= 0 && player < MAX_CLIENTS && KPLOG_ON (LA_SERVER, LL_INFO);
+
+	if (watch)
+	{
+		Movelevel_Vec (pm, step, false, b.origin);
+		Movelevel_Vec (pm, step, true, b.velocity);
+		b.pm_type = pm->s.pm_type;
+		b.ground = pm->groundentity != NULL;
+	}
+	how = Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state);
+	if (watch)
+		Movelevel_Watch (pm, step, state, player, &b, how);
 }
 
 static void Movelevel_Release (mlmodule_t *m)
@@ -283,12 +456,14 @@ void Movelevel_ServerStop (void)
 		FS_FreeFile (ml_server.file);
 	ml_server.file = NULL;
 	ml_server.length = 0;
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
+	memset (ml_stuck, 0, sizeof(ml_stuck));
 }
 
-void Movelevel_ServerPlayer (qboolean snap_nearest, const int *values, pmstate_t *state)
+void Movelevel_ServerPlayer (int player, qboolean snap_nearest, const int *values, pmstate_t *state)
 {
+	ml_server.player = player;
 	pm_snap_nearest = snap_nearest;
 	ml_server.values = values;
 	ml_server.state = state;
@@ -313,13 +488,13 @@ void Movelevel_Server (pmove_t *pm)
 	step.snap_nearest = pm_snap_nearest;
 	if (ml_server.values)
 		memcpy (step.values, ml_server.values, sizeof(step.values));
-	Movelevel_Run (&ml_server.m, LA_SERVER, pm, &step, ml_server.state);
+	Movelevel_ServerRun (pm, &step, ml_server.state, ml_server.player);
 }
 
 void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
 	if (ml_server.m.code)
-		Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state);
+		Movelevel_ServerRun (pm, step, state, ml_server.player);
 	else
 		Movelevel_PMStep (pm, step);
 }

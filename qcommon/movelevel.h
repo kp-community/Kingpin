@@ -48,11 +48,12 @@ pmovefn_t	Movelevel_ServerStart (const char *path);
 // Movelevel_ServerPlayer with it: an error can long-jump out of the library's ClientThink, and the slots go with the game
 void		Movelevel_ServerStop (void);
 
-// the server: the player whose command runs (SV_ClientThink, around the game library's ClientThink): its rounding,
+// the server: the player whose command runs (SV_ClientThink, around the game library's ClientThink): its client number,
+// whose steps the stuck watch follows (move.stuck and move.free events, -1: none), its rounding,
 // which pm_snap_nearest takes, its slot's movement values (PM_NUM_VALUES), which each step of the server's module
-// reads, and its slot's movement state record, which each step reads and writes. (false, NULL, NULL) after the command:
+// reads, and its slot's movement state record, which each step reads and writes. (-1, false, NULL, NULL) after the command:
 // a step then reads zeros and keeps nothing
-void		Movelevel_ServerPlayer (qboolean snap_nearest, const int *values, pmstate_t *state);
+void		Movelevel_ServerPlayer (int player, qboolean snap_nearest, const int *values, pmstate_t *state);
 
 // the server: the movement values and state words (PM_STATE_WORDS) that go with the protocol 32 frame it sends the
 // local client now, kept for that client's prediction until the next such frame
@@ -63,7 +64,7 @@ void		Movelevel_Server (pmove_t *pm);
 
 // the server: one step of the movement it runs, the module while one is loaded, else PM_Step; for the wide Pmove
 // (game/kp_move_wide.h), whose step names its rounding and moves its 32-bit position (step->wide), with state the
-// named player's record (NULL: none)
+// named player's record (NULL: none); the stuck watch takes it for the player bound by Movelevel_ServerPlayer
 void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state);
 
 // the server module's movement values (*values) and state record's words (*words), as it declares them; false and 0,

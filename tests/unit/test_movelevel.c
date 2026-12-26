@@ -472,7 +472,7 @@ static void test_server_values (void)
 	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
 	memset (values, 0, sizeof(values));
 	values[0] = 42;
-	Movelevel_ServerPlayer (true, values, NULL);
+	Movelevel_ServerPlayer (-1, true, values, NULL);
 	TEST_CHECK (pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
@@ -481,14 +481,14 @@ static void test_server_values (void)
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 43);
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 	TEST_CHECK (!pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 0);
 
 	// bound, then the game stops with no second call, and a new one starts: its steps read zeros
-	Movelevel_ServerPlayer (true, values, NULL);
+	Movelevel_ServerPlayer (-1, true, values, NULL);
 	Movelevel_ServerStop ();
 	TEST_CHECK (!pm_snap_nearest);
 	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
@@ -882,18 +882,18 @@ static void test_binding_state (void)
 	Reset ();
 	Decl_Start (MOVEDECL_COUNTER);
 	state = Record (0, 0, 0);
-	Movelevel_ServerPlayer (false, NULL, &state);
+	Movelevel_ServerPlayer (-1, false, NULL, &state);
 	pm = Player_In (16);
 	Movelevel_Server (&pm);
 	Movelevel_Server (&pm);
 	TEST_CHECK (state.mode == 16 && state.words[0] == WORD_TWO && state.words[1] == 2);
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 	pm.viewheight = 0;
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT && state.words[0] == WORD_TWO && state.words[1] == 2);
 
 	// bound, then the game stops with no second call, and a new one starts
-	Movelevel_ServerPlayer (false, NULL, &state);
+	Movelevel_ServerPlayer (-1, false, NULL, &state);
 	Movelevel_ServerStop ();
 	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
 	pm.viewheight = 0;

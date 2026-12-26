@@ -46,6 +46,7 @@ struct movecode_s
 	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
 	struct edict_s	*tokens[KPM_MAX_TOKENS];
 	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
+	movecode_traces_t	traces;				// the step's traces (Movecode_Traces)
 	qboolean		declares;				// KPM_EXPORT_DECL_OFFSET is exported: decl is what the module declares
 	kpm_decl_t		decl;					// checked; without the export no mode is listed (every type runs, 0 to
 											// PM_FREEZE may be written), KPM_NUM_VALUES values are read, no words kept
@@ -127,6 +128,27 @@ static qboolean MC_Floats (const uint32_t *args, float *v, int count, float limi
 	return true;
 }
 
+// a trace of the step counted in t, and kept when it stopped short
+static void MC_Tally (movecode_traces_t *t, const trace_t *tr, const vec3_t start, const vec3_t mins, const vec3_t maxs,
+	const vec3_t end)
+{
+	t->traces++;
+	t->startsolid += tr->startsolid != 0;
+	t->allsolid += tr->allsolid != 0;
+	if (tr->fraction >= 1)
+		return;
+	t->stopped = true;
+	VectorCopy (start, t->start);
+	VectorCopy (end, t->end);
+	VectorCopy (mins, t->mins);
+	VectorCopy (maxs, t->maxs);
+	VectorCopy (tr->endpos, t->endpos);
+	VectorCopy (tr->plane.normal, t->normal);
+	t->fraction = tr->fraction;
+	t->dist = tr->plane.dist;
+	t->contents = tr->contents;
+}
+
 // KPM_IMPORT_TRACE: the record's place and the tokens left are checked before the world is asked
 static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize)
 {
@@ -151,6 +173,7 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 			KPM_MAX_EXTENT);
 
 	tr = m->pm->trace (start, mins, maxs, end);
+	MC_Tally (&m->traces, &tr, start, mins, maxs, end);
 	memset (&out, 0, sizeof(out));
 	out.allsolid = tr.allsolid != 0;
 	out.startsolid = tr.startsolid != 0;
@@ -621,11 +644,22 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 
 	m->pm = pm;
 	m->numtokens = 0;
+	memset (&m->traces, 0, sizeof(m->traces));
 	m->running = true;
 	called = MC_Call (m, m->move, NULL, why, whysize);
 	m->running = false;
 	m->pm = NULL;
 	return called && MC_Take (m, pm, step, state, why, whysize);
+}
+
+/*
+=================
+Movecode_Traces
+=================
+*/
+void Movecode_Traces (const movecode_t *m, movecode_traces_t *out)
+{
+	*out = m->traces;
 }
 
 /*

@@ -216,6 +216,16 @@ cvar_t *Cvar_Get (char *var_name, char *value, int flags)
 	return v;
 }
 
+char *Cvar_VariableString (char *var_name)
+{
+	int		i;
+
+	for (i = 0; i < fake_cvar_count; i++)
+		if (!strcmp (fake_cvars[i].name, var_name))
+			return fake_cvars[i].string;
+	return "";
+}
+
 // ---- the game library: the extension entry point the test gives it ----
 
 kp_set_game_extensions_t Sys_GetGameExtensionEntry (void)

@@ -49,6 +49,18 @@ void		Movecode_Close (movecode_t *m);
 // refused; why says which
 qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize);
 
+// the traces of m's last step, for the server's move.stuck event: how many, how many started or stayed inside a solid,
+// and the last one that stopped short of its end
+typedef struct
+{
+	int			traces, startsolid, allsolid;
+	qboolean	stopped;				// one stopped short; the last of them:
+	vec3_t		start, end, mins, maxs, endpos, normal;
+	float		fraction, dist;
+	int			contents;
+} movecode_traces_t;
+void		Movecode_Traces (const movecode_t *m, movecode_traces_t *out);
+
 // whether a step of movement type pm_type runs in m: a type it declares, or any for a module that declares none
 qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
 
