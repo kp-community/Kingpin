@@ -78,6 +78,7 @@ class Scene:
     home_files: dict[str, str | bytes] = field(
         default_factory=dict
     )  # files in the home folder's main folder (maps.lst, .frames)
+    home_links: dict[str, str] = field(default_factory=dict)  # links in it: a path there -> the link's target
     kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
     twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
     settings: tuple[str, ...] = ()  # a KPNP scene's settings that replace or follow the server's (play.py KPNP_SERVER)
@@ -1713,6 +1714,28 @@ def demo_rewind() -> Scene:
         s.cl(frame, f"host_key {key}")
         s.cl(frame + 8, "host_demo")
         s.prints.append(f"host_demo playing 1 {after}")
+    return s
+
+
+@scene
+def demo_write_error() -> Scene:
+    """A recording that cannot be written: demos/full.dm2 in the home folder is a link to /dev/full (Linux), where
+    every write fails. Sixty entities move up and down and sideways while the client records, so the recording grows
+    by about 4 KiB a second (to 21,287 bytes by its stop, past 16 KiB: the same scene recording to an ordinary file,
+    measured on linux-gcc) and the C library's buffer is written out while it records: the client ends the recording
+    with a line naming the file on the frame after the write that failed, and the stop finds no recording."""
+    s = new(demo_write_error, frames=600)
+    s.home_links["demos/full.dm2"] = "/dev/full"
+    for n in range(60):
+        s.sv(0, "spawn", FIRST + n, CUBE, 150 + 16 * (n % 6), 40 + 18 * (n // 6), 16)
+    for step in range(5):
+        sign = 1 if step % 2 == 0 else -1
+        for n in range(60):
+            s.sv(ENTER + 10 * step, "glide", FIRST + n, sign, 0, sign, 0, 10, 0, 10)
+    s.cl(60, "record full")
+    s.cl(560, "stop")
+    s.prints.append("Not recording a demo.")
+    s.log_count[r'ev=print msg="The recording ended: \S*/main/demos/full\.dm2 could not be written'] = 1
     return s
 
 
