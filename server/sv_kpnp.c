@@ -65,6 +65,7 @@ typedef struct
 	kpnp_conn_id	id;
 	char			name[32];		// its client's, for the connection's log events
 	client_kpnp_t	kpnp;			// its slot's state when it was closed, for the same
+	movewatch_totals_t	move;		// its player's stuck totals then, for the same
 } svk_closing_t;
 static svk_closing_t	closing[SVK_CLOSING_MAX];	// closed by the server, polled until their ending event
 static int			num_closing;
@@ -131,32 +132,40 @@ static void SVK_Poll (kpnp_conn_id c, client_t *cl, kpnp_time_us now)
 	SVK_FileRetry (cl);
 }
 
-static void SVK_Closing (kpnp_conn_id c, const char *name, const client_kpnp_t *k)
+// move: the player's stuck totals (NULL: none)
+static void SVK_Closing (kpnp_conn_id c, const char *name, const client_kpnp_t *k, const movewatch_totals_t *move)
 {
 	if (num_closing >= SVK_CLOSING_MAX)
 		return;		// (a full list only stops the CLOSE copies of that connection, and leaves its events without its state)
 	closing[num_closing].id = c;
 	Com_sprintf (closing[num_closing].name, sizeof(closing[num_closing].name), "%s", name);
 	closing[num_closing].kpnp = *k;
+	memset (&closing[num_closing].move, 0, sizeof(closing[num_closing].move));
+	if (move)
+		closing[num_closing].move = *move;
 	num_closing++;
 }
 
-// the state and the client's name of a connection, in its slot or the closing list; NULL (and "-") for neither
-static client_kpnp_t *SVK_State (kpnp_conn_id c, const char **name)
+// the state, the client's name and its player's stuck totals of a connection, in its slot or the closing list; NULL (and
+// "-" and NULL) for neither
+static client_kpnp_t *SVK_State (kpnp_conn_id c, const char **name, const movewatch_totals_t **move)
 {
 	client_t	*cl = SVK_Slot (c);
 	int			i;
 
 	*name = "-";
+	*move = NULL;
 	if (cl)
 	{
 		*name = cl->name;
+		*move = &cl->movewatch.total;
 		return &cl->kpnp;
 	}
 	for (i = 0; i < num_closing; i++)
 		if (closing[i].id.v == c.v)
 		{
 			*name = closing[i].name;
+			*move = &closing[i].move;
 			return &closing[i].kpnp;
 		}
 	return NULL;
@@ -179,7 +188,7 @@ static void SVK_Closed (kpnp_conn_id c)
 static void SVK_Close (client_t *cl, uint64_t reason, const char *text)
 {
 	if (kpnp_server_close (svk, SVK_Id (cl), kpnp_close_reason_of (reason), text) == KPNP_OK)
-		SVK_Closing (SVK_Id (cl), cl->name, &cl->kpnp);
+		SVK_Closing (SVK_Id (cl), cl->name, &cl->kpnp, &cl->movewatch.total);
 }
 
 // the level a client was sent, for its kpnp.level event: queued whole, with READY
@@ -612,18 +621,22 @@ static void SVK_Command (kpnp_conn_id c, kpnp_span text)
 // text), and what the connection did; the level's line first when its sign-on did not finish
 static void SVK_LogEnded (kpnp_conn_id c, const kpnp_ev_closed *closed, const kpnp_conn_summary *sum)
 {
-	static client_kpnp_t	none;
-	char					text[KPNP_CLOSE_TEXT_MAX + 1] = "";
-	char					diag[1024], end[64], counts[512];
-	const char				*name;
-	client_kpnp_t			*k = SVK_State (c, &name);
-	msgk_counts_t			n;
+	static client_kpnp_t		none;
+	static movewatch_totals_t	no_move;
+	char						text[KPNP_CLOSE_TEXT_MAX + 1] = "";
+	char						diag[1024], end[64], counts[512];
+	const char					*name;
+	const movewatch_totals_t	*move;
+	client_kpnp_t				*k = SVK_State (c, &name, &move);
+	msgk_counts_t				n;
 
 	svk_ended_dropped += sum->stats->events_dropped;	// (for the kpnp.server line, whether or not this line is written)
 	if (!KPLOG_ON (LA_NET, LL_INFO))
 		return;
 	if (!k)
 		k = &none;
+	if (!move)
+		move = &no_move;
 	Netkpnp_LogLevel (c.v, "client", name, &k->level);
 	if (closed && closed->text.n && closed->text.n < sizeof(text))
 	{
@@ -638,12 +651,14 @@ static void SVK_LogEnded (kpnp_conn_id c, const kpnp_ev_closed *closed, const kp
 	Netkpnp_CountsText (sum, &k->level, &n, counts, sizeof(counts));
 	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "conn=%08x client=%s %s replaced=%d text=%s snaps_sent=%llu snaps_dropped=%llu "
 		"cap_interval_us=%llu events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu "
-		"rtt_smoothed_us=%llu close_diag=%u diag=%s %s send_ms=%.2f", c.v, KPLog_Q (name), end, !closed, KPLog_Q (text),
+		"rtt_smoothed_us=%llu close_diag=%u diag=%s %s send_ms=%.2f move_stuck=%d move_stuck_ms=%d move_held=%d", c.v,
+		KPLog_Q (name), end, !closed, KPLog_Q (text),
 		(unsigned long long)sum->stats->snaps_sent, (unsigned long long)sum->stats->snaps_dropped,
 		(unsigned long long)SVK_Usec (k->snap_most),
 		(unsigned long long)sum->stats->events_dropped, (unsigned long long)sum->stats->direct_dropped,
 		(unsigned long long)sum->stats->datagrams_sent, (unsigned long long)sum->stats->datagrams_received,
-		(unsigned long long)sum->stats->rtt_smoothed.v, sum->close_diag, KPLog_Q (diag), counts, k->send_s * 1000.0);
+		(unsigned long long)sum->stats->rtt_smoothed.v, sum->close_diag, KPLog_Q (diag), counts, k->send_s * 1000.0,
+		move->episodes, move->msec, move->held);
 }
 
 // the library ended a connection (CLOSED, or REPLACED by a new request from its address: closed is NULL)
@@ -1297,7 +1312,7 @@ static void SVK_CloseOld (const client_kpnp_t *old, uint32_t now_id)
 	if (!old->id || old->id == now_id)
 		return;
 	if (kpnp_server_close (svk, c, kpnp_close_reason_of (KPNP_CLOSE_FINISHED), "") == KPNP_OK || old->hello)
-		SVK_Closing (c, "-", old);
+		SVK_Closing (c, "-", old, NULL);
 }
 
 // whether the connect request in net_message carries a connect word the library can accept: well formed, and listing

@@ -128,25 +128,30 @@ static qboolean MC_Floats (const uint32_t *args, float *v, int count, float limi
 	return true;
 }
 
-// a trace of the step counted in t, and kept when it stopped short
+// a trace of the step counted in t: kept as the last, and as the last stopped when it stopped short
 static void MC_Tally (movecode_traces_t *t, const trace_t *tr, const vec3_t start, const vec3_t mins, const vec3_t maxs,
 	const vec3_t end)
 {
+	movecode_trace_t	*k = &t->last;
+
+	VectorCopy (tr->endpos, t->ends[t->traces % MOVECODE_ENDS]);
 	t->traces++;
 	t->startsolid += tr->startsolid != 0;
 	t->allsolid += tr->allsolid != 0;
-	if (tr->fraction >= 1)
-		return;
-	t->stopped = true;
-	VectorCopy (start, t->start);
-	VectorCopy (end, t->end);
-	VectorCopy (mins, t->mins);
-	VectorCopy (maxs, t->maxs);
-	VectorCopy (tr->endpos, t->endpos);
-	VectorCopy (tr->plane.normal, t->normal);
-	t->fraction = tr->fraction;
-	t->dist = tr->plane.dist;
-	t->contents = tr->contents;
+	VectorCopy (start, k->start);
+	VectorCopy (end, k->end);
+	VectorCopy (mins, k->mins);
+	VectorCopy (maxs, k->maxs);
+	VectorCopy (tr->endpos, k->endpos);
+	VectorCopy (tr->plane.normal, k->normal);
+	k->fraction = tr->fraction;
+	k->contents = tr->contents;
+	k->ent = tr->ent;
+	if (tr->fraction < 1)
+	{
+		t->stopped = true;
+		t->stop = *k;
+	}
 }
 
 // KPM_IMPORT_TRACE: the record's place and the tokens left are checked before the world is asked
@@ -644,7 +649,8 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 
 	m->pm = pm;
 	m->numtokens = 0;
-	memset (&m->traces, 0, sizeof(m->traces));
+	m->traces.traces = m->traces.startsolid = m->traces.allsolid = 0;
+	m->traces.stopped = false;
 	m->running = true;
 	called = MC_Call (m, m->move, NULL, why, whysize);
 	m->running = false;
@@ -657,9 +663,9 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 Movecode_Traces
 =================
 */
-void Movecode_Traces (const movecode_t *m, movecode_traces_t *out)
+const movecode_traces_t *Movecode_Traces (const movecode_t *m)
 {
-	*out = m->traces;
+	return &m->traces;
 }
 
 /*

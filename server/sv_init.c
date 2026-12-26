@@ -405,7 +405,8 @@ static void SV_DecideLevel (server_state_t serverstate)
 	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide && !tables));
 }
 
-// a client slot as a level starts: its player reconnects, and its movement state record starts afresh
+// a client slot as a level starts: its player reconnects, its movement state record starts afresh and its stuck episode
+// ends
 static void SV_SlotLevelStart (client_t *cl)
 {
 	if (cl->state > cs_connected)
@@ -414,6 +415,7 @@ static void SV_SlotLevelStart (client_t *cl)
 	cl->spawn_stage = spawn_none;
 	cl->spawn_sent = 0;
 	memset (&cl->movestate, 0, sizeof(cl->movestate));
+	Movewatch_Level (&cl->movewatch);
 }
 
 /*

@@ -1124,6 +1124,8 @@ static void SV_AckFrame (client_t *cl, int lastframe)
 void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 
 {
+	movewho_t	who;
+
 	SV_AntilagThink (cl->edict, cmd->msec);
 	cl->commandMsec -= cmd->msec;
 
@@ -1133,9 +1135,28 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	Movelevel_ServerPlayer ((int)(cl - svs.clients), cl->snapfix, cl->movevalues, &cl->movestate);
+	SV_MoveWho (cl, &who);
+	Movelevel_ServerPlayer (&who, cl->snapfix, cl->movevalues, &cl->movestate);
 	ge->ClientThink (cl->edict, cmd);
-	Movelevel_ServerPlayer (-1, false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
+}
+
+// an entity's number for the stuck watch; -1 for none
+static int SV_WatchEntity (struct edict_s *ent)
+{
+	return ent ? (int)NUM_FOR_EDICT (ent) : -1;
+}
+
+void SV_MoveWho (client_t *cl, movewho_t *who)
+{
+	who->record = &cl->movewatch;
+	who->slot = (int)(cl - svs.clients);
+	who->name = cl->name;
+	who->conn = cl->kpnp.id;
+	who->map = sv.name;
+	who->frame = sv.framenum;
+	who->entity = SV_WatchEntity;
+	who->trace = NULL;
 }
 
 int *SV_ClientMoveValues (int client)

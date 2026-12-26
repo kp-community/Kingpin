@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/qcommon.h"
 #include "../game/game.h"
 #include "../qcommon/msg_kpnp.h"
+#include "../qcommon/movewatch.h"
 
 //=============================================================================
 
@@ -252,6 +253,8 @@ typedef struct client_s
 	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_VALUES_1): zero with the slot
 	pmstate_t		movestate;			// the player's movement state record (KP_DRAFT_MOVE_STATE_1): zero with the slot
 										// and at each level's start
+	movewatch_t		movewatch;			// the player's stuck record (movewatch.h): zero with the slot, its episode
+										// ended at each level's start
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -474,6 +477,7 @@ void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
 void SV_Nextserver (void);
 void SV_ExecuteClientMessage (client_t *cl);
 void SV_ClientThink (client_t *cl, usercmd_t *cmd);	// runs one of the client's commands, within its time budget
+void SV_MoveWho (client_t *cl, movewho_t *who);		// cl's player, for the stuck watch of its steps (movewatch.h)
 void SV_ClientEdict (client_t *cl);			// a client of the game level gets its player entity
 void SV_ClientBegin (client_t *cl);			// the client is spawned: the game's ClientBegin
 void SV_SetUserinfo (client_t *cl, const char *s, size_t len);	// the client's userinfo: s, at most len bytes of it

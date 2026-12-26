@@ -223,6 +223,12 @@ static qboolean Is_Native (pmstepfn_t move)
 	return Same_Step (&a, &b) && !memcmp (&state, &before, sizeof(state));
 }
 
+// the server's step for the wide Pmove of a player it does not watch, as a step function
+static void Server_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+{
+	Movelevel_ServerStep (pm, step, state, NULL);
+}
+
 // the server stopped, the client back on PM_Step, no file and the log empty and on
 static void Reset (void)
 {
@@ -436,7 +442,7 @@ static void test_wide_step (void)
 	sa.wide = &wa;
 	sb = sa;
 	sb.wide = &wb;
-	Movelevel_ServerStep (&a, &sa, NULL);
+	Movelevel_ServerStep (&a, &sa, NULL, NULL);
 	PM_Step (&b, &sb);
 	TEST_CHECK (Same_Step (&a, &b) && !memcmp (&wa, &wb, sizeof(wa)) && wa.origin[0] != before.origin[0]);
 
@@ -444,13 +450,13 @@ static void test_wide_step (void)
 	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm") == Movelevel_Server);
 	a = Player ();
 	wa = before;
-	Movelevel_ServerStep (&a, &sa, NULL);
+	Movelevel_ServerStep (&a, &sa, NULL, NULL);
 	TEST_CHECK (a.viewheight == MODULE_VIEWHEIGHT && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
 
 	FakeFS_Add ("move/t.wasm", trap.data, trap.length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/t.wasm") == Movelevel_Server);
 	a = Player ();
-	Movelevel_ServerStep (&a, &sa, NULL);
+	Movelevel_ServerStep (&a, &sa, NULL, NULL);
 	TEST_CHECK (a.viewheight == 36 && a.maxs[2] == 48 && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
 	TEST_CHECK (strstr (fake_log, "a step failed on the server (1 so far)") != NULL);
 	Reset ();
@@ -472,7 +478,7 @@ static void test_server_values (void)
 	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
 	memset (values, 0, sizeof(values));
 	values[0] = 42;
-	Movelevel_ServerPlayer (-1, true, values, NULL);
+	Movelevel_ServerPlayer (NULL, true, values, NULL);
 	TEST_CHECK (pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
@@ -481,14 +487,14 @@ static void test_server_values (void)
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 43);
-	Movelevel_ServerPlayer (-1, false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	TEST_CHECK (!pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 0);
 
 	// bound, then the game stops with no second call, and a new one starts: its steps read zeros
-	Movelevel_ServerPlayer (-1, true, values, NULL);
+	Movelevel_ServerPlayer (NULL, true, values, NULL);
 	Movelevel_ServerStop ();
 	TEST_CHECK (!pm_snap_nearest);
 	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
@@ -715,7 +721,7 @@ static void test_dispatch (void)
 	Reset ();
 	Decl_Start (MOVEDECL_COUNTER);
 	Movelevel_ClientLocal (true);
-	steps[0] = Movelevel_ServerStep;
+	steps[0] = Server_Step;
 	steps[1] = Movelevel_Client (true);
 	for (i = 0; i < 2; i++)
 	{
@@ -822,7 +828,7 @@ static void test_owner_rule (void)
 
 	Decl_Start (MOVEDECL_COUNTER);
 	Movelevel_ClientLocal (true);
-	steps[0] = Movelevel_ServerStep;
+	steps[0] = Server_Step;
 	steps[1] = Movelevel_Client (true);
 	for (i = 0; i < 2; i++)
 	{
@@ -852,7 +858,7 @@ static void test_failed_step_record (void)
 	Reset ();
 	Decl_Start (MOVEDECL_NAN);
 	Movelevel_ClientLocal (true);
-	steps[0] = Movelevel_ServerStep;
+	steps[0] = Server_Step;
 	steps[1] = Movelevel_Client (true);
 	for (i = 0; i < 2; i++)
 	{
@@ -882,18 +888,18 @@ static void test_binding_state (void)
 	Reset ();
 	Decl_Start (MOVEDECL_COUNTER);
 	state = Record (0, 0, 0);
-	Movelevel_ServerPlayer (-1, false, NULL, &state);
+	Movelevel_ServerPlayer (NULL, false, NULL, &state);
 	pm = Player_In (16);
 	Movelevel_Server (&pm);
 	Movelevel_Server (&pm);
 	TEST_CHECK (state.mode == 16 && state.words[0] == WORD_TWO && state.words[1] == 2);
-	Movelevel_ServerPlayer (-1, false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	pm.viewheight = 0;
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT && state.words[0] == WORD_TWO && state.words[1] == 2);
 
 	// bound, then the game stops with no second call, and a new one starts
-	Movelevel_ServerPlayer (-1, false, NULL, &state);
+	Movelevel_ServerPlayer (NULL, false, NULL, &state);
 	Movelevel_ServerStop ();
 	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
 	pm.viewheight = 0;
@@ -932,6 +938,230 @@ static void test_server_records (void)
 	Reset ();
 }
 
+// ---- the stuck watch ----
+
+static byte		wall_entity;
+static float	solid_x;		// a box from x solid_x on is inside a solid
+
+// the open world, with a solid of wall_entity from x solid_x on: a box that starts in it starts inside a solid, and stays
+// there when its end is in it too
+static trace_t wall_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	trace_t	t = open_trace (start, mins, maxs, end);
+
+	if (start[0] >= solid_x)
+	{
+		t.startsolid = true;
+		t.allsolid = end[0] >= solid_x;
+		t.contents = CONTENTS_SOLID;
+		t.ent = (struct edict_s *)&wall_entity;
+		if (t.allsolid)
+		{
+			t.fraction = 0;
+			VectorCopy (start, t.endpos);
+		}
+	}
+	return t;
+}
+
+#define STOP_TOP	25.0f		// the highest a box stands clear in stop_trace's world: Player's height
+
+// a world where a box that moves stops where it starts, on a floor, and one that stays where it is is clear up to
+// STOP_TOP (a step up is refused)
+static trace_t stop_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	trace_t	t = open_trace (start, mins, maxs, end);
+
+	if (!VectorCompare (start, end) || start[2] > STOP_TOP)
+	{
+		t.fraction = 0;
+		VectorCopy (start, t.endpos);
+		t.plane.normal[2] = 1;
+		t.contents = CONTENTS_SOLID;
+		t.startsolid = t.allsolid = start[2] > STOP_TOP;
+	}
+	return t;
+}
+
+// the wall's entity is number 1, any other 2
+static int Entity_Number (struct edict_s *ent)
+{
+	if (!ent)
+		return -1;
+	return ent == (struct edict_s *)&wall_entity ? 1 : 2;
+}
+
+// a KPNP player in slot 2, whose stuck record is record
+static movewho_t Who (movewatch_t *record)
+{
+	movewho_t	who;
+
+	memset (&who, 0, sizeof(who));
+	who.record = record;
+	who.slot = 2;
+	who.name = "racer";
+	who.conn = 0xc0ffee;
+	who.map = "track";
+	who.frame = 7;
+	who.entity = Entity_Number;
+	return who;
+}
+
+// the lines of event in the log
+static int Events (const char *event)
+{
+	const char	*p;
+	char		start[64];
+	int			n = 0;
+
+	snprintf (start, sizeof(start), "%s slot=", event);
+	for (p = fake_log; (p = strstr (p, start)) != NULL; p++)
+		n++;
+	return n;
+}
+
+// the declaring module on the server (PM_NORMAL is PM_Step's), the player bound with who, its steps in world
+static void Watch_Start (const movewho_t *who, pmove_t *pm, trace_t (*world) (vec3_t, vec3_t, vec3_t, vec3_t))
+{
+	Reset ();
+	Decl_Start (MOVEDECL_COUNTER);
+	Movelevel_ServerPlayer (who, false, NULL, NULL);
+	*pm = Player ();
+	pm->trace = world;
+}
+
+// a step that ends inside a solid opens an episode: one move.stuck with everything the step had, none for the next step,
+// one move.free at the first clear one; a spectator is not watched
+static void test_watch_solid (void)
+{
+	movewatch_t	record;
+	movewho_t	who = Who (&record);
+	pmove_t		pm;
+
+	memset (&record, 0, sizeof(record));
+	Watch_Start (&who, &pm, wall_trace);
+	solid_x = 0;
+	Movelevel_Server (&pm);
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 1 && Events ("move.free") == 0);
+	TEST_CHECK (strstr (fake_log, "move.stuck slot=2 client=\"racer\" conn=00c0ffee map=\"track\" sv_frame=7 episode=1 "
+		"why=solid skipped=0 step=pmove type=0>0 mode=- msec=50 fwd=200 ") != NULL);
+	TEST_CHECK (strstr (fake_log, " from=10,0,25 to=10,0,25 ") && strstr (fake_log, " solid=1 allsolid=1 contents=0x1 ")
+		&& strstr (fake_log, " ent=1 ") && strstr (fake_log, " traces=- to_traced=- values=0,0 words=-"));
+	solid_x = 1e6f;
+	Movelevel_Server (&pm);
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 1 && Events ("move.free") == 1);
+	TEST_CHECK (strstr (fake_log, "move.free slot=2 client=\"racer\" conn=00c0ffee map=\"track\" sv_frame=7 episode=1 "
+		"why=solid step=pmove type=0 steps=2 msec=100 stuck_at=10,0,25 ") != NULL);
+	TEST_CHECK (record.total.episodes == 1 && record.total.msec == 100 && record.total.held == 0);
+
+	pm = Player ();
+	pm.trace = wall_trace;
+	pm.s.pm_type = PM_SPECTATOR;
+	solid_x = 0;
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 1 && record.total.episodes == 1);
+	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
+// a step the module fails opens an episode (why=held), which the next step that is not held ends
+static void test_watch_held (void)
+{
+	testmodule_t	trap = Module_Trap (), copy = Module_Copy ();
+	movewatch_t		record;
+	movewho_t		who = Who (&record);
+	pmove_t			pm;
+
+	Reset ();
+	memset (&record, 0, sizeof(record));
+	FakeFS_Add ("move/t.wasm", trap.data, trap.length, false);
+	FakeFS_Add ("move/c.wasm", copy.data, copy.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/t.wasm") == Movelevel_Server);
+	Movelevel_ServerPlayer (&who, false, NULL, NULL);
+	pm = Player ();
+	Movelevel_Server (&pm);
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 1 && strstr (fake_log, " why=held skipped=0 step=held ") != NULL);
+	TEST_CHECK (strstr (fake_log, " traces=0 traces_startsolid=0 traces_allsolid=0 to_traced=0 stop=0 ") != NULL);
+	TEST_CHECK (record.total.held == 2);
+	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm") == Movelevel_Server);
+	Movelevel_ServerPlayer (&who, false, NULL, NULL);
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.free") == 1 && strstr (fake_log, " why=held step=module ") != NULL);
+	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
+// a command that asks to move and leaves the player where it was opens an episode once its time reaches
+// MOVEWATCH_BLOCKED_MSEC (why=blocked); a step that moves the player ends it
+static void test_watch_blocked (void)
+{
+	movewatch_t	record;
+	movewho_t	who = Who (&record);
+	pmove_t		pm;
+	int			i;
+
+	memset (&record, 0, sizeof(record));
+	Watch_Start (&who, &pm, stop_trace);
+	for (i = 0; i < MOVEWATCH_BLOCKED_MSEC / 50 - 1; i++)
+		Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 0);
+	for (i = 0; i < 3; i++)
+		Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 1 && strstr (fake_log, " why=blocked ") && strstr (fake_log, " still_ms=500 "));
+	pm.trace = open_trace;
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.free") == 1 && strstr (fake_log, " why=blocked step=pmove type=0 steps=3 msec=150 "));
+	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
+// a slot's next connection starts with a record of zeros, and a level's start ends the episode: neither inherits the
+// open episode, so the next step inside a solid opens one with its event
+static void test_watch_new_record (void)
+{
+	movewatch_t	record;
+	movewho_t	who = Who (&record);
+	pmove_t		pm;
+
+	memset (&record, 0, sizeof(record));
+	Watch_Start (&who, &pm, wall_trace);
+	solid_x = 0;
+	Movelevel_Server (&pm);
+	memset (&record, 0, sizeof(record));
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 2 && record.total.episodes == 1);
+	Movewatch_Level (&record);
+	Movelevel_Server (&pm);
+	TEST_CHECK (Events ("move.stuck") == 3 && record.total.episodes == 2 && strstr (fake_log, " episode=2 "));
+	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
+// a player in and out of a solid at every step: one episode logged a second of command time, the next says how many
+// were not, and an episode not logged ends with no event
+static void test_watch_rate (void)
+{
+	movewatch_t	record;
+	movewho_t	who = Who (&record);
+	pmove_t		pm;
+	int			i;
+
+	memset (&record, 0, sizeof(record));
+	Watch_Start (&who, &pm, wall_trace);
+	for (i = 1; i <= 22; i++)
+	{
+		solid_x = i & 1 ? 0 : 1e6f;
+		Movelevel_Server (&pm);
+	}
+	TEST_CHECK (Events ("move.stuck") == 2 && Events ("move.free") == 2 && record.total.episodes == 11);
+	TEST_CHECK (strstr (fake_log, " episode=11 why=solid skipped=9 ") != NULL);
+	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
 TEST_LIST = {
 	{ "server_no_module", test_server_no_module },
 	{ "server_refused", test_server_refused },
@@ -952,5 +1182,10 @@ TEST_LIST = {
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },
 	{ "server_records", test_server_records },
+	{ "watch_solid", test_watch_solid },
+	{ "watch_held", test_watch_held },
+	{ "watch_blocked", test_watch_blocked },
+	{ "watch_new_record", test_watch_new_record },
+	{ "watch_rate", test_watch_rate },
 	{ NULL, NULL }
 };

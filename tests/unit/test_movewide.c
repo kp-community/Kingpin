@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 
 extern const char	*fake_ext_name;
 extern const void	*fake_ext_table;
+extern const movewho_t	*fake_who;
 
 #define TEST_SLOTS		4
 #define TEST_EDICTS		8
@@ -35,8 +36,11 @@ static const kp_move_wide_draft1_t	*table;
 static const kp_move_wide_level_t	corridor = { { -40000, 0, 0 }, { 40000, 256, 256 } };
 
 // the world: a floor at z = 0 under everything, given as entity floor_entity with surface flags floor_flags, and water
-// below water_below; or a Trace that calls Pmove, long-jumps, leaves its record alone, or answers all in solid
-enum { TRACE_FLOOR, TRACE_REENTER, TRACE_JUMP, TRACE_SILENT, TRACE_SOLID };
+// below water_below; or a Trace that calls Pmove, long-jumps, leaves its record alone, or answers all in solid; or the
+// floor, with an entity outside the game's for the stuck watch's test (a box whose bottom is at WATCH_BOTTOM)
+enum { TRACE_FLOOR, TRACE_REENTER, TRACE_JUMP, TRACE_SILENT, TRACE_SOLID, TRACE_WATCH_BAD };
+
+#define WATCH_BOTTOM	-99		// as fakes_movewide.c's
 
 static int			trace_mode;
 static int32_t		floor_entity;
@@ -63,6 +67,15 @@ static void KP_EXT_CALL world_trace (void *user, const float start[3], const flo
 	int				i;
 	kp_pmove_wide_t	inner;
 
+	if (mins[2] == WATCH_BOTTOM)
+	{	// the watch's test, which the other checks leave out: clear, or with a bad entity
+		memset (out, 0, sizeof(*out));
+		out->fraction = 1;
+		for (i = 0; i < 3; i++)
+			out->endpos[i] = end[i];
+		out->entity = trace_mode == TRACE_WATCH_BAD ? 5000 : KP_MOVE_WIDE_NO_ENTITY;
+		return;
+	}
 	trace_calls++;
 	trace_user = user;
 	trace_snap = pm_snap_nearest;
@@ -373,6 +386,24 @@ static void test_pmove_bad_entity (void)
 	TEST_CHECK (SV_MoveWidePos (0, &w));
 }
 
+// a named client's step is watched, and a bad entity from the watch's own test does not change the answer; -1's is not
+// watched
+static void test_pmove_watch (void)
+{
+	kp_pmove_wide_t	pm;
+	pmwide_t		w;
+
+	setup (true, true);
+	trace_mode = TRACE_WATCH_BAD;
+	stand (&pm, 64);
+	TEST_CHECK (table->Pmove (0, &pm, &move_world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (fake_who && fake_who->slot == 0);
+	TEST_CHECK (SV_MoveWidePos (0, &w));
+	stand (&pm, 64);
+	TEST_CHECK (table->Pmove (-1, &pm, &move_world) == KP_MOVE_WIDE_OK);
+	TEST_CHECK (!fake_who);
+}
+
 // a Pmove from inside a world callback is refused, and the outer move goes on
 static void test_pmove_reentrant (void)
 {
@@ -518,6 +549,7 @@ TEST_LIST = {
 	{ "pmove_slot", test_pmove_slot },
 	{ "pmove_noslot", test_pmove_noslot },
 	{ "pmove_bad_entity", test_pmove_bad_entity },
+	{ "pmove_watch", test_pmove_watch },
 	{ "pmove_reentrant", test_pmove_reentrant },
 	{ "pmove_long_jump", test_pmove_long_jump },
 	{ "pmove_snap", test_pmove_snap },
