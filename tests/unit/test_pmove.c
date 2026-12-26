@@ -114,7 +114,8 @@ static void clip_box_to_brush (const brush_t *b, const vec3_t mins, const vec3_t
 		if (d1 > d2)
 		{
 			f = (d1 - DIST_EPSILON) / (d1 - d2);
-			if (!clip || f > enterfrac)		// as CM_ClipBoxToBrush: the first plane entered counts
+			// every plane entered counts, as CM_ClipBoxToBrush does for a box (pmove traces no points)
+			if (!clip || f > enterfrac)
 			{
 				enterfrac = f;
 				clip = p;
