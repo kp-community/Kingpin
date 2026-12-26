@@ -82,6 +82,8 @@ typedef struct
 	float		step;				// stair step the view is lowered by
 	unsigned	step_time;			// when it was taken
 	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last step; written only for a hovercar on the ground or a bike
+	vec3_t		view_vec;			// vehicle pitch and roll from the last step, of any movement type (a module's view rules)
+	pmstate_t	state;				// the movement state record after the last step (the snapshot's when none ran)
 
 	// the result of the last sent command's step (not the pending one's)
 	struct

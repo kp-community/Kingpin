@@ -20,7 +20,8 @@ The example vehicle module (`tests/unit/test_movecode_vehicle.c`, the vehicle sc
 licence and with maths of its own, so it can be copied as the start of a module of one's own. It declares two movement
 types, 16 a car and 17 a bike, three movement values (power in kilowatts, weight in kilograms, grip in thousandths; 0
 is the default) and a state record of 14 float and 2 integer words; `vehicle.c`'s first comment says what each word
-holds:
+holds. The bike declares view rules too: its first-person view rolls with its lean and pitches with the ground, and
+its chase camera follows its heading (record word 0):
 
 | File | What |
 |---|---|

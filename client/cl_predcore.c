@@ -230,6 +230,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 			p->vehicle_vec[1] = step.vehicle_vec[1];
 			p->vehicle_vec[2] = step.vehicle_vec[2];
 		}
+		VectorCopy (step.vehicle_vec, p->view_vec);
 	}
 	if (frame_ran)
 		CL_KeepStep (p, current - 1, &pm, &w, &state);
@@ -258,7 +259,9 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 
 		if (p->pending_step_seq != current && CL_StepSmooth (in, p, w.origin[2], oldz, &pm))
 			p->pending_step_seq = current;
+		VectorCopy (step.vehicle_vec, p->view_vec);
 	}
+	p->state = state;
 
 
 	// copy results out for rendering
