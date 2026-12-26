@@ -4162,7 +4162,8 @@ def tables_level(s: Scene) -> None:
     s.sv(0, "register", "models", 300)
     s.sv(0, "register", "sounds", 500)
     s.sv(0, "register", "images", 300)
-    s.prints.append("uses wide tables: the local client plays it over KPNP")
+    s.prints.append(f"The map {MAP_MODELS300} uses wide tables: the local client plays it over KPNP, and only KPNP "
+                    "clients can join.")
 
 
 def new_tables(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
@@ -4259,7 +4260,7 @@ def part_past_table(s: Scene, index: int) -> Scene:
     s.kpnp, s.twin = True, False
     s.cl(5, f'set host_kpnp_part "{index}"')
     s.sv(ENTER + 10, "changemap", MAP)
-    s.prints.append("sound 0 or a part")  # the client's line: ... or a part's model is past the level's tables
+    s.prints.append("entity 1: model 255, sound 0 or a part's model is past the level's tables")  # the player's entity
     s.log += [CLIENT_CLOSED + r".* reason=protocol "]
     return s
 
