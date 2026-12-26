@@ -4390,3 +4390,18 @@ def kpnp_vehicle_bike() -> Scene:
     (movement type 17), whose state record holds its lean too. The client's prediction misses nothing, and the twin is
     the local protocol 32 client."""
     return vehicle_drive(kpnp_vehicle_bike, PM_BIKE)
+
+
+@scene
+def kpnp_vehicle_bike_chase() -> Scene:
+    """kpnp_vehicle_bike in the chase camera, with a model in the last part of the rider's entity (part 7, num_parts
+    8, where a game puts the vehicle under its rider): the camera follows the predicted origin and the bike's heading,
+    the player's own model is drawn there, turned to the heading and tilted with the predicted pitch and roll, and the
+    part's model is drawn with it at the same place and angles. The client's prediction misses nothing. No twin:
+    protocol 32 sends a custom player's entity (model 255) without its parts but the weapon's, so the part's model
+    reaches the client only over KPNP."""
+    s = vehicle_drive(kpnp_vehicle_bike_chase, PM_BIKE)
+    s.twin = False
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.sv(ENTER, "ps", "entpart", 7, TWOBOX, 0)
+    return s

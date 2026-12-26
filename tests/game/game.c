@@ -604,6 +604,17 @@ static int Scene_Model (const char *name)
 	return gi.modelindex ((char *)name);
 }
 
+// an entity's model part: its index, model and skin (every object's), from argv[0] to argv[2]; num_parts reaches it
+static void Scene_Part (entity_state_t *s, char **argv)
+{
+	int		i = Scene_Int (argv[0], 0, MAX_MODEL_PARTS - 1);
+
+	s->model_parts[i].modelindex = Scene_Model (argv[1]);
+	memset (s->model_parts[i].skinnum, Scene_Int (argv[2], 0, 255), sizeof(s->model_parts[i].skinnum));
+	if (s->num_parts < i + 1)
+		s->num_parts = i + 1;
+}
+
 static int Scene_Sound (const char *name)
 {
 	if (!name[0] || strlen (name) >= MAX_QPATH)
@@ -706,14 +717,7 @@ static void Scene_Set (int argc, char **argv)
 	else if (!strcmp (field, "sound") && argc == 6)
 		s->sound = Scene_Sound (argv[5]);
 	else if (!strcmp (field, "part") && argc == 8)
-	{
-		int		i = Scene_Int (argv[5], 0, MAX_MODEL_PARTS - 1);
-
-		s->model_parts[i].modelindex = Scene_Model (argv[6]);
-		memset (s->model_parts[i].skinnum, Scene_Int (argv[7], 0, 255), sizeof(s->model_parts[i].skinnum));
-		if (s->num_parts < i + 1)
-			s->num_parts = i + 1;
-	}
+		Scene_Part (s, argv + 5);
 	else if (!strcmp (field, "lighting") && argc <= 5 + MAX_MODEL_DIR_LIGHTS)
 	{
 		int		i;
@@ -786,6 +790,8 @@ static void Scene_Ps (int argc, char **argv)
 		ps->gunframe = Scene_Int (argv[4], 0, 255);
 	else if (!strcmp (field, "part") && argc == 6)
 		ps->model_parts[Scene_Int (argv[4], 0, MAX_MODEL_PARTS - 1)].modelindex = argv[5][0] ? Scene_Model (argv[5]) : 0;
+	else if (!strcmp (field, "entpart") && argc == 7)
+		Scene_Part (&ent->s, argv + 4);	// a model part of the player's entity, as set's part
 	else if (!strcmp (field, "blend") && argc == 8)
 	{
 		for (i = 0; i < 4; i++)
