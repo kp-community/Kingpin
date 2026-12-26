@@ -14,6 +14,15 @@ See the GNU General Public License for more details.
 */
 // unit tests of the client's movement prediction (client/cl_predcore.c) with the engine's own movement (PM_Step,
 // qcommon/pmove.c) on small fake worlds: a floor at z = 0, and a floor with one step in it
+//
+// Partitions of the movement state record and the movement type (what, partition, case):
+//
+//   the record     the snapshot's words to the first step, each step's output to the next,   state_through_replay
+//                  to the pending one; not kept from one prediction to the next
+//                  its mode the snapshot's movement type: a module's, the engine's            state_mode_from_base
+//                  no step function, or prediction off: no step reads it                      no_move_no_state
+//   the type       a module's (PM_MODE_FIRST) runs the pending command and the frame's rest;  module_mode_pending
+//                  PM_BIKE neither
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -739,6 +748,137 @@ static void test_step_function (void)
 	}
 }
 
+// ---- the movement state record ----
+
+static struct
+{
+	int		count;
+	int		mode[REC_MAX];
+	int		words[REC_MAX][PM_STATE_WORDS];
+} srec;
+
+// records the movement state record each step was given and writes its words + 1 into it, as a module that keeps
+// state from one step to the next; it does not move the player
+static void State_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+{
+	int		i;
+
+	if (srec.count < REC_MAX)
+	{
+		srec.mode[srec.count] = state->mode;
+		memcpy (srec.words[srec.count], state->words, sizeof(state->words));
+	}
+	srec.count++;
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		state->words[i]++;
+}
+
+// three commands the server has not acknowledged, a pending one, the snapshot's words in in.state and its movement
+// type pm_type, through State_Step
+static predin_t state_input (int pm_type)
+{
+	predin_t	in = in_default ();
+	int			i;
+
+	memset (&srec, 0, sizeof(srec));
+	in.move = State_Step;
+	in.base.pm_type = pm_type;
+	commands (&in, 3, 100, 10);
+	in.pending.forwardmove = 100;
+	in.pending.msec = 5;
+	in.pending_msec = 5;
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		in.state[i] = i * 1000 - 7;
+	in.state[0] = INT_MIN;
+	in.state[PM_STATE_WORDS - 1] = 0x7FC00000;		// a NaN's bits: words are integers to the core
+	return in;
+}
+
+// step n (from 0) was given the snapshot's words, each + n, of mode
+static int state_step_was (const predin_t *in, int n, int mode)
+{
+	int		i;
+
+	if (n >= srec.count || srec.mode[n] != mode)
+		return 0;
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		if (srec.words[n][i] != in->state[i] + n)
+			return 0;
+	return 1;
+}
+
+// the first step reads the snapshot's words, each next one the last one's output, the pending one the third's; the
+// record is not kept: a second prediction from the same input starts from the snapshot's words again
+static void test_state_through_replay (void)
+{
+	predin_t		in = state_input (PM_NORMAL);
+	prediction_t	p = pred_default ();
+	int				k, n;
+
+	for (k = 0; k < 2; k++)
+	{
+		srec.count = 0;
+		TEST_CHECK (CL_Predict (&in, &p));
+		TEST_CHECK_ (srec.count == 4, "prediction %d: %d steps", k, srec.count);
+		for (n = 0; n < 4; n++)
+			TEST_CHECK_ (state_step_was (&in, n, PM_NORMAL), "prediction %d, step %d", k, n);
+	}
+	TEST_CHECK (in.state[0] == INT_MIN && in.state[1] == 993);
+}
+
+// the record the first step is given has the snapshot's movement type as its mode: a module's (16) and the engine's
+static void test_state_mode_from_base (void)
+{
+	static const int types[] = { PM_MODE_FIRST, PM_NORMAL };
+	size_t			i;
+
+	for (i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+	{
+		predin_t		in = state_input (types[i]);
+		prediction_t	p = pred_default ();
+
+		TEST_CHECK (CL_Predict (&in, &p));
+		TEST_CHECK_ (state_step_was (&in, 0, types[i]), "type %d: mode %d", types[i], srec.mode[0]);
+	}
+}
+
+// a module's movement type runs the pending command and the part of the frame the commands do not cover; a vehicle of
+// the engine's (PM_BIKE) still runs neither
+static void test_module_mode_pending (void)
+{
+	static const int types[] = { PM_MODE_FIRST, PM_BIKE };
+	size_t			i;
+
+	for (i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+	{
+		predin_t		in = state_input (types[i]);
+		prediction_t	p = pred_default ();
+		qboolean		module = types[i] >= PM_MODE_FIRST;
+
+		in.base.velocity[0] = 1600;			// 200 units a second: half a millisecond is 0.1 units
+		in.move_frac = 0.5f;
+		TEST_CHECK (predict (&in, &p));
+		TEST_CHECK_ (srec.count == (module ? 4 : 3), "type %d: %d steps", types[i], srec.count);
+		TEST_CHECK_ (p.origin[0] == (module ? 0.1f : 0), "type %d: %g", types[i], p.origin[0]);
+	}
+}
+
+// with no step function, or a snapshot that turns prediction off, no step runs and nothing reads the record
+static void test_no_move_no_state (void)
+{
+	predin_t		in = state_input (PM_MODE_FIRST);
+	prediction_t	p = pred_default (), before = pred_default ();
+
+	in.move = NULL;
+	TEST_CHECK (CL_Predict (&in, &p));
+	TEST_CHECK (same_vec (p.origin, before.origin) && !memcmp (p.origins, before.origins, sizeof(p.origins)));
+
+	in.move = State_Step;
+	in.base.pm_flags |= PMF_NO_PREDICTION;
+	TEST_CHECK (CL_Predict (&in, &p));
+	TEST_CHECK_ (srec.count == 0, "%d steps", srec.count);
+}
+
 // ---- the snapshot check ----
 
 static void test_check_exact (void)
@@ -1031,6 +1171,10 @@ TEST_LIST = {
 	{ "snap_nearest", test_snap_nearest },
 	{ "vehicle_vec", test_vehicle_vec },
 	{ "step_function", test_step_function },
+	{ "state_through_replay", test_state_through_replay },
+	{ "state_mode_from_base", test_state_mode_from_base },
+	{ "module_mode_pending", test_module_mode_pending },
+	{ "no_move_no_state", test_no_move_no_state },
 	{ "check_exact", test_check_exact },
 	{ "check_miss", test_check_miss },
 	{ "check_teleport", test_check_teleport },
