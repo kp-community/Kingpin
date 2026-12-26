@@ -49,7 +49,8 @@ void Z_Free (void *ptr)
 
 #define FAKE_WATCH_BOTTOM	-99		// the bottom of the watch's test box (as test_movewide.c's)
 
-const movewho_t	*fake_who;			// what the last Movelevel_ServerStep was given to watch
+static movewho_t	fake_who_copy;
+const movewho_t	*fake_who;			// what the last Movelevel_ServerStep was given to watch (a copy; NULL: none)
 
 // the server runs no movement module: its step is the engine's; a player watched gets a position test as the stuck
 // watch's, through who's trace, where the step ended, of a box whose bottom is at FAKE_WATCH_BOTTOM
@@ -59,9 +60,11 @@ void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const 
 	int		i;
 
 	PM_Step (pm, step);
-	fake_who = who;
+	fake_who = NULL;
 	if (!who)
 		return;
+	fake_who_copy = *who;
+	fake_who = &fake_who_copy;
 	for (i = 0; i < 3; i++)
 		origin[i] = step->wide->origin[i] * 0.125f;
 	who->trace (origin, mins, maxs, origin);
