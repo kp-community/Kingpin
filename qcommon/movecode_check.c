@@ -16,7 +16,9 @@ See the GNU General Public License for more details.
 //
 // The check enforces kpmovecode.h's rules on the module's shape; of the code it reads only each function's locals, and leaves
 // the instructions to the runtime, which validates them when it loads the module. Every count and size is read with a
-// bounded reader and checked against the bytes left before use.
+// bounded reader and checked against the bytes left before use. The declaration's export (KPM_EXPORT_DECL_OFFSET) is
+// optional; when the module has it, it is checked as KPM_EXPORT_IO_OFFSET is, and the declaration itself is the bridge's
+// to read and check when it opens the module.
 #include "qcommon.h"
 #include "movecode.h"
 #include "kpmovecode.h"
@@ -70,8 +72,9 @@ typedef struct
 	uint32_t	mutableglobal;			// the one mutable global, or WASM_NONE
 	byte		mutabletype;
 	uint32_t	stackglobal;			// the global exported as KPM_EXPORT_STACK_POINTER, or WASM_NONE
-	uint32_t	iofunction;				// the functions exported as KPM_EXPORT_IO_OFFSET and KPM_EXPORT_MOVE, or WASM_NONE
-	uint32_t	movefunction;
+	uint32_t	iofunction;				// the functions exported as KPM_EXPORT_IO_OFFSET, KPM_EXPORT_MOVE and
+	uint32_t	movefunction;			// KPM_EXPORT_DECL_OFFSET, or WASM_NONE
+	uint32_t	declfunction;
 	qboolean	memoryexported;
 	char		*why;
 	int			whysize;
@@ -453,7 +456,8 @@ static qboolean W_CheckGlobals (wcheck_t *c)
 	return r.p == r.end || W_Fail (c, "the global section is longer than its globals");
 }
 
-// one export: one of the four names kpmovecode.h gives, of its kind
+// one export: one of the five names kpmovecode.h gives (KPM_EXPORT_DECL_OFFSET and KPM_EXPORT_STACK_POINTER optional), of
+// its kind
 static qboolean W_CheckExport (wcheck_t *c, wreader_t *r)
 {
 	char		q[WASM_NAME_BYTES + 1];
@@ -469,6 +473,8 @@ static qboolean W_CheckExport (wcheck_t *c, wreader_t *r)
 		c->iofunction = index;
 	else if (W_NameIs (&name, KPM_EXPORT_MOVE) && kind == KIND_FUNCTION)
 		c->movefunction = index;
+	else if (W_NameIs (&name, KPM_EXPORT_DECL_OFFSET) && kind == KIND_FUNCTION)
+		c->declfunction = index;
 	else if (W_NameIs (&name, KPM_EXPORT_STACK_POINTER) && kind == KIND_GLOBAL)
 		c->stackglobal = index;
 	else
@@ -504,7 +510,9 @@ static qboolean W_CheckExports (wcheck_t *c)
 	if (!c->memoryexported)
 		return W_Fail (c, "no export %s", KPM_EXPORT_MEMORY);
 	if (!W_CheckExportType (c, KPM_EXPORT_IO_OFFSET, c->iofunction, WASM_I32, "() -> i32")
-		|| !W_CheckExportType (c, KPM_EXPORT_MOVE, c->movefunction, 0, "() -> ()"))
+		|| !W_CheckExportType (c, KPM_EXPORT_MOVE, c->movefunction, 0, "() -> ()")
+		|| (c->declfunction != WASM_NONE
+		&& !W_CheckExportType (c, KPM_EXPORT_DECL_OFFSET, c->declfunction, WASM_I32, "() -> i32")))
 		return false;
 	if (c->mutableglobal != WASM_NONE && (c->mutableglobal != c->stackglobal || c->mutabletype != WASM_I32))
 		return W_Fail (c, "global %u is mutable: only an exported i32 %s may be", c->mutableglobal, KPM_EXPORT_STACK_POINTER);
@@ -587,7 +595,7 @@ qboolean Movecode_Check (const byte *data, int length, char *why, int whysize)
 	memset (&c, 0, sizeof(c));
 	c.why = why;
 	c.whysize = whysize;
-	c.mutableglobal = c.stackglobal = c.iofunction = c.movefunction = WASM_NONE;
+	c.mutableglobal = c.stackglobal = c.iofunction = c.movefunction = c.declfunction = WASM_NONE;
 	if (length > KPM_MAX_FILE)
 		return W_Fail (&c, "%d bytes, over the limit of %d", length, KPM_MAX_FILE);
 	if (!data || length < WASM_HEADER_BYTES || memcmp (data, header, WASM_HEADER_BYTES))

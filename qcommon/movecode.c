@@ -46,6 +46,10 @@ struct movecode_s
 	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
 	struct edict_s	*tokens[KPM_MAX_TOKENS];
 	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
+	qboolean		declares;				// KPM_EXPORT_DECL_OFFSET is exported: decl is what the module declares
+	kpm_decl_t		decl;					// checked; without the export no mode is listed (every type runs, 0 to
+											// PM_FREEZE may be written), KPM_NUM_VALUES values are read, no words kept
+	int				words;					// the state record's words, decl's floats and integers together
 };
 
 // the step's output fields that are 32-bit integers, and their ranges; on a wide step every value of a wide field is in
@@ -201,7 +205,106 @@ static qboolean MC_Call (movecode_t *m, int function, int32_t *result, char *why
 	return false;
 }
 
-// the exports, the memory's first image and the place of the module's records
+// whether the module declares movement type pm_type (none, for a module without a declaration)
+static qboolean MC_Declared (const movecode_t *m, int pm_type)
+{
+	int		i;
+
+	for (i = 0 ; i < m->decl.num_modes ; i++)
+		if (m->decl.modes[i] == pm_type)
+			return true;
+	return false;
+}
+
+static qboolean MC_Fail (char *why, int whysize, const char *fmt, ...) KP_PRINTF (3, 4);
+
+// a refusal: its reason into why, and false
+static qboolean MC_Fail (char *why, int whysize, const char *fmt, ...)
+{
+	va_list		args;
+
+	va_start (args, fmt);
+	vsnprintf (why, whysize, fmt, args);
+	va_end (args);
+	return false;
+}
+
+// a count of the declaration from min to max
+static qboolean MC_DeclRange (const char *field, int32_t value, int min, int max, char *why, int whysize)
+{
+	if (value >= min && value <= max)
+		return true;
+	return MC_Fail (why, whysize, "the declaration's %s is %d (%d to %d)", field, value, min, max);
+}
+
+// the declaration's first num_modes modes: each the engine's PM_NORMAL to PM_FREEZE or a module's own, none twice
+static qboolean MC_DeclModes (const kpm_decl_t *decl, char *why, int whysize)
+{
+	int		i, j, mode;
+
+	for (i = 0 ; i < decl->num_modes ; i++)
+	{
+		mode = decl->modes[i];
+		if ((mode < PM_NORMAL || mode > PM_FREEZE) && (mode < KPM_MODE_FIRST || mode > KPM_MODE_LAST))
+			return MC_Fail (why, whysize, "the declaration's modes[%d] is %d (%d to %d, or %d to %d)", i, mode, PM_NORMAL,
+				PM_FREEZE, KPM_MODE_FIRST, KPM_MODE_LAST);
+		for (j = 0 ; j < i ; j++)
+			if (decl->modes[j] == mode)
+				return MC_Fail (why, whysize, "the declaration's modes[%d] is %d, as modes[%d] is", i, mode, j);
+	}
+	return true;
+}
+
+// the declared state record (m->words words, at least one): inside the memory and apart from the kpm_io_t
+static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
+{
+	int32_t		offset = m->decl.state_offset;
+	uint64_t	bytes = (uint64_t)m->words * sizeof(int32_t);
+
+	if (offset < 0 || (uint64_t)offset + bytes > m->memsize)
+		return MC_Fail (why, whysize, "the declaration's state record of %d words at %d does not fit in the memory of %u",
+			m->words, offset, m->memsize);
+	if ((uint64_t)offset < (uint64_t)m->io + sizeof(kpm_io_t) && (uint64_t)offset + bytes > m->io)
+		return MC_Fail (why, whysize, "the declaration's state record of %d words at %d overlaps the %d bytes of the records at %u",
+			m->words, offset, (int)sizeof(kpm_io_t), m->io);
+	return true;
+}
+
+// the module's declaration (KPM_EXPORT_DECL_OFFSET), read from the first image and checked whole in kpmovecode.h's order;
+// a module without the export declares none
+static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
+{
+	int			function = Mcrt_Function (m->rt, KPM_EXPORT_DECL_OFFSET, 1);
+	kpm_decl_t	*d = &m->decl;
+	int32_t		offset;
+
+	memset (d, 0, sizeof(*d));
+	d->num_values = KPM_NUM_VALUES;
+	m->words = 0;
+	m->declares = function >= 0;
+	if (!m->declares)
+		return true;
+	if (!MC_Call (m, function, &offset, why, whysize))
+		return false;
+	if (offset < 0 || (uint64_t)offset + sizeof(*d) > m->memsize)
+		return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the declaration do not fit in the memory of %u",
+			KPM_EXPORT_DECL_OFFSET, offset, (int)sizeof(*d), m->memsize);
+	memcpy (d, m->image + offset, sizeof(*d));
+	if (d->size != (int32_t)sizeof(*d))
+		return MC_Fail (why, whysize, "the declaration's size is %d, not %d", d->size, (int)sizeof(*d));
+	if (!MC_DeclRange ("num_modes", d->num_modes, 1, KPM_MAX_MODES, why, whysize) || !MC_DeclModes (d, why, whysize)
+		|| !MC_DeclRange ("num_values", d->num_values, 0, KPM_NUM_VALUES, why, whysize)
+		|| !MC_DeclRange ("state_floats", d->state_floats, 0, KPM_MAX_STATE, why, whysize)
+		|| !MC_DeclRange ("state_ints", d->state_ints, 0, KPM_MAX_STATE, why, whysize))
+		return false;
+	m->words = d->state_floats + d->state_ints;
+	if (m->words > KPM_MAX_STATE)
+		return MC_Fail (why, whysize, "the declaration's state_floats %d and state_ints %d are over %d words", d->state_floats,
+			d->state_ints, KPM_MAX_STATE);
+	return !m->words || MC_DeclRecord (m, why, whysize);
+}
+
+// the exports, the memory's first image, the place of the module's records and its declaration
 static qboolean MC_Start (movecode_t *m, char *why, int whysize)
 {
 	byte	*memory;
@@ -229,7 +332,7 @@ static qboolean MC_Start (movecode_t *m, char *why, int whysize)
 		return false;
 	}
 	m->io = (uint32_t)offset;
-	return true;
+	return MC_Declare (m, why, whysize);
 }
 
 /*
@@ -476,7 +579,7 @@ Movecode_Runs
 */
 qboolean Movecode_Runs (const movecode_t *m, int pm_type)
 {
-	return true;
+	return !m->declares || MC_Declared (m, pm_type);
 }
 
 /*
@@ -486,8 +589,8 @@ Movecode_Records
 */
 void Movecode_Records (const movecode_t *m, int *values, int *words)
 {
-	*values = KPM_NUM_VALUES;
-	*words = 0;
+	*values = m->decl.num_values;
+	*words = m->words;
 }
 
 /*
@@ -497,6 +600,11 @@ Movecode_StateRefused
 */
 int Movecode_StateRefused (const movecode_t *m, const int *words)
 {
+	int		i;
+
+	for (i = 0 ; i < m->decl.state_floats ; i++)
+		if ((words[i] & 0x7F800000) == 0x7F800000)
+			return i;	// every exponent bit set: an infinity or NaN
 	return -1;
 }
 
@@ -507,5 +615,5 @@ Movecode_Declares
 */
 qboolean Movecode_Declares (const movecode_t *m)
 {
-	return false;
+	return m->declares;
 }
