@@ -2189,6 +2189,46 @@ def casings_pause() -> Scene:
     return s
 
 
+@scene
+def casings_pause_demo() -> Scene:
+    """The casings through a paused demo: the session's view weapon throws casings as in casings_pause while the client
+    records; the recording is played back (with developer set, which keeps the screen on through the demo's start, so
+    scenes are built) and paused while casings from its ejections are in the air, then goes on. cl_casinglist before,
+    during and after the pause. A paused demo's server sends nothing, so the client's clock runs on and is set back
+    when the demo goes on; the casings must neither jump nor stand still after it. The expected lines are what the
+    client prints before the fix of the casings' clock (#522)."""
+    s = new(casings_pause_demo, frames=640)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    s.cl(30, "set cl_demowait 1")
+    s.cl(31, "set developer 1")
+    s.sv(0, "model", BOX)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(60, "record cp")
+    s.cl(260, "stop")
+    s.cl(270, "demomap cp.dm2")
+    s.cl(400, "cl_casinglist")
+    s.cl(400, "set paused 1")
+    s.cl(460, "cl_casinglist")
+    s.cl(461, "set paused 0")
+    s.cl(480, "cl_casinglist")
+    s.cl(560, "cl_casinglist")
+    # the same lines before and during the pause; after it, a casing more and no new impact by 480, then three by 560
+    s.prints += [
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 4 ejected, 4 live",
+        casing_counts(events=4, ejected=4, expired=0, impacts=1, rests=0),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 5 ejected, 5 live",
+        casing_counts(events=5, ejected=5, expired=0, impacts=1, rests=0),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 8 ejected, 8 live",
+        casing_counts(events=8, ejected=8, expired=0, impacts=4, rests=0),
+    ]
+    return s
+
+
 # ---- the screen layers (client/kpscreen.c; host_layer: host/screenlayers.c) ----
 
 
