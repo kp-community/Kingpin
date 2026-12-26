@@ -16,6 +16,18 @@ See the GNU General Public License for more details.
 // declarations and the client's bindings name the same fields, as libkpnp's registry has them, libkpnp takes both, the
 // tables hold every configuration string once, and the part and light runs come back as written. The expected bytes of
 // protocol 32's part write are written here by hand.
+//
+// Partitions of the player class's movement fields (what, partition, case):
+//
+//   MSG_KpnpClasses   (0, 0), (PM_NUM_VALUES, 0), (3, 16), (PM_NUM_VALUES, PM_STATE_WORDS)     classes_counts
+//                     counts below 0 and past the fields, each alone and both                  classes_counts_held
+//   MSG_KpnpBinds     pm.state.0 to 63 after the values, in movestate                          state_fields_bound
+//   msgk_row_t        holds the player's row and an entity's                                   row_stride
+//   libkpnp           main's classes and the bindings taken                                    library_takes
+//                     (PM_NUM_VALUES, PM_STATE_WORDS) and (3, 16) taken, and over a connection  library_takes_state
+//                     the client holds the player class and reads the declared values and
+//                     words of any bits, zeros for the rest
+#include <limits.h>
 #include <stddef.h>
 
 #include "acutest.h"
@@ -154,43 +166,185 @@ static void test_registry (void)
 	}
 }
 
-// a server takes the tables and then the classes of a level, and a client takes the bindings
-static void test_library_takes (void)
+// the player class with numvalues movement values and numstate state words declared, as the counts are held to their
+// ranges: the client's player fields before the values, then pm.values.0 on, then pm.state.0 on, each declared with
+// the client's own binding of it; each value and word signed 32-bit and exact
+static void check_player_class (const kpnp_class_desc *player, int numvalues, int numstate)
 {
-	kpnp_allocator		alloc;
-	kpnp_random			rnd;
-	kpnp_limits			limits;
-	kpnp_server_config	scfg;
-	kpnp_client_config	ccfg;
-	kpnp_level_desc		level;
-	kpnp_proto_ver		version = {1};
-	kpnp_server			*server = NULL;
-	kpnp_client			*client = NULL;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_desc	*f;
+	size_t					num, base, i, at;
+	int						n;
+	char					name[32];
+
+	bind = MSG_KpnpBinds (&num);
+	base = bind[1].field_count - PM_NUM_VALUES - PM_STATE_WORDS;
+	TEST_CHECK_ (player->field_count == base + numvalues + numstate, "%d fields", (int)player->field_count);
+	if (player->field_count != base + numvalues + numstate)
+		return;
+	for (i = 0; i < player->field_count; i++)
+	{
+		f = &player->fields[i];
+		at = i < base + numvalues ? i : i - numvalues + PM_NUM_VALUES;
+		TEST_CHECK_ (f->bind == &bind[1].fields[at], "field %d is %s", (int)i, f->bind->name);
+		if (i < base)
+			continue;
+		n = (int)(i - base);
+		if (n < numvalues)
+			snprintf (name, sizeof(name), "pm.values.%d", n);
+		else
+			snprintf (name, sizeof(name), "pm.state.%d", n - numvalues);
+		TEST_CHECK_ (!strcmp (f->bind->name, name) && f->bind->ctype == KPNP_CT_I32, "field %d is %s", (int)i, name);
+		TEST_CHECK_ (f->form == 0 && f->enc == 1 && f->param == 0 && (f->flags & KPNP_FIELD_EXACT), "%s signed, exact",
+			name);
+	}
+}
+
+// main's classes without a movement module (0, 0) and with one (all the values, no words), a module's few values and
+// words (3, 16), and every value and word: the player class as check_player_class has it, the other classes the same
+// in every case (each result is checked before the next call, which rebuilds it)
+static void test_classes_counts (void)
+{
+	static const int		counts[][2] = {{0, 0}, {PM_NUM_VALUES, 0}, {3, 16}, {PM_NUM_VALUES, PM_STATE_WORDS}};
+	const kpnp_class_desc	*desc;
+	kpnp_class_desc			first[4];
+	size_t					num, c, k;
+
+	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
+	{
+		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
+		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], &num);
+		TEST_ASSERT (num == 4);
+		check_player_class (&desc[1], counts[k][0], counts[k][1]);
+		if (!k)
+			memcpy (first, desc, sizeof(first));
+		for (c = 0; c < num; c++)
+			TEST_CHECK_ (desc[c].id.v == first[c].id.v && desc[c].kind == first[c].kind && desc[c].rate == first[c].rate
+				&& desc[c].name == first[c].name && desc[c].row_size == first[c].row_size
+				&& desc[c].fields == first[c].fields && (c == 1 || desc[c].field_count == first[c].field_count),
+				"%s as before", desc[c].name);
+	}
+}
+
+// counts below 0 are held at 0 and counts past the fields at all of them
+static void test_classes_counts_held (void)
+{
+	static const int		counts[][4] =
+	{
+		{-1, -1, 0, 0},
+		{INT_MIN, INT_MIN, 0, 0},
+		{PM_NUM_VALUES + 1, PM_STATE_WORDS + 1, PM_NUM_VALUES, PM_STATE_WORDS},
+		{INT_MAX, INT_MAX, PM_NUM_VALUES, PM_STATE_WORDS},
+		{-1, PM_STATE_WORDS + 1, 0, PM_STATE_WORDS},
+		{PM_NUM_VALUES + 1, -1, PM_NUM_VALUES, 0}
+	};
+	const kpnp_class_desc	*desc;
+	size_t					num, k;
+
+	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
+	{
+		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
+		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], &num);
+		TEST_ASSERT (num == 4);
+		check_player_class (&desc[1], counts[k][2], counts[k][3]);
+	}
+}
+
+// the client binds pm.state.0 to 63 after the values, the player's last fields: each signed 32-bit, in the row's
+// movestate
+static void test_state_fields_bound (void)
+{
+	const kpnp_class_bind	*bind;
+	const kpnp_field_bind	*f;
+	size_t					num, first, i;
+	char					name[32];
+
+	bind = MSG_KpnpBinds (&num);
+	TEST_ASSERT (num == 4 && bind[1].field_count > PM_NUM_VALUES + PM_STATE_WORDS);
+	first = bind[1].field_count - PM_STATE_WORDS;
+	snprintf (name, sizeof(name), "pm.values.%d", PM_NUM_VALUES - 1);
+	TEST_CHECK_ (!strcmp (bind[1].fields[first - 1].name, name), "%s before the words", bind[1].fields[first - 1].name);
+	for (i = 0; i < PM_STATE_WORDS; i++)
+	{
+		f = &bind[1].fields[first + i];
+		snprintf (name, sizeof(name), "pm.state.%d", (int)i);
+		TEST_CASE (name);
+		TEST_CHECK (!strcmp (f->name, name) && f->ctype == KPNP_CT_I32 && f->scale == 0);
+		TEST_CHECK (f->offset == offsetof (msgk_player_t, movestate) + i * sizeof(int));
+		TEST_CHECK (f->count == 1 && f->stride == sizeof(int));
+	}
+}
+
+// a client reads a snapshot's rows at msgk_row_t's stride, which holds a row of either class
+static void test_row_stride (void)
+{
+	const kpnp_class_bind	*bind;
+	size_t					num, c;
+
+	TEST_CHECK (sizeof(msgk_row_t) >= sizeof(msgk_player_t) && sizeof(msgk_row_t) >= sizeof(msgk_entity_t));
+	bind = MSG_KpnpBinds (&num);
+	for (c = 0; c < num; c++)
+		if (bind[c].kind == KPNP_KIND_PLAYER || bind[c].kind == KPNP_KIND_ENTITY)
+			TEST_CHECK_ (bind[c].row_size <= sizeof(msgk_row_t), "%s", bind[c].class_name);
+}
+
+/*
+==============================================================================
+
+the library
+
+==============================================================================
+*/
+
+static kpnp_allocator		lib_alloc;
+static kpnp_random			lib_rnd;
+static kpnp_limits			lib_server_limits, lib_client_limits;
+static const kpnp_proto_ver	lib_version = {1};
+
+// the ports, and the limits a server and a client state: a client states every limit
+static void lib_setup (void)
+{
+	test_ports (&lib_alloc, &lib_rnd);
+	memset (&lib_server_limits, 0, sizeof(lib_server_limits));
+	lib_server_limits.size = sizeof(lib_server_limits);
+	lib_server_limits.mtu = 1200;
+	lib_server_limits.rate = kpnp_rate_of (25000);
+	lib_server_limits.window = 65536;
+	lib_server_limits.max_message = 65536;
+	lib_server_limits.ack_delay = kpnp_dur_of_ms (25);
+	lib_server_limits.max_table_bytes = 1048576;
+	lib_server_limits.max_manifest = 1048576;
+
+	lib_client_limits = lib_server_limits;
+	lib_client_limits.max_entities = MAX_EDICTS;
+	lib_client_limits.max_classes = 64;
+	lib_client_limits.max_tables = 64;
+	lib_client_limits.max_table_entries = 8192;
+	lib_client_limits.history = 32;
+	lib_client_limits.max_parts = 32;
+}
+
+// a server with a level begun and its tables and classes declared, numvalues movement values and numstate state
+// words in the player class; NULL when the library refuses one of them
+static kpnp_server *lib_server (int numvalues, int numstate)
+{
+	kpnp_server_config		cfg;
+	kpnp_level_desc			level;
+	kpnp_server				*server = NULL;
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
-	const kpnp_class_bind	*binds;
-	kpnp_result			r;
-	size_t				n;
+	const char				*call = "kpnp_server_create";
+	kpnp_result				r;
+	size_t					n;
 
-	test_ports (&alloc, &rnd);
-	memset (&limits, 0, sizeof(limits));
-	limits.size = sizeof(limits);
-	limits.mtu = 1200;
-	limits.rate = kpnp_rate_of (25000);
-	limits.window = 65536;
-	limits.max_message = 65536;
-	limits.ack_delay = kpnp_dur_of_ms (25);
-	limits.max_table_bytes = 1048576;
-	limits.max_manifest = 1048576;
-
-	memset (&scfg, 0, sizeof(scfg));
-	scfg.size = sizeof(scfg);
-	scfg.limits = &limits;
-	scfg.alloc = &alloc;
-	scfg.random = &rnd;
-	scfg.max_connections = 4;
-	r = kpnp_server_create (&scfg, &server);
-	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_create: %s", kpnp_result_name (r));
+	lib_setup ();
+	memset (&cfg, 0, sizeof(cfg));
+	cfg.size = sizeof(cfg);
+	cfg.limits = &lib_server_limits;
+	cfg.alloc = &lib_alloc;
+	cfg.random = &lib_rnd;
+	cfg.max_connections = 4;
+	r = kpnp_server_create (&cfg, &server);
 
 	memset (&level, 0, sizeof(level));
 	level.size = sizeof(level);
@@ -200,36 +354,303 @@ static void test_library_takes (void)
 	level.map = "test";
 	level.title = "the test level";
 	level.movement = "kp.pmove";
-	r = kpnp_server_level_begin (server, &level);
-	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_level_begin: %s", kpnp_result_name (r));
-	tables = MSG_KpnpTableDescs (&n);
-	r = kpnp_server_tables (server, tables, n);
-	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_tables: %s", kpnp_result_name (r));
-	classes = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, &n);
-	r = kpnp_server_classes (server, classes, n);
-	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_classes: %s", kpnp_result_name (r));
+	if (r == KPNP_OK)
+	{
+		call = "kpnp_server_level_begin";
+		r = kpnp_server_level_begin (server, &level);
+	}
+	if (r == KPNP_OK)
+	{
+		call = "kpnp_server_tables";
+		tables = MSG_KpnpTableDescs (&n);
+		r = kpnp_server_tables (server, tables, n);
+	}
+	if (r == KPNP_OK)
+	{
+		call = "kpnp_server_classes";
+		classes = MSG_KpnpClasses (numvalues, numstate, &n);
+		r = kpnp_server_classes (server, classes, n);
+	}
+	TEST_CHECK_ (r == KPNP_OK, "%s: %s", call, kpnp_result_name (r));
+	if (r == KPNP_OK)
+		return server;
 	kpnp_server_destroy (server);
+	return NULL;
+}
 
-	// a client states every limit
-	limits.max_entities = MAX_EDICTS;
-	limits.max_classes = 64;
-	limits.max_tables = 64;
-	limits.max_table_entries = 8192;
-	limits.history = 32;
-	limits.max_parts = 32;
-	memset (&ccfg, 0, sizeof(ccfg));
-	ccfg.size = sizeof(ccfg);
-	ccfg.limits = &limits;
-	ccfg.alloc = &alloc;
-	ccfg.random = &rnd;
-	ccfg.versions = &version;
-	ccfg.version_count = 1;
-	r = kpnp_client_create (&ccfg, &client);
+// a client with the bindings; NULL when the library refuses them
+static kpnp_client *lib_client (void)
+{
+	kpnp_client_config		cfg;
+	kpnp_client				*client = NULL;
+	const kpnp_class_bind	*binds;
+	kpnp_result				r;
+	size_t					n;
+
+	lib_setup ();
+	memset (&cfg, 0, sizeof(cfg));
+	cfg.size = sizeof(cfg);
+	cfg.limits = &lib_client_limits;
+	cfg.alloc = &lib_alloc;
+	cfg.random = &lib_rnd;
+	cfg.versions = &lib_version;
+	cfg.version_count = 1;
+	r = kpnp_client_create (&cfg, &client);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_create: %s", kpnp_result_name (r));
+	if (r != KPNP_OK)
+		return NULL;
 	binds = MSG_KpnpBinds (&n);
 	r = kpnp_client_bind (client, binds, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_bind: %s", kpnp_result_name (r));
+	if (r == KPNP_OK)
+		return client;
 	kpnp_client_destroy (client);
+	return NULL;
+}
+
+// a server takes the tables and then main's classes of a level, without a movement module and with one, and a client
+// takes the bindings
+static void test_library_takes (void)
+{
+	kpnp_server	*server;
+	kpnp_client	*client;
+
+	server = lib_server (0, 0);
+	kpnp_server_destroy (server);
+	server = lib_server (PM_NUM_VALUES, 0);
+	kpnp_server_destroy (server);
+	client = lib_client ();
+	kpnp_client_destroy (client);
+}
+
+/*
+==============================================================================
+
+a server and a client of the library joined in memory
+
+Every datagram one side sends is given to the other at once; the time moves on by 10 milliseconds a round.
+
+==============================================================================
+*/
+
+#define	WIRE_ROUNDS		2000
+#define	WIRE_PLAYER		1		// the player's entity
+
+static const kpnp_addr	wire_addr = {sizeof(kpnp_addr), KPNP_AF_IPV4, 0, 27901, 0, {127, 0, 0, 1}};
+
+// what the client took of a level: whether its binding holds the player class, and the player's row as it read it
+// from the first snapshot
+typedef struct
+{
+	kpnp_conn_id	conn;
+	qboolean		bound;
+	qboolean		entered;		// the server has the client's ENTER
+	qboolean		sent;			// the server made the snapshot
+	qboolean		read;
+	qboolean		closed;			// either side ended the connection
+	uint64_t		tick;
+	msgk_player_t	row;
+} wire_t;
+
+static kpnp_time_us wire_time (int round)
+{
+	return kpnp_time_of (1000000 + (uint64_t)round * 10000);
+}
+
+// the client's connect request with its word, the server's answer and the client's reading of it; false when the
+// server does not accept the client for KPNP
+static qboolean wire_connect (kpnp_server *server, kpnp_client *client, wire_t *wire)
+{
+	static const char	line[] = "\xff\xff\xff\xff" "connect 32 1234 5678 \"\\name\\x\"\n";
+	char				request[sizeof(line) + KPNP_WORD_MAX + 1];
+	char				answer[sizeof("client_connect") + KPNP_ANSWER_TEXT_MAX];
+	size_t				n = sizeof(line) - 1;
+	kpnp_word			word;
+	kpnp_connect_req	req;
+	kpnp_connect_ans	ans;
+	kpnp_answer_in		in;
+	kpnp_answer_out		out;
+
+	memset (&word, 0, sizeof(word));
+	word.size = sizeof(word);
+	if (kpnp_client_connect_word (client, n, &word) != KPNP_OK || !word.len)
+		return false;
+	memcpy (request, line, n - 1);
+	request[n - 1] = ' ';
+	memcpy (request + n, word.text, word.len);
+	n += word.len;
+	request[n++] = '\n';
+
+	memset (&req, 0, sizeof(req));
+	req.size = sizeof(req);
+	req.request = kpnp_span_of (request, n);
+	req.from = &wire_addr;
+	memset (&ans, 0, sizeof(ans));
+	ans.size = sizeof(ans);
+	if (kpnp_server_connect (server, &req, wire_time (0), &ans) != KPNP_OK || ans.kind != KPNP_ANS_ACCEPT)
+		return false;
+	wire->conn = ans.conn;
+
+	snprintf (answer, sizeof(answer), "client_connect%s", ans.text);
+	memset (&in, 0, sizeof(in));
+	in.size = sizeof(in);
+	in.kind = KPNP_AIN_CLIENT_CONNECT;
+	in.line = answer;
+	memset (&out, 0, sizeof(out));
+	out.size = sizeof(out);
+	return kpnp_client_answer (client, &in, wire_time (0), &out) == KPNP_OK && out.kind == KPNP_AOUT_KPNP;
+}
+
+// each side's datagrams to the other
+static void wire_carry (kpnp_server *server, kpnp_client *client, const wire_t *wire, kpnp_time_us now)
+{
+	static byte		buf[KPNP_MTU_MAX];
+	kpnp_outgoing	out;
+	kpnp_addr		to;
+
+	memset (&out, 0, sizeof(out));
+	out.size = sizeof(out);
+	out.buf = kpnp_mspan_of (buf, sizeof(buf));
+	memset (&to, 0, sizeof(to));
+	to.size = sizeof(to);
+	while (kpnp_client_poll (client, now, &out) == KPNP_OK)
+		kpnp_server_datagram (server, &wire_addr, kpnp_span_of (buf, out.len), now);
+	while (kpnp_server_poll (server, wire->conn, now, &out, &to) == KPNP_OK)
+		kpnp_client_datagram (client, kpnp_span_of (buf, out.len), now);
+}
+
+// the server's events: once connected the client is sent the level; once it has entered, a snapshot of a tick with
+// no entity but the player, whose row is player, until one is made
+static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t *player)
+{
+	static msgk_entity_t	none[1];
+	static kpnp_class_id	class_of[1];
+	kpnp_server_event		ev;
+	kpnp_rows				world;
+	kpnp_view				view;
+
+	memset (&ev, 0, sizeof(ev));
+	ev.size = sizeof(ev);
+	while (kpnp_server_next_event (server, &ev) == KPNP_OK)
+	{
+		if (ev.kind == KPNP_SEV_CONNECTED)
+			TEST_CHECK (kpnp_server_level (server, wire->conn, kpnp_entity_of (WIRE_PLAYER)) == KPNP_OK);
+		wire->entered |= ev.kind == KPNP_SEV_ENTER;
+		wire->closed |= ev.kind == KPNP_SEV_CLOSED;
+	}
+	if (!wire->entered || wire->sent)
+		return;
+
+	memset (&world, 0, sizeof(world));
+	world.size = sizeof(world);
+	world.base = none;
+	world.stride = sizeof(none[0]);
+	world.class_of = class_of;
+	world.count = 1;
+	if (kpnp_server_tick (server, kpnp_tick_of (++wire->tick), &world) != KPNP_OK)
+		return;
+	memset (&view, 0, sizeof(view));
+	view.size = sizeof(view);
+	view.player_class = kpnp_class_id_of (MSGK_PLAYER);
+	view.player_row = player;
+	wire->sent = kpnp_server_snapshot (server, wire->conn, &view) == KPNP_OK;
+}
+
+// the client's events: whether its binding holds the player class; it enters when the level is ready, and reads the
+// first snapshot's player row at the stride the client reads rows at
+static void wire_client (kpnp_client *client, wire_t *wire)
+{
+	static msgk_row_t		rows[4];
+	static kpnp_entity		entities[4];
+	static kpnp_class_id	class_of[4];
+	kpnp_client_event		ev;
+	kpnp_rows_out			out;
+
+	memset (&ev, 0, sizeof(ev));
+	ev.size = sizeof(ev);
+	while (kpnp_client_next_event (client, &ev) == KPNP_OK)
+	{
+		if (ev.kind == KPNP_CEV_CLASS && ev.u.cls.kind == KPNP_KIND_PLAYER)
+			wire->bound = ev.u.cls.bound;
+		if (ev.kind == KPNP_CEV_READY)
+			TEST_CHECK (kpnp_client_enter (client, ev.u.ready.serial) == KPNP_OK);
+		wire->closed |= ev.kind == KPNP_CEV_CLOSED;
+		if (ev.kind != KPNP_CEV_SNAPSHOT || wire->read)
+			continue;
+		memset (&out, 0, sizeof(out));
+		out.size = sizeof(out);
+		out.player_row = &wire->row;
+		out.entities = entities;
+		out.class_of = class_of;
+		out.rows = rows;
+		out.row_stride = sizeof(rows[0]);
+		out.capacity = sizeof(rows) / sizeof(rows[0]);
+		wire->read = kpnp_client_snapshot_read (client, ev.u.snapshot.number, &out) == KPNP_OK
+			&& out.player_class.v == MSGK_PLAYER;
+	}
+}
+
+// a server declaring numvalues values and numstate words and a client of the engine's bindings, joined: the client
+// holds the player class and reads the player's row; wire has what it read
+static void wire_run (int numvalues, int numstate, const msgk_player_t *player, wire_t *wire)
+{
+	kpnp_server	*server;
+	kpnp_client	*client;
+	int			round;
+
+	memset (wire, 0, sizeof(*wire));
+	server = lib_server (numvalues, numstate);
+	client = lib_client ();
+	if (server && client)
+	{
+		TEST_CHECK (wire_connect (server, client, wire));
+		for (round = 1; round <= WIRE_ROUNDS && !wire->read && !wire->closed; round++)
+		{
+			wire_carry (server, client, wire, wire_time (round));
+			wire_server (server, wire, player);
+			wire_client (client, wire);
+		}
+	}
+	kpnp_client_destroy (client);
+	kpnp_server_destroy (server);
+}
+
+// the library takes the player class with every movement value and state word declared, and with a module's few
+// (3, 16); over a connection the client's binding holds it and the first snapshot carries the declared values and
+// words as the server held them, any 32 bits, and zeros for the rest
+static void test_library_takes_state (void)
+{
+	static const int		counts[][2] = {{PM_NUM_VALUES, PM_STATE_WORDS}, {3, 16}};
+	static const int		words[] = {0, 1, -1, INT_MIN, INT_MAX, 0x7FC00000, (int)0xFF800000u, 0x7F800001};
+	static msgk_player_t	player;
+	static wire_t			wire;
+	static player_state_t	ps;
+	pmwide_t				pmw = {{0}};
+	size_t					k;
+	int						i;
+
+	memset (&ps, 0, sizeof(ps));
+	ps.fov = 90;
+	MSG_KpnpPlayerRow (&player, &ps, &pmw);
+	for (i = 0; i < PM_NUM_VALUES; i++)
+		player.movevalues[i] = 1000 + i;
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		player.movestate[i] = words[i % (sizeof(words) / sizeof(words[0]))] ^ (i << 8);
+
+	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
+	{
+		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
+		wire_run (counts[k][0], counts[k][1], &player, &wire);
+		TEST_CHECK (wire.bound && wire.read && !wire.closed);
+		if (!wire.read)
+			continue;
+		for (i = 0; i < PM_NUM_VALUES; i++)
+			TEST_CHECK_ (wire.row.movevalues[i] == (i < counts[k][0] ? player.movevalues[i] : 0), "pm.values.%d: %d",
+				i, wire.row.movevalues[i]);
+		for (i = 0; i < PM_STATE_WORDS; i++)
+			TEST_CHECK_ (wire.row.movestate[i] == (i < counts[k][1] ? player.movestate[i] : 0), "pm.state.%d: %d",
+				i, wire.row.movestate[i]);
+	}
 }
 
 /*
@@ -754,6 +1175,11 @@ TEST_LIST =
 	{ "fields_match", test_fields_match },
 	{ "registry", test_registry },
 	{ "library_takes", test_library_takes },
+	{ "classes_counts", test_classes_counts },
+	{ "classes_counts_held", test_classes_counts_held },
+	{ "state_fields_bound", test_state_fields_bound },
+	{ "row_stride", test_row_stride },
+	{ "library_takes_state", test_library_takes_state },
 	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
 	{ "entity_rows", test_entity_rows },
