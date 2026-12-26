@@ -190,6 +190,7 @@ static int same_pred (const prediction_t *a, const prediction_t *b)
 {
 	return same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles) && same_vec (a->error, b->error)
 		&& a->step == b->step && a->step_time == b->step_time && same_vec (a->vehicle_vec, b->vehicle_vec)
+		&& same_vec (a->view_vec, b->view_vec) && !memcmp (&a->state, &b->state, sizeof(a->state))
 		&& !memcmp (a->origins, b->origins, sizeof(a->origins))
 		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq;
 }
@@ -745,6 +746,7 @@ static void test_step_function (void)
 		TEST_CHECK (p.origins[(in.ack + 3) & (CMD_BACKUP - 1)][0] == 3 * 64);
 		TEST_CHECK (k ? (p.vehicle_vec[0] == 3 && p.vehicle_vec[2] == -4) : p.vehicle_vec[0] == 0);
 		TEST_MSG ("case %d: %d steps, vehicle %g", k, rec.count, p.vehicle_vec[0]);
+		TEST_CHECK_ (p.view_vec[0] == 3 && p.view_vec[2] == -4, "case %d: view_vec %g %g", k, p.view_vec[0], p.view_vec[2]);
 	}
 }
 
@@ -808,7 +810,8 @@ static int state_step_was (const predin_t *in, int n, int mode)
 }
 
 // the first step reads the snapshot's words, each next one the last one's output, the pending one the third's; the
-// record is not kept: a second prediction from the same input starts from the snapshot's words again
+// record is not kept: a second prediction from the same input starts from the snapshot's words again. The record after
+// the last step is the prediction's (p.state), which the view reads
 static void test_state_through_replay (void)
 {
 	predin_t		in = state_input (PM_NORMAL);
@@ -822,6 +825,8 @@ static void test_state_through_replay (void)
 		TEST_CHECK_ (srec.count == 4, "prediction %d: %d steps", k, srec.count);
 		for (n = 0; n < 4; n++)
 			TEST_CHECK_ (state_step_was (&in, n, PM_NORMAL), "prediction %d, step %d", k, n);
+		TEST_CHECK (p.state.mode == PM_NORMAL && p.state.words[1] == in.state[1] + 4
+			&& p.state.words[PM_STATE_WORDS - 2] == in.state[PM_STATE_WORDS - 2] + 4);
 	}
 	TEST_CHECK (in.state[0] == INT_MIN && in.state[1] == 993);
 }

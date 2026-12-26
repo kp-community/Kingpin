@@ -271,13 +271,44 @@ static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
 	return true;
 }
 
+// the view rules of the declaration's first num_modes modes: KPM_VIEW_* bits, and with KPM_VIEW_CHASE_HEADING a float
+// word of the record, else 0
+static qboolean MC_DeclView (const kpm_decl_t *decl, char *why, int whysize)
+{
+	int		i, view, word;
+
+	for (i = 0 ; i < decl->num_modes ; i++)
+	{
+		view = decl->view[i];
+		word = decl->heading_word[i];
+		if (view & ~KPM_VIEW_ALL)
+			return MC_Fail (why, whysize, "the declaration's view[%d] is %d (bits of %d)", i, view, KPM_VIEW_ALL);
+		if ((view & KPM_VIEW_CHASE_HEADING) && (word < 0 || word >= decl->state_floats))
+			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d (a float word, 0 to %d)", i, word,
+				decl->state_floats - 1);
+		if (!(view & KPM_VIEW_CHASE_HEADING) && word)
+			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d, without a heading (0)", i, word);
+	}
+	return true;
+}
+
+// whether size bytes of the declaration at offset lie inside the memory
+static qboolean MC_DeclFits (const movecode_t *m, int32_t offset, int size, char *why, int whysize)
+{
+	if (offset >= 0 && (uint64_t)offset + (uint64_t)size <= m->memsize)
+		return true;
+	return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the declaration do not fit in the memory of %u",
+		KPM_EXPORT_DECL_OFFSET, offset, size, m->memsize);
+}
+
 // the module's declaration (KPM_EXPORT_DECL_OFFSET), read from the first image where it lies inside the memory, then
-// checked whole in kpmovecode.h's order; a module without the export declares none
+// checked whole in kpmovecode.h's order; a module without the export declares none. A declaration of KPM_DECL_SIZE_1
+// bytes is read as far as it goes, the view rules after it 0
 static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 {
 	int			function = Mcrt_Function (m->rt, KPM_EXPORT_DECL_OFFSET, 1);
 	kpm_decl_t	*d = &m->decl;
-	int32_t		offset;
+	int32_t		offset, size;
 
 	memset (d, 0, sizeof(*d));
 	d->num_values = KPM_NUM_VALUES;
@@ -287,12 +318,14 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 		return true;
 	if (!MC_Call (m, function, &offset, why, whysize))
 		return false;
-	if (offset < 0 || (uint64_t)offset + sizeof(*d) > m->memsize)
-		return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the declaration do not fit in the memory of %u",
-			KPM_EXPORT_DECL_OFFSET, offset, (int)sizeof(*d), m->memsize);
-	memcpy (d, m->image + offset, sizeof(*d));
-	if (d->size != (int32_t)sizeof(*d))
-		return MC_Fail (why, whysize, "the declaration's size is %d, not %d", d->size, (int)sizeof(*d));
+	if (!MC_DeclFits (m, offset, KPM_DECL_SIZE_1, why, whysize))
+		return false;
+	memcpy (&size, m->image + offset, sizeof(size));
+	if (size != KPM_DECL_SIZE_1 && size != (int32_t)sizeof(*d))
+		return MC_Fail (why, whysize, "the declaration's size is %d, not %d or %d", size, KPM_DECL_SIZE_1, (int)sizeof(*d));
+	if (!MC_DeclFits (m, offset, size, why, whysize))
+		return false;
+	memcpy (d, m->image + offset, (size_t)size);
 	if (!MC_DeclRange ("num_modes", d->num_modes, 1, KPM_MAX_MODES, why, whysize) || !MC_DeclModes (d, why, whysize)
 		|| !MC_DeclRange ("num_values", d->num_values, 0, KPM_NUM_VALUES, why, whysize)
 		|| !MC_DeclRange ("state_floats", d->state_floats, 0, KPM_MAX_STATE, why, whysize)
@@ -302,7 +335,7 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 	if (m->words > KPM_MAX_STATE)
 		return MC_Fail (why, whysize, "the declaration's state_floats %d and state_ints %d are over %d words", d->state_floats,
 			d->state_ints, KPM_MAX_STATE);
-	return !m->words || MC_DeclRecord (m, why, whysize);
+	return (!m->words || MC_DeclRecord (m, why, whysize)) && MC_DeclView (d, why, whysize);
 }
 
 // the exports, the memory's first image, the place of the module's records and its declaration
@@ -603,6 +636,25 @@ Movecode_Runs
 qboolean Movecode_Runs (const movecode_t *m, int pm_type)
 {
 	return !m->declares || MC_Declared (m, pm_type);
+}
+
+/*
+=================
+Movecode_View
+=================
+*/
+int Movecode_View (const movecode_t *m, int pm_type, int *heading_word)
+{
+	int		i;
+
+	*heading_word = 0;
+	for (i = 0 ; i < m->decl.num_modes ; i++)
+		if (m->decl.modes[i] == pm_type)
+		{
+			*heading_word = m->decl.heading_word[i];
+			return m->decl.view[i];
+		}
+	return 0;
 }
 
 /*

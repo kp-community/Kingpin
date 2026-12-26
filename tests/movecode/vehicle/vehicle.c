@@ -128,9 +128,11 @@ typedef struct
 
 static kpm_io_t		io;
 static record_t		rec;
+// the bike's view rolls with its lean and pitches with the ground, and its chase camera follows its heading (word 0)
 static const kpm_decl_t	decl =
 {
-	sizeof (kpm_decl_t), 2, { MODE_CAR, MODE_BIKE }, 3, 14, 2, (int32_t)(uintptr_t)&rec
+	sizeof (kpm_decl_t), 2, { MODE_CAR, MODE_BIKE }, 3, 14, 2, (int32_t)(uintptr_t)&rec,
+	{ 0, KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING }, { 0, 0 }
 };
 static const double	gear_top[6] = { 0, 14, 26, 40, 58, 84 };	// metres a second at the redline in each gear
 

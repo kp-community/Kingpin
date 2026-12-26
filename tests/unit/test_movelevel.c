@@ -742,6 +742,63 @@ static void test_dispatch (void)
 	Reset ();
 }
 
+// the engine's own step gives vehicle angles for the hovercar on the ground and the bike only: another movement type's
+// are 0, not the last ones Pmove's global holds (from any player's step); the bike's are Pmove's, as they were
+static void test_native_vehicle_vec (void)
+{
+	static const int	types[] = { PM_NORMAL, PM_HOVERCAR, PM_SPECTATOR, PM_DEAD, 20, PM_BIKE };
+	pmove_t				pm;
+	pmstep_t			step;
+	int					i;
+
+	Reset ();
+	for (i = 0; i < (int)(sizeof(types) / sizeof(types[0])); i++)
+	{
+		pm = Player_In (types[i]);
+		memset (&step, 0, sizeof(step));
+		VectorSet (pm_vehicle_vec, 55, 0, -55);
+		Movelevel_Client (true) (&pm, &step, NULL);
+		TEST_CASE_ ("pm_type %d", types[i]);
+		if (types[i] == PM_BIKE)
+			TEST_CHECK (VectorCompare (step.vehicle_vec, pm_vehicle_vec));
+		else
+			TEST_CHECK (step.vehicle_vec[0] == 0 && step.vehicle_vec[1] == 0 && step.vehicle_vec[2] == 0);
+		TEST_MSG ("%g %g %g", step.vehicle_vec[0], step.vehicle_vec[1], step.vehicle_vec[2]);
+	}
+	VectorClear (pm_vehicle_vec);
+	Reset ();
+}
+
+// the view rules the client's prediction module declares for a mode it runs; none for a type the step of the engine
+// runs, with prediction off, or once the module is let go
+static void test_client_view (void)
+{
+	kpm_decl_t	d;
+	byte		data[MOVEDECL_MAX];
+	int			length, view = -1, word = -1;
+
+	Reset ();
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
+	Movedecl_Default (&d);
+	d.state_floats = 2;
+	d.state_ints = 0;
+	d.view[1] = KPM_VIEW_ALL;
+	d.heading_word[1] = 1;
+	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
+	FakeFS_Add ("move/d.wasm", data, length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
+	Movelevel_ClientLocal (true);
+	TEST_CHECK (Movelevel_ClientModuleView (true, 17, &view, &word) && view == KPM_VIEW_ALL && word == 1);
+	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &view, &word) && !view && !word);
+	view = word = -1;
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
+	view = word = -1;
+	TEST_CHECK (!Movelevel_ClientModuleView (false, 17, &view, &word) && !view && !word);
+	Movelevel_ClientLocal (false);
+	TEST_CHECK (!Movelevel_ClientModuleView (true, 17, &view, &word));
+	Reset ();
+}
+
 // the owner rule: the words a step of a type reads are the record's for its own type, zeros for another, and the record
 // read is not changed; a step of mode 16 reads a mode 17 record as zeros, on the server and in the local client's
 // prediction, and its own mode's record as it is
@@ -889,6 +946,8 @@ TEST_LIST = {
 	{ "select_module", test_select_module },
 	{ "local_lets_go", test_local_lets_go },
 	{ "dispatch", test_dispatch },
+	{ "native_vehicle_vec", test_native_vehicle_vec },
+	{ "client_view", test_client_view },
 	{ "owner_rule", test_owner_rule },
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },
