@@ -940,7 +940,10 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 		if (d1 > d2)
 		{	// enter
 			f = (d1-DIST_EPSILON) / (d1-d2);
-			if (f > enterfrac)
+			// a box counts every plane it enters: from within DIST_EPSILON, f can be -1 or less, and a box sliding
+			// along a face would otherwise end inside it. A point keeps Kingpin 1.21's rule, where such an entry does
+			// not count (a particle sliding along a floor slips under it)
+			if ((!trace_ispoint && !clipplane) || f > enterfrac)
 			{
 				enterfrac = f;
 				clipplane = plane;
@@ -964,7 +967,7 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 	}
 	if (enterfrac < leavefrac)
 	{
-		if (enterfrac > -1 && enterfrac < trace->fraction)
+		if (clipplane && enterfrac < trace->fraction)
 		{
 			if (enterfrac < 0)
 				enterfrac = 0;
