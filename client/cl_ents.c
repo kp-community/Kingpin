@@ -1992,6 +1992,37 @@ static void CL_PredictedOrigin (vec3_t origin)
 
 /*
 ===============
+CL_AddPlayerServerParts
+
+The parts of a custom player's entity (modelindex 255) that hold a server model (neither 0 nor 255) and that its own
+models and weapon did not draw (drawn: a bit for each part they drew), such as a vehicle a game puts in a free part of
+the rider. Each is drawn as the player is, at its origin and angles, with the part's skins and hidden objects (none
+under cl_parental_lock, as the player's own parts). The original game's players have no such part.
+===============
+*/
+static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_t *s1, unsigned drawn, int anim_handle)
+{
+	entity_t	ent = *player;
+	int			j;
+
+	ent.skin = NULL;
+	ent.skinnum = 0;
+	for (j=0 ; j<s1->num_parts && j<MAX_MODEL_PARTS ; j++)
+	{
+		const model_part_t	*part = &s1->model_parts[j];
+
+		if ((drawn & (1u << j)) || part->modelindex <= 0 || part->modelindex == 255 || part->modelindex >= MAX_MODELS)
+			continue;
+		CL_SetEntityModel (&ent, part->modelindex);
+		memcpy (ent.skinnum_parts, part->skinnum, sizeof(ent.skinnum_parts));
+		ent.has_parts = 1;
+		ent.invisible_objects = cl_parental_lock->value ? 0 : part->invisible_objects;
+		CL_ADD_ANIM_ENT (j);
+	}
+}
+
+/*
+===============
 CL_AddPacketEntities
 
 Kingpin: custom player models are lists of MDX model parts, the weapon is a model part, flamethrowers add chains of
@@ -2428,6 +2459,8 @@ void CL_AddPacketEntities (frame_t *frame)
 			// set skin
 			if (s1->modelindex == 255)
 			{	// use custom player skin
+				unsigned	drawn = 0;		// the parts drawn below, a bit each
+
 				ci = &cl.clientinfo[s1->skinnum & 0xff];
 				j = 0;
 				while (ci->model[j])
@@ -2447,6 +2480,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					else
 						ent.invisible_objects = 0;
 					CL_ADD_ANIM_ENT (j);
+					drawn |= 1u << j;
 					j++;
 					if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
 						break;
@@ -2504,6 +2538,8 @@ void CL_AddPacketEntities (frame_t *frame)
 					ent.anim = keep_anim;
 					ent.oldframe = keep_oldframe;
 				}
+
+				CL_AddPlayerServerParts (&ent, s1, drawn, anim_handle);
 			}
 			else
 			{
