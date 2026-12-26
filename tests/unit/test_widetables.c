@@ -398,6 +398,7 @@ static void test_trailer_refused (void)
 	TEST_CHECK (!SV_WideTablesRead (f));
 	fclose (f);
 	f = Trailer ("KPWT\x2c\x01");								// short sizes
+	fseek (f, 0, SEEK_SET);
 	TEST_CHECK (!SV_WideTablesRead (f));
 	fclose (f);
 
