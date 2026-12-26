@@ -1233,6 +1233,7 @@ void SV_RunGameFrame (void)
 	// compression can get confused when a client
 	// has the "current" frame
 	sv.framenum++;
+	perf_sv_frame = sv.framenum;
 	sv.time = sv.framenum*SV_DemoFrameMsec ();
 
 	// don't run if paused

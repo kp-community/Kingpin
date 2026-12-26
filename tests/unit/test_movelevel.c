@@ -1163,6 +1163,109 @@ static void test_watch_rate (void)
 	Reset ();
 }
 
+// ---- the level and the failures' events ----
+
+// move.level: the engine's movement without a module; with one, its SHA-256, its records and the modes it declares
+static void test_server_level (void)
+{
+	testmodule_t	m = Module_Copy ();
+	mllevel_t		level = { 4, "track", 20, 2 + 200 };
+	char			hex[SHA256_HEX], want[256];
+
+	Reset ();
+	Movelevel_ServerLevel (&level);
+	TEST_CHECK (strstr (fake_log, "move.level lev=4 map=\"track\" fps=20 game_frame_offset=202 movement=kp.pmove "
+		"sha256=none modes=- values=0 words=0") != NULL);
+	TEST_MSG ("%s", fake_log);
+
+	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	fake_log[0] = 0;
+	Movelevel_ServerLevel (&level);
+	SHA256_DigestHex (m.hash, hex);
+	snprintf (want, sizeof(want), "movement=kp.movecode sha256=%s modes=- values=%d words=0", hex, PM_NUM_VALUES);
+	TEST_CHECK (strstr (fake_log, want) != NULL);
+	TEST_MSG ("%s", fake_log);
+
+	Decl_Start (MOVEDECL_COUNTER);
+	fake_log[0] = 0;
+	Movelevel_ServerLevel (&level);
+	TEST_CHECK (strstr (fake_log, " modes=16,17 values=2 words=2") != NULL);
+	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
+// move.fail with the line, at the first failure and each time the count doubles: the server's with its player's keys
+// (none for a step of no player), the client's with the server frame of its last snapshot
+static void test_failed_events (void)
+{
+	testmodule_t	trap = Module_Trap ();
+	movewatch_t		record;
+	movewho_t		who = Who (&record);
+	pmove_t			pm;
+	pmstep_t		step;
+	const char		*p;
+	int				i, lines = 0;
+
+	Reset ();
+	memset (&record, 0, sizeof(record));
+	FakeFS_Add ("move/t.wasm", trap.data, trap.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/t.wasm") == Movelevel_Server);
+	Movelevel_ClientLocal (true);
+	perf_srv_frame = 42;
+	pm = Player ();
+	memset (&step, 0, sizeof(step));
+	Movelevel_Client (true) (&pm, &step, NULL);
+	TEST_CHECK (strstr (fake_log, "move.fail side=client srv_frame=42 failures=1 why=\"") != NULL);
+	TEST_CHECK (strstr (fake_log, "\" type=0 mode=-") != NULL);
+
+	pm = Player ();
+	Movelevel_Server (&pm);
+	TEST_CHECK (strstr (fake_log, "move.fail side=server failures=2 why=\"") != NULL);
+	TEST_CHECK (strstr (fake_log, " type=0 mode=- pos=10,0,25") != NULL);
+
+	Movelevel_ServerPlayer (&who, false, NULL, NULL);
+	for (i = 0; i < 6; i++)
+	{
+		pm = Player ();
+		Movelevel_Server (&pm);
+	}
+	TEST_CHECK (strstr (fake_log, "move.fail side=server slot=2 client=\"racer\" conn=00c0ffee lev=3 sv_frame=7 "
+		"failures=4 why=\"") != NULL);
+	TEST_CHECK (strstr (fake_log, " failures=8 why=\"") != NULL);
+	for (p = fake_log; (p = strstr (p, "move.fail ")) != NULL; p++)
+		lines++;
+	TEST_CHECK (lines == 4);
+	TEST_MSG ("%s", fake_log);
+	perf_srv_frame = 0;
+	Reset ();
+}
+
+// the client runs a module: the local server's on a local connection while it has one, or the level's, selected
+static void test_client_runs_module (void)
+{
+	testmodule_t	m = Module_Copy ();
+	char			path[MAX_QPATH], why[128];
+
+	Reset ();
+	TEST_CHECK (!Movelevel_ClientRunsModule ());
+	Movelevel_ClientLocal (true);
+	TEST_CHECK (!Movelevel_ClientRunsModule ());
+	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	TEST_CHECK (Movelevel_ClientRunsModule ());
+	Movelevel_ClientLocal (false);
+	TEST_CHECK (!Movelevel_ClientRunsModule ());
+
+	Movecode_StorePath (m.hash, path, sizeof(path));
+	FakeFS_Add (path, m.data, m.length, true);
+	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true, why, sizeof(why)));
+	TEST_CHECK (Movelevel_ClientRunsModule ());
+	Movelevel_ClientClear ();
+	TEST_CHECK (!Movelevel_ClientRunsModule ());
+	Reset ();
+}
+
 TEST_LIST = {
 	{ "server_no_module", test_server_no_module },
 	{ "server_refused", test_server_refused },
@@ -1188,5 +1291,8 @@ TEST_LIST = {
 	{ "watch_blocked", test_watch_blocked },
 	{ "watch_new_record", test_watch_new_record },
 	{ "watch_rate", test_watch_rate },
+	{ "server_level", test_server_level },
+	{ "failed_events", test_failed_events },
+	{ "client_runs_module", test_client_runs_module },
 	{ NULL, NULL }
 };
