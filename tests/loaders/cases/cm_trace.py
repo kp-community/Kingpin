@@ -654,16 +654,19 @@ def short_cases() -> Iterator[Case]:
         "cm.trace.very_short",
         "CM-TR-A6",
         "sweeps shorter than the 1/32 the engine stops short by, from 1/64 outside s's -x face: one that would enter "
-        "at a fraction between -1 and 0 (here -2/3: the hit is at fraction 0) and one that enters at exactly -1 "
-        "(no hit)",
+        "at a fraction between -1 and 0 (here -2/3) and one that enters at exactly -1: both hit at fraction 0 (the "
+        "second ends on the face, which is inside s, where nothing stops it)",
         [
             # d1 = 1/64, d2 = -1/128: f = (1/64 - 1/32) / (3/128) = -2/3
             Query(
                 trace((255.984375, 0, 0), (256.0078125, 0, 0)),
                 hit(q.bits(0.0), (255.984375, 0, 0), ("nx", -256), S["nx"], 1),
             ),
-            # d1 = 1/64, d2 = 0: f = (1/64 - 1/32) / (1/64) = -1
-            Query(trace((255.984375, 0, 0), (256, 0, 0)), q.nohit((256, 0, 0))),
+            # d1 = 1/64, d2 = 0: f = (1/64 - 1/32) / (1/64) = -1, clamped to 0
+            Query(
+                trace((255.984375, 0, 0), (256, 0, 0)),
+                hit(q.bits(0.0), (255.984375, 0, 0), ("nx", -256), S["nx"], 1),
+            ),
         ],
     )
     yield room_case(
@@ -781,6 +784,30 @@ def graze_cases() -> Iterator[Case]:
                 trace((32, 320.015625, 0), (32, 256.015625, 0)),
                 hit(q.bits(0.0), (32, 320.015625, 0), ("py", 320), ("t2/q1_py", 0, 0), 1),
             ),
+        ],
+    )
+    yield room_case(
+        "cm.trace.shallow_entry",
+        "CM-TR-C13",
+        "sweeps along s's -x face that start within 1/32 of it and go less than about 1/32 closer: the face's "
+        "fraction is below -1. One that ends inside s hits the face at fraction 0 (a box sliding along a wall does not "
+        "end inside it), the same with the standing box; one that ends still in front of the face does not reach s's "
+        "leaf and hits nothing",
+        [
+            # d1 = 1/128, d2 = -1/128: f = (1/128 - 1/32) / (1/64) = -3/2, clamped to 0
+            Query(
+                trace((255.9921875, -32, 0), (256.0078125, 32, 0)),
+                hit(q.bits(0.0), (255.9921875, -32, 0), ("nx", -256), S["nx"], 1),
+            ),
+            # d1 = 1/64, d2 = 1/128: in front of the node plane x = 256 all the way
+            Query(trace((255.984375, -32, 0), (255.9921875, 32, 0)), q.nohit((255.9921875, 32, 0))),
+            # the standing box, its +x side 1/128 from the face: d1 = 1/128, d2 = -1/128, f = -3/2
+            Query(
+                trace((239.9921875, -32, 0), (240.0078125, 32, 0), PLAYER_BOX),
+                hit(q.bits(0.0), (239.9921875, -32, 0), ("nx", -256), S["nx"], 1),
+            ),
+            # where it ended before: inside s
+            Query(trace((256.0078125, 32, 0), (256.0078125, 32, 0)), inside((256.0078125, 32, 0), 1)),
         ],
     )
 
