@@ -355,10 +355,13 @@ static void Watch_Trail (const movewho_t *who, const char *why)
 		if (t)
 			prev = t;
 	}
-	for (i = 0; Watch_Entry (Watch_Trailed (w, first + i), NULL, entry, sizeof(entry)) + rest - lens[i] >= sizeof(trail); )
-		do
+	i = 0;
+	while (Watch_Entry (Watch_Trailed (w, first + i), NULL, entry, sizeof(entry)) + rest - lens[i] >= sizeof(trail))
+	{
+		do		// the oldest entry, and the empty ones after it, left out
 			rest -= lens[i++];
 		while (!Watch_Trailed (w, first + i));
+	}
 	cut = i > 0;
 	first += i;
 	count -= i;

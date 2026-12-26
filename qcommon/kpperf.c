@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
  * kpperf.c: the perf area's window events (new in this engine, not in the original game).
  *
  * Every perf_window seconds (default 10) one wide event, perf.window, says how the frames of that window went: their count
- * and rate, the average and the 50th/95th/99th percentile and worst frame time, the frames over perf_hitch_ms, and where
+ * and rate, the average and the 50th/95th/99th percentile and worst frame time (a dedicated server's wait for its next
+ * frame included), the frames over perf_hitch_ms (that wait left out), and where
  * the time of an average frame went (server, game, client, renderer), and the 50th/95th/99th percentile of the time from
  * one buffer swap to the next (with vsync the swap waits for the display, so that is close to the display's cadence;
  * without it, it is when the frames were handed over), the window message pumps: the most time one frame spent in
@@ -161,7 +162,7 @@ static void Perf_Hitch (double now, double dt, float hitch_ms, const char *map)
 				KPLog_Q (map[0] ? map : "-"), skipped);
 	}
 	memset (&kept, 0, sizeof(kept));
-	hitch_pump_us += pump_us;
+	hitch_pump_us = perf_pump_us + perf_pump2_us;
 }
 
 // the parts of this frame, for its frame.hitch

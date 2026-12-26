@@ -1236,14 +1236,12 @@ static int SV_WatchEntity (struct edict_s *ent)
 	return (int)((at - base) / size);
 }
 
-// an entity's model for the movement watch: the world's, "-" none, the model table's name, or "#N" for an index past it
-static void SV_WatchModel (int number, int model, char *out, int size)
+// an entity's model for the movement watch: "-" none, the model table's name, or "#N" for an index past it
+static void SV_WatchModel (int model, char *out, int size)
 {
 	const char	*name = model > 0 && model < SV_TableSize (RT_MODELS) ? SV_TableName (RT_MODELS, model) : "";
 
-	if (!number)
-		name = "world";
-	else if (!model)
+	if (!model)
 		name = "-";
 	if (name[0])
 		snprintf (out, (size_t)size, "%s", name);
@@ -1263,7 +1261,7 @@ static void SV_WatchDescribe (struct edict_s *ent, movewatch_ent_t *out)
 		out->model[0] = '-';
 		return;
 	}
-	SV_WatchModel (out->number, ent->s.modelindex, out->model, sizeof(out->model));
+	SV_WatchModel (ent->s.modelindex, out->model, sizeof(out->model));
 	out->inuse = ent->inuse;
 	out->solid = (int)ent->solid;
 	VectorCopy (ent->s.origin, out->origin);

@@ -305,7 +305,7 @@ static void test_stuck_solid (void)
 
 	s = step_at (1060, 99.5f, true);
 	CL_PredWatchStep (&w, &s);
-	TEST_CHECK (strstr (fake_log, "move.free side=client srv_frame=42 episode=1 steps=3 msec=50 stuck_at=100,0,24 "
+	TEST_CHECK (strstr (fake_log, "move.free side=client srv_frame=42 episode=1 steps=3 span_ms=50 stuck_at=100,0,24 "
 		"free_at=99.5,0,24\n") != NULL);
 	TEST_MSG ("%s", fake_log);
 	TEST_CHECK (w.stuck == NULL);
@@ -335,7 +335,7 @@ static void test_stuck_blocked (void)
 	TEST_CHECK (count_of ("move.free") == 0 && w.stuck != NULL);
 	s = step_at (1625, 51, true);			// it moves
 	CL_PredWatchStep (&w, &s);
-	TEST_CHECK (strstr (fake_log, "move.free side=client srv_frame=65 episode=1 steps=2 msec=125 stuck_at=50,0,24 "
+	TEST_CHECK (strstr (fake_log, "move.free side=client srv_frame=65 episode=1 steps=2 span_ms=125 stuck_at=50,0,24 "
 		"free_at=51,0,24\n") != NULL);
 	TEST_MSG ("%s", fake_log);
 }

@@ -68,7 +68,7 @@ typedef struct
 	int			framenum;
 
 	char		name[MAX_QPATH];			// map name, or cinematic name
-	int			lev;						// the level's serial: one more at every SV_SpawnServer of this process (sv_lev)
+	int			lev;						// the level's serial: one more at every level this process spawns (SV_SpawnEntities; sv_lev)
 	struct cmodel_s		**models;		// the collision model of each model index with one (the map's and the brush models'); num_models
 											// entries, allocated by SV_SpawnServer and freed by SV_LevelFree
 	int			num_models;

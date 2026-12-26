@@ -131,8 +131,9 @@ static void PredWatch_Stuck (predwatch_t *w, const predstep_t *s, const char *wh
 static void PredWatch_Free (predwatch_t *w, const predstep_t *s)
 {
 	if (!w->stuck_quiet)
-		KPLOG (LA_MOVE, LL_INFO, "move.free", "side=client srv_frame=%d episode=%d steps=%d msec=%d "
-			"stuck_at=%.12g,%.12g,%.12g free_at=%.12g,%.12g,%.12g", s->srv_frame, w->stuck_episode, w->stuck_steps, s->realtime - w->stuck_time,
+		KPLOG (LA_MOVE, LL_INFO, "move.free", "side=client srv_frame=%d episode=%d steps=%d span_ms=%d "
+			"stuck_at=%.12g,%.12g,%.12g free_at=%.12g,%.12g,%.12g", s->srv_frame, w->stuck_episode, w->stuck_steps,
+			s->realtime - w->stuck_time,
 			w->stuck_at[0], w->stuck_at[1], w->stuck_at[2], s->at[0], s->at[1], s->at[2]);
 	w->stuck = NULL;
 }
