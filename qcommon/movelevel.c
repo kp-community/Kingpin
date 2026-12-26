@@ -117,10 +117,12 @@ void Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words)
 }
 
 // one step in m of the player whose record is state (NULL: none): a movement type the module does not run is PM_Step's;
-// a failed step holds the player in place, and a line says so at the first failure and then each time the count doubles
+// the module steps a copy of the record, which becomes the record only when the step succeeds; a failed step holds the
+// player in place, and a line says so at the first failure and then each time the count doubles
 static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
-	char	why[MOVELEVEL_WHY];
+	char		why[MOVELEVEL_WHY];
+	pmstate_t	stepped;
 
 	Movelevel_StateFor (state, pm->s.pm_type);
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
@@ -128,8 +130,14 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 		PM_Step (pm, step);
 		return;
 	}
-	if (Movecode_Run (m->code, pm, step, state, why, sizeof(why)))
+	if (state)
+		stepped = *state;
+	if (Movecode_Run (m->code, pm, step, state ? &stepped : NULL, why, sizeof(why)))
+	{
+		if (state)
+			*state = stepped;
 		return;
+	}
 	Movelevel_Held (pm, step);
 	m->failures++;
 	if (!(m->failures & (m->failures - 1)))

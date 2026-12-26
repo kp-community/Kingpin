@@ -43,7 +43,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // belongs to its mode: a step of any other movement type starts from zeros and makes the record that type's, so a
 // module reads an all-zero record as a fresh start. It is zeros (mode 0) when the slot is given to a connection and at
 // each level's start; the server does not save it: a saved game's players start their modes afresh. The module reads
-// and writes only the words it declares; the others stay as the last Set left them and are neither read nor sent.
+// and writes only the words it declares; the others stay as the last Set left them (until a step of another movement
+// type makes the record its own) and are neither read nor sent.
 //
 // Get (client, mode, words, count): *mode becomes the record's mode and words[0] to words[count - 1] its first count
 //     words.
@@ -84,6 +85,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Trust. On a client, the record comes from the server and is given only to the module, which runs in the engine's
 // sandbox; a word that breaks the module's rules there only makes the step fail. On the server, Set refuses a float
 // word that is not finite, so the module's record holds the same kinds of value after a Set as after a step.
+//
+// KPNP. This name is not listed in a KPNP HELLO (KP-RFC 0003, Section 4.7). The client's side is the extension
+// KP_DRAFT_MOVE_MODES_1, with a base of zero and no block: a client that runs movement modules which declare their
+// movement types and a state record lists it, and it is active on a connection when both sides list it. A server whose
+// module declares them closes, at its HELLO and with reason 3, a remote connection on which it is not active, before
+// any LEVEL is sent to it; a module's own movement types and the fields pm.state.N reach only connections on which it
+// is active. The library registers no callback: the engine needs nothing from it beyond the calls above.
 //
 // The game host (2.0) does not carry this extension: a hosted module gets NULL.
 //

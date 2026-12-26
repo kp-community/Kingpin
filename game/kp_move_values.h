@@ -82,6 +82,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Trust. On a client, the values come from the server and are given only to the module, which runs in the engine's
 // sandbox.
 //
+// KPNP. This name is not listed in a KPNP HELLO (KP-RFC 0003, Section 4.7). A level of a movement module is played by
+// the clients on whose connection the extension KP_DRAFT_MOVECODE_1 is active: the server closes, at its HELLO and with
+// reason 3, a remote connection on which it is not.
+//
 // The game host (2.0) does not carry this extension: a hosted module gets NULL.
 //
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); the movement module interface (qcommon/kpmovecode.h), whose step

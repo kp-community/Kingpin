@@ -271,8 +271,8 @@ static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
 	return true;
 }
 
-// the module's declaration (KPM_EXPORT_DECL_OFFSET), read from the first image and checked whole in kpmovecode.h's order;
-// a module without the export declares none
+// the module's declaration (KPM_EXPORT_DECL_OFFSET), read from the first image where it lies inside the memory, then
+// checked whole in kpmovecode.h's order; a module without the export declares none
 static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 {
 	int			function = Mcrt_Function (m->rt, KPM_EXPORT_DECL_OFFSET, 1);
