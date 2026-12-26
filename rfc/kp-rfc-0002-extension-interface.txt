@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0002
-Category: Standards Track                                      Draft -07
+Category: Standards Track                                      Draft -08
 Updates: none                                              December 2026
 
 
@@ -805,26 +805,37 @@ Appendix B.  Open Issues
          look at it again when the extension becomes final.
 
    B.10. Registering a draft extension.  The registry of Section 10
-         is created empty, and its first entry would be
-         "KP_DRAFT_MOVE_WIDE_1", a draft.  The policy for names with
-         the prefix "KP" asks for the defining document and its
-         conformance test in the same change, while Section 4.3 asks
-         for a probe that passes on both the Community Kingpin server
-         and kpded2 only before a name becomes final.  The proposed
-         entry: defining party Community Kingpin; maturity draft;
-         defined by the project's write-up of the extension and its
-         header "game/kp_move_wide.h"; the date of the merge; no
-         successor; carried in KPNP HELLO with no block and no bytes
+         is created empty, and its first entries would be
+         "KP_DRAFT_MOVE_WIDE_1" and "KP_DRAFT_WIDE_TABLES_1", both
+         drafts.  The policy for names with the prefix "KP" asks for
+         the defining document and its conformance test in the same
+         change, while Section 4.3 asks for a probe that passes on
+         both the Community Kingpin server and kpded2 only before a
+         name becomes final.  The proposed entry for
+         "KP_DRAFT_MOVE_WIDE_1": defining party Community
+         Kingpin; maturity draft; defined by the project's
+         write-up of the extension and its header
+         "game/kp_move_wide.h"; the date of the merge; no successor;
+         carried in KPNP HELLO with no block and no bytes
          (KP-RFC 0003, Section 4.7); conformance test, the test
          game's probe command, which runs every check of the
          write-up's probe list on the Community Kingpin server.
-         Should a draft name be registered, and is a probe on one
-         server its conformance test?  The options: register the
+         The proposed entry for "KP_DRAFT_WIDE_TABLES_1": defining
+         party Community Kingpin; maturity draft; provided by the
+         server; defined by the project's write-up of the extension
+         and its header "game/kp_wide_tables.h"; the date of the
+         merge; no successor; not carried in KPNP HELLO, because a
+         table's size is declared per level within the client's
+         stated limits and a part's wider model index has a field
+         name of its own (KP-RFC 0003, Sections 7.5 and 16);
+         conformance test, the test game's "tablesprobe" command.
+         Should the draft names be registered, and is a probe on one
+         server their conformance test?  The options: register the
          draft when the code that offers it merges, as proposed; or
          register only final names, and leave drafts unregistered
          until then.  The layout of the registry file is also still
          to be chosen.  Affects Sections 4.3 and 10.
-         Recommendation: register the draft when its code merges,
+         Recommendation: register each draft when its code merges,
          with the one-server probe as its test, because a module
          author and a maintainer of KPNP can then find what the name
          means and where it is used while it is a draft, and the
@@ -918,3 +929,10 @@ Appendix C.  Change Log
    the Informative References.  B.9 (one name as an extension of the
    game interface and of KPNP) and B.10 (registering a draft
    extension) are opened.
+
+   Draft -08 (2026-12-26): B.10 proposes a second draft name for the
+   registry of Section 10, "KP_DRAFT_WIDE_TABLES_1" (the extension
+   that gives a module resource tables larger than protocol 32's),
+   with its entry: provided by the server, not carried in KPNP HELLO,
+   conformance test "tablesprobe".  No other section changes.  The
+   text is a draft for the owner to approve.
