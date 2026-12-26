@@ -4156,12 +4156,13 @@ TABLES_FIRST = KPNP_FIRST + 1  # the first entity number past the door and the s
 def tables_level(s: Scene) -> None:
     """the level the scene is on (the map index so far) declares wide tables as it spawns, and names 300 models, 500
     sounds and 300 pictures past their classic sizes (with the game's own icon first, the pictures take 2 to 301); the
-    game's console shows its declaration"""
+    server's console says the level uses wide tables (the game's own lines are developer prints, not in the scene's
+    console)"""
     s.sv(0, "tables", *TABLES)
     s.sv(0, "register", "models", 300)
     s.sv(0, "register", "sounds", 500)
     s.sv(0, "register", "images", 300)
-    s.prints.append("tables declare 0 " + " ".join(str(n) for n in TABLES))
+    s.prints.append("uses wide tables: the local client plays it over KPNP")
 
 
 def new_tables(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
@@ -4258,7 +4259,7 @@ def part_past_table(s: Scene, index: int) -> Scene:
     s.kpnp, s.twin = True, False
     s.cl(5, f'set host_kpnp_part "{index}"')
     s.sv(ENTER + 10, "changemap", MAP)
-    s.prints.append("or a part's model is past the level's tables")
+    s.prints.append("sound 0 or a part")  # the client's line: ... or a part's model is past the level's tables
     s.log += [CLIENT_CLOSED + r".* reason=protocol "]
     return s
 
