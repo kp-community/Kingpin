@@ -174,9 +174,10 @@ void	MSG_ReadDir (sizebuf_t *sb, vec3_t vector);
 void	MSG_ReadData (sizebuf_t *sb, void *buffer, int size);
 
 // an entity's model parts and lights as protocol 32 sends them: the parts that differ from the base's, each part's
-// changes, and the light bits (three light numbers + 1 in 10-bit fields)
-void	MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to);
-void	MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to);	// into the base the parts were written against
+// changes, and the light bits (three light numbers + 1 in 10-bit fields). wide: a part's model index is a varint, not a
+// byte (KPNP's parts.wide, for a level whose model table has more than 256 entries)
+void	MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to, qboolean wide);
+void	MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to, qboolean wide);	// into the base the parts were written against
 int		MSG_ModelLightingBits (const model_lighting_t *lighting);
 
 //============================================================================
@@ -1070,6 +1071,39 @@ int			Com_VersionNumber (void);	// major * 100 + minor of KP_RELEASE: 122 for "1
 const char	*Com_VersionString (void);	// the same as text: "1.22"
 const char	*Com_ReleaseText (void);		// KP_RELEASE, with a downstream build's version suffix (kpidentity.h)
 void		Com_SetServerState (int state);
+
+// the resource tables a level may hold past protocol 32's configuration strings (KP_DRAFT_WIDE_TABLES_1): the game
+// extension's table numbers (game/kp_wide_tables.h) and the numbers the KPNP tables have (qcommon/msg_kpnp.c)
+typedef enum
+{
+	RT_MODELS = 1,
+	RT_SOUNDS,
+	RT_IMAGES,
+	RT_MODELSKINS,
+	RT_NUM			// one more than the last
+} restable_t;
+
+// protocol 32's model index for a player drawn with the player's own model, which clients read before any table: never
+// an entry of a model table past protocol 32's (game/kp_wide_tables.h)
+#define	RT_PLAYER_MODEL		255
+// the last brush model a classic model table holds: "*254", at index 255 (index 1 is the map)
+#define	RT_LAST_CLASSIC_BRUSH	(MAX_MODELS - 2)
+
+// a level's table entries in all: KP-RFC 0003 4.5's default max_table_entries, which libkpnp's default level budget
+// holds and a client states when it leaves the parameter out
+#define	KPNP_TABLE_ENTRIES	65536
+
+int			RT_ClassicFirst (restable_t t);		// CS_MODELS, CS_SOUNDS, CS_IMAGES, CS_MODELSKINS
+int			RT_ClassicSize (restable_t t);		// MAX_MODELS, MAX_SOUNDS, MAX_IMAGES, MAX_MODELS
+// the level's KPNP table entries in all at these sizes of the four tables (sizes[RT_MODELS] .. sizes[RT_IMAGES]; the
+// model skins have the models'): MAX_CONFIGSTRINGS plus each table's entries past its classic size
+int64_t		RT_LevelEntries (const int sizes[RT_NUM]);
+// the model index of brush model "*i" on a map of brush_models: i + 1, and one more from "*254" on when they do not fit a
+// classic model table (index 255 is the reserved one)
+int			RT_BrushIndex (int brush_models, int i);
+// whether a walk of table t that stops at its first empty entry goes on at index: the entry has a name, or it is the
+// reserved model index (empty on a level with wide tables, which go on past it)
+qboolean	RT_WalkOn (restable_t t, int index, const char *name);
 
 unsigned	Com_BlockChecksum (void *buffer, int length);
 byte		COM_BlockSequenceCRCByte (byte *base, int length, int sequence, int challenge);

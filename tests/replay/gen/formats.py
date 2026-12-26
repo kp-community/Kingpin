@@ -714,6 +714,14 @@ def glb_box(mn: Vec, mx: Vec, png_bytes: bytes, factor: Sequence[float] | None =
 # ---- sprite ----
 
 
+def wav(samples: int = 64, rate: int = 11025) -> bytes:
+    """a silent 8-bit mono WAV of that many samples"""
+    data = bytes([128]) * samples
+    fmt = struct.pack("<HHIIHH", 1, 1, rate, rate, 1, 8)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(data)) + data
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
 def sp2(frames: Sequence[tuple[int, int, int, int, str]]) -> bytes:
     """frames: [(width, height, origin_x, origin_y, image name)]"""
     out = struct.pack("<3i", 0x32534449, 2, len(frames))

@@ -1616,27 +1616,28 @@ def sound_loop_empty() -> Scene:
 
 
 @scene
-def sound_table_full() -> Scene:
-    """The server sends `play` lines with 1600 new sound names, more than the client's sound table holds (1536 with
-    the map's own), then changes ten sound configstrings to new names: each name the table has no room for is not
-    loaded, with a line saying so, and the game goes on. The map then changes to one with a sound of its own (an
-    entity's sound as the map spawns), which the client registers in place of the sounds of the map before."""
-    s = new(sound_table_full, frames=700)
+def sound_table_grows() -> Scene:
+    """The server sends `play` lines with 1600 new sound names, which take four of the sound table's blocks of 512, then
+    changes ten sound configstrings to new names: every name is registered, and the game goes on. The map then changes
+    to one with a sound of its own (an entity's sound as the map spawns), which the client registers in place of the
+    sounds of the map before."""
+    s = new(sound_table_grows, frames=700)
     names = [f"z{k:04d}" for k in range(1600)]
     for k in range(0, len(names), 35):  # 35 names to a line
         s.sv(ENTER + k // 70, "stuff", "play " + " ".join(names[k : k + 35]) + "\n")
     for k in range(10):
         s.sv(ENTER + 25, "cs", "sound", 300 + k, f"gen/cs{k}.wav")
+    s.cl(355, "soundlist")  # after the configstrings of server frame ENTER + 25, before the map change
     s.sv(ENTER + 30, "changemap", MAP)
     s.sv(0, "spawn", 3, BOX, 128, 128, 24)
     s.sv(0, "sound", 3, 0, "gen/fresh.wav", 1, 0, 0)
     s.cl(640, "soundlist")
     s.prints += [
-        "WARNING: the sound table is full (1536 sounds), z1599.wav is not loaded",
-        "WARNING: the sound table is full (1536 sounds), gen/cs9.wav is not loaded",
-        "  not loaded  : gen/fresh.wav",  # (the file does not exist: the name is registered)
+        "  not loaded  : z1599.wav",  # (none of the files exists: each name is registered)
+        "  not loaded  : gen/cs9.wav",
+        "  not loaded  : gen/fresh.wav",
     ]
-    s.never += ["out of sfx_t", "gen/fresh.wav is not loaded"]
+    s.never += ["sound table", "out of sfx_t", "is not loaded"]
     return s
 
 
@@ -3791,16 +3792,16 @@ def kpnp_print_spoof() -> Scene:
 
 @scene
 def kpnp_table_bound() -> Scene:
-    """The client's bound on a server's table: from the second level on the server declares kp.models with more
-    entries than the client holds (host_kpnp_widen, a setting of the host that widens one table the server declares).
-    The client refuses that level with a line naming the table and leaves; the first level is played as usual. (The
-    server runs in the client's process, and a client with no connection joins its own server again, so it is refused
-    again each time.)"""
+    """The client's bound on a server's table: from the second level on the server declares kp.lightstyles, a table
+    that cannot pass protocol 32's size, with more entries than the client holds (host_kpnp_widen, a setting of the
+    host that widens one table the server declares). The client refuses that level with a line naming the table and
+    leaves; the first level is played as usual. (The server runs in the client's process, and a client with no
+    connection joins its own server again, so it is refused again each time.)"""
     s = new(kpnp_table_bound)
     s.kpnp, s.twin = True, False
-    s.cl(5, 'set host_kpnp_widen "kp.models 1024"')
+    s.cl(5, 'set host_kpnp_widen "kp.lightstyles 1024"')
     s.sv(ENTER + 10, "changemap", MAP)
-    s.prints.append("kp.models has 1024 entries, the most held is 256")
+    s.prints.append("kp.lightstyles has 1024 entries, the most held is 256")
     return s
 
 
@@ -4136,6 +4137,144 @@ def kpnp_wide_single() -> Scene:
     s.log += [CLIENT_CLOSED]
     s.log_never += CLOSED_NORMAL
     return s
+
+
+# ---- the client over KPNP: wide resource tables (KP_DRAFT_WIDE_TABLES_1), on gen_models300 ----
+# gen_models300 has 300 brush models: the stub game declares its tables from the scene's `tables` line (frame 0 of the
+# map it belongs to) and `register` names generated models, sounds and pictures, so that every table passes its classic
+# size. The first model past the map's own is 303 (brush models + 3), so models/gen/many/c097.md2 is model 400 and
+# c197.md2 model 500; the sounds start at 1, so gen/many/w449.wav is sound 450. The map's door is the first of the
+# entities after the client slots, and a second brush entity (gen_brush, on *254) follows it.
+
+MAP_MODELS300 = "gen_models300"
+TABLES = (1000, 600, 400)  # the models, sounds and pictures a wide level declares
+MODEL_400, MODEL_500 = "models/gen/many/c097.md2", "models/gen/many/c197.md2"
+SOUND_450 = "gen/many/w449.wav"
+TABLES_FIRST = KPNP_FIRST + 1  # the first entity number past the door and the second brush entity (two client slots)
+
+
+def tables_level(s: Scene) -> None:
+    """the level the scene is on (the map index so far) declares wide tables as it spawns, and names 300 models, 500
+    sounds and 300 pictures past their classic sizes (with the game's own icon first, the pictures take 2 to 301); the
+    game's console shows its declaration"""
+    s.sv(0, "tables", *TABLES)
+    s.sv(0, "register", "models", 300)
+    s.sv(0, "register", "sounds", 500)
+    s.sv(0, "register", "images", 300)
+    s.prints.append("tables declare 0 " + " ".join(str(n) for n in TABLES))
+
+
+def new_tables(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
+    """a KPNP scene on gen_models300 with wide tables declared as it spawns, no protocol 32 twin (a level with wide
+    tables refuses protocol 32 clients); the connection ends normally"""
+    s = new_kpnp(f, frames, twin=False)
+    s.map = MAP_MODELS300
+    tables_level(s)
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+def tables_entities(s: Scene, k: int) -> None:
+    """what a wide level shows: an entity whose model is 400, one whose part is model 500, a sound of index 450, and an
+    ammo icon of index 300 on the status bar"""
+    s.sv(0, "spawn", k, MODEL_400, 160, 96, 0)
+    s.sv(0, "spawn", k + 1, BOX, 220, 96, 0)
+    s.sv(ENTER, "set", k + 1, "part", 0, MODEL_500, 0)
+    s.sv(ENTER, "ps", "stat", STAT_AMMO_ICON, 300)
+    s.sv(ENTER, "ps", "stat", STAT_AMMO, 12)
+    s.sv(ENTER + 5, "sound", k, 2, SOUND_450, 1, 1, 0)
+
+
+@scene
+def kpnp_tables_level() -> Scene:
+    """A level with wide tables over KPNP: gen_models300 declares 1,000 models, 600 sounds and 400 pictures, with 300
+    brush models (the door is *300, a second brush entity is on *254). The client holds the tables at the level's
+    sizes and sets their entries: the door and the second brush entity are drawn and solid as brush models (not as the
+    player's model, which is index 255), an entity whose model is 400 and a part whose model is 500 are drawn, a sound
+    of index 450 is played and an ammo icon of index 300 is on the status bar. A video restart (host_unprep) and a
+    sound restart in the middle of the level register every table entry again."""
+    s = new_tables(kpnp_tables_level, frames=400)
+    tables_entities(s, TABLES_FIRST)
+    s.cl(200, "host_unprep")
+    s.cl(230, "snd_restart")
+    s.sv(ENTER + 30, "sound", TABLES_FIRST, 2, SOUND_450, 1, 1, 0)  # after both restarts
+    s.never += ["is not held", "past the level's tables"]
+    return s
+
+
+@scene
+def kpnp_tables_demo() -> Scene:
+    """A level with wide tables, to be recorded and played as a KPNP demo (host/kpnpdemo.py): the demo records the
+    tables at their declared sizes, and its play allocates from them and shows what the live play showed, an entity
+    of model 400, a part of model 500, a sound of index 450 and an ammo icon of index 300."""
+    s = new_tables(kpnp_tables_demo, frames=300)
+    tables_entities(s, TABLES_FIRST)
+    return s
+
+
+@scene
+def kpnp_tables_single() -> Scene:
+    """A single player game (maxclients 1, sv_kpnp 0) through wide, classic and wide levels: from gen_rooms (protocol
+    32) to gen_models300 with wide tables (the client joins it over KPNP through the in-memory loopback), back to
+    gen_rooms, and to gen_models300 again. A model registered in play on the last level is set after the level
+    began (a table entry past the classic range, sent as TABLE_SET); then a save and a load give the level back with
+    that entry, and the client is in the game at the end. Every level starts from the classic table sizes."""
+    s = new_kpnp(kpnp_tables_single, frames=1700, twin=False)
+    s.settings = WIDE_SINGLE
+    s.p32_first = True
+    s.sv(ENTER + 5, "changemap", MAP_MODELS300)
+    tables_level(s)
+    s.sv(30, "changemap", MAP)  # the classic level between
+    s.sv(ENTER + 5, "changemap", MAP_MODELS300)
+    tables_level(s)
+    s.sv(30, "ps", "stat", 1, 100)  # STAT_HEALTH, once the player is in again: a player who is not dead can be saved
+    s.sv(40, "register", "models", 310)  # ten entries past the 300 of the level's start
+    s.sv(50, "tables", *TABLES)  # for the level the load spawns
+    s.cl(1100, "save tables1")
+    s.cl(1180, "load tables1")
+    s.prints.append(ENTERED)
+    s.log += [CLIENT_CLOSED]
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_tables_late() -> Scene:
+    """A server that declares kp.models again with more entries after the level is loaded (host_kpnp_late, a setting of
+    the host that makes the server declare a further table of the name once, with a number of its own, in the next
+    tick): the table would grow and move the client's model tables under the level, so the client closes the
+    connection with reason 2 and a line naming the table; it joins its own server again and plays the level on."""
+    s = new_kpnp(kpnp_tables_late, twin=False)
+    s.cl(40, 'set host_kpnp_late "kp.models 2048"')
+    s.prints.append("kp.models declared again with 2048 entries after the level loaded")
+    s.log += [CLIENT_CLOSED + r".* reason=cannot_hold "]
+    return s
+
+
+def part_past_table(s: Scene, index: int) -> Scene:
+    """from the second level on the server declares parts.wide and gives part 0 of every entity row the model index
+    index, past the client's model table (host_kpnp_part, a setting of the host): the client refuses the snapshot with
+    reason 1 and a line, and joins its own server again, which sends the same rows"""
+    s.kpnp, s.twin = True, False
+    s.cl(5, f'set host_kpnp_part "{index}"')
+    s.sv(ENTER + 10, "changemap", MAP)
+    s.prints.append("or a part's model is past the level's tables")
+    s.log += [CLIENT_CLOSED + r".* reason=protocol "]
+    return s
+
+
+@scene
+def kpnp_part_past_table() -> Scene:
+    """A part's model index one past the client's model table (256 on a classic level), through parts.wide: refused
+    with reason 1 before the row reaches the frame."""
+    return part_past_table(new(kpnp_part_past_table), 256)
+
+
+@scene
+def kpnp_part_int_max() -> Scene:
+    """A part's model index of 2,147,483,647, the largest parts.wide carries: refused with reason 1 before the row
+    reaches the frame."""
+    return part_past_table(new(kpnp_part_int_max), 2147483647)
 
 
 # ---- the client over KPNP with a movement module's modes (qcommon/kpmovecode.h): the example vehicle module ----

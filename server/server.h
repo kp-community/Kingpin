@@ -47,6 +47,14 @@ typedef enum {
 #define	SV_FAST_RATE	15000	// a client whose rate is below this is sent 10 frames a second (kpded2)
 #define	MAX_OBJECTBOUNDS	0x800	// the blocks PF_GetObjectBounds puts in the game's bounds array (Kingpin 1.21's limit)
 
+// one model file of PF_GetObjectBounds' cache: its name, the indexes it gave the game, and whether it was refused
+typedef struct
+{
+	char		name[MAX_QPATH];
+	int			index[8];
+	qboolean	refused;			// the file is missing or damaged; the part is left as it is
+} sv_objectbounds_t;
+
 /* Quake II 3.19's server_t, with Kingpin's object-bounds cache at the end */
 typedef struct
 {
@@ -59,7 +67,9 @@ typedef struct
 	int			framenum;
 
 	char		name[MAX_QPATH];			// map name, or cinematic name
-	struct cmodel_s		*models[MAX_MODELS];
+	struct cmodel_s		**models;		// the collision model of each model index with one (the map's and the brush models'); num_models
+											// entries, allocated by SV_SpawnServer and freed by SV_LevelFree
+	int			num_models;
 
 	char		configstrings[MAX_CONFIGSTRINGS][MAX_QPATH];
 	entity_state_t	baselines[MAX_EDICTS];
@@ -77,20 +87,18 @@ typedef struct
 	FILE		*demofile;
 	qboolean	timedemo;		// don't time sync
 
-	// Kingpin addition: PF_GetObjectBounds keeps its MDX object-bounds cache here (256 names, 256 x 8 indexes, a count)
-	// and the frame count of each block it gave the game; SV_SpawnServer clears them with the rest of sv.
-	char		objectbounds_names[256][MAX_QPATH];
-	int			objectbounds_index[256][8];
-	int			num_objectbounds_cached;			// PF_ClearObjectBoundsCached zeroes it
-	qboolean	objectbounds_refused[256];			// the file is missing or damaged; the part is left as it is
+	// Kingpin addition: PF_GetObjectBounds keeps its MDX object-bounds cache here (max_objectbounds files, allocated at
+	// its first use and freed by SV_LevelFree) and the frame count of each block it gave the game; SV_SpawnServer
+	// clears them with the rest of sv.
+	sv_objectbounds_t	*objectbounds;
+	int			num_objectbounds;					// PF_ClearObjectBoundsCached zeroes it
+	int			max_objectbounds;
 	int			objectbounds_frames[MAX_OBJECTBOUNDS];	// the boxes in the block at each index of the game's array (FrameCount)
 
 	// kpded2's download list (SV_ImageIndex, only for a game that set g_features): files the game named with imageindex, sent to a
 	// connecting client in place of the image names so that it downloads them; the image names follow at "begin" (SV_Begin_f)
 	char		dlnames[MAX_IMAGES][MAX_QPATH];
 	int			num_dlnames;
-
-	qboolean	skins_full[MAX_MODELS];			// SV_SkinIndex refused a skin of this model
 } server_t;
 
 #define EDICT_NUM(n) ((edict_t *)((byte *)ge->edicts + ge->edict_size*(n)))
@@ -359,10 +367,13 @@ void SV_ClosedLevelText (char *text, int size);	// why a level that is not open 
 qboolean SV_MovementModule (void);		// the game runs a movement module (sv_movement): its levels are not open to protocol 32 clients
 void SV_SetLevelOpen (qboolean open);	// whether the level that starts is open to protocol 32 clients (SV_SpawnServer)
 qboolean SV_LevelOpen (void);			// whether the level that runs is open to protocol 32 clients (SV_SetLevelOpen)
-// whether the level that starts uses wide movement (SV_SpawnServer, before SV_SetLevelOpen): a local protocol 32 player
-// in the game is reconnected, to come back over KPNP
-void SV_SetLevelWide (qboolean wide);
+// whether the level that starts uses wide movement and whether it has wide tables (SV_SpawnServer, before
+// SV_SetLevelOpen): a local protocol 32 player in the game is reconnected, to come back over KPNP
+void SV_SetLevelWide (qboolean movement, qboolean tables);
 qboolean SV_LevelWide (void);			// whether the level that runs uses wide movement (SV_SetLevelWide)
+const char *SV_BeyondWhy (void);		// "uses wide movement" or "uses wide tables": why a level beyond protocol 32 is one
+qboolean SV_LevelBeyondP32 (void);		// whether it uses wide movement or has wide tables: a level beyond protocol 32 (KP-RFC 0003)
+void SV_LevelFree (void);				// frees what the level that ran holds (sv.models, the object bounds cache); before sv is cleared
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)
 qboolean SV_GameSpyInit (int queryport, char *ip);
@@ -375,9 +386,11 @@ void SV_GameSpyPlayers (char *out);
 extern	cvar_t	*public_server;			// sv_main.c
 
 extern char	index_name[MAX_QPATH];	// scratch copy of the name SV_ModelIndex/SoundIndex/ImageIndex lower-case
-int SV_FindIndex (char *name, int start, int max, qboolean create);
+// the index of name in table t, from 1: the first entry with that name, else (create) the next free one, which it sets; 0 for
+// a name that is not there or none
+int SV_FindIndex (char *name, restable_t t, qboolean create);
 int SV_ModelIndex (char *name);
-int SV_SkinIndex (int modelindex, char *name);	// Kingpin addition: sv.configstrings[CS_MODELSKINS+modelindex] holds the model's skin names
+int SV_SkinIndex (int modelindex, char *name);	// Kingpin addition: the model's entry of the model skins holds its skin names
 void SV_CreateBaseline (void);
 int SV_SoundIndex (char *name);
 int SV_ImageIndex (char *name);
@@ -484,9 +497,17 @@ typedef struct
 qboolean SV_FileSendable (const char *name);	// a file the server sends when asked: a type the game downloads, the allow_download settings, not a map in a pak, not a module's asset
 qboolean SV_FileForVersion (const char *name, int version);	// a file a client of that version (userinfo ver, client_version) can use: a new model format or a file beside one (.glb, .md3, .frames, .eject) only for SV_VERSION_NEW_FORMATS or later; Kingpin 1.21 stores such a file and cannot load it
 qboolean SV_FileListed (const char *name);		// a sendable file the server lists: one of its own loose files
-// the level's file list from its configuration strings and the game's download list (dl, ndl names), at most max entries
+// a level's names for its file list: entry i of table t at names[t][i], i below size[t] ("" for none); the map is model 1
+typedef struct
+{
+	const char	*const *names[RT_NUM];
+	int			size[RT_NUM];
+	const char	*sky;
+} svf_level_t;
+
+// the level's file list from its names and the game's download list (dl, ndl names), at most max entries
 // whose bodies in the list take at most body_max bytes; *left_out counts the names left out. Returns the entries made.
-int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
+int SV_FilesBuild (const svf_level_t *level, const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
 	size_t body_max, int *left_out);
 const sv_file_t *SV_FileOf (unsigned entry);	// an entry of the list SV_FilesBuild made last, or NULL
 
@@ -523,6 +544,7 @@ void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote 
 // a unit for a KPNP client (SV_ClientUnit): never drops the client, which a game call may be sending to
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
 void SV_KpnpConfigstring (int index);			// configstring index changed during the game
+void SV_KpnpTableEntry (restable_t t, int index);	// an entry of table t set during the game, past the configuration strings
 // a wide level can be served now: a build with libkpnp, and not a dedicated server without KPNP for other machines
 // (sv_kpnp 0, or its object failed)
 qboolean SV_KpnpServesWide (void);
@@ -566,6 +588,8 @@ void SV_ShutdownGameProgs (void);
 // offers an extension to the modules loaded after this; at start-up
 void SV_RegisterExtension (const char *name, const void *table);
 void SV_GameExtensionsInit (void);		// SetGameExtensions, after GetGameAPI and before Init
+// whether the loaded module has looked the extension up: until it has, the extension changes nothing it sees
+qboolean SV_ExtensionRequested (const char *name);
 void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NULL and extensions can register
 
 //
@@ -584,6 +608,46 @@ qboolean SV_MoveWideLevel (void);			// the game library declared wide movement f
 // level (the caller then widens the player state's own)
 qboolean SV_MoveWidePos (int client, pmwide_t *out);
 void SV_MoveWideShutdown (void);			// the game is shut down: the slots are freed
+//
+// sv_widetables.c: wide resource tables, the extension KP_DRAFT_WIDE_TABLES_1 (game/kp_wide_tables.h): the level's model,
+// sound, image and model skin tables, the configuration strings' ranges and past them on a level whose game declared
+// wide tables
+//
+void SV_WideTablesRegister (void);						// at start-up (SV_Init): offers the extension
+// a level starts (before its brush models are numbered): what the last level held is freed; can_serve: a level with wide
+// tables can be served (a game, and KPNP can serve it); brush_models: the map's. When they do not fit a classic table
+// the model table holds them at once (indexes 2 to 254 and 256 on), and DeclareTables is allowed until
+// SV_WideTablesSpawned. False when the memory for them cannot be had (the server ends the level)
+qboolean SV_WideTablesBegin (qboolean can_serve, int brush_models);
+void SV_WideTablesSpawned (void);						// SpawnEntities has returned
+qboolean SV_WideTablesLevel (void);						// the game declared wide tables for this level
+qboolean SV_WideTablesAsked (void);						// the loaded module has looked the extension up
+// the C library's realloc, for the level's tables and the object bounds cache (sv_game.c; a unit test fails it)
+void *SV_LevelRealloc (void *block, size_t bytes);
+int SV_TableSize (restable_t t);						// the entries of a table now
+// whether index is an entry of table t: from 0 below its size, and on a level with wide tables (or brush models past a
+// classic table) not model index 255 (RT_PLAYER_MODEL), which such a level never holds
+qboolean SV_TableHolds (restable_t t, int index);
+// any index: "" outside the table; on a level with wide tables also for model index 255 (RT_PLAYER_MODEL), which a level
+// without them holds as any other entry
+const char *SV_TableName (restable_t t, int index);
+// the next index a new name takes in table t: the first empty one from 1 (on a level with wide tables not model index
+// 255); the table's size when it is full
+int SV_TableFree (restable_t t);
+// sets an entry (the configuration string in the classic range); sends it to every client unless the level loads. false,
+// with nothing changed, for an index outside the table, model index 255 on a level with wide tables, or a value of
+// MAX_QPATH bytes or more
+qboolean SV_TableSet (restable_t t, int index, const char *value);
+qboolean SV_TableFirstWarning (int index);			// true the first time this level it is asked of model index's skins
+// table t is full: the level ends (ERR_DROP), with the words that say why (a map whose brush models fill a classic model table
+// and a game that declared nothing, or whose declaration was refused with UNAVAILABLE, are told so)
+void SV_TableFull (restable_t t);
+void SV_WideTablesWrite (FILE *f);						// the save trailer of a level with wide tables (nothing otherwise)
+// reads the trailer, growing the tables to the file's sizes as a second DeclareTables would; false (the save is refused)
+// when it cannot, or when the file has a trailer and the level has no wide tables
+qboolean SV_WideTablesRead (FILE *f);
+void SV_WideTablesShutdown (void);						// the game is shut down: everything is freed
+
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);

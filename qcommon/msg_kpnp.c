@@ -30,27 +30,27 @@ where both sides keep it; the fields are in the order section 16 recommends. Com
 
 THE TABLES
 
-X (number, id, name, first string, strings, longest value)
+X (number, id, name, first string, strings, longest value, resource table)
 
 ==============================================================================
 */
 
 #define MSGK_TABLES(X) \
-	X (1, MODELS, "kp.models", CS_MODELS, MAX_MODELS, MAX_QPATH - 1) \
-	X (2, SOUNDS, "kp.sounds", CS_SOUNDS, MAX_SOUNDS, MAX_QPATH - 1) \
-	X (3, IMAGES, "kp.images", CS_IMAGES, MAX_IMAGES, MAX_QPATH - 1) \
-	X (4, MODELSKINS, "kp.modelskins", CS_MODELSKINS, MAX_MODELS, MAX_QPATH - 1) \
-	X (5, LIGHTSTYLES, "kp.lightstyles", CS_LIGHTS, MAX_LIGHTSTYLES, MAX_QPATH - 1) \
-	X (6, ITEMS, "kp.items", CS_ITEMS, MAX_ITEMS, MAX_QPATH - 1) \
-	X (7, PLAYERSKINS, "kp.playerskins", CS_PLAYERSKINS, MAX_CLIENTS, MAX_QPATH - 1) \
-	X (8, LIGHTFLARES, "kp.lightflares", CS_LIGHTFLARES, MAX_LIGHTFLARES, MAX_QPATH - 1) \
-	X (9, JUNIORS, "kp.juniors", CS_JUNIORS, MAX_JUNIOR_STRINGS, MAX_QPATH - 1) \
-	X (10, GENERAL, "kp.general", CS_GENERAL, MAX_GENERAL, MAX_QPATH - 1) \
-	X (11, LEVEL, "kp.level", 0, CS_MODELS, MSGK_LEVEL_LENGTH)
+	X (1, MODELS, "kp.models", CS_MODELS, MAX_MODELS, MAX_QPATH - 1, RT_MODELS) \
+	X (2, SOUNDS, "kp.sounds", CS_SOUNDS, MAX_SOUNDS, MAX_QPATH - 1, RT_SOUNDS) \
+	X (3, IMAGES, "kp.images", CS_IMAGES, MAX_IMAGES, MAX_QPATH - 1, RT_IMAGES) \
+	X (4, MODELSKINS, "kp.modelskins", CS_MODELSKINS, MAX_MODELS, MAX_QPATH - 1, RT_MODELSKINS) \
+	X (5, LIGHTSTYLES, "kp.lightstyles", CS_LIGHTS, MAX_LIGHTSTYLES, MAX_QPATH - 1, 0) \
+	X (6, ITEMS, "kp.items", CS_ITEMS, MAX_ITEMS, MAX_QPATH - 1, 0) \
+	X (7, PLAYERSKINS, "kp.playerskins", CS_PLAYERSKINS, MAX_CLIENTS, MAX_QPATH - 1, 0) \
+	X (8, LIGHTFLARES, "kp.lightflares", CS_LIGHTFLARES, MAX_LIGHTFLARES, MAX_QPATH - 1, 0) \
+	X (9, JUNIORS, "kp.juniors", CS_JUNIORS, MAX_JUNIOR_STRINGS, MAX_QPATH - 1, 0) \
+	X (10, GENERAL, "kp.general", CS_GENERAL, MAX_GENERAL, MAX_QPATH - 1, 0) \
+	X (11, LEVEL, "kp.level", 0, CS_MODELS, MSGK_LEVEL_LENGTH, 0)
 
-#define	MSGK_TABLE_NUMBER(num, id, name, first, count, length)	MSGK_T_##id = num,
-#define	MSGK_TABLE(num, id, name, first, count, length)			{num, name, first, count, length},
-#define	MSGK_TABLE_DESC(num, id, name, first, count, length)	{sizeof(kpnp_table_desc), {num}, count, length, name},
+#define	MSGK_TABLE_NUMBER(num, id, name, first, count, length, rt)	MSGK_T_##id = num,
+#define	MSGK_TABLE(num, id, name, first, count, length, rt)			{num, name, first, count, length, rt},
+#define	MSGK_TABLE_DESC(num, id, name, first, count, length, rt)	{sizeof(kpnp_table_desc), {num}, count, length, name},
 
 enum {MSGK_TABLES (MSGK_TABLE_NUMBER)};
 
@@ -137,6 +137,7 @@ enum
 	X (R, blend_r, "blend.r", KPNP_CT_F32, ps.blend[0], MSGK_UINT, 255, 0) \
 	X (R, pm_origin_z, "pm.origin.z", KPNP_CT_I32, pmw.origin[2], MSGK_DELTA, 8, KPNP_FIELD_EXACT) \
 	X (R, parts, "parts", KPNP_CT_BYTES, parts, MSGK_BYTES, MSGK_PARTS_MAX, 0) \
+	X (R, wparts, "parts.wide", KPNP_CT_BYTES, wparts, MSGK_BYTES, MSGK_PARTS_WIDE_MAX, 0) \
 	X (R, blend_g, "blend.g", KPNP_CT_F32, ps.blend[1], MSGK_UINT, 255, 0) \
 	X (R, blend_b, "blend.b", KPNP_CT_F32, ps.blend[2], MSGK_UINT, 255, 0) \
 	MSGK_STAT (X, R, 11) \
@@ -285,6 +286,7 @@ enum
 	X (R, event, "event", KPNP_CT_I32, s.event, MSGK_SINT, 0, 0) \
 	X (R, modelindex, "modelindex", KPNP_CT_I32, s.modelindex, MSGK_INDEX, MSGK_T_MODELS, 0) \
 	X (R, parts, "parts", KPNP_CT_BYTES, parts, MSGK_BYTES, MSGK_PARTS_MAX, 0) \
+	X (R, wparts, "parts.wide", KPNP_CT_BYTES, wparts, MSGK_BYTES, MSGK_PARTS_WIDE_MAX, 0) \
 	X (R, solid, "solid", KPNP_CT_I32, s.solid, MSGK_SINT, 0, 0) \
 	X (R, renderfx, "renderfx", KPNP_CT_U32, s.renderfx, MSGK_UINT, 0, 0) \
 	X (R, skinnum, "skinnum", KPNP_CT_I32, s.skinnum, MSGK_SINT, 0, 0) \
@@ -365,31 +367,56 @@ _Static_assert (MSGK_F_player_state_0 == MSGK_F_player_values_0 + PM_NUM_VALUES
 	&& MSGK_F_player_state_0 == MSGK_COUNT (msgk_player_descs) - PM_STATE_WORDS,
 	"the values are followed by the state words, the player's last fields");
 
-// the classes MSG_KpnpClasses built last, and their player fields
-static kpnp_class_desc msgk_declared[MSGK_COUNT (msgk_classes)];
-static kpnp_field_desc msgk_player_declared[MSGK_COUNT (msgk_player_descs)];
+_Static_assert (MSGK_F_player_wparts == MSGK_F_player_parts + 1 && MSGK_F_entity_wparts == MSGK_F_entity_parts + 1,
+	"parts.wide follows parts in both lists");
 
-const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, size_t *count)
+// the classes MSG_KpnpClasses built last, and their entity and player fields
+static kpnp_class_desc msgk_declared[MSGK_COUNT (msgk_classes)];
+static kpnp_field_desc msgk_entity_declared[MSGK_COUNT (msgk_entity_descs) - 1];
+static kpnp_field_desc msgk_player_declared[MSGK_COUNT (msgk_player_descs) - 1];
+
+// the first n fields of a list that has parts at index parts and parts.wide after it, without the one a level does not
+// declare: parts.wide in the place of parts, or parts alone. Returns how many it copied
+static size_t MSGK_PartsField (kpnp_field_desc *out, const kpnp_field_desc *list, size_t n, size_t parts, qboolean wide)
+{
+	size_t	skip = wide ? parts : parts + 1;
+
+	memcpy (out, list, skip * sizeof(*out));
+	memcpy (out + skip, list + skip + 1, (n - skip - 1) * sizeof(*out));
+	return n - 1;
+}
+
+const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count)
 {
 	const kpnp_field_desc	*values = &msgk_player_descs[MSGK_F_player_values_0];
 	const kpnp_field_desc	*state = &msgk_player_descs[MSGK_F_player_state_0];
-	size_t					n = MSGK_F_player_values_0, i;
+	size_t					n, ne, i;
 
 	numvalues = numvalues < 0 ? 0 : numvalues > PM_NUM_VALUES ? PM_NUM_VALUES : numvalues;
 	numstate = numstate < 0 ? 0 : numstate > PM_STATE_WORDS ? PM_STATE_WORDS : numstate;
-	memcpy (msgk_player_declared, msgk_player_descs, n * sizeof(msgk_player_declared[0]));
+	n = MSGK_PartsField (msgk_player_declared, msgk_player_descs, MSGK_F_player_values_0, MSGK_F_player_parts, wideparts);
 	memcpy (&msgk_player_declared[n], values, numvalues * sizeof(msgk_player_declared[0]));
 	n += numvalues;
 	memcpy (&msgk_player_declared[n], state, numstate * sizeof(msgk_player_declared[0]));
 	n += numstate;
 
+	ne = MSGK_PartsField (msgk_entity_declared, msgk_entity_descs, MSGK_COUNT (msgk_entity_descs), MSGK_F_entity_parts,
+		wideparts);
+
 	memcpy (msgk_declared, msgk_classes, sizeof(msgk_declared));
 	for (i = 0 ; i < MSGK_COUNT (msgk_declared) ; i++)
+	{
 		if (msgk_declared[i].fields == msgk_player_descs)
 		{
 			msgk_declared[i].fields = msgk_player_declared;
 			msgk_declared[i].field_count = n;
 		}
+		else if (msgk_declared[i].fields == msgk_entity_descs)
+		{
+			msgk_declared[i].fields = msgk_entity_declared;
+			msgk_declared[i].field_count = ne;
+		}
+	}
 	*count = MSGK_COUNT (msgk_declared);
 	return msgk_declared;
 }
@@ -428,10 +455,27 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 	}
 }
 
-const struct kpnp_table_desc *MSG_KpnpTableDescs (size_t *count)
+// the descriptions MSG_KpnpTableDescs built last
+static kpnp_table_desc msgk_table_sized[MSGK_COUNT (msgk_table_descs)];
+
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count)
 {
+	size_t	i;
+	int		size;
+
 	*count = MSGK_COUNT (msgk_table_descs);
-	return msgk_table_descs;
+	if (!sizes)
+		return msgk_table_descs;
+	memcpy (msgk_table_sized, msgk_table_descs, sizeof(msgk_table_sized));
+	for (i = 0 ; i < MSGK_COUNT (msgk_table_sized) ; i++)
+	{
+		if (!msgk_tables[i].rt)
+			continue;
+		size = sizes[msgk_tables[i].rt == RT_MODELSKINS ? RT_MODELS : msgk_tables[i].rt];	// the skins have the models'
+		if (size > msgk_tables[i].count)
+			msgk_table_sized[i].entries = (uint64_t)size;
+	}
+	return msgk_table_sized;
 }
 
 const msgk_table_t *MSG_KpnpTables (int *count)
@@ -475,42 +519,75 @@ THE ROWS
 ==============================================================================
 */
 
-// a part run: the count when there is one (an entity's; protocol 32 sends none for the player), then the parts as
-// protocol 32 writes them against empty ones (MSG_WriteModelParts). Empty for no count and no part.
-static void MSGK_WriteParts (msgk_parts_t *run, const int *count, const model_part_t *parts)
+// the room of a part run's data: a parts field's, or a parts.wide field's
+static int MSGK_PartsRoom (qboolean wide)
+{
+	return wide ? MSGK_PARTS_WIDE_MAX : MSGK_PARTS_MAX;
+}
+
+// a part run (the data of a parts field, or of a parts.wide field when wide), its length returned: the count when there
+// is one (an entity's; protocol 32 sends none for the player), then the parts as protocol 32 writes them against empty
+// ones (MSG_WriteModelParts), with their model indexes as varints when wide. Empty for no count and no part.
+static uint32_t MSGK_WriteParts (byte *data, qboolean wide, const int *count, const model_part_t *parts)
 {
 	static const model_part_t	empty[MAX_MODEL_PARTS];
 	sizebuf_t	sb;
 	int			head;
 
-	SZ_Init (&sb, run->data, sizeof(run->data));
+	SZ_Init (&sb, data, MSGK_PartsRoom (wide));
 	if (count)
 		MSG_WriteByte (&sb, *count);
 	head = sb.cursize;
-	MSG_WriteModelParts (&sb, empty, parts);
+	MSG_WriteModelParts (&sb, empty, parts, wide);
 	if (sb.cursize == head + 1 && !(count && *count))	// the part mask alone, and it is 0
-		sb.cursize = 0;
-	run->len = sb.cursize;
+		return 0;
+	return (uint32_t)sb.cursize;
 }
 
 // reads what MSGK_WriteParts writes
-static qboolean MSGK_ReadParts (const msgk_parts_t *run, int *count, model_part_t *parts)
+static qboolean MSGK_ReadParts (uint32_t len, const byte *data, qboolean wide, int *count, model_part_t *parts)
 {
 	sizebuf_t	sb;
 
 	memset (parts, 0, sizeof(model_part_t) * MAX_MODEL_PARTS);
 	if (count)
 		*count = 0;
-	if (!run->len)
+	if (!len)
 		return true;
-	if (run->len > sizeof(run->data))
+	if (len > (uint32_t)MSGK_PartsRoom (wide))
 		return false;
-	SZ_Init (&sb, (byte *)run->data, sizeof(run->data));	// read, never written
-	sb.cursize = run->len;
+	SZ_Init (&sb, (byte *)data, MSGK_PartsRoom (wide));	// read, never written
+	sb.cursize = (int)len;
 	if (count)
 		*count = MSG_ReadByte (&sb);
-	MSG_ReadModelParts (&sb, parts);
+	MSG_ReadModelParts (&sb, parts, wide);
 	return sb.readcount == sb.cursize && (!count || *count <= MAX_MODEL_PARTS);
+}
+
+// the rows' two runs: the one the level declares is staged, the other is empty
+static void MSGK_StageParts (msgk_parts_t *run, msgk_wparts_t *wrun, qboolean wide, const int *count,
+	const model_part_t *parts)
+{
+	if (wide)
+	{
+		run->len = 0;
+		wrun->len = MSGK_WriteParts (wrun->data, true, count, parts);
+	}
+	else
+	{
+		wrun->len = 0;
+		run->len = MSGK_WriteParts (run->data, false, count, parts);
+	}
+}
+
+// reads whichever run is not empty; a row that holds both is refused
+static qboolean MSGK_UnstageParts (const msgk_parts_t *run, const msgk_wparts_t *wrun, int *count, model_part_t *parts)
+{
+	if (run->len && wrun->len)
+		return false;
+	if (wrun->len)
+		return MSGK_ReadParts (wrun->len, wrun->data, true, count, parts);
+	return MSGK_ReadParts (run->len, run->data, false, count, parts);
 }
 
 // a light run: the light bits (MSG_ModelLightingBits), little-endian; empty for no lights
@@ -546,10 +623,10 @@ static void MSGK_SignedAngles (vec3_t angles)
 			angles[i] -= 360;
 }
 
-void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s)
+void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts)
 {
 	row->s = *s;
-	MSGK_WriteParts (&row->parts, &s->num_parts, s->model_parts);
+	MSGK_StageParts (&row->parts, &row->wparts, wideparts, &s->num_parts, s->model_parts);
 	MSGK_WriteLighting (&row->lighting, &s->model_lighting);
 }
 
@@ -557,14 +634,14 @@ qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigne
 {
 	*s = row->s;
 	MSGK_SignedAngles (s->angles);
-	return MSGK_ReadParts (&row->parts, &s->num_parts, s->model_parts) && MSGK_ReadLighting (&row->lighting, lightbits);
+	return MSGK_UnstageParts (&row->parts, &row->wparts, &s->num_parts, s->model_parts) && MSGK_ReadLighting (&row->lighting, lightbits);
 }
 
-void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw)
+void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts)
 {
 	row->ps = *ps;
 	row->pmw = *pmw;
-	MSGK_WriteParts (&row->parts, NULL, ps->model_parts);
+	MSGK_StageParts (&row->parts, &row->wparts, wideparts, NULL, ps->model_parts);
 }
 
 qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw)
@@ -579,7 +656,7 @@ qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide
 		ps->pmove.velocity[i] = (short)pmw->velocity[i];
 	}
 	MSGK_SignedAngles (ps->viewangles);
-	return MSGK_ReadParts (&row->parts, NULL, ps->model_parts);
+	return MSGK_UnstageParts (&row->parts, &row->wparts, NULL, ps->model_parts);
 }
 
 /*

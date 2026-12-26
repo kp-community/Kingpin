@@ -15,7 +15,7 @@
   kpnpdemo.py --kphost EXE --kingpin EXE --renderer LIB --game-library LIB --game DIR --out DIR
 
 The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past
-4,096 units) and kpnp_wide_tent (GAMEDATA) are played in kphost with
+4,096 units), kpnp_wide_tent (GAMEDATA) and kpnp_tables_demo (wide tables) are played in kphost with
 `record kpd` from their first frame in the game to a `stop` before their end. Each recording is played back by a second
 run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its
 client-state log is compared with the live play's from the second frame the demo shows to its last, with
@@ -51,6 +51,7 @@ SCENES = (
     "kpnp_crowd",
     "kpnp_wide_walk",
     "kpnp_wide_tent",
+    "kpnp_tables_demo",
 )
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given

@@ -469,16 +469,18 @@ models (models/weapons/v_NAME/) that holds glTF replacements (X.glb) or MD3 ones
 registered here, at map load. Folders without a .glb or .md3 (stock content) are left alone.
 =================
 */
-static void CL_PrefetchViewParts (void)
+// the folders of the map's view weapon models (at most 16), and how many
+static int CL_ViewWeaponDirs (char dirs[16][MAX_QPATH])
 {
-	char	dirs[16][MAX_QPATH], findname[MAX_OSPATH], name[MAX_QPATH], *path, *slash, *base, **list;
-	int		ndirs = 0, i, j, k, nfiles, e;
-	static const char *const exts[2] = { "glb", "md3" };
+	char	name[MAX_QPATH], *slash;
+	int		ndirs = 0, i, j;
 
-	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
+	for (i=1 ; i<cl.num_models ; i++)
 	{
-		const char	*m = cl.configstrings[CS_MODELS+i];
+		const char	*m = CL_TableName (RT_MODELS, i);
 
+		if (!RT_WalkOn (RT_MODELS, i, m))
+			break;
 		if (Q_strncasecmp ((char *)m, "models/weapons/v_", 17) || strlen (m) >= MAX_QPATH)
 			continue;
 		strcpy (name, m);
@@ -490,6 +492,14 @@ static void CL_PrefetchViewParts (void)
 		if (j == ndirs && ndirs < 16)
 			strcpy (dirs[ndirs++], name);
 	}
+	return ndirs;
+}
+
+static void CL_PrefetchViewParts (void)
+{
+	char	dirs[16][MAX_QPATH], findname[MAX_OSPATH], name[MAX_QPATH], *path, *base, **list;
+	int		ndirs = CL_ViewWeaponDirs (dirs), j, k, nfiles, e;
+	static const char *const exts[2] = { "glb", "md3" };
 
 	for (j = 0; j < ndirs; j++)
 	{
@@ -559,13 +569,122 @@ static void CL_HandshakeText (qboolean hs, qboolean snd, char *out, int size)
 		Com_sprintf (out, size, " sounds=%d sounds_ms=%d", cl_soundload.count, cl_soundload.ms);
 }
 
+// registers a skin of a model with the renderer, and its two picture variants ("p1", "p2")
+void CL_RegisterModelSkin (struct model_s *model, const char *skin)
+{
+	char	buf[MAX_QPATH + 3];
+
+	Com_sprintf (buf, sizeof(buf), "%s", skin);		// (the renderer's call takes a writable name)
+	re.RegisterModelSkin (model, buf);
+	Com_sprintf (buf, sizeof(buf), "%sp1", skin);
+	re.RegisterModelSkin (model, buf);
+	Com_sprintf (buf, sizeof(buf), "%sp2", skin);
+	re.RegisterModelSkin (model, buf);
+}
+
+// every skin of model index's list, which holds them three characters each
+void CL_RegisterModelSkins (int index)
+{
+	const char	*s = CL_TableName (RT_MODELSKINS, index);
+	char		skin[4];
+	int			i, n = (int)strlen (s) / 3;
+
+	if (index < 0 || index >= cl.num_models)
+		return;
+	for (i = 0; i < n; i++)
+	{
+		memcpy (skin, s + i * 3, 3);
+		skin[3] = 0;
+		CL_RegisterModelSkin (cl.model_draw[index], skin);
+	}
+}
+
+// registers the level's models with the renderer (the world's collision models too) and notes the weapon model names;
+// the count of the models that are files
+static int CL_PrepModels (void)
+{
+	char		name[MAX_QPATH];
+	char		*m;
+	int			i, count = 0;
+
+	for (i=1 ; i<cl.num_models ; i++)
+	{
+		m = CL_TableSlot (RT_MODELS, i);
+		if (!RT_WalkOn (RT_MODELS, i, m))
+			break;
+		if (!m[0])
+			continue;	// the reserved index
+		strcpy (name, m);
+		name[37] = 0;	// never go beyond one line
+		if (name[0] != '*')
+		{
+			Con_SetStatus (name);
+			count++;
+		}
+		if (developer->value)
+			SCR_UpdateScreen ();
+		Sys_SendKeyEvents ();	// pump message loop
+		if (name[0] == '#')
+		{
+			// special player weapon model
+			if (num_cl_weaponmodels < MAX_CLIENTWEAPONMODELS)
+			{
+				strncpy(cl_weaponmodels[num_cl_weaponmodels], m+1,
+					sizeof(cl_weaponmodels[num_cl_weaponmodels]) - 1);
+				num_cl_weaponmodels++;
+			}
+		}
+		else
+			CL_RegisterModelEntry (i, m);
+	}
+	return count;
+}
+
+void CL_RegisterModelEntry (int index, char *name)
+{
+	cl.model_draw[index] = re.RegisterModel (name);
+	cl.model_missing[index] = (cl.model_draw[index] == NULL);
+	cl.model_clip[index] = name[0] == '*' ? CM_InlineModel (name) : NULL;
+}
+
+// registers the level's images; the count of those registered
+static int CL_PrepImages (void)
+{
+	int		i, count = 0;
+
+	for (i=1 ; i<cl.num_images ; i++)
+	{
+		cl.image_precache[i] = CL_RegisterConfigImage (CL_TableSlot (RT_IMAGES, i));
+		Sys_SendKeyEvents ();	// pump message loop
+		if (cl.image_precache[i])
+			count++;
+	}
+	return count;
+}
+
+// registers the skins of every model that has a list
+static void CL_PrepModelSkins (void)
+{
+	int		i;
+
+	for (i=1 ; i<cl.num_models ; i++)
+	{
+		char	*m = CL_TableSlot (RT_MODELS, i);
+
+		if (!RT_WalkOn (RT_MODELS, i, m))
+			break;
+		if (!m[0] || !CL_TableName (RT_MODELSKINS, i)[0])
+			continue;
+		if (!cl.model_draw[i])
+			cl.model_draw[i] = re.RegisterModel (m);
+		CL_RegisterModelSkins (i);
+	}
+}
+
 void CL_PrepRefresh (void)
 {
 	char		mapname[32];
 	int			i;
-	char		name[MAX_QPATH];
-	char		skin[32];
-	int			n, j;
 	vec3_t		fogval = {0, 0, 0}, fogval2 = {0, 0, 0};	// a map without fog leaves the configstrings empty
 	float		density, density2;
 	double		t0, tp;
@@ -612,38 +731,7 @@ void CL_PrepRefresh (void)
 	num_cl_weaponmodels = 1;
 	strcpy(cl_weaponmodels[0], "w_tommygun.mdx");
 
-	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
-	{
-		strcpy (name, cl.configstrings[CS_MODELS+i]);
-		name[37] = 0;	// never go beyond one line
-		if (name[0] != '*')
-		{
-			Con_SetStatus (name);
-			nmodels++;
-		}
-		if (developer->value)
-			SCR_UpdateScreen ();
-		Sys_SendKeyEvents ();	// pump message loop
-		if (name[0] == '#')
-		{
-			// special player weapon model
-			if (num_cl_weaponmodels < MAX_CLIENTWEAPONMODELS)
-			{
-				strncpy(cl_weaponmodels[num_cl_weaponmodels], cl.configstrings[CS_MODELS+i]+1,
-					sizeof(cl_weaponmodels[num_cl_weaponmodels]) - 1);
-				num_cl_weaponmodels++;
-			}
-		} 
-		else
-		{
-			cl.model_draw[i] = re.RegisterModel (cl.configstrings[CS_MODELS+i]);
-			cl.model_missing[i] = (cl.model_draw[i] == NULL);
-			if (name[0] == '*')
-				cl.model_clip[i] = CM_InlineModel (cl.configstrings[CS_MODELS+i]);
-			else
-				cl.model_clip[i] = NULL;
-		}
-	}
+	nmodels = CL_PrepModels ();
 
 	CL_PrefetchViewParts ();		// the parts of the view weapons, now rather than at their first use
 	models_ms = LOAD_MS (tp);
@@ -652,13 +740,7 @@ void CL_PrepRefresh (void)
 
 	Con_SetStatus ("images");
 	SCR_UpdateScreen ();
-	for (i=1 ; i<MAX_IMAGES ; i++)
-	{
-		cl.image_precache[i] = CL_RegisterConfigImage (cl.configstrings[CS_IMAGES+i]);
-		Sys_SendKeyEvents ();	// pump message loop
-		if (cl.image_precache[i])
-			nimages++;
-	}
+	nimages = CL_PrepImages ();
 	images_ms = LOAD_MS (tp);
 	KPLOG (LA_MAP, LL_DEBUG, "map.images", "count=%d ms=%d", nimages, images_ms);
 	tp = KPLog_Time ();
@@ -674,25 +756,7 @@ void CL_PrepRefresh (void)
 		nclients++;
 	}
 
-	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
-	{
-		if (!cl.configstrings[CS_MODELSKINS+i][0])
-			continue;
-		n = strlen (cl.configstrings[CS_MODELSKINS+i]);
-		if (!cl.model_draw[i])
-			cl.model_draw[i] = re.RegisterModel (cl.configstrings[CS_MODELS+i]);
-		for (j=0 ; j<n/3 ; j++)
-		{
-			strncpy (skin, &cl.configstrings[CS_MODELSKINS+i][j*3], 3);
-			skin[3] = 0;
-			re.RegisterModelSkin (cl.model_draw[i], skin);
-			strcat (skin, "p1");
-			re.RegisterModelSkin (cl.model_draw[i], skin);
-			skin[3] = 0;
-			strcat (skin, "p2");
-			re.RegisterModelSkin (cl.model_draw[i], skin);
-		}
-	}
+	CL_PrepModelSkins ();
 
 	clients_ms = LOAD_MS (tp);		// players and their skins
 	KPLOG (LA_MAP, LL_DEBUG, "map.clients", "count=%d ms=%d", nclients, clients_ms);

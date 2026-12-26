@@ -18,13 +18,15 @@ See the GNU General Public License for more details.
 // and forth, so every server frame changes something, the status bar's numbers change each frame and the game
 // centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
-// server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension.
+// server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
+// wide tables (game/kp_wide_tables.h).
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
 #include "../../game/kp_collision.h"
 #include "../../game/kp_file.h"
 #include "../../game/kp_move_wide.h"
+#include "../../game/kp_wide_tables.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -797,6 +799,232 @@ static void Scene_Ps (int argc, char **argv)
 		Scene_Error ("not a field ps takes, or not its values:", field);
 }
 
+/*
+==============================================================================
+
+WIDE TABLES
+
+The extension KP_DRAFT_WIDE_TABLES_1 (game/kp_wide_tables.h), when the server offers it. A scene's frame-0 line `tables M S
+I` makes the game declare tables of M models, S sounds and I images for the map it belongs to, at the start of that map's
+SpawnEntities (before the game registers a name), after the declarations the extension refuses; `register` then names
+generated models, sounds and pictures, and a tablesprobe line runs the extension's probe checklist. A level without a
+tables line takes today's path.
+
+==============================================================================
+*/
+
+#define TABLES_MANY_MODELS	600		// models/gen/many/c000.md2 on
+#define TABLES_MANY_SOUNDS	500		// sound/gen/many/w000.wav on
+#define TABLES_MANY_IMAGES	900		// pics/gen/many/p000.tga on
+
+static const kp_wide_tables_draft1_t	*wtab;				// the server's table, or NULL
+static int					tables_size[3];		// the tables line's models, sounds and images
+static qboolean				tables_asked;		// the level's lines ask for wide tables
+static qboolean				tables_pending;		// a tables line of a later frame asked for them for the next level
+static qboolean				level_tables;		// DeclareTables answered OK for this level
+
+// `tablesprobe CHECK STATUS ok`, or FAIL when the check did not answer as the rules give
+static void Tables_Result (const char *check, int status, qboolean ok)
+{
+	(gi.dprintf) ("tablesprobe %s %d %s\n", check, status, ok ? "ok" : "FAIL");
+}
+
+// the same for a check whose status must be expect
+static void Tables_Line (const char *check, int status, int expect)
+{
+	Tables_Result (check, status, status == expect);
+}
+
+// the same for a check that also reads a value
+static void Tables_ValueLine (const char *check, int status, int expect, const char *got, const char *want)
+{
+	Tables_Result (check, status, status == expect && !strcmp (got, want));
+}
+
+// the declarations the extension refuses, from the start of SpawnEntities: a sound table below its classic size, a model
+// table one below what the map's brush models take, and a sum one past the bound
+static void Tables_Refused (void)
+{
+	kp_wide_tables_info_t	info;
+	int						need = KP_WIDE_TABLES_CLASSIC_MODELS;
+
+	Tables_Line ("declare_low", wtab->DeclareTables (tables_size[0], KP_WIDE_TABLES_CLASSIC_SOUNDS - 1, tables_size[2]),
+		KP_WIDE_TABLES_BAD_VALUE);
+	if (wtab->GetTables (&info) == KP_WIDE_TABLES_OK && info.brush_models + 3 > need)
+		need = info.brush_models + 3;
+	Tables_Line ("declare_brush", wtab->DeclareTables (need - 1, tables_size[1], tables_size[2]), KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("declare_big", wtab->DeclareTables (20000, 12000, KP_WIDE_TABLES_MAX_ENTRIES - 1952 - 2 * 20000 - 12000 + 1),
+		KP_WIDE_TABLES_BAD_VALUE);
+}
+
+// the level's declaration: the refused ones, the line's own (`tables declare STATUS M S I`), and a second with fewer models
+static void Tables_Declare (void)
+{
+	int		status;
+
+	if (!tables_asked)
+		return;
+	if (!wtab)
+	{
+		(gi.dprintf) ("tables declare: no table\n");
+		return;
+	}
+	Tables_Refused ();
+	status = wtab->DeclareTables (tables_size[0], tables_size[1], tables_size[2]);
+	level_tables = status == KP_WIDE_TABLES_OK;
+	(gi.dprintf) ("tables declare %d %d %d %d\n", status, tables_size[0], tables_size[1], tables_size[2]);
+	if (level_tables)	// (after a refusal a second call is refused the same way)
+		Tables_Line ("declare_shrink", wtab->DeclareTables (tables_size[0] - 1, tables_size[1], tables_size[2]),
+			KP_WIDE_TABLES_BAD_VALUE);
+}
+
+// tables M S I: of frame 0, the declaration of its own map, made as it spawned (Tables_Ask); of a later frame, the one
+// of the next level that spawns with no tables line of its own (a save's, which the load spawns)
+static void Scene_Tables (int argc, char **argv)
+{
+	Scene_Need (argc, 3, argv[2]);
+	if (!atoi (argv[1]))
+		return;
+	tables_size[0] = Scene_Int (argv[3], 1, 1000000);
+	tables_size[1] = Scene_Int (argv[4], 1, 1000000);
+	tables_size[2] = Scene_Int (argv[5], 1, 1000000);
+	tables_pending = true;
+}
+
+// whether a frame-0 line of the map about to spawn is a tables line, and its sizes: the lines from the next to run to the
+// end of the map's frame 0 (the next changemap or a later frame)
+static qboolean Tables_Ask (void)
+{
+	int		n, argc;
+
+	for (n = scene_next; n < scene_count; n++)
+	{
+		strcpy (scene_cut, scene_lines[n].text);
+		argc = Scene_Split (scene_cut, scene_argv);
+		if (atoi (scene_argv[1]) > 0 || !strcmp (scene_argv[2], "changemap"))
+			return false;
+		if (strcmp (scene_argv[2], "tables"))
+			continue;
+		scene_line = scene_lines[n].number;
+		Scene_Need (argc, 3, "tables");
+		tables_size[0] = Scene_Int (scene_argv[3], 1, 1000000);
+		tables_size[1] = Scene_Int (scene_argv[4], 1, 1000000);
+		tables_size[2] = Scene_Int (scene_argv[5], 1, 1000000);
+		return true;
+	}
+	return false;
+}
+
+// the checks of a level with wide tables
+static void Tables_ProbeWide (void)
+{
+	kp_wide_tables_info_t	info;
+	char					out[KP_WIDE_TABLES_VALUE_BYTES], own[KP_WIDE_TABLES_VALUE_BYTES], small[3];
+	char					value[KP_WIDE_TABLES_VALUE_BYTES + 1];
+	int						status;
+
+	Tables_Line ("get_null", wtab->GetTables (NULL), KP_WIDE_TABLES_BAD_VALUE);
+	status = wtab->GetTables (&info);
+	(gi.dprintf) ("tablesprobe get_ok %d %s sizes=%d,%d,%d brush=%d\n", status,
+		status == KP_WIDE_TABLES_OK && info.models == tables_size[0] && info.sounds == tables_size[1]
+		&& info.images == tables_size[2] ? "ok" : "FAIL", info.models, info.sounds, info.images, info.brush_models);
+	Tables_Line ("set_table0", wtab->ConfigString (0, 1, "x"), KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("set_table5", wtab->ConfigString (5, 1, "x"), KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("set_index0", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 0, "x"), KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("set_index_end", wtab->ConfigString (KP_WIDE_TABLES_MODELS, info.models, "x"), KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("set_reserved", wtab->ConfigString (KP_WIDE_TABLES_MODELS, KP_WIDE_TABLES_PLAYER_MODEL, "x"),
+		KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("set_reserved_skins", wtab->ConfigString (KP_WIDE_TABLES_MODELSKINS, KP_WIDE_TABLES_PLAYER_MODEL, "x"),
+		KP_WIDE_TABLES_BAD_VALUE);
+	strcpy (out, "x");
+	status = wtab->GetConfigString (KP_WIDE_TABLES_MODELS, KP_WIDE_TABLES_PLAYER_MODEL, out, sizeof(out));
+	Tables_ValueLine ("get_reserved", status, KP_WIDE_TABLES_OK, out, "");
+	Tables_Line ("set_null", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 1, NULL), KP_WIDE_TABLES_BAD_VALUE);
+	memset (value, 'a', KP_WIDE_TABLES_VALUE_BYTES);
+	value[KP_WIDE_TABLES_VALUE_BYTES] = 0;
+	Tables_Line ("set_long", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 1, value), KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("set_wide", wtab->ConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, "abc"), KP_WIDE_TABLES_OK);
+	status = wtab->GetConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, out, sizeof(out));
+	Tables_ValueLine ("get_wide", status, KP_WIDE_TABLES_OK, out, "abc");
+	memset (small, 'x', sizeof(small));
+	status = wtab->GetConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, small, sizeof(small));
+	Tables_Result ("get_small", status, status == KP_WIDE_TABLES_BAD_VALUE && !memcmp (small, "xxx", sizeof(small)));
+	Tables_Line ("get_null_out", wtab->GetConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, NULL, 64),
+		KP_WIDE_TABLES_BAD_VALUE);
+	own[0] = 0;
+	wtab->GetConfigString (KP_WIDE_TABLES_SOUNDS, 1, own, sizeof(own));
+	Tables_Line ("set_classic", wtab->ConfigString (KP_WIDE_TABLES_SOUNDS, 1, own), KP_WIDE_TABLES_OK);
+}
+
+// the checks of a level without them: the entries refused, and the classic sizes
+static void Tables_ProbeClassic (void)
+{
+	kp_wide_tables_info_t	info;
+	char					out[KP_WIDE_TABLES_VALUE_BYTES];
+	int						status;
+
+	Tables_Line ("set_notwide", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 1, "x"), KP_WIDE_TABLES_NOT_WIDE);
+	Tables_Line ("get_notwide", wtab->GetConfigString (KP_WIDE_TABLES_MODELS, 1, out, sizeof(out)), KP_WIDE_TABLES_NOT_WIDE);
+	status = wtab->GetTables (&info);
+	(gi.dprintf) ("tablesprobe get_classic %d %s sizes=%d,%d,%d brush=%d\n", status,
+		status == KP_WIDE_TABLES_OK && info.models >= KP_WIDE_TABLES_CLASSIC_MODELS
+		&& info.sounds == KP_WIDE_TABLES_CLASSIC_SOUNDS && info.images == KP_WIDE_TABLES_CLASSIC_IMAGES ? "ok" : "FAIL",
+		info.models, info.sounds, info.images, info.brush_models);
+}
+
+// the probe checklist of the extension's write-up, from a server frame
+static void Tables_Probe (void)
+{
+	if (!wtab)
+	{
+		(gi.dprintf) ("tablesprobe: no table\n");
+		return;
+	}
+	Tables_Line ("declare_time", wtab->DeclareTables (KP_WIDE_TABLES_MAX_ENTRIES, KP_WIDE_TABLES_MAX_ENTRIES,
+		KP_WIDE_TABLES_MAX_ENTRIES), KP_WIDE_TABLES_BAD_TIME);
+	if (tables_asked)
+		Tables_ProbeWide ();
+	else
+		Tables_ProbeClassic ();
+}
+
+// register models|sounds|images N: the first N generated names of the kind, the models printing each index past 250 (so
+// the reserved index 255 is seen to be skipped), the others their first and last
+static void Tables_Register (int argc, char **argv)
+{
+	char	name[MAX_QPATH];
+	int		kind, n, i, index, first = 0, last = 0;
+	static const char	*const kinds[] = { "models", "sounds", "images" };
+	static const int	most[] = { TABLES_MANY_MODELS, TABLES_MANY_SOUNDS, TABLES_MANY_IMAGES };
+
+	Scene_Need (argc, 2, argv[2]);
+	for (kind = 0; kind < 3 && strcmp (argv[3], kinds[kind]); kind++)
+		;
+	if (kind == 3)
+	{
+		Scene_Error ("not a table to register in:", argv[3]);
+		return;
+	}
+	n = Scene_Int (argv[4], 1, most[kind]);
+	for (i = 0; i < n; i++)
+	{
+		if (kind == 0)
+			snprintf (name, sizeof(name), "models/gen/many/c%03d.md2", i);
+		else if (kind == 1)
+			snprintf (name, sizeof(name), "gen/many/w%03d.wav", i);
+		else
+			snprintf (name, sizeof(name), "/pics/gen/many/p%03d.tga", i);
+		index = kind == 0 ? gi.modelindex (name) : kind == 1 ? gi.soundindex (name) : gi.imageindex (name);
+		if (kind == 0 && index > 250)
+			(gi.dprintf) ("register models %d %s\n", index, name);
+		if (!i)
+			first = index;
+		last = index;
+	}
+	if (kind)
+		(gi.dprintf) ("register %s first=%d last=%d\n", kinds[kind], first, last);
+}
+
 // wide MINX MINY MINZ MAXX MAXY MAXZ: the level that spawns next is declared wide with these bounds (units); wideprobe:
 // the extension's probe checklist for the player
 static void Scene_Wide (int argc, char **argv)
@@ -1465,6 +1693,15 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Ps (argc, argv);
 	else if (!strncmp (verb, "wide", 4))
 		Scene_Wide (argc, argv);
+	else if (!strcmp (verb, "tables"))
+		Scene_Tables (argc, argv);
+	else if (!strcmp (verb, "register"))
+		Tables_Register (argc, argv);
+	else if (!strcmp (verb, "tablesprobe"))
+	{
+		Scene_Need (argc, 0, verb);
+		Tables_Probe ();
+	}
 	else if (!strcmp (verb, "portal"))
 	{
 		Scene_Need (argc, 2, verb);
@@ -1790,14 +2027,62 @@ static void Game_ClientCommand (edict_t *ent)
 		gi.cprintf (ent, PRINT_HIGH, "Unknown command \"%s\"\n", cmd);
 }
 
+// a brush entity the entity string names ("model" "*N"): the first, or with class the first of that classname: its model
+// name, and its "origin" key (left as it is when it has none); false when there is none. A map's own brush entities are
+// only the mover's: the stub game spawns no other of a retail map's
+static qboolean Game_BrushEntity (const char *entities, const char *class, char *name, vec3_t origin)
+{
+	static const char	key[] = "\"model\" \"*";
+	char				marker[80];
+	const char			*model, *start, *end, *at, *org;
+	size_t				len;
+
+	snprintf (marker, sizeof(marker), "\"classname\" \"%s\"", class ? class : "");
+	for (model = entities; (model = strstr (model, key)); model += sizeof(key) - 1)
+	{
+		for (start = model; start > entities && *start != '{'; start--)
+			;
+		end = strchr (model, '}');
+		at = class ? strstr (start, marker) : model;
+		if (end && at && at < end)
+			break;
+	}
+	if (!model)
+		return false;
+	model += sizeof(key) - 2;		// the star
+	len = strcspn (model, "\"");
+	if (len >= MAX_QPATH)
+		return false;
+	memcpy (name, model, len);
+	name[len] = 0;
+	org = strstr (start, "\"origin\" \"");
+	if (org && org < end)
+		sscanf (org + 10, "%f %f %f", &origin[0], &origin[1], &origin[2]);
+	return true;
+}
+
+// a brush entity that stays where the entity string puts it
+static void Game_SpawnBrush (edict_t *ent, const char *name)
+{
+	ent->inuse = true;
+	ent->s.number = (int)(ent - edicts);
+	ent->solid = SOLID_BSP;
+	gi.setmodel (ent, (char *)name);
+	VectorCopy (ent->s.origin, ent->s.old_origin);
+	gi.linkentity (ent);
+	ge.num_edicts = ent->s.number + 1;
+}
+
 static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 {
-	char	text[16];
+	char	text[16], name[MAX_QPATH];
 	int		i;
 
 	gi.FreeTags (TAG_LEVEL);
 	numbounds = 0;		// the server's blocks were level memory
 	level_wide = false;		// every level starts classic
+	level_tables = false;
+	tables_asked = false;
 	memset (edicts, 0, ge.max_edicts * sizeof(edict_t));
 	for (i = 0; i < maxclients; i++)
 		edicts[i + 1].client = (gclient_t *)&clients[i];
@@ -1812,6 +2097,11 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	if (!entities[0])
 		return;		// a demo or a cinematic: no map
 
+	if (scene_on)
+		tables_asked = Tables_Ask () || tables_pending;
+	tables_pending = false;
+	Tables_Declare ();
+
 	gi.configstring (CS_STATUSBAR, statusbar);
 	ammo_icon = gi.imageindex ("/pics/gen_icon.tga");
 
@@ -1821,10 +2111,14 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	mover->solid = SOLID_BSP;
 	if (strstr (entities, "\"*1\""))
 		gi.setmodel (mover, "*1");
+	else if (Game_BrushEntity (entities, NULL, name, mover->s.origin))
+		gi.setmodel (mover, name);
 	else
 		mover->solid = SOLID_NOT;		// a map with no inline model (the generated limit maps)
 	gi.linkentity (mover);
 	ge.num_edicts = maxclients + 2;
+	if (Game_BrushEntity (entities, "gen_brush", name, edicts[maxclients + 2].s.origin))
+		Game_SpawnBrush (&edicts[maxclients + 2], name);
 
 	memset (glides, 0, sizeof(glides));
 	scene_halted = false;
@@ -1909,7 +2203,9 @@ static void Game_Shutdown (void)
 	gi.FreeTags (TAG_LEVEL);
 	gi.FreeTags (TAG_GAME);
 	wide = NULL;			// the table is not used from here (KP-RFC 0002, Section 5)
+	wtab = NULL;
 	level_wide = false;
+	level_tables = false;
 }
 
 static void Game_WriteGame (char *filename, qboolean autosave)
@@ -1945,6 +2241,7 @@ void KP_EXT_CALL Game_SetExtensions (kp_get_extension_t GetExtension)
 {
 	get_extension = GetExtension;
 	wide = GetExtension ? GetExtension (KP_MOVE_WIDE_DRAFT1) : NULL;
+	wtab = GetExtension ? GetExtension (KP_WIDE_TABLES_DRAFT1) : NULL;
 }
 
 game_export_t *Game_GetAPI (game_import_t *import)

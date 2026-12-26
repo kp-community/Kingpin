@@ -33,10 +33,11 @@ SV_FindIndex
 
 ================
 */
-int SV_FindIndex (char *name, int start, int max, qboolean create)
+int SV_FindIndex (char *name, restable_t t, qboolean create)
 {
-	int		i;
-	char	key[MAX_QPATH];
+	int			i, size = SV_TableSize (t);
+	char		key[MAX_QPATH];
+	const char	*entry;
 	
 	if (!name || !name[0])
 		return 0;
@@ -44,20 +45,23 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 	// a configstring holds MAX_QPATH - 1 characters: a longer name is cut the same way to look it up and to store it
 	snprintf (key, sizeof(key), "%s", name);
 
-	for (i=1 ; i<max && sv.configstrings[start+i][0] ; i++)
-		if (!strcmp(sv.configstrings[start+i], key))
+	for (i=1 ; i<size ; i++)
+	{
+		entry = SV_TableName (t, i);
+		if (!RT_WalkOn (t, i, entry))
+			break;
+		if (!strcmp (entry, key))
 			return i;
+	}
 
 	if (!create)
 		return 0;
 
-	if (i == max)
-		Com_Error (ERR_DROP, "*Index: overflow [%i]", start);
+	i = SV_TableFree (t);
+	if (i >= size)
+		SV_TableFull (t);
 
-	snprintf (sv.configstrings[start+i], sizeof(sv.configstrings[i]), "%s", key);
-
-	if (sv.state != ss_loading)
-		SV_SendConfigstring (start+i, name);
+	SV_TableSet (t, i, key);
 
 	return i;
 }
@@ -87,12 +91,12 @@ static char *SV_IndexName (char *name)
 
 int SV_ModelIndex (char *name)
 {
-	return SV_FindIndex (SV_IndexName (name), CS_MODELS, MAX_MODELS, true);
+	return SV_FindIndex (SV_IndexName (name), RT_MODELS, true);
 }
 
 int SV_SoundIndex (char *name)
 {
-	return SV_FindIndex (SV_IndexName (name), CS_SOUNDS, MAX_SOUNDS, true);
+	return SV_FindIndex (SV_IndexName (name), RT_SOUNDS, true);
 }
 
 /*
@@ -139,26 +143,40 @@ int SV_ImageIndex (char *name)
 		// download
 		if (!strchr (name + 1, '/') || !SV_IndexName (name))
 			return 0;
-		i =!strncmp (index_name, "/pics/", 6) ? SV_FindIndex (index_name, CS_IMAGES, MAX_IMAGES, true) : 0;
+		i =!strncmp (index_name, "/pics/", 6) ? SV_FindIndex (index_name, RT_IMAGES, true) : 0;
 		SV_DownloadIndex (index_name[0] == '/' ? index_name + 1 : index_name);
 		return i;
 	}
-	return SV_FindIndex (SV_IndexName (name), CS_IMAGES, MAX_IMAGES, true);
+	return SV_FindIndex (SV_IndexName (name), RT_IMAGES, true);
+}
+
+// the model's skin list, which grew by a skin of len bytes, to every client: protocol 32's configuration string with the
+// new skin's length after it, and KPNP's entry
+static void SV_SendSkins (int modelindex, int len)
+{
+	SZ_Clear (&sv.multicast);
+	MSG_WriteChar (&sv.multicast, svc_configstring);
+	MSG_WriteShort (&sv.multicast, CS_MODELSKINS+modelindex);
+	MSG_WriteString (&sv.multicast, sv.configstrings[CS_MODELSKINS+modelindex]);
+	MSG_WriteByte (&sv.multicast, len);
+	SV_Multicast (vec3_origin, MULTICAST_ALL_R);
+	SV_KpnpConfigstring (CS_MODELSKINS+modelindex);
 }
 
 int SV_SkinIndex (int modelindex, char *name)
 {
-	char	*skins;
+	char	skins[MAX_QPATH];
 	int		i, len, slen;
 
-	if (modelindex < 0 || modelindex >= MAX_MODELS)
+	// the models' entries but the reserved one, which a level with wide tables never has
+	if (!SV_TableHolds (RT_MODELS, modelindex))
 		Com_Error (ERR_DROP, "SV_SkinIndex: bad modelindex %i", modelindex);
 	if (!name || !name[0])
 		return 0;
 
 	kp_strlwr (name);
 	len = strlen (name);
-	skins = sv.configstrings[CS_MODELSKINS+modelindex];
+	snprintf (skins, sizeof(skins), "%s", SV_TableName (RT_MODELSKINS, modelindex));
 	slen = strlen (skins);
 
 	for (i=0 ; i<slen ; i+=len)
@@ -167,23 +185,20 @@ int SV_SkinIndex (int modelindex, char *name)
 
 	if (slen + len >= MAX_QPATH)
 	{
-		if (!sv.skins_full[modelindex])
-			Com_Printf ("WARNING: no room for skin %s of %s\n", name, sv.configstrings[CS_MODELS+modelindex]);
-		sv.skins_full[modelindex] = true;
+		if (SV_TableFirstWarning (modelindex))
+			Com_Printf ("WARNING: no room for skin %s of %s\n", name, SV_TableName (RT_MODELS, modelindex));
 		return 0;
 	}
 
 	strcat (skins, name);
 
-	if (sv.state != ss_loading)
-	{	// send the update to everyone
-		SZ_Clear (&sv.multicast);
-		MSG_WriteChar (&sv.multicast, svc_configstring);
-		MSG_WriteShort (&sv.multicast, CS_MODELSKINS+modelindex);
-		MSG_WriteString (&sv.multicast, skins);
-		MSG_WriteByte (&sv.multicast, len);
-		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
-		SV_KpnpConfigstring (CS_MODELSKINS+modelindex);
+	if (modelindex >= MAX_MODELS)
+		SV_TableSet (RT_MODELSKINS, modelindex, skins);
+	else
+	{	// protocol 32's configuration string, sent with the new skin's length
+		strcpy (sv.configstrings[CS_MODELSKINS+modelindex], skins);
+		if (sv.state != ss_loading)
+			SV_SendSkins (modelindex, len);
 	}
 
 	return i;
@@ -358,6 +373,15 @@ static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();
+	SV_WideTablesSpawned ();
+}
+
+// a map whose brush models do not fit a classic model table needs the game's declaration of wide tables: a game that
+// registered no model is told so here, one that did at its first model
+static void SV_CheckBrushModels (void)
+{
+	if (SV_TableSize (RT_MODELS) > MAX_MODELS && !SV_WideTablesLevel ())
+		SV_TableFull (RT_MODELS);
 }
 
 /*
@@ -365,18 +389,20 @@ static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 SV_DecideLevel
 
 Once the entities are spawned: whether the level is open to protocol 32 clients (a game's only when its map fits the
-original game's limits, the game runs no movement module and the level is not wide), and whether it is wide
+original game's limits, the game runs no movement module and the level has neither wide movement nor wide tables), and
+whether it is beyond protocol 32
 ==================
 */
 static void SV_DecideLevel (server_state_t serverstate)
 {
-	qboolean	wide = SV_MoveWideLevel ();
+	qboolean	wide = SV_MoveWideLevel (), tables = SV_WideTablesLevel ();
 
-	if (wide)
+	SV_CheckBrushModels ();
+	if (wide || tables)
 		SV_KpnpWideLevel ();		// the server object for the local client
-	SV_SetLevelWide (wide);			// reconnects the local protocol 32 player
+	SV_SetLevelWide (wide, tables);	// reconnects the local protocol 32 player
 	// then the remote protocol 32 players are dropped from a level that is not open
-	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
+	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide && !tables));
 }
 
 // a client slot as a level starts: its player reconnects, and its movement state record starts afresh
@@ -390,11 +416,67 @@ static void SV_SlotLevelStart (client_t *cl)
 	memset (&cl->movestate, 0, sizeof(cl->movestate));
 }
 
+/*
+================
+SV_LevelFree
+
+Frees what the level that ran holds: the collision models by model index and the object bounds cache. Before sv is cleared
+================
+*/
+void SV_LevelFree (void)
+{
+	free (sv.models);
+	sv.models = NULL;
+	sv.num_models = 0;
+	free (sv.objectbounds);
+	sv.objectbounds = NULL;
+	sv.num_objectbounds = sv.max_objectbounds = 0;
+}
+
+/*
+================
+SV_InlineModels
+
+The level's tables and the collision models by model index: the world at index 1 and each brush model "*i" after it, at
+index i + 1; a map whose brush models do not fit a classic model table has "*254" and the ones after it one index higher,
+as model index 255 is the original game's player model. The brush models are held in the model table before the game's
+SpawnEntities runs.
+================
+*/
+static void SV_InlineModels (server_state_t serverstate, struct cmodel_s *world)
+{
+	char	name[MAX_QPATH];
+	int		brush = CM_NumInlineModels () - 1, i, index;
+
+	if (brush < 0)
+		brush = 0;
+
+	if (!SV_WideTablesBegin (serverstate == ss_game && SV_KpnpServesWide (), brush))
+		Com_Error (ERR_DROP, "SV_SpawnServer: out of memory for the level's tables");
+	if (brush > RT_LAST_CLASSIC_BRUSH && !SV_WideTablesAsked ())
+		SV_TableFull (RT_MODELS);	// a module that has not asked for wide tables never spawns such a map, as before them
+	// one entry past the last brush model's index; from the last brush model a classic table holds on, one more: index
+	// 256, where "*254" is, or where a declaration of wide tables moves it
+	sv.num_models = brush + 2 + (brush >= RT_LAST_CLASSIC_BRUSH);
+	sv.models = calloc ((size_t)sv.num_models, sizeof(*sv.models));
+	if (!sv.models)
+		Com_Error (ERR_DROP, "SV_SpawnServer: out of memory for %i models", sv.num_models);
+	sv.models[1] = world;
+	for (i = 1; i <= brush; i++)
+	{
+		index = RT_BrushIndex (brush, i);
+		Com_sprintf (name, sizeof(name), "*%i", i);
+		SV_TableSet (RT_MODELS, index, name);
+		sv.models[index] = CM_InlineModel (name);
+	}
+}
+
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
 {
 	unsigned	checksum;
 	int			airaccel;
 	double		t1;
+	struct cmodel_s	*world;
 
 	SV_LoadInfoBegin (server, serverstate, loadgame);
 
@@ -415,6 +497,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	Com_SetServerState (sv.state);
 
 	// wipe the entire per-level structure
+	SV_LevelFree ();
 	memset (&sv, 0, sizeof(sv));
 	SV_DemoEnd ();
 	svs.realtime = 0;
@@ -442,14 +525,15 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	if (serverstate != ss_game)
 	{
-		sv.models[1] = CM_LoadMap ("", false, &checksum);	// no real map
+		world = CM_LoadMap ("", false, &checksum);	// no real map
 	}
 	else
 	{
 		Com_sprintf (sv.configstrings[CS_MODELS+1],sizeof(sv.configstrings[CS_MODELS+1]),
 			"maps/%s.bsp", server);
-		sv.models[1] = CM_LoadMap (sv.configstrings[CS_MODELS+1], false, &checksum);
+		world = CM_LoadMap (sv.configstrings[CS_MODELS+1], false, &checksum);
 	}
+	SV_InlineModels (serverstate, world);
 	Com_sprintf (sv.configstrings[CS_MAPCHECKSUM],sizeof(sv.configstrings[CS_MAPCHECKSUM]),
 		"%i", checksum);
 	SV_SizeFrameBuffers ();
@@ -464,17 +548,6 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	//
 	SV_ClearWorld ();
 	
-	// the inline models take the model numbers after the world's, which the protocol sends as a byte
-	if (CM_NumInlineModels () >= MAX_MODELS)
-		Com_Error (ERR_DROP, "SV_SpawnServer: map has too many inline models (%i >= %i)",
-			CM_NumInlineModels (), MAX_MODELS);
-
-	for (i=1 ; i< CM_NumInlineModels() ; i++)
-	{
-		Com_sprintf (sv.configstrings[CS_MODELS+1+i], sizeof(sv.configstrings[CS_MODELS+1+i]),
-			"*%i", i);
-		sv.models[i+1] = CM_InlineModel (sv.configstrings[CS_MODELS+1+i]);
-	}
 	}
 	t1 = KPLog_Time ();
 	sv_loadinfo.collision_ms = (int)((t1 - sv_loadinfo.t_begin) * 1000.0 + 0.5);

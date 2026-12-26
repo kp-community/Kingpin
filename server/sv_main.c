@@ -313,6 +313,7 @@ void SV_StepClientRand (void)
 
 static qboolean	sv_level_open = true;	// SV_SetLevelOpen: the level that runs is open to protocol 32 clients
 static qboolean	sv_level_wide;			// SV_SetLevelWide: the level that runs uses wide movement
+static qboolean	sv_level_tables;		// SV_SetLevelWide: the level that runs has wide tables
 
 /*
 =================
@@ -372,7 +373,7 @@ qboolean SV_LevelOpen (void)
 =================
 SV_ReconnectLocal
 
-At a change to a wide level, the local protocol 32 player (a protocol 32 connection cannot hold the level) is sent
+At a change to a level beyond protocol 32, the local protocol 32 player (a protocol 32 connection cannot hold the level) is sent
 away to connect again: the game library is told it left, whatever it asked for (the slot is between levels, where
 SV_DropClient tells only a game that asked for all disconnects; such a game gets kpded2's ping -1, "reconnecting", as at
 a reconnect in SVC_DirectConnect), the client is sent the print and svc_reconnect a restart sends (SV_FinalMessage), and
@@ -385,12 +386,14 @@ static void SV_ReconnectLocal (void)
 	int			i;
 	client_t	*cl;
 	byte		data[128];
+	char		text[64];
 	sizebuf_t	msg;
 
+	Com_sprintf (text, sizeof(text), "This level %s: connecting again over KPNP\n", SV_BeyondWhy ());
 	SZ_Init (&msg, data, sizeof(data));
 	MSG_WriteByte (&msg, svc_print);
 	MSG_WriteByte (&msg, PRINT_HIGH);
-	MSG_WriteString (&msg, "This level uses wide movement: connecting again over KPNP\n");
+	MSG_WriteString (&msg, text);
 	MSG_WriteByte (&msg, svc_reconnect);
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{
@@ -412,14 +415,16 @@ static void SV_ReconnectLocal (void)
 =================
 SV_SetLevelWide
 
-Keeps SV_SpawnServer's answer to whether the level that starts uses wide movement, before SV_SetLevelOpen; a wide
-level sends the local protocol 32 player away to connect over KPNP (SV_SetLevelOpen then drops the remote ones)
+Keeps SV_SpawnServer's answer to whether the level that starts uses wide movement and whether it has wide tables, before
+SV_SetLevelOpen; such a level sends the local protocol 32 player away to connect over KPNP (SV_SetLevelOpen then drops the
+remote ones)
 =================
 */
-void SV_SetLevelWide (qboolean wide)
+void SV_SetLevelWide (qboolean movement, qboolean tables)
 {
-	sv_level_wide = wide;
-	if (wide)
+	sv_level_wide = movement;
+	sv_level_tables = tables;
+	if (movement || tables)
 		SV_ReconnectLocal ();
 }
 
@@ -431,6 +436,31 @@ SV_LevelWide
 qboolean SV_LevelWide (void)
 {
 	return sv_level_wide;
+}
+
+/*
+=================
+SV_LevelBeyondP32
+
+Whether the level that runs is beyond protocol 32: it uses wide movement, or it has wide tables
+=================
+*/
+qboolean SV_LevelBeyondP32 (void)
+{
+	return sv_level_wide || sv_level_tables;
+}
+
+/*
+=================
+SV_BeyondWhy
+
+Why the level that runs is beyond protocol 32, as the end of a sentence that begins "This level": wide movement first
+when the level has both
+=================
+*/
+const char *SV_BeyondWhy (void)
+{
+	return sv_level_wide ? "uses wide movement" : "uses wide tables";
 }
 
 /*
@@ -472,16 +502,16 @@ static qboolean SV_CheckChallenge (netadr_t adr, int challenge, int *rtt)
 =================
 SV_LocalAdmitted
 
-A connect request on a level that is not open: true for the local client's, but on a wide level, where the local client
-plays over KPNP, the request goes on to the KPNP door. Otherwise text is the refusal's sentence: on a wide level the
-local client's says how it gets in
+A connect request on a level that is not open: true for the local client's, but on a level beyond protocol 32, where the
+local client plays over KPNP, the request goes on to the KPNP door. Otherwise text is the refusal's sentence: on such a
+level the local client's says how it gets in
 =================
 */
 static qboolean SV_LocalAdmitted (netadr_t adr, char *text, int size)
 {
 	qboolean	local = NET_IsLocalAddress (adr);
 
-	if (local && !sv_level_wide)
+	if (local && !SV_LevelBeyondP32 ())
 		return true;
 	if (local)
 		Com_sprintf (text, size, "This level needs KPNP: set cl_kpnp 1 and connect again.");
@@ -794,15 +824,23 @@ gotnewcl:
 		Cvar_ForceSet ("g_idle", "0");		// a client wakes a game that suspended itself (SV_IdleFrame)
 }
 
-// the console line's reason a level that is not open gives, and who can join it: a wide level's names wide movement and
-// says that the local client plays it over KPNP (SV_SetLevelWide)
+// the console line's reason a level that is not open gives, and who can join it: a level beyond protocol 32 says why
+// (SV_BeyondWhy) and that the local client plays it over KPNP (SV_SetLevelWide)
 static const char *SV_ClosedWho (void)
 {
-	if (sv_level_wide && dedicated->value)
-		return "uses wide movement: only KPNP clients can join";
-	if (sv_level_wide)
-		return SV_KpnpOn () ? "uses wide movement: the local client plays it over KPNP, and only KPNP clients can join"
-			: "uses wide movement: the local client plays it over KPNP";
+	static char	text[128];
+
+	if (SV_LevelBeyondP32 ())
+	{
+		if (dedicated->value)
+			Com_sprintf (text, sizeof(text), "%s: only KPNP clients can join", SV_BeyondWhy ());
+		else if (SV_KpnpOn ())
+			Com_sprintf (text, sizeof(text), "%s: the local client plays it over KPNP, and only KPNP clients can join",
+				SV_BeyondWhy ());
+		else
+			Com_sprintf (text, sizeof(text), "%s: the local client plays it over KPNP", SV_BeyondWhy ());
+		return text;
+	}
 	if (SV_KpnpOn ())
 		return dedicated->value ? "can't be played over the original network protocol: only KPNP clients can join"
 			: "can't be played over the original network protocol: only KPNP clients and the local client can join";
@@ -1610,6 +1648,7 @@ void SV_Init (void)
 	sv_reconnect_limit = Cvar_Get ("sv_reconnect_limit", "3", CVAR_ARCHIVE);
 	SV_KpnpInit ();
 	SV_MoveWideRegister ();
+	SV_WideTablesRegister ();
 
 	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
 }
@@ -1682,6 +1721,7 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 	// free current level
 	if (sv.demofile)
 		fclose (sv.demofile);
+	SV_LevelFree ();
 	memset (&sv, 0, sizeof(sv));
 	SV_DemoEnd ();
 	Com_SetServerState (sv.state);

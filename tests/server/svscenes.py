@@ -675,7 +675,9 @@ def too_many_inline_models() -> Scenario:
     s.op(4000, "map gen_t3_inline1024")
     s.op(6000, "map gen_rooms")
     s.expect(1, "spawned", 3000)
-    s.expect_con("SV_SpawnServer: map has too many inline models (1024 >= 256)")
+    s.expect_con(
+        "SV_SpawnServer: map has too many inline models (1024 >= 256) for a game that does not declare wide tables"
+    )
     s.expect(2, "spawned", 8500)
     return s
 
@@ -3336,5 +3338,278 @@ def wide_to_classic_local() -> Scenario:
     s.expect_kpnp_count(1, "accepted", 1)
     s.expect_ge_count(0, "ClientDisconnect")
     s.expect(1, "spawned", 7500)
+    s.expect_gaps(1)
+    return s
+
+
+# ---- wide tables (game/kp_wide_tables.h): a level whose game declares tables past protocol 32's, KPNP only ----
+
+TABLES = (1000, 600, 400)  # the models, sounds and images the stub game declares in most scenarios
+TABLES_MAP = "gen_models300"  # the world, 299 empty inline models and the door as *300 (tests/replay/gen/bsp.py)
+TABLES_CONSOLE = "The map {} uses wide tables: only KPNP clients can join."  # a dedicated server's line
+TABLES_DECLARED = "tables declare 0 1000 600 400"  # the stub game's own declaration (OK) after its refused ones
+TABLES_REFUSED = ("declare_low 1 ok", "declare_brush 1 ok", "declare_big 1 ok", "declare_shrink 1 ok")  # BAD_VALUE
+MANY_MODEL = "models/gen/many/c{:03d}.md2"  # the generated names `register models` uses
+
+
+def tables(s: Scenario, sizes: tuple[int, int, int] = TABLES) -> None:
+    """the stub game declares tables for the map that spawns first (frame 0, while it loads); the server serves it with
+    sv_kpnp 1, the dedicated server's condition"""
+    s.set("sv_kpnp", "1")
+    s.sv(0, "tables", *sizes)
+
+
+def next_map(s: Scenario, *words: object) -> None:
+    """a frame-0 line of the map after the one the scenario's changemap line ends: the lines of a map go in the order
+    the game reads them, which the lines of a frame sort before"""
+    s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", "0", *(str(w) for w in words)])))
+
+
+def registered(s: Scenario) -> None:
+    """the stub game registers names in all four tables' wide ranges, as it spawns"""
+    s.sv(0, "register", "models", 300)
+    s.sv(0, "register", "sounds", 500)
+    s.sv(0, "register", "images", 300)
+
+
+@scenario
+def tables_declared() -> Scenario:
+    """The stub game declares wide tables (1,000 models, 600 sounds, 400 images) while it spawns its entities on a
+    dedicated server with sv_kpnp 1: its declarations of a sound table below its classic size, of models below what the
+    map's brush models take and of a sum past the bound, and its shrinking second one, are refused (BAD_VALUE), its own
+    is accepted (OK), the names it registers fill every table past its classic size, and the console's line names wide
+    tables, which only KPNP clients can play."""
+    s = new(tables_declared, 3000)
+    tables(s)
+    registered(s)
+    s.expect_con(TABLES_DECLARED)
+    for refused in TABLES_REFUSED:
+        s.expect_con("tablesprobe", refused)
+    s.expect_con("register sounds first=1 last=500")
+    s.expect_con("register images first=2 last=301")  # the game's own icon is image 1
+    s.expect_con(TABLES_CONSOLE.format(MAP))
+    return s
+
+
+@scenario
+def tables_unavailable() -> Scenario:
+    """A dedicated server with sv_kpnp 0 cannot serve wide tables (no client could join): the operator changes from
+    gen_rooms to a map of 301 models whose game declares wide tables, which is answered UNAVAILABLE, and the level ends
+    with an error that says the server cannot serve wide tables, as the game's first model is registered; a client that
+    joins when the operator starts the first map again is let in."""
+    s = new(tables_unavailable, 9000)
+    s.set("sv_kpnp", "0")
+    walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3900)
+    s.client(7000).move(MOVE_MSEC)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.op(6000, "map gen_rooms")
+    s.sv(40, "changemap", TABLES_MAP)
+    next_map(s, "tables", *TABLES)
+    next_map(s, "register", "models", 1)
+    s.expect(1, "spawned", 3000)
+    s.expect_con("tables declare 3 1000 600 400")
+    s.expect_con("this server cannot serve wide tables")
+    s.expect_no_con("Index: overflow")
+    s.expect_no_con("tablesprobe", "FAIL")
+    s.expect(2, "spawned", 8500)
+    return s
+
+
+@scenario
+def tables_unavailable_classic() -> Scenario:
+    """A dedicated server with sv_kpnp 0 on a map that fits protocol 32's tables, whose game declares wide tables: the
+    declaration is answered UNAVAILABLE, and the level is played as one without them, by a protocol 32 client."""
+    s = new(tables_unavailable_classic, 4000)
+    s.set("sv_kpnp", "0")
+    s.sv(0, "tables", *TABLES)
+    s.client(500).move(MOVE_MSEC)
+    s.expect_con("tables declare 3 1000 600 400")
+    s.expect_no_con("tablesprobe", "FAIL")
+    s.expect_no_con("uses wide tables")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+@scenario
+def tables_undeclared() -> Scenario:
+    """The game changes from gen_rooms to a map of 301 models, where it registers a model and declares no wide tables:
+    the level ends with an error that says the game does not declare wide tables, as that model is registered (not the
+    old overflow); a client that joins when the operator starts the first map again is let in."""
+    s = new(tables_undeclared, 9000)
+    walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3900)
+    s.client(7000).move(MOVE_MSEC)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.sv(40, "changemap", TABLES_MAP)
+    next_map(s, "register", "models", 1)
+    s.op(6000, "map gen_rooms")
+    s.expect(1, "spawned", 3000)
+    s.expect_con("for a game that does not declare wide tables")
+    s.expect_no_con("Index: overflow")
+    s.expect(2, "spawned", 8500)
+    return s
+
+
+@scenario
+def tables_reserved() -> Scenario:
+    """The stub game declares 600 models and registers 260 names: the name that would have taken index 255, protocol
+    32's player-model marker, gets 256, and no name gets 255."""
+    s = new(tables_reserved, 3000)
+    tables(s, (600, 384, 256))
+    s.sv(0, "register", "models", 260)
+    s.expect_con("tables declare 0 600 384 256")
+    s.expect_con("register models 256 ")
+    s.expect_no_con("register models 255 ")
+    return s
+
+
+@scenario
+def tables_max() -> Scenario:
+    """The stub game declares tables whose entries in all, 65,536, are the most the extension takes (20,000 models,
+    12,000 sounds, 11,584 images): the declaration is accepted, and a KPNP client that states the default limits is sent
+    the level and enters it."""
+    s = new(tables_max, 6000)
+    tables(s, (20000, 12000, 11584))
+    s.client(500, 5000, options=("kpnp",)).move(MOVE_MSEC)
+    s.expect_con("tables declare 0 20000 12000 11584")
+    s.expect_kpnp_order(1, "accepted", f"level serial=1 map={MAP} open=0", "ready serial=1", "entered serial=1")
+    s.expect_no_kpnp(1, "closed reason=2")
+    s.expect(1, "spawned", 4500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def tables_p32_remote() -> Scenario:
+    """On a level with wide tables a protocol 32 client from another machine is refused after its challenge with the
+    sentence and KPNP's ending, has no slot, and the game hears of no connection."""
+    s = new(tables_p32_remote, 4000)
+    tables(s)
+    s.client(500).move(MOVE_MSEC)
+    s.expect_sent(1, REFUSED.format(MAP) + KPNP_END)
+    s.expect_ge_count(0, "ClientConnect")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def tables_local_p32() -> Scenario:
+    """On a level with wide tables the server's local client asks to join over protocol 32: it is refused with the print
+    that says how it gets in (set cl_kpnp 1 and connect again), and has no slot."""
+    s = new(tables_local_p32, 4000)
+    tables(s)
+    s.client(500, local=True).move(MOVE_MSEC)
+    s.expect_sent(1, WIDE_LOCAL)
+    s.expect_ge_count(0, "ClientConnect")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def tables_change_local() -> Scenario:
+    """The server's local client plays an open level over protocol 32 when the game changes to a level with wide tables:
+    the game hears ClientDisconnect for it, the client is sent the print and svc_reconnect, connects again with its KPNP
+    connect word and the game hears ClientConnect; it is sent the level, enters it and is spawned."""
+    s = new(tables_change_local, 9000)
+    s.set("sv_kpnp", "1")
+    walk(s.client(500, local=True, options=("kpnp", "later")), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 8000)
+    s.sv(40, "changemap", MAP)
+    next_map(s, "tables", *TABLES)
+    s.expect(1, "spawned", 3500)
+    s.expect_con(TABLES_DECLARED)
+    s.expect_ge_levels(1, 2, 2, "ClientDisconnect")
+    s.expect_ge_levels(1, 2, 2, "ClientConnect ent=1")
+    s.expect_con(TABLES_CONSOLE.format(MAP))
+    s.expect_kpnp_order(1, "accepted", f"level serial=1 map={MAP} open=0", "entered serial=1")
+    s.expect(1, "spawned", 8500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def tables_serverrecord() -> Scenario:
+    """On a level with wide tables the operator asks for a server demo: serverrecord refuses with a line (the demo is
+    written in protocol 32, which cannot hold the level) and writes no file."""
+    s = new(tables_serverrecord, 3000)
+    tables(s)
+    s.op(1000, "serverrecord tablesdemo")
+    s.expect_con("This level uses wide tables: a server demo")
+    s.expect_no_con("recording to")
+    return s
+
+
+@scenario
+def tables_probe() -> Scenario:
+    """A KPNP client is in the game on a level with wide tables when the stub game runs the extension's probe checklist
+    (tablesprobe): every check answers as the extension's rules say."""
+    s = new(tables_probe, 5000)
+    tables(s)
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.sv(30, "tablesprobe")
+    s.expect_con("tablesprobe get_ok 0 ok")
+    s.expect_con("tablesprobe set_wide 0 ok")
+    s.expect_no_con("tablesprobe", "FAIL")
+    s.expect(1, "spawned", 4500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_tables_level() -> Scenario:
+    """A KPNP client joins a map of 301 models whose game declares 1,000 models, 600 sounds and 400 images and registers
+    300, 500 and 300 names: its LEVEL has the open bit clear, kp.models has 1,000 entries, the entries of the door *300
+    (302) and of the second brush entity's *254 (256) and those after are set, entry 255 never is, and the snapshot
+    holds an entity whose model is 400 and a part whose model is 500."""
+    s = new(kpnp_tables_level, 10000)
+    s.map = TABLES_MAP
+    tables(s)
+    registered(s)
+    s.sv(0, "spawn", s.first + 1, BOX, 160, 64, 0)
+    s.sv(0, "set", s.first + 1, "model", MANY_MODEL.format(97))
+    s.sv(0, "set", s.first + 1, "part", 0, MANY_MODEL.format(197), 0)
+    # the level's 1,410 entries take about four seconds at the default rate, in which a snapshot gives way to the next
+    s.client(500, 9000, options=("kpnp", "rate=200000")).move(MOVE_MSEC)
+    s.expect_kpnp_order(1, "accepted", f"level serial=1 map={TABLES_MAP} open=0", "entered serial=1")
+    s.expect_kpnp(1, "table id=")
+    s.expect_kpnp_holds(1, "name=kp.models entries=1000")
+    s.expect_kpnp(1, "tableset kp.models 302 ")
+    s.expect_kpnp(1, "tableset kp.models 256 ")
+    s.expect_no_kpnp(1, "tableset kp.models 255 ")
+    s.expect_kpnp(1, f"wide model e={s.first + 1} m=400")
+    s.expect_kpnp(1, f"wide part e={s.first + 1} part=0 m=500")
+    s.expect_clean(1)
+    s.expect_left(1)
+    s.expect(1, "spawned", 8500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_tables_limits() -> Scenario:
+    """A KPNP client that states it holds 4,000 table entries in all (more than a level without wide tables needs,
+    3,104) joins a level whose tables need 4,952: the server closes its connection with reason 2 and the library's text
+    before any LEVEL is sent."""
+    s = new(kpnp_tables_limits, 4000)
+    tables(s)
+    s.client(500, options=("kpnp", "table_entries=4000")).move(MOVE_MSEC)
+    s.expect_kpnp(1, "accepted")
+    s.expect_kpnp(1, "closed reason=2 ")
+    s.expect_kpnp_holds(1, "the level needs 4952 table entries; the client holds 4000")
+    s.expect_no_kpnp(1, "level ")
+    s.expect(1, "free", 3500)
+    return s
+
+
+@scenario
+def kpnp_tables_gamedata() -> Scenario:
+    """A KPNP client is in the game on a level with wide tables when the stub game sends an explosion: it arrives as
+    GAMEDATA, as on every level beyond protocol 32."""
+    s = new(kpnp_tables_gamedata, 5000)
+    tables(s)
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.sv(30, "tent", "all", 1000, 128, 64)
+    s.expect_kpnp_order(1, "entered serial=1", f"gamedata b{SVC_TEMP_ENTITY} b{TE_EXPLOSION1} p8000,1024,512 ")
+    s.expect_no_kpnp(1, f"legacy msgs={SVC_TEMP_ENTITY}")
+    s.expect_clean(1)
+    s.expect(1, "spawned", 4500)
     s.expect_gaps(1)
     return s
