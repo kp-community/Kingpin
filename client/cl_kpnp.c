@@ -29,8 +29,9 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 #include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
 
-#define	CLK_MAX_BYTES		(1024 * 1024)		// the tables' and the manifest's share of the level's memory
-#define	CLK_ARENA_BUDGET	(16 * 1024 * 1024)	// the level's memory: tables, classes and the snapshots kept
+#define	CLK_MAX_TABLE_BYTES	(4 * 1024 * 1024)	// the table values a level may hold (KP-RFC 0003 4.5's default)
+#define	CLK_MAX_MANIFEST	(1024 * 1024)		// a level's manifest
+#define	CLK_MAX_TABLE_ENTRIES	65536			// the entries of all a level's tables (KP-RFC 0003 4.5's default)
 #define	CLK_VERSION			1					// the KPNP version the connect word offers
 #define	CLK_RESUME_PIECE	(16 * 1024)			// a resumed fetch's held bytes are given back in pieces of this size,
 #define	CLK_RESUME_FRAME	(1024 * 1024)		// and at most this many a frame
@@ -118,13 +119,13 @@ static void CLK_Limits (kpnp_limits *l)
 	l->rate = kpnp_rate_of (CLK_PlayRate ());
 	l->window = NETKPNP_WINDOW;
 	l->max_message = CLK_MAX_MESSAGE;
-	l->max_table_bytes = CLK_MAX_BYTES;
-	l->max_manifest = CLK_MAX_BYTES;
+	l->max_table_bytes = CLK_MAX_TABLE_BYTES;
+	l->max_manifest = CLK_MAX_MANIFEST;
 	l->ack_delay = kpnp_dur_of_ms (CLK_ACK_DELAY_MS);
 	l->max_entities = MAX_EDICTS;
 	l->max_classes = 64;
 	l->max_tables = CLK_MAX_TABLES;
-	l->max_table_entries = 8192;
+	l->max_table_entries = CLK_MAX_TABLE_ENTRIES;
 	l->history = 32;
 	l->max_parts = 32;
 }
@@ -162,7 +163,7 @@ static qboolean CLK_Create (void)
 	cfg.limits = &limits;
 	cfg.alloc = &alloc;
 	cfg.random = &rnd;
-	cfg.level_arena_budget = CLK_ARENA_BUDGET;
+	cfg.level_arena_budget = 0;		// the library's default, sized from the limits: a ceiling, memory is taken as a level needs it
 	cfg.keep_table_values = 1;		// so that a recording can start in a level
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.versions = &version;
@@ -1320,7 +1321,7 @@ static qboolean CLK_PlayCreate (void)
 	cfg.size = sizeof(cfg);
 	cfg.limits = &limits;
 	cfg.alloc = &alloc;
-	cfg.level_arena_budget = CLK_ARENA_BUDGET;
+	cfg.level_arena_budget = 0;		// the library's default, sized from the limits: a ceiling, memory is taken as a level needs it
 	cfg.max_message = CLK_MAX_MESSAGE;
 	r = kpnp_demo_player_create (&cfg, &clk.player);
 	if (r == KPNP_OK)
