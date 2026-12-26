@@ -846,6 +846,23 @@ static void test_player_text (void)
 	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 }
 
+// the text of kp.entity's declaration, field by field (7.2): the angles at 16 bits
+static void test_entity_text (void)
+{
+	static const char		expect[] =
+		"frame:0.1.0,angles.y:0.3.16,origin.y:0.2.8,origin.x:0.2.8,effects:0.0.0,origin.z:0.2.8,renderfx2:0.0.0,"
+		"old_origin.x:0.2.8,old_origin.y:0.2.8,old_origin.z:0.2.8,angles.z:0.3.16,lighting:2.0.4,angles.x:0.3.16,"
+		"event:0.1.0,modelindex:0.4.1,parts:2.0.98,solid:0.1.0,renderfx:0.0.0,skinnum:0.1.0,sound:0.4.2,"
+		"scale:1.0.0";
+	const kpnp_class_desc	*desc;
+	size_t					num;
+	char					text[2048];
+
+	desc = MSG_KpnpClasses (0, 0, &num);
+	MSG_KpnpClassText (&desc[2], text, sizeof(text));
+	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+}
+
 // with every movement value and no state words, the values are the player class's last PM_NUM_VALUES fields,
 // pm.values.0 to 15, signed 32-bit and exact, bound to the row's movevalues; a level without a movement module declares
 // the same classes without them (each result is read before the next call, which rebuilds it)
@@ -1184,6 +1201,7 @@ TEST_LIST =
 	{ "tables_cover", test_tables_cover },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
+	{ "entity_text", test_entity_text },
 	{ "player_text", test_player_text },
 	{ "player_wide_row", test_player_wide_row },
 	{ "player_values", test_player_values },
