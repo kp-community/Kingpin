@@ -16,9 +16,14 @@ writes the stream the client reads. Each scene sends well-formed messages only, 
 
 import math
 import struct
+import sys
 import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
+import modfile
 
 MAP = "gen_rooms"
 FRAMES = 250  # host frames (10 ms each) of a scene: 2.5 seconds of game time
@@ -4131,3 +4136,116 @@ def kpnp_wide_single() -> Scene:
     s.log += [CLIENT_CLOSED]
     s.log_never += CLOSED_NORMAL
     return s
+
+
+# ---- the client over KPNP with a movement module's modes (qcommon/kpmovecode.h): the example vehicle module ----
+# The server runs the example module of tests/movecode/vehicle, which declares two movement types of its own, 16 (a car)
+# and 17 (a bike), and a state record; the stub game puts the player in one with ps pm_type. The client is the server's
+# local one, so it predicts with the server's own module, from the state words of each snapshot's player row.
+
+VEHICLE_PATH = "movecode/vehicle.wasm"  # the module's file in the home folder's main folder, and the sv_movement value
+PM_CAR, PM_BIKE = 16, 17  # the example module's movement types
+VEHICLE_START = (64, 128, 40)  # where the player is put in the vehicle (kpnp_player's place)
+DRIVE_FRAMES = 360  # the host frames of a scene that drives once from frame 140
+# a line the client prints with cl_showmiss 1 (client/cl_pred.c), as the structured log holds it: a print's record
+PREDICTION_MISSED = r'ev=print msg="prediction miss on \d+: '
+
+
+def with_vehicle(s: Scene) -> None:
+    """the server runs the example vehicle module: its file in the home folder and sv_movement naming it, one of the
+    scene's settings, so that it is set before the game starts, which is when the server reads it. The server's console
+    names the module it loaded, no step of it fails on either side (movelevel's line), and the client predicts"""
+    data = modfile.vehicle_bytes()
+    s.settings += (f"sv_movement {VEHICLE_PATH}",)
+    s.home_files[VEHICLE_PATH] = data
+    s.prints.append(f"Movement module {VEHICLE_PATH} loaded ({len(data)} bytes, SHA-256 {modfile.sha256_hex(data)})")
+    s.never += ["Movement module: a step failed", "No movement prediction for this level"]
+
+
+def in_vehicle(s: Scene, mode: int, origin: tuple[float, float, float]) -> None:
+    """the stub game puts the player in the module's movement type mode at origin, with gravity, from server frame
+    ENTER of the scene's map so far"""
+    s.sv(ENTER, "ps", "pm_type", mode)
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", *origin)
+
+
+def drive(s: Scene, start: int) -> None:
+    """the player drives from host frame start: throttle (forward), a turn to the left and one to the right (the side
+    keys steer), the throttle let go, then back held, which brakes and then reverses, until 165 frames after start"""
+    for offset, command in (
+        (0, "+forward"), (30, "+moveleft"), (55, "-moveleft"), (56, "+moveright"), (80, "-moveright"),
+        (100, "-forward"), (105, "+back"), (165, "-back"),
+    ):  # fmt: skip
+        s.cl(start + offset, command)
+
+
+def vehicle_drive(f: Callable[[], Scene], mode: int) -> Scene:
+    """a scene f in which the player drives in the movement type mode from kpnp_player's place, with cl_showmiss on
+    after the placement (a placement is not a miss): the prediction misses nothing"""
+    s = new_kpnp(f, frames=DRIVE_FRAMES)
+    with_vehicle(s)
+    in_vehicle(s, mode, VEHICLE_START)
+    s.cl(130, "set cl_showmiss 1")
+    drive(s, 140)
+    s.never.append("prediction miss")
+    return s
+
+
+@scene
+def kpnp_vehicle() -> Scene:
+    """A movement module's own movement type over KPNP: the server runs the example vehicle module, the stub game puts
+    the player in its car (movement type 16) where kpnp_player stands, and the player drives within the room: throttle,
+    a turn to each side, the brake, then reverse. The module keeps a state record from step to step; each snapshot's
+    player row carries its words after the movement values, the client predicts each command with the module from
+    them, and the server's snapshots confirm it: the prediction misses nothing. The twin is the local protocol 32
+    client, whose frames take the record the server kept with the last frame it sent it."""
+    return vehicle_drive(kpnp_vehicle, PM_CAR)
+
+
+@scene
+def kpnp_vehicle_withheld() -> Scene:
+    """The state record is what the prediction needs: the player drives in the car on the first level, then from the
+    second level on the server declares none of the player's state words (host_kpnp_nostate, a setting of the host
+    read when a level's classes are declared) while its module still keeps the record. On the second level the player
+    drives as in kpnp_vehicle; the client, whose player row is cleared at each read and so holds nothing of the first
+    level's, predicts each command from a record of zeros and misses: the structured log holds the line cl_showmiss
+    prints. No twin: protocol 32 carries the record the server kept."""
+    s = new_kpnp(kpnp_vehicle_withheld, frames=580, twin=False)
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, VEHICLE_START)
+    s.cl(5, "set host_kpnp_nostate 1")
+    s.cl(140, "+forward")
+    s.cl(180, "-forward")
+    s.sv(ENTER + 10, "changemap", MAP)
+    in_vehicle(s, PM_CAR, VEHICLE_START)  # (the second level's lines)
+    s.cl(350, "set cl_showmiss 1")  # after the player is placed on the second level: a placement is not a miss
+    drive(s, 360)
+    s.log.append(PREDICTION_MISSED)
+    return s
+
+
+@scene
+def kpnp_wide_vehicle() -> Scene:
+    """The example vehicle module on a wide level: the server runs it on gen_wide (kp.movecode.wide), the stub game puts
+    the player in the car (movement type 16) at x = 3,950 of the corridor, as kpnp_wide_walk, and the player drives
+    forward past 4,096 units, where protocol 32's 16-bit position ends. The module steps the 32-bit position and keeps
+    its state record, the snapshots carry both, and the client's prediction misses nothing. The last frame holds the
+    position past 16 bits (pmw=)."""
+    s = new_wide(kpnp_wide_vehicle, frames=500)
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, (3950, 128, 40))
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
+    s.cl(140, "+forward")
+    s.cl(450, "-forward")
+    s.never.append("prediction miss")
+    s.last_frame_text = " pmw="
+    return s
+
+
+@scene
+def kpnp_vehicle_bike() -> Scene:
+    """The example vehicle module's second movement type over KPNP: as kpnp_vehicle, with the player on its bike
+    (movement type 17), whose state record holds its lean too. The client's prediction misses nothing, and the twin is
+    the local protocol 32 client."""
+    return vehicle_drive(kpnp_vehicle_bike, PM_BIKE)

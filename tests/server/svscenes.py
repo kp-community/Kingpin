@@ -3002,6 +3002,47 @@ def kpnp_movecode() -> Scenario:
     return s
 
 
+VEHICLE_PATH = "movecode/vehicle.wasm"  # the example vehicle module (sv_movement), a file of the play's home folder
+MODES_EXT = "KP_DRAFT_MOVE_MODES_1"  # the extension of a client that runs modules which declare their movement types
+MODES_REFUSED = "This server's movement module needs a newer Community Kingpin client."
+
+
+@scenario
+def kpnp_modes_door() -> Scenario:
+    """The server runs the example vehicle module (sv_movement), which declares its movement types and a state record.
+    A KPNP client that offers the movement modules' extension and the declaring modules' one has three extensions
+    active, is sent the level with the movement kp.movecode and the module's SHA-256, fetches the module, enters and is
+    in the game. A KPNP client that offers the movement modules' extension alone, as a client built before declaring
+    modules does, is closed at its HELLO with reason 3 and the sentence that says it needs a newer client, naming the
+    extension: it is sent no level, answers no file, does not enter and has no slot after."""
+    s = new(kpnp_modes_door, 7000)
+    module = modfile.vehicle_bytes()
+    sha = hashlib.sha256(module).hexdigest()
+    store = modfile.store_path(module)
+    s.set("sv_kpnp", "1")
+    s.set("sv_movement", VEHICLE_PATH)
+    s.content = {VEHICLE_PATH: module}
+    s.client(500, 5500, options=("kpnp", "movecode", "modes", "lab", "files", "fetch=kpmove/")).move(MOVE_MSEC)
+    s.client(700, 5500, options=("kpnp", "movecode", "files")).move(MOVE_MSEC)
+    s.expect_con(f"Movement module {VEHICLE_PATH} loaded ({len(module)} bytes, SHA-256 {sha})")
+    movement = f"movement name=kp.movecode id={sha}"
+    s.expect_kpnp_order(1, "connected", f"ext name={MODES_EXT}", "level serial=1", movement)
+    s.expect_kpnp(1, f"ext name={modfile.extension()}")
+    s.expect_kpnp_count(1, "ext name=", 3)
+    s.expect_kpnp_order(
+        1, f"file answer path={store} serial=1 entry=", f"{DONE}{store} bytes={len(module)} ", "entered serial=1"
+    )
+    files_left(s, 1)
+    s.expect_gaps(1)
+    s.expect(1, "spawned", 5000)
+    s.expect_kpnp(2, f"closed reason=3 cause=1 by_peer=1 text={MODES_REFUSED} (extension {MODES_EXT})")
+    s.expect_no_kpnp(2, "level serial=")
+    s.expect_no_kpnp(2, "file answer")
+    s.expect_no_kpnp(2, "entered serial=")
+    s.expect(2, "free", 3000)
+    return s
+
+
 @scenario
 def wide_movecode() -> Scenario:
     """A movement module runs on a wide level: the server runs the test movement module (sv_movement) and the stub game
