@@ -2010,6 +2010,21 @@ static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 	Game_Guns (ent, ucmd);
 }
 
+// a mark as the game reads it (tests/server/svscenes.py's mark scenarios): its arguments, its whole text with each '"'
+// shown as ' (a console expectation cannot hold one), and the level's serial the server set
+static void Game_Mark (void)
+{
+	char	args[512];
+	int		i;
+
+	snprintf (args, sizeof(args), "%s", gi.args ());
+	for (i = 0; args[i]; i++)
+		if (args[i] == '"')
+			args[i] = '\'';
+	(gi.dprintf) ("mark argc=%d n=[%s] text=[%s] args=[%s] lev=%d\n", gi.argc (), gi.argv (1), gi.argv (2), args,
+		(int)gi.cvar ("sv_lev", "0", 0)->value);
+}
+
 static void Game_ClientCommand (edict_t *ent)
 {
 	char	*cmd = gi.argv (0);
@@ -2023,6 +2038,8 @@ static void Game_ClientCommand (edict_t *ent)
 			if (edicts[i].inuse)
 				gi.cprintf (ent, PRINT_HIGH, "%d %s\n", i, Name (&edicts[i]));
 	}
+	else if (!strcmp (cmd, "mark"))
+		Game_Mark ();
 	else if (!strcmp (cmd, "nudge"))
 	{	// the player 16 units up at once, a place no prediction foresees (tests/host/kpnpmove.py)
 		ent->client->ps.pmove.origin[2] += 16 * 8;

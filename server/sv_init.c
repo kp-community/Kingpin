@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include "../qcommon/movelevel.h"
 
 // As in Quake II 3.19: svs and sv live here (plus the *Index scratch name).
 server_static_t	svs;				// persistant server info
@@ -240,24 +241,26 @@ void SV_CreateBaseline (void)
 /*
 =================
 SV_CheckForSavegame
+
+Returns the game library's RunFrame calls it made
 =================
 */
-void SV_CheckForSavegame (void)
+static int SV_CheckForSavegame (void)
 {
 	char		name[MAX_OSPATH];
 	FILE		*f;
 	int			i;
 
 	if (sv_noreload->value)
-		return;
+		return 0;
 
 	if (Cvar_VariableValue ("deathmatch"))
-		return;
+		return 0;
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", FS_Gamedir(), sv.name);
 	f = FS_fopen (name, "rb");
 	if (!f)
-		return;		// no savegame
+		return 0;		// no savegame
 
 	fclose (f);
 
@@ -266,12 +269,14 @@ void SV_CheckForSavegame (void)
 	// get configstrings and areaportals
 	SV_ReadLevelFile ();
 
-	if (!sv.loadgame)
-	{	// coming back to a level after being in a different
-		// level, so run it for ten seconds
-		for (i=0 ; i<10000/svs.frame_msec ; i++)
-			ge->RunFrame ();
-	}
+	if (sv.loadgame)
+		return 0;
+
+	// coming back to a level after being in a different
+	// level, so run it for ten seconds
+	for (i=0 ; i<10000/svs.frame_msec ; i++)
+		ge->RunFrame ();
+	return i;
 }
 
 
@@ -364,12 +369,17 @@ static void SV_MulticastInit (void)
 ==================
 SV_SpawnEntities
 
-The game library spawns the level's entities. Before it, wide movement starts the level (a wide level can be served
-only for a game, when KPNP can serve it); during it, the library may declare the level wide
+The game library spawns the level's entities. Before it, the level gets its serial (sv_lev, which the library may read)
+and wide movement starts the level (a wide level can be served only for a game, when KPNP can serve it); during it, the
+library may declare the level wide
 ==================
 */
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 {
+	static int	levels;		// the levels this process started
+
+	sv.lev = ++levels;
+	Cvar_FullSet ("sv_lev", va ("%i", sv.lev), CVAR_NOSET);
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();
@@ -405,8 +415,21 @@ static void SV_DecideLevel (server_state_t serverstate)
 	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide && !tables));
 }
 
-// a client slot as a level starts: its player reconnects, its movement state record starts afresh and its stuck episode
-// ends
+// the level has started: its move.level event. settle_frames: the game library's RunFrame calls after its two settling
+// ones and before server frame 1
+static void SV_LevelStarted (int settle_frames)
+{
+	mllevel_t	level;
+
+	level.lev = sv.lev;
+	level.map = sv.name;
+	level.fps = SV_SERVER_FPS;
+	level.game_frame_offset = 2 + settle_frames;
+	Movelevel_ServerLevel (&level);
+}
+
+// a client slot as a level starts: its player reconnects, its movement state record starts afresh, its stuck episode
+// ends and its mark lines' limit starts again with the server's clock
 static void SV_SlotLevelStart (client_t *cl)
 {
 	if (cl->state > cs_connected)
@@ -416,6 +439,7 @@ static void SV_SlotLevelStart (client_t *cl)
 	cl->spawn_sent = 0;
 	memset (&cl->movestate, 0, sizeof(cl->movestate));
 	Movewatch_Level (&cl->movewatch);
+	memset (&cl->mark_limit, 0, sizeof(cl->mark_limit));
 }
 
 /*
@@ -582,7 +606,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	SV_CreateBaseline ();
 
 	// check for a savegame
-	SV_CheckForSavegame ();
+	SV_LevelStarted (SV_CheckForSavegame ());
 
 	// set serverinfo variable
 	Cvar_FullSet ("mapname", sv.name, CVAR_SERVERINFO | CVAR_NOSET);

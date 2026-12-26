@@ -61,7 +61,8 @@ See the GNU General Public License for more details.
  * states max_entities N, up to the greatest a client can state), rate=N (it states a rate of N bytes a second, up to the greatest 4.5 allows, in place of the default 25000), idle (it sends no command),
  * garble (the first INPUT it sends carries a count of commands the protocol does not allow), signon (the console
  * command "say signon" is the fourteen sign-on and download commands of protocol 32 and a chat line in its place,
- * three of them with a byte 0xFF), late=MS (it says
+ * three of them with a byte 0xFF), marks (the console command "say marks" is marks no input file holds: with control and
+ * 8-bit bytes, a lone quote, 1,000 characters of text, and the command in capitals), late=MS (it says
  * nothing until MS milliseconds after the server's answer, so it is connected but has not said hello) and word=TEXT
  * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
@@ -111,6 +112,7 @@ See the GNU General Public License for more details.
 #define	SK_MATCH		48
 #define	SK_PIECE		16384		// the bytes of a held part given back to the library in one call
 #define	SK_SIGNON_MARK	"say signon"	// the console command of the input file that the option signon expands
+#define	SK_MARKS_MARK	"say marks"		// and the one the option marks expands
 #define	SK_HISTORY		64			// the snapshots kept for the step-back count (the library keeps at most 32 as bases)
 #define	SK_GAP_MOST		16			// the snapshots an entity may be absent and be counted as a gap when it comes back
 #define	SK_LAB_RATE		1000000		// the rate libkpnp's lab clients state, bytes a second
@@ -126,6 +128,7 @@ typedef struct
 	int			late;			// milliseconds after the server's answer before it says anything (0: at once)
 	qboolean	garble;
 	qboolean	signon;			// SK_SIGNON_MARK sends the sign-on and download commands of protocol 32
+	qboolean	marks;			// SK_MARKS_MARK sends the marks no input file holds
 	qboolean	idle;			// it sends no command
 	char		word[SK_WORD];	// the connect word its request carries instead of the library's ("": the library's)
 	qboolean	files;			// it writes a line for each manifest entry and its answer
@@ -209,7 +212,7 @@ typedef struct
 	skopt_t			opt;
 	qboolean		entered, closing, garbled, started;
 	int				answered;			// when it was accepted
-	int				signon_next;		// the next of the sign-on commands the option signon sends
+	int				signon_next;		// the next of the commands the option signon or marks sends
 	long			vis;				// the length of the last snapshot's area bits (-1: none in this level)
 	unsigned long long	sent, applied;		// the newest command given and the newest the server applied
 	short			stats[MAX_STATS];
@@ -381,6 +384,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->players = (int)v;
 	else if (!strcmp (option, "signon"))
 		o->signon = true;
+	else if (!strcmp (option, "marks"))
+		o->marks = true;
 	else if (!strcmp (option, "idle"))
 		o->idle = true;
 	else if (!strncmp (option, "view=", 5) && Count (option + 5, KPNP_CLIENT_LIMIT_MAX, &v))
@@ -1693,18 +1698,27 @@ static const char *const signon_commands[] =
 	"download3", "download4", "download5 maps/x.bsp", "nextdl2", "\xff" "begin 7", "begin\xff" "5", "say xy\xff" "zw"
 };
 
-// SK_SIGNON_MARK: the next of the commands, until all have gone out; false: the library has no room, ask again
-static qboolean SignOn (skc_t *k)
-{
-	int		count = (int)(sizeof(signon_commands) / sizeof(signon_commands[0]));
+#define	SK_TEN(x)	x x x x x x x x x x
 
+// marks no input file holds: control and 8-bit bytes in the text, a lone quote, 1,000 characters of text, and the
+// command in capitals
+static const char *const mark_commands[] =
+{
+	"mark 21 a\x01" "b\x1f" "c\x7f" "d\x80" "e\xe9" "f\xfe" "g", "mark 22 ab\"cd",
+	"mark 23 " SK_TEN (SK_TEN ("abcdefghi ")), "MARK 24 capitals"
+};
+
+// an input file's console command that stands for commands no input file holds (what: the log line's word): the next
+// of them, until all have gone out; false: the library has no room, ask again
+static qboolean Expand (skc_t *k, const char *what, const char *const *commands, int count)
+{
 	while (k->signon_next < count)
 	{
-		if (!Sent (k, "sign-on command", kpnp_client_console (k->client, signon_commands[k->signon_next])))
+		if (!Sent (k, what, kpnp_client_console (k->client, commands[k->signon_next])))
 			return false;
 		k->signon_next++;
 	}
-	Logf (k, "signon sent=%d", count);
+	Logf (k, "%s sent=%d", what, count);
 	k->signon_next = 0;
 	return true;
 }
@@ -1716,7 +1730,9 @@ qboolean Svkpnp_Console (int number, const char *text)
 	if (!Svkpnp_Plays (number))
 		return false;
 	if (k->opt.signon && !strcmp (text, SK_SIGNON_MARK))
-		return SignOn (k);
+		return Expand (k, "signon", signon_commands, (int)(sizeof(signon_commands) / sizeof(signon_commands[0])));
+	if (k->opt.marks && !strcmp (text, SK_MARKS_MARK))
+		return Expand (k, "marks", mark_commands, (int)(sizeof(mark_commands) / sizeof(mark_commands[0])));
 	return Sent (k, "console command", kpnp_client_console (k->client, text));
 }
 
