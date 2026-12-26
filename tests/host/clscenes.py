@@ -4153,17 +4153,17 @@ SOUND_450 = "gen/many/w449.wav"
 TABLES_FIRST = KPNP_FIRST + 1  # the first entity number past the door and the second brush entity (two client slots)
 
 
-def tables_level(s: Scene) -> None:
+def tables_level(s: Scene, *, remote: bool = True) -> None:
     """the level the scene is on (the map index so far) declares wide tables as it spawns, and names 300 models, 500
     sounds and 300 pictures past their classic sizes (with the game's own icon first, the pictures take 2 to 301); the
-    server's console says the level uses wide tables (the game's own lines are developer prints, not in the scene's
-    console)"""
+    server's console says the level uses wide tables, and with remote (a server others may join) that only KPNP clients
+    can (the game's own lines are developer prints, not in the scene's console)"""
     s.sv(0, "tables", *TABLES)
     s.sv(0, "register", "models", 300)
     s.sv(0, "register", "sounds", 500)
     s.sv(0, "register", "images", 300)
-    s.prints.append(f"The map {MAP_MODELS300} uses wide tables: the local client plays it over KPNP, and only KPNP "
-                    "clients can join.")
+    tail = ", and only KPNP clients can join." if remote else "."
+    s.prints.append(f"The map {MAP_MODELS300} uses wide tables: the local client plays it over KPNP{tail}")
 
 
 def new_tables(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
@@ -4225,10 +4225,10 @@ def kpnp_tables_single() -> Scene:
     s.settings = WIDE_SINGLE
     s.p32_first = True
     s.sv(ENTER + 5, "changemap", MAP_MODELS300)
-    tables_level(s)
+    tables_level(s, remote=False)
     s.sv(30, "changemap", MAP)  # the classic level between
     s.sv(ENTER + 5, "changemap", MAP_MODELS300)
-    tables_level(s)
+    tables_level(s, remote=False)
     s.sv(30, "ps", "stat", 1, 100)  # STAT_HEALTH, once the player is in again: a player who is not dead can be saved
     s.sv(40, "register", "models", 310)  # ten entries past the 300 of the level's start
     s.sv(50, "tables", *TABLES)  # for the level the load spawns
