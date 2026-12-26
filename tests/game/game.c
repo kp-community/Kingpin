@@ -738,6 +738,18 @@ static void Scene_Origin (edict_t *ent, char **argv)
 	gi.linkentity (ent);
 }
 
+// a movement type: normal, spectator, freeze, or its number from 0 to 255 (from 16 on, a movement module's own)
+static pmtype_t Scene_PmType (const char *s)
+{
+	if (!strcmp (s, "normal"))
+		return PM_NORMAL;
+	if (!strcmp (s, "spectator"))
+		return PM_SPECTATOR;
+	if (!strcmp (s, "freeze"))
+		return PM_FREEZE;
+	return (pmtype_t)Scene_Int (s, 0, 255);
+}
+
 static void Scene_Ps (int argc, char **argv)
 {
 	edict_t			*ent;
@@ -752,12 +764,8 @@ static void Scene_Ps (int argc, char **argv)
 	field = argv[3];
 	if (!strcmp (field, "origin") && argc == 7)
 		Scene_Origin (ent, argv + 4);
-	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "normal"))
-		ps->pmove.pm_type = PM_NORMAL;
-	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "spectator"))
-		ps->pmove.pm_type = PM_SPECTATOR;
-	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "freeze"))
-		ps->pmove.pm_type = PM_FREEZE;
+	else if (!strcmp (field, "pm_type") && argc == 5)
+		ps->pmove.pm_type = Scene_PmType (argv[4]);
 	else if (!strcmp (field, "pm_flags") && argc == 5)
 		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM);
 	else if (!strcmp (field, "gravity") && argc == 5)

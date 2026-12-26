@@ -605,7 +605,8 @@ cl 140 +forward
   FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
   `fogval2`, `sky`, `statusbar`, `light`, `sound`, `lightflare`, `junior`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
   `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
-  `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`, `pm_flags`, `gravity`,
+  `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze|N` (N a movement type,
+  0 to 255: from 16 on, a movement module's own), `pm_flags`, `gravity`,
   `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
   open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
   that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent`, `te` or `mflash` address; 1
