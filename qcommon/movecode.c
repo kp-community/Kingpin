@@ -62,7 +62,7 @@ static const struct
 	int32_t		min, max;
 	qboolean	wide;
 } movecode_ints[] = {
-	{ "s.pm_type", offsetof (kpm_out_t, s.pm_type), 1, PM_NORMAL, PM_FREEZE, false },
+	// s.pm_type is the engine's or one the module declares: MC_Mode
 	{ "s.origin", offsetof (kpm_out_t, s.origin), 3, SHRT_MIN, SHRT_MAX, true },
 	{ "s.velocity", offsetof (kpm_out_t, s.velocity), 3, SHRT_MIN, SHRT_MAX, true },
 	{ "s.pm_flags", offsetof (kpm_out_t, s.pm_flags), 1, 0, 255, false },
@@ -265,8 +265,9 @@ static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
 		return MC_Fail (why, whysize, "the declaration's state record of %d words at %d does not fit in the memory of %u",
 			m->words, offset, m->memsize);
 	if ((uint64_t)offset < (uint64_t)m->io + sizeof(kpm_io_t) && (uint64_t)offset + bytes > m->io)
-		return MC_Fail (why, whysize, "the declaration's state record of %d words at %d overlaps the %d bytes of the records at %u",
-			m->words, offset, (int)sizeof(kpm_io_t), m->io);
+		return MC_Fail (why, whysize,
+			"the declaration's state record of %d words at %d overlaps the %d bytes of the records at %u", m->words, offset,
+			(int)sizeof(kpm_io_t), m->io);
 	return true;
 }
 
@@ -380,8 +381,9 @@ ONE STEP
 ==============================================================================
 */
 
-// the step's input: pm's state and command, the position and velocity from step->wide on a wide step, step's values
-static void MC_In (kpm_in_t *in, const pmove_t *pm, const pmstep_t *step)
+// the step's input: pm's state and command, the position and velocity from step->wide on a wide step, the values of
+// step's that m reads (the others zeros)
+static void MC_In (kpm_in_t *in, const movecode_t *m, const pmove_t *pm, const pmstep_t *step)
 {
 	int		i;
 
@@ -408,7 +410,22 @@ static void MC_In (kpm_in_t *in, const pmove_t *pm, const pmstep_t *step)
 	in->snapinitial = pm->snapinitial != 0;
 	in->snap_nearest = step->snap_nearest != 0;
 	in->wide = step->wide != NULL;
-	memcpy (in->values, step->values, sizeof(in->values));
+	memcpy (in->values, step->values, m->decl.num_values * sizeof(in->values[0]));
+}
+
+// the step's input record and, after it, the declared words of the state record: state's, or zeros without one
+static void MC_Write (const movecode_t *m, byte *memory, const pmove_t *pm, const pmstep_t *step, const pmstate_t *state)
+{
+	kpm_in_t	in;
+
+	MC_In (&in, m, pm, step);
+	memcpy (memory + m->io, &in, sizeof(in));
+	if (!m->words)
+		return;
+	if (state)
+		memcpy (memory + m->decl.state_offset, state->words, m->words * sizeof(int32_t));
+	else
+		memset (memory + m->decl.state_offset, 0, m->words * sizeof(int32_t));
 }
 
 static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, char *why, int whysize)
@@ -503,6 +520,15 @@ static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmst
 	VectorCopy (out->vehicle_vec, step->vehicle_vec);
 }
 
+// a movement type the step wrote: the engine's PM_NORMAL to PM_FREEZE, or one the module declares
+static qboolean MC_Mode (const movecode_t *m, int32_t pm_type, char *why, int whysize)
+{
+	if ((pm_type >= PM_NORMAL && pm_type <= PM_FREEZE) || MC_Declared (m, pm_type))
+		return true;
+	return MC_Fail (why, whysize, "%s wrote s.pm_type %d: not PM_NORMAL to PM_FREEZE or a mode the module declares",
+		KPM_EXPORT_MOVE, pm_type);
+}
+
 // the module's memory, which must still have the size it had when the module was opened
 static byte *MC_Memory (movecode_t *m, char *why, int whysize)
 {
@@ -536,6 +562,30 @@ static byte *MC_Restore (movecode_t *m, char *why, int whysize)
 	return memory;
 }
 
+// what the step wrote, read back and checked whole: its output, its movement type and the declared words of the state
+// record; only when every check passes into pm, step and state
+static qboolean MC_Take (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
+{
+	byte		*memory = MC_Memory (m, why, whysize);
+	kpm_out_t	out;
+	int			words[PM_STATE_WORDS], bad;
+
+	if (!memory)
+		return false;
+	memcpy (&out, memory + m->io + offsetof (kpm_io_t, out), sizeof(out));
+	if (!MC_CheckOut (m, &out, step->wide != NULL, why, whysize) || !MC_Mode (m, out.s.pm_type, why, whysize))
+		return false;
+	if (m->words)
+		memcpy (words, memory + m->decl.state_offset, m->words * sizeof(words[0]));
+	bad = Movecode_StateRefused (m, words);
+	if (bad >= 0)
+		return MC_Fail (why, whysize, "%s wrote state word %d, a float that is not finite", KPM_EXPORT_MOVE, bad);
+	MC_Out (m, &out, pm, step);
+	if (state)
+		memcpy (state->words, words, m->words * sizeof(words[0]));
+	return true;
+}
+
 /*
 =================
 Movecode_Run
@@ -544,14 +594,11 @@ Movecode_Run
 qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
 {
 	byte		*memory = MC_Restore (m, why, whysize);
-	kpm_in_t	in;
-	kpm_out_t	out;
 	qboolean	called;
 
 	if (!memory)
 		return false;
-	MC_In (&in, pm, step);
-	memcpy (memory + m->io, &in, sizeof(in));
+	MC_Write (m, memory, pm, step, state);
 
 	m->pm = pm;
 	m->numtokens = 0;
@@ -559,17 +606,7 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 	called = MC_Call (m, m->move, NULL, why, whysize);
 	m->running = false;
 	m->pm = NULL;
-	if (!called)
-		return false;
-
-	memory = MC_Memory (m, why, whysize);
-	if (!memory)
-		return false;
-	memcpy (&out, memory + m->io + offsetof (kpm_io_t, out), sizeof(out));
-	if (!MC_CheckOut (m, &out, step->wide != NULL, why, whysize))
-		return false;
-	MC_Out (m, &out, pm, step);
-	return true;
+	return called && MC_Take (m, pm, step, state, why, whysize);
 }
 
 /*
