@@ -65,7 +65,13 @@ int   		paintedtime; 	// sample PAIRS
 // than could actually be referenced during gameplay,
 // because we don't want to free anything until we are
 // sure we won't need it.
-sfx_t		known_sfx[MAX_SFX];		// MAX_SFX: snd_loc.h (raised for the layer files of sound sets)
+
+// The sounds are in blocks of SFX_BLOCK, made as names are registered, at addresses that never change and that are
+// never freed (a stale sfx_t * after snd_restart points at zeroed memory): S_Shutdown zeroes them and they are reused.
+// S_SfxAt and S_SfxSlot run on the main thread only; the loader thread reads sfx->name through a pointer it was given.
+#define		SFX_BLOCK		512
+static sfx_t	**sfx_blocks;		// the blocks, in order; the array of pointers may move, the blocks do not
+static int		num_sfx_blocks;
 int			num_sfx;
 
 #define		MAX_PLAYSOUNDS	128
@@ -404,8 +410,9 @@ void S_Shutdown(void)
 
 	// free all sounds
 	S_SetRegistration ();		// the sets first (they point at sounds)
-	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	for (i=0 ; i < num_sfx ; i++)
 	{
+		sfx = S_SfxAt (i);
 		if (!sfx->name[0])
 			continue;
 		if (sfx->cache)
@@ -421,15 +428,35 @@ void S_Shutdown(void)
 // Load a sound
 // =======================================================================
 
-// the slot a new sound name takes: an empty one, or the next past num_sfx; -1 when the table is full
-static int S_FreeSlot (void)
+// the sound at index i, 0 <= i < num_sfx (every loop over the table)
+sfx_t *S_SfxAt (int i)
+{
+	return &sfx_blocks[i / SFX_BLOCK][i % SFX_BLOCK];
+}
+
+// the slot a new sound name takes: an empty one, or the next past num_sfx, in a new block when the blocks are all
+// used; -1 when there is no memory for a block
+static int S_SfxSlot (void)
 {
 	int		i;
 
 	for (i=0 ; i < num_sfx ; i++)
-		if (!known_sfx[i].name[0])
+		if (!S_SfxAt (i)->name[0])
 			return i;
-	return num_sfx < MAX_SFX ? num_sfx : -1;
+	if (num_sfx == num_sfx_blocks * SFX_BLOCK)
+	{
+		sfx_t	**blocks = realloc (sfx_blocks, (num_sfx_blocks + 1) * sizeof(*blocks));
+		sfx_t	*block;
+
+		if (!blocks)
+			return -1;
+		sfx_blocks = blocks;
+		block = calloc (SFX_BLOCK, sizeof(*block));
+		if (!block)
+			return -1;
+		sfx_blocks[num_sfx_blocks++] = block;
+	}
+	return num_sfx;
 }
 
 // frees every sound the current registration has not registered (while a map registers its sounds: the earlier map's)
@@ -441,8 +468,9 @@ static void S_DropUnregistered (void)
 
 	S_AsyncFlush ();
 	S_SetRegistration ();	// every set is read again (the load loop of S_EndRegistration attaches them)
-	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	for (i=0 ; i < num_sfx ; i++)
 	{
+		sfx = S_SfxAt (i);
 		if (!sfx->name[0] || sfx->registration_sequence == s_registration_sequence)
 			continue;
 		if (sfx->cache)	// it is possible to have a leftover
@@ -478,31 +506,29 @@ sfx_t *S_FindName (char *name, qboolean create)
 
 	// see if already loaded
 	for (i=0 ; i < num_sfx ; i++)
-		if (!strcmp(known_sfx[i].name, name))
-		{
-			return &known_sfx[i];
-		}
+		if (!strcmp(S_SfxAt (i)->name, name))
+			return S_SfxAt (i);
 
 	if (!create)
 		return NULL;
 
-	// a full table while a map registers its sounds first drops the earlier map's sounds, as the end of the registration
-	// does; a name that still does not fit is not loaded
-	i = S_FreeSlot ();
+	// a table that cannot grow (no memory) while a map registers its sounds first drops the earlier map's sounds, as the
+	// end of the registration does; a name that still has no slot is not loaded
+	i = S_SfxSlot ();
 	if (i < 0 && s_registering)
 	{
 		S_DropUnregistered ();
-		i = S_FreeSlot ();
+		i = S_SfxSlot ();
 	}
 	if (i < 0)
 	{
-		Com_Printf ("WARNING: the sound table is full (%i sounds), %s is not loaded\n", MAX_SFX, name);
+		Com_Printf ("WARNING: no memory for the sound table (%i sounds), %s is not loaded\n", num_sfx, name);
 		return NULL;
 	}
 	if (i == num_sfx)
 		num_sfx++;
 
-	sfx = &known_sfx[i];
+	sfx = S_SfxAt (i);
 	memset (sfx, 0, sizeof(*sfx));
 	strcpy (sfx->name, name);
 	sfx->registration_sequence = s_registration_sequence;
@@ -518,7 +544,7 @@ sfx_t *S_FindNameTry (char *name)
 {
 	sfx_t	*sfx = S_FindName (name, false);
 
-	if (sfx || S_FreeSlot () < 0)
+	if (sfx || S_SfxSlot () < 0)
 		return sfx;
 	return S_FindName (name, true);
 }
@@ -579,8 +605,9 @@ int S_LoadAllSounds (void)
 
 	if (!sound_started)
 		return 0;
-	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	for (i=0 ; i < num_sfx ; i++)
 	{
+		sfx = S_SfxAt (i);
 		if (!sfx->name[0])
 			continue;
 		had = sfx->cache != NULL;
@@ -605,8 +632,9 @@ void S_EndRegistration (void)
 	S_DropUnregistered ();	// free any sounds not from this registration sequence
 
 	// make sure the others are paged in
-	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	for (i=0 ; i < num_sfx ; i++)
 	{
+		sfx = S_SfxAt (i);
 		if (sfx->cache)
 		{
 			size = sfx->cache->length*sfx->cache->width;
@@ -637,8 +665,9 @@ void S_FreeSounds (void)
 	S_AsyncFlush ();
 	S_ModelSoundsClear ();		// the model sounds' existence may be another answer from the new files
 	S_SetRegistration ();
-	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	for (i=0 ; i < num_sfx ; i++)
 	{
+		sfx = S_SfxAt (i);
 		if (sfx->cache)
 		{
 			Z_Free (sfx->cache);
@@ -1213,7 +1242,7 @@ void S_AddLoopSounds (void)
 	channel_t	*ch;
 	sfx_t		*sfx;
 	sfxcache_t	*sc;
-	int			num;
+	int			num, count;
 	entity_state_t	*ent;
 	vec3_t		org;
 
@@ -1226,17 +1255,20 @@ void S_AddLoopSounds (void)
 	if (!cl.sound_prepped)
 		return;
 
-	for (i=0 ; i<cl.frame.num_entities ; i++)
+	count = cl.frame.num_entities;		// the frame's entities, read once for the loops below
+	for (i=0 ; i<count ; i++)
 	{
 		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);
 		ent = &cl_parse_entities[num];
 		sounds[i] = ent->sound;
 	}
 
-	for (i=0 ; i<cl.frame.num_entities ; i++)
+	for (i=0 ; i<count ; i++)
 	{
 		if (!sounds[i])
 			continue;
+		if ((unsigned)sounds[i] >= (unsigned)cl.num_sounds)
+			continue;		// not an entry of the level's table
 
 		sfx = cl.sound_precache[sounds[i]];
 		if (!sfx)
@@ -1256,7 +1288,7 @@ void S_AddLoopSounds (void)
 		CL_GetEntitySoundOrigin (ent->number, org);
 		S_SpatializeOrigin (org, 255.0, SOUND_LOOPATTENUATE,
 			&left_total, &right_total);
-		for (j=i+1 ; j<cl.frame.num_entities ; j++)
+		for (j=i+1 ; j<count ; j++)
 		{
 			if (sounds[j] != sounds[i])
 				continue;
@@ -1598,8 +1630,9 @@ void S_SoundList(void)
 	int		size, total;
 
 	total = 0;
-	for (sfx=known_sfx, i=0 ; i<num_sfx ; i++, sfx++)
+	for (i=0 ; i<num_sfx ; i++)
 	{
+		sfx = S_SfxAt (i);
 		if (!sfx->name[0])
 			continue;
 		sc = sfx->cache;

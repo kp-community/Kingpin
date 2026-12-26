@@ -24,19 +24,24 @@ See the GNU General Public License for more details.
  * --wrap=kpnp_server_level_begin, the setting host_kpnp_movement NAME gives the server's levels that movement with no
  * identity, one the client does not know (the scene kpnp_wide_none). With --wrap=MSG_KpnpClasses, the setting
  * host_kpnp_nostate (non-zero) makes the server declare none of the player's movement state words, which its movement
- * module still keeps and sends nothing of (the scene kpnp_vehicle_withheld).
+ * module still keeps and sends nothing of (the scene kpnp_vehicle_withheld). With --wrap=kpnp_server_tick, the setting
+ * host_kpnp_late "NAME ENTRIES" makes the server declare a further table of that name with that many entries, once, after
+ * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late). With
+ * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part N makes the server declare parts.wide from its next level on and
+ * give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
+ * kpnp_part_past_table and kpnp_part_int_max).
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
 #include "../../qcommon/msg_kpnp.h"
 
-const kpnp_table_desc *__real_MSG_KpnpTableDescs (size_t *count);
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (size_t *count);
+const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
 
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (size_t *count)
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count)
 {
 	static kpnp_table_desc	wide[32];
-	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (count);
+	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, count);
 	char					name[64];
 	unsigned long long		entries;
 	size_t					i;
@@ -64,23 +69,41 @@ int __wrap_CM_NumAreas (void)
 	return areas > 0 ? areas : __real_CM_NumAreas ();
 }
 
-void __real_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw);
-void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw);
+void __real_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
+void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
 
-void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw)
+void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts)
 {
 	pmwide_t	far = *pmw;
 
 	far.origin[0] += (int)Cvar_VariableValue ("host_kpnp_far");
-	__real_MSG_KpnpPlayerRow (row, ps, &far);
+	__real_MSG_KpnpPlayerRow (row, ps, &far, wideparts);
 }
 
-const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, size_t *count);
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, size_t *count);
+const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
 
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, size_t *count)
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count)
 {
-	return __real_MSG_KpnpClasses (numvalues, Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate, count);
+	return __real_MSG_KpnpClasses (numvalues, Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate,
+		wideparts || Cvar_VariableString ("host_kpnp_part")[0], count);
+}
+
+void __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
+void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
+
+void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts)
+{
+	const char		*part = Cvar_VariableString ("host_kpnp_part");
+	entity_state_t	hostile = *s;
+
+	if (!part[0])
+	{
+		__real_MSG_KpnpEntityRow (row, s, wideparts);
+		return;
+	}
+	hostile.model_parts[0].modelindex = atoi (part);
+	__real_MSG_KpnpEntityRow (row, &hostile, true);
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);
@@ -96,4 +119,31 @@ kpnp_result __wrap_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_des
 	other.movement = movement;
 	other.move_id = kpnp_span_of (NULL, 0);
 	return __real_kpnp_server_level_begin (s, &other);
+}
+
+kpnp_result __real_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_rows *world);
+kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_rows *world);
+
+// the table's number: one the engine's own tables do not have
+#define	LATE_TABLE_ID	90
+
+kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_rows *world)
+{
+	kpnp_result			r = __real_kpnp_server_tick (s, t, world);
+	kpnp_table_desc		desc;
+	char				name[64];
+	unsigned long long	entries;
+
+	if (sscanf (Cvar_VariableString ("host_kpnp_late"), "%63s %llu", name, &entries) != 2)
+		return r;
+	Cvar_Set ("host_kpnp_late", "");
+	memset (&desc, 0, sizeof(desc));
+	desc.size = sizeof(desc);
+	desc.id = kpnp_table_id_of (LATE_TABLE_ID);
+	desc.entries = entries;
+	desc.length = MAX_QPATH - 1;
+	desc.name = name;
+	if (kpnp_server_tables (s, &desc, 1) != KPNP_OK)
+		Com_Printf ("host_kpnp_late: the library refused the table\n");
+	return r;
 }

@@ -80,7 +80,7 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 
 		if (ent->solid == 31)
 		{	// special value for bmodel
-			cmodel = w->models[ent->modelindex];
+			cmodel = (unsigned)ent->modelindex < (unsigned)w->num_models ? w->models[ent->modelindex] : NULL;
 			if (!cmodel)
 				continue;
 			headnode = cmodel->headnode;
@@ -240,7 +240,7 @@ int		CL_WorldPointContents (const cl_world_t *w, vec3_t point)
 		if (ent->solid != 31) // special value for bmodel
 			continue;
 
-		cmodel = w->models[ent->modelindex];
+		cmodel = (unsigned)ent->modelindex < (unsigned)w->num_models ? w->models[ent->modelindex] : NULL;
 		if (!cmodel)
 			continue;
 

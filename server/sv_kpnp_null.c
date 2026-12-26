@@ -113,3 +113,7 @@ void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const 
 void SV_KpnpConfigstring (int index)
 {
 }
+
+void SV_KpnpTableEntry (restable_t t, int index)
+{
+}

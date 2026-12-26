@@ -29,8 +29,8 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 #include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
 
-#define	CLK_MAX_BYTES		(1024 * 1024)		// the tables' and the manifest's share of the level's memory
-#define	CLK_ARENA_BUDGET	(16 * 1024 * 1024)	// the level's memory: tables, classes and the snapshots kept
+#define	CLK_MAX_TABLE_BYTES	(4 * 1024 * 1024)	// the table values a level may hold (KP-RFC 0003 4.5's default)
+#define	CLK_MAX_MANIFEST	(1024 * 1024)		// a level's manifest
 #define	CLK_VERSION			1					// the KPNP version the connect word offers
 #define	CLK_RESUME_PIECE	(16 * 1024)			// a resumed fetch's held bytes are given back in pieces of this size,
 #define	CLK_RESUME_FRAME	(1024 * 1024)		// and at most this many a frame
@@ -118,13 +118,13 @@ static void CLK_Limits (kpnp_limits *l)
 	l->rate = kpnp_rate_of (CLK_PlayRate ());
 	l->window = NETKPNP_WINDOW;
 	l->max_message = CLK_MAX_MESSAGE;
-	l->max_table_bytes = CLK_MAX_BYTES;
-	l->max_manifest = CLK_MAX_BYTES;
+	l->max_table_bytes = CLK_MAX_TABLE_BYTES;
+	l->max_manifest = CLK_MAX_MANIFEST;
 	l->ack_delay = kpnp_dur_of_ms (CLK_ACK_DELAY_MS);
 	l->max_entities = MAX_EDICTS;
 	l->max_classes = 64;
 	l->max_tables = CLK_MAX_TABLES;
-	l->max_table_entries = 8192;
+	l->max_table_entries = KPNP_TABLE_ENTRIES;
 	l->history = 32;
 	l->max_parts = 32;
 }
@@ -162,7 +162,7 @@ static qboolean CLK_Create (void)
 	cfg.limits = &limits;
 	cfg.alloc = &alloc;
 	cfg.random = &rnd;
-	cfg.level_arena_budget = CLK_ARENA_BUDGET;
+	cfg.level_arena_budget = 0;		// the library's default, sized from the limits: a ceiling, memory is taken as a level needs it
 	cfg.keep_table_values = 1;		// so that a recording can start in a level
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.versions = &version;
@@ -488,15 +488,30 @@ static qboolean CLK_Movement (clk_close_t *why)
 	return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "this client cannot run the level's movement module %s: %s", path, reason);
 }
 
+// the first brush model the level's table names that the map does not have, or NULL (CM_InlineModel ends the level on a
+// number the map does not have, and the refresh looks the models up)
+static const char *CLK_MissingBrushModel (void)
+{
+	const char	*name;
+	int			i;
+
+	for (i = 1; i < cl.num_models && RT_WalkOn (RT_MODELS, i, CL_TableName (RT_MODELS, i)); i++)
+	{
+		name = CL_TableName (RT_MODELS, i);
+		if (name[0] == '*' && (atoi (name + 1) < 1 || atoi (name + 1) >= CM_NumInlineModels ()))
+			return name;
+	}
+	return NULL;
+}
+
 // the level is loaded here, once its files are held or fetched: its map must be found, installed or fetched, and be the
 // same as the server's, and the movement it names must be one the client can run
 static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 {
 	char		*map = cl.configstrings[CS_MODELS+1];
+	const char	*missing;
 	unsigned	checksum;
 	kpnp_result	r;
-
-	int			i;
 
 	CL_FilesLog (clk.answers_waited);
 	if (!map[0] || FS_LoadFile (map, NULL) < 0)
@@ -507,12 +522,9 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 			CL_FileDiffers (map);
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s differs from the server's", map);
 	}
-	// the brush models the refresh looks up (CM_InlineModel ends the level on a number the map does not have)
-	for (i = 1; i < MAX_MODELS && cl.configstrings[CS_MODELS+i][0]; i++)
-		if (cl.configstrings[CS_MODELS+i][0] == '*' && (atoi (cl.configstrings[CS_MODELS+i] + 1) < 1
-			|| atoi (cl.configstrings[CS_MODELS+i] + 1) >= CM_NumInlineModels ()))
-			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the map has no brush model %s",
-				cl.configstrings[CS_MODELS+i]);
+	missing = CLK_MissingBrushModel ();
+	if (missing)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the map has no brush model %s", missing);
 	if (!CLK_Movement (why))
 		return false;
 	cl_redl_map[0] = 0;
@@ -1320,7 +1332,7 @@ static qboolean CLK_PlayCreate (void)
 	cfg.size = sizeof(cfg);
 	cfg.limits = &limits;
 	cfg.alloc = &alloc;
-	cfg.level_arena_budget = CLK_ARENA_BUDGET;
+	cfg.level_arena_budget = 0;		// the library's default, sized from the limits: a ceiling, memory is taken as a level needs it
 	cfg.max_message = CLK_MAX_MESSAGE;
 	r = kpnp_demo_player_create (&cfg, &clk.player);
 	if (r == KPNP_OK)

@@ -200,8 +200,8 @@ static ejector_t *CasFind (const char *name, int load)
 	e->state = 1;
 	ej_loaded++;
 	if (e->def.hide_model[0])
-		for (i = 1; i < MAX_MODELS && cl.configstrings[CS_MODELS + i][0]; i++)
-			if (!Q_strcasecmp (cl.configstrings[CS_MODELS + i], e->def.hide_model))
+		for (i = 1; i < cl.num_models && RT_WalkOn (RT_MODELS, i, CL_TableName (RT_MODELS, i)); i++)
+			if (!Q_strcasecmp ((char *)CL_TableName (RT_MODELS, i), e->def.hide_model))
 				e->hide_mi = i;
 	return e;
 }
@@ -236,9 +236,9 @@ void CL_CasingsLoad (void)
 	CL_CasingsClear ();
 	if (!cl_casings || !cl_casings->value || !re.ModelAnimDef)
 		return;
-	for (i = 1; i < MAX_MODELS && cl.configstrings[CS_MODELS + i][0]; i++)
+	for (i = 1; i < cl.num_models && RT_WalkOn (RT_MODELS, i, CL_TableName (RT_MODELS, i)); i++)
 	{
-		const ranim_def_t	*def = cl.model_draw[i] ? re.ModelAnimDef (cl.model_draw[i]) : NULL;
+		const ranim_def_t	*def = cl.model_draw[i] && CL_TableName (RT_MODELS, i)[0] ? re.ModelAnimDef (cl.model_draw[i]) : NULL;
 
 		if (def && def->eject[0])
 			CasFind (def->eject, 1);
@@ -340,7 +340,7 @@ static void CasTrace (void *ctx, const float *s, const float *e, float r, cas_tr
 		cmodel_t		*cmodel;
 		trace_t			tb;
 
-		if (ent->solid != 31)
+		if (ent->solid != 31 || (unsigned)ent->modelindex >= (unsigned)cl.num_models)
 			continue;
 		cmodel = cl.model_clip[ent->modelindex];
 		if (!cmodel)
@@ -359,7 +359,7 @@ static void CasTrace (void *ctx, const float *s, const float *e, float r, cas_tr
 				t = tb;
 			brush = 1;
 			if (tb.startsolid || tb.allsolid)
-				Com_sprintf (cas_last_solid, sizeof(cas_last_solid), " [brush entity %i model %s]", ent->number, cl.configstrings[CS_MODELS + ent->modelindex]);
+				Com_sprintf (cas_last_solid, sizeof(cas_last_solid), " [brush entity %i model %s]", ent->number, CL_TableName (RT_MODELS, ent->modelindex));
 		}
 		else if (tb.startsolid)
 			t.startsolid = true;

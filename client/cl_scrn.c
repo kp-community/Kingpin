@@ -1512,6 +1512,12 @@ static int HudPY (int v, int move)
 	return HudY (SCR_HudClassic () ? v : v + move);
 }
 
+// the name of picture index in the level's image table, for the renderer's calls, which take a plain char pointer
+static char *SCR_ImageName (int index)
+{
+	return (char *)CL_TableName (RT_IMAGES, index);
+}
+
 /*
 Kingpin's layout interpreter (second argument is (int)scr_hud->value).
 Quake II's command set minus pic/pnum/rnum/anum-as-icon, plus Kingpin's own HUD commands: xm/ym, leader, ds, dmstr, teampic,
@@ -1645,11 +1651,11 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 		{
 			token = COM_Parse (&s);
 			n = atoi (token);
-			if (n >= 8 && SCR_LayoutStat (n, &index) && index >= 0 && index < MAX_IMAGES && cl.configstrings[CS_IMAGES+index][0])
+			if (n >= 8 && SCR_LayoutStat (n, &index) && index >= 0 && index < cl.num_images && SCR_ImageName (index)[0])
 			{
 				SCR_AddDirtyPoint (x, y);
 				SCR_AddDirtyPoint (x+23, y+23);
-				re.DrawPicAlpha (x, y, cl.configstrings[CS_IMAGES+index], picalpha);
+				re.DrawPicAlpha (x, y, SCR_ImageName (index), picalpha);
 			}
 			continue;
 		}
@@ -2406,11 +2412,11 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			token = COM_Parse (&s);
 			if (!SCR_LayoutStat (atoi (token), &index))
 				continue;
-			if (index < 0 || index >= MAX_IMAGES)
+			if (index < 0 || index >= cl.num_images)
 				Com_Error (ERR_DROP, "Pic index out of range");
 			{
-				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);		// patch: ammo icon 11 left, 8 up
-				re.DrawStretchPicAlpha (HudPX(606, -11), HudPY(438, -8), (int)(w * 0.75), (int)(h * 0.75), cl.configstrings[CS_IMAGES+index], 0.75f);
+				re.DrawGetPicSize (&w, &h, SCR_ImageName (index));		// patch: ammo icon 11 left, 8 up
+				re.DrawStretchPicAlpha (HudPX(606, -11), HudPY(438, -8), (int)(w * 0.75), (int)(h * 0.75), SCR_ImageName (index), 0.75f);
 			}
 			continue;
 		}
@@ -2448,14 +2454,14 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			token = COM_Parse (&s);
 			if (!SCR_LayoutStat (atoi (token), &index))
 				continue;
-			if (index < 0 || index >= MAX_IMAGES)
+			if (index < 0 || index >= cl.num_images)
 				Com_Error (ERR_DROP, "Pic index out of range");
-			re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
+			re.DrawGetPicSize (&w, &h, SCR_ImageName (index));
 			alpha = cl.frame.playerstate.stats[0x11] * 0.00392156862745098;
 			value = cl.frame.playerstate.stats[STAT_CASH_PICKUP];
 			if (SCR_HudClassic ())
 			{
-				re.DrawStretchPicAlpha (HudX(302), HudY(438), (int)(w * 0.8), (int)(h * 0.8), cl.configstrings[CS_IMAGES+index], alpha);
+				re.DrawStretchPicAlpha (HudX(302), HudY(438), (int)(w * 0.8), (int)(h * 0.8), SCR_ImageName (index), alpha);
 				if (value)
 					SCR_DrawField (HudX(335), HudY(445), 1, 3, value, zero_offsets);
 				continue;
@@ -2468,7 +2474,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			iy = HudY(438);
 			if (iy > viddef.height - h)
 				iy = viddef.height - h;
-			re.DrawPicAlpha (ix, iy, cl.configstrings[CS_IMAGES+index], alpha);
+			re.DrawPicAlpha (ix, iy, SCR_ImageName (index), alpha);
 			if (value)
 				SCR_DrawFieldAlpha (ix - 52, iy + (h - 20) / 2, 1, 3, value, zero_offsets, alpha);
 			continue;

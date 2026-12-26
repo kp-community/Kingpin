@@ -296,26 +296,29 @@ static void SVF_Model (svf_list_t *l, const char *name)
 }
 
 // the models after the map (not an inline model, "*", nor a player's, "#")
-static void SVF_Models (svf_list_t *l, const char (*cs)[MAX_QPATH])
+static void SVF_Models (svf_list_t *l, const svf_level_t *level)
 {
+	const char *const	*name = level->names[RT_MODELS];
 	int		i;
 
-	for (i = 2; i < MAX_MODELS && cs[CS_MODELS+i][0]; i++)
-		if (cs[CS_MODELS+i][0] != '*' && cs[CS_MODELS+i][0] != '#')
-			SVF_Model (l, cs[CS_MODELS+i]);
+	for (i = 2; i < level->size[RT_MODELS] && RT_WalkOn (RT_MODELS, i, name[i]); i++)
+		if (name[i][0] && name[i][0] != '*' && name[i][0] != '#')
+			SVF_Model (l, name[i]);
 }
 
 // the sounds (not a player's sound by gender, "*"), and the pictures that are files ("/" names)
-static void SVF_SoundsImages (svf_list_t *l, const char (*cs)[MAX_QPATH])
+static void SVF_SoundsImages (svf_list_t *l, const svf_level_t *level)
 {
+	const char *const	*sound = level->names[RT_SOUNDS];
+	const char *const	*image = level->names[RT_IMAGES];
 	char	path[MAX_QPATH];
 	int		i;
 
-	for (i = 1; i < MAX_SOUNDS && cs[CS_SOUNDS+i][0]; i++)
-		if (cs[CS_SOUNDS+i][0] != '*')
-			SVF_AddMade (l, DL_SoundFile (cs[CS_SOUNDS+i], path, sizeof(path)), path);
-	for (i = 1; i < MAX_IMAGES && cs[CS_IMAGES+i][0]; i++)
-		if (DL_ImageFile (cs[CS_IMAGES+i], path, sizeof(path)))
+	for (i = 1; i < level->size[RT_SOUNDS] && RT_WalkOn (RT_SOUNDS, i, sound[i]); i++)
+		if (sound[i][0] != '*')
+			SVF_AddMade (l, DL_SoundFile (sound[i], path, sizeof(path)), path);
+	for (i = 1; i < level->size[RT_IMAGES] && RT_WalkOn (RT_IMAGES, i, image[i]); i++)
+		if (DL_ImageFile (image[i], path, sizeof(path)))
 			SVF_Add (l, path, false);
 }
 
@@ -332,7 +335,7 @@ static void SVF_SkyTextures (svf_list_t *l, const char *sky)
 			SVF_AddMade (l, DL_TextureFile (CM_TextureName (i), path, sizeof(path)), path);
 }
 
-int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
+int SV_FilesBuild (const svf_level_t *level, const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
 	size_t body_max, int *left_out)
 {
 	svf_list_t	l;
@@ -343,10 +346,10 @@ int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int
 	l.max = max;
 	l.body_max = body_max;
 
-	SVF_Add (&l, cs[CS_MODELS+1], true);
-	SVF_Models (&l, cs);
-	SVF_SoundsImages (&l, cs);
-	SVF_SkyTextures (&l, cs[CS_SKY]);
+	SVF_Add (&l, level->names[RT_MODELS][1], true);
+	SVF_Models (&l, level);
+	SVF_SoundsImages (&l, level);
+	SVF_SkyTextures (&l, level->sky);
 	for (i = 0; i < dl_num_fixed; i++)
 		SVF_Add (&l, dl_fixed_files[i], false);
 	for (i = 0; i < ndl; i++)

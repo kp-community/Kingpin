@@ -217,7 +217,7 @@ static int S_SetFileInfo (void *ctx, const char *name, ss_file_t *out)
 	s = S_FindNameTry ((char *)name);
 	if (!s)
 	{
-		out->refused = "the sound table is full";
+		out->refused = "no memory for the sound table";
 		return 0;
 	}
 	s->registration_sequence = s_registration_sequence;
@@ -284,7 +284,7 @@ void S_SetAttach (sfx_t *s)
 		sfx_t	*t = S_FindNameTry (def->use);
 
 		if (!t)
-			SS_Finding (def, path, def->use_line, 0, S_SetReport, NULL, "'use': the sound table is full (%i sounds): the set is rejected", MAX_SFX);
+			SS_Finding (def, path, def->use_line, 0, S_SetReport, NULL, "'use': no memory for the sound table (%i sounds): the set is rejected", num_sfx);
 		else
 		{
 			t->registration_sequence = s_registration_sequence;
@@ -356,10 +356,10 @@ void S_SetRegistration (void)
 
 	S_SetStopAll ();
 	for (i = 0; i < num_sfx; i++)
-		if (known_sfx[i].kp_set && known_sfx[i].kp_set->owner != &known_sfx[i])
-			S_SetDetach (&known_sfx[i]);		// users first: the owner frees the set
+		if (S_SfxAt (i)->kp_set && S_SfxAt (i)->kp_set->owner != S_SfxAt (i))
+			S_SetDetach (S_SfxAt (i));		// users first: the owner frees the set
 	for (i = 0; i < num_sfx; i++)
-		S_SetDetach (&known_sfx[i]);
+		S_SetDetach (S_SfxAt (i));
 }
 
 // S_AddLoopSounds: an entity loop sound plays its plain file; one line per sound says so
@@ -1291,7 +1291,7 @@ static void S_SetList_f (void)
 
 	for (i = 0; i < num_sfx; i++)
 	{
-		sfx_t		*s = &known_sfx[i];
+		sfx_t		*s = S_SfxAt (i);
 		sndset_t	*set = s->kp_set;
 		int			bytes = 0, files = 0;
 
