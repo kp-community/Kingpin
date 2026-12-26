@@ -2000,7 +2000,7 @@ static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_
 	{
 		const model_part_t	*part = &s1->model_parts[j];
 
-		if ((drawn & (1u << j)) || part->modelindex <= 0 || part->modelindex == 255 || part->modelindex >= MAX_MODELS)
+		if ((drawn & (1u << j)) || part->modelindex <= 0 || part->modelindex == 255 || part->modelindex >= cl.num_models)
 			continue;
 		CL_SetEntityModel (&ent, part->modelindex);
 		memcpy (ent.skinnum_parts, part->skinnum, sizeof(ent.skinnum_parts));
