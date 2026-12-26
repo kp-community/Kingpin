@@ -1941,6 +1941,15 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 	ent->model = cl.model_draw[modelindex];
 }
 
+// the local player's module view this frame (CL_ModuleView), taken by CL_AddEntities for the player's entity and
+// the view
+static struct
+{
+	qboolean	on;
+	int			rules;		// KPM_VIEW_* bits
+	float		heading;	// degrees, with KPM_VIEW_CHASE_HEADING
+} module_view;
+
 /*
 ===============
 CL_ModuleView
@@ -1965,7 +1974,7 @@ static qboolean CL_ModuleView (int *view, float *yaw)
 		return false;
 	}
 	if (*view & KPM_VIEW_CHASE_HEADING)
-	{	// the word is a float word of the record (checked at load), which every step leaves finite
+	{	// a float word of the record (checked at load); with no step run the record is the snapshot's, from the server
 		memcpy (&heading, &cl.pred.state.words[word], sizeof(heading));
 		if (cl.pred.state.mode == ps->pmove.pm_type && isfinite (heading))
 			*yaw = heading * (180.0 / M_PI);
@@ -1983,6 +1992,27 @@ static void CL_PredictedOrigin (vec3_t origin)
 
 	for (i=0 ; i<3 ; i++)
 		origin[i] = cl.pred.origin[i] - backlerp * cl.pred.error[i];
+}
+
+/*
+===============
+CL_PlaceOwnModuleModel
+
+A module's movement in the chase camera: the local player's model is drawn where the camera follows it, the predicted
+origin, and turned to the heading it follows (else the predicted view's yaw). With the view rules it is tilted as the
+first-person view is, by the predicted pitch and roll; every part drawn with the player takes these angles. A model's
+pitch turns as a view's (positive the nose down) and its roll the other way (positive the right side up)
+===============
+*/
+static void CL_PlaceOwnModuleModel (entity_t *ent)
+{
+	CL_PredictedOrigin (ent->origin);
+	VectorCopy (ent->origin, ent->oldorigin);
+	ent->angles[YAW] = (module_view.rules & KPM_VIEW_CHASE_HEADING) ? module_view.heading : cl.pred.angles[YAW];
+	if (module_view.rules & KPM_VIEW_PITCH)
+		ent->angles[PITCH] = cl.pred.view_vec[0];
+	if (module_view.rules & KPM_VIEW_ROLL)
+		ent->angles[ROLL] = -cl.pred.view_vec[2];
 }
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
@@ -2169,17 +2199,8 @@ void CL_AddPacketEntities (frame_t *frame)
 
 		if (s1->number == cl.playernum+1)
 		{
-			int		view;
-			float	yaw;
-
-			// a module's movement in the chase camera: the player is drawn where the camera follows it, the
-			// predicted origin, and turned to the heading it follows (else the predicted view's yaw)
-			if ((cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM) && CL_ModuleView (&view, &yaw))
-			{
-				CL_PredictedOrigin (ent.origin);
-				VectorCopy (ent.origin, ent.oldorigin);
-				ent.angles[YAW] = (view & KPM_VIEW_CHASE_HEADING) ? yaw : cl.pred.angles[YAW];
-			}
+			if ((cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM) && module_view.on)
+				CL_PlaceOwnModuleModel (&ent);
 
 			if (!(s1->renderfx2 & RF2_FLAMETHROWER) && !flame_juncs2[s1->number])
 				view_flame_active = 0;
@@ -2851,6 +2872,19 @@ static void CL_ViewDragAngles (void)
 	VectorCopy (cl.viewangles, cl.refdef.viewangles);
 }
 
+// a module's vehicle tilts the first-person view with its predicted pitch and roll (the view rules), the eye turned
+// about the origin; height is the eye's above it
+static void CL_ModuleViewTilt (float height)
+{
+	if (module_view.rules & KPM_VIEW_PITCH)
+		cl.refdef.viewangles[PITCH] += cl.pred.view_vec[0];
+	if (module_view.rules & KPM_VIEW_ROLL)
+		cl.refdef.viewangles[ROLL] += cl.pred.view_vec[2];
+	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
+	cl.refdef.vieworg[2] -= height;
+	VectorMA (cl.refdef.vieworg, height, cl.v_up, cl.refdef.vieworg);
+}
+
 /*
 ===============
 CL_CalcViewValues
@@ -2868,20 +2902,16 @@ void CL_CalcViewValues (void)
 	int			dt;
 	vec3_t		fwd, up, angs, dir, diff, tmp, endpt, target;
 	trace_t		trace;
-	qboolean	module;
-	int			view;
-	float		heading;
 
 	ps = &cl.frame.playerstate;
 	ops = CL_OldPlayerState (&teleported, &oldw);
 
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
-	module = CL_ModuleView (&view, &heading);
 
 	// calculate the origin. The chase camera follows the predicted origin only in a module's movement: the engine's
 	// own keeps the original game's interpolated one
 	if (Movelevel_Client (cl_predict->value != 0) && !(ps->pmove.pm_flags & PMF_NO_PREDICTION)
-		&& (!(ps->pmove.pm_flags & PMF_CHASECAM) || module))
+		&& (!(ps->pmove.pm_flags & PMF_CHASECAM) || module_view.on))
 	{	// use predicted values
 		unsigned	delta;
 
@@ -2959,9 +2989,9 @@ void CL_CalcViewValues (void)
 			VectorCopy (view_weapon_angles, angs);
 			AngleVectors (angs, fwd, NULL, up);
 		}
-		else if (view & KPM_VIEW_CHASE_HEADING)
+		else if (module_view.rules & KPM_VIEW_CHASE_HEADING)
 		{	// a module's vehicle: the camera follows its heading, at the view's pitch
-			VectorSet (angs, cl.refdef.viewangles[PITCH], heading, 0);
+			VectorSet (angs, cl.refdef.viewangles[PITCH], module_view.heading, 0);
 			AngleVectors (angs, fwd, NULL, up);
 		}
 		else
@@ -3034,18 +3064,8 @@ void CL_CalcViewValues (void)
 			cl.refdef.vieworg[2] -= ps->viewoffset[2];
 			VectorMA (cl.refdef.vieworg, ps->viewoffset[2], cl.v_up, cl.refdef.vieworg);
 		}
-		else if ((view & (KPM_VIEW_ROLL | KPM_VIEW_PITCH)) && !CL_ViewDragging ())
-		{	// a module's vehicle tilts the view with its predicted pitch and roll, the eye about the origin
-			float	height = ops->viewoffset[2] + lerp * (ps->viewoffset[2] - ops->viewoffset[2]);
-
-			if (view & KPM_VIEW_PITCH)
-				cl.refdef.viewangles[PITCH] += cl.pred.view_vec[0];
-			if (view & KPM_VIEW_ROLL)
-				cl.refdef.viewangles[ROLL] += cl.pred.view_vec[2];
-			AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
-			cl.refdef.vieworg[2] -= height;
-			VectorMA (cl.refdef.vieworg, height, cl.v_up, cl.refdef.vieworg);
-		}
+		else if ((module_view.rules & (KPM_VIEW_ROLL | KPM_VIEW_PITCH)) && !CL_ViewDragging ())
+			CL_ModuleViewTilt (ops->viewoffset[2] + lerp * (ps->viewoffset[2] - ops->viewoffset[2]));
 	}
 
 	// interpolate field of view
@@ -3145,6 +3165,7 @@ void CL_AddEntities (void)
 //	CL_AddDLights ();
 //	CL_AddLightStyles ();
 
+	module_view.on = CL_ModuleView (&module_view.rules, &module_view.heading);
 	V_SceneAssembling ();
 	CL_AddPacketEntities (&cl.frame);
 	CL_AddTEnts ();
