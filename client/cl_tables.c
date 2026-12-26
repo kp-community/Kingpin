@@ -20,6 +20,8 @@ See the GNU General Public License for more details.
 // entries past the classic range keep their names here, not in the configuration strings). Everything is malloc, realloc
 // and free; an entry of a block past its table's size is always zero.
 
+#include <stdint.h>
+
 #include "client.h"
 
 typedef struct
