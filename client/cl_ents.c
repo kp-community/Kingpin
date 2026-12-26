@@ -255,7 +255,7 @@ void CL_AddProjectiles (void)
 			continue; // not present this frame (it was in the previous frame)
 		}
 
-		ent.model = cl.model_draw[pr->modelindex];
+		ent.model = pr->modelindex < cl.num_models ? cl.model_draw[pr->modelindex] : NULL;
 
 		// interpolate origin
 		for (j=0 ; j<3 ; j++)
@@ -375,7 +375,7 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 	if (bits & U_NUMPARTS)
 		to->num_parts = MSG_ReadByte (&net_message);
 	if (bits & U_MODELPARTS)
-		MSG_ReadModelParts (&net_message, to->model_parts);
+		MSG_ReadModelParts (&net_message, to->model_parts, false);
 
 	if (bits & U_MODEL3)
 		to->model_parts[3].modelindex = MSG_ReadByte (&net_message);
@@ -448,7 +448,7 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 
 	if (bits & U_SOUND16)
 		to->sound = MSG_ReadShort (&net_message);
-	if (to->sound < 0 || to->sound >= MAX_SOUNDS)
+	if (to->sound < 0 || to->sound >= cl.num_sounds)
 		to->sound = 0;		// no such sound: the entity plays none
 
 	if (bits & U_EVENT)
@@ -1911,31 +1911,20 @@ aged:
 
 void CL_SetEntityModel (entity_t *ent, int modelindex)
 {
-	char	*s;
-	int		n, i;
-	char	buf[32];
+	char	*name;
 
-	if (!cl.model_draw[modelindex] && !cl.model_missing[modelindex] && cl.configstrings[CS_MODELS+modelindex][0])
+	if (modelindex < 0 || modelindex >= cl.num_models)
 	{
-		cl.model_draw[modelindex] = re.RegisterModel (cl.configstrings[CS_MODELS+modelindex]);
+		ent->model = NULL;
+		return;
+	}
+	name = CL_TableSlot (RT_MODELS, modelindex);
+	if (!cl.model_draw[modelindex] && !cl.model_missing[modelindex] && name[0])
+	{
+		cl.model_draw[modelindex] = re.RegisterModel (name);
 		cl.model_missing[modelindex] = (cl.model_draw[modelindex] == NULL);
-		if (cl.model_draw[modelindex] && cl.configstrings[CS_MODELSKINS+modelindex][0])
-		{
-			s = cl.configstrings[CS_MODELSKINS+modelindex];
-			n = (int)strlen (s) / 3;
-			for (i=0 ; i<n ; i++)
-			{
-				strncpy (buf, s, 3);
-				buf[3] = 0;
-				re.RegisterModelSkin (cl.model_draw[modelindex], buf);
-				strcat (buf, "p1");
-				re.RegisterModelSkin (cl.model_draw[modelindex], buf);
-				buf[3] = 0;
-				strcat (buf, "p2");
-				re.RegisterModelSkin (cl.model_draw[modelindex], buf);
-				s += 3;
-			}
-		}
+		if (cl.model_draw[modelindex])
+			CL_RegisterModelSkins (modelindex);
 	}
 	ent->model = cl.model_draw[modelindex];
 }
@@ -3104,7 +3093,7 @@ void CL_GetEntitySoundOrigin (int ent, vec3_t org)
 
 	if (old->current.solid == 31)
 	{	// bmodel: the point of its box nearest the listener
-		cmodel = cl.model_clip[old->current.modelindex];
+		cmodel = (unsigned)old->current.modelindex < (unsigned)cl.num_models ? cl.model_clip[old->current.modelindex] : NULL;
 		if (!cmodel)
 			return;
 		for (i=0 ; i<3 ; i++)

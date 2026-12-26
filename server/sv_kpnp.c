@@ -51,7 +51,7 @@ _Static_assert (sizeof(kpnp_sha256) == sizeof(fs_hash_t), "a manifest entry's ha
 static cvar_t		*sv_kpnp;
 static kpnp_server	*svk;						// NULL: KPNP off
 static qboolean		svk_remote;					// other machines may join over KPNP: sv_kpnp 1 (else svk serves the local
-												// client only, made for a wide level)
+												// client only, made for a level beyond protocol 32)
 static qboolean		svk_level;					// the object holds a declared level
 static msgk_level_log_t	svk_decl;				// the level and what it has declared: each connection's kpnp.level copies it
 static netkpnp_clock_t	svk_clock;
@@ -1089,6 +1089,43 @@ static void SVK_CodeEntry (void)
 			"hold it cannot join\n", r);
 }
 
+// the level's names for its file list: the tables' entries and the sky. The pointers are one block, which the caller
+// frees; NULL when it cannot be had
+static const char **SVK_LevelNames (svf_level_t *level)
+{
+	const char	**block, **at;
+	int			t, i, total = 0;
+
+	memset (level, 0, sizeof(*level));
+	for (t = RT_MODELS; t <= RT_IMAGES; t++)
+		total += SV_TableSize ((restable_t)t);
+	block = at = malloc ((size_t)total * sizeof(*block));
+	if (!block)
+		return NULL;
+	for (t = RT_MODELS; t <= RT_IMAGES; t++)
+	{
+		level->size[t] = SV_TableSize ((restable_t)t);
+		level->names[t] = at;
+		for (i = 0; i < level->size[t]; i++)
+			*at++ = SV_TableName ((restable_t)t, i);
+	}
+	level->sky = sv.configstrings[CS_SKY];
+	return block;
+}
+
+// a level of no names, for a list that holds the download list's, the map's textures and the fixed files only
+// (SV_FilesBuild then lets go of the list it made before)
+static void SVK_NoNames (svf_level_t *level)
+{
+	static const char *const	none[2] = { "", "" };
+	int							t;
+
+	memset (level, 0, sizeof(*level));
+	for (t = RT_MODELS; t <= RT_IMAGES; t++)
+		level->names[t] = none;
+	level->sky = "";
+}
+
 // the level's file list (12.1), before the level is sent to any connection; a list the library refuses is a console
 // line, and the level has none. What a slot held of the level before is let go.
 static void SVK_Manifest (void)
@@ -1096,6 +1133,8 @@ static void SVK_Manifest (void)
 	double		t = KPLog_Time ();
 	int			i, n, left_out, left_path;
 	kpnp_result	r;
+	svf_level_t	level;
+	const char	**names;
 
 	for (i = 0; i < maxclients->value; i++)
 		if (svs.clients[i].kpnp.id)
@@ -1103,8 +1142,15 @@ static void SVK_Manifest (void)
 			SVK_FileFree (&svs.clients[i]);
 			svs.clients[i].kpnp.fail_due = false;
 		}
-	n = SV_FilesBuild ((const char (*)[MAX_QPATH])sv.configstrings, (const char (*)[MAX_QPATH])sv.dlnames,
-		sv.num_dlnames, svk_files, SVK_FILES_MAX, SVK_MANIFEST_MAX - SVK_COUNTS_MAX, &left_out);
+	names = SVK_LevelNames (&level);
+	if (!names)
+	{
+		Com_Printf ("KPNP: the list of the level's files could not be made: no memory\n");
+		SVK_NoNames (&level);
+	}
+	n = SV_FilesBuild (&level, (const char (*)[MAX_QPATH])sv.dlnames, sv.num_dlnames, svk_files, SVK_FILES_MAX,
+		SVK_MANIFEST_MAX - SVK_COUNTS_MAX, &left_out);
+	free (names);
 	t = KPLog_Time () - t;
 	left_path = SVK_ManifestEntries (n);
 	r = kpnp_server_manifest (svk, svk_entries, (size_t)svk_num_entries);
@@ -1139,8 +1185,8 @@ static void SVK_Movement (kpnp_level_desc *level)
 	}
 }
 
-// the library refused the level: KPNP is off, and its clients are dropped. A wide level cannot then be played by
-// anyone (the local client among them), so it does not start
+// the library refused the level: KPNP is off, and its clients are dropped. A level beyond protocol 32 cannot then be
+// played by anyone (the local client among them), so it does not start
 static void SVK_LevelRefused (const char *game, const char *map, kpnp_result r)
 {
 	int		i;
@@ -1153,8 +1199,8 @@ static void SVK_LevelRefused (const char *game, const char *map, kpnp_result r)
 		if (svs.clients[i].kpnp.id)
 			SV_DropClient (&svs.clients[i]);
 	SV_KpnpShutdown (false);
-	if (SV_LevelWide ())
-		Com_Error (ERR_DROP, "This level uses wide movement, and KPNP could not declare it");
+	if (SV_LevelBeyondP32 ())
+		Com_Error (ERR_DROP, "This level %s, and KPNP could not declare it", SV_BeyondWhy ());
 }
 
 // Every level after the first is sent on the same connections (11.2). A restart and a change of the game folder go
@@ -1218,9 +1264,9 @@ qboolean SV_KpnpServesWide (void)
 void SV_KpnpWideLevel (void)
 {
 	if (!svk && !SVK_Create ())
-		Com_Error (ERR_DROP, "This level uses wide movement, and KPNP could not be set up for the local client");
+		Com_Error (ERR_DROP, "This level %s, and KPNP could not be set up for the local client", SV_BeyondWhy ());
 	if (!dedicated->value && !svk_remote && maxclients->value > 1)
-		Com_Printf ("This level uses wide movement: only the host can join (KPNP is off for other machines).\n");
+		Com_Printf ("This level %s: only the host can join (KPNP is off for other machines).\n", SV_BeyondWhy ());
 }
 
 int SV_KpnpPing (const client_t *cl)
@@ -1346,10 +1392,10 @@ static const char *SVK_Answered (client_t *cl, const client_kpnp_t *old, kpnp_re
 }
 
 // a request the library did not accept, on a level that is not open: refused unless it is the local client's on a level
-// that is not wide (on a wide level the local client is told to try again; any other was answered already)
+// that is not beyond protocol 32 (on such a level the local client is told to try again; any other was answered already)
 static qboolean SVK_Refused (const client_t *cl, qboolean open, qboolean local)
 {
-	if (open || cl->kpnp.id || (local && !SV_LevelWide ()))
+	if (open || cl->kpnp.id || (local && !SV_LevelBeyondP32 ()))
 		return false;
 	if (local)
 		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\nKPNP could not answer: connect again.\n");
@@ -1357,9 +1403,9 @@ static qboolean SVK_Refused (const client_t *cl, qboolean open, qboolean local)
 }
 
 // Every request the object admits (SVK_Admits) is put to the library. On a level that is not open, the local client's
-// request without the connect word is answered as protocol 32's (but on a wide level, which the local client plays over
-// KPNP), and nothing else gets in unless the library accepts it as KPNP. The library refuses with the sentence only on
-// such a level, so only there is it given one.
+// request without the connect word is answered as protocol 32's (but on a level beyond protocol 32, which the local
+// client plays over KPNP), and nothing else gets in unless the library accepts it as KPNP. The library refuses with the
+// sentence only on such a level, so only there is it given one.
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 {
 	static kpnp_connect_ans	ans;
@@ -1576,16 +1622,16 @@ static void SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliabl
 	}
 }
 
-// a unit as its level sends it: on a wide level what the game wrote (a buffer with a log) goes as GAMEDATA items (9.3),
-// and one whose log no longer matches its bytes (a raw write) is dropped, as protocol 32's bytes cannot hold it; any other
-// is protocol 32's bytes. Gives the kind and the bytes; *size is -1 for a unit dropped
+// a unit as its level sends it: on a level beyond protocol 32 what the game wrote (a buffer with a log) goes as GAMEDATA
+// items (9.3), and one whose log no longer matches its bytes (a raw write) is dropped, as protocol 32's bytes cannot hold
+// it; any other is protocol 32's bytes. Gives the kind and the bytes; *size is -1 for a unit dropped
 static uint32_t SVK_GameDataUnit (const sizebuf_t *unit, byte **data, int *size)
 {
 	static byte	items[SVK_ITEMS_MAX];
 
 	*data = unit->data;
 	*size = unit->cursize;
-	if (!SV_LevelWide () || !unit->log)
+	if (!SV_LevelBeyondP32 () || !unit->log)
 		return KPNP_GB_LEGACY;
 	*data = items;
 	*size = MSG_KpnpGameData (unit->log, items, sizeof(items));
@@ -1624,5 +1670,12 @@ void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const 
 void SV_KpnpConfigstring (int index)
 {
 	if (svk && svk_level && SV_KpnpSetConfigstring (svk, index) == KPNP_OK)
+		svk_decl.entries++;
+}
+
+// an entry of a table set during the game, past the configuration strings
+void SV_KpnpTableEntry (restable_t t, int index)
+{
+	if (svk && svk_level && SV_KpnpSetEntry (svk, t, index) == KPNP_OK)
 		svk_decl.entries++;
 }

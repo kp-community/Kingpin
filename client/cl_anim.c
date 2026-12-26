@@ -383,7 +383,7 @@ qboolean CL_AnimMuted (const char *sound)
 		return false;
 	mi = 0;
 	for (k = 0; k < MAX_MODEL_PARTS; k++)
-		if (cl.frame.playerstate.model_parts[k].modelindex > 0 && cl.frame.playerstate.model_parts[k].modelindex < MAX_MODELS)
+		if (cl.frame.playerstate.model_parts[k].modelindex > 0 && cl.frame.playerstate.model_parts[k].modelindex < cl.num_models)
 		{
 			mi = cl.frame.playerstate.model_parts[k].modelindex;
 			break;
@@ -423,13 +423,33 @@ void CL_AnimClear (void)
 	}
 }
 
+// the name of model index mi in the debug lines, "-" outside the table
+static const char *CL_AnimModelName (int mi)
+{
+	return mi > 0 && mi < cl.num_models ? CL_TableName (RT_MODELS, mi) : "-";
+}
+
+// what tells one model, weapon or skin from another for a tracker (a change resets it): a + 256 b + 65536 c while all three
+// are classic-sized, else a hash of the three with the top bit set, which no classic key has
+static int CL_AnimKey (int a, int b, int c)
+{
+	unsigned	h;
+
+	if ((unsigned)a < 256 && (unsigned)b < 256 && (unsigned)c < 257)
+		return a + 256 * b + 65536 * c;
+	h = (unsigned)a * 0x9E3779B1u;
+	h = (h ^ (unsigned)b) * 0x9E3779B1u;
+	h = (h ^ (unsigned)c) * 0x9E3779B1u;
+	return (int)((h ^ (h >> 15)) | 0x80000000u);
+}
+
 // the first model of the view weapon's parts (the one that drives the tracker), 0 if none
 static int CL_AnimViewWeaponModel (const player_state_t *ps)
 {
 	int		i;
 
 	for (i = 0; i < MAX_MODEL_PARTS; i++)
-		if (ps->model_parts[i].modelindex > 0 && ps->model_parts[i].modelindex < MAX_MODELS)
+		if (ps->model_parts[i].modelindex > 0 && ps->model_parts[i].modelindex < cl.num_models)
 			return ps->model_parts[i].modelindex;
 	return 0;
 }
@@ -449,11 +469,11 @@ static struct model_s *CL_AnimEntityDriver (const entity_state_t *s1)
 			m = cl.baseclientinfo.model[0];
 		return m;
 	}
-	if (s1->modelindex > 0 && s1->modelindex < MAX_MODELS)
+	if (s1->modelindex > 0 && s1->modelindex < cl.num_models)
 		return cl.model_draw[s1->modelindex];
 	if (s1->num_parts)
 		for (j = 0; j < MAX_MODEL_PARTS; j++)
-			if (s1->model_parts[j].modelindex > 0 && s1->model_parts[j].modelindex < MAX_MODELS)
+			if (s1->model_parts[j].modelindex > 0 && s1->model_parts[j].modelindex < cl.num_models)
 				return cl.model_draw[s1->model_parts[j].modelindex];
 	return NULL;
 }
@@ -502,7 +522,7 @@ void CL_AnimObserveFrame (void)
 
 	if (cl_animdebug->value >= 2)
 		CL_AnimPrint ("anim vw sf=%i t=%i gi=%i model=%s frame=%i rf8=%i prev=%i", cl.frame.serverframe, cl.frame.servertime, ps->gunindex,
-			mi ? cl.configstrings[CS_MODELS + mi] : "-", ps->gunframe, (ps->rdflags & RDF_NOLERP) != 0, CL_ANIM_VW.init ? CL_ANIM_VW.frame : -1);
+			mi ? CL_TableName (RT_MODELS, mi) : "-", ps->gunframe, (ps->rdflags & RDF_NOLERP) != 0, CL_ANIM_VW.init ? CL_ANIM_VW.frame : -1);
 
 	if (!def)
 	{
@@ -517,7 +537,7 @@ void CL_AnimObserveFrame (void)
 		o.frame_msec = cls.frame_msec;
 		o.frame = ps->gunframe;
 		o.snap = (ps->rdflags & RDF_NOLERP) != 0;
-		o.identity = mi * 256 + ps->gunindex;
+		o.identity = CL_AnimKey (ps->gunindex, mi, 0);
 		o.force_reset = ps->gunframe == 0;
 		drops0 = cla_stats.drops;
 		CLA_Observe (&CL_ANIM_VW, def, &o);
@@ -546,12 +566,12 @@ void CL_AnimObserveFrame (void)
 		def = (m && re.ModelAnimDef) ? re.ModelAnimDef (m) : NULL;
 		if (cl_animdebug->value >= 4)		// every entity of every frame: what a sidecar could be attached to (model, parts, frame)
 			CL_AnimPrint ("anim ent sf=%i e%i mi=%i %s parts=%i,%i,%i,%i:%s,%s,%s,%s frame=%i fx=%x rf2=%x", cl.frame.serverframe, s1->number, s1->modelindex,
-				(s1->modelindex > 0 && s1->modelindex < MAX_MODELS) ? cl.configstrings[CS_MODELS + s1->modelindex] : "-", s1->model_parts[0].modelindex, s1->model_parts[1].modelindex,
+				CL_AnimModelName (s1->modelindex), s1->model_parts[0].modelindex, s1->model_parts[1].modelindex,
 				s1->model_parts[2].modelindex, s1->model_parts[3].modelindex,
-				s1->model_parts[0].modelindex > 0 ? cl.configstrings[CS_MODELS + s1->model_parts[0].modelindex] : "-",
-				s1->model_parts[1].modelindex > 0 ? cl.configstrings[CS_MODELS + s1->model_parts[1].modelindex] : "-",
-				s1->model_parts[2].modelindex > 0 ? cl.configstrings[CS_MODELS + s1->model_parts[2].modelindex] : "-",
-				s1->model_parts[3].modelindex > 0 && s1->model_parts[3].modelindex < MAX_MODELS ? cl.configstrings[CS_MODELS + s1->model_parts[3].modelindex] : "-",
+				CL_AnimModelName (s1->model_parts[0].modelindex),
+				CL_AnimModelName (s1->model_parts[1].modelindex),
+				CL_AnimModelName (s1->model_parts[2].modelindex),
+				CL_AnimModelName (s1->model_parts[3].modelindex),
 				s1->frame, s1->effects, s1->renderfx2);
 		if (!def || (s1->effects & (EF_ANIM01 | EF_ANIM23 | EF_ANIM_ALL | EF_ANIM_ALLFAST | EF_ANIM_ALLFAST_NEW)))
 		{
@@ -571,7 +591,7 @@ void CL_AnimObserveFrame (void)
 		o.frame_msec = cls.frame_msec;
 		o.frame = s1->frame;
 		o.snap = (s1->renderfx2 & RF2_8) != 0;						// "same frame": the entity draws without a lerp
-		o.identity = s1->modelindex + 256 * s1->model_parts[0].modelindex + (s1->modelindex == 255 ? 65536 * ((s1->skinnum & 0xff) + 1) : 0);
+		o.identity = CL_AnimKey (s1->modelindex, s1->model_parts[0].modelindex, s1->modelindex == 255 ? (s1->skinnum & 0xff) + 1 : 0);
 		o.force_reset = s1->event == EV_PLAYER_TELEPORT || s1->event == EV_OTHER_TELEPORT;
 		drops0 = cla_stats.drops;
 		CLA_Observe (&sl->a, def, &o);

@@ -385,6 +385,17 @@ def _door(b: Bsp, tex: Callable[[str], str], light: RGB, *, glass: bool) -> tupl
     return d0, d1, dn[0], len(door)
 
 
+def _entities(padding: int, brush_entity: int) -> str:
+    """the entity string of the two rooms: the world, the door (inline model *1, or the last of the padding, when there
+    is a second brush entity), and with brush_entity a gen_brush, which the test game spawns, on that model, 120 units
+    back from the doorway"""
+    door = 1 + padding if brush_entity else 1
+    ents = f'{{\n"classname" "worldspawn"\n"sky" "gen"\n}}\n{{\n"classname" "func_door"\n"model" "*{door}"\n}}\n'
+    if brush_entity:
+        ents += f'{{\n"classname" "gen_brush"\n"model" "*{brush_entity}"\n"origin" "-120 0 0"\n}}\n'
+    return ents
+
+
 def two_rooms(
     texset: str = "gen",
     light: RGB = (170, 160, 150),
@@ -398,6 +409,7 @@ def two_rooms(
     lit: bool = True,
     qbsp: bool = False,
     padding: int = 0,
+    brush_entity: int = 0,
     bspx: Sequence[tuple[bytes, bytes]] = (),
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
@@ -406,8 +418,9 @@ def two_rooms(
     (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
     texture has a transparent border). lit False: no lighting lump, the faces keep their styles and offset 0 (a map
     compiled without lighting). padding: that many models with no faces before the door, which is then inline model
-    *(1 + padding). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX directory of these lumps
-    (Bsp.pack)"""
+    *(1 + padding). brush_entity: the number of a padding model that has the door's faces too, as a second brush
+    entity beside the door (_entities). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX directory of
+    these lumps (Bsp.pack)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -458,14 +471,17 @@ def two_rooms(
     b.leaf_brushes[solid] = [b.brush((0, 0, -16), (512, 256, 0))]
     b.models = [
         ((0, 0, 0), (512, 256, 128), (0, 0, 0), root, 0, world_faces),
-        *[(d0, d1, (0, 0, 0), door_node, world_faces, 0)] * padding,
+        *[
+            (d0, d1, (0, 0, 0), door_node, world_faces, door_faces if k == brush_entity else 0)
+            for k in range(1, padding + 1)
+        ],
         (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),
     ]
     # visibility: two clusters that see each other (rows of one byte, no zero runs)
     vis = struct.pack("<i", 2) + struct.pack("<4i", 20, 21, 22, 23) + bytes([3, 3, 3, 3])
     areas = [(0, 0), (1, 0), (1, 1)]
     portals = [(1, 2), (1, 1)]  # the doorway, for the collision code: the renderer reads leaf areas only
-    ents = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n{\n"classname" "func_door"\n"model" "*1"\n}\n'
+    ents = _entities(padding, brush_entity)
     if not lit:
         b.lighting.clear()
         b.faces = [(p, side, first, n, ti, st, min(0, lo)) for p, side, first, n, ti, st, lo in b.faces]

@@ -217,10 +217,30 @@ static void PutData (int i, const char *name, const void *data, int length)
 	files[i].length = length;
 }
 
+// the level's names as the configuration strings hold them (the tables at protocol 32's sizes)
+static int BuildLevel (const char (*dl)[MAX_QPATH], int ndl, int max, size_t body_max)
+{
+	static const char	*names[MAX_MODELS + MAX_SOUNDS + MAX_IMAGES];
+	static const int	first[RT_NUM] = {0, CS_MODELS, CS_SOUNDS, CS_IMAGES}, size[RT_NUM] = {0, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES};
+	svf_level_t			level;
+	int					t, i, n = 0;
+
+	memset (&level, 0, sizeof(level));
+	for (t = 1; t <= 3; t++)
+	{
+		level.names[t] = &names[n];
+		level.size[t] = size[t];
+		for (i = 0; i < size[t]; i++)
+			names[n++] = cs[first[t] + i];
+	}
+	level.sky = cs[CS_SKY];
+	return SV_FilesBuild (&level, dl, ndl, out, max, body_max, &left);
+}
+
 // the list as made with room for every entry and 1 MiB of bodies, and the names left out
 static int Build (int ndl)
 {
-	return SV_FilesBuild ((const char (*)[MAX_QPATH])cs, (const char (*)[MAX_QPATH])dl, ndl, out, 32, 1048576, &left);
+	return BuildLevel ((const char (*)[MAX_QPATH])dl, ndl, 32, 1048576);
 }
 
 // the list is these paths, in this order
@@ -442,6 +462,42 @@ static void test_build_sounds (void)
 	TEST_CHECK (left == 0);
 }
 
+// a level whose tables hold more than protocol 32's: the models walk on past the empty entry 255, any other empty entry
+// ends a walk, and names past the classic sizes are listed
+static void test_build_wide (void)
+{
+	static const char *const	expect[] = { "models/a/tris.glb", "models/z/tris.glb", "sound/a.wav", "sound/z.wav" };
+	static const char			*models[300], *sounds[300], *images[300];
+	svf_level_t					level;
+	int							i;
+
+	Start ();
+	for (i = 0; i < 300; i++)
+		models[i] = sounds[i] = images[i] = "";
+	for (i = 2; i < RT_PLAYER_MODEL; i++)
+		models[i] = "models/a/tris.glb";
+	models[256] = "models/z/tris.glb";
+	models[258] = "models/skipped/tris.glb";	// after an empty entry that is not 255
+	for (i = 1; i < 259; i++)
+		sounds[i] = "a.wav";
+	sounds[259] = "z.wav";
+	sounds[261] = "skipped.wav";
+	Put (0, "models/a/tris.glb", FS_HIT_FOLDER);
+	Put (1, "models/z/tris.glb", FS_HIT_FOLDER);
+	Put (2, "sound/a.wav", FS_HIT_FOLDER);
+	Put (3, "sound/z.wav", FS_HIT_FOLDER);
+	Put (4, "models/skipped/tris.glb", FS_HIT_FOLDER);
+	Put (5, "sound/skipped.wav", FS_HIT_FOLDER);
+	memset (&level, 0, sizeof(level));
+	level.names[RT_MODELS] = models;
+	level.names[RT_SOUNDS] = sounds;
+	level.names[RT_IMAGES] = images;
+	level.size[RT_MODELS] = level.size[RT_SOUNDS] = level.size[RT_IMAGES] = 300;
+	level.sky = cs[CS_SKY];
+	CheckList (SV_FilesBuild (&level, NULL, 0, out, 32, 1048576, &left), expect, 4);
+	TEST_CHECK (left == 0);
+}
+
 static void test_build_case (void)
 {
 	static const char *const	expect[] = { "pics/A.tga" };
@@ -527,15 +583,15 @@ static void test_build_limits (void)
 
 	// a path of 10 bytes, a length of 100: 1 + 10 + 1 + 32 + 1
 	one = 45;
-	TEST_CHECK (SV_FilesBuild ((const char (*)[MAX_QPATH])cs, NULL, 0, out, 32, 2 * one - 1, &left) == 1);
+	TEST_CHECK (BuildLevel (NULL, 0, 32, 2 * one - 1) == 1);
 	CheckList (1, expect, 1);
 	TEST_CHECK (left == 2);
-	TEST_CHECK (SV_FilesBuild ((const char (*)[MAX_QPATH])cs, NULL, 0, out, 32, 2 * one, &left) == 2);
+	TEST_CHECK (BuildLevel (NULL, 0, 32, 2 * one) == 2);
 	TEST_CHECK (left == 1);
-	TEST_CHECK (SV_FilesBuild ((const char (*)[MAX_QPATH])cs, NULL, 0, out, 1, 2 * one, &left) == 1);
+	TEST_CHECK (BuildLevel (NULL, 0, 1, 2 * one) == 1);
 	TEST_CHECK (left == 2);
 	files[1].length = 0;		// nothing to send: not listed, and not counted
-	TEST_CHECK (SV_FilesBuild ((const char (*)[MAX_QPATH])cs, NULL, 0, out, 32, 2 * one, &left) == 1);
+	TEST_CHECK (BuildLevel (NULL, 0, 32, 2 * one) == 1);
 	TEST_CHECK (left == 1);
 }
 
@@ -575,6 +631,7 @@ TEST_LIST = {
 	{ "build_map", test_build_map },
 	{ "build_models", test_build_models },
 	{ "build_sounds", test_build_sounds },
+	{ "build_wide", test_build_wide },
 	{ "build_case", test_build_case },
 	{ "build_space", test_build_space },
 	{ "build_long", test_build_long },

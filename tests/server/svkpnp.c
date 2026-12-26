@@ -30,6 +30,7 @@ See the GNU General Public License for more details.
  *                                               of them (number:model, frame and origin)
  *   stats INDEX=VALUE ...                       the player's stats that changed since the last snapshot
  *   seen e= m= f= o=, gone e=                   an entity that appears in a snapshot, or leaves it
+ *   wide model e= m=, wide part e= part= m=     an entity that appears whose model, or a part's model, is above 255
  *   event sound entity= index= ...              a kp.sound event; event class= for any other
  *   legacy msgs= print= center= stuff= layout=  a unit of protocol 32 messages: their numbers and their texts
  *   gamedata ITEM... len=                       a unit of GAMEDATA items, and its length (GameDataEvent)
@@ -56,8 +57,8 @@ See the GNU General Public License for more details.
  *   file altered path=, file damaged path=
  *   ready held serial=                                    READY with a fetch not over: entered when the last one ends
  *
- * The options view=N (it states max_entities N, up to the greatest a client can state), rate=N (it states a rate of N
- * bytes a second, up to the greatest 4.5 allows, in place of the default 25000), idle (it sends no command),
+ * The options table_entries=N (it states that it holds N table entries in all, in place of 65536), view=N (it
+ * states max_entities N, up to the greatest a client can state), rate=N (it states a rate of N bytes a second, up to the greatest 4.5 allows, in place of the default 25000), idle (it sends no command),
  * garble (the first INPUT it sends carries a count of commands the protocol does not allow), signon (the console
  * command "say signon" is the fourteen sign-on and download commands of protocol 32 and a chat line in its place,
  * three of them with a byte 0xFF), late=MS (it says
@@ -121,6 +122,7 @@ typedef struct
 {
 	uint32_t	view;			// max_entities it states (0: the default)
 	uint32_t	rate;			// the rate it states, bytes a second (0: the default)
+	uint32_t	table_entries;	// the table entries in all it states it holds (0: the default, 65536)
 	int			late;			// milliseconds after the server's answer before it says anything (0: at once)
 	qboolean	garble;
 	qboolean	signon;			// SK_SIGNON_MARK sends the sign-on and download commands of protocol 32
@@ -212,7 +214,8 @@ typedef struct
 	unsigned long long	sent, applied;		// the newest command given and the newest the server applied
 	short			stats[MAX_STATS];
 	char			table_name[SK_TABLES][KPNP_NAME_MAX + 1];
-	byte			models[MAX_MODELS], sounds[MAX_SOUNDS];	// the entries of kp.models and kp.sounds it was sent
+	byte			*models, *sounds;	// the entries of kp.models and kp.sounds it was sent, as many as the level's table has
+	uint32_t		num_models, num_sounds;
 	byte			seen[SK_ENTITIES];
 	msgk_player_t	player;
 	msgk_row_t		*rows;
@@ -282,6 +285,15 @@ static void Show (char *out, size_t size, const void *text, size_t len)
 	out[n] = 0;
 }
 
+// the level's models and sounds it holds, none (when a level begins, and when it ends)
+static void FreeHeld (skc_t *k)
+{
+	free (k->models);
+	free (k->sounds);
+	k->models = k->sounds = NULL;
+	k->num_models = k->num_sounds = 0;
+}
+
 static void FreeRows (skc_t *k)
 {
 	free (k->rows);
@@ -297,6 +309,7 @@ static void Destroy (skc_t *k)
 {
 	kpnp_client_destroy (k->client);
 	FreeRows (k);
+	FreeHeld (k);
 	free (k->count);
 	memset (k, 0, sizeof(*k));
 }
@@ -374,6 +387,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->view = (uint32_t)v;
 	else if (!strncmp (option, "rate=", 5) && Count (option + 5, UINT32_MAX, &v))
 		o->rate = (uint32_t)v;
+	else if (!strncmp (option, "table_entries=", 14) && Count (option + 14, UINT32_MAX, &v))
+		o->table_entries = (uint32_t)v;
 	else if (!strncmp (option, "late=", 5) && Count (option + 5, INT_MAX / 2 - 1, &v))
 		o->late = (int)v;
 	else if (FileOption (o, option))
@@ -416,7 +431,7 @@ static qboolean Create (int number)
 	limits.max_entities = k->opt.view ? k->opt.view : 2048;
 	limits.max_classes = 256;
 	limits.max_tables = 64;
-	limits.max_table_entries = 65536;
+	limits.max_table_entries = k->opt.table_entries ? k->opt.table_entries : 65536;
 	limits.history = 32;
 	limits.max_parts = k->opt.lab ? SK_LAB_PARTS : 32;
 	Netkpnp_Ports (&alloc, &rnd);		// the engine's allocator and random source (aligned_alloc is not in every C library)
@@ -501,6 +516,22 @@ static void CloseWith (skc_t *k, unsigned reason, const char *text)
 	k->closing = true;
 }
 
+// the entries of kp.models or kp.sounds the client keeps a mark for, as many as the table the level declared holds
+static void HoldTable (skc_t *k, const msgk_table_t *table, uint64_t entries)
+{
+	byte		**held;
+	uint32_t	*count;
+
+	if (!table || (table->first != CS_MODELS && table->first != CS_SOUNDS))
+		return;
+	held = table->first == CS_MODELS ? &k->models : &k->sounds;
+	count = table->first == CS_MODELS ? &k->num_models : &k->num_sounds;
+	free (*held);
+	*count = (uint32_t)entries;
+	if (!(*held = calloc (entries ? (size_t)entries : 1, 1)))
+		Sys_Error ("svkpnp: out of memory");
+}
+
 static void TableEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	char	name[KPNP_NAME_MAX + 1];
@@ -510,6 +541,7 @@ static void TableEvent (skc_t *k, const kpnp_client_event *ev)
 	name[n] = 0;
 	if (ev->u.table.id.v < SK_TABLES)
 		memcpy (k->table_name[ev->u.table.id.v], name, n + 1);
+	HoldTable (k, MSG_KpnpTableNamed (name), ev->u.table.entries);
 	Logf (k, "table id=%u name=%s entries=%llu", ev->u.table.id.v, name, (unsigned long long)ev->u.table.entries);
 }
 
@@ -521,10 +553,12 @@ static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 	char		value[56];
 
 	Show (value, sizeof(value), ev->u.table_set.value.p, ev->u.table_set.value.n);
-	if (table && table->first == CS_MODELS && index < MAX_MODELS)
+	if (table && table->first == CS_MODELS && index < k->num_models)
 		k->models[index] = 1;
-	else if (table && table->first == CS_SOUNDS && index < MAX_SOUNDS)
+	else if (table && table->first == CS_SOUNDS && index < k->num_sounds)
 		k->sounds[index] = 1;
+	if (table && table->first == CS_MODELS && index == RT_PLAYER_MODEL && k->num_models > MAX_MODELS)
+		Fault (k, "kp.models entry 255 is set on a level whose models pass 256");
 	Logf (k, "tableset %s %u len=%u %s", name[0] ? name : "unknown", index, (unsigned)ev->u.table_set.value.n, value);
 }
 
@@ -540,6 +574,31 @@ static void ClassEvent (skc_t *k, const kpnp_client_event *ev)
 	{
 		Fault (k, "class not held");
 		CloseWith (k, KPNP_CLOSE_CANNOT_HOLD, "class not held");
+	}
+}
+
+// a line for an entity whose model, or a part whose model, is above 255 (beyond protocol 32's table), and a fault for
+// a part whose model is not an entry of kp.models
+static void WideModels (skc_t *k, unsigned number, const msgk_entity_t *row)
+{
+	entity_state_t	s;
+	unsigned		lightbits;
+	int				i, m;
+
+	if (row->s.modelindex > RT_PLAYER_MODEL)
+		Logf (k, "wide model e=%u m=%d", number, row->s.modelindex);
+	if (!MSG_KpnpRowEntity (row, &s, &lightbits))
+	{
+		Fault (k, "kp.entity parts cannot be read");
+		return;
+	}
+	for (i = 0; i < s.num_parts && i < MAX_MODEL_PARTS; i++)
+	{
+		m = s.model_parts[i].modelindex;
+		if (m > RT_PLAYER_MODEL)
+			Logf (k, "wide part e=%u part=%d m=%d", number, i, m);
+		if (m < 0 || (unsigned)m >= k->num_models || (m && m != RT_PLAYER_MODEL && !k->models[m]))
+			Logf (k, "fault part e=%u part=%d m=%d has no entry of kp.models", number, i, m);
 	}
 }
 
@@ -566,11 +625,15 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 		}
 		row = k->rows[i].entity;
 		now_seen[number] = 1;
-		if (row.s.modelindex > 0 && row.s.modelindex < MAX_MODELS && row.s.modelindex != 255 && !k->models[row.s.modelindex])
+		if (row.s.modelindex > 0 && (unsigned)row.s.modelindex < k->num_models && row.s.modelindex != RT_PLAYER_MODEL
+			&& !k->models[row.s.modelindex])
 			Logf (k, "fault model e=%u m=%d has no entry of kp.models", number, row.s.modelindex);
 		if (!k->seen[number])
+		{
 			Logf (k, "seen e=%u m=%d f=%d o=%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame, row.s.origin[0],
 				row.s.origin[1], row.s.origin[2]);
+			WideModels (k, number, &row);
+		}
 		if (i < SK_SHOWN)
 			Append (shown, sizeof(shown), &n, " %u:m%df%d@%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame,
 				row.s.origin[0], row.s.origin[1], row.s.origin[2]);
@@ -821,7 +884,7 @@ static void SoundEvent (skc_t *k, const kpnp_client_event *ev)
 		return;
 	}
 	memcpy (&row, ev->u.event.row.p, sizeof(row));
-	if (row.index >= MAX_SOUNDS || !k->sounds[row.index])
+	if (row.index >= k->num_sounds || !k->sounds[row.index])
 		Logf (k, "fault sound index=%u has no entry of kp.sounds", row.index);
 	Logf (k, "event sound entity=%u index=%u channel=%u flags=%u tick=%llu predicted=%llu origin=%.3f,%.3f,%.3f "
 		"volume=%.3f attenuation=%.3f offset=%.3f", row.entity, row.index, row.channel, row.flags,
@@ -1352,8 +1415,7 @@ static void LevelEvent (skc_t *k, const kpnp_client_event *ev)
 	k->ready_held = false;
 	k->resume.on = false;
 	k->num_answers = k->taken = 0;
-	memset (k->models, 0, sizeof(k->models));
-	memset (k->sounds, 0, sizeof(k->sounds));
+	FreeHeld (k);
 	memset (k->seen, 0, sizeof(k->seen));
 	k->entered = false;
 }

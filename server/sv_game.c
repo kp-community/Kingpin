@@ -20,6 +20,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_game.c -- interface to the game dll
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
+
 #include "server.h"
 #include "../game/kp_object_bounds.h"
 #include "../qcommon/movelevel.h"
@@ -29,7 +31,37 @@ game_export_t	*ge;
 
 void PF_ClearObjectBoundsCached (void)
 {
-  sv.num_objectbounds_cached = 0;
+  sv.num_objectbounds = 0;
+}
+
+void *SV_LevelRealloc (void *block, size_t bytes)
+{
+	return realloc (block, bytes);
+}
+
+// the cache's entry for a file, or, for one it does not hold yet, the next free entry after the others (the cache grows by
+// doubling). NULL when the memory cannot be had
+static sv_objectbounds_t *SV_ObjectBoundsSlot (const char *name)
+{
+	sv_objectbounds_t	*cache;
+	int					i, max;
+
+	for (i = 0; i < sv.num_objectbounds; i++)
+		if (!strcmp (name, sv.objectbounds[i].name))
+			return &sv.objectbounds[i];
+	if (sv.num_objectbounds >= sv.max_objectbounds)
+	{
+		if (sv.max_objectbounds > INT_MAX / 2)
+			return NULL;
+		max = sv.max_objectbounds ? sv.max_objectbounds * 2 : 256;
+		cache = SV_LevelRealloc (sv.objectbounds, (size_t)max * sizeof(*cache));
+		if (!cache)
+			return NULL;
+		memset (cache + sv.max_objectbounds, 0, (size_t)(max - sv.max_objectbounds) * sizeof(*cache));
+		sv.objectbounds = cache;
+		sv.max_objectbounds = max;
+	}
+	return &sv.objectbounds[sv.num_objectbounds];
 }
 
 /*
@@ -58,6 +90,7 @@ static int SV_MDXObjectCount (const byte *buf, int len, dmdx_t *hdr)
 
 void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 {
+	sv_objectbounds_t	*slot;
 	byte	*srck;
 	void	*buf;
 	int		i8;
@@ -68,22 +101,19 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	int		len, nobjects;
 	void	*memj;
 
-	for (i8 = 0; i8 < sv.num_objectbounds_cached; i8++)
+	slot = SV_ObjectBoundsSlot (mdx_filename);
+	if (!slot)
 	{
-		if (!strcmp (mdx_filename, sv.objectbounds_names[i8]))
-		{
-			if (sv.objectbounds_refused[i8])
-				return;
-			memcpy (model_part->object_bounds, sv.objectbounds_index[i8], 0x20);
-			model_part->objectbounds_filename = Z_TagMalloc (strlen (mdx_filename) + 1, 0x2fe);
-			strcpy (model_part->objectbounds_filename, mdx_filename);
-			return;
-		}
+		Com_Printf ("MDX_GetObjectBounds: Out of memory, unable to load object-bounds\n\n");
+		return;
 	}
-
-	if (sv.num_objectbounds_cached >= 256)
+	if (slot < sv.objectbounds + sv.num_objectbounds)		// a file the cache holds
 	{
-		Com_Printf ("MDX_GetObjectBounds: Reached MAX_MODELS limit, unable to load object-bounds\n\n");
+		if (slot->refused)
+			return;
+		memcpy (model_part->object_bounds, slot->index, 0x20);
+		model_part->objectbounds_filename = Z_TagMalloc (strlen (mdx_filename) + 1, 0x2fe);
+		strcpy (model_part->objectbounds_filename, mdx_filename);
 		return;
 	}
 
@@ -93,12 +123,13 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 		return;
 	}
 
-	strcpy (sv.objectbounds_names[sv.num_objectbounds_cached], mdx_filename);
+	strcpy (slot->name, mdx_filename);
 	len = FS_LoadFile (mdx_filename, &buf);
 	if (!buf)
 	{
 		Com_Printf ("MDX_GetObjectBounds: Unable to find MDX file \"%s\"\nUsing simple collision detection.\n\n", mdx_filename);
-		sv.objectbounds_refused[sv.num_objectbounds_cached++] = true;
+		slot->refused = true;
+		sv.num_objectbounds++;
 		return;
 	}
 
@@ -110,7 +141,8 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	{
 		Com_Printf ("MDX_GetObjectBounds: MDX file \"%s\" is damaged\nUsing simple collision detection.\n\n", mdx_filename);
 		FS_FreeFile (buf);
-		sv.objectbounds_refused[sv.num_objectbounds_cached++] = true;
+		slot->refused = true;
+		sv.num_objectbounds++;
 		return;
 	}
 
@@ -124,8 +156,8 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 		return;
 	}
 
-	sv.objectbounds_refused[sv.num_objectbounds_cached] = false;
-	memset (sv.objectbounds_index[sv.num_objectbounds_cached], 0, 0x20);
+	slot->refused = false;
+	memset (slot->index, 0, 0x20);
 	// the original game loops over every sub-object, but objectbounds_index and model_part->object_bounds hold
 	// MAX_MODELPART_OBJECTS (8) entries and the game's bounds array MAX_OBJECTBOUNDS; models/props/truck/1st.mdx and
 	// last.mdx have 25 sub-objects, which overflowed both. Keep the first 8 (the only ones the 8-bit part masks can
@@ -140,13 +172,13 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 		bounds[*numbounds] = memj;
 		sv.objectbounds_frames[*numbounds] = hdr.num_frames;
 		model_part->object_bounds[i8] = *numbounds + 1;
-		sv.objectbounds_index[sv.num_objectbounds_cached][i8] = model_part->object_bounds[i8];
+		slot->index[i8] = model_part->object_bounds[i8];
 		(*numbounds)++;
 	}
 
 	model_part->objectbounds_filename = Z_TagMalloc (strlen (mdx_filename) + 1, 0x2fe);
 	strcpy (model_part->objectbounds_filename, mdx_filename);
-	sv.num_objectbounds_cached++;
+	sv.num_objectbounds++;
 	FS_FreeFile (buf);
 }
 
@@ -356,6 +388,18 @@ PF_Configstring
 
 ===============
 */
+// model index 255's strings on a level with wide tables, which are always empty: true (with a line for a value) when the
+// game's call sets nothing
+static qboolean PF_ReservedString (int index, const char *val)
+{
+	if ((index != CS_MODELS + RT_PLAYER_MODEL && index != CS_MODELSKINS + RT_PLAYER_MODEL)
+		|| SV_TableHolds (RT_MODELS, RT_PLAYER_MODEL))
+		return false;
+	if (val && val[0])
+		Com_Printf ("WARNING: configstring %i not set: model index 255 is reserved on a level with wide tables\n", index);
+	return true;
+}
+
 void PF_Configstring (int index, char *val)
 {
 	int		max;
@@ -363,6 +407,8 @@ void PF_Configstring (int index, char *val)
 
 	if (index < 0 || index >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring: bad index %i\n", index);
+	if (PF_ReservedString (index, val))
+		return;
 
 	if (!val)
 		val = "";
@@ -588,6 +634,7 @@ void SV_ShutdownGameProgs (void)
 		return;
 	SV_GameExtensionsShutdown ();
 	SV_MoveWideShutdown ();
+	SV_WideTablesShutdown ();
 	ge->Shutdown ();
 	SV_GameFileRelease ();
 	if (ge != &no_game)

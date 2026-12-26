@@ -18,6 +18,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 // msg.c -- message reading and writing (MSG_*) and the size buffers they write to (SZ_*)
+#include <limits.h>
+
 #include "qcommon.h"
 
 /*
@@ -477,16 +479,65 @@ int MSG_ModelLightingBits (const model_lighting_t *lighting)
 }
 
 
+// a part's model index past protocol 32's byte: an unsigned count in groups of seven bits, the low group first and a set
+// high bit on every group but the last, at most 5 bytes
+static void MSG_WriteVarint (sizebuf_t *msg, unsigned v)
+{
+	for ( ; v >= 0x80 ; v >>= 7)
+		MSG_WriteByte (msg, (int)(v & 0x7f) | 0x80);
+	MSG_WriteByte (msg, (int)v);
+}
+
+// reads what MSG_WriteVarint writes; a sixth byte, a value above INT_MAX or a value not in its fewest bytes (a last byte
+// of 0 after the first, KP-RFC 0003 6.1) ends the message as a read past its end does
+static int MSG_ReadVarint (sizebuf_t *msg)
+{
+	int64_t	v = 0;
+	int		shift, b;
+
+	for (shift = 0 ; shift < 35 ; shift += 7)
+	{
+		b = MSG_ReadByte (msg);
+		if (b < 0)
+			return -1;		// cut short (the read is past the end)
+		v |= (int64_t)(b & 0x7f) << shift;
+		if (!(b & 0x80))
+		{
+			if (v > INT_MAX || (shift && !b))
+				break;
+			return (int)v;
+		}
+	}
+	MSG_ItemFail (msg);
+	return -1;
+}
+
+// a part's model index, a byte in protocol 32's run and a varint in a wide one
+static void MSG_WritePartIndex (sizebuf_t *msg, int index, qboolean wide)
+{
+	if (wide)
+		MSG_WriteVarint (msg, (unsigned)index);
+	else
+		MSG_WriteByte (msg, index);
+}
+
+static int MSG_ReadPartIndex (sizebuf_t *msg, qboolean wide)
+{
+	return wide ? MSG_ReadVarint (msg) : MSG_ReadByte (msg);
+}
+
+
 /*
 ==================
 MSG_WriteModelParts
 
 A mask of the parts that differ, then for each of them a mask of what
 differs (MSG_ModelPartChanges) and the changed fields; a skin change sends
-a mask of the skins that differ and those skins.
+a mask of the skins that differ and those skins. A wide run sends each model
+index as a varint in place of a byte.
 ==================
 */
-void MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to)
+void MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to, qboolean wide)
 {
 	int		partmask, i, j, b, skinmask;
 
@@ -506,7 +557,7 @@ void MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_
 		MSG_WriteByte (msg, b);
 
 		if (b & 1)
-			MSG_WriteByte (msg, to[i].modelindex);
+			MSG_WritePartIndex (msg, to[i].modelindex, wide);
 		if (b & 2)
 			MSG_WriteByte (msg, to[i].invisible_objects);
 		if (b & 4)
@@ -535,7 +586,7 @@ MSG_ReadModelParts
 Reads what MSG_WriteModelParts writes into the parts it was written against
 ==================
 */
-void MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to)
+void MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to, qboolean wide)
 {
 	int			i, j;
 	unsigned	partmask, submask, skinmask;
@@ -547,7 +598,7 @@ void MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to)
 			continue;
 		submask = MSG_ReadByte (msg);
 		if (submask & 1)
-			to[i].modelindex = MSG_ReadByte (msg);
+			to[i].modelindex = MSG_ReadPartIndex (msg, wide);
 		if (submask & 2)
 			to[i].invisible_objects = MSG_ReadByte (msg);
 		if (submask & 4)
@@ -748,7 +799,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	if (bits1 & U_NUMPARTS)
 		MSG_WriteByte (msg,	to->num_parts);
 	if (bits1 & U_MODELPARTS)
-		MSG_WriteModelParts (msg, from->model_parts, to->model_parts);
+		MSG_WriteModelParts (msg, from->model_parts, to->model_parts, false);
 	if (bits1 & U_MODEL3)
 		MSG_WriteByte (msg,	to->model_parts[3].modelindex);
 	if (bits1 & U_FRAME8)

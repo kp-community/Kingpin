@@ -24,6 +24,8 @@ See the GNU General Public License for more details.
 
 // a part run: the part count, the part mask and each part as protocol 32 writes them against an empty base
 #define	MSGK_PARTS_MAX		(2 + MAX_MODEL_PARTS * (4 + MAX_MODELPART_OBJECTS))
+// the same with each part's model index as a varint (at most 5 bytes) in place of a byte: KPNP's parts.wide
+#define	MSGK_PARTS_WIDE_MAX	(2 + MAX_MODEL_PARTS * (8 + MAX_MODELPART_OBJECTS))
 #define	MSGK_LEVEL_LENGTH	((CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH - 1)	// kp.level's longest value: the status bar's
 #define	MSGK_LIGHTING_MAX	4		// a light run: the light bits, little-endian, or nothing for no lights
 
@@ -36,6 +38,12 @@ typedef struct
 typedef struct
 {
 	uint32_t	len;
+	byte		data[MSGK_PARTS_WIDE_MAX];
+} msgk_wparts_t;
+
+typedef struct
+{
+	uint32_t	len;
 	byte		data[MSGK_LIGHTING_MAX];
 } msgk_lighting_t;
 
@@ -44,6 +52,7 @@ typedef struct
 {
 	entity_state_t	s;
 	msgk_parts_t	parts;
+	msgk_wparts_t	wparts;			// the parts when the level's model table holds more than 256 entries (parts is then empty)
 	msgk_lighting_t	lighting;
 } msgk_entity_t;
 
@@ -53,6 +62,7 @@ typedef struct
 	player_state_t	ps;				// every field but pm.origin and pm.velocity, which pmw holds
 	pmwide_t		pmw;			// the position and velocity, in 32 bits
 	msgk_parts_t	parts;
+	msgk_wparts_t	wparts;			// as the entity's
 	int				movevalues[PM_NUM_VALUES];	// pm.values.0 to 15: the KPNP files fill and read them beside
 												// MSG_KpnpPlayerRow and MSG_KpnpRowPlayer
 	int				movestate[PM_STATE_WORDS];	// pm.state.0 to 63, the movement state words, as the values
@@ -92,37 +102,42 @@ typedef struct
 	uint32_t	table;			// the table's number
 	const char	*name;
 	int			first, count, length;
+	restable_t	rt;				// the resource table that can be larger than count on a level with wide tables, else 0
 } msgk_table_t;
 
 // the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c).
 // The player class's last fields are the movement values and then the movement state words; it declares the first
 // numvalues values (0 to PM_NUM_VALUES) and the first numstate words (0 to PM_STATE_WORDS), the counts the level's
-// movement module declares (0 and 0 without a module). A client binds every field always, and reads zeros where they
-// are not declared. The classes returned are good until the next call
+// movement module declares (0 and 0 without a module). wideparts declares parts.wide in place of parts, for a level whose
+// model table holds more than 256 entries. A client binds every field always, and reads zeros where they are not
+// declared. The classes returned are good until the next call
 struct kpnp_class_desc;
 struct kpnp_class_bind;
 struct kpnp_table_desc;
-const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, size_t *count);
+const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
 const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
 // a class's fields in declared order, each with its form, encoding and parameter, for the log
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL).
-const struct kpnp_table_desc *MSG_KpnpTableDescs (size_t *count);	// as the server declares them
+// the descriptions as the server declares them, the models, sounds, images and model skins at sizes[RT_MODELS ..
+// RT_MODELSKINS] entries (the model skins at the models'; NULL for protocol 32's sizes). Good until the next call
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
 const msgk_table_t *MSG_KpnpTables (int *count);
 const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of no table of this engine's
 
-// the rows of an entity and the player. A part run is empty for no parts and a light run for no lights. A reader is
+// the rows of an entity and the player. wideparts stages the parts as a parts.wide run instead of a parts run. A part run
+// is empty for no parts and a light run for no lights. A reader is
 // false for a run that ends early, runs on after its end or holds more than MAX_MODEL_PARTS parts; it leaves the light
 // bits for CL_SetModelLighting, which needs the client's light table. A reader gives angles from -180 to 180, as
 // protocol 32's reads do.
-void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s);
+void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
 // The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's
 // reader gives them in pmw, and in ps cut to their low 16 bits.
-void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw);
+void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
 qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw);
 
 // GAMEDATA (KP-RFC 0003, Section 9.3). A logged unit as GAMEDATA items: the bytes written to out (at most size); -1 when

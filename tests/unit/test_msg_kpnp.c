@@ -24,6 +24,14 @@ See the GNU General Public License for more details.
 //   MSG_KpnpBinds     pm.state.0 to 63 after the values, in movestate                          state_fields_bound
 //   msgk_row_t        holds the player's row and an entity's                                   row_stride
 //   libkpnp           main's classes and the bindings taken                                    library_takes
+//                     the classes with parts.wide and the tables at wide sizes taken           library_takes_wide
+//   MSG_KpnpClasses   a classic level's entity and player text; wideparts: parts.wide in the   entity_text, wide_classes
+//                     place of parts, the rest as it was
+//   MSG_KpnpTableDescs  classic sizes (and NULL) as main; sizes past them; sizes below; at     table_descs
+//                     the bound; the entries' sum is RT_LevelEntries                            table_descs_sum
+//   part runs         a wide run's bytes; an index of 0, 127, 128, 300, INT_MAX; the longest     wide_parts_bytes, wide_rows
+//                     run; refused: a sixth varint byte, a value above INT_MAX, one not in     wide_refusals
+//                     its fewest bytes, a cut run, both runs in a row, a run longer than its room
 //                     (PM_NUM_VALUES, PM_STATE_WORDS) and (3, 16) taken, and over a connection  library_takes_state
 //                     the client holds the player class and reads the declared values and
 //                     words of any bits, zeros for the rest
@@ -93,15 +101,27 @@ the classes
 ==============================================================================
 */
 
+// the index of the binding of parts.wide in a class's, or the count of its bindings when it has none
+static size_t wide_parts_bind (const kpnp_class_bind *bind)
+{
+	size_t	i;
+
+	for (i = 0; i < bind->field_count; i++)
+		if (!strcmp (bind->fields[i].name, "parts.wide"))
+			break;
+	return i;
+}
+
 // the server's description of each class is the client's binding of it: the same name, kind and row, and each field
-// description points at the binding of the same place, with no name twice
+// description points at the binding of the same place, with no name twice. A client binds parts.wide beside parts and
+// a level declares one of them: a classic level's classes leave parts.wide out
 static void test_fields_match (void)
 {
 	const kpnp_class_desc	*desc;
 	const kpnp_class_bind	*bind;
-	size_t					num_desc, num_bind, c, i, j;
+	size_t					num_desc, num_bind, c, i, j, wide;
 
-	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, &num_desc);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, false, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_CHECK (num_desc == 4 && num_bind == 4);
 	for (c = 0; c < num_desc && c < num_bind; c++)
@@ -111,10 +131,12 @@ static void test_fields_match (void)
 		TEST_CHECK (!strcmp (desc[c].name, bind[c].class_name));
 		TEST_CHECK (desc[c].kind == bind[c].kind);
 		TEST_CHECK (desc[c].row_size == bind[c].row_size);
-		TEST_CHECK (desc[c].field_count == bind[c].field_count && desc[c].field_count <= KPNP_CLASS_MAX_FIELDS);
+		wide = wide_parts_bind (&bind[c]);
+		TEST_CHECK (desc[c].field_count + (wide < bind[c].field_count) == bind[c].field_count
+			&& desc[c].field_count <= KPNP_CLASS_MAX_FIELDS);
 		for (i = 0; i < desc[c].field_count; i++)
 		{
-			TEST_CHECK_ (desc[c].fields[i].bind == &bind[c].fields[i], "field %d", (int)i);
+			TEST_CHECK_ (desc[c].fields[i].bind == &bind[c].fields[i + (i >= wide)], "field %d", (int)i);
 			for (j = 0; j < i; j++)
 				TEST_CHECK_ (strcmp (bind[c].fields[i].name, bind[c].fields[j].name), "%s twice",
 					bind[c].fields[i].name);
@@ -139,7 +161,7 @@ static void test_registry (void)
 	bool					rest;
 	int						num_tables;
 
-	desc = MSG_KpnpClasses (0, 0, &num);
+	desc = MSG_KpnpClasses (0, 0, false, &num);
 	tables = MSG_KpnpTables (&num_tables);
 	for (c = 0; c < num; c++)
 	{
@@ -173,12 +195,13 @@ static void check_player_class (const kpnp_class_desc *player, int numvalues, in
 {
 	const kpnp_class_bind	*bind;
 	const kpnp_field_desc	*f;
-	size_t					num, base, i, at;
+	size_t					num, base, i, at, wide;
 	int						n;
 	char					name[32];
 
 	bind = MSG_KpnpBinds (&num);
-	base = bind[1].field_count - PM_NUM_VALUES - PM_STATE_WORDS;
+	wide = wide_parts_bind (&bind[1]);
+	base = bind[1].field_count - 1 - PM_NUM_VALUES - PM_STATE_WORDS;		// parts.wide is not declared
 	TEST_CHECK_ (player->field_count == base + numvalues + numstate, "%d fields", (int)player->field_count);
 	if (player->field_count != base + numvalues + numstate)
 		return;
@@ -186,7 +209,7 @@ static void check_player_class (const kpnp_class_desc *player, int numvalues, in
 	{
 		f = &player->fields[i];
 		at = i < base + numvalues ? i : i - numvalues + PM_NUM_VALUES;
-		TEST_CHECK_ (f->bind == &bind[1].fields[at], "field %d is %s", (int)i, f->bind->name);
+		TEST_CHECK_ (f->bind == &bind[1].fields[at + (at >= wide)], "field %d is %s", (int)i, f->bind->name);
 		if (i < base)
 			continue;
 		n = (int)(i - base);
@@ -213,7 +236,7 @@ static void test_classes_counts (void)
 	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
 	{
 		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
-		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], &num);
+		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], false, &num);
 		TEST_ASSERT (num == 4);
 		check_player_class (&desc[1], counts[k][0], counts[k][1]);
 		if (!k)
@@ -244,7 +267,7 @@ static void test_classes_counts_held (void)
 	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
 	{
 		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
-		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], &num);
+		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], false, &num);
 		TEST_ASSERT (num == 4);
 		check_player_class (&desc[1], counts[k][2], counts[k][3]);
 	}
@@ -326,6 +349,9 @@ static void lib_setup (void)
 
 // a server with a level begun and its tables and classes declared, numvalues movement values and numstate state
 // words in the player class; NULL when the library refuses one of them
+static const int	*lib_sizes;			// the table sizes a server declares (NULL: protocol 32's)
+static qboolean		lib_wideparts;		// the entity and player classes declare parts.wide
+
 static kpnp_server *lib_server (int numvalues, int numstate)
 {
 	kpnp_server_config		cfg;
@@ -362,13 +388,13 @@ static kpnp_server *lib_server (int numvalues, int numstate)
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_tables";
-		tables = MSG_KpnpTableDescs (&n);
+		tables = MSG_KpnpTableDescs (lib_sizes, &n);
 		r = kpnp_server_tables (server, tables, n);
 	}
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_classes";
-		classes = MSG_KpnpClasses (numvalues, numstate, &n);
+		classes = MSG_KpnpClasses (numvalues, numstate, lib_wideparts, &n);
 		r = kpnp_server_classes (server, classes, n);
 	}
 	TEST_CHECK_ (r == KPNP_OK, "%s: %s", call, kpnp_result_name (r));
@@ -421,6 +447,21 @@ static void test_library_takes (void)
 	kpnp_server_destroy (server);
 	client = lib_client ();
 	kpnp_client_destroy (client);
+}
+
+// a server takes a level with wide tables: the tables at sizes past protocol 32's, and the classes with parts.wide
+static void test_library_takes_wide (void)
+{
+	static const int	sizes[RT_NUM] = {0, 1000, 600, 400, 1000};
+	kpnp_server			*server;
+
+	lib_sizes = sizes;
+	lib_wideparts = true;
+	server = lib_server (PM_NUM_VALUES, PM_STATE_WORDS);
+	if (server)
+		kpnp_server_destroy (server);
+	lib_sizes = NULL;
+	lib_wideparts = false;
 }
 
 /*
@@ -631,7 +672,7 @@ static void test_library_takes_state (void)
 
 	memset (&ps, 0, sizeof(ps));
 	ps.fov = 90;
-	MSG_KpnpPlayerRow (&player, &ps, &pmw);
+	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
 	for (i = 0; i < PM_NUM_VALUES; i++)
 		player.movevalues[i] = 1000 + i;
 	for (i = 0; i < PM_STATE_WORDS; i++)
@@ -671,7 +712,7 @@ static void test_tables_named (void)
 	int						num, covered, i;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (&num_desc);
+	desc = MSG_KpnpTableDescs (NULL, &num_desc);
 	TEST_CHECK (num == 11 && num_desc == 11);
 	covered = 0;
 	for (i = 0; i < num; i++)
@@ -709,6 +750,99 @@ static void test_tables_cover (void)
 	TEST_CHECK (t && t->length == (CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH - 1);
 	t = MSG_KpnpTableOf (CS_MODELS + 5, &index);
 	TEST_CHECK (t && !strcmp (t->name, "kp.models") && index == 5 && t->length == MAX_QPATH - 1);
+}
+
+// the entries of the four tables a level declares, models then sounds then images, as the sizes an array holds (the
+// model skins have the models')
+static void table_sizes (int sizes[RT_NUM], int models, int sounds, int images)
+{
+	sizes[0] = 0;
+	sizes[RT_MODELS] = models;
+	sizes[RT_SOUNDS] = sounds;
+	sizes[RT_IMAGES] = images;
+	sizes[RT_MODELSKINS] = models;
+}
+
+// the sum of the entries a set of descriptions declares
+static int64_t desc_sum (const kpnp_table_desc *desc, size_t n)
+{
+	int64_t		sum = 0;
+	size_t		i;
+
+	for (i = 0; i < n; i++)
+		sum += (int64_t)desc[i].entries;
+	return sum;
+}
+
+// the descriptions at protocol 32's sizes, given or left out, are main's; at sizes past them only the four tables change,
+// each to its size; a size below protocol 32's is protocol 32's
+static void test_table_descs (void)
+{
+	static kpnp_table_desc	classic[16];
+	const kpnp_table_desc	*desc;
+	const msgk_table_t		*tables;
+	int						sizes[RT_NUM], num, i, expect;
+	size_t					n;
+
+	tables = MSG_KpnpTables (&num);
+	desc = MSG_KpnpTableDescs (NULL, &n);
+	TEST_ASSERT (n == (size_t)num && n <= 16);
+	memcpy (classic, desc, n * sizeof(classic[0]));
+
+	TEST_CASE ("protocol 32's sizes");
+	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
+	desc = MSG_KpnpTableDescs (sizes, &n);
+	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
+
+	TEST_CASE ("past them");
+	table_sizes (sizes, 1000, 600, 400);
+	desc = MSG_KpnpTableDescs (sizes, &n);
+	TEST_ASSERT (n == (size_t)num);
+	for (i = 0; i < num; i++)
+	{
+		expect = tables[i].rt == RT_SOUNDS ? 600 : tables[i].rt == RT_IMAGES ? 400 : tables[i].rt ? 1000 : tables[i].count;
+		TEST_CHECK_ (desc[i].entries == (uint64_t)expect, "%s: %d entries", desc[i].name, (int)desc[i].entries);
+		TEST_CHECK_ (desc[i].id.v == classic[i].id.v && desc[i].length == classic[i].length
+			&& !strcmp (desc[i].name, classic[i].name), "%s", desc[i].name);
+	}
+
+	TEST_CASE ("some past them, some not");
+	table_sizes (sizes, MAX_MODELS, 1000, MAX_IMAGES);
+	desc = MSG_KpnpTableDescs (sizes, &n);
+	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS + 1000 - MAX_SOUNDS);
+
+	TEST_CASE ("below protocol 32's");
+	table_sizes (sizes, 10, 0, -5);
+	desc = MSG_KpnpTableDescs (sizes, &n);
+	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
+}
+
+// the entries RT_LevelEntries counts are the entries the descriptions declare: at protocol 32's sizes, at test sizes, and
+// at the largest level the protocol's default entries hold
+static void test_table_descs_sum (void)
+{
+	int			sizes[RT_NUM], models, images;
+	size_t		n;
+	const kpnp_table_desc	*desc;
+
+	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
+	desc = MSG_KpnpTableDescs (sizes, &n);
+	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS && RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS);
+
+	table_sizes (sizes, 1000, 600, 400);
+	desc = MSG_KpnpTableDescs (sizes, &n);
+	TEST_CHECK (desc_sum (desc, n) == RT_LevelEntries (sizes));
+	TEST_CHECK (RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS + 2 * (1000 - MAX_MODELS) + (600 - MAX_SOUNDS)
+		+ (400 - MAX_IMAGES));
+
+	// a model costs two entries, so an odd remainder goes to the images
+	models = MAX_MODELS + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) / 2;
+	images = MAX_IMAGES + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) % 2;
+	table_sizes (sizes, models, MAX_SOUNDS, images);
+	desc = MSG_KpnpTableDescs (sizes, &n);
+	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES && desc_sum (desc, n) == KPNP_TABLE_ENTRIES);
+	sizes[RT_IMAGES]++;
+	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES + 1);
 }
 
 /*
@@ -749,7 +883,7 @@ static void check_entity (const entity_state_t *s, unsigned run_len)
 	static entity_state_t	back;
 	unsigned				bits;
 
-	MSG_KpnpEntityRow (&row, s);
+	MSG_KpnpEntityRow (&row, s, false);
 	TEST_CHECK_ (row.parts.len == run_len, "part run %u, expected %u", row.parts.len, run_len);
 	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits));
 	TEST_CHECK (back.num_parts == s->num_parts && parts_equal (back.model_parts, s->model_parts));
@@ -807,14 +941,14 @@ static void test_player_rows (void)
 
 	memset (&ps, 0, sizeof(ps));
 	ps.gunframe = 3;
-	MSG_KpnpPlayerRow (&row, &ps, &pmw);
+	MSG_KpnpPlayerRow (&row, &ps, &pmw, false);
 	TEST_CHECK (row.parts.len == 0);
 	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back, &pmw) && parts_equal (back.model_parts, ps.model_parts));
 	TEST_CHECK (back.gunframe == 3);
 
 	for (i = 0; i < MAX_MODEL_PARTS; i++)
 		set_part (&ps.model_parts[i], 200 + i, i, 9);
-	MSG_KpnpPlayerRow (&row, &ps, &pmw);
+	MSG_KpnpPlayerRow (&row, &ps, &pmw, false);
 	TEST_CHECK (row.parts.len == MSGK_PARTS_MAX - 1 - 1);	// no count; part 0 has no hidden object
 	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back, &pmw) && parts_equal (back.model_parts, ps.model_parts));
 }
@@ -841,9 +975,61 @@ static void test_player_text (void)
 	size_t					num;
 	char					text[2048];
 
-	desc = MSG_KpnpClasses (0, 0, &num);
+	desc = MSG_KpnpClasses (0, 0, false, &num);
 	MSG_KpnpClassText (&desc[1], text, sizeof(text));
 	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+}
+
+// kp.entity's text on a classic level, field by field (7.2)
+static void test_entity_text (void)
+{
+	static const char		expect[] =
+		"frame:0.1.0,angles.y:0.3.8,origin.y:0.2.8,origin.x:0.2.8,effects:0.0.0,origin.z:0.2.8,renderfx2:0.0.0,"
+		"old_origin.x:0.2.8,old_origin.y:0.2.8,old_origin.z:0.2.8,angles.z:0.3.8,lighting:2.0.4,angles.x:0.3.8,"
+		"event:0.1.0,modelindex:0.4.1,parts:2.0.98,solid:0.1.0,renderfx:0.0.0,skinnum:0.1.0,sound:0.4.2,"
+		"scale:1.0.0";
+	const kpnp_class_desc	*desc;
+	size_t					num;
+	char					text[2048];
+
+	desc = MSG_KpnpClasses (0, 0, false, &num);
+	MSG_KpnpClassText (&desc[2], text, sizeof(text));
+	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+}
+
+// the entity and player classes of a level with wide tables declare parts.wide where parts was, with its own greatest
+// length, and are otherwise the classic classes' text (each result is read before the next call, which rebuilds it)
+static void test_wide_classes (void)
+{
+	static char				classic[2][2048], wide[2][2048];
+	static const int		which[2] = {1, 2};
+	static const char		old_run[] = "parts:2.0.98";
+	char					new_run[48];
+	const kpnp_class_desc	*desc;
+	size_t					num, i;
+	char					*at;
+
+	TEST_CHECK (MSGK_PARTS_MAX == 98);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, false, &num);
+	for (i = 0; i < 2; i++)
+		MSG_KpnpClassText (&desc[which[i]], classic[i], sizeof(classic[i]));
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, true, &num);
+	TEST_ASSERT (num == 4);
+	for (i = 0; i < 2; i++)
+		MSG_KpnpClassText (&desc[which[i]], wide[i], sizeof(wide[i]));
+	snprintf (new_run, sizeof(new_run), "parts.wide:2.0.%d", MSGK_PARTS_WIDE_MAX);
+	for (i = 0; i < 2; i++)
+	{
+		TEST_CASE (which[i] == 1 ? "kp.player" : "kp.entity");
+		at = strstr (classic[i], old_run);
+		TEST_ASSERT (at != NULL);
+		TEST_CHECK (!strstr (wide[i], old_run) && strstr (wide[i], new_run));
+		TEST_CHECK (!strncmp (wide[i], classic[i], at - classic[i]));
+		TEST_CHECK (strlen (wide[i]) - strlen (new_run) == strlen (classic[i]) - strlen (old_run));
+		TEST_CHECK (!strcmp (strstr (wide[i], new_run) + strlen (new_run), at + strlen (old_run)));
+	}
+	// the other two classes are the same
+	TEST_CHECK (desc[0].field_count == 10 && desc[3].field_count == 10);
 }
 
 // with every movement value and no state words, the values are the player class's last PM_NUM_VALUES fields,
@@ -857,7 +1043,7 @@ static void test_player_values (void)
 	size_t					num_with, num_without, num_bind, i, first, counts[4];
 	char					name[32];
 
-	with = MSG_KpnpClasses (PM_NUM_VALUES, 0, &num_with);
+	with = MSG_KpnpClasses (PM_NUM_VALUES, 0, false, &num_with);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_ASSERT (num_with == 4 && num_bind == 4);
 	for (i = 0; i < 4; i++)
@@ -871,10 +1057,10 @@ static void test_player_values (void)
 		TEST_CHECK (!strcmp (f->bind->name, name) && f->bind->ctype == KPNP_CT_I32);
 		TEST_CHECK (f->flags & KPNP_FIELD_EXACT);
 		TEST_CHECK (f->bind->offset == offsetof (msgk_player_t, movevalues) + i * sizeof(int));
-		TEST_CHECK (f->bind == &bind[1].fields[first + i]);
+		TEST_CHECK (f->bind == &bind[1].fields[first + i + 1]);		// past the binding of parts.wide
 	}
 
-	without = MSG_KpnpClasses (0, 0, &num_without);
+	without = MSG_KpnpClasses (0, 0, false, &num_without);
 	TEST_ASSERT (num_without == 4);
 	for (i = 0; i < 4; i++)
 	{
@@ -897,7 +1083,7 @@ static void test_player_wide_row (void)
 	memset (&ps, 0, sizeof(ps));
 	ps.pmove.origin[0] = 99;		// pmw's is sent
 	ps.gunframe = 5;
-	MSG_KpnpPlayerRow (&row, &ps, &pmw);
+	MSG_KpnpPlayerRow (&row, &ps, &pmw, false);
 	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back, &wback) && back.gunframe == 5);
 	TEST_CHECK (!memcmp (&wback, &pmw, sizeof(pmw)));
 	TEST_CHECK (back.pmove.origin[0] == -27680 && back.pmove.origin[1] == 27680 && back.pmove.origin[2] == -1);
@@ -932,13 +1118,13 @@ static void test_row_angles (void)
 
 	memset (&s, 0, sizeof(s));
 	VectorSet (s.angles, 0, 179.5f, 300);
-	MSG_KpnpEntityRow (&row, &s);
+	MSG_KpnpEntityRow (&row, &s, false);
 	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits));
 	TEST_CHECK (back.angles[0] == 0 && back.angles[1] == 179.5f && back.angles[2] == -60);
 
 	memset (&ps, 0, sizeof(ps));
 	VectorSet (ps.viewangles, 180, 359.5f, 90);
-	MSG_KpnpPlayerRow (&prow, &ps, &pmw);
+	MSG_KpnpPlayerRow (&prow, &ps, &pmw, false);
 	TEST_CHECK (MSG_KpnpRowPlayer (&prow, &pback, &pmw));
 	TEST_CHECK (pback.viewangles[0] == -180 && pback.viewangles[1] == -0.5f && pback.viewangles[2] == 90);
 }
@@ -956,7 +1142,7 @@ static void test_refusals (void)
 	memset (&s, 0, sizeof(s));
 	s.num_parts = 2;
 	set_part (&s.model_parts[1], 4, 1, 2);
-	MSG_KpnpEntityRow (&row, &s);
+	MSG_KpnpEntityRow (&row, &s, false);
 	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits));
 
 	bad = row;
@@ -980,7 +1166,7 @@ static void test_refusals (void)
 
 	memset (&ps, 0, sizeof(ps));
 	set_part (&ps.model_parts[0], 6, 0, 0);
-	MSG_KpnpPlayerRow (&prow, &ps, &pmw);
+	MSG_KpnpPlayerRow (&prow, &ps, &pmw, false);
 	prow.parts.len--;
 	TEST_CHECK (!MSG_KpnpRowPlayer (&prow, &ps, &pmw));
 }
@@ -1000,7 +1186,7 @@ static void check_parts_bytes (const model_part_t *from, const model_part_t *to,
 	sizebuf_t	sb;
 
 	SZ_Init (&sb, data, sizeof(data));
-	MSG_WriteModelParts (&sb, from, to);
+	MSG_WriteModelParts (&sb, from, to, false);
 	TEST_CHECK_ (sb.cursize == len && !memcmp (data, expect, len), "%d bytes, expected %d", sb.cursize, len);
 }
 
@@ -1041,6 +1227,183 @@ static void test_parts_bytes (void)
 	to[1].skinnum[2] = 6;
 	to[1].skinnum[5] = 1;
 	check_parts_bytes (from, to, skins, sizeof(skins));
+}
+
+// a run holding one part with model index index, written and read as parts.wide, is the bytes given
+static void check_wide_index (int index, const byte *expect, int len)
+{
+	static model_part_t	none[MAX_MODEL_PARTS], to[MAX_MODEL_PARTS], back[MAX_MODEL_PARTS];
+	byte				data[MSGK_PARTS_WIDE_MAX];
+	sizebuf_t			sb;
+
+	TEST_CASE_ ("index %d", index);
+	memset (to, 0, sizeof(to));
+	to[0].modelindex = index;
+	SZ_Init (&sb, data, sizeof(data));
+	MSG_WriteModelParts (&sb, none, to, true);
+	TEST_CHECK_ (sb.cursize == len && !memcmp (data, expect, len), "%d bytes, expected %d", sb.cursize, len);
+	memset (back, 0, sizeof(back));
+	sb.readcount = 0;
+	MSG_ReadModelParts (&sb, back, true);
+	TEST_CHECK (sb.readcount == sb.cursize && back[0].modelindex == index);
+}
+
+// the bytes of a run of parts as parts.wide has them: protocol 32's, each model index a varint of groups of seven bits
+static void test_wide_parts_bytes (void)
+{
+	static const byte	b300[] = {0x01, 0x01, 0xac, 0x02};
+	static const byte	b127[] = {0x01, 0x01, 0x7f};
+	static const byte	b128[] = {0x01, 0x01, 0x80, 0x01};
+	static const byte	bmax[] = {0x01, 0x01, 0xff, 0xff, 0xff, 0xff, 0x07};
+
+	check_wide_index (300, b300, sizeof(b300));
+	check_wide_index (127, b127, sizeof(b127));
+	check_wide_index (128, b128, sizeof(b128));
+	check_wide_index (INT_MAX, bmax, sizeof(bmax));
+}
+
+// an entity's and the player's row with parts a byte cannot hold: the parts go in the wide run, the other is empty, and
+// they read back; a row of a level without wide tables never has the wide run
+static void test_wide_rows (void)
+{
+	static entity_state_t	s, back;
+	static msgk_entity_t	row;
+	static player_state_t	ps, pback;
+	static msgk_player_t	prow;
+	pmwide_t				pmw = {{0}};
+	unsigned				bits;
+	int						i;
+
+	TEST_CASE ("entity, some parts");
+	memset (&s, 0, sizeof(s));
+	s.num_parts = 3;
+	set_part (&s.model_parts[0], 300, 0, 1);
+	set_part (&s.model_parts[1], 5, 2, 1);
+	set_part (&s.model_parts[2], INT_MAX, 0, 7);
+	MSG_KpnpEntityRow (&row, &s, true);
+	TEST_CHECK (row.parts.len == 0 && row.wparts.len > 0);
+	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits));
+	TEST_CHECK (back.num_parts == s.num_parts && parts_equal (back.model_parts, s.model_parts));
+
+	TEST_CASE ("entity, the longest run");
+	s.num_parts = MAX_MODEL_PARTS;
+	for (i = 0; i < MAX_MODEL_PARTS; i++)
+		set_part (&s.model_parts[i], INT_MAX - i, 0x80 >> i, 1 + i * MAX_MODELPART_OBJECTS);
+	MSG_KpnpEntityRow (&row, &s, true);
+	TEST_CHECK_ (row.wparts.len == MSGK_PARTS_WIDE_MAX, "%u bytes", row.wparts.len);
+	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits) && parts_equal (back.model_parts, s.model_parts));
+
+	TEST_CASE ("entity, no parts");
+	memset (&s, 0, sizeof(s));
+	MSG_KpnpEntityRow (&row, &s, true);
+	TEST_CHECK (row.parts.len == 0 && row.wparts.len == 0);
+	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits) && !back.num_parts);
+
+	TEST_CASE ("entity, a classic level after a wide one");
+	s.num_parts = 1;
+	set_part (&s.model_parts[0], 12, 0, 0);
+	MSG_KpnpEntityRow (&row, &s, true);
+	MSG_KpnpEntityRow (&row, &s, false);
+	TEST_CHECK (row.parts.len > 0 && row.wparts.len == 0);
+	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits) && parts_equal (back.model_parts, s.model_parts));
+
+	TEST_CASE ("player");
+	memset (&ps, 0, sizeof(ps));
+	for (i = 0; i < MAX_MODEL_PARTS; i++)
+		set_part (&ps.model_parts[i], 300 + i, i, 9);
+	MSG_KpnpPlayerRow (&prow, &ps, &pmw, true);
+	TEST_CHECK (prow.parts.len == 0 && prow.wparts.len > 0);
+	TEST_CHECK (MSG_KpnpRowPlayer (&prow, &pback, &pmw) && parts_equal (pback.model_parts, ps.model_parts));
+	MSG_KpnpPlayerRow (&prow, &ps, &pmw, false);
+	TEST_CHECK (prow.wparts.len == 0 && prow.parts.len > 0);
+}
+
+// a wide run that is not what the writer writes is refused, and so is a row that holds both runs
+static void test_wide_refusals (void)
+{
+	static entity_state_t	s, back;
+	static msgk_entity_t	row, bad;
+	static player_state_t	ps, pback;
+	static msgk_player_t	prow, pbad;
+	pmwide_t				pmw = {{0}};
+	unsigned				bits;
+	// a count of one part, the part mask, the part's mask for its model, then the model index
+	static const byte		sixth[] = {1, 1, 1, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00};
+	static const byte		above[] = {1, 1, 1, 0xff, 0xff, 0xff, 0xff, 0x08};
+	static const byte		cut[] = {1, 1, 1, 0xac};
+	static const byte		longer[] = {1, 1, 1, 0xac, 0x82, 0x00};		// 300 in three bytes, not its fewest
+	static const byte		good[] = {1, 1, 1, 0xac, 0x02};
+
+	memset (&s, 0, sizeof(s));
+	s.num_parts = 1;
+	set_part (&s.model_parts[0], 300, 0, 0);
+	MSG_KpnpEntityRow (&row, &s, true);
+	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits));
+
+	TEST_CASE ("both runs");
+	bad = row;
+	bad.parts.len = 1;
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("a run longer than its room");
+	bad = row;
+	bad.wparts.len = MSGK_PARTS_WIDE_MAX + 1;
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("a run that ends early or runs on");
+	bad = row;
+	bad.wparts.len--;
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+	bad = row;
+	bad.wparts.data[bad.wparts.len++] = 0;
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("an index of a sixth byte");
+	bad = row;
+	memcpy (bad.wparts.data, sixth, sizeof(sixth));
+	bad.wparts.len = sizeof(sixth);
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("an index above INT_MAX");
+	bad = row;
+	memcpy (bad.wparts.data, above, sizeof(above));
+	bad.wparts.len = sizeof(above);
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("an index cut short");
+	bad = row;
+	memcpy (bad.wparts.data, cut, sizeof(cut));
+	bad.wparts.len = sizeof(cut);
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("an index not in its fewest bytes");
+	bad = row;
+	memcpy (bad.wparts.data, longer, sizeof(longer));
+	bad.wparts.len = sizeof(longer);
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("the same bytes whole");
+	bad = row;
+	memcpy (bad.wparts.data, good, sizeof(good));
+	bad.wparts.len = sizeof(good);
+	TEST_CHECK (MSG_KpnpRowEntity (&bad, &back, &bits) && back.model_parts[0].modelindex == 300);
+
+	TEST_CASE ("a part count past the parts");
+	bad = row;
+	bad.wparts.data[0] = MAX_MODEL_PARTS + 1;
+	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+
+	TEST_CASE ("the player");
+	memset (&ps, 0, sizeof(ps));
+	set_part (&ps.model_parts[0], 300, 0, 0);
+	MSG_KpnpPlayerRow (&prow, &ps, &pmw, true);
+	TEST_CHECK (MSG_KpnpRowPlayer (&prow, &pback, &pmw));
+	pbad = prow;
+	pbad.parts.len = 1;
+	TEST_CHECK (!MSG_KpnpRowPlayer (&pbad, &pback, &pmw));
+	pbad = prow;
+	pbad.wparts.len--;
+	TEST_CHECK (!MSG_KpnpRowPlayer (&pbad, &pback, &pmw));
 }
 
 /*
@@ -1175,6 +1538,7 @@ TEST_LIST =
 	{ "fields_match", test_fields_match },
 	{ "registry", test_registry },
 	{ "library_takes", test_library_takes },
+	{ "library_takes_wide", test_library_takes_wide },
 	{ "classes_counts", test_classes_counts },
 	{ "classes_counts_held", test_classes_counts_held },
 	{ "state_fields_bound", test_state_fields_bound },
@@ -1182,14 +1546,21 @@ TEST_LIST =
 	{ "library_takes_state", test_library_takes_state },
 	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
+	{ "table_descs", test_table_descs },
+	{ "table_descs_sum", test_table_descs_sum },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
+	{ "entity_text", test_entity_text },
+	{ "wide_classes", test_wide_classes },
 	{ "player_text", test_player_text },
 	{ "player_wide_row", test_player_wide_row },
 	{ "player_values", test_player_values },
 	{ "row_angles", test_row_angles },
 	{ "refusals", test_refusals },
 	{ "parts_bytes", test_parts_bytes },
+	{ "wide_parts_bytes", test_wide_parts_bytes },
+	{ "wide_rows", test_wide_rows },
+	{ "wide_refusals", test_wide_refusals },
 	{ "gamedata_unit", test_gamedata_unit },
 	{ "gamedata_items", test_gamedata_items },
 	{ "gamedata_refusals", test_gamedata_refusals },

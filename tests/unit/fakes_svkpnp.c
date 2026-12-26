@@ -375,6 +375,14 @@ kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 	return KPNP_E_STATE;
 }
 
+kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index)
+{
+	(void)svk;
+	(void)t;
+	(void)index;
+	return KPNP_E_STATE;
+}
+
 kpnp_result SV_KpnpStoreTick (kpnp_server *svk)
 {
 	(void)svk;
@@ -426,6 +434,16 @@ qboolean SV_MovementModule (void)
 qboolean SV_LevelWide (void)
 {
 	return fake_level_wide;
+}
+
+qboolean SV_LevelBeyondP32 (void)
+{
+	return fake_level_wide;
+}
+
+const char *SV_BeyondWhy (void)
+{
+	return "uses wide movement";
 }
 
 qboolean SV_LevelOpen (void)
@@ -483,10 +501,10 @@ void SV_FreeDownload (client_t *cl)
 	(void)cl;
 }
 
-int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
+int SV_FilesBuild (const svf_level_t *level, const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
 	size_t body_max, int *left_out)
 {
-	(void)cs;
+	(void)level;
 	(void)dl;
 	(void)ndl;
 	(void)out;
@@ -494,6 +512,18 @@ int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int
 	(void)body_max;
 	*left_out = 0;
 	return 0;
+}
+
+int SV_TableSize (restable_t t)
+{
+	return t == RT_SOUNDS ? MAX_SOUNDS : t == RT_IMAGES ? MAX_IMAGES : MAX_MODELS;
+}
+
+const char *SV_TableName (restable_t t, int index)
+{
+	(void)t;
+	(void)index;
+	return "";
 }
 
 const sv_file_t *SV_FileOf (unsigned entry)

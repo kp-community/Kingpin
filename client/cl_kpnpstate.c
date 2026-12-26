@@ -165,6 +165,36 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	return true;
 }
 
+// the entries a table of the level holds: the level's, for the four that can pass protocol 32's sizes
+static int KS_TableSize (const msgk_table_t *t)
+{
+	return t->rt ? CL_TableSize (t->rt) : t->count;
+}
+
+/*
+Whether the table can have entries entries: one of the four grows to them before the level loads, any other table
+holds what it did. A table that cannot hold them closes the connection: reason 7 (CANNOT_HOLD), but reason 1 for one of
+the four past the entries this client stated, or memory it could not have.
+*/
+static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close_t *why)
+{
+	const uint64_t	most = t->rt ? KPNP_TABLE_ENTRIES : (uint64_t)t->count;
+
+	if (entries > most)
+		return CL_KpnpRefuse (why, t->rt ? KPNP_CLOSE_PROTOCOL : KPNP_CLOSE_CANNOT_HOLD, "%s has %llu entries, the most "
+			"held is %llu", t->name,
+			(unsigned long long)entries, (unsigned long long)most);
+	if (!t->rt || entries <= (uint64_t)KS_TableSize (t))
+		return true;
+	if (CL_TablesLoaded ())
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "%s declared again with %llu entries after the level loaded",
+			t->name, (unsigned long long)entries);
+	if (!CL_TablesGrow (t->rt, (int)entries))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "no memory for the %llu entries of %s",
+			(unsigned long long)entries, t->name);
+	return true;
+}
+
 // TABLE: a table of the level; one this engine has no use for is left to the library
 qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 {
@@ -173,9 +203,8 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 	t = MSG_KpnpTableNamed (ev->u.table.name.text);
 	if (!t)
 		return true;
-	if (ev->u.table.entries > (uint64_t)t->count)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "%s has %llu entries, the most held is %i", t->name,
-			(unsigned long long)ev->u.table.entries, t->count);
+	if (!KS_TableHeld (t, ev->u.table.entries, why))
+		return false;
 	if (ks_num_tables == CLK_MAX_TABLES)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "more tables than this client's limit of %i", CLK_MAX_TABLES);
 
@@ -187,28 +216,51 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 
 /*
 The length of the skin a model's skin list gained: the value over the string held, when the string held is the value's
-start. 0 for any other string, and before the refresh is prepared.
+start. 0 for any other string, for another table, and before the refresh is prepared.
 */
-static int KS_SkinLength (int cs, const char *value)
+static int KS_SkinLength (const msgk_table_t *t, uint32_t index, const char *value)
 {
-	size_t	have, len;
+	const char	*held;
+	size_t		have, len;
 
-	if (!cl.refresh_prepped || cs < CS_MODELSKINS || cs >= CS_MODELSKINS + MAX_MODELS)
+	if (!cl.refresh_prepped || t->rt != RT_MODELSKINS)
 		return 0;
-	have = strlen (cl.configstrings[cs]);
+	held = CL_TableName (RT_MODELSKINS, (int)index);
+	have = strlen (held);
 	len = strlen (value);
-	if (len <= have || strncmp (value, cl.configstrings[cs], have))
+	if (len <= have || strncmp (value, held, have))
 		return 0;
 	return (int)(len - have);
 }
 
-// TABLE_SET: an entry as its configuration string
+// an entry's value into the level, as CL_ConfigString takes the configuration string it is
+static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *value, size_t n, clk_close_t *why)
+{
+	const int	cs = t->first + (int)index;		// the entry's configuration string, in the classic range
+
+	if ((t->rt || cs != CS_STATUSBAR) && n >= MAX_QPATH)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
+			(unsigned)index, t->name, (unsigned long long)n, MAX_QPATH - 1);
+	if (cl.refresh_prepped && t->rt == RT_MODELS && index > 0 && value[0] == '*'
+		&& (atoi (value + 1) < 1 || atoi (value + 1) >= CM_NumInlineModels ()))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the map has no brush model %s",
+			(unsigned)index, t->name, value);
+	if ((t->rt == RT_MODELS || t->rt == RT_MODELSKINS) && index == RT_PLAYER_MODEL && cl.num_models > MAX_MODELS)
+		return true;		// never an entry of a model table past protocol 32's: nothing is drawn from it
+	if (t->rt)
+		CL_TableEntry (t->rt, (int)index, value, KS_SkinLength (t, index, value));
+	else if (cs <= CS_STATUSBAR || cs >= CS_AIRACCEL)	// the status bar's tail: entry 7 holds it
+		CL_ConfigString (cs, value, 0);
+	return true;
+}
+
+// TABLE_SET: an entry as its configuration string, or past the classic range its place in the table
 qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 {
 	const msgk_table_t	*t;
 	char				value[MSGK_LEVEL_LENGTH + 1];
 	uint32_t			index;
-	int					i, cs;
+	int					i;
 
 	for (i = 0; i < ks_num_tables; i++)
 		if (ks_tables[i].id == ev->u.table_set.table.v)
@@ -218,25 +270,13 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 	t = ks_tables[i].table;
 
 	index = ev->u.table_set.index.v;
-	if (index >= (uint32_t)t->count)
+	if (index >= (uint32_t)KS_TableSize (t))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the table has %i", (unsigned)index, t->name,
-			t->count);
+			KS_TableSize (t));
 	if (ev->u.table_set.value.n > (size_t)t->length || !KS_CopySpan (value, sizeof(value), ev->u.table_set.value))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
 			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, t->length);
-
-	cs = t->first + (int)index;
-	if (cs != CS_STATUSBAR && ev->u.table_set.value.n >= MAX_QPATH)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
-			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, MAX_QPATH - 1);
-	if (cl.refresh_prepped && cs > CS_MODELS && cs < CS_MODELS + MAX_MODELS && value[0] == '*'
-		&& (atoi (value + 1) < 1 || atoi (value + 1) >= CM_NumInlineModels ()))
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the map has no brush model %s",
-			(unsigned)index, t->name, value);
-	if (cs > CS_STATUSBAR && cs < CS_AIRACCEL)
-		return true;	// the status bar's tail: entry 7 holds it
-	CL_ConfigString (cs, value, KS_SkinLength (cs, value));
-	return true;
+	return KS_SetEntry (t, index, value, ev->u.table_set.value.n, why);
 }
 
 /*
@@ -277,6 +317,19 @@ static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_eve
 	return r;
 }
 
+// whether a model index (an entity's, a part's or the gun's) and a sound index are inside the level's tables
+static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
+{
+	int		i;
+
+	if ((unsigned)model >= (unsigned)cl.num_models || (unsigned)sound >= (unsigned)cl.num_sounds)
+		return false;
+	for (i = 0; i < MAX_MODEL_PARTS; i++)
+		if ((unsigned)parts[i].modelindex >= (unsigned)cl.num_models)
+			return false;
+	return true;
+}
+
 // entity i of the rows read, into the frame; counts takes a gap: the entity was in the snapshot before the last, not in
 // the last
 static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *why)
@@ -291,9 +344,9 @@ static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *wh
 	if (!MSG_KpnpRowEntity (&ks_rows[i].entity, &s, &lightbits))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "entity %u: bad parts or lighting", number);
 
-	if ((unsigned)s.modelindex >= MAX_MODELS || (unsigned)s.sound >= MAX_SOUNDS)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entity %u: model %i or sound %i is not held", number,
-			s.modelindex, s.sound);
+	if (!KS_IndexesHeld (s.modelindex, s.sound, s.model_parts))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "entity %u: model %i, sound %i or a part's model is past the "
+			"level's tables", number, s.modelindex, s.sound);
 
 	s.number = number;
 	CL_SetModelLighting (&s, lightbits);
@@ -474,9 +527,9 @@ static qboolean KS_FramePlayer (clk_close_t *why)
 			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a position of %i,%i,%i or a velocity of "
 				"%i,%i,%i eighths, beyond the classic move's 16 bits", w->origin[0], w->origin[1], w->origin[2],
 				w->velocity[0], w->velocity[1], w->velocity[2]);
-	if ((unsigned)cl.frame.playerstate.gunindex >= MAX_MODELS)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: gun model %i is not held",
-			cl.frame.playerstate.gunindex);
+	if (!KS_IndexesHeld (cl.frame.playerstate.gunindex, 0, cl.frame.playerstate.model_parts))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the player: gun model %i or a part's model is past the level's "
+			"tables", cl.frame.playerstate.gunindex);
 	if (!(cl.frame.playerstate.fov >= 1 && cl.frame.playerstate.fov <= 179))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a field of view of %g",
 			cl.frame.playerstate.fov);
@@ -552,7 +605,7 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
 			(unsigned long long)ev->u.event.row.n);
 	memcpy (&s, ev->u.event.row.p, sizeof(s));
 
-	if (s.entity >= MAX_EDICTS || s.index >= MAX_SOUNDS || s.channel > 7)
+	if (s.entity >= MAX_EDICTS || s.index >= (uint32_t)cl.num_sounds || s.channel > 7)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "a sound %u of entity %u on channel %u", (unsigned)s.index,
 			(unsigned)s.entity, (unsigned)s.channel);
 	if (!(s.volume >= 0 && s.volume <= 1) || !(s.attenuation >= 0 && s.attenuation <= KS_SOUND_MAX_ATTN)

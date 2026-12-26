@@ -28,6 +28,9 @@ static kpnp_entity		svk_visible[MAX_EDICTS];	// a client's view, while its snaps
 // the frame number of the newest tick stored in this level, -1 for none
 static int				svk_last_tick;
 
+// the level's classes declare parts.wide (a model table past protocol 32's): every row stages its parts that way
+static qboolean			svk_wideparts;
+
 // what a result of the level has told the console so far: each is said once a level
 enum
 {
@@ -64,21 +67,59 @@ static qboolean SVK_HasBaseline (const entity_state_t *s)
 	return s->modelindex || s->effects || s->sound;
 }
 
-// the configuration string index as its table's entry (the table's length bound included: a longer string is refused);
-// KPNP_EMPTY for a string of no table
+// value as entry entry of table t (the table's length bound included: a longer string is refused)
+static kpnp_result SVK_SetValue (kpnp_server *svk, const msgk_table_t *t, int entry, const char *value)
+{
+	const char	*end = memchr (value, 0, (size_t)t->length + 1);	// a value over the table's length is given as one byte more
+
+	return kpnp_server_table_set (svk, kpnp_table_id_of (t->table), kpnp_table_ix_of ((uint32_t)entry),
+		kpnp_span_of (value, end ? (size_t)(end - value) : (size_t)t->length + 1));
+}
+
+// the configuration string index as its table's entry; KPNP_EMPTY for a string of no table
 static kpnp_result SVK_SetEntry (kpnp_server *svk, int index)
 {
 	const msgk_table_t	*t;
-	const char			*value, *end;
 	int					entry;
 
 	t = MSG_KpnpTableOf (index, &entry);
 	if (!t)
 		return KPNP_EMPTY;
-	value = sv.configstrings[index];
-	end = memchr (value, 0, (size_t)t->length + 1);		// a value over the table's length is given as one byte more
-	return kpnp_server_table_set (svk, kpnp_table_id_of (t->table), kpnp_table_ix_of ((uint32_t)entry),
-		kpnp_span_of (value, end ? (size_t)(end - value) : (size_t)t->length + 1));
+	return SVK_SetValue (svk, t, entry, t->rt ? SV_TableName (t->rt, entry) : sv.configstrings[index]);
+}
+
+// the KPNP table of resource table t
+static const msgk_table_t *SVK_ResourceTable (restable_t t)
+{
+	const msgk_table_t	*table;
+	int					i, count;
+
+	table = MSG_KpnpTables (&count);
+	for (i = 0; i < count; i++)
+		if (table[i].rt == t)
+			return &table[i];
+	return NULL;
+}
+
+// the entries of the four resource tables past their classic sizes, which no configuration string holds
+static kpnp_result SVK_DeclareWide (kpnp_server *svk, int *count)
+{
+	kpnp_result	r;
+	int			t, i;
+
+	for (t = RT_MODELS; t < RT_NUM; t++)
+		for (i = RT_ClassicSize ((restable_t)t); i < SV_TableSize ((restable_t)t); i++)
+		{
+			if (!SV_TableName ((restable_t)t, i)[0])
+				continue;
+			r = SVK_SetValue (svk, SVK_ResourceTable ((restable_t)t), i, SV_TableName ((restable_t)t, i));
+			if (r == KPNP_EMPTY)
+				continue;
+			if (r != KPNP_OK)
+				return r;
+			(*count)++;
+		}
+	return KPNP_OK;
 }
 
 static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
@@ -97,7 +138,7 @@ static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
 			return r;
 		(*count)++;
 	}
-	return KPNP_OK;
+	return SVK_DeclareWide (svk, count);
 }
 
 static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
@@ -110,7 +151,7 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 	{
 		if (!SVK_HasBaseline (&sv.baselines[e]))
 			continue;
-		MSG_KpnpEntityRow (&row, &sv.baselines[e]);
+		MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_wideparts);
 		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
 		if (r != KPNP_OK)
 			return r;
@@ -136,12 +177,22 @@ static void SVK_LogClasses (const kpnp_class_desc *classes, size_t num_classes)
 	}
 }
 
+// the four resource tables' sizes as the level has them
+static void SVK_TableSizes (int sizes[RT_NUM])
+{
+	int		t;
+
+	memset (sizes, 0, RT_NUM * sizeof(sizes[0]));
+	for (t = RT_MODELS; t < RT_NUM; t++)
+		sizes[t] = SV_TableSize ((restable_t)t);
+}
+
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
-	int						numvalues, numstate;
+	int						numvalues, numstate, sizes[RT_NUM];
 	kpnp_result				r;
 
 	svk_last_tick = -1;
@@ -152,9 +203,11 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		return KPNP_E_LIMIT;
 
 	// the tables first: the classes' index fields name them (7.2)
-	tables = MSG_KpnpTableDescs (&num_tables);
+	SVK_TableSizes (sizes);
+	tables = MSG_KpnpTableDescs (sizes, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
-	classes = MSG_KpnpClasses (numvalues, numstate, &num_classes);
+	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
+	classes = MSG_KpnpClasses (numvalues, numstate, svk_wideparts, &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
@@ -167,6 +220,19 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		r = SVK_DeclareBaselines (svk, &decl->baselines);
 	decl->tables = (int)num_tables;
 	decl->classes = (int)num_classes;
+	return r;
+}
+
+kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index)
+{
+	const msgk_table_t	*table = SVK_ResourceTable (t);
+	kpnp_result			r;
+
+	if (!table)
+		return KPNP_EMPTY;
+	r = SVK_SetValue (svk, table, index, SV_TableName (t, index));
+	if (r != KPNP_OK && r != KPNP_EMPTY && SVK_FirstTime (SVK_TOLD_STRING))
+		Com_Printf ("KPNP: entry %i of %s could not be set (%d): KPNP clients do not have it\n", index, table->name, r);
 	return r;
 }
 
@@ -192,7 +258,7 @@ static void SVK_PackWorld (void)
 		ent = EDICT_NUM (e);
 		if (!SVK_Visible (&ent->s, ent->svflags))
 			continue;
-		MSG_KpnpEntityRow (&svk_world[e], &ent->s);
+		MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
 		svk_class_of[e] = kpnp_class_id_of (MSGK_ENTITY);
 	}
 }
@@ -284,7 +350,7 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 // input_applied is (the words as the frame's movement type reads them); the slot is read, never written
 static void SVK_PlayerRow (const client_t *cl, const client_frame_t *frame, msgk_player_t *player)
 {
-	MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw);
+	MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_wideparts);
 	memcpy (player->movevalues, cl->movevalues, sizeof(player->movevalues));
 	Movelevel_StateWords (&cl->movestate, frame->ps.pmove.pm_type, player->movestate);
 }

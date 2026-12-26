@@ -203,12 +203,16 @@ typedef struct
 	//
 	// locally derived information from server state
 	//
-	struct model_s	*model_draw[MAX_MODELS];
-	qboolean		model_missing[MAX_MODELS];	// the renderer could not load model_draw[i]: not asked again until it is refilled
-	struct cmodel_s	*model_clip[MAX_MODELS];
+	// the tables' entries: blocks made once at client start (cl_tables.c), never NULL and never below protocol 32's sizes;
+	// CL_ClearState sets them back to those sizes and zeroes them, a KPNP level's declaration may grow them before the
+	// level loads. num_* are the entries of each: the classic ones (MAX_MODELS, MAX_SOUNDS, MAX_IMAGES) until then
+	struct model_s	**model_draw;			// num_models of each
+	qboolean		*model_missing;			// the renderer could not load model_draw[i]: not asked again until it is refilled
+	struct cmodel_s	**model_clip;
 
-	struct sfx_s	*sound_precache[MAX_SOUNDS];
-	struct image_s	*image_precache[MAX_IMAGES];
+	struct sfx_s	**sound_precache;		// num_sounds
+	struct image_s	**image_precache;		// num_images
+	int				num_models, num_sounds, num_images, num_modelskins;
 
 	clientinfo_t	clientinfo[MAX_CLIENTS];
 	clientinfo_t	baseclientinfo;
@@ -835,6 +839,32 @@ void CL_ServerSound (const msgk_sound_t *s);
 // skinlen: for a model's skin list (CS_MODELSKINS) set once the refresh is prepped, the length of the skin added at its
 // end; else unused
 void CL_ConfigString (int index, const char *s, int skinlen);
+// the level's tables (cl_tables.c): an entry's name is its configuration string in the classic range and the table's own
+// past it; "" for an index outside the table
+const char *CL_TableName (restable_t t, int index);
+// the writable name of entry index of table t (its configuration string in the classic range, the table's own past it);
+// NULL for an index outside the table
+char *CL_TableSlot (restable_t t, int index);
+// an entry of table t has been set: checks its name against the game folders (a name that leaves them is blanked) and
+// registers it as its table does once the level is loaded (cl_parse.c)
+void CL_TableUpdate (restable_t t, int index, int skinlen);
+void CL_TablesInit (void);						// at client start (CL_Init): the classic sizes; fatal when it fails
+void CL_TablesReset (void);						// in CL_ClearState, after the memset: the classic sizes, zeroed
+// a KPNP TABLE of one of the four, before the level loads: false (the table as it was) when the memory cannot be had or the
+// level is loaded already
+qboolean CL_TablesGrow (restable_t t, int entries);
+int CL_TableSize (restable_t t);					// the entries of one of the four now (cl.num_models, ...)
+// the level's tables are in use (the refresh or the sounds are prepared): a growth would move blocks registrations
+// point into, so none is made
+qboolean CL_TablesLoaded (void);
+// an entry of a table set (any index; the classic range is the configuration string): stored, checked and registered as
+// CL_ConfigString does; skinlen as there
+void CL_TableEntry (restable_t t, int index, const char *value, int skinlen);
+// registers a skin of a model with the renderer, and its two picture variants ("p1", "p2")
+void CL_RegisterModelSkin (struct model_s *model, const char *skin);
+void CL_RegisterModelSkins (int index);		// every skin in model index's list (cl_view.c)
+// registers model index's name with the renderer and, for an inline model, the collision model (cl_view.c)
+void CL_RegisterModelEntry (int index, char *name);
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
 void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
 // continued: in the last frame read. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities

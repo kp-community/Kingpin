@@ -24,6 +24,7 @@ from gen.formats import RGB
 
 ICON_RADIUS = 14
 MANY_MODELS = 600  # more than the 512 slots the renderer's model table once had
+MANY_SOUNDS = 500  # more than the 383 sounds protocol 32 holds
 MANY_PICS = 900  # well inside the renderer's 1024 images, with the ones it makes itself and the map's
 LONG_MODEL = "models/gen/" + "m" * 48 + ".md2"
 LONG_PIC = "pics/gen/" + "p" * 50 + ".tga"
@@ -120,6 +121,9 @@ ROOMS: dict[str, dict[str, Any]] = {
     "gen_panes": {"texset": "gen", "left": "panes"},
     "gen_fences": {"texset": "gen", "left": "fences"},
     "gen_unlit": {"texset": "gen", "lit": False},
+    # 299 models with no faces before the door, which is *300: past protocol 32's 256 model entries, with a second brush
+    # entity on *254, which has the door's faces too, beside it
+    "gen_models300": {"texset": "gen", "padding": 299, "brush_entity": 254},
     "gen_img": {"texset": "genimg"},
     # room A's floor with the styles 0, none, 0, 0 and with 0, none, none, none: the same lighting (one style, as every
     # reader takes the styles up to the first unused one), so the two maps draw the same
@@ -380,6 +384,8 @@ def _many(root: Path) -> None:
     for k in range(MANY_MODELS):
         write(root, f"models/gen/many/c{k:03d}.md2", formats.md2(cube, [f"models/gen/many/s{k % 4}.tga"]))
     write(root, LONG_MODEL, formats.md2(cube, ["models/gen/many/s3.tga"]))
+    for k in range(MANY_SOUNDS):
+        write(root, f"sound/gen/many/w{k:03d}.wav", formats.wav())
     for k in range(MANY_PICS):
         c = (40 + (k % 30) * 7, 40 + (k // 30) * 7, 200 - (k % 30) * 5)
         write(root, f"pics/gen/many/p{k:03d}.tga", texture(c, c, 8, 8))

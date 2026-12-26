@@ -480,16 +480,18 @@ cl_soundload_t	cl_soundload;	// this registration's count and time, for the map.
 void CL_RegisterSounds (void)
 {
 	int		i;
+	char	*name;
 	double	t0 = KPLog_Time ();
 
 	S_BeginRegistration ();
 	CL_RegisterTEntSounds ();
 	S_SetRegisterClientSounds ();	// the client's own sound names that have a set, at map load
-	for (i=1 ; i<MAX_SOUNDS ; i++)
+	for (i=1 ; i<cl.num_sounds ; i++)
 	{
-		if (!cl.configstrings[CS_SOUNDS+i][0])
+		name = CL_TableSlot (RT_SOUNDS, i);
+		if (!name[0])
 			break;
-		cl.sound_precache[i] = S_RegisterSound (cl.configstrings[CS_SOUNDS+i]);
+		cl.sound_precache[i] = S_RegisterSound (name);
 		Sys_SendKeyEvents ();	// pump message loop
 	}
 	S_EndRegistration ();
@@ -1766,9 +1768,9 @@ struct image_s *CL_RegisterConfigImage (char *name)
 }
 
 /*
-The configstrings that name a file (the sky, the map and the models, sounds and images, the player models) are looked up in the game
-folders by whatever registers them. True unless the name leaves them (FS_NameInGame; a sky and a sound, read under env/ and sound/,
-may use ".." while the name stays inside: FS_NameInGameUnder). A leading '*' or '#' (an inline model, a sexed or
+The configstrings that name a file (the sky, the player models, and the entries of the model, sound and image tables) are looked up
+in the game folders by whatever registers them. True unless the name leaves them (FS_NameInGame; a sky and a sound, read under env/
+and sound/, may use ".." while the name stays inside: FS_NameInGameUnder). A leading '*' or '#' (an inline model, a sexed or
 full-path sound) and the '/' an image starts with are not part of the name; a player's configstring is the player's name, a backslash
 and the model and skins, and only that part is a name of files.
 */
@@ -1785,16 +1787,20 @@ static qboolean CL_ConfigNameInGame (int i)
 	}
 	else if (i == CS_SKY)
 		return FS_NameInGameUnder ("env/", s);
-	else if ((i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS) && *s != '*' && *s != '#')
-		return FS_NameInGameUnder ("sound/", s);
-	else if ((i >= CS_MODELS && i < CS_MODELS+MAX_MODELS) || (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
-		|| (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES))
-	{
-		if (*s == '*' || *s == '#' || (*s == '/' && i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES))
-			s++;
-	}
 	else
 		return true;
+	return FS_NameInGame (s);
+}
+
+// the same for an entry of the model, sound or image table (the model skins are not names of files)
+static qboolean CL_TableNameInGame (restable_t t, const char *s)
+{
+	if (t == RT_MODELSKINS)
+		return true;
+	if (t == RT_SOUNDS && *s != '*' && *s != '#')
+		return FS_NameInGameUnder ("sound/", s);
+	if (*s == '*' || *s == '#' || (*s == '/' && t == RT_IMAGES))
+		s++;
 	return FS_NameInGame (s);
 }
 
@@ -1805,12 +1811,99 @@ static qboolean CL_SoundsRegister (void)
 	return cl.refresh_prepped || cl.sound_prepped;
 }
 
+// the table and the entry a configuration string of protocol 32's ranges is; false for any other string
+static qboolean CL_ConfigEntry (int i, restable_t *t, int *index)
+{
+	int		tab;
+
+	for (tab = RT_MODELS; tab <= RT_MODELSKINS; tab++)
+	{
+		int		first = RT_ClassicFirst ((restable_t)tab);
+
+		if (i >= first && i < first + RT_ClassicSize ((restable_t)tab))
+		{
+			*t = (restable_t)tab;
+			*index = i - first;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void CL_ModelEntry (int index, char *name)
+{
+	if (cl.refresh_prepped)
+		CL_RegisterModelEntry (index, name);
+}
+
+static void CL_SoundEntry (int index, char *name)
+{
+	if (CL_SoundsRegister ())
+		cl.sound_precache[index] = S_RegisterSound (name);
+}
+
+static void CL_ImageEntry (int index, char *name)
+{
+	if (cl.refresh_prepped)
+		cl.image_precache[index] = CL_RegisterConfigImage (name);
+}
+
+// skinlen is the length of the skin added at the end of the model's list; the skin is registered with the model
+static void CL_SkinEntry (int index, int skinlen)
+{
+	const char	*list = CL_TableName (RT_MODELSKINS, index);
+	int			len = (int)strlen (list);
+	char		skin[32];
+
+	if (!cl.refresh_prepped || index >= cl.num_models)
+		return;
+	if (skinlen < 1 || skinlen > len || skinlen + (int)sizeof("p1") > (int)sizeof(skin))
+	{
+		Com_DPrintf ("CL_SkinEntry: bad skin length %i for model %i\n", skinlen, index);
+		return;
+	}
+	memcpy (skin, list + (len / skinlen - 1) * skinlen, skinlen);
+	skin[skinlen] = 0;
+	CL_RegisterModelSkin (cl.model_draw[index], skin);
+}
+
+void CL_TableUpdate (restable_t t, int index, int skinlen)
+{
+	static const char	*const table[RT_NUM] = { "", "models", "sounds", "images", "model skins" };
+	char				*name = CL_TableSlot (t, index);
+
+	if (!name)
+		return;
+	if (!CL_TableNameInGame (t, name))
+	{
+		if (index < RT_ClassicSize (t))
+			Com_Printf ("WARNING: configstring %i ignored\n", RT_ClassicFirst (t) + index);
+		else
+			Com_Printf ("WARNING: entry %i of the %s table ignored\n", index, table[t]);
+		name[0] = 0;
+		return;
+	}
+	switch (t)
+	{
+	case RT_MODELS:		CL_ModelEntry (index, name); break;
+	case RT_SOUNDS:		CL_SoundEntry (index, name); break;
+	case RT_IMAGES:		CL_ImageEntry (index, name); break;
+	default:			CL_SkinEntry (index, skinlen); break;
+	}
+}
+
 static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 {
-	int		n, k, len;
-	int		p, q;
-	char	buf[32];
+	int			k;
+	int			p, q;
+	restable_t	t;
+	int			index;
 
+	if (CL_ConfigEntry (i, &t, &index))
+	{
+		CL_TableUpdate (t, index, skinlen);
+		return;
+	}
 	if (!CL_ConfigNameInGame (i))
 	{
 		Com_Printf ("WARNING: configstring %i ignored\n", i);
@@ -1825,49 +1918,6 @@ static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 	{
 		if (cl.refresh_prepped)
 			CDAudio_Play (atoi(cl.configstrings[CS_CDTRACK]), true);
-	}
-	else if (i >= CS_MODELS && i < CS_MODELS+MAX_MODELS)
-	{
-		if (cl.refresh_prepped)
-		{
-			cl.model_draw[i-CS_MODELS] = re.RegisterModel (cl.configstrings[i]);
-			cl.model_missing[i-CS_MODELS] = (cl.model_draw[i-CS_MODELS] == NULL);
-			if (cl.configstrings[i][0] == '*')
-				cl.model_clip[i-CS_MODELS] = CM_InlineModel (cl.configstrings[i]);
-			else
-				cl.model_clip[i-CS_MODELS] = NULL;
-		}
-	}
-	else if (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
-	{
-		if (CL_SoundsRegister ())
-			cl.sound_precache[i-CS_SOUNDS] = S_RegisterSound (cl.configstrings[i]);
-	}
-	else if (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES)
-	{
-		if (cl.refresh_prepped)
-			cl.image_precache[i-CS_IMAGES] = CL_RegisterConfigImage (cl.configstrings[i]);
-	}
-	else if (i >= CS_MODELSKINS && i < CS_MODELSKINS+MAX_MODELS)
-	{
-		if (cl.refresh_prepped)
-		{
-			n = skinlen;
-			len = (int)strlen (cl.configstrings[i]);
-			if (n < 1 || n > len || n + (int)sizeof("p1") > (int)sizeof(buf))
-			{
-				Com_DPrintf ("CL_UpdateConfigString: bad skin length %i for model %i\n", n, i - CS_MODELSKINS);
-				return;
-			}
-			strncpy (buf, cl.configstrings[i] + (len / n - 1) * n, n);
-			buf[n] = 0;
-			re.RegisterModelSkin (cl.model_draw[i-CS_MODELSKINS], buf);
-			strcat (buf, "p1");
-			re.RegisterModelSkin (cl.model_draw[i-CS_MODELSKINS], buf);
-			buf[n] = 0;
-			strcat (buf, "p2");
-			re.RegisterModelSkin (cl.model_draw[i-CS_MODELSKINS], buf);
-		}
 	}
 	else if (i >= CS_PLAYERSKINS && i < CS_PLAYERSKINS+MAX_CLIENTS)
 	{
@@ -1953,15 +2003,16 @@ CL_ParseConfigString
 */
 void CL_ParseConfigString (void)
 {
-	int		i, skinlen;
-	char	*s;
+	int			i, skinlen, index;
+	char		*s;
+	restable_t	t;
 
 	i = MSG_ReadShort (&net_message);
 	if (i < 0 || i >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring > MAX_CONFIGSTRINGS");
 	s = MSG_ReadString (&net_message);
 	skinlen = 0;
-	if (i >= CS_MODELSKINS && i < CS_MODELSKINS+MAX_MODELS && cl.refresh_prepped)
+	if (CL_ConfigEntry (i, &t, &index) && t == RT_MODELSKINS && cl.refresh_prepped)
 		skinlen = MSG_ReadByte (&net_message);	// the length of the skin added at the list's end
 	CL_ConfigString (i, s, skinlen);
 }
@@ -2014,7 +2065,7 @@ void CL_ServerSound (const msgk_sound_t *s)
 	if (s->entity >= MAX_EDICTS)
 		Com_Error (ERR_DROP,"CL_ServerSound: ent = %i", (int)s->entity);
 
-	if (s->index >= MAX_SOUNDS)
+	if (s->index >= (unsigned)cl.num_sounds)
 		Com_Error (ERR_DROP,"CL_ServerSound: sound = %i", (int)s->index);
 
 	if (!cl.sound_precache[s->index])
