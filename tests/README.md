@@ -666,6 +666,12 @@ cl 140 +forward
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
 
+Scenes that pin a fix:
+
+- `stuff_alias_loop`: the server has the client define an alias that calls itself (in a downloaded pak's config, as a
+  scene's words cannot hold the quotes of its body) and run it: it runs 15 times, then `ALIAS_LOOP_COUNT`, and the
+  client goes on. The structured log counts the runs (one `print` line and a `log.repeats` line of 14).
+
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
 whatever the defaults are). Both plays must end without an error with the same digest and the same client-state log,
@@ -1868,8 +1874,10 @@ the directory is not a whole number of entries, is the known difference `D-12`.
 `config` the config text the command buffer runs: the line ends (LF, CR LF, a semicolon, one in quotes, a comment that
 does not hide the next command, a zero byte), the length of a line and of a file (1023 characters and 1024, the words of a
 line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
-characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
-one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
+characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limits on how often
+one runs in a pass of the command buffer: 1,024 for the player's text, and 16 for the server's, whose alias runs 15
+times and is then refused, `cfg.cmd.alias_loop_server`, without using up the player's budget in the same pass,
+`cfg.cmd.alias_loop_budgets`; nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
 downloaded pak, whose files run as the server's text, which may not use `unbind`, `map` and the other commands
 only the player may, and an asset a source supplies with each origin.
 `assets` the asset sources through the file system's lookups (order, rank, length, the origin an asset declares and the filter
