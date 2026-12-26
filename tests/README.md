@@ -20,6 +20,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 | `replay/*.c`, `replay/*.h` | `kpreplay`, the host; `sys_win.c` is its Windows layer |
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
 | `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py` and `visgrid.py` make the maps of the `world` group |
+| `replay/test_bsp.py` | the generator's trigger models (`two_rooms(triggers=, entities=)`) read back from the file (CTest `replay.bsp`, label `selftest`) |
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
 | `replay/scenes/__init__.py` | the runner's side: the scene list, `load()` (finds and imports every scene file) and `build()` |
 | `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
@@ -242,6 +243,10 @@ fixed: 640x480 (`gl_mode 0`), windowed, the clock from the frame times (`timeGet
 per frame, `r_sfx_gametime 1`), all areas visible, all light styles at 1 unless the scene changes them. The generated
 maps are two box rooms (`gen/bsp.py`): room A (x 0..256) and room B (x 256..512, sky ceiling, water at z 24) share a
 wall with a doorway and a window, and the door is the inline model `*1`; y and z run 0..256 and 0..128.
+`two_rooms(triggers=[(mins, maxs), ...], entities=text)` adds one face-less inline model per box after the door (`*2`, `*3`, ...; with
+`padding=n` the door is `*(1+n)` and they follow it), for a game library's trigger entities: its head node leads only to an
+empty leaf, and `entities` is appended to the entity lump, where the caller names the models (`"model" "*2"`). A box outside
+the rooms or over the door (x 248..264, y 96..160) raises `ValueError`; with neither argument the map is unchanged.
 
 The entity pose calls (`ref_gl/rpose.h`): `frame(..., poses=(poses, references))` sends `SetEntityPoses` before the
 frame (`Scene.entity_poses`; the `pose`, `pp` and `pref` lines are its poses, pieces and references), and an entity
