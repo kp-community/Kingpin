@@ -84,21 +84,12 @@ void CL_PredWatchCheck (predwatch_t *w, const predcheck_t *c)
 	if (w->missing && c->realtime - w->last_time >= PREDWATCH_SETTLE_MSEC)
 		PredWatch_Settle (w, c);
 	if (c->len > PRED_TELEPORT)
-		PredWatch_Reset (w, c);
+	{
+		if (c->predicted[0] || c->predicted[1] || c->predicted[2])	// 0,0,0: nothing was predicted for that command
+			PredWatch_Reset (w, c);
+	}
 	else if (c->len)
 		PredWatch_Miss (w, c);
-}
-
-// whether a player of movement type pm_type clips: not the spectator, nor the frozen player, who does not move
-static qboolean PredWatch_Clips (int pm_type)
-{
-	return pm_type != PM_SPECTATOR && pm_type != PM_FREEZE;
-}
-
-// whether the step's command asks to move a player who can (Pmove drops the dead's movement)
-static qboolean PredWatch_Asks (const predstep_t *s)
-{
-	return s->asks && (s->pm_type < PM_DEAD || s->pm_type > PM_FREEZE);
 }
 
 // the step's box at its end, in the client's world
@@ -126,8 +117,9 @@ static void PredWatch_Stuck (predwatch_t *w, const predstep_t *s, const char *wh
 	VectorCopy (s->at, w->stuck_at);
 	w->stuck_quiet = !KPLog_Limit (&w->stuck_limit, s->realtime, MOVEWATCH_LOG_MSEC, &skipped);
 	if (!w->stuck_quiet)
-		KPLOG (LA_MOVE, LL_INFO, "move.stuck", "side=client srv_frame=%d ack=%d why=%s episode=%d skipped=%d at=%g,%g,%g "
-			"box=%g,%g,%g>%g,%g,%g vel=%g,%g,%g type=%d mode=%d ground=%d contents=0x%x ent=%d server_at=%s",
+		KPLOG (LA_MOVE, LL_INFO, "move.stuck", "side=client srv_frame=%d ack=%d why=%s episode=%d skipped=%d "
+			"at=%.12g,%.12g,%.12g box=%g,%g,%g>%g,%g,%g vel=%g,%g,%g type=%d mode=%d ground=%d contents=0x%x ent=%d "
+			"server_at=%s",
 			s->srv_frame, s->ack, why, w->stuck_episode, skipped, s->at[0], s->at[1], s->at[2], s->mins[0], s->mins[1],
 			s->mins[2], s->maxs[0], s->maxs[1], s->maxs[2], s->velocity[0], s->velocity[1], s->velocity[2], s->pm_type,
 			s->mode, s->ground != 0, tr->contents, s->entity ? s->entity (tr->ent) : -1,
@@ -138,8 +130,8 @@ static void PredWatch_Stuck (predwatch_t *w, const predstep_t *s, const char *wh
 static void PredWatch_Free (predwatch_t *w, const predstep_t *s)
 {
 	if (!w->stuck_quiet)
-		KPLOG (LA_MOVE, LL_INFO, "move.free", "side=client srv_frame=%d episode=%d steps=%d msec=%d stuck_at=%g,%g,%g "
-			"free_at=%g,%g,%g", s->srv_frame, w->stuck_episode, w->stuck_steps, s->realtime - w->stuck_time,
+		KPLOG (LA_MOVE, LL_INFO, "move.free", "side=client srv_frame=%d episode=%d steps=%d msec=%d "
+			"stuck_at=%.12g,%.12g,%.12g free_at=%.12g,%.12g,%.12g", s->srv_frame, w->stuck_episode, w->stuck_steps, s->realtime - w->stuck_time,
 			w->stuck_at[0], w->stuck_at[1], w->stuck_at[2], s->at[0], s->at[1], s->at[2]);
 	w->stuck = NULL;
 }
@@ -153,14 +145,14 @@ static qboolean PredWatch_Moved (const predwatch_t *w, const predstep_t *s)
 void CL_PredWatchStep (predwatch_t *w, const predstep_t *s)
 {
 	const char	*why = NULL;
-	qboolean	clips = PredWatch_Clips (s->pm_type), moved = PredWatch_Moved (w, s);
+	qboolean	clips = Movewatch_Clips (s->pm_type), moved = PredWatch_Moved (w, s);
 	trace_t		tr;
 
 	memset (&tr, 0, sizeof(tr));
 	if (clips)
 	{
 		tr = PredWatch_Test (s);
-		w->still_msec = PredWatch_Asks (s) && !moved ? w->still_msec + (s->realtime - w->step_time) : 0;
+		w->still_msec = Movewatch_Asks (s->pm_type, s->asks) && !moved ? w->still_msec + s->msec : 0;
 		if (tr.startsolid || tr.allsolid)
 			why = "solid";
 		else if (w->still_msec >= MOVEWATCH_BLOCKED_MSEC)
@@ -178,7 +170,6 @@ void CL_PredWatchStep (predwatch_t *w, const predstep_t *s)
 
 	w->stepped = true;
 	VectorCopy (s->at, w->last_at);
-	w->step_time = s->realtime;
 }
 
 void CL_PredWatchClear (predwatch_t *w)

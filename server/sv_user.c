@@ -1050,18 +1050,19 @@ static qboolean SV_MarkPut (char *text, int *len, int c)
 static qboolean SV_MarkText (int first, char *text)
 {
 	const char	*s;
-	int			i, len = 0, cut = 0;
+	int			i, len = 0;
+	qboolean	cut = false;
 
 	for (i = first; i < Cmd_Argc (); i++)
 	{
 		if (i > first && !SV_MarkPut (text, &len, ' '))
-			cut = 1;
+			cut = true;
 		for (s = Cmd_Argv (i); *s; s++)
 			if (!SV_MarkPut (text, &len, (unsigned char)*s))
-				cut = 1;
+				cut = true;
 	}
 	text[len] = 0;
-	return cut != 0;
+	return cut;
 }
 
 /*
@@ -1079,14 +1080,12 @@ static void SV_Mark (void)
 	int			n, first, skipped;
 	qboolean	cut;
 
-	if (Q_stricmp (Cmd_Argv (0), "mark"))
-		return;
 	n = SV_MarkNumber (&first);
 	cut = SV_MarkText (first, text);
 	if (KPLog_Limit (&sv_client->mark_limit, svs.realtime, MARK_LOG_MSEC, &skipped))
 	{
 		SV_MoveWho (sv_client, &who);
-		KPLOG (LA_CORE, LL_INFO, "mark", "%s n=%d text=%s cut=%d pos=%g,%g,%g skipped=%d",
+		KPLOG (LA_CORE, LL_INFO, "mark", "%s n=%d text=%s cut=%d pos=%.12g,%.12g,%.12g skipped=%d",
 			Movewatch_Keys (&who, keys, sizeof(keys)), n, KPLog_Q (text), cut, sv_player->s.origin[0],
 			sv_player->s.origin[1], sv_player->s.origin[2], skipped);
 	}
@@ -1130,7 +1129,8 @@ void SV_ExecuteUserCommand (char *s)
 
 	if (!u->name && sv.state == ss_game)
 	{
-		SV_Mark ();
+		if (!Q_stricmp (Cmd_Argv (0), "mark"))
+			SV_Mark ();
 		ge->ClientCommand (sv_player);
 	}
 
@@ -1222,7 +1222,7 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 }
 
-// an entity's number for the stuck watch; -1 for NULL, -2 when ent does not point to the start of one of the game's
+// an entity's number for the movement watch; -1 for NULL, -2 when ent does not point to the start of one of the game's
 // entities
 static int SV_WatchEntity (struct edict_s *ent)
 {
@@ -1236,7 +1236,7 @@ static int SV_WatchEntity (struct edict_s *ent)
 	return (int)((at - base) / size);
 }
 
-// an entity's model for the stuck watch: the world's, "-" none, the model table's name, or "#N" for an index past it
+// an entity's model for the movement watch: the world's, "-" none, the model table's name, or "#N" for an index past it
 static void SV_WatchModel (int number, int model, char *out, int size)
 {
 	const char	*name = model > 0 && model < SV_TableSize (RT_MODELS) ? SV_TableName (RT_MODELS, model) : "";
@@ -1251,7 +1251,7 @@ static void SV_WatchModel (int number, int model, char *out, int size)
 		snprintf (out, (size_t)size, "#%d", model);
 }
 
-// an entity's description for the stuck watch, from the part of edict_t the game shares
+// an entity's description for the movement watch, from the part of edict_t the game shares
 static void SV_WatchDescribe (struct edict_s *ent, movewatch_ent_t *out)
 {
 	memset (out, 0, sizeof(*out));

@@ -96,7 +96,8 @@ typedef struct
 	int			lev;					// its serial (sv_lev)
 	const char	*map;
 	int			fps;					// the server's frames a second
-	int			game_frame_offset;		// the game library's RunFrame calls before server frame 1
+	int			game_frame_offset;		// the game library's RunFrame calls before server frame 1 in this load (a level
+										// restored from a save adds the frames its game had counted)
 } mllevel_t;
 
 // the server: a level started (the end of SV_SpawnServer); its move.level event, with the movement the server runs

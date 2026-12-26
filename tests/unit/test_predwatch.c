@@ -24,9 +24,12 @@ See the GNU General Public License for more details.
 //                       episodes within MOVEWATCH_LOG_MSEC: not logged, nor their end;      miss_limit
 //                       the next one logged says skipped
 //   a reset             teleport from PMF_TIME_TELEPORT; within the limit: not logged       reset
+//                       against a command nothing was predicted for (0,0,0): not logged    reset_unpredicted
 //   a step's end        in a solid: why=solid, until a step ends clear                       stuck_solid
 //                       asking to move, the same end for MOVEWATCH_BLOCKED_MSEC: blocked;    stuck_blocked
 //                       ends only when the player moves
+//                       the time is the commands' msec: a long gap between two steps is    blocked_gap
+//                       not blocked
 //                       a dead player's command does not ask; the spectator does not clip   not_watched
 //                       and ends an episode
 //   stuck episodes      within MOVEWATCH_LOG_MSEC: not logged, nor their end; skipped        stuck_limit
@@ -82,6 +85,8 @@ static predcheck_t check_at (int realtime, int dx)
 	return c;
 }
 
+#define STEP_MSEC	25		// a step's command time
+
 static predstep_t step_at (int realtime, float x, qboolean asks)
 {
 	predstep_t	s;
@@ -90,6 +95,7 @@ static predstep_t step_at (int realtime, float x, qboolean asks)
 	s.srv_frame = realtime / 25;
 	s.ack = realtime / 10;
 	s.realtime = realtime;
+	s.msec = STEP_MSEC;
 	s.at[0] = x;
 	s.at[2] = 24;
 	VectorSet (s.mins, -16, -16, -24);
@@ -262,6 +268,18 @@ static void test_reset (void)
 	TEST_CHECK (count_of ("pred.miss") == 1);
 }
 
+static void test_reset_unpredicted (void)
+{
+	predwatch_t	w;
+	predcheck_t	c = check_at (1000, PRED_TELEPORT + 8);
+
+	watch_reset (&w);
+	VectorClear (c.predicted);
+	CL_PredWatchCheck (&w, &c);
+	TEST_CHECK (fake_log[0] == 0);
+	TEST_MSG ("%s", fake_log);
+}
+
 // ---- stuck ----
 
 static void test_stuck_solid (void)
@@ -322,6 +340,20 @@ static void test_stuck_blocked (void)
 	TEST_MSG ("%s", fake_log);
 }
 
+static void test_blocked_gap (void)
+{
+	predwatch_t	w;
+	predstep_t	s;
+
+	watch_reset (&w);
+	s = step_at (1000, 50, true);
+	CL_PredWatchStep (&w, &s);
+	s = step_at (3000, 50, true);			// two seconds later (a hitch, a pause): one command's time
+	CL_PredWatchStep (&w, &s);
+	TEST_CHECK (fake_log[0] == 0 && w.still_msec == STEP_MSEC && w.stuck == NULL);
+	TEST_MSG ("%s", fake_log);
+}
+
 static void test_not_watched (void)
 {
 	predwatch_t	w;
@@ -378,8 +410,10 @@ TEST_LIST = {
 	{ "settle_on_late_miss", test_settle_on_late_miss },
 	{ "miss_limit", test_miss_limit },
 	{ "reset", test_reset },
+	{ "reset_unpredicted", test_reset_unpredicted },
 	{ "stuck_solid", test_stuck_solid },
 	{ "stuck_blocked", test_stuck_blocked },
+	{ "blocked_gap", test_blocked_gap },
 	{ "not_watched", test_not_watched },
 	{ "stuck_limit", test_stuck_limit },
 	{ NULL, NULL }

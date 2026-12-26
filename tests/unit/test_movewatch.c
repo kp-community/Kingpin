@@ -27,7 +27,9 @@ See the GNU General Public License for more details.
 //   move.stuck        the end test's entity, the module's last and stop traces' in detail      stuck_describe
 //                     after their numbers; the world by name; not in use, a solid with no name
 //                     no describe: numbers only                                                stuck_numbers
+//                     an entity that is not the game's (number -2): its number only            stuck_foreign
 //                     three entities in detail with the longest model names: nothing cut       stuck_budget
+//                     longer than the log's line: cut at a field, cut=1 last, nothing over     stuck_cut
 //                     an episode a step: one logged a second, the next says how many were not  stuck_rate
 //   move.set          a start further than MOVEWATCH_SET_UNITS from the last end: the event    set
 //                     and its trail; at MOVEWATCH_SET_UNITS: none; a level's first step: none;
@@ -39,7 +41,8 @@ See the GNU General Public License for more details.
 //   move.trail        oldest first, a frame without a step empty, deltas after the first,      trail
 //                     rounded to whole units, the frame's last step kept, leading gaps left out
 //                     the window: MOVEWATCH_TRAIL_MSEC of frames, older entries left out       trail_window
-//                     128 entries of the largest coordinates: cut=1 at an entry, nothing over  trail_cut
+//                     128 entries of the largest coordinates: the oldest left out (cut=1), the  trail_cut
+//                     first kept absolute, nothing over
 //   the debug level   off: no move.set, move.crash, move.sample, move.trail; no trail kept     debug_off
 #include <limits.h>
 #include "acutest.h"
@@ -354,20 +357,43 @@ static void test_stuck_numbers (void)
 	TEST_MSG ("%s", line);
 }
 
-// the widest move.stuck: the longest names, every number at its widest, the module's values and words all declared, three
-// entities in detail: it fits in its line and ends with its last key
-static void test_stuck_budget (void)
+// an entity's number as a server that finds ent outside its entities gives it (-2), the others' as Entity
+static int Foreign (struct edict_s *ent)
+{
+	return ent == Ent (3) ? -2 : Entity (ent);
+}
+
+// an entity that is not the game's is not described: its number only
+static void test_stuck_foreign (void)
+{
+	movewho_t	who = Start (LL_INFO);
+	vec3_t		p = { 10, 20, 30 }, zero = { 0, 0, 0 };
+	char		line[4096];
+
+	who.entity = Foreign;
+	traces.traces = 1;
+	traces.last.ent = Ent (3);
+	solid = true;
+	Step (&who, 7, p, p, zero, MOVEWATCH_MODULE);
+	Line ("move.stuck", line, sizeof(line));
+	TEST_CHECK (strstr (line, " last_ent=-2 ") != NULL && strstr (line, " last_ent_model") == NULL);
+	TEST_CHECK (strstr (line, " ent=1 still_ms=0 ent_model=") != NULL);
+	TEST_MSG ("%s", line);
+}
+
+// the widest move.stuck on the map map: the longest names, every number at its widest, the module's values and words all
+// declared, three entities in detail; its line in line
+static void Widest (const char *map, char *line, size_t size)
 {
 	movewho_t			who = Start (LL_INFO);
 	movewatch_step_t	s;
 	movecode_trace_t	*tr[2] = { &traces.last, &traces.stop };
 	pmstate_t			state;
-	char				line[4096];
 	int					i, j;
 
 	TEST_ASSERT (strlen (LONG_MODEL) == MAX_QPATH - 1);
 	who.name = "a player's name of thirty-one c";
-	who.map = LONG_MODEL;
+	who.map = map;
 	who.slot = INT_MIN;
 	who.lev = who.frame = INT_MIN;
 	model = LONG_MODEL;
@@ -414,10 +440,31 @@ static void test_stuck_budget (void)
 	for (j = 0; j < 3; j++)
 		wide.velocity[j] = INT_MAX;
 	Movewatch_After (&who, &s);
-	Line ("move.stuck", line, sizeof(line));
+	Line ("move.stuck", line, size);
+}
+
+// the widest move.stuck with a name of thirty-one characters fits in its line and ends with its last key
+static void test_stuck_budget (void)
+{
+	char	line[4096];
+
+	Widest (LONG_MODEL, line, sizeof(line));
 	TEST_CHECK (strstr (line, " ent_model=\"" LONG_MODEL "\" ") && strstr (line, " last_ent_model=\"" LONG_MODEL "\" ")
 		&& strstr (line, " stop_ent_model=\"" LONG_MODEL "\" "));
 	TEST_CHECK (strlen (line) < 3583 && !strcmp (line + strlen (line) - 18, ",ffffffff,ffffffff"));
+	TEST_MSG ("%d: %s", (int)strlen (line), line + strlen (line) - 200);
+}
+
+// a move.stuck longer than its line (a map name of 500 characters, as the log writes a long name whose every character it
+// escapes): cut at a field, which ends with cut=1, within the line
+static void test_stuck_cut (void)
+{
+	char	map[501], line[4096];
+
+	memset (map, 'm', sizeof(map) - 1);
+	map[sizeof(map) - 1] = 0;
+	Widest (map, line, sizeof(line));
+	TEST_CHECK (strlen (line) < strlen ("move.stuck ") + 3584 && !strcmp (line + strlen (line) - 6, " cut=1"));
 	TEST_MSG ("%d: %s", (int)strlen (line), line + strlen (line) - 200);
 }
 
@@ -591,15 +638,15 @@ static void test_trail_window (void)
 	TEST_MSG ("%s", line);
 }
 
-// MOVEWATCH_TRAIL entries of the largest coordinates and speeds a wide step holds: the trail is cut at an entry
-// (cut=1), the line stays within the log's
+// MOVEWATCH_TRAIL entries of the largest coordinates and speeds a wide step holds: the oldest are left out (cut=1), the
+// first kept is absolute, the line stays within the log's
 static void test_trail_cut (void)
 {
 	movewho_t	who = Start (LL_DEBUG);
 	movewatch_step_t	s;
 	char		line[4096];
 	const char	*trail;
-	int			i, j;
+	int			i, j, first = 0, entries = 0;
 
 	who.frame_msec = 1;
 	pm.cmd.msec = 1;
@@ -621,7 +668,10 @@ static void test_trail_cut (void)
 	}
 	Line ("move.trail", line, sizeof(line));
 	trail = strstr (line, " trail=");
-	TEST_CHECK (strstr (line, " why=stuck first_frame=1 entries=") && strstr (line, " cut=1 trail=268435456,"));
+	TEST_CHECK (sscanf (strstr (line, " first_frame="), " first_frame=%d entries=%d", &first, &entries) == 2);
+	TEST_CHECK (first > 1 && first + entries - 1 == MOVEWATCH_TRAIL);
+	TEST_CHECK (strstr (line, first & 1 ? " cut=1 trail=268435456,268435456,268435456,"
+		: " cut=1 trail=-268435456,-268435456,-268435456,") != NULL);
 	TEST_CHECK (trail && strlen (line) < 3584 && line[strlen (line) - 1] == '0');
 	TEST_CHECK (strstr (line, ";-536870912,-536870912,-536870912,464943840,0,0;") != NULL);
 	TEST_MSG ("%d: %s", (int)strlen (line), line);
@@ -655,7 +705,9 @@ TEST_LIST = {
 	{ "keys_cut", test_keys_cut },
 	{ "stuck_describe", test_stuck_describe },
 	{ "stuck_numbers", test_stuck_numbers },
+	{ "stuck_foreign", test_stuck_foreign },
 	{ "stuck_budget", test_stuck_budget },
+	{ "stuck_cut", test_stuck_cut },
 	{ "stuck_rate", test_stuck_rate },
 	{ "set", test_set },
 	{ "crash", test_crash },

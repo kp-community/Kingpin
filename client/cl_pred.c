@@ -27,12 +27,13 @@ static predwatch_t	cl_predwatch;
 static int			cl_predwatch_count;		// the cl.servercount it was cleared for
 static int			cl_predwatch_seq;		// the command whose step it saw last
 
-// the prediction watch, cleared at a level's start; NULL while the client's movement is not a module
+// the prediction watch, cleared at a level's start and on a new connection (its commands' sequence starts again); NULL
+// while the client's movement is not a module
 static predwatch_t *CL_PredWatch (void)
 {
 	if (!Movelevel_ClientRunsModule ())
 		return NULL;
-	if (cl_predwatch_count != cl.servercount)
+	if (cl_predwatch_count != cl.servercount || cl.pred.end_seq < cl_predwatch_seq)
 	{
 		CL_PredWatchClear (&cl_predwatch);
 		cl_predwatch_count = cl.servercount;
@@ -84,13 +85,17 @@ static void CL_PredWatchStepped (void)
 	predwatch_t			*w;
 	predstep_t			s;
 
-	if (!KPLOG_ON (LA_MOVE, LL_INFO) || !(w = CL_PredWatch ()) || p->end_seq == cl_predwatch_seq)
+	if (!KPLOG_ON (LA_MOVE, LL_INFO))
+		return;
+	w = CL_PredWatch ();
+	if (!w || p->end_seq == cl_predwatch_seq)
 		return;
 	cl_predwatch_seq = p->end_seq;
 	memset (&s, 0, sizeof(s));
 	s.srv_frame = cl.frame.serverframe;
 	s.ack = cls.netchan.incoming_acknowledged;
 	s.realtime = cls.realtime;
+	s.msec = cmd->msec;
 	VectorCopy (p->end, s.at);
 	VectorCopy (p->mins, s.mins);
 	VectorCopy (p->maxs, s.maxs);

@@ -416,7 +416,8 @@ static void SV_DecideLevel (server_state_t serverstate)
 }
 
 // the level has started: its move.level event. settle_frames: the game library's RunFrame calls after its two settling
-// ones and before server frame 1
+// ones and before server frame 1. The offset counts the RunFrame calls of this load only: a game whose frame count a
+// saved level restores is that much further on
 static void SV_LevelStarted (int settle_frames)
 {
 	mllevel_t	level;
