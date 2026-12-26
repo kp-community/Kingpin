@@ -113,7 +113,7 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 
 // ---- the declaring module ----
 
-#define MOVEDECL_MAX		1024		// the module's bytes, at most
+#define MOVEDECL_MAX		2048		// the module's bytes, at most
 #define MOVEDECL_DECL		2048		// where kp_decl_offset says the declaration is (Movedecl_Make)
 #define MOVEDECL_STATE		3072		// where the counter keeps its float word, and its integer word after it
 
@@ -162,9 +162,9 @@ enum
 // the data section: 10.0 and 1000 in the counter's words, then the answer word and the declaration (filled at run time)
 #define MOVEDECL_DATA_BYTES	(4 + (int)sizeof(kpm_decl_t))
 #define MOVEDECL_DATA \
-	11, LEB2 (1 + 14 + 6 + MOVEDECL_DATA_BYTES), 0x02, \
+	11, LEB2 (1 + 14 + 7 + MOVEDECL_DATA_BYTES), 0x02, \
 	0x00, 0x41, 0x80, 0x18, 0x0B, 0x08, 0x00, 0x00, 0x20, 0x41, 0xE8, 0x03, 0x00, 0x00,	/* at 3072: 10.0, 1000 */ \
-	0x00, 0x41, 0xFC, 0x0F, 0x0B, (byte)MOVEDECL_DATA_BYTES								/* at 2044: the answer and decl */
+	0x00, 0x41, 0xFC, 0x0F, 0x0B, LEB2 (MOVEDECL_DATA_BYTES)							/* at 2044: the answer and decl */
 
 // the declaring module with decl, kp_decl_offset answering at (the declaration's bytes stay at MOVEDECL_DECL), and
 // kp_move's variant, into data (MOVEDECL_MAX bytes); the module's length
