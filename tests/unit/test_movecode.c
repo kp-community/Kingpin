@@ -15,10 +15,9 @@ See the GNU General Public License for more details.
 // unit tests of the movement modules' check and bridge (qcommon/movecode.c, movecode_check.c) and their runtime seam
 // (qcommon/movecode_wamr.c)
 //
-// The modules are small WebAssembly files written here byte by byte, built from the section macros below. Every section
-// and function body gets its size from the compiler (two-byte LEB128 sizes, which WebAssembly allows). The modules that run
-// keep their kpm_io_t at 1024 (IO_*). The world is a floor at z 0 and a box entity standing on it from x 100 to 200,
-// 32 units high.
+// The modules are small WebAssembly files written here byte by byte, built from the section macros of movedecl.h, which
+// also builds the declaring module (its counter and variants). The modules that run keep their kpm_io_t at 1024 (IO_*).
+// The world is a floor at z 0 and a box entity standing on it from x 100 to 200, 32 units high.
 //
 // Partitions (function, partition, case):
 //
@@ -47,6 +46,17 @@ See the GNU General Public License for more details.
 //                    a wide step: in.wide, the 32-bit position and velocity in and out; out of     run_wide
 //                    16 bits accepted for them only
 //                    the step's values reach in.values; nothing of the step writes them           run_values
+//   Movecode_Check   kp_decl_offset of another type or kind refused; () -> i32 accepted           check_decl_export
+//   Movecode_Open    the default declaration: its modes, values and words                         decl_valid
+//                    each refusal of the declaration with its reason, in the header's order, and  decl_refusals
+//                    the boundary values that pass
+//                    no declaration: every type runs, 16 values, no words, pm_type out 0 to 9     decl_none
+//   Movecode_Run     the state record in and out; none given: zeros in, nothing written; words    run_state
+//                    past the declared count untouched
+//                    a trap or a refused output or word: the record as it was                     run_state_kept
+//                    NaN and the infinities in a float word refused, in an integer word kept      run_state_nonfinite
+//                    pm_type out: a declared mode passes, 12 and an undeclared 20 refused         run_mode_out
+//                    only the declared count of values reaches in.values                          run_values_count
 #include <limits.h>
 #include <math.h>
 #include <setjmp.h>
@@ -58,70 +68,10 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../../qcommon/movecode_rt.h"
 #include "../../qcommon/kpmovecode.h"
+#include "movedecl.h"
 
 // ---- the modules ----
 
-// a size as a two-byte LEB128, and a list of bytes preceded by its size
-#define LEB2(n)				(byte)(((n) & 0x7F) | 0x80), (byte)((n) >> 7)
-#define SIZED(...)			LEB2 (sizeof ((const byte[]){ __VA_ARGS__ })), __VA_ARGS__
-#define SECTION(id, ...)	id, SIZED (__VA_ARGS__)
-#define BODY(...)			SIZED (__VA_ARGS__)
-
-#define HEADER				0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00
-#define I32					0x7F
-#define F32					0x7D
-
-#define NAME_ENV			0x03, 'e', 'n', 'v'
-#define NAME_TRACE			0x08, 'k', 'p', '_', 't', 'r', 'a', 'c', 'e'
-#define NAME_POINTCONTENTS	0x10, 'k', 'p', '_', 'p', 'o', 'i', 'n', 't', 'c', 'o', 'n', 't', 'e', 'n', 't', 's'
-#define NAME_MEMORY			0x06, 'm', 'e', 'm', 'o', 'r', 'y'
-#define NAME_IO				0x0C, 'k', 'p', '_', 'i', 'o', '_', 'o', 'f', 'f', 's', 'e', 't'
-#define NAME_MOVE			0x07, 'k', 'p', '_', 'm', 'o', 'v', 'e'
-#define NAME_SP				0x0F, '_', '_', 's', 't', 'a', 'c', 'k', '_', 'p', 'o', 'i', 'n', 't', 'e', 'r'
-#define NAME_POST			0x12, '_', '_', 'p', 'o', 's', 't', '_', 'i', 'n', 's', 't', 'a', 'n', 't', 'i', 'a', 't', 'e'
-
-// the records' places (unsigned LEB128 offsets): kpm_io_t at 1024, io.out at 1196
-#define IO_IN_S				LEB2 (1024)		// io.in.s
-#define IO_IN_ORIGIN0		LEB2 (1028)		// io.in.s.origin[0]
-#define IO_IN_BUTTONS		LEB2 (1084)		// io.in.cmd.buttons
-#define IO_IN_ANGLES0		LEB2 (1088)		// io.in.cmd.angles[0]
-#define IO_IN_ANGLES1		LEB2 (1092)		// io.in.cmd.angles[1]
-#define IO_IN_FORWARD		LEB2 (1100)		// io.in.cmd.forwardmove
-#define IO_IN_UPMOVE		LEB2 (1108)		// io.in.cmd.upmove
-#define IO_IN_WIDE			LEB2 (1128)		// io.in.wide
-#define IO_IN_VALUE0		LEB2 (1132)		// io.in.values[0]
-#define IO_IN_VALUE15		LEB2 (1192)		// io.in.values[15]
-#define IO_OUT				LEB2 (1196)		// io.out (io.out.s)
-#define IO_OUT_ORIGIN0		LEB2 (1200)		// io.out.s.origin[0]
-#define IO_OUT_PM_FLAGS		LEB2 (1224)		// io.out.s.pm_flags
-#define IO_OUT_PM_TIME		LEB2 (1228)		// io.out.s.pm_time
-#define IO_OUT_VIEWHEIGHT	LEB2 (1396)		// io.out.viewheight
-#define IO_OUT_GROUND		LEB2 (1424)		// io.out.groundentity
-#define IO_OUT_WATERTYPE	LEB2 (1428)		// io.out.watertype
-_Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_t, in.values) == 1132 - 1024
-	&& offsetof (kpm_io_t, out) == 1196 - 1024 && offsetof (kpm_io_t, out.watertype) == 1428 - 1024,
-	"the records' places above");
-
-// instructions
-#define CONST0				0x41, 0x00					// i32.const 0
-#define LOAD(...)			0x28, 0x02, __VA_ARGS__		// i32.load (aligned to 4) at the address on the stack + offset
-#define STORE(...)			0x36, 0x02, __VA_ARGS__		// i32.store
-#define F32_0				0x43, 0x00, 0x00, 0x00, 0x00
-#define F32_64				0x43, 0x00, 0x00, 0x80, 0x42
-#define F32_MINUS64			0x43, 0x00, 0x00, 0x80, 0xC2
-#define F32_16				0x43, 0x00, 0x00, 0x80, 0x41
-#define F32_MINUS16			0x43, 0x00, 0x00, 0x80, 0xC1
-#define F32_32				0x43, 0x00, 0x00, 0x00, 0x42
-#define F32_MINUS24			0x43, 0x00, 0x00, 0xC0, 0xC1
-#define F32_MINUS8			0x43, 0x00, 0x00, 0x00, 0xC1
-
-// io.out.s = io.in.s, local 0 the byte index
-#define COPY_STATE \
-	0x03, 0x40,										/* loop */ \
-		0x20, 0x00, 0x20, 0x00, LOAD (IO_IN_S), STORE (IO_OUT),	/* out.s[i] = in.s[i] */ \
-		0x20, 0x00, 0x41, 0x04, 0x6A, 0x22, 0x00,	/* i += 4 */ \
-		0x41, 0x38, 0x47, 0x0D, 0x00,				/* again while i != 56 */ \
-	0x0B
 // (io.in.cmd.angles[0] << 16) | (io.in.cmd.angles[1] & 0xFFFF): a 32-bit value from the command
 #define ANGLES_WORD \
 	CONST0, LOAD (IO_IN_ANGLES0), 0x41, 0x10, 0x74, \
@@ -130,9 +80,7 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 // the minimal module's sections: types 0 () -> () and 1 () -> i32; functions 0 kp_io_offset, 1 kp_move; one page of memory
 #define TYPES_MIN			SECTION (1, 0x02, 0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32)
 #define FUNCTIONS_MIN		SECTION (3, 0x02, 0x01, 0x00)
-#define MEMORY_ONE			SECTION (5, 0x01, 0x01, 0x01, 0x01)
 #define EXPORTS_MIN			SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01)
-#define BODY_IO				BODY (0x00, 0x41, 0x80, 0x08, 0x0B)			// return 1024
 #define BODY_COPY			BODY (0x01, 0x01, I32, COPY_STATE, 0x0B)
 #define CODE_MIN			SECTION (10, 0x02, BODY_IO, BODY_COPY)
 
@@ -411,6 +359,16 @@ static const byte ref_exports_long[] = { HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMOR
 static const byte ref_export_kind[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
 	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_SP, 0x00, 0x01), CODE_MIN };
+// kp_decl_offset: kp_move's () -> (); a global; kp_io_offset's () -> i32 (accepted)
+static const byte ref_decl_type[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_DECL, 0x00, 0x01), CODE_MIN };
+static const byte ref_decl_kind[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (6, 0x01, I32, 0x00, CONST0, 0x0B),
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_DECL, 0x03, 0x00), CODE_MIN };
+static const byte mod_decl_io[] = {
+	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE,
+	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_DECL, 0x00, 0x00), CODE_MIN };
 
 #define REFUSAL(module, why)	{ #module, module, sizeof(module), why }
 
@@ -792,7 +750,7 @@ static void test_run_bad_output (void)
 		{ 248 + 8, 0xFF80, 0, "kp_move wrote vehicle_vec that is not a finite number" },	// -infinity
 		{ 4, 0, 40000, "kp_move wrote s.origin 40000 (-32768 to 32767)" },
 		{ 40, -1, -32769, "kp_move wrote s.delta_angles -32769 (-32768 to 32767)" },
-		{ 0, 0, 10, "kp_move wrote s.pm_type 10 (0 to 9)" },
+		{ 0, 0, 10, "kp_move wrote s.pm_type 10: not PM_NORMAL to PM_FREEZE or a mode the module declares" },
 		{ 28, 0, 256, "kp_move wrote s.pm_flags 256 (0 to 255)" },
 		{ 56, 0, 33, "kp_move wrote numtouch 33 (0 to 32)" },
 		{ 56, 0, 1, "kp_move wrote a touched entity 0: the step's traces gave 0 tokens" },
@@ -1197,6 +1155,385 @@ static void test_run_values (void)
 	Movecode_Close (m);
 }
 
+// kp_decl_offset is accepted only as a function () -> i32 the module defines
+static void test_check_decl_export (void)
+{
+	char	why[256] = "";
+
+	TEST_CHECK (!Movecode_Check (ref_decl_type, sizeof(ref_decl_type), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "export kp_decl_offset is not a function () -> i32"), "%s", why);
+	TEST_CHECK (!Movecode_Check (ref_decl_kind, sizeof(ref_decl_kind), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "export kp_decl_offset (kind 3) is not one a movement module has"), "%s", why);
+	TEST_CHECK_ (Movecode_Check (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)), "%s", why);
+}
+
+// ---- the declaring module (movedecl.h) ----
+
+// the declaring module with decl, kp_decl_offset answering at, and kp_move's variant; NULL: why says why
+static movecode_t *Test_OpenDecl (const kpm_decl_t *decl, int32_t at, int variant, char *why, int whysize)
+{
+	byte	data[MOVEDECL_MAX];
+	int		length = Movedecl_MakeAt (data, decl, at, variant);
+
+	return Movecode_Open (data, length, why, whysize);
+}
+
+// the declaring module with the default declaration and kp_move's variant
+static movecode_t *Test_OpenDefault (int variant)
+{
+	kpm_decl_t	decl;
+	char		why[256] = "";
+	movecode_t	*m;
+
+	Movedecl_Default (&decl);
+	m = Test_OpenDecl (&decl, MOVEDECL_DECL, variant, why, sizeof(why));
+	TEST_CHECK_ (m != NULL, "open: %s", why);
+	return m;
+}
+
+// a step of movement type 16 with the record state (NULL: none), value 0 5
+static qboolean Test_StepState (movecode_t *m, pmove_t *pm, pmstate_t *state, char *why, int whysize)
+{
+	pmstep_t	step;
+
+	memset (&step, 0, sizeof(step));
+	step.values[0] = 5;
+	pm->s.pm_type = (pmtype_t)16;
+	return Movecode_Run (m, pm, &step, state, why, whysize);
+}
+
+// a record: 2.0 in float word 0, 40 in integer word 1, the rest 0x5A bytes
+static void Test_State (pmstate_t *state)
+{
+	memset (state, 0x5A, sizeof(*state));
+	state->mode = 16;
+	state->words[0] = 0x40000000;
+	state->words[1] = 40;
+}
+
+// the default declaration: modes 16 and 17, 2 values, 2 words
+static void test_decl_valid (void)
+{
+	int			blocks = fake_zone_blocks, values, words;
+	movecode_t	*m = Test_OpenDefault (MOVEDECL_COUNTER);
+
+	TEST_ASSERT (m != NULL);
+	TEST_CHECK (Movecode_Declares (m));
+	TEST_CHECK (Movecode_Runs (m, 16) && Movecode_Runs (m, 17));
+	TEST_CHECK (!Movecode_Runs (m, PM_NORMAL) && !Movecode_Runs (m, 18));
+	Movecode_Records (m, &values, &words);
+	TEST_CHECK_ (values == 2 && words == 2, "%d values, %d words", values, words);
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// a change of the default declaration: one or two fields set, or kp_decl_offset's answer; why NULL: it opens
+#define DECL_ONE(f, v, why)			{ #f " " #v, offsetof (kpm_decl_t, f), v, offsetof (kpm_decl_t, f), v, MOVEDECL_DECL, 	why }
+#define DECL_TWO(f, v, g, w, why)	{ #f " " #v ", " #g " " #w, offsetof (kpm_decl_t, f), v, offsetof (kpm_decl_t, g), w, \
+	MOVEDECL_DECL, why }
+#define DECL_AT(at, why)			{ "at " #at, 0, sizeof(kpm_decl_t), 0, sizeof(kpm_decl_t), at, why }
+
+// each refusal of the declaration, in the header's order (a declaration with two faults gives the first), and the
+// boundary values that pass
+static void test_decl_refusals (void)
+{
+	static const struct
+	{
+		const char	*what;
+		size_t		field1;
+		int32_t		value1;
+		size_t		field2;
+		int32_t		value2;
+		int32_t		at;
+		const char	*why;
+	} cases[] = {
+		DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
+		DECL_AT (65536 - 87, "kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
+		DECL_AT (65536 - 88, "the declaration's size is 0, not 88"),
+		DECL_ONE (size, 92, "the declaration's size is 92, not 88"),
+		DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
+		DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
+		DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
+		DECL_ONE (modes[1], 15, "the declaration's modes[1] is 15 (0 to 9, or 16 to 255)"),
+		DECL_ONE (modes[1], 256, "the declaration's modes[1] is 256 (0 to 9, or 16 to 255)"),
+		DECL_ONE (modes[0], -1, "the declaration's modes[0] is -1 (0 to 9, or 16 to 255)"),
+		DECL_ONE (modes[1], 16, "the declaration's modes[1] is 16, as modes[0] is"),
+		DECL_ONE (num_values, -1, "the declaration's num_values is -1 (0 to 16)"),
+		DECL_ONE (num_values, 17, "the declaration's num_values is 17 (0 to 16)"),
+		DECL_ONE (state_floats, -1, "the declaration's state_floats is -1 (0 to 64)"),
+		DECL_ONE (state_ints, -1, "the declaration's state_ints is -1 (0 to 64)"),
+		DECL_ONE (state_ints, 65, "the declaration's state_ints is 65 (0 to 64)"),
+		DECL_TWO (state_floats, 33, state_ints, 32, "the declaration's state_floats 33 and state_ints 32 are over 64 words"),
+		DECL_ONE (state_offset, 65536 - 7,
+			"the declaration's state record of 2 words at 65529 does not fit in the memory of 65536"),
+		DECL_ONE (state_offset, -4, "the declaration's state record of 2 words at -4 does not fit in the memory of 65536"),
+		DECL_ONE (state_offset, 1024 + 432 - 4,
+			"the declaration's state record of 2 words at 1452 overlaps the 432 bytes of the records at 1024"),
+		DECL_ONE (state_offset, 1024 - 4,
+			"the declaration's state record of 2 words at 1020 overlaps the 432 bytes of the records at 1024"),
+		// two faults: the first in the header's order
+		DECL_TWO (size, 92, num_modes, 0, "the declaration's size is 92"),
+		DECL_TWO (num_modes, 0, num_values, 17, "the declaration's num_modes is 0"),
+		DECL_TWO (modes[0], 10, num_values, 17, "the declaration's modes[0] is 10"),
+		DECL_TWO (num_values, 17, state_floats, -1, "the declaration's num_values is 17"),
+		DECL_TWO (state_ints, -1, state_offset, -4, "the declaration's state_ints is -1"),
+		// the boundaries that pass
+		DECL_ONE (num_values, 0, NULL),
+		DECL_ONE (num_values, 16, NULL),
+		DECL_TWO (state_floats, 64, state_ints, 0, NULL),
+		DECL_TWO (state_floats, 0, state_ints, 64, NULL),
+		DECL_TWO (modes[0], 9, modes[1], 255, NULL),
+		DECL_TWO (modes[0], PM_NORMAL, modes[1], 16, NULL),
+		DECL_ONE (state_offset, 65536 - 8, NULL),
+		DECL_ONE (state_offset, 1024 + 432, NULL),
+		DECL_ONE (state_offset, 1024 - 8, NULL),
+		DECL_TWO (state_floats, 0, state_ints, 0, NULL),
+	};
+	int			blocks = fake_zone_blocks, i;
+	kpm_decl_t	decl;
+	char		why[256];
+	movecode_t	*m;
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Movedecl_Default (&decl);
+		memcpy ((byte *)&decl + cases[i].field1, &cases[i].value1, sizeof(int32_t));
+		memcpy ((byte *)&decl + cases[i].field2, &cases[i].value2, sizeof(int32_t));
+		why[0] = 0;
+		m = Test_OpenDecl (&decl, cases[i].at, MOVEDECL_COUNTER, why, sizeof(why));
+		TEST_CASE (cases[i].what);
+		if (!cases[i].why)
+			TEST_CHECK_ (m != NULL, "opens: %s", why);
+		else
+		{
+			TEST_CHECK (m == NULL);
+			TEST_CHECK_ (strstr (why, cases[i].why) != NULL, "reason \"%s\" has \"%s\"", why, cases[i].why);
+		}
+		Movecode_Close (m);
+	}
+	TEST_CASE (NULL);
+
+	// a record of no words lies anywhere; sixteen modes, the engine's and a module's own
+	Movedecl_Default (&decl);
+	decl.state_floats = decl.state_ints = 0;
+	decl.state_offset = -1;
+	m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
+	TEST_CHECK_ (m != NULL, "no words at -1: %s", why);
+	Movecode_Close (m);
+	decl.num_modes = KPM_MAX_MODES;
+	for (i = 0; i < KPM_MAX_MODES; i++)
+		decl.modes[i] = i <= PM_FREEZE ? i : KPM_MODE_LAST - i;
+	m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
+	TEST_CHECK_ (m != NULL, "16 modes: %s", why);
+	if (m)
+		TEST_CHECK (Movecode_Runs (m, PM_FREEZE) && Movecode_Runs (m, KPM_MODE_LAST - 10) && !Movecode_Runs (m, 16));
+	Movecode_Close (m);
+
+	// kp_decl_offset asking the world; kp_decl_offset being kp_io_offset (zeros at 1024)
+	Movedecl_Default (&decl);
+	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
+	TEST_CHECK (!Movecode_Open (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88"), "%s", why);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// a module without a declaration runs every movement type, reads every value, keeps no words, and writes 0 to 9 only
+static void test_decl_none (void)
+{
+	movecode_t	*m = OPEN (mod_poke);
+	pmove_t		pm;
+	int			values, words, nan[PM_STATE_WORDS] = { 0x7FC00000 };
+
+	TEST_CHECK (!Movecode_Declares (m));
+	TEST_CHECK (Movecode_Runs (m, PM_NORMAL) && Movecode_Runs (m, PM_FREEZE) && Movecode_Runs (m, 16));
+	TEST_CHECK (Movecode_Runs (m, 255));
+	Movecode_Records (m, &values, &words);
+	TEST_CHECK_ (values == KPM_NUM_VALUES && words == 0, "%d values, %d words", values, words);
+	TEST_CHECK (Movecode_StateRefused (m, nan) == -1);
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = 16;					// s.pm_type = 16
+	Test_Refused (m, &pm, "kp_move wrote s.pm_type 16: not PM_NORMAL to PM_FREEZE or a mode the module declares");
+	Test_Pmove (&pm);
+	pm.cmd.angles[1] = PM_FREEZE;
+	if (Test_Run (m, &pm))
+		TEST_CHECK (pm.s.pm_type == PM_FREEZE);
+	Movecode_Close (m);
+}
+
+// the record in and out, step after step; no record: zeros in (not the image's), nothing kept; the words past the
+// declared count are not touched
+static void test_run_state (void)
+{
+	int			blocks = fake_zone_blocks, i;
+	movecode_t	*m = Test_OpenDefault (MOVEDECL_COUNTER);
+	pmove_t		pm;
+	pmstate_t	state;
+	char		why[256] = "";
+
+	TEST_ASSERT (m != NULL);
+	Test_State (&state);
+	for (i = 0; i < 2; i++)
+	{
+		Test_Pmove (&pm);
+		TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "step %d: %s", i, why);
+	}
+	// 2.0 + 1 + 1, 40 + 2 * (1 + 5)
+	TEST_CHECK_ (state.words[0] == 0x40800000 && state.words[1] == 52, "words %#x, %d", state.words[0], state.words[1]);
+	TEST_CHECK (pm.watertype == 52 && pm.viewheight == 7 && pm.s.pm_type == 16);
+	TEST_CHECK (state.mode == 16 && state.words[2] == 0x5A5A5A5A && state.words[PM_STATE_WORDS - 1] == 0x5A5A5A5A);
+
+	Test_Pmove (&pm);
+	TEST_CHECK_ (Test_StepState (m, &pm, NULL, why, sizeof(why)), "no record: %s", why);
+	TEST_CHECK_ (pm.watertype == 6, "no record: integer word %d", pm.watertype);	// 0 + 1 + 5, not 1000 + 1 + 5
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// a step of variant with cmd.upmove, refused with expect: the record and pm as they were
+static void Test_StateKept (int variant, int upmove, const char *expect)
+{
+	movecode_t	*m = Test_OpenDefault (variant);
+	pmove_t		pm, before;
+	pmstate_t	state, kept;
+	char		why[256] = "";
+
+	TEST_ASSERT (m != NULL);
+	Test_Pmove (&pm);
+	pm.s.pm_type = (pmtype_t)16;
+	pm.cmd.upmove = (short)upmove;
+	before = pm;
+	Test_State (&state);
+	kept = state;
+	TEST_CHECK (!Test_StepState (m, &pm, &state, why, sizeof(why)));
+	TEST_CHECK_ (strstr (why, expect) != NULL, "reason \"%s\" has \"%s\"", why, expect);
+	TEST_CHECK (!memcmp (&state, &kept, sizeof(state)));
+	TEST_CHECK (Test_SameStep (&pm, &before));
+	Movecode_Close (m);
+}
+
+// a trap, a refused output and a refused word leave the record as the step found it
+static void test_run_state_kept (void)
+{
+	Test_StateKept (MOVEDECL_TRAP, 0, "unreachable");
+	Test_StateKept (MOVEDECL_PMTYPE, 12, "kp_move wrote s.pm_type 12");
+	Test_StateKept (MOVEDECL_NAN, 0, "kp_move wrote state word 0, a float that is not finite");
+}
+
+// NaN, +inf and -inf in a float word refuse the step; the same bits in an integer word are kept
+static void test_run_state_nonfinite (void)
+{
+	static const int	bits[] = { 0x7FC00000, 0x7F800000, (int)0xFF800000 };
+	kpm_decl_t			decl;
+	movecode_t			*m = Test_OpenDefault (MOVEDECL_COUNTER);
+	pmove_t				pm;
+	pmstate_t			state, kept;
+	char				why[256] = "";
+	int					i;
+
+	TEST_ASSERT (m != NULL);
+	for (i = 0; i < 3; i++)
+	{
+		Test_State (&state);
+		state.words[0] = bits[i];
+		kept = state;
+		TEST_CHECK (Movecode_StateRefused (m, state.words) == 0);
+		Test_Pmove (&pm);
+		TEST_CHECK_ (!Test_StepState (m, &pm, &state, why, sizeof(why)), "%#x refused", bits[i]);
+		TEST_CHECK_ (strstr (why, "kp_move wrote state word 0, a float that is not finite") != NULL, "%s", why);
+		TEST_CHECK (!memcmp (&state, &kept, sizeof(state)));
+	}
+	Movecode_Close (m);
+
+	Movedecl_Default (&decl);
+	decl.state_floats = 0;
+	decl.state_ints = 2;
+	m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	for (i = 0; i < 3; i++)
+	{
+		Test_State (&state);
+		state.words[0] = bits[i];
+		TEST_CHECK (Movecode_StateRefused (m, state.words) == -1);
+		Test_Pmove (&pm);
+		TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%#x: %s", bits[i], why);
+		TEST_CHECK_ ((state.words[0] & 0x7F800000) == 0x7F800000 && state.words[1] == 46, "%#x: words %#x, %d", bits[i],
+			state.words[0], state.words[1]);
+	}
+	Movecode_Close (m);
+}
+
+// the movement type a step writes: the engine's or a declared mode passes; 12 (reserved) and an undeclared 20 refuse
+static void test_run_mode_out (void)
+{
+	static const struct { int pm_type; qboolean passes; } cases[] = {
+		{ 16, true }, { 17, true }, { PM_NORMAL, true }, { PM_FREEZE, true }, { 12, false }, { 20, false }, { -1, false },
+	};
+	movecode_t	*m = Test_OpenDefault (MOVEDECL_PMTYPE);
+	pmove_t		pm;
+	pmstate_t	state;
+	char		why[256] = "";
+	int			i;
+
+	TEST_ASSERT (m != NULL);
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Test_Pmove (&pm);
+		pm.cmd.upmove = (short)cases[i].pm_type;
+		Test_State (&state);
+		TEST_CASE_ ("%d", cases[i].pm_type);
+		if (cases[i].passes)
+		{
+			TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+			TEST_CHECK (pm.s.pm_type == cases[i].pm_type && state.words[1] == 46);
+		}
+		else
+		{
+			TEST_CHECK (!Test_StepState (m, &pm, &state, why, sizeof(why)));
+			TEST_CHECK_ (strstr (why, "not PM_NORMAL to PM_FREEZE or a mode the module declares") != NULL, "%s", why);
+		}
+	}
+	Movecode_Close (m);
+}
+
+// only the declared count of values reaches in.values: values[1] read and values[2] zero with 2 declared, both read with
+// 16, none with 0; the step's values are left as they were
+static void test_run_values_count (void)
+{
+	static const struct { int num_values; int gravity, runscale, watertype; } cases[] = {
+		{ 2, 300, 0, 6 }, { 16, 300, 7, 6 }, { 0, 0, 0, 1 },
+	};
+	kpm_decl_t	decl;
+	movecode_t	*m;
+	pmove_t		pm;
+	pmstep_t	step;
+	char		why[256] = "";
+	int			i, j, before[PM_NUM_VALUES];
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Movedecl_Default (&decl);
+		decl.num_values = cases[i].num_values;
+		m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_VALUES, why, sizeof(why));
+		TEST_ASSERT_ (m != NULL, "open: %s", why);
+		memset (&step, 0, sizeof(step));
+		for (j = 0; j < PM_NUM_VALUES; j++)
+			step.values[j] = 99;
+		step.values[0] = 5;
+		step.values[1] = 300;
+		step.values[2] = 7;
+		memcpy (before, step.values, sizeof(before));
+		Test_Pmove (&pm);
+		TEST_CASE_ ("%d values", cases[i].num_values);
+		TEST_CHECK_ (Movecode_Run (m, &pm, &step, NULL, why, sizeof(why)), "%s", why);
+		TEST_CHECK_ (pm.s.gravity == cases[i].gravity && pm.s.runscale == cases[i].runscale
+			&& pm.watertype == cases[i].watertype, "gravity %d, runscale %d, watertype %d", pm.s.gravity, pm.s.runscale,
+			pm.watertype);
+		TEST_CHECK (!memcmp (step.values, before, sizeof(before)));
+		Movecode_Close (m);
+	}
+}
+
 TEST_LIST = {
 	{ "store_path", test_store_path },
 	{ "check_valid", test_check_valid },
@@ -1221,5 +1558,14 @@ TEST_LIST = {
 	{ "run_fixed_stack_pointer", test_run_fixed_stack_pointer },
 	{ "run_wide", test_run_wide },
 	{ "run_values", test_run_values },
+	{ "check_decl_export", test_check_decl_export },
+	{ "decl_valid", test_decl_valid },
+	{ "decl_refusals", test_decl_refusals },
+	{ "decl_none", test_decl_none },
+	{ "run_state", test_run_state },
+	{ "run_state_kept", test_run_state_kept },
+	{ "run_state_nonfinite", test_run_state_nonfinite },
+	{ "run_mode_out", test_run_mode_out },
+	{ "run_values_count", test_run_values_count },
 	{ NULL, NULL }
 };
