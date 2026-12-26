@@ -38,6 +38,7 @@ double	perf_game_s, perf_ref_s;	// this frame's game (ge->RunFrame) and renderer
 double	perf_send_p32_s, perf_send_kpnp_s;	// this frame's seconds sending to each protocol's clients (sv_send.c)
 double	perf_kpnp_tick_s;					// this frame's seconds storing the KPNP tick (sv_send.c)
 int		perf_p32_clients, perf_kpnp_clients;	// and the most slots of each in one pass of SV_SendClientMessages
+int		perf_sv_frame, perf_srv_frame;	// the server frame just run (sv_main.c); the client's last valid snapshot's (cl_netstats.c)
 
 static double	win_start, last_frame;
 static double	sum_s, max_s, sv_s, game_s, cl_s, ref_s;

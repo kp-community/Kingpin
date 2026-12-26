@@ -70,16 +70,25 @@ static void Watch_Ints (watchline_t *l, const char *key, const int *v, int count
 			Watch_Add (l, "%s%d", i ? "," : "", v[i]);
 }
 
+const char *Movewatch_Keys (const movewho_t *who, char *buf, int size)
+{
+	char	conn[16] = "";
+
+	if (who->conn)
+		snprintf (conn, sizeof(conn), " conn=%08x", who->conn);
+	snprintf (buf, (size_t)size, "slot=%d client=%s%s lev=%d sv_frame=%d", who->slot, KPLog_Q (who->name), conn, who->lev,
+		who->frame);
+	return buf;
+}
+
 // the player of the step's event, and its episode
 static void Watch_Who (watchline_t *l, const movewho_t *who)
 {
 	const movewatch_t	*w = who->record;
+	char				keys[MOVEWATCH_KEYS];
 
-	Watch_Add (l, "slot=%d client=%s", who->slot, KPLog_Q (who->name));
-	if (who->conn)
-		Watch_Add (l, " conn=%08x", who->conn);
-	Watch_Add (l, " map=%s sv_frame=%d episode=%d why=%s", KPLog_Q (who->map[0] ? who->map : "-"), who->frame,
-		w->total.episodes, w->why);
+	Watch_Add (l, "%s map=%s episode=%d why=%s", Movewatch_Keys (who, keys, sizeof(keys)),
+		KPLog_Q (who->map[0] ? who->map : "-"), w->total.episodes, w->why);
 }
 
 // the step's position (velocity: its velocity) in units: step->wide's, else pm->s's
@@ -219,7 +228,7 @@ static void Watch_Stuck (const movewho_t *who, const movewatch_step_t *s, const 
 	Watch_Traces (&l, who, s->traces, origin);
 	Watch_Ints (&l, "values", s->step->values, s->values, false);
 	Watch_Ints (&l, "words", s->state ? s->state->words : NULL, s->state ? s->words : 0, true);
-	KPLOG (LA_SERVER, LL_INFO, "move.stuck", "%s", l.text);
+	KPLOG (LA_MOVE, LL_INFO, "move.stuck", "%s", l.text);
 }
 
 // an episode opens with the step s, which ended at origin (tr, the test there): its event, unless one was logged less
@@ -260,7 +269,7 @@ static void Watch_Free (const movewho_t *who, const movewatch_step_t *s, const v
 		Watch_Add (&l, " step=%s type=%d steps=%d msec=%d", watch_ran[s->ran], s->pm->s.pm_type, w->steps, w->msec);
 		Watch_Vec (&l, "stuck_at", w->origin);
 		Watch_Vec (&l, "free_at", origin);
-		KPLOG (LA_SERVER, LL_INFO, "move.free", "%s", l.text);
+		KPLOG (LA_MOVE, LL_INFO, "move.free", "%s", l.text);
 	}
 	w->why = NULL;
 }

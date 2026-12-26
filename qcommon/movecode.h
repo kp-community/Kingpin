@@ -85,6 +85,10 @@ int			Movecode_View (const movecode_t *m, int pm_type, int *heading_word);
 // 0 for a module that declares none
 void		Movecode_Records (const movecode_t *m, int *values, int *words);
 
+// the movement types m declares, in modes (KPM_MAX_MODES of them, kpmovecode.h), and their count; 0 for a module that
+// declares none
+int			Movecode_Modes (const movecode_t *m, int *modes);
+
 // the first of words (PM_STATE_WORDS) that m declares a float and that is not a finite number; -1 for none
 int			Movecode_StateRefused (const movecode_t *m, const int *words);
 

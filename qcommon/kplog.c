@@ -32,7 +32,7 @@ See the GNU General Public License for more details.
 #include <inttypes.h>
 
 unsigned char	kplog_max[LA_NUM];
-const char		*kplog_area_names[LA_NUM] = { "core", "fs", "net", "server", "client", "game", "sound", "input", "video", "render", "model", "map", "perf" };
+const char		*kplog_area_names[LA_NUM] = { "core", "fs", "net", "server", "client", "game", "sound", "input", "video", "render", "model", "map", "perf", "move" };
 const char		*kplog_level_names[LL_NUM] = { "off", "error", "warn", "info", "debug", "trace" };
 
 static unsigned char	lv_keep[LA_NUM], lv_con[LA_NUM], lv_file[LA_NUM];
@@ -42,6 +42,11 @@ static int		log_inited;
 double KPLog_Time (void)
 {
 	return log_inited ? KPLog_OsClock () : 0;
+}
+
+int64_t KPLog_WallMs (void)
+{
+	return 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1074,7 +1079,7 @@ void KPLog_Init (void)
 	// until the host configures the log: keep debug in the ring, show info on the console, no file
 	memset (lv_keep, LL_DEBUG, LA_NUM);
 	memset (lv_con, LL_INFO, LA_NUM);
-	lv_con[LA_PERF] = LL_WARN;		// as CON_LOGLEVEL_DEFAULT
+	lv_con[LA_PERF] = lv_con[LA_MOVE] = LL_WARN;		// as CON_LOGLEVEL_DEFAULT
 	memset (lv_file, LL_OFF, LA_NUM);
 	Recompute ();
 	PrivacyInit ();
