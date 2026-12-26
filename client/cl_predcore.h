@@ -85,6 +85,14 @@ typedef struct
 	vec3_t		view_vec;			// vehicle pitch and roll from the last step, of any movement type (a module's view rules)
 	pmstate_t	state;				// the movement state record after the last step (the snapshot's when none ran)
 
+	// the last sent command's step (not the pending one's), as the last prediction that ran it left it
+	int			end_seq;			// that command's sequence; 0: none ran
+	vec3_t		end;				// where it ended, world units
+	vec3_t		mins, maxs;			// the box it left
+	vec3_t		velocity;			// world units a second
+	int			pm_type, mode;		// the movement type and the state record's mode it left
+	qboolean	ground;				// it ended on the ground
+
 	int			origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
 	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)
 	int			pending_step_seq;	// the same for the pending command
