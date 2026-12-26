@@ -396,6 +396,35 @@ def _entities(padding: int, brush_entity: int) -> str:
     return ents
 
 
+DOOR_BOX: tuple[Vec, Vec] = ((248, 96, 0), (264, 160, 96))  # the door's bounds (_door)
+ROOMS_BOX: tuple[Vec, Vec] = ((0, 0, 0), (512, 256, 128))  # both rooms
+
+
+def _check_triggers(triggers: Sequence[tuple[Vec, Vec]]) -> None:
+    """refuse a trigger box that is empty, outside the rooms, or overlapping the door in x and y"""
+    for lo, hi in triggers:
+        if any(not r0 <= a < c <= r1 for a, c, r0, r1 in zip(lo, hi, *ROOMS_BOX, strict=True)):
+            msg = f"trigger {lo} {hi} is empty or outside the rooms"
+            raise ValueError(msg)
+        if all(a < d1 and d0 < c for a, c, d0, d1 in list(zip(lo, hi, *DOOR_BOX, strict=True))[:2]):
+            msg = f"trigger {lo} {hi} overlaps the door"
+            raise ValueError(msg)
+
+
+def _trigger_models(
+    b: Bsp, triggers: Sequence[tuple[Vec, Vec]], world_faces: int
+) -> list[tuple[Vec, Vec, Vec, int, int, int]]:
+    """the model records of the triggers, each with a head node of its own whose two sides are one empty leaf, so
+    nothing in it is solid"""
+    models: list[tuple[Vec, Vec, Vec, int, int, int]] = []
+    for lo, hi in triggers:
+        empty = b.leaf(0, -1, 0, lo, hi, faces=[])
+        n = b.node(0, lo[0], lo, hi, [])
+        b.nodes[n].children = [-(empty + 1), -(empty + 1)]
+        models.append((lo, hi, (0, 0, 0), n, world_faces, 0))
+    return models
+
+
 def two_rooms(
     texset: str = "gen",
     light: RGB = (170, 160, 150),
@@ -410,6 +439,8 @@ def two_rooms(
     qbsp: bool = False,
     padding: int = 0,
     brush_entity: int = 0,
+    triggers: Sequence[tuple[Vec, Vec]] = (),
+    entities: str = "",
     bspx: Sequence[tuple[bytes, bytes]] = (),
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
@@ -419,8 +450,12 @@ def two_rooms(
     texture has a transparent border). lit False: no lighting lump, the faces keep their styles and offset 0 (a map
     compiled without lighting). padding: that many models with no faces before the door, which is then inline model
     *(1 + padding). brush_entity: the number of a padding model that has the door's faces too, as a second brush
-    entity beside the door (_entities). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX directory of
-    these lumps (Bsp.pack)"""
+    entity beside the door (_entities). triggers: boxes (mins, maxs) inside the rooms and clear of the door, each an
+    inline model with no faces after the door, so the door stays *(1 + padding) and the triggers are the next models,
+    *2, *3, ... without padding; the head node of each leads to an empty leaf only (nothing solid: only the bounds
+    count); entities: text appended to the entity lump, where the caller's entities name those models ("model" "*2").
+    qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX directory of these lumps (Bsp.pack)"""
+    _check_triggers(triggers)
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -467,6 +502,7 @@ def two_rooms(
     b.nodes[root].children = [node_b, node_a]
     world_faces = len(b.faces)
     d0, d1, door_node, door_faces = _door(b, tex, light, glass=glass_door)
+    trigger_models = _trigger_models(b, triggers, world_faces)
     # the floor under both rooms, in the world's solid leaf: what the engine's collision model stands things on
     b.leaf_brushes[solid] = [b.brush((0, 0, -16), (512, 256, 0))]
     b.models = [
@@ -476,12 +512,13 @@ def two_rooms(
             for k in range(1, padding + 1)
         ],
         (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),
+        *trigger_models,
     ]
     # visibility: two clusters that see each other (rows of one byte, no zero runs)
     vis = struct.pack("<i", 2) + struct.pack("<4i", 20, 21, 22, 23) + bytes([3, 3, 3, 3])
     areas = [(0, 0), (1, 0), (1, 1)]
     portals = [(1, 2), (1, 1)]  # the doorway, for the collision code: the renderer reads leaf areas only
-    ents = _entities(padding, brush_entity)
+    ents = _entities(padding, brush_entity) + entities
     if not lit:
         b.lighting.clear()
         b.faces = [(p, side, first, n, ti, st, min(0, lo)) for p, side, first, n, ti, st, lo in b.faces]
