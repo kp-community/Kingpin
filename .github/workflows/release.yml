@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+env:
+  # the libkpnp release the engine is built with: the same tag as build.yml's KPNP_REF
+  KPNP_REF: v0.3.1
+
 jobs:
   installer:
     name: Windows installer
@@ -30,6 +34,13 @@ jobs:
           }
           Expand-Archive $archive -DestinationPath deps
 
+      # as in build.yml: libkpnp at KPNP_REF, built into both engines (KP_KPNP_DIR, cmake/kpnp.cmake)
+      - uses: actions/checkout@v4
+        with:
+          repository: kp-community/kp-network-protocol
+          ref: ${{ env.KPNP_REF }}
+          path: deps/libkpnp
+
       # each build in its own compiler environment
       - name: Build x86 and x64
         shell: cmd
@@ -37,11 +48,11 @@ jobs:
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
           setlocal
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64_x86 || exit /b 1
-          cmake --preset win32-release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON || exit /b 1
+          cmake --preset win32-release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_KPNP_DIR=deps/libkpnp || exit /b 1
           cmake --build --preset win32-release || exit /b 1
           endlocal
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
-          cmake --preset win64 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON || exit /b 1
+          cmake --preset win64 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_KPNP_DIR=deps/libkpnp || exit /b 1
           cmake --build --preset win64 || exit /b 1
 
       - name: WiX 5
