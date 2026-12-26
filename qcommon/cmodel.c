@@ -940,7 +940,10 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 		if (d1 > d2)
 		{	// enter
 			f = (d1-DIST_EPSILON) / (d1-d2);
-			if (f > enterfrac)
+			// every plane entered counts, whatever its fraction: from within DIST_EPSILON of a plane, a move that
+			// goes less than about DIST_EPSILON closer gives one of -1 or less (a box sliding along a wall would end
+			// inside it)
+			if (!clipplane || f > enterfrac)
 			{
 				enterfrac = f;
 				clipplane = plane;
@@ -964,7 +967,7 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 	}
 	if (enterfrac < leavefrac)
 	{
-		if (enterfrac > -1 && enterfrac < trace->fraction)
+		if (clipplane && enterfrac < trace->fraction)
 		{
 			if (enterfrac < 0)
 				enterfrac = 0;
