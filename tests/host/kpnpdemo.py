@@ -56,6 +56,8 @@ SCENES = (
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given
 RECORD_FROM = 30  # the frame `record` is asked at: the client is in the game
+# a scene whose client enters later: kpnp_tables_demo's level, with 1,410 table entries and 1,115 files, about frame 42
+RECORD_LATE = {"kpnp_tables_demo": 60}
 NEXT_QUIT = "set nextserver quit"
 MIN_FRAMES = 20  # the frames a recording of a scene must show at least
 END = "The demo ended."  # the line the end record gives
@@ -102,8 +104,9 @@ def fail(name: str, message: str) -> bool:
 def record_scene(a: argparse.Namespace, name: str, out: Path) -> Recording | None:
     """the scene played live with `record kpd` from its first frame in the game to a `stop` ten frames before its end"""
     sc = clscenes.SCENES[name]()
-    sc.cl(RECORD_FROM - 1, "host_state")
-    sc.cl(RECORD_FROM, f"record {RECORDING}")
+    start = RECORD_LATE.get(name, RECORD_FROM)
+    sc.cl(start - 1, "host_state")
+    sc.cl(start, f"record {RECORDING}")
     sc.cl(sc.frames - 10, "stop")
     folder = out / name
     folder.mkdir(parents=True, exist_ok=True)
