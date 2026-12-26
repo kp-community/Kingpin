@@ -1311,9 +1311,9 @@ static void test_decl_refusals (void)
 		}
 		Movecode_Close (m);
 	}
-	TEST_CASE (NULL);
 
 	// a record of no words lies anywhere; sixteen modes, the engine's and a module's own
+	TEST_CASE ("no words, sixteen modes");
 	Movedecl_Default (&decl);
 	decl.state_floats = decl.state_ints = 0;
 	decl.state_offset = -1;
@@ -1330,6 +1330,7 @@ static void test_decl_refusals (void)
 	Movecode_Close (m);
 
 	// kp_decl_offset asking the world; kp_decl_offset being kp_io_offset (zeros at 1024)
+	TEST_CASE ("the export's call");
 	Movedecl_Default (&decl);
 	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
