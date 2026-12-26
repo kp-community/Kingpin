@@ -341,6 +341,17 @@ def _props_models(root: Path, ball: formats.AliasMesh, box: formats.AliasMesh, s
     )
 
 
+def _alpha_pair(root: Path) -> None:
+    """two boxes one behind the other, the near one (-x) first in the file, with a skin of opaque, half-opaque and
+    transparent cells: an alpha-skinned prop (a stack of pallets, a tree top)"""
+    near, far = (0, (-20, -12, 0), (-4, 12, 24)), (0, (4, -12, 0), (20, 12, 24))
+    pair = formats.AliasMesh.boxes([near, far], [[(0, 0, 0)] * 2])
+    cells = [(230, 150, 50, 255), (60, 60, 60, 0), (40, 120, 220, 128), (230, 150, 50, 255)]
+    skin = [cells[(x // 16 + y // 16) % 4] for y in range(64) for x in range(64)]
+    write(root, "models/gen/alphapair.tga", formats.tga(64, 64, skin))
+    write(root, "models/gen/alphapair.md2", formats.md2(pair, ["models/gen/alphapair.tga"]))
+
+
 def _replacements(root: Path) -> None:
     """replacements refused for a documented reason, a hires/ model that replaces its original, models that are only
     a replacement, a missing skin"""
@@ -482,6 +493,7 @@ def build(root: Path) -> None:
     _pictures(root, pal)
     _world(root)
     _models(root)
+    _alpha_pair(root)
     _replacements(root)
     _many(root)
     _damaged(root)

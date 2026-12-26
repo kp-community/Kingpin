@@ -21,7 +21,7 @@ from scenes import SCENES, Api, Build, Counts, Expect, Game, SceneSpec, Shots
 
 RF_MINLIGHT, RF_WEAPONMODEL, RF_FULLBRIGHT, RF_DEPTHHACK, RF_TRANSLUCENT, RF_BEAM, RF_GLOW = 1, 4, 8, 16, 32, 128, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE, RF_DIMLIGHT = 1024, 2048, 4096, 1 << 16
-RF2_MODULUS_FRAME, RF2_DIR_LIGHTS, RF2_PASSALPHA, RF2_PASSLIGHT = 4, 1024, 4096, 32768
+RF2_MODULUS_FRAME, RF2_SURF_ALPHA, RF2_DIR_LIGHTS, RF2_PASSALPHA, RF2_PASSLIGHT = 4, 512, 1024, 4096, 32768
 
 EYE: View = {"org": (40, 128, 56), "ang": (10, 0, 0)}  # room A, looking at the shared wall (doorway, window, room B)
 # seen from EYE, +y is to the left: a row of entities reads left to right as y falls
