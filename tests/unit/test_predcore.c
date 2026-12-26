@@ -23,6 +23,12 @@ See the GNU General Public License for more details.
 //                  no step function, or prediction off: no step reads it                      no_move_no_state
 //   the type       a module's (PM_MODE_FIRST) runs the pending command and the frame's rest;  module_mode_pending
 //                  PM_BIKE neither
+//
+// Partitions of the last sent command's step (what, partition, case):
+//
+//   the kept step  commands ran: the last sent one's end, box, velocity, type, mode, ground  kept_step
+//                  and sequence; the pending command's step does not change it
+//                  no command ran (none outstanding, prediction off): left as it was        kept_step_none
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -192,7 +198,10 @@ static int same_pred (const prediction_t *a, const prediction_t *b)
 		&& a->step == b->step && a->step_time == b->step_time && same_vec (a->vehicle_vec, b->vehicle_vec)
 		&& same_vec (a->view_vec, b->view_vec) && !memcmp (&a->state, &b->state, sizeof(a->state))
 		&& !memcmp (a->origins, b->origins, sizeof(a->origins))
-		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq;
+		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq
+		&& a->end_seq == b->end_seq && same_vec (a->end, b->end) && same_vec (a->mins, b->mins)
+		&& same_vec (a->maxs, b->maxs) && same_vec (a->velocity, b->velocity) && a->pm_type == b->pm_type
+		&& a->mode == b->mode && a->ground == b->ground;
 }
 
 static int same_in (const predin_t *a, const predin_t *b)
@@ -607,6 +616,44 @@ static void test_pending_ignored_for_vehicles (void)
 	in.pending_msec = 50;
 	predict (&in, &b);
 	TEST_CHECK (same_pred (&a, &b));
+}
+
+// ---- the last sent command's step ----
+
+static void test_kept_step (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default (), pending = pred_default ();
+
+	commands (&in, 2, 400, 10);
+	TEST_CHECK (predict (&in, &p));
+	TEST_CHECK (p.end_seq == 12);
+	TEST_CHECK (p.end[0] == p.origins[12][0] * 0.125f && p.end[1] == 0 && p.end[2] == 24);
+	TEST_CHECK (p.end[0] > 0 && p.velocity[0] > 0 && p.velocity[2] == 0);
+	TEST_CHECK (p.mins[0] == -16 && p.mins[2] == -24 && p.maxs[0] == 16 && p.maxs[2] == 48);
+	TEST_CHECK (p.pm_type == PM_NORMAL && p.mode == PM_NORMAL && p.ground);
+
+	in.pending.forwardmove = 400;
+	in.pending.msec = 10;
+	in.pending_msec = 10;
+	TEST_CHECK (predict (&in, &pending));
+	TEST_CHECK (pending.origin[0] > p.origin[0]);
+	TEST_CHECK (pending.end_seq == 12 && same_vec (pending.end, p.end) && same_vec (pending.velocity, p.velocity));
+}
+
+static void test_kept_step_none (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+
+	p.end_seq = 5;
+	p.end[0] = 7;
+	TEST_CHECK (predict (&in, &p));			// every command acknowledged
+	TEST_CHECK (p.end_seq == 5 && p.end[0] == 7);
+	commands (&in, 2, 400, 10);
+	in.move = NULL;							// prediction off
+	TEST_CHECK (predict (&in, &p));
+	TEST_CHECK (p.end_seq == 5 && p.end[0] == 7);
 }
 
 static void test_move_frac (void)
@@ -1172,6 +1219,8 @@ TEST_LIST = {
 	{ "not_async_step_taken_twice", test_not_async_step_taken_twice },
 	{ "pending_command", test_pending_command },
 	{ "pending_ignored_for_vehicles", test_pending_ignored_for_vehicles },
+	{ "kept_step", test_kept_step },
+	{ "kept_step_none", test_kept_step_none },
 	{ "move_frac", test_move_frac },
 	{ "snap_nearest", test_snap_nearest },
 	{ "vehicle_vec", test_vehicle_vec },
