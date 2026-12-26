@@ -2173,12 +2173,19 @@ void CL_AddPacketEntities (frame_t *frame)
 			float	yaw;
 
 			// a module's movement in the chase camera: the player is drawn where the camera follows it, the
-			// predicted origin, and turned to the heading it follows (else the predicted view's yaw)
+			// predicted origin, and turned to the heading it follows (else the predicted view's yaw). With the view
+			// rules it is tilted as the first-person view is, by the predicted pitch and roll; every part drawn with
+			// the player (a vehicle model in a free slot too) takes these angles. A model's pitch turns as a view's
+			// (positive the nose down) and its roll the other way (positive the right side up)
 			if ((cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM) && CL_ModuleView (&view, &yaw))
 			{
 				CL_PredictedOrigin (ent.origin);
 				VectorCopy (ent.origin, ent.oldorigin);
 				ent.angles[YAW] = (view & KPM_VIEW_CHASE_HEADING) ? yaw : cl.pred.angles[YAW];
+				if (view & KPM_VIEW_PITCH)
+					ent.angles[PITCH] = cl.pred.view_vec[0];
+				if (view & KPM_VIEW_ROLL)
+					ent.angles[ROLL] = -cl.pred.view_vec[2];
 			}
 
 			if (!(s1->renderfx2 & RF2_FLAMETHROWER) && !flame_juncs2[s1->number])
