@@ -1814,8 +1814,8 @@ static void test_decl_refusals (void)
 	} cases[] = {
 		DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
 		DECL_AT (65536 - 87, "kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
-		DECL_AT (65536 - 88, "the declaration's size is 0, not 88"),
-		DECL_ONE (size, 92, "the declaration's size is 92, not 88"),
+		DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 216"),
+		DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 216"),
 		DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
 		DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
 		DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
@@ -1836,8 +1836,19 @@ static void test_decl_refusals (void)
 			"the declaration's state record of 2 words at 1452 overlaps the 432 bytes of the records at 1024"),
 		DECL_ONE (state_offset, 1024 - 4,
 			"the declaration's state record of 2 words at 1020 overlaps the 432 bytes of the records at 1024"),
+		DECL_ONE (view[0], 8, "the declaration's view[0] is 8 (bits of 7)"),
+		DECL_ONE (view[1], -1, "the declaration's view[1] is -1 (bits of 7)"),
+		DECL_ONE (view[1], KPM_VIEW_CHASE_HEADING, NULL),
+		DECL_TWO (view[1], KPM_VIEW_CHASE_HEADING, heading_word[1], 1,
+			"the declaration's heading_word[1] is 1 (a float word, 0 to 0)"),
+		DECL_TWO (view[0], KPM_VIEW_ALL, heading_word[0], -1,
+			"the declaration's heading_word[0] is -1 (a float word, 0 to 0)"),
+		DECL_TWO (view[0], KPM_VIEW_ROLL, heading_word[0], 1, "the declaration's heading_word[0] is 1, without a heading (0)"),
+		DECL_TWO (state_floats, 0, view[0], KPM_VIEW_CHASE_HEADING,
+			"the declaration's heading_word[0] is 0 (a float word, 0 to -1)"),
 		// two faults: the first in the header's order
 		DECL_TWO (size, 92, num_modes, 0, "the declaration's size is 92"),
+		DECL_TWO (state_offset, -4, view[0], 8, "the declaration's state record"),
 		DECL_TWO (num_modes, 0, num_values, 17, "the declaration's num_modes is 0"),
 		DECL_TWO (modes[0], 10, num_values, 17, "the declaration's modes[0] is 10"),
 		DECL_TWO (num_values, 17, state_floats, -1, "the declaration's num_values is 17"),
@@ -1853,6 +1864,11 @@ static void test_decl_refusals (void)
 		DECL_ONE (state_offset, 1024 + 432, NULL),
 		DECL_ONE (state_offset, 1024 - 8, NULL),
 		DECL_TWO (state_floats, 0, state_ints, 0, NULL),
+		DECL_TWO (view[0], KPM_VIEW_ALL, view[1], KPM_VIEW_ROLL | KPM_VIEW_PITCH, NULL),
+		DECL_TWO (num_modes, 1, view[1], 8, NULL),		// past num_modes: not read
+		DECL_TWO (num_modes, 1, heading_word[1], 5, NULL),
+		DECL_TWO (size, KPM_DECL_SIZE_1, view[0], 8, NULL),	// a 1.23 declaration: no view rules read
+		DECL_TWO (size, KPM_DECL_SIZE_1, heading_word[0], 5, NULL),
 	};
 	int			blocks = fake_zone_blocks, i;
 	kpm_decl_t	decl;
@@ -1900,8 +1916,44 @@ static void test_decl_refusals (void)
 	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
 	TEST_CHECK (!Movecode_Open (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88"), "%s", why);
+	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 216"), "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the view rules a declaration gives each mode it declares (Movecode_View); a 1.23 declaration (KPM_DECL_SIZE_1
+// bytes) gives none, whatever lies after it
+static void test_decl_view (void)
+{
+	kpm_decl_t	decl;
+	char		why[256] = "";
+	movecode_t	*m;
+	int			word, size;
+
+	for (size = KPM_DECL_SIZE_1; size <= (int)sizeof(decl); size += (int)sizeof(decl) - KPM_DECL_SIZE_1)
+	{
+		TEST_CASE_ ("size %d", size);
+		Movedecl_Default (&decl);
+		decl.size = size;
+		decl.state_floats = 3;
+		decl.view[0] = KPM_VIEW_ROLL;
+		decl.view[1] = KPM_VIEW_ALL;
+		decl.heading_word[1] = 2;
+		m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
+		TEST_ASSERT_ (m != NULL, "open: %s", why);
+		word = -1;
+		TEST_CHECK (Movecode_View (m, 16, &word) == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ROLL) && word == 0);
+		word = -1;
+		TEST_CHECK (Movecode_View (m, 17, &word) == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ALL)
+			&& word == (size == KPM_DECL_SIZE_1 ? 0 : 2));
+		word = -1;
+		TEST_CHECK (Movecode_View (m, PM_NORMAL, &word) == 0 && word == 0);
+		Movecode_Close (m);
+	}
+	m = OPEN (mod_poke);
+	TEST_ASSERT (m != NULL);
+	word = -1;
+	TEST_CHECK (Movecode_View (m, PM_NORMAL, &word) == 0 && word == 0);
+	Movecode_Close (m);
 }
 
 // a module without a declaration runs every movement type, reads every value, keeps no words, and writes 0 to 9 only
@@ -2137,6 +2189,7 @@ TEST_LIST = {
 	{ "check_decl_export", test_check_decl_export },
 	{ "decl_valid", test_decl_valid },
 	{ "decl_refusals", test_decl_refusals },
+	{ "decl_view", test_decl_view },
 	{ "decl_none", test_decl_none },
 	{ "run_state", test_run_state },
 	{ "run_state_kept", test_run_state_kept },

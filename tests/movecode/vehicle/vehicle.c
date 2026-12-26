@@ -138,9 +138,11 @@ static kpm_otrace_t	otrace;
 // the box that is swept, and from which the step's upright box is made: the body's, lifted by CLEARANCE
 static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
+// the bike's view rolls with its lean and pitches with the ground, and its chase camera follows its heading (word 0)
 static const kpm_decl_t	decl =
 {
-	sizeof (kpm_decl_t), 2, { MODE_CAR, MODE_BIKE }, 3, 14, 2, (int32_t)(uintptr_t)&rec
+	sizeof (kpm_decl_t), 2, { MODE_CAR, MODE_BIKE }, 3, 14, 2, (int32_t)(uintptr_t)&rec,
+	{ 0, KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING }, { 0, 0 }
 };
 static const double	gear_top[6] = { 0, 14, 26, 40, 58, 84 };	// metres a second at the redline in each gear
 

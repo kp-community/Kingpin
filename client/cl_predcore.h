@@ -83,6 +83,8 @@ typedef struct
 	float		step;				// stair step the view is lowered by
 	unsigned	step_time;			// when it was taken
 	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last step; written only for a hovercar on the ground or a bike
+	vec3_t		view_vec;			// vehicle pitch and roll from the last step, of any movement type (a module's view rules)
+	pmstate_t	state;				// the movement state record after the last step (the snapshot's when none ran)
 
 	int			origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
 	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)

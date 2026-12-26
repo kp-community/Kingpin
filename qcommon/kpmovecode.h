@@ -127,11 +127,29 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    may set it at events (KP_DRAFT_MOVE_STATE_1, game/kp_move_state.h).
  *    Each player's record goes to that player's client with each snapshot (over KPNP, the player's state fields), and
  *    the client's prediction runs its commands from it, each step's record the next one's.
- * Refused at load, with the module: a declaration whose size is not sizeof (kpm_decl_t), num_modes outside 1 to
- * KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to KPM_NUM_VALUES, a negative
- * count or more than KPM_MAX_STATE words, or a record or declaration that does not lie inside the memory, or a record
- * that overlaps the kpm_io_t. A step's io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a
- * module without a declaration).
+ *  - view rules (view[i] and heading_word[i], for modes[i]): how the client draws its own player's view while a step of
+ *    that mode is the module's and is predicted (cl_predict on, the level's module selected, PMF_NO_PREDICTION clear,
+ *    not a demo). KPM_VIEW_ROLL rolls the first-person view by the last predicted step's vehicle_vec[2], in degrees,
+ *    positive the right side down; KPM_VIEW_PITCH pitches it by vehicle_vec[0], in degrees, positive the nose down (as
+ *    a view's pitch: down); with either, the eye turns with them about the player's origin, as on the engine's
+ *    vehicles. KPM_VIEW_CHASE_HEADING makes the chase camera (PMF_CHASECAM, which the game sets in pm_flags and a step
+ *    keeps) look along a heading instead of the view's yaw: the predicted record's float word heading_word[i], in
+ *    radians, as a yaw (anticlockwise seen from above, 0 along +x: SHORT2ANGLE's yaw times pi / 180), with the view's
+ *    pitch; the player's own model is turned to it too. The rule is dropped (the view's yaw is followed) while the
+ *    predicted record is another movement type's or that word is not finite. Whatever its rules, a predicted mode's
+ *    chase camera follows the predicted origin, and the player's model is drawn there. A mode with no rules (0) is
+ *    drawn by the rules of its number. The view rules are the client's alone: the server reads none of them.
+ *    A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which ends at state_offset) has none:
+ *    it is read as one whose view rules are all 0: its steps run as they did, and its modes' chase camera is predicted.
+ *    A Community Kingpin 1.23 engine refuses a declaration of sizeof (kpm_decl_t) bytes: a module that must also run
+ *    there declares KPM_DECL_SIZE_1 bytes, with no view rules.
+ * Refused at load, with the module: a declaration whose size is neither KPM_DECL_SIZE_1 nor sizeof (kpm_decl_t),
+ * num_modes outside 1 to KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to
+ * KPM_NUM_VALUES, a negative count or more than KPM_MAX_STATE words, or a record or declaration that does not lie
+ * inside the memory, or a record that overlaps the kpm_io_t; and for each of the first num_modes modes, view rules with
+ * a bit that is not a KPM_VIEW_* one, or a heading_word that is not a float word of the record (0 to state_floats - 1)
+ * with KPM_VIEW_CHASE_HEADING, or not 0 without it. The entries after the first num_modes are not read. A step's
+ * io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a module without a declaration).
  * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
  * 16 a command), which keeps it stable at any msec.
  *
@@ -143,7 +161,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * the whole interface: KP_DRAFT_MOVE_MODES_1 for the declaration, KP_DRAFT_MOVE_ORIENTED_1 for
  * KPM_IMPORT_TRACE_ORIENTED and its record. A module that uses neither runs on any engine that has
  * KP_DRAFT_MOVECODE_1. While the interface is a draft, a new ability comes as a new host call (an engine without it
- * refuses the module at load).
+ * refuses the module at load) or at the end of the declaration (its size telling which).
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -167,7 +185,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MODE_LAST		255
 #define KPM_MAX_MODES		16			// the movement types one module declares, at most
 #define KPM_MAX_STATE		64			// a state record's words, floats and integers together, at most
+#define KPM_DECL_SIZE_1		88			// a declaration without view rules (kpm_decl_t up to state_offset), as 1.23 has it
 #define KPM_AXIS_TOLERANCE	(1.0f / 4096)	// how far an oriented trace's axes may be from unit length and right angles
+
+// a declared mode's view rules on the client (kpm_decl_t.view)
+#define KPM_VIEW_ROLL			1		// the first-person view rolls by vehicle_vec[2]
+#define KPM_VIEW_PITCH			2		// the first-person view pitches by vehicle_vec[0]
+#define KPM_VIEW_CHASE_HEADING	4		// the chase camera looks along the record's float word heading_word
+#define KPM_VIEW_ALL			(KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING)
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -279,6 +304,10 @@ typedef struct
 	int32_t		state_floats;			// the state record's first words: floats, each finite after every step
 	int32_t		state_ints;				// the words after them: any 32-bit value; floats and integers at most KPM_MAX_STATE
 	int32_t		state_offset;			// where in the memory the module keeps its state record (any when it has no words)
+	// view rules: only in a declaration of sizeof (kpm_decl_t) bytes (one of KPM_DECL_SIZE_1 bytes has them all 0)
+	int32_t		view[KPM_MAX_MODES];	// for modes[i]: KPM_VIEW_* bits; 0 = the rules of its number
+	int32_t		heading_word[KPM_MAX_MODES];	// for modes[i] with KPM_VIEW_CHASE_HEADING: the record's float word
+										// (0 to state_floats - 1) holding the heading, radians; else 0
 } kpm_decl_t;
 
 _Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
@@ -289,6 +318,7 @@ _Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
 _Static_assert (sizeof (kpm_otrace_t) == 148, "kpm_otrace_t is 148 bytes");
 _Static_assert (offsetof (kpm_otrace_t, out) == 88, "kpm_otrace_t's answer starts at 88");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
-_Static_assert (sizeof (kpm_decl_t) == 88, "kpm_decl_t is 88 bytes");
+_Static_assert (sizeof (kpm_decl_t) == 216, "kpm_decl_t is 216 bytes");
+_Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, view), "a 1.23 declaration ends where the view rules begin");
 
 #endif

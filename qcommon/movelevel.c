@@ -57,11 +57,14 @@ static struct
 								// local client
 } ml_server;
 
-// the engine's own step as a step function: without a module no step reads or keeps a record, or traces an oriented
-// box
+// the engine's own step as a step function (PM_Step): without a module no step reads or keeps a record, or traces an
+// oriented box. The vehicle angles are 0 for a movement type whose ground probes set none (all but the hovercar on the
+// ground and the bike): pm_vehicle_vec still holds the last ones set, by any player's step
 static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	PM_Step (pm, step);
+	if (pm->s.pm_type != PM_HOVERCAR_GROUND && pm->s.pm_type != PM_BIKE)
+		VectorClear (step->vehicle_vec);
 }
 
 static struct
@@ -132,7 +135,7 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	Movelevel_StateFor (state, pm->s.pm_type);
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
 	{
-		PM_Step (pm, step);
+		Movelevel_Native (pm, step, state, world);
 		return;
 	}
 	if (state)
@@ -328,7 +331,7 @@ void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, int sl
 	if (ml_server.m.code)
 		Movelevel_ServerRun (pm, step, state, slot);
 	else
-		PM_Step (pm, step);
+		Movelevel_Native (pm, step, state, NULL);
 }
 
 qboolean Movelevel_ServerRecords (int *values, int *words)
@@ -479,4 +482,15 @@ pmstepfn_t Movelevel_Client (qboolean predict)
 	if (Movelevel_LocalModule ())
 		return Movelevel_ClientStep;
 	return ml_client.move;
+}
+
+qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, int *view, int *heading_word)
+{
+	const mlmodule_t	*m = Movelevel_ClientModule ();
+
+	*view = *heading_word = 0;
+	if (Movelevel_Client (predict) != Movelevel_ClientStep || !m->code || !Movecode_Runs (m->code, pm_type))
+		return false;
+	*view = Movecode_View (m->code, pm_type, heading_word);
+	return true;
 }
