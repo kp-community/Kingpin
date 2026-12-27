@@ -648,7 +648,7 @@ static void substep (const vehicle_t *v, sim_t *s, double dt)
 	ground (v, s);
 	if (airborne && s->contact)
 	{
-		double	jolt = v_hold ((fall - s->vel[2]) * SHAKE_PER_SPEED, 0, SHAKE_LANDING);
+		double	jolt = v_hold ((s->vel[2] - fall) * SHAKE_PER_SPEED, 0, SHAKE_LANDING);
 
 		if (jolt > s->shake)
 			s->shake = jolt;
