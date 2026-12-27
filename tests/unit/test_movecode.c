@@ -72,6 +72,19 @@ See the GNU General Public License for more details.
 //                    each pair of faults refused with the earlier check's reason                  run_otrace_check_order
 //                    no world, or a world with no callback: the call traps, pm and step kept       run_otrace_no_world
 //   Movecode_Open    kp_io_offset calls kp_trace_oriented: outside a step                             open_otrace_io
+//   Movecode_Check   kp_trace_sphere alone, and with the other three: accepted; of the wrong type     check_valid
+//                    or twice: refused                                                                check_refusals
+//   Movecode_Run     a sphere trace: its record reaches the world as written (bits) with the         run_strace
+//                    world's mover and no box; only out is written; the answer's fields and token
+//                    the record's pair: at the memory's end and one byte past, a wrong length         run_strace_pair
+//                    the token budget shared by kp_trace, kp_trace_oriented's kind and kp_trace_sphere  run_strace_tokens
+//                    coordinates at their limits and past them, NaN and the infinities               run_strace_ranges
+//                    the radius: 0, -0.0 (the world is given +0) and KPM_MAX_EXTENT taken; the        run_strace_radius
+//                    next float past either end, negative values, NaN and the infinities refused
+//                    masks of no bit and every bit                                                    run_strace_mask
+//                    each pair of faults refused with the earlier check's reason                      run_strace_check_order
+//                    no world, or a world with no callback: the call traps, pm and step kept          run_strace_no_world
+//   Movecode_Open    kp_io_offset calls kp_trace_sphere: outside a step                               open_strace_io
 //                    the local region and the presentation table: each refusal with its reason,     decl_refusals
 //                    in the header's order; sizes 88 and 240 open, 216 refused
 //                    each refusal of a presentation entry in the header's order (mode, flags,      decl_present
@@ -293,6 +306,24 @@ static const byte mod_otrace_io[] = {
 	HEADER, TYPES_OTRACE, IMPORTS_OTRACE, FUNCTIONS_OTRACE, MEMORY_ONE, EXPORTS_OTRACE,
 	SECTION (10, 0x02, BODY (0x00, CONST0, CONST0, 0x10, 0x00, 0x41, 0x80, 0x08, 0x0B), BODY_COPY) };
 
+// the sphere trace: kp_trace_sphere alone, and all four host calls (functions 0 to 3; kp_io_offset 4, kp_move 5)
+#define IMPORTS_STRACE		SECTION (2, 0x01, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x02)
+static const byte mod_strace_alone[] = {
+	HEADER, TYPES_OTRACE, IMPORTS_STRACE, FUNCTIONS_OTRACE, MEMORY_ONE, EXPORTS_OTRACE,
+	SECTION (10, 0x02, BODY_IO, BODY_COPY) };
+static const byte mod_import_all4[] = {
+	HEADER, TYPES_ALL3,
+	SECTION (2, 0x04, NAME_ENV, NAME_TRACE, 0x00, 0x02, NAME_ENV, NAME_POINTCONTENTS, 0x00, 0x03,
+		NAME_ENV, NAME_TRACE_ORIENTED, 0x00, 0x04, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x04),
+	FUNCTIONS_FULL, MEMORY_ONE,
+	SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x04, NAME_MOVE, 0x00, 0x05),
+	SECTION (10, 0x02, BODY_IO, BODY_COPY) };
+
+// kp_io_offset calls kp_trace_sphere before it answers 1024
+static const byte mod_strace_io[] = {
+	HEADER, TYPES_OTRACE, IMPORTS_STRACE, FUNCTIONS_OTRACE, MEMORY_ONE, EXPORTS_OTRACE,
+	SECTION (10, 0x02, BODY (0x00, CONST0, CONST0, 0x10, 0x00, 0x41, 0x80, 0x08, 0x0B), BODY_COPY) };
+
 // ---- the refused modules ----
 
 static const byte ref_version[] = { 0x00, 'a', 's', 'm', 0x02, 0x00, 0x00, 0x00 };
@@ -325,6 +356,16 @@ static const byte ref_otrace_empty[] = {
 static const byte ref_otrace_twice[] = {
 	HEADER, TYPES_ALL3,
 	SECTION (2, 0x02, NAME_ENV, NAME_TRACE_ORIENTED, 0x00, 0x04, NAME_ENV, NAME_TRACE_ORIENTED, 0x00, 0x04) };
+// kp_trace_sphere imported with the same three wrong types, and twice
+static const byte ref_strace_result[] = {
+	HEADER, TYPES_ALL3, SECTION (2, 0x01, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x05) };
+static const byte ref_strace_floats[] = {
+	HEADER, TYPES_ALL3, SECTION (2, 0x01, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x06) };
+static const byte ref_strace_empty[] = {
+	HEADER, TYPES_ALL3, SECTION (2, 0x01, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x01) };
+static const byte ref_strace_twice[] = {
+	HEADER, TYPES_ALL3,
+	SECTION (2, 0x02, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x04, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x04) };
 static const byte ref_import_table[] = {
 	HEADER, TYPES_MIN, SECTION (2, 0x01, NAME_ENV, 0x05, 't', 'a', 'b', 'l', 'e', 0x01, 0x70, 0x00, 0x01) };
 static const byte ref_import_memory[] = {
@@ -449,6 +490,10 @@ static const struct
 	REFUSAL (ref_otrace_floats, "import kp_trace_oriented has the wrong type"),
 	REFUSAL (ref_otrace_empty, "import kp_trace_oriented has the wrong type"),
 	REFUSAL (ref_otrace_twice, "import kp_trace_oriented twice"),
+	REFUSAL (ref_strace_result, "import kp_trace_sphere has the wrong type"),
+	REFUSAL (ref_strace_floats, "import kp_trace_sphere has the wrong type"),
+	REFUSAL (ref_strace_empty, "import kp_trace_sphere has the wrong type"),
+	REFUSAL (ref_strace_twice, "import kp_trace_sphere twice"),
 	REFUSAL (ref_import_table, "import env.table is not a function"),
 	REFUSAL (ref_import_memory, "import env.memory is not a function"),
 	REFUSAL (ref_table, "a table of 65537 entries, over the limit of 65536"),
@@ -670,6 +715,8 @@ static void test_check_valid (void)
 		{ "trace", mod_trace, sizeof(mod_trace) },
 		{ "oriented trace alone", mod_otrace_alone, sizeof(mod_otrace_alone) },
 		{ "all three host calls", mod_import_all3, sizeof(mod_import_all3) },
+		{ "sphere trace alone", mod_strace_alone, sizeof(mod_strace_alone) },
+		{ "all four host calls", mod_import_all4, sizeof(mod_import_all4) },
 		{ "poke", mod_poke, sizeof(mod_poke) },
 		{ "count", mod_count, sizeof(mod_count) },
 		{ "recurse", mod_recurse, sizeof(mod_recurse) },
@@ -1596,6 +1643,367 @@ static void test_open_otrace_io (void)
 
 	TEST_CHECK (!Movecode_Open (mod_otrace_io, sizeof(mod_otrace_io), why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_trace_oriented called outside a step"), "%s", why);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// ---- the sphere trace ----
+
+// the probe module of movedecl.h makes the calls: its state record holds the pair, the number of kp_trace calls and of
+// kp_trace_sphere calls, and the query; afterwards the record as the module holds it
+typedef struct
+{
+	pmove_t		pm;
+	pmstep_t	step;
+	pmstate_t	state;
+	char		why[256];
+} sstep_t;
+
+static movecode_t *Sphere_Open (void)
+{
+	byte		data[SPROBE_MAX];
+	char		why[256] = "";
+	movecode_t	*m = Movecode_Open (data, Sprobe_Make (data), why, sizeof(why));
+
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	return m;
+}
+
+// a valid query: a sphere of radius 16 from (0, 0, 64) to (0, 0, -64)
+static void Sphere_Base (kpm_strace_t *rec)
+{
+	memset (rec, 0, sizeof(*rec));
+	rec->start[2] = 64;
+	rec->end[2] = -64;
+	rec->radius = 16;
+	rec->mask = CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MONSTER;
+}
+
+// word i of the record's floats (start, end, radius: 0 to 6) set to f
+static void Sphere_Set (kpm_strace_t *rec, int i, float f)
+{
+	memcpy ((byte *)rec + 4 * i, &f, sizeof(f));
+}
+
+// ---- the world of the sphere traces: it keeps its arguments and answers every call a hit on the box ----
+
+static struct
+{
+	int				calls;
+	vec3_t			start, end;
+	const cmobox_t	*box;
+	uint32_t		radius;			// the radius's bits
+	int				mask, mover;
+} sw;
+
+static trace_t World_Sphere (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	trace_t		tr;
+
+	sw.calls++;
+	VectorCopy (start, sw.start);
+	VectorCopy (end, sw.end);
+	sw.box = shape->box;
+	memcpy (&sw.radius, &shape->radius, sizeof(sw.radius));
+	sw.mask = mask;
+	sw.mover = mover;
+	memset (&tr, 0, sizeof(tr));
+	tr.fraction = 0.25f;
+	VectorSet (tr.endpos, 1, 2, 3);
+	VectorSet (tr.plane.normal, 0, 0, 1);
+	tr.plane.dist = 32;
+	tr.contents = CONTENTS_SOLID;
+	tr.surface = &otw_surface;
+	tr.ent = BOX;
+	return tr;
+}
+
+static const pmworld_t	sw_world = { World_Sphere, 7 };
+
+// a step of the probe with rec, the pair (at, length), traces kp_trace calls and calls kp_trace_sphere calls, in world,
+// the world fresh; the step's result
+static qboolean Sphere_Step (movecode_t *m, const kpm_strace_t *rec, uint32_t at, uint32_t length, int traces, int calls,
+	const pmworld_t *world, sstep_t *s)
+{
+	memset (&sw, 0, sizeof(sw));
+	memset (&s->state, 0, sizeof(s->state));
+	s->state.words[0] = (int)at;
+	s->state.words[1] = (int)length;
+	s->state.words[2] = traces;
+	s->state.words[3] = calls;
+	memcpy (&s->state.words[SPROBE_QUERY], rec, offsetof (kpm_strace_t, out));
+	Test_Pmove (&s->pm);
+	memset (&s->step, 0, sizeof(s->step));
+	s->why[0] = 0;
+	return Movecode_Run (m, &s->pm, &s->step, &s->state, world, s->why, sizeof(s->why));
+}
+
+// the same, which must be refused with a reason that has expect: the world is not asked (unless asked is set), and pm and
+// the state record are as they were; NULL: the step runs and the world is asked calls times
+static void Sphere_Try (movecode_t *m, const kpm_strace_t *rec, uint32_t at, uint32_t length, int traces, int calls,
+	const pmworld_t *world, const char *expect, sstep_t *s)
+{
+	pmove_t		before;
+	pmstate_t	state;
+	qboolean	ran;
+
+	Test_Pmove (&before);
+	ran = Sphere_Step (m, rec, at, length, traces, calls, world, s);
+	if (!expect)
+	{
+		TEST_CHECK_ (ran, "run: %s", s->why);
+		TEST_CHECK_ (sw.calls == calls, "the world was asked %d times", sw.calls);
+		return;
+	}
+	TEST_CHECK_ (!ran, "the step ran");
+	TEST_CHECK_ (strstr (s->why, expect) != NULL, "reason \"%s\" has \"%s\"", s->why, expect);
+	TEST_CHECK (Test_SameStep (&s->pm, &before));
+	memset (&state, 0, sizeof(state));
+	state.words[0] = (int)at;
+	state.words[1] = (int)length;
+	state.words[2] = traces;
+	state.words[3] = calls;
+	memcpy (&state.words[SPROBE_QUERY], rec, offsetof (kpm_strace_t, out));
+	TEST_CHECK (!memcmp (state.words, s->state.words, sizeof(state.words)));
+}
+
+// the usual place and size, one call, no kp_trace before; the world sw_world
+static void Sphere_Plain (movecode_t *m, const kpm_strace_t *rec, const char *expect)
+{
+	static sstep_t	s;
+
+	Sphere_Try (m, rec, SPROBE_RECORD, sizeof(*rec), 0, 1, &sw_world, expect, &s);
+}
+
+// the record the module held after the step: the query, the answer and the four words after it
+static void Sphere_Held (const sstep_t *s, kpm_strace_t *rec, int *after)
+{
+	memcpy (rec, &s->state.words[SPROBE_QUERY], sizeof(*rec));
+	memcpy (after, &s->state.words[SPROBE_QUERY + sizeof(*rec) / 4], SPROBE_AFTER * sizeof(*after));
+}
+
+// the record reaches the world as written, in bits, as a sphere (no box), with the world's mover; only out is written;
+// the answer is the world's and its entity is a token the step can use as the ground
+static void test_run_strace (void)
+{
+	static sstep_t	s;
+	kpm_strace_t	rec, held;
+	movecode_t		*m = Sphere_Open ();
+	int				after[SPROBE_AFTER], i;
+
+	Sphere_Base (&rec);
+	rec.start[0] = 1.5f;
+	rec.end[1] = -3.25f;
+	rec.radius = 7.5f;
+	rec.mask = -1;
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, &sw_world, NULL, &s);
+	TEST_CHECK (Otrace_SameBits (sw.start, rec.start, 3) && Otrace_SameBits (sw.end, rec.end, 3));
+	TEST_CHECK_ (sw.box == NULL && !memcmp (&sw.radius, &rec.radius, sizeof(sw.radius)), "box %p, radius bits %08x",
+		(const void *)sw.box, sw.radius);
+	TEST_CHECK_ (sw.mask == -1 && sw.mover == 7, "mask %d, mover %d", sw.mask, sw.mover);
+	Sphere_Held (&s, &held, after);
+	TEST_CHECK (!memcmp (&held, &rec, offsetof (kpm_strace_t, out)));
+	for (i = 0; i < SPROBE_AFTER; i++)
+		TEST_CHECK_ (after[i] == 0, "word %d after the record is %d", i, after[i]);
+	TEST_CHECK_ (held.out.fraction == 0.25f && held.out.endpos[2] == 3 && held.out.normal[2] == 1 && held.out.dist == 32,
+		"fraction %g, endpos %g, normal %g, dist %g", held.out.fraction, held.out.endpos[2], held.out.normal[2],
+		held.out.dist);
+	TEST_CHECK (held.out.contents == CONTENTS_SOLID && held.out.surface_flags == 7 && held.out.ent == 1);
+	TEST_CHECK (s.pm.groundentity == BOX);
+	TEST_CHECK (Movecode_Traces (m)->traces == 1 && Movecode_Traces (m)->stopped);
+	TEST_CHECK (Test_SameVec (Movecode_Traces (m)->last.start, rec.start));
+	TEST_CHECK (Movecode_Traces (m)->last.mins[0] == -7.5f && Movecode_Traces (m)->last.maxs[2] == 7.5f);
+	Movecode_Close (m);
+}
+
+// the checks in the header's order, with the world asked only when all pass
+static void test_run_strace_pair (void)
+{
+	static const struct { uint32_t offset; uint32_t length; const char *expect; } cases[] = {
+		{ SPROBE_RECORD, sizeof(kpm_strace_t), NULL },
+		{ 65536 - sizeof(kpm_strace_t), sizeof(kpm_strace_t), NULL },			// the last record that fits
+		{ 65536 - sizeof(kpm_strace_t) + 1, sizeof(kpm_strace_t), "kp_trace_sphere: a record of 92 bytes at 65445" },
+		{ 0xFFFFFFF0u, sizeof(kpm_strace_t), "kp_trace_sphere: a record of " },	// wraps in 32 bits
+		{ 65536, sizeof(kpm_strace_t), "kp_trace_sphere: a record of " },
+		{ SPROBE_RECORD, sizeof(kpm_strace_t) - 1, "kp_trace_sphere: a record of 91 bytes at 8192" },
+		{ SPROBE_RECORD, sizeof(kpm_strace_t) + 1, "kp_trace_sphere: a record of 93 bytes at 8192" },
+		{ SPROBE_RECORD, 0, "kp_trace_sphere: a record of 0 bytes" },
+	};
+	static sstep_t	s;
+	kpm_strace_t	rec;
+	movecode_t		*m = Sphere_Open ();
+	int				i;
+
+	Sphere_Base (&rec);
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		TEST_CASE_ ("%u, %u", cases[i].offset, cases[i].length);
+		Sphere_Try (m, &rec, cases[i].offset, cases[i].length, 0, 1, &sw_world, cases[i].expect, &s);
+	}
+	Movecode_Close (m);
+}
+
+// the budget of tokens is shared by kp_trace and kp_trace_sphere (and by kp_trace_oriented through the same helper): the
+// last token is the sphere trace's, and one more traps
+static void test_run_strace_tokens (void)
+{
+	static sstep_t	s;
+	kpm_strace_t	rec;
+	movecode_t		*m = Sphere_Open ();
+	const char		*used = "kp_trace_sphere: the step's 4096 entity tokens are used up";
+
+	Sphere_Base (&rec);
+	TEST_CASE ("only sphere traces, the budget");
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, KPM_MAX_TOKENS, &sw_world, NULL, &s);
+	TEST_CASE ("only sphere traces, one past the budget");
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, KPM_MAX_TOKENS + 1, &sw_world, used, &s);
+	TEST_CASE ("kp_trace calls and a sphere trace, the budget");
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), KPM_MAX_TOKENS - 1, 1, &sw_world, NULL, &s);
+	TEST_CHECK (s.pm.groundentity == BOX);
+	TEST_CASE ("kp_trace calls and a sphere trace, one past the budget");
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), KPM_MAX_TOKENS, 1, &sw_world, used, &s);
+	TEST_CASE ("both kinds, the budget");
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 100, KPM_MAX_TOKENS - 100, &sw_world, NULL, &s);
+	TEST_CASE ("both kinds, one past the budget");
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 100, KPM_MAX_TOKENS - 99, &sw_world, used, &s);
+	Movecode_Close (m);
+}
+
+// the reasons of the values the checks refuse: a coordinate, the radius
+#define SREASON_COORD	"kp_trace_sphere: a coordinate that is not a number from -268435456 to 268435456"
+#define SREASON_RADIUS	"kp_trace_sphere: a radius that is not a number from 0 to 4096"
+
+// a record with word i set to value: the step runs, or is refused with expect
+static void Sphere_Word (movecode_t *m, int i, float value, const char *expect)
+{
+	kpm_strace_t	rec;
+
+	Sphere_Base (&rec);
+	Sphere_Set (&rec, i, value);
+	TEST_CASE_ ("word %d, %g", i, value);
+	Sphere_Plain (m, &rec, expect);
+}
+
+// each coordinate at its limit passes and past it traps; NaN and the infinities trap in every float
+static void test_run_strace_ranges (void)
+{
+	movecode_t	*m = Sphere_Open ();
+	int			i;
+
+	for (i = 0; i < 6; i++)
+	{
+		Sphere_Word (m, i, KPM_MAX_COORD, NULL);
+		Sphere_Word (m, i, -KPM_MAX_COORD, NULL);
+		Sphere_Word (m, i, nextafterf (KPM_MAX_COORD, INFINITY), SREASON_COORD);
+		Sphere_Word (m, i, nextafterf (-KPM_MAX_COORD, -INFINITY), SREASON_COORD);
+	}
+	for (i = 0; i < 7; i++)
+	{
+		const char	*reason = i < 6 ? SREASON_COORD : SREASON_RADIUS;
+
+		Sphere_Word (m, i, NAN, reason);
+		Sphere_Word (m, i, INFINITY, reason);
+		Sphere_Word (m, i, -INFINITY, reason);
+	}
+	Movecode_Close (m);
+}
+
+// the radius is from 0 to KPM_MAX_EXTENT inclusive, and a radius of -0.0 reaches the world as +0
+static void test_run_strace_radius (void)
+{
+	static sstep_t	s;
+	kpm_strace_t	rec;
+	movecode_t		*m = Sphere_Open ();
+	uint32_t		bits;
+
+	Sphere_Word (m, 6, 0, NULL);
+	TEST_CHECK (sw.box == NULL && sw.radius == 0);
+	Sphere_Word (m, 6, KPM_MAX_EXTENT, NULL);
+	TEST_CHECK_ (sw.radius == 0x45800000u, "the world was given the bits %08x", sw.radius);
+	Sphere_Word (m, 6, nextafterf (KPM_MAX_EXTENT, INFINITY), SREASON_RADIUS);
+	Sphere_Word (m, 6, nextafterf (0, -1), SREASON_RADIUS);
+	Sphere_Word (m, 6, -1, SREASON_RADIUS);
+	Sphere_Word (m, 6, -KPM_MAX_EXTENT, SREASON_RADIUS);
+
+	Sphere_Base (&rec);
+	Sphere_Set (&rec, 6, -0.0f);
+	memcpy (&bits, &rec.radius, sizeof(bits));
+	TEST_CHECK_ (bits == 0x80000000u, "the record's radius has the bits %08x", bits);
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, &sw_world, NULL, &s);
+	TEST_CHECK_ (sw.radius == 0, "the world was given the bits %08x", sw.radius);
+	TEST_CHECK (Movecode_Traces (m)->last.maxs[0] == 0 && Movecode_Traces (m)->last.mins[2] == 0);
+	Movecode_Close (m);
+}
+
+// a mask of no bit or of every bit is the world's to take
+static void test_run_strace_mask (void)
+{
+	static const int	masks[] = { 0, -1, INT_MIN, 1 };
+	kpm_strace_t		rec;
+	movecode_t			*m = Sphere_Open ();
+	int					i;
+
+	for (i = 0; i < (int)(sizeof(masks) / sizeof(masks[0])); i++)
+	{
+		Sphere_Base (&rec);
+		rec.mask = masks[i];
+		Sphere_Plain (m, &rec, NULL);
+		TEST_CHECK_ (sw.mask == masks[i], "mask %d reached the world as %d", masks[i], sw.mask);
+	}
+	Movecode_Close (m);
+}
+
+// two faults at once: the check that comes first in the header's order gives the reason
+static void test_run_strace_check_order (void)
+{
+	static sstep_t	s;
+	const uint32_t	whole = sizeof(kpm_strace_t);
+	kpm_strace_t	rec;
+	movecode_t		*m = Sphere_Open ();
+
+	Sphere_Base (&rec);
+	TEST_CASE ("no world and a wrong length");
+	Sphere_Try (m, &rec, SPROBE_RECORD, whole - 1, 0, 1, NULL, "kp_trace_sphere: the step has no world for sphere", &s);
+	TEST_CASE ("a wrong length and the tokens used up");
+	Sphere_Try (m, &rec, SPROBE_RECORD, whole - 1, KPM_MAX_TOKENS, 1, &sw_world, "kp_trace_sphere: a record of 91 bytes", &s);
+
+	rec.start[0] = NAN;
+	TEST_CASE ("the tokens used up and a start that is NaN");
+	Sphere_Try (m, &rec, SPROBE_RECORD, whole, KPM_MAX_TOKENS, 1, &sw_world, "kp_trace_sphere: the step's 4096 entity tokens",
+		&s);
+
+	Sphere_Base (&rec);
+	rec.end[1] = INFINITY;
+	rec.radius = NAN;
+	TEST_CASE ("an end that is infinite and a radius that is NaN");
+	Sphere_Try (m, &rec, SPROBE_RECORD, whole, 0, 1, &sw_world, SREASON_COORD, &s);
+	Movecode_Close (m);
+}
+
+// no world, or a world with no callback: the call traps, and pm and step are as they were
+static void test_run_strace_no_world (void)
+{
+	static const pmworld_t	nocallback = { NULL, 3 };
+	static sstep_t			s;
+	kpm_strace_t			rec;
+	movecode_t				*m = Sphere_Open ();
+
+	Sphere_Base (&rec);
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, NULL, "kp_trace_sphere: the step has no world for sphere traces",
+		&s);
+	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, &nocallback,
+		"kp_trace_sphere: the step has no world for sphere traces", &s);
+	TEST_CHECK (sw.calls == 0);
+	Movecode_Close (m);
+}
+
+// kp_io_offset calling it is outside a step
+static void test_open_strace_io (void)
+{
+	int		blocks = fake_zone_blocks;
+	char	why[256] = "";
+
+	TEST_CHECK (!Movecode_Open (mod_strace_io, sizeof(mod_strace_io), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "kp_trace_sphere called outside a step"), "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
@@ -2619,6 +3027,15 @@ TEST_LIST = {
 	{ "run_otrace_mask", test_run_otrace_mask },
 	{ "run_otrace_no_world", test_run_otrace_no_world },
 	{ "open_otrace_io", test_open_otrace_io },
+	{ "run_strace", test_run_strace },
+	{ "run_strace_pair", test_run_strace_pair },
+	{ "run_strace_tokens", test_run_strace_tokens },
+	{ "run_strace_ranges", test_run_strace_ranges },
+	{ "run_strace_radius", test_run_strace_radius },
+	{ "run_strace_mask", test_run_strace_mask },
+	{ "run_strace_check_order", test_run_strace_check_order },
+	{ "run_strace_no_world", test_run_strace_no_world },
+	{ "open_strace_io", test_open_strace_io },
 	{ "run_wide", test_run_wide },
 	{ "run_values", test_run_values },
 	{ "check_decl_export", test_check_decl_export },
