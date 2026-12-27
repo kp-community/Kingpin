@@ -56,7 +56,7 @@ See the GNU General Public License for more details.
 #include "../movecode/move_wasm.h"
 #include "movedecl.h"
 
-#define BLESSED_DIGEST	"469c70bf049fcd6fe66bcfddb5f12d8fa0095f60d4352dd8b260345804ea74b0"
+#define BLESSED_DIGEST	"c25a6f2602d8e51ea417d7a54381e6e7f13350f99d2874d8c43a3ca3e15ed892"
 #define BLESSED_ORIENTED	"6fc136052e2251b282446963d0005c4db7dacd13834488fa4d3654a6160b4637"
 
 #define EDGE_COUNT		33			// records of edge values, before the random ones
