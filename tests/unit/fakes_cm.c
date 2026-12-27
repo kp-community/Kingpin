@@ -246,31 +246,21 @@ int CM_TransformedPointContents (vec3_t p, int headnode, vec3_t origin, vec3_t a
 }
 
 // the call recorded, and the answer the test gave for its head node: a hit at that fraction along the sweep, or a miss
-static trace_t fake_oriented (qboolean transformed, const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
-	int brushmask, const vec3_t origin, const vec3_t angles)
+static trace_t fake_oriented (const fake_ocall_t *made)
 {
-	fake_ocall_t	*call;
-	trace_t			t;
-	int				i, j;
+	trace_t	t;
+	int		i, j;
 
 	if (fake_ocall_count == FAKE_MAX_OCALLS)
 		Com_Error (ERR_FATAL, "fake_oriented: too many calls");
-	call = &fake_ocalls[fake_ocall_count++];
-	call->transformed = transformed;
-	call->headnode = headnode;
-	VectorCopy (origin, call->origin);
-	VectorCopy (angles, call->angles);
-	call->box = *box;
-	VectorCopy (start, call->start);
-	VectorCopy (end, call->end);
-	call->mask = brushmask;
+	fake_ocalls[fake_ocall_count++] = *made;
 
 	memset (&t, 0, sizeof(t));
 	t.fraction = 1;
-	VectorCopy (end, t.endpos);
+	VectorCopy (made->end, t.endpos);
 	for (i = 0 ; i < fake_oanswer_count ; i++)
 	{
-		if (fake_oanswers[i].headnode != headnode)
+		if (fake_oanswers[i].headnode != made->headnode)
 			continue;
 		t.fraction = fake_oanswers[i].fraction;
 		t.contents = fake_oanswers[i].contents;
@@ -278,7 +268,7 @@ static trace_t fake_oriented (qboolean transformed, const vec3_t start, const ve
 		t.allsolid = fake_oanswers[i].allsolid;
 		t.plane.normal[0] = -1;
 		for (j = 0 ; j < 3 ; j++)
-			t.endpos[j] = start[j] + (end[j] - start[j]) * t.fraction;
+			t.endpos[j] = made->start[j] + (made->end[j] - made->start[j]) * t.fraction;
 		break;
 	}
 	return t;
@@ -286,11 +276,25 @@ static trace_t fake_oriented (qboolean transformed, const vec3_t start, const ve
 
 trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask)
 {
-	return fake_oriented (false, start, end, box, headnode, brushmask, vec3_origin, vec3_origin);
+	fake_ocall_t	call = {false, headnode};
+
+	call.box = *box;
+	VectorCopy (start, call.start);
+	VectorCopy (end, call.end);
+	call.mask = brushmask;
+	return fake_oriented (&call);
 }
 
 trace_t CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask,
 	const vec3_t origin, const vec3_t angles)
 {
-	return fake_oriented (true, start, end, box, headnode, brushmask, origin, angles);
+	fake_ocall_t	call = {true, headnode};
+
+	VectorCopy (origin, call.origin);
+	VectorCopy (angles, call.angles);
+	call.box = *box;
+	VectorCopy (start, call.start);
+	VectorCopy (end, call.end);
+	call.mask = brushmask;
+	return fake_oriented (&call);
 }
