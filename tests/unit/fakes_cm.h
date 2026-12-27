@@ -36,6 +36,7 @@ typedef struct
 	int			headnode;
 	vec3_t		origin, angles;
 	cmobox_t	box;				// the shape's box; all zeros for a sphere
+	qboolean	sphere;				// the shape has no box: a sphere, of radius 0 too
 	float		radius;				// a sphere's radius; 0 for a box
 	vec3_t		start, end;
 	int			mask;

@@ -280,7 +280,10 @@ static void fake_shape_of (const cmshape_t *shape, fake_shapecall_t *call)
 	if (shape->box)
 		call->box = *shape->box;
 	else
+	{
+		call->sphere = true;
 		call->radius = shape->radius;
+	}
 }
 
 trace_t CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode, int brushmask)

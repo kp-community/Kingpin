@@ -15,8 +15,9 @@ See the GNU General Public License for more details.
 // unit tests of the client's world queries (client/cl_world.c): traces and point contents against the map and the solid
 // entities of a snapshot, over a collision model of one wall and boxes (fakes_cm.c)
 //
-// Partitions of CL_WorldShapeTrace for a turned box (the shaped calls of fakes_cm.c record what they are given and
-// answer from a table):
+// Partitions of CL_WorldShapeTrace for a turned box (the oriented_* cases) and for a sphere (the sphere_* cases, which
+// repeat them and add the start in solid); the shaped calls of fakes_cm.c record what they are given and answer from
+// a table:
 //
 //   what is hit            partition                               representative input                               case
 //   the map                a hit, a miss                           an answer for head node 0                          oriented_map_hit
@@ -25,6 +26,10 @@ See the GNU General Public License for more details.
 //   the local player       left out, as the box trace does         an entity numbered ignore                          oriented_ignore_leaves_the_player_out
 //   several                the nearest, in any order               map 0.5, box 0.25, model 0.75                      oriented_nearest_wins
 //   the two masks          the map's and the entities'             different masks                                    oriented_masks_are_separate
+//   a start in solid       kept when a nearer entity stops the sphere;    a box holding the start, then a nearer one        sphere_start_solid
+//                          all solid ends the clip
+//   the shape given        a sphere: no box, the radius's bits, a radius  radius 20.5 and 0                                  sphere_map_hit
+//                          of 0 included; each entity's call has it too
 //   CL_WorldTrace          the box branch                          a box entity                                       box_trace_takes_the_box_branch
 //   the entities' places   their states' (origins NULL), or the    drawn places in the range's order, across the      drawn_origins_*
 //                          view's origins                          ring's end
@@ -637,6 +642,179 @@ static void test_oriented_masks_are_separate (void)
 	TEST_CHECK (fake_shapecalls[0].mask == CONTENTS_SOLID && fake_shapecalls[1].mask == CONTENTS_MONSTER);
 }
 
+static const cmshape_t	ball = { NULL, 20.5f };
+static const cmshape_t	point_ball = { NULL, 0 };
+
+// the call was given the sphere of shape: no box, and the radius's bits
+static qboolean is_sphere (const fake_shapecall_t *call, const cmshape_t *shape)
+{
+	return call->sphere && memcmp (&call->radius, &shape->radius, sizeof(float)) == 0;
+}
+
+// a sweep along x from 0 to 200 of a sphere
+static trace_t sphere_x (const cmshape_t *shape, const cl_world_t *w, const cl_clip_t *clip)
+{
+	vec3_t	start = {0, 0, 0}, end = {200, 0, 0};
+
+	return CL_WorldShapeTrace (w, start, end, shape, clip);
+}
+
+static void test_sphere_map_hit (void)
+{
+	const cmshape_t	*shapes[2] = { &ball, &point_ball };
+	cl_world_t		w;
+	trace_t			t;
+	int				i;
+
+	for (i = 0 ; i < 2 ; i++)
+	{
+		world_open ();
+		FakeCM_ShapeAnswer (0, 0.5f, CONTENTS_SOLID);
+		w = view (0, 0);
+		t = sphere_x (shapes[i], &w, &player_clip);
+		TEST_CHECK (t.fraction == 0.5f && t.endpos[0] == 100 && t.ent == (struct edict_s *)1);
+		TEST_CHECK (fake_shapecall_count == 1);
+		TEST_CHECK (!fake_shapecalls[0].transformed && fake_shapecalls[0].headnode == 0);
+		TEST_CHECK (fake_shapecalls[0].mask == MASK_PLAYERSOLID);
+		TEST_CHECK (is_sphere (&fake_shapecalls[0], shapes[i]));
+		TEST_CHECK (fake_shapecalls[0].start[0] == 0 && fake_shapecalls[0].end[0] == 200);
+
+		world_open ();
+		w = view (0, 0);
+		t = sphere_x (shapes[i], &w, &player_clip);
+		TEST_CHECK (t.fraction == 1 && t.ent == NULL);
+		TEST_MSG ("shape %d", i);
+	}
+}
+
+static void test_sphere_box_entity (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		bmins = {-16, -16, -24}, bmaxs = {16, 16, 40};
+	int			headnode;
+
+	world_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	ents[0].angles[1] = 45;
+	headnode = CM_HeadnodeForBox (bmins, bmaxs);
+	FakeCM_ShapeAnswer (headnode, 0.25f, CONTENTS_MONSTER);
+	w = view (0, 1);
+	t = sphere_x (&ball, &w, &player_clip);
+	TEST_CHECK (t.fraction == 0.25f && t.ent == (struct edict_s *)&ents[0]);
+	TEST_CHECK (fake_shapecall_count == 2);		// the map, then the box
+	TEST_CHECK (fake_shapecalls[1].transformed && fake_shapecalls[1].headnode == headnode);
+	TEST_CHECK (fake_shapecalls[1].origin[0] == 100);
+	TEST_CHECK (VectorCompare (fake_shapecalls[1].angles, vec3_origin));		// boxes are not turned
+	TEST_CHECK (is_sphere (&fake_shapecalls[1], &ball));
+}
+
+static void test_sphere_brush_model_angles (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_model (0, 7, 50, 8, CONTENTS_SOLID);
+	ents[0].angles[1] = 90;
+	FakeCM_ShapeAnswer (models[1].headnode, 0.2f, CONTENTS_SOLID);
+	w = view (0, 1);
+	t = sphere_x (&ball, &w, &player_clip);
+	TEST_CHECK (t.fraction == 0.2f && t.ent == (struct edict_s *)&ents[0]);
+	TEST_CHECK (fake_shapecall_count == 2);
+	TEST_CHECK (fake_shapecalls[1].transformed && fake_shapecalls[1].headnode == models[1].headnode);
+	TEST_CHECK (fake_shapecalls[1].origin[0] == 50);
+	TEST_CHECK (fake_shapecalls[1].angles[0] == 0 && fake_shapecalls[1].angles[1] == 90
+		&& fake_shapecalls[1].angles[2] == 0);
+	TEST_CHECK (is_sphere (&fake_shapecalls[1], &ball));
+}
+
+static void test_sphere_ignore_leaves_the_player_out (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		bmins = {-16, -16, -24}, bmaxs = {16, 16, 40};
+
+	world_open ();
+	ent_box (0, PLAYER, 100, 16, 24, 40);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	w = view (0, 1);
+	t = sphere_x (&ball, &w, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.ent == NULL);
+	TEST_CHECK (fake_shapecall_count == 1);		// the map only
+}
+
+static void test_sphere_nearest_wins (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		bmins = {-16, -16, -24}, bmaxs = {16, 16, 40};
+
+	world_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	ent_model (1, 7, 150, 8, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (0, 0.5f, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	FakeCM_ShapeAnswer (models[1].headnode, 0.75f, CONTENTS_SOLID);
+	w = view (0, 2);
+	t = sphere_x (&ball, &w, &player_clip);
+	TEST_CHECK (t.fraction == 0.25f && t.ent == (struct edict_s *)&ents[0]);
+	TEST_CHECK (fake_shapecall_count == 3);
+
+	world_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	FakeCM_ShapeAnswer (0, 0.1f, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	w = view (0, 1);
+	t = sphere_x (&ball, &w, &player_clip);
+	TEST_CHECK (t.fraction == 0.1f && t.ent == (struct edict_s *)1);
+}
+
+static void test_sphere_masks_are_separate (void)
+{
+	cl_world_t		w;
+	vec3_t			bmins = {-16, -16, -24}, bmaxs = {16, 16, 40};
+	cl_clip_t		clip = {CONTENTS_SOLID, CONTENTS_MONSTER, PLAYER};
+
+	world_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	w = view (0, 1);
+	sphere_x (&ball, &w, &clip);
+	TEST_CHECK (fake_shapecall_count == 2);
+	TEST_CHECK (fake_shapecalls[0].mask == CONTENTS_SOLID && fake_shapecalls[1].mask == CONTENTS_MONSTER);
+}
+
+// a start in solid stays when a later, nearer entity stops the sphere; an all solid answer ends the clip
+static void test_sphere_start_solid (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		bmins = {-16, -16, -24}, bmaxs = {16, 16, 40};
+	int			first;
+
+	world_open ();
+	ent_box (0, 5, 0, 16, 24, 40);
+	ent_box (1, 6, 100, 8, 8, 24);
+	first = CM_HeadnodeForBox (bmins, bmaxs);
+	FakeCM_ShapeAnswer (first, 0.9f, CONTENTS_MONSTER);
+	FakeCM_ShapeSolid (first, false);
+	bmins[0] = bmins[1] = bmins[2] = -8;
+	bmaxs[0] = bmaxs[1] = 8;
+	bmaxs[2] = 24;
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.4f, CONTENTS_MONSTER);
+	w = view (0, 2);
+	t = sphere_x (&ball, &w, &player_clip);
+	TEST_CHECK (t.startsolid && !t.allsolid && t.fraction == 0.4f && t.ent == (struct edict_s *)&ents[1]);
+	TEST_CHECK (fake_shapecall_count == 3);
+
+	FakeCM_ShapeSolid (first, true);
+	fake_shapecall_count = 0;
+	t = sphere_x (&ball, &w, &player_clip);
+	TEST_CHECK (t.allsolid && t.fraction == 0 && t.ent == (struct edict_s *)&ents[0]);
+	TEST_CHECK (fake_shapecall_count == 2);		// the map, then the box that holds the start: the next is not asked
+}
+
 static void test_box_trace_takes_the_box_branch (void)
 {
 	cl_world_t	w;
@@ -759,6 +937,13 @@ TEST_LIST = {
 	{ "oriented_ignore_leaves_the_player_out", test_oriented_ignore_leaves_the_player_out },
 	{ "oriented_nearest_wins", test_oriented_nearest_wins },
 	{ "oriented_masks_are_separate", test_oriented_masks_are_separate },
+	{ "sphere_map_hit", test_sphere_map_hit },
+	{ "sphere_box_entity", test_sphere_box_entity },
+	{ "sphere_brush_model_angles", test_sphere_brush_model_angles },
+	{ "sphere_ignore_leaves_the_player_out", test_sphere_ignore_leaves_the_player_out },
+	{ "sphere_nearest_wins", test_sphere_nearest_wins },
+	{ "sphere_masks_are_separate", test_sphere_masks_are_separate },
+	{ "sphere_start_solid", test_sphere_start_solid },
 	{ "box_trace_takes_the_box_branch", test_box_trace_takes_the_box_branch },
 	{ "drawn_origins_box_trace", test_drawn_origins_box_trace },
 	{ "drawn_origins_oriented_trace", test_drawn_origins_oriented_trace },
