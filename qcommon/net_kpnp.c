@@ -233,20 +233,32 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 		Com_sprintf (out, size, "%llu", (unsigned long long)value);
 }
 
-const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, qboolean modes, size_t *count)
+const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 {
-	// no extension numbers anything (no block), and no offer carries bytes after the name; the movement modules' offer
-	// comes after wide movement's, left out when movecode is false, and the declaring modules' is the last, left out
-	// unless both are true
-	static const kpnp_ext_offer	offers[] =
+	// no extension numbers anything (no block), and no offer carries bytes after the name; each is offered when every
+	// flag it needs is set, in this order: wide movement's always, then the movement modules', the declaring modules'
+	// and the oriented trace's
+	static const struct
 	{
-		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEWIDE, { NULL, 0 } },
-		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } },
-		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEMODES, { NULL, 0 } }
+		int				needs;
+		kpnp_ext_offer	offer;
+	} rows[] =
+	{
+		{ 0, { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEWIDE, { NULL, 0 } } },
+		{ NETKPNP_OFFER_MOVECODE, { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } } },
+		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MODES,
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEMODES, { NULL, 0 } } },
+		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_ORIENTED,
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEORIENTED, { NULL, 0 } } }
 	};
+	static kpnp_ext_offer	list[sizeof(rows) / sizeof(rows[0])];
+	size_t					i;
 
-	*count = 1 + (movecode != 0) + (movecode && modes);
-	return offers;
+	*count = 0;
+	for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++)
+		if ((offers & rows[i].needs) == rows[i].needs)
+			list[(*count)++] = rows[i].offer;
+	return list;
 }
 
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)

@@ -132,4 +132,7 @@ if(KP_KPNP_DIR)
 	# the KPNP clock of qcommon/net_kpnp.c: a step counts at most a second, and under fixedtime the frames' game time
 	kp_unit_test(netkpnp_clock ../../qcommon/net_kpnp.c)
 	target_link_libraries(test_netkpnp_clock PRIVATE ${KP_KPNP_LIBRARIES})
+	# the extensions a KPNP shell offers, in the engine's own net_kpnp.c
+	kp_unit_test(netkpnp_ext ../../qcommon/net_kpnp.c)
+	target_link_libraries(test_netkpnp_ext PRIVATE ${KP_KPNP_LIBRARIES})
 endif()
