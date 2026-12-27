@@ -14,10 +14,14 @@ See the GNU General Public License for more details.
 */
 // unit tests of the units server/sv_kpnp.c gives a KPNP client, against the fake libkpnp of fakes_svkpnp.c: a unit's
 // kind (protocol 32's bytes, or GAMEDATA on a wide level), and the units held while the client's level is due, which
-// follow the level in their order and kinds, each a unit of its own, and never overflow the slot's buffer
+// follow the level in their order and kinds, each a unit of its own, and never overflow the slot's buffer; and the door
+// a remote client's HELLO goes through when the game runs a movement module
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_svkpnp.h"
+#include "../../qcommon/net_kpnp.h"
+#include "../../qcommon/kpmovecode.h"
+#include "../../game/kp_move_wide.h"
 
 #define TEST_SLOTS		2
 
@@ -31,6 +35,7 @@ static byte			test_data[MAX_MSGLEN];
 static void setup (void)
 {
 	Fake_Reset ();
+	FakeSv_Reset ();
 	memset (test_clients, 0, sizeof(test_clients));
 	svs.clients = test_clients;
 	maxclients = Cvar_Get ("maxclients", "2", 0);
@@ -214,6 +219,100 @@ static void test_local_only (void)
 	TEST_CHECK (fake_requests == 1);
 }
 
+#define SENTENCE	"This server's movement module needs a newer Community Kingpin client."
+
+// the extensions a HELLO lists, by what a client offers: movement modules (and wide movement), the declaring modules, and
+// the oriented trace
+static const char *const	hello_movecode[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NULL };
+static const char *const	hello_modes[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES, NULL };
+static const char *const	hello_all[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
+							NETKPNP_EXT_MOVEORIENTED, NULL };
+static const char *const	hello_wide[] = { KP_MOVE_WIDE_DRAFT1, NULL };
+
+// slot 0 is a new connection whose HELLO lists ext, on a server whose game runs a movement module that declares its
+// movement types and, with oriented, imports the oriented trace; the HELLO is taken
+static void hello (const char *const *ext, qboolean declares, qboolean oriented, qboolean local)
+{
+	setup ();
+	fake_module = true;
+	svs.frame_msec = 25;
+	fake_declares = declares;
+	fake_imports = oriented ? KPM_IMPORT_TRACE_ORIENTED : NULL;
+	fake_hello_ext = ext;
+	cl->kpnp.hello = false;
+	cl->kpnp.level_due = false;
+	cl->netchan.remote_address.type = local ? NA_LOOPBACK : NA_IP;
+	Fake_Connected (1);
+	SV_KpnpFrame ();
+}
+
+// the client was closed once with reason 3 and text, and dropped, and never took its place in the level
+static qboolean refused (const char *text)
+{
+	return fake_close_count == 1 && fake_close_reason == KPNP_CLOSE_EXTENSION && !strcmp (fake_close_text, text)
+		&& fake_drops == 1 && !cl->kpnp.hello;
+}
+
+static qboolean admitted (void)
+{
+	return fake_close_count == 0 && fake_drops == 0 && cl->kpnp.hello;
+}
+
+// a module that imports the oriented trace admits a remote client only when its HELLO lists the oriented trace's
+// extension, and the local client without it; a module that does not import it admits the older client
+static void test_door_oriented (void)
+{
+	hello (hello_modes, true, true, false);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEORIENTED ")"));
+	TEST_CHECK (cl->state == cs_zombie);
+
+	hello (hello_all, true, true, false);
+	TEST_CHECK (admitted ());
+
+	hello (hello_modes, true, true, true);
+	TEST_CHECK (admitted ());
+
+	hello (hello_modes, true, false, false);
+	TEST_CHECK (admitted ());
+
+	hello (hello_movecode, false, true, false);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEORIENTED ")"));
+}
+
+// a client that lacks several gates is told of each, in the order of the gates, in one text, with the sentence of the
+// first it lacks (the closed level's when that is the movement modules')
+static void test_door_order (void)
+{
+	hello (hello_movecode, true, true, false);
+	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVEMODES ", " NETKPNP_EXT_MOVEORIENTED ")"));
+
+	hello (hello_movecode, true, false, false);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEMODES ")"));
+
+	hello (hello_wide, true, true, false);
+	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ", "
+		NETKPNP_EXT_MOVEORIENTED ")"));
+
+	hello (hello_wide, false, true, false);
+	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEORIENTED ")"));
+
+	hello (hello_wide, true, false, false);
+	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ")"));
+
+	hello (hello_wide, false, false, false);
+	TEST_CHECK (refused ("closed (extension " NETKPNP_EXT_MOVECODE ")"));
+
+	hello (hello_wide, true, true, true);
+	TEST_CHECK (admitted ());
+
+	fake_module = false;
+	cl->kpnp.hello = false;
+	cl->netchan.remote_address.type = NA_IP;
+	Fake_Connected (1);
+	SV_KpnpFrame ();
+	TEST_CHECK (admitted ());
+}
+
 TEST_LIST = {
 	{ "unit_kinds", test_unit_kinds },
 	{ "held_kinds", test_held_kinds },
@@ -221,5 +320,7 @@ TEST_LIST = {
 	{ "held_edge", test_held_edge },
 	{ "held_too_big", test_held_too_big },
 	{ "local_only", test_local_only },
+	{ "door_oriented", test_door_oriented },
+	{ "door_order", test_door_order },
 	{ NULL, NULL }
 };

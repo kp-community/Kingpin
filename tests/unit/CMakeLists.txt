@@ -104,4 +104,7 @@ if(KP_KPNP_DIR)
 	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../qcommon/msg.c fakes_svkpnp.c)
 	target_include_directories(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_compile_definitions(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_COMPILE_DEFINITIONS>)
+	# the extensions a KPNP shell offers, in the engine's own net_kpnp.c
+	kp_unit_test(netkpnp_ext ../../qcommon/net_kpnp.c)
+	target_link_libraries(test_netkpnp_ext PRIVATE ${KP_KPNP_LIBRARIES})
 endif()
