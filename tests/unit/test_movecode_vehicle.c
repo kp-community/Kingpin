@@ -1548,6 +1548,30 @@ static void front_wheel (float *largest, int *rising, float *least, float *last)
 	}
 }
 
+// the bike from rest at a step of height, crawling or (fast) at full throttle: a step lower than a wheel's radius it
+// climbs; a higher one stops it crawling, short of the step and on the floor, and crashes it at speed
+static void step_met (movecode_t *m, int height, int fast)
+{
+	const block_t	step[2] = { GROUND, { { KERB_X, -BLOCKS_FAR, 0 }, { BLOCKS_FAR, BLOCKS_FAR, (float)height } } };
+	tape_step_t		t;
+	ride_t			r;
+	float			z;
+
+	set_blocks (step, 2);
+	on_blocks (&t, RUN_UP, 0, 0);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 240, fast ? FLAT_OUT : CRAWL, &r);
+	z = true_at (&t, 2);
+	if (height < WHEEL_RADIUS)
+		TEST_CHECK_ (r.crashes == 0 && z > height + 24, "a step of %d is climbed", height);
+	else if (!fast)
+		TEST_CHECK_ (r.crashes == 0 && z < 25 && true_at (&t, 0) < KERB_X, "a step of %d stops a crawl", height);
+	else
+		TEST_CHECK_ (r.crashes > 0, "a step of %d crashes the bike at speed", height);
+	TEST_MSG ("step %d, %s: at x %.1f, z %.2f, speed up to %.1f, %d commands crashed", height,
+		fast ? "at speed" : "crawling", true_at (&t, 0), z, r.speed, r.crashes);
+}
+
 // the bike over a kerb lower than a wheel's radius, crawling: its front wheel's ground rises smoothly (over several
 // steps, none more than half the kerb), its normal tilts at the lip and comes back, no sweep starts in a solid, and it
 // ends on the kerb, its body's bottom a quarter unit above it. Across a seam of two floor brushes nothing changes: the
@@ -1599,26 +1623,39 @@ static void test_wheel_kerb (void)
 
 	for (i = 0; i < 4; i++)
 		for (k = 0; k < 2; k++)
-		{
-			const block_t	step[2] = { GROUND,
-				{ { KERB_X, -BLOCKS_FAR, 0 }, { BLOCKS_FAR, BLOCKS_FAR, (float)heights[i] } } };
-			int				high = heights[i] > WHEEL_RADIUS, fast = k;
-
-			set_blocks (step, 2);
-			on_blocks (&t, RUN_UP, 0, 0);
-			memset (&r, 0, sizeof(r));
-			ride_blocks (m, &t, 240, fast ? FLAT_OUT : CRAWL, &r);
-			z = true_at (&t, 2);
-			if (!high)
-				TEST_CHECK_ (r.crashes == 0 && z > heights[i] + 24, "a step of %d is climbed", heights[i]);
-			else if (!fast)
-				TEST_CHECK_ (r.crashes == 0 && z < 25 && true_at (&t, 0) < KERB_X, "a step of %d stops a crawl", heights[i]);
-			else
-				TEST_CHECK_ (r.crashes > 0, "a step of %d crashes the bike at speed", heights[i]);
-			TEST_MSG ("step %d, %s: at x %.1f, z %.2f, speed up to %.1f, %d commands crashed", heights[i],
-				fast ? "at speed" : "crawling", true_at (&t, 0), z, r.speed, r.crashes);
-		}
+			step_met (m, heights[i], k);
 	Movecode_Close (m);
+}
+
+// crawling into the overhang of face (its two blocks), the bike's head blocks it without a crash
+static void head_crawls (movecode_t *m, const block_t *face)
+{
+	tape_step_t	t;
+	ride_t		r;
+
+	set_blocks (face, 2);
+	on_blocks (&t, OVERHANG_X - 200, 0, 0);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 400, CRAWL, &r);
+	TEST_CHECK (r.crashes == 0 && r.speed < CRASH_SPEED && true_at (&t, 0) > OVERHANG_X - HEAD_RADIUS - 0.5f
+		&& true_at (&t, 0) < OVERHANG_X - HEAD_RADIUS);
+	TEST_MSG ("crawling, up to %.1f units a second: at x %.3f", r.speed, true_at (&t, 0));
+}
+
+// the bike at full throttle heading SHALLOW_YAW toward an overhang's side: its head meets the side at speed, at an
+// impact speed below the crash's
+static void head_brushes (movecode_t *m)
+{
+	static const block_t	side[2] = { GROUND, { { -BLOCKS_FAR, 64, OVERHANG_Z }, { BLOCKS_FAR, BLOCKS_FAR, BLOCKS_FAR } } };
+	tape_step_t	t;
+	ride_t		r;
+
+	set_blocks (side, 2);
+	on_blocks (&t, RUN_UP, 0, SHALLOW_YAW);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 120, FLAT_OUT, &r);
+	TEST_CHECK (r.crashes == 0 && r.speed > 2 * CRASH_SPEED && fabsf (true_at (&t, 1) - (64 - HEAD_RADIUS)) < 1);
+	TEST_MSG ("along the side, up to %.1f units a second: at x %.1f, y %.3f", r.speed, true_at (&t, 0), true_at (&t, 1));
 }
 
 // the bike's head under an overhang whose underside is above the body's box and below the head. At speed the head
@@ -1629,7 +1666,6 @@ static void test_head_crash (void)
 {
 	static const block_t	face[2] = { GROUND, { { OVERHANG_X, -BLOCKS_FAR, OVERHANG_Z },
 		{ BLOCKS_FAR, BLOCKS_FAR, BLOCKS_FAR } } };
-	static const block_t	side[2] = { GROUND, { { -BLOCKS_FAR, 64, OVERHANG_Z }, { BLOCKS_FAR, BLOCKS_FAR, BLOCKS_FAR } } };
 	tape_step_t	t;
 	ride_t		r;
 	movecode_t	*m;
@@ -1657,19 +1693,8 @@ static void test_head_crash (void)
 	TEST_CHECK (!(t.state.words[WORD_CONTACT] & CRASHED) && r.crashes < 61 && true_at (&t, 0) < OVERHANG_X - HEAD_RADIUS);
 	TEST_MSG ("after the hold at %.3f, %d commands crashed", true_at (&t, 0), r.crashes);
 
-	on_blocks (&t, OVERHANG_X - 200, 0, 0);
-	memset (&r, 0, sizeof(r));
-	ride_blocks (m, &t, 400, CRAWL, &r);
-	TEST_CHECK (r.crashes == 0 && r.speed < CRASH_SPEED && true_at (&t, 0) > OVERHANG_X - HEAD_RADIUS - 0.5f
-		&& true_at (&t, 0) < OVERHANG_X - HEAD_RADIUS);
-	TEST_MSG ("crawling, up to %.1f units a second: at x %.3f", r.speed, true_at (&t, 0));
-
-	set_blocks (side, 2);
-	on_blocks (&t, RUN_UP, 0, SHALLOW_YAW);
-	memset (&r, 0, sizeof(r));
-	ride_blocks (m, &t, 120, FLAT_OUT, &r);
-	TEST_CHECK (r.crashes == 0 && r.speed > 2 * CRASH_SPEED && fabsf (true_at (&t, 1) - (64 - HEAD_RADIUS)) < 1);
-	TEST_MSG ("along the side, up to %.1f units a second: at x %.1f, y %.3f", r.speed, true_at (&t, 0), true_at (&t, 1));
+	head_crawls (m, face);
+	head_brushes (m);
 	Movecode_Close (m);
 }
 
