@@ -2676,7 +2676,7 @@ void CL_InitLocal (void)
 	cam_speed = Cvar_Get ("cam_speed", "4", 0);
 	cam_dist = Cvar_Get ("cam_dist", "45", 0);
 	cam_motion = Cvar_Get ("cam_motion", "1", CVAR_ARCHIVE);
-	cam_aim = Cvar_Get ("cam_aim", "1", CVAR_ARCHIVE);
+	cam_aim = Cvar_Get ("cam_aim", "2", CVAR_ARCHIVE);
 	r_sfx_pause = Cvar_Get ("r_sfx_pause", "0", 0);
 	r_lightflares = Cvar_Get ("r_lightflares", "1", CVAR_ARCHIVE);
 	cl_fireworks = Cvar_Get ("cl_fireworks", "1", CVAR_ARCHIVE);
