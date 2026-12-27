@@ -138,17 +138,69 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    pitch; the player's own model is turned to it too. Whatever its rules, a predicted mode's chase camera follows the
  *    predicted origin, and the player's model is drawn there. A mode with no rules (0) is drawn by the rules of its
  *    number. The view rules are the client's alone: the server reads none of them.
- *    A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which ends at state_offset) has none:
- *    it is read as one whose view rules are all 0. Its modes are still predicted in the chase camera.
- * Refused at load, with the module: a declaration whose size is neither KPM_DECL_SIZE_1 nor sizeof (kpm_decl_t),
- * num_modes outside 1 to KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to
- * KPM_NUM_VALUES, a negative count or more than KPM_MAX_STATE words, or a record or declaration that does not lie
- * inside the memory, or a record that overlaps the kpm_io_t; and for each of the first num_modes modes, view rules with
- * a bit that is not a KPM_VIEW_* one, or a heading_word that is not a float word of the record (0 to state_floats - 1)
- * with KPM_VIEW_CHASE_HEADING, or not 0 without it. The entries after the first num_modes are not read. A step's
- * io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a module without a declaration).
- * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
- * 16 a command), which keeps it stable at any msec.
+ *  - local words (local_offset, local_floats, local_ints): a region of local_floats float words, then local_ints integer
+ *    words, at most KPM_MAX_LOCAL together, at local_offset in its memory, which a step writes for the engine alone.
+ *    After a step that succeeds the engine copies the region out (words the step did not write are the first image's);
+ *    after a refused step there are none. They are never sent, never part of the state record and never seen by another
+ *    player: the client's presentation of its own player reads them (below), and both sides log them as telemetry. A
+ *    module that wants a signal to reach anyone else (a demo, a spectator) keeps it in its record too. A float word of
+ *    the region is one of 0 to local_floats - 1, an integer word one of local_floats to local_floats + local_ints - 1.
+ *  - presentation (present_offset, present_count, present_size): a table of present_count entries (kpm_present_t), each
+ *    present_size bytes (sizeof (kpm_present_t) in the header the module was built with), at present_offset in the
+ *    memory's first image (initialised data, read once at load, as the declaration). Each entry names one of the declared
+ *    modes, and a mode is in one entry at most. It is the client's alone: the server reads none of it and it never
+ *    changes a step. It applies only to the client's own player, while a step of that mode is the module's and is
+ *    predicted (as the view rules), and its flags (KPM_PRESENT_*) say which effects are on; every field that no set flag
+ *    uses is 0. A pair (speed[], distance[] and the others) is its first value at speed[0] and below, its second at
+ *    speed[1] and above, and in proportion between them; equal speeds step from one to the other at speed[0].
+ *    - KPM_PRESENT_CAMERA: the mode's chase camera (PMF_CHASECAM) is the module's, and its numbers replace cam_dist,
+ *      cam_zofs and cam_speed for the mode: speed[] (where the pairs apply, units a second: 0 <= speed[0] <= speed[1]
+ *      <= KPM_PRESENT_MAX_SPEED), distance[] (behind the eye, units, 0 to KPM_PRESENT_MAX_DISTANCE), height[] (above it,
+ *      within KPM_PRESENT_MAX_DISTANCE of 0), follow[] (the rate its direction follows, per second, above 0 and at most
+ *      KPM_PRESENT_MAX_RATE), spring[] (the rate of its critically damped position, the same range), course (how much
+ *      of the velocity's direction it turns to, 0 to 1) and roll (the share of vehicle_vec[2] it rolls by, 0 to 1).
+ *    - KPM_PRESENT_FOV (any view): the field of view widens by fov[] (degrees, 0 to KPM_PRESENT_MAX_FOV), a pair over
+ *      speed[] (as KPM_PRESENT_CAMERA's speed[], which this flag uses too).
+ *    - KPM_PRESENT_FOV_WORD (any view): the field of view widens by the float word fov_word (degrees, within
+ *      KPM_PRESENT_MAX_FOV of 0).
+ *    - KPM_PRESENT_SHAKE (with KPM_PRESENT_CAMERA): the camera's eye shakes at about shake_hz (above 0, at most
+ *      KPM_PRESENT_MAX_SHAKE_HZ) by up to the float word shake_word (units, 0 to KPM_PRESENT_MAX_SHAKE) along each axis.
+ *    - KPM_PRESENT_LOOK (with KPM_PRESENT_CAMERA): the camera looks into a turn by look (degrees at 1 radian a second,
+ *      within KPM_PRESENT_MAX_LOOK of 0) times the float word yaw_rate_word (radians a second, anticlockwise seen from
+ *      above, within KPM_PRESENT_MAX_TURN of 0), never more than KPM_PRESENT_MAX_LOOK.
+ *    - KPM_PRESENT_SMOKE: num_wheels wheels (1 to KPM_MAX_WHEELS) at wheel[i] (forward, left and up from the origin,
+ *      units, each within KPM_MAX_EXTENT of 0, turned with the heading and vehicle_vec); a wheel whose bit i is set in the
+ *      integer word contact_word smokes while the float word slip_word (0 to 1) is above smoke_slip (0 to 1).
+ *    - KPM_PRESENT_VOICE0 << i: voice[i] plays looped. Its sound is KPM_VOICE_ENTITY, the player entity's own loop sound
+ *      (which the game sets; it is then not played as the entity's loop too), or 1 to num_values: the sound whose index
+ *      the game set in movement value sound - 1. Its float word pitch_word is the rate it plays at (1 as recorded,
+ *      KPM_PRESENT_MIN_PITCH to KPM_PRESENT_MAX_PITCH; it is not filtered, so a higher rate aliases) and its float word
+ *      volume_word its volume (0 to 1). A change of pitch or volume is heard the sound device's mix-ahead (s_mixahead)
+ *      later. A sound the level did not register is silent.
+ *    A local word that is not a number in its range turns its effect off for that frame. Roll has no word of its own:
+ *    it is vehicle_vec[2].
+ * A declaration shorter than sizeof (kpm_decl_t), of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which
+ * ends at state_offset), reads every later field as 0: no view rules (its modes are still predicted in the chase
+ * camera), no local words, no presentation.
+ * Refused at load, with the module, in this order: a declaration whose size is neither KPM_DECL_SIZE_1 nor
+ * sizeof (kpm_decl_t), num_modes outside 1 to KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values
+ * outside 0 to KPM_NUM_VALUES, a negative count or more than KPM_MAX_STATE words, or a record or declaration that does
+ * not lie inside the memory, or a record that overlaps the kpm_io_t; for each of the first num_modes modes, view rules
+ * with a bit that is not a KPM_VIEW_* one, or a heading_word that is not a float word of the record (0 to
+ * state_floats - 1) with KPM_VIEW_CHASE_HEADING, or not 0 without it (the entries after the first num_modes are not
+ * read); a local region with a negative count, more than KPM_MAX_LOCAL words together, or not inside the memory; a
+ * presentation table whose present_count is outside 0 to num_modes, whose present_size is not sizeof (kpm_present_t),
+ * or that is not inside the memory; and for each entry: a mode not declared or in an earlier entry, flags that are not
+ * KPM_PRESENT_* bits, KPM_PRESENT_SHAKE or KPM_PRESENT_LOOK without KPM_PRESENT_CAMERA, a number of a set flag that is
+ * not finite or is outside its range, a word that is not one of its kind in the local region, a voice's sound outside
+ * 0 to num_values, with KPM_PRESENT_SMOKE num_wheels outside 1 to KPM_MAX_WHEELS or a wheel's point not a number within
+ * KPM_MAX_EXTENT of 0, or a field that no set flag uses not 0. A step's io.out.s.pm_type may be 0 to 9 or one of the
+ * declared modes (0 to 9 for a module without a declaration).
+ * Advice, not checked: a module that integrates over a command's msec integrates at a fixed step (8 ms, say) and keeps
+ * the command time left over in an integer word of its record (the carry): a command adds its msec and runs every whole
+ * step the carry then holds, so the module handles the same at any command rate. To be drawn smoothly it writes
+ * s.origin between its last two steps' positions by carry / step (both kept in the record), never past the last, which
+ * its traces found clear, and keeps the exact position in the record: one step of drawn latency.
  *
  * This is version 1 of the interface, a draft, carried under the KPNP draft gate KP_DRAFT_MOVECODE_1. Community Kingpin
  * 1.23 released it as a draft; a module built for 1.23 runs as it did. A change that a module or the other side can
@@ -156,9 +208,16 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * a new number of the base gate (KP_DRAFT_MOVECODE_2); for an addition that only the modules using it observe, a gate
  * of the addition's own, so that the base gate keeps its meaning and an older engine is told apart without renaming
  * the whole interface: KP_DRAFT_MOVE_MODES_1 for the declaration, KP_DRAFT_MOVE_ORIENTED_1 for
- * KPM_IMPORT_TRACE_ORIENTED and its record. A module that uses neither runs on any engine that has
- * KP_DRAFT_MOVECODE_1. While the interface is a draft, a new ability comes as a new host call (an engine without it
- * refuses the module at load) or at the end of the declaration (its size telling which).
+ * KPM_IMPORT_TRACE_ORIENTED and its record, KP_DRAFT_MOVE_PRESENT_1 for a declaration longer than KPM_DECL_SIZE_1. A
+ * module that uses none of them runs on any engine that has KP_DRAFT_MOVECODE_1. While the interface is a draft, a new
+ * ability comes as a new host call (an engine without it refuses the module at load) or at the end of the declaration
+ * (its size telling which).
+ *
+ * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes (its view rules, local words
+ * and presentation), presentation entries of sizeof (kpm_present_t) bytes (present_size), and these KPM_PRESENT_*
+ * flags and ranges. After a release, a different present_size, a new flag or a new range takes a new gate name, never
+ * growth under this one. A module whose declaration is longer than KPM_DECL_SIZE_1 is played only by clients on which
+ * KP_DRAFT_MOVE_PRESENT_1 is active: a server that runs one closes any other remote client at its HELLO.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -184,6 +243,32 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_STATE		64			// a state record's words, floats and integers together, at most
 #define KPM_DECL_SIZE_1		88			// a declaration without view rules (kpm_decl_t up to state_offset), as 1.23 has it
 #define KPM_AXIS_TOLERANCE	(1.0f / 4096)	// how far an oriented trace's axes may be from unit length and right angles
+#define KPM_MAX_LOCAL		64			// a step's local words (floats and integers together), at most
+#define KPM_MAX_WHEELS		4			// a presentation's smoking wheels, at most
+#define KPM_MAX_VOICES		4			// a presentation's voices
+#define KPM_VOICE_ENTITY	0			// kpm_voice_t.sound: the player entity's own loop sound
+
+// the ranges of a presentation's numbers (kpm_present_t) and of the local words it reads
+#define KPM_PRESENT_MAX_SPEED		65536.0f	// speed[], units a second
+#define KPM_PRESENT_MAX_DISTANCE	1024.0f		// distance[] and |height[]|, units
+#define KPM_PRESENT_MAX_RATE		1000.0f		// follow[] and spring[], per second (above 0)
+#define KPM_PRESENT_MAX_FOV			60.0f		// fov[] (from 0) and |the fov word|, degrees
+#define KPM_PRESENT_MAX_LOOK		45.0f		// |look|, degrees at 1 radian a second; the look itself at most this
+#define KPM_PRESENT_MAX_SHAKE_HZ	25.0f		// shake_hz (above 0)
+#define KPM_PRESENT_MAX_TURN		64.0f		// |the turn rate word|, radians a second
+#define KPM_PRESENT_MAX_SHAKE		32.0f		// the shake word (from 0), units
+#define KPM_PRESENT_MIN_PITCH		0.25f		// a voice's pitch word, from this to KPM_PRESENT_MAX_PITCH
+#define KPM_PRESENT_MAX_PITCH		4.0f
+
+// a presentation's effects (kpm_present_t.flags)
+#define KPM_PRESENT_CAMERA		1		// the mode's chase camera
+#define KPM_PRESENT_FOV			2		// the field of view by speed (any view)
+#define KPM_PRESENT_FOV_WORD	4		// the field of view by a word (any view)
+#define KPM_PRESENT_SHAKE		8		// the camera shakes (with KPM_PRESENT_CAMERA)
+#define KPM_PRESENT_LOOK		16		// the camera looks into a turn (with KPM_PRESENT_CAMERA)
+#define KPM_PRESENT_SMOKE		32		// the wheels smoke
+#define KPM_PRESENT_VOICE0		64		// KPM_PRESENT_VOICE0 << i: voice[i] plays
+#define KPM_PRESENT_ALL			((KPM_PRESENT_VOICE0 << KPM_MAX_VOICES) - 1)
 
 // a declared mode's view rules on the client (kpm_decl_t.view)
 #define KPM_VIEW_ROLL			1		// the first-person view rolls by vehicle_vec[2]
@@ -301,11 +386,46 @@ typedef struct
 	int32_t		state_floats;			// the state record's first words: floats, each finite after every step
 	int32_t		state_ints;				// the words after them: any 32-bit value; floats and integers at most KPM_MAX_STATE
 	int32_t		state_offset;			// where in the memory the module keeps its state record (any when it has no words)
-	// view rules: only in a declaration of sizeof (kpm_decl_t) bytes (one of KPM_DECL_SIZE_1 bytes has them all 0)
+	// the rest only in a declaration of sizeof (kpm_decl_t) bytes (one of KPM_DECL_SIZE_1 bytes has them all 0)
 	int32_t		view[KPM_MAX_MODES];	// for modes[i]: KPM_VIEW_* bits; 0 = the rules of its number
 	int32_t		heading_word[KPM_MAX_MODES];	// for modes[i] with KPM_VIEW_CHASE_HEADING: the record's float word
 										// (0 to state_floats - 1) holding the heading, radians; else 0
+	int32_t		local_offset;			// where in the memory a step leaves its local words (any when it has none)
+	int32_t		local_floats;			// the local words: local_floats float words, then local_ints integer words,
+	int32_t		local_ints;				// KPM_MAX_LOCAL together at most
+	int32_t		present_offset;			// where in the memory's first image the presentation lies (any when it has none)
+	int32_t		present_count;			// its entries, 0 to num_modes
+	int32_t		present_size;			// sizeof (kpm_present_t) in the header the module was built with
 } kpm_decl_t;
+
+// one of a presentation's voices (kpm_present_t.voice)
+typedef struct
+{
+	int32_t		sound;				// KPM_VOICE_ENTITY, or 1 to num_values: the sound index in movement value sound - 1
+	int32_t		pitch_word;			// a float word of the local region: the rate it plays at, 1 as recorded
+	int32_t		volume_word;		// a float word of the local region: 0 to 1
+} kpm_voice_t;
+
+// how the client presents its own player in one declared mode: an entry of the table at kpm_decl_t.present_offset
+typedef struct
+{
+	int32_t		mode;				// one of the declaration's modes, each in one entry at most
+	int32_t		flags;				// KPM_PRESENT_* bits; every field no set flag uses is 0
+	float		speed[2];			// CAMERA or FOV: where the pairs apply, units a second
+	float		distance[2], height[2];	// CAMERA: behind and above the eye, units
+	float		follow[2], spring[2];	// CAMERA: rates, per second
+	float		course, roll;		// CAMERA: the velocity's share of the direction, vehicle_vec[2]'s of the roll
+	float		fov[2];				// FOV: degrees added
+	float		look;				// LOOK: degrees at 1 radian a second
+	float		shake_hz;			// SHAKE
+	float		smoke_slip;			// SMOKE: the slip from which a touching wheel smokes
+	int32_t		yaw_rate_word, shake_word, fov_word, slip_word;	// float words of the local region: LOOK, SHAKE, FOV_WORD,
+									// SMOKE
+	int32_t		contact_word;		// SMOKE: an integer word of the local region, bit i set while wheel i touches
+	int32_t		num_wheels;			// SMOKE: 1 to KPM_MAX_WHEELS
+	float		wheel[KPM_MAX_WHEELS][3];	// SMOKE: forward, left and up from the origin, units
+	kpm_voice_t	voice[KPM_MAX_VOICES];	// KPM_PRESENT_VOICE0 << i
+} kpm_present_t;
 
 _Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
 _Static_assert (sizeof (kpm_cmd_t) == 40, "kpm_cmd_t is 40 bytes");
@@ -315,7 +435,9 @@ _Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
 _Static_assert (sizeof (kpm_otrace_t) == 148, "kpm_otrace_t is 148 bytes");
 _Static_assert (offsetof (kpm_otrace_t, out) == 88, "kpm_otrace_t's answer starts at 88");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
-_Static_assert (sizeof (kpm_decl_t) == 216, "kpm_decl_t is 216 bytes");
+_Static_assert (sizeof (kpm_voice_t) == 12, "kpm_voice_t is 12 bytes");
+_Static_assert (sizeof (kpm_present_t) == 196, "kpm_present_t is 196 bytes");
+_Static_assert (sizeof (kpm_decl_t) == 240, "kpm_decl_t is 240 bytes");
 _Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, view), "a 1.23 declaration ends where the view rules begin");
 
 #endif

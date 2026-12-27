@@ -26,6 +26,7 @@ See the GNU General Public License for more details.
 #define MOVECODE_H
 
 #include "sha256.h"
+#include "kpmovecode.h"
 
 #define MOVECODE_STORE_ID	24		// the bytes of a module's SHA-256 its stored file's name carries, in hex
 
@@ -82,9 +83,30 @@ const movecode_traces_t	*Movecode_Traces (const movecode_t *m);
 // whether a step of movement type pm_type runs in m: a type it declares, or any for a module that declares none
 qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
 
-// m's view rules for movement type pm_type (kpmovecode.h's KPM_VIEW_* bits) and *heading_word, the record's float word
-// of its heading with KPM_VIEW_CHASE_HEADING; 0 and 0 for a type it does not declare or a declaration without them
-int			Movecode_View (const movecode_t *m, int pm_type, int *heading_word);
+// how the client draws a movement type of a module (kpmovecode.h's view rules and presentation)
+typedef struct
+{
+	int						rules;			// KPM_VIEW_* bits; 0 for a type m does not declare
+	int						heading_word;	// the record's float word of the heading, with KPM_VIEW_CHASE_HEADING; else 0
+	const kpm_present_t		*present;		// the type's checked presentation, kept by m until Movecode_Close; NULL: none
+} movecode_view_t;
+
+// a step's local words (kpmovecode.h), as the engine copied them out
+typedef struct
+{
+	int			floats, ints;				// the declaration's counts
+	int32_t		words[KPM_MAX_LOCAL];		// raw bits, the floats first
+} movecode_local_t;
+
+// m's view rules and presentation for movement type pm_type; all 0 and NULL for a type it does not declare, a
+// declaration without them, or a module that declares none
+void		Movecode_View (const movecode_t *m, int pm_type, movecode_view_t *view);
+
+// the local words of m's last step, when it succeeded and the module declares any; NULL: none
+const movecode_local_t	*Movecode_Local (const movecode_t *m);
+
+// whether m's declaration is longer than KPM_DECL_SIZE_1, so a client needs KP_DRAFT_MOVE_PRESENT_1 to play it
+qboolean	Movecode_Presents (const movecode_t *m);
 
 // the movement values m reads (*values) and its state record's words (*words), as it declares them; KPM_NUM_VALUES and
 // 0 for a module that declares none

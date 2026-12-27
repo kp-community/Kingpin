@@ -53,6 +53,10 @@ struct movecode_s
 											// PM_FREEZE may be written), KPM_NUM_VALUES values are read, no words kept
 	int				words;					// the state record's words, decl's floats and integers together
 	int				imports;				// the host calls the module imports (Movecode_ImportBit's bits)
+	kpm_present_t	present[KPM_MAX_MODES];	// the presentation's entries, checked (Movecode_View)
+	int				present_count;
+	movecode_local_t	local;				// the local words of the last step (Movecode_Local)
+	qboolean		has_local;				// local holds them: the last step succeeded and the module declares some
 };
 
 // the step's output fields that are 32-bit integers, and their ranges; on a wide step every value of a wide field is in
@@ -421,6 +425,8 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 	memset (d, 0, sizeof(*d));
 	d->num_values = KPM_NUM_VALUES;
 	m->words = 0;
+	m->present_count = 0;		// the local words and the presentation are read but not checked yet: none is kept
+	m->has_local = false;
 	m->declares = function >= 0;
 	if (!m->declares)
 		return true;
@@ -768,18 +774,41 @@ qboolean Movecode_Runs (const movecode_t *m, int pm_type)
 Movecode_View
 =================
 */
-int Movecode_View (const movecode_t *m, int pm_type, int *heading_word)
+void Movecode_View (const movecode_t *m, int pm_type, movecode_view_t *view)
 {
 	int		i;
 
-	*heading_word = 0;
+	memset (view, 0, sizeof(*view));
 	for (i = 0 ; i < m->decl.num_modes ; i++)
 		if (m->decl.modes[i] == pm_type)
 		{
-			*heading_word = m->decl.heading_word[i];
-			return m->decl.view[i];
+			view->rules = m->decl.view[i];
+			view->heading_word = m->decl.heading_word[i];
+			break;
 		}
-	return 0;
+	for (i = 0 ; i < m->present_count ; i++)
+		if (m->present[i].mode == pm_type)
+			view->present = &m->present[i];
+}
+
+/*
+=================
+Movecode_Local
+=================
+*/
+const movecode_local_t *Movecode_Local (const movecode_t *m)
+{
+	return m->has_local ? &m->local : NULL;
+}
+
+/*
+=================
+Movecode_Presents
+=================
+*/
+qboolean Movecode_Presents (const movecode_t *m)
+{
+	return m->decl.size > KPM_DECL_SIZE_1;
 }
 
 /*

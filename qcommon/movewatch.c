@@ -111,6 +111,12 @@ const char *Movewatch_Keys (const movewho_t *who, char *buf, int size)
 	return buf;
 }
 
+const char *Movewatch_Words (const movecode_local_t *local, char *buf, int size)
+{
+	snprintf (buf, (size_t)size, "-");		// the words are not written yet
+	return buf;
+}
+
 // l emptied, then the keys that join who's event to the other logs
 static void Watch_Line (watchline_t *l, const movewho_t *who)
 {

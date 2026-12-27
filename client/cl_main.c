@@ -36,6 +36,7 @@ char	parental_buf[32];
 cvar_t	*cam_dist;
 cvar_t	*cam_speed;
 cvar_t	*cam_zofs;
+cvar_t	*cam_motion;
 cvar_t	*cl_bloodtime;
 cvar_t	*cl_captions;
 cvar_t	*cl_fireworks;
@@ -2674,6 +2675,7 @@ void CL_InitLocal (void)
 	cam_zofs = Cvar_Get ("cam_zofs", "30", 0);
 	cam_speed = Cvar_Get ("cam_speed", "4", 0);
 	cam_dist = Cvar_Get ("cam_dist", "45", 0);
+	cam_motion = Cvar_Get ("cam_motion", "1", CVAR_ARCHIVE);
 	r_sfx_pause = Cvar_Get ("r_sfx_pause", "0", 0);
 	r_lightflares = Cvar_Get ("r_lightflares", "1", CVAR_ARCHIVE);
 	cl_fireworks = Cvar_Get ("cl_fireworks", "1", CVAR_ARCHIVE);

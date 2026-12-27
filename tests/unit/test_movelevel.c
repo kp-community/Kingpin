@@ -779,12 +779,14 @@ static void test_native_vehicle_vec (void)
 // runs, with prediction off, or once the module is let go
 static void test_client_view (void)
 {
-	kpm_decl_t	d;
-	byte		data[MOVEDECL_MAX];
-	int			length, view = -1, word = -1;
+	kpm_decl_t		d;
+	byte			data[MOVEDECL_MAX];
+	int				length;
+	movecode_view_t	v;
 
 	Reset ();
-	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
+	memset (&v, 0xFF, sizeof(v));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &v) && !v.rules && !v.heading_word && !v.present);
 	Movedecl_Default (&d);
 	d.state_floats = 2;
 	d.state_ints = 0;
@@ -794,14 +796,14 @@ static void test_client_view (void)
 	FakeFS_Add ("move/d.wasm", data, length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
 	Movelevel_ClientLocal (true);
-	TEST_CHECK (Movelevel_ClientModuleView (true, 17, &view, &word) && view == KPM_VIEW_ALL && word == 1);
-	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &view, &word) && !view && !word);
-	view = word = -1;
-	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
-	view = word = -1;
-	TEST_CHECK (!Movelevel_ClientModuleView (false, 17, &view, &word) && !view && !word);
+	TEST_CHECK (Movelevel_ClientModuleView (true, 17, &v) && v.rules == KPM_VIEW_ALL && v.heading_word == 1);
+	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &v) && !v.rules && !v.heading_word);
+	memset (&v, 0xFF, sizeof(v));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &v) && !v.rules && !v.heading_word && !v.present);
+	memset (&v, 0xFF, sizeof(v));
+	TEST_CHECK (!Movelevel_ClientModuleView (false, 17, &v) && !v.rules && !v.heading_word && !v.present);
 	Movelevel_ClientLocal (false);
-	TEST_CHECK (!Movelevel_ClientModuleView (true, 17, &view, &word));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, 17, &v));
 	Reset ();
 }
 

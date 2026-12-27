@@ -1249,6 +1249,11 @@ void S_SetUpdate (void)
 	}
 }
 
+void S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
+{
+	// no voice is held yet: the call changes nothing
+}
+
 /*
 =============================================================================
 Wrap-up

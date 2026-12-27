@@ -77,8 +77,15 @@ static int CL_PredWatchEntity (struct edict_s *ent)
 	return ((const entity_state_t *)ent)->number;
 }
 
-// the last sent command's predicted step to the watch, once per command (CL_PredictMovement)
-static void CL_PredWatchStepped (void)
+// whether the run of in ended with its pending command, as CL_Predict runs one: of a millisecond or more, after a last
+// sent command of a movement type that is no vehicle
+static qboolean CL_PredPendingRan (const predin_t *in)
+{
+	return in->pending_msec >= 1 && (cl.pred.pm_type < PM_HOVERCAR || cl.pred.pm_type > PM_CAR);
+}
+
+// the last sent command's predicted step of the run of in to the watch, once per command (CL_PredictMovement)
+static void CL_PredWatchStepped (const predin_t *in)
 {
 	const prediction_t	*p = &cl.pred;
 	const usercmd_t		*cmd = &cl.cmds[p->end_seq & (CMD_BACKUP-1)];
@@ -107,7 +114,23 @@ static void CL_PredWatchStepped (void)
 	VectorCopy (cl.frame.pmw.origin, s.server);
 	s.trace = CL_PMTrace;
 	s.entity = CL_PredWatchEntity;
+	if (cl.predlocal.local.floats + cl.predlocal.local.ints)
+		s.local = &cl.predlocal.local;
+	s.pending = CL_PredPendingRan (in);
 	CL_PredWatchStep (w, &s);
+}
+
+// the local words of the run's last step and the movement type it left (cl.predlocal); none when the run did not
+// predict (move NULL) or its last step was not a module's that succeeded
+static void CL_PredLocal (pmstepfn_t move)
+{
+	const movecode_local_t	*local = move ? Movelevel_ClientLocalWords () : NULL;
+
+	if (local)
+		cl.predlocal.local = *local;
+	else
+		memset (&cl.predlocal.local, 0, sizeof(cl.predlocal.local));
+	cl.predlocal.mode = cl.pred.state.mode;
 }
 
 /*
@@ -191,7 +214,8 @@ void CL_PredictMovement (void)
 	if (cl.movement == CL_MOVE_NONE)
 		for (i=0 ; i<3 ; i++)
 			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
-	CL_PredWatchStepped ();
+	CL_PredLocal (in.move);
+	CL_PredWatchStepped (&in);
 }
 
 

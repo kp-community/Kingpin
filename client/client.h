@@ -121,6 +121,7 @@ extern char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 extern int num_cl_weaponmodels;
 
 #include "cl_predcore.h"
+#include "../qcommon/movecode.h"
 
 // the movement a level names (KP-RFC 0003, Section 7.1): how wide the player's position is, and which move the client
 // predicts it with (movelevel.h chooses the step): CL_MOVE_CLASSIC, kp.pmove with no identity, kp.movecode and every
@@ -153,6 +154,11 @@ typedef struct
 	int			cmd_time[CMD_BACKUP];	// time sent, for calculating pings
 
 	prediction_t	pred;				// written by CL_PredictMovement; CL_CheckPredictionError sets the error and corrects the ring
+	struct
+	{
+		int					mode;		// the movement type the run's last step left (cl.pred.state.mode)
+		movecode_local_t	local;		// that step's local words (Movelevel_ClientLocalWords); counts 0: none
+	} predlocal;						// the last prediction run's, written by CL_PredictMovement
 
 	frame_t		frame;				// received from server
 	cl_move_t	movement;			// the movement the level names (CL_MOVE_CLASSIC, 0, as the state is wiped)
@@ -373,6 +379,8 @@ extern	cvar_t	*cl_rearviewmirror;	// Kingpin: V_Init, Cvar_Get("cl_rearviewmirro
 extern	cvar_t	*hand;
 extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
 extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
+extern	cvar_t	*cam_motion;		// how much a movement module's camera moves on its own (roll, look, shake, field of view), 0 to 1
+extern	vec3_t	cam_hull_mins, cam_hull_maxs;	// the chase camera's box, traced from the eye
 extern	cvar_t	*hudtalk, *hudguys;
 extern	cvar_t	*r_sfx_pause, *r_lightflares;
 extern	cvar_t	*cl_fireworks, *cl_bloodtime;

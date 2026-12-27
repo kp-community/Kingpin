@@ -1245,6 +1245,7 @@ void S_AddLoopSounds (void)
 	int			num, count;
 	entity_state_t	*ent;
 	vec3_t		org;
+	int			voice_entity;
 
 	if (cl_paused->value)
 		return;
@@ -1256,11 +1257,12 @@ void S_AddLoopSounds (void)
 		return;
 
 	count = cl.frame.num_entities;		// the frame's entities, read once for the loops below
+	voice_entity = S_ModuleVoiceEntity ();	// its loop sound is a movement module's voice
 	for (i=0 ; i<count ; i++)
 	{
 		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);
 		ent = &cl_parse_entities[num];
-		sounds[i] = ent->sound;
+		sounds[i] = (voice_entity && ent->number == voice_entity) ? 0 : ent->sound;
 	}
 
 	for (i=0 ; i<count ; i++)
@@ -1483,6 +1485,7 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	}
 
 	S_SetUpdate ();		// the set voices
+	S_UpdateModuleVoices ();
 
 	// add loopsounds
 	S_AddLoopSounds ();

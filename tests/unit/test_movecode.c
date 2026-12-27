@@ -1824,8 +1824,8 @@ static void test_decl_refusals (void)
 	} cases[] = {
 		DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
 		DECL_AT (65536 - 87, "kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
-		DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 216"),
-		DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 216"),
+		DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 240"),
+		DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 240"),
 		DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
 		DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
 		DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
@@ -1926,7 +1926,7 @@ static void test_decl_refusals (void)
 	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
 	TEST_CHECK (!Movecode_Open (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 216"), "%s", why);
+	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 240"), "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
@@ -1937,7 +1937,8 @@ static void test_decl_view (void)
 	kpm_decl_t	decl;
 	char		why[256] = "";
 	movecode_t	*m;
-	int			word, size;
+	movecode_view_t	v;
+	int			size;
 
 	for (size = KPM_DECL_SIZE_1; size <= (int)sizeof(decl); size += (int)sizeof(decl) - KPM_DECL_SIZE_1)
 	{
@@ -1950,19 +1951,23 @@ static void test_decl_view (void)
 		decl.heading_word[1] = 2;
 		m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
 		TEST_ASSERT_ (m != NULL, "open: %s", why);
-		word = -1;
-		TEST_CHECK (Movecode_View (m, 16, &word) == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ROLL) && word == 0);
-		word = -1;
-		TEST_CHECK (Movecode_View (m, 17, &word) == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ALL)
-			&& word == (size == KPM_DECL_SIZE_1 ? 0 : 2));
-		word = -1;
-		TEST_CHECK (Movecode_View (m, PM_NORMAL, &word) == 0 && word == 0);
+		memset (&v, 0xFF, sizeof(v));
+		Movecode_View (m, 16, &v);
+		TEST_CHECK (v.rules == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ROLL) && v.heading_word == 0 && !v.present);
+		memset (&v, 0xFF, sizeof(v));
+		Movecode_View (m, 17, &v);
+		TEST_CHECK (v.rules == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ALL)
+			&& v.heading_word == (size == KPM_DECL_SIZE_1 ? 0 : 2) && !v.present);
+		memset (&v, 0xFF, sizeof(v));
+		Movecode_View (m, PM_NORMAL, &v);
+		TEST_CHECK (v.rules == 0 && v.heading_word == 0 && !v.present);
 		Movecode_Close (m);
 	}
 	m = OPEN (mod_poke);
 	TEST_ASSERT (m != NULL);
-	word = -1;
-	TEST_CHECK (Movecode_View (m, PM_NORMAL, &word) == 0 && word == 0);
+	memset (&v, 0xFF, sizeof(v));
+	Movecode_View (m, PM_NORMAL, &v);
+	TEST_CHECK (v.rules == 0 && v.heading_word == 0 && !v.present);
 	Movecode_Close (m);
 }
 
