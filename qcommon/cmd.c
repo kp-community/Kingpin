@@ -1121,6 +1121,8 @@ qboolean Cmd_LocalOnly (char *name)
 		"setenv", "unbind", "unbindall",
 		// local games, the entity limit they start with, and text run later
 		"map", "gamemap", "demomap", "nextserver", "maxentities",
+		// the protocol the client offers
+		"cl_kpnp",
 		// the master list and rcon (rcon sends the player's password)
 		"cl_master", "rcon"
 	};
