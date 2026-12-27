@@ -45,6 +45,9 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why);	// TAB
 qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
 	clk_close_t *why);
 qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why);		// EVENT: a sound (kp.sound) is started
+// a KPNP demo's stuffed text (KP-RFC 0003, 9.4's registered words): play acts, cmd sends nothing (a demo has no server),
+// disconnect ends the play (false)
+qboolean CL_KpnpStuffText (const char *text);
 
 /*
 cl_kpnpdemo.c: the files of KPNP demos. A recording's bytes are taken from the connection's client and written; a demo's

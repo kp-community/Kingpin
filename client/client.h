@@ -789,14 +789,13 @@ clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_conne
 qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
 void CL_KpnpFrame (void);					// polls the connection and takes its events
 qboolean CL_KpnpActive (void);				// a KPNP connection is open or a KPNP demo plays
+qboolean CL_KpnpEntered (void);				// a live KPNP connection has sent ENTER for its current level
 qboolean CL_KpnpWakeDue (void);				// and the time the library asked to be polled at has come (kpnp_client_wake)
 uint32_t CL_KpnpConn (void);				// its identifier, the same on both sides (the log events' conn); 0: none
 void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequence becomes the next one's number
 void CL_KpnpConsole (const char *text);		// a console command to the server
 void CL_KpnpUserinfo (const char *info);
 void CL_KpnpDisconnect (void);				// closes the connection and the attempt
-// a LEGACY unit's stuffed text: never console text; a command for the server goes to forward. False: it ends the connection
-qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command));
 
 // a KPNP demo's play, for cl_demoplay.c's queries
 typedef struct
@@ -831,9 +830,10 @@ void		CL_DemoMark (int sequence);		// a protocol 32 demo's frames begin after th
 
 // a unit of protocol 32 messages: a LEGACY unit's bytes (item NULL), or a GAMEDATA unit's body with item the reader of
 // its items (MSG_KpnpGameDataItem), which every MSG_Read call then takes its value from; LEGACY_BAD also when the item
-// reader or a MSG_Read call refused an item
+// reader or a MSG_Read call refused an item. words: the reader of KP-RFC 0003 9.4's registered words, for a source whose
+// stuffed text is not console text (a KPNP demo; false ends the play); NULL: the text runs as protocol 32 runs it
 legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
-	void (*forward) (const char *command));
+	qboolean (*words) (const char *text));
 // the steps protocol 32's parse and KPNP's share, once the values are read
 void CL_ServerData (int servercount, qboolean attractloop, const char *gamedir, int playernum, const char *levelname);
 void CL_ServerSound (const msgk_sound_t *s);
