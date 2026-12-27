@@ -28,6 +28,7 @@ typedef struct
 } fake_unit_t;
 
 #define FAKE_MAX_UNITS	16
+#define FAKE_MAX_EVENTS	8
 
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
@@ -36,5 +37,15 @@ extern qboolean		fake_level_wide;			// what SV_LevelWide answers
 extern int			fake_gamedata_size;			// the bytes MSG_KpnpGameData writes for a usable log
 extern int			fake_drops;					// the calls of SV_DropClient
 extern int			fake_requests;				// the connect requests and datagrams the library was given
+extern qboolean		fake_module;				// what SV_MovementModule answers: the game runs a movement module
+extern qboolean		fake_declares;				// what Movelevel_ServerDeclares answers
+extern const char	*fake_imports;				// the one import Movelevel_ServerImports answers true for, or NULL
+extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, NULL-terminated, or NULL for none
+extern int			fake_close_count;			// the calls of kpnp_server_close
+extern uint64_t		fake_close_reason;			// the reason of the last
+extern char			fake_close_text[MAX_STRING_CHARS];	// its text
+
+void	FakeSv_Reset (void);					// the module, the HELLO's extensions, the close and the queued events: none
+void	Fake_Connected (uint32_t id);			// queues the library's CONNECTED event of connection id, taken at the next drain
 
 #endif
