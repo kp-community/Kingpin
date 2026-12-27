@@ -15,7 +15,8 @@ See the GNU General Public License for more details.
 // unit tests of the client's world queries (client/cl_world.c): traces and point contents against the map and the solid
 // entities of a snapshot, over a collision model of one wall and boxes (fakes_cm.c)
 //
-// Partitions of CL_WorldOrientedTrace (the oriented calls of fakes_cm.c record what they are given and answer from a table):
+// Partitions of CL_WorldShapeTrace for a turned box (the shaped calls of fakes_cm.c record what they are given and
+// answer from a table):
 //
 //   what is hit            partition                               representative input                               case
 //   the map                a hit, a miss                           an answer for head node 0                          oriented_map_hit
@@ -489,6 +490,7 @@ static void test_ring_wrap (void)
 }
 
 static const cmobox_t	turned = { { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } }, { -16, -16, -24 }, { 16, 16, 32 } };
+static const cmshape_t	turned_shape = { &turned, 0 };
 
 static qboolean is_turned (const cmobox_t *b)
 {
@@ -512,7 +514,7 @@ static trace_t oriented_x (const cl_world_t *w, const cl_clip_t *clip)
 {
 	vec3_t	start = {0, 0, 0}, end = {200, 0, 0};
 
-	return CL_WorldOrientedTrace (w, start, end, &turned, clip);
+	return CL_WorldShapeTrace (w, start, end, &turned_shape, clip);
 }
 
 static void test_oriented_map_hit (void)
@@ -521,15 +523,15 @@ static void test_oriented_map_hit (void)
 	trace_t		t;
 
 	world_open ();
-	FakeCM_OrientedAnswer (0, 0.5f, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (0, 0.5f, CONTENTS_SOLID);
 	w = view (0, 0);
 	t = oriented_x (&w, &player_clip);
 	TEST_CHECK (t.fraction == 0.5f && t.endpos[0] == 100 && t.ent == (struct edict_s *)1);
-	TEST_CHECK (fake_ocall_count == 1);
-	TEST_CHECK (!fake_ocalls[0].transformed && fake_ocalls[0].headnode == 0);
-	TEST_CHECK (fake_ocalls[0].mask == MASK_PLAYERSOLID);
-	TEST_CHECK (is_turned (&fake_ocalls[0].box));
-	TEST_CHECK (fake_ocalls[0].start[0] == 0 && fake_ocalls[0].end[0] == 200);
+	TEST_CHECK (fake_shapecall_count == 1);
+	TEST_CHECK (!fake_shapecalls[0].transformed && fake_shapecalls[0].headnode == 0);
+	TEST_CHECK (fake_shapecalls[0].mask == MASK_PLAYERSOLID);
+	TEST_CHECK (is_turned (&fake_shapecalls[0].box));
+	TEST_CHECK (fake_shapecalls[0].start[0] == 0 && fake_shapecalls[0].end[0] == 200);
 
 	world_open ();
 	w = view (0, 0);
@@ -548,15 +550,15 @@ static void test_oriented_box_entity (void)
 	ent_box (0, 5, 100, 16, 24, 40);
 	ents[0].angles[1] = 45;
 	headnode = CM_HeadnodeForBox (bmins, bmaxs);
-	FakeCM_OrientedAnswer (headnode, 0.25f, CONTENTS_MONSTER);
+	FakeCM_ShapeAnswer (headnode, 0.25f, CONTENTS_MONSTER);
 	w = view (0, 1);
 	t = oriented_x (&w, &player_clip);
 	TEST_CHECK (t.fraction == 0.25f && t.ent == (struct edict_s *)&ents[0]);
-	TEST_CHECK (fake_ocall_count == 2);		// the map, then the box
-	TEST_CHECK (fake_ocalls[1].transformed && fake_ocalls[1].headnode == headnode);
-	TEST_CHECK (fake_ocalls[1].origin[0] == 100);
-	TEST_CHECK (VectorCompare (fake_ocalls[1].angles, vec3_origin));
-	TEST_CHECK (is_turned (&fake_ocalls[1].box));
+	TEST_CHECK (fake_shapecall_count == 2);		// the map, then the box
+	TEST_CHECK (fake_shapecalls[1].transformed && fake_shapecalls[1].headnode == headnode);
+	TEST_CHECK (fake_shapecalls[1].origin[0] == 100);
+	TEST_CHECK (VectorCompare (fake_shapecalls[1].angles, vec3_origin));
+	TEST_CHECK (is_turned (&fake_shapecalls[1].box));
 }
 
 static void test_oriented_brush_model_angles (void)
@@ -567,14 +569,15 @@ static void test_oriented_brush_model_angles (void)
 	world_open ();
 	ent_model (0, 7, 50, 8, CONTENTS_SOLID);
 	ents[0].angles[1] = 90;
-	FakeCM_OrientedAnswer (models[1].headnode, 0.2f, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (models[1].headnode, 0.2f, CONTENTS_SOLID);
 	w = view (0, 1);
 	t = oriented_x (&w, &player_clip);
 	TEST_CHECK (t.fraction == 0.2f && t.ent == (struct edict_s *)&ents[0]);
-	TEST_CHECK (fake_ocall_count == 2);
-	TEST_CHECK (fake_ocalls[1].transformed && fake_ocalls[1].headnode == models[1].headnode);
-	TEST_CHECK (fake_ocalls[1].origin[0] == 50);
-	TEST_CHECK (fake_ocalls[1].angles[0] == 0 && fake_ocalls[1].angles[1] == 90 && fake_ocalls[1].angles[2] == 0);
+	TEST_CHECK (fake_shapecall_count == 2);
+	TEST_CHECK (fake_shapecalls[1].transformed && fake_shapecalls[1].headnode == models[1].headnode);
+	TEST_CHECK (fake_shapecalls[1].origin[0] == 50);
+	TEST_CHECK (fake_shapecalls[1].angles[0] == 0 && fake_shapecalls[1].angles[1] == 90
+		&& fake_shapecalls[1].angles[2] == 0);
 }
 
 static void test_oriented_ignore_leaves_the_player_out (void)
@@ -585,11 +588,11 @@ static void test_oriented_ignore_leaves_the_player_out (void)
 
 	world_open ();
 	ent_box (0, PLAYER, 100, 16, 24, 40);
-	FakeCM_OrientedAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
 	w = view (0, 1);
 	t = oriented_x (&w, &player_clip);
 	TEST_CHECK (t.fraction == 1 && t.ent == NULL);
-	TEST_CHECK (fake_ocall_count == 1);		// the map only
+	TEST_CHECK (fake_shapecall_count == 1);		// the map only
 }
 
 static void test_oriented_nearest_wins (void)
@@ -601,18 +604,18 @@ static void test_oriented_nearest_wins (void)
 	world_open ();
 	ent_box (0, 5, 100, 16, 24, 40);
 	ent_model (1, 7, 150, 8, CONTENTS_SOLID);
-	FakeCM_OrientedAnswer (0, 0.5f, CONTENTS_SOLID);
-	FakeCM_OrientedAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
-	FakeCM_OrientedAnswer (models[1].headnode, 0.75f, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (0, 0.5f, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	FakeCM_ShapeAnswer (models[1].headnode, 0.75f, CONTENTS_SOLID);
 	w = view (0, 2);
 	t = oriented_x (&w, &player_clip);
 	TEST_CHECK (t.fraction == 0.25f && t.ent == (struct edict_s *)&ents[0]);
-	TEST_CHECK (fake_ocall_count == 3);
+	TEST_CHECK (fake_shapecall_count == 3);
 
 	world_open ();
 	ent_box (0, 5, 100, 16, 24, 40);
-	FakeCM_OrientedAnswer (0, 0.1f, CONTENTS_SOLID);
-	FakeCM_OrientedAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	FakeCM_ShapeAnswer (0, 0.1f, CONTENTS_SOLID);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
 	w = view (0, 1);
 	t = oriented_x (&w, &player_clip);
 	TEST_CHECK (t.fraction == 0.1f && t.ent == (struct edict_s *)1);
@@ -626,11 +629,11 @@ static void test_oriented_masks_are_separate (void)
 
 	world_open ();
 	ent_box (0, 5, 100, 16, 24, 40);
-	FakeCM_OrientedAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
 	w = view (0, 1);
 	oriented_x (&w, &clip);
-	TEST_CHECK (fake_ocall_count == 2);
-	TEST_CHECK (fake_ocalls[0].mask == CONTENTS_SOLID && fake_ocalls[1].mask == CONTENTS_MONSTER);
+	TEST_CHECK (fake_shapecall_count == 2);
+	TEST_CHECK (fake_shapecalls[0].mask == CONTENTS_SOLID && fake_shapecalls[1].mask == CONTENTS_MONSTER);
 }
 
 static void test_box_trace_takes_the_box_branch (void)
@@ -643,7 +646,7 @@ static void test_box_trace_takes_the_box_branch (void)
 	w = view (0, 1);
 	t = trace_x (&w, &player_clip);
 	TEST_CHECK (t.endpos[0] == 84 && t.ent == (struct edict_s *)&ents[0]);
-	TEST_CHECK (fake_ocall_count == 0);
+	TEST_CHECK (fake_shapecall_count == 0);
 }
 
 // the drawn places of a view of the ring's last slot and its first, in the range's order: x of each, y 0, z 0
@@ -677,14 +680,16 @@ static void test_drawn_origins_oriented_trace (void)
 	world_open ();
 	ent_box (RING - 1, 5, 100, 16, 24, 40);
 	ent_box (0, 6, 30, 16, 24, 40);
-	FakeCM_OrientedAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
 	w = view (RING - 1, 2);
 	w.origins = drawn;
 	t = oriented_x (&w, &player_clip);
 	TEST_CHECK (t.ent == (struct edict_s *)&ents[RING - 1]);
-	TEST_CHECK (fake_ocall_count == 3);		// the map, then the two boxes in the range's order
-	TEST_CHECK (fake_ocalls[1].transformed && fake_ocalls[1].origin[0] == 60 && fake_ocalls[1].origin[1] == 0);
-	TEST_CHECK (fake_ocalls[2].transformed && fake_ocalls[2].origin[0] == 180 && fake_ocalls[2].origin[1] == 0);
+	TEST_CHECK (fake_shapecall_count == 3);		// the map, then the two boxes in the range's order
+	TEST_CHECK (fake_shapecalls[1].transformed && fake_shapecalls[1].origin[0] == 60
+		&& fake_shapecalls[1].origin[1] == 0);
+	TEST_CHECK (fake_shapecalls[2].transformed && fake_shapecalls[2].origin[0] == 180
+		&& fake_shapecalls[2].origin[1] == 0);
 }
 
 // the see-through trace passes an alpha entity where it is drawn and stops at the solid one where it is drawn

@@ -46,7 +46,7 @@ static struct
 	int			length;
 	byte		hash[SHA256_BYTES];
 	movewho_t	who;			// the player whose command runs, for the movement watch; who.record NULL: none
-	pmotracefn_t	trace_oriented;	// the server's world for the module's oriented traces; NULL: none
+	pmshapefn_t	trace_shape;	// the server's world for the module's shaped traces; NULL: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
 	struct
@@ -57,8 +57,8 @@ static struct
 								// local client
 } ml_server;
 
-// the engine's own step as a step function (PM_Step): without a module no step reads or keeps a record, or traces an
-// oriented box. The vehicle angles are 0 for a movement type whose ground probes set none (all but the hovercar on the
+// the engine's own step as a step function (PM_Step): without a module no step reads or keeps a record, or traces a
+// shape. The vehicle angles are 0 for a movement type whose ground probes set none (all but the hovercar on the
 // ground and the bike): pm_vehicle_vec still holds the last ones set, by any player's step
 static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
@@ -108,7 +108,7 @@ static void Movelevel_Held (pmove_t *pm, pmstep_t *step)
 }
 
 // the side a step runs on: the server's (else the client's), the player whose step it is (NULL or who->record NULL:
-// none; the server's) and the world of the module's oriented traces (NULL: they trap)
+// none; the server's) and the world of the module's shaped traces (NULL: they trap)
 typedef struct
 {
 	qboolean			server;
@@ -198,12 +198,12 @@ static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step
 	return MOVEWATCH_HELD;
 }
 
-// one server step of the player who (NULL or who->record NULL: none, not watched), its oriented traces through the
+// one server step of the player who (NULL or who->record NULL: none, not watched), its shaped traces through the
 // server's world
 static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
 {
 	movewatch_step_t	s;
-	pmworld_t			world = { ml_server.trace_oriented, who && who->record ? who->slot : -1 };
+	pmworld_t			world = { ml_server.trace_shape, who && who->record ? who->slot : -1 };
 	mlside_t			side = { true, who, &world };
 
 	if (!who || !who->record)
@@ -329,7 +329,7 @@ static qboolean Movelevel_ServerLoad (mlload_t *load)
 	return true;
 }
 
-pmovefn_t Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented)
+pmovefn_t Movelevel_ServerStart (const char *path, pmshapefn_t trace_shape)
 {
 	mlload_t	load;
 	qboolean	loaded;
@@ -340,7 +340,7 @@ pmovefn_t Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented)
 	Movelevel_LoadBegin (&load, LA_SERVER, "server", path);
 	loaded = Movelevel_ServerLoad (&load);
 	Movelevel_LoadEnd (&load, loaded);
-	ml_server.trace_oriented = trace_oriented;
+	ml_server.trace_shape = trace_shape;
 	return loaded ? Movelevel_Server : Pmove;
 }
 
@@ -351,7 +351,7 @@ void Movelevel_ServerStop (void)
 		FS_FreeFile (ml_server.file);
 	ml_server.file = NULL;
 	ml_server.length = 0;
-	ml_server.trace_oriented = NULL;
+	ml_server.trace_shape = NULL;
 	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
 }

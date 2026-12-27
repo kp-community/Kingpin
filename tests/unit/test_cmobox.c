@@ -317,7 +317,7 @@ static void make_box_body (cmobody_t *body, const vec3_t axis[3])
 typedef struct
 {
 	double		scratch[21 * MAX_SIDES + 18 + GUARD];
-	cmoplane_t	out[6 + 18 * MAX_SIDES + GUARD];
+	cmhplane_t	out[6 + 18 * MAX_SIDES + GUARD];
 	int			count;
 } separated_t;
 
@@ -344,7 +344,7 @@ static void separate (const cmobody_t *body, const brush_t *b, separated_t *r)
 }
 
 // a plane's type and sign bits are a map plane's
-static void check_type (const cmoplane_t *p)
+static void check_type (const cmhplane_t *p)
 {
 	int		i, type, bits = 0;
 	float	ax = fabsf (p->normal[0]), ay = fabsf (p->normal[1]), az = fabsf (p->normal[2]);
@@ -372,7 +372,7 @@ static void check_supports (const separated_t *r, double corners[][3], int numco
 
 	for (i=0 ; i<r->count ; i++)
 	{
-		const cmoplane_t	*p = &r->out[i];
+		const cmhplane_t	*p = &r->out[i];
 
 		most = -1e30;
 		for (c=0 ; c<numcorners ; c++)

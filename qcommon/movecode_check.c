@@ -55,6 +55,7 @@ static const struct
 		WASM_F32, WASM_F32, WASM_F32, WASM_I32, WASM_I32 }, 14, 0 },
 	{ KPM_IMPORT_POINTCONTENTS, { WASM_F32, WASM_F32, WASM_F32 }, 3, WASM_I32 },
 	{ KPM_IMPORT_TRACE_ORIENTED, { WASM_I32, WASM_I32 }, 2, 0 },
+	{ KPM_IMPORT_TRACE_SPHERE, { WASM_I32, WASM_I32 }, 2, 0 },
 };
 
 #define WASM_HOSTCALLS	((int)(sizeof (wasm_hostcalls) / sizeof (wasm_hostcalls[0])))

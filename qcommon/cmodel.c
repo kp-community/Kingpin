@@ -105,12 +105,12 @@ static cmtrace_t	*trace_stack;
 static int			*node_stack;	// CM_BoxLeafnums_r and CM_HeadnodeVisible: the second child of a node, still to do
 static cmflood_t	*flood_stack;	// numareas entries: each area is on it at most once
 
-// the oriented trace's room for one brush of the map's largest side count (the box hull's six at least)
+// the shaped traces' room for one brush of the map's largest side count (the box hull's six at least)
 typedef struct
 {
 	float		*sides;			// the brush's planes: 4 floats a side (normal, dist), the input of CMO_Separate
-	double		*scratch;		// CMO_ScratchDoubles of them
-	cmoplane_t	*planes;		// CMO_MaxPlanes of them: the separating planes
+	double		*scratch;		// CMO_ScratchDoubles or CMH_ScratchDoubles of them, the larger
+	cmhplane_t	*planes;		// CMO_MaxPlanes of them: the separating planes
 } cmorient_t;
 
 static cmorient_t	orient_room;
@@ -233,18 +233,21 @@ static byte *CM_AllocMap (const bspinfo_t *facts, cmbmap_t *map, int *bytes)
 	return block;
 }
 
-// the oriented trace's arrays for a brush of the map's largest side count (6 at least) in the layout, their
-// offsets into at: the planes' copy, the scratch, the separating planes
+// the shaped traces' arrays for a brush of the map's largest side count (6 at least) in the layout, their offsets into
+// at: the planes' copy, the scratch, the separating planes
 static void CM_PlaceOriented (cmlayout_t *l, const cmbmap_t *map, size_t at[3])
 {
-	int		i, maxsides = 6;
+	int		i, maxsides = 6, doubles;
 
 	for (i=0 ; i<map->numbrushes ; i++)
 		if (map->brushes[i].numsides > maxsides)
 			maxsides = map->brushes[i].numsides;
 	at[0] = CM_Place (l, 4 * (int64_t)maxsides, sizeof (float));
-	at[1] = CM_Place (l, CMO_ScratchDoubles (maxsides), sizeof (double));
-	at[2] = CM_Place (l, CMO_MaxPlanes (maxsides), sizeof (cmoplane_t));
+	doubles = CMO_ScratchDoubles (maxsides);
+	if (CMH_ScratchDoubles (maxsides) > doubles)
+		doubles = CMH_ScratchDoubles (maxsides);
+	at[1] = CM_Place (l, doubles, sizeof (double));
+	at[2] = CM_Place (l, CMO_MaxPlanes (maxsides), sizeof (cmhplane_t));
 }
 
 /*
@@ -280,7 +283,7 @@ static qboolean CM_AllocWalks (const cmbmap_t *map, int records, cmwalks_t *w)
 	w->trace_stack = (cmtrace_t *)(block + traces);
 	w->node_stack = (int *)(block + nodes);
 	w->flood_stack = (cmflood_t *)(block + floods);
-	w->orient = (cmorient_t){(float *)(block + at[0]), (double *)(block + at[1]), (cmoplane_t *)(block + at[2])};
+	w->orient = (cmorient_t){(float *)(block + at[0]), (double *)(block + at[1]), (cmhplane_t *)(block + at[2])};
 	return true;
 }
 
@@ -1159,7 +1162,7 @@ its sides are. False when the sweep is completely in front of one; with none fou
 static qboolean CM_OrientedSeparate (const cbrush_t *brush, cmclip_t *c)
 {
 	int			i, count = CM_SeparatingPlanes (brush);
-	cmoplane_t	*p;
+	cmhplane_t	*p;
 	float		dist, d1, d2;
 
 	for (i=0 ; i<count ; i++)
@@ -1176,7 +1179,7 @@ static qboolean CM_OrientedSeparate (const cbrush_t *brush, cmclip_t *c)
 }
 
 // a separating plane as a map plane, for a trace's answer
-static void CM_OrientedPlane (const cmoplane_t *p, cplane_t *out)
+static void CM_OrientedPlane (const cmhplane_t *p, cplane_t *out)
 {
 	memset (out, 0, sizeof (*out));
 	VectorCopy (p->normal, out->normal);
@@ -1240,7 +1243,7 @@ static void CM_TestOrientedInBrush (cbrush_t *brush)
 {
 	int			i, count;
 	cplane_t	*plane;
-	cmoplane_t	*p;
+	cmhplane_t	*p;
 	float		dist;
 
 	if (!brush->numsides)
@@ -1702,7 +1705,8 @@ CM_ClipOrientedToBrush (tested by CM_TestOrientedInBrush for a position test). A
 CM_BoxTrace answers.
 ==================
 */
-trace_t		CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask)
+static trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
+						  int brushmask)
 {
 	cmobody_t	body;
 	vec3_t		from, to;
@@ -1745,7 +1749,7 @@ CM_OrientedBoxTrace through a moved and turned model: the points and the box's a
 hull is not turned), the plane's normal turned back, the end point in the world
 ==================
 */
-trace_t		CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
+static trace_t CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
 						  int brushmask, const vec3_t origin, const vec3_t angles)
 {
 	trace_t		trace;
@@ -1781,6 +1785,71 @@ trace_t		CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, cons
 		trace.endpos[i] = start[i] + trace.fraction * (end[i] - start[i]);
 
 	return trace;
+}
+
+/*
+==================
+CM_SphereTrace
+
+A sphere of the radius swept from start to end, answered for now as the box of half side radius, which never gives less
+contact than the sphere; a radius of 0 is the box of no size, a point
+==================
+*/
+static trace_t CM_SphereTrace (const vec3_t start, const vec3_t end, float radius, int headnode, int brushmask)
+{
+	vec3_t	from, to, mins, maxs;
+
+	VectorCopy (start, from);
+	VectorCopy (end, to);
+	VectorSet (mins, -radius, -radius, -radius);
+	VectorSet (maxs, radius, radius, radius);
+	return CM_BoxTrace (from, to, mins, maxs, headnode, brushmask);
+}
+
+/*
+==================
+CM_TransformedSphereTrace
+
+CM_SphereTrace through a moved and turned model, answered for now as the box of half side radius
+==================
+*/
+static trace_t CM_TransformedSphereTrace (const vec3_t start, const vec3_t end, float radius, int headnode,
+						  int brushmask, const vec3_t origin, const vec3_t angles)
+{
+	vec3_t	from, to, mins, maxs, at, turn;
+
+	VectorCopy (start, from);
+	VectorCopy (end, to);
+	VectorSet (mins, -radius, -radius, -radius);
+	VectorSet (maxs, radius, radius, radius);
+	VectorCopy (origin, at);
+	VectorCopy (angles, turn);
+	return CM_TransformedBoxTrace (from, to, mins, maxs, headnode, brushmask, at, turn);
+}
+
+/*
+==================
+CM_ShapeTrace
+==================
+*/
+trace_t		CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode, int brushmask)
+{
+	if (shape->box)
+		return CM_OrientedBoxTrace (start, end, shape->box, headnode, brushmask);
+	return CM_SphereTrace (start, end, shape->radius, headnode, brushmask);
+}
+
+/*
+==================
+CM_TransformedShapeTrace
+==================
+*/
+trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode,
+						  int brushmask, const vec3_t origin, const vec3_t angles)
+{
+	if (shape->box)
+		return CM_TransformedOrientedTrace (start, end, shape->box, headnode, brushmask, origin, angles);
+	return CM_TransformedSphereTrace (start, end, shape->radius, headnode, brushmask, origin, angles);
 }
 
 

@@ -44,9 +44,9 @@ typedef void (*pmovefn_t) (pmove_t *pm);
 
 // the server: loads the module at path (game-relative; empty: none) for the game being started, and returns what goes in
 // the game library's Pmove slot: Movelevel_Server when the module loaded, else Pmove. A module of the last game is let
-// go first. trace_oriented is the server's world for the module's oriented traces, kept while the module is (NULL: they
-// trap)
-pmovefn_t	Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented);
+// go first. trace_shape is the server's world for the module's shaped (oriented and sphere) traces, kept while the
+// module is (NULL: they trap)
+pmovefn_t	Movelevel_ServerStart (const char *path, pmshapefn_t trace_shape);
 
 // lets the server's module go (SV_ShutdownGameProgs: the game library is unloaded), and the player bound by
 // Movelevel_ServerPlayer with it: an error can long-jump out of the library's ClientThink, and the slots go with the game

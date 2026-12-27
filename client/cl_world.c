@@ -31,7 +31,7 @@ typedef struct
 	int		ignore;					// entity number left out (the local player, the shooter); 0 = none
 	int		skip[TRACE_SKIP_MAX];	// more entity numbers left out
 	int		num_skip;
-	const cmobox_t	*obox;			// the box with axes of its own that moves; NULL: mins, maxs
+	const cmshape_t	*shape;			// the shape that moves (a box with axes of its own or a sphere); NULL: mins, maxs
 } entclip_t;
 
 // where the entity at place i of the snapshot's range is
@@ -113,8 +113,8 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 			return;
 
 		origin = CL_WorldOrigin (w, i, ent);
-		trace = clip->obox ?
-			CM_TransformedOrientedTrace (start, end, clip->obox, headnode, clip->mask, origin, angles) :
+		trace = clip->shape ?
+			CM_TransformedShapeTrace (start, end, clip->shape, headnode, clip->mask, origin, angles) :
 			CM_TransformedBoxTrace (start, end, mins, maxs, headnode, clip->mask, (float *)origin, angles);
 
 		if (trace.allsolid || trace.startsolid ||
@@ -159,12 +159,12 @@ trace_t		CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t m
 
 /*
 ================
-CL_WorldOrientedTrace
+CL_WorldShapeTrace
 
-As CL_WorldTrace, for a box with axes of its own.
+As CL_WorldTrace, for a shape: a box with axes of its own or a sphere.
 ================
 */
-trace_t		CL_WorldOrientedTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmobox_t *box,
+trace_t		CL_WorldShapeTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmshape_t *shape,
 	const cl_clip_t *clip)
 {
 	trace_t		t;
@@ -173,10 +173,10 @@ trace_t		CL_WorldOrientedTrace (const cl_world_t *w, const vec3_t start, const v
 
 	VectorCopy (start, from);
 	VectorCopy (end, to);
-	ec.obox = box;
+	ec.shape = shape;
 
 	// check against world
-	t = CM_OrientedBoxTrace (from, to, box, 0, clip->world_mask);
+	t = CM_ShapeTrace (from, to, shape, 0, clip->world_mask);
 	if (t.fraction < 1.0)
 		t.ent = (struct edict_s *)1;
 

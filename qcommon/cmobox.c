@@ -325,7 +325,7 @@ static qboolean CMO_Hull (cmohull_t *h)
 }
 
 // the plane along n (rounded to float) at the brush's greatest extent along that float normal, rounded up
-static void CMO_Plane (const cmohull_t *h, const double *n, cmoplane_t *out)
+static void CMO_Plane (const cmohull_t *h, const double *n, cmhplane_t *out)
 {
 	int		i;
 	double	d, most = 0, p[3];
@@ -363,7 +363,7 @@ static void CMO_Plane (const cmohull_t *h, const double *n, cmoplane_t *out)
 }
 
 // the planes along n and along -n into out[0] and out[1]
-static void CMO_PlanePair (const cmohull_t *h, const double *n, cmoplane_t *out)
+static void CMO_PlanePair (const cmohull_t *h, const double *n, cmhplane_t *out)
 {
 	double	back[3];
 
@@ -375,7 +375,7 @@ static void CMO_PlanePair (const cmohull_t *h, const double *n, cmoplane_t *out)
 }
 
 // the separating planes in their order: each box axis, then each box axis x edge direction, axis-major
-static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, cmoplane_t *out)
+static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, cmhplane_t *out)
 {
 	int		a, e, i, count = 0;
 	double	axis[3][3], n[3];
@@ -439,7 +439,7 @@ The brush's corners from its planes: each side's square winding clipped by every
 windings' points merged into corners and their edges into directions; then the planes from them (CMO_Planes)
 ==================
 */
-int CMO_Separate (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmoplane_t *out)
+int CMO_Separate (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmhplane_t *out)
 {
 	cmohull_t	h;
 

@@ -64,7 +64,7 @@ static void test_offers (void)
 	TEST_CHECK (!strcmp (offered (o), WIDE));
 	TEST_CHECK (!strcmp (offered (p), WIDE));
 	TEST_CHECK (!strcmp (offered (m | o | p), WIDE));
-	TEST_CHECK (NETKPNP_OFFER_MOVEMENT == (c | m | o | p));
+	TEST_CHECK (NETKPNP_OFFER_MOVEMENT == (c | m | o | p | NETKPNP_OFFER_SPHERE));
 }
 
 TEST_LIST = {

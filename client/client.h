@@ -1026,7 +1026,7 @@ void CL_DrawInventory (void);
 qboolean CL_PredictMovement (void);
 void CL_WorldView (cl_world_t *w);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
-trace_t CL_PMOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover);
+trace_t CL_PMShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
 trace_t CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore);
 int CL_PMpointcontents (vec3_t point);
 
