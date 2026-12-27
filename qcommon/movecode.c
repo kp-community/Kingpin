@@ -207,7 +207,7 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 	return 0;
 }
 
-// each axis is of unit length and each pair at right angles, within KPM_AXIS_TOLERANCE (the negated test is false for NaN)
+// each axis is of unit length and each pair at right angles, within KPM_AXIS_TOLERANCE
 static qboolean MC_Axes (const float axis[3][3])
 {
 	int		i, j;

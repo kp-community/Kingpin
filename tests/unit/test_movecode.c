@@ -69,7 +69,8 @@ See the GNU General Public License for more details.
 //                    axes: a component past 2, unit length and right angles just inside and           run_otrace_axes
 //                    just outside KPM_AXIS_TOLERANCE, left-handed sets taken
 //                    masks of no bit and every bit                                                    run_otrace_mask
-//                    no world, or a world with no callback: the call traps, pm and step as were      run_otrace_no_world
+//                    each pair of faults refused with the earlier check's reason                    run_otrace_check_order
+//                    no world, or a world with no callback: the call traps, pm and step kept         run_otrace_no_world
 //   Movecode_Open    kp_io_offset calls kp_trace_oriented: outside a step                             open_otrace_io
 #include <limits.h>
 #include <math.h>
@@ -100,10 +101,13 @@ See the GNU General Public License for more details.
 
 // the full modules' sections: types 2 and 3 are the host calls', imported as functions 0 and 1; functions 2 kp_io_offset
 // and 3 kp_move; global 0, __stack_pointer, starts at 65536
-#define TYPE_LIST_ALL		0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32, 	0x60, 0x0E, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, I32, I32, 0x00, 	0x60, 0x03, F32, F32, F32, 0x01, I32
+#define TYPE_LIST_ALL		0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32, \
+	0x60, 0x0E, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, I32, I32, 0x00, \
+	0x60, 0x03, F32, F32, F32, 0x01, I32
 #define TYPES_ALL			SECTION (1, 0x04, TYPE_LIST_ALL)
 // and type 4 kp_trace_oriented's, 5 (i32 i32) -> i32 and 6 (f32 f32 f32) -> (), which it must not have
-#define TYPES_ALL3			SECTION (1, 0x07, TYPE_LIST_ALL, TYPE_TRACE_ORIENTED, 	0x60, 0x02, I32, I32, 0x01, I32, 0x60, 0x03, F32, F32, F32, 0x00)
+#define TYPES_ALL3			SECTION (1, 0x07, TYPE_LIST_ALL, TYPE_TRACE_ORIENTED, \
+	0x60, 0x02, I32, I32, 0x01, I32, 0x60, 0x03, F32, F32, F32, 0x00)
 #define IMPORTS_BOTH		SECTION (2, 0x02, NAME_ENV, NAME_TRACE, 0x00, 0x02, NAME_ENV, NAME_POINTCONTENTS, 0x00, 0x03)
 #define FUNCTIONS_FULL		SECTION (3, 0x02, 0x01, 0x00)
 #define GLOBAL_SP			SECTION (6, 0x01, I32, 0x01, 0x41, 0x80, 0x80, 0x04, 0x0B)
@@ -1079,13 +1083,18 @@ static void test_run_argument_range (void)
 //   - traces (as mod_trace does, without a loop) cmd.upmove times into the record at 4096,
 //   - calls kp_trace_oriented with the pair (ANGLES_WORD, cmd.forwardmove),
 //   - writes the answer's ent as groundentity and its fraction as viewheight,
-//   - and writes as watertype the number of words in the first OTRACE_QUERY bytes of the record that differ from the copy
-//     of the record at OTRACE_COPY.
+//   - and writes as watertype the number of words that differ from the copy at OTRACE_COPY, in the record's first
+//     OTRACE_QUERY bytes and in the 16 bytes after the record at OTRACE_AT.
 // The module's data is two copies of one record, built by Otrace_Module.
 #define OTRACE_AT		2048			// where the module's record is, unless a test moves it
 #define OTRACE_COPY		8192			// the copy of the record kept as it was
 #define OTRACE_QUERY	88				// offsetof (kpm_otrace_t, out)
 #define OTRACE_LEFT		65388			// the last place a record fits: 65536 - sizeof (kpm_otrace_t)
+
+// local 3 += the k-th word after the record at OTRACE_AT differs from the copy's
+#define OTRACE_AFTER(k) \
+	0x20, 0x03, CONST0, LOAD (LEB2 (OTRACE_AT + 148 + 4 * (k))), CONST0, LOAD (LEB2 (OTRACE_COPY + 148 + 4 * (k))), \
+	0x47, 0x6A, 0x21, 0x03
 
 static const byte mod_otrace_head[] = {
 	HEADER, TYPES_ALL3,
@@ -1093,7 +1102,7 @@ static const byte mod_otrace_head[] = {
 	FUNCTIONS_FULL, MEMORY_ONE,
 	SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x02, NAME_MOVE, 0x00, 0x03),
 	SECTION (10, 0x02, BODY_IO, BODY (
-		0x01, 0x04, I32,								// locals 0 (a counter), 1 (the record's offset), 2 (an index), 3
+		0x01, 0x04, I32,								// locals 0 (a counter), 1 (the offset), 2 (an index), 3
 		COPY_STATE,
 		ANGLES_WORD, 0x21, 0x01,						// local 1 = the record's offset
 		CONST0, 0x21, 0x00,								// local 0 = 0
@@ -1119,6 +1128,7 @@ static const byte mod_otrace_head[] = {
 			0x20, 0x02, 0x41, 0x04, 0x6A, 0x22, 0x02,	// local 2 += 4
 			0x41, 0xD8, 0x00, 0x48, 0x0D, 0x00,			// again while local 2 < OTRACE_QUERY
 		0x0B,
+		OTRACE_AFTER (0), OTRACE_AFTER (1), OTRACE_AFTER (2), OTRACE_AFTER (3),
 		CONST0, 0x20, 0x03, STORE (IO_OUT_WATERTYPE),
 		0x0B)) };
 
@@ -1233,8 +1243,8 @@ static trace_t World_Oriented (const vec3_t start, const vec3_t end, const cmobo
 
 static const pmworld_t	otw_world = { World_Oriented, 7 };
 
-// rec at at and the command pm: run in otw_world with the world fresh. expect NULL: the step runs and the world is asked
-// once; else it is refused with a reason that has expect, and the world is not asked
+// rec at at and the command pm: run in otw_world with the world fresh. expect NULL: the step runs and the world is
+// asked once; else it is refused with a reason that has expect, and the world is not asked
 static void Otrace_Try (const kpm_otrace_t *rec, uint32_t at, pmove_t *pm, const char *expect)
 {
 	movecode_t	*m = Otrace_Open (rec, at);
@@ -1307,7 +1317,7 @@ static void test_run_otrace (void)
 		TEST_CHECK (Otrace_SameBits (otw.box.mins, rec.mins, 3) && Otrace_SameBits (otw.box.maxs, rec.maxs, 3));
 		TEST_CHECK (Otrace_SameBits (otw.box.axis[0], rec.axis[0], 9));
 		TEST_CHECK_ (otw.mask == -1 && otw.mover == 7, "mask %d, mover %d", otw.mask, otw.mover);
-		TEST_CHECK_ (pm.watertype == 0, "%d words of the record before out changed", pm.watertype);
+		TEST_CHECK_ (pm.watertype == 0, "%d words before out or just after the record changed", pm.watertype);
 		TEST_CHECK (pm.groundentity == BOX);
 		TEST_CHECK_ (pm.viewheight == 0.25f, "fraction %g", pm.viewheight);
 		TEST_CHECK (Movecode_Traces (m)->traces == 1);
@@ -1420,6 +1430,61 @@ static void test_run_otrace_ranges (void)
 	}
 }
 
+// a step with the fault pair (a record with two faults, a pair, a number of traces before it, a world) is refused with
+// expect, the earlier check's reason, and the world is not asked
+static void Otrace_Fault (const kpm_otrace_t *rec, int length, int traces, const pmworld_t *world, const char *expect)
+{
+	movecode_t	*m = Otrace_Open (rec, OTRACE_AT);
+	pmove_t		pm;
+
+	Otrace_Pmove (&pm, OTRACE_AT, length, traces);
+	memset (&otw, 0, sizeof(otw));
+	Test_RefusedIn (m, &pm, world, expect);
+	TEST_CHECK_ (otw.calls == 0, "the world was asked %d times", otw.calls);
+	Movecode_Close (m);
+}
+
+// two faults at once: the check that comes first in the header's order gives the reason
+static void test_run_otrace_check_order (void)
+{
+	const int		whole = sizeof(kpm_otrace_t);
+	kpm_otrace_t	rec;
+
+	Otrace_Base (&rec);
+	TEST_CASE ("no world and a wrong length");
+	Otrace_Fault (&rec, whole - 1, 0, NULL, "kp_trace_oriented: the step has no world");
+	TEST_CASE ("a wrong length and the tokens used up");
+	Otrace_Fault (&rec, whole - 1, KPM_MAX_TOKENS, &otw_world, "kp_trace_oriented: a record of 147 bytes");
+
+	rec.start[0] = NAN;
+	TEST_CASE ("the tokens used up and a start that is NaN");
+	Otrace_Fault (&rec, whole, KPM_MAX_TOKENS, &otw_world, "kp_trace_oriented: the step's 4096 entity tokens");
+
+	Otrace_Base (&rec);
+	rec.end[1] = INFINITY;
+	rec.mins[0] = NAN;
+	TEST_CASE ("an end that is infinite and a mins that is NaN");
+	Otrace_Fault (&rec, whole, 0, &otw_world, REASON_COORD);
+
+	Otrace_Base (&rec);
+	rec.maxs[0] = KPM_MAX_EXTENT + 1;
+	rec.mins[1] = rec.maxs[1] + 1;
+	TEST_CASE ("a maxs past the range and a mins above its maxs on another axis");
+	Otrace_Fault (&rec, whole, 0, &otw_world, REASON_BOX);
+
+	Otrace_Base (&rec);
+	rec.mins[0] = rec.maxs[0] + 1;
+	rec.axis[0][0] = 3;
+	TEST_CASE ("a mins above its maxs and an axis component of 3");
+	Otrace_Fault (&rec, whole, 0, &otw_world, REASON_ORDER);
+
+	Otrace_Base (&rec);
+	rec.axis[2][2] = 3;
+	rec.axis[0][0] = 0.5f;
+	TEST_CASE ("an axis component of 3 in axis 2 and an axis 0 of length 0.5");
+	Otrace_Fault (&rec, whole, 0, &otw_world, REASON_AXIS);
+}
+
 // each min may equal its max, and is refused one float step above it
 static void test_run_otrace_order (void)
 {
@@ -1438,8 +1503,8 @@ static void test_run_otrace_order (void)
 	}
 }
 
-// the axes: a component of 2 is a number (and then not of unit length), past it is not; unit length and right angles are
-// accepted to KPM_AXIS_TOLERANCE and refused past it; a left-handed set is taken
+// the axes: a component of 2 is a number (and then not of unit length), past it is not; unit length and right angles
+// are accepted to KPM_AXIS_TOLERANCE and refused past it; a left-handed set is taken
 static void test_run_otrace_axes (void)
 {
 	const float		tol = KPM_AXIS_TOLERANCE;
@@ -1481,8 +1546,8 @@ static void test_run_otrace_axes (void)
 	Otrace_Plain (&rec, NULL);
 }
 
-// a mask of no bit or of every bit is the world's to take; the checks come before the world is asked, so a step with the
-// world's answer a hit still runs
+// a mask of no bit or of every bit is the world's to take; the checks come before the world is asked, so a step with
+// the world's answer a hit still runs
 static void test_run_otrace_mask (void)
 {
 	static const int	masks[] = { 0, -1, INT_MIN, 1 };
@@ -1511,7 +1576,6 @@ static void test_run_otrace_no_world (void)
 	Otrace_Pmove (&pm, OTRACE_AT, sizeof(rec), 0);
 	Test_RefusedIn (m, &pm, NULL, "kp_trace_oriented: the step has no world for oriented traces");
 	Test_RefusedIn (m, &pm, &nocallback, "kp_trace_oriented: the step has no world for oriented traces");
-	Test_Refused (m, &pm, "kp_trace_oriented: the step has no world");
 	Movecode_Close (m);
 }
 
@@ -2124,6 +2188,7 @@ TEST_LIST = {
 	{ "run_otrace_pair", test_run_otrace_pair },
 	{ "run_otrace_tokens", test_run_otrace_tokens },
 	{ "run_otrace_ranges", test_run_otrace_ranges },
+	{ "run_otrace_check_order", test_run_otrace_check_order },
 	{ "run_otrace_order", test_run_otrace_order },
 	{ "run_otrace_axes", test_run_otrace_axes },
 	{ "run_otrace_mask", test_run_otrace_mask },

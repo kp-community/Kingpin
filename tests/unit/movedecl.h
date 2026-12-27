@@ -85,8 +85,8 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 	&& offsetof (kpm_io_t, out.s.runscale) == 1248 - 1024 && offsetof (kpm_io_t, out.watertype) == 1428 - 1024,
 	"the records' places above");
 
-// a module that imports kp_trace_oriented alone: types 0 () -> (), 1 () -> i32 and 2 kp_trace_oriented's; function 0 the
-// import, 1 kp_io_offset, 2 kp_move; one page of memory; it exports the memory, kp_io_offset and kp_move
+// a module that imports kp_trace_oriented alone: types 0 () -> (), 1 () -> i32 and 2 kp_trace_oriented's; function 0
+// the import, 1 kp_io_offset, 2 kp_move; one page of memory; it exports the memory, kp_io_offset and kp_move
 #define TYPES_OTRACE		SECTION (1, 0x03, 0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32, TYPE_TRACE_ORIENTED)
 #define IMPORTS_OTRACE		SECTION (2, 0x01, NAME_ENV, NAME_TRACE_ORIENTED, 0x00, 0x02)
 #define FUNCTIONS_OTRACE	SECTION (3, 0x02, 0x01, 0x00)

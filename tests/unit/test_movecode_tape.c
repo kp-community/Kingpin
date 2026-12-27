@@ -22,15 +22,16 @@ See the GNU General Public License for more details.
 // returns is built from bits and is finite.
 //
 // The oriented tape (kp_trace_oriented) has a probe module of its own, which copies a query of 22 words from its state
-// record into a kpm_otrace_t in its memory, calls the import and copies the answer's 15 words back, with integer loads and
-// stores only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every member,
+// record into a kpm_otrace_t in its memory, calls the import and copies the answer's 15 words back, with integer loads
+// and stores only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every member,
 // the tolerance's edges, a left-handed set, mins above maxs, masks) and then seeded random records, most of them valid.
 // The world of its calls answers from a hash of the call's argument bits as the other does. Every step's result, its
 // reason when refused, the state record and the outputs are hashed.
 //
 // To bless (after a change of the module, of qcommon/pmove.c, of qcommon/movecode.c or of the tape): run
-// test_movecode_tape, copy the digest that tape_digest (or tape_oriented) reports into BLESSED_DIGEST (BLESSED_ORIENTED),
-// run it again, and say in the commit why it changed.
+// test_movecode_tape, copy the digest that tape_digest (or tape_oriented) reports into BLESSED_DIGEST
+// (BLESSED_ORIENTED), run it again, and say in the commit why it changed. The reasons of refused steps are hashed:
+// rewording a kp_trace_oriented refusal reason in qcommon/movecode.c moves BLESSED_ORIENTED.
 //
 // Partitions (what, partition, case):
 //
@@ -41,9 +42,9 @@ See the GNU General Public License for more details.
 //                   the tape on a second instance             the same digest                                   tape_second_instance
 //                   a refused step                            pm and step as they were                          tape_refusals_leave_pm
 //                   the world's answers                       a fixed function of the arguments' bits           world_is_pure
-//   kp_trace_oriented the oriented tape: the edges of its record, then random ones, in a world of the same kind
-//                                                               the blessed digest, with accepted and refused     tape_oriented
-//                   the oriented tape on a second instance      the same digest                                   tape_oriented_instance
+//   kp_trace_oriented  the oriented tape (edge records, then random ones) in a world of the same kind:
+//                      the blessed digest, with steps taken and refused                      tape_oriented
+//                      the oriented tape on a second instance and again: the same digest     tape_oriented_instance
 #include <float.h>
 #include <math.h>
 
@@ -608,7 +609,8 @@ static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmobo
 	rng_t	r;
 	int		i;
 
-	r.s = fold_args (fold_args (fold_args (fold_args (0x4F5249454E54ULL, start, 3), end, 3), box->mins, 3), box->maxs, 3);
+	r.s = fold_args (fold_args (0x4F5249454E54ULL, start, 3), end, 3);
+	r.s = fold_args (fold_args (r.s, box->mins, 3), box->maxs, 3);
 	for (i = 0; i < 3; i++)
 		r.s = fold_args (r.s, box->axis[i], 3);
 	r.s = fold_word (fold_word (r.s, (uint32_t)mask), (uint32_t)mover);
@@ -617,8 +619,9 @@ static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmobo
 	return world_answer (&r, start, end);
 }
 
-// the probe module: kp_move copies the query words of its state record into a kpm_otrace_t at OPROBE_RECORD (the answer's
-// words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the answer's words back
+// the probe module: kp_move copies the query words of its state record into a kpm_otrace_t at OPROBE_RECORD (the
+// answer's words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the answer's
+// words back
 // to the state record and writes the answer's ent as groundentity. It declares mode 0 and 37 integer words
 #define OPROBE_MOVE \
 	0x01, 0x01, I32, \
@@ -821,7 +824,7 @@ static const float	axis_table[][9] = {
 static void oquery_random (rng_t *r, oquery_t *q)
 {
 	int			i;
-	uint32_t	swap;
+	uint32_t	swap, axes;
 
 	for (i = 0; i < 6; i++)
 		q->w[i] = rng_below (r, 128) ? make_bits (r, 100, 45) : (uint32_t)rng_next (r);
@@ -838,7 +841,8 @@ static void oquery_random (rng_t *r, oquery_t *q)
 		if (rng_below (r, 160) == 0)
 			q->w[6 + rng_below (r, 6)] = (uint32_t)rng_next (r);
 	}
-	oquery_axes (q, axis_table[rng_below (r, rng_below (r, 16) ? OAXES_VALID : sizeof(axis_table) / sizeof(axis_table[0]))]);
+	axes = rng_below (r, 16) ? OAXES_VALID : (uint32_t)(sizeof(axis_table) / sizeof(axis_table[0]));
+	oquery_axes (q, axis_table[rng_below (r, axes)]);
 	if (rng_below (r, 4) == 0)
 		for (i = 0; i < 3; i++)
 			q->w[12 + 3 * rng_below (r, 3) + i] ^= 0x80000000u;		// an axis turned about
