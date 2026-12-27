@@ -322,43 +322,96 @@ static int MC_OrientedRecord (movecode_t *m, const kpm_otrace_t *rec, vec3_t sta
 	return 0;
 }
 
+// the checks the two record calls share, in the header's order: a step is running, it has a world for shaped traces
+// (kind names them in the refusal), the pair names a record of size inside the memory, the tokens are not used up;
+// 0, or -1 and the reason
+static int MC_RecordBegin (movecode_t *m, const char *name, const char *kind, uint32_t size, const uint32_t args[2],
+	uint32_t memsize)
+{
+	uint32_t	offset = args[0], length = args[1];
+
+	if (!m->pm)
+		return MC_Refuse (m, "%s called outside a step", name);
+	if (!m->world || !m->world->trace_shape)
+		return MC_Refuse (m, "%s: the step has no world for %s traces", name, kind);
+	if (length != size || (uint64_t)offset + length > memsize)
+		return MC_Refuse (m, "%s: a record of %u bytes at %u (%d bytes inside the memory of %u)", name, length, offset,
+			(int)size, memsize);
+	if (m->numtokens == KPM_MAX_TOKENS)
+		return MC_Refuse (m, "%s: the step's %d entity tokens are used up", name, KPM_MAX_TOKENS);
+	return 0;
+}
+
+// the world's answer to the shape swept from start to end, counted in the step and written as a kpm_trace_t at out
+static void MC_RecordAnswer (movecode_t *m, const cmshape_t *shape, const vec3_t start, const vec3_t end, int mask,
+	byte *out)
+{
+	vec3_t		mins, maxs;
+	kpm_trace_t	rec;
+	trace_t		tr;
+
+	if (shape->box)
+	{
+		VectorCopy (shape->box->mins, mins);
+		VectorCopy (shape->box->maxs, maxs);
+	}
+	else
+	{
+		VectorSet (mins, -shape->radius, -shape->radius, -shape->radius);
+		VectorSet (maxs, shape->radius, shape->radius, shape->radius);
+	}
+	tr = m->world->trace_shape (start, end, shape, mask, m->world->mover);
+	MC_Tally (&m->traces, &tr, start, mins, maxs, end);
+	MC_TraceRecord (m, &tr, &rec);
+	memcpy (out, &rec, sizeof(rec));
+}
+
 // KPM_IMPORT_TRACE_ORIENTED: the checks run in the header's order, and only the record's out is written
 static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
 {
 	movecode_t		*m = ctx;
-	uint32_t		offset = args[0], length = args[1];
 	kpm_otrace_t	rec;
-	kpm_trace_t		out;
 	cmobox_t		box;
 	cmshape_t		shape = { &box, 0 };
 	vec3_t			start, end;
-	trace_t			tr;
 
-	if (!m->pm)
-		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_TRACE_ORIENTED);
-	if (!m->world || !m->world->trace_shape)
-		return MC_Refuse (m, "%s: the step has no world for oriented traces", KPM_IMPORT_TRACE_ORIENTED);
-	if (length != sizeof(rec) || (uint64_t)offset + length > memsize)
-		return MC_Refuse (m, "%s: a record of %u bytes at %u (%d bytes inside the memory of %u)",
-			KPM_IMPORT_TRACE_ORIENTED, length, offset, (int)sizeof(rec), memsize);
-	if (m->numtokens == KPM_MAX_TOKENS)
-		return MC_Refuse (m, "%s: the step's %d entity tokens are used up", KPM_IMPORT_TRACE_ORIENTED, KPM_MAX_TOKENS);
+	if (MC_RecordBegin (m, KPM_IMPORT_TRACE_ORIENTED, "oriented", sizeof(rec), args, memsize))
+		return -1;
 
-	memcpy (&rec, memory + offset, sizeof(rec));
+	memcpy (&rec, memory + args[0], sizeof(rec));
 	if (MC_OrientedRecord (m, &rec, start, end, &box))
 		return -1;
 
-	tr = m->world->trace_shape (start, end, &shape, rec.mask, m->world->mover);
-	MC_Tally (&m->traces, &tr, start, box.mins, box.maxs, end);
-	MC_TraceRecord (m, &tr, &out);
-	memcpy (memory + offset + offsetof (kpm_otrace_t, out), &out, sizeof(out));
+	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_otrace_t, out));
 	return 0;
 }
 
-// KPM_IMPORT_TRACE_SPHERE
+// KPM_IMPORT_TRACE_SPHERE: the checks run in the header's order, and only the record's out is written
 static int MC_TraceSphere (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
 {
-	return MC_Refuse (ctx, "%s: answered by a later change", KPM_IMPORT_TRACE_SPHERE);
+	movecode_t		*m = ctx;
+	kpm_strace_t	rec;
+	cmshape_t		shape = { NULL, 0 };
+	uint32_t		words[7];		// the record's floats as bits, up to mask
+	vec3_t			start, end;
+
+	_Static_assert (offsetof (kpm_strace_t, mask) == sizeof(words), "the record's floats are the words before mask");
+	if (MC_RecordBegin (m, KPM_IMPORT_TRACE_SPHERE, "sphere", sizeof(rec), args, memsize))
+		return -1;
+
+	memcpy (&rec, memory + args[0], sizeof(rec));
+	memcpy (words, &rec, sizeof(words));
+	if (!MC_Floats (words, start, 3, KPM_MAX_COORD) || !MC_Floats (words + 3, end, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_TRACE_SPHERE,
+			-KPM_MAX_COORD, KPM_MAX_COORD);
+	if (!MC_Floats (words + 6, &shape.radius, 1, KPM_MAX_EXTENT) || shape.radius < 0)
+		return MC_Refuse (m, "%s: a radius that is not a number from 0 to %d", KPM_IMPORT_TRACE_SPHERE,
+			KPM_MAX_EXTENT);
+	if (shape.radius == 0)
+		shape.radius = 0;
+
+	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_strace_t, out));
+	return 0;
 }
 
 // KPM_IMPORT_POINTCONTENTS
