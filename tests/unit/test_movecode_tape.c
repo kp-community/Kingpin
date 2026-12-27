@@ -897,8 +897,9 @@ static qboolean oriented_step (movecode_t *m, const oquery_t *q, int mover, oste
 	return Movecode_Run (m, &s->pm, &s->step, &s->state, &world, s->why, sizeof(s->why));
 }
 
-// the step's result, why when refused, the world's calls, the state record and the outputs, into the hash
-static void ohash_step (tape_hash_t *t, qboolean ok, const ostep_t *s)
+// the step's result, why when refused, the world's calls, the state record's first words and the outputs, into the
+// hash
+static void probe_hash_step (tape_hash_t *t, qboolean ok, const ostep_t *s, int words)
 {
 	int		i;
 
@@ -908,7 +909,7 @@ static void ohash_step (tape_hash_t *t, qboolean ok, const ostep_t *s)
 	put (t, (uint32_t)world_calls);
 	put (t, (uint32_t)world_chain);
 	put (t, (uint32_t)(world_chain >> 32));
-	for (i = 0; i < OSTATE_WORDS; i++)
+	for (i = 0; i < words; i++)
 		put (t, (uint32_t)s->state.words[i]);
 	put_outputs (t, &s->pm, &s->step);
 	flush (t);
@@ -964,7 +965,7 @@ static void run_oriented (movecode_t *m, int count, otape_result_t *res)
 			res->refused++;
 			res->changed += ostep_changed (&s, &q, before);
 		}
-		ohash_step (&t, ok, &s);
+		probe_hash_step (&t, ok, &s, OSTATE_WORDS);
 	}
 	SHA256_Hex (&t.sha, res->digest);
 }
@@ -1113,23 +1114,6 @@ static qboolean sphere_step (movecode_t *m, const squery_t *q, int mover, ostep_
 	return Movecode_Run (m, &s->pm, &s->step, &s->state, &world, s->why, sizeof(s->why));
 }
 
-// the step's result, why when refused, the world's calls, the state record and the outputs, into the hash
-static void shash_step (tape_hash_t *t, qboolean ok, const ostep_t *s)
-{
-	int		i;
-
-	if (!ok)
-		SHA256_Update (&t->sha, s->why, strlen (s->why) + 1);
-	put (t, ok ? 1u : 0u);
-	put (t, (uint32_t)world_calls);
-	put (t, (uint32_t)world_chain);
-	put (t, (uint32_t)(world_chain >> 32));
-	for (i = 0; i < SPROBE_WORDS; i++)
-		put (t, (uint32_t)s->state.words[i]);
-	put_outputs (t, &s->pm, &s->step);
-	flush (t);
-}
-
 // a refused step that changed the state record or an output
 static qboolean sstep_changed (const ostep_t *s, const squery_t *q, const char *before)
 {
@@ -1176,7 +1160,7 @@ static void run_sphere (movecode_t *m, int count, otape_result_t *res)
 			res->refused++;
 			res->changed += sstep_changed (&s, &q, before);
 		}
-		shash_step (&t, ok, &s);
+		probe_hash_step (&t, ok, &s, SPROBE_WORDS);
 	}
 	SHA256_Hex (&t.sha, res->digest);
 }

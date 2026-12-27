@@ -80,62 +80,18 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "../../game/q_shared.h"
 #include "../../qcommon/cmsphere.h"
+#include "brushplanes.h"
 
 #define STOP		0.03125f	// DIST_EPSILON, how far before the surface a sweep stops
 #define TOL			1e-5
-#define MAX_SIDES	16
 #define GUARD		8			// doubles after the scratch, which CMS_Clip must not write
 #define SENTINEL	-12345.0
-
-// a brush given as planes: numsides x (normal, dist)
-typedef struct
-{
-	float	planes[4 * MAX_SIDES];
-	int		numsides;
-} brush_t;
-
-static void add_plane (brush_t *b, float x, float y, float z, float dist)
-{
-	float	*p = b->planes + 4 * b->numsides++;
-
-	p[0] = x;
-	p[1] = y;
-	p[2] = z;
-	p[3] = dist;
-}
-
-// the box brush mins..maxs, sides +x, -x, +y, -y, +z, -z; skip: a side to leave out (-1: none)
-static void box_brush (brush_t *b, const vec3_t mins, const vec3_t maxs, int skip)
-{
-	int		i;
-	vec3_t	n;
-
-	b->numsides = 0;
-	for (i=0 ; i<6 ; i++)
-	{
-		if (i == skip)
-			continue;
-		VectorClear (n);
-		n[i >> 1] = (i & 1) ? -1 : 1;
-		add_plane (b, n[0], n[1], n[2], (i & 1) ? -mins[i >> 1] : maxs[i >> 1]);
-	}
-}
 
 static void cube_brush (brush_t *b)
 {
 	static const vec3_t	mins = { -16, -16, -16 }, maxs = { 16, 16, 16 };
 
 	box_brush (b, mins, maxs, -1);
-}
-
-static void wedge_brush (brush_t *b)
-{
-	b->numsides = 0;
-	add_plane (b, -1, 0, 0, 0);
-	add_plane (b, 0, 0, -1, 0);
-	add_plane (b, 0, 1, 0, 64);
-	add_plane (b, 0, -1, 0, 64);
-	add_plane (b, 0.6f, 0, 0.8f, 76.8f);
 }
 
 // the box clip's first pass on one plane moved out by the radius, with CM_ClipPlane's statements: the fraction of an
