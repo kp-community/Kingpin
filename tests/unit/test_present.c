@@ -359,7 +359,7 @@ static void test_contact (void)
 static void test_not_finite (void)
 {
 	const int	scene = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SHAKE
-					| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE;
+					| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE | KPM_PRESENT_AIM;
 	float		*fields[] = { cl.pred.view_vec, cl.pred.origin, cl.pred.error, cl.pred.angles, cl.pred.velocity };
 	clpresent_t	p;
 	int			i;
