@@ -698,6 +698,15 @@ def room_cases() -> Iterator[Case]:
             )
         ],
     )
+    past = 64 + 5.671875  # 8.021 from s's +y +z edge (y 64, z 64): within R of its line
+    yield box.room_case(
+        "cm.strace.past_edge",
+        "CM-SPH-4",
+        "a sphere of radius 8 starting within R of s's long +y +z edge (y and z 69.671875, 8.021 from the edge's "
+        "line) and swept along x past the edge's end at x 384: it slides along the edge and away and meets nothing "
+        "(no curved entry whose touching plane leaves part of the brush in front of it)",
+        [Query(strace((300, past, past), (460, past, past), 8), q.nohit((460, past, past)))],
+    )
     yield box.room_case(
         "cm.strace.masks",
         "CM-SPH-10",

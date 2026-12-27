@@ -334,6 +334,8 @@ cm.strace.bevel 1 strace ss=0 as=0 fr=3effe000 end=43080800,00000000,00000000 pn
 cm.strace.bevel 2 strace ss=0 as=0 fr=3effe000 end=43080800,00000000,00000000 pn=3f800000,00000000,00000000 pd=43000000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
 cm.strace.corner 0 load ok checksum=1852309126
 cm.strace.corner 1 strace ss=0 as=0 fr=3ece8a53 end=437b5cf8,c2894610,42894610 pn=bf13cd3a,bf13cd3a,3f13cd3a pd=c293cd3a pt=3 ps=3 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.past_edge 0 load ok checksum=1852309126
+cm.strace.past_edge 1 strace ss=0 as=0 fr=3f800000 end=43e60000,428b5800,428b5800 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
 cm.strace.masks 0 load ok checksum=1852309126
 cm.strace.masks 1 strace ss=0 as=0 fr=3cffc000 end=c3100800,00000000,00000000 pn=bf800000,00000000,00000000 pd=43000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/p_nx" sf=0 sv=0 ct=10000 ent=0
 cm.strace.masks 2 strace ss=0 as=0 fr=3e3ff800 end=417f8000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c2000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/x_nx" sf=0 sv=0 ct=80000001 ent=0
