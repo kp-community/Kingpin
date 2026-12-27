@@ -3008,17 +3008,19 @@ def kpnp_movecode() -> Scenario:
 
 VEHICLE_PATH = "movecode/vehicle.wasm"  # the example vehicle module (sv_movement), a file of the play's home folder
 MODES_EXT = "KP_DRAFT_MOVE_MODES_1"  # the extension of a client that runs modules which declare their movement types
+ORIENTED_EXT = "KP_DRAFT_MOVE_ORIENTED_1"  # the extension of a client whose engine answers kp_trace_oriented
 MODES_REFUSED = "This server's movement module needs a newer Community Kingpin client."
 
 
 @scenario
 def kpnp_modes_door() -> Scenario:
-    """The server runs the example vehicle module (sv_movement), which declares its movement types and a state record.
-    A KPNP client that offers the movement modules' extension and the declaring modules' one has three extensions
-    active, is sent the level with the movement kp.movecode and the module's SHA-256, fetches the module, enters and is
-    in the game. A KPNP client that offers the movement modules' extension alone, as a client built before declaring
-    modules does, is closed at its HELLO with reason 3 and the sentence that says it needs a newer client, naming the
-    extension: it is sent no level, answers no file, does not enter and has no slot after."""
+    """The server runs the example vehicle module (sv_movement), which declares its movement types and a state record
+    and imports the oriented trace. A KPNP client that offers the movement modules', the declaring modules' and the
+    oriented trace's extensions has four extensions active, is sent the level with the movement kp.movecode and the
+    module's SHA-256, fetches the module, enters and is in the game. A KPNP client that offers the movement modules'
+    extension alone, as a client built before declaring modules does, is closed at its HELLO with reason 3 and the
+    sentence that says it needs a newer client, naming the extensions it lacks: it is sent no level, answers no file,
+    does not enter and has no slot after."""
     s = new(kpnp_modes_door, 7000)
     module = modfile.vehicle_bytes()
     sha = hashlib.sha256(module).hexdigest()
@@ -3026,24 +3028,69 @@ def kpnp_modes_door() -> Scenario:
     s.set("sv_kpnp", "1")
     s.set("sv_movement", VEHICLE_PATH)
     s.content = {VEHICLE_PATH: module}
-    s.client(500, 5500, options=("kpnp", "movecode", "modes", "lab", "files", "fetch=kpmove/")).move(MOVE_MSEC)
+    s.client(500, 5500, options=("kpnp", "movecode", "modes", "oriented", "lab", "files", "fetch=kpmove/")).move(
+        MOVE_MSEC
+    )
     s.client(700, 5500, options=("kpnp", "movecode", "files")).move(MOVE_MSEC)
     s.expect_con(f"Movement module {VEHICLE_PATH} loaded ({len(module)} bytes, SHA-256 {sha})")
     movement = f"movement name=kp.movecode id={sha}"
     s.expect_kpnp_order(1, "connected", f"ext name={MODES_EXT}", "level serial=1", movement)
     s.expect_kpnp(1, f"ext name={modfile.extension()}")
-    s.expect_kpnp_count(1, "ext name=", 3)
+    s.expect_kpnp_count(1, "ext name=", 4)
     s.expect_kpnp_order(
         1, f"file answer path={store} serial=1 entry=", f"{DONE}{store} bytes={len(module)} ", "entered serial=1"
     )
     files_left(s, 1)
     s.expect_gaps(1)
     s.expect(1, "spawned", 5000)
-    s.expect_kpnp(2, f"closed reason=3 cause=1 by_peer=1 text={MODES_REFUSED} (extension {MODES_EXT})")
+    s.expect_kpnp(2, f"closed reason=3 cause=1 by_peer=1 text={MODES_REFUSED} (extensions {MODES_EXT}, {ORIENTED_EXT})")
     s.expect_no_kpnp(2, "level serial=")
     s.expect_no_kpnp(2, "file answer")
     s.expect_no_kpnp(2, "entered serial=")
     s.expect(2, "free", 3000)
+    return s
+
+
+@scenario
+def kpnp_oriented_door() -> Scenario:
+    """The server runs the example vehicle module (sv_movement), which declares its movement types and imports the
+    oriented trace. A KPNP client that offers the movement modules', the declaring modules' and the oriented trace's
+    extensions has four extensions active, is sent the level, fetches the module, enters and is in the game. A client
+    that lacks the oriented trace's alone is closed at its HELLO with reason 3 and the sentence that says it needs a
+    newer client, naming that extension. A client that lacks the declaring modules' too is told of both, in the order
+    of the gates, and one that offers neither extension is told of all three, with the sentence of the first. Each is
+    sent no level, answers no file, does not enter and has no slot after."""
+    s = new(kpnp_oriented_door, 7000)
+    module = modfile.vehicle_bytes()
+    sha = hashlib.sha256(module).hexdigest()
+    store = modfile.store_path(module)
+    s.set("sv_kpnp", "1")
+    s.set("sv_movement", VEHICLE_PATH)
+    s.content = {VEHICLE_PATH: module}
+    s.client(500, 5500, options=("kpnp", "movecode", "modes", "oriented", "lab", "files", "fetch=kpmove/")).move(
+        MOVE_MSEC
+    )
+    s.client(700, 5500, options=("kpnp", "movecode", "modes", "files")).move(MOVE_MSEC)
+    s.client(900, 5500, options=("kpnp", "movecode", "files")).move(MOVE_MSEC)
+    s.client(1100, 5500, options=("kpnp", "files")).move(MOVE_MSEC)
+    movement = f"movement name=kp.movecode id={sha}"
+    s.expect_kpnp_order(1, "connected", f"ext name={ORIENTED_EXT}", "level serial=1", movement)
+    s.expect_kpnp_count(1, "ext name=", 4)
+    s.expect_kpnp_order(
+        1, f"file answer path={store} serial=1 entry=", f"{DONE}{store} bytes={len(module)} ", "entered serial=1"
+    )
+    files_left(s, 1)
+    s.expect_gaps(1)
+    s.expect(1, "spawned", 5000)
+    closed = "closed reason=3 cause=1 by_peer=1 text="
+    s.expect_kpnp(2, f"{closed}{MODES_REFUSED} (extension {ORIENTED_EXT})")
+    s.expect_kpnp(3, f"{closed}{MODES_REFUSED} (extensions {MODES_EXT}, {ORIENTED_EXT})")
+    s.expect_kpnp(4, f"{closed}{MODULE_REFUSED} (extensions {modfile.extension()}, {MODES_EXT}, {ORIENTED_EXT})")
+    for number in (2, 3, 4):
+        s.expect_no_kpnp(number, "level serial=")
+        s.expect_no_kpnp(number, "file answer")
+        s.expect_no_kpnp(number, "entered serial=")
+        s.expect(number, "free", 3000)
     return s
 
 
