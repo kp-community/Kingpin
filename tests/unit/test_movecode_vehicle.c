@@ -20,8 +20,8 @@ See the GNU General Public License for more details.
 // modes. One state record is carried from step to step as the server carries it, and becomes zeros of the new mode
 // where the tape changes mode; most random records also carry the previous step's movement state. The world answers
 // each trace, the body's oriented sweeps too, from a hash of the call's argument bits (the calls' number and order are
-// hashed too), with no floating point arithmetic: every float it returns is built from bits and is finite. Every step's result, its outputs and the
-// record's words are hashed with SHA-256; the hash must be the blessed one on every compiler and every platform.
+// hashed too), with no floating point arithmetic: every float it returns is built from bits and is finite. Every
+// step's result, its outputs and the record's words are hashed with SHA-256; the hash must be the blessed one on every compiler and every platform.
 //
 // To bless (after a change of the module or of the tape): run test_movecode_vehicle, copy the digest that tape_digest
 // reports into BLESSED_DIGEST, run it again, and say in the commit why it changed.
@@ -30,10 +30,11 @@ See the GNU General Public License for more details.
 //
 //   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 16 words  module_opens
 //   Movecode_Run   the tape on a new instance           the blessed digest, no step refused               tape_digest
-//                  the body's sweeps                    oriented: every one a kp_trace_oriented call      tape_digest, step_traces
+//                  the body's sweeps                    oriented: every one a kp_trace_oriented call      step_traces
 //                  the tape again on the same instance  the same digest                          tape_same_instance
 //                  a flat floor, three power to weight  speeds ordered as power over weight, all above 0  three_cars
 //                  the record zeroed before each step   another end position than with it kept       record_matters
+//                  the bike up a ramp's foot and crest  onto the platform, no sweep from a solid      bike_climbs
 //                  the bike turning, then straight on   leans into the turn, then stands up               bike_leans
 //                  traces of the largest finite floats  every step taken, every float word finite    nonfinite_world
 #include <float.h>
@@ -59,6 +60,9 @@ See the GNU General Public License for more details.
 #define REPEAT_RECORDS	2000		// the repeat run uses this many random records
 #define TAPE_SEED		0x76656869636C6573ULL
 #define NUM_ENTS		8			// the entities the world's traces can name
+#define RAMP_X0			256			// the ramp (bike_climbs): it rises a quarter of a unit a unit from here to x = RAMP_X1
+#define RAMP_X1			512
+#define RAMP_TOP		64			// the platform's height from RAMP_X1 on
 #define FLOOR_Z			194			// eighths: a body's bottom a quarter unit above a floor at 0
 
 // ---- the integer generator ----
@@ -699,6 +703,37 @@ static void test_bike_leans (void)
 	TEST_MSG ("lean %.3f (roll %.1f) turning, %.4f straight on", turning, roll, straight);
 }
 
+// the bike at full throttle from rest on the flat, over the ramp's foot and its crest and on to the platform: it ends
+// at the platform's height, 24.25 above it (the body rides that far above the ground), and no sweep or ray of any step
+// starts inside the solid
+static void test_bike_climbs (void)
+{
+	tape_step_t	t;
+	movecode_t	*m;
+	float		z;
+	int			i, solid = 0;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	base_record (&t, MODE_BIKE);
+	t.pm.trace = ramp_trace;
+	t.world.trace_oriented = ramp_oriented;
+	t.pm.s.origin[0] = 64 * 8;
+	for (i = 0; i < 260; i++)
+	{
+		drive (m, &t, 1, 400, 0, true);
+		solid += Movecode_Traces (m)->startsolid + Movecode_Traces (m)->allsolid;
+	}
+	Movecode_Close (m);
+	z = t.pm.s.origin[2] / 8.0f;
+	TEST_CHECK (t.pm.s.origin[0] > (RAMP_X1 + 64) * 8);
+	TEST_CHECK (z > RAMP_TOP + 23 && z < RAMP_TOP + 26);
+	TEST_CHECK (solid == 0);
+	TEST_MSG ("ends at x %.1f, z %.2f, speed %.1f; %d traces from a solid", t.pm.s.origin[0] / 8.0f, z, speed_of (&t),
+		solid);
+}
+
 // the largest finite floats in every float a trace gives
 static trace_t largest_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
@@ -746,6 +781,112 @@ static void test_nonfinite_world (void)
 	Movecode_Close (m);
 	TEST_CHECK (refused == 0 && bad == 0);
 	TEST_MSG ("%d steps refused, %d records with a word that is not finite", refused, bad);
+}
+
+// ---- a ramp: solid below z = 0, and below the slope z = (x - RAMP_X0) / 4 up to the platform at RAMP_TOP ----
+
+// the box's lowest reach along the unit n: the support of its corners, from mins, maxs and axes (NULL: upright)
+static float low_along (const float *n, const float *mins, const float *maxs, const vec3_t *axis)
+{
+	float	low = 0, a, b;
+	int		i;
+
+	for (i = 0; i < 3; i++)
+	{
+		float	along = axis ? DotProduct (n, axis[i]) : n[i];
+
+		a = mins[i] * along;
+		b = maxs[i] * along;
+		low += a < b ? a : b;
+	}
+	return low;
+}
+
+// how far above the ramp the box is when its origin is at p: clear of the floor and of the slope or the platform
+static float ramp_gap (const vec3_t p, const float *mins, const float *maxs, const vec3_t *axis, vec3_t normal)
+{
+	static const float	up[3] = { 0, 0, 1 }, slope[3] = { -0.2425356f, 0, 0.9701425f };	// the slope's unit normal
+	float	flat = p[2] + low_along (up, mins, maxs, axis);
+	float	ramp = DotProduct (slope, p) + 0.2425356f * RAMP_X0 + low_along (slope, mins, maxs, axis);
+	float	top = p[2] - RAMP_TOP + low_along (up, mins, maxs, axis);
+
+	if (flat <= (ramp > top ? ramp : top))
+	{
+		VectorSet (normal, 0, 0, 1);
+		return flat;
+	}
+	if (ramp > top)
+		VectorCopy (slope, normal);
+	else
+		VectorSet (normal, 0, 0, 1);
+	return ramp > top ? ramp : top;
+}
+
+// a box swept from start to end: where the gap above the ramp first goes below 0 (found by sampling, then halving)
+static trace_t ramp_sweep (const vec3_t start, const vec3_t end, const float *mins, const float *maxs,
+	const vec3_t *axis)
+{
+	trace_t	tr;
+	vec3_t	p, normal;
+	float	lo = 0, hi = 1, t;
+	int		i, k;
+
+	memset (&tr, 0, sizeof(tr));
+	tr.surface = &world_surface;
+	tr.fraction = 1;
+	VectorCopy (end, tr.endpos);
+	if (ramp_gap (start, mins, maxs, axis, normal) < 0)
+	{
+		tr.startsolid = true;
+		tr.fraction = 0;
+		VectorCopy (start, tr.endpos);
+		VectorCopy (normal, tr.plane.normal);
+		tr.contents = CONTENTS_SOLID;
+		return tr;
+	}
+	for (k = 1; k <= 64; k++)
+	{
+		for (i = 0; i < 3; i++)
+			p[i] = start[i] + (float)k / 64 * (end[i] - start[i]);
+		if (ramp_gap (p, mins, maxs, axis, normal) < 0)
+		{
+			hi = (float)k / 64;
+			lo = (float)(k - 1) / 64;
+			break;
+		}
+	}
+	if (hi == 1 && lo == 0)
+		return tr;
+	for (k = 0; k < 24; k++)
+	{
+		t = (lo + hi) / 2;
+		for (i = 0; i < 3; i++)
+			p[i] = start[i] + t * (end[i] - start[i]);
+		if (ramp_gap (p, mins, maxs, axis, normal) < 0)
+			hi = t;
+		else
+			lo = t;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		tr.endpos[i] = start[i] + lo * (end[i] - start[i]);
+		p[i] = start[i] + hi * (end[i] - start[i]);
+	}
+	ramp_gap (p, mins, maxs, axis, tr.plane.normal);
+	tr.fraction = lo;
+	tr.contents = CONTENTS_SOLID;
+	tr.ent = (struct edict_s *)&world_ents[0];
+	return tr;
+}
+
+static trace_t ramp_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	return ramp_sweep (start, end, mins, maxs, NULL);
+}
+
+static trace_t ramp_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+{
+	return ramp_sweep (start, end, box->mins, box->maxs, box->axis);
 }
 
 static int	floor_traces;		// floor_trace's calls, through counted_trace
@@ -799,6 +940,7 @@ TEST_LIST = {
 	{ "three_cars", test_three_cars },
 	{ "record_matters", test_record_matters },
 	{ "bike_leans", test_bike_leans },
+	{ "bike_climbs", test_bike_climbs },
 	{ "nonfinite_world", test_nonfinite_world },
 	{ "step_traces", test_step_traces },
 	{ NULL, NULL }

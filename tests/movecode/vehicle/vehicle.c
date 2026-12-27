@@ -27,7 +27,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * and roll, and which wheels touch; with none touching, gravity pulls. The bike leans into a turn, toward the lean
  * that turn needs at its speed, and its roll is the lean. The body is swept as a box turned with the vehicle (its
  * heading and the ground's pitch and roll) from the old position to the new; what it hits it slides along. The box
- * the step reports, which other entities see, is the largest upright one inside it. A command is cut into equal substeps of at most 16 ms (at most 16 of them).
+ * the step reports, which other entities see, is the largest upright one inside it. The box is lifted CLEARANCE above
+ * the body's bottom, so that the wheels, whose rays carry the body, meet a slope before the box does. A command is cut
+ * into equal substeps of at most 16 ms (at most 16 of them).
  *
  * What moves the vehicle depends only on a trace's fraction, end position, normal, allsolid and startsolid: the
  * server and the client name entities differently, so an entity token only fills groundentity.
@@ -74,11 +76,12 @@ IMPORT(kp_trace_oriented) void kp_trace_oriented (int32_t offset, int32_t length
 #define BOTTOM			-24.0		// the body's box: half-width 24, from 24 below the origin to 48 above
 #define TOP				48.0
 #define HALF_WIDTH		24.0
-#define BODY_MASK		0x2010003	// what stops the body: the bits of MASK_PLAYERSOLID (solid, window, player clip, monster)
+#define BODY_MASK		0x2010003	// what stops the body: MASK_PLAYERSOLID's bits (solid, window, player clip, monster)
 #define VIEW_HEIGHT		40.0
 #define STEP_UP			18.0		// the ground is looked for from this far above the body's bottom
 #define REACH			6.0			// to this far below it
 #define GAP				0.25		// the body rides this far above the ground
+#define CLEARANCE		8.0			// the swept box's bottom is this far above the body's
 #define FLOOR_NZ		0.7			// a surface whose normal is steeper than this is a wall, not ground
 #define FULL_MOVE		400.0		// forwardmove or sidemove for full throttle or steering
 #define PEAK_SLIP		0.1			// the slip angle of a tyre's greatest sideways force, radians
@@ -132,7 +135,9 @@ typedef struct
 static kpm_io_t		io;
 static record_t		rec;
 static kpm_otrace_t	otrace;
-static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM }, body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
+// the box that is swept, and from which the step's upright box is made: the body's, lifted by CLEARANCE
+static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
+static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
 // the bike's view rolls with its lean and pitches with the ground, and its chase camera follows its heading (word 0)
 static const kpm_decl_t	decl =
 {
@@ -206,8 +211,8 @@ static void unit_pair (double angle, double *sn, double *cs)
 }
 
 // the body's axes in the world: forward, left (the engine's left vector) and up (forward cross left), from the
-// heading and the ground's pitch (nose down) and roll (right side down), as the engine turns angles. The bike's box is
-// not leaned: its roll is the lean of the rider, not of the ground.
+// heading and the ground's pitch (nose down) and roll (right side down), as the engine turns angles. The bike's ground
+// has no roll (two wheels): its record's roll is the rider's lean, which does not turn the box.
 static void body_axes (const vehicle_t *v, const sim_t *s, double axis[3][3])
 {
 	double	sy, cy, sp, cp, sr, cr;
@@ -226,28 +231,39 @@ static void body_axes (const vehicle_t *v, const sim_t *s, double axis[3][3])
 	axis[2][2] = axis[0][0] * axis[1][1] - axis[0][1] * axis[1][0];
 }
 
-// the largest upright box that lies inside the body turned to axis: the body's own box scaled toward the origin
+// the largest scale, at most the given one, at which a * scale + c stays within lo .. hi (c is within them)
+static double fit (double a, double c, double lo, double hi, double scale)
+{
+	if (a > 0 && a + c > hi)
+		return v_hold ((hi - c) / a, 0, scale);
+	if (a < 0 && a + c < lo)
+		return v_hold ((lo - c) / a, 0, scale);
+	return scale;
+}
+
+// the largest upright box that lies inside the body turned to axis, its x and y scaled alike and its z on its own,
+// from the swept box toward the origin: z only as far as the pitch and roll need, x and y as far as those and the yaw
 static void upright_box (const double axis[3][3], float *mins, float *maxs)
 {
-	double	scale = 1;
-	int		corner, i, j;
+	double	sz = 1, sxy = 1;
+	int		corner, i, k;
 
+	for (k = 0 ; k < 2 ; k++)
+		for (i = 0 ; i < 3 ; i++)
+			sz = fit ((k ? body_maxs[2] : body_mins[2]) * axis[i][2], 0, body_mins[i], body_maxs[i], sz);
 	for (corner = 0 ; corner < 8 ; corner++)
 		for (i = 0 ; i < 3 ; i++)
-		{	// how far this corner of the upright box reaches along the body's axis i, against the body's limit
-			double	reach = 0;
+		{
+			double	xy = (corner & 1 ? body_maxs[0] : body_mins[0]) * axis[i][0]
+				+ (corner >> 1 & 1 ? body_maxs[1] : body_mins[1]) * axis[i][1];
+			double	z = sz * (corner >> 2 & 1 ? body_maxs[2] : body_mins[2]) * axis[i][2];
 
-			for (j = 0 ; j < 3 ; j++)
-				reach += (corner >> j & 1 ? body_maxs[j] : body_mins[j]) * axis[i][j];
-			if (reach > body_maxs[i])
-				scale = v_hold (body_maxs[i] / reach, 0, scale);
-			else if (reach < body_mins[i])
-				scale = v_hold (body_mins[i] / reach, 0, scale);
+			sxy = fit (xy, z, body_mins[i], body_maxs[i], sxy);
 		}
 	for (i = 0 ; i < 3 ; i++)
 	{
-		mins[i] = (float)(body_mins[i] * scale);
-		maxs[i] = (float)(body_maxs[i] * scale);
+		mins[i] = (float)(body_mins[i] * (i < 2 ? sxy : sz));
+		maxs[i] = (float)(body_maxs[i] * (i < 2 ? sxy : sz));
 	}
 }
 
@@ -391,7 +407,11 @@ static void sweep (const vehicle_t *v, sim_t *s, double dt)
 	body_axes (v, s, axis);
 	trace_body (s->pos, end, axis);
 	if (t->allsolid)
+	{
+		for (i = 0 ; i < 3 ; i++)
+			s->vel[i] = 0;
 		return;
+	}
 	if (!(t->fraction < 1) || !unit_normal (t, n))
 	{
 		for (i = 0 ; i < 3 ; i++)
@@ -453,7 +473,7 @@ static void ground (const vehicle_t *v, sim_t *s)
 	s->grad[0] = along * c - side * sn;
 	s->grad[1] = along * sn + side * c;
 	body_axes (v, s, axis);
-	s->pos[2] = v_hold (sum / count + (GAP - BOTTOM) * axis[2][2], s->lo, s->hi);
+	s->pos[2] = v_hold (sum / count + (GAP - BOTTOM) / axis[2][2], s->lo, s->hi);
 	s->vel[2] = s->grad[0] * s->vel[0] + s->grad[1] * s->vel[1];
 }
 
