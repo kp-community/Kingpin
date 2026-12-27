@@ -712,8 +712,6 @@ Scenes that pin a fix:
   scene's words cannot hold the quotes of its body) and run it: it runs 15 times, then `ALIAS_LOOP_COUNT`, and the
   client goes on. The structured log counts the runs (one `print` line and a `log.repeats` line of 14).
 
-Scenes that pin a fix:
-
 - `casings_pause_demo`: a recording with casings in the air is played back, paused and resumed; `cl_casinglist`
   before, during and after the pause.
 
