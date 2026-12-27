@@ -463,6 +463,7 @@ static int		scene_count, scene_next, scene_line;	// the lines, the next to run, 
 static qboolean	scene_on;			// a scene is played (it may have no sv lines)
 static qboolean	scene_halted;		// a changemap ran: nothing more until the next map
 static int		scene_player = 1;	// the client the player verbs address (player)
+static char		scene_beginstuff[1024];	// text stuffed to each client that enters the game (beginstuff; "": none)
 static glide_t	glides[MAX_EDICTS];
 static short	inventory[MAX_ITEMS];
 
@@ -637,7 +638,7 @@ static const struct
 	{ "density2", CS_DENSITY2, 1 },
 	{ "fogval2", CS_FOGVAL2, 1 },
 	{ "sky", CS_SKY, 1 },
-	{ "statusbar", CS_STATUSBAR, 1 },
+	{ "statusbar", CS_STATUSBAR, CS_AIRACCEL - CS_STATUSBAR },
 	{ "light", CS_LIGHTS, MAX_LIGHTSTYLES },
 	{ "sound", CS_SOUNDS, MAX_SOUNDS },
 	{ "lightflare", CS_LIGHTFLARES, MAX_LIGHTFLARES },
@@ -645,18 +646,25 @@ static const struct
 	{ "general", CS_GENERAL, MAX_GENERAL }
 };
 
+// the status bar's own slot runs on through the later ones: the longest string the server sets there is its
+// SV_MAX_CONFIGSTRING (server/server.h), below the room of the slots up to CS_AIRACCEL
+#define SCENE_STATUSBAR_MAX	1357
+
 static void Scene_Configstring (int argc, char **argv)
 {
-	int		i;
+	int		i, index;
+	size_t	longest;
 
 	Scene_Need (argc, 3, "cs");
 	for (i = 0; i < (int)(sizeof(scene_cs) / sizeof(scene_cs[0])); i++)
 	{
 		if (strcmp (argv[3], scene_cs[i].name))
 			continue;
-		if (strlen (argv[5]) >= MAX_QPATH)
+		index = scene_cs[i].first + Scene_Int (argv[4], 0, scene_cs[i].count - 1);
+		longest = index == CS_STATUSBAR ? SCENE_STATUSBAR_MAX : MAX_QPATH - 1;
+		if (strlen (argv[5]) > longest)
 			Scene_Error ("too long for a configstring:", argv[5]);
-		gi.configstring (scene_cs[i].first + Scene_Int (argv[4], 0, scene_cs[i].count - 1), argv[5]);
+		gi.configstring (index, argv[5]);
 		return;
 	}
 	Scene_Error ("not a configstring a scene sets:", argv[3]);
@@ -1092,6 +1100,23 @@ static void Scene_Send (const char *target, vec3_t origin, const char *verb)
 		gi.multicast (origin, (multicast_t)targets[i].to);
 }
 
+// text for a client's command buffer, as a game's stuffcmd
+static void Scene_Stuff (edict_t *ent, char *text)
+{
+	gi.WriteByte (SVC_STUFFTEXT);
+	gi.WriteString (text);
+	gi.unicast (ent, true);
+}
+
+// the text stuffed to each client as it enters the game, from then on; "" for none
+static void Scene_BeginStuff (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	if (strlen (argv[3]) >= sizeof(scene_beginstuff))
+		Scene_Error ("too long for", argv[2]);
+	strcpy (scene_beginstuff, argv[3]);
+}
+
 // a temporary entity (an explosion) at a point, sent to the clients its target names
 static void Scene_TempEntity (int argc, char **argv)
 {
@@ -1114,10 +1139,22 @@ static qboolean Scene_InRange (const vec3_t v, double bound)
 	return fabsf (v[0]) <= bound && fabsf (v[1]) <= bound && fabsf (v[2]) <= bound;
 }
 
-// a temporary entity of any layout: after the message number, one field for each letter of the layout, from the words
-// that follow (b byte, s short, p position (three words), d normal table index (a byte), a angle in degrees). The first
-// letter is a b, the type.
-static void Scene_TEvent (int argc, char **argv)
+// a position field of a layout: the three words at argv[word], within the level's range, written
+static void Scene_MessagePos (int argc, char **argv, int word, const char *layout, vec3_t v)
+{
+	if (word + 3 > argc)
+		Scene_Error ("the layout has more fields than words:", layout);
+	Scene_Vector (argv + word, v);
+	if (!Scene_InRange (v, level_wide ? KP_MOVE_WIDE_BOUND : 4095))
+		Scene_Error ("a position outside the level's range in", layout);
+	gi.WritePosition (v);
+}
+
+// a message of any layout (msg), or after the message number first a temporary entity of any layout (te: first is
+// SVC_TEMP_ENTITY; -1 for msg): one field for each letter of the layout, from the words that follow (b byte, s short,
+// p position (three words), d normal table index (a byte), a angle in degrees, z one word as a string). The first letter
+// is a b: the message's number, or the temporary entity's type.
+static void Scene_Message (int argc, char **argv, int first)
 {
 	const char	*layout;
 	edict_t		*player;
@@ -1126,13 +1163,14 @@ static void Scene_TEvent (int argc, char **argv)
 	int			word = 5, i;
 
 	if (argc < 6)
-		Scene_Error ("not the number of words for", "te");
+		Scene_Error ("not the number of words for", argv[2]);
 	layout = argv[4];
 	if (layout[0] != 'b')
-		Scene_Error ("a layout starts with b (the type), not:", layout);
-	player = Scene_Player ("te");
+		Scene_Error ("a layout starts with b (the number or the type), not:", layout);
+	player = Scene_Player (argv[2]);
 	VectorCopy (player->s.origin, origin);
-	gi.WriteByte (SVC_TEMP_ENTITY);
+	if (first >= 0)
+		gi.WriteByte (first);
 	for (i = 0; layout[i]; i++)
 	{
 		if (word >= argc)
@@ -1151,14 +1189,12 @@ static void Scene_TEvent (int argc, char **argv)
 		case 'a':
 			gi.WriteAngle (Scene_Float (argv[word++]));
 			break;
+		case 'z':
+			gi.WriteString (argv[word++]);
+			break;
 		case 'p':
-			if (word + 3 > argc)
-				Scene_Error ("the layout has more fields than words:", layout);
-			Scene_Vector (argv + word, v);
+			Scene_MessagePos (argc, argv, word, layout, v);
 			word += 3;
-			if (!Scene_InRange (v, level_wide ? KP_MOVE_WIDE_BOUND : 4095))
-				Scene_Error ("a position outside the level's range in", layout);
-			gi.WritePosition (v);
 			if (!placed)
 				VectorCopy (v, origin);
 			placed = true;
@@ -1169,7 +1205,7 @@ static void Scene_TEvent (int argc, char **argv)
 	}
 	if (word != argc)
 		Scene_Error ("the layout has fewer fields than words:", layout);
-	Scene_Send (argv[3], origin, "te");
+	Scene_Send (argv[3], origin, argv[2]);
 }
 
 // a muzzle flash (kind 1 svc_muzzleflash, 2 svc_muzzleflash2, 3 svc_muzzleflash3) of an entity: its number and a
@@ -1673,10 +1709,10 @@ static qboolean Scene_Run (int argc, char **argv)
 	else if (!strcmp (verb, "stuff"))
 	{
 		Scene_Need (argc, 1, verb);
-		gi.WriteByte (SVC_STUFFTEXT);
-		gi.WriteString (argv[3]);
-		gi.unicast (Scene_Player (verb), true);
+		Scene_Stuff (Scene_Player (verb), argv[3]);
 	}
+	else if (!strcmp (verb, "beginstuff"))
+		Scene_BeginStuff (argc, argv);
 	else if (!strcmp (verb, "player"))
 	{
 		Scene_Need (argc, 1, verb);
@@ -1701,7 +1737,9 @@ static qboolean Scene_Run (int argc, char **argv)
 	else if (!strcmp (verb, "tent"))
 		Scene_TempEntity (argc, argv);
 	else if (!strcmp (verb, "te"))
-		Scene_TEvent (argc, argv);
+		Scene_Message (argc, argv, SVC_TEMP_ENTITY);
+	else if (!strcmp (verb, "msg"))
+		Scene_Message (argc, argv, -1);
 	else if (!strcmp (verb, "mflash"))
 		Scene_MuzzleFlash (argc, argv);
 	else if (!strcmp (verb, "damage"))
@@ -1973,6 +2011,8 @@ static void Game_ClientBegin (edict_t *ent)
 	Place (ent);
 	client->ps.fov = 90;
 	gi.linkentity (ent);
+	if (scene_beginstuff[0])
+		Scene_Stuff (ent, scene_beginstuff);
 	gi.bprintf (PRINT_HIGH, "%s entered the game\n", Name (ent));
 	PrintRate (ent);
 	if (level_wide)
@@ -2091,6 +2131,27 @@ static void Game_Mark (void)
 	(gi.dprintf) ("mark argc=%d n=[%s] text=[%s] args=[%s] lev=%d\n", argc, n, text, args, lev);
 }
 
+// a client command's text as an answer shows it: every byte below 32, and byte 127, as '?'
+static void Game_Shown (const char *in, char *out, size_t size)
+{
+	size_t	i;
+
+	for (i = 0; in[i] && i < size - 1; i++)
+		out[i] = (byte)in[i] < 32 || (byte)in[i] == 127 ? '?' : in[i];
+	out[i] = 0;
+}
+
+// the answer to a check word (a command that starts with kpcheck or with byte 127): its name and arguments as the game
+// got them
+static void Game_CheckWord (edict_t *ent)
+{
+	char	name[256], args[512];
+
+	Game_Shown (gi.argv (0), name, sizeof(name));
+	Game_Shown (gi.args (), args, sizeof(args));
+	gi.cprintf (ent, PRINT_HIGH, "check name=[%s] args=[%s]\n", name, args);
+}
+
 static void Game_ClientCommand (edict_t *ent)
 {
 	char	*cmd = gi.argv (0);
@@ -2112,6 +2173,8 @@ static void Game_ClientCommand (edict_t *ent)
 		ent->s.origin[2] += 16;
 		gi.linkentity (ent);
 	}
+	else if (!strncmp (cmd, "kpcheck", 7) || cmd[0] == 127)
+		Game_CheckWord (ent);
 	else
 		gi.cprintf (ent, PRINT_HIGH, "Unknown command \"%s\"\n", cmd);
 }
