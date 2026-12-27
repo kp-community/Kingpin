@@ -79,8 +79,8 @@ def _brush(b: Bsp, sides: Sequence[int]) -> int:
     return len(b.brushes) - 1
 
 
-def ramp_map() -> bytes:
-    """the file. The ramp is a wedge brush (x RAMP_X0 to RAMP_X1) whose top ends at the platform's top, and the
+def ramp_map(*, qbsp: bool = False) -> bytes:
+    """the file (qbsp: in the QBSP map layout, Bsp.pack). The ramp is a wedge brush (x RAMP_X0 to RAMP_X1) whose top ends at the platform's top, and the
     platform a box brush of its own from RAMP_X1 on, so that the two meet along an edge with no brush across it; the
     wedge is deliberately left unbevelled at that edge (a seventh side would take a brush writer of its own). Every
     solid is a brush in leaf 0, the solid leaf, as in bsp.wide_corridor. The tree: the room's five walls (floor
@@ -166,9 +166,9 @@ def ramp_map() -> bytes:
     b.nodes[cut_platform].children = [-(above_platform + 1), -1]
     b.models = [((0, 0, 0), (LENGTH, WIDTH, HEIGHT), (0, 0, 0), chain[0], 0, len(b.faces))]
     world = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n'
-    return b.pack(world + START, ONE_CLUSTER, [(0, 0), (0, 0)], ())
+    return b.pack(world + START, ONE_CLUSTER, [(0, 0), (0, 0)], (), qbsp=qbsp)
 
 
-def maps() -> dict[str, bytes]:
-    """the ramp's map by file name"""
-    return {"gen_ramp": ramp_map()}
+def maps(*, qbsp: bool = False) -> dict[str, bytes]:
+    """the ramp's map by file name; qbsp: in the QBSP map layout (the loader tests compare it with the map's twin)"""
+    return {"gen_ramp": ramp_map(qbsp=qbsp)}

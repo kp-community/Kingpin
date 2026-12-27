@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, limits, overlay, tiles
+from gen import bsp, bspxlight, formats, limits, overlay, ramp, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -161,6 +161,8 @@ def _world(root: Path) -> None:
     for name, (builder, size, qbsp) in LIMIT_MAPS.items():
         write(root, f"maps/{name}.bsp", builder(size, qbsp=qbsp))
     for name, data in bspxlight.maps().items():
+        write(root, f"maps/{name}.bsp", data)
+    for name, data in ramp.maps().items():
         write(root, f"maps/{name}.bsp", data)
     _overlays(root)
     _images(root)
