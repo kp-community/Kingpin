@@ -2177,14 +2177,12 @@ def casings_pause() -> Scene:
         f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 10 ejected, 10 live",
         casing_counts(events=10, ejected=10, expired=0, impacts=11, rests=1),
     ]
-    # after the pause the ejections go on (14 events, 7 casings gone); the counters line also shows the pause counted
-    # as 405 dropped steps of the casings' clock (a hitch)
+    # after the pause the ejections go on (14 events, 4 casings gone); the pause is not counted as dropped steps of the
+    # casings' clock (a hitch), and used up none of their life
     s.prints += [
         *held,
-        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 14 ejected, 7 live",
-        casing_counts(events=14, ejected=14, expired=7, impacts=19, rests=2).replace(
-            "hitch steps dropped 0", "hitch steps dropped 405"
-        ),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 14 ejected, 10 live",
+        casing_counts(events=14, ejected=14, expired=4, impacts=20, rests=2),
     ]
     return s
 
@@ -2195,8 +2193,7 @@ def casings_pause_demo() -> Scene:
     records; the recording is played back (with developer set, which keeps the screen on through the demo's start, so
     scenes are built) and paused while casings from its ejections are in the air, then goes on. cl_casinglist before,
     during and after the pause. A paused demo's server sends nothing, so the client's clock runs on and is set back
-    when the demo goes on; the casings must neither jump nor stand still after it. The expected lines are what the
-    client prints before the fix of the casings' clock (#522)."""
+    when the demo goes on; the casings must neither jump nor stand still after it."""
     s = new(casings_pause_demo, frames=640)
     s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
     s.home_files[BOX_EJECT] = EJECT_FILE

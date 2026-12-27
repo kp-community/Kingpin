@@ -58,6 +58,8 @@ static pending_t	pend[CASE_MAX_PENDING];
 static int			npend;
 static int			ej_loaded;			// loaded ejectors: every hook tests this
 int					ej_hide_active;		// the model index the packet entities skip this frame (0: none)
+static int			cas_scene_have;		// a scene was built since the last clear
+static int			cas_scene_time, cas_scene_epoch, cas_scene_frame;	// that scene's time, epoch and framecount
 
 // what CL_AddViewWeapon submitted this frame
 static struct
@@ -215,6 +217,7 @@ void CL_CasingsClear (void)
 	ej_hide_active = 0;
 	gun.valid = 0;
 	memset (&st, 0, sizeof(st));
+	cas_scene_have = 0;
 }
 
 // removes the casings in the air and the ejections still to come; the map's ejectors stay loaded
@@ -292,12 +295,36 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 	gun.lefthand = Cvar_VariableValue ("hand") == 1;
 }
 
+// time that passed while no scene was built (a pause) is not a hitch: the casings and the pending ejections move on by it
+static void CasSkipPause (const kpframe_t *frame)
+{
+	int		gap = 0, i, k;
+
+	if (cas_scene_have && frame->epoch == cas_scene_epoch && frame->framecount - cas_scene_frame > 1)
+		gap = frame->time - cas_scene_time - frame->frame_ms;
+	cas_scene_have = 1;
+	cas_scene_time = frame->time;
+	cas_scene_epoch = frame->epoch;
+	cas_scene_frame = frame->framecount;
+	if (gap <= 0)
+		return;
+	for (k = 0; k < ej_n; k++)
+		for (i = 0; i < ej[k].nlive; i++)
+		{
+			ej[k].live[i].t0 += gap;
+			ej[k].live[i].end_ms += gap;
+		}
+	for (i = 0; i < npend; i++)
+		pend[i].t += gap;
+}
+
 // SceneAssembling: the model index the packet entities skip while the view weapon has an ejector with `hide model`
 static void CL_CasingsHideBegin (void *user, const kpframe_t *frame)
 {
 	const ranim_def_t			*d;
 	ejector_t					*e;
 
+	CasSkipPause (frame);
 	ej_hide_active = 0;
 	if (!ej_loaded || !cl_casings->value)
 		return;
