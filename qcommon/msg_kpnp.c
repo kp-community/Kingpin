@@ -502,6 +502,11 @@ const msgk_table_t *MSG_KpnpTableOf (int cs, int *index)
 	return NULL;
 }
 
+int MSG_KpnpEntryOf (int cs)
+{
+	return cs > CS_STATUSBAR && cs < CS_AIRACCEL ? CS_STATUSBAR : cs;
+}
+
 const msgk_table_t *MSG_KpnpTableNamed (const char *name)
 {
 	const msgk_table_t	*t;

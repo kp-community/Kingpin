@@ -111,7 +111,7 @@ if(KP_KPNP_DIR)
 	kp_unit_test(msg_kpnp ../../qcommon/msg_kpnp.c ../../qcommon/msg.c ../../qcommon/restable.c)
 	target_link_libraries(test_msg_kpnp PRIVATE ${KP_KPNP_LIBRARIES})
 	# the units the server gives a KPNP client, against a fake library: libkpnp's headers, not its code
-	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../qcommon/msg.c fakes_svkpnp.c)
+	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../qcommon/msg.c ../../qcommon/msg_tent.c fakes_svkpnp.c)
 	target_include_directories(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_compile_definitions(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_COMPILE_DEFINITIONS>)
 	# the extensions a KPNP shell offers, in the engine's own net_kpnp.c
