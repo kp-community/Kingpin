@@ -286,6 +286,9 @@ static void test_door_order (void)
 	hello (hello_movecode, true, true, false);
 	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVEMODES ", " NETKPNP_EXT_MOVEORIENTED ")"));
 
+	hello (hello_movecode, true, false, false);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEMODES ")"));
+
 	hello (hello_wide, true, true, false);
 	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ", "
 		NETKPNP_EXT_MOVEORIENTED ")"));
@@ -304,6 +307,7 @@ static void test_door_order (void)
 
 	fake_module = false;
 	cl->kpnp.hello = false;
+	cl->netchan.remote_address.type = NA_IP;
 	Fake_Connected (1);
 	SV_KpnpFrame ();
 	TEST_CHECK (admitted ());

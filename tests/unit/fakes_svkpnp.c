@@ -73,8 +73,11 @@ void FakeSv_Reset (void)
 
 void Fake_Connected (uint32_t id)
 {
-	kpnp_server_event	*ev = &fake_events[fake_event_count++];
+	kpnp_server_event	*ev;
 
+	if (fake_event_count == FAKE_MAX_EVENTS)
+		abort ();
+	ev = &fake_events[fake_event_count++];
 	memset (ev, 0, sizeof(*ev));
 	ev->size = sizeof(*ev);
 	ev->kind = KPNP_SEV_CONNECTED;
