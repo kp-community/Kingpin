@@ -17,6 +17,10 @@ See the GNU General Public License for more details.
 #include "../qcommon/movelevel.h"
 #include "cl_present.h"
 
+// the effects the scene draws from the predicted state: off for a frame whose state is not all numbers
+#define CL_PRESENT_SCENE	(KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SHAKE \
+							| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE)
+
 // the heading in the predicted record's float word word, in degrees; false when the record is another movement type's
 // than the frame's, or the word is not a number
 static qboolean CL_PresentHeading (int word, float *heading)
@@ -40,6 +44,127 @@ static void CL_PresentVelocity (vec3_t velocity)
 		velocity[i] = cl.pred.end_seq ? cl.pred.velocity[i] : cl.frame.pmw.velocity[i] * 0.125f;
 }
 
+// whether the last prediction run left local words (none after a refused step), and they are the frame's movement type's
+static qboolean CL_PresentWords (void)
+{
+	return cl.predlocal.local.floats + cl.predlocal.local.ints > 0
+		&& cl.predlocal.mode == cl.frame.playerstate.pmove.pm_type;
+}
+
+// the local float word word, when it is a float word of the region and a number from lo to hi
+static qboolean CL_PresentFloat (int word, float lo, float hi, float *value)
+{
+	const movecode_local_t	*local = &cl.predlocal.local;
+	float					f;
+
+	if (!CL_PresentWords () || word < 0 || word >= local->floats)
+		return false;
+	memcpy (&f, &local->words[word], sizeof(f));
+	if (!(f >= lo && f <= hi))
+		return false;
+	*value = f;
+	return true;
+}
+
+// the local integer word word, when it is an integer word of the region
+static qboolean CL_PresentInt (int word, int *value)
+{
+	const movecode_local_t	*local = &cl.predlocal.local;
+
+	if (!CL_PresentWords () || word < local->floats || word >= local->floats + local->ints)
+		return false;
+	*value = local->words[word];
+	return true;
+}
+
+// voice i of the mode's presentation: its sound, and its pitch and volume in their ranges; false (and the voice all 0)
+// when one of them is not there
+static qboolean CL_PresentVoice (clpresent_t *p, int i)
+{
+	const kpm_voice_t	*v = &p->rules->voice[i];
+	clvoice_t			*out = &p->voice[i];
+	int					entity = 0;
+
+	if (v->sound == KPM_VOICE_ENTITY)
+	{	// the player's own entity, while it is in the frame (the server names the player)
+		if (cl.playernum >= 0 && cl.playernum < MAX_CLIENTS
+			&& cl_entities[cl.playernum + 1].serverframe == cl.frame.serverframe)
+		{
+			entity = cl.playernum + 1;
+			out->sound = cl_entities[entity].current.sound;
+		}
+	}
+	else if (v->sound > 0 && v->sound <= PM_NUM_VALUES)
+		out->sound = cl.frame.movevalues[v->sound - 1];
+	if (out->sound <= 0 || !CL_PresentFloat (v->pitch_word, KPM_PRESENT_MIN_PITCH, KPM_PRESENT_MAX_PITCH, &out->pitch)
+		|| !CL_PresentFloat (v->volume_word, 0, 1, &out->volume))
+	{
+		memset (out, 0, sizeof(*out));
+		return false;
+	}
+	if (entity)
+		p->voice_entity = entity;
+	return true;
+}
+
+// the smoke's slip and the wheels that touch (the contact word's bits below num_wheels); false (and both 0) when one of
+// them is not there
+static qboolean CL_PresentSmoke (clpresent_t *p)
+{
+	const kpm_present_t	*r = p->rules;
+
+	if (r->num_wheels < 1 || r->num_wheels > KPM_MAX_WHEELS || !CL_PresentFloat (r->slip_word, 0, 1, &p->slip)
+		|| !CL_PresentInt (r->contact_word, &p->contact))
+	{
+		p->slip = 0;
+		p->contact = 0;
+		return false;
+	}
+	p->contact &= (1 << r->num_wheels) - 1;
+	return true;
+}
+
+// whether every vector is all numbers
+static qboolean CL_PresentFinite (const float *const *v, int count)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (!isfinite (v[i][0]) || !isfinite (v[i][1]) || !isfinite (v[i][2]))
+			return false;
+	}
+	return true;
+}
+
+// the effects of the mode's presentation that are on this frame (p->on), each with its signal checked against its range
+static void CL_PresentSignals (clpresent_t *p)
+{
+	const kpm_present_t	*r = p->rules;
+	const float			*state[] = { p->velocity, cl.pred.origin, cl.pred.error, cl.pred.angles, cl.pred.view_vec };
+	int					on = r->flags & KPM_PRESENT_ALL;
+	int					i;
+
+	if ((on & KPM_PRESENT_LOOK) && !CL_PresentFloat (r->yaw_rate_word, -KPM_PRESENT_MAX_TURN, KPM_PRESENT_MAX_TURN,
+		&p->yaw_rate))
+		on &= ~KPM_PRESENT_LOOK;
+	if ((on & KPM_PRESENT_SHAKE) && !CL_PresentFloat (r->shake_word, 0, KPM_PRESENT_MAX_SHAKE, &p->shake))
+		on &= ~KPM_PRESENT_SHAKE;
+	if ((on & KPM_PRESENT_FOV_WORD) && !CL_PresentFloat (r->fov_word, -KPM_PRESENT_MAX_FOV, KPM_PRESENT_MAX_FOV,
+		&p->fov))
+		on &= ~KPM_PRESENT_FOV_WORD;
+	if ((on & KPM_PRESENT_SMOKE) && !CL_PresentSmoke (p))
+		on &= ~KPM_PRESENT_SMOKE;
+	for (i = 0; i < KPM_MAX_VOICES; i++)
+	{
+		if ((on & (KPM_PRESENT_VOICE0 << i)) && !CL_PresentVoice (p, i))
+			on &= ~(KPM_PRESENT_VOICE0 << i);
+	}
+	if (!isfinite (cl.pred.step) || !CL_PresentFinite (state, (int)(sizeof(state) / sizeof(state[0]))))
+		on &= ~CL_PRESENT_SCENE;
+	p->on = on;
+}
+
 /*
 ===============
 CL_ModulePresent
@@ -59,6 +184,7 @@ qboolean CL_ModulePresent (clpresent_t *p)
 		p->view &= ~KPM_VIEW_CHASE_HEADING;
 	p->rules = v.present;
 	CL_PresentVelocity (p->velocity);
-	// the signals and the voices are not read yet: every effect is off
+	if (p->rules)
+		CL_PresentSignals (p);
 	return true;
 }
