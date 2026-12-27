@@ -4405,6 +4405,7 @@ def kpnp_vehicle_bike_chase() -> Scene:
     s.twin = False
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     s.sv(ENTER, "ps", "entpart", 7, TWOBOX, 0)
+    s.cl(2, "set cam_aim 1")
     return s
 
 
@@ -4486,6 +4487,7 @@ def kpnp_vehicle_camera() -> Scene:
     in_vehicle(s, PM_BIKE, VEHICLE_START)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set cam_aim 1")
     for frame, command in (
         (140, "+forward"),
         (200, "viewpos"),
@@ -4532,6 +4534,8 @@ def kpnp_vehicle_aim() -> Scene:
     with_vehicle(s)
     in_vehicle(s, PM_BIKE, VEHICLE_START)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(120, "cam_aim")
+    s.cl(121, "set cam_aim 1")
     s.cl(130, "set cl_showmiss 1")
     s.cl(130, "set crosshair 1")
     for frame, command in (
@@ -4548,6 +4552,8 @@ def kpnp_vehicle_aim() -> Scene:
     ):
         s.cl(frame, command)
     s.prints += [
+        # 120: the camera stays on the aim by default (cam_aim 2); the scene then sets 1 for the hold
+        '"cam_aim" is "2"',
         # 283: turning, the camera short of the aim
         "(326 134 129) : 348",
         "crosshair (393 218)",
