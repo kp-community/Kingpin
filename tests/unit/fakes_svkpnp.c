@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 // a fake libkpnp and the server services server/sv_kpnp.c calls, as test_svkpnp.c controls them. The library makes one
 // server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
-// connect requests and datagrams it is given (fake_requests) and has no events or files; every other server service
-// does nothing
+// connect requests and datagrams it is given (fake_requests), hands out the events of fake_events in turn and has no
+// files; SV_AntilagAck keeps its last call (fake_ack); every other server service does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -42,6 +42,11 @@ qboolean		fake_level_wide;
 int				fake_gamedata_size;
 int				fake_drops;
 int				fake_requests;
+kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
+int				fake_event_count;
+fake_ack_t		fake_ack;
+
+static int		fake_event_next;	// the next of fake_events to hand out
 
 static int		fake_server;		// what the server object points at
 
@@ -94,8 +99,13 @@ kpnp_result kpnp_server_conn_stats (const kpnp_server *s, kpnp_conn_id c, kpnp_c
 kpnp_result kpnp_server_next_event (kpnp_server *s, kpnp_server_event *ev)
 {
 	(void)s;
-	(void)ev;
-	return KPNP_EMPTY;
+	if (fake_event_next >= fake_event_count)
+	{
+		fake_event_next = fake_event_count = 0;
+		return KPNP_EMPTY;
+	}
+	*ev = fake_events[fake_event_next++];
+	return KPNP_OK;
 }
 
 kpnp_result kpnp_server_poll (kpnp_server *s, kpnp_conn_id c, kpnp_time_us now, kpnp_outgoing *out, kpnp_addr *to)
@@ -160,7 +170,7 @@ kpnp_result kpnp_server_datagram (kpnp_server *s, const kpnp_addr *from, kpnp_sp
 	(void)from;
 	(void)d;
 	(void)now;
-	return KPNP_E_STATE;
+	return fake_event_count ? KPNP_OK : KPNP_E_STATE;		// taken when it brings the events of fake_events
 }
 
 kpnp_result kpnp_server_file_bytes (kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b)
@@ -464,6 +474,14 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 {
 	(void)cl;
 	(void)cmd;
+}
+
+void SV_AntilagAck (edict_t *player, int acked, int interval)
+{
+	fake_ack.calls++;
+	fake_ack.player = player;
+	fake_ack.acked = acked;
+	fake_ack.interval = interval;
 }
 
 void SV_ExecuteUserCommand (char *s)
