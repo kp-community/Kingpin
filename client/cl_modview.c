@@ -180,6 +180,16 @@ static void CL_ModuleWheelSmoke (const clpresent_t *p, int i, vec3_t axis[3])
 
 /*
 ===============
+CL_ModuleAimMark
+===============
+*/
+void CL_ModuleAimMark (void)
+{
+	cl.aim.marked = false;
+}
+
+/*
+===============
 CL_ModuleEffects
 ===============
 */

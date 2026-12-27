@@ -25,6 +25,8 @@ typedef struct
 	int						first, count;	// the snapshot's range in the ring
 	struct cmodel_s *const	*models;		// inline models by modelindex
 	int						num_models;		// its entries: a solid entity's model index at or past it is not solid
+	const float				*origins;		// where the range's entities are: three floats (x, y, z) each, in the range's order;
+											// NULL: their states' origins
 } cl_world_t;
 
 // what a trace stops at
