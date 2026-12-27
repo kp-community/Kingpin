@@ -360,7 +360,10 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 	for (k=0 ; k<c.hull.numcorners ; k++)
 		CMS_Ball (&c, c.hull.corners + 3 * k, true);
 	if (c.hit && c.face < 0 && c.frac > 0 && !CMS_Supports (&c))
+	{
 		c.hit = false;
+		c.frac = 1;
+	}
 
 	memset (out, 0, sizeof (*out));
 	out->startout = CMS_Out (&c, &c.ends[0], sweep->start);
