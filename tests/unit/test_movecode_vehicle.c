@@ -1309,9 +1309,8 @@ static void test_step_traces (void)
 
 // ---- a world of upright blocks (wheel_kerb, head_crash): a floor below z = 0, and what a case adds ----
 
-#define BLOCK_STOP		0.03125f	// a sweep stops this far before a block, as the engine's stops before a brush
 #define MAX_SWEEPS		8192		// the wheels' sweeps block_shape keeps
-#define BLOCKS_FAR				4096		// the floor and the blocks reach this far
+#define BLOCKS_FAR		4096		// the floor and the blocks reach this far
 #define RUN_UP			64			// where a ride starts: x, units
 #define KERB_X			512			// a kerb's or a step's face; the bike starts RUN_UP, its front wheel's sphere 30 on
 #define KERB_HEIGHT		6			// below a wheel's radius and the body box's lift
@@ -1412,9 +1411,10 @@ static void along (const vec3_t start, const vec3_t end, float f, vec3_t p)
 		p[i] = start[i] + f * (end[i] - start[i]);
 }
 
-// a shape swept from start to end: where its gap first goes below BLOCK_STOP, or below the start's when that is less
-// (found by sampling, then halving), so that a sweep from a surface along it or away is not stopped; one that starts
-// inside a block stops at once, a start in a solid
+// a shape swept from start to end: where its gap first goes below KPM_TRACE_STOP (it stops that far before a block, as
+// the engine's sweep stops before a brush), or below the start's when that is less (found by sampling, then halving), so
+// that a sweep from a surface along it or away is not stopped; one that starts inside a block stops at once, a start in
+// a solid
 static trace_t block_sweep (const vec3_t start, const vec3_t end, const cmshape_t *shape)
 {
 	trace_t	tr;
@@ -1427,7 +1427,7 @@ static trace_t block_sweep (const vec3_t start, const vec3_t end, const cmshape_
 	tr.fraction = 1;
 	VectorCopy (end, tr.endpos);
 	gap = world_gap (start, shape, normal);
-	stop = gap < 0 ? 0 : gap < BLOCK_STOP ? gap : BLOCK_STOP;
+	stop = gap < 0 ? 0 : gap < KPM_TRACE_STOP ? gap : KPM_TRACE_STOP;
 	for (k = 1; gap >= stop && k <= 64; k++)
 	{
 		lo = hi;

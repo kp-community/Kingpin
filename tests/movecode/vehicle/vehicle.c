@@ -30,10 +30,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * gravity pulls. A sphere finds the highest ground under the whole wheel, and over a kerb's lip or a crest it rests on
  * the edge, so the height rises and falls smoothly and the normal turns with it, where a ray down would jump. A wheel
  * rolls onto any edge lower than its hub; an edge as high as the hub or higher (the contact point, endpos less
- * WHEEL_RADIUS + TRACE_STOP along the normal, at or above it) is a step too high, which the vehicle meets as below.
+ * WHEEL_RADIUS + KPM_TRACE_STOP along the normal, at or above it) is a step too high, which the vehicle meets as below.
+ * So a face up to about 60 degrees from level carries a wheel, and a step of about 8 to 20 units crashes the vehicle at
+ * speed, while a full wall does not: a wheel's sweep starts inside the wall and finds nothing, and the body meets it.
  * The bike leans into a turn, toward the lean that turn needs at its speed, and its roll is the lean. The body is
  * swept as a box turned with the vehicle (its heading and the ground's pitch and roll) from the old position to the
- * new; what it hits it slides along. The box the step reports, which other entities see, is the largest upright one
+ * new; where it hits something, its velocity is turned along the surface and the rest of that step's travel is not
+ * made. The box the step reports, which other entities see, is the largest upright one
  * inside it. The box is lifted CLEARANCE above the body's bottom, so that the wheels, which carry the body, meet a
  * slope or a kerb before the box does.
  *
@@ -41,8 +44,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * swept along the step's travel, so a low beam the box passes under stops the bike where the head meets it. A crash is
  * the module's decision, from the trace's fraction and normal: the head, or a wheel at a step too high, meets a
  * surface at the impact speed -(velocity . normal), which weighs the angle too; faster than CRASH_SPEED the vehicle
- * crashes (it stops, and is held for CRASH_TIME with the record's CRASHED bit set); slower, it slides along the
- * surface as the body slides along a wall.
+ * crashes (it stops, and is held for CRASH_TIME with the record's CRASHED bit set); slower, its velocity is turned
+ * along the surface, as the body's is at a wall, and the rest of that step's travel is not made.
  *
  * The step is fixed: STEP_MSEC (8 ms). A command adds its msec to the carry, the command time left over from the
  * commands before it (record word 23), and runs every whole step the sum holds (at most 32), so the vehicle handles
@@ -130,14 +133,13 @@ IMPORT(kp_trace_sphere) void kp_trace_sphere (int32_t offset, int32_t length);
 #define STEP_UP			18.0		// the ground is looked for from this far above the body's bottom
 #define REACH			6.0			// to this far below it
 #define WHEEL_RADIUS	8.0			// the wheels' spheres: no larger than CLEARANCE, nor than the room beside a wheel
-#define TRACE_STOP		(1.0 / 32)	// a sweep stops this far short of what it meets
 #define HEAD_RADIUS		12.0		// the bike rider's head and shoulders, a sphere
 #define HEAD_HEIGHT		64.0		// its centre this far above the origin: its lowest point above the box's TOP
 #define CRASH_SPEED		250.0		// units a second into what the head or a wheel meets: faster is a crash
 #define CRASH_TIME		1.0			// seconds a crash holds the vehicle
 #define GAP				0.25		// the body rides this far above the ground
 #define CLEARANCE		8.0			// the swept box's bottom is this far above the body's
-#define FLOOR_NZ		0.7			// a surface whose normal is steeper than this is a wall, not ground
+#define FLOOR_NZ		0.7			// in a slide, a normal steeper than this marks a wall; a wheel's ground is not judged by it
 #define FULL_MOVE		400.0		// forwardmove or sidemove for full throttle or steering
 #define PEAK_SLIP		0.1			// the slip angle of a tyre's greatest sideways force, radians
 #define MAX_STEER		0.5			// the front wheel's angle, radians, at most
@@ -590,7 +592,7 @@ static void slide (sim_t *s, const double *n)
 }
 
 // the vehicle meets a surface of unit normal n (the head's, or a step's at a wheel): faster into it than CRASH_SPEED
-// it crashes (it stops, and the hold begins); slower, it slides along it
+// it crashes (it stops, and the hold begins); slower, its velocity is turned along the surface
 static void impact (sim_t *s, const double *n)
 {
 	if (-(s->vel[0] * n[0] + s->vel[1] * n[1] + s->vel[2] * n[2]) > CRASH_SPEED)
@@ -603,7 +605,8 @@ static void impact (sim_t *s, const double *n)
 	slide (s, n);
 }
 
-// the body swept from its position along its velocity for dt; it slides along what it hits
+// the body swept from its position along its velocity for dt; where it hits something, its velocity is turned along
+// the surface and the rest of the travel is not made
 static void sweep (const vehicle_t *v, sim_t *s, double dt)
 {
 	const kpm_trace_t	*t = &otrace.out;
@@ -686,7 +689,7 @@ static int wheel_sweep (sim_t *s, int i, const double *bottom, double *height)
 	trace_sphere (&wheels[i], start, end, WHEEL_RADIUS);
 	if (t->allsolid || t->startsolid || !(t->fraction < 1) || !unit_normal (t, n))
 		return 0;
-	if (t->endpos[2] - (WHEEL_RADIUS + TRACE_STOP) * n[2] >= bottom[2] + WHEEL_RADIUS)
+	if (t->endpos[2] - (WHEEL_RADIUS + KPM_TRACE_STOP) * n[2] >= bottom[2] + WHEEL_RADIUS)
 	{
 		impact (s, n);
 		return 0;
