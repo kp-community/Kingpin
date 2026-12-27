@@ -885,6 +885,26 @@ void R_SetCacheState( msurface_t *surf )
 	}
 }
 
+#define R_LIGHT_MAX		16777216.0f
+
+/*
+===============
+R_LightValue
+
+One channel of a combined light as an integer: negative, zero and NaN give 0, and a value past
+R_LIGHT_MAX is held there, so that every platform draws it fully bright (past the int range the
+conversion differs per platform)
+===============
+*/
+static int R_LightValue (float v)
+{
+	if (!(v > 0))
+		return 0;
+	if (v > R_LIGHT_MAX)
+		return (int)R_LIGHT_MAX;
+	return Q_ftol (v);
+}
+
 /*
 ===============
 R_BuildLightMap
@@ -1017,18 +1037,9 @@ store:
 		{
 			for (j=0 ; j<smax ; j++)
 			{
-				
-				r = Q_ftol( bl[0] );
-				g = Q_ftol( bl[1] );
-				b = Q_ftol( bl[2] );
-
-				// catch negative lights
-				if (r < 0)
-					r = 0;
-				if (g < 0)
-					g = 0;
-				if (b < 0)
-					b = 0;
+				r = R_LightValue (bl[0]);
+				g = R_LightValue (bl[1]);
+				b = R_LightValue (bl[2]);
 
 				/*
 				** determine the brightest of the three color components
@@ -1077,18 +1088,9 @@ store:
 		{
 			for (j=0 ; j<smax ; j++)
 			{
-				
-				r = Q_ftol( bl[0] );
-				g = Q_ftol( bl[1] );
-				b = Q_ftol( bl[2] );
-
-				// catch negative lights
-				if (r < 0)
-					r = 0;
-				if (g < 0)
-					g = 0;
-				if (b < 0)
-					b = 0;
+				r = R_LightValue (bl[0]);
+				g = R_LightValue (bl[1]);
+				b = R_LightValue (bl[2]);
 
 				/*
 				** determine the brightest of the three color components
