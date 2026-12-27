@@ -3869,14 +3869,13 @@ def game_text_words(s: Scene, tail: str | None = None) -> None:
 def kpnp_game_text() -> Scene:
     """What a game stuffs to a client runs over KPNP as over protocol 32, against the protocol 32 twin: a check word
     from ClientBegin, before the client's first snapshot (it is forwarded to the game, which answers with what it
-    got), then
-    at ENTER and again later in the level a check word with cvars expanded, kpded2's patch word (never acted on, never
-    forwarded), an exec of a file that sets cvars (one to an empty value, one in quotes), settings (fov, sensitivity,
-    m_pitch, m_yaw, gl_polyblend, cl_nodelta), a cmd with a cvar to expand, a bind shown as the server's by bindlist, a
-    sound to play, an unbind (refused by name), and a command split over two messages of one server frame. The answers
-    show the values the words set, and the cl lines print the cvars. Never a line that says the text is not run, an
-    unknown check word, or the answer to the patch word. The twin's client-state log holds the same prints, so the
-    value of the split command's check word (kpchecks) is whatever protocol 32 gives."""
+    got), then at ENTER and again later in the level a check word with cvars expanded, kpded2's patch word (never acted
+    on, never forwarded), an exec of a file that sets cvars (one to an empty value, one in quotes), settings (fov,
+    sensitivity, m_pitch, m_yaw, gl_polyblend, cl_nodelta), a cmd with a cvar to expand, a bind shown as the server's
+    by bindlist, a sound to play, an unbind (refused by name), and a command split over two messages of one server
+    frame. The answers show the values the words set, and the cl lines print the cvars. Never a line that says the
+    text is not run, an unknown check word, or the answer to the patch word. The twin's client-state log holds the same
+    prints, so the value of the split command's check word (kpchecks) is whatever protocol 32 gives."""
     s = new_kpnp(kpnp_game_text)
     game_text_words(s)
     for k, (cvar, value) in enumerate(GAME_CVARS):

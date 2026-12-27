@@ -318,7 +318,7 @@ def environment(host: str) -> str:
 
 
 def hash_lines(
-    log: cldiff.Log, digest: Digest, recording: Path, content: str, play_set: str, capture: Path | None = None
+    log: cldiff.Log, digest: Digest, recording: Path, content: str, play_set: str, *, capture: Path | None = None
 ) -> dict[str, str]:
     """a play's hash file lines by their first word ("raw" is the environment's); a capture line when the play wrote
     one (a scene's capture)"""
@@ -377,7 +377,12 @@ def check_hashes(name: str, play: Path, recording: Path, game: str, hashes: Hash
     the demo, or the scene file."""
     log = cldiff.read_log(play / "clrec.txt")
     new = hash_lines(
-        log, read_digest(play / "digest.txt"), recording, content_line(game, hashes.generated), play_set, play / CAPTURE
+        log,
+        read_digest(play / "digest.txt"),
+        recording,
+        content_line(game, hashes.generated),
+        play_set,
+        capture=play / CAPTURE,
     )
     path = hashes.folder / f"{name}.clhash"
     old = path.read_text().splitlines() if path.is_file() else []
