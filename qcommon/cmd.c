@@ -37,7 +37,8 @@ cmdalias_t	*cmd_alias;
 qboolean	cmd_wait;
 
 #define	ALIAS_LOOP_COUNT	1024		// alias expansions in one Cbuf_Execute: the one that reaches it and every later one is refused
-int		alias_count;		// for detecting runaway loops
+#define	ALIAS_LOOP_COUNT_SERVER	16		// the same for the expansions that run as server text, counted apart
+static int	alias_count[2];		// for detecting runaway loops: the player's text, server text
 
 
 //=============================================================================
@@ -362,7 +363,7 @@ void Cbuf_Execute (void)
 	int		quotes;
 	qboolean	outer = cmd_from_server;
 
-	alias_count = 0;		// don't allow infinite alias loops
+	alias_count[0] = alias_count[1] = 0;		// don't allow infinite alias loops
 
 	while (cmd_text.cursize)
 	{
@@ -1126,6 +1127,23 @@ qboolean Cmd_LocalOnly (char *name)
 
 /*
 ============
+Cmd_AliasAllowed
+
+Counts an alias expansion against the budget of its text, the player's or the server's: false, with a message, once it is spent
+============
+*/
+static qboolean Cmd_AliasAllowed (qboolean server)
+{
+	if (++alias_count[server] >= (server ? ALIAS_LOOP_COUNT_SERVER : ALIAS_LOOP_COUNT))
+	{
+		Com_Printf ("ALIAS_LOOP_COUNT\n");
+		return false;
+	}
+	return true;
+}
+
+/*
+============
 Cmd_ExecuteString
 
 A complete command line has been parsed, so try to execute it
@@ -1182,12 +1200,10 @@ void	Cmd_ExecuteString (char *text)
 	{
 		if (!Q_strcasecmp (cmd_argv[0], a->name))
 		{
-			if (++alias_count >= ALIAS_LOOP_COUNT)
-			{
-				Com_Printf ("ALIAS_LOOP_COUNT\n");
-				return;
-			}
-			Cbuf_Insert (a->value, a->from_server || cmd_from_server, false);		// what the server defined runs as server text
+			qboolean	server = a->from_server || cmd_from_server;		// what the server defined runs as server text
+
+			if (Cmd_AliasAllowed (server))
+				Cbuf_Insert (a->value, server, false);
 			return;
 		}
 	}
