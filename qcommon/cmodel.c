@@ -1335,7 +1335,8 @@ static qboolean CM_TouchesFace (const cbrush_t *brush, const cmclip_t *c)
 static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int lead)
 {
 	cmclip_t		c = clip_none;
-	cbrushside_t	*side = &map_brushsides[brush->firstbrushside + (round->face >= 0 ? round->face : lead)];
+	int				index = round->face >= 0 ? round->face : lead;
+	cbrushside_t	*side = &map_brushsides[brush->firstbrushside+index];
 	cplane_t		touching;
 	const cplane_t	*plane = side->plane;
 
@@ -1343,7 +1344,7 @@ static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int le
 	c.getout = round->getout;
 	if (round->hit)
 	{
-		c.enter = round->face >= 0 ? round->face : lead;
+		c.enter = index;
 		c.enterfrac = round->fraction;
 	}
 	if (round->face < 0)
