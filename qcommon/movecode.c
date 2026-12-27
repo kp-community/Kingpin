@@ -371,7 +371,7 @@ static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, ui
 {
 	movecode_t		*m = ctx;
 	kpm_otrace_t	rec;
-	cmobox_t		box;
+	cmobox_t		box = { 0 };
 	cmshape_t		shape = { &box, 0 };
 	vec3_t			start, end;
 
