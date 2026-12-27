@@ -529,8 +529,7 @@ void SV_DropClient (client_t *drop)
 
 void SV_ClosedLevelText (char *text, int size)
 {
-	Com_sprintf (text, size, "This level needs movement-module support: use a Community Kingpin client over KPNP with "
-		"cl_movecode 1.");
+	Com_sprintf (text, size, "%s", FAKE_CLOSED);
 }
 
 void SV_BroadcastPrintf (int level, char *fmt, ...)

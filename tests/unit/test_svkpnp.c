@@ -220,7 +220,6 @@ static void test_local_only (void)
 }
 
 #define SENTENCE	"This server's movement module needs a newer Community Kingpin client."
-#define CLOSED		"This level needs movement-module support: use a Community Kingpin client over KPNP with cl_movecode 1."
 
 // the extensions a HELLO lists, by what a client offers: movement modules (and wide movement), the declaring modules, the
 // oriented trace, the presentation and the sphere trace
@@ -304,17 +303,17 @@ static void test_door_order (void)
 	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEMODES ")"));
 
 	hello (hello_wide, true, true, false, false);
-	TEST_CHECK (refused (CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ", "
+	TEST_CHECK (refused (FAKE_CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ", "
 		NETKPNP_EXT_MOVEORIENTED ")"));
 
 	hello (hello_wide, false, true, false, false);
-	TEST_CHECK (refused (CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEORIENTED ")"));
+	TEST_CHECK (refused (FAKE_CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEORIENTED ")"));
 
 	hello (hello_wide, true, false, false, false);
-	TEST_CHECK (refused (CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ")"));
+	TEST_CHECK (refused (FAKE_CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ")"));
 
 	hello (hello_wide, false, false, false, false);
-	TEST_CHECK (refused (CLOSED " (extension " NETKPNP_EXT_MOVECODE ")"));
+	TEST_CHECK (refused (FAKE_CLOSED " (extension " NETKPNP_EXT_MOVECODE ")"));
 
 	hello (hello_wide, true, true, true, false);
 	TEST_CHECK (admitted ());
@@ -380,8 +379,7 @@ static void test_door_sphere (void)
 // sentence of the closed level; a sixth gate would not fit with this sentence
 static void test_door_five (void)
 {
-	const char	*all = "This level needs movement-module support: use a Community Kingpin client over KPNP with "
-		"cl_movecode 1. (extensions KP_DRAFT_MOVECODE_1, KP_DRAFT_MOVE_MODES_1, KP_DRAFT_MOVE_ORIENTED_1, "
+	const char	*all = FAKE_CLOSED " (extensions KP_DRAFT_MOVECODE_1, KP_DRAFT_MOVE_MODES_1, KP_DRAFT_MOVE_ORIENTED_1, "
 		"KP_DRAFT_MOVE_PRESENT_1, KP_DRAFT_MOVE_SPHERE_1)";
 
 	hello_imports (hello_wide, true, KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE, false, true);
@@ -401,7 +399,7 @@ static void test_door_five (void)
 	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVEPRESENT ", " NETKPNP_EXT_MOVESPHERE ")"));
 
 	hello_imports (hello_wide, false, KPM_IMPORT_TRACE_SPHERE, false, true);
-	TEST_CHECK (refused (CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEPRESENT ", "
+	TEST_CHECK (refused (FAKE_CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEPRESENT ", "
 		NETKPNP_EXT_MOVESPHERE ")"));
 
 	hello_imports (hello_wide, true, KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE, true, true);

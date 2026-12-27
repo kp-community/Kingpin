@@ -30,6 +30,10 @@ typedef struct
 #define FAKE_MAX_UNITS	16
 #define FAKE_MAX_EVENTS	8
 
+// the sentence SV_ClosedLevelText writes, as the engine's does on a KPNP server whose game runs a movement module
+#define FAKE_CLOSED	"This level needs movement-module support: use a Community Kingpin client over KPNP with " \
+						"cl_movecode 1."
+
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
