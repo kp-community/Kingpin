@@ -21,7 +21,8 @@ See the GNU General Public License for more details.
 // where the tape changes mode; most random records also carry the previous step's movement state. The world answers
 // each trace, the body's oriented sweeps too, from a hash of the call's argument bits (the calls' number and order are
 // hashed too), with no floating point arithmetic: every float it returns is built from bits and is finite. Every
-// step's result, its outputs and the record's words are hashed with SHA-256; the hash must be the blessed one on every compiler and every platform.
+// step's result, its outputs and the record's words are hashed with SHA-256; the hash must be the blessed one on every
+// compiler and every platform.
 //
 // To bless (after a change of the module or of the tape): run test_movecode_vehicle, copy the digest that tape_digest
 // reports into BLESSED_DIGEST, run it again, and say in the commit why it changed.
@@ -60,7 +61,7 @@ See the GNU General Public License for more details.
 #define REPEAT_RECORDS	2000		// the repeat run uses this many random records
 #define TAPE_SEED		0x76656869636C6573ULL
 #define NUM_ENTS		8			// the entities the world's traces can name
-#define RAMP_X0			256			// the ramp (bike_climbs): it rises a quarter of a unit a unit from here to x = RAMP_X1
+#define RAMP_X0			256			// the ramp (bike_climbs) rises a quarter of a unit a unit from here to RAMP_X1
 #define RAMP_X1			512
 #define RAMP_TOP		64			// the platform's height from RAMP_X1 on
 #define FLOOR_Z			194			// eighths: a body's bottom a quarter unit above a floor at 0

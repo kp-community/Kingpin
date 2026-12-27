@@ -81,7 +81,8 @@ def _brush(b: Bsp, sides: Sequence[int]) -> int:
 
 def ramp_map() -> bytes:
     """the file. The ramp is a wedge brush (x RAMP_X0 to RAMP_X1) whose top ends at the platform's top, and the
-    platform a box brush of its own from RAMP_X1 on, so that the two meet along an edge with no brush across it. Every
+    platform a box brush of its own from RAMP_X1 on, so that the two meet along an edge with no brush across it; the
+    wedge is deliberately left unbevelled at that edge (a seventh side would take a brush writer of its own). Every
     solid is a brush in leaf 0, the solid leaf, as in bsp.wide_corridor. The tree: the room's five walls (floor
     excluded), then the floor's flat part, the ramp's surface and the platform's top, each a node with the room's empty
     space in front of it. One cluster; the player start at START."""
@@ -120,7 +121,12 @@ def ramp_map() -> bytes:
     side_ti, end_ti = b.tex("gen/wall", 1), b.tex("gen/wall", 0)
     b.texinfo.append(((1.0, 0.0, 0.0), (0.0, -1.0, 0.0), 0, 0, "gen/floor"))  # the ramp's, along its slope
     slope_ti = len(b.texinfo) - 1
-    side_wall = [(0, 0), (RAMP_X0, 0), (RAMP_X1, top), (LENGTH, top), (LENGTH, HEIGHT), (0, HEIGHT)]
+    # a side wall's face above the ground, in three convex pieces: over the floor, the ramp and the platform
+    pieces = [
+        [(0, 0), (RAMP_X0, 0), (RAMP_X0, HEIGHT), (0, HEIGHT)],
+        [(RAMP_X0, 0), (RAMP_X1, top), (RAMP_X1, HEIGHT), (RAMP_X0, HEIGHT)],
+        [(RAMP_X1, top), (LENGTH, top), (LENGTH, HEIGHT), (RAMP_X1, HEIGHT)],
+    ]
     floor = _face(b, plane(2, 0), 0, _rect_z(0, 0, RAMP_X0), floor_ti)
     ramp = _face(
         b,
@@ -131,18 +137,18 @@ def ramp_map() -> bytes:
     )
     platform = _face(b, plane(2, top), 0, _rect_z(top, RAMP_X1, LENGTH), floor_ti)
     ceil = _face(b, plane(2, HEIGHT), 1, _rect_z(HEIGHT, 0, LENGTH), ceil_ti)
-    wall0 = _face(b, plane(1, 0), 0, [(x, 0, z) for x, z in side_wall], side_ti)
-    wall1 = _face(b, plane(1, WIDTH), 1, [(x, WIDTH, z) for x, z in side_wall], side_ti)
+    wall0 = [_face(b, plane(1, 0), 0, [(x, 0, z) for x, z in piece], side_ti) for piece in pieces]
+    wall1 = [_face(b, plane(1, WIDTH), 1, [(x, WIDTH, z) for x, z in piece], side_ti) for piece in pieces]
     end0 = _face(b, plane(0, 0), 0, _rect_x(0, 0, HEIGHT), end_ti)
     end1 = _face(b, plane(0, LENGTH), 1, _rect_x(LENGTH, top, HEIGHT), end_ti)
-    everything = sorted([floor, ramp, platform, ceil, wall0, wall1, end0, end1])
+    everything = sorted([floor, ramp, platform, ceil, *wall0, *wall1, end0, end1])
 
     # three empty leaves (above the flat floor, the ramp and the platform), each of which sees every face
     box = ((0, 0, 0), (LENGTH, WIDTH, HEIGHT))
     flat = b.leaf(0, 0, 1, (0, 0, 0), (RAMP_X0, WIDTH, HEIGHT), faces=everything)
     above_ramp = b.leaf(0, 0, 1, (RAMP_X0, 0, 0), (RAMP_X1, WIDTH, HEIGHT), faces=everything)
     above_platform = b.leaf(0, 0, 1, (RAMP_X1, 0, top), (LENGTH, WIDTH, HEIGHT), faces=everything)
-    walls = [(plane(2, HEIGHT), False, [ceil]), (plane(1, 0), True, [wall0]), (plane(1, WIDTH), False, [wall1])]
+    walls = [(plane(2, HEIGHT), False, [ceil]), (plane(1, 0), True, wall0), (plane(1, WIDTH), False, wall1)]
     walls += [(plane(0, 0), True, [end0]), (plane(0, LENGTH), False, [end1])]
     chain = [_node(b, p, box, fs) for p, _, fs in walls]
     cut_flat = _node(b, plane(2, 0), box, [floor])

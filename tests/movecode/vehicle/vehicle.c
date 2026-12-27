@@ -76,7 +76,7 @@ IMPORT(kp_trace_oriented) void kp_trace_oriented (int32_t offset, int32_t length
 #define BOTTOM			-24.0		// the body's box: half-width 24, from 24 below the origin to 48 above
 #define TOP				48.0
 #define HALF_WIDTH		24.0
-#define BODY_MASK		0x2010003	// what stops the body: MASK_PLAYERSOLID's bits (solid, window, player clip, monster)
+#define BODY_MASK		0x2010003	// what stops the body: MASK_PLAYERSOLID's bits (solid, window, clip, monster)
 #define VIEW_HEIGHT		40.0
 #define STEP_UP			18.0		// the ground is looked for from this far above the body's bottom
 #define REACH			6.0			// to this far below it
@@ -241,8 +241,9 @@ static double fit (double a, double c, double lo, double hi, double scale)
 	return scale;
 }
 
-// the largest upright box that lies inside the body turned to axis, its x and y scaled alike and its z on its own,
-// from the swept box toward the origin: z only as far as the pitch and roll need, x and y as far as those and the yaw
+// the largest upright box that lies inside the body turned to axis: the swept box scaled toward the origin, x and y by
+// one factor and z by another (the largest uniform scaling of each), z only as far as the pitch and roll need, x and y
+// as far as those and the yaw need
 static void upright_box (const double axis[3][3], float *mins, float *maxs)
 {
 	double	sz = 1, sxy = 1;
@@ -437,7 +438,8 @@ static void sweep (const vehicle_t *v, sim_t *s, double dt)
 static void ground (const vehicle_t *v, sim_t *s)
 {
 	static const float	point[3];
-	double	c = v_cos (s->heading), sn = v_sin (s->heading), start[3], end[3], n[3], h[4], sum = 0, along, side, axis[3][3];
+	double	c = v_cos (s->heading), sn = v_sin (s->heading), start[3], end[3], n[3], h[4], sum = 0, along, side;
+	double	axis[3][3];
 	int		i, count = 0;
 	kpm_trace_t	t;
 
