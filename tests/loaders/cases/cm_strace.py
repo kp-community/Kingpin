@@ -699,6 +699,9 @@ def room_cases() -> Iterator[Case]:
         ],
     )
     past = 64 + 5.671875  # 8.021 from s's +y +z edge (y 64, z 64): within R of its line
+    if oracle.strace(lane, (300, past, past), (460, past, past), 8, ALL).fraction != 1:
+        msg = "a sphere sliding along s's edge past its end meets the brush by the oracle"
+        raise ValueError(msg)
     yield box.room_case(
         "cm.strace.past_edge",
         "CM-SPH-4",
