@@ -58,7 +58,7 @@ set_target_properties(kploader PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURR
 # the engine's (kphost runs the same cases, on Linux only); cmfakes.c stands in for the files, variables and errors of the
 # rest of the engine ----
 
-add_executable(kpcmodel cmrun.c cmapcase.c cmfakes.c cmquery.c manifest.c "${PROJECT_SOURCE_DIR}/qcommon/bsplump.c" "${PROJECT_SOURCE_DIR}/qcommon/cmbsp.c" "${PROJECT_SOURCE_DIR}/qcommon/cmodel.c" "${PROJECT_SOURCE_DIR}/qcommon/md4.c"
+add_executable(kpcmodel cmrun.c cmapcase.c cmfakes.c cmquery.c manifest.c "${PROJECT_SOURCE_DIR}/qcommon/bsplump.c" "${PROJECT_SOURCE_DIR}/qcommon/cmbsp.c" "${PROJECT_SOURCE_DIR}/qcommon/cmobox.c" "${PROJECT_SOURCE_DIR}/qcommon/cmodel.c" "${PROJECT_SOURCE_DIR}/qcommon/md4.c"
 	"${PROJECT_SOURCE_DIR}/qcommon/sha256.c" "${PROJECT_SOURCE_DIR}/game/q_shared.c")
 target_compile_definitions(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)

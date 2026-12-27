@@ -32,6 +32,7 @@ kp_unit_test(qbytes)
 kp_unit_test(skins ../../client/cl_skins.c)
 kp_unit_test(bsplump ../../qcommon/bsplump.c)
 kp_unit_test(cmbsp ../../qcommon/cmbsp.c ../../qcommon/bsplump.c)
+kp_unit_test(cmobox ../../qcommon/cmobox.c)
 # the BSPX lighting lumps' checks, layout and lookup (the light grid)
 kp_unit_test(bspx ../../ref_gl/gl_bspx.c)
 # the sanitizers print an undefined-behaviour report and go on unless told to stop: these tests must not pass with one
