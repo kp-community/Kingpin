@@ -20,11 +20,13 @@ The example vehicle module (`tests/unit/test_movecode_vehicle.c`, the vehicle sc
 licence and with maths of its own, so it can be copied as the start of a module of one's own. It declares two movement
 types, 16 a car and 17 a bike, three movement values (power in kilowatts, weight in kilograms, grip in thousandths; 0
 is the default) and a state record of 14 float and 2 integer words; `vehicle.c`'s first comment says what each word
-holds:
+holds. The module sweeps its body as a box turned with the vehicle (`kp_trace_oriented`: its heading and the
+ground's pitch and roll); the wheels' rays are `kp_trace` points. The step's `mins` and `maxs` stay an upright box
+inside the turned one, which other entities see, so another player can stand in the turned body's corners:
 
 | File | What |
 |---|---|
-| `vehicle/vehicle.c` | the module: its declaration, `kp_io_offset`, `kp_decl_offset` and `kp_move`, a bicycle model with slip on rays down from the wheels, the body swept as a box |
+| `vehicle/vehicle.c` | the module: its declaration, `kp_io_offset`, `kp_decl_offset` and `kp_move`, a bicycle model with slip on rays down from the wheels, the body swept as a box turned with the vehicle (`kp_trace_oriented`) |
 | `vehicle/vmath.c`, `vmath.h` | its sin, cos and atan2 (written for it; their accuracy is in `vmath.c`); sqrt and floor are WebAssembly instructions |
 | `vehicle/vehicle_wasm.h` | the built module as a C header: `vehicle_wasm`, `VEHICLE_WASM_LENGTH` and `VEHICLE_WASM_SHA256`, with the same first comment |
 
