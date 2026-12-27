@@ -65,10 +65,10 @@ void CMO_Body (const cmobox_t *box, cmobody_t *body)
 	}
 }
 
-#define	CMO_EPSILON		(1.0 / 1024)	// a point this near a plane is on it; corners this near are one corner
-#define	CMO_MARGIN		64.0			// a side's square reaches at least twice the largest plane distance and this
-#define	CMO_RANGE		16777216.0		// the largest plane distance a brush's corners are looked for within
-#define	CMO_PARALLEL	(1.0 / 65536)	// two unit directions whose cross product is shorter than this are parallel
+#define	CMO_EPSILON		(1.0 / 1024)	// a point this near a plane is on it; corners this near are one
+#define	CMO_MARGIN		64.0			// a square's half side is at least 4 x the largest centre distance and this
+#define	CMO_RANGE		16777216.0		// the largest plane distance corners are looked for within
+#define	CMO_PARALLEL	(1.0 / 65536)	// unit directions whose cross product is shorter are parallel
 
 // a brush's corners and edge directions, found in the scratch of CMO_Separate
 typedef struct
@@ -76,6 +76,8 @@ typedef struct
 	const float	*planes;		// numsides x (normal, dist)
 	int			numsides;
 	double		half;			// half the side of each side's square, a power of two
+	double		largest;		// the farthest centre of a square from the origin: every square holds the ball of
+								// radius half - largest about the origin, and every corner must lie inside it
 	double		*a, *b;			// a winding being clipped and the one it is clipped into: numsides + 3 points each
 	double		*corners;		// at most 2 * numsides
 	double		*dirs;			// unit edge directions, at most 3 * numsides
@@ -114,13 +116,13 @@ static void CMO_Normalize (double *v)
 ==================
 CMO_Square
 
-The square of half side h->half on the plane, as a winding of four points into h->a; frame gets its centre (on the plane)
-and its two unit directions in the plane
+The square of half side h->half on the plane, centred on the point of the plane nearest the origin, as a winding of
+four points into h->a
 ==================
 */
-static void CMO_Square (cmohull_t *h, const float *plane, double frame[3][3])
+static void CMO_Square (cmohull_t *h, const float *plane)
 {
-	double	n[3], nn, along;
+	double	n[3], nn, along, frame[3][3];
 	int		i, major = 0;
 
 	for (i=0 ; i<3 ; i++)
@@ -211,8 +213,8 @@ static qboolean CMO_AddCorner (cmohull_t *h, const double *p)
 	return true;
 }
 
-// the direction of the edge p to q, when it is longer than CMO_EPSILON, merged with one parallel to it either way; false
-// when there is no room for it
+// the direction of the edge p to q, when it is longer than CMO_EPSILON, merged with one parallel to it either way;
+// false when there is no room for it
 static qboolean CMO_AddEdge (cmohull_t *h, const double *p, const double *q)
 {
 	int		i;
@@ -239,19 +241,16 @@ static qboolean CMO_AddEdge (cmohull_t *h, const double *p, const double *q)
 	return true;
 }
 
-// whether a point of the winding lies at the edge of its square: the brush is not closed within the square
-static qboolean CMO_AtEdge (const cmohull_t *h, const double *w, int count, double frame[3][3])
+// whether a point of the winding lies outside the ball every square holds: a face outside its own square would clip to
+// nothing and lose its corners, and a winding cut by its square's edge is not the brush's (it is not closed in it)
+static qboolean CMO_Outside (const cmohull_t *h, const double *w, int count)
 {
-	int		i, j;
-	double	d[3];
+	int		i;
+	double	r = h->half - h->largest - CMO_EPSILON;
 
 	for (i=0 ; i<count ; i++)
-	{
-		for (j=0 ; j<3 ; j++)
-			d[j] = w[3 * i + j] - frame[0][j];
-		if (fabs (CMO_Dot (d, frame[1])) >= h->half - CMO_EPSILON || fabs (CMO_Dot (d, frame[2])) >= h->half - CMO_EPSILON)
+		if (CMO_Dot (w + 3 * i, w + 3 * i) >= r * r)
 			return true;
-	}
 	return false;
 }
 
@@ -260,15 +259,15 @@ static qboolean CMO_AtEdge (const cmohull_t *h, const double *w, int count, doub
 CMO_Side
 
 The winding of one side: its square clipped by every other side, its points added to the corners and its edges to the
-directions. False when the brush is not closed within the square or a limit is passed.
+directions. False when a point lies outside the ball every square holds or a limit is passed.
 ==================
 */
 static qboolean CMO_Side (cmohull_t *h, int side)
 {
-	double	frame[3][3], *swap;
+	double	*swap;
 	int		i, count = 4;
 
-	CMO_Square (h, h->planes + 4 * side, frame);
+	CMO_Square (h, h->planes + 4 * side);
 	for (i=0 ; i<h->numsides && count > 0 ; i++)
 	{
 		if (i == side)
@@ -280,7 +279,7 @@ static qboolean CMO_Side (cmohull_t *h, int side)
 		h->a = h->b;
 		h->b = swap;
 	}
-	if (CMO_AtEdge (h, h->a, count, frame))
+	if (CMO_Outside (h, h->a, count))
 		return false;
 
 	for (i=0 ; i<count ; i++)
@@ -294,27 +293,29 @@ static qboolean CMO_Side (cmohull_t *h, int side)
 CMO_Hull
 
 The brush's corners and edge directions into h's scratch; false when they cannot be found: a plane that is not a plane
-(a normal far from unit length, a distance past CMO_RANGE), no corners, one at the edge of a square, or too many
+(a normal far from unit length, a distance past CMO_RANGE), no corners, one outside the ball every square holds, or
+too many
 ==================
 */
 static qboolean CMO_Hull (cmohull_t *h)
 {
 	int		i;
-	double	largest = 0, d, nn;
+	double	d, nn;
 	const float	*p;
 
+	h->largest = 0;
 	for (i=0 ; i<h->numsides ; i++)
 	{
 		p = h->planes + 4 * i;
 		nn = (double)p[0]*p[0] + (double)p[1]*p[1] + (double)p[2]*p[2];
-		d = fabs (p[3]);
-		if (!(nn >= 0.25 && nn <= 4) || !(d <= CMO_RANGE))
+		if (!(nn >= 0.25 && nn <= 4) || !(fabs (p[3]) <= CMO_RANGE))
 			return false;
-		if (d > largest)
-			largest = d;
+		d = fabs (p[3]) / sqrt (nn);	// the distance of the square's centre from the origin
+		if (d > h->largest)
+			h->largest = d;
 	}
 	h->half = 1;
-	while (h->half < 2 * largest + CMO_MARGIN)
+	while (h->half < 4 * h->largest + CMO_MARGIN)
 		h->half *= 2;
 
 	for (i=0 ; i<h->numsides ; i++)

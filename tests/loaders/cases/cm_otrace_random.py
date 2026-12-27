@@ -10,17 +10,17 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""cm_otrace_random.py: seeded random sweeps of turned boxes (CM_OrientedBoxTrace) through the room, the two wedges,
-the ramp and the box hull of formats/cmworld.py, each against formats/cmoracle.py's otrace, which finds each brush's
-corners from every three of its planes in double precision and clips the sweep by every plane that can separate the
-box from it. Each answer is within cm_trace2.py's tolerances of the oracle's: the same start solid, a fraction near the
-oracle's (so never one above it by more than the tolerance: never less contact), the end point near it, and the
+"""cm_otrace_random.py: seeded random sweeps of turned boxes (CM_OrientedBoxTrace) through the room, the two wedges, the
+ramp, the box hull and the gem of formats/cmworld.py, each against formats/cmoracle.py's otrace, which finds each
+brush's corners from every three of its planes in double precision and clips the sweep by every plane that can separate
+the box from it. Each answer is within cm_trace2.py's tolerances of the oracle's: the same start solid, a fraction near
+the oracle's (so never one above it by more than the tolerance: never less contact), the end point near it, and the
 normal near the oracle's where one plane is entered last by a clear margin. The boxes are turned by random pitch, yaw
 and roll (their axes the rows of the turn, as floats), their sizes and the sweeps' ends multiples of 1/8. A sweep the
 oracle cannot answer clearly is left out and another drawn: one whose answer (start solid, a hit) changes when every
-plane is moved 1/256 either way, one that meets its plane at a grazing angle (under 8 units of approach along its
-normal over the sweep), and one that starts solid and also hits (the engine stops looking at brushes after a hit at
-fraction 0)."""
+plane is moved 1/256 either way, one that meets its plane at a grazing angle (under 8 units of approach along its normal
+over the sweep), and one that starts solid and also hits (the engine stops looking at brushes after a hit at fraction
+0)."""
 
 import random
 from collections.abc import Iterator, Sequence
@@ -174,3 +174,7 @@ def cases() -> Iterator[Case]:
     doc = "random turned boxes swept at the box hull of a box of -16..16 under the shot mask"
     region = ((-64, -64, -64), (64, 64, 64))
     yield from place_cases(draw, Place("hull", doc, room, [hull], region, "box", SHOT, setup), 40)
+    gem = w.gem()
+    doc = "random turned boxes swept at the gem, a brush of eight slanted faces cut by six caps"
+    region = ((-128, -128, -112), (128, 128, 112))
+    yield from place_cases(draw, Place("gem", doc, gem, oracle.brushes(gem), region), 40)

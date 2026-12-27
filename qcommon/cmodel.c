@@ -113,7 +113,7 @@ typedef struct
 	cmoplane_t	*planes;		// CMO_MaxPlanes of them: the separating planes
 } cmorient_t;
 
-static cmorient_t	orient;
+static cmorient_t	orient_room;
 
 // the second block of a map (CM_AllocWalks) and where its rows, states and stacks are in it
 typedef struct
@@ -233,8 +233,8 @@ static byte *CM_AllocMap (const bspinfo_t *facts, cmbmap_t *map, int *bytes)
 	return block;
 }
 
-// the oriented trace's arrays for a brush of the map's largest side count (6 at least) in the layout, their offsets into
-// at: the planes' copy, the scratch, the separating planes
+// the oriented trace's arrays for a brush of the map's largest side count (6 at least) in the layout, their
+// offsets into at: the planes' copy, the scratch, the separating planes
 static void CM_PlaceOriented (cmlayout_t *l, const cmbmap_t *map, size_t at[3])
 {
 	int		i, maxsides = 6;
@@ -300,7 +300,7 @@ static void CM_Adopt (const cmbmap_t *map, byte *records, const cmwalks_t *w)
 	trace_stack = w->trace_stack;
 	node_stack = w->node_stack;
 	flood_stack = w->flood_stack;
-	orient = w->orient;
+	orient_room = w->orient;
 	box_planes = NULL;
 	// the map's models, and no hull (the solid leaf) for every model it does not have
 	memcpy (map_cmodels, map->models, map->numcmodels * sizeof (*map_cmodels));
@@ -1125,8 +1125,8 @@ static qboolean CM_OrientedSides (const cbrush_t *brush, cmclip_t *c, int *neare
 	return true;
 }
 
-// the planes that separate the oriented box from the brush where it meets an edge or a corner, into orient.planes: how
-// many, or -1 when the brush's corners cannot be found (CMO_Separate)
+// the planes that separate the oriented box from the brush where it meets an edge or a corner, into
+// orient_room.planes: how many, or -1 when the brush's corners cannot be found (CMO_Separate)
 static int CM_SeparatingPlanes (const cbrush_t *brush)
 {
 	int			i;
@@ -1136,11 +1136,11 @@ static int CM_SeparatingPlanes (const cbrush_t *brush)
 	for (i=0 ; i<brush->numsides ; i++)
 	{
 		plane = map_brushsides[brush->firstbrushside+i].plane;
-		out = orient.sides + 4 * i;
+		out = orient_room.sides + 4 * i;
 		VectorCopy (plane->normal, out);
 		out[3] = plane->dist;
 	}
-	return CMO_Separate (trace_body, orient.sides, brush->numsides, orient.scratch, orient.planes);
+	return CMO_Separate (trace_body, orient_room.sides, brush->numsides, orient_room.scratch, orient_room.planes);
 }
 
 /*
@@ -1159,7 +1159,7 @@ static qboolean CM_OrientedSeparate (const cbrush_t *brush, cmclip_t *c)
 
 	for (i=0 ; i<count ; i++)
 	{
-		p = &orient.planes[i];
+		p = &orient_room.planes[i];
 		dist = p->dist - CMO_Low (trace_body, p->normal);
 		d1 = DotProduct (trace_start, p->normal) - dist;
 		d2 = DotProduct (trace_end, p->normal) - dist;
@@ -1217,7 +1217,7 @@ static void CM_ClipOrientedToBrush (cbrush_t *brush)
 	plane = side->plane;
 	if (c.enter >= brush->numsides)
 	{
-		CM_OrientedPlane (&orient.planes[c.enter - brush->numsides], &separating);
+		CM_OrientedPlane (&orient_room.planes[c.enter - brush->numsides], &separating);
 		plane = &separating;
 	}
 	CM_ClipEnd (&c, &trace_trace, plane, &side->surface->c, brush->contents);
@@ -1252,7 +1252,7 @@ static void CM_TestOrientedInBrush (cbrush_t *brush)
 	count = CM_SeparatingPlanes (brush);
 	for (i=0 ; i<count ; i++)
 	{
-		p = &orient.planes[i];
+		p = &orient_room.planes[i];
 		dist = p->dist - CMO_Low (trace_body, p->normal);
 		if (DotProduct (trace_start, p->normal) - dist > 0)
 			return;

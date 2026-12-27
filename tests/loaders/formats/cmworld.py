@@ -340,6 +340,25 @@ def ramp() -> bsp.Bsp:
     return w.b
 
 
+def gem() -> bsp.Bsp:
+    """cmw_gem: one solid brush g with slanted faces, in a world with no walls: the eight planes |x| + |y| + |z| = 112
+    (normals +-1 +-1 +-1 over sqrt 3, which are not exact in a float, at distance 112 / sqrt 3) cut by the caps
+    |x| <= 64, |y| <= 64 and |z| <= 48. Its sides are named t2/g_0 to t2/g_13 in that order (the slanted ones by the
+    signs of x, y and z, minus where bit 0, 1, 2 of their number is set; then +x, -x, +y, -y, +z, -z)."""
+    w = World()
+    root3 = 3**0.5
+    planes: list[tuple[tuple[float, float, float], float]] = []
+    for k in range(8):
+        n = tuple((-1.0 if k >> i & 1 else 1.0) / root3 for i in range(3))
+        planes.append(((n[0], n[1], n[2]), 112 / root3))
+    planes += box_planes((-64, -64, -48), (64, 64, 48))
+    sides = [Side(f"t2/g_{k}") for k in range(len(planes))]
+    root = w.solid(BrushDef(planes, sides, SOLID))
+    w.model(root, (-64, -64, -48), (64, 64, 48))
+    w.renumber(root)
+    return w.b
+
+
 def split() -> bsp.Bsp:
     """cmw_split: groups of brushes in shared leaves, along the x axis, in a world with no walls. A group is a chain of
     nodes on the planes of its bounds and one leaf listing its brushes in the order given:

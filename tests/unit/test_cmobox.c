@@ -16,40 +16,39 @@ See the GNU General Public License for more details.
 // convex brush, with no map. The box clip's corner pick (box_clip_low) is CM_ClipBoxToBrush's, copied here as it is
 // written there. The expected values are written here by hand.
 //
-// Partitions (function, partition, representative input, case):
+// Partitions (function, partition (case): representative input, and what it must give):
 //
-//   CMO_Low             identity axes, axial normals     an off-centre box; +x, -x, +y, -y, +z, -z: the     low_identity_axial
-//                                                        box clip's value, bit for bit
-//                       identity axes, slanted normals   an off-centre box with fractions; normals with     low_identity_slanted
-//                                                        every sign pattern, one with a zero component:
-//                                                        bit for bit
-//                       a quarter turn about z           axis[0] along y, axis[1] along -x: the least       low_quarter_turn
-//                                                        corner along each axis, exactly
-//   CMO_Body            the box is copied                axes, mins and maxs as given                       body_copies_box
-//                       a 45 degree yaw                  a centred and an off-centre box: the bounds of     body_yaw_45
-//                                                        its eight corners, each bound CMO_Low's along
-//                                                        that axis, bit for bit
-//   CMO_Separate        a cube                           a box brush of 32: the 6 planes of the box's       separate_cube
-//                                                        axes in order at 16, then 12 more, each a unit
-//                                                        axis square to its box axis (axis-major), at 16
-//                       a wedge with a slanted face      cmw_wedge's five planes: 24 planes, every one      separate_wedge
-//                                                        through a corner with the wedge behind it; the
-//                                                        slanted face's own plane among them
-//                       bevel sides                      the wedge with the planes x = 128 and z = 96,      separate_bevels
-//                                                        which touch it along an edge (zero-area
-//                                                        windings): the same 24 planes
-//                       no volume                        a box whose +x and -x planes face away from        separate_no_volume
-//                                                        each other: -1
-//                       open                             a cube without its -z side (a corner at the        separate_open
-//                                                        edge of the square searched): -1
-//                       the limits                       a prism of 16 slanted sides and two caps, and      separate_limits
-//                                                        the wedges, under turned boxes: never more
-//                                                        planes than CMO_MaxPlanes, nothing written past
-//                                                        the scratch or the planes; the sizes' formulas
-//                       rounding up                      a cube far from the origin under a box turned      separate_rounding
-//                                                        by 30 degrees: each dist is the least float at
-//                                                        or above the cube's extent along the plane's
-//                                                        stored float normal (22 planes)
+//   CMO_Low
+//     identity axes, axial normals (low_identity_axial): an off-centre box; +x, -x, +y, -y, +z, -z: the box clip's
+//       value, bit for bit
+//     identity axes, slanted normals (low_identity_slanted): an off-centre box with fractions; normals with every sign
+//       pattern, one with a zero component: bit for bit
+//     a quarter turn about z (low_quarter_turn): axis[0] along y, axis[1] along -x: the least corner along each axis,
+//       exactly
+//   CMO_Body
+//     the box is copied (body_copies_box): axes, mins and maxs as given
+//     a 45 degree yaw (body_yaw_45): a centred and an off-centre box: the bounds of its eight corners, each bound
+//       CMO_Low's along that axis, bit for bit
+//   CMO_Separate
+//     a cube (separate_cube): a box brush of 32: the 6 planes of the box's axes in order at 16, then 12 more, each a
+//       unit axis square to its box axis (axis-major), at 16
+//     a wedge with a slanted face (separate_wedge): cmw_wedge's five planes: 24 planes, every one through a corner
+//       with the wedge behind it; the slanted face's own plane among them
+//     bevel sides (separate_bevels): the wedge with the planes x = 128 and z = 96, which touch it along an edge
+//       (zero-area windings, the slanted face cut by a sliver): the same 24 planes, each within 1/256 of the
+//       wedge's extent
+//     faces far out on a diagonal (separate_spindle): a spindle along (1, 1, 0), tips 590 and 710 out, eight uneven
+//       sides from each tip, whose faces lie far from the points of their planes nearest the origin: every corner
+//       found (each plane's dist within 1/256 of the extent of the corners where three planes meet), none lost
+//     no volume (separate_no_volume): a box whose +x and -x planes face away from each other: -1
+//     open (separate_open): a cube without its -z side (a corner outside the range searched): -1
+//     the limits (separate_limits): a prism of 16 slanted sides and two caps, and the wedges, under turned boxes:
+//       never more planes than CMO_MaxPlanes, nothing written past the scratch or the planes, the prism's dists
+//       within 1/256 of the extent of its corners; the sizes' formulas. More corners or edge directions than the
+//       limits (-1) is not a partition a test can reach: a convex brush of n sides has at most 2 n - 4 corners and
+//       3 n - 6 edges
+//     rounding up (separate_rounding): a cube far from the origin under a box turned by 30 degrees: each dist is the
+//       least float at or above the cube's extent along the plane's stored float normal (22 planes)
 #include <float.h>
 #include <math.h>
 #include <string.h>
@@ -359,11 +358,14 @@ static void check_type (const cmoplane_t *p)
 			bits |= 1 << i;
 	}
 	TEST_CHECK (p->type == type && p->signbits == bits);
-	TEST_MSG ("normal (%g %g %g): type %d, sign bits %d", p->normal[0], p->normal[1], p->normal[2], p->type, p->signbits);
+	TEST_MSG ("normal (%g %g %g): type %d, sign bits %d", p->normal[0], p->normal[1], p->normal[2], p->type,
+		p->signbits);
 }
 
-// each plane's dist is the least float at or above the greatest normal . corner, the normal taken as it is stored
-static void check_supports (const separated_t *r, double corners[][3], int numcorners)
+// each plane's dist is the least float at or above the greatest normal . corner, the normal taken as it is stored;
+// with slack, against corners worked out another way, within slack of that extent (CMO_Separate merges points within
+// 1/1024 into one corner, and four or more planes that meet near one point leave several such points)
+static void check_supports (const separated_t *r, double corners[][3], int numcorners, double slack)
 {
 	int		i, c;
 	double	most, d;
@@ -380,10 +382,125 @@ static void check_supports (const separated_t *r, double corners[][3], int numco
 			if (d > most)
 				most = d;
 		}
-		TEST_CHECK ((double)p->dist >= most && (double)nextafterf (p->dist, -INFINITY) < most);
+		if (slack > 0)
+			TEST_CHECK (fabs ((double)p->dist - most) <= slack);
+		else
+			TEST_CHECK ((double)p->dist >= most && (double)nextafterf (p->dist, -INFINITY) < most);
 		TEST_MSG ("plane %d (%.9g %.9g %.9g): dist %.9g, the brush's extent %.17g", i, p->normal[0], p->normal[1],
 			p->normal[2], p->dist, most);
 		check_type (p);
+	}
+}
+
+static void cross_d (const float *a, const float *b, double *c)
+{
+	c[0] = (double)a[1] * b[2] - (double)a[2] * b[1];
+	c[1] = (double)a[2] * b[0] - (double)a[0] * b[2];
+	c[2] = (double)a[0] * b[1] - (double)a[1] * b[0];
+}
+
+// the point where the planes a, b and c meet, by Cramer's rule; false when they do not meet in one point
+static int meet (const float *a, const float *b, const float *c, double *p)
+{
+	double	bc[3], ca[3], ab[3], det;
+	int		m;
+
+	cross_d (b, c, bc);
+	cross_d (c, a, ca);
+	cross_d (a, b, ab);
+	det = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
+	if (fabs (det) < 1e-9)
+		return 0;
+	for (m=0 ; m<3 ; m++)
+		p[m] = (a[3] * bc[m] + b[3] * ca[m] + c[3] * ab[m]) / det;
+	return 1;
+}
+
+// whether p is behind or within 1/1024 of every plane of the brush, and not within 1/1024 of a corner already found
+static int new_corner (const brush_t *b, const double *p, double corners[][3], int n)
+{
+	int		m;
+
+	for (m=0 ; m<b->numsides ; m++)
+	{
+		const float	*q = b->planes + 4 * m;
+
+		if (q[0] * p[0] + q[1] * p[1] + q[2] * p[2] - q[3] > 1.0 / 1024)
+			return 0;
+	}
+	for (m=0 ; m<n ; m++)
+		if (fabs (corners[m][0] - p[0]) + fabs (corners[m][1] - p[1]) + fabs (corners[m][2] - p[2]) < 1.0 / 1024)
+			return 0;
+	return 1;
+}
+
+// the brush's corners worked out another way: each point where three of its planes meet that is a corner, once
+static int triple_corners (const brush_t *b, double corners[][3], int room)
+{
+	int		i, j, k, n = 0;
+	double	p[3];
+
+	for (i=0 ; i<b->numsides ; i++)
+		for (j=i+1 ; j<b->numsides ; j++)
+			for (k=j+1 ; k<b->numsides && n < room ; k++)
+				if (meet (b->planes + 4 * i, b->planes + 4 * j, b->planes + 4 * k, p) && new_corner (b, p, corners, n))
+				{
+					corners[n][0] = p[0];
+					corners[n][1] = p[1];
+					corners[n][2] = p[2];
+					n++;
+				}
+	return n;
+}
+
+// a spindle along u = (1, 1, 0) / sqrt 2, its tips 590 and 710 along u, eight sides from each tip to the waist at 650,
+// each side's normal 6 / sqrt 37 out from the axis, at its angle about it from (-1, 1, 0) / sqrt 2 towards z, and
+// 1 / sqrt 37 along it. The angles are uneven, and the faces by the waist lie some 640 units from the points of their
+// planes nearest the origin, more than five times the largest plane distance: a square of twice that distance and a
+// margin about that point would miss them, and four corners there (near 466.7 452.5 +-1.8 and 452.5 466.7 +-1.8) with
+// them
+static void spindle_brush (brush_t *b)
+{
+	static const double	angles[8] =
+	{
+		0.22585667299661127, 2.4495130690330575, 2.849432709981091, 2.906824846682546, 3.1822262726450523,
+		3.6016822933236026, 5.424807245900988, 6.052595867828792
+	};
+	double	r = sqrt (0.5), u[3] = { r, r, 0 }, v[3] = { -r, r, 0 };
+	double	out = 6 / sqrt (37), along = 1 / sqrt (37), a, n[3];
+	int		end, k, i;
+
+	b->numsides = 0;
+	for (end=0 ; end<2 ; end++)
+		for (k=0 ; k<8 ; k++)
+		{
+			a = angles[k];
+			for (i=0 ; i<3 ; i++)
+				n[i] = out * (cos (a) * v[i] + (i == 2 ? sin (a) : 0)) + (end ? along : -along) * u[i];
+			add_plane (b, (float)n[0], (float)n[1], (float)n[2], (float)(end ? 710 * along : -590 * along));
+		}
+}
+
+static void test_separate_spindle (void)
+{
+	static const vec3_t	*bodies[] = { identity, yaw45 };
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+	double			corners[64][3];
+	int				i, n;
+
+	spindle_brush (&b);
+	n = triple_corners (&b, corners, 64);
+	TEST_CHECK (n >= 10);
+	TEST_MSG ("%d corners", n);
+	for (i=0 ; i<2 ; i++)
+	{
+		make_box_body (&body, bodies[i]);
+		separate (&body, &b, &r);
+		TEST_CHECK (r.count > 6);
+		TEST_MSG ("body %d: %d planes", i, r.count);
+		check_supports (&r, corners, n, 1.0 / 256);
 	}
 }
 
@@ -436,7 +553,7 @@ static void test_separate_wedge (void)
 	separate (&body, &b, &r);
 	TEST_CHECK (r.count == 24);
 	TEST_MSG ("%d planes", r.count);
-	check_supports (&r, corners, wedge_corners (corners));
+	check_supports (&r, corners, wedge_corners (corners), 0);
 	for (i=0 ; i<r.count ; i++)
 		if (fabsf (r.out[i].normal[0] - 0.6f) < 1e-6f && r.out[i].normal[1] == 0
 			&& fabsf (r.out[i].normal[2] - 0.8f) < 1e-6f && fabsf (r.out[i].dist - 76.8f) < 1e-4f)
@@ -458,7 +575,7 @@ static void test_separate_bevels (void)
 	separate (&body, &b, &r);
 	TEST_CHECK (r.count == 24);
 	TEST_MSG ("%d planes", r.count);
-	check_supports (&r, corners, wedge_corners (corners));
+	check_supports (&r, corners, wedge_corners (corners), 1.0 / 256);
 }
 
 static void test_separate_no_volume (void)
@@ -496,8 +613,8 @@ static void test_separate_limits (void)
 	cmobody_t		body;
 	brush_t			b;
 	separated_t		r;
-	int				i, k;
-	double			a;
+	int				i, k, numcorners;
+	double			a, corners[64][3];
 
 	// a prism: 16 slanted sides around z and two caps
 	b.numsides = 0;
@@ -508,12 +625,15 @@ static void test_separate_limits (void)
 	}
 	add_plane (&b, 0, 0, 1, 32);
 	add_plane (&b, 0, 0, -1, 32);
+	numcorners = triple_corners (&b, corners, 64);
+	TEST_CHECK (numcorners == 32);
 	for (i=0 ; i<4 ; i++)
 	{
 		make_box_body (&body, i < 3 ? bodies[i] : rolled);
 		separate (&body, &b, &r);
 		TEST_CHECK (r.count > 6);
 		TEST_MSG ("body %d: %d planes", i, r.count);
+		check_supports (&r, corners, numcorners, 1.0 / 256);
 	}
 
 	TEST_CHECK (CMO_MaxPlanes (1) == 24 && CMO_MaxPlanes (18) == 6 + 18 * 18);
@@ -543,7 +663,7 @@ static void test_separate_rounding (void)
 	// the turned axes each square to all three edge directions, the upright one to two
 	TEST_CHECK (r.count == 6 + 2 * (3 + 3 + 2));
 	TEST_MSG ("%d planes", r.count);
-	check_supports (&r, corners, 8);
+	check_supports (&r, corners, 8, 0);
 }
 
 TEST_LIST = {
@@ -555,6 +675,7 @@ TEST_LIST = {
 	{ "separate_cube", test_separate_cube },
 	{ "separate_wedge", test_separate_wedge },
 	{ "separate_bevels", test_separate_bevels },
+	{ "separate_spindle", test_separate_spindle },
 	{ "separate_no_volume", test_separate_no_volume },
 	{ "separate_open", test_separate_open },
 	{ "separate_limits", test_separate_limits },
