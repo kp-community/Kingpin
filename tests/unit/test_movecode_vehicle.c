@@ -48,7 +48,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../movecode/vehicle/vehicle_wasm.h"
 
-#define BLESSED_DIGEST	"7b4692f74557582886ce12368c92edbf4b84711eed088b32bce248a8ed9ae901"
+#define BLESSED_DIGEST	"1289c6ee32f122c4811df574c5269685436f7a10652c6e997294ac2e23bf5861"
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
