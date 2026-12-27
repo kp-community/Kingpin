@@ -81,7 +81,7 @@ static int CL_PredWatchEntity (struct edict_s *ent)
 // sent command of a movement type that is no vehicle
 static qboolean CL_PredPendingRan (const predin_t *in)
 {
-	return in->pending_msec >= 1 && (cl.pred.pm_type < PM_HOVERCAR || cl.pred.pm_type > PM_CAR);
+	return in->pending_msec >= 1 && !CL_PmVehicle (cl.pred.pm_type);
 }
 
 // the last sent command's predicted step of the run of in to the watch, once per command (CL_PredictMovement)
@@ -173,19 +173,19 @@ CL_PredictMovement
 Fills in what the prediction reads and runs it. Called once per drawn frame. A level whose movement the client cannot
 run (Movelevel_Client gives no step) is not predicted: only the view angles are set, as with cl_predict 0; on one whose
 movement it does not know (CL_MOVE_NONE) the predicted origin is the server's, which the crosshair's name and the lag
-record read
+record read. Returns whether it ran.
 =================
 */
-void CL_PredictMovement (void)
+qboolean CL_PredictMovement (void)
 {
 	predin_t	in;
 	int			i;
 
 	if (cls.state != ca_active)
-		return;
+		return false;
 
 	if (cl_paused->value)
-		return;
+		return false;
 
 	memset (&in, 0, sizeof(in));
 	in.base = cl.frame.playerstate.pmove;
@@ -217,6 +217,7 @@ void CL_PredictMovement (void)
 			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
 	CL_PredLocal (in.move);
 	CL_PredWatchStepped (&in);
+	return true;
 }
 
 

@@ -434,6 +434,7 @@ extern	float		cl_clock_err;		// ms the clock is ahead of the newest snapshot's i
 extern	int			cl_lag_clamp;		// cl.time was clamped to the snapshot this frame (-1 low, 1 high)
 extern	int			cl_async_on;		// this frame took the cl_async path
 extern	int			cl_pending_msec;	// the time the pending command covers; 0 = none
+extern	float		cl_pred_ms;			// the time the prediction newly covers in this frame, ms; 0 = it did not run
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
 
 extern	int			precache_check;		// download/precache state machine (CL_RequestNextDownload, CL_Precache_f)
@@ -1035,7 +1036,7 @@ void CL_DrawInventory (void);
 //
 // cl_pred.c
 //
-void CL_PredictMovement (void);
+qboolean CL_PredictMovement (void);
 void CL_WorldView (cl_world_t *w);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
 trace_t CL_PMOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover);

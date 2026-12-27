@@ -2981,7 +2981,10 @@ void CL_CalcViewValues (void)
 	CL_ViewFlame ();
 
 	if ((ps->pmove.pm_flags & PMF_CHASECAM) && (p.on & KPM_PRESENT_CAMERA))
-		CL_ModuleChase (&p, ps);		// a module's mode with a camera of its own
+	{	// a module's mode with a camera of its own; the classic camera starts afresh when it draws again
+		CL_ModuleChase (&p, ps);
+		cam_last_time = -1;
+	}
 	else if (ps->pmove.pm_flags & PMF_CHASECAM)
 	{	// Kingpin: third person chase camera
 		float	dist = cam_dist->value;

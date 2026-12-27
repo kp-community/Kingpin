@@ -71,8 +71,8 @@ static void CL_ModuleCamRules (const clpresent_t *p, camrules_t *r)
 	r->shake_hz = e->shake_hz;
 }
 
-// the time the camera moves by this frame: none when it already moved in this frame; it starts again when it did not
-// move in the last one (the mode was left, or another camera drew)
+// the time the camera moves by this frame, the time the eye's prediction newly covers: none when it already moved in
+// this frame; it starts again when it did not move in the last one (the mode was left, or another camera drew)
 static float CL_ModuleCamTime (void)
 {
 	if (modview_frame == cls.framecount + 1)
@@ -80,7 +80,7 @@ static float CL_ModuleCamTime (void)
 	if (modview_frame != cls.framecount)
 		modview_cam.valid = false;
 	modview_frame = cls.framecount + 1;
-	return cls.frametime;
+	return cl_pred_ms * 0.001f;
 }
 
 /*

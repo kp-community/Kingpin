@@ -3422,6 +3422,7 @@ static qboolean CL_AsyncActive (void)
 // (cl_pred.c). Only in live play at the real clock: demo playback, fixedtime and timescale keep the view of the commands sent.
 int				cl_async_on;			// this frame took the cl_async path
 int				cl_pending_msec;		// the time the pending command covers; 0 = none
+float			cl_pred_ms;				// the time the prediction newly covers in this frame, ms; 0 = it did not run
 
 static qboolean CL_SmoothActive (void)
 {
@@ -3533,6 +3534,8 @@ void CL_Frame (int msec)
 	double			rate_clock;		// the clock before this frame's time (the perf window's check)
 	int				rate_live, rate_pend = 0;
 	int			frame_ms;
+	int				sent_ms = 0, pend_ms;	// the command sent in this frame, and the pending one's time before it
+	float			frac_ms;				// cl_move_frac before this frame
 
 	if (dedicated->value)
 		return;
@@ -3603,6 +3606,8 @@ void CL_Frame (int msec)
 	IN_Frame ();
 
 	// decide the simulation time
+	pend_ms = cl_pending_msec;
+	frac_ms = cl_move_frac;
 	cls.frametime = extratime/1000.0;
 	rate_clock = cl.time + (double)cl_time_frac;
 	cl.time += extratime;
@@ -3735,6 +3740,7 @@ void CL_Frame (int msec)
 			if (cls.frametime > 0.2)
 				cls.frametime = 0.2;
 			CL_SendCommand ();
+			sent_ms = cl.cmd.msec;
 			sent_frame = cl.frame.serverframe;
 			cls.frametime = ft;
 			async_credit += async_ms - interval;
@@ -3760,6 +3766,7 @@ void CL_Frame (int msec)
 		async_ms = 0;
 		async_credit = 0;
 		CL_SendCommand ();
+		sent_ms = cl.cmd.msec;
 		if (rate_live)
 			perf_cmd_ms += cl.cmd.msec;
 		if (cl_lag_on)
@@ -3769,8 +3776,12 @@ void CL_Frame (int msec)
 		}
 	}
 
-	// predict all unacknowledged movements
-	CL_PredictMovement ();
+	// predict all unacknowledged movements; the time it newly covers is that of the command sent and the change of the
+	// pending command and of the exact time's fraction
+	if (CL_PredictMovement ())
+		cl_pred_ms = sent_ms + (cl_pending_msec - pend_ms) + (cl_move_frac - frac_ms);
+	else
+		cl_pred_ms = 0;
 
 	if (s_reverb_test)
 		CL_UpdateReverb ();
