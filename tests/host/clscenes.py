@@ -4441,3 +4441,38 @@ def kpnp_vehicle_oriented() -> Scene:
     s.prints += ["(64 128 64) : 0", "(924 164 125) : 0", "(1117 223 128) : 0"]
     s.never.append("prediction miss")
     return s
+
+
+@scene
+def kpnp_vehicle_camera() -> Scene:
+    """The example vehicle module's bike in the module's own chase camera (its presentation: the camera's distance,
+    height, follow and spring rates by speed, the course, the roll, the look into a turn, the shake of a landing, the
+    field of view by speed, and the smoke of its wheels): on gen_ramp the bike rides up the ramp and over its crest onto
+    the platform (a small drop at the crest), then turns to the left through a bend to the wall, as in
+    kpnp_vehicle_oriented, with the chase camera set from the start (PMF_CHASECAM). viewpos at fixed frames puts the
+    camera's place in the console, and the camera is in every frame line's view (the smoke is drawn from a fixed
+    sequence, so a play repeats). The prediction misses nothing. The twin is the local protocol 32 client, which predicts
+    with the module too."""
+    s = new_kpnp(kpnp_vehicle_camera, frames=620)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in (
+        (135, "viewpos"),
+        (140, "+forward"),
+        (200, "viewpos"),
+        (260, "viewpos"),
+        (320, "viewpos"),
+        (360, "+moveleft"),
+        (400, "viewpos"),
+        (450, "viewpos"),
+        (470, "-moveleft"),
+        (500, "-forward"),
+        (520, "viewpos"),
+        (600, "viewpos"),
+    ):
+        s.cl(frame, command)
+    s.never.append("prediction miss")
+    return s
