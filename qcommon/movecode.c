@@ -160,6 +160,10 @@ static const struct
 	{ "contact_word", offsetof (kpm_present_t, contact_word), 1, KPM_PRESENT_SMOKE, MCP_INT_WORD, { 0, 0, false } },
 	MCP_VOICE_WORDS (0), MCP_VOICE_WORDS (1), MCP_VOICE_WORDS (2), MCP_VOICE_WORDS (3),
 	MCP_VOICE_SOUND (0), MCP_VOICE_SOUND (1), MCP_VOICE_SOUND (2), MCP_VOICE_SOUND (3),
+	{ "aim_hold", offsetof (kpm_present_t, aim_hold), 1, KPM_PRESENT_AIM, MCP_NUMBER,
+		{ 0, KPM_PRESENT_MAX_AIM_HOLD, true } },
+	{ "aim_follow", offsetof (kpm_present_t, aim_follow), 1, KPM_PRESENT_AIM, MCP_NUMBER,
+		{ 0, KPM_PRESENT_MAX_RATE, true } },
 };
 _Static_assert (KPM_MAX_VOICES == 4, "movecode_present lists every voice");
 
@@ -569,8 +573,15 @@ static qboolean MC_DeclNumber (const char *name, float v, const mcrange_t *r, ch
 	return true;
 }
 
-// entry i's mode, declared and in no earlier entry, and its flags: KPM_PRESENT_* bits, a shake or a look only with the
-// camera
+// the modes whose view the client turns, holds or freezes itself, which cannot have KPM_PRESENT_AIM: the engine's
+// vehicles, and the dead and the frozen
+static qboolean MC_AimlessMode (int mode)
+{
+	return (mode >= PM_HOVERCAR && mode <= PM_CAR) || (mode >= PM_DEAD && mode <= PM_FREEZE);
+}
+
+// entry i's mode, declared and in no earlier entry, and its flags: KPM_PRESENT_* bits, a shake, a look or an aim only
+// with the camera, an aim not in a mode of MC_AimlessMode
 static qboolean MC_PresentMode (const movecode_t *m, int i, char *why, int whysize)
 {
 	const kpm_present_t	*p = &m->present[i];
@@ -585,10 +596,14 @@ static qboolean MC_PresentMode (const movecode_t *m, int i, char *why, int whysi
 	if (p->flags & ~KPM_PRESENT_ALL)
 		return MC_Fail (why, whysize, "the declaration's present[%d].flags is %d (bits of %d)", i, p->flags,
 			KPM_PRESENT_ALL);
-	if ((p->flags & (KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK)) && !(p->flags & KPM_PRESENT_CAMERA))
+	if ((p->flags & (KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_AIM)) && !(p->flags & KPM_PRESENT_CAMERA))
 		return MC_Fail (why, whysize,
-			"the declaration's present[%d].flags is %d, with a shake or a look (%d) but no camera (%d)", i, p->flags,
-			KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK, KPM_PRESENT_CAMERA);
+			"the declaration's present[%d].flags is %d, with a shake, a look or an aim (%d) but no camera (%d)", i,
+			p->flags, KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_AIM, KPM_PRESENT_CAMERA);
+	if ((p->flags & KPM_PRESENT_AIM) && MC_AimlessMode (p->mode))
+		return MC_Fail (why, whysize,
+			"the declaration's present[%d].flags has the aim (%d), which a mode of 2 to 5 or 7 to 9 cannot have", i,
+			KPM_PRESENT_AIM);
 	return true;
 }
 
