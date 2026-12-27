@@ -1094,8 +1094,9 @@ static trace_t Record_Shape (const vec3_t start, const vec3_t end, const cmshape
 	return tr;
 }
 
-// one server step of the example vehicle's bike, whose body is swept by kp_trace_oriented: wide, the step of the wide
-// Pmove for who (else gi.Pmove's); the mover its shaped traces were given (-2: none was traced)
+// one server step of the example vehicle's bike, whose body is swept by kp_trace_oriented and its wheels and head by
+// kp_trace_sphere: wide, the step of the wide Pmove for who (else gi.Pmove's); the mover its shaped traces were given
+// (-2: none was traced)
 static int Bike_Mover (qboolean wide, const movewho_t *who)
 {
 	pmove_t		pm = Player_In (17);
@@ -1148,7 +1149,7 @@ static void test_server_mover (void)
 	fake_log[0] = 0;
 	mover = Bike_Mover (false, NULL);
 	TEST_CHECK_ (mover == -2, "with no world: mover %d", mover);
-	TEST_CHECK (strstr (fake_log, "the step has no world for oriented traces") != NULL);
+	TEST_CHECK (strstr (fake_log, "kp_trace_sphere: the step has no world for sphere traces") != NULL);
 	TEST_MSG ("%s", fake_log);
 	Reset ();
 }
