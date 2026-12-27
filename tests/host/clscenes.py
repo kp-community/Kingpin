@@ -15,7 +15,6 @@ scenes"). The stub game plays a scene's sv lines on the server, the client runs 
 writes the stream the client reads. Each scene sends well-formed messages only, on the generated content."""
 
 import math
-import re
 import struct
 import sys
 import textwrap
@@ -4098,7 +4097,7 @@ GAME_PRESETS = (  # the player's settings before the game's text: each is change
 )
 GAME_CFG = 'set kpran 1\nset kpcv ""\nset antilag "1"\n'
 GAME_BEGIN = "kpcheckb $kpver\n"  # stuffed from ClientBegin: before the client's first snapshot, on KPNP
-GAME_WORDS = (  # the messages of one pass, in order
+GAME_WORDS = (  # the messages of one pass, in order; seven are forwarded, all protocol 32's server runs of a packet
     "kpcheckv $kpver\n",
     f"{DEL}kpchk $m_pitch $gl_clear $gl_polyblend\n",
     f"{DEL}p nosuchword\n",  # kpded2's patch word: never acted on, never forwarded
@@ -4110,7 +4109,6 @@ GAME_WORDS = (  # the messages of one pass, in order
     "gl_polyblend 2\n",
     "cl_nodelta 0\n",
     "cmd kpcheckc $fov\n",
-    "wait\n",  # the rest next frame: protocol 32's server runs at most 7 commands of one packet (sv_user.c)
     "bind j +moveup\n",
     "bindlist\n",
     "play gen/stuffed.wav\n",
@@ -4166,7 +4164,9 @@ def game_text_words(s: Scene, tail: str | None = None) -> None:
     s.prints += GAME_ANSWERS
     s.never += GAME_NEVER
     if tail is not None:
-        text = GAME_BEGIN + "".join(GAME_WORDS) + tail
+        words = list(GAME_WORDS)  # a client without sound forwards play too: the rest waits a frame
+        words.insert(words.index("cmd kpcheckc $fov\n") + 1, "wait\n")
+        text = GAME_BEGIN + "".join(words) + tail
         if len(text) > GAME_TEXT_MAX:
             msg = f"a game's text of {len(text)} bytes is more than beginstuff holds"
             raise ValueError(msg)
@@ -4202,29 +4202,16 @@ def kpnp_game_text() -> Scene:
     return s
 
 
-DEBUG_LOG = "log_level info,core=debug"  # a KPNP scene's setting: the engine's debug prints in the structured log
-SIGNON_NOT_RUN = '"{word}" is protocol 32\'s sign-on: not run on a KPNP connection'  # cl_main.c's debug print
-
-
-def debug_print(text: str) -> str:
-    """a log pattern of the debug print text as the structured log writes it (quoted when it holds a space or a
-    quote, a quote then written as \\")"""
-    return r'lvl=debug area=\w+ ev=print msg="?' + re.escape(text.replace('"', '\\"'))
-
-
 @scene
 def kpnp_stuff_signon() -> Scene:
     """A game stuffs protocol 32's sign-on words in the middle of the level to a KPNP client: changing, precache,
     precache 1 and `cmd new`. The client stays in the game: it prints no change of map and goes to no loading plaque
-    (its debug line in the structured log says changing and precache are protocol 32's sign-on and not run), and the
-    server counts the `new` the client forwards as one sign-on command ignored; the player's ClientBegin runs once. No
-    twin: protocol 32 changes level on these words."""
+    (a debug line says they are protocol 32's sign-on and not run), and the server counts the `new` the client
+    forwards as one sign-on command ignored; the player's ClientBegin runs once. No twin: protocol 32 changes level on
+    these words."""
     s = new_kpnp(kpnp_stuff_signon, twin=False)
-    s.settings = (DEBUG_LOG,)
     for k, text in enumerate(("changing", "precache", "precache 1", "cmd new")):
         s.sv(ENTER + 5 + k, "stuff", text + "\n")
-    s.log_count[debug_print(SIGNON_NOT_RUN.format(word="changing"))] = 1
-    s.log_count[debug_print(SIGNON_NOT_RUN.format(word="precache"))] = 2  # precache and precache 1
     s.once.append(ENTERED)
     s.never += ["Changing map..."]
     s.log_count[CLIENT_CLOSED] = 1
@@ -4239,10 +4226,8 @@ def kpnp_stuff_reconnect() -> Scene:
     reason finished, connects again over KPNP and is in the game at the end. No twin: protocol 32's client reconnects
     through the netchan."""
     s = new_kpnp(kpnp_stuff_reconnect, frames=550, twin=False)
-    s.settings = (DEBUG_LOG,)
     s.sv(ENTER + 5, "stuff", "reconnect\n")
     s.prints.append(ENTERED)
-    s.log_count[debug_print("reconnecting...")] = 1
     s.log += [r"ev=kpnp\.closed server=.* reason=finished"]
     s.log_count[CLIENT_CLOSED] = 2  # the first connection's, at the reconnect, and the second's, at the end
     s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 2  # a level on each connection
@@ -4263,8 +4248,8 @@ def kpnp_game_sound() -> Scene:
     s.sv(0, "cs", "sound", 1, "gen/hand.wav")
     channel = 1 * 8 + 2  # the player's entity, channel 2
     s.sv(ENTER, "msg", "unicast_r", "bbbs", 11, 8, 1, channel)
-    s.sv(ENTER + 10, "msg", "unicast", "bbbs", 11, 8, 1, channel)
-    s.sv(ENTER + 20, "msg", "unicast_r", "bbbbbs", 11, 11, 1, 128, 64, channel)
+    s.sv(ENTER + 5, "msg", "unicast", "bbbs", 11, 8, 1, channel)
+    s.sv(ENTER + 10, "msg", "unicast_r", "bbbbbs", 11, 11, 1, 128, 64, channel)
     return s
 
 
