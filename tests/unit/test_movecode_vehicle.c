@@ -1591,8 +1591,9 @@ static void test_wheel_kerb (void)
 	set_blocks (one_floor, 1);
 	on_blocks (&one, RUN_UP, 0, 0);
 	ride_blocks (m, &one, 200, FLAT_OUT, &r);
-	TEST_CHECK (!memcmp (&t.pm.s, &one.pm.s, sizeof(t.pm.s)) && !memcmp (t.state.words, one.state.words,
-		sizeof(t.state.words)));
+	TEST_CHECK (!memcmp (t.pm.s.origin, one.pm.s.origin, sizeof(t.pm.s.origin))
+		&& !memcmp (t.pm.s.velocity, one.pm.s.velocity, sizeof(t.pm.s.velocity))
+		&& !memcmp (t.state.words, one.state.words, sizeof(t.state.words)));
 	TEST_CHECK (true_at (&t, 0) > KERB_X + 64);
 	TEST_MSG ("over the seam: at x %.2f, on one brush at %.2f", true_at (&t, 0), true_at (&one, 0));
 
