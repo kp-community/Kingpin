@@ -445,7 +445,7 @@ The tests:
 | `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); labels `server` and `selftest` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
 | `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server`. The library exports `SetGameExtensions`, so this is also the extension interface's probe: `kphost` registers the extension `KPTEST_DRAFT_PROBE_1`, and the library's `Init` ends the scenario if its lookups gave a wrong answer |
-| `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
+| `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes`; skipped (77) when the scene links to a file the system does not have (`/dev/full` outside Linux) |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in the engine (`kingpin_kpc.exe`) and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
 | `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
@@ -690,6 +690,17 @@ cl 140 +forward
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
+`Scene.home_links` makes links there (a path under `main` -> the link's target), which the copy of the home folder into
+the play's folder keeps as links (it never reads through one). A scene with a link whose target the system does not have
+is skipped: `play.py` prints `skip: ...` for it, and exits with 77 (CTest's `SKIP_RETURN_CODE`) when every scene it
+was asked for was skipped.
+
+Scenes that pin a fix:
+
+- `demo_write_error` (Linux: `/dev/full`): `demos/full.dm2` links to `/dev/full`, and the client records long enough
+  for the C library to write while it records: the recording ends with `The recording ended: <path> could not be
+  written` (checked in the structured log, as the path is the home folder's), and the `stop` after it finds no
+  recording.
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,

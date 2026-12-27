@@ -208,7 +208,8 @@ add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SO
 set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated;selftest" TIMEOUT 60)
 add_test(NAME host.twinstats COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_twinstats.py")
 set_tests_properties(host.twinstats PROPERTIES LABELS "host;generated;selftest" TIMEOUT 60)
-# one test per client scene (clscenes.py); a scene added or removed configures again
+# one test per client scene (clscenes.py); a scene added or removed configures again. A scene whose home folder links to
+# a file the system does not have (such as /dev/full) is skipped (77)
 execute_process(COMMAND ${_play} scene --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/clscenes.py")
 string(REPLACE "\n" ";" _scenes "${_scenes}")
@@ -222,7 +223,7 @@ foreach(_scene IN LISTS _scenes)
 			COMMAND ${_play} scenes --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/scenes"
 				--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/scenes" --only ${_scene})
 		set_tests_properties(host.scene.${_scene} PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;scenes"
-			TIMEOUT 60)
+			TIMEOUT 60 SKIP_RETURN_CODE 77)
 	endif()
 endforeach()
 # gen_deep: each trace of qbsp_deep_walk goes down a chain of 131,078 nodes, which takes several times the minute of
