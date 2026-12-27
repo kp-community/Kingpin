@@ -785,7 +785,8 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 
 // CM_BoxTrace's answer for a box with axes of its own: a position test when start equals end; a box of no size is
 // answered as CM_BoxTrace answers it; never more contact than the box trace's planes give that box
-trace_t		CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask);
+trace_t		CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
+						  int brushmask);
 // CM_OrientedBoxTrace through a moved and turned brush model: the points and the box's axes are taken into the model's
 // frame and the plane's normal back out; a box hull is not turned
 trace_t		CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,

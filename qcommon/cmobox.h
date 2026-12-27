@@ -19,8 +19,8 @@ See the GNU General Public License for more details.
 #ifndef CMOBOX_H
 #define CMOBOX_H
 
-// a box with axes of its own: the box's own axes in the frame it is traced in, unit length, at right angles, and the box
-// about its origin along them
+// a box with axes of its own: the box's own axes in the frame it is traced in, unit length, at right angles, and the
+// box about its origin along them
 typedef struct cmobox_s
 {
 	vec3_t	axis[3];		// the box's own axes in the frame: unit length, at right angles
@@ -55,11 +55,11 @@ int		CMO_ScratchDoubles (int numsides);
 // the most planes CMO_Separate can write for a brush of numsides sides: 6 + 18 * numsides
 int		CMO_MaxPlanes (int numsides);
 
-// the planes that separate the box from a brush, written to out: planes holds numsides x (normal, dist), the brush behind
-// each; scratch holds CMO_ScratchDoubles (numsides) doubles and out CMO_MaxPlanes (numsides) planes. Returns the planes
-// written, in a fixed order (the box's axes, then each box axis x an edge direction, axis-major, each +n then -n), or -1
-// when the brush's corners cannot be found (no volume, a corner at the edge of the range it searches, more corners than
-// 2 * numsides): the caller then clips by the brush's own planes alone
+// the planes that separate the box from a brush, written to out: planes holds numsides x (normal, dist), the brush
+// behind each; scratch holds CMO_ScratchDoubles (numsides) doubles and out CMO_MaxPlanes (numsides) planes. Returns the
+// planes written, in a fixed order (the box's axes, then each box axis x an edge direction, axis-major, each +n then
+// -n), or -1 when the brush's corners cannot be found (no volume, a corner at the edge of the range it searches, more
+// corners than 2 * numsides): the caller then clips by the brush's own planes alone
 int		CMO_Separate (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmoplane_t *out);
 
 #endif
