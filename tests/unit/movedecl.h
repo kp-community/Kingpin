@@ -47,7 +47,10 @@ See the GNU General Public License for more details.
 
 #define NAME_ENV			0x03, 'e', 'n', 'v'
 #define NAME_TRACE			0x08, 'k', 'p', '_', 't', 'r', 'a', 'c', 'e'
+#define NAME_TRACE_ORIENTED	0x11, 'k', 'p', '_', 't', 'r', 'a', 'c', 'e', '_', 'o', 'r', 'i', 'e', 'n', 't', 'e', 'd'
 #define NAME_POINTCONTENTS	0x10, 'k', 'p', '_', 'p', 'o', 'i', 'n', 't', 'c', 'o', 'n', 't', 'e', 'n', 't', 's'
+// kp_trace_oriented's type, (i32 i32) -> ()
+#define TYPE_TRACE_ORIENTED	0x60, 0x02, I32, I32, 0x00
 #define NAME_MEMORY			0x06, 'm', 'e', 'm', 'o', 'r', 'y'
 #define NAME_IO				0x0C, 'k', 'p', '_', 'i', 'o', '_', 'o', 'f', 'f', 's', 'e', 't'
 #define NAME_MOVE			0x07, 'k', 'p', '_', 'm', 'o', 'v', 'e'
@@ -81,6 +84,13 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 	&& offsetof (kpm_io_t, out) == 1196 - 1024 && offsetof (kpm_io_t, out.s.gravity) == 1232 - 1024
 	&& offsetof (kpm_io_t, out.s.runscale) == 1248 - 1024 && offsetof (kpm_io_t, out.watertype) == 1428 - 1024,
 	"the records' places above");
+
+// a module that imports kp_trace_oriented alone: types 0 () -> (), 1 () -> i32 and 2 kp_trace_oriented's; function 0 the
+// import, 1 kp_io_offset, 2 kp_move; one page of memory; it exports the memory, kp_io_offset and kp_move
+#define TYPES_OTRACE		SECTION (1, 0x03, 0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32, TYPE_TRACE_ORIENTED)
+#define IMPORTS_OTRACE		SECTION (2, 0x01, NAME_ENV, NAME_TRACE_ORIENTED, 0x00, 0x02)
+#define FUNCTIONS_OTRACE	SECTION (3, 0x02, 0x01, 0x00)
+#define EXPORTS_OTRACE		SECTION (7, 0x03, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x01, NAME_MOVE, 0x00, 0x02)
 
 // instructions
 #define CONST0				0x41, 0x00					// i32.const 0

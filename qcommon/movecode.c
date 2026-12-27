@@ -156,6 +156,27 @@ static void MC_Tally (movecode_traces_t *t, const trace_t *tr, const vec3_t star
 	}
 }
 
+// the answer to a trace of the step, as the module sees it: the entity it hit becomes the step's next token
+static void MC_TraceRecord (movecode_t *m, const trace_t *tr, kpm_trace_t *out)
+{
+	memset (out, 0, sizeof(*out));
+	out->allsolid = tr->allsolid != 0;
+	out->startsolid = tr->startsolid != 0;
+	out->fraction = tr->fraction;
+	VectorCopy (tr->endpos, out->endpos);
+	VectorCopy (tr->plane.normal, out->normal);
+	out->dist = tr->plane.dist;
+	out->plane_type = tr->plane.type;
+	out->signbits = tr->plane.signbits;
+	out->contents = tr->contents;
+	out->surface_flags = tr->surface ? tr->surface->flags : 0;
+	if (tr->ent)
+	{
+		m->tokens[m->numtokens++] = tr->ent;
+		out->ent = m->numtokens;
+	}
+}
+
 // KPM_IMPORT_TRACE: the record's place and the tokens left are checked before the world is asked
 static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize)
 {
@@ -181,32 +202,81 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 
 	tr = m->pm->trace (start, mins, maxs, end);
 	MC_Tally (&m->traces, &tr, start, mins, maxs, end);
-	memset (&out, 0, sizeof(out));
-	out.allsolid = tr.allsolid != 0;
-	out.startsolid = tr.startsolid != 0;
-	out.fraction = tr.fraction;
-	VectorCopy (tr.endpos, out.endpos);
-	VectorCopy (tr.plane.normal, out.normal);
-	out.dist = tr.plane.dist;
-	out.plane_type = tr.plane.type;
-	out.signbits = tr.plane.signbits;
-	out.contents = tr.contents;
-	out.surface_flags = tr.surface ? tr.surface->flags : 0;
-	if (tr.ent)
-	{
-		m->tokens[m->numtokens++] = tr.ent;
-		out.ent = m->numtokens;
-	}
+	MC_TraceRecord (m, &tr, &out);
 	memcpy (memory + offset, &out, sizeof(out));
 	return 0;
 }
 
-// KPM_IMPORT_TRACE_ORIENTED: not answered by this build
+// each axis is of unit length and each pair at right angles, within KPM_AXIS_TOLERANCE (the negated test is false for NaN)
+static qboolean MC_Axes (const float axis[3][3])
+{
+	int		i, j;
+
+	for (i = 0 ; i < 3 ; i++)
+		for (j = i ; j < 3 ; j++)
+			if (!(fabsf (DotProduct (axis[i], axis[j]) - (i == j)) <= KPM_AXIS_TOLERANCE))
+				return false;
+	return true;
+}
+
+// the oriented trace's record checked whole, in the header's order; 0 and its start, end and box, or -1 and the reason
+static int MC_OrientedRecord (movecode_t *m, const kpm_otrace_t *rec, vec3_t start, vec3_t end, cmobox_t *box)
+{
+	uint32_t	words[21];		// the record's floats as bits, up to mask
+	int			i;
+
+	_Static_assert (offsetof (kpm_otrace_t, mask) == sizeof(words), "the record's floats are the words before mask");
+	memcpy (words, rec, sizeof(words));
+
+	if (!MC_Floats (words, start, 3, KPM_MAX_COORD) || !MC_Floats (words + 3, end, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_TRACE_ORIENTED,
+			-KPM_MAX_COORD, KPM_MAX_COORD);
+	if (!MC_Floats (words + 6, box->mins, 3, KPM_MAX_EXTENT) || !MC_Floats (words + 9, box->maxs, 3, KPM_MAX_EXTENT))
+		return MC_Refuse (m, "%s: a box value that is not a number from %d to %d", KPM_IMPORT_TRACE_ORIENTED,
+			-KPM_MAX_EXTENT, KPM_MAX_EXTENT);
+	for (i = 0 ; i < 3 ; i++)
+		if (box->mins[i] > box->maxs[i])
+			return MC_Refuse (m, "%s: mins[%d] of %g is above maxs[%d] of %g", KPM_IMPORT_TRACE_ORIENTED, i,
+				box->mins[i], i, box->maxs[i]);
+	for (i = 0 ; i < 3 ; i++)
+		if (!MC_Floats (words + 12 + 3 * i, box->axis[i], 3, 2))
+			return MC_Refuse (m, "%s: an axis component that is not a number from -2 to 2", KPM_IMPORT_TRACE_ORIENTED);
+	if (!MC_Axes (box->axis))
+		return MC_Refuse (m, "%s: the axes are not of unit length and at right angles within %g",
+			KPM_IMPORT_TRACE_ORIENTED, (double)KPM_AXIS_TOLERANCE);
+	return 0;
+}
+
+// KPM_IMPORT_TRACE_ORIENTED: the checks run in the header's order, and only the record's out is written
 static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
 {
-	movecode_t	*m = ctx;
+	movecode_t		*m = ctx;
+	uint32_t		offset = args[0], length = args[1];
+	kpm_otrace_t	rec;
+	kpm_trace_t		out;
+	cmobox_t		box;
+	vec3_t			start, end;
+	trace_t			tr;
 
-	return MC_Refuse (m, "%s is not answered by this build", KPM_IMPORT_TRACE_ORIENTED);
+	if (!m->pm)
+		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_TRACE_ORIENTED);
+	if (!m->world || !m->world->trace_oriented)
+		return MC_Refuse (m, "%s: the step has no world for oriented traces", KPM_IMPORT_TRACE_ORIENTED);
+	if (length != sizeof(rec) || (uint64_t)offset + length > memsize)
+		return MC_Refuse (m, "%s: a record of %u bytes at %u (%d bytes inside the memory of %u)",
+			KPM_IMPORT_TRACE_ORIENTED, length, offset, (int)sizeof(rec), memsize);
+	if (m->numtokens == KPM_MAX_TOKENS)
+		return MC_Refuse (m, "%s: the step's %d entity tokens are used up", KPM_IMPORT_TRACE_ORIENTED, KPM_MAX_TOKENS);
+
+	memcpy (&rec, memory + offset, sizeof(rec));
+	if (MC_OrientedRecord (m, &rec, start, end, &box))
+		return -1;
+
+	tr = m->world->trace_oriented (start, end, &box, rec.mask, m->world->mover);
+	MC_Tally (&m->traces, &tr, start, box.mins, box.maxs, end);
+	MC_TraceRecord (m, &tr, &out);
+	memcpy (memory + offset + offsetof (kpm_otrace_t, out), &out, sizeof(out));
+	return 0;
 }
 
 // KPM_IMPORT_POINTCONTENTS
