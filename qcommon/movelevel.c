@@ -45,6 +45,8 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
+	pmotracefn_t	trace_oriented;	// the server's world for the module's oriented traces; NULL: none
+	int			slot;			// the client slot of the player whose command runs; -1: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
 	struct
@@ -55,8 +57,9 @@ static struct
 								// local client
 } ml_server;
 
-// the engine's own step as a step function: without a module no step reads or keeps a record
-static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+// the engine's own step as a step function: without a module no step reads or keeps a record, or traces an oriented
+// box
+static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	PM_Step (pm, step);
 }
@@ -116,10 +119,12 @@ void Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words)
 	memcpy (words, copy.words, sizeof(copy.words));
 }
 
-// one step in m of the player whose record is state (NULL: none): a movement type the module does not run is PM_Step's;
-// the module steps a copy of the record, which becomes the record only when the step succeeds; a failed step holds the
-// player in place, and a line says so at the first failure and then each time the count doubles
-static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state)
+// one step in m of the player whose record is state (NULL: none), its oriented traces through world (NULL: they trap): a
+// movement type the module does not run is PM_Step's; the module steps a copy of the record, which becomes the record
+// only when the step succeeds; a failed step holds the player in place, and a line says so at the first failure and then
+// each time the count doubles
+static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state,
+	const pmworld_t *world)
 {
 	char		why[MOVELEVEL_WHY];
 	pmstate_t	stepped;
@@ -132,7 +137,7 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	}
 	if (state)
 		stepped = *state;
-	if (Movecode_Run (m->code, pm, step, state ? &stepped : NULL, why, sizeof(why)))
+	if (Movecode_Run (m->code, pm, step, state ? &stepped : NULL, world, why, sizeof(why)))
 	{
 		if (state)
 			*state = stepped;
@@ -143,6 +148,14 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	if (!(m->failures & (m->failures - 1)))
 		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), the player is held in place for it: %s\n",
 			area == LA_SERVER ? "server" : "client", m->failures, why);
+}
+
+// one server step of the player in slot (-1: none), its oriented traces through the server's world
+static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, int slot)
+{
+	pmworld_t	world = { ml_server.trace_oriented, slot };
+
+	Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state, &world);
 }
 
 static void Movelevel_Release (mlmodule_t *m)
@@ -253,7 +266,7 @@ static qboolean Movelevel_ServerLoad (mlload_t *load)
 	return true;
 }
 
-pmovefn_t Movelevel_ServerStart (const char *path)
+pmovefn_t Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented)
 {
 	mlload_t	load;
 	qboolean	loaded;
@@ -264,6 +277,7 @@ pmovefn_t Movelevel_ServerStart (const char *path)
 	Movelevel_LoadBegin (&load, LA_SERVER, "server", path);
 	loaded = Movelevel_ServerLoad (&load);
 	Movelevel_LoadEnd (&load, loaded);
+	ml_server.trace_oriented = trace_oriented;
 	return loaded ? Movelevel_Server : Pmove;
 }
 
@@ -274,12 +288,14 @@ void Movelevel_ServerStop (void)
 		FS_FreeFile (ml_server.file);
 	ml_server.file = NULL;
 	ml_server.length = 0;
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	ml_server.trace_oriented = NULL;
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
 }
 
-void Movelevel_ServerPlayer (qboolean snap_nearest, const int *values, pmstate_t *state)
+void Movelevel_ServerPlayer (int slot, qboolean snap_nearest, const int *values, pmstate_t *state)
 {
+	ml_server.slot = slot;
 	pm_snap_nearest = snap_nearest;
 	ml_server.values = values;
 	ml_server.state = state;
@@ -304,13 +320,13 @@ void Movelevel_Server (pmove_t *pm)
 	step.snap_nearest = pm_snap_nearest;
 	if (ml_server.values)
 		memcpy (step.values, ml_server.values, sizeof(step.values));
-	Movelevel_Run (&ml_server.m, LA_SERVER, pm, &step, ml_server.state);
+	Movelevel_ServerRun (pm, &step, ml_server.state, ml_server.slot);
 }
 
-void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, int slot)
 {
 	if (ml_server.m.code)
-		Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state);
+		Movelevel_ServerRun (pm, step, state, slot);
 	else
 		PM_Step (pm, step);
 }
@@ -335,6 +351,11 @@ int Movelevel_ServerStateRefused (const int *words)
 qboolean Movelevel_ServerDeclares (void)
 {
 	return ml_server.m.code && Movecode_Declares (ml_server.m.code);
+}
+
+qboolean Movelevel_ServerImports (const char *name)
+{
+	return ml_server.m.code && Movecode_Imports (ml_server.m.code, name);
 }
 
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)
@@ -369,9 +390,9 @@ static mlmodule_t *Movelevel_ClientModule (void)
 	return Movelevel_LocalModule () ? &ml_server.m : &ml_client.m;
 }
 
-static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
-	Movelevel_Run (Movelevel_ClientModule (), LA_CLIENT, pm, step, state);
+	Movelevel_Run (Movelevel_ClientModule (), LA_CLIENT, pm, step, state, world);
 }
 
 void Movelevel_ClientLocal (qboolean local)

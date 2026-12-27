@@ -102,7 +102,7 @@ static void Start (int variant)
 	Movedecl_Default (&d);
 	length = Movedecl_Make (data, &d, variant);
 	FakeFS_Add ("move/d.wasm", data, length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
 	fake_connected[0] = true;
 }
 
@@ -136,9 +136,9 @@ static void Step (int pm_type, int value0)
 	pm.cmd.msec = 50;
 	pm.trace = Open_Trace;
 	pm.pointcontents = No_Contents;
-	Movelevel_ServerPlayer (false, values, SV_ClientMoveState (0));
+	Movelevel_ServerPlayer (0, false, values, SV_ClientMoveState (0));
 	Movelevel_Server (&pm);
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 	TEST_CHECK (pm.viewheight == 7);
 }
 

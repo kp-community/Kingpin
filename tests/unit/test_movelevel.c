@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../../qcommon/kpmovecode.h"
 #include "movedecl.h"
+#include "../movecode/vehicle/vehicle_wasm.h"
 
 // ---- the modules: the same types, imports, functions and memory (one page), then their exports and code ----
 
@@ -218,9 +219,15 @@ static qboolean Is_Native (pmstepfn_t move)
 	sb = sa;
 	memset (&state, 0x55, sizeof(state));
 	before = state;
-	move (&a, &sa, &state);
+	move (&a, &sa, &state, NULL);
 	PM_Step (&b, &sb);
 	return Same_Step (&a, &b) && !memcmp (&state, &before, sizeof(state));
+}
+
+// the server's step for the wide Pmove of no player, as a step function
+static void Server_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
+{
+	Movelevel_ServerStep (pm, step, state, -1);
 }
 
 // the server stopped, the client back on PM_Step, no file and the log empty and on
@@ -244,7 +251,7 @@ static void test_server_no_module (void)
 	pmove_t		a = Player (), b = Player ();
 
 	Reset ();
-	TEST_CHECK (Movelevel_ServerStart ("") == Pmove);
+	TEST_CHECK (Movelevel_ServerStart ("", NULL) == Pmove);
 	TEST_CHECK (!strcmp (Movelevel_ServerMovement (&id, &idlen), MOVELEVEL_PMOVE));
 	TEST_CHECK (id == NULL && idlen == 0);
 	TEST_CHECK (fake_log[0] == 0);
@@ -278,7 +285,7 @@ static void test_server_refused (void)
 		}
 		if (i == 2)
 			FakeFS_Add ("move/m.wasm", nomove.data, nomove.length, false);
-		TEST_CHECK (Movelevel_ServerStart ("move/m.wasm") == Pmove);
+		TEST_CHECK (Movelevel_ServerStart ("move/m.wasm", NULL) == Pmove);
 		TEST_CHECK (!strcmp (Movelevel_ServerMovement (&id, &idlen), MOVELEVEL_PMOVE));
 		TEST_CHECK (Movelevel_ServerFile (&length, &id) == NULL && length == 0 && id == NULL);
 		TEST_CHECK (strstr (fake_log, "move.module side=server source=\"move/m.wasm\"") != NULL);
@@ -300,7 +307,7 @@ static void test_server_module (void)
 
 	Reset ();
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
-	TEST_CHECK (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	TEST_CHECK (Movelevel_ServerStart ("move/m.wasm", NULL) == Movelevel_Server);
 	TEST_CHECK (!strcmp (Movelevel_ServerMovement (&id, &idlen), MOVELEVEL_MODULE));
 	TEST_CHECK (idlen == SHA256_BYTES && !memcmp (id, m.hash, SHA256_BYTES));
 	file = Movelevel_ServerFile (&length, &hash);
@@ -314,7 +321,7 @@ static void test_server_module (void)
 
 	// a start while a module is held lets it go first
 	blocks = fake_zone_blocks;
-	TEST_CHECK (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	TEST_CHECK (Movelevel_ServerStart ("move/m.wasm", NULL) == Movelevel_Server);
 	TEST_CHECK (fake_zone_blocks == blocks);
 
 	Movelevel_ServerStop ();
@@ -337,12 +344,12 @@ static void test_local_client (void)
 	Reset ();
 	Movelevel_ClientLocal (true);
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
-	Movelevel_ServerStart ("move/m.wasm");
+	Movelevel_ServerStart ("move/m.wasm", NULL);
 	TEST_ASSERT (Movelevel_Client (true) != NULL && !Is_Native (Movelevel_Client (true)));
 	TEST_CHECK (Movelevel_Client (false) == NULL);
 	pm = Player ();
 	memset (&step, 0, sizeof(step));
-	Movelevel_Client (true) (&pm, &step, NULL);
+	Movelevel_Client (true) (&pm, &step, NULL, NULL);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
 	Movelevel_ClientLocal (false);
@@ -379,7 +386,7 @@ static void test_failed_step (void)
 
 	Reset ();
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm", NULL) == Movelevel_Server);
 	Movelevel_ClientLocal (true);
 	memset (&step, 0, sizeof(step));
 
@@ -398,7 +405,7 @@ static void test_failed_step (void)
 		before = client = server;
 		Movelevel_Server (&server);
 		step.vehicle_vec[0] = 5;
-		Movelevel_Client (true) (&client, &step, NULL);
+		Movelevel_Client (true) (&client, &step, NULL, NULL);
 		TEST_CASE_ ("row %d", i);
 		TEST_CHECK (Same_State (&server.s, &before.s) && server.cmd.msec == before.cmd.msec
 			&& server.cmd.upmove == before.cmd.upmove && server.cmd.forwardmove == before.cmd.forwardmove);
@@ -436,21 +443,21 @@ static void test_wide_step (void)
 	sa.wide = &wa;
 	sb = sa;
 	sb.wide = &wb;
-	Movelevel_ServerStep (&a, &sa, NULL);
+	Movelevel_ServerStep (&a, &sa, NULL, -1);
 	PM_Step (&b, &sb);
 	TEST_CHECK (Same_Step (&a, &b) && !memcmp (&wa, &wb, sizeof(wa)) && wa.origin[0] != before.origin[0]);
 
 	FakeFS_Add ("move/c.wasm", copy.data, copy.length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm", NULL) == Movelevel_Server);
 	a = Player ();
 	wa = before;
-	Movelevel_ServerStep (&a, &sa, NULL);
+	Movelevel_ServerStep (&a, &sa, NULL, -1);
 	TEST_CHECK (a.viewheight == MODULE_VIEWHEIGHT && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
 
 	FakeFS_Add ("move/t.wasm", trap.data, trap.length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/t.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/t.wasm", NULL) == Movelevel_Server);
 	a = Player ();
-	Movelevel_ServerStep (&a, &sa, NULL);
+	Movelevel_ServerStep (&a, &sa, NULL, -1);
 	TEST_CHECK (a.viewheight == 36 && a.maxs[2] == 48 && !memcmp (&wa, &before, sizeof(wa)) && a.s.origin[0] == 80);
 	TEST_CHECK (strstr (fake_log, "a step failed on the server (1 so far)") != NULL);
 	Reset ();
@@ -469,10 +476,10 @@ static void test_server_values (void)
 
 	Reset ();
 	FakeFS_Add ("move/v.wasm", m.data, m.length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm", NULL) == Movelevel_Server);
 	memset (values, 0, sizeof(values));
 	values[0] = 42;
-	Movelevel_ServerPlayer (true, values, NULL);
+	Movelevel_ServerPlayer (-1, true, values, NULL);
 	TEST_CHECK (pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
@@ -481,17 +488,17 @@ static void test_server_values (void)
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 43);
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 	TEST_CHECK (!pm_snap_nearest);
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 0);
 
 	// bound, then the game stops with no second call, and a new one starts: its steps read zeros
-	Movelevel_ServerPlayer (true, values, NULL);
+	Movelevel_ServerPlayer (-1, true, values, NULL);
 	Movelevel_ServerStop ();
 	TEST_CHECK (!pm_snap_nearest);
-	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm", NULL) == Movelevel_Server);
 	pm = Player ();
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.s.pm_time == 0);
@@ -522,7 +529,7 @@ static void test_local_records (void)
 	Movelevel_ClientLocalRecords (got, gotstate);
 	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1] && !gotstate[0] && !gotstate[PM_STATE_WORDS - 1]);
 	Movelevel_ServerLocalRecords (sent, sentstate);
-	Movelevel_ServerStart ("");						// a game's start
+	Movelevel_ServerStart ("", NULL);						// a game's start
 	Movelevel_ClientLocalRecords (got, gotstate);
 	TEST_CHECK (!got[0] && !got[PM_NUM_VALUES - 1] && !gotstate[0] && !gotstate[PM_STATE_WORDS - 1]);
 	Movelevel_ServerLocalRecords (sent, sentstate);
@@ -626,7 +633,7 @@ static void test_select_module (void)
 	TEST_CHECK (strstr (fake_log, "move.module side=client") != NULL && strstr (fake_log, "result=loaded") != NULL);
 	pm = Player ();
 	memset (&step, 0, sizeof(step));
-	move (&pm, &step, NULL);
+	move (&pm, &step, NULL, NULL);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT);
 
 	Movelevel_ClientClear ();
@@ -668,7 +675,7 @@ static void Decl_Start (int variant)
 	Movedecl_Default (&d);
 	length = Movedecl_Make (data, &d, variant);
 	FakeFS_Add ("move/d.wasm", data, length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
 }
 
 // a record of mode with its first two words
@@ -715,14 +722,14 @@ static void test_dispatch (void)
 	Reset ();
 	Decl_Start (MOVEDECL_COUNTER);
 	Movelevel_ClientLocal (true);
-	steps[0] = Movelevel_ServerStep;
+	steps[0] = Server_Step;
 	steps[1] = Movelevel_Client (true);
 	for (i = 0; i < 2; i++)
 	{
 		a = Player_In (16);
 		memset (&sa, 0, sizeof(sa));
 		state = Record (0, 0, 0);
-		steps[i] (&a, &sa, &state);
+		steps[i] (&a, &sa, &state, NULL);
 		TEST_CASE_ ("side %d, mode 16", i);
 		TEST_CHECK (a.viewheight == MODULE_VIEWHEIGHT && a.s.origin[0] == 80 && a.s.pm_type == 16);
 		TEST_CHECK (state.mode == 16 && state.words[0] == WORD_ONE && state.words[1] == 1);
@@ -732,7 +739,7 @@ static void test_dispatch (void)
 			memset (&sa, 0, sizeof(sa));
 			sb = sa;
 			state = Record (16, WORD_TWO, 40);
-			steps[i] (&a, &sa, &state);
+			steps[i] (&a, &sa, &state, NULL);
 			PM_Step (&b, &sb);
 			TEST_CASE_ ("side %d, pm_type %d", i, native[j]);
 			TEST_CHECK (Same_Output (&a, &sa, &b, &sb) && a.s.origin[2] != 200);
@@ -765,7 +772,7 @@ static void test_owner_rule (void)
 
 	Decl_Start (MOVEDECL_COUNTER);
 	Movelevel_ClientLocal (true);
-	steps[0] = Movelevel_ServerStep;
+	steps[0] = Server_Step;
 	steps[1] = Movelevel_Client (true);
 	for (i = 0; i < 2; i++)
 	{
@@ -773,10 +780,10 @@ static void test_owner_rule (void)
 		pm = Player_In (16);
 		memset (&step, 0, sizeof(step));
 		state = Record (17, WORD_TWO, 40);
-		steps[i] (&pm, &step, &state);
+		steps[i] (&pm, &step, &state, NULL);
 		TEST_CHECK (state.mode == 16 && state.words[0] == WORD_ONE && state.words[1] == 1);
 		state = Record (16, WORD_TWO, 40);
-		steps[i] (&pm, &step, &state);
+		steps[i] (&pm, &step, &state, NULL);
 		TEST_CHECK (state.mode == 16 && state.words[0] == WORD_THREE && state.words[1] == 41);
 	}
 	Reset ();
@@ -795,7 +802,7 @@ static void test_failed_step_record (void)
 	Reset ();
 	Decl_Start (MOVEDECL_NAN);
 	Movelevel_ClientLocal (true);
-	steps[0] = Movelevel_ServerStep;
+	steps[0] = Server_Step;
 	steps[1] = Movelevel_Client (true);
 	for (i = 0; i < 2; i++)
 	{
@@ -804,19 +811,85 @@ static void test_failed_step_record (void)
 		memset (&step, 0, sizeof(step));
 		before = pm;
 		state = Record (16, WORD_TWO, 40);
-		steps[i] (&pm, &step, &state);
+		steps[i] (&pm, &step, &state, NULL);
 		TEST_CHECK (Same_State (&pm.s, &before.s));
 		TEST_CHECK (state.mode == 16 && state.words[0] == WORD_TWO && state.words[1] == 40);
 		state = Record (17, WORD_TWO, 40);
-		steps[i] (&pm, &step, &state);
+		steps[i] (&pm, &step, &state, NULL);
 		TEST_CHECK (state.mode == 16 && !state.words[0] && !state.words[1]);
 	}
 	TEST_CHECK (strstr (fake_log, "a step failed on the server") != NULL);
 	Reset ();
 }
 
-// gi.Pmove between Movelevel_ServerPlayer with a record and (false, NULL, NULL) steps that record; one outside it keeps
-// nothing; a stop lets the binding go, so a step of the next game keeps nothing either
+static int	oriented_calls, oriented_mover;	// Record_Oriented's calls, and the mover of the last
+
+// the server's world for oriented traces, recording the mover it is given; nothing is hit
+static trace_t Record_Oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+{
+	trace_t	tr;
+
+	oriented_calls++;
+	oriented_mover = mover;
+	memset (&tr, 0, sizeof(tr));
+	tr.fraction = 1;
+	VectorCopy (end, tr.endpos);
+	return tr;
+}
+
+// one server step of the example vehicle's bike, whose body is swept by kp_trace_oriented: wide, the step of the wide
+// Pmove for slot (else gi.Pmove's); the mover its oriented traces were given (-2: none was traced)
+static int Bike_Mover (qboolean wide, int slot)
+{
+	pmove_t		pm = Player_In (17);
+	pmstep_t	step;
+	pmstate_t	state;
+
+	memset (&step, 0, sizeof(step));
+	memset (&state, 0, sizeof(state));
+	oriented_calls = 0;
+	oriented_mover = -2;
+	if (wide)
+		Movelevel_ServerStep (&pm, &step, &state, slot);
+	else
+		Movelevel_Server (&pm);
+	return oriented_calls ? oriented_mover : -2;
+}
+
+// the server's world gets the slot of the player whose command runs (Movelevel_ServerPlayer), -1 outside a command, and
+// the wide Pmove's own slot; after a stop and a start with no world, the module's oriented trace traps
+static void test_server_mover (void)
+{
+	pmstate_t	state;
+	int			mover;
+
+	Reset ();
+	FakeFS_Add ("move/v.wasm", vehicle_wasm, VEHICLE_WASM_LENGTH, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm", Record_Oriented) == Movelevel_Server);
+	memset (&state, 0, sizeof(state));
+	Movelevel_ServerPlayer (3, false, NULL, &state);
+	mover = Bike_Mover (false, 0);
+	TEST_CHECK_ (mover == 3, "in slot 3's command: mover %d", mover);
+	mover = Bike_Mover (true, 5);
+	TEST_CHECK_ (mover == 5, "slot 5's wide Pmove in slot 3's command: mover %d", mover);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
+	mover = Bike_Mover (false, 0);
+	TEST_CHECK_ (mover == -1, "outside a command: mover %d", mover);
+	mover = Bike_Mover (true, -1);
+	TEST_CHECK_ (mover == -1, "the wide Pmove of no player: mover %d", mover);
+
+	Movelevel_ServerStop ();
+	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm", NULL) == Movelevel_Server);
+	fake_log[0] = 0;
+	mover = Bike_Mover (false, 0);
+	TEST_CHECK_ (mover == -2, "with no world: mover %d", mover);
+	TEST_CHECK (strstr (fake_log, "the step has no world for oriented traces") != NULL);
+	TEST_MSG ("%s", fake_log);
+	Reset ();
+}
+
+// gi.Pmove between Movelevel_ServerPlayer with a record and (-1, false, NULL, NULL) steps that record; one outside it
+// keeps nothing; a stop lets the binding go, so a step of the next game keeps nothing either
 static void test_binding_state (void)
 {
 	pmstate_t	state;
@@ -825,20 +898,20 @@ static void test_binding_state (void)
 	Reset ();
 	Decl_Start (MOVEDECL_COUNTER);
 	state = Record (0, 0, 0);
-	Movelevel_ServerPlayer (false, NULL, &state);
+	Movelevel_ServerPlayer (-1, false, NULL, &state);
 	pm = Player_In (16);
 	Movelevel_Server (&pm);
 	Movelevel_Server (&pm);
 	TEST_CHECK (state.mode == 16 && state.words[0] == WORD_TWO && state.words[1] == 2);
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 	pm.viewheight = 0;
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT && state.words[0] == WORD_TWO && state.words[1] == 2);
 
 	// bound, then the game stops with no second call, and a new one starts
-	Movelevel_ServerPlayer (false, NULL, &state);
+	Movelevel_ServerPlayer (-1, false, NULL, &state);
 	Movelevel_ServerStop ();
-	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
 	pm.viewheight = 0;
 	Movelevel_Server (&pm);
 	TEST_CHECK (pm.viewheight == MODULE_VIEWHEIGHT && state.words[0] == WORD_TWO && state.words[1] == 2);
@@ -859,7 +932,7 @@ static void test_server_records (void)
 	TEST_CHECK (Movelevel_ServerStateRefused (record) == -1 && !Movelevel_ServerDeclares ());
 
 	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm", NULL) == Movelevel_Server);
 	TEST_CHECK (Movelevel_ServerRecords (&values, &words) && values == PM_NUM_VALUES && words == 0);
 	TEST_CHECK (Movelevel_ServerStateRefused (record) == -1 && !Movelevel_ServerDeclares ());
 
@@ -892,6 +965,7 @@ TEST_LIST = {
 	{ "owner_rule", test_owner_rule },
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },
+	{ "server_mover", test_server_mover },
 	{ "server_records", test_server_records },
 	{ NULL, NULL }
 };

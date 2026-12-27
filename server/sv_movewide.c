@@ -306,7 +306,7 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	mw.inside = true;
 	mw.world = move_world;
 	mw.bad_entity = false;
-	Movelevel_ServerStep (&p, &step, client >= 0 ? &st : NULL);
+	Movelevel_ServerStep (&p, &step, client >= 0 ? &st : NULL, client);
 	mw.inside = false;
 	mw.world = NULL;
 	pm_snap_nearest = snap;

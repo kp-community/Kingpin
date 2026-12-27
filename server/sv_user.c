@@ -1133,9 +1133,9 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	Movelevel_ServerPlayer (cl->snapfix, cl->movevalues, &cl->movestate);
+	Movelevel_ServerPlayer ((int)(cl - svs.clients), cl->snapfix, cl->movevalues, &cl->movestate);
 	ge->ClientThink (cl->edict, cmd);
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (-1, false, NULL, NULL);
 }
 
 int *SV_ClientMoveValues (int client)

@@ -50,11 +50,14 @@ static const struct
 	byte		params[14];
 	int			numparams;
 	byte		result;			// 0: none
-} wasm_hostcalls[2] = {
+} wasm_hostcalls[] = {
 	{ KPM_IMPORT_TRACE, { WASM_F32, WASM_F32, WASM_F32, WASM_F32, WASM_F32, WASM_F32, WASM_F32, WASM_F32, WASM_F32,
 		WASM_F32, WASM_F32, WASM_F32, WASM_I32, WASM_I32 }, 14, 0 },
 	{ KPM_IMPORT_POINTCONTENTS, { WASM_F32, WASM_F32, WASM_F32 }, 3, WASM_I32 },
+	{ KPM_IMPORT_TRACE_ORIENTED, { WASM_I32, WASM_I32 }, 2, 0 },
 };
+
+#define WASM_HOSTCALLS	((int)(sizeof (wasm_hostcalls) / sizeof (wasm_hostcalls[0])))
 
 // a span of the file, read from the front
 typedef struct
@@ -67,7 +70,7 @@ typedef struct
 	wreader_t	section[WASM_SECTIONS];	// each section's contents; p NULL: not in the file
 	uint32_t	numtypes;
 	uint32_t	numimports;				// function imports (the only kind allowed)
-	qboolean	imported[2];			// each host call, once imported
+	qboolean	imported[WASM_HOSTCALLS];	// each host call, once imported
 	uint32_t	numfunctions;			// imported and defined
 	uint32_t	mutableglobal;			// the one mutable global, or WASM_NONE
 	byte		mutabletype;
@@ -310,10 +313,10 @@ static qboolean W_CheckImport (wcheck_t *c, wreader_t *r)
 		return W_Fail (c, "bad import");
 	if (kind != KIND_FUNCTION)
 		return W_Fail (c, "import %s.%s is not a function", W_Quote (&module, qm), W_Quote (&field, qf));
-	for (call = 0 ; call < 2 ; call++)
+	for (call = 0 ; call < WASM_HOSTCALLS ; call++)
 		if (W_NameIs (&module, KPM_IMPORT_MODULE) && W_NameIs (&field, wasm_hostcalls[call].name))
 			break;
-	if (call == 2)
+	if (call == WASM_HOSTCALLS)
 		return W_Fail (c, "import %s.%s is not a movement host call", W_Quote (&module, qm), W_Quote (&field, qf));
 	if (!W_U32 (r, &type) || type >= c->numtypes)
 		return W_Fail (c, "import %s with a bad type index", wasm_hostcalls[call].name);
@@ -581,17 +584,30 @@ static qboolean W_CheckSections (wcheck_t *c, wreader_t *file)
 	return true;
 }
 
+// the host calls the checked file imports, as Movecode_ImportBit's bits
+static int W_ImportBits (const wcheck_t *c)
+{
+	int		call, bits = 0;
+
+	for (call = 0 ; call < WASM_HOSTCALLS ; call++)
+		if (c->imported[call])
+			bits |= 1 << call;
+	return bits;
+}
+
 /*
 =================
 Movecode_Check
 =================
 */
-qboolean Movecode_Check (const byte *data, int length, char *why, int whysize)
+qboolean Movecode_Check (const byte *data, int length, int *imports, char *why, int whysize)
 {
 	static const byte	header[WASM_HEADER_BYTES] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
 	wcheck_t			c;
 	wreader_t			file;
 
+	if (imports)
+		*imports = 0;
 	memset (&c, 0, sizeof(c));
 	c.why = why;
 	c.whysize = whysize;
@@ -602,8 +618,27 @@ qboolean Movecode_Check (const byte *data, int length, char *why, int whysize)
 		return W_Fail (&c, "not a WebAssembly 1.0 module");
 	file.p = data + WASM_HEADER_BYTES;
 	file.end = data + length;
-	return W_CheckSections (&c, &file) && W_CheckTypes (&c) && W_CheckImports (&c) && W_CheckFunctions (&c)
-		&& W_CheckTable (&c) && W_CheckMemory (&c) && W_CheckGlobals (&c) && W_CheckExports (&c) && W_CheckLocals (&c);
+	if (!(W_CheckSections (&c, &file) && W_CheckTypes (&c) && W_CheckImports (&c) && W_CheckFunctions (&c)
+		&& W_CheckTable (&c) && W_CheckMemory (&c) && W_CheckGlobals (&c) && W_CheckExports (&c) && W_CheckLocals (&c)))
+		return false;
+	if (imports)
+		*imports = W_ImportBits (&c);
+	return true;
+}
+
+/*
+=================
+Movecode_ImportBit
+=================
+*/
+int Movecode_ImportBit (const char *name)
+{
+	int		call;
+
+	for (call = 0 ; call < WASM_HOSTCALLS ; call++)
+		if (!strcmp (name, wasm_hostcalls[call].name))
+			return 1 << call;
+	return 0;
 }
 
 void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)

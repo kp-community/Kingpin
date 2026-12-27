@@ -41,18 +41,21 @@ See the GNU General Public License for more details.
 typedef void (*pmovefn_t) (pmove_t *pm);
 
 // the server: loads the module at path (game-relative; empty: none) for the game being started, and returns what goes in
-// the game library's Pmove slot: Movelevel_Server when the module loaded, else Pmove. A module of the last game is let go first
-pmovefn_t	Movelevel_ServerStart (const char *path);
+// the game library's Pmove slot: Movelevel_Server when the module loaded, else Pmove. A module of the last game is let
+// go first. trace_oriented is the server's world for the module's oriented traces, kept while the module is (NULL: they
+// trap)
+pmovefn_t	Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented);
 
 // lets the server's module go (SV_ShutdownGameProgs: the game library is unloaded), and the player bound by
 // Movelevel_ServerPlayer with it: an error can long-jump out of the library's ClientThink, and the slots go with the game
 void		Movelevel_ServerStop (void);
 
-// the server: the player whose command runs (SV_ClientThink, around the game library's ClientThink): its rounding,
-// which pm_snap_nearest takes, its slot's movement values (PM_NUM_VALUES), which each step of the server's module
-// reads, and its slot's movement state record, which each step reads and writes. (false, NULL, NULL) after the command:
-// a step then reads zeros and keeps nothing
-void		Movelevel_ServerPlayer (qboolean snap_nearest, const int *values, pmstate_t *state);
+// the server: the player whose command runs (SV_ClientThink, around the game library's ClientThink): its client slot,
+// whose entity the module's oriented traces leave out, its rounding, which pm_snap_nearest takes, its slot's movement
+// values (PM_NUM_VALUES), which each step of the server's module reads, and its slot's movement state record, which
+// each step reads and writes. (-1, false, NULL, NULL) after the command: a step then reads zeros and keeps nothing, and
+// its oriented traces clip no entity box
+void		Movelevel_ServerPlayer (int slot, qboolean snap_nearest, const int *values, pmstate_t *state);
 
 // the server: the movement values and state words (PM_STATE_WORDS) that go with the protocol 32 frame it sends the
 // local client now, kept for that client's prediction until the next such frame
@@ -63,8 +66,8 @@ void		Movelevel_Server (pmove_t *pm);
 
 // the server: one step of the movement it runs, the module while one is loaded, else PM_Step; for the wide Pmove
 // (game/kp_move_wide.h), whose step names its rounding and moves its 32-bit position (step->wide), with state the
-// named player's record (NULL: none)
-void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state);
+// named player's record (NULL: none) and slot that player's client slot (-1: none)
+void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, int slot);
 
 // the server module's movement values (*values) and state record's words (*words), as it declares them; false and 0,
 // 0 when the server runs none
@@ -76,6 +79,9 @@ int			Movelevel_ServerStateRefused (const int *words);
 // whether the server's module declares its movement types and state record (Movecode_Declares); false when the server
 // runs none
 qboolean	Movelevel_ServerDeclares (void);
+
+// whether the server's module imports host call name (Movecode_Imports); false when the server runs none
+qboolean	Movelevel_ServerImports (const char *name);
 
 // the words a step of movement type pm_type would read from state (PM_STATE_WORDS of them): state's, or zeros when it
 // is another type's (the owner rule, which each step applies to the record itself); state is not changed
