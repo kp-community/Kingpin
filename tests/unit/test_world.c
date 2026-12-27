@@ -488,6 +488,23 @@ static void test_ring_wrap (void)
 
 static const cmobox_t	turned = { { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } }, { -16, -16, -24 }, { 16, 16, 32 } };
 
+static qboolean is_turned (const cmobox_t *b)
+{
+	int		i, j;
+
+	for (i = 0 ; i < 3 ; i++)
+	{
+		if (b->mins[i] != turned.mins[i] || b->maxs[i] != turned.maxs[i])
+			return false;
+		for (j = 0 ; j < 3 ; j++)
+		{
+			if (b->axis[i][j] != turned.axis[i][j])
+				return false;
+		}
+	}
+	return true;
+}
+
 // a sweep along x from 0 to 200 of the box turned
 static trace_t oriented_x (const cl_world_t *w, const cl_clip_t *clip)
 {
@@ -509,7 +526,7 @@ static void test_oriented_map_hit (void)
 	TEST_CHECK (fake_ocall_count == 1);
 	TEST_CHECK (!fake_ocalls[0].transformed && fake_ocalls[0].headnode == 0);
 	TEST_CHECK (fake_ocalls[0].mask == MASK_PLAYERSOLID);
-	TEST_CHECK (memcmp (&fake_ocalls[0].box, &turned, sizeof(turned)) == 0);
+	TEST_CHECK (is_turned (&fake_ocalls[0].box));
 	TEST_CHECK (fake_ocalls[0].start[0] == 0 && fake_ocalls[0].end[0] == 200);
 
 	world_open ();
@@ -537,7 +554,7 @@ static void test_oriented_box_entity (void)
 	TEST_CHECK (fake_ocalls[1].transformed && fake_ocalls[1].headnode == headnode);
 	TEST_CHECK (fake_ocalls[1].origin[0] == 100);
 	TEST_CHECK (VectorCompare (fake_ocalls[1].angles, vec3_origin));
-	TEST_CHECK (memcmp (&fake_ocalls[1].box, &turned, sizeof(turned)) == 0);
+	TEST_CHECK (is_turned (&fake_ocalls[1].box));
 }
 
 static void test_oriented_brush_model_angles (void)
