@@ -68,6 +68,7 @@ typedef struct
 	// the world, as pmove_t takes it
 	trace_t			(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
 	int				(*pointcontents) (vec3_t point);
+	pmworld_t		world;			// the world of a movement module's oriented traces, given to each step
 
 	// from the last snapshot
 	int				state[PM_STATE_WORDS];	// the snapshot's movement state words, which the first step reads

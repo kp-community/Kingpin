@@ -33,16 +33,18 @@ See the GNU General Public License for more details.
 
 typedef struct mcrt_s mcrt_t;
 
-// the module's two imports (kpmovecode.h), answered by the bridge: 0, or -1 to trap the call. args are the raw bits of the
-// call's arguments in order; memory and memsize are the module's memory at the time of the call
+// the module's three imports (kpmovecode.h), answered by the bridge: 0, or -1 to trap the call. args are the raw bits
+// of the call's arguments in order; memory and memsize are the module's memory at the time of the call
 typedef struct
 {
 	int		(*trace) (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize);
 	int		(*pointcontents) (void *ctx, const uint32_t args[3], int32_t *result);
+	int		(*trace_oriented) (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize);
 } mcrt_host_t;
 
-// parses and validates the whole module in data (length bytes; not kept), instantiates it with no heap for the module and
-// an interpreter stack of MCRT_STACK_BYTES, and links its two imports to host, which is called with ctx. NULL: why says why
+// parses and validates the whole module in data (length bytes; not kept), instantiates it with no heap for the module
+// and an interpreter stack of MCRT_STACK_BYTES, and links its three imports to host, which is called with ctx. NULL:
+// why says why
 mcrt_t		*Mcrt_Load (const byte *data, int length, const mcrt_host_t *host, void *ctx, char *why, int whysize);
 
 // frees the instance and the loaded module (NULL is allowed)

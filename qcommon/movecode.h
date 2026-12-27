@@ -32,8 +32,12 @@ See the GNU General Public License for more details.
 typedef struct movecode_s movecode_t;
 
 // whether data (length bytes) is a module this engine runs: WebAssembly 1.0 with exactly the imports, exports, memory and
-// globals kpmovecode.h names, every count and size inside the buffer. false: why says what is wrong
-qboolean	Movecode_Check (const byte *data, int length, char *why, int whysize);
+// globals kpmovecode.h names, every count and size inside the buffer. imports (when not NULL) gets the host calls data
+// imports, as the bits Movecode_ImportBit names (0 when refused). false: why says what is wrong
+qboolean	Movecode_Check (const byte *data, int length, int *imports, char *why, int whysize);
+
+// the bit of host call name (kpmovecode.h's KPM_IMPORT_*) in Movecode_Check's set; 0 for a name that is none
+int			Movecode_ImportBit (const char *name);
 
 // an instance of the module in data, checked (Movecode_Check), loaded by the runtime and ready to run; data is not kept.
 // NULL: why says why
@@ -44,10 +48,11 @@ void		Movecode_Close (movecode_t *m);
 
 // one movement step in m, as PM_Step (pm, step) would take it: the module's memory is restored, pm's state and command,
 // step->snap_nearest, step->values and on a wide step the position and velocity in step->wide are given to it, its
-// traces and point contents are pm's, and what it writes is checked (on a wide step against the 32-bit range) before
-// anything of pm or step is written. false (pm and step left as they were): the call trapped or what it wrote was
-// refused; why says which
-qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize);
+// traces and point contents are pm's, its oriented traces go to world (NULL: they trap), and what it writes is checked
+// (on a wide step against the 32-bit range) before anything of pm or step is written. false (pm and step left as they
+// were): the call trapped or what it wrote was refused; why says which
+qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world,
+				char *why, int whysize);
 
 // one trace of a step, for the server's move.stuck event (movewatch.h)
 typedef struct
@@ -91,6 +96,9 @@ int			Movecode_StateRefused (const movecode_t *m, const int *words);
 
 // whether m declares its movement types and state record (kpmovecode.h's KPM_EXPORT_DECL_OFFSET)
 qboolean	Movecode_Declares (const movecode_t *m);
+
+// whether m's file imports host call name (kpmovecode.h's KPM_IMPORT_*), as the check found when m was opened
+qboolean	Movecode_Imports (const movecode_t *m, const char *name);
 
 // the game-relative path a module with this SHA-256 is stored under: "kpmove/" and the hex of the hash's first
 // MOVECODE_STORE_ID bytes, ".wasm"; size (path's) is at least MAX_QPATH

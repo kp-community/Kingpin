@@ -189,6 +189,7 @@ void CL_PredictMovement (void)
 	in.move = Movelevel_Client (cl_predict->value != 0);
 	in.trace = CL_PMTrace;
 	in.pointcontents = CL_PMpointcontents;
+	in.world = (pmworld_t){ CL_PMOrientedTrace, cl.playernum };
 
 	if (!CL_Predict (&in, &cl.pred) && cl_showmiss->value)
 		Com_Printf ("exceeded CMD_BACKUP\n");

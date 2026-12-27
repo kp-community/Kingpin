@@ -21,8 +21,18 @@ See the GNU General Public License for more details.
 // argument bits (the number of calls and their order are hashed too), with no floating point arithmetic: every float it
 // returns is built from bits and is finite.
 //
-// To bless (after a change of the module, of qcommon/pmove.c or of the tape): run test_movecode_tape, copy the digest
-// that tape_digest reports into BLESSED_DIGEST, run it again, and say in the commit why it changed.
+// The oriented tape (kp_trace_oriented) has a probe module of its own, which copies a query of 22 words from its state
+// record into a kpm_otrace_t in its memory, calls the import and copies the answer's 15 words back, with integer loads
+// and stores only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every
+// member, the tolerance's edges, a left-handed set, mins above maxs, masks) and then seeded random records, most of
+// them valid.
+// The world of its calls answers from a hash of the call's argument bits as the other does. Every step's result, its
+// reason when refused, the state record and the outputs are hashed.
+//
+// To bless (after a change of the module, of qcommon/pmove.c, of qcommon/movecode.c or of the tape): run
+// test_movecode_tape, copy the digest that tape_digest (or tape_oriented) reports into BLESSED_DIGEST
+// (BLESSED_ORIENTED), run it again, and say in the commit why it changed. The reasons of refused steps are hashed:
+// rewording a kp_trace_oriented refusal reason in qcommon/movecode.c moves BLESSED_ORIENTED.
 //
 // Partitions (what, partition, case):
 //
@@ -33,15 +43,21 @@ See the GNU General Public License for more details.
 //                   the tape on a second instance             the same digest                                   tape_second_instance
 //                   a refused step                            pm and step as they were                          tape_refusals_leave_pm
 //                   the world's answers                       a fixed function of the arguments' bits           world_is_pure
+//   kp_trace_oriented  the oriented tape (edge records, then random ones) in a world of the same kind:
+//                      the blessed digest, with steps taken and refused                      tape_oriented
+//                      the oriented tape on a second instance and again: the same digest     tape_oriented_instance
 #include <float.h>
+#include <math.h>
 
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_fs.h"
 #include "../../qcommon/movecode.h"
 #include "../movecode/move_wasm.h"
+#include "movedecl.h"
 
 #define BLESSED_DIGEST	"c25a6f2602d8e51ea417d7a54381e6e7f13350f99d2874d8c43a3ca3e15ed892"
+#define BLESSED_ORIENTED	"6fc136052e2251b282446963d0005c4db7dacd13834488fa4d3654a6160b4637"
 
 #define EDGE_COUNT		33			// records of edge values, before the random ones
 #define TAPE_RANDOM		20000		// records from the generator
@@ -130,26 +146,23 @@ static void world_reset (void)
 	world_calls = 0;
 }
 
-static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+// the answer to a trace from start to end, from the generator r
+static trace_t world_answer (rng_t *r, const vec_t *start, const vec_t *end)
 {
 	static const int	contents[] = { 0, CONTENTS_SOLID, CONTENTS_SOLID, CONTENTS_WINDOW, CONTENTS_WATER, CONTENTS_LAVA, CONTENTS_SLIME,
 		CONTENTS_SOLID | CONTENTS_PLAYERCLIP, CONTENTS_MONSTER, CONTENTS_LADDER };
 	trace_t		tr;
-	rng_t		r;
 	uint32_t	kind;
 	int			i;
 
-	r.s = fold_args (fold_args (fold_args (fold_args (0x5452414345ULL, start, 3), mins, 3), maxs, 3), end, 3);
-	world_chain = mix64 (world_chain ^ r.s);
-	world_calls++;
 	memset (&tr, 0, sizeof(tr));
 	tr.surface = &world_surfaces[0];
 	tr.fraction = 1;
 	VectorCopy (end, tr.endpos);
-	kind = rng_below (&r, 10);
+	kind = rng_below (r, 10);
 	if (kind < 3)
 	{	// nothing in the way; the server's world names the world entity on a miss too
-		if (rng_below (&r, 2))
+		if (rng_below (r, 2))
 			tr.ent = (struct edict_s *)&world_ents[0];
 		return tr;
 	}
@@ -161,23 +174,33 @@ static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 		tr.contents = CONTENTS_SOLID;
 		return tr;
 	}
-	tr.startsolid = rng_below (&r, 8) == 0;
-	tr.fraction = rng_below (&r, 5) == 0 ? 0 : float_of (make_bits (&r, 112, 15) & 0x7FFFFFFF);
+	tr.startsolid = rng_below (r, 8) == 0;
+	tr.fraction = rng_below (r, 5) == 0 ? 0 : float_of (make_bits (r, 112, 15) & 0x7FFFFFFF);
 	for (i = 0; i < 3; i++)
-		tr.endpos[i] = float_of (make_bits (&r, 100, 39));
-	if (rng_below (&r, 2))
+		tr.endpos[i] = float_of (make_bits (r, 100, 39));
+	if (rng_below (r, 2))
 		VectorSet (tr.plane.normal, 0, 0, 1);
 	else
 		for (i = 0; i < 3; i++)
-			tr.plane.normal[i] = float_of (make_bits (&r, 120, 8));
-	tr.plane.dist = float_of (make_bits (&r, 100, 39));
-	tr.plane.type = (byte)rng_below (&r, 6);
-	tr.plane.signbits = (byte)rng_below (&r, 8);
-	tr.contents = contents[rng_below (&r, sizeof(contents) / sizeof(contents[0]))];
-	tr.surface = &world_surfaces[rng_below (&r, NUM_SURFACES)];
-	if (rng_below (&r, 3) == 0)
-		tr.ent = (struct edict_s *)&world_ents[rng_below (&r, NUM_ENTS)];
+			tr.plane.normal[i] = float_of (make_bits (r, 120, 8));
+	tr.plane.dist = float_of (make_bits (r, 100, 39));
+	tr.plane.type = (byte)rng_below (r, 6);
+	tr.plane.signbits = (byte)rng_below (r, 8);
+	tr.contents = contents[rng_below (r, sizeof(contents) / sizeof(contents[0]))];
+	tr.surface = &world_surfaces[rng_below (r, NUM_SURFACES)];
+	if (rng_below (r, 3) == 0)
+		tr.ent = (struct edict_s *)&world_ents[rng_below (r, NUM_ENTS)];
 	return tr;
+}
+
+static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	rng_t		r;
+
+	r.s = fold_args (fold_args (fold_args (fold_args (0x5452414345ULL, start, 3), mins, 3), maxs, 3), end, 3);
+	world_chain = mix64 (world_chain ^ r.s);
+	world_calls++;
+	return world_answer (&r, start, end);
 }
 
 static int world_pointcontents (vec3_t point)
@@ -296,7 +319,7 @@ static void random_record (rng_t *r, pmove_t *pm, pmstep_t *step)
 typedef struct
 {
 	sha256_t	sha;
-	uint32_t	words[96];
+	uint32_t	words[128];
 	int			count;
 } tape_hash_t;
 
@@ -428,7 +451,7 @@ static void run_tape (movecode_t *m, int count, tape_result_t *res)
 		else
 			random_record (&r, &pm, &step);
 		outputs_digest (&pm, &step, before);
-		ok = Movecode_Run (m, &pm, &step, NULL, why, sizeof(why));
+		ok = Movecode_Run (m, &pm, &step, NULL, NULL, why, sizeof(why));
 		if (!ok)
 		{
 			res->refused++;
@@ -561,6 +584,416 @@ static void test_world_is_pure (void)
 	TEST_CHECK (world_calls == 200 * 4);
 }
 
+// ---- the oriented tape ----
+
+#define OQUERY_WORDS	22			// a query: start, end, mins, maxs, the axes (21 floats' bits) and the mask
+#define OANSWER_WORDS	15			// the answer: a kpm_trace_t
+#define OSTATE_WORDS	(OQUERY_WORDS + OANSWER_WORDS)
+#define OPROBE_STATE	4096		// where the probe keeps its state record
+#define OPROBE_RECORD	8192		// the kpm_otrace_t the probe builds
+#define OEDGE_MAX		256
+#define OTAPE_RANDOM	20000
+#define OTAPE_REPEAT	2000
+#define OTAPE_SEED		0x6B70696E6F726965ULL
+
+_Static_assert (OQUERY_WORDS * 4 == offsetof (kpm_otrace_t, out) && OSTATE_WORDS * 4 == sizeof(kpm_otrace_t)
+	&& OANSWER_WORDS * 4 == sizeof(kpm_trace_t), "the probe's state record is a kpm_otrace_t's words");
+
+// the world of the oriented traces: an answer from the argument bits, as the world of the other host calls
+static uint64_t fold_word (uint64_t h, uint32_t v)
+{
+	return mix64 (h ^ v) + 0x9E3779B97F4A7C15ULL;
+}
+
+static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+{
+	rng_t	r;
+	int		i;
+
+	r.s = fold_args (fold_args (0x4F5249454E54ULL, start, 3), end, 3);
+	r.s = fold_args (fold_args (r.s, box->mins, 3), box->maxs, 3);
+	for (i = 0; i < 3; i++)
+		r.s = fold_args (r.s, box->axis[i], 3);
+	r.s = fold_word (fold_word (r.s, (uint32_t)mask), (uint32_t)mover);
+	world_chain = mix64 (world_chain ^ r.s);
+	world_calls++;
+	return world_answer (&r, start, end);
+}
+
+// the probe module: kp_move copies the query words of its state record into a kpm_otrace_t at OPROBE_RECORD (the
+// answer's words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the
+// answer's words back
+// to the state record and writes the answer's ent as groundentity. It declares mode 0 and 37 integer words
+#define OPROBE_MOVE \
+	0x01, 0x01, I32, \
+	CONST0, 0x21, 0x00, \
+	0x03, 0x40, \
+		0x20, 0x00, 0x20, 0x00, LOAD (LEB2 (OPROBE_STATE)), STORE (LEB2 (OPROBE_RECORD)), \
+		0x20, 0x00, 0x41, 0x04, 0x6A, 0x22, 0x00, \
+		0x41, 0xD8, 0x00, 0x47, 0x0D, 0x00,					/* again while i != 88 */ \
+	0x0B, \
+	0x41, 0x80, 0xC0, 0x00, 0x41, 0x94, 0x01, 0x10, 0x00,		/* kp_trace_oriented (OPROBE_RECORD, 148) */ \
+	0x03, 0x40, \
+		0x20, 0x00, 0x20, 0x00, LOAD (LEB2 (OPROBE_RECORD)), STORE (LEB2 (OPROBE_STATE)), \
+		0x20, 0x00, 0x41, 0x04, 0x6A, 0x22, 0x00, \
+		0x41, 0x94, 0x01, 0x47, 0x0D, 0x00,					/* again while i != 148 */ \
+	0x0B, \
+	CONST0, CONST0, LOAD (LEB2 (OPROBE_RECORD + 144)), STORE (IO_OUT_GROUND), \
+	0x0B
+
+#define OPROBE_DATA_BYTES	(4 + (int)sizeof(kpm_decl_t))
+
+static movecode_t *open_probe (void)
+{
+	static const byte	head[] = {
+		HEADER, TYPES_OTRACE, IMPORTS_OTRACE,
+		SECTION (3, 0x03, 0x01, 0x00, 0x01),
+		MEMORY_ONE,
+		SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x01, NAME_MOVE, 0x00, 0x02, NAME_DECL, 0x00, 0x03),
+		SECTION (10, 0x03, BODY_IO, BODY (OPROBE_MOVE), MOVEDECL_BODY_DECL),
+		11, LEB2 (1 + 7 + OPROBE_DATA_BYTES), 0x01, 0x00, 0x41, 0xFC, 0x0F, 0x0B, LEB2 (OPROBE_DATA_BYTES),
+	};
+	byte				data[sizeof(head) + OPROBE_DATA_BYTES];
+	int32_t				at = MOVEDECL_DECL;
+	kpm_decl_t			decl;
+	char				why[128];
+
+	memset (&decl, 0, sizeof(decl));
+	decl.size = sizeof(decl);
+	decl.num_modes = 1;
+	decl.modes[0] = PM_NORMAL;
+	decl.state_ints = OSTATE_WORDS;
+	decl.state_offset = OPROBE_STATE;
+	memcpy (data, head, sizeof(head));
+	memcpy (data + sizeof(head), &at, sizeof(at));
+	memcpy (data + sizeof(head) + sizeof(at), &decl, sizeof(decl));
+	return Movecode_Open (data, sizeof(data), why, sizeof(why));
+}
+
+// ---- the queries ----
+
+typedef struct
+{
+	uint32_t	w[OQUERY_WORDS];
+} oquery_t;
+
+static const float	axis_identity[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+
+// start (0, 0, 64), end (0, 0, -64), mins -16 -16 -24, maxs 16 16 32, the upright axes, and a mask
+static void oquery_base (oquery_t *q)
+{
+	static const float	values[12] = { 0, 0, 64, 0, 0, -64, -16, -16, -24, 16, 16, 32 };
+	int					i;
+
+	for (i = 0; i < 12; i++)
+		q->w[i] = bits_of (values[i]);
+	for (i = 0; i < 9; i++)
+		q->w[12 + i] = bits_of (axis_identity[i]);
+	q->w[21] = CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MONSTER;
+}
+
+static void oquery_set (oquery_t *q, int i, float f)
+{
+	q->w[i] = bits_of (f);
+}
+
+static void oquery_axes (oquery_t *q, const float axes[9])
+{
+	int		i;
+
+	for (i = 0; i < 9; i++)
+		q->w[12 + i] = bits_of (axes[i]);
+}
+
+typedef struct
+{
+	oquery_t	q[OEDGE_MAX];
+	int			count;
+} oedges_t;
+
+static void oedge_add (oedges_t *e, const oquery_t *q)
+{
+	TEST_ASSERT (e->count < OEDGE_MAX);
+	e->q[e->count++] = *q;
+}
+
+// base with word i set to f
+static void oedge_word (oedges_t *e, int i, float f)
+{
+	oquery_t	q;
+
+	oquery_base (&q);
+	oquery_set (&q, i, f);
+	oedge_add (e, &q);
+}
+
+// the axes a trace may be given and may not: unit length and right angles within KPM_AXIS_TOLERANCE, or past it
+static void oedge_axes (oedges_t *e)
+{
+	const float		tol = KPM_AXIS_TOLERANCE, scale = 1.0f + 1.0f / 8192;
+	oquery_t		q;
+	float			axes[9];
+
+	oedge_word (e, 12, 2);
+	oedge_word (e, 12, -2);
+	oedge_word (e, 12, nextafterf (2, INFINITY));
+	oedge_word (e, 12, nextafterf (scale, 0));
+	oedge_word (e, 12, nextafterf (scale, INFINITY));
+	oedge_word (e, 12, 2 - scale);
+	oedge_word (e, 20, 0);
+	oedge_word (e, 20, -1);						// a left-handed set
+	oedge_word (e, 15, tol);
+	oedge_word (e, 15, -tol);
+	oedge_word (e, 15, nextafterf (tol, INFINITY));
+	oedge_word (e, 15, nextafterf (-tol, -INFINITY));
+	oquery_base (&q);
+	memcpy (axes, axis_identity, sizeof(axes));
+	axes[0] = axes[4] = 0;
+	axes[1] = axes[3] = 1;						// axes 0 and 1 swapped: left-handed
+	oquery_axes (&q, axes);
+	oedge_add (e, &q);
+}
+
+// the edge queries: each limit and one float step past it, NaN and the infinities in every float, the order of the box,
+// the axes, the masks, a position test
+static void oedges_build (oedges_t *e)
+{
+	static const uint32_t	masks[] = { 0, 1, 0x80000000u, 0xFFFFFFFFu };
+	static const uint32_t	nonfinite[] = { 0x7FC00000u, 0x7F800001u, 0x7F800000u, 0xFF800000u };
+	oquery_t				q;
+	int						i, j;
+
+	e->count = 0;
+	oquery_base (&q);
+	oedge_add (e, &q);
+	for (i = 0; i < 12; i++)
+	{
+		float	limit = i < 6 ? KPM_MAX_COORD : KPM_MAX_EXTENT;
+
+		oedge_word (e, i, limit);
+		oedge_word (e, i, -limit);
+		oedge_word (e, i, nextafterf (limit, INFINITY));
+		oedge_word (e, i, nextafterf (-limit, -INFINITY));
+	}
+	for (i = 0; i < 21; i++)
+		for (j = 0; j < 4; j++)
+		{
+			oquery_base (&q);
+			q.w[i] = nonfinite[j];
+			oedge_add (e, &q);
+		}
+	for (i = 0; i < 3; i++)
+	{
+		oquery_base (&q);
+		q.w[6 + i] = q.w[9 + i];
+		oedge_add (e, &q);						// mins[i] equal to maxs[i]
+		oquery_base (&q);
+		oquery_set (&q, 6 + i, nextafterf (float_of (q.w[9 + i]), INFINITY));
+		oedge_add (e, &q);						// and one float step above it
+	}
+	oedge_axes (e);
+	for (i = 0; i < (int)(sizeof(masks) / sizeof(masks[0])); i++)
+	{
+		oquery_base (&q);
+		q.w[21] = masks[i];
+		oedge_add (e, &q);
+	}
+	oquery_base (&q);
+	memcpy (&q.w[3], &q.w[0], 3 * sizeof(q.w[0]));
+	oedge_add (e, &q);							// start equal to end
+}
+
+// axes that are exact turns of the upright set, near-exact ones (the first OAXES_VALID) and ones past the tolerance
+#define OAXES_VALID		11
+static const float	axis_table[][9] = {
+	{ 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+	{ 0, 1, 0, -1, 0, 0, 0, 0, 1 },
+	{ 0, 0, 1, 1, 0, 0, 0, 1, 0 },
+	{ 0, 0, -1, 0, 1, 0, 1, 0, 0 },
+	{ -1, 0, 0, 0, -1, 0, 0, 0, 1 },
+	{ 0.6f, 0.8f, 0, -0.8f, 0.6f, 0, 0, 0, 1 },
+	{ 0.8f, 0, 0.6f, 0, 1, 0, -0.6f, 0, 0.8f },
+	{ 0.70710678f, 0.70710678f, 0, -0.70710678f, 0.70710678f, 0, 0, 0, 1 },
+	{ 1.00006103515625f, 0, 0, 0, 1.00006103515625f, 0, 0, 0, 1.00006103515625f },
+	{ 1, 0.0001220703125f, 0, 0, 1, 0, 0, 0, 1 },
+	{ 0.9999f, 0, 0, 0, 1, 0, 0, 0, 1 },
+	{ 1, 0.0005f, 0, 0, 1, 0, 0, 0, 1 },
+	{ 1.001f, 0, 0, 0, 1, 0, 0, 0, 1 },
+};
+
+// a seeded query: most are valid
+static void oquery_random (rng_t *r, oquery_t *q)
+{
+	int			i;
+	uint32_t	swap, axes;
+
+	for (i = 0; i < 6; i++)
+		q->w[i] = rng_below (r, 128) ? make_bits (r, 100, 45) : (uint32_t)rng_next (r);
+	for (i = 0; i < 3; i++)
+	{
+		q->w[6 + i] = make_bits (r, 100, 38) | 0x80000000u;
+		q->w[9 + i] = make_bits (r, 100, 38) & 0x7FFFFFFFu;
+		if (rng_below (r, 96) == 0)
+		{
+			swap = q->w[6 + i];
+			q->w[6 + i] = q->w[9 + i];
+			q->w[9 + i] = swap;
+		}
+		if (rng_below (r, 160) == 0)
+			q->w[6 + rng_below (r, 6)] = (uint32_t)rng_next (r);
+	}
+	axes = rng_below (r, 16) ? OAXES_VALID : (uint32_t)(sizeof(axis_table) / sizeof(axis_table[0]));
+	oquery_axes (q, axis_table[rng_below (r, axes)]);
+	if (rng_below (r, 4) == 0)
+		for (i = 0; i < 3; i++)
+			q->w[12 + 3 * rng_below (r, 3) + i] ^= 0x80000000u;		// an axis turned about
+	if (rng_below (r, 50) == 0)
+		q->w[12 + rng_below (r, 9)] = (uint32_t)rng_next (r);
+	q->w[21] = (uint32_t)rng_next (r);
+}
+
+// ---- the steps ----
+
+typedef struct
+{
+	char	digest[SHA256_HEX];
+	int		accepted, refused;
+	int		changed;				// refused steps that changed the state or an output
+} otape_result_t;
+
+// one step of the probe: the command and state it is given, and what it answers
+typedef struct
+{
+	pmove_t		pm;
+	pmstep_t	step;
+	pmstate_t	state;
+	char		why[128];
+} ostep_t;
+
+// the step of the probe with query q and the world's mover; the state record is q and zeros before the step
+static qboolean oriented_step (movecode_t *m, const oquery_t *q, int mover, ostep_t *s)
+{
+	pmworld_t	world;
+
+	world.trace_oriented = world_oriented;
+	world.mover = mover;
+	memset (&s->state, 0, sizeof(s->state));
+	s->state.mode = PM_NORMAL;
+	memcpy (s->state.words, q->w, sizeof(q->w));
+	s->why[0] = 0;
+	return Movecode_Run (m, &s->pm, &s->step, &s->state, &world, s->why, sizeof(s->why));
+}
+
+// the step's result, why when refused, the world's calls, the state record and the outputs, into the hash
+static void ohash_step (tape_hash_t *t, qboolean ok, const ostep_t *s)
+{
+	int		i;
+
+	if (!ok)
+		SHA256_Update (&t->sha, s->why, strlen (s->why) + 1);
+	put (t, ok ? 1u : 0u);
+	put (t, (uint32_t)world_calls);
+	put (t, (uint32_t)world_chain);
+	put (t, (uint32_t)(world_chain >> 32));
+	for (i = 0; i < OSTATE_WORDS; i++)
+		put (t, (uint32_t)s->state.words[i]);
+	put_outputs (t, &s->pm, &s->step);
+	flush (t);
+}
+
+// a refused step that changed the state record or an output
+static qboolean ostep_changed (const ostep_t *s, const oquery_t *q, const char *before)
+{
+	char	after[SHA256_HEX];
+	int		i;
+
+	outputs_digest (&s->pm, &s->step, after);
+	if (strcmp (before, after) || memcmp (s->state.words, q->w, sizeof(q->w)))
+		return true;
+	for (i = OQUERY_WORDS; i < OSTATE_WORDS; i++)
+		if (s->state.words[i])
+			return true;
+	return false;
+}
+
+// the edge queries and then count random ones on m
+static void run_oriented (movecode_t *m, int count, otape_result_t *res)
+{
+	static oedges_t	edges;
+	static ostep_t	s;
+	tape_hash_t		t;
+	rng_t			r;
+	oquery_t		q;
+	char			before[SHA256_HEX];
+	int				i;
+
+	memset (res, 0, sizeof(*res));
+	oedges_build (&edges);
+	SHA256_Init (&t.sha);
+	t.count = 0;
+	r.s = OTAPE_SEED;
+	world_reset ();
+	for (i = 0; i < edges.count + count; i++)
+	{
+		qboolean	ok;
+
+		if (i < edges.count)
+			q = edges.q[i];
+		else
+			oquery_random (&r, &q);
+		base_record (&s.pm, &s.step);
+		outputs_digest (&s.pm, &s.step, before);
+		ok = oriented_step (m, &q, i & 1 ? 5 : -1, &s);
+		if (ok)
+			res->accepted++;
+		else
+		{
+			res->refused++;
+			res->changed += ostep_changed (&s, &q, before);
+		}
+		ohash_step (&t, ok, &s);
+	}
+	SHA256_Hex (&t.sha, res->digest);
+}
+
+// ---- the cases ----
+
+// the oriented tape: the blessed digest; most steps are taken and many are refused
+static void test_tape_oriented (void)
+{
+	otape_result_t	res;
+	movecode_t		*m;
+
+	Fake_Reset ();
+	m = open_probe ();
+	TEST_ASSERT (m != NULL);
+	run_oriented (m, OTAPE_RANDOM, &res);
+	Movecode_Close (m);
+	TEST_CHECK (res.changed == 0);
+	TEST_CHECK (res.accepted > OTAPE_RANDOM / 2 && res.refused > 100);
+	TEST_CHECK (!strcmp (res.digest, BLESSED_ORIENTED));
+	TEST_MSG ("digest %s, %d steps taken, %d refused", res.digest, res.accepted, res.refused);
+}
+
+// the oriented tape on a second instance and again on the first: the same digest
+static void test_tape_oriented_instance (void)
+{
+	otape_result_t	first, second, again;
+	movecode_t		*a, *b;
+
+	Fake_Reset ();
+	a = open_probe ();
+	b = open_probe ();
+	TEST_ASSERT (a != NULL && b != NULL);
+	run_oriented (a, OTAPE_REPEAT, &first);
+	run_oriented (b, OTAPE_REPEAT, &second);
+	run_oriented (a, OTAPE_REPEAT, &again);
+	Movecode_Close (a);
+	Movecode_Close (b);
+	TEST_CHECK (!strcmp (first.digest, second.digest) && !strcmp (first.digest, again.digest));
+	TEST_MSG ("first %s, second %s, again %s", first.digest, second.digest, again.digest);
+}
+
 TEST_LIST = {
 	{ "empty_refused", test_empty_refused },
 	{ "module_opens", test_module_opens },
@@ -569,5 +1002,7 @@ TEST_LIST = {
 	{ "tape_same_instance", test_tape_same_instance },
 	{ "tape_second_instance", test_tape_second_instance },
 	{ "world_is_pure", test_world_is_pure },
+	{ "tape_oriented", test_tape_oriented },
+	{ "tape_oriented_instance", test_tape_oriented_instance },
 	{ NULL, NULL }
 };
