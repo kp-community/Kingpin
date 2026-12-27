@@ -659,6 +659,11 @@ void		NET_Config (qboolean multiplayer);
 qboolean	NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_message);
 void		NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to);
 
+// the datagrams the in-process loopback holds each way (a power of two: its index is masked), enough for a KPNP sign-on
+// sent at once; a datagram beyond that replaces the oldest, as a lost one does
+#define	MAX_LOOPBACK	64
+_Static_assert ((MAX_LOOPBACK & (MAX_LOOPBACK - 1)) == 0, "the loopback's index is masked");
+
 qboolean	NET_CompareAdr (netadr_t a, netadr_t b);
 qboolean	NET_CompareBaseAdr (netadr_t a, netadr_t b);
 qboolean	NET_IsLocalAddress (netadr_t adr);

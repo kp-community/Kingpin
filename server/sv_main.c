@@ -1389,8 +1389,8 @@ void SV_Frame (int msec)
 	SV_CalcPings ();
 
 	// a demo that plays faster than a message a frame, or a game behind its time, has several frames due: each is run and
-	// its messages sent, with a listen server's client taking them in before the next goes (the loopback queue holds a few
-	// packets). The time not yet played stays.
+	// its messages sent, with a listen server's client taking them in before the next goes (the loopback holds MAX_LOOPBACK
+	// datagrams each way). The time not yet played stays.
 	due = SV_GameFramesDue ();
 	realtime = svs.realtime;
 	for (i = 0; i < due; i++)

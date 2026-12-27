@@ -22,6 +22,10 @@ Compiled only in a build with libkpnp.
 
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
 
+// Necessary, not sufficient: other datagrams in flight with a full window can still overflow the loopback, and what overflows
+// is sent again as a lost datagram is.
+_Static_assert (MAX_LOOPBACK * NETKPNP_MTU >= NETKPNP_WINDOW, "the loopback holds a window of full datagrams");
+
 qboolean Netkpnp_Usable (void)
 {
 	static int		usable = -1;
