@@ -88,6 +88,24 @@ def otrace(
     return line
 
 
+def strace(
+    start: Sequence[float],
+    end: Sequence[float],
+    radius: float,
+    *,
+    head: str = "world",
+    mask: int = -1,
+    org: Sequence[float] | None = None,
+    ang: Sequence[float] | None = None,
+) -> str:
+    """a sphere trace: the sphere of the radius (tstrace when an origin or angles are given)"""
+    turned = org is not None or ang is not None
+    line = f"{'tstrace' if turned else 'strace'} {vec(*start)} {vec(*end)} {num(radius)} head={head} mask={mask}"
+    if turned:
+        line += f" org={vec(*(org or (0, 0, 0)))} ang={vec(*(ang or (0, 0, 0)))}"
+    return line
+
+
 def point(p: Sequence[float], *, head: str = "world") -> str:
     return f"point {vec(*p)} head={head}"
 

@@ -1902,10 +1902,10 @@ def kpnp_maxrate() -> Scenario:
     """sv_maxrate caps what a KPNP client is sent through its snapshot interval, as the library paces it to the rate it
     states: on a server at 40 frames a second started with sv_maxrate 5000, client 1 states 40000 and client 2 states
     4000, and both are given 10 snapshots a second (a cap below 15000, as for protocol 32). When forty-eight turning
-    entities appear, client 1's bytes pass the cap (each entity's three angles change in every snapshot), and it is given
-    8 a second. The operator lifts the cap, and both are given their own interval again, a tick. Once client 2 has left
-    the operator sets sv_maxrate 100, which reads as 2500, the least a KPNP peer reads: client 1 is given 10 snapshots a
-    second, and after a second whose bytes pass the cap, fewer."""
+    entities appear, client 1's bytes pass the cap (each entity's three angles change in every snapshot), and it is
+    given 8 a second. The operator lifts the cap, and both are given their own interval again, a tick. Once client 2
+    has left the operator sets sv_maxrate 100, which reads as 2500, the least a KPNP peer reads: client 1 is given 10
+    snapshots a second, and after a second whose bytes pass the cap, fewer."""
     s = fast_server(kpnp_maxrate, 9000)
     s.set("sv_kpnp", "1")
     s.set("sv_maxrate", "5000")
@@ -3045,20 +3045,22 @@ VEHICLE_PATH = "movecode/vehicle.wasm"  # the example vehicle module (sv_movemen
 MODES_EXT = "KP_DRAFT_MOVE_MODES_1"  # the extension of a client that runs modules which declare their movement types
 ORIENTED_EXT = "KP_DRAFT_MOVE_ORIENTED_1"  # the extension of a client whose engine answers kp_trace_oriented
 PRESENT_EXT = "KP_DRAFT_MOVE_PRESENT_1"  # the extension of a client that runs a module's presentation (view rules)
+SPHERE_EXT = "KP_DRAFT_MOVE_SPHERE_1"  # the extension of a client whose engine answers kp_trace_sphere
 MODES_REFUSED = "This server's movement module needs a newer Community Kingpin client."
 
 
 @scenario
-def kpnp_oriented_door() -> Scenario:
+def kpnp_module_door() -> Scenario:
     """The server runs the example vehicle module (sv_movement), which declares its movement types, a state record and
-    view rules (a declaration longer than the first draft's) and imports the oriented trace. A KPNP client that offers
-    the movement modules', the declaring modules', the oriented trace's and the presentation's extensions has five
-    extensions active, is sent the level with the movement kp.movecode and the module's SHA-256, fetches the module,
-    enters and is in the game. A client that lacks the presentation's alone is closed at its HELLO with reason 3 and the
-    sentence that says it needs a newer client, naming that extension. A client that lacks more is told of each, in the
-    order of the gates, and one that offers none of the four is told of all of them, with the sentence of the first.
-    Each is sent no level, answers no file, does not enter and has no slot after."""
-    s = new(kpnp_oriented_door, 7000)
+    view rules (a declaration longer than the first draft's) and imports the oriented trace and the sphere trace. A KPNP
+    client that offers the movement modules', the declaring modules', the oriented trace's, the presentation's and the
+    sphere trace's extensions has six extensions active, is sent the level with the movement kp.movecode and the
+    module's SHA-256, fetches the module, enters and is in the game. A client that lacks the sphere trace's alone is
+    closed at its HELLO with reason 3 and the sentence that says it needs a newer client, naming that extension. A
+    client that lacks more is told of each, in the order of the gates, and one that offers none of the five is told of
+    all of them, with the sentence of the first. Each is sent no level, answers no file, does not enter and has no slot
+    after."""
+    s = new(kpnp_module_door, 7000)
     module = modfile.vehicle_bytes()
     sha = hashlib.sha256(module).hexdigest()
     store = modfile.store_path(module)
@@ -3066,12 +3068,15 @@ def kpnp_oriented_door() -> Scenario:
     s.set("sv_movement", VEHICLE_PATH)
     s.content = {VEHICLE_PATH: module}
     s.client(
-        500, 5500, options=("kpnp", "movecode", "modes", "oriented", "present", "lab", "files", "fetch=kpmove/")
+        500,
+        5500,
+        options=("kpnp", "movecode", "modes", "oriented", "present", "sphere", "lab", "files", "fetch=kpmove/"),
     ).move(MOVE_MSEC)
-    s.client(700, 5500, options=("kpnp", "movecode", "modes", "oriented", "files")).move(MOVE_MSEC)
-    s.client(900, 5500, options=("kpnp", "movecode", "modes", "files")).move(MOVE_MSEC)
-    s.client(1100, 5500, options=("kpnp", "movecode", "files")).move(MOVE_MSEC)
-    s.client(1300, 5500, options=("kpnp", "files")).move(MOVE_MSEC)
+    s.client(700, 5500, options=("kpnp", "movecode", "modes", "oriented", "present", "files")).move(MOVE_MSEC)
+    s.client(900, 5500, options=("kpnp", "movecode", "modes", "oriented", "files")).move(MOVE_MSEC)
+    s.client(1100, 5500, options=("kpnp", "movecode", "modes", "files")).move(MOVE_MSEC)
+    s.client(1300, 5500, options=("kpnp", "movecode", "files")).move(MOVE_MSEC)
+    s.client(1500, 5500, options=("kpnp", "files")).move(MOVE_MSEC)
     s.expect_con(f"Movement module {VEHICLE_PATH} loaded ({len(module)} bytes, SHA-256 {sha})")
     movement = f"movement name=kp.movecode id={sha}"
     s.expect_kpnp_order(
@@ -3080,11 +3085,12 @@ def kpnp_oriented_door() -> Scenario:
         f"ext name={MODES_EXT}",
         f"ext name={ORIENTED_EXT}",
         f"ext name={PRESENT_EXT}",
+        f"ext name={SPHERE_EXT}",
         "level serial=1",
         movement,
     )
     s.expect_kpnp(1, f"ext name={modfile.extension()}")
-    s.expect_kpnp_count(1, "ext name=", 5)
+    s.expect_kpnp_count(1, "ext name=", 6)
     s.expect_kpnp_order(
         1, f"file answer path={store} serial=1 entry=", f"{DONE}{store} bytes={len(module)} ", "entered serial=1"
     )
@@ -3092,14 +3098,16 @@ def kpnp_oriented_door() -> Scenario:
     s.expect_gaps(1)
     s.expect(1, "spawned", 5000)
     closed = "closed reason=3 cause=1 by_peer=1 text="
-    s.expect_kpnp(2, f"{closed}{MODES_REFUSED} (extension {PRESENT_EXT})")
-    s.expect_kpnp(3, f"{closed}{MODES_REFUSED} (extensions {ORIENTED_EXT}, {PRESENT_EXT})")
-    s.expect_kpnp(4, f"{closed}{MODES_REFUSED} (extensions {MODES_EXT}, {ORIENTED_EXT}, {PRESENT_EXT})")
+    s.expect_kpnp(2, f"{closed}{MODES_REFUSED} (extension {SPHERE_EXT})")
+    s.expect_kpnp(3, f"{closed}{MODES_REFUSED} (extensions {PRESENT_EXT}, {SPHERE_EXT})")
+    s.expect_kpnp(4, f"{closed}{MODES_REFUSED} (extensions {ORIENTED_EXT}, {PRESENT_EXT}, {SPHERE_EXT})")
+    s.expect_kpnp(5, f"{closed}{MODES_REFUSED} (extensions {MODES_EXT}, {ORIENTED_EXT}, {PRESENT_EXT}, {SPHERE_EXT})")
     s.expect_kpnp(
-        5,
-        f"{closed}{MODULE_REFUSED} (extensions {modfile.extension()}, {MODES_EXT}, {ORIENTED_EXT}, {PRESENT_EXT})",
+        6,
+        f"{closed}{MODULE_REFUSED} (extensions {modfile.extension()}, {MODES_EXT}, {ORIENTED_EXT}, {PRESENT_EXT}, "
+        f"{SPHERE_EXT})",
     )
-    for number in (2, 3, 4, 5):
+    for number in (2, 3, 4, 5, 6):
         s.expect_no_kpnp(number, "level serial=")
         s.expect_no_kpnp(number, "file answer")
         s.expect_no_kpnp(number, "entered serial=")

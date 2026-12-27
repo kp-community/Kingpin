@@ -10,8 +10,8 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""cm_otrace.py: CM_OrientedBoxTrace and CM_TransformedOrientedTrace, a box with axes of its own swept through the room,
-the wedge and the ramp of formats/cmworld.py (read their descriptions first).
+"""cm_otrace.py: CM_ShapeTrace and CM_TransformedShapeTrace for a turned box, a box with axes of its own swept through
+the room, the wedge and the ramp of formats/cmworld.py (read their descriptions first).
 
 How the answers are worked out. The box is mins..maxs along its three axes a0, a1, a2: its corners are
 x a0 + y a1 + z a2 for x, y and z each its min or its max. The engine clips a brush by its own planes first, each moved

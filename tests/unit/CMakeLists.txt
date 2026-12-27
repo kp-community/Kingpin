@@ -32,7 +32,8 @@ kp_unit_test(qbytes)
 kp_unit_test(skins ../../client/cl_skins.c)
 kp_unit_test(bsplump ../../qcommon/bsplump.c)
 kp_unit_test(cmbsp ../../qcommon/cmbsp.c ../../qcommon/bsplump.c)
-kp_unit_test(cmobox ../../qcommon/cmobox.c)
+kp_unit_test(cmobox ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
+kp_unit_test(cmsphere ../../qcommon/cmsphere.c ../../qcommon/cmhull.c)
 # the BSPX lighting lumps' checks, layout and lookup (the light grid)
 kp_unit_test(bspx ../../ref_gl/gl_bspx.c)
 # the sanitizers print an undefined-behaviour report and go on unless told to stop: these tests must not pass with one
@@ -51,8 +52,9 @@ kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
 # the write log and the item reader of the message buffers (GAMEDATA)
 kp_unit_test(msgitems ../../qcommon/msg.c)
 kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
-# the two worlds of a movement module's oriented traces, the server's and the client's, on one collision model
-kp_unit_test(otrace_agree ../../client/cl_world.c ../../server/sv_world.c ../../qcommon/cmobox.c fakes_cm.c)
+# the two worlds of a movement module's shaped traces, the server's and the client's, on one collision model
+kp_unit_test(shape_agree ../../client/cl_world.c ../../server/sv_world.c ../../qcommon/cmobox.c ../../qcommon/cmhull.c
+	fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 kp_unit_test(camcore ../../client/cl_camcore.c)
 # the frame's presentation of the client's own player in a movement module's mode, with a fake movelevel

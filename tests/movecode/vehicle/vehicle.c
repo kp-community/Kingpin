@@ -22,16 +22,33 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *
  * Both are a bicycle model with slip: the front and rear axles' sideways forces come from their slip angles and are
  * held to grip times the axle's load; the rear axle drives (power over speed, held by its grip), every wheel brakes,
- * and drag and rolling resistance slow the vehicle, so its top speed comes from its power. Gears change by speed. Rays
- * down from the wheels (four for the car, two for the bike) find the ground under them: its height, the body's pitch
- * and roll, and which wheels touch; with none touching, gravity pulls. The bike leans into a turn, toward the lean
- * that turn needs at its speed, and its roll is the lean. The body is swept as a box turned with the vehicle (its
- * heading and the ground's pitch and roll) from the old position to the new; what it hits it slides along. The box
- * the step reports, which other entities see, is the largest upright one inside it. The box is lifted CLEARANCE above
- * the body's bottom, so that the wheels, whose rays carry the body, meet a slope before the box does.
+ * and drag and rolling resistance slow the vehicle, so its top speed comes from its power. Gears change by speed.
+ *
+ * The wheels (four for the car, two for the bike) are spheres of WHEEL_RADIUS, each swept straight down
+ * (kp_trace_sphere) from above its point on the body's bottom: where it comes to rest is the ground's height under it
+ * (the sphere's lowest point there), and so the body's pitch and roll, and which wheels touch; with none touching,
+ * gravity pulls. A sphere finds the highest ground under the whole wheel, and over a kerb's lip or a crest it rests on
+ * the edge, so the height rises and falls smoothly and the normal turns with it, where a ray down would jump. A wheel
+ * rolls onto any edge lower than its hub; an edge as high as the hub or higher (the contact point, endpos less
+ * WHEEL_RADIUS + KPM_TRACE_STOP along the normal, at or above it) is a step too high, which the vehicle meets as below.
+ * So a face up to about 60 degrees from level carries a wheel, and a step of about 8 to 20 units crashes the vehicle at
+ * speed, while a full wall does not: a wheel's sweep starts inside the wall and finds nothing, and the body meets it.
+ * The bike leans into a turn, toward the lean that turn needs at its speed, and its roll is the lean. The body is
+ * swept as a box turned with the vehicle (its heading and the ground's pitch and roll) from the old position to the
+ * new; where it hits something, its velocity is turned along the surface and the rest of that step's travel is not
+ * made. The box the step reports, which other entities see, is the largest upright one
+ * inside it. The box is lifted CLEARANCE above the body's bottom, so that the wheels, which carry the body, meet a
+ * slope or a kerb before the box does.
+ *
+ * The bike's rider has a head above the body's box: each step a sphere of HEAD_RADIUS, HEAD_HEIGHT above the origin, is
+ * swept along the step's travel, so a low beam the box passes under stops the bike where the head meets it. A crash is
+ * the module's decision, from the trace's fraction and normal: the head, or a wheel at a step too high, meets a
+ * surface at the impact speed -(velocity . normal), which weighs the angle too; faster than CRASH_SPEED the vehicle
+ * crashes (it stops, and is held for CRASH_TIME with the record's CRASHED bit set); slower, its velocity is turned
+ * along the surface, as the body's is at a wall, and the rest of that step's travel is not made.
  *
  * The step is fixed: STEP_MSEC (8 ms). A command adds its msec to the carry, the command time left over from the
- * commands before it (record word 22), and runs every whole step the sum holds (at most 32), so the vehicle handles
+ * commands before it (record word 23), and runs every whole step the sum holds (at most 32), so the vehicle handles
  * the same at any command rate. To be drawn smoothly the step writes s.origin between the positions of its last two
  * steps, by the carry over STEP_MSEC (never past the last, which the sweep found clear, and only where the box it
  * reports reaches from the last: else at the last): the drawn origin is one step behind. The exact position is kept
@@ -49,7 +66,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   4  the handling preset, 0 to 1: 0 the vehicle's own, 1 a looser one (the grip times 0.7)
  *   5  the grip, thousandths of the one the preset gives: 100 to 3000 (0: the preset's)
  *
- * The state record: 20 float words, then 3 integer words. A record of all zeros is a fresh start (the body's heading
+ * The state record: 21 float words, then 3 integer words. A record of all zeros is a fresh start (the body's heading
  * from the view's yaw); every step sets KEPT, so a record a step wrote is never all zeros. The car leaves 12 and 13
  * at 0.
  *   0       heading: the body's yaw, radians, -pi to pi
@@ -63,10 +80,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   14 to 16  the position before the last step minus the origin written, units
  *   17      the camera's shake, units: set by a landing, decaying in about a quarter of a second
  *   18, 19  the front and rear tyres' slip angles at the last step, radians
- *   20      (integer) gear: -1 reverse, 1 to 5
- *   21      (integer) bit i: wheel i (the car's front left, front right, rear left, rear right; the bike's front,
- *           rear) touched the ground at the step's end; KEPT
- *   22      (integer) the carry, milliseconds, 0 to STEP_MSEC - 1
+ *   20      the crash's hold left, seconds, 0 to CRASH_TIME
+ *   21      (integer) gear: -1 reverse, 1 to 5
+ *   22      (integer) bit i: wheel i (the car's front left, front right, rear left, rear right; the bike's front,
+ *           rear) touched the ground at the step's end; KEPT; CRASHED while a crash holds the vehicle
+ *   23      (integer) the carry, milliseconds, 0 to STEP_MSEC - 1
  * The stored velocity is the true one rounded to the nearest eighth; the remainder is added back at the next step
  * (unless the game moved the player since), so slow acceleration and coasting survive the rounding.
  *
@@ -82,7 +100,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   9, 10   the skid's pitch (0.8 to 1.2 by speed) and volume (the slip)
  *   11, 12  the bike's lean, radians, and its rate (0 for the car)
  *   13      the gear (-1 reverse, 1 to 5)
- *   14      (integer) the wheels' contact bits, as record word 21
+ *   14      (integer) the wheels' contact bits, as record word 22
  *
  * The presentation (one entry for each type; its numbers are at the end of the file): the chase camera, the field of
  * view by speed, the look into a turn, the shake, the wheels' smoke, two voices (the engine's, on the rider's entity
@@ -97,11 +115,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 IMPORT(kp_trace) void kp_trace (float sx, float sy, float sz, float nx, float ny, float nz,
 	float xx, float xy, float xz, float ex, float ey, float ez, int32_t offset, int32_t length);
 IMPORT(kp_trace_oriented) void kp_trace_oriented (int32_t offset, int32_t length);
+IMPORT(kp_trace_sphere) void kp_trace_sphere (int32_t offset, int32_t length);
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
 #define PMF_ON_GROUND	4			// pmove_state_t's flag: on the ground
-#define KEPT			0x100		// record word 21: a step wrote the record
+#define KEPT			0x100		// record word 22: a step wrote the record
+#define CRASHED			0x200		// record word 22: a crash holds the vehicle
 
 #define UNITS			32.0		// units a metre
 #define STEP_MSEC		8			// the fixed step, milliseconds
@@ -112,9 +132,14 @@ IMPORT(kp_trace_oriented) void kp_trace_oriented (int32_t offset, int32_t length
 #define VIEW_HEIGHT		40.0
 #define STEP_UP			18.0		// the ground is looked for from this far above the body's bottom
 #define REACH			6.0			// to this far below it
+#define WHEEL_RADIUS	8.0			// the wheels' spheres: no larger than CLEARANCE, nor than the room beside a wheel
+#define HEAD_RADIUS		12.0		// the bike rider's head and shoulders, a sphere
+#define HEAD_HEIGHT		64.0		// its centre this far above the origin: its lowest point above the box's TOP
+#define CRASH_SPEED		250.0		// units a second into what the head or a wheel meets: faster is a crash
+#define CRASH_TIME		1.0			// seconds a crash holds the vehicle
 #define GAP				0.25		// the body rides this far above the ground
 #define CLEARANCE		8.0			// the swept box's bottom is this far above the body's
-#define FLOOR_NZ		0.7			// a surface whose normal is steeper than this is a wall, not ground
+#define FLOOR_NZ		0.7			// in a slide, a normal steeper than this marks a wall; a wheel's ground is not judged by it
 #define FULL_MOVE		400.0		// forwardmove or sidemove for full throttle or steering
 #define PEAK_SLIP		0.1			// the slip angle of a tyre's greatest sideways force, radians
 #define MAX_STEER		0.5			// the front wheel's angle, radians, at most
@@ -145,13 +170,14 @@ typedef struct
 	float		engine, steer, lean, leanrate;
 	float		prevrem[3];
 	float		shake, slipf, slipr;
+	float		hold;
 	int32_t		gear, contact, carry;
 } record_t;
 
-#define RECORD_WORDS	23
-#define RECORD_FLOATS	20
+#define RECORD_WORDS	24
+#define RECORD_FLOATS	21
 
-_Static_assert (sizeof (record_t) == RECORD_WORDS * 4, "the record is 23 words");
+_Static_assert (sizeof (record_t) == RECORD_WORDS * 4, "the record is 24 words");
 _Static_assert (offsetof (record_t, gear) == RECORD_FLOATS * 4, "the record's floats come first");
 
 // the local words the step leaves for the engine: floats, then one integer
@@ -203,12 +229,14 @@ typedef struct
 	double		grad[2];				// the ground's rise a unit along x and along y
 	double		gravity;				// units a second squared
 	double		power, mass, grip;		// watts, kilograms, a fraction of the load
+	double		hold;					// the crash's hold left, seconds
 	int			gear, contact, groundentity, wall;
 } sim_t;
 
 static kpm_io_t		io;
 static record_t		rec;
 static kpm_otrace_t	otrace;
+static kpm_strace_t	wheels[4], head;	// the wheels' sweeps and the bike rider's head's
 // the box that is swept, and from which the step's upright box is made: the body's, lifted by CLEARANCE
 static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
@@ -451,6 +479,7 @@ static void read_state (sim_t *s)
 	s->shake = v_hold (rec.shake, 0, SHAKE_MAX);
 	s->slipf = v_hold (rec.slipf, -V_PI, V_PI);
 	s->slipr = v_hold (rec.slipr, -V_PI, V_PI);
+	s->hold = v_hold (rec.hold, 0, CRASH_TIME);
 	s->carry = keep && rec.carry > 0 && rec.carry < STEP_MSEC ? rec.carry : 0;
 	s->gravity = io.in.s.gravity;
 	s->groundentity = s->wall = 0;
@@ -545,11 +574,43 @@ static void tyres (const vehicle_t *v, sim_t *s, double dt)
 	}
 }
 
-// the body swept from its position along its velocity for dt; it slides along what it hits
+// the vehicle along a surface of unit normal n: what of its velocity goes into the surface is taken away; a surface
+// steeper than ground is a wall, which also halves the yaw rate
+static void slide (sim_t *s, const double *n)
+{
+	double	into = s->vel[0] * n[0] + s->vel[1] * n[1] + s->vel[2] * n[2];
+	int		i;
+
+	if (into < 0)
+		for (i = 0 ; i < 3 ; i++)
+			s->vel[i] -= into * n[i];
+	if (n[2] < FLOOR_NZ)
+	{
+		s->wall = 1;
+		s->yawrate *= 0.5;
+	}
+}
+
+// the vehicle meets a surface of unit normal n (the head's, or a step's at a wheel): faster into it than CRASH_SPEED
+// it crashes (it stops, and the hold begins); slower, its velocity is turned along the surface
+static void impact (sim_t *s, const double *n)
+{
+	if (-(s->vel[0] * n[0] + s->vel[1] * n[1] + s->vel[2] * n[2]) > CRASH_SPEED)
+	{
+		s->vel[0] = s->vel[1] = s->vel[2] = 0;
+		s->hold = CRASH_TIME;
+		s->wall = 1;
+		return;
+	}
+	slide (s, n);
+}
+
+// the body swept from its position along its velocity for dt; where it hits something, its velocity is turned along
+// the surface and the rest of the travel is not made
 static void sweep (const vehicle_t *v, sim_t *s, double dt)
 {
 	const kpm_trace_t	*t = &otrace.out;
-	double		axis[3][3], end[3], n[3], into;
+	double		axis[3][3], end[3], n[3];
 	int			i;
 
 	for (i = 0 ; i < 3 ; i++)
@@ -568,46 +629,97 @@ static void sweep (const vehicle_t *v, sim_t *s, double dt)
 			s->pos[i] = end[i];
 		return;
 	}
-	into = s->vel[0] * n[0] + s->vel[1] * n[1] + s->vel[2] * n[2];
 	for (i = 0 ; i < 3 ; i++)
-	{
 		s->pos[i] = v_hold (t->endpos[i], s->lo, s->hi);
-		if (into < 0)
-			s->vel[i] -= into * n[i];
-	}
-	if (n[2] < FLOOR_NZ)
-	{
-		s->wall = 1;
-		s->yawrate *= 0.5;
-	}
+	slide (s, n);
 }
 
-// the rays down from the wheels: which touch, the ground's height, slope, pitch and roll; on the ground the body
-// rides on it and moves along it
+// a sphere swept through the world from start to end, stopped by what stops the body; the answer is st->out
+static void trace_sphere (kpm_strace_t *st, const double *start, const double *end, double radius)
+{
+	int		i;
+
+	for (i = 0 ; i < 3 ; i++)
+	{
+		st->start[i] = (float)v_hold (start[i], -KPM_MAX_COORD, KPM_MAX_COORD);
+		st->end[i] = (float)v_hold (end[i], -KPM_MAX_COORD, KPM_MAX_COORD);
+	}
+	st->radius = (float)radius;
+	st->mask = BODY_MASK;
+	kp_trace_sphere ((int32_t)(uintptr_t)st, (int32_t)sizeof (*st));
+}
+
+// the bike rider's head swept from where the step began (s->prev) to where the body's sweep left the bike, HEAD_HEIGHT
+// above the origin: where it meets something, the bike stops where the head did, and meets that surface (impact)
+static void head_sweep (sim_t *s)
+{
+	const kpm_trace_t	*t = &head.out;
+	double	from[3], to[3], n[3];
+	int		i;
+
+	for (i = 0 ; i < 3 ; i++)
+	{
+		from[i] = s->prev[i];
+		to[i] = s->pos[i];
+	}
+	from[2] += HEAD_HEIGHT;
+	to[2] += HEAD_HEIGHT;
+	trace_sphere (&head, from, to, HEAD_RADIUS);
+	if (t->allsolid || t->startsolid || !(t->fraction < 1) || !unit_normal (t, n))
+		return;
+	for (i = 0 ; i < 3 ; i++)
+		s->pos[i] = v_hold (t->endpos[i] - (i == 2 ? HEAD_HEIGHT : 0), s->lo, s->hi);
+	impact (s, n);
+}
+
+// wheel i's sphere swept straight down from STEP_UP above its point on the body's bottom to REACH below it: 1 when it
+// rests on ground, whose height (the sphere's lowest point there) goes into height; 0 when it finds none, starts in a
+// solid, or meets a step too high to roll onto (the contact point as high as the hub, or higher), which the vehicle
+// meets (impact)
+static int wheel_sweep (sim_t *s, int i, const double *bottom, double *height)
+{
+	const kpm_trace_t	*t = &wheels[i].out;
+	double	start[3], end[3], n[3];
+	int		k;
+
+	for (k = 0 ; k < 3 ; k++)
+		start[k] = end[k] = bottom[k];
+	start[2] += STEP_UP + WHEEL_RADIUS;
+	end[2] += WHEEL_RADIUS - REACH;
+	trace_sphere (&wheels[i], start, end, WHEEL_RADIUS);
+	if (t->allsolid || t->startsolid || !(t->fraction < 1) || !unit_normal (t, n))
+		return 0;
+	if (t->endpos[2] - (WHEEL_RADIUS + KPM_TRACE_STOP) * n[2] >= bottom[2] + WHEEL_RADIUS)
+	{
+		impact (s, n);
+		return 0;
+	}
+	*height = v_hold (t->endpos[2] - WHEEL_RADIUS, bottom[2] - REACH, bottom[2] + STEP_UP);
+	return 1;
+}
+
+// the wheels' sweeps down: which touch, the ground's height, slope, pitch and roll; on the ground the body rides on it
+// and moves along it
 static void ground (const vehicle_t *v, sim_t *s)
 {
-	static const float	point[3];
-	double	c = v_cos (s->heading), sn = v_sin (s->heading), start[3], end[3], n[3], h[4], sum = 0, along, side;
+	double	c = v_cos (s->heading), sn = v_sin (s->heading), bottom[3], h[4], sum = 0, along, side;
 	double	axis[3][3];
 	int		i, count = 0;
-	kpm_trace_t	t;
 
 	s->contact = 0;
+	body_axes (v, s, axis);
 	for (i = 0 ; i < v->numwheels ; i++)
-	{
-		start[0] = end[0] = s->pos[0] + v->wheel[i][0] * c - v->wheel[i][1] * sn;
-		start[1] = end[1] = s->pos[1] + v->wheel[i][0] * sn + v->wheel[i][1] * c;
-		start[2] = s->pos[2] + BOTTOM + STEP_UP;
-		end[2] = s->pos[2] + BOTTOM - REACH;
-		trace (start, point, point, end, &t);
-		if (t.allsolid || t.startsolid || !(t.fraction < 1) || !unit_normal (&t, n) || n[2] < FLOOR_NZ)
+	{	// the wheel's point on the body's bottom, as the body is pitched and rolled now
+		bottom[0] = s->pos[0] + v->wheel[i][0] * c - v->wheel[i][1] * sn;
+		bottom[1] = s->pos[1] + v->wheel[i][0] * sn + v->wheel[i][1] * c;
+		bottom[2] = s->pos[2] + v->wheel[i][0] * axis[0][2] + v->wheel[i][1] * axis[1][2] + BOTTOM * axis[2][2];
+		if (!wheel_sweep (s, i, bottom, &h[i]))
 			continue;
-		h[i] = v_hold (t.endpos[2], end[2], start[2]);
 		sum += h[i];
 		count++;
 		s->contact |= 1 << i;
 		if (!s->groundentity)
-			s->groundentity = t.ent;
+			s->groundentity = wheels[i].out.ent;
 	}
 	if (!count)
 		return;
@@ -635,9 +747,14 @@ static void substep (const vehicle_t *v, sim_t *s, double dt)
 	int		i, airborne = !s->contact;
 
 	s->shake *= 1 - SHAKE_DECAY * dt;
-	if (s->contact)
+	if (s->hold > 0)
+	{	// a crash holds the vehicle where it stopped
+		s->hold -= dt;
+		s->vel[0] = s->vel[1] = s->yawrate = 0;
+	}
+	else if (s->contact)
 		tyres (v, s, dt);
-	else
+	if (!s->contact)
 	{
 		s->vel[2] -= s->gravity * dt;
 		s->slipf = s->slipr = 0;
@@ -650,6 +767,8 @@ static void substep (const vehicle_t *v, sim_t *s, double dt)
 	s->heading -= 2 * V_PI * v_floor ((s->heading + V_PI) / (2 * V_PI));
 	fall = s->vel[2];
 	sweep (v, s, dt);
+	if (v->numwheels == 2)
+		head_sweep (s);
 	ground (v, s);
 	if (airborne && s->contact)
 	{
@@ -756,8 +875,9 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	rec.shake = (float)v_hold (s->shake, 0, SHAKE_MAX);
 	rec.slipf = (float)s->slipf;
 	rec.slipr = (float)s->slipr;
+	rec.hold = (float)v_hold (s->hold, 0, CRASH_TIME);
 	rec.gear = s->gear;
-	rec.contact = s->contact | KEPT;
+	rec.contact = s->contact | KEPT | (s->hold > 0 ? CRASHED : 0);
 	rec.carry = s->carry;
 	write_local (s, throttle < 0 ? -throttle : throttle);
 }
