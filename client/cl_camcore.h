@@ -36,6 +36,26 @@ See the GNU General Public License for more details.
  *  - The shell bounds what it passes: eye, velocity, heading, pitch and roll are finite, and the rules are the
  *    module's checked ones. The core divides by nothing a rule can make zero.
  *
+ * The aim (CAM_AIM): while the player aims, the yaw follows the aim's yaw (where shots go) at aim_follow rather than
+ * its course; once the player has not aimed for aim_hold seconds, it follows the course again at the follow pair. The
+ * frame is split where the hold runs out, and each part follows its own ramp exactly, so the turn comes out the same at
+ * any frame rate given the same input. The look into the turn (CAM_LOOK) is part of the course only; the pitch, roll,
+ * shake and field of view do not change, and motion does not scale the turn to the aim (the player makes it).
+ *  - Aiming is any change of the look between steps (an exact compare of either angle: there is no threshold), or
+ *    hold_aim. The look's change is the signal, not the aim's: a vehicle may turn the view (and so the aim) with its
+ *    heading when no one touches the controls, so a change of the aim would read every bend as aiming, while the look
+ *    changes only by the player's input.
+ *  - hold_aim is the shell's to set: it keeps the camera on the aim (the player's setting, or attack held).
+ *  - A zeroed state is still a fresh one: a restart takes the look and the aim as they are (no false move), and puts
+ *    the camera on the course (on the aim with hold_aim). Without CAM_AIM idle is held at aim_hold, so turning CAM_AIM
+ *    on during a ride does not jump to the aim.
+ *  - A look that is not a number compares unequal, so it reads as aiming and keeps the camera on the aim: harmless,
+ *    since the aim is finite.
+ *
+ * CL_CamProject answers where a point is on the screen, for a view given by its place, its angles (roll included), its
+ * fields of view and its rectangle. Its caller keeps the fields of view above 0 and below 180 degrees and the
+ * rectangle's width and height above 0.
+ *
  * q_shared.h comes first: this header needs its types.
  */
 #ifndef KP_CL_CAMCORE_H
@@ -45,6 +65,7 @@ See the GNU General Public License for more details.
 #define CAM_FOV_WORD	2			// the input's field-of-view word is applied
 #define CAM_SHAKE		4			// the eye shakes
 #define CAM_LOOK		8			// the yaw rate turns the camera
+#define CAM_AIM			16			// the camera turns to the aim while the player aims
 
 typedef struct
 {
@@ -59,6 +80,8 @@ typedef struct
 	float	fov[2];					// added field of view, degrees (CAM_FOV)
 	float	look;					// degrees of turn per unit of yaw rate (CAM_LOOK)
 	float	shake_hz;				// the shake's base frequency (CAM_SHAKE)
+	float	aim_hold;				// seconds the camera stays on the aim once the player stops aiming (CAM_AIM)
+	float	aim_follow;				// the rate it turns to the aim, per second (CAM_AIM)
 } camrules_t;
 
 typedef struct
@@ -71,6 +94,9 @@ typedef struct
 	vec3_t		eye, want;			// the last step's view origin and wanted point
 	float		target;				// the last step's target yaw, degrees
 	float		blend;				// the last step's place between the speed pair's ends, 0 to 1
+	float		look[2];			// the player's look (yaw, pitch) at the last step, degrees
+	float		aim;				// the aim's yaw at the last step, degrees
+	float		idle;				// seconds since the player last aimed, at most the rules' aim_hold (aim_hold without CAM_AIM)
 } camstate_t;
 
 typedef struct
@@ -83,6 +109,9 @@ typedef struct
 	float		motion;				// 0 to 1: scales roll, look and shake
 	float		dt;					// seconds since the last step
 	qboolean	teleport;			// the view jumped: restart
+	float		aim;				// the aim's yaw (where shots go: the predicted view's), degrees
+	float		look[2];			// the player's own look (yaw, pitch), degrees: any change between steps is aiming
+	qboolean	hold_aim;			// the camera stays on the aim (with CAM_AIM): cam_aim 2, or attack held
 } camin_t;
 
 typedef struct
@@ -99,5 +128,16 @@ void	CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out);
 
 // The field of view the rules add at this speed, with the input's word, times motion
 float	CL_CamFov (const camrules_t *rules, float speed, float fov_word, float motion);
+
+typedef struct
+{
+	vec3_t	origin, angles;			// the view's place and angles (degrees, roll included)
+	float	fov_x, fov_y;			// degrees, each above 0 and below 180
+	float	x, y, width, height;	// the view's rectangle on the screen, pixels; width and height above 0
+} camview_t;
+
+// where point is on the screen, in pixels: false when it is less than 1 unit in front of the view or outside its
+// rectangle (edges included). The fields of view and the rectangle are the caller's to keep in range.
+qboolean	CL_CamProject (const camview_t *view, const vec3_t point, float screen[2]);
 
 #endif

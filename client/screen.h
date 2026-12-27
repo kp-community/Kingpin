@@ -46,6 +46,8 @@ float SCR_ConScale (void);			// the console's 2D scale (con_scale)
 float SCR_Active2DScale (void);		// the scale of the HUD layer being drawn (1 outside SCR_HudBegin / SCR_HudEnd)
 qboolean SCR_HudClassic (void);		// hudsize -1: the HUD is laid out as in the original game
 void SCR_DrawCrosshairName (void);	// name of the player under the crosshair, team coloured
+qboolean	SCR_CrosshairCentre (int *x, int *y);	// where the crosshair is this frame (cl_view.c): the view's centre,
+											// or a module camera's aim mark; false: nowhere
 
 void	SCR_RunConsole (void);
 

@@ -259,21 +259,21 @@ static void test_signal_edges (void)
 	}
 }
 
-// the local words of another movement type, or none (a refused step): the effects that read words are off, the camera
-// and the field of view's pair (which read none) stay on
+// the local words of another movement type, or none (a refused step): the effects that read words are off, the camera,
+// its turn to the aim and the field of view's pair (which read none) stay on
 static void test_other_mode (void)
 {
 	clpresent_t	p;
 
 	reset_all ();
 	cl.predlocal.mode = PM_MODE_FIRST + 1;
-	TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_CAMERA | KPM_PRESENT_FOV));
+	TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_AIM));
 	TEST_CHECK (p.yaw_rate == 0 && p.shake == 0 && p.fov == 0 && p.slip == 0 && p.contact == 0);
 	TEST_CHECK (p.voice[0].sound == 0 && p.voice_entity == 0);
 
 	reset_all ();
 	cl.predlocal.local.floats = cl.predlocal.local.ints = 0;
-	TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_CAMERA | KPM_PRESENT_FOV));
+	TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_AIM));
 }
 
 // a float word past the floats, or an integer word among them: that effect is off
@@ -359,7 +359,7 @@ static void test_contact (void)
 static void test_not_finite (void)
 {
 	const int	scene = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SHAKE
-					| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE;
+					| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE | KPM_PRESENT_AIM;
 	float		*fields[] = { cl.pred.view_vec, cl.pred.origin, cl.pred.error, cl.pred.angles, cl.pred.velocity };
 	clpresent_t	p;
 	int			i;

@@ -4363,3 +4363,41 @@ def kpnp_vehicle_camera() -> Scene:
     ]
     s.never.append("prediction miss")
     return s
+
+
+@scene
+def kpnp_vehicle_aim() -> Scene:
+    """The example vehicle module's bike in its chase camera turns to the player's aim (its presentation's aim: the
+    camera follows the view's yaw at 12 a second while the player turns the view, and stays there 0.6 s after the
+    player stops before it returns to the bike's course), with the crosshair on (it is drawn where the view's line meets
+    the world): on gen_ramp the bike rides up the ramp, and the player turns the view to the right for half a second
+    (+right) and stops. The prints pin the camera's place (viewpos) while the view turns (the camera is turning with
+    it, short of the view's yaw), just after the player stops (the camera is on the aim), and after the hold, when the
+    camera is back on the bike's course (yaw 0) and the aim is off the screen's centre. Then the view turns round for
+    1.4 seconds, which puts the aim behind the bike: the camera is there, looking back along the course, when the player
+    stops; and after the hold, with the crosshair off, it is behind the bike again. The prediction misses nothing. The
+    twin is the local protocol 32 client, which predicts with the module too. The prints hold the commands only until
+    the values are pinned from a play."""
+    s = new_kpnp(kpnp_vehicle_aim, frames=700)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set crosshair 1")
+    for frame, command in (
+        (140, "+forward"),
+        (260, "+right"),
+        (285, "viewpos"),
+        (310, "-right"),
+        (320, "viewpos"),
+        (385, "viewpos"),
+        (400, "+right"),
+        (540, "-right"),
+        (545, "viewpos"),
+        (610, "set crosshair 0"),
+        (640, "viewpos"),
+    ):
+        s.cl(frame, command)
+    s.never.append("prediction miss")
+    return s

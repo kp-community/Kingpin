@@ -42,8 +42,9 @@ state (`command_rates`).
 It also declares what the client presents: 15 local words a step fills for the engine (speeds, yaw rate, slip angles and
 slip, the camera's shake, the engine's and the skid's pitch and volume, lean, gear, contact bits) and a presentation
 for each type, which reads them: the chase camera (distance, height, follow and spring rates by speed, the course the
-camera takes, the roll), the field of view by speed, the look into a turn, the shake, the wheels' smoke, and two voices
-(the engine on the rider's entity loop sound, the skid on the sound of movement value 3). The numbers are starting
+camera takes, the roll), the field of view by speed, the look into a turn, the shake, the wheels' smoke, two voices
+(the engine on the rider's entity loop sound, the skid on the sound of movement value 3) and the camera's turn to the
+player's aim (held 0.6 s after the player stops aiming, followed at 12 a second). The numbers are starting
 values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them.
 
 Both modules are committed as C headers so that every compiler's test gets the same bytes. After a change to `move.c`,
