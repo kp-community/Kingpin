@@ -67,6 +67,27 @@ def trace(
     return line
 
 
+def otrace(
+    start: Sequence[float],
+    end: Sequence[float],
+    mins: Sequence[float],
+    maxs: Sequence[float],
+    axes: Sequence[Sequence[float]],
+    *,
+    head: str = "world",
+    mask: int = -1,
+    org: Sequence[float] | None = None,
+    ang: Sequence[float] | None = None,
+) -> str:
+    """an oriented trace: the box mins..maxs along its three axes (totrace when an origin or angles are given)"""
+    turned = org is not None or ang is not None
+    line = f"{'totrace' if turned else 'otrace'} {vec(*start)} {vec(*end)} {vec(*mins)} {vec(*maxs)}"
+    line += " " + " ".join(vec(*a) for a in axes) + f" head={head} mask={mask}"
+    if turned:
+        line += f" org={vec(*(org or (0, 0, 0)))} ang={vec(*(ang or (0, 0, 0)))}"
+    return line
+
+
 def point(p: Sequence[float], *, head: str = "world") -> str:
     return f"point {vec(*p)} head={head}"
 
