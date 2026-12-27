@@ -27,8 +27,18 @@ typedef struct
 	byte		data[MAX_MSGLEN];
 } fake_unit_t;
 
+// an event the library was given
+typedef struct
+{
+	uint32_t		cls;
+	qboolean		reliable;
+	msgk_sound_t	sound;		// its row, for a sound
+} fake_event_t;
+
 #define FAKE_MAX_UNITS	16
 #define FAKE_MAX_EVENTS	1
+#define FAKE_MAX_OUT	8
+#define FAKE_MAX_ITEMS	16
 
 // what the last call of SV_AntilagAck was given
 typedef struct
@@ -43,6 +53,11 @@ extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
 extern qboolean		fake_level_wide;			// what SV_LevelWide answers
 extern int			fake_gamedata_size;			// the bytes MSG_KpnpGameData writes for a usable log
+extern msgitem_t	fake_items[FAKE_MAX_ITEMS];	// the GAMEDATA items MSG_KpnpGameDataItem reads, one for each byte
+extern int			fake_item_count;
+extern fake_event_t	fake_out[FAKE_MAX_OUT];	// the events given, in order
+extern int			fake_out_count;
+extern kpnp_result	fake_event_result;			// what kpnp_server_send_event answers
 extern int			fake_drops;					// the calls of SV_DropClient
 extern int			fake_requests;				// the connect requests and datagrams the library was given
 extern kpnp_server_event	fake_events[FAKE_MAX_EVENTS];	// what kpnp_server_next_event hands out, in order
