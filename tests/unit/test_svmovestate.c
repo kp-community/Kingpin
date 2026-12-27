@@ -102,7 +102,7 @@ static void Start (int variant)
 	Movedecl_Default (&d);
 	length = Movedecl_Make (data, &d, variant);
 	FakeFS_Add ("move/d.wasm", data, length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
 	fake_connected[0] = true;
 }
 

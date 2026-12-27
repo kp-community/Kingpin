@@ -508,6 +508,21 @@ DECLARED_PARTS = (
     "CM-ST-5",
     "CM-TR-E4",
     "CM-TT-5",
+    "CM-OT-1",
+    "CM-OT-2",
+    "CM-OT-3",
+    "CM-OT-4",
+    "CM-OT-5",
+    "CM-OT-6",
+    "CM-OT-7",
+    "CM-OT-8",
+    "CM-OT-9",
+    "CM-OT-10",
+    "CM-OT-11",
+    "CM-OT-12",
+    "CM-OT-13",
+    "CM-OT-14",
+    "CM-OT-15",
 )
 
 

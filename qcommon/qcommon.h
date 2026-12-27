@@ -752,6 +752,7 @@ CMODEL
 
 #include "../qcommon/qfiles.h"
 #include "../qcommon/q_shsys.h"
+#include "../qcommon/cmobox.h"
 
 cmodel_t	*CM_LoadMap (char *name, qboolean clientload, unsigned *checksum);
 void		CM_SourcesChanged (void);
@@ -781,6 +782,15 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 						  vec3_t mins, vec3_t maxs,
 						  int headnode, int brushmask,
 						  vec3_t origin, vec3_t angles);
+
+// CM_BoxTrace's answer for a box with axes of its own: a position test when start equals end; a box of no size is
+// answered as CM_BoxTrace answers it; never more contact than the box trace's planes give that box
+trace_t		CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
+						  int brushmask);
+// CM_OrientedBoxTrace through a moved and turned brush model: the points and the box's axes are taken into the model's
+// frame and the plane's normal back out; a box hull is not turned
+trace_t		CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
+						  int brushmask, const vec3_t origin, const vec3_t angles);
 
 // a row is readable as (CM_NumClusters () + 31) >> 5 four-byte words (SV_FatPVS reads whole words); only the bits of the
 // map's clusters mean anything
@@ -874,9 +884,21 @@ static inline void PM_SetType (pmove_state_t *s, int pm_type)
 	s->pm_type = (pmtype_t)pm_type;	// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): a module's own types
 }
 
+// a box with axes of its own swept from start to end through a step's world, stopped by mask; mover is the moving
+// player's client slot (from 0), whose entity the sweep leaves out, or -1 for a step that is no player's command
+typedef trace_t (*pmotracefn_t) (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover);
+
+// the world a step's oriented traces go through, beside pm->trace for its upright ones
+typedef struct
+{
+	pmotracefn_t	trace_oriented;	// NULL: a module's oriented traces trap
+	int				mover;			// the moving player's client slot (from 0); -1: no player's step
+} pmworld_t;
+
 // one movement step: the engine's or a movement module's; state is the player's record, which a module's step reads
-// and writes (NULL: none, the module reads zeros and nothing is kept)
-typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step, pmstate_t *state);
+// and writes (NULL: none, the module reads zeros and nothing is kept); world is the world of a module's oriented traces
+// (NULL allowed: they trap)
+typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world);
 
 // Pmove with snap_nearest set from step and pm_vehicle_vec copied to it; with step->wide, PM_MoveState on it, not narrow
 void PM_Step (pmove_t *pm, pmstep_t *step);
