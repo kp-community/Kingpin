@@ -211,3 +211,8 @@ void CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out)
 	out->fov = CL_CamFov (r, speed, in->fov_word, motion);
 	Cam_MA (in->eye, CAM_TARGET_DIST, forward, out->target);
 }
+
+qboolean CL_CamProject (const camview_t *view, const vec3_t point, float screen[2])
+{
+	return false;
+}
