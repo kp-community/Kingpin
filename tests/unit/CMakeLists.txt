@@ -51,6 +51,7 @@ kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
 kp_unit_test(msgitems ../../qcommon/msg.c)
 kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
+kp_unit_test(camcore ../../client/cl_camcore.c)
 # the client's prediction watch, with a fake world and the fake log
 kp_unit_test(predwatch ../../client/cl_predwatch.c ../../qcommon/movewatch.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes
