@@ -1227,6 +1227,16 @@ void SV_RunGameFrame (void)
 
 }
 
+// a dedicated server waits up to msec for a packet or a console line; the wait is no part of a hitch (kpperf.c)
+static void SV_Sleep (int msec)
+{
+	double	t = perf_on ? KPLog_Time () : 0;
+
+	NET_Sleep (msec);
+	if (perf_on)
+		perf_sleep_s += KPLog_Time () - t;
+}
+
 /*
 ==================
 SV_IdleFrame
@@ -1257,7 +1267,7 @@ static qboolean SV_IdleFrame (void)
 		SV_GameSpyFrame ();
 		Master_Heartbeat ();
 		if (dedicated->value)
-			NET_Sleep (SV_KpnpSleep (100));
+			SV_Sleep (SV_KpnpSleep (100));
 		return true;
 	}
 	if (idle)
@@ -1352,7 +1362,7 @@ void SV_Frame (int msec)
 	if (!svs.initialized)
 	{
 		if (dedicated->value)
-			NET_Sleep (100);
+			SV_Sleep (100);
 		return;
 	}
 
@@ -1382,7 +1392,7 @@ void SV_Frame (int msec)
 				Com_Printf ("sv lowclamp\n");
 			svs.realtime = sv.time - svs.frame_msec;
 		}
-		NET_Sleep (SV_KpnpSleep (sv.time - svs.realtime));
+		SV_Sleep (SV_KpnpSleep (sv.time - svs.realtime));
 		return;
 	}
 

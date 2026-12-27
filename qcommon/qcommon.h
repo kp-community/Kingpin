@@ -1055,8 +1055,10 @@ extern double	perf_kpnp_tick_s;					// this frame's seconds storing the KPNP tic
 extern int		perf_p32_clients, perf_kpnp_clients;	// the most slots of each in one pass of SV_SendClientMessages in
 													// this frame: connecting clients and zombies included, and a
 													// client held back for its rate (each took time)
+extern double	perf_sleep_s;					// this frame's seconds a dedicated server waited for a packet or its next
+												// frame (sv_main.c, while perf_on): not part of a hitch
 extern int		perf_sv_frame, perf_srv_frame;	// the server frame just run (sv_main.c); the client's last valid snapshot's
-												// server frame (cl_netstats.c)
+												// server frame (cl_netstats.c; 0: none since the connection or level began)
 void		Perf_Reset (void);				// a fresh window (cl_view.c after a map load)
 void		Perf_FrameStart (float window, float hitch_ms, const char *map);	// perf_window, perf_hitch_ms, the map
 void		Perf_FrameParts (double sv, double cl);

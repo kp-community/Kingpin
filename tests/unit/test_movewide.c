@@ -37,7 +37,7 @@ static const kp_move_wide_level_t	corridor = { { -40000, 0, 0 }, { 40000, 256, 2
 
 // the world: a floor at z = 0 under everything, given as entity floor_entity with surface flags floor_flags, and water
 // below water_below; or a Trace that calls Pmove, long-jumps, leaves its record alone, or answers all in solid; or the
-// floor, with an entity outside the game's for the stuck watch's test (a box whose bottom is at WATCH_BOTTOM)
+// floor, with an entity outside the game's for the movement watch's test (a box whose bottom is at WATCH_BOTTOM)
 enum { TRACE_FLOOR, TRACE_REENTER, TRACE_JUMP, TRACE_SILENT, TRACE_SOLID, TRACE_WATCH_BAD };
 
 #define WATCH_BOTTOM	-99		// as fakes_movewide.c's

@@ -188,7 +188,7 @@ static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return tr;
 }
 
-// the stuck watch's tests during a Pmove call (movewatch.h): MW_Trace, but a bad entity does not mark the call, so that
+// the movement watch's tests during a Pmove call (movewatch.h): MW_Trace, but a bad entity does not mark the call, so that
 // the watch cannot change the move's answer
 static trace_t MW_WatchTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {

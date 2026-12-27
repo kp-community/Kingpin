@@ -42,10 +42,13 @@ See the GNU General Public License for more details.
  *   pm_flags, waterlevel, the command (msec, fwd, side, up, buttons, angles), values, words.
  * - move.trail, after each logged move.stuck, move.crash and move.set (why= which): the player's trail, one entry for
  *   each server frame of the last MOVEWATCH_TRAIL_MSEC (MOVEWATCH_TRAIL frames at most) from the first in which it
- *   stepped: first_frame, entries, span_ms, frame_ms, cut (1: the newest entries did not fit), trail. Entry i is server
- *   frame first_frame + i, ';'-separated, "dx,dy,dz,speed,type,ground" in whole units: the first entry's position is
+ *   stepped: first_frame, entries, span_ms, frame_ms, cut (1: the oldest entries did not fit and are left out), trail.
+ *   Entry i is server frame first_frame + i, ';'-separated, "dx,dy,dz,speed,type,ground" in whole units: the first entry's position is
  *   absolute and each later one is the difference from the last entry before it that is not empty; a frame without a
  *   step is empty, and of a frame with more than one step the last is kept.
+ *
+ * The player's positions (from, to, pos, stuck_at, free_at) are exact; the other numbers have six digits. An event too
+ * long for the log's line ends with cut=1 where a field did not fit: that field and every one after it are left out.
  *
  * Each watched step costs one position test; with the move area at debug, also a trail entry.
  *
@@ -57,7 +60,8 @@ See the GNU General Public License for more details.
 #include "movecode.h"
 
 #define MOVEWATCH_BLOCKED_MSEC	500		// the command time a player asks to move and stays where it is before it is stuck
-#define MOVEWATCH_LOG_MSEC		1000	// the command time from one logged episode's start to the next one's, at least
+#define MOVEWATCH_LOG_MSEC		1000	// the time from one logged event of a kind (a stuck episode's start, move.set,
+										// move.crash; the client's pred.* and stuck episodes) to the next, at least
 #define MOVEWATCH_TRAIL			128		// a player's trail: the server frames in which it stepped, at most
 #define MOVEWATCH_TRAIL_MSEC	3000	// the time move.trail covers, at most
 #define MOVEWATCH_SAMPLE_MSEC	1000	// the command time from one move.sample to the next
@@ -82,7 +86,7 @@ typedef struct
 	unsigned char	type, ground;	// its movement type, and whether it ended on the ground
 } movetrail_t;
 
-// a player's stuck record (client_t.movewatch): all zero with the slot
+// what the watch keeps of a player (client_t.movewatch): all zero with the slot
 typedef struct
 {
 	const char	*why;			// the open episode's: "solid", "held" or "blocked"; NULL: none open
@@ -106,7 +110,6 @@ typedef struct
 // an entity as the server describes it to the watch (movewho_t.describe), from the part of edict_t the game shares
 typedef struct
 {
-	int			number;
 	qboolean	inuse;
 	char		model[MAX_QPATH];	// the model table's name: a path, "*N", "-" none, "#N" past the table
 	int			solid;
@@ -119,12 +122,12 @@ typedef struct
 // the player a step moves, as the server gives it to the watch
 typedef struct
 {
-	movewatch_t	*record;		// its stuck record; NULL: not watched
+	movewatch_t	*record;		// what the watch keeps of it; NULL: not watched
 	int			slot;
 	const char	*name;
 	unsigned	conn;			// its KPNP connection's identifier; 0: protocol 32
 	const char	*map;
-	int			lev;			// the level's serial (sv_lev)
+	int			lev;			// the level's number in this process (sv_lev)
 	int			frame;			// the server frame
 	int			frame_msec;		// a server frame's milliseconds
 	int			(*entity) (struct edict_s *ent);	// an entity's number; -1 for NULL
@@ -160,8 +163,26 @@ void		Movewatch_Before (movewatch_step_t *s, pmove_t *pm, const pmstep_t *step, 
 // after the step: the watch of who (who->record set), its events and totals
 void		Movewatch_After (const movewho_t *who, const movewatch_step_t *s);
 
-// a level starts: the open episode ends without an event; the totals stay
+// a level starts: the open episode ends without an event, and the trail, the last step's end and the limits start
+// afresh (the level's first step is no move.set); the totals stay
 void		Movewatch_Level (movewatch_t *w);
+
+// whether a player of movement type pm_type clips: not the spectator, nor the frozen player, who does not move (the
+// client's watch, cl_predwatch.c, uses the same rules)
+qboolean	Movewatch_Clips (int pm_type);
+
+// whether a command that asks to move (asks: forward, side or up) moves a player of movement type pm_type: Pmove drops
+// the dead's and the frozen player's movement
+qboolean	Movewatch_Asks (int pm_type, qboolean asks);
+
+// the stuck rule of both watches, for a step of a player who clips: why it is stuck ("solid": it ended inside a solid,
+// "held": a failed step held it, "blocked": its commands asked to move and it stayed put for MOVEWATCH_BLOCKED_MSEC),
+// NULL: it is not. *still_msec is the caller's count of that command time, msec this step's
+const char	*Movewatch_Why (int *still_msec, int msec, qboolean asks, qboolean moved, qboolean solid, qboolean held);
+
+// whether the episode open (its why; NULL: none) ends at a step whose Movewatch_Why is why: a blocked player must also
+// move (or stop clipping)
+qboolean	Movewatch_Ends (const char *open, const char *why, qboolean moved, qboolean clips);
 
 // the keys that join who's events to the other logs: slot=, client=, conn= (a KPNP client only), lev= and sv_frame=, in
 // that order and nothing else, in buf (size bytes; MOVEWATCH_KEYS holds any); returns buf

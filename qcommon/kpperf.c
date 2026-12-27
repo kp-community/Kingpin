@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
  * kpperf.c: the perf area's window events (new in this engine, not in the original game).
  *
  * Every perf_window seconds (default 10) one wide event, perf.window, says how the frames of that window went: their count
- * and rate, the average and the 50th/95th/99th percentile and worst frame time, the frames over perf_hitch_ms, and where
+ * and rate, the average and the 50th/95th/99th percentile and worst frame time (a dedicated server's wait for its next
+ * frame included), the frames over perf_hitch_ms (that wait left out), and where
  * the time of an average frame went (server, game, client, renderer), and the 50th/95th/99th percentile of the time from
  * one buffer swap to the next (with vsync the swap waits for the display, so that is close to the display's cadence;
  * without it, it is when the frames were handed over), the window message pumps: the most time one frame spent in
@@ -41,6 +42,7 @@ double	perf_game_s, perf_ref_s;	// this frame's game (ge->RunFrame) and renderer
 double	perf_send_p32_s, perf_send_kpnp_s;	// this frame's seconds sending to each protocol's clients (sv_send.c)
 double	perf_kpnp_tick_s;					// this frame's seconds storing the KPNP tick (sv_send.c)
 int		perf_p32_clients, perf_kpnp_clients;	// and the most slots of each in one pass of SV_SendClientMessages
+double	perf_sleep_s;			// this frame's seconds a dedicated server waited (sv_main.c)
 int		perf_sv_frame, perf_srv_frame;	// the server frame just run (sv_main.c); the client's last valid snapshot's (cl_netstats.c)
 
 static double	win_start, last_frame;
@@ -60,14 +62,16 @@ static int		p32_clients_max, kpnp_clients_max;	// the most slots of each sent to
 // the last frame's parts (Perf_FrameParts), for its frame.hitch; zero for a frame that ended early (an error, timescale)
 static struct
 {
-	double	sv_s, game_s, cl_s, ref_s, pump_us;
+	double	sv_s, game_s, sleep_s, cl_s, ref_s;
 } kept;
+static double		hitch_pump_us;		// the message pumps' running total when the frame being timed started
 static kplimit_t	hitch_limit;
 
 // a fresh window (after a map load, or when collecting starts)
 void Perf_Reset (void)
 {
 	win_start = last_frame = KPLog_Time ();
+	hitch_pump_us = perf_pump_us + perf_pump2_us;
 	sum_s = max_s = sv_s = game_s = cl_s = ref_s = 0;
 	frames = hitches = nsamples = 0;
 	npresent = 0;
@@ -138,23 +142,27 @@ static void Perf_Report (double now, float hitch_ms, const char *map)
 			perf_real_ms * 0.001, frames / secs);
 }
 
-// the frame just over took dt seconds. At hitch_ms or more it is a hitch: counted for the window, and with perf at debug
-// written as frame.hitch with the frame's parts, at most one per HITCH_LOG_MSEC. Then its parts are cleared for the next frame
+// the frame just over took dt seconds. At hitch_ms or more without a dedicated server's wait in it, it is a hitch: counted
+// for the window, and with perf at debug written as frame.hitch with the frame's parts, at most one per HITCH_LOG_MSEC.
+// Then its parts are cleared for the next frame
 static void Perf_Hitch (double now, double dt, float hitch_ms, const char *map)
 {
+	double	pump_us = perf_pump_us + perf_pump2_us - hitch_pump_us;		// the pumps in dt: in the frame and the main loop's after it
+	int		clock_ms = (int)(unsigned)(int64_t)(now * 1000.0);		// KPLog_Limit's clock: it wraps
 	int		skipped;
 
-	if (dt * 1000.0 >= hitch_ms)
+	if ((dt - kept.sleep_s) * 1000.0 >= hitch_ms)
 	{
 		hitches++;
-		if (KPLOG_ON (LA_PERF, LL_DEBUG) && KPLog_Limit (&hitch_limit, (int)(unsigned)(int64_t)(now * 1000.0), HITCH_LOG_MSEC,
-			&skipped))
-			KPLog_Event (LA_PERF, LL_DEBUG, "frame.hitch", "ms=%.2f sv_ms=%.2f game_ms=%.2f cl_ms=%.2f ref_ms=%.2f pump_ms=%.2f"
-				" sv_frame=%d srv_frame=%d map=%s skipped=%d", dt * 1000.0, (kept.sv_s - kept.game_s) * 1000.0,
-				kept.game_s * 1000.0, (kept.cl_s - kept.ref_s) * 1000.0, kept.ref_s * 1000.0, kept.pump_us * 0.001,
-				perf_sv_frame, perf_srv_frame, KPLog_Q (map[0] ? map : "-"), skipped);
+		if (KPLOG_ON (LA_PERF, LL_DEBUG) && KPLog_Limit (&hitch_limit, clock_ms, HITCH_LOG_MSEC, &skipped))
+			KPLog_Event (LA_PERF, LL_DEBUG, "frame.hitch", "ms=%.2f sv_ms=%.2f game_ms=%.2f sleep_ms=%.2f cl_ms=%.2f ref_ms=%.2f"
+				" pump_ms=%.2f sv_frame=%d srv_frame=%d map=%s skipped=%d", dt * 1000.0,
+				(kept.sv_s - kept.game_s - kept.sleep_s) * 1000.0, kept.game_s * 1000.0, kept.sleep_s * 1000.0,
+				(kept.cl_s - kept.ref_s) * 1000.0, kept.ref_s * 1000.0, pump_us * 0.001, perf_sv_frame, perf_srv_frame,
+				KPLog_Q (map[0] ? map : "-"), skipped);
 	}
 	memset (&kept, 0, sizeof(kept));
+	hitch_pump_us = perf_pump_us + perf_pump2_us;
 }
 
 // the parts of this frame, for its frame.hitch
@@ -162,9 +170,9 @@ static void Perf_KeepFrame (double sv, double cl)
 {
 	kept.sv_s = sv;
 	kept.game_s = perf_game_s;
+	kept.sleep_s = perf_sleep_s;
 	kept.cl_s = cl;
 	kept.ref_s = perf_ref_s;
-	kept.pump_us = perf_pump_us + perf_pump2_us - pump_last_us;
 }
 
 // start of a host frame: the previous frame's time goes into the window; a window that is over is reported. window:
@@ -217,7 +225,7 @@ void Perf_FrameParts (double sv, double cl)
 	cl_s += cl;
 	game_s += perf_game_s;
 	ref_s += perf_ref_s;
-	perf_game_s = perf_ref_s = 0;
+	perf_game_s = perf_ref_s = perf_sleep_s = 0;
 	send_p32_s += perf_send_p32_s;
 	send_kpnp_s += perf_send_kpnp_s;
 	kpnp_tick_s += perf_kpnp_tick_s;

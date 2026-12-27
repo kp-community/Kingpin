@@ -19,7 +19,9 @@ See the GNU General Public License for more details.
  * Misses: a snapshot whose position differs from the one predicted for the command it acknowledges (by PRED_TELEPORT or
  * less) opens an episode with a pred.miss event, unless one is open; the episode settles (pred.settled: its misses, the
  * largest, its span) at the first check PREDWATCH_SETTLE_MSEC or more after its last miss. A difference over
- * PRED_TELEPORT is a reset of the prediction (pred.reset). These events are at the debug level.
+ * PRED_TELEPORT is a reset of the prediction (pred.reset), unless nothing was predicted for the command the snapshot
+ * acknowledges (the position 0,0,0 the ring starts with: a connection's first snapshots). These events are at the debug
+ * level.
  *
  * Stuck: a new command's predicted step that ends inside a solid (why=solid, one position test of the box there), or the
  * commands asking to move for MOVEWATCH_BLOCKED_MSEC while the predicted end does not change (why=blocked), opens an
@@ -44,13 +46,14 @@ typedef struct
 {
 	int		srv_frame, ack, realtime;	// the snapshot's server frame, the command it acknowledges, cls.realtime
 	int		predicted[3], server[3], delta[3], len;	// where the prediction put the player, the server, the difference
-	int		pm_type, mode, pm_flags;
+	int		pm_type, mode, pm_flags;	// the snapshot's; mode: the prediction's after the last sent command (cl.pred.mode)
 } predcheck_t;
 
 // one new predicted command's step (CL_PredictMovement)
 typedef struct
 {
 	int			srv_frame, ack, realtime;
+	int			msec;					// its command's
 	vec3_t		at, mins, maxs, velocity;	// where the step ended, the box, the velocity
 	int			pm_type, mode;
 	qboolean	ground, asks;			// it ended on the ground; its command asks to move
@@ -72,11 +75,10 @@ typedef struct
 	qboolean	stuck_quiet;			// its move.stuck was not logged, nor is its move.free
 	int			stuck_episode, stuck_steps, stuck_time;	// stuck episodes opened; the open one's steps, its start's realtime
 	vec3_t		stuck_at;				// where its first step ended
-	int			still_msec;				// the time of the last steps in a row that asked to move and ended where the one
-										// before did
-	qboolean	stepped;				// last_at and step_time hold the last step's end and realtime
+	int			still_msec;				// the command time of the last steps in a row that asked to move and ended where
+										// the one before did
+	qboolean	stepped;				// last_at holds the last step's end
 	vec3_t		last_at;
-	int			step_time;
 	kplimit_t	stuck_limit;
 } predwatch_t;
 
