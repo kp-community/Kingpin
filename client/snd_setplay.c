@@ -1339,8 +1339,9 @@ static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx, unsigned long long fpos
 
 	if (!sc || sc->length <= 0)
 		return NULL;
-	for (i = SET_POOL_SETS; i < MAX_SETVOICES && s_setvoices[i].ch.sfx; i++)
-		;
+	for (i = SET_POOL_SETS; i < MAX_SETVOICES; i++)
+		if (!s_setvoices[i].ch.sfx)
+			break;
 	if (i == MAX_SETVOICES)
 		return NULL;
 	v = &s_setvoices[i];
@@ -1366,16 +1367,13 @@ static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx, unsigned long long fpos
 // SET_HOLD_FADE_MS while from fades out over the same time; NULL (from fades out all the same): the new sound has no samples
 static setvoice_t *S_SetHoldSwap (int slot, setvoice_t *from, sfx_t *sfx)
 {
-	sfxcache_t			*fc = S_LoadSound (from->ch.sfx);
-	sfxcache_t			*sc = S_LoadSound (sfx);
-	setvoice_t			*v = NULL;
-	unsigned long long	fpos;
+	sfxcache_t	*fc = S_LoadSound (from->ch.sfx);
+	sfxcache_t	*sc = S_LoadSound (sfx);
+	setvoice_t	*v = NULL;
 
-	if (sc && sc->length > 0)
-	{
-		fpos = fc ? S_HoldPhase (from->fpos, from->loop, fc->length, S_HoldLoop (sc->loopstart, sc->length), sc->length) : 0;
-		v = S_SetHoldStart (slot, sfx, fpos, S_SetSamples (SET_HOLD_FADE_MS));
-	}
+	if (fc && sc && sc->length > 0)
+		v = S_SetHoldStart (slot, sfx, S_HoldPhase (from->fpos, from->loop, fc->length, S_HoldLoop (sc->loopstart, sc->length), sc->length),
+			S_SetSamples (SET_HOLD_FADE_MS));
 	S_SetReleaseVoice (from);
 	return v;
 }

@@ -17,7 +17,9 @@ See the GNU General Public License for more details.
  *
  * S_HoldAction says what a held slot does at an update, from four facts about it; S_HoldLoop gives the sample a held
  * voice loops back to; S_HoldPhase gives the position a new sound starts at when a held voice changes its sound: the
- * same share of its loop as the old one had reached, in 32.32 fixed point, by integer arithmetic only.
+ * same share of its loop as the old one had reached, in 32.32 fixed point, by integer arithmetic only. Its fpos lies below
+ * length << 32 (a held voice's position always does), so the result lies inside [to_loop << 32, to_length << 32) and no
+ * product reaches 2^63 for any sound below 2^31 samples.
  *
  * q_shared.h comes first: this header needs its types.
  */

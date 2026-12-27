@@ -233,9 +233,11 @@ void	S_SetPaint (int end);				// S_PaintChannels
 void	S_SetUpdate (void);					// S_Update
 void	S_SetLoopNote (sfx_t *sfx);			// S_AddLoopSounds
 // a held voice of the set pool, slot 0 to KPM_MAX_VOICES - 1 (qcommon/kpmovecode.h): sfx plays looped, unspatialized, at
-// the rate pitch (1 as recorded) and the gain gain, both reached across the blocks painted next; a new sfx starts it
-// again, NULL (or a slot the next frame's S_UpdateModuleVoices does not hold) releases it with a short fade. Held voices are
-// never stolen. Returns whether the voice plays (false: NULL, a pitch or gain out of range, no samples, no voice free)
+// the rate pitch (1 as recorded) and the gain gain, both reached across the blocks painted next; a new sfx starts at the
+// same share of its loop as the old one had reached and the two cross-fade (a change waits while one of the slot's voices
+// still fades), NULL (or a slot the next frame's S_UpdateModuleVoices does not hold) releases it with a short fade. Held
+// voices are never stolen. Returns whether the slot plays or waits to play sfx (false: NULL, a pitch or gain out of range,
+// no samples)
 qboolean	S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain);
 
 // snd_voice.c: a movement module's voices (client/cl_present.h), heard s_mixahead after a change

@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
 //
 // Partitions (what, partition, case):
 //
-//   S_HoldAction    every one of the 16 inputs (wanted, held, same, fading) against the table       action_table
+//   S_HoldAction    every one of the 16 inputs (held, same, fading, wanted) against the table       action_table
 //   S_HoldLoop      loopstart -1, 0, inside, length - 1, length, above                               loop_edges
 //   S_HoldPhase     small loops by hand: the old voice at its loop start, middle, last sample and
 //                   half a sample past it; in its head (before its loop: the new loop's start);
@@ -40,25 +40,25 @@ static void test_action_table (void)
 {
 	static const struct
 	{
-		qboolean		wanted, held, same, fading;
+		qboolean		held, same, fading, wanted;
 		holdaction_t	action;
 	} rows[16] =
 	{
 		{ false, false, false, false, HOLD_NONE },
-		{ false, false, false, true, HOLD_NONE },
 		{ false, false, true, false, HOLD_NONE },
-		{ false, false, true, true, HOLD_NONE },
-		{ false, true, false, false, HOLD_RELEASE },
-		{ false, true, false, true, HOLD_RELEASE },
-		{ false, true, true, false, HOLD_RELEASE },
-		{ false, true, true, true, HOLD_RELEASE },
-		{ true, false, false, false, HOLD_START },
-		{ true, false, false, true, HOLD_WAIT },
-		{ true, false, true, false, HOLD_START },		// same means nothing without a held voice
+		{ false, true, false, false, HOLD_NONE },
+		{ false, true, true, false, HOLD_NONE },
+		{ true, false, false, false, HOLD_RELEASE },
+		{ true, false, true, false, HOLD_RELEASE },
+		{ true, true, false, false, HOLD_RELEASE },
+		{ true, true, true, false, HOLD_RELEASE },
+		{ false, false, false, true, HOLD_START },
+		{ false, false, true, true, HOLD_WAIT },
+		{ false, true, false, true, HOLD_START },		// same means nothing without a held voice
+		{ false, true, true, true, HOLD_WAIT },
+		{ true, false, false, true, HOLD_SWAP },
 		{ true, false, true, true, HOLD_WAIT },
-		{ true, true, false, false, HOLD_SWAP },
-		{ true, true, false, true, HOLD_WAIT },
-		{ true, true, true, false, HOLD_KEEP },
+		{ true, true, false, true, HOLD_KEEP },
 		{ true, true, true, true, HOLD_KEEP }
 	};
 	int		i;
@@ -66,7 +66,7 @@ static void test_action_table (void)
 	for (i = 0; i < 16; i++)
 	{
 		TEST_CHECK (S_HoldAction (rows[i].held, rows[i].same, rows[i].fading, rows[i].wanted) == rows[i].action);
-		TEST_MSG ("row %d: wanted %d held %d same %d fading %d", i, rows[i].wanted, rows[i].held, rows[i].same, rows[i].fading);
+		TEST_MSG ("row %d: held %d same %d fading %d wanted %d", i, rows[i].held, rows[i].same, rows[i].fading, rows[i].wanted);
 	}
 }
 
