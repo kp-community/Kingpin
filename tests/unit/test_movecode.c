@@ -1788,6 +1788,7 @@ static void test_run_strace (void)
 	static sstep_t	s;
 	kpm_strace_t	rec, held;
 	movecode_t		*m = Sphere_Open ();
+	uint32_t		bits;
 	int				after[SPROBE_AFTER], i;
 
 	Sphere_Base (&rec);
@@ -1797,8 +1798,8 @@ static void test_run_strace (void)
 	rec.mask = -1;
 	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, &sw_world, NULL, &s);
 	TEST_CHECK (Otrace_SameBits (sw.start, rec.start, 3) && Otrace_SameBits (sw.end, rec.end, 3));
-	TEST_CHECK_ (sw.box == NULL && !memcmp (&sw.radius, &rec.radius, sizeof(sw.radius)), "box %p, radius bits %08x",
-		(const void *)sw.box, sw.radius);
+	memcpy (&bits, &rec.radius, sizeof(bits));
+	TEST_CHECK_ (sw.box == NULL && sw.radius == bits, "box %p, radius bits %08x", (const void *)sw.box, sw.radius);
 	TEST_CHECK_ (sw.mask == -1 && sw.mover == 7, "mask %d, mover %d", sw.mask, sw.mover);
 	Sphere_Held (&s, &held, after);
 	TEST_CHECK (!memcmp (&held, &rec, offsetof (kpm_strace_t, out)));
