@@ -936,6 +936,7 @@ static void test_presentation (void)
 {
 	static const int	all = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
 		| KPM_PRESENT_VOICE0 | KPM_PRESENT_VOICE0 << 1;
+	const kpm_present_t	*c, *b;
 	movecode_view_t	car, bike;
 	movecode_t		*m;
 
@@ -944,20 +945,27 @@ static void test_presentation (void)
 	TEST_ASSERT (m != NULL);
 	Movecode_View (m, MODE_CAR, &car);
 	Movecode_View (m, MODE_BIKE, &bike);
-	TEST_ASSERT (car.present != NULL && bike.present != NULL);
-	TEST_CHECK (car.present->mode == MODE_CAR && bike.present->mode == MODE_BIKE);
-	TEST_CHECK (car.present->flags == all && bike.present->flags == all);
+	c = car.present;
+	b = bike.present;
+	if (!c || !b)
+	{
+		TEST_CHECK (c && b);
+		Movecode_Close (m);
+		return;
+	}
+	TEST_CHECK (c->mode == MODE_CAR && b->mode == MODE_BIKE);
+	TEST_CHECK (c->flags == all && b->flags == all);
 	TEST_CHECK (bike.rules == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING) && bike.heading_word == 0);
-	TEST_CHECK (bike.present->num_wheels == 2 && car.present->num_wheels == 4);
-	TEST_CHECK (bike.present->roll == 0.4f && car.present->roll == 0);
-	TEST_CHECK (bike.present->speed[0] > 0 && bike.present->speed[0] < bike.present->speed[1]);		// the course is in use
-	TEST_CHECK (bike.present->distance[0] == 80 && bike.present->distance[1] == 120);
-	TEST_CHECK (bike.present->height[0] == 20 && bike.present->height[1] == 28);
-	TEST_CHECK (bike.present->look == 6 && bike.present->shake_hz == 8 && bike.present->smoke_slip == 0.3f);
-	TEST_CHECK (bike.present->fov[0] == 0 && bike.present->fov[1] == 12);
-	TEST_CHECK (bike.present->voice[0].sound == KPM_VOICE_ENTITY && bike.present->voice[1].sound == 4);	// movement value 3
-	TEST_CHECK (bike.present->voice[0].pitch_word == LW_ENGINE_PITCH && bike.present->voice[1].volume_word == LW_SKID_VOLUME);
-	TEST_CHECK (bike.present->contact_word == LW_CONTACT);
+	TEST_CHECK (b->num_wheels == 2 && c->num_wheels == 4);
+	TEST_CHECK (b->roll == 0.4f && c->roll == 0);
+	TEST_CHECK (b->speed[0] > 0 && b->speed[0] < b->speed[1]);		// the course is in use
+	TEST_CHECK (b->distance[0] == 80 && b->distance[1] == 120);
+	TEST_CHECK (b->height[0] == 20 && b->height[1] == 28);
+	TEST_CHECK (b->look == 6 && b->shake_hz == 8 && b->smoke_slip == 0.3f);
+	TEST_CHECK (b->fov[0] == 0 && b->fov[1] == 12);
+	TEST_CHECK (b->voice[0].sound == KPM_VOICE_ENTITY && b->voice[1].sound == 4);	// movement value 3
+	TEST_CHECK (b->voice[0].pitch_word == LW_ENGINE_PITCH && b->voice[1].volume_word == LW_SKID_VOLUME);
+	TEST_CHECK (b->contact_word == LW_CONTACT);
 	Movecode_Close (m);
 }
 
