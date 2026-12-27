@@ -102,6 +102,7 @@ static void CL_PredWatchStepped (const predin_t *in)
 	s.srv_frame = cl.frame.serverframe;
 	s.ack = cls.netchan.incoming_acknowledged;
 	s.realtime = cls.realtime;
+	s.seq = p->end_seq;
 	s.msec = cmd->msec;
 	VectorCopy (p->end, s.at);
 	VectorCopy (p->mins, s.mins);

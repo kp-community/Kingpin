@@ -240,4 +240,4 @@ void	S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain);
 
 // snd_voice.c: a movement module's voices (client/cl_present.h), heard s_mixahead after a change
 void	S_UpdateModuleVoices (void);		// S_Update, before S_AddLoopSounds: holds this frame's voices
-int		S_ModuleVoiceEntity (void);			// the entity whose loop sound is one of them (S_AddLoopSounds leaves it out); 0: none
+int		S_ModuleVoiceEntity (void);			// the entity whose loop sound is a voice (S_AddLoopSounds skips it); 0: none
