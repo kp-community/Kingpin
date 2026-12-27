@@ -28,33 +28,63 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * that turn needs at its speed, and its roll is the lean. The body is swept as a box turned with the vehicle (its
  * heading and the ground's pitch and roll) from the old position to the new; what it hits it slides along. The box
  * the step reports, which other entities see, is the largest upright one inside it. The box is lifted CLEARANCE above
- * the body's bottom, so that the wheels, whose rays carry the body, meet a slope before the box does. A command is cut
- * into equal substeps of at most 16 ms (at most 16 of them).
+ * the body's bottom, so that the wheels, whose rays carry the body, meet a slope before the box does.
+ *
+ * The step is fixed: STEP_MSEC (8 ms). A command adds its msec to the carry, the command time left over from the
+ * commands before it (record word 22), and runs every whole step the sum holds (at most 32), so the vehicle handles
+ * the same at any command rate. To be drawn smoothly the step writes s.origin between the positions of its last two
+ * steps, by the carry over STEP_MSEC (never past the last, which the sweep found clear): the drawn origin is one step
+ * behind. The exact position is kept in the record, as the difference from the origin written (POS_REMAINDER at most).
  *
  * What moves the vehicle depends only on a trace's fraction, end position, normal, allsolid and startsolid: the
  * server and the client name entities differently, so an entity token only fills groundentity.
  *
- * The movement values (3), each an integer; 0 is the default:
+ * The movement values (6), each an integer; 0 is the default:
  *   0  power, kilowatts: 1 to 2000 (car 150, bike 60)
  *   1  weight, kilograms: 50 to 20000 (car 1200, bike 250)
  *   2  grip, thousandths of the weight on a wheel that it can push sideways: 100 to 3000 (car 1000, bike 1100)
+ *   3  the skid sound: a sound index the game sets; the module does not read it, the presentation's second voice plays it
+ *   4  the handling preset, 0 to 1: 0 the vehicle's own, 1 a looser one (the grip times 0.7)
+ *   5  a grip in thousandths, 100 to 3000, that replaces the one the preset gives (0: the preset's)
  *
- * The state record: 14 float words, then 2 integer words. A record of all zeros is a fresh start (the body's heading
+ * The state record: 20 float words, then 3 integer words. A record of all zeros is a fresh start (the body's heading
  * from the view's yaw); every step sets KEPT, so a record a step wrote is never all zeros. The car leaves 12 and 13
  * at 0.
  *   0       heading: the body's yaw, radians, -pi to pi
  *   1       yaw rate, radians a second, to the left
  *   2, 3    pitch (nose down) and roll (right side down), degrees, as vehicle_vec
  *   4 to 6  the true velocity minus the stored one, units a second
- *   7 to 9  the true position minus the stored one, units
+ *   7 to 9  the true position (after the last step) minus the origin written, units
  *   10      engine speed, revolutions a minute
  *   11      the front wheel's steering angle, radians, to the left
  *   12, 13  the bike's lean, radians, to the right, and its rate, radians a second
- *   14      (integer) gear: -1 reverse, 1 to 5
- *   15      (integer) bit i: wheel i (the car's front left, front right, rear left, rear right; the bike's front,
+ *   14 to 16  the position before the last step minus the origin written, units
+ *   17      the camera's shake, units: set by a landing, decaying in about a quarter of a second
+ *   18, 19  the front and rear tyres' slip angles at the last step, radians
+ *   20      (integer) gear: -1 reverse, 1 to 5
+ *   21      (integer) bit i: wheel i (the car's front left, front right, rear left, rear right; the bike's front,
  *           rear) touched the ground at the step's end; KEPT
- * The stored position and velocity are the true ones rounded to the nearest eighth; the remainders are added back at
- * the next step (unless the game moved the player since), so slow acceleration and coasting survive the rounding.
+ *   22      (integer) the carry, milliseconds, 0 to STEP_MSEC - 1
+ * The stored velocity is the true one rounded to the nearest eighth; the remainder is added back at the next step
+ * (unless the game moved the player since), so slow acceleration and coasting survive the rounding.
+ *
+ * The local words (the engine reads them after each step, for the client's presentation and for the logs; none is sent):
+ * 14 floats, then 1 integer; the numbers are LW_* below.
+ *   0, 1    speed along the ground, and the whole speed, units a second
+ *   2       yaw rate, radians a second, to the left
+ *   3, 4    the front and rear tyres' slip angles, radians
+ *   5       slip, 0 (grips) to 1 (slides), from the larger slip angle; 0 in the air
+ *   6       the camera's shake, units
+ *   7       the engine's pitch: its speed over 3000 revolutions a minute (0.25 to 4)
+ *   8       the engine's volume, 0.6 to 1 by the throttle
+ *   9, 10   the skid's pitch (0.8 to 1.2 by speed) and volume (the slip)
+ *   11, 12  the bike's lean, radians, and its rate (0 for the car)
+ *   13      the gear (-1 reverse, 1 to 5)
+ *   14      (integer) the wheels' contact bits, as record word 21
+ *
+ * The presentation (one entry for each type; its numbers are at the end of the file): the chase camera, the field of
+ * view by speed, the look into a turn, the shake, the wheels' smoke and two voices (the engine's, on the rider's entity
+ * loop sound, and the skid's, on the sound of movement value 3).
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -72,7 +102,7 @@ IMPORT(kp_trace_oriented) void kp_trace_oriented (int32_t offset, int32_t length
 #define KEPT			0x100		// record word 15: a step wrote the record
 
 #define UNITS			32.0		// units a metre
-#define STEP_MSEC		16			// a substep, at most
+#define STEP_MSEC		8			// the fixed step, milliseconds
 #define BOTTOM			-24.0		// the body's box: half-width 24, from 24 below the origin to 48 above
 #define TOP				48.0
 #define HALF_WIDTH		24.0
@@ -94,17 +124,51 @@ IMPORT(kp_trace_oriented) void kp_trace_oriented (int32_t offset, int32_t length
 #define REDLINE			7000.0
 #define REVERSE_TOP		8.0			// metres a second in reverse gear
 #define ROLLING			0.015		// rolling resistance, a fraction of the load
-#define REMAINDER		0.0625		// a remainder, at most: half an eighth
+#define REMAINDER		0.0625		// a velocity's remainder, at most: half an eighth
+#define POS_REMAINDER	64.0		// a position's difference from the origin written, at most: a step's travel at 8000 units a second
+#define SHAKE_PER_SPEED	0.02		// the shake a landing gives, units for each unit a second of vertical speed lost
+#define SHAKE_LANDING	16.0		// a landing's shake, at most, units
+#define SHAKE_MAX		32.0		// the shake, at most, units
+#define SHAKE_DECAY		12.0		// the shake loses this fraction of itself each second (about a quarter of a second to go)
+#define SLIP_FULL		(3 * PEAK_SLIP)	// the slip angle at which the slip is 1
+#define ENGINE_PITCH	3000.0		// engine speed, revolutions a minute, of the pitch ratio 1
+#define VALUE_SKID_SOUND	3		// the movement values the module and its presentation use past power, weight and grip
+#define VALUE_PRESET	4
+#define VALUE_GRIP		5
 
 typedef struct
 {
 	float		heading, yawrate, pitch, roll;
 	float		velrem[3], posrem[3];
 	float		engine, steer, lean, leanrate;
-	int32_t		gear, contact;
+	float		prevrem[3];
+	float		shake, slipf, slipr;
+	int32_t		gear, contact, carry;
 } record_t;
 
-_Static_assert (sizeof (record_t) == 16 * 4, "the record is 16 words");
+#define RECORD_WORDS	23
+#define RECORD_FLOATS	20
+
+_Static_assert (sizeof (record_t) == RECORD_WORDS * 4, "the record is 23 words");
+_Static_assert (offsetof (record_t, gear) == RECORD_FLOATS * 4, "the record's floats come first");
+
+// the local words the step leaves for the engine: floats, then one integer
+enum
+{
+	LW_SPEED, LW_TOTAL, LW_YAW_RATE, LW_FRONT_SLIP, LW_REAR_SLIP, LW_SLIP, LW_SHAKE, LW_ENGINE_PITCH, LW_ENGINE_VOLUME,
+	LW_SKID_PITCH, LW_SKID_VOLUME, LW_LEAN, LW_LEAN_RATE, LW_GEAR,
+	LW_FLOATS,
+	LW_CONTACT = LW_FLOATS,		// the integer word
+	LW_WORDS
+};
+
+typedef struct
+{
+	float		f[LW_FLOATS];
+	int32_t		contact;
+} local_t;
+
+_Static_assert (sizeof (local_t) == LW_WORDS * 4, "the local words are 15");
 
 typedef struct
 {
@@ -115,15 +179,23 @@ typedef struct
 	int			power, mass, grip;		// the values' defaults
 } vehicle_t;
 
+// the wheels' points, units: half the car's wheelbase and track, half the bike's wheelbase
+#define CAR_X		20
+#define CAR_Y		16
+#define BIKE_X		22
+
 static const vehicle_t	vehicles[2] =
 {
-	{ 4, { { 20, 16 }, { 20, -16 }, { -20, 16 }, { -20, -16 } }, 1.2, 1.4, 0.45, 150, 1200, 1000 },	// the car
-	{ 2, { { 22, 0 }, { -22, 0 } }, 0.7, 0.7, 0.3, 60, 250, 1100 }									// the bike
+	{ 4, { { CAR_X, CAR_Y }, { CAR_X, -CAR_Y }, { -CAR_X, CAR_Y }, { -CAR_X, -CAR_Y } }, 1.2, 1.4, 0.45, 150, 1200, 1000 },	// the car
+	{ 2, { { BIKE_X, 0 }, { -BIKE_X, 0 } }, 0.7, 0.7, 0.3, 60, 250, 1100 }												// the bike
 };
 
 typedef struct
 {
 	double		pos[3], vel[3];			// the true position and velocity, units
+	double		prev[3];				// the position before the last step
+	double		shake, slipf, slipr;	// the camera's shake, units; the front and rear slip angles, radians
+	int			carry;					// the command time left over, milliseconds
 	double		lo, hi;					// their range: the step's width, units
 	double		heading, yawrate, pitch, roll, engine, steer, lean, leanrate;
 	double		grad[2];				// the ground's rise a unit along x and along y
@@ -138,11 +210,64 @@ static kpm_otrace_t	otrace;
 // the box that is swept, and from which the step's upright box is made: the body's, lifted by CLEARANCE
 static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
+static local_t	local;		// the local words, which the step fills for the engine
+
+#define PRESENT_WHEEL(x, y)	{ x, y, BOTTOM }		// a wheel's point: forward, left and up from the origin
+
+// the presentation, one entry for each type: the chase camera (behind and above the eye, by speed; the direction it
+// follows the vehicle and the course by their own rates; the roll the lean gives), the field of view by speed, the look
+// into a turn, the shake, the wheels' smoke, and two voices
+static const kpm_present_t	present[2] =
+{
+	{	// the car
+		.mode = MODE_CAR,
+		.flags = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
+			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1),
+		.speed = { 200, 1200 },
+		.distance = { 100, 150 }, .height = { 24, 32 },
+		.follow = { 5, 8 }, .spring = { 7, 12 },
+		.course = 0.6f, .roll = 0,
+		.fov = { 0, 10 },
+		.look = 4,
+		.shake_hz = 7,
+		.smoke_slip = 0.3f,
+		.yaw_rate_word = LW_YAW_RATE, .shake_word = LW_SHAKE, .slip_word = LW_SLIP,
+		.contact_word = LW_CONTACT,
+		.num_wheels = 4,
+		.wheel = { PRESENT_WHEEL (CAR_X, CAR_Y), PRESENT_WHEEL (CAR_X, -CAR_Y), PRESENT_WHEEL (-CAR_X, CAR_Y),
+			PRESENT_WHEEL (-CAR_X, -CAR_Y) },
+		.voice = { { KPM_VOICE_ENTITY, LW_ENGINE_PITCH, LW_ENGINE_VOLUME }, { VALUE_SKID_SOUND + 1, LW_SKID_PITCH,
+			LW_SKID_VOLUME } }
+	},
+	{	// the bike
+		.mode = MODE_BIKE,
+		.flags = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
+			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1),
+		.speed = { 200, 1200 },
+		.distance = { 80, 120 }, .height = { 20, 28 },
+		.follow = { 6, 10 }, .spring = { 8, 14 },
+		.course = 0.6f, .roll = 0.4f,
+		.fov = { 0, 12 },
+		.look = 6,
+		.shake_hz = 8,
+		.smoke_slip = 0.3f,
+		.yaw_rate_word = LW_YAW_RATE, .shake_word = LW_SHAKE, .slip_word = LW_SLIP,
+		.contact_word = LW_CONTACT,
+		.num_wheels = 2,
+		.wheel = { PRESENT_WHEEL (BIKE_X, 0), PRESENT_WHEEL (-BIKE_X, 0) },
+		.voice = { { KPM_VOICE_ENTITY, LW_ENGINE_PITCH, LW_ENGINE_VOLUME }, { VALUE_SKID_SOUND + 1, LW_SKID_PITCH,
+			LW_SKID_VOLUME } }
+	}
+};
+
 // the bike's view rolls with its lean and pitches with the ground, and its chase camera follows its heading (word 0)
 static const kpm_decl_t	decl =
 {
-	sizeof (kpm_decl_t), 2, { MODE_CAR, MODE_BIKE }, 3, 14, 2, (int32_t)(uintptr_t)&rec,
-	{ 0, KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING }, { 0, 0 }
+	.size = sizeof (kpm_decl_t), .num_modes = 2, .modes = { MODE_CAR, MODE_BIKE }, .num_values = 6,
+	.state_floats = RECORD_FLOATS, .state_ints = RECORD_WORDS - RECORD_FLOATS, .state_offset = (int32_t)(uintptr_t)&rec,
+	.view = { 0, KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING },
+	.local_offset = (int32_t)(uintptr_t)&local, .local_floats = LW_FLOATS, .local_ints = LW_WORDS - LW_FLOATS,
+	.present_offset = (int32_t)(uintptr_t)present, .present_count = 2, .present_size = sizeof (kpm_present_t)
 };
 static const double	gear_top[6] = { 0, 14, 26, 40, 58, 84 };	// metres a second at the redline in each gear
 
@@ -161,12 +286,16 @@ static double value (int32_t v, double fallback, double lo, double hi)
 	return v ? v_hold (v, lo, hi) : fallback;
 }
 
+static const double	preset_grip[2] = { 1, 0.7 };	// the handling presets' share of the grip
+
 // the values, 0 for a vehicle's default
 static void setup (const vehicle_t *v, sim_t *s)
 {
+	double	grip = value (io.in.values[2], v->grip, 100, 3000) * preset_grip[(int)v_hold (io.in.values[VALUE_PRESET], 0, 1)];
+
 	s->power = 1000 * value (io.in.values[0], v->power, 1, 2000);
 	s->mass = value (io.in.values[1], v->mass, 50, 20000);
-	s->grip = value (io.in.values[2], v->grip, 100, 3000) / 1000;
+	s->grip = value (io.in.values[VALUE_GRIP], grip, 100, 3000) / 1000;
 }
 
 // a trace through the world; every coordinate held to what a host call takes
@@ -289,17 +418,18 @@ static void trace_body (const double *start, const double *end, const double axi
 // the state the step starts from: the stored position and velocity with the record's remainders, or a fresh start
 static void read_state (sim_t *s)
 {
-	static const uint32_t	zero[16];
+	static const uint32_t	zero[RECORD_WORDS];
 	const uint32_t			*w = (const uint32_t *)&rec;
 	int		i, fresh = 1, keep = !io.in.snapinitial;
 
-	for (i = 0 ; i < 16 ; i++)
+	for (i = 0 ; i < RECORD_WORDS ; i++)
 		fresh &= w[i] == zero[i];
 	s->lo = io.in.wide ? -268435456.0 : -4096.0;
 	s->hi = io.in.wide ? 268435455.875 : 4095.875;
 	for (i = 0 ; i < 3 ; i++)
 	{
-		s->pos[i] = io.in.s.origin[i] / 8.0 + keep * v_hold (rec.posrem[i], -REMAINDER, REMAINDER);
+		s->pos[i] = io.in.s.origin[i] / 8.0 + keep * v_hold (rec.posrem[i], -POS_REMAINDER, POS_REMAINDER);
+		s->prev[i] = keep ? io.in.s.origin[i] / 8.0 + v_hold (rec.prevrem[i], -POS_REMAINDER, POS_REMAINDER) : s->pos[i];
 		s->vel[i] = io.in.s.velocity[i] / 8.0 + keep * v_hold (rec.velrem[i], -REMAINDER, REMAINDER);
 	}
 	s->heading = fresh ? (int16_t)(io.in.cmd.angles[1] + io.in.s.delta_angles[1]) * (V_PI / 32768) : rec.heading;
@@ -313,15 +443,25 @@ static void read_state (sim_t *s)
 	s->leanrate = 0;
 	s->gear = fresh || rec.gear < -1 || rec.gear > 5 || !rec.gear ? 1 : rec.gear;
 	s->contact = rec.contact & 15;
+	s->shake = v_hold (rec.shake, 0, SHAKE_MAX);
+	s->slipf = v_hold (rec.slipf, -V_PI, V_PI);
+	s->slipr = v_hold (rec.slipr, -V_PI, V_PI);
+	s->carry = keep && rec.carry > 0 && rec.carry < STEP_MSEC ? rec.carry : 0;
 	s->gravity = io.in.s.gravity;
 	s->groundentity = s->wall = 0;
 }
 
-// an axle's sideways force (newtons) from its wheels' sideways and rolling speeds: by the slip angle, at most limit,
-// and never more than half of what stops the sideways speed in dt (mass: the axle's share)
-static double tyre (double side, double roll, double limit, double mass, double dt)
+// an axle's slip angle (radians) from its wheels' sideways and rolling speeds; a rolling speed under half a metre a
+// second counts as half
+static double slip_angle (double side, double roll)
 {
-	double	slip = v_atan2 (side, roll < -0.5 || roll > 0.5 ? (roll < 0 ? -roll : roll) : 0.5);
+	return v_atan2 (side, roll < -0.5 || roll > 0.5 ? (roll < 0 ? -roll : roll) : 0.5);
+}
+
+// an axle's sideways force (newtons) from its slip angle and its wheels' sideways speed: by the slip angle, at most
+// limit, and never more than half of what stops the sideways speed in dt (mass: the axle's share)
+static double tyre (double slip, double side, double limit, double mass, double dt)
+{
 	double	stop = 0.5 * mass * (side < 0 ? -side : side) / dt;
 
 	return v_hold (-v_hold (slip / PEAK_SLIP, -1, 1) * limit, -stop, stop);
@@ -359,7 +499,7 @@ static void tyres (const vehicle_t *v, sim_t *s, double dt)
 	double	c = v_cos (s->heading), sn = v_sin (s->heading);
 	double	u = (s->vel[0] * c + s->vel[1] * sn) / UNITS, w = (s->vel[1] * c - s->vel[0] * sn) / UNITS;
 	double	g = s->gravity > 0 ? s->gravity / UNITS : 0, base = v->front + v->rear;
-	double	front = 0, rear = 0, fx, fy, ff, fr, sc, ss, target, accel[2], slope;
+	double	front = 0, rear = 0, fx, fy, ff, fr, sc, ss, target, accel[2], slope, sidef, rollf, sider;
 	int		i, half = v->numwheels / 2;
 
 	for (i = 0 ; i < half ; i++)
@@ -375,9 +515,13 @@ static void tyres (const vehicle_t *v, sim_t *s, double dt)
 	s->steer += v_hold (target - s->steer, -STEER_RATE * dt, STEER_RATE * dt);
 	sc = v_cos (s->steer);
 	ss = v_sin (s->steer);
-	ff = tyre (sc * (w + v->front * s->yawrate) - ss * u, sc * u + ss * (w + v->front * s->yawrate),
-		s->grip * front, s->mass * v->rear / base, dt);
-	fr = tyre (w - v->rear * s->yawrate, u, s->grip * rear, s->mass * v->front / base, dt);
+	sidef = sc * (w + v->front * s->yawrate) - ss * u;
+	rollf = sc * u + ss * (w + v->front * s->yawrate);
+	sider = w - v->rear * s->yawrate;
+	s->slipf = slip_angle (sidef, rollf);
+	s->slipr = slip_angle (sider, u);
+	ff = tyre (s->slipf, sidef, s->grip * front, s->mass * v->rear / base, dt);
+	fr = tyre (s->slipr, sider, s->grip * rear, s->mass * v->front / base, dt);
 	fx = drive (s, u, front + rear, rear, dt) - ff * ss;
 	fy = ff * sc + fr;
 	s->yawrate = v_hold (s->yawrate + (v->front * ff * sc - v->rear * fr) / (s->mass * v->front * v->rear) * dt,
@@ -479,39 +623,79 @@ static void ground (const vehicle_t *v, sim_t *s)
 	s->vel[2] = s->grad[0] * s->vel[0] + s->grad[1] * s->vel[1];
 }
 
+// a step of dt seconds; a landing (the wheels touch after the air) shakes the camera by the vertical speed it loses
 static void substep (const vehicle_t *v, sim_t *s, double dt)
 {
-	double	k;
-	int		i;
+	double	k, fall;
+	int		i, airborne = !s->contact;
 
+	s->shake *= 1 - SHAKE_DECAY * dt;
 	if (s->contact)
 		tyres (v, s, dt);
 	else
+	{
 		s->vel[2] -= s->gravity * dt;
+		s->slipf = s->slipr = 0;
+	}
 	k = v_hold (v->drag * v_sqrt (s->vel[0] * s->vel[0] + s->vel[1] * s->vel[1] + s->vel[2] * s->vel[2])
 		/ (UNITS * s->mass) * dt, 0, 1);
 	for (i = 0 ; i < 3 ; i++)
 		s->vel[i] = v_hold (s->vel[i] * (1 - k), s->lo, s->hi);
 	s->heading += s->yawrate * dt;
 	s->heading -= 2 * V_PI * v_floor ((s->heading + V_PI) / (2 * V_PI));
+	fall = s->vel[2];
 	sweep (v, s, dt);
 	ground (v, s);
+	if (airborne && s->contact)
+	{
+		double	jolt = v_hold ((s->vel[2] - fall) * SHAKE_PER_SPEED, 0, SHAKE_LANDING);
+
+		if (jolt > s->shake)
+			s->shake = jolt;
+	}
 }
 
-// a true value as the stored eighths (held to the step's width), and what is left over
-static int32_t stored (double x, double lo, double hi, float *rem)
+// a true value as the stored eighths, held to the step's width
+static int32_t eighths (double x, double lo, double hi)
 {
-	double	eighths = v_floor (v_hold (x, lo, hi) * 8 + 0.5);
+	return (int32_t)v_hold (v_floor (v_hold (x, lo, hi) * 8 + 0.5), lo * 8, hi * 8);
+}
 
-	eighths = v_hold (eighths, lo * 8, hi * 8);
-	*rem = (float)v_hold (x - eighths / 8, -REMAINDER, REMAINDER);
-	return (int32_t)eighths;
+// what a true value has over its stored eighths, held to bound
+static float leftover (double x, int32_t stored, double bound)
+{
+	return (float)v_hold (x - stored / 8.0, -bound, bound);
+}
+
+// the local words from the step's end state and the command's throttle
+static void write_local (const sim_t *s, double throttle)
+{
+	double	front = s->slipf < 0 ? -s->slipf : s->slipf, rear = s->slipr < 0 ? -s->slipr : s->slipr;
+	double	slip = s->contact ? v_hold ((front > rear ? front : rear) / SLIP_FULL, 0, 1) : 0;
+	double	ground = v_sqrt (s->vel[0] * s->vel[0] + s->vel[1] * s->vel[1]);
+
+	local.f[LW_SPEED] = (float)ground;
+	local.f[LW_TOTAL] = (float)v_sqrt (ground * ground + s->vel[2] * s->vel[2]);
+	local.f[LW_YAW_RATE] = (float)s->yawrate;
+	local.f[LW_FRONT_SLIP] = (float)s->slipf;
+	local.f[LW_REAR_SLIP] = (float)s->slipr;
+	local.f[LW_SLIP] = (float)slip;
+	local.f[LW_SHAKE] = (float)v_hold (s->shake, 0, SHAKE_MAX);
+	local.f[LW_ENGINE_PITCH] = (float)v_hold (s->engine / ENGINE_PITCH, KPM_PRESENT_MIN_PITCH, KPM_PRESENT_MAX_PITCH);
+	local.f[LW_ENGINE_VOLUME] = (float)(0.6 + 0.4 * throttle);
+	local.f[LW_SKID_PITCH] = (float)(0.8 + 0.4 * v_hold (ground / 1200, 0, 1));
+	local.f[LW_SKID_VOLUME] = (float)slip;
+	local.f[LW_LEAN] = (float)s->lean;
+	local.f[LW_LEAN_RATE] = (float)s->leanrate;
+	local.f[LW_GEAR] = (float)s->gear;
+	local.contact = s->contact;
 }
 
 static void write_output (const vehicle_t *v, sim_t *s)
 {
 	kpm_out_t	*out = &io.out;
-	double		axis[3][3];
+	double		axis[3][3], drawn, throttle = v_hold (io.in.cmd.forwardmove / FULL_MOVE, -1, 1);
+	int32_t		origin;
 	int			i;
 
 	body_axes (v, s, axis);
@@ -523,9 +707,14 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	out->s.gravity = io.in.s.gravity;
 	out->s.runscale = io.in.s.runscale;
 	for (i = 0 ; i < 3 ; i++)
-	{
-		out->s.origin[i] = stored (s->pos[i], s->lo, s->hi, &rec.posrem[i]);
-		out->s.velocity[i] = stored (s->vel[i], s->lo, s->hi, &rec.velrem[i]);
+	{	// the origin drawn: between the last two steps' positions, by the carry
+		drawn = s->prev[i] + (s->pos[i] - s->prev[i]) * s->carry / STEP_MSEC;
+		origin = eighths (drawn, s->lo, s->hi);
+		out->s.origin[i] = origin;
+		rec.posrem[i] = leftover (s->pos[i], origin, POS_REMAINDER);
+		rec.prevrem[i] = leftover (s->prev[i], origin, POS_REMAINDER);
+		out->s.velocity[i] = eighths (s->vel[i], s->lo, s->hi);
+		rec.velrem[i] = leftover (s->vel[i], out->s.velocity[i], REMAINDER);
 		out->s.delta_angles[i] = io.in.s.delta_angles[i];
 		out->viewangles[i] = (int16_t)(io.in.cmd.angles[i] + io.in.s.delta_angles[i]) * (360.0f / 65536);
 	}
@@ -543,8 +732,13 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	rec.steer = (float)v_hold (s->steer, -MAX_STEER, MAX_STEER);
 	rec.lean = (float)v_hold (s->lean, -MAX_LEAN, MAX_LEAN);
 	rec.leanrate = (float)v_hold (s->leanrate, -100, 100);
+	rec.shake = (float)v_hold (s->shake, 0, SHAKE_MAX);
+	rec.slipf = (float)s->slipf;
+	rec.slipr = (float)s->slipr;
 	rec.gear = s->gear;
 	rec.contact = s->contact | KEPT;
+	rec.carry = s->carry;
+	write_local (s, throttle < 0 ? -throttle : throttle);
 }
 
 EXPORT(kp_move) void kp_move (void)
@@ -552,12 +746,20 @@ EXPORT(kp_move) void kp_move (void)
 	const vehicle_t	*v = &vehicles[io.in.s.pm_type == MODE_BIKE];
 	sim_t		s;
 	int			msec = (int)v_hold (io.in.cmd.msec, 0, 255);
-	int			i, n = (msec + STEP_MSEC - 1) / STEP_MSEC;
+	int			i, j, steps;
 
 	read_state (&s);
 	setup (v, &s);
 	s.grad[0] = s.grad[1] = 0;
-	for (i = 0 ; i < n ; i++)
-		substep (v, &s, msec / 1000.0 / n);
+	steps = (s.carry + msec) / STEP_MSEC;
+	s.carry = (s.carry + msec) % STEP_MSEC;
+	for (i = 0 ; i < steps ; i++)
+	{
+		for (j = 0 ; j < 3 ; j++)
+			s.prev[j] = s.pos[j];
+		substep (v, &s, STEP_MSEC / 1000.0);
+	}
+	if (!steps)
+		ground (v, &s);		// a command with no whole step still finds the ground, for the box's ground entity
 	write_output (v, &s);
 }
