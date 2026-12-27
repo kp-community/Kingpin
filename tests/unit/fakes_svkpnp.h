@@ -39,6 +39,14 @@ typedef struct
 #define FAKE_MAX_EVENTS	8
 #define FAKE_MAX_ITEMS	16
 
+// the last call of SV_AntilagAck
+typedef struct
+{
+	int			calls;		// since the test cleared it
+	edict_t		*player;
+	int			acked, interval;
+} fake_ack_t;
+
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
@@ -59,10 +67,13 @@ extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, 
 extern int			fake_close_count;			// the calls of kpnp_server_close
 extern uint64_t		fake_close_reason;			// the reason of the last
 extern char			fake_close_text[MAX_STRING_CHARS];	// its text
+extern fake_ack_t	fake_ack;
 
-// the module, the HELLO's extensions, the close, the queued events, the GAMEDATA items and the events given: none; the
-// library takes every event
+// the module, the HELLO's extensions, the close, the queued events, the GAMEDATA items, the events given and the last
+// SV_AntilagAck: none; the library takes every event
 void	FakeSv_Reset (void);
 void	Fake_Connected (uint32_t id);			// queues the library's CONNECTED event of connection id, taken at the next drain
+// queues a zeroed event of kind for connection id, taken at the next drain, and returns it for the test to fill
+kpnp_server_event	*Fake_Event (uint32_t kind, uint32_t id);
 
 #endif
