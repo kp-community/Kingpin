@@ -42,6 +42,11 @@ int				fake_unit_count;
 kpnp_result		fake_level_result;
 qboolean		fake_level_wide;
 int				fake_gamedata_size;
+msgitem_t		fake_items[FAKE_MAX_ITEMS];
+int				fake_item_count;
+fake_event_t	fake_out[FAKE_MAX_EVENTS];
+int				fake_out_count;
+kpnp_result		fake_event_result;
 int				fake_drops;
 int				fake_requests;
 qboolean		fake_module;
@@ -71,6 +76,9 @@ void FakeSv_Reset (void)
 	fake_close_text[0] = 0;
 	fake_event_count = 0;
 	fake_event_next = 0;
+	fake_item_count = 0;
+	fake_out_count = 0;
+	fake_event_result = KPNP_OK;
 }
 
 void Fake_Connected (uint32_t id)
@@ -244,10 +252,19 @@ kpnp_result kpnp_server_manifest (kpnp_server *s, const kpnp_manifest_entry *e, 
 
 kpnp_result kpnp_server_send_event (kpnp_server *s, kpnp_conn_id c, const kpnp_event_out *e)
 {
+	fake_event_t	*f;
+
 	(void)s;
 	(void)c;
-	(void)e;
-	return KPNP_E_STATE;
+	if (fake_out_count == FAKE_MAX_EVENTS)
+		abort ();
+	f = &fake_out[fake_out_count++];
+	memset (f, 0, sizeof(*f));
+	f->cls = e->cls.v;
+	f->reliable = e->reliable;
+	if (e->cls.v == MSGK_SOUND)
+		f->sound = *(const msgk_sound_t *)e->row;
+	return fake_event_result;
 }
 
 kpnp_result kpnp_server_param (kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p)
@@ -400,7 +417,8 @@ void Netkpnp_LogLevel (uint32_t conn, const char *peer_key, const char *peer, ms
 	(void)level;
 }
 
-// ---- GAMEDATA: fake_gamedata_size bytes of 'G' for a usable log, -1 when they do not fit ----
+// ---- GAMEDATA: fake_gamedata_size bytes of 'G' for a usable log, -1 when they do not fit; byte i of a unit is read as
+// fake_items[i] ----
 
 int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
 {
@@ -408,6 +426,14 @@ int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
 		return -1;
 	memset (out, 'G', fake_gamedata_size);
 	return fake_gamedata_size;
+}
+
+qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out)
+{
+	if (msg->readcount >= fake_item_count)
+		return false;
+	*out = fake_items[msg->readcount++];
+	return true;
 }
 
 // ---- the server's other KPNP file ----
