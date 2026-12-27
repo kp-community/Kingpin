@@ -584,6 +584,17 @@ static qboolean W_CheckSections (wcheck_t *c, wreader_t *file)
 	return true;
 }
 
+// the host calls the checked file imports, as Movecode_ImportBit's bits
+static int W_ImportBits (const wcheck_t *c)
+{
+	int		call, bits = 0;
+
+	for (call = 0 ; call < WASM_HOSTCALLS ; call++)
+		if (c->imported[call])
+			bits |= 1 << call;
+	return bits;
+}
+
 /*
 =================
 Movecode_Check
@@ -594,7 +605,6 @@ qboolean Movecode_Check (const byte *data, int length, int *imports, char *why, 
 	static const byte	header[WASM_HEADER_BYTES] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
 	wcheck_t			c;
 	wreader_t			file;
-	int					call;
 
 	if (imports)
 		*imports = 0;
@@ -611,9 +621,8 @@ qboolean Movecode_Check (const byte *data, int length, int *imports, char *why, 
 	if (!(W_CheckSections (&c, &file) && W_CheckTypes (&c) && W_CheckImports (&c) && W_CheckFunctions (&c)
 		&& W_CheckTable (&c) && W_CheckMemory (&c) && W_CheckGlobals (&c) && W_CheckExports (&c) && W_CheckLocals (&c)))
 		return false;
-	for (call = 0 ; call < WASM_HOSTCALLS && imports ; call++)
-		if (c.imported[call])
-			*imports |= 1 << call;
+	if (imports)
+		*imports = W_ImportBits (&c);
 	return true;
 }
 
