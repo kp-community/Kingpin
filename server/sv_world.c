@@ -418,6 +418,9 @@ int SV_AreaEdicts (vec3_t mins, vec3_t maxs, edict_t **list,
 
 	SV_AreaEdicts_r (sv_areanodes);
 
+	// the bounds and the list are the caller's, and only the walk reads them
+	area_mins = area_maxs = NULL;
+	area_list = NULL;
 	return area_count;
 }
 
