@@ -33,9 +33,23 @@ int			fake_wall_contents;
 float		fake_slab_x, fake_slab_x2;
 int			fake_slab_contents;
 vec3_t		fake_box_mins, fake_box_maxs;
+fake_ocall_t	fake_ocalls[FAKE_MAX_OCALLS];
+int			fake_ocall_count;
+
+#define FAKE_MAX_OANSWERS	16
+
+typedef struct
+{
+	int		headnode;
+	float	fraction;
+	int		contents;
+	qboolean	startsolid, allsolid;
+} fake_oanswer_t;
 
 static fake_box_t	fake_boxes[FAKE_MAX_BOXES];
 static int			fake_box_count;
+static fake_oanswer_t	fake_oanswers[FAKE_MAX_OANSWERS];
+static int			fake_oanswer_count;
 
 void FakeCM_Reset (void)
 {
@@ -47,6 +61,37 @@ void FakeCM_Reset (void)
 	VectorClear (fake_box_maxs);
 	memset (fake_boxes, 0, sizeof(fake_boxes));
 	fake_box_count = 0;
+	memset (fake_ocalls, 0, sizeof(fake_ocalls));
+	fake_ocall_count = 0;
+	fake_oanswer_count = 0;
+}
+
+void FakeCM_OrientedAnswer (int headnode, float fraction, int contents)
+{
+	if (fake_oanswer_count == FAKE_MAX_OANSWERS)
+		Com_Error (ERR_FATAL, "FakeCM_OrientedAnswer: too many answers");
+	fake_oanswers[fake_oanswer_count].headnode = headnode;
+	fake_oanswers[fake_oanswer_count].fraction = fraction;
+	fake_oanswers[fake_oanswer_count].contents = contents;
+	fake_oanswers[fake_oanswer_count].startsolid = fake_oanswers[fake_oanswer_count].allsolid = false;
+	fake_oanswer_count++;
+}
+
+void FakeCM_OrientedSolid (int headnode, qboolean allsolid)
+{
+	int		i;
+
+	for (i = 0 ; i < fake_oanswer_count ; i++)
+	{
+		if (fake_oanswers[i].headnode != headnode)
+			continue;
+		fake_oanswers[i].startsolid = true;
+		fake_oanswers[i].allsolid = allsolid;
+		if (allsolid)
+			fake_oanswers[i].fraction = 0;
+		return;
+	}
+	Com_Error (ERR_FATAL, "FakeCM_OrientedSolid: no answer for head node %i", headnode);
 }
 
 int FakeCM_Box (vec3_t mins, vec3_t maxs, int contents)
@@ -198,4 +243,58 @@ int CM_TransformedPointContents (vec3_t p, int headnode, vec3_t origin, vec3_t a
 			return 0;
 	}
 	return b->contents;
+}
+
+// the call recorded, and the answer the test gave for its head node: a hit at that fraction along the sweep, or a miss
+static trace_t fake_oriented (const fake_ocall_t *made)
+{
+	trace_t	t;
+	int		i, j;
+
+	if (fake_ocall_count == FAKE_MAX_OCALLS)
+		Com_Error (ERR_FATAL, "fake_oriented: too many calls");
+	fake_ocalls[fake_ocall_count++] = *made;
+
+	memset (&t, 0, sizeof(t));
+	t.fraction = 1;
+	VectorCopy (made->end, t.endpos);
+	for (i = 0 ; i < fake_oanswer_count ; i++)
+	{
+		if (fake_oanswers[i].headnode != made->headnode)
+			continue;
+		t.fraction = fake_oanswers[i].fraction;
+		t.contents = fake_oanswers[i].contents;
+		t.startsolid = fake_oanswers[i].startsolid;
+		t.allsolid = fake_oanswers[i].allsolid;
+		t.plane.normal[0] = -1;
+		for (j = 0 ; j < 3 ; j++)
+			t.endpos[j] = made->start[j] + (made->end[j] - made->start[j]) * t.fraction;
+		break;
+	}
+	return t;
+}
+
+trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask)
+{
+	fake_ocall_t	call = {false, headnode};
+
+	call.box = *box;
+	VectorCopy (start, call.start);
+	VectorCopy (end, call.end);
+	call.mask = brushmask;
+	return fake_oriented (&call);
+}
+
+trace_t CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask,
+	const vec3_t origin, const vec3_t angles)
+{
+	fake_ocall_t	call = {true, headnode};
+
+	VectorCopy (origin, call.origin);
+	VectorCopy (angles, call.angles);
+	call.box = *box;
+	VectorCopy (start, call.start);
+	VectorCopy (end, call.end);
+	call.mask = brushmask;
+	return fake_oriented (&call);
 }

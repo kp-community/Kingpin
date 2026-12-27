@@ -51,6 +51,8 @@ kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
 # the write log and the item reader of the message buffers (GAMEDATA)
 kp_unit_test(msgitems ../../qcommon/msg.c)
 kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
+# the two worlds of a movement module's oriented traces, the server's and the client's, on one collision model
+kp_unit_test(otrace_agree ../../client/cl_world.c ../../server/sv_world.c ../../qcommon/cmobox.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes
 kp_unit_test(pmove ../../qcommon/pmove.c)
