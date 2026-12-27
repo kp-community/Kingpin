@@ -408,7 +408,7 @@ static int MC_TraceSphere (void *ctx, const uint32_t args[2], byte *memory, uint
 		return MC_Refuse (m, "%s: a radius that is not a number from 0 to %d", KPM_IMPORT_TRACE_SPHERE,
 			KPM_MAX_EXTENT);
 	if (shape.radius == 0)
-		shape.radius = 0;
+		shape.radius = 0;		// -0.0 as +0
 
 	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_strace_t, out));
 	return 0;

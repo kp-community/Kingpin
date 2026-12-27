@@ -110,11 +110,11 @@ static cmflood_t	*flood_stack;	// numareas entries: each area is on it at most o
 typedef struct
 {
 	float		*sides;			// the brush's planes: 4 floats a side (normal, dist), the input of CMO_Separate
-	double		*scratch;		// CMO_ScratchDoubles or CMH_ScratchDoubles of them, the larger
+	double		*scratch;		// CMO_ScratchDoubles of them, which holds CMH_ScratchDoubles
 	cmhplane_t	*planes;		// CMO_MaxPlanes of them: the separating planes
-} cmorient_t;
+} cmshaperoom_t;
 
-static cmorient_t	orient_room;
+static cmshaperoom_t	shape_room;
 
 // the second block of a map (CM_AllocWalks) and where its rows, states and stacks are in it
 typedef struct
@@ -125,7 +125,7 @@ typedef struct
 	cmtrace_t	*trace_stack;
 	int			*node_stack;
 	cmflood_t	*flood_stack;
-	cmorient_t	orient;
+	cmshaperoom_t	shapes;
 } cmwalks_t;
 
 
@@ -236,18 +236,15 @@ static byte *CM_AllocMap (const bspinfo_t *facts, cmbmap_t *map, int *bytes)
 
 // the shaped traces' arrays for a brush of the map's largest side count (6 at least) in the layout, their offsets into
 // at: the planes' copy, the scratch, the separating planes
-static void CM_PlaceOriented (cmlayout_t *l, const cmbmap_t *map, size_t at[3])
+static void CM_PlaceShapes (cmlayout_t *l, const cmbmap_t *map, size_t at[3])
 {
-	int		i, maxsides = 6, doubles;
+	int		i, maxsides = 6;
 
 	for (i=0 ; i<map->numbrushes ; i++)
 		if (map->brushes[i].numsides > maxsides)
 			maxsides = map->brushes[i].numsides;
 	at[0] = CM_Place (l, 4 * (int64_t)maxsides, sizeof (float));
-	doubles = CMO_ScratchDoubles (maxsides);
-	if (CMH_ScratchDoubles (maxsides) > doubles)
-		doubles = CMH_ScratchDoubles (maxsides);
-	at[1] = CM_Place (l, doubles, sizeof (double));
+	at[1] = CM_Place (l, CMO_ScratchDoubles (maxsides), sizeof (double));
 	at[2] = CM_Place (l, CMO_MaxPlanes (maxsides), sizeof (cmhplane_t));
 }
 
@@ -257,7 +254,7 @@ CM_AllocWalks
 
 The visibility rows, the area portal states and the walks' stacks of a decoded map in one zeroed block, into *w: rows for
 its clusters (one word at least), the states of its area portals, stacks for the walks of its node trees and of the box
-hull's chain of six nodes, and for the flood through its areas, and the oriented trace's room for its largest brush.
+hull's chain of six nodes, and for the flood through its areas, and the shaped traces' room for its largest brush.
 False when the block and the map's records (records bytes) would pass INT_MAX bytes or it cannot be had.
 ==================
 */
@@ -274,7 +271,7 @@ static qboolean CM_AllocWalks (const cmbmap_t *map, int records, cmwalks_t *w)
 	traces = CM_Place (&l, depth, sizeof (cmtrace_t));
 	nodes = CM_Place (&l, depth, sizeof (int));
 	floods = CM_Place (&l, map->numareas > 1 ? map->numareas : 1, sizeof (cmflood_t));
-	CM_PlaceOriented (&l, map, at);
+	CM_PlaceShapes (&l, map, at);
 	if (!l.fits || l.bytes + records > INT_MAX || !(block = calloc (1, (size_t)l.bytes)))
 		return false;
 	w->block = block;
@@ -284,7 +281,7 @@ static qboolean CM_AllocWalks (const cmbmap_t *map, int records, cmwalks_t *w)
 	w->trace_stack = (cmtrace_t *)(block + traces);
 	w->node_stack = (int *)(block + nodes);
 	w->flood_stack = (cmflood_t *)(block + floods);
-	w->orient = (cmorient_t){(float *)(block + at[0]), (double *)(block + at[1]), (cmhplane_t *)(block + at[2])};
+	w->shapes = (cmshaperoom_t){(float *)(block + at[0]), (double *)(block + at[1]), (cmhplane_t *)(block + at[2])};
 	return true;
 }
 
@@ -304,7 +301,7 @@ static void CM_Adopt (const cmbmap_t *map, byte *records, const cmwalks_t *w)
 	trace_stack = w->trace_stack;
 	node_stack = w->node_stack;
 	flood_stack = w->flood_stack;
-	orient_room = w->orient;
+	shape_room = w->shapes;
 	box_planes = NULL;
 	// the map's models, and no hull (the solid leaf) for every model it does not have
 	memcpy (map_cmodels, map->models, map->numcmodels * sizeof (*map_cmodels));
@@ -906,7 +903,7 @@ typedef struct
 	void	(*test) (cbrush_t *brush);
 } cmshapeclip_t;
 
-static const cmshapeclip_t	*trace_shape;	// the shaped trace that is walking; NULL for every box trace
+static const cmshapeclip_t	*trace_clip;	// the shaped trace that is walking; NULL for every box trace
 
 // a brush's clip so far: where the sweep enters and leaves its planes
 typedef struct
@@ -1168,7 +1165,7 @@ static qboolean CM_ShapeOutside (const cbrush_t *brush)
 	return false;
 }
 
-// the brush's planes into orient_room.sides, 4 floats a side (normal, dist): the input of the shapes' clips
+// the brush's planes into shape_room.sides, 4 floats a side (normal, dist): the input of the shapes' clips
 static void CM_CopySides (const cbrush_t *brush)
 {
 	int			i;
@@ -1178,18 +1175,18 @@ static void CM_CopySides (const cbrush_t *brush)
 	for (i=0 ; i<brush->numsides ; i++)
 	{
 		plane = map_brushsides[brush->firstbrushside+i].plane;
-		out = orient_room.sides + 4 * i;
+		out = shape_room.sides + 4 * i;
 		VectorCopy (plane->normal, out);
 		out[3] = plane->dist;
 	}
 }
 
 // the planes that separate the oriented box from the brush where it meets an edge or a corner, into
-// orient_room.planes: how many, or -1 when the brush's corners cannot be found (CMO_Separate)
+// shape_room.planes: how many, or -1 when the brush's corners cannot be found (CMO_Separate)
 static int CM_SeparatingPlanes (const cbrush_t *brush)
 {
 	CM_CopySides (brush);
-	return CMO_Separate (trace_body, orient_room.sides, brush->numsides, orient_room.scratch, orient_room.planes);
+	return CMO_Separate (trace_body, shape_room.sides, brush->numsides, shape_room.scratch, shape_room.planes);
 }
 
 /*
@@ -1208,7 +1205,7 @@ static qboolean CM_OrientedSeparate (const cbrush_t *brush, cmclip_t *c)
 
 	for (i=0 ; i<count ; i++)
 	{
-		p = &orient_room.planes[i];
+		p = &shape_room.planes[i];
 		dist = p->dist - CMO_Low (trace_body, p->normal);
 		d1 = DotProduct (trace_start, p->normal) - dist;
 		d2 = DotProduct (trace_end, p->normal) - dist;
@@ -1266,7 +1263,7 @@ static void CM_ClipOrientedToBrush (cbrush_t *brush)
 	plane = side->plane;
 	if (c.enter >= brush->numsides)
 	{
-		CM_HullPlane (&orient_room.planes[c.enter - brush->numsides], &separating);
+		CM_HullPlane (&shape_room.planes[c.enter - brush->numsides], &separating);
 		plane = &separating;
 	}
 	CM_ClipEnd (&c, &trace_trace, plane, &side->surface->c, brush->contents);
@@ -1292,7 +1289,7 @@ static void CM_TestOrientedInBrush (cbrush_t *brush)
 	count = CM_SeparatingPlanes (brush);
 	for (i=0 ; i<count ; i++)
 	{
-		p = &orient_room.planes[i];
+		p = &shape_room.planes[i];
 		dist = p->dist - CMO_Low (trace_body, p->normal);
 		if (DotProduct (trace_start, p->normal) - dist > 0)
 			return;
@@ -1317,7 +1314,7 @@ static void CM_SphereSweep (cmsweep_t *sweep, const vec3_t start, const vec3_t e
 
 // whether the sphere, where the first pass enters side c->enter, touches that side's face: the point it touches on the
 // side's plane, p(max (f, 0)) - (radius + DIST_EPSILON) n, is behind every other side (CMS_Inside, on the brush's planes
-// in orient_room.sides)
+// in shape_room.sides)
 static qboolean CM_TouchesFace (const cbrush_t *brush, const cmclip_t *c)
 {
 	const cplane_t	*plane = map_brushsides[brush->firstbrushside+c->enter].plane;
@@ -1327,7 +1324,7 @@ static qboolean CM_TouchesFace (const cbrush_t *brush, const cmclip_t *c)
 
 	for (i=0 ; i<3 ; i++)
 		q[i] = trace_start[i] + f * (trace_end[i] - trace_start[i]) - reach * plane->normal[i];
-	return CMS_Inside (orient_room.sides, brush->numsides, c->enter, q);
+	return CMS_Inside (shape_room.sides, brush->numsides, c->enter, q);
 }
 
 // the end of a sphere's clip by the brush rounded by the radius (CMS_Clip's answer): a face's hit is its side's plane and
@@ -1390,7 +1387,7 @@ static void CM_ClipSphereToBrush (cbrush_t *brush)
 	if (!c.startout || !CM_TouchesFace (brush, &c))
 	{
 		CM_SphereSweep (&sweep, trace_start, trace_end);
-		if (CMS_Clip (&sweep, orient_room.sides, brush->numsides, orient_room.scratch, &round))
+		if (CMS_Clip (&sweep, shape_room.sides, brush->numsides, shape_room.scratch, &round))
 		{
 			CM_RoundedEnd (&round, brush, lead);
 			return;
@@ -1419,7 +1416,7 @@ static void CM_TestSphereInBrush (cbrush_t *brush)
 
 	CM_CopySides (brush);
 	CM_SphereSweep (&sweep, trace_start, trace_start);
-	if (CMS_Clip (&sweep, orient_room.sides, brush->numsides, orient_room.scratch, &round) && round.startout)
+	if (CMS_Clip (&sweep, shape_room.sides, brush->numsides, shape_room.scratch, &round) && round.startout)
 		return;		// beside an edge or a corner, in the sides' overshoot
 
 	// inside this brush
@@ -1457,8 +1454,8 @@ void CM_TraceToLeaf (int leafnum)
 
 		if ( !(b->contents & trace_contents))
 			continue;
-		if (trace_shape)
-			trace_shape->clip (b);
+		if (trace_clip)
+			trace_clip->clip (b);
 		else
 			CM_ClipBoxToBrush (trace_mins, trace_maxs, trace_start, trace_end, &trace_trace, b);
 		if (!trace_trace.fraction)
@@ -1494,8 +1491,8 @@ void CM_TestInLeaf (int leafnum)
 
 		if ( !(b->contents & trace_contents))
 			continue;
-		if (trace_shape)
-			trace_shape->test (b);
+		if (trace_clip)
+			trace_clip->test (b);
 		else
 			CM_TestBoxInBrush (trace_mins, trace_maxs, trace_start, &trace_trace, b);
 		if (!trace_trace.fraction)
@@ -1858,28 +1855,28 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 ==================
 CM_ShapeWalk
 
-The rest of a shaped trace that CM_TraceBegin began: the walk with the shape's bounds made symmetric as its extents,
-each brush clipped (or, for a position test, tested) by the shape's own functions
+The rest of a shaped trace that CM_TraceBegin began: the walk with the shape's bounds (mins, maxs) made symmetric as its
+extents, each brush clipped (or, for a position test, tested) by the shape's own functions
 ==================
 */
-static void CM_ShapeWalk (const vec3_t start, const vec3_t end, vec3_t bounds[2], int headnode,
+static void CM_ShapeWalk (const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, int headnode,
 						  const cmshapeclip_t *shape)
 {
 	int		i;
 
 	trace_ispoint = false;
 	for (i=0 ; i<3 ; i++)
-		trace_extents[i] = -bounds[0][i] > bounds[1][i] ? -bounds[0][i] : bounds[1][i];
+		trace_extents[i] = -mins[i] > maxs[i] ? -mins[i] : maxs[i];
 
-	trace_shape = shape;
+	trace_clip = shape;
 	if (start[0] == end[0] && start[1] == end[1] && start[2] == end[2])
-		CM_PositionTest (start, bounds[0], bounds[1], headnode);
+		CM_PositionTest (start, mins, maxs, headnode);
 	else
 	{
 		CM_RecursiveHullCheck (headnode, 0, 1, trace_start, trace_end);
 		CM_TraceEnd (start, end);
 	}
-	trace_shape = NULL;
+	trace_clip = NULL;
 }
 
 /*
@@ -1910,7 +1907,7 @@ static trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const 
 
 	CMO_Body (box, &body);
 	trace_body = &body;
-	CM_ShapeWalk (start, end, body.bounds, headnode, &oriented_clip);
+	CM_ShapeWalk (start, end, body.bounds[0], body.bounds[1], headnode, &oriented_clip);
 	trace_body = NULL;
 
 	return trace_trace;
@@ -1942,7 +1939,7 @@ static trace_t CM_SphereTrace (const vec3_t start, const vec3_t end, float radiu
 	VectorSet (bounds[0], -radius, -radius, -radius);
 	VectorSet (bounds[1], radius, radius, radius);
 	trace_radius = radius;
-	CM_ShapeWalk (start, end, bounds, headnode, &sphere_clip);
+	CM_ShapeWalk (start, end, bounds[0], bounds[1], headnode, &sphere_clip);
 
 	return trace_trace;
 }
