@@ -4421,9 +4421,10 @@ def kpnp_vehicle_voice() -> Scene:
     looped sound whose loop starts past its first sample (the engine voice, on the entity's loop sound), and movement
     value 3 the skid's sound (the skid voice); the player drives as in kpnp_vehicle_bike, so the engine's pitch sweeps
     with its speed and the skid's volume follows the slip. Then the entity's loop sound changes (the engine voice starts
-    again on the new sound while the old one fades), value 3 is cleared (the skid voice lets go), and the player leaves
-    the module's movement type (the engine voice lets go and the entity's loop sound plays as any other). The prediction
-    misses nothing. The twin is the local protocol 32 client (its play is not captured)."""
+    the new sound at the share of its loop the old one had reached, and the two cross-fade over 30 ms), value 3 is
+    cleared (the skid voice lets go), and the player leaves the module's movement type (the engine voice lets go and
+    the entity's loop sound plays as any other). The prediction misses nothing. The twin is the local protocol 32 client
+    (its play is not captured)."""
     s = vehicle_drive(kpnp_vehicle_voice, PM_BIKE)
     s.frames = 480
     s.capture = True

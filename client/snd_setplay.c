@@ -22,10 +22,15 @@ See the GNU General Public License for more details.
  * - The set voice pool: MAX_SETVOICES channels of their own, painted by their own function after the 32 stock channels. Stock channels and
  *   set voices never steal from each other. The one coupling (as 1999): a start on (entity, channel) with channel not 0 releases whatever
  *   holds that slot, in either pool.
- * - Held voices (S_SetHoldVoice, snd_voice.c): up to KPM_MAX_VOICES voices of the pool that loop a sound at a pitch and a gain the caller
+ * - Held voices (S_SetHoldVoice, snd_voice.c): KPM_MAX_VOICES slots, each a voice that loops a sound at a pitch and a gain the caller
  *   changes every frame, for a movement module's engine and wind sounds. A held voice is painted by the general paint like any other; it is
- *   never stolen by S_SetAllocVoice, never released by S_SetReleaseSlot (it has no entity channel), and is released by S_SetUpdate when a
- *   frame passes without its slot being held again. It does not depend on `s_sets`.
+ *   never released by S_SetReleaseSlot (it has no entity channel), and is released by S_SetUpdate when a frame passes without its slot being
+ *   held again. When a slot's sound changes, the new sound starts at the same share of its loop as the old one had reached (S_HoldPhase,
+ *   snd_hold.c) and the two cross-fade linearly over SET_HOLD_FADE_MS. While one of the slot's voices still fades, a change waits: the held
+ *   voice plays on unchanged (its sound, pitch and gain) and the change happens at the first call after the fade ends. So a slot has two
+ *   voices at most and no voice is cut. It does not depend on `s_sets`.
+ * - The pool is partitioned: the sets use only its first SET_POOL_SETS voices (S_SetAllocVoice and the `voices` limit look only there, and
+ *   steal only there), the held voices only the rest, two a slot. Nothing is stolen across.
  * A sound without a set never reaches this file except through calls that find nothing to do (an empty pool).
  */
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
@@ -34,8 +39,10 @@ See the GNU General Public License for more details.
 #include "snd_loc.h"
 #include "snd_set.h"
 #include "../qcommon/kpmovecode.h"
+#include "snd_hold.h"
 
-#define MAX_SETVOICES		32
+#define SET_POOL_SETS		32		// the pool's first voices are the sets', the rest the held voices'
+#define MAX_SETVOICES		(SET_POOL_SETS + 2 * KPM_MAX_VOICES)
 #define MAX_SETPLAYS		128
 
 // the keys this build honours (a set that writes another key is rejected with one line naming it)
@@ -102,7 +109,7 @@ typedef struct
 } setvoice_t;
 
 #define SET_GAIN_RAMP	256		// samples over which a changed distance gain is reached (11.6 ms at 22050 Hz)
-#define SET_HOLD_FADE_MS	30		// a held voice that is let go fades out over this long
+#define SET_HOLD_FADE_MS	30		// a held voice that is let go fades out over this long; a change of its sound cross-fades over it
 
 // ms milliseconds as output samples
 static int S_SetSamples (float ms)
@@ -537,22 +544,22 @@ static float S_SetDist (setvoice_t *v)
 	return VectorLength (d);
 }
 
-// a free voice, else the one with the lowest current volume; never the listener's own for another entity's sound
+// a free voice of the sets' part, else the one there with the lowest current volume; never the listener's own for another entity's sound
 static setvoice_t *S_SetAllocVoice (int entnum)
 {
 	int			i, best = -1;
 	float		lo = 1e30f;
 
-	for (i = 0; i < MAX_SETVOICES; i++)
+	for (i = 0; i < SET_POOL_SETS; i++)
 		if (!s_setvoices[i].ch.sfx)
 			return &s_setvoices[i];
-	for (i = 0; i < MAX_SETVOICES; i++)
+	for (i = 0; i < SET_POOL_SETS; i++)
 	{
 		setvoice_t	*v = &s_setvoices[i];
 		float		vol;
 
-		if (v->hold || (v->own && entnum != cl.playernum + 1))
-			continue;		// a held voice is never stolen
+		if (v->own && entnum != cl.playernum + 1)
+			continue;
 		vol = (float)(v->ch.leftvol + v->ch.rightvol) * v->gq * (v->rel_len ? (float)v->rel_left / v->rel_len : 1.0f);
 		if (vol < lo)
 		{
@@ -586,7 +593,7 @@ static void S_SetIssue (setplay_t *sp, int t)
 		{
 			n = 0;
 			oldest = -1;
-			for (i = 0; i < MAX_SETVOICES; i++)
+			for (i = 0; i < SET_POOL_SETS; i++)
 			{
 				setvoice_t	*o = &s_setvoices[i];
 
@@ -1290,22 +1297,21 @@ static setvoice_t *S_SetHoldFind (int slot)
 {
 	int		i;
 
-	for (i = 0; i < MAX_SETVOICES; i++)
+	for (i = SET_POOL_SETS; i < MAX_SETVOICES; i++)
 		if (s_setvoices[i].ch.sfx && s_setvoices[i].hold == slot + 1 && !s_setvoices[i].rel_len)
 			return &s_setvoices[i];
 	return NULL;
 }
 
-// the held voice v of a slot lets go: it fades out, and one of the slot's that is still fading stops, so a slot never
-// has more than two voices
-static void S_SetHoldRelease (int slot, setvoice_t *v)
+// one of a slot's voices is fading out
+static qboolean S_SetHoldFading (int slot)
 {
 	int		i;
 
-	for (i = 0; i < MAX_SETVOICES; i++)
+	for (i = SET_POOL_SETS; i < MAX_SETVOICES; i++)
 		if (s_setvoices[i].ch.sfx && s_setvoices[i].hold == slot + 1 && s_setvoices[i].rel_len)
-			S_SetStopVoice (&s_setvoices[i]);
-	S_SetReleaseVoice (v);
+			return true;
+	return false;
 }
 
 // S_SetUpdate: a slot that was not held since the last frame's update lets go; then the marks start again
@@ -1318,22 +1324,26 @@ static void S_SetHoldSweep (void)
 	{
 		v = S_SetHoldFind (i);
 		if (v && !s_holdmark[i])
-			S_SetHoldRelease (i, v);
+			S_SetReleaseVoice (v);
 		s_holdmark[i] = 0;
 	}
 }
 
-// a new held voice of the rider's own, from the start of the sound with its gain at 0; NULL: no sound samples or no voice free
-static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx)
+// a new held voice of the rider's own at the 32.32 position fpos, its gain rising from 0 over ramp samples; NULL: no
+// sound samples, or no voice free in the held part (which cannot happen: a slot never has more than two)
+static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx, unsigned long long fpos, int ramp)
 {
 	setvoice_t	*v;
 	sfxcache_t	*sc = S_LoadSound (sfx);
+	int			i;
 
 	if (!sc || sc->length <= 0)
 		return NULL;
-	v = S_SetAllocVoice (cl.playernum + 1);
-	if (!v)
+	for (i = SET_POOL_SETS; i < MAX_SETVOICES && s_setvoices[i].ch.sfx; i++)
+		;
+	if (i == MAX_SETVOICES)
 		return NULL;
+	v = &s_setvoices[i];
 	memset (v, 0, sizeof(*v));
 	v->ch.sfx = sfx;
 	v->ch.entnum = cl.playernum + 1;
@@ -1344,37 +1354,57 @@ static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx)
 	v->serial = ++s_setserial;
 	v->cutfade = S_SetSamples (SET_HOLD_FADE_MS);
 	v->hold = slot + 1;
-	v->loop = sc->loopstart > 0 && sc->loopstart < sc->length ? sc->loopstart : 0;
+	v->loop = S_HoldLoop (sc->loopstart, sc->length);
 	v->pitched = 1;
+	v->fpos = fpos;
+	v->gramp = ramp;
 	S_Spatialize (&v->ch);
+	return v;
+}
+
+// the held voice from of a slot changes its sound: a new voice starts at the same share of its loop and rises over
+// SET_HOLD_FADE_MS while from fades out over the same time; NULL (from fades out all the same): the new sound has no samples
+static setvoice_t *S_SetHoldSwap (int slot, setvoice_t *from, sfx_t *sfx)
+{
+	sfxcache_t			*fc = S_LoadSound (from->ch.sfx);
+	sfxcache_t			*sc = S_LoadSound (sfx);
+	setvoice_t			*v = NULL;
+	unsigned long long	fpos;
+
+	if (sc && sc->length > 0)
+	{
+		fpos = fc ? S_HoldPhase (from->fpos, from->loop, fc->length, S_HoldLoop (sc->loopstart, sc->length), sc->length) : 0;
+		v = S_SetHoldStart (slot, sfx, fpos, S_SetSamples (SET_HOLD_FADE_MS));
+	}
+	S_SetReleaseVoice (from);
 	return v;
 }
 
 qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 {
 	setvoice_t			*v;
+	holdaction_t		action;
 	unsigned long long	step;
 	int					q;
 
 	if ((unsigned)slot >= KPM_MAX_VOICES || !sound_started)
 		return false;
 	v = S_SetHoldFind (slot);
-	if (v && v->ch.sfx != sfx)
-	{
-		S_SetHoldRelease (slot, v);		// another sound: this one fades out and the new one starts from 0
-		v = NULL;
-	}
-	if (!sfx || !(pitch >= KPM_PRESENT_MIN_PITCH && pitch <= KPM_PRESENT_MAX_PITCH) || !(gain >= 0.0f && gain <= 1.0f))
+	action = S_HoldAction (v != NULL, v && v->ch.sfx == sfx, S_SetHoldFading (slot),
+		sfx && pitch >= KPM_PRESENT_MIN_PITCH && pitch <= KPM_PRESENT_MAX_PITCH && gain >= 0.0f && gain <= 1.0f);
+	if (action == HOLD_NONE || action == HOLD_RELEASE)
 	{
 		if (v)
-			S_SetHoldRelease (slot, v);
+			S_SetReleaseVoice (v);
 		return false;
 	}
 	s_holdmark[slot] = 1;
+	if (action == HOLD_WAIT)
+		return true;
 	step = S_SetStep (pitch);
-	if (!v)
+	if (action != HOLD_KEEP)
 	{
-		v = S_SetHoldStart (slot, sfx);
+		v = action == HOLD_START ? S_SetHoldStart (slot, sfx, 0, SET_GAIN_RAMP) : S_SetHoldSwap (slot, v, sfx);
 		if (!v)
 			return false;
 		v->step = step;
@@ -1384,7 +1414,8 @@ qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 	if (q != v->gq_target)
 	{
 		v->gq_target = q;
-		v->gramp = SET_GAIN_RAMP;
+		if (v->gramp < SET_GAIN_RAMP)
+			v->gramp = SET_GAIN_RAMP;
 	}
 	return true;
 }
