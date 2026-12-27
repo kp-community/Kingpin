@@ -29,6 +29,7 @@ See the GNU General Public License for more details.
  * A sound without a set never reaches this file except through calls that find nothing to do (an empty pool).
  */
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
 #include "client.h"
 #include "snd_loc.h"
 #include "snd_set.h"
