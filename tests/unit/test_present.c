@@ -16,11 +16,12 @@ See the GNU General Public License for more details.
 // with a fake movelevel: the module's view and presentation are what the test sets
 //
 // Partitions: the query (not a module's mode, a demo, PMF_NO_PREDICTION, cl_predict off: none, test_none); the view
-// rules and heading (test_view); the velocity (the prediction's with end_seq, else the frame's: test_velocity); each
-// float signal at both range edges, just past each, not a number and infinite (test_signal_edges); local words of
-// another movement type or none at all (test_other_mode); a word of the wrong kind or outside the region
-// (test_word_kinds); each voice source, the entity's in and out of the frame and a movement value's (test_voices);
-// contact bits above num_wheels (test_contact); a predicted state that is not all numbers (test_not_finite).
+// rules and heading (test_view); the velocity (the prediction's with end_seq, else the frame's: test_velocity); every
+// effect on (test_all_on); each float signal at both range edges, just past each, not a number and infinite
+// (test_signal_edges); local words of another movement type or none at all (test_other_mode); a word of the wrong kind
+// or outside the region (test_word_kinds); each voice source: the entity's in and out of the frame, with a player number
+// that is not one (test_voice_entity), and a movement value's (test_voice_value); contact bits above num_wheels
+// (test_contact); a predicted state that is not all numbers (test_not_finite).
 #include <string.h>
 
 #include "acutest.h"
@@ -287,9 +288,9 @@ static void test_word_kinds (void)
 	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & KPM_PRESENT_SMOKE));
 }
 
-// a voice's sound: the player entity's loop sound while the entity is in the frame (and the entity is then named), a
-// movement value's, or none (off)
-static void test_voices (void)
+// a voice of the player entity's loop sound: that sound while the entity is in the frame (and the entity is then
+// named), else none (off)
+static void test_voice_entity (void)
 {
 	clpresent_t	p;
 	centity_t	*self;
@@ -315,6 +316,12 @@ static void test_voices (void)
 	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & (KPM_PRESENT_VOICE0 << 1)) && p.voice_entity == 0);
 	cl.playernum = -2;
 	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & (KPM_PRESENT_VOICE0 << 1)) && p.voice_entity == 0);
+}
+
+// a voice of a movement value's sound: that sound, or none (off) when the value is 0 or the voice names no value
+static void test_voice_value (void)
+{
+	clpresent_t	p;
 
 	reset_all ();
 	entry.voice[2].sound = PM_NUM_VALUES;
@@ -374,7 +381,8 @@ TEST_LIST = {
 	{ "signal_edges", test_signal_edges },
 	{ "other_mode", test_other_mode },
 	{ "word_kinds", test_word_kinds },
-	{ "voices", test_voices },
+	{ "voice_entity", test_voice_entity },
+	{ "voice_value", test_voice_value },
 	{ "contact", test_contact },
 	{ "not_finite", test_not_finite },
 	{ NULL, NULL }

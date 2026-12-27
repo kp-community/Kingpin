@@ -174,13 +174,14 @@ static void CL_ModuleWheelSmoke (const clpresent_t *p, int i, vec3_t axis[3])
 	for (j = 0; j < 3; j++)
 		org[j] = cl.pred.origin[j] + axis[0][j] * e->wheel[i][0] - axis[1][j] * e->wheel[i][1]
 			+ axis[2][j] * e->wheel[i][2];
-	for (modview_due[i] += (p->slip - e->smoke_slip) * MODVIEW_PUFF_RATE * cls.frametime; modview_due[i] >= 1;
-		modview_due[i] -= 1)
+	modview_due[i] += (p->slip - e->smoke_slip) * MODVIEW_PUFF_RATE * cls.frametime;
+	while (modview_due[i] >= 1)
 	{
 		puff = &modview_puffs[modview_puff++ % (sizeof(modview_puffs) / sizeof(modview_puffs[0]))];
 		VectorAdd (org, puff->offset, pos);
 		VectorCopy (puff->vel, vel);
 		CL_SmokePuff (pos, vel);
+		modview_due[i] -= 1;
 	}
 }
 
