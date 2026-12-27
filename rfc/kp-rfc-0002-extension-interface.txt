@@ -302,11 +302,21 @@ Table of Contents
 
 4.2.  Meaning of a Name
 
-   A final name identifies one contract for ever.  Any change that an
-   existing user of the extension could observe, including appending a
-   member to its table, requires a new name with a higher version.
-   Extension tables therefore carry no size or version field of their
-   own, and GetExtension takes no version argument.
+   A final name identifies one contract for ever.  The contract of an
+   extension is its form: the layout of its table, the order and types
+   of its members, its functions and callbacks with their arguments and
+   results, its constants, and the meaning of each of these.  Any
+   change to the contract, including appending a member to its table,
+   requires a new name with a higher version.  Extension tables
+   therefore carry no size or version field of their own, and
+   GetExtension takes no version argument.
+
+   What a provider does behind the contract is not part of it.  Under
+   the same name a provider MAY correct a fault of its own in the
+   extension, and MAY check, limit, clean or refuse input from an
+   untrusted party before the module or the extension acts on it,
+   provided that a module written to the extension's defining document
+   still works.
 
    A provider MAY offer several versions of an extension at the same
    time, and SHOULD keep offering an older version for as long as
@@ -952,4 +962,7 @@ Appendix C.  Change Log
    server does behind [GAMEAPI] is governed for the Community Kingpin
    server by [KPRFC1] Section 4.1, which is added to the Informative
    References.  The Abstract says that modules and servers that do not
-   use the entry point see nothing this document adds.
+   use the entry point see nothing this document adds.  Section 4.2
+   defines an extension's contract as its form and meanings, which only
+   a new name changes, and lets a provider correct a fault or check
+   untrusted input under the same name.
