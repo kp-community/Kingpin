@@ -69,8 +69,8 @@ See the GNU General Public License for more details.
 //                    axes: a component past 2, unit length and right angles just inside and           run_otrace_axes
 //                    just outside KPM_AXIS_TOLERANCE, left-handed sets taken
 //                    masks of no bit and every bit                                                    run_otrace_mask
-//                    each pair of faults refused with the earlier check's reason                    run_otrace_check_order
-//                    no world, or a world with no callback: the call traps, pm and step kept         run_otrace_no_world
+//                    each pair of faults refused with the earlier check's reason                  run_otrace_check_order
+//                    no world, or a world with no callback: the call traps, pm and step kept       run_otrace_no_world
 //   Movecode_Open    kp_io_offset calls kp_trace_oriented: outside a step                             open_otrace_io
 #include <limits.h>
 #include <math.h>

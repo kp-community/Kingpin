@@ -23,8 +23,9 @@ See the GNU General Public License for more details.
 //
 // The oriented tape (kp_trace_oriented) has a probe module of its own, which copies a query of 22 words from its state
 // record into a kpm_otrace_t in its memory, calls the import and copies the answer's 15 words back, with integer loads
-// and stores only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every member,
-// the tolerance's edges, a left-handed set, mins above maxs, masks) and then seeded random records, most of them valid.
+// and stores only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every
+// member, the tolerance's edges, a left-handed set, mins above maxs, masks) and then seeded random records, most of
+// them valid.
 // The world of its calls answers from a hash of the call's argument bits as the other does. Every step's result, its
 // reason when refused, the state record and the outputs are hashed.
 //
@@ -620,8 +621,8 @@ static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmobo
 }
 
 // the probe module: kp_move copies the query words of its state record into a kpm_otrace_t at OPROBE_RECORD (the
-// answer's words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the answer's
-// words back
+// answer's words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the
+// answer's words back
 // to the state record and writes the answer's ent as groundentity. It declares mode 0 and 37 integer words
 #define OPROBE_MOVE \
 	0x01, 0x01, I32, \
