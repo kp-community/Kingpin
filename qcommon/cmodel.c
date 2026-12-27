@@ -862,6 +862,92 @@ trace_t	trace_trace;
 int		trace_contents;
 qboolean	trace_ispoint;		// optimized case
 
+// a brush's clip so far: where the sweep enters and leaves its planes
+typedef struct
+{
+	float		enterfrac, leavefrac;
+	int			enter;				// the plane entered last (the caller's number for it), or -1
+	qboolean	getout, startout;	// the end, the start is in front of a plane
+} cmclip_t;
+
+/*
+================
+CM_ClipPlane
+
+One plane of a brush in the clip, with the start d1 and the end d2 in front of it (the plane moved out by the box); the
+box and the oriented clips share it. False when the sweep is completely in front of it: it misses the brush.
+================
+*/
+static qboolean CM_ClipPlane (cmclip_t *c, float d1, float d2, int index)
+{
+	float	f;
+
+	if (d2 > 0)
+		c->getout = true;	// endpoint is not in solid
+	if (d1 > 0)
+		c->startout = true;
+
+	// if completely in front of face, no intersection
+	if (d1 > 0 && d2 >= d1)
+		return false;
+
+	if (d1 <= 0 && d2 <= 0)
+		return true;
+
+	// crosses face
+	if (d1 > d2)
+	{	// enter
+		f = (d1-DIST_EPSILON) / (d1-d2);
+		// a box counts every plane it enters: from within DIST_EPSILON, f can be -1 or less, and a box sliding
+		// along a face would otherwise end inside it. A point keeps Kingpin 1.21's rule, where such an entry does
+		// not count (a particle sliding along a floor slips under it)
+		if ((!trace_ispoint && c->enter == -1) || f > c->enterfrac)
+		{
+			c->enterfrac = f;
+			c->enter = index;
+		}
+	}
+	else
+	{	// leave
+		f = (d1+DIST_EPSILON) / (d1-d2);
+		if (f < c->leavefrac)
+			c->leavefrac = f;
+	}
+	return true;
+}
+
+// whether the clip enters the brush before it leaves it and nearer than the trace's hit so far
+static qboolean CM_ClipHits (const cmclip_t *c, const trace_t *trace)
+{
+	return c->enter != -1 && c->enterfrac < c->leavefrac && c->enterfrac < trace->fraction;
+}
+
+/*
+================
+CM_ClipEnd
+
+The end of a brush's clip: start solid (and all solid when the end is inside too) when the start is behind every
+plane; else, when it hits the brush (CM_ClipHits), the hit with the plane, surface and contents given
+================
+*/
+static void CM_ClipEnd (const cmclip_t *c, trace_t *trace, const cplane_t *plane, csurface_t *surface, int contents)
+{
+	if (!c->startout)
+	{	// original point was inside brush
+		trace->startsolid = true;
+		if (!c->getout)
+			trace->allsolid = true;
+		return;
+	}
+	if (CM_ClipHits (c, trace))
+	{
+		trace->fraction = c->enterfrac < 0 ? 0 : c->enterfrac;
+		trace->plane = *plane;
+		trace->surface = surface;
+		trace->contents = contents;
+	}
+}
+
 /*
 ================
 CM_ClipBoxToBrush
@@ -871,27 +957,17 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 					  trace_t *trace, cbrush_t *brush)
 {
 	int			i, j;
-	cplane_t	*plane, *clipplane;
+	cplane_t	*plane;
 	float		dist;
-	float		enterfrac, leavefrac;
 	vec3_t		ofs;
 	float		d1, d2;
-	qboolean	getout, startout;
-	float		f;
-	cbrushside_t	*side, *leadside;
-
-	enterfrac = -1;
-	leavefrac = 1;
-	clipplane = NULL;
+	cbrushside_t	*side;
+	cmclip_t	c = {-1, 1, -1, false, false};
 
 	if (!brush->numsides)
 		return;
 
 	c_brush_traces++;
-
-	getout = false;
-	startout = false;
-	leadside = NULL;
 
 	for (i=0 ; i<brush->numsides ; i++)
 	{
@@ -924,59 +1000,12 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 		d1 = DotProduct (p1, plane->normal) - dist;
 		d2 = DotProduct (p2, plane->normal) - dist;
 
-		if (d2 > 0)
-			getout = true;	// endpoint is not in solid
-		if (d1 > 0)
-			startout = true;
-
-		// if completely in front of face, no intersection
-		if (d1 > 0 && d2 >= d1)
+		if (!CM_ClipPlane (&c, d1, d2, i))
 			return;
-
-		if (d1 <= 0 && d2 <= 0)
-			continue;
-
-		// crosses face
-		if (d1 > d2)
-		{	// enter
-			f = (d1-DIST_EPSILON) / (d1-d2);
-			// a box counts every plane it enters: from within DIST_EPSILON, f can be -1 or less, and a box sliding
-			// along a face would otherwise end inside it. A point keeps Kingpin 1.21's rule, where such an entry does
-			// not count (a particle sliding along a floor slips under it)
-			if ((!trace_ispoint && !clipplane) || f > enterfrac)
-			{
-				enterfrac = f;
-				clipplane = plane;
-				leadside = side;
-			}
-		}
-		else
-		{	// leave
-			f = (d1+DIST_EPSILON) / (d1-d2);
-			if (f < leavefrac)
-				leavefrac = f;
-		}
 	}
 
-	if (!startout)
-	{	// original point was inside brush
-		trace->startsolid = true;
-		if (!getout)
-			trace->allsolid = true;
-		return;
-	}
-	if (enterfrac < leavefrac)
-	{
-		if (clipplane && enterfrac < trace->fraction)
-		{
-			if (enterfrac < 0)
-				enterfrac = 0;
-			trace->fraction = enterfrac;
-			trace->plane = *clipplane;
-			trace->surface = &(leadside->surface->c);
-			trace->contents = brush->contents;
-		}
-	}
+	side = &map_brushsides[brush->firstbrushside + (c.enter == -1 ? 0 : c.enter)];
+	CM_ClipEnd (&c, trace, side->plane, &side->surface->c, brush->contents);
 }
 
 /*
@@ -1032,7 +1061,6 @@ void CM_TestBoxInBrush (vec3_t mins, vec3_t maxs, vec3_t p1,
 	trace->fraction = 0;
 	trace->contents = brush->contents;
 }
-
 
 /*
 ================
@@ -1245,15 +1273,14 @@ void CM_RecursiveHullCheck (int num, float p1f, float p2f, vec3_t p1, vec3_t p2)
 
 /*
 ==================
-CM_BoxTrace
+CM_TraceBegin
+
+The default answer (nothing hit) in trace_trace, the statistics, and the start, end and mask for the walk. False when no
+map is loaded: the default answer is the answer.
 ==================
 */
-trace_t		CM_BoxTrace (vec3_t start, vec3_t end,
-						  vec3_t mins, vec3_t maxs,
-						  int headnode, int brushmask)
+static qboolean CM_TraceBegin (const vec3_t start, const vec3_t end, int brushmask)
 {
-	int		i;
-
 	checkcount++;		// for multi-check avoidance
 
 	c_traces++;			// for statistics, may be zeroed
@@ -1264,11 +1291,75 @@ trace_t		CM_BoxTrace (vec3_t start, vec3_t end,
 	trace_trace.surface = &(nullsurface.c);
 
 	if (!numnodes)	// map not loaded
-		return trace_trace;
+		return false;
 
 	trace_contents = brushmask;
 	VectorCopy (start, trace_start);
 	VectorCopy (end, trace_end);
+	return true;
+}
+
+/*
+==================
+CM_PositionTest
+
+A trace whose start is its end: the brushes of the first 1,024 leaves the box mins..maxs at start reaches, and one unit
+more, under the head node
+==================
+*/
+static void CM_PositionTest (const vec3_t start, const vec3_t mins, const vec3_t maxs, int headnode)
+{
+	int		leafs[1024];
+	int		i, numleafs;
+	vec3_t	c1, c2;
+	int		topnode;
+
+	VectorAdd (start, mins, c1);
+	VectorAdd (start, maxs, c2);
+	for (i=0 ; i<3 ; i++)
+	{
+		c1[i] -= 1;
+		c2[i] += 1;
+	}
+
+	numleafs = CM_BoxLeafnums_headnode (c1, c2, leafs, 1024, headnode, &topnode);
+	for (i=0 ; i<numleafs ; i++)
+	{
+		CM_TestInLeaf (leafs[i]);
+		if (trace_trace.allsolid)
+			break;
+	}
+	VectorCopy (start, trace_trace.endpos);
+}
+
+// the end point of a sweep from start to end, at the trace's fraction
+static void CM_TraceEnd (const vec3_t start, const vec3_t end)
+{
+	int		i;
+
+	if (trace_trace.fraction == 1)
+	{
+		VectorCopy (end, trace_trace.endpos);
+	}
+	else
+	{
+		for (i=0 ; i<3 ; i++)
+			trace_trace.endpos[i] = start[i] + trace_trace.fraction * (end[i] - start[i]);
+	}
+}
+
+/*
+==================
+CM_BoxTrace
+==================
+*/
+trace_t		CM_BoxTrace (vec3_t start, vec3_t end,
+						  vec3_t mins, vec3_t maxs,
+						  int headnode, int brushmask)
+{
+	if (!CM_TraceBegin (start, end, brushmask))
+		return trace_trace;
+
 	VectorCopy (mins, trace_mins);
 	VectorCopy (maxs, trace_maxs);
 
@@ -1277,27 +1368,7 @@ trace_t		CM_BoxTrace (vec3_t start, vec3_t end,
 	//
 	if (start[0] == end[0] && start[1] == end[1] && start[2] == end[2])
 	{
-		int		leafs[1024];
-		int		i, numleafs;
-		vec3_t	c1, c2;
-		int		topnode;
-
-		VectorAdd (start, mins, c1);
-		VectorAdd (start, maxs, c2);
-		for (i=0 ; i<3 ; i++)
-		{
-			c1[i] -= 1;
-			c2[i] += 1;
-		}
-
-		numleafs = CM_BoxLeafnums_headnode (c1, c2, leafs, 1024, headnode, &topnode);
-		for (i=0 ; i<numleafs ; i++)
-		{
-			CM_TestInLeaf (leafs[i]);
-			if (trace_trace.allsolid)
-				break;
-		}
-		VectorCopy (start, trace_trace.endpos);
+		CM_PositionTest (start, mins, maxs, headnode);
 		return trace_trace;
 	}
 
@@ -1323,15 +1394,7 @@ trace_t		CM_BoxTrace (vec3_t start, vec3_t end,
 	//
 	CM_RecursiveHullCheck (headnode, 0, 1, start, end);
 
-	if (trace_trace.fraction == 1)
-	{
-		VectorCopy (end, trace_trace.endpos);
-	}
-	else
-	{
-		for (i=0 ; i<3 ; i++)
-			trace_trace.endpos[i] = start[i] + trace_trace.fraction * (end[i] - start[i]);
-	}
+	CM_TraceEnd (start, end);
 	return trace_trace;
 }
 
