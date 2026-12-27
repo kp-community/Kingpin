@@ -4419,14 +4419,16 @@ def kpnp_vehicle_oriented() -> Scene:
     local client predicts every command with it, through the oriented sweeps of its own world (the snapshot's
     entities and the map). The prediction misses nothing: cl_showmiss is on after the placement, as in
     kpnp_vehicle, and no line of it may appear. The twin is the local protocol 32 client, which predicts with the
-    module and its oriented sweeps too. The console shows where the view is on the platform and at the wall (viewpos,
-    for a bless to pin as prints)."""
+    module and its oriented sweeps too. The prints pin where the view is (viewpos): on the floor at the start, on the
+    platform past the crest (61 units higher), and at the wall twice, 40 frames apart, where the bike has stopped (64
+    units higher, the platform's height)."""
     s = new_kpnp(kpnp_vehicle_oriented, frames=620)
     s.map = MAP_RAMP
     with_vehicle(s)
     in_vehicle(s, PM_BIKE, VEHICLE_START)
     s.cl(130, "set cl_showmiss 1")
     for frame, command in (
+        (135, "viewpos"),
         (140, "+forward"),
         (360, "+moveleft"),
         (400, "viewpos"),
@@ -4434,6 +4436,8 @@ def kpnp_vehicle_oriented() -> Scene:
         (500, "-forward"),
     ):
         s.cl(frame, command)
+    s.cl(560, "viewpos")
     s.cl(600, "viewpos")
+    s.prints += ["(64 128 64) : 0", "(924 164 125) : 0", "(1117 223 128) : 0"]
     s.never.append("prediction miss")
     return s
