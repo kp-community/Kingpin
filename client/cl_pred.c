@@ -232,6 +232,23 @@ trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return CL_WorldTrace (&w, start, mins, maxs, end, &clip);
 }
 
+/*
+================
+CL_PMOrientedTrace
+
+A movement module's oriented trace: the map and the solid entities other than the moving player, both stopping the box
+at mask.
+================
+*/
+trace_t		CL_PMOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+{
+	cl_world_t	w;
+	cl_clip_t	clip = {mask, mask, mover + 1};
+
+	CL_WorldView (&w);
+	return CL_WorldOrientedTrace (&w, start, end, box, &clip);
+}
+
 int		CL_PMpointcontents (vec3_t point)
 {
 	cl_world_t	w;

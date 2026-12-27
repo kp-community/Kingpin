@@ -737,3 +737,10 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 
 // passedict is explicitly excluded from clipping checks (normally NULL)
 
+//============================================================
+
+// the server's world for a movement module's oriented traces (pmotracefn_t): the map and the solid entities as gi.trace
+// sees them, with mover's entity (client slot mover, from 0) as the pass entity; mover -1 clips no entity box but still
+// the brush models
+trace_t SV_MoveOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover);
+

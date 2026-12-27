@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the client's queries on its copy of the world (cl_world.c): traces against the map and the solid entities of one snapshot, and
-// the contents of a point. Needs q_shared.h first. Everything pointed to is borrowed for the call and kept by no one.
+// the contents of a point. Needs qcommon.h first. Everything pointed to is borrowed for the call and kept by no one.
 #ifndef CL_WORLD_H
 #define CL_WORLD_H
 
@@ -39,6 +39,10 @@ typedef struct
 
 trace_t	CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip);
 int		CL_WorldPointContents (const cl_world_t *w, vec3_t point);
+
+// as CL_WorldTrace, for a box with axes of its own (CM_OrientedBoxTrace)
+trace_t	CL_WorldOrientedTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmobox_t *box,
+			const cl_clip_t *clip);
 
 // as CL_WorldTrace, but through the world's see-through brushes and the entities drawn with alpha surfaces (up to eight of them)
 trace_t	CL_WorldTraceThroughAlpha (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip);
