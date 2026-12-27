@@ -34,6 +34,7 @@ See the GNU General Public License for more details.
 //   the entities' places   their states' (origins NULL), or the    drawn places in the range's order, across the      drawn_origins_*
 //                          view's origins                          ring's end
 #include <math.h>
+#include <stdint.h>
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
@@ -647,7 +648,11 @@ static const cmshape_t	point_ball = { NULL, 0 };
 // the call was given the sphere of shape: no box, and the radius's bits
 static qboolean is_sphere (const fake_shapecall_t *call, const cmshape_t *shape)
 {
-	return call->sphere && memcmp (&call->radius, &shape->radius, sizeof(float)) == 0;
+	uint32_t	given, want;
+
+	memcpy (&given, &call->radius, sizeof (given));
+	memcpy (&want, &shape->radius, sizeof (want));
+	return call->sphere && given == want;
 }
 
 // a sweep along x from 0 to 200 of a sphere
