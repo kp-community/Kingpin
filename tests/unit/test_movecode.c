@@ -2306,11 +2306,16 @@ static const struct
 		"the declaration's present[0].flags is 16, with a shake, a look or an aim (1048) but no camera (1)"),
 	PI (KPM_PRESENT_AIM, mode, 16,
 		"the declaration's present[0].flags is 1024, with a shake, a look or an aim (1048) but no camera (1)"),
-	// the aim, not in a mode of 2 to 5 or 7 to 9 (the camera's own numbers read first, and the rule comes before them)
-#define AIM_MODE(m) 	PI (KPM_PRESENT_CAMERA | KPM_PRESENT_AIM, mode, m, 		"the declaration's present[0].flags has the aim (1024), which a mode of 2 to 5 or 7 to 9 cannot have")
+	// the aim, not in a mode of 2 to 5 or 7 to 9 (the camera's own numbers read first, and the rule comes before them);
+	// modes 1 and 6 may have it
+#define AIM_MODE(m) \
+	PI (KPM_PRESENT_CAMERA | KPM_PRESENT_AIM, mode, m, \
+		"the declaration's present[0].flags has the aim (1024), which a mode of 2 to 5 or 7 to 9 cannot have")
 	AIM_MODE (PM_HOVERCAR), AIM_MODE (PM_HOVERCAR_GROUND), AIM_MODE (PM_BIKE), AIM_MODE (PM_CAR),
 	AIM_MODE (PM_DEAD), AIM_MODE (PM_GIB), AIM_MODE (PM_FREEZE),
 #undef AIM_MODE
+	PI (ALL, mode, PM_NORMAL_WITH_JETPACK, NULL),
+	PI (ALL, mode, PM_SPECTATOR, NULL),
 	PI (ALL, mode, PM_CAR, "the declaration's present[0].flags has the aim (1024)"),
 	// the numbers of a set flag
 	PF (ALL, speed[0], -1, "the declaration's present[0].speed[0] is -1 (0 to 65536)"),
@@ -2412,7 +2417,7 @@ static void test_decl_present (void)
 	for (i = 0; i < (int)(sizeof(present_cases) / sizeof(present_cases[0])); i++)
 	{
 		Test_PresentDecl (&decl, 1);
-		for (j = PM_HOVERCAR ; j <= PM_FREEZE ; j++)		// the engine's modes 2 to 9 too, for the aim's refusals
+		for (j = PM_NORMAL_WITH_JETPACK ; j <= PM_FREEZE ; j++)	// the engine's modes 1 to 9 too, for the aim's rule
 			decl.modes[decl.num_modes++] = j;
 		memset (present, 0, sizeof(present));
 		Test_PresentFull (&present[0], 16);
