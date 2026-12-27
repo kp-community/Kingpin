@@ -32,6 +32,8 @@ See the GNU General Public License for more details.
 //   a mover out of range   the same as no player's step                    maxclients, far above, below -1               server_mover_out_of_range
 //                          slot 7, the top one in range, is a player      mover 7                                       server_top_slot_is_a_player
 //   a box beside the line  inside the turned box's reach: both call it    centre 28 off the line, face at 20 (reach 22.4)  agree_nearest (the last two queries)
+//   a box the sweep starts in  the box's answer wins on both sides       starts in solid: every call; all in solid: the  agree_start_solid
+//                                                                          answer (each side stops at its next entity)
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
@@ -254,6 +256,26 @@ static int client_stopped_at (const trace_t *t)
 	return t->ent == (struct edict_s *)1 || !t->ent ? 0 : ((const entity_state_t *)t->ent)->number;
 }
 
+// the same answer on both sides, from the same entity
+static qboolean same_answer (const trace_t *ts, const trace_t *tc)
+{
+	return ts->fraction == tc->fraction && same_vec (ts->endpos, tc->endpos)
+		&& same_vec (ts->plane.normal, tc->plane.normal) && ts->contents == tc->contents
+		&& ts->startsolid == tc->startsolid && ts->allsolid == tc->allsolid
+		&& server_stopped_at (ts) == client_stopped_at (tc);
+}
+
+// the query on both sides of the world build_world made: the server's calls copied into calls (n of them), the client's
+// left in fake_ocalls
+static void trace_both (const query_t *q, trace_t *ts, trace_t *tc, fake_ocall_t *calls, int *n)
+{
+	*ts = server_trace (q);
+	*n = fake_ocall_count;
+	memcpy (calls, fake_ocalls, sizeof(fake_ocalls));
+	fake_ocall_count = 0;
+	*tc = client_trace (q);
+}
+
 static void test_agree_nearest (void)
 {
 	// no two answers at one fraction: the nearest is one entity
@@ -275,20 +297,36 @@ static void test_agree_nearest (void)
 	for (i = 0 ; i < (int)(sizeof(queries) / sizeof(queries[0])) ; i++)
 	{
 		build_world (&queries[i]);
-		ts = server_trace (&queries[i]);
-		n = fake_ocall_count;
-		memcpy (server_calls, fake_ocalls, sizeof(server_calls));
-		fake_ocall_count = 0;
-		tc = client_trace (&queries[i]);
+		trace_both (&queries[i], &ts, &tc, server_calls, &n);
 
 		TEST_CHECK (same_calls (server_calls, n, fake_ocalls, fake_ocall_count));
-		TEST_CHECK (ts.fraction == tc.fraction && VectorCompare (ts.endpos, tc.endpos));
-		TEST_CHECK (VectorCompare (ts.plane.normal, tc.plane.normal) && ts.contents == tc.contents);
-		TEST_CHECK (ts.startsolid == tc.startsolid && ts.allsolid == tc.allsolid);
-		TEST_CHECK (server_stopped_at (&ts) == client_stopped_at (&tc));
+		TEST_CHECK (same_answer (&ts, &tc));
 		TEST_MSG ("query %d: server calls %d, client calls %d", i, n, fake_ocall_count);
 		// the mover's entity is in both worlds and in neither's calls: the map, the other player, the two boxes and the model
 		TEST_CHECK (n == 5);
+	}
+}
+
+static void test_agree_start_solid (void)
+{
+	static const query_t	q = { 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 1 };
+	vec3_t			bmins = {-8, -8, -8}, bmaxs = {8, 8, 24};
+	fake_ocall_t	server_calls[FAKE_MAX_OCALLS];
+	trace_t			ts, tc;
+	int				n, all;
+
+	for (all = 0 ; all < 2 ; all++)
+	{
+		build_world (&q);
+		FakeCM_OrientedSolid (CM_HeadnodeForBox (bmins, bmaxs), all);
+		trace_both (&q, &ts, &tc, server_calls, &n);
+
+		TEST_CHECK (same_answer (&ts, &tc));
+		TEST_CHECK (ts.startsolid && ts.allsolid == all && server_stopped_at (&ts) == E_BOX);
+		// a start in solid goes on through every entity; all in solid stops each side at the next one in its own order
+		if (!all)
+			TEST_CHECK (same_calls (server_calls, n, fake_ocalls, fake_ocall_count));
+		TEST_MSG ("allsolid %d: server calls %d, client calls %d", all, n, fake_ocall_count);
 	}
 }
 
@@ -346,6 +384,7 @@ static void test_server_top_slot_is_a_player (void)
 
 TEST_LIST = {
 	{ "agree_nearest", test_agree_nearest },
+	{ "agree_start_solid", test_agree_start_solid },
 	{ "server_stops_when_the_map_blocks", test_server_stops_when_the_map_blocks },
 	{ "server_no_player_clips_no_boxes", test_server_no_player_clips_no_boxes },
 	{ "server_mover_out_of_range", test_server_mover_out_of_range },

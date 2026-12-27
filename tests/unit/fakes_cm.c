@@ -43,6 +43,7 @@ typedef struct
 	int		headnode;
 	float	fraction;
 	int		contents;
+	qboolean	startsolid, allsolid;
 } fake_oanswer_t;
 
 static fake_box_t	fake_boxes[FAKE_MAX_BOXES];
@@ -72,7 +73,25 @@ void FakeCM_OrientedAnswer (int headnode, float fraction, int contents)
 	fake_oanswers[fake_oanswer_count].headnode = headnode;
 	fake_oanswers[fake_oanswer_count].fraction = fraction;
 	fake_oanswers[fake_oanswer_count].contents = contents;
+	fake_oanswers[fake_oanswer_count].startsolid = fake_oanswers[fake_oanswer_count].allsolid = false;
 	fake_oanswer_count++;
+}
+
+void FakeCM_OrientedSolid (int headnode, qboolean allsolid)
+{
+	int		i;
+
+	for (i = 0 ; i < fake_oanswer_count ; i++)
+	{
+		if (fake_oanswers[i].headnode != headnode)
+			continue;
+		fake_oanswers[i].startsolid = true;
+		fake_oanswers[i].allsolid = allsolid;
+		if (allsolid)
+			fake_oanswers[i].fraction = 0;
+		return;
+	}
+	Com_Error (ERR_FATAL, "FakeCM_OrientedSolid: no answer for head node %i", headnode);
 }
 
 int FakeCM_Box (vec3_t mins, vec3_t maxs, int contents)
@@ -255,6 +274,8 @@ static trace_t fake_oriented (qboolean transformed, const vec3_t start, const ve
 			continue;
 		t.fraction = fake_oanswers[i].fraction;
 		t.contents = fake_oanswers[i].contents;
+		t.startsolid = fake_oanswers[i].startsolid;
+		t.allsolid = fake_oanswers[i].allsolid;
 		t.plane.normal[0] = -1;
 		for (j = 0 ; j < 3 ; j++)
 			t.endpos[j] = start[j] + (end[j] - start[j]) * t.fraction;

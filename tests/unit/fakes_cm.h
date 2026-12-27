@@ -44,6 +44,7 @@ extern fake_ocall_t	fake_ocalls[FAKE_MAX_OCALLS];	// in the order made, since Fa
 extern int			fake_ocall_count;
 
 void FakeCM_OrientedAnswer (int headnode, float fraction, int contents);	// a trace through head node hits at this fraction
+void FakeCM_OrientedSolid (int headnode, qboolean allsolid);	// that answer starts in solid; allsolid: it never leaves
 
 void FakeCM_Reset (void);										// no wall, no boxes
 int FakeCM_Box (vec3_t mins, vec3_t maxs, int contents);		// an inline model's head node: a box with these contents
