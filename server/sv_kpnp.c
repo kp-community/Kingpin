@@ -542,7 +542,7 @@ static int SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello,
 // dropped
 static qboolean SVK_Admitted (client_t *cl, const kpnp_ev_hello *hello)
 {
-	char	text[MAX_STRING_CHARS];
+	char	text[KPNP_CLOSE_TEXT_MAX + 1];
 
 	if (!SVK_MissingExtension (cl, hello, text, sizeof(text)))
 		return true;
