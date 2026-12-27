@@ -1406,6 +1406,27 @@ static int PM_Fixed (float v, int keep)
 
 /*
 ================
+PM_Velocity
+
+A velocity in eighths as it is stored, cut toward zero. Narrow: saturating at the ends of the short's range, and a
+value that is not a number gives keep, the value stored before. Otherwise as PM_Fixed
+================
+*/
+static int PM_Velocity (float v, int keep)
+{
+	if (!pml.narrow)
+		return PM_Fixed (v, keep);
+	if (isnan (v))
+		return keep;
+	if (v >= SHRT_MAX)
+		return SHRT_MAX;
+	if (v <= SHRT_MIN)
+		return SHRT_MIN;
+	return (int)v;
+}
+
+/*
+================
 PM_Hold
 
 base + delta, in eighths, as it is stored: narrow, as a short member holds it; otherwise saturating at the ends of
@@ -1458,7 +1479,7 @@ void PM_SnapPosition (void)
 
 	// snap velocity to eigths
 	for (i=0 ; i<3 ; i++)
-		pml.w->velocity[i] = PM_Fixed (pml.velocity[i]*8, pml.w->velocity[i]);
+		pml.w->velocity[i] = PM_Velocity (pml.velocity[i]*8, pml.w->velocity[i]);
 
 	for (i=0 ; i<3 ; i++)
 	{
