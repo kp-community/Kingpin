@@ -456,9 +456,11 @@ static void Ride_Eye (const camrules_t *r, int rate, float t_at, vec3_t eye)
 // rates
 static void Ride_Worst (const camrules_t *r, const int rates[3], float worst[3])
 {
-	static const float	times[] = { 0.5f, 1, 1.5f, 2, 13.0f / 6, 7.0f / 3, 2.5f, 3, 3.5f, 23.0f / 6, 4, 4.5f };
+	static const float	plain[] = { 0.5f, 1, 1.5f, 2, 13.0f / 6, 7.0f / 3, 2.5f };
+	static const float	aim[] = { 0.5f, 1, 1.5f, 2, 13.0f / 6, 7.0f / 3, 2.5f, 3, 3.5f, 23.0f / 6, 4, 4.5f };
+	const float	*times = ride_aim ? aim : plain;
 	vec3_t	ref, eye;
-	int		i, j, k, n = ride_aim ? 12 : 7;
+	int		i, j, k, n = ride_aim ? (int)(sizeof(aim) / sizeof(aim[0])) : (int)(sizeof(plain) / sizeof(plain[0]));
 
 	for (i = 0; i < 3; i++)
 		worst[i] = 0;

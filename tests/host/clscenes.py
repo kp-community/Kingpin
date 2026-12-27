@@ -4548,14 +4548,19 @@ def kpnp_vehicle_aim() -> Scene:
     ):
         s.cl(frame, command)
     s.prints += [
+        # 283: turning, the camera short of the aim
         "(326 134 129) : 348",
         "crosshair (393 218)",
+        # 320: 35 frames after the stop, the camera on the aim
         "(474 169 152) : 328",
         "crosshair (330 215)",
+        # 415: 70 frames after the hold, the camera on the course
         "(911 131 150) : 358",
         "crosshair (453 222)",
+        # 560: on the aim behind the bike
         "(1272 136 132) : 205",
         "crosshair (324 227)",
+        # 692: back on the course, the aim point behind the view
         "(1176 129 148) : 359",
         "crosshair off",
     ]

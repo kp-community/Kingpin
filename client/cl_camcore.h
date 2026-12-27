@@ -96,7 +96,8 @@ typedef struct
 	float		blend;				// the last step's place between the speed pair's ends, 0 to 1
 	float		look[2];			// the player's look (yaw, pitch) at the last step, degrees
 	float		aim;				// the aim's yaw at the last step, degrees
-	float		idle;				// seconds since the player last aimed, at most the rules' aim_hold (aim_hold without CAM_AIM)
+	float		idle;				// seconds since the player last aimed, at most the rules' aim_hold (aim_hold without
+								// CAM_AIM)
 } camstate_t;
 
 typedef struct

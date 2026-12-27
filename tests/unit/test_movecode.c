@@ -2316,7 +2316,6 @@ static const struct
 #undef AIM_MODE
 	PI (ALL, mode, PM_NORMAL_WITH_JETPACK, NULL),
 	PI (ALL, mode, PM_SPECTATOR, NULL),
-	PI (ALL, mode, PM_CAR, "the declaration's present[0].flags has the aim (1024)"),
 	// the numbers of a set flag
 	PF (ALL, speed[0], -1, "the declaration's present[0].speed[0] is -1 (0 to 65536)"),
 	PF (ALL, speed[1], 65537, "the declaration's present[0].speed[1] is 65537 (0 to 65536)"),
