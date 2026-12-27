@@ -64,14 +64,6 @@ double KPLog_OsClock (void)
 	return (double)(t.tv_sec - log_t0.tv_sec) + (double)(t.tv_nsec - log_t0.tv_nsec) * 1e-9;
 }
 
-int64_t KPLog_OsWallMs (void)
-{
-	struct timespec	t;
-
-	clock_gettime (CLOCK_REALTIME, &t);
-	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
 // the file is locked while it is open; another process that holds the lock keeps this one from opening it
 kplog_file_t *KPLog_OsFileCreate (const char *path)
 {

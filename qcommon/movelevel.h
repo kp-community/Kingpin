@@ -51,7 +51,7 @@ pmovefn_t	Movelevel_ServerStart (const char *path);
 void		Movelevel_ServerStop (void);
 
 // the server: the player whose command runs (SV_ClientThink, around the game library's ClientThink): who it is, for the
-// stuck watch (movewatch.h; copied), its rounding, which pm_snap_nearest takes, its slot's movement values
+// movement watch (movewatch.h; copied), its rounding, which pm_snap_nearest takes, its slot's movement values
 // (PM_NUM_VALUES), which each step of the server's module reads, and its slot's movement state record, which each step
 // reads and writes. (NULL, false, NULL, NULL) after the command: a step then reads zeros, keeps nothing and is not watched
 void		Movelevel_ServerPlayer (const movewho_t *who, qboolean snap_nearest, const int *values, pmstate_t *state);
@@ -96,7 +96,8 @@ typedef struct
 	int			lev;					// its serial (sv_lev)
 	const char	*map;
 	int			fps;					// the server's frames a second
-	int			game_frame_offset;		// the game library's RunFrame calls before server frame 1
+	int			game_frame_offset;		// the game library's RunFrame calls before server frame 1 in this load (a level
+										// restored from a save adds the frames its game had counted)
 } mllevel_t;
 
 // the server: a level started (the end of SV_SpawnServer); its move.level event, with the movement the server runs

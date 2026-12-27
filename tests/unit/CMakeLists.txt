@@ -52,7 +52,7 @@ kp_unit_test(msgitems ../../qcommon/msg.c)
 kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 # the client's prediction watch, with a fake world and the fake log
-kp_unit_test(predwatch ../../client/cl_predwatch.c)
+kp_unit_test(predwatch ../../client/cl_predwatch.c ../../qcommon/movewatch.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes
 kp_unit_test(pmove ../../qcommon/pmove.c)
 target_compile_definitions(test_pmove PRIVATE "KP_PMOVE_GOLDEN=\"${CMAKE_CURRENT_SOURCE_DIR}/data/pmove_golden.txt\"")

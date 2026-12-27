@@ -704,7 +704,7 @@ static trace_t counted_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end
 	return floor_trace (start, mins, maxs, end);
 }
 
-// a step's traces as the server's stuck watch reads them (Movecode_Traces): every one of the step counted, none of the
+// a step's traces as the server's movement watch reads them (Movecode_Traces): every one of the step counted, none of the
 // step before, the last one and its end, and on the floor a stopped one on the floor's plane
 static void test_step_traces (void)
 {

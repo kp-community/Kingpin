@@ -881,7 +881,7 @@ static void test_server_records (void)
 	Reset ();
 }
 
-// ---- the stuck watch ----
+// ---- the movement watch ----
 
 static byte		wall_entity;
 static float	solid_x;		// a box from x solid_x on is inside a solid

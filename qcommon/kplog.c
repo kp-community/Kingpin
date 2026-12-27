@@ -32,6 +32,7 @@ See the GNU General Public License for more details.
 #include "sha256.h"
 #include <ctype.h>
 #include <inttypes.h>
+#include <time.h>
 
 unsigned char	kplog_max[LA_NUM];
 const char		*kplog_area_names[LA_NUM] = { "core", "fs", "net", "server", "client", "game", "sound", "input", "video", "render", "model", "map", "perf", "move" };
@@ -48,7 +49,11 @@ double KPLog_Time (void)
 
 int64_t KPLog_WallMs (void)
 {
-	return KPLog_OsWallMs ();
+	struct timespec	t;
+
+	if (!timespec_get (&t, TIME_UTC))
+		return 0;
+	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -713,6 +718,8 @@ static void FileRepeats (void)
 		PutInt (&b, last_repeats);
 		FileLine (last_t, last_frame, last_level, last_area, last_flags | LF_EVENT, EndBuf (&b));
 	}
+	else
+		file_dropped += last_repeats - 1;	// FileRoom counted the line; it stood for this many records
 	last_repeats = 0;
 }
 
@@ -1240,43 +1247,40 @@ static int RunValid (const char *run)
 	return len && len <= KPLOG_RUN_MAX && !run[len];
 }
 
-// the run's identifier and the file's cap from cfg; a bad one is warned about once when it changed. Called outside the
-// lock (a warning is a print); takes it for the cap, which applies at once: a cap raised above what the file holds writes
-// log.full again when the file reaches it
-static void TakeFileLimits (const kplog_config_t *cfg)
+// the run's identifier and the file's cap in MiB from cfg, a bad one warned about once when it changed (before the lock
+// is taken: a warning is a print); returns the cap to use
+static int GivenFileLimits (const kplog_config_t *cfg)
 {
 	const char	*run = cfg->run ? cfg->run : "";
-	int			max_mb = cfg->max_mb, bad_mb = max_mb < 1 || max_mb > LOG_MAX_MB_MOST;
+	int			valid = RunValid (run), max_mb = cfg->max_mb, bad_mb = max_mb < 1 || max_mb > LOG_MAX_MB_MOST;
 
-	if (TextChanged (run_given, sizeof(run_given), run) && run[0] && !RunValid (run))
+	if (TextChanged (run_given, sizeof(run_given), run) && run[0] && !valid)
 		Com_Printf ("WARNING: run_id \"%s\": expected 1 to %d letters, digits, '.', '_' or '-'; the log writes run=-\n", run,
 			KPLOG_RUN_MAX);
 	CopyText (run_given, sizeof(run_given), run);
-	CopyText (log_run, sizeof(log_run), RunValid (run) ? run : "-");
+	CopyText (log_run, sizeof(log_run), valid ? run : "-");
 	if (bad_mb && max_mb != max_mb_given)
 		Com_Printf ("WARNING: log_max_mb %d: expected a whole number from 1 to %d; using %d\n", max_mb, LOG_MAX_MB_MOST,
 			LOG_MAX_MB_DEFAULT);
 	max_mb_given = max_mb;
-
-	KPLog_OsLock ();
-	file_cap = (bad_mb ? LOG_MAX_MB_DEFAULT : max_mb) << 20;
-	if (file_size < file_cap)
-		file_full = 0;
-	KPLog_OsUnlock ();
+	return bad_mb ? LOG_MAX_MB_DEFAULT : max_mb;
 }
 
 void KPLog_Configure (const kplog_config_t *cfg)
 {
 	unsigned char	levels[LS_NUM][LA_NUM];
 	const char		*dir = cfg->dir ? cfg->dir : ".", *file = cfg->file ? cfg->file : "";
-	int				sink, reopen;
+	int				sink, reopen, max_mb;
 
 	if (!log_inited)
 		KPLog_Init ();
 	GivenLevels (cfg, levels);		// before the lock is taken: a bad spec's warning is a print
-	TakeFileLimits (cfg);
+	max_mb = GivenFileLimits (cfg);
 
 	KPLog_OsLock ();
+	file_cap = max_mb << 20;		// at once: a cap raised above what the file holds writes log.full again at the new one
+	if (file_size < file_cap)
+		file_full = 0;
 	if (memcmp (lv_con, levels[LS_CONSOLE], LA_NUM))
 		log_conchanged = 1;
 	for (sink = 0 ; sink < LS_NUM ; sink++)

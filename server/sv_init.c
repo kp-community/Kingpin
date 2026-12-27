@@ -354,9 +354,9 @@ static void SV_MulticastInit (void)
 ==================
 SV_SpawnEntities
 
-The game library spawns the level's entities. Before it, the level gets its serial (sv_lev, which the library may read)
-and wide movement starts the level (a wide level can be served only for a game, when KPNP can serve it); during it, the
-library may declare the level wide
+The game library spawns the level's entities. Before it, the level gets its number in this process (sv_lev, which the
+library may read) and wide movement starts the level (a wide level can be served only for a game, when KPNP can serve
+it); during it, the library may declare the level wide
 ==================
 */
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
@@ -364,7 +364,7 @@ static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 	static int	levels;		// the levels this process started
 
 	sv.lev = ++levels;
-	Cvar_FullSet ("sv_lev", va ("%i", sv.lev), CVAR_NOSET);
+	Cvar_FullSet ("sv_lev", va ("%d", sv.lev), CVAR_NOSET);
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();
@@ -390,7 +390,8 @@ static void SV_DecideLevel (server_state_t serverstate)
 }
 
 // the level has started: its move.level event. settle_frames: the game library's RunFrame calls after its two settling
-// ones and before server frame 1
+// ones and before server frame 1. The offset counts the RunFrame calls of this load only: a game whose frame count a
+// saved level restores is that much further on
 static void SV_LevelStarted (int settle_frames)
 {
 	mllevel_t	level;

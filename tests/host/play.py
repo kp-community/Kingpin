@@ -66,7 +66,7 @@ CA_ACTIVE = 4  # the client state of a client in the game (client.h)
 # hashed logs (clrec.txt, and the server tests' svrec.txt) hold console text only as it is printed, and the host's
 # console shows warnings and worse, so none of these gets there; a play whose log has one fails
 WALL_CLOCK = re.compile(
-    r"\b(read_us|kpnp_tick_sum_ms|send_ms|send_kpnp_sum_ms|send_p32_sum_ms|rtt_smoothed_us|paced_ms|window_stalled_ms)="
+    r"\b(read_us|kpnp_tick_sum_ms|send_ms|send_kpnp_sum_ms|send_p32_sum_ms|rtt_smoothed_us|paced_ms|window_stalled_ms|wall_ms)="
 )
 REFDIGEST = "refdigest 1"
 # the null renderer's sections (tests/host/ref_null.c); the calls section depends on the compiler (the order in which it
