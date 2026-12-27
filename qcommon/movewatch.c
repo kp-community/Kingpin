@@ -111,6 +111,34 @@ const char *Movewatch_Keys (const movewho_t *who, char *buf, int size)
 	return buf;
 }
 
+const char *Movewatch_Words (const movecode_local_t *local, char *buf, int size)
+{
+	size_t	len = 0, room = (size_t)size;
+	float	f;
+	int		i, n;
+
+	snprintf (buf, room, "-");
+	if (!local || !room)
+		return buf;
+	for (i = 0; i < local->floats + local->ints; i++)
+	{
+		memcpy (&f, &local->words[i], sizeof(f));
+		if (i >= local->floats)
+			n = snprintf (buf + len, room - len, "%s%d", i ? "," : "", (int)local->words[i]);
+		else if (isfinite (f))
+			n = snprintf (buf + len, room - len, "%s%g", i ? "," : "", f);
+		else
+			n = snprintf (buf + len, room - len, "%s-", i ? "," : "");
+		if (n < 0 || (size_t)n >= room - len)
+		{
+			buf[len] = 0;		// the word that did not fit, and every one after it, left out
+			break;
+		}
+		len += (size_t)n;
+	}
+	return buf;
+}
+
 // l emptied, then the keys that join who's event to the other logs
 static void Watch_Line (watchline_t *l, const movewho_t *who)
 {
@@ -566,6 +594,7 @@ static void Watch_Sample (const movewho_t *who, const movewatch_step_t *s, const
 	movewatch_t		*w = who->record;
 	const pmove_t	*pm = s->pm;
 	watchline_t		l;
+	char			words[MOVEWATCH_WORDS];
 
 	if (!KPLOG_ON (LA_MOVE, LL_DEBUG) || (int)((unsigned)w->clock - (unsigned)w->next_sample) < 0)
 		return;
@@ -580,7 +609,20 @@ static void Watch_Sample (const movewho_t *who, const movewatch_step_t *s, const
 		pm->cmd.forwardmove, pm->cmd.sidemove, pm->cmd.upmove, pm->cmd.buttons);
 	Watch_Vec (&l, "angles", a->angles);
 	Watch_Records (&l, s);
+	if (s->local)
+		Watch_Add (&l, " tele=%s", Movewatch_Words (s->local, words, sizeof(words)));
 	KPLOG (LA_MOVE, LL_DEBUG, "move.sample", "%s", Watch_Text (&l));
+}
+
+// the move.tele event after each step with local words (the step s)
+static void Watch_Telemetry (const movewho_t *who, const movewatch_step_t *s)
+{
+	char	keys[MOVEWATCH_KEYS], words[MOVEWATCH_WORDS];
+
+	if (!s->local || !KPLOG_ON (LA_MOVE, LL_TRACE))
+		return;
+	KPLOG (LA_MOVE, LL_TRACE, "move.tele", "side=server %s msec=%d tele=%s", Movewatch_Keys (who, keys, sizeof(keys)),
+		s->pm->cmd.msec, Movewatch_Words (s->local, words, sizeof(words)));
 }
 
 void Movewatch_Before (movewatch_step_t *s, pmove_t *pm, const pmstep_t *step, const pmstate_t *state)
@@ -636,6 +678,7 @@ void Movewatch_After (const movewho_t *who, const movewatch_step_t *s)
 		Watch_Open (who, s, why, &a, &tr);
 	Watch_Crash (who, s, &a);
 	Watch_Sample (who, s, &a);
+	Watch_Telemetry (who, s);
 
 	w->boxed = clips;
 	VectorCopy (pm->mins, w->mins);

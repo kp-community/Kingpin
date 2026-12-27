@@ -39,6 +39,8 @@ See the GNU General Public License for more details.
 #ifndef CL_PREDWATCH_H
 #define CL_PREDWATCH_H
 
+#include "../qcommon/movecode.h"
+
 #define PREDWATCH_SETTLE_MSEC	500		// a miss episode settles after this long with no miss
 
 // a snapshot checked against the prediction (CL_CheckPredictionError); positions in 1/8 units
@@ -53,6 +55,7 @@ typedef struct
 typedef struct
 {
 	int			srv_frame, ack, realtime;
+	int			seq;					// its command's sequence
 	int			msec;					// its command's
 	vec3_t		at, mins, maxs, velocity;	// where the step ended, the box, the velocity
 	int			pm_type, mode;
@@ -60,6 +63,8 @@ typedef struct
 	int			server[3];				// the last snapshot's position, in 1/8 units
 	trace_t		(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// the client's world
 	int			(*entity) (struct edict_s *ent);	// the number of a trace's entity; -1 for NULL
+	const movecode_local_t	*local;		// the run's last step's local words; NULL: none
+	qboolean	pending;				// they are the pending command's (not yet sent), which ran last
 } predstep_t;
 
 // the watch's state: zero, or CL_PredWatchClear, at a level's start

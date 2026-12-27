@@ -44,6 +44,12 @@ See the GNU General Public License for more details.
 //                     128 entries of the largest coordinates: the oldest left out (cut=1), the  trail_cut
 //                     first kept absolute, nothing over
 //   the debug level   off: no move.set, move.crash, move.sample, move.trail; no trail kept     debug_off
+//   Movewatch_Words   none: "-"; floats %g, not finite as -, integers %d                        words
+//                     64 words of the longest form: whole, within MOVEWATCH_WORDS               words_longest
+//                     a buffer too small: whole words only, terminated, nothing past it        words_cut
+//   telemetry         move.sample: tele= last with local words, none without                   tele
+//                     move.tele: each step with local words at the trace level; none at the
+//                     debug level or without words
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -62,6 +68,7 @@ static pmwide_t				wide;
 static pmstep_t				step;
 static pmove_t				pm;
 static movecode_traces_t	traces;
+static const movecode_local_t	*step_local;	// the local words Step gives each step; NULL: none
 
 // a player of slot 2 in level 3, server frame 7; conn its KPNP connection (0: protocol 32)
 static movewho_t Who (unsigned conn)
@@ -157,6 +164,7 @@ static movewho_t Start (int level)
 	model = "models/props/crate.mdx";
 	wide_value = 0;
 	surface_name = NULL;
+	step_local = NULL;
 	who.record = &record;
 	who.entity = Entity;
 	who.trace = World;
@@ -182,6 +190,7 @@ static void Step (movewho_t *who, int frame, const vec3_t from, const vec3_t to,
 	}
 	s.ran = ran;
 	s.traces = ran == MOVEWATCH_PMOVE ? NULL : &traces;
+	s.local = step_local;
 	Movewatch_After (who, &s);
 }
 
@@ -695,6 +704,105 @@ static void test_debug_off (void)
 	TEST_MSG ("%s", fake_log);
 }
 
+// local words: count float words (the first of bits), then the integers ints
+static movecode_local_t Local (int count, const int32_t *bits, int ints)
+{
+	movecode_local_t	local;
+
+	memset (&local, 0, sizeof(local));
+	local.floats = count - ints;
+	local.ints = ints;
+	memcpy (local.words, bits, (size_t)count * sizeof(bits[0]));
+	return local;
+}
+
+static void test_words (void)
+{
+	static const int32_t	bits[] = { 0x3FC00000, 0x7FC00000, 0x7F800000, (int32_t)0xFF800000, (int32_t)0x80000000,
+		INT_MIN, 0, 7 };	// 1.5, NaN, infinity, -infinity, -0; three integers
+	movecode_local_t		local = Local (0, bits, 0);
+	char					buf[MOVEWATCH_WORDS];
+
+	TEST_CHECK (!strcmp (Movewatch_Words (NULL, buf, sizeof(buf)), "-"));
+	TEST_CHECK (!strcmp (Movewatch_Words (&local, buf, sizeof(buf)), "-"));
+	local = Local (8, bits, 3);
+	TEST_CHECK (!strcmp (Movewatch_Words (&local, buf, sizeof(buf)), "1.5,-,-,-,-0,-2147483648,0,7"));
+	TEST_MSG ("%s", buf);
+	local = Local (2, bits + 5, 2);
+	TEST_CHECK (!strcmp (Movewatch_Words (&local, buf, sizeof(buf)), "-2147483648,0"));
+}
+
+// the longest text: 64 floats of 12 characters (-1.17549e-38) or 64 integers of 11, comma-separated
+static void test_words_longest (void)
+{
+	int32_t				bits[KPM_MAX_LOCAL];
+	movecode_local_t	local;
+	char				buf[MOVEWATCH_WORDS];
+	int					i;
+
+	for (i = 0; i < KPM_MAX_LOCAL; i++)
+		bits[i] = (int32_t)0x80800000;		// -FLT_MIN
+	local = Local (KPM_MAX_LOCAL, bits, 0);
+	Movewatch_Words (&local, buf, sizeof(buf));
+	TEST_CHECK_ (strlen (buf) == KPM_MAX_LOCAL * 13 - 1 && !strcmp (buf + strlen (buf) - 13, ",-1.17549e-38"), "%d: %s",
+		(int)strlen (buf), buf);
+	for (i = 0; i < KPM_MAX_LOCAL; i++)
+		bits[i] = INT_MIN;
+	local = Local (KPM_MAX_LOCAL, bits, KPM_MAX_LOCAL);
+	Movewatch_Words (&local, buf, sizeof(buf));
+	TEST_CHECK_ (strlen (buf) == KPM_MAX_LOCAL * 12 - 1, "%d", (int)strlen (buf));
+}
+
+// a buffer too small: the words that fit whole, terminated, nothing written past it
+static void test_words_cut (void)
+{
+	static const int32_t	bits[] = { 0x3FC00000, 0x7FC00000, 0x7F800000, 0x7F800000, INT_MIN };
+	movecode_local_t		local = Local (5, bits, 1);
+	char					buf[16];
+
+	memset (buf, 'x', sizeof(buf));
+	TEST_CHECK (!strcmp (Movewatch_Words (&local, buf, 10), "1.5,-,-,-") && buf[10] == 'x');
+	TEST_MSG ("%s", buf);
+	memset (buf, 'x', sizeof(buf));
+	TEST_CHECK (!strcmp (Movewatch_Words (&local, buf, 3), "") && buf[3] == 'x');
+	memset (buf, 'x', sizeof(buf));
+	Movewatch_Words (&local, buf, 0);
+	TEST_CHECK (buf[0] == 'x');
+}
+
+#define TELE_END	" words=- tele=1.5,-7"		// move.sample's end with test_tele's words
+
+// move.sample's tele= (debug) and move.tele (trace): with the step's local words only
+static void test_tele (void)
+{
+	static const int32_t	bits[] = { 0x3FC00000, -7 };
+	movecode_local_t		local = Local (2, bits, 1);
+	movewho_t				who = Start (LL_DEBUG);
+	vec3_t					p = { 1, 2, 3 };
+	char					line[1024];
+
+	step_local = &local;
+	Stay (&who, 1, p);
+	Line ("move.sample", line, sizeof(line));
+	TEST_CHECK (strlen (line) > strlen (TELE_END) && !strcmp (line + strlen (line) - strlen (TELE_END), TELE_END));
+	TEST_MSG ("%s", line);
+	TEST_CHECK (!strstr (fake_log, "move.tele"));
+
+	who = Start (LL_TRACE);
+	Stay (&who, 1, p);
+	TEST_CHECK (!strstr (fake_log, "move.tele"));
+	step_local = &local;
+	Stay (&who, 2, p);
+	Stay (&who, 3, p);
+	TEST_CHECK (strstr (fake_log, "move.tele side=server slot=2 client=\"racer\" conn=00c0ffee lev=3 sv_frame=2 "
+		"msec=50 tele=1.5,-7\n") != NULL);
+	TEST_CHECK (strstr (fake_log, " sv_frame=3 msec=50 tele=1.5,-7\n") != NULL);
+	TEST_MSG ("%s", fake_log);
+	step_local = NULL;
+	Stay (&who, 4, p);
+	TEST_CHECK (!strstr (fake_log, " sv_frame=4 msec=") && !strstr (fake_log, "tele=-"));
+}
+
 TEST_LIST = {
 	{ "limit_first", test_limit_first },
 	{ "limit_window", test_limit_window },
@@ -715,5 +823,9 @@ TEST_LIST = {
 	{ "trail_window", test_trail_window },
 	{ "trail_cut", test_trail_cut },
 	{ "debug_off", test_debug_off },
+	{ "words", test_words },
+	{ "words_longest", test_words_longest },
+	{ "words_cut", test_words_cut },
+	{ "tele", test_tele },
 	{ NULL, NULL }
 };

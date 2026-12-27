@@ -36,13 +36,19 @@ See the GNU General Public License for more details.
 // the extension a client takes up when its engine answers a movement module's kp_trace_oriented (qcommon/kpmovecode.h);
 // a server whose module imports that call admits no other remote client
 #define	NETKPNP_EXT_MOVEORIENTED	"KP_DRAFT_MOVE_ORIENTED_1"
+// the extension a client takes up when its engine reads a movement module's declaration of sizeof (kpm_decl_t) bytes
+// (its view rules, local words and presentation: qcommon/kpmovecode.h); a server whose module's declaration is longer
+// than KPM_DECL_SIZE_1 admits no other remote client
+#define	NETKPNP_EXT_MOVEPRESENT	"KP_DRAFT_MOVE_PRESENT_1"
 
 // the offers Netkpnp_Extensions takes, as flags
 #define	NETKPNP_OFFER_MOVECODE	1		// NETKPNP_EXT_MOVECODE
 #define	NETKPNP_OFFER_MODES		2		// NETKPNP_EXT_MOVEMODES, with NETKPNP_OFFER_MOVECODE
 #define	NETKPNP_OFFER_ORIENTED	4		// NETKPNP_EXT_MOVEORIENTED, with NETKPNP_OFFER_MOVECODE
+#define	NETKPNP_OFFER_PRESENT	8		// NETKPNP_EXT_MOVEPRESENT, with NETKPNP_OFFER_MOVECODE
 // every offer of the movement modules this engine answers
-#define	NETKPNP_OFFER_MOVEMENT	(NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MODES | NETKPNP_OFFER_ORIENTED)
+#define	NETKPNP_OFFER_MOVEMENT	(NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MODES | NETKPNP_OFFER_ORIENTED \
+	| NETKPNP_OFFER_PRESENT)
 
 // the values of a HELLO both sides state as the defaults (4.5)
 #define	NETKPNP_MTU			1200

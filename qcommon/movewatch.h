@@ -39,13 +39,19 @@ See the GNU General Public License for more details.
  *   something (the module's trace that stopped short, or a wall): speed and hspeed (before>after), normal (the stop's;
  *   "-" for a wall), pos, type, mode, step, stop_ent.
  * - move.sample: once every MOVEWATCH_SAMPLE_MSEC of command time: pos, vel, speed, type, mode, ground, ground_ent,
- *   pm_flags, waterlevel, the command (msec, fwd, side, up, buttons, angles), values, words.
+ *   pm_flags, waterlevel, the command (msec, fwd, side, up, buttons, angles), values, words, tele (the step's local
+ *   words, Movewatch_Words).
  * - move.trail, after each logged move.stuck, move.crash and move.set (why= which): the player's trail, one entry for
  *   each server frame of the last MOVEWATCH_TRAIL_MSEC (MOVEWATCH_TRAIL frames at most) from the first in which it
  *   stepped: first_frame, entries, span_ms, frame_ms, cut (1: the oldest entries did not fit and are left out), trail.
  *   Entry i is server frame first_frame + i, ';'-separated, "dx,dy,dz,speed,type,ground" in whole units: the first entry's position is
  *   absolute and each later one is the difference from the last entry before it that is not empty; a frame without a
  *   step is empty, and of a frame with more than one step the last is kept.
+ *
+ * At the trace level, move.tele: after each step the module ran and that succeeded, "side=server", the keys, msec (the
+ * command's) and tele (the step's local words, Movewatch_Words). The client's prediction watch (cl_predwatch.h) writes
+ * the client's move.tele once per command it sends: "side=client srv_frame= seq= pending=0|1 tele=", the words of the
+ * prediction's last step (pending=1: the command not yet sent ran last).
  *
  * The player's positions (from, to, pos, stuck_at, free_at) are exact; the other numbers have six digits. An event too
  * long for the log's line ends with cut=1 where a field did not fit: that field and every one after it are left out.
@@ -68,6 +74,7 @@ See the GNU General Public License for more details.
 #define MOVEWATCH_SET_UNITS		64		// move.set: a step starts further than this from the last one's end
 #define MOVEWATCH_CRASH_DROP	300		// move.crash: the horizontal speed (units/s) a step that stops loses
 #define MOVEWATCH_KEYS			256		// Movewatch_Keys's text, at most, with its terminator
+#define MOVEWATCH_WORDS			1024	// Movewatch_Words's text, at most, with its terminator
 
 // what a player's stuck episodes add up to on its connection, for its closed event
 typedef struct
@@ -152,6 +159,7 @@ typedef struct
 	movewatch_ran_t			ran;
 	const movecode_traces_t	*traces;	// the module's step's (MOVEWATCH_MODULE, MOVEWATCH_HELD); NULL for PM_Step's
 	int						values, words;	// the module's movement values and state words, as it declares them
+	const movecode_local_t	*local;		// the module step's local words; NULL: none
 	vec3_t					origin, velocity;	// before the step
 	int						pm_type, pm_flags, pm_time;
 	qboolean				ground;
@@ -187,5 +195,9 @@ qboolean	Movewatch_Ends (const char *open, const char *why, qboolean moved, qboo
 // the keys that join who's events to the other logs: slot=, client=, conn= (a KPNP client only), lev= and sv_frame=, in
 // that order and nothing else, in buf (size bytes; MOVEWATCH_KEYS holds any); returns buf
 const char	*Movewatch_Keys (const movewho_t *who, char *buf, int size);
+
+// a step's local words, comma-separated, in buf (size bytes; MOVEWATCH_WORDS holds any): the floats as %g (one that is
+// not finite as -), then the integers as %d; "-" for none (local NULL, or no words); returns buf
+const char	*Movewatch_Words (const movecode_local_t *local, char *buf, int size);
 
 #endif

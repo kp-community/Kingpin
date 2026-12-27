@@ -1,7 +1,7 @@
 // The test movement module, as bytes. Made by tests/movecode/build.py from
 // qcommon/pmove.c, game/q_shared.c, tests/movecode/kmath.c, tests/movecode/move.c,
 // with clang 23.1.7 and wasm-ld 23.1.7; do not edit.
-// sources: 3cc85befc794b8a8e2206f8b07b25ed975c7a696d303fec0236255aaa04cf1ba
+// sources: 69d7749dc8f9fb5582c8222d26d8d7d6421bd17f23095f1df4186a9455d2842d
 #define MOVE_WASM_SHA256 "3214ff98a738c5dbb56bcff5f775067f417bc333438a90d19b6c79abbcbf7c77"
 #define MOVE_WASM_LENGTH 21574
 static const unsigned char move_wasm[MOVE_WASM_LENGTH] = {

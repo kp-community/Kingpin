@@ -85,6 +85,10 @@ qboolean	Movelevel_ServerDeclares (void);
 // whether the server's module imports host call name (Movecode_Imports); false when the server runs none
 qboolean	Movelevel_ServerImports (const char *name);
 
+// whether a client needs KP_DRAFT_MOVE_PRESENT_1 to play the server's module (Movecode_Presents); false when the server
+// runs none
+qboolean	Movelevel_ServerPresents (void);
+
 // the words a step of movement type pm_type would read from state (PM_STATE_WORDS of them): state's, or zeros when it
 // is another type's (the owner rule, which each step applies to the record itself); state is not changed
 void		Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words);
@@ -135,8 +139,11 @@ void		Movelevel_ClientLocalRecords (int *values, int *state);
 // player's cl_predict, is off, or the level's movement is one this client cannot run)
 pmstepfn_t	Movelevel_Client (qboolean predict);
 // the client: whether the step it predicts with (Movelevel_Client (predict)) runs movement type pm_type in a module;
-// if so, that module's view rules for it (KPM_VIEW_* bits) in *view and the record's float word of its heading in
-// *heading_word (Movecode_View), else 0 and 0
-qboolean	Movelevel_ClientModuleView (qboolean predict, int pm_type, int *view, int *heading_word);
+// if so, that module's view rules and presentation for it in *view (Movecode_View), else all 0 and NULL
+qboolean	Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_view_t *view);
+
+// the client: the local words of its last step (a copy of Movecode_Local's), when that step ran in the module and
+// succeeded; else NULL
+const movecode_local_t	*Movelevel_ClientLocalWords (void);
 
 #endif

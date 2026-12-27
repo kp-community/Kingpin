@@ -72,7 +72,9 @@ static struct
 	mlmodule_t	m;				// the module the level named
 	pmstepfn_t	move;			// what the client predicts with when it does not run the server's module
 	qboolean	local;			// the connection is to the local server
-} ml_client = { { NULL, 0 }, Movelevel_Native, false };
+	qboolean	has_local;		// the client's last step ran in its module, succeeded and left local words
+	movecode_local_t	local_words;	// a copy of them: on a local connection the server's steps run the same module
+} ml_client = { { NULL, 0 }, Movelevel_Native, false, false };
 
 /*
 ==================
@@ -213,6 +215,8 @@ static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, 
 	s.ran = Movelevel_Run (&ml_server.m, pm, step, state, &side);
 	if (s.ran != MOVEWATCH_PMOVE)
 		s.traces = Movecode_Traces (ml_server.m.code);
+	if (s.ran == MOVEWATCH_MODULE)
+		s.local = Movecode_Local (ml_server.m.code);
 	Movelevel_ServerRecords (&s.values, &s.words);
 	Movewatch_After (who, &s);
 }
@@ -420,6 +424,11 @@ qboolean Movelevel_ServerImports (const char *name)
 	return ml_server.m.code && Movecode_Imports (ml_server.m.code, name);
 }
 
+qboolean Movelevel_ServerPresents (void)
+{
+	return ml_server.m.code && Movecode_Presents (ml_server.m.code);
+}
+
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)
 {
 	if (!ml_server.m.code)
@@ -479,9 +488,14 @@ static mlmodule_t *Movelevel_ClientModule (void)
 
 static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
-	mlside_t	side = { false, NULL, world };
+	mlmodule_t				*m = Movelevel_ClientModule ();
+	mlside_t				side = { false, NULL, world };
+	const movecode_local_t	*local;
 
-	Movelevel_Run (Movelevel_ClientModule (), pm, step, state, &side);
+	local = Movelevel_Run (m, pm, step, state, &side) == MOVEWATCH_MODULE ? Movecode_Local (m->code) : NULL;
+	ml_client.has_local = local != NULL;
+	if (local)
+		ml_client.local_words = *local;
 }
 
 void Movelevel_ClientLocal (qboolean local)
@@ -534,6 +548,7 @@ qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
+	ml_client.has_local = false;
 	if ((!strcmp (movement, MOVELEVEL_PMOVE) && !idlen) || Movelevel_LocalModule ())
 		return true;
 	ml_client.move = NULL;
@@ -559,6 +574,7 @@ void Movelevel_ClientClear (void)
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
 	ml_client.local = false;
+	ml_client.has_local = false;
 }
 
 pmstepfn_t Movelevel_Client (qboolean predict)
@@ -570,13 +586,18 @@ pmstepfn_t Movelevel_Client (qboolean predict)
 	return ml_client.move;
 }
 
-qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, int *view, int *heading_word)
+qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_view_t *view)
 {
 	const mlmodule_t	*m = Movelevel_ClientModule ();
 
-	*view = *heading_word = 0;
+	memset (view, 0, sizeof(*view));
 	if (Movelevel_Client (predict) != Movelevel_ClientStep || !m->code || !Movecode_Runs (m->code, pm_type))
 		return false;
-	*view = Movecode_View (m->code, pm_type, heading_word);
+	Movecode_View (m->code, pm_type, view);
 	return true;
+}
+
+const movecode_local_t *Movelevel_ClientLocalWords (void)
+{
+	return ml_client.has_local && Movelevel_ClientModule ()->code ? &ml_client.local_words : NULL;
 }

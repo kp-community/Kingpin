@@ -54,6 +54,9 @@ kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
 # the two worlds of a movement module's oriented traces, the server's and the client's, on one collision model
 kp_unit_test(otrace_agree ../../client/cl_world.c ../../server/sv_world.c ../../qcommon/cmobox.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
+kp_unit_test(camcore ../../client/cl_camcore.c)
+# the frame's presentation of the client's own player in a movement module's mode, with a fake movelevel
+kp_unit_test(present ../../client/cl_present.c)
 # the client's prediction watch, with a fake world and the fake log
 kp_unit_test(predwatch ../../client/cl_predwatch.c ../../qcommon/movewatch.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes

@@ -80,11 +80,9 @@ void CL_PredictClearError (prediction_t *p)
 /*
 =================
 CL_PmVehicle
-
-The vehicles' movement carries state from one command to the next, so they are predicted from the commands sent only
 =================
 */
-static qboolean CL_PmVehicle (int pm_type)
+qboolean CL_PmVehicle (int pm_type)
 {
 	return pm_type >= PM_HOVERCAR && pm_type <= PM_CAR;
 }
