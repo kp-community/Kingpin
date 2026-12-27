@@ -1095,8 +1095,8 @@ True, with a message, when a line of server text names a command or cvar that on
 the folders it reads and writes (basedir, cddir), the files it writes under a name the command or cvar gives or of its own choosing
 (condump, record, screenshot, logfile, gl_log), how much the log file may hold (log_max_mb), the process environment (setenv), a
 file read in place of another (link), the player's key bindings (unbind, unbindall), a local game (map, gamemap, demomap: demomap
-plays a demo from any full path), text the engine runs later (nextserver) and the player's rcon password (rcon sends it). The console,
-the config files and the command line use them as before.
+plays a demo from any full path), text the engine runs later (nextserver), the protocol the client offers (cl_kpnp) and the
+player's rcon password (rcon sends it). The console, the config files and the command line use them as before.
 ============
 */
 qboolean Cmd_LocalOnly (char *name)
@@ -1105,7 +1105,7 @@ qboolean Cmd_LocalOnly (char *name)
 		"gl_driver", "vid_ref", "basedir", "cddir",
 		"log_file", "log_max_mb", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
 		"r_modeltest", "r_fxtest", "r_pbrtest", "condump", "record", "screenshot", "logfile", "gl_log",
-		"setenv", "cl_serverlist", "cl_master", "link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap",
+		"setenv", "cl_serverlist", "cl_master", "cl_kpnp", "link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap",
 		"crash", "rcon"
 	};
 	int		i;
