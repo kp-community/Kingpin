@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0002
-Category: Standards Track                                      Draft -08
+Category: Standards Track                                      Draft -09
 Updates: none                                              December 2026
 
 
@@ -455,10 +455,17 @@ Table of Contents
 
 8.1.  Modules
 
-   Nothing in this document changes [GAMEAPI].  A module that does not
-   export SetGameExtensions is called exactly as Kingpin 1.21 calls it.
-   A server MUST NOT change any behaviour visible to such a module
-   because it supports this document.
+   Nothing in this document changes [GAMEAPI].  Supporting this
+   document changes nothing for a module that does not export
+   SetGameExtensions: a server MUST NOT call such a module differently,
+   or change any behaviour visible to it, because the server supports
+   this document or offers an extension.
+
+   This section limits the effects of this document only.  What else a
+   server does behind [GAMEAPI], for every module alike (a fault it
+   corrects, input from clients it checks or cleans, a command of its
+   own), is the server's affair and outside this document; for the
+   Community Kingpin server, [KPRFC1] Section 4.1 governs it.
 
    An aware module MUST work, without the extensions it would use, when
    loaded by a server that does not call SetGameExtensions.  Such
@@ -606,6 +613,9 @@ Table of Contents
    [KPEXT]    Game module extension interface, as declared by the
               header "game/kp_ext.h" of the Community Kingpin source
               (MIT licence).
+
+   [KPRFC1]   "Building on the Engine: Promise Levels and Extension
+              Points for Downstream Projects", KP-RFC 0001.
 
    [KPRFC3]   "Kingpin Network Protocol, Version 1", KP-RFC 0003.
 
@@ -936,3 +946,9 @@ Appendix C.  Change Log
    with its entry: provided by the server, not carried in KPNP HELLO,
    conformance test "tablesprobe".  No other section changes.  The
    text is a draft for the owner to approve.
+
+   Draft -09 (2026-12-27): Section 8.1 limits its requirement to the
+   effects of supporting this document, and says that what else a
+   server does behind [GAMEAPI] is governed for the Community Kingpin
+   server by [KPRFC1] Section 4.1, which is added to the Informative
+   References.
