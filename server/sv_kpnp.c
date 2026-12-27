@@ -497,9 +497,10 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 // whether the client's HELLO did not take up an extension the game's movement module needs, and in text what the
 // client is closed with (4.7): the sentence of the first, then the names of all, "(extension NAME)" or "(extensions
 // NAME, NAME)". Any module needs the movement modules' extension (its sentence is the one a protocol 32 client is
-// refused with), one that declares its movement types and state record the declaring modules', and one that imports
-// kp_trace_oriented the oriented trace's; the sentence of those two is that the module needs a newer client. The local
-// client runs the server's own module and needs none
+// refused with), one that declares its movement types and state record the declaring modules', one that imports
+// kp_trace_oriented the oriented trace's, and one whose declaration is longer than KPM_DECL_SIZE_1 the presentation's;
+// the sentence of those three is that the module needs a newer client. The local client runs the server's own module
+// and needs none
 static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello, char *text, int size)
 {
 	const struct
@@ -510,7 +511,8 @@ static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *h
 	{
 		{ true, NETKPNP_EXT_MOVECODE },
 		{ Movelevel_ServerDeclares (), NETKPNP_EXT_MOVEMODES },
-		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_ORIENTED), NETKPNP_EXT_MOVEORIENTED }
+		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_ORIENTED), NETKPNP_EXT_MOVEORIENTED },
+		{ Movelevel_ServerPresents (), NETKPNP_EXT_MOVEPRESENT }
 	};
 	char	names[KPNP_CLOSE_TEXT_MAX + 1] = "";
 	int		i, count = 0;

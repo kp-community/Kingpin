@@ -16,8 +16,8 @@ See the GNU General Public License for more details.
 // server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
 // connect requests and datagrams it is given (fake_requests), hands out the events a test queues (Fake_Connected), keeps
 // the last close it is given (fake_close_*) and has no files; the game's movement module is what the test sets
-// (fake_module, fake_declares, fake_imports) and the extensions a HELLO lists are fake_hello_ext; every other server
-// service does nothing
+// (fake_module, fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext; every
+// other server service does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -47,6 +47,7 @@ int				fake_requests;
 qboolean		fake_module;
 qboolean		fake_declares;
 const char		*fake_imports;
+qboolean		fake_presents;
 const char		*const *fake_hello_ext;
 int				fake_close_count;
 uint64_t		fake_close_reason;
@@ -63,6 +64,7 @@ void FakeSv_Reset (void)
 	fake_module = false;
 	fake_declares = false;
 	fake_imports = NULL;
+	fake_presents = false;
 	fake_hello_ext = NULL;
 	fake_close_count = 0;
 	fake_close_reason = 0;
@@ -469,6 +471,11 @@ qboolean Movelevel_ServerDeclares (void)
 qboolean Movelevel_ServerImports (const char *name)
 {
 	return fake_imports && !strcmp (fake_imports, name);
+}
+
+qboolean Movelevel_ServerPresents (void)
+{
+	return fake_presents;
 }
 
 void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)

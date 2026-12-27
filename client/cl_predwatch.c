@@ -138,6 +138,16 @@ static void PredWatch_Free (predwatch_t *w, const predstep_t *s)
 	w->stuck = NULL;
 }
 
+// the move.tele event of the step s, with the local words of the prediction's last step
+static void PredWatch_Telemetry (const predstep_t *s)
+{
+	char	words[MOVEWATCH_WORDS];
+
+	if (s->local && KPLOG_ON (LA_MOVE, LL_TRACE))
+		KPLOG (LA_MOVE, LL_TRACE, "move.tele", "side=client srv_frame=%d seq=%d pending=%d tele=%s", s->srv_frame,
+			s->seq, s->pending != 0, Movewatch_Words (s->local, words, sizeof(words)));
+}
+
 // whether the step s ended somewhere else than the last one
 static qboolean PredWatch_Moved (const predwatch_t *w, const predstep_t *s)
 {
@@ -150,6 +160,7 @@ void CL_PredWatchStep (predwatch_t *w, const predstep_t *s)
 	qboolean	clips = Movewatch_Clips (s->pm_type), moved = PredWatch_Moved (w, s);
 	trace_t		tr;
 
+	PredWatch_Telemetry (s);
 	memset (&tr, 0, sizeof(tr));
 	if (clips)
 	{

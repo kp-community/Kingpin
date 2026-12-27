@@ -47,20 +47,24 @@ static const char *offered (int offers)
 #define CODE	NETKPNP_EXT_MOVECODE
 #define MODES	NETKPNP_EXT_MOVEMODES
 #define ORIENT	NETKPNP_EXT_MOVEORIENTED
+#define PRESENT	NETKPNP_EXT_MOVEPRESENT
 
 static void test_offers (void)
 {
-	const int	c = NETKPNP_OFFER_MOVECODE, m = NETKPNP_OFFER_MODES, o = NETKPNP_OFFER_ORIENTED;
+	const int	c = NETKPNP_OFFER_MOVECODE, m = NETKPNP_OFFER_MODES, o = NETKPNP_OFFER_ORIENTED, p = NETKPNP_OFFER_PRESENT;
 
 	TEST_CHECK (!strcmp (offered (0), WIDE));
 	TEST_CHECK (!strcmp (offered (c), WIDE " " CODE));
 	TEST_CHECK (!strcmp (offered (c | m), WIDE " " CODE " " MODES));
 	TEST_CHECK (!strcmp (offered (c | o), WIDE " " CODE " " ORIENT));
 	TEST_CHECK (!strcmp (offered (c | m | o), WIDE " " CODE " " MODES " " ORIENT));
+	TEST_CHECK (!strcmp (offered (c | p), WIDE " " CODE " " PRESENT));
+	TEST_CHECK (!strcmp (offered (c | m | o | p), WIDE " " CODE " " MODES " " ORIENT " " PRESENT));
 	TEST_CHECK (!strcmp (offered (m), WIDE));
 	TEST_CHECK (!strcmp (offered (o), WIDE));
-	TEST_CHECK (!strcmp (offered (m | o), WIDE));
-	TEST_CHECK (NETKPNP_OFFER_MOVEMENT == (c | m | o));
+	TEST_CHECK (!strcmp (offered (p), WIDE));
+	TEST_CHECK (!strcmp (offered (m | o | p), WIDE));
+	TEST_CHECK (NETKPNP_OFFER_MOVEMENT == (c | m | o | p));
 }
 
 TEST_LIST = {

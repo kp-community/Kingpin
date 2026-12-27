@@ -779,12 +779,14 @@ static void test_native_vehicle_vec (void)
 // runs, with prediction off, or once the module is let go
 static void test_client_view (void)
 {
-	kpm_decl_t	d;
-	byte		data[MOVEDECL_MAX];
-	int			length, view = -1, word = -1;
+	kpm_decl_t		d;
+	byte			data[MOVEDECL_MAX];
+	int				length;
+	movecode_view_t	v;
 
 	Reset ();
-	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
+	memset (&v, 0xFF, sizeof(v));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &v) && !v.rules && !v.heading_word && !v.present);
 	Movedecl_Default (&d);
 	d.state_floats = 2;
 	d.state_ints = 0;
@@ -794,14 +796,82 @@ static void test_client_view (void)
 	FakeFS_Add ("move/d.wasm", data, length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
 	Movelevel_ClientLocal (true);
-	TEST_CHECK (Movelevel_ClientModuleView (true, 17, &view, &word) && view == KPM_VIEW_ALL && word == 1);
-	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &view, &word) && !view && !word);
-	view = word = -1;
-	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
-	view = word = -1;
-	TEST_CHECK (!Movelevel_ClientModuleView (false, 17, &view, &word) && !view && !word);
+	TEST_CHECK (Movelevel_ClientModuleView (true, 17, &v) && v.rules == KPM_VIEW_ALL && v.heading_word == 1);
+	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &v) && !v.rules && !v.heading_word);
+	memset (&v, 0xFF, sizeof(v));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &v) && !v.rules && !v.heading_word && !v.present);
+	memset (&v, 0xFF, sizeof(v));
+	TEST_CHECK (!Movelevel_ClientModuleView (false, 17, &v) && !v.rules && !v.heading_word && !v.present);
 	Movelevel_ClientLocal (false);
-	TEST_CHECK (!Movelevel_ClientModuleView (true, 17, &view, &word));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, 17, &v));
+	Reset ();
+}
+
+// the declaring test module of variant with a local region at its record (its float word, then its integer word) on
+// the server, its declaration of size bytes
+static void Decl_StartLocal (int variant, int size)
+{
+	kpm_decl_t	d;
+	byte		data[MOVEDECL_MAX];
+	int			length;
+
+	Movedecl_Default (&d);
+	d.size = size;
+	d.local_offset = MOVEDECL_STATE;
+	d.local_floats = 1;
+	d.local_ints = 1;
+	length = Movedecl_Make (data, &d, variant);
+	FakeFS_Add ("move/d.wasm", data, length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
+}
+
+// the client's local words: those of its last step when the module ran it and it succeeded, whatever the local server
+// stepped since; none after a step of the engine's movement or a refused one. Whether a client needs KP_DRAFT_MOVE_PRESENT_1 for the server's module: a
+// declaration longer than KPM_DECL_SIZE_1
+static void test_client_local_words (void)
+{
+	const movecode_local_t	*local;
+	pmstate_t				state;
+	pmove_t					pm;
+	pmstep_t				step;
+
+	Reset ();
+	TEST_CHECK (!Movelevel_ServerPresents () && Movelevel_ClientLocalWords () == NULL);
+	Decl_StartLocal (MOVEDECL_COUNTER, sizeof(kpm_decl_t));
+	TEST_CHECK (Movelevel_ServerPresents ());
+	Movelevel_ClientLocal (true);
+	TEST_CHECK (Movelevel_ClientLocalWords () == NULL);
+	pm = Player_In (16);
+	memset (&step, 0, sizeof(step));
+	state = Record (16, WORD_TWO, 40);
+	Movelevel_Client (true) (&pm, &step, &state, NULL);
+	local = Movelevel_ClientLocalWords ();
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (local->floats == 1 && local->ints == 1 && local->words[0] == WORD_THREE && local->words[1] == 41);
+	pm = Player_In (16);
+	state = Record (16, WORD_TWO, 60);
+	Server_Step (&pm, &step, &state, NULL);
+	local = Movelevel_ClientLocalWords ();
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (local->words[0] == WORD_THREE && local->words[1] == 41);
+	pm = Player_In (PM_NORMAL);
+	Movelevel_Client (true) (&pm, &step, &state, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords () == NULL);
+
+	Reset ();
+	Decl_StartLocal (MOVEDECL_NAN, sizeof(kpm_decl_t));
+	Movelevel_ClientLocal (true);
+	pm = Player_In (16);
+	Movelevel_Client (true) (&pm, &step, &state, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords () == NULL);
+
+	Reset ();
+	Decl_StartLocal (MOVEDECL_COUNTER, KPM_DECL_SIZE_1);		// a 1.23 declaration: nothing after it read
+	Movelevel_ClientLocal (true);
+	TEST_CHECK (!Movelevel_ServerPresents ());
+	pm = Player_In (16);
+	Movelevel_Client (true) (&pm, &step, &state, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords () == NULL);
 	Reset ();
 }
 
@@ -1163,6 +1233,40 @@ static void test_watch_rate (void)
 	Reset ();
 }
 
+// the server step's local words reach the watch (move.tele at the trace level): after each step the module ran, none
+// after a step of the engine's movement or a refused one
+static void test_watch_tele (void)
+{
+	static const char	tele[] = "move.tele side=server slot=2 client=\"racer\" conn=00c0ffee lev=3 sv_frame=7 msec=50 "
+		"tele=1,1\n";
+	movewatch_t			record;
+	movewho_t			who = Who (&record);
+	pmove_t				pm;
+	const char			*first;
+	int					variant;
+
+	for (variant = MOVEDECL_COUNTER; variant <= MOVEDECL_NAN; variant++)
+	{
+		TEST_CASE_ ("variant %d", variant);
+		memset (&record, 0, sizeof(record));
+		Reset ();
+		kplog_max[LA_MOVE] = LL_TRACE;
+		Decl_StartLocal (variant, sizeof(kpm_decl_t));
+		Movelevel_ServerPlayer (&who, false, NULL, NULL);
+		pm = Player_In (16);
+		Movelevel_Server (&pm);
+		pm = Player_In (PM_NORMAL);
+		Movelevel_Server (&pm);
+		first = strstr (fake_log, "move.tele");
+		if (variant == MOVEDECL_COUNTER)
+			TEST_CHECK (first && !strncmp (first, tele, sizeof(tele) - 1) && !strstr (first + 1, "move.tele"));
+		else
+			TEST_CHECK (first == NULL);
+		TEST_MSG ("%s", fake_log);
+	}
+	Reset ();
+}
+
 // ---- the level and the failures' events ----
 
 // move.level: the engine's movement without a module; with one, its SHA-256, its records and the modes it declares
@@ -1282,6 +1386,7 @@ TEST_LIST = {
 	{ "dispatch", test_dispatch },
 	{ "native_vehicle_vec", test_native_vehicle_vec },
 	{ "client_view", test_client_view },
+	{ "client_local_words", test_client_local_words },
 	{ "owner_rule", test_owner_rule },
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },
@@ -1291,6 +1396,7 @@ TEST_LIST = {
 	{ "watch_blocked", test_watch_blocked },
 	{ "watch_new_record", test_watch_new_record },
 	{ "watch_rate", test_watch_rate },
+	{ "watch_tele", test_watch_tele },
 	{ "server_level", test_server_level },
 	{ "failed_events", test_failed_events },
 	{ "client_runs_module", test_client_runs_module },

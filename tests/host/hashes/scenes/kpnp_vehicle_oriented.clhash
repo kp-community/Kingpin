@@ -3,7 +3,7 @@ recording sha256=2bca46b6dc8edbd370d173a76293ee8bff1c79606df61f691351b630e18ad7b
 content generated
 reference preset=linux-gcc
 set msec=10 profile=633610f784200e23
-state frames=60 q=cbcd1dc5dbb2aa06 ev=de090063a5ab5ffb blocks=6e9fd60896fc797da9efd07ae3b0
-digest frames=608 from=10 refdef=7b1de6dfdf35ce84 ents=a23358930eff2a78 dlights=a23358930eff2a78 particles=a23358930eff2a78 2d=79c42247b21df2cc anims=3c417b53055b2350
-raw os=linux arch=x86_64 cc=clang ticks=a4faba8288257596 calls=4be1ed3e98cfd280
-raw os=linux arch=x86_64 cc=gcc ticks=a4faba8288257596 calls=4be1ed3e98cfd280
+state frames=60 q=72dab4d21eef302c ev=de090063a5ab5ffb blocks=2a8aa35bbc8e6304fb03d07ae3b0
+digest frames=608 from=10 refdef=dd469c3c00ef22b5 ents=a23358930eff2a78 dlights=a23358930eff2a78 particles=1e813bbc7102cf43 2d=79c42247b21df2cc anims=3c417b53055b2350
+raw os=linux arch=x86_64 cc=clang ticks=ce7893e6d2a64fda calls=4be1ed3e98cfd280
+raw os=linux arch=x86_64 cc=gcc ticks=ce7893e6d2a64fda calls=4be1ed3e98cfd280

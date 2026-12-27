@@ -29,7 +29,8 @@ See the GNU General Public License for more details.
 //
 // Partitions (what, partition, case):
 //
-//   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 16 words  module_opens
+//   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 6 values, 23 words  module_opens
+//   Movecode_View  both modes' presentations            one entry each, the numbers it declares            presentation
 //   Movecode_Run   the tape on a new instance           the blessed digest, no step refused               tape_digest
 //                  the body's sweeps                    oriented: every one a kp_trace_oriented call      step_traces
 //                  the tape again on the same instance  the same digest                          tape_same_instance
@@ -38,6 +39,15 @@ See the GNU General Public License for more details.
 //                  the bike up a ramp's foot and crest  onto the platform, no sweep from a solid      bike_climbs
 //                  the bike turning, then straight on   leans into the turn, then stands up               bike_leans
 //                  traces of the largest finite floats  every step taken, every float word finite    nonfinite_world
+//                  commands of 3 ms                     whole steps only: the carry runs 3, 6, 1; the origin is drawn
+//                                                       between the last two steps' positions              carry_draws
+//                  the same ride in 3, 7, 8, 13, 16 and the same final state (a command's rate is not a
+//                  33 ms commands                       handling)                                          command_rates
+//                  commands that hold no whole step     the wheels' contact and the ground entity as the
+//                                                       step before                                        short_commands
+//                  the local words after steps          each in its range, the rider's own                 local_words
+//                  the bike dropped onto the floor      a shake from the landing, which decays             landing_shakes
+//                  presets 0 and 1, grip override       preset 1 grips less; override 700 is preset 1      presets
 #include <float.h>
 #include <limits.h>
 #include <stdio.h>
@@ -48,14 +58,36 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../movecode/vehicle/vehicle_wasm.h"
 
-#define BLESSED_DIGEST	"1289c6ee32f122c4811df574c5269685436f7a10652c6e997294ac2e23bf5861"
+#define BLESSED_DIGEST	"4582243f8b097e572c5aed4238f29be555939b0999d02a354a32de5b99c9be3c"
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
-#define NUM_VALUES		3			// the values the module declares
-#define NUM_WORDS		16			// its record's words: 14 floats, 2 integers
-#define NUM_FLOATS		14
+#define NUM_VALUES		6			// the values the module declares
+#define NUM_WORDS		23			// its record's words: 20 floats, 3 integers
+#define NUM_FLOATS		20
+#define WORD_VELREM		4			// the record's words: the velocity's remainder (3), the position's (3)
+#define WORD_POSREM		7
 #define WORD_LEAN		12			// the bike's lean, radians, to the right
+#define WORD_PREVREM	14			// the position before the last step, less the origin written (3)
+#define WORD_SHAKE		17
+#define WORD_CARRY		22			// the command time left over, milliseconds
+#define VALUE_PRESET	4			// the movement values past power, weight and grip
+#define VALUE_GRIP		5
+#define STEP_MSEC		8			// the module's fixed step
+#define LOCAL_FLOATS	14			// the local words
+#define LOCAL_WORDS		15
+#define LW_SPEED		0
+#define LW_TOTAL		1
+#define LW_YAW_RATE		2
+#define LW_SLIP			5
+#define LW_SHAKE		6
+#define LW_ENGINE_PITCH	7
+#define LW_ENGINE_VOLUME	8
+#define LW_SKID_PITCH	9
+#define LW_SKID_VOLUME	10
+#define LW_LEAN			11
+#define LW_GEAR			13
+#define LW_CONTACT		14
 #define EDGE_COUNT		24			// records of edge values, before the random ones
 #define TAPE_RANDOM		20000		// records from the generator
 #define REPEAT_RECORDS	2000		// the repeat run uses this many random records
@@ -581,6 +613,11 @@ static float word_float (const pmstate_t *state, int i)
 	return from_bits ((uint32_t)state->words[i]);
 }
 
+static float local_float (const movecode_local_t *local, int i)
+{
+	return from_bits ((uint32_t)local->words[i]);
+}
+
 // ---- the cases ----
 
 static void test_module_opens (void)
@@ -602,6 +639,7 @@ static void test_module_opens (void)
 	Movecode_Records (m, &values, &words);
 	TEST_CHECK (values == NUM_VALUES && words == NUM_WORDS);
 	TEST_MSG ("values %d, words %d", values, words);
+	TEST_CHECK (Movecode_Presents (m));		// its declaration is the long one: a client needs KP_DRAFT_MOVE_PRESENT_1
 	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
@@ -892,6 +930,259 @@ static void test_nonfinite_world (void)
 	TEST_MSG ("%d steps refused, %d records with a word that is not finite", refused, bad);
 }
 
+// the presentation of each mode, as the module declares it: the numbers the bike and the car are tuned to, each within
+// the interface's ranges (the load checks refused the module otherwise)
+static void test_presentation (void)
+{
+	static const int	all = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
+		| KPM_PRESENT_VOICE0 | KPM_PRESENT_VOICE0 << 1;
+	const kpm_present_t	*c, *b;
+	movecode_view_t	car, bike;
+	movecode_t		*m;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	Movecode_View (m, MODE_CAR, &car);
+	Movecode_View (m, MODE_BIKE, &bike);
+	c = car.present;
+	b = bike.present;
+	if (!c || !b)
+	{
+		TEST_CHECK (c && b);
+		Movecode_Close (m);
+		return;
+	}
+	TEST_CHECK (c->mode == MODE_CAR && b->mode == MODE_BIKE);
+	TEST_CHECK (c->flags == all && b->flags == all);
+	TEST_CHECK (bike.rules == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING) && bike.heading_word == 0);
+	TEST_CHECK (b->num_wheels == 2 && c->num_wheels == 4);
+	TEST_CHECK (b->roll == 0.4f && c->roll == 0);
+	TEST_CHECK (b->speed[0] > 0 && b->speed[0] < b->speed[1]);		// the course is in use
+	TEST_CHECK (b->distance[0] == 80 && b->distance[1] == 120);
+	TEST_CHECK (b->height[0] == 20 && b->height[1] == 28);
+	TEST_CHECK (b->look == 6 && b->shake_hz == 8 && b->smoke_slip == 0.05f);
+	TEST_CHECK (b->fov[0] == 0 && b->fov[1] == 12);
+	TEST_CHECK (b->voice[0].sound == KPM_VOICE_ENTITY && b->voice[1].sound == 4);	// movement value 3
+	TEST_CHECK (b->voice[0].pitch_word == LW_ENGINE_PITCH && b->voice[1].volume_word == LW_SKID_VOLUME);
+	TEST_CHECK (b->contact_word == LW_CONTACT);
+	Movecode_Close (m);
+}
+
+// a ride of total milliseconds in commands of chunk (the last one shorter), the throttle and steering held
+static void ride (movecode_t *m, tape_step_t *t, int total, int chunk, int forward, int side)
+{
+	while (total > 0)
+	{
+		t->pm.cmd.msec = (byte)(chunk < total ? chunk : total);
+		t->pm.cmd.forwardmove = (short)forward;
+		t->pm.cmd.sidemove = (short)side;
+		TEST_CHECK (step (m, t));
+		total -= chunk;
+	}
+}
+
+// the true position (the origin written and the record's remainder, units) and the carry
+static float true_at (const tape_step_t *t, int axis)
+{
+	return t->pm.s.origin[axis] / 8.0f + word_float (&t->state, WORD_POSREM + axis);
+}
+
+static float before_at (const tape_step_t *t, int axis)
+{
+	return t->pm.s.origin[axis] / 8.0f + word_float (&t->state, WORD_PREVREM + axis);
+}
+
+// a command of 3 ms holds no whole step: the carry runs 3, 6, then 9 less a step of 8; the origin written lies on the
+// line between the last two steps' positions, the carry over a step from the first
+static void test_carry_draws (void)
+{
+	static const int	carries[6] = { 3, 6, 1, 4, 7, 2 };
+	tape_step_t	t;
+	movecode_t	*m;
+	int			i, k;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&t, MODE_CAR);
+	ride (m, &t, 400, 25, 400, 0);			// moving
+	for (i = 0; i < 6; i++)
+	{
+		float	prev[2], pos[2];
+		float	along;
+
+		ride (m, &t, 3, 3, 400, 0);
+		TEST_CHECK (t.state.words[WORD_CARRY] == carries[i]);
+		for (k = 0; k < 2; k++)
+		{
+			prev[k] = before_at (&t, k);
+			pos[k] = true_at (&t, k);
+		}
+		along = pos[0] - prev[0];
+		TEST_CHECK (along > 0 && fabsf (t.pm.s.origin[0] / 8.0f - (prev[0] + along * carries[i] / STEP_MSEC)) < 0.07f);
+		TEST_MSG ("carry %d: drawn %.3f, from %.3f to %.3f", t.state.words[WORD_CARRY], t.pm.s.origin[0] / 8.0f, prev[0],
+			pos[0]);
+	}
+	Movecode_Close (m);
+}
+
+// the same ride of 1056 ms in commands of 8, 3, 7, 13, 16 and 33 ms ends in the same state: the module takes the same
+// steps
+static void test_command_rates (void)
+{
+	static const int	chunks[6] = { 8, 3, 7, 13, 16, 33 };
+	tape_step_t	t[6];
+	movecode_t	*m;
+	int			i, k, same;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	for (i = 0; i < 6; i++)
+	{
+		on_floor (&t[i], MODE_CAR);
+		ride (m, &t[i], 1056, chunks[i], 400, 150);
+	}
+	Movecode_Close (m);
+	for (i = 1; i < 6; i++)
+	{
+		same = 1;
+		for (k = 0; k < 3; k++)
+		{
+			same &= fabsf (true_at (&t[i], k) - true_at (&t[0], k)) < 0.05f;
+			same &= fabsf (t[i].pm.s.velocity[k] / 8.0f + word_float (&t[i].state, WORD_VELREM + k)
+				- t[0].pm.s.velocity[k] / 8.0f - word_float (&t[0].state, WORD_VELREM + k)) < 0.05f;
+		}
+		same &= fabsf (word_float (&t[i].state, 0) - word_float (&t[0].state, 0)) < 0.001f;		// the heading
+		same &= fabsf (word_float (&t[i].state, 10) - word_float (&t[0].state, 10)) < 1;		// the engine's speed
+		same &= t[i].state.words[WORD_CARRY] == 0 && t[i].state.words[20] == t[0].state.words[20];	// the gear
+		TEST_CHECK_ (same, "%d ms commands end as %d ms commands", chunks[i], chunks[0]);
+		TEST_MSG ("%d ms commands: at %.3f %.3f, %.2f %.2f; %d ms commands: at %.3f %.3f, %.2f %.2f", chunks[0],
+			true_at (&t[0], 0), true_at (&t[0], 1), word_float (&t[0].state, 0), word_float (&t[0].state, 10),
+			chunks[i], true_at (&t[i], 0), true_at (&t[i], 1), word_float (&t[i].state, 0), word_float (&t[i].state, 10));
+	}
+	TEST_CHECK (true_at (&t[0], 0) > 64 || true_at (&t[0], 1) > 64);		// the ride went somewhere
+}
+
+// a command with no whole step in it leaves the wheels on the ground and the ground's entity as the step before
+static void test_short_commands (void)
+{
+	tape_step_t	t;
+	movecode_t	*m;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&t, MODE_BIKE);
+	ride (m, &t, 200, 25, 400, 0);
+	TEST_CHECK (t.pm.groundentity != NULL && (t.pm.s.pm_flags & PMF_ON_GROUND) && (t.state.words[21] & 3) == 3);
+	ride (m, &t, 3, 3, 400, 0);
+	TEST_CHECK (t.pm.groundentity != NULL && (t.pm.s.pm_flags & PMF_ON_GROUND) && (t.state.words[21] & 3) == 3);
+	Movecode_Close (m);
+}
+
+// the local words after steps: each in the range the presentation reads it in, the rider's own motion
+static void test_local_words (void)
+{
+	const movecode_local_t	*local;
+	tape_step_t	t;
+	movecode_t	*m;
+	float		speed, turn_slip;
+	int			i;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	TEST_CHECK (Movecode_Local (m) == NULL);		// no step yet
+	on_floor (&t, MODE_BIKE);
+	ride (m, &t, 2000, 25, 400, 0);
+	local = Movecode_Local (m);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (local->floats == LOCAL_FLOATS && local->ints == LOCAL_WORDS - LOCAL_FLOATS);
+	speed = local_float (local, LW_SPEED);
+	TEST_CHECK (fabsf (speed - speed_of (&t)) < 1 && speed > 100);
+	TEST_CHECK (local_float (local, LW_TOTAL) >= speed - 0.01f);
+	TEST_CHECK (local->words[LW_CONTACT] == 3);
+	TEST_CHECK (local_float (local, LW_GEAR) >= 1);
+	for (i = 0; i < LOCAL_FLOATS; i++)
+		TEST_CHECK (isfinite (local_float (local, i)));
+	TEST_CHECK (local_float (local, LW_ENGINE_PITCH) >= 0.25f
+		&& local_float (local, LW_ENGINE_PITCH) <= 4);
+	TEST_CHECK (local_float (local, LW_ENGINE_VOLUME) > 0.99f);		// full throttle
+	TEST_CHECK (local_float (local, LW_SKID_PITCH) >= 0.8f
+		&& local_float (local, LW_SKID_PITCH) <= 1.2f);
+	TEST_CHECK (local_float (local, LW_SLIP) < 0.05f);		// straight on: no smoke
+	ride (m, &t, 1000, 25, 400, 400);		// a hard turn to the right
+	local = Movecode_Local (m);
+	turn_slip = local_float (local, LW_SLIP);
+	TEST_CHECK (local_float (local, LW_YAW_RATE) < -0.1f);
+	TEST_CHECK (local_float (local, LW_LEAN) > 0.05f);
+	TEST_CHECK (turn_slip > 0.05f && turn_slip <= 1);		// the turn smokes
+	TEST_CHECK (local_float (local, LW_SKID_VOLUME) == turn_slip);
+	TEST_MSG ("speed %.1f, in the turn: yaw rate %.2f, slip %.3f", speed, local_float (local, LW_YAW_RATE),
+		turn_slip);
+	Movecode_Close (m);
+}
+
+// a drop onto the floor: no shake in the air, a shake at the landing, and a quarter of a second later it is mostly gone
+static void test_landing_shakes (void)
+{
+	const movecode_local_t	*local;
+	tape_step_t	t;
+	movecode_t	*m;
+	float		peak = 0, later;
+	int			i;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&t, MODE_BIKE);
+	t.pm.s.origin[2] += 8 * 200;		// 200 units up
+	t.pm.s.velocity[0] = 8 * 100;
+	for (i = 0; i < 80; i++)
+	{
+		ride (m, &t, 25, 25, 0, 0);
+		local = Movecode_Local (m);
+		TEST_ASSERT (local != NULL);
+		if (local_float (local, LW_SHAKE) > peak)
+			peak = local_float (local, LW_SHAKE);
+		if (i == 0)
+			TEST_CHECK (local_float (local, LW_SHAKE) == 0 && local->words[LW_CONTACT] == 0);
+	}
+	ride (m, &t, 25, 25, 0, 0);
+	later = local_float (Movecode_Local (m), LW_SHAKE);
+	Movecode_Close (m);
+	TEST_CHECK (peak > 4 && peak <= 16);
+	TEST_CHECK (later < 0.05f * peak);
+	TEST_MSG ("peak %.2f, at the end %.4f", peak, later);
+}
+
+// presets: preset 1 has less grip, and grip 700 (a thousandth of it each) overrides to the same, in the car's turn
+static void test_presets (void)
+{
+	tape_step_t	loose, override, normal;
+	movecode_t	*m;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&normal, MODE_CAR);
+	on_floor (&loose, MODE_CAR);
+	on_floor (&override, MODE_CAR);
+	loose.step.values[VALUE_PRESET] = 1;
+	override.step.values[VALUE_GRIP] = 700;
+	ride (m, &normal, 1500, 25, 400, 400);
+	ride (m, &loose, 1500, 25, 400, 400);
+	ride (m, &override, 1500, 25, 400, 400);
+	Movecode_Close (m);
+	TEST_CHECK (true_at (&normal, 0) != true_at (&loose, 0) || true_at (&normal, 1) != true_at (&loose, 1));
+	TEST_CHECK (fabsf (true_at (&override, 0) - true_at (&loose, 0)) < 0.001f
+		&& fabsf (true_at (&override, 1) - true_at (&loose, 1)) < 0.001f);
+	TEST_MSG ("normal at %.2f %.2f, loose %.2f %.2f, override %.2f %.2f", true_at (&normal, 0), true_at (&normal, 1),
+		true_at (&loose, 0), true_at (&loose, 1), true_at (&override, 0), true_at (&override, 1));
+}
+
 static int	floor_traces;		// floor_trace's calls, through counted_trace
 
 static trace_t counted_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
@@ -945,6 +1236,13 @@ TEST_LIST = {
 	{ "bike_leans", test_bike_leans },
 	{ "bike_climbs", test_bike_climbs },
 	{ "nonfinite_world", test_nonfinite_world },
+	{ "presentation", test_presentation },
+	{ "carry_draws", test_carry_draws },
+	{ "command_rates", test_command_rates },
+	{ "short_commands", test_short_commands },
+	{ "local_words", test_local_words },
+	{ "landing_shakes", test_landing_shakes },
+	{ "presets", test_presets },
 	{ "step_traces", test_step_traces },
 	{ NULL, NULL }
 };

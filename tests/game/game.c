@@ -25,6 +25,7 @@ See the GNU General Public License for more details.
 #include "../../game/kp_object_bounds.h"
 #include "../../game/kp_collision.h"
 #include "../../game/kp_file.h"
+#include "../../game/kp_move_values.h"
 #include "../../game/kp_move_wide.h"
 #include "../../game/kp_wide_tables.h"
 #include "../host/host.h"
@@ -756,6 +757,25 @@ static pmtype_t Scene_PmType (const char *s)
 	return (pmtype_t)Scene_Int (s, 0, 255);
 }
 
+static const kp_move_values_draft1_t	*mvals;	// the server's movement values table, or NULL
+
+// the client ent's movement value i becomes the index of the sound name ("": 0), through the server's extension
+static void Scene_ValueSound (edict_t *ent, char **argv)
+{
+	kp_move_values_t	v;
+	int					i = Scene_Int (argv[0], 0, KP_MOVE_VALUES_COUNT - 1);
+	int32_t				client = (int32_t)(ent - edicts) - 1;
+
+	if (!mvals || mvals->Get (client, &v) != KP_MOVE_VALUES_OK)
+	{
+		Scene_Error ("the server takes no movement values for", "ps valuesound");
+		return;
+	}
+	v.v[i] = argv[1][0] ? Scene_Sound (argv[1]) : 0;
+	if (mvals->Set (client, &v) != KP_MOVE_VALUES_OK)
+		Scene_Error ("the server takes no movement values for", "ps valuesound");
+}
+
 static void Scene_Ps (int argc, char **argv)
 {
 	edict_t			*ent;
@@ -792,6 +812,10 @@ static void Scene_Ps (int argc, char **argv)
 		ps->model_parts[Scene_Int (argv[4], 0, MAX_MODEL_PARTS - 1)].modelindex = argv[5][0] ? Scene_Model (argv[5]) : 0;
 	else if (!strcmp (field, "entpart") && argc == 7)
 		Scene_Part (&ent->s, argv + 4);	// a model part of the player's entity, as set's part
+	else if (!strcmp (field, "sound") && argc == 5)
+		ent->s.sound = argv[4][0] ? Scene_Sound (argv[4]) : 0;		// the player's entity's loop sound
+	else if (!strcmp (field, "valuesound") && argc == 6)
+		Scene_ValueSound (ent, argv + 4);
 	else if (!strcmp (field, "blend") && argc == 8)
 	{
 		for (i = 0; i < 4; i++)
@@ -2231,6 +2255,7 @@ static void Game_Shutdown (void)
 	gi.FreeTags (TAG_GAME);
 	wide = NULL;			// the table is not used from here (KP-RFC 0002, Section 5)
 	wtab = NULL;
+	mvals = NULL;
 	level_wide = false;
 	level_tables = false;
 }
@@ -2269,6 +2294,7 @@ void KP_EXT_CALL Game_SetExtensions (kp_get_extension_t GetExtension)
 	get_extension = GetExtension;
 	wide = GetExtension ? GetExtension (KP_MOVE_WIDE_DRAFT1) : NULL;
 	wtab = GetExtension ? GetExtension (KP_WIDE_TABLES_DRAFT1) : NULL;
+	mvals = GetExtension ? GetExtension (KP_MOVE_VALUES_DRAFT1) : NULL;
 }
 
 game_export_t *Game_GetAPI (game_import_t *import)

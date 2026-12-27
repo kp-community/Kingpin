@@ -72,6 +72,15 @@ See the GNU General Public License for more details.
 //                    each pair of faults refused with the earlier check's reason                  run_otrace_check_order
 //                    no world, or a world with no callback: the call traps, pm and step kept       run_otrace_no_world
 //   Movecode_Open    kp_io_offset calls kp_trace_oriented: outside a step                             open_otrace_io
+//                    the local region and the presentation table: each refusal with its reason,     decl_refusals
+//                    in the header's order; sizes 88 and 240 open, 216 refused
+//                    each refusal of a presentation entry in the header's order (mode, flags,      decl_present
+//                    numbers, words and sounds, wheels, unused fields) and the boundaries that pass
+//                    the table inside the memory, a mode twice; each mode's entry through           decl_present_table
+//                    Movecode_View, a copy the module keeps; none for a mode without one
+//   Movecode_Run     the local words after a step that succeeds; none before, after a refused      run_local
+//                    step
+//                    none without a region; Movecode_Presents for 240, 88 and no declaration       run_local_none
 #include <limits.h>
 #include <math.h>
 #include <setjmp.h>
@@ -1808,97 +1817,130 @@ static void test_decl_valid (void)
 	MOVEDECL_DECL, why }
 #define DECL_AT(at, why)			{ "at " #at, 0, sizeof(kpm_decl_t), 0, sizeof(kpm_decl_t), at, why }
 
-// each refusal of the declaration, in the header's order (a declaration with two faults gives the first), and the
-// boundary values that pass
+// the declarations test_decl_refusals opens: each refusal, in the header's order (a declaration with two faults gives
+// the first), and the boundary values that pass
+static const struct
+{
+	const char	*what;
+	size_t		field1;
+	int32_t		value1;
+	size_t		field2;
+	int32_t		value2;
+	int32_t		at;
+	const char	*why;
+} decl_cases[] = {
+	DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
+	DECL_AT (65536 - 87,
+		"kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
+	DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 240"),
+	DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 240"),
+	DECL_ONE (size, 216, "the declaration's size is 216, not 88 or 240"),
+	DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
+	DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
+	DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
+	DECL_ONE (modes[1], 15, "the declaration's modes[1] is 15 (0 to 9, or 16 to 255)"),
+	DECL_ONE (modes[1], 256, "the declaration's modes[1] is 256 (0 to 9, or 16 to 255)"),
+	DECL_ONE (modes[0], -1, "the declaration's modes[0] is -1 (0 to 9, or 16 to 255)"),
+	DECL_ONE (modes[1], 16, "the declaration's modes[1] is 16, as modes[0] is"),
+	DECL_ONE (num_values, -1, "the declaration's num_values is -1 (0 to 16)"),
+	DECL_ONE (num_values, 17, "the declaration's num_values is 17 (0 to 16)"),
+	DECL_ONE (state_floats, -1, "the declaration's state_floats is -1 (0 to 64)"),
+	DECL_ONE (state_ints, -1, "the declaration's state_ints is -1 (0 to 64)"),
+	DECL_ONE (state_ints, 65, "the declaration's state_ints is 65 (0 to 64)"),
+	DECL_TWO (state_floats, 33, state_ints, 32,
+		"the declaration's state_floats 33 and state_ints 32 are over 64 words"),
+	DECL_ONE (state_offset, 65536 - 7,
+		"the declaration's state record of 2 words at 65529 does not fit in the memory of 65536"),
+	DECL_ONE (state_offset, -4, "the declaration's state record of 2 words at -4 does not fit in the memory of 65536"),
+	DECL_ONE (state_offset, 1024 + 432 - 4,
+		"the declaration's state record of 2 words at 1452 overlaps the 432 bytes of the records at 1024"),
+	DECL_ONE (state_offset, 1024 - 4,
+		"the declaration's state record of 2 words at 1020 overlaps the 432 bytes of the records at 1024"),
+	DECL_ONE (view[0], 8, "the declaration's view[0] is 8 (bits of 7)"),
+	DECL_ONE (view[1], -1, "the declaration's view[1] is -1 (bits of 7)"),
+	DECL_ONE (view[1], KPM_VIEW_CHASE_HEADING, NULL),
+	DECL_TWO (view[1], KPM_VIEW_CHASE_HEADING, heading_word[1], 1,
+		"the declaration's heading_word[1] is 1 (a float word, 0 to 0)"),
+	DECL_TWO (view[0], KPM_VIEW_ALL, heading_word[0], -1,
+		"the declaration's heading_word[0] is -1 (a float word, 0 to 0)"),
+	DECL_TWO (view[0], KPM_VIEW_ROLL, heading_word[0], 1,
+		"the declaration's heading_word[0] is 1, without a heading (0)"),
+	DECL_TWO (state_floats, 0, view[0], KPM_VIEW_CHASE_HEADING,
+		"the declaration's heading_word[0] is 0 (a float word, 0 to -1)"),
+	DECL_ONE (local_floats, -1, "the declaration's local_floats is -1 (0 to 64)"),
+	DECL_ONE (local_floats, 65, "the declaration's local_floats is 65 (0 to 64)"),
+	DECL_ONE (local_ints, -1, "the declaration's local_ints is -1 (0 to 64)"),
+	DECL_TWO (local_floats, 33, local_ints, 31, NULL),
+	DECL_TWO (local_floats, 32, local_ints, 32, NULL),
+	DECL_TWO (local_floats, 33, local_ints, 32,
+		"the declaration's local_floats 33 and local_ints 32 are over 64 words"),
+	DECL_TWO (local_ints, 2, local_offset, -4,
+		"the declaration's local region of 2 words at -4 does not fit in the memory of 65536"),
+	DECL_TWO (local_floats, 2, local_offset, 65536 - 7,
+		"the declaration's local region of 2 words at 65529 does not fit in the memory of 65536"),
+	DECL_TWO (local_floats, 2, local_offset, 65536 - 8, NULL),
+	DECL_TWO (local_floats, 2, local_offset, 1024, NULL),	// the region may lie anywhere in the memory
+	DECL_ONE (local_offset, -1, NULL),						// a region of no words lies anywhere
+	DECL_ONE (present_count, -1, "the declaration's present_count is -1 (0 to 2)"),
+	DECL_ONE (present_count, 3, "the declaration's present_count is 3 (0 to 2)"),
+	DECL_TWO (num_modes, 1, present_count, 2, "the declaration's present_count is 2 (0 to 1)"),
+	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 196"),
+	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 196"),
+	DECL_ONE (present_size, 5, NULL),						// no table: its size and place are not read
+	DECL_ONE (present_offset, -1, NULL),
+	// two faults: the first in the header's order
+	DECL_TWO (view[0], 8, local_floats, -1, "the declaration's view[0] is 8"),
+	DECL_TWO (local_floats, -1, present_count, -1, "the declaration's local_floats is -1"),
+	DECL_TWO (local_ints, -1, present_count, 3, "the declaration's local_ints is -1"),
+	DECL_TWO (size, KPM_DECL_SIZE_1, local_floats, -1, NULL),	// a 1.23 declaration: nothing after it read
+	DECL_TWO (size, KPM_DECL_SIZE_1, present_count, 1, NULL),
+	DECL_TWO (size, 92, num_modes, 0, "the declaration's size is 92"),
+	DECL_TWO (state_offset, -4, view[0], 8, "the declaration's state record"),
+	DECL_TWO (num_modes, 0, num_values, 17, "the declaration's num_modes is 0"),
+	DECL_TWO (modes[0], 10, num_values, 17, "the declaration's modes[0] is 10"),
+	DECL_TWO (num_values, 17, state_floats, -1, "the declaration's num_values is 17"),
+	DECL_TWO (state_ints, -1, state_offset, -4, "the declaration's state_ints is -1"),
+	// the boundaries that pass
+	DECL_ONE (num_values, 0, NULL),
+	DECL_ONE (num_values, 16, NULL),
+	DECL_TWO (state_floats, 64, state_ints, 0, NULL),
+	DECL_TWO (state_floats, 0, state_ints, 64, NULL),
+	DECL_TWO (modes[0], 9, modes[1], 255, NULL),
+	DECL_TWO (modes[0], PM_NORMAL, modes[1], 16, NULL),
+	DECL_ONE (state_offset, 65536 - 8, NULL),
+	DECL_ONE (state_offset, 1024 + 432, NULL),
+	DECL_ONE (state_offset, 1024 - 8, NULL),
+	DECL_TWO (state_floats, 0, state_ints, 0, NULL),
+	DECL_TWO (view[0], KPM_VIEW_ALL, view[1], KPM_VIEW_ROLL | KPM_VIEW_PITCH, NULL),
+	DECL_TWO (num_modes, 1, view[1], 8, NULL),		// past num_modes: not read
+	DECL_TWO (num_modes, 1, heading_word[1], 5, NULL),
+	DECL_TWO (size, KPM_DECL_SIZE_1, view[0], 8, NULL),	// a 1.23 declaration: no view rules read
+	DECL_TWO (size, KPM_DECL_SIZE_1, heading_word[0], 5, NULL),
+};
+
+// each of decl_cases (the default declaration with its change); a record of no words, sixteen modes, the export's
+// call
 static void test_decl_refusals (void)
 {
-	static const struct
-	{
-		const char	*what;
-		size_t		field1;
-		int32_t		value1;
-		size_t		field2;
-		int32_t		value2;
-		int32_t		at;
-		const char	*why;
-	} cases[] = {
-		DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
-		DECL_AT (65536 - 87, "kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
-		DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 216"),
-		DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 216"),
-		DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
-		DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
-		DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
-		DECL_ONE (modes[1], 15, "the declaration's modes[1] is 15 (0 to 9, or 16 to 255)"),
-		DECL_ONE (modes[1], 256, "the declaration's modes[1] is 256 (0 to 9, or 16 to 255)"),
-		DECL_ONE (modes[0], -1, "the declaration's modes[0] is -1 (0 to 9, or 16 to 255)"),
-		DECL_ONE (modes[1], 16, "the declaration's modes[1] is 16, as modes[0] is"),
-		DECL_ONE (num_values, -1, "the declaration's num_values is -1 (0 to 16)"),
-		DECL_ONE (num_values, 17, "the declaration's num_values is 17 (0 to 16)"),
-		DECL_ONE (state_floats, -1, "the declaration's state_floats is -1 (0 to 64)"),
-		DECL_ONE (state_ints, -1, "the declaration's state_ints is -1 (0 to 64)"),
-		DECL_ONE (state_ints, 65, "the declaration's state_ints is 65 (0 to 64)"),
-		DECL_TWO (state_floats, 33, state_ints, 32, "the declaration's state_floats 33 and state_ints 32 are over 64 words"),
-		DECL_ONE (state_offset, 65536 - 7,
-			"the declaration's state record of 2 words at 65529 does not fit in the memory of 65536"),
-		DECL_ONE (state_offset, -4, "the declaration's state record of 2 words at -4 does not fit in the memory of 65536"),
-		DECL_ONE (state_offset, 1024 + 432 - 4,
-			"the declaration's state record of 2 words at 1452 overlaps the 432 bytes of the records at 1024"),
-		DECL_ONE (state_offset, 1024 - 4,
-			"the declaration's state record of 2 words at 1020 overlaps the 432 bytes of the records at 1024"),
-		DECL_ONE (view[0], 8, "the declaration's view[0] is 8 (bits of 7)"),
-		DECL_ONE (view[1], -1, "the declaration's view[1] is -1 (bits of 7)"),
-		DECL_ONE (view[1], KPM_VIEW_CHASE_HEADING, NULL),
-		DECL_TWO (view[1], KPM_VIEW_CHASE_HEADING, heading_word[1], 1,
-			"the declaration's heading_word[1] is 1 (a float word, 0 to 0)"),
-		DECL_TWO (view[0], KPM_VIEW_ALL, heading_word[0], -1,
-			"the declaration's heading_word[0] is -1 (a float word, 0 to 0)"),
-		DECL_TWO (view[0], KPM_VIEW_ROLL, heading_word[0], 1, "the declaration's heading_word[0] is 1, without a heading (0)"),
-		DECL_TWO (state_floats, 0, view[0], KPM_VIEW_CHASE_HEADING,
-			"the declaration's heading_word[0] is 0 (a float word, 0 to -1)"),
-		// two faults: the first in the header's order
-		DECL_TWO (size, 92, num_modes, 0, "the declaration's size is 92"),
-		DECL_TWO (state_offset, -4, view[0], 8, "the declaration's state record"),
-		DECL_TWO (num_modes, 0, num_values, 17, "the declaration's num_modes is 0"),
-		DECL_TWO (modes[0], 10, num_values, 17, "the declaration's modes[0] is 10"),
-		DECL_TWO (num_values, 17, state_floats, -1, "the declaration's num_values is 17"),
-		DECL_TWO (state_ints, -1, state_offset, -4, "the declaration's state_ints is -1"),
-		// the boundaries that pass
-		DECL_ONE (num_values, 0, NULL),
-		DECL_ONE (num_values, 16, NULL),
-		DECL_TWO (state_floats, 64, state_ints, 0, NULL),
-		DECL_TWO (state_floats, 0, state_ints, 64, NULL),
-		DECL_TWO (modes[0], 9, modes[1], 255, NULL),
-		DECL_TWO (modes[0], PM_NORMAL, modes[1], 16, NULL),
-		DECL_ONE (state_offset, 65536 - 8, NULL),
-		DECL_ONE (state_offset, 1024 + 432, NULL),
-		DECL_ONE (state_offset, 1024 - 8, NULL),
-		DECL_TWO (state_floats, 0, state_ints, 0, NULL),
-		DECL_TWO (view[0], KPM_VIEW_ALL, view[1], KPM_VIEW_ROLL | KPM_VIEW_PITCH, NULL),
-		DECL_TWO (num_modes, 1, view[1], 8, NULL),		// past num_modes: not read
-		DECL_TWO (num_modes, 1, heading_word[1], 5, NULL),
-		DECL_TWO (size, KPM_DECL_SIZE_1, view[0], 8, NULL),	// a 1.23 declaration: no view rules read
-		DECL_TWO (size, KPM_DECL_SIZE_1, heading_word[0], 5, NULL),
-	};
 	int			blocks = fake_zone_blocks, i;
 	kpm_decl_t	decl;
 	char		why[256];
 	movecode_t	*m;
 
-	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	for (i = 0; i < (int)(sizeof(decl_cases) / sizeof(decl_cases[0])); i++)
 	{
 		Movedecl_Default (&decl);
-		memcpy ((byte *)&decl + cases[i].field1, &cases[i].value1, sizeof(int32_t));
-		memcpy ((byte *)&decl + cases[i].field2, &cases[i].value2, sizeof(int32_t));
+		memcpy ((byte *)&decl + decl_cases[i].field1, &decl_cases[i].value1, sizeof(int32_t));
+		memcpy ((byte *)&decl + decl_cases[i].field2, &decl_cases[i].value2, sizeof(int32_t));
 		why[0] = 0;
-		m = Test_OpenDecl (&decl, cases[i].at, MOVEDECL_COUNTER, why, sizeof(why));
-		TEST_CASE (cases[i].what);
-		if (!cases[i].why)
+		m = Test_OpenDecl (&decl, decl_cases[i].at, MOVEDECL_COUNTER, why, sizeof(why));
+		TEST_CASE (decl_cases[i].what);
+		if (!decl_cases[i].why)
 			TEST_CHECK_ (m != NULL, "opens: %s", why);
 		else
 		{
 			TEST_CHECK (m == NULL);
-			TEST_CHECK_ (strstr (why, cases[i].why) != NULL, "reason \"%s\" has \"%s\"", why, cases[i].why);
+			TEST_CHECK_ (strstr (why, decl_cases[i].why) != NULL, "reason \"%s\" has \"%s\"", why, decl_cases[i].why);
 		}
 		Movecode_Close (m);
 	}
@@ -1926,7 +1968,7 @@ static void test_decl_refusals (void)
 	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
 	TEST_CHECK (!Movecode_Open (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 216"), "%s", why);
+	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 240"), "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
@@ -1937,7 +1979,8 @@ static void test_decl_view (void)
 	kpm_decl_t	decl;
 	char		why[256] = "";
 	movecode_t	*m;
-	int			word, size;
+	movecode_view_t	v;
+	int			size;
 
 	for (size = KPM_DECL_SIZE_1; size <= (int)sizeof(decl); size += (int)sizeof(decl) - KPM_DECL_SIZE_1)
 	{
@@ -1950,19 +1993,23 @@ static void test_decl_view (void)
 		decl.heading_word[1] = 2;
 		m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
 		TEST_ASSERT_ (m != NULL, "open: %s", why);
-		word = -1;
-		TEST_CHECK (Movecode_View (m, 16, &word) == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ROLL) && word == 0);
-		word = -1;
-		TEST_CHECK (Movecode_View (m, 17, &word) == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ALL)
-			&& word == (size == KPM_DECL_SIZE_1 ? 0 : 2));
-		word = -1;
-		TEST_CHECK (Movecode_View (m, PM_NORMAL, &word) == 0 && word == 0);
+		memset (&v, 0xFF, sizeof(v));
+		Movecode_View (m, 16, &v);
+		TEST_CHECK (v.rules == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ROLL) && v.heading_word == 0 && !v.present);
+		memset (&v, 0xFF, sizeof(v));
+		Movecode_View (m, 17, &v);
+		TEST_CHECK (v.rules == (size == KPM_DECL_SIZE_1 ? 0 : KPM_VIEW_ALL)
+			&& v.heading_word == (size == KPM_DECL_SIZE_1 ? 0 : 2) && !v.present);
+		memset (&v, 0xFF, sizeof(v));
+		Movecode_View (m, PM_NORMAL, &v);
+		TEST_CHECK (v.rules == 0 && v.heading_word == 0 && !v.present);
 		Movecode_Close (m);
 	}
 	m = OPEN (mod_poke);
 	TEST_ASSERT (m != NULL);
-	word = -1;
-	TEST_CHECK (Movecode_View (m, PM_NORMAL, &word) == 0 && word == 0);
+	memset (&v, 0xFF, sizeof(v));
+	Movecode_View (m, PM_NORMAL, &v);
+	TEST_CHECK (v.rules == 0 && v.heading_word == 0 && !v.present);
 	Movecode_Close (m);
 }
 
@@ -2162,6 +2209,348 @@ static void test_run_values_count (void)
 	}
 }
 
+// ---- the local words and the presentation ----
+
+// the default declaration with a local region of 4 float words and 1 integer word at the counter's record (its float
+// word, its integer word read as a float, then the first image's zeros) and a table of count entries at
+// MOVEDECL_PRESENT
+static void Test_PresentDecl (kpm_decl_t *decl, int count)
+{
+	Movedecl_Default (decl);
+	decl->local_offset = MOVEDECL_STATE;
+	decl->local_floats = 4;
+	decl->local_ints = 1;
+	decl->present_offset = MOVEDECL_PRESENT;
+	decl->present_count = count;
+	decl->present_size = sizeof(kpm_present_t);
+}
+
+// an entry for mode with every effect on and every number and word in range
+static void Test_PresentFull (kpm_present_t *p, int mode)
+{
+	static const kpm_voice_t	voices[KPM_MAX_VOICES] = { { 0, 0, 1 }, { 1, 2, 3 }, { 2, 0, 0 }, { 0, 1, 1 } };
+
+	memset (p, 0, sizeof(*p));
+	p->mode = mode;
+	p->flags = KPM_PRESENT_ALL;
+	p->speed[0] = 100;
+	p->speed[1] = 1000;
+	p->distance[0] = 64;
+	p->distance[1] = 128;
+	p->height[0] = -16;
+	p->height[1] = 32;
+	p->follow[0] = 5;
+	p->follow[1] = 10;
+	p->spring[0] = 8;
+	p->spring[1] = 12;
+	p->course = 0.5f;
+	p->roll = 0.25f;
+	p->fov[1] = 10;
+	p->look = 10;
+	p->shake_hz = 12;
+	p->smoke_slip = 0.25f;
+	p->shake_word = 1;
+	p->fov_word = 2;
+	p->slip_word = 3;
+	p->contact_word = 4;
+	p->num_wheels = 2;
+	VectorSet (p->wheel[0], 32, 16, -8);
+	VectorSet (p->wheel[1], -32, -16, -8);
+	memcpy (p->voice, voices, sizeof(voices));
+}
+
+// the declaring module with decl and the table present (KPM_MAX_MODES entries); NULL: why says why
+static movecode_t *Test_OpenPresent (const kpm_decl_t *decl, const kpm_present_t *present, char *why, int whysize)
+{
+	byte	data[MOVEDECL_MAX];
+	int		length = Movedecl_MakePresent (data, decl, MOVEDECL_DECL, present, MOVEDECL_COUNTER);
+
+	TEST_ASSERT (length <= MOVEDECL_MAX);
+	return Movecode_Open (data, length, why, whysize);
+}
+
+// a change of Test_PresentFull's entry: its flags, a float field (PF), an integer field or a float's bits (PI), or
+// both; why NULL: it opens
+#define PRESENT_NONE			sizeof(kpm_present_t)
+#define PF(flags, f, v, why)	{ #flags ", " #f " " #v, flags, offsetof (kpm_present_t, f), v, PRESENT_NONE, 0, why }
+#define PI(flags, f, v, why)	{ #flags ", " #f " " #v, flags, PRESENT_NONE, 0, offsetof (kpm_present_t, f), v, why }
+#define PFI(flags, f, v, g, w, why) \
+	{ #flags ", " #f " " #v ", " #g " " #w, flags, offsetof (kpm_present_t, f), v, offsetof (kpm_present_t, g), w, why }
+#define ALL						KPM_PRESENT_ALL
+#define NAN_BITS				0x7FC00000
+#define INF_BITS				0x7F800000
+
+// the presentation entries test_decl_present opens: each refusal, in the header's order (an entry with two faults
+// gives the first), and the boundary values that pass
+static const struct
+{
+	const char	*what;
+	int32_t		flags;
+	size_t		ffield;
+	float		fvalue;
+	size_t		ifield;
+	int32_t		ivalue;
+	const char	*why;
+} present_cases[] = {
+	PI (ALL, mode, 18, "the declaration's present[0].mode is 18, not a declared mode"),
+	PI (ALL, mode, PM_NORMAL, "the declaration's present[0].mode is 0, not a declared mode"),
+	PI (ALL, mode, 17, NULL),
+	PI (1024, mode, 16, "the declaration's present[0].flags is 1024 (bits of 1023)"),
+	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 1023)"),
+	PI (ALL & ~KPM_PRESENT_CAMERA, mode, 16,
+		"the declaration's present[0].flags is 1022, with a shake or a look (24) but no camera (1)"),
+	PI (KPM_PRESENT_LOOK, mode, 16,
+		"the declaration's present[0].flags is 16, with a shake or a look (24) but no camera (1)"),
+	// the numbers of a set flag
+	PF (ALL, speed[0], -1, "the declaration's present[0].speed[0] is -1 (0 to 65536)"),
+	PF (ALL, speed[1], 65537, "the declaration's present[0].speed[1] is 65537 (0 to 65536)"),
+	PF (ALL, speed[0], 1001, "the declaration's present[0].speed[1] is 1000, below speed[0] 1001"),
+	PF (ALL, speed[0], 1000, NULL),		// equal ends
+	PF (ALL, speed[0], 0, NULL),
+	PF (ALL, speed[1], 65536, NULL),
+	PF (ALL, distance[1], 1025, "the declaration's present[0].distance[1] is 1025 (0 to 1024)"),
+	PF (ALL, distance[0], -1, "the declaration's present[0].distance[0] is -1 (0 to 1024)"),
+	PF (ALL, height[0], -1025, "the declaration's present[0].height[0] is -1025 (-1024 to 1024)"),
+	PF (ALL, height[0], -1024, NULL),
+	PF (ALL, follow[0], 0, "the declaration's present[0].follow[0] is 0 (above 0, at most 1000)"),
+	PF (ALL, spring[1], 1000.5f, "the declaration's present[0].spring[1] is 1000.5 (above 0, at most 1000)"),
+	PF (ALL, spring[1], 1000, NULL),
+	PI (ALL, spring[0], INF_BITS, "the declaration's present[0].spring[0] is not a finite number"),
+	PF (ALL, course, 1.5f, "the declaration's present[0].course is 1.5 (0 to 1)"),
+	PI (ALL, course, NAN_BITS, "the declaration's present[0].course is not a finite number"),
+	PF (ALL, roll, -0.25f, "the declaration's present[0].roll is -0.25 (0 to 1)"),
+	PF (ALL, roll, 1, NULL),
+	PF (ALL, fov[1], 61, "the declaration's present[0].fov[1] is 61 (0 to 60)"),
+	PF (ALL, look, -46, "the declaration's present[0].look is -46 (-45 to 45)"),
+	PF (ALL, look, -45, NULL),
+	PF (ALL, shake_hz, 0, "the declaration's present[0].shake_hz is 0 (above 0, at most 25)"),
+	PF (ALL, shake_hz, 25.5f, "the declaration's present[0].shake_hz is 25.5 (above 0, at most 25)"),
+	PF (ALL, shake_hz, 25, NULL),
+	PF (ALL, smoke_slip, 1.5f, "the declaration's present[0].smoke_slip is 1.5 (0 to 1)"),
+	PF (KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SMOKE | (KPM_PRESENT_VOICE0 * 15), distance[0], 0,
+		"the declaration's present[0].distance[1] is 128, without its flag (0)"),	// speed is FOV's too
+	// the words and sounds of a set flag
+	PI (ALL, yaw_rate_word, 4, "the declaration's present[0].yaw_rate_word is 4 (a float word of the local region, "
+		"0 to 3)"),
+	PI (ALL, shake_word, -1,
+		"the declaration's present[0].shake_word is -1 (a float word of the local region, 0 to 3)"),
+	PI (ALL, fov_word, 3, NULL),
+	PI (ALL, slip_word, 4, "the declaration's present[0].slip_word is 4 (a float word"),
+	PI (ALL, contact_word, 3,
+		"the declaration's present[0].contact_word is 3 (an integer word of the local region, 4 to 4)"),
+	PI (ALL, contact_word, 5, "the declaration's present[0].contact_word is 5 (an integer word"),
+	PI (ALL, voice[1].pitch_word, 4, "the declaration's present[0].voice[1].pitch_word is 4 (a float word"),
+	PI (ALL, voice[3].volume_word, -1, "the declaration's present[0].voice[3].volume_word is -1 (a float word"),
+	PI (ALL, voice[3].sound, 3, "the declaration's present[0].voice[3].sound is 3 (0 to 2)"),
+	PI (ALL, voice[0].sound, -1, "the declaration's present[0].voice[0].sound is -1 (0 to 2)"),
+	PI (ALL, voice[0].sound, 2, NULL),
+	// the wheels
+	PI (ALL, num_wheels, 0, "the declaration's present[0].num_wheels is 0 (1 to 4)"),
+	PI (ALL, num_wheels, 5, "the declaration's present[0].num_wheels is 5 (1 to 4)"),
+	PI (ALL, num_wheels, 4, NULL),		// the wheels after the two given at 0, 0, 0
+	PF (ALL, wheel[1][2], 4097, "the declaration's present[0].wheel[1][2] is 4097 (-4096 to 4096)"),
+	PF (ALL, wheel[0][0], -4096, NULL),
+	PI (ALL, wheel[0][1], NAN_BITS, "the declaration's present[0].wheel[0][1] is not a finite number"),
+	// the fields no set flag uses
+	PI (KPM_PRESENT_CAMERA, mode, 16, "the declaration's present[0].fov[1] is 10, without its flag (0)"),
+	PI (ALL & ~KPM_PRESENT_FOV_WORD, mode, 16, "the declaration's present[0].fov_word is 2, without its flag (0)"),
+	PI (ALL & ~KPM_PRESENT_SMOKE, mode, 16,
+		"the declaration's present[0].smoke_slip is 0.25, without its flag (0)"),
+	PI (ALL & ~(KPM_PRESENT_VOICE0 << 2), mode, 16,
+		"the declaration's present[0].voice[2].sound is 2, without its flag (0)"),
+	PI (ALL, num_wheels, 1, "the declaration's present[0].wheel[1][0] is -32, past its wheels (0)"),
+	PF (ALL, wheel[3][2], 1, "the declaration's present[0].wheel[3][2] is 1, past its wheels (0)"),
+	PI (ALL & ~KPM_PRESENT_LOOK, look, (int32_t)0x80000000,
+		"the declaration's present[0].look is -0, without its flag"),
+	// two faults: the first in the header's order
+	PFI (ALL, course, 2, mode, 18, "the declaration's present[0].mode is 18"),
+	PFI (ALL, look, 50, yaw_rate_word, 9, "the declaration's present[0].look is 50"),
+	PFI (ALL, smoke_slip, 2, num_wheels, 0, "the declaration's present[0].smoke_slip is 2"),
+	PFI (ALL, speed[0], -1, contact_word, 0, "the declaration's present[0].speed[0] is -1"),
+	PFI (ALL & ~KPM_PRESENT_FOV, fov[0], 1, voice[2].sound, 3, "the declaration's present[0].voice[2].sound is 3"),
+	PFI (ALL & ~KPM_PRESENT_SHAKE, wheel[0][0], 5000, shake_word, 0,
+		"the declaration's present[0].wheel[0][0] is 5000"),
+};
+
+// each of present_cases: an entry of mode 16 in a table of one
+static void test_decl_present (void)
+{
+	kpm_decl_t		decl;
+	kpm_present_t	present[KPM_MAX_MODES];
+	char			why[256];
+	movecode_t		*m;
+	int				blocks = fake_zone_blocks, i;
+
+	for (i = 0; i < (int)(sizeof(present_cases) / sizeof(present_cases[0])); i++)
+	{
+		Test_PresentDecl (&decl, 1);
+		memset (present, 0, sizeof(present));
+		Test_PresentFull (&present[0], 16);
+		present[0].flags = present_cases[i].flags;
+		if (present_cases[i].ffield != PRESENT_NONE)
+			memcpy ((byte *)&present[0] + present_cases[i].ffield, &present_cases[i].fvalue, sizeof(float));
+		if (present_cases[i].ifield != PRESENT_NONE)
+			memcpy ((byte *)&present[0] + present_cases[i].ifield, &present_cases[i].ivalue, sizeof(int32_t));
+		why[0] = 0;
+		m = Test_OpenPresent (&decl, present, why, sizeof(why));
+		TEST_CASE (present_cases[i].what);
+		if (!present_cases[i].why)
+			TEST_CHECK_ (m != NULL, "opens: %s", why);
+		else
+		{
+			TEST_CHECK (m == NULL);
+			TEST_CHECK_ (strstr (why, present_cases[i].why) != NULL, "reason \"%s\" has \"%s\"", why,
+				present_cases[i].why);
+		}
+		Movecode_Close (m);
+	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+#undef PF
+#undef PI
+#undef PFI
+#undef ALL
+
+// the table: inside the memory (at its end, and one byte past), a mode in two entries, every field 0 with no flag; each
+// mode's checked entry through Movecode_View, kept by the module (none for a mode without one)
+static void test_decl_present_table (void)
+{
+	kpm_decl_t		decl;
+	kpm_present_t	present[KPM_MAX_MODES];
+	movecode_view_t	v;
+	char			why[256] = "";
+	movecode_t		*m;
+
+	Test_PresentDecl (&decl, 2);
+	memset (present, 0, sizeof(present));
+	Test_PresentFull (&present[0], 16);
+	Test_PresentFull (&present[1], 16);
+	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[1].mode is 16, as present[0].mode is"), "%s", why);
+
+	decl.present_offset = 65536 - 2 * (int)sizeof(kpm_present_t) + 1;
+	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why,
+		"the declaration's presentation of 2 entries at 65145 does not fit in the memory of 65536"), "%s", why);
+	decl.present_offset = -4;
+	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
+	TEST_CHECK_ (strstr (why, "of 2 entries at -4 does not fit") != NULL, "%s", why);
+	decl.present_offset = 65536 - 2 * (int)sizeof(kpm_present_t);		// zeros there: mode 0 is not declared
+	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].mode is 0, not a declared mode"), "%s", why);
+
+	// an entry with no flag and every other field 0; a full one for mode 17
+	decl.present_offset = MOVEDECL_PRESENT;
+	memset (&present[0], 0, sizeof(present[0]));
+	present[0].mode = 16;
+	Test_PresentFull (&present[1], 17);
+	m = Test_OpenPresent (&decl, present, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	memset (&v, 0xFF, sizeof(v));
+	Movecode_View (m, 17, &v);
+	TEST_CHECK (v.present != NULL && v.present != present + 1
+		&& !memcmp ((const byte *)v.present, (const byte *)&present[1], sizeof(present[1])));	// the bits as given
+	TEST_CHECK (v.rules == 0 && v.heading_word == 0);
+	Movecode_View (m, 16, &v);
+	TEST_CHECK (v.present != NULL && v.present->mode == 16 && v.present->flags == 0);
+	Movecode_View (m, PM_NORMAL, &v);
+	TEST_CHECK (v.present == NULL);
+	Movecode_Close (m);
+
+	// a mode without an entry
+	decl.present_count = 1;
+	present[0] = present[1];
+	m = Test_OpenPresent (&decl, present, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	Movecode_View (m, 16, &v);
+	TEST_CHECK (v.present == NULL);
+	Movecode_View (m, 17, &v);
+	TEST_CHECK (v.present != NULL && v.present->mode == 17);
+	Movecode_Close (m);
+}
+
+// the local words of the last step: none before one, the region's words after one that succeeds (the record's words as
+// the step left them, the first image's after them), none after a refused step
+static void test_run_local (void)
+{
+	const movecode_local_t	*local;
+	kpm_decl_t				decl;
+	pmstate_t				state;
+	pmove_t					pm;
+	char					why[256] = "";
+	movecode_t				*m;
+	int						variant;
+
+	Test_PresentDecl (&decl, 0);
+	decl.local_floats = 1;
+	decl.local_ints = 2;
+	m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (Movecode_Local (m) == NULL && Movecode_Presents (m));
+	Test_Pmove (&pm);
+	Test_State (&state);
+	TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+	local = Movecode_Local (m);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK_ (local->floats == 1 && local->ints == 2 && local->words[0] == 0x40400000 && local->words[1] == 46
+		&& local->words[2] == 0, "%d %d: %x %d %d", local->floats, local->ints, (unsigned)local->words[0],
+		local->words[1], local->words[2]);
+	TEST_CHECK (!Movecode_Local (m)->words[3]);
+	Movecode_Close (m);
+
+	// a refused step (a NaN float word, a trap): none; a step that succeeds, then one refused (a movement type out):
+	// none
+	for (variant = MOVEDECL_NAN; variant <= MOVEDECL_TRAP; variant += MOVEDECL_TRAP - MOVEDECL_NAN)
+	{
+		TEST_CASE_ ("variant %d", variant);
+		m = Test_OpenDecl (&decl, MOVEDECL_DECL, variant, why, sizeof(why));
+		TEST_ASSERT_ (m != NULL, "open: %s", why);
+		Test_Pmove (&pm);
+		TEST_CHECK (!Test_StepState (m, &pm, NULL, why, sizeof(why)));
+		TEST_CHECK (Movecode_Local (m) == NULL);
+		Movecode_Close (m);
+	}
+	m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_PMTYPE, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	Test_Pmove (&pm);
+	TEST_CHECK_ (Test_StepState (m, &pm, NULL, why, sizeof(why)), "%s", why);
+	TEST_CHECK (Movecode_Local (m) != NULL);
+	pm.cmd.upmove = 12;		// writes s.pm_type 12: refused
+	TEST_CHECK (!Test_StepState (m, &pm, NULL, why, sizeof(why)));
+	TEST_CHECK (Movecode_Local (m) == NULL);
+	Movecode_Close (m);
+}
+
+// no local words without a region (a declaration without one, a 1.23 declaration, none); Movecode_Presents: a
+// declaration longer than KPM_DECL_SIZE_1
+static void test_run_local_none (void)
+{
+	kpm_decl_t	decl;
+	pmove_t		pm;
+	char		why[256] = "";
+	movecode_t	*m;
+
+	m = Test_OpenDefault (MOVEDECL_COUNTER);
+	TEST_ASSERT (m != NULL);
+	Test_Pmove (&pm);
+	TEST_CHECK_ (Test_StepState (m, &pm, NULL, why, sizeof(why)), "%s", why);
+	TEST_CHECK (Movecode_Local (m) == NULL && Movecode_Presents (m));
+	Movecode_Close (m);
+	Movedecl_Default (&decl);
+	decl.size = KPM_DECL_SIZE_1;
+	m = Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_COUNTER, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (!Movecode_Presents (m));
+	Movecode_Close (m);
+	m = OPEN (mod_poke);
+	TEST_ASSERT (m != NULL);
+	Test_Pmove (&pm);
+	TEST_CHECK_ (Movecode_Run (m, &pm, &(pmstep_t){ 0 }, NULL, NULL, why, sizeof(why)), "%s", why);
+	TEST_CHECK (Movecode_Local (m) == NULL && !Movecode_Presents (m));
+	Movecode_Close (m);
+}
+
 TEST_LIST = {
 	{ "store_path", test_store_path },
 	{ "check_valid", test_check_valid },
@@ -2201,6 +2590,10 @@ TEST_LIST = {
 	{ "decl_refusals", test_decl_refusals },
 	{ "decl_view", test_decl_view },
 	{ "decl_none", test_decl_none },
+	{ "decl_present", test_decl_present },
+	{ "decl_present_table", test_decl_present_table },
+	{ "run_local", test_run_local },
+	{ "run_local_none", test_run_local_none },
 	{ "run_state", test_run_state },
 	{ "run_state_kept", test_run_state_kept },
 	{ "run_state_nonfinite", test_run_state_nonfinite },
