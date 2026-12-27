@@ -129,6 +129,15 @@ extern int num_cl_weaponmodels;
 // (the move on 32-bit positions); CL_MOVE_NONE, any other (the client does not predict)
 typedef enum {CL_MOVE_CLASSIC, CL_MOVE_WIDE, CL_MOVE_NONE} cl_move_t;
 
+// where the crosshair goes while a movement module's chase camera draws (cl_modview.c, CL_ModuleAimMark)
+typedef struct
+{
+	qboolean	marked;		// the view is a module's chase camera, off the aim line: the crosshair is at mark, or nowhere
+	qboolean	visible;	// with marked: the aim point is in front of the view and inside it
+	float		mark[2];	// with visible: the aim point on the screen, pixels
+	vec3_t		forward;	// with marked: the aim's direction
+} claim_t;
+
 //
 // the client_state_t structure is wiped completely at every
 // server map change
@@ -180,6 +189,8 @@ typedef struct
 	refdef_t	refdef;
 
 	vec3_t		v_forward, v_right, v_up;	// set when refdef.angles is set
+	claim_t		aim;		// the frame's aim, set by the scene when it rebuilds the view (cl_modview.c); read by
+							// the crosshair
 
 	//
 	// transient data from server
@@ -380,6 +391,8 @@ extern	cvar_t	*hand;
 extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
 extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
 extern	cvar_t	*cam_motion;		// 0 to 1: a module camera's own roll, look, shake and field of view
+// 0: a module camera keeps to its course; 1: it turns to the aim as its mode declares; 2: it stays on the aim
+extern	cvar_t	*cam_aim;
 extern	vec3_t	cam_hull_mins, cam_hull_maxs;	// the chase camera's box, traced from the eye
 extern	cvar_t	*hudtalk, *hudguys;
 extern	cvar_t	*r_sfx_pause, *r_lightflares;
@@ -601,6 +614,9 @@ void CL_RunDLights (void);
 void CL_RunLightStyles (void);
 
 void CL_AddEntities (void);
+// where the scene draws the entity this frame, as CL_AddPacketEntities places it: the current origin with
+// RF_FRAMELERP or RF_BEAM in renderfx, else the previous and current origins blended by cl_lerp_move
+void	CL_EntityDrawnOrigin (const centity_t *cent, int renderfx, vec3_t origin);
 void CL_AddDLights (void);
 void CL_AddTEnts (void);
 void CL_AddLightStyles (void);

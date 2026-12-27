@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
 
 // the effects the scene draws from the predicted state: off for a frame whose state is not all numbers
 #define CL_PRESENT_SCENE	(KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SHAKE \
-							| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE)
+							| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE | KPM_PRESENT_AIM)
 
 // the heading in the predicted record's float word word, in degrees; false when the record is another movement type's
 // than the frame's, or the word in degrees is not a number

@@ -1884,8 +1884,9 @@ static const struct
 	DECL_ONE (present_count, -1, "the declaration's present_count is -1 (0 to 2)"),
 	DECL_ONE (present_count, 3, "the declaration's present_count is 3 (0 to 2)"),
 	DECL_TWO (num_modes, 1, present_count, 2, "the declaration's present_count is 2 (0 to 1)"),
-	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 196"),
-	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 196"),
+	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 204"),
+	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 204"),
+	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 204"),
 	DECL_ONE (present_size, 5, NULL),						// no table: its size and place are not read
 	DECL_ONE (present_offset, -1, NULL),
 	// two faults: the first in the header's order
@@ -2257,6 +2258,8 @@ static void Test_PresentFull (kpm_present_t *p, int mode)
 	VectorSet (p->wheel[0], 32, 16, -8);
 	VectorSet (p->wheel[1], -32, -16, -8);
 	memcpy (p->voice, voices, sizeof(voices));
+	p->aim_hold = 0.6f;
+	p->aim_follow = 12;
 }
 
 // the declaring module with decl and the table present (KPM_MAX_MODES entries); NULL: why says why
@@ -2295,12 +2298,24 @@ static const struct
 	PI (ALL, mode, 18, "the declaration's present[0].mode is 18, not a declared mode"),
 	PI (ALL, mode, PM_NORMAL, "the declaration's present[0].mode is 0, not a declared mode"),
 	PI (ALL, mode, 17, NULL),
-	PI (1024, mode, 16, "the declaration's present[0].flags is 1024 (bits of 1023)"),
-	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 1023)"),
+	PI (2048, mode, 16, "the declaration's present[0].flags is 2048 (bits of 2047)"),
+	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 2047)"),
 	PI (ALL & ~KPM_PRESENT_CAMERA, mode, 16,
-		"the declaration's present[0].flags is 1022, with a shake or a look (24) but no camera (1)"),
+		"the declaration's present[0].flags is 2046, with a shake, a look or an aim (1048) but no camera (1)"),
 	PI (KPM_PRESENT_LOOK, mode, 16,
-		"the declaration's present[0].flags is 16, with a shake or a look (24) but no camera (1)"),
+		"the declaration's present[0].flags is 16, with a shake, a look or an aim (1048) but no camera (1)"),
+	PI (KPM_PRESENT_AIM, mode, 16,
+		"the declaration's present[0].flags is 1024, with a shake, a look or an aim (1048) but no camera (1)"),
+	// the aim, not in a mode of 2 to 5 or 7 to 9 (the camera's own numbers read first, and the rule comes before them);
+	// modes 1 and 6 may have it
+#define AIM_MODE(m) \
+	PI (KPM_PRESENT_CAMERA | KPM_PRESENT_AIM, mode, m, \
+		"the declaration's present[0].flags has the aim (1024), which a mode of 2 to 5 or 7 to 9 cannot have")
+	AIM_MODE (PM_HOVERCAR), AIM_MODE (PM_HOVERCAR_GROUND), AIM_MODE (PM_BIKE), AIM_MODE (PM_CAR),
+	AIM_MODE (PM_DEAD), AIM_MODE (PM_GIB), AIM_MODE (PM_FREEZE),
+#undef AIM_MODE
+	PI (ALL, mode, PM_NORMAL_WITH_JETPACK, NULL),
+	PI (ALL, mode, PM_SPECTATOR, NULL),
 	// the numbers of a set flag
 	PF (ALL, speed[0], -1, "the declaration's present[0].speed[0] is -1 (0 to 65536)"),
 	PF (ALL, speed[1], 65537, "the declaration's present[0].speed[1] is 65537 (0 to 65536)"),
@@ -2329,6 +2344,18 @@ static const struct
 	PF (ALL, smoke_slip, 1.5f, "the declaration's present[0].smoke_slip is 1.5 (0 to 1)"),
 	PF (KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SMOKE | (KPM_PRESENT_VOICE0 * 15), distance[0], 0,
 		"the declaration's present[0].distance[1] is 128, without its flag (0)"),	// speed is FOV's too
+	// the aim's numbers
+	PF (ALL, aim_hold, 0, "the declaration's present[0].aim_hold is 0 (above 0, at most 10)"),
+	PI (ALL, aim_hold, (int32_t)0x80000000, "the declaration's present[0].aim_hold is -0 (above 0, at most 10)"),
+	PI (ALL, aim_hold, NAN_BITS, "the declaration's present[0].aim_hold is not a finite number"),
+	PI (ALL, aim_hold, INF_BITS, "the declaration's present[0].aim_hold is not a finite number"),
+	PF (ALL, aim_hold, 10.001f, "the declaration's present[0].aim_hold is 10.001 (above 0, at most 10)"),
+	PF (ALL, aim_hold, 10, NULL),
+	PF (ALL, aim_hold, 0.001f, NULL),
+	PF (ALL, aim_follow, 0, "the declaration's present[0].aim_follow is 0 (above 0, at most 1000)"),
+	PF (ALL, aim_follow, 1000.5f, "the declaration's present[0].aim_follow is 1000.5 (above 0, at most 1000)"),
+	PI (ALL, aim_follow, NAN_BITS, "the declaration's present[0].aim_follow is not a finite number"),
+	PF (ALL, aim_follow, 1000, NULL),
 	// the words and sounds of a set flag
 	PI (ALL, yaw_rate_word, 4, "the declaration's present[0].yaw_rate_word is 4 (a float word of the local region, "
 		"0 to 3)"),
@@ -2358,6 +2385,11 @@ static const struct
 		"the declaration's present[0].smoke_slip is 0.25, without its flag (0)"),
 	PI (ALL & ~(KPM_PRESENT_VOICE0 << 2), mode, 16,
 		"the declaration's present[0].voice[2].sound is 2, without its flag (0)"),
+	PI (ALL & ~KPM_PRESENT_AIM, mode, 16, "the declaration's present[0].aim_hold is 0.6, without its flag (0)"),
+	PFI (ALL & ~KPM_PRESENT_AIM, aim_hold, 0, aim_follow, 0, NULL),
+	PF (ALL & ~KPM_PRESENT_AIM, aim_hold, 0, "the declaration's present[0].aim_follow is 12, without its flag (0)"),
+	PI (ALL & ~KPM_PRESENT_AIM, aim_hold, (int32_t)0x80000000,
+		"the declaration's present[0].aim_hold is -0, without its flag"),
 	PI (ALL, num_wheels, 1, "the declaration's present[0].wheel[1][0] is -32, past its wheels (0)"),
 	PF (ALL, wheel[3][2], 1, "the declaration's present[0].wheel[3][2] is 1, past its wheels (0)"),
 	PI (ALL & ~KPM_PRESENT_LOOK, look, (int32_t)0x80000000,
@@ -2379,11 +2411,13 @@ static void test_decl_present (void)
 	kpm_present_t	present[KPM_MAX_MODES];
 	char			why[256];
 	movecode_t		*m;
-	int				blocks = fake_zone_blocks, i;
+	int				blocks = fake_zone_blocks, i, j;
 
 	for (i = 0; i < (int)(sizeof(present_cases) / sizeof(present_cases[0])); i++)
 	{
 		Test_PresentDecl (&decl, 1);
+		for (j = PM_NORMAL_WITH_JETPACK ; j <= PM_FREEZE ; j++)	// the engine's modes 1 to 9 too, for the aim's rule
+			decl.modes[decl.num_modes++] = j;
 		memset (present, 0, sizeof(present));
 		Test_PresentFull (&present[0], 16);
 		present[0].flags = present_cases[i].flags;
@@ -2432,7 +2466,7 @@ static void test_decl_present_table (void)
 	decl.present_offset = 65536 - 2 * (int)sizeof(kpm_present_t) + 1;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why,
-		"the declaration's presentation of 2 entries at 65145 does not fit in the memory of 65536"), "%s", why);
+		"the declaration's presentation of 2 entries at 65129 does not fit in the memory of 65536"), "%s", why);
 	decl.present_offset = -4;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "of 2 entries at -4 does not fit") != NULL, "%s", why);
@@ -2452,6 +2486,8 @@ static void test_decl_present_table (void)
 	TEST_CHECK (v.present != NULL && v.present != present + 1
 		&& !memcmp ((const byte *)v.present, (const byte *)&present[1], sizeof(present[1])));	// the bits as given
 	TEST_CHECK (v.rules == 0 && v.heading_word == 0);
+	TEST_CHECK (v.present != NULL && (v.present->flags & KPM_PRESENT_AIM) && v.present->aim_hold == 0.6f
+		&& v.present->aim_follow == 12);
 	Movecode_View (m, 16, &v);
 	TEST_CHECK (v.present != NULL && v.present->mode == 16 && v.present->flags == 0);
 	Movecode_View (m, PM_NORMAL, &v);

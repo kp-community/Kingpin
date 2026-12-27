@@ -25,6 +25,8 @@ See the GNU General Public License for more details.
 //   several                the nearest, in any order               map 0.5, box 0.25, model 0.75                      oriented_nearest_wins
 //   the two masks          the map's and the entities'             different masks                                    oriented_masks_are_separate
 //   CL_WorldTrace          the box branch                          a box entity                                       box_trace_takes_the_box_branch
+//   the entities' places   their states' (origins NULL), or the    drawn places in the range's order, across the      drawn_origins_*
+//                          view's origins                          ring's end
 #include <math.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -61,6 +63,7 @@ static cl_world_t view (int first, int count)
 	w.count = count;
 	w.models = model_ptrs;
 	w.num_models = (int)(sizeof(model_ptrs) / sizeof(model_ptrs[0]));
+	w.origins = NULL;
 	return w;
 }
 
@@ -644,6 +647,82 @@ static void test_box_trace_takes_the_box_branch (void)
 	TEST_CHECK (fake_ocall_count == 0);
 }
 
+// the drawn places of a view of the ring's last slot and its first, in the range's order: x of each, y 0, z 0
+static const float	drawn[2 * 3] = { 60, 0, 0, 180, 0, 0 };
+
+// a box entity in the ring's last slot, drawn nearer than its state, and one in the first, drawn farther: the box trace
+// meets the first where it is drawn, and the second not at its state's place
+static void test_drawn_origins_box_trace (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_box (RING - 1, 5, 100, 16, 24, 40);
+	ent_box (0, 6, 30, 8, 24, 40);
+	w = view (RING - 1, 2);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0] && t.endpos[0] == 22);		// the states' places
+	w.origins = drawn;
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[RING - 1] && t.endpos[0] == 44);
+}
+
+// the oriented trace is given each entity's drawn place
+static void test_drawn_origins_oriented_trace (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		bmins = {-16, -16, -24}, bmaxs = {16, 16, 40};
+
+	world_open ();
+	ent_box (RING - 1, 5, 100, 16, 24, 40);
+	ent_box (0, 6, 30, 16, 24, 40);
+	FakeCM_OrientedAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.25f, CONTENTS_MONSTER);
+	w = view (RING - 1, 2);
+	w.origins = drawn;
+	t = oriented_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[RING - 1]);
+	TEST_CHECK (fake_ocall_count == 3);		// the map, then the two boxes in the range's order
+	TEST_CHECK (fake_ocalls[1].transformed && fake_ocalls[1].origin[0] == 60 && fake_ocalls[1].origin[1] == 0);
+	TEST_CHECK (fake_ocalls[2].transformed && fake_ocalls[2].origin[0] == 180 && fake_ocalls[2].origin[1] == 0);
+}
+
+// the see-through trace passes an alpha entity where it is drawn and stops at the solid one where it is drawn
+static void test_drawn_origins_through_alpha (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	const float	places[2 * 3] = { 60, 0, 0, 120, 0, 0 };
+
+	world_open ();
+	ent_box (RING - 1, 5, 100, 8, 24, 40);
+	ents[RING - 1].renderfx2 = RF2_SURF_ALPHA;
+	ent_box (0, 6, 30, 8, 24, 40);
+	w = view (RING - 1, 2);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0] && t.endpos[0] == 22);		// the states' places
+	w.origins = places;
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0] && t.endpos[0] == 112);
+}
+
+// the contents of a point are the inline model's where it is drawn, not at its state's place
+static void test_drawn_origins_point_contents (void)
+{
+	cl_world_t	w;
+	vec3_t		at_state = {50, 0, 0}, at_drawn = {180, 0, 0};
+
+	world_open ();
+	ent_box (RING - 1, 5, 100, 16, 24, 40);
+	ent_model (0, 7, 50, 8, CONTENTS_WATER);
+	w = view (RING - 1, 2);
+	TEST_CHECK (CL_WorldPointContents (&w, at_state) == CONTENTS_WATER);
+	w.origins = drawn;
+	TEST_CHECK (CL_WorldPointContents (&w, at_drawn) == CONTENTS_WATER);
+	TEST_CHECK (CL_WorldPointContents (&w, at_state) == 0);
+}
+
 TEST_LIST = {
 	{ "map_only_hit", test_map_only_hit },
 	{ "no_hit_leaves_the_trace_alone", test_no_hit_leaves_the_trace_alone },
@@ -676,5 +755,9 @@ TEST_LIST = {
 	{ "oriented_nearest_wins", test_oriented_nearest_wins },
 	{ "oriented_masks_are_separate", test_oriented_masks_are_separate },
 	{ "box_trace_takes_the_box_branch", test_box_trace_takes_the_box_branch },
+	{ "drawn_origins_box_trace", test_drawn_origins_box_trace },
+	{ "drawn_origins_oriented_trace", test_drawn_origins_oriented_trace },
+	{ "drawn_origins_through_alpha", test_drawn_origins_through_alpha },
+	{ "drawn_origins_point_contents", test_drawn_origins_point_contents },
 	{ NULL, NULL }
 };
