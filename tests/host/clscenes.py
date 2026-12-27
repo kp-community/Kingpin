@@ -106,10 +106,15 @@ class Scene:
     def cl(self, frame: int, command: str) -> None:
         self.cl_lines.append(f"cl {frame} {command}")
 
+    def server_lines(self) -> list[str]:
+        """the sv lines in the order the stub game reads them (by map, then frame): the stub game reads them from
+        KP_GAME_SCENE too, when no host runs the scene"""
+        return [line for _, _, line in sorted(self.sv_lines, key=lambda t: t[:2])]
+
     def text(self) -> str:
         head = [f"# {line}" for line in textwrap.wrap(self.doc, 116)]
-        sv = [line for _, _, line in sorted(self.sv_lines, key=lambda t: t[:2])]
-        return "\n".join([*head, f"map {self.map}", f"frames {self.frames}", *sv, *self.cl_lines]) + "\n"
+        lines = [*head, f"map {self.map}", f"frames {self.frames}", *self.server_lines(), *self.cl_lines]
+        return "\n".join(lines) + "\n"
 
 
 SCENES: dict[str, Callable[[], Scene]] = {}
@@ -1007,6 +1012,26 @@ def stuff_alias_loop() -> Scene:
     s.prints += ["looped ", "ALIAS_LOOP_COUNT", "still here "]
     s.log_count[r'ev=print msg="looped '] = 1
     s.log_count[r"ev=log\.repeats repeats=15$"] = 1
+    return s
+
+
+@scene
+def stuff_kpnp_refused() -> Scene:
+    """The player turns cl_kpnp on (a scene's client offers protocol 32 only, unless the scene says otherwise), and the
+    server sends the client `set cl_kpnp 0` and `cl_kpnp 0`: the client refuses both by name, as it refuses the other
+    settings only the player may change, and cl_kpnp keeps its value. A server's text cannot change the protocol the
+    player offers."""
+    s = new(stuff_kpnp_refused)
+    s.cl(1, "set cl_kpnp 1")
+    s.sv(ENTER, "stuff", "set cl_kpnp 0\n")
+    s.sv(ENTER + 2, "stuff", "cl_kpnp 0\n")
+    s.cl(150, "cl_kpnp")
+    s.prints += [
+        "cl_kpnp can only be used locally: set cl_kpnp 0",
+        "cl_kpnp can only be used locally: cl_kpnp 0",
+        '"cl_kpnp" is "1"',
+    ]
+    s.never.append('"cl_kpnp" is "0"')
     return s
 
 
@@ -3855,6 +3880,33 @@ def new_kpnp(f: Callable[[], Scene], frames: int = FRAMES, *, twin: bool = True)
     return s
 
 
+def over_kpnp(original: Callable[[], Scene], *, in_game: bool = True) -> Callable[[], Scene]:
+    """the scene `original` played over KPNP, with its protocol 32 twin: the same lines and the same prints, a hash file
+    of its own. in_game: the client is in the game at the end, as new_kpnp asks (false for a scene that disconnects)"""
+
+    def played() -> Scene:
+        s = original()
+        s.doc = f"Over KPNP, with its protocol 32 twin, the scene {original.__name__}: {s.doc}"
+        s.kpnp, s.twin = True, True
+        if in_game:
+            s.cl(s.frames - 5, "host_state")
+            s.prints.append("host_state client 4 server 2")
+        return s
+
+    played.__name__ = "kpnp_" + original.__name__
+    return played
+
+
+# a server's console text runs on a KPNP connection as on protocol 32: the scenes of protocol 32's stuffed text again
+scene(over_kpnp(stuff_refused))
+scene(over_kpnp(stuff_bind))
+scene(over_kpnp(stuff_bind_restore, in_game=False))
+scene(over_kpnp(exec_downloaded))
+scene(over_kpnp(exec_server_files))
+scene(over_kpnp(stuff_crash_refused))
+scene(over_kpnp(stuff_kpnp_refused))
+
+
 @scene
 def kpnp_entities() -> Scene:
     """Entities over KPNP: one spawned with the map and one in the game, one that moves, turns and animates, a model and
@@ -3977,10 +4029,10 @@ def kpnp_hud() -> Scene:
 @scene
 def kpnp_stuff() -> Scene:
     """One stuffed message over KPNP holds a say (the client sends it back with cmd), a bind, a sound to play and an
-    exec: the say reaches the server and comes back as a chat print, the bind and the exec are discarded with a line
-    (the bind is not in the list of binds, the exec's file does not run), and the sound is registered. The message is
-    not played over protocol 32, whose client runs the bind and the exec."""
-    s = new_kpnp(kpnp_stuff, twin=False)
+    exec, and the client runs it as it runs it over protocol 32: the say reaches the server and comes back as a chat
+    print, the bind is in the list of binds as the server's, the exec's file runs and the sound is registered. The
+    client-state log is the protocol 32 twin's."""
+    s = new_kpnp(kpnp_stuff)
     s.home_files["kpnp_stuffed.cfg"] = "set kpnp_ran 1\n"
     s.cl(5, "set kpnp_ran 0")
     s.sv(ENTER, "stuff", "cmd say stuffed say\nbind j +moveup\nplay gen/stuffed.wav\nexec kpnp_stuffed.cfg\n")
@@ -3989,11 +4041,191 @@ def kpnp_stuff() -> Scene:
     s.cl(170, "soundlist")
     s.prints += [
         "unnamed: stuffed say",
-        'The server\'s command "bind" is not run: a KPNP connection runs no console text from the server',
-        '"kpnp_ran" is "0"',
+        '"kpnp_ran" is "1"',
+        'j "+moveup" (server)',
         "  not loaded  : gen/stuffed.wav",
     ]
-    s.never += ['"kpnp_ran" is "1"', 'j "+moveup"']
+    s.never += ["is not run", '"kpnp_ran" is "0"']
+    return s
+
+
+# ---- a game's console text over KPNP: the words kpnp_game_text and host.game_words (gamewords.py) send ----
+# The stub game stuffs what a game's code stuffs to its clients, and answers a word the client does not know (a check
+# word: a first word that starts with kpcheck or with byte 127) with the name and the arguments it got, so that the
+# expanded values show. A scene's word cannot hold a double quote, so a cvar set to a quoted value is in kpgame.cfg,
+# which the stuffed text execs.
+
+DEL = chr(127)  # the first byte of a game's check word, and of kpded2's patch words
+GAME_PRESETS = (  # the player's settings before the game's text: each is changed by it, or shown by a check word
+    "set kpver 1.22",
+    "set m_pitch 0.011",
+    "set m_yaw 0.011",
+    "set gl_clear 0",
+    "set gl_polyblend 1",
+    "set fov 90",
+    "set sensitivity 3",
+    "set cl_nodelta 1",
+    "set kpran 0",
+    "set kpcv x",
+    "set antilag 0",
+)
+GAME_CFG = 'set kpran 1\nset kpcv ""\nset antilag "1"\n'
+GAME_BEGIN = "kpcheckb $kpver\n"  # stuffed from ClientBegin: before the client's first snapshot, on KPNP
+GAME_WORDS = (  # the messages of one pass, in order
+    "kpcheckv $kpver\n",
+    f"{DEL}kpchk $m_pitch $gl_clear $gl_polyblend\n",
+    f"{DEL}p nosuchword\n",  # kpded2's patch word: never acted on, never forwarded
+    "exec kpgame.cfg\n",
+    "fov 75\n",
+    "sensitivity 4.5\n",
+    "m_pitch 0.022\n",
+    "m_yaw 0.022\n",
+    "gl_polyblend 2\n",
+    "cl_nodelta 0\n",
+    "cmd kpcheckc $fov\n",
+    "bind j +moveup\n",
+    "bindlist\n",
+    "play gen/stuffed.wav\n",
+    "unbind j\n",
+    "set kpsplit ",  # a command a game splits over two messages
+    "joined\n",
+    "kpchecks $kpsplit\n",
+    "kpcheckx $fov $sensitivity $m_pitch $m_yaw $gl_polyblend $cl_nodelta\n",
+    "kpcheckg $kpran [$kpcv] $antilag\n",
+)
+GAME_ANSWERS = (  # what the first pass makes the client print, with the answers of the stub game
+    "check name=[kpcheckb] args=[1.22]",
+    "check name=[kpcheckv] args=[1.22]",
+    "check name=[?kpchk] args=[0.011 0 1]",
+    "check name=[kpcheckx] args=[75 4.5 0.022 0.022 2 0]",
+    "check name=[kpcheckc] args=[75]",
+    "check name=[kpcheckg] args=[1 [] 1]",
+    'Server bound j to "+moveup"',
+    'j "+moveup" (server)',
+    "unbind can only be used locally: unbind j",
+)
+GAME_LATER = (  # the second pass, after the player set kpver again and the first pass changed the other settings
+    "check name=[kpcheckv] args=[1.23]",
+    "check name=[?kpchk] args=[0.022 0 2]",
+)
+GAME_NEVER = ("is not run", "check name=[?p]", 'Unknown command "kpcheck', f'Unknown command "{DEL}')
+GAME_CVARS = (  # a cvar and its value after the first pass: the client prints it when asked
+    ("fov", "75"),
+    ("sensitivity", "4.5"),
+    ("m_pitch", "0.022"),
+    ("m_yaw", "0.022"),
+    ("gl_polyblend", "2"),
+    ("cl_nodelta", "0"),
+    ("antilag", "1"),
+    ("kpran", "1"),
+    ("kpcv", ""),
+)
+GAME_TEXT_MAX = 1023  # what beginstuff holds
+
+
+def game_text_words(s: Scene, tail: str | None = None) -> None:
+    """a game's text for the scene s: the player's settings (cl lines of frame 1), kpgame.cfg, the word stuffed from
+    ClientBegin, and (tail None, a host scene) the pass of words at ENTER and again at ENTER + 6, after the player sets
+    kpver again at host frame 130, with the answers each must print. With a tail (host.game_words: a real client, for
+    which no frame says when it is in the game) one message from ClientBegin holds the word, the pass and the tail, and
+    only the first pass's answers are expected."""
+    for preset in GAME_PRESETS:
+        s.cl(1, preset)
+    s.home_files["kpgame.cfg"] = GAME_CFG
+    s.prints += GAME_ANSWERS
+    s.never += GAME_NEVER
+    if tail is not None:
+        text = GAME_BEGIN + "".join(GAME_WORDS) + tail
+        if len(text) > GAME_TEXT_MAX:
+            msg = f"a game's text of {len(text)} bytes is more than beginstuff holds"
+            raise ValueError(msg)
+        s.sv(0, "beginstuff", text)
+        return
+    s.sv(0, "beginstuff", GAME_BEGIN)
+    s.cl(130, "set kpver 1.23")
+    for frame in (ENTER, ENTER + 6):
+        for word in GAME_WORDS:
+            s.sv(frame, "stuff", word)
+    s.prints += GAME_LATER
+
+
+@scene
+def kpnp_game_text() -> Scene:
+    """What a game stuffs to a client runs over KPNP as over protocol 32, against the protocol 32 twin: a check word
+    from ClientBegin, before the client's first snapshot (it is forwarded to the game, which answers with what it
+    got), then
+    at ENTER and again later in the level a check word with cvars expanded, kpded2's patch word (never acted on, never
+    forwarded), an exec of a file that sets cvars (one to an empty value, one in quotes), settings (fov, sensitivity,
+    m_pitch, m_yaw, gl_polyblend, cl_nodelta), a cmd with a cvar to expand, a bind shown as the server's by bindlist, a
+    sound to play, an unbind (refused by name), and a command split over two messages of one server frame. The answers
+    show the values the words set, and the cl lines print the cvars. Never a line that says the text is not run, an
+    unknown check word, or the answer to the patch word. The twin's client-state log holds the same prints, so the
+    value of the split command's check word (kpchecks) is whatever protocol 32 gives."""
+    s = new_kpnp(kpnp_game_text)
+    game_text_words(s)
+    for k, (cvar, value) in enumerate(GAME_CVARS):
+        s.cl(200 + k, cvar)
+        s.prints.append(f'"{cvar}" is "{value}"')
+    s.cl(210, "soundlist")
+    s.prints.append("  not loaded  : gen/stuffed.wav")
+    return s
+
+
+@scene
+def kpnp_stuff_signon() -> Scene:
+    """A game stuffs protocol 32's sign-on words in the middle of the level to a KPNP client: changing, precache,
+    precache 1 and `cmd new`. The client stays in the game: it prints no change of map and goes to no loading plaque
+    (with developer set it says changing and precache are protocol 32's sign-on and not run), and the server counts
+    the `new` the client forwards as one sign-on command ignored; the player's ClientBegin runs once. Then the game
+    stuffs reconnect: the client closes its connection with the reason finished, connects again over KPNP and is in
+    the game at the end. No twin: protocol 32 changes level on these words."""
+    s = new_kpnp(kpnp_stuff_signon, frames=550, twin=False)
+    s.cl(1, "set developer 1")
+    for k, text in enumerate(("changing", "precache", "precache 1", "cmd new")):
+        s.sv(ENTER + 5 + k, "stuff", text + "\n")
+    s.sv(ENTER + 15, "stuff", "reconnect\n")
+    s.prints += [
+        ENTERED,
+        '"changing" is protocol 32\'s sign-on: not run on a KPNP connection',
+        '"precache" is protocol 32\'s sign-on: not run on a KPNP connection',
+        "reconnecting...",
+    ]
+    s.never += ["Changing map..."]
+    s.log += [r"ev=kpnp\.closed server=.* reason=finished"]
+    s.log_count[CLIENT_CLOSED] = 2  # the first connection's, at the reconnect, and the second's, at the end
+    s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 2  # a level on each connection
+    s.log_count[r"ev=kpnp\.closed conn=\S+ client=.* signon_ignored=1( |$)"] = 1  # the `new`, once
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_game_sound() -> Scene:
+    """A game that writes a sound message itself (message 11: the flags, the sound, the entity and channel, here with
+    the volume and the attenuation in the last) over KPNP: three messages to the player alone, the first and the
+    last reliable and the second not, each of a sound the game's sound table names. The client's mixer plays them as
+    over protocol 32; its output is captured (Scene.capture) and the hash file holds the capture's hash. The twin is
+    the protocol 32 client, whose mixer is not captured."""
+    s = new_kpnp(kpnp_game_sound)
+    s.capture = True
+    s.home_files["sound/gen/hand.wav"] = wav(300)
+    s.sv(0, "cs", "sound", 1, "gen/hand.wav")
+    channel = 1 * 8 + 2  # the player's entity, channel 2
+    s.sv(ENTER, "msg", "unicast_r", "bbbs", 11, 8, 1, channel)
+    s.sv(ENTER + 10, "msg", "unicast", "bbbs", 11, 8, 1, channel)
+    s.sv(ENTER + 20, "msg", "unicast_r", "bbbbbs", 11, 11, 1, 128, 64, channel)
+    return s
+
+
+@scene
+def kpnp_game_tail() -> Scene:
+    """A game whose status bar runs past its configuration string's slot, over KPNP, against the protocol 32 twin: the
+    bar is set padded with spaces to 128 bytes, which fill slots 7 and 8, so that its ending zero is the first byte of
+    slot 9; then the game's own write of slot 9 adds the tail. The client's status bar string is the bar and the tail
+    together, as in the twin's log (the cs lines of slots 7 and 9)."""
+    s = new_kpnp(kpnp_game_tail)
+    s.sv(ENTER, "cs", "statusbar", 0, "xv 0 yb -24 string head".ljust(128))
+    s.sv(ENTER + 5, "cs", "statusbar", 2, "xv 0 yb -48 string tail")
     return s
 
 
