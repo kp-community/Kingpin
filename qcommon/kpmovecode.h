@@ -215,6 +215,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * module that uses none of them runs on any engine that has KP_DRAFT_MOVECODE_1. While the interface is a draft, a new
  * ability comes as a new host call (an engine without it refuses the module at load) or at the end of the declaration
  * (its size telling which); once a release carries a declaration's size, a longer declaration takes a gate of its own.
+ * These gates are enforced at the server's door: a server closes, at its HELLO, a remote client that lacks a gate its
+ * module needs. A client does not check that they are active; it plays what its server sends.
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes (its view rules, local words
  * and presentation), presentation entries of sizeof (kpm_present_t) bytes (present_size), and these KPM_PRESENT_*
