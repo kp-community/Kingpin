@@ -85,8 +85,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   14      (integer) the wheels' contact bits, as record word 21
  *
  * The presentation (one entry for each type; its numbers are at the end of the file): the chase camera, the field of
- * view by speed, the look into a turn, the shake, the wheels' smoke and two voices (the engine's, on the rider's entity
- * loop sound, and the skid's, on the sound of movement value 3).
+ * view by speed, the look into a turn, the shake, the wheels' smoke, two voices (the engine's, on the rider's entity
+ * loop sound, and the skid's, on the sound of movement value 3) and the camera's turn to the player's aim.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -218,19 +218,21 @@ static local_t	local;		// the local words, which the step fills for the engine
 
 // the presentation, one entry for each type: the chase camera (behind and above the eye, by speed; the direction it
 // follows the vehicle and the course by their own rates; the roll the lean gives), the field of view by speed, the look
-// into a turn, the shake, the wheels' smoke, and two voices
+// into a turn, the shake, the wheels' smoke, two voices, and the turn to the player's aim (the camera follows the view's
+// yaw at 12 a second and stays 0.6 s after the player stops aiming; both are starting values a ride settles)
 static const kpm_present_t	present[2] =
 {
 	{	// the car
 		.mode = MODE_CAR,
 		.flags = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
-			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1),
+			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1) | KPM_PRESENT_AIM,
 		.speed = { 200, 1200 },
 		.distance = { 100, 150 }, .height = { 24, 32 },
 		.follow = { 5, 8 }, .spring = { 7, 12 },
 		.course = 0.6f, .roll = 0,
 		.fov = { 0, 10 },
 		.look = 4,
+		.aim_hold = 0.6f, .aim_follow = 12,
 		.shake_hz = 7,
 		.smoke_slip = 0.05f,
 		.yaw_rate_word = LW_YAW_RATE, .shake_word = LW_SHAKE, .slip_word = LW_SLIP,
@@ -244,13 +246,14 @@ static const kpm_present_t	present[2] =
 	{	// the bike
 		.mode = MODE_BIKE,
 		.flags = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
-			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1),
+			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1) | KPM_PRESENT_AIM,
 		.speed = { 200, 1200 },
 		.distance = { 80, 120 }, .height = { 20, 28 },
 		.follow = { 6, 10 }, .spring = { 8, 14 },
 		.course = 0.6f, .roll = 0.4f,
 		.fov = { 0, 12 },
 		.look = 6,
+		.aim_hold = 0.6f, .aim_follow = 12,
 		.shake_hz = 8,
 		.smoke_slip = 0.05f,
 		.yaw_rate_word = LW_YAW_RATE, .shake_word = LW_SHAKE, .slip_word = LW_SLIP,
