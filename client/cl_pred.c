@@ -21,6 +21,89 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 #include "../qcommon/movelevel.h"
+#include "cl_predwatch.h"
+
+static predwatch_t	cl_predwatch;
+static int			cl_predwatch_count;		// the cl.servercount it was cleared for
+static int			cl_predwatch_seq;		// the command whose step it saw last
+
+// the prediction watch, cleared at a level's start; NULL while the client's movement is not a module
+static predwatch_t *CL_PredWatch (void)
+{
+	if (!Movelevel_ClientRunsModule ())
+		return NULL;
+	if (cl_predwatch_count != cl.servercount)
+	{
+		CL_PredWatchClear (&cl_predwatch);
+		cl_predwatch_count = cl.servercount;
+		cl_predwatch_seq = 0;
+	}
+	return &cl_predwatch;
+}
+
+// the snapshot's check, which gave delta and len (CL_PredictCheck), to the watch
+static void CL_PredWatchChecked (const int delta[3], int len)
+{
+	predwatch_t	*w = CL_PredWatch ();
+	predcheck_t	c;
+	int			i;
+
+	if (!w)
+		return;
+	c.srv_frame = cl.frame.serverframe;
+	c.ack = cls.netchan.incoming_acknowledged;
+	c.realtime = cls.realtime;
+	for (i = 0; i < 3; i++)
+	{
+		c.server[i] = cl.frame.pmw.origin[i];
+		c.delta[i] = delta[i];
+		c.predicted[i] = (int)((int64_t)c.server[i] - delta[i]);
+	}
+	c.len = len;
+	c.pm_type = cl.frame.playerstate.pmove.pm_type;
+	c.mode = cl.pred.mode;
+	c.pm_flags = cl.frame.playerstate.pmove.pm_flags;
+	CL_PredWatchCheck (w, &c);
+}
+
+// the number of a trace's entity: the world's 0 (CL_WorldTrace), a solid entity's its own; -1 for none
+static int CL_PredWatchEntity (struct edict_s *ent)
+{
+	if (!ent)
+		return -1;
+	if (ent == (struct edict_s *)1)
+		return 0;
+	return ((const entity_state_t *)ent)->number;
+}
+
+// the last sent command's predicted step to the watch, once per command (CL_PredictMovement)
+static void CL_PredWatchStepped (void)
+{
+	const prediction_t	*p = &cl.pred;
+	const usercmd_t		*cmd = &cl.cmds[p->end_seq & (CMD_BACKUP-1)];
+	predwatch_t			*w;
+	predstep_t			s;
+
+	if (!KPLOG_ON (LA_MOVE, LL_INFO) || !(w = CL_PredWatch ()) || p->end_seq == cl_predwatch_seq)
+		return;
+	cl_predwatch_seq = p->end_seq;
+	memset (&s, 0, sizeof(s));
+	s.srv_frame = cl.frame.serverframe;
+	s.ack = cls.netchan.incoming_acknowledged;
+	s.realtime = cls.realtime;
+	VectorCopy (p->end, s.at);
+	VectorCopy (p->mins, s.mins);
+	VectorCopy (p->maxs, s.maxs);
+	VectorCopy (p->velocity, s.velocity);
+	s.pm_type = p->pm_type;
+	s.mode = p->mode;
+	s.ground = p->ground;
+	s.asks = cmd->forwardmove || cmd->sidemove || cmd->upmove;
+	VectorCopy (cl.frame.pmw.origin, s.server);
+	s.trace = CL_PMTrace;
+	s.entity = CL_PredWatchEntity;
+	CL_PredWatchStep (w, &s);
+}
 
 /*
 ===================
@@ -37,6 +120,7 @@ void CL_CheckPredictionError (void)
 		return;
 
 	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, cl.frame.pmw.origin, delta);
+	CL_PredWatchChecked (delta, len);
 	if (len <= PRED_TELEPORT)
 	{
 		if (cl_showmiss->value && (delta[0] || delta[1] || delta[2]) )
@@ -102,6 +186,7 @@ void CL_PredictMovement (void)
 	if (cl.movement == CL_MOVE_NONE)
 		for (i=0 ; i<3 ; i++)
 			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
+	CL_PredWatchStepped ();
 }
 
 

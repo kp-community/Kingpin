@@ -143,14 +143,32 @@ static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *ste
 	PM_WidenState (&pm->s, w);
 }
 
+// the last sent command's step, which ran with sequence seq and left pm, *w and *state, kept in p for the prediction watch
+static void CL_KeepStep (prediction_t *p, int seq, const pmove_t *pm, const pmwide_t *w, const pmstate_t *state)
+{
+	int		i;
+
+	p->end_seq = seq;
+	for (i = 0; i < 3; i++)
+	{
+		p->end[i] = w->origin[i] * 0.125;
+		p->velocity[i] = w->velocity[i] * 0.125;
+	}
+	VectorCopy (pm->mins, p->mins);
+	VectorCopy (pm->maxs, p->maxs);
+	p->pm_type = pm->s.pm_type;
+	p->mode = state->mode;
+	p->ground = pm->groundentity != NULL;
+}
+
 /*
 =================
 CL_Predict
 
 Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state (the
 position and velocity from in->basew: held in 32 bits with in->wide, else the classic move's 16-bit ones), and writes
-the result to p: the view origin and angles, the stair step, the vehicle angles, the movement state record and the
-origin after each command. Besides
+the result to p: the view origin and angles, the stair step, the vehicle angles, the movement state record, the
+origin after each command and the last sent command's step. Besides
 in and the movement's results, it reads only what it wrote to p before (the origins, and the commands whose stair step it
 has taken). Returns false when more than CMD_BACKUP commands are outstanding: p is left as it was.
 =================
@@ -217,6 +235,8 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 		}
 		VectorCopy (step.vehicle_vec, p->view_vec);
 	}
+	if (frame_ran)
+		CL_KeepStep (p, current - 1, &pm, &w, &state);
 
 	// the stair step of the last command sent. With cl_async several frames are drawn per command: the step is taken once
 	// per command (it restarted the smoothing on each of those frames), and not again if it was taken while the command
