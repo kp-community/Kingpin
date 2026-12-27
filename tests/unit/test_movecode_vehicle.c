@@ -703,86 +703,6 @@ static void test_bike_leans (void)
 	TEST_MSG ("lean %.3f (roll %.1f) turning, %.4f straight on", turning, roll, straight);
 }
 
-// the bike at full throttle from rest on the flat, over the ramp's foot and its crest and on to the platform: it ends
-// at the platform's height, 24.25 above it (the body rides that far above the ground), and no sweep or ray of any step
-// starts inside the solid
-static void test_bike_climbs (void)
-{
-	tape_step_t	t;
-	movecode_t	*m;
-	float		z;
-	int			i, solid = 0;
-
-	Fake_Reset ();
-	m = open_module ();
-	TEST_ASSERT (m != NULL);
-	base_record (&t, MODE_BIKE);
-	t.pm.trace = ramp_trace;
-	t.world.trace_oriented = ramp_oriented;
-	t.pm.s.origin[0] = 64 * 8;
-	for (i = 0; i < 260; i++)
-	{
-		drive (m, &t, 1, 400, 0, true);
-		solid += Movecode_Traces (m)->startsolid + Movecode_Traces (m)->allsolid;
-	}
-	Movecode_Close (m);
-	z = t.pm.s.origin[2] / 8.0f;
-	TEST_CHECK (t.pm.s.origin[0] > (RAMP_X1 + 64) * 8);
-	TEST_CHECK (z > RAMP_TOP + 23 && z < RAMP_TOP + 26);
-	TEST_CHECK (solid == 0);
-	TEST_MSG ("ends at x %.1f, z %.2f, speed %.1f; %d traces from a solid", t.pm.s.origin[0] / 8.0f, z, speed_of (&t),
-		solid);
-}
-
-// the largest finite floats in every float a trace gives
-static trace_t largest_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
-{
-	trace_t	tr;
-	float	f = (to_bits (start[0]) ^ to_bits (end[1])) & 1 ? -FLT_MAX : FLT_MAX;
-
-	memset (&tr, 0, sizeof(tr));
-	tr.surface = &world_surface;
-	tr.fraction = FLT_MAX;
-	VectorSet (tr.endpos, f, -f, f);
-	VectorSet (tr.plane.normal, FLT_MAX, f, FLT_MAX);
-	tr.plane.dist = f;
-	return tr;
-}
-
-static trace_t largest_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
-{
-	vec3_t	mins = { 0, 0, 0 }, maxs = { 0, 0, 0 }, from, to;
-
-	VectorCopy (start, from);
-	VectorCopy (end, to);
-	return largest_trace (from, mins, maxs, to);
-}
-
-static void test_nonfinite_world (void)
-{
-	tape_step_t	t;
-	movecode_t	*m;
-	rng_t		r;
-	int			i, refused = 0, bad = 0;
-
-	Fake_Reset ();
-	m = open_module ();
-	TEST_ASSERT (m != NULL);
-	r.s = TAPE_SEED;
-	fresh_record (&r, &t);
-	for (i = 0; i < 500; i++)
-	{
-		random_record (&r, &t);
-		t.pm.trace = largest_trace;
-		t.world.trace_oriented = largest_oriented;
-		refused += !step (m, &t);
-		bad += Movecode_StateRefused (m, t.state.words) != -1;
-	}
-	Movecode_Close (m);
-	TEST_CHECK (refused == 0 && bad == 0);
-	TEST_MSG ("%d steps refused, %d records with a word that is not finite", refused, bad);
-}
-
 // ---- a ramp: solid below z = 0, and below the slope z = (x - RAMP_X0) / 4 up to the platform at RAMP_TOP ----
 
 // the box's lowest reach along the unit n: the support of its corners, from mins, maxs and axes (NULL: upright)
@@ -887,6 +807,86 @@ static trace_t ramp_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 static trace_t ramp_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
 {
 	return ramp_sweep (start, end, box->mins, box->maxs, box->axis);
+}
+
+// the bike at full throttle from rest on the flat, over the ramp's foot and its crest and on to the platform: it ends
+// at the platform's height, 24.25 above it (the body rides that far above the ground), and no sweep or ray of any step
+// starts inside the solid
+static void test_bike_climbs (void)
+{
+	tape_step_t	t;
+	movecode_t	*m;
+	float		z;
+	int			i, solid = 0;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	base_record (&t, MODE_BIKE);
+	t.pm.trace = ramp_trace;
+	t.world.trace_oriented = ramp_oriented;
+	t.pm.s.origin[0] = 64 * 8;
+	for (i = 0; i < 260; i++)
+	{
+		drive (m, &t, 1, 400, 0, true);
+		solid += Movecode_Traces (m)->startsolid + Movecode_Traces (m)->allsolid;
+	}
+	Movecode_Close (m);
+	z = t.pm.s.origin[2] / 8.0f;
+	TEST_CHECK (t.pm.s.origin[0] > (RAMP_X1 + 64) * 8);
+	TEST_CHECK (z > RAMP_TOP + 23 && z < RAMP_TOP + 26);
+	TEST_CHECK (solid == 0);
+	TEST_MSG ("ends at x %.1f, z %.2f, speed %.1f; %d traces from a solid", t.pm.s.origin[0] / 8.0f, z, speed_of (&t),
+		solid);
+}
+
+// the largest finite floats in every float a trace gives
+static trace_t largest_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	trace_t	tr;
+	float	f = (to_bits (start[0]) ^ to_bits (end[1])) & 1 ? -FLT_MAX : FLT_MAX;
+
+	memset (&tr, 0, sizeof(tr));
+	tr.surface = &world_surface;
+	tr.fraction = FLT_MAX;
+	VectorSet (tr.endpos, f, -f, f);
+	VectorSet (tr.plane.normal, FLT_MAX, f, FLT_MAX);
+	tr.plane.dist = f;
+	return tr;
+}
+
+static trace_t largest_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+{
+	vec3_t	mins = { 0, 0, 0 }, maxs = { 0, 0, 0 }, from, to;
+
+	VectorCopy (start, from);
+	VectorCopy (end, to);
+	return largest_trace (from, mins, maxs, to);
+}
+
+static void test_nonfinite_world (void)
+{
+	tape_step_t	t;
+	movecode_t	*m;
+	rng_t		r;
+	int			i, refused = 0, bad = 0;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	r.s = TAPE_SEED;
+	fresh_record (&r, &t);
+	for (i = 0; i < 500; i++)
+	{
+		random_record (&r, &t);
+		t.pm.trace = largest_trace;
+		t.world.trace_oriented = largest_oriented;
+		refused += !step (m, &t);
+		bad += Movecode_StateRefused (m, t.state.words) != -1;
+	}
+	Movecode_Close (m);
+	TEST_CHECK (refused == 0 && bad == 0);
+	TEST_MSG ("%d steps refused, %d records with a word that is not finite", refused, bad);
 }
 
 static int	floor_traces;		// floor_trace's calls, through counted_trace
