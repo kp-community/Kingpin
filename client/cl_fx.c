@@ -691,6 +691,39 @@ void CL_ParticleEffect3 (vec3_t org, vec3_t dir, int color, int count)
 	}
 }
 
+#define SMOKE_PUFF_COLOR	6		// a grey of the palette
+#define SMOKE_PUFF_ALPHA	0.6f
+#define SMOKE_PUFF_LIFE		1.2f	// seconds it takes to fade
+
+/*
+===============
+CL_SmokePuff
+
+One particle of wheel smoke at org moving at vel, which rises a little and fades; none when the pool is empty. The
+caller gives the spread (there is no random source here), so the same calls draw the same smoke.
+===============
+*/
+void CL_SmokePuff (vec3_t org, vec3_t vel)
+{
+	cparticle_t	*p;
+
+	if (!free_particles)
+		return;
+	p = free_particles;
+	free_particles = p->next;
+	p->next = active_particles;
+	active_particles = p;
+
+	p->time = cl.time;
+	p->color = SMOKE_PUFF_COLOR;
+	VectorCopy (org, p->org);
+	VectorCopy (vel, p->vel);
+	p->accel[0] = p->accel[1] = 0;
+	p->accel[2] = PARTICLE_GRAVITY * 0.5f;
+	p->alpha = SMOKE_PUFF_ALPHA;
+	p->alphavel = -SMOKE_PUFF_ALPHA / SMOKE_PUFF_LIFE;
+}
+
 cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b)
 {
 	cspark_t	*p;
