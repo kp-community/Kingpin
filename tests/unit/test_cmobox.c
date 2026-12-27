@@ -44,10 +44,9 @@ See the GNU General Public License for more details.
 //     open (separate_open): a cube without its -z side (a corner outside the range searched): -1
 //     the limits (separate_limits): a prism of 16 slanted sides and two caps, and the wedges, under turned boxes:
 //       never more planes than CMO_MaxPlanes, nothing written past the scratch or the planes, the prism's dists
-//       within 1/256 of the extent of its corners; the sizes' formulas. More corners than the limit (-1) comes from
-//       CMH_Side, which CMO_Separate passes on: unit.cmsphere's hull_too_many reaches it with planes whose normals
-//       are short of unit length. More edge directions than the limit (-1) has no case: a convex brush of n sides
-//       has at most 3 n - 6 edges
+//       within 1/256 of the extent of its corners; the sizes' formulas. More corners than the limit is cmhull's
+//       refusal (unit.cmsphere, hull_too_many: planes with normals of half length reach it); more edge directions
+//       than the limit is not a partition a test here reaches
 //     rounding up (separate_rounding): a cube far from the origin under a box turned by 30 degrees: each dist is the
 //       least float at or above the cube's extent along the plane's stored float normal (22 planes)
 #include <float.h>
@@ -640,6 +639,9 @@ static void test_separate_limits (void)
 	TEST_CHECK (CMO_MaxPlanes (1) == 24 && CMO_MaxPlanes (18) == 6 + 18 * 18);
 	TEST_CHECK (CMO_ScratchDoubles (1) > 0 && CMO_ScratchDoubles (18) > CMO_ScratchDoubles (17));
 	TEST_CHECK (CMO_ScratchDoubles (INT32_MAX) == INT32_MAX && CMO_MaxPlanes (INT32_MAX) == INT32_MAX);
+	for (i=1 ; i<=256 ; i++)	// the shaped traces' one scratch serves the sphere's clip too
+		if (!TEST_CHECK (CMO_ScratchDoubles (i) >= CMH_ScratchDoubles (i)))
+			TEST_MSG ("%d sides: %d doubles, the hull's %d", i, CMO_ScratchDoubles (i), CMH_ScratchDoubles (i));
 }
 
 static void test_separate_rounding (void)
