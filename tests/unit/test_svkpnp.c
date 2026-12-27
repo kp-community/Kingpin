@@ -226,27 +226,46 @@ static sizebuf_t *sound_unit (int flags)
 	return &u;
 }
 
+// the values protocol 32's client reads from sound_unit (flags)
+static msgk_sound_t read_sound (int flags)
+{
+	msgk_sound_t	s;
+
+	memset (&s, 0, sizeof(s));
+	s.index = TEST_SOUND_INDEX;
+	s.volume = flags & SND_VOLUME ? (float)(128 / 255.0) : (float)DEFAULT_SOUND_PACKET_VOLUME;
+	s.attenuation = flags & SND_ATTENUATION ? 2.0f : (float)DEFAULT_SOUND_PACKET_ATTENUATION;
+	if (flags & SND_OFFSET)
+		s.offset = (float)(50 / 1000.0);
+	else if (flags & SND_OFFSET_NEG)
+		s.offset = (float)(-50 / 64.0);
+	if (flags & SND_ENT)
+	{
+		s.entity = 37;
+		s.channel = 4;
+	}
+	if (flags & SND_POS)
+	{
+		s.flags = MSGK_SOUND_POSITIONED;
+		VectorSet (s.origin, 100, -200.5f, 300);
+	}
+	return s;
+}
+
+static qboolean sound_equal (const msgk_sound_t *a, const msgk_sound_t *b)
+{
+	return a->index == b->index && a->entity == b->entity && a->channel == b->channel && a->flags == b->flags
+		&& a->origin[0] == b->origin[0] && a->origin[1] == b->origin[1] && a->origin[2] == b->origin[2]
+		&& a->volume == b->volume && a->attenuation == b->attenuation && a->offset == b->offset;
+}
+
 // event i given to the library is a sound with the values protocol 32's client reads from sound_unit (flags)
 static qboolean sent_sound (int i, int flags, qboolean reliable)
 {
-	const msgk_sound_t	*s = &fake_out[i].sound;
-	float				offset = 0;
+	msgk_sound_t	exp = read_sound (flags);
 
-	if (flags & SND_OFFSET)
-		offset = (float)(50 / 1000.0);
-	else if (flags & SND_OFFSET_NEG)
-		offset = (float)(-50 / 64.0);
-	if ((flags & SND_POS) && (s->flags != MSGK_SOUND_POSITIONED || s->origin[0] != 100 || s->origin[1] != -200.5f
-		|| s->origin[2] != 300))
-		return false;
-	if (!(flags & SND_POS) && (s->flags || s->origin[0] || s->origin[1] || s->origin[2]))
-		return false;
 	return i < fake_out_count && fake_out[i].cls == MSGK_SOUND && fake_out[i].reliable == reliable
-		&& s->index == TEST_SOUND_INDEX && s->entity == (flags & SND_ENT ? 37u : 0u)
-		&& s->channel == (flags & SND_ENT ? 4 : 0)
-		&& s->volume == (flags & SND_VOLUME ? (float)(128 / 255.0) : (float)DEFAULT_SOUND_PACKET_VOLUME)
-		&& s->attenuation == (flags & SND_ATTENUATION ? 2.0f : (float)DEFAULT_SOUND_PACKET_ATTENUATION)
-		&& s->offset == offset;
+		&& sound_equal (&fake_out[i].sound, &exp);
 }
 
 // a unit of one sound message the game wrote itself is one sound event with the values protocol 32's client reads, for
