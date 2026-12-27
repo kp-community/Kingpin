@@ -4368,16 +4368,19 @@ def kpnp_vehicle_camera() -> Scene:
 @scene
 def kpnp_vehicle_aim() -> Scene:
     """The example vehicle module's bike in its chase camera turns to the player's aim (its presentation's aim: the
-    camera follows the view's yaw at 12 a second while the player turns the view, and stays there 0.6 s after the
+    camera follows the view's yaw at 12 a second while the player turns the view, and stays on it 0.6 s after the
     player stops before it returns to the bike's course), with the crosshair on (it is drawn where the view's line meets
-    the world): on gen_ramp the bike rides up the ramp, and the player turns the view to the right for half a second
-    (+right) and stops. The prints pin the camera's place (viewpos) while the view turns (the camera is turning with
-    it, short of the view's yaw), just after the player stops (the camera is on the aim), and after the hold, when the
-    camera is back on the bike's course (yaw 0) and the aim is off the screen's centre. Then the view turns round for
-    1.4 seconds, which puts the aim behind the bike: the camera is there, looking back along the course, when the player
-    stops; and after the hold, with the crosshair off, it is behind the bike again. The prediction misses nothing. The
-    twin is the local protocol 32 client, which predicts with the module too. The prints hold the commands only until
-    the values are pinned from a play."""
+    the world): on gen_ramp the bike rides up the ramp and along the platform to the wall, and the player turns the view
+    to the right for a quarter of a second (+right: 35 degrees) and stops. The prints pin the camera's place (viewpos)
+    and the crosshair's: while the view turns (the camera turning with it, 20 degrees short of the view's yaw, and the
+    crosshair right of the centre); 35 frames after the player stops (the camera 3 degrees from the aim, the crosshair
+    near the centre); and 70 frames after the hold, with the camera back on the bike's course (yaw 358, the course 0)
+    and the crosshair at the aim, about 130 pixels right of the centre. Then the view turns to the right for 0.86 s
+    more (120 degrees: the aim 155 degrees from the course, behind the bike on its right), while the bike reaches the
+    wall: when the player has stopped, the camera is on the aim, looking back past the bike (yaw 205, the crosshair
+    near the centre); and at the end, 1.2 s after the hold, the camera is behind the bike on its course again and no
+    crosshair is drawn (the aim point is behind the view). The prediction misses nothing. The twin is the local protocol
+    32 client, which predicts with the module too."""
     s = new_kpnp(kpnp_vehicle_aim, frames=700)
     s.map = MAP_RAMP
     with_vehicle(s)
@@ -4388,16 +4391,27 @@ def kpnp_vehicle_aim() -> Scene:
     for frame, command in (
         (140, "+forward"),
         (260, "+right"),
-        (285, "viewpos"),
-        (310, "-right"),
+        (283, "viewpos"),
+        (285, "-right"),
         (320, "viewpos"),
-        (385, "viewpos"),
-        (400, "+right"),
-        (540, "-right"),
-        (545, "viewpos"),
-        (610, "set crosshair 0"),
-        (640, "viewpos"),
+        (415, "viewpos"),
+        (425, "+right"),
+        (511, "-right"),
+        (560, "viewpos"),
+        (692, "viewpos"),
     ):
         s.cl(frame, command)
+    s.prints += [
+        "(326 134 129) : 348",
+        "crosshair (393 218)",
+        "(474 169 152) : 328",
+        "crosshair (330 215)",
+        "(911 131 150) : 358",
+        "crosshair (453 222)",
+        "(1272 136 132) : 205",
+        "crosshair (324 227)",
+        "(1176 129 148) : 359",
+        "crosshair off",
+    ]
     s.never.append("prediction miss")
     return s
