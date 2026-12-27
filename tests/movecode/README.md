@@ -18,9 +18,9 @@ fdlibm's notice.
 
 The example vehicle module (`tests/unit/test_movecode_vehicle.c`, the vehicle scenes) is in `vehicle/`, under the MIT
 licence and with maths of its own, so it can be copied as the start of a module of one's own. It declares two movement
-types, 16 a car and 17 a bike, three movement values (power in kilowatts, weight in kilograms, grip in thousandths; 0
-is the default) and a state record of 14 float and 2 integer words; `vehicle.c`'s first comment says what each word
-holds. The module sweeps its body as a box turned with the vehicle (`kp_trace_oriented`: its heading and the
+types, 16 a car and 17 a bike, six movement values (power in kilowatts, weight in kilograms, grip in thousandths; the
+skid sound; a handling preset, 0 or 1; a grip override; 0 is the default) and a state record of 20 float and 3 integer
+words; `vehicle.c`'s first comment says what each word and value holds. The module sweeps its body as a box turned with the vehicle (`kp_trace_oriented`: its heading and the
 ground's pitch and roll); the wheels' rays are `kp_trace` points. The step's `mins` and `maxs` stay an upright box
 inside the turned one, which other entities and the stuck watch see, so another player can stand in the turned body's
 corners. The bike declares view rules too: its first-person view rolls with its lean and pitches with the ground, and
@@ -31,6 +31,20 @@ its chase camera follows its heading (record word 0):
 | `vehicle/vehicle.c` | the module: its declaration, `kp_io_offset`, `kp_decl_offset` and `kp_move`, a bicycle model with slip on rays down from the wheels, the body swept as a box turned with the vehicle (`kp_trace_oriented`) |
 | `vehicle/vmath.c`, `vmath.h` | its sin, cos and atan2 (written for it; their accuracy is in `vmath.c`); sqrt and floor are WebAssembly instructions |
 | `vehicle/vehicle_wasm.h` | the built module as a C header: `vehicle_wasm`, `VEHICLE_WASM_LENGTH` and `VEHICLE_WASM_SHA256`, with the same first comment |
+
+The module integrates at a fixed 8 ms step, so it handles the same at any command rate: a command adds its time to the
+carry (the time left over, an integer word of the record) and runs every whole step the carry then holds, at most 32.
+It writes the step's `s.origin` between its last two steps' positions by the carry over 8 ms, so the drawn position is
+one step behind and never ahead of what the sweep found clear, and keeps the true position and the previous one in the
+record as their differences from the origin written. The same ride in commands of 8, 13, 16 or 33 ms ends in the same
+state (`command_rates`).
+
+It also declares what the client presents: 15 local words a step fills for the engine (speeds, yaw rate, slip angles and
+slip, the camera's shake, the engine's and the skid's pitch and volume, lean, gear, contact bits) and a presentation
+for each type, which reads them: the chase camera (distance, height, follow and spring rates by speed, the course the
+camera takes, the roll), the field of view by speed, the look into a turn, the shake, the wheels' smoke, and two voices
+(the engine on the rider's entity loop sound, the skid on the sound of movement value 3). The numbers are starting
+values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them.
 
 Both modules are committed as C headers so that every compiler's test gets the same bytes. After a change to `move.c`,
 `kmath.c`, `qcommon/pmove.c`, `game/q_shared.c`, `qcommon/kpmovecode.h` or `sysinc/`, or to a file in `vehicle/`,
