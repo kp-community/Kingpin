@@ -141,8 +141,8 @@ pmstepfn_t	Movelevel_Client (qboolean predict);
 // if so, that module's view rules and presentation for it in *view (Movecode_View), else all 0 and NULL
 qboolean	Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_view_t *view);
 
-// the client: the local words of its last step (Movecode_Local), when that step ran in the module and succeeded; else
-// NULL
+// the client: the local words of its last step (a copy of Movecode_Local's), when that step ran in the module and
+// succeeded; else NULL
 const movecode_local_t	*Movelevel_ClientLocalWords (void);
 
 #endif

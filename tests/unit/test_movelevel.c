@@ -825,8 +825,8 @@ static void Decl_StartLocal (int variant, int size)
 	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
 }
 
-// the client's local words: those of its last step when the module ran it and it succeeded; none after a step of the
-// engine's movement or a refused one. Whether a client needs KP_DRAFT_MOVE_PRESENT_1 for the server's module: a
+// the client's local words: those of its last step when the module ran it and it succeeded, whatever the local server
+// stepped since; none after a step of the engine's movement or a refused one. Whether a client needs KP_DRAFT_MOVE_PRESENT_1 for the server's module: a
 // declaration longer than KPM_DECL_SIZE_1
 static void test_client_local_words (void)
 {
@@ -848,6 +848,12 @@ static void test_client_local_words (void)
 	local = Movelevel_ClientLocalWords ();
 	TEST_ASSERT (local != NULL);
 	TEST_CHECK (local->floats == 1 && local->ints == 1 && local->words[0] == WORD_THREE && local->words[1] == 41);
+	pm = Player_In (16);
+	state = Record (16, WORD_TWO, 60);
+	Server_Step (&pm, &step, &state, NULL);
+	local = Movelevel_ClientLocalWords ();
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (local->words[0] == WORD_THREE && local->words[1] == 41);
 	pm = Player_In (PM_NORMAL);
 	Movelevel_Client (true) (&pm, &step, &state, NULL);
 	TEST_CHECK (Movelevel_ClientLocalWords () == NULL);

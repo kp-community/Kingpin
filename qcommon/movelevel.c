@@ -78,7 +78,8 @@ static struct
 	mlmodule_t	m;				// the module the level named
 	pmstepfn_t	move;			// what the client predicts with when it does not run the server's module
 	qboolean	local;			// the connection is to the local server
-	qboolean	ran;			// the client's last step ran in its module and succeeded
+	qboolean	has_local;		// the client's last step ran in its module, succeeded and left local words
+	movecode_local_t	local_words;	// a copy of them: on a local connection the server's steps run the same module
 } ml_client = { { NULL, 0 }, Movelevel_Native, false, false };
 
 /*
@@ -492,9 +493,14 @@ static mlmodule_t *Movelevel_ClientModule (void)
 
 static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
-	mlside_t	side = { false, NULL, world };
+	mlmodule_t				*m = Movelevel_ClientModule ();
+	mlside_t				side = { false, NULL, world };
+	const movecode_local_t	*local;
 
-	ml_client.ran = Movelevel_Run (Movelevel_ClientModule (), pm, step, state, &side) == MOVEWATCH_MODULE;
+	local = Movelevel_Run (m, pm, step, state, &side) == MOVEWATCH_MODULE ? Movecode_Local (m->code) : NULL;
+	ml_client.has_local = local != NULL;
+	if (local)
+		ml_client.local_words = *local;
 }
 
 void Movelevel_ClientLocal (qboolean local)
@@ -547,7 +553,7 @@ qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
-	ml_client.ran = false;
+	ml_client.has_local = false;
 	if ((!strcmp (movement, MOVELEVEL_PMOVE) && !idlen) || Movelevel_LocalModule ())
 		return true;
 	ml_client.move = NULL;
@@ -573,7 +579,7 @@ void Movelevel_ClientClear (void)
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
 	ml_client.local = false;
-	ml_client.ran = false;
+	ml_client.has_local = false;
 }
 
 pmstepfn_t Movelevel_Client (qboolean predict)
@@ -598,7 +604,5 @@ qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_vie
 
 const movecode_local_t *Movelevel_ClientLocalWords (void)
 {
-	const mlmodule_t	*m = Movelevel_ClientModule ();
-
-	return ml_client.ran && m->code ? Movecode_Local (m->code) : NULL;
+	return ml_client.has_local && Movelevel_ClientModule ()->code ? &ml_client.local_words : NULL;
 }
