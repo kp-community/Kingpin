@@ -28,6 +28,8 @@ See the GNU General Public License for more details.
 // touch pm->s's own position and velocity; both are checked here. The golden file's wide section (lines after
 // "wide ") holds the wide runs of the cases that leave 16 bits, then the wide-only cases (wide_cases[]) at the ends
 // of the 32-bit range.
+// velocity_saturates checks two narrow moves outside the golden file: a rise past the 16-bit range keeps the velocity
+// at 32767, and a fall with no good snapped position keeps it at -32768 while the origin is put back.
 #include <limits.h>
 #include <time.h>
 
@@ -721,6 +723,42 @@ static void run_all (void)
 	out_add (&out, "%s", wide_section.text ? wide_section.text : "");
 }
 
+// a narrow move in open air with velocity vz (units/s) and the given gravity, commands times: the vertical velocity
+// must end at expect, the end of the 16-bit range it passed. With solid, no snapped position is good, so the origin
+// must be put back every time while the velocity grows. Returns 1 when it does not.
+static int velocity_saturates (const char *name, float vz, int gravity, qboolean solid, int commands, int expect)
+{
+	pmove_t		pm;
+	short		origin[3];
+	int			i, bad = 0;
+
+	memset (&pm, 0, sizeof(pm));
+	pm.s.pm_type = PM_NORMAL;
+	pm.s.origin[1] = (short)eighths (BAND(0) + 512);
+	pm.s.velocity[2] = (short)eighths (vz);
+	pm.s.gravity = (short)gravity;
+	VectorCopy (pm.s.origin, origin);
+	trace_solid = solid;
+	for (i = 0; i < commands; i++)
+	{
+		memset (&pm.cmd, 0, sizeof(pm.cmd));
+		pm.cmd.msec = 50;
+		pm.trace = world_trace;
+		pm.pointcontents = world_contents;
+		Pmove (&pm);
+		if (solid && memcmp (pm.s.origin, origin, sizeof(origin)))
+			bad = 1;
+	}
+	trace_solid = false;
+	if (pm.s.velocity[2] != expect)
+		bad = 1;
+	if (bad)
+		printf ("velocity_saturates %s: o=%i,%i,%i v=%i,%i,%i, expected v[2]=%i%s\n", name, pm.s.origin[0],
+			pm.s.origin[1], pm.s.origin[2], pm.s.velocity[0], pm.s.velocity[1], pm.s.velocity[2], expect,
+			solid ? " and the origin put back" : "");
+	return bad;
+}
+
 // runs fn repeat times and prints how long it took
 static void time_runs (void (*fn) (void), int repeat, int numcases, const char *how)
 {
@@ -813,6 +851,10 @@ int main (int argc, char **argv)
 		printf ("%i wide runs broke a rule\n", failures);
 		return 1;
 	}
+	// cross_fall passes the range downwards
+	if (velocity_saturates ("rise", 4000, -32000, false, 2, 32767) + velocity_saturates ("stuck_fall", 0, 32000, true,
+		4, -32768))
+		return 1;
 	if (bless)
 	{
 		f = fopen (golden, "wb");
