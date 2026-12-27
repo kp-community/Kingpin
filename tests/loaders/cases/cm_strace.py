@@ -69,8 +69,11 @@ def course_case(name: str, part: str, doc: str, queries: list[Query]) -> Case:
 
 
 def plane_kind(n: Vec) -> tuple[int, int]:
-    """the type (3 + the axis of the largest component) and the sign bits of a plane that is not axial"""
-    return 3 + max(range(3), key=lambda i: abs(n[i])), sum(1 << i for i in range(3) if n[i] < 0)
+    """the type (the axis of an axial normal, else 3 + the axis of the largest component, the first on a tie) and the
+    sign bits of a plane"""
+    axial = [i for i in range(3) if abs(n[i]) == 1]
+    kind = axial[0] if axial else 3 + max(range(3), key=lambda i: abs(n[i]))
+    return kind, sum(1 << i for i in range(3) if n[i] < 0)
 
 
 def extent(brush: oracle.Brush, n: Vec) -> float:
@@ -410,10 +413,12 @@ def head_queries(r: float, length: float) -> list[Query]:
         out.append(rounded(strace(start, end, r), start, end, (f, normal), name, dist=dist, kind=plane_kind(normal)))
     start, end = (2048 - r - half, -512 - r - 1 / 16, 256), (2048 - r + half, -512 - r - 1 / 16, 256)
     out.append(Query(strace(start, end, r), q.nohit(end)))
-    start, end = (2048 - r - 1, -half, 256), (2048 - r - 1 / 64, half, 256)
-    out.append(on_face(strace(start, end, r), start, end, 62 / 63, plane=wall, surface="t2/h_nx", kind=(0, 1)))
-    end = (2048 - r - 1 / 16, half, 256)
-    out.append(Query(strace(start, end, r), q.nohit(end)))
+    start, end = (2048 - r - 1, -half, 256), (2048 - r + 1 / 2, half, 256)
+    out.append(on_face(strace(start, end, r), start, end, 31 / 48, plane=wall, surface="t2/h_nx", kind=(0, 1)))
+    cube = ((-r, -r, -r), (r, r, r))
+    for gap in (1 / 64, 1 / 16):
+        end = (2048 - r - gap, half, 256)
+        out += [Query(strace(start, end, r), q.nohit(end)), Query(box.trace(start, end, cube), q.nohit(end))]
     start, end = (1536 - r - half, 0, 128), (1536 - r + half, 0, 128)
     out.append(
         Query(strace(start, end, r), hit(head_on, (1536 - r - EPS, 0, 128), ("nx", -1536), ("t2/t_nx", 0, 0), 1))
@@ -433,8 +438,11 @@ def head_cases() -> Iterator[Case]:
             "z = 640); the beam b's lower edge (x 1024, z 96), the centre r / 2 below it, and the wall's outer "
             "corner (x 2048, y -512, upright), the centre r / 2 beside it: each met half way, the normal from the "
             "edge to the centre, (-sqrt (R^2 - r^2 / 4), 0, -r / 2) / R and (-sqrt (R^2 - r^2 / 4), -r / 2, 0) / R; "
-            "past the corner r + 1/16 beside it, nothing; along the wall closing from 1 to 1/64 in front of the moved "
-            "face (a hit at (1 - 1/32) / (1 - 1/64) = 62/63) and from 1 to 1/16 (none: it never comes within 1/32); "
+            "past the corner r + 1/16 beside it, nothing; along the wall closing from 1 in front of the moved face to "
+            "1/2 behind it (a shallow hit at (1 - 1/32) / (3/2) = 31/48), and from 1 to 1/64 and to 1/16 in front of "
+            "it: nothing, as for the cube of half side r (the walk, as the box trace's, reaches the wall's leaf only "
+            "where the sweep crosses its node plane moved out by r, so a sweep that ends within 1/32 of the moved face "
+            "is not stopped; it ends farther than r from the wall); "
             "through the thin wall t (x 1536..1537), stopped before it as before a thick one",
             [*head_queries(r, 64), *head_queries(r, 512)],
         )
