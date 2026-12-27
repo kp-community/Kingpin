@@ -31,6 +31,7 @@ typedef struct
 	int		ignore;					// entity number left out (the local player, the shooter); 0 = none
 	int		skip[TRACE_SKIP_MAX];	// more entity numbers left out
 	int		num_skip;
+	const cmobox_t	*obox;			// the box with axes of its own that moves; NULL: mins, maxs
 } entclip_t;
 
 // true when the clip leaves out the entity with this number
@@ -104,9 +105,9 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 		if (tr->allsolid)
 			return;
 
-		trace = CM_TransformedBoxTrace (start, end,
-			mins, maxs, headnode,  clip->mask,
-			(float *)ent->origin, angles);
+		trace = clip->obox ?
+			CM_TransformedOrientedTrace (start, end, clip->obox, headnode, clip->mask, ent->origin, angles) :
+			CM_TransformedBoxTrace (start, end, mins, maxs, headnode, clip->mask, (float *)ent->origin, angles);
 
 		if (trace.allsolid || trace.startsolid ||
 		trace.fraction < tr->fraction)
@@ -152,22 +153,28 @@ trace_t		CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t m
 ================
 CL_WorldOrientedTrace
 
-The upright box that holds box (CMO_Body) through the map alone, which stops it at the contents in clip->world_mask.
+As CL_WorldTrace, for a box with axes of its own.
 ================
 */
 trace_t		CL_WorldOrientedTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmobox_t *box,
 	const cl_clip_t *clip)
 {
-	cmobody_t	body;
-	vec3_t		from, to;
 	trace_t		t;
+	entclip_t	ec = {clip->ent_mask, clip->ignore};
+	vec3_t		from, to;
 
-	CMO_Body (box, &body);
 	VectorCopy (start, from);
 	VectorCopy (end, to);
-	t = CM_BoxTrace (from, to, body.bounds[0], body.bounds[1], 0, clip->world_mask);
+	ec.obox = box;
+
+	// check against world
+	t = CM_OrientedBoxTrace (from, to, box, 0, clip->world_mask);
 	if (t.fraction < 1.0)
 		t.ent = (struct edict_s *)1;
+
+	// check all other solid models
+	CL_ClipMoveToEntities (w, from, vec3_origin, vec3_origin, to, &ec, &t);
+
 	return t;
 }
 
