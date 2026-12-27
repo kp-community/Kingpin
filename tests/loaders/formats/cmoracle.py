@@ -20,7 +20,14 @@ A box with axes of its own (otrace) is swept the same way through the planes tha
 brush's own, the box's three axes, and each box axis crossed with each direction of a brush edge, each plane at the
 brush's greatest extent along it (two convex shapes are apart exactly when one of these separates them). The corners
 are found from every three of the brush's planes and kept when they are behind all of them; an edge is two corners
-that lie on the same two planes."""
+that lie on the same two planes.
+
+A sphere (strace) is answered from its definition, not by the engine's method: the exact distance from a point to the
+brush (0 inside it; else the nearest of its faces, where the foot of the point on a face's plane lies on the face, its
+edges and its corners, from those corners) is followed along the sweep in steps no longer than a quarter of the radius
+(at most 128 steps: the distance is convex along the sweep, so a dip between two steps is found at its least), and the
+first point where it comes down to the radius and 1/32 is found by bisection. The answer's normal points from the
+brush's nearest point to the centre there; a start within the radius of a brush is inside it."""
 
 import itertools
 import math
@@ -327,6 +334,8 @@ def hull_brush(planes: Sequence[tuple[Vec, float]], contents: int) -> Brush:
 class Hull:
     corners: list[tuple[float, float, float]]
     dirs: list[tuple[float, float, float]]  # unit edge directions, none parallel to another
+    on: list[set[int]] = field(default_factory=list)  # the planes each corner lies on
+    edges: list[tuple[int, int]] = field(default_factory=list)  # the pairs of corners on the same two planes
 
 
 def meet(planes: Sequence[tuple[Vec, float]]) -> tuple[float, float, float] | None:
@@ -364,7 +373,9 @@ def hull(brush: Brush) -> Hull:
         e = unit([q[k] - p[k] for k in range(3)])
         if len(a & b) >= 2 and e and all(unit(cross(e, d)) for d in dirs):  # noqa: PLR2004
             dirs.append(e)
-    brush.shape = Hull([p for p, _ in on], dirs)
+    pairs = itertools.combinations(range(len(on)), 2)
+    lines = [(i, j) for i, j in pairs if len(on[i][1] & on[j][1]) >= 2]  # noqa: PLR2004
+    brush.shape = Hull([p for p, _ in on], dirs, [planes for _, planes in on], lines)
     return brush.shape
 
 
@@ -416,3 +427,149 @@ def otrace(
         everywhere,
         lambda brush: oclip(brush, start, end, body, epsilon=epsilon, grow=grow, separate=separate),
     )
+
+
+# ---- a sphere ----
+
+Point = tuple[float, float, float]
+
+
+def along(p1: Vec, p2: Vec, f: float) -> Point:
+    """the point a fraction f of the way from p1 to p2"""
+    return p1[0] + f * (p2[0] - p1[0]), p1[1] + f * (p2[1] - p1[1]), p1[2] + f * (p2[2] - p1[2])
+
+
+def segment_point(p: Vec, a: Vec, b: Vec) -> Point:
+    """the point of the segment a..b nearest to p"""
+    d = [b[k] - a[k] for k in range(3)]
+    t = max(0.0, min(1.0, dot([p[k] - a[k] for k in range(3)], d) / dot(d, d)))
+    return a[0] + t * d[0], a[1] + t * d[1], a[2] + t * d[2]
+
+
+def closest(brush: Brush, p: Vec) -> Point:
+    """the point of the brush nearest to p: p itself when it is behind every plane, else the nearest of the feet of p on
+    the faces it is in front of (where the foot lies on the face), the points of the edges nearest to it and the
+    corners"""
+    ahead = [dot(n, p) - d for n, d in brush.planes]
+    if all(s <= 0 for s in ahead):
+        return p[0], p[1], p[2]
+    shape = hull(brush)
+    found: list[Point] = list(shape.corners)
+    found += [segment_point(p, shape.corners[i], shape.corners[j]) for i, j in shape.edges]
+    for i, (n, _d) in enumerate(brush.planes):
+        s = ahead[i]
+        foot = (p[0] - s * n[0], p[1] - s * n[1], p[2] - s * n[2])
+        others = (dot(m, foot) - d for j, (m, d) in enumerate(brush.planes) if j != i)
+        if s > 0 and all(t <= 1e-9 * max(1.0, abs(s)) for t in others):
+            found.append(foot)
+
+    def squared(q: Point) -> float:
+        d = [p[k] - q[k] for k in range(3)]
+        return dot(d, d)
+
+    return min(found, key=squared)
+
+
+def distance(brush: Brush, p: Vec) -> float:
+    q = closest(brush, p)
+    d = [p[k] - q[k] for k in range(3)]
+    return math.sqrt(dot(d, d))
+
+
+def golden(g: Callable[[float], float], lo: float, hi: float) -> float:
+    """where the convex g is least on lo..hi"""
+    ratio = (math.sqrt(5) - 1) / 2
+    for _ in range(64):
+        a, b = hi - ratio * (hi - lo), lo + ratio * (hi - lo)
+        if g(a) <= g(b):
+            hi = b
+        else:
+            lo = a
+    return (lo + hi) / 2
+
+
+def bisect(g: Callable[[float], float], lo: float, hi: float) -> float:
+    """where g, above 0 at lo and at or below 0 at hi, first comes down to 0"""
+    for _ in range(64):
+        mid = (lo + hi) / 2
+        if g(mid) <= 0:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def reach_fraction(g: Callable[[float], float], steps: int) -> float | None:
+    """the first fraction of 0..1 where the convex g comes down to 0 from above, found by steps samples and bisection
+    (a dip between two samples by the least of g there); None when it does not"""
+    samples = [g(k / steps) for k in range(steps + 1)]
+    for k in range(1, steps + 1):
+        if samples[k] <= 0:
+            return bisect(g, (k - 1) / steps, k / steps)
+    m = min(range(steps + 1), key=lambda k: samples[k])
+    lo, hi = max(m - 1, 0) / steps, min(m + 1, steps) / steps
+    least = golden(g, lo, hi)
+    return bisect(g, lo, least) if g(least) <= 0 and lo < least else None
+
+
+def sclip(brush: Brush, p1: Vec, p2: Vec, radius: float, *, epsilon: float = EPSILON) -> tuple[float, bool, list[Vec]]:
+    """the sphere's sweep against one brush, as clip's: (where the distance from the brush first comes down to radius +
+    epsilon while the centre approaches it, starts inside (within the radius), the normal there) with the fraction -1
+    when it does not come down to it"""
+    if distance(brush, p1) <= radius:
+        return -1.0, True, []
+    reach = radius + epsilon
+    sweep = [p2[k] - p1[k] for k in range(3)]
+    length = math.sqrt(dot(sweep, sweep))
+
+    def gap(f: float) -> float:
+        return distance(brush, along(p1, p2, f)) - reach
+
+    if gap(0) <= 0:
+        q = closest(brush, p1)
+        if length == 0 or dot([p1[k] - q[k] for k in range(3)], sweep) >= 0:
+            return -1.0, False, []  # within reach and not approaching
+        f = 0.0
+    else:
+        steps = max(16, min(128, math.ceil(4 * length / radius))) if length else 1
+        found = reach_fraction(gap, steps) if length else None
+        if found is None:
+            return -1.0, False, []
+        f = found
+    at = along(p1, p2, f)
+    q = closest(brush, at)
+    normal = unit([at[k] - q[k] for k in range(3)])
+    return f, False, [normal] if normal else []
+
+
+def strace(brushes: Sequence[Brush], start: Vec, end: Vec, radius: float, mask: int, *, grow: float = 0.0) -> Result:
+    """the sphere's sweep through the brushes whose contents the mask has (no brush left out by the bounds of its
+    leaves, as otrace's): the nearest entry, and whether it starts inside one. grow: how much larger the sphere is"""
+    size = radius + grow
+    near = [b for b in brushes if within(b, start, end, size + 1)]
+    everywhere = ([-math.inf] * 3, [math.inf] * 3)
+    return nearest(near, mask, everywhere, lambda brush: sclip(brush, start, end, size))
+
+
+def within(brush: Brush, start: Vec, end: Vec, reach: float) -> bool:
+    """whether the bounds of the brush's corners come within reach of the bounds of the sweep (a brush whose corners
+    cannot be found is kept)"""
+    corners = hull(brush).corners
+    if not corners:
+        return True
+    for k in range(3):
+        lo, hi = min(c[k] for c in corners), max(c[k] for c in corners)
+        if hi < min(start[k], end[k]) - reach or lo > max(start[k], end[k]) + reach:
+            return False
+    return True
+
+
+def planes_strace(brushes: Sequence[Brush], start: Vec, end: Vec, radius: float, mask: int) -> Result:
+    """the sphere's sweep through the brushes' planes moved out by the radius alone, with the box's entry rule"""
+    everywhere = ([-math.inf] * 3, [math.inf] * 3)
+
+    def one(brush: Brush) -> tuple[float, bool, list[Vec]]:
+        moved = [(n, d + radius) for n, d in brush.planes]
+        return through(moved, start, end, epsilon=EPSILON, first=True)
+
+    return nearest(brushes, mask, everywhere, one)
