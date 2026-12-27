@@ -313,6 +313,33 @@ def wedge() -> bsp.Bsp:
     return w.b
 
 
+def ramp() -> bsp.Bsp:
+    """cmw_ramp: a ramp up onto a platform, two solid brushes whose crest is an edge of both, in a world with no walls.
+    The wedge r is x 0..128, y -64..64, z from 0 up to the slope 0.8 z = 0.6 x: the slope rises 3 in 4 (36.87 degrees)
+    from the line x = 0, z = 0 to the crest x = 128, z = 96. Its sides: z = 0 (-z), y = 64 (+y), y = -64 (-y),
+    x = 128 (+x) and the slope (the normal -0.6 0 0.8, which is not exact in a float, at distance 0). The platform p
+    is the box x 128..384, y -64..64, z 0..96 (sides in a box brush's order): its top is level with the crest and its
+    -x face is the wedge's +x face, so the crest, x = 128, z = 96, is an edge of both brushes and neither has a plane
+    that runs on past it. Each brush is a chain of its own planes; the node x = 128 has the platform in front and the
+    wedge behind."""
+    w = World()
+    slope = ((-0.6, 0.0, 0.8), 0.0)
+    planes = [
+        ((0.0, 0.0, -1.0), 0.0),
+        ((0.0, 1.0, 0.0), 64.0),
+        ((0.0, -1.0, 0.0), 64.0),
+        ((1.0, 0.0, 0.0), 128.0),
+        slope,
+    ]
+    sides = [Side(f"t2/r_{n}") for n in ("nz", "py", "ny", "px", "sl")]
+    wedge_ref = w.solid(BrushDef(planes, sides, SOLID))
+    platform_ref = w.solid(box_brush((128, -64, 0), (384, 64, 96), SOLID, "pf"))
+    root = w.separator(0, 128, platform_ref, wedge_ref)
+    w.model(root, (0, -64, 0), (384, 64, 96))
+    w.renumber(root)
+    return w.b
+
+
 def split() -> bsp.Bsp:
     """cmw_split: groups of brushes in shared leaves, along the x axis, in a world with no walls. A group is a chain of
     nodes on the planes of its bounds and one leaf listing its brushes in the order given:
