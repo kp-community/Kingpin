@@ -543,6 +543,10 @@ void	Cmd_ForwardToServer (void);
 // things like godmode, noclip, etc, are commands directed to the server,
 // so when they are typed in at the console, they will need to be forwarded.
 
+// mark: a player's note, logged by the client and the server and passed on to the game (cl_main.c, sv_user.c)
+#define MARK_TEXT_MAX	120		// a mark's text, at most
+#define MARK_LOG_MSEC	250		// marks logged at most one this often, per slot on the server and on the client
+
 
 /*
 ==============================================================
@@ -1051,6 +1055,8 @@ extern double	perf_kpnp_tick_s;					// this frame's seconds storing the KPNP tic
 extern int		perf_p32_clients, perf_kpnp_clients;	// the most slots of each in one pass of SV_SendClientMessages in
 													// this frame: connecting clients and zombies included, and a
 													// client held back for its rate (each took time)
+extern int		perf_sv_frame, perf_srv_frame;	// the server frame just run (sv_main.c); the client's last valid snapshot's
+												// server frame (cl_netstats.c)
 void		Perf_Reset (void);				// a fresh window (cl_view.c after a map load)
 void		Perf_FrameStart (float window, float hitch_ms, const char *map);	// perf_window, perf_hitch_ms, the map
 void		Perf_FrameParts (double sv, double cl);

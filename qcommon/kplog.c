@@ -21,6 +21,8 @@ See the GNU General Public License for more details.
  *
  * The log file (last-run.log by default) is in the folder the host names (Sys_LogDir, beside crash/). It holds one run:
  * the file of the run before is kept as last-run.prev.log, and the new one says how that run ended (log.prev).
+ * It takes records below a warning up to log_max_mb MiB (then one log.full line), warnings for 3 MiB more, and errors
+ * always; log.end says how many records that kept out.
  *
  * The log knows nothing of cvars: the host (common.c) keeps its settings and gives them here (KPLog_Configure).
  */
@@ -32,7 +34,7 @@ See the GNU General Public License for more details.
 #include <inttypes.h>
 
 unsigned char	kplog_max[LA_NUM];
-const char		*kplog_area_names[LA_NUM] = { "core", "fs", "net", "server", "client", "game", "sound", "input", "video", "render", "model", "map", "perf" };
+const char		*kplog_area_names[LA_NUM] = { "core", "fs", "net", "server", "client", "game", "sound", "input", "video", "render", "model", "map", "perf", "move" };
 const char		*kplog_level_names[LL_NUM] = { "off", "error", "warn", "info", "debug", "trace" };
 
 static unsigned char	lv_keep[LA_NUM], lv_con[LA_NUM], lv_file[LA_NUM];
@@ -42,6 +44,11 @@ static int		log_inited;
 double KPLog_Time (void)
 {
 	return log_inited ? KPLog_OsClock () : 0;
+}
+
+int64_t KPLog_WallMs (void)
+{
+	return KPLog_OsWallMs ();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -62,8 +69,7 @@ static int		log_quiet;					// KPLog_SetQuiet
 #define MAX_LINE	4096
 #define MAX_SPEC	1024			// the longest levels spec: a longer one is refused
 
-#define FILE_ORDINARY_MAX	(1 << 20)		// a log file takes records below warn up to this size (then one log.full line),
-#define FILE_TOTAL_MAX		(4 << 20)		// warnings up to this one, and errors always
+#define FILE_WARN_ROOM		(3 << 20)		// past the file's cap (log_max_mb), warnings go on for this much more; errors always
 
 typedef struct
 {
@@ -89,6 +95,8 @@ static char		file_name[KPLOG_MAX_PATH];
 static char		file_buf[65536];
 static int		file_len;
 static int		file_size, file_full;		// bytes written to the file; whether log.full was written
+static int		file_cap = LOG_MAX_MB_DEFAULT << 20;	// records below warn stop at this size (then one log.full line)
+static int		file_dropped;				// records the cap kept out of the file (log.end)
 
 // the last record written to the file, and how often it came again since (written as log.repeats when another comes)
 static char		last_text[MAX_LINE];
@@ -667,16 +675,14 @@ static void FileControl (const char *event, const char *fmt, ...)
 	FileLine (KPLog_Time (), log_frame, LL_INFO, LA_CORE, LF_EVENT, text);
 }
 
-// whether the size limits leave room for a record of that level
+// whether the size limits leave room for a record of that level; one they refuse is counted for log.end
 static int FileRoom (int level)
 {
 	if (level <= LL_ERROR)
 		return 1;
-	if (file_size >= FILE_TOTAL_MAX)
-		return 0;
-	if (level <= LL_WARN || file_size < FILE_ORDINARY_MAX)
+	if (file_size < file_cap || (level <= LL_WARN && file_size < file_cap + FILE_WARN_ROOM))
 		return 1;
-	if (!file_full)
+	if (level > LL_WARN && !file_full)
 	{
 		char		text[64];
 		fmtbuf_t	b = { text, 0, sizeof(text) - 1 };
@@ -684,9 +690,12 @@ static int FileRoom (int level)
 		file_full = 1;
 		PutStr (&b, "log.full bytes=");
 		PutInt (&b, file_size);
+		PutStr (&b, " cap_mb=");
+		PutInt (&b, file_cap >> 20);
 		PutStr (&b, " kept=warn");
 		FileLine (KPLog_Time (), log_frame, LL_INFO, LA_CORE, LF_EVENT, EndBuf (&b));
 	}
+	file_dropped++;
 	return 0;
 }
 
@@ -1018,7 +1027,7 @@ static void ParseLevels (int sink, const char *spec, unsigned char *levels)
 	{
 		KPLog_ParseSpec (sink_defaults[sink], levels);
 		Com_Printf ("WARNING: %s \"%s\": expected levels like \"info,render=debug,net=off\" (levels off error warn info debug trace;"
-			" areas core fs net server client game sound input video render model map perf); using \"%s\"\n", sink_settings[sink],
+			" areas core fs net server client game sound input video render model map perf move); using \"%s\"\n", sink_settings[sink],
 			spec, sink_defaults[sink]);
 	}
 }
@@ -1063,6 +1072,9 @@ static char		log_dir[KPLOG_MAX_PATH], log_name[KPLOG_MAX_PATH];	// where the log
 static char		log_spec[LS_NUM][MAX_SPEC];	// each sink's levels as given, for log.start
 static unsigned char	lv_given[LS_NUM][LA_NUM];	// and as parsed, before the console's least level
 static int		log_configured;				// KPLog_Configure has run
+static char		run_given[256];				// the run's identifier as given, for the warning
+static char		log_run[KPLOG_RUN_MAX + 1] = "-";	// and as log.start writes it: "-" for none or a refused one
+static int		max_mb_given = LOG_MAX_MB_DEFAULT;	// the file's cap in MiB as given, for the warning
 
 void KPLog_Init (void)
 {
@@ -1074,7 +1086,7 @@ void KPLog_Init (void)
 	// until the host configures the log: keep debug in the ring, show info on the console, no file
 	memset (lv_keep, LL_DEBUG, LA_NUM);
 	memset (lv_con, LL_INFO, LA_NUM);
-	lv_con[LA_PERF] = LL_WARN;		// as CON_LOGLEVEL_DEFAULT
+	lv_con[LA_PERF] = lv_con[LA_MOVE] = LL_WARN;		// as CON_LOGLEVEL_DEFAULT
 	memset (lv_file, LL_OFF, LA_NUM);
 	Recompute ();
 	PrivacyInit ();
@@ -1086,7 +1098,7 @@ static void FileClose (void)
 	if (!file_h)
 		return;
 	FileRepeats ();
-	FileControl ("log.end", "bytes=%d", file_size);
+	FileControl ("log.end", "bytes=%d dropped=%d", file_size, file_dropped);
 	KPLog_Flush ();
 	KPLog_OsFileClose (file_h);
 	file_h = NULL;
@@ -1162,12 +1174,13 @@ static void FileOpen (void)
 	KPLog_OsLock ();
 	file_h = f;
 	Com_sprintf (file_name, sizeof(file_name), "%s", path);
-	file_size = file_full = 0;
+	file_size = file_full = file_dropped = 0;
 	last_text[0] = 0;
 	last_level = last_area = last_flags = last_repeats = 0;
 	Recompute ();
-	FileControl ("log.start", "file=%s log_level=%s log_keep=%s log_private=%s replay_from=%u", KPLog_Q (path),
-		KPLog_Q (log_spec[LS_FILE]), KPLog_Q (log_spec[LS_KEEP]), KPLog_Q (priv_text), KPLog_First ());
+	FileControl ("log.start", "file=%s log_level=%s log_keep=%s log_private=%s replay_from=%u run=%s wall_ms=%" PRId64
+		" max_mb=%d", KPLog_Q (path), KPLog_Q (log_spec[LS_FILE]), KPLog_Q (log_spec[LS_KEEP]), KPLog_Q (priv_text),
+		KPLog_First (), log_run, KPLog_WallMs (), file_cap >> 20);
 	for (seq = KPLog_First () ; seq != rec_next ; seq++)
 		if (KPLog_Record (seq, &r, text, sizeof(text)))
 			FileRecord (r.t, r.frame, r.level, r.area, r.flags, r.text);
@@ -1219,6 +1232,39 @@ static void TakePrivacy (const kplog_config_t *cfg)
 		CopyText (priv_secret[i], sizeof(priv_secret[i]), cfg->secrets[i] ? cfg->secrets[i] : "");
 }
 
+// whether run is a run's identifier: 1 to KPLOG_RUN_MAX of A-Z a-z 0-9 . _ -
+static int RunValid (const char *run)
+{
+	size_t	len = strspn (run, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-");
+
+	return len && len <= KPLOG_RUN_MAX && !run[len];
+}
+
+// the run's identifier and the file's cap from cfg; a bad one is warned about once when it changed. Called outside the
+// lock (a warning is a print); takes it for the cap, which applies at once: a cap raised above what the file holds writes
+// log.full again when the file reaches it
+static void TakeFileLimits (const kplog_config_t *cfg)
+{
+	const char	*run = cfg->run ? cfg->run : "";
+	int			max_mb = cfg->max_mb, bad_mb = max_mb < 1 || max_mb > LOG_MAX_MB_MOST;
+
+	if (TextChanged (run_given, sizeof(run_given), run) && run[0] && !RunValid (run))
+		Com_Printf ("WARNING: run_id \"%s\": expected 1 to %d letters, digits, '.', '_' or '-'; the log writes run=-\n", run,
+			KPLOG_RUN_MAX);
+	CopyText (run_given, sizeof(run_given), run);
+	CopyText (log_run, sizeof(log_run), RunValid (run) ? run : "-");
+	if (bad_mb && max_mb != max_mb_given)
+		Com_Printf ("WARNING: log_max_mb %d: expected a whole number from 1 to %d; using %d\n", max_mb, LOG_MAX_MB_MOST,
+			LOG_MAX_MB_DEFAULT);
+	max_mb_given = max_mb;
+
+	KPLog_OsLock ();
+	file_cap = (bad_mb ? LOG_MAX_MB_DEFAULT : max_mb) << 20;
+	if (file_size < file_cap)
+		file_full = 0;
+	KPLog_OsUnlock ();
+}
+
 void KPLog_Configure (const kplog_config_t *cfg)
 {
 	unsigned char	levels[LS_NUM][LA_NUM];
@@ -1228,6 +1274,7 @@ void KPLog_Configure (const kplog_config_t *cfg)
 	if (!log_inited)
 		KPLog_Init ();
 	GivenLevels (cfg, levels);		// before the lock is taken: a bad spec's warning is a print
+	TakeFileLimits (cfg);
 
 	KPLog_OsLock ();
 	if (memcmp (lv_con, levels[LS_CONSOLE], LA_NUM))

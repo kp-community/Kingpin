@@ -1149,6 +1149,7 @@ static int SV_WatchEntity (struct edict_s *ent)
 
 void SV_MoveWho (client_t *cl, movewho_t *who)
 {
+	memset (who, 0, sizeof(*who));
 	who->record = &cl->movewatch;
 	who->slot = (int)(cl - svs.clients);
 	who->name = cl->name;
@@ -1156,7 +1157,6 @@ void SV_MoveWho (client_t *cl, movewho_t *who)
 	who->map = sv.name;
 	who->frame = sv.framenum;
 	who->entity = SV_WatchEntity;
-	who->trace = NULL;
 }
 
 int *SV_ClientMoveValues (int client)

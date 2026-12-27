@@ -795,6 +795,16 @@ void Movecode_Records (const movecode_t *m, int *values, int *words)
 
 /*
 =================
+Movecode_Modes
+=================
+*/
+int Movecode_Modes (const movecode_t *m, int *modes)
+{
+	return 0;
+}
+
+/*
+=================
 Movecode_StateRefused
 =================
 */

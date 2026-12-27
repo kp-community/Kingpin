@@ -60,6 +60,7 @@ typedef struct
 	int			framenum;
 
 	char		name[MAX_QPATH];			// map name, or cinematic name
+	int			lev;						// the level's serial: one more at every SV_SpawnServer of this process (sv_lev)
 	struct cmodel_s		*models[MAX_MODELS];
 
 	char		configstrings[MAX_CONFIGSTRINGS][MAX_QPATH];
@@ -247,6 +248,7 @@ typedef struct client_s
 										// and at each level's start
 	movewatch_t		movewatch;			// the player's stuck record (movewatch.h): zero with the slot, its episode
 										// ended at each level's start
+	kplimit_t		mark_limit;			// its mark lines' rate limit (MARK_LOG_MSEC): zero with the slot
 } client_t;
 
 // a client can leave the server in one of four ways:

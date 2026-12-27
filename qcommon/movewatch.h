@@ -35,6 +35,12 @@ See the GNU General Public License for more details.
 
 #define MOVEWATCH_BLOCKED_MSEC	500		// the command time a player asks to move and stays where it is before it is stuck
 #define MOVEWATCH_LOG_MSEC		1000	// the command time from one logged episode's start to the next one's, at least
+#define MOVEWATCH_TRAIL			128		// a player's trail: the server frames in which it stepped, at most
+#define MOVEWATCH_TRAIL_MSEC	3000	// the time move.trail covers, at most
+#define MOVEWATCH_SAMPLE_MSEC	1000	// the command time from one move.sample to the next
+#define MOVEWATCH_SET_UNITS		64		// move.set: a step starts further than this from the last one's end
+#define MOVEWATCH_CRASH_DROP	300		// move.crash: the horizontal speed (units/s) a step that stops loses
+#define MOVEWATCH_KEYS			256		// Movewatch_Keys's text, at most, with its terminator
 
 // what a player's stuck episodes add up to on its connection, for its closed event
 typedef struct
@@ -43,6 +49,15 @@ typedef struct
 	int			msec;			// their command time
 	int			held;			// steps the module failed (held in place)
 } movewatch_totals_t;
+
+// one server frame of a player's trail: its last step in that frame
+typedef struct
+{
+	int				frame;			// the server frame; an entry of another frame is a gap
+	float			origin[3];		// where the step ended
+	float			speed;			// its speed, units a second
+	unsigned char	type, ground;	// its movement type, and whether it ended on the ground
+} movetrail_t;
 
 // a player's stuck record (client_t.movewatch): all zero with the slot
 typedef struct
@@ -58,7 +73,26 @@ typedef struct
 	qboolean	boxed;			// mins and maxs hold the box the player's last step left
 	vec3_t		mins, maxs;
 	movewatch_totals_t	total;
+	kplimit_t	set_limit, crash_limit;	// move.set's and move.crash's, on clock
+	int			next_sample;	// clock from which move.sample is written again
+	qboolean	ended;			// end and end_frame hold where its last step ended and in which server frame
+	vec3_t		end;
+	int			end_frame;
+	movetrail_t	trail[MOVEWATCH_TRAIL];	// its last steps: the server frame's at frame % MOVEWATCH_TRAIL
 } movewatch_t;
+
+// an entity as the server describes it to the watch (movewho_t.describe), from the part of edict_t the game shares
+typedef struct
+{
+	int			number;
+	qboolean	inuse;
+	char		model[MAX_QPATH];	// the model table's name: a path, "*N", "-" none, "#N" past the table
+	int			solid;
+	vec3_t		origin, absmin, absmax;
+	int			owner;				// its owner's number; -1: none, -2: not an entity
+	int			svflags, clipmask;
+	int			player;				// the slot of the player it is; -1: none
+} movewatch_ent_t;
 
 // the player a step moves, as the server gives it to the watch
 typedef struct
@@ -68,9 +102,12 @@ typedef struct
 	const char	*name;
 	unsigned	conn;			// its KPNP connection's identifier; 0: protocol 32
 	const char	*map;
+	int			lev;			// the level's serial (sv_lev)
 	int			frame;			// the server frame
+	int			frame_msec;		// a server frame's milliseconds
 	int			(*entity) (struct edict_s *ent);	// an entity's number; -1 for NULL
 	trace_t		(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// the watch's own tests; NULL: the step's
+	void		(*describe) (struct edict_s *ent, movewatch_ent_t *out);	// an entity's description; NULL: numbers only
 } movewho_t;
 
 // which step ran
@@ -103,5 +140,9 @@ void		Movewatch_After (const movewho_t *who, const movewatch_step_t *s);
 
 // a level starts: the open episode ends without an event; the totals stay
 void		Movewatch_Level (movewatch_t *w);
+
+// the keys that join who's events to the other logs: slot=, client=, conn= (a KPNP client only), lev= and sv_frame=, in
+// that order and nothing else, in buf (size bytes; MOVEWATCH_KEYS holds any); returns buf
+const char	*Movewatch_Keys (const movewho_t *who, char *buf, int size);
 
 #endif
