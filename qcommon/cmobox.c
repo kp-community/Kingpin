@@ -65,34 +65,392 @@ void CMO_Body (const cmobox_t *box, cmobody_t *body)
 	}
 }
 
+#define	CMO_EPSILON		(1.0 / 1024)	// a point this near a plane is on it; corners this near are one corner
+#define	CMO_MARGIN		64.0			// a side's square reaches at least twice the largest plane distance and this
+#define	CMO_RANGE		16777216.0		// the largest plane distance a brush's corners are looked for within
+#define	CMO_PARALLEL	(1.0 / 65536)	// two unit directions whose cross product is shorter than this are parallel
+
+// a brush's corners and edge directions, found in the scratch of CMO_Separate
+typedef struct
+{
+	const float	*planes;		// numsides x (normal, dist)
+	int			numsides;
+	double		half;			// half the side of each side's square, a power of two
+	double		*a, *b;			// a winding being clipped and the one it is clipped into: numsides + 3 points each
+	double		*corners;		// at most 2 * numsides
+	double		*dirs;			// unit edge directions, at most 3 * numsides
+	int			numcorners, numdirs;
+} cmohull_t;
+
+static double CMO_Dot (const double *a, const double *b)
+{
+	return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+}
+
+// p's distance in front of the plane (normal, dist)
+static double CMO_PlaneDist (const float *plane, const double *p)
+{
+	return plane[0]*p[0] + plane[1]*p[1] + plane[2]*p[2] - plane[3];
+}
+
+static void CMO_Cross (const double *a, const double *b, double *c)
+{
+	c[0] = a[1]*b[2] - a[2]*b[1];
+	c[1] = a[2]*b[0] - a[0]*b[2];
+	c[2] = a[0]*b[1] - a[1]*b[0];
+}
+
+// v scaled to unit length
+static void CMO_Normalize (double *v)
+{
+	double	len = sqrt (CMO_Dot (v, v));
+
+	v[0] /= len;
+	v[1] /= len;
+	v[2] /= len;
+}
+
+/*
+==================
+CMO_Square
+
+The square of half side h->half on the plane, as a winding of four points into h->a; frame gets its centre (on the plane)
+and its two unit directions in the plane
+==================
+*/
+static void CMO_Square (cmohull_t *h, const float *plane, double frame[3][3])
+{
+	double	n[3], nn, along;
+	int		i, major = 0;
+
+	for (i=0 ; i<3 ; i++)
+		n[i] = plane[i];
+	for (i=1 ; i<3 ; i++)
+		if (fabs (n[i]) > fabs (n[major]))
+			major = i;
+	nn = CMO_Dot (n, n);
+
+	// up is z, or x for a plane that faces along z, made square to the normal
+	along = major == 2 ? n[0] / nn : n[2] / nn;
+	for (i=0 ; i<3 ; i++)
+		frame[2][i] = -n[i] * along;
+	frame[2][major == 2 ? 0 : 2] += 1;
+	CMO_Normalize (frame[2]);
+	CMO_Cross (frame[2], n, frame[1]);
+	CMO_Normalize (frame[1]);
+
+	for (i=0 ; i<3 ; i++)
+	{
+		frame[0][i] = n[i] * (plane[3] / nn);
+		h->a[i] = frame[0][i] + h->half * (frame[2][i] - frame[1][i]);
+		h->a[3 + i] = frame[0][i] + h->half * (frame[2][i] + frame[1][i]);
+		h->a[6 + i] = frame[0][i] + h->half * (frame[1][i] - frame[2][i]);
+		h->a[9 + i] = frame[0][i] - h->half * (frame[1][i] + frame[2][i]);
+	}
+}
+
+/*
+==================
+CMO_Clip
+
+The part of the winding in (count points) behind the plane into out, which has room for room points; a point within
+CMO_EPSILON of the plane is on it and kept. The points written, or -1 when they do not fit.
+==================
+*/
+static int CMO_Clip (const double *in, int count, const float *plane, double *out, int room)
+{
+	int				i, j, n = 0;
+	double			d1, d2, t;
+	const double	*p, *q;
+
+	for (i=0 ; i<count ; i++)
+	{
+		p = in + 3 * i;
+		q = in + 3 * ((i + 1) % count);
+		d1 = CMO_PlaneDist (plane, p);
+		d2 = CMO_PlaneDist (plane, q);
+		if (d1 <= CMO_EPSILON)
+		{
+			if (n == room)
+				return -1;
+			for (j=0 ; j<3 ; j++)
+				out[3 * n + j] = p[j];
+			n++;
+		}
+		if ((d1 > CMO_EPSILON && d2 < -CMO_EPSILON) || (d1 < -CMO_EPSILON && d2 > CMO_EPSILON))
+		{
+			if (n == room)
+				return -1;
+			t = d1 / (d1 - d2);
+			for (j=0 ; j<3 ; j++)
+				out[3 * n + j] = p[j] + t * (q[j] - p[j]);
+			n++;
+		}
+	}
+	return n;
+}
+
+// p is one of the corners, merged with one within CMO_EPSILON along each axis; false when there is no room for it
+static qboolean CMO_AddCorner (cmohull_t *h, const double *p)
+{
+	int		i;
+	double	*c;
+
+	for (i=0 ; i<h->numcorners ; i++)
+	{
+		c = h->corners + 3 * i;
+		if (fabs (c[0] - p[0]) <= CMO_EPSILON && fabs (c[1] - p[1]) <= CMO_EPSILON && fabs (c[2] - p[2]) <= CMO_EPSILON)
+			return true;
+	}
+	if (h->numcorners == 2 * h->numsides)
+		return false;
+	c = h->corners + 3 * h->numcorners++;
+	c[0] = p[0];
+	c[1] = p[1];
+	c[2] = p[2];
+	return true;
+}
+
+// the direction of the edge p to q, when it is longer than CMO_EPSILON, merged with one parallel to it either way; false
+// when there is no room for it
+static qboolean CMO_AddEdge (cmohull_t *h, const double *p, const double *q)
+{
+	int		i;
+	double	e[3], c[3], *d;
+
+	for (i=0 ; i<3 ; i++)
+		e[i] = q[i] - p[i];
+	if (CMO_Dot (e, e) <= CMO_EPSILON * CMO_EPSILON)
+		return true;
+	CMO_Normalize (e);
+
+	for (i=0 ; i<h->numdirs ; i++)
+	{
+		CMO_Cross (h->dirs + 3 * i, e, c);
+		if (CMO_Dot (c, c) < CMO_PARALLEL * CMO_PARALLEL)
+			return true;
+	}
+	if (h->numdirs == 3 * h->numsides)
+		return false;
+	d = h->dirs + 3 * h->numdirs++;
+	d[0] = e[0];
+	d[1] = e[1];
+	d[2] = e[2];
+	return true;
+}
+
+// whether a point of the winding lies at the edge of its square: the brush is not closed within the square
+static qboolean CMO_AtEdge (const cmohull_t *h, const double *w, int count, double frame[3][3])
+{
+	int		i, j;
+	double	d[3];
+
+	for (i=0 ; i<count ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			d[j] = w[3 * i + j] - frame[0][j];
+		if (fabs (CMO_Dot (d, frame[1])) >= h->half - CMO_EPSILON || fabs (CMO_Dot (d, frame[2])) >= h->half - CMO_EPSILON)
+			return true;
+	}
+	return false;
+}
+
+/*
+==================
+CMO_Side
+
+The winding of one side: its square clipped by every other side, its points added to the corners and its edges to the
+directions. False when the brush is not closed within the square or a limit is passed.
+==================
+*/
+static qboolean CMO_Side (cmohull_t *h, int side)
+{
+	double	frame[3][3], *swap;
+	int		i, count = 4;
+
+	CMO_Square (h, h->planes + 4 * side, frame);
+	for (i=0 ; i<h->numsides && count > 0 ; i++)
+	{
+		if (i == side)
+			continue;
+		count = CMO_Clip (h->a, count, h->planes + 4 * i, h->b, h->numsides + 3);
+		if (count < 0)
+			return false;
+		swap = h->a;
+		h->a = h->b;
+		h->b = swap;
+	}
+	if (CMO_AtEdge (h, h->a, count, frame))
+		return false;
+
+	for (i=0 ; i<count ; i++)
+		if (!CMO_AddCorner (h, h->a + 3 * i) || !CMO_AddEdge (h, h->a + 3 * i, h->a + 3 * ((i + 1) % count)))
+			return false;
+	return true;
+}
+
+/*
+==================
+CMO_Hull
+
+The brush's corners and edge directions into h's scratch; false when they cannot be found: a plane that is not a plane
+(a normal far from unit length, a distance past CMO_RANGE), no corners, one at the edge of a square, or too many
+==================
+*/
+static qboolean CMO_Hull (cmohull_t *h)
+{
+	int		i;
+	double	largest = 0, d, nn;
+	const float	*p;
+
+	for (i=0 ; i<h->numsides ; i++)
+	{
+		p = h->planes + 4 * i;
+		nn = (double)p[0]*p[0] + (double)p[1]*p[1] + (double)p[2]*p[2];
+		d = fabs (p[3]);
+		if (!(nn >= 0.25 && nn <= 4) || !(d <= CMO_RANGE))
+			return false;
+		if (d > largest)
+			largest = d;
+	}
+	h->half = 1;
+	while (h->half < 2 * largest + CMO_MARGIN)
+		h->half *= 2;
+
+	for (i=0 ; i<h->numsides ; i++)
+		if (!CMO_Side (h, i))
+			return false;
+	return h->numcorners > 0;
+}
+
+// the plane along n (rounded to float) at the brush's greatest extent along that float normal, rounded up
+static void CMO_Plane (const cmohull_t *h, const double *n, cmoplane_t *out)
+{
+	int		i;
+	double	d, most = 0, p[3];
+	float	dist;
+
+	for (i=0 ; i<3 ; i++)
+		out->normal[i] = (float)n[i];
+	for (i=0 ; i<3 ; i++)
+		p[i] = out->normal[i];
+	for (i=0 ; i<h->numcorners ; i++)
+	{
+		d = CMO_Dot (p, h->corners + 3 * i);
+		if (i == 0 || d > most)
+			most = d;
+	}
+	dist = (float)most;
+	if (dist < most)
+		dist = nextafterf (dist, INFINITY);
+	out->dist = dist;
+
+	// type and sign bits as a map plane's
+	out->type = 5;
+	if (fabs (p[0]) >= fabs (p[1]) && fabs (p[0]) >= fabs (p[2]))
+		out->type = 3;
+	else if (fabs (p[1]) >= fabs (p[2]))
+		out->type = 4;
+	out->signbits = 0;
+	for (i=0 ; i<3 ; i++)
+	{
+		if (p[i] == 1 || p[i] == -1)
+			out->type = i;
+		if (p[i] < 0)
+			out->signbits |= 1<<i;
+	}
+}
+
+// the planes along n and along -n into out: 2
+static int CMO_PlanePair (const cmohull_t *h, const double *n, cmoplane_t *out)
+{
+	double	back[3];
+
+	back[0] = -n[0];
+	back[1] = -n[1];
+	back[2] = -n[2];
+	CMO_Plane (h, n, out);
+	CMO_Plane (h, back, out + 1);
+	return 2;
+}
+
+// the separating planes in their order: each box axis, then each box axis x edge direction, axis-major
+static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, cmoplane_t *out)
+{
+	int		a, e, i, count = 0;
+	double	axis[3][3], n[3];
+
+	for (a=0 ; a<3 ; a++)
+	{
+		for (i=0 ; i<3 ; i++)
+			axis[a][i] = body->box.axis[a][i];
+		count += CMO_PlanePair (h, axis[a], out + count);
+	}
+	for (a=0 ; a<3 ; a++)
+	{
+		for (e=0 ; e<h->numdirs ; e++)
+		{
+			CMO_Cross (axis[a], h->dirs + 3 * e, n);
+			if (CMO_Dot (n, n) < CMO_PARALLEL * CMO_PARALLEL)
+				continue;
+			CMO_Normalize (n);
+			count += CMO_PlanePair (h, n, out + count);
+		}
+	}
+	return count;
+}
+
 /*
 ==================
 CMO_ScratchDoubles
+
+Two windings of numsides + 3 points, 2 * numsides corners and 3 * numsides edge directions, three doubles each
+(INT32_MAX for a count past what an int holds)
 ==================
 */
 int CMO_ScratchDoubles (int numsides)
 {
-	return 0;
+	if (numsides > (INT32_MAX - 18) / 21)
+		return INT32_MAX;
+	return 21 * numsides + 18;
 }
 
 /*
 ==================
 CMO_MaxPlanes
+
+The box's six, and two for each box axis and edge direction (INT32_MAX for a count past what an int holds)
 ==================
 */
 int CMO_MaxPlanes (int numsides)
 {
-	return 0;
+	if (numsides > (INT32_MAX - 6) / 18)
+		return INT32_MAX;
+	return 6 + 18 * numsides;
 }
 
 /*
 ==================
 CMO_Separate
 
-Finds no corners yet: the caller clips by the brush's own planes alone
+The brush's corners from its planes: each side's square winding clipped by every other side, in double precision; the
+windings' points merged into corners and their edges into directions; then the planes from them (CMO_Planes)
 ==================
 */
 int CMO_Separate (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmoplane_t *out)
 {
-	return -1;
+	cmohull_t	h;
+
+	if (numsides < 1)
+		return -1;
+	h.planes = planes;
+	h.numsides = numsides;
+	h.a = scratch;
+	h.b = h.a + 3 * (numsides + 3);
+	h.corners = h.b + 3 * (numsides + 3);
+	h.dirs = h.corners + 3 * 2 * numsides;
+	h.numcorners = h.numdirs = 0;
+	if (!CMO_Hull (&h))
+		return -1;
+	return CMO_Planes (body, &h, out);
 }

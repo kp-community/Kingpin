@@ -29,6 +29,28 @@ See the GNU General Public License for more details.
 //                       a 45 degree yaw                  a centred and an off-centre box: the bounds of     body_yaw_45
 //                                                        its eight corners, each bound CMO_Low's along
 //                                                        that axis, bit for bit
+//   CMO_Separate        a cube                           a box brush of 32: the 6 planes of the box's       separate_cube
+//                                                        axes in order at 16, then 12 more, each a unit
+//                                                        axis square to its box axis (axis-major), at 16
+//                       a wedge with a slanted face      cmw_wedge's five planes: 24 planes, every one      separate_wedge
+//                                                        through a corner with the wedge behind it; the
+//                                                        slanted face's own plane among them
+//                       bevel sides                      the wedge with the planes x = 128 and z = 96,      separate_bevels
+//                                                        which touch it along an edge (zero-area
+//                                                        windings): the same 24 planes
+//                       no volume                        a box whose +x and -x planes face away from        separate_no_volume
+//                                                        each other: -1
+//                       open                             a cube without its -z side (a corner at the        separate_open
+//                                                        edge of the square searched): -1
+//                       the limits                       a prism of 16 slanted sides and two caps, and      separate_limits
+//                                                        the wedges, under turned boxes: never more
+//                                                        planes than CMO_MaxPlanes, nothing written past
+//                                                        the scratch or the planes; the sizes' formulas
+//                       rounding up                      a cube far from the origin under a box turned      separate_rounding
+//                                                        by 30 degrees: each dist is the least float at
+//                                                        or above the cube's extent along the plane's
+//                                                        stored float normal (22 planes)
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -218,11 +240,324 @@ static void test_body_yaw_45 (void)
 	check_yaw_45 (box_mins, box_maxs, offset_lo, offset_hi);
 }
 
+// ---- CMO_Separate ----
+
+#define MAX_SIDES	24
+#define GUARD		8		// doubles and planes after each region, which CMO_Separate must not write
+#define SENTINEL	-12345.0
+
+// a brush given as planes: numsides x (normal, dist)
+typedef struct
+{
+	float	planes[4 * MAX_SIDES];
+	int		numsides;
+} brush_t;
+
+static void add_plane (brush_t *b, float x, float y, float z, float dist)
+{
+	float	*p = b->planes + 4 * b->numsides++;
+
+	p[0] = x;
+	p[1] = y;
+	p[2] = z;
+	p[3] = dist;
+}
+
+// the box brush mins..maxs, sides +x, -x, +y, -y, +z, -z (cmworld.py's order); skip: a side to leave out (-1: none)
+static void box_brush (brush_t *b, const vec3_t mins, const vec3_t maxs, int skip)
+{
+	int		i;
+	vec3_t	n;
+
+	b->numsides = 0;
+	for (i=0 ; i<6 ; i++)
+	{
+		if (i == skip)
+			continue;
+		VectorClear (n);
+		n[i >> 1] = (i & 1) ? -1 : 1;
+		add_plane (b, n[0], n[1], n[2], (i & 1) ? -mins[i >> 1] : maxs[i >> 1]);
+	}
+}
+
+// cmw_wedge's *1: x >= 0, z >= 0, y within 64, 0.6 x + 0.8 z <= 76.8
+static void wedge_brush (brush_t *b)
+{
+	b->numsides = 0;
+	add_plane (b, -1, 0, 0, 0);
+	add_plane (b, 0, 0, -1, 0);
+	add_plane (b, 0, 1, 0, 64);
+	add_plane (b, 0, -1, 0, 64);
+	add_plane (b, 0.6f, 0, 0.8f, 76.8f);
+}
+
+// the wedge's six corners, from its float planes in double precision
+static int wedge_corners (double corners[][3])
+{
+	double	x = (double)76.8f / (double)0.6f, z = (double)76.8f / (double)0.8f;
+	int		i;
+
+	for (i=0 ; i<2 ; i++)
+	{
+		double	y = i ? 64 : -64;
+
+		corners[3 * i][0] = 0, corners[3 * i][1] = y, corners[3 * i][2] = 0;
+		corners[3 * i + 1][0] = x, corners[3 * i + 1][1] = y, corners[3 * i + 1][2] = 0;
+		corners[3 * i + 2][0] = 0, corners[3 * i + 2][1] = y, corners[3 * i + 2][2] = z;
+	}
+	return 6;
+}
+
+static void make_box_body (cmobody_t *body, const vec3_t axis[3])
+{
+	static const vec3_t	mins = { -8, -4, -2 }, maxs = { 8, 4, 6 };
+
+	make_body (body, axis, mins, maxs);
+}
+
+typedef struct
+{
+	double		scratch[21 * MAX_SIDES + 18 + GUARD];
+	cmoplane_t	out[6 + 18 * MAX_SIDES + GUARD];
+	int			count;
+} separated_t;
+
+// CMO_Separate into regions of the sizes CMO_ScratchDoubles and CMO_MaxPlanes give, with guards after them
+static void separate (const cmobody_t *body, const brush_t *b, separated_t *r)
+{
+	int		i, doubles = CMO_ScratchDoubles (b->numsides), planes = CMO_MaxPlanes (b->numsides);
+
+	TEST_ASSERT (doubles + GUARD <= (int)(sizeof (r->scratch) / sizeof (r->scratch[0])));
+	TEST_ASSERT (planes + GUARD <= (int)(sizeof (r->out) / sizeof (r->out[0])));
+	for (i=0 ; i<doubles + GUARD ; i++)
+		r->scratch[i] = SENTINEL;
+	for (i=0 ; i<planes + GUARD ; i++)
+		r->out[i].dist = (float)SENTINEL;
+
+	r->count = CMO_Separate (body, b->planes, b->numsides, r->scratch, r->out);
+
+	TEST_CHECK (r->count <= planes);
+	TEST_MSG ("%d planes, at most %d", r->count, planes);
+	for (i=doubles ; i<doubles + GUARD ; i++)
+		TEST_CHECK (r->scratch[i] == SENTINEL);
+	for (i=planes ; i<planes + GUARD ; i++)
+		TEST_CHECK (r->out[i].dist == (float)SENTINEL);
+}
+
+// a plane's type and sign bits are a map plane's
+static void check_type (const cmoplane_t *p)
+{
+	int		i, type, bits = 0;
+	float	ax = fabsf (p->normal[0]), ay = fabsf (p->normal[1]), az = fabsf (p->normal[2]);
+
+	type = ax >= ay && ax >= az ? 3 : ay >= az ? 4 : 5;
+	for (i=0 ; i<3 ; i++)
+	{
+		if (p->normal[i] == 1 || p->normal[i] == -1)
+			type = i;
+		if (p->normal[i] < 0)
+			bits |= 1 << i;
+	}
+	TEST_CHECK (p->type == type && p->signbits == bits);
+	TEST_MSG ("normal (%g %g %g): type %d, sign bits %d", p->normal[0], p->normal[1], p->normal[2], p->type, p->signbits);
+}
+
+// each plane's dist is the least float at or above the greatest normal . corner, the normal taken as it is stored
+static void check_supports (const separated_t *r, double corners[][3], int numcorners)
+{
+	int		i, c;
+	double	most, d;
+
+	for (i=0 ; i<r->count ; i++)
+	{
+		const cmoplane_t	*p = &r->out[i];
+
+		most = -1e30;
+		for (c=0 ; c<numcorners ; c++)
+		{
+			d = (double)p->normal[0] * corners[c][0] + (double)p->normal[1] * corners[c][1]
+				+ (double)p->normal[2] * corners[c][2];
+			if (d > most)
+				most = d;
+		}
+		TEST_CHECK ((double)p->dist >= most && (double)nextafterf (p->dist, -INFINITY) < most);
+		TEST_MSG ("plane %d (%.9g %.9g %.9g): dist %.9g, the brush's extent %.17g", i, p->normal[0], p->normal[1],
+			p->normal[2], p->dist, most);
+		check_type (p);
+	}
+}
+
+static void test_separate_cube (void)
+{
+	static const vec3_t	mins = { -16, -16, -16 }, maxs = { 16, 16, 16 };
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+	int				i, j, axis, unit;
+
+	make_box_body (&body, identity);
+	box_brush (&b, mins, maxs, -1);
+	separate (&body, &b, &r);
+	TEST_ASSERT (r.count == 18);
+	for (i=0 ; i<6 ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			TEST_CHECK (r.out[i].normal[j] == (j == i >> 1 ? ((i & 1) ? -1 : 1) : 0));
+		TEST_CHECK (r.out[i].dist == 16);
+		TEST_MSG ("plane %d: (%g %g %g) at %g", i, r.out[i].normal[0], r.out[i].normal[1], r.out[i].normal[2],
+			r.out[i].dist);
+	}
+	// then for each box axis two edge directions square to it, each both ways: a unit axis square to the box axis
+	for (i=6 ; i<18 ; i++)
+	{
+		axis = (i - 6) / 4;
+		unit = 0;
+		for (j=0 ; j<3 ; j++)
+			unit += fabsf (r.out[i].normal[j]) == 1;
+		TEST_CHECK (unit == 1 && r.out[i].normal[axis] == 0 && r.out[i].dist == 16);
+		TEST_MSG ("plane %d: (%g %g %g) at %g", i, r.out[i].normal[0], r.out[i].normal[1], r.out[i].normal[2],
+			r.out[i].dist);
+		if (i & 1)
+			for (j=0 ; j<3 ; j++)
+				TEST_CHECK (r.out[i].normal[j] == -r.out[i - 1].normal[j]);
+	}
+}
+
+static void test_separate_wedge (void)
+{
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+	double			corners[6][3];
+	int				i, slanted = 0;
+
+	make_box_body (&body, identity);
+	wedge_brush (&b);
+	separate (&body, &b, &r);
+	TEST_CHECK (r.count == 24);
+	TEST_MSG ("%d planes", r.count);
+	check_supports (&r, corners, wedge_corners (corners));
+	for (i=0 ; i<r.count ; i++)
+		if (fabsf (r.out[i].normal[0] - 0.6f) < 1e-6f && r.out[i].normal[1] == 0
+			&& fabsf (r.out[i].normal[2] - 0.8f) < 1e-6f && fabsf (r.out[i].dist - 76.8f) < 1e-4f)
+			slanted++;
+	TEST_CHECK (slanted == 1);
+}
+
+static void test_separate_bevels (void)
+{
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+	double			corners[6][3];
+
+	make_box_body (&body, identity);
+	wedge_brush (&b);
+	add_plane (&b, 1, 0, 0, 128);
+	add_plane (&b, 0, 0, 1, 96);
+	separate (&body, &b, &r);
+	TEST_CHECK (r.count == 24);
+	TEST_MSG ("%d planes", r.count);
+	check_supports (&r, corners, wedge_corners (corners));
+}
+
+static void test_separate_no_volume (void)
+{
+	static const vec3_t	mins = { -16, -16, -16 }, maxs = { 16, 16, 16 };
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+
+	make_box_body (&body, identity);
+	box_brush (&b, mins, maxs, -1);
+	b.planes[3] = 0;			// x <= 0
+	b.planes[7] = -16;			// x >= 16
+	separate (&body, &b, &r);
+	TEST_CHECK (r.count == -1);
+}
+
+static void test_separate_open (void)
+{
+	static const vec3_t	mins = { -16, -16, -16 }, maxs = { 16, 16, 16 };
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+
+	make_box_body (&body, identity);
+	box_brush (&b, mins, maxs, 5);
+	separate (&body, &b, &r);
+	TEST_CHECK (r.count == -1);
+}
+
+static void test_separate_limits (void)
+{
+	static const vec3_t	*bodies[] = { identity, quarter, yaw45 };
+	static const vec3_t	rolled[3] = { { 0.6f, 0, -0.8f }, { 0, 1, 0 }, { 0.8f, 0, 0.6f } };
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+	int				i, k;
+	double			a;
+
+	// a prism: 16 slanted sides around z and two caps
+	b.numsides = 0;
+	for (k=0 ; k<16 ; k++)
+	{
+		a = k * (2 * M_PI / 16);
+		add_plane (&b, (float)(cos (a) * 0.96), (float)(sin (a) * 0.96), 0.28f, 64);
+	}
+	add_plane (&b, 0, 0, 1, 32);
+	add_plane (&b, 0, 0, -1, 32);
+	for (i=0 ; i<4 ; i++)
+	{
+		make_box_body (&body, i < 3 ? bodies[i] : rolled);
+		separate (&body, &b, &r);
+		TEST_CHECK (r.count > 6);
+		TEST_MSG ("body %d: %d planes", i, r.count);
+	}
+
+	TEST_CHECK (CMO_MaxPlanes (1) == 24 && CMO_MaxPlanes (18) == 6 + 18 * 18);
+	TEST_CHECK (CMO_ScratchDoubles (1) > 0 && CMO_ScratchDoubles (18) > CMO_ScratchDoubles (17));
+	TEST_CHECK (CMO_ScratchDoubles (INT32_MAX) == INT32_MAX && CMO_MaxPlanes (INT32_MAX) == INT32_MAX);
+}
+
+static void test_separate_rounding (void)
+{
+	static const vec3_t	mins = { 984, 1984, -516 }, maxs = { 1016, 2016, -484 };
+	static const vec3_t	yaw30[3] = { { 0.8660254f, 0.5f, 0 }, { -0.5f, 0.8660254f, 0 }, { 0, 0, 1 } };
+	cmobody_t		body;
+	brush_t			b;
+	separated_t		r;
+	double			corners[8][3];
+	int				c;
+
+	for (c=0 ; c<8 ; c++)
+	{
+		corners[c][0] = (c & 1) ? maxs[0] : mins[0];
+		corners[c][1] = (c & 2) ? maxs[1] : mins[1];
+		corners[c][2] = (c & 4) ? maxs[2] : mins[2];
+	}
+	make_box_body (&body, yaw30);
+	box_brush (&b, mins, maxs, -1);
+	separate (&body, &b, &r);
+	// the turned axes each square to all three edge directions, the upright one to two
+	TEST_CHECK (r.count == 6 + 2 * (3 + 3 + 2));
+	TEST_MSG ("%d planes", r.count);
+	check_supports (&r, corners, 8);
+}
+
 TEST_LIST = {
 	{ "low_identity_axial", test_low_identity_axial },
 	{ "low_identity_slanted", test_low_identity_slanted },
 	{ "low_quarter_turn", test_low_quarter_turn },
 	{ "body_copies_box", test_body_copies_box },
 	{ "body_yaw_45", test_body_yaw_45 },
+	{ "separate_cube", test_separate_cube },
+	{ "separate_wedge", test_separate_wedge },
+	{ "separate_bevels", test_separate_bevels },
+	{ "separate_no_volume", test_separate_no_volume },
+	{ "separate_open", test_separate_open },
+	{ "separate_limits", test_separate_limits },
+	{ "separate_rounding", test_separate_rounding },
 	{ NULL, NULL }
 };
