@@ -12,14 +12,24 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the two worlds of a movement module's oriented traces: the server's (server/sv_world.c,
-// SV_MoveOrientedTrace) and the client's (client/cl_world.c, CL_WorldOrientedTrace), over the collision model of
-// fakes_cm.c with no wall and no boxes, so that each answers a miss
+// unit tests that the two worlds of a movement module's oriented traces agree: the server's (server/sv_world.c,
+// SV_MoveOrientedTrace) and the client's (client/cl_world.c, CL_WorldOrientedTrace with the clip CL_PMOrientedTrace makes).
+// One world is built twice, as server edicts linked into the server's area grid and as the snapshot of the same entities
+// (their entity states as the server linked them, so the packed boxes are the server's), and a query is made on each over
+// the collision model of fakes_cm.c, which records every call and answers from a table
 //
-// Partitions (function, partition, representative input, case):
+// What the two sides share and this test therefore checks: the same set of collision calls (each entity once, the same
+// head node, origin, angles, box, sweep and mask) and the same answer. What they do not share (kp_trace has the same
+// differences): the server's owner rules, which no entity here uses, and its early return when the map blocks at once
 //
-//   SV_MoveOrientedTrace    nothing in the way    a box with identity axes: fraction 1 at the end,    miss
-//   CL_WorldOrientedTrace                         the world entity on the server, none on the client
+// Partitions (what the query meets, what is checked, case):
+//
+//   entities               map nearest, the other player nearest, a box    four answers in four orders                   agree_nearest
+//                          nearest, the brush model nearest, nothing hit
+//   the mover              left out on both sides                          the mover's entity in the world, not called   agree_nearest
+//   the map blocks at once the server stops, the client does not           map answer at fraction 0                      server_stops_when_the_map_blocks
+//   no player's step       no entity box, the brush model still            mover -1                                      server_no_player_clips_no_boxes
+//   a mover out of range   the same as no player's step                    maxclients, far above, below -1               server_mover_out_of_range
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
@@ -29,9 +39,7 @@ See the GNU General Public License for more details.
 // the server's state sv_world.c reads, and the engine services it calls that fakes.c and fakes_cm.c do not give
 server_t		sv;
 game_export_t	*ge;
-
-static edict_t			edicts[1];
-static game_export_t	game;
+cvar_t			*maxclients;
 
 void Com_DPrintfArea (int area, char *fmt, ...)
 {
@@ -80,43 +88,250 @@ int CM_LeafArea (int leafnum)
 	return 0;
 }
 
-// the collision model's oriented trace, which fakes_cm.c does not answer: nothing hit
-trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask)
-{
-	trace_t		t;
+enum { E_WORLD, E_MOVER, E_OTHER, E_BOX, E_MODEL, E_COUNT };		// the edict of each entity: the mover is client slot 0
 
-	(void)start;
-	(void)box;
-	(void)headnode;
-	(void)brushmask;
-	memset (&t, 0, sizeof(t));
-	t.fraction = 1;
-	VectorCopy (end, t.endpos);
-	return t;
+#define MODEL_INDEX		2		// the brush model's inline model (1 is the map's)
+
+static edict_t			edicts[E_COUNT];
+static game_export_t	game;
+static cvar_t			maxclients_cvar;
+static cmodel_t			map_model, brush_model;
+static cmodel_t			*model_table[MODEL_INDEX + 1];
+static entity_state_t	snapshot[E_COUNT];		// the ring: the solid entities' states, in edict order
+static cl_world_t		view;
+
+// what the answer table holds for each head node of a query: a fraction below 1, or 1 for a miss
+typedef struct
+{
+	float	map, other, box, model;
+	float	start_x, end_x;
+	int		mover;
+} query_t;
+
+static const cmobox_t	box_turned = { { { 0.8f, 0.6f, 0 }, { -0.6f, 0.8f, 0 }, { 0, 0, 1 } }, { -16, -16, -24 }, { 16, 16, 32 } };
+
+static void solid_box (int e, float x, float half, float below, float above)
+{
+	edicts[e].inuse = true;
+	edicts[e].solid = SOLID_BBOX;
+	edicts[e].s.number = e;
+	VectorSet (edicts[e].s.origin, x, 0, 0);
+	VectorSet (edicts[e].mins, -half, -half, -below);
+	VectorSet (edicts[e].maxs, half, half, above);
+	SV_LinkEdict (&edicts[e]);
 }
 
-static void test_miss (void)
+static void answer (int headnode, float fraction)
 {
-	static const cmobox_t	box = { { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }, { -16, -16, -24 }, { 16, 16, 32 } };
-	vec3_t		start = { 0, 0, 0 }, end = { 64, 0, 0 };
-	cl_world_t	w;
-	cl_clip_t	clip = { MASK_PLAYERSOLID, MASK_PLAYERSOLID, 1 };
-	trace_t		t;
+	if (fraction < 1)
+		FakeCM_OrientedAnswer (headnode, fraction, CONTENTS_SOLID);
+}
+
+// the world of a query on both sides: the mover at x 0, the other player at 100, a box at 200, a brush model turned 30
+// degrees at 300, all on the line of the sweep; the answers the fake gives for the map and for each of them
+static void build_world (const query_t *q)
+{
+	int		e;
+	vec3_t	mins = {-16, -16, -24}, maxs = {16, 16, 32}, bmins = {-8, -8, -8}, bmaxs = {8, 8, 24};
 
 	Fake_Reset ();
 	FakeCM_Reset ();
+	memset (edicts, 0, sizeof(edicts));
 	memset (&game, 0, sizeof(game));
 	game.edicts = edicts;
+	game.edict_size = sizeof(edicts[0]);
+	game.num_edicts = game.max_edicts = E_COUNT;
 	ge = &game;
-	memset (&w, 0, sizeof(w));
+	maxclients_cvar.value = 8;
+	maxclients = &maxclients_cvar;
 
-	t = SV_MoveOrientedTrace (start, end, &box, MASK_PLAYERSOLID, 0);
-	TEST_CHECK (t.fraction == 1 && VectorCompare (t.endpos, end) && t.ent == edicts);
-	t = CL_WorldOrientedTrace (&w, start, end, &box, &clip);
-	TEST_CHECK (t.fraction == 1 && VectorCompare (t.endpos, end) && !t.ent);
+	memset (&sv, 0, sizeof(sv));
+	sv.state = ss_game;
+	sv.models = model_table;
+	sv.num_models = MODEL_INDEX + 1;
+	VectorSet (map_model.mins, -4096, -4096, -4096);
+	VectorSet (map_model.maxs, 4096, 4096, 4096);
+	model_table[1] = &map_model;
+	model_table[MODEL_INDEX] = &brush_model;
+	SV_ClearWorld ();
+
+	solid_box (E_MOVER, 0, 16, 24, 40);
+	solid_box (E_OTHER, 100, 16, 24, 32);
+	solid_box (E_BOX, 200, 8, 8, 24);
+	edicts[E_MODEL].inuse = true;
+	edicts[E_MODEL].solid = SOLID_BSP;
+	edicts[E_MODEL].s.number = E_MODEL;
+	edicts[E_MODEL].s.modelindex = MODEL_INDEX;
+	VectorSet (edicts[E_MODEL].s.origin, 300, 0, 0);
+	VectorSet (edicts[E_MODEL].s.angles, 0, 30, 0);
+	VectorSet (edicts[E_MODEL].mins, -32, -32, -32);
+	VectorSet (edicts[E_MODEL].maxs, 32, 32, 32);
+	brush_model.headnode = FakeCM_Box (edicts[E_MODEL].mins, edicts[E_MODEL].maxs, CONTENTS_SOLID);
+	SV_LinkEdict (&edicts[E_MODEL]);
+
+	for (e = E_MOVER ; e < E_COUNT ; e++)
+		snapshot[e - 1] = edicts[e].s;
+
+	view.ents = snapshot;
+	view.ring_mask = 7;		// a power of two past the four entities
+	view.first = 0;
+	view.count = E_COUNT - 1;
+	view.models = model_table;
+	view.num_models = MODEL_INDEX + 1;
+
+	answer (0, q->map);
+	answer (CM_HeadnodeForBox (mins, maxs), q->other);
+	answer (CM_HeadnodeForBox (bmins, bmaxs), q->box);
+	answer (brush_model.headnode, q->model);
+}
+
+static trace_t server_trace (const query_t *q)
+{
+	vec3_t	start = {q->start_x, 0, 0}, end = {q->end_x, 0, 0};
+
+	return SV_MoveOrientedTrace (start, end, &box_turned, MASK_PLAYERSOLID, q->mover);
+}
+
+// as CL_PMOrientedTrace asks the world: the moving player left out, both masks the module's
+static trace_t client_trace (const query_t *q)
+{
+	vec3_t		start = {q->start_x, 0, 0}, end = {q->end_x, 0, 0};
+	cl_clip_t	clip = {MASK_PLAYERSOLID, MASK_PLAYERSOLID, q->mover + 1};
+
+	return CL_WorldOrientedTrace (&view, start, end, &box_turned, &clip);
+}
+
+static qboolean same_vec (const vec3_t a, const vec3_t b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+static qboolean same_call (const fake_ocall_t *a, const fake_ocall_t *b)
+{
+	return a->transformed == b->transformed && a->headnode == b->headnode && a->mask == b->mask
+		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles)
+		&& same_vec (a->start, b->start) && same_vec (a->end, b->end)
+		&& same_vec (a->box.axis[0], b->box.axis[0]) && same_vec (a->box.axis[1], b->box.axis[1])
+		&& same_vec (a->box.axis[2], b->box.axis[2])
+		&& same_vec (a->box.mins, b->box.mins) && same_vec (a->box.maxs, b->box.maxs);
+}
+
+// every call of a is a call of b not yet taken, and the other way round (the sides ask in their own orders)
+static qboolean same_calls (const fake_ocall_t *a, int na, const fake_ocall_t *b, int nb)
+{
+	qboolean	taken[FAKE_MAX_OCALLS] = {false};
+	int			i, j;
+
+	if (na != nb)
+		return false;
+	for (i = 0 ; i < na ; i++)
+	{
+		for (j = 0 ; j < nb ; j++)
+		{
+			if (!taken[j] && same_call (&a[i], &b[j]))
+				break;
+		}
+		if (j == nb)
+			return false;
+		taken[j] = true;
+	}
+	return true;
+}
+
+// the entity number a trace stopped at: 0 for the map (and, on the client, for no hit)
+static int server_stopped_at (const trace_t *t)
+{
+	return t->ent == edicts ? 0 : (int)(((edict_t *)t->ent) - edicts);
+}
+
+static int client_stopped_at (const trace_t *t)
+{
+	return t->ent == (struct edict_s *)1 || !t->ent ? 0 : ((const entity_state_t *)t->ent)->number;
+}
+
+static void test_agree_nearest (void)
+{
+	// no two answers at one fraction: the nearest is one entity
+	static const query_t	queries[] = {
+		{ 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0 },		// the box
+		{ 0.2f, 0.6f, 0.3f, 0.8f, 0, 400, 0 },		// the map
+		{ 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, 0 },		// the other player
+		{ 0.9f, 0.6f, 0.3f, 0.05f, 0, 400, 0 },		// the brush model
+		{ 1, 1, 1, 1, 0, 400, 0 },					// nothing
+		{ 0.9f, 0.6f, 0.3f, 0.8f, 400, 0, 0 },		// the other way
+		{ 0.9f, 0.6f, 1, 0.8f, 0, 400, 0 },			// the box missed
+	};
+	fake_ocall_t	server_calls[FAKE_MAX_OCALLS];
+	int				n, i;
+	trace_t			ts, tc;
+
+	for (i = 0 ; i < (int)(sizeof(queries) / sizeof(queries[0])) ; i++)
+	{
+		build_world (&queries[i]);
+		ts = server_trace (&queries[i]);
+		n = fake_ocall_count;
+		memcpy (server_calls, fake_ocalls, sizeof(server_calls));
+		fake_ocall_count = 0;
+		tc = client_trace (&queries[i]);
+
+		TEST_CHECK (same_calls (server_calls, n, fake_ocalls, fake_ocall_count));
+		TEST_CHECK (ts.fraction == tc.fraction && VectorCompare (ts.endpos, tc.endpos));
+		TEST_CHECK (VectorCompare (ts.plane.normal, tc.plane.normal) && ts.contents == tc.contents);
+		TEST_CHECK (ts.startsolid == tc.startsolid && ts.allsolid == tc.allsolid);
+		TEST_CHECK (server_stopped_at (&ts) == client_stopped_at (&tc));
+		TEST_MSG ("query %d: server calls %d, client calls %d", i, n, fake_ocall_count);
+		// the mover's entity is in both worlds and in neither's calls: the map, the other player, the box and the model
+		TEST_CHECK (n == 4);
+	}
+}
+
+static void test_server_stops_when_the_map_blocks (void)
+{
+	static const query_t	q = { 0, 0.6f, 0.3f, 0.8f, 0, 400, 0 };
+	trace_t		t;
+
+	build_world (&q);
+	t = server_trace (&q);
+	TEST_CHECK (t.fraction == 0 && t.ent == edicts);
+	TEST_CHECK (fake_ocall_count == 1 && fake_ocalls[0].headnode == 0 && !fake_ocalls[0].transformed);
+}
+
+static void test_server_no_player_clips_no_boxes (void)
+{
+	static const query_t	q = { 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, -1 };
+	trace_t		t;
+
+	build_world (&q);
+	t = server_trace (&q);
+	TEST_CHECK (fake_ocall_count == 2);			// the map, then the brush model
+	TEST_CHECK (fake_ocalls[0].headnode == 0);
+	TEST_CHECK (fake_ocalls[1].headnode == brush_model.headnode && fake_ocalls[1].transformed);
+	TEST_CHECK (fake_ocalls[1].angles[1] == 30 && fake_ocalls[1].origin[0] == 300);
+	TEST_CHECK (t.fraction == 0.8f && t.ent == (struct edict_s *)&edicts[E_MODEL]);
+}
+
+static void test_server_mover_out_of_range (void)
+{
+	static const int	movers[] = { 8, 1000, -2 };		// maxclients is 8: slots 0 to 7 are players
+	query_t				q = { 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, 0 };
+	trace_t				t;
+	int					i;
+
+	for (i = 0 ; i < (int)(sizeof(movers) / sizeof(movers[0])) ; i++)
+	{
+		q.mover = movers[i];
+		build_world (&q);
+		t = server_trace (&q);
+		TEST_CHECK (fake_ocall_count == 2 && fake_ocalls[1].headnode == brush_model.headnode);
+		TEST_CHECK (t.fraction == 0.8f && t.ent == (struct edict_s *)&edicts[E_MODEL]);
+		TEST_MSG ("mover %d: %d calls", movers[i], fake_ocall_count);
+	}
 }
 
 TEST_LIST = {
-	{ "miss", test_miss },
+	{ "agree_nearest", test_agree_nearest },
+	{ "server_stops_when_the_map_blocks", test_server_stops_when_the_map_blocks },
+	{ "server_no_player_clips_no_boxes", test_server_no_player_clips_no_boxes },
+	{ "server_mover_out_of_range", test_server_mover_out_of_range },
 	{ NULL, NULL }
 };

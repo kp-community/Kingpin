@@ -427,11 +427,12 @@ typedef struct
 {
 	vec3_t		boxmins, boxmaxs;// enclose the test object along entire move
 	float		*mins, *maxs;	// size of the moving object
-	vec3_t		mins2, maxs2;	// size when clipping against mosnters
 	float		*start, *end;
 	trace_t		trace;
 	edict_t		*passedict;
 	int			contentmask;
+	const cmobox_t	*obox;		// the box with axes of its own that moves (mins, maxs are not used); NULL: the box mins, maxs
+	qboolean	no_boxes;		// clip the brush models only
 } moveclip_t;
 
 
@@ -524,6 +525,22 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 
 /*
 ====================
+SV_ClipToEntity
+
+The clip's box moved through one entity's hull: the box with axes of its own when the clip has one, else the box.
+====================
+*/
+static trace_t SV_ClipToEntity (const moveclip_t *clip, edict_t *touch, int headnode, float *angles)
+{
+	if (clip->obox)
+		return CM_TransformedOrientedTrace (clip->start, clip->end, clip->obox, headnode, clip->contentmask,
+			touch->s.origin, angles);
+	return CM_TransformedBoxTrace (clip->start, clip->end, clip->mins, clip->maxs, headnode, clip->contentmask,
+		touch->s.origin, angles);
+}
+
+/*
+====================
 SV_ClipMoveToEntities
 
 ====================
@@ -548,6 +565,8 @@ void SV_ClipMoveToEntities ( moveclip_t *clip )
 			continue;
 		if (touch == clip->passedict)
 			continue;
+		if (clip->no_boxes && touch->solid != SOLID_BSP)
+			continue;
 		if (clip->trace.allsolid)
 			return;
 		if (clip->passedict)
@@ -569,18 +588,7 @@ void SV_ClipMoveToEntities ( moveclip_t *clip )
 		if (touch->solid != SOLID_BSP)
 			angles = vec3_origin;	// boxes don't rotate
 
-		if (touch->svflags & SVF_MONSTER)
-			trace = CM_TransformedBoxTrace (clip->start, clip->end,
-				clip->mins2, clip->maxs2, headnode, clip->contentmask,
-				touch->s.origin, angles);
-		else if (touch->svflags & SVF_PROP)	// Kingpin: also clips with the monster box
-			trace = CM_TransformedBoxTrace (clip->start, clip->end,
-				clip->mins2, clip->maxs2, headnode, clip->contentmask,
-				touch->s.origin, angles);
-		else
-			trace = CM_TransformedBoxTrace (clip->start, clip->end,
-				clip->mins, clip->maxs, headnode,  clip->contentmask,
-				touch->s.origin, angles);
+		trace = SV_ClipToEntity (clip, touch, headnode, angles);
 
 		if (trace.allsolid || trace.startsolid ||
 		trace.fraction < clip->trace.fraction)
@@ -665,11 +673,8 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 	clip.maxs = maxs;
 	clip.passedict = passedict;
 
-	VectorCopy (mins, clip.mins2);
-	VectorCopy (maxs, clip.maxs2);
-	
 	// create the bounding box of the entire move
-	SV_TraceBounds ( start, clip.mins2, clip.maxs2, end, clip.boxmins, clip.boxmaxs );
+	SV_TraceBounds ( start, mins, maxs, end, clip.boxmins, clip.boxmaxs );
 
 	// clip to other solid entities, with the other players where this player saw them (sv_antilag)
 	rewound = SV_AntilagBegin (passedict, start, mins, maxs, contentmask);
@@ -684,15 +689,41 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 ==================
 SV_MoveOrientedTrace
 
-The box through the map alone, as the world entity's
+Moves the box with axes of its own through the map and the solid entities, under the rules of gi.trace: the entity of
+the player in slot mover is the pass entity (it and what it owns are not clipped, nor its owner). A mover outside the
+players' slots is no player's command: no entity box is clipped, the brush models still. The game library's pm.trace is
+not asked, and the other players are where they are now (no lag compensation).
 ==================
 */
 trace_t SV_MoveOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
 {
-	trace_t		trace;
+	moveclip_t	clip;
+	cmobody_t	body;
+	vec3_t		from, to;
 
-	trace = CM_OrientedBoxTrace (start, end, box, 0, mask);
-	trace.ent = ge->edicts;
-	return trace;
+	VectorCopy (start, from);
+	VectorCopy (end, to);
+
+	memset (&clip, 0, sizeof (moveclip_t));
+
+	// clip to world
+	clip.trace = CM_OrientedBoxTrace (from, to, box, 0, mask);
+	clip.trace.ent = ge->edicts;
+	if (clip.trace.fraction == 0)
+		return clip.trace;		// blocked by the world
+
+	clip.contentmask = mask;
+	clip.start = from;
+	clip.end = to;
+	clip.obox = box;
+	if (mover >= 0 && mover < maxclients->value)
+		clip.passedict = EDICT_NUM (mover + 1);
+	else
+		clip.no_boxes = true;
+
+	CMO_Body (box, &body);
+	SV_TraceBounds (from, body.bounds[0], body.bounds[1], to, clip.boxmins, clip.boxmaxs);
+	SV_ClipMoveToEntities (&clip);
+
+	return clip.trace;
 }
-
