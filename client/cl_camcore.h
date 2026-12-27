@@ -18,15 +18,23 @@ See the GNU General Public License for more details.
  * CL_CamStep moves a camera behind a vehicle: the yaw follows the course (where the vehicle goes) or the heading, a
  * critically damped spring carries the eye to the wanted point behind it, and the roll, look and shake are added on
  * top. CL_CamFov gives the field of view the camera adds to the view's own. The numbers (camrules_t) are the movement
- * module's, copied in by the shell; a speed pair (a[0], a[1]) is blended by the speed between speed[0] and speed[1].
+ * module's, copied in by the shell; a speed pair (a[0], a[1]) is blended by the speed between speed[0] and speed[1]
+ * (a pair whose ends are equal steps at speed[0]).
  *
  * What the core may and may not do:
  *  - It has no engine state and calls no engine function: its state is a camstate_t the shell keeps from frame to
- *    frame, its input a camin_t the shell fills, its output a camout_t. Everything a pointer names is borrowed for the
- *    call. It does not trace: the shell traces from the view origin to out->eye.
+ *    frame (a zeroed one is fresh), its input a camin_t the shell fills, its output a camout_t. Everything a pointer
+ *    names is borrowed for the call. It does not trace: the shell traces from the view origin to out->eye.
  *  - Angles are in degrees, lengths in world units, velocities in units per second, time in seconds.
- *  - The shell bounds what it passes (the rules by the module's checks, the input by the client); the core divides by
- *    nothing a speed pair can make zero.
+ *  - The velocity is the vehicle's at the end of the frame. The core uses it for the speed (the pairs), the direction
+ *    of the course and a restart's spring velocity only; the motion of the view origin it takes from the origin itself.
+ *    So eye must be the same point every frame, and dt the time that point advanced by.
+ *  - The followers (the yaw, the spring) are integrated over the frame, so the camera comes out the same, within a
+ *    fraction of a unit, at any frame rate.
+ *  - The shake stays within shake * motion on each axis. motion is held to 0..1 (not a number is 0).
+ *  - The target is the view origin plus the camera's direction (its pitch and yaw) times 64.
+ *  - The shell bounds what it passes: eye, velocity, heading, pitch and roll are finite, and the rules are the
+ *    module's checked ones. The core divides by nothing a rule can make zero.
  *
  * q_shared.h comes first: this header needs its types.
  */
@@ -55,11 +63,14 @@ typedef struct
 
 typedef struct
 {
-	qboolean	valid;				// false: the next step restarts the camera
+	qboolean	valid;				// false: the next step restarts the camera (a zeroed state is a fresh one)
 	vec3_t		pos, vel;			// the spring's position and velocity
-	float		yaw;				// degrees
+	float		yaw;				// degrees, -180 to 180
 	float		phase[6];			// the shake's phases, radians, 0 to 2 pi
 	int			pm_type;			// the movement type of the last step
+	vec3_t		eye, want;			// the last step's view origin and wanted point
+	float		target;				// the last step's target yaw, degrees
+	float		blend;				// the last step's place between the speed pair's ends, 0 to 1
 } camstate_t;
 
 typedef struct

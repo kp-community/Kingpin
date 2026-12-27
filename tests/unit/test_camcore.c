@@ -20,19 +20,24 @@ See the GNU General Public License for more details.
 //
 //   restart         first use puts the spring at the wanted point, the velocity at the vehicle's    restart_first
 //                   dt below 0, above 1, not a number; a changed movement type; a teleport          restart_conditions
-//                   dt 0 moves nothing, the output is the state's; dt 1 does not restart           hold_dt_zero
+//                   nothing changed (same type, no teleport, dt 0.01 and 1): stepped, not restarted  restart_conditions
+//                   dt 0 moves nothing: the whole state is as it was, the output is the state's      hold_dt_zero
 //   course          at 0, 60, 90 and 120 degrees from the heading: faded by the cosine, then none   course_cosine
 //                   at rest and below speed[0]: none, half and full                                  course_speed
 //                   speed[0] 0: full at any speed above 0, none at rest                              course_speed_zero
-//   yaw follow      one step moves by 1 - exp (-follow dt) of the difference, the short way round    follow_step, follow_wrap
+//                   heading and course across 180 degrees                                            course_straddle
+//   yaw follow      one step moves by the ramp's exact solution, the short way round                 follow_step, follow_wrap
+//                   three laps, the heading wrapped to 0..360: bounded change a step, yaw in +-180  follow_laps
 //   look            saturates at 45 either way; below that, look * rate * motion                     look_saturates
 //   spring          constant velocity: no lag; braking: runs on, then settles                        spring_no_lag, spring_brake
-//   rate            a ride (straight 1 s at 800, bend 1 s at 0.8 rad/s, braking 0.5 s) at 30, 60, 144 and   ride_rates,
-//                   300 steps a second: the same eye within 0.25 with the yaw rigid; bounds with follow 5  ride_rates_follow
-//   shake           phases advance by 2 pi f dt, wrap on their own; the offset stays within shake    shake_phases, shake_bound
+//   rate            a ride (straight 1 s at 800, bend 1 s at 0.8 rad/s, braking 0.5 s) at 30, 60,
+//                   144 and 300 steps a second, within 0.25 at follow 5, with the velocity at the
+//                   frame's end: course 1, 0.5, 0; a heading 20 degrees off the course (a slide);
+//                   a bend off every rate's grid; follow and spring blended by the speed            ride_rates_follow
+//   shake           phases advance by 2 pi f dt, wrap on their own; the offset stays within shake    shake_phases
 //   roll, motion    roll = rules roll * input roll * motion; motion 0 turns every term off           roll_motion, motion_zero
-//   fov             the pair by speed, the word, each bit alone, times motion                        fov_terms
-//   target          the view origin plus 64 along the camera's yaw and pitch                         target_point
+//   fov             the pair by speed, the word, each bit alone, times motion held to 0..1           fov_terms
+//   target          the view origin plus 64 along the camera's yaw and pitch; the wanted point      target_point
 #include <math.h>
 #include "acutest.h"
 #include "../../game/q_shared.h"
@@ -106,8 +111,7 @@ static void test_restart_conditions (void)
 			in.pm_type = 8;
 		if (i == 4)
 			in.teleport = true;
-		if (i == 5)
-			in.pm_type = 7;
+		// case 5: nothing changed
 		CL_CamStep (&s, &in, &out);
 		// restarted: at the wanted point, however far the eye went (the last case does not restart)
 		TEST_CHECK (i < 5 ? fabsf (s.pos[0] - 4900) < 1e-3f : s.pos[0] < 4000);
@@ -122,13 +126,25 @@ static void test_restart_conditions (void)
 	TEST_CHECK (s.pos[0] > 4700 && s.pos[0] < 4899);	// dt 1 is stepped, not restarted: the spring is nearly home
 }
 
+static qboolean State_Same (const camstate_t *a, const camstate_t *b)
+{
+	int		i;
+
+	for (i = 0; i < 6; i++)
+		if (a->phase[i] != b->phase[i])
+			return false;
+	return VectorCompare ((float *)a->pos, (float *)b->pos) && VectorCompare ((float *)a->vel, (float *)b->vel)
+		&& VectorCompare ((float *)a->eye, (float *)b->eye) && VectorCompare ((float *)a->want, (float *)b->want)
+		&& a->valid == b->valid && a->yaw == b->yaw && a->pm_type == b->pm_type && a->target == b->target
+		&& a->blend == b->blend;
+}
+
 static void test_hold_dt_zero (void)
 {
 	camstate_t	s, before;
-	camin_t		in = Input (&rules_basic, 0, 0, 0, 200, 0, 0.01f);
+	camin_t		in = Input (&rules_basic, 0, 0, 20, 200, 0, 0.01f);
 	camout_t	out, out2;
 	camrules_t	r = rules_basic;
-	int			i;
 
 	r.on = CAM_SHAKE;
 	in.rules = &r;
@@ -140,11 +156,10 @@ static void test_hold_dt_zero (void)
 	before = s;
 	in.eye[0] = 900;
 	in.velocity[0] = 0;
+	in.heading = 80;
 	in.dt = 0;
 	CL_CamStep (&s, &in, &out2);
-	TEST_CHECK (VectorCompare (before.pos, s.pos) && VectorCompare (before.vel, s.vel));
-	for (i = 0; i < 6; i++)
-		TEST_CHECK (before.phase[i] == s.phase[i]);
+	TEST_CHECK (State_Same (&before, &s));
 	TEST_CHECK (fabsf (out2.eye[0] - out.eye[0]) < 1e-4f && fabsf (out2.eye[2] - out.eye[2]) < 1e-4f);
 }
 
@@ -187,7 +202,7 @@ static void test_follow_step (void)
 	in.heading = 40;
 	in.dt = 0.1f;
 	CL_CamStep (&s, &in, &out);
-	want = 40 * (1 - expf (-5 * 0.1f));
+	want = 40 * (1 - (1 - expf (-0.5f)) / 0.5f);	// the target went from 0 to 40 over the frame: a ramp
 	TEST_CHECK (fabsf (s.yaw - want) < 1e-3f);
 	TEST_MSG ("yaw %g, expected %g", s.yaw, want);
 }
@@ -203,8 +218,43 @@ static void test_follow_wrap (void)
 	in.heading = 10;
 	in.dt = 0.1f;
 	CL_CamStep (&s, &in, &out);
-	// the short way: +20 degrees through 360, not -340
-	TEST_CHECK (fabsf (s.yaw - (350 + 20 * (1 - expf (-0.5f)))) < 1e-3f);
+	// the short way: +20 degrees through 360, not -340; the state's yaw is kept in -180..180 (350 is -10)
+	TEST_CHECK (fabsf (s.yaw - (-10 + 20 * (1 - (1 - expf (-0.5f)) / 0.5f))) < 1e-3f);
+	TEST_MSG ("yaw %g", s.yaw);
+}
+
+static void test_course_straddle (void)
+{
+	// heading 179, the velocity 2 degrees past 180: the target is 179 + 2 cos 2 degrees, which is -179.001
+	TEST_CHECK (fabsf (Yaw_Of (&rules_basic, 179, -600 * cosf (1 * (float)M_PI / 180), -600 * sinf (1 * (float)M_PI / 180))
+		- (-179.00122f)) < 0.01f);
+	TEST_CHECK (fabsf (Yaw_Of (&rules_basic, 359, 600, 0)) < 0.01f);
+}
+
+// three laps of a circle at 0.8 rad/s with the heading wrapped to 0..360: the yaw never turns by more than the lap's
+// own rate in a step, and the state's yaw stays in -180..180
+static void test_follow_laps (void)
+{
+	camstate_t	s;
+	camin_t		in;
+	camout_t	out;
+	float		prev = 0, worst = 0, a;
+	int			i;
+
+	memset (&s, 0, sizeof (s));
+	for (i = 0; i < 60 * 24; i++)
+	{
+		a = 0.8f * i / 60;
+		in = Input (&rules_basic, 1000 * sinf (a), 1000 * (1 - cosf (a)), anglemod (a * (180 / (float)M_PI)),
+			800 * cosf (a), 800 * sinf (a), 1.0f / 60);
+		CL_CamStep (&s, &in, &out);
+		TEST_CHECK (s.yaw >= -180 && s.yaw <= 180);
+		if (i > 1)
+			worst = fmaxf (worst, fabsf (remainderf (s.yaw - prev, 360)));
+		prev = s.yaw;
+	}
+	TEST_CHECK (worst < 1.5f);
+	TEST_MSG ("the largest turn in a step: %g degrees", worst);
 }
 
 static void test_look_saturates (void)
@@ -295,44 +345,46 @@ static void test_spring_brake (void)
 #define RIDE_V		800.0f
 #define RIDE_W		0.8f
 #define RIDE_BRAKE	1600.0f
-#define RIDE_END	2.5f
 
+static float	ride_t0 = 1;		// when the bend starts
+static float	ride_slide;			// degrees the heading is off the course
+
+// the view origin, the velocity and the heading at time t
 static void Ride_At (float t, vec3_t pos, vec3_t vel, float *heading)
 {
 	float	tau, r = RIDE_V / RIDE_W, a, d;
 
-	if (t <= 1)
+	if (t <= ride_t0)
 	{
 		VectorSet (pos, RIDE_V * t, 0, 0);
 		VectorSet (vel, RIDE_V, 0, 0);
-		*heading = 0;
+		a = 0;
 	}
-	else if (t <= 2)
+	else if (t <= ride_t0 + 1)
 	{
-		a = RIDE_W * (t - 1);
-		VectorSet (pos, RIDE_V + r * sinf (a), r * (1 - cosf (a)), 0);
+		a = RIDE_W * (t - ride_t0);
+		VectorSet (pos, RIDE_V * ride_t0 + r * sinf (a), r * (1 - cosf (a)), 0);
 		VectorSet (vel, RIDE_V * cosf (a), RIDE_V * sinf (a), 0);
-		*heading = a * (180 / (float)M_PI);
 	}
 	else
 	{
-		tau = t - 2;
+		tau = t - ride_t0 - 1;
 		a = RIDE_W;
 		d = RIDE_V * tau - 0.5f * RIDE_BRAKE * tau * tau;
-		VectorSet (pos, RIDE_V + r * sinf (a) + d * cosf (a), r * (1 - cosf (a)) + d * sinf (a), 0);
+		VectorSet (pos, RIDE_V * ride_t0 + r * sinf (a) + d * cosf (a), r * (1 - cosf (a)) + d * sinf (a), 0);
 		VectorSet (vel, (RIDE_V - RIDE_BRAKE * tau) * cosf (a), (RIDE_V - RIDE_BRAKE * tau) * sinf (a), 0);
-		*heading = a * (180 / (float)M_PI);
 	}
+	*heading = a * (180 / (float)M_PI) + ride_slide;
 }
 
-// the camera's eye at time t_at of the ride (a whole number of steps at this rate), stepping rate times a second; the
-// velocity passed is the frame's mean: the distance the view origin went over the frame's time
+// the camera's eye at time t_at of the ride (a whole number of steps at this rate), stepping rate times a second with
+// the velocity at the end of each step
 static void Ride_Eye (const camrules_t *r, int rate, float t_at, vec3_t eye)
 {
 	camstate_t	s;
 	camin_t		in;
 	camout_t	out = { { 0 } };
-	vec3_t		pos, prev = { 0, 0, 0 }, vel;
+	vec3_t		pos, vel;
 	float		heading;
 	int			i, n = (int)(t_at * rate + 0.5f);
 
@@ -340,12 +392,6 @@ static void Ride_Eye (const camrules_t *r, int rate, float t_at, vec3_t eye)
 	for (i = 0; i <= n; i++)
 	{
 		Ride_At ((float)i / rate, pos, vel, &heading);
-		if (i)
-		{
-			VectorSubtract (pos, prev, vel);
-			VectorScale (vel, rate, vel);
-		}
-		VectorCopy (pos, prev);
 		in = Input (r, pos[0], pos[1], heading, vel[0], vel[1], i ? 1.0f / rate : 0.01f);
 		CL_CamStep (&s, &in, &out);
 	}
@@ -373,39 +419,43 @@ static void Ride_Worst (const camrules_t *r, const int rates[3], float worst[3])
 	}
 }
 
-// the spring is exact over a frame of constant velocity: with the yaw rigid on the heading, the ride (a bend, then a
-// stop) comes out the same at every rate within 0.25 units
-static void test_ride_rates (void)
-{
-	static const int	rates[3] = { 30, 60, 144 };
-	camrules_t	r = rules_basic;
-	float		worst[3];
-	int			i;
-
-	r.follow[0] = r.follow[1] = 1000;
-	Ride_Worst (&r, rates, worst);
-	for (i = 0; i < 3; i++)
-	{
-		TEST_CHECK (worst[i] < 0.25f);
-		TEST_MSG ("%d a second: worst difference %g", rates[i], worst[i]);
-	}
-}
-
-// with the yaw following the heading at follow 5, the yaw is a first-order lag sampled once a frame, so a turning
-// heading leaves a difference that falls with the step: bounds as measured
+// the ride at 30, 60 and 144 steps a second against 300, in each case within 0.25 units
 static void test_ride_rates_follow (void)
 {
 	static const int	rates[3] = { 30, 60, 144 };
-	static const float	bound[3] = { 1.6f, 0.75f, 0.25f };
-	float		worst[3];
-	int			i;
-
-	Ride_Worst (&rules_basic, rates, worst);
-	for (i = 0; i < 3; i++)
+	static const struct
 	{
-		TEST_CHECK (worst[i] < bound[i]);
-		TEST_MSG ("%d a second: worst difference %g, bound %g", rates[i], worst[i], bound[i]);
+		const char	*name;
+		float		course, slide, bend, follow[2], spring[2];
+	} cases[] = {
+		{ "course 1", 1, 0, 1, { 5, 5 }, { 6, 6 } },
+		{ "course 0.5", 0.5f, 0, 1, { 5, 5 }, { 6, 6 } },
+		{ "course 0", 0, 0, 1, { 5, 5 }, { 6, 6 } },
+		{ "slide", 1, 20, 1, { 5, 5 }, { 6, 6 } },
+		{ "off the grid", 1, 0, 1.013f, { 5, 5 }, { 6, 6 } },
+		{ "blended", 1, 0, 1, { 2, 8 }, { 3, 12 } },
+	};
+	camrules_t	r;
+	float		worst[3];
+	int			c, i;
+
+	for (c = 0; c < 6; c++)
+	{
+		r = rules_basic;
+		r.course = cases[c].course;
+		memcpy (r.follow, cases[c].follow, sizeof (r.follow));
+		memcpy (r.spring, cases[c].spring, sizeof (r.spring));
+		ride_slide = cases[c].slide;
+		ride_t0 = cases[c].bend;
+		Ride_Worst (&r, rates, worst);
+		for (i = 0; i < 3; i++)
+		{
+			TEST_CHECK (worst[i] < 0.25f);
+			TEST_MSG ("%s, %d a second: worst difference %g", cases[c].name, rates[i], worst[i]);
+		}
 	}
+	ride_slide = 0;
+	ride_t0 = 1;
 }
 
 static void test_shake_phases (void)
@@ -498,6 +548,10 @@ static void test_fov_terms (void)
 	TEST_CHECK (fabsf (CL_CamFov (&r, 350, 5, 1) - 25) < 1e-4f);
 	r.on = 0;
 	TEST_CHECK (CL_CamFov (&r, 350, 5, 1) == 0);
+	r.on = CAM_FOV;
+	TEST_CHECK (CL_CamFov (&r, 350, 5, NAN) == 0);
+	TEST_CHECK (fabsf (CL_CamFov (&r, 350, 5, 5) - 20) < 1e-4f);	// motion held to 1
+	TEST_CHECK (CL_CamFov (&r, 350, 5, -1) == 0);
 }
 
 static void test_target_point (void)
@@ -511,6 +565,16 @@ static void test_target_point (void)
 	CL_CamStep (&s, &in, &out);
 	TEST_CHECK (fabsf (out.target[0] - 100) < 1e-3f && fabsf (out.target[1] - 264) < 1e-3f
 		&& fabsf (out.target[2] - 30) < 1e-3f);
+	// pitched 30 degrees down, facing +y: the direction is (0, cos 30, -sin 30), the up vector (0, sin 30, cos 30); at
+	// rest the wanted point is 100 behind and 20 above
+	memset (&s, 0, sizeof (s));
+	in.pitch = 30;
+	CL_CamStep (&s, &in, &out);
+	TEST_CHECK (fabsf (out.target[0] - 100) < 1e-3f && fabsf (out.target[1] - (200 + 64 * 0.866025f)) < 1e-3f
+		&& fabsf (out.target[2] - (30 - 32)) < 1e-3f);
+	TEST_CHECK (fabsf (out.eye[0] - 100) < 1e-3f && fabsf (out.eye[1] - (200 - 86.6025f + 10)) < 1e-3f
+		&& fabsf (out.eye[2] - (30 + 50 + 17.3205f)) < 1e-3f);
+	TEST_MSG ("eye %g %g %g", out.eye[0], out.eye[1], out.eye[2]);
 }
 
 TEST_LIST = {
@@ -522,10 +586,11 @@ TEST_LIST = {
 	{ "course_speed_zero", test_course_speed_zero },
 	{ "follow_step", test_follow_step },
 	{ "follow_wrap", test_follow_wrap },
+	{ "follow_laps", test_follow_laps },
+	{ "course_straddle", test_course_straddle },
 	{ "look_saturates", test_look_saturates },
 	{ "spring_no_lag", test_spring_no_lag },
 	{ "spring_brake", test_spring_brake },
-	{ "ride_rates", test_ride_rates },
 	{ "ride_rates_follow", test_ride_rates_follow },
 	{ "shake_phases", test_shake_phases },
 	{ "roll_motion", test_roll_motion },
