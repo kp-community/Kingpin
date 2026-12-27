@@ -800,7 +800,11 @@ Movecode_Modes
 */
 int Movecode_Modes (const movecode_t *m, int *modes)
 {
-	return 0;
+	int		i;
+
+	for (i = 0 ; i < m->decl.num_modes ; i++)
+		modes[i] = m->decl.modes[i];
+	return m->decl.num_modes;
 }
 
 /*

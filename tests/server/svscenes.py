@@ -3349,3 +3349,127 @@ def wide_to_classic_local() -> Scenario:
     s.expect(1, "spawned", 7500)
     s.expect_gaps(1)
     return s
+
+
+INT_MAX = 2**31 - 1
+MARK_TEXT_MAX = 120  # a mark's text, at most (qcommon.h)
+LONG_MARK = "abcdefghi " * 19  # 190 characters of text: an input file holds no command of 200
+CUT_MARK = ("abcdefghi " * 12)[:MARK_TEXT_MAX]  # the text the server keeps of a longer one
+
+# the marks of mark_forms: what the client sends, and the number, the text and the cut key of the server's form
+MARK_FORMS = (
+    ("mark 5 hello world", 5, "hello world", 0),
+    ('mark 7 "quoted text"', 7, "quoted text", 0),  # the engine's client's form
+    ("mark hello world", 0, "hello world", 0),
+    (f"mark {INT_MAX + 1} big", 0, f"{INT_MAX + 1} big", 0),
+    (f"mark {INT_MAX} max", INT_MAX, "max", 0),
+    ('mark 12 a"b"c', 12, "abc", 1),
+    ("mark 13", 13, "", 0),
+    ("mark", 0, "", 0),
+    (f"mark 15 {LONG_MARK}", 15, CUT_MARK, 1),
+)
+
+
+def mark_seen(n: int, text: str, lev: int = 1) -> str:
+    """the stub game's line for a mark it was given (tests/game/game.c: the quotes of its arguments shown as ')"""
+    return f"mark argc=3 n=[{n}] text=[{text}] args=[{n} '{text}'] lev={lev}"
+
+
+@scenario
+def mark_forms() -> Scenario:
+    """A client sends a mark in each form, a third of a second apart: a number and text, the text quoted as the engine's
+    client sends it, no number (the text starts at the first argument), a number past the largest int (no number: it
+    is text), the largest int, quotes inside a word, a number and no text, nothing, and 190
+    characters of text. The game is given each as mark, the number and the text, its arguments in one form (<n>
+    "<text>"): the quotes inside the word left out, the long text cut to 120 characters. The server's mark event of
+    each names the player and the level, with the same number and text, and says when a character was left out."""
+    s = new(mark_forms, 7000)
+    c = s.client(500)
+    c.move(500)
+    for command, n, text, cut in MARK_FORMS:
+        c.cmd(command)
+        c.move(300)
+        s.expect_con(mark_seen(n, text))
+        s.expect_log("mark slot=0 client=bot01 lev=1 sv_frame=", f" n={n} ", f"cut={cut} ", "skipped=0")
+    s.expect_ge_count(len(MARK_FORMS), "ClientCommand", "ent=1")
+    s.expect_log("hello world", "n=5 ")
+    s.expect(1, "spawned", 6500)
+    return s
+
+
+@scenario
+def mark_flood() -> Scenario:
+    """A client sends six marks in one datagram and six in the next, then one more a second later. The game is given
+    all thirteen; the server's mark event is written for the first, not for the eleven after it in the same quarter of
+    a second, and the one a second later says how many were not (skipped=11)."""
+    s = new(mark_flood, 5000)
+    c = s.client(500)
+    c.move(500)
+    for first in (1, 7):
+        for n in range(first, first + 6):
+            c.cmd(f"mark {n} flood")
+        c.move(MOVE_MSEC)
+    c.move(1000)
+    c.cmd("mark 13 after")
+    c.move(1000)
+    s.expect_ge_count(13, "ClientCommand", "ent=1")
+    s.expect_con(mark_seen(12, "flood"))
+    s.expect_con(mark_seen(13, "after"))
+    s.expect_log_count(2, "mark slot=0 ")
+    s.expect_log("mark slot=0 ", " n=1 ", "skipped=0")
+    s.expect_log("mark slot=0 ", " n=13 ", "skipped=11")
+    s.expect(1, "spawned", 4500)
+    return s
+
+
+@scenario
+def mark_levels() -> Scenario:
+    """The server's levels are numbered from 1 for the process, one more at each map load: sv_lev, which the game reads,
+    and the move.level event of each level (the engine's movement, the game's frames before the server's first: its two
+    settling frames). A client marks on the first level, the operator types map (a new game: the number goes on), and
+    the client marks on the second: the game reads 1, then 2, as the server's mark events say."""
+    s = new(mark_levels, 14000)
+    c = s.client(500)
+    c.move(1000)
+    c.cmd("mark 1 first level")
+    c.move(7000)
+    c.cmd("mark 2 second level")
+    c.move(2000)
+    s.op(3000, f"map {MAP}")
+    for lev in (1, 2):
+        s.expect_log("move.level", f"lev={lev} map={MAP} ", f"game_frame_offset={SETTLE} ", "movement=kp.pmove ")
+        s.expect_log("mark slot=0 ", f"lev={lev} ", f" n={lev} ")
+    s.expect_log_count(2, "move.level")
+    s.expect_con(mark_seen(1, "first level", 1))
+    s.expect_con(mark_seen(2, "second level", 2))
+    s.expect(1, "spawned", 2000)
+    s.expect(1, "spawned", 13000)
+    return s
+
+
+@scenario
+def kpnp_mark_bytes() -> Scenario:
+    """A KPNP client sends marks no input file holds (the option marks): one with control and 8-bit bytes in its text,
+    one with a lone quote inside a word, one with 1,000 characters of text, and one with the command in capitals. The
+    game is given each as mark in the one form, the text of printable characters only (the control bytes end words,
+    the others are left out) and cut to 120; the server writes the first one's event, which says a character was left
+    out."""
+    s = new(kpnp_mark_bytes, 5000)
+    s.set("sv_kpnp", "1")
+    k = s.client(500, 4500, options=("kpnp", "marks"))
+    k.move(1000)
+    k.cmd("say marks")
+    k.move(2000)
+    s.expect_kpnp_count(1, "marks sent=4", 1)
+    s.expect_con(mark_seen(21, "a b cdefg"))
+    s.expect_con(mark_seen(22, "abcd"))
+    s.expect_con(mark_seen(23, CUT_MARK))
+    s.expect_con(mark_seen(24, "capitals"))
+    s.expect_log("mark slot=0 ", " n=21 ", "cut=1 ", "skipped=0")
+    s.expect_ge_count(4, "ClientCommand", "ent=1")
+    s.expect_left(1)
+    s.expect_clean(1)
+    s.expect(1, "spawned", 4000)
+    s.expect(1, "free", 4900)
+    s.expect_gaps(1)
+    return s
