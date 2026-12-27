@@ -47,6 +47,7 @@ struct movecode_s
 	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
 	struct edict_s	*tokens[KPM_MAX_TOKENS];
 	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
+	movecode_traces_t	traces;				// the step's traces (Movecode_Traces)
 	qboolean		declares;				// KPM_EXPORT_DECL_OFFSET is exported: decl is what the module declares
 	kpm_decl_t		decl;					// checked; without the export no mode is listed (every type runs, 0 to
 											// PM_FREEZE may be written), KPM_NUM_VALUES values are read, no words kept
@@ -129,6 +130,32 @@ static qboolean MC_Floats (const uint32_t *args, float *v, int count, float limi
 	return true;
 }
 
+// a trace of the step counted in t: kept as the last, and as the last stopped when it stopped short
+static void MC_Tally (movecode_traces_t *t, const trace_t *tr, const vec3_t start, const vec3_t mins, const vec3_t maxs,
+	const vec3_t end)
+{
+	movecode_trace_t	*k = &t->last;
+
+	VectorCopy (tr->endpos, t->ends[t->traces % MOVECODE_ENDS]);
+	t->traces++;
+	t->startsolid += tr->startsolid != 0;
+	t->allsolid += tr->allsolid != 0;
+	VectorCopy (start, k->start);
+	VectorCopy (end, k->end);
+	VectorCopy (mins, k->mins);
+	VectorCopy (maxs, k->maxs);
+	VectorCopy (tr->endpos, k->endpos);
+	VectorCopy (tr->plane.normal, k->normal);
+	k->fraction = tr->fraction;
+	k->contents = tr->contents;
+	k->ent = tr->ent;
+	if (tr->fraction < 1)
+	{
+		t->stopped = true;
+		t->stop = *k;
+	}
+}
+
 // the answer to a trace of the step, as the module sees it: the entity it hit becomes the step's next token
 static void MC_TraceRecord (movecode_t *m, const trace_t *tr, kpm_trace_t *out)
 {
@@ -174,6 +201,7 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 			KPM_MAX_EXTENT);
 
 	tr = m->pm->trace (start, mins, maxs, end);
+	MC_Tally (&m->traces, &tr, start, mins, maxs, end);
 	MC_TraceRecord (m, &tr, &out);
 	memcpy (memory + offset, &out, sizeof(out));
 	return 0;
@@ -245,6 +273,7 @@ static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, ui
 		return -1;
 
 	tr = m->world->trace_oriented (start, end, &box, rec.mask, m->world->mover);
+	MC_Tally (&m->traces, &tr, start, box.mins, box.maxs, end);
 	MC_TraceRecord (m, &tr, &out);
 	memcpy (memory + offset + offsetof (kpm_otrace_t, out), &out, sizeof(out));
 	return 0;
@@ -705,12 +734,24 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 	m->pm = pm;
 	m->world = world;
 	m->numtokens = 0;
+	m->traces.traces = m->traces.startsolid = m->traces.allsolid = 0;
+	m->traces.stopped = false;
 	m->running = true;
 	called = MC_Call (m, m->move, NULL, why, whysize);
 	m->running = false;
 	m->pm = NULL;
 	m->world = NULL;
 	return called && MC_Take (m, pm, step, state, why, whysize);
+}
+
+/*
+=================
+Movecode_Traces
+=================
+*/
+const movecode_traces_t *Movecode_Traces (const movecode_t *m)
+{
+	return &m->traces;
 }
 
 /*

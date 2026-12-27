@@ -75,10 +75,10 @@ set(_movecode ../../qcommon/movecode.c ../../qcommon/movecode_check.c ../../qcom
 kp_wamr_include(../../qcommon/movecode_wamr.c)
 kp_unit_test(movecode ${_movecode})
 kp_unit_test(movecode_tape ${_movecode})
-kp_unit_test(movelevel ../../qcommon/movelevel.c ${_movecode} ../../qcommon/pmove.c)
+kp_unit_test(movelevel ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 # a player's movement state record for game libraries (sv_movestate.c) with the real movelevel and bridge; the example
 # vehicle module's tape (movecode_vehicle)
-kp_unit_test(svmovestate ../../server/sv_movestate.c ../../qcommon/movelevel.c ${_movecode} ../../qcommon/pmove.c)
+kp_unit_test(svmovestate ../../server/sv_movestate.c ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 kp_unit_test(movecode_vehicle ${_movecode})
 foreach(_t movecode movecode_tape movelevel svmovestate movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)

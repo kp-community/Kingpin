@@ -22,9 +22,9 @@ types, 16 a car and 17 a bike, three movement values (power in kilowatts, weight
 is the default) and a state record of 14 float and 2 integer words; `vehicle.c`'s first comment says what each word
 holds. The module sweeps its body as a box turned with the vehicle (`kp_trace_oriented`: its heading and the
 ground's pitch and roll); the wheels' rays are `kp_trace` points. The step's `mins` and `maxs` stay an upright box
-inside the turned one, which other entities see, so another player can stand in the turned body's corners. The bike
-declares view rules too: its first-person view rolls with its lean and pitches with the ground, and its chase camera
-follows its heading (record word 0):
+inside the turned one, which other entities and the stuck watch see, so another player can stand in the turned body's
+corners. The bike declares view rules too: its first-person view rolls with its lean and pitches with the ground, and
+its chase camera follows its heading (record word 0):
 
 | File | What |
 |---|---|

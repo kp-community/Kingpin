@@ -1320,18 +1320,28 @@ static void test_run_otrace (void)
 		TEST_CHECK_ (pm.watertype == 0, "%d words before out or just after the record changed", pm.watertype);
 		TEST_CHECK (pm.groundentity == BOX);
 		TEST_CHECK_ (pm.viewheight == 0.25f, "fraction %g", pm.viewheight);
+		TEST_CHECK (Movecode_Traces (m)->traces == 1);
+		TEST_CHECK (Test_SameVec (Movecode_Traces (m)->last.mins, rec.mins));
+		TEST_CHECK (Test_SameVec (Movecode_Traces (m)->last.maxs, rec.maxs));
+		TEST_CHECK (Test_SameVec (Movecode_Traces (m)->last.start, rec.start));
 	}
 
 	// the second answer is a miss: no entity, the whole way
 	Otrace_Pmove (&pm, OTRACE_AT, sizeof(rec), 0);
 	if (Test_RunIn (m, &pm, &otw_world))
+	{
 		TEST_CHECK (otw.calls == 2 && pm.groundentity == NULL && pm.viewheight == 1 && pm.watertype == 0);
+		TEST_CHECK (Movecode_Traces (m)->traces == 1 && !Movecode_Traces (m)->stopped);
+	}
 
 	// the token follows kp_trace's: the box is the step's second token after a trace that hit the world
 	Otrace_Pmove (&pm, OTRACE_AT, sizeof(rec), 1);
 	otw.calls = 0;
 	if (Test_RunIn (m, &pm, &otw_world))
+	{
 		TEST_CHECK (pm.groundentity == BOX && world_traces == 1);
+		TEST_CHECK (Movecode_Traces (m)->traces == 2 && Movecode_Traces (m)->stopped);
+	}
 	Movecode_Close (m);
 }
 

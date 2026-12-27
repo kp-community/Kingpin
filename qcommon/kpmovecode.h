@@ -249,8 +249,8 @@ typedef struct
 	float		viewangles[3];		// clamped as the movement clamps them; -KPM_MAX_ANGLE to KPM_MAX_ANGLE
 	float		viewheight;			// -KPM_MAX_EXTENT to KPM_MAX_EXTENT
 	float		mins[3], maxs[3];	// the bounding box; -KPM_MAX_EXTENT to KPM_MAX_EXTENT. The upright box other
-									// entities see: a module that traces an oriented body keeps this box inside that
-									// body
+									// entities and the stuck watch see: a module that traces an oriented body keeps
+									// this box inside that body
 	int32_t		groundentity;		// token of the entity stood on (from this call's traces), 0 = none
 	int32_t		watertype;			// CONTENTS_* bits of the water the player is in (any set)
 	int32_t		waterlevel;			// 0 to 3

@@ -136,9 +136,9 @@ static void Step (int pm_type, int value0)
 	pm.cmd.msec = 50;
 	pm.trace = Open_Trace;
 	pm.pointcontents = No_Contents;
-	Movelevel_ServerPlayer (0, false, values, SV_ClientMoveState (0));
+	Movelevel_ServerPlayer (NULL, false, values, SV_ClientMoveState (0));
 	Movelevel_Server (&pm);
-	Movelevel_ServerPlayer (-1, false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	TEST_CHECK (pm.viewheight == 7);
 }
 

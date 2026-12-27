@@ -45,8 +45,8 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
+	movewho_t	who;			// the player whose command runs, for the stuck watch; who.record NULL: none
 	pmotracefn_t	trace_oriented;	// the server's world for the module's oriented traces; NULL: none
-	int			slot;			// the client slot of the player whose command runs; -1: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
 	struct
@@ -125,8 +125,8 @@ void Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words)
 // one step in m of the player whose record is state (NULL: none), its oriented traces through world (NULL: they trap): a
 // movement type the module does not run is PM_Step's; the module steps a copy of the record, which becomes the record
 // only when the step succeeds; a failed step holds the player in place, and a line says so at the first failure and then
-// each time the count doubles
-static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state,
+// each time the count doubles. Which ran
+static movewatch_ran_t Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state,
 	const pmworld_t *world)
 {
 	char		why[MOVELEVEL_WHY];
@@ -136,7 +136,7 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
 	{
 		Movelevel_Native (pm, step, state, world);
-		return;
+		return MOVEWATCH_PMOVE;
 	}
 	if (state)
 		stepped = *state;
@@ -144,21 +144,34 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	{
 		if (state)
 			*state = stepped;
-		return;
+		return MOVEWATCH_MODULE;
 	}
 	Movelevel_Held (pm, step);
 	m->failures++;
 	if (!(m->failures & (m->failures - 1)))
 		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), the player is held in place for it: %s\n",
 			area == LA_SERVER ? "server" : "client", m->failures, why);
+	return MOVEWATCH_HELD;
 }
 
-// one server step of the player in slot (-1: none), its oriented traces through the server's world
-static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, int slot)
+// one server step of the player who (NULL or who->record NULL: none, not watched), its oriented traces through the
+// server's world
+static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
 {
-	pmworld_t	world = { ml_server.trace_oriented, slot };
+	movewatch_step_t	s;
+	pmworld_t			world = { ml_server.trace_oriented, who && who->record ? who->slot : -1 };
 
-	Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state, &world);
+	if (!who || !who->record)
+	{
+		Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state, &world);
+		return;
+	}
+	Movewatch_Before (&s, pm, step, state);
+	s.ran = Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state, &world);
+	if (s.ran != MOVEWATCH_PMOVE)
+		s.traces = Movecode_Traces (ml_server.m.code);
+	Movelevel_ServerRecords (&s.values, &s.words);
+	Movewatch_After (who, &s);
 }
 
 static void Movelevel_Release (mlmodule_t *m)
@@ -292,13 +305,16 @@ void Movelevel_ServerStop (void)
 	ml_server.file = NULL;
 	ml_server.length = 0;
 	ml_server.trace_oriented = NULL;
-	Movelevel_ServerPlayer (-1, false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
 }
 
-void Movelevel_ServerPlayer (int slot, qboolean snap_nearest, const int *values, pmstate_t *state)
+void Movelevel_ServerPlayer (const movewho_t *who, qboolean snap_nearest, const int *values, pmstate_t *state)
 {
-	ml_server.slot = slot;
+	if (who)
+		ml_server.who = *who;
+	else
+		memset (&ml_server.who, 0, sizeof(ml_server.who));
 	pm_snap_nearest = snap_nearest;
 	ml_server.values = values;
 	ml_server.state = state;
@@ -323,13 +339,13 @@ void Movelevel_Server (pmove_t *pm)
 	step.snap_nearest = pm_snap_nearest;
 	if (ml_server.values)
 		memcpy (step.values, ml_server.values, sizeof(step.values));
-	Movelevel_ServerRun (pm, &step, ml_server.state, ml_server.slot);
+	Movelevel_ServerRun (pm, &step, ml_server.state, &ml_server.who);
 }
 
-void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, int slot)
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
 {
 	if (ml_server.m.code)
-		Movelevel_ServerRun (pm, step, state, slot);
+		Movelevel_ServerRun (pm, step, state, who);
 	else
 		Movelevel_Native (pm, step, state, NULL);
 }
