@@ -432,7 +432,7 @@ void Cmd_ForwardToServer (void)
 	char	text[MAX_STRING_CHARS];
 
 	cmd = Cmd_Argv(0);
-	if (cls.state <= ca_connected || *cmd == '-' || *cmd == '+')
+	if ((cls.state <= ca_connected && !CL_KpnpEntered ()) || *cmd == '-' || *cmd == '+')
 	{
 		Com_Printf ("Unknown command \"%s\"\n", cmd);
 		return;
@@ -1003,6 +1003,15 @@ void CL_Disconnect_f (void)
 	Com_Error (ERR_DROP, "Disconnected from server");
 }
 
+// true on a KPNP connection, where protocol 32's sign-on words (changing, precache) are not run: its level change and
+// downloads are KPNP's own
+static qboolean CL_SignonOnKpnp (void)
+{
+	if (!CL_KpnpActive ())
+		return false;
+	Com_DPrintf ("\"%s\" is protocol 32's sign-on: not run on a KPNP connection\n", Cmd_Argv (0));
+	return true;
+}
 
 /*
 =================
@@ -1014,6 +1023,9 @@ drop to full console
 */
 void CL_Changing_f (void)
 {
+	if (CL_SignonOnKpnp ())
+		return;
+
 	//ZOID
 	//if we are downloading, we don't change!  This so we don't suddenly stop downloading a map
 	if (cls.download)
@@ -2510,6 +2522,9 @@ before allowing the client into the server
 */
 void CL_Precache_f (void)
 {
+	if (CL_SignonOnKpnp ())
+		return;
+
 	//Yet another hack to let old demos work
 	//the old precache sequence
 	if (Cmd_Argc() < 2) {
