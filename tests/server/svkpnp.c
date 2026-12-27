@@ -68,10 +68,10 @@ See the GNU General Public License for more details.
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
  * library's client does not. The option movecode offers the two extensions a client built before the declaring
  * movement modules offers with movement modules on (Netkpnp_Extensions), with the option modes also
- * KP_DRAFT_MOVE_MODES_1, with the option oriented also KP_DRAFT_MOVE_ORIENTED_1 and with the option present also
- * KP_DRAFT_MOVE_PRESENT_1 and with the option sphere also KP_DRAFT_MOVE_SPHERE_1, which the engine's client offers now; the option wide offers only the extension of wide
- * movement, KP_DRAFT_MOVE_WIDE_1, which the engine's client offers with them off, as a client that can play a wide
- * level. The option lab states the limits of libkpnp's lab
+ * KP_DRAFT_MOVE_MODES_1, with the option oriented also KP_DRAFT_MOVE_ORIENTED_1, with the option present also
+ * KP_DRAFT_MOVE_PRESENT_1 and with the option sphere also KP_DRAFT_MOVE_SPHERE_1, which the engine's client offers
+ * now; the option wide offers only the extension of wide movement, KP_DRAFT_MOVE_WIDE_1, which the engine's client
+ * offers with them off, as a client that can play a wide level. The option lab states the limits of libkpnp's lab
  * clients (a rate of 1,000,000 bytes a second and at most 4 parts to a snapshot) in place of the engine's (25000 and
  * 32). The option stepbacks=N counts what the hold-back does to the entities the client sees, with the entities 1 to N
  * the players:

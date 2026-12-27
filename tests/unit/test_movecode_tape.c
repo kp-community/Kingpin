@@ -36,10 +36,10 @@ See the GNU General Public License for more details.
 // calls answers from a hash of the call's argument bits (the shape's radius, and that it has no box, included).
 //
 // To bless (after a change of the module, of qcommon/pmove.c, of qcommon/movecode.c or of the tape): run
-// test_movecode_tape, copy the digest that tape_digest (or tape_oriented) reports into BLESSED_DIGEST
-// (BLESSED_ORIENTED, BLESSED_SPHERE), run it again, and say in the commit why it changed. The reasons of refused steps are hashed:
-// rewording a kp_trace_oriented refusal reason in qcommon/movecode.c moves BLESSED_ORIENTED, and a kp_trace_sphere one
-// moves BLESSED_SPHERE. Both tapes are refused only for a coordinate or a radius, whose reasons hold no float.
+// test_movecode_tape, copy the digest that tape_digest (or tape_oriented, tape_sphere) reports into BLESSED_DIGEST
+// (BLESSED_ORIENTED, BLESSED_SPHERE), run it again, and say in the commit why it changed. The reasons of refused steps
+// are hashed: rewording a kp_trace_oriented refusal reason in qcommon/movecode.c moves BLESSED_ORIENTED, and a
+// kp_trace_sphere one moves BLESSED_SPHERE. Both tapes are refused only for a coordinate or a radius, whose reasons hold no float.
 //
 // Partitions (what, partition, case):
 //

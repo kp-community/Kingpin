@@ -44,9 +44,10 @@ See the GNU General Public License for more details.
 //     open (separate_open): a cube without its -z side (a corner outside the range searched): -1
 //     the limits (separate_limits): a prism of 16 slanted sides and two caps, and the wedges, under turned boxes:
 //       never more planes than CMO_MaxPlanes, nothing written past the scratch or the planes, the prism's dists
-//       within 1/256 of the extent of its corners; the sizes' formulas. More corners or edge directions than the
-//       limits (-1) is not a partition a test can reach: a convex brush of n sides has at most 2 n - 4 corners and
-//       3 n - 6 edges
+//       within 1/256 of the extent of its corners; the sizes' formulas. More corners than the limit (-1) comes from
+//       CMH_Side, which CMO_Separate passes on: unit.cmsphere's hull_too_many reaches it with planes whose normals
+//       are short of unit length. More edge directions than the limit (-1) has no case: a convex brush of n sides
+//       has at most 3 n - 6 edges
 //     rounding up (separate_rounding): a cube far from the origin under a box turned by 30 degrees: each dist is the
 //       least float at or above the cube's extent along the plane's stored float normal (22 planes)
 #include <float.h>
