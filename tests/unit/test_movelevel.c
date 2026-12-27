@@ -236,7 +236,7 @@ static void Reset (void)
 	Movelevel_ClientClear ();
 	Fake_Reset ();
 	FakeFS_Reset ();
-	kplog_max[LA_SERVER] = kplog_max[LA_CLIENT] = LL_DEBUG;
+	kplog_max[LA_SERVER] = kplog_max[LA_CLIENT] = kplog_max[LA_MOVE] = LL_DEBUG;
 }
 
 // ---- the server ----
@@ -945,6 +945,7 @@ static movewho_t Who (movewatch_t *record)
 	who.name = "racer";
 	who.conn = 0xc0ffee;
 	who.map = "track";
+	who.lev = 3;
 	who.frame = 7;
 	who.entity = Entity_Number;
 	return who;
@@ -987,16 +988,16 @@ static void test_watch_solid (void)
 	Movelevel_Server (&pm);
 	Movelevel_Server (&pm);
 	TEST_CHECK (Events ("move.stuck") == 1 && Events ("move.free") == 0);
-	TEST_CHECK (strstr (fake_log, "move.stuck slot=2 client=\"racer\" conn=00c0ffee map=\"track\" sv_frame=7 episode=1 "
-		"why=solid skipped=0 step=pmove type=0>0 mode=- msec=50 fwd=200 ") != NULL);
+	TEST_CHECK (strstr (fake_log, "move.stuck slot=2 client=\"racer\" conn=00c0ffee lev=3 sv_frame=7 map=\"track\" "
+		"episode=1 why=solid skipped=0 step=pmove type=0>0 mode=- msec=50 fwd=200 ") != NULL);
 	TEST_CHECK (strstr (fake_log, " from=10,0,25 to=10,0,25 ") && strstr (fake_log, " solid=1 allsolid=1 contents=0x1 ")
 		&& strstr (fake_log, " ent=1 ") && strstr (fake_log, " traces=- to_traced=- values=0,0 words=-"));
 	solid_x = 1e6f;
 	Movelevel_Server (&pm);
 	Movelevel_Server (&pm);
 	TEST_CHECK (Events ("move.stuck") == 1 && Events ("move.free") == 1);
-	TEST_CHECK (strstr (fake_log, "move.free slot=2 client=\"racer\" conn=00c0ffee map=\"track\" sv_frame=7 episode=1 "
-		"why=solid step=pmove type=0 steps=2 msec=100 stuck_at=10,0,25 ") != NULL);
+	TEST_CHECK (strstr (fake_log, "move.free slot=2 client=\"racer\" conn=00c0ffee lev=3 sv_frame=7 map=\"track\" "
+		"episode=1 why=solid step=pmove type=0 steps=2 msec=100 stuck_at=10,0,25 ") != NULL);
 	TEST_CHECK (record.total.episodes == 1 && record.total.msec == 100 && record.total.held == 0);
 
 	pm = Player ();

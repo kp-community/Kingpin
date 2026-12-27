@@ -44,6 +44,17 @@ double KPLog_OsClock (void)
 	return (double)(t.QuadPart - log_t0.QuadPart) / (double)log_freq.QuadPart;
 }
 
+int64_t KPLog_OsWallMs (void)
+{
+	FILETIME		ft;
+	ULARGE_INTEGER	t;
+
+	GetSystemTimeAsFileTime (&ft);		// 100 ns units since 1601
+	t.LowPart = ft.dwLowDateTime;
+	t.HighPart = ft.dwHighDateTime;
+	return (int64_t)((t.QuadPart - 116444736000000000ULL) / 10000);
+}
+
 kplog_file_t *KPLog_OsFileCreate (const char *path)
 {
 	log_file.h = CreateFileA (path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);

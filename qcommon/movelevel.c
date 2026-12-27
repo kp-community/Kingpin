@@ -211,7 +211,7 @@ static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 
 	if (load->bytes >= 0)
 		SHA256_DigestHex (load->hash, hex);
-	KPLOG (load->area, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
+	KPLOG (LA_MOVE, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
 		load->side, KPLog_Q (load->source), load->bytes, hex, loaded ? "loaded" : "refused", KPLog_Q (load->why),
 		(int)((KPLog_Time () - load->start) * 1000.0 + 0.5));
 	if (load->area == LA_CLIENT)
@@ -374,6 +374,10 @@ const char *Movelevel_ServerMovement (const byte **id, int *idlen)
 	return MOVELEVEL_MODULE;
 }
 
+void Movelevel_ServerLevel (const mllevel_t *level)
+{
+}
+
 const byte *Movelevel_ServerFile (int *length, const byte **hash)
 {
 	*length = ml_server.length;
@@ -385,6 +389,11 @@ const byte *Movelevel_ServerFile (int *length, const byte **hash)
 static qboolean Movelevel_LocalModule (void)
 {
 	return ml_client.local && ml_server.m.code != NULL;
+}
+
+qboolean Movelevel_ClientRunsModule (void)
+{
+	return Movelevel_LocalModule () || ml_client.m.code != NULL;
 }
 
 // the module the client's step runs: the server's on a local connection while it has one, else the level's

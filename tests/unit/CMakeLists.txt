@@ -51,6 +51,8 @@ kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
 kp_unit_test(msgitems ../../qcommon/msg.c)
 kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
+# the client's prediction watch, with a fake world and the fake log
+kp_unit_test(predwatch ../../client/cl_predwatch.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes
 kp_unit_test(pmove ../../qcommon/pmove.c)
 target_compile_definitions(test_pmove PRIVATE "KP_PMOVE_GOLDEN=\"${CMAKE_CURRENT_SOURCE_DIR}/data/pmove_golden.txt\"")
@@ -74,6 +76,8 @@ set(_movecode ../../qcommon/movecode.c ../../qcommon/movecode_check.c ../../qcom
 kp_wamr_include(../../qcommon/movecode_wamr.c)
 kp_unit_test(movecode ${_movecode})
 kp_unit_test(movecode_tape ${_movecode})
+# the server's movement watch (its events' keys, the rate limit of the log's events), with a fake world and the fake log
+kp_unit_test(movewatch ../../qcommon/movewatch.c)
 kp_unit_test(movelevel ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 # a player's movement state record for game libraries (sv_movestate.c) with the real movelevel and bridge; the example
 # vehicle module's tape (movecode_vehicle)
