@@ -875,7 +875,7 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 	case LEGACY_BAD:
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
 	case LEGACY_DISCONNECT:
-		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, clk.player ? "The recorded server disconnected." : "");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, "The recorded server disconnected.");
 	default:
 		return true;
 	}
