@@ -80,12 +80,12 @@ def _brush(b: Bsp, sides: Sequence[int]) -> int:
 
 
 def ramp_map(*, qbsp: bool = False) -> bytes:
-    """the file (qbsp: in the QBSP map layout, Bsp.pack). The ramp is a wedge brush (x RAMP_X0 to RAMP_X1) whose top ends at the platform's top, and the
-    platform a box brush of its own from RAMP_X1 on, so that the two meet along an edge with no brush across it; the
-    wedge is deliberately left unbevelled at that edge (a seventh side would take a brush writer of its own). Every
-    solid is a brush in leaf 0, the solid leaf, as in bsp.wide_corridor. The tree: the room's five walls (floor
-    excluded), then the floor's flat part, the ramp's surface and the platform's top, each a node with the room's empty
-    space in front of it. One cluster; the player start at START."""
+    """the file (qbsp: in the QBSP map layout, Bsp.pack). The ramp is a wedge brush (x RAMP_X0 to RAMP_X1) whose top
+    ends at the platform's top, and the platform a box brush of its own from RAMP_X1 on, so that the two meet along an
+    edge with no brush across it; the wedge is deliberately left unbevelled at that edge (a seventh side would take a
+    brush writer of its own). Every solid is a brush in leaf 0, the solid leaf, as in bsp.wide_corridor. The tree: the
+    room's five walls (floor excluded), then the floor's flat part, the ramp's surface and the platform's top, each a
+    node with the room's empty space in front of it. One cluster; the player start at START."""
     b = Bsp()
     plane = b.plane
     b.leaf(CONTENTS_SOLID, -1, 0, (0, 0, 0), (LENGTH, WIDTH, HEIGHT), faces=[])
