@@ -30,6 +30,14 @@ typedef struct
 #define FAKE_MAX_UNITS	16
 #define FAKE_MAX_EVENTS	8
 
+// the last call of SV_AntilagAck
+typedef struct
+{
+	int			calls;		// since the test cleared it
+	edict_t		*player;
+	int			acked, interval;
+} fake_ack_t;
+
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
@@ -48,5 +56,8 @@ extern char			fake_close_text[MAX_STRING_CHARS];	// its text
 
 void	FakeSv_Reset (void);					// the module, the HELLO's extensions, the close and the queued events: none
 void	Fake_Connected (uint32_t id);			// queues the library's CONNECTED event of connection id, taken at the next drain
+extern kpnp_server_event	fake_events[FAKE_MAX_EVENTS];	// what kpnp_server_next_event hands out, in order
+extern int			fake_event_count;			// set to 0 once they are all handed out
+extern fake_ack_t	fake_ack;
 
 #endif

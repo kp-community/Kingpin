@@ -25,6 +25,7 @@ same connections. A map protocol 32 clients can't play is played over KPNP only 
 request without a connect word the library can accept is refused by the library before it takes a slot.
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
+#include <limits.h>
 #include "sv_kpnp.h"
 #include "../qcommon/movecode.h"
 #include "../qcommon/movelevel.h"
@@ -591,15 +592,30 @@ static void SVK_Enter (kpnp_conn_id c)
 	SV_ClientBegin (cl);
 }
 
-// one input row; the newest number is taken whether or not the row runs, as the library has refused the numbers below
-static void SVK_Input (kpnp_conn_id c, kpnp_cmd_num num, kpnp_span row)
+// the time of the snapshot an INPUT's command was taken from, for lag compensation, as protocol 32's move gives it
+// (SV_AckedTime): -1 when the library no longer keeps that snapshot, its tick (a server frame) is 0, after the newest or
+// not one of the UPDATE_BACKUP snapshots at the client's interval (in ticks) up to the newest, or its time passes an int
+static int SVK_AckedTime (const kpnp_server_event *ev, uint32_t interval)
 {
-	client_t	*cl = SVK_Slot (c);
+	const uint64_t	tick = ev->acked_tick.v;
+	const uint64_t	now = (uint64_t)sv.framenum;
+
+	if (!ev->acked_known || tick == 0 || tick > now || now - tick >= (uint64_t)UPDATE_BACKUP * interval
+		|| tick > (uint64_t)(INT_MAX / svs.frame_msec))
+		return -1;
+	return (int)tick * svs.frame_msec;
+}
+
+// one input row; the newest number is taken whether or not the row runs, as the library has refused the numbers below
+static void SVK_Input (const kpnp_server_event *ev)
+{
+	client_t	*cl = SVK_Slot (ev->conn);
+	kpnp_span	row = ev->u.input.row;
 	usercmd_t	cmd;
 
 	if (!cl)
 		return;
-	cl->kpnp.input_applied = num.v;
+	cl->kpnp.input_applied = ev->u.input.cmd.v;
 	cl->kpnp.counts.commands++;
 	if (cl->state != cs_spawned || row.n != sizeof(cmd))
 		return;
@@ -609,6 +625,10 @@ static void SVK_Input (kpnp_conn_id c, kpnp_cmd_num num, kpnp_span row)
 	sv_player = cl->edict;
 	if (!sv_paused->value)
 	{
+		const uint32_t	interval = SVK_Interval (cl);
+		const int		msec = (int)interval * svs.frame_msec;
+
+		SV_AntilagAck (cl->edict, SVK_AckedTime (ev, interval), msec);
 		SV_ClientThink (cl, &cmd);
 		cl->kpnp.counts.applied++;
 	}
@@ -850,7 +870,7 @@ static void SVK_Events (void)
 			SVK_Enter (ev.conn);
 			break;
 		case KPNP_SEV_INPUT:
-			SVK_Input (ev.conn, ev.u.input.cmd, ev.u.input.row);
+			SVK_Input (&ev);
 			break;
 		case KPNP_SEV_COMMAND:
 			SVK_Command (ev.conn, ev.u.command.text);

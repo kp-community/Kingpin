@@ -16,8 +16,8 @@ See the GNU General Public License for more details.
 // server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
 // connect requests and datagrams it is given (fake_requests), hands out the events a test queues (Fake_Connected), keeps
 // the last close it is given (fake_close_*) and has no files; the game's movement module is what the test sets
-// (fake_module, fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext; every
-// other server service does nothing
+// (fake_module, fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext;
+// SV_AntilagAck keeps its last call (fake_ack); every other server service does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -52,12 +52,13 @@ const char		*const *fake_hello_ext;
 int				fake_close_count;
 uint64_t		fake_close_reason;
 char			fake_close_text[MAX_STRING_CHARS];
+kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
+int				fake_event_count;
+fake_ack_t		fake_ack;
 
 static int		fake_server;		// what the server object points at
 static kpnp_limits	fake_limits;	// what a queued HELLO states: 256 entities, 25000 bytes a second, 10 snapshots a second
-static kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
-static int		fake_event_count;
-static int		fake_event_next;
+static int		fake_event_next;	// the next of fake_events to hand out
 
 void FakeSv_Reset (void)
 {
@@ -139,8 +140,11 @@ kpnp_result kpnp_server_conn_stats (const kpnp_server *s, kpnp_conn_id c, kpnp_c
 kpnp_result kpnp_server_next_event (kpnp_server *s, kpnp_server_event *ev)
 {
 	(void)s;
-	if (fake_event_next == fake_event_count)
+	if (fake_event_next >= fake_event_count)
+	{
+		fake_event_next = fake_event_count = 0;
 		return KPNP_EMPTY;
+	}
 	*ev = fake_events[fake_event_next++];
 	return KPNP_OK;
 }
@@ -208,7 +212,7 @@ kpnp_result kpnp_server_datagram (kpnp_server *s, const kpnp_addr *from, kpnp_sp
 	(void)from;
 	(void)d;
 	(void)now;
-	return KPNP_E_STATE;
+	return fake_event_count ? KPNP_OK : KPNP_E_STATE;		// taken when it brings the events of fake_events
 }
 
 kpnp_result kpnp_server_file_bytes (kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b)
@@ -543,6 +547,14 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 {
 	(void)cl;
 	(void)cmd;
+}
+
+void SV_AntilagAck (edict_t *player, int acked, int interval)
+{
+	fake_ack.calls++;
+	fake_ack.player = player;
+	fake_ack.acked = acked;
+	fake_ack.interval = interval;
 }
 
 void SV_ExecuteUserCommand (char *s)
