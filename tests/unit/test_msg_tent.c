@@ -12,9 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the temporary entity and muzzle flash decoders (qcommon/msg_tent.c, with qcommon/msg.c): every type the client takes is written byte
-// by byte as the message holds it and must come back as the values written, in the slots its layout names. The expected values
-// are written here by hand; nothing is read from the decoder's table.
+// unit tests of the temporary entity, muzzle flash and sound decoders (qcommon/msg_tent.c, with qcommon/msg.c): every type the client takes is
+// written byte by byte as the message holds it and must come back as the values written, in the slots its layout names. The expected values
+// are written here by hand; nothing is read from the decoder's table. Also the room a configuration string has.
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/msg_tent.h"
@@ -817,6 +817,186 @@ static void test_muzzle_flash_weapon (void)
 	TEST_CHECK (mf.entity == -1 && w.sb.readcount == 2);
 }
 
+// ---- the sound message ----
+
+// a sound message's body, after its number, as the server writes it (server/sv_send.c, SV_StartSoundMessage)
+static void put_sound (wire_t *w, int flags, const msgk_sound_t *s, int sendchan)
+{
+	vec3_t	origin;
+
+	MSG_WriteByte (&w->sb, flags);
+	MSG_WriteByte (&w->sb, s->index);
+	if (flags & SND_VOLUME)
+		MSG_WriteByte (&w->sb, s->volume*255);
+	if (flags & SND_ATTENUATION)
+		MSG_WriteByte (&w->sb, s->attenuation*64);
+	if (flags & SND_OFFSET)
+		MSG_WriteByte (&w->sb, s->offset*1000);
+	if (flags & SND_OFFSET_NEG)
+		MSG_WriteByte (&w->sb, -s->offset*64);
+	if (flags & SND_ENT)
+		MSG_WriteShort (&w->sb, sendchan);
+	if (flags & SND_POS)
+	{
+		VectorCopy (s->origin, origin);
+		MSG_WritePos (&w->sb, origin);
+	}
+}
+
+// the sound the server starts in the cases below: sound 9 of entity 37 on channel 2, at a point
+static msgk_sound_t sent_sound (void)
+{
+	msgk_sound_t	s;
+
+	memset (&s, 0, sizeof(s));
+	s.index = 9;
+	s.volume = 0.5f;
+	s.attenuation = 2.5f;
+	s.offset = 0.1f;
+	s.origin[0] = 100.125f;
+	s.origin[1] = -2000.5f;
+	s.origin[2] = 4095.875f;
+	return s;
+}
+
+#define SENT_CHANNEL	((37 << 3) | 2)
+
+// what protocol 32's client read for the flags: the bytes written divided as it divides them, the defaults for the rest
+static msgk_sound_t read_sound (int flags)
+{
+	msgk_sound_t	s;
+
+	memset (&s, 0, sizeof(s));
+	s.index = 9;
+	s.volume = (flags & SND_VOLUME) ? 127 / 255.0 : 1.0;		// 0.5 * 255 written as 127
+	s.attenuation = (flags & SND_ATTENUATION) ? 160 / 64.0 : 1.0;
+	if (flags & SND_OFFSET)
+		s.offset = 100 / 1000.0;
+	if (flags & SND_ENT)
+	{
+		s.entity = 37;
+		s.channel = 2;
+	}
+	if (flags & SND_POS)
+	{
+		s.origin[0] = 100.125f;
+		s.origin[1] = -2000.5f;
+		s.origin[2] = 4095.875f;
+		s.flags = MSGK_SOUND_POSITIONED;
+	}
+	return s;
+}
+
+static int sound_equal (const msgk_sound_t *a, const msgk_sound_t *b)
+{
+	return a->index == b->index && a->entity == b->entity && a->channel == b->channel && a->flags == b->flags
+		&& vec_equal (a->origin, b->origin) && a->volume == b->volume && a->attenuation == b->attenuation
+		&& a->offset == b->offset;
+}
+
+static void test_sound_flags (void)
+{
+	static const int	flags[] = { 0, SND_VOLUME, SND_ATTENUATION, SND_OFFSET, SND_ENT, SND_POS,
+		SND_VOLUME | SND_ATTENUATION | SND_OFFSET | SND_ENT | SND_POS };
+	msgk_sound_t		sent = sent_sound (), got, exp;
+	wire_t				w;
+	int					i;
+
+	Fake_Reset ();
+	for (i = 0; i < (int)(sizeof(flags) / sizeof(flags[0])); i++)
+	{
+		TEST_CASE_ ("flags %d", flags[i]);
+		wire_open (&w);
+		put_sound (&w, flags[i], &sent, SENT_CHANNEL);
+		wire_read (&w);
+		exp = read_sound (flags[i]);
+		TEST_CHECK (MSG_ReadSound (&w.sb, &got));
+		TEST_CHECK (sound_equal (&got, &exp));
+		TEST_CHECK (w.sb.readcount == w.sb.cursize);
+	}
+}
+
+// Kingpin's voice pitch: a negative offset, a byte of 64ths
+static void test_sound_negative_offset (void)
+{
+	msgk_sound_t	sent = sent_sound (), got, exp = read_sound (0);
+	wire_t			w;
+
+	Fake_Reset ();
+	sent.offset = -1.2f;
+	wire_open (&w);
+	put_sound (&w, SND_OFFSET_NEG, &sent, 0);
+	wire_read (&w);
+	exp.offset = -(76 / 64.0);		// 1.2 * 64 written as 76
+	TEST_CHECK (MSG_ReadSound (&w.sb, &got));
+	TEST_CHECK (sound_equal (&got, &exp));
+	TEST_CHECK (w.sb.readcount == w.sb.cursize);
+}
+
+// a channel short of 0x8000 or more is read signed, as protocol 32's client reads it: a negative entity, which the
+// unsigned entity holds far above MAX_EDICTS
+static void test_sound_channel_sign (void)
+{
+	static const struct
+	{
+		int			written;
+		uint32_t	entity;
+		int			channel;
+	} cases[] = { { 0x7fff, 4095, 7 }, { 0x8000, (uint32_t)-4096, 0 }, { 0xffff, (uint32_t)-1, 7 } };
+	msgk_sound_t	sent = sent_sound (), got;
+	wire_t			w;
+	int				i;
+
+	Fake_Reset ();
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		TEST_CASE_ ("channel short 0x%x", cases[i].written);
+		wire_open (&w);
+		put_sound (&w, SND_ENT, &sent, cases[i].written);
+		wire_read (&w);
+		TEST_CHECK (MSG_ReadSound (&w.sb, &got));
+		TEST_CHECK (got.entity == cases[i].entity && got.channel == cases[i].channel);
+		TEST_CHECK (got.entity >= MAX_EDICTS);
+	}
+}
+
+// a body cut at each byte: false, and nothing read from past its end (the cut bytes are a block of their own size)
+static void test_sound_cut (void)
+{
+	msgk_sound_t	sent = sent_sound (), got;
+	wire_t			w;
+	sizebuf_t		cut;
+	byte			*data;
+	int				len;
+
+	Fake_Reset ();
+	wire_open (&w);
+	put_sound (&w, SND_VOLUME | SND_ATTENUATION | SND_OFFSET | SND_ENT | SND_POS, &sent, SENT_CHANNEL);
+	for (len = 0; len < w.sb.cursize; len++)
+	{
+		TEST_CASE_ ("%d of %d bytes", len, w.sb.cursize);
+		data = malloc (len ? len : 1);
+		memcpy (data, w.data, len);
+		memset (&cut, 0, sizeof(cut));
+		cut.data = data;
+		cut.maxsize = cut.cursize = len;
+		TEST_CHECK (!MSG_ReadSound (&cut, &got));
+		TEST_CHECK (cut.readcount > cut.cursize);
+		free (data);
+	}
+}
+
+// the room of the slots around the status bar's: its own slot runs on to CS_AIRACCEL, each later slot to the same end
+static void test_configstring_room (void)
+{
+	TEST_CHECK (CS_STATUSBAR == 7 && CS_AIRACCEL == 29 && MAX_QPATH == 64);
+	TEST_CHECK (MSG_ConfigstringRoom (CS_STATUSBAR - 1) == 64);
+	TEST_CHECK (MSG_ConfigstringRoom (CS_STATUSBAR) == 22 * 64);
+	TEST_CHECK (MSG_ConfigstringRoom (CS_STATUSBAR + 1) == 21 * 64);
+	TEST_CHECK (MSG_ConfigstringRoom (CS_AIRACCEL - 1) == 64);
+	TEST_CHECK (MSG_ConfigstringRoom (CS_AIRACCEL) == 64);
+}
+
 TEST_LIST = {
 	{ "position_direction", test_position_direction },
 	{ "count_position_direction_kind", test_count_position_direction_kind },
@@ -837,5 +1017,10 @@ TEST_LIST = {
 	{ "decoding_is_pure", test_decoding_is_pure },
 	{ "muzzle_flash_entity_range", test_muzzle_flash_entity_range },
 	{ "muzzle_flash_weapon", test_muzzle_flash_weapon },
+	{ "sound_flags", test_sound_flags },
+	{ "sound_negative_offset", test_sound_negative_offset },
+	{ "sound_channel_sign", test_sound_channel_sign },
+	{ "sound_cut", test_sound_cut },
+	{ "configstring_room", test_configstring_room },
 	{ NULL, NULL }
 };
