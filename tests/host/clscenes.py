@@ -4440,14 +4440,15 @@ def kpnp_vehicle_sphere() -> Scene:
     swept along each step: on gen_kerb the bike rides at full throttle over a kerb lower than its wheels, up onto the
     deck, along it and off its ledge, then into a beam whose underside is above the body's box and below the head, at
     speed: the head meets the beam's face and the module crashes the bike there, short of the beam, where the body
-    alone would have passed under it, and holds it a second while the throttle stays on. The server runs the module
-    over KPNP and the local client predicts every command with it, through the sphere sweeps of its own world: the
-    prediction misses nothing, through the kerb, the ledge and the crash (cl_showmiss is on after the placement, as in
-    kpnp_vehicle, and no line of it may appear). The twin is the local protocol 32 client, which predicts with the
-    module and its sphere sweeps too. viewpos pins where the view is: at the foot, before the throttle; on the deck (6
-    units higher); past the ledge, back on the floor; stopped short of the beam, the beam's face a head's radius ahead;
-    and during the hold, the throttle still on, at the same place."""
-    s = new_kpnp(kpnp_vehicle_sphere, frames=520)
+    alone would have passed under it, and holds it a second: the throttle is let go and back is held during the hold,
+    and the bike does not move until the hold ends, then reverses. The server runs the module over KPNP and the local
+    client predicts every command with it, through the sphere sweeps of its own world: the prediction misses nothing,
+    through the kerb, the ledge, the crash and the reverse (cl_showmiss is on after the placement, as in kpnp_vehicle,
+    and no line of it may appear). The twin is the local protocol 32 client, which predicts with the module and its
+    sphere sweeps too. viewpos pins where the view is: at the foot, before the throttle; on the deck (6 units higher);
+    past the ledge, back on the floor; stopped short of the beam, the beam's face a head's radius ahead; during the
+    hold, back held, at the same place; and after the hold, back still held, farther from the beam."""
+    s = new_kpnp(kpnp_vehicle_sphere, frames=560)
     s.map = MAP_KERB
     with_vehicle(s)
     in_vehicle(s, PM_BIKE, VEHICLE_START)
@@ -4458,8 +4459,11 @@ def kpnp_vehicle_sphere() -> Scene:
         (290, "viewpos"),  # on the deck
         (330, "viewpos"),  # past the ledge
         (370, "viewpos"),  # stopped short of the beam (the crash is about 210 frames after the throttle)
-        (420, "viewpos"),  # held, the throttle on
-        (480, "-forward"),
+        (380, "-forward"),
+        (385, "+back"),
+        (420, "viewpos"),  # held, back held: at the stop (the hold is 100 frames)
+        (520, "viewpos"),  # after the hold, back still held: reversed, a smaller x
+        (530, "-back"),
     ):
         s.cl(frame, command)
     s.never.append("prediction miss")

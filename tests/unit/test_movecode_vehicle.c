@@ -1575,7 +1575,9 @@ static void step_met (movecode_t *m, int height, int fast)
 // the bike over a kerb lower than a wheel's radius, crawling: its front wheel's ground rises smoothly (over several
 // steps, none more than half the kerb), its normal tilts at the lip and comes back, no sweep starts in a solid, and it
 // ends on the kerb, its body's bottom a quarter unit above it. Across a seam of two floor brushes nothing changes: the
-// same ride on a floor of one brush ends in the same state. Steps of 4 and 6 it climbs at speed; at steps of 12 and 16
+// same ride on a floor of one brush ends in the same state. The fake world answers each block on its own and has no
+// seam of its own, so this shows only that the module does not depend on how the floor is split (the engine's sphere
+// at a seam: loader.cmodel.cm_strace's chained sweeps). Steps of 4 and 6 it climbs at speed; at steps of 12 and 16
 // (above a wheel's radius) it stops crawling, short of the step and on the floor, and crashes at speed
 static void test_wheel_kerb (void)
 {
