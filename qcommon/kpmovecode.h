@@ -214,14 +214,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * KPM_IMPORT_TRACE_ORIENTED and its record, KP_DRAFT_MOVE_PRESENT_1 for a declaration longer than KPM_DECL_SIZE_1. A
  * module that uses none of them runs on any engine that has KP_DRAFT_MOVECODE_1. While the interface is a draft, a new
  * ability comes as a new host call (an engine without it refuses the module at load) or at the end of the declaration
- * (its size telling which).
+ * (its size telling which); once a release carries a declaration's size, a longer declaration takes a gate of its own.
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes (its view rules, local words
  * and presentation), presentation entries of sizeof (kpm_present_t) bytes (present_size), and these KPM_PRESENT_*
- * flags and ranges. Until a release carries it, it is edited in place. After a release, a different present_size, a
- * new flag or a new range takes a new gate name, never growth under this one. A module whose declaration is longer than
- * KPM_DECL_SIZE_1 is played only by clients on which KP_DRAFT_MOVE_PRESENT_1 is active: a server that runs one closes
- * any other remote client at its HELLO.
+ * flags and ranges. Until a release carries it, it is edited in place. After a release, a longer declaration, a
+ * different present_size, a new flag or a new range takes a new gate name, never growth under this one. A module whose
+ * declaration is longer than KPM_DECL_SIZE_1 is played only by clients on which KP_DRAFT_MOVE_PRESENT_1 is active: a
+ * server that runs one closes any other remote client at its HELLO.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
