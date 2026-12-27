@@ -69,6 +69,7 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 	trace_t		trace;
 	int			headnode;
 	float		*angles;
+	const float	*origin;
 	const entity_state_t	*ent;
 	int			num;
 	cmodel_t		*cmodel;
@@ -111,9 +112,10 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 		if (tr->allsolid)
 			return;
 
+		origin = CL_WorldOrigin (w, i, ent);
 		trace = clip->obox ?
-			CM_TransformedOrientedTrace (start, end, clip->obox, headnode, clip->mask, CL_WorldOrigin (w, i, ent), angles) :
-			CM_TransformedBoxTrace (start, end, mins, maxs, headnode, clip->mask, (float *)CL_WorldOrigin (w, i, ent), angles);
+			CM_TransformedOrientedTrace (start, end, clip->obox, headnode, clip->mask, origin, angles) :
+			CM_TransformedBoxTrace (start, end, mins, maxs, headnode, clip->mask, (float *)origin, angles);
 
 		if (trace.allsolid || trace.startsolid ||
 		trace.fraction < tr->fraction)

@@ -189,7 +189,8 @@ typedef struct
 	refdef_t	refdef;
 
 	vec3_t		v_forward, v_right, v_up;	// set when refdef.angles is set
-	claim_t		aim;		// the frame's aim, set by the scene when it rebuilds the view (cl_modview.c); read by the crosshair
+	claim_t		aim;		// the frame's aim, set by the scene when it rebuilds the view (cl_modview.c); read by
+							// the crosshair
 
 	//
 	// transient data from server
@@ -386,7 +387,8 @@ extern	cvar_t	*hand;
 extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
 extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
 extern	cvar_t	*cam_motion;		// 0 to 1: a module camera's own roll, look, shake and field of view
-extern	cvar_t	*cam_aim;	// 0: a module camera keeps to its course; 1: it turns to the aim as its mode declares; 2: it stays on the aim
+// 0: a module camera keeps to its course; 1: it turns to the aim as its mode declares; 2: it stays on the aim
+extern	cvar_t	*cam_aim;
 extern	vec3_t	cam_hull_mins, cam_hull_maxs;	// the chase camera's box, traced from the eye
 extern	cvar_t	*hudtalk, *hudguys;
 extern	cvar_t	*r_sfx_pause, *r_lightflares;
