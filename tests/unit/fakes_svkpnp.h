@@ -39,7 +39,7 @@ extern int			fake_drops;					// the calls of SV_DropClient
 extern int			fake_requests;				// the connect requests and datagrams the library was given
 extern qboolean		fake_module;				// what SV_MovementModule answers: the game runs a movement module
 extern qboolean		fake_declares;				// what Movelevel_ServerDeclares answers
-extern const char	*fake_imports;				// the one import Movelevel_ServerImports answers true for, or NULL
+extern const char	*fake_imports;				// the imports Movelevel_ServerImports finds, space-separated, or NULL
 extern qboolean		fake_presents;				// what Movelevel_ServerPresents answers
 extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, NULL-terminated, or NULL for none
 extern int			fake_close_count;			// the calls of kpnp_server_close
