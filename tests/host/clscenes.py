@@ -4464,7 +4464,7 @@ def kpnp_vehicle_oriented() -> Scene:
         s.cl(frame, command)
     s.cl(560, "viewpos")
     s.cl(600, "viewpos")
-    s.prints += ["(64 128 64) : 0", "(921 163 125) : 0", "(1118 223 128) : 0"]
+    s.prints += ["(64 128 64) : 0", "(1040 160 125) : 0", "(1248 208 128) : 0"]
     s.never.append("prediction miss")
     return s
 
@@ -4478,7 +4478,7 @@ def kpnp_vehicle_camera() -> Scene:
     kpnp_vehicle_oriented, with the chase camera set from the start (PMF_CHASECAM). The camera is in every frame line's
     view, and the wheels smoke in the bend (from a fixed sequence, so a play repeats). The prints pin the camera's place
     (viewpos): behind the bike on the floor, on the ramp and past the crest, looking along x (yaw 0) and rising with
-    the ground; in the bend, turned 9 degrees after the bike; and at the wall twice, 80 frames apart, where it settles
+    the ground; in the bend, turned 8 degrees after the bike; and at the wall twice, 80 frames apart, where it settles
     behind the stopped bike. The prediction misses nothing. The twin is the local protocol 32 client, which predicts
     with the module too."""
     s = new_kpnp(kpnp_vehicle_camera, frames=620)
@@ -4503,11 +4503,11 @@ def kpnp_vehicle_camera() -> Scene:
         s.cl(frame, command)
     s.prints += [
         "(47 128 84) : 0",
-        "(239 128 106) : 0",
-        "(462 128 152) : 0",
-        "(828 137 150) : 9",
-        "(1048 186 148) : 28",
-        "(1047 185 148) : 28",
+        "(240 128 101) : 0",
+        "(505 128 153) : 0",
+        "(945 136 151) : 8",
+        "(1175 177 148) : 23",
+        "(1175 176 148) : 23",
     ]
     s.never.append("prediction miss")
     return s
@@ -4523,7 +4523,7 @@ def kpnp_vehicle_aim() -> Scene:
     and the crosshair's: while the view turns (the camera turning with it, 20 degrees short of the view's yaw, and the
     crosshair right of the centre); 35 frames after the player stops (the camera 3 degrees from the aim, the crosshair
     near the centre); and 70 frames after the hold, with the camera back on the bike's course (yaw 358, the course 0)
-    and the crosshair at the aim, about 130 pixels right of the centre. Then the view turns to the right for 0.86 s
+    and the crosshair at the aim, about 120 pixels right of the centre. Then the view turns to the right for 0.86 s
     more (120 degrees: the aim 155 degrees from the course, behind the bike on its right), while the bike reaches the
     wall: when the player has stopped, the camera is on the aim, looking back past the bike (yaw 205, the crosshair
     near the centre); and at the end, 1.2 s after the hold, the camera is behind the bike on its course again and no
@@ -4555,14 +4555,14 @@ def kpnp_vehicle_aim() -> Scene:
         # 120: the camera stays on the aim by default (cam_aim 2); the scene then sets 1 for the hold
         '"cam_aim" is "2"',
         # 283: turning, the camera short of the aim
-        "(326 134 129) : 348",
-        "crosshair (393 218)",
+        "(336 135 128) : 348",
+        "crosshair (392 219)",
         # 320: 35 frames after the stop, the camera on the aim
-        "(474 169 152) : 328",
-        "crosshair (330 215)",
+        "(518 172 153) : 328",
+        "crosshair (329 215)",
         # 415: 70 frames after the hold, the camera on the course
-        "(911 131 150) : 358",
-        "crosshair (453 222)",
+        "(1039 130 151) : 358",
+        "crosshair (439 226)",
         # 560: on the aim behind the bike
         "(1272 136 132) : 205",
         "crosshair (324 227)",
@@ -4612,5 +4612,7 @@ def kpnp_vehicle_sphere() -> Scene:
         (550, "-back"),
     ):
         s.cl(frame, command)
+    # the foot, the deck, past the ledge, the stop (12 short of the beam at x 1,024; in the hold too), reversed
+    s.prints += ["(64 128 64) : 0", "(460 128 70) : 0", "(823 128 64) : 0", "(1012 128 64) : 0", "(993 128 64) : 0"]
     s.never.append("prediction miss")
     return s
