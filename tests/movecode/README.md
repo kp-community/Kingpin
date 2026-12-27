@@ -29,8 +29,8 @@ lower than its hub, and an edge as high as the hub or higher is a step too high.
 of radius 12 above the body's box, swept along each step, so a beam the box passes under stops the bike where the head
 meets it. A crash is the module's own decision from a sweep's fraction and normal: when the head, or a wheel at a step
 too high, meets a surface faster than 250 units a second into it (the impact speed, minus the velocity along the
-normal), the vehicle stops, its record's crash bit is set and it is held for a second; slower, it slides along the
-surface. The step's `mins` and `maxs` stay an upright box inside the turned one, which other entities and the stuck
+normal), the vehicle stops, its record's crash bit is set and it is held for a second; slower, its velocity is turned
+along the surface and the rest of that step's travel is not made. The step's `mins` and `maxs` stay an upright box inside the turned one, which other entities and the stuck
 watch see, so another player can stand in the turned body's corners. The bike declares view rules too: its
 first-person view rolls with its lean and pitches with the ground, and its chase camera follows its heading (record
 word 0):

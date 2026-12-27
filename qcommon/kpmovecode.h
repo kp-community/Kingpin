@@ -72,19 +72,22 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    closes such a client at its HELLO first. A change to this record that a module can observe takes a new draft gate.
  *  - KPM_IMPORT_TRACE_SPHERE: the engine sweeps a sphere through the world. The module fills the kpm_strace_t at offset
  *    in its memory (length is sizeof (kpm_strace_t)): where the sphere's centre goes from and to, its radius and the
- *    contents that stop it. These are checked in this order, each trapping the call before the world is asked
- *    ("within" includes the limit): a step is running; the step has a world for these sweeps; the pair names a record
- *    inside the memory and length is its size; the step's KPM_MAX_TOKENS entity tokens are not used up; start and end
- *    are numbers within KPM_MAX_COORD of 0; the radius is a number from 0 to KPM_MAX_EXTENT. A radius of 0 is a point.
- *    Only out is written, and it holds what KPM_IMPORT_TRACE's record holds, its end point the centre's. Its plane is
- *    the face of the brush the sphere stopped at, or, where the sphere meets an edge or a corner of it, the plane that
- *    touches the sphere there, with the brush's extent along the plane's normal as dist; the point of contact is
- *    endpos - radius * normal. Its surface flags follow KPM_IMPORT_TRACE_ORIENTED's rule. The sweep never gives more
- *    contact than the brush's planes moved out by the radius, and is exact where the engine finds the brush's corners
- *    (all but a few malformed brushes). A start equal to the end is a position test. The mask is the module's to pick,
- *    its entity token follows kp_trace's rule from the same budget, and its world, its growth and its refusal are
- *    KPM_IMPORT_TRACE_ORIENTED's. Advice, not checked: a sphere is a ball, so a wheel's radius is no larger than the
- *    clearance the module keeps beside the wheel.
+ *    contents that stop it. These are checked in this order, each trapping the call before the world is asked ("within"
+ *    includes the limit): a step is running; the step has a world for these sweeps; the pair names a record inside the
+ *    memory and length is its size; the step's KPM_MAX_TOKENS entity tokens are not used up; start and end are numbers
+ *    within KPM_MAX_COORD of 0; the radius is a number from 0 to KPM_MAX_EXTENT. A radius of 0 is a point. Only out is
+ *    written, and it holds what KPM_IMPORT_TRACE's record holds, its end point the centre's. Its plane is the face of
+ *    the brush the sphere stopped at, or, where the sphere meets an edge or a corner of it, the plane that touches the
+ *    sphere there, with the brush's extent along the plane's normal as dist. The sweep stops KPM_TRACE_STOP (1/32 of a
+ *    unit) short of what it meets, as every trace here does, so the point of the brush it met is endpos - (radius +
+ *    KPM_TRACE_STOP) * normal; a sweep that starts nearer than that to a surface and moves toward it stops at once
+ *    (fraction 0), and that point then lies up to KPM_TRACE_STOP inside the surface. The sphere's own point nearest the
+ *    surface is endpos - radius * normal. Its surface flags follow KPM_IMPORT_TRACE_ORIENTED's rule. The sweep never
+ *    gives more contact than the brush's planes moved out by the radius, and is exact where the engine finds the
+ *    brush's corners (all but a few malformed brushes). A start equal to the end is a position test. The mask is the
+ *    module's to pick, its entity token follows kp_trace's rule from the same budget, and its world, its growth and its
+ *    refusal are KPM_IMPORT_TRACE_ORIENTED's. Advice, not checked: a sphere is a ball, so a wheel's radius is no larger
+ *    than the clearance the module keeps beside the wheel.
  * Every float argument of a host call must be a number in its range: a coordinate (a trace's start and end, the point)
  * from -KPM_MAX_COORD to KPM_MAX_COORD, a trace's mins and maxs from -KPM_MAX_EXTENT to KPM_MAX_EXTENT. Any other value
  * traps the call, and so does a host call made outside KPM_EXPORT_MOVE (from KPM_EXPORT_IO_OFFSET, say).
@@ -270,6 +273,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_LOCALS		50000		// the locals one function of the module declares, at most
 #define KPM_MAX_ANGLE		360			// a view or vehicle angle a step writes, at most, from 0, in degrees
 #define KPM_MAX_EXTENT		4096		// the view height and the box a step writes, and the box of a trace, at most, from 0, in units
+#define KPM_TRACE_STOP		0.03125f	// a trace stops this far short of what it meets
 #define KPM_MAX_COORD		268435456	// a coordinate given to a host call (a trace's start and end, a point), at most, from 0, in
 										// units: the 32-bit range of eighths (2^31 / 8), whatever the level
 #define KPM_MIN_CALL_DEPTH	256			// calls among the module's own functions (of up to 32 locals each) that always fit
