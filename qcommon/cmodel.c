@@ -803,6 +803,9 @@ int	CM_BoxLeafnums_headnode (vec3_t mins, vec3_t maxs, int *list, int listsize, 
 
 	CM_BoxLeafnums_r (headnode);
 
+	// the bounds and the list are the caller's, and only the walk reads them
+	leaf_mins = leaf_maxs = NULL;
+	leaf_list = NULL;
 	if (topnode)
 		*topnode = leaf_topnode;
 
