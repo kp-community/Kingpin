@@ -935,7 +935,7 @@ static void test_nonfinite_world (void)
 static void test_presentation (void)
 {
 	static const int	all = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
-		| KPM_PRESENT_VOICE0 | KPM_PRESENT_VOICE0 << 1;
+		| KPM_PRESENT_VOICE0 | KPM_PRESENT_VOICE0 << 1 | KPM_PRESENT_AIM;
 	const kpm_present_t	*c, *b;
 	movecode_view_t	car, bike;
 	movecode_t		*m;
@@ -966,6 +966,7 @@ static void test_presentation (void)
 	TEST_CHECK (b->voice[0].sound == KPM_VOICE_ENTITY && b->voice[1].sound == 4);	// movement value 3
 	TEST_CHECK (b->voice[0].pitch_word == LW_ENGINE_PITCH && b->voice[1].volume_word == LW_SKID_VOLUME);
 	TEST_CHECK (b->contact_word == LW_CONTACT);
+	TEST_CHECK (b->aim_hold == 0.6f && b->aim_follow == 12 && c->aim_hold == 0.6f && c->aim_follow == 12);
 	Movecode_Close (m);
 }
 
