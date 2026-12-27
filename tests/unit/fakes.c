@@ -32,6 +32,7 @@ kp_set_game_extensions_t	fake_game_extension_entry;
 unsigned char	kplog_max[LA_NUM];
 
 int				curtime;
+int				perf_sv_frame, perf_srv_frame;
 
 #define FAKE_MAX_CVARS	16
 

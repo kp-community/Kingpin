@@ -17,8 +17,11 @@ See the GNU General Public License for more details.
 #include "movewatch.h"
 
 #define WATCH_LINE	3584		// an event's text, at most (the log's line holds 4096 bytes, the event's name with it)
+#define WATCH_TRAIL_TEXT	(WATCH_LINE - MOVEWATCH_KEYS - 128)	// move.trail's trail= text, at most: its other keys take the rest
+#define WATCH_ENTRY	192			// one trail entry's text, at most (six numbers of a float's range)
 
 static const char	*const watch_ran[] = { "pmove", "module", "held" };	// by movewatch_ran_t
+static const char	*const watch_solid[] = { "not", "trigger", "bbox", "bsp" };	// by solid_t
 
 // an event's text, built a field at a time
 typedef struct
@@ -81,14 +84,67 @@ const char *Movewatch_Keys (const movewho_t *who, char *buf, int size)
 	return buf;
 }
 
-// the player of the step's event, and its episode
+// l emptied, then the keys that join who's event to the other logs
+static void Watch_Line (watchline_t *l, const movewho_t *who)
+{
+	char	keys[MOVEWATCH_KEYS];
+
+	l->len = 0;
+	l->text[0] = 0;
+	Watch_Add (l, "%s", Movewatch_Keys (who, keys, sizeof(keys)));
+}
+
+// l emptied, then the player of the step's event, and its episode
 static void Watch_Who (watchline_t *l, const movewho_t *who)
 {
 	const movewatch_t	*w = who->record;
-	char				keys[MOVEWATCH_KEYS];
 
-	Watch_Add (l, "%s map=%s episode=%d why=%s", Movewatch_Keys (who, keys, sizeof(keys)),
-		KPLog_Q (who->map[0] ? who->map : "-"), w->total.episodes, w->why);
+	Watch_Line (l, who);
+	Watch_Add (l, " map=%s episode=%d why=%s", KPLog_Q (who->map[0] ? who->map : "-"), w->total.episodes, w->why);
+}
+
+// the details of the entity ent, its keys named from prefix: none for no entity or no describe, the world by name
+static void Watch_Ent (watchline_t *l, const movewho_t *who, const char *prefix, struct edict_s *ent)
+{
+	movewatch_ent_t	d;
+
+	if (!ent || !who->describe)
+		return;
+	if (who->entity (ent) == 0)
+	{
+		Watch_Add (l, " %s_model=world", prefix);
+		return;
+	}
+	memset (&d, 0, sizeof(d));
+	who->describe (ent, &d);
+	d.model[sizeof(d.model) - 1] = 0;
+	Watch_Add (l, " %s_model=%s", prefix, KPLog_Q (d.model[0] ? d.model : "-"));
+	if (d.solid >= 0 && d.solid < (int)(sizeof(watch_solid) / sizeof(watch_solid[0])))
+		Watch_Add (l, " %s_solid=%s", prefix, watch_solid[d.solid]);
+	else
+		Watch_Add (l, " %s_solid=%d", prefix, d.solid);
+	Watch_Add (l, " %s_origin=%g,%g,%g %s_box=%g,%g,%g>%g,%g,%g", prefix, d.origin[0], d.origin[1], d.origin[2], prefix,
+		d.absmin[0], d.absmin[1], d.absmin[2], d.absmax[0], d.absmax[1], d.absmax[2]);
+	Watch_Add (l, " %s_owner=%d %s_svflags=0x%x %s_clipmask=0x%x %s_player=%d", prefix, d.owner, prefix,
+		(unsigned)d.svflags, prefix, (unsigned)d.clipmask, prefix, d.player);
+	if (!d.inuse)
+		Watch_Add (l, " %s_inuse=0", prefix);
+}
+
+// the movement mode of the step's state record; "-" for none
+static void Watch_Mode (watchline_t *l, const movewatch_step_t *s)
+{
+	if (s->state)
+		Watch_Add (l, " mode=%d", s->state->mode);
+	else
+		Watch_Add (l, " mode=-");
+}
+
+// the step's movement values and state words, as the module declares them
+static void Watch_Records (watchline_t *l, const movewatch_step_t *s)
+{
+	Watch_Ints (l, "values", s->step->values, s->values, false);
+	Watch_Ints (l, "words", s->state ? s->state->words : NULL, s->state ? s->words : 0, true);
 }
 
 // the step's position (velocity: its velocity) in units: step->wide's, else pm->s's
@@ -129,7 +185,7 @@ static qboolean Watch_Traced (const movecode_traces_t *t, const vec3_t origin)
 	return false;
 }
 
-// one of the step's traces, its keys named from prefix
+// one of the step's traces, its keys named from prefix, and its entity's details
 static void Watch_Trace (watchline_t *l, const movewho_t *who, const char *prefix, const movecode_trace_t *tr)
 {
 	const struct
@@ -140,12 +196,15 @@ static void Watch_Trace (watchline_t *l, const movewho_t *who, const char *prefi
 		{ "from", tr->start }, { "to", tr->end }, { "mins", tr->mins }, { "maxs", tr->maxs }, { "at", tr->endpos },
 		{ "normal", tr->normal },
 	};
+	char	key[16];
 	int		i;
 
 	for (i = 0; i < (int)(sizeof(vecs) / sizeof(vecs[0])); i++)
 		Watch_Add (l, " %s_%s=%g,%g,%g", prefix, vecs[i].key, vecs[i].v[0], vecs[i].v[1], vecs[i].v[2]);
 	Watch_Add (l, " %s_frac=%g %s_contents=0x%x %s_ent=%d", prefix, tr->fraction, prefix, tr->contents, prefix,
 		who->entity (tr->ent));
+	snprintf (key, sizeof(key), "%s_ent", prefix);
+	Watch_Ent (l, who, key, tr->ent);
 }
 
 // the step's command and the player before and after it
@@ -159,10 +218,7 @@ static void Watch_Player (watchline_t *l, const movewho_t *who, const movewatch_
 	for (i = 0; i < 3; i++)
 		angles[i] = SHORT2ANGLE (pm->cmd.angles[i]);
 	Watch_Add (l, " step=%s type=%d>%d", watch_ran[s->ran], s->pm_type, pm->s.pm_type);
-	if (s->state)
-		Watch_Add (l, " mode=%d", s->state->mode);
-	else
-		Watch_Add (l, " mode=-");
+	Watch_Mode (l, s);
 	Watch_Add (l, " msec=%d fwd=%d side=%d up=%d buttons=%d snap_nearest=%d", pm->cmd.msec, pm->cmd.forwardmove,
 		pm->cmd.sidemove, pm->cmd.upmove, pm->cmd.buttons, s->step->snap_nearest != 0);
 	Watch_Vec (l, "angles", angles);
@@ -196,6 +252,7 @@ static void Watch_End (watchline_t *l, const movewho_t *who, const movewatch_ste
 	Watch_Add (l, " solid=%d allsolid=%d contents=0x%x surface=%s ent=%d still_ms=%d", tr->startsolid != 0,
 		tr->allsolid != 0, tr->contents, KPLog_Q (tr->surface && tr->surface->name[0] ? tr->surface->name : "-"),
 		who->entity (tr->ent), w->still_msec);
+	Watch_Ent (l, who, "ent", tr->ent);
 }
 
 // the module's traces: counts, whether the step ended where one did, the last one, and the last one stopped short
@@ -214,21 +271,86 @@ static void Watch_Traces (watchline_t *l, const movewho_t *who, const movecode_t
 		Watch_Trace (l, who, "stop", &t->stop);
 }
 
-// the move.stuck event: the step that opened the episode, ending at origin (tr, the test there)
-static void Watch_Stuck (const movewho_t *who, const movewatch_step_t *s, const vec3_t origin, const trace_t *tr)
+// the trail's entry of server frame frame; NULL: the player did not step in it
+static const movetrail_t *Watch_Trailed (const movewatch_t *w, int frame)
+{
+	const movetrail_t	*t = &w->trail[(unsigned)frame % MOVEWATCH_TRAIL];
+
+	return t->frame == frame ? t : NULL;
+}
+
+// a value in whole units
+static double Watch_Whole (float v)
+{
+	return floor ((double)v + 0.5);
+}
+
+// the trail entry t in buf: its position (from prev's when there is one), speed, type and ground; "" for none
+static void Watch_Entry (const movetrail_t *t, const movetrail_t *prev, char *buf, size_t size)
+{
+	double	v[3];
+	int		i;
+
+	buf[0] = 0;
+	if (!t)
+		return;
+	for (i = 0; i < 3; i++)
+		v[i] = Watch_Whole (t->origin[i]) - (prev ? Watch_Whole (prev->origin[i]) : 0);
+	snprintf (buf, size, "%.0f,%.0f,%.0f,%.0f,%d,%d", v[0], v[1], v[2], Watch_Whole (t->speed), t->type, t->ground);
+}
+
+// the move.trail event after who's event why: the trail's entries of the last MOVEWATCH_TRAIL_MSEC, from the first one in
+// which the player stepped to this frame's; cut=1 when the newest did not fit
+static void Watch_Trail (const movewho_t *who, const char *why)
+{
+	const movewatch_t	*w = who->record;
+	const movetrail_t	*t, *prev = NULL;
+	char				keys[MOVEWATCH_KEYS], trail[WATCH_TRAIL_TEXT], entry[WATCH_ENTRY];
+	int					span, first, frame, entries = 0, cut = 0;
+	size_t				len = 0, n;
+
+	if (!KPLOG_ON (LA_MOVE, LL_DEBUG))
+		return;
+	span = who->frame_msec > 0 ? MOVEWATCH_TRAIL_MSEC / who->frame_msec : MOVEWATCH_TRAIL;
+	span = span < 1 ? 1 : span > MOVEWATCH_TRAIL ? MOVEWATCH_TRAIL : span;
+	for (first = who->frame - span + 1; first < who->frame && !Watch_Trailed (w, first); first++)
+		;
+	trail[0] = 0;
+	for (frame = first; frame <= who->frame; frame++, entries++)
+	{
+		t = Watch_Trailed (w, frame);
+		Watch_Entry (t, prev, entry, sizeof(entry));
+		n = strlen (entry) + (entries > 0);
+		if (len + n >= sizeof(trail))
+		{
+			cut = 1;
+			break;
+		}
+		snprintf (trail + len, sizeof(trail) - len, "%s%s", entries > 0 ? ";" : "", entry);
+		len += n;
+		if (t)
+			prev = t;
+	}
+	KPLOG (LA_MOVE, LL_DEBUG, "move.trail", "%s why=%s first_frame=%d entries=%d span_ms=%d frame_ms=%d cut=%d trail=%s",
+		Movewatch_Keys (who, keys, sizeof(keys)), why, first, entries, entries * who->frame_msec, who->frame_msec, cut,
+		trail);
+}
+
+// the move.stuck event: the step that opened the episode, ending at origin (tr, the test there); skipped: the episodes
+// not logged before it
+static void Watch_Stuck (const movewho_t *who, const movewatch_step_t *s, const vec3_t origin, const trace_t *tr,
+	int skipped)
 {
 	watchline_t	l;
 
-	l.len = 0;
-	l.text[0] = 0;
 	Watch_Who (&l, who);
-	Watch_Add (&l, " skipped=%d", who->record->skipped);
+	Watch_Add (&l, " skipped=%d", skipped);
 	Watch_Player (&l, who, s, origin);
 	Watch_End (&l, who, s, tr);
 	Watch_Traces (&l, who, s->traces, origin);
-	Watch_Ints (&l, "values", s->step->values, s->values, false);
-	Watch_Ints (&l, "words", s->state ? s->state->words : NULL, s->state ? s->words : 0, true);
+	Watch_Records (&l, s);
 	KPLOG (LA_MOVE, LL_INFO, "move.stuck", "%s", l.text);
+	Watch_Trail (who, "stuck");
 }
 
 // an episode opens with the step s, which ended at origin (tr, the test there): its event, unless one was logged less
@@ -237,6 +359,7 @@ static void Watch_Open (const movewho_t *who, const movewatch_step_t *s, const c
 	const trace_t *tr)
 {
 	movewatch_t	*w = who->record;
+	int			skipped;
 
 	w->why = why;
 	w->steps = 1;
@@ -244,15 +367,9 @@ static void Watch_Open (const movewho_t *who, const movewatch_step_t *s, const c
 	VectorCopy (origin, w->origin);
 	w->total.episodes++;
 	w->total.msec += w->msec;
-	w->quiet = w->clock < w->next_log;
-	if (w->quiet)
-	{
-		w->skipped++;
-		return;
-	}
-	Watch_Stuck (who, s, origin, tr);
-	w->skipped = 0;
-	w->next_log = w->clock + MOVEWATCH_LOG_MSEC;
+	w->quiet = !KPLog_Limit (&w->stuck_limit, w->clock, MOVEWATCH_LOG_MSEC, &skipped);
+	if (!w->quiet)
+		Watch_Stuck (who, s, origin, tr, skipped);
 }
 
 // the episode ends with the step s, which ended at origin: its move.free event, when its start was logged
@@ -263,8 +380,6 @@ static void Watch_Free (const movewho_t *who, const movewatch_step_t *s, const v
 
 	if (!w->quiet)
 	{
-		l.len = 0;
-		l.text[0] = 0;
 		Watch_Who (&l, who);
 		Watch_Add (&l, " step=%s type=%d steps=%d msec=%d", watch_ran[s->ran], s->pm->s.pm_type, w->steps, w->msec);
 		Watch_Vec (&l, "stuck_at", w->origin);
@@ -288,6 +403,130 @@ static qboolean Watch_Asks (const movewatch_step_t *s)
 	if (s->pm_type >= PM_DEAD && s->pm_type <= PM_FREEZE)
 		return false;
 	return cmd->forwardmove || cmd->sidemove || cmd->upmove;
+}
+
+// a vector's length
+static float Watch_Length (const vec3_t v)
+{
+	return sqrtf (DotProduct (v, v));
+}
+
+// a horizontal speed
+static float Watch_HSpeed (const vec3_t v)
+{
+	return sqrtf (v[0] * v[0] + v[1] * v[1]);
+}
+
+// this frame's trail entry: the step s, which ended at origin, while move.trail can be written. The first step of a
+// record (a new slot's, a level's first) empties the trail: each entry is given a frame of another entry
+static void Watch_TrailAdd (const movewho_t *who, const movewatch_step_t *s, const vec3_t origin)
+{
+	movewatch_t	*w = who->record;
+	movetrail_t	*t;
+	vec3_t		velocity;
+	int			i;
+
+	if (!w->ended)
+		for (i = 0; i < MOVEWATCH_TRAIL; i++)
+			w->trail[i].frame = i + 1;
+	if (!KPLOG_ON (LA_MOVE, LL_DEBUG))
+		return;
+	t = &w->trail[(unsigned)who->frame % MOVEWATCH_TRAIL];
+	Watch_Pos (s->pm, s->step, true, velocity);
+	t->frame = who->frame;
+	VectorCopy (origin, t->origin);
+	t->speed = Watch_Length (velocity);
+	t->type = (unsigned char)s->pm->s.pm_type;
+	t->ground = s->pm->groundentity != NULL;
+}
+
+// the move.set event when the step s started further than MOVEWATCH_SET_UNITS from where the player's last step ended;
+// then where s ended (origin) is kept for the next step
+static void Watch_Set (const movewho_t *who, const movewatch_step_t *s, const vec3_t origin)
+{
+	movewatch_t	*w = who->record;
+	watchline_t	l;
+	vec3_t		d;
+	int			skipped;
+
+	VectorSubtract (s->origin, w->end, d);
+	if (w->ended && KPLOG_ON (LA_MOVE, LL_DEBUG) && DotProduct (d, d) > MOVEWATCH_SET_UNITS * MOVEWATCH_SET_UNITS
+		&& KPLog_Limit (&w->set_limit, w->clock, MOVEWATCH_LOG_MSEC, &skipped))
+	{
+		Watch_Line (&l, who);
+		Watch_Vec (&l, "from", w->end);
+		Watch_Vec (&l, "to", s->origin);
+		Watch_Add (&l, " dist=%g frames=%d type=%d", Watch_Length (d), who->frame - w->end_frame, s->pm_type);
+		Watch_Mode (&l, s);
+		Watch_Add (&l, " skipped=%d", skipped);
+		KPLOG (LA_MOVE, LL_DEBUG, "move.set", "%s", l.text);
+		Watch_Trail (who, "set");
+	}
+	VectorCopy (origin, w->end);
+	w->end_frame = who->frame;
+	w->ended = true;
+}
+
+// the move.crash event when the step s, which ended at origin, lost at least MOVEWATCH_CRASH_DROP of horizontal speed
+// and stopped against something: the module's trace that stopped short, or a wall (pm->wall_collision)
+static void Watch_Crash (const movewho_t *who, const movewatch_step_t *s, const vec3_t origin)
+{
+	movewatch_t				*w = who->record;
+	const movecode_trace_t	*stop = s->traces && s->traces->stopped ? &s->traces->stop : NULL;
+	watchline_t				l;
+	vec3_t					velocity;
+	int						skipped;
+
+	if (!KPLOG_ON (LA_MOVE, LL_DEBUG) || (!stop && !s->pm->wall_collision))
+		return;
+	Watch_Pos (s->pm, s->step, true, velocity);
+	if (Watch_HSpeed (s->velocity) - Watch_HSpeed (velocity) < MOVEWATCH_CRASH_DROP
+		|| !KPLog_Limit (&w->crash_limit, w->clock, MOVEWATCH_LOG_MSEC, &skipped))
+		return;
+	Watch_Line (&l, who);
+	Watch_Add (&l, " speed=%g>%g hspeed=%g>%g", Watch_Length (s->velocity), Watch_Length (velocity),
+		Watch_HSpeed (s->velocity), Watch_HSpeed (velocity));
+	if (stop)
+		Watch_Vec (&l, "normal", stop->normal);
+	else
+		Watch_Add (&l, " normal=-");
+	Watch_Vec (&l, "pos", origin);
+	Watch_Add (&l, " type=%d", s->pm->s.pm_type);
+	Watch_Mode (&l, s);
+	Watch_Add (&l, " step=%s stop_ent=%d", watch_ran[s->ran], stop ? who->entity (stop->ent) : -1);
+	if (stop)
+		Watch_Ent (&l, who, "stop_ent", stop->ent);
+	Watch_Add (&l, " skipped=%d", skipped);
+	KPLOG (LA_MOVE, LL_DEBUG, "move.crash", "%s", l.text);
+	Watch_Trail (who, "crash");
+}
+
+// the move.sample event, once every MOVEWATCH_SAMPLE_MSEC of the player's command time: the step s, which ended at origin
+static void Watch_Sample (const movewho_t *who, const movewatch_step_t *s, const vec3_t origin)
+{
+	movewatch_t		*w = who->record;
+	const pmove_t	*pm = s->pm;
+	watchline_t		l;
+	vec3_t			velocity, angles;
+	int				i;
+
+	if (!KPLOG_ON (LA_MOVE, LL_DEBUG) || (int)((unsigned)w->clock - (unsigned)w->next_sample) < 0)
+		return;
+	w->next_sample = (int)((unsigned)w->clock + MOVEWATCH_SAMPLE_MSEC);
+	Watch_Pos (pm, s->step, true, velocity);
+	for (i = 0; i < 3; i++)
+		angles[i] = SHORT2ANGLE (pm->cmd.angles[i]);
+	Watch_Line (&l, who);
+	Watch_Vec (&l, "pos", origin);
+	Watch_Vec (&l, "vel", velocity);
+	Watch_Add (&l, " speed=%g type=%d", Watch_Length (velocity), pm->s.pm_type);
+	Watch_Mode (&l, s);
+	Watch_Add (&l, " ground=%d ground_ent=%d pm_flags=%d waterlevel=%d msec=%d fwd=%d side=%d up=%d buttons=%d",
+		pm->groundentity != NULL, who->entity (pm->groundentity), pm->s.pm_flags, pm->waterlevel, pm->cmd.msec,
+		pm->cmd.forwardmove, pm->cmd.sidemove, pm->cmd.upmove, pm->cmd.buttons);
+	Watch_Vec (&l, "angles", angles);
+	Watch_Records (&l, s);
+	KPLOG (LA_MOVE, LL_DEBUG, "move.sample", "%s", l.text);
 }
 
 void Movewatch_Before (movewatch_step_t *s, pmove_t *pm, const pmstep_t *step, const pmstate_t *state)
@@ -317,6 +556,8 @@ void Movewatch_After (const movewho_t *who, const movewatch_step_t *s)
 	w->clock += msec;
 	w->total.held += s->ran == MOVEWATCH_HELD;
 	Watch_Pos (pm, s->step, false, origin);
+	Watch_TrailAdd (who, s, origin);
+	Watch_Set (who, s, origin);
 	moved = origin[0] != s->origin[0] || origin[1] != s->origin[1] || origin[2] != s->origin[2];
 	memset (&tr, 0, sizeof(tr));
 	if (clips)
@@ -343,6 +584,8 @@ void Movewatch_After (const movewho_t *who, const movewatch_step_t *s)
 	}
 	else if (why)
 		Watch_Open (who, s, why, origin, &tr);
+	Watch_Crash (who, s, origin);
+	Watch_Sample (who, s, origin);
 
 	w->boxed = clips;
 	VectorCopy (pm->mins, w->mins);

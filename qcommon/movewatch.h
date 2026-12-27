@@ -13,18 +13,41 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * movewatch.h: the server's stuck watch, after each step of a player's movement that the server runs through movelevel.c
- * while a movement module is loaded (the module's step, or PM_Step for a type the module does not run).
+ * movewatch.h: the server's movement watch, after each step of a player's movement that the server runs through
+ * movelevel.c while a movement module is loaded (the module's step, or PM_Step for a type the module does not run). Its
+ * events are in the log's move area; each starts with the keys Movewatch_Keys writes (slot, client, conn for a KPNP
+ * client, lev, sv_frame). move.stuck, move.set and move.crash are logged at most once a second of the player's command
+ * time (MOVEWATCH_LOG_MSEC) each, and say in skipped= how many of their kind were not since the last one that was.
  *
- * A player is stuck when a step ends inside a solid (why=solid), when the module fails a step and the player is held in
- * place (why=held), or when the commands ask for movement and the position has not changed for MOVEWATCH_BLOCKED_MSEC
- * of command time (why=blocked). The first such step opens an episode with one move.stuck event, which holds everything
- * the step had and did; the episode's next steps give none, and the first step that ends it gives one move.free event:
- * for solid and held, a step that ends clear and is not held; for blocked, one that also moves the player. At most one
- * episode a second of command time is logged; the next logged one says how many were not (skipped). The spectator and
- * the frozen player do not clip and are not watched: their step ends an episode.
+ * move.stuck and move.free (info). A player is stuck when a step ends inside a solid (why=solid), when the module fails
+ * a step and the player is held in place (why=held), or when the commands ask for movement and the position has not
+ * changed for MOVEWATCH_BLOCKED_MSEC of command time (why=blocked). The first such step opens an episode with one
+ * move.stuck event, which holds everything the step had and did (after the keys: map, episode, why); the episode's next
+ * steps give none, and the first step that ends it gives one move.free event: for solid and held, a step that ends clear
+ * and is not held; for blocked, one that also moves the player. The spectator and the frozen player do not clip and are
+ * not watched for this: their step ends an episode.
  *
- * Each watched step costs one position test; the events are at the info level, which the log keeps by default.
+ * Entities: move.stuck's ent (what the test at the step's end touched), the module's traces' last_ent and stop_ent, and
+ * move.crash's stop_ent are followed by the entity's details, from the part of edict_t the game shares, with keys
+ * named <key>_model (the model table's name; the world is <key>_model=world and nothing else), _solid, _origin, _box
+ * (absmin>absmax), _owner, _svflags, _clipmask, _player (its slot, -1 none) and _inuse=0 for an entity not in use.
+ *
+ * At the debug level:
+ * - move.set: a step starts further than MOVEWATCH_SET_UNITS from where the player's last step ended (a spawn, a
+ *   teleport, a position set by the game): from, to, dist, frames (server frames since that step), type, mode.
+ * - move.crash: a step loses at least MOVEWATCH_CRASH_DROP of horizontal speed (units a second) and stops against
+ *   something (the module's trace that stopped short, or a wall): speed and hspeed (before>after), normal (the stop's;
+ *   "-" for a wall), pos, type, mode, step, stop_ent.
+ * - move.sample: once every MOVEWATCH_SAMPLE_MSEC of command time: pos, vel, speed, type, mode, ground, ground_ent,
+ *   pm_flags, waterlevel, the command (msec, fwd, side, up, buttons, angles), values, words.
+ * - move.trail, after each logged move.stuck, move.crash and move.set (why= which): the player's trail, one entry for
+ *   each server frame of the last MOVEWATCH_TRAIL_MSEC (MOVEWATCH_TRAIL frames at most) from the first in which it
+ *   stepped: first_frame, entries, span_ms, frame_ms, cut (1: the newest entries did not fit), trail. Entry i is server
+ *   frame first_frame + i, ';'-separated, "dx,dy,dz,speed,type,ground" in whole units: the first entry's position is
+ *   absolute and each later one is the difference from the last entry before it that is not empty; a frame without a
+ *   step is empty, and of a frame with more than one step the last is kept.
+ *
+ * Each watched step costs one position test; with the move area at debug, also a trail entry.
  *
  * qcommon.h comes first: this header needs its types.
  */
@@ -68,8 +91,7 @@ typedef struct
 	vec3_t		origin;			// where its first step ended
 	int			still_msec;		// command time of the last steps in a row that asked to move and did not
 	int			clock;			// the player's command time, summed
-	int			next_log;		// clock from which an episode is logged again
-	int			skipped;		// episodes not logged since the last one that was
+	kplimit_t	stuck_limit;	// the episodes' events, on clock
 	qboolean	boxed;			// mins and maxs hold the box the player's last step left
 	vec3_t		mins, maxs;
 	movewatch_totals_t	total;

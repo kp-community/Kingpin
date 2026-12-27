@@ -37,7 +37,7 @@ See the GNU General Public License for more details.
 
 static const char	*commands[] = { "say", "say_team", "players", "score", "info", "download", "nextdl", "download5",
 	"nextdl2", "kill", "use", "drop", "give", "inven", "invnext", "invprev", "invuse", "invdrop", "weapnext", "weapprev",
-	NULL };
+	"mark", NULL };
 static const char	*queries[] = { "status", "info", "ping", "ack", "rcon", NULL };
 
 // a string a client may send: no semicolon or control character, shorter than size, and no quote unless pairs allows
