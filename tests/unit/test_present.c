@@ -43,7 +43,7 @@ qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_vie
 	return true;
 }
 
-// a frame of movement type 16 with no module, predicted, and no prediction run yet
+// a frame of movement type PM_MODE_FIRST (16) with no module, predicted, and no prediction run yet
 static void reset (void)
 {
 	memset (&cl, 0, sizeof(cl));
@@ -51,7 +51,7 @@ static void reset (void)
 	fake_runs = false;
 	fake_predict.value = 1.0f;
 	cl_predict = &fake_predict;
-	cl.frame.playerstate.pmove.pm_type = 16;
+	PM_SetType (&cl.frame.playerstate.pmove, PM_MODE_FIRST);
 }
 
 // not a module's mode, a demo or PMF_NO_PREDICTION: false, and everything 0
