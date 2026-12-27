@@ -4405,3 +4405,35 @@ def kpnp_vehicle_bike_chase() -> Scene:
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     s.sv(ENTER, "ps", "entpart", 7, TWOBOX, 0)
     return s
+
+
+# a floor, a ramp that rises 64 units over x 256 to 512, a platform from there on and walls: x 0 to 1,280, y 0 to 256
+MAP_RAMP = "gen_ramp"
+
+
+@scene
+def kpnp_vehicle_oriented() -> Scene:
+    """The example vehicle module's body is swept as a box turned with the vehicle (kp_trace_oriented), so the bike
+    drives up a ramp whose crest meets the side of a separate platform brush, over the crest onto the platform, and
+    through a turn to the left that brings its body against the wall: the server runs the module over KPNP and the
+    local client predicts every command with it, through the oriented sweeps of its own world (the snapshot's
+    entities and the map). The prediction misses nothing: cl_showmiss is on after the placement, as in
+    kpnp_vehicle, and no line of it may appear. The twin is the local protocol 32 client, which predicts with the
+    module and its oriented sweeps too. The console shows where the view is on the platform and at the wall (viewpos,
+    for a bless to pin as prints)."""
+    s = new_kpnp(kpnp_vehicle_oriented, frames=620)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in (
+        (140, "+forward"),
+        (360, "+moveleft"),
+        (400, "viewpos"),
+        (470, "-moveleft"),
+        (500, "-forward"),
+    ):
+        s.cl(frame, command)
+    s.cl(600, "viewpos")
+    s.never.append("prediction miss")
+    return s
