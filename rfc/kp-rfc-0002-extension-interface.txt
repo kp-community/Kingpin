@@ -19,7 +19,7 @@ Abstract
    Beyond that one call the module always initiates: the server calls
    into it beyond the 1.21 interface only through callbacks the module
    registered.  Modules that do not export the entry point, and servers
-   that do not look for it, behave exactly as Kingpin 1.21.
+   that do not look for it, see nothing this document adds.
 
 Status of This Memo
 
@@ -951,4 +951,5 @@ Appendix C.  Change Log
    effects of supporting this document, and says that what else a
    server does behind [GAMEAPI] is governed for the Community Kingpin
    server by [KPRFC1] Section 4.1, which is added to the Informative
-   References.
+   References.  The Abstract says that modules and servers that do not
+   use the entry point see nothing this document adds.
