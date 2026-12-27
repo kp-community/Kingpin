@@ -33,6 +33,8 @@ See the GNU General Public License for more details.
 //                       a dead player's command does not ask; the spectator does not clip   not_watched
 //                       and ends an episode
 //   stuck episodes      within MOVEWATCH_LOG_MSEC: not logged, nor their end; skipped        stuck_limit
+//   move.tele           a step with local words at the trace level: one line, its command   tele
+//                       and the words; at the debug level, or with no words: none
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/movewatch.h"
@@ -403,6 +405,39 @@ static void test_stuck_limit (void)
 	TEST_MSG ("%s", fake_log);
 }
 
+// ---- telemetry ----
+
+static void test_tele (void)
+{
+	movecode_local_t	local;
+	predwatch_t			w;
+	predstep_t			s = step_at (1000, 10, false);
+
+	memset (&local, 0, sizeof(local));
+	local.floats = 2;
+	local.ints = 1;
+	local.words[0] = 0x3FC00000;		// 1.5
+	local.words[1] = 0x7FC00000;		// NaN
+	local.words[2] = -7;
+	s.local = &local;
+	s.seq = 123;
+	s.pending = true;
+	watch_reset (&w);
+	CL_PredWatchStep (&w, &s);
+	TEST_CHECK (count_of ("move.tele") == 0);
+	kplog_max[LA_MOVE] = LL_TRACE;
+	CL_PredWatchStep (&w, &s);
+	TEST_CHECK (!strcmp (fake_log, "move.tele side=client srv_frame=40 seq=123 pending=1 tele=1.5,-,-7\n"));
+	TEST_MSG ("%s", fake_log);
+	s.pending = false;
+	s.seq = 124;
+	CL_PredWatchStep (&w, &s);
+	TEST_CHECK (strstr (fake_log, "move.tele side=client srv_frame=40 seq=124 pending=0 tele=1.5,-,-7\n") != NULL);
+	s.local = NULL;
+	CL_PredWatchStep (&w, &s);
+	TEST_CHECK (count_of ("move.tele") == 2);
+}
+
 TEST_LIST = {
 	{ "clear", test_clear },
 	{ "exact", test_exact },
@@ -416,5 +451,6 @@ TEST_LIST = {
 	{ "blocked_gap", test_blocked_gap },
 	{ "not_watched", test_not_watched },
 	{ "stuck_limit", test_stuck_limit },
+	{ "tele", test_tele },
 	{ NULL, NULL }
 };
