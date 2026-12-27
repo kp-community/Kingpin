@@ -255,9 +255,8 @@ static qboolean SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean rel
 // a read-only buffer over a unit of a kind, as a client reads one: the MSG_Read calls take a GAMEDATA unit's items
 static void SVK_UnitReader (sizebuf_t *msg, uint32_t kind, const byte *data, int size)
 {
-	memset (msg, 0, sizeof(*msg));
-	msg->data = (byte *)data;		// read, never written
-	msg->maxsize = msg->cursize = size;
+	SZ_Init (msg, (byte *)data, size);		// read, never written
+	msg->cursize = size;
 	msg->item = kind == KPNP_GB_GAMEDATA ? MSG_KpnpGameDataItem : NULL;
 }
 

@@ -3418,7 +3418,7 @@ def kpnp_game_units() -> Scenario:
 @scenario
 def game_units() -> Scenario:
     """kpnp_game_units' first map over protocol 32: the game writes the same messages itself to the first of two
-    protocol 32 clients (game_units_play), which gets them as the game wrote them; the second gets none."""
+    protocol 32 clients (game_units_play); the hash pins the bytes each client is sent."""
     s = new(game_units, 6000)
     s.client(500).move(MOVE_MSEC)
     s.client(500).move(MOVE_MSEC)

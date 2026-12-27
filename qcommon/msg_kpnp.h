@@ -170,7 +170,7 @@ typedef struct
 	uint64_t	applied;		// the server: rows run; the client: the newest command the server said it applied
 	uint64_t	units;			// game-byte units the library took, or received
 	uint64_t	sound_events;	// kp.sound events the library took, or received
-	uint64_t	game_sounds;	// the server: units of a game's own sound message sent as kp.sound events
+	uint64_t	game_sounds;	// the server: units of a game's own sound message the library took as kp.sound events
 	uint64_t	game_entries;	// the server: units of a game's own configuration string message sent as this client's entry
 	uint64_t	units_unsent;	// the server: units of a game's own sound or configuration string message not sent
 	uint64_t	table_sets;		// table entries set once the level was sent, or received after READY

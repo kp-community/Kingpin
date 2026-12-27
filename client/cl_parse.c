@@ -2404,7 +2404,7 @@ static legacy_t CL_LegacyStuffText (qboolean (*words) (const char *text))
 	xdl_pcmd_t	p;
 
 	if (net_message.readcount > net_message.cursize)
-		return LEGACY_OK;		// (the caller refuses the unit)
+		return LEGACY_BAD;
 	Com_DPrintf ("stufftext: %s\n", s);
 	if (words)
 		return words (s) ? LEGACY_OK : LEGACY_DISCONNECT;

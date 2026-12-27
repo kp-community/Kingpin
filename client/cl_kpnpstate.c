@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
 cl_kpnpstate.c: what a KPNP connection (KP-RFC 0003) gives the client's state: the level, its tables, the snapshots, the
-events and the stuffed text of a KPNP demo's LEGACY units. A value that is out of range closes the connection (clk_close_t); none
-raises an error. Compiled only in a build with libkpnp.
+events and the stuffed text of a KPNP demo's LEGACY units. A value that is out of range closes the connection
+(clk_close_t); none raises an error. Compiled only in a build with libkpnp.
 */
 #include <limits.h>
 
@@ -249,7 +249,7 @@ static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *
 		return true;		// never an entry of a model table past protocol 32's: nothing is drawn from it
 	if (t->rt)
 		CL_TableEntry (t->rt, (int)index, value, KS_SkinLength (t, index, value));
-	else if (cs <= CS_STATUSBAR || cs >= CS_AIRACCEL)	// the status bar's tail: entry 7 holds it
+	else if (MSG_KpnpEntryOf (cs) == cs)	// (the status bar's tail is in entry 7)
 		CL_ConfigString (cs, value, 0);
 	return true;
 }

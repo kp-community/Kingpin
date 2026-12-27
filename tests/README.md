@@ -626,17 +626,17 @@ cl 140 +forward
   SKIN` (a model part of the player's entity, as `set`'s `part`), `sound NAME` (the player's entity's loop sound; `""` for
   none), `valuesound I NAME` (movement value I becomes the index of the sound NAME, `""` for 0, through the server's
   movement values extension: a movement module's voice plays it)), `portal N
-  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `beginstuff TEXT` (text the game
-  stuffs, reliably, to each client as it enters the game, before its "entered the game" print, from then on; `""` for
-  none), `player SLOT` (the client
-  that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent`, `te`, `msg` or `mflash` address; 1
-  until it says otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME
-  ATTENUATION`, `tent TARGET X Y Z` (an explosion; TARGET is `all`, `phs`, `pvs`, `all_r`, `phs_r`, `pvs_r`, `unicast`
-  or `unicast_r`: the suffix `_r` is a reliable message), `te TARGET LAYOUT VALUE...` (any temporary entity: after the
-  message number, one field for each letter of LAYOUT, from the words that follow: `b` a byte, `s` a short, `p` a
-  position of three words, `d` an index of the normal table, `a` an angle in degrees, `z` one word written as a string; the first letter is a `b`, the
-  type; a multicast is sent from the first `p`, or from the player without one), `msg TARGET LAYOUT VALUE...` (any
-  message, as `te` without the temporary entity's number: the first letter is a `b`, the message's number), `mflash TARGET KIND ENT WEAPON` (a
+  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `beginstuff TEXT` (text the
+  game stuffs, reliably, to each client as it enters the game, before its "entered the game" print, from then on; `""`
+  for none), `player SLOT` (the client that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast
+  `tent`, `te`, `msg` or `mflash` address; 1 until it says otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION
+  TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME ATTENUATION`, `tent TARGET X Y Z` (an explosion; TARGET is `all`, `phs`,
+  `pvs`, `all_r`, `phs_r`, `pvs_r`, `unicast` or `unicast_r`: the suffix `_r` is a reliable message), `te TARGET
+  LAYOUT VALUE...` (any temporary entity: after the message number, one field for each letter of LAYOUT, from the
+  words that follow: `b` a byte, `s` a short, `p` a position of three words, `d` an index of the normal table, `a` an
+  angle in degrees, `z` one word written as a string; the first letter is a `b`, the type; a multicast is sent from
+  the first `p`, or from the player without one), `msg TARGET LAYOUT VALUE...` (any message, as `te` without the
+  temporary entity's number: the first letter is a `b`, the message's number), `mflash TARGET KIND ENT WEAPON` (a
   muzzle flash: KIND 1, 2 or 3 is `svc_muzzleflash`, `svc_muzzleflash2` or `svc_muzzleflash3`, sent from the entity's
   origin, or the player's for a number past the game's entities), `damage SLOT AMOUNT BY` (the health goes down; at 0
   the client is dead, the game prints who was killed by whom, and BY gets a frag), `respawn SLOT` (back at the start,
@@ -819,11 +819,12 @@ twin, fails if its client-state log holds a wall-clock figure (a close line's or
 | `kpnp_effects` | sounds from an entity, from the player and at a position; a temporary entity; muzzle flashes |
 | `kpnp_hud` | prints of each level, centre prints, the layout, the inventory, the stats, the status bar, a chat line, configuration strings set during the level |
 | `kpnp_stuff` | a stuffed message, run as over protocol 32: the say comes back as chat, the bind is in the list of binds as the server's, the exec's file runs and the sound is registered (twin) |
-| `kpnp_stuff_refused`, `kpnp_stuff_bind`, `kpnp_stuff_bind_restore`, `kpnp_exec_downloaded`, `kpnp_exec_server_files`, `kpnp_stuff_crash_refused` | the protocol 32 scenes of a server's stuffed text of those names played over KPNP (`over_kpnp`), each with its twin: the same prints |
+| `kpnp_stuff_bind`, `kpnp_stuff_bind_restore`, `kpnp_exec_downloaded`, `kpnp_exec_server_files`, `kpnp_stuff_crash_refused` | the protocol 32 scenes of a server's stuffed text of those names played over KPNP (`over_kpnp`), each with its twin: the same prints |
+| `kpnp_stuff_refused` | `stuff_refused` over KPNP with its twin, the player's reads of the cvars two server frames apart (asked closer, the server's answers come in one frame over KPNP, whose commands reach it a frame sooner, and in two over protocol 32) |
 | `kpnp_stuff_kpnp_refused` | the server's `set cl_kpnp 7` and `cl_kpnp 7` are refused by name, as the other settings only the player may change, and `cl_kpnp` keeps the value the play started with (1; 0 in the twin); `stuff_kpnp_refused` is the same over protocol 32 alone |
-| `kpnp_game_text` | what a game stuffs runs as over protocol 32 (twin): a check word stuffed from ClientBegin, before the client's first snapshot, is forwarded to the game, which answers it; then twice in the level, check words with cvars expanded, kpded2's patch word (never acted on or forwarded), an exec of a file that sets cvars, the settings a game changes (`fov`, `sensitivity`, `m_pitch`, `m_yaw`, `gl_polyblend`, `cl_nodelta`), a `cmd`, a bind shown as the server's, a sound, an `unbind` refused by name and a command split over two messages; the stub game's answers show the values the words gave (`game_text_words`, which `host.game_words` sends too) |
-| `kpnp_stuff_signon` | protocol 32's sign-on words stuffed in the level (`changing`, `precache`, `precache 1`, `cmd new`): the client stays in the game with no loading plaque (with `developer` set it says each word is protocol 32's sign-on and not run), enters the game once, and the server counts the forwarded `new` in `signon_ignored` (no twin: protocol 32 changes level on these words) |
-| `kpnp_stuff_reconnect` | the game stuffs `reconnect`: the client closes with the reason `finished`, connects again over KPNP and is in the game at the end (no twin) |
+| `kpnp_game_text` | what a game stuffs runs as over protocol 32 (twin): a check word stuffed from ClientBegin, before the client's first snapshot, is forwarded to the game, which answers it; then twice in the level, check words with cvars expanded, kpded2's patch word (never acted on or forwarded), an exec of a file that sets cvars, the settings a game changes (`fov`, `sensitivity`, `m_pitch`, `m_yaw`, `gl_polyblend`, `cl_nodelta`), a `cmd`, a bind shown as the server's, a sound, an `unbind` refused by name and a command split over two messages, which does not join (the command buffer ends a line at the end of each message of server text, on both protocols); a `wait` in the pass keeps each frame's forwarded commands under protocol 32's limit of seven a packet; the stub game's answers show the values the words gave (`game_text_words`, which `host.game_words` sends too, in one message, where the split command joins) |
+| `kpnp_stuff_signon` | protocol 32's sign-on words stuffed in the level (`changing`, `precache`, `precache 1`, `cmd new`): the client stays in the game with no loading plaque (a debug line in the structured log, `log_level info,core=debug`, says each word is protocol 32's sign-on and not run), enters the game once, and the server counts the forwarded `new` in `signon_ignored` (no twin: protocol 32 changes level on these words) |
+| `kpnp_stuff_reconnect` | the game stuffs `reconnect`: the client closes with the reason `finished` (its debug line `reconnecting...` in the structured log), connects again over KPNP and is in the game at the end (no twin) |
 | `kpnp_game_sound` | a game's own sound message (message 11) to the player three times, reliable and not, with and without the volume and the attenuation: the server carries each as a `kp.sound` event and the three reach the client's mixer, whose output is captured (`capture`) and its hash pinned; the twin's client-state log is the same |
 | `kpnp_game_tail` | the status bar padded to 128 bytes, so that its ending zero is slot 9's first byte, then the game's own write of slot 9: the server sends entry 7 again, the bar and the tail, and the client's status bar is both together, as the twin's |
 | `kpnp_kingpin` | Kingpin's own state: the level's two fogs, a light flare and junior lights (configuration strings), an entity lit by the junior lights, second render flags, a light flare set in the level; as the protocol 32 twin draws them |
@@ -1245,9 +1246,9 @@ The engine's structured log (`last-run.log`) holds, besides the events named abo
   needs are still held (0 on the server's line); `gaps` the client's count of entities a snapshot showed that the snapshot
   read before it left out and the one before that showed (0 on the server's line); and `cut_entities` the server's count
   of entities left out of snapshots at the client's `max_entities` (0 on the client's line). After `sound_events`, the
-  server's line counts the units of a game's own sound message the library took as `kp.sound` events (`game_sounds`), of its own
-  configuration string message carried as that client's entry (`game_entries`), and those not sent (`units_unsent`); 0
-  on the client's line.
+  server's line counts the units of a game's own sound message the library took as `kp.sound` events (`game_sounds`),
+  of its own configuration string message carried as that client's entry (`game_entries`), and those not sent
+  (`units_unsent`); 0 on the client's line.
 - `kpnp.server`, one for the server as a whole, for each level when the next begins and for the last at the server's end:
   `level=<serial> events_drain_max=<n> events_dropped=<sum>`, the most library events one drain took during that level
   and the events the connections dropped since the server started; `events_drain_max` is the ring's occupancy while
