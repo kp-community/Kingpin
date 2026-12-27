@@ -431,7 +431,7 @@ typedef struct
 	trace_t		trace;
 	edict_t		*passedict;
 	int			contentmask;
-	const cmobox_t	*obox;		// the box with axes of its own that moves (mins, maxs are not used); NULL: the box mins, maxs
+	const cmobox_t	*obox;		// the box with axes of its own that moves; NULL: mins, maxs
 	qboolean	no_boxes;		// clip the brush models only
 } moveclip_t;
 

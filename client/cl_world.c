@@ -31,7 +31,7 @@ typedef struct
 	int		ignore;					// entity number left out (the local player, the shooter); 0 = none
 	int		skip[TRACE_SKIP_MAX];	// more entity numbers left out
 	int		num_skip;
-	const cmobox_t	*obox;			// the box with axes of its own that moves (mins, maxs are not used); NULL: the box mins, maxs
+	const cmobox_t	*obox;			// the box with axes of its own that moves; NULL: mins, maxs
 } entclip_t;
 
 // true when the clip leaves out the entity with this number

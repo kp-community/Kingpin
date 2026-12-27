@@ -30,6 +30,8 @@ See the GNU General Public License for more details.
 //   the map blocks at once the server stops, the client does not           map answer at fraction 0                      server_stops_when_the_map_blocks
 //   no player's step       no entity box, the brush model still            mover -1                                      server_no_player_clips_no_boxes
 //   a mover out of range   the same as no player's step                    maxclients, far above, below -1               server_mover_out_of_range
+//                          slot 7, the top one in range, is a player      mover 7                                       server_top_slot_is_a_player
+//   a box beside the line  inside the turned box's reach: both call it    centre 28 off the line, face at 20 (reach 22.4)  agree_nearest (the last two queries)
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
@@ -88,11 +90,11 @@ int CM_LeafArea (int leafnum)
 	return 0;
 }
 
-enum { E_WORLD, E_MOVER, E_OTHER, E_BOX, E_MODEL, E_COUNT };		// the edict of each entity: the mover is client slot 0
+enum { E_WORLD, E_MOVER, E_OTHER, E_BOX, E_MODEL, E_SIDE, E_COUNT };		// the edict of each entity: the mover is client slot 0
 
 #define MODEL_INDEX		2		// the brush model's inline model (1 is the map's)
 
-static edict_t			edicts[E_COUNT];
+static edict_t			edicts[1 + 8];		// the world and the 8 slots (maxclients), which hold the entities after them too
 static game_export_t	game;
 static cvar_t			maxclients_cvar;
 static cmodel_t			map_model, brush_model;
@@ -106,16 +108,17 @@ typedef struct
 	float	map, other, box, model;
 	float	start_x, end_x;
 	int		mover;
+	float	side;		// the box beside the sweep, at 20 to 36 on y: inside the turned box's reach (22.4), outside 16
 } query_t;
 
 static const cmobox_t	box_turned = { { { 0.8f, 0.6f, 0 }, { -0.6f, 0.8f, 0 }, { 0, 0, 1 } }, { -16, -16, -24 }, { 16, 16, 32 } };
 
-static void solid_box (int e, float x, float half, float below, float above)
+static void solid_box (int e, float x, float y, float half, float below, float above)
 {
 	edicts[e].inuse = true;
 	edicts[e].solid = SOLID_BBOX;
 	edicts[e].s.number = e;
-	VectorSet (edicts[e].s.origin, x, 0, 0);
+	VectorSet (edicts[e].s.origin, x, y, 0);
 	VectorSet (edicts[e].mins, -half, -half, -below);
 	VectorSet (edicts[e].maxs, half, half, above);
 	SV_LinkEdict (&edicts[e]);
@@ -127,12 +130,12 @@ static void answer (int headnode, float fraction)
 		FakeCM_OrientedAnswer (headnode, fraction, CONTENTS_SOLID);
 }
 
-// the world of a query on both sides: the mover at x 0, the other player at 100, a box at 200, a brush model turned 30
-// degrees at 300, all on the line of the sweep; the answers the fake gives for the map and for each of them
+// the world of a query on both sides: the mover at x 0, the other player at 100, a box at 200, a box beside the line at 250, a
+// brush model turned 30 degrees at 300, the rest on the line of the sweep; the answers the fake gives for the map and for each of them
 static void build_world (const query_t *q)
 {
 	int		e;
-	vec3_t	mins = {-16, -16, -24}, maxs = {16, 16, 32}, bmins = {-8, -8, -8}, bmaxs = {8, 8, 24};
+	vec3_t	mins = {-16, -16, -24}, maxs = {16, 16, 32}, bmins = {-8, -8, -8}, bmaxs = {8, 8, 24}, smins = {-8, -8, -16};
 
 	Fake_Reset ();
 	FakeCM_Reset ();
@@ -155,9 +158,10 @@ static void build_world (const query_t *q)
 	model_table[MODEL_INDEX] = &brush_model;
 	SV_ClearWorld ();
 
-	solid_box (E_MOVER, 0, 16, 24, 40);
-	solid_box (E_OTHER, 100, 16, 24, 32);
-	solid_box (E_BOX, 200, 8, 8, 24);
+	solid_box (E_MOVER, 0, 0, 16, 24, 40);
+	solid_box (E_OTHER, 100, 0, 16, 24, 32);
+	solid_box (E_BOX, 200, 0, 8, 8, 24);
+	solid_box (E_SIDE, 250, 28, 8, 16, 24);
 	edicts[E_MODEL].inuse = true;
 	edicts[E_MODEL].solid = SOLID_BSP;
 	edicts[E_MODEL].s.number = E_MODEL;
@@ -182,6 +186,7 @@ static void build_world (const query_t *q)
 	answer (0, q->map);
 	answer (CM_HeadnodeForBox (mins, maxs), q->other);
 	answer (CM_HeadnodeForBox (bmins, bmaxs), q->box);
+	answer (CM_HeadnodeForBox (smins, bmaxs), q->side);
 	answer (brush_model.headnode, q->model);
 }
 
@@ -253,13 +258,15 @@ static void test_agree_nearest (void)
 {
 	// no two answers at one fraction: the nearest is one entity
 	static const query_t	queries[] = {
-		{ 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0 },		// the box
-		{ 0.2f, 0.6f, 0.3f, 0.8f, 0, 400, 0 },		// the map
-		{ 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, 0 },		// the other player
-		{ 0.9f, 0.6f, 0.3f, 0.05f, 0, 400, 0 },		// the brush model
-		{ 1, 1, 1, 1, 0, 400, 0 },					// nothing
-		{ 0.9f, 0.6f, 0.3f, 0.8f, 400, 0, 0 },		// the other way
-		{ 0.9f, 0.6f, 1, 0.8f, 0, 400, 0 },			// the box missed
+		{ 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 1 },		// the box
+		{ 0.2f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 1 },		// the map
+		{ 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, 0, 1 },		// the other player
+		{ 0.9f, 0.6f, 0.3f, 0.05f, 0, 400, 0, 1 },		// the brush model
+		{ 1, 1, 1, 1, 0, 400, 0, 1 },				// nothing
+		{ 0.9f, 0.6f, 0.3f, 0.8f, 400, 0, 0, 1 },		// the other way
+		{ 0.9f, 0.6f, 1, 0.8f, 0, 400, 0, 1 },			// the box missed
+		{ 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 0.05f },	// the box beside the line, in the box's reach
+		{ 0.9f, 0.6f, 0.3f, 0.8f, 400, 0, 0, 0.5f },	// the same, the other way
 	};
 	fake_ocall_t	server_calls[FAKE_MAX_OCALLS];
 	int				n, i;
@@ -280,14 +287,14 @@ static void test_agree_nearest (void)
 		TEST_CHECK (ts.startsolid == tc.startsolid && ts.allsolid == tc.allsolid);
 		TEST_CHECK (server_stopped_at (&ts) == client_stopped_at (&tc));
 		TEST_MSG ("query %d: server calls %d, client calls %d", i, n, fake_ocall_count);
-		// the mover's entity is in both worlds and in neither's calls: the map, the other player, the box and the model
-		TEST_CHECK (n == 4);
+		// the mover's entity is in both worlds and in neither's calls: the map, the other player, the two boxes and the model
+		TEST_CHECK (n == 5);
 	}
 }
 
 static void test_server_stops_when_the_map_blocks (void)
 {
-	static const query_t	q = { 0, 0.6f, 0.3f, 0.8f, 0, 400, 0 };
+	static const query_t	q = { 0, 0.6f, 0.3f, 0.8f, 0, 400, 0, 1 };
 	trace_t		t;
 
 	build_world (&q);
@@ -298,7 +305,7 @@ static void test_server_stops_when_the_map_blocks (void)
 
 static void test_server_no_player_clips_no_boxes (void)
 {
-	static const query_t	q = { 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, -1 };
+	static const query_t	q = { 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, -1, 0.2f };
 	trace_t		t;
 
 	build_world (&q);
@@ -313,7 +320,7 @@ static void test_server_no_player_clips_no_boxes (void)
 static void test_server_mover_out_of_range (void)
 {
 	static const int	movers[] = { 8, 1000, -2 };		// maxclients is 8: slots 0 to 7 are players
-	query_t				q = { 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, 0 };
+	query_t				q = { 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, 0, 0.2f };
 	trace_t				t;
 	int					i;
 
@@ -328,10 +335,20 @@ static void test_server_mover_out_of_range (void)
 	}
 }
 
+static void test_server_top_slot_is_a_player (void)
+{
+	static const query_t	q = { 0.9f, 0.1f, 0.3f, 0.8f, 0, 400, 7, 0.2f };
+
+	build_world (&q);
+	server_trace (&q);
+	TEST_CHECK (fake_ocall_count == 6);			// slot 7 is not the mover here: every box is clipped, the one of slot 0 too
+}
+
 TEST_LIST = {
 	{ "agree_nearest", test_agree_nearest },
 	{ "server_stops_when_the_map_blocks", test_server_stops_when_the_map_blocks },
 	{ "server_no_player_clips_no_boxes", test_server_no_player_clips_no_boxes },
 	{ "server_mover_out_of_range", test_server_mover_out_of_range },
+	{ "server_top_slot_is_a_player", test_server_top_slot_is_a_player },
 	{ NULL, NULL }
 };
