@@ -362,8 +362,8 @@ static void CMO_Plane (const cmohull_t *h, const double *n, cmoplane_t *out)
 	}
 }
 
-// the planes along n and along -n into out: 2
-static int CMO_PlanePair (const cmohull_t *h, const double *n, cmoplane_t *out)
+// the planes along n and along -n into out[0] and out[1]
+static void CMO_PlanePair (const cmohull_t *h, const double *n, cmoplane_t *out)
 {
 	double	back[3];
 
@@ -372,7 +372,6 @@ static int CMO_PlanePair (const cmohull_t *h, const double *n, cmoplane_t *out)
 	back[2] = -n[2];
 	CMO_Plane (h, n, out);
 	CMO_Plane (h, back, out + 1);
-	return 2;
 }
 
 // the separating planes in their order: each box axis, then each box axis x edge direction, axis-major
@@ -385,7 +384,8 @@ static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, cmoplane_t *ou
 	{
 		for (i=0 ; i<3 ; i++)
 			axis[a][i] = body->box.axis[a][i];
-		count += CMO_PlanePair (h, axis[a], out + count);
+		CMO_PlanePair (h, axis[a], out + count);
+		count += 2;
 	}
 	for (a=0 ; a<3 ; a++)
 	{
@@ -395,7 +395,8 @@ static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, cmoplane_t *ou
 			if (CMO_Dot (n, n) < CMO_PARALLEL * CMO_PARALLEL)
 				continue;
 			CMO_Normalize (n);
-			count += CMO_PlanePair (h, n, out + count);
+			CMO_PlanePair (h, n, out + count);
+			count += 2;
 		}
 	}
 	return count;

@@ -715,25 +715,6 @@ static qboolean MC_Take (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *
 	return true;
 }
 
-// a step begins: its worlds, no tokens or traces yet, and the mark of a step in the module
-static void MC_Begin (movecode_t *m, pmove_t *pm, const pmworld_t *world)
-{
-	m->pm = pm;
-	m->world = world;
-	m->numtokens = 0;
-	m->traces.traces = m->traces.startsolid = m->traces.allsolid = 0;
-	m->traces.stopped = false;
-	m->running = true;
-}
-
-// the step has left the module: no step and no worlds
-static void MC_End (movecode_t *m)
-{
-	m->running = false;
-	m->pm = NULL;
-	m->world = NULL;
-}
-
 /*
 =================
 Movecode_Run
@@ -749,9 +730,16 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 		return false;
 	MC_Write (m, memory, pm, step, state);
 
-	MC_Begin (m, pm, world);
+	m->pm = pm;
+	m->world = world;
+	m->numtokens = 0;
+	m->traces.traces = m->traces.startsolid = m->traces.allsolid = 0;
+	m->traces.stopped = false;
+	m->running = true;
 	called = MC_Call (m, m->move, NULL, why, whysize);
-	MC_End (m);
+	m->running = false;
+	m->pm = NULL;
+	m->world = NULL;
 	return called && MC_Take (m, pm, step, state, why, whysize);
 }
 

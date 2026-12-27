@@ -202,22 +202,13 @@ static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step
 	return MOVEWATCH_HELD;
 }
 
-// the world of a server step's oriented traces: the kept callback, and who's slot (NULL or who->record NULL: -1, no
-// player's step)
-static void Movelevel_ServerWorld (const movewho_t *who, pmworld_t *world)
-{
-	world->trace_oriented = ml_server.trace_oriented;
-	world->mover = who && who->record ? who->slot : -1;
-}
-
 // one server step of the player who (NULL or who->record NULL: none, not watched)
 static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
 {
 	movewatch_step_t	s;
-	pmworld_t			world;
+	pmworld_t			world = { ml_server.trace_oriented, who && who->record ? who->slot : -1 };
 	mlside_t			side = { true, who, &world };
 
-	Movelevel_ServerWorld (who, &world);
 	if (!who || !who->record)
 	{
 		Movelevel_Run (&ml_server.m, pm, step, state, &side);
@@ -350,8 +341,7 @@ pmovefn_t Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented)
 	Movelevel_LoadBegin (&load, LA_SERVER, "server", path);
 	loaded = Movelevel_ServerLoad (&load);
 	Movelevel_LoadEnd (&load, loaded);
-	if (loaded)
-		ml_server.trace_oriented = trace_oriented;
+	ml_server.trace_oriented = trace_oriented;
 	return loaded ? Movelevel_Server : Pmove;
 }
 

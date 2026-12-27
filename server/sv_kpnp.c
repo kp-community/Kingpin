@@ -494,13 +494,13 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 		curtime - cl->kpnp.answered, text);
 }
 
-// the extensions the client's HELLO did not take up and the game's movement module needs: how many, and in text what
-// the client is closed with (4.7): the sentence of the first, then the names of all, "(extension NAME)" or "(extensions
+// whether the client's HELLO did not take up an extension the game's movement module needs, and in text what the
+// client is closed with (4.7): the sentence of the first, then the names of all, "(extension NAME)" or "(extensions
 // NAME, NAME)". Any module needs the movement modules' extension (its sentence is the one a protocol 32 client is
 // refused with), one that declares its movement types and state record the declaring modules', and one that imports
 // kp_trace_oriented the oriented trace's; the sentence of those two is that the module needs a newer client. The local
 // client runs the server's own module and needs none
-static int SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello, char *text, int size)
+static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello, char *text, int size)
 {
 	const struct
 	{
@@ -512,12 +512,12 @@ static int SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello,
 		{ Movelevel_ServerDeclares (), NETKPNP_EXT_MOVEMODES },
 		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_ORIENTED), NETKPNP_EXT_MOVEORIENTED }
 	};
-	char	names[MAX_STRING_CHARS] = "";
+	char	names[KPNP_CLOSE_TEXT_MAX + 1] = "";
 	int		i, count = 0;
 	size_t	n;
 
 	if (!SV_MovementModule () || NET_IsLocalAddress (cl->netchan.remote_address))
-		return 0;
+		return false;
 	for (i = 0; i < (int)(sizeof(gates) / sizeof(gates[0])); i++)
 	{
 		if (!gates[i].needed || Netkpnp_HasExtension (hello, gates[i].name))
@@ -535,7 +535,7 @@ static int SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello,
 		n = strlen (text);
 		snprintf (text + n, (size_t)size - n, " (extension%s %s)", count > 1 ? "s" : "", names);
 	}
-	return count;
+	return count != 0;
 }
 
 // a client that cannot run the game's module: closed (reason 3) with the text that names what it lacks (4.7), and

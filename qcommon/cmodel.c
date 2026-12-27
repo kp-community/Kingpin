@@ -899,6 +899,8 @@ typedef struct
 	qboolean	getout, startout;	// the end, the start is in front of a plane
 } cmclip_t;
 
+static const cmclip_t	clip_none = {-1, 1, -1, false, false};	// a clip before its first plane
+
 /*
 ================
 CM_ClipPlane
@@ -991,7 +993,7 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 	vec3_t		ofs;
 	float		d1, d2;
 	cbrushside_t	*side;
-	cmclip_t	c = {-1, 1, -1, false, false};
+	cmclip_t	c = clip_none;
 
 	if (!brush->numsides)
 		return;
@@ -1192,7 +1194,7 @@ entered: the side the start is nearest to).
 */
 static void CM_ClipOrientedToBrush (cbrush_t *brush)
 {
-	cmclip_t		c = {-1, 1, -1, false, false};
+	cmclip_t		c = clip_none;
 	cbrushside_t	*side;
 	cplane_t		separating;
 	const cplane_t	*plane;
@@ -1620,6 +1622,27 @@ rotating entities
 #pragma optimize( "", off )
 #endif
 
+// v taken into a model's frame of reference, whose axes are forward, right and up
+static void CM_TurnIn (vec3_t v, const vec3_t forward, const vec3_t right, const vec3_t up)
+{
+	vec3_t	temp;
+
+	VectorCopy (v, temp);
+	v[0] = DotProduct (temp, forward);
+	v[1] = -DotProduct (temp, right);
+	v[2] = DotProduct (temp, up);
+}
+
+// v turned back out of that frame into the world: the inverse of CM_TurnIn's rotation is its transpose
+static void CM_TurnOut (vec3_t v, const vec3_t forward, const vec3_t right, const vec3_t up)
+{
+	vec3_t	temp;
+	int		i;
+
+	VectorCopy (v, temp);
+	for (i=0 ; i<3 ; i++)
+		v[i] = temp[0]*forward[i] - temp[1]*right[i] + temp[2]*up[i];
+}
 
 trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 						  vec3_t mins, vec3_t maxs,
@@ -1629,9 +1652,7 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 	trace_t		trace;
 	vec3_t		start_l, end_l;
 	vec3_t		forward, right, up;
-	vec3_t		temp;
 	qboolean	rotated;
-	int			i;
 
 	// subtract origin offset
 	VectorSubtract (start, origin, start_l);
@@ -1647,28 +1668,15 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 	if (rotated)
 	{
 		AngleVectors (angles, forward, right, up);
-
-		VectorCopy (start_l, temp);
-		start_l[0] = DotProduct (temp, forward);
-		start_l[1] = -DotProduct (temp, right);
-		start_l[2] = DotProduct (temp, up);
-
-		VectorCopy (end_l, temp);
-		end_l[0] = DotProduct (temp, forward);
-		end_l[1] = -DotProduct (temp, right);
-		end_l[2] = DotProduct (temp, up);
+		CM_TurnIn (start_l, forward, right, up);
+		CM_TurnIn (end_l, forward, right, up);
 	}
 
 	// sweep the box through the model
 	trace = CM_BoxTrace (start_l, end_l, mins, maxs, headnode, brushmask);
 
 	if (rotated && trace.fraction != 1.0)
-	{
-		// turn the normal back into the world: the inverse of the rotation above is its transpose
-		VectorCopy (trace.plane.normal, temp);
-		for (i=0 ; i<3 ; i++)
-			trace.plane.normal[i] = temp[0]*forward[i] - temp[1]*right[i] + temp[2]*up[i];
-	}
+		CM_TurnOut (trace.plane.normal, forward, right, up);
 
 	trace.endpos[0] = start[0] + trace.fraction * (end[0] - start[0]);
 	trace.endpos[1] = start[1] + trace.fraction * (end[1] - start[1]);
@@ -1726,17 +1734,6 @@ trace_t		CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox
 	return trace_trace;
 }
 
-// v taken into the frame of forward, right and up, as CM_TransformedBoxTrace takes its points into a model's
-static void CM_TurnIn (vec3_t v, const vec3_t forward, const vec3_t right, const vec3_t up)
-{
-	vec3_t	temp;
-
-	VectorCopy (v, temp);
-	v[0] = DotProduct (temp, forward);
-	v[1] = -DotProduct (temp, right);
-	v[2] = DotProduct (temp, up);
-}
-
 /*
 ==================
 CM_TransformedOrientedTrace
@@ -1752,7 +1749,6 @@ trace_t		CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, cons
 	cmobox_t	local = *box;
 	vec3_t		start_l, end_l, turn;
 	vec3_t		forward, right, up;
-	vec3_t		temp;
 	qboolean	rotated;
 	int			i;
 
@@ -1776,12 +1772,7 @@ trace_t		CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, cons
 	trace = CM_OrientedBoxTrace (start_l, end_l, &local, headnode, brushmask);
 
 	if (rotated && trace.fraction != 1.0)
-	{
-		// turn the normal back into the world: the inverse of the rotation above is its transpose
-		VectorCopy (trace.plane.normal, temp);
-		for (i=0 ; i<3 ; i++)
-			trace.plane.normal[i] = temp[0]*forward[i] - temp[1]*right[i] + temp[2]*up[i];
-	}
+		CM_TurnOut (trace.plane.normal, forward, right, up);
 
 	for (i=0 ; i<3 ; i++)
 		trace.endpos[i] = start[i] + trace.fraction * (end[i] - start[i]);
