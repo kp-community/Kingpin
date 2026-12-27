@@ -123,12 +123,7 @@ void CL_ModuleChase (const clpresent_t *p, const player_state_t *ps)
 	vectoangles (dir, cl.refdef.viewangles);
 	if (cl.refdef.viewangles[PITCH] < -180)
 		cl.refdef.viewangles[PITCH] += 360;
-	cl.refdef.viewangles[ROLL] += out.roll;
-	if (CL_ViewDragging ())
-	{	// the view looks where the hand-turned angles say
-		cl.viewangles[PITCH] = PM_ClampPitch (cl.viewangles[PITCH]);
-		VectorCopy (cl.viewangles, cl.refdef.viewangles);
-	}
+	cl.refdef.viewangles[ROLL] = out.roll;
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 	VectorCopy (trace.endpos, cl.refdef.vieworg);
 }
@@ -194,7 +189,7 @@ void CL_ModuleEffects (void)
 	vec3_t		angles, axis[3];
 	int			i;
 
-	if (!CL_ModulePresent (&p) || !(p.on & KPM_PRESENT_SMOKE) || !(cls.frametime >= 0 && cls.frametime <= 1))
+	if (!CL_ModulePresent (&p) || !(p.on & KPM_PRESENT_SMOKE))
 	{
 		memset (modview_due, 0, sizeof(modview_due));
 		modview_puff = 0;

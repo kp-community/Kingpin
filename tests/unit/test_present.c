@@ -159,6 +159,12 @@ static void test_view (void)
 	TEST_CHECK (p.view == (KPM_VIEW_ROLL | KPM_VIEW_CHASE_HEADING) && fabsf (p.heading - 90) < 1e-4f);
 	TEST_CHECK (p.rules == &camera && p.on == KPM_PRESENT_CAMERA);
 
+	radians = 1e37f;					// a number, but not one in degrees
+	memcpy (&cl.pred.state.words[1], &radians, sizeof(radians));
+	TEST_CHECK (CL_ModulePresent (&p) && p.view == KPM_VIEW_ROLL && p.heading == 0);
+
+	radians = (float)(M_PI / 2);
+	memcpy (&cl.pred.state.words[1], &radians, sizeof(radians));
 	cl.pred.state.mode = 17;			// the record is another movement type's: no heading
 	TEST_CHECK (CL_ModulePresent (&p) && p.view == KPM_VIEW_ROLL && p.heading == 0);
 }

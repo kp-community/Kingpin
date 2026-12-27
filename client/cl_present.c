@@ -22,16 +22,17 @@ See the GNU General Public License for more details.
 							| KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE)
 
 // the heading in the predicted record's float word word, in degrees; false when the record is another movement type's
-// than the frame's, or the word is not a number
+// than the frame's, or the word in degrees is not a number
 static qboolean CL_PresentHeading (int word, float *heading)
 {
-	float	radians;
+	float	radians, degrees;
 
-	// the word is a float word of the record (checked at load), which every step leaves finite
+	// the word is a float word of the record (checked at load); a finite one can still be too large in degrees
 	memcpy (&radians, &cl.pred.state.words[word], sizeof(radians));
-	if (cl.pred.state.mode != cl.frame.playerstate.pmove.pm_type || !isfinite (radians))
+	degrees = (float)(radians * (180.0 / M_PI));
+	if (cl.pred.state.mode != cl.frame.playerstate.pmove.pm_type || !isfinite (degrees))
 		return false;
-	*heading = radians * (180.0 / M_PI);
+	*heading = degrees;
 	return true;
 }
 
