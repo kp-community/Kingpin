@@ -31,7 +31,7 @@ See the GNU General Public License for more details.
 // the extension under which a server offers its movement module and a client fetches it (qcommon/movelevel.h)
 #define	NETKPNP_EXT_MOVECODE	"KP_DRAFT_MOVECODE_1"
 // the extension a client takes up when it runs movement modules that declare their movement types and a state record
-// (qcommon/kpmovecode.h); a server whose module declares them admits no other client
+// (qcommon/kpmovecode.h); a server whose module declares them admits no other remote client
 #define	NETKPNP_EXT_MOVEMODES	"KP_DRAFT_MOVE_MODES_1"
 // the extension a client takes up when its engine answers a movement module's kp_trace_oriented (qcommon/kpmovecode.h);
 // a server whose module imports that call admits no other remote client
