@@ -659,9 +659,9 @@ static void test_clip_slide_past_edge (void)
 	// 8.021 from the edge's line, within the reach, moving along it and past the corner at x 32
 	box_brush (&b, mins, maxs, -1);
 	TEST_ASSERT (clip (&b, start, end, 8, &out));
-	TEST_CHECK (!out.hit);
-	TEST_MSG ("hit at %.9g, normal (%.9g %.9g %.9g)", out.fraction, out.plane.normal[0], out.plane.normal[1],
-		out.plane.normal[2]);
+	TEST_CHECK (!out.hit && out.fraction == 1);
+	TEST_MSG ("hit %d at %.9g, normal (%.9g %.9g %.9g)", out.hit, out.fraction, out.plane.normal[0],
+		out.plane.normal[1], out.plane.normal[2]);
 	check_ends (&out, true, true);
 
 	// the corner met along the diagonal: the centre stops 8 + 1/32 from it
