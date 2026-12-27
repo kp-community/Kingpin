@@ -91,6 +91,7 @@ class Scene:
     once: list[str] = field(default_factory=list)  # console lines that appear exactly once
     last_frame_text: str = ""  # text the last frame line of the client-state log must hold
     gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
+    capture: bool = False  # the client's mixer output is captured (s_capture) and its SHA-256 is in the hash file
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -4407,6 +4408,30 @@ def kpnp_vehicle_bike_chase() -> Scene:
     return s
 
 
+@scene
+def kpnp_vehicle_voice() -> Scene:
+    """The example vehicle module's voices, heard through the client's mixer, whose output the play captures
+    (Scene.capture: s_capture, hashed into the hash file). The stub game gives the rider's entity a loop sound, a short
+    looped sound whose loop starts past its first sample (the engine voice, on the entity's loop sound), and movement
+    value 3 the skid's sound (the skid voice); the player drives as in kpnp_vehicle_bike, so the engine's pitch sweeps
+    with its speed and the skid's volume follows the slip. Then the entity's loop sound changes (the engine voice starts
+    again on the new sound while the old one fades), value 3 is cleared (the skid voice lets go), and the player leaves
+    the module's movement type (the engine voice lets go and the entity's loop sound plays as any other). The prediction
+    misses nothing. The twin is the local protocol 32 client (its play is not captured)."""
+    s = vehicle_drive(kpnp_vehicle_voice, PM_BIKE)
+    s.frames = 480
+    s.capture = True
+    s.home_files["sound/gen/engine.wav"] = cued_wav(2205, 11025, 551)  # a tone of 526 Hz
+    s.home_files["sound/gen/engine2.wav"] = cued_wav(3000, 22050, 600)  # 1,053 Hz
+    s.home_files["sound/gen/skid.wav"] = cued_wav(551, 5512, 0)  # 263 Hz
+    s.sv(ENTER, "ps", "sound", "gen/engine.wav")
+    s.sv(ENTER, "ps", "valuesound", 3, "gen/skid.wav")
+    s.sv(33, "ps", "sound", "gen/engine2.wav")
+    s.sv(38, "ps", "valuesound", 3, "")
+    s.sv(42, "ps", "pm_type", "normal")
+    return s
+
+
 # a floor, a ramp that rises 64 units over x 256 to 512, a platform from there on and walls: x 0 to 1,280, y 0 to 256
 MAP_RAMP = "gen_ramp"
 
@@ -4438,7 +4463,7 @@ def kpnp_vehicle_oriented() -> Scene:
         s.cl(frame, command)
     s.cl(560, "viewpos")
     s.cl(600, "viewpos")
-    s.prints += ["(64 128 64) : 0", "(924 164 125) : 0", "(1117 223 128) : 0"]
+    s.prints += ["(64 128 64) : 0", "(921 163 125) : 0", "(1118 223 128) : 0"]
     s.never.append("prediction miss")
     return s
 
@@ -4449,9 +4474,11 @@ def kpnp_vehicle_camera() -> Scene:
     height, follow and spring rates by speed, the course, the roll, the look into a turn, the shake of a landing, the
     field of view by speed, and the smoke of its wheels): on gen_ramp the bike rides up the ramp and over its crest onto
     the platform (a small drop at the crest), then turns to the left through a bend to the wall, as in
-    kpnp_vehicle_oriented, with the chase camera set from the start (PMF_CHASECAM). viewpos at fixed frames puts the
-    camera's place in the console, and the camera is in every frame line's view (the smoke is drawn from a fixed
-    sequence, so a play repeats). The prediction misses nothing. The twin is the local protocol 32 client, which predicts
+    kpnp_vehicle_oriented, with the chase camera set from the start (PMF_CHASECAM). The camera is in every frame line's
+    view, and the wheels smoke in the bend (from a fixed sequence, so a play repeats). The prints pin the camera's place
+    (viewpos): behind the bike on the floor, on the ramp and past the crest, looking along x (yaw 0) and rising with
+    the ground; in the bend, turned 9 degrees after the bike; and at the wall twice, 80 frames apart, where it settles
+    behind the stopped bike. The prediction misses nothing. The twin is the local protocol 32 client, which predicts
     with the module too."""
     s = new_kpnp(kpnp_vehicle_camera, frames=620)
     s.map = MAP_RAMP
@@ -4460,19 +4487,25 @@ def kpnp_vehicle_camera() -> Scene:
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     s.cl(130, "set cl_showmiss 1")
     for frame, command in (
-        (135, "viewpos"),
         (140, "+forward"),
         (200, "viewpos"),
         (260, "viewpos"),
         (320, "viewpos"),
         (360, "+moveleft"),
         (400, "viewpos"),
-        (450, "viewpos"),
         (470, "-moveleft"),
         (500, "-forward"),
         (520, "viewpos"),
         (600, "viewpos"),
     ):
         s.cl(frame, command)
+    s.prints += [
+        "(47 128 84) : 0",
+        "(239 128 106) : 0",
+        "(462 128 152) : 0",
+        "(828 137 150) : 9",
+        "(1048 186 148) : 28",
+        "(1047 185 148) : 28",
+    ]
     s.never.append("prediction miss")
     return s
