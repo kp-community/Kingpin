@@ -34,6 +34,7 @@ void		KPLog_OsUnlock (void);
 // the clock KPLog_Time reads
 void		KPLog_OsClockStart (void);
 double		KPLog_OsClock (void);			// seconds since KPLog_OsClockStart
+int64_t		KPLog_OsWallMs (void);			// the system's time of day: UTC milliseconds since 1970 (KPLog_WallMs)
 
 // the log file. It is held while it is open, so that a second run does not write the same file
 kplog_file_t	*KPLog_OsFileCreate (const char *path);		// an empty file at path; NULL when another process has it open

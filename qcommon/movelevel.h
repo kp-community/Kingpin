@@ -90,6 +90,19 @@ const char	*Movelevel_ServerMovement (const byte **id, int *idlen);
 // the server's module as it was read: its bytes, *length and *hash (SHA256_BYTES); NULL when none is loaded
 const byte	*Movelevel_ServerFile (int *length, const byte **hash);
 
+// a level the server started, for its move.level event
+typedef struct
+{
+	int			lev;					// its serial (sv_lev)
+	const char	*map;
+	int			fps;					// the server's frames a second
+	int			game_frame_offset;		// the game library's RunFrame calls before server frame 1 in this load (a level
+										// restored from a save adds the frames its game had counted)
+} mllevel_t;
+
+// the server: a level started (the end of SV_SpawnServer); its move.level event, with the movement the server runs
+void		Movelevel_ServerLevel (const mllevel_t *level);
+
 // the client: its connection is to the local server (local) or to another; on a local one it predicts with the server's
 // module whenever one is loaded. Called once when a connection is accepted, before any Movelevel_ClientSelect of it: it
 // lets the last connection's selection go
@@ -102,6 +115,9 @@ qboolean	Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 
 // the client: the connection closed; lets the selected module go and selects PM_Step
 void		Movelevel_ClientClear (void);
+
+// the client: whether its movement this level is a module, loaded: the local server's, or the level's
+qboolean	Movelevel_ClientRunsModule (void);
 
 // the client: a protocol 32 frame's movement values (PM_NUM_VALUES) and state words (PM_STATE_WORDS): on a local
 // connection the ones the server kept with the last frame it sent (the local client reads every frame sent before it

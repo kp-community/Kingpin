@@ -444,6 +444,41 @@ void CL_ServerCommand (const char *text)
 	SZ_Print (&cls.netchan.message, (char *)text);		// (it only reads text)
 }
 
+/*
+===================
+CL_Mark_f
+
+mark [text]: a numbered note in the log at this moment of the game. Its text is the printable ASCII of what was typed,
+'"' made '\'', up to MARK_TEXT_MAX characters. In a running game (not a demo or cinematic) it also goes to the server
+as mark <n> "<text>", which logs it and passes it to the game. Logged at most once per MARK_LOG_MSEC; every one is
+sent.
+===================
+*/
+static void CL_Mark_f (void)
+{
+	static int			count;
+	static kplimit_t	limit;
+	char		text[MARK_TEXT_MAX + 1];
+	const char	*s;
+	int			skipped, len = 0;
+	qboolean	connected = cls.state == ca_active && !cl.attractloop;
+
+	count++;
+	for (s = Cmd_Args (); *s && len < MARK_TEXT_MAX; s++)
+		if (*s >= ' ' && *s <= '~')
+			text[len++] = *s == '"' ? '\'' : *s;
+	text[len] = 0;
+
+	if (KPLog_Limit (&limit, cls.realtime, MARK_LOG_MSEC, &skipped))
+		KPLOG (LA_CORE, LL_INFO, "mark", "n=%d text=%s srv_frame=%d ack=%d out=%d pos=%.12g,%.12g,%.12g connected=%d"
+			" from_server=%d skipped=%d", count, KPLog_Q (text), cl.frame.serverframe,
+			cls.netchan.incoming_acknowledged, cls.netchan.outgoing_sequence, cl.pred.origin[0], cl.pred.origin[1],
+			cl.pred.origin[2], connected, Cmd_FromServer (), skipped);
+
+	if (connected)
+		CL_ServerCommand (va ("mark %d \"%s\"", count, text));
+}
+
 void CL_Setenv_f( void )
 {
 	int argc = Cmd_Argc();
@@ -802,6 +837,7 @@ void CL_ClearState (void)
 
 // wipe the entire cl structure
 	memset (&cl, 0, sizeof(cl));
+	perf_srv_frame = 0;
 	CL_TablesReset ();
 	cls.epoch++;
 	memset (&cl_entities, 0, sizeof(cl_entities));
@@ -2699,6 +2735,8 @@ void CL_InitLocal (void)
 
 	Cmd_AddCommand ("download", CL_Download_f);
 	Cmd_AddCommand ("redownload", CL_Redownload_f);
+
+	Cmd_AddCommand ("mark", CL_Mark_f);
 
 	//
 	// forward to server commands
