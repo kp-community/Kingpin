@@ -194,6 +194,42 @@ void CL_CopyString (char *dst, const char *src, int size)
 }
 
 
+// the recording in progress, for its one demo.record event when it stops
+static char		cl_demo_name[MAX_OSPATH];
+static double	cl_demo_t0;
+static int		cl_demo_frame0;
+
+// finishes the recording and closes its file; says so when the file could not be written
+static void CL_RecordEnd (void)
+{
+	int			len;
+	long		bytes;
+	qboolean	failed;
+
+	len = -1;
+	if (!ferror (cls.demofile))
+		fwrite (&len, 4, 1, cls.demofile);
+	bytes = ftell (cls.demofile);
+	failed = ferror (cls.demofile) != 0;
+	if (fclose (cls.demofile))
+		failed = true;
+	cls.demofile = NULL;
+	cls.demorecording = false;
+	if (failed)
+		Com_Printf ("The recording ended: %s could not be written\n", cl_demo_name);
+	else
+		Com_DPrintf ("Stopped demo.\n");
+	KPLOG (LA_CLIENT, LL_INFO, "demo.record", "file=%s seconds=%.1f server_frames=%d bytes=%ld map=%s", KPLog_Q (cl_demo_name),
+		KPLog_Time () - cl_demo_t0, cl.frame.serverframe - cl_demo_frame0, bytes, KPLog_Q (cl.configstrings[CS_MODELS+1]));
+}
+
+// each client frame: a recording whose file could not be written ends
+static void CL_RecordFrame (void)
+{
+	if (cls.demorecording && ferror (cls.demofile))
+		CL_RecordEnd ();
+}
+
 /*
 ====================
 CL_Stop_f
@@ -201,16 +237,8 @@ CL_Stop_f
 stop recording a demo
 ====================
 */
-// the recording in progress, for its one demo.record event when it stops
-static char		cl_demo_name[MAX_OSPATH];
-static double	cl_demo_t0;
-static int		cl_demo_frame0;
-
 void CL_Stop_f (void)
 {
-	int		len;
-	long	bytes;
-
 	if (!cls.demorecording)
 	{
 		if (CL_KpnpRecording ())
@@ -220,16 +248,7 @@ void CL_Stop_f (void)
 		return;
 	}
 
-// finish up
-	len = -1;
-	fwrite (&len, 4, 1, cls.demofile);
-	bytes = ftell (cls.demofile);
-	fclose (cls.demofile);
-	cls.demofile = NULL;
-	cls.demorecording = false;
-	Com_DPrintf ("Stopped demo.\n");
-	KPLOG (LA_CLIENT, LL_INFO, "demo.record", "file=%s seconds=%.1f server_frames=%d bytes=%ld map=%s", KPLog_Q (cl_demo_name),
-		KPLog_Time () - cl_demo_t0, cl.frame.serverframe - cl_demo_frame0, bytes, KPLog_Q (cl.configstrings[CS_MODELS+1]));
+	CL_RecordEnd ();
 }
 
 // whether "record <demoname>" can begin now; says why not
@@ -3498,6 +3517,7 @@ void CL_Frame (int msec)
 
 	KP_FrameEventsReset ();
 	CL_DemoFrame ();		// the wheel's change of a demo's speed, or its going back
+	CL_RecordFrame ();
 
 	extratime += msec;
 	extra_exact += sys_frame_exact_ms;
