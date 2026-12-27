@@ -706,7 +706,7 @@ static void test_bike_leans (void)
 
 // ---- a ramp: solid below z = 0, and below the slope z = (x - RAMP_X0) / 4 up to the platform at RAMP_TOP ----
 
-// the box's lowest reach along the unit n: the support of its corners, from mins, maxs and axes (NULL: upright)
+// the box's lowest reach along the unit n: the support of its corners, from mins, maxs and axes
 static float low_along (const float *n, const float *mins, const float *maxs, const vec3_t *axis)
 {
 	float	low = 0, a, b;
@@ -714,7 +714,7 @@ static float low_along (const float *n, const float *mins, const float *maxs, co
 
 	for (i = 0; i < 3; i++)
 	{
-		float	along = axis ? DotProduct (n, axis[i]) : n[i];
+		float	along = DotProduct (n, axis[i]);
 
 		a = mins[i] * along;
 		b = maxs[i] * along;
@@ -802,7 +802,9 @@ static trace_t ramp_sweep (const vec3_t start, const vec3_t end, const float *mi
 
 static trace_t ramp_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
-	return ramp_sweep (start, end, mins, maxs, NULL);
+	static const vec3_t	upright[3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+
+	return ramp_sweep (start, end, mins, maxs, upright);
 }
 
 static trace_t ramp_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
