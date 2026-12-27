@@ -873,6 +873,7 @@ DIAGNOSTICS = (
     "log_level debug",
     "set log_flush 1",
     "log_keep error",
+    "set log_stats 1",
 )
 # the engine's own cvars among them, with their values before and after the server's lines
 DIAGNOSTIC_CVARS = {
@@ -881,6 +882,7 @@ DIAGNOSTIC_CVARS = {
     "log_flush": ("0", "1"),
     "log_keep": ("debug", "error"),
     "cl_lagtrace": ("0", "100"),
+    "log_stats": ("0", "1"),
 }
 
 
