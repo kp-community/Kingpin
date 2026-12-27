@@ -482,7 +482,7 @@ movecode_t *Movecode_Open (const byte *data, int length, char *why, int whysize)
 	movecode_t					*m;
 	int							imports;
 
-	if (!Movecode_CheckImports (data, length, &imports, why, whysize))
+	if (!Movecode_Check (data, length, &imports, why, whysize))
 		return NULL;
 	m = Z_Malloc (sizeof(*m));
 	m->imports = imports;

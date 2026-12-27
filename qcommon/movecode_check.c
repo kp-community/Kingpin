@@ -584,55 +584,37 @@ static qboolean W_CheckSections (wcheck_t *c, wreader_t *file)
 	return true;
 }
 
-// the whole check of data (length bytes) into c, which it clears first
-static qboolean W_Check (wcheck_t *c, const byte *data, int length, char *why, int whysize)
-{
-	static const byte	header[WASM_HEADER_BYTES] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
-	wreader_t			file;
-
-	memset (c, 0, sizeof(*c));
-	c->why = why;
-	c->whysize = whysize;
-	c->mutableglobal = c->stackglobal = c->iofunction = c->movefunction = c->declfunction = WASM_NONE;
-	if (length > KPM_MAX_FILE)
-		return W_Fail (c, "%d bytes, over the limit of %d", length, KPM_MAX_FILE);
-	if (!data || length < WASM_HEADER_BYTES || memcmp (data, header, WASM_HEADER_BYTES))
-		return W_Fail (c, "not a WebAssembly 1.0 module");
-	file.p = data + WASM_HEADER_BYTES;
-	file.end = data + length;
-	return W_CheckSections (c, &file) && W_CheckTypes (c) && W_CheckImports (c) && W_CheckFunctions (c)
-		&& W_CheckTable (c) && W_CheckMemory (c) && W_CheckGlobals (c) && W_CheckExports (c) && W_CheckLocals (c);
-}
-
-/*
-=================
-Movecode_CheckImports
-=================
-*/
-qboolean Movecode_CheckImports (const byte *data, int length, int *imports, char *why, int whysize)
-{
-	wcheck_t	c;
-	int			call;
-
-	*imports = 0;
-	if (!W_Check (&c, data, length, why, whysize))
-		return false;
-	for (call = 0 ; call < WASM_HOSTCALLS ; call++)
-		if (c.imported[call])
-			*imports |= 1 << call;
-	return true;
-}
-
 /*
 =================
 Movecode_Check
 =================
 */
-qboolean Movecode_Check (const byte *data, int length, char *why, int whysize)
+qboolean Movecode_Check (const byte *data, int length, int *imports, char *why, int whysize)
 {
-	int		imports;
+	static const byte	header[WASM_HEADER_BYTES] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
+	wcheck_t			c;
+	wreader_t			file;
+	int					call;
 
-	return Movecode_CheckImports (data, length, &imports, why, whysize);
+	if (imports)
+		*imports = 0;
+	memset (&c, 0, sizeof(c));
+	c.why = why;
+	c.whysize = whysize;
+	c.mutableglobal = c.stackglobal = c.iofunction = c.movefunction = c.declfunction = WASM_NONE;
+	if (length > KPM_MAX_FILE)
+		return W_Fail (&c, "%d bytes, over the limit of %d", length, KPM_MAX_FILE);
+	if (!data || length < WASM_HEADER_BYTES || memcmp (data, header, WASM_HEADER_BYTES))
+		return W_Fail (&c, "not a WebAssembly 1.0 module");
+	file.p = data + WASM_HEADER_BYTES;
+	file.end = data + length;
+	if (!(W_CheckSections (&c, &file) && W_CheckTypes (&c) && W_CheckImports (&c) && W_CheckFunctions (&c)
+		&& W_CheckTable (&c) && W_CheckMemory (&c) && W_CheckGlobals (&c) && W_CheckExports (&c) && W_CheckLocals (&c)))
+		return false;
+	for (call = 0 ; call < WASM_HOSTCALLS && imports ; call++)
+		if (c.imported[call])
+			*imports |= 1 << call;
+	return true;
 }
 
 /*

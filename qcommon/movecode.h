@@ -32,13 +32,11 @@ See the GNU General Public License for more details.
 typedef struct movecode_s movecode_t;
 
 // whether data (length bytes) is a module this engine runs: WebAssembly 1.0 with exactly the imports, exports, memory and
-// globals kpmovecode.h names, every count and size inside the buffer. false: why says what is wrong
-qboolean	Movecode_Check (const byte *data, int length, char *why, int whysize);
+// globals kpmovecode.h names, every count and size inside the buffer. imports (when not NULL) gets the host calls data
+// imports, as the bits Movecode_ImportBit names (0 when refused). false: why says what is wrong
+qboolean	Movecode_Check (const byte *data, int length, int *imports, char *why, int whysize);
 
-// Movecode_Check that also gives the host calls data imports, as the bits Movecode_ImportBit names (0 when refused)
-qboolean	Movecode_CheckImports (const byte *data, int length, int *imports, char *why, int whysize);
-
-// the bit of host call name (kpmovecode.h's KPM_IMPORT_*) in Movecode_CheckImports's set; 0 for a name that is none
+// the bit of host call name (kpmovecode.h's KPM_IMPORT_*) in Movecode_Check's set; 0 for a name that is none
 int			Movecode_ImportBit (const char *name);
 
 // an instance of the module in data, checked (Movecode_Check), loaded by the runtime and ready to run; data is not kept.

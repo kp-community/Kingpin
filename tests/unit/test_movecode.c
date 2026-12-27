@@ -673,7 +673,7 @@ static void test_check_valid (void)
 	for (i = 0; i < (int)(sizeof(valid) / sizeof(valid[0])); i++)
 	{
 		why[0] = 0;
-		TEST_CHECK_ (Movecode_Check (valid[i].data, valid[i].length, why, sizeof(why)), "%s: %s", valid[i].name, why);
+		TEST_CHECK_ (Movecode_Check (valid[i].data, valid[i].length, NULL, why, sizeof(why)), "%s: %s", valid[i].name, why);
 	}
 }
 
@@ -685,13 +685,13 @@ static void test_check_refusals (void)
 	for (i = 0; i < (int)(sizeof(refusals) / sizeof(refusals[0])); i++)
 	{
 		why[0] = 0;
-		TEST_CHECK_ (!Movecode_Check (refusals[i].data, refusals[i].length, why, sizeof(why)), "%s refused", refusals[i].name);
+		TEST_CHECK_ (!Movecode_Check (refusals[i].data, refusals[i].length, NULL, why, sizeof(why)), "%s refused", refusals[i].name);
 		TEST_CHECK_ (!strcmp (why, refusals[i].why), "%s: \"%s\"", refusals[i].name, why);
 	}
-	TEST_CHECK (!Movecode_Check (NULL, 0, why, sizeof(why)));
+	TEST_CHECK (!Movecode_Check (NULL, 0, NULL, why, sizeof(why)));
 	TEST_CHECK (!strcmp (why, "not a WebAssembly 1.0 module"));
 	// a reason is cut to the buffer and terminated
-	TEST_CHECK (!Movecode_Check (ref_import_foo, sizeof(ref_import_foo), why, 7));
+	TEST_CHECK (!Movecode_Check (ref_import_foo, sizeof(ref_import_foo), NULL, why, 7));
 	TEST_CHECK (!strcmp (why, "import"));
 }
 
@@ -702,7 +702,7 @@ static void test_check_too_big (void)
 
 	TEST_ASSERT (data != NULL);
 	memcpy (data, mod_copy, sizeof(mod_copy));
-	TEST_CHECK (!Movecode_Check (data, KPM_MAX_FILE + 1, why, sizeof(why)));
+	TEST_CHECK (!Movecode_Check (data, KPM_MAX_FILE + 1, NULL, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "1048577 bytes, over the limit of 1048576"), "%s", why);
 	free (data);
 }
@@ -722,7 +722,7 @@ static void test_open_runtime_refuses (void)
 	int		blocks = fake_zone_blocks;
 	char	why[256] = "";
 
-	TEST_CHECK (Movecode_Check (mod_bad_code, sizeof(mod_bad_code), why, sizeof(why)));
+	TEST_CHECK (Movecode_Check (mod_bad_code, sizeof(mod_bad_code), NULL, why, sizeof(why)));
 	TEST_CHECK (!Movecode_Open (mod_bad_code, sizeof(mod_bad_code), why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "type mismatch") != NULL, "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
@@ -1010,7 +1010,7 @@ static void test_runtime_features (void)
 	pmove_t		pm;
 	char		why[256] = "";
 
-	TEST_CHECK (Movecode_Check (mod_bulk, sizeof(mod_bulk), why, sizeof(why)));
+	TEST_CHECK (Movecode_Check (mod_bulk, sizeof(mod_bulk), NULL, why, sizeof(why)));
 	TEST_CHECK (!Movecode_Open (mod_bulk, sizeof(mod_bulk), why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "unsupported opcode fc 0b") != NULL, "bulk memory: %s", why);
 	m = OPEN (mod_indirect);
@@ -1735,11 +1735,11 @@ static void test_check_decl_export (void)
 {
 	char	why[256] = "";
 
-	TEST_CHECK (!Movecode_Check (ref_decl_type, sizeof(ref_decl_type), why, sizeof(why)));
+	TEST_CHECK (!Movecode_Check (ref_decl_type, sizeof(ref_decl_type), NULL, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "export kp_decl_offset is not a function () -> i32"), "%s", why);
-	TEST_CHECK (!Movecode_Check (ref_decl_kind, sizeof(ref_decl_kind), why, sizeof(why)));
+	TEST_CHECK (!Movecode_Check (ref_decl_kind, sizeof(ref_decl_kind), NULL, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "export kp_decl_offset (kind 3) is not one a movement module has"), "%s", why);
-	TEST_CHECK_ (Movecode_Check (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)), "%s", why);
+	TEST_CHECK_ (Movecode_Check (mod_decl_io, sizeof(mod_decl_io), NULL, why, sizeof(why)), "%s", why);
 }
 
 // ---- the declaring module (movedecl.h) ----
