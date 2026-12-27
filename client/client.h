@@ -379,7 +379,7 @@ extern	cvar_t	*cl_rearviewmirror;	// Kingpin: V_Init, Cvar_Get("cl_rearviewmirro
 extern	cvar_t	*hand;
 extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
 extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
-extern	cvar_t	*cam_motion;		// how much a movement module's camera moves on its own (roll, look, shake, field of view), 0 to 1
+extern	cvar_t	*cam_motion;		// 0 to 1: a module camera's own roll, look, shake and field of view
 extern	vec3_t	cam_hull_mins, cam_hull_maxs;	// the chase camera's box, traced from the eye
 extern	cvar_t	*hudtalk, *hudguys;
 extern	cvar_t	*r_sfx_pause, *r_lightflares;
@@ -482,6 +482,7 @@ void CL_ParticleEffect2 (vec3_t org, vec3_t dir, int color, int count);
 
 // RAFAEL
 void CL_ParticleEffect3 (vec3_t org, vec3_t dir, int color, int count);
+void CL_SmokePuff (vec3_t org, vec3_t vel);	// one particle of wheel smoke at org moving at vel; none when the pool is empty
 
 
 //=================================================

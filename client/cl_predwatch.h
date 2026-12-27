@@ -55,6 +55,7 @@ typedef struct
 typedef struct
 {
 	int			srv_frame, ack, realtime;
+	int			seq;					// its command's sequence
 	int			msec;					// its command's
 	vec3_t		at, mins, maxs, velocity;	// where the step ended, the box, the velocity
 	int			pm_type, mode;

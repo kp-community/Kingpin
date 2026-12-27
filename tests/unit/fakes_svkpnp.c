@@ -16,8 +16,8 @@ See the GNU General Public License for more details.
 // server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
 // connect requests and datagrams it is given (fake_requests), hands out the events a test queues (Fake_Connected), keeps
 // the last close it is given (fake_close_*) and has no files; the game's movement module is what the test sets
-// (fake_module, fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext; every other server
-// service does nothing
+// (fake_module, fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext; every
+// other server service does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"

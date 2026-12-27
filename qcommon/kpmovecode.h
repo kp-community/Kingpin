@@ -189,13 +189,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * with a bit that is not a KPM_VIEW_* one, or a heading_word that is not a float word of the record (0 to
  * state_floats - 1) with KPM_VIEW_CHASE_HEADING, or not 0 without it (the entries after the first num_modes are not
  * read); a local region with a negative count, more than KPM_MAX_LOCAL words together, or not inside the memory; a
- * presentation table whose present_count is outside 0 to num_modes, whose present_size is not sizeof (kpm_present_t),
- * or that is not inside the memory; and for each entry: a mode not declared or in an earlier entry, flags that are not
- * KPM_PRESENT_* bits, KPM_PRESENT_SHAKE or KPM_PRESENT_LOOK without KPM_PRESENT_CAMERA, a number of a set flag that is
- * not finite or is outside its range, a word that is not one of its kind in the local region, a voice's sound outside
- * 0 to num_values, with KPM_PRESENT_SMOKE num_wheels outside 1 to KPM_MAX_WHEELS or a wheel's point not a number within
- * KPM_MAX_EXTENT of 0, or a field that no set flag uses not 0. A step's io.out.s.pm_type may be 0 to 9 or one of the
- * declared modes (0 to 9 for a module without a declaration).
+ * presentation table whose present_count is outside 0 to num_modes, or, when present_count is above 0, whose
+ * present_size is not sizeof (kpm_present_t) or that is not inside the memory (present_size is any when present_count
+ * is 0); and for each entry: a mode not declared or in an earlier entry, flags that are not KPM_PRESENT_* bits,
+ * KPM_PRESENT_SHAKE or KPM_PRESENT_LOOK without KPM_PRESENT_CAMERA, a number of a set flag that is not finite or is
+ * outside its range, a word that is not one of its kind in the local region, a voice's sound outside 0 to num_values,
+ * with KPM_PRESENT_SMOKE num_wheels outside 1 to KPM_MAX_WHEELS or a wheel's point not a number within KPM_MAX_EXTENT
+ * of 0, or a field that no set flag uses not 0. A step's io.out.s.pm_type may be 0 to 9 or one of the declared modes
+ * (0 to 9 for a module without a declaration).
  * Advice, not checked: a module that integrates over a command's msec integrates at a fixed step (8 ms, say) and keeps
  * the command time left over in an integer word of its record (the carry): a command adds its msec and runs every whole
  * step the carry then holds, so the module handles the same at any command rate. To be drawn smoothly it writes
@@ -215,9 +216,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes (its view rules, local words
  * and presentation), presentation entries of sizeof (kpm_present_t) bytes (present_size), and these KPM_PRESENT_*
- * flags and ranges. After a release, a different present_size, a new flag or a new range takes a new gate name, never
- * growth under this one. A module whose declaration is longer than KPM_DECL_SIZE_1 is played only by clients on which
- * KP_DRAFT_MOVE_PRESENT_1 is active: a server that runs one closes any other remote client at its HELLO.
+ * flags and ranges. Until a release carries it, it is edited in place. After a release, a different present_size, a
+ * new flag or a new range takes a new gate name, never growth under this one. A module whose declaration is longer than
+ * KPM_DECL_SIZE_1 is played only by clients on which KP_DRAFT_MOVE_PRESENT_1 is active: a server that runs one closes
+ * any other remote client at its HELLO.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -395,7 +397,8 @@ typedef struct
 	int32_t		local_ints;				// KPM_MAX_LOCAL together at most
 	int32_t		present_offset;			// where in the memory's first image the presentation lies (any when it has none)
 	int32_t		present_count;			// its entries, 0 to num_modes
-	int32_t		present_size;			// sizeof (kpm_present_t) in the header the module was built with
+	int32_t		present_size;			// sizeof (kpm_present_t) in the header the module was built with (any when
+										// present_count is 0)
 } kpm_decl_t;
 
 // one of a presentation's voices (kpm_present_t.voice)
