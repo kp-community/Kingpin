@@ -23,7 +23,8 @@ See the GNU General Public License for more details.
  *   out.s = in.s (pm_type included), out.viewheight = 7, float word 0 += 1.0, integer word 1 += 1 + in.values[0], and
  *   out.watertype = integer word 1 (any value is a watertype, so a test sees the word it read).
  * Its first memory image holds 10.0 and 1000 in those two words, which a step never reads: the engine writes the record
- * there before each step.
+ * there before each step. It also holds a presentation table of KPM_MAX_MODES entries at MOVEDECL_PRESENT, zeros unless
+ * the test gives one (Movedecl_MakePresent).
  *
  * qcommon.h (or what a test includes for its types) comes first.
  */
@@ -123,9 +124,11 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 
 // ---- the declaring module ----
 
-#define MOVEDECL_MAX		2048		// the module's bytes, at most
+#define MOVEDECL_MAX		6144		// the module's bytes, at most
 #define MOVEDECL_DECL		2048		// where kp_decl_offset says the declaration is (Movedecl_Make)
 #define MOVEDECL_STATE		3072		// where the counter keeps its float word, and its integer word after it
+#define MOVEDECL_PRESENT	4096		// where the first image holds the presentation table
+#define MOVEDECL_PRESENT_BYTES	(KPM_MAX_MODES * (int)sizeof(kpm_present_t))
 
 // the variants of kp_move (and of kp_decl_offset)
 enum
@@ -169,16 +172,21 @@ enum
 		CONST0, CONST0, LOAD (MOVEDECL_INT1), STORE (IO_OUT_WATERTYPE),			/* watertype = integer word 1 */ \
 		__VA_ARGS__), decl)
 
-// the data section: 10.0 and 1000 in the counter's words, then the answer word and the declaration (filled at run time)
+// the data section: 10.0 and 1000 in the counter's words, then the answer word and the declaration, then the
+// presentation table (both filled at run time)
 #define MOVEDECL_DATA_BYTES	(4 + (int)sizeof(kpm_decl_t))
+#define MOVEDECL_DATA_PRESENT \
+	0x00, 0x41, 0x80, 0x20, 0x0B, LEB2 (MOVEDECL_PRESENT_BYTES)						/* at 4096: the table */
 #define MOVEDECL_DATA \
-	11, LEB2 (1 + 14 + 7 + MOVEDECL_DATA_BYTES), 0x02, \
+	11, LEB2 (1 + 14 + 7 + MOVEDECL_DATA_BYTES + 7 + MOVEDECL_PRESENT_BYTES), 0x03, \
 	0x00, 0x41, 0x80, 0x18, 0x0B, 0x08, 0x00, 0x00, 0x20, 0x41, 0xE8, 0x03, 0x00, 0x00,	/* at 3072: 10.0, 1000 */ \
 	0x00, 0x41, 0xFC, 0x0F, 0x0B, LEB2 (MOVEDECL_DATA_BYTES)							/* at 2044: the answer and decl */
 
-// the declaring module with decl, kp_decl_offset answering at (the declaration's bytes stay at MOVEDECL_DECL), and
-// kp_move's variant, into data (MOVEDECL_MAX bytes); the module's length
-static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t at, int variant)
+// the declaring module with decl, kp_decl_offset answering at (the declaration's bytes stay at MOVEDECL_DECL), the
+// presentation table present (KPM_MAX_MODES entries; NULL: zeros) and kp_move's variant, into data (MOVEDECL_MAX
+// bytes); the module's length
+static inline int Movedecl_MakePresent (byte *data, const kpm_decl_t *decl, int32_t at, const kpm_present_t *present,
+	int variant)
 {
 	static const byte	head[] = { MOVEDECL_HEAD };
 	static const byte	counter[] = { MOVEDECL_CODE (MOVEDECL_BODY_DECL, 0x0B) };
@@ -197,6 +205,7 @@ static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t a
 		{ values, sizeof(values) }, { declhost, sizeof(declhost) },
 	};
 	static const byte	datahead[] = { MOVEDECL_DATA };
+	static const byte	presenthead[] = { MOVEDECL_DATA_PRESENT };
 	int					n;
 
 	memcpy (data, head, sizeof(head));
@@ -207,7 +216,20 @@ static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t a
 	n += sizeof(datahead);
 	memcpy (data + n, &at, sizeof(at));
 	memcpy (data + n + sizeof(at), decl, sizeof(*decl));
-	return n + MOVEDECL_DATA_BYTES;
+	n += MOVEDECL_DATA_BYTES;
+	memcpy (data + n, presenthead, sizeof(presenthead));
+	n += sizeof(presenthead);
+	if (present)
+		memcpy (data + n, present, MOVEDECL_PRESENT_BYTES);
+	else
+		memset (data + n, 0, MOVEDECL_PRESENT_BYTES);
+	return n + MOVEDECL_PRESENT_BYTES;
+}
+
+// the same with no presentation table
+static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t at, int variant)
+{
+	return Movedecl_MakePresent (data, decl, at, NULL, variant);
 }
 
 // the same with kp_decl_offset answering MOVEDECL_DECL
