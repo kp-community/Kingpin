@@ -43,7 +43,7 @@ struct movecode_s
 	int32_t			stack;
 	qboolean		running;				// a step is in the module: still set at the next step, it was left by longjmp
 	pmove_t			*pm;					// the world of the step running, NULL between steps
-	const pmworld_t	*world;					// the world of its oriented traces (NULL: they trap), NULL between steps
+	const pmworld_t	*world;					// the world of its shaped traces (NULL: they trap), NULL between steps
 	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
 	struct edict_s	*tokens[KPM_MAX_TOKENS];
 	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
@@ -330,12 +330,13 @@ static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, ui
 	kpm_otrace_t	rec;
 	kpm_trace_t		out;
 	cmobox_t		box;
+	cmshape_t		shape = { &box, 0 };
 	vec3_t			start, end;
 	trace_t			tr;
 
 	if (!m->pm)
 		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_TRACE_ORIENTED);
-	if (!m->world || !m->world->trace_oriented)
+	if (!m->world || !m->world->trace_shape)
 		return MC_Refuse (m, "%s: the step has no world for oriented traces", KPM_IMPORT_TRACE_ORIENTED);
 	if (length != sizeof(rec) || (uint64_t)offset + length > memsize)
 		return MC_Refuse (m, "%s: a record of %u bytes at %u (%d bytes inside the memory of %u)",
@@ -347,11 +348,17 @@ static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, ui
 	if (MC_OrientedRecord (m, &rec, start, end, &box))
 		return -1;
 
-	tr = m->world->trace_oriented (start, end, &box, rec.mask, m->world->mover);
+	tr = m->world->trace_shape (start, end, &shape, rec.mask, m->world->mover);
 	MC_Tally (&m->traces, &tr, start, box.mins, box.maxs, end);
 	MC_TraceRecord (m, &tr, &out);
 	memcpy (memory + offset + offsetof (kpm_otrace_t, out), &out, sizeof(out));
 	return 0;
+}
+
+// KPM_IMPORT_TRACE_SPHERE
+static int MC_TraceSphere (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
+{
+	return MC_Refuse (ctx, "%s: answered by a later change", KPM_IMPORT_TRACE_SPHERE);
 }
 
 // KPM_IMPORT_POINTCONTENTS
@@ -811,7 +818,7 @@ Movecode_Open
 */
 movecode_t *Movecode_Open (const byte *data, int length, char *why, int whysize)
 {
-	static const mcrt_host_t	host = { MC_Trace, MC_PointContents, MC_TraceOriented };
+	static const mcrt_host_t	host = { MC_Trace, MC_PointContents, MC_TraceOriented, MC_TraceSphere };
 	movecode_t					*m;
 	int							imports;
 

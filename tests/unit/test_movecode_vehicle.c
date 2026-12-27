@@ -234,10 +234,11 @@ static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return world_answer (&r, start, end);
 }
 
-static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
-	rng_t	r;
-	int		i;
+	const cmobox_t	*box = shape->box;
+	rng_t			r;
+	int				i;
 
 	r.s = fold (fold (fold (fold (0x4F5249454E54ULL, start), end), box->mins), box->maxs);
 	for (i = 0; i < 3; i++)
@@ -277,7 +278,7 @@ static void base_record (tape_step_t *t, int mode)
 	t->pm.cmd.forwardmove = 400;
 	t->pm.trace = world_trace;
 	t->pm.pointcontents = world_pointcontents;
-	t->world.trace_oriented = world_oriented;
+	t->world.trace_shape = world_oriented;
 	t->world.mover = -1;
 	t->state.mode = mode;
 }
@@ -563,11 +564,12 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 }
 
 // the floor's answer to a box turned to any axes: the lowest corner of the box is what meets it
-static trace_t floor_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t floor_oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
-	vec3_t	mins = { 0, 0, 0 }, maxs = { 0, 0, 0 }, from, to;
-	float	a, b;
-	int		i;
+	const cmobox_t	*box = shape->box;
+	vec3_t			mins = { 0, 0, 0 }, maxs = { 0, 0, 0 }, from, to;
+	float			a, b;
+	int				i;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -600,7 +602,7 @@ static void on_floor (tape_step_t *t, int mode)
 {
 	base_record (t, mode);
 	t->pm.trace = floor_trace;
-	t->world.trace_oriented = floor_oriented;
+	t->world.trace_shape = floor_oriented;
 }
 
 static float speed_of (const tape_step_t *t)
@@ -845,9 +847,9 @@ static trace_t ramp_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return ramp_sweep (start, end, mins, maxs, upright);
 }
 
-static trace_t ramp_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t ramp_oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
-	return ramp_sweep (start, end, box->mins, box->maxs, box->axis);
+	return ramp_sweep (start, end, shape->box->mins, shape->box->maxs, shape->box->axis);
 }
 
 // the bike at full throttle from rest on the flat, over the ramp's foot and its crest and on to the platform: it ends
@@ -865,7 +867,7 @@ static void test_bike_climbs (void)
 	TEST_ASSERT (m != NULL);
 	base_record (&t, MODE_BIKE);
 	t.pm.trace = ramp_trace;
-	t.world.trace_oriented = ramp_oriented;
+	t.world.trace_shape = ramp_oriented;
 	t.pm.s.origin[0] = 64 * 8;
 	for (i = 0; i < 260; i++)
 	{
@@ -896,7 +898,7 @@ static trace_t largest_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end
 	return tr;
 }
 
-static trace_t largest_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t largest_oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
 	vec3_t	mins = { 0, 0, 0 }, maxs = { 0, 0, 0 }, from, to;
 
@@ -921,7 +923,7 @@ static void test_nonfinite_world (void)
 	{
 		random_record (&r, &t);
 		t.pm.trace = largest_trace;
-		t.world.trace_oriented = largest_oriented;
+		t.world.trace_shape = largest_oriented;
 		refused += !step (m, &t);
 		bad += Movecode_StateRefused (m, t.state.words) != -1;
 	}
@@ -1192,10 +1194,10 @@ static trace_t counted_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end
 	return floor_trace (start, mins, maxs, end);
 }
 
-static trace_t counted_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t counted_oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
 	floor_traces++;
-	return floor_oriented (start, end, box, mask, mover);
+	return floor_oriented (start, end, shape, mask, mover);
 }
 
 // a step's traces as the server's stuck watch reads them (Movecode_Traces): every one of the step counted, none of the
@@ -1213,7 +1215,7 @@ static void test_step_traces (void)
 	TEST_ASSERT (m != NULL);
 	on_floor (&t, MODE_BIKE);
 	t.pm.trace = counted_trace;
-	t.world.trace_oriented = counted_oriented;
+	t.world.trace_shape = counted_oriented;
 	for (i = 0; i < 3; i++)
 	{
 		floor_traces = 0;

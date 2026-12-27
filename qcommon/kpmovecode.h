@@ -26,7 +26,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * only; an engine may refuse anything later. On a level the game declared wide (game/kp_move_wide.h) the player's
  * position and velocity are 32-bit values (kpm_in_t.wide is 1); on any other level they are protocol 32's 16 bits.
  *
- * The module may import these three functions from KPM_IMPORT_MODULE (any of them, all or none), with exactly these
+ * The module may import these four functions from KPM_IMPORT_MODULE (any of them, all or none), with exactly these
  * types; any other import, or one of these with another type, refuses the file. As a module's C source declares them:
  *
  *   void    kp_trace (float start_x, float start_y, float start_z, float mins_x, float mins_y, float mins_z,
@@ -34,6 +34,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *                     int32_t offset, int32_t length);
  *   int32_t kp_pointcontents (float x, float y, float z);
  *   void    kp_trace_oriented (int32_t offset, int32_t length);
+ *   void    kp_trace_sphere (int32_t offset, int32_t length);
  *
  *  - KPM_IMPORT_TRACE: the engine traces the box through the world and writes one kpm_trace_t at offset in the module's
  *    memory; length is sizeof (kpm_trace_t). A pair that does not name a record inside the memory traps the call, and so
@@ -69,6 +70,21 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    Growth: a new ability is a new import. An engine without an import refuses a module that imports it: as a server
  *    it does not run the module, as a client it does not predict with it; over KPNP a server that has the import's gate
  *    closes such a client at its HELLO first. A change to this record that a module can observe takes a new draft gate.
+ *  - KPM_IMPORT_TRACE_SPHERE: the engine sweeps a sphere through the world. The module fills the kpm_strace_t at offset
+ *    in its memory (length is sizeof (kpm_strace_t)): where the sphere's centre goes from and to, its radius and the
+ *    contents that stop it. These are checked in this order, each trapping the call before the world is asked
+ *    ("within" includes the limit): a step is running; the step has a world for these sweeps; the pair names a record
+ *    inside the memory and length is its size; the step's KPM_MAX_TOKENS entity tokens are not used up; start and end
+ *    are numbers within KPM_MAX_COORD of 0; the radius is a number from 0 to KPM_MAX_EXTENT. A radius of 0 is a point.
+ *    Only out is written, and it holds what KPM_IMPORT_TRACE's record holds, its end point the centre's. Its plane is
+ *    the face of the brush the sphere stopped at, or, where the sphere meets an edge or a corner of it, the plane that
+ *    touches the sphere there, with the brush's extent along the plane's normal as dist; the point of contact is
+ *    endpos - radius * normal. Its surface flags follow KPM_IMPORT_TRACE_ORIENTED's rule. The sweep never gives more
+ *    contact than the brush's planes moved out by the radius, and is exact where the engine finds the brush's corners
+ *    (all but a few malformed brushes). A start equal to the end is a position test. The mask is the module's to pick,
+ *    its entity token follows kp_trace's rule from the same budget, and its world, its growth and its refusal are
+ *    KPM_IMPORT_TRACE_ORIENTED's. Advice, not checked: a sphere is a ball, so a wheel's radius is no larger than the
+ *    clearance the module keeps beside the wheel.
  * Every float argument of a host call must be a number in its range: a coordinate (a trace's start and end, the point)
  * from -KPM_MAX_COORD to KPM_MAX_COORD, a trace's mins and maxs from -KPM_MAX_EXTENT to KPM_MAX_EXTENT. Any other value
  * traps the call, and so does a host call made outside KPM_EXPORT_MOVE (from KPM_EXPORT_IO_OFFSET, say).
@@ -223,10 +239,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * a new number of the base gate (KP_DRAFT_MOVECODE_2); for an addition that only the modules using it observe, a gate
  * of the addition's own, so that the base gate keeps its meaning and an older engine is told apart without renaming
  * the whole interface: KP_DRAFT_MOVE_MODES_1 for the declaration, KP_DRAFT_MOVE_ORIENTED_1 for
- * KPM_IMPORT_TRACE_ORIENTED and its record, KP_DRAFT_MOVE_PRESENT_1 for a declaration longer than KPM_DECL_SIZE_1. A
- * module that uses none of them runs on any engine that has KP_DRAFT_MOVECODE_1. While the interface is a draft, a new
- * ability comes as a new host call (an engine without it refuses the module at load) or at the end of the declaration
- * (its size telling which); once a release carries a declaration's size, a longer declaration takes a gate of its own.
+ * KPM_IMPORT_TRACE_ORIENTED and its record, KP_DRAFT_MOVE_SPHERE_1 for KPM_IMPORT_TRACE_SPHERE and its record,
+ * KP_DRAFT_MOVE_PRESENT_1 for a declaration longer than KPM_DECL_SIZE_1. A module that uses none of them runs on any
+ * engine that has KP_DRAFT_MOVECODE_1. While the interface is a draft, a new ability comes as a new host call (an
+ * engine without it refuses the module at load) or at the end of the declaration (its size telling which); once a
+ * release carries a declaration's size, a longer declaration takes a gate of its own.
  * These gates are enforced at the server's door: a server closes, at its HELLO, a remote client that lacks a gate its
  * module needs. A client does not check that they are active; it plays what its server sends.
  *
@@ -302,6 +319,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_IMPORT_TRACE			"kp_trace"
 #define KPM_IMPORT_POINTCONTENTS	"kp_pointcontents"
 #define KPM_IMPORT_TRACE_ORIENTED	"kp_trace_oriented"
+#define KPM_IMPORT_TRACE_SPHERE		"kp_trace_sphere"
 #define KPM_EXPORT_MEMORY			"memory"
 #define KPM_EXPORT_IO_OFFSET		"kp_io_offset"
 #define KPM_EXPORT_MOVE				"kp_move"
@@ -390,6 +408,15 @@ typedef struct
 	kpm_trace_t	out;				// written by the engine, and nothing else of the record
 } kpm_otrace_t;
 
+// one sphere trace (KPM_IMPORT_TRACE_SPHERE): what the module asks, and the engine's answer
+typedef struct
+{
+	float		start[3], end[3];	// where the sphere's centre goes from and to; each within KPM_MAX_COORD of 0
+	float		radius;				// 0 to KPM_MAX_EXTENT; 0 is a point
+	int32_t		mask;				// CONTENTS_* bits that stop it (any set)
+	kpm_trace_t	out;				// written by the engine, and nothing else of the record
+} kpm_strace_t;
+
 // the record the module keeps at KPM_EXPORT_IO_OFFSET
 typedef struct
 {
@@ -458,6 +485,8 @@ _Static_assert (sizeof (kpm_out_t) == 260, "kpm_out_t is 260 bytes");
 _Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
 _Static_assert (sizeof (kpm_otrace_t) == 148, "kpm_otrace_t is 148 bytes");
 _Static_assert (offsetof (kpm_otrace_t, out) == 88, "kpm_otrace_t's answer starts at 88");
+_Static_assert (sizeof (kpm_strace_t) == 92, "kpm_strace_t is 92 bytes");
+_Static_assert (offsetof (kpm_strace_t, out) == 32, "kpm_strace_t's answer starts at 32");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
 _Static_assert (sizeof (kpm_voice_t) == 12, "kpm_voice_t is 12 bytes");
 _Static_assert (sizeof (kpm_present_t) == 204, "kpm_present_t is 204 bytes");

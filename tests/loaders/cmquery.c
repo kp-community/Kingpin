@@ -22,9 +22,9 @@ See the GNU General Public License for more details.
 //
 //   load FILE [cl=0|1] [flush=0|1]   CM_LoadMap; FILE is . (the case's map), - (the empty name), NULL or a name
 //   trace S E MINS MAXS head=H mask=M      CM_BoxTrace         ttrace: the same with org=O ang=A (CM_TransformedBoxTrace)
-//   otrace S E MINS MAXS A0 A1 A2 head=H mask=M    CM_OrientedBoxTrace, the box MINS..MAXS along its axes A0, A1 and
-//                                          A2, answered as a trace is; totrace: the same with org=O ang=A
-//                                          (CM_TransformedOrientedTrace)
+//   otrace S E MINS MAXS A0 A1 A2 head=H mask=M    CM_ShapeTrace, the box MINS..MAXS along its axes A0, A1 and A2,
+//                                          answered as a trace is; totrace: the same with org=O ang=A
+//                                          (CM_TransformedShapeTrace)
 //   point P head=H                         CM_PointContents    tpoint: with org=O ang=A (CM_TransformedPointContents)
 //   leaf P                                 CM_PointLeafnum
 //   leafs MINS MAXS n=N top=1|0            CM_BoxLeafnums with room for N leaves, the world's head node or NULL as topnode
@@ -288,6 +288,7 @@ static void OrientedTrace (qboolean transformed)
 {
 	vec3_t		start, end, origin, angles;
 	cmobox_t	box;
+	cmshape_t	shape = { &box, 0 };
 	int			head, mask = KeyInt ("mask", 0), i;
 	trace_t		tr;
 
@@ -303,10 +304,10 @@ static void OrientedTrace (qboolean transformed)
 	if (transformed)
 	{
 		Placement (origin, angles);
-		tr = CM_TransformedOrientedTrace (start, end, &box, head, mask, origin, angles);
+		tr = CM_TransformedShapeTrace (start, end, &shape, head, mask, origin, angles);
 	}
 	else
-		tr = CM_OrientedBoxTrace (start, end, &box, head, mask);
+		tr = CM_ShapeTrace (start, end, &shape, head, mask);
 	TraceAnswer (transformed ? "totrace" : "otrace", &tr);
 }
 

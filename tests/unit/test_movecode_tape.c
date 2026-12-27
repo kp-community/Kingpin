@@ -605,10 +605,11 @@ static uint64_t fold_word (uint64_t h, uint32_t v)
 	return mix64 (h ^ v) + 0x9E3779B97F4A7C15ULL;
 }
 
-static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
-	rng_t	r;
-	int		i;
+	const cmobox_t	*box = shape->box;
+	rng_t			r;
+	int				i;
 
 	r.s = fold_args (fold_args (0x4F5249454E54ULL, start, 3), end, 3);
 	r.s = fold_args (fold_args (r.s, box->mins, 3), box->maxs, 3);
@@ -875,7 +876,7 @@ static qboolean oriented_step (movecode_t *m, const oquery_t *q, int mover, oste
 {
 	pmworld_t	world;
 
-	world.trace_oriented = world_oriented;
+	world.trace_shape = world_oriented;
 	world.mover = mover;
 	memset (&s->state, 0, sizeof(s->state));
 	s->state.mode = PM_NORMAL;

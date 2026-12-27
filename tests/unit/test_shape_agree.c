@@ -12,8 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests that the two worlds of a movement module's oriented traces agree: the server's (server/sv_world.c,
-// SV_MoveOrientedTrace) and the client's (client/cl_world.c, CL_WorldOrientedTrace with the clip CL_PMOrientedTrace makes).
+// unit tests that the two worlds of a movement module's shaped traces agree: the server's (server/sv_world.c,
+// SV_MoveShapeTrace) and the client's (client/cl_world.c, CL_WorldShapeTrace with the clip CL_PMShapeTrace makes).
 // One world is built twice, as server edicts linked into the server's area grid and as the snapshot of the same entities
 // (their entity states as the server linked them, so the packed boxes are the server's), and a query is made on each over
 // the collision model of fakes_cm.c, which records every call and answers from a table
@@ -114,6 +114,7 @@ typedef struct
 } query_t;
 
 static const cmobox_t	box_turned = { { { 0.8f, 0.6f, 0 }, { -0.6f, 0.8f, 0 }, { 0, 0, 1 } }, { -16, -16, -24 }, { 16, 16, 32 } };
+static const cmshape_t	shape_turned = { &box_turned, 0 };
 
 static void solid_box (int e, float x, float y, float half, float below, float above)
 {
@@ -129,7 +130,7 @@ static void solid_box (int e, float x, float y, float half, float below, float a
 static void answer (int headnode, float fraction)
 {
 	if (fraction < 1)
-		FakeCM_OrientedAnswer (headnode, fraction, CONTENTS_SOLID);
+		FakeCM_ShapeAnswer (headnode, fraction, CONTENTS_SOLID);
 }
 
 // the world of a query on both sides: the mover at x 0, the other player at 100, a box at 200, a box beside the line at 250, a
@@ -196,16 +197,16 @@ static trace_t server_trace (const query_t *q)
 {
 	vec3_t	start = {q->start_x, 0, 0}, end = {q->end_x, 0, 0};
 
-	return SV_MoveOrientedTrace (start, end, &box_turned, MASK_PLAYERSOLID, q->mover);
+	return SV_MoveShapeTrace (start, end, &shape_turned, MASK_PLAYERSOLID, q->mover);
 }
 
-// as CL_PMOrientedTrace asks the world: the moving player left out, both masks the module's
+// as CL_PMShapeTrace asks the world: the moving player left out, both masks the module's
 static trace_t client_trace (const query_t *q)
 {
 	vec3_t		start = {q->start_x, 0, 0}, end = {q->end_x, 0, 0};
 	cl_clip_t	clip = {MASK_PLAYERSOLID, MASK_PLAYERSOLID, q->mover + 1};
 
-	return CL_WorldOrientedTrace (&view, start, end, &box_turned, &clip);
+	return CL_WorldShapeTrace (&view, start, end, &shape_turned, &clip);
 }
 
 static qboolean same_vec (const vec3_t a, const vec3_t b)
@@ -213,7 +214,7 @@ static qboolean same_vec (const vec3_t a, const vec3_t b)
 	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 }
 
-static qboolean same_call (const fake_ocall_t *a, const fake_ocall_t *b)
+static qboolean same_call (const fake_shapecall_t *a, const fake_shapecall_t *b)
 {
 	return a->transformed == b->transformed && a->headnode == b->headnode && a->mask == b->mask
 		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles)
@@ -224,9 +225,9 @@ static qboolean same_call (const fake_ocall_t *a, const fake_ocall_t *b)
 }
 
 // every call of a is a call of b not yet taken, and the other way round (the sides ask in their own orders)
-static qboolean same_calls (const fake_ocall_t *a, int na, const fake_ocall_t *b, int nb)
+static qboolean same_calls (const fake_shapecall_t *a, int na, const fake_shapecall_t *b, int nb)
 {
-	qboolean	taken[FAKE_MAX_OCALLS] = {false};
+	qboolean	taken[FAKE_MAX_SHAPECALLS] = {false};
 	int			i, j;
 
 	if (na != nb)
@@ -266,13 +267,13 @@ static qboolean same_answer (const trace_t *ts, const trace_t *tc)
 }
 
 // the query on both sides of the world build_world made: the server's calls copied into calls (n of them), the client's
-// left in fake_ocalls
-static void trace_both (const query_t *q, trace_t *ts, trace_t *tc, fake_ocall_t *calls, int *n)
+// left in fake_shapecalls
+static void trace_both (const query_t *q, trace_t *ts, trace_t *tc, fake_shapecall_t *calls, int *n)
 {
 	*ts = server_trace (q);
-	*n = fake_ocall_count;
-	memcpy (calls, fake_ocalls, sizeof(fake_ocalls));
-	fake_ocall_count = 0;
+	*n = fake_shapecall_count;
+	memcpy (calls, fake_shapecalls, sizeof(fake_shapecalls));
+	fake_shapecall_count = 0;
 	*tc = client_trace (q);
 }
 
@@ -290,7 +291,7 @@ static void test_agree_nearest (void)
 		{ 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 0.05f },	// the box beside the line, in the box's reach
 		{ 0.9f, 0.6f, 0.3f, 0.8f, 400, 0, 0, 0.5f },	// the same, the other way
 	};
-	fake_ocall_t	server_calls[FAKE_MAX_OCALLS];
+	fake_shapecall_t	server_calls[FAKE_MAX_SHAPECALLS];
 	int				n, i;
 	trace_t			ts, tc;
 
@@ -299,9 +300,9 @@ static void test_agree_nearest (void)
 		build_world (&queries[i]);
 		trace_both (&queries[i], &ts, &tc, server_calls, &n);
 
-		TEST_CHECK (same_calls (server_calls, n, fake_ocalls, fake_ocall_count));
+		TEST_CHECK (same_calls (server_calls, n, fake_shapecalls, fake_shapecall_count));
 		TEST_CHECK (same_answer (&ts, &tc));
-		TEST_MSG ("query %d: server calls %d, client calls %d", i, n, fake_ocall_count);
+		TEST_MSG ("query %d: server calls %d, client calls %d", i, n, fake_shapecall_count);
 		// the mover's entity is in both worlds and in neither's calls: the map, the other player, the two boxes and the model
 		TEST_CHECK (n == 5);
 	}
@@ -311,22 +312,22 @@ static void test_agree_start_solid (void)
 {
 	static const query_t	q = { 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 1 };
 	vec3_t			bmins = {-8, -8, -8}, bmaxs = {8, 8, 24};
-	fake_ocall_t	server_calls[FAKE_MAX_OCALLS];
+	fake_shapecall_t	server_calls[FAKE_MAX_SHAPECALLS];
 	trace_t			ts, tc;
 	int				n, all;
 
 	for (all = 0 ; all < 2 ; all++)
 	{
 		build_world (&q);
-		FakeCM_OrientedSolid (CM_HeadnodeForBox (bmins, bmaxs), all);
+		FakeCM_ShapeSolid (CM_HeadnodeForBox (bmins, bmaxs), all);
 		trace_both (&q, &ts, &tc, server_calls, &n);
 
 		TEST_CHECK (same_answer (&ts, &tc));
 		TEST_CHECK (ts.startsolid && ts.allsolid == all && server_stopped_at (&ts) == E_BOX);
 		// a start in solid goes on through every entity; all in solid stops each side at the next one in its own order
 		if (!all)
-			TEST_CHECK (same_calls (server_calls, n, fake_ocalls, fake_ocall_count));
-		TEST_MSG ("allsolid %d: server calls %d, client calls %d", all, n, fake_ocall_count);
+			TEST_CHECK (same_calls (server_calls, n, fake_shapecalls, fake_shapecall_count));
+		TEST_MSG ("allsolid %d: server calls %d, client calls %d", all, n, fake_shapecall_count);
 	}
 }
 
@@ -338,7 +339,7 @@ static void test_server_stops_when_the_map_blocks (void)
 	build_world (&q);
 	t = server_trace (&q);
 	TEST_CHECK (t.fraction == 0 && t.ent == edicts);
-	TEST_CHECK (fake_ocall_count == 1 && fake_ocalls[0].headnode == 0 && !fake_ocalls[0].transformed);
+	TEST_CHECK (fake_shapecall_count == 1 && fake_shapecalls[0].headnode == 0 && !fake_shapecalls[0].transformed);
 }
 
 static void test_server_no_player_clips_no_boxes (void)
@@ -348,10 +349,10 @@ static void test_server_no_player_clips_no_boxes (void)
 
 	build_world (&q);
 	t = server_trace (&q);
-	TEST_CHECK (fake_ocall_count == 2);			// the map, then the brush model
-	TEST_CHECK (fake_ocalls[0].headnode == 0);
-	TEST_CHECK (fake_ocalls[1].headnode == brush_model.headnode && fake_ocalls[1].transformed);
-	TEST_CHECK (fake_ocalls[1].angles[1] == 30 && fake_ocalls[1].origin[0] == 300);
+	TEST_CHECK (fake_shapecall_count == 2);			// the map, then the brush model
+	TEST_CHECK (fake_shapecalls[0].headnode == 0);
+	TEST_CHECK (fake_shapecalls[1].headnode == brush_model.headnode && fake_shapecalls[1].transformed);
+	TEST_CHECK (fake_shapecalls[1].angles[1] == 30 && fake_shapecalls[1].origin[0] == 300);
 	TEST_CHECK (t.fraction == 0.8f && t.ent == (struct edict_s *)&edicts[E_MODEL]);
 }
 
@@ -367,9 +368,9 @@ static void test_server_mover_out_of_range (void)
 		q.mover = movers[i];
 		build_world (&q);
 		t = server_trace (&q);
-		TEST_CHECK (fake_ocall_count == 2 && fake_ocalls[1].headnode == brush_model.headnode);
+		TEST_CHECK (fake_shapecall_count == 2 && fake_shapecalls[1].headnode == brush_model.headnode);
 		TEST_CHECK (t.fraction == 0.8f && t.ent == (struct edict_s *)&edicts[E_MODEL]);
-		TEST_MSG ("mover %d: %d calls", movers[i], fake_ocall_count);
+		TEST_MSG ("mover %d: %d calls", movers[i], fake_shapecall_count);
 	}
 }
 
@@ -379,7 +380,7 @@ static void test_server_top_slot_is_a_player (void)
 
 	build_world (&q);
 	server_trace (&q);
-	TEST_CHECK (fake_ocall_count == 6);			// slot 7 is not the mover here: every box is clipped, the one of slot 0 too
+	TEST_CHECK (fake_shapecall_count == 6);			// slot 7 is not the mover here: every box is clipped, the one of slot 0 too
 }
 
 TEST_LIST = {

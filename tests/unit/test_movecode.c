@@ -1223,14 +1223,14 @@ static struct
 
 static csurface_t	otw_surface = { "box", 7, 0 };
 
-static trace_t World_Oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t World_Oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
 	trace_t		tr;
 
 	otw.calls++;
 	VectorCopy (start, otw.start);
 	VectorCopy (end, otw.end);
-	otw.box = *box;
+	otw.box = *shape->box;
 	otw.mask = mask;
 	otw.mover = mover;
 	memset (&tr, 0, sizeof(tr));
