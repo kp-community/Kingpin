@@ -1966,11 +1966,8 @@ longer string is cut.
 static void CL_SetConfigString (int i, const char *s)
 {
 	char	*dest = &cl.configstrings[0][0] + i * MAX_QPATH;	// the status bar runs on into the next slots
-	int		max, n;
-
-	max = MAX_QPATH;
-	if (i >= CS_STATUSBAR && i < CS_AIRACCEL)
-		max = (CS_AIRACCEL - i) * MAX_QPATH;
+	int		max = MSG_ConfigstringRoom (i);
+	int		n;
 
 	n = (int)strlen (s);
 	if (n >= max)
@@ -2084,45 +2081,10 @@ CL_ParseStartSoundPacket
 void CL_ParseStartSoundPacket(void)
 {
 	msgk_sound_t	s;
-	int				flags, channel;
 
-	memset (&s, 0, sizeof(s));
-	flags = MSG_ReadByte (&net_message);
-	s.index = MSG_ReadByte (&net_message);
-
-    if (flags & SND_VOLUME)
-		s.volume = MSG_ReadByte (&net_message) / 255.0;
-	else
-		s.volume = DEFAULT_SOUND_PACKET_VOLUME;
-	
-    if (flags & SND_ATTENUATION)
-		s.attenuation = MSG_ReadByte (&net_message) / 64.0;
-	else
-		s.attenuation = DEFAULT_SOUND_PACKET_ATTENUATION;	
-
-    if (flags & SND_OFFSET)
-		s.offset = MSG_ReadByte (&net_message) / 1000.0;
-	else if (flags & SND_OFFSET_NEG)
-	{
-		s.offset = MSG_ReadByte (&net_message) / 64.0;
-		s.offset *= -1.0;
-	}
-
-	if (flags & SND_ENT)
-	{	// entity reletive
-		channel = MSG_ReadShort(&net_message); 
-		s.entity = channel>>3;
-		s.channel = channel & 7;
-	}
-
-	if (flags & SND_POS)
-	{	// positioned in space
-		MSG_ReadPos (&net_message, s.origin);
-		s.flags = MSGK_SOUND_POSITIONED;
-	}
-
+	MSG_ReadSound (&net_message, &s);
 	CL_ServerSound (&s);
-}       
+}
 
 
 void SHOWNET(char *s)
