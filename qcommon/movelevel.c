@@ -45,6 +45,7 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
+	movewho_t	who;			// the player whose command runs, for the stuck watch; who.record NULL: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
 	struct
@@ -118,8 +119,8 @@ void Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words)
 
 // one step in m of the player whose record is state (NULL: none): a movement type the module does not run is PM_Step's;
 // the module steps a copy of the record, which becomes the record only when the step succeeds; a failed step holds the
-// player in place, and a line says so at the first failure and then each time the count doubles
-static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state)
+// player in place, and a line says so at the first failure and then each time the count doubles. Which ran
+static movewatch_ran_t Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
 	char		why[MOVELEVEL_WHY];
 	pmstate_t	stepped;
@@ -128,7 +129,7 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
 	{
 		PM_Step (pm, step);
-		return;
+		return MOVEWATCH_PMOVE;
 	}
 	if (state)
 		stepped = *state;
@@ -136,13 +137,32 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	{
 		if (state)
 			*state = stepped;
-		return;
+		return MOVEWATCH_MODULE;
 	}
 	Movelevel_Held (pm, step);
 	m->failures++;
 	if (!(m->failures & (m->failures - 1)))
 		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), the player is held in place for it: %s\n",
 			area == LA_SERVER ? "server" : "client", m->failures, why);
+	return MOVEWATCH_HELD;
+}
+
+// one server step of the player who (NULL or who->record NULL: none, not watched)
+static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
+{
+	movewatch_step_t	s;
+
+	if (!who || !who->record)
+	{
+		Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state);
+		return;
+	}
+	Movewatch_Before (&s, pm, step, state);
+	s.ran = Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state);
+	if (s.ran != MOVEWATCH_PMOVE)
+		s.traces = Movecode_Traces (ml_server.m.code);
+	Movelevel_ServerRecords (&s.values, &s.words);
+	Movewatch_After (who, &s);
 }
 
 static void Movelevel_Release (mlmodule_t *m)
@@ -274,12 +294,16 @@ void Movelevel_ServerStop (void)
 		FS_FreeFile (ml_server.file);
 	ml_server.file = NULL;
 	ml_server.length = 0;
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
 }
 
-void Movelevel_ServerPlayer (qboolean snap_nearest, const int *values, pmstate_t *state)
+void Movelevel_ServerPlayer (const movewho_t *who, qboolean snap_nearest, const int *values, pmstate_t *state)
 {
+	if (who)
+		ml_server.who = *who;
+	else
+		memset (&ml_server.who, 0, sizeof(ml_server.who));
 	pm_snap_nearest = snap_nearest;
 	ml_server.values = values;
 	ml_server.state = state;
@@ -304,13 +328,13 @@ void Movelevel_Server (pmove_t *pm)
 	step.snap_nearest = pm_snap_nearest;
 	if (ml_server.values)
 		memcpy (step.values, ml_server.values, sizeof(step.values));
-	Movelevel_Run (&ml_server.m, LA_SERVER, pm, &step, ml_server.state);
+	Movelevel_ServerRun (pm, &step, ml_server.state, &ml_server.who);
 }
 
-void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
 {
 	if (ml_server.m.code)
-		Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state);
+		Movelevel_ServerRun (pm, step, state, who);
 	else
 		PM_Step (pm, step);
 }

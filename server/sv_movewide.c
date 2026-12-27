@@ -188,6 +188,17 @@ static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return tr;
 }
 
+// the stuck watch's tests during a Pmove call (movewatch.h): MW_Trace, but a bad entity does not mark the call, so that
+// the watch cannot change the move's answer
+static trace_t MW_WatchTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	qboolean	bad = mw.bad_entity;
+	trace_t		tr = MW_Trace (start, mins, maxs, end);
+
+	mw.bad_entity = bad;
+	return tr;
+}
+
 // pmove_t's pointcontents during a Pmove call: the library's world's PointContents
 static int MW_PointContents (vec3_t point)
 {
@@ -284,7 +295,7 @@ The server's move in 32 bits through the library's world: the engine's, or the s
 loaded (movelevel.h). Rounding to the nearest eighth is the named client's own ("snp"), off for -1, for this call only,
 and so are the movement values the module reads (KP_DRAFT_MOVE_VALUES_1): the named slot's, zeros for -1. The step
 runs with a copy of the named slot's movement state record (KP_DRAFT_MOVE_STATE_1), kept only when the call answers OK;
-with -1 it reads zeros and keeps nothing
+with -1 it reads zeros and keeps nothing. The named client's step is watched for a stuck player (movewatch.h)
 ===============
 */
 static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
@@ -293,6 +304,7 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	pmwide_t	w;
 	pmstep_t	step;
 	pmstate_t	st;
+	movewho_t	who;
 	qboolean	snap;
 	int32_t		status;
 
@@ -302,11 +314,16 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 
 	MW_MoveIn (pm, &p, &w);
 	MW_StepFor (client, &step, &w, &st);
+	if (client >= 0)
+	{
+		SV_MoveWho (&svs.clients[client], &who);
+		who.trace = MW_WatchTrace;
+	}
 	snap = pm_snap_nearest;
 	mw.inside = true;
 	mw.world = move_world;
 	mw.bad_entity = false;
-	Movelevel_ServerStep (&p, &step, client >= 0 ? &st : NULL);
+	Movelevel_ServerStep (&p, &step, client >= 0 ? &st : NULL, client >= 0 ? &who : NULL);
 	mw.inside = false;
 	mw.world = NULL;
 	pm_snap_nearest = snap;
