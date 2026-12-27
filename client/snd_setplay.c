@@ -1380,6 +1380,12 @@ static setvoice_t *S_SetHoldSwap (int slot, setvoice_t *from, sfx_t *sfx)
 	return v;
 }
 
+// a held voice is asked to play: a sound, with a pitch and a gain in range
+static qboolean S_SetHoldWanted (const sfx_t *sfx, float pitch, float gain)
+{
+	return sfx && pitch >= KPM_PRESENT_MIN_PITCH && pitch <= KPM_PRESENT_MAX_PITCH && gain >= 0.0f && gain <= 1.0f;
+}
+
 qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 {
 	setvoice_t		*v;
@@ -1389,8 +1395,7 @@ qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 	if ((unsigned)slot >= KPM_MAX_VOICES || !sound_started)
 		return false;
 	v = S_SetHoldFind (slot);
-	action = S_HoldAction (v != NULL, v && v->ch.sfx == sfx, S_SetHoldFading (slot),
-		sfx && pitch >= KPM_PRESENT_MIN_PITCH && pitch <= KPM_PRESENT_MAX_PITCH && gain >= 0.0f && gain <= 1.0f);
+	action = S_HoldAction (v != NULL, v && v->ch.sfx == sfx, S_SetHoldFading (slot), S_SetHoldWanted (sfx, pitch, gain));
 	if (action == HOLD_NONE || action == HOLD_RELEASE)
 	{
 		if (v)
