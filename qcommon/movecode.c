@@ -416,6 +416,21 @@ static qboolean MC_DeclRange (const char *field, int32_t value, int min, int max
 	return MC_Fail (why, whysize, "the declaration's %s is %d (%d to %d)", field, value, min, max);
 }
 
+// a region of the declaration, its prefix_floats float words then its prefix_ints integer words: each count 0 to max,
+// at most max together
+static qboolean MC_DeclWords (const char *prefix, int32_t floats, int32_t ints, int max, char *why, int whysize)
+{
+	char	f[16], n[16];
+
+	snprintf (f, sizeof(f), "%s_floats", prefix);
+	snprintf (n, sizeof(n), "%s_ints", prefix);
+	if (!MC_DeclRange (f, floats, 0, max, why, whysize) || !MC_DeclRange (n, ints, 0, max, why, whysize))
+		return false;
+	if (floats + ints > max)
+		return MC_Fail (why, whysize, "the declaration's %s %d and %s %d are over %d words", f, floats, n, ints, max);
+	return true;
+}
+
 // the declaration's first num_modes modes: each the engine's PM_NORMAL to PM_FREEZE or a module's own, none twice
 static qboolean MC_DeclModes (const kpm_decl_t *decl, char *why, int whysize)
 {
@@ -495,13 +510,9 @@ static qboolean MC_DeclLocal (movecode_t *m, char *why, int whysize)
 	const kpm_decl_t	*d = &m->decl;
 	int					words;
 
-	if (!MC_DeclRange ("local_floats", d->local_floats, 0, KPM_MAX_LOCAL, why, whysize)
-		|| !MC_DeclRange ("local_ints", d->local_ints, 0, KPM_MAX_LOCAL, why, whysize))
+	if (!MC_DeclWords ("local", d->local_floats, d->local_ints, KPM_MAX_LOCAL, why, whysize))
 		return false;
 	words = d->local_floats + d->local_ints;
-	if (words > KPM_MAX_LOCAL)
-		return MC_Fail (why, whysize, "the declaration's local_floats %d and local_ints %d are over %d words",
-			d->local_floats, d->local_ints, KPM_MAX_LOCAL);
 	if (words && !MC_Inside (m, d->local_offset, (uint64_t)words * sizeof(int32_t)))
 		return MC_Fail (why, whysize,
 			"the declaration's local region of %d words at %d does not fit in the memory of %u", words, d->local_offset,
@@ -746,13 +757,9 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 	memcpy (d, m->image + offset, (size_t)size);
 	if (!MC_DeclRange ("num_modes", d->num_modes, 1, KPM_MAX_MODES, why, whysize) || !MC_DeclModes (d, why, whysize)
 		|| !MC_DeclRange ("num_values", d->num_values, 0, KPM_NUM_VALUES, why, whysize)
-		|| !MC_DeclRange ("state_floats", d->state_floats, 0, KPM_MAX_STATE, why, whysize)
-		|| !MC_DeclRange ("state_ints", d->state_ints, 0, KPM_MAX_STATE, why, whysize))
+		|| !MC_DeclWords ("state", d->state_floats, d->state_ints, KPM_MAX_STATE, why, whysize))
 		return false;
 	m->words = d->state_floats + d->state_ints;
-	if (m->words > KPM_MAX_STATE)
-		return MC_Fail (why, whysize, "the declaration's state_floats %d and state_ints %d are over %d words", d->state_floats,
-			d->state_ints, KPM_MAX_STATE);
 	return MC_DeclRecord (m, why, whysize) && MC_DeclView (d, why, whysize) && MC_DeclLocal (m, why, whysize)
 		&& MC_DeclPresent (m, why, whysize);
 }
@@ -775,7 +782,7 @@ static qboolean MC_Start (movecode_t *m, char *why, int whysize)
 
 	if (!MC_Call (m, io, &offset, why, whysize))
 		return false;
-	if (offset < 0 || (uint64_t)offset + sizeof(kpm_io_t) > m->memsize)
+	if (!MC_Inside (m, offset, sizeof(kpm_io_t)))
 		return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the records do not fit in the memory of %u",
 			KPM_EXPORT_IO_OFFSET, offset, (int)sizeof(kpm_io_t), m->memsize);
 	m->io = (uint32_t)offset;

@@ -173,12 +173,14 @@ CL_PredictMovement
 Fills in what the prediction reads and runs it. Called once per drawn frame. A level whose movement the client cannot
 run (Movelevel_Client gives no step) is not predicted: only the view angles are set, as with cl_predict 0; on one whose
 movement it does not know (CL_MOVE_NONE) the predicted origin is the server's, which the crosshair's name and the lag
-record read. Returns whether it ran.
+record read. Returns whether the prediction moved on (not while not in the game or paused, nor with more than
+CMD_BACKUP commands outstanding).
 =================
 */
 qboolean CL_PredictMovement (void)
 {
 	predin_t	in;
+	qboolean	ran;
 	int			i;
 
 	if (cls.state != ca_active)
@@ -210,14 +212,15 @@ qboolean CL_PredictMovement (void)
 	in.pointcontents = CL_PMpointcontents;
 	in.world = (pmworld_t){ CL_PMOrientedTrace, cl.playernum };
 
-	if (!CL_Predict (&in, &cl.pred) && cl_showmiss->value)
+	ran = CL_Predict (&in, &cl.pred);
+	if (!ran && cl_showmiss->value)
 		Com_Printf ("exceeded CMD_BACKUP\n");
 	if (cl.movement == CL_MOVE_NONE)
 		for (i=0 ; i<3 ; i++)
 			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
 	CL_PredLocal (in.move);
 	CL_PredWatchStepped (&in);
-	return true;
+	return ran;
 }
 
 

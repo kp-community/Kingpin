@@ -103,6 +103,18 @@ typedef struct
 #define SET_GAIN_RAMP	256		// samples over which a changed distance gain is reached (11.6 ms at 22050 Hz)
 #define SET_HOLD_FADE_MS	30		// a held voice that is let go fades out over this long
 
+// ms milliseconds as output samples
+static int S_SetSamples (float ms)
+{
+	return (int)(ms * dma.speed * 0.001f + 0.5f);
+}
+
+// the 32.32 step of a voice played at the rate pitch
+static unsigned long long S_SetStep (float pitch)
+{
+	return (unsigned long long)((double)pitch * 4294967296.0 + 0.5);
+}
+
 cvar_t			*s_sets;
 static int sound_started_ (void) { return sound_started; }
 cvar_t			*s_setenv;		// development: -1 = classify, 0 = force indoor, 1 = force outdoor
@@ -618,7 +630,7 @@ static void S_SetIssue (setplay_t *sp, int t)
 	v->chanmode = L->channel;
 	v->own = sp->own;
 	v->gain = sp->gain;
-	v->cutfade = (int)(L->cut_fade_ms * dma.speed * 0.001f + 0.5f);
+	v->cutfade = S_SetSamples (L->cut_fade_ms);
 	v->has_fin = L->has_fade_in;
 	v->has_fout = L->has_fade_out;
 	v->fin[0] = L->fade_in[0];
@@ -630,7 +642,7 @@ static void S_SetIssue (setplay_t *sp, int t)
 	v->pitch = sp->pitch;
 	v->pitched = sp->pitch != 1.0f;
 	if (v->pitched)
-		v->step = (unsigned long long)((double)sp->pitch * 4294967296.0 + 0.5);
+		v->step = S_SetStep (sp->pitch);
 
 	S_Spatialize (&v->ch);
 
@@ -978,7 +990,7 @@ static void S_SetExpand (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, 
 		}
 		else
 			sp->fixed_origin = false;
-		sp->begin = begin + (unsigned)(L->delay_ms * dma.speed * 0.001f + 0.5f);
+		sp->begin = begin + (unsigned)S_SetSamples (L->delay_ms);
 		sp->evtag = s_set_evtag;
 		for (sort = s_setpending.next; sort != &s_setpending && sort->begin < sp->begin; sort = sort->next)	// as S_StartSound: a start goes before the pending ones of the same sample
 			;
@@ -1058,14 +1070,16 @@ static long long S_SetHoldRamp (const setvoice_t *v, int count)
 	return ((long long)v->step_to - (long long)v->step) / count;
 }
 
-// after a sample of a held voice: its step moves on, and the position returns to the loop start past the end of the sound
-static void S_SetHoldAdvance (setvoice_t *v, const sfxcache_t *sc, long long dstep)
+// after a sample of a pitched voice: its position moves on by its step; a held voice's step moves on too, and its
+// position returns to the loop start past the end of the sound
+static void S_SetAdvance (setvoice_t *v, const sfxcache_t *sc, long long dstep)
 {
-	unsigned long long	span = (unsigned long long)(sc->length - v->loop) << 32;
-
+	v->fpos += v->step;
+	if (!v->hold)
+		return;
 	v->step = (unsigned long long)((long long)v->step + dstep);
 	while ((v->fpos >> 32) >= (unsigned long long)sc->length)
-		v->fpos -= span;
+		v->fpos -= (unsigned long long)(sc->length - v->loop) << 32;
 }
 
 /*
@@ -1113,9 +1127,7 @@ static void S_SetPaintGeneral (setvoice_t *v, sfxcache_t *sc, int count, int off
 			}
 			else
 				l = r = S_SetRound (S_SetInterp (sc, 1, 0, k, t, loop));
-			v->fpos += v->step;
-			if (v->hold)
-				S_SetHoldAdvance (v, sc, dstep);
+			S_SetAdvance (v, sc, dstep);
 		}
 		else
 		{
@@ -1325,11 +1337,11 @@ static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx)
 	v->ch.sfx = sfx;
 	v->ch.entnum = cl.playernum + 1;
 	v->ch.master_vol = 255;
-	v->ch.end = 0x7fffffff;				// it loops: it never ends
+	v->ch.end = INT_MAX;				// it loops: it never ends
 	v->chanmode = SS_FREE;
 	v->own = 1;
 	v->serial = ++s_setserial;
-	v->cutfade = (int)(SET_HOLD_FADE_MS * dma.speed * 0.001f + 0.5f);
+	v->cutfade = S_SetSamples (SET_HOLD_FADE_MS);
 	v->hold = slot + 1;
 	v->loop = sc->loopstart > 0 && sc->loopstart < sc->length ? sc->loopstart : 0;
 	v->pitched = 1;
@@ -1358,7 +1370,7 @@ qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 		return false;
 	}
 	s_holdmark[slot] = 1;
-	step = (unsigned long long)((double)pitch * 4294967296.0 + 0.5);
+	step = S_SetStep (pitch);
 	if (!v)
 	{
 		v = S_SetHoldStart (slot, sfx);

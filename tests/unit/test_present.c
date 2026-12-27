@@ -341,7 +341,7 @@ static void test_voice_value (void)
 	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & (KPM_PRESENT_VOICE0 << 2)));
 }
 
-// the contact bits above num_wheels are dropped; a presentation without wheels has no smoke
+// the contact bits above num_wheels are dropped
 static void test_contact (void)
 {
 	clpresent_t	p;
@@ -352,8 +352,6 @@ static void test_contact (void)
 	entry.num_wheels = KPM_MAX_WHEELS;
 	cl.predlocal.local.words[W_CONTACT] = -1;
 	TEST_CHECK (CL_ModulePresent (&p) && p.contact == (1 << KPM_MAX_WHEELS) - 1);
-	entry.num_wheels = 0;
-	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & KPM_PRESENT_SMOKE) && p.contact == 0);
 }
 
 // a predicted state the scene starts from that is not all numbers turns the scene's effects off for the frame (the

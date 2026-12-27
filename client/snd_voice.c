@@ -31,21 +31,12 @@ See the GNU General Public License for more details.
 
 static int	s_voice_entity;		// this frame's entity whose loop sound is a voice; 0: none
 
-// the sound table's entry of a voice, loaded; NULL: silent
+// the sound table's entry of a voice (the pool loads it, and plays nothing of one with no samples); NULL: silent
 static sfx_t *S_VoiceSound (int index)
 {
-	sfx_t		*sfx;
-	sfxcache_t	*sc;
-
 	if (index <= 0 || index >= cl.num_sounds || !cl.sound_precache)
 		return NULL;
-	sfx = cl.sound_precache[index];
-	if (!sfx)
-		return NULL;
-	sc = S_LoadSound (sfx);
-	if (!sc || sc->length <= 0)
-		return NULL;
-	return sfx;
+	return cl.sound_precache[index];
 }
 
 // voice i's sound, when the voice is on and its sound loads; NULL: silent

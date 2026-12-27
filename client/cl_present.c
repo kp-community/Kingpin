@@ -45,11 +45,10 @@ static void CL_PresentVelocity (vec3_t velocity)
 		velocity[i] = cl.pred.end_seq ? cl.pred.velocity[i] : cl.frame.pmw.velocity[i] * 0.125f;
 }
 
-// whether the last prediction run left local words (none after a refused step), and they are the frame's movement type's
+// whether the last prediction run's local words are the frame's movement type's (with none, no word is in the region)
 static qboolean CL_PresentWords (void)
 {
-	return cl.predlocal.local.floats + cl.predlocal.local.ints > 0
-		&& cl.predlocal.mode == cl.frame.playerstate.pmove.pm_type;
+	return cl.predlocal.mode == cl.frame.playerstate.pmove.pm_type;
 }
 
 // the local float word word, when it is a float word of the region and a number from lo to hi
@@ -108,14 +107,13 @@ static qboolean CL_PresentVoice (clpresent_t *p, int i)
 	return true;
 }
 
-// the smoke's slip and the wheels that touch (the contact word's bits below num_wheels); false (and both 0) when one of
-// them is not there
+// the smoke's slip and the wheels that touch (the contact word's bits below num_wheels, which the module's check holds to
+// 1 to KPM_MAX_WHEELS); false (and both 0) when one of them is not there
 static qboolean CL_PresentSmoke (clpresent_t *p)
 {
 	const kpm_present_t	*r = p->rules;
 
-	if (r->num_wheels < 1 || r->num_wheels > KPM_MAX_WHEELS || !CL_PresentFloat (r->slip_word, 0, 1, &p->slip)
-		|| !CL_PresentInt (r->contact_word, &p->contact))
+	if (!CL_PresentFloat (r->slip_word, 0, 1, &p->slip) || !CL_PresentInt (r->contact_word, &p->contact))
 	{
 		p->slip = 0;
 		p->contact = 0;
@@ -143,7 +141,7 @@ static void CL_PresentSignals (clpresent_t *p)
 {
 	const kpm_present_t	*r = p->rules;
 	const float			*state[] = { p->velocity, cl.pred.origin, cl.pred.error, cl.pred.angles, cl.pred.view_vec };
-	int					on = r->flags & KPM_PRESENT_ALL;
+	int					on = r->flags;
 	int					i;
 
 	if ((on & KPM_PRESENT_LOOK) && !CL_PresentFloat (r->yaw_rate_word, -KPM_PRESENT_MAX_TURN, KPM_PRESENT_MAX_TURN,

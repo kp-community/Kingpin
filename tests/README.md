@@ -547,6 +547,7 @@ reference preset=linux-gcc
 set msec=10
 state frames=60 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
 digest frames=600 from=22 refdef=<16 hex> ents=<16 hex> dlights=<16 hex> particles=<16 hex> 2d=<16 hex> anims=<16 hex>
+capture sha256=<the mixer's capture>                     (a client scene with capture only)
 raw os=linux arch=x86_64 cc=clang ticks=<16 hex> calls=<16 hex>
 raw os=linux arch=x86_64 cc=gcc ticks=<16 hex> calls=<16 hex>
 ```
@@ -557,10 +558,12 @@ raw os=linux arch=x86_64 cc=gcc ticks=<16 hex> calls=<16 hex>
   `calls` the first 16 hex digits of the SHA-256 of the section's hashes from that frame on. Before it the client loads,
   and the console it draws then blinks its cursor on the system's clock. GCC and Clang give the same line, and the
   engine must give it too (see "The real engine").
+- `capture` is the SHA-256 of a client scene's capture of the mixer's output (see "The client scenes"), checked as the
+  digest is and kept by a bless as the state and the digest are.
 - `raw` lines hash the tick lines and the digest's `calls` section, one per environment (system, processor, compiler):
   the floating-point results and the renderer calls may differ between compilers. A check compares the line of its own
-  environment, and passes with a note when the file has none; a bless keeps the other environments' lines when the state
-  and the digest are unchanged, and drops them when they are not.
+  environment, and passes with a note when the file has none; a bless keeps the other environments' lines when the state,
+  the digest and the capture are unchanged, and drops them when they are not.
 - Bless on `linux-gcc` and `linux-clang`: `play.py demos ... --hashes tests/host/hashes/retail --bless` (and
   `generated` with `tests/host/hashes`). The pull request shows which hashes changed.
 
