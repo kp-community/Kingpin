@@ -304,13 +304,33 @@ static qboolean CMS_Out (const cmsclipping_t *c, const cmsend_t *end, const vec3
 	return end->dist2 > (double)radius * radius;
 }
 
+// whether the plane that touches the sphere at the entry counted holds the brush behind it: no corner farther along
+// the normal than the point touched
+static qboolean CMS_Supports (const cmsclipping_t *c)
+{
+	double	q[3], e[3];
+	int		i, j;
+
+	for (j=0 ; j<3 ; j++)
+		q[j] = c->ends[0].p[j] + c->frac * c->move[j] - c->reach * c->normal[j];
+	for (i=0 ; i<c->hull.numcorners ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			e[j] = c->hull.corners[3 * i + j] - q[j];
+		if (CMH_Dot (c->normal, e) > 4 * CMH_EPSILON)
+			return false;
+	}
+	return true;
+}
+
 /*
 ==================
 CMS_Clip
 
 Each side in the brush's order: its winding (CMH_Side), its face, then for each point of the winding the edge to the
 next point and the corner. The nearest entry wins, the first in that order on a tie; the balls that hold the start
-come last, when every corner is known.
+come last, when every corner is known. An edge's or a corner's entry after the start whose touching plane does not hold
+the brush behind it (a sphere sliding along an edge past its end) is no entry.
 ==================
 */
 qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, double *scratch, cmsclip_t *out)
@@ -339,6 +359,8 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 		return false;
 	for (k=0 ; k<c.hull.numcorners ; k++)
 		CMS_Ball (&c, c.hull.corners + 3 * k, true);
+	if (c.hit && c.face < 0 && c.frac > 0 && !CMS_Supports (&c))
+		c.hit = false;
 
 	memset (out, 0, sizeof (*out));
 	out->startout = CMS_Out (&c, &c.ends[0], sweep->start);

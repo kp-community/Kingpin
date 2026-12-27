@@ -60,6 +60,9 @@ See the GNU General Public License for more details.
 //       along the edge into the corner within the stop: no hit; one whose nearest point it is, moving to it: a hit
 //       below 0
 //     the overshoot beside a corner moving away (clip_overshoot_away): no hit, out at both ends
+//     sliding along an edge past its end (clip_slide_past_edge): a cube of 64, radius 8, the start within the reach
+//       of its top +y edge, swept along x past the +x end: no hit, out at both ends; moving to the corner along the
+//       diagonal: a hit, its normal from the corner
 //     a start inside by distance (clip_inside_by_distance): 5 from an edge, within the moved planes: startout false;
 //       a start and an end in the planes' overshoot: out
 //     a start equal to the end (clip_start_is_end): no hit; out or in by distance
@@ -645,6 +648,29 @@ static void test_clip_overshoot_away (void)
 	check_ends (&out, true, true);
 }
 
+static void test_clip_slide_past_edge (void)
+{
+	static const vec3_t	mins = { -32, -32, -32 }, maxs = { 32, 32, 32 };
+	static const vec3_t	start = { 0, 37.671875f, 37.671875f }, end = { 64, 37.671875f, 37.671875f };
+	static const vec3_t	diagonal = { 48, 48, 48 }, corner = { 32, 32, 32 };
+	brush_t		b;
+	cmsclip_t	out;
+
+	// 8.021 from the edge's line, within the reach, moving along it and past the corner at x 32
+	box_brush (&b, mins, maxs, -1);
+	TEST_ASSERT (clip (&b, start, end, 8, &out));
+	TEST_CHECK (!out.hit);
+	TEST_MSG ("hit at %.9g, normal (%.9g %.9g %.9g)", out.fraction, out.plane.normal[0], out.plane.normal[1],
+		out.plane.normal[2]);
+	check_ends (&out, true, true);
+
+	// the corner met along the diagonal: the centre stops 8 + 1/32 from it
+	TEST_ASSERT (clip (&b, diagonal, corner, 8, &out));
+	check_hit (&out, 1 - (8 + STOP) / (16 * sqrt (3.0)), TOL, -1);
+	check_normal (&out, 1 / sqrt (3.0), 1 / sqrt (3.0), 1 / sqrt (3.0));
+	check_ends (&out, true, false);
+}
+
 static void test_clip_inside_by_distance (void)
 {
 	static const vec3_t	start = { 19, 0, 20 }, end = { 19, 0, 40 };
@@ -771,6 +797,7 @@ TEST_LIST = {
 	{ "clip_line_off_edge", test_clip_line_off_edge },
 	{ "clip_corner_not_nearest", test_clip_corner_not_nearest },
 	{ "clip_overshoot_away", test_clip_overshoot_away },
+	{ "clip_slide_past_edge", test_clip_slide_past_edge },
 	{ "clip_inside_by_distance", test_clip_inside_by_distance },
 	{ "clip_start_is_end", test_clip_start_is_end },
 	{ "clip_tie", test_clip_tie },
