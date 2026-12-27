@@ -32,7 +32,7 @@ See the GNU General Public License for more details.
 #include "client.h"
 #include "snd_loc.h"
 #include "snd_set.h"
-#include "cl_present.h"
+#include "../qcommon/kpmovecode.h"
 
 #define MAX_SETVOICES		32
 #define MAX_SETPLAYS		128
@@ -1283,6 +1283,18 @@ static setvoice_t *S_SetHoldFind (int slot)
 	return NULL;
 }
 
+// the held voice v of a slot lets go: it fades out, and one of the slot's that is still fading stops, so a slot never has
+// more than two voices
+static void S_SetHoldRelease (int slot, setvoice_t *v)
+{
+	int		i;
+
+	for (i = 0; i < MAX_SETVOICES; i++)
+		if (s_setvoices[i].ch.sfx && s_setvoices[i].hold == slot + 1 && s_setvoices[i].rel_len)
+			S_SetStopVoice (&s_setvoices[i]);
+	S_SetReleaseVoice (v);
+}
+
 // S_SetUpdate: a slot that was not held since the last frame's update lets go; then the marks start again
 static void S_SetHoldSweep (void)
 {
@@ -1293,7 +1305,7 @@ static void S_SetHoldSweep (void)
 	{
 		v = S_SetHoldFind (i);
 		if (v && !s_holdmark[i])
-			S_SetReleaseVoice (v);
+			S_SetHoldRelease (i, v);
 		s_holdmark[i] = 0;
 	}
 }
@@ -1319,46 +1331,49 @@ static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx)
 	v->serial = ++s_setserial;
 	v->cutfade = (int)(SET_HOLD_FADE_MS * dma.speed * 0.001f + 0.5f);
 	v->hold = slot + 1;
-	v->loop = sc->loopstart > 0 ? sc->loopstart : 0;
+	v->loop = sc->loopstart > 0 && sc->loopstart < sc->length ? sc->loopstart : 0;
 	v->pitched = 1;
 	S_Spatialize (&v->ch);
 	return v;
 }
 
-void S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
+qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 {
-	setvoice_t	*v;
-	int			q;
+	setvoice_t			*v;
+	unsigned long long	step;
+	int					q;
 
 	if ((unsigned)slot >= KPM_MAX_VOICES || !sound_started)
-		return;
+		return false;
 	v = S_SetHoldFind (slot);
 	if (v && v->ch.sfx != sfx)
 	{
-		S_SetReleaseVoice (v);		// another sound: this one fades out and the new one starts from 0
+		S_SetHoldRelease (slot, v);		// another sound: this one fades out and the new one starts from 0
 		v = NULL;
 	}
 	if (!sfx || !(pitch >= KPM_PRESENT_MIN_PITCH && pitch <= KPM_PRESENT_MAX_PITCH) || !(gain >= 0.0f && gain <= 1.0f))
 	{
 		if (v)
-			S_SetReleaseVoice (v);
-		return;
+			S_SetHoldRelease (slot, v);
+		return false;
 	}
 	s_holdmark[slot] = 1;
+	step = (unsigned long long)((double)pitch * 4294967296.0 + 0.5);
 	if (!v)
 	{
 		v = S_SetHoldStart (slot, sfx);
 		if (!v)
-			return;
-		v->step = (unsigned long long)((double)pitch * 4294967296.0 + 0.5);
+			return false;
+		v->step = step;
 	}
-	v->step_to = (unsigned long long)((double)pitch * 4294967296.0 + 0.5);
+	v->step_to = step;
 	q = SS_GainQ16 (gain);
 	if (q != v->gq_target)
 	{
 		v->gq_target = q;
 		v->gramp = SET_GAIN_RAMP;
 	}
+	return true;
 }
 
 // S_Update, after the stock channels: respatialize; a voice that went silent ends (as a stock channel does)

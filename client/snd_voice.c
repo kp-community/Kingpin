@@ -42,37 +42,18 @@ static sfx_t *S_VoiceSound (int index)
 	sfx = cl.sound_precache[index];
 	if (!sfx)
 		return NULL;
-	sc = sfx->cache ? sfx->cache : S_LoadSound (sfx);
+	sc = S_LoadSound (sfx);
 	if (!sc || sc->length <= 0)
 		return NULL;
 	return sfx;
 }
 
-// the sound the frame gives an entity as its loop sound; 0: none
-static int S_VoiceEntitySound (int number)
-{
-	int		i;
-
-	for (i = 0; i < cl.frame.num_entities; i++)
-	{
-		const entity_state_t	*ent = &cl_parse_entities[(cl.frame.parse_entities + i) & (MAX_PARSE_ENTITIES - 1)];
-
-		if (ent->number == number)
-			return ent->sound;
-	}
-	return 0;
-}
-
-// a voice that plays: its sound loads and its pitch and volume are in range (the pool's own limits)
+// voice i's sound, when the voice is on and its sound loads; NULL: silent
 static sfx_t *S_VoicePlays (const clpresent_t *p, int i)
 {
-	const clvoice_t	*v = &p->voice[i];
-
 	if (!(p->on & (KPM_PRESENT_VOICE0 << i)))
 		return NULL;
-	if (!(v->pitch >= KPM_PRESENT_MIN_PITCH && v->pitch <= KPM_PRESENT_MAX_PITCH) || !(v->volume >= 0.0f && v->volume <= 1.0f))
-		return NULL;
-	return S_VoiceSound (v->sound);
+	return S_VoiceSound (p->voice[i].sound);
 }
 
 // the guards of S_AddLoopSounds apply; with any of them, or no module, every voice is let go
@@ -85,13 +66,13 @@ void S_UpdateModuleVoices (void)
 	s_voice_entity = 0;
 	present = cls.state == ca_active && !cl_paused->value && cl.sound_prepped && CL_ModulePresent (&p);
 	if (present && p.voice_entity)
-		entity_sound = S_VoiceEntitySound (p.voice_entity);
+		entity_sound = cl_entities[p.voice_entity].current.sound;
 	for (i = 0; i < KPM_MAX_VOICES; i++)
 	{
 		sfx_t	*sfx = present ? S_VoicePlays (&p, i) : NULL;
 
-		S_SetHoldVoice (i, sfx, present ? p.voice[i].pitch : 1.0f, present ? p.voice[i].volume : 0.0f);
-		if (sfx && entity_sound && p.voice[i].sound == entity_sound)
+		if (S_SetHoldVoice (i, sfx, present ? p.voice[i].pitch : 1.0f, present ? p.voice[i].volume : 0.0f)
+			&& entity_sound && p.voice[i].sound == entity_sound)
 			s_voice_entity = p.voice_entity;
 	}
 }
