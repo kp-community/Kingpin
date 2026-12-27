@@ -90,6 +90,8 @@ they show as skipped, as they do in CI, which has no game data.
   paks before the scene and each loose file the renderer reads during it, and when the folder holds other data it
   lists the files (`data: <file> differs from the recording's`, `is not in the recording's data`, `is missing`) and the
   scene is reported as skipped, not failed: the hashes are only good for that data.
+- `retail_tommy_flash` draws the tommy gun's firing frame over several frames: the muzzle flash's type is rolled for
+  each flash, not once for every flash after it.
 - `run.py play --data any` plays them on whatever data the folder holds (the pictures then tell you nothing about the
   renderer). `kpreplay --data any` does the same for one recording.
 - A scene with `api="retail"` (`retail_original_interface`) stands for the original `kingpin.exe`: `kpreplay` connects
