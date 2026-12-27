@@ -202,7 +202,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * the command time left over in an integer word of its record (the carry): a command adds its msec and runs every whole
  * step the carry then holds, so the module handles the same at any command rate. To be drawn smoothly it writes
  * s.origin between its last two steps' positions by carry / step (both kept in the record), never past the last, which
- * its traces found clear, and keeps the exact position in the record: one step of drawn latency.
+ * its traces found clear, and only where a trace of the box it reports reaches from the last (between two clear
+ * positions a box can still meet an edge), and keeps the exact position in the record: one step of drawn latency.
  *
  * This is version 1 of the interface, a draft, carried under the KPNP draft gate KP_DRAFT_MOVECODE_1. Community Kingpin
  * 1.23 released it as a draft; a module built for 1.23 runs as it did. A change that a module or the other side can

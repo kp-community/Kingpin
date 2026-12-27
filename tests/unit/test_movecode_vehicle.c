@@ -58,7 +58,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../movecode/vehicle/vehicle_wasm.h"
 
-#define BLESSED_DIGEST	"a7150a03a657ca17f55eb73b2a7640a6b0a2be013a9ff6fae62781015f2e6435"
+#define BLESSED_DIGEST	"4582243f8b097e572c5aed4238f29be555939b0999d02a354a32de5b99c9be3c"
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
@@ -961,7 +961,7 @@ static void test_presentation (void)
 	TEST_CHECK (b->speed[0] > 0 && b->speed[0] < b->speed[1]);		// the course is in use
 	TEST_CHECK (b->distance[0] == 80 && b->distance[1] == 120);
 	TEST_CHECK (b->height[0] == 20 && b->height[1] == 28);
-	TEST_CHECK (b->look == 6 && b->shake_hz == 8 && b->smoke_slip == 0.3f);
+	TEST_CHECK (b->look == 6 && b->shake_hz == 8 && b->smoke_slip == 0.05f);
 	TEST_CHECK (b->fov[0] == 0 && b->fov[1] == 12);
 	TEST_CHECK (b->voice[0].sound == KPM_VOICE_ENTITY && b->voice[1].sound == 4);	// movement value 3
 	TEST_CHECK (b->voice[0].pitch_word == LW_ENGINE_PITCH && b->voice[1].volume_word == LW_SKID_VOLUME);
@@ -1112,13 +1112,13 @@ static void test_local_words (void)
 	TEST_CHECK (local_float (local, LW_ENGINE_VOLUME) > 0.99f);		// full throttle
 	TEST_CHECK (local_float (local, LW_SKID_PITCH) >= 0.8f
 		&& local_float (local, LW_SKID_PITCH) <= 1.2f);
-	TEST_CHECK (local_float (local, LW_SLIP) < 0.3f);		// straight on: no smoke
+	TEST_CHECK (local_float (local, LW_SLIP) < 0.05f);		// straight on: no smoke
 	ride (m, &t, 1000, 25, 400, 400);		// a hard turn to the right
 	local = Movecode_Local (m);
 	turn_slip = local_float (local, LW_SLIP);
 	TEST_CHECK (local_float (local, LW_YAW_RATE) < -0.1f);
 	TEST_CHECK (local_float (local, LW_LEAN) > 0.05f);
-	TEST_CHECK (turn_slip >= 0 && turn_slip <= 1);
+	TEST_CHECK (turn_slip > 0.05f && turn_slip <= 1);		// the turn smokes
 	TEST_CHECK (local_float (local, LW_SKID_VOLUME) == turn_slip);
 	TEST_MSG ("speed %.1f, in the turn: yaw rate %.2f, slip %.3f", speed, local_float (local, LW_YAW_RATE),
 		turn_slip);

@@ -33,9 +33,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * The step is fixed: STEP_MSEC (8 ms). A command adds its msec to the carry, the command time left over from the
  * commands before it (record word 22), and runs every whole step the sum holds (at most 32), so the vehicle handles
  * the same at any command rate. To be drawn smoothly the step writes s.origin between the positions of its last two
- * steps, by the carry over STEP_MSEC (never past the last, which the sweep found clear): the drawn origin is one step
- * behind. The exact position is kept in the record, as the difference from the origin written (POS_REMAINDER at most:
- * above about 8000 units a second a step's travel is held there, so such a vehicle is drawn short of where it is).
+ * steps, by the carry over STEP_MSEC (never past the last, which the sweep found clear, and only where the box it
+ * reports reaches from the last: else at the last): the drawn origin is one step behind. The exact position is kept
+ * in the record, as the difference from the origin written (POS_REMAINDER at most: above about 8000 units a second a
+ * step's travel is held there, so such a vehicle is drawn short of where it is).
  *
  * What moves the vehicle depends only on a trace's fraction, end position, normal, allsolid and startsolid: the
  * server and the client name entities differently, so an entity token only fills groundentity.
@@ -231,7 +232,7 @@ static const kpm_present_t	present[2] =
 		.fov = { 0, 10 },
 		.look = 4,
 		.shake_hz = 7,
-		.smoke_slip = 0.3f,
+		.smoke_slip = 0.05f,
 		.yaw_rate_word = LW_YAW_RATE, .shake_word = LW_SHAKE, .slip_word = LW_SLIP,
 		.contact_word = LW_CONTACT,
 		.num_wheels = 4,
@@ -251,7 +252,7 @@ static const kpm_present_t	present[2] =
 		.fov = { 0, 12 },
 		.look = 6,
 		.shake_hz = 8,
-		.smoke_slip = 0.3f,
+		.smoke_slip = 0.05f,
 		.yaw_rate_word = LW_YAW_RATE, .shake_word = LW_SHAKE, .slip_word = LW_SLIP,
 		.contact_word = LW_CONTACT,
 		.num_wheels = 2,
@@ -692,15 +693,32 @@ static void write_local (const sim_t *s, double throttle)
 	local.contact = s->contact;
 }
 
+// the origin drawn: between the last two steps' positions by the carry, where the box mins..maxs reaches it from the
+// last position (the sweep found both clear, not every point between them: the box can meet an edge there); else the
+// last position
+static void drawn_at (const sim_t *s, const float *mins, const float *maxs, double *drawn)
+{
+	kpm_trace_t	t;
+	int			i;
+
+	for (i = 0 ; i < 3 ; i++)
+		drawn[i] = s->prev[i] + (s->pos[i] - s->prev[i]) * s->carry / STEP_MSEC;
+	trace (s->pos, mins, maxs, drawn, &t);
+	if (t.allsolid || t.startsolid || t.fraction < 1)
+		for (i = 0 ; i < 3 ; i++)
+			drawn[i] = s->pos[i];
+}
+
 static void write_output (const vehicle_t *v, sim_t *s)
 {
 	kpm_out_t	*out = &io.out;
-	double		axis[3][3], drawn, throttle = v_hold (io.in.cmd.forwardmove / FULL_MOVE, -1, 1);
+	double		axis[3][3], drawn[3], throttle = v_hold (io.in.cmd.forwardmove / FULL_MOVE, -1, 1);
 	int32_t		origin;
 	int			i;
 
 	body_axes (v, s, axis);
 	upright_box (axis, out->mins, out->maxs);
+	drawn_at (s, out->mins, out->maxs, drawn);
 
 	out->s.pm_type = io.in.s.pm_type;
 	out->s.pm_flags = (io.in.s.pm_flags & ~PMF_ON_GROUND) | (s->contact ? PMF_ON_GROUND : 0);
@@ -708,9 +726,8 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	out->s.gravity = io.in.s.gravity;
 	out->s.runscale = io.in.s.runscale;
 	for (i = 0 ; i < 3 ; i++)
-	{	// the origin drawn: between the last two steps' positions, by the carry
-		drawn = s->prev[i] + (s->pos[i] - s->prev[i]) * s->carry / STEP_MSEC;
-		origin = eighths (drawn, s->lo, s->hi);
+	{
+		origin = eighths (drawn[i], s->lo, s->hi);
 		out->s.origin[i] = origin;
 		rec.posrem[i] = leftover (s->pos[i], origin, POS_REMAINDER);
 		rec.prevrem[i] = leftover (s->prev[i], origin, POS_REMAINDER);
