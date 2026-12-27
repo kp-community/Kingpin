@@ -1410,6 +1410,37 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 #endif
 
 
+/*
+==================
+CM_OrientedBoxTrace
+
+Nothing hit: fraction 1 at end, on the null surface
+==================
+*/
+trace_t		CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode, int brushmask)
+{
+	trace_t		trace;
+
+	memset (&trace, 0, sizeof(trace));
+	trace.fraction = 1;
+	trace.surface = &(nullsurface.c);
+	VectorCopy (end, trace.endpos);
+
+	return trace;
+}
+
+/*
+==================
+CM_TransformedOrientedTrace
+==================
+*/
+trace_t		CM_TransformedOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int headnode,
+						  int brushmask, const vec3_t origin, const vec3_t angles)
+{
+	return CM_OrientedBoxTrace (start, end, box, headnode, brushmask);
+}
+
+
 
 /*
 ===============================================================================
