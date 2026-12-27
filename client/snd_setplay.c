@@ -1382,10 +1382,9 @@ static setvoice_t *S_SetHoldSwap (int slot, setvoice_t *from, sfx_t *sfx)
 
 qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 {
-	setvoice_t			*v;
-	holdaction_t		action;
-	unsigned long long	step;
-	int					q;
+	setvoice_t		*v;
+	holdaction_t	action;
+	int				q;
 
 	if ((unsigned)slot >= KPM_MAX_VOICES || !sound_started)
 		return false;
@@ -1401,15 +1400,15 @@ qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain)
 	s_holdmark[slot] = 1;
 	if (action == HOLD_WAIT)
 		return true;
-	step = S_SetStep (pitch);
+	if (!v)
+		v = S_SetHoldStart (slot, sfx, 0, SET_GAIN_RAMP);
+	else if (action == HOLD_SWAP)
+		v = S_SetHoldSwap (slot, v, sfx);
+	if (!v)
+		return false;
+	v->step_to = S_SetStep (pitch);
 	if (action != HOLD_KEEP)
-	{
-		v = action == HOLD_START ? S_SetHoldStart (slot, sfx, 0, SET_GAIN_RAMP) : S_SetHoldSwap (slot, v, sfx);
-		if (!v)
-			return false;
-		v->step = step;
-	}
-	v->step_to = step;
+		v->step = v->step_to;
 	q = SS_GainQ16 (gain);
 	if (q != v->gq_target)
 	{
