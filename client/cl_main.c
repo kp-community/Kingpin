@@ -3422,7 +3422,7 @@ static qboolean CL_AsyncActive (void)
 // (cl_pred.c). Only in live play at the real clock: demo playback, fixedtime and timescale keep the view of the commands sent.
 int				cl_async_on;			// this frame took the cl_async path
 int				cl_pending_msec;		// the time the pending command covers; 0 = none
-float			cl_pred_ms;				// the time the prediction newly covers in this frame, ms; 0 = it did not run
+float			cl_pred_ms;				// the time the prediction newly covers in this frame, ms; 0: it did not run
 
 static qboolean CL_SmoothActive (void)
 {

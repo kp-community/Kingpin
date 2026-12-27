@@ -112,8 +112,8 @@ int CL_PredictCheck (prediction_t *p, int ack, const int origin[3], int delta[3]
 // the player was placed by the server: there is no miss to ease out
 void CL_PredictClearError (prediction_t *p);
 
-// the stock vehicles: their movement carries state from one command to the next, so they are predicted from the commands
-// sent only (no pending command, no exact time's fraction)
+// the stock vehicles: their movement carries state from one command to the next, so they are predicted from the
+// commands sent only (no pending command, no exact time's fraction)
 qboolean CL_PmVehicle (int pm_type);
 
 #endif

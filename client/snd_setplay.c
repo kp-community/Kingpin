@@ -1283,8 +1283,8 @@ static setvoice_t *S_SetHoldFind (int slot)
 	return NULL;
 }
 
-// the held voice v of a slot lets go: it fades out, and one of the slot's that is still fading stops, so a slot never has
-// more than two voices
+// the held voice v of a slot lets go: it fades out, and one of the slot's that is still fading stops, so a slot never
+// has more than two voices
 static void S_SetHoldRelease (int slot, setvoice_t *v)
 {
 	int		i;
