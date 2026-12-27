@@ -221,23 +221,27 @@ static void test_local_only (void)
 
 #define SENTENCE	"This server's movement module needs a newer Community Kingpin client."
 
-// the extensions a HELLO lists, by what a client offers: movement modules (and wide movement), the declaring modules, and
-// the oriented trace
+// the extensions a HELLO lists, by what a client offers: movement modules (and wide movement), the declaring modules, the
+// oriented trace and the presentation
 static const char *const	hello_movecode[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NULL };
 static const char *const	hello_modes[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES, NULL };
 static const char *const	hello_all[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
 							NETKPNP_EXT_MOVEORIENTED, NULL };
+static const char *const	hello_four[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
+							NETKPNP_EXT_MOVEORIENTED, NETKPNP_EXT_MOVEPRESENT, NULL };
 static const char *const	hello_wide[] = { KP_MOVE_WIDE_DRAFT1, NULL };
 
 // slot 0 is a new connection whose HELLO lists ext, on a server whose game runs a movement module that declares its
-// movement types and, with oriented, imports the oriented trace; the HELLO is taken
-static void hello (const char *const *ext, qboolean declares, qboolean oriented, qboolean local)
+// movement types, with oriented imports the oriented trace and with presents declares more than KPM_DECL_SIZE_1 bytes
+// (the presentation's view rules); the HELLO is taken
+static void hello (const char *const *ext, qboolean declares, qboolean oriented, qboolean local, qboolean presents)
 {
 	setup ();
 	fake_module = true;
 	svs.frame_msec = 25;
 	fake_declares = declares;
 	fake_imports = oriented ? KPM_IMPORT_TRACE_ORIENTED : NULL;
+	fake_presents = presents;
 	fake_hello_ext = ext;
 	cl->kpnp.hello = false;
 	cl->kpnp.level_due = false;
@@ -262,20 +266,20 @@ static qboolean admitted (void)
 // extension, and the local client without it; a module that does not import it admits the older client
 static void test_door_oriented (void)
 {
-	hello (hello_modes, true, true, false);
+	hello (hello_modes, true, true, false, false);
 	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEORIENTED ")"));
 	TEST_CHECK (cl->state == cs_zombie);
 
-	hello (hello_all, true, true, false);
+	hello (hello_all, true, true, false, false);
 	TEST_CHECK (admitted ());
 
-	hello (hello_modes, true, true, true);
+	hello (hello_modes, true, true, true, false);
 	TEST_CHECK (admitted ());
 
-	hello (hello_modes, true, false, false);
+	hello (hello_modes, true, false, false, false);
 	TEST_CHECK (admitted ());
 
-	hello (hello_movecode, false, true, false);
+	hello (hello_movecode, false, true, false, false);
 	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEORIENTED ")"));
 }
 
@@ -283,26 +287,26 @@ static void test_door_oriented (void)
 // first it lacks (the closed level's when that is the movement modules')
 static void test_door_order (void)
 {
-	hello (hello_movecode, true, true, false);
+	hello (hello_movecode, true, true, false, false);
 	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVEMODES ", " NETKPNP_EXT_MOVEORIENTED ")"));
 
-	hello (hello_movecode, true, false, false);
+	hello (hello_movecode, true, false, false, false);
 	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEMODES ")"));
 
-	hello (hello_wide, true, true, false);
+	hello (hello_wide, true, true, false, false);
 	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ", "
 		NETKPNP_EXT_MOVEORIENTED ")"));
 
-	hello (hello_wide, false, true, false);
+	hello (hello_wide, false, true, false, false);
 	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEORIENTED ")"));
 
-	hello (hello_wide, true, false, false);
+	hello (hello_wide, true, false, false, false);
 	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ")"));
 
-	hello (hello_wide, false, false, false);
+	hello (hello_wide, false, false, false, false);
 	TEST_CHECK (refused ("closed (extension " NETKPNP_EXT_MOVECODE ")"));
 
-	hello (hello_wide, true, true, true);
+	hello (hello_wide, true, true, true, false);
 	TEST_CHECK (admitted ());
 
 	fake_module = false;
@@ -310,6 +314,54 @@ static void test_door_order (void)
 	cl->netchan.remote_address.type = NA_IP;
 	Fake_Connected (1);
 	SV_KpnpFrame ();
+	TEST_CHECK (admitted ());
+}
+
+// a module whose declaration is longer than KPM_DECL_SIZE_1 admits a remote client only when its HELLO lists the
+// presentation's extension too, and the local client without it; one whose declaration is KPM_DECL_SIZE_1 bytes
+// admits the older client
+static void test_door_present (void)
+{
+	hello (hello_all, true, true, false, true);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEPRESENT ")"));
+	TEST_CHECK (cl->state == cs_zombie);
+
+	hello (hello_four, true, true, false, true);
+	TEST_CHECK (admitted ());
+
+	hello (hello_all, true, true, true, true);
+	TEST_CHECK (admitted ());
+
+	hello (hello_all, true, true, false, false);
+	TEST_CHECK (admitted ());
+
+	// a client with the movement modules alone, on a module that declares nothing else
+	hello (hello_movecode, false, false, false, true);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVEPRESENT ")"));
+}
+
+// every gate, in the order MOVECODE, MODES, ORIENTED, PRESENT, in the text of a client that lacks them all: the longest
+// text a client can be closed with, which fits the library's limit
+static void test_door_four (void)
+{
+	const char	*all = "closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEMODES ", "
+		NETKPNP_EXT_MOVEORIENTED ", " NETKPNP_EXT_MOVEPRESENT ")";
+
+	hello (hello_wide, true, true, false, true);
+	TEST_CHECK (refused (all));
+	TEST_CHECK (strlen (fake_close_text) <= KPNP_CLOSE_TEXT_MAX);
+
+	hello (hello_movecode, true, true, false, true);
+	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVEMODES ", " NETKPNP_EXT_MOVEORIENTED ", "
+		NETKPNP_EXT_MOVEPRESENT ")"));
+
+	hello (hello_modes, true, true, false, true);
+	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVEORIENTED ", " NETKPNP_EXT_MOVEPRESENT ")"));
+
+	hello (hello_wide, false, false, false, true);
+	TEST_CHECK (refused ("closed (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVEPRESENT ")"));
+
+	hello (hello_wide, true, true, true, true);
 	TEST_CHECK (admitted ());
 }
 
@@ -322,5 +374,7 @@ TEST_LIST = {
 	{ "local_only", test_local_only },
 	{ "door_oriented", test_door_oriented },
 	{ "door_order", test_door_order },
+	{ "door_present", test_door_present },
+	{ "door_four", test_door_four },
 	{ NULL, NULL }
 };
