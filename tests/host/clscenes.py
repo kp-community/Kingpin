@@ -2265,14 +2265,51 @@ def casings_pause() -> Scene:
         f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 10 ejected, 10 live",
         casing_counts(events=10, ejected=10, expired=0, impacts=11, rests=1),
     ]
-    # after the pause the ejections go on (14 events, 7 casings gone); the counters line also shows the pause counted
-    # as 405 dropped steps of the casings' clock (a hitch)
+    # after the pause the ejections go on (14 events, 4 casings gone); the pause is not counted as dropped steps of the
+    # casings' clock (a hitch), and used up none of their life
     s.prints += [
         *held,
-        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 14 ejected, 7 live",
-        casing_counts(events=14, ejected=14, expired=7, impacts=19, rests=2).replace(
-            "hitch steps dropped 0", "hitch steps dropped 405"
-        ),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 14 ejected, 10 live",
+        casing_counts(events=14, ejected=14, expired=4, impacts=20, rests=2),
+    ]
+    return s
+
+
+@scene
+def casings_pause_demo() -> Scene:
+    """The casings through a paused demo: the session's view weapon throws casings as in casings_pause while the client
+    records; the recording is played back (with developer set, which keeps the screen on through the demo's start, so
+    scenes are built) and paused while casings from its ejections are in the air, then goes on. cl_casinglist before,
+    during and after the pause. A paused demo's server sends nothing, so the client's clock runs on and is set back
+    when the demo goes on; the casings must neither jump nor stand still after it."""
+    s = new(casings_pause_demo, frames=640)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    s.cl(30, "set cl_demowait 1")
+    s.cl(31, "set developer 1")
+    s.sv(0, "model", BOX)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(60, "record cp")
+    s.cl(260, "stop")
+    s.cl(270, "demomap cp.dm2")
+    s.cl(400, "cl_casinglist")
+    s.cl(400, "set paused 1")
+    s.cl(460, "cl_casinglist")
+    s.cl(461, "set paused 0")
+    s.cl(480, "cl_casinglist")
+    s.cl(560, "cl_casinglist")
+    # the same lines before and during the pause; after it, a casing more and no new impact by 480, then three by 560
+    s.prints += [
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 4 ejected, 4 live",
+        casing_counts(events=4, ejected=4, expired=0, impacts=1, rests=0),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 5 ejected, 5 live",
+        casing_counts(events=5, ejected=5, expired=0, impacts=1, rests=0),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 8 ejected, 8 live",
+        casing_counts(events=8, ejected=8, expired=0, impacts=4, rests=0),
     ]
     return s
 

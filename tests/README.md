@@ -712,6 +712,11 @@ Scenes that pin a fix:
   scene's words cannot hold the quotes of its body) and run it: it runs 15 times, then `ALIAS_LOOP_COUNT`, and the
   client goes on. The structured log counts the runs (one `print` line and a `log.repeats` line of 14).
 
+Scenes that pin a fix:
+
+- `casings_pause_demo`: a recording with casings in the air is played back, paused and resumed; `cl_casinglist`
+  before, during and after the pause.
+
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
 whatever the defaults are). Both plays must end without an error with the same digest and the same client-state log,
