@@ -1015,23 +1015,27 @@ def stuff_alias_loop() -> Scene:
     return s
 
 
-@scene
-def stuff_kpnp_refused() -> Scene:
-    """The player turns cl_kpnp on (a scene's client offers protocol 32 only, unless the scene says otherwise), and the
-    server sends the client `set cl_kpnp 0` and `cl_kpnp 0`: the client refuses both by name, as it refuses the other
-    settings only the player may change, and cl_kpnp keeps its value. A server's text cannot change the protocol the
-    player offers."""
-    s = new(stuff_kpnp_refused)
-    s.cl(1, "set cl_kpnp 1")
-    s.sv(ENTER, "stuff", "set cl_kpnp 0\n")
-    s.sv(ENTER + 2, "stuff", "cl_kpnp 0\n")
+def kpnp_refused_lines(s: Scene, held: str) -> None:
+    """the server sends the client `set cl_kpnp 7` and `cl_kpnp 7`, a value neither protocol's play holds: the client
+    refuses both by name and cl_kpnp keeps held, the value the play started with"""
+    s.sv(ENTER, "stuff", "set cl_kpnp 7\n")
+    s.sv(ENTER + 2, "stuff", "cl_kpnp 7\n")
     s.cl(150, "cl_kpnp")
     s.prints += [
-        "cl_kpnp can only be used locally: set cl_kpnp 0",
-        "cl_kpnp can only be used locally: cl_kpnp 0",
-        '"cl_kpnp" is "1"',
+        "cl_kpnp can only be used locally: set cl_kpnp 7",
+        "cl_kpnp can only be used locally: cl_kpnp 7",
+        f'"cl_kpnp" is "{held}"',
     ]
-    s.never.append('"cl_kpnp" is "0"')
+    s.never.append('"cl_kpnp" is "7"')
+
+
+@scene
+def stuff_kpnp_refused() -> Scene:
+    """The server sends the client `set cl_kpnp 7` and `cl_kpnp 7`: the client refuses both by name, as it refuses the
+    other settings only the player may change, and cl_kpnp keeps its value (0: a scene's client offers protocol 32 only,
+    unless the scene says otherwise). A server's text cannot change the protocol the player offers."""
+    s = new(stuff_kpnp_refused)
+    kpnp_refused_lines(s, "0")
     return s
 
 
@@ -3904,7 +3908,15 @@ scene(over_kpnp(stuff_bind_restore, in_game=False))
 scene(over_kpnp(exec_downloaded))
 scene(over_kpnp(exec_server_files))
 scene(over_kpnp(stuff_crash_refused))
-scene(over_kpnp(stuff_kpnp_refused))
+
+
+@scene
+def kpnp_stuff_kpnp_refused() -> Scene:
+    """Over KPNP, with its protocol 32 twin: the server sends the client `set cl_kpnp 7` and `cl_kpnp 7`, and the client
+    refuses both by name and keeps the value it started with (1 over KPNP, 0 in the twin), as in stuff_kpnp_refused."""
+    s = new_kpnp(kpnp_stuff_kpnp_refused)
+    kpnp_refused_lines(s, "1")
+    return s
 
 
 @scene
@@ -4175,25 +4187,35 @@ def kpnp_stuff_signon() -> Scene:
     """A game stuffs protocol 32's sign-on words in the middle of the level to a KPNP client: changing, precache,
     precache 1 and `cmd new`. The client stays in the game: it prints no change of map and goes to no loading plaque
     (with developer set it says changing and precache are protocol 32's sign-on and not run), and the server counts
-    the `new` the client forwards as one sign-on command ignored; the player's ClientBegin runs once. Then the game
-    stuffs reconnect: the client closes its connection with the reason finished, connects again over KPNP and is in
-    the game at the end. No twin: protocol 32 changes level on these words."""
-    s = new_kpnp(kpnp_stuff_signon, frames=550, twin=False)
+    the `new` the client forwards as one sign-on command ignored; the player's ClientBegin runs once. No twin:
+    protocol 32 changes level on these words."""
+    s = new_kpnp(kpnp_stuff_signon, twin=False)
     s.cl(1, "set developer 1")
     for k, text in enumerate(("changing", "precache", "precache 1", "cmd new")):
         s.sv(ENTER + 5 + k, "stuff", text + "\n")
-    s.sv(ENTER + 15, "stuff", "reconnect\n")
     s.prints += [
-        ENTERED,
         '"changing" is protocol 32\'s sign-on: not run on a KPNP connection',
         '"precache" is protocol 32\'s sign-on: not run on a KPNP connection',
-        "reconnecting...",
     ]
+    s.once.append(ENTERED)
     s.never += ["Changing map..."]
+    s.log_count[CLIENT_CLOSED] = 1
+    s.log_count[r"ev=kpnp\.closed conn=\S+ client=.* signon_ignored=1( |$)"] = 1  # the `new`, once
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_stuff_reconnect() -> Scene:
+    """A game stuffs reconnect to a KPNP client in the middle of the level: the client closes its connection with the
+    reason finished, connects again over KPNP and is in the game at the end. No twin: protocol 32's client reconnects
+    through the netchan."""
+    s = new_kpnp(kpnp_stuff_reconnect, frames=550, twin=False)
+    s.sv(ENTER + 5, "stuff", "reconnect\n")
+    s.prints += [ENTERED, "reconnecting..."]
     s.log += [r"ev=kpnp\.closed server=.* reason=finished"]
     s.log_count[CLIENT_CLOSED] = 2  # the first connection's, at the reconnect, and the second's, at the end
     s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 2  # a level on each connection
-    s.log_count[r"ev=kpnp\.closed conn=\S+ client=.* signon_ignored=1( |$)"] = 1  # the `new`, once
     s.log_never += CLOSED_NORMAL
     return s
 
@@ -4202,9 +4224,9 @@ def kpnp_stuff_signon() -> Scene:
 def kpnp_game_sound() -> Scene:
     """A game that writes a sound message itself (message 11: the flags, the sound, the entity and channel, here with
     the volume and the attenuation in the last) over KPNP: three messages to the player alone, the first and the
-    last reliable and the second not, each of a sound the game's sound table names. The client's mixer plays them as
-    over protocol 32; its output is captured (Scene.capture) and the hash file holds the capture's hash. The twin is
-    the protocol 32 client, whose mixer is not captured."""
+    last reliable and the second not, each of a sound the game's sound table names. The three reach the client's
+    mixer: its output is captured (Scene.capture) and the hash file pins the capture's hash. The twin is the protocol
+    32 client, whose client-state log must be the same and whose mixer is not captured."""
     s = new_kpnp(kpnp_game_sound)
     s.capture = True
     s.home_files["sound/gen/hand.wav"] = wav(300)

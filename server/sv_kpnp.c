@@ -225,8 +225,8 @@ static void SVK_GameBytes (client_t *cl, uint32_t kind, const byte *data, int si
 		cl->kpnp.overflowed = true;
 }
 
-// a sound as an event, under the rule of game bytes
-static void SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliable)
+// a sound as an event, under the rule of game bytes; true when the library took it
+static qboolean SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliable)
 {
 	kpnp_event_out	ev;
 
@@ -240,14 +240,14 @@ static void SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliabl
 	{
 	case KPNP_OK:
 		cl->kpnp.counts.sound_events++;
-		break;
+		return true;
 	case KPNP_E_BUFFER:
 	case KPNP_E_LIMIT:
 		if (reliable)
 			cl->kpnp.overflowed = true;
-		break;
+		return false;
 	default:
-		break;
+		return false;
 	}
 }
 
@@ -261,19 +261,16 @@ static void SVK_UnitReader (sizebuf_t *msg, uint32_t kind, const byte *data, int
 }
 
 // a unit of one sound message the game wrote itself, read past its number: a sound event, as the engine's own sound
-// is, when the message ends where the unit does and names an entity and a sound protocol 32's client takes; any other
-// is not sent (KPNP carries no unit of this message)
+// is, when the message ends where the unit does and names an entity protocol 32's client takes; any other, and one the
+// library does not take, is not sent (KPNP carries no unit of this message)
 static void SVK_SoundUnit (client_t *cl, sizebuf_t *msg, qboolean reliable)
 {
 	msgk_sound_t	s;
 
-	if (!MSG_ReadSound (msg, &s) || msg->readcount != msg->cursize || s.entity >= MAX_EDICTS || s.index >= MAX_SOUNDS)
-	{
+	if (MSG_ReadSound (msg, &s) && msg->readcount == msg->cursize && s.entity < MAX_EDICTS && SVK_Sound (cl, &s, reliable))
+		cl->kpnp.counts.game_sounds++;
+	else
 		cl->kpnp.counts.units_unsent++;
-		return;
-	}
-	SVK_Sound (cl, &s, reliable);
-	cl->kpnp.counts.game_sounds++;
 }
 
 // a game unit for a client whose level is sent, by its first message: a sound as an event, any other as game bytes
