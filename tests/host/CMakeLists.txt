@@ -165,7 +165,7 @@ if(KP_KPNP_DIR)
 	add_test(NAME host.game_words
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/gamewords.py" --generated --kingpin $<TARGET_FILE:kingpin>
 			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --out "${_work}/out/gamewords")
-	set_tests_properties(host.game_words PROPERTIES LABELS "host;generated;kpnp" TIMEOUT 600 SKIP_RETURN_CODE 77)
+	set_tests_properties(host.game_words PROPERTIES LABELS "host;generated" TIMEOUT 600 SKIP_RETURN_CODE 77)
 	# a KPNP demo recorded and played by the engine (kpnpdemo.py), on the generated content the replay tests write
 	add_test(NAME host.kpnp_demo
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdemo.py" --kphost $<TARGET_FILE:kphost>

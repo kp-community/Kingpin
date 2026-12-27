@@ -1105,8 +1105,8 @@ qboolean Cmd_LocalOnly (char *name)
 		"gl_driver", "vid_ref", "basedir", "cddir",
 		"log_file", "log_max_mb", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
 		"r_modeltest", "r_fxtest", "r_pbrtest", "condump", "record", "screenshot", "logfile", "gl_log",
-		"setenv", "cl_serverlist", "cl_master", "cl_kpnp", "link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap",
-		"crash", "rcon"
+		"setenv", "cl_serverlist", "cl_master", "cl_kpnp", "link", "nextserver", "unbind", "unbindall",
+		"map", "gamemap", "demomap", "crash", "rcon"
 	};
 	int		i;
 

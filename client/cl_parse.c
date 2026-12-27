@@ -2405,11 +2405,11 @@ static legacy_t CL_LegacyStuffText (qboolean (*words) (const char *text))
 
 	if (net_message.readcount > net_message.cursize)
 		return LEGACY_OK;		// (the caller refuses the unit)
+	Com_DPrintf ("stufftext: %s\n", s);
 	if (words)
 		return words (s) ? LEGACY_OK : LEGACY_DISCONNECT;
 	if (XDL_ParsePatchCmd (s, &p) != XDL_P_NONE)
 		return LEGACY_OK;
-	Com_DPrintf ("stufftext: %s\n", s);
 	Cbuf_AddServerText (s);
 	return LEGACY_OK;
 }

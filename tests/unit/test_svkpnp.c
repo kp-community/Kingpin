@@ -318,6 +318,22 @@ static void test_sound_unsent (void)
 	TEST_CHECK (cl->kpnp.counts.units_unsent == 4 && cl->kpnp.counts.game_sounds == 0);
 }
 
+// a sound unit the library does not take (its buffer is full) is not sent and counted, not counted as a game sound;
+// for a reliable one the client has lost a reliable message, as for game bytes
+static void test_sound_refused (void)
+{
+	setup ();
+	cl->kpnp.level_due = false;
+	fake_event_result = KPNP_E_BUFFER;
+	SV_KpnpUnit (cl, sound_unit (SND_ENT), false, NULL);
+	TEST_CHECK (fake_out_count == 1 && !cl->kpnp.overflowed);
+	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.units_unsent == 1);
+	TEST_CHECK (cl->kpnp.counts.sound_events == 0);
+	SV_KpnpUnit (cl, sound_unit (SND_ENT), true, NULL);
+	TEST_CHECK (fake_out_count == 2 && cl->kpnp.overflowed);
+	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.units_unsent == 2);
+}
+
 // a reliable sound unit written while the client's level is due is held and carried as a sound event once the level
 // is sent, in its order among the units held; an unreliable one is dropped, as any unreliable unit then
 static void test_sound_held (void)
@@ -563,6 +579,7 @@ TEST_LIST = {
 	{ "held_too_big", test_held_too_big },
 	{ "sound_unit", test_sound_unit },
 	{ "sound_unsent", test_sound_unsent },
+	{ "sound_refused", test_sound_refused },
 	{ "sound_held", test_sound_held },
 	{ "sound_gamedata", test_sound_gamedata },
 	{ "unit_others", test_unit_others },
