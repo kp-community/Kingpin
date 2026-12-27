@@ -151,8 +151,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    modes, and a mode is in one entry at most. It is the client's alone: the server reads none of it and it never
  *    changes a step. It applies only to the client's own player, while a step of that mode is the module's and is
  *    predicted (as the view rules), and its flags (KPM_PRESENT_*) say which effects are on; every field that no set flag
- *    uses is 0. A pair (speed[], distance[] and the others) is its first value at speed[0] and below, its second at
- *    speed[1] and above, and in proportion between them; equal speeds step from one to the other at speed[0].
+ *    uses is 0 (all bits 0: a float -0.0 is not). A pair (speed[], distance[] and the others) is its first value at
+ *    speed[0] and below, its second at speed[1] and above, and in proportion between them; equal speeds step from one to
+ *    the other at speed[0].
  *    - KPM_PRESENT_CAMERA: the mode's chase camera (PMF_CHASECAM) is the module's, and its numbers replace cam_dist,
  *      cam_zofs and cam_speed for the mode: speed[] (where the pairs apply, units a second: 0 <= speed[0] <= speed[1]
  *      <= KPM_PRESENT_MAX_SPEED), distance[] (behind the eye, units, 0 to KPM_PRESENT_MAX_DISTANCE), height[] (above it,
@@ -195,8 +196,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * KPM_PRESENT_SHAKE or KPM_PRESENT_LOOK without KPM_PRESENT_CAMERA, a number of a set flag that is not finite or is
  * outside its range, a word that is not one of its kind in the local region, a voice's sound outside 0 to num_values,
  * with KPM_PRESENT_SMOKE num_wheels outside 1 to KPM_MAX_WHEELS or a wheel's point not a number within KPM_MAX_EXTENT
- * of 0, or a field that no set flag uses not 0. A step's io.out.s.pm_type may be 0 to 9 or one of the declared modes
- * (0 to 9 for a module without a declaration).
+ * of 0, or a field that no set flag uses not 0 (all bits 0). A step's io.out.s.pm_type may be 0 to 9 or one of the
+ * declared modes (0 to 9 for a module without a declaration).
  * Advice, not checked: a module that integrates over a command's msec integrates at a fixed step (8 ms, say) and keeps
  * the command time left over in an integer word of its record (the carry): a command adds its msec and runs every whole
  * step the carry then holds, so the module handles the same at any command rate. To be drawn smoothly it writes

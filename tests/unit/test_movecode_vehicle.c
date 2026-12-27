@@ -41,8 +41,8 @@ See the GNU General Public License for more details.
 //                  traces of the largest finite floats  every step taken, every float word finite    nonfinite_world
 //                  commands of 3 ms                     whole steps only: the carry runs 3, 6, 1; the origin is drawn
 //                                                       between the last two steps' positions              carry_draws
-//                  the same ride in 8, 13, 16, 33 ms    the same final state (a command's rate is not a
-//                                                       handling)                                          command_rates
+//                  the same ride in 3, 7, 8, 13, 16 and the same final state (a command's rate is not a
+//                  33 ms commands                       handling)                                          command_rates
 //                  commands that hold no whole step     the wheels' contact and the ground entity as the
 //                                                       step before                                        short_commands
 //                  the local words after steps          each in its range, the rider's own                 local_words
@@ -58,7 +58,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../movecode/vehicle/vehicle_wasm.h"
 
-#define BLESSED_DIGEST	"08acf702e6064f021a3ce1064b36962956c29142dc471055502f905e62043904"
+#define BLESSED_DIGEST	"a7150a03a657ca17f55eb73b2a7640a6b0a2be013a9ff6fae62781015f2e6435"
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
@@ -1027,25 +1027,27 @@ static void test_carry_draws (void)
 	Movecode_Close (m);
 }
 
-// the same ride of 1056 ms in commands of 8, 13, 16 and 33 ms ends in the same state: the module takes the same steps
+// the same ride of 1056 ms in commands of 8, 3, 7, 13, 16 and 33 ms ends in the same state: the module takes the same
+// steps
 static void test_command_rates (void)
 {
-	static const int	chunks[4] = { 8, 13, 16, 33 };
-	tape_step_t	t[4];
+	static const int	chunks[6] = { 8, 3, 7, 13, 16, 33 };
+	tape_step_t	t[6];
 	movecode_t	*m;
-	int			i, k, same = 1;
+	int			i, k, same;
 
 	Fake_Reset ();
 	m = open_module ();
 	TEST_ASSERT (m != NULL);
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 6; i++)
 	{
 		on_floor (&t[i], MODE_CAR);
 		ride (m, &t[i], 1056, chunks[i], 400, 150);
 	}
 	Movecode_Close (m);
-	for (i = 1; i < 4; i++)
+	for (i = 1; i < 6; i++)
 	{
+		same = 1;
 		for (k = 0; k < 3; k++)
 		{
 			same &= fabsf (true_at (&t[i], k) - true_at (&t[0], k)) < 0.05f;
@@ -1055,11 +1057,11 @@ static void test_command_rates (void)
 		same &= fabsf (word_float (&t[i].state, 0) - word_float (&t[0].state, 0)) < 0.001f;		// the heading
 		same &= fabsf (word_float (&t[i].state, 10) - word_float (&t[0].state, 10)) < 1;		// the engine's speed
 		same &= t[i].state.words[WORD_CARRY] == 0 && t[i].state.words[20] == t[0].state.words[20];	// the gear
+		TEST_CHECK_ (same, "%d ms commands end as %d ms commands", chunks[i], chunks[0]);
 		TEST_MSG ("%d ms commands: at %.3f %.3f, %.2f %.2f; %d ms commands: at %.3f %.3f, %.2f %.2f", chunks[0],
 			true_at (&t[0], 0), true_at (&t[0], 1), word_float (&t[0].state, 0), word_float (&t[0].state, 10),
 			chunks[i], true_at (&t[i], 0), true_at (&t[i], 1), word_float (&t[i].state, 0), word_float (&t[i].state, 10));
 	}
-	TEST_CHECK (same);
 	TEST_CHECK (true_at (&t[0], 0) > 64 || true_at (&t[0], 1) > 64);		// the ride went somewhere
 }
 

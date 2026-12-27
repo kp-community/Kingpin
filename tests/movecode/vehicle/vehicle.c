@@ -34,7 +34,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * commands before it (record word 22), and runs every whole step the sum holds (at most 32), so the vehicle handles
  * the same at any command rate. To be drawn smoothly the step writes s.origin between the positions of its last two
  * steps, by the carry over STEP_MSEC (never past the last, which the sweep found clear): the drawn origin is one step
- * behind. The exact position is kept in the record, as the difference from the origin written (POS_REMAINDER at most).
+ * behind. The exact position is kept in the record, as the difference from the origin written (POS_REMAINDER at most:
+ * above about 8000 units a second a step's travel is held there, so such a vehicle is drawn short of where it is).
  *
  * What moves the vehicle depends only on a trace's fraction, end position, normal, allsolid and startsolid: the
  * server and the client name entities differently, so an entity token only fills groundentity.
@@ -45,7 +46,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   2  grip, thousandths of the weight on a wheel that it can push sideways: 100 to 3000 (car 1000, bike 1100)
  *   3  the skid sound: a sound index the game sets; the module does not read it, the presentation's second voice plays it
  *   4  the handling preset, 0 to 1: 0 the vehicle's own, 1 a looser one (the grip times 0.7)
- *   5  a grip in thousandths, 100 to 3000, that replaces the one the preset gives (0: the preset's)
+ *   5  the grip, thousandths of the one the preset gives: 100 to 3000 (0: the preset's)
  *
  * The state record: 20 float words, then 3 integer words. A record of all zeros is a fresh start (the body's heading
  * from the view's yaw); every step sets KEPT, so a record a step wrote is never all zeros. The car leaves 12 and 13
@@ -99,7 +100,7 @@ IMPORT(kp_trace_oriented) void kp_trace_oriented (int32_t offset, int32_t length
 #define MODE_CAR		16
 #define MODE_BIKE		17
 #define PMF_ON_GROUND	4			// pmove_state_t's flag: on the ground
-#define KEPT			0x100		// record word 15: a step wrote the record
+#define KEPT			0x100		// record word 21: a step wrote the record
 
 #define UNITS			32.0		// units a metre
 #define STEP_MSEC		8			// the fixed step, milliseconds
@@ -295,7 +296,7 @@ static void setup (const vehicle_t *v, sim_t *s)
 
 	s->power = 1000 * value (io.in.values[0], v->power, 1, 2000);
 	s->mass = value (io.in.values[1], v->mass, 50, 20000);
-	s->grip = value (io.in.values[VALUE_GRIP], grip, 100, 3000) / 1000;
+	s->grip = grip * value (io.in.values[VALUE_GRIP], 1000, 100, 3000) / 1000000;
 }
 
 // a trace through the world; every coordinate held to what a host call takes
@@ -440,7 +441,7 @@ static void read_state (sim_t *s)
 	s->engine = v_hold (rec.engine, 0, REDLINE);
 	s->steer = v_hold (rec.steer, -MAX_STEER, MAX_STEER);
 	s->lean = v_hold (rec.lean, -MAX_LEAN, MAX_LEAN);
-	s->leanrate = 0;
+	s->leanrate = v_hold (rec.leanrate, -100, 100);
 	s->gear = fresh || rec.gear < -1 || rec.gear > 5 || !rec.gear ? 1 : rec.gear;
 	s->contact = rec.contact & 15;
 	s->shake = v_hold (rec.shake, 0, SHAKE_MAX);
@@ -753,13 +754,14 @@ EXPORT(kp_move) void kp_move (void)
 	s.grad[0] = s.grad[1] = 0;
 	steps = (s.carry + msec) / STEP_MSEC;
 	s.carry = (s.carry + msec) % STEP_MSEC;
+	if (!steps || !(rec.contact & KEPT))
+		ground (v, &s);		// the wheels on the ground: for the box's ground entity when no whole step runs, and for
+							// a fresh start's first step, which then drives as any other
 	for (i = 0 ; i < steps ; i++)
 	{
 		for (j = 0 ; j < 3 ; j++)
 			s.prev[j] = s.pos[j];
 		substep (v, &s, STEP_MSEC / 1000.0);
 	}
-	if (!steps)
-		ground (v, &s);		// a command with no whole step still finds the ground, for the box's ground entity
 	write_output (v, &s);
 }
