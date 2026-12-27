@@ -43,6 +43,7 @@ struct movecode_s
 	int32_t			stack;
 	qboolean		running;				// a step is in the module: still set at the next step, it was left by longjmp
 	pmove_t			*pm;					// the world of the step running, NULL between steps
+	const pmworld_t	*world;					// the world of its oriented traces (NULL: they trap), NULL between steps
 	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
 	struct edict_s	*tokens[KPM_MAX_TOKENS];
 	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
@@ -51,6 +52,7 @@ struct movecode_s
 	kpm_decl_t		decl;					// checked; without the export no mode is listed (every type runs, 0 to
 											// PM_FREEZE may be written), KPM_NUM_VALUES values are read, no words kept
 	int				words;					// the state record's words, decl's floats and integers together
+	int				imports;				// the host calls the module imports (Movecode_ImportBit's bits)
 };
 
 // the step's output fields that are 32-bit integers, and their ranges; on a wide step every value of a wide field is in
@@ -197,6 +199,14 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 	}
 	memcpy (memory + offset, &out, sizeof(out));
 	return 0;
+}
+
+// KPM_IMPORT_TRACE_ORIENTED: not answered by this build
+static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
+{
+	movecode_t	*m = ctx;
+
+	return MC_Refuse (m, "%s is not answered by this build", KPM_IMPORT_TRACE_ORIENTED);
 }
 
 // KPM_IMPORT_POINTCONTENTS
@@ -398,12 +408,14 @@ Movecode_Open
 */
 movecode_t *Movecode_Open (const byte *data, int length, char *why, int whysize)
 {
-	static const mcrt_host_t	host = { MC_Trace, MC_PointContents };
+	static const mcrt_host_t	host = { MC_Trace, MC_PointContents, MC_TraceOriented };
 	movecode_t					*m;
+	int							imports;
 
-	if (!Movecode_Check (data, length, why, whysize))
+	if (!Movecode_CheckImports (data, length, &imports, why, whysize))
 		return NULL;
 	m = Z_Malloc (sizeof(*m));
+	m->imports = imports;
 	m->rt = Mcrt_Load (data, length, &host, m, why, whysize);
 	if (!m->rt || !MC_Start (m, why, whysize))
 	{
@@ -633,12 +645,32 @@ static qboolean MC_Take (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *
 	return true;
 }
 
+// a step begins: its worlds, no tokens or traces yet, and the mark of a step in the module
+static void MC_Begin (movecode_t *m, pmove_t *pm, const pmworld_t *world)
+{
+	m->pm = pm;
+	m->world = world;
+	m->numtokens = 0;
+	m->traces.traces = m->traces.startsolid = m->traces.allsolid = 0;
+	m->traces.stopped = false;
+	m->running = true;
+}
+
+// the step has left the module: no step and no worlds
+static void MC_End (movecode_t *m)
+{
+	m->running = false;
+	m->pm = NULL;
+	m->world = NULL;
+}
+
 /*
 =================
 Movecode_Run
 =================
 */
-qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
+qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world,
+	char *why, int whysize)
 {
 	byte		*memory = MC_Restore (m, why, whysize);
 	qboolean	called;
@@ -647,14 +679,9 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 		return false;
 	MC_Write (m, memory, pm, step, state);
 
-	m->pm = pm;
-	m->numtokens = 0;
-	m->traces.traces = m->traces.startsolid = m->traces.allsolid = 0;
-	m->traces.stopped = false;
-	m->running = true;
+	MC_Begin (m, pm, world);
 	called = MC_Call (m, m->move, NULL, why, whysize);
-	m->running = false;
-	m->pm = NULL;
+	MC_End (m);
 	return called && MC_Take (m, pm, step, state, why, whysize);
 }
 
@@ -745,4 +772,14 @@ Movecode_Declares
 qboolean Movecode_Declares (const movecode_t *m)
 {
 	return m->declares;
+}
+
+/*
+=================
+Movecode_Imports
+=================
+*/
+qboolean Movecode_Imports (const movecode_t *m, const char *name)
+{
+	return (m->imports & Movecode_ImportBit (name)) != 0;
 }

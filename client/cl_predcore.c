@@ -131,7 +131,7 @@ static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *ste
 	memcpy (step->values, in->values, sizeof(step->values));
 	if (step->wide)
 	{
-		in->move (pm, step, state);
+		in->move (pm, step, state, &in->world);
 		return;
 	}
 	for (i = 0; i < 3; i++)
@@ -139,7 +139,7 @@ static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *ste
 		pm->s.origin[i] = (short)w->origin[i];
 		pm->s.velocity[i] = (short)w->velocity[i];
 	}
-	in->move (pm, step, state);
+	in->move (pm, step, state, &in->world);
 	PM_WidenState (&pm->s, w);
 }
 

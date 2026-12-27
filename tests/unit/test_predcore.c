@@ -119,7 +119,7 @@ static int no_contents (vec3_t point)
 // ---- the input ----
 
 // the engine's own step as a step function, as the client predicts the engine's movement
-static void Native_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+static void Native_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	PM_Step (pm, step);
 }
@@ -739,7 +739,7 @@ static struct
 
 // records each step's command, rounding and values, moves the player 8 units along x and gives vehicle angles of its
 // own; it changes the values it was given, which no later step may see
-static void Record_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+static void Record_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	if (rec.count < REC_MAX)
 	{
@@ -808,7 +808,7 @@ static struct
 
 // records the movement state record each step was given and writes its words + 1 into it, as a module that keeps
 // state from one step to the next; it does not move the player
-static void State_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+static void State_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	int		i;
 

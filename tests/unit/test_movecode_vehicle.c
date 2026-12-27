@@ -433,7 +433,7 @@ static qboolean step (movecode_t *m, tape_step_t *t)
 		memset (t->state.words, 0, sizeof(t->state.words));
 		t->state.mode = t->pm.s.pm_type;
 	}
-	return Movecode_Run (m, &t->pm, &t->step, &t->state, why, sizeof(why));
+	return Movecode_Run (m, &t->pm, &t->step, &t->state, NULL, why, sizeof(why));
 }
 
 typedef struct

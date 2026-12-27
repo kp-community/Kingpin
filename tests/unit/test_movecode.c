@@ -560,7 +560,7 @@ static void Test_Refused (movecode_t *m, pmove_t *pm, const char *expect)
 	memset (&step, 0x55, sizeof(step));
 	step.wide = NULL;
 	stepbefore = step;
-	TEST_CHECK (!Movecode_Run (m, pm, &step, NULL, why, sizeof(why)));
+	TEST_CHECK (!Movecode_Run (m, pm, &step, NULL, NULL, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, expect) != NULL, "reason \"%s\" has \"%s\"", why, expect);
 	TEST_CHECK (Test_SameStep (pm, &before));
 	TEST_CHECK (step.snap_nearest == stepbefore.snap_nearest && Test_SameVec (step.vehicle_vec, stepbefore.vehicle_vec));
@@ -573,7 +573,7 @@ static qboolean Test_Run (movecode_t *m, pmove_t *pm)
 	qboolean	ran;
 
 	memset (&step, 0, sizeof(step));
-	ran = Movecode_Run (m, pm, &step, NULL, why, sizeof(why));
+	ran = Movecode_Run (m, pm, &step, NULL, NULL, why, sizeof(why));
 	TEST_CHECK_ (ran, "run: %s", why);
 	return ran;
 }
@@ -908,7 +908,7 @@ static void Test_Abandon (movecode_t *m, pmove_t *pm)
 	world_escape = true;
 	if (setjmp (world_jump))
 		return;
-	Movecode_Run (m, pm, &step, NULL, why, sizeof(why));
+	Movecode_Run (m, pm, &step, NULL, NULL, why, sizeof(why));
 	TEST_CHECK_ (false, "the step returned: %s", why);
 }
 
@@ -1078,7 +1078,7 @@ static qboolean Test_RunWide (movecode_t *m, pmove_t *pm, pmwide_t *w)
 
 	memset (&step, 0, sizeof(step));
 	step.wide = w;
-	ran = Movecode_Run (m, pm, &step, NULL, why, sizeof(why));
+	ran = Movecode_Run (m, pm, &step, NULL, NULL, why, sizeof(why));
 	TEST_CHECK_ (ran, "run: %s", why);
 	return ran;
 }
@@ -1124,7 +1124,7 @@ static void test_run_wide (void)
 	before = w;
 	memset (&step, 0, sizeof(step));
 	step.wide = &w;
-	TEST_CHECK (!Movecode_Run (m, &pm, &step, NULL, why, sizeof(why)));
+	TEST_CHECK (!Movecode_Run (m, &pm, &step, NULL, NULL, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "kp_move wrote s.delta_angles -32769 (-32768 to 32767)") != NULL, "reason \"%s\"", why);
 	TEST_CHECK (!memcmp (&w, &before, sizeof(w)) && pm.s.delta_angles[0] == 0);
 	Movecode_Close (m);
@@ -1146,7 +1146,7 @@ static void test_run_values (void)
 	step.values[0] = 77;
 	step.values[PM_NUM_VALUES - 1] = PMF_DUCKED;
 	memcpy (before, step.values, sizeof(before));
-	TEST_CHECK_ (Movecode_Run (m, &pm, &step, NULL, why, sizeof(why)), "run: %s", why);
+	TEST_CHECK_ (Movecode_Run (m, &pm, &step, NULL, NULL, why, sizeof(why)), "run: %s", why);
 	TEST_CHECK (pm.s.pm_time == 77 && pm.s.pm_flags == PMF_DUCKED);
 	TEST_CHECK (!memcmp (step.values, before, sizeof(before)));
 	Test_Pmove (&pm);
@@ -1199,7 +1199,7 @@ static qboolean Test_StepState (movecode_t *m, pmove_t *pm, pmstate_t *state, ch
 	memset (&step, 0, sizeof(step));
 	step.values[0] = 5;
 	PM_SetType (&pm->s, 16);
-	return Movecode_Run (m, pm, &step, state, why, whysize);
+	return Movecode_Run (m, pm, &step, state, NULL, why, whysize);
 }
 
 // a record: 2.0 in float word 0, 40 in integer word 1, the rest 0x5A bytes
@@ -1578,7 +1578,7 @@ static void test_run_values_count (void)
 		memcpy (before, step.values, sizeof(before));
 		Test_Pmove (&pm);
 		TEST_CASE_ ("%d values", cases[i].num_values);
-		TEST_CHECK_ (Movecode_Run (m, &pm, &step, NULL, why, sizeof(why)), "%s", why);
+		TEST_CHECK_ (Movecode_Run (m, &pm, &step, NULL, NULL, why, sizeof(why)), "%s", why);
 		TEST_CHECK_ (pm.s.gravity == cases[i].gravity && pm.s.runscale == cases[i].runscale
 			&& pm.watertype == cases[i].watertype, "gravity %d, runscale %d, watertype %d", pm.s.gravity, pm.s.runscale,
 			pm.watertype);

@@ -26,18 +26,47 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * only; an engine may refuse anything later. On a level the game declared wide (game/kp_move_wide.h) the player's
  * position and velocity are 32-bit values (kpm_in_t.wide is 1); on any other level they are protocol 32's 16 bits.
  *
- * The module may import these two functions from KPM_IMPORT_MODULE (either, both or neither), with exactly these types;
- * any other import, or either of these with another type, refuses the file. As a module's C source declares them:
+ * The module may import these three functions from KPM_IMPORT_MODULE (any of them, all or none), with exactly these
+ * types; any other import, or one of these with another type, refuses the file. As a module's C source declares them:
  *
  *   void    kp_trace (float start_x, float start_y, float start_z, float mins_x, float mins_y, float mins_z,
  *                     float maxs_x, float maxs_y, float maxs_z, float end_x, float end_y, float end_z,
  *                     int32_t offset, int32_t length);
  *   int32_t kp_pointcontents (float x, float y, float z);
+ *   void    kp_trace_oriented (int32_t offset, int32_t length);
  *
  *  - KPM_IMPORT_TRACE: the engine traces the box through the world and writes one kpm_trace_t at offset in the module's
  *    memory; length is sizeof (kpm_trace_t). A pair that does not name a record inside the memory traps the call, and so
  *    does a trace after the step's KPM_MAX_TOKENS entity tokens are used up.
  *  - KPM_IMPORT_POINTCONTENTS: the contents at that point.
+ *  - KPM_IMPORT_TRACE_ORIENTED: the engine sweeps a box with axes of its own through the world. The module fills the
+ *    kpm_otrace_t at offset in its memory (length is sizeof (kpm_otrace_t)): where the box's origin goes from and to,
+ *    the box about its origin along its axes, the axes in the world and the contents that stop it. These are checked in
+ *    this order, each trapping the call before the world is asked ("within" includes the limit): a step is running;
+ *    the step has a world for these sweeps; the pair names a record inside the memory and length is its size; the
+ *    step's KPM_MAX_TOKENS entity tokens are not used up; start and end are numbers within KPM_MAX_COORD of 0; mins and
+ *    maxs are numbers within KPM_MAX_EXTENT of 0, each min not above its max; each component of the axes is a number
+ *    within 2 of 0, each axis is of unit length (its dot product with itself within KPM_AXIS_TOLERANCE of 1) and each
+ *    pair is at right angles (their dot product within KPM_AXIS_TOLERANCE of 0). The axes have no names and their
+ *    handedness is not checked: the box is mins to maxs along axis[0], axis[1] and axis[2]. Advice, not checked: a
+ *    right-handed set (forward, left and up, from the module's own vectors) is the usual one.
+ *    Only out is written, and it holds what KPM_IMPORT_TRACE's record holds. Its plane is the face of the brush the box
+ *    stopped at, or, where the box meets an edge or a corner of it, the plane that separates them there, with the
+ *    brush's extent along the plane's normal as dist; its surface flags are those of the brush side that entered last.
+ *    The sweep never gives more contact than the box trace's planes would give that box; identity axes are not
+ *    promised to answer as kp_trace does. A start equal to the end is a position test. The mask is the module's to pick
+ *    (from pm_type for the dead, as the engine's movement does); kp_trace's is the game's, and the client's kp_trace
+ *    uses MASK_PLAYERSOLID. Its entity token follows kp_trace's rule, from the same budget. The engine uses no
+ *    trigonometry on the record's values.
+ *    The world: on the server, the engine's map, its brush models turned with their entities and the solid entities'
+ *    boxes upright, by gi.trace's rules with the moving player's entity as the pass entity. The game library's pm.trace
+ *    is not asked for these sweeps, though the module's kp_trace calls still go to it; on a wide level
+ *    (game/kp_move_wide.h) these sweeps go to the engine's world too, as the client's kp_trace does. A step that is no
+ *    player's command clips no entity box, but still the brush models. On the client, the snapshot's entities as its kp_trace
+ *    sees them, its own player left out.
+ *    Growth: a new ability is a new import. An engine without an import refuses a module that imports it: as a server
+ *    it does not run the module, as a client it does not predict with it; over KPNP a server that has the import's gate
+ *    closes such a client at its HELLO first. A change to this record that a module can observe takes a new draft gate.
  * Every float argument of a host call must be a number in its range: a coordinate (a trace's start and end, the point)
  * from -KPM_MAX_COORD to KPM_MAX_COORD, a trace's mins and maxs from -KPM_MAX_EXTENT to KPM_MAX_EXTENT. Any other value
  * traps the call, and so does a host call made outside KPM_EXPORT_MOVE (from KPM_EXPORT_IO_OFFSET, say).
@@ -119,9 +148,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
  * 16 a command), which keeps it stable at any msec.
  *
- * This is version 1 of the interface. Community Kingpin 1.23 released it as a draft; since then it has grown only by
- * fields a module that does not know them need not set (the declaration carries its own size), and a module built
- * for 1.23 runs as it did.
+ * This is version 1 of the interface, a draft, carried under the KPNP draft gate KP_DRAFT_MOVECODE_1. Community Kingpin
+ * 1.23 released it as a draft; a module built for 1.23 runs as it did. A change that a module or the other side can
+ * observe is announced by a new draft gate: for the base interface (a record every module uses, its layout or meaning)
+ * a new number of the base gate (KP_DRAFT_MOVECODE_2); for an addition that only the modules using it observe, a gate
+ * of the addition's own, so that the base gate keeps its meaning and an older engine is told apart without renaming
+ * the whole interface: KP_DRAFT_MOVE_MODES_1 for the declaration, KP_DRAFT_MOVE_ORIENTED_1 for
+ * KPM_IMPORT_TRACE_ORIENTED and its record. A module that uses neither runs on any engine that has
+ * KP_DRAFT_MOVECODE_1. While the interface is a draft, a new ability comes as a new host call (an engine without it
+ * refuses the module at load) or at the end of the declaration (its size telling which).
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -146,6 +181,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_MODES		16			// the movement types one module declares, at most
 #define KPM_MAX_STATE		64			// a state record's words, floats and integers together, at most
 #define KPM_DECL_SIZE_1		88			// a declaration without view rules (kpm_decl_t up to state_offset), as 1.23 has it
+#define KPM_AXIS_TOLERANCE	(1.0f / 4096)	// how far an oriented trace's axes may be from unit length and right angles
 
 // a declared mode's view rules on the client (kpm_decl_t.view)
 #define KPM_VIEW_ROLL			1		// the first-person view rolls by vehicle_vec[2]
@@ -157,6 +193,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_IMPORT_MODULE			"env"
 #define KPM_IMPORT_TRACE			"kp_trace"
 #define KPM_IMPORT_POINTCONTENTS	"kp_pointcontents"
+#define KPM_IMPORT_TRACE_ORIENTED	"kp_trace_oriented"
 #define KPM_EXPORT_MEMORY			"memory"
 #define KPM_EXPORT_IO_OFFSET		"kp_io_offset"
 #define KPM_EXPORT_MOVE				"kp_move"
@@ -206,7 +243,9 @@ typedef struct
 	int32_t		touch[KPM_MAXTOUCH];	// tokens of the entities touched, as this call's traces gave them
 	float		viewangles[3];		// clamped as the movement clamps them; -KPM_MAX_ANGLE to KPM_MAX_ANGLE
 	float		viewheight;			// -KPM_MAX_EXTENT to KPM_MAX_EXTENT
-	float		mins[3], maxs[3];	// the bounding box; -KPM_MAX_EXTENT to KPM_MAX_EXTENT
+	float		mins[3], maxs[3];	// the bounding box; -KPM_MAX_EXTENT to KPM_MAX_EXTENT. The upright box other
+									// entities and the stuck watch see: a module that traces an oriented body keeps
+									// this box inside that body
 	int32_t		groundentity;		// token of the entity stood on (from this call's traces), 0 = none
 	int32_t		watertype;			// CONTENTS_* bits of the water the player is in (any set)
 	int32_t		waterlevel;			// 0 to 3
@@ -230,6 +269,18 @@ typedef struct
 	int32_t		ent;				// token of the entity the trace names, the world included; 0 = none. On the server
 									// a trace that hits nothing names the world too, on the client it names none
 } kpm_trace_t;
+
+// one oriented trace (KPM_IMPORT_TRACE_ORIENTED): what the module asks, and the engine's answer
+typedef struct
+{
+	float		start[3], end[3];	// where the box's origin goes from and to; each within KPM_MAX_COORD of 0
+	float		mins[3], maxs[3];	// the box about its origin along axis[0..2]; each within KPM_MAX_EXTENT of 0, each
+									// min not above its max
+	float		axis[3][3];			// the box's axes in the world: components within 2 of 0; unit length and at right
+									// angles within KPM_AXIS_TOLERANCE; no names, no handedness
+	int32_t		mask;				// CONTENTS_* bits that stop it (any set)
+	kpm_trace_t	out;				// written by the engine, and nothing else of the record
+} kpm_otrace_t;
 
 // the record the module keeps at KPM_EXPORT_IO_OFFSET
 typedef struct
@@ -259,6 +310,8 @@ _Static_assert (sizeof (kpm_cmd_t) == 40, "kpm_cmd_t is 40 bytes");
 _Static_assert (sizeof (kpm_in_t) == 172, "kpm_in_t is 172 bytes");
 _Static_assert (sizeof (kpm_out_t) == 260, "kpm_out_t is 260 bytes");
 _Static_assert (sizeof (kpm_trace_t) == 60, "kpm_trace_t is 60 bytes");
+_Static_assert (sizeof (kpm_otrace_t) == 148, "kpm_otrace_t is 148 bytes");
+_Static_assert (offsetof (kpm_otrace_t, out) == 88, "kpm_otrace_t's answer starts at 88");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
 _Static_assert (sizeof (kpm_decl_t) == 216, "kpm_decl_t is 216 bytes");
 _Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, view), "a 1.23 declaration ends where the view rules begin");

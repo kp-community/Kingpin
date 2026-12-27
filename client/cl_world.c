@@ -148,6 +148,29 @@ trace_t		CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t m
 	return t;
 }
 
+/*
+================
+CL_WorldOrientedTrace
+
+The upright box that holds box (CMO_Body) through the map alone, which stops it at the contents in clip->world_mask.
+================
+*/
+trace_t		CL_WorldOrientedTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmobox_t *box,
+	const cl_clip_t *clip)
+{
+	cmobody_t	body;
+	vec3_t		from, to;
+	trace_t		t;
+
+	CMO_Body (box, &body);
+	VectorCopy (start, from);
+	VectorCopy (end, to);
+	t = CM_BoxTrace (from, to, body.bounds[0], body.bounds[1], 0, clip->world_mask);
+	if (t.fraction < 1.0)
+		t.ent = (struct edict_s *)1;
+	return t;
+}
+
 #define FLAME_ALPHA_STEP		4	// units the world trace moves on to leave a see-through brush
 
 // the world trace of the flame: it goes on past each see-through brush it hits

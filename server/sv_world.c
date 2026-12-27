@@ -680,3 +680,19 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 	return clip.trace;
 }
 
+/*
+==================
+SV_MoveOrientedTrace
+
+The box through the map alone, as the world entity's
+==================
+*/
+trace_t SV_MoveOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+{
+	trace_t		trace;
+
+	trace = CM_OrientedBoxTrace (start, end, box, 0, mask);
+	trace.ent = ge->edicts;
+	return trace;
+}
+

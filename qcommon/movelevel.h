@@ -43,8 +43,10 @@ See the GNU General Public License for more details.
 typedef void (*pmovefn_t) (pmove_t *pm);
 
 // the server: loads the module at path (game-relative; empty: none) for the game being started, and returns what goes in
-// the game library's Pmove slot: Movelevel_Server when the module loaded, else Pmove. A module of the last game is let go first
-pmovefn_t	Movelevel_ServerStart (const char *path);
+// the game library's Pmove slot: Movelevel_Server when the module loaded, else Pmove. A module of the last game is let
+// go first. trace_oriented is the server's world for the module's oriented traces, kept while the module is (NULL: they
+// trap)
+pmovefn_t	Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented);
 
 // lets the server's module go (SV_ShutdownGameProgs: the game library is unloaded), and the player bound by
 // Movelevel_ServerPlayer with it: an error can long-jump out of the library's ClientThink, and the slots go with the game
@@ -78,6 +80,9 @@ int			Movelevel_ServerStateRefused (const int *words);
 // whether the server's module declares its movement types and state record (Movecode_Declares); false when the server
 // runs none
 qboolean	Movelevel_ServerDeclares (void);
+
+// whether the server's module imports host call name (Movecode_Imports); false when the server runs none
+qboolean	Movelevel_ServerImports (const char *name);
 
 // the words a step of movement type pm_type would read from state (PM_STATE_WORDS of them): state's, or zeros when it
 // is another type's (the owner rule, which each step applies to the record itself); state is not changed

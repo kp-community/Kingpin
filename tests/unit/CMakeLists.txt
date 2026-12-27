@@ -50,7 +50,9 @@ kp_unit_test(srvlist ../../client/cl_srvlist.c)
 kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
 # the write log and the item reader of the message buffers (GAMEDATA)
 kp_unit_test(msgitems ../../qcommon/msg.c)
-kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
+kp_unit_test(world ../../client/cl_world.c ../../qcommon/cmobox.c fakes_cm.c)
+# the two worlds of a movement module's oriented traces, the server's and the client's, on one collision model
+kp_unit_test(otrace_agree ../../client/cl_world.c ../../server/sv_world.c ../../qcommon/cmobox.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 # the client's prediction watch, with a fake world and the fake log
 kp_unit_test(predwatch ../../client/cl_predwatch.c ../../qcommon/movewatch.c)
