@@ -18,8 +18,6 @@ See the GNU General Public License for more details.
 #include "cl_camcore.h"
 #include "cl_modview.h"
 
-void CL_SmokePuff (vec3_t org, vec3_t vel);	// TEMPORARY until client.h has it
-
 #define MODVIEW_FOV_MIN		10		// the field of view the mode's own cannot take the view's below, degrees
 #define MODVIEW_FOV_MAX		170		// nor above (the renderer refuses a field of view above 179)
 #define MODVIEW_PUFF_RATE	40		// puffs a second from a wheel whose slip is a whole 1 above smoke_slip
