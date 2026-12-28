@@ -97,7 +97,9 @@ See the GNU General Public License for more details.
 //                    numbers, words, voices, the stat's values, wheels, unused fields) and the
 //                    boundaries that pass
 //                    a list voice with no list, a sound word without its flag; the flags 1024 and   decl_present_bits
-//                    2048 as voices 4 and 5, 16384 as the aim, 32768 as the stat
+//                    2048 as voices 4 and 5
+//                    the flags 16384 as the aim and 32768 as the stat; a voice's fault before the   decl_present_aim_stat
+//                    stat's
 //                    the table inside the memory, a mode twice; each mode's entry through           decl_present_table
 //                    Movecode_View, a copy the module keeps; none for a mode without one
 //   Movecode_Run     the local words after a step that succeeds; none before, after a refused      run_local
@@ -2938,7 +2940,7 @@ static void test_decl_present (void)
 #undef PFI
 #undef ALL
 
-// 64 bytes of names
+// names of 16 and 63 bytes
 #define A16		"aaaaaaaaaaaaaaaa"
 #define A63		A16 A16 A16 "aaaaaaaaaaaaaaa"
 
@@ -3096,7 +3098,7 @@ static qboolean Test_OpenEntry (const kpm_present_t *p, int sound_count, char *w
 }
 
 // a list voice with no list; a sound word without its voice's flag; the flags by number: 1024 and 2048 are voices 4
-// and 5, 16384 the aim (with the camera), 32768 the stat
+// and 5
 static void test_decl_present_bits (void)
 {
 	kpm_present_t	p;
@@ -3134,6 +3136,13 @@ static void test_decl_present_bits (void)
 	TEST_CHECK (!Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].voice[5].volume_word is 1, without its flag (0)"), "%s",
 		why);
+}
+
+// the flags by number: 16384 is the aim (with the camera), 32768 the stat; a voice's fault is said before the stat's
+static void test_decl_present_aim_stat (void)
+{
+	kpm_present_t	p;
+	char			why[256];
 
 	TEST_CASE ("16384 with the camera");
 	Test_PresentFull (&p, 16);
@@ -3359,6 +3368,7 @@ TEST_LIST = {
 	{ "decl_sound_view", test_decl_sound_view },
 	{ "decl_present", test_decl_present },
 	{ "decl_present_bits", test_decl_present_bits },
+	{ "decl_present_aim_stat", test_decl_present_aim_stat },
 	{ "decl_present_table", test_decl_present_table },
 	{ "run_local", test_run_local },
 	{ "run_local_none", test_run_local_none },

@@ -123,7 +123,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * the last, one layer plays alone). A voice keeps its layer while it is heard: when the layer it should play differs from
  * the one it had at the command's start its volume is 0 for the command, and only then does its entry move. A layer
  * past a pair's first goes to the voice of its own parity, so each voice holds a layer from the first step (voice 1 of
- * each pair the second layer, at volume 0). The pair on load plays at the load, the pair off load at one less it.
+ * each pair the second layer, at volume 0). The pair on load plays at the load, the pair off load at what is left of it.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -834,8 +834,9 @@ static float leftover (double x, int32_t stored, double bound)
 	return (float)v_hold (x - stored / 8.0, -bound, bound);
 }
 
-// the layer the list voice of parity (0 or 1) plays at the engine speed rpm, and its share of the blend: between layers
-// k and k + 1, layer k plays on the voice of k's parity with 1 - t and layer k + 1 on the other with t
+// the layer the list voice of parity (0 or 1) plays at the engine speed rpm, and its share of the blend (unless share
+// is NULL): between layers k and k + 1, layer k plays on the voice of k's parity with 1 - t and layer k + 1 on the other
+// with t
 static int layer_of (double rpm, int parity, double *share)
 {
 	int		k = 0;
@@ -844,7 +845,8 @@ static int layer_of (double rpm, int parity, double *share)
 	while (k < NUM_LAYERS - 2 && rpm >= layer_rpm[k + 1])
 		k++;
 	t = v_hold ((rpm - layer_rpm[k]) / (layer_rpm[k + 1] - layer_rpm[k]), 0, 1);
-	*share = (k & 1) == parity ? 1 - t : t;
+	if (share)
+		*share = (k & 1) == parity ? 1 - t : t;
 	return (k & 1) == parity ? k : k + 1;
 }
 
@@ -853,7 +855,7 @@ static int layer_of (double rpm, int parity, double *share)
 // command, so that its entry moves only while its volume is 0
 static void write_layers (const sim_t *s, double load)
 {
-	double	share, before, pitch;
+	double	share, pitch;
 	int		v, layer;
 
 	for (v = 0 ; v < LAYER_VOICES ; v++)
@@ -861,7 +863,7 @@ static void write_layers (const sim_t *s, double load)
 		layer = layer_of (s->engine, v & 1, &share);
 		pitch = v_hold (s->engine / layer_rpm[layer], KPM_PRESENT_MIN_PITCH, KPM_PRESENT_MAX_PITCH);
 		share *= v < 2 ? load : 1 - load;
-		if (layer_of (s->engine0, v & 1, &before) != layer)
+		if (layer_of (s->engine0, v & 1, NULL) != layer)
 			share = 0;
 		local.f[LW_LAYERS + 2 * v] = (float)pitch;
 		local.f[LW_LAYERS + 2 * v + 1] = (float)share;

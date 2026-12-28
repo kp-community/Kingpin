@@ -396,6 +396,8 @@ static void test_voice_value (void)
 
 static const kpm_sound_t	sound_list[N_LIST] = { { "car/idle.wav" }, { "car/low.wav" }, { "car/mid.wav" },
 	{ "car/high.wav" } };
+
+// the same names at another address: a view of another module
 static const kpm_sound_t	sound_list2[N_LIST] = { { "car/idle.wav" }, { "car/low.wav" }, { "car/mid.wav" },
 	{ "car/high.wav" } };
 

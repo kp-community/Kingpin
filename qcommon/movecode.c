@@ -779,12 +779,12 @@ static qboolean MC_PresentWords (const kpm_decl_t *d, const kpm_present_t *p, in
 
 // entry i's voices that its flags use: each sound KPM_VOICE_LIST or 0 to num_values; KPM_VOICE_LIST only with a sound
 // list and with sound_word an integer word of the local region, any other sound with sound_word 0
-static qboolean MC_PresentVoices (const movecode_t *m, const kpm_present_t *p, int i, char *why, int whysize)
+static qboolean MC_PresentVoices (const kpm_decl_t *d, const kpm_present_t *p, int i, char *why, int whysize)
 {
 	const kpm_voice_t	*v;
 	qboolean			list;
 	int					j, lo, hi;
-	const char			*what = MC_PresentRange (&m->decl, MCP_INT_WORD, &lo, &hi);
+	const char			*what = MC_PresentRange (d, MCP_INT_WORD, &lo, &hi);
 
 	for (j = 0 ; j < KPM_MAX_VOICES ; j++)
 	{
@@ -792,10 +792,10 @@ static qboolean MC_PresentVoices (const movecode_t *m, const kpm_present_t *p, i
 			continue;
 		v = &p->voice[j];
 		list = v->sound == KPM_VOICE_LIST;
-		if (!list && (v->sound < 0 || v->sound > m->decl.num_values))
+		if (!list && (v->sound < 0 || v->sound > d->num_values))
 			return MC_Fail (why, whysize, "the declaration's present[%d].voice[%d].sound is %d (%d, or 0 to %d)", i, j,
-				v->sound, KPM_VOICE_LIST, m->decl.num_values);
-		if (list && !m->decl.sound_count)
+				v->sound, KPM_VOICE_LIST, d->num_values);
+		if (list && !d->sound_count)
 			return MC_Fail (why, whysize, "the declaration's present[%d].voice[%d].sound is %d, with no sound list",
 				i, j, v->sound);
 		if (list && (v->sound_word < lo || v->sound_word > hi))
@@ -876,17 +876,14 @@ static qboolean MC_PresentUnused (const kpm_present_t *p, int i, char *why, int 
 	return true;
 }
 
-// the declared sound list (MC_DeclSounds), then the presentation: present_count 0 to num_modes entries of
-// sizeof (kpm_present_t) bytes inside the memory, each copied from the first image into m->present and checked in
-// kpmovecode.h's order; kept whole or not at all
+// the declared presentation: present_count 0 to num_modes entries of sizeof (kpm_present_t) bytes inside the memory,
+// each copied from the first image into m->present and checked in kpmovecode.h's order; kept whole or not at all
 static qboolean MC_DeclPresent (movecode_t *m, char *why, int whysize)
 {
 	const kpm_decl_t	*d = &m->decl;
 	const kpm_present_t	*p;
 	int					i;
 
-	if (!MC_DeclSounds (m, why, whysize))
-		return false;
 	if (!MC_DeclRange ("present_count", d->present_count, 0, d->num_modes, why, whysize))
 		return false;
 	if (!d->present_count)
@@ -902,7 +899,7 @@ static qboolean MC_DeclPresent (movecode_t *m, char *why, int whysize)
 		p = &m->present[i];
 		memcpy (&m->present[i], m->image + d->present_offset + (size_t)i * sizeof(*p), sizeof(*p));
 		if (!MC_PresentMode (m, i, why, whysize) || !MC_PresentNumbers (p, i, why, whysize)
-			|| !MC_PresentWords (d, p, i, why, whysize) || !MC_PresentVoices (m, p, i, why, whysize)
+			|| !MC_PresentWords (d, p, i, why, whysize) || !MC_PresentVoices (d, p, i, why, whysize)
 			|| !MC_PresentStat (d, p, i, why, whysize) || !MC_PresentWheels (p, i, why, whysize)
 			|| !MC_PresentUnused (p, i, why, whysize))
 			return false;
@@ -945,7 +942,7 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 		return false;
 	m->words = d->state_floats + d->state_ints;
 	return MC_DeclRecord (m, why, whysize) && MC_DeclView (d, why, whysize) && MC_DeclLocal (m, why, whysize)
-		&& MC_DeclPresent (m, why, whysize);
+		&& MC_DeclSounds (m, why, whysize) && MC_DeclPresent (m, why, whysize);
 }
 
 // the exports, the memory's first image, the place of the module's records and its declaration

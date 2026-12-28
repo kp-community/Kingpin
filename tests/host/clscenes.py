@@ -4446,7 +4446,7 @@ LAYER_TONES = (  # the example car's sound list (vehicle.c): name, samples, rate
     ("off0", 1800, 8000, 0),  # 382 Hz
     ("off1", 2400, 12000, 0),  # 573 Hz
     ("off2", 3600, 18000, 0),  # 859 Hz
-)  # fmt: skip
+)
 LAYER_SOUND = 300  # the sound table index of the first of them
 LAYER_LATE = 2  # the layer registered late: the third on load
 LAYER_LATE_FRAME = 44  # the server frame of its configstring (about host frame 400)
@@ -4459,7 +4459,7 @@ def kpnp_vehicle_layers() -> Scene:
     load (gen/off0 to gen/off2), each a generated tone of its own pitch and length (526, 764 and 1,053 Hz on
     load, 382, 573 and 859 Hz off load; on0's loop starts past its first sample), played on two cross-fading
     pairs of list voices (voices 0 and 1 on load, 4 and 5 off load). The stub game registers five of them as the
-    level starts (`cs sound`) and the third on-load layer 400 host frames in, after the drive has reached its
+    level starts (`cs sound`) and the third on-load layer at server frame 44, after the drive has reached its
     speed range: until then that voice is silent and the developer line "voice sound gen/on2.wav: the level has
     no such sound" is printed once (the scene checks it is printed); then it is heard. The player drives the car
     down gen_wide's corridor: full throttle for eight seconds up through the gears (each gear's engine speed
@@ -4477,8 +4477,9 @@ def kpnp_vehicle_layers() -> Scene:
         s.home_files[f"sound/gen/{name}.wav"] = cued_wav(frames, rate, cue)
         if k != LAYER_LATE:
             s.sv(0, "cs", "sound", LAYER_SOUND + k, f"gen/{name}.wav")
-    s.sv(LAYER_LATE_FRAME, "cs", "sound", LAYER_SOUND + LAYER_LATE, f"gen/{LAYER_TONES[LAYER_LATE][0]}.wav")
-    s.prints.append(f"voice sound gen/{LAYER_TONES[LAYER_LATE][0]}.wav: the level has no such sound")
+    late = LAYER_TONES[LAYER_LATE][0]
+    s.sv(LAYER_LATE_FRAME, "cs", "sound", LAYER_SOUND + LAYER_LATE, f"gen/{late}.wav")
+    s.prints.append(f"voice sound gen/{late}.wav: the level has no such sound")
     s.cl(130, "set cl_showmiss 1")
     for frame, command in ((140, "+forward"), (940, "-forward"), (1240, "+back"), (1385, "-back")):
         s.cl(frame, command)
