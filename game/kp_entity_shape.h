@@ -129,8 +129,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // in kp.entity, after entity direction's fields (game/kp_entity_direction.h), on each level whose classes it declares
 // after the library's first lookup of the name since it was loaded (a lookup in a level's SpawnEntities counts for that
 // level):
-// - "KP_shape.kind": an integer: 1 a box, 2 a ball; any other value means no shape. This server declares it as an
-//   integer of encoding 0 with no divisor.
+// - "KP_shape.kind": an integer: 1 a box, 2 a ball; any other value a receiver holds means no shape. This server
+//   declares it as an integer of encoding 0 with no divisor.
 // - "KP_shape.mins.x", "KP_shape.mins.y", "KP_shape.mins.z", "KP_shape.maxs.x", "KP_shape.maxs.y", "KP_shape.maxs.z":
 //   the box in units, in the entity's frame; a ball as the cube about it (its centre the cube's middle, its radius half
 //   a side). This server declares them as signed integers of encoding 1 with divisor 8, so they arrive exact.
@@ -139,14 +139,16 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // kind, or a value of it, that a byte cannot hold (an angle, a byte run, a value outside 0 to 255) is one a receiver
 // need not hold (KP-RFC 0003, Section 5.6), and this engine's client closes the connection for it with reason 7 (cannot
 // hold), never as a protocol error. Declared as a real, the kind is taken with its fraction dropped (toward zero: 2.0
-// and 2.9 are a ball, 1.5 a box) while that whole number lies from 0 to 255. A receiver takes the lengths as reals,
-// whatever their declaration. Every value it takes that is not a valid shape is "no shape" for that entity in that
-// frame, never a protocol error: a kind other than 1 or 2, a length that is not finite or lies outside -4096 to 4096, a
-// max not above its min by 1/8 or more, a ball's cube whose three sides differ. The shape is turned by the entity's
-// angles as the class carries them; this server sends them in 16 bits, at most 0.0055 degrees from its own, which moves
-// a point of the shape by about 0.1 unit for each 1000 units it lies from the entity's origin. The order is the
-// server's choice (KP-RFC 0003, Section 7.2). The field names are the version handle of this wire form: a change to the
-// fields takes new names.
+// and 2.9 are a ball, 1.5 a box) while that whole number lies from 0 to 255; one that is not a finite number reads as
+// 0, no shape. This engine's client takes a length declared as an integer (form 0, encoding 0, 1 or 2, any divisor) or
+// as a real not marked exact, as a real; any other declaration of a length (marked exact, an angle, an index or entity,
+// a byte run) is one it cannot hold, and it closes the connection for it with reason 7. Every value it takes that is
+// not a valid shape is "no shape" for that entity in that frame, never a protocol error: a kind other than 1 or 2, a
+// length that is not finite or lies outside -4096 to 4096, a max not above its min by 1/8 or more, a ball's cube whose
+// three sides differ. The shape is turned by the entity's angles as the class carries them; this server sends them in
+// 16 bits, at most 0.0055 degrees from its own, which moves a point of the shape by about 0.1 unit for each 1000 units
+// it lies from the entity's origin. The order is the server's choice (KP-RFC 0003, Section 7.2). The field names are
+// the version handle of this wire form: a change to the fields takes new names.
 //
 // What clients see: a KPNP client that reads the fields collides its prediction and its other traces with the shape;
 // KPNP demos carry the fields; protocol 32 clients never see them.

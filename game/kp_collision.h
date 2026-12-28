@@ -56,9 +56,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // surface_value 0. Call it on the main thread, from within a call the server made into the library between its Init and
 // its Shutdown, never from SetGameExtensions. It does not fail in any other way: it never long-jumps, calls the error
 // routine or ends the process. It changes nothing but the warning above, calls nothing in the library and keeps no
-// pointer it was given. A library that has requested KP_DRAFT_ENTITY_SHAPE_1 (game/kp_entity_shape.h) and given an
-// entity a shape changes what that entity is here, as for gi.trace: that header says how. Nothing changes for a library
-// that has not.
+// pointer it was given. A library that has requested KP_DRAFT_ENTITY_SHAPE_1 and given an entity a shape finds in
+// game/kp_entity_shape.h how this call answers for that entity; nothing changes for a library that has not.
 //
 // The extension has no callbacks and depends on nothing beyond KP-RFC 0002. It changes nothing a client or another
 // module can observe. Its conformance test is the headless host's server scenario entity_collision (tests/server).
