@@ -3950,7 +3950,7 @@ DIR_PROBE = (
     "clear_unused 1",
     "clear_ok 0",
 )
-DIR_FIELDS = "end-3=KP_direction.y:0.3.16 end-2=KP_direction.x:0.3.16 end-1=KP_direction.set:0.1.0"
+DIR_FIELDS = "end-3=KP_direction.y:0.3.16 end-2=KP_direction.x:0.3.16 end-1=KP_direction.set:0.0.0"
 DIR_STEP = 360 / 65536  # an angle of 16 bits
 
 
@@ -3983,7 +3983,7 @@ def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, in
     walk(s.client(600, 13000), [(1000, 90, 30, 0, 0), (1000, 270, 30, 0, 0)], 12400)
     lines: list[tuple[int, list[object]]] = [
         (0, ["spawn", a, BOX, 160, 64, 0]),
-        (0, ["spawn", b, BALL, 400, 200, 8]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
         (0, ["spawn", c, CUBE, 128, 200, 8]),
         (15, ["dir", b, 90, -45]),
         (20, ["dirprobe", a, b]),
@@ -3995,7 +3995,7 @@ def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, in
         (55, ["dir", b, 180, 22.5]),
         (60, ["changemap", MAP]),
         (0, ["spawn", a, BOX, 160, 64, 0]),
-        (0, ["spawn", b, BALL, 400, 200, 8]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
         (20, ["dir", b, 10, 10]),
     ]
     s.sv(0, "spawn", a, BOX, 160, 64, 0)

@@ -665,10 +665,11 @@ static void DirectionLine (skc_t *k, unsigned number, const msgk_entity_t *row)
 {
 	skdir_t	*d = &k->dir[number];
 
-	if (d->set == row->direction_set && !memcmp (d->angles, row->direction, sizeof(d->angles)))
+	if (d->set == row->direction_set && d->angles[0] == row->direction[0] && d->angles[1] == row->direction[1])
 		return;
 	d->set = row->direction_set;
-	memcpy (d->angles, row->direction, sizeof(d->angles));
+	d->angles[0] = row->direction[0];
+	d->angles[1] = row->direction[1];
 	Logf (k, "dir e=%u set=%u x=%.9g y=%.9g", number, (unsigned)d->set, d->angles[0], d->angles[1]);
 }
 
