@@ -270,7 +270,7 @@ enum
 // kp.entity, at the step protocol 32 sends it, the origins and the frame as differences from the record's start. alpha
 // is not sent: protocol 32 does not send it either. The fields are ordered by how often a busy server's entities change
 // them, most often first: a record's head is as long as its highest changed field needs (7.2). old_origin follows the
-// origin, which it trails by a frame while the entity moves, so it changes as often
+// origin, which it trails by a frame while the entity moves, so it changes as often.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_DELTA, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 8, 0) \
