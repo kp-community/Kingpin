@@ -4440,14 +4440,14 @@ def kpnp_vehicle_voice() -> Scene:
 
 # ---- a status-bar stat predicted from a movement module's record (KPM_PRESENT_STAT, qcommon/kpmovecode.h) ----
 # The example bike's entry names movement values 6 to 8 (stat_value 6): the game packs the stat (15), the record's float
-# word (12, the bike's lean, a stand-in for a game's own word) and the number of levels (10) into value 6, the limit
-# (400 thousandths) and the hold (20 thousandths) into value 7, and the image index of level 0's picture into value 8,
-# which it writes after registering the pictures. The status bar shows stat 15 as a picture (`pic 15`); the server's
-# stat 15 is the game's own icon (image 1), the meter's pictures are the 11 that `register images` names first (2 to 12:
-# level 0 to 9, and the limit picture, level 10).
+# word (12, the bike's lean in radians, a stand-in for a game's own word) and the number of levels (64) into value 6,
+# the limit (100 thousandths, which the drive's turns pass) and the hold (10 thousandths) into value 7, and the image
+# index of level 0's picture into value 8, which it writes after registering the pictures. The status bar shows stat 15
+# as a picture (`pic 15`); the server's stat 15 is the game's own icon (image 1), the meter's pictures are the 65 that
+# `register images` names first (2 to 66: level 0 to 63, and the limit picture, level 64).
 
 STAT_METER = 15  # the stat the meter replaces
-METER_WORD, METER_LEVELS, METER_LIMIT, METER_HOLD = 12, 10, 400, 20
+METER_WORD, METER_LEVELS, METER_LIMIT, METER_HOLD = 12, 64, 100, 10
 METER_VALUE = 6  # the first of the entry's three movement values (kpm_present_t stat_value)
 METER_PICTURES = METER_LEVELS + 1  # the pictures of the levels and the limit's
 METER_FIRST = "/pics/gen/many/p000.tga"  # the first of the pictures `register images` names
@@ -4484,7 +4484,7 @@ def meter_drive(f: Callable[[], Scene]) -> Scene:
     frame of the play"""
     s = vehicle_drive(f, PM_BIKE)
     with_meter(s)
-    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 1, True, 3, STAT_METER
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 1, True, 5, STAT_METER
     return s
 
 
@@ -4492,13 +4492,14 @@ def meter_drive(f: Callable[[], Scene]) -> Scene:
 def kpnp_vehicle_stat() -> Scene:
     """The example bike's grip meter, a status-bar stat predicted from its record (KPM_PRESENT_STAT): the status bar
     shows stat 15 as a picture (`pic 15`) and the server's stat 15 is the game's icon, but the layout takes the picture
-    the client computes from the bike's lean (record word 12) after every predicted step: level 0 (the first of the
-    eleven pictures the stub game registered, image 2) while the bike stands, up through the levels as it leans into
-    the turns, and the limit picture (level 10) from a lean of 0.4. Each client-state tick line from the first
-    predicted frame to the last holds hudstat=15,<value>,<level> with value = 2 + level, in one run; the prediction
-    misses nothing and the console has no line about the values. The 2D hash of each tick pins the picture drawn,
-    the hash of the refdef the view: a different server stat 15 changes none of them (the server's stat is not what the
-    layout reads); the twin is not played (protocol 32 carries no movement values)."""
+    the client computes from the bike's lean (record word 12) after every predicted step: level 0 (the first of the 65
+    pictures the stub game registered, image 2) while the bike stands, up through the levels as it leans into the turns,
+    the limit picture (level 64) from a lean of 0.1, and down again within the hold as it straightens. Each client-state
+    tick line from the first predicted frame to the last holds hudstat=15,<value>,<level> with value = 2 + level, in one
+    run, at five levels or more; the prediction misses nothing and the console has no line about the values. The 2D hash
+    of each tick pins the picture drawn, the hash of the refdef the view: a different server stat 15 changes none of
+    them (the server's stat is not what the layout reads); the twin is not played (protocol 32 carries no movement
+    values)."""
     return meter_drive(kpnp_vehicle_stat)
 
 
