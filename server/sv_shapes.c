@@ -12,10 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * sv_shapes.c: each entity's own shape (game/kp_entity_shape.h), by entity number: the store, its lifetime and which
- * entities collide as their shape. What collides with a shape is sv_world.c's.
- */
+// sv_shapes.c: each entity's own shape (game/kp_entity_shape.h), by entity number: the store, its lifetime and which
+// entities collide as their shape. What collides with a shape is sv_world.c's.
 #include "server.h"
 
 static cmentshape_t	sv_shapes[MAX_EDICTS];	// by entity number; kind CM_ENTSHAPE_NONE: none
@@ -42,7 +40,7 @@ void SV_EntityShapeExpire (void)
 	if (!sv_shape_count || !ge || !ge->edicts)
 		return;
 	end = ge->num_edicts < MAX_EDICTS ? ge->num_edicts : MAX_EDICTS;
-	for (e = 0 ; e < end ; e++)
+	for (e = 0; e < end; e++)
 	{
 		if (!EDICT_NUM (e)->inuse)
 			SV_EntityShapeDrop (e);

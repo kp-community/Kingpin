@@ -809,13 +809,14 @@ trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const c
 #define	CM_ENTSHAPE_BOX		1		// a box along the entity's own axes, about its origin
 #define	CM_ENTSHAPE_BALL	2		// a ball: its centre the middle of mins..maxs, its radius half of maxs[0] - mins[0]
 #define	CM_ENTSHAPE_MAX		4096	// each of mins and maxs within this of 0, in units (KPM_MAX_EXTENT)
+#define	CM_ENTSHAPE_STEP	0.125f	// each of mins and maxs a multiple of this, each max above its min by this or more
 
 typedef struct
 {
 	int		kind;			// CM_ENTSHAPE_*
 	vec3_t	mins, maxs;		// in the entity's frame: BOX, the box; BALL, the cube about the ball (three equal sides);
-							// every value a multiple of 1/8, each max above its min by 1/8 or more
-} cmentshape_t;				// a plain record, as cmshape_t: sv_world, sv_game, cl_state and cl_world name it without an edge
+							// each a multiple of CM_ENTSHAPE_STEP, each max above its min by it or more
+} cmentshape_t;				// a plain record, as cmshape_t
 
 // whether an entity with angles collides as its own shape: one is set and the three angles are finite (the solid is
 // each caller's own rule)

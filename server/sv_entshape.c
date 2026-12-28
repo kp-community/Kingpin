@@ -25,8 +25,6 @@ See the GNU General Public License for more details.
 
 _Static_assert (KP_ENTITY_SHAPE_MAX == CM_ENTSHAPE_MAX, "the table's bound is the collision code's");
 
-#define	ES_STEP		0.125f		// lengths are kept to this, and a box or a ball is at least this thick
-
 // the entity the library may name: from 1 to its num_edicts - 1, below MAX_EDICTS, in use; NULL otherwise, and while
 // no game is running
 static edict_t *ES_Entity (int32_t entity)
@@ -49,7 +47,7 @@ static qboolean ES_Lengths (const float *in, int count, float *out)
 	{
 		if (!isfinite (in[i]) || fabsf (in[i]) > KP_ENTITY_SHAPE_MAX)
 			return false;
-		out[i] = roundf (in[i] * 8) / 8;
+		out[i] = roundf (in[i] / CM_ENTSHAPE_STEP) * CM_ENTSHAPE_STEP;
 	}
 	return true;
 }
@@ -73,7 +71,7 @@ static int32_t KP_EXT_CALL ES_SetBox (int32_t entity, const float *mins, const f
 	if (!mins || !maxs || !ES_Lengths (mins, 3, shape.mins) || !ES_Lengths (maxs, 3, shape.maxs))
 		return KP_ENTITY_SHAPE_BAD_VALUE;
 	for (i = 0; i < 3; i++)
-		if (shape.maxs[i] - shape.mins[i] < ES_STEP)
+		if (shape.maxs[i] - shape.mins[i] < CM_ENTSHAPE_STEP)
 			return KP_ENTITY_SHAPE_BAD_VALUE;
 	shape.kind = CM_ENTSHAPE_BOX;
 	ES_Put (ent, entity, &shape);
@@ -90,7 +88,7 @@ static int32_t KP_EXT_CALL ES_SetBall (int32_t entity, const float *centre, floa
 
 	if (!ent)
 		return KP_ENTITY_SHAPE_BAD_ENTITY;
-	if (!centre || !ES_Lengths (centre, 3, c) || !ES_Lengths (&radius, 1, &r) || r < ES_STEP)
+	if (!centre || !ES_Lengths (centre, 3, c) || !ES_Lengths (&radius, 1, &r) || r < CM_ENTSHAPE_STEP)
 		return KP_ENTITY_SHAPE_BAD_VALUE;
 	for (i = 0; i < 3; i++)
 	{

@@ -756,7 +756,7 @@ qboolean MSG_KpnpRowShape (const msgk_entity_t *row, int *kind, vec3_t mins, vec
 		if (!MSGK_ShapeLength (row->shape_mins[i]) || !MSGK_ShapeLength (row->shape_maxs[i]))
 			return false;
 		size[i] = row->shape_maxs[i] - row->shape_mins[i];
-		if (size[i] < 0.125f)
+		if (size[i] < CM_ENTSHAPE_STEP)
 			return false;
 	}
 	if (row->shape_kind == CM_ENTSHAPE_BALL && (size[1] != size[0] || size[2] != size[0]))

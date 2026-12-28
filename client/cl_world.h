@@ -12,8 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// the client's queries on its copy of the world (cl_world.c): traces against the map and the solid entities of one snapshot, and
-// the contents of a point. Needs qcommon.h first (cmshape_t, cmentshape_t). Everything pointed to is borrowed for the call and kept by no one.
+// the client's queries on its copy of the world (cl_world.c): traces against the map and the solid entities of one
+// snapshot, and the contents of a point. Needs qcommon.h first (cmshape_t, cmentshape_t). Everything pointed to is
+// borrowed for the call and kept by no one.
 #ifndef CL_WORLD_H
 #define CL_WORLD_H
 

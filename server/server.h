@@ -683,7 +683,8 @@ qboolean SV_EntityDirection (int number, float angles[2]);
 struct kp_trace_draft1_s;
 void SV_EntityShapeRegister (void);		// offers KP_DRAFT_ENTITY_SHAPE_1; at start-up
 qboolean SV_EntityShapeUsed (void);		// the loaded game library has looked the extension up
-// a trace as the collision extensions' result: entity the number to name when it hit or started inside (-1: none)
+// a trace as the collision extensions' result, into out as SV_CollisionClear left it: entity the number to name when it
+// hit or started inside (-1: none)
 void SV_CollisionResult (struct kp_trace_draft1_s *out, const trace_t *trace, const vec3_t start, int entity);
 // a clear trace as the collision extensions' result: nothing hit, the sweep ended at end, entity -1
 void SV_CollisionClear (struct kp_trace_draft1_s *out, const vec3_t end);

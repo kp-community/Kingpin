@@ -329,8 +329,8 @@ qboolean SV_AntilagBegin (edict_t *shooter, const vec3_t start, const vec3_t min
 	return rewound;
 }
 
-// puts one player back; a hit on his rewound body is moved onto his body where it is now (plane.dist of an entity hit
-// is relative to the entity's origin, so it holds for both)
+// puts one player back; a hit on his rewound body is moved onto his body where it is now by the offset of the origins
+// (plane.dist of an entity hit is relative to its origin); the plane keeps the rewound body's turn
 static void SV_AntilagRestore (antilag_t *lag, edict_t *ent, trace_t *trace)
 {
 	vec3_t	offset;

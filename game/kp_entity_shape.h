@@ -53,8 +53,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // trigger's shape replaces its inline model as well as its box. Otherwise it collides as before: as its box, or as its
 // inline model for a SOLID_BSP entity and for a SOLID_TRIGGER entity whose model index names one. As a mover (Sweep,
 // the first entity of Touching) an entity is its shape when it has one and its angles are finite, else its box; a
-// SOLID_BSP mover is refused. A shape kept on a SOLID_NOT or SOLID_BSP entity is held, unused, and applies again when
-// the solid does.
+// SOLID_BSP mover is refused. A shape kept on a SOLID_NOT or SOLID_BSP entity is held, unused as a target, and
+// applies again when the solid does; a SOLID_NOT mover is still swept as its shape.
 //
 // The calls, each with its statuses in the order they are checked. Every pointer is read (out and touching written)
 // during the call only, and the server keeps none of them. A refused call changes nothing.
