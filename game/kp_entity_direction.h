@@ -33,8 +33,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Obtaining it: in SetGameExtensions or later, table = GetExtension (KP_ENTITY_DIRECTION_DRAFT1). NULL (a Kingpin 1.21
 // server, kpded2, a server without the extension, a game host that does not carry it): the library draws the entity by
-// its angles alone. The server declares the fields below on each level that starts after the library's first lookup
-// of the name since it was loaded, so a library that uses the extension asks in SetGameExtensions or Init. Set and
+// its angles alone. The server declares the fields below on each level whose classes it declares after the library's
+// first lookup of the name since it was loaded (a lookup in a level's SpawnEntities counts for that level), so a
+// library that uses the extension asks in SetGameExtensions or Init. Set and
 // Clear answer as below on any level; on a level that does not declare the fields the value reaches no client. The
 // table pointer is valid until the server begins to call the library's Shutdown.
 //
@@ -62,11 +63,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // long-jump, call the error routine or end the process. The extension has no callbacks, and the server keeps no pointer
 // it was given and hands none to the library.
 //
-// The fields, for another implementer, client or server. In the class kp.entity (KP-RFC 0003):
+// The fields, for another implementer, client or server. In an entity class (KP-RFC 0003); this server declares them
+// in kp.entity:
 // - "KP_direction.y" and "KP_direction.x": the yaw and the pitch in degrees. This server declares them as angles of
 //   encoding 3 at 16 bits; a receiver takes either as a real in degrees, whatever its declaration.
-// - "KP_direction.set": an integer. Bit 0: the entity has a direction. A sender sends the other bits 0 and a receiver
-//   ignores them. With bit 0 clear the angles mean nothing.
+// - "KP_direction.set": an integer from 0 to 255. Bit 0: the entity has a direction. A sender sends bits 1 to 7 as 0
+//   and a receiver ignores them; a value above 255 is one a receiver need not hold (KP-RFC 0003, Section 5.6). With
+//   bit 0 clear the angles mean nothing.
 // A receiver treats an angle that is not finite or lies outside -360 to 360 as "no direction" for that entity, never as
 // a protocol error. This server declares the three after every other field of the class, on a level whose library
 // asked for the table (the order is the server's choice, KP-RFC 0003, Section 7.2). The field names are the version

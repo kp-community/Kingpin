@@ -25,8 +25,9 @@ See the GNU General Public License for more details.
 
 #include "../game/q_shared.h"
 
-#define CL_DIR_PITCH_SHARE	(1.0f / 3.0f)	// the share of its direction's pitch this client turns a player's own
-											// parts by
+// the share of its direction's pitch this client turns a player's own parts by
+#define CL_DIR_PITCH_SHARE	(1.0f / 3.0f)
+
 typedef struct
 {
 	qboolean	set;			// the entity has a direction
