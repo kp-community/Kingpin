@@ -5035,21 +5035,26 @@ def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = DIRECTION_YAW, 
 def kpnp_direction() -> Scene:
     """An entity's direction over KPNP (the stub game looks the extension up as the level spawns, so that the level
     declares the direction's fields): a second player entity, drawn as a custom player (model 255) with a server model
-    in part 7 and turned to 45 degrees, is given the direction yaw 90, pitch 30 with dir. host_parts lists its entries
-    of the scene: before the direction, every part is at the entity's angles (0, 45, 0); with it, the player's own parts
-    (0 to 2) take the direction's yaw and a third of its pitch (10, 90, 0) and part 7, the server model, keeps the
-    entity's angles; after dir clear every part is at the entity's angles again. A plain model given the same direction
+    in part 7 and turned to 45 degrees, is given the direction yaw 90, pitch 30 with dir and turned to 50 degrees in
+    the same frame. host_parts lists its entries of the scene: before the direction, every part is at the entity's
+    angles (0, 45, 0); with it, the player's own parts (0 to 2) take the direction's yaw and a third of its pitch (10,
+    90, 0) and part 7, the server model, keeps the entity's angles (0, 50, 0); after dir clear every part is at the
+    entity's angles (0, 50, 0). A plain model given the same direction
     is listed as before, with the entity's angles (the direction turns a player's own parts only). No twin: protocol 32
     sends no direction."""
     k = KPNP_FIRST
     s = new_kpnp(kpnp_direction, twin=False)
     direction_level(s, k, clear=True)
+    s.sv(12, "set", k, "angles", 0, 50, 0)  # with the direction, so that each sample's lines are its own
+    turned = "0.0,50.0,0.0"
     plain = f"host_parts {k + 1} part -1 angles {SERVER_ANGLES} frame 0"
-    for frame, own in ((110, SERVER_ANGLES), (150, "10.0,90.0,0.0"), (210, SERVER_ANGLES)):
+    samples = ((110, SERVER_ANGLES, SERVER_ANGLES), (150, "10.0,90.0,0.0", turned), (210, turned, turned))
+    for frame, own, server in samples:
         s.cl(frame, f"host_parts {k}")
         s.cl(frame, f"host_parts {k + 1}")
-        s.prints += parts_lines(k, own)
+        s.prints += parts_lines(k, own, server)
     s.prints += [plain, f"host_parts {k + 1} end"]
+    s.never.append(f"host_parts {k + 1} part -1 angles 10.0")  # the plain model never takes the direction
     s.log_never += CLOSED_NORMAL
     return s
 
@@ -5062,7 +5067,8 @@ def kpnp_direction_hostile() -> Scene:
     direction only from -360 to 360), libkpnp's server refuses NaN and infinities, and a client takes them as no
     direction. On the first level, which declares angles, the own parts show the direction (10, 90, 0). On the second
     the direction the game sets, yaw 60, pitch 20, never reaches a drawn part: host_parts lists every own part at the
-    entity's angles, in every snapshot of the rotation, and the connection stays (a print of the last frames arrives and
+    entity's angles, in every snapshot of the rotation (never at 40 or -40 degrees, which 400 and -400 would give if
+    they were taken a turn away), and the connection stays (a print of the last frames arrives and
     the client is in the game at the end). No twin: protocol 32 sends no direction."""
     k = KPNP_FIRST
     s = new_kpnp(kpnp_direction_hostile, frames=560, twin=False)
@@ -5075,6 +5081,12 @@ def kpnp_direction_hostile() -> Scene:
     for frame in (440, 460, 480, 500):
         s.cl(frame, f"host_parts {k}")
     s.prints += parts_lines(k, SERVER_ANGLES)
-    s.never.append(f"host_parts {k} part 0 angles 6.7,60.0,0.0")
+    # what level 2 would show had the server sent the game's direction (only if host_kpnp_dirreal did not take hold),
+    # and what 400 and -400 would show if the client took them as angles a turn away
+    s.never += [
+        f"host_parts {k} part 0 angles 6.7,60.0,0.0",
+        f"host_parts {k} part 0 angles 13.3,40.0",
+        f"host_parts {k} part 0 angles -13.3,-40.0",
+    ]
     s.log_never += CLOSED_NORMAL
     return s

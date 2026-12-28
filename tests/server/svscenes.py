@@ -4064,7 +4064,7 @@ def kpnp_entity_direction() -> Scenario:
 def kpnp_entity_direction_none() -> Scenario:
     """kpnp_entity_direction's play without the stub game's direction lines (it never looks the extension up): the KPNP
     client is sent no field under the project's prefix and no direction, and the protocol 32 client is sent what it is
-    sent there (the same wire hash)."""
+    sent there: the wire line's per=2: value is the same in both hash files (compare the two at every bless)."""
     s = new(kpnp_entity_direction_none, 14000)
     entity_direction_play(s, direction=False)
     s.expect_no_kpnp(1, "class prefixed ")

@@ -34,7 +34,8 @@ See the GNU General Public License for more details.
  *                                               exact one) and its place counted from the class's end (end-1: the last)
  *   seen e= m= f= o=, gone e=                   an entity that appears in a snapshot, or leaves it
  *   dir e= set= x= y=                           an entity whose direction members (KP_direction.set, .x and .y) are not
- *                                               those of its last dir line (all 0 before the first)
+ *                                               those of its last dir line (all 0 before the first; kept while the
+ *                                               entity is away and across levels)
  *   wide model e= m=, wide part e= part= m=     an entity that appears whose model, or a part's model, is above 255
  *   event sound entity= index= ...              a kp.sound event; event class= for any other
  *   legacy msgs= print= center= stuff= layout=  a unit of protocol 32 messages: their numbers and their texts
