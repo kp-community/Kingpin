@@ -73,8 +73,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // What clients see. Slot N's record goes to the client in slot N and to no other, with its player state in each
 // snapshot: over KPNP (KP-RFC 0003) as the player class's fields pm.state.0 onwards, as many as the module declares
-// words, which the server declares only on the levels of a game whose module declares a record; to the listen server's
-// own protocol 32 client within the process. Each snapshot carries the record as the snapshot's movement type finds it
+// words, which the server declares only on the levels of a game whose module declares a record. The server's own player
+// gets it that way like any client; a local protocol 32 client (cl_kpnp 0, a build without KPNP) gets it through the
+// process. Each snapshot carries the record as the snapshot's movement type finds it
 // (zeros when it is another type's; sending does not change the record the server keeps, so Get's answer is the last
 // step's or Set's whatever was sent), and the client's prediction runs the commands it sent since from that record, each
 // step's record the next one's, as the server ran them. A Set reaches the prediction with the first snapshot after it:
@@ -96,8 +97,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // The game host (2.0) does not carry this extension: a hosted module gets NULL.
 //
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); the movement module interface (qcommon/kpmovecode.h), whose
-// declaration gives the record's words; KPNP for remote players (a level of a movement module is played over KPNP
-// only). Used with KP_DRAFT_MOVE_WIDE_1 on a wide level, as above; it does not need it.
+// declaration gives the record's words; KPNP for every player but a local protocol 32 one (a level of a movement
+// module is played over KPNP only). Used with KP_DRAFT_MOVE_WIDE_1 on a wide level, as above; it does not need it.
 // Conformance: the engine's unit tests unit.svmovestate (every status, in the order given; Get after a step; Set then a
 // step) and unit.movelevel (the owner rule and the record a step reads and writes, on the server and in the client's
 // prediction).
