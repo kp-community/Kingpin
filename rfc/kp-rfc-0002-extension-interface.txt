@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0002
-Category: Standards Track                                      Draft -09
+Category: Standards Track                                      Draft -10
 Updates: none                                              December 2026
 
 
@@ -579,8 +579,15 @@ Table of Contents
    o  the document that defines it;
    o  the date it was added;
    o  the successor, if deprecated;
-   o  whether the name is carried in KPNP HELLO [KPRFC3], and which
+   o  where the name is used: passed to GetExtension, carried in KPNP
+      HELLO [KPRFC3], or both; and for a name carried in HELLO, which
       document says what that means.
+
+   KPNP registers its extension names here [KPRFC3], so the registry
+   also holds names that are carried only in KPNP HELLO and never
+   passed to GetExtension.  Such a name has the syntax of Section 4.1,
+   a maturity state (Section 4.3), and, once registered, is never
+   reused for a different contract (Section 4.2).
 
    Registration policies:
 
@@ -826,8 +833,9 @@ Appendix B.  Open Issues
 
    B.10. Registering a draft extension.  The registry of Section 10
          is created empty, and its first entries would be
-         "KP_DRAFT_MOVE_WIDE_1" and "KP_DRAFT_WIDE_TABLES_1", both
-         drafts.  The policy for names with the prefix "KP" asks for
+         "KP_DRAFT_MOVE_WIDE_1", "KP_DRAFT_WIDE_TABLES_1" and the five
+         gates of the movement modules, all drafts.  The policy for
+         names with the prefix "KP" asks for
          the defining document and its conformance test in the same
          change, while Section 4.3 asks for a probe that passes on
          both the Community Kingpin server and kpded2 only before a
@@ -836,19 +844,33 @@ Appendix B.  Open Issues
          Kingpin; maturity draft; defined by the project's
          write-up of the extension and its header
          "game/kp_move_wide.h"; the date of the merge; no successor;
-         carried in KPNP HELLO with no block and no bytes
-         (KP-RFC 0003, Section 4.7); conformance test, the test
+         passed to GetExtension and carried in KPNP HELLO, with no
+         block and no bytes (KP-RFC 0003, Section 4.7); conformance
+         test, the test
          game's probe command, which runs every check of the
          write-up's probe list on the Community Kingpin server.
          The proposed entry for "KP_DRAFT_WIDE_TABLES_1": defining
          party Community Kingpin; maturity draft; provided by the
          server; defined by the project's write-up of the extension
          and its header "game/kp_wide_tables.h"; the date of the
-         merge; no successor; not carried in KPNP HELLO, because a
-         table's size is declared per level within the client's
-         stated limits and a part's wider model index has a field
-         name of its own (KP-RFC 0003, Sections 7.5 and 16);
-         conformance test, the test game's "tablesprobe" command.
+         merge; no successor; passed to GetExtension and not carried
+         in KPNP HELLO, because a table's size is declared per level
+         within the client's stated limits and a part's wider model
+         index has a field name of its own (KP-RFC 0003, Sections 7.5
+         and 16); conformance test, the test game's "tablesprobe"
+         command.  The proposed entries for the five gates of the
+         movement modules, "KP_DRAFT_MOVECODE_1",
+         "KP_DRAFT_MOVE_MODES_1", "KP_DRAFT_MOVE_ORIENTED_1",
+         "KP_DRAFT_MOVE_PRESENT_1" and "KP_DRAFT_MOVE_SPHERE_1", one
+         entry each: defining party Community Kingpin; maturity
+         draft; defined by the header "qcommon/kpmovecode.h", which
+         says what each gate covers; the date of the merge; no
+         successor; carried only in KPNP HELLO, with no block and no
+         bytes, and never passed to GetExtension; a server whose
+         movement module needs the gate closes, at its HELLO, a
+         remote client on which it is not active, with reason 3
+         (KP-RFC 0003, Section 4.7); conformance test, the server's
+         door tests, which close a client for each gate it lacks.
          Should the draft names be registered, and is a probe on one
          server their conformance test?  The options: register the
          draft when the code that offers it merges, as proposed; or
@@ -966,3 +988,16 @@ Appendix C.  Change Log
    defines an extension's contract as its form and meanings, which only
    a new name changes, and lets a provider correct a fault or check
    untrusted input under the same name.
+
+   Draft -10 (2026-12-28): a registry entry of Section 10 says where
+   its name is used: passed to GetExtension, carried in KPNP HELLO, or
+   both.  The registry also holds names that only KPNP HELLO carries,
+   since KP-RFC 0003 registers its extension names here.  B.10
+   proposes entries for the five gates of the movement modules
+   ("KP_DRAFT_MOVECODE_1", "KP_DRAFT_MOVE_MODES_1",
+   "KP_DRAFT_MOVE_ORIENTED_1", "KP_DRAFT_MOVE_PRESENT_1" and
+   "KP_DRAFT_MOVE_SPHERE_1"), defined by the header
+   "qcommon/kpmovecode.h", carried only in KPNP HELLO and never passed
+   to GetExtension, with a client that lacks a gate the server's
+   movement module needs closed with reason 3; its two earlier
+   proposals say that their names are passed to GetExtension.
