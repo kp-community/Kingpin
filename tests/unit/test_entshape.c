@@ -258,6 +258,15 @@ static qboolean Same (const float *a, const float *b)
 	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 }
 
+// a and b are the same result, member by member
+static qboolean SameResult (const kp_trace_draft1_t *a, const kp_trace_draft1_t *b)
+{
+	return a->allsolid == b->allsolid && a->startsolid == b->startsolid && a->fraction == b->fraction
+		&& Same (a->endpos, b->endpos) && Same (a->plane_normal, b->plane_normal) && a->contents == b->contents
+		&& a->entity == b->entity && !memcmp (a->surface_name, b->surface_name, sizeof(a->surface_name))
+		&& a->surface_flags == b->surface_flags && a->surface_value == b->surface_value;
+}
+
 // a clear trace that ended at end (NULL: zeros)
 static qboolean IsClear (const kp_trace_draft1_t *r, const float *end)
 {
@@ -268,7 +277,7 @@ static qboolean IsClear (const kp_trace_draft1_t *r, const float *end)
 	if (end)
 		VectorCopy (end, clear.endpos);
 	clear.entity = -1;
-	return !memcmp (r, &clear, sizeof(clear));
+	return SameResult (r, &clear);
 }
 
 // SetBox of entity 2 with mins and maxs: its status, and the box kept when OK
@@ -605,21 +614,21 @@ static void test_trace_unshaped (void)
 	VectorSet (expect.plane_normal, -1, 0, 0);
 	expect.contents = CONTENTS_MONSTER;
 	expect.entity = 3;
-	TEST_CHECK (!memcmp (&before, &expect, sizeof(expect)));
+	TEST_CHECK (SameResult (&before, &expect));
 
 	TEST_CHECK (Lookup (KP_ENTITY_SHAPE_DRAFT1) == t);
 	TEST_CHECK (t->SetBox (2, v, w) == KP_ENTITY_SHAPE_OK);
 	TraceUnshaped (&after);
-	TEST_CHECK (!memcmp (&before, &after, sizeof(after)));
+	TEST_CHECK (SameResult (&before, &after));
 
 	TEST_CHECK (t->SetBox (3, v, w) == KP_ENTITY_SHAPE_OK);	// a shape, cleared again
 	TEST_CHECK (t->Clear (3) == KP_ENTITY_SHAPE_OK);
 	TraceUnshaped (&after);
-	TEST_CHECK (!memcmp (&before, &after, sizeof(after)));
+	TEST_CHECK (SameResult (&before, &after));
 
 	test_edicts[3].solid = SOLID_TRIGGER;		// a trigger's hull is SV_TouchHullForEntity's too
 	TraceUnshaped (&after);
-	TEST_CHECK (!memcmp (&before, &after, sizeof(after)));
+	TEST_CHECK (SameResult (&before, &after));
 }
 
 // a shaped entity is swept as its shape, met by the box upright, at its origin and turned by its angles; a SOLID_BSP
