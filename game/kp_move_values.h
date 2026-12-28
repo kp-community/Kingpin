@@ -27,7 +27,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // how many jumps a double jump allows, a dash's strength. The values go one way, from the library to the module: the
 // module reads them and changes them by no means. What a movement uses up (fuel, a cooldown) is the library's, as its
 // ammunition is: it counts it in ClientThink from the player's commands, shows it with a stat, and sets the values when
-// that state changes. The library and its module define what each value means; the server checks none of them.
+// that state changes. The library and its module define what each value means, except the values a presentation entry
+// of the module names, whose meaning is qcommon/kpmovecode.h's; the server checks none of them.
 //
 // The file is written to be copied into a module's sources unchanged, with kp_ext.h beside it. Its comments are the
 // extension's rules. Maturity: draft (the contract can still change; a change takes a new draft number).
@@ -78,7 +79,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // other change the library makes to a player's movement state. Set the values on events and on changes of state (a
 // pickup, a spawn, fuel running out). A KPNP demo carries them as it carries the player state. A value other players
 // should see belongs in an entity field or a stat. The client also reads the values that the module's presentation
-// entry names (qcommon/kpmovecode.h): a voice's sound index, a status-bar stat's numbers.
+// entry names (qcommon/kpmovecode.h, under KP_DRAFT_MOVE_PRESENT_1): a voice's sound index, a status-bar stat's
+// numbers; for a library whose module's entries name none, nothing changes.
 //
 // Trust. On a client, the values come from the server and are given to the module, which runs in the engine's
 // sandbox, and to the client's presentation of its own player, which reads only the values the module's entry names (a
