@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #define NET_KPNP_H
 
 #include "kpnp/kpnp.h"
+_Static_assert (KPNP_API_REVISION >= 3, "the engine needs libkpnp API revision 3 (v0.4.0) or later");
 #include "msg_kpnp.h"
 
 // the HELLO's software text: this project's release, also in a downstream build, which announces itself only by its
