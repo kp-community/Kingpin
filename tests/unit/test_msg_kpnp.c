@@ -1424,10 +1424,10 @@ static void test_player_text (void)
 static void test_entity_text (void)
 {
 	static const char		expect[] =
-		"frame:0.1.0,angles.y:0.3.16,origin.y:0.2.8,origin.x:0.2.8,effects:0.0.0,origin.z:0.2.8,renderfx2:0.0.0,"
-		"old_origin.x:0.2.8,old_origin.y:0.2.8,old_origin.z:0.2.8,angles.z:0.3.16,lighting:2.0.4,angles.x:0.3.16,"
-		"event:0.1.0,modelindex:0.4.1,parts:2.0.98,solid:0.1.0,renderfx:0.0.0,skinnum:0.1.0,sound:0.4.2,"
-		"scale:1.0.0";
+		"frame:0.2.0,angles.y:0.3.16,origin.y:0.2.8,origin.x:0.2.8,origin.z:0.2.8,old_origin.x:0.2.8,"
+		"old_origin.y:0.2.8,old_origin.z:0.2.8,event:0.1.0,angles.z:0.3.16,lighting:2.0.4,angles.x:0.3.16,"
+		"effects:0.0.0,renderfx2:0.0.0,modelindex:0.4.1,parts:2.0.98,solid:0.1.0,renderfx:0.0.0,skinnum:0.1.0,"
+		"sound:0.4.2,scale:1.0.0";
 	const kpnp_class_desc	*desc;
 	size_t					num;
 	char					text[2048];
