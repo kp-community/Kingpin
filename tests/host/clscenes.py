@@ -5661,22 +5661,23 @@ def kpnp_part_layout() -> Scene:
     0; its layout holds the model (as the entity) and part 0 (turn by the direction, factors 1 and 1, pivot 8
     ahead). Entity 6 is a custom player like entity 4 whose layout holds part 7 alone (as the entity, fixed frame 1,
     offset 8 ahead and 4 down), so that its other parts and its money bag are drawn as the client draws a custom
-    player without a layout. The prints are the pose of game/kp_part_layout.h worked out by Body.draw above. Sampled at host
-    frames 70 (no direction: the groups that turn by it do not turn, so the parts of entity 4 sit at the entity's
-    angles, 8 ahead and 4 down of the origin, parts 0 and 2 and the model at the entity's frame, 3 and 2, part 7 at
-    frame 1 and the money bag at frame 0), 150 (the direction yaw 90, pitch 30 given at frame 12: entity 4's turn
-    group takes 45 degrees of yaw, 15 of pitch, about the waist, and its bag follows it; entity 5's part 0 turns 45
-    and 30 about the point ahead; entity 6's bag and server models in parts 0 and 2 keep the client's own drawing,
-    the bag turned to yaw 90 and a third of the pitch, the server models at the entity's angles and frame 0, while
-    its part 7 draws as the group), 220 (entity 4 given yaw 150, pitch -20 at frame 18: 105 degrees of turn, held at
-    60, and -10 of pitch) and 300 (entity 4's layout number taken away at frame 26: every model of it is drawn as
-    the client's own, the bag turned to yaw 150, pitch -6.7 and 30 more). Then a second level, whose lines look
-    nothing up (no direction, no layout): the custom player at (96, 64, 0) has its yaw changed every 2 frames
-    between 135 and 45 degrees. While the angles lerp, the money bag's origin is the offset along the entity's state
-    angles (the client's own offset, as at the base), at the end of one of the two turns, never the offset along the
-    lerped angles it is drawn at (a line with the bag's yaw between 135 and 45 degrees holds one of the two
-    origins); the server model in part 7 is at the entity's origin, with no offset and at frame 0, and when the
-    angles have settled (45) every line is the client's own drawing. No twin: protocol 32 sends no layout."""
+    player without a layout. The prints are the pose of game/kp_part_layout.h worked out by Body.draw above. Sampled
+    at host frames 70 (no direction: the groups that turn by it do not turn, so the parts of entity 4 sit at the
+    entity's angles, 8 ahead and 4 down of the origin, parts 0 and 2 and the model at the entity's frame, 3 and 2,
+    part 7 at frame 1 and the money bag at frame 0), 150 (the direction yaw 90, pitch 30 given at frame 12: entity
+    4's turn group takes 45 degrees of yaw, 15 of pitch, about the waist, and its bag follows it; entity 5's part 0
+    turns 45 and 30 about the point ahead; entity 6's bag and server models in parts 0 and 2 keep the client's own
+    drawing, the bag turned to yaw 90 and a third of the pitch, the server models at the entity's angles and frame
+    0, while its part 7 draws as the group), 220 (entity 4 given yaw 150, pitch -20 at frame 18: 105 degrees of
+    turn, held at 60, and -10 of pitch) and 300 (entity 4's layout number taken away at frame 26: every model of it
+    is drawn as the client's own, the bag turned to yaw 150, pitch -6.7 and 30 more). Then a second level, whose
+    lines look nothing up (no direction, no layout): the custom player at (96, 64, 0) has its yaw changed every 2
+    frames between 135 and 45 degrees. While the angles lerp, the money bag's origin is the offset along the
+    entity's state angles (the client's own offset, as before layouts), at the end of one of the two turns, never
+    the offset along the lerped angles it is drawn at (a line with the bag's yaw between 135 and 45 degrees holds
+    one of the two origins); the server model in part 7 is at the entity's origin, with no offset and at frame 0,
+    and when the angles have settled (45) every line is the client's own drawing. No twin: protocol 32 sends no
+    layout."""
     k = KPNP_FIRST
     player = Body(k, (160, 96.125, 0), (0, 45, 0), 3, custom=True, bag=True, parts=CUSTOM_PARTS, layout=PLAYER_LAYOUT)
     plain = Body(k + 1, (200, 160, 0), (0, 45, 0), 2, parts=(0,), layout=PLAIN_LAYOUT)
