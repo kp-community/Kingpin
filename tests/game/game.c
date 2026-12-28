@@ -778,7 +778,7 @@ static void Scene_SetValue (edict_t *ent, int i, int v, const char *verb)
 // ps value I N: movement value I becomes N (any 32-bit number, as a game packs a status-bar stat's numbers into it)
 static void Scene_Value (edict_t *ent, char **argv)
 {
-	char	*end;
+	char		*end;
 	long long	n = strtoll (argv[1], &end, 10);
 
 	if (end == argv[1] || *end || n < INT32_MIN || n > INT32_MAX)
