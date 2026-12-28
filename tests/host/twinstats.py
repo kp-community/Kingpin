@@ -40,8 +40,13 @@ def log_lines(home: Path) -> list[str] | None:
 
 def read_events(play: Path) -> list[Event]:
     """the events of the structured log a play left in its home folder: each one's name and its keys"""
+    return events_in(play / "home")
+
+
+def events_in(folder: Path) -> list[Event]:
+    """the events of the structured log in folder or below it: each one's name and its keys"""
     events = []
-    for line in log_lines(play / "home") or []:
+    for line in log_lines(folder) or []:
         keys = dict(w.split("=", 1) for w in cldiff.split_quoted(line) if "=" in w)
         if "ev" in keys:  # (not a line with " ev=" only inside a quoted value)
             events.append((keys.pop("ev"), keys))

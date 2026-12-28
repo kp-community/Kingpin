@@ -397,7 +397,7 @@ static void SV_ReconnectLocal (void)
 	MSG_WriteByte (&msg, svc_reconnect);
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{
-		if (cl->state < cs_connected || cl->kpnp.id || !NET_IsLocalAddress (cl->netchan.remote_address))
+		if (cl->state < cs_connected || cl->kpnp.id || cl->awaiting || !NET_IsLocalAddress (cl->netchan.remote_address))
 			continue;
 		if (svs.game_features & GMF_WANT_ALL_DISCONNECTS)
 			cl->edict->client->ping = -1;

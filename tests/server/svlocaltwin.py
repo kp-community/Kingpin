@@ -41,6 +41,7 @@ import argparse
 import hashlib
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import svplay
@@ -78,11 +79,19 @@ def entities(s: svscenes.Scenario, until: int) -> None:
         s.sv(20, "glide", first + i, (-1, 1)[i % 2] * (1 + i % 3), 0, 0, 0, i % 5, 0, until // 100)
 
 
+def walking(f: Callable[..., svscenes.Scenario], *options: str, local: bool) -> svscenes.Scenario:
+    """the script of f, described by its docstring, on a server with sv_kpnp 1: its one KPNP client (local, or at an
+    address of another machine, with options besides OPTIONS) walks out and back"""
+    s = svscenes.Scenario(" ".join((f.__doc__ or "").split()), WALK_MSEC + 2500)
+    s.set("sv_kpnp", "1")
+    c = s.client(JOIN, WALK_MSEC + 1500, options=(*OPTIONS, *options), local=local)
+    svscenes.walk(c, LEGS, WALK_MSEC)
+    return s
+
+
 def walk_script(*, local: bool) -> svscenes.Scenario:
     """moving entities and sounds, from entities and at positions, while the client walks"""
-    s = svscenes.Scenario(" ".join((walk_script.__doc__ or "").split()), WALK_MSEC + 2500)
-    s.set("sv_kpnp", "1")
-    svscenes.walk(client(s, WALK_MSEC + 1500, local=local), LEGS, WALK_MSEC)
+    s = walking(walk_script, local=local)
     entities(s, WALK_MSEC)
     for i in range(SOUNDS):
         at = 30 + 7 * i
@@ -96,9 +105,7 @@ def walk_script(*, local: bool) -> svscenes.Scenario:
 
 def fight_script(*, local: bool) -> svscenes.Scenario:
     """a temporary entity, a sound and a projectile at the client's position every half second"""
-    s = svscenes.Scenario(" ".join((fight_script.__doc__ or "").split()), WALK_MSEC + 2500)
-    s.set("sv_kpnp", "1")
-    svscenes.walk(client(s, WALK_MSEC + 1500, local=local), LEGS, WALK_MSEC)
+    s = walking(fight_script, local=local)
     entities(s, WALK_MSEC)
     pool = s.first + MOVERS
     for number, at in enumerate(range(30, WALK_MSEC // 100 + 10, SHOT_FRAMES)):
@@ -117,9 +124,7 @@ def fight_script(*, local: bool) -> svscenes.Scenario:
 
 def level_script(*, local: bool) -> svscenes.Scenario:
     """the client plays on after the operator's gamemap"""
-    s = svscenes.Scenario(" ".join((level_script.__doc__ or "").split()), WALK_MSEC + 2500)
-    s.set("sv_kpnp", "1")
-    svscenes.walk(client(s, WALK_MSEC + 1500, local=local), LEGS, WALK_MSEC)
+    s = walking(level_script, local=local)
     entities(s, LEVEL_AT)
     s.op(LEVEL_AT, f"gamemap {NEXT_MAP}")
     s.expect_kpnp_order(
@@ -136,21 +141,14 @@ def level_script(*, local: bool) -> svscenes.Scenario:
 
 def module_script(*, local: bool) -> svscenes.Scenario:
     """the client offers the movement-module extensions and walks on the server's module"""
-    s = svscenes.Scenario(" ".join((module_script.__doc__ or "").split()), WALK_MSEC + 2500)
+    s = walking(module_script, "movecode", "files", "fetch=kpmove/", local=local)
     module = modfile.module_bytes()
     sha = hashlib.sha256(module).hexdigest()
-    s.set("sv_kpnp", "1")
     s.set("sv_movement", svscenes.MOVE_PATH)
     s.content = {svscenes.MOVE_PATH: module}
-    svscenes.walk(client(s, WALK_MSEC + 1500, "movecode", "files", "fetch=kpmove/", local=local), LEGS, WALK_MSEC)
     s.expect_kpnp_order(1, "level serial=1", f"movement name=kp.movecode id={sha}", "entered serial=1")
     s.expect(1, "spawned", WALK_MSEC)
     return s
-
-
-def client(s: svscenes.Scenario, leave: int, *options: str, local: bool) -> svscenes.Client:
-    """the script's one KPNP client: local, or at an address of another machine"""
-    return s.client(JOIN, leave, options=(*OPTIONS, *options), local=local)
 
 
 SCRIPTS = {"walk": walk_script, "fight": fight_script, "level": level_script, "module": module_script}

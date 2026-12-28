@@ -1053,7 +1053,9 @@ void SV_KpnpStart (qboolean local)
 {
 	const qboolean	remote = sv_kpnp->value && maxclients->value > 1;
 
-	svk_remote = (remote || local) && Netkpnp_Usable () && SVK_Create () && remote;
+	svk_remote = false;
+	if ((remote || local) && Netkpnp_Usable () && SVK_Create ())
+		svk_remote = remote;
 }
 
 void SV_KpnpShutdown (qboolean reconnect)
@@ -1406,11 +1408,13 @@ qboolean SV_KpnpOn (void)
 
 qboolean SV_KpnpServesWide (void)
 {
-	return svk != NULL;
+	return Netkpnp_Usable () && (!dedicated->value || svk_remote);
 }
 
 void SV_KpnpWideLevel (void)
 {
+	if (!svk && !SVK_Create ())
+		Com_Error (ERR_DROP, "This level %s, and KPNP could not be set up for the local client", SV_BeyondWhy ());
 	if (!dedicated->value && !svk_remote && maxclients->value > 1)
 		Com_Printf ("This level %s: only the host can join (KPNP is off for other machines).\n", SV_BeyondWhy ());
 }

@@ -431,9 +431,19 @@ static void test_local_only (void)
 	TEST_CHECK (fake_requests == 1);
 }
 
-// the objects SV_KpnpStart makes, by local, sv_kpnp and maxclients: one for the local client of a game, one for other
-// machines of a server with sv_kpnp 1 and more than one slot, none for a dedicated server with sv_kpnp 0; the server
-// information names KPNP only when other machines may join; a wide level is served wherever there is an object
+// there is a server object: a datagram from net_from, the loopback, reaches the library
+static qboolean has_object (void)
+{
+	const int	before = fake_requests;
+
+	SV_KpnpDatagram ();
+	return fake_requests > before;
+}
+
+// the objects SV_KpnpStart makes, by local, sv_kpnp and maxclients (a game without a local client is a dedicated
+// server's here): one for the local client of a game, one for other machines of a server with sv_kpnp 1 and more than
+// one slot, none for a dedicated server with sv_kpnp 0; the server information names KPNP only when other machines may
+// join; a wide level is served by a game with a local client and by a server other machines may join over KPNP
 static void test_start_matrix (void)
 {
 	static const struct
@@ -458,11 +468,13 @@ static void test_start_matrix (void)
 	{
 		setup ();
 		SV_KpnpShutdown (false);
-		TEST_CHECK (!SV_KpnpServesWide ());
+		TEST_CHECK (!has_object ());
 		Cvar_Get ("sv_kpnp", "0", 0)->value = (float)row[i].sv_kpnp;
 		maxclients->value = (float)row[i].clients;
+		dedicated->value = row[i].local ? 0.0f : 1.0f;
 		SV_KpnpStart (row[i].local);
-		TEST_CHECK (SV_KpnpServesWide () == row[i].object);
+		TEST_CHECK (has_object () == row[i].object);
+		TEST_CHECK (SV_KpnpServesWide () == (row[i].local || row[i].on));
 		TEST_CHECK (SV_KpnpOn () == row[i].on);
 		*info = 0;
 		SV_KpnpInfo (info);
@@ -533,7 +545,8 @@ static void two_clients (void)
 }
 
 // a level the library refuses on an open level: every KPNP client is closed as a restart and kept, marked as awaiting
-// its reconnect with its time-out started again, none is dropped, and the object is gone
+// its reconnect with its time-out started again, none is dropped, and the object is gone; a later wide level makes it
+// again for the local client
 static void test_refused_open (void)
 {
 	two_clients ();
@@ -544,7 +557,10 @@ static void test_refused_open (void)
 	TEST_CHECK (!test_clients[0].kpnp.id && !test_clients[1].kpnp.id);
 	TEST_CHECK (test_clients[0].state == cs_spawned && test_clients[1].state == cs_spawned);
 	TEST_CHECK (test_clients[0].lastmessage == svs.realtime && test_clients[1].lastmessage == svs.realtime);
-	TEST_CHECK (!SV_KpnpServesWide () && strstr (fake_log, "KPNP off: the level"));
+	TEST_CHECK (!has_object () && strstr (fake_log, "KPNP off: the level"));
+	TEST_CHECK (SV_KpnpServesWide ());
+	SV_KpnpWideLevel ();
+	TEST_CHECK (has_object ());
 }
 
 // on a level closed only by its map, protocol 32 takes back the local client alone: it is restarted and kept, the
@@ -558,7 +574,7 @@ static void test_refused_map (void)
 	TEST_CHECK (test_clients[0].awaiting && !test_clients[0].kpnp.id && test_clients[0].state == cs_spawned);
 	TEST_CHECK (!test_clients[1].awaiting && test_clients[1].state == cs_zombie && fake_drops == 1);
 	TEST_CHECK (fake_close_count == 2 && fake_close_reason == KPNP_CLOSE_FINISHED);
-	TEST_CHECK (!SV_KpnpServesWide ());
+	TEST_CHECK (!has_object ());
 }
 
 // on a level beyond protocol 32 it can take back no one: every client is dropped, the object is gone and the level ends
@@ -571,7 +587,7 @@ static void test_refused_beyond (void)
 	TEST_CHECK (fake_error_code == ERR_DROP && strstr (fake_error_text, "uses wide movement"));
 	TEST_CHECK (fake_drops == 2 && !test_clients[0].awaiting && !test_clients[1].awaiting);
 	TEST_CHECK (test_clients[0].state == cs_zombie && test_clients[1].state == cs_zombie);
-	TEST_CHECK (!SV_KpnpServesWide ());
+	TEST_CHECK (!has_object ());
 }
 
 #define SENTENCE	"This server's movement module needs a newer Community Kingpin client."

@@ -77,7 +77,7 @@ if(KP_KPNP_DIR)
 			--game "${_game}" --out "${CMAKE_CURRENT_BINARY_DIR}/out/twin")
 	set_tests_properties(server.twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "${_twin_labels}" TIMEOUT 3600)
 	# the local twin: the same scripted KPNP play with its client once local and once remote, whose server logs must
-	# agree but for the door's local exceptions (svlocaltwin.py); on every pull request
+	# agree but for the client's address (svlocaltwin.py, localtwin.rules); on every pull request
 	add_test(NAME server.local_twin
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svlocaltwin.py" --kphost $<TARGET_FILE:kphost>
 			--game "${_game}" --out "${CMAKE_CURRENT_BINARY_DIR}/out/local_twin")
