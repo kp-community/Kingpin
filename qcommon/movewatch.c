@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
 
 #define WATCH_LINE	3584		// an event's text, at most (the log's line holds 4096 bytes, the event's name with it)
 #define WATCH_TRAIL_TEXT	(WATCH_LINE - MOVEWATCH_KEYS - 128)	// move.trail's trail= text, at most: its other keys take the rest
-#define WATCH_ENTRY	192			// one trail entry's text, at most (six numbers of a float's range)
+#define WATCH_ENTRY	256			// one trail entry's text, at most (six numbers of a float's range, the heading, the keys)
 #define WATCH_CUT	" cut=1"	// ends an event's text that did not fit: the field there and every one after it are left out
 
 static const char	*const watch_ran[] = { "pmove", "module", "held" };	// by movewatch_ran_t
@@ -341,11 +341,29 @@ static double Watch_Whole (float v)
 	return floor ((double)v + 0.5);
 }
 
-// the trail entry t in buf: its position (from prev's when there is one), speed, type and ground; "" for none. Returns
-// its length
+// the keys the command t holds in buf: F or B (forward or back), R or L (right or left), U or D (up or down), "-" for
+// none; at most 4 bytes
+static void Watch_Keys (const movetrail_t *t, char *buf)
+{
+	char	*p = buf;
+
+	if (t->fwd)
+		*p++ = t->fwd > 0 ? 'F' : 'B';
+	if (t->side)
+		*p++ = t->side > 0 ? 'R' : 'L';
+	if (t->up)
+		*p++ = t->up > 0 ? 'U' : 'D';
+	if (p == buf)
+		*p++ = '-';
+	*p = 0;
+}
+
+// the trail entry t in buf: its position (from prev's when there is one), speed, type, ground, the command's heading
+// (yaw) and its keys and buttons; "" for none. Returns its length
 static size_t Watch_Entry (const movetrail_t *t, const movetrail_t *prev, char *buf, size_t size)
 {
 	double	v[3];
+	char	keys[4];
 	int		i;
 
 	buf[0] = 0;
@@ -353,14 +371,16 @@ static size_t Watch_Entry (const movetrail_t *t, const movetrail_t *prev, char *
 		return 0;
 	for (i = 0; i < 3; i++)
 		v[i] = Watch_Whole (t->origin[i]) - (prev ? Watch_Whole (prev->origin[i]) : 0);
-	snprintf (buf, size, "%.0f,%.0f,%.0f,%.0f,%d,%d", v[0], v[1], v[2], Watch_Whole (t->speed), t->type, t->ground);
+	Watch_Keys (t, keys);
+	snprintf (buf, size, "%.0f,%.0f,%.0f,%.0f,%d,%d,%.0f,%s,%d", v[0], v[1], v[2], Watch_Whole (t->speed), t->type,
+		t->ground, Watch_Whole (t->yaw), keys, t->buttons);
 	return strlen (buf);
 }
 
 // the move.trail event after who's event why: the trail's entries of the last MOVEWATCH_TRAIL_MSEC, from the first one in
 // which the player stepped to this frame's (which has one). When they do not fit, the oldest are left out (cut=1): the
 // first one kept is then a step's, its position absolute
-static void Watch_Trail (const movewho_t *who, const char *why)
+void Movewatch_Trail (const movewho_t *who, const char *why)
 {
 	const movewatch_t	*w = who->record;
 	const movetrail_t	*t, *prev = NULL;
@@ -425,7 +445,7 @@ static void Watch_Stuck (const movewho_t *who, const movewatch_step_t *s, const 
 	Watch_Traces (&l, who, s->traces, a->origin);
 	Watch_Records (&l, s);
 	KPLOG (LA_MOVE, LL_INFO, "move.stuck", "%s", Watch_Text (&l));
-	Watch_Trail (who, "stuck");
+	Movewatch_Trail (who, "stuck");
 }
 
 // an episode opens with the step s, the player after it a (tr, the test where it ended): its event, unless one was
@@ -494,6 +514,12 @@ static float Watch_HSpeed (const vec3_t v)
 	return sqrtf (v[0] * v[0] + v[1] * v[1]);
 }
 
+// the sign of a command's move: -1, 0 or 1
+static signed char Watch_Sign (int v)
+{
+	return (signed char)((v > 0) - (v < 0));
+}
+
 // this frame's trail entry: the step s, the player after it a, while move.trail can be written. The first step of a
 // record (a new slot's, a level's first) empties the trail: each entry is given a frame of another entry
 static void Watch_TrailAdd (const movewho_t *who, const movewatch_step_t *s, const watchafter_t *a)
@@ -513,6 +539,11 @@ static void Watch_TrailAdd (const movewho_t *who, const movewatch_step_t *s, con
 	t->speed = Watch_Length (a->velocity);
 	t->type = (unsigned char)s->pm->s.pm_type;
 	t->ground = s->pm->groundentity != NULL;
+	t->yaw = a->angles[YAW];
+	t->fwd = Watch_Sign (s->pm->cmd.forwardmove);
+	t->side = Watch_Sign (s->pm->cmd.sidemove);
+	t->up = Watch_Sign (s->pm->cmd.upmove);
+	t->buttons = s->pm->cmd.buttons;
 }
 
 // the move.set event when the step s started further than MOVEWATCH_SET_UNITS from where the player's last step ended;
@@ -535,7 +566,7 @@ static void Watch_Set (const movewho_t *who, const movewatch_step_t *s, const wa
 		Watch_Mode (&l, s);
 		Watch_Add (&l, " skipped=%d", skipped);
 		KPLOG (LA_MOVE, LL_DEBUG, "move.set", "%s", Watch_Text (&l));
-		Watch_Trail (who, "set");
+		Movewatch_Trail (who, "set");
 	}
 	VectorCopy (a->origin, w->end);
 	w->end_frame = who->frame;
@@ -570,7 +601,7 @@ static void Watch_Crash (const movewho_t *who, const movewatch_step_t *s, const 
 		Watch_Ent (&l, who, "stop_ent", stop->ent);
 	Watch_Add (&l, " skipped=%d", skipped);
 	KPLOG (LA_MOVE, LL_DEBUG, "move.crash", "%s", Watch_Text (&l));
-	Watch_Trail (who, "crash");
+	Movewatch_Trail (who, "crash");
 }
 
 // the move.sample event, once every MOVEWATCH_SAMPLE_MSEC of the player's command time: the step s, the player after it a

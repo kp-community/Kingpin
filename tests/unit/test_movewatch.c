@@ -622,7 +622,36 @@ static void test_trail (void)
 	Step (&who, 13, d, c, zero, MOVEWATCH_PMOVE);
 	Line ("move.trail", line, sizeof(line));
 	TEST_CHECK (!strcmp (line, "move.trail slot=2 client=\"racer\" conn=00c0ffee lev=3 sv_frame=13 why=stuck first_frame=10 "
-		"entries=4 span_ms=100 frame_ms=25 cut=0 trail=2,2,-1,50,0,0;2,0,0,0,0,0;;0,8,4,0,0,0"));
+		"entries=4 span_ms=100 frame_ms=25 cut=0 trail=2,2,-1,50,0,0,0,-,0;2,0,0,0,0,0,0,-,0;;0,8,4,0,0,0,0,-,0"));
+	TEST_MSG ("%s", line);
+}
+
+// move.trail at a mark (Movewatch_Trail): the entries carry the command's heading, keys and buttons, and the trail
+// reaches the mark's frame
+static void test_trail_mark (void)
+{
+	movewho_t	who = Start (LL_DEBUG);
+	vec3_t		a = { 0, 0, 0 }, b = { 10, 0, 0 }, vel = { 100, 0, 0 };
+	char		line[1024];
+
+	pm.cmd.angles[YAW] = 16384;
+	pm.cmd.forwardmove = 200;
+	pm.cmd.sidemove = -200;
+	pm.cmd.buttons = 3;
+	Step (&who, 10, a, b, vel, MOVEWATCH_PMOVE);
+	pm.cmd.angles[YAW] = -16384;
+	pm.cmd.forwardmove = -200;
+	pm.cmd.sidemove = 200;
+	pm.cmd.upmove = 200;
+	pm.cmd.buttons = 0;
+	Step (&who, 11, b, b, vel, MOVEWATCH_PMOVE);
+	who.frame = 12;
+	TEST_CHECK (Events ("move.trail") == 0);
+	Movewatch_Trail (&who, "mark");
+	TEST_CHECK (Events ("move.trail") == 1);
+	Line ("move.trail", line, sizeof(line));
+	TEST_CHECK (!strcmp (line, "move.trail slot=2 client=\"racer\" conn=00c0ffee lev=3 sv_frame=12 why=mark first_frame=10 "
+		"entries=3 span_ms=75 frame_ms=25 cut=0 trail=10,0,0,100,0,0,90,FL,3;0,0,0,100,0,0,-90,BRU,0;"));
 	TEST_MSG ("%s", line);
 }
 
@@ -643,7 +672,7 @@ static void test_trail_window (void)
 	}
 	Line ("move.trail", line, sizeof(line));
 	TEST_CHECK (strstr (line, " sv_frame=10 why=stuck first_frame=8 entries=3 span_ms=3000 frame_ms=1000 cut=0 "
-		"trail=8,0,0,0,0,0;1,0,0,0,0,0;1,0,0,0,0,0") != NULL);
+		"trail=8,0,0,0,0,0,0,-,0;1,0,0,0,0,0,0,-,0;1,0,0,0,0,0,0,-,0") != NULL);
 	TEST_MSG ("%s", line);
 }
 
@@ -681,8 +710,8 @@ static void test_trail_cut (void)
 	TEST_CHECK (first > 1 && first + entries - 1 == MOVEWATCH_TRAIL);
 	TEST_CHECK (strstr (line, first & 1 ? " cut=1 trail=268435456,268435456,268435456,"
 		: " cut=1 trail=-268435456,-268435456,-268435456,") != NULL);
-	TEST_CHECK (trail && strlen (line) < 3584 && line[strlen (line) - 1] == '0');
-	TEST_CHECK (strstr (line, ";-536870912,-536870912,-536870912,464943840,0,0;") != NULL);
+	TEST_CHECK (trail && strlen (line) < 3584 && line[strlen (line) - 1] == '0' && line[strlen (line) - 2] == ',');
+	TEST_CHECK (strstr (line, ";-536870912,-536870912,-536870912,464943840,0,0,0,-,0;") != NULL);
 	TEST_MSG ("%d: %s", (int)strlen (line), line);
 }
 
@@ -821,6 +850,7 @@ TEST_LIST = {
 	{ "crash", test_crash },
 	{ "sample", test_sample },
 	{ "trail", test_trail },
+	{ "trail_mark", test_trail_mark },
 	{ "trail_window", test_trail_window },
 	{ "trail_cut", test_trail_cut },
 	{ "debug_off", test_debug_off },

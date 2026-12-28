@@ -1090,6 +1090,7 @@ static void SV_Mark (void)
 		KPLOG (LA_CORE, LL_INFO, "mark", "%s n=%d text=%s cut=%d pos=%.12g,%.12g,%.12g skipped=%d",
 			Movewatch_Keys (&who, keys, sizeof(keys)), n, KPLog_Q (text), cut, sv_player->s.origin[0],
 			sv_player->s.origin[1], sv_player->s.origin[2], skipped);
+		Movewatch_Trail (&who, "mark");
 	}
 	Cmd_TokenizeString (va ("mark %d \"%s\"", n, text), false);
 }

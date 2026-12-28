@@ -41,12 +41,15 @@ See the GNU General Public License for more details.
  * - move.sample: once every MOVEWATCH_SAMPLE_MSEC of command time: pos, vel, speed, type, mode, ground, ground_ent,
  *   pm_flags, waterlevel, the command (msec, fwd, side, up, buttons, angles), values, words, tele (the step's local
  *   words, Movewatch_Words).
- * - move.trail, after each logged move.stuck, move.crash and move.set (why= which): the player's trail, one entry for
+ * - move.trail, after each logged move.stuck, move.crash and move.set, and the server's mark event (why= stuck, crash,
+ *   set or mark; Movewatch_Trail): the player's trail, one entry for
  *   each server frame of the last MOVEWATCH_TRAIL_MSEC (MOVEWATCH_TRAIL frames at most) from the first in which it
  *   stepped: first_frame, entries, span_ms, frame_ms, cut (1: the oldest entries did not fit and are left out), trail.
- *   Entry i is server frame first_frame + i, ';'-separated, "dx,dy,dz,speed,type,ground" in whole units: the first entry's position is
- *   absolute and each later one is the difference from the last entry before it that is not empty; a frame without a
- *   step is empty, and of a frame with more than one step the last is kept.
+ *   Entry i is server frame first_frame + i, ';'-separated, "dx,dy,dz,speed,type,ground,yaw,keys,buttons" in whole
+ *   units: the first entry's position is absolute and each later one is the difference from the last entry before it
+ *   that is not empty; yaw is the command's heading in degrees, keys the directions it asks for (F or B, R or L,
+ *   U or D; "-" none) and buttons its button bits; a frame without a step is empty, and of a frame with more than one
+ *   step the last is kept.
  *
  * At the trace level, move.tele: after each step the module ran and that succeeded, "side=server", the keys, msec (the
  * command's) and tele (the step's local words, Movewatch_Words). The client's prediction watch (cl_predwatch.h) writes
@@ -91,6 +94,9 @@ typedef struct
 	float			origin[3];		// where the step ended
 	float			speed;			// its speed, units a second
 	unsigned char	type, ground;	// its movement type, and whether it ended on the ground
+	float			yaw;			// the command's heading, in degrees
+	signed char		fwd, side, up;	// the signs of the command's forward, side and up moves
+	unsigned char	buttons;		// the command's buttons
 } movetrail_t;
 
 // what the watch keeps of a player (client_t.movewatch): all zero with the slot
@@ -183,6 +189,9 @@ qboolean	Movewatch_Clips (int pm_type);
 // whether a command that asks to move (asks: forward, side or up) moves a player of movement type pm_type: Pmove drops
 // the dead's and the frozen player's movement
 qboolean	Movewatch_Asks (int pm_type, qboolean asks);
+
+// the move.trail event of who (who->record set): its trail up to the server frame who->frame; why says what it follows
+void		Movewatch_Trail (const movewho_t *who, const char *why);
 
 // the keys that join who's events to the other logs: slot=, client=, conn= (a KPNP client only), lev= and sv_frame=, in
 // that order and nothing else, in buf (size bytes; MOVEWATCH_KEYS holds any); returns buf
