@@ -303,11 +303,15 @@ static qboolean calls_have_shape (const fake_shapecall_t *calls, int n, const cm
 	return true;
 }
 
+static qboolean same_entity (const cmentshape_t *a, const cmentshape_t *b)
+{
+	return a->kind == b->kind && same_vec (a->mins, b->mins) && same_vec (a->maxs, b->maxs);
+}
+
 static qboolean same_call (const fake_shapecall_t *a, const fake_shapecall_t *b)
 {
 	return a->transformed == b->transformed && a->headnode == b->headnode && a->mask == b->mask
-		&& a->entity.kind == b->entity.kind && same_vec (a->entity.mins, b->entity.mins)
-		&& same_vec (a->entity.maxs, b->entity.maxs)
+		&& same_entity (&a->entity, &b->entity)
 		&& a->sphere == b->sphere && memcmp (&a->radius, &b->radius, sizeof(float)) == 0
 		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles)
 		&& same_vec (a->start, b->start) && same_vec (a->end, b->end)
