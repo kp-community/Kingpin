@@ -60,9 +60,8 @@ NEAR = 20
 # server's debug events are logged (client.begin)
 SAVE_SET = ("in_script 1", "deathmatch 0", "log_level info,server=debug")
 # the datagrams of a connection the client may not have read when it closed: the server's three CLOSE copies (KP-RFC
-# 0003 5.6), of which a client reads one at a restart and none at the quit, where it closes in the same frame, and the
-# snapshot of the server's last frame, which the client's last frame may not have read
-IN_FLIGHT = 4
+# 0003 5.6), none of which it reads at the quit, where it closes in the same frame (every session's connection ends so)
+IN_FLIGHT = 3
 INTRO = 4100  # frames until the player can move in sr1 (the level opens with a scene)
 WAIT = """alias w5 "wait;wait;wait;wait;wait"
 alias w20 "w5;w5;w5;w5"
