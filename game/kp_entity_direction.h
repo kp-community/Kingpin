@@ -56,7 +56,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // The entity's angles stay the library's: a library that sets a direction keeps in the entity's angles what the
 // entity's other parts should show. For a player whose model the library pitched by a share of its view, the direction
-// now carries the view, and the angles' pitch what the parts that do not follow the direction show.
+// now carries the view, and the angles' pitch what the parts that do not follow the direction show. For an entity the
+// player steers or rides, the direction is the view in the world, the tilt of what the player rides included
+// (kp_part_layout.h says which tilt).
 //
 // Threads and failure: call Set and Clear on the main thread, from within a call the server made into the library
 // between its Init and its Shutdown, never from SetGameExtensions. They do not fail in any other way: they never

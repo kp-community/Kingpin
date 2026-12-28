@@ -163,9 +163,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // of 64 bytes (640 bytes), which the host copies and forwards with the call; SetEntity takes two integers. The calls
 // hand the module no pointer. A host that does not forward them gives NULL for the name.
 //
-// Advice (not part of the contract): a library that sets the direction of an entity the player steers sets the
-// direction the player looks along in the world (the view with the tilt the view is drawn with), so that other clients
-// draw the entity as the player's own client does.
+// The direction of an entity the player steers or rides: the library sets the direction the player looks along in the
+// world, the tilt of what the player rides included, so that other clients draw the entity as the player's own client
+// draws it. That is the view's yaw (the player's v_angle) and its pitch plus the pitch the view is tilted by: in a
+// movement module's mode whose view rules carry KPM_VIEW_PITCH (qcommon/kpmovecode.h), the step's vehicle_vec[0],
+// positive the nose down. The server does not hand the library vehicle_vec: the library reads the pitch where the
+// module keeps it (its state record, KP_DRAFT_MOVE_STATE_1) or works it out as the module does. A direction has no
+// roll: what the player rides is rolled by the entity's angles, and the view's kick (kick_angles) is in neither. This
+// engine's client turns its own player's entity by its predicted view so tilted, so a group of factor 1 points where
+// the player looks on every client.
 //
 // Conformance: the engine's test game (tests/game/game.c, its layoutprobe line) calls SetLayout and SetEntity with each
 // refused value and checks each status in the order given here; the headless host's server scenario part_layout
