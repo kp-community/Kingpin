@@ -36,7 +36,7 @@ kp_unit_test(cmobox ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
 kp_unit_test(cmsphere ../../qcommon/cmsphere.c ../../qcommon/cmhull.c)
 # an entity's own shape in collision: its sweep, bounds and frame (cmodel.c, with the map's loader and checksum, and
 # fakes_fs.c's files for a map) and the ball (cmsphere.c)
-kp_unit_test(cmentshape ../../qcommon/cmodel.c ../../qcommon/cmbsp.c ../../qcommon/bsplump.c ../../qcommon/cmhull.c
+kp_unit_test(cmentshape ../../qcommon/cmbsp.c ../../qcommon/bsplump.c ../../qcommon/cmhull.c
 	../../qcommon/cmobox.c ../../qcommon/cmsphere.c ../../qcommon/md4.c fakes_fs.c)
 # the BSPX lighting lumps' checks, layout and lookup (the light grid)
 kp_unit_test(bspx ../../ref_gl/gl_bspx.c)
@@ -65,7 +65,7 @@ kp_unit_test(svshapes ../../server/sv_shapes.c ../../server/sv_world.c ../../ser
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 kp_unit_test(camcore ../../client/cl_camcore.c)
 # an entity's direction as the scene draws it: the lerp and the angles of a player's own parts
-kp_unit_test(dircore ../../client/cl_dircore.c)
+kp_unit_test(dircore ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
 # the frame's presentation of the client's own player in a movement module's mode, with a fake movelevel
 kp_unit_test(present ../../client/cl_present.c)
 # the client's prediction watch, with a fake world and the fake log

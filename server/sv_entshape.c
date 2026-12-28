@@ -131,15 +131,6 @@ static int32_t KP_EXT_CALL ES_Touching (int32_t entity, int32_t other, int32_t *
 	return KP_ENTITY_SHAPE_OK;
 }
 
-// out a clear trace that ended at end: nothing hit, entity -1
-static void ES_ClearTrace (kp_trace_draft1_t *out, const vec3_t end)
-{
-	memset (out, 0, sizeof(*out));
-	out->fraction = 1;
-	VectorCopy (end, out->endpos);
-	out->entity = -1;
-}
-
 static int32_t KP_EXT_CALL ES_Sweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out)
 {
 	edict_t		*ent = ES_Entity (entity);
@@ -149,7 +140,7 @@ static int32_t KP_EXT_CALL ES_Sweep (int32_t entity, const float *end, int32_t c
 
 	VectorCopy ((end_ok ? end : vec3_origin), e);
 	if (out)
-		ES_ClearTrace (out, e);
+		SV_CollisionClear (out, e);
 	if (!ent)
 		return KP_ENTITY_SHAPE_BAD_ENTITY;
 	if (!out || !end_ok)

@@ -719,6 +719,19 @@ def log_problem(sc: clscenes.Scene, play: Path) -> str:
     return ""
 
 
+def state_problem(sc: clscenes.Scene, play: Path) -> str:
+    """the first of the scene's state texts no line of the play's client-state log holds, or its first line that holds
+    a state_never text; "" when neither"""
+    if not (sc.state or sc.state_never):
+        return ""
+    lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
+    missing = [t for t in sc.state if not any(t in line for line in lines)]
+    if missing:
+        return f"no line of the client-state log holds {missing[0]!r}"
+    found = [line for line in lines for t in sc.state_never if t in line]
+    return f"the client-state log holds {found[0][:140]!r}" if found else ""
+
+
 def once_problem(sc: clscenes.Scene, play: Path) -> str:
     """the first console line of the scene's once list that does not appear exactly once; "" when none"""
     if not sc.once:
@@ -765,8 +778,9 @@ def gap_problem(gap_ticks: int, lines: list[str]) -> str:
 
 
 def scene_checks_problem(sc: clscenes.Scene, play: Path) -> str:
-    """what a play lacks of the scene's log, once and frame-end checks; "" when nothing (or the scene has none)"""
-    return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play)
+    """what a play lacks of the scene's log, once, frame-end and client-state checks; "" when nothing (or the scene has
+    none)"""
+    return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play) or state_problem(sc, play)
 
 
 def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Path) -> bool:

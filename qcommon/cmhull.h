@@ -86,4 +86,7 @@ int			CMH_Side (cmhull_t *h, int side);
 // the plane along n (rounded to float) at the brush's greatest extent over h's corners, rounded up
 void		CMH_Plane (const cmhull_t *h, const double *n, cmhplane_t *out);
 
+// the type and sign bits of a plane along normal, as a map plane's
+void		CMH_PlaneBits (const float *normal, byte *type, byte *signbits);
+
 #endif

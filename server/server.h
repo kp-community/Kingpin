@@ -685,6 +685,8 @@ void SV_EntityShapeRegister (void);		// offers KP_DRAFT_ENTITY_SHAPE_1; at start
 qboolean SV_EntityShapeUsed (void);		// the loaded game library has looked the extension up
 // a trace as the collision extensions' result: entity the number to name when it hit or started inside (-1: none)
 void SV_CollisionResult (struct kp_trace_draft1_s *out, const trace_t *trace, const vec3_t start, int entity);
+// a clear trace as the collision extensions' result: nothing hit, the sweep ended at end, entity -1
+void SV_CollisionClear (struct kp_trace_draft1_s *out, const vec3_t end);
 // sv_gamefile.c: the file service of game libraries (game/kp_file.h)
 void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
 void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned

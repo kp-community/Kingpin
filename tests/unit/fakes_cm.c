@@ -383,13 +383,3 @@ void CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, cons
 	VectorAdd (origin, entity->mins, mins);
 	VectorAdd (origin, entity->maxs, maxs);
 }
-
-// the frame as qcommon/cmodel.c makes it, which these tests do not link
-void CM_EntityAxes (const vec3_t angles, vec3_t axis[3])
-{
-	vec3_t	turn, right;
-
-	VectorSet (turn, angles[PITCH], angles[YAW], -angles[ROLL]);
-	AngleVectors (turn, axis[0], right, axis[2]);
-	VectorNegate (right, axis[1]);
-}

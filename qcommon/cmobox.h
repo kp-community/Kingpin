@@ -42,6 +42,12 @@ void	CMO_Body (const cmobox_t *box, cmobody_t *body);
 // box gets identity axes and mins..maxs: an upright box as a box with axes of its own
 void	CMO_Upright (cmobox_t *box, const vec3_t mins, const vec3_t maxs);
 
+// the entity frame for angles (pitch, yaw, roll in degrees): axis[0] forward, axis[1] left, axis[2] up, where forward
+// and up are those of AngleVectors (pitch, yaw, -roll) and left is minus its right: positive pitch turns forward down,
+// positive roll raises the right side (the frame a model is drawn in; AngleVectors (angles), by which brush models
+// collide, rolls the other way)
+void	CMO_EntityAxes (const vec3_t angles, vec3_t axis[3]);
+
 // the least normal . p over the box's corners p, from the box's origin: t[i] = normal . axis[i]; the pick is maxs[i]
 // where t[i] < 0, else mins[i]; the answer is DotProduct (pick, t), the box clip's own form taken in the box's frame
 float	CMO_Low (const cmobody_t *body, const vec3_t normal);

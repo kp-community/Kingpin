@@ -616,7 +616,7 @@ static void test_touching_shapes (void)
 	TEST_CHECK (fake_shapecall_count == 1 && c->transformed && c->headnode == CM_HeadnodeForBox (other->mins, other->maxs));
 	TEST_CHECK (same_vec (c->start, ent->s.origin) && same_vec (c->end, ent->s.origin) && c->mask == MASK_ALL);
 	TEST_CHECK (same_vec (c->origin, other->s.origin) && same_vec (c->angles, vec3_origin));
-	CM_EntityAxes (ent->s.angles, axis);
+	CMO_EntityAxes (ent->s.angles, axis);
 	for (i = 0 ; i < 3 ; i++)
 		TEST_CHECK (same_vec (c->box.axis[i], axis[i]));
 	TEST_CHECK (same_vec (c->box.mins, box.mins) && same_vec (c->box.maxs, box.maxs));
@@ -693,7 +693,7 @@ static void test_sweep (void)
 	swept = SV_SweepEntity (ent, end, MASK_PLAYERSOLID);
 	TEST_CHECK (fake_shapecall_count == 2);		// the map, the wall
 	c = &fake_shapecalls[0];
-	CM_EntityAxes (ent->s.angles, axis);
+	CMO_EntityAxes (ent->s.angles, axis);
 	TEST_CHECK (!c->transformed && same_vec (c->start, from) && same_vec (c->end, end) && c->mask == MASK_PLAYERSOLID);
 	for (i = 0 ; i < 3 ; i++)
 		TEST_CHECK (same_vec (c->box.axis[i], axis[i]));

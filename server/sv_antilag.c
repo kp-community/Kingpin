@@ -244,8 +244,7 @@ static qboolean SV_AntilagInside (const edict_t *ent, const lagbox_t *box, const
 {
 	static const cmshape_t	point = { NULL, 0 };
 
-	if (box->shape.kind == CM_ENTSHAPE_NONE || (ent->solid != SOLID_BBOX && ent->solid != SOLID_TRIGGER)
-		|| !isfinite (box->angles[0]) || !isfinite (box->angles[1]) || !isfinite (box->angles[2]))
+	if ((ent->solid != SOLID_BBOX && ent->solid != SOLID_TRIGGER) || !CM_EntityShapeApplies (&box->shape, box->angles))
 		return SV_LagBoxContains (box, start);
 	return CM_EntityShapeTrace (start, start, &point, &box->shape, box->origin, box->angles, MASK_ALL).startsolid;
 }

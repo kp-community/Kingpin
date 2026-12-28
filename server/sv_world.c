@@ -842,10 +842,9 @@ static const cmshape_t *SV_MoverShape (const edict_t *ent, cmshape_t *shape, cmo
 
 	VectorClear (offset);
 	own = SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
-	if (own->kind == CM_ENTSHAPE_NONE
-		|| !isfinite (ent->s.angles[0]) || !isfinite (ent->s.angles[1]) || !isfinite (ent->s.angles[2]))
+	if (!CM_EntityShapeApplies (own, ent->s.angles))
 		return NULL;
-	CM_EntityAxes (ent->s.angles, axis);
+	CMO_EntityAxes (ent->s.angles, axis);
 	if (own->kind == CM_ENTSHAPE_BOX)
 	{
 		memcpy (box->axis, axis, sizeof(box->axis));
@@ -899,7 +898,8 @@ qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other)
 SV_SweepEntity
 
 ent's volume from its origin to end: gi.trace's box sweep when it moves as its box, else its shape's, with ent as the
-pass entity and no lag compensation; a ball's sweep runs from its centre and endpos is taken back to the origin
+pass entity and no lag compensation for a shape's sweep; a ball's sweep runs from its centre and endpos is taken back
+to the origin
 ==================
 */
 trace_t SV_SweepEntity (edict_t *ent, const vec3_t end, int contentmask)

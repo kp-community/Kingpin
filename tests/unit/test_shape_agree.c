@@ -44,8 +44,7 @@ See the GNU General Public License for more details.
 // An entity's own shape (the eshape_* cases): the box entity on the line is given a turned box or a ball on both sides,
 // the server's through its store (SV_SetEntityShape, then linked again, as the game's table does) and the client's in
 // the view's shapes beside the snapshot, at angles {10, 30, 20}. Both sides make the same CM_EntityShapeTrace calls
-// (origin, angles, the entity's shape, the mover, the mask) and give the same answer. While the server's store keeps no
-// shape, each case is skipped.
+// (origin, angles, the entity's shape, the mover, the mask) and give the same answer.
 //
 //   the mover              a point, an upright box (SV_Trace against      the shape nearest, missed, the sweep         eshape_agree_upright
 //                          CL_WorldTrace: gi.trace's and Pmove's path)     starting in it
@@ -581,7 +580,7 @@ static const vec3_t	eshape_box[2] = { {-24, -6, -10}, {24, 6, 30} };		// a long,
 static const vec3_t	eshape_ball[2] = { {-4, -12, -12}, {20, 12, 12} };		// a ball of radius 12 about (8, 0, 0)
 
 // the box entity on the line given its own shape of kind (CM_ENTSHAPE_BOX or _BALL) on both sides, at angles
-// {10, 30, 20}; false while the server's store keeps no shape
+// {10, 30, 20}; whether the server collides it as that shape
 static qboolean give_shape (int kind)
 {
 	const vec3_t	*bounds = kind == CM_ENTSHAPE_BOX ? eshape_box : eshape_ball;
@@ -599,16 +598,13 @@ static qboolean give_shape (int kind)
 	return SV_EntityShape (&edicts[E_BOX]) != NULL;
 }
 
-// true (and the case marked skipped) while the server's store keeps no shape: it is a stub until it is written
-static qboolean store_is_stub (void)
+// whether the server's store keeps a shape given to the box entity (a failed check when it does not)
+static qboolean store_keeps_shape (void)
 {
 	static const query_t	q = { 1, 1, 1, 1, 0, 400, 0, 1 };
 
 	build_world (&q);
-	if (give_shape (CM_ENTSHAPE_BOX))
-		return false;
-	TEST_SKIP ("the server's shape store is a stub");
-	return true;
+	return TEST_CHECK_ (give_shape (CM_ENTSHAPE_BOX), "the server collides the box entity as its shape");
 }
 
 #define ESHAPE_NEAREST	0		// the shape is the nearest thing the sweep meets
@@ -662,7 +658,7 @@ static void test_eshape_agree_upright (void)
 	int					kind, mover, which, n;
 	float				*mins, *maxs;
 
-	if (store_is_stub ())
+	if (!store_keeps_shape ())
 		return;
 	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_BALL ; kind++)
 	{
@@ -701,7 +697,7 @@ static void test_eshape_agree_shaped (void)
 	trace_t				ts, tc;
 	int					kind, s, which, n;
 
-	if (store_is_stub ())
+	if (!store_keeps_shape ())
 		return;
 	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_BALL ; kind++)
 	{

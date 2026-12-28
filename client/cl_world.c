@@ -99,9 +99,7 @@ static const cmentshape_t *CL_EntityShape (const cl_world_t *w, int i, const ent
 	if (!w->shapes || ent->solid == 0 || ent->solid == 31)
 		return NULL;
 	shape = &w->shapes[(w->first + i) & w->ring_mask];
-	if (shape->kind == CM_ENTSHAPE_NONE)
-		return NULL;
-	if (!isfinite (ent->angles[0]) || !isfinite (ent->angles[1]) || !isfinite (ent->angles[2]))
+	if (!CM_EntityShapeApplies (shape, ent->angles))
 		return NULL;
 	return shape;
 }

@@ -84,9 +84,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Sweep (entity, end, contentmask, out): entity's volume swept from its origin to end (three floats) through the map
 // and the solid entities, by gi.trace's rules with entity as the pass entity (it, what it owns and its owner are not
-// clipped) and the other players where they are now; the entity is not moved and its angles do not change during the
-// sweep. An entity without a shape, or whose angles are not finite, is swept exactly as gi.trace (origin, mins, maxs,
-// end, entity, contentmask) sweeps it. end is read before out is written, so out may hold it:
+// clipped); the entity is not moved and its angles do not change during the sweep. An entity without a shape, or whose
+// angles are not finite, is swept exactly as gi.trace (origin, mins, maxs, end, entity, contentmask) sweeps it, the
+// lag-compensated shot included (a living player's box of no size swept with MASK_SHOT). A shape's sweep is never
+// lag-compensated: the other players are where they are now. end is read before out is written, so out may hold it:
 // - KP_ENTITY_SHAPE_BAD_ENTITY: as for SetBox.
 // - KP_ENTITY_SHAPE_BAD_VALUE: end or out is NULL, or end is not finite.
 // - KP_ENTITY_SHAPE_BAD_SOLID: entity is SOLID_BSP.
@@ -134,17 +135,18 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   the box in units, in the entity's frame; a ball as the cube about it (its centre the cube's middle, its radius half
 //   a side). This server declares them as signed integers of encoding 1 with divisor 8, so they arrive exact.
 // This server sends a shape only for an entity that collides as it and whose s.solid is a packed box (neither 0 nor
-// 31), and kind 0 for every other; baselines carry none. A receiver holds the kind in a byte: it takes a whole value
-// from 0 to 255 whether the kind is declared as an integer or as a real (a real 2.0 is a ball), and a declaration of
-// the kind, or a value of it, that a byte cannot hold (an angle, a byte run, a value outside 0 to 255) is one a
-// receiver need not hold (KP-RFC 0003, Section 5.6): this engine's client closes the connection for it with reason 7
-// (cannot hold), never as a protocol error. A receiver takes the lengths as reals, whatever their declaration. Every
-// value it takes that is not a valid shape is "no shape" for that entity in that frame, never a protocol error: a kind
-// other than 1 or 2, a length that is not finite or lies outside -4096 to 4096, a max not above its min by 1/8 or more,
-// a ball's cube whose three sides differ. The shape is turned by the entity's angles as the class carries them; this
-// server sends them in 16 bits, at most 0.0055 degrees from its own, which moves a point of the shape by about 0.1 unit
-// for each 1000 units it lies from the entity's origin. The order is the server's choice (KP-RFC 0003, Section 7.2).
-// The field names are the version handle of this wire form: a change to the fields takes new names.
+// 31), and kind 0 for every other; baselines carry none. A receiver holds the kind in a byte: a declaration of the
+// kind, or a value of it, that a byte cannot hold (an angle, a byte run, a value outside 0 to 255) is one a receiver
+// need not hold (KP-RFC 0003, Section 5.6), and this engine's client closes the connection for it with reason 7 (cannot
+// hold), never as a protocol error. Declared as a real, the kind is taken with its fraction dropped (toward zero: 2.0
+// and 2.9 are a ball, 1.5 a box) while that whole number lies from 0 to 255. A receiver takes the lengths as reals,
+// whatever their declaration. Every value it takes that is not a valid shape is "no shape" for that entity in that
+// frame, never a protocol error: a kind other than 1 or 2, a length that is not finite or lies outside -4096 to 4096, a
+// max not above its min by 1/8 or more, a ball's cube whose three sides differ. The shape is turned by the entity's
+// angles as the class carries them; this server sends them in 16 bits, at most 0.0055 degrees from its own, which moves
+// a point of the shape by about 0.1 unit for each 1000 units it lies from the entity's origin. The order is the
+// server's choice (KP-RFC 0003, Section 7.2). The field names are the version handle of this wire form: a change to the
+// fields takes new names.
 //
 // What clients see: a KPNP client that reads the fields collides its prediction and its other traces with the shape;
 // KPNP demos carry the fields; protocol 32 clients never see them.

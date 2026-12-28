@@ -79,8 +79,7 @@ const cmentshape_t *SV_EntityShape (const edict_t *ent)
 	if (!sv_shape_count || !ent->inuse || (ent->solid != SOLID_BBOX && ent->solid != SOLID_TRIGGER))
 		return NULL;
 	shape = SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
-	if (shape->kind == CM_ENTSHAPE_NONE
-		|| !isfinite (ent->s.angles[0]) || !isfinite (ent->s.angles[1]) || !isfinite (ent->s.angles[2]))
+	if (!CM_EntityShapeApplies (shape, ent->s.angles))
 		return NULL;
 	return shape;
 }

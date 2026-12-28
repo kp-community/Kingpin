@@ -95,6 +95,8 @@ class Scene:
     log_count: dict[str, int] = field(default_factory=dict)  # regular expression -> the number of lines that match it
     once: list[str] = field(default_factory=list)  # console lines that appear exactly once
     last_frame_text: str = ""  # text the last frame line of the client-state log must hold
+    state: list[str] = field(default_factory=list)  # text some line of the client-state log must hold, each
+    state_never: list[str] = field(default_factory=list)  # text no line of the client-state log may hold
     gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
     capture: bool = False  # the client's mixer output is captured (s_capture) and its SHA-256 is in the hash file
 
@@ -5209,7 +5211,7 @@ def shape_level(s: Scene) -> None:
     its own strip of y so that no lane passes another's:
     - 4: a box turned about its forward axis, rolled 30.1 degrees (positive roll raises the right side, so the left side
       is lowered), whose shape is off-centre, y 0 to 32 in its own frame, 84 above the floor; drawn as the two-box
-      model rolled the same way. Rolled, the box's left end comes down to 76: past the player's head (72) except in a
+      model rolled the same way. Rolled, the box's left end comes down to 68: past the player's head (72) except in a
       strip of y 20.8 to 30 left of the origin, which only the lowered end reaches. Unrolled, centred or rolled the
       other way, no part of it comes below 84
     - 5: a ball of radius 24 centred 94 above the floor: its lowest point is 70, and it reaches below the head (72) only
@@ -5264,7 +5266,7 @@ def kpnp_entity_shape() -> Scene:
     declares the shape's fields, and gives four entities a shape with eshape): the client walks the engine's Pmove
     into each, and predicts with the shape the snapshot carries. The first entity is a box rolled 30.1 degrees (a
     visible model, drawn rolled the same way) whose shape is off-centre, y 0 to 32 in its own frame, 84 above the
-    floor, so that its raised side and its lowered side differ: rolled, its lowered left end comes down to 76 and meets
+    floor, so that its raised side and its lowered side differ: rolled, its lowered left end comes down to 68 and meets
     the head of a player who walks into it on that side (the view stops at the end face, x 127); on the raised side,
     where an unrolled or centred box, or one rolled the other way, would block, or where nothing holds it, the player
     walks by to the end wall (x 239). A ball whose lowest point is 70 lets the player by under its rounded side where
@@ -5278,6 +5280,8 @@ def kpnp_entity_shape() -> Scene:
     shape_level(s)
     for n, (y, view) in enumerate(SHAPE_TRIPS):
         shape_trip(s, n, y, view)
+    # the client holds each shape as the game set it (a ball as its cube)
+    s.state += [" shape=1,-16,0,0,16,32,24", " shape=2,-24,-24,-24,24,24,24", " shape=1,-16,-16,-8,16,16,40"]
     s.never.append("prediction miss")
     s.log_never += CLOSED_NORMAL
     return s
@@ -5370,6 +5374,7 @@ def kpnp_shape_hostile() -> Scene:
     for frame, command in ((140, "+forward"), (300, "viewpos"), (305, "-forward")):
         s.cl(frame, command)
     s.prints.append("(119 60 60) : 0")
+    s.state_never += [" shape=1,", " shape=2,"]  # none of the rows is taken as a shape
     s.never.append("prediction miss")
     s.log_never += CLOSED_NORMAL
     return s
@@ -5387,4 +5392,5 @@ def kpnp_shape_hostile_kind() -> Scene:
     s.prints.append("a snapshot holds a value this client cannot")
     s.log += [CLIENT_CLOSED + r".* reason=cannot_hold "]
     s.log_never += [r"ev=kpnp\.closed .*reason=protocol"]
+    s.state.append(" shape=1,-24,-24,-8,24,24,40")  # after the rejoin, the entity's own box (300 was never held)
     return s

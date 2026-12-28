@@ -2050,26 +2050,12 @@ trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const c
 	return CM_PlacedShapeTrace (start, end, shape, brushmask, &model);
 }
 
-/*
-==================
-CM_EntityAxes
-==================
-*/
-void CM_EntityAxes (const vec3_t angles, vec3_t axis[3])
-{
-	vec3_t	turn, right;
-
-	VectorSet (turn, angles[PITCH], angles[YAW], -angles[ROLL]);
-	AngleVectors (turn, axis[0], right, axis[2]);
-	VectorNegate (right, axis[1]);
-}
-
-// an entity's shape placed at origin in CM_EntityAxes' frame for angles (CM_TurnIn's right is minus its left)
+// an entity's shape placed at origin in CMO_EntityAxes' frame for angles (CM_TurnIn's right is minus its left)
 static void CM_EntityFrame (const vec3_t origin, const vec3_t angles, cmplaced_t *frame)
 {
 	vec3_t	axis[3];
 
-	CM_EntityAxes (angles, axis);
+	CMO_EntityAxes (angles, axis);
 	VectorCopy (origin, frame->origin);
 	frame->turned = true;
 	VectorCopy (axis[0], frame->forward);
@@ -2085,36 +2071,6 @@ static void CM_EntityMiddle (const cmentshape_t *entity, const cmplaced_t *frame
 	for (i=0 ; i<3 ; i++)
 		middle[i] = (entity->mins[i] + entity->maxs[i]) * 0.5f;
 	CM_TurnOut (middle, frame->forward, frame->right, frame->up);
-}
-
-// the type and sign bits of a trace's plane set from its normal as a map plane's are: a turned face's or a ball's normal
-// is not along an axis, where the box hull's planes are
-static void CM_EntityPlaneBits (cplane_t *plane)
-{
-	const float	*n = plane->normal;
-	int			i;
-
-	plane->type = 5;
-	if (fabs (n[0]) >= fabs (n[1]) && fabs (n[0]) >= fabs (n[2]))
-		plane->type = 3;
-	else if (fabs (n[1]) >= fabs (n[2]))
-		plane->type = 4;
-	plane->signbits = 0;
-	for (i=0 ; i<3 ; i++)
-	{
-		if (n[i] == 1 || n[i] == -1)
-			plane->type = i;
-		if (n[i] < 0)
-			plane->signbits |= 1<<i;
-	}
-}
-
-static qboolean	cm_entityreject = true;		// CM_EntityShapeTrace makes its bound reject (CM_EntityReach)
-
-// the unit test's switch of the bound reject (tests/unit/test_cmentshape.c): every answer is the same either way
-void CM_EntityRejectTest (qboolean on)
-{
-	cm_entityreject = on;
 }
 
 /*
@@ -2195,7 +2151,7 @@ static trace_t CM_BallFromBox (const vec3_t start, const vec3_t end, const cmobo
 	{
 		VectorNegate (trace.plane.normal, trace.plane.normal);
 		trace.plane.dist = DotProduct (trace.plane.normal, ball->middle) + ball->radius;
-		CM_EntityPlaneBits (&trace.plane);
+		CMH_PlaneBits (trace.plane.normal, &trace.plane.type, &trace.plane.signbits);
 	}
 	return trace;
 }
@@ -2250,30 +2206,20 @@ static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, 
 
 /*
 ==================
-CM_EntityShapeTrace
+CM_EntityShapeSweep
 
-A sweep that cannot reach the shape (CM_EntityReach), or whose mask lacks CONTENTS_MONSTER, is answered at once as one
-that hits nothing. A box is the box hull of mins..maxs placed in the entity's frame (CM_PlacedShapeTrace, which
-CM_TransformedShapeTrace also sweeps by, but with a box hull upright); a ball's centre is the middle of its cube and its
-radius half the cube's side. A hit's plane dist is from the entity's origin.
+The sweep of CM_EntityShapeTrace once the shape can be met. A box is the box hull of mins..maxs placed in the entity's
+frame (CM_PlacedShapeTrace, which CM_TransformedShapeTrace also sweeps by, but with a box hull upright); a ball's centre
+is the middle of its cube and its radius half the cube's side. A hit's plane dist is from the entity's origin.
 ==================
 */
-trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
+static trace_t CM_EntityShapeSweep (const vec3_t start, const vec3_t end, const cmshape_t *shape,
 						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask)
 {
 	cmplaced_t	frame;
 	cmball_t	ball;
 	vec3_t		mins, maxs;
 	trace_t		trace;
-
-	if (!(brushmask & CONTENTS_MONSTER) || (entity->kind != CM_ENTSHAPE_BOX && entity->kind != CM_ENTSHAPE_BALL)
-		|| (cm_entityreject && !CM_EntityReach (start, end, shape, entity, origin)))
-	{
-		CM_TraceBegin (start, end, brushmask);
-		trace = trace_trace;
-		CM_SweepEnd (&trace, start, end);
-		return trace;
-	}
 
 	CM_EntityFrame (origin, angles, &frame);
 	if (entity->kind == CM_ENTSHAPE_BOX)
@@ -2283,7 +2229,7 @@ trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshap
 		frame.headnode = CM_HeadnodeForBox (mins, maxs);
 		trace = CM_PlacedShapeTrace (start, end, shape, brushmask, &frame);
 		if (trace.fraction != 1 && !trace.startsolid)
-			CM_EntityPlaneBits (&trace.plane);
+			CMH_PlaneBits (trace.plane.normal, &trace.plane.type, &trace.plane.signbits);
 		return trace;
 	}
 
@@ -2296,6 +2242,30 @@ trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshap
 		trace = CM_BallClip (start, end, shape->box ? 0 : shape->radius, &ball);
 	CM_SweepEnd (&trace, start, end);
 	return trace;
+}
+
+/*
+==================
+CM_EntityShapeTrace
+
+A sweep that cannot reach the shape (CM_EntityReach), or whose mask lacks CONTENTS_MONSTER, is answered at once as one
+that hits nothing; any other is CM_EntityShapeSweep's.
+==================
+*/
+trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
+						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask)
+{
+	trace_t		trace;
+
+	if (!(brushmask & CONTENTS_MONSTER) || (entity->kind != CM_ENTSHAPE_BOX && entity->kind != CM_ENTSHAPE_BALL)
+		|| !CM_EntityReach (start, end, shape, entity, origin))
+	{
+		CM_TraceBegin (start, end, brushmask);
+		trace = trace_trace;
+		CM_SweepEnd (&trace, start, end);
+		return trace;
+	}
+	return CM_EntityShapeSweep (start, end, shape, entity, origin, angles, brushmask);
 }
 
 /*

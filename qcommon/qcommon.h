@@ -817,8 +817,15 @@ typedef struct
 							// every value a multiple of 1/8, each max above its min by 1/8 or more
 } cmentshape_t;				// a plain record, as cmshape_t: sv_world, sv_game, cl_state and cl_world name it without an edge
 
+// whether an entity with angles collides as its own shape: one is set and the three angles are finite (the solid is
+// each caller's own rule)
+static inline qboolean CM_EntityShapeApplies (const cmentshape_t *entity, const vec3_t angles)
+{
+	return entity->kind != CM_ENTSHAPE_NONE && isfinite (angles[0]) && isfinite (angles[1]) && isfinite (angles[2]);
+}
+
 // the shape swept from start to end (a box or a radius of no size is a point) against an entity's own shape (BOX or
-// BALL) at origin, turned by angles (CM_EntityAxes): CM_ShapeTrace's answer for it, contents CONTENTS_MONSTER (nothing
+// BALL) at origin, turned by angles (CMO_EntityAxes): CM_ShapeTrace's answer for it, contents CONTENTS_MONSTER (nothing
 // when brushmask lacks it), the plane the entity's surface where the shape meets it (dist from origin, as an entity
 // box's; its type and sign bits set as a map plane's are, so a turned face's or a ball's normal is non-axial), a
 // position test when start equals end
@@ -827,11 +834,6 @@ trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshap
 // the bounds along the world's axes of an entity's own shape at origin, turned by angles
 void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
 						  vec3_t mins, vec3_t maxs);
-// the entity frame for angles (pitch, yaw, roll in degrees): axis[0] forward, axis[1] left, axis[2] up, where forward
-// and up are those of AngleVectors (pitch, yaw, -roll) and left is minus its right: positive pitch turns forward down,
-// positive roll raises the right side (the frame a model is drawn in; AngleVectors (angles), by which brush models
-// collide, rolls the other way)
-void		CM_EntityAxes (const vec3_t angles, vec3_t axis[3]);
 
 // a row is readable as (CM_NumClusters () + 31) >> 5 four-byte words (SV_FatPVS reads whole words); only the bits of the
 // map's clusters mean anything

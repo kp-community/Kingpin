@@ -13,10 +13,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of an entity's own shape in collision (qcommon/cmodel.c: CM_EntityShapeTrace, CM_EntityShapeBounds and
-// CM_EntityAxes; qcommon/cmsphere.c: CMS_ClipBall)
+// CMO_EntityAxes; qcommon/cmsphere.c: CMS_ClipBall)
 //
 // The sweeps are checked against an oracle of the test's own, in double: the entity's frame from the renderer's rotation
-// written out as matrices (not from CM_EntityAxes), and the gap between the mover and the shape followed along the sweep
+// written out as matrices (not from CMO_EntityAxes), and the gap between the mover and the shape followed along the sweep
 // (a point or a sphere against a box by its distance in the box's frame; against a ball by the distance between the
 // centres; a box against a box by the separating axes; a box against a ball by the ball's distance from the box), sampled
 // in steps of 1/256 and the first contact found by bisection. The engine stops 1/32 unit before the contact, measured
@@ -67,8 +67,8 @@ See the GNU General Public License for more details.
 #include "../../qcommon/cmobox.h"
 #include "../../qcommon/cmsphere.h"
 
-// cmodel.c's switch of the bound reject, for this test alone (no header declares it)
-void CM_EntityRejectTest (qboolean on);
+// the unit under test, with its static CM_EntityShapeSweep: CM_EntityShapeTrace without its bound reject
+#include "../../qcommon/cmodel.c"	// NOLINT(bugprone-suspicious-include): a unit under test, not one of the fakes
 
 // the engine services qcommon/cmodel.c calls that fakes.c and fakes_fs.c do not give
 void Com_DPrintfArea (int area, char *fmt, ...)
@@ -287,7 +287,7 @@ static void make_mover (int kind, mover_t *m)
 	if (kind == MOVER_TURNED)
 	{
 		VectorSet (angles, rand_range (-180, 180), rand_range (-180, 180), rand_range (-180, 180));
-		CM_EntityAxes (angles, m->box.axis);
+		CMO_EntityAxes (angles, m->box.axis);
 	}
 	m->shape.box = &m->box;
 	for (k = 0; k < 3; k++)
@@ -652,13 +652,13 @@ static void test_axes_zero (void)
 	static const vec3_t	zero = {0, 0, 0};
 	vec3_t				axis[3];
 
-	CM_EntityAxes (zero, axis);
+	CMO_EntityAxes (zero, axis);
 	TEST_CHECK (axis[0][0] == 1 && axis[0][1] == 0 && axis[0][2] == 0);
 	TEST_CHECK (axis[1][0] == 0 && axis[1][1] == 1 && axis[1][2] == 0);
 	TEST_CHECK (axis[2][0] == 0 && axis[2][1] == 0 && axis[2][2] == 1);
 }
 
-// CM_EntityAxes is the rotation the renderer draws a model with
+// CMO_EntityAxes is the rotation the renderer draws a model with
 static void test_axes_as_drawn (void)
 {
 	static const float	single[] = { -90, -30, 30, 90 };
@@ -675,7 +675,7 @@ static void test_axes_as_drawn (void)
 			angles[n / 4] = single[n % 4];
 		else
 			VectorCopy (together[n - 12], angles);
-		CM_EntityAxes (angles, axis);
+		CMO_EntityAxes (angles, axis);
 		drawn_axes (angles, want);
 		for (k = 0; k < 3; k++)
 			for (i = 0; i < 3; i++)
@@ -686,10 +686,10 @@ static void test_axes_as_drawn (void)
 	}
 
 	VectorSet (angles, 30, 0, 0);
-	CM_EntityAxes (angles, axis);
+	CMO_EntityAxes (angles, axis);
 	TEST_CHECK_ (axis[0][2] < 0, "positive pitch turns the nose down");
 	VectorSet (angles, 0, 0, 30);
-	CM_EntityAxes (angles, axis);
+	CMO_EntityAxes (angles, axis);
 	TEST_CHECK_ (axis[1][2] < 0, "positive roll raises the right side (the left goes down)");
 }
 
@@ -913,7 +913,7 @@ static void test_ball_routes (void)
 		random_entity (CM_ENTSHAPE_BOX, &box, origin, angles);
 		random_sweep (origin, 24, start, end);
 		entity_ball (&ball, 12);
-		CM_EntityAxes (angles, mover.axis);
+		CMO_EntityAxes (angles, mover.axis);
 		VectorCopy (box.mins, mover.mins);
 		VectorCopy (box.maxs, mover.maxs);
 		for (k = 0; k < 3; k++)
@@ -1013,16 +1013,13 @@ static void test_reject_same (void)
 				start[k] = rand_range (-600, 600);
 				end[k] = i % 6 ? rand_range (-600, 600) : start[k];
 			}
-		CM_EntityRejectTest (true);
 		with = CM_EntityShapeTrace (start, end, &m.shape, &e, origin, angles, ALL_MASK);
-		CM_EntityRejectTest (false);
-		without = CM_EntityShapeTrace (start, end, &m.shape, &e, origin, angles, ALL_MASK);
+		without = CM_EntityShapeSweep (start, end, &m.shape, &e, origin, angles, ALL_MASK);
 		if (!same_trace (&with, &without))
 			differ++;
 		if (without.fraction < 1 || without.startsolid)
 			hits++;
 	}
-	CM_EntityRejectTest (true);
 	TEST_CHECK_ (differ == 0, "%d of 10000 answers differ with the reject", differ);
 	TEST_CHECK_ (hits > 1000, "%d sweeps meet the shape", hits);
 }

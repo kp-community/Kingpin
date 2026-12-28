@@ -23,8 +23,7 @@ See the GNU General Public License for more details.
 #include "server.h"
 #include "../game/kp_collision.h"
 
-// a clear trace: nothing hit, the sweep ended at end
-static void SV_ClearTrace (kp_trace_draft1_t *out, const vec3_t end)
+void SV_CollisionClear (kp_trace_draft1_t *out, const vec3_t end)
 {
 	memset (out, 0, sizeof(*out));
 	out->fraction = 1;
@@ -176,7 +175,7 @@ static int32_t KP_EXT_CALL SV_TraceEntity (const float *start, const float *mins
 	VectorCopy ((end && SV_FiniteVector (end) ? end : vec3_origin), sw.end);
 	box = SV_SweepBox (mins, maxs, sw.mins, sw.maxs);
 	sw.contentmask = contentmask;
-	SV_ClearTrace (out, sw.end);
+	SV_CollisionClear (out, sw.end);
 	if (!start || !end || !SV_FiniteVector (sw.start) || !SV_FiniteVector (end) || !box)
 		return KP_COLLISION_INVALID;
 	if (!SV_GameLoaded () || entity < 0 || entity >= ge->num_edicts)

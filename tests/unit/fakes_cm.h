@@ -64,8 +64,6 @@ typedef struct
 extern fake_boundscall_t	fake_boundscalls[FAKE_MAX_BOUNDSCALLS];	// in the order made, since FakeCM_Reset
 extern int					fake_boundscall_count;
 
-// CM_EntityAxes is qcommon/cmodel.c's, written again here for the tests that link this file and not cmodel.c
-
 void FakeCM_Reset (void);										// no wall, no boxes
 int FakeCM_Box (vec3_t mins, vec3_t maxs, int contents);		// an inline model's head node: a box with these contents
 

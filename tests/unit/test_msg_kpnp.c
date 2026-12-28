@@ -36,8 +36,8 @@ See the GNU General Public License for more details.
 //                     (1.23.0's) reading a level that declares either or both read the rows of  direction_old_client
 //                     a level that declares neither
 //                     a row's shape over a connection, with the shape alone and with both       shape_wire
-//                     the kind declared as a real: a whole value in a byte taken, one past a   shape_kind_real
-//                     byte not held (CANNOT_HOLD)
+//                     the kind declared as a real: taken with its fraction dropped (2.0, 2.9   shape_kind_real
+//                     a ball, 1.5 a box), one past a byte not held (CANNOT_HOLD)
 //   MSG_KpnpEntityRow, MSG_KpnpShapeRow  none staged; the kind and lengths as given           shape_row
 //   MSG_KpnpRowShape  kind 0, 3, 255; a length NaN, an infinity, 1e30, 4096.125; a max at or    row_shape
 //                     below its min, above it by less than 1/8, by exactly 1/8; a ball's cube
@@ -991,6 +991,16 @@ static void test_shape_kind_real (void)
 	direction_entity (&row, false, 0, 0);
 	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_NONE, mins, maxs);
 	row.direction[0] = 2;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BALL);
+
+	TEST_CASE ("1.5 and 2.9: the fraction dropped, a box and a ball");
+	row.direction[0] = 1.5f;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BOX);
+	row.direction[0] = 2.9f;
 	wire_run (0, 0, &player, &wire);
 	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
 	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BALL);
