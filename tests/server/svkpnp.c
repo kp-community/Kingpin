@@ -595,6 +595,18 @@ static void TableEvent (skc_t *k, const kpnp_client_event *ev)
 	Logf (k, "table id=%u name=%s entries=%llu", ev->u.table.id.v, name, (unsigned long long)ev->u.table.entries);
 }
 
+// an entry of kp.models or kp.sounds the level set: the client keeps a mark for it; entry 255 of a models table that
+// passes 256 is a fault
+static void HoldEntry (skc_t *k, const msgk_table_t *table, unsigned index)
+{
+	if (table && table->first == CS_MODELS && index < k->num_models)
+		k->models[index] = 1;
+	else if (table && table->first == CS_SOUNDS && index < k->num_sounds)
+		k->sounds[index] = 1;
+	if (table && table->first == CS_MODELS && index == RT_PLAYER_MODEL && k->num_models > MAX_MODELS)
+		Fault (k, "kp.models entry 255 is set on a level whose models pass 256");
+}
+
 static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	const char	*name = ev->u.table_set.table.v < SK_TABLES ? k->table_name[ev->u.table_set.table.v] : "";
@@ -609,12 +621,7 @@ static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 		return;
 	}
 	Show (value, sizeof(value), ev->u.table_set.value.p, ev->u.table_set.value.n);
-	if (table && table->first == CS_MODELS && index < k->num_models)
-		k->models[index] = 1;
-	else if (table && table->first == CS_SOUNDS && index < k->num_sounds)
-		k->sounds[index] = 1;
-	if (table && table->first == CS_MODELS && index == RT_PLAYER_MODEL && k->num_models > MAX_MODELS)
-		Fault (k, "kp.models entry 255 is set on a level whose models pass 256");
+	HoldEntry (k, table, index);
 	Logf (k, "tableset %s %u len=%u %s", name[0] ? name : "unknown", index, (unsigned)ev->u.table_set.value.n, value);
 }
 
