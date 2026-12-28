@@ -4439,6 +4439,53 @@ def kpnp_vehicle_voice() -> Scene:
     return s
 
 
+LAYER_TONES = (  # the example car's sound list (vehicle.c): name, samples, rate (a tone of 0.3 radians a sample), cue
+    ("on0", 2205, 11025, 551),  # 526 Hz, its loop starting past its first sample
+    ("on1", 3200, 16000, 0),  # 764 Hz
+    ("on2", 4410, 22050, 0),  # 1,053 Hz
+    ("off0", 1800, 8000, 0),  # 382 Hz
+    ("off1", 2400, 12000, 0),  # 573 Hz
+    ("off2", 3600, 18000, 0),  # 859 Hz
+)  # fmt: skip
+LAYER_SOUND = 300  # the sound table index of the first of them
+LAYER_LATE = 2  # the layer registered late: the third on load
+LAYER_LATE_FRAME = 44  # the server frame of its configstring (about host frame 400)
+
+
+@scene
+def kpnp_vehicle_layers() -> Scene:
+    """The example car's engine in layers, heard through the client's mixer, whose output the play captures
+    (Scene.capture). Its sound list names six sounds: three recorded on load (gen/on0 to gen/on2) and three off
+    load (gen/off0 to gen/off2), each a generated tone of its own pitch and length (526, 764 and 1,053 Hz on
+    load, 382, 573 and 859 Hz off load; on0's loop starts past its first sample), played on two cross-fading
+    pairs of list voices (voices 0 and 1 on load, 4 and 5 off load). The stub game registers five of them as the
+    level starts (`cs sound`) and the third on-load layer 400 host frames in, after the drive has reached its
+    speed range: until then that voice is silent and the developer line "voice sound gen/on2.wav: the level has
+    no such sound" is printed once (the scene checks it is printed); then it is heard. The player drives the car
+    down gen_wide's corridor: full throttle for eight seconds up through the gears (each gear's engine speed
+    climbs through the layers, so the on-load pair cross-fades, and falls back at each change up), the throttle
+    let go (the off-load pair takes over, cross-fading as the car slows), then the brake for 1.45 s, until the
+    car all but stops and idles on the off-load pair's first layer. The prediction misses nothing. No twin:
+    protocol 32 does not take a wide level. The capture's hash pins what the mixer made of the voices: which
+    layer played when, their pitch and their cross-fades."""
+    s = new_wide(kpnp_vehicle_layers, frames=1560)
+    s.capture = True
+    s.settings += ("developer 1",)
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, (-30000, 128, 40))
+    for k, (name, frames, rate, cue) in enumerate(LAYER_TONES):
+        s.home_files[f"sound/gen/{name}.wav"] = cued_wav(frames, rate, cue)
+        if k != LAYER_LATE:
+            s.sv(0, "cs", "sound", LAYER_SOUND + k, f"gen/{name}.wav")
+    s.sv(LAYER_LATE_FRAME, "cs", "sound", LAYER_SOUND + LAYER_LATE, f"gen/{LAYER_TONES[LAYER_LATE][0]}.wav")
+    s.prints.append(f"voice sound gen/{LAYER_TONES[LAYER_LATE][0]}.wav: the level has no such sound")
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in ((140, "+forward"), (940, "-forward"), (1240, "+back"), (1385, "-back")):
+        s.cl(frame, command)
+    s.never.append("prediction miss")
+    return s
+
+
 # ---- a status-bar stat predicted from a movement module's record (KPM_PRESENT_STAT, qcommon/kpmovecode.h) ----
 # The example bike's entry names movement values 6 to 8 (stat_value 6): the game packs the stat (15), the record's float
 # word (12, the bike's lean in radians, a stand-in for a game's own word) and the number of levels (64) into value 6,
