@@ -19,8 +19,8 @@ See the GNU General Public License for more details.
 // centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
 // server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
-// wide tables (game/kp_wide_tables.h). With the cvar game_entdir 1, each level looks up the server's entity direction
-// (game/kp_entity_direction.h) as it spawns, and a scene's dir lines set and clear directions.
+// wide tables (game/kp_wide_tables.h). A scene's entdir line looks up the server's entity direction
+// (game/kp_entity_direction.h) for its level, and its dir lines set and clear directions.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -88,8 +88,7 @@ static int				framenum;
 static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this map
 static void				*bounds[MAX_BOUNDS];
 static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
-static cvar_t			*game_entdir;	// 1: each level looks up the server's direction table as it spawns (edir)
-static const kp_entity_direction_draft1_t	*edir;	// the server's direction table for this level, or NULL
+static const kp_entity_direction_draft1_t	*edir;	// the server's direction table, from the level's entdir line, or NULL
 static edict_t			*mover;
 static edict_t			*pm_passent;
 static int				ammo_icon;
@@ -1596,9 +1595,19 @@ static void Scene_FileBad (int argc, char **argv)
 		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
 }
 
+// `entdir`: the level looks up the server's entity direction (game/kp_entity_direction.h). On frame 0 the line runs as
+// the map spawns, before the server declares the level, so the level declares the direction's fields; on a later frame
+// the table is there at once and the fields from the next level on (the server declares them on each level that starts
+// after the first lookup). A level without the line has no table
+static void Scene_DirectionTable (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	edir = get_extension ? get_extension (KP_ENTITY_DIRECTION_DRAFT1) : NULL;
+}
+
 // `dir ENT YAW PITCH` or `dir ENT clear`: the direction extension's Set or Clear of entity ENT, a client or not (the
 // extension's own checks decide whether it may have one), then `dir ENT STATUS`; `dir: no table` when the level has no
-// table (game_entdir was not 1 as it spawned, or the server does not offer the extension)
+// table (no entdir line, or the server does not offer the extension)
 static void Scene_Direction (int argc, char **argv)
 {
 	int		ent, status;
@@ -1851,6 +1860,8 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_FileSource (argc, argv);
 	else if (!strcmp (verb, "filebad"))
 		Scene_FileBad (argc, argv);
+	else if (!strcmp (verb, "entdir"))
+		Scene_DirectionTable (argc, argv);
 	else if (!strcmp (verb, "dir"))
 		Scene_Direction (argc, argv);
 	else if (!strcmp (verb, "changemap"))
@@ -2227,7 +2238,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	char	text[16], name[MAX_QPATH];
 	int		i;
 
-	edir = get_extension && game_entdir->value == 1 ? get_extension (KP_ENTITY_DIRECTION_DRAFT1) : NULL;
+	edir = NULL;		// until the level's entdir line
 	gi.FreeTags (TAG_LEVEL);
 	numbounds = 0;		// the server's blocks were level memory
 	level_wide = false;		// every level starts classic
@@ -2334,7 +2345,6 @@ static void Game_SetFeatures (void)
 static void Game_Init (void)
 {
 	maxclients = (int)gi.cvar ("maxclients", "1", 0)->value;
-	game_entdir = gi.cvar ("game_entdir", "0", 0);
 	Scene_Load ();
 	Game_SetFeatures ();
 	cmdlog = 0;
