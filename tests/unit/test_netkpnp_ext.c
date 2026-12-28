@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the extensions a KPNP shell offers (Netkpnp_Extensions in qcommon/net_kpnp.c), for each combination of
-// the offer flags: wide movement's always, then the movement modules', the declaring modules' and the oriented trace's,
-// each only with the flags it needs
+// the offer flags: wide movement's always, then the movement modules', the declaring modules', the oriented trace's, the
+// presentation's and the sphere trace's, each only with the flags it needs
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/net_kpnp.h"
@@ -48,23 +48,35 @@ static const char *offered (int offers)
 #define MODES	NETKPNP_EXT_MOVEMODES
 #define ORIENT	NETKPNP_EXT_MOVEORIENTED
 #define PRESENT	NETKPNP_EXT_MOVEPRESENT
+#define SPHERE	NETKPNP_EXT_MOVESPHERE
 
+// every combination of the five flags: the names in the order of the flags, each flag's only with the movement modules'
 static void test_offers (void)
 {
-	const int	c = NETKPNP_OFFER_MOVECODE, m = NETKPNP_OFFER_MODES, o = NETKPNP_OFFER_ORIENTED, p = NETKPNP_OFFER_PRESENT;
+	const int	flags[5] = { NETKPNP_OFFER_MOVECODE, NETKPNP_OFFER_MODES, NETKPNP_OFFER_ORIENTED, NETKPNP_OFFER_PRESENT,
+					NETKPNP_OFFER_SPHERE };
+	const char	*const names[5] = { CODE, MODES, ORIENT, PRESENT, SPHERE };
+	int			offers, i;
 
-	TEST_CHECK (!strcmp (offered (0), WIDE));
-	TEST_CHECK (!strcmp (offered (c), WIDE " " CODE));
-	TEST_CHECK (!strcmp (offered (c | m), WIDE " " CODE " " MODES));
-	TEST_CHECK (!strcmp (offered (c | o), WIDE " " CODE " " ORIENT));
-	TEST_CHECK (!strcmp (offered (c | m | o), WIDE " " CODE " " MODES " " ORIENT));
-	TEST_CHECK (!strcmp (offered (c | p), WIDE " " CODE " " PRESENT));
-	TEST_CHECK (!strcmp (offered (c | m | o | p), WIDE " " CODE " " MODES " " ORIENT " " PRESENT));
-	TEST_CHECK (!strcmp (offered (m), WIDE));
-	TEST_CHECK (!strcmp (offered (o), WIDE));
-	TEST_CHECK (!strcmp (offered (p), WIDE));
-	TEST_CHECK (!strcmp (offered (m | o | p), WIDE));
-	TEST_CHECK (NETKPNP_OFFER_MOVEMENT == (c | m | o | p));
+	for (offers = 0; offers < 32; offers++)
+	{
+		char	want[256] = WIDE;
+		int		mask = 0;
+
+		for (i = 0; i < 5; i++)
+			mask |= (offers & (1 << i)) ? flags[i] : 0;
+		if (offers & 1)
+			for (i = 0; i < 5; i++)
+				if (offers & (1 << i))
+					strcat (strcat (want, " "), names[i]);
+		TEST_CHECK (!strcmp (offered (mask), want));
+		TEST_MSG ("offers %d: %s, want %s", offers, offered (mask), want);
+	}
+	TEST_CHECK (flags[0] == 1 && flags[1] == 2 && flags[2] == 4 && flags[3] == 8 && flags[4] == 16);
+	TEST_CHECK (!strcmp (offered (flags[0] | flags[4]), WIDE " " CODE " " SPHERE));
+	TEST_CHECK (!strcmp (offered (flags[1] | flags[2] | flags[3] | flags[4]), WIDE));
+	TEST_CHECK (NETKPNP_OFFER_MOVEMENT == (flags[0] | flags[1] | flags[2] | flags[3] | flags[4]));
+	TEST_CHECK (!strcmp (offered (NETKPNP_OFFER_MOVEMENT), WIDE " " CODE " " MODES " " ORIENT " " PRESENT " " SPHERE));
 }
 
 TEST_LIST = {

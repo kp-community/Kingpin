@@ -44,9 +44,9 @@ See the GNU General Public License for more details.
 //     open (separate_open): a cube without its -z side (a corner outside the range searched): -1
 //     the limits (separate_limits): a prism of 16 slanted sides and two caps, and the wedges, under turned boxes:
 //       never more planes than CMO_MaxPlanes, nothing written past the scratch or the planes, the prism's dists
-//       within 1/256 of the extent of its corners; the sizes' formulas. More corners or edge directions than the
-//       limits (-1) is not a partition a test can reach: a convex brush of n sides has at most 2 n - 4 corners and
-//       3 n - 6 edges
+//       within 1/256 of the extent of its corners; the sizes' formulas. More corners than the limit is cmhull's
+//       refusal (unit.cmsphere, hull_too_many: planes with normals of half length reach it); more edge directions
+//       than the limit is not a partition a test here reaches
 //     rounding up (separate_rounding): a cube far from the origin under a box turned by 30 degrees: each dist is the
 //       least float at or above the cube's extent along the plane's stored float normal (22 planes)
 #include <float.h>
@@ -56,6 +56,7 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "../../game/q_shared.h"
 #include "../../qcommon/cmobox.h"
+#include "brushplanes.h"
 
 #define TOL		1e-4f
 #define R45		0.70710678f		// the cosine and sine of 45 degrees
@@ -241,54 +242,8 @@ static void test_body_yaw_45 (void)
 
 // ---- CMO_Separate ----
 
-#define MAX_SIDES	24
 #define GUARD		8		// doubles and planes after each region, which CMO_Separate must not write
 #define SENTINEL	-12345.0
-
-// a brush given as planes: numsides x (normal, dist)
-typedef struct
-{
-	float	planes[4 * MAX_SIDES];
-	int		numsides;
-} brush_t;
-
-static void add_plane (brush_t *b, float x, float y, float z, float dist)
-{
-	float	*p = b->planes + 4 * b->numsides++;
-
-	p[0] = x;
-	p[1] = y;
-	p[2] = z;
-	p[3] = dist;
-}
-
-// the box brush mins..maxs, sides +x, -x, +y, -y, +z, -z (cmworld.py's order); skip: a side to leave out (-1: none)
-static void box_brush (brush_t *b, const vec3_t mins, const vec3_t maxs, int skip)
-{
-	int		i;
-	vec3_t	n;
-
-	b->numsides = 0;
-	for (i=0 ; i<6 ; i++)
-	{
-		if (i == skip)
-			continue;
-		VectorClear (n);
-		n[i >> 1] = (i & 1) ? -1 : 1;
-		add_plane (b, n[0], n[1], n[2], (i & 1) ? -mins[i >> 1] : maxs[i >> 1]);
-	}
-}
-
-// cmw_wedge's *1: x >= 0, z >= 0, y within 64, 0.6 x + 0.8 z <= 76.8
-static void wedge_brush (brush_t *b)
-{
-	b->numsides = 0;
-	add_plane (b, -1, 0, 0, 0);
-	add_plane (b, 0, 0, -1, 0);
-	add_plane (b, 0, 1, 0, 64);
-	add_plane (b, 0, -1, 0, 64);
-	add_plane (b, 0.6f, 0, 0.8f, 76.8f);
-}
 
 // the wedge's six corners, from its float planes in double precision
 static int wedge_corners (double corners[][3])
@@ -317,7 +272,7 @@ static void make_box_body (cmobody_t *body, const vec3_t axis[3])
 typedef struct
 {
 	double		scratch[21 * MAX_SIDES + 18 + GUARD];
-	cmoplane_t	out[6 + 18 * MAX_SIDES + GUARD];
+	cmhplane_t	out[6 + 18 * MAX_SIDES + GUARD];
 	int			count;
 } separated_t;
 
@@ -344,7 +299,7 @@ static void separate (const cmobody_t *body, const brush_t *b, separated_t *r)
 }
 
 // a plane's type and sign bits are a map plane's
-static void check_type (const cmoplane_t *p)
+static void check_type (const cmhplane_t *p)
 {
 	int		i, type, bits = 0;
 	float	ax = fabsf (p->normal[0]), ay = fabsf (p->normal[1]), az = fabsf (p->normal[2]);
@@ -372,7 +327,7 @@ static void check_supports (const separated_t *r, double corners[][3], int numco
 
 	for (i=0 ; i<r->count ; i++)
 	{
-		const cmoplane_t	*p = &r->out[i];
+		const cmhplane_t	*p = &r->out[i];
 
 		most = -1e30;
 		for (c=0 ; c<numcorners ; c++)
@@ -639,6 +594,9 @@ static void test_separate_limits (void)
 	TEST_CHECK (CMO_MaxPlanes (1) == 24 && CMO_MaxPlanes (18) == 6 + 18 * 18);
 	TEST_CHECK (CMO_ScratchDoubles (1) > 0 && CMO_ScratchDoubles (18) > CMO_ScratchDoubles (17));
 	TEST_CHECK (CMO_ScratchDoubles (INT32_MAX) == INT32_MAX && CMO_MaxPlanes (INT32_MAX) == INT32_MAX);
+	for (i=1 ; i<=256 ; i++)	// the shaped traces' one scratch serves the sphere's clip too
+		if (!TEST_CHECK (CMO_ScratchDoubles (i) >= CMH_ScratchDoubles (i)))
+			TEST_MSG ("%d sides: %d doubles, the hull's %d", i, CMO_ScratchDoubles (i), CMH_ScratchDoubles (i));
 }
 
 static void test_separate_rounding (void)

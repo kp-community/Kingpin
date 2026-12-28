@@ -33,4 +33,8 @@ float	CL_ModuleFov (const clpresent_t *p, float fov);
 // once a frame, from CL_AddEntities after the view is set: the mode's smoke (KPM_PRESENT_SMOKE)
 void	CL_ModuleEffects (void);
 
+// from V_RenderView when it rebuilds the view, after V_AdjustFov: cl.aim (the crosshair's place while the module's
+// chase camera draws; marked false otherwise). A paused frame keeps the last one, as it keeps the view.
+void	CL_ModuleAimMark (void);
+
 #endif

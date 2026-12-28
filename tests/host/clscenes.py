@@ -4866,6 +4866,7 @@ def kpnp_vehicle_bike_chase() -> Scene:
     s.twin = False
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     s.sv(ENTER, "ps", "entpart", 7, TWOBOX, 0)
+    s.cl(2, "set cam_aim 1")
     return s
 
 
@@ -4924,7 +4925,7 @@ def kpnp_vehicle_oriented() -> Scene:
         s.cl(frame, command)
     s.cl(560, "viewpos")
     s.cl(600, "viewpos")
-    s.prints += ["(64 128 64) : 0", "(921 163 125) : 0", "(1118 223 128) : 0"]
+    s.prints += ["(64 128 64) : 0", "(1040 160 125) : 0", "(1248 208 128) : 0"]
     s.never.append("prediction miss")
     return s
 
@@ -4938,7 +4939,7 @@ def kpnp_vehicle_camera() -> Scene:
     kpnp_vehicle_oriented, with the chase camera set from the start (PMF_CHASECAM). The camera is in every frame line's
     view, and the wheels smoke in the bend (from a fixed sequence, so a play repeats). The prints pin the camera's place
     (viewpos): behind the bike on the floor, on the ramp and past the crest, looking along x (yaw 0) and rising with
-    the ground; in the bend, turned 9 degrees after the bike; and at the wall twice, 80 frames apart, where it settles
+    the ground; in the bend, turned 8 degrees after the bike; and at the wall twice, 80 frames apart, where it settles
     behind the stopped bike. The prediction misses nothing. The twin is the local protocol 32 client, which predicts
     with the module too."""
     s = new_kpnp(kpnp_vehicle_camera, frames=620)
@@ -4947,6 +4948,7 @@ def kpnp_vehicle_camera() -> Scene:
     in_vehicle(s, PM_BIKE, VEHICLE_START)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set cam_aim 1")
     for frame, command in (
         (140, "+forward"),
         (200, "viewpos"),
@@ -4962,11 +4964,11 @@ def kpnp_vehicle_camera() -> Scene:
         s.cl(frame, command)
     s.prints += [
         "(47 128 84) : 0",
-        "(239 128 106) : 0",
-        "(462 128 152) : 0",
-        "(828 137 150) : 9",
-        "(1048 186 148) : 28",
-        "(1047 185 148) : 28",
+        "(240 128 101) : 0",
+        "(505 128 153) : 0",
+        "(945 136 151) : 8",
+        "(1175 177 148) : 23",
+        "(1175 176 148) : 23",
     ]
     s.never.append("prediction miss")
     return s
@@ -5073,4 +5075,109 @@ def kpnp_direction_hostile() -> Scene:
         f"host_parts {k} part -3 angles 16.7,-40.0",
     ]
     s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_vehicle_aim() -> Scene:
+    """The example vehicle module's bike in its chase camera turns to the player's aim (its presentation's aim: the
+    camera follows the view's yaw at 12 a second while the player turns the view, and stays on it 0.6 s after the
+    player stops before it returns to the bike's course), with the crosshair on (it is drawn where the view's line meets
+    the world): on gen_ramp the bike rides up the ramp and along the platform to the wall, and the player turns the view
+    to the right for a quarter of a second (+right: 35 degrees) and stops. The prints pin the camera's place (viewpos)
+    and the crosshair's: while the view turns (the camera turning with it, 20 degrees short of the view's yaw, and the
+    crosshair right of the centre); 35 frames after the player stops (the camera 3 degrees from the aim, the crosshair
+    near the centre); and 70 frames after the hold, with the camera back on the bike's course (yaw 358, the course 0)
+    and the crosshair at the aim, about 120 pixels right of the centre. Then the view turns to the right for 0.86 s
+    more (120 degrees: the aim 155 degrees from the course, behind the bike on its right), while the bike reaches the
+    wall: when the player has stopped, the camera is on the aim, looking back past the bike (yaw 205, the crosshair
+    near the centre); and at the end, 1.2 s after the hold, the camera is behind the bike on its course again and no
+    crosshair is drawn (the aim point is behind the view). The prediction misses nothing. The twin is the local protocol
+    32 client, which predicts with the module too."""
+    s = new_kpnp(kpnp_vehicle_aim, frames=700)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(120, "cam_aim")
+    s.cl(121, "set cam_aim 1")
+    s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set crosshair 1")
+    for frame, command in (
+        (140, "+forward"),
+        (260, "+right"),
+        (283, "viewpos"),
+        (285, "-right"),
+        (320, "viewpos"),
+        (415, "viewpos"),
+        (425, "+right"),
+        (511, "-right"),
+        (560, "viewpos"),
+        (692, "viewpos"),
+    ):
+        s.cl(frame, command)
+    s.prints += [
+        # 120: the camera stays on the aim by default (cam_aim 2); the scene then sets 1 for the hold
+        '"cam_aim" is "2"',
+        # 283: turning, the camera short of the aim
+        "(336 135 128) : 348",
+        "crosshair (392 219)",
+        # 320: 35 frames after the stop, the camera on the aim
+        "(518 172 153) : 328",
+        "crosshair (329 215)",
+        # 415: 70 frames after the hold, the camera on the course
+        "(1039 130 151) : 358",
+        "crosshair (439 226)",
+        # 560: on the aim behind the bike
+        "(1272 136 132) : 205",
+        "crosshair (324 227)",
+        # 692: back on the course, the aim point behind the view
+        "(1176 129 148) : 359",
+        "crosshair off",
+    ]
+    s.never.append("prediction miss")
+    return s
+
+
+# a floor, a kerb 6 units high across the path at x 320, a deck 6 high from x 400 to a ledge at 720, a beam across the
+# path at x 1,024 (its underside 80 above the floor, its top 96) and the end wall at 1,280; y 0 to 256: kerb.py of
+# tests/replay/gen
+MAP_KERB = "gen_kerb"
+
+
+@scene
+def kpnp_vehicle_sphere() -> Scene:
+    """The example vehicle module's wheels are spheres swept down (kp_trace_sphere) and its rider's head is a sphere
+    swept along each step: on gen_kerb the bike rides at full throttle over a kerb lower than its wheels, up onto the
+    deck, along it and off its ledge, then into a beam whose underside is above the body's box and below the head, at
+    speed: the head meets the beam's face and the module crashes the bike there, short of the beam, where the body
+    alone would have passed under it, and holds it a second: the throttle is let go and back is held during the hold,
+    and the bike does not move until the hold ends, then reverses. The server runs the module over KPNP and the local
+    client predicts every command with it, through the sphere sweeps of its own world: the prediction misses nothing,
+    through the kerb, the ledge, the crash and the reverse (cl_showmiss is on after the placement, as in kpnp_vehicle,
+    and no line of it may appear). The twin is the local protocol 32 client, which predicts with the module and its
+    sphere sweeps too. viewpos pins where the view is: at the foot, before the throttle; on the deck (6 units higher);
+    past the ledge, back on the floor; stopped short of the beam, the beam's face a head's radius ahead; during the
+    hold, back held, at the same place; and after the hold, back still held, farther from the beam."""
+    s = new_kpnp(kpnp_vehicle_sphere, frames=580)
+    s.map = MAP_KERB
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in (
+        (135, "viewpos"),  # at the foot
+        (140, "+forward"),
+        (290, "viewpos"),  # on the deck
+        (360, "viewpos"),  # past the ledge
+        (400, "viewpos"),  # stopped short of the beam (the crash is about 250 frames after the throttle)
+        (405, "-forward"),
+        (410, "+back"),
+        (460, "viewpos"),  # held, back held: at the stop (the hold is 100 frames)
+        (540, "viewpos"),  # after the hold, back still held: reversed, a smaller x
+        (550, "-back"),
+    ):
+        s.cl(frame, command)
+    # the foot, the deck, past the ledge, the stop (12 short of the beam at x 1,024; in the hold too), reversed
+    s.prints += ["(64 128 64) : 0", "(460 128 70) : 0", "(823 128 64) : 0", "(1012 128 64) : 0", "(993 128 64) : 0"]
+    s.never.append("prediction miss")
     return s

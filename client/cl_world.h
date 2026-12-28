@@ -25,6 +25,8 @@ typedef struct
 	int						first, count;	// the snapshot's range in the ring
 	struct cmodel_s *const	*models;		// inline models by modelindex
 	int						num_models;		// its entries: a solid entity's model index at or past it is not solid
+	const float				*origins;		// where the range's entities are: three floats (x, y, z) each, in the
+											// range's order; NULL: their states' origins
 } cl_world_t;
 
 // what a trace stops at
@@ -38,8 +40,8 @@ typedef struct
 trace_t	CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip);
 int		CL_WorldPointContents (const cl_world_t *w, vec3_t point);
 
-// as CL_WorldTrace, for a box with axes of its own (CM_OrientedBoxTrace)
-trace_t	CL_WorldOrientedTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmobox_t *box,
+// as CL_WorldTrace, for a shape: a box with axes of its own or a sphere (CM_ShapeTrace)
+trace_t	CL_WorldShapeTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmshape_t *shape,
 			const cl_clip_t *clip);
 
 // as CL_WorldTrace, but through the world's see-through brushes and the entities drawn with alpha surfaces (up to eight of them)
