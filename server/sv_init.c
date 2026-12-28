@@ -381,6 +381,7 @@ static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 	sv.lev = ++levels;
 	Cvar_FullSet ("sv_lev", va ("%i", sv.lev), CVAR_NOSET);
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
+	SV_EntityDirectionBegin ();
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();
 	SV_WideTablesSpawned ();

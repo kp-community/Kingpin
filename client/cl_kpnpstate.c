@@ -330,12 +330,23 @@ static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
 	return true;
 }
 
-// entity i of the rows read, into the frame; counts takes a gap: the entity was in the snapshot before the last, not in
-// the last
+// entity number is in this snapshot: true when it was in the last; counts takes a gap: it was in the snapshot before
+// the last, not in the last
+static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
+{
+	const qboolean	continued = ks_seen[number] == ks_snap_no - 1;
+
+	counts->gaps += ks_seen[number] && ks_seen[number] == ks_snap_no - 2;
+	ks_seen[number] = ks_snap_no;
+	return continued;
+}
+
+// entity i of the rows read, into the frame, with its direction
 static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *why)
 {
 	const unsigned	number = ks_entities[i].v;
 	entity_state_t	s;
+	entdir_t		dir;
 	unsigned		lightbits;
 	qboolean		continued;
 
@@ -351,15 +362,14 @@ static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *wh
 	s.number = number;
 	CL_SetModelLighting (&s, lightbits);
 
-	continued = ks_seen[number] == ks_snap_no - 1;
-	counts->gaps += ks_seen[number] && ks_seen[number] == ks_snap_no - 2;
-	ks_seen[number] = ks_snap_no;
+	continued = KS_Continued (number, counts);
 	// as protocol 32's client: the old origin of an entity that stays is its origin in the frame before; a beam's is
 	// the server's
 	if (continued && !(s.renderfx & RF_BEAM))
 		VectorCopy (cl_entities[number].current.origin, s.old_origin);
 	CL_LiftGrenadeFromSolid (continued ? &cl_entities[number].current : &cl_entities[number].baseline, &s);
-	CL_FrameEntity (&cl.frame, &s, continued);
+	dir.set = MSG_KpnpRowDirection (&ks_rows[i].entity, dir.angles);
+	CL_FrameEntity (&cl.frame, &s, &dir, continued);
 	return true;
 }
 

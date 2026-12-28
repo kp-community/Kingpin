@@ -30,7 +30,8 @@ See the GNU General Public License for more details.
  * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late). With
  * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part N makes the server declare parts.wide from its next level on and
  * give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
- * kpnp_part_past_table and kpnp_part_int_max).
+ * kpnp_part_past_table and kpnp_part_int_max). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
+ * direction comes here, and is passed on as it is.
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
@@ -81,13 +82,13 @@ void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, con
 	__real_MSG_KpnpPlayerRow (row, ps, &far, wideparts);
 }
 
-const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
+const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
 
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count)
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count)
 {
 	return __real_MSG_KpnpClasses (numvalues, Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate,
-		wideparts || Cvar_VariableString ("host_kpnp_part")[0], count);
+		declare | (Cvar_VariableString ("host_kpnp_part")[0] ? MSGK_DECLARE_WIDEPARTS : 0), count);
 }
 
 void __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
@@ -105,6 +106,14 @@ void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboo
 	}
 	hostile.model_parts[0].modelindex = atoi (part);
 	__real_MSG_KpnpEntityRow (row, &hostile, true);
+}
+
+void __real_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
+void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
+
+void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2])
+{
+	__real_MSG_KpnpDirectionRow (row, set, angles);
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);

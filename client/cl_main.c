@@ -846,6 +846,7 @@ void CL_ClearState (void)
 	CL_TablesReset ();
 	cls.epoch++;
 	memset (&cl_entities, 0, sizeof(cl_entities));
+	memset (&cl_entdirs, 0, sizeof(cl_entdirs));
 	CL_AnimClear ();
 	KP_ScenePosesClear ();
 	CL_FlamesClear ();

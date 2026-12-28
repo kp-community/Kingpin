@@ -1218,6 +1218,20 @@ void SV_PrepWorldFrame (void)
 }
 
 
+// the game's frame, timed as the library's own share, then what the server keeps of the library's entities
+static void SV_CallRunFrame (void)
+{
+	double	lag_t0 = cl_lag_on ? CL_LagMs () : 0;
+	double	perf_t = perf_on ? KPLog_Time () : 0;	// the perf window's game share (kpperf.c)
+
+	ge->RunFrame ();
+	if (cl_lag_on)
+		cl_lag_game_ms += CL_LagMs () - lag_t0;
+	if (perf_on)
+		perf_game_s += KPLog_Time () - perf_t;
+	SV_EntityDirectionSweep ();
+}
+
 /*
 =================
 SV_RunGameFrame
@@ -1239,16 +1253,7 @@ void SV_RunGameFrame (void)
 	// don't run if paused
 	if (!sv_paused->value || maxclients->value > 1)
 	{
-		{
-			double lag_t0 = cl_lag_on ? CL_LagMs () : 0;
-			double perf_t = perf_on ? KPLog_Time () : 0;	// the perf window's game share (kpperf.c)
-
-			ge->RunFrame ();
-			if (cl_lag_on)
-				cl_lag_game_ms += CL_LagMs () - lag_t0;
-			if (perf_on)
-				perf_game_s += KPLog_Time () - perf_t;
-		}
+		SV_CallRunFrame ();
 		SV_AntilagRecord ();
 
 		// never get more than one tic behind
@@ -1589,6 +1594,19 @@ void SV_UserinfoChanged (client_t *cl)
 
 //============================================================================
 
+// the extensions the server offers game libraries (KP-RFC 0002): each only registers its table
+static void SV_RegisterExtensions (void)
+{
+	SV_ObjectBoundsRegister ();
+	SV_MoveValuesRegister ();
+	SV_MoveStateRegister ();
+	SV_CollisionRegister ();
+	SV_GameFileRegister ();
+	SV_MoveWideRegister ();
+	SV_WideTablesRegister ();
+	SV_EntityDirectionRegister ();
+}
+
 /*
 ===============
 SV_Init
@@ -1619,11 +1637,7 @@ void SV_Init (void)
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
 	SV_DemoInit ();
 	SV_AntilagInit ();
-	SV_ObjectBoundsRegister ();
-	SV_MoveValuesRegister ();
-	SV_MoveStateRegister ();
-	SV_CollisionRegister ();
-	SV_GameFileRegister ();
+	SV_RegisterExtensions ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
 	allow_download = Cvar_Get ("allow_download", "1", 0);
 	allow_download_players  = Cvar_Get ("allow_download_players", "1", CVAR_ARCHIVE);
@@ -1658,8 +1672,6 @@ void SV_Init (void)
 
 	sv_reconnect_limit = Cvar_Get ("sv_reconnect_limit", "3", CVAR_ARCHIVE);
 	SV_KpnpInit ();
-	SV_MoveWideRegister ();
-	SV_WideTablesRegister ();
 
 	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
 }

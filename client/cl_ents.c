@@ -41,6 +41,7 @@ vec3_t	flame_junc_maxs = {16, 16, 16};
 // (CL_AddEntities); otherwise it is cl.lerpfrac
 #define CL_CLOCK_EXTRAP	20.0f
 float	cl_lerp_move;
+centdir_t	cl_entdirs[MAX_EDICTS];
 static int	cl_parsed_msec = 100;	// cls.frame_msec at the last frame parsed (CL_ParseFrame)
 
 int		wobble_kick_time = -999;
@@ -557,41 +558,47 @@ static entity_state_t *CL_FrameState (frame_t *frame)
 	return state;
 }
 
-/*
-==================
-CL_EntityLink
-
-Makes an entity's state of the current frame its current state. continued:
-lerp from the state it had, even across dropped frames
-==================
-*/
-static void CL_EntityLink (int number, const entity_state_t *state, qboolean continued)
+// some data changes will force no lerping
+static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state)
 {
-	centity_t	*ent;
-
-	ent = &cl_entities[number];
-
-	if (continued)
-		ent->serverframe = cl.frame.serverframe - 1;
-
-	// some data changes will force no lerping
-	if (state->modelindex != ent->current.modelindex
+	return state->modelindex != ent->current.modelindex
 		|| (state->num_parts > 0 && CL_ModelPartsDiffer (state->model_parts, ent->current.model_parts))
 		|| abs((int)(state->origin[0] - ent->current.origin[0])) > 512
 		|| abs((int)(state->origin[1] - ent->current.origin[1])) > 512
 		|| abs((int)(state->origin[2] - ent->current.origin[2])) > 512
 		|| state->event == EV_PLAYER_TELEPORT
-		|| state->event == EV_OTHER_TELEPORT
-		)
-	{
+		|| state->event == EV_OTHER_TELEPORT;
+}
+
+/*
+==================
+CL_EntityLink
+
+Makes an entity's state of the current frame its current state, and dir (NULL: none)
+its current direction. continued: lerp from the state it had, even across dropped frames
+==================
+*/
+static void CL_EntityLink (int number, const entity_state_t *state, const entdir_t *dir, qboolean continued)
+{
+	static const entdir_t	nodir;
+	centity_t	*ent;
+	centdir_t	*dirs = &cl_entdirs[number];
+
+	ent = &cl_entities[number];
+	if (!dir)
+		dir = &nodir;
+
+	if (continued)
+		ent->serverframe = cl.frame.serverframe - 1;
+	if (CL_LerpBroken (ent, state))
 		ent->serverframe = -99;
-	}
 
 	if (ent->serverframe != cl.frame.serverframe - 1)
 	{	// wasn't in last update, so initialize some things
 		ent->trailcount = 1024;		// for diminishing rocket / grenade trails
 		// duplicate the current state so lerping doesn't hurt anything
 		ent->prev = *state;
+		dirs->prev = *dir;
 		CL_FrameReset (&ent->blend);
 		if (state->event == EV_OTHER_TELEPORT)
 		{
@@ -607,12 +614,14 @@ static void CL_EntityLink (int number, const entity_state_t *state, qboolean con
 	else
 	{	// shuffle the last state to previous
 		ent->prev = ent->current;
+		dirs->prev = dirs->current;
 		if (state->frame != ent->current.frame)
 			CL_FrameChange (&ent->blend, ent->current.frame);
 	}
 
 	ent->serverframe = cl.frame.serverframe;
 	ent->current = *state;
+	dirs->current = *dir;
 }
 
 /*
@@ -632,7 +641,7 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 	CL_LiftGrenadeFromSolid (old, state);
 
 	// not delta'd from the baseline: lerp from the current state
-	CL_EntityLink (newnum, state, old != &cl_entities[newnum].baseline);
+	CL_EntityLink (newnum, state, NULL, old != &cl_entities[newnum].baseline);
 }
 
 /*
@@ -642,13 +651,13 @@ CL_FrameEntity
 Adds an entity's whole state to a frame
 ==================
 */
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued)
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, qboolean continued)
 {
 	entity_state_t	*state;
 
 	state = CL_FrameState (frame);
 	*state = *s;
-	CL_EntityLink (s->number, state, continued);
+	CL_EntityLink (s->number, state, dir, continued);
 }
 
 /*
@@ -1978,6 +1987,19 @@ static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_
 	}
 }
 
+// the view takes the predicted angles (CL_CalcViewValues): the player is alive or in a movement module's mode, and no
+// demo plays
+static qboolean CL_ViewAnglesPredicted (const player_state_t *ps)
+{
+	return (ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop;
+}
+
+qboolean CL_DrawnDirection (int number, float angles[2])
+{
+	// a stub until the drawing is written: no entity is drawn by a direction
+	return false;
+}
+
 /*
 ===============
 CL_AddPacketEntities
@@ -2952,7 +2974,7 @@ void CL_CalcViewValues (void)
 	}
 
 	// if not running a demo or on a locked frame, add the local angle movement
-	if ((ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop)
+	if (CL_ViewAnglesPredicted (ps))
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = cl.pred.angles[i];

@@ -269,7 +269,9 @@ enum
 
 // kp.entity, at the step protocol 32 sends it but for the angles, which have 16 bits (protocol 32's have 8), so that an
 // entity turning or leaning at speed is drawn smoothly; the origins as differences from the record's start. alpha is not
-// sent: protocol 32 does not send it either.
+// sent: protocol 32 does not send it either. The entity's direction (game/kp_entity_direction.h) is the last three
+// fields, declared only on a level whose game library looked the extension up: the order is the server's choice (7.2),
+// and last, a level that does not declare them sends every other field with the head bit it has without them.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \
@@ -292,7 +294,10 @@ enum
 	X (R, renderfx, "renderfx", KPNP_CT_U32, s.renderfx, MSGK_UINT, 0, 0) \
 	X (R, skinnum, "skinnum", KPNP_CT_I32, s.skinnum, MSGK_SINT, 0, 0) \
 	X (R, sound, "sound", KPNP_CT_I32, s.sound, MSGK_INDEX, MSGK_T_SOUNDS, 0) \
-	X (R, scale, "scale", KPNP_CT_F32, s.scale, MSGK_REAL32, 0, 0)
+	X (R, scale, "scale", KPNP_CT_F32, s.scale, MSGK_REAL32, 0, 0) \
+	X (R, direction_y, "KP_direction.y", KPNP_CT_F32_DEG, direction[1], MSGK_ANGLE, 16, 0) \
+	X (R, direction_x, "KP_direction.x", KPNP_CT_F32_DEG, direction[0], MSGK_ANGLE, 16, 0) \
+	X (R, direction_set, "KP_direction.set", KPNP_CT_U8, direction_set, MSGK_UINT, 0, 0)
 
 // kp.sound: protocol 32's sound message, its delays as one offset (16): the volume and the attenuation at protocol 32's
 // steps, the offset in 64000ths of a second (both its thousandths and Kingpin's sixty-fourths), all signed, since the
@@ -371,6 +376,11 @@ _Static_assert (MSGK_F_player_state_0 == MSGK_F_player_values_0 + PM_NUM_VALUES
 _Static_assert (MSGK_F_player_wparts == MSGK_F_player_parts + 1 && MSGK_F_entity_wparts == MSGK_F_entity_parts + 1,
 	"parts.wide follows parts in both lists");
 
+#define	MSGK_DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
+_Static_assert (MSGK_F_entity_direction_y == MSGK_COUNT (msgk_entity_descs) - MSGK_DIRECTION_FIELDS
+	&& MSGK_F_entity_direction_x == MSGK_F_entity_direction_y + 1
+	&& MSGK_F_entity_direction_set == MSGK_F_entity_direction_x + 1, "the direction's three fields are the entity's last");
+
 // the classes MSG_KpnpClasses built last, and their entity and player fields
 static kpnp_class_desc msgk_declared[MSGK_COUNT (msgk_classes)];
 static kpnp_field_desc msgk_entity_declared[MSGK_COUNT (msgk_entity_descs) - 1];
@@ -387,7 +397,17 @@ static size_t MSGK_PartsField (kpnp_field_desc *out, const kpnp_field_desc *list
 	return n - 1;
 }
 
-const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count)
+// the entity's fields a level declares into msgk_entity_declared: one of parts and parts.wide, and the direction's
+// fields only with MSGK_DECLARE_DIRECTION. Returns how many
+static size_t MSGK_EntityDeclared (int declare)
+{
+	const size_t	n = MSGK_COUNT (msgk_entity_descs) - ((declare & MSGK_DECLARE_DIRECTION) ? 0 : MSGK_DIRECTION_FIELDS);
+
+	return MSGK_PartsField (msgk_entity_declared, msgk_entity_descs, n, MSGK_F_entity_parts,
+		(declare & MSGK_DECLARE_WIDEPARTS) != 0);
+}
+
+const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count)
 {
 	const kpnp_field_desc	*values = &msgk_player_descs[MSGK_F_player_values_0];
 	const kpnp_field_desc	*state = &msgk_player_descs[MSGK_F_player_state_0];
@@ -395,14 +415,14 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, qboo
 
 	numvalues = numvalues < 0 ? 0 : numvalues > PM_NUM_VALUES ? PM_NUM_VALUES : numvalues;
 	numstate = numstate < 0 ? 0 : numstate > PM_STATE_WORDS ? PM_STATE_WORDS : numstate;
-	n = MSGK_PartsField (msgk_player_declared, msgk_player_descs, MSGK_F_player_values_0, MSGK_F_player_parts, wideparts);
+	n = MSGK_PartsField (msgk_player_declared, msgk_player_descs, MSGK_F_player_values_0, MSGK_F_player_parts,
+		(declare & MSGK_DECLARE_WIDEPARTS) != 0);
 	memcpy (&msgk_player_declared[n], values, numvalues * sizeof(msgk_player_declared[0]));
 	n += numvalues;
 	memcpy (&msgk_player_declared[n], state, numstate * sizeof(msgk_player_declared[0]));
 	n += numstate;
 
-	ne = MSGK_PartsField (msgk_entity_declared, msgk_entity_descs, MSGK_COUNT (msgk_entity_descs), MSGK_F_entity_parts,
-		wideparts);
+	ne = MSGK_EntityDeclared (declare);
 
 	memcpy (msgk_declared, msgk_classes, sizeof(msgk_declared));
 	for (i = 0 ; i < MSGK_COUNT (msgk_declared) ; i++)
@@ -634,6 +654,37 @@ void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wi
 	row->s = *s;
 	MSGK_StageParts (&row->parts, &row->wparts, wideparts, &s->num_parts, s->model_parts);
 	MSGK_WriteLighting (&row->lighting, &s->model_lighting);
+	row->direction[0] = row->direction[1] = 0;
+	row->direction_set = 0;
+}
+
+void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2])
+{
+	row->direction[0] = angles[0];
+	row->direction[1] = angles[1];
+	row->direction_set = set ? 1 : 0;
+}
+
+// a conforming server sends 0 to 360; one that declares the angles as reals can send any 32 bits
+qboolean MSG_KpnpRowDirection (const msgk_entity_t *row, float angles[2])
+{
+	int		i;
+
+	angles[0] = angles[1] = 0;
+	if (!(row->direction_set & 1))
+		return false;
+	for (i = 0; i < 2; i++)
+		if (!isfinite (row->direction[i]) || row->direction[i] < -360 || row->direction[i] > 360)
+			return false;
+	for (i = 0; i < 2; i++)
+	{
+		angles[i] = row->direction[i];
+		if (angles[i] >= 180)
+			angles[i] -= 360;
+		else if (angles[i] < -180)
+			angles[i] += 360;
+	}
+	return true;
 }
 
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits)

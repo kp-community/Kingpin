@@ -121,6 +121,7 @@ extern char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 extern int num_cl_weaponmodels;
 
 #include "cl_predcore.h"
+#include "cl_dircore.h"
 #include "../qcommon/movecode.h"
 
 // the movement a level names (KP-RFC 0003, Section 7.1): how wide the player's position is, and which move the client
@@ -400,6 +401,13 @@ typedef struct
 } cdlight_t;
 
 extern	centity_t	cl_entities[MAX_EDICTS];
+
+typedef struct
+{
+	entdir_t	current, prev;	// the entity's direction in its last frame and the one before (prev: current again when
+								// the entity was not lerped, as centity_t's prev)
+} centdir_t;
+extern	centdir_t	cl_entdirs[MAX_EDICTS];	// kept by CL_EntityLink; protocol 32 frames carry none
 
 // Kingpin client globals (CL_ClearState resets the first three)
 extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
@@ -877,9 +885,13 @@ void CL_RegisterModelSkins (int index);		// every skin in model index's list (cl
 void CL_RegisterModelEntry (int index, char *name);
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
 void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
-// continued: in the last frame read. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities
-// to cl.parse_entities and frame->num_entities to 0 before the frame's first entity.
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued);
+// continued: in the last frame read; dir: the entity's direction in it, NULL for none. The caller checks s->number is
+// below MAX_EDICTS, and sets frame->parse_entities to cl.parse_entities and frame->num_entities to 0 before the frame's
+// first entity.
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, qboolean continued);
+// the direction the scene draws entity number with this frame: cl_entdirs lerped by cl_lerp_move, or for the client's
+// own entity, while the view takes the predicted angles, the pitch and yaw of cl.pred.angles. False for none
+qboolean CL_DrawnDirection (int number, float angles[2]);
 void CL_FrameArrived (void);				// cl.frame is complete
 void CL_ServerCommand (const char *text);	// a console command to the server
 qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's
