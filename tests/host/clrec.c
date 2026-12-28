@@ -47,6 +47,7 @@ See the GNU General Public License for more details.
  * point (prediction, interpolation) and what it gives the renderer.
  */
 #include "../../client/client.h"
+#include "../../client/cl_present.h"
 #include "../../qcommon/sha256.h"
 #include "../replay/rrtext.h"
 #include "../replay/rrfields.h"
@@ -415,6 +416,7 @@ void Clrec_Print (const char *text)
 void Clrec_Tick (void)
 {
 	const char	*ref = Null_FrameDigest ();
+	int			stat = KPM_STAT_INDEX (cl.predstat.rule[KPM_STAT_SHAPE]), value;
 
 	if (!out)
 		return;
@@ -425,7 +427,10 @@ void Clrec_Tick (void)
 	RR_Printf (&buf, " pred_err=%.9g,%.9g,%.9g", cl.pred.error[0], cl.pred.error[1], cl.pred.error[2]);
 	RR_Printf (&buf, " step=%.9g view_org=%.9g,%.9g,%.9g", cl.pred.step, cl.refdef.vieworg[0],
 		cl.refdef.vieworg[1], cl.refdef.vieworg[2]);
-	RR_Printf (&buf, " view_ang=%.9g,%.9g,%.9g%s\n", cl.refdef.viewangles[0], cl.refdef.viewangles[1],
-		cl.refdef.viewangles[2], ref ? ref : "");
+	RR_Printf (&buf, " view_ang=%.9g,%.9g,%.9g", cl.refdef.viewangles[0], cl.refdef.viewangles[1],
+		cl.refdef.viewangles[2]);
+	if (CL_PresentStat (stat, &value))
+		RR_Printf (&buf, " hudstat=%d,%d,%d", stat, value, cl.predstat.level);
+	RR_Printf (&buf, "%s\n", ref ? ref : "");
 	Flush ();
 }
