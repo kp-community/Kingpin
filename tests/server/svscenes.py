@@ -4337,9 +4337,11 @@ def shape_p32_play(s: Scenario, *, kpnp: bool) -> None:
 def entity_shape_p32() -> Scenario:
     """A protocol 32 client on a level whose game gives entities shapes, set, changed and cleared while it plays, with
     a KPNP client in the game too (sv_kpnp 1): it is sent what entity_shape_p32_off sends it, where the server has KPNP
-    off: the wire line's per=2: value is the same in both hash files (compare the two at every bless). A shape moves an
-    entity's bounds, and so what a client is sent, so this comparison is made with KPNP off, not with a level without
-    shapes."""
+    off. Compare the two plays' svrec.txt at every bless: client 2's datagrams out (the "out 2" lines) and its entity
+    lines are the same in both. Their wire lines' per=2: values are not: the challenge client 2 is sent comes from the
+    server's random sequence, which the KPNP client's connection advances otherwise than a protocol 32 client's, and
+    the client's move checksums follow it. A shape moves an entity's bounds, and so what a client is sent, so this
+    comparison is made with KPNP off, not with a level without shapes."""
     s = new(entity_shape_p32, 8000)
     shape_p32_play(s, kpnp=True)
     s.expect_kpnp_count(1, "shape e=", 6)
