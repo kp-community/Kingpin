@@ -44,9 +44,7 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
-// lag compensation is under test too, with its history; sv_antilag.c brings server.h, which has no include guard
-#include "../../server/sv_antilag.c"	// NOLINT(bugprone-suspicious-include): a unit under test, not one of the fakes
-#include "../../server/sv_lagcore.c"	// NOLINT(bugprone-suspicious-include): sv_antilag.c's history
+#include "../../server/server.h"
 
 // the server's state sv_world.c and sv_antilag.c read, and the engine services they call that fakes.c and fakes_cm.c
 // do not give

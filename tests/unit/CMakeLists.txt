@@ -60,8 +60,8 @@ kp_unit_test(world ../../client/cl_world.c ../../qcommon/cmobox.c ../../qcommon/
 kp_unit_test(shape_agree ../../client/cl_world.c ../../server/sv_world.c ../../server/sv_shapes.c ../../qcommon/cmobox.c
 	../../qcommon/cmhull.c fakes_cm.c)
 # each entity's own shape on the server: the store (sv_shapes.c) and what collides with it (sv_world.c)
-kp_unit_test(svshapes ../../server/sv_shapes.c ../../server/sv_world.c ../../qcommon/cmobox.c ../../qcommon/cmhull.c
-	fakes_cm.c)
+kp_unit_test(svshapes ../../server/sv_shapes.c ../../server/sv_world.c ../../server/sv_antilag.c ../../server/sv_lagcore.c
+	../../qcommon/cmobox.c ../../qcommon/cmhull.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 kp_unit_test(camcore ../../client/cl_camcore.c)
 # an entity's direction as the scene draws it: the lerp and the angles of a player's own parts
@@ -104,7 +104,7 @@ kp_unit_test(movecode_vehicle ${_movecode})
 # an entity's direction for game libraries (sv_entdir.c): the table, its statuses, the level and the sweep
 kp_unit_test(sventdir ../../server/sv_entdir.c)
 # an entity's own shape for game libraries (sv_entshape.c): the table, its checks and statuses
-kp_unit_test(entshape ../../server/sv_entshape.c)
+kp_unit_test(entshape ../../server/sv_entshape.c ../../server/sv_collision.c)
 foreach(_t movecode movecode_tape movelevel svmovestate movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()

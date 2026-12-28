@@ -43,8 +43,7 @@ See the GNU General Public License for more details.
 //                            a SOLID_BSP entity turned; no model, SOLID_NOT, not linked: skipped   trace_skipped
 #include "acutest.h"
 #include "fakes.h"
-// the second unit under test, with server.h (which has no include guard) and kp_collision.h
-#include "../../server/sv_collision.c"	// NOLINT(bugprone-suspicious-include)
+#include "../../server/server.h"
 #include "../../game/kp_entity_shape.h"
 
 #define TEST_EDICTS		8		// the fake game's num_edicts in most tests
