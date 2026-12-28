@@ -21,8 +21,9 @@ See the GNU General Public License for more details.
 // server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
 // wide tables (game/kp_wide_tables.h). A scene's entdir line looks up the server's entity direction
 // (game/kp_entity_direction.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the
-// extension's probe checklist. Likewise an entshape line looks up an entity's own shape (game/kp_entity_shape.h), and
-// its eshape, touching and sweepent lines call the table.
+// extension's probe checklist. Likewise an entshape line looks up an entity's own shape (game/kp_entity_shape.h), its
+// eshape, touching and sweepent lines call the table, a shapeprobe line runs its probe checklist, and a trigger line
+// has the game test a trigger against each player every frame, as a game finds its triggers' touches.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -1643,16 +1644,16 @@ static void Scene_Direction (int argc, char **argv)
 	(gi.dprintf) ("dir %d %d\n", ent, status);
 }
 
-// `dirprobe CHECK STATUS ok`, or FAIL when the check did not answer as the rules give
-static void Dirprobe_Result (const char *check, int status, qboolean ok)
+// `VERB CHECK STATUS ok`, or FAIL when the check did not answer as the rules give: a line of a probe checklist
+static void Probe_Result (const char *verb, const char *check, int status, qboolean ok)
 {
-	(gi.dprintf) ("dirprobe %s %d %s\n", check, status, ok ? "ok" : "FAIL");
+	(gi.dprintf) ("%s %s %d %s\n", verb, check, status, ok ? "ok" : "FAIL");
 }
 
-// the same for a check whose status must be expect
+// the same for a check of dirprobe whose status must be expect
 static void Dirprobe_Line (const char *check, int status, int expect)
 {
-	Dirprobe_Result (check, status, status == expect);
+	Probe_Result ("dirprobe", check, status, status == expect);
 }
 
 // the same for Set of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's status is
@@ -1665,7 +1666,19 @@ static void Dirprobe_Values (const char *check, int ent, const float values[][2]
 	for (i = 1; i < count; i++)
 		if (edir->Set (ent, values[i][0], values[i][1]) != KP_ENTITY_DIRECTION_BAD_VALUE)
 			ok = false;
-	Dirprobe_Result (check, first, ok);
+	Probe_Result ("dirprobe", check, first, ok);
+}
+
+// the first entity below num_edicts that is not in use, for a probe's refusals; the probe of verb fails without one
+static int Scene_Unused (const char *verb)
+{
+	int		e;
+
+	for (e = 1; e < ge.num_edicts && edicts[e].inuse; e++)
+		;
+	if (e == ge.num_edicts)
+		Scene_Error ("no entity out of use below num_edicts for", verb);
+	return e;
 }
 
 // `dirprobe ENT OTHER`: the direction extension's checklist, one line for each check in the order of its rules (each
@@ -1688,10 +1701,7 @@ static void Scene_DirectionProbe (int argc, char **argv)
 		(gi.dprintf) ("dirprobe: no table\n");
 		return;
 	}
-	for (unused = 1; unused < ge.num_edicts && edicts[unused].inuse; unused++)
-		;
-	if (unused == ge.num_edicts)
-		Scene_Error ("no entity out of use below num_edicts for", argv[2]);
+	unused = Scene_Unused (argv[2]);
 	Dirprobe_Line ("set_world", edir->Set (0, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
 	Dirprobe_Line ("set_negative", edir->Set (-1, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
 	Dirprobe_Line ("set_past", edir->Set (ge.num_edicts, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
@@ -1789,6 +1799,189 @@ static void Scene_SweepEntity (int argc, char **argv)
 		return;
 	status = eshape->Sweep (ent, end, mask, &r);
 	Scene_PrintTrace ("sweepent", ent, mask, status, &r);
+}
+
+// `pangles PITCH YAW ROLL`: the angles of the player's own entity (the client the player line names), which the game
+// sets nowhere else
+static void Scene_PlayerAngles (int argc, char **argv)
+{
+	Scene_Need (argc, 3, argv[2]);
+	Scene_Vector (argv + 3, Scene_Player (argv[2])->s.angles);
+}
+
+// `shapeprobe CHECK STATUS ok`, or FAIL: the count calls of one check, whose statuses s must each be expect and whose
+// outputs answered as the rules give (out_ok); the line's status is the first call's
+static void Shapeprobe_Line (const char *check, const int *s, int count, int expect, qboolean out_ok)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		if (s[i] != expect)
+			out_ok = false;
+	Probe_Result ("shapeprobe", check, s[0], out_ok);
+}
+
+// SetBox's, SetBall's and Clear's checks in the order of their statuses: numbers that are not entities the library may
+// name (with bad values too), refused values, then ENT given a box, then a ball, then cleared
+static void Shapeprobe_Set (int ent, int unused)
+{
+	const float	mn[3] = { -8, -8, -8 }, mx[3] = { 8, 8, 8 }, nan_v[3] = { 0, NAN, 0 }, inf_v[3] = { INFINITY, 8, 8 };
+	const float	ninf_v[3] = { -8, -8, -INFINITY }, past[3] = { -4096.01f, -8, -8 }, flat[3] = { 8, -8, 8 };
+	const float	thin[3] = { 8, -7.94f, 8 }, edge[3] = { 0, 4000, 0 };
+	int			s[6];
+
+	s[0] = eshape->SetBox (0, mn, mx);
+	s[1] = eshape->SetBox (-1, mn, mx);
+	s[2] = eshape->SetBox (ge.num_edicts, mn, mx);
+	s[3] = eshape->SetBox (unused, NULL, NULL);
+	Shapeprobe_Line ("setbox_entity", s, 4, KP_ENTITY_SHAPE_BAD_ENTITY, true);
+	s[0] = eshape->SetBox (ent, NULL, mx);
+	s[1] = eshape->SetBox (ent, mn, NULL);
+	s[2] = eshape->SetBox (ent, nan_v, mx);
+	s[3] = eshape->SetBox (ent, mn, inf_v);
+	s[4] = eshape->SetBox (ent, ninf_v, mx);
+	s[5] = eshape->SetBox (ent, past, mx);
+	Shapeprobe_Line ("setbox_value", s, 6, KP_ENTITY_SHAPE_BAD_VALUE, true);
+	s[0] = eshape->SetBox (ent, mn, flat);		// a max equal to its min
+	s[1] = eshape->SetBox (ent, mn, thin);		// 0.06 above it: equal once rounded
+	Shapeprobe_Line ("setbox_thin", s, 2, KP_ENTITY_SHAPE_BAD_VALUE, true);
+	s[0] = eshape->SetBox (ent, mn, mx);
+	Shapeprobe_Line ("setbox_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
+	s[0] = eshape->SetBall (unused, NULL, NAN);
+	s[1] = eshape->SetBall (0, mn, 4);
+	Shapeprobe_Line ("setball_entity", s, 2, KP_ENTITY_SHAPE_BAD_ENTITY, true);
+	s[0] = eshape->SetBall (ent, NULL, 4);
+	s[1] = eshape->SetBall (ent, nan_v, 4);
+	s[2] = eshape->SetBall (ent, mn, NAN);
+	s[3] = eshape->SetBall (ent, mn, 0.06f);	// rounds to 0
+	s[4] = eshape->SetBall (ent, edge, 100);	// its cube past the bound
+	Shapeprobe_Line ("setball_value", s, 5, KP_ENTITY_SHAPE_BAD_VALUE, true);
+	s[0] = eshape->SetBall (ent, mn, 4);
+	Shapeprobe_Line ("setball_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
+	s[0] = eshape->Clear (unused);
+	s[1] = eshape->Clear (ge.num_edicts);
+	Shapeprobe_Line ("clear_entity", s, 2, KP_ENTITY_SHAPE_BAD_ENTITY, true);
+	s[0] = eshape->Clear (ent);
+	Shapeprobe_Line ("clear_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
+}
+
+// Touching's and Sweep's checks in the order of their statuses: Touching of numbers that are not entities the library
+// may name and of ENT with itself (*touching 0 on each), with NULL, of the SOLID_BSP entity BSP, then of ENT and OTHER;
+// Sweep of an entity not in use, with NULL or not finite end or NULL out, of BSP (out a clear trace on each), then of
+// ENT to its own origin
+static void Shapeprobe_Query (int ent, int other, int bsp, int unused)
+{
+	const float			end[3] = { 1, 2, 3 }, nan_v[3] = { 0, NAN, 0 };
+	kp_trace_draft1_t	r[2];
+	int32_t				v[4] = { -1, -1, -1, -1 };
+	int					s[4];
+
+	s[0] = eshape->Touching (0, other, &v[0]);
+	s[1] = eshape->Touching (ent, unused, &v[1]);
+	s[2] = eshape->Touching (ent, ge.num_edicts, &v[2]);
+	s[3] = eshape->Touching (ent, ent, &v[3]);
+	Shapeprobe_Line ("touching_entity", s, 4, KP_ENTITY_SHAPE_BAD_ENTITY, !v[0] && !v[1] && !v[2] && !v[3]);
+	s[0] = eshape->Touching (ent, other, NULL);
+	Shapeprobe_Line ("touching_value", s, 1, KP_ENTITY_SHAPE_BAD_VALUE, true);
+	v[0] = -1;
+	s[0] = eshape->Touching (bsp, ent, &v[0]);
+	Shapeprobe_Line ("touching_solid", s, 1, KP_ENTITY_SHAPE_BAD_SOLID, !v[0]);
+	s[0] = eshape->Touching (ent, other, &v[0]);
+	Shapeprobe_Line ("touching_ok", s, 1, KP_ENTITY_SHAPE_OK, v[0] == 0 || v[0] == 1);
+	s[0] = eshape->Sweep (unused, end, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_entity", s, 1, KP_ENTITY_SHAPE_BAD_ENTITY, Scene_ClearTrace (&r[0], end));
+	s[0] = eshape->Sweep (ent, NULL, MASK_ALL, &r[0]);
+	s[1] = eshape->Sweep (ent, nan_v, MASK_ALL, &r[1]);
+	s[2] = eshape->Sweep (ent, end, MASK_ALL, NULL);
+	Shapeprobe_Line ("sweep_value", s, 3, KP_ENTITY_SHAPE_BAD_VALUE,
+		Scene_ClearTrace (&r[0], NULL) && Scene_ClearTrace (&r[1], NULL));
+	s[0] = eshape->Sweep (bsp, end, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_solid", s, 1, KP_ENTITY_SHAPE_BAD_SOLID, Scene_ClearTrace (&r[0], end));
+	s[0] = eshape->Sweep (ent, edicts[ent].s.origin, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
+}
+
+// `shapeprobe ENT OTHER BSP`: the shape table's checklist, one line for each check in the order of the header's rules
+// (each call that must be refused changes nothing): ENT and OTHER are entities in use that are not SOLID_BSP, BSP a
+// SOLID_BSP one; ENT ends with no shape. `shapeprobe: no table` when the level has no table
+static void Scene_ShapeProbe (int argc, char **argv)
+{
+	int		ent, other, bsp, unused;
+
+	Scene_Need (argc, 3, argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
+	bsp = Scene_Int (argv[5], 1, ge.max_edicts - 1);
+	if (Scene_NoShapeTable (argv[2]))
+		return;
+	unused = Scene_Unused (argv[2]);
+	Shapeprobe_Set (ent, unused);
+	Shapeprobe_Query (ent, other, bsp, unused);
+}
+
+#define MAX_WATCHED		4
+
+// the triggers the level's trigger lines watch: for each player, whether the last frame found the trigger in the
+// player's box (bit 0) and touching the player (bit 1)
+static struct
+{
+	int		entity;
+	byte	in[64];
+} watched[MAX_WATCHED];
+static int	numwatched;
+
+// `trigger ENT`: from the next frame on the game tests trigger ENT against every player in the game as a game finds its
+// triggers' touches (Scene_Triggers)
+static void Scene_Trigger (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	if (numwatched == MAX_WATCHED)
+		Scene_Error ("too many triggers for", argv[2]);
+	memset (&watched[numwatched], 0, sizeof(watched[0]));
+	watched[numwatched++].entity = Scene_Int (argv[3], maxclients + 1, ge.max_edicts - 1);
+}
+
+// whether gi.BoxEdicts finds trigger among the triggers in the bounds of ent
+static qboolean Trigger_InBox (edict_t *ent, const edict_t *trigger)
+{
+	static edict_t	*list[MAX_EDICTS];
+	int				i, n = gi.BoxEdicts (ent->absmin, ent->absmax, list, MAX_EDICTS, AREA_TRIGGERS);
+
+	for (i = 0; i < n; i++)
+		if (list[i] == trigger)
+			return true;
+	return false;
+}
+
+// `VERB TRIGGER PLAYER` when a test's answer became true, `unVERB TRIGGER PLAYER` when it became false
+static void Trigger_Say (const char *verb, int trigger, int player, int was, int now)
+{
+	if (was != now)
+		(gi.dprintf) ("%s%s %d %d\n", now ? "" : "un", verb, trigger, player);
+}
+
+// each frame, each watched trigger against each player: gi.BoxEdicts of the player's bounds (`touchbox`), then, when it
+// finds the trigger and the level has the shape table, Touching of the player and the trigger (`touch`)
+static void Scene_Triggers (void)
+{
+	int		w, p, now, t;
+	int32_t	touching;
+
+	for (w = 0; w < numwatched; w++)
+	{
+		t = watched[w].entity;
+		for (p = 1; p <= maxclients && p < 64; p++)
+		{
+			if (!edicts[p].inuse)
+				continue;
+			now = Trigger_InBox (&edicts[p], &edicts[t]);
+			if (now && eshape && eshape->Touching (p, t, &touching) == KP_ENTITY_SHAPE_OK && touching)
+				now |= 2;
+			Trigger_Say ("touchbox", t, p, watched[w].in[p] & 1, now & 1);
+			Trigger_Say ("touch", t, p, watched[w].in[p] >> 1, now >> 1);
+			watched[w].in[p] = (byte)now;
+		}
+	}
 }
 
 static void Scene_Spawn (int argc, char **argv)
@@ -2090,6 +2283,9 @@ static const struct
 	{ "eshape", Scene_EntityShape },
 	{ "touching", Scene_Touching },
 	{ "sweepent", Scene_SweepEntity },
+	{ "pangles", Scene_PlayerAngles },
+	{ "shapeprobe", Scene_ShapeProbe },
+	{ "trigger", Scene_Trigger },
 	{ "changemap", Scene_ChangeMap }
 };
 
@@ -2511,6 +2707,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 		Game_SpawnBrush (&edicts[maxclients + 2], name);
 
 	memset (glides, 0, sizeof(glides));
+	numwatched = 0;
 	scene_halted = false;
 	scene_player = 1;
 	if (scene_on)
@@ -2543,6 +2740,7 @@ static void Game_RunFrame (void)
 	if (scene_on)
 	{
 		Scene_Move ();
+		Scene_Triggers ();
 		Scene_Frame ();
 		return;
 	}

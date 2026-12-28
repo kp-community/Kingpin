@@ -36,6 +36,8 @@ See the GNU General Public License for more details.
  *   dir e= set= x= y=                           an entity whose direction members (KP_direction.set, .x and .y) are not
  *                                               those of its last dir line (all 0 before the first; kept while the
  *                                               entity is away and across levels)
+ *   shape e= kind= mins= maxs=                  an entity whose shape members (KP_shape.kind, .mins and .maxs, as sent)
+ *                                               are not those of its last shape line (kept as the dir line's are)
  *   wide model e= m=, wide part e= part= m=     an entity that appears whose model, or a part's model, is above 255
  *   event sound entity= index= ...              a kp.sound event; event class= for any other
  *   legacy msgs= print= center= stuff= layout=  a unit of protocol 32 messages: their numbers and their texts
@@ -163,6 +165,13 @@ typedef struct
 	byte		set;			// KP_direction.set
 } skdir_t;
 
+// an entity's shape members as a snapshot row has them
+typedef struct
+{
+	byte		kind;			// KP_shape.kind
+	float		mins[3], maxs[3];	// KP_shape.mins and .maxs
+} skshape_t;
+
 // the content a client fetched, by hash and length: kept for the process, so that a later connection resumes or holds it
 typedef struct
 {
@@ -240,6 +249,7 @@ typedef struct
 	uint32_t		num_models, num_sounds;
 	byte			seen[SK_ENTITIES];
 	skdir_t			dir[SK_ENTITIES];	// each entity's direction members as its last dir line gave them
+	skshape_t		shape[SK_ENTITIES];	// each entity's shape members as its last shape line gave them
 	msgk_player_t	player;
 	msgk_row_t		*rows;
 	kpnp_entity		*ents;
@@ -681,6 +691,21 @@ static void DirectionLine (skc_t *k, unsigned number, const msgk_entity_t *row)
 	Logf (k, "dir e=%u set=%u x=%.9g y=%.9g", number, (unsigned)d->set, d->angles[0], d->angles[1]);
 }
 
+// a line for an entity whose shape members are not those of its last line
+static void ShapeLine (skc_t *k, unsigned number, const msgk_entity_t *row)
+{
+	skshape_t	*h = &k->shape[number];
+
+	if (h->kind == row->shape_kind && !memcmp (h->mins, row->shape_mins, sizeof(h->mins))
+		&& !memcmp (h->maxs, row->shape_maxs, sizeof(h->maxs)))
+		return;
+	h->kind = row->shape_kind;
+	memcpy (h->mins, row->shape_mins, sizeof(h->mins));
+	memcpy (h->maxs, row->shape_maxs, sizeof(h->maxs));
+	Logf (k, "shape e=%u kind=%u mins=%g,%g,%g maxs=%g,%g,%g", number, (unsigned)h->kind, h->mins[0], h->mins[1],
+		h->mins[2], h->maxs[0], h->maxs[1], h->maxs[2]);
+}
+
 // the entities a snapshot holds, against the ones the last held: the line for each that came and went, and one for the
 // snapshot
 static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows_out *out)
@@ -714,6 +739,7 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 			WideModels (k, number, &row);
 		}
 		DirectionLine (k, number, &row);
+		ShapeLine (k, number, &row);
 		if (i < SK_SHOWN)
 			Append (shown, sizeof(shown), &n, " %u:m%df%d@%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame,
 				row.s.origin[0], row.s.origin[1], row.s.origin[2]);
