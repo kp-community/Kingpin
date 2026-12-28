@@ -53,8 +53,8 @@ See the GNU General Public License for more details.
 //                  presets 0 and 1, grip override       preset 1 grips less; override 700 is preset 1      presets
 //                  the bike over a kerb lower than a    the wheel's height rises smoothly, its normal tilts and comes
 //                  wheel's radius; a floor of two       back, no sweep from a solid, ends on the kerb; the seam
-//                  brushes; steps of 4 and 6, and of    changes nothing; it climbs 4 and 6 at speed; it stops at 12
-//                  12 and 16, crawling and at speed     and 16 crawling, and crashes at them at speed      wheel_kerb
+//                  brushes; steps of 4 and 12, and of   changes nothing; it climbs 4 and 12 at speed; it stops at 14
+//                  14 and 18, crawling and at speed     and 18 crawling, and crashes at them at speed      wheel_kerb
 //                  the bike under an overhang above     at speed: a crash where the head meets it, held; crawling:
 //                  its box: at speed, crawling, and     blocked, no crash; brushing its side at speed: no crash
 //                  brushing its side                                                                       head_crash
@@ -68,7 +68,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movecode.h"
 #include "../movecode/vehicle/vehicle_wasm.h"
 
-#define BLESSED_DIGEST	"1f324f22fadeaa372865b6acb12b625f2333dee62aac49eebf2a7782902543cc"
+#define BLESSED_DIGEST	"f1117fd4a4bc6ebe48b8ad25b20d8659380eac2e6792fb59110bccce72f2274f"
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
@@ -110,7 +110,7 @@ See the GNU General Public License for more details.
 #define RAMP_X1			512
 #define RAMP_TOP		64			// the platform's height from RAMP_X1 on
 #define FLOOR_Z			194			// eighths: a body's bottom a quarter unit above a floor at 0
-#define WHEEL_RADIUS	8			// the module's spheres: a wheel's, and the bike rider's head's
+#define WHEEL_RADIUS	13			// the module's spheres: a wheel's, and the bike rider's head's
 #define HEAD_RADIUS		12
 #define HEAD_HEIGHT		64			// the head's centre above the origin
 #define BODY_TOP		48			// the body's box: its top above the origin, its bottom below it
@@ -1577,7 +1577,7 @@ static void step_met (movecode_t *m, int height, int fast)
 // ends on the kerb, its body's bottom a quarter unit above it. Across a seam of two floor brushes nothing changes: the
 // same ride on a floor of one brush ends in the same state. The fake world answers each block on its own and has no
 // seam of its own, so this shows only that the module does not depend on how the floor is split (the engine's sphere
-// at a seam: loader.cmodel.cm_strace's chained sweeps). Steps of 4 and 6 it climbs at speed; at steps of 12 and 16
+// at a seam: loader.cmodel.cm_strace's chained sweeps). Steps of 4 and 12 it climbs at speed; at steps of 14 and 18
 // (above a wheel's radius) it stops crawling, short of the step and on the floor, and crashes at speed
 static void test_wheel_kerb (void)
 {
@@ -1585,7 +1585,7 @@ static void test_wheel_kerb (void)
 	static const block_t	seam[2] = { { { -BLOCKS_FAR, -BLOCKS_FAR, -64 }, { KERB_X, BLOCKS_FAR, 0 } },
 		{ { KERB_X, -BLOCKS_FAR, -64 }, { BLOCKS_FAR, BLOCKS_FAR, 0 } } };
 	static const block_t	one_floor[1] = { GROUND };
-	static const int		heights[4] = { 4, 6, 12, 16 };
+	static const int		heights[4] = { 4, 12, 14, 18 };
 	tape_step_t	t, one;
 	ride_t		r;
 	movecode_t	*m;

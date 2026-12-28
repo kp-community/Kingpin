@@ -31,7 +31,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * the edge, so the height rises and falls smoothly and the normal turns with it, where a ray down would jump. A wheel
  * rolls onto any edge lower than its hub; an edge as high as the hub or higher (the contact point, endpos less
  * WHEEL_RADIUS + KPM_TRACE_STOP along the normal, at or above it) is a step too high, which the vehicle meets as below.
- * So a face up to about 60 degrees from level carries a wheel, and a step of about 8 to 20 units crashes the vehicle at
+ * So a face up to about 60 degrees from level carries a wheel, and a step of about 13 to 20 units crashes the vehicle at
  * speed, while a full wall does not: a wheel's sweep starts inside the wall and finds nothing, and the body meets it.
  * The bike leans into a turn, toward the lean that turn needs at its speed, and its roll is the lean. The body is
  * swept as a box turned with the vehicle (its heading and the ground's pitch and roll) from the old position to the
@@ -132,13 +132,13 @@ IMPORT(kp_trace_sphere) void kp_trace_sphere (int32_t offset, int32_t length);
 #define VIEW_HEIGHT		40.0
 #define STEP_UP			18.0		// the ground is looked for from this far above the body's bottom
 #define REACH			6.0			// to this far below it
-#define WHEEL_RADIUS	8.0			// the wheels' spheres: no larger than CLEARANCE, nor than the room beside a wheel
+#define WHEEL_RADIUS	13.0		// the wheels' spheres, a road wheel's size: no larger than CLEARANCE
 #define HEAD_RADIUS		12.0		// the bike rider's head and shoulders, a sphere
 #define HEAD_HEIGHT		64.0		// its centre this far above the origin: its lowest point above the box's TOP
 #define CRASH_SPEED		250.0		// units a second into what the head or a wheel meets: faster is a crash
 #define CRASH_TIME		1.0			// seconds a crash holds the vehicle
 #define GAP				0.25		// the body rides this far above the ground
-#define CLEARANCE		8.0			// the swept box's bottom is this far above the body's
+#define CLEARANCE		13.0		// the swept box's bottom is this far above the body's
 #define FLOOR_NZ		0.7			// in a slide, a normal steeper than this marks a wall; a wheel's ground is not judged by it
 #define FULL_MOVE		400.0		// forwardmove or sidemove for full throttle or steering
 #define PEAK_SLIP		0.1			// the slip angle of a tyre's greatest sideways force, radians

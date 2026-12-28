@@ -22,7 +22,7 @@ types, 16 a car and 17 a bike, six movement values (power in kilowatts, weight i
 skid sound; a handling preset, 0 or 1; a grip override; 0 is the default) and a state record of 21 float and 3 integer
 words; `vehicle.c`'s first comment says what each word and value holds. It imports `kp_trace` (the box that draws the
 vehicle between its steps), `kp_trace_oriented` and `kp_trace_sphere`. The module sweeps its body as a box turned with
-the vehicle (`kp_trace_oriented`: its heading and the ground's pitch and roll). Its wheels are spheres of radius 8,
+the vehicle (`kp_trace_oriented`: its heading and the ground's pitch and roll). Its wheels are spheres of radius 13,
 each swept straight down (`kp_trace_sphere`): the ground under a wheel is where its sphere comes to rest, which rises
 smoothly over a kerb's lip or a crest, with a normal that turns, where a ray would jump; a wheel rolls onto an edge
 lower than its hub, and an edge as high as the hub or higher is a step too high. The bike's rider has a head, a sphere

@@ -23,7 +23,7 @@ from gen.formats import Vec
 
 LENGTH, WIDTH, HEIGHT = 1280, 256, 256  # the room: x 0..LENGTH, y 0..WIDTH, z 0..HEIGHT
 THICK = 16  # the brushes' thickness outside the room and under the floor
-KERB = (320, 336, 6)  # the kerb: x from, x to, its height (below a wheel's radius, 8, and the body's lift, 8)
+KERB = (320, 336, 6)  # the kerb: x from, x to, its height (below a wheel's radius, 13, and the body's lift, 13)
 DECK = (400, 720, 6)  # the deck, 64 units past the kerb, ending in a ledge at its far x
 BEAM = (1024, 1040, 80, 96)  # the beam: x from, x to, its underside and its top (the body's top on the floor is 72.25)
 START = start_at((64, 128, 24))

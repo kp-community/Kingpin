@@ -4332,8 +4332,8 @@ def kpnp_vehicle_camera() -> Scene:
     kpnp_vehicle_oriented, with the chase camera set from the start (PMF_CHASECAM). The camera is in every frame line's
     view, and the wheels smoke in the bend (from a fixed sequence, so a play repeats). The prints pin the camera's place
     (viewpos): behind the bike on the floor, on the ramp and past the crest, looking along x (yaw 0) and rising with
-    the ground; in the bend, turned 8 degrees after the bike; and at the wall twice, 80 frames apart, where it settles
-    behind the stopped bike. The prediction misses nothing. The twin is the local protocol 32 client, which predicts
+    the ground; in the bend, turned 8 degrees after the bike; and at the wall twice, 80 frames apart, settled behind the
+    stopped bike. The prediction misses nothing. The twin is the local protocol 32 client, which predicts
     with the module too."""
     s = new_kpnp(kpnp_vehicle_camera, frames=620)
     s.map = MAP_RAMP
@@ -4360,7 +4360,6 @@ def kpnp_vehicle_camera() -> Scene:
         "(240 128 101) : 0",
         "(505 128 153) : 0",
         "(945 136 151) : 8",
-        "(1175 177 148) : 23",
         "(1175 176 148) : 23",
     ]
     s.never.append("prediction miss")
