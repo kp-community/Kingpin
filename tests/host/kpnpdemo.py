@@ -14,13 +14,13 @@
 
   kpnpdemo.py --kphost EXE --kingpin EXE --renderer LIB --game-library LIB --game DIR --out DIR
 
-The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past
-4,096 units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text) and
-kpnp_game_sound (a game's own sound message) are played in kphost with
-`record kpd` from their first frame in the game to a `stop` before their end. Each recording is played back by a second
-run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its
-client-state log is compared with the live play's from the second frame the demo shows to its last, with
-kpnpdemo.rules. Then, on recordings of kpnp_hud:
+The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past 4,096
+units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text),
+kpnp_game_sound (a game's own sound message) and kpnp_local_demo (single player) are played in kphost with `record kpd`
+from their first frame in the game (kpnp_local_demo: after its own recording) to a `stop` before their end. Each
+recording is played back by a second run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play
+with `set nextserver quit`; its client-state log is compared with the live play's from the second frame the demo shows
+to its last, with kpnpdemo.rules. Then, on recordings of kpnp_hud:
   damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record
             header and in a record's body, and with the first two records swapped: each ends play with a line and its
             cause, and `nextserver` runs
@@ -62,12 +62,14 @@ SCENES = (
     "kpnp_tables_demo",
     "kpnp_game_text",
     "kpnp_game_sound",
+    "kpnp_local_demo",
 )
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given
 RECORD_FROM = 30  # the frame `record` is asked at: the client is in the game
-# a scene whose client enters later: kpnp_tables_demo's level, with 1,410 table entries and 1,115 files, about frame 42
-RECORD_LATE = {"kpnp_tables_demo": 60}
+# a scene whose client enters later: kpnp_tables_demo's level, with 1,410 table entries and 1,115 files, about frame 42;
+# a scene that records a demo of its own, to its stop at frame 100: kpnp_local_demo
+RECORD_LATE = {"kpnp_tables_demo": 60, "kpnp_local_demo": 120}
 NEXT_QUIT = "set nextserver quit"
 MIN_FRAMES = 20  # the frames a recording of a scene must show at least
 END = "The demo ended."  # the line the end record gives
@@ -132,7 +134,7 @@ def record_scene(a: argparse.Namespace, name: str, out: Path) -> Recording | Non
         fail(name, f"the live play left no recording ({file}); it said {said[:5]}")
         return None
     events = twinstats.read_events(folder / "live")
-    made = [k for ev, k in events if ev == "demo.record"]
+    made = [k for ev, k in events if ev == "demo.record" and k.get("file", "").strip('"').endswith(file.name)]
     if (
         len(made) != 1
         or int(made[0].get("bytes", "-1")) != file.stat().st_size

@@ -49,11 +49,16 @@ PLAY_SET = f"msec={MSEC}"  # how the demos are played
 # the client settings of a scene, pinned whatever their defaults: the frame loop, the update rate, prediction and
 # delta compression on, no footsteps
 SCENE_PROFILE = ("cl_async 0", "cl_maxfps 100", "cl_updaterate 0", "cl_predict 1", "cl_nodelta 0", "cl_footsteps 0")
-# a KPNP scene's server settings: with deathmatch 1, or the server makes maxclients 1 and KPNP never starts; whole
-# coordinates for protocol 32, so that the twin's origins are KPNP's (its one-byte steps add their error up); the spawn
-# data uncompressed, so that the twin's sign-on prints no note of it
-KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", "net_origin_offset 0", "net_compress 0")
+# both plays of a twin: whole coordinates for protocol 32, so that the twin's origins are KPNP's (its one-byte steps add
+# their error up); the spawn data uncompressed, so that the twin's sign-on prints no note of it
+TWIN_SET = ("net_origin_offset 0", "net_compress 0")
+# a KPNP scene's server settings: a deathmatch for two (with deathmatch 0 the server makes maxclients 1) with KPNP on
+# for other machines, and TWIN_SET
+KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", *TWIN_SET)
 KPNP_RULES = Path(__file__).with_name("kpnp.rules")
+# the classic scenes the local twin plays on every pull request (localtwin --pr): a walk, entities, the HUD, a level
+# change and a pause
+LOCALTWIN_PR = ("player_walk", "entity_spawn_remove", "player_stats", "map_change", "casings_pause")
 # the perf window of a KPNP scene's plays, in seconds: short, so that a play of a second has the server's send times
 # (twinstats.py); not one of the scene's settings: it moves no hash while the console shows no info lines (the host's
 # con_loglevel warn), and no KPNP scene shows them
@@ -64,6 +69,9 @@ KPNP_CFG = "kpnp_scene.cfg"
 # folder, moved into the play's folder
 CAPTURE = "capture.wav"
 KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
+# a client-state log's line for a server's accept (clrec.c): of protocol 32 when it is all of the line
+ACCEPT = 'pkt oob "client_connect'
+P32_ACCEPT = ACCEPT + '"'
 CA_ACTIVE = 4  # the client state of a client in the game (client.h)
 # the keys of the logs' figures that are wall-clock times or depend on them (the close lines' and perf.window's): the
 # hashed logs (clrec.txt, and the server tests' svrec.txt) hold console text only as it is printed, and the host's
@@ -603,25 +611,35 @@ def play_scene(
 # ---- the KPNP scenes: the connection was KPNP, and what protocol 32 shows of the same scene ----
 
 
-def kpnp_problem(play: Path, *, kpnp: bool, p32_first: bool = False) -> str:
+def has_kpkt(play: Path) -> bool:
+    """the play's client-state log holds a kpkt line: the client spoke KPNP"""
+    return any(x.startswith(KPKT) for x in (play / "clrec.txt").read_text(errors="replace").splitlines())
+
+
+def netchan_datagram(line: str) -> bool:
+    """a client-state log's line of a sequenced netchan datagram the client took or sent (protocol 32 was spoken; one
+    the netchan refused, a KPNP datagram after the connection closed, was not)"""
+    sequenced = line.startswith(("pkt ", "out ")) and not line.startswith(("pkt oob ", "out oob "))
+    return sequenced and " refused=1" not in line
+
+
+def kpnp_problem(play: Path, *, kpnp: bool, p32_accepts: int = 0) -> str:
     """what is wrong with a play's log of a KPNP scene: it must hold a kpkt line, so that the connection really was
-    KPNP, and no sequenced netchan datagram the client took (protocol 32 was spoken; one the netchan refused, a KPNP
-    datagram after the connection closed, was not), but before its first kpkt line in a scene whose client speaks
-    protocol 32 first; its twin's log must hold no kpkt line; "" when nothing"""
+    KPNP, and a netchan datagram only on a connection the server accepted over protocol 32, of which it holds
+    p32_accepts; its twin's log must hold no kpkt line; "" when nothing"""
     lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
-    has = any(line.startswith(KPKT) for line in lines)
     if not kpnp:
-        return "the log of the protocol 32 twin holds a kpkt line" if has else ""
-    if not has:
+        return "the log of the protocol 32 twin holds a kpkt line" if has_kpkt(play) else ""
+    if not has_kpkt(play):
         return "the log holds no kpkt line: the connection was not KPNP"
-    if p32_first:
-        lines = lines[next(i for i, line in enumerate(lines) if line.startswith(KPKT)) :]
-    netchan = [
-        x
-        for x in lines
-        if x.startswith(("pkt ", "out ")) and not x.startswith(("pkt oob ", "out oob ")) and " refused=1" not in x
-    ]
-    return f"the log holds a netchan datagram, {netchan[0]!r}: protocol 32 was spoken" if netchan else ""
+    accepts, p32 = 0, False
+    for x in lines:
+        if x.startswith(ACCEPT):
+            p32 = x == P32_ACCEPT
+            accepts += p32
+        elif not p32 and netchan_datagram(x):
+            return f"the log holds a netchan datagram outside a protocol 32 connection, {x!r}: protocol 32 was spoken"
+    return f"the log holds {accepts} protocol 32 accepts, not {p32_accepts}" if accepts != p32_accepts else ""
 
 
 def compare_twin(name: str, kpnp: Path, twin: Path, limit: int, *, strict: bool = True) -> bool:
@@ -813,7 +831,7 @@ def checked_play(a: argparse.Namespace, name: str, scene: Path, play: Path) -> f
         print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'console.log'})")
         return None
     problem = wall_clock_problem(play / "clrec.txt") or (
-        kpnp_problem(play, kpnp=True, p32_first=sc.p32_first) if sc.kpnp else ""
+        kpnp_problem(play, kpnp=True, p32_accepts=sc.p32_accepts) if sc.kpnp else ""
     )
     if problem:
         print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'clrec.txt'})")
@@ -894,6 +912,80 @@ def cmd_twins(a: argparse.Namespace) -> int:
     if not names:
         print(f"no KPNP scene's twin in {out}")
     return 0
+
+
+# ---- the local twin: a classic scene in its local game over protocol 32 and over KPNP ----
+
+
+def local_twin_names(a: argparse.Namespace) -> list[str]:
+    """the scenes the local twin plays: those of --only, LOCALTWIN_PR with --pr, else every classic scene that can be
+    twinned"""
+    if a.only:
+        return str(a.only).split(",")
+    if a.pr:
+        return list(LOCALTWIN_PR)
+    return [n for n in clscenes.SCENES if not n.startswith("kpnp_") and clscenes.SCENES[n]().localtwin]
+
+
+def play_local(a: argparse.Namespace, scene: Path, play: Path, *, kpnp: bool) -> str:
+    """one play of a classic scene in its local game with TWIN_SET and cl_kpnp 1 or 0: what is wrong, "" when
+    nothing"""
+    extra = [word for setting in (*TWIN_SET, f"cl_kpnp {int(kpnp)}") for word in ("+set", *setting.split())]
+    code, _ = play_scene(a.kphost, a.game, scene, play, extra=extra)
+    if code:
+        return f"the {play.name} play ended with {code} (see {play / 'console.log'})"
+    return wall_clock_problem(play / "clrec.txt")
+
+
+def check_local_twin(a: argparse.Namespace, name: str, out: Path) -> str:
+    """plays the scene over protocol 32 and over KPNP and compares the two client-state logs with kpnp.rules: "ok",
+    "fail", or "none" when the KPNP play spoke no KPNP and logged no KPNP event (an engine without libkpnp)"""
+    scene = write_scene(name, out)
+    p32, kpnp = out / "p32", out / "kpnp"
+    for play, on in ((p32, False), (kpnp, True)):
+        problem = play_local(a, scene, play, kpnp=on)
+        if problem:
+            print(f"{name}: FAIL: {problem}")
+            return "fail"
+    if not has_kpkt(kpnp):
+        if not any(" ev=kpnp." in x for x in twinstats.log_lines(kpnp / "home") or []):
+            return "none"
+        print(f"{name}: FAIL: the KPNP play's log holds no kpkt line: its local game was not played over KPNP")
+        return "fail"
+    problem = kpnp_problem(p32, kpnp=False)
+    if problem:
+        print(f"{name}: FAIL: {problem}")
+        return "fail"
+    if not compare_twin(name, kpnp, p32, a.limit):
+        return "fail"
+    print(f"{name}: ok: the same over protocol 32 and over KPNP")
+    return "ok"
+
+
+def cmd_localtwin(a: argparse.Namespace) -> int:
+    """the local twin of the classic scenes (local_twin_names): a line for each and a total; 1 when one differs or
+    fails, 77 when the engine has no KPNP"""
+    names = local_twin_names(a)
+    unknown = [n for n in names if n.startswith("kpnp_") or n not in clscenes.SCENES]
+    if unknown:
+        print(f"no classic scene: {' '.join(unknown)}")
+        return 2
+    a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
+    out = Path(a.out)
+    failed = []
+    for name in names:
+        shutil.rmtree(out / name, ignore_errors=True)
+        result = check_local_twin(a, name, out / name)
+        if result == "none":
+            print("skipped: the engine has no KPNP (the local game spoke none and logged no KPNP event)")
+            return ALL_SKIPPED
+        if result == "fail":
+            failed.append(name)
+    print(
+        f"{len(names) - len(failed)} of {len(names)} scenes the same over protocol 32 and over KPNP"
+        + (f"; differ or failed: {' '.join(failed)}" if failed else "")
+    )
+    return 1 if failed else 0
 
 
 def explain_scene(a: argparse.Namespace, name: str, out: Path) -> None:
@@ -1279,6 +1371,15 @@ def add_scene_commands(sub: "argparse._SubParsersAction[argparse.ArgumentParser]
     tw = sub.add_parser("twins", help="print each KPNP scene's numbers against its protocol 32 twin's")
     tw.add_argument("--out", required=True, help="the --out of a run of the scenes")
     tw.set_defaults(run=cmd_twins)
+    lt = sub.add_parser("localtwin", help="play classic scenes in their local game over protocol 32 and over KPNP")
+    lt.add_argument("--kphost", required=True)
+    lt.add_argument("--game", required=True, help="the generated game folder (with main/)")
+    lt.add_argument("--out", required=True, help="where the plays' files go")
+    which = lt.add_mutually_exclusive_group()
+    which.add_argument("--only", default="", help="the scenes to play, separated by commas (default: all)")
+    which.add_argument("--pr", action="store_true", help="the scenes of a pull request (LOCALTWIN_PR)")
+    lt.add_argument("--limit", type=int, default=20, help="differences shown of each kind")
+    lt.set_defaults(run=cmd_localtwin)
 
 
 def main() -> int:

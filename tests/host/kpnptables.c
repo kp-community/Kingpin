@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
  * kpnptables.c: in a build with libkpnp, the server's tables as the host declares them. kphost is linked with
  * --wrap=MSG_KpnpTableDescs, so the server's call comes here: with the setting host_kpnp_widen "NAME ENTRIES" the
  * server declares the table NAME with ENTRIES entries from its next level on, more than the engine's client holds
- * (the scene kpnp_table_bound); without it, the engine's own tables. It is linked with --wrap=CM_NumAreas too: with
+ * (the scene kpnp_table_bound), or more than any client can state, which the library refuses to declare (the scene
+ * kpnp_local_refused); without it, the engine's own tables. It is linked with --wrap=CM_NumAreas too: with
  * the setting host_areas N the loaded map is said to have N areas, so the client sizes its area bits for fewer areas
  * than the server writes, as a client whose map has fewer areas than the server's would (the scene kpnp_vis_long).
  * With --wrap=MSG_KpnpPlayerRow, the setting host_kpnp_far N adds N eighths to the x of the player's position the

@@ -30,7 +30,14 @@ The checks (the retail map pair sr1 and sr2, a hub):
   control   sv_noreload 1 (the server does not read a level's state back) shows a different level on the way back, so
             the checks above would notice a state that was not kept
   original  a save made by Kingpin 1.21 itself (kingpin.exe and its gamex86.dll, mksave121.py) loads and play continues
-The hash file holds what the sessions showed (positions and the level digests), blessed with --bless.
+  loopback  the local game is played over KPNP (cl_kpnp 1, the default): for each connection of a session, the
+            datagrams the server sent (its kpnp.closed event) and those the client received (its own) differ by no more
+            than can still be in flight when the connection closes (IN_FLIGHT): nothing is lost on the loopback
+The hash file holds what the sessions showed (positions and the level digests), blessed with --bless. Each session's
+client.begin events (the server frame and level each ClientBegin came at, with the level's game_frame_offset) are
+printed, and every session's lines are written to OUT/sessions.txt. With --p32 every session is played with cl_kpnp 0
+(the local game over protocol 32) and the hash file is neither checked nor blessed, so that two runs' sessions.txt and
+begin lines can be compared.
 """
 
 import argparse
@@ -40,15 +47,22 @@ import shutil
 import sys
 from pathlib import Path
 
+import cldiff
 import play
+import twinstats
 
 HASHES = "saves 1"
 FRAMES = 50  # the frames at the end of a session that stand for the level's state
 # units: how far the place after a load may be from the place after the save, in sr2, where the scene's camera moves
 # (about 10 units in 40 frames: a load puts it one such step further on)
 NEAR = 20
-# set after play.ENGINE_SET: the script's keys are the only input (in_script), and the game is single-player
-SAVE_SET = ("in_script 1", "deathmatch 0")
+# set after play.ENGINE_SET: the script's keys are the only input (in_script), the game is single-player, and the
+# server's debug events are logged (client.begin)
+SAVE_SET = ("in_script 1", "deathmatch 0", "log_level info,server=debug")
+# the datagrams of a connection the client may not have read when it closed: the server's three CLOSE copies (KP-RFC
+# 0003 5.6), of which a client reads one at a restart and none at the quit, where it closes in the same frame, and the
+# snapshot of the server's last frame, which the client's last frame may not have read
+IN_FLIGHT = 4
 INTRO = 4100  # frames until the player can move in sr1 (the level opens with a scene)
 WAIT = """alias w5 "wait;wait;wait;wait;wait"
 alias w20 "w5;w5;w5;w5"
@@ -137,10 +151,12 @@ def session_load_original(name: str) -> tuple[str, str]:
 
 
 def run_session(a: argparse.Namespace, text: str, out: Path, *, saves: Path | None, extra: tuple[str, ...]) -> int:
-    """one session in the engine (play.run_engine): the console log, the digest and the save folders in out; saves is
-    the folder whose save folders the session starts with"""
+    """one session in the engine (play.run_engine): the console log, the structured log, the digest and the save
+    folders in out; saves is the folder whose save folders the session starts with. With --p32 the local game is played
+    over protocol 32"""
     files = ((saves, "main/save"),) if saves is not None else ()
-    return play.run_engine(a, text, out, files=files, settings=(*SAVE_SET, *extra), keep=("save",))
+    p32 = ("cl_kpnp 0",) if a.p32 else ()
+    return play.run_engine(a, text, out, files=files, settings=(*SAVE_SET, *p32, *extra), keep=("save",))
 
 
 def distance(a: str, b: str) -> float:
@@ -172,6 +188,40 @@ def read_tail(path: Path) -> str:
     return f"frames={len(c)} last{FRAMES}={hashlib.sha256(chr(10).join(c[-FRAMES:]).encode()).hexdigest()[:16]}"
 
 
+def read_events(out: Path) -> list[twinstats.Event]:
+    """the events of the structured log a session left in out: each one's name and its keys"""
+    events = []
+    for line in twinstats.log_lines(out) or []:
+        keys = dict(w.split("=", 1) for w in cldiff.split_quoted(line) if "=" in w)
+        if "ev" in keys:
+            events.append((keys.pop("ev"), keys))
+    return events
+
+
+def loss_problems(events: list[twinstats.Event]) -> list[str]:
+    """each KPNP connection's datagrams the server sent against those the client received (the two sides' kpnp.closed
+    events of one conn), which may differ by IN_FLIGHT at most"""
+    sent = {k["conn"]: int(k["datagrams_sent"]) for ev, k in events if ev == "kpnp.closed" and "client" in k}
+    got = {k["conn"]: int(k["datagrams_received"]) for ev, k in events if ev == "kpnp.closed" and "server" in k}
+    problems = [f"connection {c}: only one side logged its close" for c in sorted(set(sent) ^ set(got))]
+    return problems + [
+        f"connection {c}: the server sent {sent[c]} datagrams, the client received {got[c]}"
+        for c in sorted(set(sent) & set(got))
+        if not 0 <= sent[c] - got[c] <= IN_FLIGHT
+    ]
+
+
+def begin_lines(events: list[twinstats.Event]) -> list[str]:
+    """each ClientBegin of the session: its level, server frame and protocol, and the level's game_frame_offset"""
+    offsets = {k.get("lev"): k.get("game_frame_offset", "-") for ev, k in events if ev == "move.level"}
+    return [
+        f"lev={k.get('lev')} server_frame={k.get('server_frame')} protocol={k.get('protocol')} "
+        f"game_frame_offset={offsets.get(k.get('lev'), '-')}"
+        for ev, k in events
+        if ev == "client.begin"
+    ]
+
+
 class Result:
     """what one session showed"""
 
@@ -179,6 +229,10 @@ class Result:
         self.name, self.out, self.code = name, out, code
         self.places, self.problems = read_log(out / "console.log") if (out / "console.log").is_file() else ({}, [])
         self.tail = read_tail(out / "digest.txt") if (out / "digest.txt").is_file() else ""
+        events = read_events(out)
+        self.problems += loss_problems(events)
+        self.begins = begin_lines(events)
+        self.connections = sum(1 for ev, k in events if ev == "kpnp.closed" and "client" in k)
 
     def lines(self) -> list[str]:
         return [f"{self.name} place {k}={v}" for k, v in self.places.items()] + [f"{self.name} tail {self.tail}"]
@@ -206,7 +260,9 @@ def twice(
         diff = [x for x, y in zip(results[0].lines(), results[1].lines(), strict=False) if x != y]
         print(f"{name}: FAIL: the two plays show different things: {diff[:2]}")
         return None
-    return results[0]
+    r = results[0]
+    print(f"{name}: {r.connections} KPNP connections, none lost a datagram; ClientBegin: {'; '.join(r.begins) or '-'}")
+    return r
 
 
 def play_all(a: argparse.Namespace, out: Path) -> dict[str, Result] | None:
@@ -281,14 +337,22 @@ def check(a: argparse.Namespace) -> int:
     if not (Path(a.game) / "main" / "Pak0.pak").is_file():
         print("no retail game folder: skipped")
         return play.ALL_SKIPPED
+    if a.p32 and a.bless:
+        print("--p32 plays are not blessed: the hash file holds the default plays")
+        return 2
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)
     sessions = play_all(a, out)
     if sessions is None:
         return 1
+    lines = [line for r in sessions.values() for line in r.lines()]
+    (out / "sessions.txt").write_text(chr(10).join([HASHES, *lines]) + chr(10))
     failures = verify(sessions, a.original)
     for f in failures:
         print(f"FAIL: {f}")
+    if a.p32:
+        print(f"--p32: the sessions are in {out / 'sessions.txt'}, not checked against the hash file")
+        return 1 if failures else 0
     return 1 if failures or bless_or_compare(a, list(sessions.values())) else 0
 
 
@@ -330,6 +394,7 @@ def main() -> int:
     p.add_argument("--bless", action="store_true")
     p.add_argument("--original", default="", help="a folder with a save folder made by Kingpin 1.21 (mksave121.py)")
     p.add_argument("--original-name", default="orig1")
+    p.add_argument("--p32", action="store_true", help="play every session with cl_kpnp 0; the hash file is not used")
     return check(p.parse_args())
 
 
