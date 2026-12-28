@@ -13,9 +13,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of an entity's direction as the scene draws it (client/cl_dircore.c). The header is included alone: it
-// compiles with nothing but game/q_shared.h, which it includes itself.
+// compiles with nothing but game/q_shared.h and qcommon/partlayout.h, which it includes itself.
 //
-// The parts' angles are checked against the frame the renderer would draw them in, built here from rotation matrices:
+// A group's pose is checked against game/kp_part_layout.h's words, worked out here in doubles from rotation matrices in
+// the frame the renderer draws a model in:
 // a model is turned by its yaw about z, then by its pitch about y (a positive pitch puts the nose down), then by minus
 // its roll about x. Its columns are the model's forward, left and up axes in the world. The frame the scene draws a
 // model in is also the one an entity's own collision shape turns by (qcommon/cmobox.c, CMO_EntityAxes): the two are
@@ -32,18 +33,6 @@ typedef double	mat3_t[3][3];		// [row][column]
 static qboolean Near (float a, float b, float eps)
 {
 	return fabs ((double)a - b) <= eps;
-}
-
-// how far a is from b, the short way round
-static double AngleOff (double a, double b)
-{
-	double	d = fmod (a - b, 360.0);
-
-	if (d >= 180)
-		d -= 360;
-	else if (d < -180)
-		d += 360;
-	return d;
 }
 
 // a turn by deg about axis (0 x, 1 y, 2 z), right-handed
@@ -82,42 +71,134 @@ static void ModelFrame (double pitch, double yaw, double roll, mat3_t m)
 	Multiply (t, rx, m);
 }
 
-// the parts' frame by the design: the entity's frame turned about its up axis by the direction's yaw less its own,
-// then about the turned right axis by the share of the direction's pitch (a positive pitch puts the nose down)
-static void PartsFrame (const vec3_t angles, const float dir[2], mat3_t m)
-{
-	mat3_t	entity, turn;
-
-	ModelFrame (angles[PITCH], angles[YAW], angles[ROLL], entity);
-	ModelFrame (CL_DIR_PITCH_SHARE * dir[PITCH], dir[YAW] - angles[YAW], 0, turn);
-	Multiply (entity, turn, m);
-}
-
 static qboolean Finite (const vec3_t v)
 {
 	return isfinite (v[0]) && isfinite (v[1]) && isfinite (v[2]);
 }
 
-// the parts' angles for angles and dir are finite and draw them in the design's frame, within eps
-static void CheckParts (const vec3_t angles, const float dir[2], double eps)
+// a group of the given turn with open clamps, no pivot, no offset, its frame the entity's
+static partgroup_t Group (unsigned turn, float yaw_factor, float pitch_factor)
 {
-	vec3_t	out;
-	mat3_t	want, got;
-	double	worst = 0;
-	int		i, j;
+	partgroup_t	g;
 
-	CL_DirPartAngles (angles, dir, out);
-	TEST_CHECK_ (Finite (out), "(%g %g %g) by (%g %g): finite", angles[0], angles[1], angles[2], dir[0], dir[1]);
-	PartsFrame (angles, dir, want);
-	ModelFrame (out[PITCH], out[YAW], out[ROLL], got);
+	memset (&g, 0, sizeof(g));
+	g.parts = PL_PART_ALL;
+	g.turn = turn;
+	g.yaw_factor = yaw_factor;
+	g.pitch_factor = pitch_factor;
+	g.yaw_min = -180;
+	g.yaw_max = 180;
+	g.pitch_min = -90;
+	g.pitch_max = 90;
+	return g;
+}
+
+// the client's own turn of a player's own models: to the direction by CL_DIR_PITCH_SHARE of its pitch
+static partgroup_t OwnTurn (void)
+{
+	return Group (PL_TURN_DIRECTION, 1, CL_DIR_PITCH_SHARE);
+}
+
+static void Column (mat3_t m, int j, double v[3])
+{
+	v[0] = m[0][j];
+	v[1] = m[1][j];
+	v[2] = m[2][j];
+}
+
+// m v
+static void Apply (mat3_t m, const double v[3], double out[3])
+{
+	int		i;
+
 	for (i=0 ; i<3 ; i++)
+		out[i] = m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2];
+}
+
+static double Wrap (double a)
+{
+	a = fmod (a, 360.0);
+	if (a >= 180)
+		a -= 360;
+	else if (a < -180)
+		a += 360;
+	return a;
+}
+
+static double Clamp (double v, double min, double max)
+{
+	return v < min ? min : v > max ? max : v;
+}
+
+// the pose by game/kp_part_layout.h's words, in doubles: the group's frame and its shift
+static void ReferencePose (const vec3_t angles, float scale, const float dir[2], const partgroup_t *g, mat3_t frame,
+	double shift[3])
+{
+	mat3_t	entity, local;
+	double	d[3], e[3], about[3], moved[3], a[3], b[3];
+	double	k = 1.0 + scale, y = 0, p = 0;
+	int		i;
+
+	ModelFrame (angles[PITCH], angles[YAW], angles[ROLL], entity);
+	if (g->turn == PL_TURN_DIRECTION && dir)
+	{
+		ModelFrame (dir[PITCH], dir[YAW], 0, local);
+		Column (local, 0, d);
+		for (i=0 ; i<3 ; i++)
+			e[i] = entity[0][i] * d[0] + entity[1][i] * d[1] + entity[2][i] * d[2];	// d along E's axes
+		p = -atan2 (e[2], sqrt (e[0] * e[0] + e[1] * e[1])) * 180 / M_PI;
+		if (e[0] * e[0] + e[1] * e[1] < 1e-6)
+			y = Wrap ((double)dir[YAW] - angles[YAW]);
+		else
+			y = atan2 (e[1], e[0]) * 180 / M_PI;
+		y = Clamp (g->yaw_factor * y, g->yaw_min, g->yaw_max);
+		p = Clamp (g->pitch_factor * p, g->pitch_min, g->pitch_max);
+	}
+	ModelFrame (p, y, 0, local);
+	Multiply (entity, local, frame);
+	for (i=0 ; i<3 ; i++)
+	{
+		about[i] = g->pivot[i] + (i == 2 ? 24.0 * scale : 0);
+		moved[i] = about[i] + g->offset[i];
+	}
+	Apply (entity, moved, a);
+	Apply (frame, about, b);
+	for (i=0 ; i<3 ; i++)
+		shift[i] = k * (a[i] - b[i]);
+}
+
+// the pose's angles draw the reference frame and its shift is the reference's, each within eps
+static void CheckPose (const vec3_t angles, float scale, const float *dir, const partgroup_t *g, double eps)
+{
+	grouppose_t	pose;
+	mat3_t		want, got;
+	double		shift[3], worst = 0, worst_shift = 0;
+	int			i, j;
+
+	CL_DirGroupPose (angles, scale, dir, g, &pose);
+	ReferencePose (angles, scale, dir, g, want, shift);
+	ModelFrame (pose.angles[PITCH], pose.angles[YAW], pose.angles[ROLL], got);
+	for (i=0 ; i<3 ; i++)
+	{
 		for (j=0 ; j<3 ; j++)
 			if (fabs (want[i][j] - got[i][j]) > worst)
 				worst = fabs (want[i][j] - got[i][j]);
-	TEST_CHECK_ (worst <= eps, "(%g %g %g) by (%g %g): frame within %g", angles[0], angles[1], angles[2], dir[0], dir[1],
-		eps);
-	TEST_MSG ("out (%g %g %g), worst difference %g", out[PITCH], out[YAW], out[ROLL], worst);
+		if (fabs (shift[i] - pose.shift[i]) > worst_shift)
+			worst_shift = fabs (shift[i] - pose.shift[i]);
+	}
+	TEST_CHECK_ (Finite (pose.angles) && Finite (pose.shift), "(%g %g %g): finite", angles[0], angles[1], angles[2]);
+	TEST_CHECK_ (worst <= eps && worst_shift <= eps, "(%g %g %g) scale %g by (%g %g): within %g", angles[0], angles[1],
+		angles[2], scale, dir ? dir[0] : 0, dir ? dir[1] : 0, eps);
+	TEST_MSG ("angles (%g %g %g), shift (%g %g %g), worst %g and %g", pose.angles[0], pose.angles[1], pose.angles[2],
+		pose.shift[0], pose.shift[1], pose.shift[2], worst, worst_shift);
 }
+
+static qboolean SameBits (const float *a, const float *b, int n)
+{
+	return memcmp (a, b, n * sizeof(float)) == 0;
+}
+
+static const vec3_t	zero3 = {0, 0, 0};
 
 // the header gives the direction's type and the share of the pitch
 static void test_header (void)
@@ -168,106 +249,326 @@ static void test_lerp_through_180 (void)
 	TEST_MSG ("yaw %g", out[YAW]);
 }
 
-// an entity with pitch and roll 0: exactly the share of the pitch and the direction's yaw, whatever the entity's yaw
-static void test_flat_exact (void)
+// A player's own models as the client turned them about the entity's own up axis (by the direction's yaw less the
+// entity's), then about the turned right axis (by CL_DIR_PITCH_SHARE of the direction's pitch): the angles' bits for
+// each entity and direction. For a level entity (pitch and roll 0) and a direction pitched from -90 to 90 the client's
+// own turn gives these bits exactly; the other rows record what the turn in the entity's frame draws otherwise
+static const struct
 {
-	static const float	yaws[] = {0, 123, -170, 179, 1000};
-	float				dir[2] = {30, 77};
-	vec3_t				out;
-	int					i;
+	vec3_t		angles;
+	float		dir[2];
+	uint32_t	out[3];
+} own_turn_rows[] =
+{
+	{{0, 0, 0}, {30, 77}, {0x41200000, 0x429a0000, 0x00000000}},
+	{{0, 123, 0}, {30, 77}, {0x41200000, 0x429a0000, 0x00000000}},
+	{{0, -170, 0}, {30, 77}, {0x41200000, 0x429a0000, 0x00000000}},
+	{{0, 179, 0}, {30, 77}, {0x41200000, 0x429a0000, 0x00000000}},
+	{{0, 1000, 0}, {30, 77}, {0x41200000, 0x429a0000, 0x00000000}},
+	{{0, 179, 0}, {0, -179}, {0x00000000, 0xc3330000, 0x00000000}},
+	{{0, 30, 0}, {90, -100}, {0x41f00000, 0xc2c80000, 0x00000000}},
+	{{0, -30, 0}, {-90, 100}, {0xc1f00000, 0x42c80000, 0x00000000}},
+	{{0, 0, 0}, {0, 0}, {0x00000000, 0x00000000, 0x00000000}},
+	{{0, 90, 0}, {60, 90}, {0x41a00000, 0x42b40000, 0x00000000}},
+	{{0, -60, 0}, {-42, 133}, {0xc1600000, 0x43050000, 0x00000000}},
+	{{0, 45, 0}, {-89.5f, -135}, {0xc1eeaaab, 0xc3070000, 0x00000000}},
+	{{0, 10, 0}, {45, -170}, {0x41700000, 0xc32a0000, 0x00000000}},
+	{{0, -150, 0}, {1e-5f, 179.9f}, {0x365fb23b, 0x4333e666, 0x00000000}},
+	// level, pitched beyond 90: now the same line the other way round
+	{{0, 20, 0}, {120, 50}, {0x42200000, 0x42480000, 0x00000000}},
+	{{0, 20, 0}, {-150, -60}, {0xc2480000, 0xc2700000, 0x00000000}},
+	{{0, 0, 0}, {180, 10}, {0x42700000, 0x41200000, 0x00000000}},
+	// tilted
+	{{1e-3f, 179, 1e-3f}, {0, -179}, {0x3a879106, 0xc332ffff, 0x3a7cd5e9}},
+	{{20, 40, 0}, {30, 40}, {0x41effffe, 0x421fffff, 0x80000000}},
+	{{0, 40, 30}, {0, -140}, {0x3628129a, 0xc30bffff, 0xc1f00000}},
+	{{0, 40, 56}, {0, -140}, {0x368b56ac, 0xc30bffff, 0xc25fffff}},
+	{{0, 40, -30}, {0, -140}, {0xb628129a, 0xc30bffff, 0x41f00000}},
+	{{20, 40, 30}, {45, -60}, {0xc188a0ef, 0xc2592efd, 0x4177c881}},
+	{{-20, -100, 0}, {-45, 10}, {0xc0ef6e57, 0x415ba492, 0x41975087}},
+	{{-35, -150, -56}, {-80, 170}, {0xc1403614, 0x4324dcc1, 0xc282af5e}},
+	{{89, 10, 0}, {30, 100}, {0x3e31cde2, 0x42dbff3c, 0xc2b207c7}},
+	{{-89, 10, 0}, {-30, -100}, {0x419bf7f4, 0xc2b5f44f, 0xc2aaae8e}},
+	{{89, 10, 20}, {-60, 50}, {0x42377875, 0x42b2ec65, 0xc284d0b0}},
+	{{-89, -170, -20}, {60, 10}, {0x428ddf9d, 0xc3150357, 0x4332f3ed}},
+	{{80, 10, 0}, {30, 10}, {0x42b3ffff, 0x41200000, 0x00000000}},
+	{{-80, 10, 0}, {-30, 10}, {0xc2b3ffff, 0x41200000, 0x00000000}},
+	{{80, 10, 25}, {30, 10}, {0x42ab625f, 0xc2875e3a, 0x42cca1bd}},
+	{{90, 0, 0}, {0, 45}, {0x42340000, 0x42b40000, 0xc2b40000}},
+	{{0, 0, 180}, {0, 90}, {0xb6a8129a, 0xc2b40000, 0x43340000}},
+	{{1e-3f, -60, 1e-3f}, {-42, 133}, {0xc16004e8, 0x4304fff3, 0xba4a7891}},
+	{{-1e-3f, -60, -1e-3f}, {-42, 133}, {0xc15ffb15, 0x4305000b, 0x3a4a7806}},
+	{{1e-5f, -60, 1e-5f}, {-42, 133}, {0xc160000c, 0x4304ffff, 0xb70194ac}},
+	{{-1e-5f, -60, -1e-5f}, {-42, 133}, {0xc15ffff2, 0x4304ffff, 0x370194ab}},
+};
 
-	for (i=0 ; i<(int)(sizeof(yaws) / sizeof(yaws[0])) ; i++)
+// the client's own turn: the level rows with a direction pitched from -90 to 90 bit for bit, no shift; every other row
+// the turn in the entity's frame
+static void test_own_turn (void)
+{
+	partgroup_t	own = OwnTurn ();
+	int			i, exact = 0;
+
+	for (i=0 ; i<(int)(sizeof(own_turn_rows) / sizeof(own_turn_rows[0])) ; i++)
 	{
-		vec3_t	angles = {0, yaws[i], 0};
+		const float	*angles = own_turn_rows[i].angles, *dir = own_turn_rows[i].dir;
+		grouppose_t	pose;
+		float		want[3];
 
-		CL_DirPartAngles (angles, dir, out);
-		TEST_CHECK_ (out[PITCH] == CL_DIR_PITCH_SHARE * 30 && out[YAW] == 77 && out[ROLL] == 0, "entity yaw %g", yaws[i]);
-		TEST_CHECK (Near (out[PITCH], 10, 1e-5f));
-	}
-}
-
-// an entity at yaw 179 looking at -179: the parts at -179, flat or nearly
-static void test_yaw_through_180 (void)
-{
-	vec3_t	flat = {0, 179, 0}, tilted = {1e-3f, 179, 1e-3f}, out;
-	float	dir[2] = {0, -179};
-
-	CL_DirPartAngles (flat, dir, out);
-	TEST_CHECK (out[YAW] == -179 && out[PITCH] == 0 && out[ROLL] == 0);
-	CL_DirPartAngles (tilted, dir, out);
-	TEST_CHECK (fabs (AngleOff (out[YAW], -179)) < 1e-3);
-	TEST_MSG ("yaw %g", out[YAW]);
-	CheckParts (tilted, dir, 1e-4);
-}
-
-// an entity pitched 20 with the direction on its yaw: the parts pitched 20 and a third of the direction's
-static void test_pitched (void)
-{
-	vec3_t	angles = {20, 40, 0}, out;
-	float	dir[2] = {30, 40};
-
-	CL_DirPartAngles (angles, dir, out);
-	TEST_CHECK (Near (out[PITCH], 20 + CL_DIR_PITCH_SHARE * 30, 1e-4f));
-	TEST_CHECK (fabs (AngleOff (out[YAW], 40)) < 1e-4 && Near (out[ROLL], 0, 1e-4f));
-	TEST_MSG ("out (%g %g %g)", out[PITCH], out[YAW], out[ROLL]);
-	CheckParts (angles, dir, 1e-5);
-}
-
-// an entity rolled 30 or 56 with the direction behind it: the parts keep its lean in the world (the same up axis),
-// face the other way, and so take the opposite roll
-static void test_rolled_back (void)
-{
-	static const float	rolls[] = {30, 56, -30};
-	int					i;
-
-	for (i=0 ; i<(int)(sizeof(rolls) / sizeof(rolls[0])) ; i++)
-	{
-		vec3_t	angles = {0, 40, rolls[i]}, out;
-		float	dir[2] = {0, -140};
-		mat3_t	entity, parts;
-		int		k;
-
-		CL_DirPartAngles (angles, dir, out);
-		ModelFrame (angles[PITCH], angles[YAW], angles[ROLL], entity);
-		ModelFrame (out[PITCH], out[YAW], out[ROLL], parts);
-		for (k=0 ; k<3 ; k++)
+		if (angles[PITCH] != 0 || angles[ROLL] != 0 || fabsf (dir[PITCH]) > 90)
 		{
-			TEST_CHECK_ (fabs (parts[k][2] - entity[k][2]) < 1e-4, "roll %g: up axis [%d]", rolls[i], k);
-			TEST_CHECK_ (fabs (parts[k][0] + entity[k][0]) < 1e-4, "roll %g: forward axis [%d]", rolls[i], k);
+			CheckPose (angles, 0, dir, &own, 1e-4);
+			continue;
 		}
-		TEST_CHECK_ (Near (out[ROLL], -rolls[i], 1e-4f) && Near (out[PITCH], 0, 1e-4f), "roll %g", rolls[i]);
-		TEST_MSG ("out (%g %g %g)", out[PITCH], out[YAW], out[ROLL]);
-		CheckParts (angles, dir, 1e-5);
+		memcpy (want, own_turn_rows[i].out, sizeof(want));
+		CL_DirGroupPose (angles, 0, dir, &own, &pose);
+		TEST_CHECK_ (SameBits (pose.angles, want, 3), "row %d: (%g %g) the same bits", i, dir[PITCH], dir[YAW]);
+		TEST_MSG ("(%.9g %.9g %.9g), want (%.9g %.9g %.9g)", pose.angles[0], pose.angles[1], pose.angles[2], want[0],
+			want[1], want[2]);
+		TEST_CHECK_ (SameBits (pose.shift, zero3, 3) && pose.turned, "row %d: no shift, turned", i);
+		exact++;
+	}
+	TEST_CHECK (exact == 14);
+}
+
+// no turn (the entity's angles, or the direction's with no direction): the angles bit for bit, a shift of k E offset,
+// exactly zero with no offset; turned is false
+static void test_no_turn (void)
+{
+	static const vec3_t	tilts[] = {{0, 0, 0}, {-0.0f, 370, 0}, {20, 40, 30}, {-89.5f, -170, 179}};
+	static const float	scales[] = {0, 0.5f, 2};
+	float				dir[2] = {30, 60};
+	int					t, s;
+
+	for (t=0 ; t<4 ; t++)
+		for (s=0 ; s<3 ; s++)
+		{
+			partgroup_t	entity = Group (PL_TURN_ENTITY, 1, 1), direction = Group (PL_TURN_DIRECTION, 1, 1);
+			grouppose_t	pose;
+
+			CL_DirGroupPose (tilts[t], scales[s], dir, &entity, &pose);
+			TEST_CHECK (SameBits (pose.angles, tilts[t], 3) && SameBits (pose.shift, zero3, 3) && !pose.turned);
+			CL_DirGroupPose (tilts[t], scales[s], NULL, &direction, &pose);
+			TEST_CHECK (SameBits (pose.angles, tilts[t], 3) && SameBits (pose.shift, zero3, 3) && !pose.turned);
+			VectorSet (entity.offset, 8, -3, 20);
+			VectorSet (entity.pivot, 5, 6, 7);
+			CL_DirGroupPose (tilts[t], scales[s], dir, &entity, &pose);
+			TEST_CHECK (SameBits (pose.angles, tilts[t], 3) && !pose.turned);
+			CheckPose (tilts[t], scales[s], dir, &entity, 1e-4);
+		}
+}
+
+// a level entity's answer (no trigonometry) is the turn in the entity's frame: factors other than 1, a direction
+// pitched beyond 90 either way, and the tilted answer meeting the level one as the tilt goes to 0
+static void test_level (void)
+{
+	static const float	dirs[][2] = {{30, 77}, {120, 50}, {-150, -50}, {180, 10}, {-180, -10}, {91, 0}, {-90, 33}};
+	static const float	tilts[] = {0, 1e-3f, -1e-3f, 1e-5f};
+	partgroup_t			g = Group (PL_TURN_DIRECTION, 0.5f, 0.75f);
+	int					d, t;
+
+	for (d=0 ; d<(int)(sizeof(dirs) / sizeof(dirs[0])) ; d++)
+		for (t=0 ; t<4 ; t++)
+		{
+			vec3_t	angles = {tilts[t], -60, tilts[t]};
+			double	eps = 2 * fabs (tilts[t]) + 1e-4;
+
+			g.yaw_factor = 0.5f;
+			CheckPose (angles, 0, dirs[d], &g, eps);
+			g.yaw_factor = 1;
+			CheckPose (angles, 0, dirs[d], &g, eps);
+		}
+}
+
+// a direction along the entity's up axis (its level length in the entity's frame below 1e-3) turns the group by the
+// direction's yaw less the entity's
+static void test_vertical (void)
+{
+	static const vec3_t	tilts[] = {{30, 20, 0}, {0, 20, 30}, {-40, -100, 60}, {0, 50, 0}};
+	partgroup_t			g = Group (PL_TURN_DIRECTION, 1, 1);
+	int					t;
+
+	for (t=0 ; t<4 ; t++)
+	{
+		vec3_t		axes[3];
+		float		dir[2] = {-90, 137};	// for the level entity: straight up, any yaw
+		grouppose_t	pose;
+		mat3_t		got, want, entity, local;
+		int			i, j;
+
+		CL_DirModelAxes (tilts[t], axes);
+		if (tilts[t][PITCH] != 0 || tilts[t][ROLL] != 0)
+		{
+			dir[PITCH] = -atan2f (axes[2][2], sqrtf (axes[2][0] * axes[2][0] + axes[2][1] * axes[2][1])) * DIR_RAD2DEG;
+			dir[YAW] = atan2f (axes[2][1], axes[2][0]) * DIR_RAD2DEG;
+		}
+		CL_DirGroupPose (tilts[t], 0, dir, &g, &pose);
+		ModelFrame (tilts[t][PITCH], tilts[t][YAW], tilts[t][ROLL], entity);
+		ModelFrame (-90, Wrap ((double)dir[YAW] - tilts[t][YAW]), 0, local);
+		Multiply (entity, local, want);
+		ModelFrame (pose.angles[PITCH], pose.angles[YAW], pose.angles[ROLL], got);
+		for (i=0 ; i<3 ; i++)
+			for (j=0 ; j<3 ; j++)
+				TEST_CHECK_ (fabs (got[i][j] - want[i][j]) < 1e-3, "tilt %d: [%d][%d]", t, i, j);
+		TEST_MSG ("direction (%g %g), angles (%g %g %g)", dir[0], dir[1], pose.angles[0], pose.angles[1], pose.angles[2]);
 	}
 }
 
-// pitched and rolled entities with a pitched direction, near the vertical and past it: the design's frame
-static void test_general (void)
+// a factor of 1 with open clamps points the group's forward axis along the direction, whatever the entity's tilt
+static void test_forward_on_direction (void)
 {
-	static const struct
-	{
-		vec3_t	angles;
-		float	dir[2];
-		double	eps;
-	} cases[] =
-	{
-		{{20, 40, 30}, {45, -60}, 1e-5},
-		{{-20, -100, 0}, {-45, 10}, 1e-5},
-		{{-35, -150, -56}, {-80, 170}, 1e-5},
-		{{89, 10, 0}, {30, 100}, 1e-4},
-		{{-89, 10, 0}, {-30, -100}, 1e-4},
-		{{89, 10, 20}, {-60, 50}, 1e-4},
-		{{-89, -170, -20}, {60, 10}, 1e-4},
-		{{80, 10, 0}, {30, 10}, 1e-4},		// the parts straight down
-		{{-80, 10, 0}, {-30, 10}, 1e-4},	// straight up
-		{{80, 10, 25}, {30, 10}, 1e-4},		// straight down, rolled
-		{{90, 0, 0}, {0, 45}, 1e-4},
-		{{0, 0, 180}, {0, 90}, 1e-5},
-	};
-	int		i;
+	static const float	tilts[][2] = {{30, 0}, {89.5f, 0}, {0, 30}, {0, 89.5f}, {30, 30}, {89.5f, 89.5f}, {-30, -89.5f}};
+	static const float	dirs[][2] = {{0, 0}, {45, 100}, {-60, -170}, {80, 33}, {-10, 179}};
+	partgroup_t			g = Group (PL_TURN_DIRECTION, 1, 1);
+	int					t, d;
 
-	for (i=0 ; i<(int)(sizeof(cases) / sizeof(cases[0])) ; i++)
-		CheckParts (cases[i].angles, cases[i].dir, cases[i].eps);
+	for (t=0 ; t<(int)(sizeof(tilts) / sizeof(tilts[0])) ; t++)
+		for (d=0 ; d<(int)(sizeof(dirs) / sizeof(dirs[0])) ; d++)
+		{
+			vec3_t		angles = {tilts[t][0], 25, tilts[t][1]};
+			grouppose_t	pose;
+			mat3_t		got, line;
+			double		f[3], w[3];
+			int			i;
+
+			CL_DirGroupPose (angles, 0, dirs[d], &g, &pose);
+			ModelFrame (pose.angles[PITCH], pose.angles[YAW], pose.angles[ROLL], got);
+			ModelFrame (dirs[d][PITCH], dirs[d][YAW], 0, line);
+			Column (got, 0, f);
+			Column (line, 0, w);
+			for (i=0 ; i<3 ; i++)
+				TEST_CHECK_ (fabs (f[i] - w[i]) < 1e-4, "tilt (%g %g) by (%g %g): forward [%d]", tilts[t][0], tilts[t][1],
+					dirs[d][0], dirs[d][1], i);
+			CheckPose (angles, 0, dirs[d], &g, 1e-4);
+		}
+}
+
+// the factors scale the local turn and the clamps hold the products: a yaw clamp of 60 binds, a product past 180 or 90
+// is held at the clamp, not wrapped
+static void test_factors_and_clamps (void)
+{
+	vec3_t		angles = {0, 10, 0};
+	float		dir[2] = {0, 110};
+	partgroup_t	g = Group (PL_TURN_DIRECTION, 1, 1);
+	grouppose_t	pose;
+
+	g.yaw_max = 60;
+	CL_DirGroupPose (angles, 0, dir, &g, &pose);
+	TEST_CHECK (pose.angles[YAW] == 70 && pose.angles[PITCH] == 0 && pose.turned);
+	g.yaw_max = 180;
+	g.yaw_factor = 2;
+	dir[YAW] = 130;		// 2 * 120 is held at 180, not wrapped to -120
+	CL_DirGroupPose (angles, 0, dir, &g, &pose);
+	TEST_CHECK (pose.angles[YAW] == 190);
+	TEST_MSG ("yaw %g", pose.angles[YAW]);
+	g.yaw_factor = -0.5f;
+	CL_DirGroupPose (angles, 0, dir, &g, &pose);
+	TEST_CHECK (pose.angles[YAW] == -50);
+	dir[YAW] = 10;
+	dir[PITCH] = 60;
+	g.pitch_factor = 2;		// 120 is held at 90
+	CL_DirGroupPose (angles, 0, dir, &g, &pose);
+	TEST_CHECK (pose.angles[PITCH] == 90 && pose.angles[YAW] == 10);
+	g.pitch_max = 45;
+	CL_DirGroupPose (angles, 0, dir, &g, &pose);
+	TEST_CHECK (pose.angles[PITCH] == 45);
+	g.yaw_factor = 0;
+	g.pitch_factor = 0;		// no turn: the entity's angles, though the group turns by the direction
+	CL_DirGroupPose (angles, 0, dir, &g, &pose);
+	TEST_CHECK (SameBits (pose.angles, angles, 3) && pose.turned);
+}
+
+// the pivot's drawn point, O + k E (pivot + offset + L), does not move as the group turns: at scale 0 (k 1) and 0.5
+// (k 1.5, lift 12), on level and tilted entities
+static void test_pivot (void)
+{
+	static const vec3_t	tilts[] = {{0, 30, 0}, {20, -40, 30}, {-60, 100, -10}};
+	static const float	scales[] = {0, 0.5f};
+	static const float	dirs[][2] = {{0, 30}, {40, 120}, {-70, -100}};
+	partgroup_t			g = Group (PL_TURN_DIRECTION, 1, 0.5f);
+	int					t, s, d, i;
+
+	VectorSet (g.pivot, 4, -2, 30);
+	VectorSet (g.offset, 8, 0, -4);
+	for (t=0 ; t<3 ; t++)
+		for (s=0 ; s<2 ; s++)
+			for (d=0 ; d<3 ; d++)
+			{
+				grouppose_t	pose;
+				mat3_t		group, entity;
+				double		k = 1.0 + scales[s], about[3], moved[3], a[3], b[3];
+
+				CL_DirGroupPose (tilts[t], scales[s], dirs[d], &g, &pose);
+				ModelFrame (pose.angles[PITCH], pose.angles[YAW], pose.angles[ROLL], group);
+				ModelFrame (tilts[t][PITCH], tilts[t][YAW], tilts[t][ROLL], entity);
+				for (i=0 ; i<3 ; i++)
+				{
+					about[i] = g.pivot[i] + (i == 2 ? 24.0 * scales[s] : 0);
+					moved[i] = about[i] + g.offset[i];
+				}
+				Apply (group, about, a);	// the renderer draws the pivot at O + shift + k G (pivot + L)
+				Apply (entity, moved, b);
+				for (i=0 ; i<3 ; i++)
+					TEST_CHECK_ (fabs (pose.shift[i] + k * a[i] - k * b[i]) < 1e-3, "tilt %d scale %g dir %d: [%d]", t,
+						scales[s], d, i);
+				CheckPose (tilts[t], scales[s], dirs[d], &g, 1e-3);
+			}
+}
+
+// turned only for a group turned by a direction the entity has
+static void test_turned (void)
+{
+	vec3_t		angles = {10, 20, 30};
+	float		dir[2] = {5, 60};
+	partgroup_t	entity = Group (PL_TURN_ENTITY, 1, 1), direction = Group (PL_TURN_DIRECTION, 1, 1);
+	grouppose_t	pose;
+
+	CL_DirGroupPose (angles, 0, dir, &entity, &pose);
+	TEST_CHECK (!pose.turned);
+	CL_DirGroupPose (angles, 0, NULL, &direction, &pose);
+	TEST_CHECK (!pose.turned);
+	CL_DirGroupPose (angles, 0, dir, &direction, &pose);
+	TEST_CHECK (pose.turned);
+}
+
+// angles, a scale or a direction that are not finite, or a result that is not, give the entity's pose
+static void test_not_finite (void)
+{
+	static const float	bad[] = {NAN, INFINITY, -INFINITY};
+	partgroup_t			g = Group (PL_TURN_DIRECTION, 1, 1);
+	float				dir[2] = {10, 50};
+	grouppose_t			pose;
+	int					b, i;
+
+	VectorSet (g.offset, 8, 0, -4);
+	for (b=0 ; b<3 ; b++)
+		for (i=0 ; i<3 ; i++)
+		{
+			vec3_t	angles = {10, 20, 30};
+
+			angles[i] = bad[b];
+			CL_DirGroupPose (angles, 0, dir, &g, &pose);
+			TEST_CHECK_ (SameBits (pose.angles, angles, 3) && SameBits (pose.shift, zero3, 3) && !pose.turned,
+				"angle %d %g", i, bad[b]);
+		}
+	for (b=0 ; b<3 ; b++)
+	{
+		vec3_t	angles = {10, 20, 30};
+		float	bad_dir[2] = {bad[b], 50};
+
+		CL_DirGroupPose (angles, bad[b], dir, &g, &pose);
+		TEST_CHECK_ (SameBits (pose.angles, angles, 3) && SameBits (pose.shift, zero3, 3) && !pose.turned, "scale %g",
+			bad[b]);
+		CL_DirGroupPose (angles, 0, bad_dir, &g, &pose);
+		TEST_CHECK_ (SameBits (pose.angles, angles, 3) && SameBits (pose.shift, zero3, 3) && !pose.turned, "dir %g",
+			bad[b]);
+	}
+	{	// a scale so large the shift overflows
+		vec3_t	angles = {10, 20, 30};
+
+		CL_DirGroupPose (angles, 3e38f, dir, &g, &pose);
+		TEST_CHECK (SameBits (pose.angles, angles, 3) && SameBits (pose.shift, zero3, 3) && !pose.turned);
+	}
 }
 
 // finite angles in give finite angles out, the cases about the vertical included
@@ -275,46 +576,24 @@ static void test_finite (void)
 {
 	static const float	tilts[] = {-90, -89.9999f, -89, -45, -1e-5f, 0, 1e-5f, 45, 89, 89.9999f, 90, 180, -180};
 	static const float	dirs[] = {-180, -90, -1, 0, 1, 90, 179.9f};
+	partgroup_t			g = OwnTurn ();
 	int					p, r, d;
 
 	for (p=0 ; p<(int)(sizeof(tilts) / sizeof(tilts[0])) ; p++)
 		for (r=0 ; r<(int)(sizeof(tilts) / sizeof(tilts[0])) ; r++)
 			for (d=0 ; d<(int)(sizeof(dirs) / sizeof(dirs[0])) ; d++)
 			{
-				vec3_t	angles = {tilts[p], 30, tilts[r]}, out;
-				float	dir[2] = {dirs[d], dirs[(d + 3) % 7]};
+				vec3_t		angles = {tilts[p], 30, tilts[r]};
+				float		dir[2] = {dirs[d], dirs[(d + 3) % 7]};
+				grouppose_t	pose;
 
-				CL_DirPartAngles (angles, dir, out);
-				if (!Finite (out))
+				CL_DirGroupPose (angles, 0.5f, dir, &g, &pose);
+				if (!Finite (pose.angles) || !Finite (pose.shift) || !pose.turned)
 				{
 					TEST_CHECK_ (false, "(%g 30 %g) by (%g %g): finite", tilts[p], tilts[r], dir[PITCH], dir[YAW]);
 					return;
 				}
 			}
-}
-
-// an entity pitched and rolled by 1e-3, 1e-5 and 0: the general path meets the flat answer as the tilt goes to 0. A
-// tilt moves the parts' frame by no more than twice itself (pitch and roll), and float rounding by less than 1e-4
-static void test_continuity (void)
-{
-	static const float	tilts[] = {1e-3f, -1e-3f, 1e-5f, -1e-5f, 0};
-	float				dir[2] = {-42, 133};
-	int					i;
-
-	for (i=0 ; i<(int)(sizeof(tilts) / sizeof(tilts[0])) ; i++)
-	{
-		vec3_t	angles = {tilts[i], -60, tilts[i]}, out;
-		double	eps = 2 * fabs (tilts[i]) + 1e-4;
-		double	off[3];
-
-		CL_DirPartAngles (angles, dir, out);
-		off[PITCH] = AngleOff (out[PITCH], CL_DIR_PITCH_SHARE * dir[PITCH]);
-		off[YAW] = AngleOff (out[YAW], dir[YAW]);
-		off[ROLL] = AngleOff (out[ROLL], 0);
-		TEST_CHECK_ (fabs (off[PITCH]) < eps && fabs (off[YAW]) < eps && fabs (off[ROLL]) < eps, "tilt %g", tilts[i]);
-		TEST_MSG ("off the flat answer by (%g %g %g)", off[PITCH], off[YAW], off[ROLL]);
-		CheckParts (angles, dir, 1e-5);
-	}
 }
 
 // the axes a model is drawn along are, bit for bit, those its collision shape turns by (CMO_EntityAxes)
@@ -336,19 +615,23 @@ static void test_collision_frame (void)
 	}
 }
 
+
 TEST_LIST =
 {
 	{ "header", test_header },
 	{ "lerp_none", test_lerp_none },
 	{ "lerp_ends", test_lerp_ends },
 	{ "lerp_through_180", test_lerp_through_180 },
-	{ "flat_exact", test_flat_exact },
-	{ "yaw_through_180", test_yaw_through_180 },
-	{ "pitched", test_pitched },
-	{ "rolled_back", test_rolled_back },
-	{ "general", test_general },
+	{ "own_turn", test_own_turn },
+	{ "no_turn", test_no_turn },
+	{ "level", test_level },
+	{ "vertical", test_vertical },
+	{ "forward_on_direction", test_forward_on_direction },
+	{ "factors_and_clamps", test_factors_and_clamps },
+	{ "pivot", test_pivot },
+	{ "turned", test_turned },
+	{ "not_finite", test_not_finite },
 	{ "finite", test_finite },
-	{ "continuity", test_continuity },
 	{ "collision_frame", test_collision_frame },
 	{ NULL, NULL }
 };
