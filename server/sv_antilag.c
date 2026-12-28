@@ -32,7 +32,7 @@ typedef struct
 {
 	laghistory_t	history;
 	lagclock_t		clock;
-	vec3_t			origin, mins, maxs;		// where a moved player is now, while a trace has him rewound
+	lagbox_t		now;					// the body a moved player has now, while a trace has him rewound
 	qboolean		moved;					// set to his rewound box for the current trace
 	qboolean		unlinked;				// taken out of the world for the current trace: not there at the shot time
 	int				interval;				// ms between the frames his client is sent (SV_AntilagAck)
@@ -101,6 +101,16 @@ static void SV_AntilagTake (const edict_t *ent, int time, lagbox_t *box)
 	VectorCopy (ent->maxs, box->maxs);
 	VectorCopy (ent->s.angles, box->angles);
 	box->shape = *SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
+}
+
+// ent given the body of a record: its box, its angles and its shape (not linked)
+static void SV_AntilagPut (edict_t *ent, const lagbox_t *box)
+{
+	VectorCopy (box->origin, ent->s.origin);
+	VectorCopy (box->mins, ent->mins);
+	VectorCopy (box->maxs, ent->maxs);
+	VectorCopy (box->angles, ent->s.angles);
+	SV_SetEntityShape ((int)NUM_FOR_EDICT (ent), &box->shape);
 }
 
 static void SV_AntilagRecordPlayer (antilag_t *lag, const edict_t *ent, int now)
@@ -228,6 +238,42 @@ static int SV_AntilagShotTime (const edict_t *shooter, const vec3_t mins, const 
 	return SV_LagShotTime (&lag->clock, now, UPDATE_BACKUP * lag->interval, SV_AntilagCap ());
 }
 
+// whether start is inside the body of record box: its shape by an exact position test when it collides as one (a
+// shape, ent's solid SOLID_BBOX or SOLID_TRIGGER and finite angles, as SV_EntityShape decides), else its box
+static qboolean SV_AntilagInside (const edict_t *ent, const lagbox_t *box, const vec3_t start)
+{
+	static const cmshape_t	point = { NULL, 0 };
+
+	if (box->shape.kind == CM_ENTSHAPE_NONE || (ent->solid != SOLID_BBOX && ent->solid != SOLID_TRIGGER)
+		|| !isfinite (box->angles[0]) || !isfinite (box->angles[1]) || !isfinite (box->angles[2]))
+		return SV_LagBoxContains (box, start);
+	return CM_EntityShapeTrace (start, start, &point, &box->shape, box->origin, box->angles, MASK_ALL).startsolid;
+}
+
+/*
+==================
+SV_AntilagShapeSkip
+
+Whether the shot leaves the player where he is: it starts inside the body of record box, or that body is the one he
+has now. When the record or the player has a shape, the start is tested against the shape exactly and the angles and
+the shape are compared too; otherwise the start is tested against the box's bounds.
+==================
+*/
+static qboolean SV_AntilagShapeSkip (edict_t *ent, lagbox_t *box, const vec3_t start)
+{
+	const cmentshape_t	*now;
+	qboolean			shaped;
+
+	now = SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
+	shaped = box->shape.kind != CM_ENTSHAPE_NONE || now->kind != CM_ENTSHAPE_NONE;
+	if (shaped ? SV_AntilagInside (ent, box, start) : SV_LagBoxContains (box, start))
+		return true;
+	if (!VectorCompare (box->origin, ent->s.origin) || !VectorCompare (box->mins, ent->mins)
+		|| !VectorCompare (box->maxs, ent->maxs))
+		return false;
+	return !shaped || (VectorCompare (box->angles, ent->s.angles) && !memcmp (&box->shape, now, sizeof(*now)));
+}
+
 // puts one player where he was at time for the trace from start; true when he was moved or taken out
 static qboolean SV_AntilagMove (antilag_t *lag, edict_t *ent, const vec3_t start, int time)
 {
@@ -241,17 +287,10 @@ static qboolean SV_AntilagMove (antilag_t *lag, edict_t *ent, const vec3_t start
 		lag->unlinked = true;
 		return true;
 	}
-	if (SV_LagBoxContains (&box, start))
+	if (SV_AntilagShapeSkip (ent, &box, start))
 		return false;
-	if (VectorCompare (box.origin, ent->s.origin) && VectorCompare (box.mins, ent->mins)
-		&& VectorCompare (box.maxs, ent->maxs))
-		return false;
-	VectorCopy (ent->s.origin, lag->origin);
-	VectorCopy (ent->mins, lag->mins);
-	VectorCopy (ent->maxs, lag->maxs);
-	VectorCopy (box.origin, ent->s.origin);
-	VectorCopy (box.mins, ent->mins);
-	VectorCopy (box.maxs, ent->maxs);
+	SV_AntilagTake (ent, SV_AntilagNow (), &lag->now);
+	SV_AntilagPut (ent, &box);
 	SV_LinkEdict (ent);
 	lag->moved = true;
 	return true;
@@ -277,7 +316,7 @@ qboolean SV_AntilagBegin (edict_t *shooter, const vec3_t start, const vec3_t min
 	return rewound;
 }
 
-// puts one player back; a hit on his rewound box is moved onto his body where it is now (plane.dist of an entity hit
+// puts one player back; a hit on his rewound body is moved onto his body where it is now (plane.dist of an entity hit
 // is relative to the entity's origin, so it holds for both)
 static void SV_AntilagRestore (antilag_t *lag, edict_t *ent, trace_t *trace)
 {
@@ -287,12 +326,10 @@ static void SV_AntilagRestore (antilag_t *lag, edict_t *ent, trace_t *trace)
 	{
 		if (trace->ent == ent)
 		{
-			VectorSubtract (lag->origin, ent->s.origin, offset);
+			VectorSubtract (lag->now.origin, ent->s.origin, offset);
 			VectorAdd (trace->endpos, offset, trace->endpos);
 		}
-		VectorCopy (lag->origin, ent->s.origin);
-		VectorCopy (lag->mins, ent->mins);
-		VectorCopy (lag->maxs, ent->maxs);
+		SV_AntilagPut (ent, &lag->now);
 	}
 	SV_LinkEdict (ent);
 	lag->moved = lag->unlinked = false;

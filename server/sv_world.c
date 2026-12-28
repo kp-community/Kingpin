@@ -162,6 +162,58 @@ void SV_UnlinkEdict (edict_t *ent)
 
 /*
 ===============
+SV_EntityAbsBounds
+
+The abs box: the bounds of the entity's shape when it collides as one, a turned SOLID_BSP model's reach, else its box
+===============
+*/
+static void SV_EntityAbsBounds (edict_t *ent)
+{
+	const cmentshape_t	*shape;
+
+	shape = SV_EntityShape (ent);
+	if (shape)
+		CM_EntityShapeBounds (shape, ent->s.origin, ent->s.angles, ent->absmin, ent->absmax);
+	else if (ent->solid == SOLID_BSP &&
+	(ent->s.angles[0] || ent->s.angles[1] || ent->s.angles[2]) )
+	{	// expand for rotation
+		float		max, v;
+		int			i;
+
+		max = 0;
+		for (i=0 ; i<3 ; i++)
+		{
+			v =fabs( ent->mins[i]);
+			if (v > max)
+				max = v;
+			v =fabs( ent->maxs[i]);
+			if (v > max)
+				max = v;
+		}
+		for (i=0 ; i<3 ; i++)
+		{
+			ent->absmin[i] = ent->s.origin[i] - max;
+			ent->absmax[i] = ent->s.origin[i] + max;
+		}
+	}
+	else
+	{	// normal
+		VectorAdd (ent->s.origin, ent->mins, ent->absmin);	
+		VectorAdd (ent->s.origin, ent->maxs, ent->absmax);
+	}
+
+	// because movement is clipped an epsilon away from an actual edge,
+	// we must fully check even when bounding boxes don't quite touch
+	ent->absmin[0] -= 1;
+	ent->absmin[1] -= 1;
+	ent->absmin[2] -= 1;
+	ent->absmax[0] += 1;
+	ent->absmax[1] += 1;
+	ent->absmax[2] += 1;
+}
+
+/*
+===============
 SV_LinkEdict
 
 ===============
@@ -221,43 +273,7 @@ void SV_LinkEdict (edict_t *ent)
 	else
 		ent->s.solid = 0;
 
-	// set the abs box
-	if (ent->solid == SOLID_BSP && 
-	(ent->s.angles[0] || ent->s.angles[1] || ent->s.angles[2]) )
-	{	// expand for rotation
-		float		max, v;
-		int			i;
-
-		max = 0;
-		for (i=0 ; i<3 ; i++)
-		{
-			v =fabs( ent->mins[i]);
-			if (v > max)
-				max = v;
-			v =fabs( ent->maxs[i]);
-			if (v > max)
-				max = v;
-		}
-		for (i=0 ; i<3 ; i++)
-		{
-			ent->absmin[i] = ent->s.origin[i] - max;
-			ent->absmax[i] = ent->s.origin[i] + max;
-		}
-	}
-	else
-	{	// normal
-		VectorAdd (ent->s.origin, ent->mins, ent->absmin);	
-		VectorAdd (ent->s.origin, ent->maxs, ent->absmax);
-	}
-
-	// because movement is clipped an epsilon away from an actual edge,
-	// we must fully check even when bounding boxes don't quite touch
-	ent->absmin[0] -= 1;
-	ent->absmin[1] -= 1;
-	ent->absmin[2] -= 1;
-	ent->absmax[0] += 1;
-	ent->absmax[1] += 1;
-	ent->absmax[2] += 1;
+	SV_EntityAbsBounds (ent);
 
 // link to PVS leafs
 	ent->num_clusters = 0;
@@ -440,6 +456,27 @@ typedef struct
 } moveclip_t;
 
 
+static const cmshape_t	sv_point = { NULL, 0 };	// a shape of no size: CM_EntityShapeTrace's point
+
+/*
+=============
+SV_EntityContents
+
+The contents of one entity at p: its shape's when it collides as one, else its hull's
+=============
+*/
+static int SV_EntityContents (edict_t *hit, vec3_t p, int headnode)
+{
+	const cmentshape_t	*shape;
+	trace_t				trace;
+
+	shape = SV_EntityShape (hit);
+	if (!shape)
+		return CM_TransformedPointContents (p, headnode, hit->s.origin, hit->s.angles);
+	trace = CM_EntityShapeTrace (p, p, &sv_point, shape, hit->s.origin, hit->s.angles, MASK_ALL);
+	return trace.startsolid ? trace.contents : 0;
+}
+
 /*
 =============
 SV_PointContents
@@ -449,7 +486,7 @@ int SV_PointContents (vec3_t p)
 {
 	edict_t		*touch[MAX_EDICTS], *hit;
 	int			i, num;
-	int			contents, c2;
+	int			contents;
 	int			headnode;
 
 	// get base contents from world
@@ -466,9 +503,7 @@ int SV_PointContents (vec3_t p)
 		if (!SV_HullForEntity (hit, &headnode))
 			continue;
 
-		c2 = CM_TransformedPointContents (p, headnode, hit->s.origin, hit->s.angles);
-
-		contents |= c2;
+		contents |= SV_EntityContents (hit, p, headnode);
 	}
 
 	return contents;
@@ -531,11 +566,28 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 ====================
 SV_ClipToEntity
 
-The clip's box moved through one entity's hull: the clip's shape when it has one, else the box.
+The clip moved through one entity: its shape when it collides as one, against the clip's shape or its box made upright;
+else its hull, turned by its angles when it is SOLID_BSP, against the clip's shape when it has one, else the box.
 ====================
 */
-static trace_t SV_ClipToEntity (const moveclip_t *clip, edict_t *touch, int headnode, float *angles)
+static trace_t SV_ClipToEntity (const moveclip_t *clip, edict_t *touch, int headnode)
 {
+	const cmentshape_t	*entity;
+	cmobox_t			box;
+	cmshape_t			upright = { &box, 0 };
+	float				*angles;
+
+	entity = SV_EntityShape (touch);
+	if (entity)
+	{
+		if (!clip->shape)
+			CMO_Upright (&box, clip->mins, clip->maxs);
+		return CM_EntityShapeTrace (clip->start, clip->end, clip->shape ? clip->shape : &upright, entity,
+			touch->s.origin, touch->s.angles, clip->contentmask);
+	}
+	angles = touch->s.angles;
+	if (touch->solid != SOLID_BSP)
+		angles = vec3_origin;	// boxes don't rotate
 	if (clip->shape)
 		return CM_TransformedShapeTrace (clip->start, clip->end, clip->shape, headnode, clip->contentmask,
 			touch->s.origin, angles);
@@ -555,7 +607,6 @@ void SV_ClipMoveToEntities ( moveclip_t *clip )
 	edict_t		*touchlist[MAX_EDICTS], *touch;
 	trace_t		trace;
 	int			headnode;
-	float		*angles;
 
 	num = SV_AreaEdicts (clip->boxmins, clip->boxmaxs, touchlist
 		, MAX_EDICTS, AREA_SOLID);
@@ -588,11 +639,8 @@ void SV_ClipMoveToEntities ( moveclip_t *clip )
 		// might intersect, so do an exact clip
 		if (!SV_HullForEntity (touch, &headnode))
 			continue;
-		angles = touch->s.angles;
-		if (touch->solid != SOLID_BSP)
-			angles = vec3_origin;	// boxes don't rotate
 
-		trace = SV_ClipToEntity (clip, touch, headnode, angles);
+		trace = SV_ClipToEntity (clip, touch, headnode);
 
 		if (trace.allsolid || trace.startsolid ||
 		trace.fraction < clip->trace.fraction)
@@ -707,15 +755,14 @@ static void SV_ShapeBounds (const cmshape_t *shape, vec3_t mins, vec3_t maxs)
 
 /*
 ==================
-SV_MoveShapeTrace
+SV_ShapeClip
 
-Moves the shape (a box with axes of its own or a sphere) through the map and the solid entities, under the rules of
-gi.trace: the entity of the player in slot mover is the pass entity (it and what it owns are not clipped, nor its
-owner). A mover outside the players' slots is no player's command: no entity box is clipped, the brush models still.
-The game library's pm.trace is not asked, and the other players are where they are now (no lag compensation).
+Moves the shape (a box with axes of its own or a sphere) through the map and the solid entities, with passedict as
+gi.trace's pass entity; no_boxes: the brush models only
 ==================
 */
-trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+static trace_t SV_ShapeClip (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, edict_t *passedict,
+	qboolean no_boxes)
 {
 	moveclip_t	clip;
 	vec3_t		from, to, mins, maxs;
@@ -735,10 +782,8 @@ trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t
 	clip.start = from;
 	clip.end = to;
 	clip.shape = shape;
-	if (mover >= 0 && mover < maxclients->value)
-		clip.passedict = EDICT_NUM (mover + 1);
-	else
-		clip.no_boxes = true;
+	clip.passedict = passedict;
+	clip.no_boxes = no_boxes;
 
 	SV_ShapeBounds (shape, mins, maxs);
 	SV_TraceBounds (from, mins, maxs, to, clip.boxmins, clip.boxmaxs);
@@ -749,38 +794,132 @@ trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t
 
 /*
 ==================
+SV_MoveShapeTrace
+
+Moves the shape (a box with axes of its own or a sphere) through the map and the solid entities, under the rules of
+gi.trace: the entity of the player in slot mover is the pass entity (it and what it owns are not clipped, nor its
+owner). A mover outside the players' slots is no player's command: no entity box is clipped, the brush models still.
+The game library's pm.trace is not asked, and the other players are where they are now (no lag compensation).
+==================
+*/
+trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	if (mover >= 0 && mover < maxclients->value)
+		return SV_ShapeClip (start, end, shape, mask, EDICT_NUM (mover + 1), false);
+	return SV_ShapeClip (start, end, shape, mask, NULL, true);
+}
+
+/*
+==================
 SV_TouchHullForEntity
 ==================
 */
 qboolean SV_TouchHullForEntity (edict_t *ent, int *headnode)
 {
-	// stub: gi.trace's hull until the trigger's own is written
-	return SV_HullForEntity (ent, headnode);
+	cmodel_t	*model;
+
+	if (ent->solid != SOLID_TRIGGER)
+		return SV_HullForEntity (ent, headnode);
+	model = SV_InlineModel (ent);
+	*headnode = model ? model->headnode : CM_HeadnodeForBox (ent->mins, ent->maxs);
+	return true;
+}
+
+/*
+==================
+SV_MoverShape
+
+ent's volume as a mover (Touching's first entity, Sweep): its shape when it has one and its angles are finite, a box
+along its own axes in box, or a sphere about the ball's centre, which offset takes from the origin (zeros for a box);
+NULL for its box, upright
+==================
+*/
+static const cmshape_t *SV_MoverShape (const edict_t *ent, cmshape_t *shape, cmobox_t *box, vec3_t offset)
+{
+	const cmentshape_t	*own;
+	vec3_t				axis[3], centre;
+	int					i;
+
+	VectorClear (offset);
+	own = SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
+	if (own->kind == CM_ENTSHAPE_NONE
+		|| !isfinite (ent->s.angles[0]) || !isfinite (ent->s.angles[1]) || !isfinite (ent->s.angles[2]))
+		return NULL;
+	CM_EntityAxes (ent->s.angles, axis);
+	if (own->kind == CM_ENTSHAPE_BOX)
+	{
+		memcpy (box->axis, axis, sizeof(box->axis));
+		VectorCopy (own->mins, box->mins);
+		VectorCopy (own->maxs, box->maxs);
+		shape->box = box;
+		shape->radius = 0;
+		return shape;
+	}
+	for (i = 0 ; i < 3 ; i++)
+		centre[i] = 0.5f * (own->mins[i] + own->maxs[i]);
+	for (i = 0 ; i < 3 ; i++)
+		offset[i] = centre[0] * axis[0][i] + centre[1] * axis[1][i] + centre[2] * axis[2][i];
+	shape->box = NULL;
+	shape->radius = 0.5f * (own->maxs[0] - own->mins[0]);
+	return shape;
 }
 
 /*
 ==================
 SV_EntitiesTouch
+
+A position test of ent's volume at its origin against other, through every contents bit and no pass entity rule
 ==================
 */
 qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other)
 {
-	// stub: no two entities touch until the position test is written
-	return false;
+	moveclip_t	clip;
+	cmshape_t	shape;
+	cmobox_t	box;
+	vec3_t		offset, centre;
+	int			headnode;
+
+	if (!other->area.prev || other->solid == SOLID_NOT)
+		return false;
+	if (!SV_TouchHullForEntity (other, &headnode))
+		return false;
+
+	memset (&clip, 0, sizeof (moveclip_t));
+	clip.shape = SV_MoverShape (ent, &shape, &box, offset);
+	VectorAdd (ent->s.origin, offset, centre);
+	clip.start = clip.end = centre;
+	clip.mins = ent->mins;
+	clip.maxs = ent->maxs;
+	clip.contentmask = MASK_ALL;
+	return SV_ClipToEntity (&clip, other, headnode).startsolid;
 }
 
 /*
 ==================
 SV_SweepEntity
+
+ent's volume from its origin to end: gi.trace's box sweep when it moves as its box, else its shape's, with ent as the
+pass entity and no lag compensation; a ball's sweep runs from its centre and endpos is taken back to the origin
 ==================
 */
 trace_t SV_SweepEntity (edict_t *ent, const vec3_t end, int contentmask)
 {
-	trace_t	trace;
+	cmshape_t	shape;
+	cmobox_t	box;
+	vec3_t		offset, from, to;
+	trace_t		trace;
 
-	// stub: a clear sweep until the entity's volume is swept
-	memset (&trace, 0, sizeof (trace));
-	trace.fraction = 1;
-	VectorCopy (end, trace.endpos);
+	if (!SV_MoverShape (ent, &shape, &box, offset))
+	{
+		VectorCopy (end, to);
+		return SV_Trace (ent->s.origin, ent->mins, ent->maxs, to, ent, contentmask);
+	}
+	VectorAdd (ent->s.origin, offset, from);
+	VectorAdd (end, offset, to);
+	trace = SV_ShapeClip (from, to, &shape, contentmask, ent, false);
+	if (trace.fraction == 1)
+		VectorCopy (end, trace.endpos);
+	else
+		VectorSubtract (trace.endpos, offset, trace.endpos);
 	return trace;
 }
