@@ -85,16 +85,26 @@ See the GNU General Public License for more details.
 //                    each pair of faults refused with the earlier check's reason                      run_strace_check_order
 //                    no world, or a world with no callback: the call traps, pm and step kept          run_strace_no_world
 //   Movecode_Open    kp_io_offset calls kp_trace_sphere: outside a step                               open_strace_io
-//                    the local region and the presentation table: each refusal with its reason,     decl_refusals
-//                    in the header's order; sizes 88 and 240 open, 216 refused
+//                    the local region, the sound list's count and place, the presentation table:   decl_refusals
+//                    each refusal with its reason, in the header's order; sizes 88 and 248 open,
+//                    216 and 240 refused; present_size 208 refused
+//                    the sound list's names: empty, not ended, a byte outside 33 to 126, a byte     decl_sounds
+//                    after the end, each with its entry, byte and place; the longest and shortest
+//                    names; the list at the memory's end, and one byte past it
+//                    each mode's sound list through Movecode_View (256 names, where they lie);     decl_sound_view
+//                    none for a mode without an entry or a module without a list
 //                    each refusal of a presentation entry in the header's order (mode, flags,      decl_present
-//                    numbers, words, sounds and the stat's values, wheels, unused fields) and the
+//                    numbers, words, voices, the stat's values, wheels, unused fields) and the
 //                    boundaries that pass
+//                    a list voice with no list, a sound word without its flag; the flags 1024 and   decl_present_bits
+//                    2048 as voices 4 and 5
+//                    the flags 16384 as the aim and 32768 as the stat; a voice's fault before the   decl_present_aim_stat
+//                    stat's
 //                    the table inside the memory, a mode twice; each mode's entry through           decl_present_table
 //                    Movecode_View, a copy the module keeps; none for a mode without one
 //   Movecode_Run     the local words after a step that succeeds; none before, after a refused      run_local
 //                    step
-//                    none without a region; Movecode_Presents for 240, 88 and no declaration       run_local_none
+//                    none without a region; Movecode_Presents for 248, 88 and no declaration       run_local_none
 #include <limits.h>
 #include <math.h>
 #include <setjmp.h>
@@ -2163,11 +2173,24 @@ static void test_check_decl_export (void)
 
 // ---- the declaring module (movedecl.h) ----
 
-// the declaring module with decl, kp_decl_offset answering at, and kp_move's variant; NULL: why says why
+// KPM_MAX_SOUNDS names, "engine/layer0.wav" up, each padded with zeros
+static const kpm_sound_t *Test_Sounds (void)
+{
+	static kpm_sound_t	list[KPM_MAX_SOUNDS];
+	int					i;
+
+	if (!list[0].name[0])
+		for (i = 0; i < KPM_MAX_SOUNDS; i++)
+			snprintf (list[i].name, sizeof(list[i].name), "engine/layer%d.wav", i);
+	return list;
+}
+
+// the declaring module with decl (Test_Sounds' names in its sound list), kp_decl_offset answering at, and kp_move's
+// variant; NULL: why says why
 static movecode_t *Test_OpenDecl (const kpm_decl_t *decl, int32_t at, int variant, char *why, int whysize)
 {
 	byte	data[MOVEDECL_MAX];
-	int		length = Movedecl_MakeAt (data, decl, at, variant);
+	int		length = Movedecl_MakePresent (data, decl, at, NULL, Test_Sounds (), variant);
 
 	return Movecode_Open (data, length, why, whysize);
 }
@@ -2242,9 +2265,10 @@ static const struct
 	DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
 	DECL_AT (65536 - 87,
 		"kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
-	DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 240"),
-	DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 240"),
-	DECL_ONE (size, 216, "the declaration's size is 216, not 88 or 240"),
+	DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 248"),
+	DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 248"),
+	DECL_ONE (size, 216, "the declaration's size is 216, not 88 or 248"),
+	DECL_ONE (size, 240, "the declaration's size is 240, not 88 or 248"),
 	DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
 	DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
 	DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
@@ -2291,18 +2315,32 @@ static const struct
 	DECL_TWO (local_floats, 2, local_offset, 65536 - 8, NULL),
 	DECL_TWO (local_floats, 2, local_offset, 1024, NULL),	// the region may lie anywhere in the memory
 	DECL_ONE (local_offset, -1, NULL),						// a region of no words lies anywhere
+	DECL_ONE (sound_count, -1, "the declaration's sound_count is -1 (0 to 256)"),
+	DECL_ONE (sound_count, 257, "the declaration's sound_count is 257 (0 to 256)"),
+	DECL_TWO (sound_count, 2, sound_offset, 65536 - 127,
+		"the declaration's sound list of 2 names at 65409 does not fit in the memory of 65536"),
+	DECL_TWO (sound_count, 2, sound_offset, -64,
+		"the declaration's sound list of 2 names at -64 does not fit in the memory of 65536"),
+	DECL_TWO (sound_count, 2, sound_offset, 65536 - 128, NULL),
+	DECL_TWO (sound_count, 256, sound_offset, 65536 - 256 * 64, NULL),
+	DECL_ONE (sound_offset, -1, NULL),						// no names: the list lies anywhere
+	DECL_ONE (sound_offset, 65536, NULL),
 	DECL_ONE (present_count, -1, "the declaration's present_count is -1 (0 to 2)"),
 	DECL_ONE (present_count, 3, "the declaration's present_count is 3 (0 to 2)"),
 	DECL_TWO (num_modes, 1, present_count, 2, "the declaration's present_count is 2 (0 to 1)"),
-	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 208"),
-	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 208"),
-	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 208"),
+	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 288"),
+	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 288"),
+	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 288"),
+	DECL_TWO (present_count, 2, present_size, 208, "the declaration's present_size is 208, not 288"),
 	DECL_ONE (present_size, 5, NULL),						// no table: its size and place are not read
 	DECL_ONE (present_offset, -1, NULL),
 	// two faults: the first in the header's order
 	DECL_TWO (view[0], 8, local_floats, -1, "the declaration's view[0] is 8"),
 	DECL_TWO (local_floats, -1, present_count, -1, "the declaration's local_floats is -1"),
 	DECL_TWO (local_ints, -1, present_count, 3, "the declaration's local_ints is -1"),
+	DECL_TWO (local_ints, -1, sound_count, -1, "the declaration's local_ints is -1"),
+	DECL_TWO (sound_count, 257, present_count, -1, "the declaration's sound_count is 257"),
+	DECL_TWO (size, KPM_DECL_SIZE_1, sound_count, -1, NULL),	// a 1.23 declaration: no sound list read
 	DECL_TWO (size, KPM_DECL_SIZE_1, local_floats, -1, NULL),	// a 1.23 declaration: nothing after it read
 	DECL_TWO (size, KPM_DECL_SIZE_1, present_count, 1, NULL),
 	DECL_TWO (size, 92, num_modes, 0, "the declaration's size is 92"),
@@ -2379,7 +2417,7 @@ static void test_decl_refusals (void)
 	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
 	TEST_CHECK (!Movecode_Open (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 240"), "%s", why);
+	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 248"), "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
@@ -2622,9 +2660,12 @@ static void test_run_values_count (void)
 
 // ---- the local words and the presentation ----
 
+#define TEST_SOUND_COUNT	2		// Test_PresentDecl's sound list
+#define TEST_SOUND_OFFSET	16384	// where it lies (past the presentation table)
+
 // the default declaration with a local region of 4 float words and 1 integer word at the counter's record (its float
-// word, its integer word read as a float, then the first image's zeros), the three movement values a stat needs and a
-// table of count entries at MOVEDECL_PRESENT
+// word, its integer word read as a float, then the first image's zeros), the three movement values a stat needs, a
+// table of count entries at MOVEDECL_PRESENT and a sound list of TEST_SOUND_COUNT names at TEST_SOUND_OFFSET
 static void Test_PresentDecl (kpm_decl_t *decl, int count)
 {
 	Movedecl_Default (decl);
@@ -2635,12 +2676,18 @@ static void Test_PresentDecl (kpm_decl_t *decl, int count)
 	decl->present_offset = MOVEDECL_PRESENT;
 	decl->present_count = count;
 	decl->present_size = sizeof(kpm_present_t);
+	decl->sound_offset = TEST_SOUND_OFFSET;
+	decl->sound_count = TEST_SOUND_COUNT;
 }
 
-// an entry for mode with every effect on and every number and word in range (the stat's values from 0)
+// an entry for mode with every effect on and every number and word in range (the stat's values from 0; voices 5 and 7
+// play the sound list's entry in the integer word)
 static void Test_PresentFull (kpm_present_t *p, int mode)
 {
-	static const kpm_voice_t	voices[KPM_MAX_VOICES] = { { 0, 0, 1 }, { 1, 2, 3 }, { 2, 0, 0 }, { 0, 1, 1 } };
+	static const kpm_voice_t	voices[KPM_MAX_VOICES] = {
+		{ 0, 0, 1, 0 }, { 1, 2, 3, 0 }, { 2, 0, 0, 0 }, { 0, 1, 1, 0 },
+		{ 3, 3, 2, 0 }, { KPM_VOICE_LIST, 2, 1, 4 }, { 1, 1, 0, 0 }, { KPM_VOICE_LIST, 1, 3, 4 }
+	};
 
 	memset (p, 0, sizeof(*p));
 	p->mode = mode;
@@ -2673,14 +2720,22 @@ static void Test_PresentFull (kpm_present_t *p, int mode)
 	p->aim_follow = 12;
 }
 
-// the declaring module with decl and the table present (KPM_MAX_MODES entries); NULL: why says why
-static movecode_t *Test_OpenPresent (const kpm_decl_t *decl, const kpm_present_t *present, char *why, int whysize)
+// the declaring module with decl, the table present (KPM_MAX_MODES entries) and the names sounds in its sound list;
+// NULL: why says why
+static movecode_t *Test_OpenSounds (const kpm_decl_t *decl, const kpm_present_t *present, const kpm_sound_t *sounds,
+	char *why, int whysize)
 {
 	byte	data[MOVEDECL_MAX];
-	int		length = Movedecl_MakePresent (data, decl, MOVEDECL_DECL, present, MOVEDECL_COUNTER);
+	int		length = Movedecl_MakePresent (data, decl, MOVEDECL_DECL, present, sounds, MOVEDECL_COUNTER);
 
 	TEST_ASSERT (length <= MOVEDECL_MAX);
 	return Movecode_Open (data, length, why, whysize);
+}
+
+// the same with Test_Sounds' names
+static movecode_t *Test_OpenPresent (const kpm_decl_t *decl, const kpm_present_t *present, char *why, int whysize)
+{
+	return Test_OpenSounds (decl, present, Test_Sounds (), why, whysize);
 }
 
 // a change of Test_PresentFull's entry: its flags, a float field (PF), an integer field or a float's bits (PI), or
@@ -2709,19 +2764,19 @@ static const struct
 	PI (ALL, mode, 18, "the declaration's present[0].mode is 18, not a declared mode"),
 	PI (ALL, mode, PM_NORMAL, "the declaration's present[0].mode is 0, not a declared mode"),
 	PI (ALL, mode, 17, NULL),
-	PI (4096, mode, 16, "the declaration's present[0].flags is 4096 (bits of 4095)"),
-	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 4095)"),
+	PI (65536, mode, 16, "the declaration's present[0].flags is 65536 (bits of 65535)"),
+	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 65535)"),
 	PI (ALL & ~KPM_PRESENT_CAMERA, mode, 16,
-		"the declaration's present[0].flags is 4094, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 65534, with a shake, a look or an aim (16408) but no camera (1)"),
 	PI (KPM_PRESENT_LOOK, mode, 16,
-		"the declaration's present[0].flags is 16, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 16, with a shake, a look or an aim (16408) but no camera (1)"),
 	PI (KPM_PRESENT_AIM, mode, 16,
-		"the declaration's present[0].flags is 1024, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 16384, with a shake, a look or an aim (16408) but no camera (1)"),
 	// the aim, not in a mode of 2 to 5 or 7 to 9 (the camera's own numbers read first, and the rule comes before them);
 	// modes 1 and 6 may have it
 #define AIM_MODE(m) \
 	PI (KPM_PRESENT_CAMERA | KPM_PRESENT_AIM, mode, m, \
-		"the declaration's present[0].flags has the aim (1024), which a mode of 2 to 5 or 7 to 9 cannot have")
+		"the declaration's present[0].flags has the aim (16384), which a mode of 2 to 5 or 7 to 9 cannot have")
 	AIM_MODE (PM_HOVERCAR), AIM_MODE (PM_HOVERCAR_GROUND), AIM_MODE (PM_BIKE), AIM_MODE (PM_CAR),
 	AIM_MODE (PM_DEAD), AIM_MODE (PM_GIB), AIM_MODE (PM_FREEZE),
 #undef AIM_MODE
@@ -2753,7 +2808,7 @@ static const struct
 	PF (ALL, shake_hz, 25.5f, "the declaration's present[0].shake_hz is 25.5 (above 0, at most 25)"),
 	PF (ALL, shake_hz, 25, NULL),
 	PF (ALL, smoke_slip, 1.5f, "the declaration's present[0].smoke_slip is 1.5 (0 to 1)"),
-	PF (KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SMOKE | (KPM_PRESENT_VOICE0 * 15), distance[0], 0,
+	PF (KPM_PRESENT_FOV | KPM_PRESENT_FOV_WORD | KPM_PRESENT_SMOKE | (KPM_PRESENT_VOICE0 * 255), distance[0], 0,
 		"the declaration's present[0].distance[1] is 128, without its flag (0)"),	// speed is FOV's too
 	// the aim's numbers
 	PF (ALL, aim_hold, 0, "the declaration's present[0].aim_hold is 0 (above 0, at most 10)"),
@@ -2767,7 +2822,7 @@ static const struct
 	PF (ALL, aim_follow, 1000.5f, "the declaration's present[0].aim_follow is 1000.5 (above 0, at most 1000)"),
 	PI (ALL, aim_follow, NAN_BITS, "the declaration's present[0].aim_follow is not a finite number"),
 	PF (ALL, aim_follow, 1000, NULL),
-	// the words and sounds of a set flag
+	// the words of a set flag
 	PI (ALL, yaw_rate_word, 4, "the declaration's present[0].yaw_rate_word is 4 (a float word of the local region, "
 		"0 to 3)"),
 	PI (ALL, shake_word, -1,
@@ -2779,13 +2834,27 @@ static const struct
 	PI (ALL, contact_word, 5, "the declaration's present[0].contact_word is 5 (an integer word"),
 	PI (ALL, voice[1].pitch_word, 4, "the declaration's present[0].voice[1].pitch_word is 4 (a float word"),
 	PI (ALL, voice[3].volume_word, -1, "the declaration's present[0].voice[3].volume_word is -1 (a float word"),
-	PI (ALL, voice[3].sound, 4, "the declaration's present[0].voice[3].sound is 4 (0 to 3)"),
-	PI (ALL, voice[0].sound, -1, "the declaration's present[0].voice[0].sound is -1 (0 to 3)"),
-	PI (ALL, voice[0].sound, 3, NULL),
+	PI (ALL, voice[7].pitch_word, 4, "the declaration's present[0].voice[7].pitch_word is 4 (a float word"),
+	PI (ALL, voice[6].volume_word, 3, NULL),
 	// the stat's values: the three from stat_value among the 3 declared
 	PI (ALL, stat_value, 1, "the declaration's present[0].stat_value is 1 (three values are needed, 0 to 0)"),
 	PI (ALL, stat_value, 2, "the declaration's present[0].stat_value is 2 (three values are needed, 0 to 0)"),
 	PI (ALL, stat_value, -1, "the declaration's present[0].stat_value is -1 (three values are needed, 0 to 0)"),
+	// the voices' sounds: the entity's, a movement value's or the sound list's entry in an integer word
+	PI (ALL, voice[3].sound, 4, "the declaration's present[0].voice[3].sound is 4 (-1, or 0 to 3)"),
+	PI (ALL, voice[0].sound, -2, "the declaration's present[0].voice[0].sound is -2 (-1, or 0 to 3)"),
+	PI (ALL, voice[0].sound, 3, NULL),
+	PI (ALL, voice[0].sound, KPM_VOICE_LIST,
+		"the declaration's present[0].voice[0].sound_word is 0 (an integer word of the local region, 4 to 4)"),
+	PI (ALL, voice[7].sound_word, 3,
+		"the declaration's present[0].voice[7].sound_word is 3 (an integer word of the local region, 4 to 4)"),
+	PI (ALL, voice[7].sound_word, 5,
+		"the declaration's present[0].voice[7].sound_word is 5 (an integer word of the local region, 4 to 4)"),
+	PI (ALL, voice[5].sound_word, -1, "the declaration's present[0].voice[5].sound_word is -1 (an integer word"),
+	PI (ALL, voice[0].sound_word, 5,
+		"the declaration's present[0].voice[0].sound_word is 5, with sound 0 (0 unless sound is -1)"),
+	PI (ALL, voice[2].sound_word, 4,
+		"the declaration's present[0].voice[2].sound_word is 4, with sound 2 (0 unless sound is -1)"),
 	// the wheels
 	PI (ALL, num_wheels, 0, "the declaration's present[0].num_wheels is 0 (1 to 4)"),
 	PI (ALL, num_wheels, 5, "the declaration's present[0].num_wheels is 5 (1 to 4)"),
@@ -2800,6 +2869,10 @@ static const struct
 		"the declaration's present[0].smoke_slip is 0.25, without its flag (0)"),
 	PI (ALL & ~(KPM_PRESENT_VOICE0 << 2), mode, 16,
 		"the declaration's present[0].voice[2].sound is 2, without its flag (0)"),
+	PI (ALL & ~(KPM_PRESENT_VOICE0 << 7), mode, 16,
+		"the declaration's present[0].voice[7].pitch_word is 1, without its flag (0)"),
+	PI (ALL & ~(KPM_PRESENT_VOICE0 << 7), voice[7].pitch_word, 0,
+		"the declaration's present[0].voice[7].volume_word is 3, without its flag (0)"),
 	PI (ALL & ~KPM_PRESENT_AIM, mode, 16, "the declaration's present[0].aim_hold is 0.6, without its flag (0)"),
 	PFI (ALL & ~KPM_PRESENT_AIM, aim_hold, 0, aim_follow, 0, NULL),
 	PF (ALL & ~KPM_PRESENT_AIM, aim_hold, 0, "the declaration's present[0].aim_follow is 12, without its flag (0)"),
@@ -2819,6 +2892,10 @@ static const struct
 	PFI (ALL & ~KPM_PRESENT_FOV, fov[0], 1, voice[2].sound, 4, "the declaration's present[0].voice[2].sound is 4"),
 	PFI (ALL & ~KPM_PRESENT_SHAKE, wheel[0][0], 5000, shake_word, 0,
 		"the declaration's present[0].wheel[0][0] is 5000"),
+	PFI (ALL, aim_hold, 0, voice[0].sound, -2, "the declaration's present[0].aim_hold is 0"),
+	PFI (ALL, wheel[0][0], 5000, voice[7].sound_word, 0, "the declaration's present[0].voice[7].sound_word is 0"),
+	PFI (ALL & ~KPM_PRESENT_SMOKE, smoke_slip, 0, voice[3].sound, 4,
+		"the declaration's present[0].voice[3].sound is 4"),
 };
 
 // each of present_cases: an entry of mode 16 in a table of one
@@ -2863,6 +2940,241 @@ static void test_decl_present (void)
 #undef PFI
 #undef ALL
 
+// names of 16 and 63 bytes
+#define A16		"aaaaaaaaaaaaaaaa"
+#define A63		A16 A16 A16 "aaaaaaaaaaaaaaa"
+
+// the names test_decl_sounds puts in sounds[3] of a list of four: its bytes (the rest 0), then byte poke at place
+// (none: -1); why NULL: it opens
+static const struct
+{
+	const char	*what;
+	char		name[KPM_MAX_SOUND_NAME + 1];
+	int			place, poke;
+	const char	*why;
+} sound_cases[] = {
+	{ "empty", "", -1, 0, "the declaration's sounds[3] is empty" },
+	{ "64 bytes", A63 "a", -1, 0, "the declaration's sounds[3] is not ended within 64 bytes" },
+	{ "byte 32", "engine/ a.wav", -1, 0, "the declaration's sounds[3] has byte 32 at 7 (33 to 126 before its end)" },
+	{ "byte 127", "engine/\177.wav", -1, 0,
+		"the declaration's sounds[3] has byte 127 at 7 (33 to 126 before its end)" },
+	{ "byte 200", "engine/\310.wav", -1, 0,
+		"the declaration's sounds[3] has byte 200 at 7 (33 to 126 before its end)" },
+	{ "byte 1 at 0", "\001", -1, 0, "the declaration's sounds[3] has byte 1 at 0 (33 to 126 before its end)" },
+	{ "a byte after the end", "engine/a.wav\0x", -1, 0,
+		"the declaration's sounds[3] has byte 120 at 13, after its end (0)" },
+	{ "the last byte after the end", "a", 63, 200,
+		"the declaration's sounds[3] has byte 200 at 63, after its end (0)" },
+	{ "empty, a byte after", "", 1, 97, "the declaration's sounds[3] is empty" },
+	{ "64 bytes, a space", A63 " ", -1, 0, "the declaration's sounds[3] is not ended within 64 bytes" },
+	{ "a space, a byte after", "a b\0c", -1, 0,
+		"the declaration's sounds[3] has byte 32 at 1 (33 to 126 before its end)" },
+	// the names that pass
+	{ "63 bytes", A63, -1, 0, NULL },
+	{ "one byte", "a", -1, 0, NULL },
+	{ "bytes 33 and 126", "!~", -1, 0, NULL },
+};
+
+#undef A16
+#undef A63
+
+// each of sound_cases; two bad names (the first is named); the list ending at the memory's end, and one byte past
+static void test_decl_sounds (void)
+{
+	kpm_sound_t	list[4];
+	kpm_decl_t	decl;
+	char		why[256];
+	movecode_t	*m;
+	int			blocks = fake_zone_blocks, i;
+
+	Test_PresentDecl (&decl, 0);
+	decl.sound_count = 4;
+	for (i = 0; i < (int)(sizeof(sound_cases) / sizeof(sound_cases[0])); i++)
+	{
+		memcpy (list, Test_Sounds (), sizeof(list));
+		memcpy (list[3].name, sound_cases[i].name, sizeof(list[3].name));
+		if (sound_cases[i].place >= 0)
+			list[3].name[sound_cases[i].place] = (char)sound_cases[i].poke;
+		why[0] = 0;
+		m = Test_OpenSounds (&decl, NULL, list, why, sizeof(why));
+		TEST_CASE (sound_cases[i].what);
+		if (!sound_cases[i].why)
+			TEST_CHECK_ (m != NULL, "opens: %s", why);
+		else
+		{
+			TEST_CHECK (m == NULL);
+			TEST_CHECK_ (!strcmp (why, sound_cases[i].why), "reason \"%s\", not \"%s\"", why, sound_cases[i].why);
+		}
+		Movecode_Close (m);
+	}
+
+	TEST_CASE ("two bad names");
+	memcpy (list, Test_Sounds (), sizeof(list));
+	list[1].name[2] = ' ';
+	list[3].name[0] = 0;
+	TEST_CHECK (!Test_OpenSounds (&decl, NULL, list, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's sounds[1] has byte 32 at 2 (33 to 126 before its end)"), "%s", why);
+
+	TEST_CASE ("at the memory's end");
+	decl.sound_offset = 65536 - (int)sizeof(list);
+	m = Test_OpenSounds (&decl, NULL, Test_Sounds (), why, sizeof(why));
+	TEST_CHECK_ (m != NULL, "open: %s", why);
+	Movecode_Close (m);
+	decl.sound_offset++;
+	TEST_CHECK (!Test_OpenSounds (&decl, NULL, Test_Sounds (), why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's sound list of 4 names at 65281 does not fit in the memory of 65536"),
+		"%s", why);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the sound list through Movecode_View: 256 names where they lie in the module, for a mode with an entry; none for a
+// mode without one, for a module without a list and for a module without a presentation
+static void test_decl_sound_view (void)
+{
+	kpm_decl_t		decl;
+	kpm_present_t	present[KPM_MAX_MODES];
+	movecode_view_t	v;
+	char			why[256] = "";
+	movecode_t		*m;
+
+	Test_PresentDecl (&decl, 1);
+	decl.sound_count = KPM_MAX_SOUNDS;
+	memset (present, 0, sizeof(present));
+	Test_PresentFull (&present[0], 16);
+	m = Test_OpenPresent (&decl, present, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	memset (&v, 0xFF, sizeof(v));
+	Movecode_View (m, 16, &v);
+	TEST_CHECK (v.present != NULL && v.sounds != NULL && v.sounds != Test_Sounds () && v.num_sounds == KPM_MAX_SOUNDS);
+	if (v.sounds)
+		TEST_CHECK_ (!strcmp (v.sounds[0].name, "engine/layer0.wav")
+			&& !strcmp (v.sounds[255].name, "engine/layer255.wav")
+			&& !memcmp (v.sounds, Test_Sounds (), KPM_MAX_SOUNDS * sizeof(kpm_sound_t)), "%.64s", v.sounds[255].name);
+	TEST_CHECK (v.present != NULL && v.present->voice[7].sound == KPM_VOICE_LIST
+		&& v.present->voice[7].sound_word == 4);
+	memset (&v, 0xFF, sizeof(v));
+	Movecode_View (m, 17, &v);
+	TEST_CHECK (v.present == NULL && v.sounds == NULL && v.num_sounds == 0);
+	Movecode_Close (m);
+
+	// no list (and no list voice)
+	decl.sound_count = 0;
+	present[0].voice[5].sound = present[0].voice[7].sound = KPM_VOICE_ENTITY;
+	present[0].voice[5].sound_word = present[0].voice[7].sound_word = 0;
+	m = Test_OpenPresent (&decl, present, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	memset (&v, 0xFF, sizeof(v));
+	Movecode_View (m, 16, &v);
+	TEST_CHECK (v.present != NULL && v.sounds == NULL && v.num_sounds == 0);
+	Movecode_Close (m);
+
+	// a list and no presentation
+	Test_PresentDecl (&decl, 0);
+	m = Test_OpenPresent (&decl, NULL, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	memset (&v, 0xFF, sizeof(v));
+	Movecode_View (m, 16, &v);
+	TEST_CHECK (v.present == NULL && v.sounds == NULL && v.num_sounds == 0);
+	Movecode_Close (m);
+}
+
+// the declaring module with Test_PresentDecl's declaration (seven values) and the one entry p for mode 16; whether it
+// opens, and why not
+static qboolean Test_OpenEntry (const kpm_present_t *p, int sound_count, char *why, int whysize)
+{
+	kpm_decl_t		decl;
+	kpm_present_t	present[KPM_MAX_MODES];
+	movecode_t		*m;
+
+	Test_PresentDecl (&decl, 1);
+	decl.num_values = 7;
+	decl.sound_count = sound_count;
+	memset (present, 0, sizeof(present));
+	present[0] = *p;
+	why[0] = 0;
+	m = Test_OpenPresent (&decl, present, why, whysize);
+	Movecode_Close (m);
+	return m != NULL;
+}
+
+// a list voice with no list; a sound word without its voice's flag; the flags by number: 1024 and 2048 are voices 4
+// and 5
+static void test_decl_present_bits (void)
+{
+	kpm_present_t	p;
+	char			why[256];
+
+	Test_PresentFull (&p, 16);
+	TEST_CHECK (Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)));
+	TEST_CHECK (!Test_OpenEntry (&p, 0, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].voice[5].sound is -1, with no sound list"), "%s", why);
+	p.flags &= ~(KPM_PRESENT_VOICE0 << 7);
+	p.voice[7].sound = p.voice[7].pitch_word = p.voice[7].volume_word = 0;
+	TEST_CHECK (!Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].voice[7].sound_word is 4, without its flag (0)"), "%s",
+		why);
+
+	TEST_CASE ("1024 and 2048");
+	memset (&p, 0, sizeof(p));
+	p.mode = 16;
+	p.flags = 1024;
+	p.voice[4] = (kpm_voice_t){ 7, 3, 2, 0 };
+	TEST_CHECK_ (Test_OpenEntry (&p, 0, why, sizeof(why)), "%s", why);
+	p.voice[4].sound = 8;
+	TEST_CHECK (!Test_OpenEntry (&p, 0, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].voice[4].sound is 8 (-1, or 0 to 7)"), "%s", why);
+	memset (&p.voice[4], 0, sizeof(p.voice[4]));
+	p.flags = 2048;
+	p.voice[5] = (kpm_voice_t){ KPM_VOICE_LIST, 0, 1, 4 };
+	TEST_CHECK_ (Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)), "%s", why);
+	p.voice[5].sound_word = 3;
+	TEST_CHECK (!Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why,
+		"the declaration's present[0].voice[5].sound_word is 3 (an integer word of the local region, 4 to 4)"), "%s",
+		why);
+	p.flags = 1024;
+	TEST_CHECK (!Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].voice[5].volume_word is 1, without its flag (0)"), "%s",
+		why);
+}
+
+// the flags by number: 16384 is the aim (with the camera), 32768 the stat; a voice's fault is said before the stat's
+static void test_decl_present_aim_stat (void)
+{
+	kpm_present_t	p;
+	char			why[256];
+
+	TEST_CASE ("16384 with the camera");
+	Test_PresentFull (&p, 16);
+	memset (p.voice, 0, sizeof(p.voice));
+	p.fov[1] = p.look = p.shake_hz = p.smoke_slip = 0;
+	p.yaw_rate_word = p.shake_word = p.fov_word = p.slip_word = p.contact_word = p.num_wheels = 0;
+	memset (p.wheel, 0, sizeof(p.wheel));
+	p.flags = KPM_PRESENT_CAMERA | 16384;
+	TEST_CHECK_ (Test_OpenEntry (&p, 0, why, sizeof(why)), "%s", why);
+	p.flags = KPM_PRESENT_CAMERA;
+	TEST_CHECK (!Test_OpenEntry (&p, 0, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].aim_hold is 0.6, without its flag (0)"), "%s", why);
+
+	TEST_CASE ("32768");
+	memset (&p, 0, sizeof(p));
+	p.mode = 16;
+	p.flags = 32768;
+	p.stat_value = 7 - KPM_STAT_VALUES;
+	TEST_CHECK_ (Test_OpenEntry (&p, 0, why, sizeof(why)), "%s", why);
+	p.stat_value++;
+	TEST_CHECK (!Test_OpenEntry (&p, 0, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].stat_value is 5 (three values are needed, 0 to 4)"), "%s",
+		why);
+
+	TEST_CASE ("a voice before the stat");
+	Test_PresentFull (&p, 16);
+	p.voice[0].sound = -2;
+	p.stat_value = 5;
+	TEST_CHECK (!Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].voice[0].sound is -2 (-1, or 0 to 7)"), "%s", why);
+}
+
 // the table: inside the memory (at its end, and one byte past), a mode in two entries, every field 0 with no flag; each
 // mode's checked entry through Movecode_View, kept by the module (none for a mode without one)
 static void test_decl_present_table (void)
@@ -2883,7 +3195,7 @@ static void test_decl_present_table (void)
 	decl.present_offset = 65536 - 2 * (int)sizeof(kpm_present_t) + 1;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why,
-		"the declaration's presentation of 2 entries at 65121 does not fit in the memory of 65536"), "%s", why);
+		"the declaration's presentation of 2 entries at 64961 does not fit in the memory of 65536"), "%s", why);
 	decl.present_offset = -4;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "of 2 entries at -4 does not fit") != NULL, "%s", why);
@@ -3052,7 +3364,11 @@ TEST_LIST = {
 	{ "decl_refusals", test_decl_refusals },
 	{ "decl_view", test_decl_view },
 	{ "decl_none", test_decl_none },
+	{ "decl_sounds", test_decl_sounds },
+	{ "decl_sound_view", test_decl_sound_view },
 	{ "decl_present", test_decl_present },
+	{ "decl_present_bits", test_decl_present_bits },
+	{ "decl_present_aim_stat", test_decl_present_aim_stat },
 	{ "decl_present_table", test_decl_present_table },
 	{ "run_local", test_run_local },
 	{ "run_local_none", test_run_local_none },

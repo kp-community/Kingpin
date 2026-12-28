@@ -22,6 +22,10 @@ See the GNU General Public License for more details.
  * the call). S_ModuleVoiceEntity names the entity whose own loop sound is one of the voices, which S_AddLoopSounds then leaves out for this
  * client while one of the voices plays that sound, so the sound is not played twice.
  *
+ * A voice's sound may change from one frame to the next (the entity's loop sound or the movement value changed). The pool then starts the new
+ * sound at the same share of its loop as the old one had reached and cross-fades the two (SET_HOLD_FADE_MS), so the change does not click. A change
+ * that comes while the last one still fades waits for it, the old sound playing on unchanged meanwhile.
+ *
  * The pool mixes ahead (s_mixahead, 0.2 s by default): a change of pitch or volume is heard that much later.
  */
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)

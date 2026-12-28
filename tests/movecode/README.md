@@ -49,16 +49,31 @@ one step behind and never ahead of what the sweep found clear, and keeps the tru
 record as their differences from the origin written. The same ride in commands of 8, 13, 16 or 33 ms ends in the same
 state (`command_rates`).
 
-It also declares what the client presents: 15 local words a step fills for the engine (speeds, yaw rate, slip angles and
-slip, the camera's shake, the engine's and the skid's pitch and volume, lean, gear, contact bits) and a presentation
-for each type, which reads them: the chase camera (distance, height, follow and spring rates by speed, the course the
-camera takes, the roll), the field of view by speed, the look into a turn, the shake, the wheels' smoke, two voices
-(the engine on the rider's entity loop sound, the skid on the sound of movement value 3) and the camera's turn to the
-player's aim (held 0.6 s after the player stops aiming, followed at 12 a second). The numbers are starting
-values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them. The bike's presentation also has a
-status-bar stat (`KPM_PRESENT_STAT`) whose numbers are in movement values 6 to 8, which the game sets: the stat, the
-record word, the levels, the limit, the hold and the first picture. The module has no grip signal of its own, so the
-scene that tests it names a record word that only stands in for one (the lean, word 12).
+It also declares what the client presents: 27 local words a step fills for the engine (speeds, yaw rate, slip angles and
+slip, the camera's shake, the engine's and the skid's pitch and volume, lean, gear, the car's four list voices' pitch,
+volume and sound-list entry, contact bits) and a presentation for each type, which reads them: the chase camera
+(distance, height, follow and spring rates by speed, the course the camera takes, the roll), the field of view by speed,
+the look into a turn, the shake, the wheels' smoke, the voices and the camera's turn to the player's aim (held 0.6 s
+after the player stops aiming, followed at 12 a second). The bike has two voices (the engine on the rider's entity loop
+sound, the skid on the sound of movement value 3).
+
+The car's engine is recorded in layers, on load and off load, and plays on two cross-fading pairs of list voices. The
+module declares a sound list of six names, as the game registers them: `gen/on0.wav` to `gen/on2.wav` (entries 0 to 2,
+the engine on the throttle, recorded at 2000, 4000 and 6000 revolutions a minute) and `gen/off0.wav` to `gen/off2.wav`
+(entries 3 to 5, off the throttle). Voices 0 and 1 play the layers on load and voices 4 and 5 those off load, each voice
+`KPM_VOICE_LIST` with a pitch, a volume and an entry of its own in the local words (14 to 21 the pitch and volume of the
+four voices in turn, 23 to 26 their entries); the skid is voice 2. Between layers k and k + 1 of a pair, layer k plays
+on the voice of k's parity with the share 1 - t and layer k + 1 on the other with the share t, where t runs from 0 at
+layer k's engine speed to 1 at layer k + 1's; each plays at the engine's speed over its layer's. The pair on load plays
+at the load (the throttle that drives the car the way its gear points) and the pair off load at what is left of it. A
+voice's entry moves only in a command in which its volume is 0, and the second voice of each pair holds layer 1 from the
+first step. While the engine speed climbs or falls smoothly, a voice is already silent when it moves. When the speed
+jumps past a layer in one command (a gear change), the voice that must move is silent for that command and the client
+cross-fades its two sounds. The record does not change: the layers follow from the engine speed it already holds. The
+numbers are starting values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them. The bike's
+presentation also has a status-bar stat (`KPM_PRESENT_STAT`) whose numbers are in movement values 6 to 8, which the game
+sets: the stat, the record word, the levels, the limit, the hold and the first picture. The module has no grip signal of
+its own, so the scene that tests it names a record word that only stands in for one (the lean, word 12).
 
 Both modules are committed as C headers so that every compiler's test gets the same bytes. After a change to `move.c`,
 `kmath.c`, `qcommon/pmove.c`, `game/q_shared.c`, `qcommon/kpmovecode.h` or `sysinc/`, or to a file in `vehicle/`,

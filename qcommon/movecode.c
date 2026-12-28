@@ -29,6 +29,7 @@ _Static_assert (KPM_MAXTOUCH == MAXTOUCH, "a step's touch list is pmove_t's");
 _Static_assert (KPM_NUM_VALUES == PM_NUM_VALUES && sizeof(int) == sizeof(int32_t), "a step's values are pmstep_t's");
 _Static_assert (PM_MODE_FIRST == KPM_MODE_FIRST && PM_MODE_LAST == KPM_MODE_LAST && PM_STATE_WORDS == KPM_MAX_STATE,
 	"a module's modes and state record are qcommon.h's");
+_Static_assert (KPM_MAX_SOUND_NAME == MAX_QPATH, "a sound list's name is as long as a level's sound name");
 
 #define MOVECODE_WHY	128		// why a host call was refused
 
@@ -105,7 +106,8 @@ typedef enum
 	MCP_NUMBER,				// a float in its range
 	MCP_FLOAT_WORD,			// a float word of the local region
 	MCP_INT_WORD,			// an integer word of the local region
-	MCP_SOUND,				// a voice's sound: KPM_VOICE_ENTITY, or 1 to num_values
+	MCP_SOUND,				// a voice's sound: KPM_VOICE_ENTITY, KPM_VOICE_LIST, or 1 to num_values
+	MCP_SOUND_WORD,			// a voice's sound_word: with KPM_VOICE_LIST an integer word of the local region, else 0
 	MCP_STAT_VALUE			// the first of a stat's KPM_STAT_VALUES movement values
 } mcpresent_kind_t;
 
@@ -123,7 +125,9 @@ typedef struct
 		MCP_FLOAT_WORD, { 0, 0, false } }
 #define MCP_VOICE_SOUND(i) \
 	{ "voice[" #i "].sound", offsetof (kpm_present_t, voice[i].sound), 1, KPM_PRESENT_VOICE0 << (i), MCP_SOUND, \
-		{ 0, 0, false } }
+		{ 0, 0, false } }, \
+	{ "voice[" #i "].sound_word", offsetof (kpm_present_t, voice[i].sound_word), 1, KPM_PRESENT_VOICE0 << (i), \
+		MCP_SOUND_WORD, { 0, 0, false } }
 
 // a presentation entry's fields but its mode, flags and wheels, in the order they are checked: the flags that use each
 // (a field that none of the entry's flags uses is 0), its kind and, for a number, its range
@@ -160,14 +164,16 @@ static const struct
 	{ "slip_word", offsetof (kpm_present_t, slip_word), 1, KPM_PRESENT_SMOKE, MCP_FLOAT_WORD, { 0, 0, false } },
 	{ "contact_word", offsetof (kpm_present_t, contact_word), 1, KPM_PRESENT_SMOKE, MCP_INT_WORD, { 0, 0, false } },
 	MCP_VOICE_WORDS (0), MCP_VOICE_WORDS (1), MCP_VOICE_WORDS (2), MCP_VOICE_WORDS (3),
+	MCP_VOICE_WORDS (4), MCP_VOICE_WORDS (5), MCP_VOICE_WORDS (6), MCP_VOICE_WORDS (7),
 	MCP_VOICE_SOUND (0), MCP_VOICE_SOUND (1), MCP_VOICE_SOUND (2), MCP_VOICE_SOUND (3),
+	MCP_VOICE_SOUND (4), MCP_VOICE_SOUND (5), MCP_VOICE_SOUND (6), MCP_VOICE_SOUND (7),
 	{ "aim_hold", offsetof (kpm_present_t, aim_hold), 1, KPM_PRESENT_AIM, MCP_NUMBER,
 		{ 0, KPM_PRESENT_MAX_AIM_HOLD, true } },
 	{ "aim_follow", offsetof (kpm_present_t, aim_follow), 1, KPM_PRESENT_AIM, MCP_NUMBER,
 		{ 0, KPM_PRESENT_MAX_RATE, true } },
 	{ "stat_value", offsetof (kpm_present_t, stat_value), 1, KPM_PRESENT_STAT, MCP_STAT_VALUE, { 0, 0, false } },
 };
-_Static_assert (KPM_MAX_VOICES == 4, "movecode_present lists every voice");
+_Static_assert (KPM_MAX_VOICES == 8, "movecode_present lists every voice");
 
 #undef MCP_VOICE_WORDS
 #undef MCP_VOICE_SOUND
@@ -588,6 +594,50 @@ static qboolean MC_DeclLocal (movecode_t *m, char *why, int whysize)
 	return true;
 }
 
+// name i of the sound list, KPM_MAX_SOUND_NAME bytes: ended by a 0 within them, not empty, every byte before the 0 from
+// 33 to 126 and every byte after it 0
+static qboolean MC_DeclSoundName (const byte *name, int i, char *why, int whysize)
+{
+	const byte	*end = memchr (name, 0, KPM_MAX_SOUND_NAME);
+	int			length, j;
+
+	if (!end)
+		return MC_Fail (why, whysize, "the declaration's sounds[%d] is not ended within %d bytes", i,
+			KPM_MAX_SOUND_NAME);
+	length = (int)(end - name);
+	if (!length)
+		return MC_Fail (why, whysize, "the declaration's sounds[%d] is empty", i);
+	for (j = 0 ; j < length ; j++)
+		if (name[j] < 33 || name[j] > 126)
+			return MC_Fail (why, whysize,
+				"the declaration's sounds[%d] has byte %d at %d (33 to 126 before its end)", i, name[j], j);
+	for (j = length + 1 ; j < KPM_MAX_SOUND_NAME ; j++)
+		if (name[j])
+			return MC_Fail (why, whysize, "the declaration's sounds[%d] has byte %d at %d, after its end (0)", i,
+				name[j], j);
+	return true;
+}
+
+// the declared sound list: sound_count 0 to KPM_MAX_SOUNDS names and, when there are any, inside the memory, each name
+// checked where it lies in the first image (Movecode_View points there)
+static qboolean MC_DeclSounds (const movecode_t *m, char *why, int whysize)
+{
+	const kpm_decl_t	*d = &m->decl;
+	int					i;
+
+	if (!MC_DeclRange ("sound_count", d->sound_count, 0, KPM_MAX_SOUNDS, why, whysize))
+		return false;
+	if (!d->sound_count)
+		return true;
+	if (!MC_Inside (m, d->sound_offset, (uint64_t)d->sound_count * sizeof(kpm_sound_t)))
+		return MC_Fail (why, whysize, "the declaration's sound list of %d names at %d does not fit in the memory of %u",
+			d->sound_count, d->sound_offset, m->memsize);
+	for (i = 0 ; i < d->sound_count ; i++)
+		if (!MC_DeclSoundName (m->image + d->sound_offset + (size_t)i * sizeof(kpm_sound_t), i, why, whysize))
+			return false;
+	return true;
+}
+
 #define MCP_NAME	48		// a presentation field's name in a refusal, with its terminator, at most
 
 // element j of movecode_present[f] in p
@@ -690,47 +740,83 @@ static qboolean MC_PresentNumbers (const kpm_present_t *p, int i, char *why, int
 	return true;
 }
 
-// what a field of kind other than MCP_NUMBER may hold in d: lo to hi, and the words that name it in a refusal
+// what a word of the local region of kind MCP_FLOAT_WORD or MCP_INT_WORD may be in d: lo to hi, and the words that
+// name it in a refusal
 static const char *MC_PresentRange (const kpm_decl_t *d, mcpresent_kind_t kind, int *lo, int *hi)
 {
-	switch (kind)
+	if (kind == MCP_FLOAT_WORD)
 	{
-	case MCP_FLOAT_WORD:
 		*lo = 0;
 		*hi = d->local_floats - 1;
 		return "a float word of the local region, ";
-	case MCP_INT_WORD:
-		*lo = d->local_floats;
-		*hi = d->local_floats + d->local_ints - 1;
-		return "an integer word of the local region, ";
-	case MCP_STAT_VALUE:
-		*lo = 0;
-		*hi = d->num_values - KPM_STAT_VALUES;
-		return "three values are needed, ";
-	default:		// MCP_SOUND
-		*lo = 0;
-		*hi = d->num_values;
-		return "";
 	}
+	*lo = d->local_floats;
+	*hi = d->local_floats + d->local_ints - 1;
+	return "an integer word of the local region, ";
 }
 
-// entry i's words, voice sounds and stat values that its flags use: each in its range (MC_PresentRange)
+// entry i's words of the local region that its flags use: each one of its kind (MC_PresentRange)
 static qboolean MC_PresentWords (const kpm_decl_t *d, const kpm_present_t *p, int i, char *why, int whysize)
 {
-	char		name[MCP_NAME];
-	const char	*what;
-	int			f, v, lo, hi;
+	char				name[MCP_NAME];
+	const char			*what;
+	mcpresent_kind_t	kind;
+	int					f, v, lo, hi;
 
 	for (f = 0 ; f < (int)(sizeof(movecode_present) / sizeof(movecode_present[0])) ; f++)
 	{
-		if (movecode_present[f].kind == MCP_NUMBER || !(p->flags & movecode_present[f].flags))
+		kind = movecode_present[f].kind;
+		if ((kind != MCP_FLOAT_WORD && kind != MCP_INT_WORD) || !(p->flags & movecode_present[f].flags))
 			continue;
 		v = MC_Bits (MC_PresentField (p, f, 0));
-		what = MC_PresentRange (d, movecode_present[f].kind, &lo, &hi);
+		what = MC_PresentRange (d, kind, &lo, &hi);
 		if (v < lo || v > hi)
 			return MC_Fail (why, whysize, "the declaration's %s is %d (%s%d to %d)", MC_PresentName (name, i, f, 0), v,
 				what, lo, hi);
 	}
+	return true;
+}
+
+// entry i's voices that its flags use: each sound KPM_VOICE_LIST or 0 to num_values; KPM_VOICE_LIST only with a sound
+// list and with sound_word an integer word of the local region, any other sound with sound_word 0
+static qboolean MC_PresentVoices (const kpm_decl_t *d, const kpm_present_t *p, int i, char *why, int whysize)
+{
+	const kpm_voice_t	*v;
+	qboolean			list;
+	int					j, lo, hi;
+	const char			*what = MC_PresentRange (d, MCP_INT_WORD, &lo, &hi);
+
+	for (j = 0 ; j < KPM_MAX_VOICES ; j++)
+	{
+		if (!(p->flags & (KPM_PRESENT_VOICE0 << j)))
+			continue;
+		v = &p->voice[j];
+		list = v->sound == KPM_VOICE_LIST;
+		if (!list && (v->sound < 0 || v->sound > d->num_values))
+			return MC_Fail (why, whysize, "the declaration's present[%d].voice[%d].sound is %d (%d, or 0 to %d)", i, j,
+				v->sound, KPM_VOICE_LIST, d->num_values);
+		if (list && !d->sound_count)
+			return MC_Fail (why, whysize, "the declaration's present[%d].voice[%d].sound is %d, with no sound list",
+				i, j, v->sound);
+		if (list && (v->sound_word < lo || v->sound_word > hi))
+			return MC_Fail (why, whysize, "the declaration's present[%d].voice[%d].sound_word is %d (%s%d to %d)", i, j,
+				v->sound_word, what, lo, hi);
+		if (!list && v->sound_word)
+			return MC_Fail (why, whysize,
+				"the declaration's present[%d].voice[%d].sound_word is %d, with sound %d (0 unless sound is %d)", i, j,
+				v->sound_word, v->sound, KPM_VOICE_LIST);
+	}
+	return true;
+}
+
+// entry i's stat_value, with KPM_PRESENT_STAT: the first of KPM_STAT_VALUES movement values the module declares
+static qboolean MC_PresentStat (const kpm_decl_t *d, const kpm_present_t *p, int i, char *why, int whysize)
+{
+	int		hi = d->num_values - KPM_STAT_VALUES;
+
+	if ((p->flags & KPM_PRESENT_STAT) && (p->stat_value < 0 || p->stat_value > hi))
+		return MC_Fail (why, whysize,
+			"the declaration's present[%d].stat_value is %d (three values are needed, 0 to %d)", i, p->stat_value, hi);
 	return true;
 }
 
@@ -813,7 +899,8 @@ static qboolean MC_DeclPresent (movecode_t *m, char *why, int whysize)
 		p = &m->present[i];
 		memcpy (&m->present[i], m->image + d->present_offset + (size_t)i * sizeof(*p), sizeof(*p));
 		if (!MC_PresentMode (m, i, why, whysize) || !MC_PresentNumbers (p, i, why, whysize)
-			|| !MC_PresentWords (d, p, i, why, whysize) || !MC_PresentWheels (p, i, why, whysize)
+			|| !MC_PresentWords (d, p, i, why, whysize) || !MC_PresentVoices (d, p, i, why, whysize)
+			|| !MC_PresentStat (d, p, i, why, whysize) || !MC_PresentWheels (p, i, why, whysize)
 			|| !MC_PresentUnused (p, i, why, whysize))
 			return false;
 	}
@@ -855,7 +942,7 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 		return false;
 	m->words = d->state_floats + d->state_ints;
 	return MC_DeclRecord (m, why, whysize) && MC_DeclView (d, why, whysize) && MC_DeclLocal (m, why, whysize)
-		&& MC_DeclPresent (m, why, whysize);
+		&& MC_DeclSounds (m, why, whysize) && MC_DeclPresent (m, why, whysize);
 }
 
 // the exports, the memory's first image, the place of the module's records and its declaration
@@ -1202,6 +1289,11 @@ void Movecode_View (const movecode_t *m, int pm_type, movecode_view_t *view)
 	for (i = 0 ; i < m->present_count ; i++)
 		if (m->present[i].mode == pm_type)
 			view->present = &m->present[i];
+	if (view->present && m->decl.sound_count)
+	{
+		view->sounds = (const kpm_sound_t *)(m->image + m->decl.sound_offset);
+		view->num_sounds = m->decl.sound_count;
+	}
 }
 
 /*

@@ -5010,9 +5010,10 @@ def kpnp_vehicle_voice() -> Scene:
     looped sound whose loop starts past its first sample (the engine voice, on the entity's loop sound), and movement
     value 3 the skid's sound (the skid voice); the player drives as in kpnp_vehicle_bike, so the engine's pitch sweeps
     with its speed and the skid's volume follows the slip. Then the entity's loop sound changes (the engine voice starts
-    again on the new sound while the old one fades), value 3 is cleared (the skid voice lets go), and the player leaves
-    the module's movement type (the engine voice lets go and the entity's loop sound plays as any other). The prediction
-    misses nothing. The twin is the local protocol 32 client (its play is not captured)."""
+    the new sound at the share of its loop the old one had reached, and the two cross-fade over 30 ms), value 3 is
+    cleared (the skid voice lets go), and the player leaves the module's movement type (the engine voice lets go and
+    the entity's loop sound plays as any other). The prediction misses nothing. The twin is the local protocol 32 client
+    (its play is not captured)."""
     s = vehicle_drive(kpnp_vehicle_voice, PM_BIKE)
     s.frames = 480
     s.capture = True
@@ -5024,6 +5025,53 @@ def kpnp_vehicle_voice() -> Scene:
     s.sv(33, "ps", "sound", "gen/engine2.wav")
     s.sv(38, "ps", "valuesound", 3, "")
     s.sv(42, "ps", "pm_type", "normal")
+    return s
+
+
+LAYER_TONES = (  # the example car's sound list (vehicle.c): name, samples, rate (a tone of 0.3 radians a sample), cue
+    ("on0", 2205, 11025, 551),  # 526 Hz, its loop starting past its first sample
+    ("on1", 3200, 16000, 0),  # 764 Hz
+    ("on2", 4410, 22050, 0),  # 1,053 Hz
+    ("off0", 1800, 8000, 0),  # 382 Hz
+    ("off1", 2400, 12000, 0),  # 573 Hz
+    ("off2", 3600, 18000, 0),  # 859 Hz
+)
+LAYER_LATE = 2  # the layer registered late: the third on load
+# the sound table indices from 1, the late layer last: a level's sounds are loaded up to the first empty name, as a game
+# library's gi.soundindex leaves none
+LAYER_ORDER = (*(k for k in range(len(LAYER_TONES)) if k != LAYER_LATE), LAYER_LATE)
+LAYER_LATE_FRAME = 44  # the server frame of its configstring (about host frame 400)
+
+
+@scene
+def kpnp_vehicle_layers() -> Scene:
+    """The example car's engine in layers, heard through the client's mixer, whose output the play captures
+    (Scene.capture). Its sound list names six sounds: three recorded on load (gen/on0 to gen/on2) and three off
+    load (gen/off0 to gen/off2), each a generated tone of its own pitch and length (526, 764 and 1,053 Hz on
+    load, 382, 573 and 859 Hz off load; on0's loop starts past its first sample), played on two cross-fading
+    pairs of list voices (voices 0 and 1 on load, 4 and 5 off load). The stub game registers five of them as the
+    level starts (`cs sound`, sound indices 1 to 5) and the third on-load layer at server frame 44 (index 6), after
+    the drive has reached its speed range: until then that voice is silent, then it is heard (the developer line the
+    client prints for the missing name is unit.present's to check). The player drives the car
+    down gen_wide's corridor: full throttle for eight seconds up through the gears (each gear's engine speed
+    climbs through the layers, so the on-load pair cross-fades, and falls back at each change up), the throttle
+    let go (the off-load pair takes over, cross-fading as the car slows), then the brake for 1.45 s, until the
+    car all but stops and idles on the off-load pair's first layer. The prediction misses nothing. No twin:
+    protocol 32 does not take a wide level. The capture's hash pins what the mixer made of the voices: which
+    layer played when, their pitch and their cross-fades."""
+    s = new_wide(kpnp_vehicle_layers, frames=1560)
+    s.capture = True
+    s.settings += ("cl_run 1",)  # +forward and +back at the module's full throttle and brake (forwardmove 400)
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, (-30000, 128, 40))
+    for index, k in enumerate(LAYER_ORDER, 1):
+        name, frames, rate, cue = LAYER_TONES[k]
+        s.home_files[f"sound/gen/{name}.wav"] = cued_wav(frames, rate, cue)
+        s.sv(LAYER_LATE_FRAME if k == LAYER_LATE else 0, "cs", "sound", index, f"gen/{name}.wav")
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in ((140, "+forward"), (940, "-forward"), (1240, "+back"), (1385, "-back")):
+        s.cl(frame, command)
+    s.never.append("prediction miss")
     return s
 
 

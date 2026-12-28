@@ -192,11 +192,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *      units, each within KPM_MAX_EXTENT of 0, turned with the heading and vehicle_vec); a wheel whose bit i is set in the
  *      integer word contact_word smokes while the float word slip_word (0 to 1) is above smoke_slip (0 to 1).
  *    - KPM_PRESENT_VOICE0 << i: voice[i] plays looped. Its sound is KPM_VOICE_ENTITY, the player entity's own loop sound
- *      (which the game sets; it is then not played as the entity's loop too), or 1 to num_values: the sound whose index
- *      the game set in movement value sound - 1. Its float word pitch_word is the rate it plays at (1 as recorded,
- *      KPM_PRESENT_MIN_PITCH to KPM_PRESENT_MAX_PITCH; it is not filtered, so a higher rate aliases) and its float word
- *      volume_word its volume (0 to 1). A change of pitch or volume is heard the sound device's mix-ahead (s_mixahead)
- *      later. A sound the level did not register is silent.
+ *      (which the game sets; it is then not played as the entity's loop too), 1 to num_values: the sound whose index
+ *      the game set in movement value sound - 1, or KPM_VOICE_LIST: the sound list's entry that the integer word
+ *      sound_word names (from 0; one outside the list silences the voice for the frame). Its float word pitch_word is
+ *      the rate it plays at (1 as recorded, KPM_PRESENT_MIN_PITCH to KPM_PRESENT_MAX_PITCH; it is not filtered, so a
+ *      higher rate aliases) and its float word volume_word its volume (0 to 1). A change of pitch, volume or sound is
+ *      heard the sound device's mix-ahead (s_mixahead) later. A sound the level did not register is silent. How a
+ *      change of sound is heard is the client's, not part of this interface: this engine's client cross-fades the two
+ *      sounds over a short time (30 ms), starting the new one at the share of its loop the old one had reached, and a
+ *      change that comes during a cross-fade waits for it.
  *    - KPM_PRESENT_AIM (with KPM_PRESENT_CAMERA; not in an entry whose mode is 2 to 5, whose view the client turns or
  *      holds itself, nor 7 to 9, the dead and the frozen): while the player aims (the look moves, or attack is held),
  *      the camera turns to the view's yaw at aim_follow (per second, above 0, at most KPM_PRESENT_MAX_RATE), and back to
@@ -227,9 +231,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *      player's stat is then the server's.
  *    A local word that is not a number in its range turns its effect off for that frame. Roll has no word of its own:
  *    it is vehicle_vec[2].
+ *  - a sound list (sound_offset, sound_count): sound_count names (kpm_sound_t, at most KPM_MAX_SOUNDS) at sound_offset
+ *    in the memory's first image, read where they lie, from which the voices of KPM_VOICE_LIST play. Each is a sound as
+ *    the game library registers it (gi.soundindex's name), in printable ASCII without spaces (33 to 126), ended by a 0
+ *    within KPM_MAX_SOUND_NAME bytes, every byte after it 0. A name is only compared with the level's sound table, never
+ *    opened as a file or sent: one the table does not hold plays nothing. The game library registers the sounds its
+ *    module names with the rest of the level's sounds.
  * A declaration shorter than sizeof (kpm_decl_t), of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which
  * ends at state_offset), reads every later field as 0: no view rules (its modes are still predicted in the chase
- * camera), no local words, no presentation.
+ * camera), no local words, no presentation, no sound list.
  * Refused at load, with the module, in this order: a declaration whose size is neither KPM_DECL_SIZE_1 nor
  * sizeof (kpm_decl_t), num_modes outside 1 to KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values
  * outside 0 to KPM_NUM_VALUES, a negative count or more than KPM_MAX_STATE words, or a record or declaration that does
@@ -237,16 +247,19 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * with a bit that is not a KPM_VIEW_* one, or a heading_word that is not a float word of the record (0 to
  * state_floats - 1) with KPM_VIEW_CHASE_HEADING, or not 0 without it (the entries after the first num_modes are not
  * read); a local region with a negative count, more than KPM_MAX_LOCAL words together, or not inside the memory; a
- * presentation table whose present_count is outside 0 to num_modes, or, when present_count is above 0, whose
- * present_size is not sizeof (kpm_present_t) or that is not inside the memory (present_size is any when present_count
- * is 0); and for each entry: a mode not declared or in an earlier entry, flags that are not KPM_PRESENT_* bits,
- * KPM_PRESENT_SHAKE, KPM_PRESENT_LOOK or KPM_PRESENT_AIM without KPM_PRESENT_CAMERA, KPM_PRESENT_AIM in an entry whose
- * mode is 2 to 5 or 7 to 9, a number of a set flag that is not finite or is outside its range, a word that is not one
- * of its kind in the local region, a voice's sound outside 0 to num_values, with KPM_PRESENT_STAT a stat_value outside
- * 0 to num_values - KPM_STAT_VALUES (three values are needed), with KPM_PRESENT_SMOKE num_wheels outside 1
- * to KPM_MAX_WHEELS or a wheel's point not a number within KPM_MAX_EXTENT of 0, or a field that no set flag uses not 0
- * (all bits 0). A step's io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a module without a
- * declaration).
+ * sound list whose sound_count is outside 0 to KPM_MAX_SOUNDS or, when it is above 0, that is not inside the memory, or
+ * one of whose names is empty, is not ended within KPM_MAX_SOUND_NAME bytes, has a byte outside 33 to 126 before its
+ * end or one that is not 0 after it; a presentation table whose present_count is outside 0 to num_modes, or, when
+ * present_count is above 0, whose present_size is not sizeof (kpm_present_t) or that is not inside the memory
+ * (present_size is any when present_count is 0); and for each entry: a mode not declared or in an earlier entry, flags
+ * that are not KPM_PRESENT_* bits, KPM_PRESENT_SHAKE, KPM_PRESENT_LOOK or KPM_PRESENT_AIM without KPM_PRESENT_CAMERA,
+ * KPM_PRESENT_AIM in an entry whose mode is 2 to 5 or 7 to 9, a number of a set flag that is not finite or is outside
+ * its range, a word that is not one of its kind in the local region, a voice's sound that is neither KPM_VOICE_LIST nor
+ * 0 to num_values, KPM_VOICE_LIST with no sound list, a sound_word that is not an integer word of the local region
+ * (with KPM_VOICE_LIST) or not 0 (without), with KPM_PRESENT_STAT a stat_value outside 0 to
+ * num_values - KPM_STAT_VALUES (three values are needed), with KPM_PRESENT_SMOKE num_wheels outside 1 to KPM_MAX_WHEELS
+ * or a wheel's point not a number within KPM_MAX_EXTENT of 0, or a field that no set flag uses not 0 (all bits 0). A
+ * step's io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a module without a declaration).
  * Advice, not checked: a module that integrates over a command's msec integrates at a fixed step (8 ms, say) and keeps
  * the command time left over in an integer word of its record (the carry): a command adds its msec and runs every whole
  * step the carry then holds, so the module handles the same at any command rate. To be drawn smoothly it writes
@@ -257,6 +270,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * command starts from them) are the aim the game library shoots along. A module that limits the aim (an arc about its
  * vehicle, a pitch) limits them there: the presentation does not, and the server reads none of it. The client also
  * holds the look's pitch to the engine's own limit whatever the module writes, so only a narrower pitch is the step's.
+ * Advice, not checked: a sound recorded at several engine speeds (layers, each a seamless loop) plays best on two
+ * voices of KPM_VOICE_LIST: between the speeds of layers k and k + 1, layer k plays on one voice and k + 1 on the other,
+ * their volume words share the blend and each pitch word is the engine's speed over its layer's; a voice moves to its
+ * next layer (sound_word) while its volume is 0. Layers that loop over the same number of engine cycles, from the same
+ * point of the cycle, keep their phase when a heard voice changes its sound. An engine recorded on load and off load
+ * takes two such pairs, the load sharing their volumes.
  * Not part of this interface, and nothing a module relies on: while a mode's chase camera is the module's, this
  * engine's client draws its crosshair where the view's line meets the world rather than at the screen's centre.
  *
@@ -274,13 +293,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * These gates are enforced at the server's door: a server closes, at its HELLO, a remote client that lacks a gate its
  * module needs. A client does not check that they are active; it plays what its server sends.
  *
- * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes (its view rules, local words
- * and presentation), presentation entries of sizeof (kpm_present_t) bytes (present_size), and these KPM_PRESENT_*
- * flags and ranges. Until a release carries it, it is edited in place, and its entry grows in place (it is 208 bytes,
- * with the stat). After a release, a longer declaration, a different present_size, a new flag or a new range takes a new
- * gate name, never growth under this one. A module whose declaration is longer than KPM_DECL_SIZE_1 is played only by
- * clients on which KP_DRAFT_MOVE_PRESENT_1 is active: a server that runs one closes any other remote client at its
- * HELLO.
+ * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes (its view rules, local words,
+ * presentation and sound list), presentation entries of sizeof (kpm_present_t) bytes (present_size), and these
+ * KPM_PRESENT_* flags and ranges. Until a release carries it, it is edited in place, and its entry grows in place (it
+ * is 288 bytes, with the aim, eight voices and the stat; the declaration is 248 bytes, with the sound list). After a
+ * release, a longer declaration, a different present_size, a new flag or a new range takes a new gate name, never
+ * growth under this one. A module whose declaration is longer than KPM_DECL_SIZE_1 is played only by clients on which
+ * KP_DRAFT_MOVE_PRESENT_1 is active: a server that runs one closes any other remote client at its HELLO.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -309,8 +328,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_AXIS_TOLERANCE	(1.0f / 4096)	// how far an oriented trace's axes may be from unit length and right angles
 #define KPM_MAX_LOCAL		64			// a step's local words (floats and integers together), at most
 #define KPM_MAX_WHEELS		4			// a presentation's smoking wheels, at most
-#define KPM_MAX_VOICES		4			// a presentation's voices
+#define KPM_MAX_VOICES		8			// a presentation's voices
 #define KPM_VOICE_ENTITY	0			// kpm_voice_t.sound: the player entity's own loop sound
+#define KPM_VOICE_LIST		-1			// kpm_voice_t.sound: the sound list's entry that the integer word sound_word names
+#define KPM_MAX_SOUNDS		256			// a declaration's sound list, at most
+#define KPM_MAX_SOUND_NAME	64			// the bytes of one of its names, the terminating 0 included
 
 // the ranges of a presentation's numbers (kpm_present_t) and of the local words it reads
 #define KPM_PRESENT_MAX_SPEED		65536.0f	// speed[], units a second
@@ -332,9 +354,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_PRESENT_SHAKE		8		// the camera shakes (with KPM_PRESENT_CAMERA)
 #define KPM_PRESENT_LOOK		16		// the camera looks into a turn (with KPM_PRESENT_CAMERA)
 #define KPM_PRESENT_SMOKE		32		// the wheels smoke
-#define KPM_PRESENT_VOICE0		64		// KPM_PRESENT_VOICE0 << i: voice[i] plays
-#define KPM_PRESENT_AIM			1024	// the camera turns to the aim while the player aims (with KPM_PRESENT_CAMERA)
-#define KPM_PRESENT_STAT		2048	// a status-bar stat from a float word of the record (the game's numbers in movement values)
+#define KPM_PRESENT_VOICE0		64		// KPM_PRESENT_VOICE0 << i: voice[i] plays (64 to 8192)
+#define KPM_PRESENT_AIM			16384	// the camera turns to the aim while the player aims (with KPM_PRESENT_CAMERA)
+#define KPM_PRESENT_STAT		32768	// a status-bar stat from a float word of the record (the game's numbers in movement values)
 #define KPM_PRESENT_ALL			((KPM_PRESENT_STAT << 1) - 1)
 
 // a KPM_PRESENT_STAT entry's movement values, from stat_value, each read as a uint32_t
@@ -491,14 +513,25 @@ typedef struct
 	int32_t		present_count;			// its entries, 0 to num_modes
 	int32_t		present_size;			// sizeof (kpm_present_t) in the header the module was built with (any when
 										// present_count is 0)
+	int32_t		sound_offset;			// where in the memory's first image the sound list lies (any when it has none)
+	int32_t		sound_count;			// its names, 0 to KPM_MAX_SOUNDS
 } kpm_decl_t;
+
+// one name of the declaration's sound list: a sound as the game library registers it (gi.soundindex's name), ended by 0
+typedef struct
+{
+	char		name[KPM_MAX_SOUND_NAME];
+} kpm_sound_t;
 
 // one of a presentation's voices (kpm_present_t.voice)
 typedef struct
 {
-	int32_t		sound;				// KPM_VOICE_ENTITY, or 1 to num_values: the sound index in movement value sound - 1
+	int32_t		sound;				// KPM_VOICE_ENTITY, KPM_VOICE_LIST, or 1 to num_values: the sound index in movement
+									// value sound - 1
 	int32_t		pitch_word;			// a float word of the local region: the rate it plays at, 1 as recorded
 	int32_t		volume_word;		// a float word of the local region: 0 to 1
+	int32_t		sound_word;			// with KPM_VOICE_LIST: an integer word of the local region, the list's entry (from
+									// 0); else 0
 } kpm_voice_t;
 
 // how the client presents its own player in one declared mode: an entry of the table at kpm_decl_t.present_offset
@@ -536,10 +569,15 @@ _Static_assert (offsetof (kpm_otrace_t, out) == 88, "kpm_otrace_t's answer start
 _Static_assert (sizeof (kpm_strace_t) == 92, "kpm_strace_t is 92 bytes");
 _Static_assert (offsetof (kpm_strace_t, out) == 32, "kpm_strace_t's answer starts at 32");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
-_Static_assert (sizeof (kpm_voice_t) == 12, "kpm_voice_t is 12 bytes");
-_Static_assert (sizeof (kpm_present_t) == 208, "kpm_present_t is 208 bytes");
+_Static_assert (sizeof (kpm_voice_t) == 16, "kpm_voice_t is 16 bytes");
+_Static_assert (sizeof (kpm_sound_t) == KPM_MAX_SOUND_NAME, "kpm_sound_t is one name");
+_Static_assert (sizeof (kpm_present_t) == 288, "kpm_present_t is 288 bytes");
+_Static_assert (offsetof (kpm_present_t, aim_hold) == 276, "the aim follows the eight voices");
+_Static_assert (offsetof (kpm_present_t, stat_value) == 284, "the stat follows the aim");
 _Static_assert ((KPM_PRESENT_VOICE0 << KPM_MAX_VOICES) == KPM_PRESENT_AIM, "the aim's bit follows the voices'");
-_Static_assert (sizeof (kpm_decl_t) == 240, "kpm_decl_t is 240 bytes");
+_Static_assert ((KPM_PRESENT_AIM << 1) == KPM_PRESENT_STAT, "the stat's bit follows the aim's");
+_Static_assert (sizeof (kpm_decl_t) == 248, "kpm_decl_t is 248 bytes");
+_Static_assert (offsetof (kpm_decl_t, sound_offset) == 240, "the sound list follows the presentation's fields");
 _Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, view), "a 1.23 declaration ends where the view rules begin");
 
 #endif
