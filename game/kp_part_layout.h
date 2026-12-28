@@ -102,7 +102,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   than 4194304 bytes of values at the time of the call (KP-RFC 0003, Section 4.5's defaults, which this engine's
 //   client states). The layouts' table takes one entry more than the highest layout set and 128 bytes a group; the
 //   other tables' entries are as kp_wide_tables.h counts them.
-// - KP_PART_LAYOUT_OK: the layout holds the groups as given, no value rounded; count 0 empties it.
+// - KP_PART_LAYOUT_OK: the layout holds the groups as given, no value rounded; count 0 empties it, and is never
+//   refused for room.
 // Once a layout is set, a later DeclareTables (KP_DRAFT_WIDE_TABLES_1) in the same SpawnEntities counts the layouts'
 // table's entries too, and refuses tables that would take the level past the bound with them.
 //

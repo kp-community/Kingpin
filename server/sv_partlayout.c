@@ -102,9 +102,12 @@ static int32_t KP_EXT_CALL PL_SetLayout (int32_t layout, const kp_part_group_dra
 		PL_GameGroup (&groups[i], &in[i]);
 	if (count > 0 && !PL_GroupsValid (in, count))
 		return KP_PART_LAYOUT_BAD_VALUE;
-	PL_Need (layout, count, &entries, &bytes);
-	if (!SV_TablesFit (NULL, entries, bytes))
-		return KP_PART_LAYOUT_NO_ROOM;
+	if (count > 0)
+	{
+		PL_Need (layout, count, &entries, &bytes);
+		if (!SV_TablesFit (NULL, entries, bytes))
+			return KP_PART_LAYOUT_NO_ROOM;
+	}
 	memset (&pl_layouts[layout], 0, sizeof(pl_layouts[layout]));
 	memcpy (pl_layouts[layout].groups, in, (size_t)count * sizeof(in[0]));
 	pl_layouts[layout].count = count;

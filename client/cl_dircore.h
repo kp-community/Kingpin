@@ -45,7 +45,7 @@ typedef struct
 {
 	vec3_t		shift;		// added to the entity's drawn origin and old origin
 	vec3_t		angles;		// the group's model angles
-	qboolean	turned;		// the group turned by a direction (a local turn other than none)
+	qboolean	turned;		// the group turns by a direction the entity has (also when that turn comes to none)
 } grouppose_t;
 // the pose of group on an entity drawn with angles and scale (the entity's scale value: 0 normal, the model grown by
 // 1 + scale and lifted 24 * scale) and direction dir ([PITCH], [YAW]; NULL: none), as game/kp_part_layout.h defines it:

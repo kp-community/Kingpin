@@ -32,7 +32,8 @@ See the GNU General Public License for more details.
 //                           member's rule refuses, in the first and in the last group; parts two
 //                           groups name; before NO_ROOM (the budget not asked)
 //                           NO_ROOM: the budget asked with sizes NULL, the table's entries and     no_room
-//                           bytes with this layout (above the highest, below it, its emptying)
+//                           bytes with this layout (above the highest, below it); an emptying call
+//                           never asks it
 //                           OK: values kept bit for bit (-0, a denormal, every range's ends)       values
 //                           count 0 with groups or NULL empties; NULL groups with count 0 is OK    empty
 //                           a refused call (BAD_VALUE, NO_ROOM) keeps the layout as it was          refused_keeps
@@ -357,9 +358,16 @@ static void test_no_room (void)
 	TEST_CHECK (SV_PartLayoutEntries () == 8);
 	fake_tables_fit = true;
 	TEST_CHECK (t->SetLayout (3, g, 2) == KP_PART_LAYOUT_OK);
-	TEST_CHECK (t->SetLayout (7, NULL, 0) == KP_PART_LAYOUT_OK);		// the highest emptied
-	TEST_CHECK (fake_fit_entries == 4 && fake_fit_bytes == 2 * 128);
+	TEST_CHECK (fake_fit_calls == 5 && fake_fit_entries == 8 && fake_fit_bytes == 3 * 128);
+	TEST_CHECK (t->SetLayout (7, NULL, 0) == KP_PART_LAYOUT_OK);		// the highest emptied: the budget not asked
+	TEST_CHECK (fake_fit_calls == 5);
 	TEST_CHECK (SV_PartLayoutEntries () == 4);
+	fake_tables_fit = false;
+	TEST_CHECK (t->SetLayout (3, g, 0) == KP_PART_LAYOUT_OK);		// emptying is never refused for room
+	TEST_CHECK (fake_fit_calls == 5);
+	CheckLayout (3, NULL, 0);
+	TEST_CHECK (SV_PartLayoutEntries () == 0);
+	fake_tables_fit = true;
 }
 
 // the groups are kept as given, every value bit for bit: -0, a denormal and each range's ends
@@ -426,7 +434,6 @@ static void test_refused_keeps (void)
 	CheckLayout (4, g, 2);
 	fake_tables_fit = false;
 	TEST_CHECK (t->SetLayout (4, bad, 1) == KP_PART_LAYOUT_NO_ROOM);
-	TEST_CHECK (t->SetLayout (4, NULL, 0) == KP_PART_LAYOUT_NO_ROOM);
 	CheckLayout (4, g, 2);
 	TEST_CHECK (SV_PartLayoutEntries () == 5);
 }

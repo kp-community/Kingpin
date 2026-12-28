@@ -898,39 +898,45 @@ static void Tables_ValueLine (const char *check, int status, int expect, const c
 
 // the declarations the extension refuses, from the start of SpawnEntities: a sound table below its classic size, a model
 // table one below what the map's brush models take, and a sum one past the bound
-static void Tables_Refused (void)
+static void Tables_Refused (const int size[3])
 {
 	kp_wide_tables_info_t	info;
 	int						need = KP_WIDE_TABLES_CLASSIC_MODELS;
 
-	Tables_Line ("declare_low", wtab->DeclareTables (tables_size[0], KP_WIDE_TABLES_CLASSIC_SOUNDS - 1, tables_size[2]),
+	Tables_Line ("declare_low", wtab->DeclareTables (size[0], KP_WIDE_TABLES_CLASSIC_SOUNDS - 1, size[2]),
 		KP_WIDE_TABLES_BAD_VALUE);
 	if (wtab->GetTables (&info) == KP_WIDE_TABLES_OK && info.brush_models + 3 > need)
 		need = info.brush_models + 3;
-	Tables_Line ("declare_brush", wtab->DeclareTables (need - 1, tables_size[1], tables_size[2]), KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("declare_brush", wtab->DeclareTables (need - 1, size[1], size[2]), KP_WIDE_TABLES_BAD_VALUE);
 	Tables_Line ("declare_big", wtab->DeclareTables (20000, 12000, KP_WIDE_TABLES_MAX_ENTRIES - 1952 - 2 * 20000 - 12000 + 1),
 		KP_WIDE_TABLES_BAD_VALUE);
 }
 
-// the level's declaration: the refused ones, the line's own (`tables declare STATUS M S I`), and a second with fewer models
-static void Tables_Declare (void)
+// a declaration of size[0] models, size[1] sounds and size[2] images, as a line `WHAT STATUS M S I` (`WHAT: no table`
+// without the table): the refused ones, this one, and when it is accepted a second with fewer models
+static void Tables_DeclareSizes (const char *what, const int size[3])
 {
 	int		status;
 
-	if (!tables_asked)
-		return;
 	if (!wtab)
 	{
-		(gi.dprintf) ("tables declare: no table\n");
+		(gi.dprintf) ("%s: no table\n", what);
 		return;
 	}
-	Tables_Refused ();
-	status = wtab->DeclareTables (tables_size[0], tables_size[1], tables_size[2]);
-	level_tables = status == KP_WIDE_TABLES_OK;
-	(gi.dprintf) ("tables declare %d %d %d %d\n", status, tables_size[0], tables_size[1], tables_size[2]);
-	if (level_tables)	// (after a refusal a second call is refused the same way)
-		Tables_Line ("declare_shrink", wtab->DeclareTables (tables_size[0] - 1, tables_size[1], tables_size[2]),
-			KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Refused (size);
+	status = wtab->DeclareTables (size[0], size[1], size[2]);
+	(gi.dprintf) ("%s %d %d %d %d\n", what, status, size[0], size[1], size[2]);
+	if (status != KP_WIDE_TABLES_OK)
+		return;		// (after a refusal a second call is refused the same way)
+	level_tables = true;
+	Tables_Line ("declare_shrink", wtab->DeclareTables (size[0] - 1, size[1], size[2]), KP_WIDE_TABLES_BAD_VALUE);
+}
+
+// the level's declaration, from its tables line (`tables declare STATUS M S I`)
+static void Tables_Declare (void)
+{
+	if (tables_asked)
+		Tables_DeclareSizes ("tables declare", tables_size);
 }
 
 // tables M S I: of frame 0, the declaration of its own map, made as it spawned (Tables_Ask); of a later frame, the one
@@ -946,25 +952,17 @@ static void Scene_Tables (int argc, char **argv)
 	tables_pending = true;
 }
 
-// declaretables M S I: of frame 0, a declaration at its place among the map's frame-0 lines, after what the lines above
-// it set (`declaretables STATUS M S I`)
+// declaretables M S I: of frame 0, the level's declaration (Tables_DeclareSizes) at its place among the map's frame-0
+// lines, after what the lines above it set (`declaretables STATUS M S I`)
 static void Scene_DeclareTables (int argc, char **argv)
 {
-	int		size[3], status;
+	int		size[3];
 
 	Scene_Need (argc, 3, argv[2]);
-	if (!wtab)
-	{
-		(gi.dprintf) ("declaretables: no table\n");
-		return;
-	}
 	size[0] = Scene_Int (argv[3], 1, 1000000);
 	size[1] = Scene_Int (argv[4], 1, 1000000);
 	size[2] = Scene_Int (argv[5], 1, 1000000);
-	status = wtab->DeclareTables (size[0], size[1], size[2]);
-	if (status == KP_WIDE_TABLES_OK)
-		level_tables = true;
-	(gi.dprintf) ("declaretables %d %d %d %d\n", status, size[0], size[1], size[2]);
+	Tables_DeclareSizes ("declaretables", size);
 }
 
 // whether a frame-0 line of the map about to spawn is a tables line, and its sizes: the lines from the next to run to the

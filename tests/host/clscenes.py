@@ -5691,6 +5691,7 @@ def kpnp_part_layout() -> Scene:
         s.sv(12, "dir", b.number, 90, 30)
     s.sv(18, "dir", k, 150, -20)
     s.sv(26, "elayout", k, 0)
+    s.state.append(" partlayout=1")  # the client-state log holds the number the client was sent
     bodies = (player, plain, seven)
     sample(s, 70, *bodies)
     turned = [replace(b, direction=(30, 90)) for b in bodies]

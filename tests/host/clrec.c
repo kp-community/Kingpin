@@ -38,7 +38,9 @@ See the GNU General Public License for more details.
  *                                              to none; an entity that never had one writes no dir;
  *                                              shape=<kind>,<mins>,<maxs> (three numbers each) when its own collision
  *                                              shape (cl_parse_shapes) changed, shape=- when it went to none; an
- *                                              entity that never had one writes no shape
+ *                                              entity that never had one writes no shape; partlayout=<n> when its
+ *                                              part layout number (cl_entlayouts) changed, 0 for none; an entity
+ *                                              that never had one writes no partlayout
  *   x <number>                                 an entity of the last frame that is not in this one
  *   c <serverframe>                            the end of the frame
  *   out <seq> rel= ack= relack= len= sha= [cmd field=...]      a datagram the client sent, with its move command
@@ -83,6 +85,7 @@ static player_state_t	ps_seen;
 static entity_state_t	ent_seen[MAX_EDICTS];
 static entdir_t			dir_seen[MAX_EDICTS];	// the direction last written (none: not set)
 static cmentshape_t		shape_seen[MAX_EDICTS];	// the shape last written (none: kind CM_ENTSHAPE_NONE)
+static byte				partlayout_seen[MAX_EDICTS];	// the part layout number last written (0: none)
 static qboolean			in_frame[MAX_EDICTS];	// in the last frame written
 
 // a datagram's 32-bit word at p
@@ -288,8 +291,18 @@ static qboolean Shape (int n, const cmentshape_t *now)
 	return true;
 }
 
-// the line of entity n of the frame (its parse slot's state s and shape): the fields, the direction and the shape that
-// changed since they were last written; written when something did, or with always
+// " partlayout=<n>" when entity n's part layout number is not the one last written; returns whether it wrote
+static qboolean PartLayout (int n)
+{
+	if (cl_entlayouts[n] == partlayout_seen[n])
+		return false;
+	RR_Printf (&buf, " partlayout=%d", cl_entlayouts[n]);
+	partlayout_seen[n] = cl_entlayouts[n];
+	return true;
+}
+
+// the line of entity n of the frame (its parse slot's state s and shape): the fields, the direction, the shape and the
+// part layout number that changed since they were last written; written when something did, or with always
 static void EntityLine (int n, const entity_state_t *s, const cmentshape_t *shape, qboolean always)
 {
 	size_t		start = buf.len;
@@ -299,6 +312,7 @@ static void EntityLine (int n, const entity_state_t *s, const cmentshape_t *shap
 	changed = RR_PutChanged (&buf, rr_entstate_fields, s, &ent_seen[n], NULL) != 0;
 	changed |= Direction (n);
 	changed |= Shape (n, shape);
+	changed |= PartLayout (n);
 	if (changed || always)
 		RR_Printf (&buf, "\n");
 	else

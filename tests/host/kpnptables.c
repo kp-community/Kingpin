@@ -296,8 +296,8 @@ int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size
 
 // the words of a group's text, as PL_LayoutText writes them (eight digits each)
 #define	LT_WORD(n)			((n) * 8)
-#define	LT_YAW_FACTOR		2
 #define	LT_TURN				1
+#define	LT_YAW_FACTOR		2
 #define	LT_YAW_MIN			4
 #define	LT_YAW_MAX			5
 #define	LT_FRAME_RULE		14

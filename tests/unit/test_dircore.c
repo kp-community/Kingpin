@@ -250,9 +250,8 @@ static void test_lerp_through_180 (void)
 }
 
 // A player's own models as the client turned them about the entity's own up axis (by the direction's yaw less the
-// entity's), then about the turned right axis (by CL_DIR_PITCH_SHARE of the direction's pitch): the angles' bits for
-// each entity and direction. For a level entity (pitch and roll 0) and a direction pitched from -90 to 90 the client's
-// own turn gives these bits exactly; the other rows record what the turn in the entity's frame draws otherwise
+// entity's), then about the turned right axis (by CL_DIR_PITCH_SHARE of the direction's pitch): the angles' bits for a
+// level entity (pitch and roll 0) and a direction pitched from -90 to 90, which the client's own turn gives exactly
 static const struct
 {
 	vec3_t		angles;
@@ -274,40 +273,48 @@ static const struct
 	{{0, 45, 0}, {-89.5f, -135}, {0xc1eeaaab, 0xc3070000, 0x00000000}},
 	{{0, 10, 0}, {45, -170}, {0x41700000, 0xc32a0000, 0x00000000}},
 	{{0, -150, 0}, {1e-5f, 179.9f}, {0x365fb23b, 0x4333e666, 0x00000000}},
-	// level, pitched beyond 90: now the same line the other way round
-	{{0, 20, 0}, {120, 50}, {0x42200000, 0x42480000, 0x00000000}},
-	{{0, 20, 0}, {-150, -60}, {0xc2480000, 0xc2700000, 0x00000000}},
-	{{0, 0, 0}, {180, 10}, {0x42700000, 0x41200000, 0x00000000}},
-	// tilted
-	{{1e-3f, 179, 1e-3f}, {0, -179}, {0x3a879106, 0xc332ffff, 0x3a7cd5e9}},
-	{{20, 40, 0}, {30, 40}, {0x41effffe, 0x421fffff, 0x80000000}},
-	{{0, 40, 30}, {0, -140}, {0x3628129a, 0xc30bffff, 0xc1f00000}},
-	{{0, 40, 56}, {0, -140}, {0x368b56ac, 0xc30bffff, 0xc25fffff}},
-	{{0, 40, -30}, {0, -140}, {0xb628129a, 0xc30bffff, 0x41f00000}},
-	{{20, 40, 30}, {45, -60}, {0xc188a0ef, 0xc2592efd, 0x4177c881}},
-	{{-20, -100, 0}, {-45, 10}, {0xc0ef6e57, 0x415ba492, 0x41975087}},
-	{{-35, -150, -56}, {-80, 170}, {0xc1403614, 0x4324dcc1, 0xc282af5e}},
-	{{89, 10, 0}, {30, 100}, {0x3e31cde2, 0x42dbff3c, 0xc2b207c7}},
-	{{-89, 10, 0}, {-30, -100}, {0x419bf7f4, 0xc2b5f44f, 0xc2aaae8e}},
-	{{89, 10, 20}, {-60, 50}, {0x42377875, 0x42b2ec65, 0xc284d0b0}},
-	{{-89, -170, -20}, {60, 10}, {0x428ddf9d, 0xc3150357, 0x4332f3ed}},
-	{{80, 10, 0}, {30, 10}, {0x42b3ffff, 0x41200000, 0x00000000}},
-	{{-80, 10, 0}, {-30, 10}, {0xc2b3ffff, 0x41200000, 0x00000000}},
-	{{80, 10, 25}, {30, 10}, {0x42ab625f, 0xc2875e3a, 0x42cca1bd}},
-	{{90, 0, 0}, {0, 45}, {0x42340000, 0x42b40000, 0xc2b40000}},
-	{{0, 0, 180}, {0, 90}, {0xb6a8129a, 0xc2b40000, 0x43340000}},
-	{{1e-3f, -60, 1e-3f}, {-42, 133}, {0xc16004e8, 0x4304fff3, 0xba4a7891}},
-	{{-1e-3f, -60, -1e-3f}, {-42, 133}, {0xc15ffb15, 0x4305000b, 0x3a4a7806}},
-	{{1e-5f, -60, 1e-5f}, {-42, 133}, {0xc160000c, 0x4304ffff, 0xb70194ac}},
-	{{-1e-5f, -60, -1e-5f}, {-42, 133}, {0xc15ffff2, 0x4304ffff, 0x370194ab}},
 };
 
-// the client's own turn: the level rows with a direction pitched from -90 to 90 bit for bit, no shift; every other row
-// the turn in the entity's frame
+// entities and directions for which the client's own turn is the turn in the entity's frame
+static const struct
+{
+	vec3_t		angles;
+	float		dir[2];
+} own_turn_frame_rows[] =
+{
+	// level, pitched beyond 90: the same line the other way round
+	{{0, 20, 0}, {120, 50}},
+	{{0, 20, 0}, {-150, -60}},
+	{{0, 0, 0}, {180, 10}},
+	// tilted
+	{{1e-3f, 179, 1e-3f}, {0, -179}},
+	{{20, 40, 0}, {30, 40}},
+	{{0, 40, 30}, {0, -140}},
+	{{0, 40, 56}, {0, -140}},
+	{{0, 40, -30}, {0, -140}},
+	{{20, 40, 30}, {45, -60}},
+	{{-20, -100, 0}, {-45, 10}},
+	{{-35, -150, -56}, {-80, 170}},
+	{{89, 10, 0}, {30, 100}},
+	{{-89, 10, 0}, {-30, -100}},
+	{{89, 10, 20}, {-60, 50}},
+	{{-89, -170, -20}, {60, 10}},
+	{{80, 10, 0}, {30, 10}},
+	{{-80, 10, 0}, {-30, 10}},
+	{{80, 10, 25}, {30, 10}},
+	{{90, 0, 0}, {0, 45}},
+	{{0, 0, 180}, {0, 90}},
+	{{1e-3f, -60, 1e-3f}, {-42, 133}},
+	{{-1e-3f, -60, -1e-3f}, {-42, 133}},
+	{{1e-5f, -60, 1e-5f}, {-42, 133}},
+	{{-1e-5f, -60, -1e-5f}, {-42, 133}},
+};
+
+// the client's own turn: the level rows bit for bit, no shift; the others the turn in the entity's frame
 static void test_own_turn (void)
 {
 	partgroup_t	own = OwnTurn ();
-	int			i, exact = 0;
+	int			i;
 
 	for (i=0 ; i<(int)(sizeof(own_turn_rows) / sizeof(own_turn_rows[0])) ; i++)
 	{
@@ -315,20 +322,15 @@ static void test_own_turn (void)
 		grouppose_t	pose;
 		float		want[3];
 
-		if (angles[PITCH] != 0 || angles[ROLL] != 0 || fabsf (dir[PITCH]) > 90)
-		{
-			CheckPose (angles, 0, dir, &own, 1e-4);
-			continue;
-		}
 		memcpy (want, own_turn_rows[i].out, sizeof(want));
 		CL_DirGroupPose (angles, 0, dir, &own, &pose);
 		TEST_CHECK_ (SameBits (pose.angles, want, 3), "row %d: (%g %g) the same bits", i, dir[PITCH], dir[YAW]);
 		TEST_MSG ("(%.9g %.9g %.9g), want (%.9g %.9g %.9g)", pose.angles[0], pose.angles[1], pose.angles[2], want[0],
 			want[1], want[2]);
 		TEST_CHECK_ (SameBits (pose.shift, zero3, 3) && pose.turned, "row %d: no shift, turned", i);
-		exact++;
 	}
-	TEST_CHECK (exact == 14);
+	for (i=0 ; i<(int)(sizeof(own_turn_frame_rows) / sizeof(own_turn_frame_rows[0])) ; i++)
+		CheckPose (own_turn_frame_rows[i].angles, 0, own_turn_frame_rows[i].dir, &own, 1e-4);
 }
 
 // no turn (the entity's angles, or the direction's with no direction): the angles bit for bit, a shift of k E offset,

@@ -158,10 +158,10 @@ static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_part_layouts");
 	const partgroup_t	*groups;
 	char				text[PL_TEXT_MAX + 1];
-	int					layout, n;
+	int					layout, n, entries = svk_layout ? SV_PartLayoutEntries () : 0;
 	kpnp_result			r;
 
-	for (layout = 1; svk_layout && layout < SV_PartLayoutEntries (); layout++)
+	for (layout = 1; layout < entries; layout++)
 	{
 		groups = SV_PartLayout (layout, &n);
 		if (!groups || !PL_LayoutText (groups, n, text, sizeof(text)))

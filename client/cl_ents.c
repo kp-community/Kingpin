@@ -2138,10 +2138,11 @@ CL_AddMoneyBag
 
 RAFAEL: the money bag some players carry on their back (RF2_MONEYBAG), drawn from ent laid out as an attached model
 (CL_PartPose), at its first frame and pitched 30 degrees more: its offset turns with that pose's angles when they
-turned by the direction, else with the entity's angles (s1->angles).
+turned by the direction, else with the entity's angles (s1->angles). ent is left for the models drawn after it with
+the entity's frame and skin number.
 ===============
 */
-static void CL_AddMoneyBag (const entity_t *ent, const entity_state_t *s1)
+static void CL_AddMoneyBag (entity_t *ent, const entity_state_t *s1)
 {
 	entity_t	bag;
 	const float	*by = s1->angles;
@@ -2165,6 +2166,15 @@ static void CL_AddMoneyBag (const entity_t *ent, const entity_state_t *s1)
 	VectorAdd (bag.oldorigin, v, bag.oldorigin);
 	bag.angles[0] += 30;
 	V_AddEntity (&bag, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
+	ent->frame = s1->frame;
+	ent->skinnum = s1->skinnum;
+	if (cl_partdraw.empty)
+	{	// nothing is laid out: the origin and the pitch are left with the bag's offset and its 30 degrees added and
+		// taken away again, which does not always give the same bits back
+		VectorSubtract (bag.origin, v, ent->origin);
+		VectorSubtract (bag.oldorigin, v, ent->oldorigin);
+		ent->angles[0] = bag.angles[0] - 30;
+	}
 }
 
 /*
@@ -2286,11 +2296,15 @@ static void CL_AddEntityFlames (const entity_t *ent, entity_state_t *s1)
 {
 	entity_t	posed;
 	vec3_t		start;
+	qboolean	second = (s1->renderfx2 & RF2_FLAMETHROWER) || flame_juncs2[s1->number];
+	qboolean	first = ((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT)) || flame_heads[s1->number];
 
+	if (!second && !first)
+		return;
 	CL_PartPose (ent, 3, PART_SITE_OWN, &posed);
-	if ((s1->renderfx2 & RF2_FLAMETHROWER) || flame_juncs2[s1->number])
+	if (second)
 		CL_FlameThrowerEffects2 (&posed, s1, 0);
-	if (((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT)) || flame_heads[s1->number])
+	if (first)
 	{
 		if (!(s1->renderfx2 & RF2_FLAMESHOOTER_MOD))
 		{
@@ -2727,11 +2741,7 @@ void CL_AddPacketEntities (frame_t *frame)
 				unsigned	drawn = CL_AddPlayerModel (&ent, s1, anim_handle);
 
 				if (s1->renderfx2 & RF2_MONEYBAG)
-				{
 					CL_AddMoneyBag (&ent, s1);
-					ent.frame = s1->frame;		// the shell and the server parts are drawn with these
-					ent.skinnum = s1->skinnum;
-				}
 				CL_AddPlayerServerParts (&ent, s1, drawn);
 			}
 			else
