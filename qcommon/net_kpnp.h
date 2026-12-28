@@ -56,9 +56,9 @@ See the GNU General Public License for more details.
 #define	NETKPNP_ACK_DELAY_MS	25
 
 // the library's clock, in microseconds: moved on from real time (curtime, which the frame loop sets), or under fixedtime
-// from the frames' game time, and never back. One step counts at most a second (NETKPNP_STEP_MAX_MS): a longer one
-// means the process was blocked, which is not silence from the peer. Reading the system clock instead would move
-// protocol 32's clock in mid-frame.
+// from the frames' game time, and never back. One step counts at most a second: a longer one means the process was
+// blocked, which is not silence from the peer. Reading the system clock instead would move protocol 32's clock in
+// mid-frame.
 typedef struct
 {
 	uint64_t	now;

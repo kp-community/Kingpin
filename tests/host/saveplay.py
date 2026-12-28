@@ -47,7 +47,6 @@ import shutil
 import sys
 from pathlib import Path
 
-import cldiff
 import play
 import twinstats
 
@@ -187,16 +186,6 @@ def read_tail(path: Path) -> str:
     return f"frames={len(c)} last{FRAMES}={hashlib.sha256(chr(10).join(c[-FRAMES:]).encode()).hexdigest()[:16]}"
 
 
-def read_events(out: Path) -> list[twinstats.Event]:
-    """the events of the structured log a session left in out: each one's name and its keys"""
-    events = []
-    for line in twinstats.log_lines(out) or []:
-        keys = dict(w.split("=", 1) for w in cldiff.split_quoted(line) if "=" in w)
-        if "ev" in keys:
-            events.append((keys.pop("ev"), keys))
-    return events
-
-
 def in_flight(events: list[twinstats.Event]) -> tuple[dict[str, int], list[str]]:
     """each KPNP connection's datagrams the server sent less those the client received (the two sides' kpnp.closed
     events of one conn), and the connections only one side logged"""
@@ -234,7 +223,7 @@ class Result:
         self.name, self.out, self.code = name, out, code
         self.places, self.problems = read_log(out / "console.log") if (out / "console.log").is_file() else ({}, [])
         self.tail = read_tail(out / "digest.txt") if (out / "digest.txt").is_file() else ""
-        events = read_events(out)
+        events = twinstats.events_in(out)
         self.problems += loss_problems(events)
         self.begins = begin_lines(events)
         self.connections = sum(1 for ev, k in events if ev == "kpnp.closed" and "client" in k)

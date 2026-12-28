@@ -151,13 +151,6 @@ def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
     return problems + (kpnp_problems(p, play_dir) if p.kpnp else [])
 
 
-def no_kpnp(play_dir: Path) -> bool:
-    """a play with cl_kpnp 1 spoke no KPNP and logged no KPNP event: the engine has no libkpnp"""
-    log = play_dir / "home" / ".kingpin" / "last-run.log"
-    text = log.read_text(errors="replace") if log.is_file() else ""
-    return not play.has_kpkt(play_dir) and " ev=kpnp." not in text
-
-
 def run(a: argparse.Namespace) -> list[str]:
     """plays the control, then the module, its variant and the damaged module; what is wrong"""
     kphost, out = str(Path(a.kphost).resolve()), Path(a.out)
@@ -194,7 +187,7 @@ def run(a: argparse.Namespace) -> list[str]:
         )
         if code:
             problems.append(f"{p.name}: the play ended with {code} (see {out / p.name / 'console.log'})")
-        elif p.kpnp and no_kpnp(out / p.name):
+        elif p.kpnp and play.no_kpnp(out / p.name):
             print(f"{p.name}: skipped: the engine has no KPNP")
         else:
             problems += check_module(p, out / p.name, control, modfile.sha256_hex(p.data))

@@ -619,6 +619,11 @@ def has_kpkt(play: Path) -> bool:
     return any(x.startswith(KPKT) for x in (play / "clrec.txt").read_text(errors="replace").splitlines())
 
 
+def no_kpnp(play: Path) -> bool:
+    """a play with cl_kpnp 1 spoke no KPNP and logged no KPNP event: the engine has no libkpnp"""
+    return not has_kpkt(play) and not any(" ev=kpnp." in x for x in twinstats.log_lines(play / "home") or [])
+
+
 def netchan_datagram(line: str) -> bool:
     """a client-state log's line of a sequenced netchan datagram the client took or sent (protocol 32 was spoken; one
     the netchan refused, a KPNP datagram after the connection closed, was not)"""
@@ -631,9 +636,10 @@ def kpnp_problem(play: Path, *, kpnp: bool, p32_accepts: int = 0) -> str:
     KPNP, and a netchan datagram only on a connection the server accepted over protocol 32, of which it holds
     p32_accepts; its twin's log must hold no kpkt line; "" when nothing"""
     lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
+    has = any(x.startswith(KPKT) for x in lines)
     if not kpnp:
-        return "the log of the protocol 32 twin holds a kpkt line" if has_kpkt(play) else ""
-    if not has_kpkt(play):
+        return "the log of the protocol 32 twin holds a kpkt line" if has else ""
+    if not has:
         return "the log holds no kpkt line: the connection was not KPNP"
     accepts, p32 = 0, False
     for x in lines:
@@ -964,8 +970,9 @@ def same_prints(name: str, p32: Path, kpnp: Path) -> bool:
 
 
 def check_local_twin(a: argparse.Namespace, name: str, out: Path) -> str:
-    """plays the scene over protocol 32 and over KPNP and compares the two client-state logs with kpnp.rules: "ok",
-    "fail", or "none" when the KPNP play spoke no KPNP and logged no KPNP event (an engine without libkpnp)"""
+    """plays the scene over protocol 32 and over KPNP and compares the two client-state logs with kpnp.rules and
+    localtwin.rules: "ok", "fail", or "none" when the KPNP play spoke no KPNP and logged no KPNP event (an engine
+    without libkpnp)"""
     scene = write_scene(name, out)
     p32, kpnp = out / "p32", out / "kpnp"
     for play, on in ((p32, False), (kpnp, True)):
@@ -973,9 +980,9 @@ def check_local_twin(a: argparse.Namespace, name: str, out: Path) -> str:
         if problem:
             print(f"{name}: FAIL: {problem}")
             return "fail"
+    if no_kpnp(kpnp):
+        return "none"
     if not has_kpkt(kpnp):
-        if not any(" ev=kpnp." in x for x in twinstats.log_lines(kpnp / "home") or []):
-            return "none"
         print(f"{name}: FAIL: the KPNP play's log holds no kpkt line: its local game was not played over KPNP")
         return "fail"
     problem = kpnp_problem(p32, kpnp=False)
