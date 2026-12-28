@@ -346,6 +346,7 @@ def map_change() -> Scene:
     """The server changes map in the game: the client reconnects, loads the second map and its entities, which reuse
     the first map's entity numbers on other models."""
     s = new(map_change, frames=400)
+    s.localtwin = False  # protocol 32's reconnect at the change: over KPNP the level comes on the same connection
     s.sv(0, "spawn", 3, BOX, 160, 96, 0)
     s.sv(0, "spawn", 4, TWOBOX, 200, 160, 0)
     s.sv(10, "set", 3, "frame", 1)
@@ -1351,6 +1352,8 @@ def menu_options_walk() -> Scene:
     """The options menu: a slider, lists and toggles are moved with the arrow keys and each sets its cvar; Enter on the
     console item opens the console; Escape leaves the menu."""
     s = new(menu_options_walk, frames=300)
+    # more than seven arrow keys in a frame: protocol 32's server runs seven client commands of a packet, KPNP all
+    s.localtwin = False
     con(
         s,
         140,
@@ -1512,6 +1515,8 @@ def menu_maplist_lf() -> Scene:
     offers every map of it: the first, the second and the third, which is the last, are each chosen and started (the
     maps are not on disk, so each start ends in a message naming the map)."""
     s = new(menu_maplist_lf)
+    # more than seven arrow keys in a frame: protocol 32's server runs seven client commands of a packet, KPNP all
+    s.localtwin = False
     s.home_files["maps.lst"] = 'aaa "Alpha"\nbbb "Beta"\nCCC "GAMMA"\n'
     for n in range(3):
         # the menu keeps its cursor on "begin" from the round before: Down from there wraps to the map list
@@ -1662,6 +1667,8 @@ def sound_table_grows() -> Scene:
     to one with a sound of its own (an entity's sound as the map spawns), which the client registers in place of the
     sounds of the map before."""
     s = new(sound_table_grows, frames=700)
+    # a level change: protocol 32 reconnects at it (its level begins five frames later), KPNP keeps the connection
+    s.localtwin = False
     names = [f"z{k:04d}" for k in range(1600)]
     for k in range(0, len(names), 35):  # 35 names to a line
         s.sv(ENTER + k // 70, "stuff", "play " + " ".join(names[k : k + 35]) + "\n")
@@ -1798,6 +1805,8 @@ def frame_events() -> Scene:
     change raises the epoch; once A is removed B goes on alone. A adds a box in front of the view at each
     SceneAssembled."""
     s = new(frame_events, frames=700)
+    # a level change: protocol 32 reconnects at it (its level begins five frames later), KPNP keeps the connection
+    s.localtwin = False
     s.cl(150, "host_frameevents on")
     s.cl(200, "host_frameevents")
     s.cl(210, "pause")
@@ -3548,6 +3557,7 @@ def reassemble_handshake_portal() -> Scene:
     so the portal stays as it was, and the map's file in the new list, the same bytes, passes the check of the
     registration that follows."""
     s = new(reassemble_handshake_portal, frames=300)
+    s.localtwin = False  # protocol 32's handshake (its precache step), which a KPNP connection has not
     s.sv(0, "spawn", 3, BOX, 384, 128, 0)
     s.sv(0, "spawn", 4, TWOBOX, 160, 128, 0)
     s.sv(0, "portal", 1, "open")
@@ -3565,6 +3575,7 @@ def reassemble_handshake_map_mismatch() -> Scene:
     map's name. The client's load of the map keeps the server's map, so the load itself passes; the check of the file in
     the new list, which the registration makes, ends the connection, and the server this program runs stops too."""
     s = new(reassemble_handshake_map_mismatch, frames=300)
+    s.localtwin = False  # protocol 32's handshake (its precache step), which a KPNP connection has not
     s.sv(0, "portal", 1, "open")
     s.cl(2, f"host_assets {MEM_OTHER_MAP}")
     s.cl(3, "host_reassemble")
@@ -4120,6 +4131,9 @@ CLOSED_NORMAL = [
 ]
 CLIENT_CLOSED = r"ev=kpnp\.closed server="
 CLIENT_RESTARTED = CLIENT_CLOSED + r".* reason=restart "  # the client's close line of a connection the server restarted
+# the server's close line of a connection it restarted; the local client's own says so only when it reads the server's
+# close, not at a load or a map, which drop it in the same frame
+SERVER_RESTARTED = r"ev=kpnp\.closed conn=\S+ client=.* reason=restart "
 # the server's open line of a KPNP connection: one for each ClientConnect the game heard of a KPNP client
 SERVER_OPENED = r"ev=kpnp\.open conn=\S+ slot="
 ENTERED = "unnamed entered the game"  # the stub game's print when the player's ClientBegin runs
@@ -4419,7 +4433,7 @@ def kpnp_wide_single() -> Scene:
     s.cl(760, "load wide1")
     s.prints += [ENTERED, "Saving game...", "Loading game..."]
     s.never.append(RECONNECTED)
-    s.log += [r"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*gen_wide", CLIENT_RESTARTED]
+    s.log += [r"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*gen_wide", SERVER_RESTARTED]
     s.log_count[SERVER_OPENED] = 2  # the first level's connection, and the load's
     s.log_count[CLIENT_CLOSED] = 2  # at the load, and at the end
     s.log_never += CLOSED_NORMAL
@@ -4525,7 +4539,7 @@ def kpnp_tables_single() -> Scene:
     s.cl(1180, "load tables1")
     s.prints += [ENTERED, "Saving game...", "Loading game..."]
     s.never.append(RECONNECTED)
-    s.log += [r"ev=kpnp\.level conn=\S+ server=\S+ serial=4 map=\S*gen_models300", CLIENT_RESTARTED]
+    s.log += [r"ev=kpnp\.level conn=\S+ server=\S+ serial=4 map=\S*gen_models300", SERVER_RESTARTED]
     s.log_count[SERVER_OPENED] = 2  # the first level's connection, and the load's
     s.log_count[CLIENT_CLOSED] = 2  # at the load, and at the end
     s.log_never += CLOSED_NORMAL
@@ -4641,7 +4655,7 @@ def kpnp_local_single() -> Scene:
     ]
     s.log_never.append(MARK_ELSEWHERE.format("paused"))
     s.log_count[SERVER_OPENED] = 3  # the first level's, the one after the cinematic, and the load's
-    s.log_count[CLIENT_RESTARTED] = 2  # at the cinematic, and at the load
+    s.log_count[SERVER_RESTARTED] = 2  # at the cinematic, and at the load
     s.log_count[CLIENT_CLOSED] = 3  # and at the end
     return s
 
@@ -4699,7 +4713,7 @@ def kpnp_local_stall() -> Scene:
     s.cl(350, "load st1")
     s.cl(350, "host_stall 33000")
     s.prints += ["host_stall 31000", "host_stall 32000", "host_stall 33000", "Saving game...", "Loading game..."]
-    s.log += [rf"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*{MAP}2", CLIENT_RESTARTED]
+    s.log += [rf"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*{MAP}2", SERVER_RESTARTED]
     s.log_count[SERVER_OPENED] = 2  # the first level's connection, and the load's
     s.log_count[CLIENT_CLOSED] = 2  # at the load, and at the end
     return s

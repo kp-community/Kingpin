@@ -19,7 +19,7 @@ units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_tex
 kpnp_game_sound (a game's own sound message) and kpnp_local_demo (single player) are played in kphost with `record kpd`
 from their first frame in the game (kpnp_local_demo: after its own recording) to a `stop` before their end. Each
 recording is played back by a second run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play
-with `set nextserver quit`; its client-state log is compared with the live play's from the second frame the demo shows
+with `set nextserver quit`; its client-state log is compared with the live play's from the third frame the demo shows
 to its last, with kpnpdemo.rules. Then, on recordings of kpnp_hud:
   damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record
             header and in a record's body, and with the first two records swapped: each ends play with a line and its
@@ -202,7 +202,7 @@ def max_tick(group: cldiff.Group) -> int:
 
 
 def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log] | None:
-    """the two logs' frames from the demo's second to its last. The live log's frames are found by the demo's first
+    """the two logs' frames from the demo's third to its last. The live log's frames are found by the demo's first
     frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked at.
     None: no such frames"""
     a = [g for g in live.groups if g.frame is not None]
@@ -215,8 +215,9 @@ def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log]
         return None
     a = a[start : start + len(b)]
     # the live log takes a level's declarations in over several frames, the demo's all at once, and the first frame of
-    # the demo holds all its state: those frames are left out of both
-    drop = {0}
+    # the demo holds all its state, its entities' old origins from the level's baselines (an entity moved before the
+    # recording began has its own in the second): those frames are left out of both
+    drop = {0, 1}
     for i in range(1, len(b)):
         if b[i].frame < b[i - 1].frame:  # type: ignore[operator]
             drop.update(range(i, i + SETTLE))
@@ -227,7 +228,7 @@ def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log]
 
 
 def same_as_live(rec: Recording, out: Path) -> bool:
-    """the demo's client-state log against the live play's, from the demo's second frame to its last, with
+    """the demo's client-state log against the live play's, from the demo's third frame to its last, with
     kpnpdemo.rules"""
     live = cldiff.read_log(rec.live / "clrec.txt")
     demo = cldiff.read_log(out / "clrec.txt")
