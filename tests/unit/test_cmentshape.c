@@ -1127,7 +1127,7 @@ static void test_timing (void)
 	mover_t			m;
 	trace_t			tr;
 	double			t0, took[2];
-	int				i, j, k, pass, mover, met[2];
+	int				i, j, k, row, pass, mover, met[2];
 
 	load_map ();
 	rng_seed (0x5eed0008);
@@ -1136,8 +1136,9 @@ static void test_timing (void)
 		random_entity (i % 2 ? CM_ENTSHAPE_BALL : CM_ENTSHAPE_BOX, &e[i], origin[i], angles[i]);
 		if (i % 2)
 			entity_ball (&e[i], (e[i].maxs[0] - e[i].mins[0]) / 2);	// about the origin, which every reaching sweep crosses
+		row = i / 8;		// eight rows of eight, 256 units apart
 		origin[i][0] += 256 * (i % 8);
-		origin[i][1] += 256 * (i / 8);
+		origin[i][1] += 256 * row;
 	}
 	printf ("\n");
 	timing_box_hull (origin);
