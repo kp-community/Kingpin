@@ -53,6 +53,16 @@ void SV_LagRecord (laghistory_t *h, const lagbox_t *box)
 	h->box[h->head] = *box;
 }
 
+// the body's turn frac of the way from record a to record b: each angle the short way round, and a's shape
+static void SV_LagLerpBody (const lagbox_t *a, const lagbox_t *b, float frac, lagbox_t *box)
+{
+	int		i;
+
+	for (i = 0 ; i < 3 ; i++)
+		box->angles[i] = LerpAngle (a->angles[i], b->angles[i], frac);
+	box->shape = a->shape;
+}
+
 // the box at time between record a and the later record b (a->time <= time < b->time)
 static void SV_LagLerp (const lagbox_t *a, const lagbox_t *b, int time, lagbox_t *box)
 {
@@ -60,8 +70,8 @@ static void SV_LagLerp (const lagbox_t *a, const lagbox_t *b, int time, lagbox_t
 	int		i;
 
 	frac = (float)(time - a->time) / (float)(b->time - a->time);
-	memset (box, 0, sizeof(*box));
 	box->time = time;
+	SV_LagLerpBody (a, b, frac, box);
 	for (i = 0 ; i < 3 ; i++)
 	{
 		box->origin[i] = a->origin[i] + frac * (b->origin[i] - a->origin[i]);
