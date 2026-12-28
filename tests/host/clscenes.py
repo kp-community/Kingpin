@@ -4484,7 +4484,7 @@ def meter_drive(f: Callable[[], Scene]) -> Scene:
     frame of the play"""
     s = vehicle_drive(f, PM_BIKE)
     with_meter(s)
-    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 1, True, 5, STAT_METER
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 1, True, 8, STAT_METER
     return s
 
 
@@ -4496,10 +4496,10 @@ def kpnp_vehicle_stat() -> Scene:
     pictures the stub game registered, image 2) while the bike stands, up through the levels as it leans into the turns,
     the limit picture (level 64) from a lean of 0.1, and down again within the hold as it straightens. Each client-state
     tick line from the first predicted frame to the last holds hudstat=15,<value>,<level> with value = 2 + level, in one
-    run, at five levels or more; the prediction misses nothing and the console has no line about the values. The 2D hash
-    of each tick pins the picture drawn, the hash of the refdef the view: a different server stat 15 changes none of
-    them (the server's stat is not what the layout reads); the twin is not played (protocol 32 carries no movement
-    values)."""
+    run, at eight levels or more (in this drive 0 to 6 and the limit picture); the prediction misses nothing and the
+    console has no line about the values. The 2D hash of each tick pins the picture drawn, the hash of the refdef the
+    view: a different server stat 15 changes none of them (the server's stat is not what the layout reads); the twin is
+    not played (protocol 32 carries no movement values)."""
     return meter_drive(kpnp_vehicle_stat)
 
 
