@@ -16,6 +16,8 @@ which plays the scenario's sv lines; the scripted clients play their input files
 messages only, on the generated content."""
 
 import hashlib
+import math
+import struct
 import sys
 import textwrap
 from collections.abc import Callable
@@ -3552,10 +3554,11 @@ def tables(s: Scenario, sizes: tuple[int, int, int] = TABLES) -> None:
     s.sv(0, "tables", *sizes)
 
 
-def next_map(s: Scenario, *words: object) -> None:
-    """a frame-0 line of the map after the one the scenario's changemap line ends: the lines of a map go in the order
-    the game reads them, which the lines of a frame sort before"""
-    s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", "0", *(str(w) for w in words)])))
+def next_map(s: Scenario, *words: object, frame: int = 0) -> None:
+    """a line of the map after the one the scenario's changemap line ends, at its frame (0: as it spawns): the lines of
+    a map go in the order the game reads them, which the lines of a frame sort before, so a later map's lines are
+    given in the order of their frames"""
+    s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", str(frame), *(str(w) for w in words)])))
 
 
 def registered(s: Scenario) -> None:
@@ -3929,4 +3932,141 @@ def kpnp_mark_bytes() -> Scenario:
     s.expect(1, "spawned", 4000)
     s.expect(1, "free", 4900)
     s.expect_gaps(1)
+    return s
+
+
+# ---- an entity's direction (game/kp_entity_direction.h): KPNP clients are sent it on a level whose game asked ----
+
+# the stub game's dirprobe checklist: each check and the status it must answer (1 BAD_ENTITY, 2 BAD_VALUE, 0 OK)
+DIR_PROBE = (
+    "set_world 1",
+    "set_negative 1",
+    "set_past 1",
+    "set_unused 1",
+    "set_nan 2",
+    "set_inf 2",
+    "set_ok 0",
+    "set_big 0",
+    "clear_unused 1",
+    "clear_ok 0",
+)
+DIR_FIELDS = "end-3=KP_direction.y:0.3.16 end-2=KP_direction.x:0.3.16 end-1=KP_direction.set:0.0.0"
+DIR_STEP = 360 / 65536  # an angle of 16 bits
+
+
+def wire_angle(degrees: float) -> float:
+    """an angle a library gives as KPNP sends it: kept by the server from -180 up to 180, sent in 16 bits (truncated
+    toward zero) and read back from 0 up to 360, as a 32-bit float"""
+    kept = math.fmod(degrees, 360)
+    if kept >= 180:  # noqa: PLR2004
+        kept -= 360
+    elif kept < -180:  # noqa: PLR2004
+        kept += 360
+    turn = int(kept * 65536 / 360) % 65536
+    return float(struct.unpack("<f", struct.pack("<f", turn * DIR_STEP))[0])
+
+
+def dir_line(entity: int, yaw: float | None = None, pitch: float = 0) -> str:
+    """the scripted KPNP client's line for an entity's direction (yaw None: none, all 0)"""
+    if yaw is None:
+        return f"dir e={entity} set=0 x=0 y=0"
+    return f"dir e={entity} set=1 x={wire_angle(pitch):.9g} y={wire_angle(yaw):.9g}"
+
+
+def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, int]:
+    """kpnp_entity_direction's play: a KPNP client and a protocol 32 client on three levels of gen_rooms with the same
+    entities; with direction, the stub game's lines that look the extension up (on the second level), set and clear
+    directions and run the probe. The three entities the game gives directions"""
+    a, b, c = s.first, s.first + 1, s.first + 2
+    s.set("sv_kpnp", "1")
+    walk(s.client(500, 13000, options=("kpnp",)), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 12400)
+    walk(s.client(600, 13000), [(1000, 90, 30, 0, 0), (1000, 270, 30, 0, 0)], 12400)
+    lines: list[tuple[int, list[object]]] = [
+        (0, ["spawn", a, BOX, 160, 64, 0]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
+        (0, ["spawn", c, CUBE, 128, 200, 8]),
+        (15, ["dir", b, 90, -45]),
+        (20, ["dirprobe", a, b]),
+        (30, ["dir", a, 45, -22.5]),
+        (40, ["dir", a, "clear"]),
+        (45, ["dir", c, 135, 0]),
+        (50, ["remove", c]),
+        (51, ["spawn", c, CUBE, 128, 200, 8]),
+        (55, ["dir", b, 180, 22.5]),
+        (60, ["changemap", MAP]),
+        (0, ["spawn", a, BOX, 160, 64, 0]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
+        (20, ["dir", b, 10, 10]),
+    ]
+    s.sv(0, "spawn", a, BOX, 160, 64, 0)
+    if direction:
+        s.sv(25, "dir", a, 30, 10)
+        s.sv(25, "dirprobe", a, b)
+    s.sv(30, "changemap", MAP)
+    if direction:
+        next_map(s, "entdir")
+    for frame, words in lines:
+        if direction or words[0] not in ("dir", "dirprobe"):
+            next_map(s, *words, frame=frame)
+    s.expect(1, "spawned", 2500)
+    s.expect(2, "spawned", 2500)
+    for t in (6000, 12000):
+        s.expect(1, "spawned", t)
+        s.expect(2, "spawned", t)
+    s.expect_left(1, levels=True)
+    s.expect_clean(1)
+    s.expect_gaps(1)
+    return a, b, c
+
+
+@scenario
+def kpnp_entity_direction() -> Scenario:
+    """A KPNP client and a protocol 32 client play three levels. On the first the stub game has not looked up the
+    entity direction extension: the entity class has no field under the project's prefix, and its dir and dirprobe
+    lines print that there is no table. The second level's game looks the table up as the map spawns: the entity class
+    ends with KP_direction.y, .x and .set; every check of the probe answers as the extension's rules say; the KPNP
+    client is sent each direction the game sets (the probe's 725 reads 5 within one 16-bit step), its change and its
+    clear, and an entity the game frees and spawns again in the next frame has none. On the third level the fields are
+    still declared and no entity keeps a direction. The protocol 32 client is sent what kpnp_entity_direction_none sends
+    it (the same wire hash)."""
+    s = new(kpnp_entity_direction, 14000)
+    a, b, c = entity_direction_play(s, direction=True)
+    s.expect_con("dir: no table")
+    s.expect_con("dirprobe: no table")
+    for check in DIR_PROBE:
+        s.expect_con(f"dirprobe {check} ok")
+    s.expect_no_con("dirprobe", "FAIL")
+    level = "level serial={} map=" + MAP + " open=1"
+    prefixed = f"class prefixed id=3 name=kp.entity {DIR_FIELDS}"
+    s.expect_kpnp_order(1, level.format(1), level.format(2), prefixed, level.format(3), prefixed)
+    s.expect_kpnp_count(1, "class prefixed ", 2)
+    s.expect_kpnp_order(
+        1,
+        level.format(2),
+        dir_line(b, 90, -45),
+        dir_line(a, 725, -370),  # the probe's set_big: y=4.9987793, within one step of 5
+        dir_line(b),
+        dir_line(a, 45, -22.5),
+        dir_line(a),
+        dir_line(c, 135),
+        f"gone e={c}",
+        f"seen e={c} ",
+        dir_line(c),
+        dir_line(b, 180, 22.5),
+        level.format(3),
+        dir_line(b),
+    )
+    s.expect_kpnp_count(1, "dir e=", 9)
+    return s
+
+
+@scenario
+def kpnp_entity_direction_none() -> Scenario:
+    """kpnp_entity_direction's play without the stub game's direction lines (it never looks the extension up): the KPNP
+    client is sent no field under the project's prefix and no direction, and the protocol 32 client is sent what it is
+    sent there (the same wire hash)."""
+    s = new(kpnp_entity_direction_none, 14000)
+    entity_direction_play(s, direction=False)
+    s.expect_no_kpnp(1, "class prefixed ")
+    s.expect_no_kpnp(1, "dir e=")
     return s
