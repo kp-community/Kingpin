@@ -37,8 +37,11 @@ See the GNU General Public License for more details.
  *   c <serverframe>                            the end of the frame
  *   out <seq> rel= ack= relack= len= sha= [cmd field=...]      a datagram the client sent, with its move command
  *                                              (out oob "<text>": out of band; in both the userinfo "ver" is '#'s)
- *   tick <n> state= time= lerp= pred_org= pred_ang= pred_err= step= view_org= view_ang= [refdef= ... calls=]
- *                                              after each frame; the null renderer's section hashes of the frame drawn
+ *   tick <n> state= time= lerp= pred_org= pred_ang= pred_err= step= view_org= view_ang= [hudstat=] [refdef= ... calls=]
+ *                                              after each frame; the null renderer's section hashes of the frame drawn;
+ *                                              hudstat=<stat>,<value>,<level>: only while the layout reads the
+ *                                              predicted status-bar stat (cl.predstat.on): the stat, the picture
+ *                                              index the layout gets for it and the level that index is
  * Fields are written by name from the tables of rrfields.h (rrtext.h's form: floats with %.9g, which gives the bits
  * back). The network carries the parsed state exactly; tick lines hold what the client computes from it in floating
  * point (prediction, interpolation) and what it gives the renderer.
