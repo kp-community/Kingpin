@@ -77,10 +77,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // sent before that are predicted with the values it had, so a Set shows to that player as one correction, like any
 // other change the library makes to a player's movement state. Set the values on events and on changes of state (a
 // pickup, a spawn, fuel running out). A KPNP demo carries them as it carries the player state. A value other players
-// should see belongs in an entity field or a stat.
+// should see belongs in an entity field or a stat. The client also reads the values that the module's presentation
+// entry names (qcommon/kpmovecode.h): a voice's sound index, a status-bar stat's numbers.
 //
-// Trust. On a client, the values come from the server and are given only to the module, which runs in the engine's
-// sandbox.
+// Trust. On a client, the values come from the server and are given to the module, which runs in the engine's
+// sandbox, and to the client's presentation of its own player, which reads only the values the module's entry names (a
+// voice's sound, a status-bar stat's numbers) and checks each where it uses it.
 //
 // KPNP. This name is not listed in a KPNP HELLO (KP-RFC 0003, Section 4.7). A level of a movement module is played by
 // the clients on whose connection the extension KP_DRAFT_MOVECODE_1 is active: the server closes, at its HELLO and with

@@ -35,6 +35,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 #include "cl_sys.h"
+#include "cl_present.h"
 static void SCR_HudBegin (void);
 static void SCR_HudEnd (void);
 
@@ -1272,7 +1273,8 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 SCR_LayoutStat
 
 The stat a layout (or the status bar) names. The index is text the server sent, so it is checked: out of range there is no
-such stat, false, and *value is 0 (a layout then draws nothing for it).
+such stat, false, and *value is 0 (a layout then draws nothing for it). A stat the client predicts this frame
+(CL_PresentStat) reads the predicted value.
 ================
 */
 static qboolean SCR_LayoutStat (int index, int *value)
@@ -1282,7 +1284,8 @@ static qboolean SCR_LayoutStat (int index, int *value)
 		*value = 0;
 		return false;
 	}
-	*value = cl.frame.playerstate.stats[index];
+	if (!CL_PresentStat (index, value))
+		*value = cl.frame.playerstate.stats[index];
 	return true;
 }
 

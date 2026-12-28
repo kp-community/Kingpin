@@ -2293,9 +2293,9 @@ static const struct
 	DECL_ONE (present_count, -1, "the declaration's present_count is -1 (0 to 2)"),
 	DECL_ONE (present_count, 3, "the declaration's present_count is 3 (0 to 2)"),
 	DECL_TWO (num_modes, 1, present_count, 2, "the declaration's present_count is 2 (0 to 1)"),
-	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 204"),
-	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 204"),
-	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 204"),
+	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 208"),
+	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 208"),
+	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 208"),
 	DECL_ONE (present_size, 5, NULL),						// no table: its size and place are not read
 	DECL_ONE (present_offset, -1, NULL),
 	// two faults: the first in the header's order
@@ -2707,10 +2707,10 @@ static const struct
 	PI (ALL, mode, 18, "the declaration's present[0].mode is 18, not a declared mode"),
 	PI (ALL, mode, PM_NORMAL, "the declaration's present[0].mode is 0, not a declared mode"),
 	PI (ALL, mode, 17, NULL),
-	PI (2048, mode, 16, "the declaration's present[0].flags is 2048 (bits of 2047)"),
-	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 2047)"),
+	PI (4096, mode, 16, "the declaration's present[0].flags is 4096 (bits of 4095)"),
+	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 4095)"),
 	PI (ALL & ~KPM_PRESENT_CAMERA, mode, 16,
-		"the declaration's present[0].flags is 2046, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 4094, with a shake, a look or an aim (1048) but no camera (1)"),
 	PI (KPM_PRESENT_LOOK, mode, 16,
 		"the declaration's present[0].flags is 16, with a shake, a look or an aim (1048) but no camera (1)"),
 	PI (KPM_PRESENT_AIM, mode, 16,
@@ -2875,7 +2875,7 @@ static void test_decl_present_table (void)
 	decl.present_offset = 65536 - 2 * (int)sizeof(kpm_present_t) + 1;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why,
-		"the declaration's presentation of 2 entries at 65129 does not fit in the memory of 65536"), "%s", why);
+		"the declaration's presentation of 2 entries at 65121 does not fit in the memory of 65536"), "%s", why);
 	decl.present_offset = -4;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "of 2 entries at -4 does not fit") != NULL, "%s", why);

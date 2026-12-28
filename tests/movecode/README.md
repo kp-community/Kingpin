@@ -18,10 +18,11 @@ fdlibm's notice.
 
 The example vehicle module (`tests/unit/test_movecode_vehicle.c`, the vehicle scenes) is in `vehicle/`, under the MIT
 licence and with maths of its own, so it can be copied as the start of a module of one's own. It declares two movement
-types, 16 a car and 17 a bike, six movement values (power in kilowatts, weight in kilograms, grip in thousandths; the
-skid sound; a handling preset, 0 or 1; a grip override; 0 is the default) and a state record of 21 float and 3 integer
-words; `vehicle.c`'s first comment says what each word and value holds. It imports `kp_trace` (the box that draws the
-vehicle between its steps), `kp_trace_oriented` and `kp_trace_sphere`. The module sweeps its body as a box turned with
+types, 16 a car and 17 a bike, nine movement values (power in kilowatts, weight in kilograms, grip in thousandths; the
+skid sound; a handling preset, 0 or 1; a grip override; 0 is the default; then the bike's status-bar stat's three, which
+the step does not read) and a state record of 21 float and 3 integer words; `vehicle.c`'s first comment says what each
+word and value holds. It imports `kp_trace` (the box that draws the vehicle between its steps), `kp_trace_oriented` and
+`kp_trace_sphere`. The module sweeps its body as a box turned with
 the vehicle (`kp_trace_oriented`: its heading and the ground's pitch and roll). Its wheels are spheres of radius 8,
 each swept straight down (`kp_trace_sphere`): the ground under a wheel is where its sphere comes to rest, which rises
 smoothly over a kerb's lip or a crest, with a normal that turns, where a ray would jump; a wheel rolls onto an edge
@@ -54,7 +55,10 @@ for each type, which reads them: the chase camera (distance, height, follow and 
 camera takes, the roll), the field of view by speed, the look into a turn, the shake, the wheels' smoke, two voices
 (the engine on the rider's entity loop sound, the skid on the sound of movement value 3) and the camera's turn to the
 player's aim (held 0.6 s after the player stops aiming, followed at 12 a second). The numbers are starting
-values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them.
+values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them. The bike's presentation also has a
+status-bar stat (`KPM_PRESENT_STAT`) whose numbers are in movement values 6 to 8, which the game sets: the stat, the
+record word, the levels, the limit, the hold and the first picture. The module has no grip signal of its own, so the
+scene that tests it names a record word that only stands in for one (the lean, word 12).
 
 Both modules are committed as C headers so that every compiler's test gets the same bytes. After a change to `move.c`,
 `kmath.c`, `qcommon/pmove.c`, `game/q_shared.c`, `qcommon/kpmovecode.h` or `sysinc/`, or to a file in `vehicle/`,
