@@ -12,9 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the KPNP clock (Netkpnp_Now, Netkpnp_AdvanceTo and Netkpnp_SleepMs in qcommon/net_kpnp.c): a step of
-// curtime counts in full up to a second and as a second past it, as the time the process was blocked; moving the clock
-// on to a wake time and the sleep before it are not held to that second. The expected values are written here by hand.
+// unit tests of the KPNP clock (Netkpnp_ClockStart, Netkpnp_Now, Netkpnp_AdvanceTo and Netkpnp_SleepMs in
+// qcommon/net_kpnp.c): a step of curtime, or under fixedtime of the frames' game time (com_fixed_ms), counts in full up
+// to a second and as a second past it, as the time the process was blocked; moving the clock on to a wake time and the
+// sleep before it are not held to that second. The expected values are written here by hand.
 //
 // Partitions (id, function, class, representatives, case):
 //
@@ -29,6 +30,10 @@ See the GNU General Public License for more details.
 //   P09 Netkpnp_AdvanceTo  a wake now, past or never  false, the clock as it was                 advance_not
 //   P10 Netkpnp_SleepMs    a wake 31 s on             msec                                       sleep_far
 //   P11 Netkpnp_SleepMs    a wake sooner than msec    5 ms on: 5; 1 us on, past: 1; never: msec  sleep_near
+//   P12 Netkpnp_Now        fixedtime, no frame        curtime 700 ms, then 31 s on: unchanged    fixed_no_frame
+//   P13 Netkpnp_Now        fixedtime, a frame         com_fixed_ms 10 on: 10 ms, two clocks same fixed_frame
+//   P14 Netkpnp_Now        fixedtime on, then off     no jump at either change; real steps full  fixed_switch
+//   P15 Netkpnp_Now        fixedtime, a long frame    com_fixed_ms 5000 on: a second             fixed_long
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -37,6 +42,7 @@ See the GNU General Public License for more details.
 #define	SECOND_US	1000000u	// the most one step counts (NETKPNP_STEP_MAX_MS), in microseconds
 
 static netkpnp_clock_t	test_clock;
+static unsigned			test_start;		// test_clock.last when it was started
 
 // the library's random port, which these tests never call
 void Sys_RandomBytes (void *buffer, size_t size)
@@ -44,13 +50,20 @@ void Sys_RandomBytes (void *buffer, size_t size)
 	memset (buffer, 0, size);
 }
 
-// a clock at now microseconds, last read at curtime start
+// a clock at now microseconds, started at curtime start, with fixedtime 0
 static void setup (uint64_t now, int start)
 {
 	Fake_Reset ();
 	curtime = start;
+	Netkpnp_ClockStart (&test_clock);
 	test_clock.now = now;
-	test_clock.last = start;
+	test_start = test_clock.last;
+}
+
+// the milliseconds the clock's last read is past its start
+static unsigned moved (void)
+{
+	return test_clock.last - test_start;
 }
 
 // the clock read with curtime at ms: the microseconds it moved
@@ -65,7 +78,7 @@ static uint64_t step (int ms)
 static void test_step_none (void)
 {
 	setup (5000, 100);
-	TEST_CHECK (step (100) == 0 && test_clock.now == 5000 && test_clock.last == 100);
+	TEST_CHECK (step (100) == 0 && test_clock.now == 5000 && moved () == 0);
 }
 
 static void test_step_under (void)
@@ -73,7 +86,7 @@ static void test_step_under (void)
 	setup (0, 0);
 	TEST_CHECK (step (1) == 1000);
 	TEST_CHECK (step (1000) == 999000);
-	TEST_CHECK (test_clock.now == 1000000 && test_clock.last == 1000);
+	TEST_CHECK (test_clock.now == 1000000 && moved () == 1000);
 }
 
 static void test_step_at (void)
@@ -85,11 +98,11 @@ static void test_step_at (void)
 static void test_step_over (void)
 {
 	setup (0, 0);
-	TEST_CHECK (step (1001) == SECOND_US && test_clock.last == 1001);
+	TEST_CHECK (step (1001) == SECOND_US && moved () == 1001);
 	setup (0, 0);
-	TEST_CHECK (step (31000) == SECOND_US && test_clock.last == 31000);
+	TEST_CHECK (step (31000) == SECOND_US && moved () == 31000);
 	setup (0, 0);
-	TEST_CHECK (step (INT_MAX) == SECOND_US && test_clock.last == INT_MAX);
+	TEST_CHECK (step (INT_MAX) == SECOND_US && moved () == (unsigned)INT_MAX);
 }
 
 static void test_step_after (void)
@@ -113,7 +126,7 @@ static void test_step_many (void)
 static void test_step_wrap (void)
 {
 	setup (0, INT_MAX - 10);
-	TEST_CHECK (step (INT_MIN + 9) == 20000 && test_clock.last == INT_MIN + 9);
+	TEST_CHECK (step (INT_MIN + 9) == 20000 && moved () == 20);
 	setup (0, INT_MAX - 10);
 	TEST_CHECK (step (INT_MIN + 4989) == SECOND_US);
 }
@@ -122,7 +135,7 @@ static void test_advance_far (void)
 {
 	setup (7 * SECOND_US, 0);
 	TEST_CHECK (Netkpnp_AdvanceTo (&test_clock, kpnp_time_of (38 * SECOND_US)));
-	TEST_CHECK (test_clock.now == 38 * SECOND_US && test_clock.last == 0);
+	TEST_CHECK (test_clock.now == 38 * SECOND_US && moved () == 0);
 }
 
 static void test_advance_not (void)
@@ -149,6 +162,48 @@ static void test_sleep_near (void)
 	TEST_CHECK (Netkpnp_SleepMs (&test_clock, kpnp_time_of (KPNP_TIME_NEVER), 100) == 100);
 }
 
+static void test_fixed_no_frame (void)
+{
+	setup (0, 0);
+	fixedtime->value = 10;
+	TEST_CHECK (step (700) == 0);
+	TEST_CHECK (step (31700) == 0 && test_clock.now == 0);
+}
+
+static void test_fixed_frame (void)
+{
+	netkpnp_clock_t	other;
+
+	setup (0, 0);
+	Netkpnp_ClockStart (&other);
+	other.now = 0;
+	fixedtime->value = 10;
+	com_fixed_ms += 10;
+	TEST_CHECK (step (1234) == 10000);
+	TEST_CHECK (Netkpnp_Now (&other).v == 10000 && test_clock.now == other.now);
+}
+
+static void test_fixed_switch (void)
+{
+	setup (0, 0);
+	TEST_CHECK (step (100) == 100000);
+	fixedtime->value = 10;
+	com_fixed_ms += 10;
+	TEST_CHECK (step (5100) == 10000);		// the real time of the frame is not counted
+	fixedtime->value = 0;
+	com_fixed_ms += 10;
+	TEST_CHECK (step (5150) == 50000);		// nor the game time once fixedtime is 0
+	TEST_CHECK (step (5300) == 150000);
+}
+
+static void test_fixed_long (void)
+{
+	setup (0, 0);
+	fixedtime->value = 10;
+	com_fixed_ms += 5000;
+	TEST_CHECK (step (0) == SECOND_US);
+}
+
 TEST_LIST = {
 	{ "step_none", test_step_none },
 	{ "step_under", test_step_under },
@@ -161,5 +216,9 @@ TEST_LIST = {
 	{ "advance_not", test_advance_not },
 	{ "sleep_far", test_sleep_far },
 	{ "sleep_near", test_sleep_near },
+	{ "fixed_no_frame", test_fixed_no_frame },
+	{ "fixed_frame", test_fixed_frame },
+	{ "fixed_switch", test_fixed_switch },
+	{ "fixed_long", test_fixed_long },
 	{ NULL, NULL }
 };

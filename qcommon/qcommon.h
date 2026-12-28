@@ -1142,6 +1142,7 @@ extern	cvar_t	*allow_download_models;
 extern	cvar_t	*allow_download_sounds;
 extern	cvar_t	*allow_download_maps;
 extern	cvar_t	*fixedtime;
+extern	unsigned	com_fixed_ms;	// common.c: the game time of the frames run under fixedtime
 extern	cvar_t	*deathmatch;	// Qcommon_Init Cvar_Get
 extern	cvar_t	*fs_gamedirvar;	// files.c, Cvar_Get("game")
 extern	cvar_t	*host_speeds;

@@ -1015,7 +1015,7 @@ static qboolean SVK_Create (void)
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] != 0, sv_movement->string[0] != 0, &cfg.ext_count);
 
-	svk_clock.last = curtime;
+	Netkpnp_ClockStart (&svk_clock);
 	svk_levels = 0;
 	svk_drain_max = 0;
 	svk_ended_dropped = 0;
