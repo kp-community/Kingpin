@@ -57,6 +57,8 @@ kp_unit_test(shape_agree ../../client/cl_world.c ../../server/sv_world.c ../../q
 	fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 kp_unit_test(camcore ../../client/cl_camcore.c)
+# an entity's direction as the scene draws it: the lerp and the angles of a player's own parts
+kp_unit_test(dircore ../../client/cl_dircore.c)
 # the frame's presentation of the client's own player in a movement module's mode, with a fake movelevel
 kp_unit_test(present ../../client/cl_present.c)
 # the client's prediction watch, with a fake world and the fake log
@@ -93,6 +95,8 @@ kp_unit_test(movelevel ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_mo
 # vehicle module's tape (movecode_vehicle)
 kp_unit_test(svmovestate ../../server/sv_movestate.c ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 kp_unit_test(movecode_vehicle ${_movecode})
+# an entity's direction for game libraries (sv_entdir.c): the table, its statuses, the level and the sweep
+kp_unit_test(sventdir ../../server/sv_entdir.c)
 foreach(_t movecode movecode_tape movelevel svmovestate movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()
@@ -114,10 +118,13 @@ if(KP_KPNP_DIR)
 	kp_unit_test(msg_kpnp ../../qcommon/msg_kpnp.c ../../qcommon/msg.c ../../qcommon/restable.c)
 	target_link_libraries(test_msg_kpnp PRIVATE ${KP_KPNP_LIBRARIES})
 	# the units the server gives a KPNP client, against a fake library: libkpnp's headers, not its code
-	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../qcommon/msg.c fakes_svkpnp.c)
+	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../qcommon/msg.c ../../qcommon/msg_tent.c fakes_svkpnp.c)
 	target_include_directories(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_compile_definitions(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_COMPILE_DEFINITIONS>)
 	# the extensions a KPNP shell offers, in the engine's own net_kpnp.c
 	kp_unit_test(netkpnp_ext ../../qcommon/net_kpnp.c)
 	target_link_libraries(test_netkpnp_ext PRIVATE ${KP_KPNP_LIBRARIES})
+	# its clock, which does not count the time the process was blocked
+	kp_unit_test(netkpnp_clock ../../qcommon/net_kpnp.c)
+	target_link_libraries(test_netkpnp_clock PRIVATE ${KP_KPNP_LIBRARIES})
 endif()

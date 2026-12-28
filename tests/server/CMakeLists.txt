@@ -76,6 +76,13 @@ if(KP_KPNP_DIR)
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svtwin.py" --kphost $<TARGET_FILE:kphost>
 			--game "${_game}" --out "${CMAKE_CURRENT_BINARY_DIR}/out/twin")
 	set_tests_properties(server.twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "${_twin_labels}" TIMEOUT 3600)
+	# the local twin: the same scripted KPNP play with its client once local and once remote, whose server logs must
+	# agree but for the door's local exceptions (svlocaltwin.py); on every pull request
+	add_test(NAME server.local_twin
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svlocaltwin.py" --kphost $<TARGET_FILE:kphost>
+			--game "${_game}" --out "${CMAKE_CURRENT_BINARY_DIR}/out/local_twin")
+	set_tests_properties(server.local_twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 600
+		SKIP_RETURN_CODE 77)
 endif()
 # join_leave against the stub game loaded as a game library: the same hashes as with the stub game linked in. The
 # library is also the probe of the extension interface (KP-RFC 0002): kphost registers a test extension, the library's

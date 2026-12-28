@@ -82,7 +82,12 @@ class Scene:
     kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
     twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
     settings: tuple[str, ...] = ()  # a KPNP scene's settings that replace or follow the server's (play.py KPNP_SERVER)
-    p32_first: bool = False  # a KPNP scene whose client speaks protocol 32 on a level before the KPNP one
+    # a KPNP scene's protocol 32 accepts (a cinematic, a level KPNP could not declare): the client's netchan datagrams
+    # are taken only on those connections (play.py kpnp_problem)
+    p32_accepts: int = 0
+    # a classic scene the local twin plays over protocol 32 and over KPNP (play.py localtwin): False, with the reason,
+    # for one whose two plays differ by design
+    localtwin: bool = True
     report_twin: bool = False  # the twin's differences from the log are reported, not failed (its numbers are, always)
     # checks of the play's structured log (last-run.log, which holds the info events kpnp.level and kpnp.closed of both
     # sides: the client's close line starts "ev=kpnp.closed server=", the server's "ev=kpnp.closed conn=... client="):
@@ -102,10 +107,15 @@ class Scene:
     def cl(self, frame: int, command: str) -> None:
         self.cl_lines.append(f"cl {frame} {command}")
 
+    def server_lines(self) -> list[str]:
+        """the sv lines in the order the stub game reads them (by map, then frame): the stub game reads them from
+        KP_GAME_SCENE too, when no host runs the scene"""
+        return [line for _, _, line in sorted(self.sv_lines, key=lambda t: t[:2])]
+
     def text(self) -> str:
         head = [f"# {line}" for line in textwrap.wrap(self.doc, 116)]
-        sv = [line for _, _, line in sorted(self.sv_lines, key=lambda t: t[:2])]
-        return "\n".join([*head, f"map {self.map}", f"frames {self.frames}", *sv, *self.cl_lines]) + "\n"
+        lines = [*head, f"map {self.map}", f"frames {self.frames}", *self.server_lines(), *self.cl_lines]
+        return "\n".join(lines) + "\n"
 
 
 SCENES: dict[str, Callable[[], Scene]] = {}
@@ -337,6 +347,7 @@ def map_change() -> Scene:
     """The server changes map in the game: the client reconnects, loads the second map and its entities, which reuse
     the first map's entity numbers on other models."""
     s = new(map_change, frames=400)
+    s.localtwin = False  # protocol 32's reconnect at the change: over KPNP the level comes on the same connection
     s.sv(0, "spawn", 3, BOX, 160, 96, 0)
     s.sv(0, "spawn", 4, TWOBOX, 200, 160, 0)
     s.sv(10, "set", 3, "frame", 1)
@@ -436,6 +447,12 @@ def stuff_refused() -> Scene:
     all and says what it refused. The cvars keep their values, the new one is not made, and the password is not sent.
     A say of another of the player's cvars sends its value."""
     s = new(stuff_refused)
+    stuff_refused_lines(s, (150, 155, 160))
+    return s
+
+
+def stuff_refused_lines(s: Scene, asks: tuple[int, int, int]) -> None:
+    """stuff_refused's lines and checks; asks: the frames at which the player reads basedir, gamedir and stuffedinfo"""
     s.cl(20, "set rcon_password kpsecret")
     s.cl(21, "set kpshared visible")
     s.sv(ENTER, "stuff", "unbind f\n")
@@ -443,9 +460,8 @@ def stuff_refused() -> Scene:
     s.sv(ENTER + 3, "stuff", "setenv KP_STUFFED 1\n")
     s.sv(ENTER + 4, "stuff", "set gamedir elsewhere u\nset stuffedinfo 1 u\n")
     s.sv(ENTER + 5, "stuff", "rcon status\ncmd say $rcon_password\ncmd say shared $kpshared\n")
-    s.cl(150, "basedir")
-    s.cl(155, "gamedir")
-    s.cl(160, "stuffedinfo")
+    for frame, cvar in zip(asks, ("basedir", "gamedir", "stuffedinfo"), strict=True):
+        s.cl(frame, cvar)
     s.prints += [
         "unbind can only be used locally: unbind f",
         "gl_driver can only be used locally: set gl_driver none",
@@ -458,7 +474,6 @@ def stuff_refused() -> Scene:
         "unnamed: shared visible",
     ]
     s.never += ['"basedir" is "elsewhere"', '"gamedir" is "elsewhere"', '"stuffedinfo" is "1"', "kpsecret"]
-    return s
 
 
 @scene
@@ -781,6 +796,7 @@ def qbsp_areas_walk() -> Scene:
     and closes and shows and hides the box behind it. Each frame carries the 255 bytes a protocol 32 frame holds, the
     client reads them, the renderer is given the same length, and the client is not dropped."""
     s = new(qbsp_areas_walk)
+    s.localtwin = False  # a frame carries 255 bytes of area bits over protocol 32, 376 over KPNP
     s.map = MAP_AREAS
     s.sv(0, "spawn", 3, BOX, room_x(1), 128, 0)
     s.sv(0, "spawn", 4, TWOBOX, room_x(0), 128, 0)
@@ -919,6 +935,30 @@ def stuff_alias_loop() -> Scene:
     s.prints += ["looped ", "ALIAS_LOOP_COUNT", "still here "]
     s.log_count[r'ev=print msg="looped '] = 1
     s.log_count[r"ev=log\.repeats repeats=14$"] = 1
+    return s
+
+
+def kpnp_refused_lines(s: Scene, held: str) -> None:
+    """the server sends the client `set cl_kpnp 7` and `cl_kpnp 7`, a value neither protocol's play holds: the client
+    refuses both by name and cl_kpnp keeps held, the value the play started with"""
+    s.sv(ENTER, "stuff", "set cl_kpnp 7\n")
+    s.sv(ENTER + 2, "stuff", "cl_kpnp 7\n")
+    s.cl(150, "cl_kpnp")
+    s.prints += [
+        "cl_kpnp can only be used locally: set cl_kpnp 7",
+        "cl_kpnp can only be used locally: cl_kpnp 7",
+        f'"cl_kpnp" is "{held}"',
+    ]
+    s.never.append('"cl_kpnp" is "7"')
+
+
+@scene
+def stuff_kpnp_refused() -> Scene:
+    """The server sends the client `set cl_kpnp 7` and `cl_kpnp 7`: the client refuses both by name, as it refuses the
+    other settings only the player may change, and cl_kpnp keeps its value (0: a scene's client offers protocol 32 only,
+    unless the scene says otherwise). A server's text cannot change the protocol the player offers."""
+    s = new(stuff_kpnp_refused)
+    kpnp_refused_lines(s, "0")
     return s
 
 
@@ -1379,6 +1419,8 @@ def menu_options_walk() -> Scene:
     """The options menu: a slider, lists and toggles are moved with the arrow keys and each sets its cvar; Enter on the
     console item opens the console; Escape leaves the menu."""
     s = new(menu_options_walk, frames=300)
+    # more than seven arrow keys in a frame: protocol 32's server runs seven client commands of a packet, KPNP all
+    s.localtwin = False
     con(
         s,
         140,
@@ -1540,6 +1582,8 @@ def menu_maplist_lf() -> Scene:
     offers every map of it: the first, the second and the third, which is the last, are each chosen and started (the
     maps are not on disk, so each start ends in a message naming the map)."""
     s = new(menu_maplist_lf)
+    # more than seven arrow keys in a frame: protocol 32's server runs seven client commands of a packet, KPNP all
+    s.localtwin = False
     s.home_files["maps.lst"] = 'aaa "Alpha"\nbbb "Beta"\nCCC "GAMMA"\n'
     for n in range(3):
         # the menu keeps its cursor on "begin" from the round before: Down from there wraps to the map list
@@ -1690,6 +1734,8 @@ def sound_table_grows() -> Scene:
     to one with a sound of its own (an entity's sound as the map spawns), which the client registers in place of the
     sounds of the map before."""
     s = new(sound_table_grows, frames=700)
+    # a level change: protocol 32 reconnects at it (its level begins five frames later), KPNP keeps the connection
+    s.localtwin = False
     names = [f"z{k:04d}" for k in range(1600)]
     for k in range(0, len(names), 35):  # 35 names to a line
         s.sv(ENTER + k // 70, "stuff", "play " + " ".join(names[k : k + 35]) + "\n")
@@ -1758,6 +1804,7 @@ def demo_rewind() -> Scene:
     Ctrl goes back a message (there is none before the first) or plays one and stops, Shift with a notch down on the
     stopped demo plays it again from its start, and notches up double its speed."""
     s = new(demo_rewind, frames=700)
+    s.localtwin = False  # a demo recorded in the session: record writes a .kpnp over KPNP, and demomap plays a .dm2
     s.sv(0, "spawn", 3, BOX, 160, 40, 0)
     s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
     s.cl(30, "set cl_demowait 1")
@@ -1847,6 +1894,8 @@ def frame_events() -> Scene:
     change raises the epoch; once A is removed B goes on alone. A adds a box in front of the view at each
     SceneAssembled."""
     s = new(frame_events, frames=700)
+    # a level change: protocol 32 reconnects at it (its level begins five frames later), KPNP keeps the connection
+    s.localtwin = False
     s.cl(150, "host_frameevents on")
     s.cl(200, "host_frameevents")
     s.cl(210, "pause")
@@ -1896,6 +1945,7 @@ def frame_events_demo() -> Scene:
     in the session is played, through its start and a notch of the wheel that goes back a second, only FrameDrawn is,
     once in every frame."""
     s = new(frame_events_demo, frames=700)
+    s.localtwin = False  # a demo recorded in the session: record writes a .kpnp over KPNP, and demomap plays a .dm2
     s.sv(0, "spawn", 3, BOX, 160, 40, 0)
     s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
     s.cl(30, "set cl_demowait 1")
@@ -1927,6 +1977,7 @@ def frame_events_demo_rewind() -> Scene:
     goes back a second. The rewind makes the view again: the new epoch has one scene, before its HudDrawing, as the
     frame events' contract has it, and the observers' check of that has not failed."""
     s = new(frame_events_demo_rewind, frames=700)
+    s.localtwin = False  # a demo recorded in the session: record writes a .kpnp over KPNP, and demomap plays a .dm2
     s.sv(0, "spawn", 3, BOX, 160, 40, 0)
     s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
     s.cl(30, "set cl_demowait 1")
@@ -3632,6 +3683,7 @@ def reassemble_handshake_portal() -> Scene:
     so the portal stays as it was, and the map's file in the new list, the same bytes, passes the check of the
     registration that follows."""
     s = new(reassemble_handshake_portal, frames=300)
+    s.localtwin = False  # protocol 32's handshake (its precache step), which a KPNP connection has not
     s.sv(0, "spawn", 3, BOX, 384, 128, 0)
     s.sv(0, "spawn", 4, TWOBOX, 160, 128, 0)
     s.sv(0, "portal", 1, "open")
@@ -3649,6 +3701,7 @@ def reassemble_handshake_map_mismatch() -> Scene:
     map's name. The client's load of the map keeps the server's map, so the load itself passes; the check of the file in
     the new list, which the registration makes, ends the connection, and the server this program runs stops too."""
     s = new(reassemble_handshake_map_mismatch, frames=300)
+    s.localtwin = False  # protocol 32's handshake (its precache step), which a KPNP connection has not
     s.sv(0, "portal", 1, "open")
     s.cl(2, f"host_assets {MEM_OTHER_MAP}")
     s.cl(3, "host_reassemble")
@@ -3694,6 +3747,51 @@ def new_kpnp(f: Callable[[], Scene], frames: int = FRAMES, *, twin: bool = True)
     s.kpnp, s.twin = True, twin
     s.cl(frames - 5, "host_state")
     s.prints.append("host_state client 4 server 2")
+    return s
+
+
+def over_kpnp(original: Callable[[], Scene], *, in_game: bool = True) -> Callable[[], Scene]:
+    """the scene `original` played over KPNP, with its protocol 32 twin: the same lines and the same prints, a hash file
+    of its own. in_game: the client is in the game at the end, as new_kpnp asks (false for a scene that disconnects)"""
+
+    def played() -> Scene:
+        s = original()
+        s.doc = f"Over KPNP, with its protocol 32 twin, the scene {original.__name__}: {s.doc}"
+        s.kpnp, s.twin = True, True
+        if in_game:
+            s.cl(s.frames - 5, "host_state")
+            s.prints.append("host_state client 4 server 2")
+        return s
+
+    played.__name__ = "kpnp_" + original.__name__
+    return played
+
+
+# a server's console text runs on a KPNP connection as on protocol 32: the scenes of protocol 32's stuffed text again
+scene(over_kpnp(stuff_bind))
+scene(over_kpnp(stuff_bind_restore, in_game=False))
+scene(over_kpnp(exec_downloaded))
+scene(over_kpnp(exec_server_files))
+scene(over_kpnp(stuff_crash_refused))
+
+
+@scene
+def kpnp_stuff_refused() -> Scene:
+    """Over KPNP, with its protocol 32 twin, the scene stuff_refused: the client refuses every setting and command a
+    server's text may not use, says what it refused, and sends no password. The player reads the cvars two server
+    frames apart: asked closer together, the server's answers to the two it does not know (gamedir, stuffedinfo) come
+    in one frame over KPNP, whose commands reach it a frame sooner, and in two over protocol 32."""
+    s = new_kpnp(kpnp_stuff_refused)
+    stuff_refused_lines(s, (150, 170, 190))
+    return s
+
+
+@scene
+def kpnp_stuff_kpnp_refused() -> Scene:
+    """Over KPNP, with its protocol 32 twin: the server sends the client `set cl_kpnp 7` and `cl_kpnp 7`, and the client
+    refuses both by name and keeps the value it started with (1 over KPNP, 0 in the twin), as in stuff_kpnp_refused."""
+    s = new_kpnp(kpnp_stuff_kpnp_refused)
+    kpnp_refused_lines(s, "1")
     return s
 
 
@@ -3819,10 +3917,10 @@ def kpnp_hud() -> Scene:
 @scene
 def kpnp_stuff() -> Scene:
     """One stuffed message over KPNP holds a say (the client sends it back with cmd), a bind, a sound to play and an
-    exec: the say reaches the server and comes back as a chat print, the bind and the exec are discarded with a line
-    (the bind is not in the list of binds, the exec's file does not run), and the sound is registered. The message is
-    not played over protocol 32, whose client runs the bind and the exec."""
-    s = new_kpnp(kpnp_stuff, twin=False)
+    exec, and the client runs it as it runs it over protocol 32: the say reaches the server and comes back as a chat
+    print, the bind is in the list of binds as the server's, the exec's file runs and the sound is registered. The
+    client-state log is the protocol 32 twin's."""
+    s = new_kpnp(kpnp_stuff)
     s.home_files["kpnp_stuffed.cfg"] = "set kpnp_ran 1\n"
     s.cl(5, "set kpnp_ran 0")
     s.sv(ENTER, "stuff", "cmd say stuffed say\nbind j +moveup\nplay gen/stuffed.wav\nexec kpnp_stuffed.cfg\n")
@@ -3831,11 +3929,201 @@ def kpnp_stuff() -> Scene:
     s.cl(170, "soundlist")
     s.prints += [
         "unnamed: stuffed say",
-        'The server\'s command "bind" is not run: a KPNP connection runs no console text from the server',
-        '"kpnp_ran" is "0"',
+        '"kpnp_ran" is "1"',
+        'j "+moveup" (server)',
         "  not loaded  : gen/stuffed.wav",
     ]
-    s.never += ['"kpnp_ran" is "1"', 'j "+moveup"']
+    s.never += ["is not run", '"kpnp_ran" is "0"']
+    return s
+
+
+# ---- a game's console text over KPNP: the words kpnp_game_text and host.game_words (gamewords.py) send ----
+# The stub game stuffs what a game's code stuffs to its clients, and answers a word the client does not know (a check
+# word: a first word that starts with kpcheck or with byte 127) with the name and the arguments it got, so that the
+# expanded values show. A scene's word cannot hold a double quote, so a cvar set to a quoted value is in kpgame.cfg,
+# which the stuffed text execs.
+
+DEL = chr(127)  # the first byte of a game's check word, and of kpded2's patch words
+GAME_PRESETS = (  # the player's settings before the game's text: each is changed by it, or shown by a check word
+    "set kpver 1.22",
+    "set m_pitch 0.011",
+    "set m_yaw 0.011",
+    "set gl_clear 0",
+    "set gl_polyblend 1",
+    "set fov 90",
+    "set sensitivity 3",
+    "set cl_nodelta 1",
+    "set kpran 0",
+    "set kpcv x",
+    "set antilag 0",
+)
+GAME_CFG = 'set kpran 1\nset kpcv ""\nset antilag "1"\n'
+GAME_BEGIN = "kpcheckb $kpver\n"  # stuffed from ClientBegin: before the client's first snapshot, on KPNP
+GAME_WORDS = (  # the messages of one pass, in order; seven are forwarded, all protocol 32's server runs of a packet
+    "kpcheckv $kpver\n",
+    f"{DEL}kpchk $m_pitch $gl_clear $gl_polyblend\n",
+    f"{DEL}p nosuchword\n",  # kpded2's patch word: never acted on, never forwarded
+    "exec kpgame.cfg\n",
+    "fov 75\n",
+    "sensitivity 4.5\n",
+    "m_pitch 0.022\n",
+    "m_yaw 0.022\n",
+    "gl_polyblend 2\n",
+    "cl_nodelta 0\n",
+    "cmd kpcheckc $fov\n",
+    "bind j +moveup\n",
+    "bindlist\n",
+    "play gen/stuffed.wav\n",
+    "unbind j\n",
+    "set kpsplit ",  # a command split over two messages: joined in one message, not across two (below)
+    "joined\n",
+    "kpchecks $kpsplit\n",
+    "kpcheckx $fov $sensitivity $m_pitch $m_yaw $gl_polyblend $cl_nodelta\n",
+    "kpcheckg $kpran x$kpcv $antilag\n",
+)
+GAME_ANSWERS = (  # what the first pass makes the client print, with the answers of the stub game
+    "check name=[kpcheckb] args=[1.22]",
+    "check name=[kpcheckv] args=[1.22]",
+    "check name=[?kpchk] args=[0.011 0 1]",
+    "check name=[kpcheckx] args=[75 4.5 0.022 0.022 2 0]",
+    "check name=[kpcheckc] args=[75]",
+    "check name=[kpcheckg] args=[1 x 1]",
+    'Server bound j to "+moveup"',
+    'j "+moveup" (server)',
+    "unbind can only be used locally: unbind j",
+)
+GAME_LATER = (  # the second pass, after the player set kpver again and the first pass changed the other settings
+    "check name=[kpcheckv] args=[1.23]",
+    "check name=[?kpchk] args=[0.022 0 2]",
+)
+GAME_NEVER = ("is not run", "check name=[?p]", 'Unknown command "kpcheck', f'Unknown command "{DEL}')
+GAME_CVARS = (  # a cvar and its value after the first pass: the client prints it when asked
+    ("fov", "75"),
+    ("sensitivity", "4.5"),
+    ("m_pitch", "0.022"),
+    ("m_yaw", "0.022"),
+    ("gl_polyblend", "2"),
+    ("cl_nodelta", "0"),
+    ("antilag", "1"),
+    ("kpran", "1"),
+    ("kpcv", ""),
+)
+# the split command's check word: the client's command buffer ends a line at the end of each message of server text,
+# on both protocols, so the two halves join only when they are in one message
+GAME_SPLIT = ("check name=[kpchecks] args=[]", "check name=[kpchecks] args=[joined]")
+GAME_TEXT_MAX = 1023  # what beginstuff holds
+
+
+def game_text_words(s: Scene, tail: str | None = None) -> None:
+    """a game's text for the scene s: the player's settings (cl lines of frame 1), kpgame.cfg, the word stuffed from
+    ClientBegin, and (tail None, a host scene) the pass of words at ENTER and again at ENTER + 6, after the player sets
+    kpver again at host frame 130, with the answers each must print. With a tail (host.game_words: a real client, for
+    which no frame says when it is in the game) one message from ClientBegin holds the word, the pass and the tail, and
+    only the first pass's answers are expected."""
+    for preset in GAME_PRESETS:
+        s.cl(1, preset)
+    s.home_files["kpgame.cfg"] = GAME_CFG
+    s.prints += GAME_ANSWERS
+    s.never += GAME_NEVER
+    if tail is not None:
+        words = list(GAME_WORDS)  # a client without sound forwards play too: the rest waits a frame
+        words.insert(words.index("cmd kpcheckc $fov\n") + 1, "wait\n")
+        text = GAME_BEGIN + "".join(words) + tail
+        if len(text) > GAME_TEXT_MAX:
+            msg = f"a game's text of {len(text)} bytes is more than beginstuff holds"
+            raise ValueError(msg)
+        s.sv(0, "beginstuff", text)
+        s.prints.append(GAME_SPLIT[1])
+        return
+    s.sv(0, "beginstuff", GAME_BEGIN)
+    s.cl(130, "set kpver 1.23")
+    for frame in (ENTER, ENTER + 6):
+        for word in GAME_WORDS:
+            s.sv(frame, "stuff", word)
+    s.prints += [GAME_SPLIT[0], *GAME_LATER]
+
+
+@scene
+def kpnp_game_text() -> Scene:
+    """What a game stuffs to a client runs over KPNP as over protocol 32, against the protocol 32 twin: a check word
+    from ClientBegin, before the client's first snapshot (it is forwarded to the game, which answers with what it
+    got), then at ENTER and again later in the level a check word with cvars expanded, kpded2's patch word (never acted
+    on, never forwarded), an exec of a file that sets cvars (one to an empty value, one in quotes), settings (fov,
+    sensitivity, m_pitch, m_yaw, gl_polyblend, cl_nodelta), a cmd with a cvar to expand, a bind shown as the server's
+    by bindlist, a sound to play, an unbind (refused by name), and a command split over two messages of one server
+    frame, which does not join (each message ends a line, on both protocols: kpchecks shows the cvar empty). The
+    answers show the values the words set, and the cl lines print the cvars. Never a line that says the text is not
+    run, an unknown check word, or the answer to the patch word. The twin's client-state log holds the same prints."""
+    s = new_kpnp(kpnp_game_text)
+    game_text_words(s)
+    for k, (cvar, value) in enumerate(GAME_CVARS):
+        s.cl(200 + k, cvar)
+        s.prints.append(f'"{cvar}" is "{value}"')
+    s.cl(210, "soundlist")
+    s.prints.append("  not loaded  : gen/stuffed.wav")
+    return s
+
+
+@scene
+def kpnp_stuff_signon() -> Scene:
+    """A game stuffs protocol 32's sign-on words in the middle of the level to a KPNP client: changing, precache,
+    precache 1 and `cmd new`. The client stays in the game: it prints no change of map and goes to no loading plaque
+    (a debug line says they are protocol 32's sign-on and not run), and the server counts the `new` the client
+    forwards as one sign-on command ignored; the player's ClientBegin runs once. No twin: protocol 32 changes level on
+    these words."""
+    s = new_kpnp(kpnp_stuff_signon, twin=False)
+    for k, text in enumerate(("changing", "precache", "precache 1", "cmd new")):
+        s.sv(ENTER + 5 + k, "stuff", text + "\n")
+    s.once.append(ENTERED)
+    s.never += ["Changing map..."]
+    s.log_count[CLIENT_CLOSED] = 1
+    s.log_count[r"ev=kpnp\.closed conn=\S+ client=.* signon_ignored=1( |$)"] = 1  # the `new`, once
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_stuff_reconnect() -> Scene:
+    """A game stuffs reconnect to a KPNP client in the middle of the level: the client closes its connection with the
+    reason finished, connects again over KPNP and is in the game at the end. No twin: protocol 32's client reconnects
+    through the netchan."""
+    s = new_kpnp(kpnp_stuff_reconnect, frames=550, twin=False)
+    s.sv(ENTER + 5, "stuff", "reconnect\n")
+    s.prints.append(ENTERED)
+    s.log += [r"ev=kpnp\.closed server=.* reason=finished"]
+    s.log_count[CLIENT_CLOSED] = 2  # the first connection's, at the reconnect, and the second's, at the end
+    s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 2  # a level on each connection
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_game_sound() -> Scene:
+    """A game that writes a sound message itself (message 11: the flags, the sound, the entity and channel, here with
+    the volume and the attenuation in the last) over KPNP: three messages to the player alone, the first and the
+    last reliable and the second not, each of a sound the game's sound table names. The three reach the client's
+    mixer: its output is captured (Scene.capture) and the hash file pins the capture's hash. The twin is the protocol
+    32 client, whose client-state log must be the same and whose mixer is not captured."""
+    s = new_kpnp(kpnp_game_sound)
+    s.capture = True
+    s.home_files["sound/gen/hand.wav"] = wav(300)
+    s.sv(0, "cs", "sound", 1, "gen/hand.wav")
+    channel = 1 * 8 + 2  # the player's entity, channel 2
+    s.sv(ENTER, "msg", "unicast_r", "bbbs", 11, 8, 1, channel)
+    s.sv(ENTER + 5, "msg", "unicast", "bbbs", 11, 8, 1, channel)
+    s.sv(ENTER + 10, "msg", "unicast_r", "bbbbbs", 11, 11, 1, 128, 64, channel)
+    return s
+
+
+@scene
+def kpnp_game_tail() -> Scene:
+    """A game whose status bar runs past its configuration string's slot, over KPNP, against the protocol 32 twin: the
+    bar is set padded with spaces to 128 bytes, which fill slots 7 and 8, so that its ending zero is the first byte of
+    slot 9; then the game's own write of slot 9 adds the tail. The client's status bar string is the bar and the tail
+    together, as in the twin's log (the cs lines of slots 7 and 9)."""
+    s = new_kpnp(kpnp_game_tail)
+    s.sv(ENTER, "cs", "statusbar", 0, "xv 0 yb -24 string head".ljust(128))
+    s.sv(ENTER + 5, "cs", "statusbar", 2, "xv 0 yb -48 string tail")
     return s
 
 
@@ -3968,7 +4256,15 @@ CLOSED_NORMAL = [
     r"ev=kpnp\.closed conn=\S+ client=.* snaps_dropped=[1-9]",
 ]
 CLIENT_CLOSED = r"ev=kpnp\.closed server="
+CLIENT_RESTARTED = CLIENT_CLOSED + r".* reason=restart "  # the client's close line of a connection the server restarted
+# the server's close line of a connection it restarted; the local client's own says so only when it reads the server's
+# close, not at a load or a map, which drop it in the same frame
+SERVER_RESTARTED = r"ev=kpnp\.closed conn=\S+ client=.* reason=restart "
+# the server's open line of a KPNP connection: one for each ClientConnect the game heard of a KPNP client
+SERVER_OPENED = r"ev=kpnp\.open conn=\S+ slot="
 ENTERED = "unnamed entered the game"  # the stub game's print when the player's ClientBegin runs
+# what a local protocol 32 player is sent at a change to a level beyond protocol 32 (server/sv_main.c SV_ReconnectLocal)
+RECONNECTED = "connecting again over KPNP"
 
 
 def in_the_rooms(s: Scene, k: int) -> None:
@@ -4134,7 +4430,7 @@ def kpnp_vis_long() -> Scene:
 
 MAP_WIDE = "gen_wide"  # a corridor along x from -40,000 to 40,000, 256 wide and high (y and z 0 to 256)
 WIDE = (-40000, 0, 0, 40000, 256, 256)  # the stub game's wide line: the level that spawns next is declared wide
-WIDE_SINGLE = ("deathmatch 0", "maxclients 1", "sv_kpnp 0")  # a single player game: the host's own player only
+SINGLE = ("deathmatch 0", "maxclients 1", "sv_kpnp 0")  # a single player game: the host's own player only
 
 
 def new_wide(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
@@ -4210,8 +4506,8 @@ def kpnp_wide_none() -> Scene:
 
 @scene
 def kpnp_wide_listen() -> Scene:
-    """A listen server with sv_kpnp 0 (a deathmatch for two) starts a wide level: the server object is made for the
-    local client alone, the console says that the local client plays the level over KPNP and that only the host can
+    """A listen server with sv_kpnp 0 (a deathmatch for two) starts a wide level: the server object serves the local
+    client alone, the console says that the local client plays the level over KPNP and that only the host can
     join, and the host's player joins over KPNP through the in-memory loopback and is in the game at the end."""
     s = new_wide(kpnp_wide_listen)
     s.settings = ("sv_kpnp 0",)
@@ -4241,15 +4537,16 @@ def kpnp_wide_classic_range() -> Scene:
 
 @scene
 def kpnp_wide_single() -> Scene:
-    """A single player game (maxclients 1, sv_kpnp 0) that goes from a classic level to a wide one: the host's player
-    joins gen_rooms over protocol 32, a pause and its end, then gamemap to gen_wide, which is declared wide: the server
-    tells the game the player left (ClientDisconnect), sends the client a reconnect, and the client joins the wide level
-    over KPNP through the in-memory loopback (the game hears ClientConnect and ClientBegin again). On the wide level a
-    pause and its end, then a save and a load of it (the stub game asks for the level the load spawns to be declared
-    wide again); the client joins the loaded level over KPNP and is in the game at the end."""
+    """A single player game (maxclients 1, sv_kpnp 0) that goes from a classic level to a wide one on one KPNP
+    connection: the host's player joins gen_rooms over KPNP through the in-memory loopback, a pause and its end, then
+    gamemap to gen_wide, which is declared wide. The player is not reconnected there: the game hears neither
+    ClientDisconnect nor a second ClientConnect (the server opens one connection), the client reads the wide level's
+    LEVEL on the same connection (its kpnp.level event of serial 2) and nothing tells it to connect again. On the wide
+    level a pause and its end, then a save and a load of it (the stub game asks for the level the load spawns to be
+    declared wide again): the load closes the connection as a restart, and the client joins the loaded level on a new
+    one (the server's second) and is in the game at the end."""
     s = new_kpnp(kpnp_wide_single, frames=1100, twin=False)
-    s.settings = WIDE_SINGLE
-    s.p32_first = True
+    s.settings = SINGLE
     s.cl(60, "pause")
     s.cl(80, "pause")
     s.sv(ENTER + 5, "changemap", MAP_WIDE)
@@ -4260,8 +4557,11 @@ def kpnp_wide_single() -> Scene:
     s.cl(630, "pause")
     s.cl(680, "save wide1")
     s.cl(760, "load wide1")
-    s.prints.append(ENTERED)
-    s.log += [CLIENT_CLOSED]
+    s.prints += [ENTERED, "Saving game...", "Loading game..."]
+    s.never.append(RECONNECTED)
+    s.log += [r"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*gen_wide", SERVER_RESTARTED]
+    s.log_count[SERVER_OPENED] = 2  # the first level's connection, and the load's
+    s.log_count[CLIENT_CLOSED] = 2  # at the load, and at the end
     s.log_never += CLOSED_NORMAL
     return s
 
@@ -4343,14 +4643,16 @@ def kpnp_tables_demo() -> Scene:
 
 @scene
 def kpnp_tables_single() -> Scene:
-    """A single player game (maxclients 1, sv_kpnp 0) through wide, classic and wide levels: from gen_rooms (protocol
-    32) to gen_models300 with wide tables (the client joins it over KPNP through the in-memory loopback), back to
-    gen_rooms, and to gen_models300 again. A model registered in play on the last level is set after the level
-    began (a table entry past the classic range, sent as TABLE_SET); then a save and a load give the level back with
-    that entry, and the client is in the game at the end. Every level starts from the classic table sizes."""
+    """A single player game (maxclients 1, sv_kpnp 0) through classic, wide and classic levels to a wide one again on
+    one KPNP connection: from gen_rooms to gen_models300 with wide tables, back to gen_rooms, and to gen_models300
+    again, each level's LEVEL on the connection the first level opened (its kpnp.level events of serials 2 to 4): the
+    player is not reconnected at a change to a level with wide tables, and the game hears neither ClientDisconnect nor a
+    second ClientConnect there. A model registered in play on the last level is set after the level began (a table entry
+    past the classic range, sent as TABLE_SET); then a save and a load give the level back with that entry: the load
+    closes the connection as a restart and the client joins on a new one, and is in the game at the end. Every level
+    starts from the classic table sizes."""
     s = new_kpnp(kpnp_tables_single, frames=1700, twin=False)
-    s.settings = WIDE_SINGLE
-    s.p32_first = True
+    s.settings = SINGLE
     s.sv(ENTER + 5, "changemap", MAP_MODELS300)
     tables_level(s, remote=False)
     s.sv(30, "changemap", MAP)  # the classic level between
@@ -4361,8 +4663,11 @@ def kpnp_tables_single() -> Scene:
     s.sv(50, "tables", *TABLES)  # for the level the load spawns
     s.cl(1100, "save tables1")
     s.cl(1180, "load tables1")
-    s.prints.append(ENTERED)
-    s.log += [CLIENT_CLOSED]
+    s.prints += [ENTERED, "Saving game...", "Loading game..."]
+    s.never.append(RECONNECTED)
+    s.log += [r"ev=kpnp\.level conn=\S+ server=\S+ serial=4 map=\S*gen_models300", SERVER_RESTARTED]
+    s.log_count[SERVER_OPENED] = 2  # the first level's connection, and the load's
+    s.log_count[CLIENT_CLOSED] = 2  # at the load, and at the end
     s.log_never += CLOSED_NORMAL
     return s
 
@@ -4404,6 +4709,162 @@ def kpnp_part_int_max() -> Scene:
     """A part's model index of 2,147,483,647, the largest parts.wide carries: refused with reason 1 before the row
     reaches the frame."""
     return part_past_table(new(kpnp_part_int_max), 2147483647)
+
+
+# ---- the local game over KPNP: single player and a listen server's host, whatever sv_kpnp says ----
+# The local player plays every level over KPNP through the in-memory loopback, from the game's first level; only a
+# cinematic (no game library runs) and a level the library refuses go back to protocol 32. No twin: the protocol 32
+# twin of these scenes is the local twin's (play.py localtwin).
+
+CLOSED_TIMEOUT = r"ev=kpnp\.closed .*cause=timeout"  # a connection given up for silence
+# a mark at the place the player was put (64, 128): the client's line and the server's, and a mark anywhere else
+MARK_AT_START = r'ev=mark .*text="?{}"? .*pos=64,128,'
+MARK_ELSEWHERE = r'ev=mark .*text="?{}"? .*pos=(?!64,128,)'
+# a table one entry past what any client can state (KP-RFC 0003 4.5), which the library refuses to declare: the setting
+# of the host that widens a table the server declares, from its next level on (kpnptables.c)
+WIDEN_PAST = 'set host_kpnp_widen "kp.lightstyles 4294967296"'
+
+
+def new_local(f: Callable[[], Scene], frames: int = FRAMES, settings: tuple[str, ...] = SINGLE) -> Scene:
+    """a scene of the local game over KPNP described by the function's docstring: single player unless settings say
+    otherwise, no protocol 32 twin, and no connection closed but normally (none for silence)"""
+    s = new_kpnp(f, frames, twin=False)
+    s.settings = settings
+    s.log_never += [*CLOSED_NORMAL, CLOSED_TIMEOUT]
+    return s
+
+
+def player_at_start(s: Scene) -> None:
+    """the player is put at 64, 128 on gen_rooms' floor as it enters, with gravity, and not dead (a save needs that)"""
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    s.sv(ENTER, "ps", "stat", STAT_HEALTH, 100)
+
+
+@scene
+def kpnp_local_single() -> Scene:
+    """Single player (maxclients 1, sv_kpnp 0) over KPNP from the first frame: the client takes no netchan datagram on
+    gen_rooms. The stub game stuffs set kpl_stuffed 1 at the player's entry, and the setting reads 1 afterwards: the
+    local game runs a server's stuffed text. The game is paused and the forward key held: the player stays where it
+    was put (a mark while paused shows that place, on the client and on the server), and walks once the pause ends.
+    The game runs at timescale 2 for a second, then at 1 again. A save; gamemap to gen_rooms2 on the same connection
+    (its kpnp.level event of serial 2); gamemap to a cinematic with gen_rooms after it (gen.cin+gen_rooms): no game
+    library runs the cinematic, which the client plays over protocol 32 (the log's one protocol 32 accept), and its end
+    starts gen_rooms (nextserver), which the client joins over KPNP again on the server's second connection. The load
+    of the save closes that one as a restart, the client joins the loaded level on a third, and it is in the game at
+    the end."""
+    s = new_local(kpnp_local_single, frames=1100)
+    s.p32_accepts = 1  # the cinematic
+    s.home_files["video/gen.cin"] = cinematic_file(10)
+    player_at_start(s)
+    s.cl(5, "set kpl_stuffed 0")
+    s.sv(ENTER, "stuff", "set kpl_stuffed 1\n")
+    s.cl(150, "kpl_stuffed")
+    s.cl(160, "pause")
+    s.cl(165, "+forward")
+    s.cl(190, "mark paused")
+    s.cl(200, "pause")
+    s.cl(230, "-forward")
+    s.cl(240, "mark walked")
+    s.cl(260, "set timescale 2")
+    s.cl(360, "set timescale 1")
+    s.cl(400, "save s1")
+    s.cl(450, f"gamemap {MAP}2")
+    s.cl(600, f"gamemap gen.cin+{MAP}")
+    s.cl(900, "load s1")
+    s.prints += ['"kpl_stuffed" is "1"', ENTERED, "Saving game...", "Loading game..."]
+    s.log += [
+        MARK_AT_START.format("paused"),
+        MARK_ELSEWHERE.format("walked"),
+        rf"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*{MAP}2",
+    ]
+    s.log_never.append(MARK_ELSEWHERE.format("paused"))
+    s.log_count[SERVER_OPENED] = 3  # the first level's, the one after the cinematic, and the load's
+    s.log_count[SERVER_RESTARTED] = 2  # at the cinematic, and at the load
+    s.log_count[CLIENT_CLOSED] = 3  # and at the end
+    return s
+
+
+@scene
+def kpnp_local_listen() -> Scene:
+    """A listen server for two (deathmatch 1) with sv_kpnp 0, so KPNP off for other machines: the host's player plays
+    over KPNP all the same, from the first level, while a box glides (the key's absence from the server information is
+    the unit test start_matrix's). The console does not say that only the host can join, which it says on a level beyond
+    protocol 32 alone."""
+    s = new_local(kpnp_local_listen, settings=("sv_kpnp 0",))
+    s.sv(0, "spawn", KPNP_FIRST, BOX, 160, 96, 0)
+    s.sv(5, "glide", KPNP_FIRST, 0, 8, 0, 0, 0, 0, 18)
+    s.prints.append(ENTERED)
+    s.never.append("only the host can join")
+    s.log_count[SERVER_OPENED] = 1
+    return s
+
+
+@scene
+def kpnp_local_refused() -> Scene:
+    """Single player: the library refuses the second level's declaration (host_kpnp_widen, a setting of the host, gives
+    kp.lightstyles one entry more than any client can state, from the server's next level on). The server says KPNP is
+    off for that level and closes the client's connection as a restart, keeping its slot for it: the client's next
+    accept is protocol 32's, and it plays no protocol 32 datagram before it; the one slot of the game is its own again
+    (the game hears ClientConnect again with no ClientDisconnect: nothing drops the slot), and the player plays
+    gen_rooms2 over protocol 32 and is in the game at the end."""
+    s = new_local(kpnp_local_refused, frames=400)
+    s.p32_accepts = 1  # the return
+    s.cl(5, WIDEN_PAST)
+    s.sv(ENTER + 5, "changemap", f"{MAP}2")
+    s.prints.append(ENTERED)
+    s.log += [rf'ev=print msg="KPNP off: the level .*{MAP}2.* could not be declared', CLIENT_RESTARTED]
+    s.log_never.append(r"ev=client\.closed .* via=(drop|reconnect)")
+    s.log_count[SERVER_OPENED] = 1
+    s.log_count[CLIENT_CLOSED] = 1  # the restart: the client leaves protocol 32 at the end
+    return s
+
+
+@scene
+def kpnp_local_stall() -> Scene:
+    """Single player through three stalls of the whole process (host_stall, a command of the host: the next frame's
+    clock is that much later, as when a process was blocked in a long map load or in a debugger), each longer than the
+    thirty seconds of silence after which KPNP gives a connection up: 31 seconds as the game's first level is loaded, 32
+    at a gamemap to gen_rooms2 and 33 at the load of a save. The connections live through each (none is closed for
+    silence): the client reads gen_rooms2's LEVEL on the first level's connection (its kpnp.level event of serial 2),
+    the load closes that one as a restart, the client joins the loaded level on a new one, and it is in the game at the
+    end."""
+    s = new_local(kpnp_local_stall, frames=600)
+    player_at_start(s)
+    s.cl(1, "host_stall 31000")
+    s.cl(150, "save st1")
+    s.cl(200, f"gamemap {MAP}2")
+    s.cl(200, "host_stall 32000")
+    s.cl(350, "load st1")
+    s.cl(350, "host_stall 33000")
+    s.prints += ["host_stall 31000", "host_stall 32000", "host_stall 33000", "Saving game...", "Loading game..."]
+    s.log += [rf"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*{MAP}2", SERVER_RESTARTED]
+    s.log_count[SERVER_OPENED] = 2  # the first level's connection, and the load's
+    s.log_count[CLIENT_CLOSED] = 2  # at the load, and at the end
+    return s
+
+
+@scene
+def kpnp_local_demo() -> Scene:
+    """Single player: record writes a KPNP demo (demos/kld.kpnp) and says so, with the two lines that say the original
+    game cannot play it and how to get a .dm2; stop ends it. kpnpdemo.py records the scene again after that stop and
+    plays the recording against the live play: a box glides and the player walks. Nothing is stuffed: a KPNP demo's
+    play runs only play of a server's text, so a stuffed setting would make its play differ from the live one."""
+    s = new_local(kpnp_local_demo, frames=400)
+    s.sv(0, "spawn", FIRST, BOX, 160, 96, 0)
+    s.sv(5, "glide", FIRST, 0, 4, 0, 0, 0, 0, 30)
+    player_at_start(s)
+    s.cl(40, "record kld")
+    s.cl(100, "stop")
+    for frame, command in ((200, "+forward"), (240, "-forward"), (250, "+moveright"), (280, "-moveright")):
+        s.cl(frame, command)
+    s.prints += [
+        "This is a KPNP demo, which the original game cannot play.",
+        "For a .dm2: set cl_kpnp 0 (KPNP off, online too), then map, load or connect.",
+    ]
+    s.log += [r'ev=print msg="recording to \S*demos/kld\.kpnp\."', r"ev=demo\.record file=\S*kld\.kpnp"]
+    return s
 
 
 # ---- the client over KPNP with a movement module's modes (qcommon/kpmovecode.h): the example vehicle module ----
@@ -4741,4 +5202,108 @@ def kpnp_vehicle_sphere() -> Scene:
     # the foot, the deck, past the ledge, the stop (12 short of the beam at x 1,024; in the hold too), reversed
     s.prints += ["(64 128 64) : 0", "(460 128 70) : 0", "(823 128 64) : 0", "(1012 128 64) : 0", "(993 128 64) : 0"]
     s.never.append("prediction miss")
+    return s
+
+
+# ---- an entity's direction over KPNP (game/kp_entity_direction.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 entdir), so that the level declares
+# the direction's fields, and sets a direction with its dir line. The client lists the scene's entries of an entity with
+# host_parts (tests/host/client.c). A custom player's own parts turn by the direction: its yaw, and a third of its
+# pitch; a part that holds a server model (7) keeps the entity's angles. The generated data has no player model, so
+# the own parts draw nothing here; the money bag (RF2_MONEYBAG), an entry of its own (part -3) drawn at the own parts'
+# angles pitched 30 degrees more, shows them.
+
+SERVER_ANGLES = "0.0,45.0,0.0"  # the entity's angles in the scenes below
+BAG = 30  # the money bag's pitch above the own parts'
+
+
+def parts_lines(entity: int, own: tuple[float, float], server: str = SERVER_ANGLES) -> list[str]:
+    """what host_parts prints for a custom player's entity with a money bag: the bag at the own parts' angles own
+    (pitch, yaw) pitched BAG degrees more, part 7 (a server model) at the angles server, both at frame 0, then the
+    end"""
+    bag = f"{own[0] + BAG:.1f},{own[1]:.1f},0.0"
+    return [
+        f"host_parts {entity} part -3 angles {bag} frame 0",
+        f"host_parts {entity} part 7 angles {server} frame 0",
+        f"host_parts {entity} end",
+    ]
+
+
+def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = 90, pitch: int = 30) -> None:
+    """the lines of a level of the direction scenes: the level looks the extension up, entity k is drawn as a custom
+    player (model 255) with a money bag and a server model in part 7, turned to 45 degrees; entity k + 1 is a plain
+    model turned the same way. At server frame 12 both are given the direction yaw, pitch; with clear, entity k loses
+    it at frame 18"""
+    s.sv(0, "entdir")
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(0, "set", k, "model", 255)
+    s.sv(0, "set", k, "angles", 0, 45, 0)
+    s.sv(0, "set", k, "renderfx2", 256)
+    s.sv(0, "set", k, "part", 7, TWOBOX, 0)
+    s.sv(0, "spawn", k + 1, BOX, 200, 160, 0)
+    s.sv(0, "set", k + 1, "angles", 0, 45, 0)
+    s.sv(12, "dir", k, yaw, pitch)
+    s.sv(12, "dir", k + 1, yaw, pitch)
+    if clear:
+        s.sv(18, "dir", k, "clear")
+
+
+@scene
+def kpnp_direction() -> Scene:
+    """An entity's direction over KPNP (the stub game looks the extension up as the level spawns, so that the level
+    declares the direction's fields): a second player entity, drawn as a custom player (model 255) with a money bag
+    and a server model in part 7 and turned to 45 degrees, is given the direction yaw 90, pitch 30 with dir and turned
+    to 50 degrees in the same frame. host_parts lists its entries of the scene: before the direction, the money bag
+    (at the own parts' angles, pitched 30 degrees more) and part 7 are at the entity's angles (30, 45, 0 and 0, 45, 0);
+    with it, the own parts take the direction's yaw and a third of its pitch (the bag 40, 90, 0) and part 7, the server
+    model, keeps the entity's angles (0, 50, 0); after dir clear both are at the entity's angles again (30, 50, 0 and
+    0, 50, 0). A plain model given the same direction is listed with the entity's angles throughout (the direction
+    turns a player's own parts only). No twin: protocol 32 sends no direction."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_direction, twin=False)
+    direction_level(s, k, clear=True)
+    s.sv(12, "set", k, "angles", 0, 50, 0)  # with the direction, so that each sample's lines are its own
+    turned = "0.0,50.0,0.0"
+    plain = f"host_parts {k + 1} part -1 angles {SERVER_ANGLES} frame 0"
+    samples = ((70, (0, 45), SERVER_ANGLES), (120, (10, 90), turned), (190, (0, 50), turned))
+    for frame, own, server in samples:
+        s.cl(frame, f"host_parts {k}")
+        s.cl(frame, f"host_parts {k + 1}")
+        s.prints += parts_lines(k, own, server)
+    s.prints += [plain, f"host_parts {k + 1} end"]
+    s.never.append(f"host_parts {k + 1} part -1 angles 10.0")  # the plain model never takes the direction
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_direction_hostile() -> Scene:
+    """kpnp_direction's first level, then a second level whose server declares KP_direction.y and .x as reals
+    (host_kpnp_dirreal, a setting of the host read when a level's classes are declared, as host_kpnp_part is) and stages
+    1e30, 400 and -400 in turn in every snapshot, with the direction set: no angle holds them (a real is read as a
+    direction only from -360 to 360), libkpnp's server refuses NaN and infinities, and a client takes them as no
+    direction. On the first level, which declares angles, the own parts show the direction (the money bag at 40, 90,
+    0). On the second the direction the game sets, yaw 60, pitch 20, never reaches a drawn part: host_parts lists the
+    own parts at the entity's angles (the bag at 30, 45, 0) in every snapshot of the rotation (never at 40 or -40
+    degrees, which 400 and -400 would give if they were taken a turn away), and the connection stays (a print of the
+    last frames arrives and the client is in the game at the end). No twin: protocol 32 sends no direction."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_direction_hostile, frames=560, twin=False)
+    s.cl(5, "set host_kpnp_dirreal 1")
+    direction_level(s, k, clear=False)
+    s.cl(150, f"host_parts {k}")
+    s.prints += parts_lines(k, (10, 90))
+    s.sv(ENTER + 10, "changemap", MAP)
+    direction_level(s, k, clear=False, yaw=60, pitch=20)  # (the second level's lines)
+    for frame in (440, 460, 480, 500):
+        s.cl(frame, f"host_parts {k}")
+    s.prints += parts_lines(k, (0, 45))
+    # the bag had the server sent the game's direction (only if host_kpnp_dirreal did not take hold), and had the
+    # client taken 400 or -400 a turn away
+    s.never += [
+        f"host_parts {k} part -3 angles 36.7,60.0",
+        f"host_parts {k} part -3 angles 43.3,40.0",
+        f"host_parts {k} part -3 angles 16.7,-40.0",
+    ]
+    s.log_never += CLOSED_NORMAL
     return s

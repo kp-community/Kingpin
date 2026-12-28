@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
  * kpnptables.c: in a build with libkpnp, the server's tables as the host declares them. kphost is linked with
  * --wrap=MSG_KpnpTableDescs, so the server's call comes here: with the setting host_kpnp_widen "NAME ENTRIES" the
  * server declares the table NAME with ENTRIES entries from its next level on, more than the engine's client holds
- * (the scene kpnp_table_bound); without it, the engine's own tables. It is linked with --wrap=CM_NumAreas too: with
+ * (the scene kpnp_table_bound), or more than any client can state, which the library refuses to declare (the scene
+ * kpnp_local_refused); without it, the engine's own tables. It is linked with --wrap=CM_NumAreas too: with
  * the setting host_areas N the loaded map is said to have N areas, so the client sizes its area bits for fewer areas
  * than the server writes, as a client whose map has fewer areas than the server's would (the scene kpnp_vis_long).
  * With --wrap=MSG_KpnpPlayerRow, the setting host_kpnp_far N adds N eighths to the x of the player's position the
@@ -29,11 +30,16 @@ See the GNU General Public License for more details.
  * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late). With
  * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part N makes the server declare parts.wide from its next level on and
  * give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
- * kpnp_part_past_table and kpnp_part_int_max).
+ * kpnp_part_past_table and kpnp_part_int_max). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
+ * direction comes here, and is passed on as it is; with the setting host_kpnp_dirreal (non-zero) a level declared after
+ * it declares KP_direction.y and .x as reals, as a server may, and each snapshot of that level stages 1e30, 400 and
+ * -400 in turn for every entity, with the direction set: values no angle holds, which the client reads as no direction
+ * (the scene kpnp_direction_hostile). They are finite, as the library's server refuses NaN and infinities.
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
 #include "../../qcommon/msg_kpnp.h"
+#include "../../server/server.h"
 
 const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
 const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
@@ -80,13 +86,46 @@ void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, con
 	__real_MSG_KpnpPlayerRow (row, ps, &far, wideparts);
 }
 
-const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
+const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
 
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count)
+// the classes with the entity class's KP_direction.y and .x declared as reals (form 1, encoding 0) in place of angles
+static const struct kpnp_class_desc *DirectionReals (const struct kpnp_class_desc *classes, size_t count)
 {
-	return __real_MSG_KpnpClasses (numvalues, Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate,
-		wideparts || Cvar_VariableString ("host_kpnp_part")[0], count);
+	static kpnp_class_desc	copy[8];
+	static kpnp_field_desc	fields[64];
+	size_t					i, j;
+
+	if (count > sizeof(copy) / sizeof(copy[0]))
+		return classes;
+	memcpy (copy, classes, count * sizeof(*classes));
+	for (i = 0; i < count; i++)
+	{
+		if (strcmp (copy[i].name, "kp.entity") || copy[i].field_count > sizeof(fields) / sizeof(fields[0]))
+			continue;
+		memcpy (fields, copy[i].fields, copy[i].field_count * sizeof(*fields));
+		for (j = 0; j < copy[i].field_count; j++)
+			if (!strcmp (fields[j].bind->name, "KP_direction.y") || !strcmp (fields[j].bind->name, "KP_direction.x"))
+			{
+				fields[j].form = 1;
+				fields[j].enc = 0;
+				fields[j].param = 0;
+			}
+		copy[i].fields = fields;
+	}
+	return copy;
+}
+
+static qboolean	dir_real;		// the level's classes were declared with the direction as reals
+
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count)
+{
+	const struct kpnp_class_desc	*classes = __real_MSG_KpnpClasses (numvalues,
+		Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate,
+		declare | (Cvar_VariableString ("host_kpnp_part")[0] ? MSGK_DECLARE_WIDEPARTS : 0), count);
+
+	dir_real = Cvar_VariableValue ("host_kpnp_dirreal") != 0;
+	return dir_real ? DirectionReals (classes, *count) : classes;
 }
 
 void __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
@@ -104,6 +143,23 @@ void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboo
 	}
 	hostile.model_parts[0].modelindex = atoi (part);
 	__real_MSG_KpnpEntityRow (row, &hostile, true);
+}
+
+void __real_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
+void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
+
+void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2])
+{
+	static const float	hostile[3] = { 1e30f, 400, -400 };
+	float				bad[2];
+
+	if (!dir_real)
+	{
+		__real_MSG_KpnpDirectionRow (row, set, angles);
+		return;
+	}
+	bad[0] = bad[1] = hostile[sv.framenum % 3];
+	__real_MSG_KpnpDirectionRow (row, true, bad);
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);

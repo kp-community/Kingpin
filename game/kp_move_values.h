@@ -70,8 +70,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // What clients see. Slot N's values go to the client in slot N and to no other, with its player state in each snapshot:
 // over KPNP (KP-RFC 0003) as the player class's fields pm.values.0 onwards, as many as the module declares values
 // (pm.values.0 to pm.values.15 for a module that declares none), which the server declares only on the levels of a game
-// that runs a movement module; to the listen server's own protocol 32 client within the process. The values the module
-// does not declare are not sent.
+// that runs a movement module. The server's own player gets them that way like any client; a local protocol 32 client
+// (cl_kpnp 0, a build without KPNP) gets them through the process. The values the module does not declare are not sent.
 // The client's prediction gives every command it runs again the values of the snapshot it predicts from, as the server
 // gave them. A value the library sets reaches the prediction with the first snapshot after it: the commands the client
 // sent before that are predicted with the values it had, so a Set shows to that player as one correction, like any
@@ -89,7 +89,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // The game host (2.0) does not carry this extension: a hosted module gets NULL.
 //
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); the movement module interface (qcommon/kpmovecode.h), whose step
-// input carries the values; KPNP for remote players (a level of a movement module is played over KPNP only). Used with
+// input carries the values; KPNP for every player but a local protocol 32 one (a level of a movement module is played
+// over KPNP only). Used with
 // KP_DRAFT_MOVE_WIDE_1 on a wide level, as above; it does not need it.
 // Conformance: the engine's unit tests unit.svmovevalues (every status, in the order given; Set and Get on a slot) and
 // unit.movelevel (the values a step reads, on the server and in the client's prediction).

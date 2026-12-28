@@ -20,7 +20,13 @@ Compiled only in a build with libkpnp.
 #include "net_kpnp.h"
 #include "../game/kp_move_wide.h"
 
+#define	NETKPNP_STEP_MAX_MS	1000	// the most one step of a KPNP clock counts: longer, the process was blocked
+
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
+
+// Necessary, not sufficient: other datagrams in flight with a full window can still overflow the loopback, and what overflows
+// is sent again as a lost datagram is.
+_Static_assert (MAX_LOOPBACK * NETKPNP_MTU >= NETKPNP_WINDOW, "the loopback holds a window of full datagrams");
 
 qboolean Netkpnp_Usable (void)
 {
@@ -78,10 +84,32 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 	rnd->fill = Netkpnp_Fill;
 }
 
+// The time the process was blocked (a long map load, a debugger) is not a peer's silence, and is not counted past
+// NETKPNP_STEP_MAX_MS: else a stall of KPNP's silence limit would end a game whose peers are all in this process. While
+// the loop runs, both sides read their clock at least once a frame, so a peer's real silence still counts in full.
+// The milliseconds KPNP's clocks count: real time (curtime), or under fixedtime the game time of the frames run, so
+// that a local game's sign-on takes the same frames whatever the machine's load. Continuous across a change of fixedtime.
+static unsigned Netkpnp_ClockMs (void)
+{
+	static unsigned	ms, cur_last, fixed_last;
+
+	ms += fixedtime->value ? com_fixed_ms - fixed_last : (unsigned)curtime - cur_last;
+	cur_last = (unsigned)curtime;
+	fixed_last = com_fixed_ms;
+	return ms;
+}
+
+void Netkpnp_ClockStart (netkpnp_clock_t *clock)
+{
+	clock->last = Netkpnp_ClockMs ();
+}
+
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 {
-	clock->now += (uint64_t)((unsigned)curtime - (unsigned)clock->last) * 1000u;
-	clock->last = curtime;
+	const unsigned	ms = Netkpnp_ClockMs (), step = ms - clock->last;
+
+	clock->now += (uint64_t)(step < NETKPNP_STEP_MAX_MS ? step : NETKPNP_STEP_MAX_MS) * 1000u;
+	clock->last = ms;
 	return kpnp_time_of (clock->now);
 }
 
@@ -301,11 +329,13 @@ void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *l
 	const kpnp_conn_stats	*st = sum->stats;
 
 	Com_sprintf (out, size, "map=%s seconds=%.1f bytes_sent=%llu bytes_received=%llu commands=%llu applied=%llu "
-		"units=%llu sound_events=%llu table_sets=%llu paced_ms=%llu window_stalled_ms=%llu signon_ignored=%llu "
-		"snaps_gone=%llu rows_read=%llu read_us=%llu stepbacks=%llu gaps=%llu cut_entities=%llu",
+		"units=%llu sound_events=%llu game_sounds=%llu game_entries=%llu units_unsent=%llu table_sets=%llu "
+		"paced_ms=%llu window_stalled_ms=%llu signon_ignored=%llu snaps_gone=%llu rows_read=%llu read_us=%llu "
+		"stepbacks=%llu gaps=%llu cut_entities=%llu",
 		KPLog_Q (level->map[0] ? level->map : "-"), st->age.v / 1000000.0, (unsigned long long)st->bytes_sent,
 		(unsigned long long)st->bytes_received, (unsigned long long)n->commands, (unsigned long long)n->applied,
-		(unsigned long long)n->units, (unsigned long long)n->sound_events, (unsigned long long)n->table_sets,
+		(unsigned long long)n->units, (unsigned long long)n->sound_events, (unsigned long long)n->game_sounds,
+		(unsigned long long)n->game_entries, (unsigned long long)n->units_unsent, (unsigned long long)n->table_sets,
 		(unsigned long long)(st->paced.v / 1000), (unsigned long long)(st->window_stalled.v / 1000),
 		(unsigned long long)n->signon_ignored, (unsigned long long)n->snaps_gone, (unsigned long long)n->rows_read,
 		(unsigned long long)n->read_us, (unsigned long long)n->stepbacks, (unsigned long long)n->gaps,

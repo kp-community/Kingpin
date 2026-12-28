@@ -121,6 +121,7 @@ extern char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 extern int num_cl_weaponmodels;
 
 #include "cl_predcore.h"
+#include "cl_dircore.h"
 #include "../qcommon/movecode.h"
 
 // the movement a level names (KP-RFC 0003, Section 7.1): how wide the player's position is, and which move the client
@@ -414,6 +415,13 @@ typedef struct
 } cdlight_t;
 
 extern	centity_t	cl_entities[MAX_EDICTS];
+
+typedef struct
+{
+	entdir_t	current, prev;	// the entity's direction in its last frame and the one before (prev: current again when
+								// the entity was not lerped, as centity_t's prev)
+} centdir_t;
+extern	centdir_t	cl_entdirs[MAX_EDICTS];	// kept by CL_EntityLink; protocol 32 frames carry none
 
 // Kingpin client globals (CL_ClearState resets the first three)
 extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
@@ -815,14 +823,13 @@ clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_conne
 qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
 void CL_KpnpFrame (void);					// polls the connection and takes its events
 qboolean CL_KpnpActive (void);				// a KPNP connection is open or a KPNP demo plays
+qboolean CL_KpnpEntered (void);				// a live KPNP connection has sent ENTER for its current level
 qboolean CL_KpnpWakeDue (void);				// and the time the library asked to be polled at has come (kpnp_client_wake)
 uint32_t CL_KpnpConn (void);				// its identifier, the same on both sides (the log events' conn); 0: none
 void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequence becomes the next one's number
 void CL_KpnpConsole (const char *text);		// a console command to the server
 void CL_KpnpUserinfo (const char *info);
 void CL_KpnpDisconnect (void);				// closes the connection and the attempt
-// a LEGACY unit's stuffed text: never console text; a command for the server goes to forward. False: it ends the connection
-qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command));
 
 // a KPNP demo's play, for cl_demoplay.c's queries
 typedef struct
@@ -857,9 +864,10 @@ void		CL_DemoMark (int sequence);		// a protocol 32 demo's frames begin after th
 
 // a unit of protocol 32 messages: a LEGACY unit's bytes (item NULL), or a GAMEDATA unit's body with item the reader of
 // its items (MSG_KpnpGameDataItem), which every MSG_Read call then takes its value from; LEGACY_BAD also when the item
-// reader or a MSG_Read call refused an item
+// reader or a MSG_Read call refused an item. words: the reader of KP-RFC 0003 9.4's registered words, for a source whose
+// stuffed text is not console text (a KPNP demo; false ends the play); NULL: the text runs as protocol 32 runs it
 legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
-	void (*forward) (const char *command));
+	qboolean (*words) (const char *text));
 // the steps protocol 32's parse and KPNP's share, once the values are read
 void CL_ServerData (int servercount, qboolean attractloop, const char *gamedir, int playernum, const char *levelname);
 void CL_ServerSound (const msgk_sound_t *s);
@@ -894,9 +902,10 @@ void CL_RegisterModelSkins (int index);		// every skin in model index's list (cl
 void CL_RegisterModelEntry (int index, char *name);
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
 void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
-// continued: in the last frame read. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities
-// to cl.parse_entities and frame->num_entities to 0 before the frame's first entity.
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued);
+// continued: in the last frame read; dir: the entity's direction in it, NULL for none. The caller checks s->number is
+// below MAX_EDICTS, and sets frame->parse_entities to cl.parse_entities and frame->num_entities to 0 before the frame's
+// first entity.
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, qboolean continued);
 void CL_FrameArrived (void);				// cl.frame is complete
 void CL_ServerCommand (const char *text);	// a console command to the server
 qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's

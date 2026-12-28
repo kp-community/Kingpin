@@ -30,6 +30,9 @@ static int				svk_last_tick;
 
 // the level's classes declare parts.wide (a model table past protocol 32's): every row stages its parts that way
 static qboolean			svk_wideparts;
+// the level's entity class ends with the direction's fields (the game library looked the extension up): every row
+// stages its entity's direction
+static qboolean			svk_direction;
 
 // what a result of the level has told the console so far: each is said once a level
 enum
@@ -187,6 +190,14 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 		sizes[t] = SV_TableSize ((restable_t)t);
 }
 
+// what the level's classes declare beyond protocol 32's fields, set for the rows of the level; the MSGK_DECLARE_* flags
+static int SVK_Options (const int sizes[RT_NUM])
+{
+	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
+	svk_direction = SV_EntityDirectionUsed ();
+	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0) | (svk_direction ? MSGK_DECLARE_DIRECTION : 0);
+}
+
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	const kpnp_table_desc	*tables;
@@ -206,8 +217,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	SVK_TableSizes (sizes);
 	tables = MSG_KpnpTableDescs (sizes, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
-	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
-	classes = MSG_KpnpClasses (numvalues, numstate, svk_wideparts, &num_classes);
+	classes = MSG_KpnpClasses (numvalues, numstate, SVK_Options (sizes), &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
@@ -240,10 +250,23 @@ kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 {
 	kpnp_result	r;
 
-	r = SVK_SetEntry (svk, index);
+	r = SVK_SetEntry (svk, MSG_KpnpEntryOf (index));
 	if (r != KPNP_OK && r != KPNP_EMPTY && SVK_FirstTime (SVK_TOLD_STRING))
 		Com_Printf ("KPNP: configuration string %i could not be set (%d): KPNP clients do not have it\n", index, r);
 	return r;
+}
+
+// entity e's row of the world: its state, and its direction on a level that declares it
+static void SVK_StageEntity (int e, const edict_t *ent)
+{
+	float		angles[2];
+	qboolean	set;
+
+	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
+	if (!svk_direction)
+		return;
+	set = SV_EntityDirection (e, angles);
+	MSG_KpnpDirectionRow (&svk_world[e], set, angles);
 }
 
 // the rows and classes of the world: an entity with nothing to show is not in it
@@ -258,7 +281,7 @@ static void SVK_PackWorld (void)
 		ent = EDICT_NUM (e);
 		if (!SVK_Visible (&ent->s, ent->svflags))
 			continue;
-		MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
+		SVK_StageEntity (e, ent);
 		svk_class_of[e] = kpnp_class_id_of (MSGK_ENTITY);
 	}
 }

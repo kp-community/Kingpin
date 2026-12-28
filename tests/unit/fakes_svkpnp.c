@@ -13,11 +13,12 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // a fake libkpnp and the server services server/sv_kpnp.c calls, as test_svkpnp.c controls them. The library makes one
-// server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
-// connect requests and datagrams it is given (fake_requests), hands out the events a test queues (Fake_Connected), keeps
-// the last close it is given (fake_close_*) and has no files; the game's movement module is what the test sets
-// (fake_module, fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext;
-// SV_AntilagAck keeps its last call (fake_ack); every other server service does nothing
+// server object, answers a level with fake_level_result and refuses every level's declaration, keeps the game bytes it
+// is given (fake_units), counts the connect requests and datagrams it is given (fake_requests), hands out the events a
+// test queues (Fake_Connected, Fake_Event) from one queue, taking a datagram while events wait, keeps the last close it
+// is given (fake_close_*) and has no files; the game's movement module is what the test sets (fake_module,
+// fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext; SV_AntilagAck keeps
+// its last call (fake_ack); every other server service does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -41,7 +42,13 @@ fake_unit_t		fake_units[FAKE_MAX_UNITS];
 int				fake_unit_count;
 kpnp_result		fake_level_result;
 qboolean		fake_level_wide;
+qboolean		fake_level_closed;
 int				fake_gamedata_size;
+msgitem_t		fake_items[FAKE_MAX_ITEMS];
+int				fake_item_count;
+fake_event_t	fake_out[FAKE_MAX_EVENTS];
+int				fake_out_count;
+kpnp_result		fake_event_result;
 int				fake_drops;
 int				fake_requests;
 qboolean		fake_module;
@@ -52,16 +59,17 @@ const char		*const *fake_hello_ext;
 int				fake_close_count;
 uint64_t		fake_close_reason;
 char			fake_close_text[MAX_STRING_CHARS];
-kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
-int				fake_event_count;
 fake_ack_t		fake_ack;
 
 static int		fake_server;		// what the server object points at
 static kpnp_limits	fake_limits;	// what a queued HELLO states: 256 entities, 25000 bytes a second, 10 snapshots a second
+static kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
+static int		fake_event_count;
 static int		fake_event_next;	// the next of fake_events to hand out
 
 void FakeSv_Reset (void)
 {
+	fake_level_closed = false;
 	fake_module = false;
 	fake_declares = false;
 	fake_imports = NULL;
@@ -72,9 +80,13 @@ void FakeSv_Reset (void)
 	fake_close_text[0] = 0;
 	fake_event_count = 0;
 	fake_event_next = 0;
+	fake_item_count = 0;
+	fake_out_count = 0;
+	fake_event_result = KPNP_OK;
+	memset (&fake_ack, 0, sizeof(fake_ack));
 }
 
-void Fake_Connected (uint32_t id)
+kpnp_server_event *Fake_Event (uint32_t kind, uint32_t id)
 {
 	kpnp_server_event	*ev;
 
@@ -83,8 +95,15 @@ void Fake_Connected (uint32_t id)
 	ev = &fake_events[fake_event_count++];
 	memset (ev, 0, sizeof(*ev));
 	ev->size = sizeof(*ev);
-	ev->kind = KPNP_SEV_CONNECTED;
+	ev->kind = kind;
 	ev->conn = kpnp_conn_id_of (id);
+	return ev;
+}
+
+void Fake_Connected (uint32_t id)
+{
+	kpnp_server_event	*ev = Fake_Event (KPNP_SEV_CONNECTED, id);
+
 	fake_limits.max_entities = 256;
 	fake_limits.rate.v = 25000;
 	fake_limits.snap_interval.v = 100000;
@@ -212,7 +231,7 @@ kpnp_result kpnp_server_datagram (kpnp_server *s, const kpnp_addr *from, kpnp_sp
 	(void)from;
 	(void)d;
 	(void)now;
-	return fake_event_count ? KPNP_OK : KPNP_E_STATE;		// taken when it brings the events of fake_events
+	return fake_event_next < fake_event_count ? KPNP_OK : KPNP_E_STATE;	// taken when it brings the queued events
 }
 
 kpnp_result kpnp_server_file_bytes (kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b)
@@ -248,10 +267,19 @@ kpnp_result kpnp_server_manifest (kpnp_server *s, const kpnp_manifest_entry *e, 
 
 kpnp_result kpnp_server_send_event (kpnp_server *s, kpnp_conn_id c, const kpnp_event_out *e)
 {
+	fake_event_t	*f;
+
 	(void)s;
 	(void)c;
-	(void)e;
-	return KPNP_E_STATE;
+	if (fake_out_count == FAKE_MAX_EVENTS)
+		abort ();
+	f = &fake_out[fake_out_count++];
+	memset (f, 0, sizeof(*f));
+	f->cls = e->cls.v;
+	f->reliable = e->reliable;
+	if (e->cls.v == MSGK_SOUND)
+		f->sound = *(const msgk_sound_t *)e->row;
+	return fake_event_result;
 }
 
 kpnp_result kpnp_server_param (kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p)
@@ -294,6 +322,11 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 {
 	memset (alloc, 0, sizeof(*alloc));
 	memset (rnd, 0, sizeof(*rnd));
+}
+
+void Netkpnp_ClockStart (netkpnp_clock_t *clock)
+{
+	clock->last = 0;
 }
 
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
@@ -404,7 +437,8 @@ void Netkpnp_LogLevel (uint32_t conn, const char *peer_key, const char *peer, ms
 	(void)level;
 }
 
-// ---- GAMEDATA: fake_gamedata_size bytes of 'G' for a usable log, -1 when they do not fit ----
+// ---- GAMEDATA: fake_gamedata_size bytes of 'G' for a usable log, -1 when they do not fit; byte i of a unit is read as
+// fake_items[i] ----
 
 int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
 {
@@ -412,6 +446,14 @@ int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
 		return -1;
 	memset (out, 'G', fake_gamedata_size);
 	return fake_gamedata_size;
+}
+
+qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out)
+{
+	if (msg->readcount >= fake_item_count)
+		return false;
+	*out = fake_items[msg->readcount++];
+	return true;
 }
 
 // ---- the server's other KPNP file ----
@@ -522,7 +564,7 @@ const char *SV_BeyondWhy (void)
 
 qboolean SV_LevelOpen (void)
 {
-	return !fake_level_wide;
+	return !fake_level_wide && !fake_level_closed;
 }
 
 void SV_DropClient (client_t *drop)

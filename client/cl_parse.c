@@ -1966,11 +1966,8 @@ longer string is cut.
 static void CL_SetConfigString (int i, const char *s)
 {
 	char	*dest = &cl.configstrings[0][0] + i * MAX_QPATH;	// the status bar runs on into the next slots
-	int		max, n;
-
-	max = MAX_QPATH;
-	if (i >= CS_STATUSBAR && i < CS_AIRACCEL)
-		max = (CS_AIRACCEL - i) * MAX_QPATH;
+	int		max = MSG_ConfigstringRoom (i);
+	int		n;
 
 	n = (int)strlen (s);
 	if (n >= max)
@@ -2084,45 +2081,10 @@ CL_ParseStartSoundPacket
 void CL_ParseStartSoundPacket(void)
 {
 	msgk_sound_t	s;
-	int				flags, channel;
 
-	memset (&s, 0, sizeof(s));
-	flags = MSG_ReadByte (&net_message);
-	s.index = MSG_ReadByte (&net_message);
-
-    if (flags & SND_VOLUME)
-		s.volume = MSG_ReadByte (&net_message) / 255.0;
-	else
-		s.volume = DEFAULT_SOUND_PACKET_VOLUME;
-	
-    if (flags & SND_ATTENUATION)
-		s.attenuation = MSG_ReadByte (&net_message) / 64.0;
-	else
-		s.attenuation = DEFAULT_SOUND_PACKET_ATTENUATION;	
-
-    if (flags & SND_OFFSET)
-		s.offset = MSG_ReadByte (&net_message) / 1000.0;
-	else if (flags & SND_OFFSET_NEG)
-	{
-		s.offset = MSG_ReadByte (&net_message) / 64.0;
-		s.offset *= -1.0;
-	}
-
-	if (flags & SND_ENT)
-	{	// entity reletive
-		channel = MSG_ReadShort(&net_message); 
-		s.entity = channel>>3;
-		s.channel = channel & 7;
-	}
-
-	if (flags & SND_POS)
-	{	// positioned in space
-		MSG_ReadPos (&net_message, s.origin);
-		s.flags = MSGK_SOUND_POSITIONED;
-	}
-
+	MSG_ReadSound (&net_message, &s);
 	CL_ServerSound (&s);
-}       
+}
 
 
 void SHOWNET(char *s)
@@ -2433,22 +2395,40 @@ static qboolean CL_LegacyReadable (int cmd)
 	return true;
 }
 
+// a LEGACY unit's message 13: server text as protocol 32 runs it, or (words) a reading of KP-RFC 0003 9.4's registered
+// words; LEGACY_DISCONNECT when they end the play. kpded2's "\x7Fp " words are not console text on either protocol, and
+// kpded2 speaks no KPNP: they are not acted on here
+static legacy_t CL_LegacyStuffText (qboolean (*words) (const char *text))
+{
+	char		*s = MSG_ReadString (&net_message);
+	xdl_pcmd_t	p;
+
+	if (net_message.readcount > net_message.cursize)
+		return LEGACY_BAD;
+	Com_DPrintf ("stufftext: %s\n", s);
+	if (words)
+		return words (s) ? LEGACY_OK : LEGACY_DISCONNECT;
+	if (XDL_ParsePatchCmd (s, &p) != XDL_P_NONE)
+		return LEGACY_OK;
+	Cbuf_AddServerText (s);
+	return LEGACY_OK;
+}
+
 /*
 =====================
 CL_ParseLegacy
 
 A KPNP connection's LEGACY unit (KP-RFC 0003, 9.2): protocol 32 messages of the
-numbers 9.2 lists, each read whole. Stuffed text is not console text: it goes
-to CL_KpnpStuffText with forward. item: NULL for a LEGACY unit's bytes, else
-the reader of a GAMEDATA unit's items, which the MSG_Read calls take their
-values from.
+numbers 9.2 lists, each read whole. words: NULL runs stuffed text as protocol
+32 runs it (a live connection); else stuffed text is not console text and goes
+to words (a demo). item: NULL for a LEGACY unit's bytes, else the reader of a
+GAMEDATA unit's items, which the MSG_Read calls take their values from.
 =====================
 */
 legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
-	void (*forward) (const char *command))
+	qboolean (*words) (const char *text))
 {
 	legacy_t	result;
-	char		*s;
 	int			cmd;
 
 	CL_ParseRestore ();
@@ -2464,11 +2444,7 @@ legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t 
 	{
 		cmd = MSG_ReadByte (&net_message);
 		if (cmd == svc_stufftext)
-		{
-			s = MSG_ReadString (&net_message);
-			if (net_message.readcount <= net_message.cursize && !CL_KpnpStuffText (s, forward))
-				result = LEGACY_DISCONNECT;
-		}
+			result = CL_LegacyStuffText (words);
 		else if (CL_LegacyMessage (cmd) && CL_LegacyReadable (cmd))
 			CL_ParseCommand (cmd);
 		else

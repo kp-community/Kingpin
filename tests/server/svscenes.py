@@ -16,6 +16,8 @@ which plays the scenario's sv lines; the scripted clients play their input files
 messages only, on the generated content."""
 
 import hashlib
+import math
+import struct
 import sys
 import textwrap
 from collections.abc import Callable
@@ -1518,6 +1520,7 @@ def lag_shot(
     teleport: bool = False,
     fps: int = 10,
     options: tuple[str, ...] = (),
+    local: bool = False,
 ) -> Scenario:
     """a lag compensation scenario (sv_antilag): the shooter (client 1) sees the server delay milliseconds late and
     fires once at frame LAG_FRAME; the target (client 2) stands at seen until the last frame the shooter can see then,
@@ -1540,7 +1543,7 @@ def lag_shot(
         s.set("sv_antilag", antilag)
     if fps != 10:  # noqa: PLR2004
         s.fast(fps)
-    c = s.client(500, options=options)
+    c = s.client(500, options=options, local=local)
     for _ in range(7500 // 100):
         c.move(MOVE_MSEC, yaw=yaw, buttons=1)
         c.move(100 - MOVE_MSEC, yaw=yaw)
@@ -1936,6 +1939,18 @@ def kpnp_antilag_hit() -> Scenario:
     """The shot of antilag_hit by a KPNP shooter: the server puts the target back to the tick of the snapshot the
     shooter held when it sent the command, and the shot hits."""
     s = lag_shot(kpnp_antilag_hit, 200, options=("kpnp",))
+    s.set("sv_kpnp", "1")
+    s.expect_gaps(1)
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def kpnp_antilag_hit_local() -> Scenario:
+    """The shot of kpnp_antilag_hit by the server's local client, a KPNP client whose datagrams come from the loopback:
+    the server puts the target back to the tick of the snapshot the shooter held when it sent the command, and the shot
+    hits, as the remote shooter's does."""
+    s = lag_shot(kpnp_antilag_hit_local, 200, options=("kpnp",), local=True)
     s.set("sv_kpnp", "1")
     s.expect_gaps(1)
     s.expect_con("shot 1 2 ")
@@ -3353,6 +3368,124 @@ def kpnp_wide_sound() -> Scenario:
     return s
 
 
+# ---- a game's own messages: units a game writes itself that KPNP's table of LEGACY messages does not list ----
+
+SVC_NOP, SVC_SOUND, SVC_PRINT = 8, 11, 12  # the message numbers (qcommon/qcommon.h)
+SVC_UNLISTED = 22  # a message number no table of KPNP's lists
+SND_VOLUME, SND_ATTENUATION, SND_POS, SND_ENT = 1, 2, 4, 8  # a sound message's flags (qcommon/qcommon.h)
+UNIT_SOUND = 9  # the sound the game's sound messages name: a configuration string the stub game sets on each map
+UNIT_SOUND_NAME = "gen/beep.wav"
+
+
+@dataclass(frozen=True)
+class GameSound:
+    """a sound message a game writes itself, field by field, through the stub game's msg verb to the scene's player:
+    its target (unicast_r reliable, unicast not), its entity and channel (written as one short, entity * 8 + channel),
+    the volume and attenuation bytes when they are written (-1: their flag is clear) and its position when it has one;
+    and the values a client reads from those bytes"""
+
+    target: str
+    entity: int
+    channel: int
+    volume: int = -1
+    attenuation: int = -1
+    position: tuple[int, int, int] | None = None
+
+    def line(self, layout: str = "", *values: object) -> list[object]:
+        """the msg verb's words: the sound message, then the fields of layout with their values in the same unit"""
+        flags = SND_ENT | (SND_POS if self.position else 0)
+        bytes_ = []
+        for flag, byte in ((SND_VOLUME, self.volume), (SND_ATTENUATION, self.attenuation)):
+            if byte >= 0:
+                flags |= flag
+                bytes_.append(byte)
+        sound = "bbb" + "b" * len(bytes_) + "s" + ("p" if self.position else "")
+        fields = [SVC_SOUND, flags, UNIT_SOUND, *bytes_, self.entity * 8 + self.channel, *(self.position or ())]
+        return ["msg", self.target, sound + layout, *fields, *values]
+
+    def event(self) -> str:
+        """the start of a KPNP client's line for the kp.sound event of this sound"""
+        positioned = 1 if self.position else 0  # MSGK_SOUND_POSITIONED
+        return f"event sound entity={self.entity} index={UNIT_SOUND} channel={self.channel} flags={positioned} "
+
+    def values(self) -> str:
+        """the rest of that line: the position, and the volume and attenuation as protocol 32's client reads their
+        bytes (a 255th and a 64th; 1 when not written)"""
+        x, y, z = self.position or (0, 0, 0)
+        volume = self.volume / 255 if self.volume >= 0 else 1
+        attenuation = self.attenuation / 64 if self.attenuation >= 0 else 1
+        return f" origin={x:.3f},{y:.3f},{z:.3f} volume={volume:.3f} attenuation={attenuation:.3f} offset=0.000"
+
+
+# the sounds a client is sent: reliable, unreliable, and with the volume and attenuation
+GAME_SOUNDS = (GameSound("unicast_r", 1, 2), GameSound("unicast", 1, 3), GameSound("unicast_r", 1, 4, 128, 192))
+GAME_NEGATIVE = GameSound("unicast_r", -1, 0)  # a channel short of -8 (0xFFF8): entity -1, which no client takes
+GAME_WIDE_SOUND = GameSound("unicast_r", 1, 5, position=(20000, 128, 64))  # past protocol 32's 4,096
+
+
+def game_units_play(s: Scenario) -> None:
+    """the game's lines on the first map of game_units and kpnp_game_units: to client 1, the three sounds of
+    GAME_SOUNDS, the sound of a negative entity, svc_nop, message 22, and a sound followed by a print in one unit"""
+    s.sv(0, "cs", "sound", UNIT_SOUND, UNIT_SOUND_NAME)
+    s.sv(30, "player", 1)
+    for frame, sound in enumerate(GAME_SOUNDS, 30):
+        s.sv(frame, *sound.line())
+    s.sv(33, *GAME_NEGATIVE.line())
+    s.sv(34, "msg", "unicast_r", "b", SVC_NOP)
+    s.sv(35, "msg", "unicast_r", "b", SVC_UNLISTED)
+    s.sv(36, *GAME_SOUNDS[0].line("bbz", SVC_PRINT, 2, "after"))  # a print at PRINT_HIGH
+
+
+@scenario
+def kpnp_game_units() -> Scenario:
+    """A game writes messages itself to one KPNP client, field by field (game_units' lines): its sound messages, one in
+    a unit, reach that client as kp.sound events with the values protocol 32's client reads from the bytes, reliable
+    or not; a sound of a negative entity (a channel short of 0xFFF8) and a sound followed by a print in one unit are
+    not sent, and the server's close line counts them (units_unsent=2) beside the sounds (game_sounds); svc_nop and
+    message 22 go to the library, which refuses them (UNIT_REFUSED=2). Then the operator changes to a wide level
+    (gamemap), and a sound at x = 20,000, past protocol 32's 4,096, written as GAMEDATA, reaches the client with its
+    position whole. The second KPNP client is sent none of them. Both leave with their CLOSE."""
+    s = new(kpnp_game_units, 13000)
+    for _ in range(2):
+        s.client(500, 12000, options=("kpnp", "wide")).move(MOVE_MSEC)
+    game_units_play(s)
+    wide(s, 40)  # the next level's
+    s.op(4500, f"gamemap {WIDE_MAP}")
+    s.sv(60, "cs", "sound", UNIT_SOUND, UNIT_SOUND_NAME)  # (frames 60 and later run on the wide level)
+    s.sv(65, "player", 1)
+    s.sv(65, *GAME_WIDE_SOUND.line())
+    for sound in (*GAME_SOUNDS, GAME_WIDE_SOUND):
+        s.expect_kpnp(1, sound.event())
+        s.expect_kpnp_holds(1, sound.values())
+    s.expect_kpnp_count(1, "event sound ", len(GAME_SOUNDS) + 1)
+    s.expect_kpnp_order(1, f"level serial=2 map={WIDE_MAP} open=0", GAME_WIDE_SOUND.event())
+    s.expect_no_kpnp(1, "legacy msgs=12 print=after")
+    s.expect_no_kpnp(2, "event sound ")
+    s.expect_log("kpnp.closed", "client=bot01", "game_sounds=4 game_entries=0 units_unsent=2", "UNIT_REFUSED=2")
+    s.expect_log("kpnp.closed", "client=bot02", "game_sounds=0 game_entries=0 units_unsent=0")
+    s.expect_no_log("kpnp.closed", "client=bot02", "UNIT_REFUSED")
+    for number in (1, 2):
+        s.expect(number, "spawned", 4000)
+        s.expect(number, "spawned", 11500)
+        s.expect_left(number, levels=True)
+        s.expect_clean(number)
+        s.expect_gaps(number)
+    return s
+
+
+@scenario
+def game_units() -> Scenario:
+    """kpnp_game_units' first map over protocol 32: the game writes the same messages itself to the first of two
+    protocol 32 clients (game_units_play); the hash pins the bytes each client is sent."""
+    s = new(game_units, 6000)
+    s.client(500).move(MOVE_MSEC)
+    s.client(500).move(MOVE_MSEC)
+    game_units_play(s)
+    s.expect(1, "spawned", 5500)
+    s.expect(2, "spawned", 5500)
+    return s
+
+
 @scenario
 def wide_serverrecord_change() -> Scenario:
     """The operator starts a server demo with a client in the game on an open level, then changes to a wide one
@@ -3429,10 +3562,11 @@ def tables(s: Scenario, sizes: tuple[int, int, int] = TABLES) -> None:
     s.sv(0, "tables", *sizes)
 
 
-def next_map(s: Scenario, *words: object) -> None:
-    """a frame-0 line of the map after the one the scenario's changemap line ends: the lines of a map go in the order
-    the game reads them, which the lines of a frame sort before"""
-    s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", "0", *(str(w) for w in words)])))
+def next_map(s: Scenario, *words: object, frame: int = 0) -> None:
+    """a line of the map after the one the scenario's changemap line ends, at its frame (0: as it spawns): the lines of
+    a map go in the order the game reads them, which the lines of a frame sort before, so a later map's lines are
+    given in the order of their frames"""
+    s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", str(frame), *(str(w) for w in words)])))
 
 
 def registered(s: Scenario) -> None:
@@ -3806,4 +3940,141 @@ def kpnp_mark_bytes() -> Scenario:
     s.expect(1, "spawned", 4000)
     s.expect(1, "free", 4900)
     s.expect_gaps(1)
+    return s
+
+
+# ---- an entity's direction (game/kp_entity_direction.h): KPNP clients are sent it on a level whose game asked ----
+
+# the stub game's dirprobe checklist: each check and the status it must answer (1 BAD_ENTITY, 2 BAD_VALUE, 0 OK)
+DIR_PROBE = (
+    "set_world 1",
+    "set_negative 1",
+    "set_past 1",
+    "set_unused 1",
+    "set_nan 2",
+    "set_inf 2",
+    "set_ok 0",
+    "set_big 0",
+    "clear_unused 1",
+    "clear_ok 0",
+)
+DIR_FIELDS = "end-3=KP_direction.y:0.3.16 end-2=KP_direction.x:0.3.16 end-1=KP_direction.set:0.0.0"
+DIR_STEP = 360 / 65536  # an angle of 16 bits
+
+
+def wire_angle(degrees: float) -> float:
+    """an angle a library gives as KPNP sends it: kept by the server from -180 up to 180, sent in 16 bits (truncated
+    toward zero) and read back from 0 up to 360, as a 32-bit float"""
+    kept = math.fmod(degrees, 360)
+    if kept >= 180:  # noqa: PLR2004
+        kept -= 360
+    elif kept < -180:  # noqa: PLR2004
+        kept += 360
+    turn = int(kept * 65536 / 360) % 65536
+    return float(struct.unpack("<f", struct.pack("<f", turn * DIR_STEP))[0])
+
+
+def dir_line(entity: int, yaw: float | None = None, pitch: float = 0) -> str:
+    """the scripted KPNP client's line for an entity's direction (yaw None: none, all 0)"""
+    if yaw is None:
+        return f"dir e={entity} set=0 x=0 y=0"
+    return f"dir e={entity} set=1 x={wire_angle(pitch):.9g} y={wire_angle(yaw):.9g}"
+
+
+def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, int]:
+    """kpnp_entity_direction's play: a KPNP client and a protocol 32 client on three levels of gen_rooms with the same
+    entities; with direction, the stub game's lines that look the extension up (on the second level), set and clear
+    directions and run the probe. The three entities the game gives directions"""
+    a, b, c = s.first, s.first + 1, s.first + 2
+    s.set("sv_kpnp", "1")
+    walk(s.client(500, 13000, options=("kpnp",)), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 12400)
+    walk(s.client(600, 13000), [(1000, 90, 30, 0, 0), (1000, 270, 30, 0, 0)], 12400)
+    lines: list[tuple[int, list[object]]] = [
+        (0, ["spawn", a, BOX, 160, 64, 0]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
+        (0, ["spawn", c, CUBE, 128, 200, 8]),
+        (15, ["dir", b, 90, -45]),
+        (20, ["dirprobe", a, b]),
+        (30, ["dir", a, 45, -22.5]),
+        (40, ["dir", a, "clear"]),
+        (45, ["dir", c, 135, 0]),
+        (50, ["remove", c]),
+        (51, ["spawn", c, CUBE, 128, 200, 8]),
+        (55, ["dir", b, 180, 22.5]),
+        (60, ["changemap", MAP]),
+        (0, ["spawn", a, BOX, 160, 64, 0]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
+        (20, ["dir", b, 10, 10]),
+    ]
+    s.sv(0, "spawn", a, BOX, 160, 64, 0)
+    if direction:
+        s.sv(25, "dir", a, 30, 10)
+        s.sv(25, "dirprobe", a, b)
+    s.sv(30, "changemap", MAP)
+    if direction:
+        next_map(s, "entdir")
+    for frame, words in lines:
+        if direction or words[0] not in ("dir", "dirprobe"):
+            next_map(s, *words, frame=frame)
+    s.expect(1, "spawned", 2500)
+    s.expect(2, "spawned", 2500)
+    for t in (6000, 12000):
+        s.expect(1, "spawned", t)
+        s.expect(2, "spawned", t)
+    s.expect_left(1, levels=True)
+    s.expect_clean(1)
+    s.expect_gaps(1)
+    return a, b, c
+
+
+@scenario
+def kpnp_entity_direction() -> Scenario:
+    """A KPNP client and a protocol 32 client play three levels. On the first the stub game has not looked up the
+    entity direction extension: the entity class has no field under the project's prefix, and its dir and dirprobe
+    lines print that there is no table. The second level's game looks the table up as the map spawns: the entity class
+    ends with KP_direction.y, .x and .set; every check of the probe answers as the extension's rules say; the KPNP
+    client is sent each direction the game sets (the probe's 725 reads 5 within one 16-bit step), its change and its
+    clear, and an entity the game frees and spawns again in the next frame has none. On the third level the fields are
+    still declared and no entity keeps a direction. The protocol 32 client is sent what kpnp_entity_direction_none sends
+    it (the same wire hash)."""
+    s = new(kpnp_entity_direction, 14000)
+    a, b, c = entity_direction_play(s, direction=True)
+    s.expect_con("dir: no table")
+    s.expect_con("dirprobe: no table")
+    for check in DIR_PROBE:
+        s.expect_con(f"dirprobe {check} ok")
+    s.expect_no_con("dirprobe", "FAIL")
+    level = "level serial={} map=" + MAP + " open=1"
+    prefixed = f"class prefixed id=3 name=kp.entity {DIR_FIELDS}"
+    s.expect_kpnp_order(1, level.format(1), level.format(2), prefixed, level.format(3), prefixed)
+    s.expect_kpnp_count(1, "class prefixed ", 2)
+    s.expect_kpnp_order(
+        1,
+        level.format(2),
+        dir_line(b, 90, -45),
+        dir_line(a, 725, -370),  # the probe's set_big: y=4.9987793, within one step of 5
+        dir_line(b),
+        dir_line(a, 45, -22.5),
+        dir_line(a),
+        dir_line(c, 135),
+        f"gone e={c}",
+        f"seen e={c} ",
+        dir_line(c),
+        dir_line(b, 180, 22.5),
+        level.format(3),
+        dir_line(b),
+    )
+    s.expect_kpnp_count(1, "dir e=", 9)
+    return s
+
+
+@scenario
+def kpnp_entity_direction_none() -> Scenario:
+    """kpnp_entity_direction's play without the stub game's direction lines (it never looks the extension up): the KPNP
+    client is sent no field under the project's prefix and no direction, and the protocol 32 client is sent what it is
+    sent there: the wire line's per=2: value is the same in both hash files (compare the two at every bless)."""
+    s = new(kpnp_entity_direction_none, 14000)
+    entity_direction_play(s, direction=False)
+    s.expect_no_kpnp(1, "class prefixed ")
+    s.expect_no_kpnp(1, "dir e=")
     return s

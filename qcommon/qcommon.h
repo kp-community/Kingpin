@@ -664,6 +664,11 @@ void		NET_Config (qboolean multiplayer);
 qboolean	NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_message);
 void		NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to);
 
+// the datagrams the in-process loopback holds each way (a power of two: its index is masked), enough for a KPNP sign-on
+// sent at once; a datagram beyond that replaces the oldest, as a lost one does
+#define	MAX_LOOPBACK	64
+_Static_assert ((MAX_LOOPBACK & (MAX_LOOPBACK - 1)) == 0, "the loopback's index is masked");
+
 qboolean	NET_CompareAdr (netadr_t a, netadr_t b);
 qboolean	NET_CompareBaseAdr (netadr_t a, netadr_t b);
 qboolean	NET_IsLocalAddress (netadr_t adr);
@@ -1159,6 +1164,7 @@ extern	cvar_t	*allow_download_models;
 extern	cvar_t	*allow_download_sounds;
 extern	cvar_t	*allow_download_maps;
 extern	cvar_t	*fixedtime;
+extern	unsigned	com_fixed_ms;	// common.c: the game time of the frames run under fixedtime
 extern	cvar_t	*deathmatch;	// Qcommon_Init Cvar_Get
 extern	cvar_t	*fs_gamedirvar;	// files.c, Cvar_Get("game")
 extern	cvar_t	*host_speeds;

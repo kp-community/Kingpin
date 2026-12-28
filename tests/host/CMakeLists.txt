@@ -108,13 +108,13 @@ else()
 	target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
 	if(KP_KPNP_DIR)
 		# the server's tables as the host declares them, the map's area count as it states it, the player's position,
-		# the levels' movement, the player's state words, a table declared late and a part's model index as the server
-		# sends them
+		# the levels' movement, the player's state words, a table declared late, a part's model index and an entity's
+		# direction as the server sends them
 		# (kpnptables.c): for the client scenes, which run on Linux only (GNU ld's --wrap)
 		target_sources(kphost PRIVATE kpnptables.c)
 		target_link_options(kphost PRIVATE -Wl,--wrap=MSG_KpnpTableDescs -Wl,--wrap=CM_NumAreas
 			-Wl,--wrap=MSG_KpnpPlayerRow -Wl,--wrap=kpnp_server_level_begin -Wl,--wrap=MSG_KpnpClasses
-			-Wl,--wrap=kpnp_server_tick -Wl,--wrap=MSG_KpnpEntityRow)
+			-Wl,--wrap=kpnp_server_tick -Wl,--wrap=MSG_KpnpEntityRow -Wl,--wrap=MSG_KpnpDirectionRow)
 	endif()
 endif()
 target_link_libraries(kphost PRIVATE ${KP_KPNP_LIBRARIES})
@@ -160,6 +160,12 @@ if(KP_KPNP_DIR)
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdl.py" --generated --kingpin $<TARGET_FILE:kingpin>
 			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --out "${_work}/out/kpnpdl")
 	set_tests_properties(host.kpnp_download PROPERTIES LABELS "host;generated" TIMEOUT 1800 SKIP_RETURN_CODE 77)
+	# a game's stuffed text (gamewords.py): the engine program as a dedicated server with the stub game and as a client
+	# with the null renderer, over KPNP and over protocol 32, on generated content; the client must run the same words
+	add_test(NAME host.game_words
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/gamewords.py" --generated --kingpin $<TARGET_FILE:kingpin>
+			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --out "${_work}/out/gamewords")
+	set_tests_properties(host.game_words PROPERTIES LABELS "host;generated" TIMEOUT 180 SKIP_RETURN_CODE 77)
 	# a KPNP demo recorded and played by the engine (kpnpdemo.py), on the generated content the replay tests write
 	add_test(NAME host.kpnp_demo
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdemo.py" --kphost $<TARGET_FILE:kphost>
@@ -194,6 +200,18 @@ if(KP_KPNP_DIR)
 		set_tests_properties(host.kpnp_peer PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;peer" TIMEOUT 900
 			SKIP_RETURN_CODE 77)
 	endif()
+	# the local twin (play.py localtwin): each classic scene in a local game over protocol 32 and over KPNP, whose
+	# client-state logs must agree but for what KPNP sends more finely; every scene before a release, and on every pull
+	# request the scenes play.py names for it (--pr)
+	add_test(NAME host.local_twin
+		COMMAND ${_play} localtwin --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/localtwin")
+	set_tests_properties(host.local_twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;twin;prerelease"
+		TIMEOUT 3600 SKIP_RETURN_CODE 77)
+	add_test(NAME host.local_twin_pr
+		COMMAND ${_play} localtwin --pr --kphost $<TARGET_FILE:kphost> --game "${_work}/game"
+			--out "${_work}/out/localtwin_pr")
+	set_tests_properties(host.local_twin_pr PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;scenes"
+		TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 # a movement module on a listen server (movelocal.py): the server runs it and a variant of it, the local client predicts
 # with it, a damaged one is refused, and with none the client and the server are as without modules

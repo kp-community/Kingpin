@@ -1097,8 +1097,8 @@ the folders it reads and writes (basedir, cddir), the files it writes under a na
 (condump, record, screenshot, logfile, log_stats, gl_log), the diagnostics that end the game or write report folders, screenshots and
 logs, how much the log file may hold (log_max_mb), the process environment (setenv), a file read in place of another (link), the
 player's key bindings (unbind, unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path), text the
-engine runs later (nextserver) and the player's rcon password (rcon sends it). The console, the config files and the command line use
-them as before.
+engine runs later (nextserver), the protocol the client offers (cl_kpnp) and the player's rcon password (rcon sends it). The console,
+the config files and the command line use them as before.
 ============
 */
 qboolean Cmd_LocalOnly (char *name)
@@ -1109,8 +1109,8 @@ qboolean Cmd_LocalOnly (char *name)
 		"r_modeltest", "r_fxtest", "r_pbrtest", "condump", "record", "screenshot", "logfile", "log_stats", "gl_log",
 		"r_crashtest", "r_bugreport", "r_shot", "r_framecap", "r_sample", "r_frametrace", "r_lagdump", "cl_lagtrace",
 		"cl_lagdump", "gl_selftest", "log_private", "log_level", "log_flush", "log_keep",
-		"setenv", "cl_serverlist", "cl_master", "link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap",
-		"crash", "rcon"
+		"setenv", "cl_serverlist", "cl_master", "cl_kpnp", "link", "nextserver", "unbind", "unbindall", "map", "gamemap",
+		"demomap", "crash", "rcon"
 	};
 	int		i;
 

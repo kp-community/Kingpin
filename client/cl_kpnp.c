@@ -182,7 +182,7 @@ static qboolean CLK_Create (void)
 		return false;
 	}
 	clk.rate = limits.rate.v;
-	clk.clock.last = curtime;
+	Netkpnp_ClockStart (&clk.clock);
 	return true;
 }
 
@@ -856,21 +856,6 @@ static qboolean CLK_Snapshot (const kpnp_client_event *ev, clk_close_t *why)
 	return CL_KpnpSnapshot (clk.player ? kpnp_demo_player_client (clk.player) : clk.client, ev, &clk.counts, why);
 }
 
-// the commands a demo's stuffed text asks the server for are dropped: there is no server
-static void CLK_NoServer (const char *command)
-{
-}
-
-// a command a server's stuffed text asks for goes through the command buffer as the "cmd" line a protocol 32 client
-// runs, so that cvar macros are filled in (and the player's private cvars refused) before it is sent
-static void CLK_ServerCommand (const char *command)
-{
-	char	line[KPNP_COMMAND_TEXT_MAX + 8];
-
-	Com_sprintf (line, sizeof(line), "cmd %s\n", command);
-	Cbuf_AddServerText (line);
-}
-
 // the game's bytes: protocol 32 messages (LEGACY), or the items of the game's write calls (GAMEDATA, 9.3), parsed from a
 // copy (an error that drops the connection destroys the object)
 static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
@@ -885,12 +870,12 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 	if (unit.n)
 		memcpy (clk_legacy, unit.p, unit.n);
 	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, gamedata ? MSG_KpnpGameDataItem : NULL,
-		clk.player ? CLK_NoServer : CLK_ServerCommand))
+		clk.player ? CL_KpnpStuffText : NULL))
 	{
 	case LEGACY_BAD:
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
 	case LEGACY_DISCONNECT:
-		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, clk.player ? "The recorded server disconnected." : "");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, "The recorded server disconnected.");
 	default:
 		return true;
 	}
@@ -1224,6 +1209,11 @@ void CL_KpnpFrame (void)
 qboolean CL_KpnpActive (void)
 {
 	return CLK_Live () || clk.player;
+}
+
+qboolean CL_KpnpEntered (void)
+{
+	return CLK_Live () && clk.entered;
 }
 
 qboolean CL_KpnpWakeDue (void)
