@@ -94,23 +94,23 @@ static qboolean Finite (const vec3_t v)
 }
 
 // the parts' angles for angles and dir are finite and draw them in the design's frame, within eps
-static void CheckParts (float pitch, float yaw, float roll, float dirpitch, float diryaw, double eps)
+static void CheckParts (const vec3_t angles, const float dir[2], double eps)
 {
-	vec3_t	angles = {pitch, yaw, roll}, out;
-	float	dir[2] = {dirpitch, diryaw};
+	vec3_t	out;
 	mat3_t	want, got;
 	double	worst = 0;
 	int		i, j;
 
 	CL_DirPartAngles (angles, dir, out);
-	TEST_CHECK_ (Finite (out), "(%g %g %g) by (%g %g): finite", pitch, yaw, roll, dirpitch, diryaw);
+	TEST_CHECK_ (Finite (out), "(%g %g %g) by (%g %g): finite", angles[0], angles[1], angles[2], dir[0], dir[1]);
 	PartsFrame (angles, dir, want);
 	ModelFrame (out[PITCH], out[YAW], out[ROLL], got);
 	for (i=0 ; i<3 ; i++)
 		for (j=0 ; j<3 ; j++)
 			if (fabs (want[i][j] - got[i][j]) > worst)
 				worst = fabs (want[i][j] - got[i][j]);
-	TEST_CHECK_ (worst <= eps, "(%g %g %g) by (%g %g): frame within %g", pitch, yaw, roll, dirpitch, diryaw, eps);
+	TEST_CHECK_ (worst <= eps, "(%g %g %g) by (%g %g): frame within %g", angles[0], angles[1], angles[2], dir[0], dir[1],
+		eps);
 	TEST_MSG ("out (%g %g %g), worst difference %g", out[PITCH], out[YAW], out[ROLL], worst);
 }
 
@@ -192,7 +192,7 @@ static void test_yaw_through_180 (void)
 	CL_DirPartAngles (tilted, dir, out);
 	TEST_CHECK (fabs (AngleOff (out[YAW], -179)) < 1e-3);
 	TEST_MSG ("yaw %g", out[YAW]);
-	CheckParts (1e-3f, 179, 1e-3f, 0, -179, 1e-4);
+	CheckParts (tilted, dir, 1e-4);
 }
 
 // an entity pitched 20 with the direction on its yaw: the parts pitched 20 and a third of the direction's
@@ -205,8 +205,7 @@ static void test_pitched (void)
 	TEST_CHECK (Near (out[PITCH], 20 + CL_DIR_PITCH_SHARE * 30, 1e-4f));
 	TEST_CHECK (fabs (AngleOff (out[YAW], 40)) < 1e-4 && Near (out[ROLL], 0, 1e-4f));
 	TEST_MSG ("out (%g %g %g)", out[PITCH], out[YAW], out[ROLL]);
-	CheckParts (20, 40, 0, 30, 40, 1e-5);
-	CheckParts (-20, -100, 0, -45, 10, 1e-5);
+	CheckParts (angles, dir, 1e-5);
 }
 
 // an entity rolled 30 or 56 with the direction behind it: the parts keep its lean in the world (the same up axis),
@@ -233,24 +232,37 @@ static void test_rolled_back (void)
 		}
 		TEST_CHECK_ (Near (out[ROLL], -rolls[i], 1e-4f) && Near (out[PITCH], 0, 1e-4f), "roll %g", rolls[i]);
 		TEST_MSG ("out (%g %g %g)", out[PITCH], out[YAW], out[ROLL]);
-		CheckParts (0, 40, rolls[i], 0, -140, 1e-5);
+		CheckParts (angles, dir, 1e-5);
 	}
 }
 
 // pitched and rolled entities with a pitched direction, near the vertical and past it: the design's frame
 static void test_general (void)
 {
-	CheckParts (20, 40, 30, 45, -60, 1e-5);
-	CheckParts (-35, -150, -56, -80, 170, 1e-5);
-	CheckParts (89, 10, 0, 30, 100, 1e-4);
-	CheckParts (-89, 10, 0, -30, -100, 1e-4);
-	CheckParts (89, 10, 20, -60, 50, 1e-4);
-	CheckParts (-89, -170, -20, 60, 10, 1e-4);
-	CheckParts (80, 10, 0, 30, 10, 1e-4);		// the parts straight down
-	CheckParts (-80, 10, 0, -30, 10, 1e-4);		// straight up
-	CheckParts (80, 10, 25, 30, 10, 1e-4);		// straight down, rolled
-	CheckParts (90, 0, 0, 0, 45, 1e-4);
-	CheckParts (0, 0, 180, 0, 90, 1e-5);
+	static const struct
+	{
+		vec3_t	angles;
+		float	dir[2];
+		double	eps;
+	} cases[] =
+	{
+		{{20, 40, 30}, {45, -60}, 1e-5},
+		{{-20, -100, 0}, {-45, 10}, 1e-5},
+		{{-35, -150, -56}, {-80, 170}, 1e-5},
+		{{89, 10, 0}, {30, 100}, 1e-4},
+		{{-89, 10, 0}, {-30, -100}, 1e-4},
+		{{89, 10, 20}, {-60, 50}, 1e-4},
+		{{-89, -170, -20}, {60, 10}, 1e-4},
+		{{80, 10, 0}, {30, 10}, 1e-4},		// the parts straight down
+		{{-80, 10, 0}, {-30, 10}, 1e-4},	// straight up
+		{{80, 10, 25}, {30, 10}, 1e-4},		// straight down, rolled
+		{{90, 0, 0}, {0, 45}, 1e-4},
+		{{0, 0, 180}, {0, 90}, 1e-5},
+	};
+	int		i;
+
+	for (i=0 ; i<(int)(sizeof(cases) / sizeof(cases[0])) ; i++)
+		CheckParts (cases[i].angles, cases[i].dir, cases[i].eps);
 }
 
 // finite angles in give finite angles out, the cases about the vertical included
@@ -296,7 +308,7 @@ static void test_continuity (void)
 		off[ROLL] = AngleOff (out[ROLL], 0);
 		TEST_CHECK_ (fabs (off[PITCH]) < eps && fabs (off[YAW]) < eps && fabs (off[ROLL]) < eps, "tilt %g", tilts[i]);
 		TEST_MSG ("off the flat answer by (%g %g %g)", off[PITCH], off[YAW], off[ROLL]);
-		CheckParts (tilts[i], -60, tilts[i], dir[PITCH], dir[YAW], 1e-5);
+		CheckParts (angles, dir, 1e-5);
 	}
 }
 
