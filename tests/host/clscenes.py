@@ -4472,6 +4472,7 @@ def kpnp_vehicle_layers() -> Scene:
     layer played when, their pitch and their cross-fades."""
     s = new_wide(kpnp_vehicle_layers, frames=1560)
     s.capture = True
+    s.settings += ("cl_run 1",)  # +forward and +back at the module's full throttle and brake (forwardmove 400)
     with_vehicle(s)
     in_vehicle(s, PM_CAR, (-30000, 128, 40))
     for index, k in enumerate(LAYER_ORDER, 1):
