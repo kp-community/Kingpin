@@ -1879,6 +1879,13 @@ static void CM_ShapeWalk (const vec3_t start, const vec3_t end, const vec3_t min
 	trace_clip = NULL;
 }
 
+// whether a box with axes of its own is of no size: a point
+static qboolean CM_BoxPoint (const cmobox_t *box)
+{
+	return box->mins[0] == 0 && box->mins[1] == 0 && box->mins[2] == 0
+		&& box->maxs[0] == 0 && box->maxs[1] == 0 && box->maxs[2] == 0;
+}
+
 /*
 ==================
 CM_OrientedBoxTrace
@@ -1894,8 +1901,7 @@ static trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const 
 	cmobody_t	body;
 	vec3_t		from, to;
 
-	if (box->mins[0] == 0 && box->mins[1] == 0 && box->mins[2] == 0
-		&& box->maxs[0] == 0 && box->maxs[1] == 0 && box->maxs[2] == 0)
+	if (CM_BoxPoint (box))
 	{
 		VectorCopy (start, from);
 		VectorCopy (end, to);
@@ -1956,56 +1962,92 @@ trace_t		CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *s
 	return CM_SphereTrace (start, end, shape->radius, headnode, brushmask);
 }
 
+// a hull placed in the world: the tree under headnode at origin, turned (when turned) to the axes forward, right and up
+// as CM_TurnIn takes them
+typedef struct
+{
+	int			headnode;
+	vec3_t		origin;
+	qboolean	turned;
+	vec3_t		forward, right, up;
+} cmplaced_t;
+
+// the end point of a sweep from start to end in the world, at the trace's fraction
+static void CM_SweepEnd (trace_t *trace, const vec3_t start, const vec3_t end)
+{
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+		trace->endpos[i] = start[i] + trace->fraction * (end[i] - start[i]);
+}
+
+/*
+==================
+CM_PlacedShapeTrace
+
+CM_ShapeTrace through a placed hull: the points and a box's axes taken into its frame, the plane's normal turned back,
+the end point in the world
+==================
+*/
+static trace_t CM_PlacedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int brushmask,
+						  const cmplaced_t *hull)
+{
+	trace_t		trace;
+	cmshape_t	local = *shape;
+	cmobox_t	box;
+	vec3_t		start_l, end_l;
+	int			i;
+
+	// subtract origin offset
+	VectorSubtract (start, hull->origin, start_l);
+	VectorSubtract (end, hull->origin, end_l);
+
+	// rotate start, end and a box's axes into the hull's frame of reference
+	if (hull->turned)
+	{
+		CM_TurnIn (start_l, hull->forward, hull->right, hull->up);
+		CM_TurnIn (end_l, hull->forward, hull->right, hull->up);
+		if (shape->box)
+		{
+			box = *shape->box;
+			for (i=0 ; i<3 ; i++)
+				CM_TurnIn (box.axis[i], hull->forward, hull->right, hull->up);
+			local.box = &box;
+		}
+	}
+
+	// sweep the shape through the hull
+	trace = CM_ShapeTrace (start_l, end_l, &local, hull->headnode, brushmask);
+
+	if (hull->turned && trace.fraction != 1.0)
+		CM_TurnOut (trace.plane.normal, hull->forward, hull->right, hull->up);
+
+	CM_SweepEnd (&trace, start, end);
+	return trace;
+}
+
 /*
 ==================
 CM_TransformedShapeTrace
 
-CM_ShapeTrace through a moved and turned model: the points and a box's axes taken into the model's frame (a box hull is
-not turned), the plane's normal turned back, the end point in the world
+CM_ShapeTrace through a moved and turned model (a box hull is not turned)
 ==================
 */
 trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode,
 						  int brushmask, const vec3_t origin, const vec3_t angles)
 {
-	trace_t		trace;
-	cmshape_t	local = *shape;
-	cmobox_t	box;
-	vec3_t		start_l, end_l, turn;
-	vec3_t		forward, right, up;
-	qboolean	rotated;
-	int			i;
+	cmplaced_t	model;
+	vec3_t		turn;
 
-	// subtract origin offset
-	VectorSubtract (start, origin, start_l);
-	VectorSubtract (end, origin, end_l);
-
-	// rotate start, end and a box's axes into the model's frame of reference
-	rotated = headnode != box_headnode && (angles[0] || angles[1] || angles[2]);
-	if (rotated)
+	model.headnode = headnode;
+	VectorCopy (origin, model.origin);
+	model.turned = headnode != box_headnode && (angles[0] || angles[1] || angles[2]);
+	if (model.turned)
 	{
 		VectorCopy (angles, turn);
-		AngleVectors (turn, forward, right, up);
-		CM_TurnIn (start_l, forward, right, up);
-		CM_TurnIn (end_l, forward, right, up);
-		if (shape->box)
-		{
-			box = *shape->box;
-			for (i=0 ; i<3 ; i++)
-				CM_TurnIn (box.axis[i], forward, right, up);
-			local.box = &box;
-		}
+		AngleVectors (turn, model.forward, model.right, model.up);
 	}
-
-	// sweep the shape through the model
-	trace = CM_ShapeTrace (start_l, end_l, &local, headnode, brushmask);
-
-	if (rotated && trace.fraction != 1.0)
-		CM_TurnOut (trace.plane.normal, forward, right, up);
-
-	for (i=0 ; i<3 ; i++)
-		trace.endpos[i] = start[i] + trace.fraction * (end[i] - start[i]);
-
-	return trace;
+	return CM_PlacedShapeTrace (start, end, shape, brushmask, &model);
 }
 
 /*
@@ -2022,18 +2064,238 @@ void CM_EntityAxes (const vec3_t angles, vec3_t axis[3])
 	VectorNegate (right, axis[1]);
 }
 
+// an entity's shape placed at origin in CM_EntityAxes' frame for angles (CM_TurnIn's right is minus its left)
+static void CM_EntityFrame (const vec3_t origin, const vec3_t angles, cmplaced_t *frame)
+{
+	vec3_t	axis[3];
+
+	CM_EntityAxes (angles, axis);
+	VectorCopy (origin, frame->origin);
+	frame->turned = true;
+	VectorCopy (axis[0], frame->forward);
+	VectorNegate (axis[1], frame->right);
+	VectorCopy (axis[2], frame->up);
+}
+
+// the middle of an entity's shape (mins..maxs) turned out of its frame: its offset from the entity's origin
+static void CM_EntityMiddle (const cmentshape_t *entity, const cmplaced_t *frame, vec3_t middle)
+{
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+		middle[i] = (entity->mins[i] + entity->maxs[i]) * 0.5f;
+	CM_TurnOut (middle, frame->forward, frame->right, frame->up);
+}
+
+// the type and sign bits of a trace's plane set from its normal as a map plane's are: a turned face's or a ball's normal
+// is not along an axis, where the box hull's planes are
+static void CM_EntityPlaneBits (cplane_t *plane)
+{
+	const float	*n = plane->normal;
+	int			i;
+
+	plane->type = 5;
+	if (fabs (n[0]) >= fabs (n[1]) && fabs (n[0]) >= fabs (n[2]))
+		plane->type = 3;
+	else if (fabs (n[1]) >= fabs (n[2]))
+		plane->type = 4;
+	plane->signbits = 0;
+	for (i=0 ; i<3 ; i++)
+	{
+		if (n[i] == 1 || n[i] == -1)
+			plane->type = i;
+		if (n[i] < 0)
+			plane->signbits |= 1<<i;
+	}
+}
+
+static qboolean	cm_entityreject = true;		// CM_EntityShapeTrace makes its bound reject (CM_EntityReach)
+
+// the unit test's switch of the bound reject (tests/unit/test_cmentshape.c): every answer is the same either way
+void CM_EntityRejectTest (qboolean on)
+{
+	cm_entityreject = on;
+}
+
+/*
+==================
+CM_EntityReach
+
+Whether a sweep can reach an entity's shape, by bounds alone (no trigonometry): the box from start to end grown by the
+swept shape's bounds along the world's axes (a box's CMO_Body bounds, a sphere's radius) and one unit, against the ball
+about the entity's origin through the farthest corner of its mins..maxs, which holds the shape however it is turned
+==================
+*/
+static qboolean CM_EntityReach (const vec3_t start, const vec3_t end, const cmshape_t *shape,
+						  const cmentshape_t *entity, const vec3_t origin)
+{
+	cmobody_t	body;
+	double		corner, ball = 0, gap = 0, d;
+	int			i;
+
+	if (shape->box)
+		CMO_Body (shape->box, &body);
+	else
+	{
+		VectorSet (body.bounds[0], -shape->radius, -shape->radius, -shape->radius);
+		VectorSet (body.bounds[1], shape->radius, shape->radius, shape->radius);
+	}
+
+	for (i=0 ; i<3 ; i++)
+	{
+		corner = fabs (entity->mins[i]) > fabs (entity->maxs[i]) ? fabs (entity->mins[i]) : fabs (entity->maxs[i]);
+		ball += corner * corner;
+		d = (double)(start[i] < end[i] ? start[i] : end[i]) + body.bounds[0][i] - 1 - origin[i];
+		if (d > 0)
+			gap += d * d;
+		d = origin[i] - ((double)(start[i] > end[i] ? start[i] : end[i]) + body.bounds[1][i] + 1);
+		if (d > 0)
+			gap += d * d;
+	}
+	return gap <= ball;
+}
+
+// an entity's ball: its centre's offset from the entity's origin and its place in the world, and its radius
+typedef struct
+{
+	vec3_t	middle, centre;
+	float	radius;
+} cmball_t;
+
+/*
+==================
+CM_BallFromBox
+
+A box swept against a ball: the same contact seen from the box, the ball's centre swept the other way (from centre -
+start to centre - end) by the sphere trace in the box's frame against the box's hull, the normal turned back and
+reversed (the mask is the entity's contents: CM_EntityShapeTrace has checked the trace's)
+==================
+*/
+static trace_t CM_BallFromBox (const vec3_t start, const vec3_t end, const cmobox_t *box, const cmball_t *ball)
+{
+	cmplaced_t	mover;
+	cmshape_t	sphere = { NULL, 0 };
+	vec3_t		mins, maxs, from, to;
+	trace_t		trace;
+
+	VectorCopy (box->mins, mins);
+	VectorCopy (box->maxs, maxs);
+	mover.headnode = CM_HeadnodeForBox (mins, maxs);
+	VectorClear (mover.origin);
+	mover.turned = true;
+	VectorCopy (box->axis[0], mover.forward);
+	VectorNegate (box->axis[1], mover.right);
+	VectorCopy (box->axis[2], mover.up);
+	sphere.radius = ball->radius;
+	VectorSubtract (ball->centre, start, from);
+	VectorSubtract (ball->centre, end, to);
+
+	trace = CM_PlacedShapeTrace (from, to, &sphere, CONTENTS_MONSTER, &mover);
+	if (trace.fraction != 1 && !trace.startsolid)
+	{
+		VectorNegate (trace.plane.normal, trace.plane.normal);
+		trace.plane.dist = DotProduct (trace.plane.normal, ball->middle) + ball->radius;
+		CM_EntityPlaneBits (&trace.plane);
+	}
+	return trace;
+}
+
+/*
+==================
+CM_BallClip
+
+A sphere of the radius (0: a point) swept against a ball by CMS_ClipBall, the radii summed, answered as the box trace
+answers a brush's clip (CM_ClipEnd), or its position test when start equals end
+==================
+*/
+static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, const cmball_t *ball)
+{
+	cmsweep_t	sweep;
+	cmsclip_t	round;
+	cmclip_t	c = clip_none;
+	cplane_t	plane = { { 0 } };
+
+	if (!CM_TraceBegin (start, end, CONTENTS_MONSTER))
+		return trace_trace;
+
+	VectorCopy (start, sweep.start);
+	VectorCopy (end, sweep.end);
+	sweep.radius = ball->radius + radius;
+	sweep.stop = DIST_EPSILON;
+	CMS_ClipBall (&sweep, ball->centre, &round);
+
+	if (start[0] == end[0] && start[1] == end[1] && start[2] == end[2])
+	{
+		if (!round.startout)
+		{
+			trace_trace.startsolid = trace_trace.allsolid = true;
+			trace_trace.fraction = 0;
+			trace_trace.contents = CONTENTS_MONSTER;
+		}
+		return trace_trace;
+	}
+
+	c.startout = round.startout;
+	c.getout = round.getout;
+	if (round.hit)
+	{
+		c.enter = 0;
+		c.enterfrac = round.fraction;
+		CM_HullPlane (&round.plane, &plane);
+		plane.dist = DotProduct (plane.normal, ball->middle) + ball->radius;
+	}
+	CM_ClipEnd (&c, &trace_trace, &plane, &nullsurface.c, CONTENTS_MONSTER);
+	return trace_trace;
+}
+
 /*
 ==================
 CM_EntityShapeTrace
+
+A sweep that cannot reach the shape (CM_EntityReach), or whose mask lacks CONTENTS_MONSTER, is answered at once as one
+that hits nothing. A box is the box hull of mins..maxs placed in the entity's frame (CM_PlacedShapeTrace, which
+CM_TransformedShapeTrace also sweeps by, but with a box hull upright); a ball's centre is the middle of its cube and its
+radius half the cube's side. A hit's plane dist is from the entity's origin.
 ==================
 */
 trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
 						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask)
 {
-	// stub: every sweep misses the entity until its shape is swept
-	CM_TraceBegin (start, end, brushmask);
-	VectorCopy (end, trace_trace.endpos);
-	return trace_trace;
+	cmplaced_t	frame;
+	cmball_t	ball;
+	vec3_t		mins, maxs;
+	trace_t		trace;
+
+	if (!(brushmask & CONTENTS_MONSTER) || (entity->kind != CM_ENTSHAPE_BOX && entity->kind != CM_ENTSHAPE_BALL)
+		|| (cm_entityreject && !CM_EntityReach (start, end, shape, entity, origin)))
+	{
+		CM_TraceBegin (start, end, brushmask);
+		trace = trace_trace;
+		CM_SweepEnd (&trace, start, end);
+		return trace;
+	}
+
+	CM_EntityFrame (origin, angles, &frame);
+	if (entity->kind == CM_ENTSHAPE_BOX)
+	{
+		VectorCopy (entity->mins, mins);
+		VectorCopy (entity->maxs, maxs);
+		frame.headnode = CM_HeadnodeForBox (mins, maxs);
+		trace = CM_PlacedShapeTrace (start, end, shape, brushmask, &frame);
+		if (trace.fraction != 1 && !trace.startsolid)
+			CM_EntityPlaneBits (&trace.plane);
+		return trace;
+	}
+
+	CM_EntityMiddle (entity, &frame, ball.middle);
+	VectorAdd (origin, ball.middle, ball.centre);
+	ball.radius = (entity->maxs[0] - entity->mins[0]) * 0.5f;
+	if (shape->box && !CM_BoxPoint (shape->box))
+		trace = CM_BallFromBox (start, end, shape->box, &ball);
+	else
+		trace = CM_BallClip (start, end, shape->box ? 0 : shape->radius, &ball);
+	CM_SweepEnd (&trace, start, end);
+	return trace;
 }
 
 /*
@@ -2044,9 +2306,23 @@ CM_EntityShapeBounds
 void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
 						  vec3_t mins, vec3_t maxs)
 {
-	// stub: the shape's box about origin, not turned, until the turn is written
-	VectorAdd (origin, entity->mins, mins);
-	VectorAdd (origin, entity->maxs, maxs);
+	cmplaced_t	frame;
+	vec3_t		middle, half;
+	float		reach;
+	int			i;
+
+	CM_EntityFrame (origin, angles, &frame);
+	CM_EntityMiddle (entity, &frame, middle);
+	for (i=0 ; i<3 ; i++)
+		half[i] = (entity->maxs[i] - entity->mins[i]) * 0.5f;
+	for (i=0 ; i<3 ; i++)
+	{
+		reach = half[0];
+		if (entity->kind != CM_ENTSHAPE_BALL)
+			reach = fabs (frame.forward[i]) * half[0] + fabs (frame.right[i]) * half[1] + fabs (frame.up[i]) * half[2];
+		mins[i] = origin[i] + middle[i] - reach;
+		maxs[i] = origin[i] + middle[i] + reach;
+	}
 }
 
 
