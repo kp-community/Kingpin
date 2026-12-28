@@ -2108,8 +2108,17 @@ static qboolean CL_ViewAnglesPredicted (const player_state_t *ps)
 
 qboolean CL_DrawnDirection (int number, float angles[2])
 {
-	// a stub until the drawing is written: no entity is drawn by a direction
-	return false;
+	const centdir_t	*d = &cl_entdirs[number];
+
+	if (!d->current.set)
+		return false;
+	if (number == cl.playernum + 1 && CL_ViewAnglesPredicted (&cl.frame.playerstate))
+	{
+		angles[PITCH] = AngleDiff (0, cl.pred.angles[PITCH]);	// from -180 to 180: the parts take a share of it
+		angles[YAW] = cl.pred.angles[YAW];
+		return true;
+	}
+	return CL_DirLerp (&d->prev, &d->current, cl_lerp_move, angles);
 }
 
 /*
@@ -2547,12 +2556,23 @@ void CL_AddPacketEntities (frame_t *frame)
 		{
 			// set skin
 			if (s1->modelindex == 255)
-			{	// use custom player skin
-				unsigned	drawn = CL_AddPlayerModel (&ent, s1, anim_handle);
+			{	// use custom player skin: with a direction, its own parts turn to it and its server parts keep the
+				// entity's angles
+				vec3_t		body;
+				float		dir[2];
+				const float	*bag = s1->angles;
+				unsigned	drawn;
 
+				VectorCopy (ent.angles, body);
+				if (CL_DrawnDirection (s1->number, dir))
+				{
+					CL_DirPartAngles (body, dir, ent.angles);
+					bag = ent.angles;
+				}
+				drawn = CL_AddPlayerModel (&ent, s1, anim_handle);
 				if (s1->renderfx2 & RF2_MONEYBAG)
-					CL_AddMoneyBag (&ent, s1, s1->angles);
-				CL_AddPlayerServerParts (&ent, s1, drawn, ent.angles);
+					CL_AddMoneyBag (&ent, s1, bag);
+				CL_AddPlayerServerParts (&ent, s1, drawn, body);
 			}
 			else
 			{
