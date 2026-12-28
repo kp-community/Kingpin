@@ -50,6 +50,8 @@ See the GNU General Public License for more details.
 //                           with num_edicts above MAX_EDICTS, up to MAX_EDICTS - 1 only            sweep_cap
 //   SV_PartLayout,          0, -1, 256: none; SV_EntityPartLayout -1, MAX_EDICTS: 0; 0 and         lookup_edges
 //   SV_EntityPartLayout     MAX_EDICTS - 1 by what was set
+#include <limits.h>
+
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"

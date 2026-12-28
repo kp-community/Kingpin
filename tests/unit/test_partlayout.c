@@ -263,7 +263,7 @@ static void test_text_known (void)
 		"c0800000"	// offset z -4
 		"00000001"	// a fixed frame
 		"0000fffe";	// frame 65534
-	partgroup_t	g, back;
+	partgroup_t	g, back[PL_MAX_GROUPS];
 	char		text[PL_GROUP_TEXT + 1];
 
 	Open (&g);
@@ -279,8 +279,8 @@ static void test_text_known (void)
 	TEST_CHECK (PL_LayoutText (&g, 1, text, sizeof(text)) == PL_GROUP_TEXT);
 	TEST_CHECK (!memcmp (text, want, sizeof(want)));
 	TEST_MSG ("text %s", text);
-	TEST_CHECK (PL_ParseLayout (want, PL_GROUP_TEXT, &back) == 1);
-	TEST_CHECK (SameBits (&back, &g, 1));
+	TEST_CHECK (PL_ParseLayout (want, PL_GROUP_TEXT, back) == 1);
+	TEST_CHECK (SameBits (back, &g, 1));
 }
 
 static uint32_t	rng_state;
