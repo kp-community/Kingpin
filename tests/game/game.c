@@ -1067,20 +1067,11 @@ static void Tables_Register (int argc, char **argv)
 		(gi.dprintf) ("register %s first=%d last=%d\n", kinds[kind], first, last);
 }
 
-// wide MINX MINY MINZ MAXX MAXY MAXZ: the level that spawns next is declared wide with these bounds (units); wideprobe:
-// the extension's probe checklist for the player
+// wide MINX MINY MINZ MAXX MAXY MAXZ: the level that spawns next is declared wide with these bounds (units)
 static void Scene_Wide (int argc, char **argv)
 {
 	int		i;
 
-	if (!strcmp (argv[2], "wideprobe"))
-	{
-		Scene_Need (argc, 0, argv[2]);
-		Wide_Probe (Scene_Player (argv[2]));
-		return;
-	}
-	if (strcmp (argv[2], "wide"))
-		Scene_Error ("not a verb:", argv[2]);
 	Scene_Need (argc, 6, "wide");
 	for (i = 0; i < 3; i++)
 	{
@@ -1088,6 +1079,13 @@ static void Scene_Wide (int argc, char **argv)
 		wide_bounds.maxs[i] = Scene_Int (argv[6 + i], -0x7fffffff, 0x7fffffff);
 	}
 	wide_pending = true;
+}
+
+// wideprobe: the extension's probe checklist for the player
+static void Scene_WideProbe (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	Wide_Probe (Scene_Player (argv[2]));
 }
 
 // the client's inventory: the items named, the others empty
@@ -1696,250 +1694,316 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	Dirprobe_Line ("clear_ok", edir->Clear (other), KP_ENTITY_DIRECTION_OK);
 }
 
-// runs one sv line; false when it ends the map
-static qboolean Scene_Run (int argc, char **argv)
+static void Scene_Spawn (int argc, char **argv)
 {
-	const char	*verb = argv[2];
-	edict_t		*ent;
-	char		text[MAX_QPATH + 16];
+	edict_t	*ent;
 
-	if (!strcmp (verb, "spawn"))
-	{
-		Scene_Need (argc, 5, verb);
-		ent = Scene_Entity (argv[3]);
-		ent->inuse = true;
-		ent->s.modelindex = Scene_Model (argv[4]);
-		Scene_Vector (argv + 5, ent->s.origin);
-		VectorCopy (ent->s.origin, ent->s.old_origin);
-		gi.linkentity (ent);
-	}
-	else if (!strcmp (verb, "remove"))
-	{
-		Scene_Need (argc, 1, verb);
-		ent = Scene_Entity (argv[3]);
-		gi.unlinkentity (ent);
-		ent->inuse = false;
-		memset (&ent->s, 0, sizeof(ent->s));
-		memset (&glides[ent - edicts], 0, sizeof(glide_t));
-	}
-	else if (!strcmp (verb, "set"))
-		Scene_Set (argc, argv);
-	else if (!strcmp (verb, "glide"))
-	{
-		glide_t	*g;
+	Scene_Need (argc, 5, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	ent->inuse = true;
+	ent->s.modelindex = Scene_Model (argv[4]);
+	Scene_Vector (argv + 5, ent->s.origin);
+	VectorCopy (ent->s.origin, ent->s.old_origin);
+	gi.linkentity (ent);
+}
 
-		Scene_Need (argc, 8, verb);
-		g = &glides[Scene_Entity (argv[3]) - edicts];
-		Scene_Vector (argv + 4, g->move);
-		Scene_Vector (argv + 7, g->turn);
-		g->frames = Scene_Int (argv[10], 1, 1000);
-	}
-	else if (!strcmp (verb, "cs"))
-		Scene_Configstring (argc, argv);
-	else if (!strcmp (verb, "model"))
-	{
-		Scene_Need (argc, 1, verb);
-		Scene_Model (argv[3]);
-	}
-	else if (!strcmp (verb, "image"))
-	{
-		Scene_Need (argc, 1, verb);
-		if (strlen (argv[3]) >= MAX_QPATH)
-			Scene_Error ("not a picture name:", argv[3]);
-		gi.imageindex (argv[3]);
-	}
-	else if (!strcmp (verb, "print"))
-	{
-		Scene_Need (argc, 2, verb);
-		gi.bprintf (Scene_Int (argv[3], PRINT_LOW, PRINT_CHAT), "%.200s\n", argv[4]);
-	}
-	else if (!strcmp (verb, "cprint"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.cprintf (Scene_Player (verb), PRINT_HIGH, "%.200s\n", argv[3]);
-	}
-	else if (!strcmp (verb, "flood"))
-	{
-		int		i, count;
+static void Scene_Remove (int argc, char **argv)
+{
+	edict_t	*ent;
 
-		Scene_Need (argc, 3, verb);
-		ent = Scene_Slot (argv[3]);
-		count = Scene_Int (argv[4], 1, 200);
-		for (i = 0; i < count; i++)
-			gi.cprintf (ent, PRINT_HIGH, "%.200s\n", argv[5]);
-	}
-	else if (!strcmp (verb, "center"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.centerprintf (Scene_Player (verb), "%.200s", argv[3]);
-	}
-	else if (!strcmp (verb, "layout"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.WriteByte (SVC_LAYOUT);
-		gi.WriteString (argv[3]);
-		gi.unicast (Scene_Player (verb), true);
-	}
-	else if (!strcmp (verb, "inventory"))
-		Scene_Inventory (argc, argv);
-	else if (!strcmp (verb, "stuff"))
-	{
-		Scene_Need (argc, 1, verb);
-		Scene_Stuff (Scene_Player (verb), argv[3]);
-	}
-	else if (!strcmp (verb, "beginstuff"))
-		Scene_BeginStuff (argc, argv);
-	else if (!strcmp (verb, "player"))
-	{
-		Scene_Need (argc, 1, verb);
-		scene_player = Scene_Int (argv[3], 1, maxclients);
-	}
-	else if (!strcmp (verb, "sound"))
-	{
-		Scene_Need (argc, 6, verb);
-		ent = Scene_Any (argv[3]);
-		gi.sound (ent, Scene_Int (argv[4], 0, 255), Scene_Sound (argv[5]), Scene_Range (argv[6], 0, 1),
-			Scene_Range (argv[7], 0, 4), Scene_Range (argv[8], 0, 0.255f));
-	}
-	else if (!strcmp (verb, "psound"))
-	{
-		vec3_t	origin;
+	Scene_Need (argc, 1, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	gi.unlinkentity (ent);
+	ent->inuse = false;
+	memset (&ent->s, 0, sizeof(ent->s));
+	memset (&glides[ent - edicts], 0, sizeof(glide_t));
+}
 
-		Scene_Need (argc, 7, verb);
-		Scene_Vector (argv + 3, origin);
-		gi.positioned_sound (origin, &edicts[0], Scene_Int (argv[6], 0, 255), Scene_Sound (argv[7]),
-			Scene_Range (argv[8], 0, 1), Scene_Range (argv[9], 0, 4), 0);
-	}
-	else if (!strcmp (verb, "tent"))
-		Scene_TempEntity (argc, argv);
-	else if (!strcmp (verb, "te"))
-		Scene_Message (argc, argv, SVC_TEMP_ENTITY);
-	else if (!strcmp (verb, "msg"))
-		Scene_Message (argc, argv, -1);
-	else if (!strcmp (verb, "mflash"))
-		Scene_MuzzleFlash (argc, argv);
-	else if (!strcmp (verb, "damage"))
-		Scene_Damage (argc, argv);
-	else if (!strcmp (verb, "respawn"))
-		Scene_Respawn (argc, argv);
-	else if (!strcmp (verb, "cmdlog"))
-	{
-		Scene_Need (argc, 1, verb);
-		cmdlog = Scene_Int (argv[3], 0, 1);
-	}
-	else if (!strcmp (verb, "guns"))
-	{
-		Scene_Need (argc, 1, verb);
-		guns = Scene_Int (argv[3], 0, 1);
-	}
-	else if (!strcmp (verb, "teleport"))
-	{
-		Scene_Need (argc, 3, verb);
-		ent = Scene_Player (verb);
-		Scene_Origin (ent, argv + 3);
-		ent->s.event = EV_PLAYER_TELEPORT;
-	}
-	else if (!strcmp (verb, "event"))
-	{
-		Scene_Need (argc, 2, verb);
-		ent = Scene_Entity (argv[3]);
-		ent->inuse = true;
-		ent->s.event = Scene_Int (argv[4], EV_ITEM_RESPAWN, EV_OTHER_TELEPORT);
-		gi.linkentity (ent);
-	}
-	else if (!strcmp (verb, "rates"))
-	{
-		int		i;
+static void Scene_Glide (int argc, char **argv)
+{
+	glide_t	*g;
 
-		Scene_Need (argc, 0, verb);
-		for (i = 1; i <= maxclients; i++)
-			if (edicts[i].inuse)
-				PrintRate (&edicts[i]);
-	}
-	else if (!strcmp (verb, "idle"))
-	{
-		Scene_Need (argc, 0, verb);
-		gi.cvar_forceset ("g_idle", "1");
-	}
-	else if (!strcmp (verb, "ps"))
-		Scene_Ps (argc, argv);
-	else if (!strncmp (verb, "wide", 4))
-		Scene_Wide (argc, argv);
-	else if (!strcmp (verb, "tables"))
-		Scene_Tables (argc, argv);
-	else if (!strcmp (verb, "register"))
-		Tables_Register (argc, argv);
-	else if (!strcmp (verb, "tablesprobe"))
-	{
-		Scene_Need (argc, 0, verb);
-		Tables_Probe ();
-	}
-	else if (!strcmp (verb, "portal"))
-	{
-		Scene_Need (argc, 2, verb);
-		gi.SetAreaPortalState (Scene_Int (argv[3], 1, 1), !strcmp (argv[4], "open"));
-	}
-	else if (!strcmp (verb, "bounds"))
-		Scene_Bounds (argc, argv);
-	else if (!strcmp (verb, "boundsframes"))
-		Scene_BoundsFrames (argc, argv);
-	else if (!strcmp (verb, "boundsclear"))
-	{
-		Scene_Need (argc, 0, verb);
-		gi.ClearObjectBoundsCached ();
-		numbounds = 0;
-	}
-	else if (!strcmp (verb, "shape"))
-		Scene_Shape (argc, argv);
-	else if (!strcmp (verb, "dead"))
-	{
-		Scene_Need (argc, 1, verb);
-		ent = Scene_Entity (argv[3]);
-		ent->svflags |= SVF_DEADMONSTER;
-		gi.linkentity (ent);
-	}
-	else if (!strcmp (verb, "solid"))
-	{	// the solid changes and the entity is not linked again, as a game may do
-		Scene_Need (argc, 2, verb);
-		Scene_Entity (argv[3])->solid = (solid_t)Scene_Int (argv[4], SOLID_NOT, SOLID_BSP);
-	}
-	else if (!strcmp (verb, "unlink"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.unlinkentity (Scene_Entity (argv[3]));
-	}
-	else if (!strcmp (verb, "traceent"))
-		Scene_TraceEntity (argc, argv);
-	else if (!strcmp (verb, "trace"))
-		Scene_Trace (argc, argv);
-	else if (!strcmp (verb, "tracebad"))
-		Scene_TraceBad (argc, argv);
-	else if (!strcmp (verb, "fileload"))
-		Scene_FileLoad (argc, argv);
-	else if (!strcmp (verb, "filekeep"))
-		Scene_FileKeep (argc, argv);
-	else if (!strcmp (verb, "filesource"))
-		Scene_FileSource (argc, argv);
-	else if (!strcmp (verb, "filebad"))
-		Scene_FileBad (argc, argv);
-	else if (!strcmp (verb, "entdir"))
-		Scene_DirectionTable (argc, argv);
-	else if (!strcmp (verb, "dir"))
-		Scene_Direction (argc, argv);
-	else if (!strcmp (verb, "dirprobe"))
-		Scene_DirectionProbe (argc, argv);
-	else if (!strcmp (verb, "changemap"))
-	{
-		Scene_Need (argc, 1, verb);
-		if (strlen (argv[3]) >= MAX_QPATH)
-			Scene_Error ("not a map name:", argv[3]);
-		snprintf (text, sizeof(text), "gamemap %s\n", argv[3]);
-		gi.AddCommandString (text);
-		return false;
-	}
-	else
-		Scene_Error ("not a verb:", verb);
-	return true;
+	Scene_Need (argc, 8, argv[2]);
+	g = &glides[Scene_Entity (argv[3]) - edicts];
+	Scene_Vector (argv + 4, g->move);
+	Scene_Vector (argv + 7, g->turn);
+	g->frames = Scene_Int (argv[10], 1, 1000);
+}
+
+static void Scene_Precache (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	Scene_Model (argv[3]);
+}
+
+static void Scene_Image (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	if (strlen (argv[3]) >= MAX_QPATH)
+		Scene_Error ("not a picture name:", argv[3]);
+	gi.imageindex (argv[3]);
+}
+
+static void Scene_Print (int argc, char **argv)
+{
+	Scene_Need (argc, 2, argv[2]);
+	gi.bprintf (Scene_Int (argv[3], PRINT_LOW, PRINT_CHAT), "%.200s\n", argv[4]);
+}
+
+static void Scene_ClientPrint (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.cprintf (Scene_Player (argv[2]), PRINT_HIGH, "%.200s\n", argv[3]);
+}
+
+static void Scene_Flood (int argc, char **argv)
+{
+	edict_t	*ent;
+	int		i, count;
+
+	Scene_Need (argc, 3, argv[2]);
+	ent = Scene_Slot (argv[3]);
+	count = Scene_Int (argv[4], 1, 200);
+	for (i = 0; i < count; i++)
+		gi.cprintf (ent, PRINT_HIGH, "%.200s\n", argv[5]);
+}
+
+static void Scene_Center (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.centerprintf (Scene_Player (argv[2]), "%.200s", argv[3]);
+}
+
+static void Scene_Layout (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.WriteByte (SVC_LAYOUT);
+	gi.WriteString (argv[3]);
+	gi.unicast (Scene_Player (argv[2]), true);
+}
+
+static void Scene_PlayerStuff (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	Scene_Stuff (Scene_Player (argv[2]), argv[3]);
+}
+
+static void Scene_SetPlayer (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	scene_player = Scene_Int (argv[3], 1, maxclients);
+}
+
+static void Scene_EntitySound (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 6, argv[2]);
+	ent = Scene_Any (argv[3]);
+	gi.sound (ent, Scene_Int (argv[4], 0, 255), Scene_Sound (argv[5]), Scene_Range (argv[6], 0, 1),
+		Scene_Range (argv[7], 0, 4), Scene_Range (argv[8], 0, 0.255f));
+}
+
+static void Scene_PositionedSound (int argc, char **argv)
+{
+	vec3_t	origin;
+
+	Scene_Need (argc, 7, argv[2]);
+	Scene_Vector (argv + 3, origin);
+	gi.positioned_sound (origin, &edicts[0], Scene_Int (argv[6], 0, 255), Scene_Sound (argv[7]),
+		Scene_Range (argv[8], 0, 1), Scene_Range (argv[9], 0, 4), 0);
+}
+
+static void Scene_TempEntityMessage (int argc, char **argv)
+{
+	Scene_Message (argc, argv, SVC_TEMP_ENTITY);
+}
+
+static void Scene_AnyMessage (int argc, char **argv)
+{
+	Scene_Message (argc, argv, -1);
+}
+
+static void Scene_CommandLog (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	cmdlog = Scene_Int (argv[3], 0, 1);
+}
+
+static void Scene_Guns (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	guns = Scene_Int (argv[3], 0, 1);
+}
+
+static void Scene_Teleport (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 3, argv[2]);
+	ent = Scene_Player (argv[2]);
+	Scene_Origin (ent, argv + 3);
+	ent->s.event = EV_PLAYER_TELEPORT;
+}
+
+static void Scene_Event (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 2, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	ent->inuse = true;
+	ent->s.event = Scene_Int (argv[4], EV_ITEM_RESPAWN, EV_OTHER_TELEPORT);
+	gi.linkentity (ent);
+}
+
+static void Scene_Rates (int argc, char **argv)
+{
+	int		i;
+
+	Scene_Need (argc, 0, argv[2]);
+	for (i = 1; i <= maxclients; i++)
+		if (edicts[i].inuse)
+			PrintRate (&edicts[i]);
+}
+
+static void Scene_Idle (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	gi.cvar_forceset ("g_idle", "1");
+}
+
+static void Scene_TablesProbe (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	Tables_Probe ();
+}
+
+static void Scene_Portal (int argc, char **argv)
+{
+	Scene_Need (argc, 2, argv[2]);
+	gi.SetAreaPortalState (Scene_Int (argv[3], 1, 1), !strcmp (argv[4], "open"));
+}
+
+static void Scene_BoundsClear (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	gi.ClearObjectBoundsCached ();
+	numbounds = 0;
+}
+
+static void Scene_Dead (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 1, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	ent->svflags |= SVF_DEADMONSTER;
+	gi.linkentity (ent);
+}
+
+// the solid changes and the entity is not linked again, as a game may do
+static void Scene_Solid (int argc, char **argv)
+{
+	Scene_Need (argc, 2, argv[2]);
+	Scene_Entity (argv[3])->solid = (solid_t)Scene_Int (argv[4], SOLID_NOT, SOLID_BSP);
+}
+
+static void Scene_Unlink (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.unlinkentity (Scene_Entity (argv[3]));
+}
+
+// ends the map: nothing more runs until the next
+static void Scene_ChangeMap (int argc, char **argv)
+{
+	char	text[MAX_QPATH + 16];
+
+	Scene_Need (argc, 1, argv[2]);
+	if (strlen (argv[3]) >= MAX_QPATH)
+		Scene_Error ("not a map name:", argv[3]);
+	snprintf (text, sizeof(text), "gamemap %s\n", argv[3]);
+	gi.AddCommandString (text);
+	scene_halted = true;
+}
+
+// the sv verbs (tests/README.md, "The client scenes", lists them with their words): each runs its line, argv[2] the verb
+static const struct
+{
+	const char	*name;
+	void		(*run) (int argc, char **argv);
+} scene_verbs[] =
+{
+	{ "spawn", Scene_Spawn },
+	{ "remove", Scene_Remove },
+	{ "set", Scene_Set },
+	{ "glide", Scene_Glide },
+	{ "cs", Scene_Configstring },
+	{ "model", Scene_Precache },
+	{ "image", Scene_Image },
+	{ "print", Scene_Print },
+	{ "cprint", Scene_ClientPrint },
+	{ "flood", Scene_Flood },
+	{ "center", Scene_Center },
+	{ "layout", Scene_Layout },
+	{ "inventory", Scene_Inventory },
+	{ "stuff", Scene_PlayerStuff },
+	{ "beginstuff", Scene_BeginStuff },
+	{ "player", Scene_SetPlayer },
+	{ "sound", Scene_EntitySound },
+	{ "psound", Scene_PositionedSound },
+	{ "tent", Scene_TempEntity },
+	{ "te", Scene_TempEntityMessage },
+	{ "msg", Scene_AnyMessage },
+	{ "mflash", Scene_MuzzleFlash },
+	{ "damage", Scene_Damage },
+	{ "respawn", Scene_Respawn },
+	{ "cmdlog", Scene_CommandLog },
+	{ "guns", Scene_Guns },
+	{ "teleport", Scene_Teleport },
+	{ "event", Scene_Event },
+	{ "rates", Scene_Rates },
+	{ "idle", Scene_Idle },
+	{ "ps", Scene_Ps },
+	{ "wide", Scene_Wide },
+	{ "wideprobe", Scene_WideProbe },
+	{ "tables", Scene_Tables },
+	{ "register", Tables_Register },
+	{ "tablesprobe", Scene_TablesProbe },
+	{ "portal", Scene_Portal },
+	{ "bounds", Scene_Bounds },
+	{ "boundsframes", Scene_BoundsFrames },
+	{ "boundsclear", Scene_BoundsClear },
+	{ "shape", Scene_Shape },
+	{ "dead", Scene_Dead },
+	{ "solid", Scene_Solid },
+	{ "unlink", Scene_Unlink },
+	{ "traceent", Scene_TraceEntity },
+	{ "trace", Scene_Trace },
+	{ "tracebad", Scene_TraceBad },
+	{ "fileload", Scene_FileLoad },
+	{ "filekeep", Scene_FileKeep },
+	{ "filesource", Scene_FileSource },
+	{ "filebad", Scene_FileBad },
+	{ "entdir", Scene_DirectionTable },
+	{ "dir", Scene_Direction },
+	{ "dirprobe", Scene_DirectionProbe },
+	{ "changemap", Scene_ChangeMap }
+};
+
+// runs one sv line
+static void Scene_Run (int argc, char **argv)
+{
+	int		i;
+
+	for (i = 0; i < (int)(sizeof(scene_verbs) / sizeof(scene_verbs[0])); i++)
+		if (!strcmp (argv[2], scene_verbs[i].name))
+		{
+			scene_verbs[i].run (argc, argv);
+			return;
+		}
+	Scene_Error ("not a verb:", argv[2]);
 }
 
 // runs the lines of the map up to this frame
@@ -1954,8 +2018,7 @@ static void Scene_Frame (void)
 		if (Scene_Int (scene_argv[1], 0, 100000) > framenum)
 			return;
 		scene_line = scene_lines[scene_next++].number;
-		if (!Scene_Run (argc, scene_argv))
-			scene_halted = true;
+		Scene_Run (argc, scene_argv);
 	}
 }
 
