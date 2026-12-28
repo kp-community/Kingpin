@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 /*
 sv_kpnp_null.c: sv_kpnp.c's calls in a build without libkpnp (KP_KPNP_DIR empty): no KPNP, every client is a protocol 32
-client, and there is no sv_kpnp setting.
+client, the local one included, and there is no sv_kpnp setting.
 */
 #include "server.h"
 
@@ -22,7 +22,7 @@ void SV_KpnpInit (void)
 {
 }
 
-void SV_KpnpStart (void)
+void SV_KpnpStart (qboolean local)
 {
 }
 

@@ -410,7 +410,7 @@ static void SV_DecideLevel (server_state_t serverstate)
 	SV_CheckBrushModels ();
 	SV_SetLevelWide (wide, tables);	// reconnects the local protocol 32 player; SV_BeyondWhy answers from here
 	if (wide || tables)
-		SV_KpnpWideLevel ();		// the server object for the local client
+		SV_KpnpWideLevel ();		// a listen server whose object serves only the host says so
 	// then the remote protocol 32 players are dropped from a level that is not open
 	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide && !tables));
 }
@@ -762,7 +762,7 @@ void SV_InitGame (qboolean nogame)
 
 	// init network stuff
 	NET_Config ( (maxclients->value > 1) );
-	SV_KpnpStart ();
+	SV_KpnpStart (!dedicated->value && !nogame);
 
 	if (maxclients->value > 1)
 	{

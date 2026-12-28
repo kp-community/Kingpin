@@ -789,7 +789,7 @@ void SV_SendClientMessages (void)
 	// send a message to each connected client; one clock read after each send times it
 	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
 	{
-		if (!c->state)
+		if (!c->state || c->awaiting)
 			continue;
 		kpnp = c->kpnp.id != 0;		// (before the send, which may drop the client)
 		if (kpnp)

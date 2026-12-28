@@ -256,6 +256,8 @@ typedef struct client_s
 	byte			events[MAX_EDICTS];	// the greatest event of each entity in the server frames since its last frame (SV_KeepEvents)
 
 	client_kpnp_t		kpnp;				// a KPNP client's connection; its netchan is never sent
+	qboolean		awaiting;			// the slot's KPNP connection was closed as a restart and its client is to connect
+										// again: nothing is sent to it or read for it meanwhile
 	client_p32_t		p32;				// what a protocol 32 client's connection carried
 	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_1): zero with the slot
 	pmstate_t		movestate;			// the player's movement state record (KP_DRAFT_MOVE_1): zero with the slot
@@ -523,7 +525,9 @@ const sv_file_t *SV_FileOf (unsigned entry);	// an entry of the list SV_FilesBui
 
 // sv_kpnp.c: KPNP, the Kingpin Network Protocol (KP-RFC 0003), with sv_kpnp 1; sv_kpnp_null.c in a build without libkpnp
 void SV_KpnpInit (void);
-void SV_KpnpStart (void);						// a new game: the server object, with sv_kpnp 1 on a multiplayer server
+// a new game: the server object, for the game's local client (local: not a dedicated server, not a cinematic, demo or
+// picture) and, with sv_kpnp 1 on a multiplayer server, for other machines too (SV_KpnpOn)
+void SV_KpnpStart (qboolean local);
 void SV_KpnpShutdown (qboolean reconnect);		// closes every KPNP connection and frees the server object
 // a game level has spawned: declares it (the game folder, empty for the base game; the map; its title; the length of a
 // server frame), and sends it to the connected KPNP clients
@@ -555,12 +559,10 @@ void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote 
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
 void SV_KpnpConfigstring (int index);			// configstring index changed during the game
 void SV_KpnpTableEntry (restable_t t, int index);	// an entry of table t set during the game, past the configuration strings
-// a wide level can be served now: a build with libkpnp, and not a dedicated server without KPNP for other machines
-// (sv_kpnp 0, or its object failed)
+// a wide level can be served now: there is a server object (a game with a local client has one from its start, a
+// dedicated server only with sv_kpnp 1; none once a level was refused)
 qboolean SV_KpnpServesWide (void);
-// a wide level starts: makes the server object for the local client if there is none, whatever sv_kpnp and maxclients
-// say (ERR_DROP when it cannot: the level does not start; this is server code, never inside an extension call); a
-// listen server with sv_kpnp 0 prints that only the host can join
+// a wide level starts: a listen server whose object serves only the local client prints that only the host can join
 void SV_KpnpWideLevel (void);
 
 //

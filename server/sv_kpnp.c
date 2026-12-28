@@ -15,9 +15,11 @@ See the GNU General Public License for more details.
 /*
 sv_kpnp.c: the server's side of KPNP, the Kingpin Network Protocol (KP-RFC 0003), through libkpnp. A KPNP client takes a
 client slot as a protocol 32 client does and passes the same tests to get it; its datagrams go to the library, which the
-server feeds with what arrives and polls for what to send. The slot's netchan is set up but never sent. With sv_kpnp 0
-(the default) there is no server object and nothing here calls the library, and with it 1 a protocol 32 client gets the
-same bytes as before; the server information gains the key "kpnp".
+server feeds with what arrives and polls for what to send. The slot's netchan is set up but never sent. Every game with
+a local client has a server object, whose player plays every level over KPNP through the in-memory loopback (KP-RFC 0003
+4.8). sv_kpnp decides only for other machines: with it 0 (the default) their datagrams never reach the library, and a
+dedicated server has no object and calls nothing here; with it 1 a protocol 32 client gets the same bytes as before,
+and the server information gains the key "kpnp".
 A client that enters the level is spawned as a protocol 32 client is; its input rows and console commands run as
 protocol 32's do, and what the game sends it goes to the library as events and game bytes (SV_ClientUnit). Each frame
 the server stores the world as a tick and sends every client its snapshot (sv_kpnpsnap.c). A new level is sent on the
@@ -51,8 +53,8 @@ _Static_assert (sizeof(kpnp_sha256) == sizeof(fs_hash_t), "a manifest entry's ha
 
 static cvar_t		*sv_kpnp;
 static kpnp_server	*svk;						// NULL: KPNP off
-static qboolean		svk_remote;					// other machines may join over KPNP: sv_kpnp 1 (else svk serves the local
-												// client only, made for a level beyond protocol 32)
+static qboolean		svk_remote;					// other machines may join over KPNP: sv_kpnp 1 on a multiplayer server (else
+												// svk serves the local client only)
 static qboolean		svk_level;					// the object holds a declared level
 static msgk_level_log_t	svk_decl;				// the level and what it has declared: each connection's kpnp.level copies it
 static netkpnp_clock_t	svk_clock;
@@ -1023,9 +1025,11 @@ static qboolean SVK_Create (void)
 	return r == KPNP_OK;
 }
 
-void SV_KpnpStart (void)
+void SV_KpnpStart (qboolean local)
 {
-	svk_remote = sv_kpnp->value && maxclients->value > 1 && Netkpnp_Usable () && SVK_Create ();
+	const qboolean	remote = sv_kpnp->value && maxclients->value > 1;
+
+	svk_remote = (remote || local) && Netkpnp_Usable () && SVK_Create () && remote;
 }
 
 void SV_KpnpShutdown (qboolean reconnect)
@@ -1283,19 +1287,44 @@ static void SVK_Movement (kpnp_level_desc *level)
 	}
 }
 
-// the library refused the level: KPNP is off, and its clients are dropped. A level beyond protocol 32 cannot then be
-// played by anyone (the local client among them), so it does not start
+// protocol 32 can take a KPNP client back: on a level not beyond protocol 32 that is open, or that lets the local
+// client in
+static qboolean SVK_TakenBack (const client_t *cl)
+{
+	return !SV_LevelBeyondP32 () && (SV_LevelOpen () || NET_IsLocalAddress (cl->netchan.remote_address));
+}
+
+// closes the client's connection as a restart, which makes it connect again; its slot awaits the new connect request,
+// which builds the slot afresh, and the time-out drops it from now on if it stays silent
+static void SVK_Restart (client_t *cl)
+{
+	SVK_Close (cl, KPNP_CLOSE_RESTART, "");
+	memset (&cl->kpnp, 0, sizeof(cl->kpnp));
+	cl->awaiting = true;
+	cl->lastmessage = svs.realtime;
+}
+
+// the library refused the level: KPNP is off until the next game. Its clients protocol 32 can take back connect again
+// over it, the others are dropped. A level beyond protocol 32 cannot then be played by anyone (the local client among
+// them), so it does not start
 static void SVK_LevelRefused (const char *game, const char *map, kpnp_result r)
 {
-	int		i;
+	client_t	*cl;
+	int			i;
 
 	// (a game folder of other characters than letters, digits, _ and -, or a map name over 63 bytes, cannot be sent;
 	// KPNP_E_LIMIT: the level declares more than the library takes, or the game's entity limit is above the engine's;
 	// KPNP_E_NOMEM: its level budget is too small)
 	Com_Printf ("KPNP off: the level (game folder \"%s\", map \"%s\") could not be declared (%d)\n", game, map, r);
-	for (i = 0; i < maxclients->value; i++)
-		if (svs.clients[i].kpnp.id)
-			SV_DropClient (&svs.clients[i]);
+	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
+	{
+		if (!cl->kpnp.id)
+			continue;
+		if (SVK_TakenBack (cl))
+			SVK_Restart (cl);
+		else
+			SV_DropClient (cl);
+	}
 	SV_KpnpShutdown (false);
 	if (SV_LevelBeyondP32 ())
 		Com_Error (ERR_DROP, "This level %s, and KPNP could not declare it", SV_BeyondWhy ());
@@ -1356,13 +1385,11 @@ qboolean SV_KpnpOn (void)
 
 qboolean SV_KpnpServesWide (void)
 {
-	return Netkpnp_Usable () && (!dedicated->value || svk_remote);
+	return svk != NULL;
 }
 
 void SV_KpnpWideLevel (void)
 {
-	if (!svk && !SVK_Create ())
-		Com_Error (ERR_DROP, "This level %s, and KPNP could not be set up for the local client", SV_BeyondWhy ());
 	if (!dedicated->value && !svk_remote && maxclients->value > 1)
 		Com_Printf ("This level %s: only the host can join (KPNP is off for other machines).\n", SV_BeyondWhy ());
 }
