@@ -448,9 +448,9 @@ THE SCENE
 
 A scene is a text file the host hands over (Host_Scene). The game reads its sv lines, "sv <frame> <verb> <args>", and
 runs each at that server frame of the map (frame 0: as the map is spawned, before any client is in, so what it spawns
-is in the baselines). The frames of a map's lines go up; "changemap" ends the map, and the lines after it belong to
-the next. Strings with spaces are quoted, and "\n" in them is a new line. What a line asks for is checked: a wrong
-line ends the map with a game error that names it.
+is in the baselines). The frames of a map's lines go up; "changemap" or "load" ends the map, and the lines after it
+belong to the next. Strings with spaces are quoted, and "\n" in them is a new line. What a line asks for is checked: a
+wrong line ends the map with a game error that names it.
 
 ==============================================================================
 */
@@ -471,7 +471,7 @@ static scene_line_t	*scene_lines;
 static char		*scene_cut, **scene_argv;	// a copy of a line that Scene_Split cuts, and its words (Scene_Load sizes them)
 static int		scene_count, scene_next, scene_line;	// the lines, the next to run, the one running (for errors)
 static qboolean	scene_on;			// a scene is played (it may have no sv lines)
-static qboolean	scene_halted;		// a changemap ran: nothing more until the next map
+static qboolean	scene_halted;		// a changemap or load ran: nothing more until the next map
 static int		scene_player = 1;	// the client the player verbs address (player)
 static char		scene_beginstuff[1024];	// text stuffed to each client that enters the game (beginstuff; "": none)
 static glide_t	glides[MAX_EDICTS];
@@ -568,6 +568,12 @@ static void Scene_Need (int argc, int words, const char *verb)
 {
 	if (argc != words + 3)
 		Scene_Error ("not the number of words for", verb);
+}
+
+// whether a verb ends its map, so that the lines after it are the next map's, from its frame 0
+static qboolean Scene_EndsMap (const char *verb)
+{
+	return !strcmp (verb, "changemap") || !strcmp (verb, "load");
 }
 
 // an entity a scene may change: the mover, or one after it
@@ -940,8 +946,29 @@ static void Scene_Tables (int argc, char **argv)
 	tables_pending = true;
 }
 
+// declaretables M S I: of frame 0, a declaration at its place among the map's frame-0 lines, after what the lines above
+// it set (`declaretables STATUS M S I`)
+static void Scene_DeclareTables (int argc, char **argv)
+{
+	int		size[3], status;
+
+	Scene_Need (argc, 3, argv[2]);
+	if (!wtab)
+	{
+		(gi.dprintf) ("declaretables: no table\n");
+		return;
+	}
+	size[0] = Scene_Int (argv[3], 1, 1000000);
+	size[1] = Scene_Int (argv[4], 1, 1000000);
+	size[2] = Scene_Int (argv[5], 1, 1000000);
+	status = wtab->DeclareTables (size[0], size[1], size[2]);
+	if (status == KP_WIDE_TABLES_OK)
+		level_tables = true;
+	(gi.dprintf) ("declaretables %d %d %d %d\n", status, size[0], size[1], size[2]);
+}
+
 // whether a frame-0 line of the map about to spawn is a tables line, and its sizes: the lines from the next to run to the
-// end of the map's frame 0 (the next changemap or a later frame)
+// end of the map's frame 0 (the next changemap or load, or a later frame)
 static qboolean Tables_Ask (void)
 {
 	int		n, argc;
@@ -950,7 +977,7 @@ static qboolean Tables_Ask (void)
 	{
 		strcpy (scene_cut, scene_lines[n].text);
 		argc = Scene_Split (scene_cut, scene_argv);
-		if (atoi (scene_argv[1]) > 0 || !strcmp (scene_argv[2], "changemap"))
+		if (atoi (scene_argv[1]) > 0 || Scene_EndsMap (scene_argv[2]))
 			return false;
 		if (strcmp (scene_argv[2], "tables"))
 			continue;
@@ -2489,15 +2516,16 @@ static void Scene_Unlink (int argc, char **argv)
 	gi.unlinkentity (Scene_Entity (argv[3]));
 }
 
-// ends the map: nothing more runs until the next
+// ends the map, changemap MAP by the command gamemap MAP and load NAME by the command load NAME (the save's level is the
+// next map): nothing more runs until the next
 static void Scene_ChangeMap (int argc, char **argv)
 {
 	char	text[MAX_QPATH + 16];
 
 	Scene_Need (argc, 1, argv[2]);
 	if (strlen (argv[3]) >= MAX_QPATH)
-		Scene_Error ("not a map name:", argv[3]);
-	snprintf (text, sizeof(text), "gamemap %s\n", argv[3]);
+		Scene_Error ("not a map or save name:", argv[3]);
+	snprintf (text, sizeof(text), "%s %s\n", strcmp (argv[2], "load") ? "gamemap" : "load", argv[3]);
 	gi.AddCommandString (text);
 	scene_halted = true;
 }
@@ -2574,7 +2602,9 @@ static const struct
 	{ "elayout", Scene_EntityLayout },
 	{ "layoutprobe", Scene_LayoutProbe },
 	{ "trigger", Scene_Trigger },
-	{ "changemap", Scene_ChangeMap }
+	{ "declaretables", Scene_DeclareTables },
+	{ "changemap", Scene_ChangeMap },
+	{ "load", Scene_ChangeMap }
 };
 
 // runs one sv line
@@ -2688,7 +2718,7 @@ static void Scene_Load (void)
 			scene_features = Scene_Flags (scene_argv[3], GMF_VARIABLE_FPS);
 			continue;
 		}
-		last = strcmp (scene_argv[2], "changemap") ? frame : 0;
+		last = Scene_EndsMap (scene_argv[2]) ? 0 : frame;
 		scene_lines[scene_count].text = s;
 		scene_lines[scene_count++].number = n;
 	}
