@@ -137,7 +137,7 @@ static bool declared_among (const kpnp_class_desc *desc, size_t count, const cha
 }
 
 // each class and field is one the registry holds (16), declared as its type allows (7.4), an index field naming the
-// registry's table; the fields come in the registry's recommended order (7.2), but kp.entity's, which are its
+// registry's table; the fields come in the registry's recommended order (7.2), except kp.entity's, which are its
 // recommended fields in the order a busy server changes them. The classes of a level without a movement module: the
 // movement values are not in the registry yet (player_values checks them)
 static void test_registry (void)
@@ -148,7 +148,7 @@ static void test_registry (void)
 	const char *const		*order;
 	const msgk_table_t		*tables;
 	size_t					num, c, i, ordered;
-	bool					rest, measured;
+	bool					rest, own_order;
 	int						num_tables;
 
 	desc = MSG_KpnpClasses (0, 0, &num);
@@ -159,7 +159,7 @@ static void test_registry (void)
 		TEST_CHECK (kpnp_reg_class_kind (desc[c].name) == (kpnp_class_kind)desc[c].kind);
 		order = kpnp_reg_order (desc[c].name, &ordered, &rest);
 		TEST_CHECK (order && ordered <= desc[c].field_count && (rest || ordered == desc[c].field_count));
-		measured = !strcmp (desc[c].name, "kp.entity");
+		own_order = !strcmp (desc[c].name, "kp.entity");
 		for (i = 0; i < desc[c].field_count; i++)
 		{
 			f = &desc[c].fields[i];
@@ -172,7 +172,7 @@ static void test_registry (void)
 			if (reg->type == KPNP_FT_INDEX)
 				TEST_CHECK_ (f->param >= 1 && f->param <= (uint64_t)num_tables
 					&& !strcmp (tables[f->param - 1].name, reg->table), "%s names %s", f->bind->name, reg->table);
-			if (order && i < ordered && measured)
+			if (order && i < ordered && own_order)
 				TEST_CHECK_ (declared_among (&desc[c], ordered, order[i]), "%s is among the first %d fields", order[i],
 					(int)ordered);
 			else if (order && i < ordered)

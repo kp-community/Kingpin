@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
 msg_kpnp.c: the engine's state as KPNP (KP-RFC 0003) sends it (msg_kpnp.h): the four classes of a level run by a game
 library of Kingpin 1.21's interface and the tables of its configuration strings (14.3, 16), and the rows of an entity
 and the player with their model parts and lights. One list per class gives the server's declaration of each field and
-where both sides keep it; the fields are in the order section 16 recommends, but kp.entity's, which are in the order
+where both sides keep it; the fields are in the order section 16 recommends, except kp.entity's, which are in the order
 a busy server changes them (7.2). Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
