@@ -538,6 +538,11 @@ DECLARED_PARTS = (
     "CM-SPH-13",
     "CM-SPH-14",
     "CM-SPH-15",
+    "CM-ET-1",
+    "CM-ET-2",
+    "CM-ET-3",
+    "CM-ET-4",
+    "CM-ET-5",
 )
 
 
