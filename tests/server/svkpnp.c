@@ -592,7 +592,8 @@ static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 	Logf (k, "tableset %s %u len=%u %s", name[0] ? name : "unknown", index, (unsigned)ev->u.table_set.value.n, value);
 }
 
-// the line of a class's fields under the project's prefix, when it has any (KPNP's own names have none)
+// the line of a class's fields under the project's prefix, when it has any (KPNP's own names have none); none for a
+// class of a level a later LEVEL has replaced, whose fields the library no longer holds (KPNP_E_STATE)
 static void PrefixedLine (skc_t *k, const kpnp_client_event *ev, const char *name)
 {
 	kpnp_field_info	f;
@@ -606,6 +607,8 @@ static void PrefixedLine (skc_t *k, const kpnp_client_event *ev, const char *nam
 		memset (&f, 0, sizeof(f));
 		f.size = sizeof(f);
 		r = kpnp_client_class_field (k->client, ev->u.cls.id, i, &f);
+		if (r == KPNP_E_STATE)
+			return;
 		if (r != KPNP_OK)
 		{
 			Logf (k, "fault class field id=%u index=%u result=%d", ev->u.cls.id.v, (unsigned)i, (int)r);
