@@ -42,8 +42,13 @@ See the GNU General Public License for more details.
  * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from a
  * float of the row that is not otherwise sent, and each snapshot stages 300 in it while the setting is 2, a value no
  * byte holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
- * With --wrap=PL_LayoutText, the server's text of each part layout comes here, and is passed on as it is.
+ * With --wrap=PL_LayoutText, the server's text of each part layout comes here, and is passed on as it is; with the
+ * setting host_kpnp_layout (non-zero) a layout whose first group's fixed frame is 1 to 8 is sent as a text no client may
+ * take, the kind of fault the frame names: 1 upper case digits, 2 a length of 127 bytes, 3 a factor that is not a number,
+ * 4 two groups that hold one part, 5 turn 2, 6 frame rule 2, 7 a factor of 17, 8 a minimum above its maximum (the scene
+ * kpnp_part_layout_hostile); any other layout keeps its text.
  */
+#include <ctype.h>
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
 #include "../../qcommon/msg_kpnp.h"
@@ -289,7 +294,69 @@ kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_row
 int __real_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
 int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
 
+// the words of a group's text, as PL_LayoutText writes them (eight digits each)
+#define	LT_WORD(n)			((n) * 8)
+#define	LT_YAW_FACTOR		2
+#define	LT_TURN				1
+#define	LT_YAW_MIN			4
+#define	LT_YAW_MAX			5
+#define	LT_FRAME_RULE		14
+#define	LT_HOSTILE_KINDS	8
+
+// word n of the text becomes the eight digits of value
+static void LayoutWord (char *text, int n, const char *value)
+{
+	memcpy (text + LT_WORD (n), value, 8);
+}
+
+// the text of a layout of one group (length bytes in text, which has room for size) as hostile kind makes it; its
+// length
+static int LayoutHostile (char *text, int length, size_t size, int kind)
+{
+	int		i;
+
+	switch (kind)
+	{
+	case 1:		// the digits in upper case
+		for (i = 0; i < length; i++)
+			text[i] = (char)toupper ((unsigned char)text[i]);
+		break;
+	case 2:		// a length that is not a whole number of groups
+		length = PL_GROUP_TEXT - 1;
+		break;
+	case 3:		// a factor that is not a number
+		LayoutWord (text, LT_YAW_FACTOR, "7fc00000");
+		break;
+	case 4:		// the group twice: its parts are in two groups
+		if (length != PL_GROUP_TEXT || size < 2 * PL_GROUP_TEXT + 1)
+			break;
+		memcpy (text + PL_GROUP_TEXT, text, PL_GROUP_TEXT);
+		length = 2 * PL_GROUP_TEXT;
+		break;
+	case 5:		// a turn there is not
+		LayoutWord (text, LT_TURN, "00000002");
+		break;
+	case 6:		// a frame rule there is not
+		LayoutWord (text, LT_FRAME_RULE, "00000002");
+		break;
+	case 7:		// a factor of 17 (the most is 16)
+		LayoutWord (text, LT_YAW_FACTOR, "41880000");
+		break;
+	case 8:		// a yaw minimum of 90 above its maximum, -90
+		LayoutWord (text, LT_YAW_MIN, "42b40000");
+		LayoutWord (text, LT_YAW_MAX, "c2b40000");
+		break;
+	}
+	text[length] = 0;
+	return length;
+}
+
 int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size)
 {
-	return __real_PL_LayoutText (groups, count, text, size);
+	int		length = __real_PL_LayoutText (groups, count, text, size);
+
+	if (length < PL_GROUP_TEXT || !Cvar_VariableValue ("host_kpnp_layout")
+		|| groups[0].frame < 1 || groups[0].frame > LT_HOSTILE_KINDS)
+		return length;
+	return LayoutHostile (text, length, size, (int)groups[0].frame);
 }
