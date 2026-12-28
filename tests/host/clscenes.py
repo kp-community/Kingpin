@@ -4466,7 +4466,7 @@ def kpnp_vehicle_layers() -> Scene:
     client prints for the missing name is unit.present's to check). The player drives the car
     down gen_wide's corridor: full throttle for eight seconds up through the gears (each gear's engine speed
     climbs through the layers, so the on-load pair cross-fades, and falls back at each change up), the throttle
-    let go (the off-load pair takes over, cross-fading as the car slows), then the brake for 2.2 s, until the
+    let go (the off-load pair takes over, cross-fading as the car slows), then the brake for 1.45 s, until the
     car all but stops and idles on the off-load pair's first layer. The prediction misses nothing. No twin:
     protocol 32 does not take a wide level. The capture's hash pins what the mixer made of the voices: which
     layer played when, their pitch and their cross-fades."""
@@ -4480,7 +4480,7 @@ def kpnp_vehicle_layers() -> Scene:
         s.home_files[f"sound/gen/{name}.wav"] = cued_wav(frames, rate, cue)
         s.sv(LAYER_LATE_FRAME if k == LAYER_LATE else 0, "cs", "sound", index, f"gen/{name}.wav")
     s.cl(130, "set cl_showmiss 1")
-    for frame, command in ((140, "+forward"), (940, "-forward"), (1240, "+back"), (1460, "-back")):
+    for frame, command in ((140, "+forward"), (940, "-forward"), (1240, "+back"), (1385, "-back")):
         s.cl(frame, command)
     s.never.append("prediction miss")
     return s
