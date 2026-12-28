@@ -24,8 +24,8 @@ See the GNU General Public License for more details.
 // extension's probe checklist. Likewise an entshape line looks up an entity's own shape (game/kp_entity_shape.h), its
 // eshape, touching and sweepent lines call the table, a shapeprobe line runs its probe checklist, and a trigger line
 // has the game test a trigger against each player every frame, as a game finds its triggers' touches. An entlayout line
-// looks up an entity's part layout (game/kp_part_layout.h), its layout lines set the level's layouts, its elayout lines
-// an entity's layout number, and a layoutprobe line runs its probe checklist.
+// looks up an entity's part layout (game/kp_part_layout.h), its partlayout lines set the level's layouts, its elayout
+// lines an entity's layout number, and a layoutprobe line runs its probe checklist.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -1928,7 +1928,7 @@ static void Scene_ShapeProbe (int argc, char **argv)
 PART LAYOUTS
 
 The extension KP_DRAFT_PART_LAYOUT_1 (game/kp_part_layout.h), when the server offers it. A scene's entlayout line looks
-it up for its level, as entdir does the direction; its layout lines build the game's groups of a layout and set them
+it up for its level, as entdir does the direction; its partlayout lines build the game's groups of a layout and set them
 (SetLayout is allowed only while the map spawns: frame-0 lines), its elayout lines set an entity's layout number, and a
 layoutprobe line runs the extension's probe checklist.
 
@@ -1990,10 +1990,10 @@ static void Layout_Group (char **w, kp_part_group_draft1_t *g)
 	g->frame = Scene_Unsigned (w[15]);
 }
 
-// `layout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME`: a group appended to the game's list of
-// layout L (PARTS decimal, or hexadecimal after 0x), then SetLayout (L, list, count); `layout L clear`: SetLayout (L,
-// NULL, 0), and the list emptied. Then `layout L STATUS`; a refused call leaves the list as it was. `layout: no table`
-// when the level has no table. (A layout line of one word is the layout a client draws: Scene_Layout.)
+// `partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME`: a group appended to the game's
+// list of layout L (PARTS decimal, or hexadecimal after 0x), then SetLayout (L, list, count); `partlayout L clear`:
+// SetLayout (L, NULL, 0), and the list emptied. Then `partlayout L STATUS`; a refused call leaves the list as it was.
+// `partlayout: no table` when the level has no table
 static void Scene_PartLayout (int argc, char **argv)
 {
 	int		layout, *count, status;
@@ -2019,7 +2019,7 @@ static void Scene_PartLayout (int argc, char **argv)
 		if (status == KP_PART_LAYOUT_OK)
 			(*count)++;
 	}
-	(gi.dprintf) ("layout %d %d\n", layout, status);
+	(gi.dprintf) ("partlayout %d %d\n", layout, status);
 }
 
 // `elayout ENT L`: the extension's SetEntity of entity ENT, a client or not (the extension's own checks decide whether
@@ -2348,15 +2348,9 @@ static void Scene_Center (int argc, char **argv)
 	gi.centerprintf (Scene_Player (argv[2]), "%.200s", argv[3]);
 }
 
-// `layout TEXT`: the layout string the client draws, to the player; a layout line of more words sets a part layout
-// (Scene_PartLayout)
 static void Scene_Layout (int argc, char **argv)
 {
-	if (argc != 4)
-	{
-		Scene_PartLayout (argc, argv);
-		return;
-	}
+	Scene_Need (argc, 1, argv[2]);
 	gi.WriteByte (SVC_LAYOUT);
 	gi.WriteString (argv[3]);
 	gi.unicast (Scene_Player (argv[2]), true);
@@ -2576,6 +2570,7 @@ static const struct
 	{ "pangles", Scene_PlayerAngles },
 	{ "shapeprobe", Scene_ShapeProbe },
 	{ "entlayout", Scene_LayoutTable },
+	{ "partlayout", Scene_PartLayout },
 	{ "elayout", Scene_EntityLayout },
 	{ "layoutprobe", Scene_LayoutProbe },
 	{ "trigger", Scene_Trigger },
