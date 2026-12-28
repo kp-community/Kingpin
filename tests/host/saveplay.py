@@ -266,6 +266,9 @@ def twice(
         diff = [x for x, y in zip(results[0].lines(), results[1].lines(), strict=False) if x != y]
         print(f"{name}: FAIL: the two plays show different things: {diff[:2]}")
         return None
+    if results[0].begins != results[1].begins:
+        print(f"{name}: FAIL: the sign-on took different frames: {results[0].begins} and {results[1].begins}")
+        return None
     r = results[0]
     unread = ",".join(map(str, r.unread)) or "-"
     begins = "; ".join(r.begins) or "-"

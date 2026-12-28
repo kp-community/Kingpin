@@ -324,6 +324,11 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 	memset (rnd, 0, sizeof(*rnd));
 }
 
+void Netkpnp_ClockStart (netkpnp_clock_t *clock)
+{
+	clock->last = 0;
+}
+
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 {
 	kpnp_time_us	t;
