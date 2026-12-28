@@ -332,7 +332,10 @@ Table of Contents
 
    draft:  The contract can still change.  The extension uses a draft
       name.  A change to a draft takes a new draft number; a draft
-      number is never reused.
+      number is never reused.  A draft name's contract can change only
+      under a new draft number; an addition that only its users
+      observe MAY instead take a draft name of its own, leaving the
+      first name's contract as it was.
 
    final:  The contract is frozen under its final name.  An extension
       becomes final only when the conformance probe passes on both the
@@ -1001,3 +1004,7 @@ Appendix C.  Change Log
    to GetExtension, with a client that lacks a gate the server's
    movement module needs closed with reason 3; its two earlier
    proposals say that their names are passed to GetExtension.
+   Section 4.3 adds the rule of KP-RFC 0003 Section 4.7 for draft
+   names: a draft name's contract changes only under a new draft
+   number, and an addition that only its users observe can take a
+   draft name of its own instead.
