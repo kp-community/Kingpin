@@ -889,9 +889,6 @@ void CL_FrameClock (void);					// cl.frame's server time, and the client's clock
 // below MAX_EDICTS, and sets frame->parse_entities to cl.parse_entities and frame->num_entities to 0 before the frame's
 // first entity.
 void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, qboolean continued);
-// the direction the scene draws entity number with this frame: cl_entdirs lerped by cl_lerp_move, or for the client's
-// own entity, while the view takes the predicted angles, the pitch and yaw of cl.pred.angles. False for none
-qboolean CL_DrawnDirection (int number, float angles[2]);
 void CL_FrameArrived (void);				// cl.frame is complete
 void CL_ServerCommand (const char *text);	// a console command to the server
 qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's

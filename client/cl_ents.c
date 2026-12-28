@@ -2106,7 +2106,9 @@ static qboolean CL_ViewAnglesPredicted (const player_state_t *ps)
 	return (ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop;
 }
 
-qboolean CL_DrawnDirection (int number, float angles[2])
+// the direction the scene draws entity number with this frame: cl_entdirs lerped by cl_lerp_move, or for the client's
+// own entity, while the view takes the predicted angles, the pitch and yaw of cl.pred.angles. False for none
+static qboolean CL_DrawnDirection (int number, float angles[2])
 {
 	const centdir_t	*d = &cl_entdirs[number];
 

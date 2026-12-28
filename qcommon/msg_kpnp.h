@@ -145,8 +145,9 @@ const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
 // an entity row's direction: MSG_KpnpEntityRow stages none; the writer stages the angles ([PITCH] and [YAW], in
-// degrees) as given and bit 0 of the set field from set. The reader is true, with both angles from -180 to 180, only when bit 0 of the set field is on (the
-// other bits are ignored) and both angles are finite and within -360 to 360; otherwise false with angles 0
+// degrees) as given and bit 0 of the set field from set. The reader is true, with both angles from -180 to 180, only
+// when bit 0 of the set field is on (the other bits are ignored) and both angles are finite and within -360 to 360;
+// otherwise false with angles 0
 void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
 qboolean MSG_KpnpRowDirection (const msgk_entity_t *row, float angles[2]);
 // The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's

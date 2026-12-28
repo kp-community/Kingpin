@@ -668,13 +668,15 @@ int *SV_ClientMoveValues (int client);
 // slot client's movement state record under SV_ClientMoveValues' rule, else NULL (sv_user.c)
 pmstate_t *SV_ClientMoveState (int client);
 void SV_MoveStateRegister (void);	// offers KP_DRAFT_MOVE_STATE_1 (sv_movestate.c, game/kp_move_state.h); at start-up
-void		SV_EntityDirectionRegister (void);	// offers KP_DRAFT_ENTITY_DIRECTION_1 (sv_entdir.c, game/kp_entity_direction.h); at start-up
-void		SV_EntityDirectionBegin (void);		// a level starts: no entity has a direction (SV_SpawnEntities, before the library's)
-void		SV_EntityDirectionSweep (void);		// after the game's frame: an entity not in use has no direction
-qboolean	SV_EntityDirectionUsed (void);		// the loaded game library has looked the extension up
+// sv_entdir.c: an entity's direction (game/kp_entity_direction.h)
+void SV_EntityDirectionRegister (void);	// offers KP_DRAFT_ENTITY_DIRECTION_1; at start-up
+// a level starts: no entity has a direction (SV_SpawnEntities, before the library's)
+void SV_EntityDirectionBegin (void);
+void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not in use has no direction
+qboolean SV_EntityDirectionUsed (void);		// the loaded game library has looked the extension up
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
-qboolean	SV_EntityDirection (int number, float angles[2]);
+qboolean SV_EntityDirection (int number, float angles[2]);
 // sv_gamefile.c: the file service of game libraries (game/kp_file.h)
 void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
 void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned
