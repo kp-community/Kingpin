@@ -51,7 +51,8 @@ typedef struct
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
-extern qboolean		fake_level_wide;			// what SV_LevelWide answers
+extern qboolean		fake_level_wide;			// what SV_LevelWide answers (and SV_LevelBeyondP32)
+extern qboolean		fake_level_closed;			// the level is closed by its map: SV_LevelOpen answers false though it is not wide
 extern int			fake_gamedata_size;			// the bytes MSG_KpnpGameData writes for a usable log
 extern msgitem_t	fake_items[FAKE_MAX_ITEMS];	// the GAMEDATA items MSG_KpnpGameDataItem reads, one for each byte
 extern int			fake_item_count;
@@ -64,5 +65,7 @@ extern kpnp_server_event	fake_events[FAKE_MAX_EVENTS];	// what kpnp_server_next_
 extern int			fake_event_count;			// set to 0 once they are all handed out
 extern fake_ack_t	fake_ack;
 extern const char	*fake_software;				// the software text kpnp_server_create was given
+extern int			fake_close_count;			// the calls of kpnp_server_close
+extern uint64_t		fake_close_reason;			// the reason of the last
 
 #endif

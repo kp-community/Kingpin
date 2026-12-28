@@ -37,6 +37,7 @@ fake_unit_t		fake_units[FAKE_MAX_UNITS];
 int				fake_unit_count;
 kpnp_result		fake_level_result;
 qboolean		fake_level_wide;
+qboolean		fake_level_closed;
 int				fake_gamedata_size;
 msgitem_t		fake_items[FAKE_MAX_ITEMS];
 int				fake_item_count;
@@ -49,6 +50,8 @@ kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
 int				fake_event_count;
 fake_ack_t		fake_ack;
 const char		*fake_software;
+int				fake_close_count;
+uint64_t		fake_close_reason;
 
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
 
@@ -152,8 +155,9 @@ kpnp_result kpnp_server_close (kpnp_server *s, kpnp_conn_id c, kpnp_close_reason
 {
 	(void)s;
 	(void)c;
-	(void)r;
 	(void)text;
+	fake_close_count++;
+	fake_close_reason = r.v;
 	return KPNP_OK;
 }
 
@@ -480,7 +484,7 @@ const char *SV_BeyondWhy (void)
 
 qboolean SV_LevelOpen (void)
 {
-	return !fake_level_wide;
+	return !fake_level_wide && !fake_level_closed;
 }
 
 void SV_DropClient (client_t *drop)
