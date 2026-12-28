@@ -20,9 +20,17 @@ See the GNU General Public License for more details.
 // effect on (test_all_on); each float signal at both range edges, just past each, not a number and infinite
 // (test_signal_edges); local words of another movement type or none at all (test_other_mode); a word of the wrong kind
 // or outside the region (test_word_kinds); each voice source: the entity's in and out of the frame, with a player number
-// that is not one (test_voice_entity), and a movement value's (test_voice_value); contact bits above num_wheels
-// (test_contact); a predicted state that is not all numbers (test_not_finite); the stat never among the effects on
-// (test_all_on).
+// that is not one (test_voice_entity), a movement value's, a source that is none and the sound list's with no list
+// (test_voice_value); contact bits above num_wheels (test_contact); a predicted state that is not all numbers
+// (test_not_finite); the stat never among the effects on (test_all_on).
+//
+// A voice of the sound list (test_voice_list): the first entry and the last, a name at index 5, the entry word -1 and
+// num_sounds, a float word, a word outside the region and another movement type's words (off), on voice 7, no list
+// read without a presentation. Its name in the level's sound table (test_list_names): a name not there (silent, one
+// developer line, no search again in the same server frame, one search and no line in the next), found once the table
+// gains it (the next server frame), found at its new index once the table moves it; one table read per list voice on a
+// frame with nothing changed, two names not there each looked for in the next server frame (test_list_reads); the
+// lookups forgotten for another list (test_list_cleared: another sounds pointer, another cl.servercount).
 //
 // The predicted stat (CL_PresentStatFrame, CL_PresentStat): the pack macros (test_stat_pack); one table of the record
 // word's bits, the last frame's level and the three movement values against the level or the server's stat
@@ -44,9 +52,15 @@ client_state_t	cl;
 centity_t		cl_entities[MAX_EDICTS];
 cvar_t			*cl_predict;
 
+#define FAKE_SOUNDS		16
+
 static cvar_t			fake_predict;		// cl_predict
 static qboolean			fake_runs;			// the client predicts the frame's movement type in a module
 static movecode_view_t	fake_view;			// that module's view and presentation for it
+static const char		*fake_sounds[FAKE_SOUNDS];	// the level's sound table (NULL: an empty name)
+static int				fake_num_sounds;	// its entries
+static int				fake_name_reads;	// the calls of CL_TableName and CL_TableSize
+static int				fake_size_reads;
 
 // ---- the movelevel cl_present.c calls ----
 
@@ -60,6 +74,24 @@ qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_vie
 	}
 	*view = fake_view;
 	return true;
+}
+
+// ---- the level's tables cl_present.c reads (cl_tables.c): the sound table, fake_sounds ----
+
+const char *CL_TableName (restable_t t, int index)
+{
+	fake_name_reads++;
+	TEST_CHECK (t == RT_SOUNDS);
+	if (index < 0 || index >= fake_num_sounds || !fake_sounds[index])
+		return "";
+	return fake_sounds[index];
+}
+
+int CL_TableSize (restable_t t)
+{
+	fake_size_reads++;
+	TEST_CHECK (t == RT_SOUNDS);
+	return fake_num_sounds;
 }
 
 // a frame of movement type PM_MODE_FIRST (16) with no module, predicted, and no prediction run yet
@@ -82,8 +114,10 @@ static void reset (void)
 #define W_SLIP		3
 #define W_PITCH		4		// voice i's pitch is word W_PITCH + 2 i, its volume the next
 #define N_FLOATS	(W_PITCH + 2 * KPM_MAX_VOICES)
-#define W_CONTACT	N_FLOATS	// the integer word
-#define N_INTS		2
+#define W_CONTACT	N_FLOATS	// the integer words
+#define W_ENTRY		(N_FLOATS + 1)		// a list voice's entry, and a second one's
+#define W_ENTRY2	(N_FLOATS + 2)
+#define N_INTS		4
 #define EFFECTS		(KPM_PRESENT_ALL & ~KPM_PRESENT_STAT)	// the scene's and the sound's: the stat is the layout's
 
 static kpm_present_t	entry;
@@ -349,8 +383,184 @@ static void test_voice_value (void)
 	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & (KPM_PRESENT_VOICE0 << 2)) && p.voice[2].sound == 0);
 	entry.voice[2].sound = PM_NUM_VALUES + 1;		// not a value
 	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & (KPM_PRESENT_VOICE0 << 2)));
-	entry.voice[2].sound = -1;
+	entry.voice[2].sound = -2;						// no source
 	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & (KPM_PRESENT_VOICE0 << 2)));
+	entry.voice[2].sound = KPM_VOICE_LIST;			// the sound list's, with no list
+	entry.voice[2].sound_word = W_ENTRY;
+	TEST_CHECK (CL_ModulePresent (&p) && !(p.on & (KPM_PRESENT_VOICE0 << 2)) && p.voice[2].sound == 0);
+}
+
+// ---- the voices of the sound list ----
+
+#define N_LIST		4
+
+static const kpm_sound_t	sound_list[N_LIST] = { { "car/idle.wav" }, { "car/low.wav" }, { "car/mid.wav" },
+	{ "car/high.wav" } };
+static const kpm_sound_t	sound_list2[N_LIST] = { { "car/idle.wav" }, { "car/low.wav" }, { "car/mid.wav" },
+	{ "car/high.wav" } };
+
+// every effect on, voice 0 of the sound list's entry 0 (word W_ENTRY), in server frame 100 of a level not seen before,
+// whose sound table holds the list's entries 0, 1 and 3 at 2, 5 and 6 and not entry 2
+static void reset_list (void)
+{
+	static int	level;
+	int			i;
+
+	reset_all ();
+	entry.voice[0].sound = KPM_VOICE_LIST;
+	entry.voice[0].sound_word = W_ENTRY;
+	cl.predlocal.local.words[W_ENTRY] = 0;
+	fake_view.sounds = sound_list;
+	fake_view.num_sounds = N_LIST;
+	for (i = 0; i < FAKE_SOUNDS; i++)
+		fake_sounds[i] = NULL;
+	fake_sounds[1] = "misc/step.wav";
+	fake_sounds[2] = sound_list[0].name;
+	fake_sounds[5] = sound_list[1].name;
+	fake_sounds[6] = sound_list[3].name;
+	fake_num_sounds = 8;
+	cl.servercount = ++level;			// the lookups of an earlier test are forgotten
+	cl.frame.serverframe = 100;
+	fake_log[0] = 0;
+	fake_name_reads = fake_size_reads = 0;
+}
+
+// one frame: the sound voice plays, 0 when it is off
+static int list_sound (int voice)
+{
+	clpresent_t	p;
+
+	TEST_CHECK (CL_ModulePresent (&p));
+	TEST_CHECK (!(p.on & (KPM_PRESENT_VOICE0 << voice)) == !p.voice[voice].sound);
+	return p.voice[voice].sound;
+}
+
+// one frame of voice 0 on entry: its sound
+static int list_entry (int32_t entry_word)
+{
+	cl.predlocal.local.words[W_ENTRY] = entry_word;
+	return list_sound (0);
+}
+
+// the developer lines that said a list name was not in the level
+static int said (void)
+{
+	const char	*s;
+	int			n = 0;
+
+	for (s = strstr (fake_log, "voice sound "); s; s = strstr (s + 1, "voice sound "))
+		n++;
+	return n;
+}
+
+// the entry word picks the list's name and the voice plays its index in the level's table; an entry outside the list, a
+// word that is not an integer word of the region, or another movement type's words: off
+static void test_voice_list (void)
+{
+	clpresent_t	p;
+
+	reset_list ();
+	TEST_CHECK (list_entry (0) == 2);
+	TEST_CHECK (list_entry (N_LIST - 1) == 6);
+	TEST_CHECK (list_entry (1) == 5);
+	TEST_CHECK (list_entry (-1) == 0);
+	TEST_CHECK (list_entry (N_LIST) == 0);
+	TEST_CHECK (list_entry (INT32_MIN) == 0);
+	TEST_CHECK (said () == 0);
+
+	cl.predlocal.local.words[W_ENTRY] = 1;
+	entry.voice[0].sound_word = W_SLIP;				// a float word
+	TEST_CHECK (list_sound (0) == 0);
+	entry.voice[0].sound_word = N_FLOATS + N_INTS;	// outside the region
+	TEST_CHECK (list_sound (0) == 0);
+	entry.voice[0].sound_word = W_ENTRY;
+	cl.predlocal.mode = PM_MODE_FIRST + 1;			// another movement type's words
+	TEST_CHECK (list_sound (0) == 0);
+	cl.predlocal.mode = PM_MODE_FIRST;
+	TEST_CHECK (list_sound (0) == 5);
+
+	entry.voice[7].sound = KPM_VOICE_LIST;			// the last voice
+	entry.voice[7].sound_word = W_ENTRY2;
+	cl.predlocal.local.words[W_ENTRY2] = N_LIST - 1;
+	TEST_CHECK (CL_ModulePresent (&p) && p.on == EFFECTS);
+	TEST_CHECK (p.voice[7].sound == 6 && p.voice[7].pitch == 1 && p.voice[7].volume == 0.5f && p.voice[0].sound == 5);
+
+	reset_list ();									// no presentation: no list read
+	fake_view.present = NULL;
+	TEST_CHECK (CL_ModulePresent (&p) && p.on == 0 && p.rules == NULL);
+	TEST_CHECK (fake_name_reads == 0 && fake_size_reads == 0);
+}
+
+// a name the level's table does not hold: silent, said once, looked for again at most once a server frame; found once
+// the table gains it, and at its new place once the table moves it
+static void test_list_names (void)
+{
+	reset_list ();
+	TEST_CHECK (list_entry (2) == 0 && said () == 1 && fake_name_reads > 0);
+	fake_name_reads = fake_size_reads = 0;
+	TEST_CHECK (list_entry (2) == 0 && said () == 1);		// the same server frame: not looked for
+	TEST_CHECK (fake_name_reads == 0 && fake_size_reads == 0);
+	cl.frame.serverframe = 101;
+	TEST_CHECK (list_entry (2) == 0 && said () == 1);		// the next: looked for once, not said
+	TEST_CHECK (fake_name_reads == fake_num_sounds - 1 && fake_size_reads == 1);
+	fake_name_reads = fake_size_reads = 0;
+	TEST_CHECK (list_entry (2) == 0 && fake_name_reads == 0 && fake_size_reads == 0);
+
+	fake_sounds[7] = sound_list[2].name;				// registered later
+	TEST_CHECK (list_entry (2) == 0);
+	cl.frame.serverframe = 102;
+	TEST_CHECK (list_entry (2) == 7 && said () == 1);
+
+	TEST_CHECK (list_entry (1) == 5);
+	fake_sounds[5] = "misc/other.wav";					// the table moves entry 1's name to 9
+	fake_sounds[9] = sound_list[1].name;
+	fake_num_sounds = 10;
+	cl.frame.serverframe = 103;
+	TEST_CHECK (list_entry (1) == 9 && said () == 1);
+}
+
+// two list voices: a frame with nothing changed reads the table once for each; two names not there are each looked for
+// in the next server frame
+static void test_list_reads (void)
+{
+	reset_list ();										// nothing changed
+	entry.voice[7].sound = KPM_VOICE_LIST;
+	entry.voice[7].sound_word = W_ENTRY2;
+	cl.predlocal.local.words[W_ENTRY2] = N_LIST - 1;
+	TEST_CHECK (list_sound (0) == 2 && list_sound (7) == 6);
+	fake_name_reads = fake_size_reads = 0;
+	cl.frame.serverframe = 101;
+	TEST_CHECK (list_sound (0) == 2);
+	TEST_CHECK (fake_name_reads == 2 && fake_size_reads == 0);
+	TEST_MSG ("name reads %d, size reads %d", fake_name_reads, fake_size_reads);
+
+	reset_list ();										// two names not there: each looked for in the next frame
+	fake_sounds[6] = NULL;
+	entry.voice[7].sound = KPM_VOICE_LIST;
+	entry.voice[7].sound_word = W_ENTRY2;
+	cl.predlocal.local.words[W_ENTRY] = 2;
+	cl.predlocal.local.words[W_ENTRY2] = N_LIST - 1;
+	TEST_CHECK (list_sound (0) == 0 && list_sound (7) == 0 && said () == 2);
+	fake_sounds[3] = sound_list[2].name;
+	fake_sounds[4] = sound_list[3].name;
+	cl.frame.serverframe = 101;
+	TEST_CHECK (list_sound (0) == 3 && list_sound (7) == 4 && said () == 2);
+}
+
+// another module's list or another level forgets the lookups: a name not found is looked for and said again in the
+// same server frame
+static void test_list_cleared (void)
+{
+	reset_list ();
+	TEST_CHECK (list_entry (2) == 0 && said () == 1);
+	fake_view.sounds = sound_list2;						// another sounds pointer
+	fake_name_reads = 0;
+	TEST_CHECK (list_entry (2) == 0 && said () == 2 && fake_name_reads > 0);
+	TEST_CHECK (list_entry (0) == 2);
+	cl.servercount++;									// another level
+	fake_name_reads = 0;
+	TEST_CHECK (list_entry (2) == 0 && said () == 3 && fake_name_reads > 0);
+	TEST_CHECK (list_entry (3) == 6);
 }
 
 // the contact bits above num_wheels are dropped
@@ -729,6 +939,10 @@ TEST_LIST = {
 	{ "word_kinds", test_word_kinds },
 	{ "voice_entity", test_voice_entity },
 	{ "voice_value", test_voice_value },
+	{ "voice_list", test_voice_list },
+	{ "list_names", test_list_names },
+	{ "list_reads", test_list_reads },
+	{ "list_cleared", test_list_cleared },
 	{ "contact", test_contact },
 	{ "not_finite", test_not_finite },
 	{ "stat_pack", test_stat_pack },

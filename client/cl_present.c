@@ -89,13 +89,79 @@ static qboolean CL_PresentInt (int word, int *value)
 	return true;
 }
 
-// voice i of the mode's presentation: its sound, and its pitch and volume in their ranges; false (and the voice all 0)
-// when one of them is not there
-static qboolean CL_PresentVoice (clpresent_t *p, int i)
+// the level's sound table: its entries, and the name of entry i ("" outside the table)
+static int CL_PresentSoundCount (void)
+{
+	return CL_TableSize (RT_SOUNDS);
+}
+
+static const char *CL_PresentSoundName (int i)
+{
+	return CL_TableName (RT_SOUNDS, i);
+}
+
+// what a list voice's entry of the module's sound list plays: above 0, the index in the level's sound table found for
+// its name; 0, not looked for; -1, not found (and said), last looked for in server frame frame
+typedef struct
+{
+	int		index;
+	int		frame;
+} cllistsound_t;
+
+// the entries of one module's sound list in one level
+static struct
+{
+	const kpm_sound_t	*sounds;
+	int					servercount;
+	cllistsound_t		entry[KPM_MAX_SOUNDS];
+} cl_listsound;
+
+// the index in the level's sound table whose name is name, 0 for none
+static int CL_PresentFindSound (const char *name)
+{
+	int		i, count = CL_PresentSoundCount ();
+
+	for (i = 1; i < count; i++)
+	{
+		if (!strcmp (CL_PresentSoundName (i), name))
+			return i;
+	}
+	return 0;
+}
+
+// the index in the level's sound table of the name of entry entry of v's sound list, 0 for none. A name not found is
+// said once and looked for again at most once a server frame, so a sound the level registers later is found
+static int CL_PresentListSound (const movecode_view_t *v, int entry)
+{
+	const char		*name = v->sounds[entry].name;
+	cllistsound_t	*c = &cl_listsound.entry[entry];
+	int				index;
+
+	if (v->sounds != cl_listsound.sounds || cl.servercount != cl_listsound.servercount)
+	{	// another module's list or another level
+		memset (&cl_listsound, 0, sizeof(cl_listsound));
+		cl_listsound.sounds = v->sounds;
+		cl_listsound.servercount = cl.servercount;
+	}
+	if (c->index > 0 && !strcmp (CL_PresentSoundName (c->index), name))
+		return c->index;
+	if (c->index < 0 && c->frame == cl.frame.serverframe)
+		return 0;
+	index = CL_PresentFindSound (name);
+	if (!index && c->index >= 0)
+		Com_DPrintf ("voice sound %s: the level has no such sound\n", name);
+	c->index = index ? index : -1;
+	c->frame = cl.frame.serverframe;
+	return index;
+}
+
+// voice i of the mode's presentation (in view): its sound, and its pitch and volume in their ranges; false (and the
+// voice all 0) when one of them is not there
+static qboolean CL_PresentVoice (clpresent_t *p, const movecode_view_t *view, int i)
 {
 	const kpm_voice_t	*v = &p->rules->voice[i];
 	clvoice_t			*out = &p->voice[i];
-	int					entity = 0;
+	int					entity = 0, entry;
 
 	if (v->sound == KPM_VOICE_ENTITY)
 	{	// the player's own entity, while it is in the frame (the server names the player)
@@ -106,6 +172,9 @@ static qboolean CL_PresentVoice (clpresent_t *p, int i)
 			out->sound = cl_entities[entity].current.sound;
 		}
 	}
+	else if (v->sound == KPM_VOICE_LIST && CL_PresentInt (v->sound_word, &entry) && entry >= 0
+		&& entry < view->num_sounds)
+		out->sound = CL_PresentListSound (view, entry);
 	else if (v->sound > 0 && v->sound <= PM_NUM_VALUES)
 		out->sound = cl.frame.movevalues[v->sound - 1];
 	if (out->sound <= 0 || !CL_PresentFloat (v->pitch_word, KPM_PRESENT_MIN_PITCH, KPM_PRESENT_MAX_PITCH, &out->pitch)
@@ -148,8 +217,9 @@ static qboolean CL_PresentFinite (const float *const *v, int count)
 	return true;
 }
 
-// the effects of the mode's presentation that are on this frame (p->on), each with its signal checked against its range
-static void CL_PresentSignals (clpresent_t *p)
+// the effects of the mode's presentation (in view) that are on this frame (p->on), each with its signal checked against
+// its range
+static void CL_PresentSignals (clpresent_t *p, const movecode_view_t *view)
 {
 	const kpm_present_t	*r = p->rules;
 	const float			*state[] = { p->velocity, cl.pred.origin, cl.pred.error, cl.pred.angles, cl.pred.view_vec };
@@ -168,7 +238,7 @@ static void CL_PresentSignals (clpresent_t *p)
 		on &= ~KPM_PRESENT_SMOKE;
 	for (i = 0; i < KPM_MAX_VOICES; i++)
 	{
-		if ((on & (KPM_PRESENT_VOICE0 << i)) && !CL_PresentVoice (p, i))
+		if ((on & (KPM_PRESENT_VOICE0 << i)) && !CL_PresentVoice (p, view, i))
 			on &= ~(KPM_PRESENT_VOICE0 << i);
 	}
 	if (!isfinite (cl.pred.step) || !CL_PresentFinite (state, (int)(sizeof(state) / sizeof(state[0]))))
@@ -204,7 +274,7 @@ qboolean CL_ModulePresent (clpresent_t *p)
 	p->rules = v.present;
 	CL_PresentVelocity (p->velocity);
 	if (p->rules)
-		CL_PresentSignals (p);
+		CL_PresentSignals (p, &v);
 	return true;
 }
 
