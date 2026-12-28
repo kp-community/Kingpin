@@ -5699,7 +5699,7 @@ def kpnp_part_layout() -> Scene:
     sample(s, 220, replace(player, direction=(-20, 150)))
     sample(s, 300, replace(player, direction=(-20, 150), layout=()))
     # the second level: the money bag mid-lerp, then settled
-    s.sv(32, "changemap", MAP)
+    s.sv(36, "changemap", MAP)
     bag = Body(k, (96, 64, 0), (0, 45, 0), custom=True, bag=True, parts=(7,))
     s.sv(0, "spawn", k, BOX, *bag.origin)
     s.sv(0, "set", k, "model", 255)
@@ -5837,7 +5837,8 @@ def kpnp_part_layout_hostile() -> Scene:
         spawn_body(s, b)
         s.sv(0, "elayout", b.number, b.number - k + 1)
         s.sv(12, "dir", b.number, 90, 30)
-    sample(s, 150, *level(9))
+    sample(s, 150, *level(9)[:8])
+    sample(s, 160, level(9)[8])  # (host_parts lists up to eight entities a scene)
     s.cl(5, 'set host_kpnp_widen "KP_part_layouts 300"')
     s.sv(20, "changemap", MAP)
     layout_lines(s, {9: layouts[9]})  # (the second level's lines)

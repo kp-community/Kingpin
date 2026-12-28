@@ -122,7 +122,7 @@ static void CL_DirLevelTurn (float yaw, const float dir[2], float turn[2], float
 }
 
 // the local turn by dir of an entity drawn along entity at yaw: dir's forward axis taken along the entity's axes. Along
-// its up axis, the yaw is dir's less the entity's
+// its up axis, the yaw is that of dir's line (dir's yaw, turned half a turn for a pitch beyond 90) less the entity's
 static void CL_DirLocalTurn (vec3_t entity[3], float yaw, const float dir[2], float turn[2])
 {
 	vec3_t	view, forward;
@@ -136,7 +136,7 @@ static void CL_DirLocalTurn (vec3_t entity[3], float yaw, const float dir[2], fl
 	level = f * f + l * l;
 	turn[PITCH] = -atan2f (u, sqrtf (level)) * DIR_RAD2DEG;
 	if (level < DIR_LEVEL_EPSILON)
-		turn[YAW] = CL_DirWrap (dir[YAW] - yaw);
+		turn[YAW] = CL_DirWrap (dir[YAW] + (dir[PITCH] > 90 || dir[PITCH] < -90 ? 180 : 0) - yaw);
 	else
 		turn[YAW] = atan2f (l, f) * DIR_RAD2DEG;
 }

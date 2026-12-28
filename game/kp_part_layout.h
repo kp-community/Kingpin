@@ -62,11 +62,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   KP_PART_LAYOUT_TURN_DIRECTION when the entity has no direction. Otherwise the direction's forward vector,
 //   AngleVectors (direction pitch, direction yaw, 0), taken along E's axes as (f, l, u):
 //   y = atan2 (l, f) and p = -atan2 (u, sqrt (f * f + l * l)), in degrees. When f * f + l * l is below 1e-6 (the
-//   direction along E's up axis), y is the direction's yaw less the entity's, taken to -180 to 180. For an entity with
-//   pitch and roll 0 this is y = the direction's yaw less the entity's, taken to -180 to 180, and p = the direction's
-//   pitch, after a direction pitched beyond 90 either way is taken as the same line (pitch 180 less it, or -180 less
-//   it, with the yaw turned half a turn). Then y = clamp (yaw_factor * y, yaw_min, yaw_max) and
-//   p = clamp (pitch_factor * p, pitch_min, pitch_max): a product past a clamp is held by it, never wrapped.
+//   direction along E's up axis), y is the yaw of the direction's line (its yaw, turned half a turn when its pitch is
+//   beyond 90 either way) less the entity's, taken to -180 to 180. For an entity with pitch and roll 0 this is y = the
+//   direction's yaw less the entity's, taken to -180 to 180, and p = the direction's pitch, after a direction pitched
+//   beyond 90 either way is taken as the same line (pitch 180 less it, or -180 less it, with the yaw turned half a
+//   turn). Then y = clamp (yaw_factor * y, yaw_min, yaw_max) and p = clamp (pitch_factor * p, pitch_min, pitch_max): a
+//   product past a clamp is held by it, never wrapped.
 // - The group's frame G: the frame of the model angles (p, y, 0) taken in E (each of its axes' components applied to
 //   E's axes). The group's angles are G's model angles, their pitch from -90 to 90.
 // - The group's origin: O + k (E (pivot + offset + L) - G (pivot + L)), so a point q of a model of the group lies at
@@ -75,7 +76,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // - The frame, for the group's model parts and the entity's own model: KP_PART_LAYOUT_FRAME_ENTITY draws the entity's
 //   frame, lerped and animated as the entity's; KP_PART_LAYOUT_FRAME_FIXED draws frame, not lerped and not animated. A
 //   fixed frame the model does not have is drawn as such a frame sent by the server is. The attached models take the
-//   group's origin and angles and keep the client's own frames.
+//   group's origin and angles and keep the client's own frames. A server model in a part of an entity whose model
+//   index is 255 is drawn with no animation request, whatever the rule.
 // - Precision: a client draws the pose to float rounding; it is exact only where this text says so (no turn gives A). A
 //   pitch factor other than 1 can turn the group half a turn as the direction crosses E's up axis; the clamps are the
 //   remedy. An origin or angle of the pose that is not a finite number gives the entity's pose.
@@ -101,7 +103,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // - KP_PART_LAYOUT_NO_ROOM: with this layout the level's KPNP tables would hold more than 65536 entries in all, or more
 //   than 4194304 bytes of values at the time of the call (KP-RFC 0003, Section 4.5's defaults, which this engine's
 //   client states). The layouts' table takes one entry more than the highest layout set and 128 bytes a group; the
-//   other tables' entries are as kp_wide_tables.h counts them.
+//   other tables' entries are as kp_wide_tables.h counts them. Names registered after the call can still take the
+//   level past the bytes bound with the layouts; a layout that is then not sent is drawn by KPNP clients as none.
 // - KP_PART_LAYOUT_OK: the layout holds the groups as given, no value rounded; count 0 empties it, and is never
 //   refused for room.
 // Once a layout is set, a later DeclareTables (KP_DRAFT_WIDE_TABLES_1) in the same SpawnEntities counts the layouts'
