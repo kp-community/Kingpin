@@ -1000,6 +1000,8 @@ typedef enum
 #define	STAT_SELECTED_ITEM		12
 #define	STAT_LAYOUTS			13
 #define	STAT_FRAGS				14
+// the engine never reads stat 15: a game may use it in its layouts as it likes, and a movement module's predicted stat
+// (qcommon/kpmovecode.h, KPM_PRESENT_STAT) can take its place in the layouts, which then do not show the server's value
 #define	STAT_FLASHES			15		// cleared each frame, 1 = health, 2 = armor
 #define STAT_CASH				16
 #define STAT_CLIP				18
