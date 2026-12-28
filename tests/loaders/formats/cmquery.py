@@ -106,6 +106,45 @@ def strace(
     return line
 
 
+def point_mover() -> str:
+    """the words of a point swept against an entity's shape (etrace)"""
+    return "point"
+
+
+def box_mover(mins: Sequence[float], maxs: Sequence[float]) -> str:
+    """the words of an upright box mins..maxs swept against an entity's shape"""
+    return f"box {vec(*mins)} {vec(*maxs)}"
+
+
+def obox_mover(mins: Sequence[float], maxs: Sequence[float], axes: Sequence[Sequence[float]]) -> str:
+    """the words of a box mins..maxs along its three axes swept against an entity's shape"""
+    return f"obox {vec(*mins)} {vec(*maxs)} " + " ".join(vec(*a) for a in axes)
+
+
+def sphere_mover(radius: float) -> str:
+    """the words of a sphere of the radius swept against an entity's shape"""
+    return f"sphere {num(radius)}"
+
+
+def etrace(
+    start: Sequence[float],
+    end: Sequence[float],
+    mover: str,
+    shape: tuple[str, Sequence[float], Sequence[float]],
+    *,
+    org: Sequence[float],
+    ang: Sequence[float],
+    mask: int = -1,
+) -> str:
+    """an entity's shape trace: the mover's words (point_mover, box_mover, obox_mover, sphere_mover) against the shape
+    (its kind, box or ball, and its mins and maxs in the frame of an entity at org turned by ang)"""
+    kind, mins, maxs = shape
+    return (
+        f"etrace {vec(*start)} {vec(*end)} {mover} kind={kind} {vec(*mins)} {vec(*maxs)} org={vec(*org)} "
+        f"ang={vec(*ang)} mask={mask}"
+    )
+
+
 def point(p: Sequence[float], *, head: str = "world") -> str:
     return f"point {vec(*p)} head={head}"
 
