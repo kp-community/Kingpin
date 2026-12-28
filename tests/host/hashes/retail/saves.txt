@@ -2,10 +2,10 @@ saves 1
 new place start=(-1787 2720 60) : -135
 new place settle1=(-1815 2481 60) : -135
 new place save1=(-1815 2481 60) : -135
-new place sr2=(1575 -878 665) : 155
-new place sr2b=(1571 -888 663) : 150
+new place sr2=(1576 -878 665) : 155
+new place sr2b=(1571 -887 663) : 150
 new place return=(-1787 2720 60) : -135
-new tail frames=4392 last50=4fea2d9123824a51
+new tail frames=4401 last50=4fea2d9123824a51
 load_hub place loaded=(1569 -892 663) : 148
 load_hub place return=(-1787 2720 60) : -135
 load_hub tail frames=260 last50=bbe7b38e5891739b
@@ -15,10 +15,10 @@ load_level tail frames=296 last50=5ae987a68323c54c
 new_noreload place start=(-1787 2720 60) : -135
 new_noreload place settle1=(-1815 2481 60) : -135
 new_noreload place save1=(-1815 2481 60) : -135
-new_noreload place sr2=(1575 -878 665) : 155
-new_noreload place sr2b=(1571 -888 663) : 150
+new_noreload place sr2=(1576 -878 665) : 155
+new_noreload place sr2b=(1571 -887 663) : 150
 new_noreload place return=(-2070 2534 263) : 36
-new_noreload tail frames=4392 last50=e985ad1d850a7b3b
+new_noreload tail frames=4401 last50=e985ad1d850a7b3b
 load_hub_noreload place loaded=(1584 -823 672) : -175
 load_hub_noreload place return=(-2070 2534 263) : 36
 load_hub_noreload tail frames=260 last50=36867d27cf1f299d
