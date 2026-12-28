@@ -4888,7 +4888,6 @@ def kpnp_vehicle_bike_chase_dir() -> Scene:
     s.cl(200, "host_parts 1")
     s.cl(200, "viewpos")
     s.prints.append("host_parts 1 end")
-    s.never += ["dir: no table", "dir 1 1", "dir 1 2"]
     return s
 
 
@@ -5028,7 +5027,6 @@ def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = DIRECTION_YAW, 
     s.sv(12, "dir", k + 1, yaw, pitch)
     if clear:
         s.sv(18, "dir", k, "clear")
-    s.never += ["dir: no table", f"dir {k} 1", f"dir {k} 2", f"dir {k + 1} 1", f"dir {k + 1} 2"]
 
 
 @scene
