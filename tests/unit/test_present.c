@@ -81,8 +81,8 @@ static void reset (void)
 #define W_FOV		2
 #define W_SLIP		3
 #define W_PITCH		4		// voice i's pitch is word W_PITCH + 2 i, its volume the next
-#define N_FLOATS	12
-#define W_CONTACT	12		// the integer word
+#define N_FLOATS	(W_PITCH + 2 * KPM_MAX_VOICES)
+#define W_CONTACT	N_FLOATS	// the integer word
 #define N_INTS		2
 #define EFFECTS		(KPM_PRESENT_ALL & ~KPM_PRESENT_STAT)	// the scene's and the sound's: the stat is the layout's
 

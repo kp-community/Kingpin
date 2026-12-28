@@ -90,6 +90,9 @@ typedef struct
 	int						heading_word;	// the record's float word of the heading, with KPM_VIEW_CHASE_HEADING; else 0
 	int						state_floats;	// the declaration's float words of the record; 0 for a type m does not declare
 	const kpm_present_t		*present;		// the type's checked presentation, kept by m until Movecode_Close; NULL: none
+	const kpm_sound_t		*sounds;		// the module's checked sound list, in its first image until Movecode_Close;
+											// NULL: none, or the type has no presentation
+	int						num_sounds;		// its names, 0 to KPM_MAX_SOUNDS
 } movecode_view_t;
 
 // a step's local words (kpmovecode.h), as the engine copied them out

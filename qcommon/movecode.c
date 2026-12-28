@@ -160,14 +160,16 @@ static const struct
 	{ "slip_word", offsetof (kpm_present_t, slip_word), 1, KPM_PRESENT_SMOKE, MCP_FLOAT_WORD, { 0, 0, false } },
 	{ "contact_word", offsetof (kpm_present_t, contact_word), 1, KPM_PRESENT_SMOKE, MCP_INT_WORD, { 0, 0, false } },
 	MCP_VOICE_WORDS (0), MCP_VOICE_WORDS (1), MCP_VOICE_WORDS (2), MCP_VOICE_WORDS (3),
+	MCP_VOICE_WORDS (4), MCP_VOICE_WORDS (5), MCP_VOICE_WORDS (6), MCP_VOICE_WORDS (7),
 	MCP_VOICE_SOUND (0), MCP_VOICE_SOUND (1), MCP_VOICE_SOUND (2), MCP_VOICE_SOUND (3),
+	MCP_VOICE_SOUND (4), MCP_VOICE_SOUND (5), MCP_VOICE_SOUND (6), MCP_VOICE_SOUND (7),
 	{ "aim_hold", offsetof (kpm_present_t, aim_hold), 1, KPM_PRESENT_AIM, MCP_NUMBER,
 		{ 0, KPM_PRESENT_MAX_AIM_HOLD, true } },
 	{ "aim_follow", offsetof (kpm_present_t, aim_follow), 1, KPM_PRESENT_AIM, MCP_NUMBER,
 		{ 0, KPM_PRESENT_MAX_RATE, true } },
 	{ "stat_value", offsetof (kpm_present_t, stat_value), 1, KPM_PRESENT_STAT, MCP_STAT_VALUE, { 0, 0, false } },
 };
-_Static_assert (KPM_MAX_VOICES == 4, "movecode_present lists every voice");
+_Static_assert (KPM_MAX_VOICES == 8, "movecode_present lists every voice");
 
 #undef MCP_VOICE_WORDS
 #undef MCP_VOICE_SOUND

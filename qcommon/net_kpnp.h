@@ -37,8 +37,8 @@ See the GNU General Public License for more details.
 // a server whose module imports that call admits no other remote client
 #define	NETKPNP_EXT_MOVEORIENTED	"KP_DRAFT_MOVE_ORIENTED_1"
 // the extension a client takes up when its engine reads a movement module's declaration of sizeof (kpm_decl_t) bytes
-// (its view rules, local words and presentation: qcommon/kpmovecode.h); a server whose module's declaration is longer
-// than KPM_DECL_SIZE_1 admits no other remote client
+// (its view rules, local words, presentation and sound list: qcommon/kpmovecode.h); a server whose module's declaration
+// is longer than KPM_DECL_SIZE_1 admits no other remote client
 #define	NETKPNP_EXT_MOVEPRESENT	"KP_DRAFT_MOVE_PRESENT_1"
 // the extension a client takes up when its engine answers a movement module's kp_trace_sphere (qcommon/kpmovecode.h); a
 // server whose module imports that call admits no other remote client

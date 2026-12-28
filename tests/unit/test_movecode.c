@@ -86,7 +86,7 @@ See the GNU General Public License for more details.
 //                    no world, or a world with no callback: the call traps, pm and step kept          run_strace_no_world
 //   Movecode_Open    kp_io_offset calls kp_trace_sphere: outside a step                               open_strace_io
 //                    the local region and the presentation table: each refusal with its reason,     decl_refusals
-//                    in the header's order; sizes 88 and 240 open, 216 refused
+//                    in the header's order; sizes 88 and 248 open, 216 refused
 //                    each refusal of a presentation entry in the header's order (mode, flags,      decl_present
 //                    numbers, words, sounds and the stat's values, wheels, unused fields) and the
 //                    boundaries that pass
@@ -94,7 +94,7 @@ See the GNU General Public License for more details.
 //                    Movecode_View, a copy the module keeps; none for a mode without one
 //   Movecode_Run     the local words after a step that succeeds; none before, after a refused      run_local
 //                    step
-//                    none without a region; Movecode_Presents for 240, 88 and no declaration       run_local_none
+//                    none without a region; Movecode_Presents for 248, 88 and no declaration       run_local_none
 #include <limits.h>
 #include <math.h>
 #include <setjmp.h>
@@ -2242,9 +2242,9 @@ static const struct
 	DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
 	DECL_AT (65536 - 87,
 		"kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
-	DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 240"),
-	DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 240"),
-	DECL_ONE (size, 216, "the declaration's size is 216, not 88 or 240"),
+	DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 248"),
+	DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 248"),
+	DECL_ONE (size, 216, "the declaration's size is 216, not 88 or 248"),
 	DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
 	DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
 	DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
@@ -2294,9 +2294,9 @@ static const struct
 	DECL_ONE (present_count, -1, "the declaration's present_count is -1 (0 to 2)"),
 	DECL_ONE (present_count, 3, "the declaration's present_count is 3 (0 to 2)"),
 	DECL_TWO (num_modes, 1, present_count, 2, "the declaration's present_count is 2 (0 to 1)"),
-	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 208"),
-	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 208"),
-	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 208"),
+	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 288"),
+	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 288"),
+	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 288"),
 	DECL_ONE (present_size, 5, NULL),						// no table: its size and place are not read
 	DECL_ONE (present_offset, -1, NULL),
 	// two faults: the first in the header's order
@@ -2379,7 +2379,7 @@ static void test_decl_refusals (void)
 	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
 	TEST_CHECK (!Movecode_Open (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 240"), "%s", why);
+	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 248"), "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
@@ -2709,19 +2709,19 @@ static const struct
 	PI (ALL, mode, 18, "the declaration's present[0].mode is 18, not a declared mode"),
 	PI (ALL, mode, PM_NORMAL, "the declaration's present[0].mode is 0, not a declared mode"),
 	PI (ALL, mode, 17, NULL),
-	PI (4096, mode, 16, "the declaration's present[0].flags is 4096 (bits of 4095)"),
-	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 4095)"),
+	PI (65536, mode, 16, "the declaration's present[0].flags is 65536 (bits of 65535)"),
+	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 65535)"),
 	PI (ALL & ~KPM_PRESENT_CAMERA, mode, 16,
-		"the declaration's present[0].flags is 4094, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 65534, with a shake, a look or an aim (16408) but no camera (1)"),
 	PI (KPM_PRESENT_LOOK, mode, 16,
-		"the declaration's present[0].flags is 16, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 16, with a shake, a look or an aim (16408) but no camera (1)"),
 	PI (KPM_PRESENT_AIM, mode, 16,
-		"the declaration's present[0].flags is 1024, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 16384, with a shake, a look or an aim (16408) but no camera (1)"),
 	// the aim, not in a mode of 2 to 5 or 7 to 9 (the camera's own numbers read first, and the rule comes before them);
 	// modes 1 and 6 may have it
 #define AIM_MODE(m) \
 	PI (KPM_PRESENT_CAMERA | KPM_PRESENT_AIM, mode, m, \
-		"the declaration's present[0].flags has the aim (1024), which a mode of 2 to 5 or 7 to 9 cannot have")
+		"the declaration's present[0].flags has the aim (16384), which a mode of 2 to 5 or 7 to 9 cannot have")
 	AIM_MODE (PM_HOVERCAR), AIM_MODE (PM_HOVERCAR_GROUND), AIM_MODE (PM_BIKE), AIM_MODE (PM_CAR),
 	AIM_MODE (PM_DEAD), AIM_MODE (PM_GIB), AIM_MODE (PM_FREEZE),
 #undef AIM_MODE
@@ -2883,7 +2883,7 @@ static void test_decl_present_table (void)
 	decl.present_offset = 65536 - 2 * (int)sizeof(kpm_present_t) + 1;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why,
-		"the declaration's presentation of 2 entries at 65121 does not fit in the memory of 65536"), "%s", why);
+		"the declaration's presentation of 2 entries at 64961 does not fit in the memory of 65536"), "%s", why);
 	decl.present_offset = -4;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "of 2 entries at -4 does not fit") != NULL, "%s", why);
