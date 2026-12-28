@@ -45,7 +45,7 @@ typedef struct
 	int					view;			// the view rules this frame (KPM_VIEW_*)
 	float				heading;		// degrees, with KPM_VIEW_CHASE_HEADING
 	const kpm_present_t	*rules;			// the mode's presentation, valid within the frame; NULL: none
-	int					on;				// rules->flags less the stat (the layout's) and the effects that are off this frame
+	int					on;				// rules->flags less the stat and the effects that are off this frame
 	vec3_t				velocity;		// units a second
 	float				yaw_rate, shake, fov, slip;	// the signals, each in its range when its flag is in on
 	int					contact;		// the wheels that touch, bits below rules->num_wheels
