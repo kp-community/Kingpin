@@ -74,7 +74,8 @@ jobs:
           if (-not $line -or "v$($line.Matches[0].Groups[1].Value)" -ne $env:TAG) {
             throw "$env:TAG is not v followed by KP_RELEASE (qcommon/qcommon.h)"
           }
-          ./installer/build-msi.ps1 -Out dist/community-kingpin.msi -SourceUrl "${{ github.server_url }}/${{ github.repository }}"
+          ./installer/build-msi.ps1 -Out dist/community-kingpin.msi -SourceUrl "${{ github.server_url }}/${{ github.repository }}" `
+            -Kpnp $env:KPNP_REF
 
       - name: Attach to the release
         shell: pwsh

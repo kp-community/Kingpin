@@ -1,5 +1,4 @@
 # The Linux release package, kingpin-<version>-linux-x86_64.tar.gz; tools/linux/package.sh runs it.
-# The engine includes libkpnp, the Kingpin Network Protocol library.
 # Steam Runtime 3 is Debian 11 (glibc 2.31) with GCC 14, so the programs run on distributions with glibc 2.31 or later.
 FROM registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c AS build
 ENV CC=gcc-14
@@ -51,7 +50,8 @@ RUN : "${SOURCE_URL:?}" "${SOURCE_DATE_EPOCH:?}" \
 		"The complete corresponding source code of this release, the renderer included (ref_gl/), is available at:" \
 		"$SOURCE_URL" "WAMR's source is part of it (thirdparty/wamr/)." "" \
 		"libSDL3.so.0 is SDL $SDL3_VERSION (see SDL3-LICENSE.txt): https://github.com/libsdl-org/SDL" \
-		"The engine program includes libkpnp $KPNP_REF, the Kingpin Network Protocol library (GPL, version 2 or later):" \
+		"The engine program includes libkpnp $KPNP_REF, the Kingpin Network Protocol library: its implementation under the" \
+		"GPL, version 2 or later, its interface headers under the MIT licence (in each header):" \
 		"https://github.com/kp-community/kp-network-protocol/tree/$KPNP_REF" "" \
 		> /package/SOURCE.txt \
 	&& mkdir /out && cd /package && tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -c * \
