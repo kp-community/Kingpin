@@ -1001,6 +1001,15 @@ static void test_eshape_angles_not_finite (void)
 	}
 }
 
+// the same call: the same head node, entity, mover, sweep and mask
+static qboolean same_shapecall (const fake_shapecall_t *a, const fake_shapecall_t *b)
+{
+	return a->transformed == b->transformed && a->headnode == b->headnode && a->entity.kind == b->entity.kind
+		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles) && a->sphere == b->sphere
+		&& a->radius == b->radius && same_vec (a->box.mins, b->box.mins) && same_vec (a->box.maxs, b->box.maxs)
+		&& same_vec (a->start, b->start) && same_vec (a->end, b->end) && a->mask == b->mask;
+}
+
 // a view without shapes and a view whose every shape is none give the same calls and answers
 static void test_eshape_none_is_the_hull (void)
 {
@@ -1030,7 +1039,8 @@ static void test_eshape_none_is_the_hull (void)
 	}
 
 	TEST_CHECK (counts[0] == counts[1] && counts[0] == 2 * (1 + 2));		// each shape trace: the map, the box, the model
-	TEST_CHECK (memcmp (calls[0], calls[1], sizeof(calls[0])) == 0);
+	for (k = 0 ; k < counts[0] ; k++)
+		TEST_CHECK (same_shapecall (&calls[0][k], &calls[1][k]));
 	for (k = 0 ; k < 2 + NUM_SHAPES ; k++)
 	{
 		TEST_CHECK (t[0][k].fraction == t[1][k].fraction && same_vec (t[0][k].endpos, t[1][k].endpos));
