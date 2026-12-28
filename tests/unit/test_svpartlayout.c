@@ -23,7 +23,7 @@ See the GNU General Public License for more details.
 //
 //   SV_PartLayoutRegister   the name and both functions                                            registered
 //   SV_PartLayoutUsed       false before a lookup of the name, true after                          used
-//   the limits              the engine's ranges are the header's                                   limits
+//   the limits              the engine's part bits and real limits are the header's                limits
 //   SetLayout               NOT_NOW after Spawned with every other argument bad; open again at the   window
 //                           next Begin
 //                           BAD_LAYOUT 0, 256, -1, INT_MIN, INT_MAX, with a bad count and NULL     bad_layout
@@ -147,10 +147,19 @@ static kp_part_group_draft1_t Group (uint32_t parts)
 	return g;
 }
 
+// a float's bits
+static uint32_t Bits (float f)
+{
+	uint32_t	u;
+
+	memcpy (&u, &f, sizeof(u));
+	return u;
+}
+
 // whether a float has b's bits
 static qboolean SameBits (float a, float b)
 {
-	return !memcmp (&a, &b, sizeof(a));
+	return Bits (a) == Bits (b);
 }
 
 // whether the engine's group holds the library's, every member bit for bit
@@ -204,11 +213,18 @@ static void test_used (void)
 	TEST_CHECK (SV_PartLayoutUsed ());
 }
 
-// the engine's ranges are the header's (the integers are tied at compile time in sv_partlayout.c)
+// the engine's record gives the header's numbers: the part bits and the real limits here, the integer constants at
+// compile time in sv_partlayout.c
 static void test_limits (void)
 {
-	TEST_CHECK (PL_MAX_FACTOR == KP_PART_LAYOUT_MAX_FACTOR);
-	TEST_CHECK (PL_MAX_LENGTH == KP_PART_LAYOUT_MAX_LENGTH);
+	int		n;
+
+	for (n = 0; n < 8; n++)
+		TEST_CHECK_ (KP_PART_LAYOUT_PART (n) == 1u << n, "part %d", n);
+	TEST_CHECK (PL_PART_MODEL == KP_PART_LAYOUT_MODEL && PL_PART_ATTACHED == KP_PART_LAYOUT_ATTACHED);
+	TEST_CHECK (PL_PART_ALL == (1u << PL_PART_BITS) - 1);
+	TEST_CHECK (Bits (PL_MAX_FACTOR) == Bits (KP_PART_LAYOUT_MAX_FACTOR));
+	TEST_CHECK (Bits (PL_MAX_LENGTH) == Bits (KP_PART_LAYOUT_MAX_LENGTH));
 	TEST_CHECK (PL_TABLE_ENTRIES == KP_PART_LAYOUT_MAX + 1);
 	TEST_CHECK (PL_GROUP_TEXT == 128 && PL_TEXT_MAX == 1280);
 }

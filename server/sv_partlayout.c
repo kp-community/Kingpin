@@ -27,16 +27,16 @@ See the GNU General Public License for more details.
 #include "server.h"
 #include "../game/kp_part_layout.h"
 
-_Static_assert (PL_MAX_LAYOUTS == KP_PART_LAYOUT_MAX && PL_MAX_GROUPS == KP_PART_LAYOUT_GROUPS,
-	"the engine's limits are the table's");
-_Static_assert ((int)PL_MAX_FACTOR == (int)KP_PART_LAYOUT_MAX_FACTOR && (int)PL_MAX_LENGTH == (int)KP_PART_LAYOUT_MAX_LENGTH
-	&& PL_MAX_FRAME == KP_PART_LAYOUT_MAX_FRAME, "the engine's value ranges are the table's");
-_Static_assert (PL_PART_MODEL == KP_PART_LAYOUT_MODEL && PL_PART_ATTACHED == KP_PART_LAYOUT_ATTACHED
-	&& PL_PART_ALL == KP_PART_LAYOUT_ALL && KP_PART_LAYOUT_ALL == (1u << PL_PART_BITS) - 1,
-	"the engine's part bits are the table's");
-_Static_assert (PL_TURN_ENTITY == KP_PART_LAYOUT_TURN_ENTITY && PL_TURN_DIRECTION == KP_PART_LAYOUT_TURN_DIRECTION
-	&& PL_FRAME_ENTITY == KP_PART_LAYOUT_FRAME_ENTITY && PL_FRAME_FIXED == KP_PART_LAYOUT_FRAME_FIXED,
-	"the engine's turn and frame values are the table's");
+// the engine's record and the table's header give the same numbers; the part bits of the model and the attached models
+// and the real limits, which are not plain integer constants, are compared by unit.svpartlayout
+_Static_assert (PL_MAX_LAYOUTS == KP_PART_LAYOUT_MAX, "the layouts' numbers");
+_Static_assert (PL_MAX_GROUPS == KP_PART_LAYOUT_GROUPS, "a layout's groups");
+_Static_assert (PL_MAX_FRAME == KP_PART_LAYOUT_MAX_FRAME, "the fixed frames");
+_Static_assert (PL_PART_ALL == KP_PART_LAYOUT_ALL, "the part bits");
+_Static_assert (PL_TURN_ENTITY == KP_PART_LAYOUT_TURN_ENTITY, "the entity's turn");
+_Static_assert (PL_TURN_DIRECTION == KP_PART_LAYOUT_TURN_DIRECTION, "the direction's turn");
+_Static_assert (PL_FRAME_ENTITY == KP_PART_LAYOUT_FRAME_ENTITY, "the entity's frame");
+_Static_assert (PL_FRAME_FIXED == KP_PART_LAYOUT_FRAME_FIXED, "a fixed frame");
 
 static partlayout_t	pl_layouts[PL_TABLE_ENTRIES];	// by layout number; 0 is never set
 static byte			pl_entity[MAX_EDICTS];			// each entity's layout number, 0 for none
