@@ -2377,6 +2377,7 @@ static qboolean CL_RedlMove (const char *relname)
 
 	if (!FS_NameInGame (relname))
 		return false;
+
 	for (dirs = 0; dirs < 2; dirs++)
 	{
 		Com_sprintf (path, sizeof(path), "%s/%s", dirs ? FS_BaseGamedir () : FS_Gamedir (), relname);

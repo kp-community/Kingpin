@@ -478,15 +478,19 @@ def stuff_redownload_refused() -> Scene:
 @scene
 def stuff_movecode_refused() -> Scene:
     """The server sends the client cl_movecode 0, with set and with the cvar's own command: the client refuses both, as
-    a cvar only the player may set, and it keeps its value, 1. The player's own cl_movecode 0 then sets it."""
+    a cvar only the player may set, and it keeps its value, 1. The player's own cl_movecode 0 then sets it, and the
+    server's cl_movecode 1 after that, sent both ways, is refused too: the player's 0 stays."""
     s = new(stuff_movecode_refused)
     s.sv(ENTER, "stuff", "set cl_movecode 0\ncl_movecode 0\n")
-    s.cl(150, "cl_movecode")
-    s.cl(170, "cl_movecode 0")
-    s.cl(180, "cl_movecode")
+    s.cl(130, "cl_movecode")
+    s.cl(150, "cl_movecode 0")
+    s.sv(20, "stuff", "set cl_movecode 1\ncl_movecode 1\n")
+    s.cl(240, "cl_movecode")
     s.prints += [
         "cl_movecode can only be used locally: set cl_movecode 0",
         "cl_movecode can only be used locally: cl_movecode 0",
+        "cl_movecode can only be used locally: set cl_movecode 1",
+        "cl_movecode can only be used locally: cl_movecode 1",
         '"cl_movecode" is "1"',
         '"cl_movecode" is "0"',
     ]
