@@ -233,6 +233,17 @@ static float Bits (uint32_t bits)
 	return v;
 }
 
+// whether count groups are the same bit for bit
+static qboolean SameBits (const partgroup_t *a, const partgroup_t *b, int count)
+{
+	uint32_t	wa[PL_MAX_GROUPS * PL_GROUP_WORDS], wb[PL_MAX_GROUPS * PL_GROUP_WORDS];
+	size_t		n = (size_t)count * sizeof(*a);
+
+	memcpy (wa, a, n);
+	memcpy (wb, b, n);
+	return !memcmp (wa, wb, n);
+}
+
 static void test_text_known (void)
 {
 	static const char	want[PL_GROUP_TEXT + 1] =
@@ -269,7 +280,7 @@ static void test_text_known (void)
 	TEST_CHECK (!memcmp (text, want, sizeof(want)));
 	TEST_MSG ("text %s", text);
 	TEST_CHECK (PL_ParseLayout (want, PL_GROUP_TEXT, &back) == 1);
-	TEST_CHECK (!memcmp (&back, &g, sizeof(g)));
+	TEST_CHECK (SameBits (&back, &g, 1));
 }
 
 static uint32_t	rng_state;
@@ -374,7 +385,7 @@ static void test_round_trip (void)
 		memset (back, 0xa5, sizeof(back));
 		if (!TEST_CHECK_ (PL_ParseLayout (text, (size_t)n, back) == count, "trial %d", trial))
 			break;
-		if (!TEST_CHECK_ (!memcmp (back, groups, (size_t)count * sizeof(groups[0])), "trial %d", trial))
+		if (!TEST_CHECK_ (SameBits (back, groups, count), "trial %d", trial))
 			break;
 	}
 }
@@ -432,7 +443,7 @@ static qboolean Refused (size_t n)
 
 	memset (pgroups, 0x5a, sizeof(pgroups));
 	memcpy (before, pgroups, sizeof(before));
-	return !PL_ParseLayout (ptext, n, pgroups) && !memcmp (before, pgroups, sizeof(before));
+	return !PL_ParseLayout (ptext, n, pgroups) && SameBits (before, pgroups, PL_MAX_GROUPS);
 }
 
 // group g's word w of ptext set to word
