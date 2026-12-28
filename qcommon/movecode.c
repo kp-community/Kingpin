@@ -1177,6 +1177,7 @@ void Movecode_View (const movecode_t *m, int pm_type, movecode_view_t *view)
 		return;
 	view->rules = m->decl.view[i];
 	view->heading_word = m->decl.heading_word[i];
+	view->state_floats = m->decl.state_floats;
 	for (i = 0 ; i < m->present_count ; i++)
 		if (m->present[i].mode == pm_type)
 			view->present = &m->present[i];

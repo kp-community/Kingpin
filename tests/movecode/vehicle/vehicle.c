@@ -58,13 +58,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * What moves the vehicle depends only on a trace's fraction, end position, normal, allsolid and startsolid: the
  * server and the client name entities differently, so an entity token only fills groundentity.
  *
- * The movement values (6), each an integer; 0 is the default:
+ * The movement values (9), each an integer; 0 is the default:
  *   0  power, kilowatts: 1 to 2000 (car 150, bike 60)
  *   1  weight, kilograms: 50 to 20000 (car 1200, bike 250)
  *   2  grip, thousandths of the weight on a wheel that it can push sideways: 100 to 3000 (car 1000, bike 1100)
  *   3  the skid sound: a sound index the game sets; the module does not read it, the presentation's second voice plays it
  *   4  the handling preset, 0 to 1: 0 the vehicle's own, 1 a looser one (the grip times 0.7)
  *   5  the grip, thousandths of the one the preset gives: 100 to 3000 (0: the preset's)
+ *   6 to 8  the bike's status-bar stat, which the game sets and the step does not read: its packed shape, its edges and
+ *           the image index of its first picture (kpmovecode.h's KPM_STAT_SHAPE, KPM_STAT_EDGES and KPM_STAT_IMAGE)
  *
  * The state record: 21 float words, then 3 integer words. A record of all zeros is a fresh start (the body's heading
  * from the view's yaw); every step sets KEPT, so a record a step wrote is never all zeros. The car leaves 12 and 13
@@ -104,7 +106,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *
  * The presentation (one entry for each type; its numbers are at the end of the file): the chase camera, the field of
  * view by speed, the look into a turn, the shake, the wheels' smoke, two voices (the engine's, on the rider's entity
- * loop sound, and the skid's, on the sound of movement value 3) and the camera's turn to the player's aim.
+ * loop sound, and the skid's, on the sound of movement value 3) and the camera's turn to the player's aim; the bike's
+ * also a status-bar stat from a record word, with its numbers in movement values 6 to 8.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -162,6 +165,7 @@ IMPORT(kp_trace_sphere) void kp_trace_sphere (int32_t offset, int32_t length);
 #define VALUE_SKID_SOUND	3		// the movement values the module and its presentation use past power, weight and grip
 #define VALUE_PRESET	4
 #define VALUE_GRIP		5
+#define VALUE_STAT		6			// the first of the bike's status-bar stat's movement values
 
 typedef struct
 {
@@ -247,7 +251,8 @@ static local_t	local;		// the local words, which the step fills for the engine
 // the presentation, one entry for each type: the chase camera (behind and above the eye, by speed; the direction it
 // follows the vehicle and the course by their own rates; the roll the lean gives), the field of view by speed, the look
 // into a turn, the shake, the wheels' smoke, two voices, and the turn to the player's aim (the camera follows the view's
-// yaw at 12 a second and stays 0.6 s after the player stops aiming; both are starting values a ride settles)
+// yaw at 12 a second and stays 0.6 s after the player stops aiming; both are starting values a ride settles); the bike's
+// also a status-bar stat, from the numbers the game sets in movement values VALUE_STAT on
 static const kpm_present_t	present[2] =
 {
 	{	// the car
@@ -274,7 +279,7 @@ static const kpm_present_t	present[2] =
 	{	// the bike
 		.mode = MODE_BIKE,
 		.flags = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
-			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1) | KPM_PRESENT_AIM,
+			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1) | KPM_PRESENT_AIM | KPM_PRESENT_STAT,
 		.speed = { 200, 1200 },
 		.distance = { 80, 120 }, .height = { 20, 28 },
 		.follow = { 6, 10 }, .spring = { 8, 14 },
@@ -289,14 +294,16 @@ static const kpm_present_t	present[2] =
 		.num_wheels = 2,
 		.wheel = { PRESENT_WHEEL (BIKE_X, 0), PRESENT_WHEEL (-BIKE_X, 0) },
 		.voice = { { KPM_VOICE_ENTITY, LW_ENGINE_PITCH, LW_ENGINE_VOLUME }, { VALUE_SKID_SOUND + 1, LW_SKID_PITCH,
-			LW_SKID_VOLUME } }
+			LW_SKID_VOLUME } },
+		.stat_value = VALUE_STAT
 	}
 };
 
 // the bike's view rolls with its lean and pitches with the ground, and its chase camera follows its heading (word 0)
 static const kpm_decl_t	decl =
 {
-	.size = sizeof (kpm_decl_t), .num_modes = 2, .modes = { MODE_CAR, MODE_BIKE }, .num_values = 6,
+	.size = sizeof (kpm_decl_t), .num_modes = 2, .modes = { MODE_CAR, MODE_BIKE },
+	.num_values = VALUE_STAT + KPM_STAT_VALUES,
 	.state_floats = RECORD_FLOATS, .state_ints = RECORD_WORDS - RECORD_FLOATS, .state_offset = (int32_t)(uintptr_t)&rec,
 	.view = { 0, KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING },
 	.local_offset = (int32_t)(uintptr_t)&local, .local_floats = LW_FLOATS, .local_ints = LW_WORDS - LW_FLOATS,

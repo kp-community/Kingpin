@@ -203,6 +203,29 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *      the camera turns to the view's yaw at aim_follow (per second, above 0, at most KPM_PRESENT_MAX_RATE), and back to
  *      its course once the player has not aimed for aim_hold seconds (above 0, at most KPM_PRESENT_MAX_AIM_HOLD). The
  *      player's cam_aim can keep the camera on its course or on the aim.
+ *    - KPM_PRESENT_STAT (any view): every read of one status-bar stat by the status bar and the layouts (pic, if, num)
+ *      takes a picture's image index computed each drawn frame from a float word of the predicted record (after the
+ *      last predicted step: it moves with the prediction, not with the snapshots), in place of the server's stat. The
+ *      numbers are the game library's, in the KPM_STAT_VALUES movement values from stat_value (0 to
+ *      num_values - KPM_STAT_VALUES), each read as a uint32_t. KPM_STAT_SHAPE: the stat (KPM_STAT_INDEX, 8 to
+ *      KPM_STAT_MAX_STAT), the record's float word (KPM_STAT_WORD, 0 to state_floats - 1), the levels
+ *      (KPM_STAT_LEVELS, 1 to KPM_STAT_MAX_LEVELS) and bits 24-31 (KPM_STAT_RESERVED) 0. KPM_STAT_EDGES, in thousandths
+ *      of the word: the limit (KPM_STAT_LIMIT, 0 for none or 1 to 1000) and the hold (KPM_STAT_HOLD, with
+ *      hold * levels below 1000 and, with a limit, below the limit, so that every level can be left). KPM_STAT_IMAGE:
+ *      the image index of level 0's picture (an int32_t, 1 or more); the other levels' pictures follow it, then, with
+ *      a limit, the limit picture, and the top one (image + levels with a limit, else image + levels - 1) is below the
+ *      level's count of images and at most KPM_STAT_MAX_VALUE. All three 0: no stat. The game packs the first two with
+ *      KPM_STAT_PACK_SHAPE and KPM_STAT_PACK_EDGES and sets the image once it has registered the pictures.
+ *      The level, in double: w is the word held to 0 to 1; with a limit and w at least limit / 1000, the limit picture
+ *      (level = levels); else floor (w * levels), held to levels - 1. A level below the last frame's is taken only once
+ *      w is below edge - hold / 1000, edge being the last level's lower edge (last / levels, or limit / 1000 for the
+ *      limit picture); otherwise the last level stays. Rising is at once: the limit picture comes exactly at the
+ *      limit. There is no last level on the first frame, after any change of the three values, or after a frame that
+ *      showed the server's stat. The stat reads image + level. A number outside its range, or a word that is not a
+ *      number, shows the server's stat for that frame. A game library that also shows the stat from the server
+ *      computes it by the same rule: the two agree on every rise, and falling they may differ by one level within the
+ *      hold. Advice, not checked: a game sets PMF_NO_PREDICTION for a player who views another (a chase camera); that
+ *      player's stat is then the server's.
  *    A local word that is not a number in its range turns its effect off for that frame. Roll has no word of its own:
  *    it is vehicle_vec[2].
  * A declaration shorter than sizeof (kpm_decl_t), of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which
@@ -221,7 +244,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * is 0); and for each entry: a mode not declared or in an earlier entry, flags that are not KPM_PRESENT_* bits,
  * KPM_PRESENT_SHAKE, KPM_PRESENT_LOOK or KPM_PRESENT_AIM without KPM_PRESENT_CAMERA, KPM_PRESENT_AIM in an entry whose
  * mode is 2 to 5 or 7 to 9, a number of a set flag that is not finite or is outside its range, a word that is not one
- * of its kind in the local region, a voice's sound outside 0 to num_values, with KPM_PRESENT_SMOKE num_wheels outside 1
+ * of its kind in the local region, a voice's sound outside 0 to num_values, with KPM_PRESENT_STAT a stat_value outside
+ * 0 to num_values - KPM_STAT_VALUES (three values are needed), with KPM_PRESENT_SMOKE num_wheels outside 1
  * to KPM_MAX_WHEELS or a wheel's point not a number within KPM_MAX_EXTENT of 0, or a field that no set flag uses not 0
  * (all bits 0). A step's io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a module without a
  * declaration).
@@ -254,8 +278,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes (its view rules, local words
  * and presentation), presentation entries of sizeof (kpm_present_t) bytes (present_size), and these KPM_PRESENT_*
- * flags and ranges. Until a release carries it, it is edited in place, and its entry grows in place (it is 204 bytes,
- * with the aim). After a release, a longer declaration, a different present_size, a new flag or a new range takes a new
+ * flags and ranges. Until a release carries it, it is edited in place, and its entry grows in place (it is 208 bytes,
+ * with the stat). After a release, a longer declaration, a different present_size, a new flag or a new range takes a new
  * gate name, never growth under this one. A module whose declaration is longer than KPM_DECL_SIZE_1 is played only by
  * clients on which KP_DRAFT_MOVE_PRESENT_1 is active: a server that runs one closes any other remote client at its
  * HELLO.
@@ -312,7 +336,25 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_PRESENT_SMOKE		32		// the wheels smoke
 #define KPM_PRESENT_VOICE0		64		// KPM_PRESENT_VOICE0 << i: voice[i] plays
 #define KPM_PRESENT_AIM			1024	// the camera turns to the aim while the player aims (with KPM_PRESENT_CAMERA)
-#define KPM_PRESENT_ALL			((KPM_PRESENT_AIM << 1) - 1)
+#define KPM_PRESENT_STAT		2048	// a status-bar stat from a float word of the record (the game's numbers in movement values)
+#define KPM_PRESENT_ALL			((KPM_PRESENT_STAT << 1) - 1)
+
+// a KPM_PRESENT_STAT entry's movement values, from stat_value, each read as a uint32_t
+#define KPM_STAT_SHAPE		0		// bits 0-7 the stat, 8-15 the record's float word, 16-23 the levels, 24-31 zero
+#define KPM_STAT_EDGES		1		// bits 0-15 the limit, 16-31 the hold, both thousandths of the word
+#define KPM_STAT_IMAGE		2		// the image index of level 0's picture (an int32_t)
+#define KPM_STAT_VALUES		3
+#define KPM_STAT_PACK_SHAPE(stat, word, levels)	((int32_t)((stat) | (word) << 8 | (levels) << 16))
+#define KPM_STAT_PACK_EDGES(limit, hold)		((int32_t)((limit) | (hold) << 16))
+#define KPM_STAT_INDEX(v)		((int32_t)((uint32_t)(v) & 255))
+#define KPM_STAT_WORD(v)		((int32_t)((uint32_t)(v) >> 8 & 255))
+#define KPM_STAT_LEVELS(v)		((int32_t)((uint32_t)(v) >> 16 & 255))
+#define KPM_STAT_RESERVED(v)	((int32_t)((uint32_t)(v) >> 24))
+#define KPM_STAT_LIMIT(v)		((int32_t)((uint32_t)(v) & 65535))
+#define KPM_STAT_HOLD(v)		((int32_t)((uint32_t)(v) >> 16))
+#define KPM_STAT_MAX_STAT		31		// MAX_STATS - 1
+#define KPM_STAT_MAX_LEVELS		64
+#define KPM_STAT_MAX_VALUE		32767	// the largest value a stat holds
 
 // a declared mode's view rules on the client (kpm_decl_t.view)
 #define KPM_VIEW_ROLL			1		// the first-person view rolls by vehicle_vec[2]
@@ -482,6 +524,8 @@ typedef struct
 	kpm_voice_t	voice[KPM_MAX_VOICES];	// KPM_PRESENT_VOICE0 << i
 	float		aim_hold;			// AIM: seconds the camera stays on the aim once the player stops aiming
 	float		aim_follow;			// AIM: the rate it turns to the aim, per second
+	int32_t		stat_value;			// STAT: the first of the KPM_STAT_VALUES movement values that hold the stat's numbers,
+									// 0 to num_values - KPM_STAT_VALUES
 } kpm_present_t;
 
 _Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
@@ -495,7 +539,7 @@ _Static_assert (sizeof (kpm_strace_t) == 92, "kpm_strace_t is 92 bytes");
 _Static_assert (offsetof (kpm_strace_t, out) == 32, "kpm_strace_t's answer starts at 32");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
 _Static_assert (sizeof (kpm_voice_t) == 12, "kpm_voice_t is 12 bytes");
-_Static_assert (sizeof (kpm_present_t) == 204, "kpm_present_t is 204 bytes");
+_Static_assert (sizeof (kpm_present_t) == 208, "kpm_present_t is 208 bytes");
 _Static_assert ((KPM_PRESENT_VOICE0 << KPM_MAX_VOICES) == KPM_PRESENT_AIM, "the aim's bit follows the voices'");
 _Static_assert (sizeof (kpm_decl_t) == 240, "kpm_decl_t is 240 bytes");
 _Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, view), "a 1.23 declaration ends where the view rules begin");

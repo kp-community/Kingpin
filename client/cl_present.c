@@ -187,3 +187,23 @@ qboolean CL_ModulePresent (clpresent_t *p)
 		CL_PresentSignals (p);
 	return true;
 }
+
+/*
+===============
+CL_PresentStatFrame
+===============
+*/
+void CL_PresentStatFrame (clpredstat_t *stat)
+{
+	memset (stat, 0, sizeof(*stat));
+}
+
+/*
+===============
+CL_PresentStat
+===============
+*/
+qboolean CL_PresentStat (int index, int *value)
+{
+	return false;
+}

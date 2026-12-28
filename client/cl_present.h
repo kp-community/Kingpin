@@ -57,4 +57,11 @@ typedef struct
 // when false
 qboolean	CL_ModulePresent (clpresent_t *p);
 
+// the frame's predicted stat of the client's own player into *stat (reads cl, writes nothing else); once a frame,
+// after the prediction run
+void		CL_PresentStatFrame (clpredstat_t *stat);
+
+// whether the layout's read of stat index takes the predicted value this frame (*value gets it); else *value unchanged
+qboolean	CL_PresentStat (int index, int *value);
+
 #endif

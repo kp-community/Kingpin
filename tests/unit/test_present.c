@@ -74,6 +74,7 @@ static void reset (void)
 #define N_FLOATS	12
 #define W_CONTACT	12		// the integer word
 #define N_INTS		2
+#define EFFECTS		(KPM_PRESENT_ALL & ~KPM_PRESENT_STAT)	// the scene's and the sound's: the stat is the layout's
 
 static kpm_present_t	entry;
 
@@ -90,7 +91,7 @@ static void reset_all (void)
 	reset ();
 	memset (&entry, 0, sizeof(entry));
 	entry.mode = PM_MODE_FIRST;
-	entry.flags = KPM_PRESENT_ALL;
+	entry.flags = EFFECTS;
 	entry.yaw_rate_word = W_TURN;
 	entry.shake_word = W_SHAKE;
 	entry.fov_word = W_FOV;
@@ -192,7 +193,7 @@ static void test_all_on (void)
 
 	reset_all ();
 	TEST_CHECK (CL_ModulePresent (&p) && p.rules == &entry);
-	TEST_CHECK (p.on == KPM_PRESENT_ALL);
+	TEST_CHECK (p.on == EFFECTS);
 	TEST_CHECK (p.yaw_rate == 1 && p.shake == 2 && p.fov == 3 && p.slip == 0.5f && p.contact == 3);
 	for (i = 0; i < KPM_MAX_VOICES; i++)
 	{
@@ -232,7 +233,7 @@ static qboolean signal_at (const signal_t *s, float f, float *value)
 	reset_all ();
 	set_float (s->word, f);
 	TEST_CHECK (CL_ModulePresent (&p));
-	TEST_CHECK ((p.on | s->flag) == KPM_PRESENT_ALL);		// no other effect goes off
+	TEST_CHECK ((p.on | s->flag) == EFFECTS);		// no other effect goes off
 	memcpy (value, (const byte *)&p + s->value, sizeof(*value));
 	return (p.on & s->flag) != 0;
 }
@@ -369,12 +370,12 @@ static void test_not_finite (void)
 		reset_all ();
 		cl.pred.end_seq = 1;
 		fields[i][i % 3] = NAN;
-		TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_ALL & ~scene));
+		TEST_CHECK (CL_ModulePresent (&p) && p.on == (EFFECTS & ~scene));
 		TEST_MSG ("field %d", i);
 	}
 	reset_all ();
 	cl.pred.step = INFINITY;
-	TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_ALL & ~scene));
+	TEST_CHECK (CL_ModulePresent (&p) && p.on == (EFFECTS & ~scene));
 }
 
 TEST_LIST = {
