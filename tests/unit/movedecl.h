@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
  *   out.watertype = integer word 1 (any value is a watertype, so a test sees the word it read).
  * Its first memory image holds 10.0 and 1000 in those two words, which a step never reads: the engine writes the record
  * there before each step. It also holds a presentation table of KPM_MAX_MODES entries at MOVEDECL_PRESENT, zeros unless
- * the test gives one (Movedecl_MakePresent).
+ * the test gives one, and the sound list the test gives at the declaration's sound_offset (Movedecl_MakePresent).
  *
  * qcommon.h (or what a test includes for its types) comes first.
  */
@@ -97,6 +97,8 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 
 // instructions
 #define CONST0				0x41, 0x00					// i32.const 0
+// an i32.const of n (below 2^20) in four bytes
+#define I32_CONST(n)	0x41, (byte)(0x80 | ((n) & 0x7F)), (byte)(0x80 | (((n) >> 7) & 0x7F)), (byte)(((n) >> 14) & 0x3F)
 #define LOAD(...)			0x28, 0x02, __VA_ARGS__		// i32.load (aligned to 4) at the address on the stack + offset
 #define STORE(...)			0x36, 0x02, __VA_ARGS__		// i32.store
 #define F32_LOAD(...)		0x2A, 0x02, __VA_ARGS__		// f32.load
@@ -126,7 +128,7 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 
 // ---- the declaring module ----
 
-#define MOVEDECL_MAX		6144		// the module's bytes, at most
+#define MOVEDECL_MAX		(6144 + KPM_MAX_SOUNDS * (int)sizeof(kpm_sound_t))	// the module's bytes, at most
 #define MOVEDECL_DECL		2048		// where kp_decl_offset says the declaration is (Movedecl_Make)
 #define MOVEDECL_STATE		3072		// where the counter keeps its float word, and its integer word after it
 #define MOVEDECL_PRESENT	4096		// where the first image holds the presentation table
@@ -174,21 +176,50 @@ enum
 		CONST0, CONST0, LOAD (MOVEDECL_INT1), STORE (IO_OUT_WATERTYPE),			/* watertype = integer word 1 */ \
 		__VA_ARGS__), decl)
 
-// the data section: 10.0 and 1000 in the counter's words, then the answer word and the declaration, then the
-// presentation table (both filled at run time)
+// the data section's segments (its id, size and count are written at run time): 10.0 and 1000 in the counter's words,
+// then the answer word and the declaration, then the presentation table (both filled at run time), then the sound list
+// when there is one
 #define MOVEDECL_DATA_BYTES	(4 + (int)sizeof(kpm_decl_t))
 #define MOVEDECL_DATA_PRESENT \
 	0x00, 0x41, 0x80, 0x20, 0x0B, LEB2 (MOVEDECL_PRESENT_BYTES)						/* at 4096: the table */
 #define MOVEDECL_DATA \
-	11, LEB2 (1 + 14 + 7 + MOVEDECL_DATA_BYTES + 7 + MOVEDECL_PRESENT_BYTES), 0x03, \
 	0x00, 0x41, 0x80, 0x18, 0x0B, 0x08, 0x00, 0x00, 0x20, 0x41, 0xE8, 0x03, 0x00, 0x00,	/* at 3072: 10.0, 1000 */ \
 	0x00, 0x41, 0xFC, 0x0F, 0x0B, LEB2 (MOVEDECL_DATA_BYTES)							/* at 2044: the answer and decl */
 
+// n as an unsigned LEB128 in as few bytes as it needs, into out; its length
+static inline int Movedecl_Leb (byte *out, uint32_t n)
+{
+	int		i = 0;
+
+	do
+	{
+		out[i] = (byte)(n & 0x7F);
+		n >>= 7;
+		if (n)
+			out[i] |= 0x80;
+		i++;
+	} while (n);
+	return i;
+}
+
+// the bytes of a sound list that Movedecl_MakePresent writes for decl: its sound_count names when there are 1 to
+// KPM_MAX_SOUNDS and they lie inside the one page of memory, else none
+static inline int Movedecl_SoundBytes (const kpm_decl_t *decl)
+{
+	int		bytes = decl->sound_count * (int)sizeof(kpm_sound_t);
+
+	if (decl->sound_count < 1 || decl->sound_count > KPM_MAX_SOUNDS || decl->sound_offset < 0
+		|| decl->sound_offset > 65536 - bytes)
+		return 0;
+	return bytes;
+}
+
 // the declaring module with decl, kp_decl_offset answering at (the declaration's bytes stay at MOVEDECL_DECL), the
-// presentation table present (KPM_MAX_MODES entries; NULL: zeros) and kp_move's variant, into data (MOVEDECL_MAX
-// bytes); the module's length
+// presentation table present (KPM_MAX_MODES entries; NULL: zeros), the sound list sounds at decl->sound_offset (as
+// far as Movedecl_SoundBytes says; NULL: none) and kp_move's variant, into data (MOVEDECL_MAX bytes); the module's
+// length
 static inline int Movedecl_MakePresent (byte *data, const kpm_decl_t *decl, int32_t at, const kpm_present_t *present,
-	int variant)
+	const kpm_sound_t *sounds, int variant)
 {
 	static const byte	head[] = { MOVEDECL_HEAD };
 	static const byte	counter[] = { MOVEDECL_CODE (MOVEDECL_BODY_DECL, 0x0B) };
@@ -208,12 +239,20 @@ static inline int Movedecl_MakePresent (byte *data, const kpm_decl_t *decl, int3
 	};
 	static const byte	datahead[] = { MOVEDECL_DATA };
 	static const byte	presenthead[] = { MOVEDECL_DATA_PRESENT };
-	int					n;
+	int					soundbytes = sounds ? Movedecl_SoundBytes (decl) : 0;
+	int32_t				soundat = soundbytes ? decl->sound_offset : 0;
+	byte				soundhead[16] = { 0x00, I32_CONST (soundat), 0x0B };	// at sound_offset (6 bytes), its size
+	int					soundheadlength = 6 + Movedecl_Leb (soundhead + 6, (uint32_t)soundbytes);
+	int					n, sectionbytes = 1 + (int)sizeof(datahead) + MOVEDECL_DATA_BYTES + (int)sizeof(presenthead)
+							+ MOVEDECL_PRESENT_BYTES + (soundbytes ? soundheadlength + soundbytes : 0);
 
 	memcpy (data, head, sizeof(head));
 	n = sizeof(head);
 	memcpy (data + n, code[variant].code, code[variant].length);
 	n += code[variant].length;
+	data[n++] = 11;
+	n += Movedecl_Leb (data + n, (uint32_t)sectionbytes);
+	data[n++] = soundbytes ? 4 : 3;
 	memcpy (data + n, datahead, sizeof(datahead));
 	n += sizeof(datahead);
 	memcpy (data + n, &at, sizeof(at));
@@ -225,13 +264,19 @@ static inline int Movedecl_MakePresent (byte *data, const kpm_decl_t *decl, int3
 		memcpy (data + n, present, MOVEDECL_PRESENT_BYTES);
 	else
 		memset (data + n, 0, MOVEDECL_PRESENT_BYTES);
-	return n + MOVEDECL_PRESENT_BYTES;
+	n += MOVEDECL_PRESENT_BYTES;
+	if (!soundbytes)
+		return n;
+	memcpy (data + n, soundhead, soundheadlength);
+	n += soundheadlength;
+	memcpy (data + n, sounds, soundbytes);
+	return n + soundbytes;
 }
 
-// the same with no presentation table
+// the same with no presentation table and no sound list
 static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t at, int variant)
 {
-	return Movedecl_MakePresent (data, decl, at, NULL, variant);
+	return Movedecl_MakePresent (data, decl, at, NULL, NULL, variant);
 }
 
 // the same with kp_decl_offset answering MOVEDECL_DECL
@@ -272,9 +317,6 @@ static inline void Movedecl_Default (kpm_decl_t *decl)
 #define SPROBE_AFTER	4				// the words copied back after the record
 _Static_assert (offsetof (kpm_strace_t, out) == 32 && sizeof(kpm_strace_t) == 92 && offsetof (kpm_trace_t, ent) == 56
 	&& SPROBE_WORDS == SPROBE_QUERY + sizeof(kpm_strace_t) / 4 + SPROBE_AFTER, "the sphere probe's record");
-
-// an i32.const of n (below 2^20) in four bytes
-#define I32_CONST(n)	0x41, (byte)(0x80 | ((n) & 0x7F)), (byte)(0x80 | (((n) >> 7) & 0x7F)), (byte)(((n) >> 14) & 0x3F)
 
 // a loop that copies words from src to dest, the byte count (as an i32.const's operand bytes) given last
 #define SPROBE_COPY(src, dest, ...) 	CONST0, 0x21, 0x00, 	0x03, 0x40, 		0x20, 0x00, 0x20, 0x00, LOAD (LEB2 (src)), STORE (LEB2 (dest)), 		0x20, 0x00, 0x41, 0x04, 0x6A, 0x22, 0x00, 		0x41, __VA_ARGS__, 0x47, 0x0D, 0x00,				/* again while i != the byte count */ 	0x0B
