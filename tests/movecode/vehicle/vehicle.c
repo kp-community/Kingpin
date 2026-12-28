@@ -102,10 +102,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   9, 10   the skid's pitch (0.8 to 1.2 by speed) and volume (the slip)
  *   11, 12  the bike's lean, radians, and its rate (0 for the car)
  *   13      the gear (-1 reverse, 1 to 5)
- *   14 to 21  the car's four list voices, a pitch then a volume each (the bike's are 0 and unread): the engine's speed
- *           over its layer's, held to KPM_PRESENT_MIN_PITCH to KPM_PRESENT_MAX_PITCH, and its share of the blend of
- *           two layers times the load (on load: the throttle that drives the vehicle the way its gear points; off
- *           load: what is left of it). Voices 0 and 1 are the pair on load, 4 and 5 (words 18 to 21) the pair off load
+ *   14 to 21  the car's four list voices, a pitch then a volume each (written for the bike too, whose entry reads none
+ *           of them): the engine's speed over its layer's, held to KPM_PRESENT_MIN_PITCH to KPM_PRESENT_MAX_PITCH, and
+ *           its share of the blend of two layers times the load (on load: the throttle that drives the vehicle the way
+ *           its gear points; off load: what is left of it). Voices 0 and 1 are the pair on load, 4 and 5 (words 18 to
+ *           21) the pair off load
  *   22      (integer) the wheels' contact bits, as record word 22
  *   23 to 26  (integer) the sound list's entry of each of the four list voices: 0 to 2 on load, 3 to 5 off load
  *
@@ -202,7 +203,7 @@ _Static_assert (offsetof (record_t, gear) == RECORD_FLOATS * 4, "the record's fl
 #define NUM_LAYERS		3			// the engine's recorded layers, on load and off load
 #define LAYER_VOICES	4			// the car's list voices: voices 0 and 1 on load, 4 and 5 off load
 
-// the local words the step leaves for the engine: floats, then one integer
+// the local words the step leaves for the engine: floats, then the integers
 enum
 {
 	LW_SPEED, LW_TOTAL, LW_YAW_RATE, LW_FRONT_SLIP, LW_REAR_SLIP, LW_SLIP, LW_SHAKE, LW_ENGINE_PITCH, LW_ENGINE_VOLUME,

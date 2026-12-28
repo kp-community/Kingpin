@@ -62,17 +62,18 @@ module declares a sound list of six names, as the game registers them: `gen/on0.
 the engine on the throttle, recorded at 2000, 4000 and 6000 revolutions a minute) and `gen/off0.wav` to `gen/off2.wav`
 (entries 3 to 5, off the throttle). Voices 0 and 1 play the layers on load and voices 4 and 5 those off load, each voice
 `KPM_VOICE_LIST` with a pitch, a volume and an entry of its own in the local words (14 to 21 the pitch and volume of the
-four voices in turn, 23 to 26 their entries); the skid is voice 2. Between layers k and k + 1 of a pair, layer k plays on
-the voice of k's parity with the share 1 - t and layer k + 1 on the other with the share t, where t runs from 0 at layer
-k's engine speed to 1 at layer k + 1's; each plays at the engine's speed over its layer's. The pair on load plays at the
-load (the throttle that drives the car the way its gear points) and the pair off load at what is left of it. A voice's
-entry moves only while its volume is 0, so the second voice of each pair holds layer 1 from the first step and a change
-of layer is never heard as a jump. The record does not change: the layers follow from the engine speed it already
-holds. The numbers are starting
-values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them. The bike's presentation also has a
-status-bar stat (`KPM_PRESENT_STAT`) whose numbers are in movement values 6 to 8, which the game sets: the stat, the
-record word, the levels, the limit, the hold and the first picture. The module has no grip signal of its own, so the
-scene that tests it names a record word that only stands in for one (the lean, word 12).
+four voices in turn, 23 to 26 their entries); the skid is voice 2. Between layers k and k + 1 of a pair, layer k plays
+on the voice of k's parity with the share 1 - t and layer k + 1 on the other with the share t, where t runs from 0 at
+layer k's engine speed to 1 at layer k + 1's; each plays at the engine's speed over its layer's. The pair on load plays
+at the load (the throttle that drives the car the way its gear points) and the pair off load at what is left of it. A
+voice's entry moves only in a command in which its volume is 0, and the second voice of each pair holds layer 1 from the
+first step. While the engine speed climbs or falls smoothly, a voice is already silent when it moves. When the speed
+jumps past a layer in one command (a gear change), the voice that must move is silent for that command and the client
+cross-fades its two sounds. The record does not change: the layers follow from the engine speed it already holds. The
+numbers are starting values, each within the ranges of `qcommon/kpmovecode.h`; a ride settles them. The bike's
+presentation also has a status-bar stat (`KPM_PRESENT_STAT`) whose numbers are in movement values 6 to 8, which the game
+sets: the stat, the record word, the levels, the limit, the hold and the first picture. The module has no grip signal of
+its own, so the scene that tests it names a record word that only stands in for one (the lean, word 12).
 
 Both modules are committed as C headers so that every compiler's test gets the same bytes. After a change to `move.c`,
 `kmath.c`, `qcommon/pmove.c`, `game/q_shared.c`, `qcommon/kpmovecode.h` or `sysinc/`, or to a file in `vehicle/`,

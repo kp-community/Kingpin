@@ -94,7 +94,7 @@ See the GNU General Public License for more details.
 //                    each mode's sound list through Movecode_View (256 names, where they lie);     decl_sound_view
 //                    none for a mode without an entry or a module without a list
 //                    each refusal of a presentation entry in the header's order (mode, flags,      decl_present
-//                    numbers, words and the stat's values, voices, wheels, unused fields) and the
+//                    numbers, words, voices, the stat's values, wheels, unused fields) and the
 //                    boundaries that pass
 //                    a list voice with no list, a sound word without its flag; the flags 1024 and   decl_present_bits
 //                    2048 as voices 4 and 5, 16384 as the aim, 32768 as the stat
@@ -3157,6 +3157,13 @@ static void test_decl_present_bits (void)
 	TEST_CHECK (!Test_OpenEntry (&p, 0, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].stat_value is 5 (three values are needed, 0 to 4)"), "%s",
 		why);
+
+	TEST_CASE ("a voice before the stat");
+	Test_PresentFull (&p, 16);
+	p.voice[0].sound = -2;
+	p.stat_value = 5;
+	TEST_CHECK (!Test_OpenEntry (&p, TEST_SOUND_COUNT, why, sizeof(why)));
+	TEST_CHECK_ (!strcmp (why, "the declaration's present[0].voice[0].sound is -2 (-1, or 0 to 7)"), "%s", why);
 }
 
 // the table: inside the memory (at its end, and one byte past), a mode in two entries, every field 0 with no flag; each

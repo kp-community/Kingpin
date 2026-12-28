@@ -29,8 +29,7 @@ _Static_assert (KPM_MAXTOUCH == MAXTOUCH, "a step's touch list is pmove_t's");
 _Static_assert (KPM_NUM_VALUES == PM_NUM_VALUES && sizeof(int) == sizeof(int32_t), "a step's values are pmstep_t's");
 _Static_assert (PM_MODE_FIRST == KPM_MODE_FIRST && PM_MODE_LAST == KPM_MODE_LAST && PM_STATE_WORDS == KPM_MAX_STATE,
 	"a module's modes and state record are qcommon.h's");
-_Static_assert (KPM_MAX_SOUNDS <= MAX_SOUNDS && KPM_MAX_SOUND_NAME == MAX_QPATH,
-	"a sound list's names fit in a level's sound table");
+_Static_assert (KPM_MAX_SOUND_NAME == MAX_QPATH, "a sound list's name is as long as a level's sound name");
 
 #define MOVECODE_WHY	128		// why a host call was refused
 
@@ -741,28 +740,22 @@ static qboolean MC_PresentNumbers (const kpm_present_t *p, int i, char *why, int
 	return true;
 }
 
-// what a field of kind other than MCP_NUMBER may hold in d: lo to hi, and the words that name it in a refusal
+// what a word of the local region of kind MCP_FLOAT_WORD or MCP_INT_WORD may be in d: lo to hi, and the words that
+// name it in a refusal
 static const char *MC_PresentRange (const kpm_decl_t *d, mcpresent_kind_t kind, int *lo, int *hi)
 {
-	switch (kind)
+	if (kind == MCP_FLOAT_WORD)
 	{
-	case MCP_FLOAT_WORD:
 		*lo = 0;
 		*hi = d->local_floats - 1;
 		return "a float word of the local region, ";
-	case MCP_INT_WORD:
-		*lo = d->local_floats;
-		*hi = d->local_floats + d->local_ints - 1;
-		return "an integer word of the local region, ";
-	default:		// MCP_STAT_VALUE
-		*lo = 0;
-		*hi = d->num_values - KPM_STAT_VALUES;
-		return "three values are needed, ";
 	}
+	*lo = d->local_floats;
+	*hi = d->local_floats + d->local_ints - 1;
+	return "an integer word of the local region, ";
 }
 
-// entry i's words and stat values that its flags use: each in its range (MC_PresentRange); the voices' sounds and sound
-// words are MC_PresentVoices'
+// entry i's words of the local region that its flags use: each one of its kind (MC_PresentRange)
 static qboolean MC_PresentWords (const kpm_decl_t *d, const kpm_present_t *p, int i, char *why, int whysize)
 {
 	char				name[MCP_NAME];
@@ -773,8 +766,7 @@ static qboolean MC_PresentWords (const kpm_decl_t *d, const kpm_present_t *p, in
 	for (f = 0 ; f < (int)(sizeof(movecode_present) / sizeof(movecode_present[0])) ; f++)
 	{
 		kind = movecode_present[f].kind;
-		if (kind == MCP_NUMBER || kind == MCP_SOUND || kind == MCP_SOUND_WORD
-			|| !(p->flags & movecode_present[f].flags))
+		if ((kind != MCP_FLOAT_WORD && kind != MCP_INT_WORD) || !(p->flags & movecode_present[f].flags))
 			continue;
 		v = MC_Bits (MC_PresentField (p, f, 0));
 		what = MC_PresentRange (d, kind, &lo, &hi);
@@ -814,6 +806,17 @@ static qboolean MC_PresentVoices (const movecode_t *m, const kpm_present_t *p, i
 				"the declaration's present[%d].voice[%d].sound_word is %d, with sound %d (0 unless sound is %d)", i, j,
 				v->sound_word, v->sound, KPM_VOICE_LIST);
 	}
+	return true;
+}
+
+// entry i's stat_value, with KPM_PRESENT_STAT: the first of KPM_STAT_VALUES movement values the module declares
+static qboolean MC_PresentStat (const kpm_decl_t *d, const kpm_present_t *p, int i, char *why, int whysize)
+{
+	int		hi = d->num_values - KPM_STAT_VALUES;
+
+	if ((p->flags & KPM_PRESENT_STAT) && (p->stat_value < 0 || p->stat_value > hi))
+		return MC_Fail (why, whysize,
+			"the declaration's present[%d].stat_value is %d (three values are needed, 0 to %d)", i, p->stat_value, hi);
 	return true;
 }
 
@@ -900,7 +903,7 @@ static qboolean MC_DeclPresent (movecode_t *m, char *why, int whysize)
 		memcpy (&m->present[i], m->image + d->present_offset + (size_t)i * sizeof(*p), sizeof(*p));
 		if (!MC_PresentMode (m, i, why, whysize) || !MC_PresentNumbers (p, i, why, whysize)
 			|| !MC_PresentWords (d, p, i, why, whysize) || !MC_PresentVoices (m, p, i, why, whysize)
-			|| !MC_PresentWheels (p, i, why, whysize)
+			|| !MC_PresentStat (d, p, i, why, whysize) || !MC_PresentWheels (p, i, why, whysize)
 			|| !MC_PresentUnused (p, i, why, whysize))
 			return false;
 	}
