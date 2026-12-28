@@ -913,7 +913,7 @@ static void test_timing (void)
 
 	world ();
 	for (i = 0 ; i < 64 ; i++)
-		standing (10 + i, 100 + 64 * (i % 32), (i / 32) * 1000.0f, 0);
+		standing (10 + i, 100 + 64 * (i % 32), i < 32 ? 0 : 1000, 0);
 	time_traces ("no shapes, 32 in the way", 0);
 	for (i = 0 ; i < 64 ; i++)
 	{
