@@ -87,12 +87,29 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 // The time the process was blocked (a long map load, a debugger) is not a peer's silence, and is not counted past
 // NETKPNP_STEP_MAX_MS: else a stall of KPNP's silence limit would end a game whose peers are all in this process. While
 // the loop runs, both sides read their clock at least once a frame, so a peer's real silence still counts in full.
+// The milliseconds KPNP's clocks count: real time (curtime), or under fixedtime the game time of the frames run, so
+// that a local game's sign-on takes the same frames whatever the machine's load. Continuous across a change of fixedtime.
+static unsigned Netkpnp_ClockMs (void)
+{
+	static unsigned	ms, cur_last, fixed_last;
+
+	ms += fixedtime->value ? com_fixed_ms - fixed_last : (unsigned)curtime - cur_last;
+	cur_last = (unsigned)curtime;
+	fixed_last = com_fixed_ms;
+	return ms;
+}
+
+void Netkpnp_ClockStart (netkpnp_clock_t *clock)
+{
+	clock->last = Netkpnp_ClockMs ();
+}
+
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 {
-	const unsigned	step = (unsigned)curtime - (unsigned)clock->last;
+	const unsigned	ms = Netkpnp_ClockMs (), step = ms - clock->last;
 
 	clock->now += (uint64_t)(step < NETKPNP_STEP_MAX_MS ? step : NETKPNP_STEP_MAX_MS) * 1000u;
-	clock->last = curtime;
+	clock->last = ms;
 	return kpnp_time_of (clock->now);
 }
 

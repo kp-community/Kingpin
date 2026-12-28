@@ -182,7 +182,7 @@ static qboolean CLK_Create (void)
 		return false;
 	}
 	clk.rate = limits.rate.v;
-	clk.clock.last = curtime;
+	Netkpnp_ClockStart (&clk.clock);
 	return true;
 }
 
