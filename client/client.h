@@ -400,6 +400,8 @@ extern	cvar_t	*cl_rearviewmirror;	// Kingpin: V_Init, Cvar_Get("cl_rearviewmirro
 extern	cvar_t	*hand;
 extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
 extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
+#define CAM_DIST_DEFAULT	45		// cam_dist's default: a module's camera moves by the difference from it
+#define CAM_ZOFS_DEFAULT	30		// cam_zofs's default: the same for its height
 extern	cvar_t	*cam_motion;		// 0 to 1: a module camera's own roll, look, shake and field of view
 // 0: a module camera keeps to its course; 1: it turns to the aim as its mode declares and returns to the course
 // after aim_hold; 2 (the default): it stays on the aim

@@ -5310,6 +5310,38 @@ def kpnp_vehicle_aim() -> Scene:
     return s
 
 
+@scene
+def kpnp_vehicle_camera_player() -> Scene:
+    """The player's cam_dist and cam_zofs move the module's chase camera by their difference from their defaults (45
+    and 30): on gen_ramp the bike rides up the ramp and over its crest onto the platform in the module's own chase
+    camera, as in kpnp_vehicle_camera, and 0.6 s into the ride the player sets cam_dist 90 and cam_zofs 45 (45 units
+    further back, 15 higher). The prints pin the camera's place (viewpos): past the crest, where kpnp_vehicle_camera's
+    camera is at (505 128 153), this one is 45 units further back and 15 higher; then twice with the bike stopped on
+    the platform, 80 frames apart (settled); and once more after the player sets the defaults back, 45 units nearer and
+    15 lower than at the stop. The prediction misses nothing. The twin is the local protocol 32 client, which draws the
+    module's camera with the same settings."""
+    s = new_kpnp(kpnp_vehicle_camera_player, frames=700)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set cam_aim 1")
+    for frame, command in (
+        (140, "+forward"),
+        (200, "set cam_dist 90; set cam_zofs 45"),
+        (320, "viewpos"),
+        (360, "-forward"),
+        (480, "viewpos"),
+        (560, "viewpos"),
+        (570, "set cam_dist 45; set cam_zofs 30"),
+        (680, "viewpos"),
+    ):
+        s.cl(frame, command)
+    s.never.append("prediction miss")
+    return s
+
+
 # a floor, a kerb 6 units high across the path at x 320, a deck 6 high from x 400 to a ledge at 720, a beam across the
 # path at x 1,024 (its underside 80 above the floor, its top 96) and the end wall at 1,280; y 0 to 256: kerb.py of
 # tests/replay/gen

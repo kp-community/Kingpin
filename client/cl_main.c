@@ -2712,9 +2712,9 @@ void CL_InitLocal (void)
 	cl_lightlevel = Cvar_Get ("r_lightlevel", "0", 0);
 
 	// Kingpin: third person camera, light flares, blood, captions, parental lock
-	cam_zofs = Cvar_Get ("cam_zofs", "30", 0);
+	cam_zofs = Cvar_Get ("cam_zofs", va ("%d", CAM_ZOFS_DEFAULT), 0);
 	cam_speed = Cvar_Get ("cam_speed", "4", 0);
-	cam_dist = Cvar_Get ("cam_dist", "45", 0);
+	cam_dist = Cvar_Get ("cam_dist", va ("%d", CAM_DIST_DEFAULT), 0);
 	cam_motion = Cvar_Get ("cam_motion", "1", CVAR_ARCHIVE);
 	cam_aim = Cvar_Get ("cam_aim", "2", CVAR_ARCHIVE);
 	r_sfx_pause = Cvar_Get ("r_sfx_pause", "0", 0);

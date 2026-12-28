@@ -16,11 +16,13 @@ See the GNU General Public License for more details.
 #include <math.h>
 #include <string.h>
 #include "../game/q_shared.h"
+#include "../qcommon/kpmovecode.h"
 #include "cl_camcore.h"
 
 #define CAM_TARGET_DIST		64		// how far ahead of the view origin the camera looks
 #define CAM_LOOK_MAX		45		// degrees the look can turn the camera
 #define CAM_TWO_PI			(2 * (float)M_PI)
+#define CAM_ADJUST_MIN_DIST	16		// the distance the player's adjustment stops at (a module's own below it is kept)
 
 // the shake's frequencies as ratios of shake_hz: the x, y and z sums of two sines each
 static const float cam_shake_ratio[6] = { 1.0f, 1.37f, 0.83f, 1.71f, 1.19f, 0.61f };
@@ -284,4 +286,28 @@ qboolean CL_CamProject (const camview_t *view, const vec3_t point, float screen[
 	screen[0] = x;
 	screen[1] = y;
 	return true;
+}
+
+/*
+===============
+CL_CamAdjust
+===============
+*/
+void CL_CamAdjust (camrules_t *r, float dist_add, float height_add)
+{
+	float	lo;
+	int		i;
+
+	if (!isfinite (dist_add))
+		dist_add = 0;
+	if (!isfinite (height_add))
+		height_add = 0;
+	if (dist_add == 0 && height_add == 0)
+		return;
+	for (i = 0; i < 2; i++)
+	{
+		lo = r->distance[i] < CAM_ADJUST_MIN_DIST ? r->distance[i] : CAM_ADJUST_MIN_DIST;
+		r->distance[i] = Cam_Clamp (r->distance[i] + dist_add, lo, KPM_PRESENT_MAX_DISTANCE);
+		r->height[i] = Cam_Clamp (r->height[i] + height_add, -KPM_PRESENT_MAX_DISTANCE, KPM_PRESENT_MAX_DISTANCE);
+	}
 }

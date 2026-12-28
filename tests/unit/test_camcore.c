@@ -57,6 +57,15 @@ See the GNU General Public License for more details.
 //   restart         takes the look and the aim as they are (no false move), idle at the hold        aim_restart
 //   dt 0            the new fields held; a look moved then is seen at the next step                 aim_dt_zero
 //
+// The player's adjustment (CL_CamAdjust, on rules_basic):
+//
+//   none            adds of 0: the rules are left byte for byte                                    adjust_zero
+//   moved           +45 and +15: both ends of distance[] and height[]                               adjust_moves
+//   floor           a negative add stops at 16; a module distance below 16 (8) stays as it is      adjust_floor
+//   top             a distance stops at 1024, a height at 1024 and -1024                            adjust_top
+//   not finite      not a number and either infinity count as 0                                     adjust_not_finite
+//   restart         one restart with adjusted rules puts the eye at the wanted point of the sums    adjust_restart_point
+//
 // The projection (CL_CamProject; a view at the origin facing +x, 90 by 90 degrees, at 10, 20, 200 by 100):
 //
 //   in front        the centre, right, up; roll 90 turns right and up                               project_axes
@@ -1092,6 +1101,111 @@ static void test_project_fov (void)
 		&& Near (sc, 10 + 960 * 1.5f, 20 + 100 * 1.5f));
 }
 
+// the rules are the same byte for byte (a float compare would take -0 for 0)
+static qboolean Rules_Bytes_Same (const camrules_t *a, const camrules_t *b)
+{
+	const unsigned char	*pa = (const unsigned char *)a, *pb = (const unsigned char *)b;
+	size_t				i;
+
+	for (i = 0; i < sizeof (*a); i++)
+		if (pa[i] != pb[i])
+			return false;
+	return true;
+}
+
+static void test_adjust_zero (void)
+{
+	camrules_t	r = rules_basic;
+
+	CL_CamAdjust (&r, 0, 0);
+	TEST_CHECK (Rules_Bytes_Same (&r, &rules_basic));
+	CL_CamAdjust (&r, -0.0f, -0.0f);
+	TEST_CHECK (Rules_Bytes_Same (&r, &rules_basic));
+}
+
+static void test_adjust_moves (void)
+{
+	camrules_t	r = rules_basic;
+
+	CL_CamAdjust (&r, 45, 15);
+	TEST_CHECK (r.distance[0] == 145 && r.distance[1] == 195);
+	TEST_CHECK (r.height[0] == 35 && r.height[1] == 45);
+	TEST_CHECK (r.speed[0] == 100 && r.speed[1] == 600 && r.follow[0] == 5 && r.spring[1] == 6);	// nothing else
+	r = rules_basic;
+	CL_CamAdjust (&r, -30, -50);
+	TEST_CHECK (r.distance[0] == 70 && r.distance[1] == 120);
+	TEST_CHECK (r.height[0] == -30 && r.height[1] == -20);
+}
+
+static void test_adjust_floor (void)
+{
+	camrules_t	r = rules_basic;
+
+	CL_CamAdjust (&r, -200, 0);
+	TEST_CHECK (r.distance[0] == 16 && r.distance[1] == 16);
+	TEST_CHECK (r.height[0] == 20 && r.height[1] == 30);
+	r = rules_basic;
+	r.distance[0] = 8;
+	CL_CamAdjust (&r, -50, 0);
+	TEST_CHECK (r.distance[0] == 8 && r.distance[1] == 100);
+	r.distance[0] = 0;
+	CL_CamAdjust (&r, -200, 0);
+	TEST_CHECK (r.distance[0] == 0 && r.distance[1] == 16);
+	r.distance[0] = 8;
+	CL_CamAdjust (&r, 45, 0);
+	TEST_CHECK (r.distance[0] == 53);			// a positive add moves it as any other
+}
+
+static void test_adjust_top (void)
+{
+	camrules_t	r = rules_basic;
+
+	CL_CamAdjust (&r, 2000, 2000);
+	TEST_CHECK (r.distance[0] == 1024 && r.distance[1] == 1024);
+	TEST_CHECK (r.height[0] == 1024 && r.height[1] == 1024);
+	r = rules_basic;
+	CL_CamAdjust (&r, 0, -3000);
+	TEST_CHECK (r.height[0] == -1024 && r.height[1] == -1024);
+	TEST_CHECK (r.distance[0] == 100 && r.distance[1] == 150);
+}
+
+static void test_adjust_not_finite (void)
+{
+	const float	bad[3] = { NAN, INFINITY, -INFINITY };
+	camrules_t	r;
+	int			i;
+
+	for (i = 0; i < 3; i++)
+	{
+		r = rules_basic;
+		CL_CamAdjust (&r, bad[i], bad[i]);
+		TEST_CHECK (Rules_Bytes_Same (&r, &rules_basic));
+		TEST_MSG ("case %d", i);
+		CL_CamAdjust (&r, bad[i], 15);			// the other add still applies
+		TEST_CHECK (r.distance[0] == 100 && r.distance[1] == 150 && r.height[0] == 35 && r.height[1] == 45);
+		r = rules_basic;
+		CL_CamAdjust (&r, 45, bad[i]);
+		TEST_CHECK (r.distance[0] == 145 && r.distance[1] == 195 && r.height[0] == 20 && r.height[1] == 30);
+	}
+}
+
+static void test_adjust_restart_point (void)
+{
+	camrules_t	r = rules_basic;
+	camstate_t	s;
+	camin_t		in;
+	camout_t	out;
+
+	CL_CamAdjust (&r, 45, 15);
+	in = Input (&r, 1000, 50, 0, 0, 0, 0.01f);
+	memset (&s, 0, sizeof (s));
+	CL_CamStep (&s, &in, &out);
+	// at rest, facing +x: eye - (100 + 45) * forward + (20 + 15) * up
+	TEST_CHECK (fabsf (s.want[0] - 855) < 1e-3f && fabsf (s.want[1] - 50) < 1e-3f && fabsf (s.want[2] - 35) < 1e-3f);
+	TEST_CHECK (fabsf (out.eye[0] - 855) < 1e-3f && fabsf (out.eye[1] - 50) < 1e-3f && fabsf (out.eye[2] - 35) < 1e-3f);
+	TEST_MSG ("eye %g %g %g", out.eye[0], out.eye[1], out.eye[2]);
+}
+
 TEST_LIST = {
 	{ "restart_first", test_restart_first },
 	{ "restart_conditions", test_restart_conditions },
@@ -1123,6 +1237,12 @@ TEST_LIST = {
 	{ "aim_wrap", test_aim_wrap },
 	{ "aim_restart", test_aim_restart },
 	{ "aim_dt_zero", test_aim_dt_zero },
+	{ "adjust_zero", test_adjust_zero },
+	{ "adjust_moves", test_adjust_moves },
+	{ "adjust_floor", test_adjust_floor },
+	{ "adjust_top", test_adjust_top },
+	{ "adjust_not_finite", test_adjust_not_finite },
+	{ "adjust_restart_point", test_adjust_restart_point },
 	{ "project_axes", test_project_axes },
 	{ "project_behind", test_project_behind },
 	{ "project_edges", test_project_edges },

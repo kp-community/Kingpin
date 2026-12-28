@@ -192,6 +192,7 @@ void CL_ModuleChase (const clpresent_t *p, const player_state_t *ps)
 	vec3_t		dir;
 
 	CL_ModuleCamRules (p, &rules);
+	CL_CamAdjust (&rules, cam_dist->value - CAM_DIST_DEFAULT, cam_zofs->value - CAM_ZOFS_DEFAULT);
 	CL_ModuleCamIn (p, ps, &rules, &in);
 	if (ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type > PM_FREEZE)
 		CL_ModuleAimLine (cl.refdef.vieworg);

@@ -18,8 +18,8 @@ See the GNU General Public License for more details.
  * CL_CamStep moves a camera behind a vehicle: the yaw follows the course (where the vehicle goes) or the heading, a
  * critically damped spring carries the eye to the wanted point behind it, and the roll, look and shake are added on
  * top. CL_CamFov gives the field of view the camera adds to the view's own. The numbers (camrules_t) are the movement
- * module's, copied in by the shell; a speed pair (a[0], a[1]) is blended by the speed between speed[0] and speed[1]
- * (a pair whose ends are equal steps at speed[0]).
+ * module's, copied in by the shell and moved by the player's adjustment (CL_CamAdjust); a speed pair (a[0], a[1]) is
+ * blended by the speed between speed[0] and speed[1] (a pair whose ends are equal steps at speed[0]).
  *
  * What the core may and may not do:
  *  - It has no engine state and calls no engine function: its state is a camstate_t the shell keeps from frame to
@@ -130,6 +130,12 @@ void	CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out);
 
 // The field of view the rules add at this speed, with the input's word, times motion
 float	CL_CamFov (const camrules_t *rules, float speed, float fov_word, float motion);
+
+// Moves the rules' camera by the player's adjustment: dist_add is added to both ends of distance[], height_add to
+// both ends of height[]. A distance stops at 16 (or at its own value, when that is less) and at
+// KPM_PRESENT_MAX_DISTANCE, a height within KPM_PRESENT_MAX_DISTANCE of 0. An add that is not finite counts as 0;
+// with both adds 0 the rules are left as they are.
+void	CL_CamAdjust (camrules_t *r, float dist_add, float height_add);
 
 typedef struct
 {

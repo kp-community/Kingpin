@@ -173,12 +173,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    uses is 0 (all bits 0: a float -0.0 is not). A pair (speed[], distance[] and the others) is its first value at
  *    speed[0] and below, its second at speed[1] and above, and in proportion between them; equal speeds step from one to
  *    the other at speed[0].
- *    - KPM_PRESENT_CAMERA: the mode's chase camera (PMF_CHASECAM) is the module's, and its numbers replace cam_dist,
- *      cam_zofs and cam_speed for the mode: speed[] (where the pairs apply, units a second: 0 <= speed[0] <= speed[1]
- *      <= KPM_PRESENT_MAX_SPEED), distance[] (behind the eye, units, 0 to KPM_PRESENT_MAX_DISTANCE), height[] (above it,
- *      within KPM_PRESENT_MAX_DISTANCE of 0), follow[] (the rate its direction follows, per second, above 0 and at most
- *      KPM_PRESENT_MAX_RATE), spring[] (the rate of its critically damped position, the same range), course (how much
- *      of the velocity's direction it turns to, 0 to 1) and roll (the share of vehicle_vec[2] it rolls by, 0 to 1).
+ *    - KPM_PRESENT_CAMERA: the mode's chase camera (PMF_CHASECAM) is the module's, from these numbers: speed[] (where
+ *      the pairs apply, units a second: 0 <= speed[0] <= speed[1] <= KPM_PRESENT_MAX_SPEED), distance[] (behind the
+ *      eye, units, 0 to KPM_PRESENT_MAX_DISTANCE), height[] (above it, within KPM_PRESENT_MAX_DISTANCE of 0), follow[]
+ *      (the rate its direction follows, per second, above 0 and at most KPM_PRESENT_MAX_RATE), spring[] (the rate of
+ *      its critically damped position, the same range), course (how much of the velocity's direction it turns to, 0 to
+ *      1) and roll (the share of vehicle_vec[2] it rolls by, 0 to 1). The player's cam_dist and cam_zofs move it by
+ *      their difference from their defaults (45 and 30), added to both ends of distance[] and height[]: a distance
+ *      stops at 16 (or at the module's own, when that is less) and at KPM_PRESENT_MAX_DISTANCE, a height within
+ *      KPM_PRESENT_MAX_DISTANCE of 0. cam_speed is not used.
  *    - KPM_PRESENT_FOV (any view): the field of view widens by fov[] (degrees, 0 to KPM_PRESENT_MAX_FOV), a pair over
  *      speed[] (as KPM_PRESENT_CAMERA's speed[], which this flag uses too).
  *    - KPM_PRESENT_FOV_WORD (any view): the field of view widens by the float word fov_word (degrees, within

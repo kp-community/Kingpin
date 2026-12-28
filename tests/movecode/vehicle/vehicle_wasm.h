@@ -1,7 +1,7 @@
 // The example vehicle movement module, as bytes. Made by tests/movecode/build.py from
 // tests/movecode/vehicle/vmath.c, tests/movecode/vehicle/vehicle.c,
 // with clang 23.1.7 and wasm-ld 23.1.7; do not edit.
-// sources: b51ee261fa2d986e7ee70e9b95e6631b865e181c68796c5de8646b3c650c6691
+// sources: 5a34400f66bfff1e325a8e27b53ebf3494f4ff35d0445ca648c7e25dabe721ba
 #define VEHICLE_WASM_SHA256 "ed719c000b5c88967482aa413fb9e14bb25d5b68b10fa9d025554f27cbea1209"
 #define VEHICLE_WASM_LENGTH 15759
 static const unsigned char vehicle_wasm[VEHICLE_WASM_LENGTH] = {
