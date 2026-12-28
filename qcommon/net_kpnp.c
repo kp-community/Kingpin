@@ -19,6 +19,8 @@ Compiled only in a build with libkpnp.
 #include "qcommon.h"
 #include "net_kpnp.h"
 
+#define	NETKPNP_STEP_MAX_MS	1000	// the most one step of a KPNP clock counts: longer, the process was blocked
+
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
 
 // The loopback must hold at least one full window. More can still be in flight; any datagram that overflows is resent
@@ -81,9 +83,14 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 	rnd->fill = Netkpnp_Fill;
 }
 
+// The time the process was blocked (a long map load, a debugger) is not a peer's silence, and is not counted past
+// NETKPNP_STEP_MAX_MS: else a stall of KPNP's silence limit would end a game whose peers are all in this process. While
+// the loop runs, both sides read their clock at least once a frame, so a peer's real silence still counts in full.
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 {
-	clock->now += (uint64_t)((unsigned)curtime - (unsigned)clock->last) * 1000u;
+	const unsigned	step = (unsigned)curtime - (unsigned)clock->last;
+
+	clock->now += (uint64_t)(step < NETKPNP_STEP_MAX_MS ? step : NETKPNP_STEP_MAX_MS) * 1000u;
 	clock->last = curtime;
 	return kpnp_time_of (clock->now);
 }
