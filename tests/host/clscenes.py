@@ -5253,29 +5253,29 @@ def shape_trip(s: Scene, n: int, y: int, view: str | None) -> None:
 # the trips of kpnp_entity_shape: the lane's y and what the view reads there (x, y, 60: view 36 above the origin at 24)
 SHAPE_TRIPS = (
     (145, "(127 145 60) : 0"),  # 4's lowered end: stopped by its end face at 144 (the upright box is 84 up: free)
-    (95, "(239 95 60) : 0"),  # beside it on the raised side: free, to the end wall at 256
-    (232, "(239 232 60) : 0"),  # under 5's rounded bottom, past its axis by 32: free (its box reaches the head)
+    (95, "(231 95 60) : 0"),  # beside it on the raised side: free past it, to the door's face at x 248
+    (232, "(282 232 60) : 0"),  # under 5's rounded bottom, past its axis by 32: free (its box reaches the head)
     (188, "(59 188 60) : 0"),  # head on to 6: stopped by its extreme point at 76 (a hair short of 60)
-    (28, "(141 16 60) : 0"),  # 7: slides along its face into the side wall, 12 to the left of where its box stops it
+    (28, "(273 -2 60) : 0"),  # 7: slides along its face to the right and walks on past it; its box stops it at x 127
 )
 
 
 @scene
 def kpnp_entity_shape() -> Scene:
     """An entity's own shape over KPNP (the stub game looks the extension up as the level spawns, so that the level
-    declares the shape's fields, and gives four entities a shape with eshape): the client walks the engine's Pmove
-    into each, and predicts with the shape the snapshot carries. The first entity is a box rolled 30.1 degrees (a
-    visible model, drawn rolled the same way) whose shape is off-centre, y 0 to 32 in its own frame, 84 above the
-    floor, so that its raised side and its lowered side differ: rolled, its lowered left end comes down to 68 and meets
-    the head of a player who walks into it on that side (the view stops at the end face, x 127); on the raised side,
-    where an unrolled or centred box, or one rolled the other way, would block, or where nothing holds it, the player
-    walks by to the end wall (x 239). A ball whose lowest point is 70 lets the player by under its rounded side where
-    its box (24 each way) would stop the head, and stops it head on at its extreme point; a box turned 45 degrees
-    about the vertical (an angle 16 bits hold exactly, where 30.1 is not) slides the player along its face into the
-    side wall, 12 units farther than its upright box lets it get. Every trip's view is pinned (viewpos), the client
-    predicts without a miss on every trip, and no line of the log shows one (cl_showmiss is on while the player
-    walks). The prints are worked out from the shapes; the picture shows the first entity's model rolled and the
-    client against it. No twin: protocol 32 predicts the upright box."""
+    declares the shape's fields, and gives four entities a shape with eshape): the client walks the engine's Pmove into
+    each, and predicts with the shape the snapshot carries. The first entity is a box rolled 30.1 degrees (a visible
+    model, drawn rolled the same way) whose shape is off-centre, y 0 to 32 in its own frame, 84 above the floor, so that
+    its raised side and its lowered side differ: rolled, its lowered left end comes down to 68 and meets the head of a
+    player who walks into it on that side (the view stops at the end face, x 127); on the raised side, where an unrolled
+    or centred box, or one rolled the other way, would block, or where nothing holds it, the player walks by to the
+    door's face (x 231; gen_rooms' walls have no brushes, only its floor and door do). A ball whose lowest point is 70
+    lets the player by under its rounded side where its box (24 each way) would stop the head, and stops it head on at
+    its extreme point; a box turned 45 degrees about the vertical (an angle 16 bits hold exactly, where 30.1 is not)
+    slides the player along its face to the right and lets it walk on past, where its upright box stops it at x 127.
+    Every trip's view is pinned (viewpos), the client predicts without a miss on every trip, and no line of the log
+    shows one (cl_showmiss is on while the player walks). The prints are worked out from the shapes; the picture shows
+    the first entity's model rolled and the client against it. No twin: protocol 32 predicts the upright box."""
     s = new_kpnp(kpnp_entity_shape, frames=10 * (ENTER + SHAPE_TRIP * len(SHAPE_TRIPS)) + 40, twin=False)
     shape_level(s)
     for n, (y, view) in enumerate(SHAPE_TRIPS):
@@ -5312,13 +5312,13 @@ def kpnp_vehicle_shape() -> Scene:
     above the origin, so from 76 to 100). The body passes under; the head meets the end face at x 220 and the bike stops
     with its origin 12 short of it (viewpos 208, twice: the module crashes the bike there and holds it, and it is still
     there while the throttle stays down). The upright box would not have been in the head's way. On the second level
-    the bike rides into a plate lying on its side, 256 long, 32 high and 16 thick, turned 30 degrees about the vertical
-    and rolled 90, hanging 56 above the floor (its upright box is 16 each way and 32 high, a fraction of it, beside
-    the lane): the body meets the plate's face and slides along it up to the end wall, where it stops. The first level's
-    print is worked out from the shape; the second's is an estimate of where a bike that keeps its heading ends
-    (nothing in the module turns it without steering), to be read off the first run's output before it is blessed. The
-    client predicts with the module through the shapes of its own world and misses nothing on either level
-    (cl_showmiss is on after each placement). No twin: protocol 32 sends the upright box."""
+    the bike rides at a plate lying on its side, 256 long, 32 high and 16 thick, turned 30 degrees about the vertical
+    and rolled 90, hanging 56 above the floor, whose 16 of thickness lie on the lane's side and whose near end reaches
+    into the lane: the body's front corner meets the plate's face near that end and the module crashes the bike there,
+    its origin at x 94 (viewpos 94, twice), where the plate's upright box (8 each way and 32 high about its middle)
+    would have let it ride on to x 198. Both prints are worked out from the shapes. The client predicts with the module
+    through the shapes of its own world and misses nothing on either level (cl_showmiss is on from each placement to
+    the end of its drive). No twin: protocol 32 sends the upright box."""
     s = new_kpnp(kpnp_vehicle_shape, frames=900, twin=False)
     with_vehicle(s)
     s.sv(0, "entshape")
@@ -5329,6 +5329,7 @@ def kpnp_vehicle_shape() -> Scene:
     s.cl(130, "set cl_showmiss 1")
     for frame, command in ((140, "+forward"), (300, "viewpos"), (340, "viewpos"), (345, "-forward")):
         s.cl(frame, command)
+    s.cl(350, "set cl_showmiss 0")  # the next placement is not a miss
     s.sv(40, "changemap", MAP)
     s.sv(0, "entshape")  # (the second level's lines)
     shape_entity(s, KPNP_FIRST, (230, 150, 56), TWOBOX, (-8, -8, -16, 8, 8, 16))
@@ -5338,7 +5339,7 @@ def kpnp_vehicle_shape() -> Scene:
     s.cl(550, "set cl_showmiss 1")
     for frame, command in ((560, "+forward"), (800, "viewpos"), (840, "viewpos"), (845, "-forward")):
         s.cl(frame, command)
-    s.prints += ["(208 128 64) : 0", "(231 207 64) : 0"]
+    s.prints += ["(208 128 64) : 0", "(94 128 64) : 0"]
     s.never.append("prediction miss")
     return s
 
@@ -5346,16 +5347,12 @@ def kpnp_vehicle_shape() -> Scene:
 def shape_hostile(f: Callable[[], Scene], setting: int) -> Scene:
     """a scene f whose level the server declares with host_kpnp_shapereal set to setting before the game starts (a
     setting of the host, read when a level's classes are declared and as each shape is staged): a box 48 square whose
-    shape is the same box (so that the server stops the player where the client's packed box does) at x 160, and the
-    player walks at it from x 48 along its middle"""
+    shape is the same box (so that the server stops the player where the client's packed box does) at x 160"""
     s = new_kpnp(f, frames=560, twin=False)
     s.settings = (f"host_kpnp_shapereal {setting}",)
     s.sv(0, "entshape")
     shape_entity(s, KPNP_FIRST, (160, 60, 8), TWOBOX, (-24, -24, -8, 24, 24, 40))
     s.sv(0, "eshape", KPNP_FIRST, "box", -24, -24, -8, 24, 24, 40)
-    s.sv(ENTER, "ps", "pm_type", "normal")
-    s.sv(ENTER, "ps", "gravity", 800)
-    s.sv(ENTER, "ps", "origin", SHAPE_START, 60, 40)
     return s
 
 
@@ -5370,6 +5367,9 @@ def kpnp_shape_hostile() -> Scene:
     it inside), with no prediction miss, and the connection stays (the client is in the game at the end). No twin:
     protocol 32 sends no shape."""
     s = shape_hostile(kpnp_shape_hostile, 1)
+    s.sv(ENTER, "ps", "pm_type", "normal")  # the player walks at the box from x 48 along its middle
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", SHAPE_START, 60, 40)
     s.cl(130, "set cl_showmiss 1")
     for frame, command in ((140, "+forward"), (300, "viewpos"), (305, "-forward")):
         s.cl(frame, command)

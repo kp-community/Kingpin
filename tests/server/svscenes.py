@@ -4117,6 +4117,8 @@ TRIG_BOX = (-48, -4, -32, 48, 4, 32)  # a thin wall, turned by yaw 45 to run dia
 # where the game puts the player: in E_TRIG2's turned bounds but clear of its shape, inside E_TRIG2 (and in E_TRIG3's
 # turned bounds, clear of its shape), inside E_INLINE's model, and back where players start
 SHAPE_SPOTS = ((112, 140, 40), (64, 192, 40), (320, 64, 40), (128, 128, 32))
+# where a client stands to see the shaped entities in the second room (the first room does not see into it)
+SHAPE_VIEW, SHAPE_VIEW2 = (470, 180, 32), (470, 230, 32)
 # vertical shots through E_BAR: A crosses its upright box (mins..maxs) and misses the turned one; B the reverse
 SHOT_A, SHOT_B = ("440 122 112", "440 122 20"), ("430 158 112", "430 158 20")
 SHOT_BALL = ("300 58 64", "450 58 64")  # past E_BALL's upright box (y up to 56), through the ball about 400 48 64
@@ -4191,6 +4193,7 @@ def entity_shape_play(s: Scenario) -> None:
     nxt(10, "shapeprobe", E_PLAIN, E_PROBE, s.door)
     shape_queries(nxt, 12)
     shape_spots(nxt, 30, SHAPE_SPOTS)
+    nxt(48, "ps", "origin", *SHAPE_VIEW)  # in sight of the shapes the game changes next
     nxt(50, "eshape", E_BAR, "box", -40, -8, -8, 40, 8, 8)
     nxt(55, "eshape", E_BAR, "clear")
     nxt(60, "remove", E_BALL)
@@ -4201,6 +4204,8 @@ def entity_shape_play(s: Scenario) -> None:
     nxt(0, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
     nxt(0, "set", E_BALL, "model", BALL)
     nxt(5, "eshape", E_BALL, "ball", 0, 0, 0, 8)
+    nxt(10, "player", 1)
+    nxt(10, "ps", "origin", *SHAPE_VIEW)
     for t in (4000, 10000, 15000):
         s.expect(1, "spawned", t)
     s.expect_left(1, levels=True)
@@ -4300,14 +4305,19 @@ def entity_shape() -> Scenario:
 
 
 def shape_p32_play(s: Scenario, *, kpnp: bool) -> None:
-    """entity_shape_p32's play: client 1 (a KPNP client with kpnp, else a protocol 32 one) stands where it starts
-    from half a second on; the protocol 32 client 2 joins at three seconds, when client 1 is in the game, and stands;
-    the stub game sets, changes and clears shapes as entity_shape's second level does"""
+    """entity_shape_p32's play: client 1 (a KPNP client with kpnp, else a protocol 32 one) joins at half a second and
+    the protocol 32 client 2 at three seconds, when client 1 is in the game; the game puts each in the second room, in
+    sight of the shaped entities, where it stands; the stub game sets, changes and clears shapes as entity_shape's
+    second level does"""
     s.set("sv_kpnp", "1" if kpnp else "0")
     s.client(500, options=("kpnp",) if kpnp else ()).move(MOVE_MSEC)
     s.client(3000).move(MOVE_MSEC)
     s.sv(0, "entshape")
     shape_world(s.sv, 0, inline=True)
+    s.sv(20, "player", 1)
+    s.sv(20, "ps", "origin", *SHAPE_VIEW)
+    s.sv(40, "player", 2)
+    s.sv(40, "ps", "origin", *SHAPE_VIEW2)
     s.sv(45, "eshape", E_BAR, "box", *BAR_BOX)
     s.sv(45, "eshape", E_BALL, "ball", 8, 0, 0, 16)
     s.sv(45, "eshape", E_NOTSOLID, "box", -8, -8, -8, 8, 8, 8)

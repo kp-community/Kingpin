@@ -1590,7 +1590,7 @@ static void test_shape_classes (void)
 	static const char		dir[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
 	static const char		shape[] = ",KP_shape.kind:0.0.0,KP_shape.mins.x:0.1.8,KP_shape.mins.y:0.1.8,"
 		"KP_shape.mins.z:0.1.8,KP_shape.maxs.x:0.1.8,KP_shape.maxs.y:0.1.8,KP_shape.maxs.z:0.1.8";
-	static char				none[4][2048], text[2048], expect[2048];
+	static char				none[4][2048], text[2048], expect[sizeof(none[0]) + sizeof(dir) + sizeof(shape)];
 	const kpnp_class_desc	*desc;
 	const kpnp_class_bind	*bind;
 	const kpnp_field_desc	*f;
