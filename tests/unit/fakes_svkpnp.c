@@ -14,11 +14,11 @@ See the GNU General Public License for more details.
 */
 // a fake libkpnp and the server services server/sv_kpnp.c calls, as test_svkpnp.c controls them. The library makes one
 // server object, answers a level with fake_level_result and refuses every level's declaration, keeps the game bytes it
-// is given (fake_units), counts the connect requests and datagrams it is given (fake_requests), hands out the events a test queues (Fake_Connected,
-// Fake_Event) from one queue, taking a datagram while events wait, keeps the last close it is given (fake_close_*) and
-// has no files; the game's movement module is what the test sets (fake_module, fake_declares, fake_imports,
-// fake_presents) and the extensions a HELLO lists are fake_hello_ext; SV_AntilagAck keeps its last call (fake_ack);
-// every other server service does nothing
+// is given (fake_units), counts the connect requests and datagrams it is given (fake_requests), hands out the events a
+// test queues (Fake_Connected, Fake_Event) from one queue, taking a datagram while events wait, keeps the last close it
+// is given (fake_close_*) and has no files; the game's movement module is what the test sets (fake_module,
+// fake_declares, fake_imports, fake_presents) and the extensions a HELLO lists are fake_hello_ext; SV_AntilagAck keeps
+// its last call (fake_ack); every other server service does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"

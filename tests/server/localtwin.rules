@@ -2,7 +2,6 @@
 # datagrams from the loopback), B the play with the same client at an address of another machine. cldiff.py's rule lines,
 # "KIND KEY # reason". The challenges, the spawn counts, the connection identifier and the acknowledgement delay of a
 # KPNP datagram's header are symbols before the comparison (svlocaltwin.py says why); what is here is every other
-# difference, each of the door's local exceptions (the design of the local player over KPNP, "Behaviour that must not
-# drift").
+# difference.
 any ge ClientConnect userinfo # the game is given the client's address in the userinfo (the key ip): the loopback's or the remote one's
 any ge ClientUserinfoChanged userinfo # the same userinfo, as ClientConnect was given it

@@ -198,16 +198,22 @@ def read_events(out: Path) -> list[twinstats.Event]:
     return events
 
 
-def loss_problems(events: list[twinstats.Event]) -> list[str]:
-    """each KPNP connection's datagrams the server sent against those the client received (the two sides' kpnp.closed
-    events of one conn), which may differ by IN_FLIGHT at most"""
+def in_flight(events: list[twinstats.Event]) -> tuple[dict[str, int], list[str]]:
+    """each KPNP connection's datagrams the server sent less those the client received (the two sides' kpnp.closed
+    events of one conn), and the connections only one side logged"""
     sent = {k["conn"]: int(k["datagrams_sent"]) for ev, k in events if ev == "kpnp.closed" and "client" in k}
     got = {k["conn"]: int(k["datagrams_received"]) for ev, k in events if ev == "kpnp.closed" and "server" in k}
-    problems = [f"connection {c}: only one side logged its close" for c in sorted(set(sent) ^ set(got))]
+    return {c: sent[c] - got[c] for c in sorted(set(sent) & set(got))}, sorted(set(sent) ^ set(got))
+
+
+def loss_problems(events: list[twinstats.Event]) -> list[str]:
+    """the connections whose datagrams sent and received differ by more than IN_FLIGHT, or only one side logged"""
+    unsent, one_sided = in_flight(events)
+    problems = [f"connection {c}: only one side logged its close" for c in one_sided]
     return problems + [
-        f"connection {c}: the server sent {sent[c]} datagrams, the client received {got[c]}"
-        for c in sorted(set(sent) & set(got))
-        if not 0 <= sent[c] - got[c] <= IN_FLIGHT
+        f"connection {c}: {n} datagrams the client did not receive"
+        for c, n in unsent.items()
+        if not 0 <= n <= IN_FLIGHT
     ]
 
 
@@ -233,6 +239,7 @@ class Result:
         self.problems += loss_problems(events)
         self.begins = begin_lines(events)
         self.connections = sum(1 for ev, k in events if ev == "kpnp.closed" and "client" in k)
+        self.unread = list(in_flight(events)[0].values())  # each connection's datagrams sent and not received
 
     def lines(self) -> list[str]:
         return [f"{self.name} place {k}={v}" for k, v in self.places.items()] + [f"{self.name} tail {self.tail}"]
@@ -261,7 +268,9 @@ def twice(
         print(f"{name}: FAIL: the two plays show different things: {diff[:2]}")
         return None
     r = results[0]
-    print(f"{name}: {r.connections} KPNP connections, none lost a datagram; ClientBegin: {'; '.join(r.begins) or '-'}")
+    unread = ",".join(map(str, r.unread)) or "-"
+    begins = "; ".join(r.begins) or "-"
+    print(f"{name}: {r.connections} KPNP connections (sent less received: {unread}); ClientBegin: {begins}")
     return r
 
 

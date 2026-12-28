@@ -524,6 +524,8 @@ static void two_clients (void)
 	fake_close_count = 0;
 	test_clients[0].kpnp.id = 1;		// (the object that setup made had closed it)
 	test_clients[0].netchan.remote_address.type = NA_LOOPBACK;
+	svs.realtime = 500000;
+	test_clients[0].lastmessage = 0;
 	test_clients[1] = test_clients[0];
 	test_clients[1].kpnp.id = 2;
 	test_clients[1].netchan.remote_address.type = NA_IP;
@@ -531,7 +533,7 @@ static void two_clients (void)
 }
 
 // a level the library refuses on an open level: every KPNP client is closed as a restart and kept, marked as awaiting
-// its reconnect, none is dropped, and the object is gone
+// its reconnect with its time-out started again, none is dropped, and the object is gone
 static void test_refused_open (void)
 {
 	two_clients ();
@@ -541,6 +543,7 @@ static void test_refused_open (void)
 	TEST_CHECK (test_clients[0].awaiting && test_clients[1].awaiting);
 	TEST_CHECK (!test_clients[0].kpnp.id && !test_clients[1].kpnp.id);
 	TEST_CHECK (test_clients[0].state == cs_spawned && test_clients[1].state == cs_spawned);
+	TEST_CHECK (test_clients[0].lastmessage == svs.realtime && test_clients[1].lastmessage == svs.realtime);
 	TEST_CHECK (!SV_KpnpServesWide () && strstr (fake_log, "KPNP off: the level"));
 }
 

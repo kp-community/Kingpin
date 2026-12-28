@@ -4366,8 +4366,8 @@ def kpnp_wide_none() -> Scene:
 
 @scene
 def kpnp_wide_listen() -> Scene:
-    """A listen server with sv_kpnp 0 (a deathmatch for two) starts a wide level: the server object is made for the
-    local client alone, the console says that the local client plays the level over KPNP and that only the host can
+    """A listen server with sv_kpnp 0 (a deathmatch for two) starts a wide level: the server object serves the local
+    client alone, the console says that the local client plays the level over KPNP and that only the host can
     join, and the host's player joins over KPNP through the in-memory loopback and is in the game at the end."""
     s = new_wide(kpnp_wide_listen)
     s.settings = ("sv_kpnp 0",)
@@ -4577,7 +4577,6 @@ def kpnp_part_int_max() -> Scene:
 # twin of these scenes is the local twin's (play.py localtwin).
 
 CLOSED_TIMEOUT = r"ev=kpnp\.closed .*cause=timeout"  # a connection given up for silence
-CINEMATIC = "video/gen.cin"
 # a mark at the place the player was put (64, 128): the client's line and the server's, and a mark anywhere else
 MARK_AT_START = r'ev=mark .*text="?{}"? .*pos=64,128,'
 MARK_ELSEWHERE = r'ev=mark .*text="?{}"? .*pos=(?!64,128,)'
@@ -4617,7 +4616,7 @@ def kpnp_local_single() -> Scene:
     the end."""
     s = new_local(kpnp_local_single, frames=1100)
     s.p32_accepts = 1  # the cinematic
-    s.home_files[CINEMATIC] = cinematic_file(10)
+    s.home_files["video/gen.cin"] = cinematic_file(10)
     player_at_start(s)
     s.cl(5, "set kpl_stuffed 0")
     s.sv(ENTER, "stuff", "set kpl_stuffed 1\n")
@@ -4650,15 +4649,14 @@ def kpnp_local_single() -> Scene:
 @scene
 def kpnp_local_listen() -> Scene:
     """A listen server for two (deathmatch 1) with sv_kpnp 0, so KPNP off for other machines: the host's player plays
-    over KPNP all the same, from the first level, while a box glides. The server's information (serverinfo) holds no
-    kpnp key, and the console does not say that only the host can join, which it says on a level beyond protocol 32
-    alone."""
+    over KPNP all the same, from the first level, while a box glides (the key's absence from the server information is
+    the unit test start_matrix's). The console does not say that only the host can join, which it says on a level beyond
+    protocol 32 alone."""
     s = new_local(kpnp_local_listen, settings=("sv_kpnp 0",))
     s.sv(0, "spawn", KPNP_FIRST, BOX, 160, 96, 0)
     s.sv(5, "glide", KPNP_FIRST, 0, 8, 0, 0, 0, 0, 18)
-    s.cl(150, "serverinfo")
-    s.prints += ["Server info settings:", ENTERED]
-    s.never += ["kpnp" + " " * 16, "only the host can join"]  # (serverinfo pads a key to 20 characters)
+    s.prints.append(ENTERED)
+    s.never.append("only the host can join")
     s.log_count[SERVER_OPENED] = 1
     return s
 
@@ -4667,10 +4665,10 @@ def kpnp_local_listen() -> Scene:
 def kpnp_local_refused() -> Scene:
     """Single player: the library refuses the second level's declaration (host_kpnp_widen, a setting of the host, gives
     kp.lightstyles one entry more than any client can state, from the server's next level on). The server says KPNP is
-    off for that level and closes the client's connection as a restart, keeping its slot for it: the client takes no
-    protocol 32 datagram before the server accepts its new connect request over protocol 32, the one slot of the game
-    is its own again (the game hears ClientConnect again with no ClientDisconnect: nothing drops the slot), and the
-    player plays gen_rooms2 over protocol 32 and is in the game at the end."""
+    off for that level and closes the client's connection as a restart, keeping its slot for it: the client's next
+    accept is protocol 32's, and it plays no protocol 32 datagram before it; the one slot of the game is its own again
+    (the game hears ClientConnect again with no ClientDisconnect: nothing drops the slot), and the player plays
+    gen_rooms2 over protocol 32 and is in the game at the end."""
     s = new_local(kpnp_local_refused, frames=400)
     s.p32_accepts = 1  # the return
     s.cl(5, WIDEN_PAST)

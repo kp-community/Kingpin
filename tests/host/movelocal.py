@@ -189,7 +189,7 @@ def run(a: argparse.Namespace) -> list[str]:
             a.game,
             scene,
             out / p.name,
-            extra=["+set", "sv_movement", MODULE_PATH, "+set", "cl_kpnp", str(int(p.kpnp))],
+            extra=["+set", "sv_movement", MODULE_PATH, *(["+set", "cl_kpnp", "1"] if p.kpnp else [])],
             home_files={MODULE_PATH: p.data},
         )
         if code:
