@@ -134,13 +134,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   the box in units, in the entity's frame; a ball as the cube about it (its centre the cube's middle, its radius half
 //   a side). This server declares them as signed integers of encoding 1 with divisor 8, so they arrive exact.
 // This server sends a shape only for an entity that collides as it and whose s.solid is a packed box (neither 0 nor
-// 31), and kind 0 for every other; baselines carry none. A receiver holds the kind in a byte: a declaration of the
-// kind, or a value of it, that a byte cannot hold (an angle, a byte run, a value outside 0 to 255) is one a receiver
-// need not hold (KP-RFC 0003, Section 5.6), and this engine's client closes the connection for it with reason 7 (cannot
-// hold), never as a protocol error. A receiver takes the lengths as reals, whatever their declaration. Every value it
-// takes that is not a valid shape is "no shape" for that entity in that frame, never a protocol error: a kind other
-// than 1 or 2, a length that is not finite or lies outside -4096 to 4096, a max not above its min by 1/8 or more, a
-// ball's cube whose three sides differ. The shape is turned by the entity's angles as the class carries them; this
+// 31), and kind 0 for every other; baselines carry none. A receiver holds the kind in a byte: it takes a whole value
+// from 0 to 255 whether the kind is declared as an integer or as a real (a real 2.0 is a ball), and a declaration of
+// the kind, or a value of it, that a byte cannot hold (an angle, a byte run, a value outside 0 to 255) is one a
+// receiver need not hold (KP-RFC 0003, Section 5.6): this engine's client closes the connection for it with reason 7
+// (cannot hold), never as a protocol error. A receiver takes the lengths as reals, whatever their declaration. Every
+// value it takes that is not a valid shape is "no shape" for that entity in that frame, never a protocol error: a kind
+// other than 1 or 2, a length that is not finite or lies outside -4096 to 4096, a max not above its min by 1/8 or more,
+// a ball's cube whose three sides differ. The shape is turned by the entity's angles as the class carries them; this
 // server sends them in 16 bits, at most 0.0055 degrees from its own, which moves a point of the shape by about 0.1 unit
 // for each 1000 units it lies from the entity's origin. The order is the server's choice (KP-RFC 0003, Section 7.2).
 // The field names are the version handle of this wire form: a change to the fields takes new names.
