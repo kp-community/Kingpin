@@ -526,7 +526,7 @@ def exempt_clients(scenario: Path) -> set[str]:
 
 def unsent(log: cldiff.Log, exempt: set[str]) -> list[str]:
     """the scripted clients, but those in exempt, that were in the game for ten server frames and were sent no datagram
-    in them"""
+    in them (a protocol 32 client's "out" line, a KPNP client's "kout" line)"""
     clients, spawned, failed = Clients(), list[set[str]](), list[str]()
     for g in log.groups:
         for line in g.state:
@@ -534,7 +534,7 @@ def unsent(log: cldiff.Log, exempt: set[str]) -> list[str]:
         spawned.append({c for c, s in clients.states().items() if s == "spawned"})
     for i in range(0, len(log.groups) - cldiff.BLOCK + 1, cldiff.BLOCK):
         block = log.groups[i : i + cldiff.BLOCK]
-        sent = {cldiff.wire_client(x) for g in block for x in g.wire if x.startswith("out ")}
+        sent = {cldiff.wire_client(x) for g in block for x in g.wire if x.startswith(("out ", "kout "))}
         failed.extend(
             f"client {c} was sent nothing in frames {block[0].frame}..{block[-1].frame}"
             for c in sorted(set.intersection(*spawned[i : i + cldiff.BLOCK]) - sent - exempt)
