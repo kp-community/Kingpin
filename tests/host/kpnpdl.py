@@ -373,6 +373,12 @@ def entered(c: Engine) -> bool:
     return any(fields(line).get("reached") == "snapshot" for line in c.events("kpnp.level"))
 
 
+def remote_events(c: Engine, ev: str) -> list[str]:
+    """a client's events of a name on its connections to the server, not on its own local game's (whose client lines
+    name the server localhost, and whose server lines name no server)"""
+    return [x for x in c.events(ev) if fields(x).get("server", "localhost") != "localhost"]
+
+
 def files_line(c: Engine) -> str:
     lines = c.events("kpnp.files")
     return lines[-1] if lines else ""
@@ -592,14 +598,18 @@ def run_differs(s: Setup, m: Mode) -> None:
     mine.write_bytes(s.own_map)
     script = f"map {s.map}\nw100\n" + s.connect() + "kpstep\n"  # the local game is in the level within 100 waits
     c = s.start("differs", root, (*KPNP, "s_initsound 0", "deathmatch 0"), script, [])
-    if c.wait_event("kpnp.closed"):
-        c.then("redownload\n")
-    s.check(run, c.wait_for(lambda: entered(c)), "the client did not play the level after redownload")
+    # (the local game is a KPNP connection too: only the connections to the server count)
+    if c.wait_for(lambda: bool(remote_events(c, "kpnp.closed"))):
+        c.then("redownload
+")
+    played = c.wait_for(lambda: any(fields(x).get("reached") == "snapshot" for x in remote_events(c, "kpnp.level")))
+    s.check(run, played, "the client did not play the level after redownload")
     s.stop(c)
     log = c.log()
-    first_load, first_close = log.find(f" ev=map.load map={s.map} "), log.find(" ev=kpnp.closed ")
+    closes = remote_events(c, "kpnp.closed")
+    first_load, first_close = log.find(f" ev=map.load map={s.map} "), log.find(closes[0]) if closes else -1
     s.check(run, 0 <= first_load < first_close, "the local game did not load its own map before connecting")
-    closed = fields(c.events("kpnp.closed")[0]) if c.events("kpnp.closed") else {}
+    closed = fields(closes[0]) if closes else {}
     s.check(run, closed.get("reason") == "file", f"the first connection was not closed with reason 5: {closed}")
     s.check(run, f"Local {rel} differs from the server's: redownload" in log, "no redownload line")
     moved = any("redownload: " in x and f"/main/{rel} kept as " in x for x in log.splitlines())
