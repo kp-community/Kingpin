@@ -559,10 +559,12 @@ void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote 
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
 void SV_KpnpConfigstring (int index);			// configstring index changed during the game
 void SV_KpnpTableEntry (restable_t t, int index);	// an entry of table t set during the game, past the configuration strings
-// a wide level can be served now: there is a server object (a game with a local client has one from its start, a
-// dedicated server only with sv_kpnp 1; none once a level was refused)
+// a wide level can be served now: a build with libkpnp, and not a dedicated server without KPNP for other machines
+// (sv_kpnp 0, or its object failed)
 qboolean SV_KpnpServesWide (void);
-// a wide level starts: a listen server whose object serves only the local client prints that only the host can join
+// a wide level starts: makes the server object for the local client if there is none, whatever sv_kpnp and maxclients
+// say (ERR_DROP when it cannot: the level does not start; this is server code, never inside an extension call); a
+// listen server with sv_kpnp 0 prints that only the host can join
 void SV_KpnpWideLevel (void);
 
 //
