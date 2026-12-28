@@ -105,7 +105,8 @@ typedef enum
 	MCP_NUMBER,				// a float in its range
 	MCP_FLOAT_WORD,			// a float word of the local region
 	MCP_INT_WORD,			// an integer word of the local region
-	MCP_SOUND				// a voice's sound: KPM_VOICE_ENTITY, or 1 to num_values
+	MCP_SOUND,				// a voice's sound: KPM_VOICE_ENTITY, or 1 to num_values
+	MCP_STAT_VALUE			// the first of a stat's KPM_STAT_VALUES movement values
 } mcpresent_kind_t;
 
 // a number's range: min to max, or above min and at most max
@@ -164,6 +165,7 @@ static const struct
 		{ 0, KPM_PRESENT_MAX_AIM_HOLD, true } },
 	{ "aim_follow", offsetof (kpm_present_t, aim_follow), 1, KPM_PRESENT_AIM, MCP_NUMBER,
 		{ 0, KPM_PRESENT_MAX_RATE, true } },
+	{ "stat_value", offsetof (kpm_present_t, stat_value), 1, KPM_PRESENT_STAT, MCP_STAT_VALUE, { 0, 0, false } },
 };
 _Static_assert (KPM_MAX_VOICES == 4, "movecode_present lists every voice");
 
@@ -688,29 +690,46 @@ static qboolean MC_PresentNumbers (const kpm_present_t *p, int i, char *why, int
 	return true;
 }
 
-// entry i's words and voice sounds that its flags use: each word one of its kind in the local region, each sound 0 to
-// num_values
+// what a field of kind other than MCP_NUMBER may hold in d: lo to hi, and the words that name it in a refusal
+static const char *MC_PresentRange (const kpm_decl_t *d, mcpresent_kind_t kind, int *lo, int *hi)
+{
+	switch (kind)
+	{
+	case MCP_FLOAT_WORD:
+		*lo = 0;
+		*hi = d->local_floats - 1;
+		return "a float word of the local region, ";
+	case MCP_INT_WORD:
+		*lo = d->local_floats;
+		*hi = d->local_floats + d->local_ints - 1;
+		return "an integer word of the local region, ";
+	case MCP_STAT_VALUE:
+		*lo = 0;
+		*hi = d->num_values - KPM_STAT_VALUES;
+		return "three values are needed, ";
+	default:		// MCP_SOUND
+		*lo = 0;
+		*hi = d->num_values;
+		return "";
+	}
+}
+
+// entry i's words, voice sounds and stat values that its flags use: each in its range (MC_PresentRange)
 static qboolean MC_PresentWords (const kpm_decl_t *d, const kpm_present_t *p, int i, char *why, int whysize)
 {
-	char				name[MCP_NAME];
-	mcpresent_kind_t	kind;
-	int					f, v;
+	char		name[MCP_NAME];
+	const char	*what;
+	int			f, v, lo, hi;
 
 	for (f = 0 ; f < (int)(sizeof(movecode_present) / sizeof(movecode_present[0])) ; f++)
 	{
-		kind = movecode_present[f].kind;
-		if (kind == MCP_NUMBER || !(p->flags & movecode_present[f].flags))
+		if (movecode_present[f].kind == MCP_NUMBER || !(p->flags & movecode_present[f].flags))
 			continue;
 		v = MC_Bits (MC_PresentField (p, f, 0));
-		MC_PresentName (name, i, f, 0);
-		if (kind == MCP_FLOAT_WORD && (v < 0 || v >= d->local_floats))
-			return MC_Fail (why, whysize, "the declaration's %s is %d (a float word of the local region, 0 to %d)",
-				name, v, d->local_floats - 1);
-		if (kind == MCP_INT_WORD && (v < d->local_floats || v >= d->local_floats + d->local_ints))
-			return MC_Fail (why, whysize, "the declaration's %s is %d (an integer word of the local region, %d to %d)",
-				name, v, d->local_floats, d->local_floats + d->local_ints - 1);
-		if (kind == MCP_SOUND && (v < 0 || v > d->num_values))
-			return MC_Fail (why, whysize, "the declaration's %s is %d (0 to %d)", name, v, d->num_values);
+		what = MC_PresentRange (d, movecode_present[f].kind, &lo, &hi);
+		if (v < lo || v > hi)
+			return MC_Fail (why, whysize, "the declaration's %s is %d (%s%d to %d)", MC_PresentName (name, i, f, 0), v,
+				what, lo, hi);
 	}
 	return true;
 }
