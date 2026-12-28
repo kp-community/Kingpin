@@ -33,6 +33,23 @@ See the GNU General Public License for more details.
 //   CL_WorldTrace          the box branch                          a box entity                                       box_trace_takes_the_box_branch
 //   the entities' places   their states' (origins NULL), or the    drawn places in the range's order, across the      drawn_origins_*
 //                          view's origins                          ring's end
+//
+// Partitions of an entity's own shape (the view's shapes; the eshape_* cases). CM_EntityShapeTrace is recorded with the
+// entity's shape and answered by its origin:
+//
+//   what                   partition                               representative input                               case
+//   the target             a turned box, a ball                    kind BOX at angles {10, 30, 20}; kind BALL          eshape_target_*
+//   the mover              a point, an upright box (made upright   CL_WorldTrace with no size and with a box;         eshape_target_*
+//                          by CMO_Upright), a turned box, a        CL_WorldShapeTrace with each shape
+//                          sphere; the entities' mask
+//   which entities         packed solid 0: never asked; 31: its    a shape beside a packed solid of 0 and of 31       eshape_ignored_by_solid
+//                          inline model, the shape ignored
+//   the angles             not finite: the packed box              NaN, +inf, -inf in each angle                      eshape_angles_not_finite
+//   no shape               shapes NULL, or every kind none: the    a box entity and a brush model, every trace        eshape_none_is_the_hull
+//                          hull, the same calls and answers
+//   the entities' places   the view's origins, the ring's slot     a shape in the ring's last slot and its first      eshape_drawn_origins
+//   the see-through trace  a shaped alpha entity passed, a shaped  an alpha shape at 0.25, a solid one at 0.6         eshape_through_alpha
+//                          solid one met
 #include <math.h>
 #include <stdint.h>
 #include "acutest.h"
@@ -819,6 +836,261 @@ static void test_drawn_origins_point_contents (void)
 	TEST_CHECK (CL_WorldPointContents (&w, at_state) == 0);
 }
 
+// each slot's own shape, the view's shapes when a case gives it
+static cmentshape_t	ent_shapes[RING];
+
+static const vec3_t	eshape_mins = {-32, -8, -12}, eshape_maxs = {32, 8, 20};		// a long, narrow box
+static const vec3_t	eball_mins = {-4, -12, -12}, eball_maxs = {20, 12, 12};		// a ball of radius 12 about (8, 0, 0)
+
+// the entity in slot has its own shape of this kind and mins..maxs; the view gets the shapes
+static void ent_shape (cl_world_t *w, int slot, int kind, const vec3_t mins, const vec3_t maxs)
+{
+	ent_shapes[slot].kind = kind;
+	VectorCopy (mins, ent_shapes[slot].mins);
+	VectorCopy (maxs, ent_shapes[slot].maxs);
+	w->shapes = ent_shapes;
+}
+
+static qboolean same_vec (const vec3_t a, const vec3_t b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+static void eshape_open (void)
+{
+	world_open ();
+	memset (ent_shapes, 0, sizeof(ent_shapes));
+}
+
+// the call is CM_EntityShapeTrace's against the slot's shape at origin x, y 0, z 0 and the slot's angles, under mask
+static qboolean is_entity_call (const fake_shapecall_t *call, int slot, float x, int mask)
+{
+	const cmentshape_t	*e = &ent_shapes[slot];
+	vec3_t				origin = {x, 0, 0};
+
+	return call->transformed && call->headnode == -1 && call->entity.kind == e->kind
+		&& same_vec (call->entity.mins, e->mins) && same_vec (call->entity.maxs, e->maxs)
+		&& same_vec (call->origin, origin) && same_vec (call->angles, ents[slot].angles) && call->mask == mask;
+}
+
+// the mover of the call is the box mins..maxs, upright
+static qboolean is_upright (const fake_shapecall_t *call, const vec3_t mins, const vec3_t maxs)
+{
+	int		i;
+
+	if (call->sphere)
+		return false;
+	for (i = 0 ; i < 3 ; i++)
+	{
+		if (call->box.axis[i][0] != (i == 0) || call->box.axis[i][1] != (i == 1) || call->box.axis[i][2] != (i == 2))
+			return false;
+	}
+	return same_vec (call->box.mins, mins) && same_vec (call->box.maxs, maxs);
+}
+
+// one target: a point and an upright box (CL_WorldTrace), the turned box and the sphere (CL_WorldShapeTrace) each make one
+// CM_EntityShapeTrace call with the mover, the entity's shape, origin and angles and the entities' mask, and the packed box
+// is never made; the answer is the entity's
+static void eshape_target (int kind, const vec3_t mins, const vec3_t maxs)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		start = {0, 0, 0}, end = {200, 0, 0}, none = {0, 0, 0}, bmins = {-16, -16, -24}, bmaxs = {16, 16, 32};
+	vec3_t		at = {100, 0, 0};
+	cl_clip_t	clip = {CONTENTS_SOLID, CONTENTS_MONSTER, PLAYER};
+	int			mover;
+
+	for (mover = 0 ; mover < 2 + NUM_SHAPES ; mover++)
+	{
+		eshape_open ();
+		ent_box (0, 5, 100, 16, 24, 40);
+		VectorSet (ents[0].angles, 10, 30, 20);
+		w = view (0, 1);
+		ent_shape (&w, 0, kind, mins, maxs);
+		FakeCM_EntityShapeAnswer (at, 0.25f, CONTENTS_MONSTER);
+		if (mover == 0)
+			t = CL_WorldTrace (&w, start, none, none, end, &clip);
+		else if (mover == 1)
+			t = CL_WorldTrace (&w, start, bmins, bmaxs, end, &clip);
+		else
+			t = shape_x (shapes[mover - 2], &w, &clip);
+
+		TEST_CHECK (t.fraction == 0.25f && t.endpos[0] == 50 && t.ent == (struct edict_s *)&ents[0]);
+		TEST_CHECK (t.contents == CONTENTS_MONSTER);
+		TEST_CHECK (fake_shapecall_count == (mover < 2 ? 1 : 2));		// a shape trace asks the map first
+		TEST_CHECK (is_entity_call (&fake_shapecalls[fake_shapecall_count - 1], 0, 100, CONTENTS_MONSTER));
+		if (mover == 0)
+			TEST_CHECK (is_upright (&fake_shapecalls[0], none, none));
+		else if (mover == 1)
+			TEST_CHECK (is_upright (&fake_shapecalls[0], bmins, bmaxs));
+		else
+			TEST_CHECK (is_shape (&fake_shapecalls[1], shapes[mover - 2]));
+		TEST_CHECK (same_vec (fake_box_mins, vec3_origin) && same_vec (fake_box_maxs, vec3_origin));
+		TEST_MSG ("kind %d, mover %d", kind, mover);
+	}
+}
+
+static void test_eshape_target_turned_box (void)
+{
+	eshape_target (CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+}
+
+static void test_eshape_target_ball (void)
+{
+	eshape_target (CM_ENTSHAPE_BALL, eball_mins, eball_maxs);
+}
+
+// a packed solid of 0 is never asked, shape or not; 31 is its inline model, turned by its angles, whatever its shape
+static void test_eshape_ignored_by_solid (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	int			i;
+
+	eshape_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	ents[0].solid = 0;
+	w = view (0, 1);
+	ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.ent == NULL && fake_shapecall_count == 0);
+
+	for (i = 0 ; i < NUM_SHAPES ; i++)
+	{
+		eshape_open ();
+		ent_model (0, 7, 50, 8, CONTENTS_SOLID);
+		ents[0].angles[1] = 90;
+		w = view (0, 1);
+		ent_shape (&w, 0, CM_ENTSHAPE_BALL, eball_mins, eball_maxs);
+		t = trace_x (&w, &player_clip);
+		TEST_CHECK (t.fraction == 0.21f && t.ent == (struct edict_s *)&ents[0] && fake_shapecall_count == 0);
+
+		FakeCM_ShapeAnswer (models[1].headnode, 0.2f, CONTENTS_SOLID);
+		t = shape_x (shapes[i], &w, &player_clip);
+		TEST_CHECK (t.fraction == 0.2f && t.ent == (struct edict_s *)&ents[0]);
+		TEST_CHECK (fake_shapecall_count == 2 && fake_shapecalls[1].headnode == models[1].headnode);
+		TEST_CHECK (fake_shapecalls[1].angles[1] == 90 && fake_shapecalls[1].entity.kind == CM_ENTSHAPE_NONE);
+		TEST_MSG ("shape %d", i);
+	}
+}
+
+// angles that are not finite: the entity is its packed box, upright
+static void test_eshape_angles_not_finite (void)
+{
+	const float	bad[] = { NAN, INFINITY, -INFINITY };
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		at = {100, 0, 0};
+	int			i, axis;
+
+	for (i = 0 ; i < (int)(sizeof(bad) / sizeof(bad[0])) ; i++)
+	{
+		for (axis = 0 ; axis < 3 ; axis++)
+		{
+			eshape_open ();
+			ent_box (0, 5, 100, 16, 24, 40);
+			ents[0].angles[axis] = bad[i];
+			w = view (0, 1);
+			ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+			FakeCM_EntityShapeAnswer (at, 0.1f, CONTENTS_MONSTER);
+			t = trace_x (&w, &player_clip);
+			TEST_CHECK (t.endpos[0] == 84 && t.ent == (struct edict_s *)&ents[0] && fake_shapecall_count == 0);
+			TEST_CHECK (fake_box_maxs[0] == 16 && fake_box_mins[2] == -24 && fake_box_maxs[2] == 40);
+			TEST_MSG ("value %d, angle %d", i, axis);
+		}
+	}
+}
+
+// a view without shapes and a view whose every shape is none give the same calls and answers
+static void test_eshape_none_is_the_hull (void)
+{
+	cl_world_t			w;
+	trace_t				t[2][2 + NUM_SHAPES];
+	fake_shapecall_t	calls[2][FAKE_MAX_SHAPECALLS];
+	int					counts[2], with, k;
+	vec3_t				bmins = {-16, -16, -24}, bmaxs = {16, 16, 40};
+
+	for (with = 0 ; with < 2 ; with++)
+	{
+		eshape_open ();
+		ent_box (0, 5, 100, 16, 24, 40);
+		VectorSet (ents[0].angles, 10, 30, 20);
+		ent_model (1, 7, 150, 8, CONTENTS_SOLID);
+		FakeCM_ShapeAnswer (CM_HeadnodeForBox (bmins, bmaxs), 0.6f, CONTENTS_MONSTER);
+		FakeCM_ShapeAnswer (models[1].headnode, 0.3f, CONTENTS_SOLID);
+		w = view (0, 2);
+		if (with)
+			w.shapes = ent_shapes;		// every kind none
+		t[with][0] = trace_x (&w, &player_clip);
+		t[with][1] = alpha_x (&w, &player_clip);
+		for (k = 0 ; k < NUM_SHAPES ; k++)
+			t[with][2 + k] = shape_x (shapes[k], &w, &player_clip);
+		counts[with] = fake_shapecall_count;
+		memcpy (calls[with], fake_shapecalls, sizeof(fake_shapecalls));
+	}
+
+	TEST_CHECK (counts[0] == counts[1] && counts[0] == 2 * (1 + 2));		// each shape trace: the map, the box, the model
+	TEST_CHECK (memcmp (calls[0], calls[1], sizeof(calls[0])) == 0);
+	for (k = 0 ; k < 2 + NUM_SHAPES ; k++)
+	{
+		TEST_CHECK (t[0][k].fraction == t[1][k].fraction && same_vec (t[0][k].endpos, t[1][k].endpos));
+		TEST_CHECK (t[0][k].ent == t[1][k].ent && t[0][k].contents == t[1][k].contents);
+		TEST_CHECK (same_vec (t[0][k].plane.normal, t[1][k].plane.normal));
+		TEST_CHECK (t[0][k].startsolid == t[1][k].startsolid && t[0][k].allsolid == t[1][k].allsolid);
+		TEST_MSG ("trace %d", k);
+	}
+}
+
+// a shape in the ring's last slot and one in its first: each is read from its own slot and met where it is drawn
+static void test_eshape_drawn_origins (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		at = {60, 0, 0};
+
+	eshape_open ();
+	ent_box (RING - 1, 5, 100, 16, 24, 40);
+	ent_box (0, 6, 30, 8, 24, 40);
+	w = view (RING - 1, 2);
+	ent_shape (&w, RING - 1, CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+	ent_shape (&w, 0, CM_ENTSHAPE_BALL, eball_mins, eball_maxs);
+	w.origins = drawn;
+	FakeCM_EntityShapeAnswer (at, 0.25f, CONTENTS_MONSTER);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[RING - 1] && t.fraction == 0.25f);
+	TEST_CHECK (fake_shapecall_count == 2);
+	TEST_CHECK (is_entity_call (&fake_shapecalls[0], RING - 1, 60, MASK_PLAYERSOLID));
+	TEST_CHECK (is_entity_call (&fake_shapecalls[1], 0, 180, MASK_PLAYERSOLID));
+}
+
+// the see-through trace passes a shaped entity drawn with alpha surfaces and stops at the shaped solid one behind it
+static void test_eshape_through_alpha (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		at_alpha = {50, 0, 0}, at_solid = {120, 0, 0};
+
+	eshape_open ();
+	ent_box (0, 5, 50, 8, 24, 40);
+	ents[0].renderfx2 = RF2_SURF_ALPHA;
+	ent_box (1, 6, 120, 8, 24, 40);
+	w = view (0, 2);
+	ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+	ent_shape (&w, 1, CM_ENTSHAPE_BALL, eball_mins, eball_maxs);
+	FakeCM_EntityShapeAnswer (at_alpha, 0.25f, CONTENTS_MONSTER);
+	FakeCM_EntityShapeAnswer (at_solid, 0.6f, CONTENTS_MONSTER);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0] && t.fraction == 0.25f);
+
+	fake_shapecall_count = 0;
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[1] && t.fraction == 0.6f);
+	TEST_CHECK (fake_shapecall_count == 3);		// both, then the solid one alone
+	TEST_CHECK (is_entity_call (&fake_shapecalls[0], 0, 50, MASK_PLAYERSOLID));
+	TEST_CHECK (is_entity_call (&fake_shapecalls[1], 1, 120, MASK_PLAYERSOLID));
+	TEST_CHECK (is_entity_call (&fake_shapecalls[2], 1, 120, MASK_PLAYERSOLID));
+}
+
 TEST_LIST = {
 	{ "map_only_hit", test_map_only_hit },
 	{ "no_hit_leaves_the_trace_alone", test_no_hit_leaves_the_trace_alone },
@@ -856,5 +1128,12 @@ TEST_LIST = {
 	{ "drawn_origins_oriented_trace", test_drawn_origins_oriented_trace },
 	{ "drawn_origins_through_alpha", test_drawn_origins_through_alpha },
 	{ "drawn_origins_point_contents", test_drawn_origins_point_contents },
+	{ "eshape_target_turned_box", test_eshape_target_turned_box },
+	{ "eshape_target_ball", test_eshape_target_ball },
+	{ "eshape_ignored_by_solid", test_eshape_ignored_by_solid },
+	{ "eshape_angles_not_finite", test_eshape_angles_not_finite },
+	{ "eshape_none_is_the_hull", test_eshape_none_is_the_hull },
+	{ "eshape_drawn_origins", test_eshape_drawn_origins },
+	{ "eshape_through_alpha", test_eshape_through_alpha },
 	{ NULL, NULL }
 };
