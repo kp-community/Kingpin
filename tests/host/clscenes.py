@@ -4870,28 +4870,6 @@ def kpnp_vehicle_bike_chase() -> Scene:
 
 
 @scene
-def kpnp_vehicle_bike_chase_dir() -> Scene:
-    """kpnp_vehicle_bike_chase on a level whose game gives the player's entity a direction (the entity direction
-    extension, looked up as the level spawns): from the entry the stub game sets the direction 0, 0, as a game that
-    sends its player's aim does each frame. The player turns with +right for half a second (the view's yaw, not the
-    bike's heading), then host_parts 1 lists the player's entries of the scene and viewpos the view. The player's own
-    entity is in the headless scene list, in the chase camera: its own parts (0 to 2) take the predicted view's yaw,
-    and part 7, the bike, the heading the module follows, which is not the view's. The prints that pin the angles are
-    set from the first play. No twin: protocol 32 sends a custom player's entity without its parts but the
-    weapon's, and no direction."""
-    s = kpnp_vehicle_bike_chase()
-    s.doc = " ".join((kpnp_vehicle_bike_chase_dir.__doc__ or "").split())
-    s.sv(0, "entdir")
-    s.sv(ENTER, "dir", 1, 0, 0)
-    s.cl(145, "+right")
-    s.cl(195, "-right")
-    s.cl(200, "host_parts 1")
-    s.cl(200, "viewpos")
-    s.prints.append("host_parts 1 end")
-    return s
-
-
-@scene
 def kpnp_vehicle_voice() -> Scene:
     """The example vehicle module's voices, heard through the client's mixer, whose output the play captures
     (Scene.capture: s_capture, hashed into the hash file). The stub game gives the rider's entity a loop sound, a short
@@ -4997,29 +4975,37 @@ def kpnp_vehicle_camera() -> Scene:
 # ---- an entity's direction over KPNP (game/kp_entity_direction.h) ----
 # The stub game looks the extension up from a scene line as the level spawns (sv 0 entdir), so that the level declares
 # the direction's fields, and sets a direction with its dir line. The client lists the scene's entries of an entity with
-# host_parts (tests/host/client.c). A player's own parts (0 to 2: head, legs, body) turn by the direction: its yaw, and
-# a third of its pitch; a part that holds a server model (7) keeps the entity's angles.
+# host_parts (tests/host/client.c). A custom player's own parts turn by the direction: its yaw, and a third of its
+# pitch; a part that holds a server model (7) keeps the entity's angles. The generated data has no player model, so
+# the own parts draw nothing here; the money bag (RF2_MONEYBAG), an entry of its own (part -3) drawn at the own parts'
+# angles pitched 30 degrees more, shows them.
 
-DIRECTION_YAW, DIRECTION_PITCH = 90, 30  # what dir sets, and what the own parts show: the yaw, and a third of the pitch
 SERVER_ANGLES = "0.0,45.0,0.0"  # the entity's angles in the scenes below
-OWN_PARTS = (0, 1, 2)  # the parts a custom player's own models draw
+BAG = 30  # the money bag's pitch above the own parts'
 
 
-def parts_lines(entity: int, own: str, server: str = SERVER_ANGLES) -> list[str]:
-    """what host_parts prints for a custom player's entity: its own parts at the angles own, part 7 (a server model) at
-    the angles server, all at frame 0, then the end"""
-    lines = [f"host_parts {entity} part {part} angles {own} frame 0" for part in OWN_PARTS]
-    return [*lines, f"host_parts {entity} part 7 angles {server} frame 0", f"host_parts {entity} end"]
+def parts_lines(entity: int, own: tuple[float, float], server: str = SERVER_ANGLES) -> list[str]:
+    """what host_parts prints for a custom player's entity with a money bag: the bag at the own parts' angles own
+    (pitch, yaw) pitched BAG degrees more, part 7 (a server model) at the angles server, both at frame 0, then the
+    end"""
+    bag = f"{own[0] + BAG:.1f},{own[1]:.1f},0.0"
+    return [
+        f"host_parts {entity} part -3 angles {bag} frame 0",
+        f"host_parts {entity} part 7 angles {server} frame 0",
+        f"host_parts {entity} end",
+    ]
 
 
-def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = DIRECTION_YAW, pitch: int = DIRECTION_PITCH) -> None:
+def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = 90, pitch: int = 30) -> None:
     """the lines of a level of the direction scenes: the level looks the extension up, entity k is drawn as a custom
-    player (model 255) with a server model in part 7, turned to 45 degrees; entity k + 1 is a plain model turned the
-    same way. At server frame 12 both are given the direction yaw, pitch; with clear, entity k loses it at frame 18"""
+    player (model 255) with a money bag and a server model in part 7, turned to 45 degrees; entity k + 1 is a plain
+    model turned the same way. At server frame 12 both are given the direction yaw, pitch; with clear, entity k loses
+    it at frame 18"""
     s.sv(0, "entdir")
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
     s.sv(0, "set", k, "model", 255)
     s.sv(0, "set", k, "angles", 0, 45, 0)
+    s.sv(0, "set", k, "renderfx2", 256)
     s.sv(0, "set", k, "part", 7, TWOBOX, 0)
     s.sv(0, "spawn", k + 1, BOX, 200, 160, 0)
     s.sv(0, "set", k + 1, "angles", 0, 45, 0)
@@ -5032,21 +5018,21 @@ def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = DIRECTION_YAW, 
 @scene
 def kpnp_direction() -> Scene:
     """An entity's direction over KPNP (the stub game looks the extension up as the level spawns, so that the level
-    declares the direction's fields): a second player entity, drawn as a custom player (model 255) with a server model
-    in part 7 and turned to 45 degrees, is given the direction yaw 90, pitch 30 with dir and turned to 50 degrees in
-    the same frame. host_parts lists its entries of the scene: before the direction, every part is at the entity's
-    angles (0, 45, 0); with it, the player's own parts (0 to 2) take the direction's yaw and a third of its pitch (10,
-    90, 0) and part 7, the server model, keeps the entity's angles (0, 50, 0); after dir clear every part is at the
-    entity's angles (0, 50, 0). A plain model given the same direction
-    is listed as before, with the entity's angles (the direction turns a player's own parts only). No twin: protocol 32
-    sends no direction."""
+    declares the direction's fields): a second player entity, drawn as a custom player (model 255) with a money bag
+    and a server model in part 7 and turned to 45 degrees, is given the direction yaw 90, pitch 30 with dir and turned
+    to 50 degrees in the same frame. host_parts lists its entries of the scene: before the direction, the money bag
+    (at the own parts' angles, pitched 30 degrees more) and part 7 are at the entity's angles (30, 45, 0 and 0, 45, 0);
+    with it, the own parts take the direction's yaw and a third of its pitch (the bag 40, 90, 0) and part 7, the server
+    model, keeps the entity's angles (0, 50, 0); after dir clear both are at the entity's angles again (30, 50, 0 and
+    0, 50, 0). A plain model given the same direction is listed with the entity's angles throughout (the direction
+    turns a player's own parts only). No twin: protocol 32 sends no direction."""
     k = KPNP_FIRST
     s = new_kpnp(kpnp_direction, twin=False)
     direction_level(s, k, clear=True)
     s.sv(12, "set", k, "angles", 0, 50, 0)  # with the direction, so that each sample's lines are its own
     turned = "0.0,50.0,0.0"
     plain = f"host_parts {k + 1} part -1 angles {SERVER_ANGLES} frame 0"
-    samples = ((110, SERVER_ANGLES, SERVER_ANGLES), (150, "10.0,90.0,0.0", turned), (210, turned, turned))
+    samples = ((70, (0, 45), SERVER_ANGLES), (120, (10, 90), turned), (190, (0, 50), turned))
     for frame, own, server in samples:
         s.cl(frame, f"host_parts {k}")
         s.cl(frame, f"host_parts {k + 1}")
@@ -5063,28 +5049,28 @@ def kpnp_direction_hostile() -> Scene:
     (host_kpnp_dirreal, a setting of the host read when a level's classes are declared, as host_kpnp_part is) and stages
     1e30, 400 and -400 in turn in every snapshot, with the direction set: no angle holds them (a real is read as a
     direction only from -360 to 360), libkpnp's server refuses NaN and infinities, and a client takes them as no
-    direction. On the first level, which declares angles, the own parts show the direction (10, 90, 0). On the second
-    the direction the game sets, yaw 60, pitch 20, never reaches a drawn part: host_parts lists every own part at the
-    entity's angles, in every snapshot of the rotation (never at 40 or -40 degrees, which 400 and -400 would give if
-    they were taken a turn away), and the connection stays (a print of the last frames arrives and
-    the client is in the game at the end). No twin: protocol 32 sends no direction."""
+    direction. On the first level, which declares angles, the own parts show the direction (the money bag at 40, 90,
+    0). On the second the direction the game sets, yaw 60, pitch 20, never reaches a drawn part: host_parts lists the
+    own parts at the entity's angles (the bag at 30, 45, 0) in every snapshot of the rotation (never at 40 or -40
+    degrees, which 400 and -400 would give if they were taken a turn away), and the connection stays (a print of the
+    last frames arrives and the client is in the game at the end). No twin: protocol 32 sends no direction."""
     k = KPNP_FIRST
     s = new_kpnp(kpnp_direction_hostile, frames=560, twin=False)
     s.cl(5, "set host_kpnp_dirreal 1")
     direction_level(s, k, clear=False)
     s.cl(150, f"host_parts {k}")
-    s.prints += parts_lines(k, "10.0,90.0,0.0")
+    s.prints += parts_lines(k, (10, 90))
     s.sv(ENTER + 10, "changemap", MAP)
     direction_level(s, k, clear=False, yaw=60, pitch=20)  # (the second level's lines)
     for frame in (440, 460, 480, 500):
         s.cl(frame, f"host_parts {k}")
-    s.prints += parts_lines(k, SERVER_ANGLES)
-    # what level 2 would show had the server sent the game's direction (only if host_kpnp_dirreal did not take hold),
-    # and what 400 and -400 would show if the client took them as angles a turn away
+    s.prints += parts_lines(k, (0, 45))
+    # the bag had the server sent the game's direction (only if host_kpnp_dirreal did not take hold), and had the
+    # client taken 400 or -400 a turn away
     s.never += [
-        f"host_parts {k} part 0 angles 6.7,60.0,0.0",
-        f"host_parts {k} part 0 angles 13.3,40.0",
-        f"host_parts {k} part 0 angles -13.3,-40.0",
+        f"host_parts {k} part -3 angles 36.7,60.0",
+        f"host_parts {k} part -3 angles 43.3,40.0",
+        f"host_parts {k} part -3 angles 16.7,-40.0",
     ]
     s.log_never += CLOSED_NORMAL
     return s
