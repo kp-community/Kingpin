@@ -35,6 +35,13 @@ See the GNU General Public License for more details.
  * it declares KP_direction.y and .x as reals, as a server may, and each snapshot of that level stages 1e30, 400 and
  * -400 in turn for every entity, with the direction set: values no angle holds, which the client reads as no direction
  * (the scene kpnp_direction_hostile). They are finite, as the library's server refuses NaN and infinities.
+ * With --wrap=MSG_KpnpShapeRow, the server's staging of an entity's shape comes here, and is passed on as it is; with
+ * the setting host_kpnp_shapereal 1 a level declared after it declares the shape's six lengths as reals, and each
+ * snapshot of that level stages one of five shapes in turn in place of the entity's own: a box of 1e30, a box of 5000,
+ * a ball whose cube has unequal sides, a box with no thickness on one axis and kind 9, which the client takes as no
+ * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from a
+ * float of the row that is not otherwise sent, and each snapshot stages 300 in it while the setting is 2, a value no
+ * byte holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
@@ -117,6 +124,45 @@ static const struct kpnp_class_desc *DirectionReals (const struct kpnp_class_des
 }
 
 static qboolean	dir_real;		// the level's classes were declared with the direction as reals
+static int		shape_real;		// host_kpnp_shapereal when the level's classes were declared: 1 the lengths as reals, 2 the kind
+
+// KP_shape.kind read from a float of the row (the direction's pitch, which a level that declares no direction does not
+// send) in place of its byte
+static const kpnp_field_bind	kind_real = {sizeof(kpnp_field_bind), KPNP_CT_F32, 0, "KP_shape.kind",
+	offsetof (msgk_entity_t, direction), 1, sizeof(float), 0, 0};
+
+// the classes with the entity class's shape declared as reals (form 1, encoding 0): the six lengths, and with kind the
+// kind too, from the float of kind_real
+static const struct kpnp_class_desc *ShapeReals (const struct kpnp_class_desc *classes, size_t count, qboolean kind)
+{
+	static kpnp_class_desc	copy[8];
+	static kpnp_field_desc	fields[64];
+	size_t					i, j;
+
+	if (count > sizeof(copy) / sizeof(copy[0]))
+		return classes;
+	memcpy (copy, classes, count * sizeof(*classes));
+	for (i = 0; i < count; i++)
+	{
+		if (strcmp (copy[i].name, "kp.entity") || copy[i].field_count > sizeof(fields) / sizeof(fields[0]))
+			continue;
+		memcpy (fields, copy[i].fields, copy[i].field_count * sizeof(*fields));
+		for (j = 0; j < copy[i].field_count; j++)
+		{
+			const char	*name = fields[j].bind->name;
+
+			if (!strcmp (name, "KP_shape.kind") ? !kind : strncmp (name, "KP_shape.", 9))
+				continue;
+			fields[j].form = 1;
+			fields[j].enc = 0;
+			fields[j].param = 0;
+			if (kind && !strcmp (name, "KP_shape.kind"))
+				fields[j].bind = &kind_real;
+		}
+		copy[i].fields = fields;
+	}
+	return copy;
+}
 
 const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count)
 {
@@ -125,7 +171,12 @@ const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstat
 		declare | (Cvar_VariableString ("host_kpnp_part")[0] ? MSGK_DECLARE_WIDEPARTS : 0), count);
 
 	dir_real = Cvar_VariableValue ("host_kpnp_dirreal") != 0;
-	return dir_real ? DirectionReals (classes, *count) : classes;
+	shape_real = (int)Cvar_VariableValue ("host_kpnp_shapereal");
+	if (dir_real)
+		classes = DirectionReals (classes, *count);
+	if (shape_real == 1 || shape_real == 2)
+		classes = ShapeReals (classes, *count, shape_real == 2);
+	return classes;
 }
 
 void __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
@@ -160,6 +211,36 @@ void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float 
 	}
 	bad[0] = bad[1] = hostile[sv.framenum % 3];
 	__real_MSG_KpnpDirectionRow (row, true, bad);
+}
+
+void __real_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
+void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
+
+void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs)
+{
+	static const struct
+	{
+		int		kind;
+		vec3_t	mins, maxs;
+	} hostile[] =
+	{
+		{ 1, { -1e30f, -1e30f, -1e30f }, { 1e30f, 1e30f, 1e30f } },	// past the bound
+		{ 1, { -5000, -5000, -5000 }, { 5000, 5000, 5000 } },		// past the bound
+		{ 2, { -10, -10, -10 }, { 10, 10, 20 } },					// a ball whose cube has unequal sides
+		{ 1, { -8, -8, -8 }, { 8, 8, -8 } },						// no thickness in z
+		{ 9, { -8, -8, -8 }, { 8, 8, 8 } }							// a kind that is neither
+	};
+	const int	setting = (int)Cvar_VariableValue ("host_kpnp_shapereal");
+	int			turn = sv.framenum % (int)(sizeof(hostile) / sizeof(hostile[0]));
+
+	if (shape_real == 1 && setting == 1)
+	{
+		__real_MSG_KpnpShapeRow (row, hostile[turn].kind, hostile[turn].mins, hostile[turn].maxs);
+		return;
+	}
+	__real_MSG_KpnpShapeRow (row, kind, mins, maxs);
+	if (shape_real == 2)
+		row->direction[0] = setting == 2 ? 300 : (float)kind;
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);
