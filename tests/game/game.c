@@ -828,8 +828,6 @@ static void Scene_Ps (int argc, char **argv)
 		ps->model_parts[Scene_Int (argv[4], 0, MAX_MODEL_PARTS - 1)].modelindex = argv[5][0] ? Scene_Model (argv[5]) : 0;
 	else if (!strcmp (field, "entpart") && argc == 7)
 		Scene_Part (&ent->s, argv + 4);	// a model part of the player's entity, as set's part
-	else if (!strcmp (field, "entangles") && argc == 7)
-		Scene_Vector (argv + 4, ent->s.angles);	// the player's entity's angles, which the game sets nowhere else
 	else if (!strcmp (field, "sound") && argc == 5)
 		ent->s.sound = argv[4][0] ? Scene_Sound (argv[4]) : 0;		// the player's entity's loop sound
 	else if (!strcmp (field, "valuesound") && argc == 6)
@@ -1803,6 +1801,14 @@ static void Scene_SweepEntity (int argc, char **argv)
 	Scene_PrintTrace ("sweepent", ent, mask, status, &r);
 }
 
+// `pangles PITCH YAW ROLL`: the angles of the player's own entity (the client the player line names), which the game
+// sets nowhere else
+static void Scene_PlayerAngles (int argc, char **argv)
+{
+	Scene_Need (argc, 3, argv[2]);
+	Scene_Vector (argv + 3, Scene_Player (argv[2])->s.angles);
+}
+
 // `shapeprobe CHECK STATUS ok`, or FAIL: the count calls of one check, whose statuses s must each be expect and whose
 // outputs answered as the rules give (out_ok); the line's status is the first call's
 static void Shapeprobe_Line (const char *check, const int *s, int count, int expect, qboolean out_ok)
@@ -2277,6 +2283,7 @@ static const struct
 	{ "eshape", Scene_EntityShape },
 	{ "touching", Scene_Touching },
 	{ "sweepent", Scene_SweepEntity },
+	{ "pangles", Scene_PlayerAngles },
 	{ "shapeprobe", Scene_ShapeProbe },
 	{ "trigger", Scene_Trigger },
 	{ "changemap", Scene_ChangeMap }

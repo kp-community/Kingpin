@@ -4366,7 +4366,7 @@ def shape_lag_shot(
     s.sv(0, "entshape")
     if shape:
         s.sv(20, "player", 2)
-        s.sv(20, "ps", "entangles", *SHAPE_ROLLED)
+        s.sv(20, "pangles", *SHAPE_ROLLED)
         s.sv(20, "eshape", 2, "box", -16, -16, -24, 16, 16, 48)
         s.expect_con("eshape 2 0")
     s.expect_gaps(1)

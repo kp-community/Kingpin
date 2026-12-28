@@ -34,12 +34,13 @@ See the GNU General Public License for more details.
 //   Sweep                    BAD_ENTITY, BAD_VALUE (NULL end or out, end not finite), BAD_SOLID:    sweep_refused
 //                            out clear, endpos end or zeros
 //                            the world's sweep from end and the mask; the hit entity's number, 0    sweep
-//                            the world, -1 a miss; allsolid at the origin; out holding end
+//                            the world; -1 a miss; allsolid at the origin; out holding end          sweep_through
 //   SV_CollisionResult       allsolid; a miss; a hit (normal, contents, surface cut to 15)         result
 //   SV_EntityShapeUsed       false before a lookup of the name, true after                         used
 //   TraceEntity              an entity without a shape: the base's call and answer, before and     trace_unshaped
 //                            after the lookup; a shaped entity: CM_EntityShapeTrace with the box
-//                            upright, at its origin and angles; a SOLID_BSP entity turned          trace_shaped
+//                            upright, at its origin and angles                                     trace_shaped
+//                            a SOLID_BSP entity turned; no model, SOLID_NOT, not linked: skipped   trace_skipped
 #include "acutest.h"
 #include "fakes.h"
 // the second unit under test, with server.h (which has no include guard) and kp_collision.h
@@ -280,24 +281,22 @@ static qboolean IsClear (const kp_trace_draft1_t *r, const float *end)
 	return SameResult (r, &clear);
 }
 
-// SetBox of entity 2 with mins and maxs: its status, and the box kept when OK
-static int Box (const kp_entity_shape_draft1_t *t, float x0, float y0, float z0, float x1, float y1, float z1)
+// SetBox of entity 2 with box (mins, then maxs): its status
+static int Box (const kp_entity_shape_draft1_t *t, const float box[6])
 {
-	const float	mins[3] = { x0, y0, z0 }, maxs[3] = { x1, y1, z1 };
-
 	set_calls = 0;
-	return t->SetBox (2, mins, maxs);
+	return t->SetBox (2, box, box + 3);
 }
 
-// the box kept is mins..maxs
-static void CheckKept (float x0, float y0, float z0, float x1, float y1, float z1)
+// one box was kept for entity 2, box (mins, then maxs)
+static void CheckKept (const float box[6])
 {
 	TEST_CHECK_ (set_calls == 1 && set_number == 2 && set_shape.kind == CM_ENTSHAPE_BOX, "one box kept for 2");
-	TEST_CHECK_ (set_shape.mins[0] == x0 && set_shape.mins[1] == y0 && set_shape.mins[2] == z0, "mins %g %g %g",
-		set_shape.mins[0], set_shape.mins[1], set_shape.mins[2]);
-	TEST_CHECK_ (set_shape.maxs[0] == x1 && set_shape.maxs[1] == y1 && set_shape.maxs[2] == z1, "maxs %g %g %g",
-		set_shape.maxs[0], set_shape.maxs[1], set_shape.maxs[2]);
+	TEST_CHECK_ (Same (set_shape.mins, box) && Same (set_shape.maxs, box + 3), "kept %g %g %g, %g %g %g",
+		set_shape.mins[0], set_shape.mins[1], set_shape.mins[2], set_shape.maxs[0], set_shape.maxs[1], set_shape.maxs[2]);
 }
+
+#define BOX(...)	((const float[6]) { __VA_ARGS__ })	// mins, then maxs
 
 // the table is registered under the header's name, with the five functions
 static void test_registered (void)
@@ -349,15 +348,15 @@ static void test_box_values (void)
 
 	TEST_CHECK (t->SetBox (2, NULL, w) == KP_ENTITY_SHAPE_BAD_VALUE);
 	TEST_CHECK (t->SetBox (2, v, NULL) == KP_ENTITY_SHAPE_BAD_VALUE);
-	TEST_CHECK (Box (t, NAN, 0, 0, 1, 1, 1) == KP_ENTITY_SHAPE_BAD_VALUE);
-	TEST_CHECK (Box (t, 0, 0, 0, 1, 1, NAN) == KP_ENTITY_SHAPE_BAD_VALUE);
-	TEST_CHECK (Box (t, -INFINITY, 0, 0, 1, 1, 1) == KP_ENTITY_SHAPE_BAD_VALUE);
-	TEST_CHECK (Box (t, 0, 0, 0, 1, INFINITY, 1) == KP_ENTITY_SHAPE_BAD_VALUE);
-	TEST_CHECK (Box (t, 0, -4096.01f, 0, 1, 1, 1) == KP_ENTITY_SHAPE_BAD_VALUE);
-	TEST_CHECK (Box (t, 0, 0, 0, 1, 1, 1e30f) == KP_ENTITY_SHAPE_BAD_VALUE);
+	TEST_CHECK (Box (t, BOX (NAN, 0, 0, 1, 1, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);
+	TEST_CHECK (Box (t, BOX (0, 0, 0, 1, 1, NAN)) == KP_ENTITY_SHAPE_BAD_VALUE);
+	TEST_CHECK (Box (t, BOX (-INFINITY, 0, 0, 1, 1, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);
+	TEST_CHECK (Box (t, BOX (0, 0, 0, 1, INFINITY, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);
+	TEST_CHECK (Box (t, BOX (0, -4096.01f, 0, 1, 1, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);
+	TEST_CHECK (Box (t, BOX (0, 0, 0, 1, 1, 1e30f)) == KP_ENTITY_SHAPE_BAD_VALUE);
 	TEST_CHECK (set_calls == 0 && link_calls == 0);
-	TEST_CHECK (Box (t, -4096, -4096, -4096, 4096, 4096, 4096) == KP_ENTITY_SHAPE_OK);
-	CheckKept (-4096, -4096, -4096, 4096, 4096, 4096);
+	TEST_CHECK (Box (t, BOX (-4096, -4096, -4096, 4096, 4096, 4096)) == KP_ENTITY_SHAPE_OK);
+	CheckKept (BOX (-4096, -4096, -4096, 4096, 4096, 4096));
 }
 
 // each length is rounded to the nearest 1/8, halves away from zero, after the bound check
@@ -365,13 +364,13 @@ static void test_rounding (void)
 {
 	const kp_entity_shape_draft1_t	*t = Start (TEST_EDICTS);
 
-	TEST_CHECK (Box (t, 0.06f, 0.07f, -0.07f, 1, 1, 1) == KP_ENTITY_SHAPE_OK);
-	CheckKept (0, 0.125f, -0.125f, 1, 1, 1);
-	TEST_CHECK (Box (t, 0.0625f, -0.0625f, -3.9375f, 1, 1, 1) == KP_ENTITY_SHAPE_OK);
-	CheckKept (0.125f, -0.125f, -4, 1, 1, 1);
-	TEST_CHECK (Box (t, -4095.97f, 0, 0, 4095.97f, 1, 1) == KP_ENTITY_SHAPE_OK);	// kept: rounds to the bound
-	CheckKept (-4096, 0, 0, 4096, 1, 1);
-	TEST_CHECK (Box (t, 0, 0, 0, 4096.01f, 1, 1) == KP_ENTITY_SHAPE_BAD_VALUE);	// refused before rounding
+	TEST_CHECK (Box (t, BOX (0.06f, 0.07f, -0.07f, 1, 1, 1)) == KP_ENTITY_SHAPE_OK);
+	CheckKept (BOX (0, 0.125f, -0.125f, 1, 1, 1));
+	TEST_CHECK (Box (t, BOX (0.0625f, -0.0625f, -3.9375f, 1, 1, 1)) == KP_ENTITY_SHAPE_OK);
+	CheckKept (BOX (0.125f, -0.125f, -4, 1, 1, 1));
+	TEST_CHECK (Box (t, BOX (-4095.97f, 0, 0, 4095.97f, 1, 1)) == KP_ENTITY_SHAPE_OK);	// kept: rounds to the bound
+	CheckKept (BOX (-4096, 0, 0, 4096, 1, 1));
+	TEST_CHECK (Box (t, BOX (0, 0, 0, 4096.01f, 1, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);	// refused before rounding
 	TEST_CHECK (set_calls == 0);
 }
 
@@ -380,13 +379,13 @@ static void test_thickness (void)
 {
 	const kp_entity_shape_draft1_t	*t = Start (TEST_EDICTS);
 
-	TEST_CHECK (Box (t, 0, 0, 0, 1, 0, 1) == KP_ENTITY_SHAPE_BAD_VALUE);			// equal
-	TEST_CHECK (Box (t, 0, 0, 0, 1, 1, 0.06f) == KP_ENTITY_SHAPE_BAD_VALUE);		// 0.06 above: rounds to equal
-	TEST_CHECK (Box (t, 2, 0, 0, 1, 1, 1) == KP_ENTITY_SHAPE_BAD_VALUE);			// below
-	TEST_CHECK (Box (t, 0, 0, 0.94f, 1, 1, 1) == KP_ENTITY_SHAPE_BAD_VALUE);		// 0.94 rounds to 1, equal
+	TEST_CHECK (Box (t, BOX (0, 0, 0, 1, 0, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);			// equal
+	TEST_CHECK (Box (t, BOX (0, 0, 0, 1, 1, 0.06f)) == KP_ENTITY_SHAPE_BAD_VALUE);		// 0.06 above: rounds to equal
+	TEST_CHECK (Box (t, BOX (2, 0, 0, 1, 1, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);			// below
+	TEST_CHECK (Box (t, BOX (0, 0, 0.94f, 1, 1, 1)) == KP_ENTITY_SHAPE_BAD_VALUE);		// 0.94 rounds to 1, equal
 	TEST_CHECK (set_calls == 0);
-	TEST_CHECK (Box (t, 0, 0, 0, 0.125f, 1, 1) == KP_ENTITY_SHAPE_OK);			// 0.125 above: kept
-	CheckKept (0, 0, 0, 0.125f, 1, 1);
+	TEST_CHECK (Box (t, BOX (0, 0, 0, 0.125f, 1, 1)) == KP_ENTITY_SHAPE_OK);			// 0.125 above: kept
+	CheckKept (BOX (0, 0, 0, 0.125f, 1, 1));
 }
 
 // a ball: its centre and radius checked and rounded as lengths, the radius 1/8 or more, its cube within the bound;
@@ -486,7 +485,7 @@ static void test_sweep_refused (void)
 }
 
 // Sweep hands the world the entity, end and mask, and gives its answer as TraceEntity's result: the number of what
-// stopped it (0 the world), -1 for a miss, the origin for a sweep inside throughout; out may hold end
+// stopped it, 0 for the world
 static void test_sweep (void)
 {
 	const kp_entity_shape_draft1_t	*t = Start (TEST_EDICTS);
@@ -506,6 +505,14 @@ static void test_sweep (void)
 
 	sweep_answer.ent = test_edicts;			// the world stopped it
 	TEST_CHECK (t->Sweep (2, end, MASK_ALL, &r) == KP_ENTITY_SHAPE_OK && r.entity == 0);
+}
+
+// a sweep that nothing stopped names no entity; one inside throughout stops at the origin; out may hold end
+static void test_sweep_through (void)
+{
+	const kp_entity_shape_draft1_t	*t = Start (TEST_EDICTS);
+	const float			end[3] = { 1, 2, 3 };
+	kp_trace_draft1_t	r;
 
 	memset (&sweep_answer, 0, sizeof(sweep_answer));	// nothing stopped it
 	sweep_answer.fraction = 1;
@@ -631,8 +638,7 @@ static void test_trace_unshaped (void)
 	TEST_CHECK (SameResult (&before, &after));
 }
 
-// a shaped entity is swept as its shape, met by the box upright, at its origin and turned by its angles; a SOLID_BSP
-// entity keeps its tree, turned; a SOLID_NOT or free entity, or a SOLID_BSP one with no model, is skipped
+// a shaped entity is swept as its shape, met by the box upright, at its origin and turned by its angles
 static void test_trace_shaped (void)
 {
 	const kp_entity_shape_draft1_t	*t = Start (TEST_EDICTS);
@@ -657,7 +663,18 @@ static void test_trace_shaped (void)
 	TEST_CHECK (Same (trace_origin, test_edicts[3].s.origin));
 	TEST_CHECK (Same (trace_angles, test_edicts[3].s.angles));
 	TEST_CHECK (r.fraction == 0.25f && r.entity == 3 && r.contents == CONTENTS_MONSTER && r.plane_normal[2] == 0.7071f);
+}
 
+// a SOLID_BSP entity keeps its tree, turned by its angles; a SOLID_BSP one with no model, a SOLID_NOT one and one that
+// is not linked are skipped, a shape or not
+static void test_trace_skipped (void)
+{
+	const kp_entity_shape_draft1_t	*t = Start (TEST_EDICTS);
+	const float			start[3] = { 10, 20, 30 }, end[3] = { 400, 20, 30 }, v[3] = { -32, -8, -8 }, w[3] = { 32, 8, 8 };
+	kp_trace_draft1_t	r;
+
+	Lookup (KP_ENTITY_SHAPE_DRAFT1);
+	TEST_CHECK (t->SetBox (3, v, w) == KP_ENTITY_SHAPE_OK);
 	VectorSet (test_edicts[TEST_BSP].s.angles, 0, 90, 0);
 	TEST_CHECK (Collision ()->TraceEntity (start, NULL, NULL, end, TEST_BSP, MASK_ALL, &r) == KP_COLLISION_TRACED);
 	TEST_CHECK (box_calls == 1 && Same (trace_angles, test_edicts[TEST_BSP].s.angles));
@@ -669,7 +686,7 @@ static void test_trace_shaped (void)
 	test_edicts[3].solid = SOLID_BBOX;
 	test_edicts[3].area.prev = NULL;
 	TEST_CHECK (Collision ()->TraceEntity (start, NULL, NULL, end, 3, MASK_ALL, &r) == KP_COLLISION_SKIPPED);
-	TEST_CHECK (shape_calls == 1 && box_calls == 1 && IsClear (&r, end));
+	TEST_CHECK (shape_calls == 0 && box_calls == 1 && IsClear (&r, end));
 }
 
 TEST_LIST =
@@ -684,9 +701,11 @@ TEST_LIST =
 	{ "touching", test_touching },
 	{ "sweep_refused", test_sweep_refused },
 	{ "sweep", test_sweep },
+	{ "sweep_through", test_sweep_through },
 	{ "result", test_result },
 	{ "used", test_used },
 	{ "trace_unshaped", test_trace_unshaped },
 	{ "trace_shaped", test_trace_shaped },
+	{ "trace_skipped", test_trace_skipped },
 	{ NULL, NULL }
 };
