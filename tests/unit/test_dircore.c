@@ -35,18 +35,6 @@ static qboolean Near (float a, float b, float eps)
 	return fabs ((double)a - b) <= eps;
 }
 
-// how far a is from b, the short way round
-static double AngleOff (double a, double b)
-{
-	double	d = fmod (a - b, 360.0);
-
-	if (d >= 180)
-		d -= 360;
-	else if (d < -180)
-		d += 360;
-	return d;
-}
-
 // a turn by deg about axis (0 x, 1 y, 2 z), right-handed
 static void Rotation (int axis, double deg, mat3_t m)
 {
