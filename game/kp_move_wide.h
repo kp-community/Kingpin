@@ -44,8 +44,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_VALUE    level NULL; or for an axis mins not below maxs, or either outside -268,435,455 to 268,435,455
 //   UNAVAILABLE  the server cannot serve a wide level now: a server built without KPNP, a dedicated server whose sv_kpnp
 //                is 0 (no one could join), any level that is not a game (a cinematic, a demo, a picture), and a game
-//                whose own player is not on KPNP (cl_kpnp 0, a game folder KPNP refuses). Otherwise a listen server or
-//                single player can: the server plays its own player over KPNP whatever sv_kpnp says
+//                whose KPNP is off (it could not be set up, or it could not declare an earlier level of this game).
+//                Otherwise a listen server or single player can: the server plays its own player over KPNP whatever
+//                sv_kpnp says
 //   OK           the level is wide; a second call during the same SpawnEntities replaces the first
 // The server checks the bounds' range, keeps them and prints them in one developer line; nothing else reads them, and
 // neither SetPos nor Pmove tests a position against them. Every level starts classic: a library declares again in each
@@ -113,13 +114,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //  - It is not an open level (KP-RFC 0003, Section 7.1). Protocol 32 clients are refused, and dropped at the change to
 //    it. The server's own player plays over KPNP through the in-memory loopback, whatever sv_kpnp and maxclients say;
 //    remote KPNP players may join only when sv_kpnp is 1 (a listen server with sv_kpnp 0 prints that only the host can
-//    join). A game whose own player is not on KPNP (cl_kpnp 0, a build without KPNP, a game whose KPNP is off) cannot
-//    play a wide level.
+//    join). An own player with cl_kpnp 0 is refused, with a line that says to set it to 1. If KPNP cannot declare the
+//    level, the level does not start.
 //  - The server's own player is on KPNP from the game's first level, so the change to a wide level does not reconnect
-//    it, and neither does any other change of level. Only a local protocol 32 player (cl_kpnp 0, a build without KPNP,
-//    a game whose KPNP is off) is told to connect again at the change to a level beyond protocol 32: the library then
-//    hears ClientDisconnect for it, then ClientConnect and ClientBegin, as for a player who leaves and joins. A library
-//    that carries a player's state from level to level (inventory, health) keeps it itself across that disconnect.
+//    it, and neither does any other change of level. A local protocol 32 player (cl_kpnp 0) is sent away at the change
+//    to a level beyond protocol 32: the library hears ClientDisconnect for it, and ClientConnect and ClientBegin only
+//    when it connects again over KPNP. A library that carries a player's state from level to level (inventory, health)
+//    keeps it itself across that disconnect.
 //  - The level's movement (LEVEL's movement and move_id) is "kp.pmove.wide" with the identity "KP_DRAFT_MOVE_WIDE_1";
 //    while the server runs a movement module, "kp.movecode.wide" with the module's SHA-256, and the client predicts
 //    with the module, wide. The player record's pm.origin and pm.velocity come from the slot's wide position.
