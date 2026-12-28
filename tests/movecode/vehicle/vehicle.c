@@ -91,7 +91,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * (unless the game moved the player since), so slow acceleration and coasting survive the rounding.
  *
  * The local words (the engine reads them after each step, for the client's presentation and for the logs; none is sent):
- * 14 floats, then 1 integer; the numbers are LW_* below.
+ * 22 floats, then 5 integers; the numbers are LW_* below.
  *   0, 1    speed along the ground, and the whole speed, units a second
  *   2       yaw rate, radians a second, to the left
  *   3, 4    the front and rear tyres' slip angles, radians
@@ -102,12 +102,27 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   9, 10   the skid's pitch (0.8 to 1.2 by speed) and volume (the slip)
  *   11, 12  the bike's lean, radians, and its rate (0 for the car)
  *   13      the gear (-1 reverse, 1 to 5)
- *   14      (integer) the wheels' contact bits, as record word 22
+ *   14 to 21  the car's four list voices, a pitch then a volume each (the bike's are 0 and unread): the engine's speed
+ *           over its layer's, held to KPM_PRESENT_MIN_PITCH to KPM_PRESENT_MAX_PITCH, and its share of the blend of
+ *           two layers times the load (on load: the throttle that drives the vehicle the way its gear points; off
+ *           load: what is left of it). Voices 0 and 1 are the pair on load, 4 and 5 (words 18 to 21) the pair off load
+ *   22      (integer) the wheels' contact bits, as record word 22
+ *   23 to 26  (integer) the sound list's entry of each of the four list voices: 0 to 2 on load, 3 to 5 off load
  *
  * The presentation (one entry for each type; its numbers are at the end of the file): the chase camera, the field of
- * view by speed, the look into a turn, the shake, the wheels' smoke, two voices (the engine's, on the rider's entity
- * loop sound, and the skid's, on the sound of movement value 3) and the camera's turn to the player's aim; the bike's
- * also a status-bar stat from a record word, with its numbers in movement values 6 to 8.
+ * view by speed, the look into a turn, the shake, the wheels' smoke, the voices and the camera's turn to the player's
+ * aim; the bike's also a status-bar stat from a record word, with its numbers in movement values 6 to 8. The bike's two
+ * voices are the engine's, on the rider's entity loop sound, and the skid's, on the sound of movement value 3.
+ *
+ * The car's engine is recorded in three layers, each at an engine speed (layer_rpm: 2000, 4000 and 6000 revolutions a
+ * minute), on load and off load: the sound list holds six names, the three on load (entries 0 to 2) then the three off
+ * load (3 to 5). Two cross-fading pairs of list voices play them, voices 0 and 1 on load and 4 and 5 off load, and the
+ * skid is voice 2. Between layers k and k + 1, layer k plays on the pair's voice k & 1 with share 1 - t and layer k + 1
+ * on the other with share t, t from 0 at layer k's engine speed to 1 at layer k + 1's (below the first layer and above
+ * the last, one layer plays alone). A voice keeps its layer while it is heard: when the layer it should play differs from
+ * the one it had at the command's start its volume is 0 for the command, and only then does its entry move. A layer
+ * past a pair's first goes to the voice of its own parity, so each voice holds a layer from the first step (voice 1 of
+ * each pair the second layer, at volume 0). The pair on load plays at the load, the pair off load at one less it.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -184,23 +199,30 @@ typedef struct
 _Static_assert (sizeof (record_t) == RECORD_WORDS * 4, "the record is 24 words");
 _Static_assert (offsetof (record_t, gear) == RECORD_FLOATS * 4, "the record's floats come first");
 
+#define NUM_LAYERS		3			// the engine's recorded layers, on load and off load
+#define LAYER_VOICES	4			// the car's list voices: voices 0 and 1 on load, 4 and 5 off load
+
 // the local words the step leaves for the engine: floats, then one integer
 enum
 {
 	LW_SPEED, LW_TOTAL, LW_YAW_RATE, LW_FRONT_SLIP, LW_REAR_SLIP, LW_SLIP, LW_SHAKE, LW_ENGINE_PITCH, LW_ENGINE_VOLUME,
 	LW_SKID_PITCH, LW_SKID_VOLUME, LW_LEAN, LW_LEAN_RATE, LW_GEAR,
-	LW_FLOATS,
-	LW_CONTACT = LW_FLOATS,		// the integer word
-	LW_WORDS
+	LW_LAYERS,					// the car's list voices: the pitch, then the volume, of each in turn
+	LW_FLOATS = LW_LAYERS + 2 * LAYER_VOICES,
+	LW_CONTACT = LW_FLOATS,		// the integer words
+	LW_ENTRY,					// the sound list's entry of each list voice
+	LW_WORDS = LW_ENTRY + LAYER_VOICES
 };
 
 typedef struct
 {
 	float		f[LW_FLOATS];
 	int32_t		contact;
+	int32_t		entry[LAYER_VOICES];
 } local_t;
 
-_Static_assert (sizeof (local_t) == LW_WORDS * 4, "the local words are 15");
+_Static_assert (sizeof (local_t) == LW_WORDS * 4, "the local words are 27");
+_Static_assert (offsetof (local_t, contact) == LW_FLOATS * 4, "the local floats come first");
 
 typedef struct
 {
@@ -230,6 +252,7 @@ typedef struct
 	int			carry;					// the command time left over, milliseconds
 	double		lo, hi;					// their range: the step's width, units
 	double		heading, yawrate, pitch, roll, engine, steer, lean, leanrate;
+	double		engine0;				// the engine speed the command began with
 	double		grad[2];				// the ground's rise a unit along x and along y
 	double		gravity;				// units a second squared
 	double		power, mass, grip;		// watts, kilograms, a fraction of the load
@@ -246,6 +269,16 @@ static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
 static local_t	local;		// the local words, which the step fills for the engine
 
+// the engine's recorded layers: the engine speed each was recorded at, revolutions a minute
+static const double	layer_rpm[NUM_LAYERS] = { 2000, 4000, 6000 };
+
+// the sound list: the layers on load (entries 0 to 2), then those off load (3 to 5), as the game registers them
+static const kpm_sound_t	sounds[2 * NUM_LAYERS] =
+{
+	{ "gen/on0.wav" }, { "gen/on1.wav" }, { "gen/on2.wav" }, { "gen/off0.wav" }, { "gen/off1.wav" }, { "gen/off2.wav" }
+};
+
+#define LAYER_VOICE(v)	{ KPM_VOICE_LIST, LW_LAYERS + 2 * (v), LW_LAYERS + 2 * (v) + 1, LW_ENTRY + (v) }
 #define PRESENT_WHEEL(x, y)	{ x, y, BOTTOM }		// a wheel's point: forward, left and up from the origin
 
 // the presentation, one entry for each type: the chase camera (behind and above the eye, by speed; the direction it
@@ -258,7 +291,8 @@ static const kpm_present_t	present[2] =
 	{	// the car
 		.mode = MODE_CAR,
 		.flags = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
-			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1) | KPM_PRESENT_AIM,
+			| KPM_PRESENT_VOICE0 | (KPM_PRESENT_VOICE0 << 1) | (KPM_PRESENT_VOICE0 << 2) | (KPM_PRESENT_VOICE0 << 4)
+			| (KPM_PRESENT_VOICE0 << 5) | KPM_PRESENT_AIM,
 		.speed = { 200, 1200 },
 		.distance = { 100, 150 }, .height = { 24, 32 },
 		.follow = { 5, 8 }, .spring = { 7, 12 },
@@ -273,8 +307,8 @@ static const kpm_present_t	present[2] =
 		.num_wheels = 4,
 		.wheel = { PRESENT_WHEEL (CAR_X, CAR_Y), PRESENT_WHEEL (CAR_X, -CAR_Y), PRESENT_WHEEL (-CAR_X, CAR_Y),
 			PRESENT_WHEEL (-CAR_X, -CAR_Y) },
-		.voice = { { KPM_VOICE_ENTITY, LW_ENGINE_PITCH, LW_ENGINE_VOLUME }, { VALUE_SKID_SOUND + 1, LW_SKID_PITCH,
-			LW_SKID_VOLUME } }
+		.voice = { [0] = LAYER_VOICE (0), [1] = LAYER_VOICE (1), [2] = { VALUE_SKID_SOUND + 1, LW_SKID_PITCH,
+			LW_SKID_VOLUME }, [4] = LAYER_VOICE (2), [5] = LAYER_VOICE (3) }
 	},
 	{	// the bike
 		.mode = MODE_BIKE,
@@ -307,7 +341,8 @@ static const kpm_decl_t	decl =
 	.state_floats = RECORD_FLOATS, .state_ints = RECORD_WORDS - RECORD_FLOATS, .state_offset = (int32_t)(uintptr_t)&rec,
 	.view = { 0, KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING },
 	.local_offset = (int32_t)(uintptr_t)&local, .local_floats = LW_FLOATS, .local_ints = LW_WORDS - LW_FLOATS,
-	.present_offset = (int32_t)(uintptr_t)present, .present_count = 2, .present_size = sizeof (kpm_present_t)
+	.present_offset = (int32_t)(uintptr_t)present, .present_count = 2, .present_size = sizeof (kpm_present_t),
+	.sound_offset = (int32_t)(uintptr_t)sounds, .sound_count = 2 * NUM_LAYERS
 };
 static const double	gear_top[6] = { 0, 14, 26, 40, 58, 84 };	// metres a second at the redline in each gear
 
@@ -477,7 +512,7 @@ static void read_state (sim_t *s)
 	s->yawrate = v_hold (rec.yawrate, -MAX_YAW_RATE, MAX_YAW_RATE);
 	s->pitch = v_hold (rec.pitch, -90, 90);
 	s->roll = v_hold (rec.roll, -90, 90);
-	s->engine = v_hold (rec.engine, 0, REDLINE);
+	s->engine = s->engine0 = v_hold (rec.engine, 0, REDLINE);
 	s->steer = v_hold (rec.steer, -MAX_STEER, MAX_STEER);
 	s->lean = v_hold (rec.lean, -MAX_LEAN, MAX_LEAN);
 	s->leanrate = v_hold (rec.leanrate, -100, 100);
@@ -798,8 +833,50 @@ static float leftover (double x, int32_t stored, double bound)
 	return (float)v_hold (x - stored / 8.0, -bound, bound);
 }
 
+// the layer the list voice of parity (0 or 1) plays at the engine speed rpm, and its share of the blend: between layers
+// k and k + 1, layer k plays on the voice of k's parity with 1 - t and layer k + 1 on the other with t
+static int layer_of (double rpm, int parity, double *share)
+{
+	int		k = 0;
+	double	t;
+
+	while (k < NUM_LAYERS - 2 && rpm >= layer_rpm[k + 1])
+		k++;
+	t = v_hold ((rpm - layer_rpm[k]) / (layer_rpm[k + 1] - layer_rpm[k]), 0, 1);
+	*share = (k & 1) == parity ? 1 - t : t;
+	return (k & 1) == parity ? k : k + 1;
+}
+
+// the car's four list voices: the pair on load plays by load, the pair off load by what is left of it, each layer at the
+// engine's speed over its own. A voice whose layer is not the one it had at the command's start is silent for the
+// command, so that its entry moves only while its volume is 0
+static void write_layers (const sim_t *s, double load)
+{
+	double	share, before, pitch;
+	int		v, layer;
+
+	for (v = 0 ; v < LAYER_VOICES ; v++)
+	{
+		layer = layer_of (s->engine, v & 1, &share);
+		pitch = v_hold (s->engine / layer_rpm[layer], KPM_PRESENT_MIN_PITCH, KPM_PRESENT_MAX_PITCH);
+		share *= v < 2 ? load : 1 - load;
+		if (layer_of (s->engine0, v & 1, &before) != layer)
+			share = 0;
+		local.f[LW_LAYERS + 2 * v] = (float)pitch;
+		local.f[LW_LAYERS + 2 * v + 1] = (float)share;
+		local.entry[v] = (v >> 1) * NUM_LAYERS + layer;
+	}
+}
+
+// the load on the engine, 0 to 1: the throttle t when it pushes the way the gear drives, else 0 (a brake, or the throttle
+// of the other direction)
+static double engine_load (const sim_t *s, double t)
+{
+	return t * s->gear > 0 ? (t < 0 ? -t : t) : 0;
+}
+
 // the local words from the step's end state and the command's throttle
-static void write_local (const sim_t *s, double throttle)
+static void write_local (const sim_t *s, double throttle, double load)
 {
 	double	front = s->slipf < 0 ? -s->slipf : s->slipf, rear = s->slipr < 0 ? -s->slipr : s->slipr;
 	double	slip = s->contact ? v_hold ((front > rear ? front : rear) / SLIP_FULL, 0, 1) : 0;
@@ -820,6 +897,7 @@ static void write_local (const sim_t *s, double throttle)
 	local.f[LW_LEAN_RATE] = (float)s->leanrate;
 	local.f[LW_GEAR] = (float)s->gear;
 	local.contact = s->contact;
+	write_layers (s, load);
 }
 
 // the origin drawn: between the last two steps' positions by the carry, where the box mins..maxs reaches it from the
@@ -886,7 +964,7 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	rec.gear = s->gear;
 	rec.contact = s->contact | KEPT | (s->hold > 0 ? CRASHED : 0);
 	rec.carry = s->carry;
-	write_local (s, throttle < 0 ? -throttle : throttle);
+	write_local (s, throttle < 0 ? -throttle : throttle, engine_load (s, throttle));
 }
 
 EXPORT(kp_move) void kp_move (void)

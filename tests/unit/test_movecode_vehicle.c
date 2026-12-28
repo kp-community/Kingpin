@@ -86,8 +86,10 @@ See the GNU General Public License for more details.
 #define VALUE_PRESET	4			// the movement values past power, weight and grip
 #define VALUE_GRIP		5
 #define STEP_MSEC		8			// the module's fixed step
-#define LOCAL_FLOATS	14			// the local words
-#define LOCAL_WORDS		15
+#define LOCAL_FLOATS	22			// the local words
+#define LOCAL_WORDS		27
+#define LAYER_VOICES	4			// the car's list voices: voices 0, 1, 4 and 5
+#define NUM_LAYERS		3			// the layers on load, and off load
 #define LW_SPEED		0
 #define LW_TOTAL		1
 #define LW_YAW_RATE		2
@@ -99,7 +101,9 @@ See the GNU General Public License for more details.
 #define LW_SKID_VOLUME	10
 #define LW_LEAN			11
 #define LW_GEAR			13
-#define LW_CONTACT		14
+#define LW_LAYERS		14			// the list voices' pitch and volume, each in turn
+#define LW_CONTACT		22
+#define LW_ENTRY		23			// the list voices' entries
 #define EDGE_COUNT		24			// records of edge values, before the random ones
 #define TAPE_RANDOM		20000		// records from the generator
 #define REPEAT_RECORDS	2000		// the repeat run uses this many random records
@@ -986,7 +990,14 @@ static void test_nonfinite_world (void)
 static void test_presentation (void)
 {
 	static const int	all = KPM_PRESENT_CAMERA | KPM_PRESENT_FOV | KPM_PRESENT_SHAKE | KPM_PRESENT_LOOK | KPM_PRESENT_SMOKE
-		| KPM_PRESENT_VOICE0 | KPM_PRESENT_VOICE0 << 1 | KPM_PRESENT_AIM;
+		| KPM_PRESENT_AIM;
+	static const int	bike_voices = KPM_PRESENT_VOICE0 | KPM_PRESENT_VOICE0 << 1;
+	static const int	car_voices = KPM_PRESENT_VOICE0 | KPM_PRESENT_VOICE0 << 1 | KPM_PRESENT_VOICE0 << 2
+		| KPM_PRESENT_VOICE0 << 4 | KPM_PRESENT_VOICE0 << 5;
+	static const char	*const names[2 * NUM_LAYERS] =
+		{ "gen/on0.wav", "gen/on1.wav", "gen/on2.wav", "gen/off0.wav", "gen/off1.wav", "gen/off2.wav" };
+	static const int	list_voices[LAYER_VOICES] = { 0, 1, 4, 5 };
+	int					i;
 	const kpm_present_t	*c, *b;
 	movecode_view_t	car, bike;
 	movecode_t		*m;
@@ -1005,7 +1016,7 @@ static void test_presentation (void)
 		return;
 	}
 	TEST_CHECK (c->mode == MODE_CAR && b->mode == MODE_BIKE);
-	TEST_CHECK (c->flags == all && b->flags == (all | KPM_PRESENT_STAT));
+	TEST_CHECK (c->flags == (all | car_voices) && b->flags == (all | bike_voices | KPM_PRESENT_STAT));
 	TEST_CHECK (b->stat_value == 6 && c->stat_value == 0);
 	TEST_CHECK (bike.rules == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING) && bike.heading_word == 0);
 	TEST_CHECK (b->num_wheels == 2 && c->num_wheels == 4);
@@ -1017,7 +1028,18 @@ static void test_presentation (void)
 	TEST_CHECK (b->fov[0] == 0 && b->fov[1] == 12);
 	TEST_CHECK (b->voice[0].sound == KPM_VOICE_ENTITY && b->voice[1].sound == 4);	// movement value 3
 	TEST_CHECK (b->voice[0].pitch_word == LW_ENGINE_PITCH && b->voice[1].volume_word == LW_SKID_VOLUME);
-	TEST_CHECK (b->contact_word == LW_CONTACT);
+	TEST_CHECK (b->contact_word == LW_CONTACT && c->contact_word == LW_CONTACT);
+	TEST_CHECK (car.num_sounds == 2 * NUM_LAYERS && car.sounds != NULL);
+	for (i = 0; i < car.num_sounds && car.sounds; i++)
+		TEST_CHECK_ (strcmp (car.sounds[i].name, names[i]) == 0, "sound list entry %d is %s", i, names[i]);
+	TEST_CHECK (c->voice[2].sound == 4 && c->voice[2].volume_word == LW_SKID_VOLUME);		// the skid, movement value 3
+	for (i = 0; i < LAYER_VOICES; i++)
+	{
+		const kpm_voice_t	*v = &c->voice[list_voices[i]];
+
+		TEST_CHECK_ (v->sound == KPM_VOICE_LIST && v->pitch_word == LW_LAYERS + 2 * i
+			&& v->volume_word == LW_LAYERS + 2 * i + 1 && v->sound_word == LW_ENTRY + i, "car list voice %d", i);
+	}
 	TEST_CHECK (b->aim_hold == 0.6f && b->aim_follow == 12 && c->aim_hold == 0.6f && c->aim_follow == 12);
 	Movecode_Close (m);
 }
@@ -1175,6 +1197,80 @@ static void test_local_words (void)
 	TEST_CHECK (local_float (local, LW_SKID_VOLUME) == turn_slip);
 	TEST_MSG ("speed %.1f, in the turn: yaw rate %.2f, slip %.3f", speed, local_float (local, LW_YAW_RATE),
 		turn_slip);
+	Movecode_Close (m);
+}
+
+// one command of the car's ride, and its list voices' words read back: the volume and entry of each
+typedef struct
+{
+	float		volume[LAYER_VOICES];
+	int			entry[LAYER_VOICES];
+} layer_words_t;
+
+static void layer_step (movecode_t *m, tape_step_t *t, int forward, layer_words_t *w)
+{
+	const movecode_local_t	*local;
+	int						i;
+
+	t->pm.cmd.msec = 25;
+	t->pm.cmd.forwardmove = (short)forward;
+	TEST_CHECK (step (m, t));
+	local = Movecode_Local (m);
+	TEST_ASSERT (local != NULL);
+	for (i = 0; i < LAYER_VOICES; i++)
+	{
+		float	pitch = local_float (local, LW_LAYERS + 2 * i);
+
+		w->volume[i] = local_float (local, LW_LAYERS + 2 * i + 1);
+		w->entry[i] = local->words[LW_ENTRY + i];
+		TEST_CHECK_ (pitch >= 0.25f && pitch <= 4, "voice %d pitch %.3f", i, pitch);
+		TEST_CHECK_ (w->volume[i] >= 0 && w->volume[i] <= 1, "voice %d volume %.3f", i, w->volume[i]);
+		TEST_CHECK_ (w->entry[i] / NUM_LAYERS == i / 2, "voice %d entry %d", i, w->entry[i]);
+	}
+}
+
+// the car's engine layers over a ride through the speeds, on the throttle, off it and on the brake: each list voice holds
+// a layer of its own pair from the first step, the layers of a pair keep the voices' parity, a voice's entry moves only
+// while its volume is 0, the pair on load is silent off the throttle and the other on it, and every layer plays
+static void test_layers (void)
+{
+	static const int	phases[3][2] = { { 400, 8000 }, { 0, 3000 }, { -400, 6000 } };		// throttle, milliseconds
+	layer_words_t		w, last;
+	tape_step_t			t;
+	movecode_t			*m;
+	int					heard[2 * NUM_LAYERS] = { 0 };
+	int					p, n, i, steps = 0;
+	float				sum;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&t, MODE_CAR);
+	for (p = 0; p < 3; p++)
+		for (n = 0; n < phases[p][1] / 25; n++, steps++)
+		{
+			layer_step (m, &t, phases[p][0], &w);
+			if (!steps)
+				TEST_CHECK (w.entry[0] == 0 && w.entry[1] == 1 && w.entry[2] == 3 && w.entry[3] == 4);
+			for (i = 0; i < LAYER_VOICES; i++)
+			{
+				TEST_CHECK_ (w.entry[i] % NUM_LAYERS % 2 == i % 2,
+					"voice %d holds entry %d", i, w.entry[i]);
+				if (steps && w.entry[i] != last.entry[i])
+					TEST_CHECK_ (w.volume[i] == 0, "voice %d moved from %d to %d at volume %.3f", i,
+						last.entry[i], w.entry[i], w.volume[i]);
+				if (w.volume[i] > 0)
+					heard[w.entry[i]] = 1;
+			}
+			sum = w.volume[0] + w.volume[1];
+			if (p == 1)		// off the throttle: the pair on load is silent, the other plays whole
+				TEST_CHECK (sum == 0 && w.volume[2] + w.volume[3] <= 1.0001f);
+			if (p == 0)		// full throttle: the pair off load is silent
+				TEST_CHECK (w.volume[2] == 0 && w.volume[3] == 0);
+			last = w;
+		}
+	for (i = 0; i < 2 * NUM_LAYERS; i++)
+		TEST_CHECK_ (heard[i], "layer %d played", i);
 	Movecode_Close (m);
 }
 
@@ -1691,6 +1787,7 @@ TEST_LIST = {
 	{ "bike_climbs", test_bike_climbs },
 	{ "nonfinite_world", test_nonfinite_world },
 	{ "presentation", test_presentation },
+	{ "layers", test_layers },
 	{ "carry_draws", test_carry_draws },
 	{ "command_rates", test_command_rates },
 	{ "short_commands", test_short_commands },
