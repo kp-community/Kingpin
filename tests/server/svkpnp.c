@@ -20,6 +20,8 @@ See the GNU General Public License for more details.
  * bytes and writes a server log line (Svrec_Kpnp) for each, so that a scenario can say what the server sent:
  *
  *   accepted, connected, level serial= map= open=, class, table, tableset TABLE INDEX VALUE, ready serial=,
+ *   layouts L TEXT, layouts L empty             an entry of KP_part_layouts (in place of its tableset line): its text,
+ *                                               non-printable bytes as ?
  *   ext name=                                   an extension active on the connection (after connected)
  *   movement name= id=                          a level's movement, when it is not the engine's own (after level)
  *   entered serial=                             a level it entered; stale ready serial= a READY of a level that the
@@ -38,6 +40,8 @@ See the GNU General Public License for more details.
  *                                               entity is away and across levels)
  *   shape e= kind= mins= maxs=                  an entity whose shape members (KP_shape.kind, .mins and .maxs, as sent)
  *                                               are not those of its last shape line (kept as the dir line's are)
+ *   layout e= layout=                           an entity whose KP_part_layout is not that of its last layout line (kept
+ *                                               as the dir line's are)
  *   wide model e= m=, wide part e= part= m=     an entity that appears whose model, or a part's model, is above 255
  *   event sound entity= index= ...              a kp.sound event; event class= for any other
  *   legacy msgs= print= center= stuff= layout=  a unit of protocol 32 messages: their numbers and their texts
@@ -105,6 +109,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/msg_kpnp.h"
 #include "../../qcommon/net_kpnp.h"
 #include "../../qcommon/movelevel.h"
+#include "../../qcommon/partlayout.h"
 #include "../host/host.h"
 #include "svclient.h"
 #include "kpnp/kpnp.h"
@@ -250,6 +255,7 @@ typedef struct
 	byte			seen[SK_ENTITIES];
 	skdir_t			dir[SK_ENTITIES];	// each entity's direction members as its last dir line gave them
 	skshape_t		shape[SK_ENTITIES];	// each entity's shape members as its last shape line gave them
+	byte			layout[SK_ENTITIES];	// each entity's part layout number as its last layout line gave it
 	msgk_player_t	player;
 	msgk_row_t		*rows;
 	kpnp_entity		*ents;
@@ -589,20 +595,33 @@ static void TableEvent (skc_t *k, const kpnp_client_event *ev)
 	Logf (k, "table id=%u name=%s entries=%llu", ev->u.table.id.v, name, (unsigned long long)ev->u.table.entries);
 }
 
-static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
+// an entry of kp.models or kp.sounds the level set: the client keeps a mark for it; entry 255 of a models table that
+// passes 256 is a fault
+static void HoldEntry (skc_t *k, const msgk_table_t *table, unsigned index)
 {
-	const char	*name = ev->u.table_set.table.v < SK_TABLES ? k->table_name[ev->u.table_set.table.v] : "";
-	unsigned	index = ev->u.table_set.index.v;
-	const msgk_table_t	*table = MSG_KpnpTableNamed (name);
-	char		value[56];
-
-	Show (value, sizeof(value), ev->u.table_set.value.p, ev->u.table_set.value.n);
 	if (table && table->first == CS_MODELS && index < k->num_models)
 		k->models[index] = 1;
 	else if (table && table->first == CS_SOUNDS && index < k->num_sounds)
 		k->sounds[index] = 1;
 	if (table && table->first == CS_MODELS && index == RT_PLAYER_MODEL && k->num_models > MAX_MODELS)
 		Fault (k, "kp.models entry 255 is set on a level whose models pass 256");
+}
+
+static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	const char	*name = ev->u.table_set.table.v < SK_TABLES ? k->table_name[ev->u.table_set.table.v] : "";
+	unsigned	index = ev->u.table_set.index.v;
+	const msgk_table_t	*table = MSG_KpnpTableNamed (name);
+	char		value[56], text[PL_TEXT_MAX + 1];
+
+	if (table && table->table == MSGK_T_PART_LAYOUTS)
+	{
+		Show (text, sizeof(text), ev->u.table_set.value.p, ev->u.table_set.value.n);
+		Logf (k, "layouts %u %s", index, text[0] ? text : "empty");
+		return;
+	}
+	Show (value, sizeof(value), ev->u.table_set.value.p, ev->u.table_set.value.n);
+	HoldEntry (k, table, index);
 	Logf (k, "tableset %s %u len=%u %s", name[0] ? name : "unknown", index, (unsigned)ev->u.table_set.value.n, value);
 }
 
@@ -706,6 +725,15 @@ static void ShapeLine (skc_t *k, unsigned number, const msgk_entity_t *row)
 		h->mins[2], h->maxs[0], h->maxs[1], h->maxs[2]);
 }
 
+// a line for an entity whose part layout number is not that of its last line
+static void LayoutLine (skc_t *k, unsigned number, const msgk_entity_t *row)
+{
+	if (k->layout[number] == row->part_layout)
+		return;
+	k->layout[number] = row->part_layout;
+	Logf (k, "layout e=%u layout=%u", number, (unsigned)row->part_layout);
+}
+
 // the entities a snapshot holds, against the ones the last held: the line for each that came and went, and one for the
 // snapshot
 static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows_out *out)
@@ -740,6 +768,7 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 		}
 		DirectionLine (k, number, &row);
 		ShapeLine (k, number, &row);
+		LayoutLine (k, number, &row);
 		if (i < SK_SHOWN)
 			Append (shown, sizeof(shown), &n, " %u:m%df%d@%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame,
 				row.s.origin[0], row.s.origin[1], row.s.origin[2]);
