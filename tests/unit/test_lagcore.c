@@ -34,13 +34,26 @@ static laghistory_t history (void)
 	return h;
 }
 
+// a record of a box at this time, with angles 0 and no shape
+static void record_box (laghistory_t *h, int time, const vec3_t origin, const vec3_t mins, const vec3_t maxs)
+{
+	lagbox_t	box;
+
+	memset (&box, 0, sizeof(box));
+	box.time = time;
+	VectorCopy (origin, box.origin);
+	VectorCopy (mins, box.mins);
+	VectorCopy (maxs, box.maxs);
+	SV_LagRecord (h, &box);
+}
+
 // a standing player at x at this time
 static void record_x (laghistory_t *h, int time, float x)
 {
 	vec3_t	origin = {0, 0, 0};
 
 	origin[0] = x;
-	SV_LagRecord (h, time, origin, stand_mins, stand_maxs);
+	record_box (h, time, origin, stand_mins, stand_maxs);
 }
 
 // the x of the box at time, or NO_BOX when there is none
@@ -92,8 +105,8 @@ static void test_interpolation (void)
 	const vec3_t	to_mins = {-32, -8, -40}, to_maxs = {16, 16, 24};
 	lagbox_t		box;
 
-	SV_LagRecord (&h, 1000, from, stand_mins, stand_maxs);
-	SV_LagRecord (&h, 1100, to, to_mins, to_maxs);
+	record_box (&h, 1000, from, stand_mins, stand_maxs);
+	record_box (&h, 1100, to, to_mins, to_maxs);
 
 	TEST_CHECK (SV_LagBoxAt (&h, 1050, &box));
 	TEST_CHECK (box.time == 1050);

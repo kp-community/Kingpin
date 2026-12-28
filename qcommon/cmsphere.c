@@ -375,3 +375,17 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 		CMH_Plane (&c.hull, c.normal, &out->plane);
 	return true;
 }
+
+/*
+==================
+CMS_ClipBall
+==================
+*/
+void CMS_ClipBall (const cmsweep_t *sweep, const vec3_t centre, cmsclip_t *out)
+{
+	// stub: the sweep misses every ball until the closed form is written
+	memset (out, 0, sizeof (*out));
+	out->startout = out->getout = true;
+	out->fraction = 1;
+	out->face = -1;
+}

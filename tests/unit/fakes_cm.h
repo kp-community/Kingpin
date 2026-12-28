@@ -27,13 +27,15 @@ extern int		fake_slab_contents;
 // the last box CM_HeadnodeForBox was given
 extern vec3_t	fake_box_mins, fake_box_maxs;
 
-// the shaped traces (CM_ShapeTrace, CM_TransformedShapeTrace) record each call and answer from a table of the
-// head nodes the test gave an answer for: any other head node is a miss. The map is head node 0
+// the shaped traces (CM_ShapeTrace, CM_TransformedShapeTrace, CM_EntityShapeTrace) record each call and answer from a
+// table of the head nodes the test gave an answer for, and for CM_EntityShapeTrace of the entities' origins: any other
+// is a miss. The map is head node 0
 #define FAKE_MAX_SHAPECALLS	32
 typedef struct
 {
-	qboolean	transformed;		// CM_TransformedShapeTrace (origin and angles are its)
-	int			headnode;
+	qboolean	transformed;		// CM_TransformedShapeTrace or CM_EntityShapeTrace (origin and angles are its)
+	int			headnode;			// -1 for CM_EntityShapeTrace
+	cmentshape_t	entity;			// CM_EntityShapeTrace: the entity's shape; kind CM_ENTSHAPE_NONE for the others
 	vec3_t		origin, angles;
 	cmobox_t	box;				// the shape's box; all zeros for a sphere
 	qboolean	sphere;				// the shape has no box: a sphere, of radius 0 too
@@ -47,6 +49,22 @@ extern int				fake_shapecall_count;
 
 void FakeCM_ShapeAnswer (int headnode, float fraction, int contents);	// a trace through head node hits at this fraction
 void FakeCM_ShapeSolid (int headnode, qboolean allsolid);	// that answer starts in solid; allsolid: it never leaves
+// the same for CM_EntityShapeTrace against the entity at origin
+void FakeCM_EntityShapeAnswer (const vec3_t origin, float fraction, int contents);
+void FakeCM_EntityShapeSolid (const vec3_t origin, qboolean allsolid);
+
+// CM_EntityShapeBounds records each call and answers the entity's mins..maxs about origin, not turned
+#define FAKE_MAX_BOUNDSCALLS	32
+typedef struct
+{
+	cmentshape_t	entity;
+	vec3_t			origin, angles;
+} fake_boundscall_t;
+
+extern fake_boundscall_t	fake_boundscalls[FAKE_MAX_BOUNDSCALLS];	// in the order made, since FakeCM_Reset
+extern int					fake_boundscall_count;
+
+// CM_EntityAxes is qcommon/cmodel.c's, written again here for the tests that link this file and not cmodel.c
 
 void FakeCM_Reset (void);										// no wall, no boxes
 int FakeCM_Box (vec3_t mins, vec3_t maxs, int contents);		// an inline model's head node: a box with these contents

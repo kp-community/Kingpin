@@ -341,12 +341,20 @@ static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
 	return continued;
 }
 
-// entity i of the rows read, into the frame, with its direction
+// a row's direction and shape, each none when the row has none or one no reader takes
+static void KS_EntitySides (const msgk_entity_t *row, entdir_t *dir, cmentshape_t *shape)
+{
+	dir->set = MSG_KpnpRowDirection (row, dir->angles);
+	MSG_KpnpRowShape (row, &shape->kind, shape->mins, shape->maxs);
+}
+
+// entity i of the rows read, into the frame, with its direction and its shape
 static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *why)
 {
 	const unsigned	number = ks_entities[i].v;
 	entity_state_t	s;
 	entdir_t		dir;
+	cmentshape_t	shape;
 	unsigned		lightbits;
 	qboolean		continued;
 
@@ -368,8 +376,8 @@ static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *wh
 	if (continued && !(s.renderfx & RF_BEAM))
 		VectorCopy (cl_entities[number].current.origin, s.old_origin);
 	CL_LiftGrenadeFromSolid (continued ? &cl_entities[number].current : &cl_entities[number].baseline, &s);
-	dir.set = MSG_KpnpRowDirection (&ks_rows[i].entity, dir.angles);
-	CL_FrameEntity (&cl.frame, &s, &dir, continued);
+	KS_EntitySides (&ks_rows[i].entity, &dir, &shape);
+	CL_FrameEntity (&cl.frame, &s, &dir, &shape, continued);
 	return true;
 }
 

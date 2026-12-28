@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
  * sv_lagcore.c: the box history and the shot clock of lag compensation. See sv_lagcore.h.
  */
 #include <string.h>
-#include "../game/q_shared.h"
+#include "../qcommon/qcommon.h"
 #include "sv_lagcore.h"
 
 static int SV_LagNext (int i)
@@ -47,16 +47,10 @@ void SV_LagTeleport (laghistory_t *h, qboolean event, qboolean flag)
 	h->teleport_flag = flag;
 }
 
-void SV_LagRecord (laghistory_t *h, int time, const vec3_t origin, const vec3_t mins, const vec3_t maxs)
+void SV_LagRecord (laghistory_t *h, const lagbox_t *box)
 {
-	lagbox_t	*b;
-
 	h->head = SV_LagNext (h->head);
-	b = &h->box[h->head];
-	b->time = time;
-	VectorCopy (origin, b->origin);
-	VectorCopy (mins, b->mins);
-	VectorCopy (maxs, b->maxs);
+	h->box[h->head] = *box;
 }
 
 // the box at time between record a and the later record b (a->time <= time < b->time)
@@ -66,6 +60,7 @@ static void SV_LagLerp (const lagbox_t *a, const lagbox_t *b, int time, lagbox_t
 	int		i;
 
 	frac = (float)(time - a->time) / (float)(b->time - a->time);
+	memset (box, 0, sizeof(*box));
 	box->time = time;
 	for (i = 0 ; i < 3 ; i++)
 	{

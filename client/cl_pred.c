@@ -240,6 +240,7 @@ void CL_WorldView (cl_world_t *w)
 	w->models = cl.model_clip;
 	w->num_models = cl.num_models;
 	w->origins = NULL;
+	w->shapes = cl_parse_shapes;
 }
 
 /*

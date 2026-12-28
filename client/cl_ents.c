@@ -545,14 +545,16 @@ static int CL_FrameBlend (const frameblend_t *b, int last, float *frac)
 ==================
 CL_FrameState
 
-The next entity state of a frame, in the ring of parsed entities
+The next entity state of a frame, in the ring of parsed entities, with shape (NULL: none) beside it
 ==================
 */
-static entity_state_t *CL_FrameState (frame_t *frame)
+static entity_state_t *CL_FrameState (frame_t *frame, const cmentshape_t *shape)
 {
+	static const cmentshape_t	none;
 	entity_state_t	*state;
 
 	state = &cl_parse_entities[cl.parse_entities & (MAX_PARSE_ENTITIES-1)];
+	cl_parse_shapes[cl.parse_entities & (MAX_PARSE_ENTITIES-1)] = shape ? *shape : none;
 	cl.parse_entities++;
 	frame->num_entities++;
 	return state;
@@ -636,7 +638,7 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 {
 	entity_state_t	*state;
 
-	state = CL_FrameState (frame);
+	state = CL_FrameState (frame, NULL);
 	CL_ParseDelta (old, state, newnum, bits);
 	CL_LiftGrenadeFromSolid (old, state);
 
@@ -651,11 +653,12 @@ CL_FrameEntity
 Adds an entity's whole state to a frame
 ==================
 */
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, qboolean continued)
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, const cmentshape_t *shape,
+	qboolean continued)
 {
 	entity_state_t	*state;
 
-	state = CL_FrameState (frame);
+	state = CL_FrameState (frame, shape);
 	*state = *s;
 	CL_EntityLink (s->number, state, dir, continued);
 }

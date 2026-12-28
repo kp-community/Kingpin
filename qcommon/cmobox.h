@@ -39,6 +39,9 @@ typedef struct
 // body gets a copy of box and its bounds along the frame's axes, each from CMO_Low, so the bounds and the clip agree
 void	CMO_Body (const cmobox_t *box, cmobody_t *body);
 
+// box gets identity axes and mins..maxs: an upright box as a box with axes of its own
+void	CMO_Upright (cmobox_t *box, const vec3_t mins, const vec3_t maxs);
+
 // the least normal . p over the box's corners p, from the box's origin: t[i] = normal . axis[i]; the pick is maxs[i]
 // where t[i] < 0, else mins[i]; the answer is DotProduct (pick, t), the box clip's own form taken in the box's frame
 float	CMO_Low (const cmobody_t *body, const vec3_t normal);

@@ -33,6 +33,9 @@ static qboolean			svk_wideparts;
 // the level's entity class ends with the direction's fields (the game library looked the extension up): every row
 // stages its entity's direction
 static qboolean			svk_direction;
+// the level's entity class declares the shape's fields (the game library looked the extension up): every row stages
+// its entity's shape
+static qboolean			svk_shape;
 
 // what a result of the level has told the console so far: each is said once a level
 enum
@@ -195,7 +198,9 @@ static int SVK_Options (const int sizes[RT_NUM])
 {
 	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
 	svk_direction = SV_EntityDirectionUsed ();
-	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0) | (svk_direction ? MSGK_DECLARE_DIRECTION : 0);
+	svk_shape = SV_EntityShapeUsed ();
+	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0) | (svk_direction ? MSGK_DECLARE_DIRECTION : 0)
+		| (svk_shape ? MSGK_DECLARE_SHAPE : 0);
 }
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
@@ -256,13 +261,25 @@ kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 	return r;
 }
 
-// entity e's row of the world: its state, and its direction on a level that declares it
+// entity e's shape on a level that declares it: the one it collides as, only while its packed solid is a box (0 is
+// not solid, 31 a brush model), so the client collides with what the server does; kind 0 otherwise
+static void SVK_StageShape (msgk_entity_t *row, const edict_t *ent)
+{
+	const cmentshape_t	*shape = SV_EntityShape (ent);
+
+	if (shape && ent->s.solid != 0 && ent->s.solid != 31)
+		MSG_KpnpShapeRow (row, shape->kind, shape->mins, shape->maxs);
+}
+
+// entity e's row of the world: its state, and its direction and its shape on a level that declares them
 static void SVK_StageEntity (int e, const edict_t *ent)
 {
 	float		angles[2];
 	qboolean	set;
 
 	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
+	if (svk_shape)
+		SVK_StageShape (&svk_world[e], ent);
 	if (!svk_direction)
 		return;
 	set = SV_EntityDirection (e, angles);

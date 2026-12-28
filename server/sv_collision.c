@@ -82,13 +82,13 @@ static qboolean SV_CollisionShape (edict_t *ent, int *headnode, float **angles)
 
 /*
 ===============
-SV_ResultOfTrace
+SV_CollisionResult
 
 The result made of the clip's trace, which is in the world frame already; a sweep that was inside the entity throughout
 stops at its start.
 ===============
 */
-static void SV_ResultOfTrace (kp_trace_draft1_t *out, const trace_t *trace, const vec3_t start, int32_t entity)
+void SV_CollisionResult (kp_trace_draft1_t *out, const trace_t *trace, const vec3_t start, int entity)
 {
 	if (trace->allsolid)
 	{
@@ -153,7 +153,7 @@ static int32_t KP_EXT_CALL SV_TraceEntity (const float *start, const float *mins
 		return KP_COLLISION_SKIPPED;
 
 	trace = CM_TransformedBoxTrace (s, e, mn, mx, headnode, contentmask, ent->s.origin, angles);
-	SV_ResultOfTrace (out, &trace, s, entity);
+	SV_CollisionResult (out, &trace, s, entity);
 	return KP_COLLISION_TRACED;
 }
 

@@ -141,6 +141,7 @@ void SV_ClearWorld (void)
 	memset (sv_hull_reported, 0, sizeof(sv_hull_reported));
 	SV_CreateAreaNode (0, sv.models[1]->mins, sv.models[1]->maxs);
 	SV_AntilagClear ();
+	SV_EntityShapesClear ();
 }
 
 
@@ -744,4 +745,42 @@ trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t
 	SV_ClipMoveToEntities (&clip);
 
 	return clip.trace;
+}
+
+/*
+==================
+SV_TouchHullForEntity
+==================
+*/
+qboolean SV_TouchHullForEntity (edict_t *ent, int *headnode)
+{
+	// stub: gi.trace's hull until the trigger's own is written
+	return SV_HullForEntity (ent, headnode);
+}
+
+/*
+==================
+SV_EntitiesTouch
+==================
+*/
+qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other)
+{
+	// stub: no two entities touch until the position test is written
+	return false;
+}
+
+/*
+==================
+SV_SweepEntity
+==================
+*/
+trace_t SV_SweepEntity (edict_t *ent, const vec3_t end, int contentmask)
+{
+	trace_t	trace;
+
+	// stub: a clear sweep until the entity's volume is swept
+	memset (&trace, 0, sizeof (trace));
+	trace.fraction = 1;
+	VectorCopy (end, trace.endpos);
+	return trace;
 }

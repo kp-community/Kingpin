@@ -468,6 +468,7 @@ extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
 // it can be un-deltad from the original 
 #define	MAX_PARSE_ENTITIES	2048		// 1024 in the original game; 2048 as the community patch (v11): busy servers overran 1024 ("Delta parse_entities too old")
 extern	entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
+extern	cmentshape_t	cl_parse_shapes[MAX_PARSE_ENTITIES];	// each parse entity's shape (kind NONE: its packed box)
 
 //=============================================================================
 
@@ -902,10 +903,11 @@ void CL_RegisterModelSkins (int index);		// every skin in model index's list (cl
 void CL_RegisterModelEntry (int index, char *name);
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
 void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
-// continued: in the last frame read; dir: the entity's direction in it, NULL for none. The caller checks s->number is
-// below MAX_EDICTS, and sets frame->parse_entities to cl.parse_entities and frame->num_entities to 0 before the frame's
-// first entity.
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, qboolean continued);
+// continued: in the last frame read; dir: the entity's direction in it, NULL for none; shape: the shape it collides as,
+// NULL for none. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities to cl.parse_entities
+// and frame->num_entities to 0 before the frame's first entity.
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, const cmentshape_t *shape,
+	qboolean continued);
 void CL_FrameArrived (void);				// cl.frame is complete
 void CL_ServerCommand (const char *text);	// a console command to the server
 qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's

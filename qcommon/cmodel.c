@@ -2008,6 +2008,47 @@ trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const c
 	return trace;
 }
 
+/*
+==================
+CM_EntityAxes
+==================
+*/
+void CM_EntityAxes (const vec3_t angles, vec3_t axis[3])
+{
+	vec3_t	turn, right;
+
+	VectorSet (turn, angles[PITCH], angles[YAW], -angles[ROLL]);
+	AngleVectors (turn, axis[0], right, axis[2]);
+	VectorNegate (right, axis[1]);
+}
+
+/*
+==================
+CM_EntityShapeTrace
+==================
+*/
+trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
+						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask)
+{
+	// stub: every sweep misses the entity until its shape is swept
+	CM_TraceBegin (start, end, brushmask);
+	VectorCopy (end, trace_trace.endpos);
+	return trace_trace;
+}
+
+/*
+==================
+CM_EntityShapeBounds
+==================
+*/
+void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
+						  vec3_t mins, vec3_t maxs)
+{
+	// stub: the shape's box about origin, not turned, until the turn is written
+	VectorAdd (origin, entity->mins, mins);
+	VectorAdd (origin, entity->maxs, maxs);
+}
+
 
 
 /*

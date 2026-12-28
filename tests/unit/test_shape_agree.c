@@ -220,6 +220,7 @@ static void build_world (const query_t *q)
 	view.count = E_COUNT - 1;
 	view.models = model_table;
 	view.num_models = MODEL_INDEX + 1;
+	view.shapes = NULL;
 
 	answer (0, q->map);
 	answer (CM_HeadnodeForBox (mins, maxs), q->other);

@@ -679,6 +679,12 @@ qboolean SV_EntityDirectionUsed (void);		// the loaded game library has looked t
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
+// sv_entshape.c: an entity's own shape (game/kp_entity_shape.h); sv_collision.c: KP_DRAFT_COLLISION_1
+struct kp_trace_draft1_s;
+void SV_EntityShapeRegister (void);		// offers KP_DRAFT_ENTITY_SHAPE_1; at start-up
+qboolean SV_EntityShapeUsed (void);		// the loaded game library has looked the extension up
+// a trace as the collision extensions' result: entity the number to name when it hit or started inside (-1: none)
+void SV_CollisionResult (struct kp_trace_draft1_s *out, const trace_t *trace, const vec3_t start, int entity);
 // sv_gamefile.c: the file service of game libraries (game/kp_file.h)
 void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
 void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned
@@ -748,4 +754,19 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 // sees them, with mover's entity (client slot mover, from 0) as the pass entity; mover -1 clips no entity box but still
 // the brush models
 trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
+
+// each entity's own shape (game/kp_entity_shape.h): the store (sv_shapes.c) and what collides with it (sv_world.c)
+void SV_EntityShapesClear (void);		// no entity has a shape (SV_ClearWorld: a level starts, a game is loaded)
+void SV_EntityShapeExpire (void);		// after the game's frame: an entity not in use has no shape
+void SV_SetEntityShape (int number, const cmentshape_t *shape);	// a checked record; kind NONE clears; no relink
+// the stored record (kind NONE for none, and outside 0 to MAX_EDICTS - 1)
+const cmentshape_t *SV_EntityShapeRecord (int number);
+// what ent collides as when hit: its shape when it has one, is SOLID_BBOX or SOLID_TRIGGER and its angles are finite;
+// NULL for its box or model
+const cmentshape_t *SV_EntityShape (const edict_t *ent);
+// the hull ent is touched as: a SOLID_TRIGGER entity's inline model when its model index names one, else its box;
+// any other entity's SV_HullForEntity hull. False when it has none
+qboolean SV_TouchHullForEntity (edict_t *ent, int *headnode);
+qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other);	// ent's volume and other's overlap now
+trace_t SV_SweepEntity (edict_t *ent, const vec3_t end, int contentmask);	// ent's volume swept, gi.trace's rules
 

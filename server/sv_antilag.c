@@ -92,9 +92,21 @@ void SV_AntilagClear (void)
 	game_antilag_looked = false;
 }
 
+// ent's record at time: its box, its angles and its shape
+static void SV_AntilagTake (const edict_t *ent, int time, lagbox_t *box)
+{
+	box->time = time;
+	VectorCopy (ent->s.origin, box->origin);
+	VectorCopy (ent->mins, box->mins);
+	VectorCopy (ent->maxs, box->maxs);
+	VectorCopy (ent->s.angles, box->angles);
+	box->shape = *SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
+}
+
 static void SV_AntilagRecordPlayer (antilag_t *lag, const edict_t *ent, int now)
 {
 	qboolean	event, flag;
+	lagbox_t	box;
 
 	if (!ent->inuse)
 	{
@@ -110,7 +122,8 @@ static void SV_AntilagRecordPlayer (antilag_t *lag, const edict_t *ent, int now)
 	event = ent->s.event == EV_PLAYER_TELEPORT || ent->s.event == EV_OTHER_TELEPORT;
 	flag = (ent->client->ps.pmove.pm_flags & PMF_TIME_TELEPORT) != 0;
 	SV_LagTeleport (&lag->history, event, flag);
-	SV_LagRecord (&lag->history, now, ent->s.origin, ent->mins, ent->maxs);
+	SV_AntilagTake (ent, now, &box);
+	SV_LagRecord (&lag->history, &box);
 }
 
 void SV_AntilagRecord (void)

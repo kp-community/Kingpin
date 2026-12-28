@@ -27,6 +27,7 @@ See the GNU General Public License for more details.
 //                                          (CM_TransformedShapeTrace)
 //   strace S E R head=H mask=M             CM_ShapeTrace, the sphere of radius R, answered as a trace is; tstrace: the
 //                                          same with org=O ang=A (CM_TransformedShapeTrace)
+//   etrace                                 CM_EntityShapeTrace: answered "etrace unsupported" until its words are written
 //   point P head=H                         CM_PointContents    tpoint: with org=O ang=A (CM_TransformedPointContents)
 //   leaf P                                 CM_PointLeafnum
 //   leafs MINS MAXS n=N top=1|0            CM_BoxLeafnums with room for N leaves, the world's head node or NULL as topnode
@@ -634,6 +635,12 @@ static void TransformedPoint (void) { Point (true); }
 static void PvsQuery (void) { Visibility ("pvs"); }
 static void PhsQuery (void) { Visibility ("phs"); }
 
+// stub: the entity's shape sweep has no words yet
+static void EntityQuery (void)
+{
+	fprintf (out, "etrace unsupported\n");
+}
+
 static const struct
 {
 	const char	*name;
@@ -646,7 +653,7 @@ static const struct
 	{"portal", SetPortal}, {"areabits", AreaBits}, {"hvis", HeadnodeVisible}, {"inline", Inline},
 	{"counts", Counts}, {"surfaces", Surfaces}, {"wportal", WritePortals}, {"rportal", ReadPortals}, {"cvar", SetCvar},
 	{"selfvis", SelfVisible}, {"otrace", OrientedQuery}, {"totrace", TransformedOriented}, {"strace", SphereQuery},
-	{"tstrace", TransformedSphere},
+	{"tstrace", TransformedSphere}, {"etrace", EntityQuery},
 };
 
 // one query; an ERR_DROP leaves it through the abortframe of the caller

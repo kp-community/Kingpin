@@ -21,7 +21,8 @@ See the GNU General Public License for more details.
 // server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
 // wide tables (game/kp_wide_tables.h). A scene's entdir line looks up the server's entity direction
 // (game/kp_entity_direction.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the
-// extension's probe checklist.
+// extension's probe checklist. Likewise an entshape line looks up an entity's own shape (game/kp_entity_shape.h), and
+// its eshape, touching and sweepent lines call the table.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -31,6 +32,7 @@ See the GNU General Public License for more details.
 #include "../../game/kp_move_wide.h"
 #include "../../game/kp_wide_tables.h"
 #include "../../game/kp_entity_direction.h"
+#include "../../game/kp_entity_shape.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -90,6 +92,7 @@ static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this ma
 static void				*bounds[MAX_BOUNDS];
 static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
 static const kp_entity_direction_draft1_t	*edir;	// the server's direction table, from the level's entdir line, or NULL
+static const kp_entity_shape_draft1_t	*eshape;	// the server's shape table, from the level's entshape line, or NULL
 static edict_t			*mover;
 static edict_t			*pm_passent;
 static int				ammo_icon;
@@ -1401,15 +1404,27 @@ static void Scene_FormatVector (char *out, size_t size, const float *v)
 	snprintf (out, size, "%.2f,%.2f,%.2f", r[0], r[1], r[2]);
 }
 
+// `VERB ENT mask=MASK status=S allsolid=A startsolid=B fraction=F endpos=X,Y,Z normal=X,Y,Z contents=C entity=E
+// surface=NAME/FLAGS/VALUE` (NAME - for none): a collision extension's result r for entity ENT
+static void Scene_PrintTrace (const char *verb, int entity, int mask, int status, const kp_trace_draft1_t *r)
+{
+	char	endpos[64], normal[64];
+
+	Scene_FormatVector (endpos, sizeof(endpos), r->endpos);
+	Scene_FormatVector (normal, sizeof(normal), r->plane_normal);
+	(gi.dprintf) ("%s %d mask=%d status=%d allsolid=%d startsolid=%d fraction=%.3f endpos=%s normal=%s contents=%d entity=%d "
+		"surface=%s/%d/%d\n", verb, entity, mask, status, (int)r->allsolid, (int)r->startsolid, r->fraction, endpos, normal,
+		(int)r->contents, (int)r->entity, r->surface_name[0] ? r->surface_name : "-", (int)r->surface_flags,
+		(int)r->surface_value);
+}
+
 // `traceent ENT MASK START END [HALF]`: the extension's TraceEntity of a point (or of a cube HALF units each way)
-// through entity ENT, then `traceent ENT mask=MASK status=S allsolid=A startsolid=B fraction=F endpos=X,Y,Z normal=X,Y,Z
-// contents=C entity=E surface=NAME/FLAGS/VALUE` (NAME - for none)
+// through entity ENT, then its result (Scene_PrintTrace)
 static void Scene_TraceEntity (int argc, char **argv)
 {
 	const kp_collision_draft1_t	*c = Scene_Collision (argv[2]);
 	kp_trace_draft1_t	r;
 	vec3_t	start, end, mins, maxs;
-	char	endpos[64], normal[64];
 	int		entity, mask, status;
 	float	half;
 
@@ -1423,12 +1438,7 @@ static void Scene_TraceEntity (int argc, char **argv)
 	VectorSet (maxs, half, half, half);
 	mask = Scene_Int (argv[4], -1, 0x7fffffff);
 	status = c->TraceEntity (start, argc == 12 ? mins : NULL, argc == 12 ? maxs : NULL, end, entity, mask, &r);
-	Scene_FormatVector (endpos, sizeof(endpos), r.endpos);
-	Scene_FormatVector (normal, sizeof(normal), r.plane_normal);
-	(gi.dprintf) ("traceent %d mask=%d status=%d allsolid=%d startsolid=%d fraction=%.3f endpos=%s normal=%s contents=%d entity=%d "
-		"surface=%s/%d/%d\n", entity, mask, status, (int)r.allsolid, (int)r.startsolid, r.fraction, endpos, normal,
-		(int)r.contents, (int)r.entity, r.surface_name[0] ? r.surface_name : "-", (int)r.surface_flags,
-		(int)r.surface_value);
+	Scene_PrintTrace ("traceent", entity, mask, status, &r);
 }
 
 // `trace MASK START END`: gi.trace of a point, then `trace mask=MASK fraction=F entity=E end=X,Y,Z` (END as given)
@@ -1692,6 +1702,93 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	Dirprobe_Line ("set_big", edir->Set (ent, 725, -370), KP_ENTITY_DIRECTION_OK);
 	Dirprobe_Line ("clear_unused", edir->Clear (unused), KP_ENTITY_DIRECTION_BAD_ENTITY);
 	Dirprobe_Line ("clear_ok", edir->Clear (other), KP_ENTITY_DIRECTION_OK);
+}
+
+// `entshape`: the level looks up the server's entity shape (game/kp_entity_shape.h), as entdir does the direction: on
+// frame 0, as the map spawns, so the level declares the shape's fields. A level without the line has no table
+static void Scene_ShapeTable (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	eshape = get_extension ? get_extension (KP_ENTITY_SHAPE_DRAFT1) : NULL;
+}
+
+// `VERB: no table` when the level has no shape table (no entshape line, or the server does not offer it): true then
+static qboolean Scene_NoShapeTable (const char *verb)
+{
+	if (eshape)
+		return false;
+	(gi.dprintf) ("%s: no table\n", verb);
+	return true;
+}
+
+// `eshape ENT box MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R` or `eshape ENT clear`: the shape table's
+// SetBox, SetBall or Clear of entity ENT (the table's own checks decide whether it may), then `eshape ENT STATUS`
+static void Scene_EntityShape (int argc, char **argv)
+{
+	static const char *const	kinds[] = {"clear", "box", "ball"};	// the values after ENT: none, six, four
+	static const int			words[] = {2, 8, 6};
+	vec3_t	a = {0, 0, 0}, b = {0, 0, 0};
+	int		ent, kind, status;
+
+	if (argc < 5)
+		Scene_Error ("too few words for", argv[2]);
+	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	for (kind = 0; kind < 3 && strcmp (argv[4], kinds[kind]); kind++)
+		;
+	if (kind == 3)
+	{
+		Scene_Error ("not a shape:", argv[4]);
+		return;
+	}
+	Scene_Need (argc, words[kind], argv[2]);
+	if (kind)
+		Scene_Vector (argv + 5, a);
+	if (kind == 1)
+		Scene_Vector (argv + 8, b);
+	else if (kind == 2)
+		b[0] = Scene_Float (argv[8]);
+	if (Scene_NoShapeTable (argv[2]))
+		return;
+	if (kind == 1)
+		status = eshape->SetBox (ent, a, b);
+	else if (kind == 2)
+		status = eshape->SetBall (ent, a, b[0]);
+	else
+		status = eshape->Clear (ent);
+	(gi.dprintf) ("eshape %d %d\n", ent, status);
+}
+
+// `touching A B`: the shape table's Touching of entities A and B, then `touching A B STATUS VALUE`
+static void Scene_Touching (int argc, char **argv)
+{
+	int		a, b, status;
+	int32_t	touching = -1;
+
+	Scene_Need (argc, 2, argv[2]);
+	a = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	b = Scene_Int (argv[4], 0, ge.max_edicts - 1);
+	if (Scene_NoShapeTable (argv[2]))
+		return;
+	status = eshape->Touching (a, b, &touching);
+	(gi.dprintf) ("touching %d %d %d %d\n", a, b, status, (int)touching);
+}
+
+// `sweepent ENT EX EY EZ MASK`: the shape table's Sweep of entity ENT to the end, then its result (Scene_PrintTrace,
+// as `sweepent ENT mask=MASK status=S ...`)
+static void Scene_SweepEntity (int argc, char **argv)
+{
+	kp_trace_draft1_t	r;
+	vec3_t				end;
+	int					ent, mask, status;
+
+	Scene_Need (argc, 5, argv[2]);
+	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	Scene_Vector (argv + 4, end);
+	mask = Scene_Int (argv[7], -1, 0x7fffffff);
+	if (Scene_NoShapeTable (argv[2]))
+		return;
+	status = eshape->Sweep (ent, end, mask, &r);
+	Scene_PrintTrace ("sweepent", ent, mask, status, &r);
 }
 
 static void Scene_Spawn (int argc, char **argv)
@@ -1989,6 +2086,10 @@ static const struct
 	{ "entdir", Scene_DirectionTable },
 	{ "dir", Scene_Direction },
 	{ "dirprobe", Scene_DirectionProbe },
+	{ "entshape", Scene_ShapeTable },
+	{ "eshape", Scene_EntityShape },
+	{ "touching", Scene_Touching },
+	{ "sweepent", Scene_SweepEntity },
 	{ "changemap", Scene_ChangeMap }
 };
 
@@ -2366,6 +2467,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	int		i;
 
 	edir = NULL;		// until the level's entdir line
+	eshape = NULL;		// until the level's entshape line
 	gi.FreeTags (TAG_LEVEL);
 	numbounds = 0;		// the server's blocks were level memory
 	level_wide = false;		// every level starts classic
@@ -2494,6 +2596,7 @@ static void Game_Shutdown (void)
 	wtab = NULL;
 	mvals = NULL;
 	edir = NULL;
+	eshape = NULL;
 	level_wide = false;
 	level_tables = false;
 }
