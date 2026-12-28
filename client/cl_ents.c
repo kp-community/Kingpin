@@ -1953,8 +1953,115 @@ static void CL_PredictedOrigin (vec3_t origin)
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
 
-/* a model of an animated entity: the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
-#define CL_ADD_ANIM_ENT(part)	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, part); } while (0)
+// a model of an animated entity: the entity's request (anim_handle), if the model's own table agrees
+// (CL_AnimPartHandle), else the plain frames
+static void CL_AddAnimEntity (entity_t *ent, int anim_handle, int number, int part)
+{
+	ent->anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent->model) : 0;
+	V_AddEntity (ent, KP_SCENE_SERVER, number, part);
+}
+
+/*
+===============
+CL_AddPlayerModel
+
+A custom player's own models (modelindex 255): the models and skins of its client's player model, with the hidden
+objects of its model parts (none under cl_parental_lock), then its weapon when model part 3 holds 255. Returns the
+parts drawn, a bit each; ent is left as the last of them left it.
+===============
+*/
+static unsigned CL_AddPlayerModel (entity_t *ent, const entity_state_t *s1, int anim_handle)
+{
+	clientinfo_t	*ci = &cl.clientinfo[s1->skinnum & 0xff];
+	unsigned		drawn = 0;
+	int				i, j;
+
+	j = 0;
+	while (ci->model[j])
+	{
+		ent->skinnum = 0;
+		ent->skin = ci->skin[j];
+		ent->model = ci->model[j];
+		if (((j <= 2) && !ent->skin) || !ent->model)
+		{
+			if (j >= 3)
+				continue;
+			ent->skin = cl.baseclientinfo.skin[j];
+			ent->model = cl.baseclientinfo.model[j];
+		}
+		if (!cl_parental_lock->value)
+			ent->invisible_objects = s1->model_parts[j].invisible_objects;
+		else
+			ent->invisible_objects = 0;
+		CL_AddAnimEntity (ent, anim_handle, s1->number, j);
+		drawn |= 1u << j;
+		j++;
+		if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
+			break;
+	}
+	ent->skin = NULL;
+	ent->invisible_objects = 0;
+
+	// the weapon is model part 3
+	if (s1->model_parts[3].modelindex == 255)
+	{
+		i = s1->skinnum >> 8;
+		if (!cl_vwep->value)
+			i = 0;
+		else if (i > 15) i = 0;
+		ent->model = ci->weaponmodel[i];
+		if (!ent->model)
+		{
+			if (i)
+				ent->model = ci->weaponmodel[0];
+			if (!ent->model)
+				ent->model = cl.baseclientinfo.weaponmodel[0];
+		}
+		CL_AddAnimEntity (ent, anim_handle, s1->number, KP_SCENE_PART_WEAPON);
+	}
+	return drawn;
+}
+
+/*
+===============
+CL_AddMoneyBag
+
+RAFAEL: the money bag some players carry on their back (RF2_MONEYBAG), drawn from ent at its first frame: its offset
+from the player's origin turns with angles, and it is pitched 30 degrees more than the player's parts. ent is left as
+the player's parts left it, for the colour shell drawn from it.
+===============
+*/
+static void CL_AddMoneyBag (entity_t *ent, const entity_state_t *s1, const vec3_t angles)
+{
+	struct model_s	*keep_model = ent->model;
+	int				keep_anim = ent->anim;
+	int				keep_oldframe = ent->oldframe;
+	vec3_t			turn, f, rt, u, v;
+
+	VectorCopy (angles, turn);
+	ent->model = cl_mod_money;
+	ent->skinnum = 0;
+	ent->frame = 0;
+	ent->oldframe = 0;
+	AngleVectors (turn, f, rt, u);
+	VectorScale (f, -18, v);
+	VectorMA (v, 14, u, v);
+	VectorMA (v, -4, rt, v);
+	VectorAdd (ent->origin, v, ent->origin);
+	VectorAdd (ent->oldorigin, v, ent->oldorigin);
+	ent->angles[0] += 30;
+	ent->anim = 0;
+	V_AddEntity (ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
+	ent->angles[0] -= 30;
+	VectorSubtract (ent->origin, v, ent->origin);
+	VectorSubtract (ent->oldorigin, v, ent->oldorigin);
+	ent->frame = s1->frame;
+	ent->skinnum = s1->skinnum;
+	ent->skin = NULL;
+	ent->model = keep_model;
+	ent->anim = keep_anim;
+	ent->oldframe = keep_oldframe;
+}
 
 /*
 ===============
@@ -1962,16 +2069,17 @@ CL_AddPlayerServerParts
 
 The parts of a custom player's entity (modelindex 255) that hold a server model (neither 0 nor 255) and that its own
 models and weapon did not draw (drawn: a bit for each part they drew), such as a server model a game puts in a free
-part. Each is drawn at the player's origin and angles, with the part's skins and hidden objects (none under
+part. Each is drawn at the player's origin and at angles, with the part's skins and hidden objects (none under
 cl_parental_lock, as the player's own parts), at its first frame: the entity's frame numbers are its player model's,
 which a server model need not have. The original game's players have no such part.
 ===============
 */
-static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_t *s1, unsigned drawn)
+static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_t *s1, unsigned drawn, const vec3_t angles)
 {
 	entity_t	ent = *player;
 	int			j;
 
+	VectorCopy (angles, ent.angles);
 	ent.skin = NULL;
 	ent.skinnum = 0;
 	ent.frame = ent.oldframe = 0;
@@ -2022,11 +2130,10 @@ void CL_AddPacketEntities (frame_t *frame)
 	int					pnum;
 	centity_t			*cent;
 	int					autoanim;
-	clientinfo_t		*ci;
 	unsigned int		effects, renderfx, renderfx2;
 	int					j, pm_type, ramp;
 	float				amp, sp, lim, acc, diff, nv, r, frac;
-	vec3_t				vel, tmp, f, u, rt, v;
+	vec3_t				vel, tmp;
 	int pt1;
 	int					anim_handle;
 
@@ -2441,87 +2548,11 @@ void CL_AddPacketEntities (frame_t *frame)
 			// set skin
 			if (s1->modelindex == 255)
 			{	// use custom player skin
-				unsigned	drawn = 0;		// the parts drawn below, a bit each
+				unsigned	drawn = CL_AddPlayerModel (&ent, s1, anim_handle);
 
-				ci = &cl.clientinfo[s1->skinnum & 0xff];
-				j = 0;
-				while (ci->model[j])
-				{
-					ent.skinnum = 0;
-					ent.skin = ci->skin[j];
-					ent.model = ci->model[j];
-					if (((j <= 2) && !ent.skin) || !ent.model)
-					{
-						if (j >= 3)
-							continue;
-						ent.skin = cl.baseclientinfo.skin[j];
-						ent.model = cl.baseclientinfo.model[j];
-					}
-					if (!cl_parental_lock->value)
-						ent.invisible_objects = s1->model_parts[j].invisible_objects;
-					else
-						ent.invisible_objects = 0;
-					CL_ADD_ANIM_ENT (j);
-					drawn |= 1u << j;
-					j++;
-					if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
-						break;
-				}
-				ent.skin = NULL;
-				ent.invisible_objects = 0;
-
-				// the weapon is model part 3
-				if (s1->model_parts[3].modelindex == 255)
-				{
-					ci = &cl.clientinfo[s1->skinnum & 0xff];
-					i = s1->skinnum >> 8;
-					if (!cl_vwep->value)
-						i = 0;
-					else if (i > 15) i = 0;
-					ent.model = ci->weaponmodel[i];
-					if (!ent.model)
-					{
-						if (i)
-							ent.model = ci->weaponmodel[0];
-						if (!ent.model)
-							ent.model = cl.baseclientinfo.weaponmodel[0];
-					}
-					CL_ADD_ANIM_ENT (KP_SCENE_PART_WEAPON);
-				}
-
-				// RAFAEL: the money bag some players carry on their back
 				if (s1->renderfx2 & RF2_MONEYBAG)
-				{
-					// the colour shell below is drawn from ent as the player's parts left it
-					struct model_s	*keep_model = ent.model;
-					int				keep_anim = ent.anim;
-					int				keep_oldframe = ent.oldframe;
-
-					ent.model = cl_mod_money;
-					ent.skinnum = 0;
-					ent.frame = 0;
-					ent.oldframe = 0;
-					AngleVectors (s1->angles, f, rt, u);
-					VectorScale (f, -18, v);
-					VectorMA (v, 14, u, v);
-					VectorMA (v, -4, rt, v);
-					VectorAdd (ent.origin, v, ent.origin);
-					VectorAdd (ent.oldorigin, v, ent.oldorigin);
-					ent.angles[0] += 30;
-					ent.anim = 0;
-					V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
-					ent.angles[0] -= 30;
-					VectorSubtract (ent.origin, v, ent.origin);
-					VectorSubtract (ent.oldorigin, v, ent.oldorigin);
-					ent.frame = s1->frame;
-					ent.skinnum = s1->skinnum;
-					ent.skin = NULL;
-					ent.model = keep_model;
-					ent.anim = keep_anim;
-					ent.oldframe = keep_oldframe;
-				}
-
-				CL_AddPlayerServerParts (&ent, s1, drawn);
+					CL_AddMoneyBag (&ent, s1, s1->angles);
+				CL_AddPlayerServerParts (&ent, s1, drawn, ent.angles);
 			}
 			else
 			{
@@ -2552,7 +2583,7 @@ void CL_AddPacketEntities (frame_t *frame)
 //pmm
 
 		// add to refresh list
-		CL_ADD_ANIM_ENT (KP_SCENE_PART_WHOLE);
+		CL_AddAnimEntity (&ent, anim_handle, s1->number, KP_SCENE_PART_WHOLE);
 			if (s1->num_parts && s1->modelindex != 255)
 			{
 				for (j=0 ; j<MAX_MODEL_PARTS ; j++)
@@ -2563,7 +2594,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						CL_SetEntityModel (&ent, s1->model_parts[j].modelindex);
 						memcpy (ent.skinnum_parts, s1->model_parts[j].skinnum, 8);
 						ent.has_parts = 1;
-						CL_ADD_ANIM_ENT (j);
+						CL_AddAnimEntity (&ent, anim_handle, s1->number, j);
 					}
 				}
 			}
