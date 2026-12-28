@@ -84,7 +84,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // the name.
 //
 // Conformance: the engine's test game (tests/game/game.c, its dirprobe line) calls Set and Clear with each refused
-// value and checks each status in the order given here; the headless host's server scenario entity_direction
+// value and checks each status in the order given here; the headless host's server scenario kpnp_entity_direction
 // (tests/server) and the unit test unit.sventdir check the rest.
 
 #ifndef KP_ENTITY_DIRECTION_H
