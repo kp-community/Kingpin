@@ -273,6 +273,60 @@ static void Host_NetDrop_f (void)
 	Com_Printf ("host_netdrop %d\n", msec);
 }
 
+// ---- host_parts ----
+
+static int	parts_entity = -1;		// the server entity whose scene entries the next scene lists; -1: none
+static int	parts_handle;			// the scene registration, made by the first host_parts
+
+// an angle in degrees as the scene lines print it: -180 to 180 in tenths, never "-0.0"
+static float PartsAngle (float a)
+{
+	a = fmodf (a, 360);
+	if (a > 180)
+		a -= 360;
+	else if (a <= -180)
+		a += 360;
+	return floorf (a * 10 + 0.5f) / 10;
+}
+
+static void Parts_SceneAssembled (void *user, const kpframe_t *frame)
+{
+	kpsceneentity_t	info = { KPSCENEENTITY_INIT };
+	const entity_t	*ent;
+	int				i, count = KP_SceneEntityCount ();
+
+	if (parts_entity < 0)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		ent = KP_SceneEntity (i, &info);
+		if (ent && info.kind == KP_SCENE_SERVER && info.number == parts_entity)
+			Com_Printf ("host_parts %d part %d angles %.1f,%.1f,%.1f frame %d\n", parts_entity, info.part,
+				PartsAngle (ent->angles[0]), PartsAngle (ent->angles[1]), PartsAngle (ent->angles[2]), ent->frame);
+	}
+	Com_Printf ("host_parts %d end\n", parts_entity);
+	parts_entity = -1;
+}
+
+static const kpframeevents_t	parts_events = { KPFRAMEEVENTS_INIT, .SceneAssembled = Parts_SceneAssembled };
+
+// host_parts N: at the next scene, one line for each entry of the server entity N (its parts, in the scene's order, and
+// what the client draws with it), "host_parts N part P angles A,B,C frame F" with P the part's number as
+// KP_SceneEntity gives it, then "host_parts N end"
+static void Host_Parts_f (void)
+{
+	int		number = atoi (Cmd_Argv (1));
+
+	if (Cmd_Argc () != 2 || number < 1 || number >= MAX_EDICTS)
+	{
+		Com_Printf ("usage: host_parts ENTITY\n");
+		return;
+	}
+	if (!parts_handle)
+		parts_handle = KP_FrameEventsAddUpstream (&parts_events, NULL);
+	parts_entity = number;
+}
+
 // the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (sdl/vid_sdl.c), with
 // the imports it uses
 void VID_Init (void)
@@ -302,6 +356,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_state", Host_State_f);
 	Cmd_AddCommand ("host_spoof", Host_Spoof_f);
 	Cmd_AddCommand ("host_netdrop", Host_NetDrop_f);
+	Cmd_AddCommand ("host_parts", Host_Parts_f);
 	Assets_AddCommands ();
 	Host_FrameEventsInit ();
 	Host_ScreenLayersInit ();
