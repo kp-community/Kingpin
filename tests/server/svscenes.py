@@ -123,6 +123,11 @@ class Client:
         """a string command, sent with the next datagram"""
         self.lines.append(f"cmd {quoted(text)}")
 
+    def gamecmd(self, text: str) -> None:
+        """a string command whose word is the game library's own (not one of cmd's words; svin.c refuses a typo of
+        those), sent as a client's forwarded command, over KPNP and protocol 32 alike"""
+        self.lines.append(f"gamecmd {quoted(text)}")
+
     def wait(self, msec: int) -> None:
         """nothing is sent for msec milliseconds"""
         self.lines.append(f"wait {msec}")
@@ -2278,6 +2283,51 @@ def kpnp_configstring() -> Scenario:
     s.expect(1, "spawned", 4500)
     s.expect(1, "free", 5400)
     s.expect_gaps(1)
+    return s
+
+
+@scenario
+def game_words() -> Scenario:
+    """A protocol 32 client sends words only a game library knows (`gamecmd`, which the input file's reader allows
+    apart from `cmd`'s list): "boost 3" and "wavehand". The server hands each to the game as a client's forwarded
+    command; the stub game does not know them and tells the client so."""
+    s = new(game_words, 4000)
+    p = s.client(500)
+    s.client(700).move(MOVE_MSEC)
+    p.move(1000)
+    p.gamecmd("boost 3")
+    p.move(500)
+    p.gamecmd("wavehand")
+    p.move(1500)
+    s.expect_ge_count(2, "ClientCommand", "ent=1")
+    s.expect_got(1, "boost")
+    s.expect_got(1, "wavehand")
+    s.expect(1, "spawned", 3500)
+    s.expect(2, "spawned", 3500)
+    return s
+
+
+@scenario
+def kpnp_game_words() -> Scenario:
+    """A KPNP client sends the same words as a console command ("boost 3", "wavehand"): the server hands each to the
+    game as it does a protocol 32 client's, with its arguments, and the stub game answers it."""
+    s = new(kpnp_game_words, 4000)
+    s.set("sv_kpnp", "1")
+    k = s.client(500, 3800, options=("kpnp",))
+    s.client(700).move(MOVE_MSEC)
+    k.move(1000, yaw=90, fwd=30)
+    k.gamecmd("boost 3")
+    k.move(500, yaw=90, fwd=30)
+    k.gamecmd("wavehand")
+    k.move(1500, yaw=270, fwd=30)
+    s.expect_kpnp(1, "accepted")
+    s.expect_ge_count(2, "ClientCommand", "ent=1")
+    s.expect_kpnp(1, "legacy msgs=12 print=Unknown command ?boost?")
+    s.expect_kpnp(1, "legacy msgs=12 print=Unknown command ?wavehand?")
+    s.expect_left(1)
+    s.expect_clean(1)
+    s.expect(1, "spawned", 3500)
+    s.expect(2, "spawned", 3500)
     return s
 
 

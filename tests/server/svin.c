@@ -19,6 +19,9 @@ See the GNU General Public License for more details.
  *   u <msec> [field=value...]              a move command lasting msec milliseconds (rrfields.h's usercmd_t names);
  *                                          the fields it does not name keep the last move's values
  *   cmd "<command>"                        a string command a player's client sends (say, players, kill, use, ...)
+ *   gamecmd "<word> [args]"                a string command whose word is the game library's own, one the list of cmd
+ *                                          does not hold (a name of lower case letters, digits and _): sent as a client's
+ *                                          forwarded command, a typo in a cmd word stays refused
  *   wait <msec>                            nothing is sent for msec milliseconds
  *   oob "<text>"                           a connectionless datagram (status, info, ping, ack, rcon)
  * A file whose first line is oob is a query client's: it holds oob and wait lines only and never connects; any other
@@ -38,6 +41,9 @@ See the GNU General Public License for more details.
 static const char	*commands[] = { "say", "say_team", "players", "score", "info", "download", "nextdl", "download5",
 	"nextdl2", "kill", "use", "drop", "give", "inven", "invnext", "invprev", "invuse", "invdrop", "weapnext", "weapprev",
 	NULL };
+// the words the server itself answers while a client signs on: a game command is none of them
+static const char	*signon[] = { "new", "configstrings", "baselines", "begin", "spawnack", "download2", "download3",
+	"download4", NULL };
 static const char	*queries[] = { "status", "info", "ping", "ack", "rcon", NULL };
 
 // a string a client may send: no semicolon or control character, shorter than size, and no quote unless pairs allows
@@ -92,22 +98,34 @@ static svin_item_t *NewItem (svin_t *in, svin_kind_t kind)
 	return &items[in->count++];
 }
 
-// an info or cmd line's string; NULL when it is good, otherwise why not
+// whether the string's first word is a game library's own: lower case letters, digits and _, no longer than 31, and
+// none of the words a cmd line has or the server answers at sign-on
+static qboolean GameWord (const char *s)
+{
+	size_t	n = strcspn (s, " ");
+
+	return n && n < 32 && strspn (s, "abcdefghijklmnopqrstuvwxyz0123456789_") == n && !Listed (s, commands) && !Listed (s, signon);
+}
+
+// an info, cmd or gamecmd line's string; NULL when it is good, otherwise why not
 static const char *Text (svin_t *in, const rr_line_t *t)
 {
 	const char	*verb = RR_Arg (t, 0), *arg = RR_Arg (t, 1);
+	qboolean	info = !strcmp (verb, "info"), game = !strcmp (verb, "gamecmd");
 	svin_item_t	*item;
 
-	if (t->n != 2 || !SafeText (arg, !strcmp (verb, "info") ? MAX_INFO_STRING : SVIN_TEXT, !strcmp (verb, "cmd")))
+	if (t->n != 2 || !SafeText (arg, info ? MAX_INFO_STRING : SVIN_TEXT, !info))
 		return "not one quoted string a client sends";
-	if (!strcmp (verb, "cmd") && !Listed (arg, commands))
-		return "not a command a scripted client sends";
+	if (!info && !game && !Listed (arg, commands))
+		return "not a command a scripted client sends (a game library's own word: gamecmd)";
+	if (game && !GameWord (arg))
+		return "not a game library's own command word (lower case letters, digits and _; not one of cmd's)";
 	if (!in->info[0])
 	{
 		snprintf (in->info, sizeof(in->info), "%s", arg);
 		return NULL;
 	}
-	item = NewItem (in, !strcmp (verb, "info") ? SVIN_INFO : SVIN_CMD);
+	item = NewItem (in, info ? SVIN_INFO : SVIN_CMD);
 	if (!item || !(item->text = Copy (arg)))
 		return "out of memory";
 	return NULL;
@@ -178,7 +196,7 @@ static const char *Line (svin_t *in, const char *line, usercmd_t *last)
 		return in->query ? Query (in, &t) : "a player's input file has no oob line";
 	if (in->query && strcmp (verb, "wait"))
 		return "a query client sends oob and wait lines only";
-	if (!strcmp (verb, "info") || !strcmp (verb, "cmd"))
+	if (!strcmp (verb, "info") || !strcmp (verb, "cmd") || !strcmp (verb, "gamecmd"))
 		return Text (in, &t);
 	if (!strcmp (verb, "u") || !strcmp (verb, "wait"))
 		return Timed (in, &t, last);
