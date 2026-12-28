@@ -24,6 +24,9 @@ See the GNU General Public License for more details.
  * KPM_PRESENT_MAX_* and MIN_*): a word that is not a number in its range turns its effect off for the frame (on without
  * its flag), never anything worse.
  *
+ * The predicted stat (CL_PresentStat) takes the place of one stat in every layout read; the engine itself reads stat 15
+ * (STAT_FLASHES) nowhere, so that stat is free for a game's predicted meter.
+ *
  * client.h comes first: this header needs its types.
  */
 #ifndef CL_PRESENT_H
