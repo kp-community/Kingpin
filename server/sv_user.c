@@ -619,6 +619,8 @@ void SV_ClientBegin (client_t *cl)
 	memset (cl->events, 0, sizeof (cl->events));		// no kept event crosses a level change
 	SV_TellGameRate (cl);
 
+	KPLOG (LA_SERVER, LL_DEBUG, "client.begin", "slot=%d lev=%d server_frame=%d protocol=%s", (int)(cl - svs.clients),
+		sv.lev, sv.framenum, cl->kpnp.id ? "kpnp" : "32");
 	// call the game begin function
 	ge->ClientBegin (sv_player);
 
