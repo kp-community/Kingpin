@@ -977,7 +977,7 @@ def check_local_twin(a: argparse.Namespace, name: str, out: Path) -> str:
 
 def cmd_localtwin(a: argparse.Namespace) -> int:
     """the local twin of the classic scenes (local_twin_names): a line for each and a total; 1 when one differs or
-    fails, 77 when the engine has no KPNP"""
+    fails or a scene after the first spoke no KPNP, 77 when the first spoke none (the engine has no KPNP)"""
     names = local_twin_names(a)
     unknown = [n for n in names if n.startswith("kpnp_") or n not in clscenes.SCENES]
     if unknown:
@@ -986,13 +986,15 @@ def cmd_localtwin(a: argparse.Namespace) -> int:
     a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
     out = Path(a.out)
     failed = []
-    for name in names:
+    for i, name in enumerate(names):
         shutil.rmtree(out / name, ignore_errors=True)
         result = check_local_twin(a, name, out / name)
-        if result == "none":
+        if result == "none" and i == 0:
             print("skipped: the engine has no KPNP (the local game spoke none and logged no KPNP event)")
             return ALL_SKIPPED
-        if result == "fail":
+        if result == "none":
+            print(f"{name}: spoke no KPNP: if it plays no game, set localtwin = False with the reason")
+        if result in ("none", "fail"):
             failed.append(name)
     print(
         f"{len(names) - len(failed)} of {len(names)} scenes the same over protocol 32 and over KPNP"

@@ -16,8 +16,8 @@ its one client once local (its datagrams come from the loopback) and once remote
 the two server logs compared.
 
 Each script is built in memory with svscenes.py's helpers and played twice, once per kind. The client states a rate
-so high that pacing never binds (the library paces a remote client to its stated rate and does not pace a local one, a
-difference the scripts must not meet).
+so high that pacing does not bind after the first burst (the library paces a remote client to its stated rate and does
+not pace a local one, a difference the scripts must not meet).
 
   walk    the client walks out and back for five seconds in a room with moving entities and some sounds
   fight   the client walks while the game, a shot every half second, makes at its position a temporary entity, a sound
@@ -29,12 +29,13 @@ difference the scripts must not meet).
 The scripted client asks for a challenge whether it is local or not and connects one millisecond after it comes, so
 both clients join at the same time and their connect requests reach the same server frame. The two server logs
 (svrec.txt) are compared with host/cldiff.py, challenges and spawn counts as symbols (its --normalise) and two more
-(symbolised), under the rules of localtwin.rules: the client's address and the exceptions the door makes for the local
-client (the design's section 7), each with its reason. Any other difference fails the test and its lines are printed;
-so does a play that failed or whose client never entered its level, and a rule that matched nothing in any script.
+(symbolised), under the rules of localtwin.rules: the client's address, with its reason. The scripts do not reach the
+exceptions the door makes for a local client (the unit test's door cases and movelocal.py's KPNP run do). Any other
+difference fails the test and its lines are printed; so does a play that failed or whose client never entered its level,
+and a rule that matched nothing in any script.
 
 The test is registered only in a build with libkpnp. Exit 0 when every script's two logs agree, 1 when they do not,
-and 77 when there is no kphost, or the build has no libkpnp."""
+and 77 when there is no kphost."""
 
 import argparse
 import hashlib
@@ -66,7 +67,6 @@ NEXT_MAP = "gen_rooms2"
 CID = re.compile(r"\bcid=([0-9a-f]{8})\b")  # the connection identifier in the server's answer
 DATAGRAM = re.compile(r"^(kin|kout) (\d+) len=(\d+) sha=\w+ hex=([0-9a-f]*)$")  # a KPNP datagram of the log
 ACK_FLAG, ACK_DELAY = 1, 13  # the header's flag for its acknowledgement fields, and the byte of the delay (5.1)
-CACHE_KEY = re.compile(r"^KP_KPNP_DIR:\w+=(.*)$", re.MULTILINE)
 
 
 def entities(s: svscenes.Scenario, until: int) -> None:
@@ -219,16 +219,6 @@ def compare(kind: str, plays: list[Path], rules: list[cldiff.Rule], *, verbose: 
     return ok
 
 
-def has_libkpnp(kphost: Path) -> bool:
-    """false when a CMake cache above kphost says the build has no libkpnp; true when it says so or there is none"""
-    for folder in kphost.resolve().parents:
-        cache = folder / "CMakeCache.txt"
-        if cache.is_file():
-            m = CACHE_KEY.search(cache.read_text(errors="replace"))
-            return bool(m and m[1].strip())
-    return True
-
-
 def main() -> int:
     """plays every script local and remote and compares each pair"""
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
@@ -238,8 +228,8 @@ def main() -> int:
     p.add_argument("--only", choices=sorted(SCRIPTS), help="one script")
     p.add_argument("-v", action="store_true", help="print the differences that a rule allows too")
     a = p.parse_args()
-    if not Path(a.kphost).is_file() or not has_libkpnp(Path(a.kphost)):
-        print("svlocaltwin: no kphost, or a build without libkpnp")
+    if not Path(a.kphost).is_file():
+        print("svlocaltwin: no kphost")
         return SKIPPED
     rules = cldiff.read_rules(RULES)
     ok = True
