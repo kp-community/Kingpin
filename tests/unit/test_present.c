@@ -21,7 +21,17 @@ See the GNU General Public License for more details.
 // (test_signal_edges); local words of another movement type or none at all (test_other_mode); a word of the wrong kind
 // or outside the region (test_word_kinds); each voice source: the entity's in and out of the frame, with a player number
 // that is not one (test_voice_entity), and a movement value's (test_voice_value); contact bits above num_wheels
-// (test_contact); a predicted state that is not all numbers (test_not_finite).
+// (test_contact); a predicted state that is not all numbers (test_not_finite); the stat never among the effects on
+// (test_all_on).
+//
+// The predicted stat (CL_PresentStatFrame, CL_PresentStat): the pack macros (test_stat_pack); one table of the record
+// word's bits, the last frame's level and the three movement values against the level or the server's stat
+// (test_stat_rule: the mapping at each floor edge, the word held to 0 to 1, not a number or infinite; the limit at and
+// just under it; the hold rising, held, dropped, from the limit picture; every number at both edges of its range; all
+// zeros); the hold dropped by a change of any of the three values or by a frame that showed the server's stat
+// (test_stat_hold); the server's stat for a demo, PMF_NO_PREDICTION, cl_predict off, no module, a record of another
+// movement type, an entry without the flag or none (test_stat_off); any other stat left as the server's
+// (test_stat_other).
 #include <string.h>
 
 #include "acutest.h"
@@ -74,6 +84,7 @@ static void reset (void)
 #define N_FLOATS	12
 #define W_CONTACT	12		// the integer word
 #define N_INTS		2
+#define EFFECTS		(KPM_PRESENT_ALL & ~KPM_PRESENT_STAT)	// the scene's and the sound's: the stat is the layout's
 
 static kpm_present_t	entry;
 
@@ -90,7 +101,7 @@ static void reset_all (void)
 	reset ();
 	memset (&entry, 0, sizeof(entry));
 	entry.mode = PM_MODE_FIRST;
-	entry.flags = KPM_PRESENT_ALL;
+	entry.flags = EFFECTS;
 	entry.yaw_rate_word = W_TURN;
 	entry.shake_word = W_SHAKE;
 	entry.fov_word = W_FOV;
@@ -184,15 +195,16 @@ static void test_velocity (void)
 	TEST_CHECK (CL_ModulePresent (&p) && p.velocity[0] == 0 && p.velocity[1] == 250 && p.velocity[2] == 0);
 }
 
-// every effect on, with its signal
+// every effect on, with its signal; the stat, which the layout reads, is never among them
 static void test_all_on (void)
 {
 	clpresent_t	p;
 	int			i;
 
 	reset_all ();
+	entry.flags = KPM_PRESENT_ALL;
 	TEST_CHECK (CL_ModulePresent (&p) && p.rules == &entry);
-	TEST_CHECK (p.on == KPM_PRESENT_ALL);
+	TEST_CHECK (p.on == EFFECTS);
 	TEST_CHECK (p.yaw_rate == 1 && p.shake == 2 && p.fov == 3 && p.slip == 0.5f && p.contact == 3);
 	for (i = 0; i < KPM_MAX_VOICES; i++)
 	{
@@ -232,7 +244,7 @@ static qboolean signal_at (const signal_t *s, float f, float *value)
 	reset_all ();
 	set_float (s->word, f);
 	TEST_CHECK (CL_ModulePresent (&p));
-	TEST_CHECK ((p.on | s->flag) == KPM_PRESENT_ALL);		// no other effect goes off
+	TEST_CHECK ((p.on | s->flag) == EFFECTS);		// no other effect goes off
 	memcpy (value, (const byte *)&p + s->value, sizeof(*value));
 	return (p.on & s->flag) != 0;
 }
@@ -369,13 +381,343 @@ static void test_not_finite (void)
 		reset_all ();
 		cl.pred.end_seq = 1;
 		fields[i][i % 3] = NAN;
-		TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_ALL & ~scene));
+		TEST_CHECK (CL_ModulePresent (&p) && p.on == (EFFECTS & ~scene));
 		TEST_MSG ("field %d", i);
 	}
 	reset_all ();
 	cl.pred.step = INFINITY;
-	TEST_CHECK (CL_ModulePresent (&p) && p.on == (KPM_PRESENT_ALL & ~scene));
+	TEST_CHECK (CL_ModulePresent (&p) && p.on == (EFFECTS & ~scene));
 }
+
+// ---- the predicted stat ----
+
+#define V_STAT		6		// the entry's stat_value: the stat's numbers are movement values 6 to 8
+#define S_FLOATS	27		// the declaration's float words of the record (the race bike's grip is word 26)
+#define S_IMAGES	1024	// the level's images, unless a row says otherwise
+
+#define SHAPE(stat, word, levels)	KPM_STAT_PACK_SHAPE (stat, word, levels)
+#define EDGES(limit, hold)			KPM_STAT_PACK_EDGES (limit, hold)
+
+// a module's mode whose presentation is the stat alone, with the predicted record the mode's
+static void reset_stat (void)
+{
+	reset ();
+	memset (&entry, 0, sizeof(entry));
+	entry.mode = PM_MODE_FIRST;
+	entry.flags = KPM_PRESENT_STAT;
+	entry.stat_value = V_STAT;
+	fake_runs = true;
+	fake_view.present = &entry;
+	fake_view.state_floats = S_FLOATS;
+	cl.pred.state.mode = PM_MODE_FIRST;
+	cl.num_images = S_IMAGES;
+}
+
+// the three movement values, and the record's word that the first names set to the bits word
+static void set_stat (int32_t shape, int32_t edges, int32_t image, uint32_t word)
+{
+	cl.frame.movevalues[V_STAT + KPM_STAT_SHAPE] = shape;
+	cl.frame.movevalues[V_STAT + KPM_STAT_EDGES] = edges;
+	cl.frame.movevalues[V_STAT + KPM_STAT_IMAGE] = image;
+	if (KPM_STAT_WORD (shape) < PM_STATE_WORDS)
+		memcpy (&cl.pred.state.words[KPM_STAT_WORD (shape)], &word, sizeof(word));
+}
+
+// one frame with the word's bits; the level it shows, -1 for the server's stat
+static int stat_frame (uint32_t word)
+{
+	memcpy (&cl.pred.state.words[KPM_STAT_WORD (cl.frame.movevalues[V_STAT + KPM_STAT_SHAPE])], &word, sizeof(word));
+	CL_PresentStatFrame (&cl.predstat);
+	return cl.predstat.on ? cl.predstat.level : -1;
+}
+
+// the pack macros put each number in its bits, and the readers take them out
+static void test_stat_pack (void)
+{
+	int32_t	shape = KPM_STAT_PACK_SHAPE (31, 63, 64), edges = KPM_STAT_PACK_EDGES (1000, 15);
+
+	TEST_CHECK (shape == 0x00403F1F && edges == 0x000F03E8);
+	TEST_CHECK (KPM_STAT_INDEX (shape) == 31 && KPM_STAT_WORD (shape) == 63 && KPM_STAT_LEVELS (shape) == 64
+		&& KPM_STAT_RESERVED (shape) == 0);
+	TEST_CHECK (KPM_STAT_LIMIT (edges) == 1000 && KPM_STAT_HOLD (edges) == 15);
+	TEST_CHECK (KPM_STAT_RESERVED (-1) == 255 && KPM_STAT_HOLD (-1) == 65535 && KPM_STAT_LIMIT (-1) == 65535);
+}
+
+// a frame of the stat: the record word's bits, the last frame's level (-1: none), the three movement values and the
+// level's images (0: S_IMAGES); the level shown, or -1 for the server's stat. The same rows check the game's rule
+// (kp-sdk's test_meter.c), which takes the numbers but not the images
+typedef struct
+{
+	uint32_t	word;
+	int			last;
+	int32_t		shape, edges, image;
+	int			images;
+	int			level;
+} statrow_t;
+
+#define F_0			0x00000000u		// the words: 0
+#define F_N0		0x80000000u		// -0
+#define F_MIN		0x00000001u		// the least float above 0
+#define F_1_64		0x3C800000u		// 1/64, and the float below it
+#define F_1_64_B	0x3C7FFFFFu
+#define F_1_1024	0x3A800000u		// 1/1024, below the limit 1/1000
+#define F_1_512		0x3B000000u		// 1/512, above it
+#define F_25		0x3E800000u		// 0.25 and the float below
+#define F_25_B		0x3E7FFFFFu
+#define F_375		0x3EC00000u		// 0.375 and the float below
+#define F_375_B		0x3EBFFFFFu
+#define F_484		0x3EF80000u		// 0.484375 (31/64)
+#define F_492		0x3EFC0000u		// 0.4921875 (63/128)
+#define F_5			0x3F000000u		// 0.5 and the float below
+#define F_5_B		0x3EFFFFFFu
+#define F_625		0x3F200000u		// 0.625 and the float below
+#define F_625_B		0x3F1FFFFFu
+#define F_75		0x3F400000u		// 0.75 and the float below
+#define F_75_B		0x3F3FFFFFu
+#define F_95_B		0x3F733333u		// 0.95f, just below 0.95
+#define F_95		0x3F733334u		// the float above it, the first at or above 0.95
+#define F_1			0x3F800000u		// 1 and the float below
+#define F_1_B		0x3F7FFFFFu
+#define F_15		0x3FC00000u		// 1.5
+#define F_2			0x40000000u		// 2
+#define F_M5		0xBF000000u		// -0.5
+#define F_INF		0x7F800000u		// infinity, its negative, not a number
+#define F_MINF		0xFF800000u
+#define F_NAN		0x7FC00000u
+
+#define L4			SHAPE (15, 12, 4)		// stat 15, word 12, 4 levels
+#define L10			SHAPE (15, 12, 10)
+#define L64			SHAPE (15, 12, 64)
+#define L1			SHAPE (15, 12, 1)
+#define BIKE		SHAPE (15, 26, 10)		// the race bike's grip, word 26
+
+static const statrow_t	stat_rows[] =
+{
+	// the mapping, 4 levels, no limit: floor (w * 4) held to 3, w held to 0 to 1; not a number or infinite: the
+	// server's stat
+	{ F_0, -1, L4, EDGES (0, 0), 100, 0, 0 },
+	{ F_N0, -1, L4, EDGES (0, 0), 100, 0, 0 },
+	{ F_MIN, -1, L4, EDGES (0, 0), 100, 0, 0 },
+	{ F_25_B, -1, L4, EDGES (0, 0), 100, 0, 0 },
+	{ F_25, -1, L4, EDGES (0, 0), 100, 0, 1 },
+	{ F_5_B, -1, L4, EDGES (0, 0), 100, 0, 1 },
+	{ F_5, -1, L4, EDGES (0, 0), 100, 0, 2 },
+	{ F_75, -1, L4, EDGES (0, 0), 100, 0, 3 },
+	{ F_1, -1, L4, EDGES (0, 0), 100, 0, 3 },
+	{ F_15, -1, L4, EDGES (0, 0), 100, 0, 3 },
+	{ F_M5, -1, L4, EDGES (0, 0), 100, 0, 0 },
+	{ F_INF, -1, L4, EDGES (0, 0), 100, 0, -1 },
+	{ F_MINF, -1, L4, EDGES (0, 0), 100, 0, -1 },
+	{ F_NAN, -1, L4, EDGES (0, 0), 100, 0, -1 },
+	{ F_1_64_B, -1, L64, EDGES (0, 0), 100, 0, 0 },
+	{ F_1_64, -1, L64, EDGES (0, 0), 100, 0, 1 },
+	{ F_1_B, -1, L64, EDGES (0, 0), 100, 0, 63 },
+	{ F_1, -1, L1, EDGES (0, 0), 100, 0, 0 },
+	// the limit picture (level 4) from the limit: 0.75, 1 (the whole word), 1/1000; the race bike's 950
+	{ F_75_B, -1, L4, EDGES (750, 0), 100, 0, 2 },
+	{ F_75, -1, L4, EDGES (750, 0), 100, 0, 4 },
+	{ F_1, -1, L4, EDGES (750, 0), 100, 0, 4 },
+	{ F_2, -1, L4, EDGES (750, 0), 100, 0, 4 },
+	{ F_1_B, -1, L4, EDGES (1000, 0), 100, 0, 3 },
+	{ F_1, -1, L4, EDGES (1000, 0), 100, 0, 4 },
+	{ F_1_1024, -1, L4, EDGES (1, 0), 100, 0, 0 },
+	{ F_1_512, -1, L4, EDGES (1, 0), 100, 0, 4 },
+	{ F_95_B, -1, BIKE, EDGES (950, 15), 100, 0, 9 },
+	{ F_95, -1, BIKE, EDGES (950, 15), 100, 0, 10 },
+	{ F_5, -1, BIKE, EDGES (950, 15), 100, 0, 5 },
+	// the hold, 0.125 with 4 levels: a level below last only below last / 4 - 0.125; rising at once
+	{ F_375, 2, L4, EDGES (0, 125), 100, 0, 2 },
+	{ F_375_B, 2, L4, EDGES (0, 125), 100, 0, 1 },
+	{ F_25, 2, L4, EDGES (0, 125), 100, 0, 1 },
+	{ F_0, 2, L4, EDGES (0, 125), 100, 0, 0 },
+	{ F_M5, 2, L4, EDGES (0, 125), 100, 0, 0 },
+	{ F_NAN, 2, L4, EDGES (0, 125), 100, 0, -1 },
+	{ F_625, 3, L4, EDGES (0, 125), 100, 0, 3 },
+	{ F_625_B, 3, L4, EDGES (0, 125), 100, 0, 2 },
+	{ F_1, 3, L4, EDGES (0, 125), 100, 0, 3 },
+	{ F_75, 1, L4, EDGES (0, 125), 100, 0, 3 },
+	{ F_5_B, -1, L4, EDGES (0, 125), 100, 0, 1 },
+	{ F_5_B, 2, L4, EDGES (0, 0), 100, 0, 1 },		// no hold
+	{ F_5, 2, L4, EDGES (0, 0), 100, 0, 2 },
+	{ F_492, 5, L10, EDGES (0, 15), 100, 0, 5 },		// 0.015 with 10 levels: below 0.485
+	{ F_484, 5, L10, EDGES (0, 15), 100, 0, 4 },
+	// the hold from the limit picture: below 0.75 - 0.125; rising to it at once
+	{ F_75_B, 4, L4, EDGES (750, 125), 100, 0, 4 },
+	{ F_625, 4, L4, EDGES (750, 125), 100, 0, 4 },
+	{ F_625_B, 4, L4, EDGES (750, 125), 100, 0, 2 },
+	{ F_75, 2, L4, EDGES (750, 125), 100, 0, 4 },
+	{ F_75, 3, L4, EDGES (750, 125), 100, 0, 4 },
+	// each number at both edges of its range (w 0.5)
+	{ F_5, -1, SHAPE (7, 12, 4), EDGES (0, 0), 100, 0, -1 },		// the stat: 8 to 31
+	{ F_5, -1, SHAPE (8, 12, 4), EDGES (0, 0), 100, 0, 2 },
+	{ F_5, -1, SHAPE (31, 12, 4), EDGES (0, 0), 100, 0, 2 },
+	{ F_5, -1, SHAPE (32, 12, 4), EDGES (0, 0), 100, 0, -1 },
+	{ F_5, -1, SHAPE (15, S_FLOATS - 1, 4), EDGES (0, 0), 100, 0, 2 },	// the word: below state_floats
+	{ F_5, -1, SHAPE (15, S_FLOATS, 4), EDGES (0, 0), 100, 0, -1 },
+	{ F_5, -1, SHAPE (15, 12, 0), EDGES (0, 0), 100, 0, -1 },		// the levels: 1 to 64
+	{ F_5, -1, SHAPE (15, 12, 1), EDGES (0, 0), 100, 0, 0 },
+	{ F_5, -1, SHAPE (15, 12, 64), EDGES (0, 0), 100, 0, 32 },
+	{ F_5, -1, SHAPE (15, 12, 65), EDGES (0, 0), 100, 0, -1 },
+	{ F_5, -1, L4 | 1 << 24, EDGES (0, 0), 100, 0, -1 },			// bits 24 to 31: 0
+	{ F_5, -1, -1, EDGES (0, 0), 100, 0, -1 },
+	{ F_5, -1, L4, EDGES (1000, 0), 100, 0, 2 },					// the limit: 0, or 1 to 1000
+	{ F_5, -1, L4, EDGES (1001, 0), 100, 0, -1 },
+	{ F_5, -1, L4, EDGES (65535, 0), 100, 0, -1 },
+	{ F_5, -1, SHAPE (15, 12, 27), EDGES (0, 37), 100, 0, 13 },		// the hold: hold * levels below 1000
+	{ F_5, -1, SHAPE (15, 12, 25), EDGES (0, 40), 100, 0, -1 },
+	{ F_5, -1, L1, EDGES (100, 99), 100, 0, 1 },					// and below the limit
+	{ F_5, -1, L1, EDGES (100, 100), 100, 0, -1 },
+	{ F_5, -1, L4, (int32_t)0xFFFF0000u, 100, 0, -1 },			// hold 65535
+	{ F_5, -1, L4, EDGES (0, 0), 0, 0, -1 },						// the image: 1 or more
+	{ F_5, -1, L4, EDGES (0, 0), -1, 0, -1 },
+	{ F_5, -1, L4, EDGES (0, 0), INT32_MIN, 0, -1 },
+	{ F_5, -1, L4, EDGES (0, 0), 1, 0, 2 },
+	{ F_5, -1, L4, EDGES (0, 0), 96, 100, 2 },						// the top picture below the images
+	{ F_5, -1, L4, EDGES (0, 0), 97, 100, -1 },
+	{ F_5, -1, L4, EDGES (750, 0), 95, 100, 2 },					// a limit's picture is the top one
+	{ F_5, -1, L4, EDGES (750, 0), 96, 100, -1 },
+	{ F_5, -1, L1, EDGES (0, 0), 32767, 40000, 0 },					// and at most 32767
+	{ F_5, -1, L1, EDGES (0, 0), 32768, 40000, -1 },
+	{ F_5, -1, L1, EDGES (1000, 0), 32766, 40000, 0 },
+	{ F_5, -1, L1, EDGES (1000, 0), 32767, 40000, -1 },
+	{ F_5, -1, L1, EDGES (0, 0), 65537, 100000, -1 },				// not 1 in 16 bits
+	{ F_5, -1, L1, EDGES (0, 0), INT32_MAX, 100000, -1 },
+	{ F_5, -1, 0, 0, 0, 0, -1 },									// all 0: none
+};
+
+#undef L4
+#undef L10
+#undef L64
+#undef L1
+#undef BIKE
+
+// each row of stat_rows: the level it shows and image + level for its stat, or the server's stat (no value) for it
+static void test_stat_rule (void)
+{
+	int		i, value, index;
+
+	for (i = 0; i < (int)(sizeof(stat_rows) / sizeof(stat_rows[0])); i++)
+	{
+		const statrow_t	*row = &stat_rows[i];
+
+		reset_stat ();
+		cl.num_images = row->images ? row->images : S_IMAGES;
+		set_stat (row->shape, row->edges, row->image, row->word);
+		if (row->last >= 0)
+		{	// last frame's level from the same values
+			cl.predstat.on = true;
+			cl.predstat.level = row->last;
+			memcpy (cl.predstat.rule, &cl.frame.movevalues[V_STAT], sizeof(cl.predstat.rule));
+		}
+		CL_PresentStatFrame (&cl.predstat);
+		index = KPM_STAT_INDEX (row->shape);
+		value = -12345;
+		TEST_CASE_ ("row %d: word %08x, last %d, values %08x %08x %d, images %d", i, (unsigned)row->word, row->last,
+			(unsigned)row->shape, (unsigned)row->edges, row->image, row->images);
+		if (row->level < 0)
+			TEST_CHECK (!cl.predstat.on && !CL_PresentStat (index, &value) && value == -12345);
+		else
+		{
+			TEST_CHECK_ (cl.predstat.on && cl.predstat.level == row->level, "on %d, level %d (%d)", cl.predstat.on,
+				cl.predstat.level, row->level);
+			TEST_CHECK (CL_PresentStat (index, &value) && value == row->image + row->level);
+		}
+	}
+}
+
+// the last level is kept while the three values stay; a change of any of them, or a frame that showed the server's
+// stat, drops it (the falling level is then taken at once)
+static void test_stat_hold (void)
+{
+	const int32_t	shape = SHAPE (15, 12, 4), edges = EDGES (0, 125);
+	const uint32_t	w4 = 0x3ECCCCCDu;		// 0.4: level 1, held at 2 (not below 0.375)
+	int				i;
+
+	for (i = 0; i < 5; i++)
+	{
+		reset_stat ();
+		set_stat (shape, edges, 100, F_5);
+		TEST_CHECK (stat_frame (F_5) == 2);
+		TEST_CHECK (stat_frame (w4) == 2);
+		TEST_CASE_ ("change %d", i);
+		switch (i)
+		{
+		case 0:		// the stat
+			set_stat (SHAPE (16, 12, 4), edges, 100, w4);
+			break;
+		case 1:		// the hold
+			set_stat (shape, EDGES (0, 124), 100, w4);
+			break;
+		case 2:		// the image
+			set_stat (shape, edges, 101, w4);
+			break;
+		case 3:		// a frame of the server's stat (a word that is not a number)
+			TEST_CHECK (stat_frame (F_NAN) == -1);
+			break;
+		case 4:		// a frame of the server's stat (the record another movement type's)
+			cl.pred.state.mode = PM_MODE_FIRST + 1;
+			TEST_CHECK (stat_frame (w4) == -1);
+			cl.pred.state.mode = PM_MODE_FIRST;
+			break;
+		}
+		TEST_CHECK (stat_frame (w4) == 1);
+	}
+
+	reset_stat ();							// the same values again: kept
+	set_stat (shape, edges, 100, F_5);
+	TEST_CHECK (stat_frame (F_5) == 2);
+	set_stat (shape, edges, 100, w4);
+	TEST_CHECK (stat_frame (w4) == 2 && stat_frame (w4) == 2);
+}
+
+// the server's stat while the client does not predict its own player in a module's mode with the stat: a demo,
+// PMF_NO_PREDICTION, cl_predict off, no module, a record of another movement type, an entry without the flag, no entry
+static void test_stat_off (void)
+{
+	static const kpm_present_t	camera = { PM_MODE_FIRST, KPM_PRESENT_CAMERA };
+	int							i, value;
+
+	for (i = 0; i < 8; i++)
+	{
+		reset_stat ();
+		set_stat (SHAPE (15, 12, 4), EDGES (0, 0), 100, F_5);
+		TEST_CHECK (stat_frame (F_5) == 2);
+		TEST_CASE_ ("case %d", i);
+		switch (i)
+		{
+		case 0: cl.attractloop = true; break;
+		case 1: cl.frame.playerstate.pmove.pm_flags = PMF_NO_PREDICTION; break;
+		case 2: fake_predict.value = 0; break;
+		case 3: fake_runs = false; break;
+		case 4: cl.pred.state.mode = PM_MODE_FIRST + 1; break;
+		case 5: entry.flags = 0; break;
+		case 6: fake_view.present = &camera; break;
+		case 7: fake_view.present = NULL; break;
+		}
+		value = 7;
+		TEST_CHECK (stat_frame (F_5) == -1 && !CL_PresentStat (15, &value) && value == 7);
+		TEST_CHECK (cl.predstat.level == 0 && !cl.predstat.rule[0] && !cl.predstat.rule[1] && !cl.predstat.rule[2]);
+	}
+}
+
+// a read of any other stat is the server's while the stat is predicted
+static void test_stat_other (void)
+{
+	int		i, value;
+
+	reset_stat ();
+	set_stat (SHAPE (15, 12, 4), EDGES (0, 0), 100, F_75);
+	TEST_CHECK (stat_frame (F_75) == 3);
+	for (i = 0; i < MAX_STATS; i++)
+	{
+		value = -7;
+		TEST_CHECK (CL_PresentStat (i, &value) == (i == 15) && value == (i == 15 ? 103 : -7));
+		TEST_MSG ("stat %d", i);
+	}
+}
+
+#undef SHAPE
+#undef EDGES
 
 TEST_LIST = {
 	{ "none", test_none },
@@ -389,5 +731,10 @@ TEST_LIST = {
 	{ "voice_value", test_voice_value },
 	{ "contact", test_contact },
 	{ "not_finite", test_not_finite },
+	{ "stat_pack", test_stat_pack },
+	{ "stat_rule", test_stat_rule },
+	{ "stat_hold", test_stat_hold },
+	{ "stat_off", test_stat_off },
+	{ "stat_other", test_stat_other },
 	{ NULL, NULL }
 };

@@ -88,6 +88,7 @@ typedef struct
 {
 	int						rules;			// KPM_VIEW_* bits; 0 for a type m does not declare
 	int						heading_word;	// the record's float word of the heading, with KPM_VIEW_CHASE_HEADING; else 0
+	int						state_floats;	// the declaration's float words of the record; 0 for a type m does not declare
 	const kpm_present_t		*present;		// the type's checked presentation, kept by m until Movecode_Close; NULL: none
 } movecode_view_t;
 

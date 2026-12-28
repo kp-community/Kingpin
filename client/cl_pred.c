@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "../qcommon/movelevel.h"
 #include "cl_predwatch.h"
+#include "cl_present.h"
 
 static predwatch_t	cl_predwatch;
 static int			cl_predwatch_count;		// the cl.servercount it was cleared for
@@ -219,6 +220,7 @@ qboolean CL_PredictMovement (void)
 		for (i=0 ; i<3 ; i++)
 			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
 	CL_PredLocal (in.move);
+	CL_PresentStatFrame (&cl.predstat);
 	CL_PredWatchStepped (&in);
 	return ran;
 }

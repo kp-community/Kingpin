@@ -139,6 +139,14 @@ typedef struct
 	vec3_t		forward;	// with marked: the aim's direction
 } claim_t;
 
+// the client's own player's predicted status-bar stat this frame (kpmovecode.h's KPM_PRESENT_STAT; cl_present.c)
+typedef struct
+{
+	qboolean	on;							// the layout reads image + level for the stat this frame
+	int			level;
+	int			rule[KPM_STAT_VALUES];		// the raw movement values it was made from (a change drops the hold)
+} clpredstat_t;
+
 //
 // the client_state_t structure is wiped completely at every
 // server map change
@@ -169,6 +177,7 @@ typedef struct
 		int					mode;		// the movement type the run's last step left (cl.pred.state.mode)
 		movecode_local_t	local;		// that step's local words (Movelevel_ClientLocalWords); counts 0: none
 	} predlocal;						// the last prediction run's, written by CL_PredictMovement
+	clpredstat_t	predstat;			// the frame's predicted stat, written by CL_PredictMovement
 
 	frame_t		frame;				// received from server
 	cl_move_t	movement;			// the movement the level names (CL_MOVE_CLASSIC, 0, as the state is wiped)

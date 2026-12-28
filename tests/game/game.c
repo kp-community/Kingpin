@@ -771,21 +771,52 @@ static pmtype_t Scene_PmType (const char *s)
 
 static const kp_move_values_draft1_t	*mvals;	// the server's movement values table, or NULL
 
-// the client ent's movement value i becomes the index of the sound name ("": 0), through the server's extension
-static void Scene_ValueSound (edict_t *ent, char **argv)
+// the client ent's movement value i becomes v, through the server's extension
+static void Scene_SetValue (edict_t *ent, int i, int v, const char *verb)
 {
-	kp_move_values_t	v;
-	int					i = Scene_Int (argv[0], 0, KP_MOVE_VALUES_COUNT - 1);
+	kp_move_values_t	vals;
 	int32_t				client = (int32_t)(ent - edicts) - 1;
 
-	if (!mvals || mvals->Get (client, &v) != KP_MOVE_VALUES_OK)
+	if (!mvals || mvals->Get (client, &vals) != KP_MOVE_VALUES_OK)
 	{
-		Scene_Error ("the server takes no movement values for", "ps valuesound");
+		Scene_Error ("the server takes no movement values for", verb);
 		return;
 	}
-	v.v[i] = argv[1][0] ? Scene_Sound (argv[1]) : 0;
-	if (mvals->Set (client, &v) != KP_MOVE_VALUES_OK)
-		Scene_Error ("the server takes no movement values for", "ps valuesound");
+	vals.v[i] = v;
+	if (mvals->Set (client, &vals) != KP_MOVE_VALUES_OK)
+		Scene_Error ("the server takes no movement values for", verb);
+}
+
+// ps value I N: movement value I becomes N (any 32-bit number, as a game packs a status-bar stat's numbers into it)
+static void Scene_Value (edict_t *ent, char **argv)
+{
+	char		*end;
+	long long	n = strtoll (argv[1], &end, 10);
+
+	if (end == argv[1] || *end || n < INT32_MIN || n > INT32_MAX)
+	{
+		Scene_Error ("number out of range:", argv[1]);
+		return;
+	}
+	Scene_SetValue (ent, Scene_Int (argv[0], 0, KP_MOVE_VALUES_COUNT - 1), (int)n, "ps value");
+}
+
+// ps valuesound I NAME: movement value I becomes the index of the sound NAME ("": 0)
+static void Scene_ValueSound (edict_t *ent, char **argv)
+{
+	Scene_SetValue (ent, Scene_Int (argv[0], 0, KP_MOVE_VALUES_COUNT - 1), argv[1][0] ? Scene_Sound (argv[1]) : 0,
+		"ps valuesound");
+}
+
+// ps valueimage I NAME: movement value I becomes the index of the picture NAME, registered now if it is not yet
+static void Scene_ValueImage (edict_t *ent, char **argv)
+{
+	if (!argv[1][0] || strlen (argv[1]) >= MAX_QPATH)
+	{
+		Scene_Error ("not a picture name:", argv[1]);
+		return;
+	}
+	Scene_SetValue (ent, Scene_Int (argv[0], 0, KP_MOVE_VALUES_COUNT - 1), gi.imageindex (argv[1]), "ps valueimage");
 }
 
 static void Scene_Ps (int argc, char **argv)
@@ -805,7 +836,7 @@ static void Scene_Ps (int argc, char **argv)
 	else if (!strcmp (field, "pm_type") && argc == 5)
 		ps->pmove.pm_type = Scene_PmType (argv[4]);
 	else if (!strcmp (field, "pm_flags") && argc == 5)
-		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM);
+		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM | PMF_NO_PREDICTION);
 	else if (!strcmp (field, "gravity") && argc == 5)
 		ps->pmove.gravity = (short)Scene_Int (argv[4], 0, 2000);
 	else if (!strcmp (field, "fov") && argc == 5)
@@ -828,6 +859,10 @@ static void Scene_Ps (int argc, char **argv)
 		ent->s.sound = argv[4][0] ? Scene_Sound (argv[4]) : 0;		// the player's entity's loop sound
 	else if (!strcmp (field, "valuesound") && argc == 6)
 		Scene_ValueSound (ent, argv + 4);
+	else if (!strcmp (field, "value") && argc == 6)
+		Scene_Value (ent, argv + 4);
+	else if (!strcmp (field, "valueimage") && argc == 6)
+		Scene_ValueImage (ent, argv + 4);
 	else if (!strcmp (field, "blend") && argc == 8)
 	{
 		for (i = 0; i < 4; i++)

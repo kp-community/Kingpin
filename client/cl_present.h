@@ -45,7 +45,7 @@ typedef struct
 	int					view;			// the view rules this frame (KPM_VIEW_*)
 	float				heading;		// degrees, with KPM_VIEW_CHASE_HEADING
 	const kpm_present_t	*rules;			// the mode's presentation, valid within the frame; NULL: none
-	int					on;				// rules->flags less the effects that are off this frame
+	int					on;				// rules->flags less the stat and the effects that are off this frame
 	vec3_t				velocity;		// units a second
 	float				yaw_rate, shake, fov, slip;	// the signals, each in its range when its flag is in on
 	int					contact;		// the wheels that touch, bits below rules->num_wheels
@@ -56,5 +56,12 @@ typedef struct
 // whether the client's own player is presented by a module's rules this frame (see above); p gets them, all 0 and NULL
 // when false
 qboolean	CL_ModulePresent (clpresent_t *p);
+
+// the frame's predicted stat of the client's own player into *stat (reads cl, writes nothing else); once a frame,
+// after the prediction run
+void		CL_PresentStatFrame (clpredstat_t *stat);
+
+// whether the layout's read of stat index takes the predicted value this frame (*value gets it); else *value unchanged
+qboolean	CL_PresentStat (int index, int *value);
 
 #endif

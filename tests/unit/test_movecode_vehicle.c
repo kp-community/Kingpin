@@ -71,7 +71,7 @@ See the GNU General Public License for more details.
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
-#define NUM_VALUES		6			// the values the module declares
+#define NUM_VALUES		9			// the values the module declares
 #define NUM_WORDS		24			// its record's words: 21 floats, 3 integers
 #define NUM_FLOATS		21
 #define WORD_VELREM		4			// the record's words: the velocity's remainder (3), the position's (3)
@@ -1005,7 +1005,8 @@ static void test_presentation (void)
 		return;
 	}
 	TEST_CHECK (c->mode == MODE_CAR && b->mode == MODE_BIKE);
-	TEST_CHECK (c->flags == all && b->flags == all);
+	TEST_CHECK (c->flags == all && b->flags == (all | KPM_PRESENT_STAT));
+	TEST_CHECK (b->stat_value == 6 && c->stat_value == 0);
 	TEST_CHECK (bike.rules == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING) && bike.heading_word == 0);
 	TEST_CHECK (b->num_wheels == 2 && c->num_wheels == 4);
 	TEST_CHECK (b->roll == 0.4f && c->roll == 0);

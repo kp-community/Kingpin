@@ -16,12 +16,13 @@
 
 The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past 4,096
 units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text),
-kpnp_game_sound (a game's own sound message), kpnp_local_demo (single player) and kpnp_direction (an entity's
-direction, which the client-state log's `dir=` compares with the live play's) are played in kphost with `record kpd`
-from their first frame in the game (kpnp_local_demo: after its own recording) to a `stop` before their end. Each
-recording is played back by a second run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play
-with `set nextserver quit`; its client-state log is compared with the live play's from the third frame the demo shows
-to its last, with kpnpdemo.rules. Then, on recordings of kpnp_hud:
+kpnp_game_sound (a game's own sound message), kpnp_local_demo (single player), kpnp_direction (an entity's
+direction, which the client-state log's `dir=` compares with the live play's) and kpnp_vehicle_stat_demo (a predicted
+status-bar stat, which the demo's play does not predict) are played in kphost with `record kpd` from their first frame
+in the game (kpnp_local_demo: after its own recording) to a `stop` before their end. Each recording is played back by a
+second run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its
+client-state log is compared with the live play's from the third frame the demo shows to its last, with kpnpdemo.rules.
+Then, on recordings of kpnp_hud:
   damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record
             header and in a record's body, and with the first two records swapped: each ends play with a line and its
             cause, and `nextserver` runs
@@ -65,10 +66,13 @@ SCENES = (
     "kpnp_game_sound",
     "kpnp_local_demo",
     "kpnp_direction",
+    "kpnp_vehicle_stat_demo",
 )
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given
 RECORD_FROM = 30  # the frame `record` is asked at: the client is in the game
+# a scene whose live play predicts a status-bar stat (its ticks hold hudstat=) and whose demo's play does not
+NO_HUDSTAT = ("kpnp_vehicle_stat_demo",)
 # a scene whose client enters later: kpnp_tables_demo's level, with 1,410 table entries and 1,115 files, about frame 42;
 # a scene that records a demo of its own, to its stop at frame 100: kpnp_local_demo
 RECORD_LATE = {"kpnp_tables_demo": 60, "kpnp_local_demo": 120}
@@ -247,13 +251,22 @@ def same_as_live(rec: Recording, out: Path) -> bool:
     return True
 
 
+def hudstat_problem(rec: Recording, demo: Path) -> str:
+    """the live play's ticks hold no hudstat= (the scene proves nothing), or the demo's play's do; "" when not"""
+    if not any(play.hudstat_ticks(rec.live / "clrec.txt")):
+        return "the live play's ticks hold no hudstat="
+    if any(play.hudstat_ticks(demo / "clrec.txt")):
+        return "the demo's ticks hold hudstat=: the demo is not predicted, so its layout shows the server's stat"
+    return ""
+
+
 def check_scene(a: argparse.Namespace, rec: Recording, out: Path) -> bool:
     """plays the recording and checks the demo against the live play: its log, its end and its demo.play event"""
     folder = out / rec.name / "demo"
     code = played(a, folder, rec.data)
     if code:
         return fail(rec.name, f"the play ended with {code} (see {folder / 'console.log'})")
-    problem = error_problem(folder)
+    problem = error_problem(folder) or (hudstat_problem(rec, folder) if rec.name in NO_HUDSTAT else "")
     if problem:
         return fail(rec.name, problem)
     cause, lines = ended_with(folder)

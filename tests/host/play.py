@@ -725,6 +725,35 @@ def log_problem(sc: clscenes.Scene, play: Path) -> str:
     return ""
 
 
+HUDSTAT = re.compile(r" hudstat=(\d+),(\d+),(\d+)(?: |$)")
+
+
+def hudstat_ticks(clrec: Path) -> list[re.Match[str] | None]:
+    """each tick line of a client-state log: the match of its hudstat=<stat>,<value>,<level>, or None without one"""
+    return [HUDSTAT.search(x) for x in clrec.read_text(errors="replace").splitlines() if x.startswith("tick ")]
+
+
+def hudstat_problem(sc: clscenes.Scene, play: Path) -> str:
+    """what the tick lines' hudstat=<stat>,<value>,<level> lack of the scene's hudstat checks: the number of runs of
+    consecutive ticks that hold it, whether the last tick does, the stat it names, the picture of level 0 (value minus
+    level) the same in every one, and the number of different levels; "" when nothing"""
+    if sc.hudstat_runs < 0:
+        return ""
+    ticks = hudstat_ticks(play / "clrec.txt")
+    runs = sum(1 for i, m in enumerate(ticks) if m and (i == 0 or not ticks[i - 1]))
+    seen = [tuple(int(g) for g in m.groups()) for m in ticks if m]
+    levels = {level for _, _, level in seen}
+    if runs != sc.hudstat_runs or bool(ticks and ticks[-1]) != sc.hudstat_end:
+        return f"the ticks hold hudstat= in {runs} runs, the last tick {'holds' if ticks and ticks[-1] else 'lacks'} it"
+    if any(stat != sc.hudstat_stat for stat, _, _ in seen) or len({value - level for _, value, level in seen}) > 1:
+        return "a hudstat= names another stat than the scene's, or the pictures do not all start from the same image"
+    return (
+        f"hudstat= shows {len(levels)} levels, fewer than {sc.hudstat_levels}"
+        if len(levels) < sc.hudstat_levels
+        else ""
+    )
+
+
 def once_problem(sc: clscenes.Scene, play: Path) -> str:
     """the first console line of the scene's once list that does not appear exactly once; "" when none"""
     if not sc.once:
@@ -772,7 +801,7 @@ def gap_problem(gap_ticks: int, lines: list[str]) -> str:
 
 def scene_checks_problem(sc: clscenes.Scene, play: Path) -> str:
     """what a play lacks of the scene's log, once and frame-end checks; "" when nothing (or the scene has none)"""
-    return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play)
+    return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play) or hudstat_problem(sc, play)
 
 
 def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Path) -> bool:
