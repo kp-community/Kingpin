@@ -1648,7 +1648,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 		{
 			token = COM_Parse (&s);
 			n = atoi (token);
-			if (n >= 8 && SCR_LayoutStat (n, &index) && index >= 0 && index < MAX_IMAGES && cl.configstrings[CS_IMAGES+index][0])
+			if (n >= CL_STAT_FIRST && SCR_LayoutStat (n, &index) && index >= 0 && index < MAX_IMAGES && cl.configstrings[CS_IMAGES+index][0])
 			{
 				SCR_AddDirtyPoint (x, y);
 				SCR_AddDirtyPoint (x+23, y+23);

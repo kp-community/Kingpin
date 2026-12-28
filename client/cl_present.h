@@ -31,6 +31,8 @@ See the GNU General Public License for more details.
 
 #include "../qcommon/kpmovecode.h"
 
+#define CL_STAT_FIRST	8		// the first stat a layout's pic draws (SCR_ExecuteLayoutString)
+
 // one voice this frame
 typedef struct
 {
