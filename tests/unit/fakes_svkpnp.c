@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // a fake libkpnp and the server services server/sv_kpnp.c calls, as test_svkpnp.c controls them. The library makes one
-// server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
-// connect requests and datagrams it is given (fake_requests), hands out the events a test queues (Fake_Connected,
+// server object, answers a level with fake_level_result and refuses every level's declaration, keeps the game bytes it
+// is given (fake_units), counts the connect requests and datagrams it is given (fake_requests), hands out the events a test queues (Fake_Connected,
 // Fake_Event) from one queue, taking a datagram while events wait, keeps the last close it is given (fake_close_*) and
 // has no files; the game's movement module is what the test sets (fake_module, fake_declares, fake_imports,
 // fake_presents) and the extensions a HELLO lists are fake_hello_ext; SV_AntilagAck keeps its last call (fake_ack);
@@ -42,6 +42,7 @@ fake_unit_t		fake_units[FAKE_MAX_UNITS];
 int				fake_unit_count;
 kpnp_result		fake_level_result;
 qboolean		fake_level_wide;
+qboolean		fake_level_closed;
 int				fake_gamedata_size;
 msgitem_t		fake_items[FAKE_MAX_ITEMS];
 int				fake_item_count;
@@ -68,6 +69,7 @@ static int		fake_event_next;	// the next of fake_events to hand out
 
 void FakeSv_Reset (void)
 {
+	fake_level_closed = false;
 	fake_module = false;
 	fake_declares = false;
 	fake_imports = NULL;
@@ -548,7 +550,7 @@ const char *SV_BeyondWhy (void)
 
 qboolean SV_LevelOpen (void)
 {
-	return !fake_level_wide;
+	return !fake_level_wide && !fake_level_closed;
 }
 
 void SV_DropClient (client_t *drop)

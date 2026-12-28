@@ -50,7 +50,8 @@ typedef struct
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
-extern qboolean		fake_level_wide;			// what SV_LevelWide answers
+extern qboolean		fake_level_wide;			// what SV_LevelWide answers (and SV_LevelBeyondP32)
+extern qboolean		fake_level_closed;			// the level is closed by its map: SV_LevelOpen answers false though it is not wide
 extern int			fake_gamedata_size;			// the bytes MSG_KpnpGameData writes for a usable log
 extern msgitem_t	fake_items[FAKE_MAX_ITEMS];	// the GAMEDATA items MSG_KpnpGameDataItem reads, one for each byte
 extern int			fake_item_count;
@@ -69,7 +70,7 @@ extern uint64_t		fake_close_reason;			// the reason of the last
 extern char			fake_close_text[MAX_STRING_CHARS];	// its text
 extern fake_ack_t	fake_ack;
 
-// the module, the HELLO's extensions, the close, the queued events, the GAMEDATA items, the events given and the last
+// the closed level, the module, the HELLO's extensions, the close, the queued events, the GAMEDATA items, the events given and the last
 // SV_AntilagAck: none; the library takes every event
 void	FakeSv_Reset (void);
 void	Fake_Connected (uint32_t id);			// queues the library's CONNECTED event of connection id, taken at the next drain
