@@ -20,7 +20,8 @@ See the GNU General Public License for more details.
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
 // server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
 // wide tables (game/kp_wide_tables.h). A scene's entdir line looks up the server's entity direction
-// (game/kp_entity_direction.h) for its level, and its dir lines set and clear directions.
+// (game/kp_entity_direction.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the
+// extension's probe checklist.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -1634,6 +1635,67 @@ static void Scene_Direction (int argc, char **argv)
 	(gi.dprintf) ("dir %d %d\n", ent, status);
 }
 
+// `dirprobe CHECK STATUS ok`, or FAIL when the check did not answer as the rules give
+static void Dirprobe_Result (const char *check, int status, qboolean ok)
+{
+	(gi.dprintf) ("dirprobe %s %d %s\n", check, status, ok ? "ok" : "FAIL");
+}
+
+// the same for a check whose status must be expect
+static void Dirprobe_Line (const char *check, int status, int expect)
+{
+	Dirprobe_Result (check, status, status == expect);
+}
+
+// the same for Set of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's status is
+// the first call's)
+static void Dirprobe_Values (const char *check, int ent, const float values[][2], int count)
+{
+	int			i, first = edir->Set (ent, values[0][0], values[0][1]);
+	qboolean	ok = first == KP_ENTITY_DIRECTION_BAD_VALUE;
+
+	for (i = 1; i < count; i++)
+		if (edir->Set (ent, values[i][0], values[i][1]) != KP_ENTITY_DIRECTION_BAD_VALUE)
+			ok = false;
+	Dirprobe_Result (check, first, ok);
+}
+
+// `dirprobe ENT OTHER`: the direction extension's checklist, one line for each check in the order of its rules (each
+// call that must be refused changes nothing): Set of the world (set_world), of -1 (set_negative), of num_edicts
+// (set_past) and of the first entity not in use (set_unused); Set of ENT with a NaN in either angle (set_nan) and an
+// infinity of either sign in either angle (set_inf); Set of ENT with 30 10 (set_ok), then 725 -370 (set_big: ENT keeps
+// 5 -10); Clear of the entity not in use (clear_unused) and of OTHER (clear_ok). ENT and OTHER are entities in use;
+// `dirprobe: no table` when the level has no table
+static void Scene_DirectionProbe (int argc, char **argv)
+{
+	static const float	nans[2][2] = { { NAN, 0 }, { 0, NAN } };
+	static const float	infs[4][2] = { { INFINITY, 0 }, { -INFINITY, 0 }, { 0, INFINITY }, { 0, -INFINITY } };
+	int		ent, other, unused;
+
+	Scene_Need (argc, 2, argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
+	if (!edir)
+	{
+		(gi.dprintf) ("dirprobe: no table\n");
+		return;
+	}
+	for (unused = 1; unused < ge.num_edicts && edicts[unused].inuse; unused++)
+		;
+	if (unused == ge.num_edicts)
+		Scene_Error ("no entity out of use below num_edicts for", argv[2]);
+	Dirprobe_Line ("set_world", edir->Set (0, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
+	Dirprobe_Line ("set_negative", edir->Set (-1, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
+	Dirprobe_Line ("set_past", edir->Set (ge.num_edicts, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
+	Dirprobe_Line ("set_unused", edir->Set (unused, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
+	Dirprobe_Values ("set_nan", ent, nans, 2);
+	Dirprobe_Values ("set_inf", ent, infs, 4);
+	Dirprobe_Line ("set_ok", edir->Set (ent, 30, 10), KP_ENTITY_DIRECTION_OK);
+	Dirprobe_Line ("set_big", edir->Set (ent, 725, -370), KP_ENTITY_DIRECTION_OK);
+	Dirprobe_Line ("clear_unused", edir->Clear (unused), KP_ENTITY_DIRECTION_BAD_ENTITY);
+	Dirprobe_Line ("clear_ok", edir->Clear (other), KP_ENTITY_DIRECTION_OK);
+}
+
 // runs one sv line; false when it ends the map
 static qboolean Scene_Run (int argc, char **argv)
 {
@@ -1864,6 +1926,8 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_DirectionTable (argc, argv);
 	else if (!strcmp (verb, "dir"))
 		Scene_Direction (argc, argv);
+	else if (!strcmp (verb, "dirprobe"))
+		Scene_DirectionProbe (argc, argv);
 	else if (!strcmp (verb, "changemap"))
 	{
 		Scene_Need (argc, 1, verb);

@@ -29,7 +29,12 @@ See the GNU General Public License for more details.
  *                                               applied, how many entities it holds, the player's origin and the first
  *                                               of them (number:model, frame and origin)
  *   stats INDEX=VALUE ...                       the player's stats that changed since the last snapshot
+ *   class prefixed id= name= end-N=FIELD...     after a class line, the class's fields under the project's prefix,
+ *                                               each with its declaration (name:form.encoding.param, ":exact" after an
+ *                                               exact one) and its place counted from the class's end (end-1: the last)
  *   seen e= m= f= o=, gone e=                   an entity that appears in a snapshot, or leaves it
+ *   dir e= set= x= y=                           an entity whose direction members (KP_direction.set, .x and .y) are not
+ *                                               those of its last dir line (all 0 before the first)
  *   wide model e= m=, wide part e= part= m=     an entity that appears whose model, or a part's model, is above 255
  *   event sound entity= index= ...              a kp.sound event; event class= for any other
  *   legacy msgs= print= center= stuff= layout=  a unit of protocol 32 messages: their numbers and their texts
@@ -120,6 +125,7 @@ See the GNU General Public License for more details.
 #define	SK_LAB_RATE		1000000		// the rate libkpnp's lab clients state, bytes a second
 #define	SK_LAB_PARTS	4			// the parts to a snapshot they state
 #define	SK_MOVE_ID		64			// the bytes of a level's movement identity its line shows
+#define	SK_PREFIX		"KP_"		// the project's prefix of field names (KP-RFC 0003, Section 4.7)
 
 // the options of a client: what it asks for and what it does to what it sends
 typedef struct
@@ -147,6 +153,13 @@ typedef struct
 	qboolean	wide;			// it offers only the extension of wide movement, KP_DRAFT_MOVE_WIDE_1
 	int			players;		// it counts step-backs and gaps (the option stepbacks=N), the entities 1 to this the players
 } skopt_t;
+
+// an entity's direction members as a snapshot row has them
+typedef struct
+{
+	float		angles[2];		// KP_direction.x and .y
+	byte		set;			// KP_direction.set
+} skdir_t;
 
 // the content a client fetched, by hash and length: kept for the process, so that a later connection resumes or holds it
 typedef struct
@@ -224,6 +237,7 @@ typedef struct
 	byte			*models, *sounds;	// the entries of kp.models and kp.sounds it was sent, as many as the level's table has
 	uint32_t		num_models, num_sounds;
 	byte			seen[SK_ENTITIES];
+	skdir_t			dir[SK_ENTITIES];	// each entity's direction members as its last dir line gave them
 	msgk_player_t	player;
 	msgk_row_t		*rows;
 	kpnp_entity		*ents;
@@ -577,6 +591,34 @@ static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 	Logf (k, "tableset %s %u len=%u %s", name[0] ? name : "unknown", index, (unsigned)ev->u.table_set.value.n, value);
 }
 
+// the line of a class's fields under the project's prefix, when it has any (KPNP's own names have none)
+static void PrefixedLine (skc_t *k, const kpnp_client_event *ev, const char *name)
+{
+	kpnp_field_info	f;
+	char			fields[SK_LINE / 2];
+	size_t			i, n = 0, count = ev->u.cls.field_count;
+	kpnp_result		r;
+
+	fields[0] = 0;
+	for (i = 0; i < count; i++)
+	{
+		memset (&f, 0, sizeof(f));
+		f.size = sizeof(f);
+		r = kpnp_client_class_field (k->client, ev->u.cls.id, i, &f);
+		if (r != KPNP_OK)
+		{
+			Logf (k, "fault class field id=%u index=%u result=%d", ev->u.cls.id.v, (unsigned)i, (int)r);
+			return;
+		}
+		if (f.name.len >= strlen (SK_PREFIX) && !memcmp (f.name.text, SK_PREFIX, strlen (SK_PREFIX)))
+			Append (fields, sizeof(fields), &n, " end-%u=%.*s:%llu.%llu.%llu%s", (unsigned)(count - i),
+				(int)f.name.len, f.name.text, (unsigned long long)f.form, (unsigned long long)f.enc,
+				(unsigned long long)f.param, (f.flags & KPNP_FIELD_EXACT) ? ":exact" : "");
+	}
+	if (fields[0])
+		Logf (k, "class prefixed id=%u name=%s%s", ev->u.cls.id.v, name, fields);
+}
+
 static void ClassEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	char	name[KPNP_NAME_MAX + 1];
@@ -585,6 +627,7 @@ static void ClassEvent (skc_t *k, const kpnp_client_event *ev)
 	name[ev->u.cls.name.len] = 0;
 	Logf (k, "class id=%u name=%s kind=%llu fields=%u bound=%u", ev->u.cls.id.v, name,
 		(unsigned long long)ev->u.cls.kind, (unsigned)ev->u.cls.field_count, ev->u.cls.bound);
+	PrefixedLine (k, ev, name);
 	if (!ev->u.cls.bound && ev->u.cls.kind >= 1 && ev->u.cls.kind <= 4)
 	{
 		Fault (k, "class not held");
@@ -615,6 +658,18 @@ static void WideModels (skc_t *k, unsigned number, const msgk_entity_t *row)
 		if (m < 0 || (unsigned)m >= k->num_models || (m && m != RT_PLAYER_MODEL && !k->models[m]))
 			Logf (k, "fault part e=%u part=%d m=%d has no entry of kp.models", number, i, m);
 	}
+}
+
+// a line for an entity whose direction members are not those of its last line
+static void DirectionLine (skc_t *k, unsigned number, const msgk_entity_t *row)
+{
+	skdir_t	*d = &k->dir[number];
+
+	if (d->set == row->direction_set && !memcmp (d->angles, row->direction, sizeof(d->angles)))
+		return;
+	d->set = row->direction_set;
+	memcpy (d->angles, row->direction, sizeof(d->angles));
+	Logf (k, "dir e=%u set=%u x=%.9g y=%.9g", number, (unsigned)d->set, d->angles[0], d->angles[1]);
 }
 
 // the entities a snapshot holds, against the ones the last held: the line for each that came and went, and one for the
@@ -649,6 +704,7 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 				row.s.origin[1], row.s.origin[2]);
 			WideModels (k, number, &row);
 		}
+		DirectionLine (k, number, &row);
 		if (i < SK_SHOWN)
 			Append (shown, sizeof(shown), &n, " %u:m%df%d@%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame,
 				row.s.origin[0], row.s.origin[1], row.s.origin[2]);
