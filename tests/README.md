@@ -1084,7 +1084,7 @@ wait 500
   command lasting MSEC milliseconds (the names of `usercmd_t`; a field it does not name keeps the last value). `cmd`: a
   string command (`say`, `say_team`, `players`, `score`, `info`, `download`, `nextdl`, `download5`, `nextdl2`, and the
   item and weapon commands `kill`, `use`, `drop`, `give`, `inven`, `invnext`, `invprev`, `invuse`, `invdrop`, `weapnext`
-  or `weapprev`, or `mark`, with its arguments). `wait MSEC`: nothing is sent. A file holds at least one move; at its end the
+  or `weapprev`, or `mark`, with its arguments). `gamecmd "WORD ARGS"`: a command whose word is the game library's own (lower case letters, digits and `_`, at most 31, none of `cmd`'s words or the sign-on words the server answers), sent as a client's forwarded command, over KPNP and protocol 32 alike; a typo in a `cmd` word is still refused. `wait MSEC`: nothing is sent. A file holds at least one move; at its end the
   client sends its last move again until it leaves.
 - A file whose first line is `oob "TEXT"` is a query client's: it holds `oob` and `wait` lines only, at least one
   `oob`. At its join time it sends each text as a connectionless datagram, in order (the first word is `status`,
@@ -1141,6 +1141,8 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `handshake` | two clients join one after the other and each writes a line with the number of reliable datagrams it was sent from its `new` to its `precache` and a hash of the configstrings and baselines in them: its hash file holds the count and the data hash, so a change to how the server paces the handshake shows as a count and not as other data |
 | `userinfo_commands` | one client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands players, score and info; the game stuffs a line into its command buffer |
 | `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
+| `game_words` | a protocol 32 client and a KPNP client send words only a game library knows (`gamecmd "boost 3"`, `gamecmd "wavehand"`): the server hands each to the game as a client's forwarded command, with its arguments; the stub game answers `Unknown command` with the word |
+| `kpnp_game_words` | a KPNP client walks and sends the same two words (`gamecmd`) as a console command: each reaches the game as a protocol 32 client's does, with its arguments, and the stub game's `Unknown command` answer comes back as a print; the client is held to the rule that it is sent a datagram in every ten server frames (no `expect N gaps`: the rule counts a KPNP client's `kout` lines) |
 | `console` | the operator reads back the five settings the server was started with, then runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
 | `file_service` | the game reads files with the server's file service (`game/kp_file.h`) and asks where each is (`home:main/-`, `install:main/pak9.pak`, `mount:maps/-`, `link:-/-`, `module:-/-`): loose files of the home folder, one empty and one named in other letter case, a home file that hides the installation's pak file's, a pak file's file behind a home folder of the same name, a file of a folder an asset source mounted, a file a link names, a module source's asset and one it cannot give, a folder, a missing file, the names it refuses, source names that do not fit their buffer, NULL arguments, and a buffer the game keeps |
 | `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
@@ -1416,7 +1418,7 @@ layer gives as a fixed sequence.
 A scenario's check: it is played twice under `--wake every`, once under `--wake events` and once more under
 `--wake every` with `--trace off`, each time in a new home folder. Every play must end without an error and meet the
 scenario's `expect` lines; the two plays under the same schedule must give the same log; each client in the game must
-have been sent a datagram in every ten server frames (but a client with an `expect N gaps` line); the two schedules must give the same hashes; the play without
+have been sent a datagram in every ten server frames (a KPNP client's `kout` lines count too; but a client with an `expect N gaps` line); the two schedules must give the same hashes; the play without
 the trace must hold no trace line and give the same `wire` and `state` lines as the others (the trace changes nothing
 the server does); and the hashes must be the hash file's. A scenario plays in well under a
 second.
