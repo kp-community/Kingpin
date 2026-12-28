@@ -36,7 +36,7 @@ RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE = 1024, 2048, 4096
 RF_BEAM = 128
 EV_OTHER_TELEPORT = 23  # entity_event_t (game/q_shared.h)
 RF2_FLAMESHOOTER, RF2_FLAMETHROWER, RF2_PASSLIGHT = 1, 2048, 32768
-PMF_CHASECAM = 128
+PMF_NO_PREDICTION, PMF_CHASECAM = 64, 128
 RDF_UNDERWATER = 1
 STAT_HEALTH, STAT_AMMO_ICON, STAT_AMMO, STAT_LAYOUTS, STAT_FRAGS, STAT_CASH = 1, 2, 3, 13, 14, 16
 PRINT_LOW, PRINT_MEDIUM, PRINT_HIGH, PRINT_CHAT = 0, 1, 2, 3
@@ -92,6 +92,11 @@ class Scene:
     last_frame_text: str = ""  # text the last frame line of the client-state log must hold
     gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
     capture: bool = False  # the client's mixer output is captured (s_capture) and its SHA-256 is in the hash file
+    # the client's predicted status-bar stat (the tick lines' hudstat=<stat>,<value>,<level>; play.py hudstat_problem):
+    hudstat_runs: int = -1  # the number of runs of consecutive ticks that hold it (-1: not checked)
+    hudstat_end: bool = True  # the last tick holds it (False: it does not)
+    hudstat_levels: int = 0  # the number of different levels it shows at least
+    hudstat_stat: int = 0  # the stat every hudstat names
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -4431,6 +4436,99 @@ def kpnp_vehicle_voice() -> Scene:
     s.sv(38, "ps", "valuesound", 3, "")
     s.sv(42, "ps", "pm_type", "normal")
     return s
+
+
+# ---- a status-bar stat predicted from a movement module's record (KPM_PRESENT_STAT, qcommon/kpmovecode.h) ----
+# The example bike's entry names movement values 6 to 8 (stat_value 6): the game packs the stat (15), the record's float
+# word (12, the bike's lean, a stand-in for a game's own word) and the number of levels (10) into value 6, the limit
+# (400 thousandths) and the hold (20 thousandths) into value 7, and the image index of level 0's picture into value 8,
+# which it writes after registering the pictures. The status bar shows stat 15 as a picture (`pic 15`); the server's
+# stat 15 is the game's own icon (image 1), the meter's pictures are the 11 that `register images` names first (2 to 12:
+# level 0 to 9, and the limit picture, level 10).
+
+STAT_METER = 15  # the stat the meter replaces
+METER_WORD, METER_LEVELS, METER_LIMIT, METER_HOLD = 12, 10, 400, 20
+METER_VALUE = 6  # the first of the entry's three movement values (kpm_present_t stat_value)
+METER_PICTURES = METER_LEVELS + 1  # the pictures of the levels and the limit's
+METER_FIRST = "/pics/gen/many/p000.tga"  # the first of the pictures `register images` names
+SERVER_PICTURE = 1  # the server's stat 15: the game's icon (a different picture shows where the server's stat shows)
+CL_PREDICT_OFF = 270  # the host frame at which cl_predict is turned off
+
+
+def meter_shape(stat: int, word: int, levels: int) -> int:
+    """KPM_STAT_PACK_SHAPE: the stat in bits 0 to 7, the record's float word in 8 to 15, the levels in 16 to 23"""
+    return stat | word << 8 | levels << 16
+
+
+def meter_edges(limit: int, hold: int) -> int:
+    """KPM_STAT_PACK_EDGES: the limit in bits 0 to 15, the hold in 16 to 31, both thousandths of the word"""
+    return limit | hold << 16
+
+
+def with_meter(s: Scene) -> None:
+    """the example bike's meter: the pictures registered as the level spawns, then at server frame ENTER the three
+    movement values (`ps value`, `ps valueimage`: the image index is the registered first picture's), the status bar
+    that shows stat 15 and the server's own stat 15"""
+    s.sv(0, "register", "images", METER_PICTURES)
+    s.sv(ENTER, "ps", "value", METER_VALUE, meter_shape(STAT_METER, METER_WORD, METER_LEVELS))
+    s.sv(ENTER, "ps", "value", METER_VALUE + 1, meter_edges(METER_LIMIT, METER_HOLD))
+    s.sv(ENTER, "ps", "valueimage", METER_VALUE + 2, METER_FIRST)
+    s.sv(ENTER, "cs", "statusbar", 0, f"xl 8 yt 40 pic {STAT_METER}")
+    s.sv(ENTER, "ps", "stat", STAT_METER, SERVER_PICTURE)
+    s.twin = False  # protocol 32 carries no movement values
+    s.never.append("three values are needed")
+
+
+def meter_drive(f: Callable[[], Scene]) -> Scene:
+    """the bike's drive of kpnp_vehicle_bike with the meter: the layout's stat 15 takes the predicted picture on every
+    frame of the play"""
+    s = vehicle_drive(f, PM_BIKE)
+    with_meter(s)
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 1, True, 3, STAT_METER
+    return s
+
+
+@scene
+def kpnp_vehicle_stat() -> Scene:
+    """The example bike's grip meter, a status-bar stat predicted from its record (KPM_PRESENT_STAT): the status bar
+    shows stat 15 as a picture (`pic 15`) and the server's stat 15 is the game's icon, but the layout takes the picture
+    the client computes from the bike's lean (record word 12) after every predicted step: level 0 (the first of the
+    eleven pictures the stub game registered, image 2) while the bike stands, up through the levels as it leans into
+    the turns, and the limit picture (level 10) from a lean of 0.4. Each client-state tick line from the first
+    predicted frame to the last holds hudstat=15,<value>,<level> with value = 2 + level, in one run; the prediction
+    misses nothing and the console has no line about the values. The 2D hash of each tick pins the picture drawn,
+    the hash of the refdef the view: a different server stat 15 changes none of them (the server's stat is not what the
+    layout reads); the twin is not played (protocol 32 carries no movement values)."""
+    return meter_drive(kpnp_vehicle_stat)
+
+
+@scene
+def kpnp_vehicle_stat_unpredicted() -> Scene:
+    """The same meter where the prediction is off: the bike drives as in kpnp_vehicle_stat, and the layout's
+    stat 15 is the server's, the game's icon, wherever the player is not predicted: from server frame 21 to 24 the
+    game sets PMF_NO_PREDICTION (a chase view of another player), and from host frame 270 the client sets cl_predict 0.
+    The ticks hold hudstat= in two runs (the drive before the flag and the frames after it) and not on the last tick.
+    The 2D hash of the ticks outside the runs pins the server's picture: a different server stat 15 changes the hash
+    there and nowhere else. No showmiss: the unpredicted frames are not predicted at all."""
+    s = new_kpnp(kpnp_vehicle_stat_unpredicted, frames=DRIVE_FRAMES, twin=False)
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    with_meter(s)
+    drive(s, 140)
+    s.sv(21, "ps", "pm_flags", PMF_NO_PREDICTION)
+    s.sv(24, "ps", "pm_flags", 0)
+    s.cl(CL_PREDICT_OFF, "set cl_predict 0")
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 2, False, 1, STAT_METER
+    return s
+
+
+@scene
+def kpnp_vehicle_stat_demo() -> Scene:
+    """kpnp_vehicle_stat, to be recorded and played as a KPNP demo (host/kpnpdemo.py): the live play predicts and
+    its ticks hold hudstat=; the demo's play carries PMF_NO_PREDICTION and the recorded stat, so its layout shows the
+    server's stat 15, the game's icon, and its ticks hold no hudstat= (the 2D hash of the demo's ticks pins the
+    icon; the live play's, the meter's pictures)."""
+    return meter_drive(kpnp_vehicle_stat_demo)
 
 
 # a floor, a ramp that rises 64 units over x 256 to 512, a platform from there on and walls: x 0 to 1,280, y 0 to 256
