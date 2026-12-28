@@ -2369,11 +2369,14 @@ static int CL_RedlExists (void *ctx, const char *name)
 	return 1;
 }
 
-static int CL_RedlMove (const char *relname)
+// moves a file of the mod directory and of main aside; false, with a message, when the name leaves the game folders
+static qboolean CL_RedlMove (const char *relname)
 {
 	char	path[MAX_OSPATH], bak[MAX_OSPATH + 8];
 	int		dirs, found = 0, moved = 0;
 
+	if (!FS_NameInGame (relname))
+		return false;
 	for (dirs = 0; dirs < 2; dirs++)
 	{
 		Com_sprintf (path, sizeof(path), "%s/%s", dirs ? FS_BaseGamedir () : FS_Gamedir (), relname);
@@ -2409,7 +2412,7 @@ static int CL_RedlMove (const char *relname)
 		else
 			Com_Printf ("redownload: %s is inside a .pak file; it cannot be replaced by a download\n", relname);
 	}
-	return found;
+	return true;
 }
 
 void CL_Redownload_f (void)
@@ -2426,12 +2429,8 @@ void CL_Redownload_f (void)
 	}
 	if (Cmd_Argc () == 2)
 	{
-		if (strstr (Cmd_Argv (1), "..") || Cmd_Argv (1)[0] == '/' || Cmd_Argv (1)[0] == '\\' || strchr (Cmd_Argv (1), ':'))
-		{
-			Com_Printf ("redownload: not a path below the game directory: %s\n", Cmd_Argv (1));
+		if (!CL_RedlMove (Cmd_Argv (1)))
 			return;
-		}
-		CL_RedlMove (Cmd_Argv (1));
 	}
 	else if (cl_redl_map[0])
 		CL_RedlMove (cl_redl_map);

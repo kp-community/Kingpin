@@ -460,6 +460,54 @@ def stuff_refused() -> Scene:
 
 
 @scene
+def stuff_redownload_refused() -> Scene:
+    """The server sends the client a redownload of the player's config.cfg: the client refuses it, as a command only
+    the player may use, so the file is not moved aside and the client does not reconnect. The player's exec of the
+    file still finds it."""
+    s = new(stuff_redownload_refused)
+    s.home_files["config.cfg"] = "set kpmine 1\n"
+    s.cl(20, "set kpmine 0")
+    s.sv(ENTER, "stuff", "redownload config.cfg\n")
+    s.cl(150, "exec config.cfg")
+    s.cl(160, "kpmine")
+    s.prints += ["redownload can only be used locally: redownload config.cfg", '"kpmine" is "1"']
+    s.never += ["redownload: ", "couldn't exec config.cfg"]
+    return s
+
+
+@scene
+def stuff_movecode_refused() -> Scene:
+    """The server sends the client cl_movecode 0, with set and with the cvar's own command: the client refuses both, as
+    a cvar only the player may set, and it keeps its value, 1. The player's own cl_movecode 0 then sets it."""
+    s = new(stuff_movecode_refused)
+    s.sv(ENTER, "stuff", "set cl_movecode 0\ncl_movecode 0\n")
+    s.cl(150, "cl_movecode")
+    s.cl(170, "cl_movecode 0")
+    s.cl(180, "cl_movecode")
+    s.prints += [
+        "cl_movecode can only be used locally: set cl_movecode 0",
+        "cl_movecode can only be used locally: cl_movecode 0",
+        '"cl_movecode" is "1"',
+        '"cl_movecode" is "0"',
+    ]
+    return s
+
+
+@scene
+def redownload_outside_game() -> Scene:
+    """The player's redownload of a name that leaves the game folders: one with "..", one with a leading slash, one with
+    a leading backslash and one with a drive letter. The client refuses each with the line that says why, moves
+    nothing aside and does not reconnect."""
+    s = new(redownload_outside_game)
+    names = ["../config.cfg", "/kp.cfg", "\\kp.cfg", "C:/kp.cfg"]
+    for i, name in enumerate(names):
+        s.cl(150 + i, f"redownload {name}")
+    s.prints += [f'{name}: a name with "..", ":" or a leading slash is not allowed' for name in names]
+    s.never.append("redownload: ")
+    return s
+
+
+@scene
 def stuff_bind() -> Scene:
     """The server sends the client two binds, a bind of a command only the player may use, and an unbindall. The
     client takes the binds and marks them as the server's, shown by bindlist, and refuses the unbindall. The key's
