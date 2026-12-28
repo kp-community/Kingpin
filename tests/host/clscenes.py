@@ -1840,6 +1840,7 @@ def demo_write_error() -> Scene:
     measured on linux-gcc) and the C library's buffer is written out while it records: the client ends the recording
     with a line naming the file on the frame after the write that failed, and the stop finds no recording."""
     s = new(demo_write_error, frames=600)
+    s.localtwin = False  # a recording in the session: record writes a .kpnp over KPNP, so full.dm2 is never written
     s.home_links["demos/full.dm2"] = "/dev/full"
     for n in range(60):
         s.sv(0, "spawn", FIRST + n, CUBE, 150 + 16 * (n % 6), 40 + 18 * (n // 6), 16)
@@ -2337,6 +2338,7 @@ def casings_pause_demo() -> Scene:
     during and after the pause. A paused demo's server sends nothing, so the client's clock runs on and is set back
     when the demo goes on; the casings must neither jump nor stand still after it."""
     s = new(casings_pause_demo, frames=640)
+    s.localtwin = False  # a demo recorded in the session: record writes a .kpnp over KPNP, and demomap plays a .dm2
     s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
     s.home_files[BOX_EJECT] = EJECT_FILE
     s.cl(20, "set cl_casingseed 7")
