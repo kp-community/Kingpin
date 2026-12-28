@@ -33,7 +33,8 @@ static msglog_t		test_log;
 static msgitem_t	test_items[8];
 static byte			test_data[MAX_MSGLEN];
 
-// a wide level, the server's object made for the local client, and slot 0 a KPNP client whose level is due
+// a wide level, the server's object of a game with a local client (sv_kpnp 0), and slot 0 a KPNP client whose level is
+// due
 static void setup (void)
 {
 	Fake_Reset ();
@@ -51,7 +52,9 @@ static void setup (void)
 	fake_requests = 0;
 	memset (&net_from, 0, sizeof(net_from));
 	net_from.type = NA_LOOPBACK;
-	SV_KpnpWideLevel ();
+	SV_KpnpInit ();				// sv_kpnp 0
+	SV_KpnpShutdown (false);
+	SV_KpnpStart (true);
 
 	cl = &test_clients[0];
 	cl->state = cs_spawned;

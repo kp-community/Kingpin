@@ -1115,7 +1115,7 @@ void SV_ReadPackets (void)
 		// check for packets from connected clients
 		for (i=0, cl=svs.clients ; i<maxclients->value ; i++,cl++)
 		{
-			if (cl->state == cs_free || cl->kpnp.id)
+			if (cl->state == cs_free || cl->kpnp.id || cl->awaiting)
 				continue;
 			if (!NET_CompareBaseAdr (net_from, cl->netchan.remote_address))
 				continue;
@@ -1438,8 +1438,8 @@ void SV_Frame (int msec)
 	SV_CalcPings ();
 
 	// a demo that plays faster than a message a frame, or a game behind its time, has several frames due: each is run and
-	// its messages sent, with a listen server's client taking them in before the next goes (the loopback holds MAX_LOOPBACK
-	// datagrams each way). The time not yet played stays.
+	// its messages sent, with the local client (single player included, whichever protocol it plays) taking them in
+	// before the next goes (the loopback holds MAX_LOOPBACK datagrams each way). The time not yet played stays.
 	due = SV_GameFramesDue ();
 	realtime = svs.realtime;
 	for (i = 0; i < due; i++)
@@ -1693,12 +1693,12 @@ void SV_FinalMessage (char *message, qboolean reconnect)
 	// stagger the packets to crutch operating system limited buffers
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected && !cl->kpnp.id)
+		if (cl->state >= cs_connected && !cl->kpnp.id && !cl->awaiting)
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected && !cl->kpnp.id)
+		if (cl->state >= cs_connected && !cl->kpnp.id && !cl->awaiting)
 		{
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
