@@ -1,0 +1,6 @@
+# The local twin's differences besides kpnp.rules' (play.py localtwin, "host.local_twin" in tests/README.md): A is the
+# local game over protocol 32, B the same game over KPNP. cldiff.py's rule lines, "KIND KEY # reason".
+any event print # the server's text comes with the answer over KPNP and with the next frame over protocol 32: play.py checks the prints' text and order apart
+changed field e.scale # protocol 32 writes the scale in a signed byte, in steps of 1/127, so a scale above 1 wraps; KPNP writes the float
+changed field ps.gunoffset # protocol 32 sends the gun's offset only with a change of its frame; KPNP sends it when it changes
+changed field ps.gunangles # protocol 32 sends the gun's angles only with a change of its frame; KPNP sends them when they change

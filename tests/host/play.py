@@ -57,9 +57,12 @@ TWIN_SET = ("net_origin_offset 0", "net_compress 0")
 # for other machines, and TWIN_SET
 KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", *TWIN_SET)
 KPNP_RULES = Path(__file__).with_name("kpnp.rules")
-# the classic scenes the local twin plays on every pull request (localtwin --pr): a walk, entities, the HUD, a level
-# change and a pause
-LOCALTWIN_PR = ("player_walk", "entity_spawn_remove", "player_stats", "map_change", "casings_pause")
+LOCALTWIN_RULES = Path(__file__).with_name("localtwin.rules")  # the local twin's, besides kpnp.rules'
+# the text of a restart: protocol 32's final message carries it (SV_FinalMessage), a KPNP connection's close does not
+RESTART_PRINTS = (r'print "Server restarted\x0a"',)
+# the classic scenes the local twin plays on every pull request (localtwin --pr): a walk, entities, the HUD, a map's
+# door and a pause (a level change cannot be twinned: protocol 32 reconnects at it, KPNP keeps the connection)
+LOCALTWIN_PR = ("player_walk", "entity_spawn_remove", "player_stats", "map_door", "casings_pause")
 # the perf window of a KPNP scene's plays, in seconds: short, so that a play of a second has the server's send times
 # (twinstats.py); not one of the scene's settings: it moves no hash while the console shows no info lines (the host's
 # con_loglevel warn), and no KPNP scene shows them
@@ -627,13 +630,16 @@ def kpnp_problem(play: Path, *, kpnp: bool, p32_accepts: int = 0) -> str:
     return f"the log holds {accepts} protocol 32 accepts, not {p32_accepts}" if accepts != p32_accepts else ""
 
 
-def compare_twin(name: str, kpnp: Path, twin: Path, limit: int, *, strict: bool = True) -> bool:
-    """the log of the KPNP play against its protocol 32 twin's, with kpnp.rules: true when every difference is one
-    the rules allow (cldiff.py's verdicts SAME, TINY and EXPECTED), or when strict is false, in which case the
-    differences are shown and nothing fails"""
+def compare_twin(
+    name: str, kpnp: Path, twin: Path, limit: int, *, strict: bool = True, more: Path | None = None
+) -> bool:
+    """the log of the KPNP play against its protocol 32 twin's, with kpnp.rules (and the rules of more): true when
+    every difference is one the rules allow (cldiff.py's verdicts SAME, TINY and EXPECTED), or when strict is false, in
+    which case the differences are shown and nothing fails"""
     logs = [cldiff.read_log(p / "clrec.txt") for p in (twin, kpnp)]
     out: list[str] = []
-    verdict = cldiff.report(logs[0], logs[1], cldiff.read_rules(KPNP_RULES), limit, out)
+    rules = cldiff.read_rules(KPNP_RULES) + (cldiff.read_rules(more) if more else [])
+    verdict = cldiff.report(logs[0], logs[1], rules, limit, out)
     if verdict in ("SAME", "TINY", "EXPECTED"):
         return True
     what = "FAIL" if strict else "note, not failed"
@@ -950,6 +956,26 @@ def play_local(a: argparse.Namespace, scene: Path, play: Path, *, kpnp: bool) ->
     return wall_clock_problem(play / "clrec.txt")
 
 
+def same_prints(name: str, p32: Path, kpnp: Path) -> bool:
+    """the prints of the two plays' client-state logs, in order, whatever their frames: the KPNP play's must be the
+    protocol 32 play's (RESTART_PRINTS left out of both), and may go on past them (text of the last frame, which
+    protocol 32 would bring with the next); the first that differs is printed"""
+    a, b = (
+        [
+            x
+            for x in (p / "clrec.txt").read_text(errors="replace").splitlines()
+            if x.startswith("print ") and x not in RESTART_PRINTS
+        ]
+        for p in (p32, kpnp)
+    )
+    same = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+    if same < len(a):
+        found = b[same] if same < len(b) else "none"
+        print(f"{name}: FAIL: print {same + 1} differs: protocol 32 {a[same]!r}, KPNP {found!r}")
+        return False
+    return True
+
+
 def check_local_twin(a: argparse.Namespace, name: str, out: Path) -> str:
     """plays the scene over protocol 32 and over KPNP and compares the two client-state logs with kpnp.rules: "ok",
     "fail", or "none" when the KPNP play spoke no KPNP and logged no KPNP event (an engine without libkpnp)"""
@@ -969,7 +995,7 @@ def check_local_twin(a: argparse.Namespace, name: str, out: Path) -> str:
     if problem:
         print(f"{name}: FAIL: {problem}")
         return "fail"
-    if not compare_twin(name, kpnp, p32, a.limit):
+    if not compare_twin(name, kpnp, p32, a.limit, more=LOCALTWIN_RULES) or not same_prints(name, p32, kpnp):
         return "fail"
     print(f"{name}: ok: the same over protocol 32 and over KPNP")
     return "ok"
