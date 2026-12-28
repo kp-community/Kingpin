@@ -1167,6 +1167,9 @@ typedef enum
 // a level's table entries in all: KP-RFC 0003 4.5's default max_table_entries, which libkpnp's default level budget
 // holds and a client states when it leaves the parameter out
 #define	KPNP_TABLE_ENTRIES	65536
+// a level's table values in bytes in all: KP-RFC 0003 4.5's default max_table_bytes, which this engine's client states
+// and its server's levels are held to
+#define	KPNP_TABLE_BYTES	4194304
 
 int			RT_ClassicFirst (restable_t t);		// CS_MODELS, CS_SOUNDS, CS_IMAGES, CS_MODELSKINS
 int			RT_ClassicSize (restable_t t);		// MAX_MODELS, MAX_SOUNDS, MAX_IMAGES, MAX_MODELS

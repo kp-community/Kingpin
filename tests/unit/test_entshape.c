@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
 // and of KP_DRAFT_COLLISION_1's TraceEntity with shapes (server/sv_collision.c). The game library is a fake: ge points
 // at a game of MAX_EDICTS edicts whose num_edicts each test sets. The world is a fake too: the store, the link, the
 // touch test, the sweep, the touch hull and the collision code's two traces record what they are given and answer
-// what the test set, so the tests check what the table hands the world and what it makes of the answers.
+// what the test set, so the tests check what the table hands the world and what it makes of the answers. The extension
+// registry and its entity check are the server's own (server/sv_ext.c): each test is a load of its own.
 //
 // Partitions (function, partition, case):
 //
@@ -57,9 +58,9 @@ static edict_t			*test_edicts;		// MAX_EDICTS of them
 static qboolean			test_running;		// SV_GameLoaded
 static link_t			test_link;			// what a linked entity's area.prev points at
 
-// the extension list: what was registered, and the names a library looked up
-static struct { const char *name; const void *table; qboolean looked; } test_ext[4];
-static int				test_ext_count;
+static kp_get_extension_t	lookup;		// the server's GetExtension, as the library got it
+static const kp_entity_shape_draft1_t	*shape_table;	// the two tables, looked up by the first load
+static const kp_collision_draft1_t		*collision_table;
 
 // what the world was given and answers
 static int				set_calls, set_number, link_calls;
@@ -84,38 +85,31 @@ qboolean SV_GameLoaded (void)
 	return ge && test_running;
 }
 
-void SV_RegisterExtension (const char *name, const void *table)
+static void KP_EXT_CALL SetGameExtensions (kp_get_extension_t GetExtension)
 {
-	if (test_ext_count < 4)
-	{
-		test_ext[test_ext_count].name = name;
-		test_ext[test_ext_count].table = table;
-		test_ext[test_ext_count++].looked = false;
-	}
+	lookup = GetExtension;
 }
 
-qboolean SV_ExtensionRequested (const char *name)
-{
-	int		i;
-
-	for (i = 0; i < test_ext_count; i++)
-		if (!strcmp (test_ext[i].name, name))
-			return test_ext[i].looked;
-	return false;
-}
-
-// the server's GetExtension, as a library calls it: the registered table for its name
+// the server's GetExtension, as a library calls it
 static const void *Lookup (const char *name)
 {
-	int		i;
+	return lookup (name);
+}
 
-	for (i = 0; i < test_ext_count; i++)
-		if (!strcmp (test_ext[i].name, name))
-		{
-			test_ext[i].looked = true;
-			return test_ext[i].table;
-		}
-	return NULL;
+// a load of the library: the two extensions registered once, their tables looked up by a first load, and in this one
+// nothing looked up yet
+static void Load (void)
+{
+	fake_game_extension_entry = SetGameExtensions;
+	if (!shape_table)
+	{
+		SV_EntityShapeRegister ();
+		SV_CollisionRegister ();
+		SV_GameExtensionsInit ();
+		shape_table = Lookup (KP_ENTITY_SHAPE_DRAFT1);
+		collision_table = Lookup (KP_COLLISION_DRAFT1);
+	}
+	SV_GameExtensionsInit ();
 }
 
 void SV_SetEntityShape (int number, const cmentshape_t *shape)
@@ -241,15 +235,13 @@ static const kp_entity_shape_draft1_t *Start (int num_edicts)
 	touch_answer = false;
 	memset (&sweep_answer, 0, sizeof(sweep_answer));
 	memset (&trace_answer, 0, sizeof(trace_answer));
-	test_ext_count = 0;
-	SV_EntityShapeRegister ();
-	SV_CollisionRegister ();
-	return test_ext[0].table;
+	Load ();
+	return shape_table;
 }
 
 static const kp_collision_draft1_t *Collision (void)
 {
-	return test_ext[1].table;
+	return collision_table;
 }
 
 // a and b hold the same three values
@@ -302,7 +294,7 @@ static void test_registered (void)
 {
 	const kp_entity_shape_draft1_t	*t = Start (TEST_EDICTS);
 
-	TEST_CHECK (!strcmp (test_ext[0].name, "KP_DRAFT_ENTITY_SHAPE_1"));
+	TEST_CHECK (Lookup ("KP_DRAFT_ENTITY_SHAPE_1") == t);
 	TEST_CHECK (t && t->SetBox && t->SetBall && t->Clear && t->Touching && t->Sweep);
 }
 

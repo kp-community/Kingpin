@@ -47,6 +47,15 @@ See the GNU General Public License for more details.
 //                     both infinities); 1e30, 360.5, -360.5; edges 0, 180, 359.9, -360, 360
 //   MSG_KpnpTableDescs  classic sizes (and NULL) as main; sizes past them; sizes below; at     table_descs
 //                     the bound; the entries' sum is RT_LevelEntries                            table_descs_sum
+//                     KP_part_layouts appended only for layouts above 0 (1, 256), at classic   layout_tables
+//                     and wide sizes: number 12, those entries, length PL_TEXT_MAX; found by
+//                     MSG_KpnpTableNamed with first -1, not one of MSG_KpnpTables
+//   MSG_KpnpClasses   MSGK_DECLARE_LAYOUT: KP_part_layout last, alone and after each of the    layout_classes
+//                     other groups and parts.wide; without it as before
+//   libkpnp           the tables with KP_part_layouts and the field taken; a row's layout      layout_wire
+//                     number over a connection (255, and 0 for none); 1.23.0's bindings        direction_old_client
+//                     reading a level that declares it read the same rows
+//   MSG_KpnpEntityRow  stages layout number 0                                                  layout_wire
 //   part runs         a wide run's bytes; an index of 0, 127, 128, 300, INT_MAX; the longest     wide_parts_bytes, wide_rows
 //                     run; refused: a sixth varint byte, a value above INT_MAX, one not in     wide_refusals
 //                     its fewest bytes, a cut run, both runs in a row, a run longer than its room
@@ -59,6 +68,7 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/msg_kpnp.h"
+#include "../../qcommon/partlayout.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
@@ -133,14 +143,15 @@ static size_t wide_parts_bind (const kpnp_class_bind *bind)
 // the server's description of each class is the client's binding of it: the same name, kind and row, and each field
 // description points at the binding of the same place, with no name twice. A client binds parts.wide beside parts and
 // a level declares one of them: a classic level's classes leave parts.wide out. The classes here declare the entity's
-// direction and shape, which a client binds always
+// direction, shape and part layout number, which a client binds always
 static void test_fields_match (void)
 {
 	const kpnp_class_desc	*desc;
 	const kpnp_class_bind	*bind;
 	size_t					num_desc, num_bind, c, i, j, wide;
 
-	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE, &num_desc);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
+		| MSGK_DECLARE_LAYOUT, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_CHECK (num_desc == 4 && num_bind == 4);
 	for (c = 0; c < num_desc && c < num_bind; c++)
@@ -369,6 +380,7 @@ static void lib_setup (void)
 // a server with a level begun and its tables and classes declared, numvalues movement values and numstate state
 // words in the player class; NULL when the library refuses one of them
 static const int	*lib_sizes;			// the table sizes a server declares (NULL: protocol 32's)
+static int			lib_layouts;		// the entries of KP_part_layouts it declares (0: none)
 static int			lib_declare;		// what the classes declare beyond protocol 32's fields (MSGK_DECLARE_*)
 // the bindings a client takes (NULL: the engine's, MSG_KpnpBinds)
 static const kpnp_class_bind	*lib_binds;
@@ -413,7 +425,7 @@ static kpnp_server *lib_server (int numvalues, int numstate)
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_tables";
-		tables = MSG_KpnpTableDescs (lib_sizes, &n);
+		tables = MSG_KpnpTableDescs (lib_sizes, lib_layouts, &n);
 		r = kpnp_server_tables (server, tables, n);
 	}
 	if (r == KPNP_OK)
@@ -764,9 +776,10 @@ static void test_library_takes_state (void)
 
 #define	DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
 #define	SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
+#define	LAYOUT_FIELDS		1		// KP_part_layout
 
-// the engine's bindings as 1.23.0's client binds them, without the direction's and the shape's fields: the entity class
-// without its last ten
+// the engine's bindings as 1.23.0's client binds them, without the direction's, the shape's and the layout's fields:
+// the entity class without its last eleven
 static const kpnp_class_bind *old_binds (size_t *count)
 {
 	static kpnp_class_bind	binds[4];
@@ -779,12 +792,13 @@ static const kpnp_class_bind *old_binds (size_t *count)
 	{
 		if (binds[i].kind != KPNP_KIND_ENTITY)
 			continue;
-		n = binds[i].field_count - SHAPE_FIELDS;
+		n = binds[i].field_count - LAYOUT_FIELDS - SHAPE_FIELDS;
 		TEST_ASSERT (n > 3 && !strcmp (binds[i].fields[n - 3].name, "KP_direction.y")
 			&& !strcmp (binds[i].fields[n - 2].name, "KP_direction.x")
 			&& !strcmp (binds[i].fields[n - 1].name, "KP_direction.set")
 			&& !strcmp (binds[i].fields[n].name, "KP_shape.kind")
-			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS - 1].name, "KP_shape.maxs.z"));
+			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS - 1].name, "KP_shape.maxs.z")
+			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS].name, "KP_part_layout"));
 		binds[i].field_count = n - DIRECTION_FIELDS;
 	}
 	return binds;
@@ -842,12 +856,14 @@ static void test_direction_wire (void)
 	lib_declare = 0;
 }
 
-// a client that binds no direction or shape field (1.23.0's bindings) takes a level that declares the direction, the
-// shape or both, and reads the same rows from it as from a level that declares neither
+// a client that binds no direction, shape or layout field (1.23.0's bindings) takes a level that declares the
+// direction, the shape, the layout number or all three (KP_part_layouts with it), and reads the same rows from it as
+// from a level that declares none
 static void test_direction_old_client (void)
 {
 	static const int		declare[] = {MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
-		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE};
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE, MSGK_DECLARE_LAYOUT,
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT};
 	static const vec3_t		mins = {-32, -8, 0}, maxs = {32, 8, 24};
 	static msgk_player_t	player;
 	static msgk_entity_t	row;
@@ -863,6 +879,7 @@ static void test_direction_old_client (void)
 	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
 	direction_entity (&row, true, -45, 135);
 	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BOX, mins, maxs);
+	row.part_layout = 7;
 	lib_binds = old_binds (&lib_num_binds);
 	wire_entity = &row;
 
@@ -871,13 +888,14 @@ static void test_direction_old_client (void)
 	TEST_CHECK (wire.bound && wire.read && wire.entity_read && !wire.closed);
 	memcpy (without, &wire.entity, sizeof(without));
 	TEST_CHECK (wire.entity.direction_set == 0 && wire.entity.direction[0] == 0 && wire.entity.direction[1] == 0);
-	TEST_CHECK (wire.entity.shape_kind == 0 && wire.entity.shape_maxs[0] == 0);
+	TEST_CHECK (wire.entity.shape_kind == 0 && wire.entity.shape_maxs[0] == 0 && wire.entity.part_layout == 0);
 	TEST_CHECK (wire.entity.s.modelindex == 3 && wire.entity.s.frame == 5 && wire.entity.s.angles[1] == 90);
 
 	for (k = 0; k < sizeof(declare) / sizeof(declare[0]); k++)
 	{
 		TEST_CASE_ ("declare %d", declare[k]);
 		lib_declare = declare[k];
+		lib_layouts = (declare[k] & MSGK_DECLARE_LAYOUT) ? PL_TABLE_ENTRIES : 0;
 		wire_run (0, 0, &player, &wire);
 		TEST_CHECK (wire.bound && wire.read && wire.entity_read && !wire.closed);
 		memcpy (with, &wire.entity, sizeof(with));
@@ -888,6 +906,7 @@ static void test_direction_old_client (void)
 	lib_binds = NULL;
 	lib_num_binds = 0;
 	lib_declare = 0;
+	lib_layouts = 0;
 }
 
 static qboolean same_vector (const float *a, const float *b)
@@ -1015,6 +1034,41 @@ static void test_shape_kind_real (void)
 	wire_entity = NULL;
 }
 
+// MSG_KpnpEntityRow stages layout number 0; a server takes a level that declares KP_part_layouts of 256 entries and the
+// field after the other groups, and over a connection the client reads a row's layout number as the server staged it
+static void test_layout_wire (void)
+{
+	static entity_state_t	s;
+	static msgk_player_t	player;
+	static msgk_entity_t	row;
+	static wire_t			wire;
+
+	memset (&s, 0, sizeof(s));
+	memset (&row, 0xA5, sizeof(row));
+	MSG_KpnpEntityRow (&row, &s, false);
+	TEST_CHECK (row.part_layout == 0);
+
+	wire_player (&player);
+	lib_declare = MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT;
+	lib_layouts = PL_TABLE_ENTRIES;
+	wire_entity = &row;
+	TEST_CASE ("layout 255");
+	direction_entity (&row, true, 30, -90);
+	row.part_layout = 255;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (wire.entity.part_layout == 255 && wire.entity.direction_set == 1);
+
+	TEST_CASE ("none");
+	direction_entity (&row, false, 0, 0);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (wire.entity.part_layout == 0);
+	wire_entity = NULL;
+	lib_declare = 0;
+	lib_layouts = 0;
+}
+
 /*
 ==============================================================================
 
@@ -1033,7 +1087,7 @@ static void test_tables_named (void)
 	int						num, covered, i;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (NULL, &num_desc);
+	desc = MSG_KpnpTableDescs (NULL, 0, &num_desc);
 	TEST_CHECK (num == 11 && num_desc == 11);
 	covered = 0;
 	for (i = 0; i < num; i++)
@@ -1106,18 +1160,18 @@ static void test_table_descs (void)
 	size_t					n;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (NULL, &n);
+	desc = MSG_KpnpTableDescs (NULL, 0, &n);
 	TEST_ASSERT (n == (size_t)num && n <= 16);
 	memcpy (classic, desc, n * sizeof(classic[0]));
 
 	TEST_CASE ("protocol 32's sizes");
 	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
 
 	TEST_CASE ("past them");
 	table_sizes (sizes, 1000, 600, 400);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_ASSERT (n == (size_t)num);
 	for (i = 0; i < num; i++)
 	{
@@ -1129,12 +1183,12 @@ static void test_table_descs (void)
 
 	TEST_CASE ("some past them, some not");
 	table_sizes (sizes, MAX_MODELS, 1000, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS + 1000 - MAX_SOUNDS);
 
 	TEST_CASE ("below protocol 32's");
 	table_sizes (sizes, 10, 0, -5);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
 }
 
@@ -1147,11 +1201,11 @@ static void test_table_descs_sum (void)
 	const kpnp_table_desc	*desc;
 
 	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS && RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS);
 
 	table_sizes (sizes, 1000, 600, 400);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (desc_sum (desc, n) == RT_LevelEntries (sizes));
 	TEST_CHECK (RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS + 2 * (1000 - MAX_MODELS) + (600 - MAX_SOUNDS)
 		+ (400 - MAX_IMAGES));
@@ -1160,10 +1214,59 @@ static void test_table_descs_sum (void)
 	models = MAX_MODELS + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) / 2;
 	images = MAX_IMAGES + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) % 2;
 	table_sizes (sizes, models, MAX_SOUNDS, images);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES && desc_sum (desc, n) == KPNP_TABLE_ENTRIES);
 	sizes[RT_IMAGES]++;
 	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES + 1);
+}
+
+// a description as the one of KP_part_layouts with entries entries
+static qboolean layout_desc (const kpnp_table_desc *d, uint64_t entries)
+{
+	return d->id.v == MSGK_T_PART_LAYOUTS && d->entries == entries && d->length == PL_TEXT_MAX
+		&& !strcmp (d->name, "KP_part_layouts");
+}
+
+// KP_part_layouts is declared only for layouts above 0: after the strings' tables, as they are without it (at protocol
+// 32's sizes and past them), with number 12, those entries and length PL_TEXT_MAX. It is found by its name as a table
+// that holds no configuration string (first -1), and is not one of the strings' tables
+static void test_layout_tables (void)
+{
+	static kpnp_table_desc	classic[16], wide[16];
+	static const int		layouts[] = {1, PL_TABLE_ENTRIES};
+	const kpnp_table_desc	*desc;
+	const msgk_table_t		*t, *tables;
+	int						sizes[RT_NUM], num, i;
+	size_t					n, k;
+
+	tables = MSG_KpnpTables (&num);
+	desc = MSG_KpnpTableDescs (NULL, 0, &n);
+	TEST_ASSERT (n == (size_t)num && n < 16);
+	memcpy (classic, desc, n * sizeof(classic[0]));
+	table_sizes (sizes, 1000, 600, 400);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	TEST_ASSERT (n == (size_t)num);
+	memcpy (wide, desc, n * sizeof(wide[0]));
+	TEST_CHECK (MSG_KpnpTableDescs (NULL, -1, &n) && n == (size_t)num);
+
+	for (k = 0; k < sizeof(layouts) / sizeof(layouts[0]); k++)
+	{
+		TEST_CASE_ ("%d entries", layouts[k]);
+		desc = MSG_KpnpTableDescs (NULL, layouts[k], &n);
+		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
+		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
+		desc = MSG_KpnpTableDescs (sizes, layouts[k], &n);
+		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, wide, num * sizeof(wide[0])));
+		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
+	}
+
+	t = MSG_KpnpTableNamed ("KP_part_layouts");
+	TEST_CHECK (t && t->table == MSGK_T_PART_LAYOUTS && t->first == -1 && t->count == PL_TABLE_ENTRIES
+		&& t->length == PL_TEXT_MAX && !t->rt);
+	for (i = 0; i < num; i++)
+		TEST_CHECK_ (tables[i].table != MSGK_T_PART_LAYOUTS && strcmp (tables[i].name, "KP_part_layouts"), "%s",
+			tables[i].name);
+	TEST_CHECK (MSG_KpnpTableNamed ("KP_part_layout") == NULL);
 }
 
 /*
@@ -1475,7 +1578,7 @@ static void test_direction_classes (void)
 		for (c = 0; c < num; c++)
 			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
 		n = desc[2].field_count;
-		TEST_CHECK (n == bind[2].field_count - 1 - DIRECTION_FIELDS - SHAPE_FIELDS);
+		TEST_CHECK (n == bind[2].field_count - 1 - DIRECTION_FIELDS - SHAPE_FIELDS - LAYOUT_FIELDS);
 		for (i = 0; i < n; i++)
 			TEST_CHECK_ (desc[2].fields[i].bind == &bind[2].fields[i + (declare[k] ? i >= wide - 1 : i >= wide)],
 				"field %d", (int)i);
@@ -1496,7 +1599,8 @@ static void test_direction_classes (void)
 		for (i = 0; i < 3; i++)
 		{
 			f = &desc[2].fields[n + i];
-			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - SHAPE_FIELDS - 3 + i], "%s bound", f->bind->name);
+			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS - 3 + i],
+				"%s bound", f->bind->name);
 		}
 		TEST_CHECK (desc[2].fields[n].bind->ctype == KPNP_CT_F32_DEG && desc[2].fields[n + 1].bind->ctype == KPNP_CT_F32_DEG);
 		TEST_CHECK (desc[2].fields[n + 2].bind->ctype == KPNP_CT_U8);
@@ -1594,7 +1698,7 @@ static void test_shape_classes (void)
 	const kpnp_class_desc	*desc;
 	const kpnp_class_bind	*bind;
 	const kpnp_field_desc	*f;
-	size_t					num, num_bind, c, i, n;
+	size_t					num, num_bind, c, i, n, end;
 	int						k;
 
 	bind = MSG_KpnpBinds (&num_bind);
@@ -1622,14 +1726,61 @@ static void test_shape_classes (void)
 		for (i = 0; i < SHAPE_FIELDS; i++)
 		{
 			f = &desc[2].fields[desc[2].field_count - SHAPE_FIELDS + i];
-			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - SHAPE_FIELDS + i], "%s bound", f->bind->name);
+			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS + i], "%s bound",
+				f->bind->name);
 			TEST_CHECK (f->bind->ctype == (i ? KPNP_CT_F32 : KPNP_CT_U8));
 		}
 		TEST_CHECK (desc[2].field_count == n + SHAPE_FIELDS + ((k & 1) ? DIRECTION_FIELDS : 0));
 	}
-	TEST_CHECK (bind[2].fields[bind[2].field_count - SHAPE_FIELDS].offset == offsetof (msgk_entity_t, shape_kind));
-	TEST_CHECK (bind[2].fields[bind[2].field_count - 6].offset == offsetof (msgk_entity_t, shape_mins));
-	TEST_CHECK (bind[2].fields[bind[2].field_count - 1].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
+	end = bind[2].field_count - LAYOUT_FIELDS;		// just past the shape's fields
+	TEST_CHECK (bind[2].fields[end - SHAPE_FIELDS].offset == offsetof (msgk_entity_t, shape_kind));
+	TEST_CHECK (bind[2].fields[end - 6].offset == offsetof (msgk_entity_t, shape_mins));
+	TEST_CHECK (bind[2].fields[end - 1].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
+}
+
+// with MSGK_DECLARE_LAYOUT the entity class ends with KP_part_layout, an unsigned integer of encoding 0 bound to the
+// row's byte, after whatever else a level declares (nothing, the direction, the shape, both, and with parts.wide); the
+// rest of the class and the other classes as without it
+static void test_layout_classes (void)
+{
+	static const char		layout[] = ",KP_part_layout:0.0.0";
+	static const int		others[] = {0, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE};
+	static char				without[4][2048], text[2048], expect[sizeof(without[0]) + sizeof(layout)];
+	const kpnp_class_desc	*desc;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_desc	*f;
+	size_t					num, num_bind, c, k, n;
+
+	bind = MSG_KpnpBinds (&num_bind);
+	TEST_ASSERT (num_bind == 4);
+	for (k = 0; k < sizeof(others) / sizeof(others[0]); k++)
+	{
+		TEST_CASE_ ("declare %d", others[k]);
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k], &num);
+		TEST_ASSERT (num == 4);
+		for (c = 0; c < num; c++)
+			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
+		n = desc[2].field_count;
+		TEST_CHECK (!strstr (without[2], "KP_part_layout"));
+
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k] | MSGK_DECLARE_LAYOUT, &num);
+		TEST_ASSERT (num == 4 && desc[2].field_count == n + LAYOUT_FIELDS);
+		snprintf (expect, sizeof(expect), "%s%s", without[2], layout);
+		MSG_KpnpClassText (&desc[2], text, sizeof(text));
+		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+		for (c = 0; c < num; c++)
+		{
+			if (c == 2)
+				continue;
+			MSG_KpnpClassText (&desc[c], text, sizeof(text));
+			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without the layout", desc[c].name);
+		}
+		f = &desc[2].fields[n];
+		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - 1]);
+		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offsetof (msgk_entity_t, part_layout));
+	}
 }
 
 // the entity row's shape: MSG_KpnpEntityRow stages none, MSG_KpnpShapeRow the kind and the lengths as given
@@ -2131,10 +2282,12 @@ TEST_LIST =
 	{ "direction_old_client", test_direction_old_client },
 	{ "shape_wire", test_shape_wire },
 	{ "shape_kind_real", test_shape_kind_real },
+	{ "layout_wire", test_layout_wire },
 	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
 	{ "table_descs", test_table_descs },
 	{ "table_descs_sum", test_table_descs_sum },
+	{ "layout_tables", test_layout_tables },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
 	{ "entity_text", test_entity_text },
@@ -2147,6 +2300,7 @@ TEST_LIST =
 	{ "direction_row", test_direction_row },
 	{ "row_direction", test_row_direction },
 	{ "shape_classes", test_shape_classes },
+	{ "layout_classes", test_layout_classes },
 	{ "shape_row", test_shape_row },
 	{ "row_shape", test_row_shape },
 	{ "refusals", test_refusals },

@@ -99,3 +99,10 @@ void CL_DirPartAngles (const vec3_t angles, const float dir[2], vec3_t out)
 	}
 	CL_DirModelAngles (parts, out);
 }
+
+void CL_DirGroupPose (const vec3_t angles, float scale, const float *dir, const partgroup_t *group, grouppose_t *out)
+{
+	VectorClear (out->shift);
+	VectorCopy (angles, out->angles);
+	out->turned = false;
+}

@@ -1231,6 +1231,7 @@ static void SV_CallRunFrame (void)
 		perf_game_s += KPLog_Time () - perf_t;
 	SV_EntityDirectionSweep ();
 	SV_EntityShapeExpire ();
+	SV_PartLayoutSweep ();
 }
 
 /*
@@ -1607,6 +1608,7 @@ static void SV_RegisterExtensions (void)
 	SV_WideTablesRegister ();
 	SV_EntityDirectionRegister ();
 	SV_EntityShapeRegister ();
+	SV_PartLayoutRegister ();
 }
 
 /*

@@ -36,6 +36,9 @@ static qboolean			svk_direction;
 // the level's entity class declares the shape's fields (the game library looked the extension up): every row stages
 // its entity's shape
 static qboolean			svk_shape;
+// the level's entity class declares KP_part_layout (the game library looked the extension up): every row stages its
+// entity's layout number, and the level declares KP_part_layouts when a layout is set
+static qboolean			svk_layout;
 
 // what a result of the level has told the console so far: each is said once a level
 enum
@@ -46,7 +49,8 @@ enum
 	SVK_TOLD_SNAP_RANGE = 8,
 	SVK_TOLD_SNAP_NOMEM = 16,
 	SVK_TOLD_SNAP_BUG = 32,
-	SVK_TOLD_STRING = 64
+	SVK_TOLD_STRING = 64,
+	SVK_TOLD_LAYOUT = 128
 };
 static unsigned			svk_told;
 
@@ -147,6 +151,30 @@ static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
 	return SVK_DeclareWide (svk, count);
 }
 
+// each layout's entry of KP_part_layouts, its text; a layout whose text is empty is not set. An entry that cannot be
+// set is told once and leaves that layout's entities drawn as with none: the level is served without it
+static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
+{
+	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_part_layouts");
+	const partgroup_t	*groups;
+	char				text[PL_TEXT_MAX + 1];
+	int					layout, n;
+	kpnp_result			r;
+
+	for (layout = 1; svk_layout && layout < SV_PartLayoutEntries (); layout++)
+	{
+		groups = SV_PartLayout (layout, &n);
+		if (!groups || !PL_LayoutText (groups, n, text, sizeof(text)))
+			continue;
+		r = SVK_SetValue (svk, table, layout, text);
+		if (r == KPNP_OK)
+			(*count)++;
+		else if (SVK_FirstTime (SVK_TOLD_LAYOUT))
+			Com_Printf ("KPNP: entry %i of %s could not be set (%d): KPNP clients draw it as no layout\n", layout,
+				table->name, r);
+	}
+}
+
 static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 {
 	msgk_entity_t	row;
@@ -199,8 +227,9 @@ static int SVK_Options (const int sizes[RT_NUM])
 	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
 	svk_direction = SV_EntityDirectionUsed ();
 	svk_shape = SV_EntityShapeUsed ();
+	svk_layout = SV_PartLayoutUsed ();
 	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0) | (svk_direction ? MSGK_DECLARE_DIRECTION : 0)
-		| (svk_shape ? MSGK_DECLARE_SHAPE : 0);
+		| (svk_shape ? MSGK_DECLARE_SHAPE : 0) | (svk_layout ? MSGK_DECLARE_LAYOUT : 0);
 }
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
@@ -220,9 +249,9 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 
 	// the tables first: the classes' index fields name them (7.2)
 	SVK_TableSizes (sizes);
-	tables = MSG_KpnpTableDescs (sizes, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
 	classes = MSG_KpnpClasses (numvalues, numstate, SVK_Options (sizes), &num_classes);
+	tables = MSG_KpnpTableDescs (sizes, svk_layout ? SV_PartLayoutEntries () : 0, &num_tables);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
@@ -231,6 +260,8 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		SVK_LogClasses (classes, num_classes);
 		r = SVK_DeclareStrings (svk, &decl->entries);
 	}
+	if (r == KPNP_OK)
+		SVK_DeclareLayouts (svk, &decl->entries);
 	if (r == KPNP_OK)
 		r = SVK_DeclareBaselines (svk, &decl->baselines);
 	decl->tables = (int)num_tables;
@@ -271,7 +302,8 @@ static void SVK_StageShape (msgk_entity_t *row, const edict_t *ent)
 		MSG_KpnpShapeRow (row, shape->kind, shape->mins, shape->maxs);
 }
 
-// entity e's row of the world: its state, and its direction and its shape on a level that declares them
+// entity e's row of the world: its state, and its direction, its shape and its layout number on a level that declares
+// them
 static void SVK_StageEntity (int e, const edict_t *ent)
 {
 	float		angles[2];
@@ -280,6 +312,8 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
 	if (svk_shape)
 		SVK_StageShape (&svk_world[e], ent);
+	if (svk_layout)
+		svk_world[e].part_layout = (byte)SV_EntityPartLayout (e);
 	if (!svk_direction)
 		return;
 	set = SV_EntityDirection (e, angles);

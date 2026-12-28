@@ -42,19 +42,20 @@ See the GNU General Public License for more details.
  * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from a
  * float of the row that is not otherwise sent, and each snapshot stages 300 in it while the setting is 2, a value no
  * byte holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
+ * With --wrap=PL_LayoutText, the server's text of each part layout comes here, and is passed on as it is.
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
 #include "../../qcommon/msg_kpnp.h"
 #include "../../server/server.h"
 
-const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
+const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
 
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count)
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count)
 {
 	static kpnp_table_desc	wide[32];
-	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, count);
+	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, layouts, count);
 	char					name[64];
 	unsigned long long		entries;
 	size_t					i;
@@ -283,4 +284,12 @@ kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_row
 	if (kpnp_server_tables (s, &desc, 1) != KPNP_OK)
 		Com_Printf ("host_kpnp_late: the library refused the table\n");
 	return r;
+}
+
+int __real_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
+int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
+
+int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size)
+{
+	return __real_PL_LayoutText (groups, count, text, size);
 }

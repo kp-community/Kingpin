@@ -58,6 +58,7 @@ typedef struct
 	byte			direction_set;	// KP_direction.set: bit 0, the entity has a direction
 	byte			shape_kind;		// KP_shape.kind: 1 box, 2 ball, other values none
 	float			shape_mins[3], shape_maxs[3];	// KP_shape.mins.x .. .z, KP_shape.maxs.x .. .z, units
+	byte			part_layout;	// KP_part_layout: the entity's part layout number, 0 none
 } msgk_entity_t;
 
 // a row of kp.player
@@ -100,7 +101,8 @@ typedef struct msgk_sound_s
 #define	MSGK_ENTITY		3		// kp.entity: an msgk_entity_t
 #define	MSGK_SOUND		4		// kp.sound: an msgk_sound_t
 
-// a configuration string table: the strings first to first + count - 1, each at most length bytes
+// a configuration string table: the strings first to first + count - 1, each at most length bytes. KP_part_layouts,
+// which holds no configuration string, has first -1 and its count entries
 typedef struct
 {
 	uint32_t	table;			// the table's number
@@ -112,16 +114,20 @@ typedef struct
 #define	MSGK_DECLARE_WIDEPARTS	1	// MSG_KpnpClasses: parts.wide in place of parts
 #define	MSGK_DECLARE_DIRECTION	2	// MSG_KpnpClasses: the entity class declares the direction's three fields
 #define	MSGK_DECLARE_SHAPE		4	// MSG_KpnpClasses: the entity class declares the shape's seven fields
+#define	MSGK_DECLARE_LAYOUT		8	// MSG_KpnpClasses: the entity class declares KP_part_layout
+
+#define	MSGK_T_PART_LAYOUTS		12	// KP_part_layouts' number (not a configuration string table)
 
 // the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c).
 // The player class's last fields are the movement values and then the movement state words; it declares the first
 // numvalues values (0 to PM_NUM_VALUES) and the first numstate words (0 to PM_STATE_WORDS), the counts the level's
 // movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags: MSGK_DECLARE_WIDEPARTS
-// declares parts.wide in place of parts in both classes, for a level whose model table holds more than 256 entries;
-// MSGK_DECLARE_DIRECTION declares the entity's direction (KP_direction.y, .x and .set) after the entity class's other
-// fields, for a level whose game library looked up game/kp_entity_direction.h; MSGK_DECLARE_SHAPE declares the entity's
-// shape (KP_shape.kind, .mins.x to .maxs.z) after them, for a level whose game library looked up
-// game/kp_entity_shape.h. A client binds every field always, and reads zeros where they are not declared. The classes
+// declares parts.wide in place of parts in both classes, for a level whose model table holds more than 256 entries.
+// Each of the others declares a group of the entity's fields after the entity class's other fields, in this order,
+// for a level whose game library looked up the group's extension: MSGK_DECLARE_DIRECTION the entity's direction
+// (KP_direction.y, .x and .set, game/kp_entity_direction.h), MSGK_DECLARE_SHAPE its shape (KP_shape.kind, .mins.x to
+// .maxs.z, game/kp_entity_shape.h), MSGK_DECLARE_LAYOUT its part layout number (KP_part_layout,
+// game/kp_part_layout.h). A client binds every field always, and reads zeros where they are not declared. The classes
 // returned are good until the next call
 struct kpnp_class_desc;
 struct kpnp_class_bind;
@@ -132,15 +138,19 @@ const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
-// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL).
+// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them KP_part_layouts
+// (game/kp_part_layout.h), whose entries are the level's part layouts, not configuration strings: MSG_KpnpTables and
+// MSG_KpnpTableOf do not give it.
 // the descriptions as the server declares them, the models, sounds, images and model skins at sizes[RT_MODELS ..
-// RT_MODELSKINS] entries (the model skins at the models'; NULL for protocol 32's sizes). Good until the next call
-const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
+// RT_MODELSKINS] entries (the model skins at the models'; NULL for protocol 32's sizes), then KP_part_layouts with
+// layouts entries when layouts is above 0 (0: the table is not declared). Good until the next call
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
 const msgk_table_t *MSG_KpnpTables (int *count);
 const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
 // the configuration string whose entry carries cs: CS_STATUSBAR for the status bar's tail (8 to 28), else cs itself
 int MSG_KpnpEntryOf (int cs);
-const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of no table of this engine's
+// the table of that name, KP_part_layouts' included; NULL for a name of no table of this engine's
+const msgk_table_t *MSG_KpnpTableNamed (const char *name);
 
 // the rows of an entity and the player. wideparts stages the parts as a parts.wide run instead of a parts run. A part run
 // is empty for no parts and a light run for no lights. A reader is

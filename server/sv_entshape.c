@@ -17,25 +17,13 @@ See the GNU General Public License for more details.
 //
 // The table checks what the library passes in the header's order and hands checked values to the world (sv_world:
 // SV_SetEntityShape, SV_EntitiesTouch, SV_SweepEntity), which keeps each entity's shape and collides with it. The
-// library's entities are read through ge->edicts, as the collision extension reads them. Nothing here calls the error
-// routine: every failure is a status.
+// entity a call names is checked by SV_LibraryEntity (sv_ext.c). Nothing here calls the error routine: every failure is
+// a status.
 
 #include "server.h"
 #include "../game/kp_entity_shape.h"
 
 _Static_assert (KP_ENTITY_SHAPE_MAX == CM_ENTSHAPE_MAX, "the table's bound is the collision code's");
-
-// the entity the library may name: from 1 to its num_edicts - 1, below MAX_EDICTS, in use; NULL otherwise, and while
-// no game is running
-static edict_t *ES_Entity (int32_t entity)
-{
-	edict_t	*ent;
-
-	if (!SV_GameLoaded () || !ge->edicts || entity < 1 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
-		return NULL;
-	ent = EDICT_NUM (entity);
-	return ent->inuse ? ent : NULL;
-}
 
 // count lengths of in, each checked to be finite and within KP_ENTITY_SHAPE_MAX of 0, then rounded to the nearest
 // 1/8 of a unit, halves away from zero, into out; false when one fails, with out partly written
@@ -62,7 +50,7 @@ static void ES_Put (edict_t *ent, int32_t entity, const cmentshape_t *shape)
 
 static int32_t KP_EXT_CALL ES_SetBox (int32_t entity, const float *mins, const float *maxs)
 {
-	edict_t			*ent = ES_Entity (entity);
+	edict_t			*ent = SV_LibraryEntity (entity);
 	cmentshape_t	shape;
 	int				i;
 
@@ -80,7 +68,7 @@ static int32_t KP_EXT_CALL ES_SetBox (int32_t entity, const float *mins, const f
 
 static int32_t KP_EXT_CALL ES_SetBall (int32_t entity, const float *centre, float radius)
 {
-	edict_t			*ent = ES_Entity (entity);
+	edict_t			*ent = SV_LibraryEntity (entity);
 	cmentshape_t	shape;
 	vec3_t			c;
 	float			r;
@@ -105,7 +93,7 @@ static int32_t KP_EXT_CALL ES_SetBall (int32_t entity, const float *centre, floa
 static int32_t KP_EXT_CALL ES_Clear (int32_t entity)
 {
 	static const cmentshape_t	none = { .kind = CM_ENTSHAPE_NONE };
-	edict_t						*ent = ES_Entity (entity);
+	edict_t						*ent = SV_LibraryEntity (entity);
 
 	if (!ent)
 		return KP_ENTITY_SHAPE_BAD_ENTITY;
@@ -115,7 +103,7 @@ static int32_t KP_EXT_CALL ES_Clear (int32_t entity)
 
 static int32_t KP_EXT_CALL ES_Touching (int32_t entity, int32_t other, int32_t *touching)
 {
-	edict_t	*ent = ES_Entity (entity), *oth = ES_Entity (other);
+	edict_t	*ent = SV_LibraryEntity (entity), *oth = SV_LibraryEntity (other);
 
 	if (touching)
 		*touching = 0;
@@ -131,7 +119,7 @@ static int32_t KP_EXT_CALL ES_Touching (int32_t entity, int32_t other, int32_t *
 
 static int32_t KP_EXT_CALL ES_Sweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out)
 {
-	edict_t		*ent = ES_Entity (entity);
+	edict_t		*ent = SV_LibraryEntity (entity);
 	trace_t		trace;
 	vec3_t		e;
 	qboolean	end_ok = end && isfinite (end[0]) && isfinite (end[1]) && isfinite (end[2]);

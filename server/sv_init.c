@@ -370,8 +370,9 @@ static void SV_MulticastInit (void)
 SV_SpawnEntities
 
 The game library spawns the level's entities. Before it, the level gets its serial (sv_lev, which the library may read)
-and wide movement starts the level (a wide level can be served only for a game, when KPNP can serve it); during it, the
-library may declare the level wide
+and wide movement starts the level (a wide level can be served only for a game, when KPNP can serve it), as entity
+direction and part layout do; during it, the library may declare the level wide and set its part layouts, which the
+level's KPNP declaration then reads
 ==================
 */
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
@@ -382,9 +383,11 @@ static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 	Cvar_FullSet ("sv_lev", va ("%i", sv.lev), CVAR_NOSET);
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
 	SV_EntityDirectionBegin ();
+	SV_PartLayoutBegin ();
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();
 	SV_WideTablesSpawned ();
+	SV_PartLayoutSpawned ();
 }
 
 // a map whose brush models do not fit a classic model table needs the game's declaration of wide tables: a game that

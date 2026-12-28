@@ -42,6 +42,7 @@ vec3_t	flame_junc_maxs = {16, 16, 16};
 #define CL_CLOCK_EXTRAP	20.0f
 float	cl_lerp_move;
 centdir_t	cl_entdirs[MAX_EDICTS];
+byte		cl_entlayouts[MAX_EDICTS];
 static int	cl_parsed_msec = 100;	// cls.frame_msec at the last frame parsed (CL_ParseFrame)
 
 int		wobble_kick_time = -999;
@@ -576,19 +577,20 @@ static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state
 ==================
 CL_EntityLink
 
-Makes an entity's state of the current frame its current state, and dir (NULL: none)
-its current direction. continued: lerp from the state it had, even across dropped frames
+Makes an entity's state of the current frame its current state, and the direction and the
+part layout number of sides (NULL: none) its current ones. continued: lerp from the state it
+had, even across dropped frames
 ==================
 */
-static void CL_EntityLink (int number, const entity_state_t *state, const entdir_t *dir, qboolean continued)
+static void CL_EntityLink (int number, const entity_state_t *state, const entsides_t *sides, qboolean continued)
 {
-	static const entdir_t	nodir;
+	static const entsides_t	none;
 	centity_t	*ent;
 	centdir_t	*dirs = &cl_entdirs[number];
 
 	ent = &cl_entities[number];
-	if (!dir)
-		dir = &nodir;
+	if (!sides)
+		sides = &none;
 
 	if (continued)
 		ent->serverframe = cl.frame.serverframe - 1;
@@ -600,7 +602,7 @@ static void CL_EntityLink (int number, const entity_state_t *state, const entdir
 		ent->trailcount = 1024;		// for diminishing rocket / grenade trails
 		// duplicate the current state so lerping doesn't hurt anything
 		ent->prev = *state;
-		dirs->prev = *dir;
+		dirs->prev = sides->dir;
 		CL_FrameReset (&ent->blend);
 		if (state->event == EV_OTHER_TELEPORT)
 		{
@@ -623,7 +625,8 @@ static void CL_EntityLink (int number, const entity_state_t *state, const entdir
 
 	ent->serverframe = cl.frame.serverframe;
 	ent->current = *state;
-	dirs->current = *dir;
+	dirs->current = sides->dir;
+	cl_entlayouts[number] = (byte)sides->layout;
 }
 
 /*
@@ -653,14 +656,13 @@ CL_FrameEntity
 Adds an entity's whole state to a frame
 ==================
 */
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entdir_t *dir, const cmentshape_t *shape,
-	qboolean continued)
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entsides_t *sides, qboolean continued)
 {
 	entity_state_t	*state;
 
-	state = CL_FrameState (frame, shape);
+	state = CL_FrameState (frame, sides ? &sides->shape : NULL);
 	*state = *s;
-	CL_EntityLink (s->number, state, dir, continued);
+	CL_EntityLink (s->number, state, sides, continued);
 }
 
 /*
