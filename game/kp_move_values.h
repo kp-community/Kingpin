@@ -90,8 +90,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); the movement module interface (qcommon/kpmovecode.h), whose step
 // input carries the values; KPNP for every player but a local protocol 32 one (a level of a movement module is played
-// over KPNP only). Used with
-// KP_DRAFT_MOVE_WIDE_1 on a wide level, as above; it does not need it.
+// over KPNP only). Used with KP_DRAFT_MOVE_WIDE_1 on a wide level, as above; it does not need it.
 // Conformance: the engine's unit tests unit.svmovevalues (every status, in the order given; Set and Get on a slot) and
 // unit.movelevel (the values a step reads, on the server and in the client's prediction).
 
