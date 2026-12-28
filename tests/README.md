@@ -524,7 +524,10 @@ tick 1234 state=8 time=8755 lerp=0.55 pred_org=... view_org=... view_ang=... ref
   4,096 units); otherwise the position is the `ps` line's.
 - `tick` follows each frame: the client's time, the interpolation fraction, the predicted origin and angles, the
   prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in the digest).
-  It is what the client computes in floating point from the state. The null renderer writes the release the client
+  It is what the client computes in floating point from the state. While the layout reads a predicted status-bar
+  stat (a movement module's `KPM_PRESENT_STAT`) the tick holds `hudstat=<stat>,<value>,<level>` before the section
+  hashes: the stat, the picture index the layout gets for it and the level that index is; a tick of any other play
+  has no such field, so no other scene's hashes move. The null renderer writes the release the client
   draws (`v` and `KP_RELEASE`: the console's bottom right while it loads, the menus' bottom left) as one line
   `release Y` in place of its characters, so the `2d` section is the same for every release.
 
@@ -609,10 +612,13 @@ cl 140 +forward
   `fogval2`, `sky`, `statusbar`, `light`, `sound`, `lightflare`, `junior`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
   `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
   `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze|N` (N a movement type,
-  0 to 255: from 16 on, a movement module's own), `pm_flags`, `gravity`,
+  0 to 255: from 16 on, a movement module's own), `pm_flags` (the chase camera and no-prediction flags), `gravity`,
   `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`, `sound NAME` (the
   player's entity's loop sound; `""` for none), `valuesound I NAME` (movement value I becomes the index of the sound
-  NAME, `""` for 0, through the server's movement values extension: a movement module's voice plays it)), `portal N
+  NAME, `""` for 0, through the server's movement values extension: a movement module's voice plays it), `value I N`
+  (movement value I becomes the number N, a signed 32-bit number: a game's packed status-bar stat numbers),
+  `valueimage I NAME` (movement value I becomes the index of the picture NAME, registered now if it is not yet: the
+  first picture of a status-bar stat's run)), `portal N
   open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
   that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent`, `te` or `mflash` address; 1
   until it says otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME
@@ -815,6 +821,9 @@ twin, fails if its client-state log holds a wall-clock figure (a close line's or
 | `kpnp_vehicle_camera` | the bike on gen_ramp in the module's own chase camera (its presentation: distance, height, follow and spring by speed, the course, the roll, the look into a turn, a landing's shake, the field of view by speed, the wheels' smoke): up the ramp, over the crest and through a bend to the wall; the camera is in every frame's view, the wheels smoke in the bend (from a fixed sequence), and the prints pin the camera's place on the floor, on the ramp, past the crest, in the bend and twice at the wall; the prediction misses nothing; its twin is the local protocol 32 client |
 | `kpnp_vehicle_aim` | the bike on gen_ramp in its chase camera, which turns to the player's aim (its presentation's aim: 0.6 s, 12 a second), with the crosshair on: up the ramp and along the platform to the wall, the view turned 35 degrees to the right and then 120 degrees more; the prints pin the camera's place and the crosshair's (`viewpos`'s two lines) while the view turns, once the camera is on the aim, after the hold with the camera back on the course and the crosshair at the aim off the centre, on the aim behind the bike, and at the end with no crosshair (the aim point behind the view); the prediction misses nothing; its twin is the local protocol 32 client |
 | `kpnp_vehicle_voice` | the bike's two voices through the client's mixer, captured (`capture`): the engine voice on the rider's loop sound (`ps sound`, a looped sound whose loop starts past its first sample), the skid voice on movement value 3 (`ps valuesound`); a drive sweeps the engine's pitch and the skid's volume, then the loop sound changes (the voice starts again on the new sound while the old one fades), value 3 is cleared and the player leaves the module's type (both voices let go and the loop sound plays as any other); the prediction misses nothing; its twin is the local protocol 32 client, whose play is not captured |
+| `kpnp_vehicle_stat` | the bike's grip meter, a status-bar stat predicted from its record (`KPM_PRESENT_STAT`, `ps value 6 658447` (stat 15, record word 12, 10 levels), `ps value 7 1311120` (limit 400, hold 20 thousandths), `ps valueimage 8 /pics/gen/many/p000.tga`): the status bar shows `pic 15`, the server's stat 15 is the game's icon, and the layout takes picture 2 plus the level that the bike's lean makes (word 12) after every predicted step, the limit picture (level 10) from a lean of 0.4; its ticks hold `hudstat=15,<value>,<level>` in one run from the first predicted frame to the last, at three levels or more with every value 2 plus its level, and the console has no line about the values; the prediction misses nothing. The tick's 2D hash pins the picture drawn, so a different server stat 15 changes none of them (no twin: protocol 32 carries no movement values) |
+| `kpnp_vehicle_stat_unpredicted` | the same meter where the prediction is off: the game sets `PMF_NO_PREDICTION` from server frame 21 to 24 and the client sets `cl_predict 0` at host frame 270; the layout shows the server's stat 15 (the game's icon) outside the predicted frames, the ticks hold `hudstat=` in two runs and not on the last tick, and a different server stat 15 changes the 2D hash of those frames and of none other (no twin) |
+| `kpnp_vehicle_stat_demo` | `kpnp_vehicle_stat`, recorded and played as a KPNP demo (see "The KPNP demo and peer tests"): the live play's ticks hold `hudstat=`, the demo's play (not predicted: the recorded view) shows the server's stat 15 and its ticks hold none |
 | `kpnp_vehicle_sphere` | the bike on gen_kerb (`gen/kerb.py`: a floor, a kerb 6 units high across the path, a deck 6 high ending in a ledge, a beam whose underside is above the body's box and below the rider's head, the end wall): at full throttle over the kerb (lower than the wheels' radius, whose spheres roll over it), up onto the deck, off its ledge and into the beam, where the head's sphere meets the beam's face at speed and the module crashes the bike short of it, where the body alone would have passed under, and holds it for a second, still while back is held, then lets it reverse; the server and the client set the crash on the same command, and the client predicts every command through its own world's sphere sweeps without a miss; `viewpos` at the foot, on the deck, past the ledge, stopped short of the beam, during the hold (at the stop) and after it (reversed); its twin is the local protocol 32 client |
 
 The `kpnp_vehicle` scenes run the example vehicle module (`tests/movecode/vehicle/`, `modfile.vehicle_bytes()`), whose
@@ -1458,7 +1467,7 @@ server runs). The runs:
 
 | Run | What it shows |
 |---|---|
-| same as live | the scenes `kpnp_entities`, `kpnp_effects`, `kpnp_hud`, `kpnp_level_change`, `kpnp_crowd`, `kpnp_wide_walk` (a wide level past 4,096 units) and `kpnp_wide_tent` (GAMEDATA): the demo's client-state log is the live play's from the demo's second frame to its last, but for `host/kpnpdemo.rules` (no datagrams, no prints of a datagram's parse); the frames in which a level's declarations arrive are left out of both |
+| same as live | the scenes `kpnp_entities`, `kpnp_effects`, `kpnp_hud`, `kpnp_level_change`, `kpnp_crowd`, `kpnp_wide_walk` (a wide level past 4,096 units), `kpnp_wide_tent` (GAMEDATA) and `kpnp_vehicle_stat_demo` (a predicted status-bar stat: the demo's ticks have no `hudstat=` while the live play's have it): the demo's client-state log is the live play's from the demo's second frame to its last, but for `host/kpnpdemo.rules` (no datagrams, no prints of a datagram's parse); the frames in which a level's declarations arrive are left out of both |
 | damaged | copies of a recording cut at a third and inside a record header, with a byte changed in the signature, in a record header and in a body, and with the first two records swapped: each ends play with one line and its cause, never an error, and `nextserver` runs |
 | chain | two demos chained by `nextserver` play in order; `disconnect` during play neither runs nor clears it |
 | refused | `record` while a demo plays; `demomap x.kpnp` on a dedicated server |
