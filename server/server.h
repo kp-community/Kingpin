@@ -700,7 +700,7 @@ void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: SetLayout answ
 void SV_PartLayoutSweep (void);			// after the game's frame: an entity not in use has no number
 qboolean SV_PartLayoutUsed (void);		// the loaded game library has looked the extension up
 // the three below answer none outside the level whose SpawnEntities set the layouts (before the next level's starts too)
-// layout's groups and their count; NULL, with count 0, for a layout not set, empty, or outside 0 to 255
+// layout's groups and their count; NULL, with count 0, for a layout not set, empty, or outside 1 to 255
 const partgroup_t *SV_PartLayout (int layout, int *count);
 int SV_PartLayoutEntries (void);		// KP_part_layouts' entries: the highest layout set plus one; 0 for none
 // entity number's layout number: 0 for none or a number outside 0 to MAX_EDICTS - 1

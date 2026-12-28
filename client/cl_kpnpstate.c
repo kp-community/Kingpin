@@ -277,13 +277,11 @@ static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *
 	return true;
 }
 
-// an entry of KP_part_layouts: layout index's groups. A value longer than PL_TEXT_MAX is not copied and, as any text
-// PL_ParseLayout refuses, gives no layout. True: no entry of the table closes the connection
+// an entry of KP_part_layouts: layout index's groups; a text PL_ParseLayout refuses (one longer than PL_TEXT_MAX among
+// them) gives no layout. True: no entry of the table closes the connection
 static qboolean KS_SetLayout (uint32_t index, kpnp_span value)
 {
-	partlayout_t	*l = &ks_layouts[index];
-
-	l->count = value.n <= PL_TEXT_MAX ? PL_ParseLayout ((const char *)value.p, value.n, l->groups) : 0;
+	ks_layouts[index].count = PL_ParseLayout ((const char *)value.p, value.n, ks_layouts[index].groups);
 	return true;
 }
 

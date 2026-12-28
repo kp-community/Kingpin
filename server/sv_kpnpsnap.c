@@ -158,7 +158,7 @@ static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_part_layouts");
 	const partgroup_t	*groups;
 	char				text[PL_TEXT_MAX + 1];
-	int					layout, n, entries = svk_layout ? SV_PartLayoutEntries () : 0;
+	int					layout, n, entries = SV_PartLayoutEntries ();
 	kpnp_result			r;
 
 	for (layout = 1; layout < entries; layout++)
@@ -249,9 +249,9 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 
 	// the tables first: the classes' index fields name them (7.2)
 	SVK_TableSizes (sizes);
+	tables = MSG_KpnpTableDescs (sizes, SV_PartLayoutEntries (), &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
 	classes = MSG_KpnpClasses (numvalues, numstate, SVK_Options (sizes), &num_classes);
-	tables = MSG_KpnpTableDescs (sizes, svk_layout ? SV_PartLayoutEntries () : 0, &num_tables);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);

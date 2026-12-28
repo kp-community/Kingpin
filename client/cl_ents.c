@@ -2054,13 +2054,12 @@ static void CL_AddLaidOut (entity_t *ent, int number, int part)
 
 	if (part != KP_SCENE_PART_SHELL && part != KP_SCENE_PART_ATTACHED)
 		cl_partdraw.shell_part = part;
-	if (cl_partdraw.empty)
+	if (!cl_partdraw.empty)
 	{
-		V_AddEntity (ent, KP_SCENE_SERVER, number, part);
-		return;
+		CL_PartPose (ent, part, PART_SITE_OWN, &posed);
+		ent = &posed;
 	}
-	CL_PartPose (ent, part, PART_SITE_OWN, &posed);
-	V_AddEntity (&posed, KP_SCENE_SERVER, number, part);
+	V_AddEntity (ent, KP_SCENE_SERVER, number, part);
 }
 
 // a model of an animated entity: the entity's request (anim_handle), if the model's own table agrees

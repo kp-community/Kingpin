@@ -5636,16 +5636,17 @@ def sample(s: Scene, frame: int, *bodies: Body, origin: bool = True) -> None:
 
 
 # the layouts of the scenes. 1: a custom player's, three groups (the entity's lower parts and a server model in part 7
-# at a seat, and the parts that follow the direction about a waist 16 up); 2: a plain model's own model as the entity
-# and its part 0 by the direction about a point 8 ahead; 3: a custom player's part 7 alone
-SEAT = (8.0, 0.0, -4.0)
+# moved 8 ahead and 4 down, and the parts that follow the direction about a point 16 up); 2: a plain model's own model
+# as the entity and its part 0 by the direction about a point 8 ahead; 3: a custom player's part 7 alone
+OFFSET = (8.0, 0.0, -4.0)
 PLAYER_LAYOUT = (
-    Group(1 << 2, offset=SEAT),
-    Group(1 << 7, offset=SEAT, fixed=1),
-    Group(0x20B, turn=1, pitch_factor=0.5, yaw=(-60.0, 60.0), pivot=(0.0, 0.0, 16.0), offset=SEAT),  # 0, 1, 3, attached
+    Group(1 << 2, offset=OFFSET),
+    Group(1 << 7, offset=OFFSET, fixed=1),
+    # parts 0, 1, 3 and the attached models
+    Group(0x20B, turn=1, pitch_factor=0.5, yaw=(-60.0, 60.0), pivot=(0.0, 0.0, 16.0), offset=OFFSET),
 )
 PLAIN_LAYOUT = (Group(BIT_MODEL), Group(1 << 0, turn=1, pivot=(8.0, 0.0, 0.0)))
-SEVEN_LAYOUT = (Group(1 << 7, offset=SEAT, fixed=1),)
+SEVEN_LAYOUT = (Group(1 << 7, offset=OFFSET, fixed=1),)
 CUSTOM_PARTS = (0, 2, 7)  # the custom players' parts that hold a server model
 
 
@@ -5665,7 +5666,7 @@ def kpnp_part_layout() -> Scene:
     at host frames 70 (no direction: the groups that turn by it do not turn, so the parts of entity 4 sit at the
     entity's angles, 8 ahead and 4 down of the origin, parts 0 and 2 and the model at the entity's frame, 3 and 2,
     part 7 at frame 1 and the money bag at frame 0), 150 (the direction yaw 90, pitch 30 given at frame 12: entity
-    4's turn group takes 45 degrees of yaw, 15 of pitch, about the waist, and its bag follows it; entity 5's part 0
+    4's turn group takes 45 degrees of yaw, 15 of pitch, about the pivot, and its bag follows it; entity 5's part 0
     turns 45 and 30 about the point ahead; entity 6's bag and server models in parts 0 and 2 keep the client's own
     drawing, the bag turned to yaw 90 and a third of the pitch, the server models at the entity's angles and frame
     0, while its part 7 draws as the group), 220 (entity 4 given yaw 150, pitch -20 at frame 18: 105 degrees of
@@ -5762,8 +5763,8 @@ def kpnp_part_layout_own() -> Scene:
     module's pitch for the ground), so with the view level and the entity straight ahead the direction lies along
     the entity's forward axis. At rest on the floor (host frame 135, before the throttle) the entity is level at yaw
     0 and the origin is the placement's (64, 128): part 0 and part 7 are 8 ahead of it at angles 0, 0, 0, part 7 at
-    frame 1 and part 0 at the entity's (0). On the ramp (frames 272 to 314, at full throttle on the straight, both
-    wheels on the 64 over 256 slope: the nose up by atan (64 / 256) = 14.0 degrees, pitch -14.0), the direction
+    frame 1 and part 0 at the entity's (0). On the ramp (frames 272 to 314, at full throttle on the straight, the whole
+    model on the 64 over 256 slope: pitched up by atan (64 / 256) = 14.0 degrees, pitch -14.0), the direction
     group's angles equal the entity's: part 0 at angles -14.0, 0.0, 0.0, and part 7 the same (the lines are searched
     in the log: where the ramp is under the model is a matter of the module). The prediction misses nothing. The
     test game cannot give the player's entity a money bag, so the group's attached model is not listed; part 0
@@ -5825,11 +5826,11 @@ def kpnp_part_layout_hostile() -> Scene:
         layout is number is drawn by it"""
         return tuple(
             Body(k + i, (70 + 16 * i, 40, 0), (0, 45, 0), custom=True, bag=True, parts=(7,), direction=(30, 90),
-                 layout=(Group(1 << 7, offset=SEAT, fixed=i + 1),) if i + 1 == number else ())
+                 layout=(Group(1 << 7, offset=OFFSET, fixed=i + 1),) if i + 1 == number else ())
             for i in range(9)
         )  # fmt: skip
 
-    layouts: dict[int, tuple[Group, ...]] = {n: (Group(1 << 7, offset=SEAT, fixed=n),) for n in range(1, 10)}
+    layouts: dict[int, tuple[Group, ...]] = {n: (Group(1 << 7, offset=OFFSET, fixed=n),) for n in range(1, 10)}
     s = new_kpnp(kpnp_part_layout_hostile, frames=560, twin=False)
     s.settings = ("host_kpnp_layout 1",)
     layout_lines(s, layouts)

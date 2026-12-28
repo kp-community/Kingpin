@@ -28,7 +28,7 @@ See the GNU General Public License for more details.
 #include "../game/kp_part_layout.h"
 
 // the engine's record and the table's header give the same numbers; the part bits of the model and the attached models
-// and the real limits, which are not plain integer constants, are compared by unit.svpartlayout
+// and the real limits are compared by unit.svpartlayout
 _Static_assert (PL_MAX_LAYOUTS == KP_PART_LAYOUT_MAX, "the layouts' numbers");
 _Static_assert (PL_MAX_GROUPS == KP_PART_LAYOUT_GROUPS, "a layout's groups");
 _Static_assert (PL_MAX_FRAME == KP_PART_LAYOUT_MAX_FRAME, "the fixed frames");
@@ -98,12 +98,12 @@ static int32_t KP_EXT_CALL PL_SetLayout (int32_t layout, const kp_part_group_dra
 		return KP_PART_LAYOUT_BAD_LAYOUT;
 	if (count < 0 || count > PL_MAX_GROUPS || (count > 0 && !groups))
 		return KP_PART_LAYOUT_BAD_VALUE;
-	for (i = 0; i < count; i++)
-		PL_GameGroup (&groups[i], &in[i]);
-	if (count > 0 && !PL_GroupsValid (in, count))
-		return KP_PART_LAYOUT_BAD_VALUE;
 	if (count > 0)
 	{
+		for (i = 0; i < count; i++)
+			PL_GameGroup (&groups[i], &in[i]);
+		if (!PL_GroupsValid (in, count))
+			return KP_PART_LAYOUT_BAD_VALUE;
 		PL_Need (layout, count, &entries, &bytes);
 		if (!SV_TablesFit (NULL, entries, bytes))
 			return KP_PART_LAYOUT_NO_ROOM;
