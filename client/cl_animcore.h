@@ -15,9 +15,9 @@ See the GNU General Public License for more details.
 /*
  * cl_animcore.h: the animation tracker's core.
  *
- * No engine dependency (only ranim.h, and qcommon/kpframes.c for which state holds a frame and which blend applies): it takes the frame
- * numbers the server sent, one observation per server frame, and the display clock, and gives the request the renderer poses from.
- * cl_anim.c connects it to the client (the view weapon).
+ * It takes the frame numbers the server sent, one observation per server frame, and the display clock, and gives the request the
+ * renderer poses from. Of the engine it uses only ranim.h, qcommon/q_platform.h and the shared .frames parser (qcommon/kpframes.c),
+ * which says which state holds a frame and which blend a transition uses. cl_anim.c connects it to the client (the view weapon).
  *
  * A step (a change of frame) is blended over the time the frame before it was held, from one snapshot interval up to CLA_STEP_MAX
  * (CLA_StepMsec): a game that animates at 10 frames a second on a server that sends more snapshots blends each step over 100 ms, as at
