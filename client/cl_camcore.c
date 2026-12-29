@@ -22,6 +22,9 @@ See the GNU General Public License for more details.
 #define CAM_LOOK_MAX		45		// degrees the look can turn the camera
 #define CAM_TWO_PI			(2 * (float)M_PI)
 
+// atan2 and tan are taken in double and rounded to float: the last bit of atan2f and tanf differs between versions of
+// the C library (glibc made them correctly rounded in 2.41), and the view must not depend on which one runs
+
 // the shake's frequencies as ratios of shake_hz: the x, y and z sums of two sines each
 static const float cam_shake_ratio[6] = { 1.0f, 1.37f, 0.83f, 1.71f, 1.19f, 0.61f };
 
@@ -77,7 +80,7 @@ static float Cam_TargetYaw (const camrules_t *r, const camin_t *in, float speed,
 	yaw = in->heading;
 	if (speed > 0 && r->course != 0)
 	{
-		diff = Cam_Diff (in->heading, atan2f (in->velocity[1], in->velocity[0]) * (180 / (float)M_PI));
+		diff = Cam_Diff (in->heading, (float)atan2 (in->velocity[1], in->velocity[0]) * (180 / (float)M_PI));
 		course = r->course * cosf (diff * ((float)M_PI / 180));
 		if (course > 0)
 		{
@@ -276,8 +279,8 @@ qboolean CL_CamProject (const camview_t *view, const vec3_t point, float screen[
 	fwd = DotProduct (d, forward);
 	if (!(fwd >= 1))
 		return false;
-	x = view->x + view->width / 2 * (1 + DotProduct (d, right) / (fwd * tanf (view->fov_x * ((float)M_PI / 360))));
-	y = view->y + view->height / 2 * (1 - DotProduct (d, up) / (fwd * tanf (view->fov_y * ((float)M_PI / 360))));
+	x = view->x + view->width / 2 * (1 + DotProduct (d, right) / (fwd * (float)tan (view->fov_x * ((float)M_PI / 360))));
+	y = view->y + view->height / 2 * (1 - DotProduct (d, up) / (fwd * (float)tan (view->fov_y * ((float)M_PI / 360))));
 	if (!(x >= view->x && x <= view->x + view->width && y >= view->y && y <= view->y + view->height))
 		return false;
 	screen[0] = x;
