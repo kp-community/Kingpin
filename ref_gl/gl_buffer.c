@@ -17,9 +17,10 @@ See the GNU General Public License for more details.
  * gl_buffer.c: static and streamed buffer objects of the shared GL layer (gl_core.h).
  *
  * A stream buffer is a ring. Allocations hand out CPU memory (a shadow block) one after another, and GLB_StreamCommit
- * sends what was allocated since the last commit. No draw issued since the ring last wrapped reads that range, so a
- * large upload maps it unsynchronized, without waiting for the GPU; a small one is a glBufferSubData. Nothing is mapped
- * at allocation time: several allocations before one commit would need several maps of one buffer, which GL forbids.
+ * sends what was allocated since the last commit. No draw issued since the ring last wrapped reads that range, so the
+ * commit maps it unsynchronized, which tells the driver not to wait for draws still using the buffer. If the map
+ * fails, the bytes go through glBufferSubData instead. Nothing is mapped at allocation time: several allocations
+ * before one commit would need several maps of one buffer, which GL forbids.
  * When the ring is full its store is orphaned (glBufferData with NULL): draws already issued keep the old store, and
  * the ring starts again at 0.
  */
@@ -114,18 +115,15 @@ void GLB_CreateStream (glbuf_t *b, GLenum target, int size)
 		ri.Sys_Error (ERR_FATAL, "GLB_CreateStream: out of memory (%u bytes)", (unsigned)size);
 }
 
-#define GLB_MAP_BYTES	32768	// an upload larger than this is mapped; a smaller one costs less as glBufferSubData
-
 void GLB_StreamCommit (glbuf_t *b)
 {
 	int   bytes = b->head - b->committed;
-	void *p = NULL;
+	void *p;
 
 	if (!b->id || bytes <= 0)
 		return;
 	GLV_BindBuffer (b->target, b->id);
-	if (bytes > GLB_MAP_BYTES)
-		p = qglMapBufferRange (b->target, b->committed, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT | GLC_MAP_UNSYNCHRONIZED_BIT);
+	p = qglMapBufferRange (b->target, b->committed, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT | GLC_MAP_UNSYNCHRONIZED_BIT);
 	if (p)
 	{
 		memcpy (p, b->shadow + b->committed, bytes);
