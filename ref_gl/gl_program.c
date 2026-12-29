@@ -220,11 +220,6 @@ static qboolean GLP_Build_ (glprog_t *p, const char *name, const char *vs, const
 	memset (p, 0, sizeof (*p));
 	Com_sprintf (p->name, sizeof (p->name), "%s", name);
 	p->model_loc = -1;
-	if (!glcaps.gpu_ok)
-	{
-		ri.Con_Printf (PRINT_ALL, "GLP %s: not built (%s)\n", name, GLC_RequirementText ());
-		return false;
-	}
 	v = Prog_Compile (name, GLC_VERTEX_SHADER, defines, vs);
 	f = v ? Prog_Compile (name, GLC_FRAGMENT_SHADER, defines, fs) : 0;
 	if (!v || !f)
@@ -363,12 +358,9 @@ void GLP_FreeAll (void)
 {
 	int i;
 
-	if (glcaps.entry_points)
-	{
-		GLP_Use (NULL);
-		for (i = 0; i < preg_count; i++)
-			qglDeleteProgram (preg[i]);
-	}
+	GLP_Use (NULL);
+	for (i = 0; i < preg_count; i++)
+		qglDeleteProgram (preg[i]);
 	preg_count = 0;
 	free (preg);
 	preg = NULL;

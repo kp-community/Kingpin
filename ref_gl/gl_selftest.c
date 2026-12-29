@@ -425,12 +425,6 @@ static void GL_SelfTest_f (void)
 {
 	st_fail = 0;
 	ri.Con_Printf (PRINT_ALL, "gl_selftest: %s\n", GLC_RequirementText ());
-	if (!glc_ok_for_gpu_path ())
-	{
-		Step ("GPU path available (GL 3.3, GLSL 3.30)", 0);
-		return;
-	}
-	Step ("GPU path available (GL 3.3, GLSL 3.30)", 1);
 	SelfTest_FrameBlock ();
 	SelfTest_Quad ();
 	if (GLC_CoreProfile ())

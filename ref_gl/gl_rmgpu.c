@@ -657,7 +657,7 @@ void RMG_Upload (rmodel_t *rm)
 	byte		*buf;
 	rmg_svert_t	*sv;
 
-	if (rm->gpu || !glcaps.gpu_ok || nv <= 0 || rm->num_indexes <= 0)
+	if (rm->gpu || nv <= 0 || rm->num_indexes <= 0)
 		return;
 	bytes = rm->skel ? (size_t)nv * 28 : (size_t)nf * nv * stride;
 	if (bytes > (size_t)256 << 20)

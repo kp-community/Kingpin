@@ -210,9 +210,9 @@ static int POST_Entry (void)
 #undef PLOAD
 	if (!pglGenFramebuffers || !pglDeleteFramebuffers || !pglBindFramebuffer || !pglFramebufferTexture2D || !pglFramebufferRenderbuffer
 		|| !pglCheckFramebufferStatus || !pglBlitFramebuffer || !pglGenRenderbuffers || !pglDeleteRenderbuffers || !pglBindRenderbuffer
-		|| !pglRenderbufferStorage || !pglRenderbufferStorageMultisample || !GLC_OkForGpuPath () || !qglSelectTextureSGIS)
+		|| !pglRenderbufferStorage || !pglRenderbufferStorageMultisample || !qglSelectTextureSGIS)
 	{
-		ri.Con_Printf (PRINT_ALL, "post effects: no framebuffer objects (OpenGL 3.0 / ARB_framebuffer_object) or no GPU path: bloom off, "
+		ri.Con_Printf (PRINT_ALL, "post effects: no framebuffer objects or no multitexture: bloom off, "
 			"the frame is drawn as before\n");
 		return 0;
 	}

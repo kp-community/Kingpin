@@ -250,18 +250,18 @@ void GLC_Init (void)
 
 	if (glcaps.entry_points)
 	{
-		/* limits (only queried where the enum is valid) */
+		/* limits (only queried where the enum is valid); a failed query gives OpenGL 3.3's minimum */
 		glcaps.max_vertex_attribs = GLC_GetInt (GLC_MAX_VERTEX_ATTRIBS, 16);
-		glcaps.max_vertex_uniform_components = GLC_GetInt (GLC_MAX_VERTEX_UNIFORM_COMPONENTS, 512);
+		glcaps.max_vertex_uniform_components = GLC_GetInt (GLC_MAX_VERTEX_UNIFORM_COMPONENTS, 1024);
 		{
 			// joints per draw of a skeletal model: 12 uniform components each, minus what the rest of the model program uses (<= 640)
 			int			n = (glcaps.max_vertex_uniform_components - 640) / 12;
 
-			rm_palette_size_gpu = n < 8 ? 8 : (n > 128 ? 128 : n);
+			rm_palette_size_gpu = n > 128 ? 128 : n;
 		}
-		glcaps.max_fragment_uniform_components = GLC_GetInt (GLC_MAX_FRAGMENT_UNIFORM_COMPONENTS, 64);
-		glcaps.max_varying_floats = GLC_GetInt (GLC_MAX_VARYING_FLOATS, 32);
-		glcaps.max_texture_image_units = GLC_GetInt (GLC_MAX_TEXTURE_IMAGE_UNITS, 2);
+		glcaps.max_fragment_uniform_components = GLC_GetInt (GLC_MAX_FRAGMENT_UNIFORM_COMPONENTS, 1024);
+		glcaps.max_varying_floats = GLC_GetInt (GLC_MAX_VARYING_FLOATS, 60);
+		glcaps.max_texture_image_units = GLC_GetInt (GLC_MAX_TEXTURE_IMAGE_UNITS, 16);
 		glcaps.max_elements_vertices = GLC_GetInt (GLC_MAX_ELEMENTS_VERTICES, 0);
 		glcaps.max_elements_indices = GLC_GetInt (GLC_MAX_ELEMENTS_INDICES, 0);
 	}
@@ -277,26 +277,6 @@ void GLC_Init (void)
 			glcaps.max_anisotropy = a;
 	}
 
-	/* the pbr program's needs against the driver's limits: texture image units, fragment uniform components, varying floats,
-	   attribute slots (the PBR_ counts in gl_core.h) */
-	glcaps.pbr_ok = false;
-	glcaps.pbr_reason[0] = 0;
-	if (!glcaps.gpu_ok)
-		Com_sprintf (glcaps.pbr_reason, sizeof (glcaps.pbr_reason), "no GPU path");
-	else if (glcaps.max_texture_image_units < PBR_TEXTURE_UNITS)
-		Com_sprintf (glcaps.pbr_reason, sizeof (glcaps.pbr_reason), "%d texture image units, %d needed", glcaps.max_texture_image_units, PBR_TEXTURE_UNITS);
-	else if (glcaps.max_fragment_uniform_components < PBR_FS_UNIFORM_COMPONENTS)
-		Com_sprintf (glcaps.pbr_reason, sizeof (glcaps.pbr_reason), "%d fragment uniform components, %d needed", glcaps.max_fragment_uniform_components, PBR_FS_UNIFORM_COMPONENTS);
-	else if (glcaps.max_varying_floats < PBR_VARYING_FLOATS)
-		Com_sprintf (glcaps.pbr_reason, sizeof (glcaps.pbr_reason), "%d varying floats, %d needed", glcaps.max_varying_floats, PBR_VARYING_FLOATS);
-	else if (glcaps.max_vertex_attribs < GLA_COUNT)
-		Com_sprintf (glcaps.pbr_reason, sizeof (glcaps.pbr_reason), "%d vertex attributes, %d needed", glcaps.max_vertex_attribs, GLA_COUNT);
-	else
-		glcaps.pbr_ok = true;
-#ifdef RM_PBR_TEST_INCAPABLE
-	glcaps.pbr_ok = false;
-	Com_sprintf (glcaps.pbr_reason, sizeof (glcaps.pbr_reason), "forced by the test build");
-#endif
 
 	/* a buffer layer built on a previous context is gone with that context */
 	memset (&glb_stats, 0, sizeof (glb_stats));
@@ -352,8 +332,7 @@ void GLC_Print (void)
 {
 	R_Printf (PRINT_DEVELOPER, "GL_VERSION: %d.%d, GLSL %d.%02d\n", glcaps.version_major, glcaps.version_minor, glcaps.glsl_major, glcaps.glsl_minor);
 	R_Printf (PRINT_DEVELOPER, "GL profile: %s\n", glcaps.core_profile ? "core" : "compatibility");
-	// the startup / video.init event carries gpu_path and pbr (gl_logstats.c); only a missing GPU path is
-	// said on its own, as a warning
+	// only a missing GPU path is said on its own, as a warning: R_Init then refuses to start
 	if (glcaps.gpu_ok)
 		R_Printf (PRINT_DEVELOPER, "GL layer: GPU path available\n");
 	else
@@ -362,8 +341,4 @@ void GLC_Print (void)
 		glcaps.max_vertex_attribs, glcaps.max_vertex_uniform_components, glcaps.max_fragment_uniform_components, glcaps.max_varying_floats,
 		glcaps.max_texture_units, glcaps.max_texture_image_units, glcaps.max_texture_size, glcaps.max_elements_vertices, glcaps.max_elements_indices);
 	R_Printf (PRINT_ALL, "...anisotropic filtering: %s (max %.0f)\n", glcaps.max_anisotropy ? "yes" : "no", glcaps.max_anisotropy);
-	if (glcaps.pbr_ok)
-		R_Printf (PRINT_DEVELOPER, "pbr materials: available\n");
-	else
-		R_Printf (PRINT_DEVELOPER, "pbr materials: not available (%s): drawn with retail shading\n", glcaps.pbr_reason);
 }

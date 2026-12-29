@@ -130,8 +130,7 @@ void FXD_Draw (const char *path, GLenum prim, int nverts, const void *bytes, int
 	fog = qglIsEnabled (GL_FOG);
 	dtest = qglIsEnabled (GL_DEPTH_TEST);
 	qglGetIntegerv (GL_DEPTH_WRITEMASK, &dmask);
-	if (glcaps.gl33)
-		qglGetIntegerv (GLC_CURRENT_PROGRAM, &prog);
+	qglGetIntegerv (GLC_CURRENT_PROGRAM, &prog);
 	qglGetTexEnviv (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, &envmode);
 	qglGetIntegerv (GL_SHADE_MODEL, &shade);
 	// the modelview is not recorded: the view of a timedemo frame differs in the last bits between runs of one build
@@ -554,7 +553,7 @@ static void FX_SoftInit (void)
 		*(void **)&qglDeleteFramebuffers = QGL_GetProcAddress ("glDeleteFramebuffers");
 	}
 	if (!qglGenFramebuffers || !qglBindFramebuffer || !qglFramebufferTexture2D || !qglCheckFramebufferStatus || !qglBlitFramebuffer
-		|| !qglDeleteFramebuffers || !GLC_OkForGpuPath ())
+		|| !qglDeleteFramebuffers)
 	{
 		ri.Con_Printf (PRINT_ALL, "soft effects: no framebuffer objects (GL 3.0 / ARB_framebuffer_object): drawn hard\n");
 		return;
@@ -883,7 +882,7 @@ void FX_Flush (void)
 	if (fxd_on)
 		FXD_Draw (fx_path, FX_GLPrim (fx_prim), fx_count, fx_verts, fx_count * vs);
 	// S2: the vertices go through one stream buffer, the quad indices are a static buffer (same bytes, same draws as client arrays)
-	if (!fx_vbo.id && GLC_OkForGpuPath ())
+	if (!fx_vbo.id)
 	{
 		GLB_CreateStream (&fx_vbo, GLC_ARRAY_BUFFER, FX_STREAMBYTES);
 		GLB_CreateStatic (&fx_ibo, GLC_ELEMENT_ARRAY_BUFFER, fx_quadidx, sizeof (fx_quadidx));
@@ -1207,7 +1206,7 @@ void FX_ResolveEffects (void)
 		if (id < 256)
 			spr_images[id] = im;
 	}
-	if ((fx_props_any & (FXD_INTENSITY | FXD_COLOR_HI | FXD_SOFT)) && GLC_OkForGpuPath ())
+	if (fx_props_any & (FXD_INTENSITY | FXD_COLOR_HI | FXD_SOFT))
 	{
 		// the programs an effect asks for, built (and reported) at load rather than at its first draw
 		FX_Program (0);

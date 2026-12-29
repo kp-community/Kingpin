@@ -412,23 +412,11 @@ void WL_SurfaceChanged (msurface_t *s)
 		WL_UploadSlots (s, 0, NULL);
 }
 
-// what the shader needs: 256 vec3 in the vertex stage, 2 x MAX_DLIGHTS vec4 in the fragment stage, 5 samplers, 14 attributes, 32 varying floats
+// why the world program cannot be used, or NULL: it needs multitexture (its limits are within OpenGL 3.3's minimums)
 static const char *WL_Capability (void)
 {
-	if (!glcaps.gpu_ok)
-		return "OpenGL 3.3 / GLSL 3.30 not available";
 	if (!qglSelectTextureSGIS || !qglClientActiveTextureARB || !qglMTexCoord2fSGIS)
 		return "no multitexture";
-	if (glcaps.max_texture_image_units < 5)
-		return "fewer than 5 texture image units";
-	if (glcaps.max_vertex_attribs < 14)
-		return "fewer than 14 vertex attributes";
-	if (glcaps.max_vertex_uniform_components < 256 * 3 + 64)
-		return "vertex uniform limit too low for the lightstyle table";
-	if (glcaps.max_fragment_uniform_components < 2 * MAX_DLIGHTS * 4 + 64)
-		return "fragment uniform limit too low for the light arrays";
-	if (glcaps.max_varying_floats < 32)
-		return "fewer than 32 varying floats";
 	return NULL;
 }
 
@@ -632,7 +620,7 @@ void RW_Build (model_t *m)
 
 	RW_Free ();
 	rw_reported = false;
-	if (!m->numsurfaces || !glcaps.gpu_ok)
+	if (!m->numsurfaces)
 		return;
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)		// the map overlay's surfaces after the BSP faces
 		if (RW_Eligible (&m->surfaces[i]))

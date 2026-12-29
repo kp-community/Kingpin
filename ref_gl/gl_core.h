@@ -110,16 +110,9 @@ typedef struct {
 	int      max_texture_size;
 	int      max_elements_vertices, max_elements_indices;
 	float    max_anisotropy;					// GL_EXT_texture_filter_anisotropic: GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 0 = absent
-	qboolean pbr_ok;							// the pbr program fits the driver (texture image units, fragment uniforms, varyings, attributes)
-	char     pbr_reason[96];					// why not
 } glcaps_t;
 
 extern glcaps_t glcaps;
-
-// what the pbr program needs (gl_caps.c checks them; the counts are of rmg_pbr_fs_body / vs_body, gl_rmgpu.c)
-#define PBR_TEXTURE_UNITS			6
-#define PBR_FS_UNIFORM_COMPONENTS	268
-#define PBR_VARYING_FLOATS			14
 
 void     GLC_Init (void);						// R_Init, after context creation and the extension block; repeats on vid_restart
 void     GLC_Shutdown (void);					// R_Shutdown, context still current: frees buffers and programs, drops entry points
@@ -127,7 +120,6 @@ qboolean GLC_OkForGpuPath (void);				// glcaps.gpu_ok: R_Init refuses to start t
 qboolean GLC_CoreProfile (void);				// glcaps.core_profile, read once in GLC_Init: picks the prelude's form
 void     GLC_Print (void);						// capabilities to the console
 const char *GLC_RequirementText (void);			// "OpenGL 3.3 with GLSL 3.30 is required; driver reports OpenGL a.b, GLSL c.d" (static buffer)
-#define  glc_ok_for_gpu_path()	GLC_OkForGpuPath ()
 // what gates an optional feature (never "the entry point is not NULL": some drivers return a stub for any name; qgl.h)
 qboolean GLC_Version (int major, int minor);		// the context is OpenGL major.minor or later (false before GLC_Init)
 qboolean GLC_Extension (const char *name);			// the driver lists the extension (the string, or glGetStringi on GL 3.0+)

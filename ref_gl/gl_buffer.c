@@ -80,8 +80,6 @@ static void Reg_Remove (unsigned id)
 void GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size)
 {
 	memset (b, 0, sizeof (*b));
-	if (!glcaps.entry_points)
-		return;
 	b->target = target;
 	b->usage = GLC_STATIC_DRAW;
 	b->size = size;
@@ -94,8 +92,6 @@ void GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size)
 qboolean GLB_TryCreateStream (glbuf_t *b, GLenum target, int size)
 {
 	memset (b, 0, sizeof (*b));
-	if (!glcaps.entry_points)
-		return true;
 	b->shadow = (byte *) malloc (size);
 	if (!b->shadow)
 		return false;
