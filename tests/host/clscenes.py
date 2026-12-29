@@ -4215,8 +4215,10 @@ def kpnp_kingpin() -> Scene:
 def kpnp_old_origin() -> Scene:
     """An entity's old origin over KPNP, against the protocol 32 twin: a beam, whose old origin is its other end, moved
     each frame; an entity that teleports with its event, one moved more than 512 units without one, and one spawned
-    during the level where it stays; the player teleports. A KPNP row carries a beam's old origin and no other's; the
-    client takes the others from the origins, as protocol 32's client does for an entity it shows already."""
+    during the level where it stays; the player teleports. A KPNP record carries an entity's old origin, a fresh field,
+    only when it starts afresh: for an entity new to the client, and for a beam whose far end moved, whose row the
+    server marks; the client takes the others from the origins, as protocol 32's client does for an entity it shows
+    already."""
     k = KPNP_FIRST
     s = new_kpnp(kpnp_old_origin)
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
@@ -4232,6 +4234,97 @@ def kpnp_old_origin() -> Scene:
     s.sv(ENTER + 6, "set", k, "origin", 760, 200, 0)
     s.sv(ENTER + 8, "spawn", k + 2, BALL, 180, 128, 0)
     s.sv(ENTER + 10, "teleport", 128, 128, 24)
+    return s
+
+
+def beam_far_end(s: Scene, number: int, frames: range, far: Callable[[int], tuple[int, int, int]]) -> None:
+    """entity number's far end (its old origin) set to far(frame) in each of frames: the stub game gives every entity
+    its origin as its old origin at the start of each frame, so a beam's is set again in each"""
+    for f in frames:
+        s.sv(f, "set", number, "old_origin", *far(f))
+
+
+@scene
+def kpnp_beam() -> Scene:
+    """Beams over KPNP, against the protocol 32 twin: a beam whose far end (its old origin, a fresh field) moves each
+    frame while it stays; an entity that becomes a beam while it stays, whose far end then moves; and a beam spawned
+    during the level, whose far end moves after it appears. The server marks each such row afresh, so its far end
+    reaches the client in each frame, as protocol 32's, which sends a beam's old origin in every frame."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_beam, frames=300)
+    s.sv(0, "spawn", k, CUBE, 200, 160, 0)
+    s.sv(0, "set", k, "renderfx", RF_BEAM)
+    s.sv(0, "set", k, "frame", 4)  # a beam's width
+    beam_far_end(s, k, range(1, 29), lambda f: (120, 96 + 4 * min(max(f - ENTER, 0), 12), 16))
+    s.sv(0, "spawn", k + 1, BOX, 160, 200, 0)
+    s.sv(ENTER + 4, "set", k + 1, "renderfx", RF_BEAM)
+    s.sv(ENTER + 4, "set", k + 1, "frame", 2)
+    beam_far_end(s, k + 1, range(ENTER + 4, 29), lambda f: (80 + 6 * min(f - ENTER - 4, 8), 220, 8))
+    s.sv(ENTER + 8, "spawn", k + 2, CUBE, 240, 96, 0)
+    s.sv(ENTER + 8, "set", k + 2, "renderfx", RF_BEAM)
+    s.sv(ENTER + 8, "set", k + 2, "frame", 4)
+    beam_far_end(s, k + 2, range(ENTER + 8, 29), lambda f: (180, 40 + 5 * min(f - ENTER - 8, 8), 24))
+    return s
+
+
+RETAKE_EVERY = 4  # host_kpnp_every in the retaken scenes: the client's snapshot is made in one server frame of four
+RETAKE_FRAMES = 1100  # host frames: 110 server frames, so that a recording holds MIN_FRAMES (kpnpdemo.py) snapshots
+# the retaken scenes' beams under one number, each the frame it is spawned in, the frame it is removed in (0: it stays)
+# and its far end. A scene frame f runs in server frame f - 1, and a snapshot is made for the client in a server frame
+# that four divides: the second to the fifth beams are spawned at the scene frame after a removal at one that four
+# divides, so the number is empty in one server frame, which has no snapshot, and the next beam is in the snapshot of
+# the server frame after it; the sixth is spawned six frames after the removal, so a snapshot falls in its absence
+RETAKES = (
+    (0, 20, (40, 220, 16)),
+    (21, 32, (70, 220, 16)),
+    (33, 44, (100, 220, 16)),
+    (45, 56, (130, 220, 16)),
+    (57, 68, (160, 220, 16)),
+    (74, 0, (190, 220, 16)),
+)
+
+
+def beam_retaken(f: Callable[[], Scene], *, marks: bool) -> Scene:
+    """a beam whose number is freed and taken by a new beam, with another far end, five times (RETAKES), while the
+    client is sent a snapshot in one server frame of four (host_kpnp_every); without marks, the server gives the
+    library no row marked afresh (host_kpnp_nomarks)"""
+    k = KPNP_FIRST
+    s = new_kpnp(f, frames=RETAKE_FRAMES, twin=False)
+    s.cl(5, f"set host_kpnp_every {RETAKE_EVERY}")
+    if not marks:
+        s.cl(5, "set host_kpnp_nomarks 1")
+    for spawn, removed, far in RETAKES:
+        s.sv(spawn, "spawn", k, CUBE, 180 + spawn // 2, 160, 0)  # within the room
+        s.sv(spawn, "set", k, "renderfx", RF_BEAM)
+        s.sv(spawn, "set", k, "frame", 4)
+        beam_far_end(s, k, range(max(spawn, 1), removed or RETAKE_FRAMES // 10 - 2), lambda _, far=far: far)
+        if removed:
+            s.sv(removed, "remove", k)
+    return s
+
+
+@scene
+def kpnp_beam_retaken() -> Scene:
+    """A beam's number freed and taken by a new beam with another far end, five times, while the client is sent a
+    snapshot in one server frame of four (host_kpnp_every 4), as a client whose interval or rate leaves frames without
+    one: four of the beams are away for one server frame, in which no snapshot is made for the client, so the client
+    sees the beam stay and protocol 32's would draw the new far end (it sends a beam's old origin in every frame); the
+    fifth is away over a snapshot. The server marks a beam's row afresh when it had no row at the tick before, so the
+    client draws each new far end."""
+    s = beam_retaken(kpnp_beam_retaken, marks=True)
+    s.state += [f" old_origin={x},{y},{z}" for _, _, (x, y, z) in RETAKES]
+    return s
+
+
+@scene
+def kpnp_beam_retaken_nomarks() -> Scene:
+    """kpnp_beam_retaken with the server's marks left out (host_kpnp_nomarks 1), the break its marks prevent: the four
+    beams that are away for one server frame, between two snapshots, keep the far end the client held, and never show
+    their own; the fifth, away over a snapshot, shows its own, sent whole by libkpnp's rule for an entity that a
+    snapshot made after the client's base did not hold."""
+    s = beam_retaken(kpnp_beam_retaken_nomarks, marks=False)
+    s.state += [f" old_origin={x},{y},{z}" for x, y, z in (RETAKES[0][2], RETAKES[-1][2])]
+    s.state_never += [f" old_origin={x},{y},{z}" for _, _, (x, y, z) in RETAKES[1:-1]]
     return s
 
 

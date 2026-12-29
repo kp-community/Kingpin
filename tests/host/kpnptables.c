@@ -27,7 +27,11 @@ See the GNU General Public License for more details.
  * host_kpnp_nostate (non-zero) makes the server declare none of the player's movement state words, which its movement
  * module still keeps and sends nothing of (the scene kpnp_vehicle_withheld). With --wrap=kpnp_server_tick, the setting
  * host_kpnp_late "NAME ENTRIES" makes the server declare a further table of that name with that many entries, once, after
- * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late). With
+ * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late), and the setting
+ * host_kpnp_nomarks (non-zero) gives the library each tick without the rows the server marked afresh, as a server that
+ * marks none would (the scene kpnp_beam_retaken_nomarks). With --wrap=kpnp_server_snapshot_due, the setting
+ * host_kpnp_every N makes a snapshot due for the client only in a server frame whose number N divides, as for a client
+ * whose interval or rate leaves frames without one (the scenes kpnp_beam_retaken and kpnp_beam_retaken_nomarks). With
  * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part N makes the server declare parts.wide from its next level on and
  * give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
  * kpnp_part_past_table and kpnp_part_int_max). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
@@ -272,10 +276,15 @@ kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_row
 
 kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_rows *world)
 {
-	kpnp_result			r = __real_kpnp_server_tick (s, t, world);
+	kpnp_rows			unmarked = *world;
+	kpnp_result			r;
 	kpnp_table_desc		desc;
 	char				name[64];
 	unsigned long long	entries;
+
+	if (Cvar_VariableValue ("host_kpnp_nomarks"))
+		unmarked.afresh = NULL;
+	r = __real_kpnp_server_tick (s, t, &unmarked);
 
 	if (sscanf (Cvar_VariableString ("host_kpnp_late"), "%63s %llu", name, &entries) != 2)
 		return r;
@@ -288,6 +297,19 @@ kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_row
 	desc.name = name;
 	if (kpnp_server_tables (s, &desc, 1) != KPNP_OK)
 		Com_Printf ("host_kpnp_late: the library refused the table\n");
+	return r;
+}
+
+kpnp_result __real_kpnp_server_snapshot_due (const kpnp_server *s, kpnp_conn_id c, bool *due);
+kpnp_result __wrap_kpnp_server_snapshot_due (const kpnp_server *s, kpnp_conn_id c, bool *due);
+
+kpnp_result __wrap_kpnp_server_snapshot_due (const kpnp_server *s, kpnp_conn_id c, bool *due)
+{
+	const int	every = (int)Cvar_VariableValue ("host_kpnp_every");
+	kpnp_result	r = __real_kpnp_server_snapshot_due (s, c, due);
+
+	if (r == KPNP_OK && every > 1 && sv.framenum % every)
+		*due = false;
 	return r;
 }
 

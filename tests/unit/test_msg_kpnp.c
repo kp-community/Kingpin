@@ -27,8 +27,11 @@ See the GNU General Public License for more details.
 //                     the classes with parts.wide and the tables at wide sizes taken           library_takes_wide
 //   MSG_KpnpClasses   a classic level's entity and player text; MSGK_DECLARE_WIDEPARTS:        entity_text, wide_classes
 //                     parts.wide in the place of parts, the rest as it was
-//                     MSGK_DECLARE_DIRECTION: the direction's three fields last, alone and     direction_classes
-//                     with parts.wide; without it the entity's fields as they were
+//                     the entity's old origin fresh and last with no group, each group, all    fresh_fields
+//                     and parts.wide; no other field fresh
+//                     MSGK_DECLARE_DIRECTION: the direction's three fields last but the old    direction_classes
+//                     origin's, alone and with parts.wide; without it the entity's fields as
+//                     they were
 //                     MSGK_DECLARE_SHAPE: the shape's seven fields after the direction's, the  shape_classes
 //                     four declarations (none, direction, shape, both) in that order
 //   libkpnp           the classes with the direction taken; a row's direction over a           library_takes_wide,
@@ -38,6 +41,9 @@ See the GNU General Public License for more details.
 //                     a row's shape over a connection, with the shape alone and with both       shape_wire
 //                     the kind declared as a real: taken with its fraction dropped (2.0, 2.9   shape_kind_real
 //                     a ball, 1.5 a box), one past a byte not held (CANNOT_HOLD)
+//   MSG_KpnpEntityAfresh  no beam (no row before, far end moved); a beam with no row before,   entity_afresh
+//                     that was no beam, whose far end moved on each axis, that stayed, whose
+//                     origin and frame alone changed
 //   MSG_KpnpEntityRow, MSG_KpnpShapeRow  none staged; the kind and lengths as given           shape_row
 //   MSG_KpnpRowShape  kind 0, 3, 255; a length NaN, an infinity, 1e30, 4096.125; a max at or    row_shape
 //                     below its min, above it by less than 1/8, by exactly 1/8; a ball's cube
@@ -50,8 +56,8 @@ See the GNU General Public License for more details.
 //                     KP_part_layouts appended only for layouts above 0 (1, 256), at classic   layout_tables
 //                     and wide sizes: number 12, those entries, length PL_TEXT_MAX; found by
 //                     MSG_KpnpTableNamed with first -1, not one of MSG_KpnpTables
-//   MSG_KpnpClasses   MSGK_DECLARE_LAYOUT: KP_part_layout last, alone and after each of the    layout_classes
-//                     other groups and parts.wide; without it as before
+//   MSG_KpnpClasses   MSGK_DECLARE_LAYOUT: KP_part_layout last but the old origin's, alone     layout_classes
+//                     and after each of the other groups and parts.wide; without it as before
 //   libkpnp           the tables with KP_part_layouts and the field taken; a row's layout      layout_wire
 //                     number over a connection (255, and 0 for none); 1.23.0's bindings        direction_old_client
 //                     reading a level that declares it read the same rows
@@ -793,14 +799,29 @@ static void test_library_takes_state (void)
 #define	DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
 #define	SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
 #define	LAYOUT_FIELDS		1		// KP_part_layout
+#define	FRESH_FIELDS		3		// old_origin.x, .y and .z, the entity's last whatever a level declares
 
-// the engine's bindings as 1.23.0's client binds them, without the direction's, the shape's and the layout's fields:
-// the entity class without its last eleven
+// the text of the entity class's fresh fields, which ends its class text
+static const char	fresh_text[] = ",old_origin.x:0.2.8:fresh,old_origin.y:0.2.8:fresh,old_origin.z:0.2.8:fresh";
+
+// the entity class's text cut before its fresh fields, after checking that it ends with them
+static void cut_fresh (char *text)
+{
+	const size_t	len = strlen (text), fresh = strlen (fresh_text);
+
+	TEST_ASSERT_ (len > fresh && !strcmp (text + len - fresh, fresh_text), "%s ends with the fresh fields", text);
+	text[len - fresh] = 0;
+}
+
+// the engine's bindings as 1.23.0's client binds them: without the direction's, the shape's and the layout's fields,
+// and with the old origin's right after origin.z, where 1.23.0's had them (a client binds by name, whatever the order)
 static const kpnp_class_bind *old_binds (size_t *count)
 {
 	static kpnp_class_bind	binds[4];
+	static kpnp_field_bind	fields[KPNP_CLASS_MAX_FIELDS];
 	const kpnp_class_bind	*now = MSG_KpnpBinds (count);
-	size_t					i, n;
+	const kpnp_field_bind	*f;
+	size_t					i, n, z;
 
 	TEST_ASSERT (*count == 4);
 	memcpy (binds, now, sizeof(binds));
@@ -808,14 +829,23 @@ static const kpnp_class_bind *old_binds (size_t *count)
 	{
 		if (binds[i].kind != KPNP_KIND_ENTITY)
 			continue;
-		n = binds[i].field_count - LAYOUT_FIELDS - SHAPE_FIELDS;
-		TEST_ASSERT (n > 3 && !strcmp (binds[i].fields[n - 3].name, "KP_direction.y")
-			&& !strcmp (binds[i].fields[n - 2].name, "KP_direction.x")
-			&& !strcmp (binds[i].fields[n - 1].name, "KP_direction.set")
-			&& !strcmp (binds[i].fields[n].name, "KP_shape.kind")
-			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS - 1].name, "KP_shape.maxs.z")
-			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS].name, "KP_part_layout"));
-		binds[i].field_count = n - DIRECTION_FIELDS;
+		f = binds[i].fields;
+		TEST_ASSERT (binds[i].field_count <= KPNP_CLASS_MAX_FIELDS);
+		n = binds[i].field_count - FRESH_FIELDS - LAYOUT_FIELDS - SHAPE_FIELDS;		// just past the direction's
+		TEST_ASSERT (n > 3 && !strcmp (f[n - 3].name, "KP_direction.y") && !strcmp (f[n - 2].name, "KP_direction.x")
+			&& !strcmp (f[n - 1].name, "KP_direction.set") && !strcmp (f[n].name, "KP_shape.kind")
+			&& !strcmp (f[n + SHAPE_FIELDS - 1].name, "KP_shape.maxs.z")
+			&& !strcmp (f[n + SHAPE_FIELDS].name, "KP_part_layout")
+			&& !strcmp (f[n + SHAPE_FIELDS + LAYOUT_FIELDS].name, "old_origin.x"));
+		n -= DIRECTION_FIELDS;		// the fields before the groups
+		for (z = 0; z < n && strcmp (f[z].name, "origin.z"); z++)
+			;
+		TEST_ASSERT (z < n);
+		memcpy (fields, f, (z + 1) * sizeof(fields[0]));
+		memcpy (&fields[z + 1], &f[binds[i].field_count - FRESH_FIELDS], FRESH_FIELDS * sizeof(fields[0]));
+		memcpy (&fields[z + 1 + FRESH_FIELDS], &f[z + 1], (n - z - 1) * sizeof(fields[0]));
+		binds[i].fields = fields;
+		binds[i].field_count = n + FRESH_FIELDS;
 	}
 	return binds;
 }
@@ -1424,10 +1454,10 @@ static void test_player_text (void)
 static void test_entity_text (void)
 {
 	static const char		expect[] =
-		"frame:0.2.0,angles.y:0.3.16,origin.y:0.2.8,origin.x:0.2.8,origin.z:0.2.8,old_origin.x:0.2.8,"
-		"old_origin.y:0.2.8,old_origin.z:0.2.8,event:0.1.0,angles.z:0.3.16,lighting:2.0.4,angles.x:0.3.16,"
-		"effects:0.0.0,renderfx2:0.0.0,modelindex:0.4.1,parts:2.0.98,solid:0.1.0,renderfx:0.0.0,skinnum:0.1.0,"
-		"sound:0.4.2,scale:1.0.0";
+		"frame:0.2.0,angles.y:0.3.16,origin.y:0.2.8,origin.x:0.2.8,origin.z:0.2.8,event:0.1.0,angles.z:0.3.16,"
+		"lighting:2.0.4,angles.x:0.3.16,effects:0.0.0,renderfx2:0.0.0,modelindex:0.4.1,parts:2.0.98,solid:0.1.0,"
+		"renderfx:0.0.0,skinnum:0.1.0,sound:0.4.2,scale:1.0.0,old_origin.x:0.2.8:fresh,old_origin.y:0.2.8:fresh,"
+		"old_origin.z:0.2.8:fresh";
 	const kpnp_class_desc	*desc;
 	size_t					num;
 	char					text[2048];
@@ -1569,10 +1599,11 @@ static void test_row_angles (void)
 	TEST_CHECK (pback.viewangles[0] == -180 && pback.viewangles[1] == -0.5f && pback.viewangles[2] == 90);
 }
 
-// with MSGK_DECLARE_DIRECTION the entity class ends with the direction's three fields, KP_direction.y and .x angles of
-// encoding 3 at 16 bits and KP_direction.set an unsigned integer, each the client's binding of it; the rest, and the
-// other classes, are as without it. Without it the entity's fields are the client's bindings field for field, but
-// parts.wide and the direction's (each result is read before the next call, which rebuilds it)
+// with MSGK_DECLARE_DIRECTION the entity class ends with the direction's three fields, then the old origin's (in the
+// texts compared, cut first), KP_direction.y and .x angles of encoding 3 at 16 bits and KP_direction.set an unsigned
+// integer, each the client's binding of it; the rest, and the other classes, are as without it. Without it the
+// entity's fields before the old origin's are the client's bindings field for field, but parts.wide and the
+// direction's (each result is read before the next call, which rebuilds it)
 static void test_direction_classes (void)
 {
 	static const char		suffix[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
@@ -1593,15 +1624,16 @@ static void test_direction_classes (void)
 		TEST_ASSERT (num == 4);
 		for (c = 0; c < num; c++)
 			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
-		n = desc[2].field_count;
-		TEST_CHECK (n == bind[2].field_count - 1 - DIRECTION_FIELDS - SHAPE_FIELDS - LAYOUT_FIELDS);
+		cut_fresh (without[2]);
+		n = desc[2].field_count - FRESH_FIELDS;
+		TEST_CHECK (n == bind[2].field_count - 1 - DIRECTION_FIELDS - SHAPE_FIELDS - LAYOUT_FIELDS - FRESH_FIELDS);
 		for (i = 0; i < n; i++)
 			TEST_CHECK_ (desc[2].fields[i].bind == &bind[2].fields[i + (declare[k] ? i >= wide - 1 : i >= wide)],
 				"field %d", (int)i);
 		TEST_CHECK (!strstr (without[2], "KP_direction"));
 
 		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, declare[k] | MSGK_DECLARE_DIRECTION, &num);
-		TEST_ASSERT (num == 4 && desc[2].field_count == n + 3);
+		TEST_ASSERT (num == 4 && desc[2].field_count == n + 3 + FRESH_FIELDS);
 		for (c = 0; c < num; c++)
 		{
 			if (c == 2)
@@ -1610,12 +1642,14 @@ static void test_direction_classes (void)
 			TEST_CHECK_ (!strcmp (with, without[c]), "%s as without the direction", desc[c].name);
 		}
 		MSG_KpnpClassText (&desc[2], with, sizeof(with));
+		cut_fresh (with);
 		TEST_CHECK_ (strlen (with) == strlen (without[2]) + strlen (suffix) && !strncmp (with, without[2],
 			strlen (without[2])) && !strcmp (with + strlen (without[2]), suffix), "%s", with);
 		for (i = 0; i < 3; i++)
 		{
 			f = &desc[2].fields[n + i];
-			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS - 3 + i],
+			TEST_CHECK_ (f->bind
+				== &bind[2].fields[bind[2].field_count - FRESH_FIELDS - LAYOUT_FIELDS - SHAPE_FIELDS - 3 + i],
 				"%s bound", f->bind->name);
 		}
 		TEST_CHECK (desc[2].fields[n].bind->ctype == KPNP_CT_F32_DEG && desc[2].fields[n + 1].bind->ctype == KPNP_CT_F32_DEG);
@@ -1702,9 +1736,9 @@ static void test_row_direction (void)
 }
 
 // the entity class with each of the four declarations: neither group (the fields before them, as a level declared them
-// before the groups), the direction alone (its three fields last, as before the shape), the shape alone (its seven
-// last), and both (the direction's, then the shape's); KP_shape.kind an unsigned integer bound to a byte, each length
-// a signed integer at divisor 8 bound to its float; the other classes as without them
+// before the groups), the direction alone (its three fields last but the old origin's, as before the shape), the shape
+// alone (its seven), and both (the direction's, then the shape's); KP_shape.kind an unsigned integer bound to a byte,
+// each length a signed integer at divisor 8 bound to its float; the other classes as without them
 static void test_shape_classes (void)
 {
 	static const char		dir[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
@@ -1722,13 +1756,15 @@ static void test_shape_classes (void)
 	TEST_ASSERT (num == 4 && num_bind == 4);
 	for (c = 0; c < num; c++)
 		MSG_KpnpClassText (&desc[c], none[c], sizeof(none[c]));
-	n = desc[2].field_count;
+	cut_fresh (none[2]);
+	n = desc[2].field_count - FRESH_FIELDS;
 	for (k = 1; k < 4; k++)
 	{
 		TEST_CASE_ ("declare %d", k * MSGK_DECLARE_DIRECTION);
 		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, k * MSGK_DECLARE_DIRECTION, &num);
 		snprintf (expect, sizeof(expect), "%s%s%s", none[2], (k & 1) ? dir : "", (k & 2) ? shape : "");
 		MSG_KpnpClassText (&desc[2], text, sizeof(text));
+		cut_fresh (text);
 		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 		for (c = 0; c < num; c++)
 		{
@@ -1741,22 +1777,23 @@ static void test_shape_classes (void)
 			continue;
 		for (i = 0; i < SHAPE_FIELDS; i++)
 		{
-			f = &desc[2].fields[desc[2].field_count - SHAPE_FIELDS + i];
-			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS + i], "%s bound",
+			f = &desc[2].fields[desc[2].field_count - FRESH_FIELDS - SHAPE_FIELDS + i];
+			TEST_CHECK_ (f->bind
+				== &bind[2].fields[bind[2].field_count - FRESH_FIELDS - LAYOUT_FIELDS - SHAPE_FIELDS + i], "%s bound",
 				f->bind->name);
 			TEST_CHECK (f->bind->ctype == (i ? KPNP_CT_F32 : KPNP_CT_U8));
 		}
-		TEST_CHECK (desc[2].field_count == n + SHAPE_FIELDS + ((k & 1) ? DIRECTION_FIELDS : 0));
+		TEST_CHECK (desc[2].field_count == n + SHAPE_FIELDS + ((k & 1) ? DIRECTION_FIELDS : 0) + FRESH_FIELDS);
 	}
-	end = bind[2].field_count - LAYOUT_FIELDS;		// just past the shape's fields
+	end = bind[2].field_count - FRESH_FIELDS - LAYOUT_FIELDS;		// just past the shape's fields
 	TEST_CHECK (bind[2].fields[end - SHAPE_FIELDS].offset == offsetof (msgk_entity_t, shape_kind));
 	TEST_CHECK (bind[2].fields[end - 6].offset == offsetof (msgk_entity_t, shape_mins));
 	TEST_CHECK (bind[2].fields[end - 1].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
 }
 
-// with MSGK_DECLARE_LAYOUT the entity class ends with KP_part_layout, an unsigned integer of encoding 0 bound to the
-// row's byte, after whatever else a level declares (nothing, the direction, the shape, both, and with parts.wide); the
-// rest of the class and the other classes as without it
+// with MSGK_DECLARE_LAYOUT the entity class ends with KP_part_layout, then the old origin's fields, KP_part_layout an
+// unsigned integer of encoding 0 bound to the row's byte, after whatever else a level declares (nothing, the
+// direction, the shape, both, and with parts.wide); the rest of the class and the other classes as without it
 static void test_layout_classes (void)
 {
 	static const char		layout[] = ",KP_part_layout:0.0.0";
@@ -1778,13 +1815,15 @@ static void test_layout_classes (void)
 		TEST_ASSERT (num == 4);
 		for (c = 0; c < num; c++)
 			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
-		n = desc[2].field_count;
+		cut_fresh (without[2]);
+		n = desc[2].field_count - FRESH_FIELDS;
 		TEST_CHECK (!strstr (without[2], "KP_part_layout"));
 
 		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k] | MSGK_DECLARE_LAYOUT, &num);
-		TEST_ASSERT (num == 4 && desc[2].field_count == n + LAYOUT_FIELDS);
+		TEST_ASSERT (num == 4 && desc[2].field_count == n + LAYOUT_FIELDS + FRESH_FIELDS);
 		snprintf (expect, sizeof(expect), "%s%s", without[2], layout);
 		MSG_KpnpClassText (&desc[2], text, sizeof(text));
+		cut_fresh (text);
 		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 		for (c = 0; c < num; c++)
 		{
@@ -1794,7 +1833,7 @@ static void test_layout_classes (void)
 			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without the layout", desc[c].name);
 		}
 		f = &desc[2].fields[n];
-		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - 1]);
+		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - FRESH_FIELDS - 1]);
 		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offsetof (msgk_entity_t, part_layout));
 	}
 }
@@ -2283,6 +2322,79 @@ static void test_gamedata_refusals (void)
 	TEST_CHECK (MSG_ReadByte (&rd) == -1 && rd.readcount == 1);
 }
 
+// the entity class's fresh fields (8.2) are old_origin.x, .y and .z, its last three whatever else a level declares;
+// no other field of any class is fresh
+static void test_fresh_fields (void)
+{
+	static const char *const	names[FRESH_FIELDS] = {"old_origin.x", "old_origin.y", "old_origin.z"};
+	static const int			declare[] = {0, MSGK_DECLARE_WIDEPARTS, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_LAYOUT,
+		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT};
+	const kpnp_class_desc		*desc;
+	const kpnp_field_desc		*f;
+	size_t						num, k, c, i, last;
+
+	for (k = 0; k < sizeof(declare) / sizeof(declare[0]); k++)
+	{
+		TEST_CASE_ ("declare %d", declare[k]);
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, declare[k], &num);
+		TEST_ASSERT (num == 4);
+		for (c = 0; c < num; c++)
+		{
+			last = desc[c].kind == KPNP_KIND_ENTITY ? desc[c].field_count - FRESH_FIELDS : desc[c].field_count;
+			for (i = 0; i < desc[c].field_count; i++)
+			{
+				f = &desc[c].fields[i];
+				if (i < last)
+					TEST_CHECK_ (!(f->flags & KPNP_FIELD_FRESH), "%s %s not fresh", desc[c].name, f->bind->name);
+				else
+					TEST_CHECK_ ((f->flags & KPNP_FIELD_FRESH) && !strcmp (f->bind->name, names[i - last]),
+						"%s field %d is %s, fresh", desc[c].name, (int)i, names[i - last]);
+			}
+		}
+	}
+}
+
+// MSG_KpnpEntityAfresh: never for an entity that is no beam; for a beam with no row before, one that was no beam, and
+// one whose far end (old_origin) moved on any axis; not for a beam whose far end stayed, whatever else moved
+static void test_entity_afresh (void)
+{
+	entity_state_t	before, now;
+	int				axis;
+
+	memset (&before, 0, sizeof(before));
+	VectorSet (before.origin, 10, 20, 30);
+	VectorSet (before.old_origin, 100, 200, 300);
+	now = before;
+
+	TEST_CASE ("no beam");
+	TEST_CHECK (!MSG_KpnpEntityAfresh (NULL, &now));
+	now.old_origin[0] += 64;
+	TEST_CHECK (!MSG_KpnpEntityAfresh (&before, &now));
+	before.renderfx = RF_BEAM;
+	TEST_CHECK (!MSG_KpnpEntityAfresh (&before, &now));
+
+	TEST_CASE ("a beam");
+	now = before;
+	TEST_CHECK (MSG_KpnpEntityAfresh (NULL, &now));
+	TEST_CHECK (!MSG_KpnpEntityAfresh (&before, &now));
+	now.origin[2] += 64;
+	now.frame = 4;
+	TEST_CHECK (!MSG_KpnpEntityAfresh (&before, &now));
+	for (axis = 0; axis < 3; axis++)
+	{
+		TEST_CASE_ ("a beam whose far end moved on axis %d", axis);
+		now = before;
+		now.old_origin[axis] += 0.125f;
+		TEST_CHECK (MSG_KpnpEntityAfresh (&before, &now));
+	}
+
+	TEST_CASE ("a beam that was no beam");
+	now = before;
+	before.renderfx = 0;
+	TEST_CHECK (MSG_KpnpEntityAfresh (&before, &now));
+}
+
 TEST_LIST =
 {
 	{ "fields_match", test_fields_match },
@@ -2307,6 +2419,8 @@ TEST_LIST =
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
 	{ "entity_text", test_entity_text },
+	{ "fresh_fields", test_fresh_fields },
+	{ "entity_afresh", test_entity_afresh },
 	{ "wide_classes", test_wide_classes },
 	{ "player_text", test_player_text },
 	{ "player_wide_row", test_player_wide_row },

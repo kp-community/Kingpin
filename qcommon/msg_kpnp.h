@@ -159,6 +159,11 @@ const msgk_table_t *MSG_KpnpTableNamed (const char *name);
 // protocol 32's reads do.
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
+// whether a row of the entity now must start afresh (kpnp_rows.afresh) for its old origin, a fresh field, to reach
+// every client: only a beam, whose far end is its old origin, when it had no row at the tick before (before NULL), was
+// no beam or its far end moved. Any other entity's old origin matters only to a client to which it is new or back in
+// view, to which libkpnp sends it whole by itself.
+qboolean MSG_KpnpEntityAfresh (const entity_state_t *before, const entity_state_t *now);
 // an entity row's direction: MSG_KpnpEntityRow stages none; the writer stages the angles ([PITCH] and [YAW], in
 // degrees) as given and bit 0 of the set field from set. The reader is true, with both angles from -180 to 180, only
 // when bit 0 of the set field is on (the other bits are ignored) and both angles are finite and within -360 to 360;

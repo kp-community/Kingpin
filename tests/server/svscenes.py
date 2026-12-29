@@ -4006,7 +4006,11 @@ DIR_PROBE = (
     "clear_unused 1",
     "clear_ok 0",
 )
-DIR_FIELDS = "end-3=KP_direction.y:0.3.16 end-2=KP_direction.x:0.3.16 end-1=KP_direction.set:0.0.0"
+# kp.entity ends with old_origin.x, .y and .z, its fresh fields, after the groups a level declares
+FRESH_FIELDS = 3
+DIR_FIELDS = " ".join(
+    f"end-{FRESH_FIELDS + 3 - i}=KP_direction.{name}" for i, name in enumerate(("y:0.3.16", "x:0.3.16", "set:0.0.0"))
+)
 DIR_STEP = 360 / 65536  # an angle of 16 bits
 
 
@@ -4152,7 +4156,7 @@ SHAPE_PROBE = (
     "sweep_ok 0",
 )
 SHAPE_FIELDS = " ".join(
-    f"end-{7 - i}=KP_shape.{name}:{'0.0.0' if name == 'kind' else '0.1.8'}"
+    f"end-{FRESH_FIELDS + 7 - i}=KP_shape.{name}:{'0.0.0' if name == 'kind' else '0.1.8'}"
     for i, name in enumerate(("kind", "mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z"))
 )
 # the entities of the shaped levels (with MAXCLIENTS 4: the door is 5): E_BAR, a box turned by yaw 45 and roll 30;
@@ -4515,7 +4519,7 @@ LAYOUT_PROBE = (
 )
 LAYOUT_PROBE_FULL = ("room 5", "set_ok 5")
 LAYOUT_PROBE_LATE = ("late 4", "late_first 4", "entity_late 0")
-LAYOUT_FIELDS = "end-1=KP_part_layout:0.0.0"
+LAYOUT_FIELDS = f"end-{FRESH_FIELDS + 1}=KP_part_layout:0.0.0"
 LAYOUT_TABLE = "table id=12 name=KP_part_layouts entries="  # the scripted KPNP client's line of the table's declaration
 TABLES_BOUND = (20000, 12000, 11584)  # wide tables whose entries in all are the bound, 65,536 (tables_max's)
 LA, LB, LC = range(MAXCLIENTS + 2, MAXCLIENTS + 5)  # the entities the part layout scenarios give numbers

@@ -23,6 +23,8 @@ each frame and each client's view of it. Compiled only in a build with libkpnp.
 // the world of the newest tick, one row for every viewer, and each entity's class (0: not in the world)
 static msgk_entity_t	svk_world[MAX_EDICTS];
 static kpnp_class_id	svk_class_of[MAX_EDICTS];
+// the rows marked afresh since the last tick stored (MSG_KpnpEntityAfresh): kept over a tick the library refuses
+static uint8_t			svk_afresh[MAX_EDICTS];
 static kpnp_entity		svk_visible[MAX_EDICTS];	// a client's view, while its snapshot is made
 
 // the frame number of the newest tick stored in this level, -1 for none
@@ -242,6 +244,8 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 
 	svk_last_tick = -1;
 	svk_told = 0;
+	memset (svk_class_of, 0, sizeof(svk_class_of));
+	memset (svk_afresh, 0, sizeof(svk_afresh));
 
 	// the rows staged for a tick hold MAX_EDICTS entities: the bound of KPNP's own arrays
 	if (ge->max_edicts > MAX_EDICTS)
@@ -320,18 +324,24 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	MSG_KpnpDirectionRow (&svk_world[e], set, angles);
 }
 
-// the rows and classes of the world: an entity with nothing to show is not in it
+// the rows and classes of the world, a beam's row marked afresh against the entity's row of the tick before: an entity
+// with nothing to show is not in it
 static void SVK_PackWorld (void)
 {
 	const edict_t	*ent;
+	qboolean		had_row;
 	int				e;
 
-	memset (svk_class_of, 0, sizeof(svk_class_of));
 	for (e = 1; e < ge->num_edicts; e++)
 	{
 		ent = EDICT_NUM (e);
+		had_row = svk_class_of[e].v != 0;
 		if (!SVK_Visible (&ent->s, ent->svflags))
+		{
+			svk_class_of[e] = kpnp_class_id_of (0);
 			continue;
+		}
+		svk_afresh[e] |= MSG_KpnpEntityAfresh (had_row ? &svk_world[e].s : NULL, &ent->s);
 		SVK_StageEntity (e, ent);
 		svk_class_of[e] = kpnp_class_id_of (MSGK_ENTITY);
 	}
@@ -374,7 +384,10 @@ kpnp_result SV_KpnpStoreTick (kpnp_server *svk)
 	world.stride = sizeof(svk_world[0]);
 	world.class_of = svk_class_of;
 	world.count = (size_t)ge->num_edicts;	// the game's entities are numbered below it
+	world.afresh = svk_afresh;
 	r = kpnp_server_tick (svk, kpnp_tick_of ((uint64_t)sv.framenum), &world);
+	if (r == KPNP_OK)
+		memset (svk_afresh, 0, world.count);
 	SVK_TickResult (r);
 	return r;
 }
