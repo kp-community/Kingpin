@@ -1091,24 +1091,28 @@ qboolean Cmd_RefuseServerText (const char *what)
 ============
 Cmd_LocalOnly
 
-True, with a message, when a line of server text names a command or cvar that only the player may use: the libraries the engine loads,
-the folders it reads and writes (basedir, cddir), the files it writes under a name the command or cvar gives or of its own choosing
-(condump, record, screenshot, logfile, log_stats, gl_log), the diagnostics that end the game or write report folders, screenshots and
-logs, the process environment (setenv), a file read in place of another (link), the player's key bindings (unbind, unbindall), a local
-game (map, gamemap, demomap: demomap plays a demo from any full path), text the engine runs later (nextserver) and the player's rcon
-password (rcon sends it). The console, the config files and the command line use them as before.
+True, with a message, when a line of server text names a command or cvar that only the player may use (the list below). The console,
+the config files and the command line are not affected.
 ============
 */
 qboolean Cmd_LocalOnly (char *name)
 {
 	static char *const local_only[] = {
-		"gl_driver", "vid_ref", "basedir", "cddir",
-		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
-		"r_modeltest", "r_fxtest", "r_pbrtest", "condump", "record", "screenshot", "logfile", "log_stats", "gl_log",
-		"r_crashtest", "r_bugreport", "r_shot", "r_framecap", "r_sample", "r_frametrace", "r_lagdump", "cl_lagtrace",
-		"cl_lagdump", "gl_selftest", "log_private", "log_level", "log_flush", "log_keep",
-		"setenv", "cl_serverlist", "cl_master", "link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap",
-		"crash", "rcon"
+		// libraries and paths
+		"gl_driver", "vid_ref", "basedir", "cddir", "link",
+		// files the engine writes
+		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "condump", "record", "screenshot", "logfile",
+		"log_stats", "gl_log", "cl_serverlist",
+		// diagnostics
+		"r_fxdigest", "r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "r_crashtest", "r_bugreport", "r_shot", "r_framecap",
+		"r_sample", "r_frametrace", "r_lagdump", "cl_lagtrace", "cl_lagdump", "gl_selftest", "log_private", "log_level", "log_flush",
+		"log_keep", "crash",
+		// environment and bindings
+		"setenv", "unbind", "unbindall",
+		// local games and text run later
+		"map", "gamemap", "demomap", "nextserver",
+		// the master list and rcon (rcon sends the player's password)
+		"cl_master", "rcon"
 	};
 	int		i;
 
