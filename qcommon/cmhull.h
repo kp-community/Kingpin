@@ -74,13 +74,13 @@ static inline void CMH_Normalize (double *v)
 // for a count past what an int holds)
 int			CMH_ScratchDoubles (int numsides);
 
-// h ready to find the corners of the brush planes holds (numsides x (normal, dist), the brush behind each), in scratch
-// of CMH_ScratchDoubles (numsides) doubles; false: fewer than one side, or a plane that is not one (a normal far from
-// unit length, a distance past the range corners are looked for within)
+// prepares h to find the corners of a brush. planes holds numsides x (normal, dist), with the brush behind each plane;
+// scratch holds CMH_ScratchDoubles (numsides) doubles. false: no sides, a normal far from unit length, or a plane too
+// far from the origin
 qboolean	CMH_Begin (cmhull_t *h, const float *planes, int numsides, double *scratch);
 
-// side's winding (its square clipped by every other side) into h->a, its points added to the corners: the points
-// (0: none), or -1 when a point lies outside the ball every square holds or the corners overflow
+// cuts side's winding into h->a (its square clipped by every other side) and adds its points to the corners. Returns
+// the number of points (0: none), or -1 when a point lies outside the ball every square holds or the corners overflow
 int			CMH_Side (cmhull_t *h, int side);
 
 // the plane along n (rounded to float) at the brush's greatest extent over h's corners, rounded up

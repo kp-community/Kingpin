@@ -38,8 +38,8 @@ typedef struct
 	cmhplane_t	plane;				// with face -1: the plane that touches the sphere there
 } cmsclip_t;
 
-// p behind every plane of the brush (numsides x (normal, dist)) but plane skip (-1: none skipped), or within
-// CMH_EPSILON in front of it
+// whether p is behind every plane of the brush (numsides x (normal, dist)), or no more than CMH_EPSILON in front of
+// one. Plane skip is not tested (-1: all are)
 qboolean	CMS_Inside (const float *planes, int numsides, int skip, const vec3_t p);
 
 // the sweep against the brush rounded by the radius: its faces moved out by it, its edges and corners rounded; scratch

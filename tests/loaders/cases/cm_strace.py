@@ -448,7 +448,7 @@ def head_cases() -> Iterator[Case]:
         )
 
 
-# ---- Fable's: chained sweeps, the seam, starts near the moved plane, the overshoot, far and odd radii ----
+# ---- chained sweeps, the seam, starts near the moved plane, the overshoot, far and odd radii ----
 
 
 def chain_queries(r: float) -> list[Query]:

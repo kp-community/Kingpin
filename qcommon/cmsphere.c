@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
 #include "../game/q_shared.h"
 #include "cmsphere.h"
 
-// the start or the end of a sweep, and the brush's nearest feature to it found so far
+// the start or the end of a sweep, and the brush's feature (a face, an edge or a corner) nearest to it so far
 typedef struct
 {
 	double		p[3];
@@ -58,7 +58,8 @@ qboolean CMS_Inside (const float *planes, int numsides, int skip, const vec3_t p
 	return true;
 }
 
-// p's distance in front of the plane moved out by the radius, in float with the statements of the box clip's first pass
+// p's distance in front of the plane moved out by the radius, computed in float exactly as the box clip computes it, so
+// that both give the same bits
 static float CMS_FaceDist (const float *plane, float radius, const vec3_t p)
 {
 	float	dist = plane[3] + radius;
@@ -66,8 +67,8 @@ static float CMS_FaceDist (const float *plane, float radius, const vec3_t p)
 	return DotProduct (p, plane) - dist;
 }
 
-// an entry at fraction t, with its side (a face) or -1 and its normal (an edge or a corner); a later one replaces the
-// one so far only when strictly nearer
+// records an entry at fraction t when it is nearer than the one so far (a tie keeps the earlier one). face is the side
+// entered, or -1 for an edge or a corner, which gives its normal
 static void CMS_Enter (cmsclipping_t *c, double t, int face, const double *normal)
 {
 	int		i;
@@ -82,8 +83,9 @@ static void CMS_Enter (cmsclipping_t *c, double t, int face, const double *norma
 			c->normal[i] = normal[i];
 }
 
-// dist2 the squared distance of a feature from end's point: the nearest so far when strictly nearer
-static void CMS_Near (cmsend_t *end, double dist2, int face)
+// keeps a feature at squared distance dist2 from end's point as its nearest so far, when it is nearer (a tie keeps the
+// earlier one). face is its side, or -1 for an edge or a corner
+static void CMS_KeepNearer (cmsend_t *end, double dist2, int face)
 {
 	if (end->inside || (end->dist2 >= 0 && dist2 >= end->dist2))
 		return;
@@ -95,8 +97,9 @@ static void CMS_Near (cmsend_t *end, double dist2, int face)
 ==================
 CMS_Face
 
-A side's face: the plane moved out by the radius, entered in front of it (d1 > 0) while approaching, with the touched
-point on the brush's face; and the face's distance from the start and the end where their feet lie on it
+Tests one side's face. The sweep enters it when it starts in front of the plane moved out by the radius, approaches
+it, and touches the plane within the face. Also keeps the face's distance from the start and from the end, where the
+nearest point of its plane lies within the face.
 ==================
 */
 static void CMS_Face (cmsclipping_t *c, int side)
@@ -128,12 +131,12 @@ static void CMS_Face (cmsclipping_t *c, int side)
 		for (i=0 ; i<3 ; i++)
 			q[i] = (float)(c->ends[j].p[i] - d * plane[i]);
 		if (CMS_Inside (c->hull.planes, c->hull.numsides, side, q))
-			CMS_Near (&c->ends[j], d * d, side);
+			CMS_KeepNearer (&c->ends[j], d * d, side);
 	}
 }
 
-// the cylinder of radius reach about the line through p along u: entered while approaching it, where the line's
-// nearest point to the centre lies within len of p along u
+// tests the edge that runs len from p along the unit u, as a cylinder of radius reach about its line. The sweep enters
+// it when it approaches the line and meets the cylinder beside the edge itself, not past either end
 static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, double len)
 {
 	double	m[3], dm[3], n[3], along, du, a, b, cc, disc, t, s;
@@ -170,8 +173,8 @@ static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, do
 ==================
 CMS_Edge
 
-The edge p to q, when it is longer than CMH_EPSILON: its cylinder (CMS_Cylinder), and its distance from the start and
-the end
+Tests the edge p to q, unless it is no longer than CMH_EPSILON: its cylinder (CMS_Cylinder), and its distance from
+the start and from the end.
 ==================
 */
 static void CMS_Edge (cmsclipping_t *c, const double *p, const double *q)
@@ -196,12 +199,13 @@ static void CMS_Edge (cmsclipping_t *c, const double *p, const double *q)
 		s = s < 0 ? 0 : s > len ? len : s;
 		for (i=0 ; i<3 ; i++)
 			m[i] -= s * u[i];
-		CMS_Near (&c->ends[j], CMH_Dot (m, m), -1);
+		CMS_KeepNearer (&c->ends[j], CMH_Dot (m, m), -1);
 	}
 }
 
-// whether p is the brush's nearest point to the start: no corner lies beyond it as seen from the start
-static qboolean CMS_Nearest (const cmsclipping_t *c, const double *p, const double *m)
+// whether the corner p is the brush's nearest point to the start: no other corner lies on the start's side of it. m is
+// the start less p
+static qboolean CMS_IsNearest (const cmsclipping_t *c, const double *p, const double *m)
 {
 	int		i, j;
 	double	e[3];
@@ -220,12 +224,12 @@ static qboolean CMS_Nearest (const cmsclipping_t *c, const double *p, const doub
 ==================
 CMS_Ball
 
-The corner p: the ball of radius reach about it, entered while approaching it. held false: a ball that does not hold
-the start; true: one that does, counted only when p is the brush's nearest point to the start (every corner is found
-by then)
+Tests the corner p as a ball of radius reach, entered while the sweep approaches it. start_inside false: it counts
+only when the start is outside the ball. true: only when the start is inside it and p is the brush's nearest point to
+the start, which is known once every corner is found.
 ==================
 */
-static void CMS_Ball (cmsclipping_t *c, const double *p, qboolean held)
+static void CMS_Ball (cmsclipping_t *c, const double *p, qboolean start_inside)
 {
 	double	m[3], n[3], a, b, cc, disc, t, s;
 	int		i;
@@ -238,7 +242,7 @@ static void CMS_Ball (cmsclipping_t *c, const double *p, qboolean held)
 	disc = b * b - a * cc;
 	if (!(a > 0 && b < 0 && disc >= 0))
 		return;
-	if (held ? cc > 0 || !CMS_Nearest (c, p, m) : cc <= 0)
+	if (start_inside ? cc > 0 || !CMS_IsNearest (c, p, m) : cc <= 0)
 		return;
 
 	t = cc / (-b + sqrt (disc));
@@ -249,7 +253,7 @@ static void CMS_Ball (cmsclipping_t *c, const double *p, qboolean held)
 	CMS_Enter (c, t, -1, n);
 }
 
-// the corner p of a winding: its ball when that does not hold the start, and its distance from the start and the end
+// tests the corner p of a winding: its ball, when the start is outside it, and its distance from the start and the end
 static void CMS_Corner (cmsclipping_t *c, const double *p)
 {
 	double	m[3];
@@ -260,7 +264,7 @@ static void CMS_Corner (cmsclipping_t *c, const double *p)
 	{
 		for (i=0 ; i<3 ; i++)
 			m[i] = c->ends[j].p[i] - p[i];
-		CMS_Near (&c->ends[j], CMH_Dot (m, m), -1);
+		CMS_KeepNearer (&c->ends[j], CMH_Dot (m, m), -1);
 	}
 }
 
@@ -291,9 +295,9 @@ static void CMS_Begin (cmsclipping_t *c, const cmsweep_t *sweep)
 	}
 }
 
-// whether end's point is farther than the radius from the brush; where its nearest feature is a face, as the first
-// pass decides it
-static qboolean CMS_Out (const cmsclipping_t *c, const cmsend_t *end, const vec3_t p)
+// whether the sphere at end's point p is clear of the brush: farther from it than the radius. Where the nearest feature
+// is a face, the distance is the box clip's (CMS_FaceDist), so that both decide alike
+static qboolean CMS_IsClear (const cmsclipping_t *c, const cmsend_t *end, const vec3_t p)
 {
 	float	radius = c->sweep->radius;
 
@@ -304,9 +308,9 @@ static qboolean CMS_Out (const cmsclipping_t *c, const cmsend_t *end, const vec3
 	return end->dist2 > (double)radius * radius;
 }
 
-// whether the plane that touches the sphere at the entry counted holds the brush behind it: no corner farther along
-// the normal than the point touched
-static qboolean CMS_Supports (const cmsclipping_t *c)
+// whether the whole brush lies behind the plane that touches the sphere at the recorded entry: no corner is farther
+// along the normal than the point touched
+static qboolean CMS_IsBrushBehind (const cmsclipping_t *c)
 {
 	double	q[3], e[3];
 	int		i, j;
@@ -327,10 +331,9 @@ static qboolean CMS_Supports (const cmsclipping_t *c)
 ==================
 CMS_Clip
 
-Each side in the brush's order: its winding (CMH_Side), its face, then for each point of the winding the edge to the
-next point and the corner. The nearest entry wins, the first in that order on a tie; the balls that hold the start
-come last, when every corner is known. An edge's or a corner's entry after the start whose touching plane does not hold
-the brush behind it (a sphere sliding along an edge past its end) is no entry.
+Clips the sweep to the brush rounded by the radius. Every side's face, edges and corners are tested in the brush's
+order, and the nearest entry wins (the first on a tie). An entry on an edge or a corner after the start is dropped when
+the brush is not all behind the plane touching the sphere there: the sphere is sliding along an edge past its end.
 ==================
 */
 qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, double *scratch, cmsclip_t *out)
@@ -359,15 +362,15 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 		return false;
 	for (k=0 ; k<c.hull.numcorners ; k++)
 		CMS_Ball (&c, c.hull.corners + 3 * k, true);
-	if (c.hit && c.face < 0 && c.frac > 0 && !CMS_Supports (&c))
+	if (c.hit && c.face < 0 && c.frac > 0 && !CMS_IsBrushBehind (&c))
 	{
 		c.hit = false;
 		c.frac = 1;
 	}
 
 	memset (out, 0, sizeof (*out));
-	out->startout = CMS_Out (&c, &c.ends[0], sweep->start);
-	out->getout = CMS_Out (&c, &c.ends[1], sweep->end);
+	out->startout = CMS_IsClear (&c, &c.ends[0], sweep->start);
+	out->getout = CMS_IsClear (&c, &c.ends[1], sweep->end);
 	out->hit = c.hit;
 	out->fraction = (float)c.frac;
 	out->face = c.face;

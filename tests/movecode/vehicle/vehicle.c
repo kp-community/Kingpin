@@ -574,8 +574,8 @@ static void tyres (const vehicle_t *v, sim_t *s, double dt)
 	}
 }
 
-// the vehicle along a surface of unit normal n: what of its velocity goes into the surface is taken away; a surface
-// steeper than ground is a wall, which also halves the yaw rate
+// slides the vehicle along a surface of unit normal n: the part of its velocity that points into the surface is taken
+// away. A surface too steep to be ground is a wall, which also halves the yaw rate
 static void slide (sim_t *s, const double *n)
 {
 	double	into = s->vel[0] * n[0] + s->vel[1] * n[1] + s->vel[2] * n[2];
@@ -591,8 +591,8 @@ static void slide (sim_t *s, const double *n)
 	}
 }
 
-// the vehicle meets a surface of unit normal n (the head's, or a step's at a wheel): faster into it than CRASH_SPEED
-// it crashes (it stops, and the hold begins); slower, its velocity is turned along the surface
+// the vehicle meets a surface of unit normal n (the head's, or a step's at a wheel). Faster into it than CRASH_SPEED,
+// it crashes: it stops and the hold begins. Slower, it slides along the surface
 static void impact (sim_t *s, const double *n)
 {
 	if (-(s->vel[0] * n[0] + s->vel[1] * n[1] + s->vel[2] * n[2]) > CRASH_SPEED)
@@ -649,8 +649,8 @@ static void trace_sphere (kpm_strace_t *st, const double *start, const double *e
 	kp_trace_sphere ((int32_t)(uintptr_t)st, (int32_t)sizeof (*st));
 }
 
-// the bike rider's head swept from where the step began (s->prev) to where the body's sweep left the bike, HEAD_HEIGHT
-// above the origin: where it meets something, the bike stops where the head did, and meets that surface (impact)
+// sweeps the bike rider's head, HEAD_HEIGHT above the origin, from where the step began (s->prev) to where the body's
+// sweep left the bike. Where the head meets something, the bike stops there and meets that surface (impact)
 static void head_sweep (sim_t *s)
 {
 	const kpm_trace_t	*t = &head.out;
@@ -672,10 +672,9 @@ static void head_sweep (sim_t *s)
 	impact (s, n);
 }
 
-// wheel i's sphere swept straight down from STEP_UP above its point on the body's bottom to REACH below it: 1 when it
-// rests on ground, whose height (the sphere's lowest point there) goes into height; 0 when it finds none, starts in a
-// solid, or meets a step too high to roll onto (the contact point as high as the hub, or higher), which the vehicle
-// meets (impact)
+// sweeps wheel i's sphere straight down from STEP_UP above its point on the body's bottom to REACH below it. 1 when it
+// rests on ground, whose height (the sphere's lowest point) goes into height. 0 when it finds none, starts in a solid,
+// or touches a step as high as its hub or higher, too high to roll onto, which the vehicle then meets (impact)
 static int wheel_sweep (sim_t *s, int i, const double *bottom, double *height)
 {
 	const kpm_trace_t	*t = &wheels[i].out;

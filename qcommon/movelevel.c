@@ -57,9 +57,9 @@ static struct
 								// local client
 } ml_server;
 
-// the engine's own step as a step function (PM_Step): without a module no step reads or keeps a record, or traces a
-// shape. The vehicle angles are 0 for a movement type whose ground probes set none (all but the hovercar on the
-// ground and the bike): pm_vehicle_vec still holds the last ones set, by any player's step
+// the engine's own step as a step function (PM_Step). It uses neither the state record nor the world of shaped traces.
+// The vehicle angles are zeroed for a movement type whose ground probes set none (all but the hovercar on the ground
+// and the bike), because pm_vehicle_vec still holds the last ones any player's step set
 static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	PM_Step (pm, step);

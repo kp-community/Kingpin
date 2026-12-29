@@ -198,9 +198,8 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 {
-	// no extension numbers anything (no block), and no offer carries bytes after the name; each is offered when every
-	// flag it needs is set, in this order: wide movement's always, then the movement modules', the declaring modules',
-	// the oriented trace's, the presentation's and the sphere trace's
+	// no extension numbers anything (no block), and no offer carries bytes after the name; each row is offered when
+	// every flag it needs is set, in the rows' order
 	static const struct
 	{
 		int				needs;

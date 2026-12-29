@@ -22,8 +22,8 @@ See the GNU General Public License for more details.
 #define CAM_LOOK_MAX		45		// degrees the look can turn the camera
 #define CAM_TWO_PI			(2 * (float)M_PI)
 
-// atan2 and tan are taken in double and rounded to float: the last bit of atan2f and tanf differs between versions of
-// the C library (glibc made them correctly rounded in 2.41), and the view must not depend on which one runs
+// atan2 and tan are computed in double and rounded to float. The float versions (atan2f, tanf) can differ in the last
+// bit from one C library to another, and the view must be the same on all of them.
 
 // the shake's frequencies as ratios of shake_hz: the x, y and z sums of two sines each
 static const float cam_shake_ratio[6] = { 1.0f, 1.37f, 0.83f, 1.71f, 1.19f, 0.61f };

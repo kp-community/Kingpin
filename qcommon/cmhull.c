@@ -17,15 +17,15 @@ See the GNU General Public License for more details.
 #include "../game/q_shared.h"
 #include "cmhull.h"
 
-#define	CMH_MARGIN		64.0			// a square's half side is at least 4 x the largest centre distance and this
-#define	CMH_RANGE		16777216.0		// the largest plane distance corners are looked for within
+#define	CMH_MARGIN		64.0			// a square's half side is at least this plus 4 x the farthest plane's distance
+#define	CMH_MAX_DIST	16777216.0		// the farthest from the origin a brush's plane may be
 
 /*
 ==================
 CMH_ScratchDoubles
 
-Two windings of numsides + 3 points and 2 * numsides corners, three doubles each (INT32_MAX for a count past what an
-int holds)
+The doubles of scratch a hull needs: two windings of numsides + 3 points and 2 * numsides corners, three doubles a
+point. INT32_MAX when that count does not fit an int.
 ==================
 */
 int CMH_ScratchDoubles (int numsides)
@@ -39,8 +39,8 @@ int CMH_ScratchDoubles (int numsides)
 ==================
 CMH_Begin
 
-The planes checked and the squares' size: every square holds the ball of radius half - largest about the origin, and
-every corner must lie inside it
+Checks the planes and sets the size of the squares that the sides' windings are cut from. Every square holds the ball
+of radius half - largest about the origin, and every corner of the brush must lie inside that ball.
 ==================
 */
 qboolean CMH_Begin (cmhull_t *h, const float *planes, int numsides, double *scratch)
@@ -63,7 +63,7 @@ qboolean CMH_Begin (cmhull_t *h, const float *planes, int numsides, double *scra
 	{
 		p = planes + 4 * i;
 		nn = (double)p[0]*p[0] + (double)p[1]*p[1] + (double)p[2]*p[2];
-		if (!(nn >= 0.25 && nn <= 4) || !(fabs (p[3]) <= CMH_RANGE))
+		if (!(nn >= 0.25 && nn <= 4) || !(fabs (p[3]) <= CMH_MAX_DIST))
 			return false;
 		d = fabs (p[3]) / sqrt (nn);	// the distance of the square's centre from the origin
 		if (d > h->largest)
@@ -176,8 +176,8 @@ static qboolean CMH_AddCorner (cmhull_t *h, const double *p)
 	return true;
 }
 
-// whether a point of the winding lies outside the ball every square holds: a face outside its own square would clip to
-// nothing and lose its corners, and a winding cut by its square's edge is not the brush's (it is not closed in it)
+// whether a point of the winding lies outside the ball every square holds. The brush then reaches past its squares
+// (it is open or too large), and a winding cut by a square's edge is not one of its faces.
 static qboolean CMH_Outside (const cmhull_t *h, const double *w, int count)
 {
 	int		i;

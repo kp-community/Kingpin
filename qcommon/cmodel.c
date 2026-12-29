@@ -106,7 +106,7 @@ static cmtrace_t	*trace_stack;
 static int			*node_stack;	// CM_BoxLeafnums_r and CM_HeadnodeVisible: the second child of a node, still to do
 static cmflood_t	*flood_stack;	// numareas entries: each area is on it at most once
 
-// the shaped traces' room for one brush of the map's largest side count (the box hull's six at least)
+// the shaped traces' working memory, sized for the brush with the most sides in the map (the box hull's six at least)
 typedef struct
 {
 	float		*sides;			// the brush's planes: 4 floats a side (normal, dist), the input of CMO_Separate
@@ -234,8 +234,8 @@ static byte *CM_AllocMap (const bspinfo_t *facts, cmbmap_t *map, int *bytes)
 	return block;
 }
 
-// the shaped traces' arrays for a brush of the map's largest side count (6 at least) in the layout, their offsets into
-// at: the planes' copy, the scratch, the separating planes
+// places the shaped traces' three arrays in the layout, sized for the brush with the most sides in the map (6 at
+// least). at gets their offsets: the copy of the planes, the scratch, the separating planes
 static void CM_PlaceShapes (cmlayout_t *l, const cmbmap_t *map, size_t at[3])
 {
 	int		i, maxsides = 6;
@@ -252,10 +252,9 @@ static void CM_PlaceShapes (cmlayout_t *l, const cmbmap_t *map, size_t at[3])
 ==================
 CM_AllocWalks
 
-The visibility rows, the area portal states and the walks' stacks of a decoded map in one zeroed block, into *w: rows for
-its clusters (one word at least), the states of its area portals, stacks for the walks of its node trees and of the box
-hull's chain of six nodes, and for the flood through its areas, and the shaped traces' room for its largest brush.
-False when the block and the map's records (records bytes) would pass INT_MAX bytes or it cannot be had.
+Allocates in one zeroed block, into *w, the working memory a decoded map needs: its visibility rows, its area portal
+states, the stacks of its walks and of the flood through its areas, and the shaped traces' arrays. False when the block
+and the map's records (records bytes) would pass INT_MAX bytes or the memory cannot be had.
 ==================
 */
 static qboolean CM_AllocWalks (const cmbmap_t *map, int records, cmwalks_t *w)
@@ -1107,8 +1106,8 @@ void CM_TestBoxInBrush (vec3_t mins, vec3_t maxs, vec3_t p1,
 	trace->contents = brush->contents;
 }
 
-// the least normal . q over the points q of the shape that is walking, from its centre: the oriented box's corner pick,
-// or the sphere's -radius
+// the lowest point of the shape being traced, measured along normal from its centre: the oriented box's lowest corner,
+// or -radius for the sphere
 static float CM_ShapeLow (const vec3_t normal)
 {
 	return trace_body ? CMO_Low (trace_body, normal) : -trace_radius;
@@ -1312,9 +1311,8 @@ static void CM_SphereSweep (cmsweep_t *sweep, const vec3_t start, const vec3_t e
 	sweep->stop = DIST_EPSILON;
 }
 
-// whether the sphere, where the first pass enters side c->enter, touches that side's face: the point it touches on the
-// side's plane, p(max (f, 0)) - (radius + DIST_EPSILON) n, is behind every other side (CMS_Inside, on the brush's planes
-// in shape_room.sides)
+// whether the sphere touches the face of the side it enters (c->enter), not that side's plane beyond the face's edge:
+// the point of the sphere nearest the plane, where the sphere stops, is behind every other side
 static qboolean CM_TouchesFace (const cbrush_t *brush, const cmclip_t *c)
 {
 	const cplane_t	*plane = map_brushsides[brush->firstbrushside+c->enter].plane;
@@ -1327,8 +1325,8 @@ static qboolean CM_TouchesFace (const cbrush_t *brush, const cmclip_t *c)
 	return CMS_Inside (shape_room.sides, brush->numsides, c->enter, q);
 }
 
-// the end of a sphere's clip by the brush rounded by the radius (CMS_Clip's answer): a face's hit is its side's plane and
-// surface, an edge's or a corner's the plane that touches the sphere there, with the surface of side lead
+// ends a sphere's clip with CMS_Clip's answer. A hit on a face takes that side's plane and surface; a hit on an edge or
+// a corner takes the plane that touches the sphere there and the surface of side lead
 static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int lead)
 {
 	cmclip_t		c = clip_none;
@@ -1356,11 +1354,9 @@ static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int le
 ================
 CM_ClipSphereToBrush
 
-The sphere's sweep against a brush: by its sides moved out by the radius first, which never give less contact than the
-brush rounded by the radius, so the rounding is looked at only when they give a hit nearer than the trace's or the start
-inside. A hit where the sphere touches the entered side's face is the sides' own; else the brush rounded by the radius
-decides (CMS_Clip), or its sides alone when its corners cannot be found. The plane of an edge's or a corner's hit has
-the surface of the side the first pass entered last (none entered: the side the start is nearest to).
+Clips the sphere's sweep to a brush. The brush's sides moved out by the radius are tried first: they never give less
+contact than the brush rounded by the radius, which is the true shape. CMS_Clip finds the true contact only when they
+give a nearer hit that is not on a side's face, or a start inside; where it cannot, their answer stands.
 ================
 */
 static void CM_ClipSphereToBrush (cbrush_t *brush)
@@ -1417,7 +1413,7 @@ static void CM_TestSphereInBrush (cbrush_t *brush)
 	CM_CopySides (brush);
 	CM_SphereSweep (&sweep, trace_start, trace_start);
 	if (CMS_Clip (&sweep, shape_room.sides, brush->numsides, shape_room.scratch, &round) && round.startout)
-		return;		// beside an edge or a corner, in the sides' overshoot
+		return;		// inside the moved sides but outside the rounded brush: beside an edge or a corner
 
 	// inside this brush
 	trace_trace.startsolid = trace_trace.allsolid = true;
@@ -1855,8 +1851,8 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 ==================
 CM_ShapeWalk
 
-The rest of a shaped trace that CM_TraceBegin began: the walk with the shape's bounds (mins, maxs) made symmetric as its
-extents, each brush clipped (or, for a position test, tested) by the shape's own functions
+Finishes a shaped trace that CM_TraceBegin began. The tree is walked with the shape's bounds (mins, maxs, made
+symmetric), and each brush is clipped, or for a position test tested, by the shape's own functions.
 ==================
 */
 static void CM_ShapeWalk (const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, int headnode,
@@ -1917,9 +1913,8 @@ static trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const 
 ==================
 CM_SphereTrace
 
-CM_BoxTrace for a sphere of the radius: the walk takes the box of half side radius, and each brush is clipped by
-CM_ClipSphereToBrush (tested by CM_TestSphereInBrush for a position test). A radius of 0 is a point, which CM_BoxTrace
-answers.
+Sweeps a sphere as CM_BoxTrace sweeps a box. The tree is walked with the box that holds the sphere, and each brush
+found is clipped by the sphere itself. A radius of 0 is a point, which CM_BoxTrace answers.
 ==================
 */
 static trace_t CM_SphereTrace (const vec3_t start, const vec3_t end, float radius, int headnode, int brushmask)

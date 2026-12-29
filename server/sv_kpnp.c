@@ -494,14 +494,10 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 		curtime - cl->kpnp.answered, text);
 }
 
-// whether the client's HELLO did not take up an extension the game's movement module needs, and in text what the
-// client is closed with (4.7): the sentence of the first, then the names of all, "(extension NAME)" or "(extensions
-// NAME, NAME)". Any module needs the movement modules' extension (its sentence is the one a protocol 32 client is
-// refused with), one that declares its movement types and state record the declaring modules', one that imports
-// kp_trace_oriented the oriented trace's, one whose declaration is longer than KPM_DECL_SIZE_1 the presentation's, and
-// one that imports kp_trace_sphere the sphere trace's; the sentence of those four is that the module needs a newer
-// client. The local client runs the server's own module and needs none. With all five names the text is 233 of
-// KPNP_CLOSE_TEXT_MAX's 255 bytes: a sixth gate needs a shorter sentence
+// whether the client's HELLO lacks an extension the game's movement module needs (the gates below). text gets what the
+// client is closed with (4.7): the sentence of the first gate it fails, then the names of all it fails. The local
+// client needs none. With all five names the text is 233 of KPNP_CLOSE_TEXT_MAX's 255 bytes: a sixth gate needs a
+// shorter sentence
 static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello, char *text, int size)
 {
 	const struct

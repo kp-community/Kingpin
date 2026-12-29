@@ -322,9 +322,9 @@ static int MC_OrientedRecord (movecode_t *m, const kpm_otrace_t *rec, vec3_t sta
 	return 0;
 }
 
-// the checks the two record calls share, in the header's order: a step is running, it has a world for shaped traces
-// (kind names them in the refusal), the pair names a record of size inside the memory, the tokens are not used up;
-// 0, or -1 and the reason
+// the checks kp_trace_oriented and kp_trace_sphere share, in kpmovecode.h's order. args is the record's offset and
+// length in the module's memory, size what its length must be; kind names the traces in a refusal. 0, or -1 with the
+// reason kept
 static int MC_RecordBegin (movecode_t *m, const char *name, const char *kind, uint32_t size, const uint32_t args[2],
 	uint32_t memsize)
 {

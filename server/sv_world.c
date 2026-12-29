@@ -530,7 +530,7 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 ====================
 SV_ClipToEntity
 
-The clip's box moved through one entity's hull: the clip's shape when it has one, else the box.
+Moves what the clip sweeps through one entity's hull: its shape when it has one, else its box.
 ====================
 */
 static trace_t SV_ClipToEntity (const moveclip_t *clip, edict_t *touch, int headnode, float *angles)
@@ -708,10 +708,9 @@ static void SV_ShapeBounds (const cmshape_t *shape, vec3_t mins, vec3_t maxs)
 ==================
 SV_MoveShapeTrace
 
-Moves the shape (a box with axes of its own or a sphere) through the map and the solid entities, under the rules of
-gi.trace: the entity of the player in slot mover is the pass entity (it and what it owns are not clipped, nor its
-owner). A mover outside the players' slots is no player's command: no entity box is clipped, the brush models still.
-The game library's pm.trace is not asked, and the other players are where they are now (no lag compensation).
+Sweeps the shape through the map and the solid entities as gi.trace does, with the entity of the player in slot mover
+as the pass entity. A mover outside the players' slots is no player: no entity box is clipped, the brush models still
+are. The game library's pm.trace is not asked, and the other players are where they are now (no lag compensation).
 ==================
 */
 trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)

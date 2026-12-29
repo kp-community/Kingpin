@@ -44,7 +44,7 @@ See the GNU General Public License for more details.
 //   CMS_Clip
 //     a face (clip_face): straight down onto the cube's top and onto the wedge's slanted face: that side, the first
 //       pass's fraction bit for bit; the start out, the end in
-//     a face behind the start (clip_face_behind, G3): a start on and behind the top's moved plane: not counted
+//     a face behind the start (clip_face_behind): a start on and behind the top's moved plane: not counted
 //     an axial edge met along a diagonal (clip_edge_axial): reach 10 into the top +x edge along (-0.6, 0, -0.8):
 //       0.5, the normal (0.6, 0, 0.8), dist rounded up over the corners, type 5
 //     a corner met along a diagonal (clip_corner_diagonal): reach 9 into (16, 16, 16) along -(2, 1, 2): 0.5, the
@@ -55,8 +55,8 @@ See the GNU General Public License for more details.
 //     grazing within the stop (clip_grazing): past the corner 1/64 beyond the radius: a hit, its normal from the
 //       corner
 //     leaving within the stop (clip_leaving): 1/64 beyond the radius above the top, moving up: no hit
-//     a start in an edge's infinite cylinder, its nearest point off the edge (clip_line_off_edge, G4): no hit
-//     a start within the reach of a corner that is not its nearest point (clip_corner_not_nearest, G4): sliding
+//     a start in an edge's infinite cylinder, its nearest point off the edge (clip_line_off_edge): no hit
+//     a start within the reach of a corner that is not its nearest point (clip_corner_not_nearest): sliding
 //       along the edge into the corner within the stop: no hit; one whose nearest point it is, moving to it: a hit
 //       below 0
 //     the overshoot beside a corner moving away (clip_overshoot_away): no hit, out at both ends
@@ -71,7 +71,7 @@ See the GNU General Public License for more details.
 //       skipped; met along the diagonal at the corner
 //     radius below 1/32 and 4096 (clip_radius_extremes): 1/64 into the top and into the top +x edge; 4096 into the
 //       top from 8000
-//     no winding (clip_no_winding, G6), no sides, open, too many corners: false
+//     no winding (clip_no_winding), no sides, open, too many corners: false
 //     the scratch (every clip): nothing written past CMH_ScratchDoubles (numsides) doubles
 #include <float.h>
 #include <math.h>
