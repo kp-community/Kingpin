@@ -542,8 +542,8 @@ static entity_state_t *CL_FrameState (frame_t *frame, const cmentshape_t *shape)
 	return state;
 }
 
-// another figure, a jump or a teleport: no lerping. A change of another part (a weapon, hidden objects, a skin) keeps the
-// lerp, and the part shows its new model or skin at the lerped pose
+// no lerp when the entity becomes another figure (CL_EntityIdentity), moves more than 512 units along an axis in one
+// snapshot, or teleports
 static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state)
 {
 	return CL_EntityIdentity (state) != CL_EntityIdentity (&ent->current)

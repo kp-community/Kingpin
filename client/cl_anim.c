@@ -443,8 +443,8 @@ static int CL_AnimKey (int a, int b, int c)
 	return (int)((h ^ (h >> 15)) | 0x80000000u);
 }
 
-// an entity's own model, its part 0's model and, for a client's figure (model index 255), the client: a change of any
-// part but part 0 (a weapon, hidden objects, a skin) leaves it the same figure
+// a key for which figure an entity is: its own model, its part 0's model and, for a client's figure (model index 255),
+// the client. The other parts, skins and hidden objects are left out, so changing them keeps the same figure
 int CL_EntityIdentity (const entity_state_t *s1)
 {
 	return CL_AnimKey (s1->modelindex, s1->model_parts[0].modelindex, s1->modelindex == 255 ? (s1->skinnum & 0xff) + 1 : 0);
