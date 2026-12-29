@@ -40,7 +40,6 @@ static int         glq_offset;			// the run's first byte in the ring
 static int         glq_verts;			// the run's vertices, 0 when nothing is queued
 static glqvert_t  *glq_spread;			// the last GLQ_Quads block, written as four vertices a quad
 static int         glq_spread_quads;
-static qboolean    glq_flushing;		// GLQ_Flush is drawing: GLV_Draw's own flush finds nothing to do
 
 int GLQ_MaxQuads (void)
 {
@@ -79,10 +78,8 @@ static qboolean Same_State (const glqstate_t *a, const glqstate_t *b)
 		&& a->depth_test == b->depth_test && a->depth_write == b->depth_write;
 }
 
-/*
- * Room for verts vertices (bytes of them) at the end of the run of st: the run is drawn first when its state differs
- * or the ring cannot hold them after it. NULL without a ring (no GL entry points).
- */
+// Returns room for verts vertices (bytes long) after the queued run, drawing the run first when st differs from it or the
+// ring is full. NULL when there is no ring.
 static glqvert_t *Queue_Verts (const glqstate_t *st, int verts, int bytes)
 {
 	glqvert_t *p;
@@ -124,10 +121,7 @@ glqvert_t *GLQ_Tris (const glqstate_t *st, int tris)
 	return Queue_Verts (st, tris * 3, tris * 3 * (int) sizeof (glqvert_t));
 }
 
-/*
- * Sets the run's texture, program, blending and depth state. After the draw Restore_State turns blending, the depth
- * test and the driver's alpha test off and depth writes on again, as the 2D code leaves them.
- */
+// the run's texture, program, blending and depth state
 static void Apply_State (const glqstate_t *st)
 {
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
@@ -148,10 +142,15 @@ static void Apply_State (const glqstate_t *st)
 	qglDepthMask (st->depth_write ? GL_TRUE : GL_FALSE);
 }
 
+// back to what 2D code expects between draws: no blending and the usual blend function, no depth test, no alpha test,
+// depth writes on
 static void Restore_State (const glqstate_t *st)
 {
 	if (st->blend_src != GL_ONE || st->blend_dst != GL_ZERO)
+	{
 		qglDisable (GL_BLEND);
+		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);	// the function fixed-function code expects (GL_SetDefaultState)
+	}
 	if (st->depth_test)
 		qglDisable (GL_DEPTH_TEST);
 	if (!st->depth_write)
@@ -165,17 +164,17 @@ static void Restore_State (const glqstate_t *st)
 
 void GLQ_Flush (void)
 {
-	if (!glq_verts || glq_flushing)
+	int verts = glq_verts;
+
+	if (!verts)
 		return;
-	glq_flushing = true;
+	glq_verts = 0;		// the calls below flush too, and must find nothing queued
 	Spread_Quads ();
 	GLB_StreamCommit (&glq_ring);
 	Apply_State (&glq_state);
 	GLV_SetStream (&glq_format, &glq_ring, glq_offset);
-	GLV_Draw (GL_TRIANGLES, glq_verts, 0, NULL, 0);		// commits the frame block and the model matrix
+	GLV_Draw (GL_TRIANGLES, verts, 0, NULL, 0);		// commits the frame block and the model matrix
 	Restore_State (&glq_state);
-	glq_verts = 0;
-	glq_flushing = false;
 }
 
 void GLQ_Shutdown (void)

@@ -29,6 +29,7 @@ See the GNU General Public License for more details.
  */
 #include "gl_local.h"
 #include "gl_core.h"
+#include "gl_glstate.h"
 
 #define UNKNOWN ((unsigned) -1)
 
@@ -43,7 +44,7 @@ typedef struct {
 
 // what one vertex array holds: its element buffer and its generic attribute arrays
 typedef struct {
-	int       known;				// 0: enabled[] and element are not to be trusted until a reset
+	int       known;				// 0 until Reset_Arrays has put this vertex array's arrays and buffers in a known state
 	unsigned  element;
 	int       enabled[GLA_COUNT];	// -1 unknown, 0 off, 1 on
 	attrptr_t cur[GLA_COUNT];		// what the GL pointer was last set to (meaningful when enabled)
@@ -259,17 +260,14 @@ void GLV_Shutdown (void)
 
 /* ---- the legacy brackets -------------------------------------------------------------------------------------- */
 
-/*
- * Makes texture unit 0 active, in GL and in GL_SelectTexture's cache. The cache cannot be told "unknown" (GL_Bind
- * indexes by it), so the unit is set outright.
- */
+// Makes texture unit 0 active and tells GL_SelectTexture's cache so.
 static void Select_Unit0 (void)
 {
 	qglActiveTexture (GLC_TEXTURE0);
 	gl_state.currenttmu = 0;
 }
 
-// what a closed bracket leaves: the caches of programs, buffers, vertex arrays and unit textures forget what they held
+// After a bracket closes: the program, buffer, vertex array and texture caches no longer know what GL holds.
 static void Forget_LegacyState (void)
 {
 	GLV_Invalidate ();
@@ -278,7 +276,7 @@ static void Forget_LegacyState (void)
 }
 
 #ifdef KP_GL_CHECKS
-static void Audit_HoldUnits (void);
+static void Audit_RememberUnits (void);
 static void Audit_Say (const char *where, const char *subject, const char *text);
 #endif
 
@@ -317,8 +315,8 @@ void GLV_LegacyEnd (void)
 		char where[80];
 
 		Com_sprintf (where, sizeof (where), "end of %s", legacy_where);
+		Audit_RememberUnits ();
 		GLV_Audit (where);
-		Audit_HoldUnits ();
 	}
 #endif
 }
@@ -356,10 +354,12 @@ void GLV_AuditInstall (void)
 
 #define AUDIT_SEEN				4096	// distinct lines remembered; past that every line is written
 #define CLIENT_ACTIVE_TEXTURE	0x84E1
+#define BLEND_SRC_RGB			0x80C9
+#define BLEND_DST_RGB			0x80C8
 
 static unsigned audit_seen[AUDIT_SEEN];	// hashes of the lines written so far (0: free slot)
-static int      held_units_known;
-static int      held_units[GLP_TEXTURE_UNITS];	// textures on units 2 and up when the last bracket closed
+static int      remembered_units_known;
+static int      remembered_units[GLP_TEXTURE_UNITS];	// textures on units 2 and up when the last bracket closed
 
 static unsigned Audit_Hash (unsigned h, const char *s)
 {
@@ -405,17 +405,23 @@ static void Audit_Int (const char *where, const char *state, int actual, int exp
 	Audit_Say (where, state, text);
 }
 
+// equal, allowing for the driver's products differing from ours in the last bits
+static qboolean Audit_Near (float actual, float expected)
+{
+	return fabs (actual - expected) <= 1e-4 * (1 + fabs (expected));
+}
+
 static void Audit_Float (const char *where, const char *state, float actual, float expected)
 {
 	char text[160];
 
-	if (fabs (actual - expected) <= 1e-4 * (1 + fabs (expected)))	// the driver's products differ from ours in the last bits
+	if (Audit_Near (actual, expected))
 		return;
 	Com_sprintf (text, sizeof (text), "%s is %g, the cache says %g", state, actual, expected);
 	Audit_Say (where, state, text);
 }
 
-static int Audit_GetI (GLenum pname)
+static int Audit_GetInt (GLenum pname)
 {
 	GLint v = 0;
 
@@ -423,14 +429,14 @@ static int Audit_GetI (GLenum pname)
 	return v;
 }
 
-// a cached name, unless the cache does not know it
+// checks a bound object's name against the cache; skipped when the cache does not know it
 static void Audit_Name (const char *where, const char *state, GLenum pname, unsigned cached)
 {
 	if (cached != UNKNOWN)
-		Audit_Int (where, state, Audit_GetI (pname), (int) cached);
+		Audit_Int (where, state, Audit_GetInt (pname), (int) cached);
 }
 
-// program, vertex array, buffers, the bound vertex array's generic arrays, the frame block's binding
+// the bound objects and the bound vertex array's generic arrays
 static void Audit_Objects (const char *where)
 {
 	vertexarray_t *va = Bound_VertexArray ();
@@ -460,45 +466,45 @@ static void Audit_Objects (const char *where)
 // the 2D texture on each unit, read by making it active; the active unit is put back
 static void Audit_ReadUnits (int *names)
 {
-	int active = Audit_GetI (GLC_ACTIVE_TEXTURE);
+	int active = Audit_GetInt (GLC_ACTIVE_TEXTURE);
 	int u;
 
 	for (u = 0; u < GLP_TEXTURE_UNITS; u++)
 	{
 		qglActiveTexture (GLC_TEXTURE0 + u);
-		names[u] = Audit_GetI (GL_TEXTURE_BINDING_2D);
+		names[u] = Audit_GetInt (GL_TEXTURE_BINDING_2D);
 	}
 	qglActiveTexture (active);
 }
 
-// units 0 and 1 against GL_Bind's cache; the others have no cache, so they must hold what they held when the last
-// bracket closed
+// units 0 and 1 against GL_Bind's cache; the others have no cache, so each must hold what it held when the last bracket
+// closed, or nothing
 static void Audit_Textures (const char *where)
 {
 	int  names[GLP_TEXTURE_UNITS];
 	int  u;
 	char state[48];
 
-	Audit_Int (where, "the active texture unit", Audit_GetI (GLC_ACTIVE_TEXTURE) - GLC_TEXTURE0, gl_state.currenttmu);
+	Audit_Int (where, "the active texture unit", Audit_GetInt (GLC_ACTIVE_TEXTURE) - GLC_TEXTURE0, gl_state.currenttmu);
 	Audit_ReadUnits (names);
 	for (u = 0; u < GLP_TEXTURE_UNITS; u++)
 	{
-		int expected = u < 2 ? gl_state.currenttextures[u] : held_units[u];
+		int expected = u < 2 ? gl_state.currenttextures[u] : remembered_units[u];
 
-		if (expected < 0 || (u >= 2 && !held_units_known))
+		if (expected < 0 || (u >= 2 && (!remembered_units_known || names[u] == 0)))
 			continue;
 		Com_sprintf (state, sizeof (state), "the texture on unit %i", u);
 		Audit_Int (where, state, names[u], expected);
 	}
 }
 
-static void Audit_HoldUnits (void)
+static void Audit_RememberUnits (void)
 {
-	Audit_ReadUnits (held_units);
-	held_units_known = 1;
+	Audit_ReadUnits (remembered_units);
+	remembered_units_known = 1;
 }
 
-// where the draw lands: framebuffer, draw buffer, viewport, and the switches no converted draw expects on
+// the draw's target, and the tests no converted draw uses
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };
@@ -507,11 +513,15 @@ static void Audit_Target (const char *where)
 	GLboolean        mask[4];
 	GLfloat          range[2];
 	float            dnear = gldepthmin, dfar = gldepthmax;
+	GLenum           src, dst;
 	int              i;
 
-	Audit_Int (where, "the draw framebuffer", Audit_GetI (GLC_DRAW_FRAMEBUFFER_BINDING), 0);
-	if (!gl_state.stereo_enabled)
-		Audit_Int (where, "the draw buffer", Audit_GetI (GL_DRAW_BUFFER), GL_BACK);
+	Audit_Int (where, "the draw framebuffer", Audit_GetInt (GLC_DRAW_FRAMEBUFFER_BINDING), 0);
+	if (!gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
+		Audit_Int (where, "the draw buffer", Audit_GetInt (GL_DRAW_BUFFER), GL_BACK);
+	GLS_BlendFunc (&src, &dst);
+	Audit_Int (where, "the blend source factor", Audit_GetInt (BLEND_SRC_RGB), (int) src);
+	Audit_Int (where, "the blend destination factor", Audit_GetInt (BLEND_DST_RGB), (int) dst);
 	qglGetIntegerv (GL_VIEWPORT, vp);
 	for (i = 0; i < 4; i++)
 		Audit_Int (where, viewport[i], vp[i], (int) f->viewport[i]);
@@ -530,17 +540,21 @@ static void Audit_Target (const char *where)
 	Audit_Int (where, "the stencil test", qglIsEnabled (GL_STENCIL_TEST), GL_FALSE);
 }
 
+// GL's matrix against the stacks; the first element that differs is reported, under the matrix's name
 static void Audit_Matrix (const char *where, const char *state, GLenum pname, const float *cached)
 {
 	GLfloat m[16] = { 0 };
-	char    name[48];
+	char    text[160];
 	int     i;
 
 	qglGetFloatv (pname, m);
 	for (i = 0; i < 16; i++)
 	{
-		Com_sprintf (name, sizeof (name), "%s[%i]", state, i);
-		Audit_Float (where, name, m[i], cached[i]);
+		if (Audit_Near (m[i], cached[i]))
+			continue;
+		Com_sprintf (text, sizeof (text), "%s[%i] is %g, the cache says %g", state, i, m[i], cached[i]);
+		Audit_Say (where, state, text);
+		return;
 	}
 }
 
@@ -557,7 +571,7 @@ static void Audit_ClientArrays (const char *where)
 		Audit_Int (where, "a fixed-function array in the layer's vertex array", qglIsEnabled (arrays[i]), GL_FALSE);
 	if (!qglClientActiveTextureARB)
 		return;
-	client = Audit_GetI (CLIENT_ACTIVE_TEXTURE);
+	client = Audit_GetInt (CLIENT_ACTIVE_TEXTURE);
 	for (i = 0; i < 2; i++)
 	{
 		qglClientActiveTextureARB (GLC_TEXTURE0 + i);

@@ -271,7 +271,7 @@ void  GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size);	
 qboolean GLB_TryCreateStream (glbuf_t *b, GLenum target, int size);				// GL_STREAM_DRAW ring; false (and none) without its memory
 void  GLB_CreateStream (glbuf_t *b, GLenum target, int size);						// GL_STREAM_DRAW ring; ends the game without its memory
 void *GLB_StreamAlloc  (glbuf_t *b, int bytes, int align, int *offset);			// CPU pointer + offset in the buffer; NULL if bytes > size
-void  GLB_StreamCommit (glbuf_t *b);												// writes what was allocated since the last commit into a mapped range
+void  GLB_StreamCommit (glbuf_t *b);												// uploads what was allocated since the last commit
 void  GLB_Free (glbuf_t *b);
 void  GLB_FreeAll (void);															// vid_restart / shutdown
 void  GLB_ResetFrameStats (void);													// clears streamed_bytes and orphans
@@ -416,9 +416,11 @@ typedef struct {
  * when st differs from the queued run or the ring has no room. quads must be 1 .. GLQ_MaxQuads (): more is a programming
  * error (ri.Sys_Error (ERR_FATAL) naming the count). A caller whose count comes from outside splits it into pieces.
  */
+ * The pointer is good until the next GLQ_ call or flush point: write every vertex before calling anything else in the layer.
 glqvert_t *GLQ_Quads (const glqstate_t *st, int quads);
 glqvert_t *GLQ_Tris (const glqstate_t *st, int tris);	// tris * 3 vertices; the same rules, at most GLQ_MaxQuads () * 2
-void       GLQ_Flush (void);							// one draw per run of the same state; one test when the queue is empty
+void       GLQ_Flush (void);							// one draw per run of the same state; one test when the queue is empty.
+														// Leaves blending, the depth test and the alpha test off and depth writes on.
 int        GLQ_MaxQuads (void);							// how many quads the ring holds
 void       GLQ_Shutdown (void);							// GLC_Shutdown, before GLB_FreeAll: drops what is queued, frees the ring
 /*
