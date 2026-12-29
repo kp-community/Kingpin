@@ -14,16 +14,86 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_env.c: the base programs of the shared GL layer (gl_core.h), which stand in for the texture environments and the
- * alpha test. Nothing draws through them yet.
+ * gl_env.c: the base programs of the shared GL layer (gl_core.h), which stand in for the fixed-function texture
+ * environments and the alpha test: one source, a variant per combination of GLE_ flags, all built at start.
  */
 #include "gl_local.h"
 #include "gl_core.h"
 
+static const char gle_vs[] =
+	"out vec2 v_st;\n"
+	"out vec4 v_color;\n"
+	"void main ()\n"
+	"{\n"
+	"\tgl_Position = kp_Transform ();\n"
+	"\tv_st = kp_TexCoord0;\n"
+	"\tv_color = clamp (kp_Color, 0.0, 1.0);\n"
+	"}\n";
+
+static const char gle_fs[] =
+	"in vec2 v_st;\n"
+	"in vec4 v_color;\n"
+	"uniform sampler2D s_tex0;\n"
+	"uniform float u_alpharef;\n"
+	"void main ()\n"
+	"{\n"
+	"\tvec4 c = v_color;\n"
+	"#ifdef GLE_TEXTURE\n"
+	"#ifdef GLE_REPLACE\n"
+	"\tc = texture (s_tex0, v_st);\n"
+	"#else\n"
+	"\tc *= texture (s_tex0, v_st);\n"
+	"#endif\n"
+	"#endif\n"
+	"#if defined (GLE_ATEST) && defined (GLE_DISCARD)\n"
+	"\tif (!(c.a > u_alpharef))\n"
+	"\t\tdiscard;\n"
+	"#endif\n"
+	"\tkp_FragColor = c;\n"
+	"}\n";
+
+static glprog_t	gle_prog[GLE_VARIANTS];
+static int		gle_alpha_ref[GLE_VARIANTS];	// u_alpharef's handle (core profile only: the compatibility form uses the driver's test)
+
+static void Env_Defines (int flags, char *defines, int size)
+{
+	Com_sprintf (defines, size, "%s%s%s%s",
+		(flags & GLE_TEXTURE) ? "#define GLE_TEXTURE 1\n" : "",
+		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "",
+		(flags & GLE_ATEST) ? "#define GLE_ATEST 1\n" : "",
+		GLC_CoreProfile () ? "#define GLE_DISCARD 1\n" : "");
+}
+
 void GLE_Init (void)
 {
+	char defines[128], name[32];
+	int flags;
+
+	for (flags = 0; flags < GLE_VARIANTS; flags++)
+	{
+		Env_Defines (flags, defines, sizeof (defines));
+		Com_sprintf (name, sizeof (name), "base%d", flags);
+		if (!GLP_BuildCore (&gle_prog[flags], name, gle_vs, gle_fs, defines))
+			ri.Sys_Error (ERR_FATAL, "The renderer's base program %s did not build: see the log above", name);
+		gle_alpha_ref[flags] = GLC_CoreProfile () ? GLP_Uniform (&gle_prog[flags], "u_alpharef") : -1;
+	}
 }
 
 void GLE_Use (int flags, float alpha_ref)
 {
+	flags &= GLE_VARIANTS - 1;
+	GLP_Use (&gle_prog[flags]);
+	if (GLC_CoreProfile ())
+	{
+		if (flags & GLE_ATEST)
+			GLP_Set1f (&gle_prog[flags], gle_alpha_ref[flags], alpha_ref);
+		return;
+	}
+	if (flags & GLE_ATEST)
+	{
+		qglEnable (GL_ALPHA_TEST);
+		qglAlphaFunc (GL_GREATER, alpha_ref);
+	}
+	else
+		qglDisable (GL_ALPHA_TEST);
 }

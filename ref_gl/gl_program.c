@@ -14,7 +14,8 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_program.c: GLSL 1.20 programs of the shared GL layer (gl_core.h).
+ * gl_program.c: program builds of the shared GL layer (gl_core.h): GLSL 3.30 with the prelude, and the GLSL 1.20 programs
+ * not yet converted.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -32,6 +33,8 @@ enum { UT_1I = 1, UT_1F, UT_1FV, UT_3FV, UT_4FV, UT_M34 };
 static unsigned *preg;
 static int       preg_count, preg_max;
 static unsigned  cur_program = (unsigned) -1;	// -1: unknown
+static char      cur_name[32] = "unknown";
+static glprog_t *cur_prog;						// the program GLP_Use bound last, while the cache still believes it is bound
 
 /* fog from the fixed-function state, so a program honours the same glFog calls as the legacy path. GL_EXP, evaluated per fragment from
  * the eye-space distance (what the fixed-function pipeline does; interpolating the factor per vertex would differ across long polygons).
@@ -50,6 +53,51 @@ const char glp_snip_fog_fs[] =
 	"\tfloat f = clamp (exp (-gl_Fog.density * v_fogz), 0.0, 1.0);\n"
 	"\treturn vec4 (mix (c.rgb, mix (gl_Fog.color.rgb, c.rgb, f), u_fogon), c.a);\n"
 	"}\n";
+
+/*
+ * The prelude of the GLSL 3.30 programs: the frame block, kp_Model and the fragment's fog in both profiles, then the
+ * vertex stage's transforms of the profile. A compatibility context uses the driver's matrices, so a converted draw
+ * lands where the fixed-function draws beside it land.
+ */
+_Static_assert (GLA_POSITION == 0 && GLA_TEXCOORD0 == 4 && GLA_TEXCOORD1 == 5 && GLA_COLOR == 6,
+	"the prelude's attribute locations are the layer's attribute numbers");
+
+static const char glp_prelude_frame[] =
+	"layout(std140) uniform KpFrame {\n"
+	"\tmat4 kp_Projection;\n\tmat4 kp_View;\n\tmat4 kp_ViewProjection;\n"
+	"\tvec4 kp_FogColor;\n\tfloat kp_FogDensity;\n\tfloat kp_FogOn;\n\tfloat kp_Time;\n\tfloat kp_Pad0;\n"
+	"\tvec4 kp_Viewport;\n};\n"
+	"uniform mat4 kp_Model;\n"
+	"#ifdef KP_VERTEX\n"
+	"invariant gl_Position;\n"
+	"layout(location = 4) in vec2 kp_TexCoord0;\n"
+	"layout(location = 5) in vec2 kp_TexCoord1;\n"
+	"layout(location = 6) in vec4 kp_Color;\n"
+	"#endif\n"
+	"#ifdef KP_FRAGMENT\n"
+	"layout(location = 0) out vec4 kp_FragColor;\n"
+	"vec4 kp_Fog (vec4 c, float fogdepth)\n"
+	"{\n"
+	"\tfloat f = clamp (exp (-kp_FogDensity * fogdepth), 0.0, 1.0);\n"
+	"\treturn vec4 (mix (c.rgb, mix (kp_FogColor.rgb, c.rgb, f), kp_FogOn), c.a);\n"
+	"}\n"
+	"#endif\n";
+
+static const char glp_prelude_compat[] =
+	"#ifdef KP_VERTEX\n"
+	"#define kp_Position (gl_Vertex.xyz)\n"
+	"vec4 kp_Transform () { return ftransform (); }\n"
+	"vec4 kp_TransformPoint (vec3 p) { return gl_ModelViewProjectionMatrix * vec4 (p, 1.0); }\n"
+	"float kp_FogDepth (vec3 p) { return abs ((gl_ModelViewMatrix * vec4 (p, 1.0)).z); }\n"
+	"#endif\n";
+
+static const char glp_prelude_core[] =
+	"#ifdef KP_VERTEX\n"
+	"layout(location = 0) in vec3 kp_Position;\n"
+	"vec4 kp_Transform () { return kp_ViewProjection * (kp_Model * vec4 (kp_Position, 1.0)); }\n"
+	"vec4 kp_TransformPoint (vec3 p) { return kp_ViewProjection * (kp_Model * vec4 (p, 1.0)); }\n"
+	"float kp_FogDepth (vec3 p) { return abs ((kp_View * (kp_Model * vec4 (p, 1.0))).z); }\n"
+	"#endif\n";
 
 static void Prog_Register (unsigned id)
 {
@@ -95,16 +143,12 @@ static void Prog_PrintLog (const char *name, const char *what, unsigned obj, int
 	free (log);
 }
 
-static unsigned Prog_Compile (const char *name, GLenum type, const char *defines, const char *src)
+static unsigned Prog_CompileParts (const char *name, GLenum type, const char **parts, int count)
 {
-	const char *parts[3];
 	GLint ok = 0;
 	unsigned sh = qglCreateShader (type);
 
-	parts[0] = "#version 120\n";
-	parts[1] = defines ? defines : "";
-	parts[2] = src;
-	qglShaderSource (sh, 3, parts, NULL);
+	qglShaderSource (sh, count, parts, NULL);
 	qglCompileShader (sh);
 	qglGetShaderiv (sh, GLC_COMPILE_STATUS, &ok);
 	Prog_PrintLog (name, type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader", sh, 1);
@@ -114,6 +158,42 @@ static unsigned Prog_Compile (const char *name, GLenum type, const char *defines
 		return 0;
 	}
 	return sh;
+}
+
+static unsigned Prog_Compile (const char *name, GLenum type, const char *defines, const char *src)
+{
+	const char *parts[3];
+
+	parts[0] = "#version 120\n";
+	parts[1] = defines ? defines : "";
+	parts[2] = src;
+	return Prog_CompileParts (name, type, parts, 3);
+}
+
+// links v and f into a registered program (attribs[i], when not NULL, bound to location i) and deletes the shaders; 0 on failure
+static unsigned Prog_Link (const char *name, unsigned v, unsigned f, const char **attribs, int num_attribs)
+{
+	GLint ok = 0;
+	unsigned prog = qglCreateProgram ();
+	int i;
+
+	qglAttachShader (prog, v);
+	qglAttachShader (prog, f);
+	for (i = 0; i < num_attribs; i++)
+		if (attribs[i])
+			qglBindAttribLocation (prog, i, attribs[i]);
+	qglLinkProgram (prog);
+	qglGetProgramiv (prog, GLC_LINK_STATUS, &ok);
+	Prog_PrintLog (name, "link", prog, 0);
+	qglDeleteShader (v);	// flagged for deletion with the program
+	qglDeleteShader (f);
+	if (!ok)
+	{
+		qglDeleteProgram (prog);
+		return 0;
+	}
+	Prog_Register (prog);
+	return prog;
 }
 
 static qboolean GLP_Build_ (glprog_t *p, const char *name, const char *vs, const char *fs,
@@ -136,11 +216,11 @@ qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *f
 static qboolean GLP_Build_ (glprog_t *p, const char *name, const char *vs, const char *fs,
                     const char *defines, const char **attribs, int num_attribs)
 {
-	unsigned v, f, prog;
-	GLint ok = 0;
-	int i;
+	unsigned v, f;
 
 	memset (p, 0, sizeof (*p));
+	Com_sprintf (p->name, sizeof (p->name), "%s", name);
+	p->model_loc = -1;
 	if (!glcaps.gpu_ok)
 	{
 		ri.Con_Printf (PRINT_ALL, "GLP %s: not built (%s)\n", name, GLC_RequirementText ());
@@ -154,25 +234,8 @@ static qboolean GLP_Build_ (glprog_t *p, const char *name, const char *vs, const
 			qglDeleteShader (v);
 		return false;
 	}
-	prog = qglCreateProgram ();
-	qglAttachShader (prog, v);
-	qglAttachShader (prog, f);
-	for (i = 0; i < num_attribs; i++)
-		if (attribs[i])
-			qglBindAttribLocation (prog, i, attribs[i]);
-	qglLinkProgram (prog);
-	qglGetProgramiv (prog, GLC_LINK_STATUS, &ok);
-	Prog_PrintLog (name, "link", prog, 0);
-	qglDeleteShader (v);	// flagged for deletion with the program
-	qglDeleteShader (f);
-	if (!ok)
-	{
-		qglDeleteProgram (prog);
-		return false;
-	}
-	p->id = prog;
-	Prog_Register (prog);
-	return true;
+	p->id = Prog_Link (name, v, f, attribs, num_attribs);
+	return p->id != 0;
 }
 
 int GLP_Uniform (glprog_t *p, const char *name)
@@ -202,6 +265,8 @@ void GLP_Use (glprog_t *pr)
 		return;
 	qglUseProgram (id);
 	cur_program = id;
+	cur_prog = pr;
+	Com_sprintf (cur_name, sizeof (cur_name), "%s", pr ? pr->name : "none");
 }
 
 static int Set_Prepare (glprog_t *p, int h, int type, int count, const float *v, int n)
@@ -284,6 +349,8 @@ void GLP_Free (glprog_t *p)
 		return;
 	if (cur_program == p->id)
 		GLP_Use (NULL);
+	if (cur_prog == p)
+		cur_prog = NULL;
 	qglDeleteProgram (p->id);
 	Prog_Unregister (p->id);
 	memset (p, 0, sizeof (*p));
@@ -303,6 +370,7 @@ void GLP_FreeAll (void)
 	free (preg);
 	preg = NULL;
 	preg_max = 0;
+	cur_prog = NULL;
 }
 
 // back to a program id from GLP_Current () (a builder that sets its samplers restores what was bound before it)
@@ -314,6 +382,8 @@ void GLP_UseId (unsigned id)
 		return;
 	qglUseProgram (id);
 	cur_program = id;
+	cur_prog = NULL;
+	Com_sprintf (cur_name, sizeof (cur_name), "%s", id ? "a program" : "none");
 }
 
 unsigned GLP_Current (void)
@@ -324,21 +394,105 @@ unsigned GLP_Current (void)
 void GLP_InvalidateCache (void)
 {
 	cur_program = (unsigned) -1;
+	cur_prog = NULL;
+	Com_sprintf (cur_name, sizeof (cur_name), "unknown");
 }
 
-// GLSL 3.30 programs: none are built yet
+// the prelude of the context's profile, the defines and the source, as one stage
+static unsigned Core_Compile (const char *name, GLenum type, const char *defines, const char *src)
+{
+	const char *parts[6];
+	qboolean core = GLC_CoreProfile ();
+
+	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
+	parts[1] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
+	parts[2] = glp_prelude_frame;
+	parts[3] = core ? glp_prelude_core : glp_prelude_compat;
+	parts[4] = defines ? defines : "";
+	parts[5] = src;
+	return Prog_CompileParts (name, type, parts, 6);
+}
+
+// binds the frame block and sets the samplers s_tex0 .. s_tex7 to units 0 .. 7, leaving the bound program as it was
+static void Core_SetBindings (const glprog_t *p)
+{
+	unsigned block = qglGetUniformBlockIndex (p->id, "KpFrame");
+	unsigned previous = cur_program == (unsigned) -1 ? 0 : cur_program;
+	char sampler[16];
+	int i, loc;
+
+	if (block != GLC_INVALID_INDEX)
+		qglUniformBlockBinding (p->id, block, GLF_FRAME_BINDING);
+	qglUseProgram (p->id);
+	for (i = 0; i < GLP_TEXTURE_UNITS; i++)
+	{
+		Com_sprintf (sampler, sizeof (sampler), "s_tex%d", i);
+		loc = qglGetUniformLocation (p->id, sampler);
+		if (loc >= 0)
+			qglUniform1i (loc, i);
+	}
+	qglUseProgram (previous);
+}
+
+static qboolean GLP_BuildCore_ (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
+{
+	unsigned v, f;
+
+	memset (p, 0, sizeof (*p));
+	Com_sprintf (p->name, sizeof (p->name), "%s", name);
+	p->model_loc = -1;
+	if (!glcaps.gpu_ok)
+	{
+		ri.Con_Printf (PRINT_ALL, "GLP %s: not built (%s)\n", name, GLC_RequirementText ());
+		return false;
+	}
+	v = Core_Compile (name, GLC_VERTEX_SHADER, defines, vs);
+	f = v ? Core_Compile (name, GLC_FRAGMENT_SHADER, defines, fs) : 0;
+	if (!v || !f)
+	{
+		if (v)
+			qglDeleteShader (v);
+		return false;
+	}
+	p->id = Prog_Link (name, v, f, NULL, 0);
+	if (!p->id)
+		return false;
+	p->glsl330 = true;
+	p->model_loc = qglGetUniformLocation (p->id, "kp_Model");
+	Core_SetBindings (p);
+	return true;
+}
+
+// timed like GLP_Build
 qboolean GLP_BuildCore (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
 {
-	return false;
+	qboolean	ok;
+	double		t0 = Lag_Active () ? Prof_NowMs () : 0;
+
+	PROF_BEGIN (PROF_PROGBUILD);
+	ok = GLP_BuildCore_ (p, name, vs, fs, defines);
+	PROF_END (PROF_PROGBUILD);
+	if (Lag_Active ())
+		Lag_Event ("program", name, Prof_NowMs () - t0);
+	return ok;
 }
 
+// kp_Model of the bound GLSL 3.30 program, when the model matrix changed since that program last had it
 void GLP_CommitModel (void)
 {
+	glprog_t *p = cur_prog;
+	unsigned serial;
+
+	if (!p || p->id != cur_program || !p->glsl330 || p->model_loc < 0)
+		return;
+	serial = GLM_Serial (GLM_MODEL);
+	if (serial == p->model_serial)
+		return;
+	qglUniformMatrix4fv (p->model_loc, 1, GL_FALSE, GLM_Top (GLM_MODEL));
+	p->model_serial = serial;
 }
 
 const char *GLP_CurrentName (void)
 {
-	if (cur_program == (unsigned) -1)
-		return "unknown";
-	return cur_program ? "a GLSL 1.20 program" : "none";
+	return cur_name;
 }
