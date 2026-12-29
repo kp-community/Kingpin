@@ -35,6 +35,7 @@ typedef struct cmdalias_s
 cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
+static unsigned	cbuf_runs;		// how many times Cbuf_Execute has started (Cbuf_Runs)
 
 #define	MAX_ALIAS_LOOP_COUNT		1024
 #define	MAX_ALIAS_LOOP_COUNT_REMOTE	16
@@ -365,6 +366,8 @@ void Cbuf_Execute (void)
 	qboolean	outer = cmd_from_server;
 	int		alias_counts[2] = { 0, 0 };		// alias expansions in this pass: [0] in the player's text, [1] in the connected server's text
 
+	cbuf_runs++;
+
 	while (cmd_text.cursize)
 	{
 		text = (char *)cmd_text.data;
@@ -449,6 +452,12 @@ void Cbuf_Abort (void)
 qboolean Cbuf_Pending (void)
 {
 	return cmd_text.cursize > 0;
+}
+
+// how many times Cbuf_Execute has started; a changed count tells a caller that a run began since it last looked
+unsigned Cbuf_Runs (void)
+{
+	return cbuf_runs;
 }
 
 

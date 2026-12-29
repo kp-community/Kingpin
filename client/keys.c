@@ -46,6 +46,9 @@ int		keyshift[256];		// key to map to if shift held down in console
 int		key_repeats[256];	// if > 1, it is autorepeating
 qboolean	keydown[256];
 static qboolean	key_layer[256];	// a module's screen layer took the press: BUTTON_ANY does not count it
+static qboolean	key_drop_text;		// the last key pressed toggled the console or ran a command: Key_Char drops its text
+static qboolean	key_waiting;		// a pressed key queued a command (Key_Waiting)
+static unsigned	key_wait_run;		// Cbuf_Runs when it was queued
 cvar_t	*cl_sendarrows;	// 1: the arrow keys always send their commands to the game (0: only with a local server)
 
 typedef struct
@@ -519,15 +522,14 @@ void Key_Message (int key)
 ====================
 Key_Char
 
-A character typed on the keyboard, as the keyboard layout makes it (the system layer calls this for each one, and does
-not tell Key_Event about it).  Printable ASCII is typed into the console's line when the console is shown (or no level
-is running) and into the chat line in message mode; the console key's characters are not typed.  In chat a " is stored
-as ~, so it cannot end the quoted say text.
+A character typed on the keyboard, as the layout makes it; the system layer calls this after the key's Key_Event.
+Printable ASCII goes into the console's line, the chat line or the menu's layer. The text of the console key, and of a
+key that ran a command, is dropped. In chat a " is stored as ~, so it cannot end the say text.
 ====================
 */
 void Key_Char (int key)
 {
-	if (key < 32 || key > 126 || key == '`' || key == '~')
+	if (key_drop_text || key < 32 || key > 126 || key == '`' || key == '~')
 		return;
 
 	if (cls.key_dest == key_message)
@@ -1140,7 +1142,10 @@ static int Key_EngineKey (int key, qboolean down)
 	if (key == '`' || key == '~')
 	{
 		if (down)
+		{
 			Con_ToggleConsole_f ();
+			key_drop_text = true;
+		}
 		return KEYROUTE_ENGINE_CONSOLE;
 	}
 
@@ -1340,7 +1345,9 @@ static qboolean Key_BindingRuns (int key, qboolean layer)
 ===================
 Key_RunBinding
 
-Queues a pressed key's binding; a + command gets the key number and the time as parameters
+Queues a pressed key's binding. A + command gets the key number and the time as parameters; any other command holds
+the key events after it until it has run (Key_Waiting), because it may change where the keys go. The wheel holds
+nothing: its notches would queue up behind their commands.
 ===================
 */
 static void Key_RunBinding (int key, unsigned time)
@@ -1362,8 +1369,27 @@ static void Key_RunBinding (int key, unsigned time)
 		{
 			Key_AddBindingText (key, kb);
 			Key_AddBindingText (key, "\n");
+			if (key != K_MWHEELUP && key != K_MWHEELDOWN && key != K_MWHEELLEFT && key != K_MWHEELRIGHT)
+			{
+				key_waiting = true;
+				key_wait_run = Cbuf_Runs ();
+			}
+			key_drop_text = cls.key_dest != key_menu;	// a menu's layer that declined the key still gets its character
 		}
 	}
+}
+
+/*
+===================
+Key_Waiting
+
+True while a command queued by a pressed key has not started to run. The system layer holds the later events until
+then, so they go where the command sends them (the letters after the chat key go into the chat line).
+===================
+*/
+qboolean Key_Waiting (void)
+{
+	return key_waiting && Cbuf_Runs () == key_wait_run;
 }
 
 /*
@@ -1412,6 +1438,8 @@ static int Key_Route (int key, qboolean down, unsigned time)
 	qboolean	layer;
 	int			route;
 
+	if (down)
+		key_drop_text = false;
 	if ((route = Key_Diverted (key, down)) != KEYROUTE_NONE)
 		return route;
 

@@ -157,6 +157,7 @@ extern	qboolean	chat_team;
 void Key_Event (int key, qboolean down, unsigned time);
 int Key_Shifted (int key);	// the key as shift makes it while shift is held ('a' gives 'A'), else the key
 void Key_Char (int key);	// a typed character, as the keyboard layout makes it (the system layer's text input)
+qboolean Key_Waiting (void);	// a pressed key's command has not run yet: the system layer holds the events after it
 qboolean Key_CtrlDown (void);	// Ctrl is held and Alt is not (Ctrl+Alt is AltGr)
 void Key_WriteBindings (FILE *f);
 qboolean Key_QueueBindings (const char *path);	// unbindall and the file's bind lines, after the commands already queued
