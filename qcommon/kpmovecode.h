@@ -207,15 +207,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *      takes a picture's image index computed each drawn frame from a float word of the predicted record (after the
  *      last predicted step: it moves with the prediction, not with the snapshots), in place of the server's stat. The
  *      numbers are the game library's, in the KPM_STAT_VALUES movement values from stat_value (0 to
- *      num_values - KPM_STAT_VALUES), each read as a uint32_t. KPM_STAT_SHAPE: the stat (KPM_STAT_INDEX, 8 to
+ *      num_values - KPM_STAT_VALUES), each read as a uint32_t. KPM_STAT_SOURCE: the stat (KPM_STAT_INDEX, 8 to
  *      KPM_STAT_MAX_STAT), the record's float word (KPM_STAT_WORD, 0 to state_floats - 1), the levels
- *      (KPM_STAT_LEVELS, 1 to KPM_STAT_MAX_LEVELS) and bits 24-31 (KPM_STAT_RESERVED) 0. KPM_STAT_EDGES, in thousandths
- *      of the word: the limit (KPM_STAT_LIMIT, 0 for none or 1 to 1000) and the hold (KPM_STAT_HOLD, with
+ *      (KPM_STAT_LEVELS, 1 to KPM_STAT_MAX_LEVELS) and bits 24-31 (KPM_STAT_RESERVED) 0. KPM_STAT_THRESHOLDS, in
+ *      thousandths of the word: the limit (KPM_STAT_LIMIT, 0 for none or 1 to 1000) and the hold (KPM_STAT_HOLD, with
  *      hold * levels below 1000 and, with a limit, below the limit, so that every level can be left). KPM_STAT_IMAGE:
  *      the image index of level 0's picture (an int32_t, 1 or more); the other levels' pictures follow it, then, with
  *      a limit, the limit picture, and the top one (image + levels with a limit, else image + levels - 1) is below the
  *      level's count of images and at most KPM_STAT_MAX_VALUE. All three 0: no stat. The game packs the first two with
- *      KPM_STAT_PACK_SHAPE and KPM_STAT_PACK_EDGES and sets the image once it has registered the pictures.
+ *      KPM_STAT_PACK_SOURCE and KPM_STAT_PACK_THRESHOLDS and sets the image once it has registered the pictures.
  *      The level, in double: w is the word held to 0 to 1; with a limit and w at least limit / 1000, the limit picture
  *      (level = levels); else floor (w * levels), held to levels - 1. A level below the last frame's is taken only once
  *      w is below edge - hold / 1000, edge being the last level's lower edge (last / levels, or limit / 1000 for the
@@ -340,12 +340,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_PRESENT_ALL			((KPM_PRESENT_STAT << 1) - 1)
 
 // a KPM_PRESENT_STAT entry's movement values, from stat_value, each read as a uint32_t
-#define KPM_STAT_SHAPE		0		// bits 0-7 the stat, 8-15 the record's float word, 16-23 the levels, 24-31 zero
-#define KPM_STAT_EDGES		1		// bits 0-15 the limit, 16-31 the hold, both thousandths of the word
+#define KPM_STAT_SOURCE		0		// bits 0-7 the stat, 8-15 the record's float word, 16-23 the levels, 24-31 zero
+#define KPM_STAT_THRESHOLDS	1		// bits 0-15 the limit, 16-31 the hold, both thousandths of the word
 #define KPM_STAT_IMAGE		2		// the image index of level 0's picture (an int32_t)
 #define KPM_STAT_VALUES		3
-#define KPM_STAT_PACK_SHAPE(stat, word, levels)	((int32_t)((stat) | (word) << 8 | (levels) << 16))
-#define KPM_STAT_PACK_EDGES(limit, hold)		((int32_t)((limit) | (hold) << 16))
+#define KPM_STAT_PACK_SOURCE(stat, word, levels)	((int32_t)((stat) | (word) << 8 | (levels) << 16))
+#define KPM_STAT_PACK_THRESHOLDS(limit, hold)		((int32_t)((limit) | (hold) << 16))
 #define KPM_STAT_INDEX(v)		((int32_t)((uint32_t)(v) & 255))
 #define KPM_STAT_WORD(v)		((int32_t)((uint32_t)(v) >> 8 & 255))
 #define KPM_STAT_LEVELS(v)		((int32_t)((uint32_t)(v) >> 16 & 255))

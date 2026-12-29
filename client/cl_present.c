@@ -221,25 +221,25 @@ static const int *CL_PresentStatValues (int *floats)
 	return &cl.frame.movevalues[v.present->stat_value];		// 0 to num_values - KPM_STAT_VALUES (checked at load)
 }
 
-// unpacks the stat, the record word and the number of levels from the movement value shape into r. true when each is
-// in its range and the word is one of the record's float words (below floats)
-static qboolean CL_PresentStatShape (int32_t shape, int floats, clstatrule_t *r)
+// unpacks the stat, the record word and the number of levels from the movement value source into r. true when each
+// is in its range and the word is below floats, the record's count of float words
+static qboolean CL_PresentStatSource (int32_t source, int floats, clstatrule_t *r)
 {
-	r->stat = KPM_STAT_INDEX (shape);
-	r->word = KPM_STAT_WORD (shape);
-	r->levels = KPM_STAT_LEVELS (shape);
-	return !KPM_STAT_RESERVED (shape) && r->stat >= CL_STAT_FIRST && r->stat <= KPM_STAT_MAX_STAT
+	r->stat = KPM_STAT_INDEX (source);
+	r->word = KPM_STAT_WORD (source);
+	r->levels = KPM_STAT_LEVELS (source);
+	return !KPM_STAT_RESERVED (source) && r->stat >= CL_STAT_FIRST && r->stat <= KPM_STAT_MAX_STAT
 		&& r->word < floats && r->levels >= 1 && r->levels <= KPM_STAT_MAX_LEVELS;
 }
 
-// unpacks the limit and the hold from the movement value edges into r, whose levels are set. true when both are in
-// range and every picture, from level 0's (image) to the top level's, is one of the level's images
-static qboolean CL_PresentStatEdges (int32_t edges, int32_t image, clstatrule_t *r)
+// unpacks the limit and the hold from the movement value thresholds into r, whose levels are already set. true when
+// both are in range and every picture, from level 0's (image) to the top level's, is one of the level's images
+static qboolean CL_PresentStatThresholds (int32_t thresholds, int32_t image, clstatrule_t *r)
 {
 	int		top;
 
-	r->limit = KPM_STAT_LIMIT (edges);
-	r->hold = KPM_STAT_HOLD (edges);
+	r->limit = KPM_STAT_LIMIT (thresholds);
+	r->hold = KPM_STAT_HOLD (thresholds);
 	if (r->limit > CL_STAT_WHOLE || r->hold * r->levels >= CL_STAT_WHOLE || (r->limit && r->hold >= r->limit)
 		|| image < 1 || image >= MAX_IMAGES)
 		return false;
@@ -288,8 +288,8 @@ void CL_PresentStatFrame (clpredstat_t *stat)
 	int				floats = 0, last, level = -1;
 
 	values = CL_PresentStatValues (&floats);
-	if (values && CL_PresentStatShape (values[KPM_STAT_SHAPE], floats, &r)
-		&& CL_PresentStatEdges (values[KPM_STAT_EDGES], values[KPM_STAT_IMAGE], &r))
+	if (values && CL_PresentStatSource (values[KPM_STAT_SOURCE], floats, &r)
+		&& CL_PresentStatThresholds (values[KPM_STAT_THRESHOLDS], values[KPM_STAT_IMAGE], &r))
 	{
 		last = stat->on && !memcmp (values, stat->rule, sizeof(stat->rule)) ? stat->level : -1;
 		memcpy (&word, &cl.pred.state.words[r.word], sizeof(word));
@@ -312,7 +312,7 @@ qboolean CL_PresentStat (int index, int *value)
 {
 	const clpredstat_t	*s = &cl.predstat;
 
-	if (!s->on || index != KPM_STAT_INDEX (s->rule[KPM_STAT_SHAPE]))
+	if (!s->on || index != KPM_STAT_INDEX (s->rule[KPM_STAT_SOURCE]))
 		return false;
 	*value = s->rule[KPM_STAT_IMAGE] + s->level;
 	return true;
