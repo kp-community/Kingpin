@@ -908,7 +908,7 @@ typedef struct
 	int				pbr, begun_pbr;			// the run is a pbr material's (the pbr program)
 } rm_runs_t;
 
-static float	rm_cutoff = -1;			// the alpha test of a run whose material has none (-1: off); alpha = mask's cutoff in a depth-first pass
+static float	rm_default_cutoff = -1;	// the alpha test cutoff of a run whose material sets none (-1: no alpha test)
 
 // the MATX uniforms of glTF material gx (1 + index) for the run; gx 0: the variant is not used
 static void RM_SetMatx (const rmodel_t *rm, rmg_draw_t *g, int gx, int own, int cull_mode)
@@ -1024,7 +1024,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 		const rm_mesh_t	*mesh = &rm->meshes[c];
 		image_t			*skin = NULL;
 		int				mat = -1, own_img = 0, gx = 0, ds = 0, own = 0, pbr = 0;
-		float			am = rm_cutoff;
+		float			am = rm_default_cutoff;
 		const rm_material_t	*gm = mesh->material > 0 ? &rm->materials[mesh->material - 1] : NULL;
 
 		if (objects && RM_ObjectHidden (mesh->object, mask))
@@ -1306,19 +1306,14 @@ static void RM_ShadeOneColour (const rmodel_t *rm, const entity_t *ent, rmg_draw
 		RM_ShadeBackFaces (props, draw, normal);
 }
 
-/*
-RF2_SURF_ALPHA ("the alpha channel as transparent instead of reflection") on a model whose skin's alpha would be its reflection
-(RF_REFL_MAP): the model waits for the translucent pass, which draws it blended by that alpha and without depth writes, so its own
-faces would cover each other in the file's order, the far over the near. Its depth goes first, without colour, where the skin is at
-least as opaque as alpha = mask's cutoff; the blended draw then shows the near faces there, and the soft edges still blend. Not for an
-entity that fades (RF_TRANSLUCENT, set by RF2_PASSALPHA too): what is behind it shows on purpose.
-*/
-static int RM_DepthFirst (const entity_t *ent, int pass)
+// An RF2_SURF_ALPHA model with an alpha skin (RF_REFL_MAP) is blended without depth writes, so its far faces could draw over
+// its near ones. Drawing its depth first prevents that. A fading entity (RF_TRANSLUCENT) is left out: what is behind it must show.
+static int RM_DrawsDepthFirst (const entity_t *ent, int pass)
 {
 	return pass == 0 && (ent->renderfx2 & RF2_SURF_ALPHA) && (ent->flags & RF_REFL_MAP) && !(ent->flags & RF_TRANSLUCENT);
 }
 
-// RM_DepthFirst's depth: the draw's runs with colour writes off, depth writes on and alpha = mask's cutoff
+// draws only the model's depth, where its skin is at least as opaque as alpha = mask's default cutoff
 static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw, int has_parts, int spec_ok)
 {
 	GLboolean	depth_write;
@@ -1326,9 +1321,9 @@ static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *
 	qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
 	qglColorMask (GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
 	qglDepthMask (GL_TRUE);
-	rm_cutoff = RMP_MASK_CUTOFF;
+	rm_default_cutoff = RMP_MASK_CUTOFF;
 	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, ent->invisible_objects, 1, spec_ok);
-	rm_cutoff = -1;
+	rm_default_cutoff = -1;
 	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	qglDepthMask (depth_write);
 }
@@ -1599,9 +1594,9 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 		RM_Blend3Check (rm, ent, frames3, weights, ent_backlerp, move_delta);
 	}
 
-	// 6. submission, after the depth alone for an RF2_SURF_ALPHA model
+	// 6. submission
 	RM_PropsDraw (rm, draw, pass);
-	if (RM_DepthFirst (ent, pass))
+	if (RM_DrawsDepthFirst (ent, pass))
 		RM_SubmitDepthFirst (rm, ent, draw, has_parts, spec_ok);
 	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, hidden_mask, pass == 0, spec_ok);
 

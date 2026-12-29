@@ -342,8 +342,8 @@ def _props_models(root: Path, ball: formats.AliasMesh, box: formats.AliasMesh, s
 
 
 def _alpha_pair(root: Path) -> None:
-    """two boxes one behind the other, the near one (-x) first in the file, with a skin of opaque, half-opaque and
-    transparent cells: an alpha-skinned prop (a stack of pallets, a tree top)"""
+    """two boxes one behind the other, the near one (-x) first in the file. The skin has opaque, half-opaque and
+    transparent cells, like a prop with an alpha skin (a stack of pallets, a tree top)"""
     near, far = (0, (-20, -12, 0), (-4, 12, 24)), (0, (4, -12, 0), (20, 12, 24))
     pair = formats.AliasMesh.boxes([near, far], [[(0, 0, 0)] * 2])
     cells = [(230, 150, 50, 255), (60, 60, 60, 0), (40, 120, 220, 128), (230, 150, 50, 255)]
