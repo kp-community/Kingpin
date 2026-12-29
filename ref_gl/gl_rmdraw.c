@@ -520,7 +520,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 				if (flash_type == 0x66)
 					flash_type = flash_types[Q_rand () % 3];
 				view_flash.image = spr_images[flash_type];
-				memcpy (view_flash.matrix, GLS_Matrix (GL_MODELVIEW), sizeof(view_flash.matrix));
+				memcpy (view_flash.matrix, GLM_ModelView (), sizeof(view_flash.matrix));
 				VectorSet (view_flash.right, 0, 0, 1);
 				VectorSet (view_flash.up, 0, -1, 0);
 				view_flash.active = 1;
@@ -2096,13 +2096,16 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		qglDepthRange (gldepthmin, gldepthmin + 0.3 * (gldepthmax - gldepthmin));
 	if (is_weapon)
 	{
+		double	frustum[16];
+
 		// the weapon's own projection (its field of view and near plane)
 		qglMatrixMode (GL_PROJECTION);
 		qglPushMatrix ();
 		qglLoadIdentity ();
 		if (left_handed)
 			qglScalef (-1, 1, 1);
-		R_GunPerspective (R_GunNear ());
+		R_GunPerspective (frustum, R_GunNear ());
+		GLM_MulTop (GLM_PROJECTION, frustum);
 		qglMatrixMode (GL_MODELVIEW);
 		if (left_handed)
 			qglCullFace (GL_BACK);

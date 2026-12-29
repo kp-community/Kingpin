@@ -38,6 +38,7 @@ See the GNU General Public License for more details.
  */
 #include <stdatomic.h>
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_imgenc.h"
 #include "gl_crash.h"
 #include "ref_build.h"
@@ -1364,6 +1365,7 @@ static void CR_BugShot (void)
 	rgb = (byte *)malloc (vid.width * vid.height * 3);
 	if (!rgb)
 		return;
+	GLQ_Flush ();
 	qglPixelStorei (GL_PACK_ALIGNMENT, 1);
 	qglReadBuffer (GL_BACK);
 	qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, rgb);

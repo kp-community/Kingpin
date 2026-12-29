@@ -551,7 +551,7 @@ void R_ReadHostRefdef (refdef_t *to, const refdef_t *host);	// the host's refdef
 extern	float	r_farplane;	// the far plane of the view's projection (R_SetupGL)
 float R_SkySize (void);		// for the map loaded
 float R_FarPlane (void);
-void MYgluPerspective (GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);
+void MYgluPerspective (double *f, GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);	// f = the view's frustum
 void R_SetupFog (void);
 void R_SetupGL (float zfar);
 void R_SetFrustum (void);
@@ -568,7 +568,7 @@ int SPR_Count (void);
 void R_DrawViewFlash (void);
 void R_BurnPickColor_f (void);
 float R_GunNear (void);					// r_gunnear, checked
-void R_GunPerspective (float zNear);	// the view weapon's projection (multiplies the current matrix)
+void R_GunPerspective (double *f, float zNear);	// f = the view weapon's frustum
 void GL_ScreenShot_f (void);
 void GL_Strings_f (void);
 void R_DrawBrushModel (entity_t *e);

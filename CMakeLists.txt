@@ -17,11 +17,14 @@
 # (cmake/downstream.cmake); empty by default.
 # -DKP_KPNP_DIR=<folder> builds libkpnp, the KPNP protocol library, from a checkout of it into the engine
 # (cmake/kpnp.cmake); empty by default.
+# -DKP_GL_CHECKS=ON builds the renderer with its test-only GL state checks (presets win32-glchecks and
+# linux-gcc-glchecks; tests/README.md); never in a build that ships.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
 
 option(KP_BUILD_TESTS "Build the tests (tests/) and register them with CTest" OFF)
+option(KP_GL_CHECKS "Build the renderer with its test-only GL state checks" OFF)
 
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)

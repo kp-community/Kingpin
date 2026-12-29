@@ -131,6 +131,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	int		oldcap = gl_upload_cap;
 	imagetype_t	type = image->type;
 
+	GLQ_Flush ();
 	gl_upload_lightclass = GL_LightClass (image);
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
@@ -332,6 +333,7 @@ void GL_UpdateAnisotropy (void)
 	gl_anisotropy->modified = false;
 	if (!glcaps.max_anisotropy)
 		return;
+	GLQ_Flush ();
 	for (i=0, glt=gltextures ; i<numgltextures ; i++, glt++)
 	{
 		if (glt->type != it_pic && glt->type != it_sky)
@@ -364,6 +366,7 @@ void GL_TextureMode (char *modename)
 
 	gl_filter_min = modes[mode].minimize;
 	gl_filter_max = modes[mode].maximize;
+	GLQ_Flush ();
 
 	// re-filter every mipmapped texture; an image with its own fixed filter keeps it
 	for (index = 0, image = gltextures ; index < numgltextures ; index++, image++)
@@ -479,6 +482,7 @@ int	scrap_uploads;
 
 void Scrap_Upload (void)
 {
+	GLQ_Flush ();
 	scrap_uploads++;
 	GL_Bind(scrap_textures[0]);
 	GL_Upload8 (scrap_texels[0], BLOCK_WIDTH, BLOCK_HEIGHT, false, false );
@@ -2099,6 +2103,7 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	GL_PbrTables ();
 	if (strlen (name) >= sizeof(image->name) || w <= 0 || h <= 0)
 		return NULL;
+	GLQ_Flush ();
 	if (uw > cap || uh > cap)
 	{
 		if (uw >= uh)
@@ -2694,6 +2699,7 @@ not loaded uses the missing-texture picture's: those two stay
 */
 static void GL_FreeImage (image_t *image)
 {
+	GLQ_Flush ();
 	if (image->tint_of)
 		image->tint_of->tint = NULL;
 	if (image->tint)

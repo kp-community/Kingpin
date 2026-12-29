@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_misc.c
 
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_imgenc.h"
 
 /*
@@ -234,6 +235,7 @@ void GL_ScreenShot_f (void)
 	if (!pixels)
 		return;
 
+	GLQ_Flush ();
 	qglPixelStorei (GL_PACK_ALIGNMENT, 1);
 	qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
 

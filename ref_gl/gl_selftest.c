@@ -74,6 +74,7 @@ static void GL_SelfTest_f (void)
 	}
 	Step ("GPU path available (GL 2.1, GLSL 1.20)", 1);
 
+	GLV_LegacyBegin ("GL_SelfTest_f");
 	while (qglGetError () != GL_NO_ERROR)
 		;
 	saved_prog = GetI (GLC_CURRENT_PROGRAM);
@@ -201,6 +202,7 @@ static void GL_SelfTest_f (void)
 	Step ("GL state restored", ok);
 	Step ("no GL error", qglGetError () == GL_NO_ERROR);
 	ri.Con_Printf (PRINT_ALL, "gl_selftest: %s (%d failed)\n", st_fail ? "FAILED" : "all passed", st_fail);
+	GLV_LegacyEnd ();
 }
 
 void GLC_SelfTest_Register (void)

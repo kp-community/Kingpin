@@ -635,6 +635,8 @@ def main() -> int:
         help="play the retail scenes with each map replaced by its QBSP twin, in a scratch copy of --retail-game "
         "(the hashes are the same; implies --data any)",
     )
+    y.add_argument("--gl-audit", action="store_true", help="fail a scene on a GL audit line (a KP_GL_CHECKS build)")
+    y.add_argument("--gl-core", action="store_true", help="a core context; count its GL errors (KP_GL_CHECKS)")
     li = sub.add_parser("list", help="list the scenes")
     li.add_argument("--names", action="store_true", help="name, expectation and data only")
     a = p.parse_args()

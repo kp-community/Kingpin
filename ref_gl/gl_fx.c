@@ -130,7 +130,7 @@ void FXD_Draw (const char *path, GLenum prim, int nverts, const void *bytes, int
 	fog = qglIsEnabled (GL_FOG);
 	dtest = qglIsEnabled (GL_DEPTH_TEST);
 	qglGetIntegerv (GL_DEPTH_WRITEMASK, &dmask);
-	if (glcaps.gl21)
+	if (glcaps.gl33)
 		qglGetIntegerv (GLC_CURRENT_PROGRAM, &prog);
 	qglGetTexEnviv (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, &envmode);
 	qglGetIntegerv (GL_SHADE_MODEL, &shade);
@@ -883,7 +883,7 @@ void FX_Flush (void)
 	if (fxd_on)
 		FXD_Draw (fx_path, FX_GLPrim (fx_prim), fx_count, fx_verts, fx_count * vs);
 	// S2: the vertices go through one stream buffer, the quad indices are a static buffer (same bytes, same draws as client arrays)
-	if (!fx_vbo.id && GLC_OkForGpuPath () && glcaps.map_buffer_range)
+	if (!fx_vbo.id && GLC_OkForGpuPath ())
 	{
 		GLB_CreateStream (&fx_vbo, GLC_ARRAY_BUFFER, FX_STREAMBYTES);
 		GLB_CreateStatic (&fx_ibo, GLC_ELEMENT_ARRAY_BUFFER, fx_quadidx, sizeof (fx_quadidx));

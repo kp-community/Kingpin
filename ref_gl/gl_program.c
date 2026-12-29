@@ -325,3 +325,20 @@ void GLP_InvalidateCache (void)
 {
 	cur_program = (unsigned) -1;
 }
+
+// GLSL 3.30 programs: none are built yet
+qboolean GLP_BuildCore (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
+{
+	return false;
+}
+
+void GLP_CommitModel (void)
+{
+}
+
+const char *GLP_CurrentName (void)
+{
+	if (cur_program == (unsigned) -1)
+		return "unknown";
+	return cur_program ? "a GLSL 1.20 program" : "none";
+}

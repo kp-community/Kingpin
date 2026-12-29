@@ -1,0 +1,3 @@
+# The replay scenes that draw with no GL error in an OpenGL 3.3 core context (run.py --gl-core, a KP_GL_CHECKS build):
+# one scene name per line. A scene listed here fails the core run on any GL error; the others are reported with their
+# counts. Each stage of the move to the core profile adds the scenes it makes clean.

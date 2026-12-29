@@ -62,9 +62,6 @@ void   (APIENTRY *qglDisableVertexAttribArray) (GLuint);
 void   (APIENTRY *qglVertexAttribPointer) (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
 void   (APIENTRY *qglGetVertexAttribiv) (GLuint, GLenum, GLint *);
 
-/* optional entry points: only their presence is recorded for now, no client calls them yet */
-static void *opt_bind_vertex_array, *opt_draw_elements_base_vertex, *opt_vertex_attrib_divisor, *opt_draw_elements_instanced;
-
 /* glGetStringi (GL 3.0): the extension list one name at a time, loaded by GLC_Init when the version has it */
 static const GLubyte * (APIENTRY *qglGetStringi) (GLenum, GLuint);
 #define GLC_NUM_EXTENSIONS	0x821D
@@ -159,7 +156,7 @@ void GLC_Init (void)
 	ver = (const char *) qglGetString (GL_VERSION);
 	GLC_ParseVersion (ver, &glcaps.version_major, &glcaps.version_minor);
 	ver_num = glcaps.version_major * 10 + glcaps.version_minor;
-	glcaps.gl21 = ver_num >= 21;
+	glcaps.gl33 = ver_num >= 33;
 	*(void **) &qglGetStringi = ver_num >= 30 ? QGL_GetProcAddress ("glGetStringi") : NULL;
 
 	if (glcaps.version_major >= 2)
@@ -168,11 +165,11 @@ void GLC_Init (void)
 		if (qglGetError () != GL_NO_ERROR)
 			glslver = NULL;
 		GLC_ParseVersion (glslver, &glcaps.glsl_major, &glcaps.glsl_minor);
-		glcaps.glsl120 = glcaps.glsl_major * 100 + glcaps.glsl_minor >= 120;
+		glcaps.glsl330 = glcaps.glsl_major * 100 + glcaps.glsl_minor >= 330;
 	}
 
 	/* required entry points: core names only */
-	if (glcaps.gl21)
+	if (glcaps.gl33)
 	{
 		LOAD (qglGenBuffers, "glGenBuffers");
 		LOAD (qglDeleteBuffers, "glDeleteBuffers");
@@ -207,8 +204,8 @@ void GLC_Init (void)
 		LOAD (qglVertexAttribPointer, "glVertexAttribPointer");
 		LOAD (qglGetVertexAttribiv, "glGetVertexAttribiv");
 	}
-	glcaps.entry_points = glcaps.gl21 && missing == 0;
-	glcaps.gpu_ok = glcaps.gl21 && glcaps.glsl120 && glcaps.entry_points;
+	glcaps.entry_points = glcaps.gl33 && missing == 0;
+	glcaps.gpu_ok = glcaps.gl33 && glcaps.glsl330 && glcaps.entry_points;
 
 	if (glcaps.entry_points)
 	{
@@ -230,36 +227,8 @@ void GLC_Init (void)
 	glcaps.max_texture_units = GLC_GetInt (GLC_MAX_TEXTURE_UNITS, 0);
 	glcaps.max_texture_size = GLC_GetInt (GL_MAX_TEXTURE_SIZE, 0);
 
-	/* optional features: core version or extension, loaded by their unsuffixed names (identical for ARB and core) */
 	if (glcaps.entry_points)
-	{
-		if (ver_num >= 30 || GLC_HaveExt ("GL_ARB_map_buffer_range"))
-		{
-			*(void **) &qglMapBufferRange = QGL_GetProcAddress ("glMapBufferRange");
-			glcaps.map_buffer_range = qglMapBufferRange != NULL;
-		}
-		if (ver_num >= 30 || GLC_HaveExt ("GL_ARB_vertex_array_object"))
-		{
-			opt_bind_vertex_array = QGL_GetProcAddress ("glBindVertexArray");
-			glcaps.vertex_array_object = opt_bind_vertex_array != NULL && QGL_GetProcAddress ("glGenVertexArrays") != NULL;
-		}
-		if (ver_num >= 32 || GLC_HaveExt ("GL_ARB_draw_elements_base_vertex"))
-		{
-			opt_draw_elements_base_vertex = QGL_GetProcAddress ("glDrawElementsBaseVertex");
-			glcaps.draw_elements_base_vertex = opt_draw_elements_base_vertex != NULL;
-		}
-		if (ver_num >= 33 || GLC_HaveExt ("GL_ARB_instanced_arrays"))
-		{
-			// ARB names carry a suffix here, the one place where a name other than the core one is looked up
-			opt_vertex_attrib_divisor = QGL_GetProcAddress ("glVertexAttribDivisor");
-			if (!opt_vertex_attrib_divisor)
-				opt_vertex_attrib_divisor = QGL_GetProcAddress ("glVertexAttribDivisorARB");
-			opt_draw_elements_instanced = QGL_GetProcAddress ("glDrawElementsInstanced");
-			if (!opt_draw_elements_instanced)
-				opt_draw_elements_instanced = QGL_GetProcAddress ("glDrawElementsInstancedARB");
-			glcaps.instanced_arrays = opt_vertex_attrib_divisor != NULL && opt_draw_elements_instanced != NULL;
-		}
-	}
+		*(void **) &qglMapBufferRange = QGL_GetProcAddress ("glMapBufferRange");
 
 	if (GLC_HaveExt ("GL_EXT_texture_filter_anisotropic"))
 	{
@@ -307,6 +276,8 @@ void GLC_Shutdown (void)
 	if (glcaps.entry_points)
 	{
 		GLV_Reset ();		// leave the context without arrays, buffers or a program
+		GLQ_Shutdown ();
+		GLU_Shutdown ();
 		GLP_FreeAll ();
 		GLB_FreeAll ();
 	}
@@ -338,14 +309,11 @@ void GLC_Print (void)
 		R_Printf (PRINT_DEVELOPER, "GL layer: GPU path available\n");
 	else
 		R_Printf (PRINT_ALL, "WARNING: GL layer: GPU path NOT available (%s%s)\n", GLC_RequirementText (),
-			glcaps.gl21 && !glcaps.entry_points ? ", entry points missing" : "");
+			glcaps.gl33 && !glcaps.entry_points ? ", entry points missing" : "");
 	R_Printf (PRINT_ALL, "...limits: attribs %d, vs uniforms %d, fs uniforms %d, varyings %d, tex units %d, tex image units %d, tex size %d, elements %d/%d\n",
 		glcaps.max_vertex_attribs, glcaps.max_vertex_uniform_components, glcaps.max_fragment_uniform_components, glcaps.max_varying_floats,
 		glcaps.max_texture_units, glcaps.max_texture_image_units, glcaps.max_texture_size, glcaps.max_elements_vertices, glcaps.max_elements_indices);
 	R_Printf (PRINT_ALL, "...anisotropic filtering: %s (max %.0f)\n", glcaps.max_anisotropy ? "yes" : "no", glcaps.max_anisotropy);
-	R_Printf (PRINT_ALL, "...optional: map_buffer_range %s, vertex_array_object %s, draw_elements_base_vertex %s, instanced_arrays %s\n",
-		glcaps.map_buffer_range ? "yes" : "no", glcaps.vertex_array_object ? "yes" : "no",
-		glcaps.draw_elements_base_vertex ? "yes" : "no", glcaps.instanced_arrays ? "yes" : "no");
 	if (glcaps.pbr_ok)
 		R_Printf (PRINT_DEVELOPER, "pbr materials: available\n");
 	else

@@ -84,6 +84,7 @@ static void FT_Begin (int inheritfunc)
 	vec3_t	p[4], fwd, right, up;
 	int		i;
 
+	GLV_LegacyBegin ("FT_Begin");
 	while (qglGetError () != GL_NO_ERROR)
 		;
 	memset (&r_newrefdef, 0, sizeof (r_newrefdef));
@@ -103,7 +104,7 @@ static void FT_Begin (int inheritfunc)
 	R_SetFrustum ();
 	gldepthmin = 0;
 	gldepthmax = 1;
-	if (glcaps.gl21)
+	if (glcaps.gl33)
 	{
 		GLP_Use (NULL);
 		GLV_Reset ();
@@ -176,6 +177,7 @@ static void FT_End (void)
 	ft_ntiles++;
 	if (ft_ntiles >= FT_MAXTILES)
 		FT_FlushMosaic ();
+	GLV_LegacyEnd ();
 }
 
 /*

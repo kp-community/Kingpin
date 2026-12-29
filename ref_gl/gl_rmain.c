@@ -210,7 +210,7 @@ void R_SetupFog (void)
 	overlay_fog = OVL_Fog (color, &density);
 	if (!gl_fog->value || overlay_fog == 2)
 	{
-		qglDisable (GL_FOG);
+		GLU_SetFog (false, NULL, 0);
 		return;
 	}
 
@@ -219,16 +219,8 @@ void R_SetupFog (void)
 		VectorCopy (map_fog_color, color);
 		density = map_fog_density;
 	}
-	color[3] = 1;
 
-	qglEnable (GL_FOG);
-	qglFogi (GL_FOG_MODE, GL_EXP);
-	qglFogfv (GL_FOG_COLOR, color);
-	qglFogf (GL_FOG_DENSITY, density);
-	qglHint (GL_FOG_HINT, GL_DONT_CARE);
-	qglFogf (GL_FOG_START, 1);
-	qglFogf (GL_FOG_END, 5);
-
+	GLU_SetFog (true, color, density);
 	qglClearColor (color[0], color[1], color[2], 1);
 }
 
@@ -1013,8 +1005,8 @@ void R_SetupFrame (void)
 }
 
 
-// the frustum of MYgluPerspective with the stereo shift given in near-plane units
-static void R_PerspectiveShift( GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar, GLdouble shift )
+// f = the frustum of MYgluPerspective with the stereo shift given in near-plane units
+static void R_PerspectiveShift( double *f, GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar, GLdouble shift )
 {
    GLdouble xmin, xmax, ymin, ymax;
 
@@ -1027,23 +1019,14 @@ static void R_PerspectiveShift( GLdouble fovy, GLdouble aspect, GLdouble zNear, 
    xmin += shift;
    xmax += shift;
 
-   // the frustum matrix built on the CPU and loaded, so GL and the CPU copy (gl_glstate.c) hold the same
-   // floats; glFrustum gave a matrix that differed in the last bits between runs of one build
-   {
-      double	f[16];
-      float		m[16];
-
-      GLS_FrustumMatrix (f, xmin, xmax, ymin, ymax, zNear, zFar);
-      memcpy (m, GLS_Matrix (GL_PROJECTION), sizeof (m));
-      GLS_Mul (m, f);
-      qglLoadMatrixf (m);
-   }
+   GLM_FrustumMatrix (f, xmin, xmax, ymin, ymax, zNear, zFar);
 }
 
-void MYgluPerspective( GLdouble fovy, GLdouble aspect,
+// f = the view's frustum, for GLM_MulTop
+void MYgluPerspective( double *f, GLdouble fovy, GLdouble aspect,
 		     GLdouble zNear, GLdouble zFar )
 {
-	R_PerspectiveShift (fovy, aspect, zNear, zFar, -( 2 * gl_state.camera_separation ) / zNear);
+	R_PerspectiveShift (f, fovy, aspect, zNear, zFar, -( 2 * gl_state.camera_separation ) / zNear);
 }
 
 /*
@@ -1052,8 +1035,8 @@ R_GunNear / R_GunPerspective
 
 The view weapon's projection: the field of view it had (gun_fov_y when the client gives one, else fov_y), far 4096, the near plane given
 (r_gunnear for the weapon's own draws, 4 for the muzzle flash). The stereo shift is scaled so that the picture moves between the eyes as
-the view's does: -(2 sep) / R_ZNEAR near-plane units at near R_ZNEAR is -(2 sep) n / R_ZNEAR^2 at near n. Multiplies the current (projection)
-matrix, as MYgluPerspective does.
+the view's does: -(2 sep) / R_ZNEAR near-plane units at near R_ZNEAR is -(2 sep) n / R_ZNEAR^2 at near n. Fills the frustum f, as
+MYgluPerspective does.
 =============
 */
 cvar_t	*r_gunnear;
@@ -1083,11 +1066,11 @@ float R_GunNear (void)
 	return good;
 }
 
-void R_GunPerspective (float zNear)
+void R_GunPerspective (double *f, float zNear)
 {
 	float	fovy = ( r_newrefdef.gun_fov_y > 0 && r_newrefdef.gun_fov_y != r_newrefdef.fov_y ) ? r_newrefdef.gun_fov_y : r_newrefdef.fov_y;
 
-	R_PerspectiveShift (fovy, ( float ) r_newrefdef.width / r_newrefdef.height, zNear, 4096,
+	R_PerspectiveShift (f, fovy, ( float ) r_newrefdef.width / r_newrefdef.height, zNear, 4096,
 		-( 2 * gl_state.camera_separation ) / R_ZNEAR * ( zNear / R_ZNEAR ));
 }
 
@@ -1127,41 +1110,33 @@ The view's viewport, projection (far plane zfar) and modelview
 void R_SetupGL (float zfar)
 {
 	float	screenaspect;
-//	float	yfov;
+	double	frustum[16];
 
-	//
-	// set up viewport
-	//
 	PROF_BEGIN (PROF_SETUP_VPPROJ);
-	qglViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
+	GLU_SetViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
 
-	//
-	// set up projection matrix
-	//
-    screenaspect = (float)r_newrefdef.width/r_newrefdef.height;
-//	yfov = 2*atan((float)r_newrefdef.height/r_newrefdef.width)*180/M_PI;
-	qglMatrixMode(GL_PROJECTION);
-    qglLoadIdentity ();
-    r_farplane = zfar;
-    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  R_ZNEAR,  zfar);
+	screenaspect = (float)r_newrefdef.width/r_newrefdef.height;
+	r_farplane = zfar;
+	MYgluPerspective (frustum, r_newrefdef.fov_y, screenaspect, R_ZNEAR, zfar);
+	GLM_Identity (GLM_PROJECTION);
+	GLM_MulTop (GLM_PROJECTION, frustum);
 
 	qglCullFace(GL_FRONT);
 	PROF_END (PROF_SETUP_VPPROJ);
 
 	PROF_BEGIN (PROF_SETUP_MVBUILD);
-	qglMatrixMode(GL_MODELVIEW);
 	// the view matrix built on the CPU in the order of the 1999 calls (identity, rotate -90 x, rotate 90 z,
 	// roll, pitch, yaw, translate) and loaded; it is r_world_matrix, which used to be read back with glGetFloatv (a driver stall)
 	{
 		float	m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
 
-		GLS_Rotate (m, -90, 1, 0, 0);	    // put Z going up
-		GLS_Rotate (m, 90, 0, 0, 1);	    // put Z going up
-		GLS_Rotate (m, -r_newrefdef.viewangles[2], 1, 0, 0);
-		GLS_Rotate (m, -r_newrefdef.viewangles[0], 0, 1, 0);
-		GLS_Rotate (m, -r_newrefdef.viewangles[1], 0, 0, 1);
-		GLS_Translate (m, -r_newrefdef.vieworg[0], -r_newrefdef.vieworg[1], -r_newrefdef.vieworg[2]);
-		qglLoadMatrixf (m);
+		GLM_RotateM (m, -90, 1, 0, 0);	    // put Z going up
+		GLM_RotateM (m, 90, 0, 0, 1);	    // put Z going up
+		GLM_RotateM (m, -r_newrefdef.viewangles[2], 1, 0, 0);
+		GLM_RotateM (m, -r_newrefdef.viewangles[0], 0, 1, 0);
+		GLM_RotateM (m, -r_newrefdef.viewangles[1], 0, 0, 1);
+		GLM_TranslateM (m, -r_newrefdef.vieworg[0], -r_newrefdef.vieworg[1], -r_newrefdef.vieworg[2]);
+		GLM_Load (GLM_VIEW, m);
 		memcpy (r_world_matrix, m, sizeof (r_world_matrix));
 	}
 
@@ -1467,11 +1442,9 @@ void R_Set2DScale (float s)
 	if ( s < 1 )
 		s = 1;
 	r_2dscale = s;
-	qglMatrixMode(GL_PROJECTION);
-	qglLoadIdentity ();
-	qglOrtho  (0, vid.width / s, vid.height / s, 0, -99999, 99999);
-	qglMatrixMode(GL_MODELVIEW);
-	qglLoadIdentity ();
+	GLM_Identity (GLM_PROJECTION);
+	GLM_Ortho (0, vid.width / s, vid.height / s, 0, -99999, 99999);
+	GLM_Identity (GLM_VIEW);
 }
 
 void	R_SetGL2D (void)
@@ -1535,8 +1508,11 @@ void R_SetLightLevel (void)
 
 void R_RenderFrame (refdef_t *refdef)
 {
+	GLQ_Flush ();
+	GLV_LegacyBegin ("R_RenderFrame");
 	R_RenderView( refdef );
 	RM_PoseFrameEnd ();
+	GLV_LegacyEnd ();
 	PROF_BEGIN (PROF_LIGHTLEVEL_2D);
 	R_SetLightLevel ();
 	R_SetGL2D ();
@@ -1822,9 +1798,12 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		return -1;
 	}
 
-	// the GL state tracker (wraps the matrix, blend and fog entry points)
+	// the GL state trackers: the matrices, the blend function and the fog (they wrap qgl entry points)
 	GLS_Install ();
 	GLS_Reset ();
+	GLM_Install ();
+	GLM_Reset ();
+	GLV_AuditInstall ();
 
 	// initialize OS-specific parts of OpenGL
 	if ( !glimp->Init( hinstance, hWnd ) )
@@ -1913,7 +1892,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...Multi-Texture support not found\n" );
 	}
 
-	// the GL 2.1 core entry points, buffers and programs
+	// the OpenGL 3.3 entry points, buffers and programs
 	GLC_Init ();
 	GLD_Init ();
 	if ( !GLC_OkForGpuPath () )
@@ -1921,6 +1900,8 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
 		return -1;
 	}
+	GLU_Init ();
+	GLE_Init ();
 
 	GL_SetDefaultState();
 
@@ -2000,6 +1981,7 @@ R_BeginFrame
 */
 void R_BeginFrame (float camera_separation)
 {
+	GLQ_Flush ();
 	gl_state.camera_separation = camera_separation;
 
 	GL_ClarityCheckCvars ();
@@ -2233,6 +2215,8 @@ GetRefAPI
 
 void R_EndFrame (void)
 {
+	GLQ_Flush ();
+
 	// the burn_pickcolor colour swatch, in the 2D state of the end of the frame
 	if (burn_enabled->value)
 	{

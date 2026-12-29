@@ -18,10 +18,9 @@ See the GNU General Public License for more details.
  *
  * Cached: bound array / element buffer, enabled generic attribute arrays and their pointers, current program (in
  * gl_program.c). Not cached, by design: textures (GL_Bind / GL_MBind own them), blend / depth / cull / alpha state.
- * Vertex array objects are detected (glcaps.vertex_array_object) but not used: the diffed attribute cache serves every
- * client with the same calls, and a VAO would also own the element binding which GLV_BindBuffer caches.
  *
  * GLV_SetStream only records what the next draw wants; GLV_Draw applies the difference to what is enabled / bound.
+ * The legacy brackets and the audit do nothing yet.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -176,4 +175,25 @@ void GLV_Invalidate (void)
 	memset (want_on, 0, sizeof (want_on));
 	cache_known = 0;
 	GLP_InvalidateCache ();
+}
+
+void GLV_LegacyBegin (const char *where)
+{
+}
+
+void GLV_LegacyEnd (void)
+{
+}
+
+int GLV_LegacyDepth (void)
+{
+	return 0;
+}
+
+void GLV_Audit (const char *where)
+{
+}
+
+void GLV_AuditInstall (void)
+{
 }
