@@ -248,11 +248,9 @@ static local_t	local;		// the local words, which the step fills for the engine
 
 #define PRESENT_WHEEL(x, y)	{ x, y, BOTTOM }		// a wheel's point: forward, left and up from the origin
 
-// the presentation, one entry for each type: the chase camera (behind and above the eye, by speed; the direction it
-// follows the vehicle and the course by their own rates; the roll the lean gives), the field of view by speed, the look
-// into a turn, the shake, the wheels' smoke, two voices, and the turn to the player's aim (the camera follows the view's
-// yaw at 12 a second and stays 0.6 s after the player stops aiming; both are starting values a ride settles); the bike's
-// also a status-bar stat, from the numbers the game sets in movement values VALUE_STAT on
+// the presentation, one entry for each type: what the client shows of its own player, each effect under its
+// flag. The numbers of the turn to the player's aim (the camera follows the view's yaw at 12 a second and stays 0.6 s
+// after the player stops aiming) are starting values a ride settles
 static const kpm_present_t	present[2] =
 {
 	{	// the car

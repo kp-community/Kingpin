@@ -698,9 +698,8 @@ def hudstat_ticks(clrec: Path) -> list[re.Match[str] | None]:
 
 
 def hudstat_problem(sc: clscenes.Scene, play: Path) -> str:
-    """what the tick lines' hudstat=<stat>,<value>,<level> lack of the scene's hudstat checks: the number of runs of
-    consecutive ticks that hold it, whether the last tick does, the stat it names, the picture of level 0 (value minus
-    level) the same in every one, and the number of different levels; "" when nothing"""
+    """the first of the scene's hudstat checks that the tick lines' hudstat=<stat>,<value>,<level> fail; "" when none
+    (or the scene has none)"""
     if sc.hudstat_runs < 0:
         return ""
     ticks = hudstat_ticks(play / "clrec.txt")

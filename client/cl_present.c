@@ -152,7 +152,7 @@ static void CL_PresentSignals (clpresent_t *p)
 {
 	const kpm_present_t	*r = p->rules;
 	const float			*state[] = { p->velocity, cl.pred.origin, cl.pred.error, cl.pred.angles, cl.pred.view_vec };
-	int					on = r->flags & ~KPM_PRESENT_STAT;	// the stat is the layout's (CL_PresentStat)
+	int					on = r->flags & ~KPM_PRESENT_STAT;	// not the stat: the status bar reads it (CL_PresentStat)
 	int					i;
 
 	if ((on & KPM_PRESENT_LOOK) && !CL_PresentFloat (r->yaw_rate_word, -KPM_PRESENT_MAX_TURN, KPM_PRESENT_MAX_TURN,
@@ -207,8 +207,9 @@ qboolean CL_ModulePresent (clpresent_t *p)
 	return true;
 }
 
-// the movement values of the frame's predicted stat, and the record's float words (*floats), while the client predicts
-// its own player in a mode whose presentation has KPM_PRESENT_STAT and the predicted record is that mode's; else NULL
+// the three movement values that hold the predicted stat's numbers, or NULL when no stat is predicted this frame: the
+// client must be predicting its own player in a mode whose presentation has KPM_PRESENT_STAT, with a predicted record
+// of that mode. *floats gets the number of float words in the record
 static const int *CL_PresentStatValues (int *floats)
 {
 	movecode_view_t	v;
@@ -220,7 +221,8 @@ static const int *CL_PresentStatValues (int *floats)
 	return &cl.frame.movevalues[v.present->stat_value];		// 0 to num_values - KPM_STAT_VALUES (checked at load)
 }
 
-// the stat, the word and the levels of shape into r: true when each is in its range, the word below floats
+// unpacks the stat, the record word and the number of levels from the movement value shape into r. true when each is
+// in its range and the word is one of the record's float words (below floats)
 static qboolean CL_PresentStatShape (int32_t shape, int floats, clstatrule_t *r)
 {
 	r->stat = KPM_STAT_INDEX (shape);
@@ -230,8 +232,8 @@ static qboolean CL_PresentStatShape (int32_t shape, int floats, clstatrule_t *r)
 		&& r->word < floats && r->levels >= 1 && r->levels <= KPM_STAT_MAX_LEVELS;
 }
 
-// the limit and the hold of edges into r (its levels set): true when every level can be left and, from level 0's
-// picture image, the top picture is one of the level's images (MAX_IMAGES)
+// unpacks the limit and the hold from the movement value edges into r, whose levels are set. true when both are in
+// range and every picture, from level 0's (image) to the top level's, is one of the level's images
 static qboolean CL_PresentStatEdges (int32_t edges, int32_t image, clstatrule_t *r)
 {
 	int		top;
@@ -245,9 +247,9 @@ static qboolean CL_PresentStatEdges (int32_t edges, int32_t image, clstatrule_t 
 	return top < MAX_IMAGES;
 }
 
-// the level the word shows under r, with last the last frame's level (-1: none); -1 when the word is not a number. w,
-// the word held to 0 to 1, shows the limit picture (levels) from the limit, else floor (w * levels) held to
-// levels - 1; a level below last only once w is below last's lower edge less the hold
+// the level the record word shows under the rule r, or -1 when the word is not a number. The word is held to 0 to 1
+// and cut into r->levels equal levels; at or above the limit it shows one more, the limit picture. last is the last
+// frame's level (-1: none): the level drops below it only once the word is the hold below last's lower edge
 static int CL_PresentStatLevel (const clstatrule_t *r, float word, int last)
 {
 	double	w, edge;
@@ -274,7 +276,8 @@ static int CL_PresentStatLevel (const clstatrule_t *r, float word, int last)
 ===============
 CL_PresentStatFrame
 
-The last frame's level is kept while the stat stays on with the same three movement values.
+Works out this frame's level. The last frame's level counts for the hold only while the stat has stayed on with the
+same three movement values.
 ===============
 */
 void CL_PresentStatFrame (clpredstat_t *stat)

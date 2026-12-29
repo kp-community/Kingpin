@@ -232,7 +232,8 @@ def same_as_live(rec: Recording, out: Path) -> bool:
 
 
 def hudstat_problem(rec: Recording, demo: Path) -> str:
-    """the live play's ticks hold no hudstat= (the scene proves nothing), or the demo's play's do; "" when not"""
+    """what is wrong with the hudstat= fields: the live play's ticks hold none (the scene proves nothing), or the demo's
+    ticks hold one; "" when neither"""
     if not any(play.hudstat_ticks(rec.live / "clrec.txt")):
         return "the live play's ticks hold no hudstat="
     if any(play.hudstat_ticks(demo / "clrec.txt")):
