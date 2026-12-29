@@ -493,6 +493,9 @@ void Cbuf_Abort (void);
 qboolean Cbuf_Pending (void);
 // whether commands wait in the buffer for the next Cbuf_Execute (the test host's wakes)
 
+unsigned Cbuf_Runs (void);
+// how many times Cbuf_Execute has started (Key_Waiting: a key's command has run once the count moves on)
+
 //===========================================================================
 
 /*

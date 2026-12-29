@@ -1271,6 +1271,39 @@ def chat_messagemode() -> Scene:
 
 
 @scene
+def chat_key_burst() -> Scene:
+    """Key events that a stall delivers at once. The chat key's messagemode runs before the keys after it, so they
+    are typed into the chat line instead of running their bindings (s is +back), and the chat key's own letter is not
+    typed. A burst that ends with Enter says what it typed. A key held from before a burst is released in the chat
+    line it opens, and nothing stays held."""
+    s = new(chat_key_burst, frames=230)
+    s.sv(0, "cmdlog", 1)
+    s.cl(30, "bind t messagemode")
+    s.cl(31, "bind s +back")
+    s.cl(32, "bind w +forward")
+    s.cl(130, "host_input t+ =t s+ =s s- t-")
+    con(s, 140, "host_keydest", "host_chatline", "host_key enter")
+    s.cl(150, "host_input t+ =t h+ =h h- i+ =i i- enter+ enter- t-")
+    s.cl(160, "host_keydest")
+    s.cl(170, "host_keydown w")
+    s.cl(190, "host_input t+ =t w- x+ =x x- t-")
+    con(s, 200, "host_anykey after", "host_chatline", "host_key esc")
+    s.prints += [
+        "host_keydest message",
+        "host_chatline [s] 1",
+        'unnamed: "s"',
+        "host_keydest game",
+        'unnamed: "hi"',
+        "move 160 0 0 128",
+        "move 0 0 0 0",
+        "host_anykey after 0",
+        "host_chatline [x] 1",
+    ]
+    s.never += ["move -", 'unnamed: ""']
+    return s
+
+
+@scene
 def move_keys() -> Scene:
     """The movement keys are bound and held: forward, back, strafe left and right, jump and crouch, and forward with
     the run key. The game is told each change of the command's moves."""

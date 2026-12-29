@@ -35,6 +35,7 @@ typedef struct cmdalias_s
 cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
+static unsigned	cbuf_runs;		// how many times Cbuf_Execute has started (Cbuf_Runs)
 
 #define	ALIAS_LOOP_COUNT	1024		// alias expansions in one Cbuf_Execute: the one that reaches it and every later one is refused
 #define	ALIAS_LOOP_COUNT_SERVER	16		// the same for the expansions that run as server text, counted apart
@@ -363,6 +364,7 @@ void Cbuf_Execute (void)
 	int		quotes;
 	qboolean	outer = cmd_from_server;
 
+	cbuf_runs++;
 	alias_count[0] = alias_count[1] = 0;		// don't allow infinite alias loops
 
 	while (cmd_text.cursize)
@@ -449,6 +451,12 @@ void Cbuf_Abort (void)
 qboolean Cbuf_Pending (void)
 {
 	return cmd_text.cursize > 0;
+}
+
+// how many times Cbuf_Execute has started; a changed count tells a caller that a run began since it last looked
+unsigned Cbuf_Runs (void)
+{
+	return cbuf_runs;
 }
 
 
