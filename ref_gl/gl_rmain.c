@@ -1773,6 +1773,30 @@ qboolean R_SetMode (void)
 	return true;
 }
 
+
+// The OpenGL 3.3 layer: its entry points, the driver's debug output, the frame block and the base programs. A driver
+// below the floor refuses to start the renderer.
+static qboolean R_InitGLLayer (void)
+{
+	GLC_Init ();
+	GLD_Init ();
+	if ( !GLC_OkForGpuPath () )
+	{
+		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
+		return false;
+	}
+	// a core context lists no GL_ARB_multitexture: texture units are plain OpenGL there
+	if ( GLC_CoreProfile () && !qglSelectTextureSGIS )
+	{
+		qglSelectTextureSGIS = qglActiveTexture;
+		gl_texture0 = 0x84C0;		// GL_TEXTURE0
+		gl_texture1 = 0x84C1;		// GL_TEXTURE1
+	}
+	GLF_Init ();
+	GLE_Init ();
+	return true;
+}
+
 /*
 ===============
 R_Init
@@ -1898,23 +1922,8 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...Multi-Texture support not found\n" );
 	}
 
-	// the OpenGL 3.3 entry points, buffers and programs
-	GLC_Init ();
-	GLD_Init ();
-	if ( !GLC_OkForGpuPath () )
-	{
-		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
+	if ( !R_InitGLLayer () )
 		return -1;
-	}
-	// a core context lists no GL_ARB_multitexture: texture units are plain OpenGL there
-	if ( GLC_CoreProfile () && !qglSelectTextureSGIS )
-	{
-		qglSelectTextureSGIS = qglActiveTexture;
-		gl_texture0 = 0x84C0;		// GL_TEXTURE0
-		gl_texture1 = 0x84C1;		// GL_TEXTURE1
-	}
-	GLF_Init ();
-	GLE_Init ();
 
 	GLV_LegacyBegin ("R_Init");
 	GL_SetDefaultState();
