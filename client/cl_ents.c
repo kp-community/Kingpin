@@ -1987,7 +1987,7 @@ static qboolean CL_ModuleView (int *rules, float *heading)
 	return true;
 }
 
-// the predicted origin with the last prediction miss eased out, as CL_CalcViewValues places the view
+// the predicted origin, with the last prediction miss eased out within the snapshot interval
 static void CL_PredictedOrigin (vec3_t origin)
 {
 	float	backlerp = 1.0 - cl.lerpfrac;
@@ -2897,7 +2897,7 @@ Sets cl.refdef view values
 void CL_CalcViewValues (void)
 {
 	int			i;
-	float		lerp, backlerp;
+	float		lerp;
 	player_state_t	*ps, *ops;
 	const pmwide_t	*oldw;
 	qboolean	teleported;
@@ -2917,13 +2917,9 @@ void CL_CalcViewValues (void)
 	{	// use predicted values
 		unsigned	delta;
 
-		backlerp = 1.0 - cl.lerpfrac;		// the prediction error runs out within the interval
+		CL_PredictedOrigin (cl.refdef.vieworg);
 		for (i=0 ; i<3 ; i++)
-		{
-			cl.refdef.vieworg[i] = cl.pred.origin[i] + ops->viewoffset[i]
-				+ lerp * (ps->viewoffset[i] - ops->viewoffset[i])
-				- backlerp * cl.pred.error[i];
-		}
+			cl.refdef.vieworg[i] += ops->viewoffset[i] + lerp * (ps->viewoffset[i] - ops->viewoffset[i]);
 
 		// smooth out stair climbing
 		delta = cls.realtime - cl.pred.step_time;
