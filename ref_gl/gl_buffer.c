@@ -16,11 +16,12 @@ See the GNU General Public License for more details.
 /*
  * gl_buffer.c: static and streamed buffer objects of the shared GL layer (gl_core.h).
  *
- * Stream buffers hand out CPU memory (a shadow block) and send it in one upload per GLB_StreamCommit. With
- * map_buffer_range the upload is a map (INVALIDATE_RANGE | UNSYNCHRONIZED) + memcpy + unmap, else glBufferSubData.
- * Nothing is mapped at allocation time: several allocations before one commit would need several simultaneous maps of
- * one buffer, which GL forbids.
- * A full buffer is orphaned (glBufferData with NULL) and the head resets.
+ * A stream buffer is a ring. Allocations hand out CPU memory (a shadow block) one after another, and GLB_StreamCommit
+ * sends what was allocated since the last commit. No draw issued since the ring last wrapped reads that range, so a
+ * large upload maps it unsynchronized, without waiting for the GPU; a small one is a glBufferSubData. Nothing is mapped
+ * at allocation time: several allocations before one commit would need several maps of one buffer, which GL forbids.
+ * When the ring is full its store is orphaned (glBufferData with NULL): draws already issued keep the old store, and
+ * the ring starts again at 0.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -113,30 +114,26 @@ void GLB_CreateStream (glbuf_t *b, GLenum target, int size)
 		ri.Sys_Error (ERR_FATAL, "GLB_CreateStream: out of memory (%u bytes)", (unsigned)size);
 }
 
+#define GLB_MAP_BYTES	32768	// an upload larger than this is mapped; a smaller one costs less as glBufferSubData
+
 void GLB_StreamCommit (glbuf_t *b)
 {
-	int bytes = b->head - b->committed;
+	int   bytes = b->head - b->committed;
+	void *p = NULL;
 
 	if (!b->id || bytes <= 0)
 		return;
 	GLV_BindBuffer (b->target, b->id);
-	if (bytes > 32768)
+	if (bytes > GLB_MAP_BYTES)
+		p = qglMapBufferRange (b->target, b->committed, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT | GLC_MAP_UNSYNCHRONIZED_BIT);
+	if (p)
 	{
-		void *p = qglMapBufferRange (b->target, b->committed, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT | GLC_MAP_UNSYNCHRONIZED_BIT);
-
-		if (p)
-		{
-			memcpy (p, b->shadow + b->committed, bytes);
-			if (qglUnmapBuffer (b->target))
-			{
-				glb_stats.streamed_bytes += bytes;
-				b->committed = b->head;
-				return;
-			}
-		}
-		// map failed or the store was lost: fall through to the plain upload
+		memcpy (p, b->shadow + b->committed, bytes);
+		if (!qglUnmapBuffer (b->target))
+			p = NULL;		// the store was lost while mapped: send the bytes again
 	}
-	qglBufferSubData (b->target, b->committed, bytes, b->shadow + b->committed);
+	if (!p)
+		qglBufferSubData (b->target, b->committed, bytes, b->shadow + b->committed);
 	glb_stats.streamed_bytes += bytes;
 	b->committed = b->head;
 }
@@ -169,9 +166,9 @@ void GLB_Free (glbuf_t *b)
 {
 	if (!b->id)
 		return;
-	if (GLV_BoundBuffer (b->target) == b->id)
-		GLV_BindBuffer (b->target, 0);
 	qglDeleteBuffers (1, &b->id);
+	if (b->target == GLC_ARRAY_BUFFER || b->target == GLC_ELEMENT_ARRAY_BUFFER)
+		GLV_Invalidate ();		// a vertex array may still name it, and GL may give the name to the next buffer made
 	Reg_Remove (b->id);
 	memset (b, 0, sizeof (*b));
 }
