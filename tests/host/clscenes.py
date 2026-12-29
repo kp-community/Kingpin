@@ -78,7 +78,7 @@ class Scene:
     home_files: dict[str, str | bytes] = field(
         default_factory=dict
     )  # files in the home folder's main folder (maps.lst, .frames)
-    home_links: dict[str, str] = field(default_factory=dict)  # links in it: a path there -> the link's target
+    home_links: dict[str, str] = field(default_factory=dict)  # symbolic links under main: path -> target
     kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
     twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
     settings: tuple[str, ...] = ()  # a KPNP scene's settings that replace or follow the server's (play.py KPNP_SERVER)

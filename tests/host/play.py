@@ -110,15 +110,14 @@ def run_host(
     home_files: dict[str, str | bytes] | None = None,
     home_links: dict[str, str] | None = None,
 ) -> int:
-    """runs kphost from the game folder (the engine's basedir), its output in out/console.log, with a new home folder
-    (holding the demo, if one is given) in the system's temporary folder: the engine cuts its paths at 128
-    characters, so a home folder in out would make what it finds depend on where out is. The home folder is moved to
-    out/home after the run. downloaded: text files for a pak that arrived by download (marked as one, as the engine
-    marks it). home_files: files written to the home folder's main folder (a map list, a model's .frames).
-    home_links: links made in the home folder's main folder (a path there -> the link's target); the copy into out/home
-    keeps them as links.
-    The program's own name is "kphost" (the engine refuses longer arguments than 127
-    characters, its first too)."""
+    """runs kphost from the game folder (the engine's basedir) with a new home folder, and returns its exit code. Its
+    output goes to out/console.log, and the home folder is copied to out/home after the run.
+
+    The home folder is made in the system's temporary folder: the engine cuts its paths at 128 characters, so in out
+    what it finds would depend on where out is. Its main folder gets the demo (if given), downloaded as a pak marked
+    as one that arrived by download, home_files as files, and home_links as symbolic links (path -> target), which
+    the copy keeps as links. The program's own name is passed as "kphost", as the engine refuses arguments longer than
+    127 characters."""
     with tempfile.TemporaryDirectory(prefix="kphost-") as home:
         main = Path(home) / ".kingpin" / "main"
         if demo:
@@ -841,8 +840,8 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
     return "ok"
 
 
-def missing_link(name: str) -> bool:
-    """true, with a skip line, when a link the scene makes in its home folder has a target the system does not have"""
+def link_target_missing(name: str) -> bool:
+    """prints a skip line and returns true when the scene links to a file this system does not have"""
     missing = [t for t in clscenes.SCENES[name]().home_links.values() if not Path(t).exists()]
     if missing:
         print(f"{name}: skip: the target of a link of its home folder, {missing[0]}, does not exist")
@@ -850,8 +849,8 @@ def missing_link(name: str) -> bool:
 
 
 def cmd_scenes(a: argparse.Namespace) -> int:
-    """checks the client scenes (all, or those of --only); with --explain, a failed one is explained at once. Exits
-    with 77 when every scene was skipped"""
+    """checks the client scenes (all, or those of --only) and, with --explain, explains each failed one at once.
+    Returns ALL_SKIPPED when every scene was skipped"""
     names = a.only.split(",") if a.only else list(clscenes.SCENES)
     unknown = [n for n in names if n not in clscenes.SCENES]
     if unknown:
@@ -863,7 +862,7 @@ def cmd_scenes(a: argparse.Namespace) -> int:
     failed, skipped = [], []
     for name in names:
         shutil.rmtree(out / name, ignore_errors=True)
-        result = "skip" if missing_link(name) else check_scene(a, name, out / name, hashes)
+        result = "skip" if link_target_missing(name) else check_scene(a, name, out / name, hashes)
         if result == "skip":
             skipped.append(name)
         elif result == "fail":

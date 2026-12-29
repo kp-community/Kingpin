@@ -206,8 +206,8 @@ add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SO
 set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated;selftest" TIMEOUT 60)
 add_test(NAME host.twinstats COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_twinstats.py")
 set_tests_properties(host.twinstats PROPERTIES LABELS "host;generated;selftest" TIMEOUT 60)
-# one test per client scene (clscenes.py); a scene added or removed configures again. A scene whose home folder links to
-# a file the system does not have (such as /dev/full) is skipped (77)
+# one test per client scene (clscenes.py). Adding or removing a scene configures again. play.py exits with 77 to skip a
+# scene that links to a file this system does not have (/dev/full outside Linux)
 execute_process(COMMAND ${_play} scene --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/clscenes.py")
 string(REPLACE "\n" ";" _scenes "${_scenes}")

@@ -673,17 +673,17 @@ cl 140 +forward
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
-`Scene.home_links` makes links there (a path under `main` -> the link's target), which the copy of the home folder into
-the play's folder keeps as links (it never reads through one). A scene with a link whose target the system does not have
-is skipped: `play.py` prints `skip: ...` for it, and exits with 77 (CTest's `SKIP_RETURN_CODE`) when every scene it
-was asked for was skipped.
+`Scene.home_links` makes symbolic links there (a path under `main` -> the link's target). They stay links when the home
+folder is copied to the play's folder: a link's target is never read. A scene that links to a file the system does not
+have is skipped: `play.py` prints `skip: ...` for it, and exits with 77 (CTest's `SKIP_RETURN_CODE`) when it skipped
+every scene it was asked for.
 
-Scenes that pin a fix:
+Scenes that each check one fix:
 
-- `demo_write_error` (Linux: `/dev/full`): `demos/full.dm2` links to `/dev/full`, and the client records long enough
-  for the C library to write while it records: the recording ends with `The recording ended: <path> could not be
-  written` (checked in the structured log, as the path is the home folder's), and the `stop` after it finds no
-  recording.
+- `demo_write_error` (Linux only): the client records to `demos/full.dm2`, a link to `/dev/full`, where every write
+  fails. It records long enough for the C library to write its buffer to the file. The client then ends the recording
+  with `The recording ended: <path> could not be written`, and the `stop` after it finds no recording. The line is
+  checked in the structured log, because its path is the home folder's.
 
 Scenes that pin a fix:
 
