@@ -134,14 +134,26 @@ class Cldiff(LogTest):
             cldiff.read_rules(self.dir / "rules")
 
     def test_within_mod(self) -> None:
-        """a "within N mod M" rule takes numbers M apart as the same: 3 and 362.75 are 0.25 apart modulo 360"""
+        """a "within N mod M" rule takes numbers M apart as the same, including across the -180/180 seam"""
         b = BASE.replace("e 1 origin=1,2,3", "e 1 origin=1,2,362.75")
-        verdict, out = self.run_diff(b, "within 0.5 mod 360 field e.origin # angles" + chr(10))
+        verdict, out = self.run_diff(b, "within 0.5 mod 360 field e.origin # angles\n")
         assert verdict == "EXPECTED", out
-        verdict, out = self.run_diff(b, "within 0.5 field e.origin # no modulus" + chr(10))
+        verdict, out = self.run_diff(b, "within 0.5 field e.origin # no modulus\n")
         assert verdict == "DIFFERENT", out
-        for bad in ("within 0.5 mod 0 field e.origin # none", "within 0.5 mod field e.origin # no number"):
-            (self.dir / "rules").write_text(bad + chr(10))
+        (self.dir / "rules").write_text("within 1.40625 mod 360 field e.origin # seam\n")
+        seam_a = self.log("sa.log", BASE.replace("e 1 origin=1,2,3", "e 1 origin=1,2,-180"))
+        seam_b = self.log("sb.log", BASE.replace("e 1 origin=1,2,3", "e 1 origin=1,2,179.5"))
+        out = []
+        verdict = cldiff.report(seam_a, seam_b, cldiff.read_rules(self.dir / "rules"), 20, out)
+        assert verdict == "EXPECTED", out
+        for bad in (
+            "within 0.5 mod 0 field e.origin # none",
+            "within 0.5 mod -360 field e.origin # negative",
+            "within 0.5 mod inf field e.origin # infinite modulus",
+            "within inf field e.origin # infinite tolerance",
+            "within 0.5 mod field e.origin # no number",
+        ):
+            (self.dir / "rules").write_text(bad + "\n")
             with self.assertRaises(SystemExit):
                 cldiff.read_rules(self.dir / "rules")
 

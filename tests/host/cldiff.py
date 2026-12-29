@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
+import math
 import re
 import struct
 import sys
@@ -700,12 +701,12 @@ RULE_KINDS = ("only-a", "only-b", "changed", "any", "within")
 
 
 def _tolerance(text: str) -> float | None:
-    """a "within" rule's N or M: a number, 0 or more"""
+    """a "within" rule's N or M: a finite number, 0 or more"""
     try:
         n = float(text)
     except ValueError:
         return None
-    return n if n >= 0 else None
+    return n if math.isfinite(n) and n >= 0 else None
 
 
 def read_rules(path: Path) -> list[Rule]:
