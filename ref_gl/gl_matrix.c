@@ -36,7 +36,7 @@ _Static_assert (GLM_DEPTH == GLMC_DEPTH && GLM_PROJECTION == GLMC_PROJECTION && 
 enum { MODE_MODELVIEW, MODE_PROJECTION, MODE_OTHER };
 
 static glmstate_t	glm;
-static int			glm_mode;			// GL's matrix mode: MODE_
+static int			glm_mode;			// GL's current matrix mode, as a MODE_ value
 
 static void (APIENTRY *o_MatrixMode) (GLenum);
 static void (APIENTRY *o_LoadIdentity) (void);
@@ -56,11 +56,17 @@ static void (APIENTRY *o_Frustum) (GLdouble, GLdouble, GLdouble, GLdouble, GLdou
 static void (APIENTRY *o_Ortho) (GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
 
 
-// the stack the old code's calls act on in GL's current mode: the projection, or the model (the view only by a load); -1 for
-// a mode with no stack (the texture matrix)
+// The stack old code's multiply, push or pop acts on in GL's current mode: the projection or the model. -1 when the mode
+// has no stack (the texture matrix).
 static int ModeTarget (void)
 {
 	return glm_mode == MODE_PROJECTION ? GLM_PROJECTION : glm_mode == MODE_MODELVIEW ? GLM_MODEL : -1;
+}
+
+// The stack old code's load sets: the projection or the view. -1 when the mode has no stack.
+static int LoadTarget (void)
+{
+	return glm_mode == MODE_PROJECTION ? GLM_PROJECTION : glm_mode == MODE_MODELVIEW ? GLM_VIEW : -1;
 }
 
 static void APIENTRY w_MatrixMode (GLenum m)
@@ -75,8 +81,8 @@ static void APIENTRY w_LoadIdentity (void)
 {
 	GLV_LegacyCheck ("glLoadIdentity");
 	GLQ_Flush ();
-	if (ModeTarget () >= 0)
-		GLMC_Identity (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW);
+	if (LoadTarget () >= 0)
+		GLMC_Identity (&glm, LoadTarget ());
 	o_LoadIdentity ();
 }
 
@@ -84,8 +90,8 @@ static void APIENTRY w_LoadMatrixf (const GLfloat *a)
 {
 	GLV_LegacyCheck ("glLoadMatrixf");
 	GLQ_Flush ();
-	if (ModeTarget () >= 0)
-		GLMC_Load (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW, a);
+	if (LoadTarget () >= 0)
+		GLMC_Load (&glm, LoadTarget (), a);
 	o_LoadMatrixf (a);
 }
 
@@ -98,8 +104,8 @@ static void APIENTRY w_LoadMatrixd (const GLdouble *a)
 	GLQ_Flush ();
 	for (i = 0; i < 16; i++)
 		m[i] = (float)a[i];
-	if (ModeTarget () >= 0)
-		GLMC_Load (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW, m);
+	if (LoadTarget () >= 0)
+		GLMC_Load (&glm, LoadTarget (), m);
 	o_LoadMatrixd (a);
 }
 
@@ -136,22 +142,40 @@ static void StackFull (void)
 	said = true;
 }
 
+// Pushes stack which and GL's matrix together; a push the full stack refuses is not made in GL either
+static void Push (int which)
+{
+	if (GLMC_Push (&glm, which))
+		o_PushMatrix ();
+	else
+		StackFull ();
+}
+
+// Pops stack which and GL's matrix together; the pop of a refused push pops neither
+static void Pop (int which)
+{
+	if (GLMC_Pop (&glm, which))
+		o_PopMatrix ();
+}
+
 static void APIENTRY w_PushMatrix (void)
 {
 	GLV_LegacyCheck ("glPushMatrix");
 	GLQ_Flush ();
-	if (ModeTarget () >= 0 && !GLMC_Push (&glm, ModeTarget ()))
-		StackFull ();
-	o_PushMatrix ();
+	if (ModeTarget () < 0)
+		o_PushMatrix ();
+	else
+		Push (ModeTarget ());
 }
 
 static void APIENTRY w_PopMatrix (void)
 {
 	GLV_LegacyCheck ("glPopMatrix");
 	GLQ_Flush ();
-	if (ModeTarget () >= 0)
-		GLMC_Pop (&glm, ModeTarget ());
-	o_PopMatrix ();
+	if (ModeTarget () < 0)
+		o_PopMatrix ();
+	else
+		Pop (ModeTarget ());
 }
 
 static void APIENTRY w_Translatef (GLfloat x, GLfloat y, GLfloat z)
@@ -248,24 +272,27 @@ void GLM_Reset (void)
 	glm_mode = MODE_MODELVIEW;
 }
 
-// Flushes the queue and selects GL's matrix mode for stack s. Always selected, never skipped on the mirror's word: code
-// that calls GL directly may have changed the mode.
-static void Begin (glmstack_t s)
+// Draws the queued quads, then selects GL's matrix mode for stack s if it is not already selected.
+static void SelectStack (glmstack_t s)
 {
+	int		mode = s == GLM_PROJECTION ? MODE_PROJECTION : MODE_MODELVIEW;
+
 	GLQ_Flush ();
-	glm_mode = s == GLM_PROJECTION ? MODE_PROJECTION : MODE_MODELVIEW;
+	if (glm_mode == mode)
+		return;
+	glm_mode = mode;
 	o_MatrixMode (s == GLM_PROJECTION ? GL_PROJECTION : GL_MODELVIEW);
 }
 
-// loads GL's matrix of s's mode from the stacks (the modelview is view * model)
+// Loads GL's matrix for stack s from the stacks: the projection, or view * model.
 static void LoadGL (glmstack_t s)
 {
-	o_LoadMatrixf (s == GLM_MODEL ? GLMC_ModelView (&glm) : GLMC_Top (&glm, s));
+	o_LoadMatrixf (s == GLM_PROJECTION ? GLMC_Top (&glm, s) : GLMC_ModelView (&glm));
 }
 
 void GLM_Load (glmstack_t s, const float *m)
 {
-	Begin (s);
+	SelectStack (s);
 	GLMC_Load (&glm, s, m);
 	if (s == GLM_MODEL)
 		LoadGL (s);
@@ -275,7 +302,7 @@ void GLM_Load (glmstack_t s, const float *m)
 
 void GLM_Identity (glmstack_t s)
 {
-	Begin (s);
+	SelectStack (s);
 	GLMC_Identity (&glm, s);
 	if (s == GLM_MODEL)
 		LoadGL (s);
@@ -285,37 +312,33 @@ void GLM_Identity (glmstack_t s)
 
 void GLM_Push (glmstack_t s)
 {
-	Begin (s);
-	if (GLMC_Push (&glm, s))
-		o_PushMatrix ();
-	else
-		StackFull ();
+	SelectStack (s);
+	Push (s);
 }
 
 void GLM_Pop (glmstack_t s)
 {
-	Begin (s);
-	if (GLMC_Pop (&glm, s))
-		o_PopMatrix ();
+	SelectStack (s);
+	Pop (s);
 }
 
 void GLM_Translate (glmstack_t s, float x, float y, float z)
 {
-	Begin (s);
+	SelectStack (s);
 	GLMC_Translate (&glm, s, x, y, z);
 	o_Translatef (x, y, z);
 }
 
 void GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z)
 {
-	Begin (s);
+	SelectStack (s);
 	GLMC_Rotate (&glm, s, degrees, x, y, z);
 	o_Rotatef (degrees, x, y, z);
 }
 
 void GLM_Scale (glmstack_t s, float x, float y, float z)
 {
-	Begin (s);
+	SelectStack (s);
 	GLMC_Scale (&glm, s, x, y, z);
 	o_Scalef (x, y, z);
 }
@@ -323,7 +346,7 @@ void GLM_Scale (glmstack_t s, float x, float y, float z)
 // the product is loaded, so GL and the stacks hold the same floats (glFrustum's matrix differed in the last bits between runs)
 void GLM_MulTop (glmstack_t s, const double *b)
 {
-	Begin (s);
+	SelectStack (s);
 	GLMC_Mul (&glm, s, b);
 	LoadGL (s);
 }
@@ -332,7 +355,7 @@ void GLM_Ortho (float left, float right, float bottom, float top, float znear, f
 {
 	double	m[16];
 
-	Begin (GLM_PROJECTION);
+	SelectStack (GLM_PROJECTION);
 	GLM_OrthoMatrix (m, left, right, bottom, top, znear, zfar);
 	GLMC_Mul (&glm, GLM_PROJECTION, m);
 	o_Ortho (left, right, bottom, top, znear, zfar);

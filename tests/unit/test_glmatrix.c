@@ -12,67 +12,49 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the renderer's matrix maths and matrix stacks (ref_gl/gl_matcore.c). The expected numbers are what the
-// renderer's earlier matrix functions gave for the same calls.
+// unit tests of the renderer's matrix maths and matrix stacks (ref_gl/gl_matcore.c), against fixed expected values
 #include <math.h>
 #include <string.h>
 #include "acutest.h"
 #include "fakes.h"
 #include "../../ref_gl/gl_matcore.h"
 
-#define ROT		GLM_RotateM
-#define TRANS	GLM_TranslateM
-#define SCALE	GLM_ScaleM
-#define MUL		GLM_Mul
-#define FRUSTUM	GLM_FrustumMatrix
-#define ORTHO	GLM_OrthoMatrix
-
 static const double case_mul_b[16] = { 1.5, 0.25, -2, 0.125,  3, -1, 0.5, 0,  0, 4, 1, -0.75,  10, -20, 30, 1 };
 
 // the view set-up: the rotations and translation R_SetupGL makes
 static void case_view (float *m)
 {
-	ROT (m, -90, 1, 0, 0);
-	ROT (m, 90, 0, 0, 1);
-	ROT (m, -17.5, 1, 0, 0);
-	ROT (m, 33, 0, 1, 0);
-	ROT (m, 200, 0, 0, 1);
-	TRANS (m, -100.5, 64, -32.25);
+	GLM_RotateM (m, -90, 1, 0, 0);
+	GLM_RotateM (m, 90, 0, 0, 1);
+	GLM_RotateM (m, -17.5, 1, 0, 0);
+	GLM_RotateM (m, 33, 0, 1, 0);
+	GLM_RotateM (m, 200, 0, 0, 1);
+	GLM_TranslateM (m, -100.5, 64, -32.25);
 }
 
 static void case_axis (float *m)
 {
-	ROT (m, 30, 1, 2, 3);
-	ROT (m, -271.5, 0, 0.5, -1);
-	ROT (m, 45, 0, 0, 0);
+	GLM_RotateM (m, 30, 1, 2, 3);
+	GLM_RotateM (m, -271.5, 0, 0.5, -1);
+	GLM_RotateM (m, 45, 0, 0, 0);
 }
 
 static void case_scale_mul (float *m)
 {
-	TRANS (m, 1, 2, 3);
-	SCALE (m, 2, -3, 0.5);
-	MUL (m, case_mul_b);
-}
-
-static void case_frustum (double *b)
-{
-	FRUSTUM (b, -1.2, 1.2, -0.9, 0.9, 4, 4096);
-}
-
-static void case_ortho (double *b)
-{
-	ORTHO (b, 0, 640, 480, 0, -99999, 99999);
+	GLM_TranslateM (m, 1, 2, 3);
+	GLM_ScaleM (m, 2, -3, 0.5);
+	GLM_Mul (m, case_mul_b);
 }
 
 // quarter turns are exact (no sin or cos)
 static void case_quarter (float *m)
 {
-	ROT (m, -90, 1, 0, 0);
-	ROT (m, 90, 0, 0, 1);
-	TRANS (m, 1, 2, 3);
+	GLM_RotateM (m, -90, 1, 0, 0);
+	GLM_RotateM (m, 90, 0, 0, 1);
+	GLM_TranslateM (m, 1, 2, 3);
 }
 
-// the numbers
+// expected results
 static const float expect_view[16] = { 0.172291189f, 0.59095335f, 0.788092554f, 0.0f, 0.952215493f, 0.104914986f, -0.286842227f, 0.0f, -0.252193093f, 0.799854338f, -0.544639051f, 0.0f, 51.7597542f, -78.4715576f, -79.9965973f, 1.0f };
 static const float expect_axis[16] = { 0.231936857f, -0.763489842f, -0.602734208f, 0.0f, 0.583253622f, 0.605043948f, -0.541975141f, 0.0f, 0.778473198f, -0.225842878f, 0.585640252f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
 static const float expect_quarter[16] = { 0.0f, 0.0f, -1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, -2.0f, 3.0f, -1.0f, 1.0f };
@@ -108,7 +90,7 @@ static int same_double (const double *a, const double *b)
 	return 1;
 }
 
-// the same to within sin and cos differing in the last bit between C libraries
+// equal, allowing for sin and cos differing in the last bit between C libraries
 static int close_to (const float *a, const float *b)
 {
 	int		i;
@@ -159,9 +141,9 @@ static void test_projection_matrices (void)
 {
 	double	b[16];
 
-	case_frustum (b);
+	GLM_FrustumMatrix (b, -1.2, 1.2, -0.9, 0.9, 4, 4096);
 	TEST_CHECK (same_double (b, expect_frustum));
-	case_ortho (b);
+	GLM_OrthoMatrix (b, 0, 640, 480, 0, -99999, 99999);
 	TEST_CHECK (same_double (b, expect_ortho));
 }
 
@@ -225,15 +207,18 @@ static void test_a_model_change_leaves_the_view_serial (void)
 
 static void test_loading_the_view_clears_the_model (void)
 {
-	float	id[16], view[16];
+	float		id[16], view[16];
+	unsigned	model;
 
 	identity (id);
 	identity (view);
 	case_view (view);
 	GLMC_Reset (&st);
 	GLMC_Translate (&st, GLMC_MODEL, 5, 6, 7);
+	model = GLMC_Serial (&st, GLMC_MODEL);
 	GLMC_Load (&st, GLMC_VIEW, view);
 	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), id));
+	TEST_CHECK (GLMC_Serial (&st, GLMC_MODEL) != model);
 	TEST_CHECK (same (GLMC_ModelView (&st), view));
 	GLMC_Translate (&st, GLMC_MODEL, 5, 6, 7);
 	GLMC_Identity (&st, GLMC_VIEW);
@@ -257,6 +242,24 @@ static void test_push_and_pop_keep_the_view_and_model_together (void)
 	TEST_CHECK (GLMC_Pop (&st, GLMC_VIEW));
 	TEST_CHECK (same (GLMC_Top (&st, GLMC_VIEW), view));
 	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), model));
+}
+
+static void test_a_pop_restores_the_modelview (void)
+{
+	float	view[16], before[16];
+
+	identity (view);
+	case_view (view);
+	GLMC_Reset (&st);
+	GLMC_Load (&st, GLMC_VIEW, view);
+	GLMC_Translate (&st, GLMC_MODEL, 1, 2, 3);
+	memcpy (before, GLMC_ModelView (&st), sizeof (before));
+	GLMC_Push (&st, GLMC_MODEL);
+	GLMC_Rotate (&st, GLMC_MODEL, 20, 0, 0, 1);
+	GLMC_Identity (&st, GLMC_VIEW);
+	TEST_CHECK (!same (GLMC_ModelView (&st), before));
+	GLMC_Pop (&st, GLMC_MODEL);
+	TEST_CHECK (same (GLMC_ModelView (&st), before));
 }
 
 static void test_the_projection_stack_is_separate (void)
@@ -287,6 +290,29 @@ static void test_a_full_stack_refuses_a_push (void)
 	for (i = 0; i < GLMC_DEPTH + 4; i++)
 		accepted -= GLMC_Pop (&st, GLMC_VIEW);
 	TEST_CHECK (accepted == 0);
+}
+
+// the pops of refused pushes come first and pop nothing, so each later pop restores the top its own push saved
+static void test_the_pop_of_a_refused_push_pops_nothing (void)
+{
+	float	saved[16];
+	int		i, popped = 0;
+
+	GLMC_Reset (&st);
+	GLMC_Translate (&st, GLMC_MODEL, 1, 2, 3);
+	memcpy (saved, GLMC_Top (&st, GLMC_MODEL), sizeof (saved));
+	for (i = 0; i < GLMC_DEPTH + 4; i++)
+	{
+		GLMC_Push (&st, GLMC_MODEL);
+		GLMC_Translate (&st, GLMC_MODEL, 1, 0, 0);
+	}
+	for (i = 0; i < 5; i++)
+		TEST_CHECK (GLMC_Pop (&st, GLMC_MODEL) == 0);
+	for (i = 0; i < GLMC_DEPTH - 1; i++)
+		popped += GLMC_Pop (&st, GLMC_MODEL);
+	TEST_CHECK (popped == GLMC_DEPTH - 1);
+	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), saved));
+	TEST_CHECK (GLMC_Pop (&st, GLMC_MODEL) == 0);
 }
 
 static void test_a_pop_changes_the_serials (void)
@@ -330,7 +356,9 @@ TEST_LIST = {
 	{ "loading_the_view_clears_the_model", test_loading_the_view_clears_the_model },
 	{ "push_and_pop_keep_the_view_and_model_together", test_push_and_pop_keep_the_view_and_model_together },
 	{ "the_projection_stack_is_separate", test_the_projection_stack_is_separate },
+	{ "a_pop_restores_the_modelview", test_a_pop_restores_the_modelview },
 	{ "a_full_stack_refuses_a_push", test_a_full_stack_refuses_a_push },
+	{ "the_pop_of_a_refused_push_pops_nothing", test_the_pop_of_a_refused_push_pops_nothing },
 	{ "a_pop_changes_the_serials", test_a_pop_changes_the_serials },
 	{ "a_serial_is_never_zero", test_a_serial_is_never_zero },
 	{ NULL, NULL }

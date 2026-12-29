@@ -42,10 +42,9 @@ typedef struct
 {
 	float		stack[3][GLMC_DEPTH][16];
 	int			depth[2];				// pushes outstanding: projection, modelview (view and model)
+	int			refused[2];				// pushes refused because the stack was full, not yet popped
 	unsigned	count[3];				// changes made to each stack's top; a serial is count + 1
 	float		modelview[16];			// view * model, formed when asked for
-	unsigned	modelview_counts[2];	// view and model counts that modelview was formed from
-	int			modelview_valid;
 } glmstate_t;
 
 void         GLMC_Reset (glmstate_t *st);									// every stack the identity, depth 0
@@ -53,12 +52,12 @@ const float *GLMC_Top (glmstate_t *st, int which);
 unsigned     GLMC_Serial (const glmstate_t *st, int which);
 const float *GLMC_ModelView (glmstate_t *st);								// view * model
 void         GLMC_Load (glmstate_t *st, int which, const float *m);			// loading the view makes the model the identity
-void         GLMC_Identity (glmstate_t *st, int which);						// likewise
+void         GLMC_Identity (glmstate_t *st, int which);						// the identity; on the view, the model becomes the identity too
 void         GLMC_Mul (glmstate_t *st, int which, const double *b);			// top = top * b
 void         GLMC_Translate (glmstate_t *st, int which, double x, double y, double z);
 void         GLMC_Rotate (glmstate_t *st, int which, double degrees, double x, double y, double z);
 void         GLMC_Scale (glmstate_t *st, int which, double x, double y, double z);
-int          GLMC_Push (glmstate_t *st, int which);							// 0 when the stack is full; which = GLMC_MODEL pushes the view too
-int          GLMC_Pop (glmstate_t *st, int which);							// 0 when nothing is pushed
+int          GLMC_Push (glmstate_t *st, int which);							// on the modelview, saves the view and the model together; 0 when the stack is full
+int          GLMC_Pop (glmstate_t *st, int which);							// 0 when nothing is pushed, or when its push was refused
 
 #endif
