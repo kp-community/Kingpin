@@ -489,25 +489,6 @@ void CL_LiftGrenadeFromSolid (entity_state_t *from, entity_state_t *to)
 
 /*
 ==================
-CL_ModelPartsDiffer
-
-Compares the fields of the model parts that the server sends
-==================
-*/
-static qboolean CL_ModelPartsDiffer (const model_part_t *a, const model_part_t *b)
-{
-	int		i;
-
-	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
-	{
-		if (MSG_ModelPartChanges (&a[i], &b[i]))
-			return true;
-	}
-	return false;
-}
-
-/*
-==================
 CL_FrameChange, CL_FrameReset, CL_FrameBlend
 
 A change of a model's frame is blended over CLA_StepMsec (cl_animcore.h), from where the snapshot that brings it starts
@@ -561,11 +542,11 @@ static entity_state_t *CL_FrameState (frame_t *frame, const cmentshape_t *shape)
 	return state;
 }
 
-// some data changes will force no lerping
+// another figure, a jump or a teleport: no lerping. A change of another part (a weapon, hidden objects, a skin) keeps the
+// lerp, and the part shows its new model or skin at the lerped pose
 static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state)
 {
-	return state->modelindex != ent->current.modelindex
-		|| (state->num_parts > 0 && CL_ModelPartsDiffer (state->model_parts, ent->current.model_parts))
+	return CL_EntityIdentity (state) != CL_EntityIdentity (&ent->current)
 		|| abs((int)(state->origin[0] - ent->current.origin[0])) > 512
 		|| abs((int)(state->origin[1] - ent->current.origin[1])) > 512
 		|| abs((int)(state->origin[2] - ent->current.origin[2])) > 512

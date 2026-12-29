@@ -690,6 +690,7 @@ void CL_AnimSend (void);				// the animation requests that go with the entities 
 void CL_AnimObserveFrame (void);		// the animation tracker watches the frame stream
 void CL_AnimEventsFrame (void);			// the view weapon's predicted events
 int CL_AnimEntityHandle (const entity_state_t *s1);
+int CL_EntityIdentity (const entity_state_t *s1);	// what tells one figure from another: a change breaks its lerp and resets its trackers
 int CL_AnimPartHandle (int handle, struct model_s *model);
 int CL_AnimViewWeaponHandle (void);		// the animation layer's request of the view weapon
 const ranim_req_t *CL_AnimReqOf (int handle);

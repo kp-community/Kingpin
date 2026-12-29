@@ -443,6 +443,13 @@ static int CL_AnimKey (int a, int b, int c)
 	return (int)((h ^ (h >> 15)) | 0x80000000u);
 }
 
+// an entity's own model, its part 0's model and, for a client's figure (model index 255), the client: a change of any
+// part but part 0 (a weapon, hidden objects, a skin) leaves it the same figure
+int CL_EntityIdentity (const entity_state_t *s1)
+{
+	return CL_AnimKey (s1->modelindex, s1->model_parts[0].modelindex, s1->modelindex == 255 ? (s1->skinnum & 0xff) + 1 : 0);
+}
+
 // the first model of the view weapon's parts (the one that drives the tracker), 0 if none
 static int CL_AnimViewWeaponModel (const player_state_t *ps)
 {
@@ -591,7 +598,7 @@ void CL_AnimObserveFrame (void)
 		o.frame_msec = cls.frame_msec;
 		o.frame = s1->frame;
 		o.snap = (s1->renderfx2 & RF2_8) != 0;						// "same frame": the entity draws without a lerp
-		o.identity = CL_AnimKey (s1->modelindex, s1->model_parts[0].modelindex, s1->modelindex == 255 ? (s1->skinnum & 0xff) + 1 : 0);
+		o.identity = CL_EntityIdentity (s1);
 		o.force_reset = s1->event == EV_PLAYER_TELEPORT || s1->event == EV_OTHER_TELEPORT;
 		drops0 = cla_stats.drops;
 		CLA_Observe (&sl->a, def, &o);
