@@ -1408,9 +1408,9 @@ static int PM_Fixed (float v, int keep)
 ================
 PM_Velocity
 
-A velocity in eighths, cut toward zero, as it is stored. A narrow one stops at the ends of the 16-bit range instead
-of wrapping, so a fast fall never turns into a rise; one that is not a number gives keep, the value stored before.
-A wide one is stored as PM_Fixed stores it
+The velocity v, in eighths of a unit a second, as the whole number the player state stores (any fraction dropped).
+In the 16-bit player state a value past the range stops at its end instead of wrapping, so a fast fall never turns
+into a rise. A value that is not a number gives keep, the velocity stored before.
 ================
 */
 static int PM_Velocity (float v, int keep)

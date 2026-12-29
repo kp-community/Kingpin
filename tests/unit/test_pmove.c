@@ -721,8 +721,8 @@ static void run_all (void)
 	out_add (&out, "%s", wide_section.text ? wide_section.text : "");
 }
 
-// runs a narrow move in open air several times and checks that the vertical velocity stops at expect, the end of the
-// 16-bit range, instead of wrapping. With solid, every position is blocked, so the origin must also stay where it
+// runs a move with the 16-bit player state in open air several times and checks that the vertical velocity stops at
+// expect, the end of the 16-bit range, instead of wrapping. With solid, every position is blocked, so the origin must also stay where it
 // started. Returns 1 on a failure.
 static int check_velocity_saturates (const char *name, float vz, int gravity, qboolean solid, int commands, int expect)
 {
