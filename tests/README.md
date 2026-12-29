@@ -684,14 +684,15 @@ Scenes that each check one fix:
   fails. It records long enough for the C library to write its buffer to the file. The client then ends the recording
   with `The recording ended: <path> could not be written`, and the `stop` after it finds no recording. The line is
   checked in the structured log, because its path is the home folder's.
-
-Scenes that pin a fix:
-
 - `stuff_diagnostics_refused`: the server sends the 14 diagnostics that end the game or write report folders,
   screenshots and logs (`r_crashtest`, `r_bugreport`, `r_shot`, `r_framecap`, `r_sample`, `r_frametrace`, `r_lagdump`,
   `cl_lagtrace`, `cl_lagdump`, `gl_selftest`, `log_private`, `log_level`, `log_flush`, `log_keep`): each is refused by
   name (the null renderer's are not registered, and are refused all the same), and the engine's own cvars keep their
   values.
+- `stuff_alias_loop`: the server has the client define an alias that calls itself, and run it. The alias runs 16 times,
+  the client prints `ALIAS_LOOP_COUNT`, and it goes on. The alias is defined in a downloaded pak's config, because a
+  scene's words cannot hold the quotes of its body. The structured log counts the runs: one `print` line and a
+  `log.repeats` line of 15.
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
@@ -1896,8 +1897,9 @@ the directory is not a whole number of entries, is the known difference `D-12`.
 `config` the config text the command buffer runs: the line ends (LF, CR LF, a semicolon, one in quotes, a comment that
 does not hide the next command, a zero byte), the length of a line and of a file (1023 characters and 1024, the words of a
 line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
-characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
-one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
+characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and how often one may
+run in a pass of the command buffer: 1,024 times in the player's text and 16 in the server's
+(`cfg.cmd.alias_loop_server`), each counted on its own (`cfg.cmd.alias_loop_budgets`); nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
 downloaded pak, whose files run as the server's text, which may not use `unbind`, `map` and the other commands
 only the player may, and an asset a source supplies with each origin.
 `assets` the asset sources through the file system's lookups (order, rank, length, the origin an asset declares and the filter

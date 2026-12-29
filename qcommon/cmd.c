@@ -36,8 +36,10 @@ cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
 
-#define	ALIAS_LOOP_COUNT	1024		// alias expansions in one Cbuf_Execute: the one that reaches it and every later one is refused
-int		alias_count;		// for detecting runaway loops
+#define	MAX_ALIAS_LOOP_COUNT		1024
+#define	MAX_ALIAS_LOOP_COUNT_REMOTE	16
+
+static void Cmd_ExecuteLine (char *text, int *alias_counts);
 
 
 //=============================================================================
@@ -361,8 +363,7 @@ void Cbuf_Execute (void)
 	char	line[MAX_STRING_CHARS];
 	int		quotes;
 	qboolean	outer = cmd_from_server;
-
-	alias_count = 0;		// don't allow infinite alias loops
+	int		alias_counts[2] = { 0, 0 };		// alias expansions in this pass: [0] in the player's text, [1] in the connected server's text
 
 	while (cmd_text.cursize)
 	{
@@ -418,8 +419,8 @@ void Cbuf_Execute (void)
 		}
 
 // execute the command line
-		Cmd_ExecuteString (line);
-		
+		Cmd_ExecuteLine (line, alias_counts);
+
 		if (cmd_wait)
 		{
 			// skip out while text still remains in buffer, leaving it
@@ -1126,14 +1127,32 @@ qboolean Cmd_LocalOnly (char *name)
 
 /*
 ============
-Cmd_ExecuteString
+Cmd_AliasAllowed
 
-A complete command line has been parsed, so try to execute it
+Counts one alias expansion: in the connected server's text when remote is true, otherwise in the player's text.
+Returns false and prints ALIAS_LOOP_COUNT when that text has run more aliases than its maximum.
+============
+*/
+static qboolean Cmd_AliasAllowed (int *alias_counts, qboolean remote)
+{
+	if (++alias_counts[remote] > (remote ? MAX_ALIAS_LOOP_COUNT_REMOTE : MAX_ALIAS_LOOP_COUNT))
+	{
+		Com_Printf ("ALIAS_LOOP_COUNT\n");
+		return false;
+	}
+	return true;
+}
+
+/*
+============
+Cmd_ExecuteLine
+
+Executes one command line. alias_counts holds the alias expansions of the caller's pass so far (see Cbuf_Execute).
 FIXME: lookupnoadd the token to speed search?
 ============
 */
-void	Cmd_ExecuteString (char *text)
-{	
+static void Cmd_ExecuteLine (char *text, int *alias_counts)
+{
 	cmd_function_t	*cmd;
 	cmdalias_t		*a;
 
@@ -1157,7 +1176,7 @@ void	Cmd_ExecuteString (char *text)
 		if (*s && *s != '\"')
 		{
 			Com_sprintf (line, sizeof(line), "say %s", s);
-			Cmd_ExecuteString (line);
+			Cmd_ExecuteLine (line, alias_counts);
 			return;
 		}
 	}
@@ -1169,7 +1188,7 @@ void	Cmd_ExecuteString (char *text)
 		{
 			if (!cmd->function)
 			{	// forward to server command
-				Cmd_ExecuteString (va("cmd %s", text));
+				Cmd_ExecuteLine (va("cmd %s", text), alias_counts);
 			}
 			else
 				cmd->function ();
@@ -1182,22 +1201,35 @@ void	Cmd_ExecuteString (char *text)
 	{
 		if (!Q_strcasecmp (cmd_argv[0], a->name))
 		{
-			if (++alias_count >= ALIAS_LOOP_COUNT)
-			{
-				Com_Printf ("ALIAS_LOOP_COUNT\n");
-				return;
-			}
-			Cbuf_Insert (a->value, a->from_server || cmd_from_server, false);		// what the server defined runs as server text
+			qboolean	remote = a->from_server || cmd_from_server;		// an alias the server defined runs as server text
+
+			if (Cmd_AliasAllowed (alias_counts, remote))
+				Cbuf_Insert (a->value, remote, false);
 			return;
 		}
 	}
-	
+
 	// check cvars
 	if (Cvar_Command ())
 		return;
 
 	// send it as a server command if we are connected
 	Cmd_ForwardToServer ();
+}
+
+/*
+============
+Cmd_ExecuteString
+
+Executes one command line that does not come from the command buffer. Its alias counts start at zero: an alias only
+adds its text to the buffer, and Cbuf_Execute counts what that text runs.
+============
+*/
+void	Cmd_ExecuteString (char *text)
+{
+	int		alias_counts[2] = { 0, 0 };
+
+	Cmd_ExecuteLine (text, alias_counts);
 }
 
 /*

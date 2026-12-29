@@ -904,6 +904,22 @@ def stuff_diagnostics_refused() -> Scene:
     return s
 
 
+@scene
+def stuff_alias_loop() -> Scene:
+    """The server has the client run a config from a downloaded pak, which defines an alias that prints a line and calls
+    itself, and then run the alias. Server text may run an alias 16 times in one pass of the command buffer; the client
+    then prints ALIAS_LOOP_COUNT and goes on. The structured log shows the 16 runs as one print line and a log.repeats
+    line of 15. The alias is defined in a file because a scene's words cannot hold the double quotes of its body."""
+    s = new(stuff_alias_loop)
+    s.downloaded["kploop.cfg"] = 'alias kploop "echo looped ; kploop"\n'
+    s.sv(ENTER, "stuff", "exec kploop.cfg\nkploop\n")
+    s.cl(150, "echo still here")
+    s.prints += ["looped ", "ALIAS_LOOP_COUNT", "still here "]
+    s.log_count[r'ev=print msg="looped '] = 1
+    s.log_count[r"ev=log\.repeats repeats=15$"] = 1
+    return s
+
+
 # ---- input and the console (host_key, host_char and the host_con... commands: host/client.c) ----
 
 
