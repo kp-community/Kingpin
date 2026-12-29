@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the OpenGL the renderer runs on in kploader: every entry point is a function that does nothing, and the few the
-// renderer asks questions of answer (a 2.1 context with GLSL 1.20, shaders that compile, buffers that map to memory).
+// renderer asks questions of answer (a 3.3 compatibility context with GLSL 3.30, shaders that compile, buffers that map to memory).
 // The renderer's own window and GL binding (glw_*.c, qgl_*.c) are not part of kploader: this file takes their place.
 #include <stdlib.h>
 #include <string.h>
@@ -92,9 +92,9 @@ static const GLubyte * APIENTRY Null_GetString (GLenum name)
 	{
 	case GL_VENDOR:		return (const GLubyte *)"loader tests";
 	case GL_RENDERER:	return (const GLubyte *)"null";
-	case GL_VERSION:	return (const GLubyte *)"2.1";
+	case GL_VERSION:	return (const GLubyte *)"3.3";
 	case GL_EXTENSIONS:	return (const GLubyte *)"GL_ARB_multitexture GL_EXT_texture_filter_anisotropic";
-	case 0x8B8C:		return (const GLubyte *)"1.20";		// GL_SHADING_LANGUAGE_VERSION
+	case 0x8B8C:		return (const GLubyte *)"3.30";		// GL_SHADING_LANGUAGE_VERSION
 	}
 	return (const GLubyte *)"";
 }
@@ -103,6 +103,9 @@ static void APIENTRY Null_GetIntegerv (GLenum pname, GLint *params)
 {
 	switch (pname)
 	{
+	case 0x9126:		// GL_CONTEXT_PROFILE_MASK: a compatibility context
+		*params = 0;
+		return;
 	case GL_VIEWPORT:
 		params[0] = params[1] = 0;
 		params[2] = 640;
