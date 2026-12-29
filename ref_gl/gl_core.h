@@ -37,6 +37,9 @@ See the GNU General Public License for more details.
 #include <stddef.h>
 #include "gl_matcore.h"
 
+// puts w_<name> in front of the qgl entry point <name>, keeping the driver's in o_<name>; a second call changes nothing
+#define GLC_WRAP(name)	do { if (qgl##name && qgl##name != w_##name) { o_##name = qgl##name; qgl##name = w_##name; } } while (0)
+
 /* ---- types and enums missing from the Windows GL 1.1 header ------------------------------------------------ */
 
 typedef ptrdiff_t	glc_sizeiptr;		/* GLsizeiptr */
@@ -190,8 +193,6 @@ extern void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);	// the aud
  * identity; translate, rotate, scale and multiply change the model; push and pop save and restore both. Every call
  * flushes the quad queue first and leaves its GL matrix mode selected.
  */
-typedef enum { GLM_PROJECTION, GLM_VIEW, GLM_MODEL, GLM_NUM_STACKS } glmstack_t;
-#define GLM_DEPTH	32		// entries per stack; a push past it is refused (one developer line) and its pop does nothing
 
 void         GLM_Install (void);			// after QGL_Init: wraps the qgl matrix entry points
 void         GLM_Reset (void);				// a new context: every stack the identity, depth 0

@@ -173,13 +173,13 @@ static void test_modelview_is_view_times_model (void)
 	GLMC_Reset (&st);
 	identity (view);
 	case_view (view);
-	GLMC_Load (&st, GLMC_VIEW, view);
+	GLMC_Load (&st, GLM_VIEW, view);
 	identity (model);
 	case_scale_mul (model);
-	GLMC_Translate (&st, GLMC_MODEL, 1, 2, 3);
-	GLMC_Scale (&st, GLMC_MODEL, 2, -3, 0.5);
-	GLMC_Mul (&st, GLMC_MODEL, case_mul_b);
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), model));
+	GLMC_Translate (&st, GLM_MODEL, 1, 2, 3);
+	GLMC_Scale (&st, GLM_MODEL, 2, -3, 0.5);
+	GLMC_Mul (&st, GLM_MODEL, case_mul_b);
+	TEST_CHECK (same (GLMC_Top (&st, GLM_MODEL), model));
 	memcpy (expect, view, sizeof (expect));
 	for (i = 0; i < 16; i++)
 		b[i] = model[i];
@@ -192,17 +192,17 @@ static void test_a_model_change_leaves_the_view_serial (void)
 	unsigned	view, model, projection;
 
 	GLMC_Reset (&st);
-	view = GLMC_Serial (&st, GLMC_VIEW);
-	model = GLMC_Serial (&st, GLMC_MODEL);
-	projection = GLMC_Serial (&st, GLMC_PROJECTION);
-	GLMC_Translate (&st, GLMC_MODEL, 1, 0, 0);
-	TEST_CHECK (GLMC_Serial (&st, GLMC_VIEW) == view);
-	TEST_CHECK (GLMC_Serial (&st, GLMC_MODEL) != model);
-	TEST_CHECK (GLMC_Serial (&st, GLMC_PROJECTION) == projection);
-	model = GLMC_Serial (&st, GLMC_MODEL);
-	GLMC_Translate (&st, GLMC_VIEW, 0, 1, 0);
-	TEST_CHECK (GLMC_Serial (&st, GLMC_VIEW) != view);
-	TEST_CHECK (GLMC_Serial (&st, GLMC_MODEL) == model);
+	view = GLMC_Serial (&st, GLM_VIEW);
+	model = GLMC_Serial (&st, GLM_MODEL);
+	projection = GLMC_Serial (&st, GLM_PROJECTION);
+	GLMC_Translate (&st, GLM_MODEL, 1, 0, 0);
+	TEST_CHECK (GLMC_Serial (&st, GLM_VIEW) == view);
+	TEST_CHECK (GLMC_Serial (&st, GLM_MODEL) != model);
+	TEST_CHECK (GLMC_Serial (&st, GLM_PROJECTION) == projection);
+	model = GLMC_Serial (&st, GLM_MODEL);
+	GLMC_Translate (&st, GLM_VIEW, 0, 1, 0);
+	TEST_CHECK (GLMC_Serial (&st, GLM_VIEW) != view);
+	TEST_CHECK (GLMC_Serial (&st, GLM_MODEL) == model);
 }
 
 static void test_loading_the_view_clears_the_model (void)
@@ -214,16 +214,16 @@ static void test_loading_the_view_clears_the_model (void)
 	identity (view);
 	case_view (view);
 	GLMC_Reset (&st);
-	GLMC_Translate (&st, GLMC_MODEL, 5, 6, 7);
-	model = GLMC_Serial (&st, GLMC_MODEL);
-	GLMC_Load (&st, GLMC_VIEW, view);
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), id));
-	TEST_CHECK (GLMC_Serial (&st, GLMC_MODEL) != model);
+	GLMC_Translate (&st, GLM_MODEL, 5, 6, 7);
+	model = GLMC_Serial (&st, GLM_MODEL);
+	GLMC_Load (&st, GLM_VIEW, view);
+	TEST_CHECK (same (GLMC_Top (&st, GLM_MODEL), id));
+	TEST_CHECK (GLMC_Serial (&st, GLM_MODEL) != model);
 	TEST_CHECK (same (GLMC_ModelView (&st), view));
-	GLMC_Translate (&st, GLMC_MODEL, 5, 6, 7);
-	GLMC_Identity (&st, GLMC_VIEW);
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), id));
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_VIEW), id));
+	GLMC_Translate (&st, GLM_MODEL, 5, 6, 7);
+	GLMC_Identity (&st, GLM_VIEW);
+	TEST_CHECK (same (GLMC_Top (&st, GLM_MODEL), id));
+	TEST_CHECK (same (GLMC_Top (&st, GLM_VIEW), id));
 }
 
 static void test_push_and_pop_keep_the_view_and_model_together (void)
@@ -233,15 +233,15 @@ static void test_push_and_pop_keep_the_view_and_model_together (void)
 	identity (view);
 	case_view (view);
 	GLMC_Reset (&st);
-	GLMC_Load (&st, GLMC_VIEW, view);
-	GLMC_Translate (&st, GLMC_MODEL, 1, 2, 3);
-	memcpy (model, GLMC_Top (&st, GLMC_MODEL), sizeof (model));
-	TEST_CHECK (GLMC_Push (&st, GLMC_MODEL));
-	GLMC_Identity (&st, GLMC_VIEW);
-	GLMC_Rotate (&st, GLMC_MODEL, 20, 0, 0, 1);
-	TEST_CHECK (GLMC_Pop (&st, GLMC_VIEW));
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_VIEW), view));
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), model));
+	GLMC_Load (&st, GLM_VIEW, view);
+	GLMC_Translate (&st, GLM_MODEL, 1, 2, 3);
+	memcpy (model, GLMC_Top (&st, GLM_MODEL), sizeof (model));
+	TEST_CHECK (GLMC_Push (&st, GLM_MODEL));
+	GLMC_Identity (&st, GLM_VIEW);
+	GLMC_Rotate (&st, GLM_MODEL, 20, 0, 0, 1);
+	TEST_CHECK (GLMC_Pop (&st, GLM_VIEW));
+	TEST_CHECK (same (GLMC_Top (&st, GLM_VIEW), view));
+	TEST_CHECK (same (GLMC_Top (&st, GLM_MODEL), model));
 }
 
 static void test_a_pop_restores_the_modelview (void)
@@ -251,14 +251,14 @@ static void test_a_pop_restores_the_modelview (void)
 	identity (view);
 	case_view (view);
 	GLMC_Reset (&st);
-	GLMC_Load (&st, GLMC_VIEW, view);
-	GLMC_Translate (&st, GLMC_MODEL, 1, 2, 3);
+	GLMC_Load (&st, GLM_VIEW, view);
+	GLMC_Translate (&st, GLM_MODEL, 1, 2, 3);
 	memcpy (before, GLMC_ModelView (&st), sizeof (before));
-	GLMC_Push (&st, GLMC_MODEL);
-	GLMC_Rotate (&st, GLMC_MODEL, 20, 0, 0, 1);
-	GLMC_Identity (&st, GLMC_VIEW);
+	GLMC_Push (&st, GLM_MODEL);
+	GLMC_Rotate (&st, GLM_MODEL, 20, 0, 0, 1);
+	GLMC_Identity (&st, GLM_VIEW);
 	TEST_CHECK (!same (GLMC_ModelView (&st), before));
-	GLMC_Pop (&st, GLMC_MODEL);
+	GLMC_Pop (&st, GLM_MODEL);
 	TEST_CHECK (same (GLMC_ModelView (&st), before));
 }
 
@@ -270,13 +270,13 @@ static void test_the_projection_stack_is_separate (void)
 	identity (proj);
 	proj[0] = 3;
 	GLMC_Reset (&st);
-	GLMC_Load (&st, GLMC_PROJECTION, proj);
-	TEST_CHECK (GLMC_Push (&st, GLMC_PROJECTION));
-	TEST_CHECK (GLMC_Pop (&st, GLMC_MODEL) == 0);		// nothing pushed on the modelview
-	GLMC_Identity (&st, GLMC_PROJECTION);
-	TEST_CHECK (GLMC_Pop (&st, GLMC_PROJECTION));
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_PROJECTION), proj));
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_VIEW), id));
+	GLMC_Load (&st, GLM_PROJECTION, proj);
+	TEST_CHECK (GLMC_Push (&st, GLM_PROJECTION));
+	TEST_CHECK (GLMC_Pop (&st, GLM_MODEL) == 0);		// nothing pushed on the modelview
+	GLMC_Identity (&st, GLM_PROJECTION);
+	TEST_CHECK (GLMC_Pop (&st, GLM_PROJECTION));
+	TEST_CHECK (same (GLMC_Top (&st, GLM_PROJECTION), proj));
+	TEST_CHECK (same (GLMC_Top (&st, GLM_VIEW), id));
 }
 
 static void test_a_full_stack_refuses_a_push (void)
@@ -284,11 +284,11 @@ static void test_a_full_stack_refuses_a_push (void)
 	int		i, accepted = 0;
 
 	GLMC_Reset (&st);
-	for (i = 0; i < GLMC_DEPTH + 4; i++)
-		accepted += GLMC_Push (&st, GLMC_MODEL);
-	TEST_CHECK (accepted == GLMC_DEPTH - 1);
-	for (i = 0; i < GLMC_DEPTH + 4; i++)
-		accepted -= GLMC_Pop (&st, GLMC_VIEW);
+	for (i = 0; i < GLM_DEPTH + 4; i++)
+		accepted += GLMC_Push (&st, GLM_MODEL);
+	TEST_CHECK (accepted == GLM_DEPTH - 1);
+	for (i = 0; i < GLM_DEPTH + 4; i++)
+		accepted -= GLMC_Pop (&st, GLM_VIEW);
 	TEST_CHECK (accepted == 0);
 }
 
@@ -299,20 +299,20 @@ static void test_the_pop_of_a_refused_push_pops_nothing (void)
 	int		i, popped = 0;
 
 	GLMC_Reset (&st);
-	GLMC_Translate (&st, GLMC_MODEL, 1, 2, 3);
-	memcpy (saved, GLMC_Top (&st, GLMC_MODEL), sizeof (saved));
-	for (i = 0; i < GLMC_DEPTH + 4; i++)
+	GLMC_Translate (&st, GLM_MODEL, 1, 2, 3);
+	memcpy (saved, GLMC_Top (&st, GLM_MODEL), sizeof (saved));
+	for (i = 0; i < GLM_DEPTH + 4; i++)
 	{
-		GLMC_Push (&st, GLMC_MODEL);
-		GLMC_Translate (&st, GLMC_MODEL, 1, 0, 0);
+		GLMC_Push (&st, GLM_MODEL);
+		GLMC_Translate (&st, GLM_MODEL, 1, 0, 0);
 	}
 	for (i = 0; i < 5; i++)
-		TEST_CHECK (GLMC_Pop (&st, GLMC_MODEL) == 0);
-	for (i = 0; i < GLMC_DEPTH - 1; i++)
-		popped += GLMC_Pop (&st, GLMC_MODEL);
-	TEST_CHECK (popped == GLMC_DEPTH - 1);
-	TEST_CHECK (same (GLMC_Top (&st, GLMC_MODEL), saved));
-	TEST_CHECK (GLMC_Pop (&st, GLMC_MODEL) == 0);
+		TEST_CHECK (GLMC_Pop (&st, GLM_MODEL) == 0);
+	for (i = 0; i < GLM_DEPTH - 1; i++)
+		popped += GLMC_Pop (&st, GLM_MODEL);
+	TEST_CHECK (popped == GLM_DEPTH - 1);
+	TEST_CHECK (same (GLMC_Top (&st, GLM_MODEL), saved));
+	TEST_CHECK (GLMC_Pop (&st, GLM_MODEL) == 0);
 }
 
 static void test_a_pop_changes_the_serials (void)
@@ -320,12 +320,12 @@ static void test_a_pop_changes_the_serials (void)
 	unsigned	view, model;
 
 	GLMC_Reset (&st);
-	GLMC_Push (&st, GLMC_MODEL);
-	view = GLMC_Serial (&st, GLMC_VIEW);
-	model = GLMC_Serial (&st, GLMC_MODEL);
-	GLMC_Pop (&st, GLMC_MODEL);
-	TEST_CHECK (GLMC_Serial (&st, GLMC_VIEW) != view);
-	TEST_CHECK (GLMC_Serial (&st, GLMC_MODEL) != model);
+	GLMC_Push (&st, GLM_MODEL);
+	view = GLMC_Serial (&st, GLM_VIEW);
+	model = GLMC_Serial (&st, GLM_MODEL);
+	GLMC_Pop (&st, GLM_MODEL);
+	TEST_CHECK (GLMC_Serial (&st, GLM_VIEW) != view);
+	TEST_CHECK (GLMC_Serial (&st, GLM_MODEL) != model);
 }
 
 static void test_a_serial_is_never_zero (void)
@@ -334,13 +334,13 @@ static void test_a_serial_is_never_zero (void)
 	int			i;
 
 	GLMC_Reset (&st);
-	st.count[GLMC_MODEL] = 0xFFFFFFFDu;
+	st.count[GLM_MODEL] = 0xFFFFFFFDu;
 	for (i = 0; i < 5; i++)
 	{
-		last = GLMC_Serial (&st, GLMC_MODEL);
-		GLMC_Translate (&st, GLMC_MODEL, 1, 0, 0);
-		TEST_CHECK (GLMC_Serial (&st, GLMC_MODEL) != 0);
-		TEST_CHECK (GLMC_Serial (&st, GLMC_MODEL) != last);
+		last = GLMC_Serial (&st, GLM_MODEL);
+		GLMC_Translate (&st, GLM_MODEL, 1, 0, 0);
+		TEST_CHECK (GLMC_Serial (&st, GLM_MODEL) != 0);
+		TEST_CHECK (GLMC_Serial (&st, GLM_MODEL) != last);
 	}
 }
 
