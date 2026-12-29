@@ -239,7 +239,8 @@ void SCR_CenterPrint (char *str)
 		s++;
 	}
 
-	Con_ClearNotify ();
+	// the centre print replaces the notify lines but not the chat
+	Con_ClearNotifyKeepChat ();
 }
 
 void SCR_ClearCenterString (void)

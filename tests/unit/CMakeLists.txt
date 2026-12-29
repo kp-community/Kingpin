@@ -59,6 +59,8 @@ target_compile_definitions(test_pmove PRIVATE "KP_PMOVE_GOLDEN=\"${CMAKE_CURRENT
 kp_unit_test(kpframe ../../client/kpframe.c)
 kp_unit_test(kpframes ../../qcommon/kpframes.c)
 kp_unit_test(kpscreen ../../client/kpscreen.c)
+# the console's notify lines: what clears them, and chat keeping its time (console.c is compiled into the test, as the unit)
+kp_unit_test(console)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
