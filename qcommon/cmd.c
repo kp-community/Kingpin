@@ -363,7 +363,7 @@ void Cbuf_Execute (void)
 	char	line[MAX_STRING_CHARS];
 	int		quotes;
 	qboolean	outer = cmd_from_server;
-	int		alias_counts[2] = { 0, 0 };		// alias expansions this pass: the player's text, the connected server's
+	int		alias_counts[2] = { 0, 0 };		// alias expansions in this pass: [0] in the player's text, [1] in the connected server's text
 
 	while (cmd_text.cursize)
 	{
@@ -1129,8 +1129,8 @@ qboolean Cmd_LocalOnly (char *name)
 ============
 Cmd_AliasAllowed
 
-Counts an alias expansion in alias_counts[remote] (remote: text the connected server sent this client): false, with a message,
-once it passes that text's maximum
+Counts one alias expansion: in the connected server's text when remote is true, otherwise in the player's text.
+Returns false and prints ALIAS_LOOP_COUNT when that text has run more aliases than its maximum.
 ============
 */
 static qboolean Cmd_AliasAllowed (int *alias_counts, qboolean remote)
@@ -1147,7 +1147,7 @@ static qboolean Cmd_AliasAllowed (int *alias_counts, qboolean remote)
 ============
 Cmd_ExecuteLine
 
-Executes one parsed command line, counting alias expansions in alias_counts (the player's text, the connected server's)
+Executes one command line. alias_counts holds the alias expansions of the caller's pass so far (see Cbuf_Execute).
 FIXME: lookupnoadd the token to speed search?
 ============
 */
@@ -1201,7 +1201,7 @@ static void Cmd_ExecuteLine (char *text, int *alias_counts)
 	{
 		if (!Q_strcasecmp (cmd_argv[0], a->name))
 		{
-			qboolean	remote = a->from_server || cmd_from_server;		// what the server defined runs as server text
+			qboolean	remote = a->from_server || cmd_from_server;		// an alias the server defined runs as server text
 
 			if (Cmd_AliasAllowed (alias_counts, remote))
 				Cbuf_Insert (a->value, remote, false);
@@ -1221,8 +1221,8 @@ static void Cmd_ExecuteLine (char *text, int *alias_counts)
 ============
 Cmd_ExecuteString
 
-Executes one command line outside a pass of the command buffer. An alias only inserts its body into the buffer, and the next
-pass counts the body's own expansions, so a count of this line alone is enough.
+Executes one command line that does not come from the command buffer. Its alias counts start at zero: an alias only
+adds its text to the buffer, and Cbuf_Execute counts what that text runs.
 ============
 */
 void	Cmd_ExecuteString (char *text)
