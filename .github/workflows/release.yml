@@ -13,7 +13,7 @@ permissions:
 
 env:
   # the libkpnp release the engine is built with: the same tag as build.yml's KPNP_REF
-  KPNP_REF: v0.4.0
+  KPNP_REF: v0.4.1
 
 jobs:
   installer:

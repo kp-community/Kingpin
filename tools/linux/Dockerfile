@@ -18,8 +18,8 @@ RUN mkdir /tmp/sdl && tar -xzf /tmp/sdl.tar.gz -C /tmp/sdl --strip-components=1 
 	&& cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --strip
 
 # libkpnp, built into the engine (KP_KPNP_DIR): the same tag as build.yml's KPNP_REF
-ARG KPNP_REF=v0.4.0
-ADD --checksum=sha256:83bcb1c468322f02fd8b94829e35bcf304a917fcb08edb453b0f957676498982 \
+ARG KPNP_REF=v0.4.1
+ADD --checksum=sha256:3f7064f056ccaf6e4e93fe9a7e8dece2e8587df63674e83a022a36df5da4f90a \
 	https://github.com/kp-community/kp-network-protocol/archive/refs/tags/$KPNP_REF.tar.gz /tmp/kpnp.tar.gz
 RUN mkdir /kpnp && tar -xzf /tmp/kpnp.tar.gz -C /kpnp --strip-components=1
 
