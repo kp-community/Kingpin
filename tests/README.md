@@ -939,6 +939,8 @@ Scenes that pin a fix:
 
 - `casings_pause_demo`: a recording with casings in the air is played back, paused and resumed; `cl_casinglist`
   before, during and after the pause.
+- `entity_part_lerp`: a figure that changes a part's skin keeps blending its frame and position over that snapshot;
+  one whose part changes model starts again from its new frame.
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
