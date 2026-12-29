@@ -18,8 +18,8 @@ See the GNU General Public License for more details.
 // The directions are kept here by entity number, each angle reduced to -180 to 180; the KPNP snapshot reads them
 // (SV_EntityDirection) on a level whose library has looked the extension up (SV_EntityDirectionUsed). A level starts
 // with none (SV_EntityDirectionBegin), and after each of the library's frames an entity it no longer uses loses its
-// own (SV_EntityDirectionSweep). The library's entities are read through ge->edicts, as the collision extension reads
-// them. Nothing here calls the error routine: every failure is a status.
+// own (SV_EntityDirectionSweep). The entity a call names is checked by SV_LibraryEntity (sv_ext.c); the sweep reads the
+// library's entities through ge->edicts. Nothing here calls the error routine: every failure is a status.
 
 #include "server.h"
 #include "../game/kp_entity_direction.h"
@@ -32,14 +32,6 @@ typedef struct
 
 static svdir_t	ed_dirs[MAX_EDICTS];	// by entity number
 static int		ed_count;				// the entities that have one
-
-// whether entity is one the library may give a direction: from 1 to its num_edicts - 1, below MAX_EDICTS, in use
-static qboolean ED_Entity (int32_t entity)
-{
-	if (!ge || !ge->edicts || entity < 1 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
-		return false;
-	return EDICT_NUM (entity)->inuse;
-}
 
 // a finite angle reduced to -180 up to, not including, 180
 static float ED_Reduced (float angle)
@@ -56,7 +48,7 @@ static int32_t KP_EXT_CALL ED_Set (int32_t entity, float yaw, float pitch)
 {
 	svdir_t	*d;
 
-	if (!ED_Entity (entity))
+	if (!SV_LibraryEntity (entity))
 		return KP_ENTITY_DIRECTION_BAD_ENTITY;
 	if (!isfinite (yaw) || !isfinite (pitch))
 		return KP_ENTITY_DIRECTION_BAD_VALUE;
@@ -79,7 +71,7 @@ static void ED_Drop (int entity)
 
 static int32_t KP_EXT_CALL ED_Clear (int32_t entity)
 {
-	if (!ED_Entity (entity))
+	if (!SV_LibraryEntity (entity))
 		return KP_ENTITY_DIRECTION_BAD_ENTITY;
 	ED_Drop (entity);
 	return KP_ENTITY_DIRECTION_OK;

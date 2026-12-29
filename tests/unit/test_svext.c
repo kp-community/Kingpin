@@ -15,11 +15,20 @@ See the GNU General Public License for more details.
 // unit tests of the server's side of the extension interface (server/sv_ext.c, KP-RFC 0002): the names the registry
 // takes and refuses, the call of a module's SetGameExtensions, and GetExtension's rules (an unknown name, a name with
 // no end within 64 bytes, the same pointer for the same name, no table after ShutdownGame). The module is written
-// here, and the fake Sys_GetGameExtensionEntry offers its entry point
+// here, and the fake Sys_GetGameExtensionEntry offers its entry point. SV_LibraryEntity, the entity check of the
+// extensions' calls, reads a fake game: ge points at MAX_EDICTS edicts whose num_edicts the test sets
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
 #include "../../game/kp_ext.h"
+
+game_export_t			*ge;
+static qboolean			game_running;		// SV_GameLoaded
+
+qboolean SV_GameLoaded (void)
+{
+	return ge && game_running;
+}
 
 static const char	registered[] = "KP_COLLISION_V1";	// the name Start registers
 
@@ -214,7 +223,38 @@ static void test_reload (void)
 	TEST_CHECK (module_get (registered) != NULL);
 }
 
+// an entity a call may name: from 1 to num_edicts - 1, below MAX_EDICTS, in use, while a game runs; its edict
+static void test_library_entity (void)
+{
+	static game_export_t	game;
+	edict_t					*edicts = calloc (MAX_EDICTS, sizeof(edict_t));
+	int						e;
+
+	TEST_ASSERT (edicts != NULL);
+	for (e = 0; e < MAX_EDICTS; e++)
+		edicts[e].inuse = e != 5;
+	game.edicts = edicts;
+	game.edict_size = (int)sizeof(edict_t);
+	game.num_edicts = 8;
+	game.max_edicts = MAX_EDICTS;
+	ge = &game;
+	game_running = true;
+	TEST_CHECK (SV_LibraryEntity (1) == &edicts[1] && SV_LibraryEntity (7) == &edicts[7]);
+	TEST_CHECK (!SV_LibraryEntity (0) && !SV_LibraryEntity (-1) && !SV_LibraryEntity (8) && !SV_LibraryEntity (5));
+	game.num_edicts = MAX_EDICTS + 1;
+	TEST_CHECK (SV_LibraryEntity (MAX_EDICTS - 1) == &edicts[MAX_EDICTS - 1] && !SV_LibraryEntity (MAX_EDICTS));
+	game_running = false;		// a cinematic's no game
+	TEST_CHECK (!SV_LibraryEntity (1));
+	game_running = true;
+	game.edicts = NULL;
+	TEST_CHECK (!SV_LibraryEntity (1));
+	ge = NULL;
+	game_running = false;
+	free (edicts);
+}
+
 TEST_LIST = {
+	{ "library_entity", test_library_entity },
 	{ "names_valid", test_names_valid },
 	{ "names_invalid", test_names_invalid },
 	{ "name_length", test_name_length },

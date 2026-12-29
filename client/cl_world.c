@@ -24,11 +24,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define TRACE_SKIP_MAX	8
 
-// what stops the clip against the entities and what it leaves out
+// the sweep through the entities, what stops it and what it leaves out
 typedef struct
 {
 	int		mask;					// contents the solid entities stop the trace at
 	int		ignore;					// entity number left out (the local player, the shooter); 0 = none
+	float	*start, *end;			// the sweep
+	float	*mins, *maxs;			// the box that moves, upright, when shape is NULL
 	int		skip[TRACE_SKIP_MAX];	// more entity numbers left out
 	int		num_skip;
 	const cmshape_t	*shape;			// the shape that moves (a box with axes of its own or a sphere); NULL: mins, maxs
@@ -55,30 +57,100 @@ static qboolean CL_ClipLeavesOut (const entclip_t *clip, int number)
 	return false;
 }
 
+// the hull of an entity that has no shape of its own: its inline model (packed solid 31, model index in range), turned
+// by its angles, or its packed box, upright; false when it has none
+static qboolean CL_EntityHull (const cl_world_t *w, const entity_state_t *ent, int *headnode, const float **angles)
+{
+	cmodel_t	*cmodel;
+	int			x, zd, zu;
+	vec3_t		bmins, bmaxs;
+
+	if (ent->solid == 31)
+	{	// special value for bmodel
+		cmodel = (unsigned)ent->modelindex < (unsigned)w->num_models ? w->models[ent->modelindex] : NULL;
+		if (!cmodel)
+			return false;
+		*headnode = cmodel->headnode;
+		*angles = ent->angles;
+		return true;
+	}
+
+	// encoded bbox
+	x = 8*(ent->solid & 31);
+	zd = 8*((ent->solid>>5) & 31);
+	zu = 8*((ent->solid>>10) & 63) - 32;
+
+	bmins[0] = bmins[1] = -x;
+	bmaxs[0] = bmaxs[1] = x;
+	bmins[2] = -zd;
+	bmaxs[2] = zu;
+
+	*headnode = CM_HeadnodeForBox (bmins, bmaxs);
+	*angles = vec3_origin;	// boxes don't rotate
+	return true;
+}
+
+// the shape the entity at place i of the range collides as: one of the view's shapes, when its packed solid is a box
+// (not 0, not 31) and its angles are finite; NULL for its hull
+static const cmentshape_t *CL_EntityShape (const cl_world_t *w, int i, const entity_state_t *ent)
+{
+	const cmentshape_t	*shape;
+
+	if (!w->shapes || ent->solid == 0 || ent->solid == 31)
+		return NULL;
+	shape = &w->shapes[(w->first + i) & w->ring_mask];
+	if (!CM_EntityShapeApplies (shape, ent->angles))
+		return NULL;
+	return shape;
+}
+
+// the clip's sweep through the entity at place i of the range, into trace: against its own shape (the clip's shape, or
+// its box upright, as the mover), else against its hull; false when it has neither
+static qboolean CL_ClipEntity (const cl_world_t *w, int i, const entity_state_t *ent, const entclip_t *clip,
+	trace_t *trace)
+{
+	const cmentshape_t	*shape = CL_EntityShape (w, i, ent);
+	const float	*origin = CL_WorldOrigin (w, i, ent);
+	const float	*angles;
+	int			headnode;
+	cmobox_t	box;
+	cmshape_t	upright = {&box, 0};
+
+	if (shape)
+	{
+		if (!clip->shape)
+			CMO_Upright (&box, clip->mins, clip->maxs);
+		*trace = CM_EntityShapeTrace (clip->start, clip->end, clip->shape ? clip->shape : &upright, shape, origin,
+			ent->angles, clip->mask);
+		return true;
+	}
+
+	if (!CL_EntityHull (w, ent, &headnode, &angles))
+		return false;
+	*trace = clip->shape ?
+		CM_TransformedShapeTrace (clip->start, clip->end, clip->shape, headnode, clip->mask, origin, angles) :
+		CM_TransformedBoxTrace (clip->start, clip->end, clip->mins, clip->maxs, headnode, clip->mask, (float *)origin,
+			(float *)angles);
+	return true;
+}
+
 /*
 ====================
 CL_ClipMoveToEntities
 
-Clips the trace against the solid entities, under the contents mask given and leaving out the entity numbered ignore
+Clips the clip's sweep against the solid entities, under its contents mask and leaving out the entity numbered ignore
 and those in the skip list.
 ====================
 */
-static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const entclip_t *clip, trace_t *tr)
+static void CL_ClipMoveToEntities (const cl_world_t *w, const entclip_t *clip, trace_t *tr)
 {
-	int			i, x, zd, zu;
+	int			i;
 	trace_t		trace;
-	int			headnode;
-	float		*angles;
-	const float	*origin;
 	const entity_state_t	*ent;
-	int			num;
-	cmodel_t		*cmodel;
-	vec3_t		bmins, bmaxs;
 
 	for (i=0 ; i<w->count ; i++)
 	{
-		num = (w->first + i)&w->ring_mask;
-		ent = &w->ents[num];
+		ent = &w->ents[(w->first + i)&w->ring_mask];
 
 		if (!ent->solid)
 			continue;
@@ -86,36 +158,11 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 		if (CL_ClipLeavesOut (clip, ent->number))
 			continue;
 
-		if (ent->solid == 31)
-		{	// special value for bmodel
-			cmodel = (unsigned)ent->modelindex < (unsigned)w->num_models ? w->models[ent->modelindex] : NULL;
-			if (!cmodel)
-				continue;
-			headnode = cmodel->headnode;
-			angles = (float *)ent->angles;
-		}
-		else
-		{	// encoded bbox
-			x = 8*(ent->solid & 31);
-			zd = 8*((ent->solid>>5) & 31);
-			zu = 8*((ent->solid>>10) & 63) - 32;
-
-			bmins[0] = bmins[1] = -x;
-			bmaxs[0] = bmaxs[1] = x;
-			bmins[2] = -zd;
-			bmaxs[2] = zu;
-
-			headnode = CM_HeadnodeForBox (bmins, bmaxs);
-			angles = vec3_origin;	// boxes don't rotate
-		}
-
 		if (tr->allsolid)
 			return;
 
-		origin = CL_WorldOrigin (w, i, ent);
-		trace = clip->shape ?
-			CM_TransformedShapeTrace (start, end, clip->shape, headnode, clip->mask, origin, angles) :
-			CM_TransformedBoxTrace (start, end, mins, maxs, headnode, clip->mask, (float *)origin, angles);
+		if (!CL_ClipEntity (w, i, ent, clip, &trace))
+			continue;
 
 		if (trace.allsolid || trace.startsolid ||
 		trace.fraction < tr->fraction)
@@ -144,7 +191,7 @@ one numbered clip->ignore, which stop it at clip->ent_mask.
 trace_t		CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip)
 {
 	trace_t	t;
-	entclip_t	ec = {clip->ent_mask, clip->ignore};
+	entclip_t	ec = {clip->ent_mask, clip->ignore, start, end, mins, maxs};
 
 	// check against world
 	t = CM_BoxTrace (start, end, mins, maxs, 0, clip->world_mask);
@@ -152,7 +199,7 @@ trace_t		CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t m
 		t.ent = (struct edict_s *)1;
 
 	// check all other solid models
-	CL_ClipMoveToEntities (w, start, mins, maxs, end, &ec, &t);
+	CL_ClipMoveToEntities (w, &ec, &t);
 
 	return t;
 }
@@ -168,8 +215,8 @@ trace_t		CL_WorldShapeTrace (const cl_world_t *w, const vec3_t start, const vec3
 	const cl_clip_t *clip)
 {
 	trace_t		t;
-	entclip_t	ec = {clip->ent_mask, clip->ignore};
 	vec3_t		from, to;
+	entclip_t	ec = {clip->ent_mask, clip->ignore, from, to, vec3_origin, vec3_origin};
 
 	VectorCopy (start, from);
 	VectorCopy (end, to);
@@ -181,7 +228,7 @@ trace_t		CL_WorldShapeTrace (const cl_world_t *w, const vec3_t start, const vec3
 		t.ent = (struct edict_s *)1;
 
 	// check all other solid models
-	CL_ClipMoveToEntities (w, from, vec3_origin, vec3_origin, to, &ec, &t);
+	CL_ClipMoveToEntities (w, &ec, &t);
 
 	return t;
 }
@@ -235,13 +282,13 @@ entities that are drawn with alpha surfaces (up to TRACE_SKIP_MAX of them).
 */
 trace_t		CL_WorldTraceThroughAlpha (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip)
 {
-	entclip_t		ec = {clip->ent_mask, clip->ignore};
+	entclip_t		ec = {clip->ent_mask, clip->ignore, start, end, mins, maxs};
 	const entity_state_t	*ent;
 	trace_t			world, t;
 
 	world = CL_FlameWorldTrace (start, mins, maxs, end, clip->world_mask);
 	t = world;
-	CL_ClipMoveToEntities (w, start, mins, maxs, end, &ec, &t);
+	CL_ClipMoveToEntities (w, &ec, &t);
 
 	while (t.ent)
 	{
@@ -254,7 +301,7 @@ trace_t		CL_WorldTraceThroughAlpha (const cl_world_t *w, vec3_t start, vec3_t mi
 		// leave this entity out and trace again
 		ec.skip[ec.num_skip++] = ent->number;
 		t = world;
-		CL_ClipMoveToEntities (w, start, mins, maxs, end, &ec, &t);
+		CL_ClipMoveToEntities (w, &ec, &t);
 	}
 
 	return t;

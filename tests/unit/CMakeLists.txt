@@ -34,6 +34,10 @@ kp_unit_test(bsplump ../../qcommon/bsplump.c)
 kp_unit_test(cmbsp ../../qcommon/cmbsp.c ../../qcommon/bsplump.c)
 kp_unit_test(cmobox ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
 kp_unit_test(cmsphere ../../qcommon/cmsphere.c ../../qcommon/cmhull.c)
+# an entity's own shape in collision: its sweep, bounds and frame (cmodel.c, with the map's loader and checksum, and
+# fakes_fs.c's files for a map) and the ball (cmsphere.c)
+kp_unit_test(cmentshape ../../qcommon/cmbsp.c ../../qcommon/bsplump.c ../../qcommon/cmhull.c
+	../../qcommon/cmobox.c ../../qcommon/cmsphere.c ../../qcommon/md4.c fakes_fs.c)
 # the BSPX lighting lumps' checks, layout and lookup (the light grid)
 kp_unit_test(bspx ../../ref_gl/gl_bspx.c)
 # the sanitizers print an undefined-behaviour report and go on unless told to stop: these tests must not pass with one
@@ -51,14 +55,17 @@ kp_unit_test(srvlist ../../client/cl_srvlist.c)
 kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
 # the write log and the item reader of the message buffers (GAMEDATA)
 kp_unit_test(msgitems ../../qcommon/msg.c)
-kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
+kp_unit_test(world ../../client/cl_world.c ../../qcommon/cmobox.c ../../qcommon/cmhull.c fakes_cm.c)
 # the two worlds of a movement module's shaped traces, the server's and the client's, on one collision model
-kp_unit_test(shape_agree ../../client/cl_world.c ../../server/sv_world.c ../../qcommon/cmobox.c ../../qcommon/cmhull.c
-	fakes_cm.c)
+kp_unit_test(shape_agree ../../client/cl_world.c ../../server/sv_world.c ../../server/sv_shapes.c ../../qcommon/cmobox.c
+	../../qcommon/cmhull.c fakes_cm.c)
+# each entity's own shape on the server: the store (sv_shapes.c) and what collides with it (sv_world.c)
+kp_unit_test(svshapes ../../server/sv_shapes.c ../../server/sv_world.c ../../server/sv_antilag.c ../../server/sv_lagcore.c
+	../../qcommon/cmobox.c ../../qcommon/cmhull.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 kp_unit_test(camcore ../../client/cl_camcore.c)
 # an entity's direction as the scene draws it: the lerp and the angles of a player's own parts
-kp_unit_test(dircore ../../client/cl_dircore.c)
+kp_unit_test(dircore ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
 # the frame's presentation of the client's own player in a movement module's mode, with a fake movelevel
 kp_unit_test(present ../../client/cl_present.c)
 # the held voices' rule and the position a changed sound starts at
@@ -97,8 +104,16 @@ kp_unit_test(movelevel ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_mo
 # vehicle module's tape (movecode_vehicle)
 kp_unit_test(svmovestate ../../server/sv_movestate.c ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 kp_unit_test(movecode_vehicle ${_movecode})
-# an entity's direction for game libraries (sv_entdir.c): the table, its statuses, the level and the sweep
-kp_unit_test(sventdir ../../server/sv_entdir.c)
+# an entity's direction for game libraries (sv_entdir.c): the table, its statuses, the level and the sweep, with the
+# extension registry and its entity check (sv_ext.c)
+kp_unit_test(sventdir ../../server/sv_entdir.c ../../server/sv_ext.c)
+# an entity's own shape for game libraries (sv_entshape.c): the table, its checks and statuses, with the registry
+kp_unit_test(entshape ../../server/sv_entshape.c ../../server/sv_collision.c ../../server/sv_ext.c)
+# an entity's part layout: the engine's record and its rules and text (partlayout.c), and the game library's table
+# (sv_partlayout.c) with the registry and a settable budget (fakes_partlayout.c)
+kp_unit_test(partlayout ../../qcommon/partlayout.c)
+kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_ext.c ../../qcommon/partlayout.c
+	fakes_partlayout.c)
 foreach(_t movecode movecode_tape movelevel svmovestate movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()

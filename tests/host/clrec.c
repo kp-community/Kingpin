@@ -35,7 +35,12 @@ See the GNU General Public License for more details.
  *                                              (an entity that was not in the last frame is written even if none did);
  *                                              dir=<set>,<pitch>,<yaw> when the entity's direction (cl_entdirs, kept
  *                                              by KPNP frames) changed since it was last written, dir=- when it went
- *                                              to none; an entity that never had one writes no dir
+ *                                              to none; an entity that never had one writes no dir;
+ *                                              shape=<kind>,<mins>,<maxs> (three numbers each) when its own collision
+ *                                              shape (cl_parse_shapes) changed, shape=- when it went to none; an
+ *                                              entity that never had one writes no shape; partlayout=<n> when its
+ *                                              part layout number (cl_entlayouts) changed, 0 for none; an entity
+ *                                              that never had one writes no partlayout
  *   x <number>                                 an entity of the last frame that is not in this one
  *   c <serverframe>                            the end of the frame
  *   out <seq> rel= ack= relack= len= sha= [cmd field=...]      a datagram the client sent, with its move command
@@ -83,6 +88,8 @@ static frame_key_t		frame_seen;
 static player_state_t	ps_seen;
 static entity_state_t	ent_seen[MAX_EDICTS];
 static entdir_t			dir_seen[MAX_EDICTS];	// the direction last written (none: not set)
+static cmentshape_t		shape_seen[MAX_EDICTS];	// the shape last written (none: kind CM_ENTSHAPE_NONE)
+static byte				partlayout_seen[MAX_EDICTS];	// the part layout number last written (0: none)
 static qboolean			in_frame[MAX_EDICTS];	// in the last frame written
 
 // a datagram's 32-bit word at p
@@ -258,9 +265,49 @@ static qboolean Direction (int n)
 	return true;
 }
 
-// the line of entity n of the frame: the fields and the direction that changed since they were last written; written
-// when something did, or with always
-static void EntityLine (int n, const entity_state_t *s, qboolean always)
+// whether two shapes are the same (any two of kind none are)
+static qboolean SameShape (const cmentshape_t *a, const cmentshape_t *b)
+{
+	int		i;
+
+	if (a->kind != b->kind)
+		return false;
+	for (i = 0; i < 3 && a->kind != CM_ENTSHAPE_NONE; i++)
+		if (a->mins[i] != b->mins[i] || a->maxs[i] != b->maxs[i])
+			return false;
+	return true;
+}
+
+// " shape=<kind>,<mins>,<maxs>" (" shape=-" for none) when entity n's shape is not the one last written; returns
+// whether it wrote
+static qboolean Shape (int n, const cmentshape_t *now)
+{
+	cmentshape_t	*seen = &shape_seen[n];
+
+	if (SameShape (now, seen))
+		return false;
+	if (now->kind != CM_ENTSHAPE_NONE)
+		RR_Printf (&buf, " shape=%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g", now->kind, now->mins[0], now->mins[1],
+			now->mins[2], now->maxs[0], now->maxs[1], now->maxs[2]);
+	else
+		RR_Printf (&buf, " shape=-");
+	*seen = *now;
+	return true;
+}
+
+// " partlayout=<n>" when entity n's part layout number is not the one last written; returns whether it wrote
+static qboolean PartLayout (int n)
+{
+	if (cl_entlayouts[n] == partlayout_seen[n])
+		return false;
+	RR_Printf (&buf, " partlayout=%d", cl_entlayouts[n]);
+	partlayout_seen[n] = cl_entlayouts[n];
+	return true;
+}
+
+// the line of entity n of the frame (its parse slot's state s and shape): the fields, the direction, the shape and the
+// part layout number that changed since they were last written; written when something did, or with always
+static void EntityLine (int n, const entity_state_t *s, const cmentshape_t *shape, qboolean always)
 {
 	size_t		start = buf.len;
 	qboolean	changed;
@@ -268,6 +315,8 @@ static void EntityLine (int n, const entity_state_t *s, qboolean always)
 	RR_Printf (&buf, "e %d", n);
 	changed = RR_PutChanged (&buf, rr_entstate_fields, s, &ent_seen[n], NULL) != 0;
 	changed |= Direction (n);
+	changed |= Shape (n, shape);
+	changed |= PartLayout (n);
 	if (changed || always)
 		RR_Printf (&buf, "\n");
 	else
@@ -281,7 +330,7 @@ static void Frame (void)
 	static qboolean	in_now[MAX_EDICTS];
 	frame_key_t		key = { cl.frame.serverframe, cl.frame.servertime, cl.frame.valid };
 	entity_state_t	*s;
-	int				i, n;
+	int				i, n, slot;
 
 	if (!memcmp (&key, &frame_seen, sizeof (key)))
 		return;
@@ -301,11 +350,12 @@ static void Frame (void)
 	memset (in_now, 0, sizeof (in_now));
 	for (i = 0; i < cl.frame.num_entities; i++)
 	{
-		s = &cl_parse_entities[(cl.frame.parse_entities + i) & (MAX_PARSE_ENTITIES - 1)];
+		slot = (cl.frame.parse_entities + i) & (MAX_PARSE_ENTITIES - 1);
+		s = &cl_parse_entities[slot];
 		n = s->number;
 		if (n < 0 || n >= MAX_EDICTS)
 			continue;
-		EntityLine (n, s, !in_frame[n]);
+		EntityLine (n, s, &cl_parse_shapes[slot], !in_frame[n]);
 		in_now[n] = true;
 	}
 	for (i = 0; i < MAX_EDICTS; i++)

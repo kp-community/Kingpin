@@ -179,6 +179,24 @@ qboolean SV_ExtensionRequested (const char *name)
 
 /*
 ===============
+SV_LibraryEntity
+
+The entity an extension's call names, by the rule the extensions' headers give: from 1 to the library's
+num_edicts - 1, below MAX_EDICTS and in use. NULL for any other number, and while no game is running.
+===============
+*/
+edict_t *SV_LibraryEntity (int32_t entity)
+{
+	edict_t	*ent;
+
+	if (!SV_GameLoaded () || !ge->edicts || entity < 1 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
+		return NULL;
+	ent = EDICT_NUM (entity);
+	return ent->inuse ? ent : NULL;
+}
+
+/*
+===============
 SV_GameExtensionsInit
 
 KP-RFC 0002, Section 3.3: a module that exports SetGameExtensions gets the server's GetExtension, once for each load,

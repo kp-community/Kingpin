@@ -804,6 +804,38 @@ trace_t		CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *s
 trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode,
 						  int brushmask, const vec3_t origin, const vec3_t angles);
 
+// an entity's own shape (game/kp_entity_shape.h), in place of its upright box
+#define	CM_ENTSHAPE_NONE	0		// none: the entity's upright box, or its inline model
+#define	CM_ENTSHAPE_BOX		1		// a box along the entity's own axes, about its origin
+#define	CM_ENTSHAPE_BALL	2		// a ball: its centre the middle of mins..maxs, its radius half of maxs[0] - mins[0]
+#define	CM_ENTSHAPE_MAX		4096	// each of mins and maxs within this of 0, in units (KPM_MAX_EXTENT)
+#define	CM_ENTSHAPE_STEP	0.125f	// each of mins and maxs a multiple of this, each max above its min by this or more
+
+typedef struct
+{
+	int		kind;			// CM_ENTSHAPE_*
+	vec3_t	mins, maxs;		// in the entity's frame: BOX, the box; BALL, the cube about the ball (three equal sides);
+							// each a multiple of CM_ENTSHAPE_STEP, each max above its min by it or more
+} cmentshape_t;				// a plain record, as cmshape_t
+
+// whether an entity with angles collides as its own shape: one is set and the three angles are finite (the solid is
+// each caller's own rule)
+static inline qboolean CM_EntityShapeApplies (const cmentshape_t *entity, const vec3_t angles)
+{
+	return entity->kind != CM_ENTSHAPE_NONE && isfinite (angles[0]) && isfinite (angles[1]) && isfinite (angles[2]);
+}
+
+// the shape swept from start to end (a box or a radius of no size is a point) against an entity's own shape (BOX or
+// BALL) at origin, turned by angles (CMO_EntityAxes): CM_ShapeTrace's answer for it, contents CONTENTS_MONSTER (nothing
+// when brushmask lacks it), the plane the entity's surface where the shape meets it (dist from origin, as an entity
+// box's; its type and sign bits set as a map plane's are, so a turned face's or a ball's normal is non-axial), a
+// position test when start equals end
+trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
+						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask);
+// the bounds along the world's axes of an entity's own shape at origin, turned by angles
+void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
+						  vec3_t mins, vec3_t maxs);
+
 // a row is readable as (CM_NumClusters () + 31) >> 5 four-byte words (SV_FatPVS reads whole words); only the bits of the
 // map's clusters mean anything
 byte		*CM_ClusterPVS (int cluster);
@@ -1135,6 +1167,9 @@ typedef enum
 // a level's table entries in all: KP-RFC 0003 4.5's default max_table_entries, which libkpnp's default level budget
 // holds and a client states when it leaves the parameter out
 #define	KPNP_TABLE_ENTRIES	65536
+// a level's table values in bytes in all: KP-RFC 0003 4.5's default max_table_bytes, which this engine's client states
+// and its server's levels are held to
+#define	KPNP_TABLE_BYTES	4194304
 
 int			RT_ClassicFirst (restable_t t);		// CS_MODELS, CS_SOUNDS, CS_IMAGES, CS_MODELSKINS
 int			RT_ClassicSize (restable_t t);		// MAX_MODELS, MAX_SOUNDS, MAX_IMAGES, MAX_MODELS

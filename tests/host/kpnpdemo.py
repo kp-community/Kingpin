@@ -17,12 +17,13 @@
 The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past 4,096
 units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text),
 kpnp_game_sound (a game's own sound message), kpnp_local_demo (single player), kpnp_direction (an entity's
-direction, which the client-state log's `dir=` compares with the live play's) and kpnp_vehicle_stat_demo (a predicted
-status-bar stat, which the demo's play does not predict) are played in kphost with `record kpd` from their first frame
-in the game (kpnp_local_demo: after its own recording) to a `stop` before their end. Each recording is played back by a
-second run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its
-client-state log is compared with the live play's from the third frame the demo shows to its last, with kpnpdemo.rules.
-Then, on recordings of kpnp_hud:
+direction, which the client-state log's `dir=` compares with the live play's), kpnp_entity_shape (an entity's
+shape, whose `shape=` the log compares in the same way), kpnp_part_layout (an entity's part layout, whose `partlayout=`
+the log compares in the same way) and kpnp_vehicle_stat_demo (a predicted status-bar stat, which the demo's play does
+not predict) are played in kphost with `record kpd` from their first frame in the game (kpnp_local_demo: after its own
+recording) to a `stop` before their end. Each recording is played back by a second run of kphost, which asks for
+`demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its client-state log is compared with the
+live play's from the third frame the demo shows to its last, with kpnpdemo.rules. Then, on recordings of kpnp_hud:
   damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record
             header and in a record's body, and with the first two records swapped: each ends play with a line and its
             cause, and `nextserver` runs
@@ -67,6 +68,8 @@ SCENES = (
     "kpnp_local_demo",
     "kpnp_direction",
     "kpnp_vehicle_stat_demo",
+    "kpnp_entity_shape",
+    "kpnp_part_layout",
 )
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given

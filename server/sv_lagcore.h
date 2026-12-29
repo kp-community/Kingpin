@@ -19,14 +19,17 @@ See the GNU General Public License for more details.
 #ifndef SV_LAGCORE_H
 #define SV_LAGCORE_H
 
-// vec3_t and qboolean come from q_shared.h, which has no include guard: include it (or server.h) before this header
+// cmentshape_t comes from qcommon.h, vec3_t and qboolean from the q_shared.h it includes: include it (or server.h)
+// before this header
 
 #define LAG_HISTORY	61		// records in a history, one per game frame: 1500 ms at 40 frames a second
 
 typedef struct
 {
-	int		time;			// sv.time of the frame; 0: none (empty, or a break: no shot reaches back past it)
-	vec3_t	origin, mins, maxs;
+	int				time;			// sv.time of the frame; 0: none (empty, or a break: no shot reaches back past it)
+	vec3_t			origin, mins, maxs;
+	vec3_t			angles;			// the entity's angles (lerped the short way round)
+	cmentshape_t	shape;			// its shape (the earlier record's between two)
 } lagbox_t;
 
 typedef struct
@@ -45,7 +48,7 @@ typedef struct
 void SV_LagClear (laghistory_t *h);			// empty
 void SV_LagBreak (laghistory_t *h);			// no shot reaches back past the newest record
 void SV_LagTeleport (laghistory_t *h, qboolean event, qboolean flag);	// a break on a teleport event or the flag's rising edge
-void SV_LagRecord (laghistory_t *h, int time, const vec3_t origin, const vec3_t mins, const vec3_t maxs);
+void SV_LagRecord (laghistory_t *h, const lagbox_t *box);	// box->time is the frame's
 qboolean SV_LagBoxAt (const laghistory_t *h, int time, lagbox_t *box);	// false: not there at that time
 qboolean SV_LagBoxContains (const lagbox_t *box, const vec3_t point);	// bounds inclusive
 void SV_LagClockClear (lagclock_t *c);		// acked -1

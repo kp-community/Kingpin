@@ -14,8 +14,9 @@ See the GNU General Public License for more details.
 */
 // unit tests of the server's side of an entity's direction (server/sv_entdir.c, game/kp_entity_direction.h). The game
 // library is a fake here: ge points at a game of MAX_EDICTS edicts (allocated to exactly that size, so that a read
-// past it is one a sanitizer sees) whose num_edicts each test sets, above MAX_EDICTS too. The extension list is a fake
-// as well: SV_RegisterExtension keeps the table, and a lookup by name marks the extension requested.
+// past it is one a sanitizer sees) whose num_edicts each test sets, above MAX_EDICTS too. The extension registry and
+// its entity check are the server's own (server/sv_ext.c): each test is a load of its own, the library's lookup by name
+// marks the extension requested.
 //
 // Partitions (function, partition, case):
 //
@@ -42,28 +43,39 @@ See the GNU General Public License for more details.
 game_export_t			*ge;
 static game_export_t	test_ge;
 static edict_t			*test_edicts;		// MAX_EDICTS of them
-static const char		*registered_name;	// what SV_EntityDirectionRegister registered
-static const void		*registered_table;
-static qboolean			looked_up;			// Lookup was asked for the registered name
+static kp_get_extension_t	lookup;		// the server's GetExtension, as the library got it
 
-void SV_RegisterExtension (const char *name, const void *table)
+qboolean SV_GameLoaded (void)
 {
-	registered_name = name;
-	registered_table = table;
+	return ge != NULL;
 }
 
-qboolean SV_ExtensionRequested (const char *name)
+static void KP_EXT_CALL SetGameExtensions (kp_get_extension_t GetExtension)
 {
-	return looked_up && registered_name && !strcmp (name, registered_name);
+	lookup = GetExtension;
 }
 
-// the server's GetExtension, as a library calls it: the registered table for its name
+// the server's GetExtension, as a library calls it
 static const void *Lookup (const char *name)
 {
-	if (!registered_name || strcmp (name, registered_name))
-		return NULL;
-	looked_up = true;
-	return registered_table;
+	return lookup (name);
+}
+
+// a load of the library, once the extension is registered: its table, looked up by a load before, so that in this one
+// nothing is looked up yet
+static const kp_entity_direction_draft1_t *Load (void)
+{
+	static qboolean	registered;
+	const void		*table;
+
+	if (!registered)
+		SV_EntityDirectionRegister ();
+	registered = true;
+	fake_game_extension_entry = SetGameExtensions;
+	SV_GameExtensionsInit ();
+	table = Lookup (KP_ENTITY_DIRECTION_DRAFT1);
+	SV_GameExtensionsInit ();
+	return table;
 }
 
 // a game of num_edicts edicts, every one in use but TEST_UNUSED, with no direction; the table
@@ -83,10 +95,8 @@ static const kp_entity_direction_draft1_t *Start (int num_edicts)
 	test_ge.num_edicts = num_edicts;
 	test_ge.max_edicts = MAX_EDICTS;
 	ge = &test_ge;
-	looked_up = false;
 	SV_EntityDirectionBegin ();
-	SV_EntityDirectionRegister ();
-	return registered_table;
+	return Load ();
 }
 
 // entity's direction is (pitch, yaw), or none when set is false
@@ -105,10 +115,8 @@ static void test_registered (void)
 {
 	const kp_entity_direction_draft1_t	*t;
 
-	registered_name = NULL;
-	registered_table = NULL;
 	t = Start (TEST_EDICTS);
-	TEST_CHECK (registered_name && !strcmp (registered_name, KP_ENTITY_DIRECTION_DRAFT1));
+	TEST_CHECK (Lookup ("KP_DRAFT_ENTITY_DIRECTION_1") == t);
 	TEST_CHECK (t && t->Set && t->Clear);
 }
 
@@ -275,11 +283,12 @@ static void test_sweep_cap (void)
 // the snapshot declares the fields once the library has looked the name up
 static void test_used (void)
 {
-	Start (TEST_EDICTS);
+	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
+
 	TEST_CHECK (!SV_EntityDirectionUsed ());
 	TEST_CHECK (Lookup ("KP_DRAFT_ENTITY_DIRECTION_2") == NULL);
 	TEST_CHECK (!SV_EntityDirectionUsed ());
-	TEST_CHECK (Lookup (KP_ENTITY_DIRECTION_DRAFT1) == registered_table);
+	TEST_CHECK (Lookup (KP_ENTITY_DIRECTION_DRAFT1) == t);
 	TEST_CHECK (SV_EntityDirectionUsed ());
 }
 

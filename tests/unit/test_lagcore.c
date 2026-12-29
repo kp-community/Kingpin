@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the parts of lag compensation that hold no engine state (server/sv_lagcore.c): the box history of a
-// player, its lookup by time and the shot clock
+// player (its box, angles and shape), its lookup by time and the shot clock
 #include <string.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -34,13 +34,26 @@ static laghistory_t history (void)
 	return h;
 }
 
+// a record of a box at this time, with angles 0 and no shape
+static void record_box (laghistory_t *h, int time, const vec3_t origin, const vec3_t mins, const vec3_t maxs)
+{
+	lagbox_t	box;
+
+	memset (&box, 0, sizeof(box));
+	box.time = time;
+	VectorCopy (origin, box.origin);
+	VectorCopy (mins, box.mins);
+	VectorCopy (maxs, box.maxs);
+	SV_LagRecord (h, &box);
+}
+
 // a standing player at x at this time
 static void record_x (laghistory_t *h, int time, float x)
 {
 	vec3_t	origin = {0, 0, 0};
 
 	origin[0] = x;
-	SV_LagRecord (h, time, origin, stand_mins, stand_maxs);
+	record_box (h, time, origin, stand_mins, stand_maxs);
 }
 
 // the x of the box at time, or NO_BOX when there is none
@@ -92,8 +105,8 @@ static void test_interpolation (void)
 	const vec3_t	to_mins = {-32, -8, -40}, to_maxs = {16, 16, 24};
 	lagbox_t		box;
 
-	SV_LagRecord (&h, 1000, from, stand_mins, stand_maxs);
-	SV_LagRecord (&h, 1100, to, to_mins, to_maxs);
+	record_box (&h, 1000, from, stand_mins, stand_maxs);
+	record_box (&h, 1100, to, to_mins, to_maxs);
 
 	TEST_CHECK (SV_LagBoxAt (&h, 1050, &box));
 	TEST_CHECK (box.time == 1050);
@@ -431,6 +444,102 @@ static void test_clock_clear_unsets (void)
 	TEST_CHECK (SV_LagShotTime (&c, 5000, WINDOW, 500) == -1);
 }
 
+// a record of a turned, shaped body at this time: at the origin, standing, with these angles and a box of half size half
+static void record_turned (laghistory_t *h, int time, float pitch, float yaw, float roll, float half)
+{
+	lagbox_t	box;
+
+	memset (&box, 0, sizeof(box));
+	box.time = time;
+	VectorCopy (stand_mins, box.mins);
+	VectorCopy (stand_maxs, box.maxs);
+	VectorSet (box.angles, pitch, yaw, roll);
+	box.shape.kind = CM_ENTSHAPE_BOX;
+	VectorSet (box.shape.mins, -half, -half, -half);
+	VectorSet (box.shape.maxs, half, half, half);
+	SV_LagRecord (h, &box);
+}
+
+// a record keeps every member it was given, the angles and the shape too
+static void test_record_keeps_angles_and_shape (void)
+{
+	laghistory_t	h = history ();
+	lagbox_t		box;
+	const vec3_t	angles = {-10.5f, 270.25f, 33};
+
+	record_turned (&h, 1000, -10.5f, 270.25f, 33, 12.125f);
+	TEST_CHECK (SV_LagBoxAt (&h, 1000, &box));
+	TEST_CHECK (box.time == 1000 && same_vec (box.angles, angles));
+	TEST_CHECK (box.shape.kind == CM_ENTSHAPE_BOX && box.shape.mins[2] == -12.125f && box.shape.maxs[0] == 12.125f);
+	TEST_CHECK (SV_LagBoxAt (&h, 1200, &box) && same_vec (box.angles, angles));		// after the newest: the newest
+}
+
+// between two records each angle takes the short way round, across 180 and -180 too
+static void test_angles_lerped_the_short_way (void)
+{
+	static const struct
+	{
+		float	from[3], to[3];
+		float	half[3];		// halfway
+	} cases[] =
+	{
+		{ {10, 0, -20}, {30, 0, 20}, {20, 0, 0} },				// no wrap
+		{ {0, 170, 0}, {0, -170, 0}, {0, 180, 0} },				// across 180
+		{ {0, -170, 0}, {0, 170, 0}, {0, -180, 0} },			// across -180
+		{ {0, 350, 0}, {0, 10, 0}, {0, 360, 0} },				// across 0 from above
+		{ {-170, 0, 175}, {170, 0, -175}, {-180, 0, 180} },		// pitch and roll the same way
+	};
+	int		i, j;
+
+	for (i = 0 ; i < (int)(sizeof(cases) / sizeof(cases[0])) ; i++)
+	{
+		laghistory_t	h = history ();
+		lagbox_t		box;
+
+		record_turned (&h, 1000, cases[i].from[0], cases[i].from[1], cases[i].from[2], 8);
+		record_turned (&h, 1100, cases[i].to[0], cases[i].to[1], cases[i].to[2], 8);
+		TEST_CHECK (SV_LagBoxAt (&h, 1050, &box));
+		for (j = 0 ; j < 3 ; j++)
+		{
+			TEST_CHECK (box.angles[j] == cases[i].half[j]);
+			TEST_MSG ("case %d, angle %d: %g, expected %g", i, j, box.angles[j], cases[i].half[j]);
+		}
+		TEST_CHECK (SV_LagBoxAt (&h, 1000, &box) && same_vec (box.angles, cases[i].from));
+	}
+}
+
+// between two records the shape is the earlier record's, until the later record's time
+static void test_shape_from_the_earlier_record (void)
+{
+	laghistory_t	h = history ();
+	lagbox_t		box;
+
+	record_turned (&h, 1000, 0, 0, 0, 8);
+	record_turned (&h, 1100, 0, 90, 0, 24);
+	TEST_CHECK (SV_LagBoxAt (&h, 1000, &box) && box.shape.maxs[0] == 8);
+	TEST_CHECK (SV_LagBoxAt (&h, 1099, &box) && box.shape.maxs[0] == 8 && box.shape.kind == CM_ENTSHAPE_BOX);
+	TEST_CHECK (SV_LagBoxAt (&h, 1100, &box) && box.shape.maxs[0] == 24);
+
+	// a record without a shape after one with: none from that record's time on, the shape before it
+	record_x (&h, 1200, 0);
+	TEST_CHECK (SV_LagBoxAt (&h, 1150, &box) && box.shape.kind == CM_ENTSHAPE_BOX && box.shape.maxs[0] == 24);
+	TEST_CHECK (SV_LagBoxAt (&h, 1200, &box) && box.shape.kind == CM_ENTSHAPE_NONE);
+}
+
+// a break between two shaped records: no body before the later record, as for a box
+static void test_break_between_shaped_records (void)
+{
+	laghistory_t	h = history ();
+	lagbox_t		box;
+
+	record_turned (&h, 1000, 0, 0, 30, 8);
+	SV_LagBreak (&h);
+	record_turned (&h, 1100, 0, 0, -30, 16);
+	TEST_CHECK (!SV_LagBoxAt (&h, 1050, &box));
+	TEST_CHECK (!SV_LagBoxAt (&h, 1000, &box));
+	TEST_CHECK (SV_LagBoxAt (&h, 1100, &box) && box.angles[ROLL] == -30 && box.shape.maxs[0] == 16);
+}
+
 TEST_LIST = {
 	{ "cleared_history_has_no_box", test_cleared_history_has_no_box },
 	{ "one_record", test_one_record },
@@ -452,5 +561,9 @@ TEST_LIST = {
 	{ "shot_time_bounds", test_shot_time_bounds },
 	{ "shot_time_old_ack", test_shot_time_old_ack },
 	{ "clock_clear_unsets", test_clock_clear_unsets },
+	{ "record_keeps_angles_and_shape", test_record_keeps_angles_and_shape },
+	{ "angles_lerped_the_short_way", test_angles_lerped_the_short_way },
+	{ "shape_from_the_earlier_record", test_shape_from_the_earlier_record },
+	{ "break_between_shaped_records", test_break_between_shaped_records },
 	{ NULL, NULL }
 };

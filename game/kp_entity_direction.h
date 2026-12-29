@@ -71,9 +71,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   and a receiver ignores them; a value above 255 is one a receiver need not hold (KP-RFC 0003, Section 5.6). With
 //   bit 0 clear the angles mean nothing.
 // A receiver treats an angle that is not finite or lies outside -360 to 360 as "no direction" for that entity, never as
-// a protocol error. This server declares the three after every other field of the class, on a level whose library
-// asked for the table (the order is the server's choice, KP-RFC 0003, Section 7.2). The field names are the version
-// handle of this wire form: a change to the fields takes new names.
+// a protocol error. This server declares the three after the class's other fields (other extensions' fields may follow
+// them), on a level whose library asked for the table (the order is the server's choice, KP-RFC 0003, Section 7.2). The
+// field names are the version handle of this wire form: a change to the fields takes new names.
 //
 // What clients see: KPNP clients get the fields; protocol 32 clients (Kingpin 1.21's among them) never see them. The
 // extension adds nothing a client must have to play: the level stays an open level (KP-RFC 0003, Section 7.1).

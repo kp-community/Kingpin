@@ -40,6 +40,16 @@ See the GNU General Public License for more details.
 //                          asks for it and meets the player above         the token names that entity
 //   a box the sweep starts in  the box's answer wins on both sides       starts in solid: every call; all in solid: the  agree_start_solid
 //                                                                          answer (each side stops at its next entity)
+//
+// An entity's own shape (the eshape_* cases): the box entity on the line is given a turned box or a ball on both sides,
+// the server's through its store (SV_SetEntityShape, then linked again, as the game's table does) and the client's in
+// the view's shapes beside the snapshot, at angles {10, 30, 20}. Both sides make the same CM_EntityShapeTrace calls
+// (origin, angles, the entity's shape, the mover, the mask) and give the same answer.
+//
+//   the mover              a point, an upright box (SV_Trace against      the shape nearest, missed, the sweep         eshape_agree_upright
+//                          CL_WorldTrace: gi.trace's and Pmove's path)     starting in it
+//                          a turned box, a sphere (SV_MoveShapeTrace       the same                                     eshape_agree_shaped
+//                          against CL_WorldShapeTrace: the module's path)
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
@@ -108,6 +118,7 @@ static cvar_t			maxclients_cvar;
 static cmodel_t			map_model, brush_model;
 static cmodel_t			*model_table[MODEL_INDEX + 1];
 static entity_state_t	snapshot[E_COUNT];		// the ring: the solid entities' states, in edict order
+static cmentshape_t		snapshot_shapes[E_COUNT];	// each one's shape, beside the ring
 static cl_world_t		view;
 
 // what the answer table holds for each head node of a query: a fraction below 1, or 1 for a miss
@@ -220,6 +231,8 @@ static void build_world (const query_t *q)
 	view.count = E_COUNT - 1;
 	view.models = model_table;
 	view.num_models = MODEL_INDEX + 1;
+	view.shapes = NULL;
+	memset (snapshot_shapes, 0, sizeof(snapshot_shapes));
 
 	answer (0, q->map);
 	answer (CM_HeadnodeForBox (mins, maxs), q->other);
@@ -289,9 +302,15 @@ static qboolean calls_have_shape (const fake_shapecall_t *calls, int n, const cm
 	return true;
 }
 
+static qboolean same_entity (const cmentshape_t *a, const cmentshape_t *b)
+{
+	return a->kind == b->kind && same_vec (a->mins, b->mins) && same_vec (a->maxs, b->maxs);
+}
+
 static qboolean same_call (const fake_shapecall_t *a, const fake_shapecall_t *b)
 {
 	return a->transformed == b->transformed && a->headnode == b->headnode && a->mask == b->mask
+		&& same_entity (&a->entity, &b->entity)
 		&& a->sphere == b->sphere && memcmp (&a->radius, &b->radius, sizeof(float)) == 0
 		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles)
 		&& same_vec (a->start, b->start) && same_vec (a->end, b->end)
@@ -557,6 +576,151 @@ static void test_head_above_the_movers_box (void)
 		TEST_CHECK (fake_shapecalls[i].headnode != mover_node);
 }
 
+static const vec3_t	eshape_box[2] = { {-24, -6, -10}, {24, 6, 30} };		// a long, low box
+static const vec3_t	eshape_ball[2] = { {-4, -12, -12}, {20, 12, 12} };		// a ball of radius 12 about (8, 0, 0)
+
+// the box entity on the line given its own shape of kind (CM_ENTSHAPE_BOX or _BALL) on both sides, at angles
+// {10, 30, 20}; whether the server collides it as that shape
+static qboolean give_shape (int kind)
+{
+	const vec3_t	*bounds = kind == CM_ENTSHAPE_BOX ? eshape_box : eshape_ball;
+	cmentshape_t	shape;
+
+	shape.kind = kind;
+	VectorCopy (bounds[0], shape.mins);
+	VectorCopy (bounds[1], shape.maxs);
+	VectorSet (edicts[E_BOX].s.angles, 10, 30, 20);
+	SV_SetEntityShape (E_BOX, &shape);
+	SV_LinkEdict (&edicts[E_BOX]);
+	copy_snapshot ();
+	snapshot_shapes[E_BOX - 1] = shape;
+	view.shapes = snapshot_shapes;
+	return SV_EntityShape (&edicts[E_BOX]) != NULL;
+}
+
+// whether the server's store keeps a shape given to the box entity (a failed check when it does not)
+static qboolean store_keeps_shape (void)
+{
+	static const query_t	q = { 1, 1, 1, 1, 0, 400, 0, 1 };
+
+	build_world (&q);
+	return TEST_CHECK_ (give_shape (CM_ENTSHAPE_BOX), "the server collides the box entity as its shape");
+}
+
+#define ESHAPE_NEAREST	0		// the shape is the nearest thing the sweep meets
+#define ESHAPE_MISSED	1		// the shape is not met: the next nearest entity
+#define ESHAPE_INSIDE	2		// the sweep starts inside the shape, and goes on to the next nearest entity
+#define ESHAPE_CASES	3
+
+// the answer the fake gives for the shaped entity in each case
+static void answer_shape (int which)
+{
+	if (which == ESHAPE_MISSED)
+		return;
+	FakeCM_EntityShapeAnswer (edicts[E_BOX].s.origin, 0.1f, CONTENTS_MONSTER);
+	if (which == ESHAPE_INSIDE)
+		FakeCM_EntityShapeSolid (edicts[E_BOX].s.origin, false);
+}
+
+// both sides' calls are the same, each side's CM_EntityShapeTrace calls are the shaped entity's once, and the answers
+// are the same: from the shape when it is met or holds the start, else from the other player
+static void check_agree (const trace_t *ts, const trace_t *tc, const fake_shapecall_t *server_calls, int n, int which)
+{
+	int		i, shaped = 0;
+
+	TEST_CHECK (same_calls (server_calls, n, fake_shapecalls, fake_shapecall_count));
+	TEST_CHECK (same_answer (ts, tc));
+	for (i = 0 ; i < n ; i++)
+	{
+		if (server_calls[i].headnode != -1)
+			continue;
+		shaped++;
+		TEST_CHECK (server_calls[i].entity.kind == snapshot_shapes[E_BOX - 1].kind);
+		TEST_CHECK (same_vec (server_calls[i].origin, edicts[E_BOX].s.origin));
+		TEST_CHECK (same_vec (server_calls[i].angles, edicts[E_BOX].s.angles));
+		TEST_CHECK (server_calls[i].mask == MASK_PLAYERSOLID);
+	}
+	TEST_CHECK (shaped == 1);
+	TEST_CHECK (server_stopped_at (ts) == (which == ESHAPE_MISSED ? E_OTHER : E_BOX));
+	TEST_CHECK (ts->startsolid == (which == ESHAPE_INSIDE));
+}
+
+// a point and an upright box: gi.trace (SV_Trace) and the client's CL_WorldTrace, with the mover's entity left out; the
+// shape's mover is the box made upright, and the other entities are clipped as boxes on both sides
+static void test_eshape_agree_upright (void)
+{
+	static const query_t	q = { 1, 1, 1, 1, 0, 400, 0, 1 };
+	vec3_t				start = {0, 0, 0}, end = {400, 0, 0}, none = {0, 0, 0};
+	vec3_t				box[2] = { {-16, -16, -24}, {16, 16, 32} };
+	cl_clip_t			clip = {MASK_PLAYERSOLID, MASK_PLAYERSOLID, E_MOVER};
+	fake_shapecall_t	server_calls[FAKE_MAX_SHAPECALLS];
+	trace_t				ts, tc;
+	int					kind, mover, which, n;
+	float				*mins, *maxs;
+
+	if (!store_keeps_shape ())
+		return;
+	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_BALL ; kind++)
+	{
+		for (mover = 0 ; mover < 2 ; mover++)
+		{
+			mins = mover ? box[0] : none;
+			maxs = mover ? box[1] : none;
+			for (which = 0 ; which < ESHAPE_CASES ; which++)
+			{
+				build_world (&q);
+				give_shape (kind);
+				answer_shape (which);
+
+				ts = SV_Trace (start, mins, maxs, end, &edicts[E_MOVER], MASK_PLAYERSOLID);
+				n = fake_shapecall_count;
+				memcpy (server_calls, fake_shapecalls, sizeof(fake_shapecalls));
+				fake_shapecall_count = 0;
+				tc = CL_WorldTrace (&view, start, mins, maxs, end, &clip);
+
+				check_agree (&ts, &tc, server_calls, n, which);
+				TEST_CHECK (n == 1 && !server_calls[0].sphere && same_vec (server_calls[0].box.mins, mins)
+					&& same_vec (server_calls[0].box.maxs, maxs) && server_calls[0].box.axis[0][0] == 1
+					&& server_calls[0].box.axis[1][1] == 1 && server_calls[0].box.axis[2][2] == 1);
+				TEST_MSG ("kind %d, mover %d, case %d: server calls %d, client calls %d", kind, mover, which, n,
+					fake_shapecall_count);
+			}
+		}
+	}
+}
+
+// a turned box and a sphere: the module's shaped traces (SV_MoveShapeTrace and CL_WorldShapeTrace)
+static void test_eshape_agree_shaped (void)
+{
+	static const query_t	q = { 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 1 };
+	fake_shapecall_t	server_calls[FAKE_MAX_SHAPECALLS];
+	trace_t				ts, tc;
+	int					kind, s, which, n;
+
+	if (!store_keeps_shape ())
+		return;
+	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_BALL ; kind++)
+	{
+		for (s = 0 ; s < NUM_SHAPES ; s++)
+		{
+			shape_now = shapes[s];
+			for (which = 0 ; which < ESHAPE_CASES ; which++)
+			{
+				build_world (&q);
+				give_shape (kind);
+				answer_shape (which);
+				trace_both (&q, &ts, &tc, server_calls, &n);
+
+				check_agree (&ts, &tc, server_calls, n, which);
+				TEST_CHECK (n == 5);		// the map, the other player, the shape, the box beside the line, the model
+				TEST_CHECK (calls_have_shape (server_calls, n, shape_now));
+				TEST_MSG ("kind %d, shape %d, case %d: server calls %d, client calls %d", kind, s, which, n,
+					fake_shapecall_count);
+			}
+		}
+	}
+}
+
 TEST_LIST = {
 	{ "agree_nearest", test_agree_nearest },
 	{ "agree_start_solid", test_agree_start_solid },
@@ -566,5 +730,7 @@ TEST_LIST = {
 	{ "server_top_slot_is_a_player", test_server_top_slot_is_a_player },
 	{ "server_sphere_bounds_are_the_radius", test_server_sphere_bounds_are_the_radius },
 	{ "head_above_the_movers_box", test_head_above_the_movers_box },
+	{ "eshape_agree_upright", test_eshape_agree_upright },
+	{ "eshape_agree_shaped", test_eshape_agree_shaped },
 	{ NULL, NULL }
 };
