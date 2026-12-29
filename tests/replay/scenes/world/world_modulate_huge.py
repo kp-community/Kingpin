@@ -16,17 +16,17 @@ from scenes.common import caption, room, scene
 
 VIEW: View = {"org": (40, 128, 96), "ang": (45, 0, 0)}  # down at the floor, the room's one lit face
 CAPTION = "a floor lit white at gl_modulate 1e5, 1e8 and 1e12: fully bright"
-# gl_modulate, and style 0 changed each frame so that the floor's lightmap is built again at that value (at 1e5, 0.4
-# gives a combined value that the lightmap's rescale brings to 255 exactly; at 0.5 it gives 254)
+# each frame's gl_modulate and the brightness of light style 0. The style changes every frame so that the floor's
+# lightmap is built again with that gl_modulate. At 1e5 the floor comes out at exactly 255 with style 0.4 (254 with 0.5)
 STEPS = (("100000", 0.4), ("100000000", 0.6), ("1000000000000", 0.7))
 
 
 @scene("picture", [1, 2, 3], same=[(1, 2), (2, 3)])
 def world_modulate_huge(s: Scene) -> None:
     """gen_luxels_o's floor, lit by one flat white lightmap (160 in each channel) of style 0, at gl_modulate 1e5, 1e8
-    and 1e12: the combined value passes the int range at the two larger values, and is held where every platform
-    converts it the same way, so all three frames draw the floor fully bright and are the same. The walls and the
-    ceiling have no lightmap"""
+    and 1e12. At the two larger values the combined light is past the range of an int, and the renderer stops it at
+    2^24, so all three frames draw the floor fully bright and are the same. The walls and the ceiling have no
+    lightmap"""
     room(s, "gen_luxels_o")
     for modulate, style in STEPS:
         s.cvar("gl_modulate", modulate)

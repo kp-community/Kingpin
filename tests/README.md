@@ -285,8 +285,8 @@ looks along `gen_wide` to its far end wall, 79,000 units away (the far plane and
 `world_far_water` at `gen_farwater`'s water (a warped face's range follows the map's bounds); `world_zline` walks a line light along `gen_chain`'s 1,500 planes, and
 `world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
 original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
-polygons. `world_modulate_huge` draws a surface lit white at `gl_modulate` 1e8 and 1e12: it is fully bright, as at 1e5
-(the lightmap's combined value is held at 2^24).
+polygons. `world_modulate_huge` draws a floor lit white at `gl_modulate` 1e5, 1e8 and 1e12: all three frames are
+fully bright and the same (a lightmap's combined light stops at 2^24).
 
 `gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
 each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a

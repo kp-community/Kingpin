@@ -885,23 +885,23 @@ void R_SetCacheState( msurface_t *surf )
 	}
 }
 
-#define R_LIGHT_MAX		16777216.0f
+#define MAX_LIGHT_VALUE	16777216.0f
 
 /*
 ===============
 R_LightValue
 
-One channel of a combined light as an integer: negative, zero and NaN give 0, and a value past
-R_LIGHT_MAX is held there, so that every platform draws it fully bright (past the int range the
-conversion differs per platform)
+One colour channel of a lightmap's combined light, as an integer from 0 to MAX_LIGHT_VALUE (NaN gives 0).
+Above the range of an int the conversion differs between platforms, so the value stops at
+MAX_LIGHT_VALUE, which still draws fully bright.
 ===============
 */
 static int R_LightValue (float v)
 {
 	if (!(v > 0))
 		return 0;
-	if (v > R_LIGHT_MAX)
-		return (int)R_LIGHT_MAX;
+	if (v > MAX_LIGHT_VALUE)
+		return (int)MAX_LIGHT_VALUE;
 	return Q_ftol (v);
 }
 
