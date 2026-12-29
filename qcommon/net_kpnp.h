@@ -24,8 +24,8 @@ See the GNU General Public License for more details.
 #include "kpnp/kpnp.h"
 _Static_assert (KPNP_API_REVISION >= 3, "the engine needs libkpnp API revision 3 (v0.4.0) or later");
 _Static_assert (KPNP_VERSION_MAJOR > 0 || KPNP_VERSION_MINOR > 4
-	|| (KPNP_VERSION_MINOR == 4 && KPNP_VERSION_PATCH >= 1), "a fresh old origin needs libkpnp 0.4.1's per-client "
-	"presence rule");
+	|| (KPNP_VERSION_MINOR == 4 && KPNP_VERSION_PATCH >= 2), "a fresh old origin needs libkpnp 0.4.2, which sends an "
+	"entity again whole, or removes it, rather than show it from a base that still holds it");
 #include "msg_kpnp.h"
 
 // the HELLO's software text: this project's release, also in a downstream build, which announces itself only by its

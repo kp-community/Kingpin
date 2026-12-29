@@ -185,9 +185,10 @@ it: a single-player game and a listen server's own player then play over protoco
 KPNP through an in-memory loopback, whatever `sv_kpnp` and `maxclients` say; `cl_kpnp 0` keeps them on protocol 32.
 The library takes the engine's code generation flags, and builds with the compiler's default warnings.
 The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 3), and refuses to
-compile against a library before 0.4.1, the first to send an entity that comes back into a client's view whole when
-its class has a fresh field, as kp.entity's old origin is. At start-up it checks that the library has the same
-interface version and the same revision or a later one, and leaves KPNP off with a console line when it has not.
+compile against a library before 0.4.2, the first never to show an entity again from a client's base once a later
+snapshot left it out: kp.entity's old origin is a fresh field, which such an entity would show stale. At start-up it
+checks that the library has the same interface version and the same revision or a later one, and leaves KPNP off
+with a console line when it has not.
 
 ## Release
 
