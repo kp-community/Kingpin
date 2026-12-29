@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
 #include "fakes.h"
 
 
-// what console.c reads of the client, the keyboard, the menu, the file system and the log: nothing the notify lines use
+// the engine services console.c calls; the notify lines use none of them
 client_state_t	cl;
 client_static_t	cls;
 viddef_t		viddef;
