@@ -834,7 +834,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("vid_restart", VID_Restart_f);
 
 #ifdef _WIN32
-	WIN_FocusInit ();		/* win_allowalttab, vid_front, vid_winstate, minimize; the keyboard hook */
+	WIN_FocusInit ();		/* win_allowalttab, vid_front, vid_winstate, minimize */
 	SDL_SetWindowsMessageHook (VID_MessageHook, NULL);
 #endif
 

@@ -39,10 +39,10 @@ const char	*KPLog_ShimDlls (void);		// compatibility fix DLLs in this process ("
 int			KPLog_OsVersion (OSVERSIONINFOW *v);	// the real version (RtlGetVersion); 0 when it cannot be read
 
 // win_focus.c: the game window's focus (keyboard hook, Alt+Tab, focus log events)
-void WIN_FocusInit (void);				// win_allowalttab, vid_front, vid_winstate, minimize; installs the keyboard hook
+void WIN_FocusInit (void);				// win_allowalttab, vid_front, vid_winstate, minimize
 void WIN_FocusShutdown (void);			// removes the keyboard hook
 void WIN_FocusFrame (void);				// once a frame: a pending Alt+Tab's outcome, a changed win_allowalttab
-void WIN_FocusActivate (qboolean active);	// after the game became active or inactive (blocks Alt+Tab while active)
+void WIN_FocusActivate (qboolean active);	// after the game became active or inactive (the keyboard hook, Alt+Tab block)
 void WIN_FocusEvent (int change, HWND other, DWORD now);	// the "win.focus" event of a focus change (change: WA_*)
 void VID_WinState (int level);			// the "win.state" event at that log level
 

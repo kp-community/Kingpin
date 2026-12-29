@@ -27,9 +27,11 @@ cvar_t	*win_allowalttab;
 static qboolean	s_alttab_disabled;
 
 /*
-** Keyboard hook, as the community patch: a low-level keyboard hook that acts only while our window has the focus.
+** Keyboard hook, as the community patch: a low-level keyboard hook, installed only while the game is active.
 ** - the Windows keys do nothing in fullscreen or while playing (they would drop out to the Start menu);
 ** - Alt+Tab and Alt+Enter are swallowed only while win_allowalttab is 0 (WIN_DisableAltTab).
+** Windows passes every key press of the desktop through each such hook and waits for its program, so a busy game in
+** the background would hold up the keys of the game being played.
 ** The original registered Alt+Tab / Alt+Enter as hot keys (or the Win95 screen-saver trick) instead.
 */
 static HHOOK	s_kbhook;
@@ -43,7 +45,7 @@ static HHOOK	s_kbhook;
 */
 #define ALTTAB_WAIT_MS	500		// after Alt is released: the time Windows gets to move the focus
 
-static unsigned	s_hook_calls;			// keyboard hook calls (it stops counting when Windows has removed the hook)
+static unsigned	s_hook_calls;			// keyboard hook calls while the game is active (none once Windows has removed the hook)
 static unsigned	s_hook_swallowed;		// key presses the hook kept from Windows
 static DWORD	s_hook_last;			// tick of the last hook call (0: none yet)
 static DWORD	s_hook_err;				// SetWindowsHookEx's error when it failed
@@ -227,7 +229,7 @@ static LRESULT CALLBACK WIN_KeyboardHook( int code, WPARAM wParam, LPARAM lParam
 		qboolean		down = ( wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN );
 		int				sw = k->vkCode == VK_TAB ? 0 : k->vkCode == VK_ESCAPE ? 1 : -1;
 
-		// wherever the focus is (the releases may go to the window switched to): counters, key releases, Alt up
+		// before the focus check (the focus may move before the game is told): counters, key releases, Alt up
 		s_hook_calls++;
 		s_hook_last = k->time ? k->time : 1;
 		if ( sw >= 0 && !down )
@@ -331,7 +333,7 @@ static void VID_Front_f( void )
 }
 
 /*
-** Registers win_allowalttab and the commands, and installs the keyboard hook.
+** Registers win_allowalttab and the commands.
 */
 void WIN_FocusInit( void )
 {
@@ -339,7 +341,6 @@ void WIN_FocusInit( void )
 	Cmd_AddCommand ("vid_front", VID_Front_f);
 	Cmd_AddCommand ("vid_winstate", VID_WinState_f);
 	Cmd_AddCommand ("minimize", VID_Minimize_f);	/* as the community patch */
-	WIN_InstallKeyboardHook ();
 }
 
 void WIN_FocusShutdown( void )
@@ -369,10 +370,15 @@ void WIN_FocusFrame( void )
 }
 
 /*
-** The game became active or inactive: with win_allowalttab 0, Alt+Tab is blocked only while it is active.
+** The game became active or inactive: the keyboard hook is there only while it is active, and with win_allowalttab 0,
+** Alt+Tab is blocked only while it is active.
 */
 void WIN_FocusActivate( qboolean active )
 {
+	if ( active )
+		WIN_InstallKeyboardHook();
+	else
+		WIN_RemoveKeyboardHook();
 	if ( !win_allowalttab->value )
 	{
 		if ( active )
