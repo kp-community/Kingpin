@@ -420,11 +420,10 @@ static void test_shot_time_old_ack (void)
 	TEST_CHECK (SV_LagShotTime (&c, 5400, 400, 100) == -1);
 }
 
-// an acknowledged frame's time when it is one of the 16 frames up to now; -1 for any other number, protocol 32's -1
-// (no frame) included, and for a frame whose time does not fit an int
+// a frame among the 16 up to now gives its time; any other frame gives -1, and so does one whose time does not fit an
+// int
 static void test_acked_time_window (void)
 {
-	const int	no_frame = -1;
 	const int	max_frame = INT_MAX / FRAME;
 
 	TEST_CHECK (SV_LagAckedTime (50, 50, 16, FRAME) == 50 * FRAME);
@@ -432,8 +431,7 @@ static void test_acked_time_window (void)
 	TEST_CHECK (SV_LagAckedTime (34, 50, 16, FRAME) == -1);
 	TEST_CHECK (SV_LagAckedTime (51, 50, 16, FRAME) == -1);
 	TEST_CHECK (SV_LagAckedTime (0, 50, 16, FRAME) == -1);
-	TEST_CHECK (SV_LagAckedTime ((uint64_t)no_frame, 50, 16, FRAME) == -1);
-	TEST_CHECK (SV_LagAckedTime ((uint64_t)INT_MIN, 50, 16, FRAME) == -1);
+	TEST_CHECK (SV_LagAckedTime (UINT64_MAX, 50, 16, FRAME) == -1);
 	TEST_CHECK (SV_LagAckedTime (1, 1, 16, FRAME) == FRAME);
 	TEST_CHECK (SV_LagAckedTime ((uint64_t)max_frame, (uint64_t)max_frame, 16, FRAME) == max_frame * FRAME);
 	TEST_CHECK (SV_LagAckedTime ((uint64_t)max_frame + 1, (uint64_t)max_frame + 1, 16, FRAME) == -1);

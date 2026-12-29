@@ -1070,13 +1070,16 @@ USER CMD EXECUTION
 ==================
 SV_AckedTime
 
-The time of the frame a move acknowledges, numbered at the client's update rate, for lag compensation: -1 when it is
-not one the server still holds. The server does not check that it sent this client that frame; a client that names
-a newer one only gets less rewind.
+The time in milliseconds of the frame a move acknowledges, for lag compensation, or -1 when the server no longer holds
+that frame. lastframe counts frames at the client's update rate. The server does not check that it sent this client
+that frame: a client that names a newer one only gets less rewind.
 ==================
 */
 static int SV_AckedTime (const client_t *cl, int lastframe)
 {
+	if (lastframe <= 0)
+		return -1;
+
 	return SV_LagAckedTime ((uint64_t)lastframe, (uint64_t)SV_CLIENT_FRAME (cl), UPDATE_BACKUP, SV_CLIENT_MSEC (cl));
 }
 

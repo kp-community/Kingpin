@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * sv_lagcore.c: the box history, the shot clock and the acknowledged frame's window of lag compensation. See sv_lagcore.h.
+ * sv_lagcore.c: the parts of lag compensation that hold no engine state. See sv_lagcore.h.
  */
 #include <limits.h>
 #include <string.h>
@@ -163,9 +163,8 @@ int SV_LagShotTime (const lagclock_t *c, int now, int window, int cap)
 	return shot;
 }
 
-// the time in milliseconds of a frame a client acknowledged, frames being msec apart: -1 when the frame is 0, newer than
-// now or window frames old or more, or its time does not fit an int. A negative int converted to uint64_t is newer
-// than now
+// the time in milliseconds of the frame a client acknowledged, or -1 when it is not one of the last window frames up
+// to now or its time does not fit an int. Frames are msec apart, and the first is frame 1
 int SV_LagAckedTime (uint64_t frame, uint64_t now, uint64_t window, int msec)
 {
 	if (frame == 0 || frame > now || now - frame >= window || frame > (uint64_t)(INT_MAX / msec))

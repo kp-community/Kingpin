@@ -13,9 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * sv_lagcore.h: the parts of lag compensation (sv_antilag.c) that hold no engine state: the box history of one player,
- * one record per game frame, the shot clock of one player, the time its view stood at as its current command ran, and
- * the window a client's acknowledged frame must fall in.
+ * sv_lagcore.h: the parts of lag compensation (sv_antilag.c) that hold no engine state: the box history of one player
+ * (one record per game frame), the shot clock of one player (the time its view stood at as its current command ran)
+ * and the check that a frame a client acknowledges is recent enough to rewind to.
  */
 #ifndef SV_LAGCORE_H
 #define SV_LAGCORE_H
