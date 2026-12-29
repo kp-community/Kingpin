@@ -1092,7 +1092,8 @@ qboolean Cmd_RefuseServerText (const char *what)
 ============
 Cmd_LocalOnly
 
-True, with a message, when a line of server text names a command or cvar that only the player may use: the libraries the engine loads,
+True, with a message, when a line of server text names a command or cvar that only the player may use: the player's files and
+choices (redownload, which moves a file aside, and cl_movecode, the opt-out from movement modules), the libraries the engine loads,
 the folders it reads and writes (basedir, cddir), the files it writes under a name the command or cvar gives or of its own choosing
 (condump, record, screenshot, logfile, log_stats, gl_log), the diagnostics that end the game or write report folders, screenshots and
 logs, how much the log file may hold (log_max_mb), the process environment (setenv), a file read in place of another (link), the
@@ -1104,6 +1105,7 @@ the config files and the command line use them as before.
 qboolean Cmd_LocalOnly (char *name)
 {
 	static char *const local_only[] = {
+		"redownload", "cl_movecode",
 		"gl_driver", "vid_ref", "basedir", "cddir",
 		"log_file", "log_max_mb", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
 		"r_modeltest", "r_fxtest", "r_pbrtest", "condump", "record", "screenshot", "logfile", "log_stats", "gl_log",
