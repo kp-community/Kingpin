@@ -14,7 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
  * sv_lagcore.h: the parts of lag compensation (sv_antilag.c) that hold no engine state: the box history of one player,
- * one record per game frame, and the shot clock of one player, the time its view stood at as its current command ran.
+ * one record per game frame, the shot clock of one player, the time its view stood at as its current command ran, and
+ * the window a client's acknowledged frame must fall in.
  */
 #ifndef SV_LAGCORE_H
 #define SV_LAGCORE_H
@@ -52,5 +53,6 @@ void SV_LagClockClear (lagclock_t *c);		// acked -1
 void SV_LagAck (lagclock_t *c, int acked);	// the newest acknowledged frame's time; -1 unsets
 void SV_LagThink (lagclock_t *c, int frame_msec, int msec);	// a command of msec runs
 int SV_LagShotTime (const lagclock_t *c, int now, int window, int cap);	// -1: no rewind (unset, or acked at or before now - window)
+int SV_LagAckedTime (uint64_t frame, uint64_t now, uint64_t window, int msec);	// frame * msec; -1: outside the window
 
 #endif

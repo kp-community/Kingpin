@@ -13,7 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the parts of lag compensation that hold no engine state (server/sv_lagcore.c): the box history of a
-// player, its lookup by time and the shot clock
+// player, its lookup by time, the shot clock and the window of an acknowledged frame
+#include <limits.h>
 #include <string.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -419,6 +420,25 @@ static void test_shot_time_old_ack (void)
 	TEST_CHECK (SV_LagShotTime (&c, 5400, 400, 100) == -1);
 }
 
+// an acknowledged frame's time when it is one of the 16 frames up to now; -1 for any other number, protocol 32's -1
+// (no frame) included, and for a frame whose time does not fit an int
+static void test_acked_time_window (void)
+{
+	const int	no_frame = -1;
+	const int	max_frame = INT_MAX / FRAME;
+
+	TEST_CHECK (SV_LagAckedTime (50, 50, 16, FRAME) == 50 * FRAME);
+	TEST_CHECK (SV_LagAckedTime (35, 50, 16, FRAME) == 35 * FRAME);
+	TEST_CHECK (SV_LagAckedTime (34, 50, 16, FRAME) == -1);
+	TEST_CHECK (SV_LagAckedTime (51, 50, 16, FRAME) == -1);
+	TEST_CHECK (SV_LagAckedTime (0, 50, 16, FRAME) == -1);
+	TEST_CHECK (SV_LagAckedTime ((uint64_t)no_frame, 50, 16, FRAME) == -1);
+	TEST_CHECK (SV_LagAckedTime ((uint64_t)INT_MIN, 50, 16, FRAME) == -1);
+	TEST_CHECK (SV_LagAckedTime (1, 1, 16, FRAME) == FRAME);
+	TEST_CHECK (SV_LagAckedTime ((uint64_t)max_frame, (uint64_t)max_frame, 16, FRAME) == max_frame * FRAME);
+	TEST_CHECK (SV_LagAckedTime ((uint64_t)max_frame + 1, (uint64_t)max_frame + 1, 16, FRAME) == -1);
+}
+
 static void test_clock_clear_unsets (void)
 {
 	lagclock_t	c = clock_unset ();
@@ -452,5 +472,6 @@ TEST_LIST = {
 	{ "shot_time_bounds", test_shot_time_bounds },
 	{ "shot_time_old_ack", test_shot_time_old_ack },
 	{ "clock_clear_unsets", test_clock_clear_unsets },
+	{ "acked_time_window", test_acked_time_window },
 	{ NULL, NULL }
 };

@@ -13,8 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * sv_lagcore.c: the box history and the shot clock of lag compensation. See sv_lagcore.h.
+ * sv_lagcore.c: the box history, the shot clock and the acknowledged frame's window of lag compensation. See sv_lagcore.h.
  */
+#include <limits.h>
 #include <string.h>
 #include "../game/q_shared.h"
 #include "sv_lagcore.h"
@@ -160,4 +161,14 @@ int SV_LagShotTime (const lagclock_t *c, int now, int window, int cap)
 	if (shot < now - cap)
 		shot = now - cap;
 	return shot;
+}
+
+// the time in milliseconds of a frame a client acknowledged, frames being msec apart: -1 when the frame is 0, newer than
+// now or window frames old or more, or its time does not fit an int. A negative int converted to uint64_t is newer
+// than now
+int SV_LagAckedTime (uint64_t frame, uint64_t now, uint64_t window, int msec)
+{
+	if (frame == 0 || frame > now || now - frame >= window || frame > (uint64_t)(INT_MAX / msec))
+		return -1;
+	return (int)frame * msec;
 }

@@ -25,8 +25,8 @@ same connections. A map protocol 32 clients can't play is played over KPNP only 
 request without a connect word the library can accept is refused by the library before it takes a slot.
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
-#include <limits.h>
 #include "sv_kpnp.h"
+#include "sv_lagcore.h"
 #include "../qcommon/movecode.h"
 #include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
@@ -561,18 +561,15 @@ static void SVK_Enter (kpnp_conn_id c)
 	SV_ClientBegin (cl);
 }
 
-// the server time in milliseconds of the snapshot the client held when it sent this INPUT, for lag compensation, or -1
-// when that snapshot is unknown, in the future or too old, as SV_AckedTime decides for protocol 32. A tick is one
-// server frame; interval_ticks is the client's snapshot interval
+// the server time in milliseconds of the snapshot the client held when it sent this INPUT, for lag compensation: -1
+// when that snapshot is unknown, in the future, or UPDATE_BACKUP snapshot intervals old or more. A tick is one server
+// frame; interval_ticks is the client's snapshot interval
 static int SVK_AckedTime (const kpnp_server_event *ev, uint32_t interval_ticks)
 {
-	const uint64_t	tick = ev->acked_tick.v;
-	const uint64_t	now = (uint64_t)sv.framenum;
-
-	if (!ev->acked_known || tick == 0 || tick > now || now - tick >= (uint64_t)UPDATE_BACKUP * interval_ticks
-		|| tick > (uint64_t)(INT_MAX / svs.frame_msec))
+	if (!ev->acked_known)
 		return -1;
-	return (int)tick * svs.frame_msec;
+	return SV_LagAckedTime (ev->acked_tick.v, (uint64_t)sv.framenum, (uint64_t)UPDATE_BACKUP * interval_ticks,
+		svs.frame_msec);
 }
 
 // runs one INPUT's command for its client, after telling lag compensation which snapshot the client held when it sent
