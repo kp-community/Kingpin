@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_predwatch.h"
 
 static predwatch_t	cl_predwatch;
+static int			cl_predwatch_epoch;		// the cls.epoch it was cleared for
 static int			cl_predwatch_count;		// the cl.servercount it was cleared for
 static int			cl_predwatch_seq;		// the command whose step it saw last
 
@@ -33,17 +34,18 @@ static predwatch_t *CL_PredWatch (void)
 {
 	if (!Movelevel_ClientRunsModule ())
 		return NULL;
-	if (cl_predwatch_count != cl.servercount || cl.pred.sent.seq < cl_predwatch_seq)
+	if (cl_predwatch_epoch != cls.epoch || cl_predwatch_count != cl.servercount || cl.pred.sent.seq < cl_predwatch_seq)
 	{
 		CL_PredWatchClear (&cl_predwatch);
+		cl_predwatch_epoch = cls.epoch;
 		cl_predwatch_count = cl.servercount;
 		cl_predwatch_seq = 0;
 	}
 	return &cl_predwatch;
 }
 
-// gives the watch the result of a snapshot's check (CL_PredictCheck's delta and len)
-static void CL_WatchSnapshot (const int delta[3], int len)
+// gives the watch the result of a snapshot's check (predicted origin before CL_PredictCheck, delta and len)
+static void CL_WatchSnapshot (const int predicted[3], const int delta[3], int len)
 {
 	predwatch_t	*w;
 	predcheck_t	c;
@@ -61,7 +63,7 @@ static void CL_WatchSnapshot (const int delta[3], int len)
 	{
 		c.server[i] = cl.frame.pmw.origin[i];
 		c.delta[i] = delta[i];
-		c.predicted[i] = (int)((int64_t)c.server[i] - delta[i]);
+		c.predicted[i] = predicted[i];
 	}
 	c.len = len;
 	c.pm_type = cl.frame.playerstate.pmove.pm_type;
@@ -120,15 +122,16 @@ CL_CheckPredictionError
 */
 void CL_CheckPredictionError (void)
 {
-	int		delta[3];
+	int		predicted[3], delta[3];
 	int		len;
 	frame_t	*oldframe;
 
 	if (!Movelevel_Client (cl_predict->value != 0) || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
 		return;
 
+	VectorCopy (cl.pred.origins[cls.netchan.incoming_acknowledged & (CMD_BACKUP - 1)], predicted);
 	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, cl.frame.pmw.origin, delta);
-	CL_WatchSnapshot (delta, len);
+	CL_WatchSnapshot (predicted, delta, len);
 	if (len <= PRED_TELEPORT)
 	{
 		if (cl_showmiss->value && (delta[0] || delta[1] || delta[2]) )

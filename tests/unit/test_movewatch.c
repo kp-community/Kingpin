@@ -272,6 +272,12 @@ static void test_limit_wrap (void)
 	TEST_CHECK (!KPLog_Limit (&l, INT_MAX, 250, &skipped));
 	TEST_CHECK (!KPLog_Limit (&l, INT_MIN + 100, 250, &skipped));
 	TEST_CHECK (KPLog_Limit (&l, INT_MIN + 149, 250, &skipped) && skipped == 2);
+
+	memset (&l, 0, sizeof(l));
+	TEST_CHECK (KPLog_Limit (&l, 0u - 250u, 250u, &skipped) && skipped == 0);
+	TEST_CHECK (!KPLog_Limit (&l, 0u - 100u, 250u, &skipped));
+	TEST_CHECK (!KPLog_Limit (&l, 0u, 250u, &skipped));
+	TEST_CHECK (KPLog_Limit (&l, 1u, 250u, &skipped) && skipped == 2);
 }
 
 static void test_keys_conn (void)

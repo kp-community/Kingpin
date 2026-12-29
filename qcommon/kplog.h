@@ -165,6 +165,8 @@ static inline int KPLog_Before (unsigned clock, unsigned then)
 // one logged. A zeroed kplimit_t logs the first event
 static inline int KPLog_Limit (kplimit_t *l, unsigned clock, unsigned msec, int *skipped)
 {
+	unsigned	next = clock + msec;
+
 	if (l->next && KPLog_Before (clock, l->next))
 	{
 		l->skipped++;
@@ -172,7 +174,7 @@ static inline int KPLog_Limit (kplimit_t *l, unsigned clock, unsigned msec, int 
 	}
 	*skipped = l->skipped;
 	l->skipped = 0;
-	l->next = clock + msec;
+	l->next = next ? next : 1;
 	return 1;
 }
 

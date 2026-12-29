@@ -69,6 +69,8 @@ void Perf_Reset (void)
 {
 	win_start = last_frame = KPLog_Time ();
 	hitch_pump_us = perf_pump_us + perf_pump2_us;
+	memset (&kept, 0, sizeof(kept));
+	perf_sleep_s = 0;
 	sum_s = max_s = sv_s = game_s = cl_s = ref_s = 0;
 	frames = hitches = nsamples = 0;
 	npresent = 0;
