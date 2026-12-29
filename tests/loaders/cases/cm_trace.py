@@ -653,9 +653,9 @@ def short_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.very_short",
         "CM-TR-A6",
-        "sweeps shorter than the 1/32 the engine stops short by, from 1/64 outside s's -x face: one that would enter "
-        "at a fraction between -1 and 0 (here -2/3: the hit is at fraction 0) and one that enters at exactly -1 "
-        "(no hit)",
+        "sweeps shorter than the 1/32 the engine stops short by, from 1/64 outside s's -x face. One enters at a "
+        "fraction between -1 and 0 (here -2/3) and hits at fraction 0. One enters at exactly -1: a point does not "
+        "count it and ends on the face, as in Kingpin 1.21; the standing box counts it and hits at fraction 0",
         [
             # d1 = 1/64, d2 = -1/128: f = (1/64 - 1/32) / (3/128) = -2/3
             Query(
@@ -664,6 +664,11 @@ def short_cases() -> Iterator[Case]:
             ),
             # d1 = 1/64, d2 = 0: f = (1/64 - 1/32) / (1/64) = -1
             Query(trace((255.984375, 0, 0), (256, 0, 0)), q.nohit((256, 0, 0))),
+            # the standing box, its +x side 1/64 from the face: d1 = 1/64, d2 = 0, f = -1, clamped to 0
+            Query(
+                trace((239.984375, 0, 0), (240, 0, 0), PLAYER_BOX),
+                hit(q.bits(0.0), (239.984375, 0, 0), ("nx", -256), S["nx"], 1),
+            ),
         ],
     )
     yield room_case(
@@ -780,6 +785,33 @@ def graze_cases() -> Iterator[Case]:
             Query(
                 trace((32, 320.015625, 0), (32, 256.015625, 0)),
                 hit(q.bits(0.0), (32, 320.015625, 0), ("py", 320), ("t2/q1_py", 0, 0), 1),
+            ),
+        ],
+    )
+    yield room_case(
+        "cm.trace.shallow_entry",
+        "CM-TR-A6",
+        "sweeps along s's -x face that start within 1/32 of it and move so little closer that the face's entry "
+        "fraction is below -1. A point does not count the face and ends inside s, as in Kingpin 1.21 (a particle "
+        "sliding along a floor slips under it). The standing box counts it and hits at fraction 0, so it stays "
+        "outside. A sweep that ends in front of the face never reaches s's leaf and hits nothing, for a point and "
+        "for the standing box",
+        [
+            # d1 = 1/128, d2 = -1/128: f = (1/128 - 1/32) / (1/64) = -3/2
+            Query(trace((255.9921875, -32, 0), (256.0078125, 32, 0)), q.nohit((256.0078125, 32, 0))),
+            # d1 = 1/64, d2 = 1/128: in front of the node plane x = 256 all the way
+            Query(trace((255.984375, -32, 0), (255.9921875, 32, 0)), q.nohit((255.9921875, 32, 0))),
+            # the standing box, its +x side 1/128 from the face: d1 = 1/128, d2 = -1/128, f = -3/2
+            Query(
+                trace((239.9921875, -32, 0), (240.0078125, 32, 0), PLAYER_BOX),
+                hit(q.bits(0.0), (239.9921875, -32, 0), ("nx", -256), S["nx"], 1),
+            ),
+            # the first sweep's end is inside s
+            Query(trace((256.0078125, 32, 0), (256.0078125, 32, 0)), inside((256.0078125, 32, 0), 1)),
+            # the standing box ending 1/128 in front of the face: d1 = 1/64, d2 = 1/128
+            Query(
+                trace((239.984375, -32, 0), (239.9921875, 32, 0), PLAYER_BOX),
+                q.nohit((239.9921875, 32, 0)),
             ),
         ],
     )

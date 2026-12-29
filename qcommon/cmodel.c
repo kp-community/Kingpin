@@ -940,7 +940,9 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 		if (d1 > d2)
 		{	// enter
 			f = (d1-DIST_EPSILON) / (d1-d2);
-			if (f > enterfrac)
+			// A box counts every plane it enters, so one that starts within DIST_EPSILON of a face (f is -1 or less)
+			// still stops on it. A point counts a plane only when f is above -1, as in Kingpin 1.21.
+			if ((!trace_ispoint && !clipplane) || f > enterfrac)
 			{
 				enterfrac = f;
 				clipplane = plane;
@@ -964,7 +966,7 @@ void CM_ClipBoxToBrush (vec3_t mins, vec3_t maxs, vec3_t p1, vec3_t p2,
 	}
 	if (enterfrac < leavefrac)
 	{
-		if (enterfrac > -1 && enterfrac < trace->fraction)
+		if (clipplane && enterfrac < trace->fraction)
 		{
 			if (enterfrac < 0)
 				enterfrac = 0;
