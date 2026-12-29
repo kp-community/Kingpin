@@ -29,6 +29,12 @@ static qboolean		glf_dirty;		// a value changed since the last upload
 
 void GLF_Init (void)
 {
+	GLint	vp[4];
+	int		i;
+
+	qglGetIntegerv (GL_VIEWPORT, vp);	// the context's own, until the first frame sets one
+	for (i = 0; i < 4; i++)
+		glf_frame.viewport[i] = (float)vp[i];
 	qglGenBuffers (1, &glf_buffer);
 	qglBindBufferBase (GLC_UNIFORM_BUFFER, GLF_FRAME_BINDING, glf_buffer);
 	qglBufferData (GLC_UNIFORM_BUFFER, sizeof (glf_frame), NULL, GLC_DYNAMIC_DRAW);
