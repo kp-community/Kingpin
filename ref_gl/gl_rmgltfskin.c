@@ -205,7 +205,7 @@ typedef struct
 	rmodel_t			*rm;
 	rm_skel_t			*sk;
 	char				*text;				// the frame mapping's text
-	skel_mapline_t		*maplines;
+	frm_range_t			*maplines;
 	int					nmap;
 	float				*fmats;				// [nf][nj * 12] the pose of every frame
 	float				*tpos;				// [nf][nfv][3] the posed positions
@@ -1245,7 +1245,7 @@ static int Skin_Clips (gskin_t *gs)
 static int Skin_Range (gskin_t *gs, int i)
 {
 	rm_skel_t				*sk = gs->sk;
-	const skel_mapline_t	*m = &gs->maplines[i];
+	const frm_range_t		*m = &gs->maplines[i];
 	rm_range_t				*r = &sk->ranges[i];
 	int						c, f;
 
@@ -1279,14 +1279,14 @@ static int Skin_Mapping (gskin_t *gs)
 	char		msg[160];
 	int			have_text, i, f;
 
-	gs->text = (char *)malloc (MAPPING_MAX_TEXT + 1);
-	gs->maplines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
+	gs->text = (char *)malloc (FRM_MAX_TEXT + 1);
+	gs->maplines = (frm_range_t *)malloc (FRM_MAX_RANGES * sizeof(frm_range_t));
 	if (!gs->text || !gs->maplines)
 		return Gltf_LoadFail (&gs->in, "out of memory");
-	have_text = Gltf_MappingText (gs->in.name, gs->node, gs->text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
+	have_text = Gltf_MappingText (gs->in.name, gs->node, gs->text, FRM_MAX_TEXT + 1, msg, sizeof(msg));
 	if (have_text < 0)
 		return Gltf_LoadFail (&gs->in, "%s", msg);
-	if (have_text && !Skel_ParseMapping (gs->text, gs->maplines, &gs->nmap, msg, sizeof(msg)))
+	if (have_text && !FRM_ParseRanges (gs->text, gs->maplines, &gs->nmap, msg, sizeof(msg)))
 		return Gltf_LoadFail (&gs->in, "%s", msg);
 	if (!have_text && sk->num_clips > 0)
 	{
