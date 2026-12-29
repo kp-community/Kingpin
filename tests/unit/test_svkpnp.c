@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 #include "fakes_svkpnp.h"
 
 #define TEST_SLOTS		2
+#define ACK_NOT_CALLED	(-2)	// acked_time's answer when SV_AntilagAck was not called
 
 static client_t		test_clients[TEST_SLOTS];
 static client_t		*cl;
@@ -218,7 +219,7 @@ static void test_local_only (void)
 }
 
 // sends an INPUT that acknowledges the snapshot of the given tick while the server is at frame now, and returns the
-// time SV_AntilagAck was given, or -2 when it was not called. known is the event's acked_known
+// time SV_AntilagAck was given, or ACK_NOT_CALLED. known is the event's acked_known
 static int acked_time (uint64_t tick, uint32_t known, int now)
 {
 	static usercmd_t	cmd;
@@ -237,7 +238,7 @@ static int acked_time (uint64_t tick, uint32_t known, int now)
 	sv.framenum = now;
 	memset (&fake_ack, 0, sizeof(fake_ack));
 	SV_KpnpDatagram ();
-	return fake_ack.calls ? fake_ack.acked : -2;
+	return fake_ack.calls ? fake_ack.acked : ACK_NOT_CALLED;
 }
 
 // an INPUT gives lag compensation the time of the snapshot it acknowledges and the client's snapshot interval, both in
@@ -274,10 +275,10 @@ static void test_input_acked (void)
 	TEST_CHECK (acked_time (336, 1, 400) == -1);
 
 	sv_paused->value = 1;
-	TEST_CHECK (acked_time (390, 1, 400) == -2);
+	TEST_CHECK (acked_time (390, 1, 400) == ACK_NOT_CALLED);
 	sv_paused->value = 0;
 	cl->state = cs_connected;
-	TEST_CHECK (acked_time (390, 1, 400) == -2);
+	TEST_CHECK (acked_time (390, 1, 400) == ACK_NOT_CALLED);
 }
 
 TEST_LIST = {
