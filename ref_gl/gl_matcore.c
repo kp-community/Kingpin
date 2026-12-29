@@ -115,3 +115,140 @@ void GLM_OrthoMatrix (double *b, double l, double r, double bo, double t, double
 	b[14] = -(f + n) / (f - n);
 	b[15] = 1;
 }
+
+static int Group (int which)
+{
+	return which == GLMC_PROJECTION ? 0 : 1;
+}
+
+static float *Current (glmstate_t *st, int which)
+{
+	return st->stack[which][st->depth[Group (which)]];
+}
+
+static void Changed (glmstate_t *st, int which)
+{
+	if (++st->count[which] == 0xFFFFFFFFu)
+		st->count[which] = 0;
+}
+
+static void SetIdentity (float *m)
+{
+	memset (m, 0, 16 * sizeof (float));
+	m[0] = m[5] = m[10] = m[15] = 1;
+}
+
+void GLMC_Reset (glmstate_t *st)
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+	{
+		SetIdentity (st->stack[i][0]);
+		Changed (st, i);
+	}
+	st->depth[0] = st->depth[1] = 0;
+	st->modelview_valid = 0;
+}
+
+const float *GLMC_Top (glmstate_t *st, int which)
+{
+	return Current (st, which);
+}
+
+unsigned GLMC_Serial (const glmstate_t *st, int which)
+{
+	return st->count[which] + 1;
+}
+
+const float *GLMC_ModelView (glmstate_t *st)
+{
+	if (!st->modelview_valid || st->modelview_counts[0] != st->count[GLMC_VIEW]
+		|| st->modelview_counts[1] != st->count[GLMC_MODEL])
+	{
+		double	b[16];
+		int		i;
+
+		for (i = 0; i < 16; i++)
+			b[i] = Current (st, GLMC_MODEL)[i];
+		memcpy (st->modelview, Current (st, GLMC_VIEW), sizeof (st->modelview));
+		GLM_Mul (st->modelview, b);
+		st->modelview_counts[0] = st->count[GLMC_VIEW];
+		st->modelview_counts[1] = st->count[GLMC_MODEL];
+		st->modelview_valid = 1;
+	}
+	return st->modelview;
+}
+
+void GLMC_Load (glmstate_t *st, int which, const float *m)
+{
+	memcpy (Current (st, which), m, 16 * sizeof (float));
+	Changed (st, which);
+	if (which == GLMC_VIEW)
+	{
+		SetIdentity (Current (st, GLMC_MODEL));
+		Changed (st, GLMC_MODEL);
+	}
+}
+
+void GLMC_Identity (glmstate_t *st, int which)
+{
+	float	m[16];
+
+	SetIdentity (m);
+	GLMC_Load (st, which, m);
+}
+
+void GLMC_Mul (glmstate_t *st, int which, const double *b)
+{
+	GLM_Mul (Current (st, which), b);
+	Changed (st, which);
+}
+
+void GLMC_Translate (glmstate_t *st, int which, double x, double y, double z)
+{
+	GLM_TranslateM (Current (st, which), x, y, z);
+	Changed (st, which);
+}
+
+void GLMC_Rotate (glmstate_t *st, int which, double degrees, double x, double y, double z)
+{
+	GLM_RotateM (Current (st, which), degrees, x, y, z);
+	Changed (st, which);
+}
+
+void GLMC_Scale (glmstate_t *st, int which, double x, double y, double z)
+{
+	GLM_ScaleM (Current (st, which), x, y, z);
+	Changed (st, which);
+}
+
+int GLMC_Push (glmstate_t *st, int which)
+{
+	int		g = Group (which);
+
+	if (st->depth[g] >= GLMC_DEPTH - 1)
+		return 0;
+	if (g == 0)
+		memcpy (st->stack[0][st->depth[0] + 1], Current (st, 0), 16 * sizeof (float));
+	else
+	{
+		memcpy (st->stack[GLMC_VIEW][st->depth[1] + 1], Current (st, GLMC_VIEW), 16 * sizeof (float));
+		memcpy (st->stack[GLMC_MODEL][st->depth[1] + 1], Current (st, GLMC_MODEL), 16 * sizeof (float));
+	}
+	st->depth[g]++;
+	return 1;
+}
+
+int GLMC_Pop (glmstate_t *st, int which)
+{
+	int		g = Group (which);
+
+	if (st->depth[g] <= 0)
+		return 0;
+	st->depth[g]--;
+	Changed (st, g == 0 ? GLMC_PROJECTION : GLMC_VIEW);
+	if (g == 1)
+		Changed (st, GLMC_MODEL);
+	return 1;
+}

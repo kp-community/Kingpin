@@ -16,22 +16,25 @@ See the GNU General Public License for more details.
 /*
  * gl_matrix.c: the matrices of the shared GL layer (gl_core.h).
  *
- * GL's matrix stacks are copied on the CPU instead of read back with glGet* (a glGet* makes a threaded driver finish
- * the work it has queued: the lag trace found 68-100 ms stalls inside glGetFloatv (GL_MODELVIEW_MATRIX) in R_SetupGL).
- * The qgl matrix entry points are wrapped once after QGL_Init: every call still goes to GL, and the copy follows it.
- * The arithmetic is gl_matcore.c's.
+ * The projection, view and model matrices are kept on the CPU, equal to GL's, instead of read back with glGet* (a glGet*
+ * makes a threaded driver finish the work it has queued: the lag trace found 68-100 ms stalls inside glGetFloatv
+ * (GL_MODELVIEW_MATRIX) in R_SetupGL). GL's modelview is the view times the model. The arithmetic and the stacks are
+ * gl_matcore.c's.
  *
- * The GLM_ calls make the same qgl calls the code made before them. The copy is of GL's modelview, not of a view and a
- * model kept apart: GLM_Top (GLM_VIEW) is the modelview and GLM_Top (GLM_MODEL) the identity.
+ * A GLM_ call makes the GL call the old code made, through the original entry point, and updates the stacks itself. The
+ * qgl matrix entry points are wrapped once after QGL_Init, so the old code's calls update the stacks too and still go
+ * to GL. Every call draws the queued quads first, so they are drawn with the matrices they were queued under.
  */
 #include "gl_local.h"
 #include "gl_core.h"
 
-static float	glm_stack[3][GLM_DEPTH][16];	// modelview, projection, texture
-static int		glm_sp[3];
-static int		glm_mode;					// 0 modelview, 1 projection, 2 texture
+_Static_assert (GLM_DEPTH == GLMC_DEPTH && GLM_PROJECTION == GLMC_PROJECTION && GLM_VIEW == GLMC_VIEW && GLM_MODEL == GLMC_MODEL,
+	"glmstack_t and gl_matcore.h number the stacks alike");
 
-static const float	glm_identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+enum { MODE_MODELVIEW, MODE_PROJECTION, MODE_OTHER };
+
+static glmstate_t	glm;
+static int			glm_mode;			// GL's matrix mode: MODE_
 
 static void (APIENTRY *o_MatrixMode) (GLenum);
 static void (APIENTRY *o_LoadIdentity) (void);
@@ -50,40 +53,47 @@ static void (APIENTRY *o_Scaled) (GLdouble, GLdouble, GLdouble);
 static void (APIENTRY *o_Frustum) (GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
 static void (APIENTRY *o_Ortho) (GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
 
-static float *Cur (void)
-{
-	return glm_stack[glm_mode][glm_sp[glm_mode]];
-}
 
-static void Ident (float *m)
+// the stack the old code's calls act on in GL's current mode: the projection, or the model (the view only by a load); -1 for
+// a mode with no stack (the texture matrix)
+static int ModeTarget (void)
 {
-	memcpy (m, glm_identity, sizeof (glm_identity));
+	return glm_mode == MODE_PROJECTION ? GLM_PROJECTION : glm_mode == MODE_MODELVIEW ? GLM_MODEL : -1;
 }
 
 static void APIENTRY w_MatrixMode (GLenum m)
 {
-	glm_mode = m == GL_PROJECTION ? 1 : m == GL_TEXTURE ? 2 : 0;
+	GLQ_Flush ();
+	glm_mode = m == GL_PROJECTION ? MODE_PROJECTION : m == GL_MODELVIEW ? MODE_MODELVIEW : MODE_OTHER;
 	o_MatrixMode (m);
 }
 
 static void APIENTRY w_LoadIdentity (void)
 {
-	Ident (Cur ());
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Identity (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW);
 	o_LoadIdentity ();
 }
 
 static void APIENTRY w_LoadMatrixf (const GLfloat *a)
 {
-	memcpy (Cur (), a, 16 * sizeof (float));
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Load (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW, a);
 	o_LoadMatrixf (a);
 }
 
 static void APIENTRY w_LoadMatrixd (const GLdouble *a)
 {
+	float	m[16];
 	int		i;
 
+	GLQ_Flush ();
 	for (i = 0; i < 16; i++)
-		Cur ()[i] = (float)a[i];
+		m[i] = (float)a[i];
+	if (ModeTarget () >= 0)
+		GLMC_Load (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW, m);
 	o_LoadMatrixd (a);
 }
 
@@ -92,48 +102,104 @@ static void APIENTRY w_MultMatrixf (const GLfloat *a)
 	double	b[16];
 	int		i;
 
+	GLQ_Flush ();
 	for (i = 0; i < 16; i++)
 		b[i] = a[i];
-	GLM_Mul (Cur (), b);
+	if (ModeTarget () >= 0)
+		GLMC_Mul (&glm, ModeTarget (), b);
 	o_MultMatrixf (a);
 }
 
 static void APIENTRY w_MultMatrixd (const GLdouble *a)
 {
-	GLM_Mul (Cur (), a);
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Mul (&glm, ModeTarget (), a);
 	o_MultMatrixd (a);
+}
+
+// says once that a push was refused
+static void StackFull (void)
+{
+	static qboolean	said;
+
+	if (!said)
+		R_Printf (PRINT_DEVELOPER, "GLM: matrix stack full\n");
+	said = true;
 }
 
 static void APIENTRY w_PushMatrix (void)
 {
-	if (glm_sp[glm_mode] < GLM_DEPTH - 1)
-	{
-		memcpy (glm_stack[glm_mode][glm_sp[glm_mode] + 1], Cur (), 16 * sizeof (float));
-		glm_sp[glm_mode]++;
-	}
+	GLQ_Flush ();
+	if (ModeTarget () >= 0 && !GLMC_Push (&glm, ModeTarget ()))
+		StackFull ();
 	o_PushMatrix ();
 }
 
 static void APIENTRY w_PopMatrix (void)
 {
-	if (glm_sp[glm_mode] > 0)
-		glm_sp[glm_mode]--;
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Pop (&glm, ModeTarget ());
 	o_PopMatrix ();
 }
 
-static void APIENTRY w_Translatef (GLfloat x, GLfloat y, GLfloat z)		{ GLM_TranslateM (Cur (), x, y, z); o_Translatef (x, y, z); }
-static void APIENTRY w_Translated (GLdouble x, GLdouble y, GLdouble z)	{ GLM_TranslateM (Cur (), x, y, z); o_Translated (x, y, z); }
-static void APIENTRY w_Rotatef (GLfloat a, GLfloat x, GLfloat y, GLfloat z)		{ GLM_RotateM (Cur (), a, x, y, z); o_Rotatef (a, x, y, z); }
-static void APIENTRY w_Rotated (GLdouble a, GLdouble x, GLdouble y, GLdouble z)	{ GLM_RotateM (Cur (), a, x, y, z); o_Rotated (a, x, y, z); }
-static void APIENTRY w_Scalef (GLfloat x, GLfloat y, GLfloat z)			{ GLM_ScaleM (Cur (), x, y, z); o_Scalef (x, y, z); }
-static void APIENTRY w_Scaled (GLdouble x, GLdouble y, GLdouble z)		{ GLM_ScaleM (Cur (), x, y, z); o_Scaled (x, y, z); }
+static void APIENTRY w_Translatef (GLfloat x, GLfloat y, GLfloat z)
+{
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Translate (&glm, ModeTarget (), x, y, z);
+	o_Translatef (x, y, z);
+}
+
+static void APIENTRY w_Translated (GLdouble x, GLdouble y, GLdouble z)
+{
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Translate (&glm, ModeTarget (), x, y, z);
+	o_Translated (x, y, z);
+}
+
+static void APIENTRY w_Rotatef (GLfloat a, GLfloat x, GLfloat y, GLfloat z)
+{
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Rotate (&glm, ModeTarget (), a, x, y, z);
+	o_Rotatef (a, x, y, z);
+}
+
+static void APIENTRY w_Rotated (GLdouble a, GLdouble x, GLdouble y, GLdouble z)
+{
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Rotate (&glm, ModeTarget (), a, x, y, z);
+	o_Rotated (a, x, y, z);
+}
+
+static void APIENTRY w_Scalef (GLfloat x, GLfloat y, GLfloat z)
+{
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Scale (&glm, ModeTarget (), x, y, z);
+	o_Scalef (x, y, z);
+}
+
+static void APIENTRY w_Scaled (GLdouble x, GLdouble y, GLdouble z)
+{
+	GLQ_Flush ();
+	if (ModeTarget () >= 0)
+		GLMC_Scale (&glm, ModeTarget (), x, y, z);
+	o_Scaled (x, y, z);
+}
 
 static void APIENTRY w_Frustum (GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdouble f)
 {
 	double	m[16];
 
+	GLQ_Flush ();
 	GLM_FrustumMatrix (m, l, r, b, t, n, f);
-	GLM_Mul (Cur (), m);
+	if (ModeTarget () >= 0)
+		GLMC_Mul (&glm, ModeTarget (), m);
 	o_Frustum (l, r, b, t, n, f);
 }
 
@@ -141,8 +207,10 @@ static void APIENTRY w_Ortho (GLdouble l, GLdouble r, GLdouble b, GLdouble t, GL
 {
 	double	m[16];
 
+	GLQ_Flush ();
 	GLM_OrthoMatrix (m, l, r, b, t, n, f);
-	GLM_Mul (Cur (), m);
+	if (ModeTarget () >= 0)
+		GLMC_Mul (&glm, ModeTarget (), m);
 	o_Ortho (l, r, b, t, n, f);
 }
 
@@ -158,97 +226,111 @@ void GLM_Install (void)
 // a new context: GL's initial matrices
 void GLM_Reset (void)
 {
-	int		k;
-
-	for (k = 0; k < 3; k++)
-	{
-		glm_sp[k] = 0;
-		Ident (glm_stack[k][0]);
-	}
-	glm_mode = 0;
+	GLMC_Reset (&glm);
+	glm_mode = MODE_MODELVIEW;
 }
 
-// GL's matrix mode for stack s, selected only when it is not already
-static void SelectMode (glmstack_t s)
+// Flushes the queue and selects GL's matrix mode for stack s. Always selected, never skipped on the mirror's word: code
+// that calls GL directly may have changed the mode.
+static void Begin (glmstack_t s)
 {
-	int		mode = s == GLM_PROJECTION ? 1 : 0;
+	GLQ_Flush ();
+	glm_mode = s == GLM_PROJECTION ? MODE_PROJECTION : MODE_MODELVIEW;
+	o_MatrixMode (s == GLM_PROJECTION ? GL_PROJECTION : GL_MODELVIEW);
+}
 
-	if (glm_mode != mode)
-		qglMatrixMode (mode ? GL_PROJECTION : GL_MODELVIEW);
+// loads GL's matrix of s's mode from the stacks (the modelview is view * model)
+static void LoadGL (glmstack_t s)
+{
+	o_LoadMatrixf (s == GLM_MODEL ? GLMC_ModelView (&glm) : GLMC_Top (&glm, s));
 }
 
 void GLM_Load (glmstack_t s, const float *m)
 {
-	SelectMode (s);
-	qglLoadMatrixf (m);
+	Begin (s);
+	GLMC_Load (&glm, s, m);
+	if (s == GLM_MODEL)
+		LoadGL (s);
+	else
+		o_LoadMatrixf (m);
 }
 
 void GLM_Identity (glmstack_t s)
 {
-	SelectMode (s);
-	qglLoadIdentity ();
+	Begin (s);
+	GLMC_Identity (&glm, s);
+	if (s == GLM_MODEL)
+		LoadGL (s);
+	else
+		o_LoadIdentity ();
 }
 
 void GLM_Push (glmstack_t s)
 {
-	SelectMode (s);
-	qglPushMatrix ();
+	Begin (s);
+	if (GLMC_Push (&glm, s))
+		o_PushMatrix ();
+	else
+		StackFull ();
 }
 
 void GLM_Pop (glmstack_t s)
 {
-	SelectMode (s);
-	qglPopMatrix ();
+	Begin (s);
+	if (GLMC_Pop (&glm, s))
+		o_PopMatrix ();
 }
 
 void GLM_Translate (glmstack_t s, float x, float y, float z)
 {
-	SelectMode (s);
-	qglTranslatef (x, y, z);
+	Begin (s);
+	GLMC_Translate (&glm, s, x, y, z);
+	o_Translatef (x, y, z);
 }
 
 void GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z)
 {
-	SelectMode (s);
-	qglRotatef (degrees, x, y, z);
+	Begin (s);
+	GLMC_Rotate (&glm, s, degrees, x, y, z);
+	o_Rotatef (degrees, x, y, z);
 }
 
 void GLM_Scale (glmstack_t s, float x, float y, float z)
 {
-	SelectMode (s);
-	qglScalef (x, y, z);
+	Begin (s);
+	GLMC_Scale (&glm, s, x, y, z);
+	o_Scalef (x, y, z);
 }
 
-// the product is loaded, so GL and the copy hold the same floats (glFrustum's matrix differed in the last bits between runs)
+// the product is loaded, so GL and the stacks hold the same floats (glFrustum's matrix differed in the last bits between runs)
 void GLM_MulTop (glmstack_t s, const double *b)
 {
-	float	m[16];
-
-	SelectMode (s);
-	memcpy (m, Cur (), sizeof (m));
-	GLM_Mul (m, b);
-	qglLoadMatrixf (m);
+	Begin (s);
+	GLMC_Mul (&glm, s, b);
+	LoadGL (s);
 }
 
 void GLM_Ortho (float left, float right, float bottom, float top, float znear, float zfar)
 {
-	SelectMode (GLM_PROJECTION);
-	qglOrtho (left, right, bottom, top, znear, zfar);
+	double	m[16];
+
+	Begin (GLM_PROJECTION);
+	GLM_OrthoMatrix (m, left, right, bottom, top, znear, zfar);
+	GLMC_Mul (&glm, GLM_PROJECTION, m);
+	o_Ortho (left, right, bottom, top, znear, zfar);
 }
 
 const float *GLM_Top (glmstack_t s)
 {
-	if (s == GLM_MODEL)
-		return glm_identity;
-	return s == GLM_PROJECTION ? glm_stack[1][glm_sp[1]] : glm_stack[0][glm_sp[0]];
+	return GLMC_Top (&glm, s);
 }
 
 const float *GLM_ModelView (void)
 {
-	return glm_stack[0][glm_sp[0]];
+	return GLMC_ModelView (&glm);
 }
 
 unsigned GLM_Serial (glmstack_t s)
 {
-	return 1;
+	return GLMC_Serial (&glm, s);
 }

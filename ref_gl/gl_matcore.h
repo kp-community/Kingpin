@@ -14,9 +14,9 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_matcore.h: the renderer's matrix maths on plain column-major arrays, with no GL and no host calls. Products are
- * formed in double and stored as float, in the order of the calls (GL post-multiplies). gl_matrix.c is its caller in the
- * renderer; the unit tests call it directly.
+ * gl_matcore.h: the renderer's matrix maths and matrix stacks on plain column-major arrays, with no GL and no host
+ * calls. Products are formed in double and stored as float, in the order of the calls (GL post-multiplies). gl_matrix.c
+ * is its caller in the renderer; the unit tests call it directly.
  */
 #ifndef GL_MATCORE_H
 #define GL_MATCORE_H
@@ -27,5 +27,38 @@ void GLM_TranslateM (float *m, double x, double y, double z);						// m = m * gl
 void GLM_ScaleM (float *m, double x, double y, double z);							// m = m * glScale's matrix
 void GLM_FrustumMatrix (double *b, double l, double r, double bottom, double top, double n, double f);	// b = glFrustum's matrix
 void GLM_OrthoMatrix (double *b, double l, double r, double bottom, double top, double n, double f);		// b = glOrtho's matrix
+
+/*
+ * The stacks: the projection, and the view and the model of GL's modelview (modelview = view * model). The view and the
+ * model share one stack depth, so a push or pop saves or restores both. Each stack's serial changes whenever its top
+ * changes and is never 0. The numbers match glmstack_t in gl_core.h.
+ */
+#define GLMC_DEPTH			32
+#define GLMC_PROJECTION		0
+#define GLMC_VIEW			1
+#define GLMC_MODEL			2
+
+typedef struct
+{
+	float		stack[3][GLMC_DEPTH][16];
+	int			depth[2];				// pushes outstanding: projection, modelview (view and model)
+	unsigned	count[3];				// changes made to each stack's top; a serial is count + 1
+	float		modelview[16];			// view * model, formed when asked for
+	unsigned	modelview_counts[2];	// view and model counts that modelview was formed from
+	int			modelview_valid;
+} glmstate_t;
+
+void         GLMC_Reset (glmstate_t *st);									// every stack the identity, depth 0
+const float *GLMC_Top (glmstate_t *st, int which);
+unsigned     GLMC_Serial (const glmstate_t *st, int which);
+const float *GLMC_ModelView (glmstate_t *st);								// view * model
+void         GLMC_Load (glmstate_t *st, int which, const float *m);			// loading the view makes the model the identity
+void         GLMC_Identity (glmstate_t *st, int which);						// likewise
+void         GLMC_Mul (glmstate_t *st, int which, const double *b);			// top = top * b
+void         GLMC_Translate (glmstate_t *st, int which, double x, double y, double z);
+void         GLMC_Rotate (glmstate_t *st, int which, double degrees, double x, double y, double z);
+void         GLMC_Scale (glmstate_t *st, int which, double x, double y, double z);
+int          GLMC_Push (glmstate_t *st, int which);							// 0 when the stack is full; which = GLMC_MODEL pushes the view too
+int          GLMC_Pop (glmstate_t *st, int which);							// 0 when nothing is pushed
 
 #endif
