@@ -2177,8 +2177,8 @@ def casings_pause() -> Scene:
         f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 10 ejected, 10 live",
         casing_counts(events=10, ejected=10, expired=0, impacts=11, rests=1),
     ]
-    # after the pause the ejections go on (14 events, 4 casings gone); the pause is not counted as dropped steps of the
-    # casings' clock (a hitch), and used up none of their life
+    # after the pause the ejections go on (14 events, 4 casings expired). The paused time does not count: no casing
+    # expired during it, and the dropped-steps counter stays 0
     s.prints += [
         *held,
         f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 14 ejected, 10 live",
@@ -2189,11 +2189,10 @@ def casings_pause() -> Scene:
 
 @scene
 def casings_pause_demo() -> Scene:
-    """The casings through a paused demo: the session's view weapon throws casings as in casings_pause while the client
-    records; the recording is played back (with developer set, which keeps the screen on through the demo's start, so
-    scenes are built) and paused while casings from its ejections are in the air, then goes on. cl_casinglist before,
-    during and after the pause. A paused demo's server sends nothing, so the client's clock runs on and is set back
-    when the demo goes on; the casings must neither jump nor stand still after it."""
+    """The casings through a paused demo: a recording made as in casings_pause is played back, paused while casings are
+    in the air, and resumed; cl_casinglist before, during and after the pause. The client's clock runs on through a
+    demo's pause and is set back after it, and the casings must neither jump nor stand still then. developer is set
+    so that the screen stays on through the demo's start and scenes are built."""
     s = new(casings_pause_demo, frames=640)
     s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
     s.home_files[BOX_EJECT] = EJECT_FILE
@@ -2214,7 +2213,7 @@ def casings_pause_demo() -> Scene:
     s.cl(461, "set paused 0")
     s.cl(480, "cl_casinglist")
     s.cl(560, "cl_casinglist")
-    # the same lines before and during the pause; after it, a casing more and no new impact by 480, then three by 560
+    # the first pair of lines prints at 400 and again at 460 (nothing moved in the pause); then the pairs of 480 and 560
     s.prints += [
         f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 4 ejected, 4 live",
         casing_counts(events=4, ejected=4, expired=0, impacts=1, rests=0),

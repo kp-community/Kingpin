@@ -58,10 +58,12 @@ static pending_t	pend[CASE_MAX_PENDING];
 static int			npend;
 static int			ej_loaded;			// loaded ejectors: every hook tests this
 int					ej_hide_active;		// the model index the packet entities skip this frame (0: none)
+
+// the frame of the last scene built, for CasResumeAfterPause
 static struct
 {
-	qboolean	valid;						// a scene was built since the last clear
-	int			time, epoch, framecount;	// its frame's
+	qboolean	valid;						// false until a scene is built after a clear
+	int			time, epoch, framecount;	// copied from that scene's frame
 } last_scene;
 
 // what CL_AddViewWeapon submitted this frame
@@ -298,8 +300,8 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 	gun.lefthand = Cvar_VariableValue ("hand") == 1;
 }
 
-// on the first scene after client frames that built none (a paused game), moves the live casings and the pending
-// ejections on by the time that passed, so they carry on where they stopped instead of running out or dropping steps
+// A paused game builds no scenes. On the first scene after a pause, shifts the casings in the air and the ejections
+// still to come by the pause's length, so they carry on from where they stopped.
 static void CasResumeAfterPause (const kpframe_t *frame)
 {
 	int		gap = 0, i, k;
