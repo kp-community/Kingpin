@@ -149,6 +149,54 @@ def blend(frm: int, to: int, seconds: float, curve: int = 0) -> str:
     return f"{frm}:{to}:{g(seconds)}:{curve}"
 
 
+def layer(
+    name: str,
+    *,
+    control: int = 1,
+    trigger: int = 0,
+    enter: int = 0,
+    frames: str = "-",
+    io: str = "0.1,0.1,0",
+    curve: int = 0,
+    mx: int = 4,
+    mask: str = "1",
+    off: str = "0,0,0",
+    ang: str = "0,0,0",
+) -> str:
+    """one rigid layer as kploader writes it (name:payload:control:offset:angles:trigger:enter:frames:in,out,jitter:curve:
+    max:first word of the state mask); the defaults are a hold layer's"""
+    return f"{quote(name)}:1:{control}:{off}:{ang}:{trigger}:{enter}:{frames}:{io}:{curve}:{mx}:{mask}"
+
+
+def shot(
+    name: str,
+    trigger: int,
+    *,
+    enter: int = 0,
+    frames: str = "-",
+    io: str = "0.02,0.1,0",
+    mx: int = 4,
+    mask: str = "ffffffff",
+) -> str:
+    """a shot layer, with the shot's defaults (in 0.02 s, out 0.1 s, every state)"""
+    return layer(name, control=2, trigger=trigger, enter=enter, frames=frames, io=io, mx=mx, mask=mask)
+
+
+def event(
+    pos: float,
+    vol: float,
+    sound: str,
+    *,
+    clip: str = "",
+    seconds: float = 0.0,
+    line: int = 1,
+    kind: int = 0,
+    file: str = "",
+) -> str:
+    """one event as kploader writes it: position:volume:sound:clip:seconds:line:kind:file"""
+    return f"{g(pos)}:{g(vol)}:{quote(sound)}:{quote(clip)}:{g(seconds)}:{line}:{kind}:{quote(file)}"
+
+
 def names_arg(names: Sequence[str]) -> str:
     """the frame names of a model as the `names` argument (separated by |; at most 16 characters each)"""
     return "|".join(names)

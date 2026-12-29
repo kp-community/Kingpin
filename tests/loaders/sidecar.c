@@ -122,14 +122,19 @@ static int Anim_Use (void *ctx, const char *path, char *buf, int bufsize)
 	return len;
 }
 
-void Side_Frames (FILE *results, const char *name, const char *text, int num_frames, const char *frame_names, int use)
+// files 0: the renderer has no file system, so the sounds the text names are not looked for
+void Side_Frames (FILE *results, const char *name, const char *text, int num_frames, const char *frame_names, int use, int files)
 {
 	char				msg[160];
 	const ranim_def_t	*d;
 	int					i, j;
+	int					(*file_gamedir) (char *name) = ri.FS_FileGamedir;
 
 	out = results;
+	if (!files)
+		ri.FS_FileGamedir = NULL;
 	d = RM_AnimParse (text, num_frames, frame_names, use ? Anim_Use : NULL, NULL, msg, sizeof (msg));
+	ri.FS_FileGamedir = file_gamedir;
 	if (!d)
 	{
 		if (!msg[0])
