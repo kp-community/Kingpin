@@ -14,15 +14,15 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_rmdraw.c: the draw path for MD2 / MDX models over rmodel_t.
+ * gl_rmdraw.c: drawing MD2 and MDX models (rmodel_t).
  *
- * One function, R_DrawMeshModel, replaces R_DrawAliasModel, both frame-lerp functions, both shadow functions and both cull
- * functions of gl_mesh.c. Everything that decides the picture is carried over unchanged: the order of the steps, the
- * lighting (including retail's quirks: vertex-3 colour for directional MD2, the light vectors of the last static light, the
- * normal index of the current frame only), the posing expressions, the Q_rand () calls of the emitters, except that a muzzle
- * flash of type 0x66 rolls its type on every flash instead of keeping its first roll of 0x6b or 0x6c. Submission is the only
- * other change: strips and fans go out as glDrawElements over arrays of render vertices (same vertices in the same order as
- * the immediate-mode loops sent them).
+ * R_DrawMeshModel culls the entity, picks its skins, lights it and draws it: the vertex shader poses the vertices
+ * (gl_rmgpu.c), and each run of consecutive meshes with the same image and material is one glDrawElements. It then draws the
+ * shell and the shadow and spawns the emitters and muzzle flash from the few vertices the CPU poses itself (RM_PoseVert).
+ *
+ * The picture is Kingpin 1.21's, including its lighting: directional MD2 models take the colour of vertex 3, the light
+ * vectors are those of the last static light, and the normal index is the current frame's only. One difference: a muzzle
+ * flash of type 0x66 picks its type on every flash, where Kingpin 1.21 kept its first pick of 0x6b or 0x6c.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
@@ -36,7 +36,7 @@ static float	s_lerped[RM_MAX_POSEVERTS][4];		// RM_PoseVert's output (the few ve
 static int			rm_dl_vertex;					// dlight response = vertex / world for this draw: the dynamic lights go to the shader
 
 //=============================================================================
-// culling (was R_CullAliasModel / R_CullAliasModel_MDX)
+// culling
 
 // a frame number outside 0..num_frames-1: wrapped with RF2_MODULUS_FRAME (negative ones into range too), else reported with the model's name and 0
 static int RM_CullFrame (const char *caller, const char *model, const char *what, int frame, int num_frames, int renderfx2)
@@ -435,7 +435,7 @@ static image_t *RM_SkinForPart (entity_t *ent, int object)
 
 
 //=============================================================================
-// emitters (was R_Spawn_SFX_Sprites): logic and Q_rand () sequence copied
+// emitters: the same Q_rand () sequence as Kingpin 1.21
 
 // Q_rand () as about -1..1 and 0..1
 static double RM_SRand (void)
@@ -614,7 +614,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 }
 
 //=============================================================================
-// the mesh draw (was GL_DrawAliasFrameLerpKP / GL_DrawAliasFrameLerp_MDX)
+// the mesh draw
 
 // One glDrawElements (GL_TRIANGLES) per run of consecutive visible meshes that use the same image; the index buffer is in the
 // file's order of strips and fans (translucent models draw without depth writes, so the order shows). has_parts: each run binds
@@ -1582,7 +1582,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 }
 
 //=============================================================================
-// shadows (was GL_DrawAliasShadow / GL_DrawAliasShadowMDX): the projection is a shader variant of the pose
+// shadows: the projection is a shader variant of the pose
 
 // The darkness of the model's shadow: at most 0.5, less 0.004 for each unit the light point (the entity's origin, or the lighting origin of its pose) is above the floor under it, times the entity's alpha
 // when it is translucent. 0: no shadow (the floor is not below the eye, or the model is too high for any).
