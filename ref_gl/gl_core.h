@@ -416,8 +416,8 @@ typedef struct {
  * GLQ_Quads returns room for quads * 4 vertices; each quad is drawn as the triangles (0,1,2) (0,2,3). It flushes first
  * when st differs from the queued run or the ring has no room. quads must be 1 .. GLQ_MaxQuads (): more is a programming
  * error (ri.Sys_Error (ERR_FATAL) naming the count). A caller whose count comes from outside splits it into pieces.
- */
  * The pointer is good until the next GLQ_ call or flush point: write every vertex before calling anything else in the layer.
+ */
 glqvert_t *GLQ_Quads (const glqstate_t *st, int quads);
 glqvert_t *GLQ_Tris (const glqstate_t *st, int tris);	// tris * 3 vertices; the same rules, at most GLQ_MaxQuads () * 2
 void       GLQ_Flush (void);							// one draw per run of the same state; one test when the queue is empty.
@@ -425,9 +425,10 @@ void       GLQ_Flush (void);							// one draw per run of the same state; one te
 int        GLQ_MaxQuads (void);							// how many quads the ring holds
 void       GLQ_Shutdown (void);							// GLC_Shutdown, before GLB_FreeAll: drops what is queued, frees the ring
 /*
- * The queue is flushed: on a state change or a full ring; before any matrix or frame-block value changes; by GLV_Draw
- * and GLV_LegacyBegin; on entry to R_BeginFrame, R_RenderFrame and R_EndFrame; by the texture component's upload,
- * parameter and free functions; before every read of the picture.
+ * The queue is flushed: on a state change or a full ring; before any matrix or frame-block value changes; by GLV_Draw,
+ * GLV_LegacyBegin and a change of program; on entry to R_BeginFrame and R_RenderFrame; in R_EndFrame before the swap;
+ * before R_SetPalette's clear; by the texture component's upload, parameter and free functions; before every read of the
+ * picture.
  */
 
 #endif

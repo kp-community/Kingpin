@@ -315,6 +315,10 @@ void GLC_Shutdown (void)
 		GLQ_Shutdown ();
 		GLF_Shutdown ();
 		GLP_FreeAll ();
+		// buffers a part of the renderer did not free itself
+		ri.Con_Printf (glb_stats.buffers ? PRINT_ALL : PRINT_DEVELOPER,
+			"R_Shutdown: GL buffers still allocated %d (%d static bytes, %d stream bytes)\n",
+			glb_stats.buffers, glb_stats.static_bytes, glb_stats.stream_bytes);
 		GLB_FreeAll ();
 	}
 	memset (&glcaps, 0, sizeof (glcaps));

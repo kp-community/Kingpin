@@ -125,13 +125,14 @@ static void GL_MipMapNPOT (byte *in, int w, int h)
 	}
 }
 
-// sets the upload mode for one GL_LoadPic; returns the cap to restore afterwards
+// sets the upload mode for one GL_LoadPic and binds the image's texture; returns the cap to restore afterwards
 static int GL_BeginUpload (image_t *image, int width, int height)
 {
 	int		oldcap = gl_upload_cap;
 	imagetype_t	type = image->type;
 
 	GLQ_Flush ();
+	GL_Bind (image->texnum);
 	gl_upload_lightclass = GL_LightClass (image);
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
@@ -1417,7 +1418,6 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 
 	image->scrap = false;
 	image->texnum = GL_NewTexture ();
-	GL_Bind (image->texnum);
 
 	mipmap = type != it_pic && type != it_sky;
 	savedcap = GL_BeginUpload (image, width, height);
@@ -1451,7 +1451,6 @@ image_t *GL_LoadPicPalette (char *name, byte *pic, int width, int height, imaget
 
 	image->scrap = false;
 	image->texnum = GL_NewTexture ();
-	GL_Bind (image->texnum);
 
 	savedcap = GL_BeginUpload (image, width, height);
 	has_alpha = GL_Upload8Own (pic, width, height, type != it_pic && type != it_sky, type == it_sprite, palette);

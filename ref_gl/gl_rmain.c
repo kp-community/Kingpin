@@ -1447,8 +1447,8 @@ void R_Set2DScale (float s)
 	GLM_Identity (GLM_VIEW);
 }
 
-// GL's fixed-function state as the 3D view's code expects to find it: no depth test, blending or alpha test, the usual
-// blend function, a white colour, texture unit 1 off and nothing bound on unit 0
+// The fixed-function state the unconverted code counts on between 3D views: depth test, blending and alpha test off,
+// the usual blend function, a white colour, texture unit 1 off.
 static void R_ResetLegacyState (void)
 {
 	GLV_LegacyBegin ("R_ResetLegacyState");
@@ -1458,11 +1458,10 @@ static void R_ResetLegacyState (void)
 	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
 	GL_EnableMultitexture (false);
-	qglBindTexture (GL_TEXTURE_2D, 0);
 	GLV_LegacyEnd ();
 }
 
-// The 2D state: the whole window at scale 1, nothing culled; then the fixed-function state the next 3D view expects.
+// The 2D state: the whole window at scale 1, nothing culled, and the fixed-function state reset after a 3D view.
 void R_SetGL2D (void)
 {
 	GLF_SetViewport (0, 0, vid.width, vid.height);
@@ -1962,10 +1961,6 @@ void R_Shutdown (void)
 	LM_Shutdown ();
 	SPR_Shutdown ();
 
-	ri.Con_Printf (glb_stats.buffers ? PRINT_ALL : PRINT_DEVELOPER,
-		"R_Shutdown: GL buffers still allocated %d (%d static bytes, %d stream bytes)\n",
-		glb_stats.buffers, glb_stats.static_bytes, glb_stats.stream_bytes);
-
 	GLD_Shutdown ();
 	GLC_Shutdown ();
 
@@ -2081,6 +2076,7 @@ void R_SetPalette ( const unsigned char *palette)
 
 	if ( palette )
 	{
+	GLQ_Flush ();
 		for ( i = 0; i < 256; i++ )
 		{
 			rp[i*4+0] = palette[i*3+0];
