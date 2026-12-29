@@ -17,10 +17,10 @@ from scenes.common import EYE, RF2_PASSALPHA, RF2_SURF_ALPHA, caption, room, sce
 
 @scene("picture", [2])
 def ent_surf_alpha(s: Scene) -> None:
-    """an alpha-skinned model of two boxes one behind the other (the near box first in the file), turned a little: as
-    it is (the reflection where the skin is transparent), with RF2_SURF_ALPHA (blended by the skin's alpha; the near
-    box hides the far one where its skin is at least half opaque), and with RF2_SURF_ALPHA and RF2_PASSALPHA at alpha
-    0.5 (faded: both boxes show through)"""
+    """an alpha-skinned model of two boxes, one behind the other (the near box first in the file), turned a little and
+    drawn three times. Plain: the reflection shows where the skin is transparent. With RF2_SURF_ALPHA: blended by the
+    skin's alpha, and the near box hides the far one where its skin is at least half opaque. With RF2_SURF_ALPHA and
+    RF2_PASSALPHA at alpha 0.5: faded, so both boxes show through"""
     (pair,), _ = room(s, models=["models/gen/alphapair.md2"])
     e: list[Entity] = [
         {"model": pair},
@@ -31,4 +31,4 @@ def ent_surf_alpha(s: Scene) -> None:
         ent["origin"] = (110, 172 - 44 * k, 16)
         ent["angles"] = (0, 25, 0)
     for _ in range(2):
-        s.frame(EYE, e, twod=caption("reflection, surf alpha: near hides far, faded"))
+        s.frame(EYE, e, twod=caption("plain | surf alpha | surf alpha, faded"))
