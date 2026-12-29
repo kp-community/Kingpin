@@ -653,10 +653,9 @@ def short_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.very_short",
         "CM-TR-A6",
-        "sweeps shorter than the 1/32 the engine stops short by, from 1/64 outside s's -x face: one that would enter "
-        "at a fraction between -1 and 0 (here -2/3: the hit is at fraction 0) and one that enters at exactly -1, "
-        "which a point does not count (no hit: it ends on the face, as in Kingpin 1.21) and the standing box does "
-        "(the hit is at fraction 0)",
+        "sweeps shorter than the 1/32 the engine stops short by, from 1/64 outside s's -x face. One enters at a "
+        "fraction between -1 and 0 (here -2/3) and hits at fraction 0. One enters at exactly -1: a point does not "
+        "count it and ends on the face, as in Kingpin 1.21; the standing box counts it and hits at fraction 0",
         [
             # d1 = 1/64, d2 = -1/128: f = (1/64 - 1/32) / (3/128) = -2/3
             Query(
@@ -792,11 +791,11 @@ def graze_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.shallow_entry",
         "CM-TR-A6",
-        "sweeps along s's -x face that start within 1/32 of it and go less than about 1/32 closer: the face's "
-        "fraction is below -1. A point that ends inside s does not count the face and ends there, as in Kingpin 1.21 "
-        "(a particle sliding along a floor slips under it); the standing box hits the face at fraction 0 (a box "
-        "sliding along a wall does not end inside it). One that ends still in front of the face does not reach s's "
-        "leaf and hits nothing, a point and the standing box alike",
+        "sweeps along s's -x face that start within 1/32 of it and move so little closer that the face's entry "
+        "fraction is below -1. A point does not count the face and ends inside s, as in Kingpin 1.21 (a particle "
+        "sliding along a floor slips under it). The standing box counts it and hits at fraction 0, so it stays "
+        "outside. A sweep that ends in front of the face never reaches s's leaf and hits nothing, for a point and "
+        "for the standing box",
         [
             # d1 = 1/128, d2 = -1/128: f = (1/128 - 1/32) / (1/64) = -3/2
             Query(trace((255.9921875, -32, 0), (256.0078125, 32, 0)), q.nohit((256.0078125, 32, 0))),
