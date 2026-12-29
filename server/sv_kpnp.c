@@ -576,7 +576,8 @@ static int SVK_AckedTime (const kpnp_server_event *ev, uint32_t interval_ticks)
 }
 
 // runs one INPUT's command for its client, after telling lag compensation which snapshot the client held when it sent
-// it. The command's number is recorded even when the command is not run, as the library accepts no older one
+// it. The library gives each command once and in order, so one that is not run is dropped for good; its number is
+// recorded all the same, for the next snapshot to report
 static void SVK_Input (const kpnp_server_event *ev)
 {
 	client_t	*cl = SVK_Slot (ev->conn);
