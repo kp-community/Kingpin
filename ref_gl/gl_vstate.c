@@ -14,13 +14,18 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_vstate.c: vertex set-up and bound-object cache of the shared GL layer (gl_core.h).
+ * gl_vstate.c: vertex set-up, the bound-object cache, the legacy brackets and the state audit of the shared GL layer
+ * (gl_core.h).
  *
- * Cached: bound array / element buffer, enabled generic attribute arrays and their pointers, current program (in
- * gl_program.c). Not cached, by design: textures (GL_Bind / GL_MBind own them), blend / depth / cull / alpha state.
+ * Cached: the bound vertex array, the bound array buffer, and for each vertex array its element buffer and its enabled
+ * generic attribute arrays with their pointers; the current program is gl_program.c's. Textures stay GL_Bind's.
  *
- * GLV_SetStream only records what the next draw wants; GLV_Draw applies the difference to what is enabled / bound.
- * The legacy brackets and the audit do nothing yet.
+ * Two vertex arrays are used. Inside a legacy bracket it is vertex array 0, which the fixed-function code shares, so
+ * old code always finds the default object. Outside every bracket it is the layer's own, made at the first draw there;
+ * fixed-function code never runs in it. GLV_SetStream records what the next draw wants; GLV_Draw applies the
+ * difference to the vertex array it draws from.
+ *
+ * The audit and the checks in front of the fixed-function entry points exist only in KP_GL_CHECKS builds.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -36,31 +41,84 @@ typedef struct {
 	size_t   offset;
 } attrptr_t;
 
-static unsigned  bound_array = UNKNOWN, bound_element = UNKNOWN;
-static int       enabled[GLA_COUNT];		// -1 unknown, 0 off, 1 on
-static attrptr_t cur[GLA_COUNT];			// what the GL pointer was last set to (meaningful when enabled)
-static attrptr_t want[GLA_COUNT];			// recorded by GLV_SetStream since the last draw
-static int       want_on[GLA_COUNT];
-static int       cache_known;				// 0 until GLV_Reset / first use has put the enabled[] state in order
+// what one vertex array holds: its element buffer and its generic attribute arrays
+typedef struct {
+	int       known;				// 0: enabled[] and element are not to be trusted until a reset
+	unsigned  element;
+	int       enabled[GLA_COUNT];	// -1 unknown, 0 off, 1 on
+	attrptr_t cur[GLA_COUNT];		// what the GL pointer was last set to (meaningful when enabled)
+} vertexarray_t;
+
+static vertexarray_t legacy_va;				// vertex array 0, used inside a bracket
+static vertexarray_t layer_va;				// the layer's own, used outside every bracket
+static unsigned      layer_vao;				// its name; 0 until the first draw outside a bracket
+static unsigned      bound_vao = UNKNOWN;
+static unsigned      bound_array = UNKNOWN;
+static attrptr_t     want[GLA_COUNT];		// recorded by GLV_SetStream since the last draw
+static int           want_on[GLA_COUNT];
+static int           legacy_depth;
+static const char   *legacy_where = "";		// the outermost open bracket's call site
+
+static void Forget_VertexArray (vertexarray_t *va)
+{
+	int i;
+
+	va->known = 0;
+	va->element = UNKNOWN;
+	for (i = 0; i < GLA_COUNT; i++)
+		va->enabled[i] = -1;
+}
+
+// the cache of the vertex array GL has bound, NULL when that is not known
+static vertexarray_t *Bound_VertexArray (void)
+{
+	if (bound_vao == 0)
+		return &legacy_va;
+	if (layer_vao && bound_vao == layer_vao)
+		return &layer_va;
+	return NULL;
+}
+
+static void Bind_VertexArray (unsigned id)
+{
+	if (bound_vao == id)
+		return;
+	qglBindVertexArray (id);
+	bound_vao = id;
+}
 
 void GLV_BindBuffer (GLenum target, unsigned id)
 {
-	unsigned *slot = target == GLC_ELEMENT_ARRAY_BUFFER ? &bound_element : &bound_array;
+	unsigned      *slot;
+	vertexarray_t *va;
 
-	if (target != GLC_ELEMENT_ARRAY_BUFFER && target != GLC_ARRAY_BUFFER)
+	if (target == GLC_ARRAY_BUFFER)
+		slot = &bound_array;
+	else if (target == GLC_ELEMENT_ARRAY_BUFFER)
+	{
+		va = Bound_VertexArray ();
+		slot = va ? &va->element : NULL;
+	}
+	else
 	{
 		qglBindBuffer (target, id);		// e.g. pixel unpack: not cached
 		return;
 	}
-	if (*slot == id)
+	if (slot && *slot == id)
 		return;
 	qglBindBuffer (target, id);
-	*slot = id;
+	if (slot)
+		*slot = id;
 }
 
 unsigned GLV_BoundBuffer (GLenum target)
 {
-	return target == GLC_ELEMENT_ARRAY_BUFFER ? bound_element : bound_array;
+	vertexarray_t *va;
+
+	if (target != GLC_ELEMENT_ARRAY_BUFFER)
+		return bound_array;
+	va = Bound_VertexArray ();
+	return va ? va->element : UNKNOWN;
 }
 
 void GLV_SetStream (const glvformat_t *fmt, const glbuf_t *vbo, int base_offset)
@@ -83,7 +141,7 @@ void GLV_SetStream (const glvformat_t *fmt, const glbuf_t *vbo, int base_offset)
 	}
 }
 
-static void Apply_Attribs (void)
+static void Apply_Attribs (vertexarray_t *va)
 {
 	int i;
 
@@ -91,114 +149,198 @@ static void Apply_Attribs (void)
 	{
 		if (want_on[i])
 		{
-			if (enabled[i] != 1)
+			if (va->enabled[i] != 1)
 			{
 				qglEnableVertexAttribArray (i);
-				enabled[i] = 1;
-				memset (&cur[i], 0xff, sizeof (cur[i]));	// pointer unknown after (re-)enable
+				va->enabled[i] = 1;
+				memset (&va->cur[i], 0xff, sizeof (va->cur[i]));	// pointer unknown after (re-)enable
 			}
-			if (memcmp (&cur[i], &want[i], sizeof (cur[i])))
+			if (memcmp (&va->cur[i], &want[i], sizeof (va->cur[i])))
 			{
 				GLV_BindBuffer (GLC_ARRAY_BUFFER, want[i].buf);
 				qglVertexAttribPointer (i, want[i].size, want[i].type, (GLboolean) want[i].normalized, want[i].stride, (const void *) want[i].offset);
-				cur[i] = want[i];
+				va->cur[i] = want[i];
 			}
 		}
-		else if (enabled[i] != 0)
+		else if (va->enabled[i] != 0)
 		{
 			qglDisableVertexAttribArray (i);
-			enabled[i] = 0;
+			va->enabled[i] = 0;
 		}
 	}
 	memset (want_on, 0, sizeof (want_on));
 }
 
 /*
- * Puts the cached array state in order (all generic arrays off, no buffers bound) without touching what GLV_SetStream
- * has recorded for the coming draw (want_on / want) or the current program. GLV_Draw needs exactly this when the cache
- * is unknown: the public GLV_Reset also clears want_on and unbinds the program, which made the first draw after start-up
- * or GLV_Invalidate run with no attribute arrays and no program (found by gl_selftest, indexed draw step).
+ * Turns off the generic arrays of the bound vertex array (va) and unbinds the array and element buffers, leaving what
+ * GLV_SetStream recorded for the coming draw and the current program alone.
  */
-static void Reset_ArrayState (void)
+static void Reset_Arrays (vertexarray_t *va)
 {
 	int i;
 
 	for (i = 0; i < GLA_COUNT && i < glcaps.max_vertex_attribs; i++)
 	{
-		if (enabled[i] != 0)
+		if (va->enabled[i] != 0)
 			qglDisableVertexAttribArray (i);
-		enabled[i] = 0;
+		va->enabled[i] = 0;
 	}
 	GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
 	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
-	cache_known = 1;
+	va->known = 1;
+}
+
+// binds the vertex array a draw uses here (vertex array 0 inside a bracket, else the layer's) and returns its cache
+static vertexarray_t *Draw_VertexArray (void)
+{
+	if (legacy_depth > 0)
+	{
+		Bind_VertexArray (0);
+		return &legacy_va;
+	}
+	if (!layer_vao)
+	{
+		qglGenVertexArrays (1, &layer_vao);
+		Forget_VertexArray (&layer_va);
+	}
+	Bind_VertexArray (layer_vao);
+	return &layer_va;
 }
 
 void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, int index_offset)
 {
-	if (!cache_known)
-		Reset_ArrayState ();
-	Apply_Attribs ();
+	vertexarray_t *va;
+
+	GLQ_Flush ();
+	va = Draw_VertexArray ();
+	if (!va->known)
+		Reset_Arrays (va);
+	Apply_Attribs (va);
+	GLF_Commit ();
+	GLP_CommitModel ();
 	if (ibo)
-	{
 		GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, ibo->id);
+	if (!legacy_depth)
+		GLV_Audit (GLP_CurrentName ());
+	if (ibo)
 		qglDrawElements (mode, count, index_type, (const void *) (size_t) index_offset);
-	}
 	else
 		qglDrawArrays (mode, index_offset, count);
 }
 
+// vertex array 0 with no arrays and no buffers, and no program: the state fixed-function code expects
 void GLV_Reset (void)
 {
-	int i;
-
-	for (i = 0; i < GLA_COUNT && i < glcaps.max_vertex_attribs; i++)
-	{
-		if (enabled[i] != 0)
-			qglDisableVertexAttribArray (i);
-		enabled[i] = 0;
-	}
+	Bind_VertexArray (0);
+	Reset_Arrays (&legacy_va);
 	memset (want_on, 0, sizeof (want_on));
-	GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
-	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
 	GLP_Use (NULL);
-	cache_known = 1;
 }
 
 void GLV_Invalidate (void)
 {
-	int i;
-
-	bound_array = bound_element = UNKNOWN;
-	for (i = 0; i < GLA_COUNT; i++)
-		enabled[i] = -1;
+	bound_vao = bound_array = UNKNOWN;
+	Forget_VertexArray (&legacy_va);
+	Forget_VertexArray (&layer_va);
 	memset (want_on, 0, sizeof (want_on));
-	cache_known = 0;
 	GLP_InvalidateCache ();
 }
 
+void GLV_Shutdown (void)
+{
+	if (!layer_vao)
+		return;
+	if (bound_vao == layer_vao)
+		Bind_VertexArray (0);
+	qglDeleteVertexArrays (1, &layer_vao);
+	layer_vao = 0;
+	Forget_VertexArray (&layer_va);
+}
+
+/* ---- the legacy brackets -------------------------------------------------------------------------------------- */
+
+/*
+ * Makes texture unit 0 active, in GL and in GL_SelectTexture's cache. The cache cannot be told "unknown" (GL_Bind
+ * indexes by it), so the unit is set outright.
+ */
+static void Select_Unit0 (void)
+{
+	qglActiveTexture (GLC_TEXTURE0);
+	gl_state.currenttmu = 0;
+}
+
+// what a closed bracket leaves: the caches of programs, buffers, vertex arrays and unit textures forget what they held
+static void Forget_LegacyState (void)
+{
+	GLV_Invalidate ();
+	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
+	Select_Unit0 ();
+}
+
+#ifdef KP_GL_CHECKS
+static void Audit_HoldUnits (void);
+static void Audit_Say (const char *where, const char *subject, const char *text);
+#endif
+
 void GLV_LegacyBegin (const char *where)
 {
+	if (legacy_depth > 0)
+	{
+		legacy_depth++;
+		return;
+	}
+	GLQ_Flush ();
+	legacy_depth = 1;
+	legacy_where = where;
+	Bind_VertexArray (0);
+	Reset_Arrays (&legacy_va);
+	GLP_Use (NULL);
+	qglBindBuffer (GLC_UNIFORM_BUFFER, 0);
+	Select_Unit0 ();
+	GLV_Audit (where);
 }
 
 void GLV_LegacyEnd (void)
 {
+	if (legacy_depth == 0)
+	{
+#ifdef KP_GL_CHECKS
+		Audit_Say ("GLV_LegacyEnd", "", "no bracket is open");
+#endif
+		return;
+	}
+	if (--legacy_depth > 0)
+		return;
+	Forget_LegacyState ();
+#ifdef KP_GL_CHECKS
+	{
+		char where[80];
+
+		Com_sprintf (where, sizeof (where), "end of %s", legacy_where);
+		GLV_Audit (where);
+		Audit_HoldUnits ();
+	}
+#endif
 }
 
 int GLV_LegacyDepth (void)
 {
-	return 0;
+	return legacy_depth;
 }
 
 void GLV_LegacyReset (void)
 {
+	if (legacy_depth == 0)
+		return;
+	legacy_depth = 0;
+	Forget_LegacyState ();
 }
+
+/* ---- the audit (KP_GL_CHECKS builds) ------------------------------------------------------------------------- */
+
+#ifndef KP_GL_CHECKS
 
 void GLV_LegacyCheck (const char *entry)
-{
-}
-
-void GLV_Shutdown (void)
 {
 }
 
@@ -209,3 +351,301 @@ void GLV_Audit (const char *where)
 void GLV_AuditInstall (void)
 {
 }
+
+#else
+
+#define AUDIT_SEEN				4096	// distinct lines remembered; past that every line is written
+#define CLIENT_ACTIVE_TEXTURE	0x84E1
+
+static unsigned audit_seen[AUDIT_SEEN];	// hashes of the lines written so far (0: free slot)
+static int      held_units_known;
+static int      held_units[GLP_TEXTURE_UNITS];	// textures on units 2 and up when the last bracket closed
+
+static unsigned Audit_Hash (unsigned h, const char *s)
+{
+	for (; *s; s++)
+		h = (h ^ (byte) *s) * 16777619u;
+	return (h ^ 0xff) * 16777619u;
+}
+
+// true the first time where and subject come together: each difference is written once, not at every draw
+static qboolean Audit_FirstTime (const char *where, const char *subject)
+{
+	unsigned h = Audit_Hash (Audit_Hash (2166136261u, where), subject);
+	unsigned i, n;
+
+	if (!h)
+		h = 1;
+	for (i = h % AUDIT_SEEN, n = 0; n < AUDIT_SEEN; i = (i + 1) % AUDIT_SEEN, n++)
+	{
+		if (audit_seen[i] == h)
+			return false;
+		if (!audit_seen[i])
+		{
+			audit_seen[i] = h;
+			return true;
+		}
+	}
+	return true;
+}
+
+static void Audit_Say (const char *where, const char *subject, const char *text)
+{
+	if (Audit_FirstTime (where, subject))
+		ri.Con_Printf (PRINT_ALL, "gl audit: %s: %s\n", where, text);
+}
+
+static void Audit_Int (const char *where, const char *state, int actual, int expected)
+{
+	char text[160];
+
+	if (actual == expected)
+		return;
+	Com_sprintf (text, sizeof (text), "%s is %i, the cache says %i", state, actual, expected);
+	Audit_Say (where, state, text);
+}
+
+static void Audit_Float (const char *where, const char *state, float actual, float expected)
+{
+	char text[160];
+
+	if (fabs (actual - expected) <= 1e-4 * (1 + fabs (expected)))	// the driver's products differ from ours in the last bits
+		return;
+	Com_sprintf (text, sizeof (text), "%s is %g, the cache says %g", state, actual, expected);
+	Audit_Say (where, state, text);
+}
+
+static int Audit_GetI (GLenum pname)
+{
+	GLint v = 0;
+
+	qglGetIntegerv (pname, &v);
+	return v;
+}
+
+// a cached name, unless the cache does not know it
+static void Audit_Name (const char *where, const char *state, GLenum pname, unsigned cached)
+{
+	if (cached != UNKNOWN)
+		Audit_Int (where, state, Audit_GetI (pname), (int) cached);
+}
+
+// program, vertex array, buffers, the bound vertex array's generic arrays, the frame block's binding
+static void Audit_Objects (const char *where)
+{
+	vertexarray_t *va = Bound_VertexArray ();
+	GLint          ubo = 0;
+	int            i;
+
+	Audit_Name (where, "the program", GLC_CURRENT_PROGRAM, GLP_Current ());
+	Audit_Name (where, "the vertex array", GLC_VERTEX_ARRAY_BINDING, bound_vao);
+	Audit_Name (where, "the array buffer", GLC_ARRAY_BUFFER_BINDING, bound_array);
+	if (va)
+		Audit_Name (where, "the element buffer", GLC_ELEMENT_ARRAY_BUFFER_BINDING, va->element);
+	qglGetIntegeri_v (GLC_UNIFORM_BUFFER_BINDING, GLF_FRAME_BINDING, &ubo);
+	Audit_Int (where, "the frame block's buffer", ubo, (int) GLF_Buffer ());
+	for (i = 0; va && i < GLA_COUNT && i < glcaps.max_vertex_attribs; i++)
+	{
+		GLint on = 0;
+		char  state[48];
+
+		if (va->enabled[i] < 0)
+			continue;
+		qglGetVertexAttribiv (i, GLC_VERTEX_ATTRIB_ARRAY_ENABLED, &on);
+		Com_sprintf (state, sizeof (state), "generic array %i", i);
+		Audit_Int (where, state, on != 0, va->enabled[i]);
+	}
+}
+
+// the 2D texture on each unit, read by making it active; the active unit is put back
+static void Audit_ReadUnits (int *names)
+{
+	int active = Audit_GetI (GLC_ACTIVE_TEXTURE);
+	int u;
+
+	for (u = 0; u < GLP_TEXTURE_UNITS; u++)
+	{
+		qglActiveTexture (GLC_TEXTURE0 + u);
+		names[u] = Audit_GetI (GL_TEXTURE_BINDING_2D);
+	}
+	qglActiveTexture (active);
+}
+
+// units 0 and 1 against GL_Bind's cache; the others have no cache, so they must hold what they held when the last
+// bracket closed
+static void Audit_Textures (const char *where)
+{
+	int  names[GLP_TEXTURE_UNITS];
+	int  u;
+	char state[48];
+
+	Audit_Int (where, "the active texture unit", Audit_GetI (GLC_ACTIVE_TEXTURE) - GLC_TEXTURE0, gl_state.currenttmu);
+	Audit_ReadUnits (names);
+	for (u = 0; u < GLP_TEXTURE_UNITS; u++)
+	{
+		int expected = u < 2 ? gl_state.currenttextures[u] : held_units[u];
+
+		if (expected < 0 || (u >= 2 && !held_units_known))
+			continue;
+		Com_sprintf (state, sizeof (state), "the texture on unit %i", u);
+		Audit_Int (where, state, names[u], expected);
+	}
+}
+
+static void Audit_HoldUnits (void)
+{
+	Audit_ReadUnits (held_units);
+	held_units_known = 1;
+}
+
+// where the draw lands: framebuffer, draw buffer, viewport, and the switches no converted draw expects on
+static void Audit_Target (const char *where)
+{
+	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };
+	const glframe_t *f = GLF_Frame ();
+	GLint            vp[4];
+	GLboolean        mask[4];
+	GLfloat          range[2];
+	float            dnear = gldepthmin, dfar = gldepthmax;
+	int              i;
+
+	Audit_Int (where, "the draw framebuffer", Audit_GetI (GLC_DRAW_FRAMEBUFFER_BINDING), 0);
+	if (!gl_state.stereo_enabled)
+		Audit_Int (where, "the draw buffer", Audit_GetI (GL_DRAW_BUFFER), GL_BACK);
+	qglGetIntegerv (GL_VIEWPORT, vp);
+	for (i = 0; i < 4; i++)
+		Audit_Int (where, viewport[i], vp[i], (int) f->viewport[i]);
+	Audit_Int (where, "the scissor test", qglIsEnabled (GL_SCISSOR_TEST), GL_FALSE);
+	qglGetBooleanv (GL_COLOR_WRITEMASK, mask);
+	Audit_Int (where, "the colour mask", mask[0] && mask[1] && mask[2] && mask[3], GL_TRUE);
+	if (dnear == dfar)		// both 0 until the first 3D frame sets them: GL's default range
+	{
+		dnear = 0;
+		dfar = 1;
+	}
+	qglGetFloatv (GL_DEPTH_RANGE, range);
+	Audit_Float (where, "the depth range's near", range[0], dnear);
+	Audit_Float (where, "the depth range's far", range[1], dfar);
+	Audit_Int (where, "the polygon offset", qglIsEnabled (GL_POLYGON_OFFSET_FILL), GL_FALSE);
+	Audit_Int (where, "the stencil test", qglIsEnabled (GL_STENCIL_TEST), GL_FALSE);
+}
+
+static void Audit_Matrix (const char *where, const char *state, GLenum pname, const float *cached)
+{
+	GLfloat m[16];
+	char    name[48];
+	int     i;
+
+	qglGetFloatv (pname, m);
+	for (i = 0; i < 16; i++)
+	{
+		Com_sprintf (name, sizeof (name), "%s[%i]", state, i);
+		Audit_Float (where, name, m[i], cached[i]);
+	}
+}
+
+// the layer's vertex array has no fixed-function array on: that would mean old code ran in it
+static void Audit_ClientArrays (const char *where)
+{
+	static const GLenum arrays[] = { GL_VERTEX_ARRAY, GL_NORMAL_ARRAY, GL_COLOR_ARRAY };
+	int client;
+	int i;
+
+	if (!layer_vao || bound_vao != layer_vao)
+		return;
+	for (i = 0; i < (int) (sizeof (arrays) / sizeof (arrays[0])); i++)
+		Audit_Int (where, "a fixed-function array in the layer's vertex array", qglIsEnabled (arrays[i]), GL_FALSE);
+	if (!qglClientActiveTextureARB)
+		return;
+	client = Audit_GetI (CLIENT_ACTIVE_TEXTURE);
+	for (i = 0; i < 2; i++)
+	{
+		qglClientActiveTextureARB (GLC_TEXTURE0 + i);
+		Audit_Int (where, "a texture coordinate array in the layer's vertex array", qglIsEnabled (GL_TEXTURE_COORD_ARRAY), GL_FALSE);
+	}
+	qglClientActiveTextureARB (client);
+}
+
+void GLV_Audit (const char *where)
+{
+	Audit_Objects (where);
+	Audit_Textures (where);
+	Audit_Target (where);
+	Audit_Matrix (where, "the projection", GL_PROJECTION_MATRIX, GLM_Top (GLM_PROJECTION));
+	Audit_Matrix (where, "the modelview", GL_MODELVIEW_MATRIX, GLM_ModelView ());
+	Audit_ClientArrays (where);
+}
+
+void GLV_LegacyCheck (const char *entry)
+{
+	if (!legacy_depth && Audit_FirstTime (entry, ""))
+		ri.Con_Printf (PRINT_ALL, "gl audit: %s outside a legacy bracket\n", entry);
+}
+
+/* the fixed-function entry points, each checked before it runs */
+static void (APIENTRY *o_Begin) (GLenum);
+static void (APIENTRY *o_EnableClientState) (GLenum);
+static void (APIENTRY *o_VertexPointer) (GLint, GLenum, GLsizei, const GLvoid *);
+static void (APIENTRY *o_TexCoordPointer) (GLint, GLenum, GLsizei, const GLvoid *);
+static void (APIENTRY *o_ColorPointer) (GLint, GLenum, GLsizei, const GLvoid *);
+static void (APIENTRY *o_NormalPointer) (GLenum, GLsizei, const GLvoid *);
+static void (APIENTRY *o_TexEnvf) (GLenum, GLenum, GLfloat);
+static void (APIENTRY *o_TexEnvi) (GLenum, GLenum, GLint);
+
+static void APIENTRY w_Begin (GLenum mode)
+{
+	GLV_LegacyCheck ("glBegin");
+	o_Begin (mode);
+}
+
+static void APIENTRY w_EnableClientState (GLenum array)
+{
+	GLV_LegacyCheck ("glEnableClientState");
+	o_EnableClientState (array);
+}
+
+static void APIENTRY w_VertexPointer (GLint size, GLenum type, GLsizei stride, const GLvoid *p)
+{
+	GLV_LegacyCheck ("glVertexPointer");
+	o_VertexPointer (size, type, stride, p);
+}
+
+static void APIENTRY w_TexCoordPointer (GLint size, GLenum type, GLsizei stride, const GLvoid *p)
+{
+	GLV_LegacyCheck ("glTexCoordPointer");
+	o_TexCoordPointer (size, type, stride, p);
+}
+
+static void APIENTRY w_ColorPointer (GLint size, GLenum type, GLsizei stride, const GLvoid *p)
+{
+	GLV_LegacyCheck ("glColorPointer");
+	o_ColorPointer (size, type, stride, p);
+}
+
+static void APIENTRY w_NormalPointer (GLenum type, GLsizei stride, const GLvoid *p)
+{
+	GLV_LegacyCheck ("glNormalPointer");
+	o_NormalPointer (type, stride, p);
+}
+
+static void APIENTRY w_TexEnvf (GLenum target, GLenum pname, GLfloat param)
+{
+	GLV_LegacyCheck ("glTexEnvf");
+	o_TexEnvf (target, pname, param);
+}
+
+static void APIENTRY w_TexEnvi (GLenum target, GLenum pname, GLint param)
+{
+	GLV_LegacyCheck ("glTexEnvi");
+	o_TexEnvi (target, pname, param);
+}
+
+#define WRAP(name)	do { if (qgl##name && qgl##name != w_##name) { o_##name = qgl##name; qgl##name = w_##name; } } while (0)
+
+void GLV_AuditInstall (void)
+{
+	WRAP (Begin); WRAP (EnableClientState); WRAP (VertexPointer); WRAP (TexCoordPointer); WRAP (ColorPointer);
+	WRAP (NormalPointer); WRAP (TexEnvf); WRAP (TexEnvi);
+}
+
+#endif
