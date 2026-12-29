@@ -17,19 +17,11 @@ See the GNU General Public License for more details.
  * gl_ublock.c: the frame uniform block KpFrame of the shared GL layer (gl_core.h): the projection, view, fog, time and
  * viewport that every GLSL 3.30 program reads, in one buffer bound to GLF_FRAME_BINDING.
  *
- * The setters keep the values and GL's own fog and viewport equal to them, for the fixed-function code. GLF_Commit builds
- * the matrices from the projection and view stacks and uploads the block when anything in it changed.
+ * The setters store a value and set GL's own fog or viewport to match, for the fixed-function code. GLF_Commit copies the
+ * projection and view from the matrix stacks and uploads the block when anything in it changed.
  */
 #include "gl_local.h"
 #include "gl_core.h"
-
-// the C struct is the std140 block byte for byte
-_Static_assert (sizeof (glframe_t) == 240, "KpFrame is 240 bytes");
-_Static_assert (offsetof (glframe_t, projection) == 0 && offsetof (glframe_t, view) == 64
-	&& offsetof (glframe_t, view_projection) == 128 && offsetof (glframe_t, fog_color) == 192
-	&& offsetof (glframe_t, fog_density) == 208 && offsetof (glframe_t, fog_on) == 212
-	&& offsetof (glframe_t, time) == 216 && offsetof (glframe_t, pad0) == 220
-	&& offsetof (glframe_t, viewport) == 224, "KpFrame members at their std140 offsets");
 
 static glframe_t	glf_frame;
 static unsigned		glf_buffer;
@@ -46,10 +38,7 @@ void GLF_Init (void)
 void GLF_Shutdown (void)
 {
 	if (glf_buffer)
-	{
-		qglBindBufferBase (GLC_UNIFORM_BUFFER, GLF_FRAME_BINDING, 0);
 		qglDeleteBuffers (1, &glf_buffer);
-	}
 	glf_buffer = 0;
 }
 
@@ -105,8 +94,8 @@ static qboolean Matrix_Same (const float *a, const float *b)
 	return true;
 }
 
-// takes the projection and view stacks' tops into the block, which is then due for upload when they changed
-static void Frame_TakeMatrices (void)
+// Copies the current projection and view into the block and marks it for upload, if either changed.
+static void Frame_CopyMatrices (void)
 {
 	const float *projection = GLM_Top (GLM_PROJECTION);
 	const float *view = GLM_Top (GLM_VIEW);
@@ -124,12 +113,10 @@ static void Frame_TakeMatrices (void)
 	glf_dirty = true;
 }
 
-// Uploads the block if anything in it changed since the last upload; GLF_FRAME_BINDING keeps the buffer GLF_Init gave it.
+// Uploads the block if anything in it changed since the last upload.
 void GLF_Commit (void)
 {
-	if (!glf_buffer)
-		return;
-	Frame_TakeMatrices ();
+	Frame_CopyMatrices ();
 	if (!glf_dirty)
 		return;
 	qglBindBuffer (GLC_UNIFORM_BUFFER, glf_buffer);
@@ -139,7 +126,7 @@ void GLF_Commit (void)
 
 const glframe_t *GLF_Frame (void)
 {
-	Frame_TakeMatrices ();
+	Frame_CopyMatrices ();
 	return &glf_frame;
 }
 

@@ -53,7 +53,7 @@ static const char gle_fs[] =
 	"}\n";
 
 static glprog_t	gle_prog[GLE_VARIANTS];
-static int		gle_alpha_ref[GLE_VARIANTS];	// u_alpharef's handle (core profile only: the compatibility form uses the driver's test)
+static int		gle_alpha_ref_handle[GLE_VARIANTS];	// u_alpharef's handle; -1 in a program without discard
 
 static void Env_Defines (int flags, char *defines, int size)
 {
@@ -74,8 +74,9 @@ void GLE_Init (void)
 		Env_Defines (flags, defines, sizeof (defines));
 		Com_sprintf (name, sizeof (name), "base%d", flags);
 		if (!GLP_BuildCore (&gle_prog[flags], name, gle_vs, gle_fs, defines))
-			ri.Sys_Error (ERR_FATAL, "The renderer's base program %s did not build: see the log above", name);
-		gle_alpha_ref[flags] = GLC_CoreProfile () ? GLP_Uniform (&gle_prog[flags], "u_alpharef") : -1;
+			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
+				"The driver's message is in the console log.", name);
+		gle_alpha_ref_handle[flags] = GLP_Uniform (&gle_prog[flags], "u_alpharef");
 	}
 }
 
@@ -86,7 +87,7 @@ void GLE_Use (int flags, float alpha_ref)
 	if (GLC_CoreProfile ())
 	{
 		if (flags & GLE_ATEST)
-			GLP_Set1f (&gle_prog[flags], gle_alpha_ref[flags], alpha_ref);
+			GLP_Set1f (&gle_prog[flags], gle_alpha_ref_handle[flags], alpha_ref);
 		return;
 	}
 	if (flags & GLE_ATEST)

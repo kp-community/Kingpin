@@ -234,7 +234,7 @@ void             GLF_Shutdown (void);	// before GLC_Shutdown's GLB_FreeAll
 void             GLF_SetFog (qboolean on, const float *rgb, float density);	// also sets GL's fog, for fixed-function code
 void             GLF_SetTime (float seconds);
 void             GLF_SetViewport (int x, int y, int width, int height);		// also calls glViewport
-void             GLF_Commit (void);	// uploads the block when a value, or the projection or view serial, changed
+void             GLF_Commit (void);	// uploads the block when a value, the projection or the view changed
 const glframe_t *GLF_Frame (void);		// the values as set, for code that needs them on the CPU
 unsigned         GLF_Buffer (void);		// the block's buffer name, for the audit (0 before GLF_Init)
 // The three setters flush the quad queue before they change anything. The block follows the projection and the view
