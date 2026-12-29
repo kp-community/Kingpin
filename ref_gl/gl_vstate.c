@@ -190,6 +190,18 @@ int GLV_LegacyDepth (void)
 	return 0;
 }
 
+void GLV_LegacyReset (void)
+{
+}
+
+void GLV_LegacyCheck (const char *entry)
+{
+}
+
+void GLV_Shutdown (void)
+{
+}
+
 void GLV_Audit (const char *where)
 {
 }

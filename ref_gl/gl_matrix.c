@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
  * GL's matrix stacks are copied on the CPU instead of read back with glGet* (a glGet* makes a threaded driver finish
  * the work it has queued: the lag trace found 68-100 ms stalls inside glGetFloatv (GL_MODELVIEW_MATRIX) in R_SetupGL).
  * The qgl matrix entry points are wrapped once after QGL_Init: every call still goes to GL, and the copy follows it.
- * Products are formed in double and stored as float, in the order the code issues the calls (GL post-multiplies).
+ * The arithmetic is gl_matcore.c's.
  *
  * The GLM_ calls make the same qgl calls the code made before them. The copy is of GL's modelview, not of a view and a
  * model kept apart: GLM_Top (GLM_VIEW) is the modelview and GLM_Top (GLM_MODEL) the identity.
@@ -58,87 +58,6 @@ static float *Cur (void)
 static void Ident (float *m)
 {
 	memcpy (m, glm_identity, sizeof (glm_identity));
-}
-
-// m = m * b (column-major, as GL)
-void GLM_Mul (float *m, const double *b)
-{
-	double	r[16];
-	int		i, j, k;
-
-	for (j = 0; j < 4; j++)
-		for (i = 0; i < 4; i++)
-		{
-			double	s = 0;
-
-			for (k = 0; k < 4; k++)
-				s += (double)m[k * 4 + i] * b[j * 4 + k];
-			r[j * 4 + i] = s;
-		}
-	for (i = 0; i < 16; i++)
-		m[i] = (float)r[i];
-}
-
-static void SinCosDeg (double deg, double *s, double *c)
-{
-	double	q = fmod (deg, 360.0);
-
-	if (q < 0)
-		q += 360.0;
-	// exact values at the quarter turns (the view set-up rotates by -90 and 90 every frame)
-	if (q == 0)			{ *s = 0;	*c = 1; }
-	else if (q == 90)	{ *s = 1;	*c = 0; }
-	else if (q == 180)	{ *s = 0;	*c = -1; }
-	else if (q == 270)	{ *s = -1;	*c = 0; }
-	else
-	{
-		*s = sin (deg * (M_PI / 180.0));
-		*c = cos (deg * (M_PI / 180.0));
-	}
-}
-
-void GLM_RotateM (float *m, double angle, double x, double y, double z)
-{
-	double	b[16], s, c, l = sqrt (x * x + y * y + z * z), t;
-
-	if (l <= 0)
-		return;
-	x /= l; y /= l; z /= l;
-	SinCosDeg (angle, &s, &c);
-	t = 1 - c;
-	b[0] = x * x * t + c;		b[4] = x * y * t - z * s;	b[8] = x * z * t + y * s;	b[12] = 0;
-	b[1] = y * x * t + z * s;	b[5] = y * y * t + c;		b[9] = y * z * t - x * s;	b[13] = 0;
-	b[2] = x * z * t - y * s;	b[6] = y * z * t + x * s;	b[10] = z * z * t + c;		b[14] = 0;
-	b[3] = 0;					b[7] = 0;					b[11] = 0;					b[15] = 1;
-	GLM_Mul (m, b);
-}
-
-void GLM_TranslateM (float *m, double x, double y, double z)
-{
-	double	b[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
-
-	b[12] = x; b[13] = y; b[14] = z;
-	GLM_Mul (m, b);
-}
-
-static void Scale (float *m, double x, double y, double z)
-{
-	double	b[16] = { 0 };
-
-	b[0] = x; b[5] = y; b[10] = z; b[15] = 1;
-	GLM_Mul (m, b);
-}
-
-void GLM_FrustumMatrix (double *b, double l, double r, double bo, double t, double n, double f)
-{
-	memset (b, 0, 16 * sizeof (double));
-	b[0] = 2 * n / (r - l);
-	b[5] = 2 * n / (t - bo);
-	b[8] = (r + l) / (r - l);
-	b[9] = (t + bo) / (t - bo);
-	b[10] = -(f + n) / (f - n);
-	b[11] = -1;
-	b[14] = -2 * f * n / (f - n);
 }
 
 static void APIENTRY w_MatrixMode (GLenum m)
@@ -206,8 +125,8 @@ static void APIENTRY w_Translatef (GLfloat x, GLfloat y, GLfloat z)		{ GLM_Trans
 static void APIENTRY w_Translated (GLdouble x, GLdouble y, GLdouble z)	{ GLM_TranslateM (Cur (), x, y, z); o_Translated (x, y, z); }
 static void APIENTRY w_Rotatef (GLfloat a, GLfloat x, GLfloat y, GLfloat z)		{ GLM_RotateM (Cur (), a, x, y, z); o_Rotatef (a, x, y, z); }
 static void APIENTRY w_Rotated (GLdouble a, GLdouble x, GLdouble y, GLdouble z)	{ GLM_RotateM (Cur (), a, x, y, z); o_Rotated (a, x, y, z); }
-static void APIENTRY w_Scalef (GLfloat x, GLfloat y, GLfloat z)			{ Scale (Cur (), x, y, z); o_Scalef (x, y, z); }
-static void APIENTRY w_Scaled (GLdouble x, GLdouble y, GLdouble z)		{ Scale (Cur (), x, y, z); o_Scaled (x, y, z); }
+static void APIENTRY w_Scalef (GLfloat x, GLfloat y, GLfloat z)			{ GLM_ScaleM (Cur (), x, y, z); o_Scalef (x, y, z); }
+static void APIENTRY w_Scaled (GLdouble x, GLdouble y, GLdouble z)		{ GLM_ScaleM (Cur (), x, y, z); o_Scaled (x, y, z); }
 
 static void APIENTRY w_Frustum (GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdouble f)
 {
@@ -220,15 +139,9 @@ static void APIENTRY w_Frustum (GLdouble l, GLdouble r, GLdouble b, GLdouble t, 
 
 static void APIENTRY w_Ortho (GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdouble f)
 {
-	double	m[16] = { 0 };
+	double	m[16];
 
-	m[0] = 2 / (r - l);
-	m[5] = 2 / (t - b);
-	m[10] = -2 / (f - n);
-	m[12] = -(r + l) / (r - l);
-	m[13] = -(t + b) / (t - b);
-	m[14] = -(f + n) / (f - n);
-	m[15] = 1;
+	GLM_OrthoMatrix (m, l, r, b, t, n, f);
 	GLM_Mul (Cur (), m);
 	o_Ortho (l, r, b, t, n, f);
 }
@@ -337,5 +250,5 @@ const float *GLM_ModelView (void)
 
 unsigned GLM_Serial (glmstack_t s)
 {
-	return 0;
+	return 1;
 }

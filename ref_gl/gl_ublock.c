@@ -21,57 +21,62 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_core.h"
 
-static glu_frame_t	glu_frame;
+static glframe_t	glf_frame;
 
-void GLU_Init (void)
+void GLF_Init (void)
 {
 }
 
-void GLU_Shutdown (void)
+void GLF_Shutdown (void)
 {
 }
 
 // GL_EXP fog of the given colour and density, or none
-void GLU_SetFog (qboolean on, const float *rgb, float density)
+void GLF_SetFog (qboolean on, const float *rgb, float density)
 {
-	glu_frame.fog_on = on ? 1.0f : 0.0f;
+	glf_frame.fog_on = on ? 1.0f : 0.0f;
 	if (!on)
 	{
 		qglDisable (GL_FOG);
 		return;
 	}
-	VectorCopy (rgb, glu_frame.fog_color);
-	glu_frame.fog_color[3] = 1;
-	glu_frame.fog_density = density;
+	VectorCopy (rgb, glf_frame.fog_color);
+	glf_frame.fog_color[3] = 1;
+	glf_frame.fog_density = density;
 
 	qglEnable (GL_FOG);
 	qglFogi (GL_FOG_MODE, GL_EXP);
-	qglFogfv (GL_FOG_COLOR, glu_frame.fog_color);
+	qglFogfv (GL_FOG_COLOR, glf_frame.fog_color);
 	qglFogf (GL_FOG_DENSITY, density);
 	qglHint (GL_FOG_HINT, GL_DONT_CARE);
 	qglFogf (GL_FOG_START, 1);
 	qglFogf (GL_FOG_END, 5);
 }
 
-void GLU_SetTime (float seconds)
+void GLF_SetTime (float seconds)
 {
-	glu_frame.time = seconds;
+	glf_frame.time = seconds;
 }
 
-void GLU_SetViewport (int x, int y, int width, int height)
+void GLF_SetViewport (int x, int y, int width, int height)
 {
-	glu_frame.viewport[0] = (float)x;
-	glu_frame.viewport[1] = (float)y;
-	glu_frame.viewport[2] = (float)width;
-	glu_frame.viewport[3] = (float)height;
+	glf_frame.viewport[0] = (float)x;
+	glf_frame.viewport[1] = (float)y;
+	glf_frame.viewport[2] = (float)width;
+	glf_frame.viewport[3] = (float)height;
 	qglViewport (x, y, width, height);
 }
 
-void GLU_Commit (void)
+void GLF_Commit (void)
 {
 }
 
-const glu_frame_t *GLU_Frame (void)
+const glframe_t *GLF_Frame (void)
 {
-	return &glu_frame;
+	return &glf_frame;
+}
+
+unsigned GLF_Buffer (void)
+{
+	return 0;
 }

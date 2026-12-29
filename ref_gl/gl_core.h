@@ -17,11 +17,11 @@ See the GNU General Public License for more details.
  * gl_core.h: model-independent shared OpenGL layer. Include after gl_local.h.
  *
  *   gl_caps.c     capability detection and entry points: the OpenGL 3.3 floor
- *   gl_matrix.c   projection, view and model matrices
+ *   gl_matrix.c   projection, view and model matrices (their arithmetic: gl_matcore.c)
  *   gl_ublock.c   the frame uniform block KpFrame
  *   gl_program.c  program builds (GLSL 3.30 with the prelude, and the GLSL 1.20 ones not yet converted), cached uniforms
  *   gl_env.c      base programs standing in for the texture environments and the alpha test
- *   gl_vstate.c   vertex arrays per vertex format, bound-object cache, the legacy brackets and the state audit
+ *   gl_vstate.c   vertex set-up, the bound-object cache, the legacy brackets and the state audit
  *   gl_buffer.c   static buffers and streamed rings
  *   gl_quad.c     the quad and triangle queue
  *   gl_selftest.c development console command gl_selftest
@@ -35,6 +35,7 @@ See the GNU General Public License for more details.
 #define GL_CORE_H
 
 #include <stddef.h>
+#include "gl_matcore.h"
 
 /* ---- types and enums missing from the Windows GL 1.1 header ------------------------------------------------ */
 
@@ -181,12 +182,11 @@ extern void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);	// the aud
 /* ---- matrices (gl_matrix.c) --------------------------------------------------------------------------- */
 
 /*
- * Projection, view and model stacks of column-major floats, kept equal to GL's matrices for fixed-function code: every
- * GLM_ call makes the GL call the old code made, and old code's qgl matrix calls update the stacks through GLM_Install's
- * wrappers. GL's modelview is view * model: a load on it sets the view and makes the model the identity; a translate,
- * rotate, scale or multiply acts on the model; a push or pop saves or restores both. A call on the projection selects
- * GL_PROJECTION, on the view or the model GL_MODELVIEW, and leaves that mode selected. Each mutator, and each wrapper,
- * flushes the quad queue before it changes anything.
+ * Projection, view and model stacks (column-major floats). GL's own matrices are kept equal to them for the
+ * fixed-function code: each GLM_ call makes the GL call the old code made, and the old code's qgl matrix calls reach the
+ * stacks through GLM_Install's wrappers. GL's modelview is view * model: loading it sets the view and makes the model the
+ * identity; translate, rotate, scale and multiply change the model; push and pop save and restore both. Every call
+ * flushes the quad queue first and leaves its GL matrix mode selected.
  */
 typedef enum { GLM_PROJECTION, GLM_VIEW, GLM_MODEL, GLM_NUM_STACKS } glmstack_t;
 #define GLM_DEPTH	32		// entries per stack; a push past it is refused (one developer line) and its pop does nothing
@@ -197,6 +197,7 @@ void         GLM_Load (glmstack_t s, const float *m);		// the top of s = m (16 f
 void         GLM_Identity (glmstack_t s);
 void         GLM_Push (glmstack_t s);
 void         GLM_Pop (glmstack_t s);
+// GLM_Translate, GLM_Rotate, GLM_Scale and GLM_MulTop on GLM_VIEW are valid only while the model is the identity
 void         GLM_Translate (glmstack_t s, float x, float y, float z);
 void         GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z);
 void         GLM_Scale (glmstack_t s, float x, float y, float z);
@@ -204,16 +205,12 @@ void         GLM_MulTop (glmstack_t s, const double *b);	// top = top * b, loade
 void         GLM_Ortho (float left, float right, float bottom, float top, float znear, float zfar);	// on the projection's top
 const float *GLM_Top (glmstack_t s);
 const float *GLM_ModelView (void);			// view * model
-unsigned     GLM_Serial (glmstack_t s);		// changes whenever the top of s changes
-// the matrix maths on plain arrays: m = m * b, formed in double and stored as float
-void         GLM_Mul (float *m, const double *b);
-void         GLM_RotateM (float *m, double degrees, double x, double y, double z);
-void         GLM_TranslateM (float *m, double x, double y, double z);
-void         GLM_FrustumMatrix (double *b, double l, double r, double bottom, double top, double n, double f);	// b = glFrustum's matrix
+unsigned     GLM_Serial (glmstack_t s);		// changes whenever the top of s changes; never 0, so a zeroed glprog_t
+											// uploads kp_Model at its first draw
 
 /* ---- the frame uniform block (gl_ublock.c): std140; the C struct is the block byte for byte ------------------- */
 
-#define GLU_FRAME_BINDING	0
+#define GLF_FRAME_BINDING	0
 
 typedef struct {
 	float	projection[16];
@@ -225,19 +222,20 @@ typedef struct {
 	float	time;						// the scene's time in seconds (refdef_t.time)
 	float	pad0;
 	float	viewport[4];				// x, y, width, height in pixels, GL's origin (bottom left)
-} glu_frame_t;							// block KpFrame
+} glframe_t;							// block KpFrame
 
-_Static_assert (sizeof (glu_frame_t) == 240, "glu_frame_t is the std140 block KpFrame");
-_Static_assert (offsetof (glu_frame_t, fog_color) == 192 && offsetof (glu_frame_t, fog_density) == 208
-	&& offsetof (glu_frame_t, viewport) == 224, "glu_frame_t members at their std140 offsets");
+_Static_assert (sizeof (glframe_t) == 240, "glframe_t is the std140 block KpFrame");
+_Static_assert (offsetof (glframe_t, fog_color) == 192 && offsetof (glframe_t, fog_density) == 208
+	&& offsetof (glframe_t, viewport) == 224, "glframe_t members at their std140 offsets");
 
-void               GLU_Init (void);		// after GLC_Init: the block's buffer, bound to GLU_FRAME_BINDING
-void               GLU_Shutdown (void);	// before GLC_Shutdown's GLB_FreeAll
-void               GLU_SetFog (qboolean on, const float *rgb, float density);	// also sets GL's fog, for fixed-function code
-void               GLU_SetTime (float seconds);
-void               GLU_SetViewport (int x, int y, int width, int height);		// also calls glViewport
-void               GLU_Commit (void);	// uploads the block when a value, or the projection or view serial, changed
-const glu_frame_t *GLU_Frame (void);	// the values as set, for code that needs them on the CPU
+void             GLF_Init (void);		// after GLC_Init: the block's buffer, bound to GLF_FRAME_BINDING
+void             GLF_Shutdown (void);	// before GLC_Shutdown's GLB_FreeAll
+void             GLF_SetFog (qboolean on, const float *rgb, float density);	// also sets GL's fog, for fixed-function code
+void             GLF_SetTime (float seconds);
+void             GLF_SetViewport (int x, int y, int width, int height);		// also calls glViewport
+void             GLF_Commit (void);	// uploads the block when a value, or the projection or view serial, changed
+const glframe_t *GLF_Frame (void);		// the values as set, for code that needs them on the CPU
+unsigned         GLF_Buffer (void);		// the block's buffer name, for the audit (0 before GLF_Init)
 // The three setters flush the quad queue before they change anything. The block follows the projection and the view
 // only: a change of the model matrix never uploads it.
 
@@ -298,34 +296,30 @@ typedef struct {
 	int      num_uniforms;
 	struct { int loc; int type; int count; int valid; float cache[16]; char name[32]; } u[GLP_MAX_UNIFORMS];
 	char     name[32];			// as given to the builder, for the log and the audit
-	qboolean core;				// built by GLP_BuildCore (GLSL 3.30); false: GLP_Build (1.20)
+	qboolean glsl330;			// built by GLP_BuildCore; false: a GLSL 1.20 program of GLP_Build
 	int      model_loc;			// kp_Model's location, -1 when the program does not read it
 	unsigned model_serial;		// GLM_Serial (GLM_MODEL) when kp_Model was last uploaded
 } glprog_t;
 
 /*
- * Builds "#version 120\n" + defines + source for both stages. attribs[i] (NULL entries skipped) is bound to location i
- * before linking. Returns false and prints the compile / link log (prefixed with name) on failure; the caller decides
- * whether that is fatal. For the programs not yet written in GLSL 3.30.
+ * Builds a GLSL 1.20 program, for the ones not yet converted: "#version 120\n" + defines + source for both stages,
+ * attribs[i] (NULL skipped) bound to location i. On failure prints the log with name and returns false.
  */
 qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *fs,
                     const char *defines, const char **attribs, int num_attribs);
 /*
  * Builds a GLSL 3.30 program: the version line and prelude of the context's profile, the defines, the source. After
- * linking the block is bound to GLU_FRAME_BINDING and s_tex0 .. s_tex7 to units 0 .. 7. A failure logs the name and the
+ * linking the block is bound to GLF_FRAME_BINDING and s_tex0 .. s_tex7 to units 0 .. 7. A failure logs the name and the
  * driver's log once and returns false; the renderer's own programs treat that as a refusal to start.
+ *
+ * The prelude gives both stages the block KpFrame and kp_Model; the vertex stage kp_Position, kp_TexCoord0,
+ * kp_TexCoord1, kp_Color, kp_Transform (), kp_TransformPoint (p) and kp_FogDepth (p); the fragment stage kp_FragColor and
+ * kp_Fog (c, fogdepth). In a compatibility context the transforms are the driver's, so converted draws land on the pixels
+ * fixed-function draws do.
  */
 qboolean GLP_BuildCore (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
-/*
- * The prelude (KP_VERTEX or KP_FRAGMENT is defined for the stage). Both stages: the block KpFrame (kp_Projection,
- * kp_View, kp_ViewProjection, kp_FogColor, kp_FogDensity, kp_FogOn, kp_Time, kp_Viewport) and uniform mat4 kp_Model.
- * Vertex stage: kp_Position (attribute GLA_POSITION), kp_TexCoord0, kp_TexCoord1, kp_Color (at their GLA_ numbers),
- * vec4 kp_Transform () for kp_Position, vec4 kp_TransformPoint (vec3 p) for a position the shader computes, and
- * float kp_FogDepth (vec3 p). Fragment stage: out vec4 kp_FragColor and vec4 kp_Fog (vec4 c, float fogdepth), GL_EXP.
- * In a compatibility context kp_Transform is ftransform () and the others use the driver's matrices, so converted
- * draws land on the pixels fixed-function draws do; in a core context they use the block and kp_Model.
- */
-void  GLP_CommitModel (void);							// GLV_Draw and GLQ_Flush: uploads kp_Model of the bound program when GLM_Serial (GLM_MODEL) moved
+void  GLP_CommitModel (void);							// called by GLV_Draw and GLQ_Flush: uploads the model matrix to the bound
+														// program if it changed since that program last had it
 const char *GLP_CurrentName (void);					// the name of the program the cache believes is bound ("none", "unknown")
 int   GLP_Uniform (glprog_t *p, const char *name);		// handle resolved once after link; -1 if optimised out
 void  GLP_Set1i (glprog_t *p, int h, int v);			// the Set calls make p current if it is not; handle -1 is ignored
@@ -355,11 +349,10 @@ extern const char glp_snip_fog_fs[];	// declares "varying float v_fogz;", "unifo
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
 #define GLE_ATEST		4	// alpha test GL_GREATER against the reference (the driver's; discard in a core context)
 #define GLE_VARIANTS	8
-// reserved for their first users: GLE_FOG (KpFrame's fog), GLE_FLAT (the provoking vertex's colour),
-// GLE_ATEST_GE (GL_GEQUAL, as the models and the world test)
 
-void GLE_Init (void);						// R_Init, after GLU_Init: builds every variant; one that fails refuses to start the renderer
-void GLE_Use (int flags, float alpha_ref);	// binds the variant; in a compatibility context also sets the driver's alpha test
+void GLE_Init (void);						// R_Init, after GLF_Init: builds every variant; one that fails refuses to start the renderer
+void GLE_Use (int flags, float alpha_ref);	// binds the variant; in a compatibility context also sets the driver's alpha test,
+											// on every call (no cache: a bracket may have changed it)
 // The vertex colour is clamped to 0..1 in the vertex stage, as fixed function clamps it.
 
 /* ---- vertex set-up, state cache and the legacy brackets (gl_vstate.c) --------------------------------------- */
@@ -368,25 +361,29 @@ typedef struct { byte attrib; byte size; GLenum type; byte normalized; unsigned 
 typedef struct { const glvattr_t *attrs; int num_attrs; int stride; } glvformat_t;
 
 void GLV_BindBuffer (GLenum target, unsigned id);							// cached per target
-void GLV_SetStream  (const glvformat_t *fmt, const glbuf_t *vbo, int base_offset);	// binds the format's vertex array; several per draw (frame / oldframe / static)
+void GLV_SetStream  (const glvformat_t *fmt, const glbuf_t *vbo, int base_offset);	// records one stream of the next draw; several per draw (frame / oldframe / static)
 void GLV_Draw       (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, int index_offset);
 																			// glDrawElements (ibo NULL: glDrawArrays from index_offset) after
-																			// flushing the queue and committing the block and kp_Model; inside a
-																			// bracket it binds vertex array 0 and array buffer 0 again after it
+																			// flushing the queue and committing the block and kp_Model; outside a
+																			// bracket it draws from the layer's vertex array, inside one from
+																			// vertex array 0
 void GLV_Reset      (void);													// no arrays, no buffers, no program
+void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array
 void GLV_Invalidate (void);													// forget what is bound (after code changed it behind our back)
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown
 
 /*
- * Fixed-function code (immediate mode, the matrix stack, texture environments, fixed fog and alpha test, client arrays,
- * the 1.20 programs) runs only between GLV_LegacyBegin and GLV_LegacyEnd. Brackets nest by depth. At depth 1 Begin
- * flushes the queue, binds no program, vertex array 0, no array, element or uniform buffer, disables the layer's attribute
- * arrays and makes texture unit 0 active; at depth 0 End makes the caches forget what they believed (the driver's alpha
- * test is left as it is). An End at depth 0 is reported by the audit and ignored.
+ * Fixed-function code (immediate mode, GL's matrix stack, texture environments, fixed fog and alpha test, client arrays,
+ * the 1.20 programs) runs only between GLV_LegacyBegin and GLV_LegacyEnd; brackets nest. The outermost Begin flushes the
+ * queue, unbinds the program, the vertex array and the buffers, and makes texture unit 0 active. The outermost End makes
+ * the caches forget what was bound; it leaves the driver's alpha test as it is.
  */
 void GLV_LegacyBegin (const char *where);	// where: a string literal naming the call site
 void GLV_LegacyEnd (void);
 int  GLV_LegacyDepth (void);				// 0 outside every bracket
+void GLV_LegacyReset (void);				// R_BeginFrame: no bracket is open (an error can leave one without its End)
+void GLV_LegacyCheck (const char *entry);	// KP_GL_CHECKS builds: reports "gl audit: <entry> outside a legacy bracket" when
+											// no bracket is open; other builds: nothing
 /*
  * KP_GL_CHECKS builds: compares GL's state (read with glGet) with the caches, one line per difference:
  * "gl audit: <where>: <state> is <actual>, the cache says <expected>". Other builds: an empty function.
@@ -422,7 +419,7 @@ glqvert_t *GLQ_Quads (const glqstate_t *st, int quads);
 glqvert_t *GLQ_Tris (const glqstate_t *st, int tris);	// tris * 3 vertices; the same rules, at most GLQ_MaxQuads () * 2
 void       GLQ_Flush (void);							// one draw per run of the same state; one test when the queue is empty
 int        GLQ_MaxQuads (void);							// how many quads the ring holds
-void       GLQ_Shutdown (void);							// GLC_Shutdown, before GLB_FreeAll: frees the queue's ring
+void       GLQ_Shutdown (void);							// GLC_Shutdown, before GLB_FreeAll: drops what is queued, frees the ring
 /*
  * The queue is flushed: on a state change or a full ring; before any matrix or frame-block value changes; by GLV_Draw
  * and GLV_LegacyBegin; on entry to R_BeginFrame, R_RenderFrame and R_EndFrame; by the texture component's upload,

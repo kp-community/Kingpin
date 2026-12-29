@@ -276,8 +276,9 @@ void GLC_Shutdown (void)
 	if (glcaps.entry_points)
 	{
 		GLV_Reset ();		// leave the context without arrays, buffers or a program
+		GLV_Shutdown ();
 		GLQ_Shutdown ();
-		GLU_Shutdown ();
+		GLF_Shutdown ();
 		GLP_FreeAll ();
 		GLB_FreeAll ();
 	}
@@ -289,6 +290,11 @@ void GLC_Shutdown (void)
 qboolean GLC_OkForGpuPath (void)
 {
 	return glcaps.gpu_ok;
+}
+
+qboolean GLC_CoreProfile (void)
+{
+	return glcaps.core_profile;
 }
 
 const char *GLC_RequirementText (void)

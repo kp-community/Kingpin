@@ -28,7 +28,7 @@ set(REF_GL_SOURCES
 	../game/q_shared.c
 	${REF_GL_PLATFORM_SOURCES}
 	gl_envmap.c gl_sprfx.c gl_part.c gl_mlight.c gl_refl.c gl_lpaint.c
-	gl_prof.c gl_fx.c gl_glstate.c gl_matrix.c gl_fxtest.c gl_mdigest.c
+	gl_prof.c gl_fx.c gl_glstate.c gl_matrix.c gl_matcore.c gl_fxtest.c gl_mdigest.c
 	gl_imgenc.c gl_rmload.c gl_rmhd.c gl_rmgltf.c gl_rmgltfcheck.c gl_rmgltfmat.c gl_rmgltfmorph.c gl_rmgltfskin.c gl_rmmd3.c gl_rmskel.c gl_rmanim.c gl_rmprops.c
 	gl_rpose.c gl_rposecore.c gl_rposejoin.c
 	gl_cgltf.c gl_rmdraw.c gl_rmgpu.c gl_rworld.c gl_rovl.c gl_rdrip.c

@@ -633,6 +633,7 @@ static void FxTest_f (void)
 				VectorMA (q[c], (c < 2) ? -64.0f : 0.0f, vpn, q[c]);
 			ri.Con_Printf (PRINT_ALL, "r_fxtest: the same with its left edge at the eye: %.1f\n", FXS_Pixels (q[0], sizeof (q[0])));
 			qglDisable (GL_SCISSOR_TEST);
+			GLV_LegacyEnd ();
 		}
 		FT_Group ("fade quads 0x78 / 0x79 / 0x7b, 5 ages each");
 		FT_Ages (0x78, 5, 4, 0);

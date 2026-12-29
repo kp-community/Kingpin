@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the renderer's matrix maths (ref_gl/gl_matrix.c). No case yet.
+// unit tests of the renderer's matrix maths (ref_gl/gl_matcore.c). No case yet.
 #include "acutest.h"
 #include "fakes.h"
 

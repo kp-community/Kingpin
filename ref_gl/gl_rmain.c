@@ -210,7 +210,7 @@ void R_SetupFog (void)
 	overlay_fog = OVL_Fog (color, &density);
 	if (!gl_fog->value || overlay_fog == 2)
 	{
-		GLU_SetFog (false, NULL, 0);
+		GLF_SetFog (false, NULL, 0);
 		return;
 	}
 
@@ -220,7 +220,7 @@ void R_SetupFog (void)
 		density = map_fog_density;
 	}
 
-	GLU_SetFog (true, color, density);
+	GLF_SetFog (true, color, density);
 	qglClearColor (color[0], color[1], color[2], 1);
 }
 
@@ -1113,7 +1113,7 @@ void R_SetupGL (float zfar)
 	double	frustum[16];
 
 	PROF_BEGIN (PROF_SETUP_VPPROJ);
-	GLU_SetViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
+	GLF_SetViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
 
 	screenaspect = (float)r_newrefdef.width/r_newrefdef.height;
 	r_farplane = zfar;
@@ -1125,8 +1125,8 @@ void R_SetupGL (float zfar)
 	PROF_END (PROF_SETUP_VPPROJ);
 
 	PROF_BEGIN (PROF_SETUP_MVBUILD);
-	// the view matrix built on the CPU in the order of the 1999 calls (identity, rotate -90 x, rotate 90 z,
-	// roll, pitch, yaw, translate) and loaded; it is r_world_matrix, which used to be read back with glGetFloatv (a driver stall)
+	// the view matrix, built in the order of the original's calls (identity, rotate -90 x, rotate 90 z, roll, pitch, yaw,
+	// translate); r_world_matrix keeps a copy
 	{
 		float	m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
 
@@ -1900,7 +1900,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
 		return -1;
 	}
-	GLU_Init ();
+	GLF_Init ();
 	GLE_Init ();
 
 	GL_SetDefaultState();
@@ -1981,6 +1981,7 @@ R_BeginFrame
 */
 void R_BeginFrame (float camera_separation)
 {
+	GLV_LegacyReset ();
 	GLQ_Flush ();
 	gl_state.camera_separation = camera_separation;
 

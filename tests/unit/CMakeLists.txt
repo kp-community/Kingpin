@@ -101,8 +101,8 @@ set_tests_properties(unit.movecode_module PROPERTIES LABELS unit SKIP_RETURN_COD
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
-# the renderer's matrix maths (ref_gl/gl_matrix.c)
-kp_unit_test(glmatrix)
+# the renderer's matrix maths (ref_gl/gl_matcore.c)
+kp_unit_test(glmatrix ../../ref_gl/gl_matcore.c)
 # a level's files: their names, the offer rule, the client's answers (with the path a movement module is stored under)
 # and the cache of file hashes
 kp_unit_test(dlnames ../../qcommon/dlnames.c)
