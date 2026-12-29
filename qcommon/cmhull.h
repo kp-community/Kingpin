@@ -60,7 +60,7 @@ static inline void CMH_Cross (const double *a, const double *b, double *c)
 	c[2] = a[0]*b[1] - a[1]*b[0];
 }
 
-// v scaled to unit length
+// v scaled to unit length; caller ensures non-zero
 static inline void CMH_Normalize (double *v)
 {
 	double	len = sqrt (CMH_Dot (v, v));

@@ -918,8 +918,8 @@ static const cmclip_t	clip_none = {-1, 1, -1, false, false};	// a clip before it
 ================
 CM_ClipPlane
 
-One plane of a brush in the clip, with the start d1 and the end d2 in front of it (the plane moved out by the box); the
-box and the oriented clips share it. False when the sweep is completely in front of it: it misses the brush.
+One plane of a brush in the clip, with start distance d1 and end distance d2 in front of the plane moved out by the box
+or shape. Shared by the box and shaped clips. Returns false when the sweep stays in front of the plane.
 ================
 */
 static qboolean CM_ClipPlane (cmclip_t *c, float d1, float d2, int index)
@@ -1342,7 +1342,7 @@ static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int le
 		c.enter = index;
 		c.enterfrac = round->fraction;
 	}
-	if (round->face < 0)
+	if (round->hit && round->face < 0)
 	{
 		CM_HullPlane (&round->plane, &touching);
 		plane = &touching;
@@ -1354,9 +1354,9 @@ static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int le
 ================
 CM_ClipSphereToBrush
 
-Clips the sphere's sweep to a brush. The brush's sides moved out by the radius are tried first: they never give less
-contact than the brush rounded by the radius, which is the true shape. CMS_Clip finds the true contact only when they
-give a nearer hit that is not on a side's face, or a start inside; where it cannot, their answer stands.
+Clips the sphere sweep against a brush. Tests the brush's sides moved out by the radius first (which never miss a real
+contact); calls CMS_Clip only when the sweep starts inside those planes or hits outside the entering side's face,
+falling back to the planes' answer if CMS_Clip fails.
 ================
 */
 static void CM_ClipSphereToBrush (cbrush_t *brush)

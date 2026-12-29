@@ -33,9 +33,9 @@ typedef struct
 {
 	qboolean	startout, getout;	// the start, the end is farther than radius from the brush
 	qboolean	hit;				// the sweep comes within radius + stop of the brush while approaching it
-	float		fraction;			// where; below 0 when the start is within that already
+	float		fraction;			// hit fraction along the sweep; below 0 when start is already within radius + stop
 	int			face;				// the side whose face it meets, its plane the answer's; -1: an edge or a corner
-	cmhplane_t	plane;				// with face -1: the plane that touches the sphere there
+	cmhplane_t	plane;				// when hit && face == -1: the plane touching the sphere at the contact
 } cmsclip_t;
 
 // whether p is behind every plane of the brush (numsides x (normal, dist)), or no more than CMH_EPSILON in front of

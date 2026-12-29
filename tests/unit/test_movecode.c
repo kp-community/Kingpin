@@ -1719,49 +1719,56 @@ static trace_t World_Sphere (const vec3_t start, const vec3_t end, const cmshape
 
 static const pmworld_t	sw_world = { World_Sphere, 7 };
 
-// a step of the probe with rec, the pair (at, length), traces kp_trace calls and calls kp_trace_sphere calls, in world,
-// the world fresh; the step's result
-static qboolean Sphere_Step (movecode_t *m, const kpm_strace_t *rec, uint32_t at, uint32_t length, int traces, int calls,
-	const pmworld_t *world, sstep_t *s)
+// one sphere probe call's record placement, call counts and world
+typedef struct
+{
+	uint32_t		at, length;
+	int				traces, calls;
+	const pmworld_t	*world;
+} sprobe_t;
+
+// a step of the probe with rec and probe parameters p, the world fresh; returns the step's result
+static qboolean Sphere_Step (movecode_t *m, const kpm_strace_t *rec, const sprobe_t *p, sstep_t *s)
 {
 	memset (&sw, 0, sizeof(sw));
 	memset (&s->state, 0, sizeof(s->state));
-	s->state.words[0] = (int)at;
-	s->state.words[1] = (int)length;
-	s->state.words[2] = traces;
-	s->state.words[3] = calls;
+	s->state.words[0] = (int)p->at;
+	s->state.words[1] = (int)p->length;
+	s->state.words[2] = p->traces;
+	s->state.words[3] = p->calls;
 	memcpy (&s->state.words[SPROBE_QUERY], rec, offsetof (kpm_strace_t, out));
 	Test_Pmove (&s->pm);
 	memset (&s->step, 0, sizeof(s->step));
 	s->why[0] = 0;
-	return Movecode_Run (m, &s->pm, &s->step, &s->state, world, s->why, sizeof(s->why));
+	return Movecode_Run (m, &s->pm, &s->step, &s->state, p->world, s->why, sizeof(s->why));
 }
 
-// the same, which must be refused with a reason that has expect: the world is not asked (unless asked is set), and pm and
-// the state record are as they were; NULL: the step runs and the world is asked calls times
-static void Sphere_Try (movecode_t *m, const kpm_strace_t *rec, uint32_t at, uint32_t length, int traces, int calls,
-	const pmworld_t *world, const char *expect, sstep_t *s)
+// runs Sphere_Step and checks the outcome: with expect non-NULL, the step must fail with expect (without asking the
+// world on a single call) and leave pm and the state record unchanged; with expect NULL, it runs and asks p->calls times
+static void Sphere_Try (movecode_t *m, const kpm_strace_t *rec, const sprobe_t *p, const char *expect, sstep_t *s)
 {
 	pmove_t		before;
 	pmstate_t	state;
 	qboolean	ran;
 
 	Test_Pmove (&before);
-	ran = Sphere_Step (m, rec, at, length, traces, calls, world, s);
+	ran = Sphere_Step (m, rec, p, s);
 	if (!expect)
 	{
 		TEST_CHECK_ (ran, "run: %s", s->why);
-		TEST_CHECK_ (sw.calls == calls, "the world was asked %d times", sw.calls);
+		TEST_CHECK_ (sw.calls == p->calls, "the world was asked %d times", sw.calls);
 		return;
 	}
 	TEST_CHECK_ (!ran, "the step ran");
 	TEST_CHECK_ (strstr (s->why, expect) != NULL, "reason \"%s\" has \"%s\"", s->why, expect);
+	if (p->calls == 1)
+		TEST_CHECK_ (sw.calls == 0, "the world was asked %d times", sw.calls);
 	TEST_CHECK (Test_SameStep (&s->pm, &before));
 	memset (&state, 0, sizeof(state));
-	state.words[0] = (int)at;
-	state.words[1] = (int)length;
-	state.words[2] = traces;
-	state.words[3] = calls;
+	state.words[0] = (int)p->at;
+	state.words[1] = (int)p->length;
+	state.words[2] = p->traces;
+	state.words[3] = p->calls;
 	memcpy (&state.words[SPROBE_QUERY], rec, offsetof (kpm_strace_t, out));
 	TEST_CHECK (!memcmp (state.words, s->state.words, sizeof(state.words)));
 }
@@ -1770,8 +1777,9 @@ static void Sphere_Try (movecode_t *m, const kpm_strace_t *rec, uint32_t at, uin
 static void Sphere_Plain (movecode_t *m, const kpm_strace_t *rec, const char *expect)
 {
 	static sstep_t	s;
+	const sprobe_t	p = { SPROBE_RECORD, sizeof(*rec), 0, 1, &sw_world };
 
-	Sphere_Try (m, rec, SPROBE_RECORD, sizeof(*rec), 0, 1, &sw_world, expect, &s);
+	Sphere_Try (m, rec, &p, expect, &s);
 }
 
 // the record the module held after the step: the query, the answer and the four words after it
@@ -1796,7 +1804,7 @@ static void test_run_strace (void)
 	rec.end[1] = -3.25f;
 	rec.radius = 7.5f;
 	rec.mask = -1;
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, &sw_world, NULL, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 0, 1, &sw_world }, NULL, &s);
 	TEST_CHECK (Otrace_SameBits (sw.start, rec.start, 3) && Otrace_SameBits (sw.end, rec.end, 3));
 	memcpy (&bits, &rec.radius, sizeof(bits));
 	TEST_CHECK_ (sw.box == NULL && sw.radius == bits, "box %p, radius bits %08x", (const void *)sw.box, sw.radius);
@@ -1838,7 +1846,7 @@ static void test_run_strace_pair (void)
 	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
 	{
 		TEST_CASE_ ("%u, %u", cases[i].offset, cases[i].length);
-		Sphere_Try (m, &rec, cases[i].offset, cases[i].length, 0, 1, &sw_world, cases[i].expect, &s);
+		Sphere_Try (m, &rec, &(sprobe_t){ cases[i].offset, cases[i].length, 0, 1, &sw_world }, cases[i].expect, &s);
 	}
 	Movecode_Close (m);
 }
@@ -1854,18 +1862,18 @@ static void test_run_strace_tokens (void)
 
 	Sphere_Base (&rec);
 	TEST_CASE ("only sphere traces, the budget");
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, KPM_MAX_TOKENS, &sw_world, NULL, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 0, KPM_MAX_TOKENS, &sw_world }, NULL, &s);
 	TEST_CASE ("only sphere traces, one past the budget");
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, KPM_MAX_TOKENS + 1, &sw_world, used, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 0, KPM_MAX_TOKENS + 1, &sw_world }, used, &s);
 	TEST_CASE ("kp_trace calls and a sphere trace, the budget");
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), KPM_MAX_TOKENS - 1, 1, &sw_world, NULL, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), KPM_MAX_TOKENS - 1, 1, &sw_world }, NULL, &s);
 	TEST_CHECK (s.pm.groundentity == BOX);
 	TEST_CASE ("kp_trace calls and a sphere trace, one past the budget");
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), KPM_MAX_TOKENS, 1, &sw_world, used, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), KPM_MAX_TOKENS, 1, &sw_world }, used, &s);
 	TEST_CASE ("both kinds, the budget");
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 100, KPM_MAX_TOKENS - 100, &sw_world, NULL, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 100, KPM_MAX_TOKENS - 100, &sw_world }, NULL, &s);
 	TEST_CASE ("both kinds, one past the budget");
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 100, KPM_MAX_TOKENS - 99, &sw_world, used, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 100, KPM_MAX_TOKENS - 99, &sw_world }, used, &s);
 	Movecode_Close (m);
 }
 
@@ -1929,7 +1937,7 @@ static void test_run_strace_radius (void)
 	Sphere_Set (&rec, 6, -0.0f);
 	memcpy (&bits, &rec.radius, sizeof(bits));
 	TEST_CHECK_ (bits == 0x80000000u, "the record's radius has the bits %08x", bits);
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, &sw_world, NULL, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 0, 1, &sw_world }, NULL, &s);
 	TEST_CHECK_ (sw.radius == 0, "the world was given the bits %08x", sw.radius);
 	TEST_CHECK (Movecode_Traces (m)->last.maxs[0] == 0 && Movecode_Traces (m)->last.mins[2] == 0);
 	Movecode_Close (m);
@@ -1963,20 +1971,22 @@ static void test_run_strace_check_order (void)
 
 	Sphere_Base (&rec);
 	TEST_CASE ("no world and a wrong length");
-	Sphere_Try (m, &rec, SPROBE_RECORD, whole - 1, 0, 1, NULL, "kp_trace_sphere: the step has no world for sphere", &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, whole - 1, 0, 1, NULL },
+		"kp_trace_sphere: the step has no world for sphere", &s);
 	TEST_CASE ("a wrong length and the tokens used up");
-	Sphere_Try (m, &rec, SPROBE_RECORD, whole - 1, KPM_MAX_TOKENS, 1, &sw_world, "kp_trace_sphere: a record of 91 bytes", &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, whole - 1, KPM_MAX_TOKENS, 1, &sw_world },
+		"kp_trace_sphere: a record of 91 bytes", &s);
 
 	rec.start[0] = NAN;
 	TEST_CASE ("the tokens used up and a start that is NaN");
-	Sphere_Try (m, &rec, SPROBE_RECORD, whole, KPM_MAX_TOKENS, 1, &sw_world, "kp_trace_sphere: the step's 4096 entity tokens",
-		&s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, whole, KPM_MAX_TOKENS, 1, &sw_world },
+		"kp_trace_sphere: the step's 4096 entity tokens", &s);
 
 	Sphere_Base (&rec);
 	rec.end[1] = INFINITY;
 	rec.radius = NAN;
 	TEST_CASE ("an end that is infinite and a radius that is NaN");
-	Sphere_Try (m, &rec, SPROBE_RECORD, whole, 0, 1, &sw_world, SREASON_COORD, &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, whole, 0, 1, &sw_world }, SREASON_COORD, &s);
 	Movecode_Close (m);
 }
 
@@ -1989,9 +1999,9 @@ static void test_run_strace_no_world (void)
 	movecode_t				*m = Sphere_Open ();
 
 	Sphere_Base (&rec);
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, NULL, "kp_trace_sphere: the step has no world for sphere traces",
-		&s);
-	Sphere_Try (m, &rec, SPROBE_RECORD, sizeof(rec), 0, 1, &nocallback,
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 0, 1, NULL },
+		"kp_trace_sphere: the step has no world for sphere traces", &s);
+	Sphere_Try (m, &rec, &(sprobe_t){ SPROBE_RECORD, sizeof(rec), 0, 1, &nocallback },
 		"kp_trace_sphere: the step has no world for sphere traces", &s);
 	TEST_CHECK (sw.calls == 0);
 	Movecode_Close (m);

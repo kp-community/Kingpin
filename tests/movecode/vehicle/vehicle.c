@@ -598,6 +598,7 @@ static void impact (sim_t *s, const double *n)
 	if (-(s->vel[0] * n[0] + s->vel[1] * n[1] + s->vel[2] * n[2]) > CRASH_SPEED)
 	{
 		s->vel[0] = s->vel[1] = s->vel[2] = 0;
+		s->yawrate = 0;
 		s->hold = CRASH_TIME;
 		s->wall = 1;
 		return;

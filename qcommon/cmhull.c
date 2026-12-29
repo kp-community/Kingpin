@@ -176,8 +176,8 @@ static qboolean CMH_AddCorner (cmhull_t *h, const double *p)
 	return true;
 }
 
-// whether a point of the winding lies outside the ball every square holds. The brush then reaches past its squares
-// (it is open or too large), and a winding cut by a square's edge is not one of its faces.
+// true if any winding vertex lies outside the safe sphere (radius half - largest) contained by every initial square,
+// meaning the brush is open or too large
 static qboolean CMH_Outside (const cmhull_t *h, const double *w, int count)
 {
 	int		i;

@@ -35,6 +35,7 @@ typedef struct
 	double		reach;		// radius + stop: how near the centre comes to the brush at an entry
 	cmsend_t	ends[2];	// the start and the end
 	qboolean	hit;
+	qboolean	edge_inside;	// start is within reach of an edge: re-test once all corners are known
 	double		frac;		// the nearest entry counted so far
 	int			face;		// its side for a face, else -1
 	double		normal[3];	// for an edge or a corner: from the feature to the centre at the entry, unit length
@@ -135,9 +136,37 @@ static void CMS_Face (cmsclipping_t *c, int side)
 	}
 }
 
-// tests the edge that runs len from p along the unit u, as a cylinder of radius reach about its line. The sweep enters
-// it when it approaches the line and meets the cylinder beside the edge itself, not past either end
-static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, double len)
+// whether the whole brush lies behind the plane through q with unit normal n: no corner lies past q along n
+static qboolean CMS_IsBrushBehind (const cmsclipping_t *c, const double *q, const double *n)
+{
+	double	e[3];
+	int		i, j;
+
+	for (i=0 ; i<c->hull.numcorners ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			e[j] = c->hull.corners[3 * i + j] - q[j];
+		if (CMH_Dot (n, e) > 4 * CMH_EPSILON)
+			return false;
+	}
+	return true;
+}
+
+// whether the whole brush lies behind the plane touching the edge at p + along * u with unit normal n
+static qboolean CMS_EdgeBehind (const cmsclipping_t *c, const double *p, const double *u, double along, const double *n)
+{
+	double	q[3];
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+		q[i] = p[i] + along * u[i];
+	return CMS_IsBrushBehind (c, q, n);
+}
+
+// tests the edge that runs len from p along the unit u, as a cylinder of radius reach about its line. start_inside
+// false: counts only when the start is outside the cylinder (setting edge_inside when inside). true: counts only when
+// the start is inside it and the brush lies behind the touching plane at the nearest point on the edge
+static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, double len, qboolean start_inside)
 {
 	double	m[3], dm[3], n[3], along, du, a, b, cc, disc, t, s;
 	int		i;
@@ -163,9 +192,17 @@ static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, do
 	s = t > 0 ? t : 0;
 	if (along + s * du < 0 || along + s * du > len)
 		return;
+	if (start_inside ? cc > 0 : cc <= 0)
+	{
+		if (!start_inside)
+			c->edge_inside = true;
+		return;
+	}
 	for (i=0 ; i<3 ; i++)
 		n[i] = m[i] + s * dm[i];
 	CMH_Normalize (n);
+	if (start_inside && !CMS_EdgeBehind (c, p, u, along, n))
+		return;
 	CMS_Enter (c, t, -1, n);
 }
 
@@ -173,11 +210,11 @@ static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, do
 ==================
 CMS_Edge
 
-Tests the edge p to q, unless it is no longer than CMH_EPSILON: its cylinder (CMS_Cylinder), and its distance from
-the start and from the end.
+Tests the edge p to q, unless it is no longer than CMH_EPSILON: its cylinder (CMS_Cylinder), and in the first pass
+(start_inside false) its distance from the start and from the end.
 ==================
 */
-static void CMS_Edge (cmsclipping_t *c, const double *p, const double *q)
+static void CMS_Edge (cmsclipping_t *c, const double *p, const double *q, qboolean start_inside)
 {
 	double	u[3], m[3], len, s;
 	int		i, j;
@@ -189,7 +226,9 @@ static void CMS_Edge (cmsclipping_t *c, const double *p, const double *q)
 	len = sqrt (CMH_Dot (u, u));
 	for (i=0 ; i<3 ; i++)
 		u[i] /= len;
-	CMS_Cylinder (c, p, u, len);
+	CMS_Cylinder (c, p, u, len, start_inside);
+	if (start_inside)
+		return;
 
 	for (j=0 ; j<2 ; j++)
 	{
@@ -276,6 +315,7 @@ static void CMS_Begin (cmsclipping_t *c, const cmsweep_t *sweep)
 	c->sweep = sweep;
 	c->reach = (double)sweep->radius + sweep->stop;
 	c->hit = false;
+	c->edge_inside = false;
 	c->frac = 1;
 	c->face = -1;
 	for (i=0 ; i<3 ; i++)
@@ -308,32 +348,27 @@ static qboolean CMS_IsClear (const cmsclipping_t *c, const cmsend_t *end, const 
 	return end->dist2 > (double)radius * radius;
 }
 
-// whether the whole brush lies behind the plane that touches the sphere at the recorded entry: no corner is farther
-// along the normal than the point touched
-static qboolean CMS_IsBrushBehind (const cmsclipping_t *c)
+// re-tests edges the sweep starts within reach of, now that every corner of the brush is known
+static void CMS_EdgesInside (cmsclipping_t *c)
 {
-	double	q[3], e[3];
-	int		i, j;
+	int				side, k, count;
+	const double	*w;
 
-	for (j=0 ; j<3 ; j++)
-		q[j] = c->ends[0].p[j] + c->frac * c->move[j] - c->reach * c->normal[j];
-	for (i=0 ; i<c->hull.numcorners ; i++)
+	for (side=0 ; side<c->hull.numsides ; side++)
 	{
-		for (j=0 ; j<3 ; j++)
-			e[j] = c->hull.corners[3 * i + j] - q[j];
-		if (CMH_Dot (c->normal, e) > 4 * CMH_EPSILON)
-			return false;
+		count = CMH_Side (&c->hull, side);
+		w = c->hull.a;
+		for (k=0 ; k<count ; k++)
+			CMS_Edge (c, w + 3 * k, w + 3 * ((k + 1) % count), true);
 	}
-	return true;
 }
 
 /*
 ==================
 CMS_Clip
 
-Clips the sweep to the brush rounded by the radius. Every side's face, edges and corners are tested in the brush's
-order, and the nearest entry wins (the first on a tie). An entry on an edge or a corner after the start is dropped when
-the brush is not all behind the plane touching the sphere there: the sphere is sliding along an edge past its end.
+Clips the sweep against the brush rounded by the sphere's radius, testing each side's face, edges and corners in order
+so the nearest entry wins. Drops a curved entry when the brush does not lie wholly behind the touching plane.
 ==================
 */
 qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, double *scratch, cmsclip_t *out)
@@ -354,7 +389,7 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 		w = c.hull.a;
 		for (k=0 ; k<count ; k++)
 		{
-			CMS_Edge (&c, w + 3 * k, w + 3 * ((k + 1) % count));
+			CMS_Edge (&c, w + 3 * k, w + 3 * ((k + 1) % count), false);
 			CMS_Corner (&c, w + 3 * k);
 		}
 	}
@@ -362,10 +397,19 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 		return false;
 	for (k=0 ; k<c.hull.numcorners ; k++)
 		CMS_Ball (&c, c.hull.corners + 3 * k, true);
-	if (c.hit && c.face < 0 && c.frac > 0 && !CMS_IsBrushBehind (&c))
+	if (c.edge_inside)
+		CMS_EdgesInside (&c);
+	if (c.hit && c.face < 0 && c.frac > 0)
 	{
-		c.hit = false;
-		c.frac = 1;
+		double	touch[3];
+
+		for (k=0 ; k<3 ; k++)
+			touch[k] = c.ends[0].p[k] + c.frac * c.move[k] - c.reach * c.normal[k];
+		if (!CMS_IsBrushBehind (&c, touch, c.normal))
+		{
+			c.hit = false;
+			c.frac = 1;
+		}
 	}
 
 	memset (out, 0, sizeof (*out));

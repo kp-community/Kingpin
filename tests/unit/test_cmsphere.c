@@ -591,6 +591,31 @@ static void test_clip_corner_not_nearest (void)
 	check_ends (&out, true, false);
 }
 
+static void test_clip_edge_not_nearest (void)
+{
+	static const vec3_t	slab_mins = { 0, 0, -0.02f }, slab_maxs = { 100, 100, 0 };
+	static const vec3_t	slab_start = { -12.55f, 50, -3.50f }, slab_end = { -13.55f, 50, 0.10f };
+	static const vec3_t	face_start = { 0, 15.9f, 16 + 8.02f }, face_end = { 0, 25.9f, 16 + 8.07f };
+	brush_t		b;
+	cmsclip_t	out;
+
+	// thin slab: closest to bottom edge (dist 13.0236 > 13), moving strictly away; top edge is also within reach
+	box_brush (&b, slab_mins, slab_maxs, -1);
+	TEST_ASSERT (clip (&b, slab_start, slab_end, 13, &out));
+	TEST_CHECK (!out.hit && out.fraction == 1);
+	TEST_MSG ("hit %d at %.9g, normal (%.9g %.9g %.9g)", out.hit, out.fraction, out.plane.normal[0],
+		out.plane.normal[1], out.plane.normal[2]);
+	check_ends (&out, true, true);
+
+	// cube: above the top face (dist 8.02 > 8), moving away from the face and toward the +y edge within reach
+	cube_brush (&b);
+	TEST_ASSERT (clip (&b, face_start, face_end, 8, &out));
+	TEST_CHECK (!out.hit && out.fraction == 1);
+	TEST_MSG ("hit %d at %.9g, normal (%.9g %.9g %.9g)", out.hit, out.fraction, out.plane.normal[0],
+		out.plane.normal[1], out.plane.normal[2]);
+	check_ends (&out, true, true);
+}
+
 static void test_clip_overshoot_away (void)
 {
 	static const vec3_t	start = { 21, 21, 21 }, end = { 26, 26, 26 };
@@ -752,6 +777,7 @@ TEST_LIST = {
 	{ "clip_leaving", test_clip_leaving },
 	{ "clip_line_off_edge", test_clip_line_off_edge },
 	{ "clip_corner_not_nearest", test_clip_corner_not_nearest },
+	{ "clip_edge_not_nearest", test_clip_edge_not_nearest },
 	{ "clip_overshoot_away", test_clip_overshoot_away },
 	{ "clip_slide_past_edge", test_clip_slide_past_edge },
 	{ "clip_inside_by_distance", test_clip_inside_by_distance },
