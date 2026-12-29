@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
  * is kept here. The matrices are tracked the same way in gl_matrix.c.
  */
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_glstate.h"
 
 static GLenum	gls_bsrc = GL_ONE, gls_bdst = GL_ZERO;
@@ -59,11 +60,10 @@ static void APIENTRY w_Fogfv (GLenum p, const GLfloat *v)
 	o_Fogfv (p, v);
 }
 
-#define WRAP(name)	do { if (qgl##name && qgl##name != w_##name) { o_##name = qgl##name; qgl##name = w_##name; } } while (0)
 
 void GLS_Install (void)
 {
-	WRAP (BlendFunc); WRAP (Enable); WRAP (Disable); WRAP (Fogfv);
+	GLC_WRAP (BlendFunc); GLC_WRAP (Enable); GLC_WRAP (Disable); GLC_WRAP (Fogfv);
 }
 
 // a new context: GL's initial state

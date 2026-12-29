@@ -488,12 +488,12 @@ def core_scene(play: Play, spec: SceneSpec, args: list[str], out: Path, hashfile
     problems = [f"{len(errors)} GL errors"] if errors else []
     if code != 0:
         problems.append(f"exit {code}")
-    if f"{CHECKS_LINE}core" not in log:
+    no_core = f"{CHECKS_LINE}core" not in log
+    if no_core:
         problems.append(f"no '{CHECKS_LINE}core' line in the log (needs a KP_GL_CHECKS renderer)")
     report: list[str] = []
     if expectation(spec)[0] == "picture" and code == 0:
         report = core_report(play, spec, read_hashes(read_text(out / "shots.txt")), hashfile)
-    no_core = f"{CHECKS_LINE}core" not in log
     status = FAIL if no_core or (problems and spec.name in play.clean) else OK
     why = "; ".join(problems) or (report[0] if report else "")
     return status, why, "\n".join([text, *errors[:5], *report])

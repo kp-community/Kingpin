@@ -104,11 +104,6 @@ static void FT_Begin (int inheritfunc)
 	R_SetFrustum ();
 	gldepthmin = 0;
 	gldepthmax = 1;
-	if (glcaps.gl33)
-	{
-		GLP_Use (NULL);
-		GLV_Reset ();
-	}
 	GL_EnableMultitexture (false);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	R_SetupGL (R_ZFAR);

@@ -187,7 +187,7 @@ static void APIENTRY GLD_Message (GLenum source, GLenum type, GLuint id, GLenum 
 
 	k = GLD_Find (source, type, id, severity, hash);
 #ifdef KP_GL_CHECKS
-	if (!k || k->count < GLD_REPEATS)		// as often as the log takes it, and every one once the table is full
+	if (!k || k->count < GLD_REPEATS)		// printed as many times as the message is logged; every time once the table is full
 		GLD_PrintError (type, severity, id, text);
 #endif
 	if (!k)

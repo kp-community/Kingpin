@@ -73,7 +73,7 @@ void GLE_Init (void)
 	{
 		Env_Defines (flags, defines, sizeof (defines));
 		Com_sprintf (name, sizeof (name), "base%d", flags);
-		if (!GLP_BuildCore (&gle_prog[flags], name, gle_vs, gle_fs, defines))
+		if (!GLP_Build330 (&gle_prog[flags], name, gle_vs, gle_fs, defines))
 			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
 				"The driver's message is in the console log.", name);
 		gle_alpha_ref_handle[flags] = GLP_Uniform (&gle_prog[flags], "u_alpharef");

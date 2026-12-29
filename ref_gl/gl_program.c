@@ -260,15 +260,11 @@ void GLP_Use (glprog_t *pr)
 {
 	unsigned id = pr ? pr->id : 0;
 
-	if (pr && !pr->glsl330 && !GLV_LegacyDepth ())	// a GLSL 1.20 program reads the driver's matrices and fog: old code
-	{
-		char entry[48];
-
-		Com_sprintf (entry, sizeof (entry), "GLP_Use (%s)", pr->name);
-		GLV_LegacyCheck (entry);
-	}
-	if (cur_program != id)
-		GLQ_Flush ();		// queued quads are drawn before anything drawn with this program
+#ifdef KP_GL_CHECKS
+	if (pr && !pr->glsl330)
+		GLV_LegacyCheck (va ("GLP_Use (%s)", pr->name));	// a GLSL 1.20 program is fixed-function code
+#endif
+	GLQ_Flush ();		// queued quads are drawn before this program's draws
 	cur_glprog = pr;
 	if (cur_program == id)
 		return;
@@ -385,9 +381,9 @@ void GLP_UseId (unsigned id)
 {
 	if (id == (unsigned)-1)
 		id = 0;
+	GLQ_Flush ();
 	if (cur_program == id)
 		return;
-	GLQ_Flush ();
 	qglUseProgram (id);
 	cur_program = id;
 	cur_glprog = NULL;
@@ -440,7 +436,7 @@ static void Prog_SetBindings (const glprog_t *p)
 	qglUseProgram (previous);
 }
 
-static qboolean GLP_BuildCore_ (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
+static qboolean GLP_Build330_ (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
 {
 	unsigned v, f;
 
@@ -465,13 +461,13 @@ static qboolean GLP_BuildCore_ (glprog_t *p, const char *name, const char *vs, c
 }
 
 // timed (lag trace: a section and a load event, kind "program")
-qboolean GLP_BuildCore (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
+qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
 {
 	qboolean	ok;
 	double		t0 = Lag_Active () ? Prof_NowMs () : 0;
 
 	PROF_BEGIN (PROF_PROGBUILD);
-	ok = GLP_BuildCore_ (p, name, vs, fs, defines);
+	ok = GLP_Build330_ (p, name, vs, fs, defines);
 	PROF_END (PROF_PROGBUILD);
 	if (Lag_Active ())
 		Lag_Event ("program", name, Prof_NowMs () - t0);
@@ -484,7 +480,7 @@ void GLP_CommitModel (void)
 	glprog_t *p = cur_glprog;
 	unsigned serial;
 
-	if (!p || p->id != cur_program || p->model_loc < 0)
+	if (!p || p->model_loc < 0)
 		return;
 	serial = GLM_Serial (GLM_MODEL);
 	if (serial == p->model_serial)
@@ -499,5 +495,5 @@ const char *GLP_CurrentName (void)
 		return "unknown";
 	if (!cur_program)
 		return "none";
-	return cur_glprog && cur_glprog->id == cur_program ? cur_glprog->name : "a program";
+	return cur_glprog ? cur_glprog->name : "a program";
 }

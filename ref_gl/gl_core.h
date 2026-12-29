@@ -77,6 +77,9 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_MAX_ELEMENTS_INDICES		0x80E9
 #define GLC_TEXTURE0					0x84C0
 #define GLC_ACTIVE_TEXTURE				0x84E0
+#define GLC_CLIENT_ACTIVE_TEXTURE		0x84E1
+#define GLC_BLEND_SRC_RGB				0x80C9
+#define GLC_BLEND_DST_RGB				0x80C8
 #define GLC_VERTEX_ATTRIB_ARRAY_ENABLED	0x8622
 #define GLC_MAP_WRITE_BIT				0x0002
 #define GLC_MAP_INVALIDATE_RANGE_BIT	0x0004
@@ -299,7 +302,7 @@ typedef struct {
 	int      num_uniforms;
 	struct { int loc; int type; int count; int valid; float cache[16]; char name[32]; } u[GLP_MAX_UNIFORMS];
 	char     name[32];			// as given to the builder, for the log and the audit
-	qboolean glsl330;			// built by GLP_BuildCore; false: a GLSL 1.20 program of GLP_Build
+	qboolean glsl330;			// built by GLP_Build330; false: a GLSL 1.20 program of GLP_Build
 	int      model_loc;			// kp_Model's location, -1 when the program does not read it
 	unsigned model_serial;		// GLM_Serial (GLM_MODEL) when kp_Model was last uploaded
 } glprog_t;
@@ -311,16 +314,10 @@ typedef struct {
 qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *fs,
                     const char *defines, const char **attribs, int num_attribs);
 /*
- * Builds a GLSL 3.30 program: the version line and prelude of the context's profile, the defines, the source. After
- * linking the block is bound to GLF_FRAME_BINDING and s_tex0 .. s_tex7 to units 0 .. 7. A failure logs the name and the
- * driver's log once and returns false; the renderer's own programs treat that as a refusal to start.
- *
- * The prelude gives both stages the block KpFrame and kp_Model; the vertex stage kp_Position, kp_TexCoord0,
- * kp_TexCoord1, kp_Color, kp_Transform (), kp_TransformPoint (p) and kp_FogDepth (p); the fragment stage kp_FragColor and
- * kp_Fog (c, fogdepth). In a compatibility context the transforms are the driver's, so converted draws land on the pixels
- * fixed-function draws do.
+ * Builds a GLSL 3.30 program: the prelude of the context's profile (gl_program.c), the defines, the source. Binds the
+ * frame block and s_tex0 .. s_tex7 to units 0 .. 7. On failure logs the driver's message with name and returns false.
  */
-qboolean GLP_BuildCore (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
+qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
 void  GLP_CommitModel (void);							// called by GLV_Draw and GLQ_Flush: uploads the model matrix to the bound
 														// program if it changed since that program last had it
 const char *GLP_CurrentName (void);					// the name of the program the cache believes is bound ("none", "unknown")
@@ -366,10 +363,9 @@ typedef struct { const glvattr_t *attrs; int num_attrs; int stride; } glvformat_
 void GLV_BindBuffer (GLenum target, unsigned id);							// cached per target
 void GLV_SetStream  (const glvformat_t *fmt, const glbuf_t *vbo, int base_offset);	// records one stream of the next draw; several per draw (frame / oldframe / static)
 void GLV_Draw       (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, int index_offset);
-																			// glDrawElements (ibo NULL: glDrawArrays from index_offset) after
-																			// flushing the queue and committing the block and kp_Model; outside a
-																			// bracket it draws from the layer's vertex array, inside one from
-																			// vertex array 0
+																			// draws (ibo NULL: glDrawArrays from index_offset) after committing
+																			// the frame block and kp_Model, from the layer's vertex array or,
+																			// inside a bracket, vertex array 0
 void GLV_Reset      (void);													// no arrays, no buffers, no program
 void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array
 void GLV_Invalidate (void);													// forget what is bound (after code changed it behind our back)
@@ -424,12 +420,12 @@ glqvert_t *GLQ_Tris (const glqstate_t *st, int tris);	// tris * 3 vertices; the 
 void       GLQ_Flush (void);							// one draw per run of the same state; one test when the queue is empty.
 														// Leaves blending, the depth test and the alpha test off and depth writes on.
 int        GLQ_MaxQuads (void);							// how many quads the ring holds
+qboolean   GLQ_Empty (void);							// nothing is queued (the audit checks it at every converted draw)
 void       GLQ_Shutdown (void);							// GLC_Shutdown, before GLB_FreeAll: drops what is queued, frees the ring
 /*
- * The queue is flushed: on a state change or a full ring; before any matrix or frame-block value changes; by GLV_Draw,
- * GLV_LegacyBegin and a change of program; on entry to R_BeginFrame and R_RenderFrame; in R_EndFrame before the swap;
- * before R_SetPalette's clear; by the texture component's upload, parameter and free functions; before every read of the
- * picture.
+ * Whoever changes what queued quads are drawn with (a matrix, the frame block, a texture's contents or parameters, the
+ * program) or reads or clears the picture calls GLQ_Flush first. GLP_Use, the GLM_ and GLF_ setters and GLV_LegacyBegin
+ * do it themselves; a converted draw starts with GLP_Use.
  */
 
 #endif

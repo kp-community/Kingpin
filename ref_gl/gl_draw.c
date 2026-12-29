@@ -82,8 +82,6 @@ static void Draw_QueueVerts (const glqstate_t *st, const r2dvert_t *verts, int c
 	{
 		piece = count < GLQ_MaxQuads () ? count : GLQ_MaxQuads ();
 		out = GLQ_Quads (st, piece);
-		if (!out)
-			return;
 		for (i = 0; i < piece * 4; i++)
 		{
 			out[i].xyz[0] = verts[i].x;

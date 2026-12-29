@@ -210,6 +210,20 @@ void GL_TexEnv( GLenum mode )
 	}
 }
 
+// Makes texture unit 0 active, in GL and in GL_SelectTexture's cache, whatever the cache believed.
+void GL_SelectUnit0 (void)
+{
+	qglActiveTexture (GLC_TEXTURE0);
+	gl_state.currenttmu = 0;
+}
+
+// After code that may have bound textures without GL_Bind: unit 0 active, and what units 0 and 1 hold is unknown.
+void GL_ForgetBindings (void)
+{
+	GL_SelectUnit0 ();
+	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
+}
+
 void GL_Bind (int texnum)
 {
 	if (gl_nobind->value && draw_chars)		// performance evaluation option

@@ -530,6 +530,20 @@ static HGLRC GLimp_CreateCoreContext( HDC dc )
 }
 #endif
 
+/*
+** GLimp_CreateContext
+**
+** The context for dc: an ordinary one, or in the checks build with KP_GL_CORE=1 an OpenGL 3.3 core debug one.
+*/
+static HGLRC GLimp_CreateContext( HDC dc )
+{
+#ifdef KP_GL_CHECKS
+	if ( GLD_CoreRequested() )
+		return GLimp_CreateCoreContext( dc );
+#endif
+	return qwglCreateContext( dc );
+}
+
 static qboolean GLimp_InitGL (void)
 {
     PIXELFORMATDESCRIPTOR pfd = 
@@ -654,12 +668,7 @@ static qboolean GLimp_InitGL (void)
 	** startup the OpenGL subsystem by creating a context and making
 	** it current
 	*/
-#ifdef KP_GL_CHECKS
-	if ( GLD_CoreRequested() )
-		glw_state.hGLRC = GLimp_CreateCoreContext( glw_state.hDC );
-	else
-#endif
-	glw_state.hGLRC = qwglCreateContext( glw_state.hDC );
+	glw_state.hGLRC = GLimp_CreateContext( glw_state.hDC );
 	if ( glw_state.hGLRC == 0 )
 	{
 		R_Printf (PRINT_ALL, "GLimp_Init() - qwglCreateContext failed\n");

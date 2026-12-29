@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_core.h"
 
-#define GLQ_RING_BYTES	(4 << 20)
+#define GLQ_RING_BYTES	(4 << 20)		// about 19,000 quads
 #define GLQ_QUAD_BYTES	((int) sizeof (glqvert_t) * 6)
 
 static const glvattr_t glq_attrs[] = {
@@ -38,15 +38,21 @@ static glbuf_t     glq_ring;
 static glqstate_t  glq_state;			// the run's state
 static int         glq_offset;			// the run's first byte in the ring
 static int         glq_verts;			// the run's vertices, 0 when nothing is queued
-static glqvert_t  *glq_spread;			// the last GLQ_Quads block, written as four vertices a quad
+static glqvert_t  *glq_spread;			// the last GLQ_Quads block while it still holds four vertices a quad; NULL once spread
 static int         glq_spread_quads;
+
+qboolean GLQ_Empty (void)
+{
+	return !glq_verts;
+}
 
 int GLQ_MaxQuads (void)
 {
 	return GLQ_RING_BYTES / GLQ_QUAD_BYTES;
 }
 
-// the last GLQ_Quads block from four vertices a quad to six, last quad first so no vertex is overwritten before it is read
+// Rewrites the last GLQ_Quads block in place, from four vertices a quad to the six of its two triangles. Works from the
+// last quad back, so no vertex is overwritten before it is read.
 static void Spread_Quads (void)
 {
 	int q;
@@ -79,7 +85,7 @@ static qboolean Same_State (const glqstate_t *a, const glqstate_t *b)
 }
 
 // Returns room for verts vertices (bytes long) after the queued run, drawing the run first when st differs from it or the
-// ring is full. NULL when there is no ring.
+// ring is full.
 static glqvert_t *Queue_Verts (const glqstate_t *st, int verts, int bytes)
 {
 	glqvert_t *p;
@@ -90,9 +96,7 @@ static glqvert_t *Queue_Verts (const glqstate_t *st, int verts, int bytes)
 	Spread_Quads ();
 	if (glq_verts && (!Same_State (st, &glq_state) || glq_ring.head + bytes > glq_ring.size))
 		GLQ_Flush ();
-	p = (glqvert_t *) GLB_StreamAlloc (&glq_ring, bytes, sizeof (float), &off);
-	if (!p)
-		return NULL;
+	p = (glqvert_t *) GLB_StreamAlloc (&glq_ring, bytes, sizeof (glqvert_t), &off);
 	if (!glq_verts)
 	{
 		glq_state = *st;
@@ -110,7 +114,7 @@ glqvert_t *GLQ_Quads (const glqstate_t *st, int quads)
 		ri.Sys_Error (ERR_FATAL, "GLQ_Quads: %i quads (1 to %i)", quads, GLQ_MaxQuads ());
 	p = Queue_Verts (st, quads * 6, quads * GLQ_QUAD_BYTES);
 	glq_spread = p;
-	glq_spread_quads = p ? quads : 0;
+	glq_spread_quads = quads;
 	return p;
 }
 
@@ -172,8 +176,9 @@ void GLQ_Flush (void)
 	Spread_Quads ();
 	GLB_StreamCommit (&glq_ring);
 	Apply_State (&glq_state);
-	GLV_SetStream (&glq_format, &glq_ring, glq_offset);
-	GLV_Draw (GL_TRIANGLES, verts, 0, NULL, 0);		// commits the frame block and the model matrix
+	// the pointers stay at the ring's start and the draw begins at the run's first vertex, so no flush re-points them
+	GLV_SetStream (&glq_format, &glq_ring, 0);
+	GLV_Draw (GL_TRIANGLES, verts, 0, NULL, glq_offset / (int) sizeof (glqvert_t));
 	Restore_State (&glq_state);
 }
 

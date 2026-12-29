@@ -78,9 +78,9 @@ typedef struct {
 	int		viewport[4], scissor_test, depth_test, blend, cull, alpha_test, program;
 	byte	color_mask[4];
 	glframe_t frame;
-} stblockstate_t;
+} stsaved_t;
 
-static void Block_Save (stblockstate_t *s)
+static void State_Save (stsaved_t *s)
 {
 	GLboolean mask[4];
 
@@ -96,7 +96,7 @@ static void Block_Save (stblockstate_t *s)
 	s->frame = *GLF_Frame ();
 }
 
-static void Block_SetEnable (GLenum what, int on)
+static void State_SetEnable (GLenum what, int on)
 {
 	if (on)
 		qglEnable (what);
@@ -104,16 +104,16 @@ static void Block_SetEnable (GLenum what, int on)
 		qglDisable (what);
 }
 
-static void Block_Restore (const stblockstate_t *s)
+static void State_Restore (const stsaved_t *s)
 {
 	GLV_Reset ();
 	qglUseProgram (s->program);
 	GLP_InvalidateCache ();
-	Block_SetEnable (GL_SCISSOR_TEST, s->scissor_test);
-	Block_SetEnable (GL_DEPTH_TEST, s->depth_test);
-	Block_SetEnable (GL_BLEND, s->blend);
-	Block_SetEnable (GL_CULL_FACE, s->cull);
-	Block_SetEnable (GL_ALPHA_TEST, s->alpha_test);
+	State_SetEnable (GL_SCISSOR_TEST, s->scissor_test);
+	State_SetEnable (GL_DEPTH_TEST, s->depth_test);
+	State_SetEnable (GL_BLEND, s->blend);
+	State_SetEnable (GL_CULL_FACE, s->cull);
+	State_SetEnable (GL_ALPHA_TEST, s->alpha_test);
 	qglColorMask (s->color_mask[0], s->color_mask[1], s->color_mask[2], s->color_mask[3]);
 	GLF_SetFog (s->frame.fog_on != 0, s->frame.fog_color, s->frame.fog_density);
 	GLF_SetTime (s->frame.time);
@@ -141,7 +141,7 @@ static void Block_Draw (glprog_t *prog, const glbuf_t *vbo)
 	GLV_Draw (GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, NULL, 0);
 }
 
-static int Block_Near (int got, float want)
+static int Pixel_Near (int got, float want)
 {
 	return fabs (got - want * 255.0f) <= 2.0f;
 }
@@ -155,7 +155,7 @@ static void SelfTest_FrameBlock (void)
 	float projection[16], view[16], fog_factor, want[3];
 	glprog_t prog;
 	glbuf_t vbo;
-	stblockstate_t saved;
+	stsaved_t saved;
 	byte px[8];
 	int i, built;
 
@@ -164,11 +164,11 @@ static void SelfTest_FrameBlock (void)
 		projection[i] = 0.5f + 0.25f * i;
 		view[i] = 2.0f - 0.125f * i;
 	}
-	Block_Save (&saved);
+	State_Save (&saved);
 	while (qglGetError () != GL_NO_ERROR)
 		;
-	built = GLP_BuildCore (&prog, "selftest330", st_block_vs, st_block_fs, "");
-	Step ("GLP_BuildCore (GLSL 3.30, block and kp_Fog)", built);
+	built = GLP_Build330 (&prog, "selftest330", st_block_vs, st_block_fs, "");
+	Step ("GLP_Build330 (GLSL 3.30, block and kp_Fog)", built);
 	if (!built)
 		return;
 	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, tri, sizeof (tri));
@@ -196,7 +196,7 @@ static void SelfTest_FrameBlock (void)
 	Step ("block: projection, view, projection * view", px[0] == 255);
 	Step ("block: fog, time, padding, viewport", px[1] == 255);
 	Step ("kp_Model uploaded at the draw", px[2] == 255);
-	Step ("kp_Fog (GL_EXP)", Block_Near (px[4], want[0]) && Block_Near (px[5], want[1]) && Block_Near (px[6], want[2]));
+	Step ("kp_Fog (GL_EXP)", Pixel_Near (px[4], want[0]) && Pixel_Near (px[5], want[1]) && Pixel_Near (px[6], want[2]));
 	GLM_Translate (GLM_MODEL, 4, 5, 6);
 	Block_Draw (&prog, &vbo);
 	memset (px, 0, sizeof (px));
@@ -207,7 +207,7 @@ static void SelfTest_FrameBlock (void)
 	GLM_Pop (GLM_VIEW);
 	GLM_Pop (GLM_PROJECTION);
 	Step ("no GL error", qglGetError () == GL_NO_ERROR);
-	Block_Restore (&saved);
+	State_Restore (&saved);
 }
 
 // one quad over the whole viewport: texture coordinates 0..1 across it, colour (1, 0.5, 1, 1)
@@ -234,11 +234,11 @@ static void SelfTest_Quad (void)
 	static const float identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 	glqstate_t st;
 	glqvert_t *v;
-	stblockstate_t saved;
+	stsaved_t saved;
 	GLuint tex = 0;
 	byte px[8];
 
-	Block_Save (&saved);
+	State_Save (&saved);
 	qglGenTextures (1, &tex);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	GL_Bind (tex);
@@ -260,19 +260,17 @@ static void SelfTest_Quad (void)
 	st.blend_dst = GL_ZERO;
 	st.depth_write = 1;
 	v = GLQ_Quads (&st, 1);
-	if (v)
-		Quad_Write (v);
+	Quad_Write (v);
 	GLQ_Flush ();
 	memset (px, 0, sizeof (px));
 	qglReadPixels (0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-	Step ("GLQ_Quads, base program: texel * colour", v && Block_Near (px[0], 1) && Block_Near (px[1], 0.5f)
-		&& Block_Near (px[2], 0) && Block_Near (px[4], 0) && Block_Near (px[5], 0.5f) && Block_Near (px[6], 1));
+	Step ("GLQ_Quads, base program: texel * colour", Pixel_Near (px[0], 1) && Pixel_Near (px[1], 0.5f)
+		&& Pixel_Near (px[2], 0) && Pixel_Near (px[4], 0) && Pixel_Near (px[5], 0.5f) && Pixel_Near (px[6], 1));
 	GLM_Pop (GLM_VIEW);
 	GLM_Pop (GLM_PROJECTION);
 	qglDeleteTextures (1, &tex);
-	if (gl_state.currenttextures[0] == (int) tex)
-		gl_state.currenttextures[0] = -1;	// GL_Bind's cache must not keep a deleted name
-	Block_Restore (&saved);
+	GL_ForgetBindings ();		// GL_Bind's cache must not keep a deleted name
+	State_Restore (&saved);
 }
 
 // The GLSL 1.20 program, the buffers and the vertex layer on vertex array 0, inside a legacy bracket; the triangles are

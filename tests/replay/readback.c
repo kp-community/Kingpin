@@ -54,7 +54,7 @@ static void ShotPath (char *path, size_t size)
 }
 
 // the whole file, or NULL; *size is its length
-static unsigned char *ReadFile (const char *path, size_t *size)
+static unsigned char *ReadWholeFile (const char *path, size_t *size)
 {
 	FILE			*f = fopen (path, "rb");
 	unsigned char	*data = NULL;
@@ -114,7 +114,7 @@ void Shot_Take (int number)
 		return;
 	}
 	ShotPath (path, sizeof (path));
-	file = ReadFile (path, &size);
+	file = ReadWholeFile (path, &size);
 	remove (path);
 	pixels = file ? TGAPixels (file, size, &w, &h) : NULL;
 	if (!pixels)

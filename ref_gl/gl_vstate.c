@@ -210,10 +210,8 @@ static vertexarray_t *Draw_VertexArray (void)
 
 void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, int index_offset)
 {
-	vertexarray_t *va;
+	vertexarray_t *va = Draw_VertexArray ();
 
-	GLQ_Flush ();
-	va = Draw_VertexArray ();
 	if (!va->known)
 		Reset_Arrays (va);
 	Apply_Attribs (va);
@@ -258,82 +256,6 @@ void GLV_Shutdown (void)
 	Forget_VertexArray (&layer_va);
 }
 
-/* ---- the legacy brackets -------------------------------------------------------------------------------------- */
-
-// Makes texture unit 0 active and tells GL_SelectTexture's cache so.
-static void Select_Unit0 (void)
-{
-	qglActiveTexture (GLC_TEXTURE0);
-	gl_state.currenttmu = 0;
-}
-
-// After a bracket closes: the program, buffer, vertex array and texture caches no longer know what GL holds.
-static void Forget_LegacyState (void)
-{
-	GLV_Invalidate ();
-	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
-	Select_Unit0 ();
-}
-
-#ifdef KP_GL_CHECKS
-static void Audit_RememberUnits (void);
-static void Audit_Say (const char *where, const char *subject, const char *text);
-#endif
-
-void GLV_LegacyBegin (const char *where)
-{
-	if (legacy_depth > 0)
-	{
-		legacy_depth++;
-		return;
-	}
-	GLQ_Flush ();
-	legacy_depth = 1;
-	legacy_where = where;
-	Bind_VertexArray (0);
-	Reset_Arrays (&legacy_va);
-	GLP_Use (NULL);
-	qglBindBuffer (GLC_UNIFORM_BUFFER, 0);
-	Select_Unit0 ();
-	GLV_Audit (where);
-}
-
-void GLV_LegacyEnd (void)
-{
-	if (legacy_depth == 0)
-	{
-#ifdef KP_GL_CHECKS
-		Audit_Say ("GLV_LegacyEnd", "", "no bracket is open");
-#endif
-		return;
-	}
-	if (--legacy_depth > 0)
-		return;
-	Forget_LegacyState ();
-#ifdef KP_GL_CHECKS
-	{
-		char where[80];
-
-		Com_sprintf (where, sizeof (where), "end of %s", legacy_where);
-		Audit_RememberUnits ();
-		GLV_Audit (where);
-	}
-#endif
-}
-
-int GLV_LegacyDepth (void)
-{
-	return legacy_depth;
-}
-
-void GLV_LegacyReset (void)
-{
-	if (legacy_depth == 0)
-		return;
-	legacy_depth = 0;
-	Forget_LegacyState ();
-}
-
 /* ---- the audit (KP_GL_CHECKS builds) ------------------------------------------------------------------------- */
 
 #ifndef KP_GL_CHECKS
@@ -350,12 +272,17 @@ void GLV_AuditInstall (void)
 {
 }
 
+static void Audit_BracketEnd (const char *where)
+{
+}
+
+static void Audit_NoBracket (void)
+{
+}
+
 #else
 
 #define AUDIT_SEEN				4096	// distinct lines remembered; past that every line is written
-#define CLIENT_ACTIVE_TEXTURE	0x84E1
-#define BLEND_SRC_RGB			0x80C9
-#define BLEND_DST_RGB			0x80C8
 
 static unsigned audit_seen[AUDIT_SEEN];	// hashes of the lines written so far (0: free slot)
 static int      remembered_units_known;
@@ -504,7 +431,7 @@ static void Audit_RememberUnits (void)
 	remembered_units_known = 1;
 }
 
-// the draw's target, and the tests no converted draw uses
+// the draw's target and blend function; the scissor, polygon offset and stencil tests must be off
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };
@@ -520,8 +447,8 @@ static void Audit_Target (const char *where)
 	if (!gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
 		Audit_Int (where, "the draw buffer", Audit_GetInt (GL_DRAW_BUFFER), GL_BACK);
 	GLS_BlendFunc (&src, &dst);
-	Audit_Int (where, "the blend source factor", Audit_GetInt (BLEND_SRC_RGB), (int) src);
-	Audit_Int (where, "the blend destination factor", Audit_GetInt (BLEND_DST_RGB), (int) dst);
+	Audit_Int (where, "the blend source factor", Audit_GetInt (GLC_BLEND_SRC_RGB), (int) src);
+	Audit_Int (where, "the blend destination factor", Audit_GetInt (GLC_BLEND_DST_RGB), (int) dst);
 	qglGetIntegerv (GL_VIEWPORT, vp);
 	for (i = 0; i < 4; i++)
 		Audit_Int (where, viewport[i], vp[i], (int) f->viewport[i]);
@@ -571,7 +498,7 @@ static void Audit_ClientArrays (const char *where)
 		Audit_Int (where, "a fixed-function array in the layer's vertex array", qglIsEnabled (arrays[i]), GL_FALSE);
 	if (!qglClientActiveTextureARB)
 		return;
-	client = Audit_GetInt (CLIENT_ACTIVE_TEXTURE);
+	client = Audit_GetInt (GLC_CLIENT_ACTIVE_TEXTURE);
 	for (i = 0; i < 2; i++)
 	{
 		qglClientActiveTextureARB (GLC_TEXTURE0 + i);
@@ -582,6 +509,8 @@ static void Audit_ClientArrays (const char *where)
 
 void GLV_Audit (const char *where)
 {
+	if (!GLQ_Empty ())
+		Audit_Say (where, "the quad queue", "quads still queued at a draw");
 	Audit_Objects (where);
 	Audit_Textures (where);
 	Audit_Target (where);
@@ -656,12 +585,72 @@ static void APIENTRY w_TexEnvi (GLenum target, GLenum pname, GLint param)
 	o_TexEnvi (target, pname, param);
 }
 
-#define WRAP(name)	do { if (qgl##name && qgl##name != w_##name) { o_##name = qgl##name; qgl##name = w_##name; } } while (0)
-
 void GLV_AuditInstall (void)
 {
-	WRAP (Begin); WRAP (EnableClientState); WRAP (VertexPointer); WRAP (TexCoordPointer); WRAP (ColorPointer);
-	WRAP (NormalPointer); WRAP (TexEnvf); WRAP (TexEnvi);
+	GLC_WRAP (Begin); GLC_WRAP (EnableClientState); GLC_WRAP (VertexPointer); GLC_WRAP (TexCoordPointer);
+	GLC_WRAP (ColorPointer); GLC_WRAP (NormalPointer); GLC_WRAP (TexEnvf); GLC_WRAP (TexEnvi);
+}
+
+// at the end of the outermost bracket: the textures on units 2 and up are remembered, then GL's state is checked
+static void Audit_BracketEnd (const char *where)
+{
+	char text[80];
+
+	Com_sprintf (text, sizeof (text), "end of %s", where);
+	Audit_RememberUnits ();
+	GLV_Audit (text);
+}
+
+static void Audit_NoBracket (void)
+{
+	Audit_Say ("GLV_LegacyEnd", "", "no bracket is open");
 }
 
 #endif
+
+/* ---- the legacy brackets -------------------------------------------------------------------------------------- */
+
+void GLV_LegacyBegin (const char *where)
+{
+	if (legacy_depth > 0)
+	{
+		legacy_depth++;
+		return;
+	}
+	GLQ_Flush ();
+	legacy_depth = 1;
+	legacy_where = where;
+	GLV_Reset ();
+	qglBindBuffer (GLC_UNIFORM_BUFFER, 0);
+	GL_SelectUnit0 ();
+	GLV_Audit (where);
+}
+
+void GLV_LegacyEnd (void)
+{
+	if (legacy_depth == 0)
+	{
+		Audit_NoBracket ();
+		return;
+	}
+	if (--legacy_depth > 0)
+		return;
+	GLV_Invalidate ();
+	GL_ForgetBindings ();
+	Audit_BracketEnd (legacy_where);
+}
+
+int GLV_LegacyDepth (void)
+{
+	return legacy_depth;
+}
+
+void GLV_LegacyReset (void)
+{
+	if (legacy_depth == 0)
+		return;
+	legacy_depth = 0;
+	GLV_Invalidate ();
+	GL_ForgetBindings ();
+}
+

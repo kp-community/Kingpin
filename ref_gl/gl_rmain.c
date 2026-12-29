@@ -1033,10 +1033,9 @@ void MYgluPerspective( double *f, GLdouble fovy, GLdouble aspect,
 =============
 R_GunNear / R_GunPerspective
 
-The view weapon's projection: the field of view it had (gun_fov_y when the client gives one, else fov_y), far 4096, the near plane given
-(r_gunnear for the weapon's own draws, 4 for the muzzle flash). The stereo shift is scaled so that the picture moves between the eyes as
-the view's does: -(2 sep) / R_ZNEAR near-plane units at near R_ZNEAR is -(2 sep) n / R_ZNEAR^2 at near n. Fills the frustum f, as
-MYgluPerspective does.
+The view weapon's frustum in f: its own field of view (gun_fov_y when the client gives one), far 4096 and the near plane given
+(r_gunnear for the weapon, 4 for the muzzle flash). The stereo shift is scaled by zNear / R_ZNEAR, so the picture moves between the
+eyes as the view's does.
 =============
 */
 cvar_t	*r_gunnear;
@@ -1114,6 +1113,7 @@ void R_SetupGL (float zfar)
 
 	PROF_BEGIN (PROF_SETUP_VPPROJ);
 	GLF_SetViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
+	GLF_SetTime (r_newrefdef.time);
 
 	screenaspect = (float)r_newrefdef.width/r_newrefdef.height;
 	r_farplane = zfar;
@@ -1125,8 +1125,7 @@ void R_SetupGL (float zfar)
 	PROF_END (PROF_SETUP_VPPROJ);
 
 	PROF_BEGIN (PROF_SETUP_MVBUILD);
-	// the view matrix, built in the order of the original's calls (identity, rotate -90 x, rotate 90 z, roll, pitch, yaw,
-	// translate); r_world_matrix keeps a copy
+	// the view matrix, built in the order of the original game's GL calls; r_world_matrix keeps a copy
 	{
 		float	m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
 
@@ -1514,7 +1513,6 @@ void R_SetLightLevel (void)
 
 void R_RenderFrame (refdef_t *refdef)
 {
-	GLQ_Flush ();
 	GLV_LegacyBegin ("R_RenderFrame");
 	R_RenderView( refdef );
 	RM_PoseFrameEnd ();
@@ -1776,25 +1774,21 @@ qboolean R_SetMode (void)
 
 // The OpenGL 3.3 layer: its entry points, the driver's debug output, the frame block and the base programs. A driver
 // below the floor refuses to start the renderer.
-static qboolean R_InitGLLayer (void)
+static void R_InitGLLayer (void)
 {
 	GLC_Init ();
 	GLD_Init ();
 	if ( !GLC_OkForGpuPath () )
-	{
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
-		return false;
-	}
-	// a core context lists no GL_ARB_multitexture: texture units are plain OpenGL there
+	// a core context does not list GL_ARB_multitexture; its texture units are selected with glActiveTexture
 	if ( GLC_CoreProfile () && !qglSelectTextureSGIS )
 	{
 		qglSelectTextureSGIS = qglActiveTexture;
-		gl_texture0 = 0x84C0;		// GL_TEXTURE0
-		gl_texture1 = 0x84C1;		// GL_TEXTURE1
+		gl_texture0 = GLC_TEXTURE0;
+		gl_texture1 = GLC_TEXTURE0 + 1;
 	}
 	GLF_Init ();
 	GLE_Init ();
-	return true;
 }
 
 /*
@@ -1922,8 +1916,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...Multi-Texture support not found\n" );
 	}
 
-	if ( !R_InitGLLayer () )
-		return -1;
+	R_InitGLLayer ();
 
 	GLV_LegacyBegin ("R_Init");
 	GL_SetDefaultState();
