@@ -1063,8 +1063,8 @@ static void Fcap_EndFrame (void)
 	GLQ_Flush ();
 	if (qglSelectTextureSGIS)
 	{
-		qglGetIntegerv (0x84E0, &unit);		// GL_ACTIVE_TEXTURE
-		qglSelectTextureSGIS (0x84C0);		// GL_TEXTURE0
+		qglGetIntegerv (GLC_ACTIVE_TEXTURE, &unit);
+		qglSelectTextureSGIS (GLC_TEXTURE0);
 	}
 	qglGetIntegerv (GL_TEXTURE_BINDING_2D, &bound);
 	if (!fcap_tex[fcap_got])

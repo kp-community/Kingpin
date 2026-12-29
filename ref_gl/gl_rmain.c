@@ -1903,8 +1903,8 @@ qboolean R_Init (void *hinstance, void *hWnd)
 			*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMultiTexCoord2fARB" );
 			*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glActiveTextureARB" );
 			*( void ** ) &qglClientActiveTextureARB = QGL_GetProcAddress( "glClientActiveTextureARB" );
-			gl_texture0 = 0x84C0;		// GL_TEXTURE0_ARB
-			gl_texture1 = 0x84C1;		// GL_TEXTURE1_ARB
+			gl_texture0 = GLC_TEXTURE0;
+			gl_texture1 = GLC_TEXTURE0 + 1;
 		}
 		else
 		{

@@ -38,8 +38,6 @@ See the GNU General Public License for more details.
 #define PGL_MAX_SAMPLES				0x8D57
 #define PGL_SAMPLES					0x80A9
 #define PGL_MAX_RENDERBUFFER_SIZE	0x84E8
-#define PGL_CLAMP_TO_EDGE			0x812F
-#define PGL_SRGB8_ALPHA8			0x8C43
 #define PGL_FRAMEBUFFER_SRGB		0x8DB9
 #define PGL_TEXTURE_SRGB_DECODE		0x8A48
 #define PGL_SKIP_DECODE				0x8A4A
@@ -294,8 +292,8 @@ static void POST_TexParams (GLenum filter)
 {
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, PGL_CLAMP_TO_EDGE);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, PGL_CLAMP_TO_EDGE);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 }
 
 // texture work on unit 2, outside the engine's two-unit cache (as gl_rovl.c's relief); back to the cached unit afterwards
@@ -376,7 +374,7 @@ static int POST_Scene (void)
 	// average in linear light, as the driver's resolve of the window does (NVIDIA's gamma-correct antialiasing, measured); read back
 	// as the stored bytes (sRGB decode skipped)
 	post.srgb = samples && post.skip_decode && pv_resolve == 1;
-	qglTexImage2D (GL_TEXTURE_2D, 0, post.srgb ? PGL_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	qglTexImage2D (GL_TEXTURE_2D, 0, post.srgb ? GLC_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 	POST_TexParams (GL_NEAREST);
 	if (post.srgb)
 		qglTexParameteri (GL_TEXTURE_2D, PGL_TEXTURE_SRGB_DECODE, PGL_SKIP_DECODE);
@@ -390,7 +388,7 @@ static int POST_Scene (void)
 		pglGenRenderbuffers (1, &post.rb_color);
 		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, PGL_DEPTH24_STENCIL8, vid.width, vid.height);
 		pglBindRenderbuffer (PGL_RENDERBUFFER, post.rb_color);
-		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, post.srgb ? PGL_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height);
+		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, post.srgb ? GLC_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height);
 		pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, PGL_RENDERBUFFER, post.rb_color);
 		// the window's sample locations, read with the window bound, given to the frame: a renderbuffer's default pattern is the window's
 		// mirrored in y (measured on an RTX 5070), so edges would be covered by other samples

@@ -272,7 +272,7 @@ void GLC_Init (void)
 	{
 		GLfloat a = 0;
 
-		qglGetFloatv (0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT */, &a);
+		qglGetFloatv (GLC_MAX_TEXTURE_MAX_ANISOTROPY, &a);
 		if (qglGetError () == GL_NO_ERROR && a >= 1)
 			glcaps.max_anisotropy = a;
 	}

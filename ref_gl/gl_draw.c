@@ -433,7 +433,7 @@ void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags
 {
 	image_t		*image;
 	glqstate_t	st = Draw_State (0, 0, true);
-	GLint		wrap_s = 0, wrap_t = 0, wrap = (flags & R2D_REPEAT) ? GL_REPEAT : 0x812F /* GL_CLAMP_TO_EDGE */;
+	GLint		wrap_s = 0, wrap_t = 0, wrap = (flags & R2D_REPEAT) ? GL_REPEAT : GLC_CLAMP_TO_EDGE;
 
 	if (!verts || count < 1 || (flags & ~(R2D_ADDITIVE | R2D_REPEAT)))
 		return;

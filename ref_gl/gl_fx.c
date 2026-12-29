@@ -601,8 +601,8 @@ void FX_SoftCopy (void)
 		qglTexImage2D (GL_TEXTURE_2D, 0, FXGL_DEPTH24_STENCIL8, w, h, 0, FXGL_DEPTH_STENCIL, FXGL_UNSIGNED_INT_24_8, NULL);
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 		qglBindTexture (GL_TEXTURE_2D, gl_state.currenttextures[0]);
 		qglBindFramebuffer (FXGL_FRAMEBUFFER, fx_soft_fbo);
 		qglFramebufferTexture2D (FXGL_FRAMEBUFFER, FXGL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, fx_soft_tex, 0);

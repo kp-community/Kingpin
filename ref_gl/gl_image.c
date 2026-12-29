@@ -317,7 +317,7 @@ static void GL_SetAnisotropy (void)
 		if (a > glcaps.max_anisotropy)
 			a = glcaps.max_anisotropy;
 	}
-	qglTexParameterf (GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */, a);
+	qglTexParameterf (GL_TEXTURE_2D, GLC_TEXTURE_MAX_ANISOTROPY, a);
 }
 
 // the bound texture's filters and the anisotropy they allow
@@ -1883,10 +1883,10 @@ image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h)
 // the LINEAR family keeps gl_texturemode)
 static void GL_SetSampler (image_t *image, const gl_embed_t *opt)
 {
-	if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
-	if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
+	if (opt->wrap_s == GLC_CLAMP_TO_EDGE || opt->wrap_s == GLC_MIRRORED_REPEAT)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s);
+	if (opt->wrap_t == GLC_CLAMP_TO_EDGE || opt->wrap_t == GLC_MIRRORED_REPEAT)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t);
 	if (opt->min_filter == GL_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_LINEAR)
 		image->filter_min = opt->min_filter;
 	if (opt->mag_filter == GL_NEAREST)
@@ -2111,7 +2111,7 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	image_t		*image;
 	byte		*a, *b;
 	int			i, cap = GL_DecodedCap (), uw = w, uh = h, level, alpha = 0;
-	int			ifmt = (kind == PBR_IMG_COLOUR || kind == PBR_IMG_ENV) ? 0x8C43 /* GL_SRGB8_ALPHA8 */ : GL_RGBA8;
+	int			ifmt = (kind == PBR_IMG_COLOUR || kind == PBR_IMG_ENV) ? GLC_SRGB8_ALPHA8 : GL_RGBA8;
 
 	GL_PbrTables ();
 	if (strlen (name) >= sizeof(image->name) || w <= 0 || h <= 0)
@@ -2335,8 +2335,8 @@ static void GL_ImageWrap (image_t *image)
 	if (image->props && RM_ImagePropsWrap ((rm_propset_t *)image->props))
 	{
 		GL_Bind (image->texnum);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* GL_CLAMP_TO_EDGE */);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 	}
 }
 
