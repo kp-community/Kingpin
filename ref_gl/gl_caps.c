@@ -34,6 +34,7 @@ void   (APIENTRY *qglGetBufferSubData) (GLenum, glc_sizeiptr, glc_sizeiptr, void
 GLboolean (APIENTRY *qglUnmapBuffer) (GLenum);
 void * (APIENTRY *qglMapBufferRange) (GLenum, glc_sizeiptr, glc_sizeiptr, GLbitfield);
 void   (APIENTRY *qglBindBufferBase) (GLenum, GLuint, GLuint);
+void   (APIENTRY *qglBindBufferRange) (GLenum, GLuint, GLuint, glc_sizeiptr, glc_sizeiptr);
 
 void   (APIENTRY *qglGenVertexArrays) (GLsizei, GLuint *);
 void   (APIENTRY *qglDeleteVertexArrays) (GLsizei, const GLuint *);
@@ -179,6 +180,7 @@ static int GLC_LoadEntryPoints (void)
 	LOAD (qglUnmapBuffer, "glUnmapBuffer");
 	LOAD (qglMapBufferRange, "glMapBufferRange");
 	LOAD (qglBindBufferBase, "glBindBufferBase");
+	LOAD (qglBindBufferRange, "glBindBufferRange");
 	LOAD (qglGenVertexArrays, "glGenVertexArrays");
 	LOAD (qglDeleteVertexArrays, "glDeleteVertexArrays");
 	LOAD (qglBindVertexArray, "glBindVertexArray");

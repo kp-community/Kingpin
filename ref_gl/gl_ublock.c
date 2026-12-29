@@ -15,16 +15,21 @@ See the GNU General Public License for more details.
 
 /*
  * gl_ublock.c: the frame uniform block KpFrame of the shared GL layer (gl_core.h): the projection, view, fog, time and
- * viewport that every GLSL 3.30 program reads, in one buffer bound to GLF_FRAME_BINDING.
+ * viewport that every GLSL 3.30 program reads, bound to GLF_FRAME_BINDING.
  *
  * The setters store a value and set GL's own fog or viewport to match, for the fixed-function code. GLF_Commit copies the
- * projection and view from the matrix stacks and uploads the block when anything in it changed.
+ * projection and view from the matrix stacks and, when anything in the block changed, writes it to the next free place
+ * of a stream ring (gl_buffer.c) and binds that range. Draws already issued keep reading their own copy, so the driver
+ * need not wait for them. When the ring is full it starts again with a new store (gl_buffer.c).
  */
 #include "gl_local.h"
 #include "gl_core.h"
 
+#define GLF_RING_BYTES	(64 << 10)		// room for about 250 blocks before the ring starts again
+
 static glframe_t	glf_frame;
-static unsigned		glf_buffer;
+static glbuf_t		glf_ring;
+static int			glf_offset_align;	// a bound range's offset must be a multiple of this (the driver's value)
 static qboolean		glf_dirty;		// a value changed since the last upload
 
 void GLF_Init (void)
@@ -35,17 +40,16 @@ void GLF_Init (void)
 	qglGetIntegerv (GL_VIEWPORT, vp);	// the context's own, until the first frame sets one
 	for (i = 0; i < 4; i++)
 		glf_frame.viewport[i] = (float)vp[i];
-	qglGenBuffers (1, &glf_buffer);
-	qglBindBufferBase (GLC_UNIFORM_BUFFER, GLF_FRAME_BINDING, glf_buffer);
-	qglBufferData (GLC_UNIFORM_BUFFER, sizeof (glf_frame), NULL, GLC_DYNAMIC_DRAW);
+	qglGetIntegerv (GLC_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &glf_offset_align);
+	GLB_CreateStream (&glf_ring, GLC_UNIFORM_BUFFER, GLF_RING_BYTES);
+	// so the binding names the buffer before the first commit binds a range
+	qglBindBufferBase (GLC_UNIFORM_BUFFER, GLF_FRAME_BINDING, glf_ring.id);
 	glf_dirty = true;
 }
 
 void GLF_Shutdown (void)
 {
-	if (glf_buffer)
-		qglDeleteBuffers (1, &glf_buffer);
-	glf_buffer = 0;
+	GLB_Free (&glf_ring);
 }
 
 // GL_EXP fog of the given colour and density, or none
@@ -119,14 +123,17 @@ static void Frame_CopyMatrices (void)
 	glf_dirty = true;
 }
 
-// Uploads the block if anything in it changed since the last upload.
+// Writes the block to the ring and binds that copy, if anything in it changed since the last upload.
 void GLF_Commit (void)
 {
+	int		offset;
+
 	Frame_CopyMatrices ();
 	if (!glf_dirty)
 		return;
-	qglBindBuffer (GLC_UNIFORM_BUFFER, glf_buffer);
-	qglBufferData (GLC_UNIFORM_BUFFER, sizeof (glf_frame), &glf_frame, GLC_DYNAMIC_DRAW);
+	memcpy (GLB_StreamAlloc (&glf_ring, sizeof (glf_frame), glf_offset_align, &offset), &glf_frame, sizeof (glf_frame));
+	GLB_StreamCommit (&glf_ring);
+	qglBindBufferRange (GLC_UNIFORM_BUFFER, GLF_FRAME_BINDING, glf_ring.id, offset, sizeof (glf_frame));
 	glf_dirty = false;
 }
 
@@ -138,5 +145,5 @@ const glframe_t *GLF_Frame (void)
 
 unsigned GLF_Buffer (void)
 {
-	return glf_buffer;
+	return glf_ring.id;
 }

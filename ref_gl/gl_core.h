@@ -54,6 +54,7 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_ARRAY_BUFFER_BINDING		0x8894
 #define GLC_ELEMENT_ARRAY_BUFFER_BINDING 0x8895
 #define GLC_UNIFORM_BUFFER_BINDING		0x8A28
+#define GLC_UNIFORM_BUFFER_OFFSET_ALIGNMENT	0x8A34
 #define GLC_VERTEX_ARRAY_BINDING		0x85B5
 #define GLC_DRAW_FRAMEBUFFER_BINDING	0x8CA6
 #define GLC_STREAM_DRAW					0x88E0
@@ -144,6 +145,7 @@ extern void   (APIENTRY *qglGenBuffers) (GLsizei n, GLuint *buffers);
 extern void   (APIENTRY *qglDeleteBuffers) (GLsizei n, const GLuint *buffers);
 extern void   (APIENTRY *qglBindBuffer) (GLenum target, GLuint buffer);
 extern void   (APIENTRY *qglBindBufferBase) (GLenum, GLuint, GLuint);
+extern void   (APIENTRY *qglBindBufferRange) (GLenum, GLuint, GLuint, glc_sizeiptr, glc_sizeiptr);
 extern void   (APIENTRY *qglBufferData) (GLenum target, glc_sizeiptr size, const void *data, GLenum usage);
 extern void   (APIENTRY *qglBufferSubData) (GLenum target, glc_sizeiptr offset, glc_sizeiptr size, const void *data);
 extern void   (APIENTRY *qglGetBufferSubData) (GLenum target, glc_sizeiptr offset, glc_sizeiptr size, void *data);
@@ -239,7 +241,8 @@ void             GLF_Shutdown (void);	// before GLC_Shutdown's GLB_FreeAll
 void             GLF_SetFog (qboolean on, const float *rgb, float density);	// also sets GL's fog, for fixed-function code
 void             GLF_SetTime (float seconds);
 void             GLF_SetViewport (int x, int y, int width, int height);		// also calls glViewport
-void             GLF_Commit (void);	// uploads the block when a value, the projection or the view changed
+void             GLF_Commit (void);	// uploads and binds a new copy of the block when a value, the projection or the
+									// view changed
 const glframe_t *GLF_Frame (void);		// the values as set, for code that needs them on the CPU
 unsigned         GLF_Buffer (void);		// the block's buffer name, for the audit (0 before GLF_Init)
 // The three setters flush the quad queue before they change anything. The block follows the projection and the view
