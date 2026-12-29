@@ -188,8 +188,8 @@ static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return tr;
 }
 
-// the movement watch's tests during a Pmove call (movewatch.h): MW_Trace, but a bad entity does not mark the call, so that
-// the watch cannot change the move's answer
+// MW_Trace for the movement watch: it keeps the call's bad-entity mark as it was, so the watch's test cannot change the
+// move's answer
 static trace_t MW_WatchTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
 	qboolean	bad = mw.bad_entity;
@@ -292,10 +292,9 @@ static void MW_StepFor (int32_t client, pmstep_t *step, pmwide_t *w, pmstate_t *
 MW_Pmove
 
 The server's move in 32 bits through the library's world: the engine's, or the server's movement module while one is
-loaded (movelevel.h). Rounding to the nearest eighth is the named client's own ("snp"), off for -1, for this call only,
-and so are the movement values the module reads (KP_DRAFT_MOVE_VALUES_1): the named slot's, zeros for -1. The step
-runs with a copy of the named slot's movement state record (KP_DRAFT_MOVE_STATE_1), kept only when the call answers OK;
-with -1 it reads zeros and keeps nothing. The named client's step is watched for a stuck player (movewatch.h)
+loaded (movelevel.h). For this call it uses the named client's rounding, movement values and a copy of its state
+record (kept only when the call answers OK), and watches the step (movewatch.h). For client -1: no rounding, zeros,
+nothing kept or watched
 ===============
 */
 static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
@@ -304,7 +303,7 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	pmwide_t	w;
 	pmstep_t	step;
 	pmstate_t	st;
-	movewho_t	who;
+	movewatch_player_t	who;
 	qboolean	snap;
 	int32_t		status;
 
@@ -316,7 +315,7 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	MW_StepFor (client, &step, &w, &st);
 	if (client >= 0)
 	{
-		SV_MoveWho (&svs.clients[client], &who);
+		SV_WatchWho (&svs.clients[client], &who);
 		who.trace = MW_WatchTrace;
 	}
 	snap = pm_snap_nearest;

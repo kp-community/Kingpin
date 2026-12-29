@@ -102,7 +102,7 @@ static void test_map_only_hit (void)
 	TEST_CHECK (t.fraction == 0.5f);
 	TEST_CHECK (t.endpos[0] == 100);
 	TEST_CHECK (t.plane.normal[0] == -1);
-	TEST_CHECK (t.ent == (struct edict_s *)1);
+	TEST_CHECK (t.ent == CL_WORLD_ENT);
 	TEST_CHECK (!t.startsolid && !t.allsolid);
 }
 
@@ -142,7 +142,7 @@ static void test_inline_model_behind_the_wall_is_not_hit (void)
 	ent_model (0, 7, 150, 8, CONTENTS_SOLID);
 	w = view (0, 1);
 	t = trace_x (&w, &player_clip);
-	TEST_CHECK (t.fraction == 0.5f && t.ent == (struct edict_s *)1);
+	TEST_CHECK (t.fraction == 0.5f && t.ent == CL_WORLD_ENT);
 }
 
 static void test_missing_model_is_skipped (void)
@@ -196,7 +196,7 @@ static void test_ignore_leaves_the_player_out (void)
 	ent_box (0, PLAYER, 50, 16, 24, 40);
 	w = view (0, 1);
 	t = trace_x (&w, &player_clip);
-	TEST_CHECK (t.fraction == 0.75f && t.ent == (struct edict_s *)1);
+	TEST_CHECK (t.fraction == 0.75f && t.ent == CL_WORLD_ENT);
 	ents[0].number = 9;
 	t = trace_x (&w, &player_clip);
 	TEST_CHECK (t.endpos[0] == 34 && t.ent == (struct edict_s *)&ents[0]);

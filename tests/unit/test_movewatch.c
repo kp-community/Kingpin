@@ -64,9 +64,9 @@ static pmove_t				pm;
 static movecode_traces_t	traces;
 
 // a player of slot 2 in level 3, server frame 7; conn its KPNP connection (0: protocol 32)
-static movewho_t Who (unsigned conn)
+static movewatch_player_t Who (unsigned conn)
 {
-	movewho_t	who;
+	movewatch_player_t	who;
 
 	memset (&who, 0, sizeof(who));
 	who.slot = 2;
@@ -136,9 +136,9 @@ static trace_t World (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 }
 
 // the log on to level, a player in slot 2 of level 3 (Who), with a record of zeros and a wide step
-static movewho_t Start (int level)
+static movewatch_player_t Start (int level)
 {
-	movewho_t	who = Who (0xc0ffee);
+	movewatch_player_t	who = Who (0xc0ffee);
 
 	Fake_Reset ();
 	kplog_max[LA_MOVE] = (unsigned char)level;
@@ -166,7 +166,8 @@ static movewho_t Start (int level)
 
 // one step of the player in server frame frame from from to to (units), its velocity becoming vel; ran: which step,
 // with traces for the module's
-static void Step (movewho_t *who, int frame, const vec3_t from, const vec3_t to, const vec3_t vel, movewatch_ran_t ran)
+static void Step (movewatch_player_t *who, int frame, const vec3_t from, const vec3_t to, const vec3_t vel,
+	movewatch_ran_t ran)
 {
 	movewatch_step_t	s;
 	int					i;
@@ -186,7 +187,7 @@ static void Step (movewho_t *who, int frame, const vec3_t from, const vec3_t to,
 }
 
 // a step that stays at p with the velocity it has
-static void Stay (movewho_t *who, int frame, const vec3_t p)
+static void Stay (movewatch_player_t *who, int frame, const vec3_t p)
 {
 	vec3_t	vel;
 	int		i;
@@ -275,7 +276,7 @@ static void test_limit_wrap (void)
 
 static void test_keys_conn (void)
 {
-	movewho_t	who = Who (0xc0ffee);
+	movewatch_player_t	who = Who (0xc0ffee);
 	char		buf[MOVEWATCH_KEYS];
 
 	Fake_Reset ();
@@ -286,7 +287,7 @@ static void test_keys_conn (void)
 
 static void test_keys_no_conn (void)
 {
-	movewho_t	who = Who (0);
+	movewatch_player_t	who = Who (0);
 	char		buf[MOVEWATCH_KEYS];
 
 	Fake_Reset ();
@@ -297,7 +298,7 @@ static void test_keys_no_conn (void)
 
 static void test_keys_cut (void)
 {
-	movewho_t	who = Who (0xc0ffee);
+	movewatch_player_t	who = Who (0xc0ffee);
 	char		buf[12];
 
 	Fake_Reset ();
@@ -310,7 +311,7 @@ static void test_keys_cut (void)
 // stop trace's player (not in use, a solid with no name) after their numbers, and move.trail follows it
 static void test_stuck_describe (void)
 {
-	movewho_t	who = Start (LL_DEBUG);
+	movewatch_player_t	who = Start (LL_DEBUG);
 	vec3_t		p = { 10, 20, 30 }, zero = { 0, 0, 0 };
 	char		line[4096];
 
@@ -338,7 +339,7 @@ static void test_stuck_describe (void)
 // with no describe, the entities are numbers only
 static void test_stuck_numbers (void)
 {
-	movewho_t	who = Start (LL_INFO);
+	movewatch_player_t	who = Start (LL_INFO);
 	vec3_t		p = { 10, 20, 30 }, zero = { 0, 0, 0 };
 	char		line[4096];
 
@@ -365,7 +366,7 @@ static int Foreign (struct edict_s *ent)
 // an entity that is not the game's is not described: its number only
 static void test_stuck_foreign (void)
 {
-	movewho_t	who = Start (LL_INFO);
+	movewatch_player_t	who = Start (LL_INFO);
 	vec3_t		p = { 10, 20, 30 }, zero = { 0, 0, 0 };
 	char		line[4096];
 
@@ -384,7 +385,7 @@ static void test_stuck_foreign (void)
 // declared, three entities in detail; its line in line
 static void Widest (const char *map, char *line, size_t size)
 {
-	movewho_t			who = Start (LL_INFO);
+	movewatch_player_t			who = Start (LL_INFO);
 	movewatch_step_t	s;
 	movecode_trace_t	*tr[2] = { &traces.last, &traces.stop };
 	pmstate_t			state;
@@ -470,7 +471,7 @@ static void test_stuck_cut (void)
 // in and out of a solid at every step: one episode logged a second of command time, the next says how many were not
 static void test_stuck_rate (void)
 {
-	movewho_t	who = Start (LL_INFO);
+	movewatch_player_t	who = Start (LL_INFO);
 	vec3_t		p = { 0, 0, 0 };
 	int			i;
 
@@ -488,7 +489,7 @@ static void test_stuck_rate (void)
 // nor at a level's first step; one a second, the next with the count of those not logged
 static void test_set (void)
 {
-	movewho_t	who = Start (LL_DEBUG);
+	movewatch_player_t	who = Start (LL_DEBUG);
 	vec3_t		a = { 0, 0, 0 }, b = { 0, 0, MOVEWATCH_SET_UNITS }, c = { 0, 300, 464 }, away = { 4000, 0, 0 };
 	char		line[1024];
 
@@ -529,7 +530,7 @@ static void test_set (void)
 // no stop, gives none; a wall with no trace gives normal=- stop_ent=-1; one a second, with skipped
 static void test_crash (void)
 {
-	movewho_t	who = Start (LL_DEBUG);
+	movewatch_player_t	who = Start (LL_DEBUG);
 	vec3_t		p = { 0, 0, 0 }, fast = { 400, 0, 0 }, slow = { 0, 0, -10 }, almost = { 101, 0, 0 }, zero = { 0, 0, 0 };
 	char		line[2048];
 
@@ -572,7 +573,7 @@ static void test_crash (void)
 // move.sample at the first step and once every MOVEWATCH_SAMPLE_MSEC of command time after it
 static void test_sample (void)
 {
-	movewho_t	who = Start (LL_DEBUG);
+	movewatch_player_t	who = Start (LL_DEBUG);
 	vec3_t		p = { 1, 2, 3 };
 	char		line[1024];
 	int			i;
@@ -600,7 +601,7 @@ static void test_sample (void)
 // first; the frame's last step kept
 static void test_trail (void)
 {
-	movewho_t	who = Start (LL_DEBUG);
+	movewatch_player_t	who = Start (LL_DEBUG);
 	vec3_t		a = { 1.5f, 2, -1.5f }, b = { 4, 2.25f, -1.5f }, c = { 4, 10, 3 }, d = { 9, 9, 9 };
 	vec3_t		vel = { 30, 40, 0 }, zero = { 0, 0, 0 };
 	char		line[1024];
@@ -619,7 +620,7 @@ static void test_trail (void)
 // the window: MOVEWATCH_TRAIL_MSEC of server frames, the older ones left out
 static void test_trail_window (void)
 {
-	movewho_t	who = Start (LL_DEBUG);
+	movewatch_player_t	who = Start (LL_DEBUG);
 	vec3_t		p;
 	char		line[1024];
 	int			i;
@@ -641,7 +642,7 @@ static void test_trail_window (void)
 // first kept is absolute, the line stays within the log's
 static void test_trail_cut (void)
 {
-	movewho_t	who = Start (LL_DEBUG);
+	movewatch_player_t	who = Start (LL_DEBUG);
 	movewatch_step_t	s;
 	char		line[4096];
 	const char	*trail;
@@ -679,7 +680,7 @@ static void test_trail_cut (void)
 // with the move area at info: move.stuck, but no move.set, move.crash, move.sample or move.trail, and no trail kept
 static void test_debug_off (void)
 {
-	movewho_t	who = Start (LL_INFO);
+	movewatch_player_t	who = Start (LL_INFO);
 	vec3_t		a = { 0, 0, 0 }, away = { 4000, 0, 0 }, fast = { 400, 0, 0 }, zero = { 0, 0, 0 };
 	int			i;
 

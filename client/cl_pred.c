@@ -27,13 +27,13 @@ static predwatch_t	cl_predwatch;
 static int			cl_predwatch_count;		// the cl.servercount it was cleared for
 static int			cl_predwatch_seq;		// the command whose step it saw last
 
-// the prediction watch, cleared at a level's start and on a new connection (its commands' sequence starts again); NULL
-// while the client's movement is not a module
+// the prediction watch, or NULL while the client's movement is not a module; cleared first when a level or a connection
+// has started
 static predwatch_t *CL_PredWatch (void)
 {
 	if (!Movelevel_ClientRunsModule ())
 		return NULL;
-	if (cl_predwatch_count != cl.servercount || cl.pred.end_seq < cl_predwatch_seq)
+	if (cl_predwatch_count != cl.servercount || cl.pred.sent.seq < cl_predwatch_seq)
 	{
 		CL_PredWatchClear (&cl_predwatch);
 		cl_predwatch_count = cl.servercount;
@@ -42,19 +42,22 @@ static predwatch_t *CL_PredWatch (void)
 	return &cl_predwatch;
 }
 
-// the snapshot's check, which gave delta and len (CL_PredictCheck), to the watch
-static void CL_PredWatchChecked (const int delta[3], int len)
+// gives the watch the result of a snapshot's check (CL_PredictCheck's delta and len)
+static void CL_WatchSnapshot (const int delta[3], int len)
 {
-	predwatch_t	*w = CL_PredWatch ();
+	predwatch_t	*w;
 	predcheck_t	c;
 	int			i;
 
+	if (!KPLOG_ON (LA_MOVE, LL_DEBUG))
+		return;
+	w = CL_PredWatch ();
 	if (!w)
 		return;
 	c.srv_frame = cl.frame.serverframe;
 	c.ack = cls.netchan.incoming_acknowledged;
 	c.realtime = cls.realtime;
-	for (i = 0; i < 3; i++)
+	for (i=0 ; i<3 ; i++)
 	{
 		c.server[i] = cl.frame.pmw.origin[i];
 		c.delta[i] = delta[i];
@@ -62,47 +65,47 @@ static void CL_PredWatchChecked (const int delta[3], int len)
 	}
 	c.len = len;
 	c.pm_type = cl.frame.playerstate.pmove.pm_type;
-	c.mode = cl.pred.mode;
+	c.mode = cl.pred.sent.mode;
 	c.pm_flags = cl.frame.playerstate.pmove.pm_flags;
 	CL_PredWatchCheck (w, &c);
 }
 
-// the number of a trace's entity: the world's 0 (CL_WorldTrace), a solid entity's its own; -1 for none
+// the number of the entity a client trace hit: 0 for the world, -1 for none
 static int CL_PredWatchEntity (struct edict_s *ent)
 {
 	if (!ent)
 		return -1;
-	if (ent == (struct edict_s *)1)
+	if (ent == CL_WORLD_ENT)
 		return 0;
 	return ((const entity_state_t *)ent)->number;
 }
 
-// the last sent command's predicted step to the watch, once per command (CL_PredictMovement)
-static void CL_PredWatchStepped (void)
+// gives the watch the predicted step of the last sent command, once per command
+static void CL_WatchSentStep (void)
 {
 	const prediction_t	*p = &cl.pred;
-	const usercmd_t		*cmd = &cl.cmds[p->end_seq & (CMD_BACKUP-1)];
+	const usercmd_t		*cmd = &cl.cmds[p->sent.seq & (CMD_BACKUP-1)];
 	predwatch_t			*w;
 	predstep_t			s;
 
 	if (!KPLOG_ON (LA_MOVE, LL_INFO))
 		return;
 	w = CL_PredWatch ();
-	if (!w || p->end_seq == cl_predwatch_seq)
+	if (!w || p->sent.seq == cl_predwatch_seq)
 		return;
-	cl_predwatch_seq = p->end_seq;
+	cl_predwatch_seq = p->sent.seq;
 	memset (&s, 0, sizeof(s));
 	s.srv_frame = cl.frame.serverframe;
 	s.ack = cls.netchan.incoming_acknowledged;
 	s.realtime = cls.realtime;
 	s.msec = cmd->msec;
-	VectorCopy (p->end, s.at);
-	VectorCopy (p->mins, s.mins);
-	VectorCopy (p->maxs, s.maxs);
-	VectorCopy (p->velocity, s.velocity);
-	s.pm_type = p->pm_type;
-	s.mode = p->mode;
-	s.ground = p->ground;
+	VectorCopy (p->sent.origin, s.at);
+	VectorCopy (p->sent.mins, s.mins);
+	VectorCopy (p->sent.maxs, s.maxs);
+	VectorCopy (p->sent.velocity, s.velocity);
+	s.pm_type = p->sent.pm_type;
+	s.mode = p->sent.mode;
+	s.ground = p->sent.ground;
 	s.asks = cmd->forwardmove || cmd->sidemove || cmd->upmove;
 	VectorCopy (cl.frame.pmw.origin, s.server);
 	s.trace = CL_PMTrace;
@@ -125,7 +128,7 @@ void CL_CheckPredictionError (void)
 		return;
 
 	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, cl.frame.pmw.origin, delta);
-	CL_PredWatchChecked (delta, len);
+	CL_WatchSnapshot (delta, len);
 	if (len <= PRED_TELEPORT)
 	{
 		if (cl_showmiss->value && (delta[0] || delta[1] || delta[2]) )
@@ -190,7 +193,7 @@ void CL_PredictMovement (void)
 	if (cl.movement == CL_MOVE_NONE)
 		for (i=0 ; i<3 ; i++)
 			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
-	CL_PredWatchStepped ();
+	CL_WatchSentStep ();
 }
 
 

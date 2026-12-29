@@ -49,12 +49,12 @@ void Z_Free (void *ptr)
 
 #define FAKE_WATCH_BOTTOM	-99		// the bottom of the watch's test box (as test_movewide.c's)
 
-static movewho_t	fake_who_copy;
-const movewho_t	*fake_who;			// what the last Movelevel_ServerStep was given to watch (a copy; NULL: none)
+static movewatch_player_t	fake_who_copy;
+const movewatch_player_t	*fake_who;			// the player the last Movelevel_ServerStep was given (a copy; NULL: none)
 
 // the server runs no movement module: its step is the engine's; a player watched gets a position test as the stuck
 // watch's, through who's trace, where the step ended, of a box whose bottom is at FAKE_WATCH_BOTTOM
-void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
 {
 	vec3_t	origin, mins = { -16, -16, FAKE_WATCH_BOTTOM }, maxs = { 16, 16, 32 };
 	int		i;
@@ -71,7 +71,7 @@ void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const 
 }
 
 // the player of slot cl, as the server names it to the movement watch
-void SV_MoveWho (client_t *cl, movewho_t *who)
+void SV_WatchWho (client_t *cl, movewatch_player_t *who)
 {
 	memset (who, 0, sizeof(*who));
 	who->slot = (int)(cl - svs.clients);

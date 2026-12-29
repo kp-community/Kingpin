@@ -18,27 +18,27 @@ See the GNU General Public License for more details.
 #include "cl_predcore.h"
 #include "cl_predwatch.h"
 
-// a position in 1/8 units as text: three %.12g numbers (19 characters at most each), two commas and the terminator
+// the buffer PredWatch_Eighths needs: three %.12g numbers (19 characters at most each), two commas and the terminator
 #define PREDWATCH_VEC	64
 
-// v, in 1/8 units, as units: exact, comma-separated
+// writes v (1/8 units) to buf (PREDWATCH_VEC bytes) as exact units, comma-separated; returns buf
 static const char *PredWatch_Eighths (char *buf, const int v[3])
 {
 	snprintf (buf, PREDWATCH_VEC, "%.12g,%.12g,%.12g", v[0] * 0.125, v[1] * 0.125, v[2] * 0.125);
 	return buf;
 }
 
-// the open miss episode ends at the check c: its pred.settled event, when its start was logged
+// ends the open miss episode, and logs pred.settled if its pred.miss was logged
 static void PredWatch_Settle (predwatch_t *w, const predcheck_t *c)
 {
 	if (!w->miss_quiet)
 		KPLOG (LA_MOVE, LL_DEBUG, "pred.settled", "srv_frame=%d episode=%d misses=%d max=%.12g span_ms=%d "
-			"first_frame=%d last_frame=%d", c->srv_frame, w->episode, w->misses, w->max * 0.125,
+			"first_frame=%d last_frame=%d", c->srv_frame, w->miss_episode, w->misses, w->miss_max * 0.125,
 			w->last_time - w->first_time, w->first_frame, w->last_frame);
-	w->missing = false;
+	w->miss_open = false;
 }
 
-// a miss at the check c: it opens an episode with its pred.miss event, or adds to the open one
+// a miss: opens an episode and logs pred.miss, or adds to the open episode
 static void PredWatch_Miss (predwatch_t *w, const predcheck_t *c)
 {
 	char	predicted[PREDWATCH_VEC], server[PREDWATCH_VEC], delta[PREDWATCH_VEC];
@@ -46,17 +46,17 @@ static void PredWatch_Miss (predwatch_t *w, const predcheck_t *c)
 
 	w->last_frame = c->srv_frame;
 	w->last_time = c->realtime;
-	if (w->missing)
+	if (w->miss_open)
 	{
 		w->misses++;
-		if (c->len > w->max)
-			w->max = c->len;
+		if (c->len > w->miss_max)
+			w->miss_max = c->len;
 		return;
 	}
-	w->episode++;
-	w->missing = true;
+	w->miss_episode++;
+	w->miss_open = true;
 	w->misses = 1;
-	w->max = c->len;
+	w->miss_max = c->len;
 	w->first_frame = c->srv_frame;
 	w->first_time = c->realtime;
 	w->miss_quiet = !KPLog_Limit (&w->miss_limit, c->realtime, MOVEWATCH_LOG_MSEC, &skipped);
@@ -64,10 +64,10 @@ static void PredWatch_Miss (predwatch_t *w, const predcheck_t *c)
 		KPLOG (LA_MOVE, LL_DEBUG, "pred.miss", "srv_frame=%d ack=%d predicted=%s server=%s delta=%s len=%.12g type=%d "
 			"mode=%d pm_flags=%d episode=%d skipped=%d", c->srv_frame, c->ack, PredWatch_Eighths (predicted, c->predicted),
 			PredWatch_Eighths (server, c->server), PredWatch_Eighths (delta, c->delta), c->len * 0.125, c->pm_type,
-			c->mode, c->pm_flags, w->episode, skipped);
+			c->mode, c->pm_flags, w->miss_episode, skipped);
 }
 
-// the check c found the prediction too far off to ease out: its pred.reset event
+// the prediction was too far off to ease out: logs pred.reset
 static void PredWatch_Reset (predwatch_t *w, const predcheck_t *c)
 {
 	char	predicted[PREDWATCH_VEC], server[PREDWATCH_VEC];
@@ -82,7 +82,7 @@ static void PredWatch_Reset (predwatch_t *w, const predcheck_t *c)
 
 void CL_PredWatchCheck (predwatch_t *w, const predcheck_t *c)
 {
-	if (w->missing && c->realtime - w->last_time >= PREDWATCH_SETTLE_MSEC)
+	if (w->miss_open && c->realtime - w->last_time >= PREDWATCH_SETTLE_MSEC)
 		PredWatch_Settle (w, c);
 	if (c->len > PRED_TELEPORT)
 	{
@@ -93,7 +93,7 @@ void CL_PredWatchCheck (predwatch_t *w, const predcheck_t *c)
 		PredWatch_Miss (w, c);
 }
 
-// the step's box at its end, in the client's world
+// tests the player's box where the step ended
 static trace_t PredWatch_Test (const predstep_t *s)
 {
 	vec3_t	at, mins, maxs;
@@ -104,14 +104,13 @@ static trace_t PredWatch_Test (const predstep_t *s)
 	return s->trace (at, mins, maxs, at);
 }
 
-// a stuck episode opens with the step s (tr, the test at its end): its move.stuck event, unless one was logged less than
-// MOVEWATCH_LOG_MSEC ago
-static void PredWatch_Stuck (predwatch_t *w, const predstep_t *s, const char *why, const trace_t *tr)
+// opens a stuck episode at step s and logs move.stuck, unless the rate limit skips it
+static void PredWatch_Stuck (predwatch_t *w, const predstep_t *s, movewatch_stuck_t why, const trace_t *tr)
 {
 	char	server[PREDWATCH_VEC];
 	int		skipped;
 
-	w->stuck = why;
+	w->stuck_why = why;
 	w->stuck_episode++;
 	w->stuck_steps = 1;
 	w->stuck_time = s->realtime;
@@ -121,13 +120,13 @@ static void PredWatch_Stuck (predwatch_t *w, const predstep_t *s, const char *wh
 		KPLOG (LA_MOVE, LL_INFO, "move.stuck", "side=client srv_frame=%d ack=%d why=%s episode=%d skipped=%d "
 			"at=%.12g,%.12g,%.12g box=%g,%g,%g>%g,%g,%g vel=%g,%g,%g type=%d mode=%d ground=%d contents=0x%x ent=%d "
 			"server_at=%s",
-			s->srv_frame, s->ack, why, w->stuck_episode, skipped, s->at[0], s->at[1], s->at[2], s->mins[0], s->mins[1],
-			s->mins[2], s->maxs[0], s->maxs[1], s->maxs[2], s->velocity[0], s->velocity[1], s->velocity[2], s->pm_type,
+			s->srv_frame, s->ack, Movewatch_StuckName (why), w->stuck_episode, skipped, s->at[0], s->at[1], s->at[2],
+			s->mins[0], s->mins[1], s->mins[2], s->maxs[0], s->maxs[1], s->maxs[2], s->velocity[0], s->velocity[1], s->velocity[2], s->pm_type,
 			s->mode, s->ground != 0, tr->contents, s->entity ? s->entity (tr->ent) : -1,
 			PredWatch_Eighths (server, s->server));
 }
 
-// the stuck episode ends with the step s: its move.free event, when its start was logged
+// ends the stuck episode, and logs move.free if its move.stuck was logged
 static void PredWatch_Free (predwatch_t *w, const predstep_t *s)
 {
 	if (!w->stuck_quiet)
@@ -135,10 +134,10 @@ static void PredWatch_Free (predwatch_t *w, const predstep_t *s)
 			"stuck_at=%.12g,%.12g,%.12g free_at=%.12g,%.12g,%.12g", s->srv_frame, w->stuck_episode, w->stuck_steps,
 			s->realtime - w->stuck_time,
 			w->stuck_at[0], w->stuck_at[1], w->stuck_at[2], s->at[0], s->at[1], s->at[2]);
-	w->stuck = NULL;
+	w->stuck_why = MOVEWATCH_NOT_STUCK;
 }
 
-// whether the step s ended somewhere else than the last one
+// whether step s ended at a different place from the step before
 static qboolean PredWatch_Moved (const predwatch_t *w, const predstep_t *s)
 {
 	return !w->stepped || s->at[0] != w->last_at[0] || s->at[1] != w->last_at[1] || s->at[2] != w->last_at[2];
@@ -146,7 +145,7 @@ static qboolean PredWatch_Moved (const predwatch_t *w, const predstep_t *s)
 
 void CL_PredWatchStep (predwatch_t *w, const predstep_t *s)
 {
-	const char	*why = NULL;
+	movewatch_stuck_t	why = MOVEWATCH_NOT_STUCK;
 	qboolean	clips = Movewatch_Clips (s->pm_type), moved = PredWatch_Moved (w, s);
 	trace_t		tr;
 
@@ -160,11 +159,11 @@ void CL_PredWatchStep (predwatch_t *w, const predstep_t *s)
 	else
 		w->still_msec = 0;
 
-	if (Movewatch_Ends (w->stuck, why, moved, clips))
+	if (Movewatch_Ends (w->stuck_why, why, moved, clips))
 		PredWatch_Free (w, s);
-	else if (w->stuck)
+	else if (w->stuck_why != MOVEWATCH_NOT_STUCK)
 		w->stuck_steps++;
-	else if (why)
+	else if (why != MOVEWATCH_NOT_STUCK)
 		PredWatch_Stuck (w, s, why, &tr);
 
 	w->stepped = true;

@@ -467,22 +467,21 @@ void CL_ServerCommand (const char *text)
 ===================
 CL_Mark_f
 
-mark [text]: a numbered note in the log at this moment of the game. Its text is the printable ASCII of what was typed,
-'"' made '\'', up to MARK_TEXT_MAX characters. In a running game (not a demo or cinematic) it also goes to the server
-as mark <n> "<text>", which logs it and passes it to the game. Logged at most once per MARK_LOG_MSEC; every one is
-sent.
+mark [text]: writes a numbered note to the log (at most one per MARK_LOG_MSEC). In a running game it also sends every
+mark to the server as mark <n> "<text>". The text keeps printable ASCII only, '"' made '\'', up to MARK_TEXT_MAX
+characters.
 ===================
 */
 static void CL_Mark_f (void)
 {
-	static int			count;
+	static int			marks;
 	static kplimit_t	limit;
 	char		text[MARK_TEXT_MAX + 1];
 	const char	*s;
 	int			skipped, len = 0;
-	qboolean	connected = cls.state == ca_active && !cl.attractloop;
+	qboolean	in_game = cls.state == ca_active && !cl.attractloop;
 
-	count++;
+	marks++;
 	for (s = Cmd_Args (); *s && len < MARK_TEXT_MAX; s++)
 		if (*s >= ' ' && *s <= '~')
 			text[len++] = *s == '"' ? '\'' : *s;
@@ -490,12 +489,12 @@ static void CL_Mark_f (void)
 
 	if (KPLog_Limit (&limit, cls.realtime, MARK_LOG_MSEC, &skipped))
 		KPLOG (LA_CORE, LL_INFO, "mark", "n=%d text=%s srv_frame=%d ack=%d out=%d pos=%.12g,%.12g,%.12g connected=%d"
-			" from_server=%d skipped=%d", count, KPLog_Q (text), cl.frame.serverframe,
+			" from_server=%d skipped=%d", marks, KPLog_Q (text), cl.frame.serverframe,
 			cls.netchan.incoming_acknowledged, cls.netchan.outgoing_sequence, cl.pred.origin[0], cl.pred.origin[1],
-			cl.pred.origin[2], connected, Cmd_FromServer (), skipped);
+			cl.pred.origin[2], in_game, Cmd_FromServer (), skipped);
 
-	if (connected)
-		CL_ServerCommand (va ("mark %d \"%s\"", count, text));
+	if (in_game)
+		CL_ServerCommand (va ("mark %d \"%s\"", marks, text));
 }
 
 void CL_Setenv_f( void )

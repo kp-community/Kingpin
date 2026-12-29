@@ -60,8 +60,8 @@ typedef struct
 	int			framenum;
 
 	char		name[MAX_QPATH];			// map name, or cinematic name
-	int			lev;						// the level's number in this process: one more at every level it spawns
-											// (SV_SpawnEntities; sv_lev; not KPNP's LEVEL serial)
+	int			lev;						// counts the levels this process has spawned, from 1 (the sv_lev cvar); not
+											// KPNP's LEVEL serial
 	struct cmodel_s		*models[MAX_MODELS];
 
 	char		configstrings[MAX_CONFIGSTRINGS][MAX_QPATH];
@@ -247,9 +247,9 @@ typedef struct client_s
 	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_VALUES_1): zero with the slot
 	pmstate_t		movestate;			// the player's movement state record (KP_DRAFT_MOVE_STATE_1): zero with the slot
 										// and at each level's start
-	movewatch_t		movewatch;			// what the movement watch keeps of the player (movewatch.h): zero with the slot,
-										// started afresh but for its totals at each level's start
-	kplimit_t		mark_limit;			// its mark lines' rate limit (MARK_LOG_MSEC): zero with the slot
+	movewatch_t		movewatch;			// the movement watch's state for the player (movewatch.h): zero with the slot,
+										// cleared but for its totals at each level's start
+	kplimit_t		mark_limit;			// rate limit of the player's mark lines (MARK_LOG_MSEC)
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -467,7 +467,7 @@ void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
 void SV_Nextserver (void);
 void SV_ExecuteClientMessage (client_t *cl);
 void SV_ClientThink (client_t *cl, usercmd_t *cmd);	// runs one of the client's commands, within its time budget
-void SV_MoveWho (client_t *cl, movewho_t *who);		// cl's player, for the movement watch of its steps (movewatch.h)
+void SV_WatchWho (client_t *cl, movewatch_player_t *who);	// fills who with cl's player, for the movement watch
 void SV_ClientEdict (client_t *cl);			// a client of the game level gets its player entity
 void SV_ClientBegin (client_t *cl);			// the client is spawned: the game's ClientBegin
 void SV_SetUserinfo (client_t *cl, const char *s, size_t len);	// the client's userinfo: s, at most len bytes of it

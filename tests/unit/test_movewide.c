@@ -23,7 +23,7 @@ See the GNU General Public License for more details.
 
 extern const char	*fake_ext_name;
 extern const void	*fake_ext_table;
-extern const movewho_t	*fake_who;
+extern const movewatch_player_t	*fake_who;
 
 #define TEST_SLOTS		4
 #define TEST_EDICTS		8

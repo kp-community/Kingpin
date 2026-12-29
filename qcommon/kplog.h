@@ -98,8 +98,9 @@ void		KPLog_Flush (void);
 #define LOG_KEEP_DEFAULT		"debug"				// log_keep: what the ring keeps
 #define CON_LOGLEVEL_DEFAULT	"info,perf=warn,move=warn"	// con_loglevel: perf and move only in the file and the ring
 #define LOG_MAX_MB_DEFAULT		1					// log_max_mb: the file's cap in MiB for records below a warning
-#define LOG_MAX_MB_MOST			1024				// and its most
-#define KPLOG_RUN_MAX			64					// run_id: the most characters of a run's identifier
+#define LOG_MAX_MB_MOST			1024				// log_max_mb: the largest value accepted
+#define KPLOG_RUN_MAX			64					// run_id: the longest identifier, in characters
+#define KPLOG_LINE_MAX			4096				// the longest text of a record, in bytes
 #define KPLOG_SECRETS			8					// the most secrets a configuration names
 #define KPLOG_MAX_PATH			1024				// the longest log file path, with its folder: a longer one is refused
 
@@ -123,7 +124,7 @@ typedef struct
 	const char	*secrets[KPLOG_SECRETS];	// texts written as *** there (the values of the password settings)
 	int			numsecrets;
 	const char	*run;						// the run's identifier ("": none)
-	int			max_mb;						// the file's cap in MiB (LOG_MAX_MB_DEFAULT to LOG_MAX_MB_MOST)
+	int			max_mb;						// the file's cap in MiB (1 to LOG_MAX_MB_MOST)
 } kplog_config_t;
 
 // the log takes a copy of cfg and keeps no pointer into it. A bad or over-long levels spec is warned about once and that
@@ -147,25 +148,31 @@ unsigned	KPLog_Count (int level);				// records of that level made so far (an ev
 double		KPLog_Time (void);						// seconds since KPLog_Init
 int64_t		KPLog_WallMs (void);					// UTC milliseconds since 1970
 
-// a rate limit on an event: at most one logged per msec of a clock the caller gives (milliseconds; it may wrap)
+// a rate limit for one kind of event, on a clock the caller gives in milliseconds (it may wrap)
 typedef struct
 {
-	int		next;		// the clock from which the next one is logged; 0: the next one is
-	int		skipped;	// not logged since the last one that was
+	unsigned	next;		// the clock from which the next event is logged; 0: log the next one
+	int			skipped;	// events skipped since the last one logged
 } kplimit_t;
 
-// nonzero: log this one, with *skipped the count not logged since the last one that was (then cleared). A zeroed
-// kplimit_t logs the first one
-static inline int KPLog_Limit (kplimit_t *l, int clock, int msec, int *skipped)
+// whether clock is before then, on a clock that wraps
+static inline int KPLog_Before (unsigned clock, unsigned then)
 {
-	if (l->next && (int)((unsigned)clock - (unsigned)l->next) < 0)
+	return clock - then >= 0x80000000u;
+}
+
+// nonzero if this event should be logged (at most one per msec); *skipped is then the number skipped since the last
+// one logged. A zeroed kplimit_t logs the first event
+static inline int KPLog_Limit (kplimit_t *l, unsigned clock, unsigned msec, int *skipped)
+{
+	if (l->next && KPLog_Before (clock, l->next))
 	{
 		l->skipped++;
 		return 0;
 	}
 	*skipped = l->skipped;
 	l->skipped = 0;
-	l->next = (int)((unsigned)clock + (unsigned)msec);
+	l->next = clock + msec;
 	return 1;
 }
 

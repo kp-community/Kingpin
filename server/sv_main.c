@@ -1227,7 +1227,7 @@ void SV_RunGameFrame (void)
 
 }
 
-// a dedicated server waits up to msec for a packet or a console line; the wait is no part of a hitch (kpperf.c)
+// a dedicated server waits up to msec for a packet or a console line; the wait is timed so it does not count as a hitch
 static void SV_Sleep (int msec)
 {
 	double	t = perf_on ? KPLog_Time () : 0;

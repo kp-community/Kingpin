@@ -71,7 +71,6 @@ static int		log_quiet;					// KPLog_SetQuiet
 
 #define RING_RECS	16384			// a power of two
 #define RING_TEXT	(1 << 20)		// a power of two
-#define MAX_LINE	4096
 #define MAX_SPEC	1024			// the longest levels spec: a longer one is refused
 
 #define FILE_WARN_ROOM		(3 << 20)		// past the file's cap (log_max_mb), warnings go on for this much more; errors always
@@ -91,7 +90,7 @@ static char		ring_text[RING_TEXT];
 static unsigned	text_next;
 
 // the line being assembled from fragments
-static char		pend[MAX_LINE];
+static char		pend[KPLOG_LINE_MAX];
 static int		pend_len, pend_active, pend_area, pend_level, pend_flags;
 
 // the file sink
@@ -104,7 +103,7 @@ static int		file_cap = LOG_MAX_MB_DEFAULT << 20;	// records below warn stop at t
 static int		file_dropped;				// records the cap kept out of the file (log.end)
 
 // the last record written to the file, and how often it came again since (written as log.repeats when another comes)
-static char		last_text[MAX_LINE];
+static char		last_text[KPLOG_LINE_MAX];
 static int		last_level, last_area, last_flags, last_frame, last_repeats;
 static double	last_t;
 
@@ -654,7 +653,7 @@ static void FileAppend (const char *s, int len)
 // one line in the file: the record through the privacy filter, counted against the size limits
 static void FileLine (double t, int frame, int level, int area, int flags, const char *text)
 {
-	char	line[MAX_LINE + 256], buf[MAX_LINE];
+	char	line[KPLOG_LINE_MAX + 256], buf[KPLOG_LINE_MAX];
 	int		n;
 
 	text = FileText (flags, text, buf, sizeof(buf));
@@ -669,7 +668,7 @@ static void FileLine (double t, int frame, int level, int area, int flags, const
 static void FileControl (const char *event, const char *fmt, ...)
 {
 	va_list	args;
-	char	text[MAX_LINE];
+	char	text[KPLOG_LINE_MAX];
 	int		n;
 
 	n = _snprintf (text, sizeof(text), "%s ", event);
@@ -719,7 +718,7 @@ static void FileRepeats (void)
 		FileLine (last_t, last_frame, last_level, last_area, last_flags | LF_EVENT, EndBuf (&b));
 	}
 	else
-		file_dropped += last_repeats - 1;	// FileRoom counted the line; it stood for this many records
+		file_dropped += last_repeats - 1;	// FileRoom counted one; the line stood for last_repeats records
 	last_repeats = 0;
 }
 
@@ -832,8 +831,8 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 		{
 			if (log_consink && KPLog_ConsoleWants (pend_area, pend_level, pend_flags))
 			{
-				char	frag[MAX_LINE];
-				int		k = n < MAX_LINE - 1 ? n : MAX_LINE - 1;
+				char	frag[KPLOG_LINE_MAX];
+				int		k = n < KPLOG_LINE_MAX - 1 ? n : KPLOG_LINE_MAX - 1;
 
 				memcpy (frag, s, k);
 				frag[k] = 0;
@@ -841,13 +840,13 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 			}
 			if (e[-1] != '\n' && e[-1] != '\r')
 			{
-				int k = n < MAX_LINE - 1 - pend_len ? n : MAX_LINE - 1 - pend_len;
+				int k = n < KPLOG_LINE_MAX - 1 - pend_len ? n : KPLOG_LINE_MAX - 1 - pend_len;
 				memcpy (pend + pend_len, s, k);
 				pend_len += k;
 			}
 			else
 			{
-				int k = n - 1 < MAX_LINE - 1 - pend_len ? n - 1 : MAX_LINE - 1 - pend_len;
+				int k = n - 1 < KPLOG_LINE_MAX - 1 - pend_len ? n - 1 : KPLOG_LINE_MAX - 1 - pend_len;
 				memcpy (pend + pend_len, s, k);
 				pend_len += k;
 			}
@@ -871,7 +870,7 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 void KPLog_Printf (int area, int level, const char *fmt, ...)
 {
 	va_list	args;
-	char	msg[MAX_LINE];
+	char	msg[KPLOG_LINE_MAX];
 
 	if (!log_inited)
 		KPLog_Init ();
@@ -888,7 +887,7 @@ void KPLog_Printf (int area, int level, const char *fmt, ...)
 
 static void EventFlagsV (int area, int level, int flags, const char *event, const char *fmt, va_list args)
 {
-	char	msg[MAX_LINE];
+	char	msg[KPLOG_LINE_MAX];
 	int		n;
 
 	if (!log_inited)
@@ -1143,7 +1142,7 @@ static const char *FileEnd (const char *path)
 // (last-run.prev.log)
 static void FileOpen (void)
 {
-	char		path[KPLOG_MAX_PATH], prev[KPLOG_MAX_PATH + 8], text[MAX_LINE];
+	char		path[KPLOG_MAX_PATH], prev[KPLOG_MAX_PATH + 8], text[KPLOG_LINE_MAX];
 	const char	*name = log_name, *end;
 	int			len = (int)strlen (name);
 	unsigned	seq;
@@ -1247,9 +1246,9 @@ static int RunValid (const char *run)
 	return len && len <= KPLOG_RUN_MAX && !run[len];
 }
 
-// the run's identifier and the file's cap in MiB from cfg, a bad one warned about once when it changed (before the lock
-// is taken: a warning is a print); returns the cap to use
-static int GivenFileLimits (const kplog_config_t *cfg)
+// takes the run's identifier and the file's cap from cfg, warning once about a bad value; returns the cap in MiB to
+// use. Called before the lock is taken, because a warning prints
+static int GivenRunAndCap (const kplog_config_t *cfg)
 {
 	const char	*run = cfg->run ? cfg->run : "";
 	int			valid = RunValid (run), max_mb = cfg->max_mb, bad_mb = max_mb < 1 || max_mb > LOG_MAX_MB_MOST;
@@ -1275,7 +1274,7 @@ void KPLog_Configure (const kplog_config_t *cfg)
 	if (!log_inited)
 		KPLog_Init ();
 	GivenLevels (cfg, levels);		// before the lock is taken: a bad spec's warning is a print
-	max_mb = GivenFileLimits (cfg);
+	max_mb = GivenRunAndCap (cfg);
 
 	KPLog_OsLock ();
 	file_cap = max_mb << 20;		// at once: a cap raised above what the file holds writes log.full again at the new one
@@ -1356,7 +1355,7 @@ int KPLog_Quiet (void)
 
 void KPLog_DumpRing (kplog_file_t *file)
 {
-	char		line[MAX_LINE + 256], text[MAX_LINE], buf[MAX_LINE];
+	char		line[KPLOG_LINE_MAX + 256], text[KPLOG_LINE_MAX], buf[KPLOG_LINE_MAX];
 	const char	*shown;
 	unsigned	seq, first;
 	rec_t		*r;
@@ -1368,7 +1367,7 @@ void KPLog_DumpRing (kplog_file_t *file)
 		if (!RecValid (seq))
 			continue;
 		r = &ring_recs[seq & (RING_RECS - 1)];
-		len = r->len < MAX_LINE - 1 ? r->len : MAX_LINE - 1;
+		len = r->len < KPLOG_LINE_MAX - 1 ? r->len : KPLOG_LINE_MAX - 1;
 		CopyOut (r->off, len, text);
 		shown = FileText (r->flags, text, buf, sizeof(buf));
 		if (!shown)

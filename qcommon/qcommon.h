@@ -544,8 +544,8 @@ void	Cmd_ForwardToServer (void);
 // so when they are typed in at the console, they will need to be forwarded.
 
 // mark: a player's note, logged by the client and the server and passed on to the game (cl_main.c, sv_user.c)
-#define MARK_TEXT_MAX	120		// a mark's text, at most
-#define MARK_LOG_MSEC	250		// marks logged at most one this often, per slot on the server and on the client
+#define MARK_TEXT_MAX	120		// the longest mark text, in characters
+#define MARK_LOG_MSEC	250		// marks are logged at most once in this time (per slot on the server)
 
 
 /*

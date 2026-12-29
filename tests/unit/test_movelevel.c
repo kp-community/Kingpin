@@ -935,9 +935,9 @@ static int Entity_Number (struct edict_s *ent)
 }
 
 // a KPNP player in slot 2, whose stuck record is record
-static movewho_t Who (movewatch_t *record)
+static movewatch_player_t Who (movewatch_t *record)
 {
-	movewho_t	who;
+	movewatch_player_t	who;
 
 	memset (&who, 0, sizeof(who));
 	who.record = record;
@@ -965,7 +965,7 @@ static int Events (const char *event)
 }
 
 // the declaring module on the server (PM_NORMAL is PM_Step's), the player bound with who, its steps in world
-static void Watch_Start (const movewho_t *who, pmove_t *pm, trace_t (*world) (vec3_t, vec3_t, vec3_t, vec3_t))
+static void Watch_Start (const movewatch_player_t *who, pmove_t *pm, trace_t (*world) (vec3_t, vec3_t, vec3_t, vec3_t))
 {
 	Reset ();
 	Decl_Start (MOVEDECL_COUNTER);
@@ -979,7 +979,7 @@ static void Watch_Start (const movewho_t *who, pmove_t *pm, trace_t (*world) (ve
 static void test_watch_solid (void)
 {
 	movewatch_t	record;
-	movewho_t	who = Who (&record);
+	movewatch_player_t	who = Who (&record);
 	pmove_t		pm;
 
 	memset (&record, 0, sizeof(record));
@@ -1015,7 +1015,7 @@ static void test_watch_held (void)
 {
 	testmodule_t	trap = Module_Trap (), copy = Module_Copy ();
 	movewatch_t		record;
-	movewho_t		who = Who (&record);
+	movewatch_player_t		who = Who (&record);
 	pmove_t			pm;
 
 	Reset ();
@@ -1043,7 +1043,7 @@ static void test_watch_held (void)
 static void test_watch_blocked (void)
 {
 	movewatch_t	record;
-	movewho_t	who = Who (&record);
+	movewatch_player_t	who = Who (&record);
 	pmove_t		pm;
 	int			i;
 
@@ -1067,7 +1067,7 @@ static void test_watch_blocked (void)
 static void test_watch_new_record (void)
 {
 	movewatch_t	record;
-	movewho_t	who = Who (&record);
+	movewatch_player_t	who = Who (&record);
 	pmove_t		pm;
 
 	memset (&record, 0, sizeof(record));
@@ -1089,7 +1089,7 @@ static void test_watch_new_record (void)
 static void test_watch_rate (void)
 {
 	movewatch_t	record;
-	movewho_t	who = Who (&record);
+	movewatch_player_t	who = Who (&record);
 	pmove_t		pm;
 	int			i;
 
@@ -1144,7 +1144,7 @@ static void test_failed_events (void)
 {
 	testmodule_t	trap = Module_Trap ();
 	movewatch_t		record;
-	movewho_t		who = Who (&record);
+	movewatch_player_t		who = Who (&record);
 	pmove_t			pm;
 	pmstep_t		step;
 	const char		*p;

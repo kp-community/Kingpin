@@ -865,7 +865,7 @@ static void Com_LogInit (void)
 	log_flush = Cvar_Get ("log_flush", "0", 0);
 	log_private = Cvar_Get ("log_private", "1", 0);
 	con_loglevel = Cvar_Get ("con_loglevel", CON_LOGLEVEL_DEFAULT, 0);	// not archived: a saved level would outlive a changed default
-	run_id = Cvar_Get ("run_id", "", CVAR_NOSET);		// the command line names a run, for the logs of every program in it
+	run_id = Cvar_Get ("run_id", "", CVAR_NOSET);		// names a test run, to match the logs of its programs
 	log_max_mb = Cvar_Get ("log_max_mb", va ("%d", LOG_MAX_MB_DEFAULT), 0);
 	perf_window = Cvar_Get ("perf_window", "10", 0);
 	perf_hitch_ms = Cvar_Get ("perf_hitch_ms", "50", 0);

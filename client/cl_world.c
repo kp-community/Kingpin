@@ -140,7 +140,7 @@ trace_t		CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t m
 	// check against world
 	t = CM_BoxTrace (start, end, mins, maxs, 0, clip->world_mask);
 	if (t.fraction < 1.0)
-		t.ent = (struct edict_s *)1;
+		t.ent = CL_WORLD_ENT;
 
 	// check all other solid models
 	CL_ClipMoveToEntities (w, start, mins, maxs, end, &ec, &t);

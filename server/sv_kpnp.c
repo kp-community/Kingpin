@@ -66,7 +66,7 @@ typedef struct
 	kpnp_conn_id	id;
 	char			name[32];		// its client's, for the connection's log events
 	client_kpnp_t	kpnp;			// its slot's state when it was closed, for the same
-	movewatch_totals_t	move;		// its player's stuck totals then, for the same
+	movewatch_totals_t	move;		// its player's stuck totals when it was closed
 } svk_closing_t;
 static svk_closing_t	closing[SVK_CLOSING_MAX];	// closed by the server, polled until their ending event
 static int			num_closing;
@@ -133,7 +133,7 @@ static void SVK_Poll (kpnp_conn_id c, client_t *cl, kpnp_time_us now)
 	SVK_FileRetry (cl);
 }
 
-// move: the player's stuck totals (NULL: none)
+// remembers a connection the server closed, with its client's name, state and stuck totals (move; NULL: none)
 static void SVK_Closing (kpnp_conn_id c, const char *name, const client_kpnp_t *k, const movewatch_totals_t *move)
 {
 	if (num_closing >= SVK_CLOSING_MAX)
@@ -147,8 +147,8 @@ static void SVK_Closing (kpnp_conn_id c, const char *name, const client_kpnp_t *
 	num_closing++;
 }
 
-// the state, the client's name and its player's stuck totals of a connection, in its slot or the closing list; NULL (and
-// "-" and NULL) for neither
+// a connection's state, client name and stuck totals, from its slot or the closing list; NULL, "-" and NULL when it
+// is in neither
 static client_kpnp_t *SVK_State (kpnp_conn_id c, const char **name, const movewatch_totals_t **move)
 {
 	client_t	*cl = SVK_Slot (c);

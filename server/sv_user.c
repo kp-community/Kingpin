@@ -1015,8 +1015,7 @@ static qboolean SV_IgnoredOverKpnp (const ucmd_t *u)
 	return true;
 }
 
-// a mark's number: argument 1 when it is all digits and fits an int (*first, where its text starts, is then 2), else 0
-// (*first 1)
+// a mark's number: argument 1 if it is all digits and fits an int, else 0. *first is the argument its text starts at
 static int SV_MarkNumber (int *first)
 {
 	const char	*s = Cmd_Argv (1);
@@ -1035,8 +1034,8 @@ static int SV_MarkNumber (int *first)
 	return n;
 }
 
-// c onto a mark's text (*len characters so far): false when it is left out, as it is not printable ASCII, is '"', or
-// the text is full
+// appends c to a mark's text; returns false, appending nothing, if c is not printable ASCII, is '"', or the text is
+// full
 static qboolean SV_MarkPut (char *text, int *len, int c)
 {
 	if (c < ' ' || c > '~' || c == '"' || *len >= MARK_TEXT_MAX)
@@ -1045,8 +1044,8 @@ static qboolean SV_MarkPut (char *text, int *len, int c)
 	return true;
 }
 
-// a mark's text in text (MARK_TEXT_MAX + 1 bytes): its arguments from first on, joined by spaces; whether a character
-// was left out
+// joins the arguments from first on, with spaces, into text (MARK_TEXT_MAX + 1 bytes); returns whether a character was
+// dropped
 static qboolean SV_MarkText (int first, char *text)
 {
 	const char	*s;
@@ -1069,13 +1068,13 @@ static qboolean SV_MarkText (int first, char *text)
 ==================
 SV_Mark
 
-A player's mark (a note it sends to find its moment in the logs): its event, at most one every MARK_LOG_MSEC of each
-slot, and the command made over in one form for the game: mark <n> "<text>"
+A player's mark, a note that finds a moment in the logs. Logs it (at most once per MARK_LOG_MSEC for each slot) and
+rewrites the command as mark <n> "<text>" for the game
 ==================
 */
 static void SV_Mark (void)
 {
-	movewho_t	who;
+	movewatch_player_t	who;
 	char		keys[MOVEWATCH_KEYS], text[MARK_TEXT_MAX + 1];
 	int			n, first, skipped;
 	qboolean	cut;
@@ -1084,7 +1083,7 @@ static void SV_Mark (void)
 	cut = SV_MarkText (first, text);
 	if (KPLog_Limit (&sv_client->mark_limit, svs.realtime, MARK_LOG_MSEC, &skipped))
 	{
-		SV_MoveWho (sv_client, &who);
+		SV_WatchWho (sv_client, &who);
 		KPLOG (LA_CORE, LL_INFO, "mark", "%s n=%d text=%s cut=%d pos=%.12g,%.12g,%.12g skipped=%d",
 			Movewatch_Keys (&who, keys, sizeof(keys)), n, KPLog_Q (text), cut, sv_player->s.origin[0],
 			sv_player->s.origin[1], sv_player->s.origin[2], skipped);
@@ -1205,7 +1204,7 @@ static void SV_AckFrame (client_t *cl, int lastframe)
 void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 
 {
-	movewho_t	who;
+	movewatch_player_t	who;
 
 	SV_AntilagThink (cl->edict, cmd->msec);
 	cl->commandMsec -= cmd->msec;
@@ -1216,37 +1215,36 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	SV_MoveWho (cl, &who);
+	SV_WatchWho (cl, &who);
 	Movelevel_ServerPlayer (&who, cl->snapfix, cl->movevalues, &cl->movestate);
 	ge->ClientThink (cl->edict, cmd);
 	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 }
 
-// an entity's number for the movement watch; -1 for NULL, -2 when ent does not point to the start of one of the game's
-// entities
+// an entity's number for the movement watch: -1 for NULL, -2 if ent is not the start of one of the game's entities
 static int SV_WatchEntity (struct edict_s *ent)
 {
-	uintptr_t	at = (uintptr_t)ent, base = (uintptr_t)ge->edicts, size = (uintptr_t)ge->edict_size;
+	uintptr_t	addr = (uintptr_t)ent, base = (uintptr_t)ge->edicts, size = (uintptr_t)ge->edict_size;
 
 	if (!ent)
 		return -1;
-	if (!base || ge->edict_size <= 0 || ge->num_edicts <= 0 || at < base || (at - base) % size
-		|| (at - base) / size >= (uintptr_t)ge->num_edicts)
+	if (!base || ge->edict_size <= 0 || ge->num_edicts <= 0 || addr < base || (addr - base) % size
+		|| (addr - base) / size >= (uintptr_t)ge->num_edicts)
 		return -2;
-	return (int)((at - base) / size);
+	return (int)((addr - base) / size);
 }
 
 // an entity's model for the movement watch: "-" none, the model table's name, or "#N" for an index past it
-static void SV_WatchModel (int model, char *out, int size)
+static void SV_WatchModel (int model, char *out, size_t size)
 {
 	const char	*name = model > 0 && model < MAX_MODELS ? sv.configstrings[CS_MODELS + model] : "";
 
 	if (!model)
 		name = "-";
 	if (name[0])
-		snprintf (out, (size_t)size, "%s", name);
+		snprintf (out, size, "%s", name);
 	else
-		snprintf (out, (size_t)size, "#%d", model);
+		snprintf (out, size, "#%d", model);
 }
 
 // an entity's description for the movement watch, from the part of edict_t the game shares
@@ -1275,7 +1273,7 @@ static void SV_WatchDescribe (struct edict_s *ent, movewatch_ent_t *out)
 		out->player = number - 1;
 }
 
-void SV_MoveWho (client_t *cl, movewho_t *who)
+void SV_WatchWho (client_t *cl, movewatch_player_t *who)
 {
 	memset (who, 0, sizeof(*who));
 	who->record = &cl->movewatch;

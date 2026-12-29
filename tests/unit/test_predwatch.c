@@ -146,7 +146,7 @@ static void test_clear (void)
 	Fake_Reset ();
 	kplog_max[LA_MOVE] = LL_DEBUG;
 	memset (&w, 0x5a, sizeof(w));
-	w.stuck = "solid";
+	w.stuck_why = MOVEWATCH_STUCK_SOLID;
 	CL_PredWatchClear (&w);
 	for (i = 0; i < sizeof(w); i++)
 		set += b[i] != 0;
@@ -164,7 +164,7 @@ static void test_exact (void)
 	watch_reset (&w);
 	CL_PredWatchCheck (&w, &c);
 	TEST_CHECK (fake_log[0] == 0);
-	TEST_CHECK (!w.missing && w.episode == 0);
+	TEST_CHECK (!w.miss_open && w.miss_episode == 0);
 }
 
 static void test_miss_episode (void)
@@ -190,14 +190,14 @@ static void test_miss_episode (void)
 	c = check_at (1749, 0);
 	CL_PredWatchCheck (&w, &c);
 	TEST_CHECK (count_of ("pred.miss") == 1 && count_of ("pred.settled") == 0);
-	TEST_CHECK (w.missing && w.misses == 3 && w.max == 40);
+	TEST_CHECK (w.miss_open && w.misses == 3 && w.miss_max == 40);
 
 	c = check_at (1750, 0);
 	CL_PredWatchCheck (&w, &c);
 	TEST_CHECK (strstr (fake_log, "pred.settled srv_frame=70 episode=1 misses=3 max=5 span_ms=250 first_frame=40 "
 		"last_frame=50\n") != NULL);
 	TEST_MSG ("%s", fake_log);
-	TEST_CHECK (!w.missing);
+	TEST_CHECK (!w.miss_open);
 }
 
 static void test_settle_on_late_miss (void)
@@ -213,7 +213,7 @@ static void test_settle_on_late_miss (void)
 	TEST_CHECK (strstr (fake_log, "pred.settled srv_frame=104 episode=1 misses=1 max=1 span_ms=0 ") != NULL);
 	TEST_CHECK (strstr (fake_log, "pred.miss srv_frame=104 ") != NULL && strstr (fake_log, "episode=2 skipped=0\n"));
 	TEST_MSG ("%s", fake_log);
-	TEST_CHECK (w.missing && w.episode == 2 && w.misses == 1);
+	TEST_CHECK (w.miss_open && w.miss_episode == 2 && w.misses == 1);
 }
 
 static void test_miss_limit (void)
@@ -232,7 +232,7 @@ static void test_miss_limit (void)
 	}
 	c = check_at (2000, 0);		// settles the second
 	CL_PredWatchCheck (&w, &c);
-	TEST_CHECK (w.episode == 2 && !w.missing);
+	TEST_CHECK (w.miss_episode == 2 && !w.miss_open);
 	TEST_CHECK (count_of ("pred.miss") == 1 && count_of ("pred.settled") == 1);
 	TEST_MSG ("%s", fake_log);
 
@@ -253,7 +253,7 @@ static void test_reset (void)
 	TEST_CHECK (strstr (fake_log, "pred.reset srv_frame=40 ack=100 predicted=19,0,24 server=100,0,24 len=81 teleport=1 "
 		"type=0 mode=0 skipped=0\n") == fake_log);
 	TEST_MSG ("%s", fake_log);
-	TEST_CHECK (!w.missing && w.episode == 0);
+	TEST_CHECK (!w.miss_open && w.miss_episode == 0);
 
 	c = check_at (1500, -(PRED_TELEPORT + 1));
 	CL_PredWatchCheck (&w, &c);
@@ -308,7 +308,7 @@ static void test_stuck_solid (void)
 	TEST_CHECK (strstr (fake_log, "move.free side=client srv_frame=42 episode=1 steps=3 span_ms=50 stuck_at=100,0,24 "
 		"free_at=99.5,0,24\n") != NULL);
 	TEST_MSG ("%s", fake_log);
-	TEST_CHECK (w.stuck == NULL);
+	TEST_CHECK (w.stuck_why == MOVEWATCH_NOT_STUCK);
 }
 
 static void test_stuck_blocked (void)
@@ -332,7 +332,7 @@ static void test_stuck_blocked (void)
 
 	s = step_at (1600, 50, false);			// no longer asking, still there: not free
 	CL_PredWatchStep (&w, &s);
-	TEST_CHECK (count_of ("move.free") == 0 && w.stuck != NULL);
+	TEST_CHECK (count_of ("move.free") == 0 && w.stuck_why != MOVEWATCH_NOT_STUCK);
 	s = step_at (1625, 51, true);			// it moves
 	CL_PredWatchStep (&w, &s);
 	TEST_CHECK (strstr (fake_log, "move.free side=client srv_frame=65 episode=1 steps=2 span_ms=125 stuck_at=50,0,24 "
@@ -350,7 +350,7 @@ static void test_blocked_gap (void)
 	CL_PredWatchStep (&w, &s);
 	s = step_at (3000, 50, true);			// two seconds later (a hitch, a pause): one command's time
 	CL_PredWatchStep (&w, &s);
-	TEST_CHECK (fake_log[0] == 0 && w.still_msec == STEP_MSEC && w.stuck == NULL);
+	TEST_CHECK (fake_log[0] == 0 && w.still_msec == STEP_MSEC && w.stuck_why == MOVEWATCH_NOT_STUCK);
 	TEST_MSG ("%s", fake_log);
 }
 
@@ -375,7 +375,7 @@ static void test_not_watched (void)
 	s = step_at (2110, 100, true);			// the spectator in the same solid: the episode ends
 	s.pm_type = PM_SPECTATOR;
 	CL_PredWatchStep (&w, &s);
-	TEST_CHECK (count_of ("move.free") == 1 && w.stuck == NULL);
+	TEST_CHECK (count_of ("move.free") == 1 && w.stuck_why == MOVEWATCH_NOT_STUCK);
 	s = step_at (2120, 100, true);
 	s.pm_type = PM_FREEZE;
 	CL_PredWatchStep (&w, &s);

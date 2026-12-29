@@ -143,34 +143,31 @@ static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *ste
 	PM_WidenState (&pm->s, w);
 }
 
-// the last sent command's step, which ran with sequence seq and left pm, *w and *state, kept in p for the prediction watch
+// keeps the result of the last sent command's step (sequence seq) in p, for the prediction watch
 static void CL_KeepStep (prediction_t *p, int seq, const pmove_t *pm, const pmwide_t *w, const pmstate_t *state)
 {
 	int		i;
 
-	p->end_seq = seq;
-	for (i = 0; i < 3; i++)
+	p->sent.seq = seq;
+	for (i=0 ; i<3 ; i++)
 	{
-		p->end[i] = w->origin[i] * 0.125;
-		p->velocity[i] = w->velocity[i] * 0.125;
+		p->sent.origin[i] = w->origin[i] * 0.125;
+		p->sent.velocity[i] = w->velocity[i] * 0.125;
 	}
-	VectorCopy (pm->mins, p->mins);
-	VectorCopy (pm->maxs, p->maxs);
-	p->pm_type = pm->s.pm_type;
-	p->mode = state->mode;
-	p->ground = pm->groundentity != NULL;
+	VectorCopy (pm->mins, p->sent.mins);
+	VectorCopy (pm->maxs, p->sent.maxs);
+	p->sent.pm_type = pm->s.pm_type;
+	p->sent.mode = state->mode;
+	p->sent.ground = pm->groundentity != NULL;
 }
 
 /*
 =================
 CL_Predict
 
-Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state (the
-position and velocity from in->basew: held in 32 bits with in->wide, else the classic move's 16-bit ones), and writes
-the result to p: the view origin and angles, the stair step, the vehicle angles, the origin after each command and the
-last sent command's step. Besides
-in and the movement's results, it reads only what it wrote to p before (the origins, and the commands whose stair step it
-has taken). Returns false when more than CMD_BACKUP commands are outstanding: p is left as it was.
+Predicts from the server's movement state in in (32-bit with in->wide, else 16-bit): runs the commands the server has
+not acknowledged, and the pending one, and writes the results to p. Besides in, it reads only what it wrote to p before.
+Returns false, leaving p as it was, when more than CMD_BACKUP commands are outstanding.
 =================
 */
 qboolean CL_Predict (const predin_t *in, prediction_t *p)

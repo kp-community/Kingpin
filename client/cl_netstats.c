@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  * idle rate, the ack delay (a server frame received to the first command that acknowledges it: what the server adds to the
  * ping it computes for us, cl->ping, which the game DLL sees as client->ping and a mod's anti-lag may rewind by), the
  * netgraph's round trip, dropped incoming packets, prediction misses, the fire presses with the time to the packet that
- * carried them, and the window's first and last server frames (which place it in the server's log). Each press is also a
+ * carried them, and the window's first and last server frames (to find it in the server's log). Each press is also a
  * debug event, net.shot.
  *
  * The events are in the perf area, so like perf.window they go to the log file and the ring but not to the console at the
@@ -180,8 +180,8 @@ void CL_NetStats_Received (void)
 	}
 }
 
-// a valid frame was parsed (cl_ents.c): the server times its ping from sending it to our first command that names it.
-// Its number is also the client's last snapshot's server frame for every log (perf_srv_frame)
+// a valid frame was parsed (cl_ents.c): remembers its number for the logs, and starts timing the ack delay (the server
+// measures our ping from this frame to our first command that names it)
 void CL_NetStats_ServerFrame (int serverframe)
 {
 	perf_srv_frame = serverframe;

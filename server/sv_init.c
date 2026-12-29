@@ -227,7 +227,7 @@ void SV_CreateBaseline (void)
 =================
 SV_CheckForSavegame
 
-Returns the game library's RunFrame calls it made
+Returns how many times it called the game library's RunFrame
 =================
 */
 static int SV_CheckForSavegame (void)
@@ -254,14 +254,14 @@ static int SV_CheckForSavegame (void)
 	// get configstrings and areaportals
 	SV_ReadLevelFile ();
 
-	if (sv.loadgame)
-		return 0;
-
-	// coming back to a level after being in a different
-	// level, so run it for ten seconds
-	for (i=0 ; i<10000/svs.frame_msec ; i++)
-		ge->RunFrame ();
-	return i;
+	if (!sv.loadgame)
+	{	// coming back to a level after being in a different
+		// level, so run it for ten seconds
+		for (i=0 ; i<10000/svs.frame_msec ; i++)
+			ge->RunFrame ();
+		return i;
+	}
+	return 0;
 }
 
 
@@ -354,9 +354,9 @@ static void SV_MulticastInit (void)
 ==================
 SV_SpawnEntities
 
-The game library spawns the level's entities. Before it, the level gets its number in this process (sv_lev, which the
-library may read) and wide movement starts the level (a wide level can be served only for a game, when KPNP can serve
-it); during it, the library may declare the level wide
+Gives the level its number (sv_lev, which the game may read) and starts wide movement, then has the game spawn the
+level's entities; the game may declare the level wide while it does. A wide level can be served only for a game, when
+KPNP can serve it
 ==================
 */
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
@@ -389,22 +389,20 @@ static void SV_DecideLevel (server_state_t serverstate)
 	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
 }
 
-// the level has started: its move.level event. settle_frames: the game library's RunFrame calls after its two settling
-// ones and before server frame 1. The offset counts the RunFrame calls of this load only: a game whose frame count a
-// saved level restores is that much further on
-static void SV_LevelStarted (int settle_frames)
+// logs move.level for the level just started; game_frames: the game library's RunFrame calls before server frame 1
+static void SV_LevelStarted (int game_frames)
 {
 	mllevel_t	level;
 
 	level.lev = sv.lev;
 	level.map = sv.name;
 	level.fps = SV_SERVER_FPS;
-	level.game_frame_offset = 2 + settle_frames;
+	level.game_frame_offset = game_frames;
 	Movelevel_ServerLevel (&level);
 }
 
-// a client slot as a level starts: its player reconnects, its movement state record starts afresh, its stuck episode
-// ends and its mark lines' limit starts again with the server's clock
+// resets a client slot for a new level: its player reconnects, and its movement state, movement watch and mark limit
+// start again
 static void SV_SlotLevelStart (client_t *cl)
 {
 	if (cl->state > cs_connected)
@@ -420,7 +418,7 @@ static void SV_SlotLevelStart (client_t *cl)
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
 {
 	unsigned	checksum;
-	int			airaccel;
+	int			airaccel, game_frames;
 	double		t1;
 
 	SV_LoadInfoBegin (server, serverstate, loadgame);
@@ -523,6 +521,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	// run two frames to allow everything to settle
 	ge->RunFrame ();
 	ge->RunFrame ();
+	game_frames = 2;
 
 	// all precaches are complete
 	sv.state = serverstate;
@@ -534,7 +533,8 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	SV_CreateBaseline ();
 
 	// check for a savegame
-	SV_LevelStarted (SV_CheckForSavegame ());
+	game_frames += SV_CheckForSavegame ();
+	SV_LevelStarted (game_frames);
 
 	// set serverinfo variable
 	Cvar_FullSet ("mapname", sv.name, CVAR_SERVERINFO | CVAR_NOSET);

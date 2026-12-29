@@ -32,6 +32,7 @@ See the GNU General Public License for more details.
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
+#include "../../client/cl_world.h"
 #include "../../client/cl_predcore.h"
 
 #define FLOOR_Z		192			// the origin of a standing player on the floor, in 1/8 units (24 world units)
@@ -71,7 +72,7 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 		tr.allsolid = tr.startsolid = true;
 		tr.fraction = 0;
 		VectorCopy (start, tr.endpos);
-		tr.ent = (struct edict_s *)1;
+		tr.ent = CL_WORLD_ENT;
 		return tr;
 	}
 	VectorCopy (start, last);
@@ -105,7 +106,7 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 			tr.plane.normal[2] = 0;
 			tr.plane.normal[0] = end[0] > start[0] ? -1.0f : 1.0f;
 		}
-		tr.ent = (struct edict_s *)1;
+		tr.ent = CL_WORLD_ENT;
 		return tr;
 	}
 	return tr;
@@ -198,9 +199,9 @@ static int same_pred (const prediction_t *a, const prediction_t *b)
 		&& a->step == b->step && a->step_time == b->step_time && same_vec (a->vehicle_vec, b->vehicle_vec)
 		&& !memcmp (a->origins, b->origins, sizeof(a->origins))
 		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq
-		&& a->end_seq == b->end_seq && same_vec (a->end, b->end) && same_vec (a->mins, b->mins)
-		&& same_vec (a->maxs, b->maxs) && same_vec (a->velocity, b->velocity) && a->pm_type == b->pm_type
-		&& a->mode == b->mode && a->ground == b->ground;
+		&& a->sent.seq == b->sent.seq && same_vec (a->sent.origin, b->sent.origin) && same_vec (a->sent.mins, b->sent.mins)
+		&& same_vec (a->sent.maxs, b->sent.maxs) && same_vec (a->sent.velocity, b->sent.velocity)
+		&& a->sent.pm_type == b->sent.pm_type && a->sent.mode == b->sent.mode && a->sent.ground == b->sent.ground;
 }
 
 static int same_in (const predin_t *a, const predin_t *b)
@@ -626,18 +627,19 @@ static void test_kept_step (void)
 
 	commands (&in, 2, 400, 10);
 	TEST_CHECK (predict (&in, &p));
-	TEST_CHECK (p.end_seq == 12);
-	TEST_CHECK (p.end[0] == p.origins[12][0] * 0.125f && p.end[1] == 0 && p.end[2] == 24);
-	TEST_CHECK (p.end[0] > 0 && p.velocity[0] > 0 && p.velocity[2] == 0);
-	TEST_CHECK (p.mins[0] == -16 && p.mins[2] == -24 && p.maxs[0] == 16 && p.maxs[2] == 48);
-	TEST_CHECK (p.pm_type == PM_NORMAL && p.mode == PM_NORMAL && p.ground);
+	TEST_CHECK (p.sent.seq == 12);
+	TEST_CHECK (p.sent.origin[0] == p.origins[12][0] * 0.125f && p.sent.origin[1] == 0 && p.sent.origin[2] == 24);
+	TEST_CHECK (p.sent.origin[0] > 0 && p.sent.velocity[0] > 0 && p.sent.velocity[2] == 0);
+	TEST_CHECK (p.sent.mins[0] == -16 && p.sent.mins[2] == -24 && p.sent.maxs[0] == 16 && p.sent.maxs[2] == 48);
+	TEST_CHECK (p.sent.pm_type == PM_NORMAL && p.sent.mode == PM_NORMAL && p.sent.ground);
 
 	in.pending.forwardmove = 400;
 	in.pending.msec = 10;
 	in.pending_msec = 10;
 	TEST_CHECK (predict (&in, &pending));
 	TEST_CHECK (pending.origin[0] > p.origin[0]);
-	TEST_CHECK (pending.end_seq == 12 && same_vec (pending.end, p.end) && same_vec (pending.velocity, p.velocity));
+	TEST_CHECK (pending.sent.seq == 12 && same_vec (pending.sent.origin, p.sent.origin)
+		&& same_vec (pending.sent.velocity, p.sent.velocity));
 }
 
 static void test_kept_step_none (void)
@@ -645,14 +647,14 @@ static void test_kept_step_none (void)
 	predin_t		in = in_default ();
 	prediction_t	p = pred_default ();
 
-	p.end_seq = 5;
-	p.end[0] = 7;
+	p.sent.seq = 5;
+	p.sent.origin[0] = 7;
 	TEST_CHECK (predict (&in, &p));			// every command acknowledged
-	TEST_CHECK (p.end_seq == 5 && p.end[0] == 7);
+	TEST_CHECK (p.sent.seq == 5 && p.sent.origin[0] == 7);
 	commands (&in, 2, 400, 10);
 	in.move = NULL;							// prediction off
 	TEST_CHECK (predict (&in, &p));
-	TEST_CHECK (p.end_seq == 5 && p.end[0] == 7);
+	TEST_CHECK (p.sent.seq == 5 && p.sent.origin[0] == 7);
 }
 
 static void test_move_frac (void)

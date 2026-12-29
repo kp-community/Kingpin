@@ -128,29 +128,29 @@ static qboolean MC_Floats (const uint32_t *args, float *v, int count, float limi
 	return true;
 }
 
-// a trace of the step counted in t: kept as the last, and as the last stopped when it stopped short
+// adds one trace to t's counts and keeps it as the last trace, and as the last stopped one if it stopped short
 static void MC_Tally (movecode_traces_t *t, const trace_t *tr, const vec3_t start, const vec3_t mins, const vec3_t maxs,
 	const vec3_t end)
 {
-	movecode_trace_t	*k = &t->last;
+	movecode_trace_t	*last = &t->last;
 
 	VectorCopy (tr->endpos, t->ends[t->traces % MOVECODE_ENDS]);
 	t->traces++;
 	t->startsolid += tr->startsolid != 0;
 	t->allsolid += tr->allsolid != 0;
-	VectorCopy (start, k->start);
-	VectorCopy (end, k->end);
-	VectorCopy (mins, k->mins);
-	VectorCopy (maxs, k->maxs);
-	VectorCopy (tr->endpos, k->endpos);
-	VectorCopy (tr->plane.normal, k->normal);
-	k->fraction = tr->fraction;
-	k->contents = tr->contents;
-	k->ent = tr->ent;
+	VectorCopy (start, last->start);
+	VectorCopy (end, last->end);
+	VectorCopy (mins, last->mins);
+	VectorCopy (maxs, last->maxs);
+	VectorCopy (tr->endpos, last->endpos);
+	VectorCopy (tr->plane.normal, last->normal);
+	last->fraction = tr->fraction;
+	last->contents = tr->contents;
+	last->ent = tr->ent;
 	if (tr->fraction < 1)
 	{
 		t->stopped = true;
-		t->stop = *k;
+		t->stop = *last;
 	}
 }
 

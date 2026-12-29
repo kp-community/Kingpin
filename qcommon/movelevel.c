@@ -45,7 +45,7 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
-	movewho_t	who;			// the player whose command runs, for the movement watch; who.record NULL: none
+	movewatch_player_t	who;			// the player whose command runs, for the movement watch; who.record NULL: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
 	struct
@@ -121,17 +121,15 @@ void Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words)
 ==================
 Movelevel_Failed
 
-A step in m failed (why): one more failure, and at the first and then each time the count doubles, its line and its
-move.fail event. server: a step of the server's (else the client's); who: its player (NULL or who->record NULL: none,
-the event is written without its keys)
+Counts a failed step in m; at the 1st, 2nd, 4th, 8th... failure it prints a line and logs move.fail. server: the step
+was the server's; who: its player (NULL: none, and the event has no player keys)
 ==================
 */
 static void Movelevel_Failed (mlmodule_t *m, const pmove_t *pm, const pmstep_t *step, const pmstate_t *state,
-	qboolean server, const movewho_t *who, const char *why)
+	qboolean server, const movewatch_player_t *who, const char *why)
 {
 	char	keys[MOVEWATCH_KEYS] = "", mode[16] = "-";
-	float	pos[3];
-	int		i;
+	vec3_t	pos;
 
 	m->failures++;
 	if (m->failures & (m->failures - 1))
@@ -148,17 +146,15 @@ static void Movelevel_Failed (mlmodule_t *m, const pmove_t *pm, const pmstep_t *
 	}
 	if (who && who->record)
 		Movewatch_Keys (who, keys, sizeof(keys));
-	for (i = 0; i < 3; i++)
-		pos[i] = (step->wide ? step->wide->origin[i] : pm->s.origin[i]) * 0.125f;
+	Movewatch_Origin (pm, step, pos);
 	KPLOG (LA_MOVE, LL_INFO, "move.fail", "side=server%s%s failures=%u why=%s type=%d mode=%s pos=%.12g,%.12g,%.12g",
 		keys[0] ? " " : "", keys, m->failures, KPLog_Q (why), pm->s.pm_type, mode, pos[0], pos[1], pos[2]);
 }
 
-// one step in m of the player whose record is state (NULL: none): a movement type the module does not run is PM_Step's;
-// the module steps a copy of the record, which becomes the record only when the step succeeds; a failed step holds the
-// player in place (Movelevel_Failed: server, who). Which ran
+// runs one step in m and returns which kind ran. A movement type the module does not run goes to PM_Step. The module
+// steps a copy of state (NULL: none), kept only if the step succeeds; a failed step holds the player in place
 static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, qboolean server,
-	const movewho_t *who)
+	const movewatch_player_t *who)
 {
 	char		why[MOVELEVEL_WHY];
 	pmstate_t	stepped;
@@ -183,7 +179,7 @@ static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step
 }
 
 // one server step of the player who (NULL or who->record NULL: none, not watched)
-static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
+static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
 {
 	movewatch_step_t	s;
 
@@ -333,7 +329,7 @@ void Movelevel_ServerStop (void)
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
 }
 
-void Movelevel_ServerPlayer (const movewho_t *who, qboolean snap_nearest, const int *values, pmstate_t *state)
+void Movelevel_ServerPlayer (const movewatch_player_t *who, qboolean snap_nearest, const int *values, pmstate_t *state)
 {
 	if (who)
 		ml_server.who = *who;
@@ -366,7 +362,7 @@ void Movelevel_Server (pmove_t *pm)
 	Movelevel_ServerRun (pm, &step, ml_server.state, &ml_server.who);
 }
 
-void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who)
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
 {
 	if (ml_server.m.code)
 		Movelevel_ServerRun (pm, step, state, who);

@@ -15,24 +15,21 @@ See the GNU General Public License for more details.
 /*
  * kpperf.c: the perf area's window events (new in this engine, not in the original game).
  *
- * Every perf_window seconds (default 10) one wide event, perf.window, says how the frames of that window went: their count
- * and rate, the average and the 50th/95th/99th percentile and worst frame time (a dedicated server's wait for its next
- * frame included), the frames over perf_hitch_ms (that wait left out), and where
- * the time of an average frame went (server, game, client, renderer), and the 50th/95th/99th percentile of the time from
- * one buffer swap to the next (with vsync the swap waits for the display, so that is close to the display's cadence;
- * without it, it is when the frames were handed over), the window message pumps: the most time one frame spent in
- * them and their total, and the most messages one frame had, and the server's time sending to its protocol 32 and its
- * KPNP clients, the window's sums (KPNP's tick in the latter), with the most slots of each it sent to in one pass. It
- * is written when a window is over; a map load starts a fresh one (its frames would be one long hitch). Collected only
- * while something wants perf at info (the log ring does by default: a crash report then has the recent windows); the
- * cost is a few counter reads per frame. With perf at debug, a frame over perf_hitch_ms is also written on its own as
- * frame.hitch, with its parts and the server frames of both sides, at most one a second.
+ * Every perf_window seconds (default 10) one event, perf.window, says how that window's frames went: their count and
+ * rate; the average, percentile and worst frame times; the frames over perf_hitch_ms; where an average frame's time
+ * went (server, game, client, renderer); the time from one buffer swap to the next; the message pumps; and the server's
+ * time sending to its protocol 32 and KPNP clients. A dedicated server's wait for its next frame counts in the frame
+ * times but not as a hitch. A map load starts a fresh window (its frames would be one long hitch).
+ *
+ * With perf at debug, each hitch is also logged as frame.hitch (at most one a second), with the frame's parts and the
+ * server frame numbers of both sides. Nothing is collected unless something wants perf at info (the log ring does by
+ * default, so a crash report has the recent windows); the cost is a few counter reads per frame.
  */
 #include "qcommon.h"
 #include <inttypes.h>
 
 #define PERF_MAX_SAMPLES	8192		// frame times kept per window for the percentiles (beyond that only sum and max)
-#define HITCH_LOG_MSEC		1000		// frame.hitch written at most one this often
+#define HITCH_LOG_MSEC		1000		// frame.hitch is logged at most once in this time
 
 int		perf_on;					// set each frame: perf windows are being collected
 double	perf_real_ms, perf_clock_ms, perf_cmd_real_ms, perf_cmd_ms;	// the clocks' check (cl_main.c), see Perf_Report
@@ -142,14 +139,13 @@ static void Perf_Report (double now, float hitch_ms, const char *map)
 			perf_real_ms * 0.001, frames / secs);
 }
 
-// the frame just over took dt seconds. At hitch_ms or more without a dedicated server's wait in it, it is a hitch: counted
-// for the window, and with perf at debug written as frame.hitch with the frame's parts, at most one per HITCH_LOG_MSEC.
-// Then its parts are cleared for the next frame
+// counts the frame just over (dt seconds) as a hitch if it took hitch_ms or more, a dedicated server's wait left out,
+// and logs frame.hitch for it at perf debug. Then clears the frame's parts for the next frame
 static void Perf_Hitch (double now, double dt, float hitch_ms, const char *map)
 {
-	double	pump_us = perf_pump_us + perf_pump2_us - hitch_pump_us;		// the pumps in dt: in the frame and the main loop's after it
-	int		clock_ms = (int)(unsigned)(int64_t)(now * 1000.0);		// KPLog_Limit's clock: it wraps
-	int		skipped;
+	double		pump_us = perf_pump_us + perf_pump2_us - hitch_pump_us;	// the pumps in dt, the main loop's included
+	unsigned	clock_ms = (unsigned)(uint64_t)(now * 1000.0);		// KPLog_Limit's clock: it wraps
+	int			skipped;
 
 	if ((dt - kept.sleep_s) * 1000.0 >= hitch_ms)
 	{

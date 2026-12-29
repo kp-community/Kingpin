@@ -50,11 +50,11 @@ pmovefn_t	Movelevel_ServerStart (const char *path);
 // Movelevel_ServerPlayer with it: an error can long-jump out of the library's ClientThink, and the slots go with the game
 void		Movelevel_ServerStop (void);
 
-// the server: the player whose command runs (SV_ClientThink, around the game library's ClientThink): who it is, for the
-// movement watch (movewatch.h; copied), its rounding, which pm_snap_nearest takes, its slot's movement values
-// (PM_NUM_VALUES), which each step of the server's module reads, and its slot's movement state record, which each step
-// reads and writes. (NULL, false, NULL, NULL) after the command: a step then reads zeros, keeps nothing and is not watched
-void		Movelevel_ServerPlayer (const movewho_t *who, qboolean snap_nearest, const int *values, pmstate_t *state);
+// the server: sets the player whose command is about to run (SV_ClientThink, around the game's ClientThink): who it is
+// for the movement watch (copied), its rounding, its movement values and its state record. Call it with
+// (NULL, false, NULL, NULL) after the command
+void		Movelevel_ServerPlayer (const movewatch_player_t *who, qboolean snap_nearest, const int *values,
+	pmstate_t *state);
 
 // the server: the movement values and state words (PM_STATE_WORDS) that go with the protocol 32 frame it sends the
 // local client now, kept for that client's prediction until the next such frame
@@ -63,10 +63,9 @@ void		Movelevel_ServerLocalRecords (const int *values, const int *state);
 // the game library's Pmove while the server's module is loaded
 void		Movelevel_Server (pmove_t *pm);
 
-// the server: one step of the movement it runs, the module while one is loaded, else PM_Step; for the wide Pmove
-// (game/kp_move_wide.h), whose step names its rounding and moves its 32-bit position (step->wide), with state the
-// named player's record (NULL: none), watched for who (NULL: not watched) while a module is loaded
-void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who);
+// the server: one step for the wide Pmove (game/kp_move_wide.h): the module's while one is loaded, else PM_Step.
+// state is the player's record (NULL: none); who is the player to watch (NULL: none)
+void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who);
 
 // the server module's movement values (*values) and state record's words (*words), as it declares them; false and 0,
 // 0 when the server runs none
@@ -93,14 +92,14 @@ const byte	*Movelevel_ServerFile (int *length, const byte **hash);
 // a level the server started, for its move.level event
 typedef struct
 {
-	int			lev;					// its serial (sv_lev)
+	int			lev;					// its number in this process (sv_lev)
 	const char	*map;
 	int			fps;					// the server's frames a second
-	int			game_frame_offset;		// the game library's RunFrame calls before server frame 1 in this load (a level
-										// restored from a save adds the frames its game had counted)
+	int			game_frame_offset;		// RunFrame calls made before server frame 1 while this level loaded (not the
+										// frames a saved level's game had counted)
 } mllevel_t;
 
-// the server: a level started (the end of SV_SpawnServer); its move.level event, with the movement the server runs
+// the server: logs move.level for the level that has just started
 void		Movelevel_ServerLevel (const mllevel_t *level);
 
 // the client: its connection is to the local server (local) or to another; on a local one it predicts with the server's
@@ -116,7 +115,7 @@ qboolean	Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 // the client: the connection closed; lets the selected module go and selects PM_Step
 void		Movelevel_ClientClear (void);
 
-// the client: whether its movement this level is a module, loaded: the local server's, or the level's
+// the client: whether it predicts with a loaded module (the local server's, or the level's)
 qboolean	Movelevel_ClientRunsModule (void);
 
 // the client: a protocol 32 frame's movement values (PM_NUM_VALUES) and state words (PM_STATE_WORDS): on a local
