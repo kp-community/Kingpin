@@ -17,10 +17,16 @@ RUN mkdir /tmp/sdl && tar -xzf /tmp/sdl.tar.gz -C /tmp/sdl --strip-components=1 
 		-DCMAKE_INSTALL_LIBDIR=lib -DSDL_TEST_LIBRARY=OFF \
 	&& cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --strip
 
+# libkpnp, built into the engine (KP_KPNP_DIR): the same tag as build.yml's KPNP_REF
+ARG KPNP_REF=v0.4.0
+ADD --checksum=sha256:83bcb1c468322f02fd8b94829e35bcf304a917fcb08edb453b0f957676498982 \
+	https://github.com/kp-community/kp-network-protocol/archive/refs/tags/$KPNP_REF.tar.gz /tmp/kpnp.tar.gz
+RUN mkdir /kpnp && tar -xzf /tmp/kpnp.tar.gz -C /kpnp --strip-components=1
+
 COPY . /src
 WORKDIR /src
 ARG COMMIT
-RUN : "${COMMIT:?}" && cmake --preset linux-gcc -DCMAKE_C_COMPILER=$CC -DSDL3_ROOT=/opt/sdl3 \
+RUN : "${COMMIT:?}" && cmake --preset linux-gcc -DKP_KPNP_DIR=/kpnp -DCMAKE_C_COMPILER=$CC -DSDL3_ROOT=/opt/sdl3 \
 		-DKP_BUILDID_OVERRIDE=$(echo $COMMIT | cut -c1-12) \
 	&& cmake --build --preset linux-gcc && cmake --install build/linux-gcc --prefix /package
 
@@ -44,6 +50,9 @@ RUN : "${SOURCE_URL:?}" "${SOURCE_DATE_EPOCH:?}" \
 		"The complete corresponding source code of this release, the renderer included (ref_gl/), is available at:" \
 		"$SOURCE_URL" "WAMR's source is part of it (thirdparty/wamr/)." "" \
 		"libSDL3.so.0 is SDL $SDL3_VERSION (see SDL3-LICENSE.txt): https://github.com/libsdl-org/SDL" \
+		"The engine program includes libkpnp $KPNP_REF, the Kingpin Network Protocol library: its implementation under the" \
+		"GPL, version 2 or later, its interface headers under the MIT licence (in each header):" \
+		"https://github.com/kp-community/kp-network-protocol/tree/$KPNP_REF" "" \
 		> /package/SOURCE.txt \
 	&& mkdir /out && cd /package && tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -c * \
 		| gzip -9n > /out/kingpin-$version-linux-x86_64.tar.gz

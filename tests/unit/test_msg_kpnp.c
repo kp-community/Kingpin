@@ -177,9 +177,21 @@ static void test_fields_match (void)
 	TEST_CHECK (desc[0].row_size == sizeof(usercmd_t));
 }
 
+// whether name is one of the first count fields of the class
+static bool declared_among (const kpnp_class_desc *desc, size_t count, const char *name)
+{
+	size_t	i;
+
+	for (i = 0; i < count && i < desc->field_count; i++)
+		if (!strcmp (desc->fields[i].bind->name, name))
+			return true;
+	return false;
+}
+
 // each class and field is one the registry holds (16), declared as its type allows (7.4), an index field naming the
-// registry's table; the fields come in the registry's recommended order (7.2). The classes of a level without a movement
-// module: the movement values are not in the registry yet (player_values checks them)
+// registry's table; the fields come in the registry's recommended order (7.2), except kp.entity's, which are its
+// recommended fields in the order a busy server changes them. The classes of a level without a movement module: the
+// movement values are not in the registry yet (player_values checks them)
 static void test_registry (void)
 {
 	const kpnp_class_desc	*desc;
@@ -188,7 +200,7 @@ static void test_registry (void)
 	const char *const		*order;
 	const msgk_table_t		*tables;
 	size_t					num, c, i, ordered;
-	bool					rest;
+	bool					rest, own_order;
 	int						num_tables;
 
 	desc = MSG_KpnpClasses (0, 0, 0, &num);
@@ -199,6 +211,7 @@ static void test_registry (void)
 		TEST_CHECK (kpnp_reg_class_kind (desc[c].name) == (kpnp_class_kind)desc[c].kind);
 		order = kpnp_reg_order (desc[c].name, &ordered, &rest);
 		TEST_CHECK (order && ordered <= desc[c].field_count && (rest || ordered == desc[c].field_count));
+		own_order = !strcmp (desc[c].name, "kp.entity");
 		for (i = 0; i < desc[c].field_count; i++)
 		{
 			f = &desc[c].fields[i];
@@ -211,7 +224,10 @@ static void test_registry (void)
 			if (reg->type == KPNP_FT_INDEX)
 				TEST_CHECK_ (f->param >= 1 && f->param <= (uint64_t)num_tables
 					&& !strcmp (tables[f->param - 1].name, reg->table), "%s names %s", f->bind->name, reg->table);
-			if (order && i < ordered)
+			if (order && i < ordered && own_order)
+				TEST_CHECK_ (declared_among (&desc[c], ordered, order[i]), "%s is among the first %d fields", order[i],
+					(int)ordered);
+			else if (order && i < ordered)
 				TEST_CHECK_ (!strcmp (order[i], f->bind->name), "field %d is %s, recommended %s", (int)i, f->bind->name,
 					order[i]);
 		}

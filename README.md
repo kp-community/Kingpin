@@ -179,11 +179,12 @@ The configure option `KP_KPNP_DIR` names a checkout of libkpnp, the library of t
 (KP-RFC 0003), and builds it into the engine and the test host. libkpnp is published at
 https://github.com/kp-community/kp-network-protocol; the engine is pinned to the release tag that `KPNP_REF` in
 `.github/workflows/build.yml` names, which CI checks out; `.github/workflows/release.yml` builds the installer's two
-engines with the same tag (its own `KPNP_REF`, kept equal). The option is empty by default, and the engine is then
-built without it: a single-player game and a listen server's own player then play over protocol 32. With the library
-they play over KPNP through an in-memory loopback, whatever `sv_kpnp` and `maxclients` say; `cl_kpnp 0` keeps them on
-protocol 32. The library takes the engine's code generation flags, and builds with the compiler's default warnings.
-The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 2). At start-up it
+engines with the same tag (its own `KPNP_REF`, kept equal), and `tools/linux/Dockerfile` builds the Linux package
+with the same tag (its `KPNP_REF`, kept equal). The option is empty by default, and the engine is then built without
+it: a single-player game and a listen server's own player then play over protocol 32. With the library they play over
+KPNP through an in-memory loopback, whatever `sv_kpnp` and `maxclients` say; `cl_kpnp 0` keeps them on protocol 32.
+The library takes the engine's code generation flags, and builds with the compiler's default warnings.
+The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 3). At start-up it
 checks that the library has the same interface version and the same revision or a later one, and leaves KPNP off
 with a console line when it has not.
 

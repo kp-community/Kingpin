@@ -373,7 +373,7 @@ kpnp_result SV_KpnpStoreTick (kpnp_server *svk)
 	world.base = svk_world;
 	world.stride = sizeof(svk_world[0]);
 	world.class_of = svk_class_of;
-	world.count = (size_t)ge->max_edicts;
+	world.count = (size_t)ge->num_edicts;	// the game's entities are numbered below it
 	r = kpnp_server_tick (svk, kpnp_tick_of ((uint64_t)sv.framenum), &world);
 	SVK_TickResult (r);
 	return r;

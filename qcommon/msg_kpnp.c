@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
 msg_kpnp.c: the engine's state as KPNP (KP-RFC 0003) sends it (msg_kpnp.h): the four classes of a level run by a game
 library of Kingpin 1.21's interface and the tables of its configuration strings (14.3, 16), and the rows of an entity
 and the player with their model parts and lights. One list per class gives the server's declaration of each field and
-where both sides keep it; the fields are in the order section 16 recommends. Compiled only in a build with libkpnp.
+where both sides keep it; the fields are in the order section 16 recommends, except kp.entity's, which are in the order
+a busy server changes them (7.2). Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
 #include "msg_kpnp.h"
@@ -275,27 +276,29 @@ enum
 	MSGK_STATE (X, R, 63)
 
 // kp.entity, at the step protocol 32 sends it but for the angles, which have 16 bits (protocol 32's have 8), so that an
-// entity turning or leaning at speed is drawn smoothly; the origins as differences from the record's start. alpha is not
-// sent: protocol 32 does not send it either. Three groups follow the others, each declared only on a level whose game
-// library looked its extension up: the entity's direction (game/kp_entity_direction.h, three fields), then its shape
-// (game/kp_entity_shape.h, seven: the kind, then the lengths in eighths, exact), then its part layout number
-// (game/kp_part_layout.h, one). The order is the server's choice (7.2); last, every other field keeps its number
-// whichever groups a level declares (an order not measured).
+// entity turning or leaning at speed is drawn smoothly; the origins and the frame as differences from the record's
+// start. alpha is not sent: protocol 32 does not send it either. The fields are ordered by how often a busy server's
+// entities change them, most often first: a record's head is as long as its highest changed field needs (7.2).
+// old_origin follows the origin, which it trails by a frame while the entity moves, so it changes as often. Three
+// groups follow the others, each declared only on a level whose game library looked its extension up: the entity's
+// direction (game/kp_entity_direction.h, three fields), then its shape (game/kp_entity_shape.h, seven: the kind, then
+// the lengths in eighths, exact), then its part layout number (game/kp_part_layout.h, one). Last, every other field
+// keeps its number whichever groups a level declares.
 #define MSGK_ENTITY_FIELDS(X, R) \
-	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
+	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_DELTA, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \
 	X (R, origin_y, "origin.y", KPNP_CT_F32, s.origin[1], MSGK_DELTA, 8, 0) \
 	X (R, origin_x, "origin.x", KPNP_CT_F32, s.origin[0], MSGK_DELTA, 8, 0) \
-	X (R, effects, "effects", KPNP_CT_U32, s.effects, MSGK_UINT, 0, 0) \
 	X (R, origin_z, "origin.z", KPNP_CT_F32, s.origin[2], MSGK_DELTA, 8, 0) \
-	X (R, renderfx2, "renderfx2", KPNP_CT_U32, s.renderfx2, MSGK_UINT, 0, 0) \
 	X (R, old_origin_x, "old_origin.x", KPNP_CT_F32, s.old_origin[0], MSGK_DELTA, 8, 0) \
 	X (R, old_origin_y, "old_origin.y", KPNP_CT_F32, s.old_origin[1], MSGK_DELTA, 8, 0) \
 	X (R, old_origin_z, "old_origin.z", KPNP_CT_F32, s.old_origin[2], MSGK_DELTA, 8, 0) \
+	X (R, event, "event", KPNP_CT_I32, s.event, MSGK_SINT, 0, 0) \
 	X (R, angles_z, "angles.z", KPNP_CT_F32_DEG, s.angles[2], MSGK_ANGLE, 16, 0) \
 	X (R, lighting, "lighting", KPNP_CT_BYTES, lighting, MSGK_BYTES, MSGK_LIGHTING_MAX, 0) \
 	X (R, angles_x, "angles.x", KPNP_CT_F32_DEG, s.angles[0], MSGK_ANGLE, 16, 0) \
-	X (R, event, "event", KPNP_CT_I32, s.event, MSGK_SINT, 0, 0) \
+	X (R, effects, "effects", KPNP_CT_U32, s.effects, MSGK_UINT, 0, 0) \
+	X (R, renderfx2, "renderfx2", KPNP_CT_U32, s.renderfx2, MSGK_UINT, 0, 0) \
 	X (R, modelindex, "modelindex", KPNP_CT_I32, s.modelindex, MSGK_INDEX, MSGK_T_MODELS, 0) \
 	X (R, parts, "parts", KPNP_CT_BYTES, parts, MSGK_BYTES, MSGK_PARTS_MAX, 0) \
 	X (R, wparts, "parts.wide", KPNP_CT_BYTES, wparts, MSGK_BYTES, MSGK_PARTS_WIDE_MAX, 0) \

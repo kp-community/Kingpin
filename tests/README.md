@@ -2375,8 +2375,8 @@ The two Windows jobs (`win32-release`, `win64`) configure with
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. Every job builds the engine
 and the tests with libkpnp (`KP_KPNP_DIR`), checked out at the tag `KPNP_REF` of `.github/workflows/build.yml`, so the
-KPNP scenes and scenarios run there; its "Example downstream" build is without the library, as the shipped builds are,
-so the engine's build without it is compiled too. The four Linux jobs
+KPNP scenes and scenarios run there; its "Example downstream" build is without the library, so the
+engine's build without it is compiled too. The four Linux jobs
 (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the
 build (the retail demos show as skipped). Every job runs `ctest -j 4` (the runner's four cores) on the suites that can
 find something there, chosen by label. Label `selftest` marks the test scripts' own tests (`loader.selftest`,

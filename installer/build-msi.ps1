@@ -7,15 +7,17 @@
 #   wix extension add -g WixToolset.UI.wixext/5.0.2
 # Usage, from the repository root:
 #   powershell -File installer\build-msi.ps1 [-X86 build\win32-release] [-X64 build\win64] [-Version 1.22.1]
-#       [-Out dist\community-kingpin.msi] [-SourceUrl URL]
+#       [-Out dist\community-kingpin.msi] [-SourceUrl URL] [-Kpnp v0.4.0]
 # -Version defaults to the numeric part of KP_RELEASE (qcommon/qcommon.h). Each build tree is staged with cmake --install,
-# with its .pdb files, in a folder beside -Out; the installer itself is community-kingpin.wxs.
+# with its .pdb files, in a folder beside -Out; the installer itself is community-kingpin.wxs. -Kpnp names the libkpnp tag
+# the engines were built with (KP_KPNP_DIR), for SOURCE.txt.
 param(
 	[string]$X86 = 'build\win32-release',
 	[string]$X64 = 'build\win64',
 	[string]$Version = '',
 	[string]$Out = 'dist\community-kingpin.msi',
-	[string]$SourceUrl = 'https://github.com/kp-community/Kingpin'
+	[string]$SourceUrl = 'https://github.com/kp-community/Kingpin',
+	[string]$Kpnp = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -52,12 +54,18 @@ New-Item -ItemType Directory -Force $docs | Out-Null
 Copy-Item (Join-Path $repo 'README.md'), (Join-Path $repo 'LICENSE'), (Join-Path $repo 'CREDITS.md') $docs
 Copy-Item (Join-Path $repo 'ref_gl\CREDITS.md') (Join-Path $docs 'ref_gl-CREDITS.md')
 $commit = (& git -C $repo rev-parse HEAD).Trim()
-Set-Content -Path (Join-Path $docs 'SOURCE.txt') -Encoding ascii -Value @(
+$source = @(
 	"Community Kingpin $Version is free software. Its source code is under the GNU General Public License, version 2 or later (LICENSE).",
 	"The engine program includes WAMR, the WebAssembly Micro Runtime, under the Apache License 2.0 with the LLVM exception",
 	"(WAMR-LICENSE.txt), so it is distributed under the GPL, version 3 (COPYING.GPL3). The renderer is distributed under version 2 or later.",
 	"The complete corresponding source code: $SourceUrl, commit $commit. WAMR's source is part of it (thirdparty/wamr/)."
 )
+if ($Kpnp) {
+	$source += "The engine program includes libkpnp $Kpnp, the Kingpin Network Protocol library: its implementation under the",
+		"GPL, version 2 or later, its interface headers under the MIT licence (in each header):",
+		"https://github.com/kp-community/kp-network-protocol/tree/$Kpnp"
+}
+Set-Content -Path (Join-Path $docs 'SOURCE.txt') -Encoding ascii -Value $source
 
 New-Item -ItemType Directory -Force (Split-Path -Parent $Out) | Out-Null
 & wix build (Join-Path $PSScriptRoot 'community-kingpin.wxs') -arch x86 -ext WixToolset.UI.wixext -o $Out `
