@@ -29,9 +29,9 @@ int		snd_scaletable[32][256];
 int 	*snd_p, snd_linear_count, snd_vol;
 short	*snd_out;
 
-#define	S_VOLUME_MAX	4		// the most s_volume counts for in the mixer (the menu stops at 1)
+#define	S_VOLUME_MAX	4		// the mixer treats a larger s_volume as this (the menu's slider stops at 1)
 
-// value held in 0..max, NaN as 0
+// value kept within 0..max; a value that is not a number gives 0
 static float S_Bounded (float value, float max)
 {
 	if (!(value > 0))
@@ -39,7 +39,7 @@ static float S_Bounded (float value, float max)
 	return value > max ? max : value;
 }
 
-// a sample times a volume (256 per unit), in 64 bits
+// a sample scaled by vol, where 256 is full volume; the product is taken in 64 bits so that it cannot overflow
 static int S_ScaleSample (int data, int vol)
 {
 	return (int)(((long long)data * vol) >> 8);
