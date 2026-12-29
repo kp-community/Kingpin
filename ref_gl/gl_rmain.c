@@ -1916,11 +1916,13 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	GLF_Init ();
 	GLE_Init ();
 
+	GLV_LegacyBegin ("R_Init");
 	GL_SetDefaultState();
 
 	GL_InitImages ();
 	R_InitParticleTexture ();
 	Draw_InitLocal ();
+	GLV_LegacyEnd ();
 	GL_ImageAsyncRegistering (false);
 
 	gl_error = qglGetError();
@@ -2074,9 +2076,9 @@ void R_SetPalette ( const unsigned char *palette)
 
 	byte *rp = ( byte * ) r_rawpalette;
 
+	GLQ_Flush ();
 	if ( palette )
 	{
-	GLQ_Flush ();
 		for ( i = 0; i < 256; i++ )
 		{
 			rp[i*4+0] = palette[i*3+0];

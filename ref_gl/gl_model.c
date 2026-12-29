@@ -2744,7 +2744,9 @@ void R_BeginRegistration (char *mapName)
 
 	// flushmap is read by the engine's collision map loader; make the cvar exist
 	ri.Cvar_Get ("flushmap", "0", 0);
+	GLV_LegacyBegin ("R_BeginRegistration");	// the map's load builds lightmaps and GLSL 1.20 programs with fixed-function calls
 	r_worldmodel = Mod_ForName(bspPath, true);
+	GLV_LegacyEnd ();
 
 	r_viewcluster = -1;
 }
@@ -2762,7 +2764,9 @@ struct model_s *R_RegisterModel (char *name)
 	int			index;
 	dsprite_t	*spriteHeader;
 
+	GLV_LegacyBegin ("R_RegisterModel");		// a model's load warms its GLSL 1.20 programs with a dry draw
 	model = Mod_ForName (name, false);
+	GLV_LegacyEnd ();
 	if (!model)
 		return NULL;
 
