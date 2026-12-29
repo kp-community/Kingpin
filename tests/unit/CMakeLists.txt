@@ -64,6 +64,7 @@ kp_unit_test(svmovevalues ../../server/sv_movevalues.c)
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 kp_unit_test(kppose ../../client/kppose.c)
+kp_unit_test(sndmix ../../client/snd_mix.c)
 
 # the movement modules: the check, the bridge and the runtime seam with the runtime (fakes_fs.c: zone memory and files);
 # the determinism test (movecode_tape) runs a test module; movelevel picks the movement each side runs
