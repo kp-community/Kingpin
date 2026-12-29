@@ -854,6 +854,55 @@ def stuff_crash_refused() -> Scene:
     return s
 
 
+# the diagnostics server text may not run (#473), each as the server sends it; the renderer's names are not registered
+# in the host (its renderer is the null one) and are refused by name all the same
+DIAGNOSTICS = (
+    "r_crashtest null",
+    "r_bugreport",
+    "set r_shot stuffed",
+    "r_framecap 1",
+    "set r_sample 1",
+    "r_frametrace 1",
+    "r_lagdump",
+    "set cl_lagtrace 100",
+    "cl_lagdump",
+    "gl_selftest",
+    "set log_private 0",
+    "log_level debug",
+    "set log_flush 1",
+    "log_keep error",
+    "set log_stats 1",
+)
+# the engine's own cvars among them, with their values before and after the server's lines
+DIAGNOSTIC_CVARS = {
+    "log_private": ("1", "0"),
+    "log_level": ("info", "debug"),
+    "log_flush": ("0", "1"),
+    "log_keep": ("debug", "error"),
+    "cl_lagtrace": ("0", "100"),
+    "log_stats": ("0", "1"),
+}
+
+
+@scene
+def stuff_diagnostics_refused() -> Scene:
+    """The server sends the client the diagnostics that end the game or write report folders, screenshots and logs:
+    commands, with an argument where they take one, and cvars set with set or by name. The client refuses each one by
+    name, the engine's own cvars keep their values, and the client goes on."""
+    s = new(stuff_diagnostics_refused)
+    s.sv(ENTER, "stuff", "".join(line + "\n" for line in DIAGNOSTICS))
+    for i, name in enumerate(DIAGNOSTIC_CVARS):
+        s.cl(150 + i, name)
+    s.cl(160, "echo still here")
+    for line in DIAGNOSTICS:
+        words = line.split()
+        s.prints.append(f"{words[1] if words[0] == 'set' else words[0]} can only be used locally: {line}")
+    s.prints += [f'"{name}" is "{kept}"' for name, (kept, _) in DIAGNOSTIC_CVARS.items()]
+    s.prints.append("still here ")
+    s.never += [f'"{name}" is "{changed}"' for name, (_, changed) in DIAGNOSTIC_CVARS.items()]
+    return s
+
+
 # ---- input and the console (host_key, host_char and the host_con... commands: host/client.c) ----
 
 
