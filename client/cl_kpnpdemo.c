@@ -56,7 +56,7 @@ static qboolean CLD_Grow (size_t need)
 	return true;
 }
 
-// ends the recording: its line (when there is a reason), the file closed, its demo.record event
+// ends the recording and closes its file; prints why it ended, when there is a reason or the file could not be written
 static void CLD_RecordClose (const char *why)
 {
 	if (!cld_rec.file)

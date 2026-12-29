@@ -1092,8 +1092,8 @@ static void S_SetPaintGeneral (setvoice_t *v, sfxcache_t *sc, int count, int off
 		ch->pos += i;
 }
 
-// one voice over count samples from paintbuffer[offset]: the 1999 integer arithmetic of S_PaintChannelFrom8 / From16 / FromStereo16 (never
-// Kingpin's echo taps), times the gain in Q16: at 65536 the result is the 1999 one exactly, ((data * vol) >> 8)
+// paints one voice into count samples from paintbuffer[offset], with the integer arithmetic of S_PaintChannelFrom8,
+// From16 and FromStereo16 (without Kingpin's echoes), times the voice's gain; a gain of 65536 is 1
 static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offset)
 {
 	channel_t	*ch = &v->ch;

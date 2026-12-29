@@ -117,7 +117,7 @@ static void mix_mono (float vol, const short *samples, int count, int *left)
 
 static const short	full[2] = { -32768, 32767 };
 
-// at s_volume 4 and volume 255 a sample counts 1020 times (255 * 1024 / 256), the most the bound allows outside a fast demo
+// the largest gain the mixer applies: s_volume 4 with channel volume 255 multiplies a sample by 1020 (255 * 1024 / 256)
 static void test_from16_largest (void)
 {
 	int		left[2];
@@ -153,7 +153,8 @@ static void test_stereo16_sign (void)
 	TEST_CHECK (paintbuffer[0].right == -32768 * 510);
 }
 
-// the echoes of the listener's own sound: two taps at no delay, the second at s_reverb_volscale held in 0..1
+// the listener's own sound painted twice at no delay: once in full, and once scaled by s_reverb_volscale, which is
+// kept within 0..1
 static int echo_left (float volscale)
 {
 	mix_open (4);
@@ -187,7 +188,7 @@ static void test_volume_held (void)
 	TEST_CHECK (at0[0] == 0 && at0[1] == 0);
 }
 
-// the 8-bit sounds' scale table takes the same held volume
+// the 8-bit sounds' scale table keeps s_volume within 0..4 too
 static void test_scaletable_held (void)
 {
 	volume.value = 100;
@@ -199,7 +200,7 @@ static void test_scaletable_held (void)
 	TEST_CHECK (snd_scaletable[31][127] == 0);
 }
 
-// at s_volume up to 1 the paints and the scale table are Quake II's 32-bit arithmetic
+// at s_volume up to 1 the 16-bit paint and the scale table give the values of Quake II's 32-bit arithmetic
 static void test_classic (void)
 {
 	static const short	samples[6] = { -32768, -12345, -1, 1, 12345, 32767 };

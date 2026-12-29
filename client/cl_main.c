@@ -194,12 +194,12 @@ void CL_CopyString (char *dst, const char *src, int size)
 }
 
 
-// the recording in progress, for its one demo.record event when it stops
+// the recording in progress: its file, and when and at which server frame it began
 static char		cl_demo_name[MAX_OSPATH];
 static double	cl_demo_t0;
 static int		cl_demo_frame0;
 
-// finishes the recording and closes its file; says so when the file could not be written
+// ends the recording and closes its file; prints a line naming the file when it could not be written
 static void CL_RecordEnd (void)
 {
 	int			len;
@@ -223,8 +223,8 @@ static void CL_RecordEnd (void)
 		KPLog_Time () - cl_demo_t0, cl.frame.serverframe - cl_demo_frame0, bytes, KPLog_Q (cl.configstrings[CS_MODELS+1]));
 }
 
-// each client frame: a recording whose file could not be written ends
-static void CL_RecordFrame (void)
+// called each client frame: ends the recording when a write to its file has failed
+static void CL_RecordCheckWrite (void)
 {
 	if (cls.demorecording && ferror (cls.demofile))
 		CL_RecordEnd ();
@@ -3517,7 +3517,7 @@ void CL_Frame (int msec)
 
 	KP_FrameEventsReset ();
 	CL_DemoFrame ();		// the wheel's change of a demo's speed, or its going back
-	CL_RecordFrame ();
+	CL_RecordCheckWrite ();
 
 	extratime += msec;
 	extra_exact += sys_frame_exact_ms;

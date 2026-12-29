@@ -90,8 +90,8 @@ they show as skipped, as they do in CI, which has no game data.
   paks before the scene and each loose file the renderer reads during it, and when the folder holds other data it
   lists the files (`data: <file> differs from the recording's`, `is not in the recording's data`, `is missing`) and the
   scene is reported as skipped, not failed: the hashes are only good for that data.
-- `retail_tommy_flash` draws the tommy gun's firing frame over several frames: the muzzle flash's type is rolled for
-  each flash, not once for every flash after it.
+- `retail_tommy_flash` draws the tommy gun's firing frame eight times: each muzzle flash picks its type at random, so
+  the flash's picture differs between frames.
 - `run.py play --data any` plays them on whatever data the folder holds (the pictures then tell you nothing about the
   renderer). `kpreplay --data any` does the same for one recording.
 - A scene with `api="retail"` (`retail_original_interface`) stands for the original `kingpin.exe`: `kpreplay` connects
@@ -285,8 +285,8 @@ looks along `gen_wide` to its far end wall, 79,000 units away (the far plane and
 `world_far_water` at `gen_farwater`'s water (a warped face's range follows the map's bounds); `world_zline` walks a line light along `gen_chain`'s 1,500 planes, and
 `world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
 original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
-polygons. `world_modulate_huge` draws a surface lit white at `gl_modulate` 1e8 and 1e12: it is fully bright, as at 1e5
-(the lightmap's combined value is held at 2^24).
+polygons. `world_modulate_huge` draws a floor lit white at `gl_modulate` 1e5, 1e8 and 1e12: all three frames are
+fully bright and the same (a lightmap's combined light stops at 2^24).
 
 `gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
 each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a
@@ -673,17 +673,17 @@ cl 140 +forward
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
-`Scene.home_links` makes links there (a path under `main` -> the link's target), which the copy of the home folder into
-the play's folder keeps as links (it never reads through one). A scene with a link whose target the system does not have
-is skipped: `play.py` prints `skip: ...` for it, and exits with 77 (CTest's `SKIP_RETURN_CODE`) when every scene it
-was asked for was skipped.
+`Scene.home_links` makes symbolic links there (a path under `main` -> the link's target). They stay links when the home
+folder is copied to the play's folder: a link's target is never read. A scene that links to a file the system does not
+have is skipped: `play.py` prints `skip: ...` for it, and exits with 77 (CTest's `SKIP_RETURN_CODE`) when it skipped
+every scene it was asked for.
 
-Scenes that pin a fix:
+Scenes that each check one fix:
 
-- `demo_write_error` (Linux: `/dev/full`): `demos/full.dm2` links to `/dev/full`, and the client records long enough
-  for the C library to write while it records: the recording ends with `The recording ended: <path> could not be
-  written` (checked in the structured log, as the path is the home folder's), and the `stop` after it finds no
-  recording.
+- `demo_write_error` (Linux only): the client records to `demos/full.dm2`, a link to `/dev/full`, where every write
+  fails. It records long enough for the C library to write its buffer to the file. The client then ends the recording
+  with `The recording ended: <path> could not be written`, and the `stop` after it finds no recording. The line is
+  checked in the structured log, because its path is the home folder's.
 
 Scenes that pin a fix:
 
@@ -2035,7 +2035,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/test_world.c` | the client's world queries (`client/cl_world.c`): traces and point contents over the fake collision model, with a ring of entity states the test builds: the map, an inline model, a packed box, the entity left out, the start inside a solid, the entities that are passed, the limit of eight, the ring's wrap |
 | `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles; 32-bit positions: the prediction reads `basew`, the wide move within 16 bits is the classic one and runs on past 4,096 units in step with a server, and the snapshot check at the ends of the 32-bit range; the movement state record: the snapshot's words (`predin_t.state`) are what the first replayed command's step reads, each step's record goes to the next command's and then to the pending command's, and none is kept after |
 | `unit/test_pmove.c`, `unit/data/pmove_golden.txt` | the golden movement test of the engine's `Pmove` (`qcommon/pmove.c`): scripted command runs over a fake world of convex brushes (a floor, a step, a wall, a ceiling, two slopes, a ladder, a pool with a current and a ledge, a slick floor with a wall, a sinking platform entity, a conveyor, a box entity) in every movement type, with jumps, landing, ducking, teleport time, `snapinitial`, rounding to the nearest eighth on and off, and runs across the 16-bit range; one line per command with the whole movement state and every output, each float as its bits, compared with the golden file. Every case runs again wide (`PM_MoveState` on 32-bit positions): its lines must be the narrow ones until a value leaves 16 bits, and the move must not touch `pm->s`'s position and velocity; the golden file's `wide` section holds the wide runs that leave 16 bits and the cases at the ends of the 32-bit range (stuck at both ends among them) and with a trace that gives floats that are not numbers. Its own `main`, not Acutest: `test_pmove --bless` writes the golden file, `test_pmove --time N` runs every case N more times narrow and N times wide and prints how long each took |
-| `unit/test_sndmix.c` | the mixer's paints (`client/snd_mix.c`) at `s_volume` above 1: the 16-bit, stereo and echo paints wrap no product, and a full-scale sample keeps its sign at the largest volume counted; a volume above 4, negative or not a number paints as 4, 0 and 0; at `s_volume` up to 1 the 16-bit paint and the 8-bit sounds' scale table give Quake II's values |
+| `unit/test_sndmix.c` | the mixer's paints (`client/snd_mix.c`) at `s_volume` above 1: the 16-bit, stereo and echo paints do not overflow, and a full-scale sample keeps its sign at the largest volume; an `s_volume` above 4, below 0 or not a number paints as 4, 0 and 0; at `s_volume` up to 1 the 16-bit paint and the 8-bit sounds' scale table give Quake II's values |
 | `unit/test_kpframe.c` | the client's frame events (`client/kpframe.c`): the order of the registrants, a registrant added or removed during an event, the full table, the scene state, an event fired from inside another and the reset after a jump |
 | `unit/test_svgamefile.c` | the file service of game libraries (`server/sv_gamefile.c`) over fakes of the file system's two reads: the status each of their answers gives, NULL arguments, a file of 0 bytes, `Free` of a buffer, of NULL, of one given back already and of a pointer never given, the release of the buffers a library still holds, and source names one byte too long for their buffer or longer than 63 bytes |
 | `unit/test_svext.c` | the server's side of the extension interface (`server/sv_ext.c`) with a module written in the test, whose entry point the fake `Sys_GetGameExtensionEntry` offers: the names the registry takes and refuses (the grammar of KP-RFC 0002, the 63-byte limit, a name registered twice, no table, a full registry, a registration while a library is loaded, with or without the entry point), the call of `SetGameExtensions` (none for a library without it, one for each load), and `GetExtension`'s rules (an unknown name, a name with no end within 64 bytes, the same pointer for the same name, the longest name, a lookup from inside `SetGameExtensions`, no table after `ShutdownGame`) |
