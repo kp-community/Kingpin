@@ -13,7 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the OpenGL the renderer runs on in kploader: every entry point is a function that does nothing, and the few the
-// renderer asks questions of answer (a 3.3 compatibility context with GLSL 3.30, shaders that compile, buffers that map to memory).
+// renderer asks questions of answer (a 3.3 compatibility context with GLSL 3.30, shaders that compile, buffers that map
+// to memory).
 // The renderer's own window and GL binding (glw_*.c, qgl_*.c) are not part of kploader: this file takes their place.
 #include <stdlib.h>
 #include <string.h>

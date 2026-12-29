@@ -416,7 +416,7 @@ void WL_SurfaceChanged (msurface_t *s)
 static const char *WL_Capability (void)
 {
 	if (!glcaps.gpu_ok)
-		return "GL 2.1 / GLSL 1.20 not available";
+		return "OpenGL 3.3 / GLSL 3.30 not available";
 	if (!qglSelectTextureSGIS || !qglClientActiveTextureARB || !qglMTexCoord2fSGIS)
 		return "no multitexture";
 	if (glcaps.max_texture_image_units < 5)

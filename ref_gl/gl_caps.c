@@ -16,8 +16,7 @@ See the GNU General Public License for more details.
 /*
  * gl_caps.c: capability detection and entry points of the shared GL layer (gl_core.h).
  *
- * Lands with no client: GLC_Init only detects and prints. It never refuses to run; a later client asks
- * GLC_OkForGpuPath () and decides (the OpenGL 3.3 requirement is applied there, not here).
+ * GLC_Init detects and prints; it refuses nothing. R_Init asks GLC_OkForGpuPath () and refuses to start below OpenGL 3.3.
  */
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
@@ -166,6 +165,56 @@ static void GLC_ClearErrors (void)
 		;
 }
 
+// Loads the entry points OpenGL 3.3 makes core, by their core names; returns how many are missing.
+static int GLC_LoadEntryPoints (void)
+{
+	int		missing = 0;
+
+	LOAD (qglGenBuffers, "glGenBuffers");
+	LOAD (qglDeleteBuffers, "glDeleteBuffers");
+	LOAD (qglBindBuffer, "glBindBuffer");
+	LOAD (qglBufferData, "glBufferData");
+	LOAD (qglBufferSubData, "glBufferSubData");
+	LOAD (qglGetBufferSubData, "glGetBufferSubData");
+	LOAD (qglUnmapBuffer, "glUnmapBuffer");
+	LOAD (qglMapBufferRange, "glMapBufferRange");
+	LOAD (qglBindBufferBase, "glBindBufferBase");
+	LOAD (qglGenVertexArrays, "glGenVertexArrays");
+	LOAD (qglDeleteVertexArrays, "glDeleteVertexArrays");
+	LOAD (qglBindVertexArray, "glBindVertexArray");
+	LOAD (qglCreateShader, "glCreateShader");
+	LOAD (qglShaderSource, "glShaderSource");
+	LOAD (qglCompileShader, "glCompileShader");
+	LOAD (qglGetShaderiv, "glGetShaderiv");
+	LOAD (qglGetShaderInfoLog, "glGetShaderInfoLog");
+	LOAD (qglDeleteShader, "glDeleteShader");
+	LOAD (qglCreateProgram, "glCreateProgram");
+	LOAD (qglAttachShader, "glAttachShader");
+	LOAD (qglBindAttribLocation, "glBindAttribLocation");
+	LOAD (qglLinkProgram, "glLinkProgram");
+	LOAD (qglGetProgramiv, "glGetProgramiv");
+	LOAD (qglGetProgramInfoLog, "glGetProgramInfoLog");
+	LOAD (qglDeleteProgram, "glDeleteProgram");
+	LOAD (qglUseProgram, "glUseProgram");
+	LOAD (qglGetUniformLocation, "glGetUniformLocation");
+	LOAD (qglUniform1i, "glUniform1i");
+	LOAD (qglUniform1f, "glUniform1f");
+	LOAD (qglUniform1fv, "glUniform1fv");
+	LOAD (qglUniform3fv, "glUniform3fv");
+	LOAD (qglUniform4fv, "glUniform4fv");
+	LOAD (qglGetUniformBlockIndex, "glGetUniformBlockIndex");
+	LOAD (qglUniformBlockBinding, "glUniformBlockBinding");
+	LOAD (qglUniformMatrix3x4fv, "glUniformMatrix3x4fv");
+	LOAD (qglUniformMatrix4fv, "glUniformMatrix4fv");
+	LOAD (qglEnableVertexAttribArray, "glEnableVertexAttribArray");
+	LOAD (qglDisableVertexAttribArray, "glDisableVertexAttribArray");
+	LOAD (qglVertexAttribPointer, "glVertexAttribPointer");
+	LOAD (qglGetVertexAttribiv, "glGetVertexAttribiv");
+	LOAD (qglActiveTexture, "glActiveTexture");
+	LOAD (qglGetIntegeri_v, "glGetIntegeri_v");
+	return missing;
+}
+
 void GLC_Init (void)
 {
 	const char *ver, *glslver;
@@ -190,62 +239,12 @@ void GLC_Init (void)
 		glcaps.glsl330 = glcaps.glsl_major * 100 + glcaps.glsl_minor >= 330;
 	}
 
-	/* required entry points: core names only */
 	if (glcaps.gl33)
-	{
-		LOAD (qglGenBuffers, "glGenBuffers");
-		LOAD (qglDeleteBuffers, "glDeleteBuffers");
-		LOAD (qglBindBuffer, "glBindBuffer");
-		LOAD (qglBufferData, "glBufferData");
-		LOAD (qglBufferSubData, "glBufferSubData");
-		LOAD (qglGetBufferSubData, "glGetBufferSubData");
-		LOAD (qglUnmapBuffer, "glUnmapBuffer");
-		LOAD (qglMapBufferRange, "glMapBufferRange");
-		LOAD (qglBindBufferBase, "glBindBufferBase");
-		LOAD (qglGenVertexArrays, "glGenVertexArrays");
-		LOAD (qglDeleteVertexArrays, "glDeleteVertexArrays");
-		LOAD (qglBindVertexArray, "glBindVertexArray");
-		LOAD (qglCreateShader, "glCreateShader");
-		LOAD (qglShaderSource, "glShaderSource");
-		LOAD (qglCompileShader, "glCompileShader");
-		LOAD (qglGetShaderiv, "glGetShaderiv");
-		LOAD (qglGetShaderInfoLog, "glGetShaderInfoLog");
-		LOAD (qglDeleteShader, "glDeleteShader");
-		LOAD (qglCreateProgram, "glCreateProgram");
-		LOAD (qglAttachShader, "glAttachShader");
-		LOAD (qglBindAttribLocation, "glBindAttribLocation");
-		LOAD (qglLinkProgram, "glLinkProgram");
-		LOAD (qglGetProgramiv, "glGetProgramiv");
-		LOAD (qglGetProgramInfoLog, "glGetProgramInfoLog");
-		LOAD (qglDeleteProgram, "glDeleteProgram");
-		LOAD (qglUseProgram, "glUseProgram");
-		LOAD (qglGetUniformLocation, "glGetUniformLocation");
-		LOAD (qglUniform1i, "glUniform1i");
-		LOAD (qglUniform1f, "glUniform1f");
-		LOAD (qglUniform1fv, "glUniform1fv");
-		LOAD (qglUniform3fv, "glUniform3fv");
-		LOAD (qglUniform4fv, "glUniform4fv");
-		LOAD (qglGetUniformBlockIndex, "glGetUniformBlockIndex");
-		LOAD (qglUniformBlockBinding, "glUniformBlockBinding");
-		LOAD (qglUniformMatrix3x4fv, "glUniformMatrix3x4fv");
-		LOAD (qglUniformMatrix4fv, "glUniformMatrix4fv");
-		LOAD (qglEnableVertexAttribArray, "glEnableVertexAttribArray");
-		LOAD (qglDisableVertexAttribArray, "glDisableVertexAttribArray");
-		LOAD (qglVertexAttribPointer, "glVertexAttribPointer");
-		LOAD (qglGetVertexAttribiv, "glGetVertexAttribiv");
-		LOAD (qglActiveTexture, "glActiveTexture");
-		LOAD (qglGetIntegeri_v, "glGetIntegeri_v");
-	}
-	if (ver_num >= 32)
-	{
-		GLint mask = 0;
-
-		qglGetIntegerv (GLC_CONTEXT_PROFILE_MASK, &mask);
-		if (qglGetError () == GL_NO_ERROR)
-			glcaps.core_profile = (mask & GLC_CONTEXT_CORE_PROFILE_BIT) != 0;
-	}
+		missing = GLC_LoadEntryPoints ();
 	glcaps.entry_points = glcaps.gl33 && missing == 0;
 	glcaps.gpu_ok = glcaps.gl33 && glcaps.glsl330 && glcaps.entry_points;
+	if (glcaps.gl33)
+		glcaps.core_profile = (GLC_GetInt (GLC_CONTEXT_PROFILE_MASK, 0) & GLC_CONTEXT_CORE_PROFILE_BIT) != 0;
 
 	if (glcaps.entry_points)
 	{
@@ -276,9 +275,8 @@ void GLC_Init (void)
 			glcaps.max_anisotropy = a;
 	}
 
-	/* what the pbr program needs beyond the OpenGL 3.3 minimums (capability, not version): 6 texture image units (base colour,
-	   environment, metallic-roughness, emissive, normal, occlusion), its fragment uniforms (PBR_FS_UNIFORM_COMPONENTS: 67 vec4 slots counted from
-	   rmg_pbr_fs_body, the fog snippet's included), 14 varying floats, the attribute slots of every GLA_* name. */
+	/* the pbr program's needs against the driver's limits: texture image units, fragment uniform components, varying floats,
+	   attribute slots (the PBR_ counts in gl_core.h) */
 	glcaps.pbr_ok = false;
 	glcaps.pbr_reason[0] = 0;
 	if (!glcaps.gpu_ok)
@@ -338,8 +336,9 @@ const char *GLC_RequirementText (void)
 {
 	static char text[160];
 
-	Com_sprintf (text, sizeof (text), "OpenGL 3.3 with GLSL 3.30 is required; driver reports OpenGL %d.%d, GLSL %d.%02d",
-		glcaps.version_major, glcaps.version_minor, glcaps.glsl_major, glcaps.glsl_minor);
+	Com_sprintf (text, sizeof (text), "OpenGL 3.3 with GLSL 3.30 is required; driver reports OpenGL %d.%d, GLSL %d.%02d%s",
+		glcaps.version_major, glcaps.version_minor, glcaps.glsl_major, glcaps.glsl_minor,
+		glcaps.gl33 && !glcaps.entry_points ? ", but some of its functions are missing" : "");
 	return text;
 }
 
@@ -352,8 +351,7 @@ void GLC_Print (void)
 	if (glcaps.gpu_ok)
 		R_Printf (PRINT_DEVELOPER, "GL layer: GPU path available\n");
 	else
-		R_Printf (PRINT_ALL, "WARNING: GL layer: GPU path NOT available (%s%s)\n", GLC_RequirementText (),
-			glcaps.gl33 && !glcaps.entry_points ? ", entry points missing" : "");
+		R_Printf (PRINT_ALL, "WARNING: GL layer: GPU path NOT available (%s)\n", GLC_RequirementText ());
 	R_Printf (PRINT_ALL, "...limits: attribs %d, vs uniforms %d, fs uniforms %d, varyings %d, tex units %d, tex image units %d, tex size %d, elements %d/%d\n",
 		glcaps.max_vertex_attribs, glcaps.max_vertex_uniform_components, glcaps.max_fragment_uniform_components, glcaps.max_varying_floats,
 		glcaps.max_texture_units, glcaps.max_texture_image_units, glcaps.max_texture_size, glcaps.max_elements_vertices, glcaps.max_elements_indices);

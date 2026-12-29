@@ -1776,9 +1776,9 @@ already hold.
 **`kploader`** (`loaders/ref.c`, built on every platform) runs the renderer's own map loader on the cases: the
 renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
 every entry point is an empty function (`refgl.c`; the entry points beyond OpenGL 1.1 are generated from the renderer's
-declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context with
-`GL_ARB_multitexture`, shaders that compile, buffers that map to memory). With multitexture, a map loads as it does in
-the game by default: the world shader's light style pages are built too. The renderer starts as the engine starts
+declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 3.3 compatibility context with
+GLSL 3.30 and `GL_ARB_multitexture`, shaders that compile, buffers that map to memory). With multitexture, a map loads
+as it does in the game by default: the world shader's light style pages are built too. The renderer starts as the engine starts
 it (`GetRefAPIEx`, `Init`) with an import table that gives files from the case folder only: the case's own file in a
 block of exactly its size, so that a read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP`
 leaves the load with a `longjmp`; the next `R_BeginRegistration` frees what the refused load left. The manifest, one
