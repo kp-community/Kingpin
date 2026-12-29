@@ -24,7 +24,7 @@ from loaders.formats.memsource import LOCAL, SERVER, memfile, read, spec, src
 from loaders.formats.pak import Entry, Pak
 from loaders.formats.text import (
     ALIAS_LOOP_COUNT,
-    ALIAS_LOOP_COUNT_SERVER,
+    ALIAS_LOOP_COUNT_REMOTE,
     BUFFER_SIZE_121,
     MAX_STRING_CHARS,
     MAX_STRING_TOKENS,
@@ -554,9 +554,9 @@ def command_cases() -> Iterator[Case]:
     yield make(
         "cfg.cmd.alias_loop_server",
         "CFG-04",
-        f"an alias that runs itself as the server's text: refused at its {ALIAS_LOOP_COUNT_SERVER}th run",
+        f"an alias that runs itself as the server's text: refused at its {ALIAS_LOOP_COUNT_REMOTE}th run",
         b'alias cfgc_sloop "kprec x ; cfgc_sloop"\ncfgc_sloop\n',
-        calls(*[server("x")] * (ALIAS_LOOP_COUNT_SERVER - 1)),
+        calls(*[server("x")] * (ALIAS_LOOP_COUNT_REMOTE - 1)),
         printed=console("ALIAS_LOOP_COUNT"),
         mode="dl",
     )
@@ -566,7 +566,7 @@ def command_cases() -> Iterator[Case]:
         "the server's text and the player's count their aliases apart: in one pass the player's alias runs after the "
         "server's has spent its budget",
         b'alias cfgc_bloop "kprec x ; cfgc_bloop"\ncfgc_bloop\n',
-        calls(*[server("x")] * (ALIAS_LOOP_COUNT_SERVER - 1), local("p")),
+        calls(*[server("x")] * (ALIAS_LOOP_COUNT_REMOTE - 1), local("p")),
         printed=console("ALIAS_LOOP_COUNT"),
         mode="dl",
         then="exec player.cfg",

@@ -36,9 +36,10 @@ cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
 
-#define	ALIAS_LOOP_COUNT	1024		// alias expansions in one Cbuf_Execute: the one that reaches it and every later one is refused
-#define	ALIAS_LOOP_COUNT_SERVER	16		// the same for the expansions that run as server text, counted apart
-static int	alias_count[2];		// for detecting runaway loops: the player's text, server text
+#define	ALIAS_LOOP_COUNT		1024	// the player's own text expands fewer aliases than this in one pass of the command buffer
+#define	ALIAS_LOOP_COUNT_REMOTE	16		// text the connected server sent this client expands fewer aliases than this in one pass
+
+static void Cmd_ExecuteLine (char *text, int *aliases);
 
 
 //=============================================================================
@@ -362,8 +363,7 @@ void Cbuf_Execute (void)
 	char	line[MAX_STRING_CHARS];
 	int		quotes;
 	qboolean	outer = cmd_from_server;
-
-	alias_count[0] = alias_count[1] = 0;		// don't allow infinite alias loops
+	int		aliases[2] = { 0, 0 };		// alias expansions this pass: the player's text, the connected server's
 
 	while (cmd_text.cursize)
 	{
@@ -419,8 +419,8 @@ void Cbuf_Execute (void)
 		}
 
 // execute the command line
-		Cmd_ExecuteString (line);
-		
+		Cmd_ExecuteLine (line, aliases);
+
 		if (cmd_wait)
 		{
 			// skip out while text still remains in buffer, leaving it
@@ -1129,12 +1129,12 @@ qboolean Cmd_LocalOnly (char *name)
 ============
 Cmd_AliasAllowed
 
-Counts an alias expansion against the budget of its text, the player's or the server's: false, with a message, once it is spent
+Counts an alias expansion in aliases[remote]: false, with a message, once that text's limit is reached
 ============
 */
-static qboolean Cmd_AliasAllowed (qboolean server)
+static qboolean Cmd_AliasAllowed (int *aliases, qboolean remote)
 {
-	if (++alias_count[server] >= (server ? ALIAS_LOOP_COUNT_SERVER : ALIAS_LOOP_COUNT))
+	if (++aliases[remote] >= (remote ? ALIAS_LOOP_COUNT_REMOTE : ALIAS_LOOP_COUNT))
 	{
 		Com_Printf ("ALIAS_LOOP_COUNT\n");
 		return false;
@@ -1144,14 +1144,14 @@ static qboolean Cmd_AliasAllowed (qboolean server)
 
 /*
 ============
-Cmd_ExecuteString
+Cmd_ExecuteLine
 
-A complete command line has been parsed, so try to execute it
+Executes one parsed command line, counting alias expansions in aliases (the player's text, the connected server's)
 FIXME: lookupnoadd the token to speed search?
 ============
 */
-void	Cmd_ExecuteString (char *text)
-{	
+static void Cmd_ExecuteLine (char *text, int *aliases)
+{
 	cmd_function_t	*cmd;
 	cmdalias_t		*a;
 
@@ -1175,7 +1175,7 @@ void	Cmd_ExecuteString (char *text)
 		if (*s && *s != '\"')
 		{
 			Com_sprintf (line, sizeof(line), "say %s", s);
-			Cmd_ExecuteString (line);
+			Cmd_ExecuteLine (line, aliases);
 			return;
 		}
 	}
@@ -1187,7 +1187,7 @@ void	Cmd_ExecuteString (char *text)
 		{
 			if (!cmd->function)
 			{	// forward to server command
-				Cmd_ExecuteString (va("cmd %s", text));
+				Cmd_ExecuteLine (va("cmd %s", text), aliases);
 			}
 			else
 				cmd->function ();
@@ -1200,20 +1200,35 @@ void	Cmd_ExecuteString (char *text)
 	{
 		if (!Q_strcasecmp (cmd_argv[0], a->name))
 		{
-			qboolean	server = a->from_server || cmd_from_server;		// what the server defined runs as server text
+			qboolean	remote = a->from_server || cmd_from_server;		// what the server defined runs as server text
 
-			if (Cmd_AliasAllowed (server))
-				Cbuf_Insert (a->value, server, false);
+			if (Cmd_AliasAllowed (aliases, remote))
+				Cbuf_Insert (a->value, remote, false);
 			return;
 		}
 	}
-	
+
 	// check cvars
 	if (Cvar_Command ())
 		return;
 
 	// send it as a server command if we are connected
 	Cmd_ForwardToServer ();
+}
+
+/*
+============
+Cmd_ExecuteString
+
+Executes one command line outside a pass of the command buffer. An alias only inserts its body into the buffer, and the next
+pass counts the body's own expansions, so a count of this line alone is enough.
+============
+*/
+void	Cmd_ExecuteString (char *text)
+{
+	int		aliases[2] = { 0, 0 };
+
+	Cmd_ExecuteLine (text, aliases);
 }
 
 /*
