@@ -684,17 +684,11 @@ Scenes that each check one fix:
   fails. It records long enough for the C library to write its buffer to the file. The client then ends the recording
   with `The recording ended: <path> could not be written`, and the `stop` after it finds no recording. The line is
   checked in the structured log, because its path is the home folder's.
-
-Scenes that pin a fix:
-
 - `stuff_diagnostics_refused`: the server sends the 14 diagnostics that end the game or write report folders,
   screenshots and logs (`r_crashtest`, `r_bugreport`, `r_shot`, `r_framecap`, `r_sample`, `r_frametrace`, `r_lagdump`,
   `cl_lagtrace`, `cl_lagdump`, `gl_selftest`, `log_private`, `log_level`, `log_flush`, `log_keep`): each is refused by
   name (the null renderer's are not registered, and are refused all the same), and the engine's own cvars keep their
   values.
-
-Scenes that each check one fix:
-
 - `stuff_alias_loop`: the server has the client define an alias that calls itself, and run it. The alias runs 16 times,
   the client prints `ALIAS_LOOP_COUNT`, and it goes on. The alias is defined in a downloaded pak's config, because a
   scene's words cannot hold the quotes of its body. The structured log counts the runs: one `print` line and a
