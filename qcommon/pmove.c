@@ -1408,8 +1408,9 @@ static int PM_Fixed (float v, int keep)
 ================
 PM_Velocity
 
-A velocity in eighths as it is stored, cut toward zero. Narrow: saturating at the ends of the short's range, and a
-value that is not a number gives keep, the value stored before. Otherwise as PM_Fixed
+A velocity in eighths, cut toward zero, as it is stored. A narrow one stops at the ends of the 16-bit range instead
+of wrapping, so a fast fall never turns into a rise; one that is not a number gives keep, the value stored before.
+A wide one is stored as PM_Fixed stores it
 ================
 */
 static int PM_Velocity (float v, int keep)
