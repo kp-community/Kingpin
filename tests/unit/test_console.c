@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 // unit tests of the console's notify lines (client/console.c): what clears them, and chat lines that keep their time
 #include "acutest.h"
-#include "../../client/console.c"
+#include "../../client/console.c"		// NOLINT(bugprone-suspicious-include): the unit under test
 #include "fakes.h"
 
 
