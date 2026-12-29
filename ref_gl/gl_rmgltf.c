@@ -666,6 +666,7 @@ void Gltf_CopyOriginal (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig)
 	rm->hdr_num_sfxdefines = orig->hdr_num_sfxdefines;
 	rm->hdr_num_sfxentries = orig->hdr_num_sfxentries;
 	rm->num_objects = orig->num_objects;
+	rm->synth_origin = orig->synth_origin;
 	if (orig->num_skinnames > 0)
 	{
 		rm->num_skinnames = orig->num_skinnames;
@@ -2522,6 +2523,7 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 	o->num_frames = nf;
 	o->num_objects = maxobj + 1;
 	o->maxobj = maxobj;
+	o->synth_origin = 1;
 	free (text);
 	free (lines);
 	free (dnl);

@@ -29,7 +29,6 @@ each message as it goes. The client may take in a message after the server has r
 packet number of each message it sent, and the client names the packet that carried "precache".
 */
 
-#define DEMO_SPEED_MAX	16		// the fastest playback
 #define DEMO_SENT		16		// the messages sent that are kept (a power of two)
 #define DEMO_BURST_MS	3000	// the most demo time one frame catches up (a long frame cannot stall a fast demo)
 
@@ -61,15 +60,23 @@ void SV_DemoInit (void)
 	cl_demowait = Cvar_Get ("cl_demowait", "1", 0);	// the demo stays on its last frame instead of ending
 }
 
+// the rewinding state, and the log's quiet with it: a demo being wound back prints only warnings and errors
+static void SV_DemoSetRewinding (qboolean rewinding)
+{
+	sv_demo.rewinding = rewinding;
+	KPLog_SetQuiet (rewinding);
+}
+
 // A demo file has been opened (length bytes long)
 void SV_DemoBegin (int length)
 {
 	memset (&sv_demo, 0, sizeof(sv_demo));
+	SV_DemoSetRewinding (false);	// the log's quiet too
 	sv_demo.speed = 1;
 	sv_demo.base_count = -1;
 	sv_demo.start_pos = ftell (sv.demofile);
 	sv_demo.length = length;
-	sv_demo.msec = 100;
+	sv_demo.msec = SV_BASE_MSEC;
 }
 
 qboolean SV_DemoPlaying (void)
@@ -122,6 +129,12 @@ qboolean SV_DemoRewinding (void)
 	return SV_DemoPlaying () && sv_demo.rewinding;
 }
 
+// The demo no longer plays (its file closed, the server's level wiped): a rewind going on ends with it
+void SV_DemoEnd (void)
+{
+	SV_DemoSetRewinding (false);
+}
+
 // messages read after the one with "precache"
 int SV_DemoFrames (void)
 {
@@ -130,7 +143,7 @@ int SV_DemoFrames (void)
 
 int SV_DemoFrameMsec (void)
 {
-	return sv.state == ss_demo ? sv_demo.msec : 100;
+	return sv.state == ss_demo ? sv_demo.msec : svs.frame_msec;
 }
 
 void SV_DemoSetFrameMsec (int msec)
@@ -256,14 +269,14 @@ int SV_DemoRewindStart (int back)
 		return 0;
 	fseek (sv.demofile, sv_demo.base_pos, SEEK_SET);
 	sv_demo.count = sv_demo.base_count;
-	sv_demo.rewinding = true;
+	SV_DemoSetRewinding (true);
 	return target;
 }
 
 // The demo is where it was sent to: stopped there
 void SV_DemoRewindEnd (void)
 {
-	sv_demo.rewinding = false;
+	SV_DemoSetRewinding (false);
 	sv_demo.speed = 0;
 	sv_demo.step = false;
 }

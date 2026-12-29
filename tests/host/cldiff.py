@@ -35,15 +35,18 @@ game-state logs:
   MISSING    a log is missing or holds no frames
 
 Rules file: one rule per line, "KIND KEY # reason"; KIND is only-a, only-b, changed or any; KEY is a difference's key,
-with * and ? as wildcards. A rule without a reason is refused; a rule that matches nothing is reported as stale.
+with * and ? as wildcards. "within N KEY # reason" lets two values of a field differ by up to N (each number of a
+vector), and the verdict is then EXPECTED. A rule without a reason is refused; a rule that matches nothing is reported
+as stale.
 
 Also the hashes of a log, which the hash files hold: for a client-state log (`state_hashes`, clhash) q (every state
 line), ev (the events), ticks (the tick lines) and 16 bits per ten frames of state and events; for a server log
 (`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's, and
 of its trace (the game-interface calls of its ge and gi lines: how many, each kind's hash, blocks of ten frames). A
-server log's version line, like its host line, is in no hash: a release does not move them. A datagram or a console
-line that holds the version text (a status reply, serverinfo's output) is hashed with the symbol <version> in its
-place.
+client-state log's kpkt lines (a KPNP connection's datagrams) are in no hash: their lengths follow the release text the
+connection's first datagram carries. A server log's version line, like its host line, is in no hash: a release does
+not move them. A datagram or a console line that holds the version text (a status reply, serverinfo's output) is
+hashed with the symbol <version> in its place.
 
 With --normalise two server logs are compared with their challenges and spawn counts as symbols (`normalised`), so
 what is left differs only where the server did something else.
@@ -62,12 +65,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 HEADERS = ("clrec 1", "svrec 1")
-EVENTS = ("print", "layout", "inv", "con")
+EVENTS = ("print", "layout", "inv", "con", "kpnp")  # kpnp: what a scripted KPNP client's library told it
 DATAGRAMS = ("pkt", "out")
-WIRE = ("in", "out", "oob")  # a server log's datagrams
+WIRE = ("in", "out", "oob", "kin", "kout")  # a server log's datagrams (kin, kout: a KPNP client's)
 TRACE = ("ge", "gi")  # a server log's game-interface trace: a call into the game, a call the game made
 BLOCK = 10  # frames per block hash
 
@@ -99,7 +102,8 @@ class Log:
 def read_log(path: Path) -> Log:
     """reads a log; refuses one of another kind or version. A server log's wake lines are left out: they say when the
     server woke, which the wake schedule decides; its version line is kept apart, as the host line is; its ge and gi
-    lines (the trace of the game interface) are kept apart from its datagrams and its state."""
+    lines (the trace of the game interface) are kept apart from its datagrams and its state. A client-state log's kpkt
+    lines (a KPNP connection's datagrams) are kept with the datagrams, out of the state."""
     group = Group(None)
     with path.open(encoding="latin-1") as f:
         first = f.readline().rstrip("\n")
@@ -108,6 +112,7 @@ def read_log(path: Path) -> Log:
             raise SystemExit(msg)
         log = Log(first.split()[0])
         server = log.kind == "svrec"
+        apart = WIRE + TRACE if server else ("kpkt",)  # the lines kept out of the state
         for raw in f:
             line = raw.rstrip("\n")
             tag = line.split(" ", 1)[0]
@@ -117,7 +122,7 @@ def read_log(path: Path) -> Log:
                 log.version = line
             elif server and tag == "wake":
                 continue
-            elif server and tag in WIRE + TRACE:
+            elif tag in apart:
                 (group.game if tag in TRACE else group.wire).append(line)
             elif tag == "tick":
                 group.ticks.append(line)
@@ -451,9 +456,22 @@ class Rule:
     key: str
     reason: str
     used: int = 0
+    within: float = 0.0  # a "within" rule's tolerance
 
     def matches(self, d: Diff) -> bool:
-        return (self.kind in ("any", d.kind)) and fnmatch.fnmatchcase(d.key, self.key)
+        return self.kind != "within" and self.kind in ("any", d.kind) and fnmatch.fnmatchcase(d.key, self.key)
+
+    def holds(self, key: str, a: str | None, b: str | None) -> bool:
+        """a "within" rule: two values of its key with the same count of numbers, each pair no further apart than N"""
+        if self.kind != "within" or a is None or b is None or not fnmatch.fnmatchcase(key, self.key):
+            return False
+        va, vb = a.split(","), b.split(",")
+        try:
+            return len(va) == len(vb) and all(
+                abs(float(x) - float(y)) <= self.within for x, y in zip(va, vb, strict=True)
+            )
+        except ValueError:
+            return False
 
 
 def rule_key(where: str) -> str:
@@ -486,7 +504,8 @@ def _value_kind(a: str | None, b: str | None) -> str:
 
 
 class Comparison:
-    def __init__(self) -> None:
+    def __init__(self, within: Sequence[Rule] = ()) -> None:
+        self.within = [r for r in within if r.kind == "within"]  # the tolerances values() allows
         self.diffs: dict[str, Diff] = {}
         self.frames = 0
         self.a, self.b = State(), State()  # the states the two logs rebuild
@@ -506,11 +525,18 @@ class Comparison:
         d.frames += 1
 
     def values(self, frame: int | None, a: dict[str, str], b: dict[str, str]) -> None:
-        """a field the log never wrote for an entity, a baseline or the player state it has is 0"""
+        """a field the log never wrote for an entity, a baseline or the player state it has is 0; a pair a "within"
+        rule allows is not a difference"""
         for where in sorted(a.keys() | b.keys()):
             va, vb = _field(a, where), _field(b, where)
-            if va != vb:
-                self.note(frame, where, rule_key(where), va, vb)
+            if va == vb:
+                continue
+            key = rule_key(where)
+            rule = next((r for r in self.within if r.holds(key, va, vb)), None)
+            if rule:
+                rule.used += 1
+            else:
+                self.note(frame, where, key, va, vb)
 
     def lines(self, frame: int | None, tag: str, a: list[str], b: list[str], key: str = "") -> None:
         """lists of lines of one kind, compared in order: the differing fields of each differing line. With a key (a
@@ -640,9 +666,9 @@ def _in_log_order(ka: list[_Key], kb: list[_Key]) -> list[_Key]:
     return out
 
 
-def compare(a: Log, b: Log) -> Comparison:
+def compare(a: Log, b: Log, rules: Sequence[Rule] = ()) -> Comparison:
     """compares two logs frame by frame; the state is compared in full only where the lines differ"""
-    c = Comparison()
+    c = Comparison(rules)
     ga, gb = _aligned(a), _aligned(b)
     for key in _in_log_order(list(ga), list(gb)):
         x, y = ga.get(key), gb.get(key)
@@ -661,6 +687,18 @@ def compare(a: Log, b: Log) -> Comparison:
 # ---- rules and the report ----
 
 
+RULE_KINDS = ("only-a", "only-b", "changed", "any", "within")
+
+
+def _tolerance(text: str) -> float | None:
+    """a "within" rule's N: a number, 0 or more"""
+    try:
+        n = float(text)
+    except ValueError:
+        return None
+    return n if n >= 0 else None
+
+
 def read_rules(path: Path) -> list[Rule]:
     rules = []
     for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -669,10 +707,18 @@ def read_rules(path: Path) -> list[Rule]:
             continue
         body, _, reason = line.partition("#")
         parts = body.split(None, 1)
-        if len(parts) != 2 or parts[0] not in ("only-a", "only-b", "changed", "any") or not reason.strip():  # noqa: PLR2004
-            msg = f"{path}:{n}: a rule is 'KIND KEY # reason' (KIND: only-a, only-b, changed, any)"
+        within: float | None = 0.0
+        if parts and parts[0] == "within":
+            words = body.split(None, 2)
+            within = _tolerance(words[1]) if len(words) == 3 else None  # noqa: PLR2004
+            parts = [words[0], words[2]] if len(words) == 3 else []  # noqa: PLR2004
+        if len(parts) != 2 or parts[0] not in RULE_KINDS or within is None or not reason.strip():  # noqa: PLR2004
+            msg = (
+                f"{path}:{n}: a rule is 'KIND KEY # reason' (KIND: only-a, only-b, changed, any) or "
+                "'within N KEY # reason'"
+            )
             raise SystemExit(msg)
-        rules.append(Rule(n, parts[0], parts[1].strip(), reason.strip()))
+        rules.append(Rule(n, parts[0], parts[1].strip(), reason.strip(), within=within))
     return rules
 
 
@@ -687,7 +733,7 @@ def verdict(c: Comparison, rules: list[Rule]) -> str:
         return "ENCODING"
     if serious:
         return "DIFFERENT"
-    if any(d.rule for d in c.diffs.values()):
+    if any(d.rule for d in c.diffs.values()) or any(r.used for r in c.within):
         return "EXPECTED"
     if open_diffs:
         return "TINY"
@@ -710,7 +756,7 @@ def report(a: Log, b: Log, rules: list[Rule], limit: int, out: list[str]) -> str
         return "MISSING"
     if a.version != b.version:
         out.append(f"version: {a.version} in A, {b.version} in B")
-    c = compare(a, b)
+    c = compare(a, b, rules)
     v = verdict(c, rules)
     shown = {"DIFFERENT": 0, "EXPECTED": 0, "TINY": 0}  # an ENCODING verdict's differences are shown as DIFFERENT
     for d in sorted(c.diffs.values(), key=lambda d: (d.first is None, d.first or 0, d.where)):

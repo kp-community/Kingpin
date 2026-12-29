@@ -227,6 +227,7 @@ const rr_field_t rr_entity_fields[] =
 };
 
 // the fields from gun_fov_y on are written only when the session's refdef_size covers them
+// (areabytes is not in the table: a refdef line gives it only with REFEX_HOST_AREABYTES in the host line's caps)
 const rr_field_t rr_refdef_fields[] =
 {
 	RRF (refdef_t, x, RR_I32, 1),
@@ -302,6 +303,32 @@ const rr_field_t rr_anim_fields[] =
 	RRF (ranim_req_t, angles, RR_F32, 3),
 	RRF (ranim_req_t, blendmode, RR_I32, 1),
 	RRF (ranim_req_t, has_rigid, RR_I32, 1),
+	{ NULL }
+};
+
+// one SetEntityPoses piece, pose and reference (rpose.h)
+const rr_field_t rr_pose_piece_fields[] =
+{
+	RRF (rpose_piece_t, m, RR_F32, 12),
+	{ NULL }
+};
+
+const rr_field_t rr_pose_fields[] =
+{
+	RRF (rpose_t, first_piece, RR_I32, 1),
+	RRF (rpose_t, num_pieces, RR_I32, 1),
+	RRF (rpose_t, frame, RR_I32, 1),
+	RRF (rpose_t, oldframe, RR_I32, 1),
+	RRF (rpose_t, backlerp, RR_F32, 1),
+	RRF (rpose_t, flags, RR_I32, 1),
+	RRF (rpose_t, lightorigin, RR_F32, 3),
+	{ NULL }
+};
+
+const rr_field_t rr_pose_ref_fields[] =
+{
+	RRF (rpose_ref_t, pose, RR_I32, 1),
+	RRF (rpose_ref_t, first, RR_I32, 1),
 	{ NULL }
 };
 

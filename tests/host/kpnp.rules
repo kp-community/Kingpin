@@ -1,0 +1,14 @@
+# The intended differences between a KPNP scene's client-state log and its protocol 32 twin's (play.py, "The KPNP
+# scenes" in tests/README.md): A is the protocol 32 play, B the KPNP play of the same scene. cldiff.py's rule lines,
+# "KIND KEY # reason", and "within N KEY # reason" (the two values may differ by N each). Both plays use whole
+# coordinates (net_origin_offset 0), so origins are equal; every other field of an entity or of the player state is
+# equal too. The logs hold no wall-clock figure (the close lines' and perf.window's are events of the structured log; the
+# console shows warnings only, and the client-state log has console text only from a datagram it parses): play.py fails
+# a play whose log has one.
+any pkt * # the netchan's datagrams of protocol 32: a KPNP connection has none
+any out * # the client's netchan datagrams and their move commands: a KPNP connection has none
+any kpkt * # a KPNP connection's datagrams
+changed field frame.delta # a KPNP snapshot is read whole: the client's frame is delta'd from none (-1)
+only-a field base.* # protocol 32 sends the client the baselines; over KPNP the library keeps them and the client reads whole states
+within 0.008 field e.scale # protocol 32 writes the scale in a byte, in steps of 1/127; KPNP writes the float
+changed field ps.viewoffset # protocol 32 writes the view height as a 16-bit angle, in steps of 360/65536, KPNP in steps of 1/8192; and protocol 32's first frame comes before the game's first think (the command that came with begin is not run), so it shows the height 0

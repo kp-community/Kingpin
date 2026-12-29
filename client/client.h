@@ -21,6 +21,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 //define	PARANOID			// speed sapping error checking
 
+#ifndef CLIENT_CLIENT_H
+#define CLIENT_CLIENT_H
+
 #include <math.h>
 #include <string.h>
 #include <stdarg.h>
@@ -28,7 +31,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 #include <stddef.h>
 
-#include "ref.h"
+#include "../qcommon/qcommon.h"
+#include "../ref_gl/ref.h"
+#include "kpframe.h"
+#include "kppose.h"
+#include "kpscreen.h"
+#include "../qcommon/kpassets.h"
 
 #include "vid.h"
 #include "screen.h"
@@ -47,11 +55,27 @@ typedef struct
 	int				serverframe;
 	int				servertime;		// server time the message is valid for (in msec)
 	int				deltaframe;
-	byte			areabits[MAX_MAP_AREAS/8];		// portalarea visibility bits
+	int				areabytes;
+	byte			*areabits;		// areabytes bytes of the newest frame's area bits; NULL: none, every area visible. The
+									// copies in cl.frames[] do not keep their own.
 	player_state_t	playerstate;
+	pmwide_t		pmw;			// the player's position and velocity in 32 bits: the one source of both (a protocol
+									// 32 frame's widened from playerstate's)
 	int				num_entities;
 	int				parse_entities;	// non-masked index into cl_parse_entities array
+	int				movevalues[PM_NUM_VALUES];	// the player's movement values: the KPNP row's, or a local protocol 32
+												// frame's (movelevel)
+	int				movestate[PM_STATE_WORDS];	// the player's movement state words: the KPNP row's, or a local protocol
+												// 32 frame's (movelevel)
 } frame_t;
+
+// a change of a model's frame being blended (cl_ents.c, CL_FrameBlend)
+typedef struct
+{
+	int			from;				// the frame before the change
+	int			time;				// the server time of the change (of the last reset when msec is 0)
+	int			msec;				// the time the change is blended over (CLA_StepMsec); 0: none
+} frameblend_t;
 
 typedef struct
 {
@@ -67,10 +91,10 @@ typedef struct
 	int			fly_stoptime;
 
 	// Kingpin additions, after Quake II's fields: a "last effect" record used by an entity effect function, and 12
-	// bytes nothing uses.
+	// bytes the original game left unused, which hold the frame blend.
 	int			kp_last_effect_frame;	// compared with serverframe
 	vec3_t		kp_last_effect_pos;		// distance-checked against 12.0 units
-	byte		kp_ext[12];				// unused
+	frameblend_t	blend;
 } centity_t;
 
 #if KP_MSVC_X86
@@ -98,6 +122,12 @@ extern int num_cl_weaponmodels;
 
 #include "cl_predcore.h"
 
+// the movement a level names (KP-RFC 0003, Section 7.1): how wide the player's position is, and which move the client
+// predicts it with (movelevel.h chooses the step): CL_MOVE_CLASSIC, kp.pmove with no identity, kp.movecode and every
+// protocol 32 level (16 bits); CL_MOVE_WIDE, kp.pmove.wide with KP_DRAFT_MOVE_WIDE_1's identity, and kp.movecode.wide
+// (the move on 32-bit positions); CL_MOVE_NONE, any other (the client does not predict)
+typedef enum {CL_MOVE_CLASSIC, CL_MOVE_WIDE, CL_MOVE_NONE} cl_move_t;
+
 //
 // the client_state_t structure is wiped completely at every
 // server map change
@@ -112,6 +142,8 @@ typedef struct
 
 	qboolean	refresh_prepped;	// false if on new level or new ref dll
 	qboolean	sound_prepped;		// ambient sounds can start
+	qboolean	map_registering;	// CL_PrepRefresh is between re.BeginRegistration and re.EndRegistration
+	qboolean	map_check;			// the asset sources changed: the map's file is to be checked against the server's checksum before it is registered again
 	qboolean	force_refdef;		// vid has changed, so we can't use a paused refdef
 
 	int			parse_entities;		// index (not anded off) into cl_parse_entities[]
@@ -123,6 +155,7 @@ typedef struct
 	prediction_t	pred;				// written by CL_PredictMovement; CL_CheckPredictionError sets the error and corrects the ring
 
 	frame_t		frame;				// received from server
+	cl_move_t	movement;			// the movement the level names (CL_MOVE_CLASSIC, 0, as the state is wiped)
 	int			surpressCount;		// number of messages rate supressed
 	frame_t		frames[UPDATE_BACKUP];
 
@@ -136,6 +169,7 @@ typedef struct
 	int			time;			// this is the time value that the client
 								// is rendering at.  always <= cls.realtime
 	float		lerpfrac;		// between oldframe and frame
+	frameblend_t	gunblend;	// the view weapon's change of frame being blended (CL_AddViewWeapon)
 
 	refdef_t	refdef;
 
@@ -233,6 +267,8 @@ typedef struct
 	int			quakePort;			// a 16 bit value that allows quake servers
 									// to work around address translating routers
 	netchan_t	netchan;
+	int			frames_received;	// valid frames taken in on this connection (CL_FrameArrived; either protocol), for
+									// the client.disconnect event
 	int			serverProtocol;		// in case we are doing some kind of version hack
 
 	int			challenge;			// from the server to use for connecting
@@ -265,6 +301,8 @@ typedef struct
 	int			update_fps;			// snapshots a second sent to this client ("\x7Fp upd"); 10 until told
 	int			frame_msec;			// milliseconds between two snapshots (XDL_UpdateMsec); 100 until told
 	qboolean	snapfix;			// "\x7Fp snp": prediction rounds the position to the nearest eighth, as the server does
+
+	int			epoch;				// the frame events' epoch: CL_ClearState and a demo going back change it
 } client_static_t;
 
 extern client_static_t	cls;
@@ -286,6 +324,7 @@ extern	cvar_t	*cl_add_lights;
 extern	cvar_t	*cl_add_particles;
 extern	cvar_t	*cl_add_entities;
 extern	cvar_t	*cl_predict;
+extern	cvar_t	*cl_movecode;
 extern	cvar_t	*cl_footsteps;
 extern	cvar_t	*cl_noskins;
 extern	cvar_t	*cl_autoskins;
@@ -555,6 +594,7 @@ void CL_AddLightStyles (void);
 //=================================================
 
 void CL_PrepRefresh (void);
+void CL_CheckMapFile (void);						// the map's file in the asset sources against the server's checksum
 void CL_RegisterSounds (void);
 
 // the client's steps of a map load before CL_PrepRefresh, for the map.load event (cl_parse.c fills, cl_view.c
@@ -563,7 +603,7 @@ void CL_RegisterSounds (void);
 typedef struct
 {
 	double	t_serverdata;	// KPLog_Time when the server data arrived (the handshake's start)
-	int		trips;			// configstring / baseline batches since then
+	int		trips;			// configstring / baseline batches since then; -1 over KPNP, which has none
 	double	t0;				// KPLog_Time at the sound registration's start
 	int		count, ms;
 	int		valid;
@@ -599,15 +639,15 @@ const ranim_def_t *CL_AnimViewWeaponDef (void);
 void CL_CasingsInit (void);
 void CL_CasingsLoad (void);				// the X.eject files of the map's weapons, with the map
 void CL_CasingEvent (const char *eject_name, int t_ms);
-void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops);
-void CL_CasingsHideBegin (void);
+void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const pmwide_t *w, const pmwide_t *oldw);
 extern	int		ej_hide_active;			// a model index to skip (0: none)
 int CL_CasingHidden (int modelindex);
-void CL_AddCasings (void);				// after the fovs are known, last in the entity list
 
 //
 // cl_main
 //
+// Source-stable (DOWNSTREAM.md): a module reads re and calls a slot only within re.size and when not NULL (every
+// slot is NULL with no renderer loaded); it never writes to it or keeps a slot across a renderer load.
 extern	refexport_t	re;		// interface to refresh .dll
 
 void CL_Init (void);
@@ -643,6 +683,7 @@ extern 	kbutton_t 	in_speed;
 extern	cvar_t	*cl_physical_memory;	// defined in cl_main.c (CL_CheckSystem)
 
 extern	cvar_t	*rate;	// cl_main.c
+#define	CL_RATE_DEFAULT	"25000"	// rate's default: the original's was 4000; 25000 as the community patch (the menu's "T1/LAN")
 void CL_CopyString (char *dst, const char *src, int size);	// cl_main.c: strncpy (dst, src, size - 1), terminated at size - 1
 float CalcFov (float fov_x, float width, float height);	// cl_view.c
 float V_DemoFov (float recorded);	// cl_view.c, cl_demofov
@@ -681,6 +722,7 @@ void CL_SendCmd (void);
 void CL_SendMove (usercmd_t *cmd);
 
 void CL_ClearState (void);
+void CL_FrameValues (kpframe_t *f);	// cl_main.c: the values every frame event has
 
 int  CL_ReadFromServer (void);
 void CL_WriteToServer (usercmd_t *cmd);
@@ -696,7 +738,8 @@ qboolean CL_InputIdle (void);			// nothing to tell the server: no movement, turn
 extern	int		in_moveleft_down, in_moveright_down;	// 0/1 copies of the move left / move right button state
 void CL_ViewDrag (qboolean down);	// cl_ents.c, from Key_Event: the left mouse button went down / up (turns a demo's view by hand)
 qboolean CL_ViewDragging (void);
-char *Key_KeynumToString (int keynum);
+char *Key_KeynumToString (int keynum);	// source-stable (DOWNSTREAM.md): a key's name; one character is in a static buffer
+int Key_StringToKeynum (char *str);		// source-stable (DOWNSTREAM.md): a name's key number, -1 for none
 
 //
 // cl_demo.c
@@ -722,6 +765,84 @@ void SHOWNET(char *s);
 void CL_ParseClientinfo (int player);
 void CL_Download_f (void);
 void CL_ParseRestore (void);	// net_message back to the received packet after an error left the parse inside an svc_cpacket
+
+// KPNP, the Kingpin Network Protocol (KP-RFC 0003), and what it shares with protocol 32's parse (cl_parse.c, cl_ents.c,
+// cl_main.c)
+#include "../qcommon/msg_kpnp.h"
+
+// a connect answer: protocol 32, KPNP, or CLK_ENDED: the attempt ended, or the line changes nothing
+typedef enum {CLK_P32, CLK_KPNP, CLK_ENDED} clk_answer_t;
+// a LEGACY or GAMEDATA unit read, refused (a protocol error: KPNP_CLOSE_PROTOCOL), or ending the connection
+typedef enum {LEGACY_OK, LEGACY_BAD, LEGACY_DISCONNECT} legacy_t;
+
+// the KPNP shell (cl_kpnp.c; cl_kpnp_null.c in a build without libkpnp)
+void CL_KpnpInit (void);
+// the connect word into word (" kpnp=1", its space included, or ""): request_len is the bytes of the request without it,
+// its four bytes of all ones and its line feed included
+void CL_KpnpWord (int request_len, char *word, int size);
+clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_connect line, or a print's text, from the server
+qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
+void CL_KpnpFrame (void);					// polls the connection and takes its events
+qboolean CL_KpnpActive (void);				// a KPNP connection is open or a KPNP demo plays
+qboolean CL_KpnpWakeDue (void);				// and the time the library asked to be polled at has come (kpnp_client_wake)
+uint32_t CL_KpnpConn (void);				// its identifier, the same on both sides (the log events' conn); 0: none
+void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequence becomes the next one's number
+void CL_KpnpConsole (const char *text);		// a console command to the server
+void CL_KpnpUserinfo (const char *info);
+void CL_KpnpDisconnect (void);				// closes the connection and the attempt
+// a LEGACY unit's stuffed text: never console text; a command for the server goes to forward. False: it ends the connection
+qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command));
+
+// a KPNP demo's play, for cl_demoplay.c's queries
+typedef struct
+{
+	qboolean	playing;		// a KPNP demo plays
+	qboolean	stopped;		// stopped, or about to step
+	float		speed;			// 1 normal, 0 stopped
+	float		time_scale;		// by what the main loop's time runs for it (as SV_DemoTimeScale)
+	int			snapshots;		// snapshots played since the demo began
+	int			msec;			// the demo's time played
+	int			percent;		// how far into the file
+} cl_kpnpplay_t;
+
+qboolean	CL_KpnpRecord (const char *path);	// records the KPNP connection into path (a .kpnp file); false, with its line, when it cannot start
+void		CL_KpnpStopRecord (void);			// ends the KPNP recording: the library's end record, the file closed, its demo.record event
+qboolean	CL_KpnpRecording (void);			// a KPNP recording runs
+void		CL_KpnpPlayState (cl_kpnpplay_t *out);	// the KPNP demo's play; playing false (and the rest 0, speed 1) when none plays
+void		CL_KpnpPlaySetSpeed (float speed);	// 0 to DEMO_SPEED_MAX
+void		CL_KpnpPlayStep (void);				// plays to the next snapshot, then stops
+void		CL_KpnpPlayBack (void);				// going back or playing again from the start: not available, its line
+
+// demo play, as the client asks about it: a protocol 32 demo on the local server, or a KPNP demo in the client (cl_demoplay.c)
+qboolean	CL_DemoPlaying (void);
+float		CL_DemoSpeed (void);			// 1 normal, 0 stopped (1 when no demo plays)
+qboolean	CL_DemoStopped (void);			// stopped, or about to step
+qboolean	CL_DemoGoingBack (void);		// being played again up to an earlier point: nothing runs twice, no sound
+int			CL_DemoFrames (void);			// frames played since it began (protocol 32: messages; KPNP: snapshots)
+int			CL_DemoSeconds (void);			// seconds of it played
+int			CL_DemoPercent (void);			// how far into the file
+void		CL_DemoSetFrameMsec (int msec);	// a protocol 32 demo's server plays a message at that interval
+void		CL_DemoMark (int sequence);		// a protocol 32 demo's frames begin after that packet
+
+// a unit of protocol 32 messages: a LEGACY unit's bytes (item NULL), or a GAMEDATA unit's body with item the reader of
+// its items (MSG_KpnpGameDataItem), which every MSG_Read call then takes its value from; LEGACY_BAD also when the item
+// reader or a MSG_Read call refused an item
+legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
+	void (*forward) (const char *command));
+// the steps protocol 32's parse and KPNP's share, once the values are read
+void CL_ServerData (int servercount, qboolean attractloop, const char *gamedir, int playernum, const char *levelname);
+void CL_ServerSound (const msgk_sound_t *s);
+// skinlen: for a model's skin list (CS_MODELSKINS) set once the refresh is prepped, the length of the skin added at its
+// end; else unused
+void CL_ConfigString (int index, const char *s, int skinlen);
+void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
+void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
+// continued: in the last frame read. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities
+// to cl.parse_entities and frame->num_entities to 0 before the frame's first entity.
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued);
+void CL_FrameArrived (void);				// cl.frame is complete
+void CL_ServerCommand (const char *text);	// a console command to the server
+qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's
 void CL_DownloadClearMissing (void);	// the files the server said it does not have are forgotten (CL_Disconnect)
 void CL_GetSkinFolders (char *dir, char **parts);	// reads <dir>skinfolder.txt; parts[0..2] = body / head / legs folder names
 qboolean CL_ReadExtras (const char *dir, char names[512]);	// reads <dir>extras.txt
@@ -744,8 +865,11 @@ extern	struct model_s	*gun_model;
 
 void V_Init (void);
 void cam_pos_f (void);			// command "cam_pos", prints view origin / angles
-void V_RenderView( float stereo_separation );
-void V_AddEntity (entity_t *ent);
+qboolean V_RenderView( float stereo_separation, int eye );	// eye: 0; 1 for the second of a stereo frame; false when no view was drawn
+// kind KP_SCENE_*; number the server entity's (KP_SCENE_SERVER) else 0; part the model part 0 to 7 or KP_SCENE_PART_*
+void V_AddEntity (entity_t *ent, int kind, int number, int part);
+void V_SceneAssembling (void);	// fires the SceneAssembling frame event
+void V_HudValues (kpframe_t *f);	// the view just drawn, for the HudDrawing frame events
 void V_AddParticle (vec3_t org, int color, float alpha, int type, int param5);	// 5 args in Kingpin
 void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5);	// same args, second particle array (6000 entries, r_weather_particles)
 void CL_UpdateSparks (void);			// Kingpin flame update, called first by CL_AddParticles
@@ -846,8 +970,8 @@ void CL_TrapParticles (entity_t *ent);
 // menus
 //
 void M_Init (void);
-void M_Keydown (int key);
 void M_Draw (void);
+qboolean M_MenuShown (void);	// one of upstream's menus is on top of the menu stack (not a module's layer)
 int M_VW (void);	// menu screen size (virtual, see menusize)
 int M_VH (void);
 void M_Menu_Main_f (void);
@@ -877,3 +1001,5 @@ void CL_WorldView (cl_world_t *w);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
 trace_t CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore);
 int CL_PMpointcontents (vec3_t point);
+
+#endif // CLIENT_CLIENT_H

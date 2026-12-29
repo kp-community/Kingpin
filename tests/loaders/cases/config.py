@@ -20,10 +20,12 @@ Aliases, cvars and keys are named differently in each case: they stay set across
 from collections.abc import Iterator, Mapping
 
 from loaders.cases import BESIDE, Case, Expect, Ok
+from loaders.formats.memsource import LOCAL, SERVER, memfile, read, spec, src
 from loaders.formats.pak import Entry, Pak
 from loaders.formats.text import (
-    ALIAS_LOOP_COUNT,
-    BUFFER_SIZE,
+    BUFFER_SIZE_121,
+    MAX_ALIAS_LOOP_COUNT,
+    MAX_ALIAS_LOOP_COUNT_REMOTE,
     MAX_STRING_CHARS,
     MAX_STRING_TOKENS,
     MAX_TOKEN_CHARS,
@@ -54,13 +56,26 @@ def make(
     executes: int = 1,
     known: str = "",
     engine: Expect | None = None,
+    assets: str = "",
+    run: str = "",
+    link: str = "",
 ) -> Case:
     """a case of config text, run as the file `entry` of a loose file (mode loose), of a pak or of a downloaded pak
-    (dl); expected: the calls the test command records; printed: what the console shows; server: the text is run as
-    the server's text; then: a command line the player's text runs after it"""
-    pak = mode != "loose"
+    (dl), or as the asset `entry` of the test host's memory source (mem: a local asset, mems: a server's), which holds
+    the bytes of the file mem.dat; expected: the calls the test command records; printed: what the console shows;
+    server: the text is run as the server's text; then: a command line the player's text runs after it; assets: the spec
+    of the host's asset sources (a case of mode other than mem brings its own), run: the name exec is given, link: a
+    link from this name to the folder's linked/ folder"""
+    pak = mode in ("pak", "dl")
+    mem = mode in ("mem", "mems")
     data = Pak([Entry(entry, text)]).build() if pak else text
-    args = {"exec": entry}
+    args = {"exec": run or entry}
+    if mem:
+        args["assets"] = spec(memfile(entry, LOCAL if mode == "mem" else SERVER, "mem.dat"), src(0))
+    if assets:
+        args["assets"] = assets
+    if link:
+        args["link"] = link
     if mode == "dl":
         args["marker"] = "pak0.pak"
     if server:
@@ -79,8 +94,8 @@ def make(
         engine=engine or Ok({"calls": expected, "console": printed, "executes": str(executes), "after": "L"}),
         engine_loader="config",
         folder="config",
-        ext="pak" if pak else "cfg",
-        leaf="pak0.pak" if pak else entry,
+        ext="pak" if pak else "dat" if mem else "cfg",
+        leaf="pak0.pak" if pak else "mem.dat" if mem else entry,
         files={BESIDE + k: v for k, v in (more or {}).items()},
         args=args,
         known=known,
@@ -266,18 +281,27 @@ def length_cases() -> Iterator[Case]:
         calls(local("z")),
         printed=console("Macro expansion loop, discarded."),
     )
-    # the text of a file in the command buffer
-    for size, ok in ((BUFFER_SIZE - 4, True), (BUFFER_SIZE - 3, False), (BUFFER_SIZE + 100, False)):
+    # the text of a file in the command buffer, which grows with it: the sizes around the most Kingpin 1.21's held, and
+    # far more, as the player's text and as the server's (a downloaded pak's config file)
+    for size, mode in (
+        (BUFFER_SIZE_121 - 4, "loose"),
+        (BUFFER_SIZE_121 - 3, "loose"),
+        (BUFFER_SIZE_121 + 100, "loose"),
+        (1 << 18, "loose"),
+        (BUFFER_SIZE_121 + 100, "dl"),
+    ):
         end = b"kprec end"
         filler = b"//" + b"x" * 97 + b"\n"
         text = filler * ((size - len(end)) // len(filler)) + b"\n" * ((size - len(end)) % len(filler)) + end
+        downloaded = mode == "dl"
         yield make(
-            f"cfg.length.file_{size}",
+            f"cfg.length.file_{size}" + ("_downloaded" if downloaded else ""),
             "CFG-02",
-            f"a file of {size} bytes: the command buffer holds {BUFFER_SIZE} with the end of its last line",
+            f"a file of {size} bytes{' of a downloaded pak' if downloaded else ''}: its last line runs (Kingpin 1.21's "
+            f"command buffer held {BUFFER_SIZE_121} bytes with the end of the last line, and refused a larger file)",
             text,
-            calls(local("end")) if ok else "-",
-            printed="" if ok else console("Cbuf_InsertText: overflow"),
+            calls(server("end") if downloaded else local("end")),
+            mode=mode,
         )
 
 
@@ -514,9 +538,9 @@ def command_cases() -> Iterator[Case]:
     yield make(
         "cfg.cmd.alias_loop",
         "CFG-04",
-        f"an alias that runs itself: refused at its {ALIAS_LOOP_COUNT}th run",
+        f"an alias that runs itself: refused after {MAX_ALIAS_LOOP_COUNT} runs",
         b'alias cfgc_loop "kprec x ; cfgc_loop"\ncfgc_loop\n',
-        calls(*[local("x")] * (ALIAS_LOOP_COUNT - 1)),
+        calls(*[local("x")] * MAX_ALIAS_LOOP_COUNT),
         printed=console("ALIAS_LOOP_COUNT"),
     )
     yield make(
@@ -524,8 +548,29 @@ def command_cases() -> Iterator[Case]:
         "CFG-04",
         "two aliases that run each other",
         b'alias cfgc_p1 "kprec p ; cfgc_p2"\nalias cfgc_p2 "kprec q ; cfgc_p1"\ncfgc_p1\n',
-        calls(*[local("p"), local("q")] * ((ALIAS_LOOP_COUNT - 1) // 2), local("p")),
+        calls(*[local("p"), local("q")] * (MAX_ALIAS_LOOP_COUNT // 2)),
         printed=console("ALIAS_LOOP_COUNT"),
+    )
+    yield make(
+        "cfg.cmd.alias_loop_server",
+        "CFG-04",
+        f"an alias that runs itself as the server's text: refused after {MAX_ALIAS_LOOP_COUNT_REMOTE} runs",
+        b'alias cfgc_sloop "kprec x ; cfgc_sloop"\ncfgc_sloop\n',
+        calls(*[server("x")] * MAX_ALIAS_LOOP_COUNT_REMOTE),
+        printed=console("ALIAS_LOOP_COUNT"),
+        mode="dl",
+    )
+    yield make(
+        "cfg.cmd.alias_loop_budgets",
+        "CFG-04",
+        "the server's text and the player's count their aliases apart: in one pass the player's alias runs after the "
+        "server's has spent its budget",
+        b'alias cfgc_bloop "kprec x ; cfgc_bloop"\ncfgc_bloop\n',
+        calls(*[server("x")] * MAX_ALIAS_LOOP_COUNT_REMOTE, local("p")),
+        printed=console("ALIAS_LOOP_COUNT"),
+        mode="dl",
+        then="exec player.cfg",
+        more={"player.cfg": b"alias cfgc_bplayer kprec p\ncfgc_bplayer\n"},
     )
     yield make(
         "cfg.cmd.wait_between",
@@ -915,7 +960,141 @@ def source_cases() -> Iterator[Case]:
     )
 
 
+def asset_source_cases() -> Iterator[Case]:
+    text = b"kprec a\n"
+    yield make(
+        "cfg.mem.local",
+        "CFG-06",
+        "exec of an asset a source supplies with the local origin: the player's text",
+        text,
+        calls(local("a")),
+        mode="mem",
+    )
+    yield make(
+        "cfg.mem.server",
+        "CFG-06",
+        "exec of an asset a source supplies with the server's origin (a config file only exec finds): the server's "
+        "text",
+        text,
+        calls(server("a")),
+        mode="mems",
+    )
+    yield make(
+        "cfg.mem.server_from_the_server",
+        "CFG-06",
+        "the server's text execs a local asset of a source: the asset's text is the server's",
+        text,
+        calls(server("a")),
+        mode="mem",
+        server=True,
+    )
+    yield make(
+        "cfg.mem.server_refused",
+        "CFG-06",
+        "a command only the player may use, in the text of a server-origin asset: refused, as in a downloaded pak's "
+        "text",
+        b"unbindall\nkprec next\n",
+        calls(server("next")),
+        mode="mems",
+        printed=console("unbindall can only be used locally: unbindall"),
+        was="n/a",
+    )
+    yield make(
+        "cfg.mem.server_markers_dropped",
+        "CFG-06",
+        "the text of a server-origin asset cannot mark itself as the player's: every line is the server's",
+        b"kprec a\n\x02kprec b\n",
+        calls(server("a"), server("b")),
+        mode="mems",
+    )
+    yield make(
+        "cfg.mem.server_alias",
+        "CFG-06",
+        "an alias the text of a server-origin asset defines runs as the server's text when the player's text runs it",
+        b"alias cfgs_m kprec x\n",
+        calls(server("x")),
+        mode="mems",
+        then="cfgs_m",
+    )
+    yield make(
+        "cfg.mem.player_text_after",
+        "CFG-06",
+        "the player's text that follows a server-origin asset's text is the player's",
+        text,
+        calls(server("a"), local("b")),
+        mode="mems",
+        then="kprec b",
+    )
+    yield make(
+        "cfg.mem.program_never",
+        "CFG-06",
+        "a server-origin asset named as a program library is found by no lookup, exec's included",
+        text,
+        "-",
+        printed=console("couldn't exec main.dll"),
+        mode="mems",
+        entry="main.dll",
+        was="n/a",
+    )
+    yield make(
+        "cfg.mem.in_front_of_a_loose_file",
+        "CFG-06",
+        "a local asset of a source in front of a loose file of its name: the asset's text runs",
+        text,
+        calls(local("a")),
+        mode="mem",
+        more={"main.cfg": b"kprec loose\n"},
+    )
+    yield make(
+        "cfg.mem.server_config_behind_a_loose_file",
+        "CFG-06",
+        "a server-origin config asset of a source in front of a loose file of its name: exec's first search reads the "
+        "loose file, as it does before a downloaded pak's config file",
+        text,
+        calls(local("loose")),
+        mode="mems",
+        more={"main.cfg": b"kprec loose\n"},
+    )
+    yield make(
+        "cfg.mem.read_server_pak",
+        "CFG-06",
+        "an asset made from one a pak that arrived by download holds declares the server's origin, and its text is "
+        "the server's",
+        text,
+        calls(server("a")),
+        mode="dl",
+        entry="players/skinfolder.txt",
+        run="made.cfg",
+        assets=spec(read("made.cfg", LOCAL, "players/skinfolder.txt"), src(0)),
+    )
+    yield make(
+        "cfg.mem.read_local_file",
+        "CFG-06",
+        "an asset made from a local file declares the local origin, and its text is the player's",
+        text,
+        calls(local("a")),
+        mode="loose",
+        entry="plain.cfg",
+        run="made.cfg",
+        assets=spec(read("made.cfg", LOCAL, "plain.cfg"), src(0)),
+    )
+    yield make(
+        "cfg.mem.link_tmp",
+        "CFG-06",
+        "a link to a loose .tmp file runs as the server's text, with a source's list in place",
+        text,
+        calls(server("a")),
+        mode="mem",
+        entry="empty.cfg",
+        run="lnk/x.tmp",
+        link="lnk/",
+        more={"linked/x.tmp": text},
+        assets=spec(memfile("empty.cfg", LOCAL, "mem.dat"), src(0)),
+    )
+
+
 def cases() -> Iterator[Case]:
+    yield from asset_source_cases()
     yield from line_end_cases()
     yield from length_cases()
     yield from token_cases()

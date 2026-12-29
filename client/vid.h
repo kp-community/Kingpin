@@ -19,6 +19,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // vid.h -- video driver defs
 
+#ifndef CLIENT_VID_H
+#define CLIENT_VID_H
+
 typedef struct vrect_s
 {
 	int				x,y,width,height;
@@ -53,3 +56,5 @@ qboolean VID_ParseSize( const char *s, int *width, int *height );
 void	VID_MenuInit( void );
 void	VID_MenuDraw( void );
 const char *VID_MenuKey( int );
+
+#endif // CLIENT_VID_H

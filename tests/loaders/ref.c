@@ -37,12 +37,16 @@ See the GNU General Public License for more details.
 #endif
 #include "../../ref_gl/gl_local.h"
 #include "../../ref_gl/gl_rmodel.h"
-#include "../../ref_gl/gl_imgdec.h"
+#include "../../ref_gl/gl_bspx.h"
+#include "../../qcommon/fmt_image.h"
 #include "../../client/snd_codec.h"
 #include "sidecar.h"
 #include "gltf.h"
+#include "manifest.h"
 
 int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);		// gl_rmain.c
+void Null_FailTextures (int after);												// refgl.c
+void Null_FailBuffers (int after);												// refgl.c
 void LoadTGA (char *name, byte **pic, int *width, int *height);			// gl_image.c, whose header declares only LoadPCX
 image_t *GL_LoadWal (char *name);
 
@@ -503,6 +507,59 @@ static int Item_VisOfs (int i, char *out, size_t size)
 	return 0;
 }
 
+/*
+The parents' oracle: Mod_SetParent's walk as a recursion, kept here as the reference for the loader's own walk. Every
+node's and leaf's parent the loader set is the one the recursion gives (a leaf that two nodes hold: the last of them in
+the walk's order); the first that is not ends the program, so that every case after it fails. A tree deeper than
+ORACLE_DEPTH is left out: the recursion would need more of the program's stack than it has.
+*/
+#define ORACLE_DEPTH	4096
+
+static int Oracle_Slot (const model_t *m, const mnode_t *node)
+{
+	return node->contents == -1 ? (int)(node - m->nodes) : m->numnodes + (int)((const mleaf_t *)node - m->leafs);
+}
+
+static void Oracle_SetParent (const model_t *m, mnode_t *node, mnode_t *parent, mnode_t **want)
+{
+	want[Oracle_Slot (m, node)] = parent;
+	if (node->contents != -1)
+		return;
+	Oracle_SetParent (m, node->children[0], node, want);
+	Oracle_SetParent (m, node->children[1], node, want);
+}
+
+static void Oracle_CheckParents (const model_t *m)
+{
+	mnode_t		**want;
+	int			i, slots = m->numnodes + m->numleafs;
+
+	if (m->nodedepth > ORACLE_DEPTH)
+	{
+		fprintf (results, " parents=-");
+		return;
+	}
+	want = calloc (slots, sizeof (*want));
+	if (!want)
+	{
+		fprintf (stderr, "kploader: no memory for the parents' oracle\n");
+		exit (2);
+	}
+	Oracle_SetParent (m, m->nodes, NULL, want);
+	for (i = 0; i < slots; i++)
+	{
+		const mnode_t	*got = i < m->numnodes ? m->nodes[i].parent : m->leafs[i - m->numnodes].parent;
+
+		if (got == want[i])
+			continue;
+		fprintf (results, "\n");		// the case's line ends here; the fatal error's own line follows
+		Imp_Sys_Error (ERR_FATAL, "the parent of %s %d is not the one the recursive walk gives", i < m->numnodes ? "node" : "leaf",
+				i < m->numnodes ? i : i - m->numnodes);
+	}
+	free (want);
+	fprintf (results, " parents=ok");
+}
+
 // the map: loaded as the client loads it (BeginRegistration, RegisterModel of the world), then the world's counts
 static void Map_Load (const char *file)
 {
@@ -516,6 +573,21 @@ static void Map_Load (const char *file)
 	re.RegisterModel ((char *)file);
 }
 
+// the light grid the map keeps: its node, leaf and point counts and what its root is (o: an occluded block, l: a leaf,
+// n: a node); "-" for none
+static void Map_LightGrid (void)
+{
+	const lightgrid_t	*g = world->lightgrid;
+
+	if (!g)
+	{
+		fprintf (results, " lightgrid=-");
+		return;
+	}
+	fprintf (results, " lightgrid=%d:%d:%d:%c", g->numnodes, g->numleafs, g->numpoints,
+		(g->root & LGRID_OCCLUDED) ? 'o' : (g->root & LGRID_LEAF) ? 'l' : 'n');
+}
+
 static void Map_Report (void)
 {
 	world = r_worldmodel;
@@ -525,7 +597,8 @@ static void Map_Report (void)
 	fprintf (results, " nummarksurfaces=%d numnodes=%d numsubmodels=%d lightsize=%d vissize=%d numclusters=%d",
 		world->nummarksurfaces, world->numnodes, world->numsubmodels, world->lightsize, world->vissize,
 		world->vis ? world->vis->numclusters : 0);
-	fprintf (results, " numleafs=%d", world->numleafs);
+	fprintf (results, " numleafs=%d nodedepth=%d", world->numleafs, world->nodedepth);
+	Oracle_CheckParents (world);
 	PrintList ("samples", world->numsurfaces, Item_Samples);
 	PrintList ("texturemins", world->numsurfaces, Item_TextureMins);
 	PrintList ("extents", world->numsurfaces, Item_Extents);
@@ -544,6 +617,7 @@ static void Map_Report (void)
 	PrintList ("models", world->numsubmodels, Item_Model);
 	PrintList ("marksurfaces", world->nummarksurfaces, Item_MarkSurface);
 	PrintList ("visofs", world->vis ? world->vis->numclusters : 0, Item_VisOfs);
+	Map_LightGrid ();
 }
 
 // ---- models and sprites ----
@@ -732,6 +806,63 @@ static void Run_Map (const char *file)
 	re.EndRegistration ();
 	fprintf (results, "result %s verdict=ok", case_name);
 	Map_Report ();
+}
+
+// ---- a frame of a map ----
+
+#define DRAW_MODELS		8		// the inline models a frame draws, at most
+
+// the renderer started again, as vid_restart starts it: what it reads only when it starts (gl_ext_multitexture) takes
+// the variables' values now
+static void Restart (void)
+{
+	re.Shutdown ();
+	if (!re.Init (NULL, NULL))
+	{
+		fprintf (stderr, "the renderer did not start again\n");
+		exit (2);
+	}
+}
+
+// the map loaded on a renderer started with the case's variables, then one frame from above its floor (z = 0), looking
+// down, with its inline models at the origin, every light style at full and no dynamic light; the result line is
+// written when nothing refused it (EndCase starts the renderer again after it)
+static void Run_Draw (const char *file)
+{
+	static lightstyle_t	styles[MAX_LIGHTSTYLES];
+	static entity_t		ents[DRAW_MODELS];
+	static refdef_t		fd;
+	char				name[16];
+	int					i, num;
+
+	Restart ();
+	Map_Load (file);
+	re.SetSky ("gen");		// as the client names the map's sky; the harness has no sky pictures, so they are the renderer's own
+	for (num = 0; num + 1 < r_worldmodel->numsubmodels && num < DRAW_MODELS; num++)
+	{
+		snprintf (name, sizeof (name), "*%d", num + 1);
+		memset (&ents[num], 0, sizeof (ents[num]));
+		ents[num].model = re.RegisterModel (name);
+	}
+	re.EndRegistration ();
+
+	for (i = 0; i < MAX_LIGHTSTYLES; i++)
+		styles[i].rgb[0] = styles[i].rgb[1] = styles[i].rgb[2] = styles[i].white = 1.0f;
+	memset (&fd, 0, sizeof (fd));
+	fd.width = 640;
+	fd.height = 480;
+	fd.fov_x = 90.0f;
+	fd.fov_y = 73.74f;
+	VectorSet (fd.vieworg, 32.0f, 32.0f, 64.0f);
+	fd.viewangles[PITCH] = 90.0f;
+	fd.lightstyles = styles;
+	fd.num_entities = num;
+	fd.entities = ents;
+	re.BeginFrame (0.0f);
+	re.RenderFrame (&fd);
+	re.EndFrame ();
+	fprintf (results, "result %s verdict=ok", case_name);
+	Oracle_CheckParents (r_worldmodel);
 }
 
 // ---- images ----
@@ -1156,7 +1287,7 @@ static void Run_Decode (const char *file)
 	int			len = Imp_FS_LoadFile ((char *)file, (void **)&buf), w = 0, h = 0;
 	const char	*reason = NULL;
 
-	pixels = GL_DecodeImage (buf, len, &w, &h, &reason);
+	pixels = IMG_DecodePNGJPEG (buf, len, &w, &h, &reason);
 	if (!pixels)
 	{
 		snprintf (console, sizeof (console), "%s", reason ? reason : "no reason");
@@ -1212,6 +1343,17 @@ static void RestoreCaseCvars (void)
 	}
 }
 
+// the end of a case: the variables back as they were, and after a frame the renderer started again with them
+static void EndCase (const char *loader)
+{
+	armed = false;
+	Null_FailTextures (0);
+	Null_FailBuffers (0);
+	RestoreCaseCvars ();
+	if (!strcmp (loader, "draw"))
+		Restart ();
+}
+
 static void Run_Case (const char *name, const char *loader, const char *file, const char *cvars)
 {
 	snprintf (case_name, sizeof (case_name), "%s", name);
@@ -1224,9 +1366,8 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	{
 		char	quoted[MAX_TEXT];
 
-		armed = false;
+		EndCase (loader);
 		asked_skins = 0;
-		RestoreCaseCvars ();
 		Quote (quoted, sizeof (quoted), error_text);
 		fprintf (results, "result %s verdict=drop level=%d msg=\"%s\"\n", name, error_level, quoted);
 		return;
@@ -1234,9 +1375,13 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	armed = true;
 	if (cvars)
 		SetCaseCvars (cvars);
+	Null_FailTextures (ArgInt ("vram", 0));		// the texture image from which the video memory has run out
+	Null_FailBuffers (ArgInt ("vrambuf", 0));	// and the buffer store
 	asked_skins = !strcmp (loader, "model");
 	if (!strcmp (loader, "map"))
 		Run_Map (file);
+	else if (!strcmp (loader, "draw"))
+		Run_Draw (file);
 	else if (!strcmp (loader, "model"))
 		Run_Model (file);
 	else if (!strcmp (loader, "pcx"))
@@ -1260,30 +1405,8 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 		fprintf (stderr, "case %s: no loader %s\n", name, loader);
 		exit (2);
 	}
-	armed = false;
-	RestoreCaseCvars ();
+	EndCase (loader);
 	fprintf (results, "\n");
-}
-
-// "key=value" of a manifest line: the value, in a static buffer; NULL when the line has no such key
-static const char *Field (const char *line, const char *key)
-{
-	static char	value[MAX_PATH_TEXT];
-	size_t		n = strlen (key);
-	const char	*p = line;
-
-	while ((p = strstr (p, key)) != NULL)
-	{
-		if ((p == line || p[-1] == ' ') && p[n] == '=')
-		{
-			size_t	len = strcspn (p + n + 1, " \r\n");
-
-			snprintf (value, sizeof (value), "%.*s", (int)len, p + n + 1);
-			return value;
-		}
-		p += n;
-	}
-	return NULL;
 }
 
 int main (int argc, char **argv)
@@ -1362,18 +1485,18 @@ int main (int argc, char **argv)
 	{
 		const char	*v;
 
-		if (strncmp (line, "case ", 5) || !(v = Field (line, "side")) || strcmp (v, "ref"))
+		if (strncmp (line, "case ", 5) || !(v = Manifest_Field (line, "side")) || strcmp (v, "ref"))
 			continue;
-		if (group && (!(v = Field (line, "group")) || strcmp (v, group)))
+		if (group && (!(v = Manifest_Field (line, "group")) || strcmp (v, group)))
 			continue;
 		sscanf (line, "case %127s", name);
 		if (only && strcmp (only, name))
 			continue;
-		snprintf (loader, sizeof (loader), "%s", Field (line, "loader"));
-		snprintf (file, sizeof (file), "%s", Field (line, "file"));
-		case_itype = (v = Field (line, "itype")) ? strdup (v) : "";
-		case_args = (v = Field (line, "args")) ? strdup (v) : "";
-		v = Field (line, "cvars");
+		snprintf (loader, sizeof (loader), "%s", Manifest_Field (line, "loader"));
+		snprintf (file, sizeof (file), "%s", Manifest_Field (line, "file"));
+		case_itype = (v = Manifest_Field (line, "itype")) ? strdup (v) : "";
+		case_args = (v = Manifest_Field (line, "args")) ? strdup (v) : "";
+		v = Manifest_Field (line, "cvars");
 		Run_Case (name, loader, file, v);
 		fflush (results);
 		ran++;

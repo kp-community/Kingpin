@@ -20,7 +20,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 //
 // these are the key numbers that should be passed to Key_Event
+// Source-stable (DOWNSTREAM.md): every K_ name with the value it has here; a printable key is its lower-case ASCII code
 //
+#ifndef CLIENT_KEYS_H
+#define CLIENT_KEYS_H
+
 #define	K_TAB			9
 #define	K_ENTER			13
 #define	K_ESCAPE		27
@@ -151,6 +155,7 @@ extern	int chat_bufferpos;
 extern	qboolean	chat_team;
 
 void Key_Event (int key, qboolean down, unsigned time);
+int Key_Shifted (int key);	// the key as shift makes it while shift is held ('a' gives 'A'), else the key
 void Key_Char (int key);	// a typed character, as the keyboard layout makes it (the system layer's text input)
 qboolean Key_CtrlDown (void);	// Ctrl is held and Alt is not (Ctrl+Alt is AltGr)
 void Key_WriteBindings (FILE *f);
@@ -160,3 +165,4 @@ void Key_RestoreServerBindings (void);
 void Key_ClearStates (void);
 void Key_ClearTyping (void);	// console.c
 
+#endif // CLIENT_KEYS_H

@@ -18,6 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#ifndef CLIENT_SOUND_H
+#define CLIENT_SOUND_H
+
 struct sfx_s;
 
 void S_Init (void);
@@ -62,7 +65,8 @@ void S_ReverbListener (qboolean on, vec3_t org, qboolean underwater);
 void S_BeginRegistration (void);
 struct sfx_s *S_RegisterSound (char *sample);
 void S_EndRegistration (void);
-void S_FreeSounds (void);		// frees every sound's data and set; the names stay, and each loads again when it next plays
+int S_LoadAllSounds (void);	// loads every named sound that is not loaded, on the calling thread; how many it loaded
+void S_FreeSounds (void);		// frees every sound's data and set and the model sounds' cache; the names stay, and each loads again when it next plays
 
 struct sfx_s *S_FindName (char *name, qboolean create);
 struct sfx_s *S_ScaleSfx (struct sfx_s *sfx, float scale);	// pitch-scaled private copy of a sound (S_StartSound)
@@ -78,3 +82,5 @@ qboolean	S_MusicCommand (char *command, char *arg);	// the ogg command's work
 // information, so entities can be dynamically re-spatialized
 extern	vec3_t	listener_origin;
 void CL_GetEntitySoundOrigin (int ent, vec3_t org);
+
+#endif // CLIENT_SOUND_H

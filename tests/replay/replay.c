@@ -16,10 +16,12 @@ See the GNU General Public License for more details.
 // the return value with the recorded one
 #include <stdlib.h>
 #include "kpreplay.h"
+#include "../../qcommon/qfiles.h"
 #include "../../qcommon/sha256.h"
 
 #define MAX_HANDLES		8192
 #define PALETTE_SIZE	768
+#define MAX_QUAD_VERTS	65536		// the most q2d lines one Draw2DQuads takes
 
 typedef struct
 {
@@ -42,15 +44,31 @@ static unsigned			rec_mxcsr;
 static qboolean			use_rec_fpu;
 
 static refdef_t			rd;
-static byte				areabits[RR_AREABITS];
+static byte				areabits[RR_MAX_LINE / 2];	// as many bytes as a line's hex can give
 static lightstyle_t		lightstyles[MAX_LIGHTSTYLES];
 static entity_t			*ents;
 static dlight_t			*dls, *fls;
 static particle_t		*ps, *wps;
 static lightpaint_t		*lps;
-static ranim_req_t		*anims;
-static int				num_anims;
+static r2dvert_t		*quad_verts;	// the q2d lines read since the last Draw2DQuads
+static int				num_quad_verts;
 static void				*ents_block;	// --guard: the entities' pages
+
+// the indexed data lines of the next call, grown as lines arrive: anim (SetEntityAnims), and pp, pose and pref
+// (SetEntityPoses: pieces, poses, references). The pose lists hold four times the renderer's limits, so that a set
+// over a limit can be sent
+typedef struct
+{
+	void	*items;
+	int		count;
+	size_t	size;
+	int		max;
+} item_list_t;
+
+static item_list_t		anims = { NULL, 0, sizeof (ranim_req_t), RANIM_MAX_REQS };
+static item_list_t		pose_pieces = { NULL, 0, sizeof (rpose_piece_t), 4 * RPOSE_MAX_SCENE_PIECES };
+static item_list_t		pose_poses = { NULL, 0, sizeof (rpose_t), 4 * RPOSE_MAX_POSES };
+static item_list_t		pose_refs = { NULL, 0, sizeof (rpose_ref_t), 4 * RPOSE_MAX_REFS };
 static qboolean			has_areabits, has_ls, has_ents, has_dl, has_p, has_wp, has_fl, has_lp;
 
 static int				world_frame, end_count, pending;
@@ -79,6 +97,13 @@ static char *Arg (const call_t *c, int k)
 static int IArg (const call_t *c, int k)
 {
 	return RR_Int (c->t, k);
+}
+
+static unsigned UArg (const call_t *c, int k)
+{
+	const char	*s = Arg (c, k);
+
+	return s ? (unsigned)strtoul (s, NULL, 0) : 0;
 }
 
 // a float of the recording, read in the host's floating-point state
@@ -142,24 +167,37 @@ static qboolean HexBytes (const char *s, byte *out, int count)
 	return true;
 }
 
-// areabits=0: NULL (every area); otherwise the bytes in hex
-static void ReadAreabits (const char *p)
+// areabits=0: NULL (every area); otherwise length bytes in hex
+static void ReadAreabits (const char *p, int length)
 {
 	has_areabits = p && !RR_StartsWith (p, "0 ");
-	if (has_areabits && !HexBytes (p, areabits, RR_AREABITS))
-		Rec_Mismatch ("refdef: areabits is not %d bytes in hex", RR_AREABITS);
+	if (!has_areabits)
+		return;
+	if ((size_t)length > sizeof (areabits) || !HexBytes (p, areabits, length))
+	{
+		Rec_Mismatch ("refdef: areabits is not %d bytes in hex", length);
+		return;
+	}
+	// past the length every bit is clear: a renderer that reads there culls what it should draw
+	memset (areabits + length, 0, sizeof (areabits) - (size_t)length);
 }
+
+// the names of a refdef line's arrays, which are not fields of refdef_t
+#define REFDEF_LISTS	"areabits lightstyles entities dlights particles weather_particles flare_dlights lightpaints"
 
 static void ReadRefdef (const char *line)
 {
-	static const char	*lists = "areabits lightstyles entities dlights particles weather_particles flare_dlights lightpaints";
 	static char			copy[RR_MAX_LINE];
 	size_t				ent_bytes;
+	// a line gives areabytes, the length of areabits, only with REFEX_HOST_AREABYTES in the session's caps
+	qboolean			has_length = (ri.caps & REFEX_HOST_AREABYTES) != 0;
 
 	memset (&rd, 0, sizeof (rd));
 	snprintf (copy, sizeof (copy), "%s", strchr (line, ' '));
-	counts.unknown_fields += RR_GetStruct (copy, rr_refdef_fields, &rd, PointerOf, lists);
-	ReadAreabits (Rec_After (line, " areabits="));
+	counts.unknown_fields += RR_GetStruct (copy, rr_refdef_fields, &rd, PointerOf,
+		has_length ? "areabytes " REFDEF_LISTS : REFDEF_LISTS);
+	rd.areabytes = has_length ? Rec_Flag (line, " areabytes=") : 0;
+	ReadAreabits (Rec_After (line, " areabits="), rd.areabytes > 0 ? rd.areabytes : RR_AREABITS);
 	has_ls = Rec_Flag (line, " lightstyles=");
 	has_ents = Rec_Flag (line, " entities=");
 	has_dl = Rec_Flag (line, " dlights=");
@@ -201,26 +239,58 @@ static void ReadItem (const char *line, const rr_field_t *fields, void *array, s
 	counts.unknown_fields += RR_GetStruct (copy, fields, (char *)array + i * size, PointerOf, NULL);
 }
 
-static void ReadAnim (const char *line)
+// "anim 0 ...", "pp 3 m=..." and the like: item i of the list, its fields by name (a new item starts as zeros)
+static void ReadListItem (const char *line, const rr_field_t *fields, item_list_t *list)
 {
-	int			i = atoi (strchr (line, ' '));
-	ranim_req_t	*grown;
+	int		i = atoi (strchr (line, ' '));
+	void	*grown;
 
-	if (i < 0 || i >= RANIM_MAX_REQS)
+	if (i < 0 || i >= list->max)
 	{
-		printf ("line %d: request %d outside the list (%d)\n", rec_line + 1, i, RANIM_MAX_REQS);
+		printf ("line %d: item %d outside the list (%d)\n", rec_line + 1, i, list->max);
 		return;
 	}
-	if (i >= num_anims)
+	if (i >= list->count)
 	{
-		grown = realloc (anims, (i + 1) * sizeof (*anims));
+		grown = realloc (list->items, (size_t)(i + 1) * list->size);
 		if (!grown)
 			return;
-		anims = grown;
-		memset (anims + num_anims, 0, (i + 1 - num_anims) * sizeof (*anims));
-		num_anims = i + 1;
+		list->items = grown;
+		memset ((char *)grown + (size_t)list->count * list->size, 0, (size_t)(i + 1 - list->count) * list->size);
+		list->count = i + 1;
 	}
-	ReadItem (line, rr_anim_fields, anims, sizeof (*anims), num_anims);
+	ReadItem (line, fields, list->items, list->size, list->count);
+}
+
+// "q2d <i> x,y s,t r,g,b,a": vertex i of the next Draw2DQuads
+static void ReadQuadVert (const char *line)
+{
+	char		*s;
+	int			i = (int)strtol (line + 4, &s, 10), k;
+	float		f[8];
+	r2dvert_t	*grown;
+
+	if (i < 0 || i >= MAX_QUAD_VERTS)
+	{
+		printf ("line %d: vertex %d outside the list (%d)\n", rec_line + 1, i, MAX_QUAD_VERTS);
+		return;
+	}
+	if (i >= num_quad_verts)
+	{
+		grown = realloc (quad_verts, (i + 1) * sizeof (*quad_verts));
+		if (!grown)
+			return;
+		quad_verts = grown;
+		memset (quad_verts + num_quad_verts, 0, (i + 1 - num_quad_verts) * sizeof (*quad_verts));
+		num_quad_verts = i + 1;
+	}
+	for (k = 0; k < 8; k++)
+	{
+		while (*s == ' ' || *s == ',')
+			s++;
+		f[k] = HostFloat (s, &s);
+	}
+	quad_verts[i] = (r2dvert_t){ f[0], f[1], f[2], f[3], { f[4], f[5], f[6], f[7] } };
 }
 
 static void ReadFrameData (const char *l)
@@ -242,7 +312,15 @@ static void ReadFrameData (const char *l)
 	else if (RR_StartsWith (l, "lp "))
 		ReadItem (l, rr_lightpaint_fields, lps, sizeof (lightpaint_t), rd.num_lightpaints);
 	else if (RR_StartsWith (l, "anim "))
-		ReadAnim (l);
+		ReadListItem (l, rr_anim_fields, &anims);
+	else if (RR_StartsWith (l, "q2d "))
+		ReadQuadVert (l);
+	else if (RR_StartsWith (l, "pp "))
+		ReadListItem (l, rr_pose_piece_fields, &pose_pieces);
+	else if (RR_StartsWith (l, "pose "))
+		ReadListItem (l, rr_pose_fields, &pose_poses);
+	else if (RR_StartsWith (l, "pref "))
+		ReadListItem (l, rr_pose_ref_fields, &pose_refs);
 }
 
 // ---- the calls ----
@@ -531,11 +609,278 @@ static void SetEntityAnims (const call_t *c)
 	static ranim_req_t	none;
 	int					count = IArg (c, 2);
 
-	if (count != num_anims)
-		Rec_Mismatch ("SetEntityAnims %d: %d request lines", count, num_anims);
+	if (count != anims.count)
+		Rec_Mismatch ("SetEntityAnims %d: %d request lines", count, anims.count);
 	if (re.SetEntityAnims)
-		re.SetEntityAnims (c->t->n > 3 && !Arg (c, 3) ? NULL : anims ? anims : &none, count < num_anims ? count : num_anims);
-	num_anims = 0;
+		re.SetEntityAnims (c->t->n > 3 && !Arg (c, 3) ? NULL : anims.items ? anims.items : &none,
+			count < anims.count ? count : anims.count);
+	anims.count = 0;
+}
+
+// "Draw2DQuads <name> <count> <flags> [null]" with the q2d lines read before it (null: verts NULL). The count is passed
+// as recorded, for the renderer to refuse a bad one, but never more quads than the lines hold
+static void Draw2DQuads (const call_t *c)
+{
+	static r2dvert_t	none;
+	int					count = IArg (c, 3);
+	const r2dvert_t		*verts = quad_verts ? quad_verts : &none;
+
+	if (c->t->n > 5 && !Arg (c, 5))
+		verts = NULL;
+	else if (count > num_quad_verts / 4)
+	{
+		Rec_Mismatch ("Draw2DQuads %d: %d vertex lines", count, num_quad_verts);
+		count = num_quad_verts / 4;
+	}
+	if (re.Draw2DQuads)
+		re.Draw2DQuads (Arg (c, 2), verts, count, UArg (c, 4));
+	num_quad_verts = 0;
+}
+
+// ---- entity poses (rpose.h) ----
+
+#define MAX_POSED_MODELS	8
+#define MAX_POSED_POINTS	8192		// the points of a query kept for building a binding
+
+// what the last ModelPosePoints gave for a model: its handle and points, for the binding calls that follow
+typedef struct
+{
+	void		*model;
+	unsigned	handle;
+	int			num_points;
+	float		(*points)[3];
+	signed char	*piece;
+	float		zmin, zmax;		// the height range of the points
+} posed_model_t;
+
+static posed_model_t	posed_models[MAX_POSED_MODELS];
+
+// "SetEntityPoses <pieces> <poses> <refs> [null]" with the pp, pose and pref lines read before it (null: no set). The
+// counts are passed as recorded, for the renderer to refuse a bad one, but never more than the lines hold
+static void SetEntityPoses (const call_t *c)
+{
+	rposes_t	set = { sizeof (set) };
+	int			n[3] = { IArg (c, 2), IArg (c, 3), IArg (c, 4) };
+	int			held[3] = { pose_pieces.count, pose_poses.count, pose_refs.count };
+	int			i;
+
+	for (i = 0; i < 3; i++)
+		if (n[i] > held[i])
+		{
+			Rec_Mismatch ("SetEntityPoses: %d in list %d, %d lines", n[i], i, held[i]);
+			n[i] = held[i];
+		}
+	set.num_pieces = n[0];
+	set.pieces = pose_pieces.items;
+	set.num_poses = n[1];
+	set.poses = pose_poses.items;
+	set.num_refs = n[2];
+	set.refs = pose_refs.items;
+	if (re.SetEntityPoses)
+		re.SetEntityPoses (c->t->n > 5 && !Arg (c, 5) ? NULL : &set);
+	pose_pieces.count = pose_poses.count = pose_refs.count = 0;
+}
+
+// the entry for a model: its own, else a free one (NULL when all are taken)
+static posed_model_t *PosedModel (void *model)
+{
+	int	i;
+
+	for (i = 0; i < MAX_POSED_MODELS; i++)
+		if (posed_models[i].model == model || !posed_models[i].model)
+		{
+			posed_models[i].model = model;
+			return &posed_models[i];
+		}
+	return NULL;
+}
+
+// "m4,m5" (or "-"): the models of a body, at most max
+static int WithModels (const char *s, struct model_s **with, int max)
+{
+	int	n = 0;
+
+	while (s && *s == 'm' && n < max)
+	{
+		with[n++] = PointerOf (RR_MODEL, atoi (s + 1));
+		s = strchr (s, ',');
+		if (s)
+			s++;
+	}
+	return n;
+}
+
+// the query's result as a line of the shots file, and a line for each join: the hash file holds them
+static void WritePoints (const call_t *c, int r, const rpose_points_t *out, const char *handle_is)
+{
+	int		i, k, per_piece[RPOSE_MAX_PIECES + 1] = { 0 };		// the last: points of no piece
+	float	mins[3] = { 0 }, maxs[3] = { 0 };
+
+	RR_Printf (&shot_hashes, "result ModelPosePoints %s frame=%s,%s,%s with=%s -> %d", Arg (c, 2), Arg (c, 3), Arg (c, 4),
+		Arg (c, 5), Arg (c, 6) ? Arg (c, 6) : "-", r);
+	if (!r)
+	{
+		RR_Printf (&shot_hashes, "\n");
+		return;
+	}
+	for (i = 0; i < out->num_points; i++)
+	{
+		per_piece[out->piece[i] >= 0 && out->piece[i] < RPOSE_MAX_PIECES ? out->piece[i] : RPOSE_MAX_PIECES]++;
+		for (k = 0; k < 3; k++)
+		{
+			mins[k] = !i || out->points[i][k] < mins[k] ? out->points[i][k] : mins[k];
+			maxs[k] = !i || out->points[i][k] > maxs[k] ? out->points[i][k] : maxs[k];
+		}
+	}
+	RR_Printf (&shot_hashes, " handle=%s points=%d pieces=%d frames=%d joins=%d mins=%.3f,%.3f,%.3f maxs=%.3f,%.3f,%.3f "
+		"perpiece=", handle_is, out->num_points, out->num_pieces, out->num_frames, out->num_joins, mins[0], mins[1],
+		mins[2], maxs[0], maxs[1], maxs[2]);
+	for (i = 0; i <= RPOSE_MAX_PIECES; i++)
+		if (per_piece[i])
+			RR_Printf (&shot_hashes, "%d:%d,", i == RPOSE_MAX_PIECES ? -1 : i, per_piece[i]);
+	RR_Printf (&shot_hashes, "\n");
+	for (i = 0; i < out->num_joins && out->joins; i++)
+		RR_Printf (&shot_hashes, "result join %d a=%d b=%d pairs=%d centre=%.3f,%.3f,%.3f\n", i, out->joins[i].a,
+			out->joins[i].b, out->joins[i].pairs, out->joins[i].centre[0], out->joins[i].centre[1],
+			out->joins[i].centre[2]);
+}
+
+// keeps what a query gave (a binding is built from it); returns how its handle compares with the one the model had:
+// first, same or new
+static const char *KeepPoints (void *model, const rpose_points_t *out)
+{
+	posed_model_t	*pm = PosedModel (model);
+	const char		*is = "first";
+	int				i, n = out->num_points < MAX_POSED_POINTS ? out->num_points : MAX_POSED_POINTS;
+
+	if (!pm)
+		return "untracked";
+	if (pm->handle)
+		is = pm->handle == out->handle ? "same" : "new";
+	free (pm->points);
+	free (pm->piece);
+	pm->handle = out->handle;
+	pm->num_points = n;
+	pm->points = malloc ((size_t)(n ? n : 1) * sizeof (*pm->points));
+	pm->piece = malloc ((size_t)(n ? n : 1));
+	pm->zmin = pm->zmax = 0;
+	if (!pm->points || !pm->piece)
+	{
+		pm->num_points = 0;
+		return is;
+	}
+	if (n < out->num_points)
+		printf ("line %d: ModelPosePoints gave %d points, %d kept for a binding\n", rec_line + 1, out->num_points, n);
+	memcpy (pm->points, out->points, (size_t)n * sizeof (*pm->points));
+	memcpy (pm->piece, out->piece, (size_t)n);
+	for (i = 0; i < n; i++)
+	{
+		pm->zmin = !i || pm->points[i][2] < pm->zmin ? pm->points[i][2] : pm->zmin;
+		pm->zmax = !i || pm->points[i][2] > pm->zmax ? pm->points[i][2] : pm->zmax;
+	}
+	return is;
+}
+
+// "ModelPosePoints <model> <frame> <oldframe> <backlerp> <with: m4,m5 or ->": what the renderer gives goes to the shots
+// file, not to a recorded result (the numbers are the renderer's)
+static void ModelPosePoints (const call_t *c)
+{
+	rpose_query_t	q = { sizeof (q) };
+	rpose_points_t	out = { sizeof (out) };
+	struct model_s	*with[RPOSE_MAX_WITH + 2];
+	int				r = 0;
+
+	q.model = ArgHandle (Arg (c, 2));
+	q.frame = IArg (c, 3);
+	q.oldframe = IArg (c, 4);
+	q.backlerp = FArg (c, 5);
+	q.num_with = WithModels (Arg (c, 6), with, RPOSE_MAX_WITH + 2);
+	q.with = q.num_with ? with : NULL;
+	if (re.ModelPosePoints)
+		r = re.ModelPosePoints (&q, &out);
+	WritePoints (c, r, &out, r ? KeepPoints (q.model, &out) : "none");
+}
+
+// the number a binding call's token stands for: "@" the last query's value, "@+1" one more, else the number
+static int BindingNumber (const char *s, int last)
+{
+	if (!s)
+		return 0;
+	if (s[0] == '@')
+		return last + atoi (s + 1);
+	return atoi (s);
+}
+
+// point i's pieces and weights by the binding rule: "own" (the point's own piece), "zblend" (pieces 0 and 1, the
+// weight of 1 rising with the point's height over the model)
+static void BindPoint (const posed_model_t *pm, const char *rule, int i, unsigned char *p, unsigned char *w)
+{
+	p[0] = p[1] = p[2] = p[3] = 0;
+	w[0] = w[1] = w[2] = w[3] = 0;
+	if (i >= pm->num_points)
+		w[0] = 255;
+	else if (!strcmp (rule, "zblend"))
+	{
+		float	t = pm->zmax > pm->zmin ? (pm->points[i][2] - pm->zmin) / (pm->zmax - pm->zmin) : 0;
+
+		p[1] = 1;
+		w[1] = (unsigned char)(t * 255 + 0.5f);
+		w[0] = (unsigned char)(255 - w[1]);
+	}
+	else
+	{
+		p[0] = (unsigned char)(pm->piece[i] > 0 ? pm->piece[i] : 0);
+		w[0] = 255;
+	}
+}
+
+// "SetModelPoseBinding <model> <handle> <points> <rule>": the binding is made from the model's last query (none: its
+// handle and count are 0). The handle and the count are numbers, or "@" (what the query gave) and "@+1" (one more);
+// the rule is own, zblend or null (arrays NULL). The result goes to the shots file
+static void SetModelPoseBinding (const call_t *c)
+{
+	static posed_model_t	none;
+	rpose_binding_t			b = { sizeof (b) };
+	void					*model = ArgHandle (Arg (c, 2));
+	posed_model_t			*pm = PosedModel (model);
+	const char				*rule = Arg (c, 5) ? Arg (c, 5) : "null";
+	unsigned char			(*pieces)[4], (*weights)[4];
+	int						i, r = 0;
+
+	if (!pm || !pm->points)
+		pm = &none;
+	b.handle = (unsigned)BindingNumber (Arg (c, 3), (int)pm->handle);
+	b.num_points = BindingNumber (Arg (c, 4), pm->num_points);
+	pieces = calloc ((size_t)(b.num_points > 0 ? b.num_points : 1), sizeof (*pieces));
+	weights = calloc ((size_t)(b.num_points > 0 ? b.num_points : 1), sizeof (*weights));
+	if (pieces && weights)
+	{
+		for (i = 0; i < b.num_points; i++)
+			BindPoint (pm, rule, i, pieces[i], weights[i]);
+		if (strcmp (rule, "null"))
+		{
+			b.pieces = pieces;
+			b.weights = weights;
+		}
+		if (re.SetModelPoseBinding)
+			r = re.SetModelPoseBinding (model, &b);
+	}
+	free (pieces);
+	free (weights);
+	RR_Printf (&shot_hashes, "result SetModelPoseBinding %s %s %s %s -> %d\n", Arg (c, 2), Arg (c, 3), Arg (c, 4), rule, r);
+}
+
+static qboolean PlayPose (const call_t *c)
+{
+	if (!strcmp (c->name, "SetEntityPoses"))
+		SetEntityPoses (c);
+	else if (!strcmp (c->name, "ModelPosePoints"))
+		ModelPosePoints (c);
+	else if (!strcmp (c->name, "SetModelPoseBinding"))
+		SetModelPoseBinding (c);
+	else
+		return false;
+	return true;
 }
 
 static qboolean PlayExtended (const call_t *c)
@@ -572,6 +917,13 @@ static qboolean PlayExtended (const call_t *c)
 		if (re.FreeImages)
 			re.FreeImages ();
 	}
+	else if (!strcmp (c->name, "Draw2DQuads"))
+		Draw2DQuads (c);
+	else if (!strcmp (c->name, "DrawCharStyle"))
+	{
+		if (re.DrawCharStyle)
+			re.DrawCharStyle (IArg (c, 2), IArg (c, 3), IArg (c, 4), VArg (c, 5, v, 4), UArg (c, 6));
+	}
 	else
 		return false;
 	return true;
@@ -585,7 +937,7 @@ static qboolean PlayGuarded (const call_t *c)
 	in_call = true;
 	if (!setjmp (drop_jump))
 	{
-		if (!PlaySession (c) && !PlayFrame (c) && !Play2D (c) && !PlayExtended (c))
+		if (!PlaySession (c) && !PlayFrame (c) && !Play2D (c) && !PlayExtended (c) && !PlayPose (c))
 			printf ("line %d: unknown call %s\n", rec_line + 1, c->name);
 	}
 	else
@@ -689,6 +1041,14 @@ static qboolean Connect (void)
 // the engine unloaded the renderer library and loaded it again (a video restart)
 static void Reload (void)
 {
+	int	i;
+
+	for (i = 0; i < MAX_POSED_MODELS; i++)
+	{
+		free (posed_models[i].points);
+		free (posed_models[i].piece);
+	}
+	memset (posed_models, 0, sizeof (posed_models));
 	Host_FreeLibrary (ref_lib);
 	if (!Connect ())
 	{

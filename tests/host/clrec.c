@@ -19,11 +19,17 @@ See the GNU General Public License for more details.
  *   clrec 1, host os= arch= cc= protocol=      the header
  *   pkt <seq> rel= ack= relack= len= [refused=1] dropped=    a datagram the client read (refused=1: the netchan's
  *                                              incoming sequence is not its sequence after it; pkt oob "<text>": out of band)
+ *   kpkt in|out len= head=                     a KPNP datagram (not connectionless, while a KPNP connection is open) in place
+ *                                              of pkt or out: its length, and the hash of its flags byte and sequence
+ *                                              (the connection identifier between them is random); cldiff.py keeps
+ *                                              these lines out of the state hashes
  *   print "<text>"                             what the client printed while it parsed the datagram
  *   cs <index> "<string>"                      a configstring that changed
  *   base <number> field=...                    an entity baseline's fields that changed
  *   layout "<text>", inv <item>=<count>...     the layout and the inventory items that changed
- *   frame <serverframe> delta= time= valid= nents= suppress= areabits=     a new server frame
+ *   frame <serverframe> delta= time= valid= nents= suppress= areabits= [areabytes=] [pmw=]     a new server frame;
+ *                                              pmw=: the player's position in eighths when it is beyond 16 bits (past
+ *                                              4,096 units, on a wide level)
  *   ps field=...                               the frame's player state fields that changed
  *   e <number> field=...                       an entity of the frame: the fields that changed since it was last written
  *                                              (an entity that was not in the last frame is written even if none did)
@@ -56,6 +62,7 @@ static rr_buf_t			buf;
 static int				ticks;
 
 static qboolean			pending;				// a datagram was read and has not been written yet
+static qboolean			pending_kpnp;			// ... and it is a KPNP datagram
 static byte				pending_head[8];
 static int				pending_len;
 static char				pending_oob[OOB_TEXT];
@@ -119,6 +126,28 @@ static void SequenceNumbers (const byte *data)
 
 	RR_Printf (&buf, " %d rel=%d ack=%d relack=%d", seq & ~(1u << 31), (unsigned)seq >> 31, ack & ~(1u << 31),
 		(unsigned)ack >> 31);
+}
+
+// A KPNP datagram's header: flags (1 byte), connection identifier (4), sequence (2).
+#define	KPKT_HEADER		7
+
+// " len=<bytes> head=<hash>" of a KPNP datagram, the hash of its flags byte and sequence (the identifier is random)
+static void KpnpDatagram (const byte *data, int len)
+{
+	byte	head[3];
+	char	hex[SHA256_HEX];
+	int		n = 0;
+
+	if (len > 0)
+		head[n++] = data[0];
+	if (len >= KPKT_HEADER)
+	{
+		head[n++] = data[5];
+		head[n++] = data[6];
+	}
+	SHA256_Of (head, n, hex);
+	hex[16] = 0;
+	RR_Printf (&buf, " len=%d head=%s", len, hex);
 }
 
 static void Configstrings (void)
@@ -192,6 +221,17 @@ static void LayoutAndInventory (void)
 		buf.len = start;
 }
 
+// a position beyond the 16 bits of pmove_state_t
+static qboolean Wide (const int origin[3])
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		if (origin[i] < -32768 || origin[i] > 32767)
+			return true;
+	return false;
+}
+
 // the frame the client holds, when it is not the one last written
 static void Frame (void)
 {
@@ -208,7 +248,11 @@ static void Frame (void)
 	RR_Printf (&buf, "frame %d delta=%d time=%d valid=%d nents=%d suppress=%d areabits=", cl.frame.serverframe,
 		cl.frame.deltaframe, cl.frame.servertime, cl.frame.valid, cl.frame.num_entities, cl.surpressCount);
 	for (i = 0; i < MAX_MAP_AREAS / 8; i++)
-		RR_Printf (&buf, "%02x", cl.frame.areabits[i]);
+		RR_Printf (&buf, "%02x", i < cl.frame.areabytes ? cl.frame.areabits[i] : 0);
+	if (cl.frame.areabytes > MAX_MAP_AREAS / 8)
+		RR_Printf (&buf, " areabytes=%d", cl.frame.areabytes);	// the run is longer than the bytes above: its length
+	if (Wide (cl.frame.pmw.origin))
+		RR_Printf (&buf, " pmw=%d,%d,%d", cl.frame.pmw.origin[0], cl.frame.pmw.origin[1], cl.frame.pmw.origin[2]);
 	RR_Printf (&buf, "\n");
 	ChangedLine ("ps", rr_player_fields, &cl.frame.playerstate, &ps_seen, sizeof (ps_seen), false);
 
@@ -240,6 +284,11 @@ static void Changes (void)
 		{
 			RR_Printf (&buf, "pkt oob ");
 			RR_PutString (&buf, pending_oob);
+		}
+		else if (pending_kpnp)
+		{
+			RR_Printf (&buf, "kpkt in");
+			KpnpDatagram (pending_head, pending_len);
 		}
 		else
 		{
@@ -298,6 +347,7 @@ void Clrec_Received (const void *data, int len)
 	pending_oob[0] = 0;
 	if (len >= 4 && Long (data) == -1)
 		OobText (data, len, pending_oob);
+	pending_kpnp = !pending_oob[0] && CL_KpnpActive ();
 }
 
 void Clrec_Sent (const void *data, int len)
@@ -314,6 +364,14 @@ void Clrec_Sent (const void *data, int len)
 		MaskVersion ((byte *)text, OobText (d, len, text));
 		RR_Printf (&buf, "out oob ");
 		RR_PutString (&buf, text);
+		RR_Printf (&buf, "\n");
+		Flush ();
+		return;
+	}
+	if (CL_KpnpActive ())
+	{
+		RR_Printf (&buf, "kpkt out");
+		KpnpDatagram (d, len);
 		RR_Printf (&buf, "\n");
 		Flush ();
 		return;

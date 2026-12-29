@@ -57,13 +57,7 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 	snprintf (sv.configstrings[start+i], sizeof(sv.configstrings[i]), "%s", key);
 
 	if (sv.state != ss_loading)
-	{	// send the update to everyone
-		SZ_Clear (&sv.multicast);
-		MSG_WriteChar (&sv.multicast, svc_configstring);
-		MSG_WriteShort (&sv.multicast, start+i);
-		MSG_WriteString (&sv.multicast, name);
-		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
-	}
+		SV_SendConfigstring (start+i, name);
 
 	return i;
 }
@@ -107,11 +101,12 @@ SV_DownloadIndex
 
 kpded2's download list (server.h, sv.dlnames): a file a game written for kpded2 names with imageindex while the level loads is offered
 to connecting clients in the image configstrings, which every client downloads (SV_WriteConfigstrings; the image names follow at begin,
-SV_Begin_f). Not: a type of file the game does not download (FS_DownloadAllowed: programs, scripts), files outside a directory, files in a PAK.
+SV_Begin_f). Not: a type of file the game does not download (FS_DownloadAllowed: programs, scripts), files outside a directory, files in a PAK, assets a module supplies.
 ================
 */
 static void SV_DownloadIndex (const char *name)
 {
+	fsfrom_t		from;
 	int				i;
 
 	if (sv.state != ss_loading || !allow_download->value || !name[0])
@@ -121,8 +116,8 @@ static void SV_DownloadIndex (const char *name)
 		Com_Printf ("WARNING: %s will not be offered for download\n", name);
 		return;
 	}
-	if (FS_LoadFile ((char *)name, NULL) > 0 && file_from_pak)
-		return;		// every client has the PAKs it needs or downloads them first
+	if (FS_LoadFileFrom ((char *)name, NULL, &from) > 0 && (from.kind == FS_HIT_PACK || from.kind == FS_HIT_MODULE))
+		return;		// every client has the PAKs it needs or downloads them first; a module's asset is never offered
 	for (i = 0; i < sv.num_dlnames; i++)
 		if (!strcmp (sv.dlnames[i], name))
 			return;
@@ -188,6 +183,7 @@ int SV_SkinIndex (int modelindex, char *name)
 		MSG_WriteString (&sv.multicast, skins);
 		MSG_WriteByte (&sv.multicast, len);
 		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
+		SV_KpnpConfigstring (CS_MODELSKINS+modelindex);
 	}
 
 	return i;
@@ -258,7 +254,7 @@ void SV_CheckForSavegame (void)
 	if (!sv.loadgame)
 	{	// coming back to a level after being in a different
 		// level, so run it for ten seconds
-		for (i=0 ; i<100 ; i++)
+		for (i=0 ; i<10000/svs.frame_msec ; i++)
 			ge->RunFrame ();
 	}
 }
@@ -311,11 +307,15 @@ static void SV_CheckGamePaths (const char *map)
 
 sv_loadinfo_t	sv_loadinfo;		// the server half of a map load (qcommon.h)
 
-void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
+/*
+==================
+SV_LoadInfoBegin
+
+Starts the server half of a map load
+==================
+*/
+static void SV_LoadInfoBegin (const char *server, server_state_t serverstate, qboolean loadgame)
 {
-	unsigned	checksum;
-	int			airaccel;
-	double		t1;
 	static const char	*kinds[] = { "dead", "loading", "game", "cinematic", "demo", "pic" };
 
 	// the server half of the map load, for the client's one map.load event (sv_loadinfo, qcommon.h); the
@@ -328,6 +328,75 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	sv_loadinfo.warn0 = KPLog_Count (LL_WARN);
 	sv_loadinfo.err0 = KPLog_Count (LL_ERROR);
 	KPLOG (LA_MAP, LL_DEBUG, "map.begin", "map=%s kind=%s", KPLog_Q (server), sv_loadinfo.kind);
+}
+
+/*
+==================
+SV_MulticastInit
+
+The multicast buffer, with the log of the write calls into it, which GAMEDATA sends
+==================
+*/
+static void SV_MulticastInit (void)
+{
+	SZ_Init (&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
+	sv.multicast_log.item = sv.multicast_items;
+	sv.multicast_log.max = sizeof(sv.multicast_items) / sizeof(sv.multicast_items[0]);
+	sv.multicast.log = &sv.multicast_log;
+}
+
+/*
+==================
+SV_SpawnEntities
+
+The game library spawns the level's entities. Before it, wide movement starts the level (a wide level can be served
+only for a game, when KPNP can serve it); during it, the library may declare the level wide
+==================
+*/
+static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
+{
+	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
+	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
+	SV_MoveWideSpawned ();
+}
+
+/*
+==================
+SV_DecideLevel
+
+Once the entities are spawned: whether the level is open to protocol 32 clients (a game's only when its map fits the
+original game's limits, the game runs no movement module and the level is not wide), and whether it is wide
+==================
+*/
+static void SV_DecideLevel (server_state_t serverstate)
+{
+	qboolean	wide = SV_MoveWideLevel ();
+
+	if (wide)
+		SV_KpnpWideLevel ();		// the server object for the local client
+	SV_SetLevelWide (wide);			// reconnects the local protocol 32 player
+	// then the remote protocol 32 players are dropped from a level that is not open
+	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
+}
+
+// a client slot as a level starts: its player reconnects, and its movement state record starts afresh
+static void SV_SlotLevelStart (client_t *cl)
+{
+	if (cl->state > cs_connected)
+		cl->state = cs_connected;
+	cl->lastframe = -1;
+	cl->spawn_stage = spawn_none;
+	cl->spawn_sent = 0;
+	memset (&cl->movestate, 0, sizeof(cl->movestate));
+}
+
+void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
+{
+	unsigned	checksum;
+	int			airaccel;
+	double		t1;
+
+	SV_LoadInfoBegin (server, serverstate, loadgame);
 
 	if (serverstate == ss_game)
 		SV_CheckGamePaths (server);
@@ -347,13 +416,14 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// wipe the entire per-level structure
 	memset (&sv, 0, sizeof(sv));
+	SV_DemoEnd ();
 	svs.realtime = 0;
 	sv.loadgame = loadgame;
 	sv.attractloop = attractloop;
 
 	// save name for levels that don't set message
 	strcpy (sv.configstrings[CS_NAME], server);
-	SZ_Init (&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
+	SV_MulticastInit ();
 
 	strcpy (sv.name, server);
 
@@ -363,14 +433,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// leave slots at start for clients only
 	for (i=0 ; i<maxclients->value ; i++)
-	{
-		// needs to reconnect
-		if (svs.clients[i].state > cs_connected)
-			svs.clients[i].state = cs_connected;
-		svs.clients[i].lastframe = -1;
-		svs.clients[i].spawn_stage = spawn_none;
-		svs.clients[i].spawn_sent = 0;
-	}
+		SV_SlotLevelStart (&svs.clients[i]);
 
 	sv.time = 1000;
 	
@@ -389,6 +452,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	}
 	Com_sprintf (sv.configstrings[CS_MAPCHECKSUM],sizeof(sv.configstrings[CS_MAPCHECKSUM]),
 		"%i", checksum);
+	SV_SizeFrameBuffers ();
 
 	airaccel = 121;
 
@@ -400,6 +464,11 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	//
 	SV_ClearWorld ();
 	
+	// the inline models take the model numbers after the world's, which the protocol sends as a byte
+	if (CM_NumInlineModels () >= MAX_MODELS)
+		Com_Error (ERR_DROP, "SV_SpawnServer: map has too many inline models (%i >= %i)",
+			CM_NumInlineModels (), MAX_MODELS);
+
 	for (i=1 ; i< CM_NumInlineModels() ; i++)
 	{
 		Com_sprintf (sv.configstrings[CS_MODELS+1+i], sizeof(sv.configstrings[CS_MODELS+1+i]),
@@ -422,7 +491,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	Com_SetServerState (sv.state);
 
 	// load and spawn all other entities
-	ge->SpawnEntities ( sv.name, CM_EntityString(), spawnpoint );
+	SV_SpawnEntities (spawnpoint, serverstate);
 
 	// run two frames to allow everything to settle
 	ge->RunFrame ();
@@ -431,7 +500,9 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	// all precaches are complete
 	sv.state = serverstate;
 	Com_SetServerState (sv.state);
-	
+
+	SV_DecideLevel (serverstate);
+
 	// create a baseline for more efficient communications
 	SV_CreateBaseline ();
 
@@ -447,7 +518,77 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	sv_loadinfo.valid = 1;
 	KPLOG (LA_MAP, LL_DEBUG, "map.entities", "ms=%d", sv_loadinfo.entities_ms);
 
+	// the level for KPNP clients
+	if (serverstate == ss_game)
+		SV_KpnpLevel (Cvar_VariableString ("game"), sv.name, sv.configstrings[CS_NAME], SV_DemoFrameMsec ());
+
 	Com_Printf ("-------------------------------------\n");
+}
+
+#define	SV_RING_MAX_BYTES	(256 * 1024 * 1024)		// the most the entity states of the clients' frames may take
+
+// the entity states svs.client_entities holds at fps frames a second: UPDATE_BACKUP frames of 64 a client, times fps / 10
+static int64_t SV_RingEntries (int fps)
+{
+	return (int64_t)maxclients->value * UPDATE_BACKUP * 64 * (fps / 10);
+}
+
+/*
+==============
+SV_CheckFrameRate
+
+Checks sv_fps before the game library reads it and again after its Init: a rate this server does not run at, or one
+whose entity states (svs.client_entities, sized by SV_InitGame for the rate the game runs at) would take more than
+SV_RING_MAX_BYTES, is set to 10
+==============
+*/
+static void SV_CheckFrameRate (void)
+{
+	int		fps;
+	int64_t	bytes;
+
+	svs.frame_msec = SV_BASE_MSEC;
+	fps = 0;
+	if (sv_fps->value >= 10 && sv_fps->value <= SV_FPS_MAX && sv_fps->value == (int)sv_fps->value)
+		fps = (int)sv_fps->value;
+	if (!fps || fps % 10 || 1000 % fps)
+	{
+		Com_Printf ("sv_fps %s is not a rate this server runs at (10, 20, 40, 50 or 100): it runs at 10\n", sv_fps->string);
+		Cvar_ForceSet ("sv_fps", "10");
+		return;
+	}
+	bytes = SV_RingEntries (fps) * (int)sizeof(entity_state_t);
+	if (bytes > SV_RING_MAX_BYTES)
+	{
+		Com_Printf ("sv_fps %i needs %i MB for the frames of %i clients: it runs at 10\n",
+			fps, (int)(bytes / (1024 * 1024)), (int)maxclients->value);
+		Cvar_ForceSet ("sv_fps", "10");
+	}
+}
+
+/*
+==============
+SV_SetFrameRate
+
+The game's frame rate, once its library is loaded: sv_fps for a game that follows it (GMF_VARIABLE_FPS), else 10.
+sv_fps is in the server info while the game runs above 10.
+==============
+*/
+static void SV_SetFrameRate (qboolean nogame)
+{
+	int		fps;
+
+	SV_CheckFrameRate ();		// the game's Init may have set it
+	fps = 10;
+	if (!nogame && sv_fps->value != 10)
+	{
+		if (svs.game_features & GMF_VARIABLE_FPS)
+			fps = (int)sv_fps->value;
+		else
+			Com_Printf ("sv_fps %i: the game does not support it; the server runs at 10\n", (int)sv_fps->value);
+	}
+	svs.frame_msec = 1000 / fps;
+	sv_fps->flags = (sv_fps->flags & ~CVAR_SERVERINFO) | (fps != 10 ? CVAR_SERVERINFO : 0);
 }
 
 /*
@@ -513,15 +654,15 @@ void SV_InitGame (qboolean nogame)
 	{
 		Cvar_FullSet ("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
 	}
+	SV_CheckFrameRate ();
 
 	SV_StepClientRand ();
 	svs.spawncount = SV_Rand ();
 	svs.clients = Z_Malloc (sizeof(client_t)*maxclients->value);
-	svs.num_client_entities = maxclients->value*UPDATE_BACKUP*64;
-	svs.client_entities = Z_Malloc (sizeof(entity_state_t)*svs.num_client_entities);
 
 	// init network stuff
 	NET_Config ( (maxclients->value > 1) );
+	SV_KpnpStart ();
 
 	if (maxclients->value > 1)
 	{
@@ -542,6 +683,9 @@ void SV_InitGame (qboolean nogame)
 
 	// init game
 	SV_InitGameProgs (nogame);
+	SV_SetFrameRate (nogame);
+	svs.num_client_entities = (int)SV_RingEntries (SV_SERVER_FPS);
+	svs.client_entities = Z_Malloc (sizeof(entity_state_t)*svs.num_client_entities);
 	for (i=0 ; i<maxclients->value ; i++)
 	{
 		ent = EDICT_NUM(i+1);

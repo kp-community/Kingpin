@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+#include "../qcommon/fmt_image.h"
 
 typedef struct
 {
@@ -71,91 +72,47 @@ SCR_LoadPCX
 */
 void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height)
 {
-	byte	*raw, *end;
-	pcx_t	*pcx;
-	int		x, y;
-	int		len;
-	int		dataByte, runLength;
-	byte	*out, *pix;
+	byte	*raw, *decoded, *decodedpalette;
+	int		len, w, h, status;
 
 	*pic = NULL;
 	if (palette)
 		*palette = NULL;
 
-	//
-	// load the file
-	//
 	len = FS_LoadFile (filename, (void **)&raw);
 	if (!raw)
 		return;	// Com_Printf ("Bad pcx file %s\n", filename);
 
-	//
-	// parse the PCX file: the header, the palette in the last 768 bytes, and the packed rows between them
-	//
-	pcx = (pcx_t *)raw;
-	raw = &pcx->data;
-
-	if (len < (int)offsetof (pcx_t, data) + 768
-		|| pcx->manufacturer != 0x0a
-		|| pcx->version != 5
-		|| pcx->encoding != 1
-		|| pcx->bits_per_pixel != 8
-		|| pcx->xmax >= 640
-		|| pcx->ymax >= 480)
+	status = IMG_DecodePCX (raw, len, &decoded, &decodedpalette, &w, &h);
+	FS_FreeFile (raw);
+	if (status == IMG_PCX_BAD_HEADER)
 	{
 		Com_Printf ("Bad pcx file %s\n", filename);
-		FS_FreeFile (pcx);
 		return;
 	}
-
-	out = Z_Malloc ( (pcx->ymax+1) * (pcx->xmax+1) );
-
-	pix = out;
-	end = (byte *)pcx + len - 768;
-
 	if (width)
-		*width = pcx->xmax+1;
+		*width = w;
 	if (height)
-		*height = pcx->ymax+1;
-
-	// a run goes no further than the end of its row
-	for (y=0 ; y<=pcx->ymax ; y++, pix += pcx->xmax+1)
+		*height = h;
+	if (status == IMG_PCX_MALFORMED)
 	{
-		for (x=0 ; x<=pcx->xmax ; )
-		{
-			if (raw >= end)
-				goto malformed;
-			dataByte = *raw++;
-
-			if((dataByte & 0xC0) == 0xC0)
-			{
-				runLength = dataByte & 0x3F;
-				if (raw >= end)
-					goto malformed;
-				dataByte = *raw++;
-			}
-			else
-				runLength = 1;
-
-			while(runLength-- > 0 && x <= pcx->xmax)
-				pix[x++] = dataByte;
-		}
+		Com_Printf ("PCX file %s was malformed", filename);
+		return;
 	}
+	if (status == IMG_PCX_NOMEM)
+		Com_Error (ERR_FATAL, "SCR_LoadPCX: out of memory decoding %s", filename);
+	if (status != IMG_PCX_OK)
+		return;
 
-	*pic = out;
+	*pic = Z_Malloc (w * h);
+	memcpy (*pic, decoded, w * h);
 	if (palette)
 	{
-		*palette = Z_Malloc(768);
-		memcpy (*palette, (byte *)pcx + len - 768, 768);
+		*palette = Z_Malloc (768);
+		memcpy (*palette, decodedpalette, 768);
 	}
-
-	FS_FreeFile (pcx);
-	return;
-
-malformed:
-	Com_Printf ("PCX file %s was malformed", filename);
-	Z_Free (out);
-	FS_FreeFile (pcx);
+	free (decoded);
+	free (decodedpalette);
 }
 
 //=============================================================
@@ -549,8 +506,8 @@ void SCR_RunCinematic (void)
 	if (cl.cinematicframe == -1)
 		return;		// static image
 
-	if (cls.key_dest != key_game)
-	{	// pause if menu or console is up
+	if (cls.key_dest != key_game && !(cls.key_dest == key_menu && !M_MenuShown ()))
+	{	// pause if one of upstream's menus or the console is up (a module's layer does not pause it)
 		cl.cinematictime = cls.realtime - cl.cinematicframe*1000/14;
 		return;
 	}
@@ -592,13 +549,6 @@ qboolean SCR_DrawCinematic (void)
 	if (cl.cinematictime <= 0)
 	{
 		return false;
-	}
-
-	if (cls.key_dest == key_menu)
-	{	// blank screen and pause if menu is up
-		re.CinematicSetPalette(NULL);
-		cl.cinematicpalette_active = false;
-		return true;
 	}
 
 	if (!cl.cinematicpalette_active)

@@ -22,6 +22,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <limits.h>
 #include "client.h"
+#include "../qcommon/movelevel.h"
+#include "cl_animcore.h"
 
 /* Data of this file */
 vec3_t	flame2_muzzle_mins = {-2, -2, -4};
@@ -268,7 +270,7 @@ void CL_AddProjectiles (void)
 		V_AddLight (pr->origin, 200, 1, 1, 0);
 
 		VectorCopy (pr->angles, ent.angles);
-		V_AddEntity (&ent);
+		V_AddEntity (&ent, KP_SCENE_LOCAL, 0, KP_SCENE_PART_WHOLE);
 	}
 }
 #endif
@@ -324,6 +326,37 @@ int CL_ParseEntityBits (unsigned *bits)
 
 /*
 ==================
+CL_SetModelLighting
+
+An entity's lights from their bits on the wire (MSG_ModelLightingBits), from
+the junior light table
+==================
+*/
+void CL_SetModelLighting (entity_state_t *s, unsigned lightbits)
+{
+	int		i, shift, idx;
+
+	s->model_lighting.num_dir_lights = 0;
+	for (i=0, shift=0 ; shift<30 ; i++, shift+=10)
+	{
+		idx = (int)((0x3ff << shift) & lightbits) >> shift;
+		if (!idx)
+			return;
+		idx--;
+		if (idx >= MAX_JUNIOR_STRINGS)
+			return;		// no such light: the list ends here
+
+		s->model_lighting.light_indexes[i] = idx;
+		VectorCopy (cl_junior_pool[idx].org, s->model_lighting.light_orgs[i]);
+		VectorCopy (cl_junior_pool[idx].color, s->model_lighting.light_colors[i]);
+		s->model_lighting.light_intensities[i] = cl_junior_pool[idx].intensity;
+		s->model_lighting.light_styles[i] = cl_junior_pool[idx].style;
+		s->model_lighting.num_dir_lights++;
+	}
+}
+
+/*
+==================
 CL_ParseDelta
 
 Can go from either a baseline or a previous packet_entity
@@ -331,9 +364,6 @@ Can go from either a baseline or a previous packet_entity
 */
 void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bits)
 {
-	int			i, j, shift, idx;
-	unsigned	partmask, submask, skinmask, lightbits;
-
 	// set everything to the state we are delta'ing from
 	*to = *from;
 
@@ -345,28 +375,7 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 	if (bits & U_NUMPARTS)
 		to->num_parts = MSG_ReadByte (&net_message);
 	if (bits & U_MODELPARTS)
-	{
-		partmask = MSG_ReadByte (&net_message);
-		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
-		{
-			if (!(partmask & (1<<i)))
-				continue;
-			submask = MSG_ReadByte (&net_message);
-	if (submask & 1)
-				to->model_parts[i].modelindex = MSG_ReadByte (&net_message);
-			if (submask & 2)
-				to->model_parts[i].invisible_objects = MSG_ReadByte (&net_message);
-			if (submask & 4)
-			{
-				skinmask = MSG_ReadByte (&net_message);
-				for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
-				{
-					if (skinmask & (1<<j))
-						to->model_parts[i].skinnum[j] = MSG_ReadByte (&net_message);
-				}
-			}
-		}
-	}
+		MSG_ReadModelParts (&net_message, to->model_parts);
 
 	if (bits & U_MODEL3)
 		to->model_parts[3].modelindex = MSG_ReadByte (&net_message);
@@ -454,26 +463,7 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 		to->scale = MSG_ReadByte (&net_message) / 127.0 - 1.0;
 
 	if (bits & U_MODELLIGHTING)
-	{
-		lightbits = MSG_ReadLong (&net_message);
-		to->model_lighting.num_dir_lights = 0;
-		for (i=0, shift=0 ; shift<30 ; i++, shift+=10)
-		{
-			idx = (int)((0x3ff << shift) & lightbits) >> shift;
-			if (!idx)
-				return;
-			idx--;
-			if (idx >= MAX_JUNIOR_STRINGS)
-				return;		// no such light: the list ends here
-
-			to->model_lighting.light_indexes[i] = idx;
-			VectorCopy (cl_junior_pool[idx].org, to->model_lighting.light_orgs[i]);
-			VectorCopy (cl_junior_pool[idx].color, to->model_lighting.light_colors[i]);
-			to->model_lighting.light_intensities[i] = cl_junior_pool[idx].intensity;
-			to->model_lighting.light_styles[i] = cl_junior_pool[idx].style;
-			to->model_lighting.num_dir_lights++;
-		}
-	}
+		CL_SetModelLighting (to, MSG_ReadLong (&net_message));
 }
 
 /*
@@ -513,28 +503,72 @@ static qboolean CL_ModelPartsDiffer (const model_part_t *a, const model_part_t *
 
 /*
 ==================
-CL_DeltaEntity
+CL_FrameChange, CL_FrameReset, CL_FrameBlend
 
-Parses deltas from the given base and adds the resulting entity
-to the current frame
+A change of a model's frame is blended over CLA_StepMsec (cl_animcore.h), from where the snapshot that brings it starts
+to be shown.
 ==================
 */
-void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
+static void CL_FrameChange (frameblend_t *b, int from)
 {
-	centity_t	*ent;
-	entity_state_t	*state;
+	b->msec = CLA_StepMsec (cl.frame.servertime - b->time, cls.frame_msec);
+	b->from = from;
+	b->time = cl.frame.servertime;
+}
 
-	ent = &cl_entities[newnum];
+// nothing to blend (a new entity, a jump, a new weapon); the time to the next change counts from here
+static void CL_FrameReset (frameblend_t *b)
+{
+	b->msec = 0;
+	b->time = cl.frame.servertime;
+}
+
+// the frame to draw as oldframe and, in *frac, how far the model is from it towards its frame: the change being blended, or
+// else the frame of the snapshot before (last) at cl.lerpfrac
+static int CL_FrameBlend (const frameblend_t *b, int last, float *frac)
+{
+	if (b->msec)
+	{
+		*frac = CLA_StepFrac (cl.frame.servertime - b->time, cl.lerpfrac, cls.frame_msec, b->msec);
+		if (*frac < 1)
+			return b->from;
+	}
+	*frac = cl.lerpfrac;
+	return last;
+}
+
+/*
+==================
+CL_FrameState
+
+The next entity state of a frame, in the ring of parsed entities
+==================
+*/
+static entity_state_t *CL_FrameState (frame_t *frame)
+{
+	entity_state_t	*state;
 
 	state = &cl_parse_entities[cl.parse_entities & (MAX_PARSE_ENTITIES-1)];
 	cl.parse_entities++;
 	frame->num_entities++;
+	return state;
+}
 
-	CL_ParseDelta (old, state, newnum, bits);
-	CL_LiftGrenadeFromSolid (old, state);
+/*
+==================
+CL_EntityLink
 
-	// not delta'd from the baseline: lerp from the current state, even across dropped frames
-	if (old != &ent->baseline)
+Makes an entity's state of the current frame its current state. continued:
+lerp from the state it had, even across dropped frames
+==================
+*/
+static void CL_EntityLink (int number, const entity_state_t *state, qboolean continued)
+{
+	centity_t	*ent;
+
+	ent = &cl_entities[number];
+
+	if (continued)
 		ent->serverframe = cl.frame.serverframe - 1;
 
 	// some data changes will force no lerping
@@ -555,6 +589,7 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 		ent->trailcount = 1024;		// for diminishing rocket / grenade trails
 		// duplicate the current state so lerping doesn't hurt anything
 		ent->prev = *state;
+		CL_FrameReset (&ent->blend);
 		if (state->event == EV_OTHER_TELEPORT)
 		{
 			VectorCopy (state->origin, ent->prev.origin);
@@ -569,10 +604,48 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 	else
 	{	// shuffle the last state to previous
 		ent->prev = ent->current;
+		if (state->frame != ent->current.frame)
+			CL_FrameChange (&ent->blend, ent->current.frame);
 	}
 
 	ent->serverframe = cl.frame.serverframe;
 	ent->current = *state;
+}
+
+/*
+==================
+CL_DeltaEntity
+
+Parses deltas from the given base and adds the resulting entity
+to the current frame
+==================
+*/
+void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
+{
+	entity_state_t	*state;
+
+	state = CL_FrameState (frame);
+	CL_ParseDelta (old, state, newnum, bits);
+	CL_LiftGrenadeFromSolid (old, state);
+
+	// not delta'd from the baseline: lerp from the current state
+	CL_EntityLink (newnum, state, old != &cl_entities[newnum].baseline);
+}
+
+/*
+==================
+CL_FrameEntity
+
+Adds an entity's whole state to a frame
+==================
+*/
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued)
+{
+	entity_state_t	*state;
+
+	state = CL_FrameState (frame);
+	*state = *s;
+	CL_EntityLink (s->number, state, continued);
 }
 
 /*
@@ -875,6 +948,89 @@ void CL_FireEntityEvents (frame_t *frame)
 
 
 /*
+===============
+CL_OldPlayerState
+
+The player state the view is interpolated from: the previous frame's, or the current one when the previous frame was
+dropped or the player was teleported. *teleported (if not NULL) tells the teleport (or camera switch) apart; *oldw (if not
+NULL) gets the same frame's position and velocity
+===============
+*/
+static player_state_t *CL_OldPlayerState (qboolean *teleported, const pmwide_t **oldw)
+{
+	const pmwide_t	*w = &cl.frame.pmw;
+	frame_t		*oldframe;
+	qboolean	jumped;
+
+	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
+	if (oldframe->serverframe != cl.frame.serverframe-1 || !oldframe->valid)
+		oldframe = &cl.frame;		// previous frame was dropped or invalid
+
+	// see if the player entity was teleported this frame (in double, which holds the difference of any two positions)
+	jumped = fabs ((double)oldframe->pmw.origin[0] - w->origin[0]) > 256*8
+		|| fabs ((double)oldframe->pmw.origin[1] - w->origin[1]) > 256*8
+		|| fabs ((double)oldframe->pmw.origin[2] - w->origin[2]) > 256*8
+		|| cl.frame.playerstate.stats[STAT_SWITCH_CAMERA];
+	if (jumped)
+		oldframe = &cl.frame;		// don't interpolate
+	if (teleported)
+		*teleported = jumped;
+	if (oldw)
+		*oldw = &oldframe->pmw;
+
+	return &oldframe->playerstate;
+}
+
+/*
+===============
+CL_GunFrameObserve
+
+A valid frame: a change of the view weapon's frame starts a blend (CL_FrameBlend). None starts on a teleport, a new
+weapon, at frame 0 or with RDF_NOLERP; across a dropped frame the blend under way runs on.
+===============
+*/
+static void CL_GunFrameObserve (void)
+{
+	const player_state_t	*ps = &cl.frame.playerstate;
+	const player_state_t	*ops;
+	qboolean				teleported;
+
+	ops = CL_OldPlayerState (&teleported, NULL);
+	if (teleported || ps->gunframe == 0 || (ps->rdflags & RDF_NOLERP))
+	{
+		CL_FrameReset (&cl.gunblend);
+		return;
+	}
+	if (ops == ps)
+		return;		// a dropped frame
+	if (ps->gunindex != ops->gunindex || ps->model_parts[0].modelindex != ops->model_parts[0].modelindex)
+		CL_FrameReset (&cl.gunblend);
+	else if (ps->gunframe != ops->gunframe)
+		CL_FrameChange (&cl.gunblend, ops->gunframe);
+}
+
+/*
+================
+CL_ParseAreaBits
+
+The frame's area bits, into the one buffer the newest frame's are kept in
+================
+*/
+static void CL_ParseAreaBits (frame_t *frame)
+{
+	static byte	areabits[MAX_FRAME_AREABYTES];
+	int			len;
+
+	len = MSG_ReadByte (&net_message);
+	if (len < 0 || len > (int)sizeof(areabits))
+		Com_Error (ERR_DROP, "CL_ParseFrame: areabits length %i", len);
+	memset (areabits, 0, sizeof(areabits));
+	MSG_ReadData (&net_message, areabits, len);
+	frame->areabits = areabits;
+	frame->areabytes = len;
+}
+
+/*
 ================
 CL_ParseFrame
 ================
@@ -882,7 +1038,6 @@ CL_ParseFrame
 void CL_ParseFrame (void)
 {
 	int			cmd;
-	int			len;
 	frame_t		*old;
 
 	memset (&cl.frame, 0, sizeof(cl.frame));
@@ -895,7 +1050,7 @@ void CL_ParseFrame (void)
 	cl.frame.deltaframe = MSG_ReadLong (&net_message);
 	if (cl.frame.serverframe < 0 || (cls.frame_msec > 0 && cl.frame.serverframe > INT_MAX / cls.frame_msec))
 		Com_Error (ERR_DROP, "CL_ParseFrame: server frame %i", cl.frame.serverframe);
-	cl.frame.servertime = cl.frame.serverframe*cls.frame_msec;	// a kpded2 server counts this client's frames at its update rate
+	Movelevel_ClientLocalRecords (cl.frame.movevalues, cl.frame.movestate);
 
 	// BIG HACK to let old demos continue to work
 	if (cls.serverProtocol != 26)
@@ -935,6 +1090,45 @@ void CL_ParseFrame (void)
 			cl.frame.valid = true;	// valid delta parse
 	}
 
+	CL_FrameClock ();
+
+	CL_ParseAreaBits (&cl.frame);
+
+	// read playerinfo
+	cmd = MSG_ReadByte (&net_message);
+	if (cmd != svc_playerinfo)
+		Com_Error (ERR_DROP, "CL_ParseFrame: not playerinfo");
+	SHOWNET(svc_strings[cmd]);
+	CL_ParsePlayerstate (old, &cl.frame);
+	PM_WidenState (&cl.frame.playerstate.pmove, &cl.frame.pmw);
+
+	// read packet entities
+	cmd = MSG_ReadByte (&net_message);
+	if (cmd != svc_packetentities)
+		Com_Error (ERR_DROP, "CL_ParseFrame: not packetentities");
+	SHOWNET(svc_strings[cmd]);
+	CL_ParsePacketEntities (old, &cl.frame);
+
+#if 0
+	if (cmd == svc_packetentities2)
+		CL_ParseProjectiles();
+#endif
+
+	CL_FrameArrived ();
+}
+
+/*
+================
+CL_FrameClock
+
+The current frame's server time from its number, and the client's clock kept
+within one frame of it
+================
+*/
+void CL_FrameClock (void)
+{
+	cl.frame.servertime = cl.frame.serverframe*cls.frame_msec;	// a kpded2 server counts this client's frames at its update rate
+
 	// clamp time 
 	if (cl_parsed_msec != cls.frame_msec)
 	{	// the update rate changed (kpded2's "\x7Fp upd"): frame numbers count on another scale from here
@@ -964,45 +1158,34 @@ void CL_ParseFrame (void)
 		cl.time = cl.frame.servertime - cls.frame_msec;
 		cl_time_frac = 0;
 	}
+}
 
-	// read areabits
-	len = MSG_ReadByte (&net_message);
-	if (len > (int)sizeof(cl.frame.areabits))
-		Com_Error (ERR_DROP, "CL_ParseFrame: areabits length %i", len);
-	MSG_ReadData (&net_message, &cl.frame.areabits, len);
+/*
+================
+CL_FrameArrived
 
-	// read playerinfo
-	cmd = MSG_ReadByte (&net_message);
-	if (cmd != svc_playerinfo)
-		Com_Error (ERR_DROP, "CL_ParseFrame: not playerinfo");
-	SHOWNET(svc_strings[cmd]);
-	CL_ParsePlayerstate (old, &cl.frame);
-
-	// read packet entities
-	cmd = MSG_ReadByte (&net_message);
-	if (cmd != svc_packetentities)
-		Com_Error (ERR_DROP, "CL_ParseFrame: not packetentities");
-	SHOWNET(svc_strings[cmd]);
-	CL_ParsePacketEntities (old, &cl.frame);
-
-#if 0
-	if (cmd == svc_packetentities2)
-		CL_ParseProjectiles();
-#endif
-
+The current frame is read whole: it is saved for later deltas and, when
+valid, ends the connection process, fires its events and checks the
+prediction
+================
+*/
+void CL_FrameArrived (void)
+{
 	// save the frame off in the backup array for later delta comparisons
 	cl.frames[cl.frame.serverframe & UPDATE_MASK] = cl.frame;
 
 	if (cl.frame.valid)
 	{
+		cls.frames_received++;
+
 		// getting a valid frame message ends the connection process
 		if (cls.state != ca_active)
 		{
 			cls.state = ca_active;
 			cl.force_refdef = true;
-			cl.pred.origin[0] = cl.frame.playerstate.pmove.origin[0]*0.125;
-			cl.pred.origin[1] = cl.frame.playerstate.pmove.origin[1]*0.125;
-			cl.pred.origin[2] = cl.frame.playerstate.pmove.origin[2]*0.125;
+			cl.pred.origin[0] = cl.frame.pmw.origin[0]*0.125;
+			cl.pred.origin[1] = cl.frame.pmw.origin[1]*0.125;
+			cl.pred.origin[2] = cl.frame.pmw.origin[2]*0.125;
 			VectorCopy (cl.frame.playerstate.viewangles, cl.pred.angles);
 			if (cls.disable_servercount != cl.servercount
 				&& cl.refresh_prepped)
@@ -1012,6 +1195,7 @@ void CL_ParseFrame (void)
 	
 		// fire entity events
 		CL_FireEntityEvents (&cl.frame);
+		CL_GunFrameObserve ();
 		CL_AnimObserveFrame ();
 		CL_CheckPredictionError ();
 		CL_NetStats_ServerFrame (cl.frame.serverframe);	// net.window ack delay (cl_netstats.c)
@@ -1758,41 +1942,8 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
 
-/*
-===============
-CL_OldPlayerState
-
-The player state the view is interpolated from: the previous frame's, or the current one when the previous frame was
-dropped or the player was teleported. *teleported (if not NULL) tells the teleport (or camera switch) apart
-===============
-*/
-static player_state_t *CL_OldPlayerState (qboolean *teleported)
-{
-	player_state_t	*ps, *ops;
-	frame_t		*oldframe;
-	qboolean	jumped;
-
-	ps = &cl.frame.playerstate;
-	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
-	if (oldframe->serverframe != cl.frame.serverframe-1 || !oldframe->valid)
-		oldframe = &cl.frame;		// previous frame was dropped or invalid
-	ops = &oldframe->playerstate;
-
-	// see if the player entity was teleported this frame
-	jumped = fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
-		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
-		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
-		|| ps->stats[STAT_SWITCH_CAMERA];
-	if (jumped)
-		ops = ps;		// don't interpolate
-	if (teleported)
-		*teleported = jumped;
-
-	return ops;
-}
-
 /* a model of an animated entity: the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
-#define CL_ADD_ANIM_ENT()	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent); } while (0)
+#define CL_ADD_ANIM_ENT(part)	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, part); } while (0)
 
 /*
 ===============
@@ -1815,12 +1966,10 @@ void CL_AddPacketEntities (frame_t *frame)
 	clientinfo_t		*ci;
 	unsigned int		effects, renderfx, renderfx2;
 	int					j, pm_type, ramp;
-	float				amp, sp, lim, acc, diff, nv, r;
+	float				amp, sp, lim, acc, diff, nv, r, frac;
 	vec3_t				vel, tmp, f, u, rt, v;
 	int pt1;
 	int					anim_handle;
-
-	CL_CasingsHideBegin ();
 
 	// bonus items rotate at a fixed rate
 	spin = cl.time/10;
@@ -1901,8 +2050,8 @@ void CL_AddPacketEntities (frame_t *frame)
 		}
 // pmm
 //======
-		ent.oldframe = cent->prev.frame;
-		ent.backlerp = 1.0 - cl.lerpfrac;
+		ent.oldframe = CL_FrameBlend (&cent->blend, cent->prev.frame, &frac);
+		ent.backlerp = 1.0 - frac;
 		ent.scale = s1->scale;
 
 		if (renderfx & (RF_FRAMELERP|RF_BEAM))
@@ -2000,7 +2149,7 @@ void CL_AddPacketEntities (frame_t *frame)
 
 				if (cl.attractloop)
 				{
-					player_state_t	*ops = CL_OldPlayerState (NULL);
+					player_state_t	*ops = CL_OldPlayerState (NULL, NULL);
 
 					for (i=0 ; i<3 ; i++)
 						demo_angles[i] = LerpAngle (ops->viewangles[i], cl.frame.playerstate.viewangles[i], cl_lerp_move);
@@ -2014,9 +2163,9 @@ void CL_AddPacketEntities (frame_t *frame)
 					amp = 3.5;
 				else if (pm_type == PM_BIKE)
 				{
-					vel[0] = cl.frame.playerstate.pmove.velocity[0] * 0.125;
-					vel[1] = cl.frame.playerstate.pmove.velocity[1] * 0.125;
-					vel[2] = cl.frame.playerstate.pmove.velocity[2] * 0.125;
+					vel[0] = cl.frame.pmw.velocity[0] * 0.125;
+					vel[1] = cl.frame.pmw.velocity[1] * 0.125;
+					vel[2] = cl.frame.pmw.velocity[2] * 0.125;
 					r = VectorLength (vel) * (1.0/600.0);
 					if (r > 1.0)
 						r = 1.0f;
@@ -2233,7 +2382,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						ent.invisible_objects = s1->model_parts[j].invisible_objects;
 					else
 						ent.invisible_objects = 0;
-					CL_ADD_ANIM_ENT ();
+					CL_ADD_ANIM_ENT (j);
 					j++;
 					if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
 						break;
@@ -2257,7 +2406,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						if (!ent.model)
 							ent.model = cl.baseclientinfo.weaponmodel[0];
 					}
-					CL_ADD_ANIM_ENT ();
+					CL_ADD_ANIM_ENT (KP_SCENE_PART_WEAPON);
 				}
 
 				// RAFAEL: the money bag some players carry on their back
@@ -2280,7 +2429,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					VectorAdd (ent.oldorigin, v, ent.oldorigin);
 					ent.angles[0] += 30;
 					ent.anim = 0;
-					V_AddEntity (&ent);
+					V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
 					ent.angles[0] -= 30;
 					VectorSubtract (ent.origin, v, ent.origin);
 					VectorSubtract (ent.oldorigin, v, ent.oldorigin);
@@ -2321,7 +2470,7 @@ void CL_AddPacketEntities (frame_t *frame)
 //pmm
 
 		// add to refresh list
-		CL_ADD_ANIM_ENT ();
+		CL_ADD_ANIM_ENT (KP_SCENE_PART_WHOLE);
 			if (s1->num_parts && s1->modelindex != 255)
 			{
 				for (j=0 ; j<MAX_MODEL_PARTS ; j++)
@@ -2332,7 +2481,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						CL_SetEntityModel (&ent, s1->model_parts[j].modelindex);
 						memcpy (ent.skinnum_parts, s1->model_parts[j].skinnum, 8);
 						ent.has_parts = 1;
-						CL_ADD_ANIM_ENT ();
+						CL_ADD_ANIM_ENT (j);
 					}
 				}
 			}
@@ -2342,7 +2491,7 @@ void CL_AddPacketEntities (frame_t *frame)
 		{
 			ent.flags = renderfx | RF_TRANSLUCENT;
 			ent.alpha = 0.30;
-			V_AddEntity (&ent);
+			V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_SHELL);
 		}
 
 		ent.skin = NULL;		// never use a custom skin on others
@@ -2359,7 +2508,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			ent.flags |= (RF_TRANSLUCENT | RF_SHELL_GREEN);
 			ent.alpha = 0.30;
 			ent.anim = 0;
-			V_AddEntity (&ent);
+			V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
 		}
 
 		// add automatic particle trails
@@ -2461,10 +2610,11 @@ void CL_AddPacketEntities (frame_t *frame)
 CL_AddViewWeapon
 ==============
 */
-void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
+void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops, const pmwide_t *oldw)
 {
 	entity_t	gun;		// view model
 	int			i, anim_handle;
+	float		frac = cl.lerpfrac;
 
 	// allow the gun to be completely removed
 	if (!cl_gun->value)
@@ -2502,10 +2652,8 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	else
 	{
 		gun.frame = ps->gunframe;
-		if (gun.frame == 0)
-			gun.oldframe = 0;	// just changed weapons, don't lerp from old
-		else
-			gun.oldframe = ops->gunframe;
+		// frame 0: just changed weapons, don't lerp from old
+		gun.oldframe = CL_FrameBlend (&cl.gunblend, gun.frame == 0 ? 0 : ops->gunframe, &frac);
 	}
 
 	gun.flags = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL;
@@ -2517,12 +2665,12 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	gun.renderfx2 |= RF2_DIR_LIGHTS;
 	if (ps->rdflags & RDF_NOLERP)
 		gun.renderfx2 |= RF2_8;
-	gun.backlerp = 1.0 - cl.lerpfrac;
+	gun.backlerp = 1.0 - frac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
 
 	anim_handle = gun_frame ? 0 : CL_AnimViewWeaponHandle ();
 
-	CL_CasingsGun (gun.origin, gun.angles, anim_handle, ps, ops);
+	CL_CasingsGun (gun.origin, gun.angles, anim_handle, &cl.frame.pmw, oldw);
 
 	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 	{
@@ -2534,7 +2682,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 			memcpy (gun.skinnum_parts, ps->model_parts[i].skinnum, MAX_MODELPART_OBJECTS);
 			gun.has_parts = 1;
 			if (cl_gunalpha->value > 0)		// 0 and below: the weapon is not drawn
-				V_AddEntity (&gun);
+				V_AddEntity (&gun, KP_SCENE_VIEWWEAPON, 0, i);
 }
 	}
 }
@@ -2626,7 +2774,7 @@ void CL_ViewDrag (qboolean down)
 		view_drag = false;
 		return;
 	}
-	if (!cl.attractloop || cls.state != ca_active || SV_DemoSpeed () != 0)
+	if (!cl.attractloop || cls.state != ca_active || CL_DemoSpeed () != 0)
 		return;
 	view_drag = true;
 	cl.viewangles[PITCH] = cl.refdef.viewangles[PITCH];
@@ -2636,7 +2784,7 @@ void CL_ViewDrag (qboolean down)
 
 qboolean CL_ViewDragging (void)
 {
-	return view_drag && cl.attractloop && SV_DemoSpeed () == 0;
+	return view_drag && cl.attractloop && CL_DemoSpeed () == 0;
 }
 
 // the view looks where the hand-turned angles say
@@ -2658,18 +2806,19 @@ void CL_CalcViewValues (void)
 	int			i;
 	float		lerp, backlerp;
 	player_state_t	*ps, *ops;
+	const pmwide_t	*oldw;
 	qboolean	teleported;
 	int			dt;
 	vec3_t		fwd, up, angs, dir, diff, tmp, endpt, target;
 	trace_t		trace;
 
 	ps = &cl.frame.playerstate;
-	ops = CL_OldPlayerState (&teleported);
+	ops = CL_OldPlayerState (&teleported, &oldw);
 
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
 	// calculate the origin
-	if ((cl_predict->value) && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
+	if (Movelevel_Client (cl_predict->value != 0) && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
 	{	// use predicted values
 		unsigned	delta;
 
@@ -2689,13 +2838,12 @@ void CL_CalcViewValues (void)
 	else
 	{	// just use interpolated values
 		for (i=0 ; i<3 ; i++)
-			cl.refdef.vieworg[i] = ops->pmove.origin[i]*0.125 + ops->viewoffset[i] 
-				+ lerp * (ps->pmove.origin[i]*0.125 + ps->viewoffset[i] 
-				- (ops->pmove.origin[i]*0.125 + ops->viewoffset[i]) );
+			cl.refdef.vieworg[i] = oldw->origin[i]*0.125 + ops->viewoffset[i]
+				+ lerp * (cl.frame.pmw.origin[i]*0.125 + ps->viewoffset[i] - (oldw->origin[i]*0.125 + ops->viewoffset[i]));
 	}
 
 	// if not running a demo or on a locked frame, add the local angle movement
-	if ( ps->pmove.pm_type < PM_DEAD && !cl.attractloop )
+	if ((ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop)
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = cl.pred.angles[i];
@@ -2833,7 +2981,7 @@ void CL_CalcViewValues (void)
 
 	// add the weapon
 	if (!(ps->pmove.pm_flags & PMF_CHASECAM) && !CL_ViewDragging ())
-		CL_AddViewWeapon (ps, ops);
+		CL_AddViewWeapon (ps, ops, oldw);
 }
 
 /*
@@ -2917,6 +3065,7 @@ void CL_AddEntities (void)
 //	CL_AddDLights ();
 //	CL_AddLightStyles ();
 
+	V_SceneAssembling ();
 	CL_AddPacketEntities (&cl.frame);
 	CL_AddTEnts ();
 	CL_AddParticles ();

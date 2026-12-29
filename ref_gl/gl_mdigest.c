@@ -38,6 +38,8 @@ See the GNU General Public License for more details.
  * Deterministic: names are sorted and de-duplicated, the log has no times or paths, so the same build on the same files
  * gives an identical log. Logs describe game data: keep them out of the repository.
  */
+#include <inttypes.h>
+
 #include "gl_local.h"
 #include "gl_prof.h"
 #include "gl_rmodel.h"

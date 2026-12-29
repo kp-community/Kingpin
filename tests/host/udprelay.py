@@ -13,10 +13,10 @@
 """udprelay.py: a UDP relay on 127.0.0.1 between a client and a server that drops the server's datagram with a
 download's last chunk, once. tests/README.md, "The download test".
 
-A client talks to the relay's port; each client address gets a socket of its own towards the server, so the server
-sees one steady peer per client. Datagrams are passed on as they come. `drop_final_chunk` is the size of a file being
-downloaded: the first datagram from the server that carries the last 1 KB chunk of such a file (svc_pushdownload,
-tests/README.md) is dropped.
+A client talks to the relay's port, `port`, which the system picks; each client address gets a socket of its own
+towards the server, so the server sees one steady peer per client. Datagrams are passed on as they come.
+`drop_final_chunk` is the size of a file being downloaded: the first datagram from the server that carries the last
+1 KB chunk of such a file (svc_pushdownload, tests/README.md) is dropped.
 """
 
 import contextlib
@@ -46,14 +46,15 @@ def final_chunk_datagram(data: bytes, file_size: int) -> bool:
 class Relay:
     """the relay, running on a thread of its own from start() to stop()"""
 
-    def __init__(self, listen: int, server: int) -> None:
+    def __init__(self, server: int) -> None:
         self.server = ("127.0.0.1", server)
         self.drop_final_chunk = 0
         self.final_chunk_dropped = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._front = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self._front.bind(("127.0.0.1", listen))  # bound before start() returns: a client may send at once
+        self._front.bind(("127.0.0.1", 0))  # bound before start() returns: a client may send at once
+        self.port: int = self._front.getsockname()[1]
         self._back: dict[tuple[str, int], socket.socket] = {}  # client address -> its socket towards the server
         self._owner: dict[socket.socket, tuple[str, int]] = {}
 

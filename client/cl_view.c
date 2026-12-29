@@ -53,6 +53,17 @@ dlight_t	r_dlights[MAX_DLIGHTS];
 int			r_numentities;
 entity_t	r_entities[MAX_ENTITIES];
 
+// where each entry of r_entities came from, in the same order (the members of kpsceneentity_t that describe an entry;
+// its size and hidden mark do not belong in the record)
+typedef struct
+{
+	int		number, kind, part, owner;
+} sceneentrysource_t;
+static sceneentrysource_t	r_entity_sources[MAX_ENTITIES];
+static qboolean	r_recording;	// this scene records the sources: a module has a call in SceneAssembling or SceneAssembled
+static byte	r_entity_hidden[MAX_ENTITIES];	// KP_SceneEntityHide's marks, valid while r_numhidden is above 0
+static int	r_numhidden;		// the entries marked hidden in the scene being built
+
 int			r_numparticles;
 particle_t	r_particles[MAX_PARTICLES];
 
@@ -77,10 +88,13 @@ void V_ClearScene (void)
 	static int	demo_frames;
 
 	CL_AnimBeginScene ();
-	lightpaints_held = SV_DemoSpeed () == 0 && SV_DemoFrames () == demo_frames;
-	demo_frames = SV_DemoFrames ();
+	KP_ScenePosesClear ();
+	lightpaints_held = CL_DemoSpeed () == 0 && CL_DemoFrames () == demo_frames;
+	demo_frames = CL_DemoFrames ();
 	r_numdlights = 0;
 	r_numentities = 0;
+	r_numhidden = 0;
+	r_recording = KP_FrameEventsModulesInScene ();
 	r_numparticles = 0;
 	r_numlightpaints = 0;
 	r_numweatherparticles = 0;
@@ -93,11 +107,171 @@ V_AddEntity
 
 =====================
 */
-void V_AddEntity (entity_t *ent)
+static void V_RecordSource (int kind, int number, int part, int owner)
+{
+	sceneentrysource_t	*src = &r_entity_sources[r_numentities];
+
+	if (!r_recording)
+		return;
+	src->number = number;
+	src->kind = kind;
+	src->part = part;
+	src->owner = owner;
+}
+
+void V_AddEntity (entity_t *ent, int kind, int number, int part)
 {
 	if (r_numentities >= MAX_ENTITIES)
 		return;
+	V_RecordSource (kind, number, part, 0);
 	r_entities[r_numentities++] = *ent;
+}
+
+// upstream's registrants (the casings) add the client's own entries, a module's are its own
+int KP_SceneAddEntity (const entity_t *ent)
+{
+	int		upstream;
+	int		handle = KP_FrameEventsCalling (&upstream);
+
+	if (!ent || !KP_FrameEventsInScene () || r_numentities >= MAX_ENTITIES)
+		return 0;
+	if (upstream)
+		V_RecordSource (KP_SCENE_LOCAL, 0, KP_SCENE_PART_WHOLE, 0);
+	else
+		V_RecordSource (KP_SCENE_MODULE, 0, KP_SCENE_PART_WHOLE, handle);
+	r_entities[r_numentities] = *ent;
+	r_entities[r_numentities].anim = 0;
+	r_entities[r_numentities].drawn = 0;
+	r_numentities++;
+	return 1;
+}
+
+int KP_SceneEntityCount (void)
+{
+	return KP_FrameEventsInScene () ? r_numentities : 0;
+}
+
+entity_t *KP_SceneEntity (int index, kpsceneentity_t *info)
+{
+	if (!KP_FrameEventsInScene () || index < 0 || index >= r_numentities)
+		return NULL;
+	if (info && info->size <= (int)sizeof (*info))
+	{
+		// a scene that records no sources says 0 for them
+		const sceneentrysource_t	none = { 0 }, *src = r_recording ? &r_entity_sources[index] : &none;
+
+		if (info->size >= (int)KP_MEMBER_END (kpsceneentity_t, number))
+			info->number = src->number;
+		if (info->size >= (int)KP_MEMBER_END (kpsceneentity_t, kind))
+			info->kind = src->kind;
+		if (info->size >= (int)KP_MEMBER_END (kpsceneentity_t, part))
+			info->part = src->part;
+		if (info->size >= (int)KP_MEMBER_END (kpsceneentity_t, owner))
+			info->owner = src->owner;
+		if (info->size >= (int)KP_MEMBER_END (kpsceneentity_t, hidden))
+			info->hidden = r_numhidden && r_entity_hidden[index];
+	}
+	return &r_entities[index];
+}
+
+void KP_SceneEntityHide (int index)
+{
+	if (!KP_FrameEventsInScene () || index < 0 || index >= r_numentities)
+		return;
+	if (!r_numhidden)
+		memset (r_entity_hidden, 0, sizeof (r_entity_hidden));	// the marks of an earlier scene
+	else if (r_entity_hidden[index])
+		return;
+	r_entity_hidden[index] = 1;
+	r_numhidden++;
+}
+
+// takes the hidden entries out of the list and of its sources (when recorded), keeping the order of the rest
+static void V_DropHidden (void)
+{
+	int		i, n;
+
+	if (!r_numhidden)
+		return;
+	for (i = n = 0; i < r_numentities; i++)
+	{
+		if (r_entity_hidden[i])
+			continue;
+		r_entities[n] = r_entities[i];
+		if (r_recording)
+			r_entity_sources[n] = r_entity_sources[i];
+		n++;
+	}
+	r_numentities = n;
+	r_numhidden = 0;
+}
+
+static int	v_eye;		// the eye of the scene being built (stereo: 1 for the second)
+
+static void V_SceneValues (kpframe_t *f)
+{
+	CL_FrameValues (f);
+	f->eye = v_eye;
+	f->lerpfrac = cl.lerpfrac;
+	f->gravity = cl.frame.playerstate.pmove.gravity;
+	f->playernum = cl.playernum + 1;
+}
+
+// the view as last rendered: the point of view, its axes and fields of view, and its rectangle in pixels
+static void V_ViewValues (kpframe_t *f)
+{
+	VectorCopy (cl.refdef.vieworg, f->vieworg);
+	VectorCopy (cl.v_forward, f->forward);
+	VectorCopy (cl.v_right, f->right);
+	VectorCopy (cl.v_up, f->up);
+	f->fov_x = cl.refdef.fov_x;
+	f->fov_y = cl.refdef.fov_y;
+	f->gun_fov_y = cl.refdef.gun_fov_y;
+	f->x = cl.refdef.x;
+	f->y = cl.refdef.y;
+	f->width = cl.refdef.width;
+	f->height = cl.refdef.height;
+}
+
+void V_SceneAssembling (void)
+{
+	kpframe_t	f;
+
+	if (!KP_FrameEventsHas (KP_SCENEASSEMBLING))
+		return;
+	V_SceneValues (&f);
+	KP_FrameEventsFire (KP_SCENEASSEMBLING, &f, NULL);
+}
+
+static void V_SceneAssembled (void)
+{
+	kpframe_t	f;
+	int			i;
+
+	if (KP_FrameEventsHas (KP_SCENEASSEMBLED))
+	{
+		V_SceneValues (&f);
+		V_ViewValues (&f);
+		for (i = 0; i < r_numentities; i++)
+			if (r_entities[i].flags & RF_WEAPONMODEL)
+				f.flags |= KPF_VIEWWEAPON;
+		KP_FrameEventsFire (KP_SCENEASSEMBLED, &f, NULL);
+	}
+	V_DropHidden ();		// also what SceneAssembling hid
+}
+
+// the frame's area bits, with their length: 0 makes the renderer read the original 32 bytes
+static void V_AreaBits (void)
+{
+	cl.refdef.areabits = cl.frame.areabits;
+	cl.refdef.areabytes = cl.frame.areabytes;
+}
+
+// the values of HudDrawing: the scene's, with the view just drawn (the last scene's when it was shown again)
+void V_HudValues (kpframe_t *f)
+{
+	V_SceneValues (f);
+	V_ViewValues (f);
 }
 
 
@@ -356,6 +530,35 @@ Call before entering a new level, or after changing dlls
 */
 #define LOAD_MS(since)	((int)((KPLog_Time () - (since)) * 1000.0 + 0.5))	// CL_PrepRefresh's phase times
 
+// the map's file before the world is registered: a demo's collision map is loaded here (its server loads none); after a change
+// of the asset sources the file is checked against the server's checksum, or the connection ends
+static void CL_PrepMap (void)
+{
+	unsigned	map_checksum;
+
+	if (cl.attractloop)
+		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
+	else if (cl.map_check)
+		CL_CheckMapFile ();
+	cl.map_check = false;
+}
+
+// the map.load event's handshake (hs: server data, then the configstrings and baselines, one round trip per batch; over
+// KPNP the LEVEL to READY, with no batches) and the client's sound registration just before the load (snd)
+static void CL_HandshakeText (qboolean hs, qboolean snd, char *out, int size)
+{
+	char	trips[32] = "";
+
+	out[0] = 0;
+	if (hs && cl_soundload.trips >= 0)
+		Com_sprintf (trips, sizeof(trips), " handshake_trips=%d", cl_soundload.trips);
+	if (hs)
+		Com_sprintf (out, size, " handshake_ms=%d%s sounds=%d sounds_ms=%d",
+			(int)((cl_soundload.t0 - cl_soundload.t_serverdata) * 1000.0 + 0.5), trips, cl_soundload.count, cl_soundload.ms);
+	else if (snd)
+		Com_sprintf (out, size, " sounds=%d sounds_ms=%d", cl_soundload.count, cl_soundload.ms);
+}
+
 void CL_PrepRefresh (void)
 {
 	char		mapname[32];
@@ -369,13 +572,11 @@ void CL_PrepRefresh (void)
 	int			world_ms, models_ms, images_ms, clients_ms, finish_ms;
 	unsigned	warn0, err0;
 	int			nmodels, nimages, nclients;
-	unsigned	map_checksum;
 
 	if (!cl.configstrings[CS_MODELS+1][0])
 		return;		// no map loaded
 
-	if (cl.attractloop)
-		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);	// a demo's server loads no collision map
+	CL_PrepMap ();
 
 	SCR_AddDirtyPoint (0, 0);
 	SCR_AddDirtyPoint (viddef.width-1, viddef.height-1);
@@ -393,6 +594,7 @@ void CL_PrepRefresh (void)
 	nmodels = nimages = nclients = 0;
 	Con_SetStatus (va ("Map: %s", mapname));
 	SCR_UpdateScreen ();
+	cl.map_registering = true;
 	re.BeginRegistration (mapname);
 	// the load is one wide info event at its end (map.load, below). Each phase is a debug progress marker
 	// when it ends: the ring (and so a crash report) shows how far a load that hung or crashed got
@@ -512,9 +714,11 @@ void CL_PrepRefresh (void)
 	re.SetEnvironmentMap (density, fogval, density2, fogval2);
 
 	CL_CasingsLoad ();		// the X.eject files of the map's weapons, with the map
+	KP_ModulesMapRegistering ();	// the downstream modules register again what they keep
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
+	cl.map_registering = false;
 
 	Con_SetStatus (NULL);
 	finish_ms = LOAD_MS (tp);		// sky, fog, casing files, freeing what the map does not use
@@ -539,14 +743,7 @@ void CL_PrepRefresh (void)
 			warn0 = sv_loadinfo.warn0;
 			err0 = sv_loadinfo.err0;
 		}
-		// the handshake (server data, then the configstrings and baselines: one round trip per batch) and the
-		// client's sound registration just before this load
-		sounds[0] = 0;
-		if (hs)
-			Com_sprintf (sounds, sizeof(sounds), " handshake_ms=%d handshake_trips=%d sounds=%d sounds_ms=%d",
-				(int)((cl_soundload.t0 - cl_soundload.t_serverdata) * 1000.0 + 0.5), cl_soundload.trips, cl_soundload.count, cl_soundload.ms);
-		else if (snd)
-			Com_sprintf (sounds, sizeof(sounds), " sounds=%d sounds_ms=%d", cl_soundload.count, cl_soundload.ms);
+		CL_HandshakeText (hs, snd, sounds, sizeof(sounds));
 		// the renderer's own numbers (refexport slot 37)
 		render[0] = 0;
 		if (re.LogFields)
@@ -801,7 +998,7 @@ static qboolean SCR_CrosshairColor (float rgba[4])
 			int		health;
 			float	w1, w2, c;
 
-			if (cls.key_dest == key_menu)
+			if (M_MenuShown ())
 				health = 100 - (Sys_Milliseconds () % 4000) / 40;
 			else
 				health = cl.frame.playerstate.stats[STAT_HEALTH];
@@ -971,20 +1168,20 @@ V_RenderView
 
 ==================
 */
-void V_RenderView( float stereo_separation )
+qboolean V_RenderView( float stereo_separation, int eye )
 {
 	int			i;
 	kp_lightflare_t	*fl;
 	vec3_t p;
 
 	if (cls.state != ca_active)
-		return;
+		return false;
 
 	if (!cl.refresh_prepped)
-		return;			// still loading
+		return false;		// still loading
 
 	if (m_mainmenu_active)	// Kingpin: no refdef while the main menu covers the screen
-		return;			// still loading
+		return false;
 
 	if (cl_timedemo->value)
 	{
@@ -1045,7 +1242,7 @@ void V_RenderView( float stereo_separation )
 			}
 
 			AngleVectors (cl.refdef.viewangles, fwd, NULL, NULL);
-			dot = DotProduct (fwd, dir);	// the x87 DotProduct of game/q_shared.h
+			dot = DotProduct (fwd, dir);
 
 			if (fl->type == FLARE_SUN)
 			{
@@ -1234,6 +1431,8 @@ void V_RenderView( float stereo_separation )
 		}
 	}
 
+	v_eye = eye;
+
 	// an invalid frame will just use the exact previous refdef
 	// we can't use the old frame if the video mode has changed, though...
 	if ( cl.frame.valid && (cl.force_refdef || !cl_paused->value) )
@@ -1281,8 +1480,8 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
-		CL_AddCasings ();
-		cl.refdef.areabits = cl.frame.areabits;
+		V_SceneAssembled ();
+		V_AreaBits ();
 		cl.refdef.time = cl.time*0.001;
 		if (cl_time_frac)
 			cl.refdef.time = (cl.time + (double)cl_time_frac) * 0.001;
@@ -1322,6 +1521,7 @@ void V_RenderView( float stereo_separation )
 	}
 
 	CL_AnimSend ();
+	KP_ScenePosesSend ();
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
 		V_PrintStats ();
@@ -1334,6 +1534,7 @@ void V_RenderView( float stereo_separation )
 		scr_vrect.y+scr_vrect.height-1);
 
 	SCR_DrawCrosshair ();
+	return true;
 }
 
 

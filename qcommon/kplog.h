@@ -88,10 +88,42 @@ extern const char		*kplog_level_names[LL_NUM];
 #define KPLOG(area, level, event, ...)	do { if (KPLOG_ON (area, level)) KPLog_Event (area, level, event, __VA_ARGS__); } while (0)
 
 void		KPLog_Init (void);						// first thing in Qcommon_Init: the ring and the clock
-void		KPLog_InitCvars (void);					// after the configs ran: reads log_* / con_loglevel, may open the file
-void		KPLog_Frame (void);						// end of every host frame: cvar changes, file flush
+void		KPLog_Frame (void);						// end of every host frame: the frame count, file flush
 void		KPLog_Shutdown (void);					// flush and close the file
 void		KPLog_Flush (void);
+
+// the settings, which the host (common.c) keeps in cvars
+#define LOG_LEVEL_DEFAULT		"info"				// log_level: what goes in the file
+#define LOG_KEEP_DEFAULT		"debug"				// log_keep: what the ring keeps
+#define CON_LOGLEVEL_DEFAULT	"info,perf=warn"	// con_loglevel: the perf windows only in the file and the ring
+#define KPLOG_SECRETS			8					// the most secrets a configuration names
+#define KPLOG_MAX_PATH			1024				// the longest log file path, with its folder: a longer one is refused
+
+typedef enum
+{
+	LS_KEEP,		// the ring (log_keep)
+	LS_CONSOLE,		// the console (con_loglevel)
+	LS_FILE,		// the file (log_level)
+	LS_NUM
+} logsink_t;
+
+typedef struct
+{
+	const char	*dir;						// the log file's folder, which the host makes
+	const char	*file;						// the log file's name, ending in .log, without a folder ("": no file)
+	const char	*levels[LS_NUM];			// each sink's levels: "info,render=debug,net=off"
+	loglevel_t	console_least;				// every area shows at least this on the console
+	int			flush;						// nonzero: every record goes to disk at once
+	const char	*privacy;					// log_private as set: a nonzero number (NULL: "1") leaves out private
+											// details in the file and crash reports; log.start writes it as given
+	const char	*secrets[KPLOG_SECRETS];	// texts written as *** there (the values of the password settings)
+	int			numsecrets;
+} kplog_config_t;
+
+// the log takes a copy of cfg and keeps no pointer into it. A bad or over-long levels spec is warned about once and that
+// sink's default used; the file is opened again only when its folder or name changed; the levels take effect at once, and
+// when the console's changed, its sink is told at the end of the frame (KPLog_Frame)
+void		KPLog_Configure (const kplog_config_t *cfg);
 
 // text in Com_Printf style (fragments are joined into lines; a line takes the area and level of its first fragment)
 void		KPLog_Print (int area, int level, int flags, const char *text);
@@ -114,7 +146,6 @@ typedef struct
 	unsigned	seq;
 	double		t;
 	int			frame;
-	int			realtime;		// cls.realtime when it was printed (the console's notify fade)
 	int			level, area, flags;
 	int			len;
 	char		*text;			// a copy (KPLog_Record fills the caller's buffer); no trailing newline
@@ -124,11 +155,23 @@ unsigned	KPLog_First (void);						// oldest record still in the ring
 unsigned	KPLog_Next (void);						// the number the next record will get
 int			KPLog_Record (unsigned seq, logrecord_t *r, char *buf, int bufsize);	// 0 if it fell out of the ring
 
-// the console sink (console.c): sees every fragment that will be part of a record, as it arrives
+// the console sink (console.c): sees every fragment that will be part of a record, as it arrives; levels_changed is
+// called by KPLog_Frame when a KPLog_Configure in that frame changed the console's levels
 typedef void (*kplog_consink_t) (int area, int level, int flags, const char *fragment, unsigned seq);
-void		KPLog_SetConsoleSink (kplog_consink_t sink);
+void		KPLog_SetConsoleSink (kplog_consink_t sink, void (*levels_changed) (void));
 int			KPLog_ConsoleWants (int area, int level, int flags);
 int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render=debug,net=off": 0 on a parse error
+
+// the text sink (common.c: Quake II's qconsole.log): sees the text of every KPLog_Print whole, as given, after it went to
+// the ring and the console, and whatever their levels. That is every print of Com_PrintText that is not redirected, and
+// every KPLog_Printf; events (KPLog_Event, KPLOG, KPLog_Header) and crash lines do not reach it
+typedef void (*kplog_textsink_t) (int level, const char *text);
+void		KPLog_SetTextSink (kplog_textsink_t sink);
+
+// while set, Com_PrintText drops prints less severe than a warning before they reach anything (a demo being wound back,
+// sv_demo.c)
+void		KPLog_SetQuiet (int quiet);
+int			KPLog_Quiet (void);
 
 // the crash report (sys_crash.c). Neither allocates or waits for the lock.
 // KPLog_DumpRing writes the whole ring to file (kplog_file_t: defined by each platform, in win32/winquake.h and

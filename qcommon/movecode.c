@@ -1,0 +1,642 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// movecode.c: a movement module's instance and one movement step run in it (movecode.h)
+//
+// The module and the engine share only the records of kpmovecode.h, copied into and out of the module's memory. An entity
+// a trace hits is given to the module as a token, the trace's number among the step's traces that hit one; what the step
+// writes is checked whole before any of it reaches pmove_t.
+#include "qcommon.h"
+#include "movecode.h"
+#include "movecode_rt.h"
+#include "kpmovecode.h"
+
+#include <limits.h>
+#include <stddef.h>
+
+_Static_assert (KPM_MAXTOUCH == MAXTOUCH, "a step's touch list is pmove_t's");
+_Static_assert (KPM_NUM_VALUES == PM_NUM_VALUES && sizeof(int) == sizeof(int32_t), "a step's values are pmstep_t's");
+_Static_assert (PM_MODE_FIRST == KPM_MODE_FIRST && PM_MODE_LAST == KPM_MODE_LAST && PM_STATE_WORDS == KPM_MAX_STATE,
+	"a module's modes and state record are qcommon.h's");
+
+#define MOVECODE_WHY	128		// why a host call was refused
+
+struct movecode_s
+{
+	mcrt_t			*rt;
+	int				move;					// the handle of KPM_EXPORT_MOVE
+	uint32_t		io;						// where in the memory the module keeps its kpm_io_t
+	uint32_t		memsize;
+	byte			*image;					// the memory as the module was instantiated, memsize bytes
+	qboolean		hasstack;				// KPM_EXPORT_STACK_POINTER is exported; its first value
+	int32_t			stack;
+	qboolean		running;				// a step is in the module: still set at the next step, it was left by longjmp
+	pmove_t			*pm;					// the world of the step running, NULL between steps
+	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
+	struct edict_s	*tokens[KPM_MAX_TOKENS];
+	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
+	qboolean		declares;				// KPM_EXPORT_DECL_OFFSET is exported: decl is what the module declares
+	kpm_decl_t		decl;					// checked; without the export no mode is listed (every type runs, 0 to
+											// PM_FREEZE may be written), KPM_NUM_VALUES values are read, no words kept
+	int				words;					// the state record's words, decl's floats and integers together
+};
+
+// the step's output fields that are 32-bit integers, and their ranges; on a wide step every value of a wide field is in
+// range
+static const struct
+{
+	const char	*name;
+	size_t		offset;
+	int			count;
+	int32_t		min, max;
+	qboolean	wide;
+} movecode_ints[] = {
+	// s.pm_type is the engine's or one the module declares: MC_Mode
+	{ "s.origin", offsetof (kpm_out_t, s.origin), 3, SHRT_MIN, SHRT_MAX, true },
+	{ "s.velocity", offsetof (kpm_out_t, s.velocity), 3, SHRT_MIN, SHRT_MAX, true },
+	{ "s.pm_flags", offsetof (kpm_out_t, s.pm_flags), 1, 0, 255, false },
+	{ "s.pm_time", offsetof (kpm_out_t, s.pm_time), 1, 0, 255, false },
+	{ "s.gravity", offsetof (kpm_out_t, s.gravity), 1, SHRT_MIN, SHRT_MAX, false },
+	{ "s.delta_angles", offsetof (kpm_out_t, s.delta_angles), 3, SHRT_MIN, SHRT_MAX, false },
+	{ "s.runscale", offsetof (kpm_out_t, s.runscale), 1, 0, 255, false },
+	{ "numtouch", offsetof (kpm_out_t, numtouch), 1, 0, KPM_MAXTOUCH, false },
+	{ "waterlevel", offsetof (kpm_out_t, waterlevel), 1, 0, 3, false },
+	{ "footsteptype", offsetof (kpm_out_t, footsteptype), 1, 0, 8, false },
+	{ "wall_collision", offsetof (kpm_out_t, wall_collision), 1, 0, 1, false },
+	// watertype is a set of CONTENTS_* bits: every value is one
+};
+
+// the step's output fields that are floats, which must be finite and at most limit from 0
+static const struct
+{
+	const char	*name;
+	size_t		offset;
+	int			count;
+	float		limit;
+} movecode_floats[] = {
+	{ "viewangles", offsetof (kpm_out_t, viewangles), 3, KPM_MAX_ANGLE },
+	{ "viewheight", offsetof (kpm_out_t, viewheight), 1, KPM_MAX_EXTENT },
+	{ "mins", offsetof (kpm_out_t, mins), 3, KPM_MAX_EXTENT },
+	{ "maxs", offsetof (kpm_out_t, maxs), 3, KPM_MAX_EXTENT },
+	{ "vehicle_vec", offsetof (kpm_out_t, vehicle_vec), 3, KPM_MAX_ANGLE },
+};
+
+/*
+==============================================================================
+
+THE HOST CALLS
+
+==============================================================================
+*/
+
+static int MC_Refuse (movecode_t *m, const char *fmt, ...) KP_PRINTF (2, 3);
+
+// a host call refused: the reason kept for the step, and -1 to trap the call
+static int MC_Refuse (movecode_t *m, const char *fmt, ...)
+{
+	va_list		args;
+
+	va_start (args, fmt);
+	vsnprintf (m->hostwhy, sizeof(m->hostwhy), fmt, args);
+	va_end (args);
+	return -1;
+}
+
+// count arguments' bits as floats; false: one is not a number from -limit to limit (the negated test is false for NaN too)
+static qboolean MC_Floats (const uint32_t *args, float *v, int count, float limit)
+{
+	int		i;
+
+	for (i = 0 ; i < count ; i++)
+	{
+		memcpy (&v[i], &args[i], sizeof(v[i]));
+		if (!(fabsf (v[i]) <= limit))
+			return false;
+	}
+	return true;
+}
+
+// KPM_IMPORT_TRACE: the record's place and the tokens left are checked before the world is asked
+static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize)
+{
+	movecode_t	*m = ctx;
+	uint32_t	offset = args[12], length = args[13];
+	vec3_t		start, mins, maxs, end;
+	kpm_trace_t	out;
+	trace_t		tr;
+
+	if (!m->pm)
+		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_TRACE);
+	if (length != sizeof(kpm_trace_t) || (uint64_t)offset + length > memsize)
+		return MC_Refuse (m, "%s: a record of %u bytes at %u (%d bytes inside the memory of %u)", KPM_IMPORT_TRACE,
+			length, offset, (int)sizeof(kpm_trace_t), memsize);
+	if (m->numtokens == KPM_MAX_TOKENS)
+		return MC_Refuse (m, "%s: the step's %d entity tokens are used up", KPM_IMPORT_TRACE, KPM_MAX_TOKENS);
+	if (!MC_Floats (args, start, 3, KPM_MAX_COORD) || !MC_Floats (args + 9, end, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_TRACE, -KPM_MAX_COORD,
+			KPM_MAX_COORD);
+	if (!MC_Floats (args + 3, mins, 3, KPM_MAX_EXTENT) || !MC_Floats (args + 6, maxs, 3, KPM_MAX_EXTENT))
+		return MC_Refuse (m, "%s: a box value that is not a number from %d to %d", KPM_IMPORT_TRACE, -KPM_MAX_EXTENT,
+			KPM_MAX_EXTENT);
+
+	tr = m->pm->trace (start, mins, maxs, end);
+	memset (&out, 0, sizeof(out));
+	out.allsolid = tr.allsolid != 0;
+	out.startsolid = tr.startsolid != 0;
+	out.fraction = tr.fraction;
+	VectorCopy (tr.endpos, out.endpos);
+	VectorCopy (tr.plane.normal, out.normal);
+	out.dist = tr.plane.dist;
+	out.plane_type = tr.plane.type;
+	out.signbits = tr.plane.signbits;
+	out.contents = tr.contents;
+	out.surface_flags = tr.surface ? tr.surface->flags : 0;
+	if (tr.ent)
+	{
+		m->tokens[m->numtokens++] = tr.ent;
+		out.ent = m->numtokens;
+	}
+	memcpy (memory + offset, &out, sizeof(out));
+	return 0;
+}
+
+// KPM_IMPORT_POINTCONTENTS
+static int MC_PointContents (void *ctx, const uint32_t args[3], int32_t *result)
+{
+	movecode_t	*m = ctx;
+	vec3_t		point;
+
+	if (!m->pm)
+		return MC_Refuse (m, "%s called outside a step", KPM_IMPORT_POINTCONTENTS);
+	if (!MC_Floats (args, point, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_POINTCONTENTS,
+			-KPM_MAX_COORD, KPM_MAX_COORD);
+	*result = m->pm->pointcontents (point);
+	return 0;
+}
+
+/*
+==============================================================================
+
+INSTANCES
+
+==============================================================================
+*/
+
+// a call into the module; when it traps on a host call the bridge refused, the reason is the bridge's
+static qboolean MC_Call (movecode_t *m, int function, int32_t *result, char *why, int whysize)
+{
+	m->hostwhy[0] = 0;
+	if (Mcrt_Call (m->rt, function, result, why, whysize))
+		return true;
+	if (m->hostwhy[0])
+		snprintf (why, whysize, "%s", m->hostwhy);
+	return false;
+}
+
+// whether the module declares movement type pm_type (none, for a module without a declaration)
+static qboolean MC_Declared (const movecode_t *m, int pm_type)
+{
+	int		i;
+
+	for (i = 0 ; i < m->decl.num_modes ; i++)
+		if (m->decl.modes[i] == pm_type)
+			return true;
+	return false;
+}
+
+static qboolean MC_Fail (char *why, int whysize, const char *fmt, ...) KP_PRINTF (3, 4);
+
+// a refusal: its reason into why, and false
+static qboolean MC_Fail (char *why, int whysize, const char *fmt, ...)
+{
+	va_list		args;
+
+	va_start (args, fmt);
+	vsnprintf (why, whysize, fmt, args);
+	va_end (args);
+	return false;
+}
+
+// a count of the declaration from min to max
+static qboolean MC_DeclRange (const char *field, int32_t value, int min, int max, char *why, int whysize)
+{
+	if (value >= min && value <= max)
+		return true;
+	return MC_Fail (why, whysize, "the declaration's %s is %d (%d to %d)", field, value, min, max);
+}
+
+// the declaration's first num_modes modes: each the engine's PM_NORMAL to PM_FREEZE or a module's own, none twice
+static qboolean MC_DeclModes (const kpm_decl_t *decl, char *why, int whysize)
+{
+	int		i, j, mode;
+
+	for (i = 0 ; i < decl->num_modes ; i++)
+	{
+		mode = decl->modes[i];
+		if ((mode < PM_NORMAL || mode > PM_FREEZE) && (mode < KPM_MODE_FIRST || mode > KPM_MODE_LAST))
+			return MC_Fail (why, whysize, "the declaration's modes[%d] is %d (%d to %d, or %d to %d)", i, mode, PM_NORMAL,
+				PM_FREEZE, KPM_MODE_FIRST, KPM_MODE_LAST);
+		for (j = 0 ; j < i ; j++)
+			if (decl->modes[j] == mode)
+				return MC_Fail (why, whysize, "the declaration's modes[%d] is %d, as modes[%d] is", i, mode, j);
+	}
+	return true;
+}
+
+// the declared state record (m->words words, at least one): inside the memory and apart from the kpm_io_t
+static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
+{
+	int32_t		offset = m->decl.state_offset;
+	uint64_t	bytes = (uint64_t)m->words * sizeof(int32_t);
+
+	if (offset < 0 || (uint64_t)offset + bytes > m->memsize)
+		return MC_Fail (why, whysize, "the declaration's state record of %d words at %d does not fit in the memory of %u",
+			m->words, offset, m->memsize);
+	if ((uint64_t)offset < (uint64_t)m->io + sizeof(kpm_io_t) && (uint64_t)offset + bytes > m->io)
+		return MC_Fail (why, whysize,
+			"the declaration's state record of %d words at %d overlaps the %d bytes of the records at %u", m->words, offset,
+			(int)sizeof(kpm_io_t), m->io);
+	return true;
+}
+
+// the module's declaration (KPM_EXPORT_DECL_OFFSET), read from the first image where it lies inside the memory, then
+// checked whole in kpmovecode.h's order; a module without the export declares none
+static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
+{
+	int			function = Mcrt_Function (m->rt, KPM_EXPORT_DECL_OFFSET, 1);
+	kpm_decl_t	*d = &m->decl;
+	int32_t		offset;
+
+	memset (d, 0, sizeof(*d));
+	d->num_values = KPM_NUM_VALUES;
+	m->words = 0;
+	m->declares = function >= 0;
+	if (!m->declares)
+		return true;
+	if (!MC_Call (m, function, &offset, why, whysize))
+		return false;
+	if (offset < 0 || (uint64_t)offset + sizeof(*d) > m->memsize)
+		return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the declaration do not fit in the memory of %u",
+			KPM_EXPORT_DECL_OFFSET, offset, (int)sizeof(*d), m->memsize);
+	memcpy (d, m->image + offset, sizeof(*d));
+	if (d->size != (int32_t)sizeof(*d))
+		return MC_Fail (why, whysize, "the declaration's size is %d, not %d", d->size, (int)sizeof(*d));
+	if (!MC_DeclRange ("num_modes", d->num_modes, 1, KPM_MAX_MODES, why, whysize) || !MC_DeclModes (d, why, whysize)
+		|| !MC_DeclRange ("num_values", d->num_values, 0, KPM_NUM_VALUES, why, whysize)
+		|| !MC_DeclRange ("state_floats", d->state_floats, 0, KPM_MAX_STATE, why, whysize)
+		|| !MC_DeclRange ("state_ints", d->state_ints, 0, KPM_MAX_STATE, why, whysize))
+		return false;
+	m->words = d->state_floats + d->state_ints;
+	if (m->words > KPM_MAX_STATE)
+		return MC_Fail (why, whysize, "the declaration's state_floats %d and state_ints %d are over %d words", d->state_floats,
+			d->state_ints, KPM_MAX_STATE);
+	return !m->words || MC_DeclRecord (m, why, whysize);
+}
+
+// the exports, the memory's first image, the place of the module's records and its declaration
+static qboolean MC_Start (movecode_t *m, char *why, int whysize)
+{
+	byte	*memory;
+	int32_t	offset;
+	int		io;
+
+	m->move = Mcrt_Function (m->rt, KPM_EXPORT_MOVE, 0);
+	io = Mcrt_Function (m->rt, KPM_EXPORT_IO_OFFSET, 1);
+	memory = Mcrt_Memory (m->rt, &m->memsize);
+	if (m->move < 0 || io < 0 || !memory || !m->memsize)
+		return MC_Fail (why, whysize, "the runtime finds no %s, %s or memory", KPM_EXPORT_MOVE, KPM_EXPORT_IO_OFFSET);
+	m->image = Z_Malloc (m->memsize);
+	memcpy (m->image, memory, m->memsize);
+	m->hasstack = Mcrt_GetGlobal (m->rt, KPM_EXPORT_STACK_POINTER, &m->stack);
+
+	if (!MC_Call (m, io, &offset, why, whysize))
+		return false;
+	if (offset < 0 || (uint64_t)offset + sizeof(kpm_io_t) > m->memsize)
+		return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the records do not fit in the memory of %u",
+			KPM_EXPORT_IO_OFFSET, offset, (int)sizeof(kpm_io_t), m->memsize);
+	m->io = (uint32_t)offset;
+	return MC_Declare (m, why, whysize);
+}
+
+/*
+=================
+Movecode_Open
+=================
+*/
+movecode_t *Movecode_Open (const byte *data, int length, char *why, int whysize)
+{
+	static const mcrt_host_t	host = { MC_Trace, MC_PointContents };
+	movecode_t					*m;
+
+	if (!Movecode_Check (data, length, why, whysize))
+		return NULL;
+	m = Z_Malloc (sizeof(*m));
+	m->rt = Mcrt_Load (data, length, &host, m, why, whysize);
+	if (!m->rt || !MC_Start (m, why, whysize))
+	{
+		Movecode_Close (m);
+		return NULL;
+	}
+	return m;
+}
+
+/*
+=================
+Movecode_Close
+=================
+*/
+void Movecode_Close (movecode_t *m)
+{
+	if (!m)
+		return;
+	Mcrt_Unload (m->rt);
+	if (m->image)
+		Z_Free (m->image);
+	Z_Free (m);
+}
+
+/*
+==============================================================================
+
+ONE STEP
+
+==============================================================================
+*/
+
+// the step's input: pm's state and command, the position and velocity from step->wide on a wide step, the values of
+// step's that m reads (the others zeros)
+static void MC_In (kpm_in_t *in, const movecode_t *m, const pmove_t *pm, const pmstep_t *step)
+{
+	int		i;
+
+	memset (in, 0, sizeof(*in));
+	in->s.pm_type = pm->s.pm_type;
+	for (i = 0 ; i < 3 ; i++)
+	{
+		in->s.origin[i] = step->wide ? step->wide->origin[i] : pm->s.origin[i];
+		in->s.velocity[i] = step->wide ? step->wide->velocity[i] : pm->s.velocity[i];
+		in->s.delta_angles[i] = pm->s.delta_angles[i];
+		in->cmd.angles[i] = pm->cmd.angles[i];
+	}
+	in->s.pm_flags = pm->s.pm_flags;
+	in->s.pm_time = pm->s.pm_time;
+	in->s.gravity = pm->s.gravity;
+	in->s.runscale = pm->s.runscale;
+	in->cmd.msec = pm->cmd.msec;
+	in->cmd.buttons = pm->cmd.buttons;
+	in->cmd.forwardmove = pm->cmd.forwardmove;
+	in->cmd.sidemove = pm->cmd.sidemove;
+	in->cmd.upmove = pm->cmd.upmove;
+	in->cmd.impulse = pm->cmd.impulse;
+	in->cmd.lightlevel = pm->cmd.lightlevel;
+	in->snapinitial = pm->snapinitial != 0;
+	in->snap_nearest = step->snap_nearest != 0;
+	in->wide = step->wide != NULL;
+	memcpy (in->values, step->values, m->decl.num_values * sizeof(in->values[0]));
+}
+
+// the step's input record and, after it, the declared words of the state record: state's, or zeros without one
+static void MC_Write (const movecode_t *m, byte *memory, const pmove_t *pm, const pmstep_t *step, const pmstate_t *state)
+{
+	kpm_in_t	in;
+
+	MC_In (&in, m, pm, step);
+	memcpy (memory + m->io, &in, sizeof(in));
+	if (!m->words)
+		return;
+	if (state)
+		memcpy (memory + m->decl.state_offset, state->words, m->words * sizeof(int32_t));
+	else
+		memset (memory + m->decl.state_offset, 0, m->words * sizeof(int32_t));
+}
+
+static qboolean MC_Token (const movecode_t *m, const char *name, int32_t token, char *why, int whysize)
+{
+	if (token >= 1 && token <= m->numtokens)
+		return true;
+	return MC_Fail (why, whysize, "%s wrote %s %d: the step's traces gave %d tokens", KPM_EXPORT_MOVE, name, token,
+		m->numtokens);
+}
+
+// every value of the step's output in its range (a wide step's position and velocity in any), every float finite and
+// in its range, every token one the step's traces gave
+static qboolean MC_CheckOut (const movecode_t *m, const kpm_out_t *out, qboolean wide, char *why, int whysize)
+{
+	int32_t	v;
+	float	f;
+	int		i, j;
+
+	for (i = 0 ; i < (int)(sizeof(movecode_ints) / sizeof(movecode_ints[0])) ; i++)
+	{
+		if (wide && movecode_ints[i].wide)
+			continue;	// any 32-bit value
+		for (j = 0 ; j < movecode_ints[i].count ; j++)
+		{
+			memcpy (&v, (const byte *)out + movecode_ints[i].offset + j * sizeof(v), sizeof(v));
+			if (v < movecode_ints[i].min || v > movecode_ints[i].max)
+				return MC_Fail (why, whysize, "%s wrote %s %d (%d to %d)", KPM_EXPORT_MOVE, movecode_ints[i].name, v,
+					movecode_ints[i].min, movecode_ints[i].max);
+		}
+	}
+	for (i = 0 ; i < (int)(sizeof(movecode_floats) / sizeof(movecode_floats[0])) ; i++)
+		for (j = 0 ; j < movecode_floats[i].count ; j++)
+		{
+			memcpy (&f, (const byte *)out + movecode_floats[i].offset + j * sizeof(f), sizeof(f));
+			if (!isfinite (f))
+				return MC_Fail (why, whysize, "%s wrote %s that is not a finite number", KPM_EXPORT_MOVE,
+					movecode_floats[i].name);
+			if (f < -movecode_floats[i].limit || f > movecode_floats[i].limit)
+				return MC_Fail (why, whysize, "%s wrote %s %g (%g to %g)", KPM_EXPORT_MOVE, movecode_floats[i].name, f,
+					-movecode_floats[i].limit, movecode_floats[i].limit);
+		}
+	for (i = 0 ; i < out->numtouch ; i++)
+		if (!MC_Token (m, "a touched entity", out->touch[i], why, whysize))
+			return false;
+	return !out->groundentity || MC_Token (m, "groundentity", out->groundentity, why, whysize);
+}
+
+// the checked output into pm and step: a wide step's position and velocity into step->wide, pm->s's left
+static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmstep_t *step)
+{
+	int		i;
+
+	PM_SetType (&pm->s, out->s.pm_type);
+	for (i = 0 ; i < 3 ; i++)
+	{
+		if (step->wide)
+		{
+			step->wide->origin[i] = out->s.origin[i];
+			step->wide->velocity[i] = out->s.velocity[i];
+		}
+		else
+		{
+			pm->s.origin[i] = (short)out->s.origin[i];
+			pm->s.velocity[i] = (short)out->s.velocity[i];
+		}
+		pm->s.delta_angles[i] = (short)out->s.delta_angles[i];
+	}
+	pm->s.pm_flags = (byte)out->s.pm_flags;
+	pm->s.pm_time = (byte)out->s.pm_time;
+	pm->s.gravity = (short)out->s.gravity;
+	pm->s.runscale = (byte)out->s.runscale;
+	pm->numtouch = out->numtouch;
+	for (i = 0 ; i < out->numtouch ; i++)
+		pm->touchents[i] = m->tokens[out->touch[i] - 1];
+	VectorCopy (out->viewangles, pm->viewangles);
+	pm->viewheight = out->viewheight;
+	VectorCopy (out->mins, pm->mins);
+	VectorCopy (out->maxs, pm->maxs);
+	pm->groundentity = out->groundentity ? m->tokens[out->groundentity - 1] : NULL;
+	pm->watertype = out->watertype;
+	pm->waterlevel = out->waterlevel;
+	pm->footsteptype = out->footsteptype;
+	pm->wall_collision = out->wall_collision;
+	VectorCopy (out->vehicle_vec, step->vehicle_vec);
+}
+
+// a movement type the step wrote: the engine's PM_NORMAL to PM_FREEZE, or one the module declares
+static qboolean MC_Mode (const movecode_t *m, int32_t pm_type, char *why, int whysize)
+{
+	if ((pm_type >= PM_NORMAL && pm_type <= PM_FREEZE) || MC_Declared (m, pm_type))
+		return true;
+	return MC_Fail (why, whysize, "%s wrote s.pm_type %d: not PM_NORMAL to PM_FREEZE or a mode the module declares",
+		KPM_EXPORT_MOVE, pm_type);
+}
+
+// the module's memory, which must still have the size it had when the module was opened
+static byte *MC_Memory (movecode_t *m, char *why, int whysize)
+{
+	uint32_t	size;
+	byte		*memory = Mcrt_Memory (m->rt, &size);
+
+	if (memory && size == m->memsize)
+		return memory;
+	snprintf (why, whysize, "the module's memory is not the size it had");
+	return NULL;
+}
+
+// the memory and the stack pointer as the module was instantiated; a step left by longjmp first gets a new instance
+static byte *MC_Restore (movecode_t *m, char *why, int whysize)
+{
+	byte	*memory;
+
+	if (m->running)
+	{
+		m->pm = NULL;
+		if (!Mcrt_Reset (m->rt, why, whysize))
+			return NULL;
+		m->running = false;
+	}
+	memory = MC_Memory (m, why, whysize);
+	if (!memory)
+		return NULL;
+	memcpy (memory, m->image, m->memsize);
+	if (m->hasstack)
+		Mcrt_SetGlobal (m->rt, KPM_EXPORT_STACK_POINTER, m->stack);
+	return memory;
+}
+
+// what the step wrote, read back and checked whole: its output, its movement type and the declared words of the state
+// record; only when every check passes into pm, step and state
+static qboolean MC_Take (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
+{
+	byte		*memory = MC_Memory (m, why, whysize);
+	kpm_out_t	out;
+	int			words[PM_STATE_WORDS], bad;
+
+	if (!memory)
+		return false;
+	memcpy (&out, memory + m->io + offsetof (kpm_io_t, out), sizeof(out));
+	if (!MC_CheckOut (m, &out, step->wide != NULL, why, whysize) || !MC_Mode (m, out.s.pm_type, why, whysize))
+		return false;
+	if (m->words)
+		memcpy (words, memory + m->decl.state_offset, m->words * sizeof(words[0]));
+	bad = Movecode_StateRefused (m, words);
+	if (bad >= 0)
+		return MC_Fail (why, whysize, "%s wrote state word %d, a float that is not finite", KPM_EXPORT_MOVE, bad);
+	MC_Out (m, &out, pm, step);
+	if (state)
+		memcpy (state->words, words, m->words * sizeof(words[0]));
+	return true;
+}
+
+/*
+=================
+Movecode_Run
+=================
+*/
+qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
+{
+	byte		*memory = MC_Restore (m, why, whysize);
+	qboolean	called;
+
+	if (!memory)
+		return false;
+	MC_Write (m, memory, pm, step, state);
+
+	m->pm = pm;
+	m->numtokens = 0;
+	m->running = true;
+	called = MC_Call (m, m->move, NULL, why, whysize);
+	m->running = false;
+	m->pm = NULL;
+	return called && MC_Take (m, pm, step, state, why, whysize);
+}
+
+/*
+=================
+Movecode_Runs
+=================
+*/
+qboolean Movecode_Runs (const movecode_t *m, int pm_type)
+{
+	return !m->declares || MC_Declared (m, pm_type);
+}
+
+/*
+=================
+Movecode_Records
+=================
+*/
+void Movecode_Records (const movecode_t *m, int *values, int *words)
+{
+	*values = m->decl.num_values;
+	*words = m->words;
+}
+
+/*
+=================
+Movecode_StateRefused
+=================
+*/
+int Movecode_StateRefused (const movecode_t *m, const int *words)
+{
+	int		i;
+
+	for (i = 0 ; i < m->decl.state_floats ; i++)
+		if ((words[i] & 0x7F800000) == 0x7F800000)
+			return i;	// every exponent bit set: an infinity or NaN
+	return -1;
+}
+
+/*
+=================
+Movecode_Declares
+=================
+*/
+qboolean Movecode_Declares (const movecode_t *m)
+{
+	return m->declares;
+}

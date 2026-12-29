@@ -18,8 +18,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 // cl_predcore.c -- the client's movement prediction (cl_predcore.h): a function of its input, with no client state
+#include <limits.h>
 #include "../qcommon/qcommon.h"
 #include "cl_predcore.h"
+
+// v held within an int's range
+static int CL_HoldInt (int64_t v)
+{
+	return v > INT_MAX ? INT_MAX : v < INT_MIN ? INT_MIN : (int)v;
+}
 
 /*
 ===================
@@ -27,23 +34,28 @@ CL_PredictCheck
 
 The server's origin after command ack, against what was predicted for it: delta gets the difference in 1/8 units, the
 error the view eases out is set from it and the ring is corrected. Over PRED_TELEPORT the error is cleared instead.
-Returns the sum of the absolute values of delta.
+Returns the sum of the absolute values of delta. The differences are taken in 64 bits; a difference or a sum that an int
+cannot hold is held at INT_MIN or INT_MAX.
 ===================
 */
-int CL_PredictCheck (prediction_t *p, int ack, const short origin[3], int delta[3])
+int CL_PredictCheck (prediction_t *p, int ack, const int origin[3], int delta[3])
 {
 	int		frame;
 	int		i;
-	int		len;
+	int64_t	d, len = 0;
 
 	// the last usercmd_t we sent that the server has processed
 	frame = ack & (CMD_BACKUP-1);
 
 	// compare what the server returned with what we had predicted it to be
-	VectorSubtract (origin, p->origins[frame], delta);
+	for (i=0 ; i<3 ; i++)
+	{
+		d = (int64_t)origin[i] - p->origins[frame][i];
+		delta[i] = CL_HoldInt (d);
+		len += d < 0 ? -d : d;
+	}
 
 	// save the prediction error for interpolation
-	len = abs(delta[0]) + abs(delta[1]) + abs(delta[2]);
 	if (len > PRED_TELEPORT)
 	{	// a teleport or something
 		VectorClear (p->error);
@@ -56,7 +68,7 @@ int CL_PredictCheck (prediction_t *p, int ack, const short origin[3], int delta[
 		for (i=0 ; i<3 ; i++)
 			p->error[i] = delta[i]*0.125;
 	}
-	return len;
+	return CL_HoldInt (len);
 }
 
 // the player was placed by the server: there is no miss to ease out
@@ -69,7 +81,7 @@ void CL_PredictClearError (prediction_t *p)
 =================
 CL_PmVehicle
 
-The vehicles' movement carries state from one Pmove to the next, so they are predicted from the commands sent only
+The vehicles' movement carries state from one command to the next, so they are predicted from the commands sent only
 =================
 */
 static qboolean CL_PmVehicle (int pm_type)
@@ -81,28 +93,64 @@ static qboolean CL_PmVehicle (int pm_type)
 =================
 CL_StepSmooth
 
-A rise of step (in 1/8 units) on the ground by one command is a stair step: the view is lowered by it and brought up over
-the next frames. Returns whether it was one.
+A rise from oldz to z (in 1/8 units, taken in 64 bits) on the ground by one command is a stair step: the view is lowered
+by it and brought up over the next frames. Returns whether it was one.
 =================
 */
-static qboolean CL_StepSmooth (const predin_t *in, prediction_t *p, int step, const pmove_t *pm)
+static qboolean CL_StepSmooth (const predin_t *in, prediction_t *p, int z, int oldz, const pmove_t *pm)
 {
+	int64_t	step = (int64_t)z - oldz;
+
 	if (step > 63 && step < 160 && (pm->s.pm_flags & PMF_ON_GROUND) )
 	{
-		p->step = step * 0.125;
+		p->step = (int)step * 0.125;
 		p->step_time = in->realtime - in->frametime * 500;
 		return true;
 	}
 	return false;
 }
 
+// the steps' start: the position and velocity from in->basew into *w, the server's rounding, on a wide level the step
+// moving *w, and the movement state record of the snapshot's movement type, which the steps read and write in turn
+static void CL_StepStart (const predin_t *in, pmstep_t *step, pmwide_t *w, pmstate_t *state)
+{
+	*w = in->basew;
+	step->snap_nearest = in->snap_nearest;	// the server rounds this client's position the same way (kpded2's "snp")
+	step->wide = in->wide ? w : NULL;
+	state->mode = in->base.pm_type;
+	memcpy (state->words, in->state, sizeof(state->words));
+}
+
+// one command's step in in->move from the position and velocity in *w: on a wide level the step moves *w itself
+// (step->wide), else pm's 16-bit state, which holds a classic level's values. Every step reads the snapshot's movement
+// values, as the server gave them, and the movement state record the step before left in *state
+static void CL_Step (const predin_t *in, pmove_t *pm, pmwide_t *w, pmstep_t *step, pmstate_t *state)
+{
+	int		i;
+
+	memcpy (step->values, in->values, sizeof(step->values));
+	if (step->wide)
+	{
+		in->move (pm, step, state);
+		return;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		pm->s.origin[i] = (short)w->origin[i];
+		pm->s.velocity[i] = (short)w->velocity[i];
+	}
+	in->move (pm, step, state);
+	PM_WidenState (&pm->s, w);
+}
+
 /*
 =================
 CL_Predict
 
-Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state, and writes
+Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state (the
+position and velocity from in->basew: held in 32 bits with in->wide, else the classic move's 16-bit ones), and writes
 the result to p: the view origin and angles, the stair step, the vehicle angles and the origin after each command. Besides
-in and Pmove's results, it reads only what it wrote to p before (the origins, and the commands whose stair step it
+in and the movement's results, it reads only what it wrote to p before (the origins, and the commands whose stair step it
 has taken). Returns false when more than CMD_BACKUP commands are outstanding: p is left as it was.
 =================
 */
@@ -112,11 +160,14 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	int			frame;
 	const usercmd_t	*cmd;
 	pmove_t		pm;
+	pmstep_t	step;
+	pmwide_t	w;
+	pmstate_t	state;
 	int			i;
 	int			oldz;
 	int			frame_ran = 0;		// a command was predicted (see the end)
 
-	if (!in->predict || (in->base.pm_flags & PMF_NO_PREDICTION))
+	if (!in->move || (in->base.pm_flags & PMF_NO_PREDICTION))
 	{	// just set angles
 		for (i=0 ; i<3 ; i++)
 		{
@@ -138,12 +189,11 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	pm.pointcontents = in->pointcontents;
 
 	pm.s = in->base;
+	CL_StepStart (in, &step, &w, &state);
 
 //	SCR_DebugGraph (current - ack - 1, 0);
 
 	frame = 0;
-
-	pm_snap_nearest = in->snap_nearest;	// the server rounds this client's position the same way (kpded2's "snp")
 
 	// run frames
 	while (++ack < current)
@@ -152,17 +202,17 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 		cmd = &in->cmds[frame];
 
 		pm.cmd = *cmd;
-		Pmove (&pm);
+		CL_Step (in, &pm, &w, &step, &state);
 		frame_ran = 1;
 
 		// save for debug checking
-		VectorCopy (pm.s.origin, p->origins[frame]);
+		VectorCopy (w.origin, p->origins[frame]);
 
 		if (pm.s.pm_type == PM_HOVERCAR_GROUND || pm.s.pm_type == PM_BIKE)
 		{
-			p->vehicle_vec[0] = pm_vehicle_vec[0];
-			p->vehicle_vec[1] = pm_vehicle_vec[1];
-			p->vehicle_vec[2] = pm_vehicle_vec[2];
+			p->vehicle_vec[0] = step.vehicle_vec[0];
+			p->vehicle_vec[1] = step.vehicle_vec[1];
+			p->vehicle_vec[2] = step.vehicle_vec[2];
 		}
 	}
 
@@ -174,30 +224,28 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 		int		oldframe = (ack-2) & (CMD_BACKUP-1);
 
 		oldz = p->origins[oldframe][2];
-		CL_StepSmooth (in, p, pm.s.origin[2] - oldz, &pm);
+		CL_StepSmooth (in, p, w.origin[2], oldz, &pm);
 	}
 	p->step_seq = current - 1;
 
 	// cl_async: the time since the last command, as the command that would be sent now. Without it the view only moved when
 	// a command went out (cl_maxfps, or about 20 a second while idle) however many frames were drawn. Vehicles keep the commands
-	// sent: their movement carries state from one Pmove to the next.
+	// sent: their movement carries state from one command to the next.
 	if (in->pending_msec >= 1 && !CL_PmVehicle (pm.s.pm_type))
 	{
-		oldz = pm.s.origin[2];
+		oldz = w.origin[2];
 		pm.cmd = in->pending;
-		Pmove (&pm);
+		CL_Step (in, &pm, &w, &step, &state);
 		frame_ran = 1;
 
-		if (p->pending_step_seq != current && CL_StepSmooth (in, p, pm.s.origin[2] - oldz, &pm))
+		if (p->pending_step_seq != current && CL_StepSmooth (in, p, w.origin[2], oldz, &pm))
 			p->pending_step_seq = current;
 	}
-	pm_snap_nearest = false;
 
 
 	// copy results out for rendering
-	p->origin[0] = pm.s.origin[0]*0.125;
-	p->origin[1] = pm.s.origin[1]*0.125;
-	p->origin[2] = pm.s.origin[2]*0.125;
+	for (i=0 ; i<3 ; i++)
+		p->origin[i] = w.origin[i]*0.125;
 
 	// the commands cover whole milliseconds; the rest of the frame's exact time (under a millisecond either way, cl_main.c)
 	// is covered by the velocity, so the view moves by the same distance in every frame of a steady run. The same movement
@@ -205,14 +253,14 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	if (in->move_frac && !CL_PmVehicle (pm.s.pm_type) && pm.s.pm_type != PM_FREEZE)
 	{
 		for (i=0 ; i<3 ; i++)
-			p->origin[i] += pm.s.velocity[i] * 0.125 * (in->move_frac * 0.001);
+			p->origin[i] += w.velocity[i] * 0.125 * (in->move_frac * 0.001);
 	}
 
 	if (frame_ran)
 		VectorCopy (pm.viewangles, p->angles);
 	else
 	{
-		// every command sent has been acknowledged, so no Pmove ran and pm.viewangles is the memset's
+		// every command sent has been acknowledged, so no movement step ran and pm.viewangles is the memset's
 		// (0, 0, 0). Quake II sent a command every frame before this call, so one was always outstanding; with cl_async (N6) commands go
 		// out at cl_maxfps and frames are drawn in between, and those frames looked north (yaw 0) until the next command: the view
 		// alternated between two directions at a high frame rate. The angles are those of the last command sent, as PM_ClampAngles

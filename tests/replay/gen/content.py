@@ -14,10 +14,12 @@
 
 import shutil
 import struct
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, formats, overlay
+from gen import bsp, bspxlight, formats, limits, overlay, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -56,10 +58,20 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     ]
     write(root, "pics/gen_icon.tga", formats.tga(32, 32, icon))
     write(root, "pics/gen_back.tga", texture((30, 30, 30), (60, 50, 40), cell=16))
+    # an 8 x 8 picture whose own .props clamps it (the default wrap is repeat): a different colour on each edge, which
+    # the linear filter blends in from the opposite edge when the picture repeats
+    red, green, blue = (230, 40, 40, 255), (40, 200, 40, 255), (40, 40, 230, 255)
+    yellow, grey = (230, 220, 40, 255), (128, 128, 128, 255)
+    rows = [[blue] * 8] + [[red] + [grey] * 6 + [green]] * 6 + [[yellow] * 8]
+    write(root, "pics/gen_wrapclamp.tga", formats.tga(8, 8, [p for row in rows for p in row]))
+    write(root, "pics/gen_wrapclamp.tga.props", b"texture wrap = clamp\n")
     cross = [15 if x in (7, 8) or y in (7, 8) else 255 for y in range(16) for x in range(16)]
     write(root, "pics/gen_cross.pcx", formats.pcx(16, 16, cross, pal))
     # the client's crosshair 1, which default.cfg turns on as the original game's does
     write(root, "pics/ch1.pcx", formats.pcx(16, 16, cross, pal))
+    # a small 8-bit picture framed by its edge texels: red edge, blue inside
+    framed = [15 if x in (0, 7) or y in (0, 7) else 95 for y in range(8) for x in range(8)]
+    write(root, "pics/gen_framed.pcx", formats.pcx(8, 8, framed, pal))
     write(root, "default.cfg", b"set crosshair 1\n")
 
 
@@ -97,16 +109,41 @@ def _textures(root: Path, ts: str, tint: RGB) -> None:
         write(root, f"env/{ts}{suf}.tga", sky)
 
 
-# the two-room maps by file name: the arguments of bsp.two_rooms (the texture set, and what differs from the default)
+# the two-room maps by file name: the arguments of bsp.two_rooms (the texture set, and what differs from the default);
+# DRY: no sky, water or window
+DRY = {"sky": False, "water": False, "window": False}
 ROOMS: dict[str, dict[str, Any]] = {
     "gen_rooms": {"texset": "gen"},
     "gen_rooms2": {"texset": "gen2", "light": (120, 140, 190), "styles_a": (0, 255, 255, 255)},
     "gen_glassdoor": {"texset": "gen", "glass_door": True},
-    "gen_dry": {"texset": "gen", "sky": False, "water": False, "window": False},
+    "gen_dry": {"texset": "gen", **DRY},
     "gen_panes": {"texset": "gen", "left": "panes"},
     "gen_fences": {"texset": "gen", "left": "fences"},
     "gen_unlit": {"texset": "gen", "lit": False},
     "gen_img": {"texset": "genimg"},
+    # room A's floor with the styles 0, none, 0, 0 and with 0, none, none, none: the same lighting (one style, as every
+    # reader takes the styles up to the first unused one), so the two maps draw the same
+    "gen_stylegap": {"texset": "gen", "styles_a": (0, 255, 0, 0), **DRY},
+    "gen_stylegap_one": {"texset": "gen", "styles_a": (0, 255, 255, 255), **DRY},
+}
+# the two-room maps in the QBSP map layout: each one's name, and the map of ROOMS whose QBSP twin it is
+QBSP_ROOMS: dict[str, str] = {"gen_rooms_q": "gen_rooms"}
+# the maps at the limits the QBSP layout lifts, by name: the builder, its size, and whether the file is in the QBSP
+# layout (gen_areas' faces have more vertices than an IBSP edge can number)
+LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
+    "gen_chain": (bsp.deep_chain, 1500, False),
+    "gen_deep": (bsp.deep_chain, 131072, False),
+    "gen_areas": (bsp.many_areas, 3000, True),
+    "gen_areas_i": (bsp.many_areas, 300, False),
+    "gen_areas_o": (bsp.many_areas, 129, False),
+    "gen_polys": (bsp.polygon_room, 200, False),
+    # a lit face of 31 x 28 luxels (868, one more than the original game's renderer takes) and one of 51 x 17 (867)
+    "gen_luxels_i": (partial(bsp.lightmap_room, rows=28), 31, False),
+    "gen_luxels_o": (partial(bsp.lightmap_room, rows=17), 51, False),
+    # a corridor 80,000 units long (wide movement's map), past the IBSP layout's 16-bit bounds
+    "gen_wide": (bsp.wide_corridor, 40000, True),
+    # a room with a water floor at x = 30,000, past the 16,384 units the warped faces' range has at least
+    "gen_farwater": (bsp.far_water_room, 30000, True),
 }
 
 
@@ -115,8 +152,26 @@ def _world(root: Path) -> None:
     _textures(root, "gen2", (60, -20, -40))
     for name, kwargs in ROOMS.items():
         write(root, f"maps/{name}.bsp", bsp.two_rooms(**kwargs))
+    for name, ibsp in QBSP_ROOMS.items():
+        write(root, f"maps/{name}.bsp", bsp.two_rooms(**ROOMS[ibsp], qbsp=True))
+    for name, (builder, size, qbsp) in LIMIT_MAPS.items():
+        write(root, f"maps/{name}.bsp", builder(size, qbsp=qbsp))
+    for name, data in bspxlight.maps().items():
+        write(root, f"maps/{name}.bsp", data)
     _overlays(root)
     _images(root)
+    _limits(root)
+
+
+def _limits(root: Path) -> None:
+    """the world-limit scenes' maps and their flat-colour textures"""
+    for texdir, props, count in (("gen_t3", b"", tiles.TEXTURES), (limits.PROPS_DIR, limits.PROPS, 32)):
+        for rel, data in tiles.textures(texdir, props, count).items():
+            write(root, rel, data)
+    for name, data in limits.maps().items():
+        write(root, f"maps/{name}.bsp", data)
+    for rel, data in limits.with_overlay().items():
+        write(root, rel, data)
 
 
 def _images(root: Path) -> None:
@@ -154,6 +209,23 @@ def _models(root: Path) -> None:
     frames = [[(0, 0, 0), (0, 0, 4 * abs(4 - f))] for f in range(8)]
     two = formats.AliasMesh.boxes([(0, (-16, -16, 0), (16, 16, 24)), (1, (-8, -8, 24), (8, 8, 40))], frames)
     write(root, "models/gen/twobox.mdx", formats.mdx(two, ["models/gen/twobox.tga", "models/gen/twobox_b.tga"]))
+    # a body of two models, each of two pieces, whose boxes meet face to face: the lower model's top face is the upper
+    # one's bottom face (the entity pose scenes' joins), 4 frames that lift both by 2 a frame; the upper model's top
+    # piece rises 4 a frame more, so it touches the piece below it at frame 0 only (no join); bodyup6 is bodyup with two
+    # more frames at the end
+    for name, z0, skin, nframes in (
+        ("bodylow", 0, skin_a, 4),
+        ("bodyup", 24, skin_b, 4),
+        ("bodyup6", 24, skin_b, 6),
+    ):
+        lift = [[(0, 0, 2 * f), (0, 0, (2 if name == "bodylow" else 6) * f)] for f in range(nframes)]
+        parts = [(0, (-16, -16, z0), (16, 16, z0 + 12)), (1, (-16, -16, z0 + 12), (16, 16, z0 + 24))]
+        write(root, f"models/gen/{name}.tga", skin)
+        write(
+            root,
+            f"models/gen/{name}.mdx",
+            formats.mdx(formats.AliasMesh.boxes(parts, lift), [f"models/gen/{name}.tga"]),
+        )
     box = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 24))], [[(0, 0, 3 * f)] for f in range(4)])
     write(root, "models/gen/box.tga", skin_b)
     write(root, "models/gen/box.md2", formats.md2(box, ["models/gen/box.tga"]))
@@ -267,6 +339,17 @@ def _props_models(root: Path, ball: formats.AliasMesh, box: formats.AliasMesh, s
         b"roughness = 0.8\n"
         b"metallic = 0.1\n",
     )
+
+
+def _alpha_pair(root: Path) -> None:
+    """two boxes one behind the other, the near one (-x) first in the file. The skin has opaque, half-opaque and
+    transparent cells, like a prop with an alpha skin (a stack of pallets, a tree top)"""
+    near, far = (0, (-20, -12, 0), (-4, 12, 24)), (0, (4, -12, 0), (20, 12, 24))
+    pair = formats.AliasMesh.boxes([near, far], [[(0, 0, 0)] * 2])
+    cells = [(230, 150, 50, 255), (60, 60, 60, 0), (40, 120, 220, 128), (230, 150, 50, 255)]
+    skin = [cells[(x // 16 + y // 16) % 4] for y in range(64) for x in range(64)]
+    write(root, "models/gen/alphapair.tga", formats.tga(64, 64, skin))
+    write(root, "models/gen/alphapair.md2", formats.md2(pair, ["models/gen/alphapair.tga"]))
 
 
 def _replacements(root: Path) -> None:
@@ -387,11 +470,31 @@ def build_effects(root: Path) -> None:
     write(out, "sprites/effects.props", EFFECTS_PROPS)
 
 
+def _pak(files: dict[str, bytes]) -> bytes:
+    """a pak file of the files: the header, the files one after the other, the directory"""
+    body = b"".join(files.values())
+    directory = b""
+    pos = 12
+    for name, data in files.items():
+        directory += struct.pack("<56sii", name.encode(), pos, len(data))
+        pos += len(data)
+    return b"PACK" + struct.pack("<ii", 12 + len(body), len(directory)) + body + directory
+
+
+def _download_pak(root: Path) -> None:
+    """a pak with a map and a picture: the server's download checks refuse the map (it is not sent from a pak) and send
+    the picture"""
+    files = {"maps/gen_dlpak.bsp": b"a map in a pak", "pics/gen_dlpak.tga": b"a picture in a pak"}
+    write(root, "pak9.pak", _pak(files))
+
+
 def build(root: Path) -> None:
     pal = formats.palette()
     _pictures(root, pal)
     _world(root)
     _models(root)
+    _alpha_pair(root)
     _replacements(root)
     _many(root)
     _damaged(root)
+    _download_pak(root)

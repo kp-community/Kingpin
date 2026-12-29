@@ -16,17 +16,25 @@ writes the stream the client reads. Each scene sends well-formed messages only, 
 
 import math
 import struct
+import sys
 import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
+import modfile
 
 MAP = "gen_rooms"
 FRAMES = 250  # host frames (10 ms each) of a scene: 2.5 seconds of game time
 ENTER = 10  # a server frame by which the client is in the game (it enters at frame 3)
 FIRST = 3  # the first entity number a scene uses (1 is the client, 2 the map's door)
-EF_ROTATE, EF_COLOR_SHELL, EF_ANIM01, EF_ANIM23, EF_ANIM_ALL, EF_ANIM_ALLFAST = 1, 0x100, 0x400, 0x800, 0x1000, 0x2000
+EF_ROTATE, EF_COLOR_SHELL, EF_POWERSCREEN = 1, 0x100, 0x200
+EF_ANIM01, EF_ANIM23, EF_ANIM_ALL, EF_ANIM_ALLFAST = 0x400, 0x800, 0x1000, 0x2000
 RF_MINLIGHT, RF_FULLBRIGHT, RF_TRANSLUCENT, RF_GLOW = 1, 8, 32, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE = 1024, 2048, 4096
+RF_BEAM = 128
+EV_OTHER_TELEPORT = 23  # entity_event_t (game/q_shared.h)
 RF2_FLAMESHOOTER, RF2_FLAMETHROWER, RF2_PASSLIGHT = 1, 2048, 32768
 PMF_CHASECAM = 128
 RDF_UNDERWATER = 1
@@ -61,12 +69,29 @@ class Scene:
     sv_lines: list[tuple[int, int, str]] = field(default_factory=list)  # map, frame, line
     cl_lines: list[str] = field(default_factory=list)
     maps: int = 0  # the changemap lines so far
+    # the scene this one repeats on another map: the two plays' logs are the same apart from the map's name and checksum
+    like: str = ""
+    frame_text: str = ""  # text every frame line of the client-state log must hold
     prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
     never: list[str] = field(default_factory=list)  # text no line of it may hold
     downloaded: dict[str, str] = field(default_factory=dict)  # text files of a pak that arrived by download
     home_files: dict[str, str | bytes] = field(
         default_factory=dict
     )  # files in the home folder's main folder (maps.lst, .frames)
+    home_links: dict[str, str] = field(default_factory=dict)  # symbolic links under main: path -> target
+    kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
+    twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
+    settings: tuple[str, ...] = ()  # a KPNP scene's settings that replace or follow the server's (play.py KPNP_SERVER)
+    p32_first: bool = False  # a KPNP scene whose client speaks protocol 32 on a level before the KPNP one
+    report_twin: bool = False  # the twin's differences from the log are reported, not failed (its numbers are, always)
+    # checks of the play's structured log (last-run.log, which holds the info events kpnp.level and kpnp.closed of both
+    # sides: the client's close line starts "ev=kpnp.closed server=", the server's "ev=kpnp.closed conn=... client="):
+    log: list[str] = field(default_factory=list)  # regular expressions: each must match a line of the log
+    log_never: list[str] = field(default_factory=list)  # ... and none may match
+    log_count: dict[str, int] = field(default_factory=dict)  # regular expression -> the number of lines that match it
+    once: list[str] = field(default_factory=list)  # console lines that appear exactly once
+    last_frame_text: str = ""  # text the last frame line of the client-state log must hold
+    gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -513,6 +538,41 @@ def exec_downloaded() -> Scene:
 
 
 @scene
+def exec_server_files() -> Scene:
+    """The client execs files a server could have sent: a player model's extras.txt in a downloaded pak (a file of a
+    type the game downloads, not a config file) and a loose skinfolder.txt (a type the game downloads as a file), the
+    same type named with "./" in front, and the files a download leaves beside the file it writes: the file while it
+    arrives (.tmp), a pak waiting for the next start (.new) and a file a redownload moved aside (.bak2). All run as the
+    server's text: their set of an ordinary cvar works and their set of a cvar only the player may set is refused. The
+    player's own .cfg still runs as the player's text."""
+    s = new(exec_server_files)
+    s.downloaded["players/gen/extras.txt"] = "set inpak 1\nset gl_driver a\n"
+    s.home_files["players/gen/skinfolder.txt"] = "set loose 1\nset gl_driver b\n"
+    s.home_files["players/gen2/skinfolder.txt"] = "set gl_driver c\n"
+    s.home_files["players/gen/extras.tmp"] = "set gl_driver d\n"
+    s.home_files["gen.pak.new"] = "set gl_driver e\n"
+    s.home_files["maps/gen.bsp.bak2"] = "set gl_driver f\n"
+    s.home_files["mine.cfg"] = "set gl_driver mine\n"
+    s.cl(150, "exec players/gen/extras.txt")
+    s.cl(151, "exec players/gen/skinfolder.txt")
+    s.cl(152, "exec ./players/gen2/skinfolder.txt")
+    s.cl(153, "exec players/gen/extras.tmp")
+    s.cl(154, "exec gen.pak.new")
+    s.cl(155, "exec maps/gen.bsp.bak2")
+    s.cl(156, "exec mine.cfg")
+    s.cl(160, "inpak")
+    s.cl(161, "loose")
+    s.cl(162, "gl_driver")
+    s.prints += [
+        '"inpak" is "1"',
+        '"loose" is "1"',
+        *(f"gl_driver can only be used locally: set gl_driver {v}" for v in "abcdef"),
+        '"gl_driver" is "mine"',
+    ]
+    return s
+
+
+@scene
 def stuff_game_change() -> Scene:
     """The server sends the client the text a server sends to load a new PAK file: an echo, disconnect, a game
     change and reconnect. The game change reloads the binds of main's config.cfg as the player's commands, so none
@@ -655,6 +715,99 @@ def player_chasecam() -> Scene:
     return s
 
 
+# ---- the QBSP maps (replay/gen/content.py: gen_rooms_q, gen_deep, gen_areas) ----
+
+MAP_QBSP = "gen_rooms_q"  # gen_rooms in the QBSP map layout
+MAP_DEEP = "gen_deep"  # gen_rooms' room cut by 131,072 parallel planes: a node tree 131,078 deep
+MAP_AREAS_I = "gen_areas_i"  # 300 rooms of 13 units in the IBSP layout: 301 areas, 38 bytes of area bits
+MAP_AREAS = "gen_areas"  # 3,000 rooms in a row: room k spans x k to k + 1 and is area k + 1 (3,001 areas)
+
+
+def room_x(k: int, step: int = 1) -> float:
+    """the middle of room k of a many_areas map whose rooms are `step` units long (gen_areas: 1; the map's own player
+    start is in room 64)"""
+    return k * step + step / 2
+
+
+def on_qbsp_rooms(original: Callable[[], Scene]) -> Callable[[], Scene]:
+    """the scene `original` played on gen_rooms_q: the same lines, a hash file of its own"""
+
+    def twin() -> Scene:
+        s = original()
+        s.doc = f"On gen_rooms_q, the QBSP layout of gen_rooms, the scene {original.__name__}: {s.doc}"
+        s.map = MAP_QBSP
+        s.like = original.__name__
+        return s
+
+    twin.__name__ = original.__name__ + "_q"
+    return twin
+
+
+scene(on_qbsp_rooms(map_areaportal))
+scene(on_qbsp_rooms(player_walk))
+
+
+def along_the_map(s: Scene, start: tuple[float, float, float]) -> None:
+    """the player walks on the floor from `start`, forward, then to the side"""
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", *start)
+    s.cl(140, "+forward")
+    s.cl(190, "-forward")
+    s.cl(195, "+moveright")
+    s.cl(225, "-moveright")
+    s.cl(240, "host_state")
+    s.prints.append("host_state client 4 server 2")
+
+
+@scene
+def qbsp_deep_walk() -> Scene:
+    """The player walks along and across gen_deep, the room cut into 131,072 slabs by parallel planes (a node tree
+    131,078 deep), while a box glides along it: the server's traces and entity links, the client's prediction and the
+    frames all go down the chain, and the client is still in the game at the end."""
+    s = new(qbsp_deep_walk)
+    s.map = MAP_DEEP
+    s.sv(0, "spawn", 3, BOX, 64, 128, 0)
+    s.sv(5, "glide", 3, 2, 0, 0, 0, 0, 0, 60)
+    along_the_map(s, (200, 128, 40))
+    return s
+
+
+@scene
+def qbsp_areas_walk() -> Scene:
+    """The player starts in room 1 of gen_areas (3,000 rooms in a row, 3,001 areas, so the whole run of area bits is
+    376 bytes) and walks forward through the rooms, from area 2 on, while the area portal between rooms 0 and 1 opens
+    and closes and shows and hides the box behind it. Each frame carries the 255 bytes a protocol 32 frame holds, the
+    client reads them, the renderer is given the same length, and the client is not dropped."""
+    s = new(qbsp_areas_walk)
+    s.map = MAP_AREAS
+    s.sv(0, "spawn", 3, BOX, room_x(1), 128, 0)
+    s.sv(0, "spawn", 4, TWOBOX, room_x(0), 128, 0)
+    s.sv(0, "portal", 1, "open")
+    s.sv(12, "portal", 1, "closed")
+    s.sv(16, "portal", 1, "open")
+    along_the_map(s, (room_x(1), 128, 40))
+    s.frame_text = " areabytes=255"
+    return s
+
+
+@scene
+def qbsp_areas_ibsp_walk() -> Scene:
+    """The player starts in room 1 of gen_areas_i (300 rooms of 13 units in the IBSP layout, 301 areas, 38 bytes of area
+    bits: more than the original game's 32) and walks forward through the rooms while the area portal between rooms 0
+    and 1 opens and closes and shows and hides the box behind it. The client reads the 38 bytes and is not dropped."""
+    s = new(qbsp_areas_ibsp_walk)
+    s.map = MAP_AREAS_I
+    s.sv(0, "spawn", 3, BOX, room_x(1, 13), 128, 0)
+    s.sv(0, "spawn", 4, TWOBOX, room_x(0, 13), 128, 0)
+    s.sv(0, "portal", 1, "open")
+    s.sv(12, "portal", 1, "closed")
+    s.sv(16, "portal", 1, "open")
+    along_the_map(s, (room_x(1, 13), 128, 40))
+    s.frame_text = " areabytes=38"
+    return s
+
+
 @scene
 def player_jump_crouch() -> Scene:
     """The player jumps, lands, crouches and stands, then jumps while walking: the view height changes the client
@@ -699,6 +852,71 @@ def stuff_crash_refused() -> Scene:
     s.sv(ENTER, "stuff", "crash" + chr(10))
     s.cl(150, "echo still here")
     s.prints += ["crash can only be used locally: crash", "still here "]
+    return s
+
+
+# the diagnostics server text may not run (#473), each as the server sends it; the renderer's names are not registered
+# in the host (its renderer is the null one) and are refused by name all the same
+DIAGNOSTICS = (
+    "r_crashtest null",
+    "r_bugreport",
+    "set r_shot stuffed",
+    "r_framecap 1",
+    "set r_sample 1",
+    "r_frametrace 1",
+    "r_lagdump",
+    "set cl_lagtrace 100",
+    "cl_lagdump",
+    "gl_selftest",
+    "set log_private 0",
+    "log_level debug",
+    "set log_flush 1",
+    "log_keep error",
+    "set log_stats 1",
+)
+# the engine's own cvars among them, with their values before and after the server's lines
+DIAGNOSTIC_CVARS = {
+    "log_private": ("1", "0"),
+    "log_level": ("info", "debug"),
+    "log_flush": ("0", "1"),
+    "log_keep": ("debug", "error"),
+    "cl_lagtrace": ("0", "100"),
+    "log_stats": ("0", "1"),
+}
+
+
+@scene
+def stuff_diagnostics_refused() -> Scene:
+    """The server sends the client the diagnostics that end the game or write report folders, screenshots and logs:
+    commands, with an argument where they take one, and cvars set with set or by name. The client refuses each one by
+    name, the engine's own cvars keep their values, and the client goes on."""
+    s = new(stuff_diagnostics_refused)
+    s.sv(ENTER, "stuff", "".join(line + "\n" for line in DIAGNOSTICS))
+    for i, name in enumerate(DIAGNOSTIC_CVARS):
+        s.cl(150 + i, name)
+    s.cl(160, "echo still here")
+    for line in DIAGNOSTICS:
+        words = line.split()
+        s.prints.append(f"{words[1] if words[0] == 'set' else words[0]} can only be used locally: {line}")
+    s.prints += [f'"{name}" is "{kept}"' for name, (kept, _) in DIAGNOSTIC_CVARS.items()]
+    s.prints.append("still here ")
+    s.never += [f'"{name}" is "{changed}"' for name, (_, changed) in DIAGNOSTIC_CVARS.items()]
+    return s
+
+
+@scene
+def stuff_alias_loop() -> Scene:
+    """The server has the client run a config from a downloaded pak, which defines an alias that prints a line and calls
+    itself, and then run the alias. Server text may run an alias 16 times in one pass of the command buffer; the client
+    then prints ALIAS_LOOP_COUNT and goes on. The structured log shows the 16 runs as one print line and a log.repeats
+    line of 15. The alias is defined in a file because a scene's words cannot hold the double quotes of its body."""
+    s = new(stuff_alias_loop)
+    s.downloaded["kploop.cfg"] = 'alias kploop "echo looped ; kploop"\n'
+    s.sv(ENTER, "stuff", "exec kploop.cfg\nkploop\n")
+    s.cl(150, "echo still here")
+    s.prints += ["looped ", "ALIAS_LOOP_COUNT", "still here "]
+    s.log_count[r'ev=print msg="looped '] = 1
+    s.log_count[r"ev=log\.repeats repeats=15$"] = 1
     return s
 
 
@@ -1004,6 +1222,66 @@ def impulse_bind() -> Scene:
     return s
 
 
+@scene
+def key_event_pins() -> Scene:
+    """What the key handler does to a key with no screen layer pushed: an unbound mouse button names itself once, an
+    arrow key reaches the game as a command when cl_sendarrows is set, a held key's auto-repeat is dropped in the game
+    (a binding runs once), and Escape opens the menu without running its +/- binding or counting as a key held down."""
+    s = new(key_event_pins, frames=300)
+    s.sv(0, "cmdlog", 1)
+    s.cl(30, "set cl_sendarrows 1")
+    s.cl(31, "set f7n 0")
+    s.cl(32, 'alias f7step "set f7n 1; alias f7step f7two"')
+    s.cl(33, 'alias f7two "set f7n 2"')
+    s.cl(34, "bind f7 f7step")
+    s.cl(35, "set pinrun 0")
+    s.cl(36, 'alias +pin "set pinrun 1"')
+    s.cl(37, 'alias -pin "set pinrun 2"')
+    s.cl(38, 'bind escape "+pin"')
+    s.cl(140, "host_key aux1")
+    s.cl(141, "host_key r_arrow")
+    s.cl(150, "host_keydown f7")
+    s.cl(151, "host_keydown f7")
+    s.cl(152, "host_keyup f7")
+    s.cl(160, "f7n")
+    s.cl(170, "host_anykey none")
+    s.cl(171, "host_keydown w")
+    s.cl(172, "host_anykey w")
+    s.cl(173, "host_key esc")
+    s.cl(174, "host_menu")
+    s.cl(175, "host_anykey menu")
+    s.cl(176, "host_key esc")
+    s.cl(177, "host_menu")
+    # closing the menu lets every key go (Key_ClearStates), the held w too, so the count is 0 here
+    s.cl(178, "host_anykey closed")
+    s.cl(179, "host_keyup w")
+    s.cl(180, "host_anykey up")
+    s.cl(190, "pinrun")
+    s.prints += [
+        "AUX1 is unbound, hit F4 to set.",
+        'Unknown command "rightarrow"',
+        '"f7n" is "1"',
+        "host_anykey none 0",
+        "host_anykey w 1",
+        "host_anykey menu 1",
+        "host_anykey closed 0",
+        "host_anykey up 0",
+        "host_menu depth 1 keys menu",
+        "host_menu depth 0 keys game",
+        '"pinrun" is "0"',
+    ]
+    s.never += [
+        '"f7n" is "2"',
+        '"pinrun" is "1"',
+        '"pinrun" is "2"',
+        "host_anykey w 2",
+        "host_anykey menu 2",
+        "host_anykey closed 1",
+        "host_anykey up 1",
+    ]
+    return s
+
+
 # ---- the menus (keys through host_key; host_menu says how many are open) ----
 
 
@@ -1269,6 +1547,55 @@ def menu_maplist_lf() -> Scene:
     return s
 
 
+@scene
+def menu_startserver_after_logo() -> Scene:
+    """With developer set (no loading plaque), a timed still image finishes and opens the main menu, then the
+    start-server menu starts a map: the still image stops on the level change so it does not push the main menu back
+    over the running game."""
+    s = new(menu_startserver_after_logo, frames=1300)
+    s.home_files["maps.lst"] = f'{MAP} "Generated rooms"\n'
+    s.cl(10, "set developer 1")
+    s.sv(12, "changemap", "gen_icon.tga")
+    # 9 s after gen_icon.tga starts (~frame 1030), its fade ends and opens the main menu; then start a server from it
+    con(
+        s,
+        1080,
+        "host_layer cinematic",
+        "host_menu",
+        "host_key d_arrow enter d_arrow enter u_arrow enter",
+    )
+    con(s, 1250, "host_layer cinematic", "host_menu")
+    s.prints += [
+        "host_layer cinematic playing frame -1",
+        "host_menu depth 1 keys menu",
+        "host_layer cinematic off frame 0",
+        "host_menu depth 0 keys game",
+    ]
+    s.never += ["Can't find maps/"]
+    return s
+
+
+@scene
+def menu_fields_long() -> Scene:
+    """The server sets the player's name, the first address book entry, the host name, the time limit and the extras
+    to 120 characters each; the player setup (the home folder has one player model), the address book and the
+    start-server menus then open and show the settings, each field holding the first 79 characters (the size of its
+    text), and close again; leaving the player setup sets the name to its field's text."""
+    s = new(menu_fields_long, frames=300)
+    s.home_files["maps.lst"] = 'gen_rooms "Generated rooms"\n'
+    for part in ("body.mdx", "body_001.tga", "head_001.tga", "legs_001.tga"):
+        s.home_files[f"players/male_thug/{part}"] = b""
+    long = "A" * 120
+    for name in ("name", "adr0", "hostname", "timelimit", "extras"):
+        s.sv(ENTER, "stuff", f"set {name} {long}\n")
+    for k, menu in enumerate(("menu_playerconfig", "menu_addressbook", "menu_startserver")):
+        con(s, 140 + 30 * k, menu, "host_menu")
+        con(s, 160 + 30 * k, "host_key esc", "host_menu")
+    s.cl(240, "name")
+    s.prints += ["host_menu depth 1 keys menu", "host_menu depth 0 keys game", f'"name" is "{long[:79]}"']
+    return s
+
+
 # ---- casings and the view weapon's animation events (client/cl_casings.c, cl_anim.c, cl_animcore.c) ----
 
 BOX_FRAMES, BOX_EJECT = BOX.removesuffix(".md2") + ".frames", BOX.removesuffix(".md2") + ".eject"
@@ -1321,6 +1648,75 @@ def wav(ms: int = 40, rate: int = 11025) -> bytes:
         + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
     )
     return head + b"data" + struct.pack("<I", len(data)) + data
+
+
+def cued_wav(frames: int, rate: int, start: int | None, length: int | None = None) -> bytes:
+    """a mono 16-bit sound of a tone, FRAMES samples long, as a .wav file with a cue point at START (none: no cue
+    chunk) and, with LENGTH, a LIST "mark" chunk holding the loop's length (as the 1999 loader reads one)"""
+    data = b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.3))) for i in range(frames))
+    chunks = [b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)]
+    if start is not None:
+        chunks.append(b"cue " + struct.pack("<IIIIIIII", 28, 1, 1, start, 0x61746164, 0, 0, start))
+    if length is not None:
+        mark = b"adtl" + b"ltxt" + struct.pack("<III", 20, 1, length) + b"mark" + bytes(12)
+        chunks.append(b"LIST" + struct.pack("<I", len(mark)) + mark)
+    chunks.append(b"data" + struct.pack("<I", len(data)) + data)
+    body = b"WAVE" + b"".join(chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+@scene
+def sound_loop_empty() -> Scene:
+    """Sounds left with a loop of no samples: one whose loop starts at its end (a mark of length 0) and one whose loop
+    start halving from 44100 Hz rounds to its end, each played on an entity, play once; an entity's loop sound of one
+    sample at 44100 Hz, which halving leaves with none, is not played."""
+    s = new(sound_loop_empty, frames=300)
+    s.home_files["sound/gen/mark0.wav"] = cued_wav(16, 22050, 4, 0)
+    s.home_files["sound/gen/halved.wav"] = cued_wav(15, 44100, 14)
+    s.home_files["sound/gen/one.wav"] = cued_wav(1, 44100, None)
+    s.sv(0, "spawn", 3, BOX, 128, 128, 24)
+    s.sv(0, "set", 3, "sound", "gen/one.wav")
+    s.sv(ENTER, "sound", 3, 0, "gen/mark0.wav", 1, 0, 0)
+    s.sv(ENTER + 5, "sound", 3, 0, "gen/halved.wav", 1, 0, 0)
+    return s
+
+
+@scene
+def sound_table_full() -> Scene:
+    """The server sends `play` lines with 1600 new sound names, more than the client's sound table holds (1536 with
+    the map's own), then changes ten sound configstrings to new names: each name the table has no room for is not
+    loaded, with a line saying so, and the game goes on. The map then changes to one with a sound of its own (an
+    entity's sound as the map spawns), which the client registers in place of the sounds of the map before."""
+    s = new(sound_table_full, frames=700)
+    names = [f"z{k:04d}" for k in range(1600)]
+    for k in range(0, len(names), 35):  # 35 names to a line
+        s.sv(ENTER + k // 70, "stuff", "play " + " ".join(names[k : k + 35]) + "\n")
+    for k in range(10):
+        s.sv(ENTER + 25, "cs", "sound", 300 + k, f"gen/cs{k}.wav")
+    s.sv(ENTER + 30, "changemap", MAP)
+    s.sv(0, "spawn", 3, BOX, 128, 128, 24)
+    s.sv(0, "sound", 3, 0, "gen/fresh.wav", 1, 0, 0)
+    s.cl(640, "soundlist")
+    s.prints += [
+        "WARNING: the sound table is full (1536 sounds), z1599.wav is not loaded",
+        "WARNING: the sound table is full (1536 sounds), gen/cs9.wav is not loaded",
+        "  not loaded  : gen/fresh.wav",  # (the file does not exist: the name is registered)
+    ]
+    s.never += ["out of sfx_t", "gen/fresh.wav is not loaded"]
+    return s
+
+
+@scene
+def sound_vid_restart_window() -> Scene:
+    """A video restart clears the world's registration (host_unprep, as sdl/vid_sdl.c does) while the sounds of the map
+    stay, and a sound configstring arrives in the same frame, before the world is registered again: the client
+    registers the sound, as it does at any other time while the map is in play."""
+    s = new(sound_vid_restart_window, frames=500)
+    s.cl(171, "host_unprep")  # the frame in which the configstring of server frame 20 arrives
+    s.sv(20, "cs", "sound", 300, "gen/window.wav")
+    s.cl(400, "soundlist")
+    s.prints += ["  not loaded  : gen/window.wav"]  # (the file does not exist: the name is registered)
+    return s
 
 
 @scene
@@ -1383,6 +1779,1425 @@ def demo_rewind() -> Scene:
         s.cl(frame, f"host_key {key}")
         s.cl(frame + 8, "host_demo")
         s.prints.append(f"host_demo playing 1 {after}")
+    return s
+
+
+@scene
+def demo_write_error() -> Scene:
+    """A recording that cannot be written: demos/full.dm2 in the home folder is a link to /dev/full (Linux), where
+    every write fails. Sixty entities move up and down and sideways while the client records, so the recording grows
+    by about 4 KiB a second (to 21,287 bytes by its stop, past 16 KiB: the same scene recording to an ordinary file,
+    measured on linux-gcc) and the C library's buffer is written out while it records: the client ends the recording
+    with a line naming the file on the frame after the write that failed, and the stop finds no recording."""
+    s = new(demo_write_error, frames=600)
+    s.home_links["demos/full.dm2"] = "/dev/full"
+    for n in range(60):
+        s.sv(0, "spawn", FIRST + n, CUBE, 150 + 16 * (n % 6), 40 + 18 * (n // 6), 16)
+    for step in range(5):
+        sign = 1 if step % 2 == 0 else -1
+        for n in range(60):
+            s.sv(ENTER + 10 * step, "glide", FIRST + n, sign, 0, sign, 0, 10, 0, 10)
+    s.cl(60, "record full")
+    s.cl(560, "stop")
+    s.prints.append("Not recording a demo.")
+    s.log_count[r'ev=print msg="The recording ended: \S*/main/demos/full\.dm2 could not be written'] = 1
+    return s
+
+
+# ---- the frame events (client/kpframe.c; host_frameevents: host/frameevents.c) ----
+
+
+def events_line(
+    assembling: int,
+    assembled: int,
+    hud: int,
+    flags: int,
+    epoch: int,
+    *,
+    drawn: int,
+    added: int | None = None,
+    eyes: int = 0,
+) -> str:
+    """host_frameevents' summary of an interval: two observers saw the same counts, the scene events in the order they
+    registered and HudDrawing in the order of its sides, the first added an entity at each SceneAssembled, the events
+    of one frame shared one framecount, and the add from the command itself, outside the events, was refused. FrameDrawn
+    (second observer only) came once in each client frame that ran, none of the entities it tried to add was taken, and
+    its values had no scene, view or HUD part. The sizes are those of the host's last HudDrawing (none: 0)"""
+    size = "screen 640x480 hud 640x480 scale 1" if hud else "screen 0x0 hud 0x0 scale 0"
+    return (
+        f"host_frameevents assembling {assembling} assembled {assembled} hud {hud} drawn {drawn} flags {flags} "
+        f"epoch {epoch} eyes {eyes} order ab added {assembled if added is None else added} refused 0 outside 0 {size}"
+    )
+
+
+KPF_ACTIVE, KPF_PAUSED, KPF_DEMO = 1, 2, 4
+
+
+@scene
+def frame_events() -> Scene:
+    """The client's frame events: two observers registered by host_frameevents are called, A before B, at each scene
+    built (SceneAssembling and SceneAssembled), and in HudDrawing at each view drawn, B before the status display and A
+    after it. While the game is paused (the pause command takes in kphost) no scene is built but the view is still
+    drawn, so HudDrawing goes on; in the main menu, which also pauses a single-player game, and with no game, neither
+    comes. B also has FrameDrawn, which comes once in every client frame that runs: in the menu, in the frames of the
+    loading plaque and with no game too, where nothing else does; the entity B tries to add in it is refused. A map
+    change raises the epoch; once A is removed B goes on alone. A adds a box in front of the view at each
+    SceneAssembled."""
+    s = new(frame_events, frames=700)
+    s.cl(150, "host_frameevents on")
+    s.cl(200, "host_frameevents")
+    s.cl(210, "pause")
+    s.cl(211, "host_frameevents")
+    s.cl(260, "host_frameevents")
+    s.cl(270, "pause")
+    s.cl(271, "host_frameevents")
+    s.cl(320, "host_frameevents")
+    s.cl(330, "map gen_rooms2")
+    s.cl(450, "host_frameevents")
+    s.cl(460, "host_key esc")
+    s.cl(461, "host_frameevents")
+    s.cl(510, "host_frameevents")
+    s.cl(520, "host_key esc")
+    s.cl(530, "host_frameevents off")
+    s.cl(531, "host_frameevents")
+    s.cl(580, "host_frameevents")
+    s.cl(590, "disconnect")
+    s.cl(591, "host_frameevents")
+    s.cl(640, "host_frameevents")
+    # one line for each print above: the interval since the print before it. The epoch is 1 from the connection, 2
+    # after the map change; it prints -1 for an interval with no event. The frame of the disconnect does not run (the
+    # rate limit of a client with no server). FrameDrawn counts the frames of the interval, the loading plaque's
+    # included. The HUD is drawn in the frames a pause leaves with no scene, and in the frame the pause or the menu
+    # comes in.
+    on, paused = KPF_ACTIVE, KPF_ACTIVE | KPF_PAUSED
+    s.prints += [
+        events_line(50, 50, 50, on, 1, drawn=50),  # 50 frames, each a scene
+        events_line(10, 10, 11, paused, 1, drawn=11),  # the pause comes in the 11th frame: no scene in it
+        events_line(0, 0, 49, paused, 1, drawn=49),  # paused: no scene, and the HUD is drawn
+        events_line(1, 1, 11, paused, 1, drawn=11),  # unpaused in the 11th frame
+        events_line(49, 49, 49, on, 1, drawn=49),
+        events_line(109, 109, 109, on, 2, drawn=112),  # the map change: frames of the loading plaque have no scene
+        events_line(10, 10, 11, paused, 2, drawn=11),  # the menu pauses a single-player game in the 11th frame
+        events_line(0, 0, 0, 0, -1, drawn=49),  # in the menu: no scene
+        events_line(11, 11, 11, on, 2, drawn=21, added=10),  # the menu closes; A is removed before the last frame
+        events_line(49, 49, 49, on, 2, drawn=49, added=0),  # B alone
+        events_line(10, 10, 10, on, 2, drawn=10, added=0),
+        events_line(0, 0, 0, 0, -1, drawn=49),  # no game: no scene
+    ]
+    return s
+
+
+@scene
+def frame_events_demo() -> Scene:
+    """The frame events in a demo: the same observers are called while the game is recorded; while the recording made
+    in the session is played, through its start and a notch of the wheel that goes back a second, only FrameDrawn is,
+    once in every frame."""
+    s = new(frame_events_demo, frames=700)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
+    s.cl(30, "set cl_demowait 1")
+    s.cl(40, "host_frameevents on")
+    s.cl(60, "record rw")
+    s.cl(190, "stop")
+    s.cl(200, "demomap rw.dm2")
+    s.cl(201, "host_frameevents")
+    s.cl(260, "host_frameevents")
+    s.cl(330, "host_key mwheel_d")  # half speed
+    s.cl(359, "host_frameevents")
+    s.cl(360, "host_key mwheel_d")  # back one second
+    s.cl(380, "host_frameevents")
+    # kphost's demo playback draws no scene (the screen stays disabled, as in demo_rewind), so after the first interval
+    # no scene event comes: the scene shows that none does through a demo's start and a rewind, while FrameDrawn goes on
+    s.prints += [
+        events_line(161, 161, 161, KPF_ACTIVE, 1, drawn=161),
+        events_line(0, 0, 0, 0, -1, drawn=50),
+        events_line(0, 0, 0, 0, -1, drawn=99),
+        events_line(0, 0, 0, 0, -1, drawn=21),
+    ]
+    return s
+
+
+@scene
+def frame_events_demo_rewind() -> Scene:
+    """A demo rewound while the view is paused: the recording made in the session is played with the observers on (with
+    developer set, which keeps the screen on through the demo's start), the view is paused, and a notch of the wheel
+    goes back a second. The rewind makes the view again: the new epoch has one scene, before its HudDrawing, as the
+    frame events' contract has it, and the observers' check of that has not failed."""
+    s = new(frame_events_demo_rewind, frames=700)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
+    s.cl(30, "set cl_demowait 1")
+    s.cl(31, "set developer 1")
+    s.cl(60, "record rw")
+    s.cl(190, "stop")
+    s.cl(200, "demomap rw.dm2")
+    s.cl(201, "host_frameevents on")
+    s.cl(260, "host_frameevents")
+    s.cl(300, "set paused 1")
+    s.cl(330, "host_key mwheel_d")  # half speed
+    s.cl(340, "host_key mwheel_d")  # stopped
+    s.cl(369, "host_frameevents")
+    s.cl(370, "host_key mwheel_d")  # back one second
+    s.cl(375, "host_demo")
+    s.cl(400, "host_frameevents")
+    # the interval of the demo's start (the flags have the demo's bit), the paused interval to the rewind, the demo
+    # stopped at its first message, and the interval after the rewind: epoch 3, one scene, the HUD drawn in every frame
+    s.prints += [
+        events_line(48, 48, 48, KPF_ACTIVE | KPF_DEMO, 2, drawn=50),
+        events_line(40, 40, 109, KPF_ACTIVE | KPF_PAUSED | KPF_DEMO, 2, drawn=109),
+        "host_demo playing 1 speed 0 messages 1",
+        events_line(1, 1, 31, KPF_ACTIVE | KPF_PAUSED | KPF_DEMO, 3, drawn=31),
+    ]
+    return s
+
+
+def scene_entries_lines(*, chase: bool) -> list[str]:
+    """What host_frameevents scene finds in the last scene of an interval (see the scene). The count is the number of
+    entries KP_SceneEntity gives, none beyond it; the first observer's SceneAssembling began with no entry and the
+    second's with the first's. The entries by kind: the player's own body (three parts, a server entity) only with the
+    chase camera, which has no view weapon; the client's own are a beam and the casings. The server entities' parts in
+    list order; the playernum and the player's entries; what the first observer did (4 entries hidden and marked, 1 part
+    changed, 1 model swapped, 4 info sizes giving what they promise); what the second saw of that, and its own entry;
+    what the renderer got: every entry that was not hidden, and none that was."""
+    player = 3 if chase else 0
+    server = 11 + player
+    local = 7 if chase else 6
+    count = server + (0 if chase else 1) + local + 1  # (and the module entry the first observer adds early)
+    return [
+        f"host_frameevents list count {count} walked {count} past_end 0 early a 0 b 1",
+        (
+            f"host_frameevents kinds server {server} viewweapon {0 if chase else 1} local {local} "
+            f"(beams 1 casings {local - 1}) module 1 stray 0"
+        ),
+        f"host_frameevents server{' 1:0,1,2' if chase else ''} 2:W 3:W 4:W,0,1,2 5:W,S 6:W 7:W,A",
+        f"host_frameevents viewweapon parts{'' if chase else ' 0'} playernum 1 own entries {player}",
+        "host_frameevents edits hidden 4 marked 4 tinted 1 swapped 1 sizes 5",
+        "host_frameevents order a 1 b 1 eyes pairs 0 same 0",
+        f"host_frameevents second count {count + 3} hidden 4 of_a 4 of_b 1 of_none 0 half 1 swapped 1 anim 0",
+        f"host_frameevents rendered {count} expected {count} missing 0 hidden_drawn 0 extra 0 half 1",
+    ]
+
+
+@scene
+def frame_events_scene_entries() -> Scene:
+    """The scene's entries as modules use them (host_frameevents scene): the first observer lists and changes them, the
+    second reads what the first did, and the renderer's list is what is left. Server entities: one hidden and replaced,
+    one of three model parts with one part changed, one with a colour shell (hidden), one drawn with another model, one
+    with an attached model (hidden); the view weapon, a laser beam and the casings are the client's. The player's body
+    is not in the list in first person; with the chase camera it is."""
+    s = new(frame_events_scene_entries, frames=400)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    for part in ("head", "legs", "body"):
+        s.home_files[f"players/male_thug/{part}.mdx"] = "x"  # (the null renderer takes any file as the model)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(0, "spawn", 4, TWOBOX, 190, 128, 0)
+    s.sv(0, "set", 4, "part", 0, TWOBOX, 0)
+    s.sv(0, "set", 4, "part", 1, BOX, 0)
+    s.sv(0, "set", 4, "part", 2, CUBE, 0)
+    s.sv(0, "spawn", 5, BALL, 230, 128, 0)
+    s.sv(0, "set", 5, "effects", EF_COLOR_SHELL)
+    s.sv(0, "set", 5, "renderfx", RF_SHELL_GREEN)
+    s.sv(0, "spawn", 6, BOX, 180, 200, 0)
+    s.sv(0, "spawn", 7, CUBE, 130, 200, 0)
+    s.sv(0, "set", 7, "effects", EF_POWERSCREEN)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(30):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+        te(s, ENTER + 2 + k, "BFG_LASER", 30, 60, 100, 220, 60, 100)
+    s.sv(ENTER + 15, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(150, "host_frameevents scene")
+    s.cl(200, "host_frameevents")
+    s.cl(300, "host_frameevents")
+    s.never.append("host_frameevents error")  # (a registrant's check that failed)
+    s.prints += [
+        events_line(50, 50, 50, KPF_ACTIVE | 16, 1, drawn=50),
+        *scene_entries_lines(chase=False),
+        events_line(100, 100, 100, KPF_ACTIVE | 16, 1, drawn=100),
+        *scene_entries_lines(chase=True),
+    ]
+    return s
+
+
+@scene
+def frame_events_scene_stereo() -> Scene:
+    """The scene's entries with cl_stereo on: the two eyes' scenes, built one after the other in each frame, have the
+    same entries by kind (host_frameevents scene counts the frames in which they do)."""
+    s = new(frame_events_scene_stereo, frames=200)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(0, "spawn", 4, TWOBOX, 190, 128, 0)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.cl(20, "set cl_stereo 1")
+    s.cl(30, "host_frameevents scene")
+    s.cl(100, "host_frameevents")
+    s.never.append("host_frameevents error")
+    # (order a 0: this scene has no beam or casing, which the position check of the other scene needs)
+    s.prints.append("host_frameevents order a 0 b 1 eyes pairs 70 same 70")  # each of the 70 frames of the interval
+    return s
+
+
+@scene
+def frame_events_scene_unrecorded() -> Scene:
+    """A scene in which no module has a SceneAssembling or SceneAssembled call records no source of its entries: a
+    registrant of upstream's own (host_frameevents late) adds a module's registrant with a SceneAssembled call in a
+    scene's first event; in that scene it finds the entries with no kind, number, part or owner, and hides one, which
+    the renderer does not get; in the scenes after it finds them all."""
+    s = new(frame_events_scene_unrecorded, frames=200)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(0, "spawn", 4, TWOBOX, 190, 128, 0)
+    s.cl(30, "host_frameevents late")
+    s.cl(100, "host_frameevents")
+    s.never.append("host_frameevents error")
+    s.prints.append(
+        "host_frameevents late scenes 70 first count 3 kinds 0 zero 3 later count 3 kinds 3 hidden 70 "
+        "rendered 70 wrong 0"
+    )
+    return s
+
+
+# ---- entity pose data (client/kppose.c; host_pose: host/posetest.c) ----
+
+
+def pose_line(
+    scenes: int, *, added: int | None = None, posed: int = 0, refused: int = 0, eyes: int = 0, wrong: int = 0
+) -> str:
+    """host_pose's summary of an interval: the registrant was called at `scenes` SceneAssembled events (`eyes` of them a
+    second eye's), added a pose in each (`added`, the scenes by default), made `posed` entries follow a pose, had
+    `refused` calls that must be refused refused, found `wrong` calls that did not do what they must, and the calls
+    from outside the scene events (the command's own and the registrant's in each FrameDrawn) were all refused
+    (outside 0)."""
+    return (
+        f"host_pose scenes {scenes} eyes {eyes} added {scenes if added is None else added} posed {posed} "
+        f"refused {refused} wrong {wrong} outside 0"
+    )
+
+
+@scene
+def pose_server_entity() -> Scene:
+    """A posed server entity: the registrant host_pose registers adds a pose of two pieces in every scene and makes the
+    first server entity follow it from its first piece. The renderer gets the scene's poses before each frame and the
+    entity's anim carries the reference (the hash covers both)."""
+    s = new(pose_server_entity, frames=400)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(150, "host_pose one")
+    s.cl(200, "host_pose")
+    s.cl(300, "host_pose")
+    s.never.append("host_pose usage")
+    s.prints += [pose_line(50, posed=50), pose_line(100, posed=100)]
+    return s
+
+
+@scene
+def pose_shared() -> Scene:
+    """One pose shared by two entries: both server entities follow the pose added in the scene, one from its first
+    piece and the other from its second; the renderer gets one pose and two references."""
+    s = new(pose_shared, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(0, "spawn", 4, BOX, 190, 128, 0)
+    s.cl(150, "host_pose shared")
+    s.cl(200, "host_pose")
+    s.prints.append(pose_line(50, posed=100))
+    return s
+
+
+@scene
+def pose_refusals() -> Scene:
+    """Calls that must be refused: outside the scene events (the command's own calls, with no registrant and with one,
+    and the registrant's in each FrameDrawn) and, in each scene, with arguments the header does not allow (no pose, a
+    bad size, no pieces, too many pieces, no piece array, a flag that is not defined, an entry, pose or first piece
+    that is not there: 12 calls). Each is refused, and the valid poses beside them are taken: one added in
+    SceneAssembling and one in SceneAssembled, so two a scene."""
+    s = new(pose_refusals, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(20, "host_pose")  # (before any registrant: the calls from the command alone)
+    s.cl(150, "host_pose bad")
+    s.cl(200, "host_pose")
+    s.never.append("host_pose usage")
+    s.prints += [pose_line(0), pose_line(50, added=100, posed=50, refused=600)]
+    return s
+
+
+@scene
+def pose_paused() -> Scene:
+    """A paused game resends: while it is paused no scene is built, and the renderer is given the last scene's poses
+    again before each frame it draws (the hash covers them); the registrant is not called until the game goes on."""
+    s = new(pose_paused, frames=400)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(150, "host_pose one")
+    s.cl(200, "host_pose")
+    s.cl(210, "pause")
+    s.cl(211, "host_pose")
+    s.cl(260, "host_pose")
+    s.cl(270, "pause")
+    s.cl(271, "host_pose")
+    s.cl(320, "host_pose")
+    s.prints += [
+        pose_line(50, posed=50),
+        pose_line(10, posed=10),  # the pause comes in the 11th frame: no scene in it
+        pose_line(0),
+        pose_line(1, posed=1),
+        pose_line(49, posed=49),
+    ]
+    return s
+
+
+@scene
+def pose_stereo() -> Scene:
+    """A stereo frame has two scenes and the registrant poses each, here with a lighting origin: each eye's scene has
+    its pose and its reference."""
+    s = new(pose_stereo, frames=200)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(20, "set cl_stereo 1")
+    s.cl(30, "host_pose light")
+    s.cl(100, "host_pose")
+    s.prints.append(pose_line(140, posed=140, eyes=70))  # each of the 70 frames of the interval, one scene per eye
+    return s
+
+
+@scene
+def pose_anim_zero() -> Scene:
+    """An entry set back to anim 0 is unposed: the registrant poses the first server entity and sets its anim back to 0
+    in the same call; the renderer's list has the entity with no pose reference."""
+    s = new(pose_anim_zero, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(150, "host_pose unpose")
+    s.cl(200, "host_pose")
+    s.prints.append(pose_line(50, posed=50))
+    return s
+
+
+@scene
+def pose_no_slot() -> Scene:
+    """KP_SceneEntityPose is refused while the renderer has no SetEntityPoses: the pose is added, the entity follows
+    none and keeps its animation request, and the renderer is given no poses."""
+    s = new(pose_no_slot, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(140, "host_pose noslot")
+    s.cl(150, "host_pose one")
+    s.cl(200, "host_pose")
+    s.never.append("host_pose usage")
+    s.prints.append(pose_line(50, refused=50))
+    return s
+
+
+@scene
+def frame_events_hud() -> Scene:
+    """The client's HudDrawing event: the two observers of host_frameevents each draw a fill in it, B's before the
+    status display (which has a picture at the same place) and A's after it, though A is registered first. It is called
+    once for each frame that draws the game: also while the game is paused and with the console open over it; with
+    cl_stereo on, once for each eye. FrameDrawn, in the same intervals, comes once in each frame, with cl_stereo too."""
+    s = new(frame_events_hud, frames=520)
+    s.sv(ENTER, "cs", "statusbar", 0, "xl 4 yt 0 picn /pics/gen_icon.tga")
+    s.cl(30, "host_frameevents draw")
+    s.cl(100, "host_frameevents")
+    s.cl(110, "pause")
+    s.cl(111, "host_frameevents")
+    s.cl(160, "host_frameevents")
+    s.cl(170, "toggleconsole")
+    s.cl(171, "host_frameevents")
+    s.cl(220, "host_frameevents")
+    s.cl(230, "toggleconsole")
+    s.cl(232, "host_frameevents")
+    s.cl(280, "host_frameevents")
+    s.cl(290, "set cl_stereo 1")
+    s.cl(291, "host_frameevents")
+    s.cl(340, "host_frameevents")
+    s.cl(350, "pause")
+    s.cl(351, "host_frameevents")
+    s.cl(400, "host_frameevents")
+    s.cl(410, "set cl_stereo 0")
+    s.cl(411, "host_frameevents")
+    s.cl(460, "host_frameevents")
+    # one line for each print above: the interval since the print before it. The HUD is drawn in every frame (once
+    # for each eye with cl_stereo), the scenes in the frames not paused; closing the console unpauses a single-player
+    # game, so the game runs again for the stereo intervals
+    on, paused = KPF_ACTIVE, KPF_ACTIVE | KPF_PAUSED
+    s.prints += [
+        events_line(70, 70, 70, on, 1, drawn=70),
+        events_line(10, 10, 11, paused, 1, drawn=11),  # the pause comes in the 11th frame
+        events_line(0, 0, 49, paused, 1, drawn=49),  # paused: no scene, and the HUD is drawn
+        events_line(0, 0, 11, paused, 1, drawn=11),  # the console opens
+        events_line(0, 0, 49, paused, 1, drawn=49),  # the console over the paused game
+        events_line(2, 2, 12, paused, 1, drawn=12),  # the console closes, which unpauses the game
+        events_line(48, 48, 48, on, 1, drawn=48),
+        events_line(12, 12, 12, on, 1, drawn=11, eyes=1),  # cl_stereo 1 comes in the last frame: two scenes in it
+        events_line(98, 98, 98, on, 1, drawn=49, eyes=49),  # stereo: two scenes and two HUD calls a frame
+        events_line(20, 20, 22, paused, 1, drawn=11, eyes=11),  # paused in the 11th frame
+        events_line(0, 0, 98, paused, 1, drawn=49, eyes=49),  # stereo and paused: the HUD of both eyes, no scene
+        events_line(0, 0, 21, paused, 1, drawn=11, eyes=10),  # cl_stereo 0 comes in the 11th frame
+        events_line(0, 0, 49, paused, 1, drawn=49),
+    ]
+    return s
+
+
+@scene
+def casings_pause() -> Scene:
+    """The casings through a pause: the view weapon's eject events throw casings as in casings_eject; the game is paused
+    while they are in the air and cl_casinglist shows the same counts before and during the pause; after the pause
+    the ejections go on."""
+    s = new(casings_pause, frames=480)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    s.sv(0, "model", BOX)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(300, "cl_casinglist")
+    s.cl(300, "pause")
+    s.cl(360, "cl_casinglist")
+    s.cl(361, "pause")
+    s.cl(430, "cl_casinglist")
+    held = [
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 10 ejected, 10 live",
+        casing_counts(events=10, ejected=10, expired=0, impacts=11, rests=1),
+    ]
+    # after the pause the ejections go on (14 events, 4 casings expired). The paused time does not count: no casing
+    # expired during it, and the dropped-steps counter stays 0
+    s.prints += [
+        *held,
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 14 ejected, 10 live",
+        casing_counts(events=14, ejected=14, expired=4, impacts=20, rests=2),
+    ]
+    return s
+
+
+@scene
+def casings_pause_demo() -> Scene:
+    """The casings through a paused demo: a recording made as in casings_pause is played back, paused while casings are
+    in the air, and resumed; cl_casinglist before, during and after the pause. The client's clock runs on through a
+    demo's pause and is set back after it, and the casings must neither jump nor stand still then. developer is set
+    so that the screen stays on through the demo's start and scenes are built."""
+    s = new(casings_pause_demo, frames=640)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    s.cl(30, "set cl_demowait 1")
+    s.cl(31, "set developer 1")
+    s.sv(0, "model", BOX)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(60, "record cp")
+    s.cl(260, "stop")
+    s.cl(270, "demomap cp.dm2")
+    s.cl(400, "cl_casinglist")
+    s.cl(400, "set paused 1")
+    s.cl(460, "cl_casinglist")
+    s.cl(461, "set paused 0")
+    s.cl(480, "cl_casinglist")
+    s.cl(560, "cl_casinglist")
+    # the first pair of lines prints at 400 and again at 460 (nothing moved in the pause); then the pairs of 480 and 560
+    s.prints += [
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 4 ejected, 4 live",
+        casing_counts(events=4, ejected=4, expired=0, impacts=1, rests=0),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 5 ejected, 5 live",
+        casing_counts(events=5, ejected=5, expired=0, impacts=1, rests=0),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 8 ejected, 8 live",
+        casing_counts(events=8, ejected=8, expired=0, impacts=4, rests=0),
+    ]
+    return s
+
+
+# ---- the screen layers (client/kpscreen.c; host_layer: host/screenlayers.c) ----
+
+
+def layer_line(calls: str, draws: tuple[int, int], top: str, depth: int, pointer: int) -> str:
+    """host_layer's summary of an interval: the calls the layers a and b got, how many times each drew, the layer on
+    top (- for neither), the stack's depth (the menus included) and the top's pointer mode (0 the game's, 1 the
+    system's, 2 the layer's own); the last screen drawn was 640 by 480 at scale 1"""
+    return (
+        f"host_layer [{calls} ] draws {draws[0]} {draws[1]} top {top} depth {depth} pointer {pointer} "
+        "screen 640x480 scale 1"
+    )
+
+
+@scene
+def screen_layers_key_event() -> Scene:
+    """The input log's events of a screen layer: the console command's push of a layer is an input.layer event; a
+    letter typed while the layer has the keys is an input.key event that does not name it (key=char); the layer declines
+    Escape, and the press's event names the key, the layer asked and its answer, the main menu opened over the layer and
+    the stack after; the release goes to no layer."""
+    s = new(screen_layers_key_event, frames=200)
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a system",
+        "host_lastevent input.layer",
+        "host_keydown a",
+        "host_lastevent input.key",
+        "host_keyup a",
+        "host_layer decline esc",
+        "host_keydown esc",
+        "host_lastevent input.key",
+        "host_keyup esc",
+        "host_lastevent input.key",
+    )
+    s.prints += [
+        (
+            "host_lastevent input.layer call=push handle=1 flags=system result=1 dest=game stack=none "
+            "steps=+layer#1:system dest_after=menu stack_after=layer#1:system"
+        ),
+        (
+            "host_lastevent input.key key=char down=1 repeat=0 route=layer dest=menu stack=layer#1:system "
+            "steps=layer#1:system/took"
+        ),
+        (
+            "host_lastevent input.key key=ESC down=1 repeat=0 route=escape.mainmenu dest=menu stack=layer#1:system "
+            "steps=layer#1:system/declined,+main#3 stack_after=main#3,layer#1:system"
+        ),
+        "host_lastevent input.key key=ESC down=0 route=escape.release dest=menu stack=main#3,layer#1:system",
+    ]
+    return s
+
+
+@scene
+def screen_layers() -> Scene:
+    """Two layers registered by host_layer, a and b, on the menu stack in a game. The top layer gets the keys, the
+    typed characters and the mouse, and draws; a key it holds is cancelled when another layer is pushed over it and
+    its release goes to nobody; F5 goes to the layer on top and runs no binding; Escape pops b, which pops itself on
+    it, and a is on top again. The main menu pushed over a pauses the game, F5 runs its binding there, and Escape
+    brings a back and the game on; b pushed over a (a drawn too) gets the keys alone, and a draws alone again once b
+    is popped; the console clears the stack. A removed layer leaves without LayerPopped; a key held when the focus
+    goes is cancelled; a layer removed cannot be pushed; the disconnect clears the stack."""
+    s = new(screen_layers, frames=260)
+    s.cl(30, 'bind F5 "set f5ran 1"')
+    s.cl(31, "set f5ran 0")
+    s.cl(140, "host_layer add")
+    con(
+        s,
+        150,
+        "host_layer push a system",
+        "host_menu",
+        "host_key k",
+        "host_char hi",
+        "host_layer mouse 4 -2 100 50",
+        "host_keydown x",
+        "host_layer push b own",
+        "host_keyup x",
+        "host_layer mouse 3 1 40 20",
+        "host_key f5",
+        "f5ran",
+        "host_key esc",
+        "host_layer",
+    )
+    con(
+        s,
+        170,
+        "menu_main",
+        "host_menu",
+        "host_key k",
+        "host_key f5",
+        "f5ran",
+        "host_key esc",
+        "paused",
+        "host_menu",
+        "host_layer",
+    )
+    con(
+        s,
+        180,
+        "host_layer push b system over",
+        "host_layer",
+        "host_key k",
+        "host_layer",
+        "host_layer pop b",
+        "host_layer",
+    )
+    con(
+        s,
+        190,
+        "toggleconsole",
+        "host_menu",
+        "toggleconsole",
+        "host_layer push a own",
+        "host_layer remove a",
+        "host_menu",
+        "host_layer push b system",
+        "host_keydown y",
+        "host_layer focus",
+        "host_keyup y",
+        "host_layer pop b",
+        "host_layer push a system",
+        "host_layer push b system",
+        "disconnect",
+        "host_menu",
+        "host_layer",
+    )
+    s.prints += [
+        "host_menu depth 1 keys menu",
+        '"f5ran" is "0"',  # F5 went to b
+        # a draws until b is pushed and again once b is popped
+        layer_line(
+            " a:press k a:release k a:char h a:char i a:mouse 4,-2,100,50 a:press x a:cancel x b:mouse 3,1,40,20"
+            " b:press F5 b:release F5 b:press ESC b:cancel ESC b:popped",
+            (7, 5),
+            "a",
+            1,
+            1,
+        ),
+        "host_menu depth 2 keys menu",
+        '"f5ran" is "1"',  # F5 ran its binding under the main menu
+        '"paused" is "0"',
+        layer_line("", (11, 0), "a", 1, 1),  # a draws, except while the main menu is over it
+        # b over a: both draw in each frame, a in its frames until b is pushed and in the push's own
+        layer_line("", (3, 1), "b", 2, 1),
+        layer_line(" b:press k b:release k", (2, 2), "b", 2, 1),
+        layer_line(" b:popped", (2, 1), "a", 1, 1),  # b is popped before its frame's draw
+        "host_menu depth 0 keys console",
+        "host_menu depth 0 keys game",
+        # a draws until the console, and once more in its frame before it is removed; b until it is popped, and
+        # again in the frame before the disconnect
+        layer_line(" a:popped b:press y b:cancel y b:popped refused b:popped", (6, 5), "-", 0, 0),
+    ]
+    return s
+
+
+@scene
+def screen_layers_keys() -> Scene:
+    """A module's layer on top takes or declines keys. A key it takes reaches no binding and none of the engine's extras
+    (an arrow command, the unbound line) and is not counted for BUTTON_ANY. A key it declines behaves as with no layer:
+    its binding runs, the arrow command and the extras happen, its auto-repeat is dropped, it is counted, and the layer
+    gets no release; a declined Escape opens the main menu over the layer, and the next Escape closes it."""
+    s = new(screen_layers_keys, frames=300)
+    s.cl(30, "set cl_sendarrows 1")
+    s.cl(31, "set f6ran 0")
+    s.cl(32, 'bind F6 "set f6ran 1"')
+    s.cl(33, "set f7n 0")
+    s.cl(34, 'alias f7step "set f7n 1; alias f7step f7two"')
+    s.cl(35, 'alias f7two "set f7n 2"')
+    s.cl(36, "bind f7 f7step")
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a system",
+        "host_layer",
+        # taken: no arrow command, no unbound line
+        "host_key l_arrow",
+        "host_key aux2",
+        "host_layer",
+        # declined F6: its binding runs; the layer sees the press and no release
+        "host_layer decline f6",
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # declined up arrow: the arrow command is sent
+        "host_layer decline u_arrow",
+        "host_key u_arrow",
+        "host_layer",
+        # declined F7: the binding runs once, the repeat is dropped
+        "host_layer decline f7",
+        "host_keydown f7",
+        "host_keydown f7",
+        "host_keyup f7",
+        "f7n",
+        "host_layer",
+        # declined Escape: the main menu opens over the layer, and Escape closes it
+        "host_layer decline esc",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        # BUTTON_ANY: two taken keys are not counted, a declined one is
+        "host_layer decline f6",
+        "host_keydown x",
+        "host_keydown y",
+        "host_anykey taken",
+        "host_keyup x",
+        "host_keyup y",
+        "host_keydown f6",
+        "host_anykey declined",
+        "host_keyup f6",
+        "host_anykey released",
+    )
+    s.prints += [
+        layer_line("", (1, 0), "a", 1, 1),
+        # taken: the layer sees the presses and releases, and nothing else does
+        layer_line(" a:press L_ARROW a:release L_ARROW a:press AUX2 a:release AUX2", (3, 0), "a", 1, 1),
+        # declined: the binding runs and the layer holds nothing, so no release
+        '"f6ran" is "1"',
+        layer_line(" a:press F6", (4, 0), "a", 1, 1),
+        layer_line(" a:press U_ARROW", (3, 0), "a", 1, 1),
+        'Unknown command "uparrow"',
+        '"f7n" is "1"',
+        layer_line(" a:press F7 a:press F7.1", (6, 0), "a", 1, 1),
+        "host_menu depth 2 keys menu",
+        "host_menu depth 1 keys menu",
+        layer_line(" a:press ESC", (4, 0), "a", 1, 1),
+        "host_anykey taken 0",
+        "host_anykey declined 1",
+        "host_anykey released 0",
+    ]
+    s.never += [
+        'Unknown command "leftarrow"',
+        "AUX2 is unbound",
+        '"f7n" is "2"',
+        "host_anykey taken 1",
+        "host_anykey declined 2",
+        "host_anykey released 1",
+    ]
+    return s
+
+
+def cinematic_file(frames: int) -> bytes:
+    """a cinematic of 8 by 8 pixels with no sound: the header, a counts table that gives every pixel one bit (the
+    values 0 and 1), then FRAMES frames (the first with a grey palette) and the end marker"""
+    out = struct.pack("<5i", 8, 8, 0, 0, 0) + bytes([1, 1] + [0] * 254) * 256
+    for i in range(frames):
+        pixels = struct.pack("<I", 64) + bytes([0x0F << (i % 2) * 4] * 8)
+        palette = bytes(c for g in range(256) for c in (g, g, g)) if i == 0 else b""
+        out += struct.pack("<i", 1 if i == 0 else 0) + palette + struct.pack("<i", len(pixels)) + pixels
+    return out + struct.pack("<i", 2)
+
+
+@scene
+def screen_layers_cinematic() -> Scene:
+    """A cinematic plays and a layer is pushed over it: the cinematic goes on (its frame number goes up) while the layer
+    is on top and draws, and it goes on after the layer is popped. The main menu pauses it, and so does the console."""
+    s = new(screen_layers_cinematic, frames=420)
+    s.home_files["video/gen.cin"] = cinematic_file(200)
+    s.sv(12, "changemap", "gen.cin")
+    s.cl(100, "host_layer add")
+    con(s, 150, "host_layer cinematic", "host_layer push a system", "host_layer")
+    con(s, 200, "host_layer cinematic", "host_layer", "host_layer pop a", "host_layer")
+    con(s, 250, "host_layer cinematic", "menu_main", "host_layer")
+    con(s, 300, "host_layer cinematic", "toggleconsole")
+    con(s, 350, "host_layer cinematic", "toggleconsole")
+    con(s, 400, "host_layer cinematic")
+    # the frame number goes up from 6 to 13 under the layer (drawn in each of the 49 frames) and to 20 after it; it
+    # stays at 20 under the main menu and the console, then goes on
+    s.prints += [
+        "host_layer cinematic playing frame 6",
+        "host_layer cinematic playing frame 13",
+        "host_layer [ ] draws 49 0 top a depth 1 pointer 1 screen 640x480 scale 1",
+        "host_layer cinematic playing frame 20",
+        "host_layer cinematic playing frame 26",
+    ]
+    s.never += ["host_layer cinematic off"]
+    return s
+
+
+@scene
+def screen_layers_game() -> Scene:
+    """A module's layer pushed in game mode (KP_LAYER_GAME) while the game has the keys. The keys go to it first and the
+    mouse, the characters and the pause stay the game's. A key it takes reaches no binding and no arrow command; a key
+    it declines runs its binding; a declined Escape does what the game does, which opens the main menu over the layer.
+    A layer that takes input pushed over it gets the keys, and the game has them again once it is popped. The console
+    and the disconnect: the console leaves the layer, the disconnect removes it."""
+    s = new(screen_layers_game, frames=300)
+    s.cl(30, "set cl_sendarrows 1")
+    s.cl(31, "set f6ran 0")
+    s.cl(32, 'bind F6 "set f6ran 1"')
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a game",
+        "host_keydest",
+        "paused",
+        # taken: no arrow command; the mouse and the characters are the game's
+        "host_key d_arrow",
+        "host_layer mouse 4 -2 100 50",
+        "host_char hi",
+        "host_layer",
+        # declined F6: its binding runs; the layer sees the press and no release
+        "host_layer decline f6",
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # a layer that takes input over it: it gets the keys, and the game again when it is popped
+        "host_layer decline none",
+        "host_layer push b system",
+        "host_menu",
+        "host_key k",
+        "host_layer",
+        "host_layer pop b",
+        "host_menu",
+        "host_layer",
+        # the console leaves the layer on the stack
+        "toggleconsole",
+        "host_menu",
+        "toggleconsole",
+        "host_menu",
+        # declined Escape: the main menu opens over the layer, and Escape closes it
+        "host_layer decline esc",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        # the disconnect removes every layer
+        "disconnect",
+        "host_menu",
+        "host_layer",
+    )
+    s.prints += [
+        "host_keydest game",
+        '"paused" is "0"',
+        # taken: the layer sees the press and the release; it sees no mouse and no character
+        layer_line(" a:press D_ARROW a:release D_ARROW", (6, 0), "a", 1, 0),
+        '"f6ran" is "1"',
+        layer_line(" a:press F6", (4, 0), "a", 1, 0),
+        # b over a: the keys go to b, a draws as well, and the game has the keys again once b is popped
+        "host_menu depth 2 keys menu",
+        layer_line(" b:press k b:release k", (5, 3), "b", 2, 1),
+        "host_menu depth 1 keys game",
+        layer_line(" b:popped", (3, 1), "a", 1, 0),
+        "host_menu depth 1 keys console",
+        "host_menu depth 2 keys menu",
+        layer_line(" a:press ESC", (10, 0), "a", 1, 0),
+        "host_menu depth 0 keys game",
+        layer_line(" a:popped", (1, 0), "-", 0, 0),
+    ]
+    s.never += ['Unknown command "downarrow"', "a:mouse", "a:char", "b:mouse"]
+    return s
+
+
+@scene
+def screen_layers_game_band() -> Scene:
+    """Two game-mode layers, a under b, and a key that b declines: the key is offered to a, which takes it and holds it,
+    and the binding does not run. A game-mode layer pushed or popped cancels no key, the release goes to the layer that
+    took the press, and a layer that leaves the stack gets its key cancelled. When both decline, the binding runs."""
+    s = new(screen_layers_game_band, frames=300)
+    s.cl(31, "set f6ran 0")
+    s.cl(32, 'bind F6 "set f6ran 1"')
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a game",
+        "host_layer push b game",
+        "host_layer decline f6 b",
+        # b declines, a takes the press and its release: F6's binding does not run
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # a holds F6 while b is popped and pushed again: nothing is cancelled, and a gets the release
+        "host_layer pop b",
+        "host_keydown f6",
+        "host_layer push b game",
+        "host_keyup f6",
+        "host_layer",
+        # both decline: the binding runs, and nobody holds the key
+        "host_layer decline f6",
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # a holds F6 and leaves the stack: its key is cancelled before it is popped, and the release goes to nobody
+        "host_layer decline none",
+        "host_layer decline f6 b",
+        "host_keydown f6",
+        "host_layer pop a",
+        "host_keyup f6",
+        "host_layer",
+    )
+    s.prints += [
+        '"f6ran" is "0"',
+        layer_line(" b:press F6 a:press F6 a:release F6", (5, 4), "b", 2, 0),
+        layer_line(" b:popped a:press F6 a:release F6", (5, 3), "b", 2, 0),
+        '"f6ran" is "1"',
+        layer_line(" b:press F6 a:press F6", (4, 4), "b", 2, 0),
+        layer_line(" b:press F6 a:press F6 a:cancel F6 a:popped", (4, 6), "b", 1, 0),
+    ]
+    s.never += ["b:release", "b:cancel"]
+    return s
+
+
+@scene
+def screen_layers_game_cinematic() -> Scene:
+    """A cinematic plays and a layer is pushed over it in game mode: the cinematic goes on (its frame number goes up)
+    while the layer is on the stack and draws over it, as a layer that takes input does not pause it either. A menu
+    over the layer pauses it, and it goes on when the menu is closed."""
+    s = new(screen_layers_game_cinematic, frames=420)
+    s.home_files["video/gen.cin"] = cinematic_file(200)
+    s.sv(12, "changemap", "gen.cin")
+    s.cl(100, "host_layer add")
+    con(s, 150, "host_layer cinematic", "host_layer push a game", "host_layer")
+    con(s, 200, "host_layer cinematic", "host_layer")
+    con(s, 250, "host_layer cinematic", "menu_main", "host_layer")
+    con(s, 300, "host_layer cinematic", "host_key esc", "host_menu")
+    con(s, 350, "host_layer cinematic", "host_layer")
+    con(s, 400, "host_layer cinematic")
+    # the frame number goes up from 6 to 13 under the layer (drawn in each of the 49 frames) and to 20 by the main menu,
+    # stays at 20 under the menu, and goes on after the menu is closed
+    s.prints += [
+        "host_layer cinematic playing frame 6",
+        "host_layer cinematic playing frame 13",
+        "host_layer [ ] draws 49 0 top a depth 1 pointer 0 screen 640x480 scale 1",
+        "host_layer cinematic playing frame 20",
+        "host_menu depth 1 keys game",
+        "host_layer cinematic playing frame 26",
+        "host_layer cinematic playing frame 33",
+    ]
+    s.never += ["host_layer cinematic off"]
+    return s
+
+
+@scene
+def screen_layers_escape_release() -> Scene:
+    """A game-mode layer takes Escape and keeps it held, and messagemode (a server's text may run it) moves the keys to
+    the chat prompt before Escape is released: the release still reaches the layer, whatever key_dest is by then."""
+    s = new(screen_layers_escape_release, frames=240)
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a game",
+        "host_layer keep esc",
+        "host_keydown esc",
+        "messagemode",
+        "host_keydest",
+        "host_keyup esc",
+        "host_layer",
+    )
+    s.prints += [
+        "host_keydest message",
+        layer_line(" a:press ESC a:release ESC", (6, 0), "a", 1, 0),
+    ]
+    s.never += ["a:cancel ESC", "host_menu depth 1"]
+    return s
+
+
+# ---- the lines modules add to the Options menu and Customize Controls (client/kpscreen.h; host_menuline) ----
+
+
+@scene
+def menu_options_entry() -> Scene:
+    """Three lines a module adds to the Options menu, one of 24 characters, after one empty line below "go to console":
+    Enter on the first pushes layer a over the menu, which is drawn under it, and Escape (a pops itself) brings the menu
+    back; the second pushes b with the layer's own pointer. An entry removed while the menu is open stays on its screen
+    and does nothing when chosen. Escape closes the menu."""
+    s = new(menu_options_entry, frames=300)
+    con(
+        s,
+        140,
+        "host_layer add",
+        'host_menuline entry "my features" a system',
+        'host_menuline entry "second panel" b own',
+        'host_menuline entry "a long line of 24 chars!" a system',
+        "host_menuline",
+        "menu_options",
+        "host_key u_arrow u_arrow u_arrow",
+        "host_key enter",
+        "host_menu",
+        "host_layer",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        "host_key d_arrow enter",
+        "host_menu",
+        "host_layer",
+        "host_key esc",
+        "host_layer",
+        "host_menuline remove entry 1",
+        "host_menuline",
+        "host_key enter",
+        "host_menu",
+        "host_layer",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        'host_menuline entry "my features" entry "second panel" entry "a long line of 24 chars!"',
+        "host_menu depth 2 keys menu",  # a over the options menu, drawn in its two frames
+        layer_line("", (2, 0), "a", 2, 1),
+        "host_menu depth 1 keys menu",
+        layer_line(" a:press ESC a:cancel ESC a:popped", (1, 0), "-", 1, 0),
+        layer_line("", (0, 2), "b", 2, 2),  # b with its own pointer
+        layer_line(" b:press ESC b:cancel ESC b:popped", (0, 1), "-", 1, 0),
+        'host_menuline entry "my features" entry "a long line of 24 chars!"',
+        layer_line("", (0, 0), "-", 1, 0),  # the removed entry chosen: nothing is pushed
+        "host_menu depth 0 keys game",
+    ]
+    s.never += ["refused"]
+    return s
+
+
+@scene
+def menu_options_entry_declined() -> Scene:
+    """A module's layer, pushed over a game, declines Escape: the main menu opens over it. The options menu opened from
+    there and its entry chosen, the layer is popped from under the menus and pushed over the options menu, which stays;
+    it takes Escape this time and pops itself, and the menus close with Escape."""
+    s = new(menu_options_entry_declined, frames=300)
+    con(
+        s,
+        140,
+        "host_layer add",
+        'host_menuline entry "my features" a system',
+        "host_layer push a system",
+        "host_layer decline esc",
+        "host_key esc",
+        "host_menu",
+        "menu_options",
+        "host_menu",
+        "host_key u_arrow enter",
+        "host_menu",
+        "host_layer",
+        "host_layer decline none",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        "paused",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        '"paused" is "1"',  # the game stays paused while the layer is over the options menu
+        "host_menu depth 2 keys menu",  # the main menu over the layer that declined Escape
+        "host_menu depth 3 keys menu",  # the options menu over the main menu
+        # the layer is popped from under the menus (once) and pushed over the options menu
+        layer_line(" a:press ESC a:popped", (4, 0), "a", 3, 1),
+        "host_menu depth 2 keys menu",
+        layer_line(" a:press ESC a:cancel ESC a:popped", (2, 0), "-", 2, 0),
+        "host_menu depth 1 keys menu",
+        "host_menu depth 0 keys game",
+    ]
+    return s
+
+
+@scene
+def menu_options_entry_gamedir() -> Scene:
+    """The options menu with the game folder changed (as when playing a mod) and three module lines of 24 characters:
+    the three lines of the note about unsaved changes are below the last line, which is chosen, and the layer it opens
+    is drawn over the menu and the note."""
+    s = new(menu_options_entry_gamedir, frames=300)
+    con(
+        s,
+        140,
+        "host_layer add",
+        'host_menuline entry "abcdefghijklmnopqrstuvwx" a system',
+        'host_menuline entry "ABCDEFGHIJKLMNOPQRSTUVWX" b own',
+        'host_menuline entry "0123456789 0123456789 01" a system',
+        "host_menuline gamedir",
+        "menu_options",
+        "host_key u_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_layer",
+    )
+    s.prints += [
+        "host_menu depth 1 keys menu",
+        "host_menu depth 2 keys menu",  # the layer over the options menu, which is drawn under it with the note
+        layer_line("", (2, 0), "a", 2, 1),
+    ]
+    return s
+
+
+@scene
+def menu_keys_module() -> Scene:
+    """Two lines a module adds to Customize Controls, after one empty line below the last of upstream's: a key bound to
+    each as to upstream's lines (the new key replaces the old ones, Backspace clears them), one command held down (its
+    key's release sends the - command). A line removed while the menu is open binds and clears nothing."""
+    s = new(menu_keys_module, frames=300)
+    con(
+        s,
+        140,
+        'host_menuline control "vote yes" host_ctl_x',
+        'host_menuline control "zoom" +host_ctl_y',
+        "host_menuline",
+        "menu_keys",
+        "host_key u_arrow",
+        "host_key enter",
+        "host_key x",
+        "bind x",
+        "host_key u_arrow",
+        "host_key enter",
+        "host_key y",
+        "bind y",
+        "bind w host_ctl_x",
+        "host_key enter",
+        "host_key z",
+        "bind y",
+        "bind w",
+        "bind z",
+        "host_key d_arrow b_space",
+        "bind x",
+        "host_key enter",  # the key for the held-down command bound again, through the menu
+        "host_key x",
+        "bind x",
+        "host_menuline remove control 0",
+        "host_key u_arrow enter",
+        "host_key q",
+        "bind q",
+        "host_key b_space",
+        "bind z",
+        "host_key esc",
+        "bind v +host_ctl_y",
+        "host_key v",
+        "host_key x",
+    )
+    s.prints += [
+        'host_menuline control "vote yes" host_ctl_x control "zoom" +host_ctl_y',
+        '"x" = "+host_ctl_y"',
+        '"y" = "host_ctl_x"',
+        '"y" = ""',  # a new key for a line replaces both keys it had (y and w)
+        '"w" = ""',
+        '"z" = "host_ctl_x"',
+        '"x" = ""',  # Backspace on the second line
+        '"x" = "+host_ctl_y"',  # bound again, through the menu
+        '"q" is not bound',  # the first line was removed: Enter and a key bind nothing
+        "+host_ctl_y",  # the key held down runs the command, and its release the - command
+        "-host_ctl_y",
+    ]
+    # the line removed: Backspace clears nothing, and the key bound to its command stays bound
+    s.never += ['"q" = "', '"z" = ""', '"z" is not bound']
+    return s
+
+
+@scene
+def menu_keys_module_shrunk() -> Scene:
+    """Customize Controls opened with six lines a module adds and closed with the cursor on the last, the lines removed,
+    and opened again with Backspace in the same batch of commands, before the menu is drawn: the cursor is on a line
+    that is there."""
+    s = new(menu_keys_module_shrunk, frames=300)
+    con(
+        s,
+        140,
+        'host_menuline control "abcdefghijklmnopqrstuvwx" host_ctl_x',
+        'host_menuline control "ABCDEFGHIJKLMNOPQRSTUVWX" +host_ctl_y',
+        'host_menuline control "0123456789 0123456789 01" host_ctl_a',
+        'host_menuline control "a long line of 24 chars!" host_ctl_b',
+        'host_menuline control "zzzzzzzzzzzzzzzzzzzzzzzz" host_ctl_c',
+        'host_menuline control "WWWWWWWWWWWWWWWWWWWWWWWW" host_ctl_d',
+        "menu_keys",
+        "host_key u_arrow",
+        "host_menu",
+        "host_key esc",
+        "host_menuline remove control 0",
+        "host_menuline remove control 1",
+        "host_menuline remove control 2",
+        "host_menuline remove control 3",
+        "host_menuline remove control 4",
+        "host_menuline remove control 5",
+        "menu_keys; host_key b_space",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += ["host_menu depth 1 keys menu", "host_menu depth 0 keys game"]
+    return s
+
+
+@scene
+def menu_keys_module_gamedir() -> Scene:
+    """Customize Controls with the game folder changed and six lines of 24 characters a module adds: they end at the
+    row that was the note's, so the note stands to their left in lines of 30 characters. A key is bound to the last."""
+    s = new(menu_keys_module_gamedir, frames=300)
+    con(
+        s,
+        140,
+        'host_menuline control "abcdefghijklmnopqrstuvwx" host_ctl_x',
+        'host_menuline control "ABCDEFGHIJKLMNOPQRSTUVWX" +host_ctl_y',
+        'host_menuline control "0123456789 0123456789 01" host_ctl_a',
+        'host_menuline control "a long line of 24 chars!" host_ctl_b',
+        'host_menuline control "zzzzzzzzzzzzzzzzzzzzzzzz" host_ctl_c',
+        'host_menuline control "WWWWWWWWWWWWWWWWWWWWWWWW" host_ctl_d',
+        "host_menuline gamedir",
+        "menu_keys",
+        "host_key u_arrow",
+        "host_key enter",
+        "host_key p",
+        "bind p",
+    )
+    s.prints += ['"p" = "host_ctl_d"']
+    return s
+
+
+# The lines a module adds to Customize Controls, as the host registers them (tests/host/screenlayers.c). At 640x480
+# upstream's 44 lines, one empty line and a module's lines are rows 0 to 44 + N, and 52 rows fit above the status bar:
+# the menu scrolls with 8 lines or more. The cursor is on row 0 when the menu opens; rows 27, 33 and 44 are empty.
+KEYS_CTL = ["host_ctl_x"] + [f"host_ctl_{c}" for c in "abcdefghijklmno"]
+
+
+def keys_controls(n: int, *, wide: bool = False) -> list[str]:
+    """N lines a module adds, with labels of 24 characters when WIDE"""
+    labels = [f"line {i + 1:02} " + chr(97 + i) * 18 if wide else f"line {i + 1:02}" for i in range(n)]
+    return [f'host_menuline control "{label[:24]}" {KEYS_CTL[i]}' for i, label in enumerate(labels)]
+
+
+def keys_bind(key: str) -> list[str]:
+    """Enter on the line under the cursor, KEY chosen for it, and what KEY is bound to"""
+    return ["host_key enter", f"host_key {key}", f"bind {key}"]
+
+
+@scene
+def menu_keys_scroll() -> Scene:
+    """Customize Controls with 16 lines a module adds, more than fit above its status bar: it scrolls. Page Down takes
+    the cursor a screen on, to the last lines (the window ends there, with a ^ and no v), Page Up and Home to the first
+    line, End to the last; one step of the mouse wheel from the second line moves the window by three, so that the ^
+    and the v are both in the picture. A key is bound to the line under the cursor after each move."""
+    s = new(menu_keys_scroll, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(16),
+        "menu_keys",
+        "host_key pgdn",
+        *keys_bind("q"),  # row 51
+        "host_key pgup",
+        *keys_bind("r"),  # row 0
+        "host_key end",
+        *keys_bind("t"),  # row 60
+        "host_key home d_arrow",
+        *keys_bind("u"),  # row 1
+        "host_key mwheel_d",
+        *keys_bind("i"),  # row 4, the window from row 3
+        "host_menu",
+    )
+    s.prints += [
+        '"q" = "host_ctl_f"',
+        '"r" = "+attack"',
+        '"t" = "host_ctl_o"',
+        '"u" = "+forward"',
+        '"i" = "+right"',
+        "host_menu depth 1 keys menu",
+    ]
+    return s
+
+
+@scene
+def menu_keys_scroll_keys() -> Scene:
+    """The keys that move Customize Controls' window, with 16 lines a module adds: the mouse wheel by three lines, and
+    a step that ends on an empty row (27, 33 and 44) goes on in its direction; the keypad's End, Home, Page Down and
+    Page Up as the other keys; the same keys in one batch and on consecutive frames give the same line; a scrolling
+    key while a key is chosen for a line is bound as any other and the cursor stays. A key is bound to the line under
+    the cursor after each."""
+    s = new(menu_keys_scroll_keys, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(16),
+        "menu_keys",
+        "host_key " + " ".join(["mwheel_d"] * 8),  # row 24
+        "host_key mwheel_d",  # 27 is empty: row 28
+        *keys_bind("b"),
+        "host_key " + " ".join(["mwheel_d"] * 2 + ["d_arrow"] * 2),  # row 36
+        "host_key mwheel_u",  # 33 is empty: row 32
+        *keys_bind("g"),
+        "host_key " + " ".join(["mwheel_d"] * 3),  # row 41
+        "host_key mwheel_d",  # 44 is empty: row 45
+        *keys_bind("j"),
+        "host_key d_arrow d_arrow",
+        "host_key mwheel_u",  # 44 is empty, going up: row 43
+        *keys_bind("k"),
+        "host_key home mwheel_d mwheel_d pgdn",  # 0, 6, 57 in one batch
+        *keys_bind("l"),
+        "host_key home",
+        "host_key mwheel_d",
+        "host_key mwheel_d",
+        "host_key pgdn",  # the same on consecutive frames
+        *keys_bind("m"),
+        "host_key enter",
+        "host_key pgdn",  # bound to the line, the cursor stays
+        "bind pgdn",
+        *keys_bind("h"),
+        "host_key kp_end",
+        *keys_bind("n"),  # row 60
+        "host_key kp_home",
+        *keys_bind("o"),  # row 0
+        "host_key kp_pgdn",
+        *keys_bind("p"),  # row 51
+        "host_key kp_pgup",
+        *keys_bind("v"),  # row 0
+    )
+    s.prints += [
+        '"b" = "key1"',
+        '"g" = "messagemode2"',
+        '"j" = "host_ctl_x"',
+        '"k" = "use flamethrower"',
+        '"l" = "host_ctl_l"',
+        '"m" = "host_ctl_l"',
+        '"pgdn" = "host_ctl_l"',  # the line the cursor is on, which Page Down did not move
+        '"h" = "host_ctl_l"',
+        '"n" = "host_ctl_o"',
+        '"o" = "+attack"',
+        '"p" = "host_ctl_f"',
+        '"v" = "+attack"',
+    ]
+    return s
+
+
+@scene
+def menu_keys_scroll_removed() -> Scene:
+    """Customize Controls with 8 lines a module adds, one more than fit: Up from the first line goes to the last and
+    Down from the last to the first, the window following. The cursor on the last line, the menu is closed, the lines
+    removed but the first, and the menu opened again: it fits, from its top and with no ^ or v, and the cursor is on the
+    module's line."""
+    s = new(menu_keys_scroll_removed, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(8),
+        "menu_keys",
+        "host_key u_arrow",
+        *keys_bind("q"),  # row 52, the last line
+        "host_key d_arrow",
+        *keys_bind("r"),  # row 0 again
+        "host_key end",
+        "host_key esc",
+        *(f"host_menuline remove control {i}" for i in range(1, 8)),
+        "menu_keys",
+        *keys_bind("s"),  # the cursor is on the line that is left
+        "host_menu",
+    )
+    s.prints += ['"q" = "host_ctl_g"', '"r" = "+attack"', '"s" = "host_ctl_x"', "host_menu depth 1 keys menu"]
+    return s
+
+
+@scene
+def menu_keys_scroll_gamedir() -> Scene:
+    """Customize Controls with the game folder changed and 16 lines of 24 characters a module adds: the note stands to
+    their left, in the same place at the top of the list and when the window is moved to the end of it. A key is bound
+    to the last line."""
+    s = new(menu_keys_scroll_gamedir, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(16, wide=True),
+        "host_menuline gamedir",
+        "menu_keys",
+    )
+    s.cl(200, "host_key end")
+    con(s, 210, *keys_bind("p"))
+    s.prints += ['"p" = "host_ctl_o"']
+    return s
+
+
+@scene
+def menu_keys_fits() -> Scene:
+    """Customize Controls with 7 lines a module adds, as many as fit above its status bar: it does not scroll. Page
+    Down, End and the mouse wheel do nothing (the cursor stays on the first line, which a key is then bound to), and
+    there is no ^ or v."""
+    s = new(menu_keys_fits, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(7),
+        "menu_keys",
+        "host_key pgdn end mwheel_d kp_end",
+        *keys_bind("q"),
+    )
+    s.prints += ['"q" = "+attack"']
     return s
 
 
@@ -1552,6 +3367,45 @@ def tent_weather() -> Scene:
 
 
 @scene
+def tent_spread_zero() -> Scene:
+    """Rain and snow from clouds with no width, no depth, or neither (a spread of 0 across, along, or both): the drops
+    fall on the cloud's line or point."""
+    s = new(tent_spread_zero, frames=450)
+    for k, (sx, sy) in enumerate(((0, 32), (32, 0), (0, 0))):
+        te(s, ENTER + 1 + k, "SNOW", 120 + 30 * k, 128, 100, 20, sx, sy, 64)
+        te(s, ENTER + 4 + k, "RAIN", 120 + 30 * k, 128, 100, 20, sx, sy, 64, 1)
+    flare(s, ENTER + 7)
+    return s
+
+
+@scene
+def tent_counts() -> Scene:
+    """Rain and snow of 1000 drops (the most the original game sends) and of 1500, and steam of 100 steps of 10 puffs
+    (its most) and of 120 steps of 12: the larger counts are cut to the game's most."""
+    s = new(tent_counts, frames=450)
+    for k, cnt in enumerate((1000, 1500)):
+        te(s, ENTER + 1 + k, "SNOW", 128, 128, 100, cnt, 64, 64, 64)
+        te(s, ENTER + 3 + k, "RAIN", 128, 128, 100, cnt, 64, 64, 64, 1)
+    for k, (n, puffs) in enumerate(((100, 10), (120, 12))):
+        te(s, ENTER + 5 + k, "SFXSTEAM", 120, 128, 30, UP, n, puffs, 2, 3, 5)
+    flare(s, ENTER + 7)
+    return s
+
+
+@scene
+def tent_sustain_full() -> Scene:
+    """33 art burns and a burn to a crisp in one frame, then one more art burn in the next: the client keeps 32 of
+    these lights at a time, so the last two of the first frame are dropped."""
+    s = new(tent_sustain_full, frames=450)
+    for k in range(33):
+        te(s, ENTER + 1, "ART_BURN", 40 + 6 * k, 128, 40, 80, 128, 128, 200, 127)
+    te(s, ENTER + 1, "BURN_TO_A_CRISP", 120, 128, 30)
+    te(s, ENTER + 2, "ART_BURN", 120, 128, 40, 80, 128, 128, 200, 127)
+    flare(s, ENTER + 2)
+    return s
+
+
+@scene
 def tent_sprites() -> Scene:
     """The temporary entities that make sprites directly: fire, hot fire and smoke with no delay and with one,
     the second smoke with a zero and a non-zero second position, the fire that goes out, steam, the surface
@@ -1681,3 +3535,841 @@ def mflash_monster_rail() -> Scene:
     mflash(s, f + 1, 1, 1, MZ_RAILGUN)
     te(s, f + 1, "RAILTRAIL", 40, 60, 50, 220, 220, 50, UP)
     return s
+
+
+# ---- the asset sources assembled again at a module's request (qcommon/kpassets.h) ----
+
+# the host's memory source (tests/loaders/assets.c) in front of the folders, supplying x.txt: "hello"
+MEM_HELLO = "mem~x.txt~L~hello|src~0"
+HELLO_LOOK = "host_look x.txt=5:2cf24dba"
+# the host's memory source supplying a model file the server names
+MEM_MODEL = "mem~models/gen/hsonly.md2~L~data|src~0"
+# the host's memory source supplying a map of the map's name, which is not the map's file
+MEM_OTHER_MAP = f"mem~maps/{MAP}.bsp~L~another|src~0"
+# the host's memory source passing the map's own file on (made from the asset the sources after it have)
+MEM_SAME_MAP = f"read~maps/{MAP}.bsp~L~maps/{MAP}.bsp|src~0"
+# the host's memory source with the map's name whose load fails: the file is as good as hidden
+MEM_HIDDEN_MAP = f"mem~maps/{MAP}.bsp~L~x~bad=zero|src~0"
+
+
+@scene
+def reassemble_mid_map() -> Scene:
+    """The list of asset sources is assembled again while the map is in play (the host's source supplies a file it did
+    not before): the call returns 1, the file is there, the world is registered again before the next frame and the
+    game goes on."""
+    s = new(reassemble_mid_map, frames=300)
+    s.cl(100, "host_regs")
+    s.cl(120, f"host_assets {MEM_HELLO}")
+    s.cl(121, "host_reassemble")
+    s.cl(122, "host_look x.txt")
+    s.cl(200, "host_regs")
+    s.cl(201, "host_state")
+    s.prints += ["host_regs 1", "host_reassemble 1", HELLO_LOOK, "host_regs 2", "host_state client 4 server 2"]
+    return s
+
+
+@scene
+def reassemble_map_mismatch() -> Scene:
+    """The list is assembled again with a source that supplies another file under the map's name: the map's file no
+    longer has the server's checksum, so the client's next registration ends the connection with the connection's
+    message, and the server this program runs stops, as after any error."""
+    s = new(reassemble_map_mismatch, frames=300)
+    s.cl(100, f"host_assets {MEM_OTHER_MAP}")
+    s.cl(101, "host_reassemble")
+    s.cl(150, "host_state")
+    s.prints += [
+        "host_reassemble 1",
+        "ERROR: Local map version differs from server: -642894682 != '1188982516'",
+        "host_state client 1 server 0",
+    ]
+    return s
+
+
+@scene
+def reassemble_hud() -> Scene:
+    """A reassembly asked for from HudDrawing, while the frame is drawn, is refused: the call returns 0 with its
+    line, and nothing is reloaded."""
+    s = new(reassemble_hud, frames=300)
+    s.cl(100, f"host_assets {MEM_HELLO}")
+    s.cl(101, "host_hudreassemble")
+    s.cl(200, "host_regs")
+    s.prints += [
+        "asset sources: a reassembly is refused while a frame is being drawn",
+        "host_hudreassemble 0",
+        "host_regs 1",
+    ]
+    return s
+
+
+@scene
+def reassemble_handshake() -> Scene:
+    """The list is assembled again when the client is connected and has not begun its precache: the call returns 1,
+    the file the host's source supplies is there for the precache, and the map is loaded once."""
+    s = new(reassemble_handshake, frames=300)
+    s.sv(0, "model", "models/gen/hsonly.md2")
+    s.cl(2, f"host_assets {MEM_MODEL}")
+    s.cl(3, "host_state")
+    s.cl(3, "host_reassemble")
+    s.cl(250, "host_regs")
+    s.cl(250, "host_look models/gen/hsonly.md2")
+    s.prints += [
+        "host_state client 3 server 2",
+        "host_reassemble 1",
+        "host_regs 1",
+        "host_look models/gen/hsonly.md2=4:3a6eb079",
+    ]
+    return s
+
+
+@scene
+def reassemble_handshake_portal() -> Scene:
+    """The list is assembled again when the client is connected and has not begun its precache, on a listen server with
+    an area portal open (the far room's entity is in the frames): the client's load of the map keeps the server's map,
+    so the portal stays as it was, and the map's file in the new list, the same bytes, passes the check of the
+    registration that follows."""
+    s = new(reassemble_handshake_portal, frames=300)
+    s.sv(0, "spawn", 3, BOX, 384, 128, 0)
+    s.sv(0, "spawn", 4, TWOBOX, 160, 128, 0)
+    s.sv(0, "portal", 1, "open")
+    s.cl(2, f"host_assets {MEM_SAME_MAP}")
+    s.cl(3, "host_reassemble")
+    s.cl(250, "host_regs")
+    s.cl(250, "host_state")
+    s.prints += ["host_reassemble 1", "host_regs 1", "host_state client 4 server 2"]
+    return s
+
+
+@scene
+def reassemble_handshake_map_mismatch() -> Scene:
+    """The list is assembled again at the handshake of a listen game with a source that supplies another file under the
+    map's name. The client's load of the map keeps the server's map, so the load itself passes; the check of the file in
+    the new list, which the registration makes, ends the connection, and the server this program runs stops too."""
+    s = new(reassemble_handshake_map_mismatch, frames=300)
+    s.sv(0, "portal", 1, "open")
+    s.cl(2, f"host_assets {MEM_OTHER_MAP}")
+    s.cl(3, "host_reassemble")
+    s.cl(150, "host_state")
+    s.prints += [
+        "host_reassemble 1",
+        "ERROR: Local map version differs from server: -642894682 != '1188982516'",
+        "host_state client 1 server 0",
+    ]
+    return s
+
+
+@scene
+def reassemble_map_hidden() -> Scene:
+    """The list is assembled again with a source that hides the map's file (the source has the name and cannot load it):
+    the file is missing, which the check of the registration counts as a mismatch, so the connection ends with the same
+    message and the server this program runs stops."""
+    s = new(reassemble_map_hidden, frames=300)
+    s.cl(100, f"host_assets {MEM_HIDDEN_MAP}")
+    s.cl(101, "host_reassemble")
+    s.cl(150, "host_state")
+    s.prints += [
+        "host_reassemble 1",
+        "ERROR: Local map version differs from server: 0 != '1188982516'",
+        "host_state client 1 server 0",
+    ]
+    return s
+
+
+# ---- the client over KPNP (needs a build with the KPNP library) ----
+# Each scene runs with two client slots, deathmatch, sv_kpnp 1 and cl_kpnp 1 (play.py), and fails unless the client's
+# log holds a kpkt line, that is, unless the connection really was KPNP. Unless a scene says otherwise it is played
+# again over protocol 32 (cl_kpnp 0, the same settings) and the two logs are compared with kpnp.rules.
+
+KPNP_FIRST = 4  # the first entity number a KPNP scene uses (1 and 2 are the client slots, 3 the map's door)
+
+
+def new_kpnp(f: Callable[[], Scene], frames: int = FRAMES, *, twin: bool = True) -> Scene:
+    """a KPNP scene described by the function's docstring. twin=False for a scene in which the KPNP client and the
+    protocol 32 client are meant to differ. The client must still be in the game near the end of the scene: a
+    connection the client closes early leaves kpkt lines and would pass."""
+    s = new(f, frames)
+    s.kpnp, s.twin = True, twin
+    s.cl(frames - 5, "host_state")
+    s.prints.append("host_state client 4 server 2")
+    return s
+
+
+@scene
+def kpnp_entities() -> Scene:
+    """Entities over KPNP: one spawned with the map and one in the game, one that moves, turns and animates, a model and
+    a skin that change, one that fades and grows, one removed and spawned again under its number, model parts that
+    change, and one whose directional lights change."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_entities, frames=300)
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(0, "spawn", k + 1, ANIM, 220, 60, 0)
+    s.sv(5, "glide", k, 0, 8, 0, 0, 0, 0, 18)
+    s.sv(8, "set", k + 1, "effects", EF_ANIM_ALL)
+    for f in range(1, 9):
+        s.sv(8 + f, "set", k + 1, "frame", f % 8)
+    s.sv(10, "spawn", k + 2, TWOBOX, 200, 160, 0)
+    s.sv(11, "glide", k + 2, 0, 0, 0, 0, 15, 0, 20)
+    s.sv(12, "spawn", k + 3, CUBE, 180, 200, 8)
+    s.sv(14, "set", k + 2, "skin", 1)
+    s.sv(15, "set", k + 2, "model", BALL)
+    for f in range(1, 7):
+        s.sv(15 + f, "set", k + 3, "alpha", f"{abs(3 - f) / 3:.2f}")
+        s.sv(15 + f, "set", k + 3, "scale", f"{0.25 + f / 8:.2f}")
+    s.sv(18, "remove", k)
+    s.sv(20, "spawn", k, CUBE, 170, 64, 0)
+    s.sv(24, "remove", k + 3)
+    s.sv(26, "spawn", k + 4, TWOBOX, 190, 128, 0)
+    s.sv(26, "set", k + 4, "part", 0, TWOBOX, 0)
+    s.sv(26, "set", k + 4, "part", 1, BOX, 0)
+    s.sv(30, "set", k + 4, "part", 2, CUBE, 0)
+    s.sv(34, "set", k + 4, "part", 0, TWOBOX, 1)
+    s.sv(38, "set", k + 4, "part", 1, BALL, 0)
+    s.sv(40, "spawn", k + 5, BALL, 230, 128, 0)
+    s.sv(40, "set", k + 5, "lighting", 0, 5)  # the stub game's verb: the indexes of the entity's directional lights
+    s.sv(44, "set", k + 5, "lighting", 2)
+    s.sv(48, "set", k + 5, "lighting")
+    return s
+
+
+@scene
+def kpnp_player() -> Scene:
+    """The player over KPNP: walks forward and to the side, jumps, crouches and stands, turns and looks with the keys.
+    The client predicts each command and the server's snapshots confirm it: on a level floor the client's prediction
+    misses nothing."""
+    s = new_kpnp(kpnp_player, frames=400)
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    for frame, command in (
+        (140, "+forward"), (170, "-forward"), (175, "+moveright"), (195, "+forward"), (215, "-moveright"),
+        (225, "-forward"), (230, "+moveup"), (240, "-moveup"), (270, "+movedown"), (295, "-movedown"),
+        (310, "+left"), (330, "-left"), (335, "+right"), (355, "-right"), (360, "+lookup"), (370, "-lookup"),
+    ):  # fmt: skip
+        s.cl(frame, command)
+    s.never.append("prediction miss")
+    return s
+
+
+@scene
+def kpnp_effects() -> Scene:
+    """Effects over KPNP: sounds from an entity, from the player and at a position, with their channels, volumes and
+    time offsets; a temporary entity; the muzzle flash of the player's weapons."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_effects)
+    s.home_files["sound/gen/tick.wav"] = wav()
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(ENTER, "sound", k, 0, "gen/tick.wav", 1, 1, 0)
+    s.sv(ENTER + 2, "sound", 1, 1, "gen/tick.wav", 0.5, 0, 0)
+    s.sv(ENTER + 4, "sound", k, 2, "gen/tick.wav", 1, 2, 0.1)
+    s.sv(ENTER + 6, "psound", 120, 128, 40, 0, "gen/tick.wav", 1, 1)
+    te(s, ENTER + 8, "ROCKET_EXPLOSION", 140, 128, 40)
+    te(s, ENTER + 10, "GUNSHOT", 100, 90, 40, UP)
+    for i, weapon in enumerate((MZ_MACHINEGUN, MZ_SHOTGUN, MZ_PISTOL, MZ_PISTOL | MZ_SILENCED)):
+        mflash(s, ENTER + 12 + 2 * i, 1, 1, weapon)
+    return s
+
+
+@scene
+def kpnp_hud() -> Scene:
+    """What the server tells the player over KPNP: prints of each level, a print to the player, centre prints, the
+    layout, the inventory, the stats, the status bar's program, a line the client says that comes back as chat, and
+    configuration strings set in the middle of the level."""
+    s = new_kpnp(kpnp_hud)
+    s.sv(ENTER, "print", PRINT_LOW, "a low print")
+    s.sv(ENTER + 1, "print", PRINT_MEDIUM, "a medium print")
+    s.sv(ENTER + 2, "print", PRINT_HIGH, "a high print")
+    s.sv(ENTER + 3, "print", PRINT_CHAT, "someone: a chat line")
+    s.sv(ENTER + 4, "cprint", "a print to the player alone")
+    s.sv(ENTER + 5, "center", "one line in the centre")
+    s.sv(ENTER + 9, "center", "three lines\nin the centre\nof the screen")
+    s.sv(ENTER + 12, "image", "/pics/gen_icon.tga")
+    s.sv(ENTER + 13, "ps", "stat", STAT_LAYOUTS, 1)
+    s.sv(ENTER + 13, "layout", "xv 32 yv 16 string scene xv 32 yv 32 picn /pics/gen_icon.tga")
+    s.sv(ENTER + 15, "inventory", 1, 5, 7, 1, 40, 250)
+    for i in range(6):
+        s.sv(ENTER + 16 + i, "ps", "stat", STAT_HEALTH, 100 - 15 * i)
+        s.sv(ENTER + 16 + i, "ps", "stat", STAT_AMMO, 50 - 3 * i)
+    s.sv(ENTER + 16, "ps", "stat", STAT_AMMO_ICON, 1)
+    s.sv(ENTER + 18, "ps", "stat", STAT_FRAGS, 3)
+    s.sv(ENTER + 23, "cs", "statusbar", 0, "xv 0 yb -24 string scene xl 8 yt 40 num 3 1")
+    s.sv(ENTER + 25, "layout", "xv 64 yv 48 string changed")
+    s.sv(ENTER + 27, "inventory", 1, 4, 40, 249, 41, 3)
+    s.sv(ENTER + 30, "cs", "general", 0, "set in the middle of the level")
+    s.sv(ENTER + 31, "cs", "light", 1, "az")
+    s.sv(ENTER + 32, "cs", "name", 0, "renamed")
+    s.sv(ENTER + 33, "model", ANIM)
+    s.sv(ENTER + 34, "spawn", KPNP_FIRST, ANIM, 180, 128, 0)
+    s.sv(ENTER + 36, "ps", "stat", STAT_LAYOUTS, 0)
+    s.cl(120, "say first line of the scene")
+    s.prints += [
+        "unnamed: first line of the scene",
+        "a low print",
+        "a medium print",
+        "a high print",
+        "someone: a chat line",
+        "a print to the player alone",
+    ]
+    return s
+
+
+@scene
+def kpnp_stuff() -> Scene:
+    """One stuffed message over KPNP holds a say (the client sends it back with cmd), a bind, a sound to play and an
+    exec: the say reaches the server and comes back as a chat print, the bind and the exec are discarded with a line
+    (the bind is not in the list of binds, the exec's file does not run), and the sound is registered. The message is
+    not played over protocol 32, whose client runs the bind and the exec."""
+    s = new_kpnp(kpnp_stuff, twin=False)
+    s.home_files["kpnp_stuffed.cfg"] = "set kpnp_ran 1\n"
+    s.cl(5, "set kpnp_ran 0")
+    s.sv(ENTER, "stuff", "cmd say stuffed say\nbind j +moveup\nplay gen/stuffed.wav\nexec kpnp_stuffed.cfg\n")
+    s.cl(150, "kpnp_ran")
+    s.cl(160, "bindlist")
+    s.cl(170, "soundlist")
+    s.prints += [
+        "unnamed: stuffed say",
+        'The server\'s command "bind" is not run: a KPNP connection runs no console text from the server',
+        '"kpnp_ran" is "0"',
+        "  not loaded  : gen/stuffed.wav",
+    ]
+    s.never += ['"kpnp_ran" is "1"', 'j "+moveup"']
+    return s
+
+
+@scene
+def kpnp_kingpin() -> Scene:
+    """Kingpin's own state over KPNP, against the protocol 32 twin: the level's two fogs (density and colour), a light
+    flare and two junior lights, set before the client loads the level, an entity lit by the junior lights, one with
+    second render flags (renderfx2) and a light flare set in the middle of the level."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_kingpin)
+    s.sv(0, "cs", "density", 0, "0.0025")
+    s.sv(0, "cs", "fogval", 0, "0.5 0.4 0.3")
+    s.sv(0, "cs", "density2", 0, "0.001")
+    s.sv(0, "cs", "fogval2", 0, "0.2 0.2 0.6")
+    s.sv(0, "cs", "lightflare", 0, "1 2 160 96 64 24")
+    s.sv(0, "cs", "junior", 0, "160 96 48 1 0.5 0.25 200 0")
+    s.sv(0, "cs", "junior", 1, "220 128 48 0.25 0.5 1 150 0")
+    s.sv(0, "spawn", k, BALL, 180, 112, 0)
+    s.sv(0, "set", k, "lighting", 0, 1)
+    s.sv(0, "spawn", k + 1, BOX, 200, 64, 0)
+    s.sv(ENTER, "set", k + 1, "renderfx2", RF2_PASSLIGHT)
+    s.sv(ENTER + 4, "cs", "lightflare", 1, "1 1 200 64 72 16")
+    return s
+
+
+@scene
+def kpnp_old_origin() -> Scene:
+    """An entity's old origin over KPNP, against the protocol 32 twin: a beam, whose old origin is its other end, moved
+    each frame; an entity that teleports with its event, one moved more than 512 units without one, and one spawned
+    during the level where it stays; the player teleports. A KPNP row carries a beam's old origin and no other's; the
+    client takes the others from the origins, as protocol 32's client does for an entity it shows already."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_old_origin)
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(0, "spawn", k + 1, CUBE, 200, 160, 0)
+    s.sv(0, "set", k + 1, "renderfx", RF_BEAM)
+    s.sv(0, "set", k + 1, "frame", 4)  # a beam's width
+    for f in range(ENTER, ENTER + 12):
+        s.sv(f, "set", k + 1, "origin", 200 + 2 * (f - ENTER), 160, 0)
+        s.sv(f, "set", k + 1, "old_origin", 120, 96 + 4 * (f - ENTER), 16)
+    s.sv(ENTER + 2, "set", k, "origin", 176, 96, 0)
+    s.sv(ENTER + 4, "set", k, "origin", 120, 200, 0)
+    s.sv(ENTER + 4, "event", k, EV_OTHER_TELEPORT)
+    s.sv(ENTER + 6, "set", k, "origin", 760, 200, 0)
+    s.sv(ENTER + 8, "spawn", k + 2, BALL, 180, 128, 0)
+    s.sv(ENTER + 10, "teleport", 128, 128, 24)
+    return s
+
+
+@scene
+def kpnp_stuff_macro() -> Scene:
+    """A stuffed command for the server holds cvar macros: the client fills them in before it sends the command, as
+    the protocol 32 client does (the server's say shows the player's value), and refuses the player's private cvar, so
+    the password is not sent. Both clients show the same lines (the twin of stuff_refused's last two commands)."""
+    s = new_kpnp(kpnp_stuff_macro)
+    s.cl(20, "set rcon_password kpsecret")
+    s.cl(21, "set kpshared visible")
+    s.sv(ENTER, "stuff", "cmd say $rcon_password\ncmd say shared $kpshared\n")
+    s.prints += [
+        "rcon_password can only be used locally: cmd say $rcon_password",
+        "unnamed: shared visible",
+    ]
+    s.never += ["kpsecret", "$kpshared"]
+    return s
+
+
+@scene
+def kpnp_print_spoof() -> Scene:
+    """A refusal print arrives from an address other than the server's while the client is connecting (host_spoof, a
+    command of the host that puts a connectionless datagram in the client's queue from the given address; the first
+    log shows its print between the connect and the server's answer): the text is shown and the attempt goes on, so
+    the client enters the game over KPNP. No twin: a print from another address in the frame the client enters comes
+    before the server's "entered the game" over protocol 32 and after it over KPNP."""
+    s = new_kpnp(kpnp_print_spoof, twin=False)
+    for frame in range(1, 7):  # the attempt is open in frame 2; the others show the print does no harm before or after
+        s.cl(frame, 'host_spoof 127.0.0.1:27999 print "Server is full"')
+    s.prints.append("Server is full")
+    s.never += ["The server refused the connection.", "The server's answer cannot be used with KPNP"]
+    return s
+
+
+@scene
+def kpnp_table_bound() -> Scene:
+    """The client's bound on a server's table: from the second level on the server declares kp.models with more
+    entries than the client holds (host_kpnp_widen, a setting of the host that widens one table the server declares).
+    The client refuses that level with a line naming the table and leaves; the first level is played as usual. (The
+    server runs in the client's process, and a client with no connection joins its own server again, so it is refused
+    again each time.)"""
+    s = new(kpnp_table_bound)
+    s.kpnp, s.twin = True, False
+    s.cl(5, 'set host_kpnp_widen "kp.models 1024"')
+    s.sv(ENTER + 10, "changemap", MAP)
+    s.prints.append("kp.models has 1024 entries, the most held is 256")
+    return s
+
+
+@scene
+def kpnp_sound_pitch() -> Scene:
+    """The client's bound on a sound's pitch: a sound of a few samples on the voice channel with the time offset
+    -0.00001 (voice_test 0.00001 has the server give every voice sound that pitch), closer to 0 than protocol 32's
+    smallest step. The client plays it without a pitch change, as protocol 32's byte gives, and stays in the game."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_sound_pitch)
+    s.home_files["sound/gen/short.wav"] = wav(ms=2)
+    s.cl(5, "set voice_test 0.00001")
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(ENTER, "sound", k, 2, "gen/short.wav", 1, 1, 0)
+    return s
+
+
+@scene
+def kpnp_rcon() -> Scene:
+    """An rcon command on a KPNP connection reaches this server (its password goes to the address of the server the
+    client is connected to): the server runs echo and the output comes back as a print."""
+    s = new_kpnp(kpnp_rcon)
+    s.cl(5, "set rcon_password kpsecret")
+    s.cl(130, "rcon echo the rcon command reached the server")
+    s.prints.append("the rcon command reached the server ")  # echo ends each word with a space
+    s.never.append("Bad rcon_password")  # (the server's own "Rcon from" line holds the password: one process)
+    return s
+
+
+# ---- the client over KPNP: maps protocol 32 cannot play, a level change, a starved link, a crowd ----
+
+
+# the close lines of a normal run: no fault, no failure to hold a snapshot, no protocol error, no snapshot dropped
+CLOSED_NORMAL = [
+    r"ev=kpnp\.closed .*cause=(fault|cannot_hold)",
+    r"ev=kpnp\.closed .*reason=(cannot_hold|protocol)",
+    r"ev=kpnp\.closed conn=\S+ client=.* snaps_dropped=[1-9]",
+]
+CLIENT_CLOSED = r"ev=kpnp\.closed server="
+ENTERED = "unnamed entered the game"  # the stub game's print when the player's ClientBegin runs
+
+
+def in_the_rooms(s: Scene, k: int) -> None:
+    """the area portal of gen_areas between rooms 0 and 1 opens and closes with a box in room 1 and one in room 0, and
+    the player stands in room 1 (as qbsp_areas_walk does), from server frame ENTER on"""
+    s.sv(0, "spawn", k, BOX, room_x(1), 128, 0)
+    s.sv(0, "spawn", k + 1, TWOBOX, room_x(0), 128, 0)
+    s.sv(0, "portal", 1, "open")
+    s.sv(ENTER + 2, "portal", 1, "closed")
+    s.sv(ENTER + 6, "portal", 1, "open")
+
+
+@scene
+def kpnp_qbsp_areas() -> Scene:
+    """A QBSP map with 3,001 areas over KPNP: the player starts in room 1 of gen_areas and walks through the rooms while
+    the area portal between rooms 0 and 1 opens and closes. A snapshot carries the whole run of area bits, 376 bytes,
+    where protocol 32 holds 255: every frame line of the client shows the length, the renderer is given the same
+    length, and the client is not dropped. No twin: protocol 32 carries 255 of the 376 bytes."""
+    s = new_kpnp(kpnp_qbsp_areas, twin=False)
+    s.map = MAP_AREAS
+    in_the_rooms(s, KPNP_FIRST)
+    along_the_map(s, (room_x(1), 128, 40))
+    s.frame_text = " areabytes=376"
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_qbsp_rooms() -> Scene:
+    """A QBSP map that protocol 32 clients cannot play, gen_rooms_q (gen_rooms in the QBSP layout), over KPNP, the
+    player walking and an area portal opening and closing between the rooms; both protocols carry the map's one byte of
+    area bits. The twin is the protocol 32 client of the same process, which the server admits on a map that is not
+    open to protocol 32 clients: the two logs differ only as kpnp.rules allows."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_qbsp_rooms)
+    s.map = MAP_QBSP
+    s.sv(0, "spawn", k, BOX, 384, 128, 0)
+    s.sv(0, "spawn", k + 1, TWOBOX, 160, 128, 0)
+    s.sv(0, "portal", 1, "open")
+    s.sv(ENTER + 2, "portal", 1, "closed")
+    s.sv(ENTER + 6, "set", k, "frame", 2)
+    s.sv(ENTER + 8, "portal", 1, "open")
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
+    along_the_map(s, (64, 128, 40))
+    s.never.append("prediction miss")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_level_change() -> Scene:
+    """Level changes in the middle of a KPNP connection (gamemap), from gen_rooms, with a few areas and one byte of area
+    bits, to gen_areas, with 3,001 areas and 376, twice, the second three server frames after the first while nothing
+    the server sends reaches the client (host_netdrop): the client reads the third level's LEVEL with the second's,
+    before it can enter the second, and its entry of the second is refused as replaced, which is no error. The
+    connection stays (the client's kpnp.level events have the serials 2 and 3, and it has one kpnp.closed event, at the
+    end), the client loads the new map, its frames carry the 376 bytes of area bits and its prediction misses nothing
+    on the floor. The shorter run of the first level must not be read as the new one's. No twin: protocol 32 carries
+    255 of the 376 bytes."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_level_change, frames=550, twin=False)
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(5, "glide", k, 0, 8, 0, 0, 0, 0, 18)
+    s.sv(ENTER + 10, "changemap", MAP_AREAS)
+    # the second level's only line, after its spawn (a line run as a level spawns waits for a client's begin): the
+    # client hears nothing of it meanwhile, so it reads the third's LEVEL with the second's
+    s.sv(3, "changemap", MAP_AREAS)
+    s.cl(160, "host_netdrop 600")
+    in_the_rooms(s, k)  # (the third level's lines)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", room_x(1), 128, 40)
+    s.cl(350, "set cl_showmiss 1")  # after the player is placed on the new map: a placement is not a miss
+    for frame, command in ((360, "+forward"), (400, "-forward"), (405, "+moveright"), (450, "-moveright")):
+        s.cl(frame, command)
+    s.last_frame_text = " areabytes=376"
+    s.never.append("prediction miss")
+    s.prints += [ENTERED, "host_netdrop 600"]
+    s.log += [
+        r"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*gen_areas",
+        r"ev=kpnp\.level conn=\S+ server=\S+ serial=3 map=\S*gen_areas",
+    ]
+    s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 3  # the three levels, on one connection
+    s.log_count[CLIENT_CLOSED] = 1  # the connection is closed once, at the end
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_starved() -> Scene:
+    """A starved link: for four seconds, longer than the library's 32 snapshots at ten a second, nothing the server
+    sends reaches the client (host_netdrop; what the client sends does). The client takes in no new frame, still draws
+    the last one's entities each frame, and stays in the game and connected (the library gives a connection up after
+    thirty seconds of silence at least); frames resume after, and the client's close line counts the snapshots it
+    missed. No twin: protocol 32 loses what arrives over the same four seconds differently."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_starved, frames=800, twin=False)
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(5, "glide", k, 0, 8, 0, 0, 0, 0, 18)
+    s.sv(0, "spawn", k + 1, TWOBOX, 200, 160, 0)
+    s.sv(65, "glide", k, 0, -4, 0, 0, 0, 0, 40)  # after the link is up again
+    s.cl(200, "host_netdrop 4000")
+    s.prints.append("host_netdrop 4000")
+    s.gap_ticks = 350  # (the host's frames are 10 ms)
+    s.log += [CLIENT_CLOSED + r".* snaps_missed=[1-9]"]
+    s.log_count[CLIENT_CLOSED] = 1
+    s.log_never += [r"ev=kpnp\.closed .*cause=(timeout|fault|cannot_hold)", r"ev=kpnp\.closed .*reason=protocol"]
+    return s
+
+
+@scene
+def kpnp_stuff_begin() -> Scene:
+    """A game stuffs "cmd begin" to a KPNP client, as a mod's code written for protocol 32 may: the client forwards it
+    to the server (it is a command of the console), and the server ignores it: the player's ClientBegin runs once, and
+    the server's close line counts one sign-on command ignored. No twin: over protocol 32 the command begins the
+    game again."""
+    s = new_kpnp(kpnp_stuff_begin, twin=False)
+    s.sv(ENTER, "stuff", "cmd begin\n")
+    s.once.append(ENTERED)
+    s.log += [r"ev=kpnp\.closed conn=\S+ client=.* signon_ignored=1( |$)"]
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_crowd() -> Scene:
+    """A crowd over KPNP: 150 entities glide in one room from the client's entry to the end of the scene, every one
+    changing in every snapshot. The client's frames follow what arrives. The scene has its own hash; the numbers of its
+    protocol 32 twin are reported (twinstats.py) and its log's differences from the twin's are shown, not failed on.
+    The client is the server's local one, whose rate the library does not apply (KP-RFC 0003 4.8), so nothing is held
+    back here: the held-back snapshots of a crowd are the twin runs' and the play-test's to show."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_crowd)
+    s.report_twin = True
+    for i in range(150):
+        column, row = i % 10, i // 10
+        x, y = 90 + 12 * column, 50 + 10 * row
+        s.sv(0, "spawn", k + i, BOX, x, y, 0)
+        sign = 1 if i % 2 else -1
+        s.sv(ENTER, "glide", k + i, 0.2 * sign, 0.1 * -sign, 0.05 * sign, 0, 4 * sign, 0, 100)
+    s.log_never += [r"ev=kpnp\.closed .*cause=(fault|cannot_hold)", r"ev=kpnp\.closed .*reason=(cannot_hold|protocol)"]
+    return s
+
+
+@scene
+def kpnp_vis_long() -> Scene:
+    """The client's bound on a snapshot's area bits: on gen_areas (3,001 areas, 376 bytes of area bits) the client is
+    made to count 8 areas in its map from the start (host_areas, a setting of the host that the map's area count reads,
+    set after the server has sized its frames for the map), as a client whose map has fewer areas than the server's
+    would. The client closes the connection at its first snapshot with a line naming the length and the areas, and
+    reads nothing of the run. The setting is then taken back, and the client, which joins its own server again, plays
+    on a new connection (no twin)."""
+    s = new_kpnp(kpnp_vis_long, twin=False)
+    s.map = MAP_AREAS
+    s.cl(5, "set host_areas 8")
+    s.cl(60, "set host_areas 0")  # after the first close
+    s.prints.append("the snapshot's area bits are 376 bytes, the map has 8 areas")
+    s.log += [CLIENT_CLOSED + r".* reason=cannot_hold "]
+    return s
+
+
+# ---- the client over KPNP on a wide level (the extension KP_DRAFT_MOVE_WIDE_1): positions past 4,096 units ----
+
+MAP_WIDE = "gen_wide"  # a corridor along x from -40,000 to 40,000, 256 wide and high (y and z 0 to 256)
+WIDE = (-40000, 0, 0, 40000, 256, 256)  # the stub game's wide line: the level that spawns next is declared wide
+WIDE_SINGLE = ("deathmatch 0", "maxclients 1", "sv_kpnp 0")  # a single player game: the host's own player only
+
+
+def new_wide(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
+    """a KPNP scene on gen_wide, declared wide as it spawns, with no protocol 32 twin (a wide level refuses protocol 32
+    clients); the connection ends normally"""
+    s = new_kpnp(f, frames, twin=False)
+    s.map = MAP_WIDE
+    s.sv(0, "wide", *WIDE)
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_wide_walk() -> Scene:
+    """The player walks along gen_wide's corridor from x = 3,950 past 4,096 units, where protocol 32's 16-bit position
+    ends: the server moves it through the extension, the snapshots carry the position whole, and the client predicts
+    each command with the wide move and misses no more than over kp.pmove (kpnp_player): nothing on a level floor. The
+    last frame holds the position past 16 bits (pmw=)."""
+    s = new_wide(kpnp_wide_walk, frames=400)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 3950, 128, 40)
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
+    s.cl(140, "+forward")
+    s.cl(300, "-forward")
+    s.never.append("prediction miss")
+    s.last_frame_text = " pmw="
+    return s
+
+
+@scene
+def kpnp_wide_view() -> Scene:
+    """The view at x = 30,000 of gen_wide, with a box in front of the player: the player's position in the frames
+    (pmw=), the view's origin and the box are where the server put them, not cut to 16 bits."""
+    s = new_wide(kpnp_wide_view)
+    s.sv(0, "spawn", KPNP_FIRST, BOX, 30100, 128, 0)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 30000, 128, 40)
+    s.last_frame_text = " pmw=240000,1024,"
+    return s
+
+
+@scene
+def kpnp_wide_tent() -> Scene:
+    """Two temporary entities near x = 20,000 of gen_wide, beside the player: the server sends the game's messages as
+    GAMEDATA (the items of its write calls) and the client reads each position whole, where protocol 32's short would
+    wrap. The connection stays open."""
+    s = new_wide(kpnp_wide_tent)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 20000, 128, 40)
+    te(s, ENTER + 4, "ROCKET_EXPLOSION", 20100, 128, 40)
+    te(s, ENTER + 8, "ROCKET_EXPLOSION", 20060, 90, 40)
+    s.last_frame_text = " pmw=160000,1024,"
+    return s
+
+
+@scene
+def kpnp_wide_none() -> Scene:
+    """A level whose movement the client does not know (host_kpnp_movement: the server names kp.pmove.test, with no
+    identity): the client stays connected and does not predict; the player walks by the server's frames alone."""
+    s = new_kpnp(kpnp_wide_none, twin=False)
+    s.settings = ("host_kpnp_movement kp.pmove.test",)  # before the level starts
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    s.cl(140, "+forward")
+    s.cl(190, "-forward")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_wide_listen() -> Scene:
+    """A listen server with sv_kpnp 0 (a deathmatch for two) starts a wide level: the server object is made for the
+    local client alone, the console says that the local client plays the level over KPNP and that only the host can
+    join, and the host's player joins over KPNP through the in-memory loopback and is in the game at the end."""
+    s = new_wide(kpnp_wide_listen)
+    s.settings = ("sv_kpnp 0",)
+    s.prints += [
+        "The map gen_wide uses wide movement: the local client plays it over KPNP.",
+        "This level uses wide movement: only the host can join (KPNP is off for other machines).",
+        ENTERED,
+    ]
+    return s
+
+
+@scene
+def kpnp_wide_classic_range() -> Scene:
+    """A classic level's player row with a position beyond 16 bits (host_kpnp_far: the server adds 300,000 eighths to
+    the x it writes): the client cannot hold it on a level of kp.pmove, closes the connection with CANNOT_HOLD and a
+    line naming the position, and takes nothing of the snapshot. The setting is then taken back, and the client, which
+    joins its own server again, plays on a new connection."""
+    s = new_kpnp(kpnp_wide_classic_range, twin=False)
+    s.cl(5, "set host_kpnp_far 300000")
+    s.cl(60, "set host_kpnp_far 0")  # after the first close
+    s.prints.append(
+        "the player: a position of 301024,1024,256 or a velocity of 0,0,0 eighths, beyond the classic move's 16 bits"
+    )
+    s.log += [CLIENT_CLOSED + r".* reason=cannot_hold "]
+    return s
+
+
+@scene
+def kpnp_wide_single() -> Scene:
+    """A single player game (maxclients 1, sv_kpnp 0) that goes from a classic level to a wide one: the host's player
+    joins gen_rooms over protocol 32, a pause and its end, then gamemap to gen_wide, which is declared wide: the server
+    tells the game the player left (ClientDisconnect), sends the client a reconnect, and the client joins the wide level
+    over KPNP through the in-memory loopback (the game hears ClientConnect and ClientBegin again). On the wide level a
+    pause and its end, then a save and a load of it (the stub game asks for the level the load spawns to be declared
+    wide again); the client joins the loaded level over KPNP and is in the game at the end."""
+    s = new_kpnp(kpnp_wide_single, frames=1100, twin=False)
+    s.settings = WIDE_SINGLE
+    s.p32_first = True
+    s.cl(60, "pause")
+    s.cl(80, "pause")
+    s.sv(ENTER + 5, "changemap", MAP_WIDE)
+    s.sv(0, "wide", *WIDE)
+    s.sv(5, "wide", *WIDE)  # for the level the load spawns
+    s.sv(30, "ps", "stat", 1, 100)  # STAT_HEALTH, once the player is in again: a player who is not dead can be saved
+    s.cl(600, "pause")
+    s.cl(630, "pause")
+    s.cl(680, "save wide1")
+    s.cl(760, "load wide1")
+    s.prints.append(ENTERED)
+    s.log += [CLIENT_CLOSED]
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+# ---- the client over KPNP with a movement module's modes (qcommon/kpmovecode.h): the example vehicle module ----
+# The server runs the example module of tests/movecode/vehicle, which declares two movement types of its own, 16 (a car)
+# and 17 (a bike), and a state record; the stub game puts the player in one with ps pm_type. The client is the server's
+# local one, so it predicts with the server's own module, from the state words of each snapshot's player row.
+
+VEHICLE_PATH = "movecode/vehicle.wasm"  # the module's file in the home folder's main folder, and the sv_movement value
+PM_CAR, PM_BIKE = 16, 17  # the example module's movement types
+VEHICLE_START = (64, 128, 40)  # where the player is put in the vehicle (kpnp_player's place)
+DRIVE_FRAMES = 360  # the host frames of a scene that drives once from frame 140
+# a line the client prints with cl_showmiss 1 (client/cl_pred.c), as the structured log holds it: a print's record
+PREDICTION_MISSED = r'ev=print msg="prediction miss on \d+: '
+
+
+def with_vehicle(s: Scene) -> None:
+    """the server runs the example vehicle module: its file in the home folder and sv_movement naming it, one of the
+    scene's settings, so that it is set before the game starts, which is when the server reads it. The server's console
+    names the module it loaded, no step of it fails on either side (movelevel's line), and the client predicts"""
+    data = modfile.vehicle_bytes()
+    s.settings += (f"sv_movement {VEHICLE_PATH}",)
+    s.home_files[VEHICLE_PATH] = data
+    s.prints.append(f"Movement module {VEHICLE_PATH} loaded ({len(data)} bytes, SHA-256 {modfile.sha256_hex(data)})")
+    s.never += ["Movement module: a step failed", "No movement prediction for this level"]
+
+
+def in_vehicle(s: Scene, mode: int, origin: tuple[float, float, float]) -> None:
+    """the stub game puts the player in the module's movement type mode at origin, with gravity, from server frame
+    ENTER of the scene's map so far"""
+    s.sv(ENTER, "ps", "pm_type", mode)
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", *origin)
+
+
+def drive(s: Scene, start: int) -> None:
+    """the player drives from host frame start: throttle (forward), a turn to the left and one to the right (the side
+    keys steer), the throttle let go, then back held, which brakes and then reverses, until 165 frames after start"""
+    for offset, command in (
+        (0, "+forward"), (30, "+moveleft"), (55, "-moveleft"), (56, "+moveright"), (80, "-moveright"),
+        (100, "-forward"), (105, "+back"), (165, "-back"),
+    ):  # fmt: skip
+        s.cl(start + offset, command)
+
+
+def vehicle_drive(f: Callable[[], Scene], mode: int) -> Scene:
+    """a scene f in which the player drives in the movement type mode from kpnp_player's place, with cl_showmiss on
+    after the placement (a placement is not a miss): the prediction misses nothing"""
+    s = new_kpnp(f, frames=DRIVE_FRAMES)
+    with_vehicle(s)
+    in_vehicle(s, mode, VEHICLE_START)
+    s.cl(130, "set cl_showmiss 1")
+    drive(s, 140)
+    s.never.append("prediction miss")
+    return s
+
+
+@scene
+def kpnp_vehicle() -> Scene:
+    """A movement module's own movement type over KPNP: the server runs the example vehicle module, the stub game puts
+    the player in its car (movement type 16) where kpnp_player stands, and the player drives within the room: throttle,
+    a turn to each side, the brake, then reverse. The module keeps a state record from step to step; each snapshot's
+    player row carries its words after the movement values, the client predicts each command with the module from
+    them, and the server's snapshots confirm it: the prediction misses nothing. The twin is the local protocol 32
+    client, whose frames take the record the server kept with the last frame it sent it."""
+    return vehicle_drive(kpnp_vehicle, PM_CAR)
+
+
+@scene
+def kpnp_vehicle_withheld() -> Scene:
+    """The state record is what the prediction needs: the player drives in the car on the first level, then from the
+    second level on the server declares none of the player's state words (host_kpnp_nostate, a setting of the host
+    read when a level's classes are declared) while its module still keeps the record. On the second level the player
+    drives as in kpnp_vehicle; the client, whose player row is cleared at each read and so holds nothing of the first
+    level's, predicts each command from a record of zeros and misses: the structured log holds the line cl_showmiss
+    prints. No twin: protocol 32 carries the record the server kept."""
+    s = new_kpnp(kpnp_vehicle_withheld, frames=580, twin=False)
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, VEHICLE_START)
+    s.cl(5, "set host_kpnp_nostate 1")
+    s.cl(140, "+forward")
+    s.cl(180, "-forward")
+    s.sv(ENTER + 10, "changemap", MAP)
+    in_vehicle(s, PM_CAR, VEHICLE_START)  # (the second level's lines)
+    s.cl(350, "set cl_showmiss 1")  # after the player is placed on the second level: a placement is not a miss
+    drive(s, 360)
+    s.log.append(PREDICTION_MISSED)
+    return s
+
+
+@scene
+def kpnp_wide_vehicle() -> Scene:
+    """The example vehicle module on a wide level: the server runs it on gen_wide (kp.movecode.wide), the stub game puts
+    the player in the car (movement type 16) at x = 3,950 of the corridor, as kpnp_wide_walk, and the player drives
+    forward past 4,096 units, where protocol 32's 16-bit position ends. The module steps the 32-bit position and keeps
+    its state record, the snapshots carry both, and the client's prediction misses nothing. The last frame holds the
+    position past 16 bits (pmw=)."""
+    s = new_wide(kpnp_wide_vehicle, frames=500)
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, (3950, 128, 40))
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
+    s.cl(140, "+forward")
+    s.cl(450, "-forward")
+    s.never.append("prediction miss")
+    s.last_frame_text = " pmw="
+    return s
+
+
+@scene
+def kpnp_vehicle_bike() -> Scene:
+    """The example vehicle module's second movement type over KPNP: as kpnp_vehicle, with the player on its bike
+    (movement type 17), whose state record holds its lean too. The client's prediction misses nothing, and the twin is
+    the local protocol 32 client."""
+    return vehicle_drive(kpnp_vehicle_bike, PM_BIKE)

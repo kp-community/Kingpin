@@ -50,7 +50,7 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_glstate.h"
-#include "gl_imgdec.h"
+#include "../qcommon/fmt_image.h"
 #include "../qcommon/sha256.h"
 
 #if defined _MSC_VER
@@ -67,7 +67,7 @@ See the GNU General Public License for more details.
 #endif
 #include "mikktspace.h"
 
-// stb_image's Radiance .hdr reader only, private to this file (gl_imgdec.c keeps its own PNG / JPEG decoder: the dispatch of those is unchanged)
+// stb_image's Radiance .hdr reader only, private to this file (qcommon/fmt_image.c keeps the PNG / JPEG decoder)
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_HDR
@@ -79,7 +79,7 @@ See the GNU General Public License for more details.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
-#include "stb_image.h"
+#include "../qcommon/stb_image.h"
 #if defined _MSC_VER
 #pragma warning (pop)
 #elif defined __GNUC__
@@ -90,7 +90,7 @@ See the GNU General Public License for more details.
 #define OVL_MAXSURFS	(1 << 20)
 #define OVL_MAXPAGES	64
 #define OVL_LM_MAXDIM	2048
-#define OVL_CPU_TEXELS	867			// R_BuildLightMap's s_blocklights holds this many texels (gl_light.c: size > sizeof (s_blocklights) >> 4)
+#define OVL_CPU_TEXELS	867			// an overlay surface of more luxels is SURF_OVL_GPU: the world shader draws it, the CPU lightmap paths do not
 #define OVL_LEAF_EPS	1.0f		// the surface box is grown by this much before it is pushed down the BSP (a face on a node plane stays in its leaf)
 #define OVL_HIDE_NEAR	64.0f		// a surface seen through hidden faces takes the leaves of those within this many units of the nearest (estimated)
 
@@ -786,7 +786,7 @@ static int OVL_LoadLightmap (const char *path)
 	if (!OVL_SafePath (path))
 		return OVL_Refuse ("lightmap \"%s\" is not a game path", path), -1;
 	len = strlen (path);
-	if (len < 5 || Q_stricmp (path + len - 4, ".hdr"))
+	if (len < 5 || Q_stricmp ((char *)path + len - 4, ".hdr"))
 		return OVL_Refuse ("lightmap %s is not a Radiance .hdr", path), -1;
 	len = ri.FS_LoadFile ((char *)path, &buf);
 	if (len <= 0 || !buf)
@@ -886,43 +886,53 @@ static int OVL_NodeWater (const cgltf_node *node)
 // what the overlay reads of the map: its faces and texinfo, and the face range of model 0 (the world)
 typedef struct
 {
-	const dface_t	*faces;
+	const byte		*bsp;
+	const bspinfo_t	*info;
 	const texinfo_t	*tinfo;
 	int				nfaces, ntinfo, first0, num0;
 } ovl_bsp_t;
 
 // the map's lumps, checked against the file before anything is read from them (the map's own loaders run later, and the
 // renderer also loads in Kingpin 1.21, which has not checked them either); 0 and the reason noted if one is not sound
-static int OVL_BspLumps (const byte *bsp, int bsplen, ovl_bsp_t *b)
+static int OVL_BspLumps (const byte *bsp, const bspinfo_t *info, ovl_bsp_t *b)
 {
-	const dheader_t	*hdr = (const dheader_t *)bsp;
 	const dmodel_t	*models;
-	int				ofs[3], len[3], i;
-	static const struct { int lump, size; const char *name; } want[3] = {
-		{ LUMP_FACES, sizeof(dface_t), "faces" },
-		{ LUMP_TEXINFO, sizeof(texinfo_t), "texinfo" },
-		{ LUMP_MODELS, sizeof(dmodel_t), "models" }
+	const bsplump_t	*lump[3];
+	int				i;
+	static const struct { int lump; const char *name; } want[3] = {
+		{ LUMP_FACES, "faces" },
+		{ LUMP_TEXINFO, "texinfo" },
+		{ LUMP_MODELS, "models" }
 	};
 
 	for (i = 0; i < 3; i++)
 	{
-		ofs[i] = LittleLong (hdr->lumps[want[i].lump].fileofs);
-		len[i] = LittleLong (hdr->lumps[want[i].lump].filelen);
-		if (!Mod_LumpFits (ofs[i], len[i], want[i].size, bsplen))
+		lump[i] = &info->lumps[want[i].lump];
+		if (!lump[i]->inside || !lump[i]->whole)
 			return OVL_Refuse ("the map's %s lump is not inside the file, or not a whole number of records", want[i].name);
 	}
-	if (len[2] < (int)sizeof(dmodel_t))
+	if (lump[2]->count < 1)
 		return OVL_Refuse ("the map has no models lump");
-	b->faces = (const dface_t *)(bsp + ofs[0]);
-	b->nfaces = len[0] / (int)sizeof(dface_t);
-	b->tinfo = (const texinfo_t *)(bsp + ofs[1]);
-	b->ntinfo = len[1] / (int)sizeof(texinfo_t);
-	models = (const dmodel_t *)(bsp + ofs[2]);
+	b->bsp = bsp;
+	b->info = info;
+	b->nfaces = lump[0]->count;
+	b->tinfo = (const texinfo_t *)(bsp + lump[1]->fileofs);
+	b->ntinfo = lump[1]->count;
+	models = (const dmodel_t *)(bsp + lump[2]->fileofs);
 	b->first0 = LittleLong (models[0].firstface);
 	b->num0 = LittleLong (models[0].numfaces);
 	if (b->first0 < 0 || b->num0 < 0 || b->num0 > b->nfaces - b->first0)
 		return OVL_Refuse ("the map's world model has faces outside the faces lump");
 	return 1;
+}
+
+// the texinfo number of face id of the map (inside the faces lump), as the face holds it
+static int OVL_FaceTexinfo (const ovl_bsp_t *b, int id)
+{
+	bspface_t	face;
+
+	BSP_Face (b->info, b->bsp, id, &face);
+	return face.texinfo;
 }
 
 // a piece's extras.kingpin
@@ -960,7 +970,7 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const ovl_bsp
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is out of range (0..%d)", pc->name, id, b->nfaces - 1);
 					if (id < b->first0 || id >= b->first0 + b->num0)
 						return OVL_Refuse ("piece '%s': hide_faces: face %d belongs to an inline model (doors, lifts: not in this version)", pc->name, id);
-					k = LittleShort (b->faces[id].texinfo);
+					k = OVL_FaceTexinfo (b, id);
 					if (k >= 0 && k < b->ntinfo && (LittleLong (b->tinfo[k].flags) & SURF_SKY))
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is sky (sky faces cannot be hidden)", pc->name, id);
 					// water and translucent faces (warp, trans33, trans66) keep their 1999 pass unless a water piece replaces them
@@ -2103,11 +2113,11 @@ static int OVL_NodeKeys (void)
 /*
 OVL_Begin: Mod_LoadBrushModel, before the lumps are loaded. Nothing happens without the file.
 */
-void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
+void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info)
 {
 	char			path[MAX_QPATH], hex[SHA256_HEX], key[64], val_s[80];
 	int				len, rb, ro, i, bad, have_hash = 0;
-	ovl_bsp_t		lumps;
+	ovl_bsp_t		lumps = { 0 };
 	cgltf_options	opt;
 	cgltf_result	res;
 	const char		*kp, *pos, *val;
@@ -2276,7 +2286,7 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
 	OVL_Lights ();
 
 	// the map's lumps the overlay reads (the map's own loaders run later)
-	if (!OVL_BspLumps (bsp, bsplen, &lumps))
+	if (!OVL_BspLumps (bsp, info, &lumps))
 	{
 		OVL_Fail ();
 		return;
@@ -2358,10 +2368,16 @@ static void OVL_Lights (void)
 	}
 }
 
+// whether mod, the map being loaded, has an overlay with surfaces
+int OVL_Present (const model_t *mod)
+{
+	return ovl.model && ovl.model == mod && ovl.ntris;
+}
+
 // Mod_LoadFaces: the size of the surface array (count BSP faces + the overlay's), malloc'd when there is an overlay
 msurface_t *OVL_SurfaceArray (model_t *mod, int count)
 {
-	if (!ovl.model || ovl.model != mod || !ovl.ntris)
+	if (!OVL_Present (mod))
 		return NULL;
 	ovl.surfarray = (msurface_t *)calloc ((size_t)count + ovl.ntris, sizeof(msurface_t));
 	if (!ovl.surfarray)
@@ -2386,7 +2402,7 @@ static int OVL_NormalImage (ovl_mat_t *om, const char *mname)
 		return 1;
 	if (im->buffer_view)
 	{
-		px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+		px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 		Com_sprintf (name, sizeof(name), "%s#n%d", ovl.file, om->nimg);
 	}
 	else if (im->uri && OVL_SafePath (im->uri) && !strstr (im->uri, "data:"))
@@ -2447,7 +2463,7 @@ static int OVL_RMap (int img, float scale, const char *mname, const char *what)
 	im = &ovl.data->images[img];
 	if (im->buffer_view)
 	{
-		px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+		px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 		Com_sprintf (name, sizeof(name), "%s#r%d.%d", ovl.file, img, ovl.nrmaps);
 	}
 	else if (im->uri && OVL_SafePath (im->uri) && !strstr (im->uri, "data:"))
@@ -2558,7 +2574,7 @@ static int OVL_DetailColour (int img, const char *mname)
 			return i;
 	if (im->buffer_view)
 	{
-		px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+		px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 		Com_sprintf (name, sizeof(name), "%s#d%d", ovl.file, img);
 	}
 	else if (im->uri && OVL_SafePath (im->uri) && !strstr (im->uri, "data:"))
@@ -2706,7 +2722,7 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 			}
 			else if (im->buffer_view)
 			{
-				px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+				px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 				if (mul)
 					Com_sprintf (name, sizeof(name), "%s#%d.m%d", ovl.file, om->image, mat);
 				else
@@ -3354,8 +3370,8 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 				tmax = ht;
 			}
 		}
-		s->extents[0] = (short)((smax - 1) * 16);
-		s->extents[1] = (short)((tmax - 1) * 16);
+		s->extents[0] = (smax - 1) * 16;
+		s->extents[1] = (tmax - 1) * 16;
 		nsamp += smax * tmax * 3 * pc->nstyles;
 	}
 	ovl.samplesize = nsamp;
@@ -3652,8 +3668,10 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		if (pp->copy && s->texinfo == mod->surfaces[pp->host].texinfo && !(r_overlay_diag->value == 5))
 		{
 			const msurface_t	*h = &mod->surfaces[pp->host];
+			int					pagew, pageh;
 
-			if (h->samples && s->samples && !memcmp (h->styles, s->styles, 4) && h->light_s == s->light_s && h->light_t == s->light_t
+			LM_PageSize (&pagew, &pageh);		// the copy's texture coordinates are fractions of the overlay page: the face's page must be the same size
+			if (pg->w == pagew && pg->h == pageh && h->samples && s->samples && !memcmp (h->styles, s->styles, 4) && h->light_s == s->light_s && h->light_t == s->light_t
 				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !memcmp (h->samples, s->samples, smax * tmax * 3 * pc->nstyles)
 				&& h->lightmaptexturenum > 0)
 			{
@@ -3684,7 +3702,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 	memset (ovl_mergefail, 0, sizeof(ovl_mergefail));
 }
 
-// the combined static lightmap of a surface into its page (R_BuildLightMap, in tiles when the rectangle is larger than its buffer)
+// the combined static lightmap of a surface into its page (R_BuildLightMap, in tiles of 16 by 16 when the rectangle is more than OVL_CPU_TEXELS luxels)
 static void OVL_Combine (msurface_t *s, byte *page, int W)
 {
 	int		smax = (s->extents[0] >> 4) + 1, tmax = (s->extents[1] >> 4) + 1;
@@ -3705,8 +3723,8 @@ static void OVL_Combine (msurface_t *s, byte *page, int W)
 			int		tw = min (16, smax - x0), th = min (16, tmax - y0);
 
 			t = *s;
-			t.extents[0] = (short)((tw - 1) * 16);
-			t.extents[1] = (short)((th - 1) * 16);
+			t.extents[0] = (tw - 1) * 16;
+			t.extents[1] = (th - 1) * 16;
 			for (k = 0; k < nst; k++)
 				for (y = 0; y < th; y++)
 					memcpy (tile + (k * tw * th + y * tw) * 3, s->samples + ((size_t)k * smax * tmax + (size_t)(y0 + y) * smax + x0) * 3, tw * 3);
@@ -3721,19 +3739,11 @@ GL_BeginBuildingLightmaps, so the combined pages are made exactly as the BSP's).
 */
 void OVL_BuildPages (model_t *mod)
 {
-	int		p, i, total;
+	int		p, i;
 
 	if (!ovl.model || ovl.model != mod || !mod->numovlsurfaces)
 		return;
 	ovl.firstpage = LM_NumPages ();
-	total = ovl.firstpage + ovl.npages;
-	if (total > 128)
-	{
-		OVL_Refuse ("the map has %d lightmap pages and the overlay %d: more than 128", ovl.firstpage - 1, ovl.npages);
-		OVL_Fail ();
-		mod->numovlsurfaces = 0;
-		return;
-	}
 	for (i = 0; i < ovl.nsurfs; i++)
 	{
 		msurface_t	*s = &ovl.surfs[i];
@@ -3752,6 +3762,8 @@ void OVL_BuildPages (model_t *mod)
 				OVL_Combine (&ovl.surfs[i], buf, pg->w);
 		LM_UploadOverlayPage (ovl.firstpage + p, pg->w, pg->h, buf);
 		free (buf);
+		if (LM_OutOfVideoMemory ())
+			LM_NoVideoMemory ();
 	}
 }
 
@@ -3790,33 +3802,6 @@ byte *OVL_SlotImage (int p, int k, int *w, int *h)
 	return out;
 }
 
-// the leaves of model 0 a box touches (solid leaves left out)
-static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const float *maxs, int *cap)
-{
-	while (node->contents == -1)
-	{
-		int		side = BoxOnPlaneSide ((float *)mins, (float *)maxs, node->plane);
-
-		if (side == 1)
-			node = node->children[0];
-		else if (side == 2)
-			node = node->children[1];
-		else
-		{
-			OVL_BoxLeafs (mod, node->children[0], mins, maxs, cap);
-			node = node->children[1];
-		}
-	}
-	if (node->contents == CONTENTS_SOLID || ((mleaf_t *)node)->cluster < 0)
-		return;
-	if (ovl.nleafs == *cap)
-	{
-		*cap = *cap ? *cap * 2 : 8192;
-		ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_BoxLeafs");
-	}
-	ovl.leafs[ovl.nleafs++] = (int)((mleaf_t *)node - mod->leafs);
-}
-
 // a leaf into the list of the surface being built (from ovl.leafs[first]), once
 static void OVL_AddLeaf (int leaf, int first, int *cap)
 {
@@ -3831,6 +3816,32 @@ static void OVL_AddLeaf (int leaf, int first, int *cap)
 		ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_AddLeaf");
 	}
 	ovl.leafs[ovl.nleafs++] = leaf;
+}
+
+// the leaves of model 0 a box touches (solid leaves left out), child 0's before child 1's where it spans a node's plane
+static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const float *maxs, int *cap)
+{
+	int		side, top = 0;
+
+	for (;;)
+	{
+		while (node->contents == -1)
+		{
+			side = BoxOnPlaneSide ((float *)mins, (float *)maxs, node->plane);
+			if (side != 1 && side != 2)
+			{
+				if (top > mod->nodedepth)
+					ri.Sys_Error (ERR_DROP, "OVL_BoxLeafs: the walk is deeper than the node tree of %s", mod->name);
+				mod->walk[top++].node = node->children[1];
+			}
+			node = node->children[side == 2];
+		}
+		if (node->contents != CONTENTS_SOLID && ((mleaf_t *)node)->cluster >= 0)
+			OVL_AddLeaf ((int)((mleaf_t *)node - mod->leafs), ovl.nleafs, cap);		// appended, as each visit of a leaf is
+		if (!top)
+			return;
+		node = mod->walk[--top].node;
+	}
 }
 
 // the distance between two boxes (0 when they touch or overlap)
@@ -4418,34 +4429,53 @@ int OVL_Bloom (float *v)
 	return 1;
 }
 
+// OVL_RayFrac: its piece of the segment cut at frac of its length; the near part stays in piece, the far part, with the
+// node on that side, goes into rest
+static void OVL_RayCut (mwalk_t *piece, mwalk_t *rest, mnode_t *node, float frac)
+{
+	int		k;
+
+	*rest = *piece;
+	rest->node = node;
+	for (k = 0; k < 3; k++)
+		rest->start[k] = piece->end[k] = piece->start[k] + frac * (piece->end[k] - piece->start[k]);
+	rest->frac[0] = piece->frac[1] = piece->frac[0] + frac * (piece->frac[1] - piece->frac[0]);
+}
+
 /*
 The lights of rippled water, per surface at load: up to OVL_WLIGHTS of the overlay's lights, nearest first, that are in front of the
 surface and that the map does not block (a segment from a point of the surface, the centroid or a vertex, lifted 0.5 unit, to the light that
 enters no solid leaf of the BSP, or enters it less than OVL_WSUNK units before the light: a lamp sunk into an old wall). Assumed: the BSP
 stands in for the overlay's own walls (there is no ray test against the overlay), which is right where the overlay follows the old rooms.
 */
-static float OVL_RayFrac (const mnode_t *node, const float *p1, const float *p2, float f1, float f2)
+static float OVL_RayFrac (model_t *mod, const mnode_t *node, const float *p1, const float *p2)
 {
-	float	d1, d2, frac, mid[3], fm, f;
-	int		side, k;
+	mwalk_t	piece = { NULL, 0, NULL, { p1[0], p1[1], p1[2] }, { p2[0], p2[1], p2[2] }, { 0, 1 } };
+	float	d1, d2, f;
+	int		top = 0;
 
-	if (node->contents != -1)
-		return (node->contents & CONTENTS_SOLID) ? f1 : 2.0f;	// a leaf: solid at f1, else nothing on this piece of the segment
-	d1 = DotProduct (p1, node->plane->normal) - node->plane->dist;
-	d2 = DotProduct (p2, node->plane->normal) - node->plane->dist;
-	if (d1 >= 0 && d2 >= 0)
-		return OVL_RayFrac (node->children[0], p1, p2, f1, f2);
-	if (d1 < 0 && d2 < 0)
-		return OVL_RayFrac (node->children[1], p1, p2, f1, f2);
-	frac = d1 / (d1 - d2);
-	for (k = 0; k < 3; k++)
-		mid[k] = p1[k] + frac * (p2[k] - p1[k]);
-	fm = f1 + frac * (f2 - f1);
-	side = d1 < 0;
-	f = OVL_RayFrac (node->children[side], p1, mid, f1, fm);
-	if (f <= 1.0f)
-		return f;
-	return OVL_RayFrac (node->children[!side], mid, p2, fm, f2);
+	for (;;)
+	{
+		if (node->contents != -1)
+		{
+			// a leaf: solid at the piece's start, else nothing on the piece; then the far piece pending last
+			f = (node->contents & CONTENTS_SOLID) ? piece.frac[0] : 2.0f;
+			if (f <= 1.0f || !top)
+				return f;
+			piece = mod->walk[--top];
+			node = piece.node;
+			continue;
+		}
+		d1 = DotProduct (piece.start, node->plane->normal) - node->plane->dist;
+		d2 = DotProduct (piece.end, node->plane->normal) - node->plane->dist;
+		if ((d1 >= 0) != (d2 >= 0))
+		{
+			if (top > mod->nodedepth)
+				ri.Sys_Error (ERR_DROP, "OVL_RayFrac: the walk is deeper than the node tree of %s", mod->name);
+			OVL_RayCut (&piece, &mod->walk[top++], node->children[d1 >= 0], d1 / (d1 - d2));
+		}
+		node = node->children[d1 < 0];
+	}
 }
 
 // the first solid fraction of the segment p1..p2 in the world BSP, > 1 when none
@@ -4453,7 +4483,7 @@ float OVL_SolidFrac (model_t *mod, const float *p1, const float *p2)
 {
 	if (mod->submodels[0].headnode < 0)		// a world that is a single leaf has no nodes
 		return (mod->leafs[-1 - mod->submodels[0].headnode].contents & CONTENTS_SOLID) ? 0.0f : 2.0f;
-	return OVL_RayFrac (mod->nodes + mod->submodels[0].headnode, p1, p2, 0, 1);
+	return OVL_RayFrac (mod, mod->nodes + mod->submodels[0].headnode, p1, p2);
 }
 
 // the highest overlay surface straight below p within maxdown units (its height, water or not, its piece's name)
@@ -4589,7 +4619,7 @@ static void OVL_WaterLights (model_t *mod)
 					a[k] = (v < 0 ? c[k] : p->verts[v][k]) + 0.5f * nrm[k];
 				VectorSubtract (l->pos, a, d);
 				len = (float)sqrt (DotProduct (d, d));
-				f = OVL_RayFrac (mod->nodes, a, l->pos, 0, 1);
+				f = OVL_RayFrac (mod, mod->nodes, a, l->pos);
 				if (f > 1.0f || (1.0f - f) * len < OVL_WSUNK)
 					seen = 1;
 			}
@@ -5574,11 +5604,14 @@ void OVL_Finish (model_t *mod)
 	ovl.off_said = 0;
 }
 
-// Mod_Free of a brush model: the overlay's memory (the surface array was malloc'd here)
+// Mod_Free of a brush model: the overlay's memory (the surface array was malloc'd here). A model refused after
+// OVL_Begin and before the surface array is made leaves the overlay without one, and it goes too
 void OVL_FreeModel (model_t *mod)
 {
 	msurface_t	*arr;
 
+	if (!ovl.surfarray && ovl.model == mod)
+		OVL_Clear ();
 	if (!ovl.surfarray || mod->surfaces != ovl.surfarray)
 		return;
 	arr = ovl.surfarray;
@@ -5630,30 +5663,37 @@ void OVL_Frame (void)
 // R_MarkLights' walk (gl_light.c) for one light, recording the leaves it reaches instead of marking node surfaces
 static void OVL_LightLeafs (dlight_t *dlight, unsigned lightBit, mnode_t *node)
 {
-	int		leafIndex;
+	int		leafIndex, top = 0;
+	float	planeDist;
 
-	while (node->contents == -1)
+	for (;;)
 	{
-		float	planeDist = DotProduct (dlight->origin, node->plane->normal) - node->plane->dist;
-
-		if (planeDist > dlight->intensity)
-			node = node->children[0];
-		else if (planeDist < -dlight->intensity)
-			node = node->children[1];
-		else
+		while (node->contents == -1)
 		{
-			OVL_LightLeafs (dlight, lightBit, node->children[0]);
-			node = node->children[1];
+			planeDist = DotProduct (dlight->origin, node->plane->normal) - node->plane->dist;
+			if (planeDist > dlight->intensity)
+				node = node->children[0];
+			else if (planeDist < -dlight->intensity)
+				node = node->children[1];
+			else
+			{
+				if (top > ovl.model->nodedepth)
+					ri.Sys_Error (ERR_DROP, "OVL_LightLeafs: the walk is deeper than the node tree of %s", ovl.model->name);
+				ovl.model->walk[top++].node = node->children[1];
+				node = node->children[0];
+			}
 		}
+		leafIndex = (int)((mleaf_t *)node - ovl.model->leafs);
+		if (ovl.leafframe[leafIndex] != r_framecount)
+		{
+			ovl.leafframe[leafIndex] = r_framecount;
+			ovl.leafbits[leafIndex] = 0;
+		}
+		ovl.leafbits[leafIndex] |= lightBit;
+		if (!top)
+			return;
+		node = ovl.model->walk[--top].node;
 	}
-
-	leafIndex = (int)((mleaf_t *)node - ovl.model->leafs);
-	if (ovl.leafframe[leafIndex] != r_framecount)
-	{
-		ovl.leafframe[leafIndex] = r_framecount;
-		ovl.leafbits[leafIndex] = 0;
-	}
-	ovl.leafbits[leafIndex] |= lightBit;
 }
 
 // the frame's dynamic lights of the hostless surfaces: the leaves each light reaches (one-surface lights are left out: they light the
@@ -5759,7 +5799,6 @@ area is open, its box is in the frustum and the eye is on its front side: then i
 void OVL_Draw (void)
 {
 	int			i, k, reach, lastfirst = -1, lastnum = 0, lastvis = 0;
-	const byte	*areabits = r_newrefdef.areabits;
 	const float	*org = R_ModelOrg ();
 	mleaf_t		*leafs;
 
@@ -5785,7 +5824,7 @@ void OVL_Draw (void)
 			{
 				mleaf_t	*l = leafs + ovl.leafs[in->firstleaf + k];
 
-				if (l->visframe == r_visframecount && (!areabits || (areabits[l->area >> 3] & (1 << (l->area & 7)))))
+				if (l->visframe == r_visframecount && R_AreaVisible (l->area))
 					break;
 			}
 			lastfirst = in->firstleaf;

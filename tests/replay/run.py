@@ -14,13 +14,16 @@
 """run.py: generates the replay scenes and their game folder, plays them with kpreplay and checks each scene."""
 
 import argparse
+import csv
 import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +55,22 @@ REFUSAL = re.compile(
 REPLAY_SKIPPED = 7  # kpreplay: the game folder is not the data the recording was made on
 ALL_SKIPPED = 77  # run.py: every scene was skipped (CTest's SKIP_RETURN_CODE)
 OK, FAIL, SKIP = "ok", "FAIL", "skip"
+
+# the frame-trace counters a scene's counts= can name (the renderer's r_frametrace columns)
+COUNTERS = {
+    "batched": "n_world_surfs_batched",  # surfaces drawn through the world vertex buffer
+    "draws": "n_world_draws",  # glDrawElements calls of that path
+    "immediate": "n_world_surfs_immediate",  # surfaces drawn at once
+    "style": "n_surfs_style_rebuilt",  # surfaces rebuilt on the CPU for a changed light style
+    "uploads": "n_lightmap_uploads",  # uploads of dynamic lightmap texels
+    "shader": "n_surfs_via_world_shader",  # surfaces drawn through the world shader
+    "shader_entity": "n___of_them_brush_entity_surfs",  # ... of them surfaces of brush entities
+    "overlay": "n_map_overlay_surfs_drawn",
+}
+# the renderer cuts a path at 127 characters, and the trace file's name with it
+TRACE_FILE = re.compile(r"kplag_ref(\.\w*)?")
+TRACE_PATH = Path("gamedir") / "kplag_ref.csv"
+PATH_MAX = 120
 
 # IsProcessorFeaturePresent's numbers for the features llvmpipe compiles for
 CPU_FEATURES = {"SSE4.1": 37, "SSE4.2": 38, "AVX": 39, "AVX2": 40, "AVX-512F": 41}
@@ -90,14 +109,17 @@ class Shot:
 class Hashes:
     env: str | None = None
     shots: dict[int, Shot] = field(default_factory=dict)
+    results: list[str] = field(default_factory=list)  # what a scene's calls gave, as text (entity pose calls)
 
 
 def read_hashes(text: str) -> Hashes:
-    """the env line and the shots of a hash file (or of a play's shots.txt)"""
+    """the env line, the shots and the result lines of a hash file (or of a play's shots.txt)"""
     out = Hashes()
     for line in text.splitlines():
         if line.startswith("env "):
             out.env = line
+        elif line.startswith("result "):
+            out.results.append(line)
         m = re.match(r"shot (\d+) (\d+x\d+) frame=(\S+) tiles=(\S+)", line)
         if m:
             out.shots[int(m.group(1))] = Shot(size=m.group(2), frame=m.group(3), tiles=m.group(4))
@@ -112,6 +134,11 @@ def compare(ref: Hashes, play: Hashes) -> tuple[list[str], int]:
     if play.env != ref.env:
         lines.append(f"the hash file's environment: {ref.env}")
         lines.append(f"this play's environment:     {play.env}")
+    if play.results != ref.results:
+        lines.append("the results of the calls differ:")
+        lines += [f"  hash file: {r}" for r in ref.results]
+        lines += [f"  this play:  {r}" for r in play.results]
+        fails += 1
     for n in sorted(play.shots.keys() - ref.shots.keys()):
         lines.append(f"frame {n}: not in the hash file")
         fails += 1
@@ -157,6 +184,8 @@ class Play:
     bless: bool
     options: list[str]
     env: dict[str, str]
+    twins: bool = False  # the retail game is the scratch copy whose pak1.pak holds the maps' QBSP twins
+    played: set[str] = field(default_factory=set)  # the scenes this run has played and passed, in play.out
 
 
 def kpreplay(play: Play, args: list[str], out: Path) -> tuple[int, str, str]:
@@ -221,8 +250,85 @@ def refusals(log: str, expected: str) -> str:
     return ""
 
 
+def read_trace(out: Path) -> dict[int, dict[str, int]]:
+    """the frame trace's counters of every world frame, by the frame's number (counted from 1 after each
+    BeginRegistration, as the scene's shots are)"""
+    names = [p for p in (out / "gamedir").glob("kplag_ref*") if TRACE_FILE.fullmatch(p.name)]
+    if not names:
+        msg = f"{out}: the frame trace was not written"
+        raise FileNotFoundError(msg)
+    trace: dict[int, dict[str, int]] = {}
+    for row in csv.DictReader(read_text(names[0]).splitlines()):
+        frame = int(row["wframe"])
+        if frame:
+            if frame in trace:
+                msg = f"world frame {frame} twice in the frame trace (a scene with counts= registers one map)"
+                raise ValueError(msg)
+            trace[frame] = {k: int(v) for k, v in row.items() if k.startswith("n_")}
+    return trace
+
+
+def check_counts(spec: SceneSpec, out: Path) -> str:
+    """the first counter of the scene's counts= that the frame trace does not show ("" when all do)"""
+    if not spec.counts:
+        return ""
+    trace = read_trace(out)
+    for frame, want in sorted(spec.counts.items()):
+        if frame not in trace:
+            return f"frame {frame}: not in the frame trace"
+        for name, value in want.items():
+            if trace[frame][COUNTERS[name]] != value:
+                return f"frame {frame}: {name} is {trace[frame][COUNTERS[name]]}, the scene expects {value}"
+    return ""
+
+
+def check_logs(spec: SceneSpec, log: str) -> str:
+    """the first of the scene's logs= lines that the log does not hold after the one before it ("" when all are)"""
+    at = 0
+    for text in spec.logs:
+        at = log.find(text, at)
+        if at < 0:
+            return f"'{text}' not in the log (in this order)"
+    return ""
+
+
+def check_same(spec: SceneSpec, shots: Hashes) -> str:
+    """the first pair of shots in same= whose pictures differ ("" when all are equal)"""
+    for a, b in spec.same:
+        if shots.shots[a].frame != shots.shots[b].frame:
+            return f"frames {a} and {b} differ, the scene expects them equal"
+    return ""
+
+
+def scene_checks(spec: SceneSpec, out: Path, log: str) -> str:
+    """what is wrong with a played picture scene besides its hashes: counts, logs and equal frames ("" when nothing)"""
+    try:
+        counts = check_counts(spec, out)
+    except FileNotFoundError as e:
+        return str(e)
+    return check_logs(spec, log) or counts or check_same(spec, read_hashes(read_text(out / "shots.txt")))
+
+
+def same_frames(play: Play, frames: Hashes, hashfile: Path, other: str) -> str:
+    """what differs between a play's frames and those of the scene they must equal ("" when nothing): the frames of
+    that scene's play in this run, else of its hash file"""
+    if other in play.played:
+        text = read_text(play.out / other / "shots.txt")
+    else:
+        text = read_text(hashfile.with_name(f"{other}.refhash"))
+    ref = read_hashes(text).shots
+    if not ref:
+        return f"no frames of {other} to compare with"
+    if sorted(ref) != sorted(frames.shots):
+        return f"frames {sorted(frames.shots)}, {other} has {sorted(ref)}"
+    for n, x in sorted(frames.shots.items()):
+        if (x.size, x.frame) != (ref[n].size, ref[n].frame):
+            return f"frame {n} differs from {other}'s"
+    return ""
+
+
 def play_picture(
-    play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int], *, refuses: str
+    play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int], *, spec: SceneSpec
 ) -> tuple[str, str, str]:
     """checks or blesses a picture scene; returns its status, why and the output"""
     if play.bless and "--pictures" not in args:
@@ -232,7 +338,12 @@ def play_picture(
         return SKIP, "other game data", text
     if code != 0:
         return FAIL, f"exit {code}", text
-    why = refusals(log, refuses)
+    why = refusals(log, spec.refuses) or scene_checks(spec, out, log)
+    if not why and spec.game == "retail":
+        why = twins_pak_unread(play, log)
+    if not why and spec.same_as:
+        why = same_frames(play, read_hashes(read_text(out / "shots.txt")), hashfile, spec.same_as)
+        why = f"{'not blessed: ' if play.bless else ''}{why}" if why else ""
     if why:
         return FAIL, why, text
     if play.bless:
@@ -257,10 +368,19 @@ def saved_frames(play: Play, spec: SceneSpec) -> tuple[list[int], list[str]]:
     return frames, options
 
 
+def scene_out(play: Play, spec: SceneSpec) -> Path:
+    """the folder a scene plays in: its own under the run's, or, for a scene whose frame trace must be written and
+    whose path would be cut by the renderer, one with a short path in the temporary folder"""
+    out = play.out / spec.name
+    if not spec.counts or len(str(out / TRACE_PATH)) <= PATH_MAX:
+        return out
+    return Path(tempfile.gettempdir()) / f"kpr{zlib.crc32(str(play.out).encode()):08x}" / spec.name
+
+
 def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
     """plays a scene and checks its expectation; returns its status, why and the output"""
     kind, text = expectation(spec)
-    out = play.out / spec.name
+    out = scene_out(play, spec)
     recording = play.scenes / f"{spec.name}.refrec"
     game, hashes = play.game, play.hashes
     if spec.game == "retail":
@@ -275,7 +395,7 @@ def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
     frames, frame_options = saved_frames(play, spec)
     args += frame_options
     if kind == "picture":
-        return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames, refuses=spec.refuses)
+        return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames, spec=spec)
 
     code, text_out, log = kpreplay(play, args, out)
     if code == REPLAY_SKIPPED:
@@ -314,6 +434,53 @@ def kpreplay_options(a: argparse.Namespace) -> list[str]:
     return options
 
 
+TWINS_PAK_LINE = "pak1.pak: 4 files"  # kpreplay's log line for the twins' pak (the four maps of loaders.retail.MAPS)
+copied: list[str] = []
+
+
+def link_or_copy(src: str, dst: str) -> str:
+    """a hard link to src where the volume allows it, else a copy (said once: it can be a gigabyte)"""
+    try:
+        os.link(src, dst)
+    except OSError:
+        if not copied:
+            print(f"the game folder is copied, not linked: {src}", flush=True)
+        copied.append(src)
+        shutil.copy2(src, dst)
+    return dst
+
+
+def qbsp_twin_game(retail_game: str, out: Path) -> str:
+    """a scratch copy of the Kingpin 1.21 folder, in OUT/qbsp-twins-game, in which each map the retail scenes play is
+    its QBSP twin: a pak1.pak that holds them, which is searched before pak0.pak. The given folder is not written"""
+    tests = str(Path(__file__).resolve().parent.parent)
+    if tests not in sys.path:
+        sys.path.insert(0, tests)
+    from loaders import retail  # noqa: PLC0415 (the loader tests' module needs Construct; only this option does)
+    from loaders.formats import bsp, pak  # noqa: PLC0415
+
+    data, why = retail.read_pak(Path(retail_game))
+    if why:
+        sys.exit(why)
+    files = retail.pak_files(data)
+    game = out / "qbsp-twins-game"
+    shutil.rmtree(game, ignore_errors=True)
+    shutil.copytree(retail_game, game, copy_function=link_or_copy)
+    twins = game / "main" / "pak1.pak"  # searched before pak0.pak
+    if twins.exists():  # the copy, after copytree: a link to the folder's own file is never written through
+        sys.exit(f"{retail_game} has a pak1.pak: the twins' pak needs that name")
+    entries = [pak.Entry(f"maps/{name}.bsp", bsp.twin(files[f"maps/{name}.bsp"])) for name in retail.MAPS]
+    twins.write_bytes(pak.Pak(entries).build())
+    return str(game)
+
+
+def twins_pak_unread(play: Play, log: str) -> str:
+    """what is wrong when a retail play of the twins run did not read the twins' pak ("" when it did)"""
+    if play.twins and TWINS_PAK_LINE not in log:
+        return "the log has no line for the twins' pak (pak1.pak): the maps played are the retail ones"
+    return ""
+
+
 def cmd_play(a: argparse.Namespace) -> int:
     only = set(a.only.split(",")) if a.only else None
     env = {**LLVMPIPE, **os.environ}
@@ -323,7 +490,7 @@ def cmd_play(a: argparse.Namespace) -> int:
         kpreplay=str(Path(a.kpreplay).resolve()),
         renderer=a.renderer,
         game=a.game,
-        retail_game=a.retail_game,
+        retail_game=qbsp_twin_game(a.retail_game, Path(a.out)) if a.qbsp_twins else a.retail_game,
         scenes=Path(a.scenes),
         hashes=Path(a.hashes),
         retail_hashes=Path(a.retail_hashes),
@@ -331,15 +498,18 @@ def cmd_play(a: argparse.Namespace) -> int:
         bless=a.bless,
         options=kpreplay_options(a),
         env=env,
+        twins=a.qbsp_twins,
     )
     print(f"cpu: {cpu()}", flush=True)
     results, t_all = [], time.time()
     for spec in load():
-        if only and spec.name not in only:
+        if (only and spec.name not in only) or (a.qbsp_twins and spec.game != "retail"):
             continue
         t = time.time()
         status, why, text_out = play_scene(play, spec)
         results.append(status)
+        if status == OK:
+            play.played.add(spec.name)
         kind, text = expectation(spec)
         label = f"{kind} {text}" if text else kind
         print(f"{status:<4} {spec.group:<10} {spec.name:<38} {label:<22} {time.time() - t:5.2f} s  {why}", flush=True)
@@ -389,11 +559,21 @@ def main() -> int:
     y.add_argument("--retail-game", help="a Kingpin 1.21 folder, for the retail scenes")
     y.add_argument("--retail-hashes", default="", help="the retail scenes' hash files' folder")
     y.add_argument("--data", choices=["any"], help="play the retail scenes on any game data")
+    y.add_argument(
+        "--qbsp-twins",
+        action="store_true",
+        help="play the retail scenes with each map replaced by its QBSP twin, in a scratch copy of --retail-game "
+        "(the hashes are the same; implies --data any)",
+    )
     li = sub.add_parser("list", help="list the scenes")
     li.add_argument("--names", action="store_true", help="name, expectation and data only")
     a = p.parse_args()
     if a.cmd == "play" and a.retail_game and not a.retail_hashes:
         p.error("--retail-game needs --retail-hashes")
+    if a.cmd == "play" and a.qbsp_twins and not (a.retail_game and not a.bless):
+        p.error("--qbsp-twins needs --retail-game, and does not bless")
+    if a.cmd == "play" and a.qbsp_twins:
+        a.data = "any"  # pak1.pak is not in the recordings' data
     if a.cmd == "content":
         content.build(Path(a.dir))
         content.build_effects(Path(a.dir))

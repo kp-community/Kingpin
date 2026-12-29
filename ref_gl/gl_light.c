@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "gl_local.h"
 #include "gl_prof.h"
+#include "gl_bspx.h"
 
 int	r_dlightframecount;
 
@@ -135,11 +136,11 @@ void R_DlightOrigin (const dlight_t *dlight, vec3_t origin)
 =============
 R_TexAxisScale
 
-The reciprocal lengths of a surface's texture axes: a distance along an axis in texture units, times this, is
-the distance in world units (the axes are not unit length on a scaled texture)
+The reciprocal lengths of a surface's lightmap axes (R_LightmapVecs): a distance along an axis in its units, times
+this, is the distance in world units (the axes are not unit length on a scaled texture)
 =============
 */
-void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale)
+void R_TexAxisScale (float (*vecs)[4], float *scale)
 {
 	vec3_t	axisVec;
 	int		axis;
@@ -147,7 +148,7 @@ void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale)
 
 	for (axis = 0; axis < 2; axis++)
 	{
-		VectorCopy (texinfo->vecs[axis], axisVec);
+		VectorCopy (vecs[axis], axisVec);
 		length = VectorLength (axisVec);
 		scale[axis] = length > 0 ? 1 / length : 1;
 	}
@@ -159,7 +160,7 @@ void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale)
 =============
 R_TexAxisInt
 
-A position or distance along a texture axis truncated to an int; one beyond the range of an int, or not a
+A position or distance along a texture or lightmap axis truncated to an int; one beyond the range of an int, or not a
 number, gives TEXAXIS_FAR (with its sign), farther than any face's extents or any light's reach
 =============
 */
@@ -178,12 +179,13 @@ R_LightReaches
 
 Whether a light at origin (in the space of the surface) can light the surface: it is on the side the surface
 faces (a translucent surface takes light from both sides), and the point of the surface nearest to it is
-within the light's radius of the lightmap's rectangle, measured on the texture axes in world units
+within the light's radius of the lightmap's rectangle, measured on its axes (R_LightmapVecs) in world units
 =============
 */
 static qboolean R_LightReaches (const dlight_t *dlight, const vec3_t origin, const msurface_t *surf)
 {
 	const mtexinfo_t	*texinfo = surf->texinfo;
+	float				(*vecs)[4] = R_LightmapVecs (surf);
 	float				planeDist, reach, along, scale[2];
 	int					axis;
 	vec3_t				impact;
@@ -198,122 +200,184 @@ static qboolean R_LightReaches (const dlight_t *dlight, const vec3_t origin, con
 
 	for (axis = 0; axis < 3; axis++)
 		impact[axis] = origin[axis] - planeDist * surf->plane->normal[axis];
-	R_TexAxisScale (texinfo, scale);
+	R_TexAxisScale (vecs, scale);
 	for (axis = 0; axis < 2; axis++)
 	{
-		along = DotProduct (impact, texinfo->vecs[axis]) + texinfo->vecs[axis][3] - surf->texturemins[axis];
+		along = DotProduct (impact, vecs[axis]) + vecs[axis][3] - surf->texturemins[axis];
 		if (along * scale[axis] <= -reach || (along - surf->extents[axis]) * scale[axis] >= reach)
 			return false;
 	}
 	return true;
 }
 
+// flags a surface with a dynamic light's bit for this frame's lights
+static void R_FlagSurfaceLight (msurface_t *surf, unsigned lightBit)
+{
+	if (surf->dlightframe != r_dlightframecount)
+	{
+		surf->dlightbits = 0;
+		surf->dlightframe = r_dlightframecount;
+	}
+	surf->dlightbits |= lightBit;
+}
+
+// R_MarkLights' step at a node whose plane the light spans: the surfaces on it that the light reaches
+static void R_MarkNodeLights (const dlight_t *dlight, const vec3_t origin, unsigned lightBit, const mnode_t *node)
+{
+	msurface_t	*surf;
+	int			surfNum;
+
+	surf = r_worldmodel->surfaces + node->firstsurface;
+	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
+		if (R_LightReaches (dlight, origin, surf))
+			R_FlagSurfaceLight (surf, lightBit);
+}
+
 /*
 =============
 R_MarkLights
 
-Flags the surfaces of the nodes the light reaches; origin is the light's origin in the space of the nodes
+Flags the surfaces of the nodes the light reaches; origin is the light's origin in the space of the nodes. The walk
+goes from node down, on the map's walk stack: a node whose plane the light spans is done, then its child 0, then its
+child 1
 =============
 */
 void R_MarkLights (dlight_t *dlight, const vec3_t origin, unsigned lightBit, mnode_t *node)
 {
-	cplane_t	*nodePlane;
+	mwalk_t		*walk = r_worldmodel->walk;
+	const int	room = r_worldmodel->nodedepth;
+	int			top = 0;
 	float		planeDist;
+
+	for (;;)
+	{
+		if (node->contents != -1)
+		{
+			// a leaf: on to the child 1 that waits on the stack
+			if (!top)
+				return;
+			node = walk[--top].node;
+			continue;
+		}
+
+		planeDist = DotProduct (origin, node->plane->normal) - node->plane->dist;
+		if (planeDist > dlight->intensity)
+		{
+			node = node->children[0];
+			continue;
+		}
+		if (planeDist < -dlight->intensity)
+		{
+			node = node->children[1];
+			continue;
+		}
+
+		// the light spans this node's plane: its surfaces, then child 0, while child 1 waits on the stack
+		R_MarkNodeLights (dlight, origin, lightBit, node);
+		if (top > room)
+		{
+			ri.Sys_Error (ERR_DROP, "R_MarkLights: the walk is deeper than the node tree of %s", r_worldmodel->name);
+			return;
+		}
+		walk[top++].node = node->children[1];
+		node = node->children[0];
+	}
+}
+
+
+/*
+=============
+R_SegmentCrosses
+
+Whether the segment from start to end crosses the node's plane: nearSide is the side start is on, and cross the
+point where the segment meets the plane when it crosses
+=============
+*/
+static qboolean R_SegmentCrosses (const cplane_t *nodePlane, const vec3_t start, const vec3_t end, int *nearSide, vec3_t cross)
+{
+	float	startDist, endDist, crossFrac;
+
+	startDist = DotProduct (start, nodePlane->normal) - nodePlane->dist;
+	endDist = DotProduct (end, nodePlane->normal) - nodePlane->dist;
+	*nearSide = startDist < 0;
+
+	if ((endDist < 0) == *nearSide)
+		return false;
+
+	crossFrac = startDist / (startDist - endDist);
+	cross[0] = start[0] + (end[0] - start[0]) * crossFrac;
+	cross[1] = start[1] + (end[1] - start[1]) * crossFrac;
+	cross[2] = start[2] + (end[2] - start[2]) * crossFrac;
+	return true;
+}
+
+// R_MarkSegment's step at a node the segment crosses: every lit surface on its plane
+static void R_MarkSegmentSurfaces (const mnode_t *node, unsigned lightBit)
+{
 	msurface_t	*surf;
 	int			surfNum;
 
-	if (node->contents != -1)
-		return;
-
-	nodePlane = node->plane;
-	planeDist = DotProduct (origin, nodePlane->normal) - nodePlane->dist;
-
-	if (planeDist > dlight->intensity)
-	{
-		R_MarkLights (dlight, origin, lightBit, node->children[0]);
-		return;
-	}
-	if (planeDist < -dlight->intensity)
-	{
-		R_MarkLights (dlight, origin, lightBit, node->children[1]);
-		return;
-	}
-
-	// the light spans this node's plane: flag the surfaces on it that it reaches
 	surf = r_worldmodel->surfaces + node->firstsurface;
 	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
-	{
-		if (!R_LightReaches (dlight, origin, surf))
-			continue;
-
-		if (surf->dlightframe != r_dlightframecount)
-		{
-			surf->dlightbits = 0;
-			surf->dlightframe = r_dlightframecount;
-		}
-		surf->dlightbits |= lightBit;
-	}
-
-	R_MarkLights (dlight, origin, lightBit, node->children[0]);
-	R_MarkLights (dlight, origin, lightBit, node->children[1]);
+		if (!(surf->flags & (SURF_DRAWTURB|SURF_DRAWSKY)) && surf->samples)
+			R_FlagSurfaceLight (surf, lightBit);
 }
-
 
 /*
 =============
 R_MarkSegment
 
 Walks a segment through the tree and marks every lit surface on each
-node plane it crosses with the given dynamic light bit
+node plane it crosses with the given dynamic light bit. The walk is on the
+map's walk stack: a crossed node's near side first, then its surfaces, then
+its far side with the part of the segment past the crossing
 =============
 */
 int R_MarkSegment (mnode_t *node, float *segStart, float *segEnd, unsigned lightBit, float lightRadius)
 {
-	float		startDist, endDist, crossFrac;
-	int			nearSide;
-	cplane_t	*nodePlane;
-	vec3_t		crossPoint;
-	msurface_t	*surf;
-	int			surfNum;
+	mwalk_t		*walk = r_worldmodel->walk;
+	const int	room = r_worldmodel->nodedepth;
+	int			top = 0, nearSide;
+	vec3_t		start, end, crossPoint;
 
-	if (node->contents != -1)
-		return -1;
-
-	nodePlane = node->plane;
-	startDist = DotProduct (segStart, nodePlane->normal) - nodePlane->dist;
-	endDist = DotProduct (segEnd, nodePlane->normal) - nodePlane->dist;
-	nearSide = startDist < 0;
-
-	if ((endDist < 0) == nearSide)
-		return R_MarkSegment (node->children[nearSide], segStart, segEnd, lightBit, lightRadius);
-
-	crossFrac = startDist / (startDist - endDist);
-	crossPoint[0] = segStart[0] + (segEnd[0] - segStart[0]) * crossFrac;
-	crossPoint[1] = segStart[1] + (segEnd[1] - segStart[1]) * crossFrac;
-	crossPoint[2] = segStart[2] + (segEnd[2] - segStart[2]) * crossFrac;
-
-	// near side first
-	R_MarkSegment (node->children[nearSide], segStart, crossPoint, lightBit, lightRadius);
-
-	surf = r_worldmodel->surfaces + node->firstsurface;
-	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
+	VectorCopy (segStart, start);
+	VectorCopy (segEnd, end);
+	for (;;)
 	{
-		if (surf->flags & (SURF_DRAWTURB|SURF_DRAWSKY))
-			continue;
-		if (!surf->samples)
-			continue;
-
-		if (surf->dlightframe != r_dlightframecount)
+		if (node->contents != -1)
 		{
-			surf->dlightbits = 0;
-			surf->dlightframe = r_dlightframecount;
+			// a leaf: back to the last crossing on the stack, its surfaces, then its far side
+			if (!top)
+				return -1;
+			top--;
+			node = walk[top].node;
+			R_MarkSegmentSurfaces (node, lightBit);
+			VectorCopy (walk[top].start, start);
+			VectorCopy (walk[top].end, end);
+			node = node->children[!walk[top].side];
+			continue;
 		}
-		surf->dlightbits |= lightBit;
-	}
 
-	// then the far side
-	R_MarkSegment (node->children[!nearSide], crossPoint, segEnd, lightBit, lightRadius);
-	return -1;
+		if (!R_SegmentCrosses (node->plane, start, end, &nearSide, crossPoint))
+		{
+			node = node->children[nearSide];
+			continue;
+		}
+
+		// the near side first: the node and the part of the segment past the crossing wait on the stack
+		if (top > room)
+		{
+			ri.Sys_Error (ERR_DROP, "R_MarkSegment: the walk is deeper than the node tree of %s", r_worldmodel->name);
+			return -1;
+		}
+		walk[top].node = node;
+		walk[top].side = nearSide;
+		VectorCopy (crossPoint, walk[top].start);
+		VectorCopy (end, walk[top].end);
+		top++;
+		VectorCopy (crossPoint, end);
+		node = node->children[nearSide];
+	}
 }
 
 /*
@@ -394,44 +458,16 @@ static int PropsModelDrawn (void)
 	return currentmodel && !strncmp (currentmodel->name, "models/props/", 13);
 }
 
-int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
+// RecursiveLightPoint's step at a node the segment crosses: the light of the first surface on its plane that holds
+// the crossing point (1), 0 for such a surface without light samples, -1 when none holds it
+static int LightPointSurfaces (const mnode_t *node, const vec3_t crossPoint)
 {
-	float		startDist, endDist, crossFrac;
-	int			nearSide;
-	cplane_t	*nodePlane;
-	vec3_t		crossPoint;
 	msurface_t	*surf;
 	int			texS, texT, offsetS, offsetT;
 	int			surfNum, channel;
-	mtexinfo_t	*texinfo;
+	float		(*vecs)[4];
 	byte		*sample;
 	int			styleNum;
-	int			result;
-
-	if (node->contents != -1)
-		return -1;		// reached a leaf without meeting a surface
-
-	nodePlane = node->plane;
-	startDist = DotProduct (segStart, nodePlane->normal) - nodePlane->dist;
-	endDist = DotProduct (segEnd, nodePlane->normal) - nodePlane->dist;
-	nearSide = startDist < 0;
-
-	if ((endDist < 0) == nearSide)
-		return RecursiveLightPoint (node->children[nearSide], segStart, segEnd);
-
-	crossFrac = startDist / (startDist - endDist);
-	crossPoint[0] = segStart[0] + (segEnd[0] - segStart[0]) * crossFrac;
-	crossPoint[1] = segStart[1] + (segEnd[1] - segStart[1]) * crossFrac;
-	crossPoint[2] = segStart[2] + (segEnd[2] - segStart[2]) * crossFrac;
-
-	// the near side may already hold the answer
-	result = RecursiveLightPoint (node->children[nearSide], segStart, crossPoint);
-	if (result >= 0)
-		return result;
-
-	// otherwise try the surfaces on this node's plane at the crossing point
-	VectorCopy (crossPoint, lightspot);
-	lightplane = nodePlane;
 
 	surf = r_worldmodel->surfaces + node->firstsurface;
 	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
@@ -439,10 +475,10 @@ int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 		if (surf->flags&(SURF_DRAWTURB|SURF_DRAWSKY))
 			continue;	// these carry no lightmap
 
-		texinfo = surf->texinfo;
+		vecs = R_LightmapVecs (surf);
 
-		texS = R_TexAxisInt (DotProduct (crossPoint, texinfo->vecs[0]) + texinfo->vecs[0][3]);
-		texT = R_TexAxisInt (DotProduct (crossPoint, texinfo->vecs[1]) + texinfo->vecs[1][3]);
+		texS = R_TexAxisInt (DotProduct (crossPoint, vecs[0]) + vecs[0][3]);
+		texT = R_TexAxisInt (DotProduct (crossPoint, vecs[1]) + vecs[1][3]);
 
 		if (texS < surf->texturemins[0] || texT < surf->texturemins[1])
 			continue;
@@ -478,13 +514,104 @@ int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 		return 1;
 	}
 
-	// then the far side
-	return RecursiveLightPoint (node->children[!nearSide], crossPoint, segEnd);
+	return -1;
+}
+
+/*
+=============
+RecursiveLightPoint
+
+The light where the segment from segStart to segEnd first meets a lit surface (see LightPointSurfaces), -1 when it
+meets none. The walk is on the map's walk stack: a crossed node's near side first; when that finds nothing, the
+surfaces at the crossing (lightspot and lightplane are set to it), then the far side with the rest of the segment
+=============
+*/
+int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
+{
+	mwalk_t		*walk = r_worldmodel->walk;
+	const int	room = r_worldmodel->nodedepth;
+	int			top = 0, nearSide, result;
+	vec3_t		start, end, crossPoint;
+
+	VectorCopy (segStart, start);
+	VectorCopy (segEnd, end);
+	for (;;)
+	{
+		if (node->contents != -1)
+		{
+			// a leaf without a surface: back to the last crossing on the stack, its surfaces, then its far side
+			if (!top)
+				return -1;
+			top--;
+			node = walk[top].node;
+			VectorCopy (walk[top].start, lightspot);
+			lightplane = node->plane;
+			result = LightPointSurfaces (node, walk[top].start);
+			if (result >= 0)
+				return result;
+			VectorCopy (walk[top].start, start);
+			VectorCopy (walk[top].end, end);
+			node = node->children[!walk[top].side];
+			continue;
+		}
+
+		if (!R_SegmentCrosses (node->plane, start, end, &nearSide, crossPoint))
+		{
+			node = node->children[nearSide];
+			continue;
+		}
+
+		// the near side first: the node and the part of the segment past the crossing wait on the stack
+		if (top > room)
+		{
+			ri.Sys_Error (ERR_DROP, "RecursiveLightPoint: the walk is deeper than the node tree of %s", r_worldmodel->name);
+			return -1;
+		}
+		walk[top].node = node;
+		walk[top].side = nearSide;
+		VectorCopy (crossPoint, walk[top].start);
+		VectorCopy (end, walk[top].end);
+		top++;
+		VectorCopy (crossPoint, end);
+		node = node->children[nearSide];
+	}
+}
+
+/*
+===============
+R_GridLight
+
+The map's light grid at p (LGrid_Sample) for a model being drawn in a view of the world, with the light styles and
+gl_modulate as LightPointSurfaces applies them to a lightmap sample, replaces color; without a grid sample there, color
+is left as it is. The light level R_SetLightLevel takes (no model being drawn) stays the floor's.
+===============
+*/
+static void R_GridLight (const vec3_t p, vec3_t color)
+{
+	lgridlight_t		light;
+	const lightstyle_t	*style;
+	int					i, channel;
+
+	if (!r_worldmodel->lightgrid || !r_newrefdef.lightstyles || !currentmodel
+		|| (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
+		|| !LGrid_Sample (r_worldmodel->lightgrid, p, &light))
+		return;
+	VectorClear (color);
+	for (i = 0; i < light.count; i++)
+	{
+		style = &r_newrefdef.lightstyles[light.style[i]];
+		for (channel = 0; channel < 3; channel++)
+			color[channel] += light.rgb[i][channel] * gl_modulate->value * style->rgb[channel] * (1.0f/255);
+	}
 }
 
 /*
 ===============
 R_LightPoint
+
+The light at p for a model: the lightmap sample where a line straight down first meets a lit surface (which also sets
+lightspot and lightplane, the shadow's), or for a model being drawn the map's light grid where it has a sample there;
+then the dynamic lights
 ===============
 */
 // model property dlight response: R_DrawMeshModel sets these for a model whose value is not the default; 1 / 0 keep the 1999 formula
@@ -522,6 +649,7 @@ void R_LightPoint (vec3_t p, vec3_t color)
 	{
 		VectorCopy (pointcolor, color);
 	}
+	R_GridLight (p, color);
 
 	//
 	// add dynamic lights
@@ -550,8 +678,9 @@ void R_LightPoint (vec3_t p, vec3_t color)
 R_LightPointGround
 
 The world light colour under p: the lightmap sample (with its light styles) where a line straight down for depth units first
-meets a lit surface, without dynamic lights. White when the map has no lighting, the line hits nothing, or the
-view draws no world (a model on the HUD or in a menu, which has no light styles).
+meets a lit surface, without dynamic lights; for a model being drawn, the map's light grid where it has a sample at p
+replaces it. White when the map has no lighting, the line hits nothing, or the view draws no world (a model on the HUD
+or in a menu, which has no light styles).
 ===============
 */
 void R_LightPointGround (vec3_t p, float depth, vec3_t color)
@@ -574,6 +703,7 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 		color[0] = color[1] = color[2] = 1.0f;
 	else
 		VectorCopy (pointcolor, color);
+	R_GridLight (p, color);
 	VectorCopy (saved_spot, lightspot);		// the shadow's ground point belongs to R_LightPoint
 	lightplane = saved_plane;
 }
@@ -581,10 +711,54 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 
 //===================================================================
 
-static float s_blocklights[34*34*3];
+/*
+The light block (three floats a luxel) and the scratch of one lightmap in texture format (four bytes a luxel) have room for the
+largest lightmap built since GL_BeginBuildingLightmaps. Every face with a lightmap and every overlay surface of a page is built
+once while the map loads, so when the load ends the blocks hold the map's largest and no frame grows them.
+*/
+static float	*s_blocklights;
+static byte		*s_lightscratch;
+static int		s_lightroom;		// luxels both blocks have room for
 
-// a distance along a texture axis in world units (scale from R_TexAxisScale), truncated; under 16 texture units it is
-// never made longer
+// gives both blocks room for luxels luxels
+static void R_LightBlockRoom (int luxels)
+{
+	float	*block;
+	byte	*scratch;
+
+	if (luxels <= s_lightroom)
+		return;
+	if (!BSP_CountFits (luxels, 3 * sizeof (float)))
+		Mod_NoMemory ();
+	block = (float *)realloc (s_blocklights, (size_t)luxels * 3 * sizeof (float));
+	if (!block)
+		Mod_NoMemory ();
+	s_blocklights = block;
+	scratch = (byte *)realloc (s_lightscratch, (size_t)luxels * 4);
+	if (!scratch)
+		Mod_NoMemory ();
+	s_lightscratch = scratch;
+	s_lightroom = luxels;
+}
+
+// a caller's copy of one lightmap of up to luxels luxels, in texture format; asked for before R_BuildLightMap for the same surface
+byte *R_LightmapScratch (int luxels)
+{
+	R_LightBlockRoom (luxels);
+	return s_lightscratch;
+}
+
+void R_FreeLightBlock (void)
+{
+	free (s_blocklights);
+	free (s_lightscratch);
+	s_blocklights = NULL;
+	s_lightscratch = NULL;
+	s_lightroom = 0;
+}
+
+// a distance along a lightmap axis (R_LightmapVecs) in world units (scale from R_TexAxisScale), truncated; under 16
+// units on the axis (one luxel) it is never made longer
 static int DlightAxisDist (float dist, float scale)
 {
 	double	d = fabs (dist);
@@ -608,7 +782,7 @@ void R_AddDynamicLights (msurface_t *surf)
 	int			sampleS, sampleT;
 	int			axis;
 	int			sampleW, sampleH;
-	mtexinfo_t	*texinfo;
+	float		(*vecs)[4];
 	dlight_t	*dlight;
 	float		*block;
 	float		posS, posT;
@@ -624,8 +798,8 @@ void R_AddDynamicLights (msurface_t *surf)
 
 	sampleW = (surf->extents[0]>>4)+1;
 	sampleH = (surf->extents[1]>>4)+1;
-	texinfo = surf->texinfo;
-	R_TexAxisScale (texinfo, axisScale);
+	vecs = R_LightmapVecs (surf);
+	R_TexAxisScale (vecs, axisScale);
 
 	for (lightNum = 0; lightNum < r_newrefdef.num_dlights; lightNum++)
 	{
@@ -645,8 +819,8 @@ void R_AddDynamicLights (msurface_t *surf)
 		for (axis = 0; axis < 3; axis++)
 			impact[axis] = lightOrigin[axis] - surf->plane->normal[axis]*planeDist;
 
-		impactST[0] = DotProduct (impact, texinfo->vecs[0]) + texinfo->vecs[0][3] - surf->texturemins[0];
-		impactST[1] = DotProduct (impact, texinfo->vecs[1]) + texinfo->vecs[1][3] - surf->texturemins[1];
+		impactST[0] = DotProduct (impact, vecs[0]) + vecs[0][3] - surf->texturemins[0];
+		impactST[1] = DotProduct (impact, vecs[1]) + vecs[1][3] - surf->texturemins[1];
 
 		block = s_blocklights;
 		for (sampleT = 0, posT = 0; sampleT < sampleH; sampleT++, posT += 16)
@@ -711,6 +885,26 @@ void R_SetCacheState( msurface_t *surf )
 	}
 }
 
+#define MAX_LIGHT_VALUE	16777216.0f
+
+/*
+===============
+R_LightValue
+
+One colour channel of a lightmap's combined light, as an integer from 0 to MAX_LIGHT_VALUE (NaN gives 0).
+Above the range of an int the conversion differs between platforms, so the value stops at
+MAX_LIGHT_VALUE, which still draws fully bright.
+===============
+*/
+static int R_LightValue (float v)
+{
+	if (!(v > 0))
+		return 0;
+	if (v > MAX_LIGHT_VALUE)
+		return (int)MAX_LIGHT_VALUE;
+	return Q_ftol (v);
+}
+
 /*
 ===============
 R_BuildLightMap
@@ -735,8 +929,7 @@ void R_BuildLightMap (msurface_t *surf, byte *dest, int stride)
 	smax = (surf->extents[0]>>4)+1;
 	tmax = (surf->extents[1]>>4)+1;
 	size = smax*tmax;
-	if (size > (sizeof(s_blocklights)>>4) )
-		ri.Sys_Error (ERR_DROP, "Bad s_blocklights size");
+	R_LightBlockRoom (size);
 
 // set to full bright if no light data
 	if (!surf->samples)
@@ -844,18 +1037,9 @@ store:
 		{
 			for (j=0 ; j<smax ; j++)
 			{
-				
-				r = Q_ftol( bl[0] );
-				g = Q_ftol( bl[1] );
-				b = Q_ftol( bl[2] );
-
-				// catch negative lights
-				if (r < 0)
-					r = 0;
-				if (g < 0)
-					g = 0;
-				if (b < 0)
-					b = 0;
+				r = R_LightValue (bl[0]);
+				g = R_LightValue (bl[1]);
+				b = R_LightValue (bl[2]);
 
 				/*
 				** determine the brightest of the three color components
@@ -904,18 +1088,9 @@ store:
 		{
 			for (j=0 ; j<smax ; j++)
 			{
-				
-				r = Q_ftol( bl[0] );
-				g = Q_ftol( bl[1] );
-				b = Q_ftol( bl[2] );
-
-				// catch negative lights
-				if (r < 0)
-					r = 0;
-				if (g < 0)
-					g = 0;
-				if (b < 0)
-					b = 0;
+				r = R_LightValue (bl[0]);
+				g = R_LightValue (bl[1]);
+				b = R_LightValue (bl[2]);
 
 				/*
 				** determine the brightest of the three color components

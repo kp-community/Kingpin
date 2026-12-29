@@ -23,6 +23,20 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 cvar_t	*cvar_vars;
 
+static void	(*cvar_changed) (cvar_t *var);	// Cvar_SetChangeHook
+
+void Cvar_SetChangeHook (void (*changed) (cvar_t *var))
+{
+	cvar_changed = changed;
+}
+
+// a variable was made or its value changed
+static void Cvar_Changed (cvar_t *var)
+{
+	if (cvar_changed)
+		cvar_changed (var);
+}
+
 /*
 ============
 Cvar_InfoValidate
@@ -170,6 +184,7 @@ cvar_t *Cvar_Get (char *var_name, char *var_value, int flags)
 	*link = var;
 
 	var->flags = flags;
+	Cvar_Changed (var);
 
 	return var;
 }
@@ -234,6 +249,7 @@ cvar_t *Cvar_Set2 (char *var_name, char *value, qboolean force)
 					FS_SetGamedir (var->string);
 					FS_ExecAutoexec ();
 				}
+				Cvar_Changed (var);
 			}
 			return var;
 		}
@@ -259,6 +275,7 @@ cvar_t *Cvar_Set2 (char *var_name, char *value, qboolean force)
 	
 	var->string = CopyString(value);
 	var->value = atof (var->string);
+	Cvar_Changed (var);
 
 	return var;
 }
@@ -308,6 +325,7 @@ cvar_t *Cvar_FullSet (char *var_name, char *value, int flags)
 	var->string = CopyString(value);
 	var->value = atof (var->string);
 	var->flags = flags;
+	Cvar_Changed (var);
 
 	return var;
 }
@@ -353,6 +371,7 @@ void Cvar_GetLatchedVars (void)
 			FS_SetGamedir (var->string);
 			FS_ExecAutoexec ();
 		}
+		Cvar_Changed (var);
 	}
 }
 
@@ -377,7 +396,7 @@ qboolean Cvar_Command (void)
 	{
 		Com_Printf ("\"%s\" is \"%s\"\n", v->name, v->string);
 		if (!Q_stricmp (v->name, "version"))
-			Com_Printf ("release %s\n", KP_RELEASE);	// the build's own release (qcommon.h); the cvar stays the protocol's 1.21
+			Com_Printf ("release %s\n", Com_ReleaseText ());	// the build's own release; the cvar stays the protocol's 1.21
 		return true;
 	}
 

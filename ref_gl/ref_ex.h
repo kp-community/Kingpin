@@ -36,8 +36,13 @@ See the GNU General Public License for more details.
  * read by the renderer only when the host declares them in refimport_t:
  *   - refdef_t fields past REFDEF_SIZE_RETAIL (gun_fov_y): only below refimport_t.refdef_size;
  *   - entity_t.anim (0x56, retail padding): only with REFEX_HOST_ENTITY_ANIM, and only as a handle into this frame's
- *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there);
- *   - entity_t.renderfx2 RF2_TRAIL_BEAM and RF2_TRAIL_FLARE (below): only with REFEX_HOST_TRAIL_FX.
+ *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there); at or above
+ *     RPOSE_HANDLE, a reference into this frame's SetEntityPoses (the same host bit);
+ *   - entity_t.renderfx2 RF2_TRAIL_BEAM and RF2_TRAIL_FLARE (below): only with REFEX_HOST_TRAIL_FX;
+ *   - refdef_t.areabytes, the length of areabits: only with REFEX_HOST_AREABYTES (on 64-bit it lies in the padding
+ *     after gun_fov_y, so it is not a size rule). Without the bit, or 0: the original 32 bytes, areas from 256 up drawn
+ *     as visible; above 0: that many bytes, areas past them drawn as visible; below 0: no area bits. With areabits NULL
+ *     the length is not read. A bit is read only when (area >> 3) < length.
  *
  * The renderer's arithmetic counts on the default masked floating-point exceptions (it tests and clamps infinite and NaN
  * results), so a host calls it with the x87 and SSE exceptions masked, as the engine does. A refdef_t with lightstyles
@@ -54,10 +59,12 @@ See the GNU General Public License for more details.
 #define REFDEF_SIZE_RETAIL		((int)offsetof (refdef_t, gun_fov_y))	// the first refdef_t extension field (0x80 on 32-bit)
 
 // refimport_t.caps: what the host promises beyond the retail interface
-#define REFEX_HOST_ENTITY_ANIM	0x00000001	// entity_t.anim is a handle into this frame's SetEntityAnims requests (else ignore it)
+#define REFEX_HOST_ENTITY_ANIM	0x00000001	// entity_t.anim is a handle into this frame's SetEntityAnims requests or
+											// SetEntityPoses references (else ignore it)
 #define REFEX_HOST_TRAIL_FX		0x00000002	// entity_t.renderfx2 may hold RF2_TRAIL_BEAM or RF2_TRAIL_FLARE (else ignore them)
 #define REFEX_HOST_SDL			0x00000004	// SDL3 is loaded in the process, its video is started before Init and the host pumps
 											// its events: create the window and GL context with SDL3
+#define REFEX_HOST_AREABYTES	0x00000008	// refdef_t.areabytes is the length of areabits (the rule above)
 
 /* entity_t.renderfx2 values the host makes for the railgun's trail; never in an entity_state_t. Both go with RF_BEAM and
    RF_TRANSLUCENT, so a renderer that does not know them draws a plain beam, and both are drawn in the additive beam pass.
@@ -148,6 +155,21 @@ typedef refexport_retail_t	(*GetRefAPI_t) (refimport_retail_t);
 
 // ---- the extended interface (GetRefAPIEx) ----
 
+// a vertex of Draw2DQuads: a point of the 2D screen, the picture's coordinates there (0..1 across it) and a colour (0..1)
+typedef struct
+{
+	float	x, y;
+	float	s, t;
+	float	rgba[4];
+} r2dvert_t;
+
+// Draw2DQuads flags
+#define R2D_ADDITIVE			0x00000001	// added to what is under it (its colour times its alpha) instead of blended over it
+#define R2D_REPEAT				0x00000002	// the picture repeats where s or t lies outside 0..1 (otherwise its edge texels)
+
+// DrawCharStyle styles
+#define R2D_CHAR_ITALIC			0x00000001	// slanted: the character's top edge is moved right by a quarter of its height
+
 typedef struct refexport_s
 {
 	int			size;				// set by the engine before the call (its sizeof); the renderer fills no byte past it
@@ -174,6 +196,34 @@ typedef struct refexport_s
 	// frees every image but the fonts and the renderer's own; each loads again from the game directories when it is
 	// next drawn or registered
 	void	(*FreeImages) (void);
+	// count quads (4 vertices each, in order around the quad) in the 2D screen (Set2DScale applies), blended; each is the
+	// triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. name as DrawPic; NULL = the colours
+	// alone (solid or gradient). s and t run 0..1 across the picture. A picture is clamped to its own edges unless
+	// R2D_REPEAT is set: outside 0..1, s and t give its edge texels, or with R2D_REPEAT the picture again (its own
+	// wrap mode is put back afterwards). NULL name ignores R2D_REPEAT.
+	// flags: 0, R2D_ADDITIVE and R2D_REPEAT. A missing picture, verts NULL, count below 1 or a flag bit not defined
+	// here draws nothing
+	void	(*Draw2DQuads) (char *name, const r2dvert_t *verts, int count, unsigned flags);
+	// DrawChar in a colour (rgba, 0..1; rgba[3] multiplies the font's alpha) and a style (0 or R2D_CHAR_ITALIC). rgba NULL
+	// or a style bit not defined here draws nothing
+	void	(*DrawCharStyle) (int x, int y, int num, const float *rgba, unsigned style);
+	// this scene's poses (rpose.h; copied, checked): entity_t.anim = RPOSE_HANDLE + reference. The set and the posed
+	// results made from it end with the RenderFrame that follows: call before every RenderFrame that draws a posed
+	// entity, a second RenderFrame of the same scene included. Kept only when the host sets REFEX_HOST_ENTITY_ANIM;
+	// NULL, a size below the end of refs or a count outside the limits sends none. The engine's client makes this call;
+	// a module's own call would replace the scene's poses
+	void	(*SetEntityPoses) (const rposes_t *poses);
+	// the binding of a model's points to pieces (copied, checked against the model; NULL clears it), freed with the
+	// model. 1 kept, 0 refused (at most one line at the debug level for each reason until the models are freed): a NULL
+	// model, not an alias model, no render data, a bad binding
+	int		(*SetModelPoseBinding) (struct model_s *model, const rpose_binding_t *binding);
+	// the model as a frame shows it: 1 and out filled, 0 for a model it cannot pose (query or out NULL or of a size it
+	// does not know, model NULL, not an alias model, no render data, a skeletal replacement, more than RPOSE_MAX_PIECES
+	// pieces, a frame or old frame outside its frames, a backlerp outside 0..1, no memory). query->with names other
+	// models of the body: out->joins then gives where their pieces join this model's and each other's; a with model it
+	// cannot use (or whose frames do not include frame and old frame) gives no joins, never a refusal of the points; there are
+	// no joins when a model is named twice or is the asked model, or when the points of the body's models together pass 32768
+	int		(*ModelPosePoints) (const rpose_query_t *query, rpose_points_t *out);
 } refexport_t;
 
 typedef struct refimport_s
@@ -222,12 +272,22 @@ typedef int	(*GetRefVersion_t) (const char **text);
 _Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
 _Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
 _Static_assert (sizeof (void *) != 4 || REFDEF_SIZE_RETAIL == 0x80, "refdef_t retail size");
+_Static_assert (sizeof (r2dvert_t) == 32, "r2dvert_t size");
+
+// the entity pose data (rpose.h), frozen with the slots that carry it, on 32-bit and 64-bit builds
+ASSERT_SIZE_32_64 (rpose_piece_t, 48, 48);
+ASSERT_SIZE_32_64 (rpose_t, 36, 36);
+ASSERT_SIZE_32_64 (rpose_ref_t, 8, 8);
+ASSERT_SIZE_32_64 (rposes_t, 28, 48);
+ASSERT_SIZE_32_64 (rpose_binding_t, 20, 32);
+ASSERT_SIZE_32_64 (rpose_join_t, 20, 20);
+ASSERT_SIZE_32_64 (rpose_query_t, 28, 40);
+ASSERT_SIZE_32_64 (rpose_points_t, 36, 56);
 
 // the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
-// Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
-// q_shared.h, and both include this file, so the copies cannot drift apart.
+// Kingpin 1.21) and on 64-bit ones
 ASSERT_SIZE_32_64 (entity_t, 236, 248);
-ASSERT_SIZE_32_64 (refdef_t, 132, 192);
+ASSERT_SIZE_32_64 (refdef_t, 136, 192);
 ASSERT_SIZE_32_64 (dlight_t, 44, 44);
 ASSERT_SIZE_32_64 (particle_t, 28, 28);
 ASSERT_SIZE_32_64 (lightpaint_t, 36, 36);
@@ -237,18 +297,24 @@ ASSERT_SIZE_32_64 (player_state_t, 768, 840);
 ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
 ASSERT_SIZE_32_64 (cvar_t, 28, 48);
 
-// the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
-// Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
-// q_shared.h, and both include this file, so the copies cannot drift apart.
-ASSERT_SIZE_32_64 (entity_t, 236, 248);
-ASSERT_SIZE_32_64 (refdef_t, 132, 192);
-ASSERT_SIZE_32_64 (dlight_t, 44, 44);
-ASSERT_SIZE_32_64 (particle_t, 28, 28);
-ASSERT_SIZE_32_64 (lightpaint_t, 36, 36);
-ASSERT_SIZE_32_64 (lightstyle_t, 16, 16);
-ASSERT_SIZE_32_64 (entity_state_t, 848, 928);
-ASSERT_SIZE_32_64 (player_state_t, 768, 840);
-ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
-ASSERT_SIZE_32_64 (cvar_t, 28, 48);
+// where Kingpin 1.21 has the fields it adds to the Quake II data (ref.h)
+ASSERT_OFFSET_32_64 (entity_t, flags, 68, 80);
+ASSERT_OFFSET_32_64 (entity_t, renderfx2, 72, 84);
+ASSERT_OFFSET_32_64 (entity_t, invisible_objects, 76, 88);
+ASSERT_OFFSET_32_64 (entity_t, skinnum_parts, 77, 89);
+ASSERT_OFFSET_32_64 (entity_t, has_parts, 85, 97);
+ASSERT_OFFSET_32_64 (entity_t, anim, 86, 98);
+ASSERT_OFFSET_32_64 (entity_t, model_lighting, 88, 100);
+ASSERT_OFFSET_32_64 (entity_t, scale, 228, 240);
+ASSERT_OFFSET_32_64 (entity_t, drawn, 232, 244);
+ASSERT_OFFSET_32_64 (refdef_t, num_weather_particles, 104, 136);
+ASSERT_OFFSET_32_64 (refdef_t, num_flare_dlights, 112, 152);
+ASSERT_OFFSET_32_64 (refdef_t, num_lightpaints, 120, 168);
+ASSERT_OFFSET_32_64 (dlight_t, kp_ext, 28, 28);
+ASSERT_OFFSET_32_64 (particle_t, kp_type, 20, 20);
+ASSERT_OFFSET_32_64 (particle_t, kp_extra, 24, 24);
+ASSERT_OFFSET_32_64 (lightpaint_t, origin, 4, 4);
+ASSERT_OFFSET_32_64 (lightpaint_t, radius, 16, 16);
+ASSERT_OFFSET_32_64 (lightpaint_t, kp_param, 20, 20);
 
 #endif	// REF_EX_H

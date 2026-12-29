@@ -53,6 +53,8 @@ void ResampleSfx (sfx_t *sfx, int inrate, int inwidth, byte *data)
 	sc->length = outcount;
 	if (sc->loopstart != -1)
 		sc->loopstart = sc->loopstart / stepscale;
+	if (sc->loopstart >= sc->length)
+		sc->loopstart = -1;		// a loop with no samples left (a mark of length 0, or rounding): the sound plays once
 
 	sc->speed = dma.speed;
 	if (s_loadas8bit->value)
@@ -166,9 +168,36 @@ static void S_LdPrint (snd_load_t *ld, qboolean debug, const char *fmt, ...)
 	ld->loglen += n + 1;
 }
 
+// the file; on the thread, a module source met before a hit marks the load (ld->onmain) and the answer is "not there"
 static int S_LdLoadFile (snd_load_t *ld, char *name, void **data)
 {
-	return ld ? FS_LoadFileThread (name, data) : FS_LoadFile (name, data);
+	int		len;
+
+	if (!ld)
+		return FS_LoadFile (name, data);
+	len = FS_LoadFileThread (name, data);
+	if (len == FS_LOAD_ON_MAIN)
+	{
+		ld->onmain = true;
+		return -1;
+	}
+	return len;
+}
+
+// the rank of the file (FS_FileGamedir); marks a thread load as S_LdLoadFile does
+static int S_LdFileRank (snd_load_t *ld, char *name)
+{
+	int		rank;
+
+	if (!ld)
+		return FS_FileGamedir (name);
+	rank = FS_FileGamedirThread (name);
+	if (rank == FS_LOAD_ON_MAIN)
+	{
+		ld->onmain = true;
+		return -1;
+	}
+	return rank;
 }
 
 static void S_LdFreeFile (snd_load_t *ld, void *data)
@@ -272,10 +301,12 @@ static sfxcache_t *S_LoadReplacement (snd_load_t *ld, sfx_t *s, char *wavname)
 		return NULL;
 	memcpy (alt, wavname, len - 4);
 	strcpy (alt + len - 4, ".ogg");
-	rrank = FS_FileGamedir (alt);
+	rrank = S_LdFileRank (ld, alt);
 	if (rrank < 0)
 		return NULL;
-	orank = FS_FileGamedir (wavname);
+	orank = S_LdFileRank (ld, wavname);
+	if (ld && ld->onmain)
+		return NULL;
 	if (orank >= 0 && rrank < orank)
 	{
 		S_LdPrint (ld, true, "S_LoadSound: %s ignored, %s comes from a higher-priority game directory\n", alt, wavname);
@@ -292,6 +323,11 @@ static sfxcache_t *S_LoadReplacement (snd_load_t *ld, sfx_t *s, char *wavname)
 		return NULL;
 	}
 	loop = S_OriginalLoop (ld, wavname, rate);
+	if (ld && ld->onmain)
+	{
+		free (pcm);
+		return NULL;
+	}
 	sc = S_CacheFloats (ld, s, alt, pcm, frames, channels, rate, loop < frames ? loop : -1);
 	free (pcm);
 	if (sc)
@@ -366,6 +402,8 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
 	sc = S_LoadReplacement (ld, s, namebuffer);
 	if (sc)
 		return sc;
+	if (ld && ld->onmain)
+		return NULL;
 
 	size = S_LdLoadFile (ld, namebuffer, (void **)&data);
 

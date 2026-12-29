@@ -487,10 +487,11 @@ static const char fx_fs[] =
 	"uniform sampler2D u_depth;\n"
 	"uniform vec4 u_vp;\n"				// the copied viewport: x, y, 1 / w, 1 / h
 	"uniform float u_soft;\n"
-	"float eyez (float d)\n"			// window depth (range 0..1) -> eye distance, near R_ZNEAR, far R_ZFAR (MYgluPerspective in R_SetupGL)
+	"uniform float u_far;\n"			// the view's far plane (r_farplane)
+	"float eyez (float d)\n"			// window depth (range 0..1) -> eye distance, near R_ZNEAR, far u_far (MYgluPerspective in R_SetupGL)
 	"{\n"
-	"\tconst float n = " FX_STR (R_ZNEAR) ", f = " FX_STR (R_ZFAR) ";\n"
-	"\treturn n * f / (f - d * (f - n));\n"
+	"\tconst float n = " FX_STR (R_ZNEAR) ";\n"
+	"\treturn n * u_far / (u_far - d * (u_far - n));\n"
 	"}\n"
 	"#endif\n"
 	"void main ()\n"
@@ -508,7 +509,7 @@ static const char fx_fs[] =
 	"}\n";
 static glprog_t	fx_prog[4];			// [notex 0 / tex 1] + 2 * soft
 static int		fx_prog_built[4], fx_prog_ok[4];
-static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4], fx_prog_vp[4], fx_prog_soft[4];
+static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4], fx_prog_vp[4], fx_prog_soft[4], fx_prog_far[4];
 
 /*
  * S8: the scene depth for soft effects. Once per frame, before the first effect path draws, when an effect of the install has `soft`:
@@ -668,6 +669,7 @@ static glprog_t *FX_Program (int v)
 			fx_prog_depth[v] = GLP_Uniform (&fx_prog[v], "u_depth");
 			fx_prog_vp[v] = GLP_Uniform (&fx_prog[v], "u_vp");
 			fx_prog_soft[v] = GLP_Uniform (&fx_prog[v], "u_soft");
+			fx_prog_far[v] = GLP_Uniform (&fx_prog[v], "u_far");
 			GLP_Set1i (&fx_prog[v], fx_prog_tex[v], 0);
 			GLP_Set1i (&fx_prog[v], fx_prog_depth[v], 1);
 			ri.Con_Printf (PRINT_ALL, "fx: program %s built (an effect's .props asks for it)\n", names[v]);
@@ -753,6 +755,16 @@ static void FX_Toggle (GLenum cap, int on)
 		qglDisable (cap);
 }
 
+// a soft program's uniforms (the copied depth's viewport, the softness, the view's far plane) and the copied depth
+static void FX_ApplySoft (glprog_t *p, int v, float soft)
+{
+	GLP_Set4fv (p, fx_prog_vp[v], fx_soft_vp);
+	GLP_Set1f (p, fx_prog_soft[v], soft);
+	GLP_Set1f (p, fx_prog_far[v], r_farplane);
+	GL_MBind (GL_TEXTURE1_SGIS, fx_soft_tex);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
+}
+
 // applies the fields of s that differ from what was last applied (all = 1: every field s has set)
 static void FX_Apply (const fxstate_t *s, int all)
 {
@@ -794,12 +806,7 @@ static void FX_Apply (const fxstate_t *s, int all)
 			GLP_Set4fv (p, fx_prog_tint[v], s->tint);
 			GLP_Set1f (p, fx_prog_fogon[v], GLS_FogOn () ? 1.0f : 0.0f);
 			if (v >= 2)
-			{
-				GLP_Set4fv (p, fx_prog_vp[v], fx_soft_vp);
-				GLP_Set1f (p, fx_prog_soft[v], s->soft);
-				GL_MBind (GL_TEXTURE1_SGIS, fx_soft_tex);
-				GL_SelectTexture (GL_TEXTURE0_SGIS);
-			}
+				FX_ApplySoft (p, v, s->soft);
 		}
 	}
 #undef FX_NEEDS

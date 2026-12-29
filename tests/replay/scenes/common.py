@@ -16,12 +16,12 @@ import math
 from collections.abc import Callable, Sequence
 
 from gen.formats import Vec
-from gen.scene import Entity, Scene, View
-from scenes import SCENES, Api, Build, Expect, Game, SceneSpec, Shots
+from gen.scene import Entity, Scene, View, q, vec
+from scenes import SCENES, Api, Build, Counts, Expect, Game, SceneSpec, Shots
 
 RF_MINLIGHT, RF_WEAPONMODEL, RF_FULLBRIGHT, RF_DEPTHHACK, RF_TRANSLUCENT, RF_BEAM, RF_GLOW = 1, 4, 8, 16, 32, 128, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE, RF_DIMLIGHT = 1024, 2048, 4096, 1 << 16
-RF2_MODULUS_FRAME, RF2_DIR_LIGHTS, RF2_PASSALPHA, RF2_PASSLIGHT = 4, 1024, 4096, 32768
+RF2_MODULUS_FRAME, RF2_SURF_ALPHA, RF2_DIR_LIGHTS, RF2_PASSALPHA, RF2_PASSLIGHT = 4, 512, 1024, 4096, 32768
 
 EYE: View = {"org": (40, 128, 56), "ang": (10, 0, 0)}  # room A, looking at the shared wall (doorway, window, room B)
 # seen from EYE, +y is to the left: a row of entities reads left to right as y falls
@@ -35,13 +35,20 @@ def scene(
     game: Game = "generated",
     api: Api = "ex",
     refuses: str = "",
+    counts: Counts | None = None,
+    logs: Sequence[str] = (),
+    same: Sequence[tuple[int, int]] = (),
+    same_as: str = "",
 ) -> Callable[[Build], Build]:
     """shots: world frame numbers (counted from 1 after each BeginRegistration), or "marked": the frames
     the scene marks (shot=True), counted over every EndFrame (kpreplay --count-all). The scene's group is the folder
     its file is in, and its name is the file's. game: the data the scene draws (generated, or the Kingpin 1.21 data);
     api: the entry point the engine connects through (GetRefAPIEx, or GetRefAPI as the original engine);
     refuses: the refusal a picture scene expects, as its log says it (a picture scene whose log has a refusal it does
-    not name fails)"""
+    not name fails). counts: per world frame, the frame-trace counters the renderer must show (run.py's COUNTERS names
+    them); logs: lines the renderer's log must hold, in this order; same: pairs of shots whose pictures must be equal;
+    same_as: another picture scene, played before this one (by group, then name), whose frames this one's must equal,
+    size and picture (a play or bless whose frames differ from it fails)"""
 
     def wrap(fn: Build) -> Build:
         match fn.__module__.split("."):
@@ -57,7 +64,10 @@ def scene(
             msg = f"scenes/{group}/{name}.py: there is already a scene named {name}, and scene names are unique"
             raise ValueError(msg)
         marked = shots if isinstance(shots, str) else list(shots)
-        SCENES.append(SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, (fn.__doc__ or "").strip()))
+        doc = (fn.__doc__ or "").strip()
+        SCENES.append(
+            SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, doc, counts or {}, logs, same, same_as)
+        )
         return fn
 
     return wrap
@@ -82,6 +92,36 @@ def fov_y(fov_x: float) -> float:
 def chars(x: int, y: int, text: str, call: str = "DrawChar") -> list[str]:
     """a line of text, one character call each (8 pixels apart; spaces are not drawn)"""
     return [f"{call} {x + 8 * k} {y} {ord(c)}" for k, c in enumerate(text) if c != " "]
+
+
+Rgba = tuple[float, float, float, float]
+Vert2D = tuple[float, float, float, float, Rgba]  # a Draw2DQuads vertex: x, y, s, t, colour
+WHITE: Rgba = (1, 1, 1, 1)
+R2D_ADDITIVE = 1
+R2D_REPEAT = 2
+
+
+def rect(
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    colours: Sequence[Rgba] = (WHITE,),
+    *,
+    st: tuple[float, float, float, float] = (0, 0, 1, 1),
+) -> list[Vert2D]:
+    """a quad's four vertices clockwise from the top left: colours is one colour or one for each corner in that order,
+    st the picture's s, t at the top left and at the bottom right"""
+    c = list(colours) * 4 if len(colours) == 1 else list(colours)
+    s0, t0, s1, t1 = st
+    at = ((x, y, s0, t0), (x + w, y, s1, t0), (x + w, y + h, s1, t1), (x, y + h, s0, t1))
+    return [(*p, k) for p, k in zip(at, c, strict=True)]
+
+
+def quads(name: str | None, verts: Sequence[Vert2D], flags: int = 0) -> list[str]:
+    """a Draw2DQuads call: its q2d vertex lines, then the call (name None: the colours alone)"""
+    lines = [f"q2d {k} {vec((x, y))} {vec((s, t))} {vec(c)}" for k, (x, y, s, t, c) in enumerate(verts)]
+    return [*lines, f"Draw2DQuads {q(name) if name else 'null'} {len(verts) // 4} {flags}"]
 
 
 def caption(text: str, *, bottom: bool = False) -> list[str]:

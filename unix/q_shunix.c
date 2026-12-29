@@ -70,6 +70,13 @@ qboolean Sys_FileExists (const char *path)
 	return access (path, F_OK) == 0;
 }
 
+qboolean Sys_FileIsRegular (FILE *f)
+{
+	struct stat	st;
+
+	return !fstat (fileno (f), &st) && S_ISREG (st.st_mode);
+}
+
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return ftruncate (fileno (f), (off_t)length);

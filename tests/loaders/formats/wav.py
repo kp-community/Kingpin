@@ -235,6 +235,8 @@ def check(d: bytes) -> Info | str:  # noqa: C901, PLR0911, PLR0912, PLR0915
                 return "loop_end"
             if loopstart + looplen > 0:
                 frames = loopstart + looplen
+        if loopstart >= frames:
+            loopstart = -1  # a loop of no samples (a mark of length 0): the sound plays once
     retail = int(plain == PCM and channels == 1 and bits in (8, 16) and rate <= SND_RETAIL_MAX_RATE)
     if retail and u32(d, 4) >= 2**31:
         return "riff_size"

@@ -24,6 +24,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_dlsched.h"
 #include "cl_xdl.h"
 #include "cl_sys.h"
+#include "cl_files.h"
+#include "../qcommon/dlnames.h"
+#include "../qcommon/msg_tent.h"
 
 /* CL_GetSkinFolders' buffer: three 64-byte folder names (body, head, legs) */
 char	cl_skinfolders[192];
@@ -329,6 +332,9 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		return true;
 	}
 
+	if (DL_NewModelType (filename) && !CL_NewModelWanted (filename, false))
+		return true;
+
 	if (CL_DownloadIsMissing (filename))
 		return true;		// N2: the server said it does not have it
 
@@ -551,10 +557,12 @@ int CL_FindFreeDownloadSlot (void)
 		DLS_Window (CL_DownloadMaxRate ()), DLS_REREQUEST_MS);
 }
 
-/* true while the client is connected and a download is running or asked for */
+/* true while the client is connected and a download is running or asked for, or a KPNP fetch of the level's files is
+   queued or running: the main loop is then not paced, and each pass reads what the server sent (CL_DownloadPump) */
 qboolean CL_DownloadActive (void)
 {
-	return cls.state == ca_connected && (cls.download || cls.dl_got || dl_pending);
+	return cls.state == ca_connected
+		&& (cls.download || cls.dl_got || dl_pending || (CL_KpnpActive () && CL_FilesPending ()));
 }
 
 void CL_DownloadSetPending (qboolean on)
@@ -655,6 +663,8 @@ qboolean CL_DownloadPump (void)
 	CL_ReadPackets ();
 	if (!CL_DownloadActive ())
 		return false;
+	if (CL_KpnpActive ())
+		return true;		// (the library acknowledges and asks for files itself: CL_ReadPackets polled it)
 	if (!DLS_PacketDue (now, cls.netchan.last_sent, CL_DownloadPps ()))
 		return true;
 	CL_DownloadOldNext (now);
@@ -1032,7 +1042,7 @@ void CL_ResetServerRate (void)
 	cls.snapfix = false;
 	cl_upd_asked = 0;
 	cls.frame_msec = 100;
-	SV_DemoSetFrameMsec (100);
+	CL_DemoSetFrameMsec (100);
 }
 
 void CL_SetUpdateRate (int fps)
@@ -1048,7 +1058,7 @@ void CL_SetUpdateRate (int fps)
 		Com_Printf ("kpded2: %i updates a second\n", fps);
 	cls.update_fps = fps;
 	cls.frame_msec = msec;
-	SV_DemoSetFrameMsec (msec);		// a demo server plays a recorded message at that interval
+	CL_DemoSetFrameMsec (msec);		// a demo server plays a recorded message at that interval
 }
 
 void CL_RequestUpdateRate (void)
@@ -1261,16 +1271,16 @@ void CL_ParseDownload (void)
 
 /*
 ==================
-CL_ParseServerData
+CL_ServerData
+
+A new level or cinematic from the server: the client's state is wiped and
+set to the server's (playernum -1: levelname is a cinematic or a picture)
 ==================
 */
-void CL_ParseServerData (void)
+void CL_ServerData (int servercount, qboolean attractloop, const char *gamedir, int playernum, const char *levelname)
 {
-	char	*str;
 	const char	*problem;
-	int		i;
-	
-	Com_DPrintf ("Serverdata packet received.\n");
+
 	cl_soundload.t_serverdata = KPLog_Time ();		// the handshake fields of the map.load event (cl_view.c)
 	cl_soundload.trips = 0;
 //
@@ -1278,6 +1288,48 @@ void CL_ParseServerData (void)
 //
 	CL_ClearState ();
 	cls.state = ca_connected;
+
+	cl.servercount = servercount;
+	cl.attractloop = attractloop;
+
+	// game directory
+	problem = FS_GamedirProblem (gamedir);
+	if (problem)
+		Com_Error (ERR_DROP, "The server's game directory is not usable: %s", problem);
+	strncpy (cl.gamedir, gamedir, sizeof(cl.gamedir)-1);
+
+	// set gamedir
+	if (strcmp (fs_gamedirvar->string, gamedir))
+		Cvar_Set ("game", (char *)gamedir);
+
+	cl.playernum = playernum;
+
+	if (cl.playernum == -1)
+	{	// playing a cinematic or showing a pic, not a level
+		SCR_PlayCinematic ((char *)levelname);
+	}
+	else
+	{
+		// seperate the printfs so the server message can have a color
+		Com_Printf("\n\n\35\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\37\n\n");
+		Com_Printf ("%c%s\n", 2, levelname);
+
+		// need to prep refresh at next oportunity
+		cl.refresh_prepped = false;
+	}
+}
+
+/*
+==================
+CL_ParseServerData
+==================
+*/
+void CL_ParseServerData (void)
+{
+	char	gamedir[2048];		// as long as a string MSG_ReadString gives
+	int		i, servercount, attractloop, playernum;
+
+	Com_DPrintf ("Serverdata packet received.\n");
 
 // parse protocol version number
 	i = MSG_ReadLong (&net_message);
@@ -1287,39 +1339,15 @@ void CL_ParseServerData (void)
 	if (!Com_ServerState() && i != PROTOCOL_VERSION)
 		Com_Error (ERR_DROP,"Server returned version %i, not %i", i, PROTOCOL_VERSION);
 
-	cl.servercount = MSG_ReadLong (&net_message);
-	cl.attractloop = MSG_ReadByte (&net_message);
-
-	// game directory
-	str = MSG_ReadString (&net_message);
-	problem = FS_GamedirProblem (str);
-	if (problem)
-		Com_Error (ERR_DROP, "The server's game directory is not usable: %s", problem);
-	strncpy (cl.gamedir, str, sizeof(cl.gamedir)-1);
-
-	// set gamedir
-	if (strcmp (fs_gamedirvar->string, str))
-		Cvar_Set ("game", str);
+	servercount = MSG_ReadLong (&net_message);
+	attractloop = MSG_ReadByte (&net_message);
+	Com_sprintf (gamedir, sizeof(gamedir), "%s", MSG_ReadString (&net_message));
 
 	// parse player entity number
-	cl.playernum = MSG_ReadShort (&net_message);
+	playernum = MSG_ReadShort (&net_message);
 
-	// get the full level name
-	str = MSG_ReadString (&net_message);
-
-	if (cl.playernum == -1)
-	{	// playing a cinematic or showing a pic, not a level
-		SCR_PlayCinematic (str);
-	}
-	else
-	{
-		// seperate the printfs so the server message can have a color
-		Com_Printf("\n\n\35\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\36\37\n\n");
-		Com_Printf ("%c%s\n", 2, str);
-
-		// need to prep refresh at next oportunity
-		cl.refresh_prepped = false;
-	}
+	// the full level name
+	CL_ServerData (servercount, attractloop, gamedir, playernum, MSG_ReadString (&net_message));
 }
 
 /*
@@ -1770,7 +1798,14 @@ static qboolean CL_ConfigNameInGame (int i)
 	return FS_NameInGame (s);
 }
 
-void CL_UpdateConfigString (char *s, int i)
+// a sound configstring is registered while the world is registered or the sounds are prepared (after a video restart the world
+// is not, until the next frame)
+static qboolean CL_SoundsRegister (void)
+{
+	return cl.refresh_prepped || cl.sound_prepped;
+}
+
+static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 {
 	int		n, k, len;
 	int		p, q;
@@ -1805,7 +1840,7 @@ void CL_UpdateConfigString (char *s, int i)
 	}
 	else if (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
 	{
-		if (cl.refresh_prepped)
+		if (CL_SoundsRegister ())
 			cl.sound_precache[i-CS_SOUNDS] = S_RegisterSound (cl.configstrings[i]);
 	}
 	else if (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES)
@@ -1817,7 +1852,7 @@ void CL_UpdateConfigString (char *s, int i)
 	{
 		if (cl.refresh_prepped)
 		{
-			n = MSG_ReadByte (&net_message);
+			n = skinlen;
 			len = (int)strlen (cl.configstrings[i]);
 			if (n < 1 || n > len || n + (int)sizeof("p1") > (int)sizeof(buf))
 			{
@@ -1899,21 +1934,36 @@ static void CL_SetConfigString (int i, const char *s)
 
 /*
 ================
+CL_ConfigString
+
+Sets configstring index (0 to MAX_CONFIGSTRINGS - 1) and acts on it
+================
+*/
+void CL_ConfigString (int index, const char *s, int skinlen)
+{
+	CL_SetConfigString (index, s);
+
+	CL_UpdateConfigString (s, index, skinlen);
+}
+
+/*
+================
 CL_ParseConfigString
 ================
 */
 void CL_ParseConfigString (void)
 {
-	int		i;
+	int		i, skinlen;
 	char	*s;
 
 	i = MSG_ReadShort (&net_message);
 	if (i < 0 || i >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring > MAX_CONFIGSTRINGS");
-	s = MSG_ReadString(&net_message);
-	CL_SetConfigString (i, s);
-
-	CL_UpdateConfigString (s, i);
+	s = MSG_ReadString (&net_message);
+	skinlen = 0;
+	if (i >= CS_MODELSKINS && i < CS_MODELSKINS+MAX_MODELS && cl.refresh_prepped)
+		skinlen = MSG_ReadByte (&net_message);	// the length of the skin added at the list's end
+	CL_ConfigString (i, s, skinlen);
 }
 
 /*
@@ -1934,7 +1984,7 @@ void CL_ParseConfigStringPointer (void)
 	do
 	{
 		if (strlen(s))
-			CL_UpdateConfigString (s, i);
+			CL_UpdateConfigString (s, i, 0);
 		s += MAX_QPATH;
 		i++;
 	}
@@ -1952,74 +2002,75 @@ ACTION MESSAGES
 
 /*
 ==================
+CL_ServerSound
+
+Starts a sound the server sent
+==================
+*/
+void CL_ServerSound (const msgk_sound_t *s)
+{
+	vec3_t	pos;
+
+	if (s->entity >= MAX_EDICTS)
+		Com_Error (ERR_DROP,"CL_ServerSound: ent = %i", (int)s->entity);
+
+	if (s->index >= MAX_SOUNDS)
+		Com_Error (ERR_DROP,"CL_ServerSound: sound = %i", (int)s->index);
+
+	if (!cl.sound_precache[s->index])
+		return;
+
+	VectorCopy (s->origin, pos);
+	S_StartSound ((s->flags & MSGK_SOUND_POSITIONED) ? pos : NULL, s->entity, s->channel, cl.sound_precache[s->index],
+		s->volume, s->attenuation, s->offset);
+}
+
+/*
+==================
 CL_ParseStartSoundPacket
 ==================
 */
 void CL_ParseStartSoundPacket(void)
 {
-    vec3_t  pos_v;
-	float	*pos;
-    int 	channel, ent;
-    int 	sound_num;
-    float 	volume;
-    float 	attenuation;  
-	int		flags;
-	float	ofs;
+	msgk_sound_t	s;
+	int				flags, channel;
 
+	memset (&s, 0, sizeof(s));
 	flags = MSG_ReadByte (&net_message);
-	sound_num = MSG_ReadByte (&net_message);
+	s.index = MSG_ReadByte (&net_message);
 
     if (flags & SND_VOLUME)
-		volume = MSG_ReadByte (&net_message) / 255.0;
+		s.volume = MSG_ReadByte (&net_message) / 255.0;
 	else
-		volume = DEFAULT_SOUND_PACKET_VOLUME;
+		s.volume = DEFAULT_SOUND_PACKET_VOLUME;
 	
     if (flags & SND_ATTENUATION)
-		attenuation = MSG_ReadByte (&net_message) / 64.0;
+		s.attenuation = MSG_ReadByte (&net_message) / 64.0;
 	else
-		attenuation = DEFAULT_SOUND_PACKET_ATTENUATION;	
+		s.attenuation = DEFAULT_SOUND_PACKET_ATTENUATION;	
 
     if (flags & SND_OFFSET)
-		ofs = MSG_ReadByte (&net_message) / 1000.0;
+		s.offset = MSG_ReadByte (&net_message) / 1000.0;
 	else if (flags & SND_OFFSET_NEG)
 	{
-		ofs = MSG_ReadByte (&net_message) / 64.0;
-		ofs *= -1.0;
+		s.offset = MSG_ReadByte (&net_message) / 64.0;
+		s.offset *= -1.0;
 	}
-	else
-		ofs = 0;
 
 	if (flags & SND_ENT)
 	{	// entity reletive
 		channel = MSG_ReadShort(&net_message); 
-		ent = channel>>3;
-		if (ent < 0 || ent >= MAX_EDICTS)
-			Com_Error (ERR_DROP,"CL_ParseStartSoundPacket: ent = %i", ent);
-
-		channel &= 7;
-	}
-	else
-	{
-		ent = 0;
-		channel = 0;
+		s.entity = channel>>3;
+		s.channel = channel & 7;
 	}
 
 	if (flags & SND_POS)
 	{	// positioned in space
-		MSG_ReadPos (&net_message, pos_v);
- 
-		pos = pos_v;
+		MSG_ReadPos (&net_message, s.origin);
+		s.flags = MSGK_SOUND_POSITIONED;
 	}
-	else	// use entity number
-		pos = NULL;
 
-	if (sound_num < 0 || sound_num >= MAX_SOUNDS)
-		Com_Error (ERR_DROP,"CL_ParseStartSoundPacket: sound = %i", sound_num);
-
-	if (!cl.sound_precache[sound_num])
-		return;
-
-	S_StartSound (pos, ent, channel, cl.sound_precache[sound_num], volume, attenuation, ofs);
+	CL_ServerSound (&s);
 }       
 
 
@@ -2112,12 +2163,164 @@ void CL_ParseServerMessage (void)
 
 }
 
-static void CL_ParseMessages (void)
+// one server message, after its command byte
+static void CL_ParseCommand (int cmd)
 {
-	int			cmd;
 	char		*s;
 	int			i;
 	qboolean	chat;
+
+	switch (cmd)
+	{
+	case svc_nop:
+//			Com_Printf ("svc_nop\n");
+		break;
+		
+	case svc_disconnect:
+		Com_Error (ERR_DISCONNECT,"Server disconnected\n");
+		break;
+
+	case svc_reconnect:
+		Cbuf_Execute ();		// a "changing" stuffed before it runs first, so that it does not undo the reconnect
+		Com_DPrintf ("Server disconnected, reconnecting\n");	// a map change; map.load tells how it went
+		cl_log_reconnect = 1;
+		SCR_StopCinematic ();
+		if (cls.download) {
+			//ZOID, close download
+			fclose (cls.download);
+			cls.download = NULL;
+		}
+		cls.state = ca_connecting;
+		cls.connect_time = -99999;	// CL_CheckForResend() will fire immediately
+		break;
+
+	case svc_print:
+		i = MSG_ReadByte (&net_message);
+		chat = (i & PRINT_LEVEL_MASK) == PRINT_CHAT;
+		if (chat)
+			S_StartLocalSound ("misc/talk.wav");
+		// what the server says to the player is the game area (always on the console); chat and the colour
+		// of the lines are record flags (the console sets the top bit of chat characters, as con.ormask did)
+		s = MSG_ReadString (&net_message);
+		Com_PrintText (LA_GAME, LL_INFO, Con_ServerPrintFlags (chat, i >> PRINT_COLOR_SHIFT, s), s);
+		break;
+		
+	case svc_centerprint:
+		SCR_CenterPrint (MSG_ReadString (&net_message));
+		break;
+		
+	case svc_stufftext:
+		s = MSG_ReadString (&net_message);
+		Com_DPrintf ("stufftext: %s\n", s);
+		// each batch of configstrings or baselines is one round trip to the server (map.load handshake_trips)
+		if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14) || !strcmp (s, "cmd spawnack\n"))
+			cl_soundload.trips++;
+		if (!strncmp (s, "precache", 8))
+			CL_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
+		if (CL_ParsePatchCmd (s))		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
+			break;
+		if (CL_DemoGoingBack ())		// going back reads the frames again: nothing runs twice
+			break;
+		if ((cl.attractloop || CL_DemoPlaying ()) && !CL_DemoStuffAllowed (s))
+		{
+			Com_DPrintf ("demo: stuffed command not run: %s\n", s);
+			break;
+		}
+		Cbuf_AddServerText (s);
+		break;
+		
+	case svc_serverdata:
+		Cbuf_Execute ();		// make sure any stuffed commands are done
+		CL_ParseServerData ();
+		break;
+		
+	case svc_configstring:
+		CL_ParseConfigString ();
+		break;
+		
+	case svc_configstring_pointer:
+		CL_ParseConfigStringPointer ();
+		break;
+		
+	case svc_sound:
+		CL_ParseStartSoundPacket();
+		break;
+		
+	case svc_spawnbaseline:
+		CL_ParseBaseline ();
+		break;
+
+	case svc_temp_entity:
+		CL_ParseTEnt ();
+		break;
+
+	case svc_muzzleflash:
+		CL_ParseMuzzleFlash ();
+		break;
+
+	case svc_muzzleflash2:
+		CL_ParseMuzzleFlash2 ();
+		break;
+
+	case svc_muzzleflash3:
+		CL_ParseMuzzleFlash3 ();
+		break;
+
+	case svc_download:
+	case svc_pushdownload:
+	case svc_xdownload:
+		i = net_message.readcount - 1;		// N2: the message's bytes, from its command byte, stay out of a recorded demo
+		if (cmd == svc_download)
+			CL_ParseDownload ();
+		else if (cmd == svc_pushdownload)
+			CL_ParsePushDownload ();
+		else
+			CL_ParseXDownload ();
+		if (cl_numdlranges < 16 && !cl_parse_depth)		// the ranges are offsets in the outer packet
+		{
+			cl_dlranges[cl_numdlranges][0] = i;
+			cl_dlranges[cl_numdlranges++][1] = net_message.readcount;
+		}
+		break;
+
+	case svc_frame:
+		CL_ParseFrame ();
+		break;
+
+	case svc_inventory:
+		CL_ParseInventory ();
+		break;
+
+	case svc_layout:
+		s = MSG_ReadString (&net_message);
+		strncpy (cl.layout, s, sizeof(cl.layout)-1);
+		break;
+
+	case svc_cpacket:
+		CL_ParseCompressedPacket ();
+		break;
+
+	case svc_hud:
+		scr_hud->value += 1;
+		if (scr_hud->value > 2)
+			scr_hud->value = 0;
+		break;
+
+	case svc_playerinfo:
+	case svc_packetentities:
+	case svc_deltapacketentities:
+		Com_Error (ERR_DROP, "Out of place frame data");
+		break;
+
+	default:
+		Com_Error (ERR_DROP,"CL_ParseServerMessage: Illegible server message\n");
+		break;
+	}
+}
+
+static void CL_ParseMessages (void)
+{
+	int			cmd;
 
 //
 // parse the message
@@ -2145,153 +2348,86 @@ static void CL_ParseMessages (void)
 			else
 				SHOWNET(svc_strings[cmd]);
 		}
-	
+
 	// other commands
-		switch (cmd)
-		{
-		case svc_nop:
-//			Com_Printf ("svc_nop\n");
-			break;
-			
-		case svc_disconnect:
-			Com_Error (ERR_DISCONNECT,"Server disconnected\n");
-			break;
-
-		case svc_reconnect:
-			Com_DPrintf ("Server disconnected, reconnecting\n");	// a map change; map.load tells how it went
-			cl_log_reconnect = 1;
-			if (cls.download) {
-				//ZOID, close download
-				fclose (cls.download);
-				cls.download = NULL;
-			}
-			cls.state = ca_connecting;
-			cls.connect_time = -99999;	// CL_CheckForResend() will fire immediately
-			break;
-
-		case svc_print:
-			i = MSG_ReadByte (&net_message);
-			chat = (i & PRINT_LEVEL_MASK) == PRINT_CHAT;
-			if (chat)
-				S_StartLocalSound ("misc/talk.wav");
-			// what the server says to the player is the game area (always on the console); chat and the colour
-			// of the lines are record flags (the console sets the top bit of chat characters, as con.ormask did)
-			s = MSG_ReadString (&net_message);
-			Com_PrintText (LA_GAME, LL_INFO, Con_ServerPrintFlags (chat, i >> PRINT_COLOR_SHIFT, s), s);
-			break;
-			
-		case svc_centerprint:
-			SCR_CenterPrint (MSG_ReadString (&net_message));
-			break;
-			
-		case svc_stufftext:
-			s = MSG_ReadString (&net_message);
-			Com_DPrintf ("stufftext: %s\n", s);
-			// each batch of configstrings or baselines is one round trip to the server (map.load handshake_trips)
-			if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14) || !strcmp (s, "cmd spawnack\n"))
-				cl_soundload.trips++;
-			if (!strncmp (s, "precache", 8))
-				SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
-			if (CL_ParsePatchCmd (s))		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
-				break;
-			if (SV_DemoRewinding ())		// going back reads the frames again: nothing runs twice
-				break;
-			if ((cl.attractloop || SV_DemoPlaying ()) && !CL_DemoStuffAllowed (s))
-			{
-				Com_DPrintf ("demo: stuffed command not run: %s\n", s);
-				break;
-			}
-			Cbuf_AddServerText (s);
-			break;
-			
-		case svc_serverdata:
-			Cbuf_Execute ();		// make sure any stuffed commands are done
-			CL_ParseServerData ();
-			break;
-			
-		case svc_configstring:
-			CL_ParseConfigString ();
-			break;
-			
-		case svc_configstring_pointer:
-			CL_ParseConfigStringPointer ();
-			break;
-			
-		case svc_sound:
-			CL_ParseStartSoundPacket();
-			break;
-			
-		case svc_spawnbaseline:
-			CL_ParseBaseline ();
-			break;
-
-		case svc_temp_entity:
-			CL_ParseTEnt ();
-			break;
-
-		case svc_muzzleflash:
-			CL_ParseMuzzleFlash ();
-			break;
-
-		case svc_muzzleflash2:
-			CL_ParseMuzzleFlash2 ();
-			break;
-
-		case svc_muzzleflash3:
-			CL_ParseMuzzleFlash3 ();
-			break;
-
-		case svc_download:
-		case svc_pushdownload:
-		case svc_xdownload:
-			i = net_message.readcount - 1;		// N2: the message's bytes, from its command byte, stay out of a recorded demo
-			if (cmd == svc_download)
-				CL_ParseDownload ();
-			else if (cmd == svc_pushdownload)
-				CL_ParsePushDownload ();
-			else
-				CL_ParseXDownload ();
-			if (cl_numdlranges < 16 && !cl_parse_depth)		// the ranges are offsets in the outer packet
-			{
-				cl_dlranges[cl_numdlranges][0] = i;
-				cl_dlranges[cl_numdlranges++][1] = net_message.readcount;
-			}
-			break;
-
-		case svc_frame:
-			CL_ParseFrame ();
-			break;
-
-		case svc_inventory:
-			CL_ParseInventory ();
-			break;
-
-		case svc_layout:
-			s = MSG_ReadString (&net_message);
-			strncpy (cl.layout, s, sizeof(cl.layout)-1);
-			break;
-
-		case svc_cpacket:
-			CL_ParseCompressedPacket ();
-			break;
-
-		case svc_hud:
-			scr_hud->value += 1;
-			if (scr_hud->value > 2)
-				scr_hud->value = 0;
-			break;
-
-		case svc_playerinfo:
-		case svc_packetentities:
-		case svc_deltapacketentities:
-			Com_Error (ERR_DROP, "Out of place frame data");
-			break;
-
-		default:
-			Com_Error (ERR_DROP,"CL_ParseServerMessage: Illegible server message\n");
-			break;
-		}
+		CL_ParseCommand (cmd);
 	}
+}
+
+// a message a LEGACY unit may hold, stuffed text aside (KP-RFC 0003, 9.2)
+static qboolean CL_LegacyMessage (int cmd)
+{
+	switch (cmd)
+	{
+	case svc_muzzleflash: case svc_muzzleflash2: case svc_muzzleflash3: case svc_temp_entity: case svc_layout:
+	case svc_inventory: case svc_hud: case svc_print: case svc_centerprint:
+		return true;
+	default:
+		return false;
+	}
+}
+
+// the messages whose parse ends the connection with an error for a bad value are read once on a copy first, so that a
+// LEGACY unit's bad value (a server's, or a demo's) refuses the unit instead
+static qboolean CL_LegacyReadable (int cmd)
+{
+	sizebuf_t	peek = net_message;
+	mflash_t	mf;
+	tent_t		te;
+
+	if (cmd == svc_temp_entity)
+		return MSG_ReadTEnt (&peek, &te);
+	if (cmd == svc_muzzleflash || cmd == svc_muzzleflash2 || cmd == svc_muzzleflash3)
+		return MSG_ReadMuzzleFlash (&peek, &mf);
+	return true;
+}
+
+/*
+=====================
+CL_ParseLegacy
+
+A KPNP connection's LEGACY unit (KP-RFC 0003, 9.2): protocol 32 messages of the
+numbers 9.2 lists, each read whole. Stuffed text is not console text: it goes
+to CL_KpnpStuffText with forward. item: NULL for a LEGACY unit's bytes, else
+the reader of a GAMEDATA unit's items, which the MSG_Read calls take their
+values from.
+=====================
+*/
+legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
+	void (*forward) (const char *command))
+{
+	legacy_t	result;
+	char		*s;
+	int			cmd;
+
+	CL_ParseRestore ();
+	cl_parse_saved = net_message;
+	net_message.data = (byte *)data;		// read, never written
+	net_message.maxsize = net_message.cursize = len;
+	net_message.readcount = 0;
+	net_message.item = item;
+	cl_parse_depth = 1;
+
+	result = LEGACY_OK;
+	while (result == LEGACY_OK && net_message.readcount < net_message.cursize)
+	{
+		cmd = MSG_ReadByte (&net_message);
+		if (cmd == svc_stufftext)
+		{
+			s = MSG_ReadString (&net_message);
+			if (net_message.readcount <= net_message.cursize && !CL_KpnpStuffText (s, forward))
+				result = LEGACY_DISCONNECT;
+		}
+		else if (CL_LegacyMessage (cmd) && CL_LegacyReadable (cmd))
+			CL_ParseCommand (cmd);
+		else
+			result = LEGACY_BAD;
+		if (net_message.readcount > net_message.cursize)
+			result = LEGACY_BAD;		// a message runs past the unit's end
+	}
+
+	CL_ParseRestore ();
+	return result;
 }
 
 

@@ -19,5 +19,5 @@ ignore = ["D", "COM812", "PLR0913", "T201"]
 [tool.mypy]
 strict = true
 python_version = "3.10"
-mypy_path = "$MYPY_CONFIG_FILE_DIR,$MYPY_CONFIG_FILE_DIR/replay,$MYPY_CONFIG_FILE_DIR/host"
-files = ["$MYPY_CONFIG_FILE_DIR/replay", "$MYPY_CONFIG_FILE_DIR/host", "$MYPY_CONFIG_FILE_DIR/server", "$MYPY_CONFIG_FILE_DIR/loaders"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR,$MYPY_CONFIG_FILE_DIR/replay,$MYPY_CONFIG_FILE_DIR/host,$MYPY_CONFIG_FILE_DIR/movecode"
+files = ["$MYPY_CONFIG_FILE_DIR/replay", "$MYPY_CONFIG_FILE_DIR/host", "$MYPY_CONFIG_FILE_DIR/server", "$MYPY_CONFIG_FILE_DIR/loaders", "$MYPY_CONFIG_FILE_DIR/movecode"]

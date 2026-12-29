@@ -23,8 +23,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // Included by game/q_shared.h, so every engine module sees it first. It uses no engine type, so the renderer can
 // include it too. With MSVC it adds macros only: the Windows build compiles to the same code with or without it.
 //
-// - KP_MSVC_X86: 1 for MSVC compiling for 32-bit x86, else 0. The only condition under which x86 inline assembly
-//   (the __asm blocks) is compiled; every other compiler and architecture takes the C path.
+// - KP_MSVC_X86: 1 for MSVC compiling for 32-bit x86, else 0. It marks the layout checks of that build and its x87
+//   precision control (win32/sys_win.c, tests/replay/sys_win.c).
 // - KP_PRINTF (f, a): a printf-like function whose format is argument f and whose values start at argument a, so
 //   GCC and Clang (clang-cl included) check the calls; nothing with MSVC.
 // - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,

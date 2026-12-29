@@ -25,7 +25,7 @@ RUN : "${COMMIT:?}" && cmake --preset linux-gcc -DCMAKE_C_COMPILER=$CC -DSDL3_RO
 	&& cmake --build --preset linux-gcc && cmake --install build/linux-gcc --prefix /package
 
 # the symbols beside the programs, as the PDBs in the Windows zip
-RUN cd /package && for f in kingpin ref_gl.so; do \
+RUN cd /package && for f in kingpin_kpc64 ref_kpc64.so; do \
 		objcopy --only-keep-debug $f $f.debug && objcopy --strip-debug --add-gnu-debuglink=$f.debug $f && chmod -x $f.debug; \
 	done
 
@@ -37,9 +37,13 @@ RUN : "${SOURCE_URL:?}" "${SOURCE_DATE_EPOCH:?}" \
 	&& cp /tmp/sdl/LICENSE.txt /package/SDL3-LICENSE.txt \
 	&& version=$(sed -n 's/^#define KP_BUILD_RELEASE[^"]*"\(.*\)"/\1/p' build/linux-gcc/gen/kp_build.h) \
 	&& printf '%s\n' "Community Kingpin $version: an engine for Kingpin: Life of Crime." \
-		"Licensed under the GNU General Public License, version 2 or later (see LICENSE)." "" \
+		"Its source code is under the GNU General Public License, version 2 or later (see LICENSE)." \
+		"The engine program includes WAMR, the WebAssembly Micro Runtime, under the Apache License 2.0 with the LLVM" \
+		"exception (see WAMR-LICENSE.txt), so it is distributed under the GPL, version 3 (see COPYING.GPL3)." \
+		"The renderer is distributed under version 2 or later." "" \
 		"The complete corresponding source code of this release, the renderer included (ref_gl/), is available at:" \
-		"$SOURCE_URL" "" "libSDL3.so.0 is SDL $SDL3_VERSION (see SDL3-LICENSE.txt): https://github.com/libsdl-org/SDL" \
+		"$SOURCE_URL" "WAMR's source is part of it (thirdparty/wamr/)." "" \
+		"libSDL3.so.0 is SDL $SDL3_VERSION (see SDL3-LICENSE.txt): https://github.com/libsdl-org/SDL" \
 		> /package/SOURCE.txt \
 	&& mkdir /out && cd /package && tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -c * \
 		| gzip -9n > /out/kingpin-$version-linux-x86_64.tar.gz

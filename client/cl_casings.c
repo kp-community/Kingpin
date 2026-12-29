@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  *     with its casing model and impact sounds (a rejected file prints its errors and one summary line, and its events then do nothing);
  *   - CL_CasingEvent (CL_AnimFireEvents): an eject event of the view weapon becomes a pending ejection at its display time;
  *   - CL_CasingsGun (CL_AddViewWeapon): what the weapon looked like this frame (the port is mapped from it);
- *   - CL_AddCasings (V_RenderView, after the field of view is known): the pending ejections become casings, every casing advances on its own fixed
+ *   - CL_AddCasings (SceneAssembled, registered in CL_CasingsInit; the field of view is known): the pending ejections become casings, every casing advances on its own fixed
  *     steps (the trace is the world and the frame's brush models), impacts make sounds, and the casings are drawn as ordinary entities, last in the list.
  * No casing exists without an X.eject: every hook is a test of a count.
  */
@@ -58,6 +58,13 @@ static pending_t	pend[CASE_MAX_PENDING];
 static int			npend;
 static int			ej_loaded;			// loaded ejectors: every hook tests this
 int					ej_hide_active;		// the model index the packet entities skip this frame (0: none)
+
+// the frame of the last scene built, for CasResumeAfterPause
+static struct
+{
+	qboolean	valid;						// false until a scene is built after a clear
+	int			time, epoch, framecount;	// copied from that scene's frame
+} last_scene;
 
 // what CL_AddViewWeapon submitted this frame
 static struct
@@ -215,6 +222,7 @@ void CL_CasingsClear (void)
 	ej_hide_active = 0;
 	gun.valid = 0;
 	memset (&st, 0, sizeof(st));
+	last_scene.valid = false;
 }
 
 // removes the casings in the air and the ejections still to come; the map's ejectors stay loaded
@@ -266,7 +274,7 @@ void CL_CasingEvent (const char *eject_name, int t_ms)
 }
 
 // CL_AddViewWeapon: the weapon as submitted this frame
-void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops)
+void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const pmwide_t *w, const pmwide_t *oldw)
 {
 	const ranim_req_t			*rq;
 	int							i;
@@ -280,7 +288,7 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 	{
 		gun.origin[i] = origin[i];
 		gun.angles[i] = angles[i];
-		gun.vel[i] = (ops->pmove.velocity[i] + cl.lerpfrac * (ps->pmove.velocity[i] - ops->pmove.velocity[i])) * 0.125f;
+		gun.vel[i] = (oldw->velocity[i] + cl.lerpfrac * ((float)w->velocity[i] - (float)oldw->velocity[i])) * 0.125f;
 	}
 	rq = CL_AnimReqOf (anim_handle);
 	gun.has_rigid = rq && rq->has_rigid;
@@ -292,12 +300,37 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 	gun.lefthand = Cvar_VariableValue ("hand") == 1;
 }
 
-// the model index the packet entities skip while the view weapon has an ejector with `hide model`
-void CL_CasingsHideBegin (void)
+// A paused game builds no scenes. On the first scene after a pause, shifts the casings in the air and the ejections
+// still to come by the pause's length, so they carry on from where they stopped.
+static void CasResumeAfterPause (const kpframe_t *frame)
+{
+	int		gap = 0, i, k;
+
+	if (last_scene.valid && frame->epoch == last_scene.epoch && frame->framecount - last_scene.framecount > 1)
+		gap = frame->time - last_scene.time - frame->frame_ms;
+	last_scene.valid = true;
+	last_scene.time = frame->time;
+	last_scene.epoch = frame->epoch;
+	last_scene.framecount = frame->framecount;
+	if (gap <= 0)
+		return;
+	for (k = 0; k < ej_n; k++)
+		for (i = 0; i < ej[k].nlive; i++)
+		{
+			ej[k].live[i].t0 += gap;
+			ej[k].live[i].end_ms += gap;
+		}
+	for (i = 0; i < npend; i++)
+		pend[i].t += gap;
+}
+
+// SceneAssembling: the model index the packet entities skip while the view weapon has an ejector with `hide model`
+static void CL_CasingsHideBegin (void *user, const kpframe_t *frame)
 {
 	const ranim_def_t			*d;
 	ejector_t					*e;
 
+	CasResumeAfterPause (frame);
 	ej_hide_active = 0;
 	if (!ej_loaded || !cl_casings->value)
 		return;
@@ -460,7 +493,7 @@ the world object the physics moves (the depth is never changed, so the depth tes
 The entity scale of Kingpin's renderer is s = scale + 1 with a model-space z offset of scale x 24 after the scale (gl_rmdraw.c, for 1999's
 characters); that offset is taken back here along the casing's own z axis (the renderer's rotation: yaw about z, pitch about y, -roll about x).
 */
-static void CasHandoff (entity_t *ent, int age_ms, float kk)
+static void CasHandoff (entity_t *ent, int age_ms, float kk, const kpframe_t *frame)
 {
 	float	b, sc, d[3], x, l, u, ax[3], cy, sy, cp, sp, cr, sr;
 	int		i;
@@ -474,12 +507,12 @@ static void CasHandoff (entity_t *ent, int age_ms, float kk)
 		b = 0;
 	b = b * b * (3 - 2 * b);
 	sc = kk + (1 - kk) * b;
-	VectorSubtract (ent->origin, cl.refdef.vieworg, d);
-	x = DotProduct (d, cl.v_forward);
-	l = -DotProduct (d, cl.v_right);
-	u = DotProduct (d, cl.v_up);
+	VectorSubtract (ent->origin, frame->vieworg, d);
+	x = DotProduct (d, frame->forward);
+	l = -DotProduct (d, frame->right);
+	u = DotProduct (d, frame->up);
 	for (i = 0; i < 3; i++)
-		ent->origin[i] = cl.refdef.vieworg[i] + cl.v_forward[i] * x + (-cl.v_right[i] * l + cl.v_up[i] * u) * sc;
+		ent->origin[i] = frame->vieworg[i] + frame->forward[i] * x + (-frame->right[i] * l + frame->up[i] * u) * sc;
 	cy = (float)cos (ent->angles[YAW] * M_PI / 180.0);
 	sy = (float)sin (ent->angles[YAW] * M_PI / 180.0);
 	cp = (float)cos (ent->angles[PITCH] * M_PI / 180.0);
@@ -502,8 +535,8 @@ static void CasHandoff (entity_t *ent, int age_ms, float kk)
 	VectorCopy (ent->origin, ent->oldorigin);
 }
 
-// V_RenderView, after V_AdjustFov: the casings of this frame
-void CL_AddCasings (void)
+// SceneAssembled: the casings of this scene
+static void CL_AddCasings (void *user, const kpframe_t *frame)
 {
 	cas_view_t	view;
 	int			have_view = 0, i, k, gravity;
@@ -511,19 +544,19 @@ void CL_AddCasings (void)
 
 	if (!ej_loaded)
 		return;
-	if (cl.refdef.gun_fov_y > 0 && cl.refdef.gun_fov_y != cl.refdef.fov_y)
-		kk = (float)(tan (cl.refdef.fov_y * M_PI / 360.0) / tan (cl.refdef.gun_fov_y * M_PI / 360.0));
-	if (cl.frame.playerstate.pmove.gravity)
-		gravity = cl.frame.playerstate.pmove.gravity;
+	if (frame->gun_fov_y > 0 && frame->gun_fov_y != frame->fov_y)
+		kk = (float)(tan (frame->fov_y * M_PI / 360.0) / tan (frame->gun_fov_y * M_PI / 360.0));
+	if (frame->gravity)
+		gravity = frame->gravity;
 	else
 		gravity = 800;
 	if (gun.valid)
 	{
 		memset (&view, 0, sizeof(view));
-		VectorCopy (cl.refdef.vieworg, view.vieworg);
-		VectorCopy (cl.v_forward, view.fwd);
-		VectorScale (cl.v_right, -1, view.left);
-		VectorCopy (cl.v_up, view.up);
+		VectorCopy (frame->vieworg, view.vieworg);
+		VectorCopy (frame->forward, view.fwd);
+		VectorNegate (frame->right, view.left);
+		VectorCopy (frame->up, view.up);
 		VectorCopy (gun.origin, view.gun_origin);
 		VectorCopy (gun.angles, view.gun_angles);
 		view.has_rigid = gun.has_rigid;
@@ -531,15 +564,13 @@ void CL_AddCasings (void)
 		VectorCopy (gun.rig_ang, view.rig_ang);
 		VectorCopy (gun.vel, view.player_vel);
 		view.lefthand = gun.lefthand;
-		if (cl.refdef.gun_fov_y > 0 && cl.refdef.gun_fov_y != cl.refdef.fov_y)
-			kk = (float)(tan (cl.refdef.fov_y * M_PI / 360.0) / tan (cl.refdef.gun_fov_y * M_PI / 360.0));
 		view.k = kk;
 		have_view = 1;
 	}
 	// the pending ejections that are due
 	for (i = 0; i < npend; )
 	{
-		if (pend[i].t > cl.time)
+		if (pend[i].t > frame->time)
 		{
 			i++;
 			continue;
@@ -563,7 +594,7 @@ void CL_AddCasings (void)
 			entity_t		ent;
 			float			alpha;
 
-			CAS_Advance (c, &e->def, cl.time, (float)gravity, CasTrace, NULL, imp, CAS_MAX_IMPACTS, &nimp);
+			CAS_Advance (c, &e->def, frame->time, (float)gravity, CasTrace, NULL, imp, CAS_MAX_IMPACTS, &nimp);
 			st.hitch += c->dropped - dropped0;
 			for (j = 0; j < nimp; j++)
 			{
@@ -587,22 +618,22 @@ void CL_AddCasings (void)
 						CasPrint ("R %i t=%i pos=%.3f,%.3f,%.3f", e->serial[i], imp[j].t_ms, c->pos[0], c->pos[1], c->pos[2]);
 				}
 			}
-			if (CAS_Done (c, cl.time))
+			if (CAS_Done (c, frame->time))
 			{
 				if (c->state == CAS_DEAD)
 					st.drop_solid++;
 				else
 					st.expired++;
 				if (CasLogging ())
-					CasPrint ("X %i t=%i %s pos=%.3f,%.3f,%.3f vel=%.3f,%.3f,%.3f%s", e->serial[i], cl.time, c->state == CAS_DEAD ? "removed: in solid" : "life over", c->pos[0], c->pos[1], c->pos[2], c->vel[0], c->vel[1], c->vel[2], c->state == CAS_DEAD ? cas_last_solid : "");
+					CasPrint ("X %i t=%i %s pos=%.3f,%.3f,%.3f vel=%.3f,%.3f,%.3f%s", e->serial[i], frame->time, c->state == CAS_DEAD ? "removed: in solid" : "life over", c->pos[0], c->pos[1], c->pos[2], c->vel[0], c->vel[1], c->vel[2], c->state == CAS_DEAD ? cas_last_solid : "");
 				CasRemove (e, i);
 				continue;
 			}
 			memset (&ent, 0, sizeof(ent));
 			ent.model = e->model;
-			CAS_Sample (c, cl.time, ent.origin, ent.angles, &alpha);
+			CAS_Sample (c, frame->time, ent.origin, ent.angles, &alpha);
 			VectorCopy (ent.origin, ent.oldorigin);
-			CasHandoff (&ent, cl.time - c->t0, kk);		// the weapon's projection first, the world's after
+			CasHandoff (&ent, frame->time - c->t0, kk, frame);		// the weapon's projection first, the world's after
 			ent.backlerp = 0;
 			ent.renderfx2 = RF2_NOSHADOW;
 			if (alpha < 1)
@@ -610,7 +641,7 @@ void CL_AddCasings (void)
 				ent.flags |= RF_TRANSLUCENT;
 				ent.alpha = alpha;
 			}
-			V_AddEntity (&ent);
+			KP_SceneAddEntity (&ent);
 			i++;
 		}
 	}
@@ -676,6 +707,8 @@ static void CL_CasingEject_f (void)
 	}
 }
 
+static const kpframeevents_t cas_events = { KPFRAMEEVENTS_INIT, .SceneAssembling = CL_CasingsHideBegin, .SceneAssembled = CL_AddCasings };
+
 void CL_CasingsInit (void)
 {
 	cl_casings = Cvar_Get ("cl_casings", "1", CVAR_ARCHIVE);
@@ -686,4 +719,6 @@ void CL_CasingsInit (void)
 	cl_casinghandoff = Cvar_Get ("cl_casinghandoff", "250", CVAR_ARCHIVE);	// ms from the weapon's projection to the world's; 0 = in the world's projection from the start
 	Cmd_AddCommand ("cl_casingeject", CL_CasingEject_f);
 	Cmd_AddCommand ("cl_casinglist", CL_CasingList_f);
+	if (!KP_FrameEventsAddUpstream (&cas_events, NULL))
+		Com_Printf ("casings: off (the frame events refused them)\n");
 }

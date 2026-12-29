@@ -1,6 +1,7 @@
 # The tests (KP_BUILD_TESTS), registered with CTest (tests/README.md says how to run them): on Windows the renderer
-# tests (kpreplay, the replay host, and a test per replay scene) and the null renderer for the real engine; elsewhere
-# the headless test host (host/) and its server scenarios (server/).
+# tests (kpreplay, the replay host, and a test per replay scene), the null renderer for the real engine and the server
+# scenarios in the headless test host; elsewhere the headless test host (host/) with all its tests and its server
+# scenarios (server/).
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
@@ -22,8 +23,12 @@ endif()
 add_subdirectory(unit)
 add_subdirectory(host)
 add_subdirectory(loaders)
-if(NOT WIN32)
+add_subdirectory(downstream)
+# the server scenarios: on Windows with the x86 build only (tests/README.md, "On Windows x86")
+if(NOT WIN32 OR CMAKE_SIZEOF_VOID_P EQUAL 4)
 	add_subdirectory(server)
+endif()
+if(NOT WIN32)
 	return()
 endif()
 
@@ -55,6 +60,8 @@ endif()
 add_test(NAME replay.content COMMAND "${Python3_EXECUTABLE}" -B "${_run}" content "${_work}/game")
 add_test(NAME replay.scenes COMMAND "${Python3_EXECUTABLE}" -B "${_run}" scenes "${_work}/scenes")
 set_tests_properties(replay.content replay.scenes PROPERTIES FIXTURES_SETUP replay_data LABELS replay TIMEOUT 120)
+add_test(NAME replay.bsp COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/replay/test_bsp.py")
+set_tests_properties(replay.bsp PROPERTIES LABELS "replay;generated;selftest" TIMEOUT 60)
 
 # one test per scene file; a scene file added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)

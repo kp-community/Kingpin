@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // cmd.c -- Quake script command processing module
 
+#include <limits.h>
 #include "qcommon.h"
 
 #define	MAX_ALIAS_NAME	32
@@ -35,8 +36,10 @@ cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
 
-#define	ALIAS_LOOP_COUNT	1024		// alias expansions in one Cbuf_Execute: the one that reaches it and every later one is refused
-int		alias_count;		// for detecting runaway loops
+#define	MAX_ALIAS_LOOP_COUNT		1024
+#define	MAX_ALIAS_LOOP_COUNT_REMOTE	16
+
+static void Cmd_ExecuteLine (char *text, int *alias_counts);
 
 
 //=============================================================================
@@ -76,10 +79,9 @@ server text too. The end of the buffer is always the player's text.
 
 static qboolean	cmd_from_server;
 
-sizebuf_t	cmd_text;
-byte		cmd_text_buf[16384];
+sizebuf_t	cmd_text;		// its storage grows with the text it holds (Cbuf_Room)
 
-byte		defer_text_buf[sizeof(cmd_text_buf) + 2];		// the text, the mark before it and the terminating 0
+static char	*defer_text;	// what Cbuf_CopyToDefer kept: the text, the mark before it and the terminating 0 (NULL: none)
 
 /*
 ============
@@ -88,7 +90,38 @@ Cbuf_Init
 */
 void Cbuf_Init (void)
 {
-	SZ_Init (&cmd_text, cmd_text_buf, sizeof(cmd_text_buf));
+	SZ_Init (&cmd_text, NULL, 0);
+}
+
+/*
+============
+Cbuf_Room
+
+Makes room for len more bytes and the mark Cbuf_SetSource may put before the text left; false when the buffer cannot grow
+to hold them (its size would pass what an int counts, or there is no memory)
+============
+*/
+static qboolean Cbuf_Room (size_t len)
+{
+	size_t	need, size;
+	byte	*grown;
+
+	if (len >= (size_t)(INT_MAX - cmd_text.cursize))
+		return false;
+	need = (size_t)cmd_text.cursize + len + 1;
+	if (need <= (size_t)cmd_text.maxsize)
+		return true;
+	size = (size_t)cmd_text.maxsize * 2;
+	if (size < need)
+		size = need;
+	if (size > INT_MAX)
+		size = INT_MAX;
+	grown = realloc (cmd_text.data, size);
+	if (!grown)
+		return false;
+	cmd_text.data = grown;
+	cmd_text.maxsize = (int)size;
+	return true;
 }
 
 // writes one marker byte at the end of the buffer
@@ -124,7 +157,7 @@ Adds command text at the end of the buffer, as server text when server is set
 */
 static void Cbuf_Add (char *text, qboolean server)
 {
-	if (cmd_text.cursize + strlen (text) + 2 >= cmd_text.maxsize)
+	if (!Cbuf_Room (strlen (text) + 2))
 	{
 		Com_Printf ("Cbuf_AddText: overflow\n");
 		return;
@@ -182,7 +215,7 @@ static void Cbuf_Insert (char *text, qboolean server, qboolean deferred)
 	byte	*temp = NULL;
 	int		templen = cmd_text.cursize;
 
-	if (templen + strlen (text) + 2 >= cmd_text.maxsize)
+	if (!Cbuf_Room (strlen (text) + 2))
 	{
 		Com_Printf ("Cbuf_InsertText: overflow\n");
 		return;
@@ -242,16 +275,22 @@ void Cbuf_InsertServerText (char *text)
 /*
 ============
 Cbuf_CopyToDefer
+
+Keeps the text in the buffer for Cbuf_InsertFromDefer, in place of what it kept before, and empties the buffer
 ============
 */
 void Cbuf_CopyToDefer (void)
 {
 	int		len = 0;
 
+	if (defer_text)
+		Z_Free (defer_text);
+	defer_text = Z_Malloc (cmd_text.cursize + 2);
 	if (cmd_from_server)
-		defer_text_buf[len++] = CBUF_SERVER;		// the rest of the current line's server text
-	memcpy (defer_text_buf + len, cmd_text_buf, cmd_text.cursize);
-	defer_text_buf[len + cmd_text.cursize] = 0;
+		defer_text[len++] = CBUF_SERVER;		// the rest of the current line's server text
+	if (cmd_text.cursize)
+		memcpy (defer_text + len, cmd_text.data, cmd_text.cursize);
+	defer_text[len + cmd_text.cursize] = 0;
 	cmd_text.cursize = 0;
 }
 
@@ -262,8 +301,11 @@ Cbuf_InsertFromDefer
 */
 void Cbuf_InsertFromDefer (void)
 {
-	Cbuf_Insert ((char *)defer_text_buf, false, true);
-	defer_text_buf[0] = 0;
+	if (!defer_text)
+		return;
+	Cbuf_Insert (defer_text, false, true);
+	Z_Free (defer_text);
+	defer_text = NULL;
 }
 
 
@@ -321,8 +363,7 @@ void Cbuf_Execute (void)
 	char	line[MAX_STRING_CHARS];
 	int		quotes;
 	qboolean	outer = cmd_from_server;
-
-	alias_count = 0;		// don't allow infinite alias loops
+	int		alias_counts[2] = { 0, 0 };		// alias expansions in this pass: [0] in the player's text, [1] in the connected server's text
 
 	while (cmd_text.cursize)
 	{
@@ -378,8 +419,8 @@ void Cbuf_Execute (void)
 		}
 
 // execute the command line
-		Cmd_ExecuteString (line);
-		
+		Cmd_ExecuteLine (line, alias_counts);
+
 		if (cmd_wait)
 		{
 			// skip out while text still remains in buffer, leaving it
@@ -402,6 +443,12 @@ After an error left a command (Com_Error): the text left in the buffer keeps its
 void Cbuf_Abort (void)
 {
 	Cbuf_SetSource (false);
+}
+
+// whether commands wait in the buffer for the next Cbuf_Execute (one a map change deferred is not in it)
+qboolean Cbuf_Pending (void)
+{
+	return cmd_text.cursize > 0;
 }
 
 
@@ -556,7 +603,7 @@ void Cmd_Exec_f (void)
 	f2[len+1] = 0;
 
 	if (fromserver)
-		Cbuf_InsertServerText (f2);		// a config file of a downloaded pak runs as the server's text
+		Cbuf_InsertServerText (f2);		// a file a server could have sent runs as the server's text
 	else
 		Cbuf_InsertText (f2);
 
@@ -941,6 +988,21 @@ void	Cmd_RemoveCommand (char *cmd_name)
 
 /*
 ============
+Cmd_Exists
+============
+*/
+qboolean Cmd_Exists (char *cmd_name)
+{
+	cmd_function_t	*cmd;
+
+	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
+		if (!strcmp (cmd_name, cmd->name))
+			return true;
+	return false;
+}
+
+/*
+============
 Cmd_CompleteCommand
 ============
 */
@@ -1030,21 +1092,28 @@ qboolean Cmd_RefuseServerText (const char *what)
 ============
 Cmd_LocalOnly
 
-True, with a message, when a line of server text names a command or cvar that only the player may use: the libraries the engine loads,
-the folders it reads and writes (basedir, cddir), the files it writes under a name the command or cvar gives or of its own choosing
-(condump, record, screenshot, logfile, gl_log), the process environment (setenv), a file read in place of another (link), the player's
-key bindings (unbind, unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path), text the engine runs
-later (nextserver) and the player's rcon password (rcon sends it). The console, the config files and the command line use them as before.
+True, with a message, when a line of server text names a command or cvar that only the player may use (the list below). The console,
+the config files and the command line are not affected.
 ============
 */
 qboolean Cmd_LocalOnly (char *name)
 {
 	static char *const local_only[] = {
-		"gl_driver", "vid_ref", "basedir", "cddir",
-		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
-		"r_modeltest", "r_fxtest", "r_pbrtest", "condump", "record", "screenshot", "logfile", "gl_log",
-		"setenv", "cl_serverlist", "cl_master", "link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap",
-		"crash", "rcon"
+		// libraries and paths
+		"gl_driver", "vid_ref", "basedir", "cddir", "link",
+		// files the engine writes
+		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "condump", "record", "screenshot", "logfile",
+		"log_stats", "gl_log", "cl_serverlist",
+		// diagnostics
+		"r_fxdigest", "r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "r_crashtest", "r_bugreport", "r_shot", "r_framecap",
+		"r_sample", "r_frametrace", "r_lagdump", "cl_lagtrace", "cl_lagdump", "gl_selftest", "log_private", "log_level", "log_flush",
+		"log_keep", "crash",
+		// environment and bindings
+		"setenv", "unbind", "unbindall",
+		// local games and text run later
+		"map", "gamemap", "demomap", "nextserver",
+		// the master list and rcon (rcon sends the player's password)
+		"cl_master", "rcon"
 	};
 	int		i;
 
@@ -1058,14 +1127,32 @@ qboolean Cmd_LocalOnly (char *name)
 
 /*
 ============
-Cmd_ExecuteString
+Cmd_AliasAllowed
 
-A complete command line has been parsed, so try to execute it
+Counts one alias expansion: in the connected server's text when remote is true, otherwise in the player's text.
+Returns false and prints ALIAS_LOOP_COUNT when that text has run more aliases than its maximum.
+============
+*/
+static qboolean Cmd_AliasAllowed (int *alias_counts, qboolean remote)
+{
+	if (++alias_counts[remote] > (remote ? MAX_ALIAS_LOOP_COUNT_REMOTE : MAX_ALIAS_LOOP_COUNT))
+	{
+		Com_Printf ("ALIAS_LOOP_COUNT\n");
+		return false;
+	}
+	return true;
+}
+
+/*
+============
+Cmd_ExecuteLine
+
+Executes one command line. alias_counts holds the alias expansions of the caller's pass so far (see Cbuf_Execute).
 FIXME: lookupnoadd the token to speed search?
 ============
 */
-void	Cmd_ExecuteString (char *text)
-{	
+static void Cmd_ExecuteLine (char *text, int *alias_counts)
+{
 	cmd_function_t	*cmd;
 	cmdalias_t		*a;
 
@@ -1089,7 +1176,7 @@ void	Cmd_ExecuteString (char *text)
 		if (*s && *s != '\"')
 		{
 			Com_sprintf (line, sizeof(line), "say %s", s);
-			Cmd_ExecuteString (line);
+			Cmd_ExecuteLine (line, alias_counts);
 			return;
 		}
 	}
@@ -1101,7 +1188,7 @@ void	Cmd_ExecuteString (char *text)
 		{
 			if (!cmd->function)
 			{	// forward to server command
-				Cmd_ExecuteString (va("cmd %s", text));
+				Cmd_ExecuteLine (va("cmd %s", text), alias_counts);
 			}
 			else
 				cmd->function ();
@@ -1114,22 +1201,35 @@ void	Cmd_ExecuteString (char *text)
 	{
 		if (!Q_strcasecmp (cmd_argv[0], a->name))
 		{
-			if (++alias_count >= ALIAS_LOOP_COUNT)
-			{
-				Com_Printf ("ALIAS_LOOP_COUNT\n");
-				return;
-			}
-			Cbuf_Insert (a->value, a->from_server || cmd_from_server, false);		// what the server defined runs as server text
+			qboolean	remote = a->from_server || cmd_from_server;		// an alias the server defined runs as server text
+
+			if (Cmd_AliasAllowed (alias_counts, remote))
+				Cbuf_Insert (a->value, remote, false);
 			return;
 		}
 	}
-	
+
 	// check cvars
 	if (Cvar_Command ())
 		return;
 
 	// send it as a server command if we are connected
 	Cmd_ForwardToServer ();
+}
+
+/*
+============
+Cmd_ExecuteString
+
+Executes one command line that does not come from the command buffer. Its alias counts start at zero: an alias only
+adds its text to the buffer, and Cbuf_Execute counts what that text runs.
+============
+*/
+void	Cmd_ExecuteString (char *text)
+{
+	int		alias_counts[2] = { 0, 0 };
+
+	Cmd_ExecuteLine (text, alias_counts);
 }
 
 /*

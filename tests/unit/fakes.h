@@ -39,6 +39,11 @@ extern int				fake_error_code;				// the code and the text of the last Com_Error
 extern char				fake_error_text[256];
 extern jmp_buf			fake_error_jump;				// Com_Error jumps here when fake_error_armed
 extern int				fake_error_armed;
+extern int				fake_module_calling;			// what KP_ModuleCalling returns (-1: no module's call)
+extern void				(*fake_detach) (int module);	// the last removal given to KP_ModulesAddDetach
+extern int				fake_detach_count;				// the calls of KP_ModulesAddDetach (Fake_Reset keeps both)
+extern int				fake_frame;						// what KPLog_FrameCount returns
+extern kp_set_game_extensions_t	fake_game_extension_entry;	// what Sys_GetGameExtensionEntry answers
 
 void Fake_Reset (void);								// every fake to its start state
 netadr_t Fake_Address (int last_byte, int port);	// 10.0.0.<last_byte>:<port>

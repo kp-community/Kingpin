@@ -1,0 +1,167 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * msg_kpnp.h: the rows KPNP (KP-RFC 0003) sends of the engine's state, its four classes and its configuration string
+ * tables. The entity and player rows hold the engine's own structures; only what no engine structure holds is staged
+ * beside them: the model parts and the lights, as runs of protocol 32's bytes. Also what the server and the client keep
+ * of a connection for its log events (net_kpnp.c writes them), and GAMEDATA. Engine types only. Needs qcommon/qcommon.h
+ * first.
+ */
+#ifndef MSG_KPNP_H
+#define MSG_KPNP_H
+
+// a part run: the part count, the part mask and each part as protocol 32 writes them against an empty base
+#define	MSGK_PARTS_MAX		(2 + MAX_MODEL_PARTS * (4 + MAX_MODELPART_OBJECTS))
+#define	MSGK_LEVEL_LENGTH	((CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH - 1)	// kp.level's longest value: the status bar's
+#define	MSGK_LIGHTING_MAX	4		// a light run: the light bits, little-endian, or nothing for no lights
+
+typedef struct
+{
+	uint32_t	len;
+	byte		data[MSGK_PARTS_MAX];
+} msgk_parts_t;
+
+typedef struct
+{
+	uint32_t	len;
+	byte		data[MSGK_LIGHTING_MAX];
+} msgk_lighting_t;
+
+// a row of kp.entity
+typedef struct
+{
+	entity_state_t	s;
+	msgk_parts_t	parts;
+	msgk_lighting_t	lighting;
+} msgk_entity_t;
+
+// a row of kp.player
+typedef struct
+{
+	player_state_t	ps;				// every field but pm.origin and pm.velocity, which pmw holds
+	pmwide_t		pmw;			// the position and velocity, in 32 bits
+	msgk_parts_t	parts;
+	int				movevalues[PM_NUM_VALUES];	// pm.values.0 to 15: the KPNP files fill and read them beside
+												// MSG_KpnpPlayerRow and MSG_KpnpRowPlayer
+	int				movestate[PM_STATE_WORDS];	// pm.state.0 to 63, the movement state words, as the values
+} msgk_player_t;
+
+// a row of either class: the stride a client reads a snapshot's rows at (the player's row is the larger)
+typedef union
+{
+	msgk_entity_t	entity;
+	msgk_player_t	player;
+} msgk_row_t;
+
+#define	MSGK_SOUND_POSITIONED	1	// msgk_sound_t.flags: the sound plays at origin, not at its entity
+
+// a row of kp.sound: one sound, as the server starts it and the client plays it
+typedef struct msgk_sound_s
+{
+	uint32_t	index;			// the sound's configuration string, from CS_SOUNDS
+	uint32_t	entity;
+	byte		channel;		// 0 to 7
+	byte		flags;			// MSGK_SOUND_POSITIONED
+	float		origin[3];
+	float		volume;			// 0 to 1
+	float		attenuation;
+	float		offset;			// seconds after the frame's start; below 0, Kingpin's voice pitch
+} msgk_sound_t;
+
+// the class numbers
+#define	MSGK_INPUT		1		// kp.usercmd: a usercmd_t
+#define	MSGK_PLAYER		2		// kp.player: an msgk_player_t
+#define	MSGK_ENTITY		3		// kp.entity: an msgk_entity_t
+#define	MSGK_SOUND		4		// kp.sound: an msgk_sound_t
+
+// a configuration string table: the strings first to first + count - 1, each at most length bytes
+typedef struct
+{
+	uint32_t	table;			// the table's number
+	const char	*name;
+	int			first, count, length;
+} msgk_table_t;
+
+// the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c).
+// The player class's last fields are the movement values and then the movement state words; it declares the first
+// numvalues values (0 to PM_NUM_VALUES) and the first numstate words (0 to PM_STATE_WORDS), the counts the level's
+// movement module declares (0 and 0 without a module). A client binds every field always, and reads zeros where they
+// are not declared. The classes returned are good until the next call
+struct kpnp_class_desc;
+struct kpnp_class_bind;
+struct kpnp_table_desc;
+const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, size_t *count);
+const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
+// a class's fields in declared order, each with its form, encoding and parameter, for the log
+void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);
+
+// the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
+// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL).
+const struct kpnp_table_desc *MSG_KpnpTableDescs (size_t *count);	// as the server declares them
+const msgk_table_t *MSG_KpnpTables (int *count);
+const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
+const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of no table of this engine's
+
+// the rows of an entity and the player. A part run is empty for no parts and a light run for no lights. A reader is
+// false for a run that ends early, runs on after its end or holds more than MAX_MODEL_PARTS parts; it leaves the light
+// bits for CL_SetModelLighting, which needs the client's light table. A reader gives angles from -180 to 180, as
+// protocol 32's reads do.
+void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s);
+qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
+// The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's
+// reader gives them in pmw, and in ps cut to their low 16 bits.
+void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw);
+qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw);
+
+// GAMEDATA (KP-RFC 0003, Section 9.3). A logged unit as GAMEDATA items: the bytes written to out (at most size); -1 when
+// they do not fit, the log is unusable, or an item is refused (the unit is then not sent as GAMEDATA)
+int MSG_KpnpGameData (const msglog_t *log, byte *out, int size);
+// sizebuf_t.item for a GAMEDATA body: the next item at data + readcount. It keeps no state outside the buffer, so a copy
+// of the buffer reads the same items
+qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out);
+
+// a level's sign-on on one connection, for its kpnp.level event: the KPLog_Time of each step, 0 until it is reached (the
+// LEVEL sent or received; READY, which the server queues with the level; ENTER received or sent; the first snapshot
+// after it), and what the level declared: on the server what it had given the library when the level was sent, on the
+// client what arrived before READY
+typedef struct
+{
+	uint64_t	serial;
+	char		map[MAX_QPATH];
+	int			tick_ms;
+	int			classes, tables, entries, baselines;
+	double		t_level, t_ready, t_enter, t_snapshot;
+	qboolean	logged;			// its event is written
+} msgk_level_log_t;
+
+// what a connection carried, for its kpnp.closed event
+typedef struct
+{
+	uint64_t	commands;		// the server: INPUT rows taken; the client: commands numbered
+	uint64_t	applied;		// the server: rows run; the client: the newest command the server said it applied
+	uint64_t	units;			// game-byte units the library took, or received
+	uint64_t	sound_events;	// kp.sound events the library took, or received
+	uint64_t	table_sets;		// table entries set once the level was sent, or received after READY
+	uint64_t	snaps_missed;	// the client: snapshot numbers it never read (made, but expired, lost or incomplete)
+	uint64_t	signon_ignored;	// the server: protocol 32 sign-on and download commands ignored
+	uint64_t	snaps_gone;		// the client: snapshot events whose rows the library no longer held
+	uint64_t	rows_read;		// the client: rows read from snapshots
+	uint64_t	read_us;		// the client: microseconds spent reading them
+	uint64_t	stepbacks;		// the client: entities a snapshot showed at its base's row after a newer snapshot showed them elsewhere
+	uint64_t	gaps;			// the client: entities a snapshot showed that the snapshot before left out and the one before that showed
+	uint64_t	cut_entities;	// the server: entities left out of snapshots at the client's max_entities
+} msgk_counts_t;
+
+#endif

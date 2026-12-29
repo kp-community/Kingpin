@@ -130,7 +130,7 @@ void CL_AddNetgraph (void)
 	// see what the latency was on this packet
 	in = cls.netchan.incoming_acknowledged & (CMD_BACKUP-1);
 	ping = (cls.realtime - cl.cmd_time[in]) * (1.0f/15);
-	if (SV_DemoPlaying ())
+	if (CL_DemoPlaying ())
 		ping = 0;
 	else if (!Com_ServerState () && !net_noidle->value
 		&& !cl.cmds[in].forwardmove && !cl.cmds[in].sidemove && !cl.cmds[in].upmove)
@@ -534,9 +534,12 @@ SCR_BeginLoadingPlaque
 */
 void SCR_BeginLoadingPlaque (void)
 {
+	int		was_cin = cl.cinematictime > 0;
+
 	S_StopAllSounds ();
 	cl.sound_prepped = false;		// don't play ambients
 	CDAudio_Stop ();
+	SCR_StopCinematic ();
 	if (cls.disable_screen)
 		return;
 	if (developer->value)
@@ -545,7 +548,7 @@ void SCR_BeginLoadingPlaque (void)
 		return;	// if at console, don't bring up the plaque
 	if (cls.key_dest == key_console)
 		return;
-	if (cl.cinematictime > 0)
+	if (was_cin)
 		scr_draw_loading = 2;	// clear to balack first
 	else
 		scr_draw_loading = 1;
@@ -1426,6 +1429,31 @@ static void SCR_HudEnd (void)
 	hud_scale_active = 1;
 	viddef = hud_savedvid;
 	re.Set2DScale (1);
+}
+
+// sets the HUD's scale again, after a HudDrawing registrant that may have changed it (re.Set2DScale)
+static void SCR_HudScaleAgain (void)
+{
+	if (re.Set2DScale)
+		re.Set2DScale (hud_scale_active);
+}
+
+// HudDrawing on one side of the status display, when this eye's view was drawn; the drawing is in the HUD's units
+static void SCR_HudDrawing (qboolean view, kpframeevent_t event)
+{
+	kpframe_t	f;
+
+	if (!view || !KP_FrameEventsHas (event))
+		return;		// nothing is set up for a side no one draws on
+	V_HudValues (&f);
+	f.screen_width = viddef.width;
+	f.screen_height = viddef.height;
+	SCR_HudBegin ();
+	f.hud_width = viddef.width;
+	f.hud_height = viddef.height;
+	f.hud_scale = SCR_Active2DScale ();
+	KP_FrameEventsFire (event, &f, SCR_HudScaleAgain);
+	SCR_HudEnd ();
 }
 
 /* hudsize -1: the HUD is laid out as in kingpin.exe (also used by console.c for the chat lines) */
@@ -2554,10 +2582,10 @@ static void SCR_DrawFPS (void)
 
 	if (!cl_showfps)
 		cl_showfps = Cvar_Get ("showfps", "0", CVAR_ARCHIVE);	// community-patch name (was cl_showfps)
-	if (SV_DemoSpeed () != 1)
+	if (CL_DemoSpeed () != 1)
 	{
-		seconds = SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
-		Com_sprintf (speed, sizeof(speed), "SPEED: %gx | %d:%02d | %d%%", SV_DemoSpeed (), seconds / 60, seconds % 60, SV_DemoPercent ());
+		seconds = CL_DemoSeconds ();
+		Com_sprintf (speed, sizeof(speed), "SPEED: %gx | %d:%02d | %d%%", CL_DemoSpeed (), seconds / 60, seconds % 60, CL_DemoPercent ());
 		SCR_DrawFPSText (speed);
 		t0 = 0;
 		return;
@@ -2742,6 +2770,20 @@ void SCR_DrawCrosshairName (void)
 
 //=======================================================
 
+static int	scr_draw_depth;		// SCR_UpdateScreen is drawing: a frame is being drawn
+
+// 1 while a frame is being drawn (the scene and the HUD hold image and model pointers)
+int SCR_Drawing (void)
+{
+	return scr_draw_depth > 0;
+}
+
+// after an error's jump: no frame is being drawn
+void CL_DrawingReset (void)
+{
+	scr_draw_depth = 0;
+}
+
 /*
 ==================
 SCR_UpdateScreen
@@ -2750,12 +2792,13 @@ This is called every frame, and can also be called explicitly to flush
 text to the screen.
 ==================
 */
-/* Quake II 3.19 code, kept as it is. */
+/* Quake II 3.19's, with Kingpin's HUD layers and the frame events' HudDrawing. */
 void SCR_UpdateScreen (void)
 {
 	int numframes;
 	int i;
 	float separation[2] = { 0, 0 };
+	qboolean view;
 
 	// if the screen is disabled (loading plaque is up, or vid mode changing)
 	// do nothing at all
@@ -2797,6 +2840,7 @@ void SCR_UpdateScreen (void)
 		numframes = 1;
 	}
 
+	scr_draw_depth++;
 	for ( i = 0; i < numframes; i++ )
 	{
 		re.BeginFrame( separation[i] );
@@ -2816,10 +2860,10 @@ void SCR_UpdateScreen (void)
 //			return;
 		} 
 		// if a cinematic is supposed to be running, handle menus
-		// and console specially
+		// and console specially (a module's layer is drawn over the cinematic)
 		else if (cl.cinematictime > 0)
 		{
-			if (cls.key_dest == key_menu)
+			if (M_MenuShown ())
 			{
 				if (cl.cinematicpalette_active)
 				{
@@ -2841,15 +2885,13 @@ void SCR_UpdateScreen (void)
 //				re.EndFrame();
 //				return;
 			}
-			else if (cin_video_playing)
-			{
-				SCR_DrawCinematic();
-			}
 			else
 			{
-				SCR_DrawCinematicImage ();
-//				re.EndFrame();
-//				return;
+				if (cin_video_playing)
+					SCR_DrawCinematic();
+				else
+					SCR_DrawCinematicImage ();
+				M_Draw ();	// a module's layer, or a game-mode layer
 			}
 		}
 		else 
@@ -2868,7 +2910,8 @@ void SCR_UpdateScreen (void)
 			// clear any dirty part of the background
 			SCR_TileClear ();
 
-			V_RenderView ( separation[i] );
+			view = V_RenderView ( separation[i], i );
+			SCR_HudDrawing (view, KP_HUDDRAWING_BEFORESTATUS);
 
 			SCR_DrawStats ();
 			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
@@ -2879,11 +2922,12 @@ void SCR_UpdateScreen (void)
 				CL_DrawInventory ();
 				SCR_HudEnd ();
 			}
+			SCR_HudDrawing (view, KP_HUDDRAWING_AFTERSTATUS);
 
 			SCR_DrawNet ();
 			SCR_CheckDrawCenterString ();
 
-			if (!Com_ServerState() || deathmatch->value || (cl.attractloop && SV_DemoSpeed () == 0))
+			if (!Com_ServerState() || deathmatch->value || (cl.attractloop && CL_DemoSpeed () == 0))
 				SCR_DrawCrosshairName ();
 
 			if (scr_timegraph->value)
@@ -2910,4 +2954,5 @@ void SCR_UpdateScreen (void)
 		re.EndFrame();
 		CL_LagPresent (t0);
 	}
+	scr_draw_depth--;
 }

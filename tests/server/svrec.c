@@ -23,6 +23,10 @@ See the GNU General Public License for more details.
  *                                           a datagram the server read, with the commands it carries
  *   out <client> seq= rel= ack= relack= len= sha= hex=        a datagram the server sent
  *   con "<text>"                            what the server printed
+ *   kin|kout <client> len= sha= hex=        a datagram from or to a scripted client accepted as a KPNP client
+ *   kpnp <client> "<text>"                  what such a client's library told it (accepted, connected, level, tables,
+ *                                           ready, each snapshot, event and unit of game bytes, statistics, closed:
+ *                                           svkpnp.c)
  *   hs <client> packets= data=              a scripted client with the option handshake reached its precache: the
  *                                           reliable datagrams it was sent since its new, and a hash of the
  *                                           configstrings and baselines in them
@@ -37,6 +41,11 @@ See the GNU General Public License for more details.
  *                                           changed)
  *   x <number>                              an entity that is no longer in use
  *   ps <slot> field=...                     the player state of a client in the game (slots count from 1)
+ *   files entries= / file <index> path= len= hash= flags=   the server's list of the level's files (SV_FileOf), before
+ *                                           the paths the protocol refuses are left out, written when it differs from
+ *                                           the last one written: each entry's path, length, the first 8 hex digits of
+ *                                           its SHA-256 and its flags (1 needed, 2 in-band). The cl line's file= counts
+ *                                           the entries sent, which can differ from <index>
  *   cl <slot> state= name= field=...        the server's record of a client; client= is the scripted client at its
  *                                           address
  *   c <framenum>                            the end of the frame
@@ -75,6 +84,7 @@ typedef struct
 	int		client;			// the scripted client at the address (0: none)
 	int		lastframe, ping, rate, suppress, commandmsec;
 	int		in, out, dropped, rel;		// the netchan's sequences, its count of lost datagrams, its reliable backlog
+	int		file;			// the entry of the file list whose file the slot holds ready to send, plus one (0: none)
 } client_view_t;
 
 static const rr_field_t client_fields[] =
@@ -89,6 +99,7 @@ static const rr_field_t client_fields[] =
 	RRF (client_view_t, out, RR_I32, 1),
 	RRF (client_view_t, dropped, RR_I32, 1),
 	RRF (client_view_t, rel, RR_I32, 1),
+	RRF (client_view_t, file, RR_I32, 1),
 	{ NULL }
 };
 
@@ -114,7 +125,8 @@ static int				slots_seen;				// the slots written so far (maxclients can shrink 
 
 static void Flush (void)
 {
-	fwrite (buf.p, 1, buf.len, out);
+	if (!Host_FrameText (buf.p, (int)buf.len))
+		fwrite (buf.p, 1, buf.len, out);
 	buf.len = 0;
 }
 
@@ -264,6 +276,35 @@ static void Configstrings (void)
 	}
 }
 
+// the server's list of the level's files (SV_FileOf), before the paths the protocol refuses are left out, when it is
+// not the one written last; the cl line's file= counts the entries sent, which can differ
+static void Files (void)
+{
+	static unsigned	seen;
+	static qboolean	written;
+	const sv_file_t	*f;
+	unsigned		i, sum;
+	size_t			start = buf.len;
+	int				count = 0;
+
+	while (SV_FileOf ((unsigned)count))
+		count++;
+	if (!count)
+		return;
+	RR_Printf (&buf, "files entries=%d\n", count);
+	for (i = 0; (f = SV_FileOf (i)); i++)
+		RR_Printf (&buf, "file %u path=%s len=%d hash=%02x%02x%02x%02x flags=%d\n", i, f->path, f->length, f->hash.b[0],
+			f->hash.b[1], f->hash.b[2], f->hash.b[3], (f->needed ? 1 : 0) | (f->in_band ? 2 : 0));
+	sum = Com_BlockChecksum (buf.p + start, (int)(buf.len - start));
+	if (written && sum == seen)
+	{
+		buf.len = start;
+		return;
+	}
+	seen = sum;
+	written = true;
+}
+
 static void Baselines (void)
 {
 	int		i;
@@ -353,6 +394,7 @@ static void Clients (void)
 			view.out = cl->netchan.outgoing_sequence;
 			view.dropped = cl->netchan.dropped;
 			view.rel = cl->netchan.reliable_length;
+			view.file = cl->kpnp.file_loaded ? (int)cl->kpnp.file_entry + 1 : 0;
 		}
 		start = buf.len;
 		RR_Printf (&buf, "cl %d", i + 1);
@@ -399,11 +441,21 @@ void Svrec_Wake (int time, int msec)
 	wake_written = false;
 }
 
+// "kin|kout <client> len= sha= hex=" for a KPNP client's datagram; false for any other
+static qboolean Kpnp (const char *dir, int client, const byte *data, int len)
+{
+	if (!Svclient_Kpnp (client) || (len >= 4 && Long (data) == -1))
+		return false;
+	RR_Printf (&buf, "%s %d", dir, client);
+	Bytes (data, len, false);
+	return true;
+}
+
 void Svrec_Received (int client, const void *data, int len)
 {
 	if (!Line ())
 		return;
-	if (!Connectionless ("in", client, data, len) && len >= 10)
+	if (!Kpnp ("kin", client, data, len) && !Connectionless ("in", client, data, len) && len >= 10)
 	{
 		RR_Printf (&buf, "in %d", client);
 		Header (data);
@@ -417,7 +469,7 @@ void Svrec_Sent (int client, const void *data, int len)
 {
 	if (!Line ())
 		return;
-	if (!Connectionless ("out", client, data, len) && len >= 8)
+	if (!Kpnp ("kout", client, data, len) && !Connectionless ("out", client, data, len) && len >= 8)
 	{
 		RR_Printf (&buf, "out %d", client);
 		Header (data);
@@ -426,11 +478,33 @@ void Svrec_Sent (int client, const void *data, int len)
 	Flush ();
 }
 
+void Svrec_Mark (void)
+{
+	if (Line () && buf.len)
+		Flush ();
+}
+
+void Svrec_Text (const void *text, int len)
+{
+	if (out)
+		fwrite (text, 1, (size_t)len, out);
+}
+
 void Svrec_Handshake (int client, int packets, const char *hash)
 {
 	if (!Line ())
 		return;
 	RR_Printf (&buf, "hs %d packets=%d data=%s\n", client, packets, hash);
+	Flush ();
+}
+
+void Svrec_Kpnp (int client, const char *text)
+{
+	if (!Line ())
+		return;
+	RR_Printf (&buf, "kpnp %d ", client);
+	RR_PutString (&buf, text);
+	RR_Printf (&buf, "\n");
 	Flush ();
 }
 
@@ -464,6 +538,7 @@ void Svrec_State (void)
 	ServerLine ();
 	spawn_seen = svs.spawncount;
 	Configstrings ();
+	Files ();
 	Baselines ();
 	Entities ();
 	Clients ();

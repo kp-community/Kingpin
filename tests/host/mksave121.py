@@ -17,8 +17,8 @@ The engine runs from a new folder (the retail folder is only its cddir, so nothi
 ref_gl.dll as the renderer and Mesa's software OpenGL: the stock renderer does not start on a current OpenGL library.
 This relies on our renderer loading in Kingpin 1.21's kingpin.exe, which it keeps doing for the project's own test tools
 only (it is not supported for players). Make the save once and keep it. It opens a window on the desktop for a minute;
-1.21 has no in_script, so nothing may be typed or clicked in that window while it plays. It plays sr1 as saveplay.py's
-first session does (saveplay.sr1_save), saves the game as orig1 and quits.
+1.21 has no in_script, so nothing may be typed in that window while it plays (the mouse is not started). It plays sr1
+as saveplay.py's first session does (saveplay.sr1_save), saves the game as orig1 and quits.
 The result, in --out: save/orig1 (the save folder) and place.txt (where the player was when it saved).
 """
 
@@ -42,7 +42,7 @@ NAME = "orig1"
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--game", required=True, help="the retail game folder (kingpin.exe 1.21, gamex86.dll, the data)")
-    p.add_argument("--renderer", required=True, help="this tree's ref_gl.dll (32-bit)")
+    p.add_argument("--renderer", required=True, help="this tree's 32-bit renderer, copied in as ref_gl.dll")
     p.add_argument("--mesa", required=True, help="Mesa's 32-bit OpenGL (opengl32.dll and what it loads)")
     p.add_argument("--out", required=True)
     a = p.parse_args()
@@ -70,6 +70,7 @@ def main() -> int:
             f"fixedtime {play.MSEC}",
             "r_maxfps 0",
             "s_initsound 0",
+            "in_initmouse 0",
             "cd_nocd 1",
             "ip 127.0.0.1",
             "deathmatch 0",

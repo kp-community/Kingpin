@@ -20,6 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	
 // q_shared.h -- included first by ALL program modules
 
+#ifndef GAME_Q_SHARED_H
+#define GAME_Q_SHARED_H
+
 #include "../qcommon/q_platform.h"
 
 #ifdef _MSC_VER
@@ -40,20 +43,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
-
-// the x86 assembly paths (Q_ftol, BoxOnPlaneSide): MSVC for 32-bit x86 only (q_platform.h); every other build takes the
-// C paths, Clang (clang-cl, for clang-tidy) too, as it cannot parse them
-#if KP_MSVC_X86 && !defined C_ONLY && !defined __clang__
-#define id386	1
-#else
-#define id386	0
-#endif
-
-#if defined _M_ALPHA && !defined C_ONLY
-#define idaxp	1
-#else
-#define idaxp	0
-#endif
 
 typedef unsigned char 		byte;
 typedef enum {false, true}	qboolean;
@@ -152,43 +141,15 @@ extern vec3_t vec3_origin;
 //float Q_fabs (float f);
 //#define	fabs(f) Q_fabs(f)
 // float to integer, rounded to nearest (the FPU's mode), not truncated: callers rely on the rounding
-#if id386
-extern long Q_ftol( float f );
-#else
 #define Q_ftol( f ) lrintf (f)
-#endif
 
 void vectoangles (vec3_t value1, vec3_t angles);
 
-#if KP_MSVC_X86 && !defined C_ONLY
-// Kingpin: DotProduct is an x87 function on Windows (three multiplies, two adds, the sum stored as a float)
-inline vec_t DotProduct (const vec_t *x, const vec_t *y)
-{
-	float	result;
-
-	_asm
-	{
-		mov		ecx, x
-		mov		eax, y
-		fld		dword ptr [eax+0]
-		fmul	dword ptr [ecx+0]
-		fld		dword ptr [eax+4]
-		fmul	dword ptr [ecx+4]
-		fld		dword ptr [eax+8]
-		fmul	dword ptr [ecx+8]
-		fxch	st(1)
-		faddp	st(2), st(0)
-		faddp	st(1), st(0)
-		fstp	dword ptr [result]
-	}
-	return result;
-}
-#else
+// a function on every platform: the arguments are evaluated once and the sum is grouped the same way everywhere
 static inline vec_t DotProduct (const vec_t *x, const vec_t *y)
 {
 	return (x[0] * y[0] + x[1] * y[1]) + x[2] * y[2];
 }
-#endif
 #define VectorSubtract(a,b,c)	(c[0]=a[0]-b[0],c[1]=a[1]-b[1],c[2]=a[2]-b[2])
 #define VectorAdd(a,b,c)		(c[0]=a[0]+b[0],c[1]=a[1]+b[1],c[2]=a[2]+b[2])
 #define VectorCopy(a,b)			(b[0]=a[0],b[1]=a[1],b[2]=a[2])
@@ -242,6 +203,8 @@ static inline int AngleToInt(double v)
 float LerpAngle (float a1, float a2, float frac);
 float AngleDiff (float a2, float a1);
 
+// BoxOnPlaneSide with the axial case inline: a plane of type 0, 1 or 2 is taken as the plane of that axis facing +axis,
+// and its normal is not read
 #define BOX_ON_PLANE_SIDE(emins, emaxs, p)	\
 	(((p)->type < 3)?						\
 	(										\
@@ -286,6 +249,7 @@ void Com_PageInMemory (byte *buffer, int size);
 int Q_stricmp (char *s1, char *s2);
 int Q_strcasecmp (char *s1, char *s2);
 int Q_strncasecmp (char *s1, char *s2, int n);
+const char *Q_stristr (const char *s, const char *sub);	// the first place sub is in s, letters in either case; NULL: none
 
 //=============================================
 
@@ -328,6 +292,7 @@ void	Sys_Mkdir (char *path);
 
 // large block stack allocation routines
 void	*Hunk_Begin (int maxsize);
+void	*Hunk_TryBegin (int maxsize);	// Hunk_Begin for a size read from a file: NULL when it cannot be reserved; Hunk_Alloc past it is NULL
 void	*Hunk_Alloc (int size);
 void	Hunk_Free (void *buf);
 int		Hunk_End (void);
@@ -371,6 +336,7 @@ CVARS (console variables)
 #define	CVAR_LATCH		16	// save changes until server restart
 
 // nothing outside the Cvar_*() functions should modify these fields!
+// Source-stable (DOWNSTREAM.md): string and value, with their meaning; the layout is frozen with the game interface.
 typedef struct cvar_s
 {
 	char		*name;
@@ -480,29 +446,18 @@ COLLISION DETECTION
 
 
 // plane_t structure
-// !!! if this is changed, it must be changed in asm code too !!!
 typedef struct cplane_s
 {
 	vec3_t	normal;
 	float	dist;
 	byte	type;			// for fast side tests
-	byte	signbits;		// signx + (signy<<1) + (signz<<1)
+	byte	signbits;		// signx + (signy<<1) + (signz<<2)
 	byte	pad[2];
 	// Kingpin: renderer bookkeeping for specular light (kept: the game DLL shares this struct)
 	int		spec_updateframe;
 	int		spec_updateframe_backface;
 	byte	spec_render, spec_render_back;
 } cplane_t;
-
-// structure offset for asm code
-#define CPLANE_NORMAL_X			0
-#define CPLANE_NORMAL_Y			4
-#define CPLANE_NORMAL_Z			8
-#define CPLANE_DIST				12
-#define CPLANE_TYPE				16
-#define CPLANE_SIGNBITS			17
-#define CPLANE_PAD0				18
-#define CPLANE_PAD1				19
 
 typedef struct cmodel_s
 {
@@ -1296,4 +1251,4 @@ typedef struct
 	int			weapon_usage;
 } player_state_t;
 
-
+#endif // GAME_Q_SHARED_H

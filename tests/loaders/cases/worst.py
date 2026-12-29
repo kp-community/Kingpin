@@ -164,13 +164,13 @@ def wav_cases() -> Iterator[Case]:
 
 def map_cases() -> Iterator[Case]:
     b = bsp.minimal()
-    for _lump, _limit, fits, grow, _msg in bc.LIMITS:
+    for _lump, _limit, fits, grow in bc.LIMITS:
         grow(b, fits)
     b.entities = WORLD + b" " * (bsp.MAX_MAP_ENTSTRING - len(WORLD))
     yield Case(
         "worst.map_collision.every_count_at_most",
         "BSP-CM-01",
-        "every count at the most the collision map holds, the entity string at 0x40000",
+        "every count at the most Kingpin 1.21's collision map holds, the entity string at 0x40000",
         b.build(),
         Ok(),
         "n/a",
@@ -256,6 +256,44 @@ def render_cases() -> Iterator[Case]:
     )
 
 
+# ---- worst.map_hunk ----
+
+HUNK_FACES = 7200  # faces of HUNK_CORNERS corners: about 51 MB of polygons
+HUNK_CORNERS = 252
+
+
+def hunk_map() -> bsp.Bsp:
+    """one polygon of 252 corners, evenly round the 64-unit square of bsp.minimal(), which HUNK_FACES faces share: the
+    renderer builds each face's polygon in the hunk (28 bytes a corner), which it sizes from the map's counts"""
+    b = bsp.minimal()
+    n = HUNK_CORNERS
+    square = [(0.0, 0.0), (0.0, 64.0), (64.0, 64.0), (64.0, 0.0)]
+    points = []
+    for i in range(n):
+        edge, along = divmod(i * 4, n)
+        (x0, y0), (x1, y1) = square[edge], square[(edge + 1) % 4]
+        points.append((x0 + (x1 - x0) * along / n, y0 + (y1 - y0) * along / n))
+    b.vertexes = [bsp.Vertex([x, y, 0.0]) for x, y in points]
+    b.edges = [bsp.Edge([0, 0]), *(bsp.Edge([i, (i + 1) % n]) for i in range(n))]
+    b.surfedges = list(range(1, n + 1))
+    b.faces = [bsp.Face(0, 0, 0, n, 0, [bsp.STYLE_NONE] * bsp.MAXLIGHTMAPS, -1) for _ in range(HUNK_FACES)]
+    b.models[0].numfaces = HUNK_FACES
+    return b
+
+
+def hunk_cases() -> Iterator[Case]:
+    b = hunk_map()
+    yield Case(
+        "worst.map_hunk.polygons",
+        "BSP-WORST",
+        f"{HUNK_FACES} faces of {HUNK_CORNERS} corners: polygons the renderer's hunk holds",
+        b.build(),
+        Ok(),
+        "n/a",
+        bsp=b,
+    )
+
+
 # ---- worst.pak_4096 ----
 
 
@@ -266,12 +304,15 @@ def pak_cases() -> Iterator[Case]:
     names += ["x.pak", "players/male_x/skinfolder.txt", "players/male_x/extras.txt"]
     names += [f"models/gen/n{i:04d}.md2" for i in range(4096 - len(names))]
     p = pakcases.entries(names, 16)
+    # a new model format or a file beside one is hidden by the original of its model in the same pak
+    originals = {n.rsplit(".", 1)[0] for n in names if n.endswith((".mdx", ".md2"))}
+    hidden = {n for n in names if n.endswith(pakcases.NEW_MODEL_TYPES) and n.rsplit(".", 1)[0] in originals}
     c = pakcases.downloaded(
         "worst.pak_4096.downloaded",
-        "a downloaded pak of 4096 files, every kind of download in it",
+        "a downloaded pak of 4096 files, every kind of download in it (a new model format beside its original hidden)",
         p,
         p.names(),
-        pakcases.ok(pakcases.kept(p)),
+        pakcases.ok(pakcases.kept(p, [n for n in p.names() if n not in hidden])),
     )
     yield c
 
@@ -280,6 +321,7 @@ def pak_cases() -> Iterator[Case]:
 FILES: dict[str, Callable[[], Iterator[Case]]] = {
     "map_render": render_cases,
     "map_collision": map_cases,
+    "map_hunk": hunk_cases,
     "mdx_verts": lambda: model_cases("mdx_verts"),
     "mdx_frames": lambda: model_cases("mdx_frames"),
     "tga_rle": tga_cases,

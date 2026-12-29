@@ -2,9 +2,10 @@
 
 Two sets of tests, both built with the CMake option `KP_BUILD_TESTS` and run with CTest: on Windows the renderer tests
 (below), elsewhere the headless test host (see "The headless test host") and its server scenarios (see "The server
-scenarios"). On Windows the option also builds the host's null renderer for the real engine (see "The real engine").
+scenarios"). On Windows the option also builds the host's null renderer for the real engine (see "The real engine"), and
+the host itself, which plays the server scenarios there on the x86 build with an x86 game library (see "On Windows x86").
 
-The renderer tests check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
+The renderer tests check the renderer (`ref_kpc.dll`, `ref_kpc64.dll` on x64) through its interface with the engine, without the game, and without game data except in
 the retail scenes, which draw your own Kingpin 1.21 data.
 `kpreplay` (in `replay/`) loads the renderer as the engine does, plays a recording of an engine's calls into it (a text
 file, one call per line, every structure written field by field; `replay/refrec.h` describes it) and hashes the frames
@@ -18,7 +19,8 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 |---|---|
 | `replay/*.c`, `replay/*.h` | `kpreplay`, the host; `sys_win.c` is its Windows layer |
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
-| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`) |
+| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py` and `visgrid.py` make the maps of the `world` group |
+| `replay/test_bsp.py` | the generator's trigger models (`two_rooms(triggers=, entities=)`) read back from the file (CTest `replay.bsp`, label `selftest`) |
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
 | `replay/scenes/__init__.py` | the runner's side: the scene list, `load()` (finds and imports every scene file) and `build()` |
 | `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
@@ -27,6 +29,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 | `replay/hashes/windows-retail/` | the retail scenes' hash files |
 | `host/`, `game/` | the headless test host and its stub game (see "The headless test host") |
 | `unit/` | the unit tests, one program per unit, with Acutest (see "Unit tests") |
+| `downstream/` | the build entry for downstream projects and its example downstream (`downstream/README.md`) |
 | `pyproject.toml` | the settings of the Python checks |
 
 ## Building and running
@@ -45,7 +48,7 @@ For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
 
 - They need Python 3.10 or later (the standard library only, except for the loader tests: see "The loader tests"),
   which CMake looks for only when `KP_BUILD_TESTS` is on.
-  The option changes nothing in `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
+  The option changes nothing in the engine or the renderer, and `cmake --install` leaves the tests out.
 - `KP_MESA_DIR` is the folder with `opengl32.dll` and `libgallium_wgl.dll` of Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the
   [mesa-dist-win](https://github.com/pal1000/mesa-dist-win) release 26.2.4, `mesa3d-26.2.4-release-msvc.7z` (SHA-256
   `351FC8C8B695878FFB3EAA044B3EAD08672A48B1A045E3C3E3975811DF0F6695`), its `x86` folder for `win32-release` and its
@@ -62,7 +65,8 @@ For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
   mismatches) and `shots.txt` (the hash lines of the frames).
 - `KP_GAME_DIR` is a Kingpin 1.21 folder (the one with `main\pak0.pak`) for the retail scenes; without it they show
   as skipped.
-- The renderer tests build on Windows only for now. Elsewhere the option builds the headless test host instead.
+- The renderer tests build on Windows only for now. Elsewhere the option builds the headless test host and all its
+  tests instead (on Windows x86 it builds the host for the server scenarios only).
 
 ## The retail scenes
 
@@ -86,6 +90,8 @@ they show as skipped, as they do in CI, which has no game data.
   paks before the scene and each loose file the renderer reads during it, and when the folder holds other data it
   lists the files (`data: <file> differs from the recording's`, `is not in the recording's data`, `is missing`) and the
   scene is reported as skipped, not failed: the hashes are only good for that data.
+- `retail_tommy_flash` draws the tommy gun's firing frame eight times: each muzzle flash picks its type at random, so
+  the flash's picture differs between frames.
 - `run.py play --data any` plays them on whatever data the folder holds (the pictures then tell you nothing about the
   renderer). `kpreplay --data any` does the same for one recording.
 - A scene with `api="retail"` (`retail_original_interface`) stands for the original `kingpin.exe`: `kpreplay` connects
@@ -110,10 +116,20 @@ they show as skipped, as they do in CI, which has no game data.
 | drop | the renderer ends a call with the recorded `ERR_DROP` and the scene goes on |
 
 `kpreplay` also compares each return value with the recorded one: a difference fails the scene whatever it expects.
+The entity pose calls are the exception: what `ModelPosePoints` and `SetModelPoseBinding` give is the renderer's and is
+not in the recording, so `kpreplay` writes it as `result` lines instead (below).
 
 A hash file is `refhash 1`, the header of the play that blessed it (see "kpreplay") and one line per saved frame:
 `shot <n> <w>x<h> frame=<the first 16 hex digits of the SHA-256 of its RGB rows> tiles=<4 hex digits per 32x32 tile>`
 (the tiles' 16-bit FNV-1a, rows from the bottom). A hash file without frames fails.
+
+A hash file (and a play's `shots.txt`) may also hold `result` lines, one for each entity pose call that gives a result,
+in the order of the calls: `result ModelPosePoints <model> frame=<frame>,<oldframe>,<backlerp> with=<models> -> <0|1>`
+with, when it gave the points, their handle (`first`, `same` or `new` against the model's last query), count, pieces,
+frames, joins, box and points per piece; then `result join <i> a= b= pairs= centre=` for each join (centres with three
+decimals, so that x86 and x64 write the same file); and `result SetModelPoseBinding <model> <handle> <points> <rule> ->
+<0|1>`. `run.py` compares the play's list with the hash file's, in order: any difference fails the scene. A bless
+writes them as the renderer gave them, so read them before committing a hash file.
 
 A frame that differs is reported with the number of 32x32 tiles that differ. When the play's environment (GL renderer
 and version, llvmpipe settings) is not the hash file's, both are printed too; a play starts with a line that names the
@@ -137,7 +153,7 @@ For example, to look at one scene of a `win32-release` build (CTest has made the
 
 ```
 set B=build\win32-release
-python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%\ref_gl.dll --game %B%\tests\replay\game ^
+python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%\ref_kpc.dll --game %B%\tests\replay\game ^
   --scenes %B%\tests\replay\scenes --hashes tests\replay\hashes\windows --gl-driver C:\mesa\x86\opengl32.dll ^
   --only view_areabits --pictures
 ```
@@ -209,6 +225,17 @@ replacement refused, a .props file or key rejected or ignored; `REFUSAL` in `run
 would show the fallback, and its hash would prove nothing. A scene that draws a fallback on purpose names the refusal
 as the log says it, `refuses="hires/models/gen/hiresbad.mdx rejected"`; any other refusal still fails it.
 
+A picture scene can also check what the renderer says about the frames, besides their pictures: `counts={FRAME: {NAME:
+VALUE}}` the renderer's frame-trace counters of a world frame (FRAME counts world frames from 1 after each
+`BeginRegistration`, as `shots` does; the names are `COUNTERS` in `run.py`: `batched`, `draws`, `immediate`, `style`,
+`uploads`, `shader`, `shader_entity`, `overlay`), `logs=[TEXT, ...]` lines that the replay log must hold, in this order,
+and `same=[(A, B), ...]` pairs of shots whose pictures must be equal. The counts are written in the scene as numbers
+worked out from what the map holds and the rule of the renderer the scene is about, with the working in its docstring; a
+scene whose counts are not worked out says nothing about the renderer. A scene with `counts` makes the renderer write its
+frame trace (`r_frametrace`, set in the recording before the first frame, and it only reads); the renderer cuts a path at
+127 characters, so a scene with `counts` whose output folder's path is long plays in a folder with a short path in the
+temporary folder (`kpr<number>\<scene>`) instead.
+
 A scene with `game="effects"` plays on a second generated game folder, a copy of the first with a
 `sprites/effects.props`. The renderer reads that file at `SetEnvironmentMap`, which the engine sends for every map, so
 in the first folder it would change the effects of every scene that sends it.
@@ -218,39 +245,158 @@ fixed: 640x480 (`gl_mode 0`), windowed, the clock from the frame times (`timeGet
 per frame, `r_sfx_gametime 1`), all areas visible, all light styles at 1 unless the scene changes them. The generated
 maps are two box rooms (`gen/bsp.py`): room A (x 0..256) and room B (x 256..512, sky ceiling, water at z 24) share a
 wall with a doorway and a window, and the door is the inline model `*1`; y and z run 0..256 and 0..128.
+`two_rooms(triggers=[(mins, maxs), ...], entities=text)` adds one face-less inline model per box after the door (`*2`, `*3`, ...; with
+`padding=n` the door is `*(1+n)` and they follow it), for a game library's trigger entities: its head node leads only to an
+empty leaf, and `entities` is appended to the entity lump, where the caller names the models (`"model" "*2"`). A box outside
+the rooms or over the door (x 248..264, y 96..160) raises `ValueError`; with neither argument the map is unchanged.
+
+The entity pose calls (`ref_gl/rpose.h`): `frame(..., poses=(poses, references))` sends `SetEntityPoses` before the
+frame (`Scene.entity_poses`; the `pose`, `pp` and `pref` lines are its poses, pieces and references), and an entity
+follows reference k with `anim = RPOSE_HANDLE + k`. `pose_points(model, frame, ..., with_=[...])` sends
+`ModelPosePoints`, and `pose_binding(model, rule, handle=, points=)` sends `SetModelPoseBinding` built from the model's
+last query: the handle and point count are numbers, or `@` (what the query gave) and `@+1` (one more, to be refused);
+the rule is `own`, `zblend` or `null`. Both write `result` lines into the hash file. The `pose` group holds these
+scenes. A scene whose picture must be another's (a refused pose draws as unposed) names it with
+`same_as="<scene>"`: the other scene sorts before it, and `run.py` fails a play or a bless whose frames differ from that
+scene's (its play in the same run, else its hash file).
 
 The next build picks the scene up (CMake configures again and makes its test); `ctest` alone does not. `run.py` refuses
 a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder
 without `__init__.py`, one without a `@scene` function of its name, or one whose name another scene has.
+
+## The world limits
+
+The scenes of the group `world` put the renderer's world tables at, and past, the limits the original game and this
+renderer once had, and pin what it does there; the tables are now sized from the map, so each of those maps loads and
+draws whole: the lightmap pages (126 to 130 pages in a map, and 300 with a model and a picture registered after the map
+and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap 1.21's page takes; two lightmaps larger
+than its page and light block, on a page the map sizes, `world_lightmap_large` and `world_lightmap_large_nomt`; a map overlay whose
+pages make 128 or 129), the buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
+fixed-function path, the world shader's two sets and a brush entity), the index stream (a bucket of more than 699,050
+triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the renderer decompresses
+and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
+1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
+`gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face;
+`gen_luxels_i` and `gen_luxels_o`, in the IBSP layout, one lit face of 31 x 28 luxels, one more than the original game's renderer holds, and one of 51 x 17, the most it holds;
+`gen_wide`, a corridor 80,000 units long in the QBSP layout, x from -40,000 to 40,000, 256 wide and high under a sky,
+with a pillar against its y = 0 wall every 2,048 units, for wide movement; `gen_farwater`, a room at x = 30,000 with a
+warped water floor) have the scenes `world_chain`, `world_deep`, `world_areas` and `world_polys`; `world_far_corridor`
+looks along `gen_wide` to its far end wall, 79,000 units away (the far plane and the sky box follow the map's size), and
+`world_far_water` at `gen_farwater`'s water (a warped face's range follows the map's bounds); `world_zline` walks a line light along `gen_chain`'s 1,500 planes, and
+`world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
+original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
+polygons. `world_modulate_huge` draws a floor lit white at `gl_modulate` 1e5, 1e8 and 1e12: all three frames are
+fully bright and the same (a lightmap's combined light stops at 2^24).
+
+`gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
+each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a
+page, 15 x 16: 64, 15 x 8: 128, 2 x 2: 4,032) wherever the tile is, and one of 17 flat colours, so that a tile on the
+wrong page or at the wrong place on it shows another tile's colour. Tiles are queued in node order (the nearest wall
+first), then in face order, and the lightmap pages fill in face order: the order of the walls and of the faces in the
+lump are chosen separately. `gen/limits.py` lists the maps; the counts in a scene follow from what it says there.
+`gen/visgrid.py` makes the maps of 65,536 leaves: the leaves are the cells of a 256 x 256 grid, a few bars on the top node
+are each listed by one leaf, and which bars a frame shows is which leaves the row of its cluster, merged with its probe's,
+makes visible.
+
+Things to know when reading a count: the first frame of a map in which a surface is drawn rebuilds its lightmap and
+draws it at once (a frame of `immediate` and `style`); on the world shader a surface whose style the shader has not
+brought up to date (the shader path never does) is taken by the shader every frame, so a map with an overlay, which
+forces the world shader, has no plain frame; a style changed on the fixed-function path rebuilds each tile's own part
+of its page (`uploads`) and draws it at once; when the index stream cannot hold a bucket the renderer draws nothing
+of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left undrawn show the clear
+colour, which a bless requires of every pixel.
+
+The scene builder's `frame()` takes `areabytes` (the length the host gives, when it is not that of `areabits`) and
+`kp_ext` (the dynamic lights' `kp_ext`, in their order; a light without one has 0, as before). A map that the driver
+cannot give video memory for is refused (`loader.ref.bsp_render`, `bsp.vram.*`: `kploader`'s OpenGL reports
+`GL_OUT_OF_MEMORY` from a case's `vram` texture image on, or from its `vrambuf` buffer store on), and the same map then
+loads.
+
+## The BSPX light grid
+
+A map compiler can write a light grid in the BSPX directory after a map's lumps (the lump `LIGHTGRID_OCTREE`,
+`ref_gl/gl_bspx.h`): the map's light at the points of a 3D grid, which the renderer lights models by instead of the
+lightmap under them. `gen/bspxlight.py` encodes the lump (`lightgrid_octree()`, the one encoder, which the loader cases
+use too) and makes the maps of the scene `world_lightgrid` (`maps()`, which `gen/content.py` writes): the two-room map
+lit dark (40) with no water or sky, so that nothing in view changes with the time, with a grid bright at the model
+(`gen_lgrid`), the same with the model's block occluded (`gen_lgrid_occl`), a grid of a blue and a red row 128 units
+apart (`gen_lgrid_mix`), and no grid (`gen_lgrid_none`). Its frames: the model bright with the grid, with
+`r_directional_lighting` 0 and 2 (the floor term); dark without it, at 0 and 2; dark with the occluded grid, which must
+give the frame of the map without one (`same=`); and three models, at the red row, halfway (lit by the mix of the two)
+and at the blue row. The lump's checks, its layout and the lookup are tested on their own (`unit/test_bspx.c`); the
+loader cases are `BSP-BSPX-01` (`cases/bsp_render.py`, with the reference decoder `formats/bspx.py`, see "The loader
+tests").
+
+## BSPX fine lightmaps
+
+A map compiler can also write a second, finer lightmap for each face (the lump `DECOUPLED_LM`, `ref_gl/gl_bspx.h`: a
+record for each face with its size in luxels, the offset of its samples in the lighting and two rows that place it on
+the face). A face whose record fits draws its fine lightmap in place of its 16-unit one, through the same frame: the
+face's `texturemins`, `extents` and `samples` become the fine lightmap's, and its axes come from `R_LightmapVecs`
+(`ref_gl/gl_model.h`), so every reader of the frame (the polygon's lightmap coordinates, the world shader's axes,
+dynamic lights, light paint and the light point under a model) reads the fine lightmap. `r_finelightmaps 0`, or a map
+overlay, keeps every 16-unit lightmap. `gen/bspxlight.py` encodes the lump (`decoupled_lm()`) and makes the maps of the
+scene `world_finelightmaps` (`fine_maps()`, a box room whose wall in front of the view and floor have lightmaps of
+their own, the other faces flat grey): `gen_finelm`, the wall's fine lightmap a checkerboard of 4-unit luxels and the
+floor's red and blue halves of 8-unit luxels, on world axes as a compiler lays them out, over grey 16-unit lightmaps;
+`gen_finelm_none`, the same file without the lump; and the twins, `gen_finelm_twin_a` (16-unit lightmaps of a pattern,
+no lump) and `gen_finelm_twin_b` (grey 16-unit lightmaps and fine lightmaps of twin a's samples at 16 units a luxel on
+the texture's axes). Its 22 frames, each with a model on each half of the floor and each on the fixed-function path
+and on the world shader (`r_worldshader` 0 and 1): `gen_finelm` (the models take the colour under them: the light
+point reads the fine lightmap); `r_finelightmaps 0` and the map loaded again, all grey, which must give the frames of
+`gen_finelm_none` (`same=`, two pairs); `gen_finelm` with a dynamic light and with a light-paint stroke, which must lie
+on the fine luxels; and each twin plain, with the light and with the stroke, where twin b must give twin a's frames
+exactly (`same=`, six pairs): every reader of the frame gives the same numbers through `R_LightmapVecs` as through the
+texture's axes. The records' checks are tested on their own (`unit/test_bspx.c`); the loader cases are `BSP-BSPX-02`
+(`cases/bsp_render.py`, `fine_lightmap_cases()`, with the reference `formats/bspx.py` `fine_face()`): a good lump on
+two faces, a lump one byte short or long, each way a record does not fit (on each face, or on one for the large
+ones: past the lighting, a size of 0, wider than a page, a row that is not a number, a vertex a luxel and a bit off,
+an offset of -1, a sky face), the widest lightmap a page holds, a count of luxels past an int, a coarse lightmap of
+32-unit luxels smaller than the 16-unit one (a reader left on the 16-unit size reads past it), `r_finelightmaps 0`, a
+light grid beside it, and a map overlay on the QBSP twin. kploader's map report has no field of its own for them: a
+face that takes its fine lightmap reports the fine lightmap's offset, `texturemins` and `extents`.
 
 ## The headless test host
 
 `kphost` (in `host/`) is the engine's client and server in one program, with no window, no sound device and no network,
 on a clock that moves only when the host says so, so two runs are the same. It compiles the engine's own sources (the
 `KP_ENGINE_SOURCES` list of the top-level `CMakeLists.txt`) with its own system files in place of the platform's. It
-builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`).
+builds on Linux (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`), where all of its tests run, and on Windows
+(`win32-release`), where it plays the server scenarios (see "On Windows x86").
 
 | Path | What |
 |---|---|
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
-| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
-| `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
-| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
+| `host/sys_host.c` | the system layer every system shares: `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; in server mode the console's input is the scenario's operator lines |
+| `host/sys_unix.c`, `host/sys_win.c` | the system's own part: the engine's `unix/q_shunix.c` or `win32/q_shwin.c` with the functions the host replaces renamed out of the way; the home folder (on Windows from `HOME`, as on Linux: the engine on Windows has none); the game library (`dlopen`, `LoadLibrary`), and without one the stub game linked in, which gets the server's `GetExtension` as a game library's `SetGameExtensions` would (KP-RFC 0002); the sockets the process holds; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`, `win32/sys_tcp.c`) |
+| `host/net_queue.c` | every datagram between the client and the server passing through one queue in place of the engine's loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
+| `host/net_unix.c`, `host/net_win.c` | the engine's `unix/net_udp.c` or `win32/net_wins.c`, with the functions `net_queue.c` replaces renamed out of the way |
+| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes; `host_spoof ADDRESS WORD TEXT`, which puts a connectionless datagram `WORD`, new line, `TEXT`, new line in the client's queue as if from ADDRESS; `host_netdrop MS`, which loses every datagram the server sends the client for the next MS milliseconds (1 to 60000) of the virtual clock (`net_queue.c`), what the client sends still arriving |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
+| `host/frameevents.c` | the console command `host_frameevents`: two recording observers of the client's frame events (`client/kpframe.h`), for the frame event scenes; `host_hudreassemble` asks for a reassembly of the asset sources from the next `HudDrawing` |
+| `loaders/assets.c` | the host's asset sources (`qcommon/kpassets.h`): a registration of its own and a memory source of named assets, which the loader cases lay over a case's folder (`assets=SPEC`, see "The loader tests") and a server scenario's `assets` line lays before the server starts |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
-| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
-| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library` and `host.dedicated_console`): its `GetGameAPI`, and a scene without `sv` lines |
+| `game/game.c` | the stub game, written from `game/game.h`: clients connect (but one named `refused`, which it refuses with a `rejmsg`), enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
+| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library` and `host.dedicated_console`): its `GetGameAPI`, a scene without `sv` lines unless `KP_GAME_SCENE` holds the text of one (its `sv` lines played, frame 0's while the level loads: `host.kpnp_download`), and a `SetGameExtensions` that is the module's side of the extension interface's probe (KP-RFC 0002): it checks the lookups through the server's `GetExtension`, and its `Init` ends the scenario if one gave a wrong answer or no call of `SetGameExtensions` came before it. With `KP_EXTPROBE` set to `none` it expects no test extension (the engine's own program does not register it: `host.dedicated_console`) |
 | `host/play.py` | plays demos and client scenes in `kphost` and checks them |
 | `host/clscenes.py` | the client scenes (see "The client scenes") |
 | `host/dedicated.py` | runs the engine's own program as a dedicated server and checks its console (`host.dedicated_console`) |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
+| `host/kpnp.rules` | the intended differences between a KPNP scene's client-state log and its protocol 32 twin's (see "The KPNP scenes") |
+| `host/kpnpdemo.rules` | the intended differences between a KPNP demo's client-state log played back and the connection's it recorded (see `host.kpnp_demo`) |
+| `host/kpnpdemo.py`, `host/kpnppeer.py` | the runners of `host.kpnp_demo` and `host.kpnp_peer`; each exits 77 (skipped) when it cannot run |
+| `host/twinstats.py`, `host/test_twinstats.py` | the numbers of a KPNP scene's play and its protocol 32 twin, side by side (see "The KPNP scenes"); its tests |
+| `host/kpnptables.c` | in a build with libkpnp, the tables the server declares as the host has them: `host_kpnp_widen "NAME ENTRIES"` widens one (the scene `kpnp_table_bound`); and the loaded map's area count as the host states it: `host_areas N` makes it N, set after the server has sized its frames (the scene `kpnp_vis_long`); `host_kpnp_far N` adds N eighths to the x of every player row the server writes, a classic level's row beyond 16 bits that no server sends (the scene `kpnp_wide_classic_range`); `host_kpnp_movement NAME` names the server's levels' movement NAME with no identity (the scene `kpnp_wide_none`); `host_kpnp_nostate 1` makes the server declare none of the player's movement state words from its next level on, while its movement module still keeps the record (the scene `kpnp_vehicle_withheld`). Each does nothing when unset |
 | `host/hashes/` | the hash files: `generated.clhash`, `scenes/<scene>.clhash` for the client scenes, and `retail/<demo>.clhash` for kp-bench's demos |
 | `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
 
 `unix/q_shunix.c` and `unix/net_udp.c` are left out of the host's list of engine sources: `sys_unix.c` and
 `net_unix.c` include them, with the functions they replace renamed out of the way. `unix/sys_unix.c` and
-`unix/sys_signal.c` are left out too: the host has its own system layer (`tests/host/sys_unix.c`) and no signal handling.
+`unix/sys_signal.c` are left out too: the host has its own system layer (`sys_host.c`, `sys_unix.c`) and no signal
+handling. On Windows the same holds for `win32/q_shwin.c` and `win32/net_wins.c` (`sys_win.c`, `net_win.c`), and
+`win32/sys_win.c`, `conproc.c`, `sys_crash.c`, `sys_sdldll.c`, `win_focus.c`, `in_joy.c` (`unix/in_joy_null.c` in its
+place) and the version resource are left out.
 
 ```
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
@@ -293,16 +439,20 @@ The tests:
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs; label `selftest` |
-| `host.dedicated_console` | Linux: the engine's own program (`kingpin`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, its crash report, exit status 1), in a third a SIGSEGV sent to it (the crash report with the signal, the call stack and the log ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there), and in a fourth the `crash` command of a program started with `+set sys_testcrash 1` (the same ending, the fault at address 0; in the first program, whose `default.cfg` sets the cvar, the cfg's `set` is refused and `crash` is an unknown command) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
-| `host.crash_report` | Windows: the crash report (`win32/sys_crash.c`): `kingpin.exe` with the null renderer, started with `+set sys_testcrash 1 +crash` (the command that writes through a null pointer; it exists only when the cvar is set on the command line, and `Cmd_LocalOnly` refuses it as server text), on the generated content; the exit code is the access violation's and `crash/kingpin-*.log` has the exception, the call stack and the log ring (`crash.py`); no retail data |
+| `host.dedicated_console` | Linux: the engine's own program (`kingpin_kpc64`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, its crash report, exit status 1), in a third a SIGSEGV sent to it (the crash report with the signal, the call stack and the log ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there), and in a fourth the `crash` command of a program started with `+set sys_testcrash 1` (the same ending, the fault at address 0; in the first program, whose `default.cfg` sets the cvar, the cfg's `set` is refused and `crash` is an unknown command) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
+| `host.crash_report` | Windows: the crash report (`win32/sys_crash.c`): the engine (`kingpin_kpc.exe`) with the null renderer, started with `+set sys_testcrash 1 +crash` (the command that writes through a null pointer; it exists only when the cvar is set on the command line, and `Cmd_LocalOnly` refuses it as server text), on the generated content; the exit code is the access violation's and `crash/kingpin-*.log` has the exception, the call stack and the log ring (`crash.py`); no retail data |
 | `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); labels `server` and `selftest` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
-| `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server` |
-| `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
+| `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server`. The library exports `SetGameExtensions`, so this is also the extension interface's probe: `kphost` registers the extension `KPTEST_DRAFT_PROBE_1`, and the library's `Init` ends the scenario if its lookups gave a wrong answer |
+| `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes`; skipped (77) when the scene links to a file the system does not have (`/dev/full` outside Linux) |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
-| `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
+| `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in the engine (`kingpin_kpc.exe`) and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
 | `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
-| `host.engine_saves` | Windows: saves, a level change and loads in `kingpin.exe` on the retail game (see "The save test"); skipped without `KP_GAME_DIR`; also loads a save made by Kingpin 1.21 when `KP_SAVE121_DIR` names one |
+| `host.kpnp_download` | Linux, in a build with libkpnp: the two-engine fetch test over KPNP on generated content (see "The KPNP fetch test"); labels `host` and `generated` |
+| `host.engine_kpnp_download` | Windows, in a build with libkpnp: the same on the retail game (see "The KPNP fetch test"); skipped without `KP_GAME_DIR` |
+| `host.kpnp_demo` | in a build with libkpnp: a KPNP connection recorded into a `.kpnp` demo and the demo played back by the engine (`host/kpnpdemo.py`); labels `host` and `generated`; its client-state logs are compared with `host/kpnpdemo.rules` |
+| `host.kpnp_peer` | in a build with libkpnp and `KP_KPNP_PEER` (a built kpnp-peer from libkpnp's tests): the engine and the peer talk to each other (`host/kpnppeer.py`); labels `host`, `generated` and `peer`; not registered without `KP_KPNP_PEER` |
+| `host.engine_saves` | Windows: saves, a level change and loads in the engine on the retail game (see "The save test"); skipped without `KP_GAME_DIR`; also loads a save made by Kingpin 1.21 when `KP_SAVE121_DIR` names one |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
 same digest and the same client-state log, the configstrings the client holds once it is active must be those the demo
@@ -375,6 +525,11 @@ tick 1234 state=8 time=8755 lerp=0.55 pred_org=... view_org=... view_ang=... ref
   out-of-band one), `out` one it sent: its header, the first 16 hex digits of its SHA-256 and, with a move, the move
   command. In what the client sends (`out` and `out oob`) the digits of the userinfo `ver` (the client's release,
   `\ver\122`) are `#`s, so a release or a branch with another release number gives the same log.
+- `kpkt in` and `kpkt out` are the datagrams of a KPNP connection in place of `pkt` and `out`: the length and a hash of
+  the flags byte and the sequence (the connection identifier between them is random). They are kept with the
+  datagrams, in no state hash (see "The KPNP scenes").
+- A `frame` line ends with `pmw=X,Y,Z`, the player's position in eighths, when it is beyond 16 bits (a wide level, past
+  4,096 units); otherwise the position is the `ps` line's.
 - `tick` follows each frame: the client's time, the interpolation fraction, the predicted origin and angles, the
   prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in the digest).
   It is what the client computes in floating point from the state. The null renderer writes the release the client
@@ -451,12 +606,15 @@ cl 140 +forward
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map (10 per second). Frame 0 is the map's
   spawn, before the client is in, so what it spawns is in the baselines; the client enters the game at frame 3. A
   map's lines go in the order of their frames; `changemap` ends the map and the lines after it belong to the next.
-  The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
-  `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL
+  The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `old_origin` (for that frame),
+  `angles`, `model`, `frame`, `skin`, `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `sound` (its loop sound),
+  `part I MODEL SKIN`, `lighting [I [J [K]]]` (the indexes of its directional lights, 0 to 1022; none for no lights)),
+  `glide N DX DY DZ DPITCH DYAW DROLL
   FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
-  `fogval2`, `sky`, `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
+  `fogval2`, `sky`, `statusbar`, `light`, `sound`, `lightflare`, `junior`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
   `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
-  `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`, `pm_flags`, `gravity`,
+  `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze|N` (N a movement type,
+  0 to 255: from 16 on, a movement module's own), `pm_flags`, `gravity`,
   `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
   open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
   that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent`, `te` or `mflash` address; 1
@@ -469,7 +627,45 @@ cl 140 +forward
   muzzle flash: KIND 1, 2 or 3 is `svc_muzzleflash`, `svc_muzzleflash2` or `svc_muzzleflash3`, sent from the entity's
   origin, or the player's for a number past the game's entities), `damage SLOT AMOUNT BY` (the health goes down; at 0
   the client is dead, the game prints who was killed by whom, and BY gets a frag), `respawn SLOT` (back at the start,
-  spectating, with 100 health), `idle` (the game asks to be suspended while the server is empty), `changemap MAP`.
+  spectating, with 100 health), `idle` (the game asks to be suspended while the server is empty), `guns 0|1` (while 1,
+  a command whose attack button goes down fires a shot: a point trace that players stop (`MASK_SHOT`) from the
+  client's eye along its view, 8192 units, printed on the server's console as `shot SHOOTER HIT X Y Z`, the entity
+  numbers, HIT 0 for the world or nothing, and the end rounded; 0 until a line says otherwise), `teleport X Y Z` (the
+  player to that origin, as `ps origin`, with a teleport event), `event N EV` (entity N is in use from then on and has
+  event EV, 1 to 23 (`EV_ITEM_RESPAWN` to `EV_OTHER_TELEPORT`), for that frame; without a model, effect or sound the
+  event is all a client is sent of it), `rates` (with the game feature `GMF_VARIABLE_FPS`, see "The server
+  scenarios": a line `framerate ENT N` on the server's console for each client in the game, its entity number and the
+  frames a second the server wrote that it sends it; nothing without it), `features N` (a line of frame 0 only, read
+  when the game starts rather than at its frame: the game feature bits the game sets in its `Init`, of which only
+  `GMF_VARIABLE_FPS`, 2048, is allowed), `bounds FILE...` (`gi.GetObjectBounds` on each MDX file into a part of its
+  own, then a line `bounds FILE slots=A,B frames=X,Y` on the server's console: the slots the server set in the part
+  and the frame count its object bounds extension, `game/kp_object_bounds.h`, gives for each; `-` for none, or
+  without the extension), `boundsframes SLOT...` (a line `boundsframes SLOT=N ...` with the extension's count for each
+  slot), `boundsclear` (`gi.ClearObjectBoundsCached`, and the game's bounds array is empty again), `shape ENT KIND X Y Z
+  YAW *1` or `shape ENT KIND X Y Z YAW MINS MAXS` (the entity in use, solid as KIND says: `not`, `trigger`, `bbox` or
+  `bsp`, shaped by the map's inline model `*1` or by the box, turned by the yaw, and linked), `dead ENT` (it is a dead
+  body: `SVF_DEADMONSTER`), `solid ENT N` (its solid becomes N, 0 to 3, and it is not linked again, as a game may do), `unlink ENT`,
+  `traceent ENT MASK START END [HALF]` (the server's collision extension,
+  `game/kp_collision.h`, sweeps a point, or a cube HALF units each way, through entity ENT alone; then a line
+  `traceent ENT mask=MASK status=S ...` with the whole result), `trace MASK START END` (`gi.trace` of a point, then
+  `trace mask=MASK fraction=F entity=E end=X,Y,Z`), `tracebad ENT` (the extension with each argument it refuses, then a
+  line of their statuses, whether each left a clear trace, whether NULL mins and maxs sweep as a box of zeros, and
+  whether a sweep given the last result's endpos as start and that result as out goes as one from a copy), `fileload
+  PATH...` (the server's file service, `game/kp_file.h`, loads each path; then a line `fileload [PATH] status=S size=N
+  zero=Z text=T`: the zero byte after the bytes and the first 24 of them, `.` for one that is not printable; the buffer
+  is given back), `filekeep PATH` (loaded and kept: the server releases it when the game ends), `filesource PATH SIZE`
+  (the service's Source into SIZE bytes; a line `filesource [PATH] size=SIZE status=S name=NAME beyond=B`, B 1 when
+  nothing past SIZE was written), `filebad` (Load and Source with each NULL argument, and Free of NULL and of a pointer
+  never given),
+  `wide MINX MINY MINZ MAXX MAXY MAXZ` (wide movement, `game/kp_move_wide.h`:
+  the next level the game spawns is declared wide with these bounds in units, a line of frame 0 declaring the map it
+  belongs to; the game first makes two declarations the extension refuses, mins equal to maxs and a bound out of range,
+  and prints `wide declare EQUAL RANGE STATUS`, the three answers; on a wide level the clients move through the
+  extension's `Pmove`, `ClientBegin`, `teleport` and `ps origin` give the server the client's position with `SetPos`,
+  each printing `wide setpos SLOT STATUS`, and a move the extension refuses leaves the player where it was),
+  `wideprobe` (the extension's probe checklist from a server frame, for the player: one line `wideprobe CHECK STATUS ok`
+  for each check, `FAIL` in place of `ok` when the status is not the one the extension's rules give; on a classic level
+  `DeclareLevel`'s `BAD_TIME`, then `SetPos` and `Pmove` answering `NOT_WIDE`), `changemap MAP`.
   Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a
   wrong one ends the map with a game error naming the line, and the scene fails. The game answers a client's `players`
   command with a line `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its
@@ -477,6 +673,31 @@ cl 140 +forward
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
+`Scene.home_links` makes symbolic links there (a path under `main` -> the link's target). They stay links when the home
+folder is copied to the play's folder: a link's target is never read. A scene that links to a file the system does not
+have is skipped: `play.py` prints `skip: ...` for it, and exits with 77 (CTest's `SKIP_RETURN_CODE`) when it skipped
+every scene it was asked for.
+
+Scenes that each check one fix:
+
+- `demo_write_error` (Linux only): the client records to `demos/full.dm2`, a link to `/dev/full`, where every write
+  fails. It records long enough for the C library to write its buffer to the file. The client then ends the recording
+  with `The recording ended: <path> could not be written`, and the `stop` after it finds no recording. The line is
+  checked in the structured log, because its path is the home folder's.
+- `stuff_diagnostics_refused`: the server sends the 14 diagnostics that end the game or write report folders,
+  screenshots and logs (`r_crashtest`, `r_bugreport`, `r_shot`, `r_framecap`, `r_sample`, `r_frametrace`, `r_lagdump`,
+  `cl_lagtrace`, `cl_lagdump`, `gl_selftest`, `log_private`, `log_level`, `log_flush`, `log_keep`): each is refused by
+  name (the null renderer's are not registered, and are refused all the same), and the engine's own cvars keep their
+  values.
+- `stuff_alias_loop`: the server has the client define an alias that calls itself, and run it. The alias runs 16 times,
+  the client prints `ALIAS_LOOP_COUNT`, and it goes on. The alias is defined in a downloaded pak's config, because a
+  scene's words cannot hold the quotes of its body. The structured log counts the runs: one `print` line and a
+  `log.repeats` line of 15.
+
+Scenes that pin a fix:
+
+- `casings_pause_demo`: a recording with casings in the air is played back, paused and resumed; `cl_casinglist`
+  before, during and after the pause.
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
@@ -493,6 +714,131 @@ python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --g
 `--explain` explains each failed scene at once (as `play.py explain --scene NAME`): it builds `kphost` at the commit
 that last changed the scene's hash file, plays the scene in both and writes the field diff to
 `<out>/explain/<scene>.txt`. `ctest -L scenes` runs only the scenes.
+
+The console command `host_frameevents` (`host/frameevents.c`) is the host's own: `on` registers two observers of the client's
+frame events (`client/kpframe.h`) that count the events (SceneAssembling, SceneAssembled, HudDrawing, and FrameDrawn, which
+only the second observer has) and check their order, `off` removes the first, and with no argument it prints what they saw
+since the last print (the scenes `frame_events`, `frame_events_demo`, `frame_events_demo_rewind`, `frame_events_hud`
+and `casings_pause` use it; `draw` instead of `on` has each observer also draw a fill in HudDrawing, as `frame_events_hud` does,
+once without and once with `cl_stereo`; `scene` instead has them read and change the scene's entries, as
+`frame_events_scene_entries` does: it lists the entries and their sources, hides and changes some, adds some, and compares
+the renderer's list with what the registrants left); no scene registers them otherwise, and the command is not in the game
+itself.
+
+**The QBSP scenes.** `map_areaportal_q` and `player_walk_q` play `map_areaportal` and `player_walk` on `gen_rooms_q`,
+`gen_rooms` in the QBSP layout (`Scene.like` names the scene repeated). Their check plays the original scene too and
+compares the two: the client-state logs may differ only as `host/qbsp.rules` allows (the map's name and checksum, the
+level's name and its print, and the length of the datagrams that carry them; `cldiff.py`'s verdicts SAME, TINY and
+EXPECTED pass), and the digests in no frame outside the `calls` section, but for the 2D section before the first frame
+that draws the world (the console, which shows the level's name). `qbsp_deep_walk` walks the player along and across
+`gen_deep` while a box glides down the chain; `qbsp_areas_walk` and `qbsp_areas_ibsp_walk` walk through the rooms of
+`gen_areas` (3,001 areas: each frame carries the 255 bytes a protocol 32 frame holds) and `gen_areas_i` (301 areas, 38
+bytes) while an area portal opens and closes. `Scene.frame_text` is text every `frame` line of the client-state log must
+hold (` areabytes=255`, ` areabytes=38`); the null renderer's digest has the length (` areabytes=N`, and that many
+bytes) because `kphost`'s host has `REFEX_HOST_AREABYTES`, as the engine does. `replay/run.py play --qbsp-twins
+--retail-game DIR --out DIR` plays the retail scenes on the QBSP twins of their maps, written into a `pak1.pak` in a
+copy of the game folder under `--out` (never into DIR), and fails a scene whose log shows no twins' pak.
+
+The console command `host_pose` (`host/posetest.c`) is the host's own pose registrant for the entity pose data
+(`client/kppose.h`): `one` registers a registrant that adds a pose of two pieces in every SceneAssembled and makes the first
+server entity the scene spawns follow it (number 3 on: the map's door, 2, is a brush model and is left out), `shared`
+has every such entity follow the one pose (the first from its first piece, the others from the second), `bad` also adds a pose in SceneAssembling and makes the calls the header refuses (no pose, a bad size, no pieces, too
+many pieces, no piece array, an undefined flag, an entry, pose or first piece that is not there), `unpose` sets the posed entry's anim back to 0, `light` gives the pose a lighting origin, `off`
+removes the registrant, and `noslot` and `slot` take `SetEntityPoses` out of the renderer's table and put it back. With no
+argument it prints what happened since the last print (scenes, second eyes, poses added, entries posed, calls refused as they
+must be, calls that did not do what they must, and calls made from outside the scene events, by the command itself and by the
+registrant in each FrameDrawn, which must all be refused). The null renderer writes `SetEntityPoses` into the `anims` section
+(each piece, pose and reference as a `pp`, `pose` or `pref` line of its own fields, as a recording names them), so a scene's hash
+covers what the client sends; its `SetModelPoseBinding` and `ModelPosePoints` write their calls into `calls` and answer for one
+fixed model of two pieces, four points, two frames and one join (with models it cannot use give the points and no joins, as the
+renderer does). The scenes `pose_server_entity`, `pose_shared`, `pose_refusals`, `pose_paused`, `pose_stereo`, `pose_anim_zero`
+and `pose_no_slot` use them.
+
+### The KPNP scenes
+
+The `kpnp_*` scenes play the engine's own client against its own server over KPNP (KP-RFC 0003) in one process; they
+are registered only in a build with libkpnp. Each is played with two client slots, `deathmatch 1`, `sv_kpnp 1`,
+`net_origin_offset 0` (whole coordinates, so that protocol 32's origins are KPNP's), `net_compress 0` (so that the
+protocol 32 sign-on prints no note of compressed spawn data) and `cl_kpnp 1` (`play.py`'s
+`KPNP_SERVER`; these and `perf_window` are run from a file in the play's home folder, `kpnp_scene.cfg`), and fails unless its client-state log holds a `kpkt` line (a KPNP datagram) and no netchan datagram:
+the connection really was KPNP. Unless a scene says otherwise (`Scene.twin`), it is played once more with `cl_kpnp 0`,
+its protocol 32 twin, and the two logs are compared with `cldiff.py` and `host/kpnp.rules`, the intended differences
+(A is the twin, B the KPNP play): the netchan's datagrams, KPNP's `kpkt` lines, the frame delta, the baselines, and two
+fields protocol 32 sends in coarser steps (the scale within a step; the view offset, which protocol 32's first frame
+also shows before the game's first think). Any other difference fails
+the scene. A `kpkt` line is a datagram line, in no state hash: its length follows the release text the connection's
+first datagram carries, so a release, a downstream build's name or a libkpnp pin that changes only sizes moves no hash.
+`play.py explain --scene kpnp_...` compares the KPNP play with the protocol 32 play of the build at the hash file's
+commit, so the rules above apply to its report too.
+
+What the two protocols carried and cost is reported beside the comparison, never checked (`host/twinstats.py`): from
+each play's structured log (`last-run.log`, in its home folder), the client's close line (`client.disconnect` over
+protocol 32, `kpnp.closed` over KPNP) gives the bytes and datagrams each way (on both protocols without the
+connectionless handshake, which they share), and `client.disconnect` the frames taken in; the server's close line
+(`client.closed`, `kpnp.closed`) gives its time sending to the client and its round trip, and its `perf.window` lines
+its protocol's send time (`send_p32_sum_ms`, `send_kpnp_sum_ms`) and the seconds they cover. A KPNP scene's plays use
+`perf_window 0.1`, which moves no hash while the console shows no info lines, as in every KPNP scene (a scene that set
+`con_loglevel info` would draw the windows' times). The windows are of real time and a play takes a fraction of a
+second, so a scene has one window or none (`-`): the play-test is where they count. The close lines' send time leaves
+out KPNP's tick, which all its connections share, and so does the windows' `send_kpnp_sum_ms`: the tick's time is the
+windows' `kpnp_tick_sum_ms`, so the two protocols compare in the windows' send time per second with the tick added to
+KPNP's; protocol 32's round trip is the server's ping (from a frame to the command that acknowledges it), KPNP's the
+transport's, so they do not make a ratio.
+The table is printed and written to the scene's output folder as `twinstats.txt`; `play.py twins --out DIR` prints
+those of an earlier run. A value the log does not have is `-`. KPNP's own counts are rows of it too: the server's
+snapshots sent and dropped, its paced and window-stalled time, and the client's snapshots missed (a protocol 32 close
+line has none, `-`).
+
+Some scenes check more than the console and the frame lines (`Scene` in `clscenes.py`; each check is empty unless the
+scene fills it): `log`, `log_never` and `log_count` are regular expressions over the events of the play's structured
+log (`last-run.log`, which holds the `kpnp.level` and `kpnp.closed` events of both sides: the client's close line starts
+`ev=kpnp.closed server=`, the server's `ev=kpnp.closed conn=... client=`), each matched, none matched, or matched so many
+times; `once`, console lines that appear exactly once; `last_frame_text`, text the last frame line must hold; and
+`gap_ticks`, a stretch of at least that many ticks without a frame line, all in the game with entities drawn (a starved
+link). A KPNP scene's `settings` follow `KPNP_SERVER`'s on the command line and can replace them, and `p32_first`
+says that its client speaks protocol 32 before its first KPNP datagram (the netchan is checked only after it). `report_twin` shows a scene's differences from its twin without failing on them. Every play, of every scene and
+twin, fails if its client-state log holds a wall-clock figure (a close line's or a `perf.window`'s time, `play.py`'s
+`WALL_CLOCK`): the logs that are hashed hold none, and the same check runs on the server scenarios' `svrec.txt`.
+
+| Scene | What |
+|---|---|
+| `kpnp_entities` | entities: spawned with the map and in the game, moving, turning and animating, a model and a skin that change, fading and growing, removed and spawned again under the same number, model parts, directional lights |
+| `kpnp_player` | the player walks, jumps, crouches and turns; the client's prediction misses nothing on a level floor |
+| `kpnp_effects` | sounds from an entity, from the player and at a position; a temporary entity; muzzle flashes |
+| `kpnp_hud` | prints of each level, centre prints, the layout, the inventory, the stats, the status bar, a chat line, configuration strings set during the level |
+| `kpnp_stuff` | a stuffed message: the say comes back as chat, the bind and the exec are discarded with a line, the sound is registered (no twin: protocol 32's client runs the bind and the exec) |
+| `kpnp_kingpin` | Kingpin's own state: the level's two fogs, a light flare and junior lights (configuration strings), an entity lit by the junior lights, second render flags, a light flare set in the level; as the protocol 32 twin draws them |
+| `kpnp_old_origin` | old origins: a beam's (its other end) moved each frame, an entity that teleports with its event, one moved more than 512 units, one spawned in the level and the player's teleport, each as the protocol 32 twin draws it (a KPNP row carries only a beam's old origin) |
+| `kpnp_stuff_macro` | a stuffed `cmd` with cvar macros: the client fills them in (the player's value is said) and refuses a private cvar, as the protocol 32 client does (twin) |
+| `kpnp_print_spoof` | a refusal print from another address while the client connects (`host_spoof`): the text is shown and the client enters the game over KPNP (no twin: such a print in the frame the client enters comes before the server's over protocol 32 and after it over KPNP) |
+| `kpnp_rcon` | an rcon command on a KPNP connection reaches the server and its output comes back |
+| `kpnp_table_bound` | the client's bound on a server's table: from the second level on the server declares `kp.models` wider than the client holds (`host_kpnp_widen`); the client refuses the level with a line and leaves (no twin) |
+| `kpnp_sound_pitch` | the client's bound on a sound's pitch: a voice sound of a few samples with the time offset -0.00001 (`voice_test`) is played unpitched |
+| `kpnp_qbsp_areas` | gen_areas (3,001 areas) over KPNP: every frame line and the renderer get the whole 376 bytes of area bits, where protocol 32 holds 255; the client is not dropped (no twin) |
+| `kpnp_qbsp_rooms` | gen_rooms_q, a QBSP map protocol 32 clients can't play, over KPNP while an area portal opens and closes; its twin is the local protocol 32 client, which the server still admits |
+| `kpnp_level_change` | two `gamemap`s, from gen_rooms (one byte of area bits) to gen_areas (376), the second while the client hears nothing (`host_netdrop`), so that it reads the third level's LEVEL before it can enter the second: the connection stays, the replaced level's entry is no error, the client loads the new map, carries the 376 bytes and its prediction misses nothing (no twin; in the AddressSanitizer set by its name) |
+| `kpnp_starved` | nothing the server sends reaches the client for four seconds (`host_netdrop`): the client still draws the last frame's entities, stays connected, takes frames again after, and its close line counts the snapshots it missed (no twin) |
+| `kpnp_stuff_begin` | the game stuffs `cmd begin`: the client forwards it, the server ignores it (one ClientBegin) and counts it in its close line's `signon_ignored` (no twin) |
+| `kpnp_crowd` | 150 entities glide in one room, each changing in every snapshot; the twin's differences are shown, not failed on. The client is the server's local one, whose rate the library does not apply, so nothing is held back: that is the twin runs' and the play-test's to show |
+| `kpnp_vis_long` | the client counts 8 areas in gen_areas (`host_areas`), as a client whose map has fewer areas than the server's: it closes at its first snapshot with "the snapshot's area bits are 376 bytes, the map has 8 areas" (no twin; in the AddressSanitizer set by its name) |
+| `kpnp_wide_walk` | the player walks along gen_wide's corridor from x = 3,950 past 4,096 units, where protocol 32's 16-bit position ends: the server moves it through the extension, the snapshots carry the position whole, and the client predicts each command with the wide move and misses no more than over kp.pmove (kpnp_player): nothing on a level floor |
+| `kpnp_wide_view` | the view at x = 30,000 of gen_wide, with a box in front of the player: the player's position in the frames (pmw=), the view's origin and the box are where the server put them, not cut to 16 bits |
+| `kpnp_wide_tent` | two temporary entities near x = 20,000 of gen_wide, beside the player: the server sends the game's messages as GAMEDATA (the items of its write calls) and the client reads each position whole, where protocol 32's short would wrap |
+| `kpnp_wide_none` | a level whose movement the client does not know (host_kpnp_movement: the server names kp.pmove.test, with no identity): the client stays connected and does not predict; the player walks by the server's frames alone |
+| `kpnp_wide_listen` | a listen server with sv_kpnp 0 (a deathmatch for two) starts a wide level: the server object is made for the local client alone, the console says that the local client plays the level over KPNP and that only the host can join, and the host's player joins over KPNP through the in-memory loopback and is in the game at the end |
+| `kpnp_wide_classic_range` | a classic level's player row with a position beyond 16 bits (host_kpnp_far: the server adds 300,000 eighths to the x it writes): the client cannot hold it on a level of kp.pmove, closes the connection with CANNOT_HOLD and a line naming the position, and takes nothing of the snapshot |
+| `kpnp_wide_single` | a single player game (maxclients 1, sv_kpnp 0) that goes from a classic level to a wide one: the host's player joins gen_rooms over protocol 32, a pause and its end, then gamemap to gen_wide, which is declared wide: the server tells the game the player left (ClientDisconnect), sends the client a reconnect, and the client joins the wide level over KPNP through the in-memory loopback (the game hears ClientConnect and ClientBegin again) |
+| `kpnp_vehicle` | the example vehicle module's car (movement type 16, see "The movement module tests") where `kpnp_player` stands: the player drives within the room (throttle, a turn to each side, the brake, reverse); each snapshot's player row carries the module's state words, the client predicts with the module from them and misses nothing; its twin is the local protocol 32 client, whose frames take the record the server kept with the last frame it sent |
+| `kpnp_vehicle_withheld` | the same drive on a second level on which the server declares none of the state words while its module keeps the record (`host_kpnp_nostate`): the client predicts from zeros and misses (no twin) |
+| `kpnp_wide_vehicle` | the car on gen_wide from x = 3,950 past 4,096 units (`kp.movecode.wide`): the prediction misses nothing and the last frame holds the position past 16 bits |
+| `kpnp_vehicle_bike` | as `kpnp_vehicle` on the module's bike (movement type 17), whose record holds its lean too |
+
+The `kpnp_vehicle` scenes run the example vehicle module (`tests/movecode/vehicle/`, `modfile.vehicle_bytes()`): its
+file is a home file, `movecode/vehicle.wasm`, and `sv_movement` names it among the scene's `settings`, which the server
+reads before the game starts. Each scene's prints hold the server's line for the module it loaded (its length and
+SHA-256), and its `never` list movelevel's line for a step that failed and the client's for a level it does not
+predict. The structured log holds the console's prints too, as `ev=print msg=...` records: `kpnp_vehicle_withheld`
+finds the line `cl_showmiss` prints there, since a scene's `prints` are whole lines.
 
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it
@@ -553,29 +899,84 @@ sv 0 spawn 6 models/gen/box.md2 160 64 0
 expect 1 spawned at 1500
 ```
 
-- `map NAME`, `set NAME VALUE` (a setting on the engine's command line), `end TIME` (milliseconds of the virtual clock).
+- `map NAME` (`Scenario.map`: `gen_rooms` unless the scenario names another), `set NAME VALUE` (a setting on the engine's
+  command line; `set sv_kpnp 1` in the `kpnp_*` scenarios), `end TIME` (milliseconds of the virtual clock).
 - `client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]`: scripted client N (from 1) at a numeric address and port, with
   its qport, joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's
   folder). The options: `challenge=wrong` (it connects with its challenge plus one), `silent` (it leaves without the
   three `disconnect` datagrams), `handshake` (it writes a line `hs` with the reliable datagrams it was sent from its
-  `new` to its `precache` and a hash of the configstrings and baselines in them) and `rejoin=T` (after leaving it joins
-  again at T, from the same address with the same qport; T is later than LEAVE, which is not 0).
+  `new` to its `precache` and a hash of the configstrings and baselines in them), `rejoin=T` (after leaving it joins
+  again at T, from the same address with the same qport; T is later than LEAVE, which is not 0), `cmp` (it adds the
+  connect word `cmp=1`), `fps` and `fps=N` (it adds kpded2's connect word `fps`, and when the server stuffs its rate,
+  `\x7Fp fps R`, it asks with its next datagram for N updates a second, or for R with `fps` or an N above R, by the
+  string command `\x7fp upd N`, as the engine's client does) and `kpnp` (it asks for KPNP, KP-RFC 0003, with its connect
+  word, through libkpnp's client; refused by a host built without libkpnp, see below). With `kpnp`, also: `view=N` (it
+  states that it holds N entities, up to 4294967295), `rate=N` (it states a rate of N bytes a second, up to 4294967295,
+  in place of 25000), `idle` (it sends no command), `garble` (the first INPUT it sends carries a count of commands the
+  protocol does not allow), `signon` (its input file's `say signon` sends protocol 32's twelve sign-on and download
+  commands, two forms of `begin` with a byte 0xFF and a chat line with one, which no input file can hold), `late=MS` (it
+  sends nothing until MS milliseconds after the server's answer, so it is accepted but has not said hello; the library
+  ends such a connection after five seconds), `word=TEXT` (its connect request carries TEXT as its connect word,
+  which libkpnp's client would not write), `movecode` (it offers the two extensions a client built before the
+  declaring movement modules offers with movement modules on, wide movement's and `KP_DRAFT_MOVECODE_1`:
+  `Netkpnp_Extensions`), `modes` (with `movecode`, it offers the third too, `KP_DRAFT_MOVE_MODES_1`, as the engine's
+  client does), `later` (its first connection is protocol 32's; it asks for KPNP after
+  the server sends `svc_reconnect`) and `wide` (it offers only `KP_DRAFT_MOVE_WIDE_1`, as the engine's client does with
+  movement modules off). ADDRESS may be `local`: the server's local client, its datagrams from the loopback (one per
+  scenario).
+  With `kpnp`, a level's file list (KP-RFC 0003 section 12): `files` (each manifest entry and its answer are lines of the
+  log), `fetch=TEXT` and `skip=TEXT` (an entry whose path holds TEXT, `*` for every one, is fetched or skipped; any
+  other is held; fetched content is kept in memory for the process, so a later connection resumes or holds it),
+  `stop=N` (it closes once N bytes of a fetch are held), `alter=TEXT` (it appends a byte to the server's file of the
+  first entry that matches, as the server's disk changing under the list) and `damage` (it flips a held byte before a
+  resume's bytes are given back). With `files`, the entry whose hash is the level's movement identity (the movement
+  module's SHA-256) also gets a line `file marked` with its whole hash.
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
-  scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6.
+  scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6. The stub game counts
+  the two frames the server runs as a map settles, so its frame F is the server's F - 2, and on a server at 40 frames
+  a second (`set sv_fps 40`) its frames are 25 ms apart (`svscenes.py`'s `at` gives the frame at a 10 Hz frame's time).
+- The stub game sets the game features of the scenario's line `sv 0 features N` (none without one): the bits of N
+  that the server offers in `sv_features` go into `g_features` (kpded2's) in its `Init`. With `GMF_VARIABLE_FPS`
+  (2048) it follows `sv_fps`, and prints `framerate ENT N` when a client enters the game (ENT its entity number, N the
+  frames a second the server wrote in its `gclient_s.framerate`) and for each client at a `rates` line. Its clients'
+  `gclient_s` hold kpded2's fields after `ping` (pov, team, noents, framerate), 16 bytes after `gclient_s`, the size
+  the blessed traces hold.
 - `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
-  `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
-  line holds TEXT, both as the log writes them (`\x0a` is a new line). `expect N gaps`: client N is not held to the
-  datagram in every ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log
-  has `suppress` above 0 (the server held back frames to a client whose rate was too low).
+  `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, `expect N repeated "TEXT"`: more
+  than one does and they are all the same (an answer sent again), `expect N kpnp "TEXT"`: a `kpnp N` line of the log
+  starts with TEXT, `expect N nokpnp "TEXT"`: none does, `expect N kpnp_count "TEXT" C`: exactly C
+  do, `expect N kpnp_order "TEXT"...`: lines start with each TEXT in that order (others may lie between), `expect N
+  kpnp_reach E X`: a snapshot client N read lists entity E at x >= X, `expect N
+  kpnp_ticks S`: each snapshot client N read is of the tick S after the one before (its `snap` lines' `tick=`), `expect con
+  "TEXT"...`: a console line holds every TEXT, `expect nocon "TEXT"...`: none does, `expect log "TEXT"...` and
+  `expect nolog "TEXT"...`: the same of the events of the structured log the play left (`last-run.log`, each event
+  from its name on: the server's `kpnp.closed` is there and never on the console), `expect log_count C
+  "TEXT"...`: exactly C events hold every TEXT, `expect file "TEXT"...`: a `file` line of the server's record holds
+  every TEXT, `expect no_file "TEXT"...`: none does, `expect file_count C "TEXT"...`: exactly C do, `expect file_order
+  "TEXT"...`: lines hold each TEXT in that order, and `expect N conn "TEXT"...`: for each KPNP connection the server
+  accepted for client N (the `cid=` of its answers), an event holds `conn=` with that identifier and every TEXT, all
+  as the log writes them (`\x0a` is a new line). `expect N sent_ends "TEXT"`: a connectionless datagram to client N
+  ends with TEXT, `expect N nosent "TEXT"`: none starts with it; `expect N got "TEXT"` and `expect N nogot "TEXT"`: a
+  datagram of protocol 32 client N's connection (not a connectionless one) holds TEXT (as ASCII), or none does; `expect ge_count C
+  "TEXT"...`: exactly C calls into the game (the game-interface trace's `ge` lines) hold every TEXT, `expect ge_levels C
+  FIRST LAST "TEXT"...`: the same among the calls of the levels FIRST to LAST the game started (from 1; a level runs
+  from one SpawnEntities to the next); `expect N status_ping "NAME" LEAST MOST`: the last status reply to query client N
+  lists NAME with a ping from LEAST to MOST milliseconds, `expect N status_rtt "NAME" WITHIN`: within WITHIN
+  milliseconds of the round trip in the server's `kpnp.closed` for NAME. A client with the
+  option `kpnp` that is never accepted as a KPNP client fails the scenario unless it says `expect N nokpnp
+  "accepted"`. `expect N gaps`: client N is not held to the datagram in every
+  ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log has `suppress`
+  above 0 (the server held back frames to a client whose rate was too low), and `expect N rate R at TIME`: the
+  server's rate for client N (the `cl` lines' `rate`) is R at that time.
 - `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
   `c2s` (to the server) or `s2c` (to the client), by their position from 1 (connectionless datagrams count). `net drop
   c2s 1 40` loses the 40th, `net drop s2c 2 30..32` the 30th to 32nd, `net dup c2s 1 80` delivers the 80th twice, `net
   swap s2c 2 70 71` holds the 70th until the 71st is sent and delivers it after that, and `net delay c2s 1 120 by 150`
-  delivers the 120th 150 ms after it was sent (`by` is 1 to 60000; a range delays each of them). Up to 64 lines; the
-  host applies them where it carries a datagram, and under `--wake events` the next held datagram's time is a wake. The
-  bytes of a datagram are never changed. The server log writes an `out` line when the server sends, so a lost `s2c`
+  delivers the 120th 150 ms after it was sent (`by` is 1 to 60000; a range delays each of them). The host
+  applies them where it carries a datagram, and under `--wake events` the next held datagram's time is a wake. The bytes
+  of a datagram are never changed. The server log writes an `out` line when the server sends, so a lost `s2c`
   datagram leaves its `out` line, and an `in` line when it reads, so a lost `c2s` datagram leaves none; the next
   datagrams then acknowledge older sequences, and a delayed one is read when it is due.
 - `file PATH`: a file the play writes under its game folder (`demos/NAME.dm2`, in the home folder's `.kingpin/main`);
@@ -612,11 +1013,30 @@ datagram without a reliable part, and keeps the last one otherwise. It leaves wi
 datagrams. As the engine's client does, it asks again for a challenge, or for the connection, every three seconds until
 it is answered (the scenarios so far are answered at once, so it never does).
 
+A client with the option `kpnp` (`server/svkpnp.c`) adds the connect word libkpnp's client gives it to its connect
+request and hands the answer to the library: accepted as a KPNP client, its datagrams both ways are the library's from
+then on (`kin` and `kout` lines of the log). It binds the engine's four classes, enters each level it is sent, and once
+in the game sends its input file's moves as commands and its console and userinfo lines; it leaves with its CLOSE. It
+reads every snapshot, event and unit of game bytes, and each thing its library tells it is a `kpnp` line of the log:
+`accepted`, `connected`, `ext` (an extension active on the connection), `level` (with the level's `open` bit),
+`movement` (the level's movement and its identity in hex, when it is not `kp.pmove`), `class`, `table`, `tableset`,
+`ready`, `entered` (a level it entered), `stale ready` (a READY of a level a later LEVEL replaced before it was
+entered), `vis bytes` (the length of a snapshot's area bits, when it is not the last one's), `signon sent`, `snap` (the
+tick, the newest command the server applied, the entities and the player's origin), `stats`, `seen` and `gone` (an
+entity entering or leaving its snapshots), `event sound`, `legacy` (a unit of protocol 32 messages), `gamedata ITEM...
+len=N` (a GAMEDATA unit: b byte, s short, l long, f float bits, t string, p position in eighths, d direction, a angle),
+`diag`, `kpnp_stats` (its connection's counters and diagnostics, at the end), `closed` with the reason, and `fault`
+(something the server sent that it should not have). A `gamemap` sends it the new level on its connection; a server
+closing with "connect again" (a `map`, or a change of game folder) sends it back to the challenge. The host and
+`kpsvclient` are built with libkpnp when the build names one (`KP_KPNP_DIR`, see the README); without it
+`server/svkpnp_null.c` refuses the option and the `kpnp_*` scenarios are not registered with CTest.
+
 The scenarios are functions in `server/svscenes.py`; each writes a scenario file and its input files:
 
 | Scenario | What |
 |---|---|
 | `join_leave` | one client asks for a challenge, connects, follows the handshake, stands for two seconds and disconnects; its slot goes through its zombie time |
+| `long_scenario` | more lines of each kind than the host once took (20 `set`, 301 `op`, 70 `net` and 8,302 `sv` lines, and an `sv` line of more than 256 characters and 100 words), which kphost and the stub game size from the file; one client plays through it |
 | `round_4` | four clients join a second apart and move for thirty seconds in both rooms and through the doorway, one with a chat line; the game spawns, moves and removes entities and slides the door; they leave in turn |
 | `map_change` | two clients in the game; the operator types `gamemap` (the clients reconnect on the new spawn count), later `map` (the server restarts and they connect again from the challenge) |
 | `round_16` | sixteen clients join a quarter of a second apart and move for nine seconds, four ways; the game spawns seventy entities (forty of them after the clients are in, enough to fill some clients' frames to the datagram's limit), kills one client and respawns it, and removes ten entities |
@@ -628,14 +1048,155 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `handshake` | two clients join one after the other and each writes a line with the number of reliable datagrams it was sent from its `new` to its `precache` and a hash of the configstrings and baselines in them: its hash file holds the count and the data hash, so a change to how the server paces the handshake shows as a count and not as other data |
 | `userinfo_commands` | one client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands players, score and info; the game stuffs a line into its command buffer |
 | `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
-| `console` | the operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
+| `console` | the operator reads back the five settings the server was started with, then runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
+| `file_service` | the game reads files with the server's file service (`game/kp_file.h`) and asks where each is (`home:main/-`, `install:main/pak9.pak`, `mount:maps/-`, `link:-/-`, `module:-/-`): loose files of the home folder, one empty and one named in other letter case, a home file that hides the installation's pak file's, a pak file's file behind a home folder of the same name, a file of a folder an asset source mounted, a file a link names, a module source's asset and one it cannot give, a folder, a missing file, the names it refuses, source names that do not fit their buffer, NULL arguments, and a buffer the game keeps |
 | `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
+| `entity_collision` | the game sweeps points and boxes through single entities with the server's collision extension (`game/kp_collision.h`) and compares some sweeps with `gi.trace`: the map's door (a point and a cube) and a turned copy of it, a box (a hit, a miss, a start inside, a cube wholly inside, a sweep that does not move), a box with a yaw, which is not turned, a box under the world's floor, which `gi.trace` stops at, trigger volumes of the door's model, turned and not, and of a model that is not the map's (its box), which `gi.trace` passes through, a dead body, which `gi.trace` leaves out, the entities that cannot be hit (not in use, unlinked, made `SOLID_NOT` while linked, `SOLID_BSP` with no model, the world), every argument the extension refuses, and a sweep that goes on from the last one's end in the same result |
+| `object_bounds` | the game loads the part boxes of three MDX models and a missing one (`gi.GetObjectBounds`) and asks the server's object bounds extension (`game/kp_object_bounds.h`) for each block's frame count; a second load of one model gives the same blocks, slots that hold no block give 0, and a block loaded after the game clears the server's cache gives its own count |
 | `serverrecord` | the operator starts a server demo with two clients in the game and stops it later while the game spawns and slides entities and sends an explosion; the demo's hash is in the hash file |
 | `downloads` | a client downloads a file a block at a time with `download` and `nextdl`, asks for a name the server refuses and one that is not there, and downloads another file with `download5` and `nextdl2` |
 | `loss` | two clients walk while datagrams are lost, repeated, swapped and delayed in both directions, and all the server's datagrams to one client are lost for three seconds, more than the frames the server keeps, while the game changes a configstring |
 | `timeout` | the operator sets the timeout to four seconds; one client stops sending, one leaves without a word, one stays; the server drops the first two as timed out |
 | `rate` | one client has a rate of 1000 and one the default, both in the near room among twenty moving entities; the server suppresses frames to the first |
 | `reliable_overflow` | the game prints forty long lines to one client in one frame, more than a reliable message holds; the server drops it |
+| `antilag_hit` | lag compensation (`sv_antilag`): a shooter who sees the server 200 ms late fires where he sees a target that has since stepped out of the line of fire; the server puts the target back for the shot and it hits (`shot 1 2`) |
+| `antilag_off` | the same shot with `sv_antilag 0`: it misses (`shot 1 0`) |
+| `antilag_cap` | a shooter 800 ms late: the server reaches back only the default 500 ms, where the target already stood clear, and the shot misses |
+| `antilag_cap_raised` | the same shot with `sv_antilag 1000`: the server reaches back the whole 800 ms and it hits |
+| `antilag_teleport` | the shot of `antilag_hit`, but the target teleports out of the line of fire: no shot reaches back past a teleport, and it misses |
+| `antilag_inside` | the shooter stands inside the target's box as he sees it, not its box now, and fires away from it: the target stays where it is now for the shot, which misses |
+| `closed_level_refusal` | a protocol 32 client asks for a level on `gen_rooms_q`, a map the original game cannot load: after its challenge it is refused with the print that names the map, and the console says that no client can join |
+| `closed_level_by_areas` | the same on `gen_areas_i`, a map of the original layout with 301 areas |
+| `closed_level_by_lightmap` | the same on `gen_luxels_i`, a map of the original layout with a lit face of 31 by 28 luxels (868, one more than the original game's renderer takes) |
+| `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer is the print, its text cut from the end to the request's length, line feed kept |
+| `closed_level_change` | one client is in the game when the operator changes to `gen_rooms_q` (`gamemap`): the server drops it with the print and the disconnect; back on `gen_rooms` (`map`) a client that asks is let in |
+| `closed_level_change_quiet` | the client in the game asked for chat only (`msg 3`) when the operator changes to `gen_rooms_q`: it still gets the print that says why, before the disconnect |
+| `too_many_inline_models` | one client is in the game when the operator starts `gen_t3_inline1024`, a map of 1,024 models, more than the protocol's 256 model numbers: the server refuses it with the error that names the limit and the client is dropped; back on `gen_rooms` (`map`) a client that asks is let in |
+| `open_level_by_lightmap` | a protocol 32 client joins and walks on `gen_luxels_o`, a map of the original layout with a lit face of 51 by 17 luxels (867, the most the original game's renderer takes): the level is open |
+| `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 130 areas and 256 area portal records, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
+| `antilag_hit_40` | the shot of `antilag_hit` on a server at 40 frames a second (`sv_fps 40`, `features 2048`), the shooter sent 10 frames a second: it hits |
+| `antilag_hit_40_fps` | the same, the shooter with the option `fps`, sent 40 frames a second: it hits |
+| `antilag_cap_40` | the shot of `antilag_cap` on a server at 40 frames a second: the server reaches back only the default 500 ms of the 800 ms, and it misses |
+| `fps_refused` | `sv_fps 30`, not a rate the server runs at: the console says so (`sv_fps 30 is not a rate`), it runs at 10 and the client plays |
+| `fps_unsupported` | `sv_fps 40` for a game without `GMF_VARIABLE_FPS`: the console says `the game does not support it`, the server runs at 10 |
+| `fps_legacy` | a server at 40 frames a second and a client without the connect word `fps`: the game is told 10 (`framerate 1 10`), and it walks, sent frames 100 ms apart |
+| `fps_client` | the same with a client with the option `fps`: told the server's rate, it asks for it (`framerate 1 40`) |
+| `fps_request` | a client that asks for 30 updates a second (`fps=30`) on a server at 40: it gets 20 (`framerate 1 20`) |
+| `fps_slow_rate` | a client with the option `fps` and a rate of 5000, below 15000: held at 10 (`framerate 1 10`) |
+| `fps_rate_lowered` | a client sent 40 frames a second lowers its rate to 5000 in the game: it is moved to 10 (`framerate 1 40`, then `framerate 1 10`) |
+| `fps_stale_acks` | a client sent 40 frames a second whose datagrams arrive 900 ms late acknowledges frames the server no longer keeps: it is lowered a step at a time, to 10 (`framerate 1 10`), and stays |
+| `fps_map_change` | `gamemap` on a server at 40 frames a second: the client sent 40 frames a second keeps its rate and is in the game on the new map |
+| `fps_events` | a client sent 10 frames a second on a server at 40; in frames it is not sent the game teleports the player and gives an entity with no model, effect or sound an event: both events reach the client in its next frame (the wire log) |
+| `fps_mixed_ring` | eight places, six clients sent 40 frames a second and one sent 10 whose datagrams arrive 900 ms late, among 48 entities: no delta base was overwritten in the entity states the frames share (`expect nocon "delta base for"`), every client stays |
+| `fps_serverrecord` | `serverrecord` on a server at 40 frames a second: the demo holds every server frame, the server's rate first; its hash is in the hash file |
+| `kpnp_fps40` | a server at 40 frames a second (`sv_fps 40`, `features 2048`), two KPNP clients and a protocol 32 client that asks for 20 updates a second (`fps=20`): each KPNP client is sent a snapshot in every server frame (`expect N kpnp_ticks 1`) and the game is told 40 (`framerate 1 40`, `framerate 2 40`); the protocol 32 client is sent every second frame (`framerate 3 20`) |
+| `kpnp_join` | with `sv_kpnp 1` a client asks for KPNP and is accepted, says hello, is sent the level, enters it and is spawned, beside a protocol 32 client; it leaves with its CLOSE and its slot is free at once |
+| `kpnp_loss` | a KPNP client's first datagram is lost, and some of the server's to it are lost, repeated and swapped; it still reaches the level |
+| `kpnp_kick` | the operator kicks a KPNP client: its connection is closed as removed, with the kick's text |
+| `kpnp_map_change` | KPNP clients through `gamemap`s and a `map`: a `gamemap` keeps the connection and sends the new level (serial 2), also to a client that had not said hello at the change; of two `gamemap`s at once, the KPNP clients are begun only on the last (the second waits for the protocol 32 client's begin on the first, as in Quake II); one ClientBegin per client on each level it enters, no ClientConnect or ClientDisconnect at a `gamemap`; `map` closes with "connect again" and the clients connect again from the challenge |
+| `kpnp_timeout` | with the timeout at four seconds, a KPNP client that sends no commands stays for eight |
+| `kpnp_lost_answer` | the answer to a KPNP client's connect request is lost; asked again inside the reconnect limit, the server answers with the same identifier |
+| `kpnp_never_heard` | none of an accepted KPNP client's datagrams arrives: after five seconds the connection is given up and the slot freed |
+| `kpnp_repeat` | every answer to a KPNP client is lost and it keeps asking: each repeat gets the same answer, but its HELLO is due ten seconds after the first, when the slot is freed |
+| `kpnp_refused` | the library accepts a KPNP client and the game refuses it: the connection is cancelled and the client is sent the game's reason |
+| `kpnp_play` | a KPNP client and a protocol 32 client play together: the KPNP client sees the other player, the door and the entities, hears the sounds, reads the prints, the status bar's entry and the stats, and leaves with its CLOSE; the server's `kpnp.closed` event has the reason `finished` and no dropped snapshot, held class or fault, and its `kpnp.open` and `kpnp.level` events (the first snapshot reached) name the connection the server's answer gave |
+| `kpnp_input` | a KPNP client sends ten commands with an impulse each among moves, while datagrams are lost, repeated and swapped: each is applied once and in order, and the newest applied command a snapshot carries never goes back |
+| `kpnp_configstring` | a model, a sound and configuration strings the game uses after the client entered reach it as table entries before the snapshot or sound that uses them; a string changed twice arrives twice, in order |
+| `kpnp_signon_cmd` | a KPNP client's protocol 32 sign-on and download commands are ignored and counted (`signon_ignored=13`); its commands are cut at a byte 0xFF, where protocol 32's reader ends a string, so neither the game, the console nor a protocol 32 client sees the byte or what follows it; the server answers `players` |
+| `kpnp_view_cut` | a KPNP client that holds 64 entities is sent none numbered 64 or above, nor a sound from one, and stays; another client is sent both |
+| `kpnp_garbled` | a KPNP client's first INPUT carries a count of commands the protocol does not allow: the connection is closed as a protocol error, the server runs on |
+| `kpnp_overflow` | the game sends a KPNP client more reliable text in one frame than its queue holds: the server drops it, as it does a protocol 32 client, and plays on |
+| `kpnp_closed_join` | on gen_rooms_q, which protocol 32 clients can't play, a KPNP client joins (LEVEL's open bit clear), walks, sees the box and leaves with its CLOSE; a protocol 32 client is refused with the sentence and ` (kpnp=1)` and holds no slot |
+| `kpnp_closed_areas` | on gen_areas (3,001 areas) every snapshot carries the 376 bytes of area bits, and the connection ends only with the client's CLOSE |
+| `kpnp_closed_refusals` | the KPNP twins of the `closed_level_*` refusals: the sentence with ` (kpnp=1)`, a short request's sentence cut from its end with the ending kept; requests with the words `kpnp=x` and `kpnp=999` are refused by the library before the slot search, with the ending, and the game hears of no connection |
+| `kpnp_closed_change` | `gamemap` to gen_rooms_q: the protocol 32 client gets the in-game sentence (no ` (kpnp=1)`) and is disconnected, the KPNP client stays (serial 2, open bit clear) and plays; one that asks then is refused with the ending; `gamemap` back: serial 3, and a protocol 32 client is let in |
+| `kpnp_ping` | with the server's datagrams to a KPNP client delayed by 150 ms, the status reply's ping for it is its connection's round trip, within 30 ms of the server's close line |
+| `kpnp_limits_high` | clients stating 4,294,967,295 and 100,000 entities are held to the server's `MAX_EDICTS`, play and are sent entity 2,047 and a sound from it |
+| `kpnp_files_manifest` | the level's file list: the map first, needed and in-band, then the model, its skin, a model that is only a `.glb` with its `.frames` and `.eject`, and the sounds, each with its length and hash; no file beside the model's original (a server never offers a replacement), nothing out of a pak, no player model, no empty file; the sound with a space and the 64-byte path are left out and counted |
+| `kpnp_files_fetch` | a client fetches the map, the model and the `.glb`-only model with its sidecars, in the server's order, before it enters; a second client later holds all of them and fetches none |
+| `kpnp_files_resume` | a client leaves with 6,000 bytes of the map held; the next gives them back when the library asks (FILE_RESUME), is sent the rest and enters |
+| `kpnp_files_resume_damaged` | the same with the held bytes damaged: the library's check fails the entry, the map is needed, so the connection is closed with reason 5; a third client fetches the map from its first byte and enters |
+| `kpnp_files_offer` | with `allow_download_maps 0` the map is listed but not in-band: a client that asks for it is closed with reason 5 before it enters |
+| `kpnp_files_offer_models` | with `allow_download_models 0` no model, sidecar or skin is listed; the sounds and the map are |
+| `kpnp_files_withdrawn` | `allow_download_sounds 0` after the list was made: the sound stays listed but its bytes are refused; it is not needed, so the client enters |
+| `kpnp_files_altered` | a file changes on the server's disk after the list was made: its fetch fails at the server on the length; not needed, so the client enters |
+| `kpnp_files_level_change` | a `gamemap` during a fetch: the fetch ends with the level, the client is sent the next level's list and enters that level |
+| `kpnp_files_ready_window` | while the client holds its READY for a fetch, a table entry and a sound on a reliable channel reach it (the entry first); a print to everyone is not sent before it enters |
+| `p32_download_models` | the server's side of protocol 32's model downloads: `download` of a `.glb`, `.md3`, `.frames` and `.eject` file is answered; with `allow_download_models 0` it is refused; a second client that says it is Kingpin 1.21 (`ver 121`) is sent none of them |
+| `kpnp_movecode` | the server runs the test movement module (`sv_movement`, see "The movement module tests") and says so, and that a KPNP client joins only with movement modules on; a KPNP client that offers the movement modules' extension has it active, is sent the level (not open to protocol 32) with `kp.movecode` and the module's SHA-256 and one entry whose hash is that identity, under the path the hash names, in-band and not needed, fetches it and enters; one that does not offer it is closed at its HELLO with reason 3 and the sentence that says what to use; a protocol 32 client is refused with the same sentence and is sent nothing of the module |
+| `kpnp_modes_door` | the server runs the example vehicle module, which declares its movement types and a state record: a KPNP client with `movecode` and `modes` has three extensions active, is sent the level (`kp.movecode` and the module's SHA-256), fetches the module and enters; one with `movecode` alone, as a client built before declaring modules, is closed at its HELLO with reason 3 and "This server's movement module needs a newer Community Kingpin client. (extension KP_DRAFT_MOVE_MODES_1)", is sent no level, answers no file, does not enter and has no slot after |
+| `wide_movecode` | a movement module runs on a wide level: the server runs the test movement module and the stub game declares its level wide, which is accepted; the level's LEVEL names the module (`kp.movecode.wide` and its SHA-256), the file list marks the module's entry, and a KPNP client with movement modules on fetches it, enters and moves |
+| `wide_declared` | the stub game declares gen_wide wide while it spawns its entities on a dedicated server with sv_kpnp 1: its declarations with equal bounds and with a bound out of range are refused (BAD_VALUE), its own is accepted (OK), and the console's line names wide movement, which only KPNP clients can play |
+| `wide_unavailable` | a dedicated server with sv_kpnp 0 cannot serve a wide level (no client could join it): the stub game's declaration of gen_rooms is answered UNAVAILABLE, the level stays open, and a protocol 32 client joins and walks |
+| `wide_p32_remote` | on a wide level a protocol 32 client from another machine is refused after its challenge with the sentence and KPNP's ending, has no slot, and the game hears of no connection |
+| `wide_local_p32` | on a wide level the server's local client asks to join over protocol 32: it is refused with the print that says how it gets in (set cl_kpnp 1 and connect again), and has no slot |
+| `wide_change_local` | the server's local client plays an open level over protocol 32 when the operator changes to a wide one (gamemap): the game hears ClientDisconnect for it, the client is sent the print and svc_reconnect, connects again with its KPNP connect word, offering wide movement, and the game hears ClientConnect; it is sent the wide level, enters it and is spawned |
+| `wide_serverrecord` | on a wide level the operator asks for a server demo: serverrecord refuses with a line (the demo is written in protocol 32, which cannot hold the level) and writes no file |
+| `wide_probe` | a KPNP client that offers wide movement is in the game on a wide level when the stub game runs the extension's probe checklist (wideprobe): every check answers as the extension's rules say |
+| `kpnp_wide_level` | a KPNP client that offers wide movement joins a wide level: its LEVEL has the open bit clear and names the movement kp.pmove.wide with the identity KP_DRAFT_MOVE_WIDE_1; it enters, walks along the corridor and leaves with its CLOSE, with nothing its library could not hold |
+| `kpnp_wide_noext` | a KPNP client that does not offer wide movement asks to join a wide level: it is accepted and says hello, and the server closes its connection with reason 3 (a needed extension is not active) and a text that names the extension, before any LEVEL; its slot is free |
+| `kpnp_wide_gamedata` | a KPNP client that offers wide movement is in the game on a wide level when the stub game sends an explosion at x = 20,000, past protocol 32's 4,096: it arrives as GAMEDATA, its position whole (160,000 eighths) |
+| `kpnp_wide_walk` | a KPNP client that offers wide movement walks along gen_wide's corridor from its start at x = 128 to past x = 12,000, three times protocol 32's reach: the server moves it with the stub game's wide moves and its snapshots show it there |
+| `kpnp_wide_sound` | a KPNP client that offers wide movement is in the game on a wide level when the stub game starts a sound at x = 20,000, past protocol 32's 4,096, with no attenuation (sent to everyone): its kp.sound event carries the origin whole, 20000,128,64 |
+| `wide_serverrecord_change` | the operator starts a server demo with a client in the game on an open level, then changes to a wide one (gamemap): the recording ends at the change, with a line, and the demo holds the open level only, the same bytes in every play |
+| `kpnp_wide_change_noext` | a KPNP client that does not offer wide movement plays an open level when the operator changes to a wide one (gamemap): the server closes its connection with reason 3 before it sends the new level, and its slot is free; a KPNP client that offers it is sent the wide level on its connection and plays on |
+| `wide_to_classic_local` | the server's local client plays a wide level over KPNP when the operator changes to an open level (gamemap): it is not reconnected; the game hears no ClientDisconnect; the client is sent the open level on its connection, with the classic movement (no movement line), enters it and plays on |
+
+### The twin runs
+
+`server/svtwin.py` plays one seeded script at N clients over protocol 32 and over KPNP, and says what each cost. For
+each client count it builds the script (the clients' joins a quarter of a second apart and their moves, the game's
+entities and sounds) in memory with `svscenes.py`'s helpers, writes it to the output folder, and plays it with all
+clients over KPNP and all over protocol 32 (`--repeats` times each), and once with half of each. None is a registered
+scenario and none has a hash. From each play's logs (`svrec.txt`, the server's `kpnp.closed` and `client.closed`, its
+`perf.window` lines) it reads the bytes and datagrams each way, the server's send time by phase (the KPNP tick,
+`kpnp_tick_sum_ms`; the snapshots' send, `send_kpnp_sum_ms` and `send_p32_sum_ms`) and the scene's statistics, and
+writes one `kpnp-lab/1` file (the schema is libkpnp's `tests/perf/lab/results-schema.md`, side `engine`) and a text
+table. A figure a play does not give is left out of the file, never written as 0; a pair whose scene statistics differ by
+more than 5 % is marked. The byte, datagram and scene figures are the first play's (every play of one script gives the
+same datagrams); only the phases' times are of real time, and are taken over every repeat. The protocol 32 plays have no
+visible entities or events per snapshot of their own yet.
+
+`svtwin.py` takes `--scene walk|fight` (walk, the default, is the script above; fight puts every client and 200 movers in one
+room, each client shooting every 500 ms: a temporary entity, a sound and a projectile that glides for a second),
+`--limits lab|engine` (engine: every KPNP client states the engine's limits, a rate of 40000 as the engine's client does
+while `rate` is at its default, an MTU of 1200 and 32 parts, and every protocol 32 client asks for 25000; lab: libkpnp's lab
+scene's) and `--stepbacks`, off by default and left off in a timed run, which has each scripted KPNP client
+count the step-backs and gaps it sees: an entity a snapshot shows at its base's row (the whole row) while the snapshot
+before showed another row, and one the previous snapshot showed that is absent now and shown again later. This count also
+takes in an entity that was held back and catches up to a newer base, so it can only be higher than the engine's own
+(`stepbacks` below). The client logs a line for each and a total at its end, with the distance (origin units), the
+snapshots it lasted, and whether the entity is a player.
+
+The scene's statistics (`visible_per_snapshot`, `changes_per_frame`, `events_per_snapshot`) are read from the server's
+view of the world, the same for both protocols, so that the lab's `join` pairs the cases; the fight's cases are named
+`fight-engine` or `fight` after the limits (the names libkpnp's lab files use), and the half and half play, which no case
+pairs with, is written to `twin-mixed.json`, apart from `twin.json`. The snapshot spacing written is the server's frame
+spacing. Beside the figures `twin.txt` gives, for each case, each client's bytes a second against its stated rate and what
+the server held back (KPNP: time paced; protocol 32: frames suppressed by the rate and messages that overflowed), and says
+when the hold-back was not exercised; `stepbacks.txt` (with `--stepbacks`) and `extra.json` hold the counts. `--requiet N`
+records the share of the machine other work takes beside each play and runs a play again, up to N times, when it is
+over 5 %.
+
+CTest's `server.twin` (label `twin` only, so a `server|scenes` run never includes it; built only with libkpnp) runs it at
+two clients and one repeat. The full run is `svtwin.py --kphost KPHOST --game GAME --out DIR --clients 1,4,16
+--repeats 5`.
+
+## The KPNP log events the tests read
+
+The engine's structured log (`last-run.log`) holds, besides the events named above:
+
+- `kpnp.closed`, each side's close line. Its counts end with `stepbacks=N gaps=N cut_entities=N`, always printed:
+  `stepbacks` is the client's count of entities a snapshot showed at its base's origin after a newer snapshot showed them
+  elsewhere, leaving out an entity that was held back and catches up to a newer base, and counted only while the frames it
+  needs are still held (0 on the server's line); `gaps` the client's count of entities a snapshot showed that the snapshot
+  read before it left out and the one before that showed (0 on the server's line); and `cut_entities` the server's count
+  of entities left out of snapshots at the client's `max_entities` (0 on the client's line).
+- `kpnp.server`, one for the server as a whole, for each level when the next begins and for the last at the server's end:
+  `level=<serial> events_drain_max=<n> events_dropped=<sum>`, the most library events one drain took during that level
+  and the events the connections dropped since the server started; `events_drain_max` is the ring's occupancy while
+  `events_dropped` is 0.
+- `demo.record` and `demo.play`, one for each KPNP recording and each KPNP demo's play (`host.kpnp_demo`).
 
 ## The server log
 
@@ -667,7 +1228,9 @@ c 9
 - The wire: `oob in|out N "text"`, a connectionless datagram from or to client N; `in N`, a datagram the server read
   (its header, its qport, its length, the first 16 hex digits of its SHA-256, the commands it carries: `str=` a string
   command, `info=` a userinfo, `move` the checksum, the acknowledged frame and the newest move command), and its bytes
-  in hex; `out N`, a datagram the server sent, the same without the commands.
+  in hex; `out N`, a datagram the server sent, the same without the commands. A client accepted as a KPNP client has
+  `kin N` and `kout N` lines instead (its length, the hash and its bytes: the server does not read KPNP's datagrams
+  itself), and `kpnp N "text"` lines for what its library told it, which the diff counts with the console lines.
 - `con`: what the server printed, with the home folder written as `~` as in the trace lines, so a path on the console is
   the same in every play.
 - `version`: the version in the serverinfo, when it changes. Like the `host` line it is in no hash, so a release does
@@ -680,7 +1243,11 @@ c 9
   solid, named `ed.*`; one that was not in use before is written even if nothing changed), `x` one no longer in use,
   `ps` the player state of a client in the game, `cl` the server's record of a client (its state, name, the scripted
   client at its address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences,
-  lost datagrams and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
+  lost datagrams and reliable backlog, and for a KPNP client `file=`, the entry of the level's file list its slot holds,
+  plus one). Slots count from 1, as the player entities do. `files entries=N` and `file INDEX path= len= hash= flags=`
+  (the first 8 hex digits of the SHA-256; flags 1 needed, 2 in-band) are the server's list of the level's files, written
+  when it changes: the server's own list, before the paths the protocol refuses are left out, so a `file` line's index
+  can differ from the entry a client is sent. `c` ends the frame.
 - The game-interface trace, with `--trace on`: `ge NAME fields` a call into the game, written when it is made (a second
   `ge NAME -> fields` line for the exports that return something), and `gi NAME fields [-> fields]` a call the game
   made, written when it returns, with its result after `->`. Every call of both tables is written, with the same
@@ -736,7 +1303,7 @@ python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kph
 
 | Command | What |
 |---|---|
-| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S] [--game-library FILE]` | checks the scenarios; `--bless` writes the hash files once the checks above hold; `--game-library` plays them against that game library (`kphost --game-library`) |
+| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless \| --no-trace-hash]] [--only A,B] [--explain] [--max-seconds S] [--game-library FILE] [--set NAME VALUE]... [--drop-kpnp]` | checks the scenarios; `--bless` writes the hash files once the checks above hold; `--game-library` plays them against that game library (`kphost --game-library`); `--set` plays them with a further setting, written to the new home folder's `config.cfg` (the command line has no room for more in some scenarios): with `--set sv_kpnp 1` every scenario must give its hashes but where a status reply carries the key `kpnp` (CTest's runs with it leave out the `closed_level_*` scenarios, whose refusal and console line name KPNP then, and which have KPNP twins); `--drop-kpnp` leaves that key out of the plays' logs, so that they meet the hashes of the plays without (it cannot bless); `--no-trace-hash` leaves the hash files' `trace` line out of the check (see "On Windows x86") |
 | `scenario NAME`, `scenario --names` | prints a scenario's files, or the scenarios' names |
 | `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE] [--normalise]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`), normalised with `--normalise` |
 | `wakes --kphost EXE --game DIR --out DIR [--only A,B]` | plays each scenario under both wake schedules and compares the two logs |
@@ -760,18 +1327,64 @@ Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decor
 does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has `maxclients` (the door is entity
 `door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, `file (path)` for a file the play writes, and its clients from
 `client (join, leave, options=(...), query=False, rate=...)`: the options are the client line's (`challenge=wrong`,
-`rejoin=T`, `silent`, `handshake`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a
-player's holds `move`, `cmd` and `wait`. A pull request that changes a hash file says which
+`rejoin=T`, `silent`, `handshake`, `cmp`, `fps`, `fps=N`), `fast ()` puts the server at 40 frames a second with a game
+that follows it, a query client's file holds `oob (text)` and `wait (msec)` lines only, and a
+player's holds `move` (with `buttons` for the attack), `cmd` and `wait`. A pull request that changes a hash file says which
 keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
+
+### On Windows x86
+
+On Windows `KP_BUILD_TESTS` builds `kphost.exe` with the x86 compiler the engine ships with (`win32-release`; not
+`win64`), and the stub game as an x86 game library (`kpgame.dll`, exporting `GetGameAPI` and `SetGameExtensions`), so the scenarios play
+with the 32-bit layouts of `game.h` against a 32-bit game library, such as a game project's own `gamex86.dll`. The
+command line is the one above. As on Linux the home folder is `HOME`'s `.kingpin` (the engine on Windows has none: the
+host gives it one, so a play writes its files where the checks look for them), the host opens no socket (it counts
+the process's rows in the system's UDP and TCP tables, which hold every socket bound to an address), and a game library
+that cannot be loaded ends the play with `LoadLibrary`'s error code, with no dialog box.
+
+The hash files are those blessed on Linux (x86-64). Measured on every scenario (2026-12-25): the `handshake`, `wire`,
+`state` and `file` lines are the same on Windows x86; the `trace` line is not, because the trace holds the sizes the
+stub game allocates for its edicts and clients (`gi TagMalloc`), which follow the pointer size. So the Windows tests run
+`svplay.py` with `--no-trace-hash`: the trace is still written, the plays are still compared with each other and with
+the play without the trace, and the hash files' other lines are checked; `--bless` with it is refused, so hash files
+are blessed on Linux only. A game project that keeps its own hash files checks its x86 build the same way, against the
+files blessed with its 64-bit build.
+
+| Test | On Windows |
+|---|---|
+| `host.content` | the generated game folder |
+| `server.game_library` | `join_leave` against `kpgame.dll`, the x86 game library: every pull request |
+| `server.scenario.<name>` | every scenario, label `prerelease`: before a release (about a minute at `-j 4`); in a build with libkpnp also the `kpnp_*` scenarios and the `.sv_kpnp` plays |
+| `server.twin` | in a build with libkpnp, labels `twin` and `prerelease` |
+| `server.diff` | as on Linux |
+
+The host's other tests (the client scenes, the demos, the loader cases) run on Linux only; `--casepath-test` fails on
+Windows, which matches names without regard to case itself.
+
+A game project runs its x86 game library in it, from a build of this repository at the commit its hash files name, in
+a Developer Command Prompt for x86 (`tools\vc14env.cmd`), with the Python of `requirements.txt` (see "The loader tests"):
+
+```
+cmake --preset win32-release -B build\win32-tests -DKP_BUILD_TESTS=ON -DPython3_EXECUTABLE=<venv>\Scripts\python.exe
+cmake --build build\win32-tests --target kphost kpgame
+ctest --test-dir build\win32-tests -R "^(host\.content|server\.game_library)$"
+python tests\server\svplay.py scenarios --kphost build\win32-tests\tests\host\kphost.exe ^
+  --game build\win32-tests\tests\host\game --out %TEMP%\scenarios --game-library <its build>\gamex86.dll --only join_leave
+```
+
+`host.content` writes the generated game folder (`build\win32-tests\tests\host\game`); `server.game_library` checks
+the host with the stub game. A game project that checks the scenarios against hash files of its own, blessed with its
+64-bit build, passes them to `svplay.py` with `--hashes` and `--no-trace-hash`.
 
 ## The real engine
 
 The host compiles the engine's sources with its own system files; `host.engine_demos` checks that the engine itself,
-`kingpin.exe`, makes the same renderer calls for the same demo. On Windows `KP_BUILD_TESTS` builds the null renderer
-as a library, `ref_null.dll`, and `play.py engine` plays each demo in `kingpin.exe` with it in place of `ref_gl.dll`:
+`kingpin_kpc.exe`, makes the same renderer calls for the same demo. On Windows `KP_BUILD_TESTS` builds the null
+renderer as a library named as the engine loads its renderer (`ref_kpc.dll`, in `tests\host`), and `play.py engine`
+plays each demo in the engine with it in place of the renderer:
 
-- from a new folder in the system's temporary folder, which holds a copy of `kingpin.exe` with its `SDL3.dll`, the
-  null renderer as `ref_gl.dll` (the engine always loads that name) and the demo; the engine's `basedir` is that folder (it writes its
+- from a new folder in the system's temporary folder, which holds a copy of the engine with its SDL3 DLL, the null
+  renderer and the demo; the engine's `basedir` is that folder (it writes its
   config and the digest to its `main` folder), and `cddir` is `KP_GAME_DIR`;
 - with the host's frame time (`fixedtime 10`: each frame is 10 milliseconds of game time, however long it takes), no
   frame rate limit (`r_maxfps 0`), no sound or CD device (`s_initsound 0`, `cd_nocd 1`), no socket (`noudp 1`), the log
@@ -806,19 +1419,70 @@ write the generated content with `tests\replay\run.py content DIR`, and run `pla
 
 ## The download test
 
-`host.engine_download_loss` (`host/dlloss.py`, Windows, retail data) is a map download that loses one datagram. A listen server (`kingpin.exe` with
+`host.engine_download_loss` (`host/dlloss.py`, Windows, retail data) is a map download that loses one datagram. A listen server (the engine with
 the null renderer, the retail game) runs a deathmatch on a copy, under another name, of the retail map kpdm1, which the test takes out of
 `Pak0.pak` (a map in a pak is not sent; the copy lies in the server's own `main/maps`). The client has not got it and connects through
 `host/udprelay.py`, a relay on 127.0.0.1 that drops the one datagram from the server that carries the last 1 KB chunk of the file (a
 `svc_pushdownload` message), once. The client asks for the chunk again (`nextdl2 N`, after the scheduler's
 timeout, `client/cl_dlsched.c`) and must end with the whole file, byte for byte: the test compares its SHA-256 with the pak's. It fails when the
-file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`, the server uses port
-27940 and the relay 27941.
+file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`; the server's port and the
+relay's are ports the system picks, free when the test starts.
+
+## The KPNP fetch test
+
+`host/kpnpdl.py` starts two engine programs on 127.0.0.1, each in new folders: a server, on a port the system picks (free
+when the test starts, so tests run at once on one machine do not meet), and a client whose renderer library is the null
+renderer (on Linux with SDL's `dummy` video and audio drivers, `in_script 1`). Two ctest names run it:
+
+- `host.kpnp_download` (labels `host` and `generated`, Linux): `--generated`, a dedicated server with the stub game library
+  on the content of `host/kpnpcontent.py`. Its configuration strings are named by a scene the stub game reads from the
+  environment variable `KP_GAME_SCENE` (frame 0's `sv` lines, as in the scene files).
+- `host.engine_kpnp_download` (labels `host` and `retail`, Windows): `--retail`, a listen server with the retail game on a
+  copy of kpdm1 under another name. It exits 77 (skipped) without the retail game.
+
+The runs; each one runs whatever the others found, and every failure is reported:
+
+| Run | What it shows |
+|---|---|
+| fetch | the map, a model and a model that is only a `.glb` with its `.frames` and `.eject` are fetched into the game folder the client writes to, in the list's order; the game folders gain exactly the files fetched, each the server's. A `.glb` beside a model's original is never offered (a server never sends a replacement), nor taken for a model whose original the client has; (generated) the client's own sound, of other bytes than the server's and under another letter case, is kept, and no second file of that name appears. The 64-byte path is left out and counted (`left_out=`), and an empty file is not listed. The client's HELLO states 40000 (the server's `kpnp.open`), and its `kpnp.rate` lines are a higher rate for the fetch, then 40000 again |
+| again | nothing is fetched (`held_installed=`), and the client reads the map fetched and (generated) its own sound; `rate 10000` during play gives one `kpnp.rate` line with that rate; a new program from the same folders then plays a local game on that map from the map fetched |
+| resume | a client stopped part way through the map leaves only the map's partial file (`<map>.bsp.tmp`), and the next connection resumes it (`resumed=1`) |
+| resume-damaged | a damaged partial map fails the entry and closes the connection (`reason=file`); the next connection fetches it from 0 |
+| stale-partial | a partial map of other bytes, shorter than the map: the same as resume-damaged |
+| differs | (generated) a client that has played its own map of the server's map's name in a local game is closed with reason `file` and the redownload line; `redownload` keeps its map as `.bak`, and the client fetches the server's map and plays |
+| hostile | a file changed in place fails (generated); a file over the 1 GiB total is skipped (generated); a client without the map, with `allow_download_maps 0`, leaves with reason `file`; (generated) one with its own other map of that name leaves with reason `file` and no redownload line, and a `redownload` leaves its map where it is |
+| many | (generated) 240 sounds are fetched; `kpnp.files` counts in `answers_waited=` the answers that waited for the library's room (a list of this size does not fill it, so the count is not checked) |
+| p32 | (generated, `cl_kpnp 0`) protocol 32: the map goes into the game folder; a model named as `.glb` that the client has no original of arrives with its `.frames` and `.eject`, an `.md3` with the images it names (a name without a type asked for as `.tga`); a `.glb` named for a model the client has is not asked for |
+
+The logs go to `--out`. Its waits follow the connection's rate (`kpnpcontent.RATE`, 25,000 bytes a second).
+
+## The KPNP demo and peer tests
+
+`host/kpnpdemo.py` (`host.kpnp_demo`, labels `host` and `generated`, Linux with libkpnp) records KPNP connections in kphost
+with `record kpd` and plays each recording in a second kphost run with `demomap kpd.kpnp` and `set nextserver quit` (no
+server runs). The runs:
+
+| Run | What it shows |
+|---|---|
+| same as live | the scenes `kpnp_entities`, `kpnp_effects`, `kpnp_hud`, `kpnp_level_change`, `kpnp_crowd`, `kpnp_wide_walk` (a wide level past 4,096 units) and `kpnp_wide_tent` (GAMEDATA): the demo's client-state log is the live play's from the demo's second frame to its last, but for `host/kpnpdemo.rules` (no datagrams, no prints of a datagram's parse); the frames in which a level's declarations arrive are left out of both |
+| damaged | copies of a recording cut at a third and inside a record header, with a byte changed in the signature, in a record header and in a body, and with the first two records swapped: each ends play with one line and its cause, never an error, and `nextserver` runs |
+| chain | two demos chained by `nextserver` play in order; `disconnect` during play neither runs nor clears it |
+| refused | `record` while a demo plays; `demomap x.kpnp` on a dedicated server |
+| speed | the wheel's speed, stop and step, read from `demo.play`; `timedemo 1` draws one frame for each snapshot |
+| fetched | a recording of the engine's dedicated server on `host/kpnpcontent.py`'s content, whose map the client (with no map of that name) fetched into its game folder: it plays to its end from that folder; with another map of that name in its place it ends play with the line that the demo needs the map and no redownload line, and the client's map is left as it is, also by a `redownload` after the play |
+
+`host/kpnppeer.py` (`host.kpnp_peer`, labels `host`, `generated` and `peer`; registered only when `KP_KPNP_PEER` names a
+built kpnp-peer, libkpnp's test peer) runs the engine against an independent client and server written on the library
+alone: the engine's dedicated server with one peer, with a level change, with four peers, with a peer that states a low
+rate (the server holds entities back: `paced_ms` above 0); a peer's recording played by the engine's client, which ends
+cleanly whatever it refuses; and the
+engine's client against the peer as a server, which must end cleanly whatever it refuses. The docstrings of both scripts
+say what each run checks.
 
 ## The save test
 
-`host.engine_saves` (`host/saveplay.py`, Windows, retail data) plays the retail game in `kingpin.exe` with the null
-renderer as its `ref_gl.dll`, the way `host.engine_demos` does (`play.py`'s `run_engine`), but from a console script:
+`host.engine_saves` (`host/saveplay.py`, Windows, retail data) plays the retail game in the engine with the null
+renderer as its renderer, the way `host.engine_demos` does (`play.py`'s `run_engine`), but from a console script:
 `in_script 1` and `fixedtime 10`, so a held key lasts a counted number of frames and a play repeats to the byte. A session
 is one run of the engine in a new folder; the next session starts with the save folders of the one before (`main/save`).
 What a session shows is the player's place (`viewpos`, read from the console log at the script's `echo @name` markers)
@@ -845,10 +1509,11 @@ The save made by Kingpin 1.21 is retail data and is not in the repository. It is
 kept: point `KP_SAVE121_DIR` at the folder it writes (`save/orig1` and `place.txt`). The helper runs Kingpin 1.21's
 `kingpin.exe` and `gamex86.dll` from the retail folder (only as the `cddir`, so the folder stays as it is) in a folder of
 its own, plays sr1 as `new` does and saves. The stock renderer does not start on a current OpenGL library, so it uses
-this tree's `ref_gl.dll` on Mesa's software OpenGL (with the replay tests' llvmpipe settings). It relies on our
+this tree's renderer, as `ref_gl.dll`, on Mesa's software OpenGL (with the replay tests' llvmpipe settings). It relies on our
 renderer loading in Kingpin 1.21's `kingpin.exe`, which the renderer keeps doing for the project's own test tools only
-(it is not supported for players). It opens a window on the desktop for about a minute, and 1.21 takes input from
-that window, so leave it alone while it plays. Nothing in the build or CI runs it.
+(it is not supported for players). It opens a window on the desktop for about a minute, and 1.21 takes keyboard input
+from that window, so do not type in it while it plays; the mouse is not started (`in_initmouse 0`), so the desktop's
+mouse does not turn the player. Nothing in the build or CI runs it.
 
 ## The loader tests
 
@@ -878,7 +1543,9 @@ container with one list per lump, a builder, a parser, a small valid file and th
 The builder lays the file out from the container (`Layout`: the order of the lumps, their alignment, gaps before them,
 lumps that share bytes, trailing bytes) and can write header offsets and lengths over the valid ones
 (`Bsp.build(fileofs=..., filelen=...)`), so a damaged file is a one-line change of a valid one. `bsp.minimal()` is the
-smallest map both loaders take; `bsp.parse()` reads any map file back into the container. The derived values
+smallest map both loaders take; `bsp.parse()` reads any map file back into the container. A map's lumps are read and
+written with struct formats made from their Construct records (`bsp.Codec`): the same bytes, many times faster on the
+maps of tens of thousands of records. The derived values
 (`Bsp.count()`, `face_extents()` in the renderer's float arithmetic, `face_lightmap_bytes()`) are what a case compares
 a loader's answer with. `loaders/formats/common.py` holds what the formats share: the layout engine and the engine's
 block checksum (MD4, its four words exclusive-ored).
@@ -887,15 +1554,16 @@ block checksum (MD4, its four words exclusive-ored).
 test vectors of RFC 1320; `build(parse(file))` is the file for `bsp.minimal()`, for it laid out in other ways (lumps reversed, unaligned,
 with gaps, with trailing bytes, with two lumps sharing bytes) and for every map `replay/run.py content` writes (two
 of those are damaged so that the format cannot describe them, and must be refused). `ctest -L loader` runs the loader
-tests; there is no loader and no game data in this one.
+tests; there is no loader and no game data in this one. It needs the cases (`loader.cases`): it reads their valid maps.
 
 **The QBSP map layout** (32-bit fields, which other Quake II engines and compilers use) has the header and the 19 lumps
 of IBSP with the ident `QBSP`, and wider records in seven lumps: nodes, leafs, faces, edges, brush sides, leaf faces and
 leaf brushes. `bsp.py` has those records (`QNode`, `QLeaf`, `QFace`, `QEdge`, `QBrushside`, with the field names of the
 IBSP ones), and `parse()` reads a `QBSP` file with them; a container's `records` names the set it holds, apart from its
 `ident`, so that a damaged map can carry any ident. `widen()` makes an IBSP map's twin in the QBSP layout (the same
-values in the same layout: lump order, alignment, gaps and trailing bytes; a map with a widened lump that is not whole
-records, or with lumps that share bytes, has none) and `twin()` does it to a file; `narrow()` is the way back and
+values in the same layout: lump order, alignment, gaps and trailing bytes, but for a BSPX directory in the trailing
+bytes as `bspx_directory()` writes it, which is written again after the wider lumps so that its offsets are the twin's;
+a map with a widened lump that is not whole records, or with lumps that share bytes, has none) and `twin()` does it to a file; `narrow()` is the way back and
 refuses, naming the field, a value the IBSP field cannot hold. `lossless(ibsp, qbsp)` lists what keeps a file from being
 a map's lossless twin: every value of the seven lumps, read from both files with the struct formats of `WIDENED` rather
 than the Construct records, and `narrow()` of it, which must build the map byte for byte. The replay generator writes
@@ -903,11 +1571,31 @@ the two-room maps (`gen/content.py`, `ROOMS`) in the QBSP layout too, with its o
 selftest checks that the twins of the minimal maps, its layouts, `extremes()` (a map with the boundary values of every
 narrower field) and every generated map are lossless; that `widen()` gives the generator's QBSP file for each two-room
 map, so that each writer checks the other (the overlay maps are copies of a two-room map; the damaged ones, `gen_bad_*`,
-are bytes changed after packing, which the generator has no QBSP form of); that the records of the seven lumps, in both
+are bytes changed after packing, which the generator has no QBSP form of); that the twin of each light-grid map
+(`gen/bspxlight.py`) is the generator's QBSP form of it, and that the reference decoder takes each of their grids and gives each face of the fine-lightmap maps whose record has a fine lightmap that lightmap; that the records of the seven lumps, in both
 layouts, have the sizes and the field widths, signs and order of `WIDENED`; that `lossless()` reports every one-byte
 change of a twin; that `narrow()` refuses each field out of range; and that the twins of the valid map cases (maps a
-loader takes) up to 16 KiB are lossless. `loaders/run.py twins DIR` writes the twin of every valid map case, of any
-size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits).
+loader takes) up to 16 KiB are lossless (`selftest --cases DIR` reads them from the folder `loader.cases` wrote, as the
+CTest test does; without it they are made for the run). `loaders/run.py twins DIR` writes the twin of every valid map case, of any
+size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits). The
+selftest checks the maps of `LIMIT_MAPS` in up to four worker processes (`WORKERS`), each against its builder's QBSP
+form, and leaves them out of the twin round trip.
+
+**`loader.qbsp_twins`** (`run.py twins-compare --dir DIR --ref-exe kploader --cm-exe kpcmodel`; labels `loader`, `unit`
+and `generated`) loads each valid map case up to 16 KiB and its QBSP twin in both loaders, the collision query cases with
+their answers, and compares the results with the file's path and name, the words IBSP and QBSP and the file checksums
+taken out: a difference is a FAIL line with the case's name. It writes its own cases into `DIR`. `twins-compare --all`
+takes the maps of any size, the counts at their limits included: that is `loader.qbsp_twins_all`, label `prerelease`
+(see "CI").
+
+**`loader.bspfacts`** (labels `loader`, `unit` and `generated`; needs the cases) runs `kpbspfacts`, a program built from
+`qcommon/bsplump.c` (the header and lump table both map loaders read), on every `.bsp` of the cases folder and prints,
+for each file and for each of the two layouts, the facts it reports: the result, the ident and version, and for each of the
+19 lumps its offset, length, record size, whole records, inside and whole. `run.py bspfacts --exe PROGRAM --cases DIR`
+checks them against its own arithmetic from the header as `bsp.py` parses it, with unbounded integers (so a sum that
+wraps in 32 bits is a real check), and then for the twin of every valid map case that the lump counts, `inside` and `whole`
+of the twin read as QBSP are those of the original read as IBSP. `--all` takes the twins of any size (a few minutes). The
+test stops on any undefined behaviour a sanitizer finds.
 
 **The cases.** A case (`loaders/cases/<group>.py`, a `cases()` function that yields them) is one generated file and what
 the loader must make of it: its name (`format.area.what`), the id of the partition it covers (`BSP-LUMP-02`), a line
@@ -933,12 +1621,15 @@ The known differences from Kingpin 1.21 that cases mark (each is the behaviour t
 | D-13 | a sprite of no frames |
 
 `loaders/run.py` has the commands: `cases DIR` writes `DIR/game/main/<folder>/c<number>.<ext>` for each case and the
-manifest `DIR/cases.txt`, with `DIR/files.json` (each case's file); `check` reads both and makes only its group's
+manifest `DIR/cases.txt`, with `DIR/files.json` (each case's file) and `DIR/index.json` (the partition ids and the
+names of the valid map cases, which `coverage`, `bspfacts` and `selftest` read rather than make every case again); `check` reads the first two and makes only its group's
 cases; `check --cases DIR --group G --side ref|engine --exe EXE [--timeout S]` runs the program on a group and compares
-its results with the cases (without `--exe` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
+its results with the cases (each program writes its own `results-PROGRAM-GROUP.txt` in the cases folder; without `--exe`
+it compares the results of an earlier run of the side's own program, `kploader` or `kphost`), printing `FAIL`, `KNOWN` and
 `FIXED` lines; a program stopped at `--timeout` leaves the cases after the one it was on without a result, and a group
-with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
-(`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case;
+with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage [--cases DIR]` fails when a partition id the cases declare
+(`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case (with `--cases`, from
+`DIR/index.json`);
 `seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
 `rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
 harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
@@ -947,12 +1638,13 @@ already hold.
 **`kploader`** (`loaders/ref.c`, built on every platform) runs the renderer's own map loader on the cases: the
 renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
 every entry point is an empty function (`refgl.c`; the entry points beyond OpenGL 1.1 are generated from the renderer's
-declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context, shaders that
-compile, buffers that map to memory). The renderer starts as the engine starts it (`GetRefAPIEx`, `Init`) with an
-import table that gives files from the case folder only: the case's own file in a block of exactly its size, so that a
-read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP` leaves the load with a `longjmp`; the
-next `R_BeginRegistration` frees what the refused load left. The manifest, one line for each case and side
-(`ref` here; the engine's loaders come later):
+declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context with
+`GL_ARB_multitexture`, shaders that compile, buffers that map to memory). With multitexture, a map loads as it does in
+the game by default: the world shader's light style pages are built too. The renderer starts as the engine starts
+it (`GetRefAPIEx`, `Init`) with an import table that gives files from the case folder only: the case's own file in a
+block of exactly its size, so that a read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP`
+leaves the load with a `longjmp`; the next `R_BeginRegistration` frees what the refused load left. The manifest, one
+line for each case and side (`ref` here; the engine's loaders come later):
 
 ```
 loadercases 1
@@ -970,19 +1662,31 @@ result bsp.hdr.valid verdict=ok numvertexes=4 numedges=5 ... samples=0 texturemi
 `kploader --cases DIR [--group G] [--only CASE] [--out FILE]`. The `map` loader loads the map the way the client does
 (`R_BeginRegistration`, `R_RegisterModel` of the world) and reports the counts of the lumps it reads, the sizes of the
 lighting and visibility, and a list for each kind of item: for each face its lighting offset (`-`: no samples),
-`texturemins`, `extents`, `styles` and plane; for each texinfo its number of frames, flags and world material; the
+`texturemins`, `extents` (a face that takes its fine lightmap, those of the fine lightmap), `styles` and plane; for each texinfo its number of frames, flags and world material; the
 pictures the texinfo asked for (`textures`); each plane's values; each leaf's cluster, area and faces; each node's
-plane and faces; each model's head node and faces; the marksurfaces and each cluster's visibility offsets. A case
-that sets renderer variables (`cvars`, `gl_test_specular`) has them set while its map loads (the manifest line
+plane and faces; each model's head node and faces; the marksurfaces and each cluster's visibility offsets; and the
+light grid it keeps (`lightgrid=`: `-` when the map has none or the renderer ignores it, else
+`NODES:LEAFS:POINTS:ROOT`, ROOT `o` for an occluded block, `l` for a leaf, `n` for a node). A case
+that sets renderer variables (`cvars`, `gl_test_specular`, `r_finelightmaps`) has them set while its map loads (the manifest line
 carries `cvars=name:value,...`). An `ERR_FATAL` ends the program after writing the case's line, so the cases after
 it do not run: a case that expects one runs alone (`--only`).
 
 The renderer-only map cases (`cases/bsp_render.py`) are one map for each partition of the renderer's lumps, made from
 the small valid map with the builders of `formats/bsp.py` (`add_quad` is a face whose lightmap has a chosen size in
 luxels, `add_texinfo` and the texinfo chains, `visibility`, `node_chain`, `pack_lighting`), at the boundary of each
-value. The values the loader must report come from the container, so the limits (`MAX_MAP_*`, the lightmap page, the
-most luxels the renderer's light map builder holds) are named once, in `formats/bsp.py`. The collision loader is not
+value. The values the loader must report come from the container, so the limits (`MAX_MAP_*`, the original game's lightmap
+page and the most luxels its light map builder holds, which the renderer no longer has but the network test keeps, and the
+largest texture of the test's OpenGL) are named once, in `formats/bsp.py`. The collision loader is not
 run on them.
+
+The `draw` loader draws a map: the renderer is started again (as `vid_restart` starts it) with the case's variables,
+which matters for those it reads only when it starts (`gl_ext_multitexture`), the map is loaded as the `map` loader
+loads it with its inline models registered, and one frame is drawn from above the floor (z = 0), looking down, with
+each inline model at the origin, every light style at full and no dynamic light. The result is `verdict=ok` when
+nothing refused the frame; after the case the renderer is started again with the variables restored. `cases/bsp_draw.py`
+draws an inline model with a lit face and a sky face, which has no lightmap, with multitexture and without: a sky face
+a lightmap page holds, one 2048 luxels wide whose T axis is out of range, and one wider and one taller than 1.21's page;
+and one with a lit face of 300 by 40 luxels, on lightmap pages of 512 by 128.
 
 **The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
 
@@ -1001,8 +1705,19 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   computes from the file), the entity string as a length and the start of its SHA-256, and the contents of the points
   one unit above and below the origin found through the world's head node (`contents_above`, `contents_below`: the leaf
   in front of and behind a head node that splits on `z = 0`, as the generated maps' do).
-- `cmap_cache`: the map, then the same name with `flushmap 0` after the host has removed the file (the loaded map
-  answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there).
+- `cmap_cache`: the map, then the same name with `flushmap 0` after the program has moved the file aside (the loaded
+  map answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there); then the file
+  is put back. The tests that read that file (`loader.bspfacts` and each program's run of `bsp_header`) hold a CTest
+  resource lock, so none of them runs while it is away.
+- `cmap_link`: the same with the command `link` from the map's name to the `alt` file, then the link taken away.
+- `cmap_server`: a local server (the server state set) holds the map with area portal 0 open, then the command `link` to
+  the `alt` file, then a client load of the name (the server's map and its open portal stay), then a server load (the
+  linked file).
+- `cmap_gamedir`: the map, then `FS_SetGamedir` to a folder that holds another map of the same name (the case's `alt` file),
+  the name loaded again with `flushmap 0` (the new folder's file: `checksum_again`), then `FS_SetGamedir ("")` and the
+  name loaded again (the first file: `checksum_back`).
+- `ctrace`: the collision queries of the queries file beside the map, an `answer` line each before the case's result
+  line (see "The collision answers" below).
 - `names`: `FS_NameInGameUnder ("env/", name)` on the name the case's file holds (a sky's name; the file may be empty),
   with what it prints captured (`Com_BeginRedirect`). The result is `verdict=ok` with `console=""` for a name that
   stays inside the game folders, `verdict=none` and `msg=` the line it printed for one that does not (`Refuse` in a
@@ -1024,7 +1739,7 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   the count.
 - `config`: config text run through `exec`, in a game folder of its own as for `pak`. The case's file is the text (a loose
   file), or a pak that holds it (the entry is the name `exec=` gives), or a downloaded pak (`marker=pak0.pak`, whose
-  config files run as the server's text). `exec=NAME` is the name the command line `exec NAME` gets, `from=server` runs
+  files run as the server's text). `exec=NAME` is the name the command line `exec NAME` gets, `from=server` runs
   that line as the server's text, `then=WORDS` (a `+` for each space) is a command line the player's text runs after it
   (`thenfrom=server`: the server's), and the buffer is run until it is empty (`wait` leaves the rest for the next run).
   The test command `kprec` records each call as `source[rest](arguments)`, the source `L` (the player's text) or `S`
@@ -1033,13 +1748,143 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   `executes` (how many times the buffer was run) and `after` (the text's source when it ended: `L`). Aliases, cvars and
   keys stay set from case to case, so each case names its own.
 
+- `vfs`, `assetopen`, `assetgame`, `sound_async` and the `assets=` argument of `pak`, `vfs` and `config`: the asset sources
+  (`qcommon/kpassets.h`), laid by the host's own registration (`loaders/assets.c`). `assets=SPEC` puts a memory source of
+  named assets, folders and paks inserted as a module inserts them, and moves, over the case's folder after it is mounted
+  (the words of a spec are in `loaders/formats/memsource.py`, whose helpers the cases use; the paths of a spec are below the
+  case's folder, and below `main` for `sound_async`). The result then also has `asm`, `has`, `load`, `release` (the
+  assemblies and the calls of the memory source; `release` is the number of `Release` calls), `thread` (the calls from a
+  thread that is not the main thread: always 0), `reentry` (the answer of an engine lookup made while a source or the
+  assembly runs: -1, the lookup finds nothing) and `failed` (the words of the spec that were refused), and `built` (what the
+  assembly printed). `pak` and `vfs` add `looked` (what the lookups printed) and `path=1` the lines of the `path` command that
+  name the case's folder, a module source or the base marker (`path`). `vfs` with `lengthonly=1` asks `FS_LoadFile` for the
+  length alone. `assetopen` asks the streamed open (`FS_FOpenFile`, which does not ask module sources) and `FS_LoadFile` for
+  each name of `look.txt` (`streamed`, `loaded`). `assetgame` changes the game folder to `game=` (a folder beside `main`, the
+  case's `beside` files) and looks the names up before and after, with `game` the folder the last assembly saw.
+  `sound_async` loads the sound `sound=` twice: through the sound loader thread's own function on a thread of its own
+  (`how`: `onmain` when the walk met a module source before a hit and the thread's load is dropped, else `loaded`; `tlength`,
+  `tloop`, `tlog` what it made and kept to print) and through the queue and `S_AsyncUpdate` as a sound played in a game is
+  (`length`, `loopstart`, `speed`, `width`, and `console`, what was printed). A server scenario with an `assets` line (a spec)
+  has the same registration lay the sources before the server starts (`Scenario.sources` in `server/svscenes.py`).
+  `vfs` with `then=SPEC` makes SPEC the host's spec after the first lookups, calls `KP_AssetSourcesReassemble` (`returned`,
+  `reassembled`: what it printed; `events`: the names of the log's events it made, in order; `sources`: the fields of its
+  `fs.sources` events but the times (`quit=1` makes it as the quit has begun, so it is refused); `stale`: the collision map is marked to
+  read its file again; `held`: with `closes=FILE`, whether that file was held open before and after the call) and asks the names
+  again (`then`); `later=SPEC` does it once more (`later`, `laterreturned`, `laterheld`). `sound_model` has the player's model sound
+  looked for (`S_RegisterSexedSound`), reassembles with a source that brings it, and looks again (`before`, `after`: the names of
+  the sounds, the existence cache having been cleared). `sound_reassemble` registers the sound `sound=`, loads it
+  under `assets=`, calls the reassembly under `then=` (with `map=1` a map is in play) and says what the sound holds before,
+  right after and once started (`before`, `after`, `started`, `refused`, `same`: the handle is the one it had).
+  `cmap_reassemble` loads the map, has the memory source supply the case's alt file under its name, reassembles, and loads the
+  name again (`checksum_again`).
+
+**The collision answers** (`ctrace` cases, `cases/cm_*.py`) pin what `qcommon/cmodel.c` answers, whatever it does
+today: a case is a map and a queries file beside it (`cmquery.c` describes the language: traces, point contents, leaves,
+visibility rows, areas, the portal state, the box hull), run in order after the map's load, one answer line each.
+Floats in an answer are the eight hex digits of the IEEE single, so a change of one bit shows; integers are decimal,
+contents and flags hex. Each query states the fields of its answer a person worked out (`Query(line, hand)`), or near
+which real numbers they are and how near (`near=`, where the engine's own rounding moves a bit: a slanted plane, a
+turned model), or why it has neither (`golden=`); the whole line is also pinned in `loaders/answers/GROUP.txt`, one line
+`CASE N answer` for each query. Inputs are decimals that are exactly floats (`formats/cmquery.py` checks it), so every C
+library reads them the same.
+
+An answer is worked out by hand from the map's description: a sweep from a multiple of 1/32 whose distances to a face
+differ by a power of two stops at a fraction that is a whole number over a power of two (`fr(2047, 8192)`), and the end
+point is the decimal it is. The maps are built in Python (`loaders/formats/cmworld.py`, whose docstrings describe each):
+`cmw_room` (a room in a shell, seven brushes along an axis, a door and a cube as models), `cmw_wedge` (a slanted face,
+with and without the plane that keeps a box off its corner), `cmw_split` (brushes that share a leaf or sit in two,
+overlapping brushes), `cmw_quirk` (leaves and brushes that disagree, node planes whose type is not their normal's axis),
+`cmw_many` (1,100 leaves in a row), `cmw_octants` and `cmw_edge` (slanted node planes of every sign), `cmv_*` (rows of
+leaves in clusters, with the visibility lump's own bytes) and `cma_*` (area graphs).
+
+| Group | Asks |
+|---|---|
+| `cm_api` | one query of each kind on the smallest map |
+| `cm_trace` | `CM_BoxTrace` and `CM_PointContents` on the room: positions, sweeps, boxes, masks, contents, surfaces, the world's, a model's and the box hull's head nodes |
+| `cm_trace2` | the wedge's slanted face, brushes that share leaves, leaves that disagree with their brushes, node plane types, the 1,024-leaf limit |
+| `cm_transform` | `CM_TransformedBoxTrace` and `CM_TransformedPointContents`: moved and turned models |
+| `cm_space` | `CM_PointLeafnum` and `CM_BoxLeafnums`, down to a rounding step from a slanted plane |
+| `cm_vis` | visibility rows (PVS and PHS), `CM_HeadnodeVisible`, leaf clusters and areas, inline models, counts, surfaces |
+| `cm_areas` | area portals, the flood, area bit rows, the portal state |
+| `cm_state` | what answers depend on besides the map: the shared box hull, the row buffers, a map loaded again or replaced, the empty map (which a refused load leaves) |
+| `cm_nomap` | the engine before any map was loaded (a group of its own, so that nothing runs before it) |
+| `cm_limits` | `CM_LoadMap`'s refusals, and the box hull where a map's arrays are full |
+
+The cases run in `kphost` (Linux) and in `kpcmodel` (`loaders/cmrun.c`), a program of its own on every platform and
+compiler: the engine's `cmodel.c`, `cmbsp.c`, `bsplump.c`, `md4.c`, `sha256.c` and `game/q_shared.c` as they are
+compiled for the engine (MSVC x86, MSVC x64, GCC, Clang), with `cmfakes.c` for the files, variables and errors of the
+rest of the engine. CTest has `loader.cmodel.GROUP` for each `cm_*` group, and for `bsp_header`, `bsp_collision` and
+`entities`, whose `cmap` and `cmap_cache` cases `kpcmodel` runs as `kphost` does (`loaders/cmapcase.c`). Every platform
+must give the group's pinned lines, and today every platform gives the same bits. Where a platform's arithmetic would
+give other bits, its own line is kept after the common one as `CASE N@PLATFORM answer` (for example `@msvc-x86`), and
+that platform is held to it.
+
+`check` fails on a hand value that is not the answer's (with the decimals beside the bits), on a changed or missing
+pinned line, and on a pinned line no query makes. `check --bless --exe PROGRAM` writes the group's file, only when every
+hand value holds and a second run gives the same lines; it keeps the platform lines already there. `check --bless
+--variants`, run with a platform's `kpcmodel`, writes only that platform's lines where it differs from the common one.
+`cases --hand-only` writes each collision case's queries file with only the queries that have a hand value (and the
+actions they need), to see what the hand-worked answers alone reach; their numbers then no longer match the pinned file.
+
+**The collision answers on the original game's maps** (`loaders/retail.py`; CTest `loader.retail.ctrace` with `kpcmodel`
+on every platform and, outside Windows, `loader.retail.ctrace.engine` with `kphost`; labels `loader` and `retail`) run a
+fixed set of queries over kpdm1, sr1, sy1 and ty1 of Kingpin 1.21's `pak0.pak` (`retail.py survey --game DIR` lists what
+each map of the pak has: brushes, area portals, water, ladders, models, slanted brush sides, areas, clusters). The maps
+are read from the pak; the maps and the queries are written to the test's folder in the build tree, and nothing is
+written to the game folder. The test is skipped (exit 77) without `KP_GAME_DIR` or when the pak is not the 1.21 one
+(the SHA-256 above), as it is in CI. A generator of its own (xorshift32) makes, for each map:
+
+- sweeps of a point and of the standing, crouching and projectile boxes under four masks (solid, player solid, shot,
+  water) between random points, most of them starting in the open, and position tests and point contents at random
+  points;
+- sweeps aimed at what movement meets: into slanted sides of solid brushes along their normal, a standing box dropped
+  onto those that face up, into the top of water under the water mask and through it to what is below, a standing box
+  walked into ladders, with the contents 1/8 either side of each face;
+- each inline model where the game puts it: where it spawns, a door, button or platform also where it has moved to, a
+  rotating door also at its open angle and half way there, a rotating model also turned about its axis and about all
+  three; four sweeps through its centre, two near it and three points each;
+- every cluster's visibility and hearing rows and whether each sees itself (`selfvis`);
+- the connections and bit rows of the areas with the portals closed, each opened alone, all open, all open but each in
+  turn, and closed again, opening and closing from one state to the next only the portals that differ.
+
+The answer lines are compared as digests of blocks of 64 lines with `answers/retail/MAP.txt` (`BLOCK SHA`), so none of
+the game's data is in the repository; every platform gives the same answers today. A block that differs is named with
+its first query; every query and its answer are in `OUT/MAP.answers.txt` (`--out`, in CTest
+`build/<preset>/tests/loaders/retail`), to compare with the answers of a build that passes.
+
+`retail.py check --twins` runs the same queries on each map's QBSP twin and holds its answers to the same digests, the
+twin's file checksum in a load's answer taken as its original's (give it an `--out` of its own). `--time N` also reports how long one run of each map's queries takes inside the program, in
+milliseconds: `kpcmodel --repeat N` runs each `ctrace` case's queries N times more, timed and not answered, and its
+result line carries `repeat=N seconds=S`. The time is a report, not a check. `cmquery.c`'s `wportal` and `rportal`
+write and read the portal state block a save holds (the map's count of portals, at least 1,024 words: `words=W` after
+the answer when there are not 1,024).
+
+`retail.py bless --game DIR --exe PROGRAM --out DIR` writes the digests. Where a platform's arithmetic would give other
+bits, `bless --variants` run with its `kpcmodel` writes only its own blocks, `BLOCK@PLATFORM SHA` after the common one,
+and that platform is held to them. It refuses to bless when a check finds something: a second run of the program gives
+other answers; an answer breaks a property it must have (the end point is the start plus the fraction of the way, the
+plane of a hit is one of the map's unless the model is turned and its contents are in the mask, a point 1/8 back from
+the hit of a point sweep from the open is in no brush of the mask, a point sweep from the open that starts solid starts
+in a brush of the mask, a cluster sees itself, a connection is the same each way and is what the area's bit row says,
+the connections with every portal closed again are those before any opened); or a sweep, of the world or of a model
+taken into its own frame, disagrees with `formats/cmoracle.py`, which clips each brush the model's tree reaches against
+the sweep directly, without a tree, in the fraction, the start in a brush, the contents of a hit and its normal (the
+clip's turned back into the world for a turned model). It explains a difference in the fraction or the start only by
+what the engine's way of looking at a brush does: a brush listed in leaves of other contents than its own is not seen
+through them, a start exactly on a brush's face may be put in the neighbouring leaf, a box that starts touching a brush
+is stopped by the first the walk finds, a sweep that only grazes a brush within the 1/32 the engine stops short by, and
+a sweep along a face that the engine's single-precision arithmetic puts inside the brush (the brush with its planes
+1/1024 further out gives the engine's answer). It prints how many sweeps gave each kind of answer (a wall, a floor, a
+slope, water, a ladder, a model, a turned model) with one of each for a person to read, also in `OUT/MAP.sample.txt`.
+
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
 
 CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`, then `loader.ref.<group>` runs
 `kploader` on a group and compares and, outside Windows, `loader.engine.<group>` runs `kphost` on it (one test of each
-kind for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the declared partitions (label
-`selftest`). `bsp_header` has
+kind for each `cases/<group>.py`, label `unit`; `loader.cmodel.<group>` runs `kpcmodel` on each `cm_*` group and on
+`bsp_header`, `bsp_collision` and `entities`, on every platform), `loader.bspfacts` checks the header and lump facts of
+every map case (above), and `loader.coverage` checks the declared partitions (label `selftest`; it needs the cases too). `bsp_header` has
 the map's header and the places of its lumps, on both loaders: each loader refuses a damaged lump it reads and ignores
 one it does not (the renderer reads 12 of the 19 lumps, the collision loader 12, 6 of them the same), the checksum, and
 loading a map again. `bsp_collision` has every lump of the collision map at the boundaries of its values (the counts at
@@ -1057,11 +1902,16 @@ the directory is not a whole number of entries, is the known difference `D-12`.
 `config` the config text the command buffer runs: the line ends (LF, CR LF, a semicolon, one in quotes, a comment that
 does not hide the next command, a zero byte), the length of a line and of a file (1023 characters and 1024, the words of a
 line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
-characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
-one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
-downloaded pak, whose config files run as the server's text, which may not use `unbind`, `map` and the other commands
-only the player may. These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
-folder) and `args` (`key=value` words the manifest line hands the loader).
+characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and how often one may
+run in a pass of the command buffer: 1,024 times in the player's text and 16 in the server's
+(`cfg.cmd.alias_loop_server`), each counted on its own (`cfg.cmd.alias_loop_budgets`); nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
+downloaded pak, whose files run as the server's text, which may not use `unbind`, `map` and the other commands
+only the player may, and an asset a source supplies with each origin.
+`assets` the asset sources through the file system's lookups (order, rank, length, the origin an asset declares and the filter
+of a server's, a source that does not do what it said, folders and paks a module inserts and moves, the streamed open, a
+change of game folder, the list assembled again at a module's request, a read of the sources after a source, and the sound loader thread with a source in the list). These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
+folder) and `args` (`key=value` words the manifest line hands the loader; `vram:N` has `kploader`'s OpenGL report
+`GL_OUT_OF_MEMORY` from the case's Nth texture image on; `vrambuf:N`, from its Nth buffer store on).
 
 **Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,
 version 4) headers and records as `qcommon/qfiles.h` has them, and an `Alias` container with a list for each section
@@ -1145,7 +1995,7 @@ tables as fit at once: `map_render` (the vertex, edge, face and texinfo lumps fu
 lighting at four times Quake II's limit, 1024 models, visibility at its limit), `map_collision` (every count at the most the
 collision map holds, the entity string at 0x40000), `mdx_verts` (2048 vertices, 4096 triangles, 64 skins, 9 sub-objects,
 effects, frames up to a file of 0x200000 bytes), `mdx_frames` (1024 frames), `tga_rle` (4096 by 4096 with packets across
-rows, 8192 by 1, 1 by 8192), `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono), and `pak_4096` (a downloaded pak of 4096 files, one of each kind the game takes as a download, host side only). Nothing large is
+rows, 8192 by 1, 1 by 8192), `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono), `pak_4096` (a downloaded pak of 4096 files, one of each kind the game takes as a download, host side only) and `map_hunk` (7,200 faces of 252 corners: more polygons than the renderer's hunk holds, so the game ends; a case that expects `ERR_FATAL` runs alone and is the loader's one test). Nothing large is
 committed: `run.py worst NAME` makes the file in a folder of its own, loads it and checks its derived values, and each file
 is a test `loader.worst.NAME` (and `.engine` on Linux, for the files the host loads) with the timeout of the
 groups. They are not a group of the unit tests. The hash of the pixels or samples of the largest pictures and sounds is
@@ -1177,8 +2027,9 @@ calls, and the test controls those fakes. The unit's own code is the engine's, n
 [Acutest](https://github.com/mity/acutest) (`tests/unit/acutest.h`, one header, MIT licence kept in its header: the version
 of commit `31751b4089c93b46a9fd8a8183a695f772de66de`, 2024-01-24, SHA-256
 `dd7be5716a7811ae2d967c0e6e660393291583ba3e1712d4083570337ab3f619`; Acutest has no tagged releases). They build and run
-on every platform and every compiler of CI, with the sanitizers. Their CTest names start with `unit.`; they carry the label
-`unit`, which the loader tests (see "The loader tests") also carry, so `-L ^unit$` runs both and `-R ^unit\.` only these:
+on every platform and every compiler of CI, with the sanitizers (the slow compilers and the sanitizers on a release:
+see "CI"). Their CTest names start with `unit.`; they carry the label `unit`, which the loader tests (see "The loader
+tests") also carry, so `-L ^unit$` runs both and `-R ^unit\.` only these:
 
 ```
 ctest --test-dir build/linux-gcc -R ^unit\. --output-on-failure
@@ -1189,7 +2040,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | Path | What |
 |---|---|
 | `unit/acutest.h` | the test framework (not changed) |
-| `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions |
+| `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the game library's extension entry point (`Sys_GetGameExtensionEntry` answers `fake_game_extension_entry`), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions |
 | `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
 | `unit/fake_tcp.h`, `unit/fake_tcp.c` | the platform's TCP and thread services as the tests control them (`Sys_Tcp*`, `Sys_ThreadStart`, `Sys_TickMs`): a scripted peer (data, a close or an error, each a given time after the step before), a clock that only the waits move, and threads that run at once, later or not at all; no socket, thread or real time. A use the engine must not make ends the program |
 | `unit/test_master.c` | the master server query (`client/cl_master.c`, with `client/cl_srvlist.c`) against the scripted peer: the exchange, the spec, every result of the connect, a missing or split greeting, the requests, the reply in chunks, closed, full, late and failed, the wrap of the clock and the thread |
@@ -1197,14 +2048,38 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/test_msg_tent.c` | the temporary entity and muzzle flash decoders (`qcommon/msg_tent.c`, with `qcommon/msg.c`): every type written as the message holds it, every type byte, the extremes, the direction, a message cut at every byte, two events in a row, the muzzle flash entity range and weapon byte |
 | `unit/fakes_cm.h`, `unit/fakes_cm.c` | the collision model of a unit that calls it: the map is one wall, the head nodes are boxes, and the traces are the swept box against an axis aligned box that the test works out by hand (a box is never turned); linked by the tests that name it |
 | `unit/test_world.c` | the client's world queries (`client/cl_world.c`): traces and point contents over the fake collision model, with a ring of entity states the test builds: the map, an inline model, a packed box, the entity left out, the start inside a solid, the entities that are passed, the limit of eight, the ring's wrap |
-| `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles |
+| `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles; 32-bit positions: the prediction reads `basew`, the wide move within 16 bits is the classic one and runs on past 4,096 units in step with a server, and the snapshot check at the ends of the 32-bit range; the movement state record: the snapshot's words (`predin_t.state`) are what the first replayed command's step reads, each step's record goes to the next command's and then to the pending command's, and none is kept after |
+| `unit/test_pmove.c`, `unit/data/pmove_golden.txt` | the golden movement test of the engine's `Pmove` (`qcommon/pmove.c`): scripted command runs over a fake world of convex brushes (a floor, a step, a wall, a ceiling, two slopes, a ladder, a pool with a current and a ledge, a slick floor with a wall, a sinking platform entity, a conveyor, a box entity) in every movement type, with jumps, landing, ducking, teleport time, `snapinitial`, rounding to the nearest eighth on and off, and runs across the 16-bit range; one line per command with the whole movement state and every output, each float as its bits, compared with the golden file. Every case runs again wide (`PM_MoveState` on 32-bit positions): its lines must be the narrow ones until a value leaves 16 bits, and the move must not touch `pm->s`'s position and velocity; the golden file's `wide` section holds the wide runs that leave 16 bits and the cases at the ends of the 32-bit range (stuck at both ends among them) and with a trace that gives floats that are not numbers. Its own `main`, not Acutest: `test_pmove --bless` writes the golden file, `test_pmove --time N` runs every case N more times narrow and N times wide and prints how long each took |
+| `unit/test_sndmix.c` | the mixer's paints (`client/snd_mix.c`) at `s_volume` above 1: the 16-bit, stereo and echo paints do not overflow, and a full-scale sample keeps its sign at the largest volume; an `s_volume` above 4, below 0 or not a number paints as 4, 0 and 0; at `s_volume` up to 1 the 16-bit paint and the 8-bit sounds' scale table give Quake II's values |
+| `unit/test_kpframe.c` | the client's frame events (`client/kpframe.c`): the order of the registrants, a registrant added or removed during an event, the full table, the scene state, an event fired from inside another and the reset after a jump |
+| `unit/test_svgamefile.c` | the file service of game libraries (`server/sv_gamefile.c`) over fakes of the file system's two reads: the status each of their answers gives, NULL arguments, a file of 0 bytes, `Free` of a buffer, of NULL, of one given back already and of a pointer never given, the release of the buffers a library still holds, and source names one byte too long for their buffer or longer than 63 bytes |
+| `unit/test_svext.c` | the server's side of the extension interface (`server/sv_ext.c`) with a module written in the test, whose entry point the fake `Sys_GetGameExtensionEntry` offers: the names the registry takes and refuses (the grammar of KP-RFC 0002, the 63-byte limit, a name registered twice, no table, a full registry, a registration while a library is loaded, with or without the entry point), the call of `SetGameExtensions` (none for a library without it, one for each load), and `GetExtension`'s rules (an unknown name, a name with no end within 64 bytes, the same pointer for the same name, the longest name, a lookup from inside `SetGameExtensions`, no table after `ShutdownGame`) |
+| `unit/test_svmovevalues.c` | the server's side of the movement values (`server/sv_movevalues.c`, `game/kp_move_values.h`) against fake client slots and a fake movement module: the extension's name and table, every status of `Set` and `Get` in its order (a failure changes nothing), and `Set` and `Get` of a slot's sixteen values, the other slots left |
+| `unit/test_movewide.c`, `unit/fakes_movewide.c` | the server's side of wide movement (`server/sv_movewide.c`, with the engine's `qcommon/pmove.c`; `game/kp_move_wide.h`) against fake client slots and entities: every status of `DeclareLevel`, `SetPos` and `Pmove` in its order, a slot's position kept for its connection and its level, the world's callbacks (the user pointer, the water's contents, the floor's surface flags, a trace all in solid, a record the Trace leaves alone), the command and the outputs, an entity number out of range, a `Pmove` from inside a callback, a callback that long-jumps, rounding to the nearest eighth per client, and a player past 16 bits |
+| `unit/test_msgitems.c` | the write log and the item reader of GAMEDATA (`qcommon/msg.c`) with an item reader over an array: every write call logged as passed (a far position, one out of range or not a number), the log emptied, marked by a raw write, a full log or an overflow; every read in item mode narrowed as protocol 32's write narrows it, positions whole as one item or three, the nearest float of eighths no float holds, refusals (another kind, an integer or a coordinate outside 32 bits, a direction out of the table, a refused item, past the last item), a copy of the buffer, and a write read back as its bytes read |
+| `unit/test_svkpnp.c`, `unit/fakes_svkpnp.c`, `unit/fakes_svkpnp.h` | in a build with libkpnp: the units `server/sv_kpnp.c` gives a KPNP client, against a fake library (libkpnp's headers, not its code): GAMEDATA for the game's units on a wide level and protocol 32's bytes otherwise, a unit whose log a raw write spoilt dropped; the units held while the client's level is due: the reliable ones sent after the level in order and kind, each a unit of its own, and the unreliable ones dropped; a unit that fills the buffer exactly held; a held unit that does not fit beside what is held (one byte over included), or is larger than the whole buffer, costing the client its place, never an overflow, with nothing sent once the level is and the client dropped at its send; and the object a wide level makes for the local client puts nothing of another machine's to the library |
+| `unit/test_msg_kpnp.c` | in a build with libkpnp: KPNP's classes, tables and rows (`qcommon/msg_kpnp.c`, with `qcommon/msg.c`) against libkpnp: the server's declarations and the client's bindings name the same fields, as libkpnp's registry has them, and libkpnp takes both; the tables hold every configuration string once; the entity and player rows, the player's text, its wide row and its movement values, the angles, the refusals, the part and light runs and GAMEDATA's units and items come back as written. The player's class follows the level's movement module: `MSG_KpnpClasses (0, 0)` is a level's without a module, `(16, 0)` one whose module declares nothing, and `(3, 16)` the base fields, three values and sixteen state words by name; the state words follow the values in the row |
+| `unit/test_skins.c` | the skin table of an MD2 or MDX file (`client/cl_skins.c`), the part of the client's download check that looks at the file: both headers, a short file, another ident, the counts either side of `MAX_MD2SKINS`, the offset and a table that ends at or past the end of the file |
+| `unit/test_qmath.c` | the shared maths (`game/q_shared.c` and its header, which the renderer compiles too; the macro and the dot product are in the header); it includes `q_shared.h` rather than `fakes.h`, so it does not call `Fake_Reset`. The dot product (its grouping, its rounding to float, no fused multiply-add, signed zeros, overflow, NaN, denormals), the box against a plane in each form (the macro, `BoxOnPlaneSide`, `BoxOnPlaneSide2`: axial and slanted planes, each sign pattern and general type at three distances, a face, edge, corner or point on the plane, a box one rounding step from it, map coordinates, odd normals, a plane at infinity, the cases that give neither side, every type and signbits byte) and `Q_ftol` (halves to even, the values next to them, a double argument, the rounding modes, the ends of the int range); then a fixed-seed sweep of each against the others and against exact arithmetic, with one digest on every compiler. The table of partitions at the top of the file names the case of each, and what is outside the contract |
+| `unit/test_qvec.c` | the shared vector, angle and rotation maths: angle differences, `vectoangles`, `VectorScale`, `VectorDistance`, normalising, cross products, bounds, `AngleVectors`, rotations and planes |
+| `unit/test_qtext.c` | the shared text functions: the two tokenizers (limits, comments, quotes), the case-folding comparisons, `Com_sprintf`, `va`, `kp_strlwr` and the path functions |
+| `unit/test_qinfo.c` | the info strings: reading, removing, setting (every refusal and the 511 and 512 limits in a 512-byte buffer) |
+| `unit/test_qrand.c`, `unit/test_qbytes.c` | the seeded random sequence, and the byte-swap set, `Q_fabs`, `Q_log2` and `Com_PageInMemory` |
+| `unit/test_bsplump.c` | the header and lump table of a map file (`qcommon/bsplump.c`, shared by the collision loader and the renderer's map loader): headers built byte by byte, the length, ident and version as read, every lump inside, past the end, negative, empty, shared or in the header, the 32-bit sums that wrap, whole records and part of one, the record sizes of both layouts, the guard on a count, the little-endian field readers, a BSPX lump by name (`BSP_FindBspx`: none, the first of several and of two of one name, a prefix of a name and a name longer than one, a name of all 24 bytes, a damaged directory, an entry outside the file), and `BSP_FitsOriginal` (each lump at its limit and one record over, lumps inside the file and whole records, the models, faces, lighting and area portals the network test takes); the test stops on any undefined behaviour the sanitizers find |
+| `unit/test_bspx.c` | the BSPX lighting lumps (`ref_gl/gl_bspx.c`, linked on its own). The light grid: grid lumps built byte by byte, each in a buffer of exactly its bytes; every bound of the check (the header, the spacing, origin and size, the node and leaf counts against the bytes left, a leaf's box near `INT_MAX`, its points, a point's count byte, every child and the root), the tree rule (the root a child, a node with two parents, an unreachable node, a chain of 20,000 nodes with no depth cap), the block the grid is laid out in, and the lookup against values worked out by hand (at a point, between points, occluded corners, outside the grid, a leaf that does not hold a corner, the order of a node's eight children, styles merged and style 255 left out, a point that is not a number). The fine lightmaps' records: the lump's length against the faces (a product that wraps in 32 bits), a record read field by field, and each check of a record (a size below 1, a number that is not finite, a row with no direction, samples past the lighting for each count of styles, a point on and just off the lightmap's edges, a point that is not a number); the test stops on any undefined behaviour the sanitizers find |
+| `unit/test_cmbsp.c` | the collision map's decode (`qcommon/cmbsp.c`, with `qcommon/bsplump.c`): map files built byte by byte, damaged ones included, decoded into arrays of exactly the most the decode may write: every fault in the order the lumps are read, each count and field at its limits, the byte order and sign of every field, the node tree, and what a refused decode leaves |
+| `unit/test_qshwin.c`, `unit/test_qshunix.c` | the platform layer both binaries compile (`win32/q_shwin.c`, `unix/q_shunix.c`), on its own platform: the clock (never decreases, counts milliseconds, `curtime`, the first call keeps 16 bits), folders, whether a file is there (on Linux), whether an open file is a file, not a folder (on Linux) or a device (on Windows), the case of a path (on Linux: the names on disk, a missing part, the first `keep` characters, a backslash), the home folder (on Linux: from `HOME`, none without it); on Windows also the renderer's hunk (`ref_gl/q_shwin.c`: a first block of size 0, rounding to 32, zeroed writable memory, the whole reservation and one byte over, `Hunk_End`, the address space given back, begin and free and begin again, and the sizes `Hunk_Alloc` refuses: negative, or too near `INT_MAX` to round, on Linux too). These programs link no fakes: the test supplies `Sys_Error` and `Com_Printf` |
+
+A test file starts with its partition table, a comment listing each function, each partition of its inputs, a representative
+input and the case that covers it, so a reviewer can check the table against the cases. The renderer compiles the same
+`game/q_shared.c`, so there is one copy to test.
 
 To add a unit test:
 
 1. Write `tests/unit/test_<unit>.c`: `#include "acutest.h"` and `"fakes.h"`, one `static void test_...(void)` per case with
    `TEST_CHECK` (the test goes on after a failure) or `TEST_ASSERT` (it stops), and a `TEST_LIST` at the end. Start every
    case with `Fake_Reset ()`, so it does not depend on the one before; each case also runs in its own process.
-2. Add one line to `tests/unit/CMakeLists.txt`: `kp_unit_test(<unit> <the unit's .c files, relative to tests/unit>)`.
+2. Add one line to `tests/unit/CMakeLists.txt`: `kp_unit_test(<unit> <the unit's .c files, relative to tests/unit>)`. A unit that defines what `fakes.c` would (a platform file defines `Sys_Milliseconds`) takes `NOFAKES` after its name: `fakes.c` is not linked, and the test supplies the engine services the unit calls.
 3. When the unit calls an engine function `fakes.c` lacks, the link fails and names it: add the fake to `fakes.c` (keep
    it small, with the test's view in `fakes.h`), not a second copy of the engine's code. A unit that needs a lot of the engine
    is not ready for a unit test: split the part that does not need it into its own file first (as `msg.c` was from
@@ -1213,6 +2088,53 @@ To add a unit test:
 
 The program is built as the engine is (its compiler flags, `-Werror` where CI sets it), so a warning in a test fails the
 build.
+
+## The movement module tests
+
+A movement module (`qcommon/kpmovecode.h`) is one WebAssembly file that the engine runs in place of `Pmove`. The tests run
+two modules (`tests/movecode/`, see its `README.md`), each committed as a C header so that every compiler runs the same
+bytes: the reference module, the engine's own `qcommon/pmove.c` compiled to WebAssembly (`tests/movecode/move_wasm.h`),
+and the example vehicle module (`tests/movecode/vehicle/`, MIT, `vehicle/vehicle_wasm.h`), which declares two movement
+types of its own, 16 (a car) and 17 (a bike), three movement values and a state record. `modfile.py` gives the Python
+tests their bytes (`module_bytes()`, `vehicle_bytes()`).
+
+| Test | What |
+|---|---|
+| `unit.movecode` (`unit/test_movecode.c`) | the movement modules' check and bridge (`qcommon/movecode.c`, `movecode_check.c`) and their runtime seam (`movecode_wamr.c`) on small modules written byte by byte (its table of partitions names the case of each): the check's refusals, the open, a step's outputs and every refusal of one, the runtime's limits (recursion, call depth, a callback left by a long jump), the host calls' argument ranges, a wide step, the values. The declaration (`kp_decl_offset`): each refusal in the header's order (its size, no modes and too many, a mode below 16, above 255 or negative, a mode twice, the counts of values and state words out of range, a record past the memory or over the input and output records, the declaration past the memory, a negative offset), and a module without it as before (it runs every movement type and may write types 0 to 9 only). The state record: in and out, left as the step found it by a trap or a refused output, a float word that is not finite refused (NaN, either infinity) where an integer word of the same bits passes; a declared movement type written out passes, 12 and an undeclared 20 are refused; only the declared values reach the module |
+| `unit.movelevel` (`unit/test_movelevel.c`) | which movement each side runs (`qcommon/movelevel.c`) with the real bridge and runtime: the server with no module, a refused one and a loaded one, the local client, a failed step held in place, a wide step, the values, the local client's records, and the client's choice of the level's movement. The dispatch: a movement type the module declares runs it, any other gives `PM_Step`'s result bit for bit. The owner rule on both sides: a record of another type is read as zeros of this one, and a failed step after a change of type leaves zeros of the new type. `gi.Pmove` in a player's command keeps the record, outside one keeps nothing, and nothing after the server stops |
+| `unit.svmovestate` (`unit/test_svmovestate.c`) | the server's side of the movement state record (`server/sv_movestate.c`, `game/kp_move_state.h`) with the real movelevel and bridge and fake client slots: the extension's name and table, every status of `Get` and `Set` in its order (no module, a bad client, a bad value: a count outside 0 to 64, a NULL pointer, a type outside 0 to 255, a float word the module declares that is not finite), `Get` after a step, and `Set` then a step with a declaring module; a NaN is refused in a float word and kept in an integer word |
+| `unit.movecode_vehicle` (`unit/test_movecode_vehicle.c`) | the example vehicle module through the bridge and runtime: the declaration's layout; the header's bytes against its SHA-256, the module opens and declares types 16 and 17, three values and its state words; a seeded tape of both types (edge records, then generated ones) through a world that is a pure function of the bits of each call's arguments, the record carried from step to step as the server carries it, into one SHA-256 that must be the blessed digest on every compiler, and the same twice on one instance; on a flat floor three cars of different power and weight reach speeds in the order of power to weight; the same commands with the record zeroed at each step end elsewhere; the bike leans into a turn and back upright on the straight; a world whose traces give the largest finite floats leaves every float word finite |
+| `unit.movecode_tape` (`unit/test_movecode_tape.c`) | the determinism test: the reference module runs a tape of 33 edge records (every field at its limits, each movement type, the flags) and 20,000 records from a seeded integer generator, in a world that is a pure function of the bits of each call's arguments (no floating point arithmetic: every float it returns is built from bits and is finite; the number and order of calls are hashed too). The checked outputs of every step and its result go into one SHA-256, which must be the blessed digest on every compiler and platform. It also checks that a second run on the same instance (the memory is restored before each call) and a run on a second instance give the same digest, that a refused step leaves `pm` and `step` as they were, and that the world is pure |
+| `unit.movecode_module` (`movecode/build.py --check`) | the committed modules are up to date, each of them: fails when its sources, the interface header, the stand-in headers or the build's switches changed since its header (`move_wasm.h`, `vehicle/vehicle_wasm.h`) was made (the header records their SHA-256), and where the clang and wasm-ld that made them are installed, rebuilds them and compares; skipped (77) where they are not |
+| `host.movecode_local` (`host/movelocal.py`) | a listen server with no KPNP: the client scene `player_walk` is played with `sv_movement` empty (the scene's hash file holds, and no `move.module` event is logged), with the reference module (the server loads it: one `move.module` event with the module's SHA-256 in the structured log, `home/.kingpin/last-run.log`, and its console line; the local client's prediction misses in no tick the control's does not; the stub game's player's origins are the control's), with a variant of it whose `pm_accelerate` is 5 (loaded; the origins differ from the control's, so the server ran the module; no prediction miss the control does not have, so the client predicted with the same module) and with the module's first byte changed (the refusal is logged with its reason and printed, and the walk is the control's). Linux only, as the client scenes (on Windows `kphost` plays the server scenarios only) |
+
+To bless the tape's digest (after a change of the module, of `qcommon/pmove.c` or of the tape), build and run the test on
+`win32-release`, `linux-gcc` and `linux-clang`: `tape_digest` fails and prints the digest; the three must print one
+digest, which goes into `BLESSED_DIGEST` in `test_movecode_tape.c`, and `win64` is checked with them before a release
+(`kp-checks -Release`). A digest that differs between compilers is a defect in the runtime or the bridge, not a reason to
+bless two. The vehicle module's tape is blessed the same way (after a change of the vehicle module or of its tape):
+`unit.movecode_vehicle`'s `tape_digest` prints its digest, which goes into `BLESSED_DIGEST` in
+`test_movecode_vehicle.c`.
+
+To rebuild the modules: `python tests/movecode/build.py`, which builds both from its table of targets (clang with the
+wasm32 target and wasm-ld 23.1.7 made the headers that are committed). `unit.movecode_module` runs `build.py --check`,
+which checks both and fails on either. Any edit of `qcommon/pmove.c` or `game/q_shared.c`,
+even in a function the module does not use, changes the sources' SHA-256 that `move_wasm.h` records, so run `build.py`
+and commit the new `move_wasm.h` with it; when only its `sources:` line changes, the module is the same.
+
+### A movement module over KPNP
+
+The server offers its module to KPNP clients that offer the movement modules' extension (`NETKPNP_EXT_MOVECODE` in
+`qcommon/net_kpnp.h`); such a client stores it in its game folder under a path made from its SHA-256 and predicts with
+it. The tests are registered only in a build with libkpnp.
+
+| Test | What |
+|---|---|
+| `server.scenario.kpnp_movecode` | the server scenario of that name (see "The server scenarios"): what the server sends a scripted client that offers the extension, and how it refuses one that does not and a protocol 32 client; on Windows x86 too, as every scenario ("On Windows x86") |
+| `server.scenario.kpnp_modes_door` | the same with the example vehicle module, whose declaration makes the server ask for the declaring modules' extension too (`NETKPNP_EXT_MOVEMODES`, `KP_DRAFT_MOVE_MODES_1`): a scripted client that offers it fetches the module and enters, one that offers only the movement modules' extension, as a client built before declaring modules does, is closed at its HELLO, before any level or file, with the sentence that says it needs a newer client |
+| `host.scene.kpnp_vehicle`, `kpnp_vehicle_withheld`, `kpnp_wide_vehicle`, `kpnp_vehicle_bike` | the client scenes of those names (see "The KPNP scenes"): the engine's own client drives the example module's car and bike over KPNP, on a classic and a wide level, and predicts from the state words each snapshot carries without a miss; with the words withheld it misses |
+| `host.kpnp_movecode` (`host/kpnpmove.py`) | the engine program as a dedicated server with the stub game library on the generated content, its module the reference module with `pm_accelerate` 5 (so that a client that predicts with `Pmove` misses), and as clients with the null renderer, on `127.0.0.1` (the server on a port the system picks, as in `host.kpnp_download`): a KPNP client offers the extension, fetches the module into `kpmove/<hex>.wasm` in the game folder it writes to, selects it (its `move.module` event) and flies back and forth (the stub game's players are spectators) with no prediction miss, then is moved 16 units at once by the stub game's `nudge` command and shows a miss (so its misses are counted); a second connection holds the file and fetches nothing; with `cl_movecode 0` the client offers nothing, stores nothing and is closed by the server at its HELLO (reason 3) with the sentence that says what to use; the module's bytes in the client's installed game folder are not held (it fetches them into the folder it writes to); a file of other bytes, and one a byte longer than a module may be, under the store path are neither fetched over nor run, and the client closes (reason 5) naming the module; a protocol 32 client is refused with the same sentence. None of the refused clients enters. Linux only, as `host.kpnp_download`'s generated run; skipped (77) where the engine has no KPNP |
+| `host.kpnp_movecode_demo` (`host/kpnpmove.py --demo`) | the same server; a KPNP client with the module records its walk (`demos/kpnpmove.kpnp`), and another client, in folders that do not hold the module, plays the recording to its end: a demo's play never refuses for its movement, closes nothing and fetches nothing. **Skipped (77) with libkpnp 0.3.0 and earlier**: its demo player ends play of a recording whose server activated an extension the library does not implement (kp-network-protocol issue #1). The skip is taken only for that end (the demo player's "extension" cause and its line) after a recording that passed its checks; any other result fails. The skip goes when the engine's libkpnp carries the fix |
 
 ## Python checks
 
@@ -1232,32 +2154,65 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 ## CI
 
-The two Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with
+Pull requests and pushes to `main` run one quick compiler per platform: the `win32-release` and `linux-gcc` jobs of
+`.github/workflows/build.yml`, and the `Python (tests)` job. The slow compilers, `win64`, `linux-clang`, `linux-asan`
+and `linux-tsan` (a job each, with the same steps as `windows` or `linux`), run only on a version tag (`v*`, a release)
+and on a run started by hand (`workflow_dispatch`, to try a release candidate first). The `Runs` column of the table
+below says which. Before a release, run the Build workflow by hand on the candidate. Each job is named after its
+compiler, `Windows (win64)` or `Linux (linux-asan)` for example, with no matrix, so a job a pull request skips is listed
+under that name too. A pull request also runs `clang-tidy (changed lines)`, a job of its own beside the builds:
+clang-tidy with the repository's `.clang-tidy` on the changed `.c` files, failing on a finding on a line the pull
+request adds or changes; it configures `win32-release` for the generated headers and builds nothing else.
+
+The two Windows jobs (`win32-release`, `win64`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
-retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. The four Linux jobs
+retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. Every job builds the engine
+and the tests with libkpnp (`KP_KPNP_DIR`), checked out at the tag `KPNP_REF` of `.github/workflows/build.yml`, so the
+KPNP scenes and scenarios run there; its "Example downstream" build is without the library, as the shipped builds are,
+so the engine's build without it is compiled too. The four Linux jobs
 (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the
 build (the retail demos show as skipped). Every job runs `ctest -j 4` (the runner's four cores) on the suites that can
 find something there, chosen by label. Label `selftest` marks the test scripts' own tests (`loader.selftest`,
-`loader.coverage`, `host.cldiff`, `server.diff`): Python only, no engine code.
+`loader.coverage`, `host.cldiff`, `server.diff`): Python only, no engine code. Label `prerelease` marks the slow tests of
+rare regressions, which a quicker test covers on every pull request (`loader.qbsp_twins_all`: the twins of the large
+maps, beside `loader.qbsp_twins` on the small ones): the pull requests and `main` leave them out, and a version tag (a
+release) or a run started by hand (`workflow_dispatch`, to try a release candidate first) runs them in a step of their
+own, "Pre-release tests", in the jobs that run the loader tests.
 
-| Job | ctest | Why |
-|---|---|---|
-| `win32-release` | every test | the renderer tests on the shipped build, the loaders on x86 |
-| `win64` | `-LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
-| `linux-gcc` | every test | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
-| `linux-clang` | `-LE 'loader\|worst\|selftest'` | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
-| `linux-asan` | `-LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
-| `linux-tsan` | `-LE 'loader\|worst\|selftest'` | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
+| Job | Runs | ctest | Pre-release tests | Why |
+|---|---|---|---|---|
+| `win32-release` | always | `-LE prerelease` | `-L prerelease` | the renderer tests on the shipped build, the loaders on x86, the server scenarios on x86 (`server.game_library`; every scenario in the pre-release tests) |
+| `win64` | release | `-LE "selftest\|prerelease"` | `-L prerelease -LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
+| `linux-gcc` | always | `-LE prerelease` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
+| `linux-clang` | release | `-LE 'loader\|worst\|selftest'` | | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
+| `linux-asan` | release | `-LE 'selftest\|prerelease'` | `-L prerelease -LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
+| `linux-tsan` | release | `-LE 'loader\|worst\|selftest'` | | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
+
+"always" is every pull request, push to `main`, version tag and run by hand; "release" is a version tag or a run by
+hand. So on a pull request only `linux-gcc`'s `cc=gcc` lines of the client scenes are checked: a change that moves a
+scene's hash is still blessed on `linux-gcc` and `linux-clang` (each adds its own `raw` line), and the clang lines are
+checked on the next release run.
 
 The same run by hand, in a build configured with `-DKP_BUILD_TESTS=ON`, for example
 `ctest --test-dir build/linux-tsan -j 4 --output-on-failure -LE 'loader|worst|selftest'`. The tests can run side by
 side: each writes files of its own (a folder of its own under `build/<preset>/tests/`, or for a loader group its own
 results file in the shared cases folder) and the host plays in a new home folder; on Linux none opens a socket (the
-host's packet queue; the dedicated server starts with `noudp 1`). On Windows only `host.engine_download_loss` opens
-sockets, on 127.0.0.1 (the server's 27940, the relay's 27941 and the clients' own).
+host's packet queue; the dedicated server starts with `noudp 1`) but the KPNP tests (`host.kpnp_download`,
+`host.kpnp_demo`, `host.kpnp_movecode`, `host.kpnp_movecode_demo`, `host.kpnp_peer`), whose engines talk over
+127.0.0.1. On Windows only `host.engine_download_loss` and `host.engine_kpnp_download` open sockets, on 127.0.0.1. Each
+of these servers (and the relay) is on a port the system picks, free when the test starts, so two runs on one machine,
+from two build folders, do not meet.
 
 The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. When a test
 fails in `linux-gcc`, the job plays the client scenes again with `--explain` (it checks out the whole history for that)
 and attaches the field diffs of the failed ones as the artifact `client-scene-field-diffs`, and does the same for the
 server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs the three Python checks on Linux.
+
+Every Windows and Linux job then configures a second build tree, `build/<preset>-downstream`, with the example
+downstream built in (`-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second`), builds it with
+warnings as errors and runs `ctest -L downstream` there: the modules' calls on that compiler and platform
+(`downstream/README.md`). Both builds compile through [ccache](https://ccache.dev/) (the Linux package; on Windows
+the release archive, checked by its SHA-256), within the job only: the second build takes from it every object the
+first compiled from the same preprocessed source and options, and compiles the rest (the modules' files and the files
+that differ without libkpnp or with the modules' list of calls). Its statistics follow the second build in the log.

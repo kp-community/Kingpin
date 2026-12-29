@@ -212,6 +212,13 @@ static int Check_DataUri (const gltf_load_t *in, const cgltf_image *im, const ch
 	return 1;
 }
 
+// a file image that is not there: the slot is drawn without it (the material's factors alone), said once on the real load
+static void Check_ImageMissing (const gltf_load_t *in, const cgltf_image *im, const char *slot, const cgltf_material *m, const char *path)
+{
+	if (!in->arena->sizing)
+		RM_Diag (RMD_IGNORED, in->label, 0, "image '%s' (%s of material '%s'): %s not found (drawn without it)", im->name ? im->name : "?", slot, m->name ? m->name : "?", path);
+}
+
 // an image file beside the model, through the file system; *mt: its file name's type when the file gives none
 static int Check_ImageFile (const gltf_load_t *in, const cgltf_image *im, const char *slot, const cgltf_material *m, const char **mt)
 {
@@ -224,7 +231,7 @@ static int Check_ImageFile (const gltf_load_t *in, const cgltf_image *im, const 
 	if (!im->mime_type)
 		*mt = dot && !_stricmp (dot, ".png") ? "image/png" : dot && (!_stricmp (dot, ".jpg") || !_stricmp (dot, ".jpeg")) ? "image/jpeg" : NULL;
 	if (ri.FS_LoadFile (gp, NULL) <= 0)
-		return Gltf_LoadFail (in, "image '%s' (%s of material '%s'): %s not found", im->name ? im->name : "?", slot, m->name ? m->name : "?", gp);
+		Check_ImageMissing (in, im, slot, m, gp);
 	return 1;
 }
 

@@ -1,0 +1,69 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * movecode.h: movement modules (the interface in kpmovecode.h): the check of a module's bytes, an instance of one, and one
+ * movement step run in it in place of Pmove.
+ *
+ * movecode_check.c checks bytes and names a module's stored file, with no runtime; movecode.c runs a module through the
+ * runtime seam (movecode_rt.h). Nothing here reads a file or prints: a refusal is returned with its reason in why (at
+ * most whysize bytes, always terminated), and an instance belongs to whoever opened it, until Movecode_Close.
+ *
+ * qcommon.h comes first: this header needs its types.
+ */
+#ifndef MOVECODE_H
+#define MOVECODE_H
+
+#include "sha256.h"
+
+#define MOVECODE_STORE_ID	24		// the bytes of a module's SHA-256 its stored file's name carries, in hex
+
+typedef struct movecode_s movecode_t;
+
+// whether data (length bytes) is a module this engine runs: WebAssembly 1.0 with exactly the imports, exports, memory and
+// globals kpmovecode.h names, every count and size inside the buffer. false: why says what is wrong
+qboolean	Movecode_Check (const byte *data, int length, char *why, int whysize);
+
+// an instance of the module in data, checked (Movecode_Check), loaded by the runtime and ready to run; data is not kept.
+// NULL: why says why
+movecode_t	*Movecode_Open (const byte *data, int length, char *why, int whysize);
+
+// frees an instance (NULL is allowed)
+void		Movecode_Close (movecode_t *m);
+
+// one movement step in m, as PM_Step (pm, step) would take it: the module's memory is restored, pm's state and command,
+// step->snap_nearest, step->values and on a wide step the position and velocity in step->wide are given to it, its
+// traces and point contents are pm's, and what it writes is checked (on a wide step against the 32-bit range) before
+// anything of pm or step is written. false (pm and step left as they were): the call trapped or what it wrote was
+// refused; why says which
+qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize);
+
+// whether a step of movement type pm_type runs in m: a type it declares, or any for a module that declares none
+qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
+
+// the movement values m reads (*values) and its state record's words (*words), as it declares them; KPM_NUM_VALUES and
+// 0 for a module that declares none
+void		Movecode_Records (const movecode_t *m, int *values, int *words);
+
+// the first of words (PM_STATE_WORDS) that m declares a float and that is not a finite number; -1 for none
+int			Movecode_StateRefused (const movecode_t *m, const int *words);
+
+// whether m declares its movement types and state record (kpmovecode.h's KPM_EXPORT_DECL_OFFSET)
+qboolean	Movecode_Declares (const movecode_t *m);
+
+// the game-relative path a module with this SHA-256 is stored under: "kpmove/" and the hex of the hash's first
+// MOVECODE_STORE_ID bytes, ".wasm"; size (path's) is at least MAX_QPATH
+void		Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size);
+
+#endif

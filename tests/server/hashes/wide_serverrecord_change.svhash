@@ -1,0 +1,10 @@
+svhash 1
+scenario sha256=5098495ea645755712db8a889149cf6fa72963571d53e2129b92d7853ea6afe6
+content generated
+game stub
+reference preset=linux-gcc
+set profile=b7ae7c39a09804af wake=any
+wire clients=1 ticks=62 all=d879c06385053d52 per=1:d879c06385053d52 blocks=397cab4d817da1eb5affe3b0e3b0
+state ticks=62 q=0f6af48baa648027 ev=841cd2dfb10888ab blocks=bbdd978549f5ce17e59815d0bc2e
+trace ticks=62 calls=439 ge=04483dbc31a4684f gi=a87c03bcd7891640 blocks=8a35947586cb9b7798db98db6a6a
+file demos/widechange.dm2 sha256=8d140b8fe10861e5

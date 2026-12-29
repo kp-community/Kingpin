@@ -186,6 +186,15 @@ def png_refusal_cases() -> Iterator[Case]:
         "png",
         Refuse(CHUNK),
     )
+    tail = good[:-12] + (2).to_bytes(4, "big") + b"tEXt" + b"kv"
+    yield decoded(
+        "img.png.last_chunk_without_checksum",
+        "IMG-REP",
+        "a PNG whose last chunk has its header and data but no checksum, with 10 bytes left from its start",
+        tail,
+        "png",
+        Refuse(r"^PNG chunk not known$"),
+    )
     yield decoded(
         "img.png.cut_after_header",
         "IMG-REP",

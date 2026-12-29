@@ -64,10 +64,11 @@ static void ML_ToModelSpace (const float *world_dir, float *model_dir)
 ML_Gather
 
 Collects the lights of the current entity's model: the strongest static lights of its lighting data first (at most rm_bml_static),
-then the dynamic lights that reach sample_origin, up to rm_bml_max in all. ML_VertexLight and the GPU path read the arrays.
+then the dynamic lights that reach sample_origin, up to rm_bml_max in all. sample_origin is the light point: the entity's origin, or
+the lighting origin of its pose. ML_VertexLightNormal and the GPU path read the arrays.
 =================
 */
-void ML_Gather (vec3_t sample_origin)
+void ML_Gather (const float *sample_origin)
 {
 	entity_t				*ent = currententity;
 	const model_lighting_t	*lighting = &ent->model_lighting;
@@ -81,7 +82,7 @@ void ML_Gather (vec3_t sample_origin)
 		ml_top_index[i] = -1;
 		VectorClear (ml_top_dir[i]);
 	}
-	VectorCopy (ent->origin, ml_last_origin);
+	VectorCopy (sample_origin, ml_last_origin);
 	VectorCopy (ent->angles, ml_last_angles);
 	ml_top_count = 0;
 	ml_count = 0;
@@ -98,7 +99,7 @@ void ML_Gather (vec3_t sample_origin)
 	{
 		float	from_light[3], dist, strength;
 
-		VectorSubtract (ent->origin, lighting->light_orgs[i], from_light);
+		VectorSubtract (sample_origin, lighting->light_orgs[i], from_light);
 		dist = VectorNormalize (from_light);
 		strength = (lighting->light_intensities[i] - dist) * 0.003921569f;
 		for (rank = 0; rank < 3; rank++)
@@ -142,7 +143,7 @@ void ML_Gather (vec3_t sample_origin)
 		else
 			VectorCopy (lighting->light_colors[light], ml_colors[slot]);
 
-		VectorSubtract (lighting->light_orgs[light], ent->origin, static_dir);
+		VectorSubtract (lighting->light_orgs[light], sample_origin, static_dir);
 		dist = VectorNormalize (static_dir);
 		ml_intensity[slot] = dist / lighting->light_intensities[light];		// the fraction of the radius the model is away
 		ML_ToModelSpace (static_dir, ml_dirs[slot]);
@@ -164,8 +165,8 @@ void ML_Gather (vec3_t sample_origin)
 		{
 			float	light_origin[3], to_light[3], dist, strength;
 
-			// a light at the model's origin is the muzzle flash, which ML_PostSetup adds
-			if (dlight->origin[0] == ent->origin[0] && dlight->origin[1] == ent->origin[1] && dlight->origin[2] == ent->origin[2])
+			// a light at the model's light point is the muzzle flash, which ML_PostSetup adds
+			if (dlight->origin[0] == sample_origin[0] && dlight->origin[1] == sample_origin[1] && dlight->origin[2] == sample_origin[2])
 				continue;
 
 			// a light is taken to be 30 units higher for the weapon model, which is drawn at the view's height
@@ -197,11 +198,13 @@ void ML_Gather (vec3_t sample_origin)
 =================
 ML_PostSetup
 
-Works out the extra lighting rules for ent once per draw. Not for the entity flags 0x42 (RF_VIEWERMODEL, RF_FRAMELERP). glow_pulse is
-the pulse of an RF_GLOW entity and glow_floor the fraction of the colour it never goes below.
+Works out the extra lighting rules for ent once per draw. Not for the entity flags 0x42 (RF_VIEWERMODEL, RF_FRAMELERP). light_origin is
+the light point (the entity's origin, or the lighting origin of its pose): the world light under it gives the floor, and a weapon's
+flash is the one within 60 units of it. glow_pulse is the pulse of an RF_GLOW entity and glow_floor the fraction of the colour it
+never goes below.
 =================
 */
-void ML_PostSetup (const entity_t *ent, float glow_pulse, float glow_floor)
+void ML_PostSetup (const entity_t *ent, const float *light_origin, float glow_pulse, float glow_floor)
 {
 	int		c, i;
 
@@ -219,7 +222,10 @@ void ML_PostSetup (const entity_t *ent, float glow_pulse, float glow_floor)
 		}
 		else
 		{
-			R_LightPointGround (((entity_t *)ent)->origin, 1024, ml_post.floor_color);
+			vec3_t	point;
+
+			VectorCopy (light_origin, point);
+			R_LightPointGround (point, 1024, ml_post.floor_color);
 			ml_post.floor_k = 0.5f;
 		}
 	}
@@ -231,13 +237,13 @@ void ML_PostSetup (const entity_t *ent, float glow_pulse, float glow_floor)
 
 		for (i = 0; i < r_newrefdef.num_dlights; i++, dl++)
 		{
-			int		on_model = dl->origin[0] == ent->origin[0] && dl->origin[1] == ent->origin[1] && dl->origin[2] == ent->origin[2];
+			int		on_model = dl->origin[0] == light_origin[0] && dl->origin[1] == light_origin[1] && dl->origin[2] == light_origin[2];
 
 			if (!on_model && (ent->flags & RF_WEAPONMODEL) && dl->color[0] == 1.0f && dl->color[1] == 0.6f && dl->color[2] == 0.23f)
 			{
 				vec3_t	apart;
 
-				VectorSubtract (ent->origin, dl->origin, apart);
+				VectorSubtract (light_origin, dl->origin, apart);
 				on_model = VectorLength (apart) <= 60;
 			}
 			if (on_model)
@@ -305,41 +311,25 @@ void ML_PostFinish (float *color)
 
 /*
 =================
-ML_VertexLight
+ML_VertexLightNormal
 
 The colour of pose vertex vert from the lights ML_Gather collected, into OutVertexColors[vert] (once per vertex per model draw).
-normal_a and normal_b are the normal indexes of the two frames, blend the weight of normal_b.
+normal is the vertex's unit normal in the model's space.
 =================
 */
-float ML_VertexLight (int vert, int normal_a, int normal_b, float blend)
+void ML_VertexLightNormal (int vert, const float *normal)
 {
-	static const float	zero_dir[3] = {0, 0, 0};
-	float				*color, normal[3], length;
-	const float			*dir_a, *dir_b;
-	int					light, c;
+	float	*color;
+	int		light, c;
 
 	if (vert < 0 || vert >= RM_MAX_POSEVERTS)
-		return 1;
+		return;
 	if (LightVertsDone[vert])
-		return 1;
+		return;
 	LightVertsDone[vert] = 1;
 
 	color = OutVertexColors[vert];
 	color[0] = color[1] = color[2] = rm_lfv_ambient;
-
-	dir_a = (normal_a >= 0 && normal_a < NUMVERTEXNORMALS) ? r_avertexnormals[normal_a] : zero_dir;
-	dir_b = (normal_b >= 0 && normal_b < NUMVERTEXNORMALS) ? r_avertexnormals[normal_b] : zero_dir;
-	for (c = 0; c < 3; c++)
-		normal[c] = dir_a[c] * (1.0f - blend) + dir_b[c] * blend;
-	length = (float)sqrt (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
-	if (length > 0)
-	{
-		length = 1.0f / length;
-		normal[0] *= length;
-		normal[1] *= length;
-		normal[2] *= length;
-	}
-
 	for (light = 0; light < ml_count && light < 12; light++)
 	{
 		float	facing = ml_dirs[light][0] * normal[0] + ml_dirs[light][1] * normal[1] + ml_dirs[light][2] * normal[2];
@@ -356,7 +346,6 @@ float ML_VertexLight (int vert, int normal_a, int normal_b, float blend)
 		if (color[c] > 1)
 			color[c] = 1;
 	ML_PostFinish (color);
-	return 1;
 }
 
 /*

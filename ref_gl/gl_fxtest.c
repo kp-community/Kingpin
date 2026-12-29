@@ -110,7 +110,7 @@ static void FT_Begin (int inheritfunc)
 	}
 	GL_EnableMultitexture (false);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
-	R_SetupGL ();
+	R_SetupGL (R_ZFAR);
 	qglEnable (GL_SCISSOR_TEST);
 	qglScissor (0, vid.height - FT_H, FT_W, FT_H);
 	qglDepthRange (0, 1);

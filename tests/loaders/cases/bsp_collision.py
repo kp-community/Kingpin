@@ -25,12 +25,17 @@ from loaders.formats import bsp
 
 INT_MAX, INT_MIN = 0x7FFFFFFF, -0x80000000
 MASK32 = 0xFFFFFFFF
-BOX_TREE = r"Not enough room for box tree"
 
 
 def loads(name: str, part: str, doc: str, b: bsp.Bsp, *, fields: dict[str, str] | None = None) -> Case:
     """a map the collision loader takes, with the values the map says it has (and the values the case names)"""
     return Case(name, part, doc, b.build(), None, "accept", engine=Ok(fields or {}), bsp=b)
+
+
+def loads_past(name: str, part: str, doc: str, b: bsp.Bsp) -> Case:
+    """a map past what Kingpin 1.21's collision loader takes, which this one takes (its arrays are sized from the
+    file)"""
+    return replace(loads(name, part, doc, b), was="drop")
 
 
 def refuses(name: str, part: str, doc: str, b: bsp.Bsp, msg: str, *, was: str = "accept-unsafe") -> Case:
@@ -85,25 +90,26 @@ def grow_visibility(b: bsp.Bsp, n: int) -> None:
     b.visibility = struct.pack("<i", 0) + bytes(n - 4)
 
 
-# lump: its limit, the most it can hold and still load (the collision map needs room for the box hull: 6 nodes, 1 brush,
-# 6 brush sides, 12 planes, 1 leaf and 1 leaf brush), how the count is made, and the refusal over the limit
-LIMITS: tuple[tuple[str, int, int, Callable[[bsp.Bsp, int], None], str], ...] = (
-    ("texinfo", bsp.MAX_MAP_TEXINFO, bsp.MAX_MAP_TEXINFO, grow_texinfo, r"too many surfaces"),
-    ("planes", bsp.MAX_MAP_PLANES, bsp.MAX_MAP_PLANES - 12, grow_planes, r"too many planes"),
-    ("nodes", bsp.MAX_MAP_NODES, bsp.MAX_MAP_NODES - 6, grow_nodes, r"too many nodes"),
-    ("brushes", bsp.MAX_MAP_BRUSHES, bsp.MAX_MAP_BRUSHES - 1, grow_brushes, r"too many brushes"),
-    ("leafbrushes", bsp.MAX_MAP_LEAFBRUSHES, bsp.MAX_MAP_LEAFBRUSHES - 1, grow_leafbrushes, r"too many leafbrushes"),
-    ("brushsides", bsp.MAX_MAP_BRUSHSIDES, bsp.MAX_MAP_BRUSHSIDES - 6, grow_brushsides, r"too many planes"),
-    ("leafs", bsp.MAX_MAP_LEAFS, bsp.MAX_MAP_LEAFS - 1, grow_leafs, r"too many planes"),
-    ("areaportals", bsp.MAX_MAP_AREAPORTALS, bsp.MAX_MAP_AREAPORTALS, grow_areaportals, r"too many area portals"),
-    ("areas", bsp.MAX_MAP_AREAS, bsp.MAX_MAP_AREAS, grow_areas, r"too many areas"),
-    ("models", bsp.MAX_MAP_MODELS, bsp.MAX_MAP_MODELS, grow_models, r"too many models"),
-    ("visibility", bsp.MAX_MAP_VISIBILITY, bsp.MAX_MAP_VISIBILITY, grow_visibility, r"too large visibility lump"),
+# lump: Kingpin 1.21's limit, the most its collision map held and still had room for the box hull (6 nodes, 1 brush,
+# 6 brush sides, 12 planes, 1 leaf and 1 leaf brush), and how the count is made. This loader sizes its arrays from the
+# file, with the box hull's room after them.
+LIMITS: tuple[tuple[str, int, int, Callable[[bsp.Bsp, int], None]], ...] = (
+    ("texinfo", bsp.MAX_MAP_TEXINFO, bsp.MAX_MAP_TEXINFO, grow_texinfo),
+    ("planes", bsp.MAX_MAP_PLANES, bsp.MAX_MAP_PLANES - 12, grow_planes),
+    ("nodes", bsp.MAX_MAP_NODES, bsp.MAX_MAP_NODES - 6, grow_nodes),
+    ("brushes", bsp.MAX_MAP_BRUSHES, bsp.MAX_MAP_BRUSHES - 1, grow_brushes),
+    ("leafbrushes", bsp.MAX_MAP_LEAFBRUSHES, bsp.MAX_MAP_LEAFBRUSHES - 1, grow_leafbrushes),
+    ("brushsides", bsp.MAX_MAP_BRUSHSIDES, bsp.MAX_MAP_BRUSHSIDES - 6, grow_brushsides),
+    ("leafs", bsp.MAX_MAP_LEAFS, bsp.MAX_MAP_LEAFS - 1, grow_leafs),
+    ("areaportals", bsp.MAX_MAP_AREAPORTALS, bsp.MAX_MAP_AREAPORTALS, grow_areaportals),
+    ("areas", bsp.MAX_MAP_AREAS, bsp.MAX_MAP_AREAS, grow_areas),
+    ("models", bsp.MAX_MAP_MODELS, bsp.MAX_MAP_MODELS, grow_models),
+    ("visibility", bsp.MAX_MAP_VISIBILITY, bsp.MAX_MAP_VISIBILITY, grow_visibility),
 )
 
 
 def limit_cases() -> Iterator[Case]:
-    for lump, limit, fits, grow, msg in LIMITS:
+    for lump, limit, fits, grow in LIMITS:
         counts = {"largest": fits, "box_tree": fits + 1, "at_limit": limit, "over": limit + 1}
         unit = "bytes" if lump == "visibility" else lump
         for label, n in counts.items():
@@ -115,18 +121,39 @@ def limit_cases() -> Iterator[Case]:
             grow(b, n)
             name = f"bsp.cm.{lump}_{label}"
             if label == "largest":
-                yield loads(name, "BSP-CM-01", f"{n} {unit}, the most the collision map holds", b)
+                yield loads(name, "BSP-CM-01", f"{n} {unit}, the most Kingpin 1.21's collision map holds", b)
+            elif lump == "models" and label == "over":
+                yield refuses(name, "BSP-CM-01", f"{n} {unit}, one over the limit", b, r"too many models", was="drop")
             elif label == "over":
-                yield refuses(name, "BSP-CM-01", f"{n} {unit}, one over the limit of the format", b, msg, was="drop")
+                yield loads_past(name, "BSP-CM-01", f"{n} {unit}, one over Kingpin 1.21's limit", b)
             else:
-                yield refuses(
-                    name,
-                    "BSP-CM-01",
-                    f"{n} {unit}: within the limit of the format, but without room for the box hull",
-                    b,
-                    BOX_TREE,
-                    was="drop",
-                )
+                yield loads_past(name, "BSP-CM-01", f"{n} {unit}: past the room Kingpin 1.21 left for the box hull", b)
+
+
+def qbsp_wide() -> bsp.Bsp:
+    """minimal() in the QBSP layout with a number above 65,535 in each field that widens: 70,001 planes, brushes and
+    areas; the node on plane 70,000; leaf 1 in cluster 70,000 (the visibility lump has 70,001 clusters) and area
+    70,000; leaf 0's one leaf brush at 70,000, naming brush 70,000, whose one side is on plane 70,000"""
+    b = bsp.parse(bsp.twin(bsp.minimal().build()))
+    b.planes = b.planes + [b.planes[0]] * (70001 - len(b.planes))
+    b.nodes[0].planenum = 70000
+    b.areas = [bsp.Area(0, 0)] * 70001
+    b.visibility = bsp.visibility(70001)
+    b.leafs[1].cluster, b.leafs[1].area = 70000, 70000
+    b.leafbrushes = [0] * 70000 + [70000]
+    b.leafs[0].firstleafbrush = 70000
+    b.brushsides = [bsp.QBrushside(70000, -1)]
+    b.brushes = [b.brushes[0]] * 70000 + [bsp.Brush(0, 1, bsp.CONTENTS_SOLID)]
+    return b
+
+
+def qbsp_cases() -> Iterator[Case]:
+    doc = "a QBSP map with a number above 65,535 in each widened field"
+    yield loads_past("bsp.cm.qbsp_wide", "BSP-CM-01", doc, qbsp_wide())
+    b = bsp.parse(bsp.twin(bsp.minimal().build()))
+    b.leafs[1].cluster = INT_MAX - 31
+    doc = "a QBSP leaf in cluster INT_MAX - 31: the cluster count would pass INT_MAX - 31, past what a row can hold"
+    yield refuses("bsp.cm.qbsp_cluster_count", "BSP-CM-01", doc, b, r"Map leaf 1 has a bad cluster, area or brushes")
 
 
 # ---- brushes and their sides (BSP-CM-02) ----
@@ -405,10 +432,24 @@ def leaf_cases() -> Iterator[Case]:
             b,
             r"Map leaf 1 has a bad cluster, area or brushes",
         )
-    far = bsp.minimal()
-    far.leafs[1].cluster = 0x7FFF
+    last = bsp.minimal()
+    last.visibility = b""
+    last.leafs[1].cluster = len(last.leafs) - 1
     yield loads(
-        "bsp.cm.leaf_cluster_far_without_visibility", "BSP-LEAF-01", "a leaf in cluster 32767, no visibility", far
+        "bsp.cm.leaf_cluster_last_without_visibility",
+        "BSP-LEAF-01",
+        f"a leaf in cluster {len(last.leafs) - 1}, one below the leaf count, no visibility",
+        last,
+    )
+    far = bsp.minimal()
+    far.visibility = b""
+    far.leafs[1].cluster = len(far.leafs)
+    yield refuses(
+        "bsp.cm.leaf_cluster_far_without_visibility",
+        "BSP-LEAF-01",
+        f"a leaf in cluster {len(far.leafs)}, the leaf count, no visibility",
+        far,
+        r"Map leaf 1 has a bad cluster, area or brushes",
     )
 
 
@@ -500,13 +541,8 @@ def node_cases() -> Iterator[Case]:
     yield loads("bsp.cm.node_depth_limit", "BSP-NODE-02", f"a node with {bsp.MAX_NODE_DEPTH} ancestors, the most", deep)
     deeper = bsp.minimal()
     bsp.node_chain(deeper, bsp.MAX_NODE_DEPTH + 2)
-    yield refuses(
-        "bsp.cm.node_depth_over",
-        "BSP-NODE-02",
-        f"a node with {bsp.MAX_NODE_DEPTH + 1} ancestors",
-        deeper,
-        r"Map nodes are not a tree",
-    )
+    doc = f"a node with {bsp.MAX_NODE_DEPTH + 1} ancestors (the tree's depth has no limit)"
+    yield loads_past("bsp.cm.node_depth_over", "BSP-NODE-02", doc, deeper)
     shapes = {
         "child_is_count": ("a node child that is the node count", [[1, -1]], r"Map node 0 has a bad child"),
         "child_far": ("a node child of 40000", [[40000, -1]], r"Map node 0 has a bad child"),
@@ -628,5 +664,6 @@ def cases() -> Iterator[Case]:
         node_cases,
         visibility_cases,
         model_cases,
+        qbsp_cases,
     ):
         yield from part()

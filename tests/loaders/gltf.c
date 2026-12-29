@@ -64,6 +64,30 @@ static void PutDiag (void)
 		fputc ('-', out);
 }
 
+// the file image each slot of each material will be read from (base colour, metallic-roughness, emissive, normal, occlusion)
+static void PutImageFiles (const rmodel_t *rm)
+{
+	int	i, t;
+
+	fprintf (out, " imgfiles=");
+	for (i = 0; i < rm->num_materials; i++)
+	{
+		fputs (i ? ";" : "", out);
+		for (t = 0; t < RM_TEX_SLOTS; t++)
+		{
+			const char	*path = rm->materials[i].src_path[t];
+
+			fputs (t ? "," : "", out);
+			if (path[0])
+				Put (path);
+			else
+				fputc ('-', out);
+		}
+	}
+	if (!rm->num_materials)
+		fputc ('-', out);
+}
+
 static void PutModel (const rmodel_t *rm)
 {
 	int		i, j;
@@ -123,6 +147,7 @@ static void PutModel (const rmodel_t *rm)
 	}
 	if (!rm->num_materials)
 		fputc ('-', out);
+	PutImageFiles (rm);
 	fprintf (out, " emitters=");
 	for (i = 0; i < rm->num_emitters; i++)
 	{

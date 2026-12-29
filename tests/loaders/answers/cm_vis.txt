@@ -1,0 +1,92 @@
+cm.vis.out_of_range 0 load ok checksum=3255993950
+cm.vis.out_of_range 1 pvs row=0000
+cm.vis.out_of_range 2 phs row=0000
+cm.vis.out_of_range 3 pvs row=0000
+cm.vis.out_of_range 4 phs row=0000
+cm.vis.out_of_range 5 pvs row=0000
+cm.vis.out_of_range 6 phs row=0000
+cm.vis.out_of_range 7 pvs row=0000
+cm.vis.out_of_range 8 phs row=0000
+cm.vis.literal 0 load ok checksum=3255993950
+cm.vis.literal 1 pvs row=aaff
+cm.vis.literal 2 pvs row=7788
+cm.vis.literal 3 pvs row=7788
+cm.vis.runs 0 load ok checksum=3255993950
+cm.vis.runs 1 pvs row=ccdd
+cm.vis.runs 2 pvs row=00ee
+cm.vis.runs 3 pvs row=0000
+cm.vis.runs 4 pvs row=0000
+cm.vis.lump_end 0 load ok checksum=3255993950
+cm.vis.lump_end 1 pvs row=aa00
+cm.vis.lump_end 2 pvs row=0000
+cm.vis.lump_ends_after_literal 0 load ok checksum=1474089852
+cm.vis.lump_ends_after_literal 1 pvs row=aa00
+cm.vis.lump_ends_after_literal 2 phs row=aa00
+cm.vis.phs 0 load ok checksum=3255993950
+cm.vis.phs 1 phs row=1122
+cm.vis.phs 2 pvs row=aaff
+cm.vis.phs 3 phs row=3344
+cm.vis.rows_of_one 0 load ok checksum=2769011492
+cm.vis.rows_of_one 1 pvs row=01
+cm.vis.rows_of_one 2 phs row=01
+cm.vis.rows_of_eight 0 load ok checksum=164954489
+cm.vis.rows_of_eight 1 pvs row=01
+cm.vis.rows_of_eight 2 phs row=01
+cm.vis.rows_of_nine 0 load ok checksum=3097268108
+cm.vis.rows_of_nine 1 pvs row=0108
+cm.vis.rows_of_nine 2 phs row=0108
+cm.vis.rows_of_most 0 load ok checksum=3062145427
+cm.vis.rows_of_most 1 pvs row=len4096:7601ad4a28eb686d:01080f161d242b323940474e555c636a.01080f161d242b323940474e555c636a
+cm.vis.rows_of_most 2 phs row=len4096:7601ad4a28eb686d:01080f161d242b323940474e555c636a.01080f161d242b323940474e555c636a
+cm.vis.fewer_clusters 0 load ok checksum=1997434464
+cm.vis.fewer_clusters 1 pvs row=a5
+cm.vis.fewer_clusters 2 pvs row=a5
+cm.vis.fewer_clusters 3 pvs row=00
+cm.hv.leaf 0 load ok checksum=440165867
+cm.hv.leaf 1 hvis vis=0
+cm.hv.leaf 2 hvis vis=1
+cm.hv.leaf 3 hvis vis=0
+cm.hv.node 0 load ok checksum=440165867
+cm.hv.node 1 hvis vis=1
+cm.hv.node 2 hvis vis=1
+cm.hv.node 3 hvis vis=1
+cm.hv.node 4 hvis vis=0
+cm.hv.node 5 hvis vis=1
+cm.hv.world_model 0 load ok checksum=665829811
+cm.hv.world_model 1 hvis vis=1
+cm.hv.world_model 2 hvis vis=0
+cm.hv.world_model 3 hvis vis=1
+cm.lc.leaves 0 load ok checksum=3255993950
+cm.lc.leaves 1 cluster n=-1
+cm.lc.leaves 2 cluster n=-1
+cm.lc.leaves 3 cluster n=0
+cm.lc.leaves 4 cluster n=1
+cm.lc.leaves 5 cluster n=8
+cm.lc.leaves 6 area n=0
+cm.lc.leaves 7 area n=0
+cm.lc.leaves 8 area n=0
+cm.lc.refused 0 load ok checksum=3255993950
+cm.lc.refused 1 cluster drop=1 msg="CM_LeafCluster: bad number"
+cm.lc.refused 2 cluster drop=1 msg="CM_LeafCluster: bad number"
+cm.lc.refused 3 area drop=1 msg="CM_LeafArea: bad number"
+cm.lc.refused 4 area drop=1 msg="CM_LeafArea: bad number"
+cm.im.models 0 load ok checksum=1852309126
+cm.im.models 1 inline mins=c2040000,c1100000,c2820000 maxs=42040000,41100000,42820000 origin=00000000,00000000,00000000 head=115
+cm.im.models 2 inline mins=c1880000,c1880000,c1880000 maxs=41880000,41880000,41880000 origin=00000000,00000000,00000000 head=-19
+cm.im.refused 0 load ok checksum=1852309126
+cm.im.refused 1 inline drop=1 msg="CM_InlineModel: bad name"
+cm.im.refused 2 inline drop=1 msg="CM_InlineModel: bad name"
+cm.im.refused 3 inline drop=1 msg="CM_InlineModel: bad number: *, map 'MAP' has 3 brush models"
+cm.im.refused 4 inline drop=1 msg="CM_InlineModel: bad number: *0, map 'MAP' has 3 brush models"
+cm.im.refused 5 inline drop=1 msg="CM_InlineModel: bad number: *3, map 'MAP' has 3 brush models"
+cm.im.refused 6 inline drop=1 msg="CM_InlineModel: bad number: *-1, map 'MAP' has 3 brush models"
+cm.im.refused 7 inline drop=1 msg="CM_InlineModel: bad number: *abc, map 'MAP' has 3 brush models"
+cm.im.atoi 0 load ok checksum=1852309126
+cm.im.atoi 1 inline mins=c2040000,c1100000,c2820000 maxs=42040000,41100000,42820000 origin=00000000,00000000,00000000 head=115
+cm.im.atoi 2 inline mins=c2040000,c1100000,c2820000 maxs=42040000,41100000,42820000 origin=00000000,00000000,00000000 head=115
+cm.im.atoi 3 inline mins=c2040000,c1100000,c2820000 maxs=42040000,41100000,42820000 origin=00000000,00000000,00000000 head=115
+cm.im.atoi 4 inline mins=c2040000,c1100000,c2820000 maxs=42040000,41100000,42820000 origin=00000000,00000000,00000000 head=115
+cm.cnt.room 0 load ok checksum=1852309126
+cm.cnt.room 1 counts clusters=0 models=3 entlen=29 entsha=793936e8d0fb2772 texinfo=107
+cm.sf.room 0 load ok checksum=1852309126
+cm.sf.room 1 surfaces n=107 s0=t2/fl_px:t2/fl_px:0:0 s1=t2/fl_nx:t2/fl_nx:0:0 s2=t2/fl_py:t2/fl_py:0:0 s3=t2/fl_ny:t2/fl_ny:0:0 s4=t2/fl_pz:t2/fl_pz:0:0 s5=t2/fl_nz:t2/fl_nz:0:0 s6=t2/ce_px:t2/ce_px:0:0 s7=t2/ce_nx:t2/ce_nx:0:0 s8=t2/ce_py:t2/ce_py:0:0 s9=t2/ce_ny:t2/ce_ny:0:0 s10=t2/ce_pz:t2/ce_pz:0:0 s11=t2/ce_nz:t2/ce_nz:0:0 s12=t2/wnx_px:t2/wnx_px:0:0 s13=t2/wnx_nx:t2/wnx_nx:0:0 s14=t2/wnx_py:t2/wnx_py:0:0 s15=t2/wnx_ny:t2/wnx_ny:0:0 s16=t2/wnx_pz:t2/wnx_pz:0:0 s17=t2/wnx_nz:t2/wnx_nz:0:0 s18=t2/wpx_px:t2/wpx_px:0:0 s19=t2/wpx_nx:t2/wpx_nx:0:0 s20=t2/wpx_py:t2/wpx_py:0:0 s21=t2/wpx_ny:t2/wpx_ny:0:0 s22=t2/wpx_pz:t2/wpx_pz:0:0 s23=t2/wpx_nz:t2/wpx_nz:0:0 s24=t2/wny_px:t2/wny_px:0:0 s25=t2/wny_nx:t2/wny_nx:0:0 s26=t2/wny_py:t2/wny_py:0:0 s27=t2/wny_ny:t2/wny_ny:0:0 s28=t2/wny_pz:t2/wny_pz:0:0 s29=t2/wny_nz:t2/wny_nz:0:0 s30=t2/wpy_px:t2/wpy_px:0:0 s31=t2/wpy_nx:t2/wpy_nx:0:0 s32=t2/wpy_py:t2/wpy_py:0:0 s33=t2/wpy_ny:t2/wpy_ny:0:0 s34=t2/wpy_pz:t2/wpy_pz:0:0 s35=t2/wpy_nz:t2/wpy_nz:0:0 s36=t2/w_px:t2/w_px:0:0 s37=t2/w_nx:t2/w_nx:0:0 s38=t2/w_py:t2/w_py:0:0 s39=t2/w_ny:t2/w_ny:0:0 s40=t2/w_pz:t2/w_pz:0:0 s41=t2/w_nz:t2/w_nz:0:0 s42=t2/l_px:t2/l_px:0:0 s43=t2/l_nx:t2/l_nx:0:0 s44=t2/l_py:t2/l_py:0:0 s45=t2/l_ny:t2/l_ny:0:0 s46=t2/l_pz:t2/l_pz:0:0 s47=t2/l_nz:t2/l_nz:0:0 s48=t2/p_px:t2/p_px:0:0 s49=t2/p_nx:t2/p_nx:0:0 s50=t2/p_py:t2/p_py:0:0 s51=t2/p_ny:t2/p_ny:0:0 s52=t2/p_pz:t2/p_pz:0:0 s53=t2/p_nz:t2/p_nz:0:0 s54=t2/m_px:t2/m_px:0:0 s55=t2/m_nx:t2/m_nx:0:0 s56=t2/m_py:t2/m_py:0:0 s57=t2/m_ny:t2/m_ny:0:0 s58=t2/m_pz:t2/m_pz:0:0 s59=t2/m_nz:t2/m_nz:0:0 s60=t2/x_px:t2/x_px:0:0 s61=t2/x_nx:t2/x_nx:0:0 s62=t2/x_py:t2/x_py:0:0 s63=t2/x_ny:t2/x_ny:0:0 s64=t2/x_pz:t2/x_pz:0:0 s65=t2/x_nz:t2/x_nz:0:0 s66=t2/a_px:t2/a_px:0:0 s67=t2/a_nx:t2/a_nx:0:0 s68=t2/a_py:t2/a_py:0:0 s69=t2/a_ny:t2/a_ny:0:0 s70=t2/a_pz:t2/a_pz:0:0 s71=t2/a_nz:t2/a_nz:0:0 s72=t2/s_px:t2/s_px:800000:7 s73=t2/s_nx:t2/s_nx:8000000:0 s74=t2/s_py:t2/s_py:400:100 s75=t2/s_ny:t2/s_ny:0:0 s76=t2/s_pz:t2/s_pz:800400:3 s77=t2/n_px_aaaaaaa:t2/n_px_aaaaaaaa:0:0 s78=t2/n_nx_aaaaaaa:t2/n_nx_aaaaaaa:0:0 s79=t2/n_py_aaaaaaa:t2/n_py_aaaaaaaaaaaaaaaaaaaaaaa:0:0 s80=t2/n_ny_aaaaaaa:t2/n_ny_aaaaaaaaaaaaaaaaaaaaaaa:0:0 s81=t2/n_pz:t2/n_pz:0:0 s82=t2/n_nz:t2/n_nz:0:0 s83=t2/q1_px:t2/q1_px:0:0 s84=t2/q1_nx:t2/q1_nx:0:0 s85=t2/q1_py:t2/q1_py:0:0 s86=t2/q1_ny:t2/q1_ny:0:0 s87=t2/q1_pz:t2/q1_pz:0:0 s88=t2/q1_nz:t2/q1_nz:0:0 s89=t2/q2_px:t2/q2_px:0:0 s90=t2/q2_nx:t2/q2_nx:0:0 s91=t2/q2_py:t2/q2_py:0:0 s92=t2/q2_ny:t2/q2_ny:0:0 s93=t2/q2_pz:t2/q2_pz:0:0 s94=t2/q2_nz:t2/q2_nz:0:0 s95=t2/d_px:t2/d_px:0:0 s96=t2/d_nx:t2/d_nx:0:0 s97=t2/d_py:t2/d_py:0:0 s98=t2/d_ny:t2/d_ny:0:0 s99=t2/d_pz:t2/d_pz:0:0 s100=t2/d_nz:t2/d_nz:0:0 s101=t2/c_px:t2/c_px:0:0 s102=t2/c_nx:t2/c_nx:0:0 s103=t2/c_py:t2/c_py:0:0 s104=t2/c_ny:t2/c_ny:0:0 s105=t2/c_pz:t2/c_pz:0:0 s106=t2/c_nz:t2/c_nz:0:0

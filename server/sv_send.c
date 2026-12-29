@@ -21,10 +21,53 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include "../qcommon/movelevel.h"
 
 // As in Quake II 3.19 sv_outputbuf is defined here; voice_test is read here (SV_StartSound).
 char sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 cvar_t	*voice_test;
+
+static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t *sound, qboolean p32);
+
+/*
+=============================================================================
+
+MESSAGES FOR ONE CLIENT
+
+=============================================================================
+*/
+
+/*
+=================
+SV_ClientUnit
+
+Adds a unit of messages to what a client is sent: a protocol 32 client's
+reliable message or datagram, or its KPNP connection
+=================
+*/
+void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
+{
+	if (cl->kpnp.id)
+		SV_KpnpUnit (cl, unit, reliable, sound);
+	else if (reliable)
+		SZ_Write (&cl->netchan.message, unit->data, unit->cursize);
+	else
+		SZ_Write (&cl->datagram, unit->data, unit->cursize);
+}
+
+// a print for one client, in its reliable message
+static void SV_PrintUnit (client_t *cl, int level, char *s)
+{
+	byte		data[MAX_MSGLEN];
+	sizebuf_t	unit;
+
+	SZ_Init (&unit, data, sizeof(data));
+	MSG_WriteByte (&unit, svc_print);
+	MSG_WriteByte (&unit, level);
+	MSG_WriteString (&unit, s);
+	SV_ClientUnit (cl, &unit, true, NULL);
+}
+
 
 /*
 =============================================================================
@@ -42,11 +85,7 @@ void SV_FlushRedirect (int sv_redirected, char *outputbuf)
 		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\n%s", outputbuf);
 	}
 	else if (sv_redirected == RD_CLIENT)
-	{
-		MSG_WriteByte (&sv_client->netchan.message, svc_print);
-		MSG_WriteByte (&sv_client->netchan.message, PRINT_HIGH);
-		MSG_WriteString (&sv_client->netchan.message, outputbuf);
-	}
+		SV_PrintUnit (sv_client, PRINT_HIGH, outputbuf);
 }
 
 
@@ -78,9 +117,7 @@ void SV_ClientPrintf (client_t *cl, int level, char *fmt, ...)
 	vsnprintf (string, sizeof(string), fmt, argptr);
 	va_end (argptr);
 	
-	MSG_WriteByte (&cl->netchan.message, svc_print);
-	MSG_WriteByte (&cl->netchan.message, level);
-	MSG_WriteString (&cl->netchan.message, string);
+	SV_PrintUnit (cl, level, string);
 }
 
 /*
@@ -120,9 +157,7 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 			continue;
 		if (cl->state != cs_spawned)
 			continue;
-		MSG_WriteByte (&cl->netchan.message, svc_print);
-		MSG_WriteByte (&cl->netchan.message, level);
-		MSG_WriteString (&cl->netchan.message, string);
+		SV_PrintUnit (cl, level, string);
 	}
 }
 
@@ -130,7 +165,8 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 =================
 SV_BroadcastCommand
 
-Sends text to all active clients
+Sends text to all active protocol 32 clients: the commands of a level
+change, which a KPNP connection is told as a new level
 =================
 */
 void SV_BroadcastCommand (char *fmt, ...)
@@ -146,23 +182,24 @@ void SV_BroadcastCommand (char *fmt, ...)
 
 	MSG_WriteByte (&sv.multicast, svc_stufftext);
 	MSG_WriteString (&sv.multicast, string);
-	SV_Multicast (NULL, MULTICAST_ALL_R);
+	SV_MulticastSound (NULL, MULTICAST_ALL_R, NULL, true);
 }
 
 
 /*
 =================
-SV_Multicast
+SV_MulticastSound
 
 Sends the contents of sv.multicast to a subset of the clients,
-then clears sv.multicast.
+then clears sv.multicast. sound: the sound the contents start, or NULL;
+p32: protocol 32 clients only.
 
 MULTICAST_ALL	same as broadcast (origin can be NULL)
 MULTICAST_PVS	send to clients potentially visible from org
 MULTICAST_PHS	send to clients potentially hearable from org
 =================
 */
-void SV_Multicast (vec3_t origin, multicast_t to)
+static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t *sound, qboolean p32)
 {
 	client_t	*client;
 	byte		*mask;
@@ -225,6 +262,8 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 			continue;
 		if (client->state != cs_spawned && !reliable)
 			continue;
+		if (p32 && client->kpnp.id)
+			continue;
 
 		if (mask)
 		{
@@ -240,13 +279,34 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 				continue;
 		}
 
-		if (reliable)
-			SZ_Write (&client->netchan.message, sv.multicast.data, sv.multicast.cursize);
-		else
-			SZ_Write (&client->datagram, sv.multicast.data, sv.multicast.cursize);
+		SV_ClientUnit (client, &sv.multicast, reliable, sound);
 	}
 
 	SZ_Clear (&sv.multicast);
+}
+
+// gi.multicast: contents that start no sound
+void SV_Multicast (vec3_t origin, multicast_t to)
+{
+	SV_MulticastSound (origin, to, NULL, false);
+}
+
+/*
+=================
+SV_SendConfigstring
+
+A configstring set during the game: every client is sent it
+=================
+*/
+void SV_SendConfigstring (int index, const char *val)
+{
+	SZ_Clear (&sv.multicast);
+	MSG_WriteChar (&sv.multicast, svc_configstring);
+	MSG_WriteShort (&sv.multicast, index);
+	MSG_WriteString (&sv.multicast, (char *)val);		// (it only reads val)
+
+	SV_Multicast (vec3_origin, MULTICAST_ALL_R);
+	SV_KpnpConfigstring (index);
 }
 
 
@@ -283,6 +343,35 @@ FRAME UPDATES
 
 ===============================================================================
 */
+// the svc_sound message of sound s
+static void SV_StartSoundMessage (sizebuf_t *msg, int flags, const msgk_sound_t *s, int sendchan)
+{
+	vec3_t	origin;
+
+	MSG_WriteByte (msg, svc_sound);
+	MSG_WriteByte (msg, flags);
+	MSG_WriteByte (msg, s->index);
+
+	if (flags & SND_VOLUME)
+		MSG_WriteByte (msg, s->volume*255);
+	if (flags & SND_ATTENUATION)
+		MSG_WriteByte (msg, s->attenuation*64);
+	if (flags & SND_OFFSET)
+		MSG_WriteByte (msg, s->offset*1000);
+
+	if (flags & SND_OFFSET_NEG)
+		MSG_WriteByte (msg, -s->offset*64);
+
+	if (flags & SND_ENT)
+		MSG_WriteShort (msg, sendchan);
+
+	if (flags & SND_POS)
+	{
+		VectorCopy (s->origin, origin);
+		MSG_WritePos (msg, origin);
+	}
+}
+
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 					int soundindex, float volume,
 					float attenuation, float timeofs)
@@ -293,6 +382,7 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	int			ent;
 	vec3_t		origin_v;
 	qboolean	use_phs;
+	msgk_sound_t	snd;
 
 	if (volume < 0 || volume > 1.0)
 		Com_Error (ERR_FATAL, "SV_StartSound: volume = %f", volume);
@@ -360,25 +450,16 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 		}
 	}
 
-	MSG_WriteByte (&sv.multicast, svc_sound);
-	MSG_WriteByte (&sv.multicast, flags);
-	MSG_WriteByte (&sv.multicast, soundindex);
-
-	if (flags & SND_VOLUME)
-		MSG_WriteByte (&sv.multicast, volume*255);
-	if (flags & SND_ATTENUATION)
-		MSG_WriteByte (&sv.multicast, attenuation*64);
-	if (flags & SND_OFFSET)
-		MSG_WriteByte (&sv.multicast, timeofs*1000);
-
-	if (flags & SND_OFFSET_NEG)
-		MSG_WriteByte (&sv.multicast, -timeofs*64);
-
-	if (flags & SND_ENT)
-		MSG_WriteShort (&sv.multicast, sendchan);
-
-	if (flags & SND_POS)
-		MSG_WritePos (&sv.multicast, origin);
+	memset (&snd, 0, sizeof(snd));
+	snd.index = soundindex;
+	snd.entity = ent;
+	snd.channel = channel & 7;
+	snd.flags = (flags & SND_POS) ? MSGK_SOUND_POSITIONED : 0;
+	VectorCopy (origin, snd.origin);
+	snd.volume = volume;
+	snd.attenuation = attenuation;
+	snd.offset = timeofs;
+	SV_StartSoundMessage (&sv.multicast, flags, &snd, sendchan);
 
 	// if the sound doesn't attenuate,send it to everyone
 	// (global radio chatter, voiceovers, etc)
@@ -386,19 +467,9 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 		use_phs = false;
 
 	if (channel & CHAN_RELIABLE)
-	{
-		if (use_phs)
-			SV_Multicast (origin, MULTICAST_PHS_R);
-		else
-			SV_Multicast (origin, MULTICAST_ALL_R);
-	}
+		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS_R : MULTICAST_ALL_R, &snd, false);
 	else
-	{
-		if (use_phs)
-			SV_Multicast (origin, MULTICAST_PHS);
-		else
-			SV_Multicast (origin, MULTICAST_ALL);
-	}
+		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS : MULTICAST_ALL, &snd, false);
 }           
 
 
@@ -411,6 +482,17 @@ FRAME UPDATES
 */
 
 
+
+// the movement values and state words of the frame just built for the local client, kept for its prediction of that
+// frame; the slot's record is read, not changed
+static void SV_LocalMoveRecords (const client_t *client)
+{
+	int		words[PM_STATE_WORDS];
+
+	Movelevel_StateWords (&client->movestate, client->frames[SV_CLIENT_FRAME (client) & UPDATE_MASK].ps.pmove.pm_type,
+		words);
+	Movelevel_ServerLocalRecords (client->movevalues, words);
+}
 
 /*
 =======================
@@ -430,6 +512,8 @@ qboolean SV_SendClientDatagram (client_t *client)
 	// send over all the relevant entity_state_t
 	// and the player_state_t
 	SV_WriteFrameToClient (client, &msg);
+	if (NET_IsLocalAddress (client->netchan.remote_address))
+		SV_LocalMoveRecords (client);	// for the local client's prediction of this frame
 
 	// copy the accumulated multicast datagram
 	// for this client out to the message
@@ -451,7 +535,11 @@ qboolean SV_SendClientDatagram (client_t *client)
 	Netchan_Transmit (&client->netchan, msg.cursize, msg.data);
 
 	// record the size for rate estimation
-	client->message_size[sv.framenum % RATE_MESSAGES] = msg.cursize;
+	client->message_size[SV_CLIENT_FRAME (client) % RATE_MESSAGES] = msg.cursize;
+	client->p32.frames_sent++;
+	client->p32.frame_bytes += msg.cursize;
+	if (msg.cursize > client->p32.frame_bytes_max)
+		client->p32.frame_bytes_max = msg.cursize;
 
 	return true;
 }
@@ -469,6 +557,7 @@ void SV_DemoCompleted (void)
 		fclose (sv.demofile);
 		sv.demofile = NULL;
 	}
+	SV_DemoEnd ();
 	SV_Nextserver ();
 }
 
@@ -500,11 +589,94 @@ qboolean SV_RateDrop (client_t *c)
 	if (total > c->rate)
 	{
 		c->surpressCount++;
-		c->message_size[sv.framenum % RATE_MESSAGES] = 0;
+		c->p32.rate_suppressed++;
+		c->message_size[SV_CLIENT_FRAME (c) % RATE_MESSAGES] = 0;
 		return true;
 	}
 
 	return false;
+}
+
+/*
+=======================
+SV_LogClosed
+
+A protocol 32 client's client.closed event, with the keys of kpnp.closed
+where they mean the same; via is what ended it (drop, shutdown). The counts
+are the connection's, across map changes (the slot lives on), and map is the
+last one's. Dropped, the client's goodbye datagram is not yet sent; at a
+shutdown, the final message is counted
+=======================
+*/
+void SV_LogClosed (client_t *cl, const char *via)
+{
+	const client_p32_t	*p = &cl->p32;
+	const netchan_t		*chan = &cl->netchan;
+
+	if (cl->state < cs_connected || !KPLOG_ON (LA_SERVER, LL_INFO))
+		return;		// (a zombie's was written as it was dropped)
+	KPLOG (LA_SERVER, LL_INFO, "client.closed", "protocol=32 slot=%d client=%s address=%s map=%s seconds=%.1f "
+		"bytes_sent=%llu bytes_received=%llu datagrams_sent=%u datagrams_received=%u frames_sent=%u frame_bytes_avg=%llu "
+		"frame_bytes_max=%d rate_suppressed=%u ping_ms=%d drops=%u send_ms=%.2f via=%s", (int)(cl - svs.clients),
+		KPLog_Q (cl->name), KPLog_Q (NET_AdrToString (chan->remote_address)), KPLog_Q (sv.name[0] ? sv.name : "-"),
+		(svs.realtime - cl->lastconnect) / 1000.0, (unsigned long long)chan->bytes_sent,
+		(unsigned long long)chan->bytes_received, chan->datagrams_sent, chan->datagrams_received, p->frames_sent,
+		(unsigned long long)(p->frames_sent ? p->frame_bytes / p->frames_sent : 0), p->frame_bytes_max,
+		p->rate_suppressed, cl->ping, chan->drops, p->send_s * 1000.0, via);
+}
+
+// what a protocol 32 client is sent this frame: the demo's or the cinematic's message, its frame, or its reliable data
+static void SV_SendClient32 (client_t *c, int msglen, byte *msgbuf)
+{
+	// if the reliable message overflowed,
+	// drop the client
+	if (c->netchan.message.overflowed)
+	{
+		SZ_Clear (&c->netchan.message);
+		SZ_Clear (&c->datagram);
+		SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", c->name);
+		SV_DropClient (c);
+	}
+
+	if (sv.state == ss_cinematic || sv.state == ss_demo || sv.state == ss_pic)
+		Netchan_Transmit (&c->netchan, msglen, msgbuf);
+	else if (c->state == cs_spawned)
+	{
+		// not one of its frames (its multicasts wait in its datagram), or over its rate
+		if (!SV_CLIENT_DUE (c) || SV_RateDrop (c))
+			return;
+
+		SV_SendClientDatagram (c);
+	}
+	else
+	{
+		// just update reliable if needed
+		if (c->netchan.message2.cursize || c->netchan.message.cursize || curtime - c->netchan.last_sent > SV_ResendWait (c))
+		{
+			if (!Netchan_CanReliable (&c->netchan))
+				c->spawn_sent = 0;		// the acknowledgement may answer this datagram: not timed
+			Netchan_Transmit (&c->netchan, c->netchan.message2.cursize, c->netchan.message2_buf);
+			SZ_Clear (&c->netchan.message2);
+		}
+	}
+}
+
+// the seconds one client's send took: its connection's total, and its protocol's in this frame's perf window
+static void SV_SendTimed (client_t *c, qboolean kpnp, double s)
+{
+	if (kpnp)
+	{
+		if (c->kpnp.id)		// (not when the send ended its connection: the slot's KPNP state is cleared)
+			c->kpnp.send_s += s;
+		if (perf_on)
+			perf_send_kpnp_s += s;
+	}
+	else
+	{
+		c->p32.send_s += s;
+		if (perf_on)
+			perf_send_p32_s += s;
+	}
 }
 
 /*
@@ -519,6 +691,9 @@ void SV_SendClientMessages (void)
 	int			msglen;
 	byte		msgbuf[MAX_MSGLEN];
 	int			r;
+	double		t, now;
+	qboolean	kpnp;
+	int			n32 = 0, nkpnp = 0;		// the slots of each protocol sent to in this pass
 
 	msglen = 0;
 
@@ -556,44 +731,37 @@ void SV_SendClientMessages (void)
 		}
 	}
 
-	// send a message to each connected client
+	t = KPLog_Time ();
+	SV_KpnpTick ();
+	now = KPLog_Time ();
+	if (perf_on)
+		perf_kpnp_tick_s += now - t;
+	t = now;
+
+	// send a message to each connected client; one clock read after each send times it
 	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
 	{
 		if (!c->state)
 			continue;
-		// if the reliable message overflowed,
-		// drop the client
-		if (c->netchan.message.overflowed)
-		{
-			SZ_Clear (&c->netchan.message);
-			SZ_Clear (&c->datagram);
-			SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", c->name);
-			SV_DropClient (c);
-		}
-
-		if (sv.state == ss_cinematic 
-			|| sv.state == ss_demo 
-			|| sv.state == ss_pic
-			)
-			Netchan_Transmit (&c->netchan, msglen, msgbuf);
-		else if (c->state == cs_spawned)
-		{
-			// don't overrun bandwidth
-			if (SV_RateDrop (c))
-				continue;
-
-			SV_SendClientDatagram (c);
-		}
+		kpnp = c->kpnp.id != 0;		// (before the send, which may drop the client)
+		if (kpnp)
+			SV_KpnpSend (c);
 		else
-		{
-	// just update reliable	if needed
-			if (c->netchan.message2.cursize || c->netchan.message.cursize	|| curtime - c->netchan.last_sent > SV_ResendWait (c))
-			{
-				if (!Netchan_CanReliable (&c->netchan))
-					c->spawn_sent = 0;		// the acknowledgement may answer this datagram: not timed
-				Netchan_Transmit (&c->netchan, c->netchan.message2.cursize, c->netchan.message2_buf);
-				SZ_Clear (&c->netchan.message2);
-		}
+			SV_SendClient32 (c, msglen, msgbuf);
+		now = KPLog_Time ();
+		SV_SendTimed (c, kpnp, now - t);
+		t = now;
+		if (kpnp)
+			nkpnp++;
+		else
+			n32++;
 	}
-}
+
+	if (perf_on)
+	{
+		if (n32 > perf_p32_clients)
+			perf_p32_clients = n32;
+		if (nkpnp > perf_kpnp_clients)
+			perf_kpnp_clients = nkpnp;
+	}
 }

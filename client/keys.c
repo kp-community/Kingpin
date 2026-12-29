@@ -45,6 +45,7 @@ qboolean	menubound[256];	// if true, can't be rebound while in menu
 int		keyshift[256];		// key to map to if shift held down in console
 int		key_repeats[256];	// if > 1, it is autorepeating
 qboolean	keydown[256];
+static qboolean	key_layer[256];	// a module's screen layer took the press: BUTTON_ANY does not count it
 cvar_t	*cl_sendarrows;	// 1: the arrow keys always send their commands to the game (0: only with a local server)
 
 typedef struct
@@ -538,9 +539,25 @@ void Key_Char (int key)
 	else if (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active))
 		Key_InsertChar (key_lines[edit_line], &key_linepos, MAXCMDLINE-1, key);
 	else
+	{
+		if (cls.key_dest == key_menu)
+			KP_ScreenLayersCharacter (key);
 		return;
+	}
 
 	key_edittime = cls.realtime;
+}
+
+/*
+===================
+Key_Shifted
+
+A key as shift makes it while shift is held ('a' gives 'A', '1' gives '!'); the key itself otherwise
+===================
+*/
+int Key_Shifted (int key)
+{
+	return shift_down && key >= 0 && key < 256 ? keyshift[key] : key;
 }
 
 //============================================================================
@@ -975,69 +992,156 @@ void Key_Init (void)
 	Cmd_AddCommand ("bindlist",Key_Bindlist_f);
 }
 
+// where a key event went, as the input log's route= names it (Key_Route's value); KEYROUTE_NONE: not taken here
+typedef enum
+{
+	KEYROUTE_NONE, KEYROUTE_WHEEL_CONSOLE, KEYROUTE_WHEEL_DEMO, KEYROUTE_REPEAT_IGNORED, KEYROUTE_ENGINE_CONSOLE,
+	KEYROUTE_ENGINE_QUIT, KEYROUTE_LAYER, KEYROUTE_LAYER_REPEAT, KEYROUTE_ESCAPE_RELEASE, KEYROUTE_PUTAWAY,
+	KEYROUTE_MAIN_MENU, KEYROUTE_MENU, KEYROUTE_RELEASE, KEYROUTE_BINDING, KEYROUTE_CHAT, KEYROUTE_CONSOLE,
+	KEYROUTE_NUM
+} keyroute_t;
+
+static const char *const keyroute_names[KEYROUTE_NUM] =
+{
+	"none", "wheel.console", "wheel.demo", "repeat.ignored", "engine.console", "engine.quit", "layer", "layer.repeat",
+	"escape.release", "escape.putaway", "escape.mainmenu", "menu", "release", "binding", "chat", "console"
+};
+
 /*
 ===================
-Key_Event
+Key_WheelScroll
 
-Called by the system between frames for both key up and key down events
-Should NOT be called during an interrupt!
+The mouse wheel scrolls the console; true when it did
 ===================
 */
-void Key_Event (int key, qboolean down, unsigned time)
+static qboolean Key_WheelScroll (int key, qboolean down)
 {
-	char	*kb;
-	char	cmd[1024];
-
-	if (in_script->value)
-		return;
-
 	// the wheel scrolls the console like PgUp and PgDn whenever the console is shown
 	if ((key == K_MWHEELUP || key == K_MWHEELDOWN)
 		&& (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active)))
 	{
 		if (down)
 			Key_Console (key == K_MWHEELUP ? K_PGUP : K_PGDN);
-		return;
+		return true;
 	}
 
+	return false;
+}
+
+/*
+===================
+Key_WheelDemo
+
+While a demo plays the mouse wheel controls it; true when it did
+===================
+*/
+static qboolean Key_WheelDemo (int key, qboolean down)
+{
 	// while a demo plays the wheel controls it (cl_demoplay.c)
-	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && cls.key_dest == key_game && SV_DemoPlaying ())
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && cls.key_dest == key_game && CL_DemoPlaying ())
 	{
 		if (down)
 			CL_DemoWheel (key == K_MWHEELUP ? 1 : -1, keydown[K_SHIFT], keydown[K_CTRL]);
-		return;
+		return true;
 	}
 
+	return false;
+}
+
+/*
+===================
+Key_Diverted
+
+The mouse wheel's two uses; the route when one took the event
+===================
+*/
+static int Key_Diverted (int key, qboolean down)
+{
+	if (Key_WheelScroll (key, down))
+		return KEYROUTE_WHEEL_CONSOLE;
+	if (Key_WheelDemo (key, down))
+		return KEYROUTE_WHEEL_DEMO;
+	return KEYROUTE_NONE;
+}
+
+/*
+===================
+Key_Repeat
+
+Counts the key's presses; true when it is an auto-repeat the game ignores (a layer that is asked gets every
+auto-repeat)
+===================
+*/
+static qboolean Key_Repeat (int key, qboolean down, qboolean layer)
+{
 	// update auto-repeat status
 	if (down)
 	{
 		key_repeats[key]++;
 		// autorepeats are ignored in the game; menus, the console and the chat prompt take them all
-		if (cls.key_dest == key_game && cls.state == ca_active
+		if (cls.key_dest == key_game && cls.state == ca_active && !layer
 			&& key_repeats[key] > 1)
-			return;
-			
-		if (key >= 200 && !keybindings[key] && key_repeats[key] == 1)
-			Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
+			return true;
 	}
 	else
-	{
 		key_repeats[key] = 0;
+
+	return false;
+}
+
+/*
+===================
+Key_LayerAsked
+
+Whether a module's screen layer gets the key first: its layer takes input and is on top (the menus' own layers take
+every key), or the game has the keys in a running game and a game-mode layer is stacked (they are then asked from the
+top down: the layers that take input are above them, and key_menu holds while any is stacked)
+===================
+*/
+static qboolean Key_LayerAsked (void)
+{
+	return (cls.key_dest == key_menu && !M_MenuShown ())
+		|| (cls.key_dest == key_game && cls.state == ca_active && KP_ScreenLayerDepth ());
+}
+
+/*
+===================
+Key_LayerTook
+
+Offers a pressed key to the module's layer on top, or to the game-mode layers from the top down; the route when the key
+is done with: KEYROUTE_LAYER when a layer took it, KEYROUTE_LAYER_REPEAT when they declined an auto-repeat, which the
+game ignores. A declined first press goes on as if no layer were there (KEYROUTE_NONE).
+===================
+*/
+static int Key_LayerTook (int key)
+{
+	if (!KP_ScreenLayersKey (key, true, key_repeats[key] - 1))
+		return key_repeats[key] > 1 ? KEYROUTE_LAYER_REPEAT : KEYROUTE_NONE;
+
+	if (key != K_ESCAPE)	// the menu key's release never clears these
+	{
+		keydown[key] = true;
+		if (key_repeats[key] == 1)
+			key_layer[key] = true;
 	}
+	return KEYROUTE_LAYER;
+}
 
-	if (key == K_MOUSE1)
-		CL_ViewDrag (down);		// a demo's view is turned by hand while the left button is held
+/*
+===================
+Key_EngineKey
 
-	if (key == K_SHIFT)
-		shift_down = down;
-
+The keys the engine keeps for itself, the console key and win_f12quit's F12; the route when it took the event
+===================
+*/
+static int Key_EngineKey (int key, qboolean down)
+{
 	// console key is hardcoded, so the user can never unbind it
 	if (key == '`' || key == '~')
 	{
-		if (!down)
-			return;
-		Con_ToggleConsole_f ();
-		return;
+		if (down)
+			Con_ToggleConsole_f ();
+		return KEYROUTE_ENGINE_CONSOLE;
 	}
 
 	// win_f12quit (as the community patch's "allow f12 to quit"; the patch's cvar name is not known): F12 quits whatever it is bound to
@@ -1050,12 +1154,24 @@ void Key_Event (int key, qboolean down, unsigned time)
 		if (win_f12quit->value)
 		{
 			Cbuf_AddText ("quit\n");
-			return;
+			return KEYROUTE_ENGINE_QUIT;
 		}
 	}
 
+	return KEYROUTE_NONE;
+}
+
+/*
+===================
+Key_SendArrow
+
+An arrow key reaches the game as a command
+===================
+*/
+static void Key_SendArrow (int key)
+{
 	// the arrow keys reach the game as commands when cl_sendarrows is set or a server runs in this process
-	if (down && key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
+	if (key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
 	{
 		if (key == K_LEFTARROW)
 			Cbuf_AddText ("cmd leftarrow\n");
@@ -1066,50 +1182,118 @@ void Key_Event (int key, qboolean down, unsigned time)
 		else if (key == K_DOWNARROW)
 			Cbuf_AddText ("cmd downarrow\n");
 	}
+}
 
-	// menu key is hardcoded, so the user can never unbind it
-	if (key == K_ESCAPE)
+/*
+===================
+Key_Extras
+
+What a key press does besides its binding: names an unbound mouse button, starts a demo's view drag, sends an arrow key
+===================
+*/
+static void Key_Extras (int key)
+{
+	if (key >= 200 && !keybindings[key] && key_repeats[key] == 1)
+		Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
+
+	if (key == K_MOUSE1)
+		CL_ViewDrag (true);		// a demo's view is turned by hand while the left button is held
+
+	Key_SendArrow (key);
+}
+
+/*
+===================
+Key_EscapePressed
+
+The menu key pressed with no menu open: puts away the inventory or help computer, or opens the main menu; the route
+===================
+*/
+static int Key_EscapePressed (void)
+{
+	// layout bit 1 is the scoreboard; 2 and 4 are the inventory and the help computer
+	if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & (2 | 4)) && cls.key_dest == key_game)
+	{	// put away help computer / inventory
+		Cbuf_AddText ("cmd putaway\n");
+		return KEYROUTE_PUTAWAY;
+	}
+	switch (cls.key_dest)
 	{
-		if (!down)
-			return;
+	case key_message:
+		Key_Message (K_ESCAPE);
+		return KEYROUTE_CHAT;
+	case key_menu:		// a module's layer declined it
+	case key_game:
+	case key_console:
+		M_Menu_Main_f ();
+		return KEYROUTE_MAIN_MENU;
+	default:
+		Com_Error (ERR_FATAL, "Bad cls.key_dest");
+	}
+	return KEYROUTE_NONE;
+}
 
-		// layout bit 1 is the scoreboard; 2 and 4 are the inventory and the help computer
-		if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & (2 | 4)) && cls.key_dest == key_game)
-		{	// put away help computer / inventory
-			Cbuf_AddText ("cmd putaway\n");
-			return;
-		}
-		switch (cls.key_dest)
-		{
-		case key_message:
-			Key_Message (key);
-			break;
-		case key_menu:
-			M_Keydown (key);
-			break;
-		case key_game:
-		case key_console:
-			M_Menu_Main_f ();
-			break;
-		default:
-			Com_Error (ERR_FATAL, "Bad cls.key_dest");
-		}
+/*
+===================
+Key_Escape
+
+The menu key's press or release (the route). The release goes to the layer that holds the press, whatever key_dest is
+by then (a no-op when none does). A press goes to the menu on top; a module's layer that declined it leaves it to open
+the main menu over the layer (a game-mode layer: to do what the game does).
+===================
+*/
+static int Key_Escape (qboolean down, qboolean layer)
+{
+	// menu key is hardcoded, so the user can never unbind it
+	if (!down)
+	{
+		KP_ScreenLayersKey (K_ESCAPE, false, 0);
+		return KEYROUTE_ESCAPE_RELEASE;
+	}
+	if (cls.key_dest == key_menu && !layer)
+	{	// to the menu on top of the stack: it goes back
+		KP_ScreenLayersKey (K_ESCAPE, true, key_repeats[K_ESCAPE] - 1);
+		return KEYROUTE_MENU;
+	}
+	return Key_EscapePressed ();
+}
+
+/*
+===================
+Key_Uncount
+
+A key goes up: it no longer counts for BUTTON_ANY, unless a module's layer took its press, which was not counted
+===================
+*/
+static void Key_Uncount (int key)
+{
+	keydown[key] = false;
+	if (key_layer[key])
+	{
+		key_layer[key] = false;
 		return;
 	}
+	anykeydown--;
+	if (anykeydown < 0)
+		anykeydown = 0;
+}
 
-	// track if any key is down for BUTTON_ANY
-	keydown[key] = down;
-	if (down)
-	{
-		if (key_repeats[key] == 1)
-			anykeydown++;
-	}
-	else
-	{
-		anykeydown--;
-		if (anykeydown < 0)
-			anykeydown = 0;
-	}
+/*
+===================
+Key_Released
+
+A key's release: ends a demo's view drag, the release to the layer that holds the press, then the -command of a +
+binding (and of the shifted key's), even in console mode
+===================
+*/
+static void Key_Released (int key, unsigned time)
+{
+	char	*kb;
+	char	cmd[1024];
+
+	Key_Uncount (key);
+	if (key == K_MOUSE1)
+		CL_ViewDrag (false);		// a demo's view is turned by hand while the left button is held
 
 //
 // key up events only generate commands if the game key binding is
@@ -1118,54 +1302,84 @@ void Key_Event (int key, qboolean down, unsigned time)
 // switch.  Button commands include the kenum as a parameter, so multiple
 // downs can be matched with ups
 //
-	if (!down)
+	KP_ScreenLayersKey (key, false, 0);	// the release to the layer that holds the press
+	kb = keybindings[key];
+	if (kb && kb[0] == '+')
 	{
-		kb = keybindings[key];
+		Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
+		Key_AddBindingText (key, cmd);
+	}
+	if (keyshift[key] != key)
+	{
+		kb = keybindings[keyshift[key]];
 		if (kb && kb[0] == '+')
 		{
 			Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
-			Key_AddBindingText (key, cmd);
+			Key_AddBindingText (keyshift[key], cmd);
 		}
-		if (keyshift[key] != key)
-		{
-			kb = keybindings[keyshift[key]];
-			if (kb && kb[0] == '+')
-			{
-				Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
-				Key_AddBindingText (keyshift[key], cmd);
-			}
-		}
-		return;
 	}
+}
 
-//
-// if not a consolekey, send to the interpreter no matter what mode is
-//
-	if ( (cls.key_dest == key_menu && menubound[key])
+/*
+===================
+Key_BindingRuns
+
+Whether a pressed key goes to the interpreter instead of the menu, the console or the chat prompt. layer: a module's
+layer declined the key, so its binding runs, as with no layer.
+===================
+*/
+static qboolean Key_BindingRuns (int key, qboolean layer)
+{
+	// if not a consolekey, send to the interpreter no matter what mode is
+	return (cls.key_dest == key_menu && (layer || (menubound[key] && M_MenuShown ())))
 	|| (cls.key_dest == key_console && !consolekeys[key])
-	|| (cls.key_dest == key_game && ( cls.state == ca_active || !consolekeys[key] ) ) )
-	{
-		kb = keybindings[key];
-		if (kb)
-		{
-			if (kb[0] == '+')
-			{	// button commands add keynum and time as a parm
-				Com_sprintf (cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
-				Key_AddBindingText (key, cmd);
-				if (!strncmp (kb, "+attack", 7) && cls.key_dest == key_game)
-					CL_NetStats_FirePressed (true);		// net.shot times the press from the key event (cl_netstats.c)
-			}
-			else
-			{
-				Key_AddBindingText (key, kb);
-				Key_AddBindingText (key, "\n");
-			}
-		}
-		return;
-	}
+	|| (cls.key_dest == key_game && ( cls.state == ca_active || !consolekeys[key] ) );
+}
 
-	if (!down)
-		return;		// other systems only care about key down events
+/*
+===================
+Key_RunBinding
+
+Queues a pressed key's binding; a + command gets the key number and the time as parameters
+===================
+*/
+static void Key_RunBinding (int key, unsigned time)
+{
+	char	*kb;
+	char	cmd[1024];
+
+	kb = keybindings[key];
+	if (kb)
+	{
+		if (kb[0] == '+')
+		{	// button commands add keynum and time as a parm
+			Com_sprintf (cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
+			Key_AddBindingText (key, cmd);
+			if (!strncmp (kb, "+attack", 7) && cls.key_dest == key_game)
+				CL_NetStats_FirePressed (true);		// net.shot times the press from the key event (cl_netstats.c)
+		}
+		else
+		{
+			Key_AddBindingText (key, kb);
+			Key_AddBindingText (key, "\n");
+		}
+	}
+}
+
+/*
+===================
+Key_Typed
+
+A pressed key no binding took: the menu on top, the chat prompt or the console gets it (the route)
+===================
+*/
+static int Key_Typed (int key)
+{
+	if (cls.key_dest == key_menu)
+	{	// the key as the keyboard's place gives it: a menu applies shift itself (Key_Shifted)
+		KP_ScreenLayersKey (key, true, key_repeats[key] - 1);
+		return KEYROUTE_MENU;
+	}
 
 	if (shift_down)
 		key = keyshift[key];
@@ -1174,18 +1388,144 @@ void Key_Event (int key, qboolean down, unsigned time)
 	{
 	case key_message:
 		Key_Message (key);
-		break;
-	case key_menu:
-		M_Keydown (key);
-		break;
+		return KEYROUTE_CHAT;
 
 	case key_game:
 	case key_console:
 		Key_Console (key);
-		break;
+		return KEYROUTE_CONSOLE;
 	default:
 		Com_Error (ERR_FATAL, "Bad cls.key_dest");
 	}
+	return KEYROUTE_NONE;
+}
+
+/*
+===================
+Key_Route
+
+Where a key event goes: the first step that takes it, in order. The route is what the input log names.
+===================
+*/
+static int Key_Route (int key, qboolean down, unsigned time)
+{
+	qboolean	layer;
+	int			route;
+
+	if ((route = Key_Diverted (key, down)) != KEYROUTE_NONE)
+		return route;
+
+	layer = Key_LayerAsked ();
+	if (Key_Repeat (key, down, layer))
+		return KEYROUTE_REPEAT_IGNORED;
+
+	if (key == K_SHIFT)
+		shift_down = down;
+
+	if ((route = Key_EngineKey (key, down)) != KEYROUTE_NONE)
+		return route;
+
+	if (down && layer && (route = Key_LayerTook (key)) != KEYROUTE_NONE)
+		return route;
+
+	if (down)
+		Key_Extras (key);
+
+	if (key == K_ESCAPE)
+		return Key_Escape (down, layer);
+
+	if (!down)
+	{
+		Key_Released (key, time);
+		return KEYROUTE_RELEASE;
+	}
+
+	// track if any key is down for BUTTON_ANY
+	keydown[key] = true;
+	if (key_repeats[key] == 1)
+		anykeydown++;
+
+	if (Key_BindingRuns (key, layer))
+	{
+		Key_RunBinding (key, time);
+		return KEYROUTE_BINDING;
+	}
+	return Key_Typed (key);
+}
+
+// whether the keys are the game's: they go to the game, which is running
+static qboolean Key_GameHasKeys (void)
+{
+	return cls.key_dest == key_game && cls.state == ca_active;
+}
+
+/*
+===================
+Key_LogPrivate
+
+A key that types a character is not named in the log while text can be typed (the console, the chat prompt, a menu or a
+layer): its name would spell what the player types, passwords included. Decided when the event starts; the accepted
+limit is a typed key released after the game got the keys back (the menu closed on its Enter), which is named.
+===================
+*/
+static qboolean Key_LogPrivate (int key)
+{
+	return ((key >= 32 && key <= 126) || Key_KeypadKey (key) != key || key == K_KP_SLASH || key == K_KP_MINUS
+		|| key == K_KP_PLUS) && !Key_GameHasKeys ();
+}
+
+/*
+===================
+Key_LogEvent
+
+Writes the input.key event of a key event whose note Key_Event opened and ends it. A key the game had before and
+after, with no layer asked and no stack change, is at trace level: every key of play would else fill the log's ring at
+debug.
+===================
+*/
+static void Key_LogEvent (int key, qboolean down, int route, qboolean typed, qboolean game_before)
+{
+	char	text[KP_SCREEN_NOTE_TEXT], repeat[24];
+	int		level = (game_before && Key_GameHasKeys () && !KP_ScreenLayersNoted ()) ? LL_TRACE : LL_DEBUG;
+
+	if (!KPLOG_ON (LA_INPUT, level))
+	{	// trace is off: the note is closed with no text made
+		KP_ScreenLayersNoteEnd (NULL, 0);
+		return;
+	}
+	KP_ScreenLayersNoteEnd (text, sizeof(text));
+	repeat[0] = 0;
+	if (down)
+		Com_sprintf (repeat, sizeof(repeat), " repeat=%d", key_repeats[key] > 1 ? key_repeats[key] - 1 : 0);
+	KPLOG (LA_INPUT, level, "input.key", "key=%s down=%d%s route=%s %s",
+		typed ? "char" : KPLog_Q (Key_KeynumToString (key)), down ? 1 : 0, repeat, keyroute_names[route], text);
+}
+
+/*
+===================
+Key_Event
+
+Called by the system between frames for both key up and key down events
+Should NOT be called during an interrupt!
+===================
+*/
+void Key_Event (int key, qboolean down, unsigned time)
+{
+	qboolean	game_before, typed;
+	int			route;
+
+	if (in_script->value)
+		return;
+
+	if (!KP_ScreenLayersNoteBegin ())	// logging is off, or a key event is handling this one: no line of its own
+	{
+		Key_Route (key, down, time);
+		return;
+	}
+	game_before = Key_GameHasKeys ();
+	typed = Key_LogPrivate (key);
+	route = Key_Route (key, down, time);
+	Key_LogEvent (key, down, route, typed, game_before);
 }
 
 /*
@@ -1197,10 +1537,12 @@ void Key_ClearStates (void)
 {
 	int		i;
 
+	KP_ScreenLayersCancel ();	// the layers' presses are cancelled, not released
 	anykeydown = false;
 
 	for (i=0 ; i<256 ; i++)
 	{
+		key_layer[i] = false;
 		if ( keydown[i] || key_repeats[i] )
 			Key_Event( i, false, 0 );
 		keydown[i] = 0;

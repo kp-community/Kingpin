@@ -4,6 +4,6 @@ data pak0.pak sha256=3624ded71d7acf9a6b7670c38e4898d05700b03046d0ea20cc94bc860a4
 reference preset=linux-gcc
 set msec=10
 state frames=230 q=ada3628477d50a2c ev=3b0b86c19c691a2f blocks=653b320e27b1ef27ea619e5bbd537db4d76e26e781dbddfc3b187c2d50344723da89f2632732a015f964eaa81c4d6acc
-digest frames=2321 from=22 refdef=a228d0d3976a8680 ents=70ec056951782766 dlights=2f891649c22da4a3 particles=876fcead98ede4e0 2d=ab5d90bef23f9ee7 anims=af1d8645f94297f6
-raw os=linux arch=x86_64 cc=clang ticks=2667163c618ea320 calls=2943333410053242
-raw os=linux arch=x86_64 cc=gcc ticks=2667163c618ea320 calls=2943333410053242
+digest frames=2321 from=22 refdef=00f5bf15549df8e0 ents=70ec056951782766 dlights=2f891649c22da4a3 particles=876fcead98ede4e0 2d=ab5d90bef23f9ee7 anims=af1d8645f94297f6
+raw os=linux arch=x86_64 cc=clang ticks=ec23800288937cb5 calls=2943333410053242
+raw os=linux arch=x86_64 cc=gcc ticks=ec23800288937cb5 calls=2943333410053242

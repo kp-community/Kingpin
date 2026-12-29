@@ -54,6 +54,8 @@ See the GNU General Public License for more details.
  * clamped or fixed silently.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in the model log area (R_Printf, gl_local.h)
+#include <inttypes.h>
+
 #include "gl_local.h"
 #include "gl_rmodel.h"
 #include "gl_rmshare.h"
@@ -1124,6 +1126,7 @@ rmodel_t *RM_Md3Origin (rm_arena_t *arena, const char *name, const byte *buf, in
 	o->num_objects = maxobj + 1;
 	o->maxobj = maxobj;
 	o->md3 = 1;					// (RM_LoadMd3: a surface without .sub<N> is sub-object 0, not an error)
+	o->synth_origin = 1;
 	return o;
 }
 

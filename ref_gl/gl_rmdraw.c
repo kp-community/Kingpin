@@ -14,14 +14,15 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_rmdraw.c: the draw path for MD2 / MDX models over rmodel_t.
+ * gl_rmdraw.c: drawing MD2 and MDX models (rmodel_t).
  *
- * One function, R_DrawMeshModel, replaces R_DrawAliasModel, both frame-lerp functions, both shadow functions and both cull
- * functions of gl_mesh.c. Everything that decides the picture is carried over unchanged: the order of the steps, the
- * lighting (including retail's quirks: vertex-3 colour for directional MD2, the light vectors of the last static light, the
- * normal index of the current frame only), the posing expressions, the Q_rand () sequence of the emitters. Submission is the
- * only change: strips and fans go out as glDrawElements over arrays of render vertices (same vertices in the same order as
- * the immediate-mode loops sent them).
+ * R_DrawMeshModel culls the entity, picks its skins, lights it and draws it: the vertex shader poses the vertices
+ * (gl_rmgpu.c), and each run of consecutive meshes with the same image and material is one glDrawElements. It then draws the
+ * shell and the shadow and spawns the emitters and muzzle flash from the few vertices the CPU poses itself (RM_PoseVert).
+ *
+ * The picture is Kingpin 1.21's, including its lighting: directional MD2 models take the colour of vertex 3, the light
+ * vectors are those of the last static light, and the normal index is the current frame's only. One difference: a muzzle
+ * flash of type 0x66 picks its type on every flash, where Kingpin 1.21 kept its first pick of 0x6b or 0x6c.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
@@ -35,7 +36,7 @@ static float	s_lerped[RM_MAX_POSEVERTS][4];		// RM_PoseVert's output (the few ve
 static int			rm_dl_vertex;					// dlight response = vertex / world for this draw: the dynamic lights go to the shader
 
 //=============================================================================
-// culling (was R_CullAliasModel / R_CullAliasModel_MDX)
+// culling
 
 // a frame number outside 0..num_frames-1: wrapped with RF2_MODULUS_FRAME (negative ones into range too), else reported with the model's name and 0
 static int RM_CullFrame (const char *caller, const char *model, const char *what, int frame, int num_frames, int renderfx2)
@@ -53,6 +54,20 @@ static int RM_CullFrame (const char *caller, const char *model, const char *what
 	return 0;
 }
 
+// the point the entity is lit from, and its shadow's ground found under: the lighting origin of its pose, else its origin
+static const float *RM_LightPoint (const entity_t *ent, const rm_posed_t *posed)
+{
+	return posed && posed->lightorigin ? posed->lightorigin : ent->origin;
+}
+
+// the entity's pose of this frame, when the model draws can stream it; NULL: it is drawn from its frames
+static const rm_posed_t *RM_EntityPose (const entity_t *ent, rmodel_t *rm)
+{
+	if (!RM_EntityHasPose (ent) || !RMG_PosedStream ())
+		return NULL;
+	return RM_PosedEntity (ent, rm);
+}
+
 // grows mins / maxs to take in the box of a frame
 static void RM_BoxUnion (const rm_frame_t *frame, float *mins, float *maxs)
 {
@@ -67,35 +82,46 @@ static void RM_BoxUnion (const rm_frame_t *frame, float *mins, float *maxs)
 	}
 }
 
-static qboolean RM_Cull (rmodel_t *rm, entity_t *ent)
+// the box of the entity's frame and old frame, and of every frame an animation request poses from
+static void RM_FrameBox (const rmodel_t *rm, const entity_t *ent, float *mins, float *maxs)
+{
+	const ranim_req_t	*req;
+
+	VectorCopy (rm->frames[ent->frame].mins, mins);
+	VectorCopy (rm->frames[ent->frame].maxs, maxs);
+	if (ent->oldframe != ent->frame)
+		RM_BoxUnion (&rm->frames[ent->oldframe], mins, maxs);
+	req = RM_AnimRequest (ent);
+	if (req && req->num_samples > 0)
+	{
+		int		touched[2 * RANIM_MAX_SAMPLES + 2], num_touched, i;
+
+		num_touched = RM_AnimTouched (rm, req, touched, 2 * RANIM_MAX_SAMPLES + 2);
+		for (i = 0; i < num_touched; i++)
+			RM_BoxUnion (&rm->frames[touched[i]], mins, maxs);
+	}
+}
+
+// posed: the entity's pose of this frame (NULL: it is drawn from its frames); its box replaces the frames'
+static qboolean RM_Cull (rmodel_t *rm, entity_t *ent, const rm_posed_t *posed)
 {
 	const char			*caller = rm->source == RM_SRC_MDX ? "R_CullAliasModel_MDX" : "R_CullAliasModel";
 	const int			num_frames = rm->num_frames;
-	const ranim_req_t	*req;
 	float				mins[3], maxs[3], corners[8][3], axes[3][3], angles[3];
-	int					i, corner, plane, aggregatemask = ~0;
+	int					corner, plane, aggregatemask = ~0;
 
 	if (num_frames <= 0)
 		return true;				// nothing to draw
 	ent->frame = RM_CullFrame (caller, currentmodel->name, "frame", ent->frame, num_frames, ent->renderfx2);
 	ent->oldframe = RM_CullFrame (caller, currentmodel->name, "oldframe", ent->oldframe, num_frames, ent->renderfx2);
 
-	// the box of the frame, with the old frame's added when the two differ
-	VectorCopy (rm->frames[ent->frame].mins, mins);
-	VectorCopy (rm->frames[ent->frame].maxs, maxs);
-	if (ent->oldframe != ent->frame)
-		RM_BoxUnion (&rm->frames[ent->oldframe], mins, maxs);
-
-	// every frame an animation request poses from
-	req = RM_AnimRequest (ent);
-	if (req && req->num_samples > 0)
+	if (posed)
 	{
-		int		touched[2 * RANIM_MAX_SAMPLES + 2], num_touched;
-
-		num_touched = RM_AnimTouched (rm, req, touched, 2 * RANIM_MAX_SAMPLES + 2);
-		for (i = 0; i < num_touched; i++)
-			RM_BoxUnion (&rm->frames[touched[i]], mins, maxs);
+		VectorCopy (posed->mins, mins);
+		VectorCopy (posed->maxs, maxs);
 	}
+	else
+		RM_FrameBox (rm, ent, mins, maxs);
 
 	for (corner = 0; corner < 8; corner++)
 	{
@@ -195,6 +221,7 @@ typedef struct
 	float		sc[3];
 	int			same;						// current frame only: v*sa + move (sa = frame scale), else v*sa + ov*sb + move
 	float		move[3], sa[3], sb[3];
+	const rm_posed_t	*posed;				// the entity's pose of this frame: its points are the vertices; NULL: the frames
 } rmpose_t;
 
 static rmpose_t		rm_pose;
@@ -209,6 +236,28 @@ static int			rm_shellcap;
 void		(*rm_test_hook) (int what, const rmg_draw_t *g, int a, int b);
 
 static const float	zero_normal[3] = {0, 0, 0};
+
+// RM_PoseVert of a skeletal replacement: the same skinning the shader does, on the matrices of the current draw
+static float *RM_SkelPoseVert (int pv)
+{
+	const rmodel_t	*rm = rm_pose.rm;
+	const int		shell = (rm_pose.e->flags & RF_SHELL_MASK) != 0;
+	const float		so = rm->props.shell_offset;
+	float			p[3], nn[3], l, *dst = s_lerped[pv];
+	int				k;
+
+	RM_SkelSkinVert (&rm->skel->verts[pv], rm_mats, p, shell ? nn : NULL);
+	for (k = 0; k < 3; k++)
+		dst[k] = p[k] + rm_pose.move[k];
+	if (shell)
+	{
+		l = (float)sqrt ((double)nn[0] * nn[0] + (double)nn[1] * nn[1] + (double)nn[2] * nn[2]);
+		if (l > 1e-12f)
+			for (k = 0; k < 3; k++)
+				dst[k] += nn[k] / l * so;
+	}
+	return dst;
+}
 
 // one pose vertex into s_lerped[pv] (16-byte stride, w untouched); returns it. This is the CPU posing of one
 // vertex: the only vertices the CPU still needs posed are those an emitter or the muzzle flash reads (and r_modeltest's dump).
@@ -225,23 +274,16 @@ float *RM_PoseVert (int pv)
 	int					shell = (e->flags & RF_SHELL_MASK) != 0, k;
 	const float			so = rm->props.shell_offset;		// shell offset: 4.0f by default, the value the literal 4 had
 
-	if (rm->skel)
+	if (rm_pose.posed)
 	{
-		// skeletal replacement: the same skinning the shader does, on the matrices of the current draw
-		float	p[3], nn[3], l;
-
-		RM_SkelSkinVert (&rm->skel->verts[pv], rm_mats, p, shell ? nn : NULL);
-		for (k = 0; k < 3; k++)
-			dst[k] = p[k] + add[k];
+		VectorCopy (rm_pose.posed->pos[pv], dst);
 		if (shell)
-		{
-			l = (float)sqrt ((double)nn[0] * nn[0] + (double)nn[1] * nn[1] + (double)nn[2] * nn[2]);
-			if (l > 1e-12f)
-				for (k = 0; k < 3; k++)
-					dst[k] += nn[k] / l * so;
-		}
+			for (k = 0; k < 3; k++)
+				dst[k] += rm_pose.posed->nrm[pv][k] * so;
 		return dst;
 	}
+	if (rm->skel)
+		return RM_SkelPoseVert (pv);
 
 	if (rm->fpos)
 	{
@@ -393,7 +435,7 @@ static image_t *RM_SkinForPart (entity_t *ent, int object)
 
 
 //=============================================================================
-// emitters (was R_Spawn_SFX_Sprites): logic and Q_rand () sequence copied
+// emitters: the same Q_rand () sequence as Kingpin 1.21
 
 // Q_rand () as about -1..1 and 0..1
 static double RM_SRand (void)
@@ -423,6 +465,16 @@ static void RM_EmitterPoint (int pose_vert, const float *rot, float *out)
 		out[axis] = rot[3 * axis] * local[0] + rot[3 * axis + 1] * local[1] + rot[3 * axis + 2] * local[2] + currententity->origin[axis];
 }
 
+// the normal at pose vertex pv an emitter of mode 1 moves along: the posed one, else the frame's (left as it is when the
+// frame's index is outside the table)
+static void RM_EmitNormal (int pv, const dtrivertx_t *frame_verts, float *normal)
+{
+	if (rm_pose.posed)
+		VectorCopy (rm_pose.posed->nrm[pv], normal);
+	else if (frame_verts[pv].lightnormalindex < NUMVERTEXNORMALS)
+		VectorCopy (r_avertexnormals[frame_verts[pv].lightnormalindex], normal);
+}
+
 static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *frame_verts)
 {
 	float	rot[9];
@@ -434,7 +486,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 	for (index = 0; index < rm->num_emitters; index++)
 	{
 		const rm_emitter_t	*emitter = &rm->emitters[index];
-		sfxdef_t			*def;
+		const sfxdef_t		*def;
 		float				spawn_org[3], motion[3] = {0, 0, 0}, normal[3] = {0, 0, 0};
 		float				height_end, height_start, width_end, width_start, fade_time, life;
 		int					offset_bits;
@@ -455,7 +507,9 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 			if (def->type >= 99 && def->type <= 109)
 			{
 				// muzzle flash: armed for R_DrawViewFlash, in model space under the current modelview matrix
-				const float	*vert = RM_PoseVert (pose_vert);
+				static const int	flash_types[3] = {0x66, 0x6b, 0x6c};
+				const float			*vert = RM_PoseVert (pose_vert);
+				int					flash_type = def->type;
 
 				VectorCopy (vert, view_flash.origin);
 				view_flash.halfwidth = RM_Varied (def->h0, def->life_var);
@@ -463,18 +517,14 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 				view_flash.alpha = def->alpha0;
 				if ((currententity->flags & (RF_WEAPONMODEL | RF_TRANSLUCENT)) == (RF_WEAPONMODEL | RF_TRANSLUCENT))
 					view_flash.alpha *= currententity->alpha;		// a see-through weapon (cl_gunalpha) has a see-through flash
-				if (def->type == 0x66)
-				{
-					static const int	flash_types[3] = {0x66, 0x6b, 0x6c};
-
-					def->type = flash_types[Q_rand () % 3];
-				}
-				view_flash.image = spr_images[def->type];
+				if (flash_type == 0x66)
+					flash_type = flash_types[Q_rand () % 3];
+				view_flash.image = spr_images[flash_type];
 				memcpy (view_flash.matrix, GLS_Matrix (GL_MODELVIEW), sizeof(view_flash.matrix));
 				VectorSet (view_flash.right, 0, 0, 1);
 				VectorSet (view_flash.up, 0, -1, 0);
 				view_flash.active = 1;
-				view_flash_type = def->type;
+				view_flash_type = flash_type;
 				if (rm_cur_req && RM_AnimDebug ())
 					R_Printf (PRINT_ALL, "animflash vertex=%.5f,%.5f,%.5f frame=%i\n", view_flash.origin[0], view_flash.origin[1], view_flash.origin[2], frame);
 				PROF_FEATURE (PROFF_MUZZLE);
@@ -495,10 +545,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 				motion[2] = (float)def->speed;
 			else if (def->mode == 1)
 			{
-				int		normal_index = frame_verts[pose_vert].lightnormalindex;
-
-				if (normal_index < NUMVERTEXNORMALS)
-					VectorCopy (r_avertexnormals[normal_index], normal);
+				RM_EmitNormal (pose_vert, frame_verts, normal);
 				VectorScale (normal, (float)def->speed, motion);
 			}
 			if (!(def->flags & SFX_FLAG_GRAVITY) && def->offset > 0)
@@ -567,7 +614,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 }
 
 //=============================================================================
-// the mesh draw (was GL_DrawAliasFrameLerpKP / GL_DrawAliasFrameLerp_MDX)
+// the mesh draw
 
 // One glDrawElements (GL_TRIANGLES) per run of consecutive visible meshes that use the same image; the index buffer is in the
 // file's order of strips and fans (translucent models draw without depth writes, so the order shows). has_parts: each run binds
@@ -860,6 +907,8 @@ typedef struct
 	int				pbr, begun_pbr;			// the run is a pbr material's (the pbr program)
 } rm_runs_t;
 
+static float	rm_default_cutoff = -1;	// the alpha test cutoff of a run whose material sets none (-1: no alpha test)
+
 // the MATX uniforms of glTF material gx (1 + index) for the run; gx 0: the variant is not used
 static void RM_SetMatx (const rmodel_t *rm, rmg_draw_t *g, int gx, int own, int cull_mode)
 {
@@ -974,7 +1023,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 		const rm_mesh_t	*mesh = &rm->meshes[c];
 		image_t			*skin = NULL;
 		int				mat = -1, own_img = 0, gx = 0, ds = 0, own = 0, pbr = 0;
-		float			am = -1;
+		float			am = rm_default_cutoff;
 		const rm_material_t	*gm = mesh->material > 0 ? &rm->materials[mesh->material - 1] : NULL;
 
 		if (objects && RM_ObjectHidden (mesh->object, mask))
@@ -1124,54 +1173,189 @@ static void RM_Blend3Check (const rmodel_t *rm, const entity_t *ent, const int *
 		ent->anim, frames[0], frames[1], frames[2], weights[0], weights[1], weights[2], count, max_diff);
 }
 
-// r_showbbox: the boxes of the sub-objects in this frame, as translucent quads
-static void RM_DrawObjectBoxes (const rmodel_t *rm, const entity_t *ent)
+// r_showbbox: one box, as translucent quads
+static void RM_DrawBox (const float *mins, const float *maxs)
+{
+	float	x0 = mins[0], y0 = mins[1], z0 = mins[2], x1 = maxs[0], y1 = maxs[1], z1 = maxs[2];
+
+	qglDisable (GL_BLEND);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	qglEnable (GL_BLEND);
+	qglColor4f (0.5f, 0.5f, 0.5f, 0.3f);
+	qglBegin (GL_QUADS);
+	qglTexCoord2f (0.4f, 0.4f);
+	qglVertex3f (x0, y0, z0); qglVertex3f (x1, y0, z0); qglVertex3f (x1, y0, z1); qglVertex3f (x0, y0, z1);
+	qglVertex3f (x0, y1, z0); qglVertex3f (x0, y0, z0); qglVertex3f (x0, y0, z1); qglVertex3f (x0, y1, z1);
+	qglVertex3f (x1, y1, z0); qglVertex3f (x0, y1, z0); qglVertex3f (x0, y1, z1); qglVertex3f (x1, y1, z1);
+	qglVertex3f (x1, y0, z0); qglVertex3f (x1, y1, z0); qglVertex3f (x1, y1, z1); qglVertex3f (x1, y0, z1);
+	qglVertex3f (x0, y0, z1); qglVertex3f (x1, y0, z1); qglVertex3f (x1, y1, z1); qglVertex3f (x0, y1, z1);
+	qglVertex3f (x0, y0, z0); qglVertex3f (x0, y1, z0); qglVertex3f (x1, y1, z0); qglVertex3f (x1, y0, z0);
+	qglEnd ();
+}
+
+// r_showbbox: the box of the entity's pose, else the boxes of the sub-objects in this frame
+static void RM_ShowBoxes (const rmodel_t *rm, const entity_t *ent, const rm_posed_t *posed)
 {
 	int		object;
 
+	if (!posed && !rm->object_bounds)
+		return;
 	GL_Bind (r_particletexture->texnum);
 	GL_TexEnv (GL_MODULATE);
+	if (posed)
+	{
+		RM_DrawBox (posed->mins, posed->maxs);
+		return;
+	}
 	for (object = 0; object < rm->num_objects; object++)
 	{
 		const dmdxbbox_t	*box = &rm->object_bounds[(size_t)rm->num_frames * object + ent->frame];
-		float				x0 = box->mins[0], y0 = box->mins[1], z0 = box->mins[2], x1 = box->maxs[0], y1 = box->maxs[1], z1 = box->maxs[2];
 
-		qglDisable (GL_BLEND);
-		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		qglEnable (GL_BLEND);
-		qglColor4f (0.5f, 0.5f, 0.5f, 0.3f);
-		qglBegin (GL_QUADS);
-		qglTexCoord2f (0.4f, 0.4f);
-		qglVertex3f (x0, y0, z0); qglVertex3f (x1, y0, z0); qglVertex3f (x1, y0, z1); qglVertex3f (x0, y0, z1);
-		qglVertex3f (x0, y1, z0); qglVertex3f (x0, y0, z0); qglVertex3f (x0, y0, z1); qglVertex3f (x0, y1, z1);
-		qglVertex3f (x1, y1, z0); qglVertex3f (x0, y1, z0); qglVertex3f (x0, y1, z1); qglVertex3f (x1, y1, z1);
-		qglVertex3f (x1, y0, z0); qglVertex3f (x1, y1, z0); qglVertex3f (x1, y1, z1); qglVertex3f (x1, y0, z1);
-		qglVertex3f (x0, y0, z1); qglVertex3f (x1, y0, z1); qglVertex3f (x1, y1, z1); qglVertex3f (x0, y1, z1);
-		qglVertex3f (x0, y0, z0); qglVertex3f (x0, y1, z0); qglVertex3f (x1, y1, z0); qglVertex3f (x1, y0, z0);
-		qglEnd ();
+		RM_DrawBox (box->mins, box->maxs);
 	}
 }
 
-static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp, unsigned hidden_mask)
+// the pose of the draw for the vertices the CPU reads (RM_PoseVert)
+static void RM_SetCpuPose (rmodel_t *rm, entity_t *ent, const rmg_draw_t *draw, int same)
+{
+	memset (&rm_pose, 0, sizeof(rm_pose));
+	rm_pose.rm = rm;
+	rm_pose.e = ent;
+	rm_pose.posed = draw->posed;
+	rm_pose.frame = draw->frame;
+	rm_pose.oldframe = draw->oldframe;
+	rm_pose.same = same;
+	rm_pose.blend3 = draw->blend3;
+	rm_pose.frame3 = draw->frame3;
+	VectorCopy (draw->move, rm_pose.move);
+	if (same && !draw->blend3)
+	{
+		VectorCopy (rm->frames[draw->frame].scale, rm_pose.sa);
+		VectorCopy (rm->frames[draw->oldframe].scale, rm_pose.sb);
+	}
+	else
+	{
+		VectorCopy (draw->frontv, rm_pose.sa);
+		VectorCopy (draw->backv, rm_pose.sb);
+		if (draw->blend3)
+			VectorCopy (draw->thirdv, rm_pose.sc);
+	}
+}
+
+// the back faces of double-sided materials: RM_ShadeOneColour's vertex with the normal reversed, into draw->shade_b
+static void RM_ShadeBackFaces (const rm_props_t *props, rmg_draw_t *draw, const float *normal)
+{
+	float	back_normal[3];
+	int		light, c;
+
+	for (c = 0; c < 3; c++)
+	{
+		back_normal[c] = -normal[c];
+		draw->shade_b[c] = rm_lfv_ambient;
+	}
+	for (light = 0; light < ml_count && light < 12; light++)
+	{
+		float	facing = DotProduct (ml_dirs[light], back_normal);
+
+		if (facing < 0)
+			continue;
+		if (facing > 1)
+			facing = 1;
+		for (c = 0; c < 3; c++)
+			draw->shade_b[c] += facing * ml_shade[light][c];
+	}
+	ML_PostFloor (draw->shade_b, back_normal[2]);
+	for (c = 0; c < 3; c++)
+		if (draw->shade_b[c] > 1)
+			draw->shade_b[c] = 1;
+	ML_PostFinish (draw->shade_b);
+	for (c = 0; c < 3; c++)
+		if (props->differs & RMP_D_RGB)
+			draw->shade_b[c] *= props->rgb[c];
+}
+
+// one colour for the whole model: pose vertex 3 lit by the model lights (its posed normal, else the blend of its frames'
+// table normals by backlerp); for the back faces of double-sided materials the same vertex with the normal reversed
+static void RM_ShadeOneColour (const rmodel_t *rm, const entity_t *ent, rmg_draw_t *draw, float backlerp)
+{
+	const rm_props_t	*props = &rm->props;
+	const int			n = rm->num_poseverts, lit_vert = n > 3 ? 3 : 0;
+	float				normal[3];
+	int					c;
+
+	if (draw->posed)
+		VectorCopy (draw->posed->nrm[lit_vert], normal);
+	else
+	{
+		const float	*dir_a = RM_TableNormal (rm->vframes[(size_t)ent->frame * n + lit_vert].lightnormalindex);
+		const float	*dir_b = RM_TableNormal (rm->vframes[(size_t)ent->oldframe * n + lit_vert].lightnormalindex);
+
+		for (c = 0; c < 3; c++)
+			normal[c] = dir_a[c] * (1.0f - backlerp) + dir_b[c] * backlerp;
+		VectorNormalize (normal);
+	}
+	ML_VertexLightNormal (lit_vert, normal);
+	VectorCopy (OutVertexColors[lit_vert], shadelight);
+	if (props->differs & RMP_D_RGB)
+		for (c = 0; c < 3; c++)
+			shadelight[c] *= props->rgb[c];
+	draw->light = RMG_LIGHT_CONST;
+	VectorCopy (shadelight, draw->shade);
+	if (rm->num_materials > 0)
+		RM_ShadeBackFaces (props, draw, normal);
+}
+
+// An RF2_SURF_ALPHA model with an alpha skin (RF_REFL_MAP) is blended without depth writes, so its far faces could draw over
+// its near ones. Drawing its depth first prevents that. A fading entity (RF_TRANSLUCENT) is left out: what is behind it must show.
+static int RM_DrawsDepthFirst (const entity_t *ent, int pass)
+{
+	return pass == 0 && (ent->renderfx2 & RF2_SURF_ALPHA) && (ent->flags & RF_REFL_MAP) && !(ent->flags & RF_TRANSLUCENT);
+}
+
+// draws only the model's depth, where its skin is at least as opaque as alpha = mask's default cutoff
+static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw, int has_parts, int spec_ok)
+{
+	GLboolean	depth_write;
+
+	qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
+	qglColorMask (GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+	qglDepthMask (GL_TRUE);
+	rm_default_cutoff = RMP_MASK_CUTOFF;
+	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, ent->invisible_objects, 1, spec_ok);
+	rm_default_cutoff = -1;
+	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	qglDepthMask (depth_write);
+}
+
+// posed: the entity's pose of this frame, or NULL when it is drawn from its frames
+static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed_t *posed)
 {
 	rmg_draw_t			*draw = &rm_gd;
 	const ranim_req_t	*req = RM_AnimRequest (ent);
 	const int			num_verts = rm->num_poseverts;
 	const dtrivertx_t	*frame_verts = rm->vframes + (size_t)ent->frame * num_verts;
-	const dtrivertx_t	*oldframe_verts = rm->vframes + (size_t)ent->oldframe * num_verts;
 	const rm_matprops_t	*first_mat = RM_FirstMat (rm);
 	const rm_props_t	*props = &rm->props;
 	const rm_frame_t	*frame_data, *oldframe_data, *frame3_data;
-	const float			ent_backlerp = backlerp;
+	const unsigned		hidden_mask = ent->invisible_objects;
+	const int			has_parts = rm->has_objects && pass == 0 && ent->has_parts;
+	const float			ent_backlerp = ent->backlerp;
+	float				backlerp = ent->backlerp;
 	float				weights[3] = {1, 0, 0}, frontlerp, delta[3], forward[3], right[3], up[3], move_delta[3];
 	int					anim_frames[3], frame = ent->frame, oldframe = ent->oldframe, frame3 = 0, blend3 = 0, same, num_lights, spec_ok = 0, i, c;
 
-	if (req && req->num_samples <= 0)
+	if ((req && req->num_samples <= 0) || posed)
 		req = NULL;
 
-	// 1. the pose: the entity's frames, or what its animation request resolves to
+	// 1. the pose: the entity's points, or its frames, or what its animation request resolves to
 	same = ent->frame == ent->oldframe || (ent->renderfx2 & RF2_8);
-	if (req && !rm->skel)
+	if (posed)
+	{
+		oldframe = frame;
+		backlerp = 0;
+		same = 1;
+	}
+	else if (req && !rm->skel)
 	{
 		int		count = RM_AnimFrames (rm, req, glcaps.max_vertex_attribs >= GLA_COUNT ? 3 : 2, anim_frames, weights);
 
@@ -1225,6 +1409,12 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 		draw->blend3 = 1;
 		draw->frame3 = frame3;
 	}
+	else if (posed)
+	{
+		// the points are final: the stream is taken as it is
+		VectorSet (draw->frontv, 1, 1, 1);
+		draw->posed = posed;
+	}
 	else
 	{
 		for (c = 0; c < 3; c++)
@@ -1240,29 +1430,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 		}
 	}
 	draw->backlerp = backlerp;
-
-	// the same pose for the vertices the CPU reads
-	memset (&rm_pose, 0, sizeof(rm_pose));
-	rm_pose.rm = rm;
-	rm_pose.e = ent;
-	rm_pose.frame = frame;
-	rm_pose.oldframe = oldframe;
-	rm_pose.same = same;
-	rm_pose.blend3 = blend3;
-	rm_pose.frame3 = frame3;
-	VectorCopy (draw->move, rm_pose.move);
-	if (same && !blend3)
-	{
-		VectorCopy (frame_data->scale, rm_pose.sa);
-		VectorCopy (oldframe_data->scale, rm_pose.sb);
-	}
-	else
-	{
-		VectorCopy (draw->frontv, rm_pose.sa);
-		VectorCopy (draw->backv, rm_pose.sb);
-		if (blend3)
-			VectorCopy (draw->thirdv, rm_pose.sc);
-	}
+	RM_SetCpuPose (rm, ent, draw, same);
 
 	// skeletal replacements: the joint matrices
 	if (rm->skel)
@@ -1307,7 +1475,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 		draw->light = RMG_LIGHT_CONST;
 		VectorCopy (shadelight, draw->shade);
 		draw->shell = 1;
-		if (same && props->shell_normals == RMP_SHELL_RETAIL)
+		if (same && !posed && props->shell_normals == RMP_SHELL_RETAIL)
 			draw->shell_normals = RM_ShellNormalsU6 (rm, frame);
 	}
 	else
@@ -1334,53 +1502,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 				draw->post_opt[3] = ml_post.glow_floor;
 			}
 			else if (num_verts > 0)
-			{
-				// one colour for the whole model: vertex 3 lit by the model lights
-				const int	lit_vert = num_verts > 3 ? 3 : 0;
-				const int	normal_a = frame_verts[lit_vert].lightnormalindex, normal_b = oldframe_verts[lit_vert].lightnormalindex;
-
-				ML_VertexLight (lit_vert, normal_a, normal_b, backlerp);
-				VectorCopy (OutVertexColors[lit_vert], shadelight);
-				if (props->differs & RMP_D_RGB)
-					for (c = 0; c < 3; c++)
-						shadelight[c] *= props->rgb[c];
-				draw->light = RMG_LIGHT_CONST;
-				VectorCopy (shadelight, draw->shade);
-
-				if (rm->num_materials > 0)
-				{
-					// back faces of double-sided materials: the same vertex lit with the normal reversed
-					const float	*dir_a = RM_TableNormal (normal_a), *dir_b = RM_TableNormal (normal_b);
-					float		back_normal[3];
-					int			light;
-
-					for (c = 0; c < 3; c++)
-					{
-						back_normal[c] = -(dir_a[c] * (1.0f - backlerp) + dir_b[c] * backlerp);
-						draw->shade_b[c] = rm_lfv_ambient;
-					}
-					VectorNormalize (back_normal);
-					for (light = 0; light < ml_count && light < 12; light++)
-					{
-						float	facing = DotProduct (ml_dirs[light], back_normal);
-
-						if (facing < 0)
-							continue;
-						if (facing > 1)
-							facing = 1;
-						for (c = 0; c < 3; c++)
-							draw->shade_b[c] += facing * ml_shade[light][c];
-					}
-					ML_PostFloor (draw->shade_b, back_normal[2]);
-					for (c = 0; c < 3; c++)
-						if (draw->shade_b[c] > 1)
-							draw->shade_b[c] = 1;
-					ML_PostFinish (draw->shade_b);
-					for (c = 0; c < 3; c++)
-						if (props->differs & RMP_D_RGB)
-							draw->shade_b[c] *= props->rgb[c];
-				}
-			}
+				RM_ShadeOneColour (rm, ent, draw, backlerp);
 			else
 			{
 				draw->light = RMG_LIGHT_CONST;
@@ -1396,7 +1518,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 				RM_RowLightDir (shadedots, draw->ldir);
 			if (props->lighting == RMP_LIGHT_FLAT)
 				draw->light = RMG_LIGHT_CONST;
-			if (draw->light == RMG_LIGHT_BASE && props->normals != RMP_NORMALS_TABLE)
+			if (draw->light == RMG_LIGHT_BASE && (props->normals != RMP_NORMALS_TABLE || posed))
 			{
 				draw->light = RMG_LIGHT_SMOOTH;
 				RM_RowLightDir (shadedots, draw->ldir);
@@ -1473,29 +1595,31 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 
 	// 6. submission
 	RM_PropsDraw (rm, draw, pass);
-	RM_SubmitRuns (rm, ent, draw, rm->has_objects && pass == 0 && ent->has_parts, rm->has_objects, rm->has_objects ? hidden_mask : 0, pass == 0, spec_ok);
+	if (RM_DrawsDepthFirst (ent, pass))
+		RM_SubmitDepthFirst (rm, ent, draw, has_parts, spec_ok);
+	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, hidden_mask, pass == 0, spec_ok);
 
 	// 7. emitters
 	if (pass == 0 && rm->num_emitters > 0 && !(r_newrefdef.rdflags & RDF_PAUSED) && !r_sfx_pause->value && !rm_warm)
 		RM_Emit (rm, hidden_mask, frame_verts);
 
 	// 8. r_showbbox
-	if (r_showbbox->value && rm->object_bounds && !rm_warm)
-		RM_DrawObjectBoxes (rm, ent);
+	if (r_showbbox->value && !rm_warm)
+		RM_ShowBoxes (rm, ent, posed);
 }
 
 //=============================================================================
-// shadows (was GL_DrawAliasShadow / GL_DrawAliasShadowMDX): the projection is a shader variant of the pose
+// shadows: the projection is a shader variant of the pose
 
-// The darkness of the model's shadow: at most 0.5, less 0.004 for each unit the model is above the floor under it, times the entity's alpha
+// The darkness of the model's shadow: at most 0.5, less 0.004 for each unit the light point (the entity's origin, or the lighting origin of its pose) is above the floor under it, times the entity's alpha
 // when it is translucent. 0: no shadow (the floor is not below the eye, or the model is too high for any).
-static float RM_ShadowAlpha (const entity_t *ent)
+static float RM_ShadowAlpha (const entity_t *ent, const float *light_point)
 {
 	float	alpha;
 
 	if (lightspot[2] >= r_origin[2])
 		return 0;
-	alpha = 0.7f - (ent->origin[2] - lightspot[2]) * 0.004f;
+	alpha = 0.7f - (light_point[2] - lightspot[2]) * 0.004f;
 	if (alpha > 0.5f)
 		alpha = 0.5f;
 	if (ent->flags & RF_TRANSLUCENT)
@@ -1508,7 +1632,7 @@ static float RM_ShadowAlpha (const entity_t *ent)
 // nor, when the model has several static lights, one more than 150 above it. dir is the horizontal part of the unit vector from the model to
 // that light (the vertical part of a light below the model is 0.1), turned by the model's yaw into the frame of the shadow's transform;
 // zero without a light. The shadow is cast away from it.
-static void RM_ShadowDirection (const entity_t *ent, float *dir)
+static void RM_ShadowDirection (const entity_t *ent, const float *light_point, float *dir)
 {
 	const model_lighting_t	*lighting = &ent->model_lighting;
 	float					best = 2, x = 0, y = 0, yaw_rad = ent->angles[1] / 180 * M_PI, c, s;
@@ -1523,7 +1647,7 @@ static void RM_ShadowDirection (const entity_t *ent, float *dir)
 		float				radius = is_static ? lighting->light_intensities[i] : dl->intensity;
 		float				to_light[3], dist, peak, strength;
 
-		VectorSubtract (org, ent->origin, to_light);
+		VectorSubtract (org, light_point, to_light);
 		if (to_light[2] < 0.1f)
 		{
 			if (to_light[2] < -24)
@@ -1551,19 +1675,19 @@ static void RM_ShadowDirection (const entity_t *ent, float *dir)
 	dir[2] = 0;
 }
 
-// blend: the community patch's shadow, else the one of Kingpin 1.21
-static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_alpha, int blend)
+// blend: the community patch's shadow, else the one of Kingpin 1.21. light_point: the entity's origin, or the lighting origin of its pose
+static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_alpha, int blend, const float *light_point)
 {
 	entity_t	*ent = currententity;
 	rmg_draw_t	shadow;
 	const int	mdx_style = rm->props.shadow == RMP_SHADOW_MDX;
-	float		height_above = ent->origin[2] - lightspot[2];
+	const float	height_above = ent->origin[2] - lightspot[2];		// the vertices are in the entity's space
 
 	shadow = rm_gd;
 	if (blend)
 	{
 		shadow.shadow = mdx_style ? 2 : 1;
-		RM_ShadowDirection (ent, shadow.shadevec);
+		RM_ShadowDirection (ent, light_point, shadow.shadevec);
 	}
 	else
 	{
@@ -1582,7 +1706,7 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_al
 
 					if (ml_shadowed[light])
 						continue;
-					VectorSubtract (ml_origins[light], ent->origin, to_light);
+					VectorSubtract (ml_origins[light], light_point, to_light);
 					dist = VectorLength (to_light);
 					if (dist < nearest_dist)
 					{
@@ -1592,7 +1716,7 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_al
 				}
 				if (nearest < 0)
 					return;
-				VectorSubtract (ent->origin, ml_origins[nearest], shadevector);
+				VectorSubtract (light_point, ml_origins[nearest], shadevector);
 				VectorNormalize (shadevector);
 				if (shadevector[2] > -0.5f)
 				{
@@ -1752,6 +1876,54 @@ static void RM_DrawFrames (entity_t *ent, int num_frames)
 
 static cvar_t	*r_lightlevel_log;		// file the view weapon's light level is appended to on each draw (empty: off)
 
+// the line of sight, the entity transform and, under directional lighting, the model lights gathered at light_point.
+// glow: the pulse of an RF_GLOW entity and the fraction of the colour it never goes below
+static void RM_ModelLights (const rmodel_t *rm, entity_t *ent, int pass, const float *light_point, const float *glow)
+{
+	const rm_props_t	*props = &rm->props;
+	float				view_dist;
+	int					c;
+
+	if (pass == 0 && !ml_directional && !props->spec_any && !rm_dl_vertex && !rm_pbr_draw)
+		return;
+	VectorCopy (r_newrefdef.vieworg, em_vieworg);
+	VectorSubtract (ent->origin, r_newrefdef.vieworg, em_eye_ray);
+	view_dist = VectorLength (em_eye_ray);
+	em_ray_per_vertex = view_dist < ((props->differs & RMP_D_REFLLOS) ? props->refl_los : 196.0f);
+	VectorNormalize (em_eye_ray);
+	memset (&ml_post, 0, sizeof(ml_post));
+	if (ml_directional)
+	{
+		vec3_t	neg_angles;
+
+		VectorNegate (ent->angles, neg_angles);
+		EnvMap_EntityTransform (ent->origin, neg_angles);
+		rm_bml_nodl = rm_dl_vertex;
+		ML_Gather (light_point);
+		rm_bml_nodl = 0;
+		ML_PostSetup (ent, light_point, glow[0], glow[1]);
+		if (rm_lightforce.on)
+			memset (&ml_post, 0, sizeof(ml_post));
+		if (rm_lightforce.on && rm_lightforce.mode == 1)
+		{
+			ml_count = rm_lightforce.nl;
+			for (c = 0; c < rm_lightforce.nl && c < 12; c++)
+			{
+				VectorCopy (rm_lightforce.ld[c], ml_dirs[c]);
+				VectorCopy (rm_lightforce.lc[c], ml_shade[c]);
+			}
+		}
+		if (rm_warm && ml_count == 0)
+		{
+			// a stand-in light, so the lit program is the one built
+			ml_count = 1;
+			VectorSet (ml_dirs[0], 0, 0, 1);
+			VectorSet (ml_shade[0], 0.5f, 0.5f, 0.5f);
+		}
+	}
+	EnvMap_EntityTransform (ent->origin, ent->angles);
+}
+
 static void RM_DrawEntity_ (entity_t *ent, int pass)
 {
 	rmodel_t			*rm = currentmodel->rm;
@@ -1762,8 +1934,11 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	image_t				*skin;
 	GLenum				saved_src, saved_dst;
 	float				yaw_rad;
-	float				glow_pulse = 0, glow_floor = 0.2f;
+	float				glow[2] = {0, 0.2f};		// the pulse of an RF_GLOW entity, the fraction of the colour it never goes below
 	float				shadow_alpha = 1;
+	const rm_posed_t	*posed;
+	float				scale;
+	vec3_t				light_point;
 	const int			shadow_blend = gl_shadowstyle->value != 0;		// the community patch's shadow (blended); else the opaque one of Kingpin 1.21
 	int					c;
 
@@ -1773,9 +1948,11 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		env_model_image = (first_mat && first_mat->refl_image) ? first_mat->refl_image : env_refl_image;
 	if (rm->num_frames <= 0)
 		return;
-	if (!is_weapon && !rm_warm && RM_Cull (rm, ent))
-		return;
 	if (is_weapon && r_lefthand->value == 2)
+		return;
+	posed = RM_EntityPose (ent, rm);
+	scale = posed ? 0 : ent->scale;		// a pose's points are final
+	if (!is_weapon && !rm_warm && RM_Cull (rm, ent, posed))
 		return;
 
 	// directional lighting: the cvar and the entity's flag, or the model's own `lighting` line
@@ -1787,6 +1964,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	rm_bml_static = props->static_lights;
 	rm_lfv_ambient = props->ambient;
 	VectorClear (lightspot);
+	VectorCopy (RM_LightPoint (ent, posed), light_point);
 
 	// the light colour
 	if (ent->flags & RF_SHELL_MASK)
@@ -1800,7 +1978,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		float	level;
 
 		if (!(ent->renderfx2 & RF2_NOSHADOW) && gl_shadows->value)
-			R_LightPoint (ent->origin, shadelight);		// for the shadow's ground point
+			R_LightPoint (light_point, shadelight);		// for the shadow's ground point
 		if (ent->flags & RF_FULLBRIGHT)
 			level = (props->differs & RMP_D_FULLBRIGHT) ? props->fullbright : 1.0f;
 		else if (ent->flags & RF_DIMLIGHT)
@@ -1811,7 +1989,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	}
 	else
 	{
-		R_LightPoint (ent->origin, shadelight);
+		R_LightPoint (light_point, shadelight);
 		RM_LightScale (props);
 		if (is_weapon)
 		{
@@ -1851,7 +2029,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 			r_lp_dlights = 0;
 			rm_dl_vertex = 1;
 		}
-		R_LightPoint (ent->origin, shadelight);
+		R_LightPoint (light_point, shadelight);
 		r_lp_dlscale = 0;
 		r_lp_dlights = 1;
 		RM_LightScale (props);
@@ -1884,8 +2062,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 			pulse = 0.02f * (float)sin (r_newrefdef.time * 7);
 			floor_fraction = 0.2f;
 		}
-		glow_pulse = pulse;
-		glow_floor = floor_fraction;
+		glow[0] = pulse;
+		glow[1] = floor_fraction;
 		for (c = 0; c < 3; c++)
 		{
 			float	lowest = shadelight[c] * floor_fraction;
@@ -1934,7 +2112,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	ent->angles[PITCH] = -ent->angles[PITCH];
 	R_RotateForEntity (ent);
 	ent->angles[PITCH] = -ent->angles[PITCH];
-	RM_RigidApply (RM_AnimRequest (ent));
+	RM_RigidApply (posed ? NULL : RM_AnimRequest (ent));
 
 	// skin
 	if (pass)
@@ -1977,65 +2155,24 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	if (!r_lerpmodels->value)
 		ent->backlerp = 0;
 
-	// the line of sight, the entity transform and the model lights
-	if (pass != 0 || ml_directional || props->spec_any || rm_dl_vertex || rm_pbr_draw)
-	{
-		float	view_dist;
-
-		VectorCopy (r_newrefdef.vieworg, em_vieworg);
-		VectorSubtract (ent->origin, r_newrefdef.vieworg, em_eye_ray);
-		view_dist = VectorLength (em_eye_ray);
-		em_ray_per_vertex = view_dist < ((props->differs & RMP_D_REFLLOS) ? props->refl_los : 196.0f);
-		VectorNormalize (em_eye_ray);
-		memset (&ml_post, 0, sizeof(ml_post));
-		if (ml_directional)
-		{
-			vec3_t	neg_angles;
-
-			VectorNegate (ent->angles, neg_angles);
-			EnvMap_EntityTransform (ent->origin, neg_angles);
-			rm_bml_nodl = rm_dl_vertex;
-			ML_Gather (ent->origin);
-			rm_bml_nodl = 0;
-			ML_PostSetup (ent, glow_pulse, glow_floor);
-			if (rm_lightforce.on)
-				memset (&ml_post, 0, sizeof(ml_post));
-			if (rm_lightforce.on && rm_lightforce.mode == 1)
-			{
-				ml_count = rm_lightforce.nl;
-				for (c = 0; c < rm_lightforce.nl && c < 12; c++)
-				{
-					VectorCopy (rm_lightforce.ld[c], ml_dirs[c]);
-					VectorCopy (rm_lightforce.lc[c], ml_shade[c]);
-				}
-			}
-			if (rm_warm && ml_count == 0)
-			{
-				// a stand-in light, so the lit program is the one built
-				ml_count = 1;
-				VectorSet (ml_dirs[0], 0, 0, 1);
-				VectorSet (ml_shade[0], 0.5f, 0.5f, 0.5f);
-			}
-		}
-		EnvMap_EntityTransform (ent->origin, ent->angles);
-	}
+	RM_ModelLights (rm, ent, pass, light_point, glow);
 
 	if (r_debug_lighting->value)
 		qglDisable (GL_TEXTURE_2D);
-	if (ent->scale)
+	if (scale)
 	{
-		float	grow = ent->scale + 1;
+		float	grow = scale + 1;
 
 		qglPushMatrix ();
 		qglScalef (grow, grow, grow);
-		qglTranslatef (0, 0, ent->scale * 24);
+		qglTranslatef (0, 0, scale * 24);
 	}
 
 	if (!rm_warm)
 		PROF_MODELDRAW (ent, pass, rm, ml_directional);
-	RM_SubmitMesh (rm, ent, pass, ent->backlerp, ent->invisible_objects);
+	RM_SubmitMesh (rm, ent, pass, posed);
 
-	if (ent->scale)
+	if (scale)
 		qglPopMatrix ();
 	if (r_debug_lighting->value)
 		qglEnable (GL_TEXTURE_2D);
@@ -2057,7 +2194,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	// the planar shadow
 	if (props->shadow != RMP_SHADOW_NONE && (rm_warm || (!(ent->renderfx2 & RF2_NOSHADOW) && (lightspot[0] || lightspot[1] || lightspot[2])
 		&& gl_shadows->value >= 1 && !(ent->flags & (RF_WEAPONMODEL | (shadow_blend ? 0 : RF_TRANSLUCENT)))
-		&& (!shadow_blend || (shadow_alpha = RM_ShadowAlpha (ent)) > 0))))
+		&& (!shadow_blend || (shadow_alpha = RM_ShadowAlpha (ent, light_point)) > 0))))
 	{
 		int		draw_shadow = 1;
 
@@ -2108,7 +2245,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				qglDisable (GL_BLEND);
 			if (!rm_warm)
 				PROF_FEATURE (PROFF_SHADOW);
-			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha, shadow_blend);
+			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha, shadow_blend, light_point);
 			if (shadow_blend)
 			{
 				qglDisable (GL_STENCIL_TEST);

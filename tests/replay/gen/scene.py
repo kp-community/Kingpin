@@ -12,6 +12,8 @@
 # See the GNU General Public License for more details.
 """scene.py: writes renderer call recordings (refrec 1) with no engine: the synthetic scenes' builder."""
 
+import math
+import struct
 from collections.abc import Mapping, Sequence
 from typing import TypedDict
 
@@ -19,12 +21,13 @@ from gen.formats import Vec
 
 RDF_UNDERWATER, RDF_NOWORLDMODEL = 1, 2
 
-# the sizes the host line declares: those of the x86 engine the scenes stand for (client/ref.h; refdef_t up to gun_fov_y
+# the sizes the host line declares: those of the x86 engine the scenes stand for (ref_gl/ref.h; refdef_t up to gun_fov_y
 # and to its end)
-ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 132, 104
+ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 136, 104
 
 Colour = tuple[float, float, float]
 Light = tuple[Vec, Vec, float]
+KpExt = tuple[float, float, float, float]  # a dynamic light's kp_ext
 # origin, colour, alpha and the particle type (0, plain, when left out)
 Particle = tuple[Vec, int, float] | tuple[Vec, int, float, int]
 Lightpaint = tuple[Vec, float, Vec]  # origin, radius, (intensity, red, green, blue)
@@ -78,7 +81,39 @@ class AnimRequest(TypedDict, total=False):
     blendmode: int
 
 
+class PoseRequest(TypedDict, total=False):
+    """one pose of SetEntityPoses: its pieces (twelve numbers each), the source frame and the lighting origin"""
+
+    pieces: Sequence["Matrix"]
+    frame: int
+    oldframe: int
+    backlerp: float
+    lightorigin: Vec | None
+
+
+Matrix = tuple[float, ...]  # a piece: three rows of (x, y, z, translation), a point of the model's frame -> the entity
+IDENTITY: Matrix = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
+RPOSE_HANDLE, RPOSE_LIGHTORIGIN = 0x8000, 1
+
+
+def turn(axis: int, degrees: float, about: Vec = (0, 0, 0)) -> Matrix:
+    """a piece that turns by degrees around an axis (0 x, 1 y, 2 z) through the point about"""
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    i, j = (axis + 1) % 3, (axis + 2) % 3
+    r = [[1.0 if a == b else 0.0 for b in range(3)] for a in range(3)]
+    r[i][i], r[i][j], r[j][i], r[j][j] = c, -s, s, c
+    return tuple(v for a in range(3) for v in (*r[a], about[a] - sum(r[a][b] * about[b] for b in range(3))))
+
+
+def scaled(m: Matrix, factors: Vec) -> Matrix:
+    """a piece with its rows scaled (a negative factor mirrors it)"""
+    return tuple(v for a in range(3) for v in (*(m[4 * a + b] * factors[a] for b in range(3)), m[4 * a + 3]))
+
+
 def f(v: float) -> str:
+    """a float as the recording writes it: %.9g, or its bits (b7fc00000) when it is not finite"""
+    if not math.isfinite(v):
+        return "b" + struct.pack(">f", v).hex()
     return f"{v:.9g}"
 
 
@@ -205,7 +240,15 @@ class Scene:
     def cvar(self, name: str, value: str) -> None:
         """the engine changes a cvar the renderer holds (between frames)"""
         self.cvars[name] = value
-        self.line(f"cvar {q(name)} {q(value)} value={_value(value)} mod=1")
+        self.line(self.cvar_line(name, value))
+
+    def cvar_line(self, name: str, value: str) -> str:
+        return f"cvar {q(name)} {q(value)} value={_value(value)} mod=1"
+
+    def trace(self) -> None:
+        """the renderer's frame trace over every frame of the scene (r_frametrace, set before the first frame): it
+        writes each frame's counters when the last frame ends. The trace only reads, so the pictures are the same"""
+        self.out.insert(self.out.index("frame 1"), self.cvar_line("r_frametrace", str(self.frame_no)))
 
     def clock(self) -> None:
         ms = int(self.time * 1000)
@@ -268,8 +311,10 @@ class Scene:
         styles: Mapping[int, Colour] | None = None,
         twod: Sequence[str] = (),
         anims: Sequence[AnimRequest] | None = None,
+        poses: tuple[Sequence[PoseRequest], Sequence[tuple[int, int]]] | None = None,
         rdflags: int = 0,
         areabits: str | None = "ff" * 32,
+        areabytes: int | None = None,
         gun_fov_y: float | None = None,
         dt: float = 0.1,
         extra_calls: Sequence[str] = (),
@@ -277,11 +322,14 @@ class Scene:
         flare_dlights: Sequence[Light] = (),
         lightpaints: Sequence[Lightpaint] = (),
         weather: Sequence[Particle] = (),
+        kp_ext: Sequence[KpExt] = (),
         shot: bool = False,
     ) -> None:
         """one frame: view = dict(org, ang, fov_x, fov_y, x, y, w, h, blend); ents: dicts of entity fields; twod:
-        x-line texts drawn after RenderFrame; anims: a list of request dicts (SetEntityAnims before RenderFrame) or
-        None"""
+        x-line texts drawn after RenderFrame, with the q2d data lines of Draw2DQuads before their call; anims: a list of
+        request dicts (SetEntityAnims before RenderFrame) or None; poses: (poses, references) as for entity_poses, sent
+        before RenderFrame, or None; areabytes: the length the host gives, when not that of areabits; kp_ext: the
+        dlights' kp_ext, in their order (the rest 0)"""
         self.time += dt
         self.frame_no += 1
         self.clock()
@@ -304,6 +352,8 @@ class Scene:
             }
             if anims is not None:
                 self.entity_anims(anims)
+            if poses is not None:
+                self.entity_poses(*poses)
             if not worldmodel:
                 rdflags |= RDF_NOWORLDMODEL
             self.line(
@@ -313,12 +363,17 @@ class Scene:
                 f"num_particles={len(particles)} num_weather_particles={len(weather)} "
                 f"num_flare_dlights={len(flare_dlights)} num_lightpaints={len(lightpaints)}"
                 + ("" if self.retail else f" gun_fov_y={f(gun_fov_y if gun_fov_y is not None else v['fov_y'])}")
+                + (
+                    f" areabytes={len(areabits) // 2 if areabytes is None else areabytes}"
+                    if areabits and self.caps & 8  # REFEX_HOST_AREABYTES
+                    else ""
+                )
                 + f" areabits={areabits or '0'} lightstyles=1 entities=1 dlights=1 particles=1 weather_particles=1"
                 " flare_dlights=1 lightpaints=1"
             )
             self.light_styles(styles or {})
             self.entities(ents)
-            self.lights("dl", dlights)
+            self.lights("dl", dlights, kp_ext)
             self.particles("p", particles)
             self.particles("wp", weather)
             self.lights("fl", flare_dlights)
@@ -327,7 +382,10 @@ class Scene:
             if not rdflags & RDF_NOWORLDMODEL:
                 self.world += 1
         for c in twod:
-            self.x(c)
+            if c.startswith("q2d "):
+                self.line(c)  # a vertex of the next Draw2DQuads (a data line)
+            else:
+                self.x(c)
         self.x(f"EndFrame world={self.world}")
         self.ends += 1
         if shot:
@@ -337,6 +395,44 @@ class Scene:
         for k, a in enumerate(anims):
             self.line(f"anim {k} {anim_fields(a)}")
         self.x(f"SetEntityAnims {len(anims)}")
+
+    def entity_poses(self, poses: Sequence[PoseRequest], refs: Sequence[tuple[int, int]]) -> None:
+        """SetEntityPoses: the poses (their pieces laid end to end in one list) and the references (pose, first piece)
+        that an entity names with anim = RPOSE_HANDLE + its index"""
+        pieces: list[Matrix] = []
+        for k, p in enumerate(poses):
+            origin = p.get("lightorigin")
+            self.line(
+                f"pose {k} first_piece={len(pieces)} num_pieces={len(p.get('pieces', ()))} frame={p.get('frame', 0)} "
+                f"oldframe={p.get('oldframe', p.get('frame', 0))} backlerp={f(p.get('backlerp', 0.0))} "
+                f"flags={RPOSE_LIGHTORIGIN if origin else 0} lightorigin={vec(origin or (0, 0, 0))}"
+            )
+            pieces += p.get("pieces", ())
+        for k, m in enumerate(pieces):
+            self.line(f"pp {k} m={vec(m)}")
+        for k, (pose, first) in enumerate(refs):
+            self.line(f"pref {k} pose={pose} first={first}")
+        self.x(f"SetEntityPoses {len(pieces)} {len(poses)} {len(refs)}")
+
+    def pose_points(
+        self,
+        model: str,
+        frame: int = 0,
+        *,
+        oldframe: int | None = None,
+        backlerp: float = 0.0,
+        with_: Sequence[str] = (),
+    ) -> None:
+        """ModelPosePoints of a model (and the other models of its body): the replay writes what the renderer gives
+        into the hash file"""
+        old = frame if oldframe is None else oldframe
+        self.x(f"ModelPosePoints {model} {frame} {old} {f(backlerp)} {','.join(with_) or '-'}")
+
+    def pose_binding(self, model: str, rule: str = "own", handle: str = "@", points: str = "@") -> None:
+        """SetModelPoseBinding of a model from its last ModelPosePoints: the handle and the point count are numbers, or
+        @ (the query's) and @+1; the rule is own (each point with its own piece), zblend (pieces 0 and 1, by height)
+        or null (the arrays NULL)"""
+        self.x(f"SetModelPoseBinding {model} {handle} {points} {rule}")
 
     def entities(self, ents: Sequence[Entity]) -> None:
         for k, e in enumerate(ents):
@@ -352,9 +448,10 @@ class Scene:
                 self.line(f"ls {k} rgb={vec((r, g, b))} white={f(max(r, g, b))}")
                 self.ls_sent[k] = st[k]
 
-    def lights(self, tag: str, lights: Sequence[Light]) -> None:
+    def lights(self, tag: str, lights: Sequence[Light], kp_ext: Sequence[KpExt] = ()) -> None:
         for k, d in enumerate(lights):
-            self.line(f"{tag} {k} origin={vec(d[0])} color={vec(d[1])} intensity={f(d[2])} kp_ext=0,0,0,0")
+            ext = ",".join(f(x) for x in kp_ext[k]) if k < len(kp_ext) else "0,0,0,0"
+            self.line(f"{tag} {k} origin={vec(d[0])} color={vec(d[1])} intensity={f(d[2])} kp_ext={ext}")
 
     def particles(self, tag: str, particles: Sequence[Particle]) -> None:
         for k, (origin, colour, alpha, *kind) in enumerate(particles):

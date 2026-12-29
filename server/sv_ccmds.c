@@ -512,6 +512,60 @@ static qboolean SV_LocalPath (const char *path)
 
 /*
 ==================
+SV_MapCommandKpnp
+
+A KPNP demo is played by the client, with no server: a local server is shut down, and the demo is a game path under
+demos/ or a full path on a local drive. False: map is not a KPNP demo's name.
+==================
+*/
+static qboolean SV_MapCommandKpnp (char *map)
+{
+	char		path[MAX_OSPATH];
+	char		*ext = strrchr (map, '.');
+
+	if (!ext || Q_stricmp (ext, ".kpnp"))
+		return false;
+	if (dedicated->value)
+	{
+		Com_Printf ("KPNP demos are played by the client: not on a dedicated server\n");
+		return true;
+	}
+	if (strlen (map) + strlen ("demos/") >= sizeof(path))
+	{
+		Com_Printf ("%s is too long.\n", map);
+		return true;
+	}
+	if (SV_LocalPath (map))
+		Com_sprintf (path, sizeof(path), "%s", map);
+	else
+		Com_sprintf (path, sizeof(path), "demos/%s", map);
+	Cvar_Set ("nextserver", "");
+	if (svs.initialized)
+		SV_Shutdown ("Server quit\n", false);
+	CL_KpnpPlay (path);
+	return true;
+}
+
+/*
+==================
+SV_ServerRecordEndWide
+
+A server demo is written in the original network protocol, which cannot hold a wide level (SV_ServerRecord_f refuses
+to begin one there): a recording begun on a level before ends when a wide level starts
+==================
+*/
+static void SV_ServerRecordEndWide (void)
+{
+	if (!svs.demofile || !SV_LevelWide ())
+		return;
+	fclose (svs.demofile);
+	svs.demofile = NULL;
+	Com_Printf ("This level uses wide movement: the server demo, written in the original network protocol, ends "
+		"here.\n");
+}
+
+/*
+==================
 SV_MapCommand
 
 SV_Map for the map a command gave. A .dm2 given by its full path on a local drive is played from there and not from
@@ -522,6 +576,8 @@ static void SV_MapCommand (qboolean attractloop, char *map)
 {
 	char	*ext = strrchr (map, '.');
 
+	if (SV_MapCommandKpnp (map))
+		return;
 	sv_demopath[0] = 0;
 	if (SV_LocalPath (map) && ext && !Q_stricmp (ext, ".dm2"))
 	{
@@ -538,6 +594,7 @@ static void SV_MapCommand (qboolean attractloop, char *map)
 		map = name;
 	}
 	SV_Map (attractloop, map, false);
+	SV_ServerRecordEndWide ();
 }
 
 /*
@@ -811,6 +868,7 @@ void SV_Kick_f (void)
 	// print directly, because the dropped client won't get the
 	// SV_BroadcastPrintf message
 	SV_ClientPrintf (sv_client, PRINT_HIGH, "You were kicked from the game\n");
+	SV_KpnpKicked (sv_client);
 	SV_DropClient (sv_client);
 	sv_client->lastmessage = svs.realtime;	// min case there is a funny zombie
 }
@@ -845,6 +903,7 @@ void SV_KickBan_f (void)
 
 	SV_BroadcastPrintf (PRINT_HIGH, "%s was kicked, and banned from returning\n", sv_client->name);
 	SV_ClientPrintf (sv_client, PRINT_HIGH, "You were kicked from the game\n");
+	SV_KpnpKicked (sv_client);
 	SV_DropClient (sv_client);
 	Cbuf_AddText (va("sv addip %s\n", ip));
 	Cbuf_AddText (va("sv writeip\n"));
@@ -1029,6 +1088,13 @@ void SV_ServerRecord_f (void)
 		return;
 	}
 
+	if (SV_LevelWide ())
+	{
+		Com_Printf ("This level uses wide movement: a server demo, written in the original network protocol, can't "
+			"hold it.\n");
+		return;
+	}
+
 	if (!FS_NameInGame (Cmd_Argv(1)))
 		return;
 
@@ -1053,6 +1119,16 @@ void SV_ServerRecord_f (void)
 	// write a single giant fake message with all the startup info
 	//
 	SZ_Init (&buf, (byte *)buf_data, sizeof(buf_data));
+
+	// a game faster than 10 frames a second: the demo names its rate first, one frame per server frame, as the client's
+	// demos do
+	if (svs.frame_msec != SV_BASE_MSEC)
+	{
+		MSG_WriteByte (&buf, svc_stufftext);
+		MSG_WriteString (&buf, va ("\x7fp fps %i\n", SV_SERVER_FPS));
+		MSG_WriteByte (&buf, svc_stufftext);
+		MSG_WriteString (&buf, va ("\x7fp upd %i 1\n", SV_SERVER_FPS));
+	}
 
 	for (i=0 ; i<MAX_CONFIGSTRINGS ; i++)
 		if (sv.configstrings[i][0])

@@ -1,4 +1,4 @@
-/* The symbols ref_gl.so exports outside Windows: the three of ref_gl.def. Everything else stays inside the library. */
+/* The symbols the renderer exports outside Windows: the three of ref_gl.def. Everything else stays inside it. */
 {
 	global:
 		GetRefAPI;

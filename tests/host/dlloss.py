@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""dlloss.py: a map download that loses the datagram with its last chunk (kingpin.exe on Windows, the null renderer, the
+"""dlloss.py: a map download that loses the datagram with its last chunk (the engine on Windows, the null renderer, the
 retail game). tests/README.md, "The download test".
 
 A listen server runs a deathmatch on a map the client does not have: a copy, under another name, of the retail map
@@ -24,7 +24,6 @@ a .tm2 file). Both engines run on 127.0.0.1 in new folders; nothing is changed i
 
 import argparse
 import hashlib
-import shutil
 import struct
 import subprocess
 import sys
@@ -33,12 +32,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import play
 import udprelay
 
 SKIP = 77  # ctest's skip code: no retail data
 MAP = "maps/kpdm1.bsp"
 COPY = "dltest"  # the map's name on the server
-SERVER_PORT, RELAY_PORT = 27940, 27941
 WAIT = (
     'alias w5 "wait;wait;wait;wait;wait"\n'
     'alias w20 "w5;w5;w5;w5"\n'
@@ -68,11 +67,9 @@ def read_from_pak(pak: Path, name: str) -> bytes | None:
 def start(a: argparse.Namespace, root: Path, script: str, extra: tuple[str, ...]) -> subprocess.Popen[bytes]:
     """an engine process in a new folder with the retail game folder as its cddir"""
     (root / "main").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(a.kingpin, root / "kingpin.exe")
-    shutil.copyfile(a.renderer, root / "ref_gl.dll")
-    shutil.copyfile(Path(a.kingpin).with_name("SDL3.dll"), root / "SDL3.dll")
+    exe = play.engine_into(root, a)
     (root / "main" / "t.cfg").write_text("".join(f"set {s}\n" for s in (*SETTINGS, *extra)) + script)
-    args = [str(root / "kingpin.exe"), "+set", "cddir", str(Path(a.game).resolve())]
+    args = [str(exe), "+set", "cddir", str(Path(a.game).resolve())]
     for s in ENGINE:
         args += ["+set", *s.split()]
     log = (root / "stdout.txt").open("w")
@@ -94,7 +91,8 @@ def check(a: argparse.Namespace) -> int:
         print(f"no {MAP} in {pak}: skipped")
         return SKIP
     sha = hashlib.sha256(data).hexdigest()
-    relay = udprelay.Relay(RELAY_PORT, SERVER_PORT)
+    server_port = play.free_port()
+    relay = udprelay.Relay(server_port)
     relay.drop_final_chunk = len(data)
     relay.start()
     procs: list[subprocess.Popen[bytes]] = []
@@ -110,11 +108,11 @@ def check(a: argparse.Namespace) -> int:
                 "deathmatch 1",
                 "allow_download 1",
                 "allow_download_maps 1",
-                f"port {SERVER_PORT}",
+                f"port {server_port}",
             )
             procs.append(start(a, sroot, WAIT + f"map {COPY}\n" + "w1000\n" * 600, server))
             time.sleep(8)  # the map loads
-            procs.append(start(a, croot, f"connect 127.0.0.1:{RELAY_PORT}\n", ("deathmatch 0",)))
+            procs.append(start(a, croot, f"connect 127.0.0.1:{relay.port}\n", ("deathmatch 0",)))
             deadline = time.monotonic() + a.seconds
             while time.monotonic() < deadline and not got.is_file():
                 time.sleep(1)
@@ -139,8 +137,9 @@ def check(a: argparse.Namespace) -> int:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--kingpin", required=True, help="the engine (kingpin.exe)")
-    p.add_argument("--renderer", required=True, help="the null renderer (ref_null.dll)")
+    p.add_argument("--kingpin", required=True, help="the engine")
+    p.add_argument("--renderer", required=True, help="the null renderer, named as the engine's renderer")
+    p.add_argument("--sdl", required=True, help="the SDL3 library the engine loads")
     p.add_argument("--game", required=True, help="the retail game folder")
     p.add_argument("--seconds", type=int, default=90, help="how long the download may take")
     return check(p.parse_args())

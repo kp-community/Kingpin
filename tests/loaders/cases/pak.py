@@ -468,10 +468,13 @@ def cases() -> Iterator[Case]:
 
 # the folders each type of download is kept in (FS_DownloadAllowed)
 MODEL_FOLDERS = ("models", "players", "sprites")
+MESH_FOLDERS = ("models", "players")
+NEW_MODEL_TYPES = (".glb", ".md3", ".frames", ".eject")  # hidden in a downloaded pak while an original is installed
 IMAGE_FOLDERS = ("textures", "env", "pics", "models", "players", "sprites")
 TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (".bsp", ("maps",)),
     *((e, MODEL_FOLDERS) for e in (".md2", ".mdx", ".sp2")),
+    *((e, MESH_FOLDERS) for e in NEW_MODEL_TYPES),
     *((e, IMAGE_FOLDERS) for e in (".tga", ".pcx", ".png", ".jpg")),
     *((e, ("sound",)) for e in (".wav", ".ogg")),
 )
@@ -668,6 +671,66 @@ def downloaded_cases() -> Iterator[Case]:
         Pak(),
         [],
         ok(),
+    )
+    yield from beside_cases()
+
+
+def beside_cases() -> Iterator[Case]:
+    """a downloaded pak's model in the renderer's other formats, or a file beside one (.glb .md3 .frames .eject), is
+    found only while no original of its model (.mdx, .md2) is installed in any folder or pak, the pak itself included:
+    a download never stands in for an installed model for good. A hidden file does not end the search."""
+    glb, frames, eject = "models/gen/x.glb", "models/gen/x.frames", "models/gen/x.eject"
+    p = entries([glb, frames, eject])
+    yield downloaded(
+        "pak.download.beside_found_with_no_original",
+        "a downloaded pak of a model only in glTF, with its .frames and .eject, and no original installed: all found",
+        p,
+        [glb, frames, eject, "models/gen/x.mdx"],
+        ok(kept(p)),
+    )
+    mdx = {"models/gen/x.mdx": b"the installed original"}
+    yield downloaded(
+        "pak.download.beside_hidden_by_an_installed_mdx",
+        "the same pak beside an installed models/gen/x.mdx: none of the three is found, the original is",
+        p,
+        [glb, frames, eject, "models/gen/x.mdx"],
+        ok([("models/gen/x.mdx", mdx["models/gen/x.mdx"])]),
+        more=mdx,
+    )
+    yield downloaded(
+        "pak.download.frames_hidden_by_an_installed_md2",
+        "a downloaded pak's models/gen/x.frames beside an installed models/gen/x.md2: not found",
+        entries([frames]),
+        [frames],
+        ok([]),
+        more={"models/gen/x.md2": b"the installed original"},
+    )
+    both = entries(["models/gen/x.mdx", "models/gen/x.md3"])
+    yield downloaded(
+        "pak.download.beside_hidden_by_its_own_mdx",
+        "a downloaded pak with models/gen/x.mdx and models/gen/x.md3: the .md3 is hidden by the pak's own original",
+        both,
+        ["models/gen/x.mdx", "models/gen/x.md3"],
+        ok(kept(both, ["models/gen/x.mdx"])),
+    )
+    own = {"models/gen/x.mdx": b"the installed original", glb: b"the player's own glb"}
+    yield downloaded(
+        "pak.download.beside_hidden_finds_the_loose_one",
+        "a downloaded pak's models/gen/x.glb hidden by an installed original: the search goes on to the player's own "
+        "loose models/gen/x.glb",
+        entries([glb]),
+        [glb],
+        ok([(glb, own[glb])]),
+        more=own,
+    )
+    yield make(
+        "pak.download.beside_not_marked_keeps_both",
+        "PAK-04",
+        "the same model and replacement in a pak that was not downloaded: both are found",
+        ok(kept(both)),
+        "n/a",
+        both,
+        look=both.names(),
     )
 
 

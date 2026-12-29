@@ -249,7 +249,7 @@ void VID_MenuInit( void )
 	char *hires;
 
 	if ( !gl_mode )
-		gl_mode = Cvar_Get( "gl_mode", "0", CVAR_USERINFO );
+		gl_mode = Cvar_Get( "gl_mode", "0", 0 );	// not userinfo: no server or game library reads the video mode
 	if ( !gl_shadows )
 	{
 		gl_shadows = Cvar_Get( "gl_shadows", "2", CVAR_ARCHIVE );

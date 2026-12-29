@@ -14,8 +14,9 @@
 game as it is, up to its first zero byte: entity text the engine never reads, bytes it does not look at, the size."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 
-from loaders.cases import Case, Drop, Ok
+from loaders.cases import Case, Ok
 from loaders.formats import bsp
 
 WORLD = b'{\n"classname" "worldspawn"\n}\n'
@@ -105,25 +106,19 @@ def size_cases() -> Iterator[Case]:
     yield loads("ent.size.one_zero_byte", "ENT-03", "an entity lump of one zero byte", b"\0")
     yield loads("ent.size.limit", "ENT-03", f"an entity lump of {limit} bytes, with no zero byte", WORLD + b" " * fill)
     yield loads(
-        "ent.size.limit_minus_1", "ENT-03", "an entity lump of one byte under the limit", WORLD + b" " * (fill - 1)
+        "ent.size.limit_minus_1",
+        "ENT-03",
+        "an entity lump of one byte under Kingpin 1.21's limit",
+        WORLD + b" " * (fill - 1),
     )
     yield loads(
         "ent.size.limit_ending_in_zero",
         "ENT-03",
-        "an entity lump of the limit's size that ends with a zero byte",
+        "an entity lump of Kingpin 1.21's limit that ends with a zero byte",
         WORLD + b" " * (fill - 1) + b"\0",
     )
-    b = entity_map(WORLD + b" " * (fill + 1))
-    yield Case(
-        "ent.size.over",
-        "ENT-03",
-        f"an entity lump of {limit + 1} bytes",
-        b.build(),
-        None,
-        "drop",
-        engine=Drop(r"Map has too large entity lump"),
-        bsp=b,
-    )
+    doc = f"an entity lump of {limit + 1} bytes, one over Kingpin 1.21's limit"
+    yield replace(loads("ent.size.over", "ENT-03", doc, WORLD + b" " * (fill + 1)), was="drop")
 
 
 def cases() -> Iterator[Case]:

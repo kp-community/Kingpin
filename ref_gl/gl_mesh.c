@@ -35,7 +35,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 int		ml_shadows_ok = 1;		// model shadows allowed by the frame rate gate (R_DrawMeshModel)
 
 float	r_avertexnormals[NUMVERTEXNORMALS][3] = {
-#include "anorms.h"
+#include "../client/anorms.h"
 };
 
 vec3_t	shadevector;

@@ -24,8 +24,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_sys.h"
 #include "cl_srvlist.h"
 #include "cl_dlsched.h"
+#include "cl_skins.h"
+#include "cl_files.h"
+#include "../qcommon/dlnames.h"
 #include "cl_xdl.h"
 #include "cl_master.h"
+#include "../qcommon/movelevel.h"
 #include <errno.h>
 
 char	parental_buf[32];
@@ -72,6 +76,7 @@ cvar_t	*cl_autoskins;
 cvar_t	*cl_footsteps;
 cvar_t	*cl_timeout;
 cvar_t	*cl_predict;
+cvar_t	*cl_movecode;
 //cvar_t	*cl_minfps;
 cvar_t	*cl_maxfps;
 cvar_t	*cl_master;			// the master server of the Join Server list, "host[:port]"; empty = none
@@ -189,6 +194,42 @@ void CL_CopyString (char *dst, const char *src, int size)
 }
 
 
+// the recording in progress: its file, and when and at which server frame it began
+static char		cl_demo_name[MAX_OSPATH];
+static double	cl_demo_t0;
+static int		cl_demo_frame0;
+
+// ends the recording and closes its file; prints a line naming the file when it could not be written
+static void CL_RecordEnd (void)
+{
+	int			len;
+	long		bytes;
+	qboolean	failed;
+
+	len = -1;
+	if (!ferror (cls.demofile))
+		fwrite (&len, 4, 1, cls.demofile);
+	bytes = ftell (cls.demofile);
+	failed = ferror (cls.demofile) != 0;
+	if (fclose (cls.demofile))
+		failed = true;
+	cls.demofile = NULL;
+	cls.demorecording = false;
+	if (failed)
+		Com_Printf ("The recording ended: %s could not be written\n", cl_demo_name);
+	else
+		Com_DPrintf ("Stopped demo.\n");
+	KPLOG (LA_CLIENT, LL_INFO, "demo.record", "file=%s seconds=%.1f server_frames=%d bytes=%ld map=%s", KPLog_Q (cl_demo_name),
+		KPLog_Time () - cl_demo_t0, cl.frame.serverframe - cl_demo_frame0, bytes, KPLog_Q (cl.configstrings[CS_MODELS+1]));
+}
+
+// called each client frame: ends the recording when a write to its file has failed
+static void CL_RecordCheckWrite (void)
+{
+	if (cls.demorecording && ferror (cls.demofile))
+		CL_RecordEnd ();
+}
+
 /*
 ====================
 CL_Stop_f
@@ -196,32 +237,60 @@ CL_Stop_f
 stop recording a demo
 ====================
 */
-// the recording in progress, for its one demo.record event when it stops
-static char		cl_demo_name[MAX_OSPATH];
-static double	cl_demo_t0;
-static int		cl_demo_frame0;
-
 void CL_Stop_f (void)
 {
-	int		len;
-	long	bytes;
-
 	if (!cls.demorecording)
 	{
-		Com_Printf ("Not recording a demo.\n");
+		if (CL_KpnpRecording ())
+			CL_KpnpStopRecord ();
+		else
+			Com_Printf ("Not recording a demo.\n");
 		return;
 	}
 
-// finish up
-	len = -1;
-	fwrite (&len, 4, 1, cls.demofile);
-	bytes = ftell (cls.demofile);
-	fclose (cls.demofile);
-	cls.demofile = NULL;
-	cls.demorecording = false;
-	Com_DPrintf ("Stopped demo.\n");
-	KPLOG (LA_CLIENT, LL_INFO, "demo.record", "file=%s seconds=%.1f server_frames=%d bytes=%ld map=%s", KPLog_Q (cl_demo_name),
-		KPLog_Time () - cl_demo_t0, cl.frame.serverframe - cl_demo_frame0, bytes, KPLog_Q (cl.configstrings[CS_MODELS+1]));
+	CL_RecordEnd ();
+}
+
+// whether "record <demoname>" can begin now; says why not
+static qboolean CL_RecordCheck (void)
+{
+	if (Cmd_Argc() != 2)
+	{
+		Com_Printf ("record <demoname>\n");
+		return false;
+	}
+
+	if (cls.demorecording || CL_KpnpRecording ())
+	{
+		Com_Printf ("Already recording.\n");
+		return false;
+	}
+
+	if (cls.state != ca_active)
+	{
+		Com_Printf ("You must be in a level to record.\n");
+		return false;
+	}
+
+	return FS_NameInGame (Cmd_Argv(1));
+}
+
+// record <demoname> on a KPNP connection (demos/<demoname>.kpnp, made by the library's recorder); false: it is not one
+static qboolean CL_RecordKpnp (void)
+{
+	char	name[MAX_OSPATH];
+
+	if (!CL_KpnpActive ())
+		return false;
+	if (CL_DemoPlaying ())
+	{
+		Com_Printf ("A demo's play is not recorded.\n");
+		return true;
+	}
+	Com_sprintf (name, sizeof(name), "%s/demos/%s.kpnp", FS_Gamedir(), Cmd_Argv(1));
+	if (CL_KpnpRecord (name))
+		Com_Printf ("recording to %s.\n", name);
+	return true;
 }
 
 /*
@@ -243,25 +312,7 @@ void CL_Record_f (void)
 	entity_state_t	*ent;
 	entity_state_t	nullstate;
 
-	if (Cmd_Argc() != 2)
-	{
-		Com_Printf ("record <demoname>\n");
-		return;
-	}
-
-	if (cls.demorecording)
-	{
-		Com_Printf ("Already recording.\n");
-		return;
-	}
-
-	if (cls.state != ca_active)
-	{
-		Com_Printf ("You must be in a level to record.\n");
-		return;
-	}
-
-	if (!FS_NameInGame (Cmd_Argv(1)))
+	if (!CL_RecordCheck () || CL_RecordKpnp ())
 		return;
 
 	//
@@ -378,6 +429,7 @@ so when they are typed in at the console, they will need to be forwarded.
 void Cmd_ForwardToServer (void)
 {
 	char	*cmd;
+	char	text[MAX_STRING_CHARS];
 
 	cmd = Cmd_Argv(0);
 	if (cls.state <= ca_connected || *cmd == '-' || *cmd == '+')
@@ -386,13 +438,29 @@ void Cmd_ForwardToServer (void)
 		return;
 	}
 
-	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
-	SZ_Print (&cls.netchan.message, cmd);
 	if (Cmd_Argc() > 1)
+		Com_sprintf (text, sizeof(text), "%s %s", cmd, Cmd_Args());
+	else
+		Com_sprintf (text, sizeof(text), "%s", cmd);
+	CL_ServerCommand (text);
+}
+
+/*
+===================
+CL_ServerCommand
+
+Sends a console command to the server
+===================
+*/
+void CL_ServerCommand (const char *text)
+{
+	if (CL_KpnpActive ())
 	{
-		SZ_Print (&cls.netchan.message, " ");
-		SZ_Print (&cls.netchan.message, Cmd_Args());
+		CL_KpnpConsole (text);
+		return;
 	}
+	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
+	SZ_Print (&cls.netchan.message, (char *)text);		// (it only reads text)
 }
 
 void CL_Setenv_f( void )
@@ -452,10 +520,7 @@ void CL_ForwardToServer_f (void)
 
 	// don't forward the first argument
 	if (Cmd_Argc() > 1)
-	{
-		MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
-		SZ_Print (&cls.netchan.message, Cmd_Args());
-	}
+		CL_ServerCommand (Cmd_Args());
 }
 
 
@@ -476,6 +541,9 @@ void CL_Pause_f (void)
 	Cvar_SetValue ("paused", !cl_paused->value);
 }
 
+// what is ending the connection, for its client.disconnect event: the command or the path (NULL: "-")
+static const char	*cl_disconnect_via;
+
 /*
 ==================
 CL_Quit_f
@@ -483,7 +551,10 @@ CL_Quit_f
 */
 void CL_Quit_f (void)
 {
+	com_drop_reason = "user";
+	cl_disconnect_via = "quit";
 	CL_Disconnect ();
+	com_drop_reason = NULL;
 	Com_Quit ();
 }
 
@@ -501,6 +572,8 @@ void CL_Drop (void)
 	if (cls.state == ca_disconnected)
 		return;
 
+	if (!cl_disconnect_via)
+		cl_disconnect_via = "drop";
 	CL_Disconnect ();
 
 	// drop loading plaque unless this is the initial game start
@@ -523,6 +596,7 @@ void CL_SendConnectPacket (void)
 {
 	netadr_t	adr;
 	int		port;
+	char	request[MAX_MSGLEN], word[64];
 
 	if (!NET_StringToAdr (cls.servername, &adr))
 	{
@@ -540,10 +614,12 @@ void CL_SendConnectPacket (void)
 	CL_DownloadNewConnection ();
 	// words after the userinfo tell a kpded2 server what this client takes (cl_xdl.h): " fps" a server update rate other than 10,
 	// " snp" positions rounded to the nearest eighth, " cmp=1" (fast-downloads) svc_cpacket and svc_xdownload. From the community
-	// patch's client; the 1999 server reads only the first four arguments of connect.
-	Netchan_OutOfBandPrint (NS_CLIENT, adr, "connect %i %i %i \"%s\"%s%s%s\n",
+	// patch's client; the 1999 server reads only the first four arguments of connect. KPNP's word goes last.
+	Com_sprintf (request, sizeof(request), "connect %i %i %i \"%s\"%s%s%s",
 		PROTOCOL_VERSION, port, cls.challenge, Cvar_Userinfo(), XDL_CONNECT_FPS, XDL_CONNECT_SNP,
 		net_compress && net_compress->value ? XDL_CONNECT_CAP : "" );
+	CL_KpnpWord (4 + (int)strlen (request) + 1, word, sizeof(word));
+	Netchan_OutOfBandPrint (NS_CLIENT, adr, "%s%s\n", request, word);
 }
 
 // the connection's facts for its client.connect / client.disconnect events
@@ -551,6 +627,24 @@ static double	cl_conn_t0;			// KPLog_Time of the first connect attempt
 static int		cl_conn_attempts;	// connect / getchallenge packets sent for this connection
 static double	cl_connected_t;		// KPLog_Time when the server accepted (0: not connected)
 int				cl_log_reconnect;	// set by a map change's reconnect (cl_parse.c svc_reconnect, CL_Reconnect_f): its events are debug
+
+// the connection's protocol for its client.connect and client.disconnect events: " protocol=kpnp conn=XXXXXXXX" or
+// " protocol=32"; "" before the server has accepted
+static const char *CL_ProtocolText (void)
+{
+	static char	text[MAX_OSPATH + 40];
+
+	if (cls.state < ca_connected)
+		return "";		// (not yet known)
+	if (CL_KpnpConn ())
+		Com_sprintf (text, sizeof(text), " protocol=kpnp conn=%08x", CL_KpnpConn ());
+	else if (CL_KpnpActive ())
+		Com_sprintf (text, sizeof(text), " protocol=kpnp demo=%s", KPLog_Q (cls.servername));
+	else
+		Com_sprintf (text, sizeof(text), " protocol=32");
+	return text;
+}
+
 
 /*
 =================
@@ -631,6 +725,7 @@ void CL_Connect_f (void)
 	}
 	else
 	{
+		cl_disconnect_via = "connect";
 		CL_Disconnect ();
 	}
 
@@ -726,8 +821,10 @@ void CL_ClearState (void)
 
 // wipe the entire cl structure
 	memset (&cl, 0, sizeof(cl));
+	cls.epoch++;
 	memset (&cl_entities, 0, sizeof(cl_entities));
 	CL_AnimClear ();
+	KP_ScenePosesClear ();
 	CL_FlamesClear ();
 	CL_ViewEaseClear ();
 	CL_CasingsClear ();
@@ -735,6 +832,20 @@ void CL_ClearState (void)
 	SZ_Clear (&cls.netchan.message);
 
 	cl_player_entity_ptr = NULL;
+}
+
+// a protocol 32 connection's goodbye, sent three times; a KPNP connection says its own (CL_KpnpDisconnect)
+static void CL_SendDisconnect (void)
+{
+	byte	final[32];
+
+	if (CL_KpnpActive ())
+		return;
+	final[0] = clc_stringcmd;
+	strcpy ((char *)final+1, "disconnect");
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
 }
 
 /*
@@ -748,32 +859,55 @@ This is also called on Com_Error, so it shouldn't cause any errors
 */
 static int	cl_redl_reconnecting;	// `redownload` is reconnecting: CL_Disconnect keeps cl_redownload
 
+// a connection's counts for its client.disconnect event, with the keys of kpnp.closed where they mean the same: the
+// valid frames taken in, and over protocol 32 the netchan's datagrams and bytes each way and the incoming sequence
+// numbers skipped (KPNP's kpnp.closed has those); "" in a demo and before the server has accepted
+static const char *CL_CountsText (void)
+{
+	static char	text[200];
+
+	if (cls.state < ca_connected || cl.attractloop)
+		return "";
+	if (CL_KpnpActive ())
+		Com_sprintf (text, sizeof(text), " frames_received=%d", cls.frames_received);
+	else
+		Com_sprintf (text, sizeof(text), " frames_received=%d bytes_sent=%llu bytes_received=%llu datagrams_sent=%u "
+			"datagrams_received=%u drops=%u", cls.frames_received, (unsigned long long)cls.netchan.bytes_sent,
+			(unsigned long long)cls.netchan.bytes_received, cls.netchan.datagrams_sent, cls.netchan.datagrams_received,
+			cls.netchan.drops);
+	return text;
+}
+
+// one client.disconnect event: why (com_drop_reason: user, server, error, reconnect; "other" for a new connect), what
+// ended it (via), from where, how long the connection lasted. A map change's reconnect is debug.
+static void CL_LogDisconnect (void)
+{
+	const char	*reason = com_drop_reason ? com_drop_reason : cl_log_reconnect ? "reconnect" : "other";
+	int			level = !strcmp (reason, "reconnect") ? LL_DEBUG : LL_INFO;
+	char		err[300] = "";
+
+	if (!KPLOG_ON (LA_CLIENT, level))
+		return;
+	if (!strcmp (reason, "error") || !strcmp (reason, "server"))
+		Com_sprintf (err, sizeof(err), " msg=%s", KPLog_Q (com_drop_msg));
+	KPLOG (LA_CLIENT, level, "client.disconnect", "reason=%s server=%s map=%s seconds=%.1f demo=%d%s via=%s%s%s", reason,
+		KPLog_Q (cls.servername[0] ? cls.servername : "-"), KPLog_Q (cl.configstrings[CS_MODELS+1][0] ? cl.configstrings[CS_MODELS+1] : "-"),
+		cl_connected_t > 0 ? KPLog_Time () - cl_connected_t : 0.0, cl.attractloop ? 1 : 0, err,
+		cl_disconnect_via ? cl_disconnect_via : "-", CL_ProtocolText (), CL_CountsText ());
+}
+
 void CL_Disconnect (void)
 {
-	byte	final[32];
-
 	if (cls.state == ca_disconnected)
-		return;
-
-	// one client.disconnect event: why (com_drop_reason: user, server, error, reconnect;
-	// "other" for a quit or a new connect), from where, how long the connection lasted. A map change's reconnect is debug.
 	{
-		const char	*reason = com_drop_reason ? com_drop_reason : cl_log_reconnect ? "reconnect" : "other";
-		int			level = !strcmp (reason, "reconnect") ? LL_DEBUG : LL_INFO;
-
-		if (KPLOG_ON (LA_CLIENT, level))
-		{
-			char	err[300] = "";
-
-			if (!strcmp (reason, "error") || !strcmp (reason, "server"))
-				Com_sprintf (err, sizeof(err), " msg=%s", KPLog_Q (com_drop_msg));
-			KPLOG (LA_CLIENT, level, "client.disconnect", "reason=%s server=%s map=%s seconds=%.1f demo=%d%s", reason,
-				KPLog_Q (cls.servername[0] ? cls.servername : "-"), KPLog_Q (cl.configstrings[CS_MODELS+1][0] ? cl.configstrings[CS_MODELS+1] : "-"),
-				cl_connected_t > 0 ? KPLog_Time () - cl_connected_t : 0.0, cl.attractloop ? 1 : 0, err);
-		}
-		cl_connected_t = 0;
-		cl_conn_attempts = 0;
+		cl_disconnect_via = NULL;
+		return;
 	}
+
+	CL_LogDisconnect ();
+	cl_disconnect_via = NULL;
+	cl_connected_t = 0;
+	cl_conn_attempts = 0;
 
 	if (cl_timedemo && cl_timedemo->value)
 	{
@@ -789,6 +923,9 @@ void CL_Disconnect (void)
 	re.CinematicSetPalette(NULL);
 
 	M_ForceMenuOff ();
+	// every layer, the game-mode ones too: none outlives the connection (one pushed while disconnected stays, as the
+	// menus do, until a connection is dropped)
+	KP_ScreenLayersClear (true);
 
 	Key_RestoreServerBindings ();
 
@@ -802,12 +939,9 @@ void CL_Disconnect (void)
 	CL_DownloadClearMissing ();		// the next server may have those files
 	CL_DownloadClearNewModels ();
 
-	// send a disconnect message to the server
-	final[0] = clc_stringcmd;
-	strcpy ((char *)final+1, "disconnect");
-	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
-	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
-	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	CL_SendDisconnect ();
+	CL_KpnpDisconnect ();
+	CL_FilesEnd ();
 
 	CL_ClearState ();
 	CL_ResetServerRate ();
@@ -829,6 +963,7 @@ void CL_Disconnect (void)
 void CL_Disconnect_f (void)
 {
 	com_drop_reason = "user";	// the drop below is the user's choice, not an error (Com_Error, client.disconnect)
+	cl_disconnect_via = "disconnect";
 	Com_Error (ERR_DROP, "Disconnected from server");
 }
 
@@ -864,14 +999,20 @@ The server is changing levels
 */
 void CL_Reconnect_f (void)
 {
+	cl_kpnpplay_t	play;
+
 	//ZOID
 	//if we are downloading, we don't change!  This so we don't suddenly stop downloading a map
 	if (cls.download)
 		return;
+	CL_KpnpPlayState (&play);
+	if (play.playing)
+		return;		// a KPNP demo's play has no server to connect to again (its servername is the demo's file)
 
 	S_StopAllSounds ();
+	SCR_StopCinematic ();
 	cl_log_reconnect = 1;		// a reconnect's disconnect/connect events are debug (map.load tells how it went)
-	if (cls.state == ca_connected) {
+	if (cls.state == ca_connected && !CL_KpnpActive ()) {
 		Com_DPrintf ("reconnecting...\n");
 		cls.state = ca_connected;
 		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
@@ -881,6 +1022,7 @@ void CL_Reconnect_f (void)
 
 	if (*cls.servername) {
 		if (cls.state >= ca_connected) {
+			cl_disconnect_via = "reconnect";
 			CL_Disconnect();
 			cls.connect_time = cls.realtime - 1500;
 		} else
@@ -1060,7 +1202,7 @@ static qboolean CL_ServerListPath (char *path, int size)
 
 	if (!cv->string[0])
 		return false;
-	if (cv->string[0] == '/' || cv->string[0] == '\\' || (cv->string[0] && cv->string[1] == ':'))
+	if (FS_PathIsAbsolute (cv->string))
 		Com_sprintf (path, size, "%s", cv->string);
 	else
 		Com_sprintf (path, size, "%s/%s", fs_basedir->string, cv->string);
@@ -1466,6 +1608,48 @@ static qboolean CL_FromServerConnecting (void)
 
 /*
 =================
+CL_ClientConnect
+
+The server accepted the connection (line: the packet's text after its four
+bytes of all ones). A KPNP connection's channel is set up too, and never sent:
+its counters hold the command numbers.
+=================
+*/
+static void CL_ClientConnect (const char *line)
+{
+	clk_answer_t	answer;
+
+	if (cls.state == ca_connected)
+	{
+		Com_Printf ("Dup connect received.  Ignored.\n");
+		return;
+	}
+	if (!CL_FromServerConnecting ())
+		return;
+	answer = CL_KpnpAnswer (line, false);
+	if (answer == CLK_ENDED)
+		return;
+	Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
+	Movelevel_ClientLocal (NET_IsLocalAddress (cls.netchan.remote_address));
+	cls.frames_received = 0;
+	if (answer == CLK_P32)
+	{
+		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
+		MSG_WriteString (&cls.netchan.message, "new");
+	}
+	cls.state = ca_connected;
+	// one client.connect event when the server accepts (a map change's reconnect: debug)
+	cl_connected_t = KPLog_Time ();
+	KPLOG (LA_CLIENT, cl_log_reconnect ? LL_DEBUG : LL_INFO, "client.connect", "server=%s address=%s loopback=%d attempts=%d ms=%d%s",
+		KPLog_Q (cls.servername), KPLog_Q (NET_AdrToString (net_from)), net_from.type == NA_LOOPBACK ? 1 : 0, cl_conn_attempts,
+		cl_conn_t0 > 0 ? (int)((cl_connected_t - cl_conn_t0) * 1000.0 + 0.5) : 0, CL_ProtocolText ());
+	cl_log_reconnect = 0;
+	cl_conn_attempts = 0;
+	cl_conn_t0 = 0;
+}
+
+/*
+=================
 CL_ConnectionlessPacket
 
 Responses to broadcasts, etc
@@ -1490,25 +1674,7 @@ void CL_ConnectionlessPacket (void)
 	// server connection
 	if (!strcmp(c, "client_connect"))
 	{
-		if (cls.state == ca_connected)
-		{
-			Com_Printf ("Dup connect received.  Ignored.\n");
-			return;
-		}
-		if (!CL_FromServerConnecting ())
-			return;
-		Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
-		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
-		MSG_WriteString (&cls.netchan.message, "new");
-		cls.state = ca_connected;
-		// one client.connect event when the server accepts (a map change's reconnect: debug)
-		cl_connected_t = KPLog_Time ();
-		KPLOG (LA_CLIENT, cl_log_reconnect ? LL_DEBUG : LL_INFO, "client.connect", "server=%s address=%s loopback=%d attempts=%d ms=%d",
-			KPLog_Q (cls.servername), KPLog_Q (NET_AdrToString (net_from)), net_from.type == NA_LOOPBACK ? 1 : 0, cl_conn_attempts,
-			cl_conn_t0 > 0 ? (int)((cl_connected_t - cl_conn_t0) * 1000.0 + 0.5) : 0);
-		cl_log_reconnect = 0;
-		cl_conn_attempts = 0;
-		cl_conn_t0 = 0;
+		CL_ClientConnect (s);
 		return;
 	}
 
@@ -1538,6 +1704,8 @@ void CL_ConnectionlessPacket (void)
 	{
 		s = MSG_ReadString (&net_message);
 		Com_Printf ("%s", s);
+		if (cls.state == ca_connecting && CL_FromServerConnecting ())
+			CL_KpnpAnswer (s, true);		// a refusal ends the attempt
 		return;
 	}
 
@@ -1575,6 +1743,27 @@ CL_ReadPackets
 */
 static void CL_MasterPoll (void);
 
+// a protocol 32 connection that has heard nothing from its server for cl_timeout seconds is dropped; KPNP's library
+// times its own connection
+static void CL_CheckTimeout (void)
+{
+	if (CL_KpnpActive ())
+		return;
+
+	if (cls.state >= ca_connected
+	 && cls.realtime - cls.netchan.last_received > cl_timeout->value*1000)
+	{
+		if (++cl.timeoutcount > 5)	// timeoutcount saves debugger
+		{
+			Com_Printf ("\nServer connection timed out.\n");
+			cl_disconnect_via = "timeout";
+			CL_Disconnect ();
+		}
+	}
+	else
+		cl.timeoutcount = 0;
+}
+
 void CL_ReadPackets (void)
 {
 	CL_MasterPoll ();
@@ -1594,6 +1783,9 @@ void CL_ReadPackets (void)
 
 		// a GameSpy status reply from a server of servers.txt (a plain datagram, no 0xffffffff header)
 		if (CL_GameSpyReply ())
+			continue;
+
+		if (CL_KpnpDatagram ())
 			continue;
 
 		if (cls.state == ca_disconnected || cls.state == ca_connecting)
@@ -1620,22 +1812,8 @@ void CL_ReadPackets (void)
 		CL_ParseServerMessage ();
 	}
 
-	//
-	// check timeout
-	//
-	if (cls.state >= ca_connected
-	 && cls.realtime - cls.netchan.last_received > cl_timeout->value*1000)
-	{
-		if (++cl.timeoutcount > 5)	// timeoutcount saves debugger
-		{
-			Com_Printf ("\nServer connection timed out.\n");
-			CL_Disconnect ();
-			return;
-		}
-	}
-	else
-		cl.timeoutcount = 0;
-	
+	CL_KpnpFrame ();
+	CL_CheckTimeout ();
 }
 
 
@@ -1700,11 +1878,15 @@ byte *precache_model; // used for skin checking in alias models
 As the community patch: more of what a map and its players need is downloaded, all over the stock "download" /
 "download5" requests (no protocol change): sounds with the "sound/" prefix, the sky's six sides and its window reflection, the skins named
 inside every .md2 / .mdx (downloaded or not), and a new player model's skinfolder.txt, extras.txt and the extras its variant uses.
+Beyond the patch: a new model the server names as .glb or .md3, one the player has no original of (CL_CheckOrDownloadFile:
+a server never replaces a model the player has), the images inside every .md3, and the .frames and .eject beside a .glb
+or .md3 the player has.
 */
 static int	dl_skin_model;		// models phase: the CS_MODELS index whose skins are being checked
 static int	dl_skin_index;		// and the next skin in it
+static int	dl_side;			// and the next file beside it to ask for (CL_CheckModelSidecars)
 static int	dl_sky;				// sky phase: next of the 7 files
-static int	dl_fixed;			// sounds phase: the next of dl_fixed_files to ask for
+static int	dl_fixed;			// sounds phase: the next of dl_fixed_files (dlnames.c) to ask for
 static int	dl_gender;			// sounds phase: which gender (0 male, 1 female) of a "*" player sound is asked for next
 static char	dl_paks[16][64];	// the .pak files the server's configstrings name (cl_dlsched.h), downloaded first
 static int	dl_num_paks;
@@ -1734,90 +1916,29 @@ static qboolean CL_DownloadNewModel (const char *model, qboolean add)
 }
 static int	dl_extra;			// the current player's next extras entry
 
-// As the community patch: files every game needs (armour and health pictures, player sounds, weapon sounds and models)
-// that a server does not list, asked for at the start of the sounds phase.
-static char	*dl_fixed_files[] = {
-	"pics/armor.tga",
-	"pics/armor_bg.tga",
-	"pics/armor_br.tga",
-	"pics/armor_br2.tga",
-	"pics/armor_by.tga",
-	"pics/armor_hg.tga",
-	"pics/armor_hr.tga",
-	"pics/armor_hr2.tga",
-	"pics/armor_hv_b.tga",
-	"pics/armor_hv_h.tga",
-	"pics/armor_hv_l.tga",
-	"pics/armor_hy.tga",
-	"pics/armor_lg.tga",
-	"pics/armor_lr.tga",
-	"pics/armor_lr2.tga",
-	"pics/armor_lt_b.tga",
-	"pics/armor_lt_h.tga",
-	"pics/armor_lt_l.tga",
-	"pics/armor_ly.tga",
-	"pics/h_backpack.tga",
-	"pics/h_bazooka.tga",
-	"pics/h_chest_hvy.tga",
-	"pics/h_chest_lt.tga",
-	"pics/h_grenade_l.tga",
-	"pics/h_heavymachinegun_cooling.tga",
-	"pics/h_helmet_hvy.tga",
-	"pics/h_helmet_lt.tga",
-	"pics/h_hmg.tga",
-	"pics/h_hmg_clip.tga",
-	"pics/h_pants_hvy.tga",
-	"pics/h_pants_lt.tga",
-	"pics/net.tga",
-	"pics/note.tga",
-	"pics/team1_icon.tga",
-	"pics/team2_icon.tga",
-	"sound/actors/player/bodyfalls/jibs.wav",
-	"sound/actors/player/lava_in.wav",
-	"sound/actors/player/male/watr_in.wav",
-	"sound/actors/player/male/watr_out.wav",
-	"sound/actors/player/male/watr_un.wav",
-	"sound/actors/player/step water/watr_in.wav",
-	"sound/misc/talk.wav",
-	"sound/misc/tele1.wav",
-	"sound/weapons/bullethit_armor1.wav",
-	"sound/weapons/bullethit_armor2.wav",
-	"sound/weapons/bullethit_armor3.wav",
-	"sound/weapons/bullethit_wood1.wav",
-	"sound/weapons/bullethit_wood2.wav",
-	"sound/weapons/bullethit_wood3.wav",
-	"sound/weapons/grenade_launcher/gl_fire.wav",
-	"sound/weapons/grenade_launcher/grenade bounce1.wav",
-	"sound/weapons/grenade_launcher/grenade bounce2.wav",
-	"sound/weapons/grenade_launcher/grenade bounce3.wav",
-	"sound/weapons/grenade_launcher/reload.wav",
-	"sound/weapons/hmg/hmg.wav",
-	"sound/weapons/hmg/hmgcock.wav",
-	"sound/weapons/hmg/single.wav",
-	"sound/weapons/noammo.wav",
-	"sound/weapons/rocket_launcher/reload.wav",
-	"sound/weapons/rocket_launcher/rl_fire.wav",
-	"sound/weapons/rocket_launcher/rl_rocket.wav",
-	"sound/weapons/rocket_launcher/rocklf1a.wav",
-	"sound/world/explosion2.wav",
-	"sound/world/shock.wav",
-	"models/weapons/grenade/grenade.tga",
-	"models/weapons/grenade/tris.md2",
-	"models/weapons/shella/tris.md2",
-	"models/weapons/v_grenade_launcher/clip.mdx",
-	"models/weapons/v_grenade_launcher/lhand.mdx",
-	"models/weapons/v_hmg/clip.mdx",
-	"models/weapons/v_hmg/lhand.mdx",
-	"models/weapons/v_hmgcool/hmgcool.mdx",
-	"models/weapons/v_rocket_launcher/clip.mdx",
-	"models/weapons/v_rocket_launcher/hand.mdx",
-	"models/weapons/v_rocket_launcher/shell_a.mdx",
-	"models/weapons/v_tomgun/lhand.mdx",
-	"models/weapons/v_tomgun/rhand.mdx"
-};
-static const char	*dl_sky_suf[7] = { "rt", "bk", "lf", "ft", "up", "dn", "winrefl" };
+// the images named in model file `name` (.md3); false when a download was started (*idx is the next image to check)
+static qboolean CL_CheckMd3Skins (const char *name, int *idx)
+{
+	byte	*buf;
+	int		len, num, k;
+	char	names[CL_MD3_IMAGES][MAX_QPATH];
 
-// the skins named in model file `name` (.md2 / .mdx); false when a download was started (*idx is the next skin to check)
+	len = FS_LoadFile ((char *)name, (void **)&buf);
+	if (!buf)
+		return true;
+	num = CL_Md3SkinNames (buf, len, names, CL_MD3_IMAGES);
+	FS_FreeFile (buf);
+
+	for (k = *idx; k < num; k++)
+	{
+		*idx = k + 1;
+		if (!CL_CheckOrDownloadFile (names[k]))
+			return false;
+	}
+	return true;
+}
+
+// the skins named in model file `name` (.md2 / .mdx / .md3); false when a download was started (*idx is the next skin to check)
 static qboolean CL_CheckModelSkins (const char *name, int *idx)
 {
 	byte	*buf;
@@ -1825,26 +1946,17 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 	char	skin[MAX_QPATH];
 
 	n = strlen (name);
-	if (n < 5 || name[0] == '*' || name[0] == '#' || (Q_stricmp ((char *)name + n - 4, ".md2") && Q_stricmp ((char *)name + n - 4, ".mdx")))
+	if (n < 5 || name[0] == '*' || name[0] == '#')
+		return true;
+	if (DL_HasType (name, ".md3"))
+		return CL_CheckMd3Skins (name, idx);
+	if (!DL_HasType (name, ".md2") && !DL_HasType (name, ".mdx"))
 		return true;
 	len = FS_LoadFile ((char *)name, (void **)&buf);
 	if (!buf)
 		return true;
 
-	num = 0;
-	ofs = 0;
-	if (len >= (int)sizeof(dmdl_t) && LittleLong (((dmdl_t *)buf)->ident) == IDALIASHEADER)
-	{
-		num = LittleLong (((dmdl_t *)buf)->num_skins);
-		ofs = LittleLong (((dmdl_t *)buf)->ofs_skins);
-	}
-	else if (len >= (int)sizeof(dmdx_t) && LittleLong (((dmdx_t *)buf)->ident) == IDMDXHEADER)
-	{
-		num = LittleLong (((dmdx_t *)buf)->num_skins);
-		ofs = LittleLong (((dmdx_t *)buf)->ofs_skins);
-	}
-	if (num < 0 || num > MAX_MD2SKINS || ofs < 0 || ofs > len - num * MAX_SKINNAME)
-		num = 0;
+	num = CL_ModelSkinTable (buf, len, &ofs);
 
 	for (k = *idx; k < num; k++)
 	{
@@ -1859,6 +1971,84 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 	}
 	FS_FreeFile (buf);
 	return true;
+}
+
+// the sidecars (.frames, .eject) beside model file `name` when it is a .glb or .md3 the player has, each asked for once;
+// false when a download was started (dl_side is the next one to ask for)
+static qboolean CL_CheckModelSidecars (const char *name)
+{
+	char	side[DL_SIDECARS][MAX_QPATH];
+	int		n;
+
+	if (FS_LoadFile ((char *)name, NULL) == -1)
+		return true;
+	n = DL_SidecarFiles (name, side);		// (none beside another name)
+	while (dl_side < n)
+		if (!CL_CheckOrDownloadFile (side[dl_side++]))
+			return false;
+	dl_side = 0;
+	return true;
+}
+
+/*
+=================
+CL_MapMismatch
+
+Drops the connection: the map's file is not the server's
+=================
+*/
+static _Noreturn void CL_MapMismatch (unsigned map_checksum)
+{
+	strncpy (cl_redl_map, cl.configstrings[CS_MODELS+1], MAX_QPATH - 1);	// for the "redownload" command
+	cl_redl_map[MAX_QPATH - 1] = 0;
+	Com_Error (ERR_DROP, "Local map version differs from server: %i != '%s'\n",
+		map_checksum, cl.configstrings[CS_MAPCHECKSUM]);
+}
+
+// whether a map's checksum is the server's
+static qboolean CL_MapChecksumMatches (unsigned map_checksum)
+{
+	return map_checksum == atoi(cl.configstrings[CS_MAPCHECKSUM]);
+}
+
+/*
+=================
+CL_CheckMapFile
+
+The map's file as the asset sources now give it against the server's checksum, as the precache checks it; a file that is
+not there counts as a mismatch
+=================
+*/
+void CL_CheckMapFile (void)
+{
+	void		*buf;
+	int			length;
+	unsigned	map_checksum;
+
+	length = FS_LoadFile (cl.configstrings[CS_MODELS+1], &buf);
+	if (!buf)
+		CL_MapMismatch (0);
+	map_checksum = LittleLong (Com_BlockChecksum (buf, length));
+	FS_FreeFile (buf);
+	if (!CL_MapChecksumMatches (map_checksum))
+		CL_MapMismatch (map_checksum);
+}
+
+/*
+=================
+CL_LoadLevel
+
+Loads the level's collision map (configstring CS_MODELS+1); false when its
+checksum, in *checksum, is not the server's
+=================
+*/
+qboolean CL_LoadLevel (unsigned *checksum)
+{
+	CM_LoadMap (cl.configstrings[CS_MODELS+1], true, checksum);
+	// a load that read the file passed the check of it: CL_PrepRefresh need not read it again. One that kept the server's map
+	// (a listen game's, after a change of the asset sources) did not: CL_PrepRefresh checks the new list's file
+	cl.map_check = CM_SourcesStale ();
+	return CL_MapChecksumMatches (*checksum);
 }
 
 void CL_RequestNextDownload (void)
@@ -1895,9 +2085,10 @@ void CL_RequestNextDownload (void)
 				if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check++]))
 				return; // started a download
 		}
-		// then the skins every model names (Quake II 3.20 did the same in a second pass)
+		// then the skins every model names (Quake II 3.20 did the same in a second pass), and the sidecars beside it
 		while (dl_skin_model < MAX_MODELS && cl.configstrings[CS_MODELS+dl_skin_model][0]) {
-			if (!CL_CheckModelSkins (cl.configstrings[CS_MODELS+dl_skin_model], &dl_skin_index))
+			if (!CL_CheckModelSkins (cl.configstrings[CS_MODELS+dl_skin_model], &dl_skin_index)
+				|| !CL_CheckModelSidecars (cl.configstrings[CS_MODELS+dl_skin_model]))
 				return; // started a download
 			dl_skin_model++;
 			dl_skin_index = 0;
@@ -1906,8 +2097,8 @@ void CL_RequestNextDownload (void)
 	}
 	if (precache_check >= CS_SOUNDS && precache_check < CS_SOUNDS+MAX_SOUNDS) {
 		if (precache_check == CS_SOUNDS) {
-			while (dl_fixed < (int)(sizeof(dl_fixed_files) / sizeof(dl_fixed_files[0])))
-				if (!CL_CheckOrDownloadFile (dl_fixed_files[dl_fixed++]))
+			while (dl_fixed < dl_num_fixed)
+				if (!CL_CheckOrDownloadFile ((char *)dl_fixed_files[dl_fixed++]))
 					return; // started a download
 			precache_check++;	// 0 isn't used
 		}
@@ -1926,8 +2117,10 @@ void CL_RequestNextDownload (void)
 					precache_check++;
 				}
 			} else {
-				name = s[0] == '#' ? s + 1 : va ("sound/%s", s);
 				precache_check++;
+				if (!DL_SoundFile (s, fn, sizeof(fn)))
+					continue;
+				name = fn;
 			}
 			if (!CL_CheckOrDownloadFile(name))
 				return; // started a download
@@ -2141,22 +2334,14 @@ void CL_RequestNextDownload (void)
 		precache_check = ENV_CNT + 1;
 		precache_tex = 0;
 
-		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
-
-		if (map_checksum != atoi(cl.configstrings[CS_MAPCHECKSUM])) {
-			strncpy (cl_redl_map, cl.configstrings[CS_MODELS+1], MAX_QPATH - 1);	// for the "redownload" command
-			cl_redl_map[MAX_QPATH - 1] = 0;
-			Com_Error (ERR_DROP, "Local map version differs from server: %i != '%s'\n",
-				map_checksum, cl.configstrings[CS_MAPCHECKSUM]);
-		}
+		if (!CL_LoadLevel (&map_checksum))
+			CL_MapMismatch (map_checksum);
 	}
 
 	if (precache_check == ENV_CNT+1) {
 		// the sky (CS_SKY): its six sides and the window reflection map (gl_warp.c R_SetSky); Kingpin had no sky step
 		while (dl_sky < 7 && cl.configstrings[CS_SKY][0]) {
-			Com_sprintf(fn, sizeof(fn), "env/%s%s.tga", cl.configstrings[CS_SKY], dl_sky_suf[dl_sky]);
-			dl_sky++;
-			if (!CL_CheckOrDownloadFile(fn))
+			if (DL_SkyFile (cl.configstrings[CS_SKY], dl_sky++, fn, sizeof(fn)) && !CL_CheckOrDownloadFile(fn))
 				return; // started a download
 		}
 		precache_check = TEXTURE_CNT;
@@ -2164,9 +2349,8 @@ void CL_RequestNextDownload (void)
 
 	if (precache_check == TEXTURE_CNT) {
 			// pick up the textures of the map
-			while (precache_tex < numtexinfo) {
-			sprintf(fn, "textures/%s.tga", map_surfaces[precache_tex++].rname);
-				if (!CL_CheckOrDownloadFile(fn))
+			while (precache_tex < CM_NumTextures ()) {
+				if (DL_TextureFile (CM_TextureName (precache_tex++), fn, sizeof(fn)) && !CL_CheckOrDownloadFile(fn))
 					return; // started a download
 			}
 		precache_check = ENV_CNT+999;
@@ -2191,6 +2375,7 @@ PAK or a different map version: moves the stale file to a backup (".bak", never 
 same server, which downloads it again. "redownload" alone refreshes the map that failed the version check (cl_redl_map) and every PAK the
 server offers; "redownload <file>" also refreshes that file (a path below the game directory, such as maps/foo.bsp).
 The server's own wording of the kick is not known without a wire capture, so this does not read it.
+A KPNP connection takes the same steps: with no file of that name left, the level's list has it fetched.
 =================
 */
 static int CL_RedlExists (void *ctx, const char *name)
@@ -2206,7 +2391,7 @@ static int CL_RedlExists (void *ctx, const char *name)
 static int CL_RedlMove (const char *relname)
 {
 	char	path[MAX_OSPATH], bak[MAX_OSPATH + 8];
-	int		dirs, found = 0;
+	int		dirs, found = 0, moved = 0;
 
 	for (dirs = 0; dirs < 2; dirs++)
 	{
@@ -2222,14 +2407,26 @@ static int CL_RedlMove (const char *relname)
 		if (FS_rename (path, bak))
 			Com_Printf ("redownload: cannot move %s (in use?)\n", path);
 		else
+		{
 			Com_Printf ("redownload: %s kept as %s\n", path, bak);
+			moved = 1;
+		}
+	}
+	if (moved)
+	{
+		CL_SourcesChange ();
+		FS_SourcesChanged ();
 	}
 	if (!found)
 	{
-		if (FS_LoadFile ((char *)relname, NULL) != -1)
-			Com_Printf ("redownload: %s is inside a .pak file; it cannot be replaced by a download\n", relname);
-		else
+		fsfrom_t	from;
+
+		if (FS_LoadFileFrom ((char *)relname, NULL, &from) == -1)
 			Com_Printf ("redownload: %s is not on disk\n", relname);
+		else if (from.kind == FS_HIT_MODULE)
+			Com_Printf ("redownload: %s is supplied by a module; it cannot be replaced by a download\n", relname);
+		else
+			Com_Printf ("redownload: %s is inside a .pak file; it cannot be replaced by a download\n", relname);
 	}
 	return found;
 }
@@ -2257,7 +2454,7 @@ void CL_Redownload_f (void)
 	}
 	else if (cl_redl_map[0])
 		CL_RedlMove (cl_redl_map);
-	else
+	else if (!CL_KpnpActive ())
 		Com_Printf ("redownload: no map version error was seen; the PAK files the server offers are refreshed\n");
 	cl_redl_map[0] = 0;
 
@@ -2301,6 +2498,7 @@ void CL_Precache_f (void)
 	precache_spawncount = atoi(Cmd_Argv(1));
 	dl_skin_model = 1;		// (0 isn't used)
 	dl_skin_index = 0;
+	dl_side = 0;
 	dl_sky = 0;
 	dl_gender = 0;
 	dl_fixed = 0;
@@ -2411,6 +2609,8 @@ void CL_InitLocal (void)
 	cl_updaterate = Cvar_Get ("cl_updaterate", "0", CVAR_ARCHIVE);	// kpded2: snapshots a second to ask a server above 10 for; 0 = its rate
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
+	CL_KpnpInit ();
+	cl_movecode = Cvar_Get ("cl_movecode", "1", CVAR_ARCHIVE);	// 0: a KPNP connection does not offer the movement modules' extension: no server's module is fetched or run, and a server that runs one refuses the connection
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the
@@ -2477,7 +2677,7 @@ void CL_InitLocal (void)
 	name = Cvar_Get ("name", "unnamed", CVAR_USERINFO | CVAR_ARCHIVE);
 	skin = Cvar_Get ("skin", "male_thug/001 001 001", CVAR_USERINFO | CVAR_ARCHIVE);
 	extras = Cvar_Get ("extras", "0", CVAR_USERINFO | CVAR_ARCHIVE);
-	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
+	rate = Cvar_Get ("rate", CL_RATE_DEFAULT, CVAR_USERINFO);
 	msg = Cvar_Get ("msg", "0", CVAR_USERINFO);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it
@@ -2605,11 +2805,43 @@ void CL_WriteConfiguration (void)
 
 /*
 ===============
+CL_SourcesChange
+
+Before the asset sources change: the sounds stop and are freed, so that they load again from the new sources (every
+sound keeps its handle)
+===============
+*/
+void CL_SourcesChange (void)
+{
+	S_StopAllSounds ();
+	S_FreeSounds ();
+}
+
+/*
+===============
+CL_SourcesProblem
+
+Why a reassembly of the asset sources is refused now, for the client's part of it: the line says the state; NULL when the
+client has no objection (a dedicated server has none)
+===============
+*/
+const char *CL_SourcesProblem (void)
+{
+	if (SCR_Drawing ())
+		return "while a frame is being drawn";
+	if (cl.map_registering)
+		return "during a map registration";
+	if (cls.state == ca_uninitialized && re.BeginRegistration)
+		return "while the client is starting";
+	return NULL;
+}
+
+/*
+===============
 CL_GamedirChange
 
 Before the game directory changes: the binds go back to those of main's config.cfg (after the commands already in
-the buffer), the sounds stop, and the sounds and images are freed so that they load again from the new game
-directory (the fonts stay); a map in play is registered again before it is next drawn
+the buffer), and the sounds stop and are freed so that they load again from the new game directory
 ===============
 */
 void CL_GamedirChange (void)
@@ -2619,11 +2851,41 @@ void CL_GamedirChange (void)
 
 	if (Key_QueueBindings (va ("%s/config.cfg", FS_BaseGamedir ())))
 		Com_Printf ("Reloaded binds\n");
-	S_StopAllSounds ();
-	S_FreeSounds ();
+	CL_SourcesChange ();
+}
+
+/*
+===============
+CL_SourcesChanged
+
+After the asset sources have changed: the images are freed (the fonts stay), so that they load again from the new
+sources; a map in play is registered again before it is next drawn
+===============
+*/
+void CL_SourcesChanged (void)
+{
+	if (cls.state == ca_uninitialized)
+		return;
+
 	if (re.FreeImages)
 		re.FreeImages ();
 	cl.refresh_prepped = false;
+	cl.map_check = true;
+}
+
+/*
+===============
+CL_ReloadSounds
+
+After a reassembly of the asset sources: with a map in play every named sound loads again at once, on this thread; a sound
+that is not in play loads when it is first started. The number of sounds loaded (0 with no sound started); -1 with no map in play
+===============
+*/
+int CL_ReloadSounds (void)
+{
+	if (cls.state != ca_active)
+		return -1;
+	return S_LoadAllSounds ();
 }
 
 
@@ -2662,10 +2924,14 @@ void CL_FixCvarCheats (void)
 {
 	int			i;
 	cheatvar_t	*var;
+	cl_kpnpplay_t	play;
 
-	if ( !strcmp(cl.configstrings[CS_MAXCLIENTS], "1") 
+	if ( !strcmp(cl.configstrings[CS_MAXCLIENTS], "1")
 		|| !cl.configstrings[CS_MAXCLIENTS][0] )
 		return;		// single player can cheat
+	CL_KpnpPlayState (&play);
+	if (play.playing)
+		return;		// a KPNP demo's play is alone, whatever server it was recorded on
 
 	// find all the cvars if we haven't done it yet
 	if (!numcheatvars)
@@ -3197,6 +3463,41 @@ float CL_FrameRateLimit (void)
 	return cl_maxfps ? cl_maxfps->value : 0;
 }
 
+// CL_Frame: the frame events' frame_ms and frame_exact_ms
+static int		cl_frame_ms;
+static float	cl_frame_exact_ms;
+
+// the values every frame event has: reads only
+void CL_FrameValues (kpframe_t *f)
+{
+	memset (f, 0, sizeof(*f));
+	f->framecount = cls.framecount;
+	if (cls.state == ca_active)
+		f->flags |= KPF_ACTIVE;
+	if (cl_paused->value)
+		f->flags |= KPF_PAUSED;
+	if (cl.attractloop)
+		f->flags |= KPF_DEMO;
+	if (cl_timedemo->value)
+		f->flags |= KPF_TIMEDEMO;
+	f->epoch = cls.epoch;
+	f->time = cl.time;
+	f->time_frac = cl_time_frac;
+	f->frame_ms = cl_frame_ms;
+	f->frame_exact_ms = cl_frame_exact_ms;
+}
+
+// fires the FrameDrawn frame event: the frame-wide values only
+static void CL_FrameDrawn (void)
+{
+	kpframe_t	f;
+
+	if (!KP_FrameEventsHas (KP_FRAMEDRAWN))
+		return;
+	CL_FrameValues (&f);
+	KP_FrameEventsFire (KP_FRAMEDRAWN, &f, NULL);
+}
+
 #define CL_DL_RENDER_MS		50		// while downloading: the screen is drawn every 50 ms (20 fps), the network every pass
 
 void CL_Frame (int msec)
@@ -3214,10 +3515,17 @@ void CL_Frame (int msec)
 	if (dedicated->value)
 		return;
 
+	KP_FrameEventsReset ();
 	CL_DemoFrame ();		// the wheel's change of a demo's speed, or its going back
+	CL_RecordCheckWrite ();
 
 	extratime += msec;
 	extra_exact += sys_frame_exact_ms;
+
+	// a KPNP connection is polled on any pass of the main loop at the time the library asks for (an acknowledgement held
+	// for the next command, a datagram the rate held back), after the datagrams that waited are read
+	if (CL_KpnpWakeDue ())
+		CL_ReadPackets ();
 
 	// a running download is served on every pass of the main loop, before any frame limit (rate, cl_maxfps, vsync); the
 	// screen is then drawn at most every CL_DL_RENDER_MS (the progress display)
@@ -3342,7 +3650,7 @@ void CL_Frame (int msec)
 	// the perf window's check of the clocks (kpperf.c): how far the client's clock went in this frame, against the
 	// performance counter. Only frames of a running game at the real clock count (not a hitch, where the times are capped)
 	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !fixedtime->value
-		&& (!timescale->value || timescale->value == 1) && SV_DemoTimeScale () == 1 && extra_exact <= 200;
+		&& (!timescale->value || timescale->value == 1) && CL_DemoTimeScale () == 1 && extra_exact <= 200;
 	if (rate_live)
 	{
 		perf_real_ms += extra_exact;
@@ -3351,9 +3659,11 @@ void CL_Frame (int msec)
 			perf_cmd_real_ms += extra_exact;
 	}
 	rate_live = rate_live && !cl.attractloop;
+	cl_frame_exact_ms = (float)extra_exact;
 	extra_exact = 0;
 
 	frame_ms = extratime;
+	cl_frame_ms = frame_ms;
 	extratime = 0;
 #if 0
 	if (cls.frametime > (1.0 / cl_minfps->value))
@@ -3466,6 +3776,8 @@ void CL_Frame (int msec)
 		time_after_ref = Sys_Milliseconds ();
 	LAG_T (t_scr1);
 
+	CL_FrameDrawn ();
+
 	// update audio
 	CL_AnimEventsFrame ();
 	S_Update (cl.refdef.vieworg, cl.v_forward, cl.v_right, cl.v_up);
@@ -3571,8 +3883,7 @@ void CL_Init (void)
 	
 	V_Init ();
 	
-	net_message.data = net_message_buffer;
-	net_message.maxsize = sizeof(net_message_buffer);
+	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
 
 	M_Init ();	
 	

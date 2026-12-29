@@ -179,6 +179,23 @@ def lit(bsp_bytes: bytes) -> tuple[bytes, dict[str, bytes]]:
     return pack(bsp_bytes, g), files
 
 
+def dressing(bsp_bytes: bytes, x: float, pages: int, name: str) -> tuple[bytes, dict[str, bytes]]:
+    """an overlay of `pages` lightmapped quads side by side across the middle half of the view at distance x (the
+    camera at the origin, looking along +x), each with a lightmap file of its own and so a lightmap page of its own, and
+    hiding no face of the map; returns the overlay and its lightmap files (maps/NAME_lmK.hdr)"""
+    g = Glb()
+    material = g.material_png("ovl_dressing", checker_png((220, 200, 90), (90, 80, 30), cell=8))
+    files: dict[str, bytes] = {}
+    half = x / 2
+    for k in range(pages):
+        path = f"maps/{name}_lm{k}.hdr"
+        files[path] = hdr(16, 16, pool(0.5, 0.5, 0.8, (255, 220, 120) if k % 2 == 0 else (120, 200, 255)))
+        y1, y0 = half - k * x / pages, half - (k + 1) * x / pages
+        corners = [(x, y0, -half), (x, y1, -half), (x, y1, half), (x, y0, half)]
+        quad(g, f"dressing{k}", corners, (-1, 0, 0), material, lightmap=True, extras={"kingpin": {"lightmap": path}})
+    return pack(bsp_bytes, g), files
+
+
 def normal_png(size: int, height: Callable[[float, float], float], *, strength: float = 1.0) -> bytes:
     """a tangent-space normal map (OpenGL, +Y up, one tile) from a height function of (u, v) in 0..1 (periodic)"""
     px: list[tuple[int, int, int, int]] = []

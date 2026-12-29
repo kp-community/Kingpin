@@ -421,6 +421,36 @@ void S_Shutdown(void)
 // Load a sound
 // =======================================================================
 
+// the slot a new sound name takes: an empty one, or the next past num_sfx; -1 when the table is full
+static int S_FreeSlot (void)
+{
+	int		i;
+
+	for (i=0 ; i < num_sfx ; i++)
+		if (!known_sfx[i].name[0])
+			return i;
+	return num_sfx < MAX_SFX ? num_sfx : -1;
+}
+
+// frees every sound the current registration has not registered (while a map registers its sounds: the earlier map's)
+// and detaches every set, which is read again as its sound loads
+static void S_DropUnregistered (void)
+{
+	int		i;
+	sfx_t	*sfx;
+
+	S_AsyncFlush ();
+	S_SetRegistration ();	// every set is read again (the load loop of S_EndRegistration attaches them)
+	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	{
+		if (!sfx->name[0] || sfx->registration_sequence == s_registration_sequence)
+			continue;
+		if (sfx->cache)	// it is possible to have a leftover
+			Z_Free (sfx->cache);	// from a server that didn't finish loading
+		memset (sfx, 0, sizeof(*sfx));
+	}
+}
+
 /*
 ==================
 S_FindName
@@ -456,19 +486,22 @@ sfx_t *S_FindName (char *name, qboolean create)
 	if (!create)
 		return NULL;
 
-	// find a free sfx
-	for (i=0 ; i < num_sfx ; i++)
-		if (!known_sfx[i].name[0])
-//			registration_sequence < s_registration_sequence)
-			break;
-
-	if (i == num_sfx)
+	// a full table while a map registers its sounds first drops the earlier map's sounds, as the end of the registration
+	// does; a name that still does not fit is not loaded
+	i = S_FreeSlot ();
+	if (i < 0 && s_registering)
 	{
-		if (num_sfx == MAX_SFX)
-			Com_Error (ERR_FATAL, "S_FindName: out of sfx_t");
-		num_sfx++;
+		S_DropUnregistered ();
+		i = S_FreeSlot ();
 	}
-	
+	if (i < 0)
+	{
+		Com_Printf ("WARNING: the sound table is full (%i sounds), %s is not loaded\n", MAX_SFX, name);
+		return NULL;
+	}
+	if (i == num_sfx)
+		num_sfx++;
+
 	sfx = &known_sfx[i];
 	memset (sfx, 0, sizeof(*sfx));
 	strcpy (sfx->name, name);
@@ -478,21 +511,15 @@ sfx_t *S_FindName (char *name, qboolean create)
 }
 
 /*
-S_FindName for a set's layer and `use` names, NULL when the table is full (the set is then rejected;
-never ERR_FATAL). The name is checked by the set parser (under MAX_QPATH, not empty).
+S_FindName for a set's layer and `use` names, NULL without a message when the table is full (the set parser reports
+the set as rejected). The name is checked by the set parser (under MAX_QPATH, not empty).
 */
 sfx_t *S_FindNameTry (char *name)
 {
-	int		i;
+	sfx_t	*sfx = S_FindName (name, false);
 
-	for (i=0 ; i < num_sfx ; i++)
-		if (!strcmp(known_sfx[i].name, name))
-			return &known_sfx[i];
-	for (i=0 ; i < num_sfx ; i++)
-		if (!known_sfx[i].name[0])
-			break;
-	if (i == num_sfx && num_sfx == MAX_SFX)
-		return NULL;
+	if (sfx || S_FreeSlot () < 0)
+		return sfx;
 	return S_FindName (name, true);
 }
 
@@ -539,6 +566,32 @@ sfx_t *S_RegisterSound (char *name)
 
 /*
 =====================
+S_LoadAllSounds
+
+Loads the data of every named sound that is not loaded; the main thread reads each from the file system. How many it loaded
+(0 with no sound started)
+=====================
+*/
+int S_LoadAllSounds (void)
+{
+	int		i, loaded = 0, had;
+	sfx_t	*sfx;
+
+	if (!sound_started)
+		return 0;
+	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	{
+		if (!sfx->name[0])
+			continue;
+		had = sfx->cache != NULL;
+		if (S_LoadSound (sfx) && !had)
+			loaded++;
+	}
+	return loaded;
+}
+
+/*
+=====================
 S_EndRegistration
 
 =====================
@@ -549,38 +602,19 @@ void S_EndRegistration (void)
 	sfx_t	*sfx;
 	int		size;
 
-	S_AsyncFlush ();
-	S_SetRegistration ();	// every set is read again (the load loop below attaches them)
+	S_DropUnregistered ();	// free any sounds not from this registration sequence
 
-	// free any sounds not from this registration sequence
+	// make sure the others are paged in
 	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
 	{
-		if (!sfx->name[0])
-			continue;
-		if (sfx->registration_sequence != s_registration_sequence)
-		{	// don't need this sound
-			if (sfx->cache)	// it is possible to have a leftover
-				Z_Free (sfx->cache);	// from a server that didn't finish loading
-			memset (sfx, 0, sizeof(*sfx));
+		if (sfx->cache)
+		{
+			size = sfx->cache->length*sfx->cache->width;
+			Com_PageInMemory ((byte *)sfx->cache, size);
 		}
-		else
-		{	// make sure it is paged in
-			if (sfx->cache)
-			{
-				size = sfx->cache->length*sfx->cache->width;
-				Com_PageInMemory ((byte *)sfx->cache, size);
-			}
-		}
-
 	}
 
-	// load everything in
-	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
-	{
-		if (!sfx->name[0])
-			continue;
-		S_LoadSound (sfx);
-	}
+	S_LoadAllSounds ();	// load everything in
 
 	s_registering = false;
 }
@@ -589,7 +623,7 @@ void S_EndRegistration (void)
 =====================
 S_FreeSounds
 
-Frees the data and the sets of every sound; the names stay, and each sound loads again when it next plays
+Frees the data and the sets of every sound and the model sounds' cache; the names stay, and each sound loads again when it next plays
 =====================
 */
 void S_FreeSounds (void)
@@ -601,6 +635,7 @@ void S_FreeSounds (void)
 		return;
 
 	S_AsyncFlush ();
+	S_ModelSoundsClear ();		// the model sounds' existence may be another answer from the new files
 	S_SetRegistration ();
 	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
 	{
@@ -953,7 +988,7 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	playsound_t	*ps, *sort;
 	int			start;
 
-	if (!sound_started || SV_DemoRewinding ())
+	if (!sound_started || CL_DemoGoingBack ())
 		return;			// (a demo that is wound back plays no sound)
 
 	if (!sfx)
@@ -1209,8 +1244,8 @@ void S_AddLoopSounds (void)
 		if (!sfx->cache)
 			S_LoadSound (sfx);	// Kingpin: load the loop sound on demand
 		sc = sfx->cache;
-		if (!sc)
-			continue;
+		if (!sc || sc->length <= 0)
+			continue;		// (a sound of no samples, which resampling can leave, cannot loop)
 		if (sfx->kp_set)
 			S_SetLoopNote (sfx);	// an entity loop sound plays its plain file
 

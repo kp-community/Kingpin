@@ -117,6 +117,7 @@ IN_Shutdown
 */
 void IN_Shutdown (void)
 {
+	IN_LayerPointer (KP_POINTER_GAME);
 	IN_DeactivateMouse ();
 }
 
@@ -145,6 +146,7 @@ Called every frame, even if not generating commands
 void IN_Frame (void)
 {
 	static int	statsn;
+	int			mode;
 
 	if (in_statsframes && in_statsframes->value > 0 && ++statsn >= in_statsframes->value)
 	{
@@ -157,9 +159,21 @@ void IN_Frame (void)
 
 	if (!in_mouse || !in_appactive || in_script->value)
 	{
+		IN_LayerPointer (KP_POINTER_GAME);
 		IN_DeactivateMouse ();
 		return;
 	}
+
+	// a module's screen layer on top of the menu stack says how it uses the mouse (kpscreen.h): the mouse is free
+	// for it, and the pointer's positions are given
+	mode = KP_ScreenLayerPointer ();
+	if (mode != KP_POINTER_GAME)
+	{
+		IN_DeactivateMouse ();
+		IN_LayerPointer (mode);
+		return;
+	}
+	IN_LayerPointer (KP_POINTER_GAME);
 
 	if ( !cl.refresh_prepped
 		|| cls.key_dest == key_console
@@ -174,6 +188,27 @@ void IN_Frame (void)
 	}
 
 	IN_ActivateMouse ();
+}
+
+/*
+===========
+IN_LayerMouseMoved
+
+The mouse moved (pixels). False when no module's screen layer on top uses the mouse, or with in_script set (the pointer
+mode of a layer is not applied then, as for the keys): the motion is the view's. Otherwise true: the motion goes to the
+layer, except while the mouse is still held for the view (IN_Frame has not yet let it go for the layer), when it goes to
+nobody and the view never turns, and while the window is not active (the motion of a pointer over the window in the
+background goes to nobody)
+===========
+*/
+qboolean IN_LayerMouseMoved (float dx, float dy, float x, float y)
+{
+	if (in_script->value || KP_ScreenLayerPointer () == KP_POINTER_GAME)
+		return false;
+	if (!in_appactive || IN_MouseGrabbed ())
+		return true;
+	KP_ScreenLayersMouse (dx, dy, x, y);
+	return true;
 }
 
 /*

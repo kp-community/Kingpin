@@ -1092,8 +1092,8 @@ static void S_SetPaintGeneral (setvoice_t *v, sfxcache_t *sc, int count, int off
 		ch->pos += i;
 }
 
-// one voice over count samples from paintbuffer[offset]: the 1999 integer arithmetic of S_PaintChannelFrom8 / From16 / FromStereo16 (never
-// Kingpin's echo taps), times the gain in Q16: at 65536 the result is the 1999 one exactly, ((data * vol) >> 8)
+// paints one voice into count samples from paintbuffer[offset], with the integer arithmetic of S_PaintChannelFrom8,
+// From16 and FromStereo16 (without Kingpin's echoes), times the voice's gain; a gain of 65536 is 1
 static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offset)
 {
 	channel_t	*ch = &v->ch;
@@ -1116,15 +1116,15 @@ static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offse
 		if (ch->entnum == cl.playernum+1 || (!ch->autosound && ch->dist_mult == 0))
 			for (i = 0; i < count; i++, samp++, sfx += 2)
 			{
-				samp->left += (int)(((long long)(sfx[0] * lv) * g) >> 24);
-				samp->right += (int)(((long long)(sfx[1] * rv) * g) >> 24);
+				samp->left += (int)(((long long)sfx[0] * lv * g) >> 24);
+				samp->right += (int)(((long long)sfx[1] * rv * g) >> 24);
 			}
 		else
 			for (i = 0; i < count; i++, samp++, sfx += 2)
 			{
 				data = (sfx[0] + sfx[1]) >> 1;
-				samp->left += (int)(((long long)(data * lv) * g) >> 24);
-				samp->right += (int)(((long long)(data * rv) * g) >> 24);
+				samp->left += (int)(((long long)data * lv * g) >> 24);
+				samp->right += (int)(((long long)data * rv * g) >> 24);
 			}
 	}
 	else if (sc->width == 1)
@@ -1155,8 +1155,8 @@ static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offse
 		for (i = 0; i < count; i++, samp++)
 		{
 			data = sfx[i];
-			samp->left += (int)(((long long)(data * lv) * g) >> 24);
-			samp->right += (int)(((long long)(data * rv) * g) >> 24);
+			samp->left += (int)(((long long)data * lv * g) >> 24);
+			samp->right += (int)(((long long)data * rv * g) >> 24);
 		}
 	}
 	ch->pos += count;

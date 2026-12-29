@@ -50,23 +50,23 @@ Kingpin: the pitch and yaw (in degrees, 0 to 360) of a direction; unlike the gam
 not rounded to whole degrees
 =================
 */
-void vectoangles (vec3_t value1, vec3_t angles)
+void vectoangles (vec3_t dir, vec3_t angles)
 {
-	float	yaw, pitch, flat;
+	float	yaw, pitch, ground_len;
 
-	if (value1[0] == 0 && value1[1] == 0)
+	if (dir[0] == 0 && dir[1] == 0)
 	{
-		// straight up or down
 		yaw = 0;
-		pitch = (value1[2] > 0) ? 90 : 270;
+		pitch = (dir[2] > 0) ? 90 : 270;
 	}
 	else
 	{
-		yaw = atan2 (value1[1], value1[0]) * 180 / M_PI;
+		yaw = atan2 (dir[1], dir[0]) * (180 / M_PI);
 		if (yaw < 0)
 			yaw += 360;
-		flat = sqrt (value1[0]*value1[0] + value1[1]*value1[1]);
-		pitch = atan2 (value1[2], flat) * 180 / M_PI;
+
+		ground_len = sqrt (dir[0]*dir[0] + dir[1]*dir[1]);
+		pitch = atan2 (dir[2], ground_len) * (180 / M_PI);
 		if (pitch < 0)
 			pitch += 360;
 	}
@@ -303,29 +303,14 @@ void R_ConcatTransforms (float in1[3][4], float in2[3][4], float out[3][4])
 
 float Q_fabs (float f)
 {
-#if 0
-	if (f >= 0)
-		return f;
-	return -f;
-#else
-	int tmp = * ( int * ) &f;
-	tmp &= 0x7FFFFFFF;
-	return * ( float * ) &tmp;
-#endif
+	unsigned int	bits;
+
+	memcpy (&bits, &f, sizeof(bits));
+	bits &= 0x7FFFFFFF;
+	memcpy (&f, &bits, sizeof(f));
+	return f;
 }
 
-#if id386
-#pragma warning (disable:4035)
-__declspec( naked ) long Q_ftol( float f )
-{
-	static int tmp;
-	__asm fld dword ptr [esp+4]
-	__asm fistp tmp
-	__asm mov eax, tmp
-	__asm ret
-}
-#pragma warning (default:4035)
-#endif
 
 /*
 ===============
@@ -412,10 +397,11 @@ int BoxOnPlaneSide2 (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
 ==================
 BoxOnPlaneSide
 
-Returns 1, 2, or 1 + 2
+Returns 1 (the box is in front of the plane), 2 (behind it) or 1 + 2 (across it). The general case returns 0 (neither
+side) for an inverted box, sign bits that do not match the normal, or a NaN; the callers treat 0 as both sides. A plane
+of type 0, 1 or 2 is taken as the plane of that axis facing +axis: its normal is not read.
 ==================
 */
-#if !id386
 int BoxOnPlaneSide (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
 {
 	float	dist1, dist2;
@@ -482,240 +468,6 @@ dist2 = p->normal[0]*emaxs[0] + p->normal[1]*emaxs[1] + p->normal[2]*emaxs[2];
 
 	return sides;
 }
-#else
-#pragma warning( disable: 4035 )
-
-__declspec( naked ) int BoxOnPlaneSide (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
-{
-	static int bops_initialized;
-	static int Ljmptab[8];
-
-	__asm {
-
-		push ebx
-			
-		cmp bops_initialized, 1
-		je  initialized
-		mov bops_initialized, 1
-		
-		mov Ljmptab[0*4], offset Lcase0
-		mov Ljmptab[1*4], offset Lcase1
-		mov Ljmptab[2*4], offset Lcase2
-		mov Ljmptab[3*4], offset Lcase3
-		mov Ljmptab[4*4], offset Lcase4
-		mov Ljmptab[5*4], offset Lcase5
-		mov Ljmptab[6*4], offset Lcase6
-		mov Ljmptab[7*4], offset Lcase7
-			
-initialized:
-
-		mov edx,ds:dword ptr[4+12+esp]
-		mov ecx,ds:dword ptr[4+4+esp]
-		xor eax,eax
-		mov ebx,ds:dword ptr[4+8+esp]
-		mov al,ds:byte ptr[17+edx]
-		cmp al,8
-		jge Lerror
-		fld ds:dword ptr[0+edx]
-		fld st(0)
-		jmp dword ptr[Ljmptab+eax*4]
-Lcase0:
-		fmul ds:dword ptr[ebx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ebx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-		jmp LSetSides
-Lcase1:
-		fmul ds:dword ptr[ecx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ebx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-		jmp LSetSides
-Lcase2:
-		fmul ds:dword ptr[ebx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ecx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-		jmp LSetSides
-Lcase3:
-		fmul ds:dword ptr[ecx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ecx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-		jmp LSetSides
-Lcase4:
-		fmul ds:dword ptr[ebx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ebx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-		jmp LSetSides
-Lcase5:
-		fmul ds:dword ptr[ecx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ebx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-		jmp LSetSides
-Lcase6:
-		fmul ds:dword ptr[ebx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ecx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ecx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-		jmp LSetSides
-Lcase7:
-		fmul ds:dword ptr[ecx]
-		fld ds:dword ptr[0+4+edx]
-		fxch st(2)
-		fmul ds:dword ptr[ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[4+ecx]
-		fld ds:dword ptr[0+8+edx]
-		fxch st(2)
-		fmul ds:dword ptr[4+ebx]
-		fxch st(2)
-		fld st(0)
-		fmul ds:dword ptr[8+ecx]
-		fxch st(5)
-		faddp st(3),st(0)
-		fmul ds:dword ptr[8+ebx]
-		fxch st(1)
-		faddp st(3),st(0)
-		fxch st(3)
-		faddp st(2),st(0)
-LSetSides:
-		faddp st(2),st(0)
-		fcomp ds:dword ptr[12+edx]
-		xor ecx,ecx
-		fnstsw ax
-		fcomp ds:dword ptr[12+edx]
-		and ah,1
-		xor ah,1
-		add cl,ah
-		fnstsw ax
-		and ah,1
-		add ah,ah
-		add cl,ah
-		pop ebx
-		mov eax,ecx
-		ret
-Lerror:
-		int 3
-	}
-}
-#pragma warning( default: 4035 )
-#endif
 
 void ClearBounds (vec3_t mins, vec3_t maxs)
 {
@@ -875,8 +627,10 @@ void VectorScale (vec3_t in, vec_t scale, vec3_t out)
 
 int Q_log2(int val)
 {
-	int answer=0;
-	while (val>>=1)
+	unsigned	bits = (unsigned)val;
+	int			answer=0;
+
+	while (bits>>=1)
 		answer++;
 	return answer;
 }
@@ -944,24 +698,15 @@ COM_FileBase
 */
 void COM_FileBase (char *in, char *out)
 {
-	char *s, *s2;
-	
-	s = in + strlen(in) - 1;
-	
-	while (s != in && *s != '.')
-		s--;
-	
-	for (s2 = s ; s2 != in && *s2 != '/' ; s2--)
-	;
-	
-	if (s-s2 < 2)
-		out[0] = 0;
-	else
-	{
-		s--;
-		strncpy (out,s2+1, s-s2);
-		out[s-s2] = 0;
-	}
+	char	*name, *dot;
+	size_t	length;
+
+	name = strrchr (in, '/');
+	name = name ? name + 1 : in;
+	dot = strrchr (name, '.');
+	length = dot ? (size_t)(dot - name) : strlen (name);
+	memcpy (out, name, length);
+	out[length] = 0;
 }
 
 /*
@@ -1003,6 +748,12 @@ void COM_DefaultExtension (char *path, char *extension)
 // if path doesn't have a .EXT, append extension
 // (extension should include the .)
 //
+	if (!path[0])
+	{
+		strcat (path, extension);
+		return;
+	}
+
 	src = path + strlen(path) - 1;
 
 	while (*src != '/' && src != path)
@@ -1178,7 +929,7 @@ char *COM_Parse (char **data_p)
 		
 // skip whitespace
 skipwhite:
-	while ( (c = *data) <= ' ')
+	while ( (c = (unsigned char)*data) <= ' ')
 	{
 		if (c == 0)
 		{
@@ -1202,7 +953,7 @@ skipwhite:
 		data++;
 		while (1)
 		{
-			c = *data++;
+			c = (unsigned char)*data++;
 			if (c=='\"' || !c)
 			{
 				com_token[len] = 0;
@@ -1228,7 +979,7 @@ skipwhite:
 			len++;
 		}
 		data++;
-		c = *data;
+		c = (unsigned char)*data;
 	} while (c>32);
 
 	if (len == MAX_TOKEN_CHARS)
@@ -1283,7 +1034,7 @@ char *COM_Parse256 (char **data_p)
 
 	while (1)
 	{
-		while (*p && *p <= ' ')			// white space
+		while (*p && (unsigned char)*p <= ' ')	// white space
 			p++;
 		if (!*p)
 		{
@@ -1312,7 +1063,7 @@ char *COM_Parse256 (char **data_p)
 		return token;
 	}
 
-	for ( ; *p > ' ' ; p++)
+	for ( ; (unsigned char)*p > ' ' ; p++)
 		if (n < 256)
 			token[n++] = *p;
 	if (n == 256)
@@ -1365,8 +1116,8 @@ int Q_strncasecmp (char *s1, char *s2, int n)
 	
 	do
 	{
-		c1 = *s1++;
-		c2 = *s2++;
+		c1 = (unsigned char)*s1++;
+		c2 = (unsigned char)*s2++;
 
 		if (!n--)
 			return 0;		// strings are equal until end point
@@ -1388,6 +1139,19 @@ int Q_strncasecmp (char *s1, char *s2, int n)
 int Q_strcasecmp (char *s1, char *s2)
 {
 	return Q_strncasecmp (s1, s2, 99999);
+}
+
+const char *Q_stristr (const char *s, const char *sub)
+{
+	int		len = (int)strlen (sub);
+
+	for ( ; ; s++)
+	{
+		if (!Q_strncasecmp ((char *)s, (char *)sub, len))
+			return s;
+		if (!*s)
+			return NULL;
+	}
 }
 
 
@@ -1440,7 +1204,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1451,7 +1218,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < value[valueindex] + sizeof(value[valueindex]) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 
@@ -1487,7 +1257,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1497,7 +1270,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < value + sizeof(value) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 
@@ -1587,7 +1363,7 @@ void Info_SetValueForKey (char *s, char *key, char *value)
 	v = newi;
 	while (*v)
 	{
-		c = *v++;
+		c = (unsigned char)*v++;
 		c &= 127;		// strip high bits
 		if (c >= 32 && c < 127)
 			*s++ = c;

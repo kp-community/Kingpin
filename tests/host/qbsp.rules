@@ -1,0 +1,8 @@
+# The intended differences between a QBSP scene's client-state log and the log of the scene it repeats on the IBSP map
+# (play.py check_like, "The QBSP scenes" in tests/README.md): A is the original scene's play, B the QBSP scene's.
+# cldiff.py's rule lines, "KIND KEY # reason".
+changed cs 33 # the map's file name
+changed cs 31 # the map's checksum is of the file's bytes
+changed pkt len # the datagrams that carry those two strings
+changed cs 0 # the level's name, which the game stub takes from the map's name
+changed event print # the client prints the level's name when the level starts

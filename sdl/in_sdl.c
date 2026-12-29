@@ -22,7 +22,12 @@ See the GNU General Public License for more details.
  * SDL's text input events, as the keyboard layout makes them, and go to Key_Char; the console key types nothing.
  *
  * While the game has the mouse, the window is in SDL's relative mouse mode (cursor hidden and held, unscaled device
- * counts); the motion is summed until IN_ReadMouse reads it.
+ * counts); the motion is summed until IN_ReadMouse reads it. A module's screen layer on top of the menu stack gets the
+ * motion instead, at once, so that it comes in order with the buttons: IN_LayerMotion converts it to pixels and the
+ * client's IN_LayerMouseMoved decides who gets it. The mouse is free (relative mode off) and its positions are given,
+ * with the system's pointer shown, or hidden and held in the window (IN_LayerPointer). A button pressed over the window
+ * is released to it wherever the pointer is by then: SDL captures the mouse while a button is held (its default,
+ * SDL_HINT_MOUSE_AUTO_CAPTURE), so the release reaches Key_Event, the layer and the binding's - command.
  */
 #define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "../client/client.h"
@@ -33,6 +38,9 @@ static struct
 {
 	qboolean		failed;			// SDL refused relative mouse mode at the last try (said once)
 	SDL_WindowID	grabbed;		// the window in relative mouse mode, or 0
+	int				layermode;		// the KP_POINTER_* mode IN_LayerPointer applied (KP_POINTER_GAME: none)
+	SDL_WindowID	layerwindow;	// the window it applied that to
+	qboolean		hadmouse;		// IN_GrabMouse let go of the mouse since IN_LayerPointer (GAME) last ran
 	float			dx, dy;			// motion since the last IN_ReadMouse (fractions are kept)
 	double			total_x, total_y;	// totals for in_stats, and the motion events they came in
 	unsigned		motions;
@@ -120,6 +128,38 @@ static void IN_Wheel (const SDL_MouseWheelEvent *w)
 	}
 }
 
+// the window's pixels per SDL coordinate unit
+static float IN_WindowDensity (SDL_Window *window)
+{
+	float	density = window ? SDL_GetWindowPixelDensity (window) : 1.0f;
+
+	return density > 0 ? density : 1.0f;
+}
+
+/*
+ * The motion for a module's screen layer on top of the menu stack, true when the client took it as a layer's
+ * (IN_LayerMouseMoved): the pointer's motion and place in the window's pixels, in both modes.
+ */
+static qboolean IN_LayerMotion (const SDL_MouseMotionEvent *m)
+{
+	float	density = IN_WindowDensity (SDL_GetWindowFromID (m->windowID));
+
+	return IN_LayerMouseMoved (m->xrel * density, m->yrel * density, m->x * density, m->y * density);
+}
+
+// a mouse's motion (touch and pen are not mice): a module's screen layer's, or summed for the view while the window
+// holds the mouse
+static void IN_Motion (const SDL_MouseMotionEvent *m)
+{
+	if (m->which == SDL_TOUCH_MOUSEID || m->which == SDL_PEN_MOUSEID || IN_LayerMotion (m) || !in_sdl.grabbed)
+		return;
+	in_sdl.dx += m->xrel;
+	in_sdl.dy += m->yrel;
+	in_sdl.total_x += m->xrel;
+	in_sdl.total_y += m->yrel;
+	in_sdl.motions++;
+}
+
 /*
 ===========
 IN_Event
@@ -162,15 +202,7 @@ void IN_Event (const SDL_Event *event)
 		break;
 
 	case SDL_EVENT_MOUSE_MOTION:
-		// relative motion of a mouse while the window holds it (touch and pen are not mice)
-		if (in_sdl.grabbed && event->motion.which != SDL_TOUCH_MOUSEID && event->motion.which != SDL_PEN_MOUSEID)
-		{
-			in_sdl.dx += event->motion.xrel;
-			in_sdl.dy += event->motion.yrel;
-			in_sdl.total_x += event->motion.xrel;
-			in_sdl.total_y += event->motion.yrel;
-			in_sdl.motions++;
-		}
+		IN_Motion (&event->motion);
 		break;
 
 	default:
@@ -197,6 +229,7 @@ void IN_GrabMouse (qboolean grab)
 			return;
 		window = SDL_GetWindowFromID (in_sdl.grabbed);		// NULL when that window is gone (vid_restart)
 		in_sdl.grabbed = 0;
+		in_sdl.hadmouse = true;
 		if (window)
 			SDL_SetWindowRelativeMouseMode (window, false);
 		Com_DPrintf ("IN_GrabMouse: cursor released\n");
@@ -216,6 +249,98 @@ void IN_GrabMouse (qboolean grab)
 	in_sdl.grabbed = SDL_GetWindowID (window);
 	in_sdl.failed = false;
 	Com_DPrintf ("IN_GrabMouse: relative mouse mode on\n");
+}
+
+/*
+===========
+IN_MouseGrabbed
+
+True while the window is in relative mouse mode (IN_GrabMouse took the mouse and it has not been let go)
+===========
+*/
+qboolean IN_MouseGrabbed (void)
+{
+	return in_sdl.grabbed != 0;
+}
+
+/*
+===========
+IN_LayerPointer
+
+Applies how a module's screen layer on top uses the mouse (KP_POINTER_SYSTEM or KP_POINTER_OWN: the pointer shown, or
+hidden and held in the window; the mouse is not in relative mode), or gives back what it changed (KP_POINTER_GAME).
+A layer that takes the mouse from the game, or finds the pointer outside the window, has the pointer put at the
+window's centre. Does nothing when the mode is the one applied to the window already
+===========
+*/
+void IN_LayerPointer (int mode)
+{
+	SDL_Window	*window, *applied;
+	qboolean	hadmouse = in_sdl.hadmouse;
+	int			w, h;
+
+	if (mode == KP_POINTER_GAME)
+	{
+		in_sdl.hadmouse = false;
+		if (in_sdl.layermode == KP_POINTER_GAME)
+			return;		// no layer, none applied: no SDL call
+	}
+	window = SDL_GL_GetCurrentWindow ();
+	applied = SDL_GetWindowFromID (in_sdl.layerwindow);	// NULL when that window is gone (vid_restart)
+	if (mode == in_sdl.layermode && window == applied)
+		return;
+
+	if (in_sdl.layermode != KP_POINTER_GAME)
+	{
+		SDL_ShowCursor ();
+		if (applied)
+			SDL_SetWindowMouseGrab (applied, false);
+	}
+	if (mode == KP_POINTER_GAME || !window)
+	{
+		in_sdl.layermode = KP_POINTER_GAME;
+		in_sdl.layerwindow = 0;
+		return;
+	}
+
+	// the pointer is put at the centre when the game had the mouse just before, or it is outside the window; a layer
+	// replacing another one leaves it where it is
+	if (in_sdl.layermode == KP_POINTER_GAME && (hadmouse || SDL_GetMouseFocus () != window))
+	{
+		SDL_GetWindowSize (window, &w, &h);
+		SDL_WarpMouseInWindow (window, w / 2.0f, h / 2.0f);
+	}
+	in_sdl.hadmouse = false;
+	if (mode == KP_POINTER_OWN)
+	{
+		SDL_HideCursor ();
+		SDL_SetWindowMouseGrab (window, true);
+	}
+	in_sdl.layermode = mode;
+	in_sdl.layerwindow = SDL_GetWindowID (window);
+}
+
+/*
+===========
+IN_PointerPosition
+
+Where the pointer is in the renderer's window, in its pixels; false when there is no window or the pointer is not
+over it. While a button pressed over the window is held SDL keeps the window's focus as the pointer leaves it, and the
+position then lies outside the window
+===========
+*/
+qboolean IN_PointerPosition (float *x, float *y)
+{
+	SDL_Window	*window = SDL_GL_GetCurrentWindow ();
+	float		density;
+
+	if (!window || SDL_GetMouseFocus () != window)
+		return false;
+	density = IN_WindowDensity (window);
+	SDL_GetMouseState (x, y);
+	*x *= density;
+	*y *= density;
+	return true;
 }
 
 /*

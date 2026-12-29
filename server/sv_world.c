@@ -61,8 +61,6 @@ int		area_type;
 
 static qboolean	sv_hull_reported[MAX_EDICTS];	// entities SV_HullForEntity has reported on this map
 
-qboolean SV_HullForEntity (edict_t *ent, int *headnode);
-
 
 // ClearLink is used for new headnodes
 void ClearLink (link_t *l)
@@ -142,6 +140,7 @@ void SV_ClearWorld (void)
 	sv_numareanodes = 0;
 	memset (sv_hull_reported, 0, sizeof(sv_hull_reported));
 	SV_CreateAreaNode (0, sv.models[1]->mins, sv.models[1]->maxs);
+	SV_AntilagClear ();
 }
 
 
@@ -472,6 +471,12 @@ int SV_PointContents (vec3_t p)
 
 
 
+// the inline model of the map an entity's model index names, or NULL (an index that names another model, or none)
+cmodel_t *SV_InlineModel (const edict_t *ent)
+{
+	return (unsigned)ent->s.modelindex < MAX_MODELS ? sv.models[ent->s.modelindex] : NULL;
+}
+
 /*
 ================
 SV_HullForEntity
@@ -489,7 +494,7 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 // decide which clipping hull to use, based on the size
 	if (ent->solid == SOLID_BSP)
 	{	// explicit hulls in the BSP model
-		model = (unsigned)ent->s.modelindex < MAX_MODELS ? sv.models[ent->s.modelindex] : NULL;
+		model = SV_InlineModel (ent);
 
 		if (!model)
 		{
@@ -638,6 +643,7 @@ Passedict and edicts owned by passedict are explicitly not checked.
 trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *passedict, int contentmask)
 {
 	moveclip_t	clip;
+	qboolean	rewound;
 
 	if (!mins)
 		mins = vec3_origin;
@@ -665,8 +671,11 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 	// create the bounding box of the entire move
 	SV_TraceBounds ( start, clip.mins2, clip.maxs2, end, clip.boxmins, clip.boxmaxs );
 
-	// clip to other solid entities
+	// clip to other solid entities, with the other players where this player saw them (sv_antilag)
+	rewound = SV_AntilagBegin (passedict, start, mins, maxs, contentmask);
 	SV_ClipMoveToEntities ( &clip );
+	if (rewound)
+		SV_AntilagEnd (&clip.trace);
 
 	return clip.trace;
 }

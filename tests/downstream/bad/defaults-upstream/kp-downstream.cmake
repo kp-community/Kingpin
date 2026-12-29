@@ -1,0 +1,1 @@
+kp_downstream_module(defaults_upstream DEFAULTS config.cfg)

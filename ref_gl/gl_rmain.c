@@ -1094,10 +1094,37 @@ void R_GunPerspective (float zNear)
 
 /*
 =============
-R_SetupGL
+R_SkySize / R_FarPlane
+
+For the map loaded. The sky box is centred on the view, so it holds the whole map when its half width passes the map's
+diagonal, the greatest distance between two of the map's points. A larger box puts the far plane at 1.75 times its half
+width, past its corners (1.73 times); a diagonal up to R_SKYSIZE - 64 (no world: 0) keeps R_SKYSIZE and R_ZFAR.
 =============
 */
-void R_SetupGL (void)
+float	r_farplane = R_ZFAR;
+
+float R_SkySize (void)
+{
+	float	diagonal = r_worldmodel ? r_worldmodel->diagonal : 0;
+
+	return diagonal + 64 > R_SKYSIZE ? diagonal + 64 : R_SKYSIZE;
+}
+
+float R_FarPlane (void)
+{
+	float	sky = R_SkySize ();
+
+	return sky > R_SKYSIZE ? sky * 1.75f : (float)R_ZFAR;
+}
+
+/*
+=============
+R_SetupGL
+
+The view's viewport, projection (far plane zfar) and modelview
+=============
+*/
+void R_SetupGL (float zfar)
 {
 	float	screenaspect;
 //	float	yfov;
@@ -1115,7 +1142,8 @@ void R_SetupGL (void)
 //	yfov = 2*atan((float)r_newrefdef.height/r_newrefdef.width)*180/M_PI;
 	qglMatrixMode(GL_PROJECTION);
     qglLoadIdentity ();
-    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  R_ZNEAR,  R_ZFAR);
+    r_farplane = zfar;
+    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  R_ZNEAR,  zfar);
 
 	qglCullFace(GL_FRONT);
 	PROF_END (PROF_SETUP_VPPROJ);
@@ -1206,6 +1234,50 @@ void R_Flash( void )
 	R_PolyBlend ();
 }
 
+#define AREABYTES_ORIGINAL	32	// the original game's area bits: 256 areas
+
+/*
+================
+R_ReadHostRefdef
+
+The host's view definition into one of ours. A host whose refdef_t is shorter than ours (ri.refdef_size) gives zero for
+the fields it does not have
+================
+*/
+void R_ReadHostRefdef (refdef_t *to, const refdef_t *host)
+{
+	int		copy_size = ri.refdef_size;
+
+	if (copy_size < REFDEF_SIZE_RETAIL)
+		copy_size = REFDEF_SIZE_RETAIL;
+	if ((size_t)copy_size >= sizeof (*to))
+		*to = *host;
+	else
+	{
+		memcpy (to, host, copy_size);
+		memset ((byte *)to + copy_size, 0, sizeof (*to) - copy_size);
+	}
+}
+
+/*
+================
+R_CopyRefdef
+
+The host's view definition into r_newrefdef. r_newrefdef.areabytes is then the length of the area bits R_AreaVisible
+reads, by ref_ex.h's rule: the original 32 bytes without REFEX_HOST_AREABYTES or with 0, the host's length above 0, none
+below 0
+================
+*/
+static void R_CopyRefdef (const refdef_t *refdef)
+{
+	R_ReadHostRefdef (&r_newrefdef, refdef);
+
+	if (!(ri.caps & REFEX_HOST_AREABYTES) || !r_newrefdef.areabytes)
+		r_newrefdef.areabytes = AREABYTES_ORIGINAL;
+	else if (r_newrefdef.areabytes < 0)
+		r_newrefdef.areabytes = 0;
+}
+
 /*
 ================
 R_RenderView
@@ -1218,7 +1290,6 @@ void R_RenderView (refdef_t *refdef)
 	static float	last_time;
 	static double	last_clock;
 	float			elapsed;
-	int				copy_size;
 
 	if (r_norefresh->value)
 		return;
@@ -1253,17 +1324,7 @@ void R_RenderView (refdef_t *refdef)
 	last_time = reftime;
 	last_clock = refclock;
 
-	// the host's refdef may be shorter than ours: the fields it does not have are zero
-	copy_size = ri.refdef_size;
-	if (copy_size < REFDEF_SIZE_RETAIL)
-		copy_size = REFDEF_SIZE_RETAIL;
-	if ((size_t)copy_size >= sizeof (r_newrefdef))
-		r_newrefdef = *refdef;
-	else
-	{
-		memcpy (&r_newrefdef, refdef, copy_size);
-		memset ((byte *)&r_newrefdef + copy_size, 0, sizeof (r_newrefdef) - copy_size);
-	}
+	R_CopyRefdef (refdef);
 
 	if (r_newrefdef.num_dlights > MAX_DLIGHTS)
 		r_newrefdef.num_dlights = MAX_DLIGHTS;
@@ -1295,7 +1356,7 @@ void R_RenderView (refdef_t *refdef)
 
 	PROF_BEGIN (PROF_SETUP_GL);
 	R_SetFrustum ();
-	R_SetupGL ();
+	R_SetupGL (R_FarPlane ());
 	PROF_END (PROF_SETUP_GL);
 
 	PROF_BEGIN (PROF_SETUP_MARK);
@@ -1475,6 +1536,7 @@ void R_SetLightLevel (void)
 void R_RenderFrame (refdef_t *refdef)
 {
 	R_RenderView( refdef );
+	RM_PoseFrameEnd ();
 	PROF_BEGIN (PROF_LIGHTLEVEL_2D);
 	R_SetLightLevel ();
 	R_SetGL2D ();
@@ -1483,6 +1545,7 @@ void R_RenderFrame (refdef_t *refdef)
 
 
 cvar_t	*r_worldshader;		// 1: the world lighting shader (gl_rworld.c)
+cvar_t	*r_finelightmaps;	// 1: a map's fine lightmaps (DECOUPLED_LM, gl_model.c)
 
 // every cvar R_Register creates, in the order they are created
 static const struct
@@ -1584,6 +1647,7 @@ static const struct
 	{ &r_gltf,						"r_gltf",					"1",		0 },				// replacement .glb models, when a model is loaded
 	{ &r_dewobble,					"r_dewobble",				"1",		CVAR_ARCHIVE },	// MD2 / MDX positions smoothed in time, when a model is loaded (gl_rmhd.c)
 	{ &r_md3,						"r_md3",					"1",		0 },				// replacement .md3 models, when a model is loaded
+	{ &r_finelightmaps,				"r_finelightmaps",			"1",		0 },				// a map's fine lightmaps (DECOUPLED_LM); 0: its 16-unit lightmaps, when a map is loaded
 	{ &r_pbr,						"r_pbr",					"1",		CVAR_ARCHIVE },
 	{ &r_worldshader,				"r_worldshader",			"0",		CVAR_ARCHIVE },	// 1: world lighting per pixel in a shader	// PBR materials, when a model is loaded
 	{ &r_debug_lighting,			"r_debug_lighting",			"0",		0 },
@@ -1861,7 +1925,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	GL_SetDefaultState();
 
 	GL_InitImages ();
-	Mod_Init ();
 	R_InitParticleTexture ();
 	Draw_InitLocal ();
 	GL_ImageAsyncRegistering (false);
@@ -1869,6 +1932,8 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	gl_error = qglGetError();
 	if ( gl_error != GL_NO_ERROR )
 		ri.Con_Printf (PRINT_ALL, "glGetError() = 0x%x\n", gl_error);
+
+	R_ModulesStartup ();
 
 	return true;
 }
@@ -1882,6 +1947,7 @@ Models release their GL buffers before the GL layer goes; the context goes last.
 */
 void R_Shutdown (void)
 {
+	R_ModulesShutdown ();
 	Prof_Shutdown ();
 	FX_Shutdown ();
 	POST_Shutdown ();
@@ -1896,7 +1962,9 @@ void R_Shutdown (void)
 	Mod_Shutdown ();
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
+	RM_PoseShutdown ();
 	RW_Shutdown ();
+	LM_Shutdown ();
 	SPR_Shutdown ();
 
 	ri.Con_Printf (glb_stats.buffers ? PRINT_ALL : PRINT_DEVELOPER,
@@ -2302,6 +2370,11 @@ static void R_FillExports (refexport_t *exports)
 	exports->LogFields = R_LogFields;
 	exports->DrawPicColor = Draw_PicColor;
 	exports->FreeImages = GL_FreeImages;
+	exports->Draw2DQuads = Draw_2DQuads;
+	exports->DrawCharStyle = Draw_CharStyle;
+	exports->SetEntityPoses = R_SetEntityPoses;
+	exports->SetModelPoseBinding = R_SetModelPoseBinding;
+	exports->ModelPosePoints = R_ModelPosePoints;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));
@@ -2372,7 +2445,7 @@ int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
 	RefEx_FillImports ();
 	CR_HookImports ();
 
-	// an SDL3 window when the host offers it; on Windows the SDL3 calls are made only then (SDL3.dll is delay-loaded)
+	// an SDL3 window when the host offers it; on Windows the SDL3 calls are made only then (SDL3 is delay-loaded)
 	sdl = (ri.caps & REFEX_HOST_SDL) && GLimp_SDLUsable ();
 #ifdef _WIN32
 	glimp = sdl ? &glimp_sdl : &glimp_wgl;

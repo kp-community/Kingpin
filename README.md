@@ -1,7 +1,7 @@
 # Kingpin: the engine and renderer of Kingpin: Life of Crime
 
-Community Kingpin: the engine (`kingpin.exe`; `kingpin` on Linux) and OpenGL renderer (`ref_gl.dll`; `ref_gl.so` on
-Linux; in `ref_gl/`) of *Kingpin: Life of Crime* (Xatrix, 1999): the Quake II engine as Kingpin 1.21 shipped it, with
+Community Kingpin: the engine (`kingpin_kpc.exe`, `kingpin_kpc64.exe` for x64, `kingpin_kpc64` on Linux) and OpenGL
+renderer (`ref_kpc.dll`, `ref_kpc64.dll`, `ref_kpc64.so`; in `ref_gl/`) of *Kingpin: Life of Crime* (Xatrix, 1999): the Quake II engine as Kingpin 1.21 shipped it, with
 modern work on top, for Windows and Linux. Under the GNU General Public License, version 2 or later (`LICENSE`,
 `gnu.txt`).
 
@@ -14,6 +14,11 @@ modern work on top, for Windows and Linux. Under the GNU General Public License,
   layer, map overlays, OGG music and sound sets, view-weapon casings, fast downloads, a server browser, structured
   logging, crash reports. `exec retail.cfg` (in `ship/main/`) sets the original 1999 look and feel back. Players' and modders'
   documentation: https://kp-community.github.io/kp-docs
+
+Report a security problem privately, as [SECURITY.md](SECURITY.md) says; other bugs go to the issues.
+
+Building your own project on this engine: [DOWNSTREAM.md](DOWNSTREAM.md) says what is frozen, what is promised and
+how to add your own code.
 
 ## History
 
@@ -34,12 +39,14 @@ README and credits in `ref_gl/` and is a target of the same build; the engine us
 
 - Your own copy of *Kingpin: Life of Crime* (the game data, `main/gamex86.dll`, patched to 1.21). No game data is in
   this repository.
-- A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The original
-  `ref_gl.dll` 1.21 does not work with this engine: it cannot draw in an SDL3 window.
+- The renderer and SDL3 built with it: `ref_kpc.dll` and `SDL3_kpc.dll` (`ref_kpc64.dll` and `SDL3_kpc64.dll` for
+  x64), from a release of this project or built here.
 
-Copy the built `kingpin.exe`, `ref_gl.dll` and `SDL3.dll` into the game folder, next to the original `kingpin.exe` (or
-install them there, see [Build](#build)); keep a backup of the original. Do not use the community `wsock32.dll` patch
-with this engine: it patches the original executable and does not apply to this one (the features it adds are built in).
+Copy the built engine, renderer and SDL3 into the game folder (or install them there, see [Build](#build)). Their names
+differ from the original game's `kingpin.exe` and `ref_gl.dll`, and the x86 and x64 builds differ from each other, so
+all of them sit side by side and the player starts the one they want; nothing of the original is replaced. They share
+the game's settings (`main\config.cfg`). The community `wsock32.dll` patch can stay in the folder for the original
+executable: this engine never loads it (the features it adds are built in).
 
 ## Build
 
@@ -52,6 +59,9 @@ Prerequisites (Windows):
 - SDL3 3.2.12 or later: the development archive for Visual C (`SDL3-devel-<version>-VC.zip`, from the SDL project's
   releases), unpacked into `deps\` (one `SDL3-*` folder there), or named with `-DSDL3_ROOT=<folder>`.
 
+Movement modules run in WAMR, the WebAssembly runtime: its source is in the repository (`thirdparty/wamr/`) and the
+build compiles it into the engine, so nothing needs to be installed for it, on Windows or on Linux.
+
 In a Command Prompt, from the repository root:
 
 ```
@@ -63,22 +73,25 @@ cmake --build --preset win32-release
 `tools\vc14env.cmd` puts the x86 compiler, the SDK and the Build Tools' CMake and Ninja on that prompt's path. In
 PowerShell, run the three in one `cmd /c "tools\vc14env.cmd && cmake --preset ... && cmake --build --preset ..."`.
 
-The build tree is `build\win32-release`. `kingpin.exe` and the renderer `ref_gl.dll` (`ref_gl/`, a target of the same
-build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file, and `SDL3.dll`.
+The build tree is `build\win32-release`. `kingpin_kpc.exe` and the renderer `ref_kpc.dll` (`ref_gl/`, a target of the
+same build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file, and
+`SDL3_kpc.dll` (SDL's `SDL3.dll`, renamed; the engine and the renderer load it by that name).
 `--target kingpin` or `--target ref_gl` builds one of them. Options go to the configure step:
 `cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
 objects that include it. Both are compiled with `/arch:SSE2`.
 
-The exe's version resource and start-up log carry the release and the commit it was built from (`1.22.0+<commit>`,
+The exe's version resource and start-up log carry the release and the commit it was built from (`1.23.0+<commit>`,
 with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` writes `<text>` instead, for that configure
 only, to compare two builds file for file.
 
 `cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
-`kingpin.exe`, `ref_gl.dll`, `SDL3.dll` with its licence, and `main\retail.cfg`. Keep a backup of the original
-`kingpin.exe` and `ref_gl.dll` first.
+`kingpin_kpc.exe`, `ref_kpc.dll`, `SDL3_kpc.dll` with its licence, `COPYING.GPL3` (the GPL, version 3, under which the
+engine is distributed), `WAMR-LICENSE.txt` (the licence of the WebAssembly runtime in the engine) and `main\retail.cfg`.
+It replaces none of the
+original game's files.
 
-For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`). That
-engine loads a 64-bit game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of
+For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`, with
+`kingpin_kpc64.exe`, `ref_kpc64.dll` and `SDL3_kpc64.dll`). That engine loads a 64-bit game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of
 this repository; the original game's `gamex86.dll` needs the x86 build.
 
 For another installation, set these before running `tools\vc14env.cmd`:
@@ -115,25 +128,90 @@ cmake --install build/linux-gcc --prefix <game folder>
 ```
 
 `linux-clang` builds with Clang (package `clang`), `linux-asan` with Clang, AddressSanitizer and UBSan. The build tree
-`build/<preset>` has `kingpin`, `ref_gl.so` and the SDL3 library both load (`libSDL3.so.0`, a copy of the system's) at its
+`build/<preset>` has `kingpin_kpc64`, `ref_kpc64.so` and the SDL3 library both load (`libSDL3.so.0`, a copy of the system's) at its
 top. The three belong side by side in the game folder; the install step copies them there, with `main/retail.cfg`.
 
-Start `./kingpin` from the game folder, a copy of the Windows game's data (names are matched without regard to case).
+Start `./kingpin_kpc64` from the game folder, a copy of the Windows game's data (names are matched without regard to case).
 The game library is `main/gamex86_64.so`, or `<mod>/gamex86_64.so` for a mod: it is not part of this repository and is
 never loaded from the home folder. Configs, saves, downloads, screenshots, logs and crash reports are written to
 `~/.kingpin`.
 
+### Downstream builds
+
+Another project can build its own code into both programs without editing this repository's files. The configure
+option `KP_DOWNSTREAM_DIRS` names its folders, in order (relative to this repository's root, or absolute):
+
+```
+cmake --preset win32-release "-DKP_DOWNSTREAM_DIRS=../mymod;../mymod-extra"
+```
+
+Each folder holds a `kp-downstream.cmake` that calls `kp_downstream_module()` once: the module's name, its source files
+for the engine (`ENGINE`) and for the renderer (`RENDERER`), and for each program the name of a constant of the calls
+it provides (`ENGINE_CALLS`, a `kpmodule_t`; `RENDERER_CALLS`, a `refmodule_t`; both in `qcommon/kpmodule.h`, which
+says when each call is made, and set up with `KPMODULE_INIT` / `REFMODULE_INIT`). `INCLUDE_DIRS`, `DEFINITIONS` and
+`LIBRARIES` apply to the module's own files in both programs, and `ENGINE_...` / `RENDERER_...` versions of each to one
+program only. `DEFAULTS` names a configuration file of the module's starting values, which the engine runs after
+`default.cfg` and before the player's `config.cfg`.
+
+The build generates the list of those constants in the order of the folders and calls each module through it. The engine
+part gets `Startup` (before the configuration files run), `RendererLoaded` (after each load of the renderer, the first
+included), `GameFolderChanged`, `MapRegistering` (in each map's registration, before what was not registered again is
+freed) and `Shutdown` (on quit, in reverse order). The renderer part gets `Startup` and `Shutdown` with the renderer,
+`AssetSourcesChanged` (its view of a game-folder change, before the engine part's call) and `MapRegistering`. With the
+option empty, which is the default, nothing is added and no call is made.
+
+One folder may also call `kp_downstream_identity()` with the build's `NAME` (required), an `ICON` (`.ico`, Windows), a
+`WINDOW_TITLE` (the name if not given), a `VERSION_SUFFIX` of up to 24 characters and a `FILE_TAG`. The first four show
+on the start-up line, the window, the programs' version resources, and after the release on the console and in the
+menus, so players can tell whose build they run. The file tag (up to 8 lower-case letters and digits) replaces this
+project's `kpc` in the file names (`kingpin_<tag>`, `ref_<tag>`, `SDL3_<tag>`), so both builds can share a game folder.
+The `version` cvar and the `ver` userinfo key stay this project's.
+
+The rules are KP-RFC 0001 (`rfc/kp-rfc-0001-downstream-interface.txt`, a draft). `tests/downstream/` holds an example
+downstream and its tests (`tests/downstream/README.md`). The build input, the build file's name and the two build
+functions and the calls in `qcommon/kpmodule.h` (`kpmodule_t`, `refmodule_t`, `KPMODULE_INIT`, `REFMODULE_INIT`) are
+source-stable: a change comes with an entry in the change section of `DOWNSTREAM.md`. A module's files and icon lie
+inside its folder; its include folders may lie anywhere.
+
+### The KPNP library
+
+The configure option `KP_KPNP_DIR` names a checkout of libkpnp, the library of the Kingpin Network Protocol
+(KP-RFC 0003), and builds it into the engine and the test host. libkpnp is published at
+https://github.com/kp-community/kp-network-protocol; the engine is pinned to the release tag that `KPNP_REF` in
+`.github/workflows/build.yml` names, which CI checks out; `.github/workflows/release.yml` builds the installer's two
+engines with the same tag (its own `KPNP_REF`, kept equal). The option is empty by default, and the engine is then
+built without it. The library takes the engine's code generation flags, and builds with the compiler's default warnings.
+The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 2). At start-up it
+checks that the library has the same interface version and the same revision or a later one, and leaves KPNP off
+with a console line when it has not.
+
 ## Release
 
-The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
-be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and `ref_gl.pdb` built from
-`ref_gl/` at the same commit, `SDL3.dll` with `SDL3-LICENSE.txt`, `main\retail.cfg`, this README, `LICENSE`,
-`CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names
-the place of the complete corresponding source. Both programs are built from a clean working tree at the release's
-commit.
+The Windows installer, `community-kingpin.msi`, holds both Windows builds and installs them into the player's Kingpin
+folder beside the original game, with optional desktop and Start menu shortcuts; uninstalling removes only its own
+files. Its name carries no version, so `releases/latest/download/community-kingpin.msi` always fetches the latest
+release's. A version tag (`v*`) builds it in CI (`.github/workflows/release.yml`) and attaches it to that tag's draft
+release. To build it locally, after building both presets (WiX 5: `dotnet tool install --global wix --version 5.0.2`
+and `wix extension add -g WixToolset.UI.wixext/5.0.2`):
 
-The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin` and `ref_gl.so`, each with
-its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
+```
+powershell -File installer\build-msi.ps1 -Version <major.minor.patch>
+```
+
+It writes `dist\community-kingpin.msi` from `build\win32-release` and `build\win64` (`installer\community-kingpin.wxs`).
+The installer finds the Kingpin folder with its own custom actions (`installer\kpc_setup.c`, built by the x86 preset as
+`kpc_setup.dll`); its pictures, `installer\banner.bmp` and `installer\dialog.bmp`, are drawn by
+`installer\make-branding.ps1`.
+
+The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
+be extracted into the Kingpin folder: the engine and its `.pdb`, the renderer and its `.pdb` built from `ref_gl/` at the
+same commit, the SDL3 DLL with `SDL3-LICENSE.txt`, `COPYING.GPL3`, `WAMR-LICENSE.txt`, `main\retail.cfg`, this README,
+`LICENSE`, `CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`,
+which names the place of the complete corresponding source. Both programs are built from a clean working tree at the
+release's commit.
+
+The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin_kpc64` and `ref_kpc64.so`, each with
+its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, `COPYING.GPL3`, `WAMR-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
 release and loads the window and sound systems only when they are used, so a dedicated server needs no X11 or sound
 libraries. `tools/linux/package.sh` builds it from the last commit into `dist/`, in a container (it needs Docker), and
 the same commit gives the same file. It runs on distributions with glibc 2.31 or later, which is most of them since
@@ -141,18 +219,25 @@ the same commit gives the same file. It runs on distributions with glibc 2.31 or
 
 ## Layout
 
-Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code), `win32/` (Windows
-platform code), `unix/` (Linux platform code), `sdl/` (window, input and sound through SDL3), `game/` (only the files
-the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`; the two headers are id's with Kingpin's
-interface added, so the original `gamex86.dll` works unchanged).
+Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code; `qfiles.h` is the
+one header of the file formats), `win32/` (Windows platform code), `unix/` (Linux platform code), `sdl/` (window, input
+and sound through SDL3), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`,
+`m_flash.c`; the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
-`CMakeLists.txt`; its documentation is on the kp-docs site).
+`CMakeLists.txt`; its documentation is on the kp-docs site). The renderer also compiles `game/q_shared.c` and the
+platform file `win32/q_shwin.c` or `unix/q_shunix.c` (beside its own `q_shwin.c` or `q_shunix.c`: the hunk, the clock
+in seconds and the loader thread), and includes `game/q_shared.h` and `qcommon/qfiles.h`. `thirdparty/wamr/` is WAMR,
+the WebAssembly runtime the movement modules run in: the files of its release that the build uses, unchanged (its
+README says which release and how to update it).
 
 ## Licence
 
-GNU General Public License, version 2 or later (`LICENSE`; `gnu.txt` is the same text as id Software shipped it).
-Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the Community Kingpin contributors.
-Third-party files keep their own licences, see `CREDITS.md`.
+The source code is under the GNU General Public License, version 2 or later (`LICENSE`; `gnu.txt` is the same text as id
+Software shipped it). Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the Community
+Kingpin contributors. Third-party files keep their own licences, see `CREDITS.md`.
+
+The engine program includes WAMR (`thirdparty/wamr/`, Apache-2.0 with the LLVM exception), so it is distributed under
+the GPL, version 3 (`COPYING.GPL3`). The renderer is distributed under version 2 or later.
 
 Not affiliated with or endorsed by Interplay, Xatrix or id Software. Kingpin: Life of Crime is their trademark. You need
 your own copy of the game to run it.

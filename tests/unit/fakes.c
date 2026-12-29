@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the engine services the unit tests' units call (fakes.h): a datagram transport the test controls, a table of cvars, the
-// console text and the error call, the clock
+// console text and the error call, the game library's extension entry point, the clock
 #include "fakes.h"
 
 fake_packet_t	fake_sent[FAKE_MAX_PACKETS];
@@ -24,6 +24,12 @@ int				fake_error_code;
 char			fake_error_text[256];
 jmp_buf			fake_error_jump;
 int				fake_error_armed;
+int				fake_module_calling = -1;
+void			(*fake_detach) (int module);
+int				fake_detach_count;
+int				fake_frame;
+kp_set_game_extensions_t	fake_game_extension_entry;
+unsigned char	kplog_max[LA_NUM];
 
 int				curtime;
 
@@ -43,6 +49,10 @@ void Fake_Reset (void)
 	fake_error_code = 0;
 	fake_error_text[0] = 0;
 	fake_error_armed = 0;
+	fake_module_calling = -1;
+	fake_frame = 0;
+	fake_game_extension_entry = NULL;
+	memset (kplog_max, 0, sizeof(kplog_max));		// the log off: a test turns an area on
 	memset (fake_cvars, 0, sizeof(fake_cvars));
 	fake_cvar_count = 0;
 	Swap_Init ();		// the byte order functions of q_shared.c, which every unit links
@@ -134,6 +144,56 @@ _Noreturn void Com_Error (int code, char *fmt, ...)
 	longjmp (fake_error_jump, 1);
 }
 
+double KPLog_Time (void)
+{
+	return 0;
+}
+
+// a value quoted, as the log quotes one (no escapes: the tests' values have no quotes)
+const char *KPLog_Q (const char *s)
+{
+	static char	buf[4][512];
+	static int	next;
+
+	next = (next + 1) & 3;
+	snprintf (buf[next], sizeof(buf[next]), "\"%s\"", s);
+	return buf[next];
+}
+
+// ---- the downstream modules: the calling module, and the removal an extension point hands over ----
+
+int KP_ModuleCalling (void)
+{
+	return fake_module_calling;
+}
+
+void KP_ModulesAddDetach (void (*remove) (int module))
+{
+	fake_detach = remove;
+	fake_detach_count++;
+}
+
+// ---- the log: an area is off until a test sets kplog_max; an event is added to fake_log as a line, "<event> <text>" ----
+
+int KPLog_FrameCount (void)
+{
+	return fake_frame;
+}
+
+void KPLog_Event (int area, int level, const char *event, const char *fmt, ...)
+{
+	va_list	argptr;
+	size_t	used = strlen (fake_log);
+
+	snprintf (fake_log + used, sizeof(fake_log) - used, "%s ", event);
+	used = strlen (fake_log);
+	va_start (argptr, fmt);
+	vsnprintf (fake_log + used, sizeof(fake_log) - used, fmt, argptr);
+	va_end (argptr);
+	used = strlen (fake_log);
+	snprintf (fake_log + used, sizeof(fake_log) - used, "\n");
+}
+
 // ---- cvars: a table of what the unit asks for, with the value the default string gives ----
 
 cvar_t *Cvar_Get (char *var_name, char *value, int flags)
@@ -154,6 +214,13 @@ cvar_t *Cvar_Get (char *var_name, char *value, int flags)
 	v->flags = flags;
 	v->value = (float)atof (value);
 	return v;
+}
+
+// ---- the game library: the extension entry point the test gives it ----
+
+kp_set_game_extensions_t Sys_GetGameExtensionEntry (void)
+{
+	return fake_game_extension_entry;
 }
 
 // ---- the clock ----

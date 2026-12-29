@@ -19,10 +19,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
-#include "qcommon.h"
-#include "winquake.h"
+// The renderer's own system functions on Windows: the hunk, the clock in seconds and the loader thread. The ones the
+// engine has too (the millisecond clock, folders, the case of a path, the home folder) are ../win32/q_shwin.c, linked
+// into both.
+#include "gl_local.h"
+#include <windows.h>
+#include <limits.h>
 #include <stdio.h>
-#include <direct.h>
 
 //===============================================================================
 
@@ -32,6 +35,7 @@ int		hunkcount;
 byte	*membase;
 int		hunkmaxsize;
 int		cursize;
+static qboolean	hunktry;		// begun by Hunk_TryBegin: committed whole, and an allocation past it is NULL
 
 #define	VIRTUAL_ALLOC
 
@@ -40,6 +44,7 @@ void *Hunk_Begin (int maxsize)
 	// reserve a huge chunk of memory, but don't commit any yet
 	cursize = 0;
 	hunkmaxsize = maxsize;
+	hunktry = false;
 #ifdef VIRTUAL_ALLOC
 	membase = VirtualAlloc (NULL, maxsize, MEM_RESERVE, PAGE_NOACCESS);
 #else
@@ -51,28 +56,46 @@ void *Hunk_Begin (int maxsize)
 	return (void *)membase;
 }
 
+// the hunk of a size read from a file: reserved and committed at once, so that no allocation inside it can fail to commit;
+// an allocation past it is NULL, which refuses the load
+void *Hunk_TryBegin (int maxsize)
+{
+	cursize = 0;
+	hunktry = true;
+	membase = VirtualAlloc (NULL, maxsize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	hunkmaxsize = membase ? maxsize : 0;		// none: an allocation after a failed begin is NULL too
+	return membase;
+}
+
 void *Hunk_Alloc (int size)
 {
 	void	*buf;
+
+	// a size that cannot be rounded to 32, or that does not fit in what is left of the reservation
+	if (size < 0 || size > INT_MAX - 31 || ((size+31)&~31) > hunkmaxsize - cursize)
+	{
+		if (hunktry)
+			return NULL;		// past a map's reservation: the map is refused
+		Sys_Error ("Hunk_Alloc overflow");
+	}
 
 	// round to cacheline
 	size = (size+31)&~31;
 
 #ifdef VIRTUAL_ALLOC
-	// commit pages as needed
-//	buf = VirtualAlloc (membase+cursize, size, MEM_COMMIT, PAGE_READWRITE);
-	buf = cursize + size ? VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE) : membase;	// nothing to commit for an empty first block
-	if (!buf)
+	if (!hunktry)
 	{
-		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
-		Sys_Error ("VirtualAlloc commit failed.\n%s", (char *)buf);
+		// commit pages as needed
+		buf = cursize + size ? VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE) : membase;	// nothing to commit for an empty first block
+		if (!buf)
+		{
+			FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
+			Sys_Error ("VirtualAlloc commit failed.\n%s", (char *)buf);
+		}
 	}
 #endif
 	cursize += size;
-	if (cursize > hunkmaxsize)
-		Sys_Error ("Hunk_Alloc overflow");
-
-	return (void *)(membase+cursize-size);
+	return membase + cursize - size;
 }
 
 int Hunk_End (void)
@@ -107,27 +130,6 @@ void Hunk_Free (void *base)
 
 //===============================================================================
 
-
-/*
-================
-Sys_Milliseconds
-================
-*/
-int	curtime;
-int Sys_Milliseconds (void)
-{
-	static int		base;
-	static qboolean	initialized = false;
-
-	if (!initialized)
-	{	// let base retain 16 bits of effectively random data
-		base = timeGetTime() & 0xffff0000;
-		initialized = true;
-	}
-	curtime = timeGetTime() - base;
-
-	return curtime;
-}
 
 /*
 ================
@@ -192,23 +194,6 @@ void GL_ThreadJoin (void *thread)
 {
 	WaitForSingleObject (thread, INFINITE);
 	CloseHandle (thread);
-}
-
-void Sys_Mkdir (char *path)
-{
-	_mkdir (path);
-}
-
-// Windows matches names without regard to case itself
-qboolean Sys_CasePath (char *path, int keep)
-{
-	return true;
-}
-
-// no home folder: the player's files are in the install's game directories
-const char *Sys_HomeDir (void)
-{
-	return "";
 }
 
 //============================================

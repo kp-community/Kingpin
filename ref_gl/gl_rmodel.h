@@ -235,6 +235,7 @@ enum { RMP_SHELL_RETAIL, RMP_SHELL_OWN };									// shell normals = retail (U6)
 enum { RMP_DLIGHT_ORIGIN, RMP_DLIGHT_VERTEX, RMP_DLIGHT_WORLD };			// dlight response =
 enum { RMP_SKIN_ENGINE, RMP_SKIN_EMBEDDED, RMP_SKIN_PATH };				// skin =
 enum { RMP_ALPHA_AUTO, RMP_ALPHA_OPAQUE, RMP_ALPHA_MASK, RMP_ALPHA_BLEND };	// alpha =
+#define RMP_MASK_CUTOFF	0.5f												// alpha = mask: the cutoff when the line gives none
 enum { RMP_REFL_AUTO, RMP_REFL_NONE, RMP_REFL_MAP };						// reflection =
 enum { RMP_ENV_NONE, RMP_ENV_ENGINE, RMP_ENV_PATH };						// env =
 enum { RMP_MR_NONE, RMP_MR_EMBEDDED, RMP_MR_PATH };							// mr texture =
@@ -372,6 +373,7 @@ typedef struct rmodel_s
 	int				gltf;				// 1: geometry and frames come from a .glb (source is still the original's format, which decides
 										// the draw rules: sub-object hiding, part skins, emitters, shadow z); 0: the original art
 	int				md3;				// 1: the replacement is an X.md3 (gl_rmmd3.c); gltf is 1 as well (the same consumers); also 1 on RM_Md3Origin's synthetic original
+	int				synth_origin;		// 1: a glTF-only or MD3-only model (its original is RM_GltfOrigin's / RM_Md3Origin's, with no skin): skin = embedded by default
 	int				num_gltf_frames;	// frames the .glb carries (== num_frames; kept for the digest line)
 
 	unsigned		*vertinfo;			// [num_poseverts], MDX ofs_vertexinfo verbatim (NULL for MD2)
@@ -411,6 +413,7 @@ typedef struct rmodel_s
 	int				tan_generated;		// some tangent was generated with MikkTSpace (the file had no TANGENT for it)
 	int				tan_split;			// render vertices added where the generated tangents of one vertex differ
 	int				tan_nodelta;		// morph: some target moves the normals (NORMAL deltas) and no target has TANGENT deltas
+	struct rm_pose_s	*pose;			// gl_rpose.c: the piece map, pose handle and binding (malloc'd on first need; RM_PoseFree releases it)
 	// kept last: with this field after 'md3' every r_modeltest record that followed an r_modeldigest in the same session changed
 	// (not without the digest first), a pre-existing dependence on heap contents not found yet (estimated: an uninitialised read)
 	int				num_markers;		// MD3 replacement: tag marker vertices, the last num_markers pose / render vertices; never indexed
@@ -555,6 +558,28 @@ int		RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int 
 int		RM_AnimResolveEject (ranim_def_t *def, const char *frames_path, char *msg, int msgsize);	// def->eject = the X.eject beside the X.frames the eject events are written in; 0 + msg when it does not exist
 // the fade a transition from state `from` to state `to` uses (the most specific blend line, default 0.1 s linear)
 void	RM_AnimBlend (const ranim_def_t *def, int from, int to, float *seconds, int *curve);
+
+// gl_rpose.c: entity pose data (rpose.h). The checks, the posing and the join search are gl_rposecore.h's.
+// an entity's posed points for this frame, computed once at its first use in the frame and read by every pass
+typedef struct
+{
+	int				num_points;
+	const float		(*pos)[3], (*nrm)[3];	// the entity's space; unit normals
+	const float		(*tan)[4];			// the model's tangents turned the same way, NULL when it has none
+	float			mins[3], maxs[3];	// of the points of the pieces the entity does not hide
+	const float		*lightorigin;		// in the world, NULL: the entity's origin
+} rm_posed_t;
+
+// the posed result of an entity whose anim is a reference into this frame's SetEntityPoses; NULL for an unposed or
+// refused entity (drawn from its frames). Only the model draw's entry (RM_DrawEntity_) calls it
+const rm_posed_t	*RM_PosedEntity (const entity_t *e, rmodel_t *rm);
+int		RM_EntityHasPose (const entity_t *e);							// whether the entity refers to a pose of this frame's set
+void	R_SetEntityPoses (const rposes_t *poses);									// refexport_t.SetEntityPoses
+int		R_SetModelPoseBinding (struct model_s *model, const rpose_binding_t *binding);	// refexport_t.SetModelPoseBinding
+int		R_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out);		// refexport_t.ModelPosePoints
+void	RM_PoseFrameEnd (void);			// after each RenderFrame: this frame's poses and posed results are gone
+void	RM_PoseFree (rmodel_t *rm);		// Mod_Free: the model's pose data (piece map, handle, binding, cached seams)
+void	RM_PoseShutdown (void);			// R_Shutdown: frees the posed results' buffer and ModelPosePoints' output
 
 
 // gl_rmprops.c: the property model

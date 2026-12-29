@@ -66,6 +66,7 @@ void Con_Print (char *txt);
 void Con_CenteredPrint (char *text);
 void Con_Clear_f (void);
 void Con_DrawNotify (void);
+int Con_ChatTopY (int *y);		// 1 and the y in pixels of the top of the chat lines; 0 when the chat is part of the notify lines
 void Con_ClearNotify (void);
 void Con_ClearNotifyKeepChat (void);
 void Con_SaveHistory (void);			// conhist.txt: the typed lines, when con_history is set

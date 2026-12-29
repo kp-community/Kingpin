@@ -235,6 +235,23 @@ void Sys_UnloadGame (void)
 
 /*
 =================
+Sys_GetGameExtensionEntry
+
+The extension entry point of the game library Sys_GetGameAPI loaded
+=================
+*/
+kp_set_game_extensions_t Sys_GetGameExtensionEntry (void)
+{
+	kp_set_game_extensions_t	set;
+
+	if (!game_library)
+		return NULL;
+	*(void **)&set = dlsym (game_library, KP_SET_GAME_EXTENSIONS_NAME);
+	return set;
+}
+
+/*
+=================
 Sys_GetGameAPI
 
 Loads the game library from the game directories of the install (the current game's, then main), not from the home

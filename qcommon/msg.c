@@ -34,48 +34,234 @@ vec3_t	bytedirs[NUMVERTEXNORMALS] =
 #include "../client/anorms.h"
 };
 
+/*
+==============================================================================
+
+THE WRITE LOG AND THE ITEM READER
+
+What GAMEDATA (KP-RFC 0003, Section 9.3) carries. A buffer with a log (sizebuf_t.log) keeps each MSG_Write call made
+into it as one item, with the value as passed, after the call's bytes are written. A buffer with an item reader
+(sizebuf_t.item) gives each MSG_Read call the value of one item instead of bytes, cut to the width protocol 32's write
+cuts it to, so that the read gives what protocol 32 reads from the same call.
+==============================================================================
+*/
+
+// adds an item to the buffer's log, when it has one; a full log becomes unusable
+static void MSG_LogItem (sizebuf_t *sb, const msgitem_t *item)
+{
+	msglog_t	*log = sb->log;
+
+	if (!log)
+		return;
+	if (log->count < log->max)
+		log->item[log->count++] = *item;
+	else
+		log->unusable = true;
+}
+
+// an integer item (the test of the log saves filling the item for every write into a buffer without one)
+static void MSG_LogNum (sizebuf_t *sb, int kind, int64_t num)
+{
+	msgitem_t	item;
+
+	if (!sb->log)
+		return;
+	item.kind = kind;
+	item.u.num = num;
+	MSG_LogItem (sb, &item);
+}
+
+// a coordinate in eighths of a unit, cut toward zero as protocol 32's write cuts it; one outside the 32-bit range, or
+// not a number, as a value outside that range whose low 16 bits are 0 (the bytes protocol 32 always wrote for it),
+// which GAMEDATA does not carry
+static int64_t MSG_Eighths (float f)
+{
+	double	e = (double)f * 8;
+
+	if (e >= 2147483648.0 || isnan (e))
+		return 4294967296LL;
+	if (e <= -2147483649.0)
+		return -4294967296LL;
+	return (int64_t)e;
+}
+
+// item mode: the read past the end that a message cut short makes in protocol 32, also for an item that is refused.
+// Always false
+static qboolean MSG_ItemFail (sizebuf_t *msg)
+{
+	msg->readcount = msg->cursize + 1;
+	return false;
+}
+
+// an integer item, or each coordinate of a position, within the 32-bit range (9.3)
+static qboolean MSG_ItemInRange (const msgitem_t *item)
+{
+	const int64_t	*v;
+	int				i, n;
+
+	if (item->kind == MI_POS)
+	{
+		v = item->u.pos;
+		n = 3;
+	}
+	else if (item->kind >= MI_BYTE && item->kind <= MI_LONG)
+	{
+		v = &item->u.num;
+		n = 1;
+	}
+	else
+		return true;
+	for (i = 0; i < n; i++)
+		if (v[i] < INT32_MIN || v[i] > INT32_MAX)
+			return false;
+	return true;
+}
+
+// item mode: the next item, of any kind; false when there is none or it is refused (an item the reader leaves
+// unfilled is of no kind)
+static qboolean MSG_NextItem (sizebuf_t *msg, msgitem_t *item)
+{
+	item->kind = 0;
+	if (msg->readcount < 0 || msg->readcount >= msg->cursize)
+		return MSG_ItemFail (msg);
+	if (!msg->item (msg, item) || !MSG_ItemInRange (item))
+		return MSG_ItemFail (msg);
+	return true;
+}
+
+// item mode: the next item, which must be of kind
+static qboolean MSG_TakeItem (sizebuf_t *msg, int kind, msgitem_t *item)
+{
+	if (!MSG_NextItem (msg, item))
+		return false;
+	if (item->kind != kind)
+		return MSG_ItemFail (msg);
+	return true;
+}
+
+// item mode: the integer of the next item of kind, cut to its low bits (8 or 16, signed or not) as protocol 32's write
+// cuts it, or whole (32); -1 when there is none, as protocol 32's read past the end gives
+static int MSG_ItemInt (sizebuf_t *msg, int kind, int bits, qboolean is_signed)
+{
+	msgitem_t	item;
+	uint32_t	low;
+
+	if (!MSG_TakeItem (msg, kind, &item))
+		return -1;
+	if (bits == 32)
+		return (int)item.u.num;
+	low = (uint32_t)item.u.num & ((1u << bits) - 1);
+	return is_signed && (low >> (bits - 1)) ? (int)low - (1 << bits) : (int)low;
+}
+
+static float MSG_ItemFloat (sizebuf_t *msg)
+{
+	msgitem_t	item;
+	union
+	{
+		uint32_t	l;
+		float		f;
+	} dat;
+
+	if (!MSG_TakeItem (msg, MI_FLOAT, &item))
+		return -1;
+	dat.l = item.u.f32;
+	return dat.f;
+}
+
+// item mode: the next string item into string (size bytes); of a longer one, the size - 1 bytes protocol 32's read
+// keeps (the item is taken whole)
+static char *MSG_ItemString (sizebuf_t *msg, char *string, int size)
+{
+	msgitem_t	item;
+	int			len = 0;
+
+	if (MSG_TakeItem (msg, MI_STRING, &item) && item.u.str.len > 0)
+	{
+		len = item.u.str.len < size - 1 ? item.u.str.len : size - 1;
+		memcpy (string, item.u.str.text, len);
+	}
+	string[len] = 0;
+	return string;
+}
+
+// item mode: a position, as one position item or as three short or three long items, each coordinate in eighths of a
+// unit, taken whole; protocol 32's read past the end when there is none
+static void MSG_ItemPos (sizebuf_t *msg, vec3_t pos)
+{
+	msgitem_t	item, next;
+	int64_t		e[3] = {-1, -1, -1};
+	int			i;
+
+	if (MSG_NextItem (msg, &item))
+	{
+		if (item.kind == MI_POS)
+			memcpy (e, item.u.pos, sizeof(e));
+		else if (item.kind == MI_SHORT || item.kind == MI_LONG)
+		{
+			e[0] = item.u.num;
+			for (i = 1; i < 3 && MSG_TakeItem (msg, item.kind, &next); i++)
+				e[i] = next.u.num;
+		}
+		else
+			MSG_ItemFail (msg);
+	}
+	for (i = 0; i < 3; i++)
+		pos[i] = msg->readcount > msg->cursize ? -1.0f / 8 : (float)(e[i] * (1.0 / 8));
+}
+
 //
 // writing functions
 //
 
-void MSG_WriteChar (sizebuf_t *sb, int c)
+static void MSG_PutByte (sizebuf_t *sb, int c)
 {
 	byte	*buf;
-	
+
+	buf = SZ_GetSpace (sb, 1);
+	buf[0] = c;
+}
+
+static void MSG_PutShort (sizebuf_t *sb, int c)
+{
+	byte	*buf;
+
+	buf = SZ_GetSpace (sb, 2);
+	buf[0] = c&0xff;
+	buf[1] = c>>8;
+}
+
+void MSG_WriteChar (sizebuf_t *sb, int c)
+{
 #ifdef PARANOID
 	if (c < -128 || c > 127)
 		Com_Error (ERR_FATAL, "MSG_WriteChar: range error");
 #endif
 
-	buf = SZ_GetSpace (sb, 1);
-	buf[0] = c;
+	MSG_PutByte (sb, c);
+	MSG_LogNum (sb, MI_BYTE, c);
 }
 
 void MSG_WriteByte (sizebuf_t *sb, int c)
 {
-	byte	*buf;
-	
 #ifdef PARANOID
 	if (c < 0 || c > 255)
 		Com_Error (ERR_FATAL, "MSG_WriteByte: range error");
 #endif
 
-	buf = SZ_GetSpace (sb, 1);
-	buf[0] = c;
+	MSG_PutByte (sb, c);
+	MSG_LogNum (sb, MI_BYTE, c);
 }
 
 void MSG_WriteShort (sizebuf_t *sb, int c)
 {
-	byte	*buf;
-	
 #ifdef PARANOID
 	if (c < ((short)0x8000) || c > (short)0x7fff)
 		Com_Error (ERR_FATAL, "MSG_WriteShort: range error");
 #endif
 
-	buf = SZ_GetSpace (sb, 2);
-	buf[0] = c&0xff;
-	buf[1] = c>>8;
+	MSG_PutShort (sb, c);
+	MSG_LogNum (sb, MI_SHORT, c);
 }
 
 void MSG_WriteLong (sizebuf_t *sb, int c)
@@ -87,29 +273,36 @@ void MSG_WriteLong (sizebuf_t *sb, int c)
 	buf[1] = (c>>8)&0xff;
 	buf[2] = (c>>16)&0xff;
 	buf[3] = c>>24;
+	MSG_LogNum (sb, MI_LONG, c);
 }
 
 void MSG_WriteFloat (sizebuf_t *sb, float f)
 {
+	msgitem_t	item;
 	union
 	{
 		float	f;
 		int	l;
 	} dat;
-	
-	
+
 	dat.f = f;
+	item.kind = MI_FLOAT;
+	item.u.f32 = (uint32_t)dat.l;
 	dat.l = LittleLong (dat.l);
-	
-	SZ_Write (sb, &dat.l, 4);
+	memcpy (SZ_GetSpace (sb, 4), &dat.l, 4);
+	MSG_LogItem (sb, &item);
 }
 
 void MSG_WriteString (sizebuf_t *sb, char *s)
 {
-	if (!s)
-		SZ_Write (sb, "", 1);
-	else
-		SZ_Write (sb, s, strlen(s)+1);
+	msgitem_t	item;
+	const char	*text = s ? s : "";
+	int			len = (int)strlen (text);
+
+	item.kind = MI_STRING;
+	item.u.str.text = memcpy (SZ_GetSpace (sb, len + 1), text, len + 1);
+	item.u.str.len = len;
+	MSG_LogItem (sb, &item);
 }
 
 void MSG_WriteCoord (sizebuf_t *sb, float f)
@@ -117,16 +310,27 @@ void MSG_WriteCoord (sizebuf_t *sb, float f)
 	MSG_WriteShort (sb, (int)(f*8));
 }
 
+// protocol 32's three shorts: the low 16 bits of each coordinate's eighths; logged as one position item
 void MSG_WritePos (sizebuf_t *sb, vec3_t pos)
 {
-	MSG_WriteShort (sb, (int)(pos[0]*8));
-	MSG_WriteShort (sb, (int)(pos[1]*8));
-	MSG_WriteShort (sb, (int)(pos[2]*8));
+	msgitem_t	item;
+	int			i;
+
+	item.kind = MI_POS;
+	for (i = 0; i < 3; i++)
+	{
+		item.u.pos[i] = MSG_Eighths (pos[i]);
+		MSG_PutShort (sb, (int)(item.u.pos[i] & 0xffff));
+	}
+	MSG_LogItem (sb, &item);
 }
 
 void MSG_WriteAngle (sizebuf_t *sb, float f)
 {
-	MSG_WriteByte (sb, AngleToInt(f*256/360) & 255);
+	int		b = AngleToInt(f*256/360) & 255;
+
+	MSG_PutByte (sb, b);
+	MSG_LogNum (sb, MI_ANGLE, b);
 }
 
 void MSG_WriteAngle16 (sizebuf_t *sb, float f)
@@ -190,25 +394,23 @@ void MSG_WriteDir (sizebuf_t *sb, vec3_t dir)
 {
 	int		i, best;
 	float	d, bestd;
-	
-	if (!dir)
-	{
-		MSG_WriteByte (sb, 0);
-		return;
-	}
 
 	bestd = 0;
 	best = 0;
-	for (i=0 ; i<NUMVERTEXNORMALS ; i++)
+	if (dir)
 	{
-		d = DotProduct (dir, bytedirs[i]);
-		if (d > bestd)
+		for (i=0 ; i<NUMVERTEXNORMALS ; i++)
 		{
-			bestd = d;
-			best = i;
+			d = DotProduct (dir, bytedirs[i]);
+			if (d > bestd)
+			{
+				bestd = d;
+				best = i;
+			}
 		}
 	}
-	MSG_WriteByte (sb, best);
+	MSG_PutByte (sb, best);
+	MSG_LogNum (sb, MI_DIR, best);
 }
 
 
@@ -216,10 +418,16 @@ void MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 {
 	int		b;
 
-	b = MSG_ReadByte (sb);
-	if (b < 0 || b >= NUMVERTEXNORMALS)
+	b = sb->item ? MSG_ItemInt (sb, MI_DIR, 8, false) : MSG_ReadByte (sb);
+	if (b >= 0 && b < NUMVERTEXNORMALS)
+		VectorCopy (bytedirs[b], dir);
+	else if (sb->item)
+	{	// item mode: one out of the table ends the message as a read past its end does
+		MSG_ItemFail (sb);
+		VectorClear (dir);
+	}
+	else
 		Com_Error (ERR_DROP, "MSG_ReadDir: out of range");
-	VectorCopy (bytedirs[b], dir);
 }
 
 
@@ -258,7 +466,7 @@ fields of a model_lighting_t (the client fills them from its own light table)
 and its padding never reach the wire.
 ==================
 */
-static int MSG_ModelLightingBits (const model_lighting_t *lighting)
+int MSG_ModelLightingBits (const model_lighting_t *lighting)
 {
 	int		n, bits;
 
@@ -266,6 +474,92 @@ static int MSG_ModelLightingBits (const model_lighting_t *lighting)
 	for (n=0 ; n<lighting->num_dir_lights ; n++)
 		bits += (lighting->light_indexes[n] + 1) << (n*10);
 	return bits;
+}
+
+
+/*
+==================
+MSG_WriteModelParts
+
+A mask of the parts that differ, then for each of them a mask of what
+differs (MSG_ModelPartChanges) and the changed fields; a skin change sends
+a mask of the skins that differ and those skins.
+==================
+*/
+void MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to)
+{
+	int		partmask, i, j, b, skinmask;
+
+	partmask = 0;
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (MSG_ModelPartChanges (&from[i], &to[i]))
+			partmask |= 1<<i;
+	}
+	MSG_WriteByte (msg, partmask);
+
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (!(partmask & (1<<i)))
+			continue;
+		b = MSG_ModelPartChanges (&from[i], &to[i]);
+		MSG_WriteByte (msg, b);
+
+		if (b & 1)
+			MSG_WriteByte (msg, to[i].modelindex);
+		if (b & 2)
+			MSG_WriteByte (msg, to[i].invisible_objects);
+		if (b & 4)
+		{
+			skinmask = 0;
+			for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+			{
+				if (to[i].skinnum[j] != from[i].skinnum[j])
+					skinmask |= 1<<j;
+			}
+			MSG_WriteByte (msg, skinmask);
+			for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+			{
+				if (skinmask & (1<<j))
+					MSG_WriteByte (msg, to[i].skinnum[j]);
+			}
+		}
+	}
+}
+
+
+/*
+==================
+MSG_ReadModelParts
+
+Reads what MSG_WriteModelParts writes into the parts it was written against
+==================
+*/
+void MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to)
+{
+	int			i, j;
+	unsigned	partmask, submask, skinmask;
+
+	partmask = MSG_ReadByte (msg);
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (!(partmask & (1<<i)))
+			continue;
+		submask = MSG_ReadByte (msg);
+		if (submask & 1)
+			to[i].modelindex = MSG_ReadByte (msg);
+		if (submask & 2)
+			to[i].invisible_objects = MSG_ReadByte (msg);
+		if (submask & 4)
+		{
+			skinmask = MSG_ReadByte (msg);
+			for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+			{
+				if (skinmask & (1<<j))
+					to[i].skinnum[j] = MSG_ReadByte (msg);
+			}
+		}
+	}
 }
 
 
@@ -279,10 +573,8 @@ Can delta from either a baseline or a previous packet_entity
 */
 void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version)
 {
-	int				partmasko1, im, j, skinmask5o, lightbitsj;
-	int				b;
+	int				partmasko1, im, lightbitsj;
 	int	bits1;
-	int				partbits[MAX_MODEL_PARTS];
 
 	if (!to->number)
 		Com_Error (ERR_FATAL, "Unset entity number");
@@ -378,8 +670,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 			bits1 |= U_NUMPARTS;
 		for (im=0 ; im<MAX_MODEL_PARTS ; im++)
 		{
-			partbits[im] = MSG_ModelPartChanges (&from->model_parts[im], &to->model_parts[im]);
-			if (partbits[im])
+			if (MSG_ModelPartChanges (&from->model_parts[im], &to->model_parts[im]))
 				partmasko1 |= 1<<im;
 		}
 		if (partmasko1)
@@ -457,39 +748,8 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	if (bits1 & U_NUMPARTS)
 		MSG_WriteByte (msg,	to->num_parts);
 	if (bits1 & U_MODELPARTS)
-		{
-			// one mask byte of the parts that changed, then per part a mask of what changed
-			MSG_WriteByte (msg, partmasko1);
-	
-			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
-			{
-				if (!(partmasko1 & (1<<im))) continue;
-				b = partbits[im];
-					MSG_WriteByte (msg, b);
-	
-					if (b & 1)
-						MSG_WriteByte (msg, to->model_parts[im].modelindex);
-					if (b & 2)
-						MSG_WriteByte (msg, to->model_parts[im].invisible_objects);
-					if (b & 4)
-					{
-						skinmask5o = 0;
-						for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
-						{
-							if (to->model_parts[im].skinnum[j] != from->model_parts[im].skinnum[j])
-								skinmask5o |= 1<<j;
-						}
-						MSG_WriteByte (msg, skinmask5o);
-						for (j=0 ; MAX_MODELPART_OBJECTS>j ; j++)
-						{
-							if ((skinmask5o & (1<<j)))
-								MSG_WriteByte (msg, to->model_parts[im].skinnum[j]);
-						}
-					}
-			}
-		}
-	
-		if (bits1 & U_MODEL3)
+		MSG_WriteModelParts (msg, from->model_parts, to->model_parts);
+	if (bits1 & U_MODEL3)
 		MSG_WriteByte (msg,	to->model_parts[3].modelindex);
 	if (bits1 & U_FRAME8)
 		MSG_WriteByte (msg, to->frame);
@@ -584,9 +844,11 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 // reading functions
 //
 
+// reads bytes from the start (an item reader left by a GAMEDATA parse is no longer used)
 void MSG_BeginReading (sizebuf_t *msg)
 {
 	msg->readcount = 0;
+	msg->item = NULL;
 }
 
 // returns -1 if no more characters are available
@@ -594,6 +856,8 @@ int MSG_ReadChar (sizebuf_t *msg_read)
 {
 	int	c;
 	
+	if (msg_read->item)
+		return MSG_ItemInt (msg_read, MI_BYTE, 8, true);
 	if (msg_read->readcount+1 > msg_read->cursize)
 		c = -1;
 	else
@@ -611,6 +875,8 @@ int MSG_ReadByte (sizebuf_t *msg_read)
 {
 	int	c;
 	
+	if (msg_read->item)
+		return MSG_ItemInt (msg_read, MI_BYTE, 8, false);
 	if (msg_read->readcount+1 > msg_read->cursize)
 		c = -1;
 	else
@@ -624,6 +890,8 @@ int MSG_ReadShort (sizebuf_t *msg_read)
 {
 	int	c;
 	
+	if (msg_read->item)
+		return MSG_ItemInt (msg_read, MI_SHORT, 16, true);
 	if (msg_read->readcount+2 > msg_read->cursize)
 		c = -1;
 	else		
@@ -639,6 +907,8 @@ int MSG_ReadLong (sizebuf_t *msg_read)
 {
 	int	c;
 	
+	if (msg_read->item)
+		return MSG_ItemInt (msg_read, MI_LONG, 32, true);
 	if (msg_read->readcount+4 > msg_read->cursize)
 		c = -1;
 	else
@@ -661,6 +931,8 @@ float MSG_ReadFloat (sizebuf_t *msg_read)
 		int	l;
 	} dat;
 	
+	if (msg_read->item)
+		return MSG_ItemFloat (msg_read);
 	if (msg_read->readcount+4 > msg_read->cursize)
 		dat.f = -1;
 	else
@@ -682,6 +954,8 @@ char *MSG_ReadString (sizebuf_t *msg_read)
 	static char	string[2048];
 	int		l,c;
 	
+	if (msg_read->item)
+		return MSG_ItemString (msg_read, string, sizeof(string));
 	l = 0;
 	do
 	{
@@ -702,6 +976,8 @@ char *MSG_ReadStringLine (sizebuf_t *msg_read)
 	static char	string[2048];
 	int		l,c;
 	
+	if (msg_read->item)
+		MSG_ItemFail (msg_read);		// no GAMEDATA layout has it
 	l = 0;
 	do
 	{
@@ -724,6 +1000,11 @@ float MSG_ReadCoord (sizebuf_t *msg_read)
 
 void MSG_ReadPos (sizebuf_t *msg_read, vec3_t pos)
 {
+	if (msg_read->item)
+	{
+		MSG_ItemPos (msg_read, pos);
+		return;
+	}
 	pos[0] = MSG_ReadShort(msg_read) * (1.0/8);
 	pos[1] = MSG_ReadShort(msg_read) * (1.0/8);
 	pos[2] = MSG_ReadShort(msg_read) * (1.0/8);
@@ -731,6 +1012,8 @@ void MSG_ReadPos (sizebuf_t *msg_read, vec3_t pos)
 
 float MSG_ReadAngle (sizebuf_t *msg_read)
 {
+	if (msg_read->item)
+		return MSG_ItemInt (msg_read, MI_ANGLE, 8, true) * (360.0/256);
 	return MSG_ReadChar(msg_read) * (360.0/256);
 }
 
@@ -782,6 +1065,8 @@ void MSG_ReadData (sizebuf_t *msg_read, void *data, int len)
 {
 	int		i;
 
+	if (msg_read->item)
+		MSG_ItemFail (msg_read);		// no GAMEDATA layout has it
 	for (i=0 ; i<len ; i++)
 		((byte *)data)[i] = MSG_ReadByte (msg_read);
 }
@@ -800,6 +1085,18 @@ void SZ_Clear (sizebuf_t *buf)
 {
 	buf->cursize = 0;
 	buf->overflowed = false;
+	if (buf->log)
+	{
+		buf->log->count = 0;
+		buf->log->unusable = false;
+	}
+}
+
+// bytes written into a buffer with a log by other means than an MSG_Write call: its items no longer match its bytes
+static void SZ_Unlogged (sizebuf_t *buf)
+{
+	if (buf->log)
+		buf->log->unusable = true;
 }
 
 void *SZ_GetSpace (sizebuf_t *buf, int length)
@@ -817,6 +1114,7 @@ void *SZ_GetSpace (sizebuf_t *buf, int length)
 		Com_Printf ("SZ_GetSpace: overflow\n");
 		SZ_Clear (buf); 
 		buf->overflowed = true;
+		SZ_Unlogged (buf);
 	}
 
 	data = buf->data + buf->cursize;
@@ -830,6 +1128,7 @@ void SZ_Write (sizebuf_t *buf, void *data, int length)
 	if (length == 0)		// memcpy needs valid pointers even for no bytes; callers may pass no data
 		return;
 	memcpy (SZ_GetSpace(buf,length),data,length);		
+	SZ_Unlogged (buf);
 }
 
 void SZ_Print (sizebuf_t *buf, char *data)
@@ -837,6 +1136,7 @@ void SZ_Print (sizebuf_t *buf, char *data)
 	int		len;
 	
 	len = strlen(data)+1;
+	SZ_Unlogged (buf);
 
 	if (buf->cursize)
 	{

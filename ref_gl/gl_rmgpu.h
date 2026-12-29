@@ -47,6 +47,7 @@ typedef struct
 	float		lightvec[RMG_NUM_LIGHTS][3], lightcol[RMG_NUM_LIGHTS][3];	// DIR: model-space light vectors and shade colours, unused zero
 	float		rot[9], trans[3], vieworg[3], los[3];						// entity transform (row-major), view origin, entity line of sight
 	float		shadevec[3], lheight, height;								// shadow
+	const rm_posed_t	*posed;				// an entity's posed points (gl_rpose.c): one stream of positions, normals (and tangents) of the draw, no frames (frontv 1, backv 0, move 0); NULL: the frames
 	float		ldir[3];					// SMOOTH: the model-space direction of the light the shadedots row was made for
 	int			spec;						// glTF material with a specular term (not for shadows, shells, the reflection pass): 1 = highlight, 2 = highlight + environment
 	struct image_s	*env;					// spec 2: the engine's reflection map (textures/reflmap.tga), bound to texture unit 1
@@ -123,6 +124,9 @@ int		RMG_Begin (const rmg_draw_t *d);
 void	RMG_DrawRun (const rmodel_t *rm, int first_index, int num_indexes);
 void	RMG_End (void);
 void	RMG_SetPalette (const rmg_draw_t *d, int palette);		// skin: uploads the joint matrices of palette `palette` (after RMG_Begin, before the runs that index it)
+// the stream the draws of posed entities read their points from, made at the first posed entity (once: a failure is not
+// tried again). 0 when there is none: the entity is drawn from its frames
+int		RMG_PosedStream (void);
 
 // gl_rmdraw.c
 float	*RM_PoseVert (int pv);			// CPU pose of one vertex of the current draw (emitters, muzzle flash, r_modeltest's dump)

@@ -1,0 +1,10 @@
+svhash 1
+scenario sha256=d15bad6ac315274151348fdf0f5774103b7ac32c0c37b9a5b450ebc7ea2a339e
+content generated
+game stub
+reference preset=linux-gcc
+set profile=b7ae7c39a09804af wake=any
+wire clients=2 ticks=241 all=5a1c8e9752af308c per=1:41ddfdd68eb45228,2:1e57e74483baf09f blocks=e3b0e3b06ddfa773d5549a2a0ea7316faa5d9dfc1af124439e077985199fb7dc3b5403bd1bf349d9657819afdd9e38beacb4
+state ticks=241 q=dec3863d7ecc526e ev=7a9e27acd35ae765 blocks=359bc2875da319d5a5f7f35ed2da3c1ece00496198e2734ec022f31947fd54d1ba0bf9d995c5cd23ebba77a8ef35b19bd369
+trace ticks=241 calls=2034 ge=15d512d9cc149a1a gi=2ff250543152f6e4 blocks=85f698db280ca9edbebe452c5c9ff75c89cc1ae51b59d765d2e0b151129bfcec4875460678d1f5921aac6b045b1dc64173a8
+file demos/rigdemo.dm2 sha256=f71fd192c3fe9f14

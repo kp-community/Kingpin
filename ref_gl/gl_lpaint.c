@@ -32,7 +32,7 @@ qboolean LP_PaintSurface (lightpaint_t *paint, msurface_t *surf, float planeDist
 	float		posS, posT;
 	float		brightness, sum;
 	vec3_t		impact, impactST;
-	mtexinfo_t	*texinfo;
+	float		(*vecs)[4];
 	byte		*styleMap, *texel;
 	float		axisScale[2];
 	int			axis, value, darkest;
@@ -44,14 +44,14 @@ qboolean LP_PaintSurface (lightpaint_t *paint, msurface_t *surf, float planeDist
 	sampleW = (surf->extents[0]>>4)+1;
 	sampleH = (surf->extents[1]>>4)+1;
 	styleSize = sampleW*sampleH;
-	texinfo = surf->texinfo;
-	R_TexAxisScale (texinfo, axisScale);
+	vecs = R_LightmapVecs (surf);
+	R_TexAxisScale (vecs, axisScale);
 
 	for (axis = 0; axis < 3; axis++)
 		impact[axis] = paint->origin[axis] - surf->plane->normal[axis]*planeDist;
 
-	impactST[0] = DotProduct (impact, texinfo->vecs[0]) + texinfo->vecs[0][3] - surf->texturemins[0];
-	impactST[1] = DotProduct (impact, texinfo->vecs[1]) + texinfo->vecs[1][3] - surf->texturemins[1];
+	impactST[0] = DotProduct (impact, vecs[0]) + vecs[0][3] - surf->texturemins[0];
+	impactST[1] = DotProduct (impact, vecs[1]) + vecs[1][3] - surf->texturemins[1];
 
 	styleMap = surf->samples;
 	for (styleNum = 0; styleNum < MAXLIGHTMAPS && surf->styles[styleNum] != 255; styleNum++, styleMap += styleSize*3)
@@ -108,37 +108,11 @@ qboolean LP_PaintSurface (lightpaint_t *paint, msurface_t *surf, float planeDist
 }
 
 
-/*
-===============
-LP_MarkSurfaces
-
-Finds the surfaces within the radius of a paint source that face it and
-paints them
-===============
-*/
-void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
+// LP_MarkSurfaces' step at a node whose plane the source's radius spans: the surfaces on it that face the source
+static void LP_PaintNode (lightpaint_t *paint, const mnode_t *node, const model_t *model, float planeDist)
 {
-	cplane_t	*nodePlane;
-	float		planeDist;
 	msurface_t	*surf;
 	int			surfNum;
-
-	if (node->contents != -1)
-		return;
-
-	nodePlane = node->plane;
-	planeDist = DotProduct (paint->origin, nodePlane->normal) - nodePlane->dist;
-
-	if (planeDist > paint->radius)
-	{
-		LP_MarkSurfaces (paint, node->children[0], model);
-		return;
-	}
-	if (planeDist < -paint->radius)
-	{
-		LP_MarkSurfaces (paint, node->children[1], model);
-		return;
-	}
 
 	surf = model->surfaces + node->firstsurface;
 	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
@@ -157,7 +131,7 @@ void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 			continue;
 
 		// no lightmap: sky, water, and translucent faces drawn flat
-		if ((surf->texinfo->flags & SURF_NOLIGHTMAP) || (surf->flags & SURF_UNLIT))
+		if (!R_SurfaceHasLightmap (surf))
 			continue;
 
 		if (LP_PaintSurface (paint, surf, planeDist, model->lightsize))
@@ -167,9 +141,57 @@ void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 		}
 		OVL_LightPaint (paint, surf);
 	}
+}
 
-	LP_MarkSurfaces (paint, node->children[0], model);
-	LP_MarkSurfaces (paint, node->children[1], model);
+/*
+===============
+LP_MarkSurfaces
+
+Finds the surfaces within the radius of a paint source that face it and
+paints them. The walk goes from node down, on the model's walk stack: a node
+whose plane the radius spans is painted, then its child 0, then its child 1
+===============
+*/
+void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
+{
+	mwalk_t		*walk = model->walk;
+	const int	room = model->nodedepth;
+	int			top = 0;
+	float		planeDist;
+
+	for (;;)
+	{
+		if (node->contents != -1)
+		{
+			// a leaf: on to the child 1 that waits on the stack
+			if (!top)
+				return;
+			node = walk[--top].node;
+			continue;
+		}
+
+		planeDist = DotProduct (paint->origin, node->plane->normal) - node->plane->dist;
+		if (planeDist > paint->radius)
+		{
+			node = node->children[0];
+			continue;
+		}
+		if (planeDist < -paint->radius)
+		{
+			node = node->children[1];
+			continue;
+		}
+
+		// the radius spans this node's plane: its surfaces, then child 0, while child 1 waits on the stack
+		LP_PaintNode (paint, node, model, planeDist);
+		if (top > room)
+		{
+			ri.Sys_Error (ERR_DROP, "LP_MarkSurfaces: the walk is deeper than the node tree of %s", model->name);
+			return;
+		}
+		walk[top++].node = node->children[1];
+		node = node->children[0];
+	}
 }
 
 void LP_ApplyFrame (void)

@@ -19,6 +19,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#include "../qcommon/bsplump.h"
+
 /*
 
 d*_t structures are on-disk representations
@@ -73,7 +75,7 @@ typedef struct
 #define SURF_HIDDEN			(SURF_HIDDEN_OVL|SURF_HIDDEN_DIAG)
 // surfaces of the map overlay (gl_rovl.c), stored after the BSP faces in the world's surface array
 #define SURF_OVERLAY		0x800		// an overlay triangle: in no node or leaf list; drawn by OVL_Draw through GL_RenderLightmappedPoly
-#define SURF_OVL_GPU		0x1000		// its lightmap rectangle is too large for the CPU lightmap paths (R_BuildLightMap): the world shader only
+#define SURF_OVL_GPU		0x1000		// its lightmap rectangle is more than OVL_CPU_TEXELS luxels: drawn by the world shader only, not the CPU lightmap paths (R_BuildLightMap)
 // a translucent face without light data: no lightmap, drawn flat (set at load)
 #define SURF_UNLIT			0x2000
 // an alpha-tested face whose polygon fits one tile of its texture: the texture's T wrap is clamped to the edge (set at load)
@@ -85,10 +87,9 @@ typedef struct
 // a map author's flag on a translucent face: it keeps the lightmap the map was compiled with (no neutral fill)
 #define SURF_BAKED_LIGHT	0x10000
 
-// !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct
 {
-	unsigned short	v[2];
+	int				v[2];
 	unsigned int	cachededgeoffset;
 } medge_t;
 
@@ -154,8 +155,8 @@ typedef struct msurface_s
 	int			firstedge;	// look up in model->surfedges[], negative numbers
 	int			numedges;	// are backwards edges
 
-	short		texturemins[2];
-	short		extents[2];
+	int			texturemins[2];	// the lightmap's frame: luxel 0's position on its axes (R_LightmapVecs), and
+	int			extents[2];		// 16 x (its size in luxels - 1); a fine lightmap's (DECOUPLED_LM) where the face has one
 
 	int			light_s, light_t;	// gl lightmap coordinates
 	int			dlight_s, dlight_t; // gl lightmap coordinates for dynamic lightmaps
@@ -175,11 +176,19 @@ typedef struct msurface_s
 	byte		styles[MAXLIGHTMAPS];
 	float		cached_light[MAXLIGHTMAPS];	// values currently used in lightmap
 	byte		*samples;		// [numstyles*surfsize]
+	float		(*lmvecs)[4];	// a fine lightmap's axes (DECOUPLED_LM: 16 x its record's rows); NULL: the texinfo's
 
 	// world vertex buffer: the polygon's first vertex and count (vbo_n 0 = not in the buffer)
 	int			vbo_first;
 	int			vbo_n;
 } msurface_t;
+
+// The axes of a surface's lightmap: a world point's position on them less texturemins, divided by 16, is its luxel
+// position (luxel (i, j) lit at (i, j)). A fine lightmap's own, else the texinfo's.
+static inline float (*R_LightmapVecs (const msurface_t *surf))[4]
+{
+	return surf->lmvecs ? surf->lmvecs : surf->texinfo->vecs;
+}
 
 typedef struct mnode_s
 {
@@ -195,8 +204,8 @@ typedef struct mnode_s
 	cplane_t	*plane;
 	struct mnode_s	*children[2];	
 
-	unsigned short		firstsurface;
-	unsigned short		numsurfaces;
+	int			firstsurface;
+	int			numsurfaces;
 } mnode_t;
 
 
@@ -218,6 +227,17 @@ typedef struct mleaf_s
 	msurface_t	**firstmarksurface;
 	int			nummarksurfaces;
 } mleaf_t;
+
+// one entry of a walk of the node tree on the map's stack; each walk uses the fields its recursive form passed down
+// (node and side first: the world walk writes only them)
+typedef struct mwalk_s
+{
+	struct mnode_s	*node;		// the node or leaf to visit
+	int				side;		// a walk with work between its two children: the side it took first
+	struct mnode_s	*parent;	// Mod_SetParent: the parent it gets
+	vec3_t			start, end;	// a segment walk: the part of the segment past this node
+	float			frac[2];	// OVL_RayFrac: the fractions at start and end
+} mwalk_t;
 
 
 //===================================================================
@@ -244,6 +264,7 @@ typedef struct model_s
 //		
 	vec3_t		mins, maxs;
 	float		radius;
+	float		diagonal;		// the world: its bounds' diagonal (Mod_WorldSize), 0 when its far plane would not be finite
 
 //
 // solid volume for clipping 
@@ -275,6 +296,9 @@ typedef struct model_s
 	int			numnodes;
 	int			firstnode;
 	mnode_t		*nodes;
+	int			nodedepth;		// the most nodes on a path from a head node down, measured when the tree is checked
+	mwalk_t		*walk;			// nodedepth + 1 entries, from the map's memory: the stack of the walks of the node tree,
+								// one walk at a time; a push past nodedepth is an ERR_DROP naming the walk
 
 	int			numtexinfo;
 	mtexinfo_t	*texinfo;
@@ -291,9 +315,16 @@ typedef struct model_s
 
 	dvis_t		*vis;
 	int			vissize;		// bytes of vis
+	// three rows of the clusters (vis->numclusters + 31) >> 5 four-byte words long, from the map's memory (none without
+	// vis): every cluster visible, Mod_DecompressVis's row, and Mod_ViewPVS's row of two clusters
+	byte		*novis, *pvsrow, *mergedpvs;
+
+	struct mskyclip_s	*skyscratch;	// the scratch of the sky's clip (gl_warp.c) for the map's sky polygons, from the
+										// map's memory; NULL without sky faces
 
 	byte		*lightdata;
 	int			lightsize;		// bytes of lightdata; the map's own copy of it follows, which light paint never changes
+	struct lightgrid_s	*lightgrid;	// the map's light grid (BSPX LIGHTGRID_OCTREE, gl_bspx.h) in its memory; NULL: none
 
 	// for alias models and skins
 	image_t		*skins[MAX_MD2SKINS];
@@ -307,17 +338,51 @@ typedef struct model_s
 
 //============================================================================
 
-void	Mod_Init (void);
 void	Mod_ClearAll (void);
 model_t *Mod_ForName (char *name, qboolean crash);
 extern model_t	*loadmodel;				// the model being loaded (gl_model.c)
 float	Mod_LinearToSrgb (float x);
-qboolean Mod_LumpFits (int fileofs, int filelen, int size, int filesize);	// a lump inside a file of filesize bytes, in whole items
 void	LP_LoadMapFile (model_t *map);		// the map's light paint file (maps/NAME.pnt)
 mleaf_t *Mod_PointInLeaf (vec3_t p, model_t *model);
 byte	*Mod_ClusterPVS (int cluster, model_t *model);
+byte	*Mod_ViewPVS (int cluster, int cluster2, model_t *model);	// the row of the clusters visible from cluster, merged with cluster2's when they differ
 
 void	Mod_Modellist_f (void);
+
+// the bytes Hunk_Alloc takes for size bytes: whole cache lines
+#define	HUNK_BYTES(size)	(((long long)(size) + 31) & ~31LL)
+void	*Mod_Alloc (int size);		// the map's hunk while a map loads: refuses the map past the reservation
+_Noreturn void	Mod_NoMemory (void);	// refuses the map being loaded: not enough memory for it
+
+// The sky's clip (gl_warp.c, ClipSkyPolygon), sized at load for the map's largest sky polygon: each of its stages cuts a
+// polygon by a plane into two halves, the polygons of the next stage. Each array has room for the copy of a polygon's
+// first vertex that closes it.
+#define	SKY_STAGES	6
+typedef struct
+{
+	float		*dists;				// the distance and the side of each vertex of the stage's polygon
+	int			*sides;
+	vec3_t		*halves[2];
+} mskystage_t;
+typedef struct mskyclip_s
+{
+	vec3_t		*input;				// stage 0's polygon (R_AddSkySurface)
+	mskystage_t	stage[SKY_STAGES];
+} mskyclip_t;
+long long	GL_SkyClipBytes (int maxverts);		// the hunk bytes of the scratch for polygons of maxverts vertexes
+void		GL_SkyClipSet (mskyclip_t *clip, int maxverts, byte *mem);	// the scratch laid out in mem
+
+// A warped face is cut by GL_SubdivideSurface (gl_warp.c) in levels, on buffers sized from the counts of each cut.
+// GL_WarpRange sets, from the world's bounds, the range of the faces' vertexes and the most levels. GL_WarpPoints gives
+// room for a face's vertexes in the order of its edges (no memory refuses the map); GL_WarpBytes, the hunk bytes the
+// pieces of the numverts vertexes put there take, and the most vertexes of a piece's polygon (with its centre and the
+// closing copy) into *largest (0 and 0 for a face that is refused when it is built: numverts below 0, a vertex out of
+// range); the count stops once it passes INT_MAX (the map is refused), so a larger result is not exact. GL_WarpFree
+// gives the buffers back.
+void		GL_WarpRange (const vec3_t mins, const vec3_t maxs);
+vec3_t		*GL_WarpPoints (int numedges);
+long long	GL_WarpBytes (int numverts, int *largest);
+void		GL_WarpFree (void);
 
 void	Mod_FreeAll (void);
 void	Mod_Shutdown (void);

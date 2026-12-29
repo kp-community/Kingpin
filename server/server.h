@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "../qcommon/qcommon.h"
 #include "../game/game.h"
+#include "../qcommon/msg_kpnp.h"
 
 //=============================================================================
 
@@ -40,6 +41,12 @@ typedef enum {
 // some qc commands are only valid before the server has finished
 // initializing (precache commands, static sounds / objects, etc)
 
+#define	SV_BASE_MSEC	100		// a frame of the original server, 10 a second: every client's interval until it asks for
+								// more, and a demo's unless it says otherwise
+#define	SV_FPS_MAX		100		// sv_fps runs at 10, 20, 40, 50 or 100 (a multiple of 10 that divides 1000)
+#define	SV_FAST_RATE	15000	// a client whose rate is below this is sent 10 frames a second (kpded2)
+#define	MAX_OBJECTBOUNDS	0x800	// the blocks PF_GetObjectBounds puts in the game's bounds array (Kingpin 1.21's limit)
+
 /* Quake II 3.19's server_t, with Kingpin's object-bounds cache at the end */
 typedef struct
 {
@@ -48,7 +55,7 @@ typedef struct
 	qboolean	attractloop;		// running cinematics and demos for the local system only
 	qboolean	loadgame;			// client begins should reuse existing entity
 
-	unsigned	time;				// always sv.framenum * 100 msec
+	unsigned	time;				// always sv.framenum * svs.frame_msec in a game
 	int			framenum;
 
 	char		name[MAX_QPATH];			// map name, or cinematic name
@@ -61,17 +68,22 @@ typedef struct
 	// it is only used to marshall data until SV_Multicast is called
 	sizebuf_t	multicast;
 	byte		multicast_buf[MAX_MSGLEN];
+	// the game's write calls into multicast, for GAMEDATA (a call writes at least a byte, so the buffer's size bounds the
+	// log)
+	msglog_t	multicast_log;
+	msgitem_t	multicast_items[MAX_MSGLEN];
 
 	// demo server information
 	FILE		*demofile;
 	qboolean	timedemo;		// don't time sync
 
-	// Kingpin addition: PF_GetObjectBounds keeps its MDX object-bounds cache here (256 names, 256 x 8 indexes, a count);
-	// SV_SpawnServer clears it with the rest of sv.
+	// Kingpin addition: PF_GetObjectBounds keeps its MDX object-bounds cache here (256 names, 256 x 8 indexes, a count)
+	// and the frame count of each block it gave the game; SV_SpawnServer clears them with the rest of sv.
 	char		objectbounds_names[256][MAX_QPATH];
 	int			objectbounds_index[256][8];
 	int			num_objectbounds_cached;			// PF_ClearObjectBoundsCached zeroes it
 	qboolean	objectbounds_refused[256];			// the file is missing or damaged; the part is left as it is
+	int			objectbounds_frames[MAX_OBJECTBOUNDS];	// the boxes in the block at each index of the game's array (FrameCount)
 
 	// kpded2's download list (SV_ImageIndex, only for a game that set g_features): files the game named with imageindex, sent to a
 	// connecting client in place of the image names so that it downloads them; the image names follow at "begin" (SV_Begin_f)
@@ -107,19 +119,65 @@ typedef enum
 	spawn_begin			// the last datagram of them is written: it ends in cmd begin
 } spawn_stage_t;
 
-/* as Quake II 3.19 */
+/* as Quake II 3.19, with entities_made */
 typedef struct
 {
 	int					areabytes;
-	byte				areabits[MAX_MAP_AREAS/8];		// portalarea visibility bits
+	byte				*areabits;		// portalarea visibility bits: this frame's slot in the block SV_SizeFrameBuffers makes, set when the frame is built (NULL until then)
 	player_state_t		ps;
+	pmwide_t			pmw;				// the player's position and velocity in 32 bits (the PVS origin and the KPNP row's)
 	int					num_entities;
 	int					first_entity;		// into the circular sv_packet_entities[]
+	unsigned			entities_made;		// svs.entities_made when this frame was built (SV_DeltaBaseHeld)
 	int					senttime;			// for ping calculations
 } client_frame_t;
 
 #define	LATENCY_COUNTS	16
 #define	RATE_MESSAGES	10
+
+// a KPNP client's connection (sv_kpnp.c); all zero for a protocol 32 client
+typedef struct
+{
+	uint32_t		id;				// the connection's identifier; 0: a protocol 32 client
+	int				answered;		// curtime of the first accepting answer of the identifier: its HELLO is due within
+									// a time, which an answer repeated for a lost one does not restart
+	qboolean		hello;			// the client's HELLO has arrived (the library's CONNECTED)
+	qboolean		wide;			// its HELLO offered KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h): it can play a wide level
+	qboolean		level_due;		// its level did not fit the connection yet: queued again after the next poll
+	uint32_t		max_entities;	// entity numbers the client can hold: its view is cut below this
+	uint64_t		input_applied;	// the number of the newest command taken from the client
+	qboolean		entered;		// the client has entered the current level (the library's ENTER)
+	qboolean		overflowed;		// a reliable unit could not be queued: the client is dropped at the next send
+	msgk_level_log_t	level;		// its level's sign-on, for the kpnp.level event
+	msgk_counts_t	counts;			// what it carried, for the kpnp.closed event
+	double			send_s;			// seconds spent sending to it (SV_SendClientMessages: its snapshot, datagrams and the
+									// library's events; not the tick, which is all connections'), for kpnp.closed
+	unsigned		file_entry;		// the entry of the level's file list whose file is in the slot's download buffer, or whose failure waits (fail_due)
+	qboolean		file_loaded;	// the buffer holds that file
+	qboolean		fail_due;		// a failure of the entry's transfer did not fit: told again after the next poll
+	uint64_t		rate_stated;	// the rate it states, bytes a second (its HELLO, then its PARAMs)
+	uint64_t		snap_own;		// the snapshot interval it asks for, microseconds (its "snap_usec")
+	uint32_t		snap_want;		// the interval sv_maxrate gives it, in ticks (0: none yet, the library follows its own)
+	uint32_t		snap_set;		// the interval the library was given (snap_want, until a PARAM finds room)
+	uint32_t		snap_most;		// the longest snap_want, for kpnp.closed
+	int				window_frame;	// the server frame its second of sends began (SVK_CapWindow)
+	uint64_t		window_bytes;	// its bytes sent then
+	uint64_t		window_snaps;	// its snapshots sent then
+} client_kpnp_t;
+
+// what a protocol 32 client's connection carried, for its client.closed event (sv_send.c); the datagrams and their bytes
+// are its netchan's
+typedef struct
+{
+	unsigned		frames_sent;	// frames written (SV_SendClientDatagram)
+	uint64_t		frame_bytes;	// their bytes as written, the datagram of sounds, prints and effects included (before
+									// the channel's header and any reliable data: bytes_sent is the wire's)
+	int				frame_bytes_max;
+	unsigned		rate_suppressed;	// frames not sent for its rate (SV_RateDrop)
+	double			send_s;			// seconds spent sending to it (SV_SendClientMessages)
+} client_p32_t;
+
+#define	SV_VERSION_NEW_FORMATS	122		// the first client_version that loads the new model formats (Kingpin 1.21 sends 121)
 
 /* Quake II 3.19's client_t; Kingpin adds client_version before surpressCount and one int before lastmessage */
 typedef struct client_s
@@ -139,7 +197,7 @@ typedef struct client_s
 
 	int				message_size[RATE_MESSAGES];	// used to rate drop packets
 	int				rate;
-	int				client_version;		// userinfo "ver" (Kingpin addition), at least 100; SV_UserinfoChanged
+	int				client_version;		// userinfo "ver" (Kingpin addition), at least 100; SV_UserinfoChanged; 1.22 sends 122
 
 	int				surpressCount;		// number of messages rate suppressed (SV_RateDrop increments it when over rate;
 										// SV_WriteFrameToClient writes it as a byte and clears it)
@@ -161,6 +219,7 @@ typedef struct client_s
 	int				downloadid;	// Kingpin: the id the client gave this download, sent back with every chunk
 	int				lastmessage;		// sv.framenum when packet was last received
 	int				lastconnect;
+	unsigned		connection;			// the connection holding the slot: SVC_DirectConnect's count when it was made
 
 	int				challenge;			// challenge of this user, randomly generated
 
@@ -173,6 +232,18 @@ typedef struct client_s
 	int				spawn_next;			// the next configstring or baseline it sends
 	int				spawn_sent;			// curtime when the datagram of spawn data now unacknowledged went out; 0: not timed
 	int				spawn_rtt;			// milliseconds from a datagram of spawn data to its acknowledgement, smoothed; 0: not known
+	qboolean		varfps;				// connect word "fps", or userinfo ver 121p11 or later (kpded2): it follows "\x7Fp fps" / "upd"
+	qboolean		rate_told;			// "\x7Fp fps" (or the note for a client without varfps) went out on this connection
+	qboolean		base_lost_told;		// SV_DeltaBaseHeld's console line was printed for this connection
+	int				framediv;			// server frames per frame it is sent: its rate is the server's / framediv (at least 1)
+	int				oldacks;			// changes of its acknowledged frame in a row to one older than the window (SV_AckFrame)
+	byte			events[MAX_EDICTS];	// the greatest event of each entity in the server frames since its last frame (SV_KeepEvents)
+
+	client_kpnp_t		kpnp;				// a KPNP client's connection; its netchan is never sent
+	client_p32_t		p32;				// what a protocol 32 client's connection carried
+	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_VALUES_1): zero with the slot
+	pmstate_t		movestate;			// the player's movement state record (KP_DRAFT_MOVE_STATE_1): zero with the slot
+										// and at each level's start
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -208,9 +279,11 @@ typedef struct
 											// used to check late spawns
 
 	client_t	*clients;					// [maxclients->value];
-	int			num_client_entities;		// maxclients->value*UPDATE_BACKUP*MAX_PACKET_ENTITIES
-	int			next_client_entities;		// next client_entity to use
+	int			num_client_entities;		// maxclients->value*UPDATE_BACKUP*64, times the frame rate / 10
+	int			next_client_entities;		// next client_entity to use, wrapped below num_client_entities
 	entity_state_t	*client_entities;		// [num_client_entities]
+	unsigned	entities_made;				// entity states put in client_entities since the server started (unsigned: differences survive a wrap)
+	unsigned	connections;				// the connections made since the server started (client_t.connection)
 
 	int			last_heartbeat;
 
@@ -222,27 +295,20 @@ typedef struct
 	byte		demo_multicast_buf[MAX_MSGLEN];
 
 	int			game_features;			// kpded2's game-feature extensions the game DLL asked for (g_features AND SV_FEATURES)
+	int			frame_msec;				// a game frame: 1000 / the rate SV_InitGame chose (SV_BASE_MSEC until it chooses, and without a game)
 } server_static_t;
 
-/*
-kpded2's game-feature extensions: a game DLL reads sv_features (the bits a server has) and sets g_features (cvar_forceset, in its Init) to
-the bits it uses. The numbers are kpded2's. A game that sets a bit promises the gclient_s fields below directly after ping; game/game.h is
-the interface of the original game DLL and does not list them, so the server reads them through this view, and only under the bit.
-*/
-#define GMF_CLIENTPOV				1		// gclient_s.pov: the client index whose eyes this client looks through; that player's model is hidden from it
-#define GMF_WANT_ALL_DISCONNECTS	8		// ClientDisconnect also for clients that never entered the game (or were between levels)
-#define GMF_CLIENTTEAM				0x100	// gclient_s.team: the player's team, in the server browser's player list
-#define GMF_CLIENTNOENTS			0x200	// gclient_s.noents: send this client no entities (and no positioned sounds or effects)
-#define SV_FEATURES		(GMF_CLIENTPOV | GMF_WANT_ALL_DISCONNECTS | GMF_CLIENTTEAM | GMF_CLIENTNOENTS)
+#define SV_CLIENT_FRAME(cl)	(sv.framenum / (cl)->framediv)		// the number of the frame a client is sent now: counted at its rate
+#define SV_CLIENT_MSEC(cl)	((cl)->framediv * svs.frame_msec)	// ms between the frames it is sent
+#define SV_CLIENT_FPS(cl)	(1000 / SV_CLIENT_MSEC (cl))		// the frames a second it is sent
+#define SV_SERVER_FPS		(1000 / svs.frame_msec)				// the game's frames a second
+#define SV_CLIENT_DUE(cl)	(sv.framenum % (cl)->framediv == 0)	// it is sent a frame in this server frame
 
-typedef struct
-{
-	struct gclient_s	base;
-	int				pov;				// GMF_CLIENTPOV: client index, -1 none
-	int				team;				// GMF_CLIENTTEAM
-	qboolean		noents;				// GMF_CLIENTNOENTS
-} sv_gclient_ext_t;
-#define SV_GCLIENT_EXT(ent)	((sv_gclient_ext_t *)(ent)->client)
+// the game features this server has (game/game.h), offered in sv_features
+#define SV_FEATURES		(GMF_CLIENTPOV | GMF_WANT_ALL_DISCONNECTS | GMF_CLIENTTEAM | GMF_CLIENTNOENTS | GMF_VARIABLE_FPS)
+
+// a client's game-feature fields (game/game.h): straight after ping in the game's gclient_s; used only under their bits
+#define SV_GCLIENT_EXT(ent)	((gclient_features_t *)((byte *)(ent)->client + offsetof (gclient_t, ping) + sizeof (int)))
 
 //=============================================================================
 
@@ -272,6 +338,8 @@ extern	cvar_t		*g_idle;				// set to 1 by the game DLL: suspend the game while t
 extern	cvar_t		*sv_compress;			// 1: the spawn data of a client that sent "cmp=1" is compressed
 extern	cvar_t		*sv_snap_nearest;		// 1: positions of clients that sent "snp" are rounded to the nearest eighth
 extern	cvar_t		*sv_uptime;				// 1: the server's uptime in the server browser replies
+extern	cvar_t		*sv_fps;				// the game's frame rate (SV_InitGame)
+extern	cvar_t		*sv_movement;			// the movement module's file, loaded with the game library (SV_InitGameProgs)
 
 extern	client_t	*sv_client;
 extern	edict_t		*sv_player;
@@ -287,6 +355,14 @@ void SV_DropClient (client_t *drop);
 void SV_FreeDownload (client_t *cl);
 int SV_Rand (void);
 void SV_StepClientRand (void);
+void SV_ClosedLevelText (char *text, int size);	// why a level that is not open refuses protocol 32 clients (and KPNP clients that do not run its movement module), no line feed
+qboolean SV_MovementModule (void);		// the game runs a movement module (sv_movement): its levels are not open to protocol 32 clients
+void SV_SetLevelOpen (qboolean open);	// whether the level that starts is open to protocol 32 clients (SV_SpawnServer)
+qboolean SV_LevelOpen (void);			// whether the level that runs is open to protocol 32 clients (SV_SetLevelOpen)
+// whether the level that starts uses wide movement (SV_SpawnServer, before SV_SetLevelOpen): a local protocol 32 player
+// in the game is reconnected, to come back over KPNP
+void SV_SetLevelWide (qboolean wide);
+qboolean SV_LevelWide (void);			// whether the level that runs uses wide movement (SV_SetLevelWide)
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)
 qboolean SV_GameSpyInit (int queryport, char *ip);
@@ -347,19 +423,34 @@ extern	char	sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 void SV_FlushRedirect (int sv_redirected, char *outputbuf);
 
 void SV_DemoCompleted (void);
+void SV_LogClosed (client_t *cl, const char *via);	// a protocol 32 client's client.closed event (via: drop, shutdown)
 
 // sv_demo.c
 void SV_DemoInit (void);
 void SV_DemoBegin (int length);
+void SV_DemoEnd (void);
 qboolean SV_DemoHold (void);
 void SV_DemoCount (void);
 int SV_DemoFramesDue (void);
 qboolean SV_DemoWait (void);
 
+// sv_antilag.c: lag compensation for instant-hit shots (sv_antilag)
+void SV_AntilagInit (void);				// SV_Init
+void SV_AntilagClear (void);			// SV_ClearWorld: a new level or a loadgame
+void SV_AntilagRecord (void);			// after each game frame
+void SV_AntilagAck (edict_t *player, int acked, int interval);	// a move: its acknowledged frame's time (-1 none) and the ms between that client's frames
+void SV_AntilagThink (edict_t *player, int msec);	// before each command runs
+qboolean SV_AntilagBegin (edict_t *shooter, const vec3_t start, const vec3_t mins, const vec3_t maxs, int contentmask);	// true: players moved
+void SV_AntilagEnd (trace_t *trace);	// after a trace Begin returned true for
+
 void SV_Multicast (vec3_t origin, multicast_t to);
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 					int soundindex, float volume,
 					float attenuation, float timeofs);
+// the one way a message for one client is added to what it is sent: protocol 32's reliable message or datagram, or the
+// KPNP connection; sound is the sound a svc_sound unit starts, or NULL
+void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
+void SV_SendConfigstring (int index, const char *val);	// a configstring set during the game, to every client
 void SV_ClientPrintf (client_t *cl, int level, char *fmt, ...) KP_PRINTF (3, 4);
 void SV_BroadcastPrintf (int level, char *fmt, ...) KP_PRINTF (2, 3);
 void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
@@ -369,11 +460,76 @@ void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
 //
 void SV_Nextserver (void);
 void SV_ExecuteClientMessage (client_t *cl);
+void SV_ClientThink (client_t *cl, usercmd_t *cmd);	// runs one of the client's commands, within its time budget
+void SV_ClientEdict (client_t *cl);			// a client of the game level gets its player entity
+void SV_ClientBegin (client_t *cl);			// the client is spawned: the game's ClientBegin
+void SV_SetUserinfo (client_t *cl, const char *s, size_t len);	// the client's userinfo: s, at most len bytes of it
 void SV_PushSpawn (client_t *cl);
 int  SV_ResendWait (const client_t *cl);		// milliseconds without a datagram after which an unacknowledged reliable datagram is sent again
+void SV_SetUpdateRate (client_t *cl, int want);	// the highest rate the server offers up to want (10 below SV_FAST_RATE)
 
 // sv_deflate.c
 int SV_Deflate (const byte *in, int inlen, byte *out, int outmax);
+
+// sv_files.c: what the server offers for download, by both protocols, and a level's file list for KPNP clients
+typedef struct
+{
+	char		path[MAX_QPATH];
+	int			length;
+	fs_hash_t	hash;
+	qboolean	needed;		// the level cannot be played without it: the map
+	qboolean	in_band;	// the server sends it (SV_FileListed)
+} sv_file_t;
+
+qboolean SV_FileSendable (const char *name);	// a file the server sends when asked: a type the game downloads, the allow_download settings, not a map in a pak, not a module's asset
+qboolean SV_FileForVersion (const char *name, int version);	// a file a client of that version (userinfo ver, client_version) can use: a new model format or a file beside one (.glb, .md3, .frames, .eject) only for SV_VERSION_NEW_FORMATS or later; Kingpin 1.21 stores such a file and cannot load it
+qboolean SV_FileListed (const char *name);		// a sendable file the server lists: one of its own loose files
+// the level's file list from its configuration strings and the game's download list (dl, ndl names), at most max entries
+// whose bodies in the list take at most body_max bytes; *left_out counts the names left out. Returns the entries made.
+int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
+	size_t body_max, int *left_out);
+const sv_file_t *SV_FileOf (unsigned entry);	// an entry of the list SV_FilesBuild made last, or NULL
+
+// sv_kpnp.c: KPNP, the Kingpin Network Protocol (KP-RFC 0003), with sv_kpnp 1; sv_kpnp_null.c in a build without libkpnp
+void SV_KpnpInit (void);
+void SV_KpnpStart (void);						// a new game: the server object, with sv_kpnp 1 on a multiplayer server
+void SV_KpnpShutdown (qboolean reconnect);		// closes every KPNP connection and frees the server object
+// a game level has spawned: declares it (the game folder, empty for the base game; the map; its title; the length of a
+// server frame), and sends it to the connected KPNP clients
+void SV_KpnpLevel (const char *game, const char *map, const char *title, int frame_msec);
+void SV_KpnpInfo (char *info);					// adds the key "kpnp" to the server information
+// the connect request in net_message, for slot cl, which held old before the request: the text after "client_connect"
+// ("" for protocol 32), or NULL when the request is answered already (refused, a full server)
+const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old);
+// a connect request on a level that is not open, before the slot search (SV_RefuseOnClosedLevel): SV_DOOR_P32 when KPNP
+// is off, has no level or could not answer, and for an address the object does not admit (another machine's, when the
+// object serves only the local client): the engine refuses it as protocol 32; SV_DOOR_KPNP when the request carries an
+// argument beginning kpnp= (SV_KpnpConnect answers it); SV_DOOR_ANSWERED when libkpnp refused it and its answer, if
+// any, is sent. text: the refusal's sentence (SV_ClosedLevelText)
+typedef enum { SV_DOOR_P32, SV_DOOR_KPNP, SV_DOOR_ANSWERED } sv_door_t;
+sv_door_t SV_KpnpClosedDoor (const char *text);
+// KPNP clients from other machines can join (the object was made with sv_kpnp 1); the local client can over any object
+qboolean SV_KpnpOn (void);
+int SV_KpnpPing (const client_t *cl);			// a KPNP client's ping: its connection's round trip in milliseconds, 0 for none yet
+void SV_KpnpCancel (client_t *cl);				// the game refused a client SV_KpnpConnect accepted
+qboolean SV_KpnpDatagram (void);				// net_message: true when it was KPNP's
+void SV_KpnpFrame (void);						// polls the connections, sends what is due
+qboolean SV_KpnpDrop (client_t *cl);			// SV_DropClient: closes a KPNP client's connection; false for protocol 32
+void SV_KpnpKicked (client_t *cl);				// before a kick's drop: closes as "removed by the server", with the kick's text
+int SV_KpnpSleep (int msec);					// at most msec, less when a connection has something due sooner
+void SV_KpnpTick (void);						// before the frame's messages are sent: the world as KPNP clients see it
+void SV_KpnpSend (client_t *cl);				// a KPNP client's messages of the frame
+void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote KPNP client's cap
+// a unit for a KPNP client (SV_ClientUnit): never drops the client, which a game call may be sending to
+void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
+void SV_KpnpConfigstring (int index);			// configstring index changed during the game
+// a wide level can be served now: a build with libkpnp, and not a dedicated server without KPNP for other machines
+// (sv_kpnp 0, or its object failed)
+qboolean SV_KpnpServesWide (void);
+// a wide level starts: makes the server object for the local client if there is none, whatever sv_kpnp and maxclients
+// say (ERR_DROP when it cannot: the level does not start; this is server code, never inside an extension call); a
+// listen server with sv_kpnp 0 prints that only the host can join
+void SV_KpnpWideLevel (void);
 
 //
 // sv_ccmds.c
@@ -388,6 +544,10 @@ void SV_KickBan_f (void);	// "kickban"
 void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg);
 void SV_RecordDemoMessage (void);
 void SV_BuildClientFrame (client_t *client);
+int SV_BuildClientView (client_t *client, client_frame_t *frame, int limit, int *numbers);
+void SV_SizeFrameBuffers (void);		// sizes the frames' area bits and the merged visibility row from the loaded map
+void SV_FreeFrameBuffers (void);		// frees them (SV_Shutdown)
+void SV_KeepEvents (void);		// each server frame, before the events are cleared: a client not due keeps them
 
 
 void SV_Error (char *error, ...) KP_PRINTF (1, 2);
@@ -400,9 +560,45 @@ extern	game_export_t	*ge;
 void SV_InitGameProgs (qboolean nogame);
 qboolean SV_GameLoaded (void);
 void SV_ShutdownGameProgs (void);
+//
+// sv_ext.c: the extension interface for game modules (KP-RFC 0002, game/kp_ext.h)
+//
+// offers an extension to the modules loaded after this; at start-up
+void SV_RegisterExtension (const char *name, const void *table);
+void SV_GameExtensionsInit (void);		// SetGameExtensions, after GetGameAPI and before Init
+void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NULL and extensions can register
+
+//
+// sv_movewide.c: wide movement, the extension KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h). Each client slot keeps the
+// last wide position and velocity the game library gave it, for the connection that held the slot then
+// (client_t.connection): a slot given to another connection reads as none.
+//
+void SV_MoveWideRegister (void);			// at start-up (SV_Init): offers the extension
+// a level starts, and the library's SpawnEntities with it, the only time DeclareLevel is allowed: no declaration, no
+// slot's position kept, the re-entrance and world reset; can_serve: a wide level can be served now (server asks
+// sv_clients); DeclareLevel answers UNAVAILABLE without it
+void SV_MoveWideBegin (qboolean can_serve);
+void SV_MoveWideSpawned (void);				// SpawnEntities has returned
+qboolean SV_MoveWideLevel (void);			// the game library declared wide movement for this level
+// client's wide position and velocity, false when the game library has given none for the slot's connection this
+// level (the caller then widens the player state's own)
+qboolean SV_MoveWidePos (int client, pmwide_t *out);
+void SV_MoveWideShutdown (void);			// the game is shut down: the slots are freed
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
+void SV_ObjectBoundsRegister (void);	// offers KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h); at start-up
+void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c, game/kp_collision.h); at start-up
+void SV_MoveValuesRegister (void);	// offers KP_DRAFT_MOVE_VALUES_1 (sv_movevalues.c, game/kp_move_values.h); at start-up
+// slot client's movement values while it holds a connection the server accepted (cs_connected or later), else NULL
+// (sv_user.c)
+int *SV_ClientMoveValues (int client);
+// slot client's movement state record under SV_ClientMoveValues' rule, else NULL (sv_user.c)
+pmstate_t *SV_ClientMoveState (int client);
+void SV_MoveStateRegister (void);	// offers KP_DRAFT_MOVE_STATE_1 (sv_movestate.c, game/kp_move_state.h); at start-up
+// sv_gamefile.c: the file service of game libraries (game/kp_file.h)
+void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
+void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned
 void PF_StopRender (void);
 void PF_SaveCurrentGame (void);
 void SV_InitEdict (edict_t *e);
@@ -442,6 +638,11 @@ int SV_AreaEdicts (vec3_t mins, vec3_t maxs, edict_t **list, int maxcount, int a
 //
 // functions that interact with everything apropriate
 //
+struct cmodel_s *SV_InlineModel (const edict_t *ent);	// the map's inline model the model index names, or NULL
+qboolean SV_HullForEntity (edict_t *ent, int *headnode);
+// the clip tree gi.trace uses for a SOLID_BSP entity (its inline model) or any other (its box); false, and one warning
+// for the entity on this map, for a SOLID_BSP entity whose model index names no inline model
+
 int SV_PointContents (vec3_t p);
 // returns the CONTENTS_* value from the world at the given point.
 // Quake 2 extends this to also check entities, to allow moving liquids

@@ -20,13 +20,17 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // qcommon.h -- definitions common between client and server, but not game.dll
 
+#ifndef QCOMMON_QCOMMON_H
+#define QCOMMON_QCOMMON_H
+
 #include "../game/q_shared.h"
+#include "../game/kp_ext.h"
 #include "kplog.h"
 
 
 // this build's release (SemVer), the one place it is set. Shown in the menus (bottom left), by the `version` console command
 // and in the start-up log; its major.minor (Com_VersionNumber) is the version cvar, the userinfo "ver" and the GameSpy gamever.
-#define	KP_RELEASE	"1.22.0"
+#define	KP_RELEASE	"1.23.0"
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 
@@ -79,6 +83,34 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 //============================================================================
 
+// the kinds of a GAMEDATA item (KP-RFC 0003, Section 9.3)
+enum { MI_BYTE = 1, MI_SHORT, MI_LONG, MI_FLOAT, MI_STRING, MI_POS, MI_DIR, MI_ANGLE };
+
+// one write call of the game's, as GAMEDATA carries it
+typedef struct
+{
+	int			kind;			// MI_*
+	union
+	{
+		int64_t		num;		// MI_BYTE, MI_SHORT, MI_LONG: the integer passed; MI_DIR, MI_ANGLE: the byte written
+		int64_t		pos[3];		// MI_POS: each coordinate times 8, cut toward zero
+		uint32_t	f32;		// MI_FLOAT: its bits
+		struct
+		{
+			const char	*text;	// its bytes, not ended by a zero, in the buffer's data: the item does not outlive them
+			int			len;
+		} str;					// MI_STRING
+	} u;
+} msgitem_t;
+
+// the write calls made into a buffer, in order (sizebuf_t.log)
+typedef struct
+{
+	msgitem_t	*item;			// storage for max items, the owner's
+	int			count, max;
+	qboolean	unusable;		// a raw write, or a full log: the items no longer match the bytes
+} msglog_t;
+
 typedef struct sizebuf_s
 {
 	qboolean	allowoverflow;	// if false, do a Com_Error
@@ -87,6 +119,11 @@ typedef struct sizebuf_s
 	int		maxsize;
 	int		cursize;
 	int		readcount;
+	msglog_t	*log;			// NULL, or the log every MSG_Write call into this buffer adds its item to
+	// NULL: the MSG_Read calls read bytes. Else they read GAMEDATA items: it takes the next item at data + readcount and
+	// moves readcount past it; false for a malformed item. The MSG_Read calls refuse an integer or a coordinate outside
+	// 32 bits themselves. A refused item, as a missing one, leaves readcount past cursize, protocol 32's read past the end
+	qboolean	(*item) (struct sizebuf_s *msg, msgitem_t *out);
 } sizebuf_t;
 
 void SZ_Init (sizebuf_t *buf, byte *data, int length);
@@ -136,6 +173,12 @@ void	MSG_ReadDir (sizebuf_t *sb, vec3_t vector);
 
 void	MSG_ReadData (sizebuf_t *sb, void *buffer, int size);
 
+// an entity's model parts and lights as protocol 32 sends them: the parts that differ from the base's, each part's
+// changes, and the light bits (three light numbers + 1 in 10-bit fields)
+void	MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to);
+void	MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to);	// into the base the parts were written against
+int		MSG_ModelLightingBits (const model_lighting_t *lighting);
+
 //============================================================================
 
 extern	qboolean		bigendien;
@@ -154,7 +197,6 @@ int	COM_Argc (void);
 char *COM_Argv (int arg);	// range and null checked
 void COM_ClearArgv (int arg);
 int COM_CheckParm (char *parm);
-void COM_AddParm (char *parm);
 
 void COM_Init (void);
 void COM_InitArgv (int argc, char **argv);
@@ -248,6 +290,7 @@ enum svc_ops_e
 
 #define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put a colour code above it
 #define PRINT_COLOR_SHIFT	2		// svc_print's byte above the print level: a colour code 1..7 for the console line (0 and above 7: none)
+#define MAX_FRAME_AREABYTES	255		// the most bytes of area bits a svc_frame carries: its length is one byte
 
 //==============================================
 
@@ -390,6 +433,7 @@ void Cbuf_Init (void);
 void Cbuf_AddText (char *text);
 // as new commands are generated from the console or keybindings,
 // the text is added to the end of the command buffer.
+// Source-stable (DOWNSTREAM.md). Text added while a line of server text runs is server text too.
 
 void Cbuf_AddServerText (char *text);
 // the same for text the server sent (svc_stufftext): it executes as server text, and Cmd_LocalOnly refuses it some
@@ -403,7 +447,8 @@ void Cbuf_AddLocalText (char *text);
 // as the player's text even when server text adds it.
 
 qboolean Cmd_FromServer (void);
-// true while a line of server text runs
+// true while a line of server text runs: what it runs or queues (an alias, an exec, added text) counts too.
+// Source-stable (DOWNSTREAM.md): a command only the player may use asks it each time it is called.
 
 void Cmd_PrintableText (char *dst, int size, const char *src);
 // src into dst (size characters) without its control characters, cut to fit
@@ -444,6 +489,9 @@ void Cbuf_InsertFromDefer (void);
 void Cbuf_Abort (void);
 // after an error left a command: the text left keeps its mode, and what runs next is the player's
 
+qboolean Cbuf_Pending (void);
+// whether commands wait in the buffer for the next Cbuf_Execute (the test host's wakes)
+
 //===========================================================================
 
 /*
@@ -453,6 +501,8 @@ then searches for a command or variable that matches the first token.
 
 */
 
+// Source-stable (DOWNSTREAM.md): xcommand_t, Cmd_AddCommand and Cmd_RemoveCommand. The name is not copied and must stay
+// valid until the command is removed; a name in use is refused with a warning; a module removes only its own commands.
 typedef void (*xcommand_t) (void);
 
 void	Cmd_Init (void);
@@ -466,12 +516,13 @@ void	Cmd_AddCommand (char *cmd_name, xcommand_t function);
 void	Cmd_RemoveCommand (char *cmd_name);
 
 qboolean Cmd_Exists (char *cmd_name);
-// used by the cvar code to check for cvar / command name overlap
+// whether a command of that name (case-sensitive) is registered, a forwarded one included
 
 char 	*Cmd_CompleteCommand (char *partial);
 // attempts to match a partial command for automatic command line completion
 // returns NULL if nothing fits
 
+// Source-stable (DOWNSTREAM.md): Cmd_Argc, Cmd_Argv and Cmd_Args, read only, valid until the command returns.
 int		Cmd_Argc (void);
 char	*Cmd_Argv (int arg);
 char	*Cmd_Args (void);
@@ -516,8 +567,10 @@ interface from being ambiguous.
 
 extern	cvar_t	*cvar_vars;
 
+// Source-stable (DOWNSTREAM.md), with CVAR_ARCHIVE, CVAR_USERINFO, CVAR_SERVERINFO and CVAR_NOSET (not CVAR_LATCH):
+// an existing variable keeps its value and gains the flags; NULL for a refused info name or value.
 cvar_t *Cvar_Get (char *var_name, char *value, int flags);
-cvar_t *Cvar_FindVar (char *var_name);	// was file-static
+cvar_t *Cvar_FindVar (char *var_name);	// source-stable (DOWNSTREAM.md): the variable of that name, NULL when none
 // creates the variable if it doesn't exist, or returns the existing one
 // if it exists, the value will not be changed, but flags will be ORed in
 // that allows variables to be unarchived without needing bitflags
@@ -556,6 +609,9 @@ void 	Cvar_WriteVariables (char *path);
 // with the archive flag set to true.
 
 void	Cvar_Init (void);
+
+void	Cvar_SetChangeHook (void (*changed) (cvar_t *var));
+// changed is called after a variable is made or its value changes (one hook; NULL: none)
 
 char	*Cvar_Userinfo (void);
 // returns an info string containing all the CVAR_USERINFO cvars
@@ -602,6 +658,11 @@ void		NET_Config (qboolean multiplayer);
 
 qboolean	NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_message);
 void		NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to);
+
+// how many datagrams the in-process loopback holds each way: enough for a KPNP sign-on sent all at once. When it is
+// full, a new datagram overwrites the oldest, which is then lost. Must be a power of two.
+#define	MAX_LOOPBACK	64
+_Static_assert ((MAX_LOOPBACK & (MAX_LOOPBACK - 1)) == 0, "the loopback's index is masked");
 
 qboolean	NET_CompareAdr (netadr_t a, netadr_t b);
 qboolean	NET_CompareBaseAdr (netadr_t a, netadr_t b);
@@ -655,6 +716,12 @@ typedef struct
 	// Nothing else uses it.
 	sizebuf_t	message2;
 	byte		message2_buf[MAX_MSGLEN-16];
+
+	// this engine's own, for the connection's close events: the datagrams sent and those that reached Netchan_Process,
+	// with their bytes, and the incoming sequence numbers skipped (a peer's own numbers: not a measure to trust from a
+	// hostile one)
+	uint64_t	bytes_sent, bytes_received;
+	unsigned	datagrams_sent, datagrams_received, drops;
 } netchan_t;
 
 extern	netadr_t	net_from;
@@ -684,12 +751,19 @@ CMODEL
 
 
 #include "../qcommon/qfiles.h"
+#include "../qcommon/q_shsys.h"
 
 cmodel_t	*CM_LoadMap (char *name, qboolean clientload, unsigned *checksum);
+void		CM_SourcesChanged (void);
+qboolean	CM_SourcesStale (void);	// 1 while a change is marked: the last load did not read the file again (a client load while the local server runs)
+qboolean	CM_FitsOriginal (void);	// whether the loaded map is one clients of protocol 32 can play (counts and face lightmaps within what the original game takes); false with no map and after a refused load
 cmodel_t	*CM_InlineModel (char *name);	// *1, *2, etc
 
 int			CM_NumClusters (void);
+int			CM_NumAreas (void);		// the loaded map's areas; 1 for the empty map
 int			CM_NumInlineModels (void);
+int			CM_NumTextures (void);		// the loaded map's texture infos
+const char	*CM_TextureName (int i);	// the texture name of texture info i ("" outside 0 to CM_NumTextures () - 1)
 char		*CM_EntityString (void);
 
 // creates a clipping hull for an arbitrary box
@@ -708,6 +782,8 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 						  int headnode, int brushmask,
 						  vec3_t origin, vec3_t angles);
 
+// a row is readable as (CM_NumClusters () + 31) >> 5 four-byte words (SV_FatPVS reads whole words); only the bits of the
+// map's clusters mean anything
 byte		*CM_ClusterPVS (int cluster);
 byte		*CM_ClusterPHS (int cluster);
 
@@ -732,7 +808,7 @@ void		CM_WritePortalState (FILE *f);
 void		CM_ReadPortalState (FILE *f);
 
 extern int			numtexinfo;
-extern mapsurface_t	map_surfaces[MAX_MAP_TEXINFO];	// the loaded map's surfaces, by texinfo number
+extern mapsurface_t	*map_surfaces;					// the loaded map's surfaces, by texinfo number
 extern int			c_traces, c_brush_traces;		// box traces and brush traces counted since the "showtrace" line last printed them
 extern int			c_pointcontents;				// point contents tests counted the same way
 
@@ -749,10 +825,61 @@ Common between server and client so prediction matches
 extern float pm_airaccelerate;
 extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the nearest eighth instead of towards 0 (kpded2's "snp")
 
-void Pmove (pmove_t *pmove);
+// a player's position and velocity at 1/8 unit in 32 bits: what wide movement keeps beyond pmove_state_t's 16 bits
+typedef struct
+{
+	int		origin[3];
+	int		velocity[3];
+} pmwide_t;
+
+// one move with the position and velocity in *w (in and out); pm->s.origin and pm->s.velocity are neither read nor
+// written. narrow: *w holds 16-bit values and every value is stored as pmove_state_t's 16 bits store it, which is
+// Kingpin 1.21's move; otherwise in 32 bits: a float position or velocity outside the 32-bit range saturates at its
+// end, and one that is not a number leaves the value *w held before the move
+void PM_MoveState (pmove_t *pm, pmwide_t *w, qboolean narrow);
+void Pmove (pmove_t *pmove);		// gi.Pmove: PM_MoveState on pm->s's own position and velocity, narrow
+void PM_WidenState (const pmove_state_t *s, pmwide_t *w);	// a 16-bit position and velocity as 32-bit ones
 float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) limited to +-89, the limit of Pmove, the client's view and its prediction
 
-extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; the client copies it to cl.pred.vehicle_vec
+extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; PM_Step copies it to its pmstep_t
+
+#define	PM_NUM_VALUES	16	// a player's movement values (game/kp_move_values.h), which a movement module's step reads
+#define	PM_MODE_FIRST	16		// movement types (pm_type) a movement module declares as its own: PM_MODE_FIRST to
+#define	PM_MODE_LAST	255		// PM_MODE_LAST (kpmovecode.h); 10 to 15 are the engine's
+#define	PM_STATE_WORDS	64		// a movement state record's words (kpmovecode.h's KPM_MAX_STATE)
+
+// what one movement step takes and gives besides its pmove_t: Pmove's two globals as values, on a wide level the
+// position and velocity in 32 bits, and the player's movement values
+typedef struct
+{
+	qboolean	snap_nearest;	// in: round the final position to the nearest eighth instead of towards 0
+	pmwide_t	*wide;			// in and out: a wide step's position and velocity, which it reads and writes in place of
+								// pm->s's (borrowed for the call); NULL: a classic step, on pm->s's 16 bits
+	vec3_t		vehicle_vec;	// out: vehicle pitch (0) and roll (2) from the ground probes, as pm_vehicle_vec
+	int			values[PM_NUM_VALUES];	// in: the player's movement values, which a module reads (PM_Step does not)
+} pmstep_t;
+
+// a player's movement state record: the words a movement module keeps from one step to the next, which belong to the
+// movement type (mode) whose step wrote them
+typedef struct
+{
+	int			mode;
+	int			words[PM_STATE_WORDS];
+} pmstate_t;
+
+// puts movement type pm_type in s: the engine's (0 to PM_FREEZE), which pmtype_t names, or a movement module's own
+// (PM_MODE_FIRST to PM_MODE_LAST), which it does not
+static inline void PM_SetType (pmove_state_t *s, int pm_type)
+{
+	s->pm_type = (pmtype_t)pm_type;	// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): a module's own types
+}
+
+// one movement step: the engine's or a movement module's; state is the player's record, which a module's step reads
+// and writes (NULL: none, the module reads zeros and nothing is kept)
+typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step, pmstate_t *state);
+
+// Pmove with snap_nearest set from step and pm_vehicle_vec copied to it; with step->wide, PM_MoveState on it, not narrow
+void PM_Step (pmove_t *pm, pmstep_t *step);
 
 /*
 ==============================================================
@@ -763,12 +890,17 @@ FILESYSTEM
 */
 
 void	FS_InitFilesystem (void);
+void	FS_AssembleStartup (const char *why);	// the asset sources' assembly of start-up: why is "startup" or "config" (the fs.sources event)
 void	FS_SetGamedir (char *dir);
+void	FS_SourcesChanged (void);	// what follows a change of the asset sources: the client, the collision map and the engine parts are told
 const char	*FS_GamedirProblem (const char *dir);	// why dir cannot be the game directory (a path, control characters, a leading dot or trailing dot or space, a Windows device name, too long), NULL when it can
 char	*FS_Gamedir (void);
 qboolean	FS_MarkDownloadedPak (const char *path);	// a pak that arrived by download: its files are filtered by FS_DownloadAllowed when it is mounted (false: not marked)
+qboolean	FS_PathIsAbsolute (const char *path);	// a path that starts with '/' or a backslash, or has ':' as its second character
+qboolean	FS_NameLeavesGame (const char *name);	// a name that can reach outside the game folders: "..", a leading / or backslash, or a ':'
 qboolean	FS_NameInGame (const char *name);	// a name from a command that stays in the game folders (no "..", ":" or leading slash); prints why when not
 qboolean	FS_NameInGameUnder (const char *prefix, const char *name);	// the same for a name read under a folder (prefix, with its slash): ".." is allowed while the joined name stays in the game folders
+extern const char *const	fs_original_types[2];	// ".mdx", ".md2": the original models the renderer's other formats (.glb .md3) and their .frames and .eject stand beside
 qboolean	FS_DownloadAllowed (const char *name);	// the type of file the game downloads (not a program library, script or the like); client and server both check it
 extern	qboolean	fs_gamedir_changed;	// the game directory has changed since the game started: config.cfg is no longer written (the menus say so)
 char	*FS_BaseGamedir (void);		// where files for main are written
@@ -777,7 +909,6 @@ qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some ga
 char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
 extern	cvar_t	*fs_basedir;	// the folder the game directories are in
-extern	int		file_from_pak;	// the last file FS_FOpenFile found was in a PAK
 char	**FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
@@ -788,8 +919,34 @@ int		FS_filelength (FILE *f);
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present
-int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: from a downloaded pak, run as server text
-int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent
+int		FS_LoadGameFolderFile (const char *path, int max, void **buffer);	// FS_LoadFile of the loose file in the game folder in play only (no pak, no other folder); -1 also when it is longer than max
+#define	FS_HIT_NONE		0	// where a search of the path found a file: not found,
+#define	FS_HIT_LINK		1	// in the file a link names,
+#define	FS_HIT_FOLDER	2	// loose in a game folder,
+#define	FS_HIT_PACK		3	// in a pak file,
+#define	FS_HIT_MODULE	4	// supplied by a module (qcommon/kpassets.h)
+typedef struct
+{
+	int		kind;	// FS_HIT_*
+	int		rank;	// the game directory's rank (0 for a link's file), -1 when there is no file
+} fsfrom_t;
+int		FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from);	// FS_LoadFile that also says where it found the file
+#define	FS_GAME_NAME_MAX	63	// the longest game name the asset sources and the file service of game libraries take
+// the reads of a game name that never end in an error (the file service of game libraries): FS_TRY_*
+#define	FS_TRY_OK			0
+#define	FS_TRY_NOT_FOUND	1
+#define	FS_TRY_BAD_NAME		2	// not a game name: 1 to FS_GAME_NAME_MAX characters, '/' between folders, no "..", ':', backslash
+								// or leading '/'
+#define	FS_TRY_TOO_LARGE	3	// 2 GB or more, or a length that cannot be told
+#define	FS_TRY_NO_MEMORY	4
+#define	FS_TRY_IO_ERROR		5	// there, and not read whole
+#define	FS_SOURCE_BYTES		256	// what FS_FileSource writes, with its zero byte, at most
+int		FS_TryLoadFile (const char *path, void **data, int *length);	// FS_LoadFile's file in malloc'ed memory, a zero byte after it
+int		FS_FileSource (const char *path, char *source);	// where that file is: "install:main/pak0.pak", "home:mymod/-", ...
+int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: one a server could have sent, run as server text
+#define	FS_LOAD_ON_MAIN	(-2)	// the answer of the two thread lookups when the search meets a module source before a hit: the main thread loads
+int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent; -1 not there, FS_LOAD_ON_MAIN
+int		FS_FileGamedirThread (char *filename);	// FS_FileGamedir for the sound loader thread: silent; FS_LOAD_ON_MAIN as above
 void	S_AsyncWait (void);	// client/snd_async.c: waits until the sound loader thread is idle (it reads the search path)
 
 void	FS_Read (void *buffer, int len, FILE *f);
@@ -804,7 +961,8 @@ FS_fopen, FS_rename and FS_remove take paths the engine names in the file system
 FS_Gamedir gives, a log). A '\' in the path is a '/', and below the folders the game directories are in (basedir,
 cddir, the home folder) and in a relative path, names are matched without regard to case, as Windows matches them.
 FS_fopen opens a path to read as given and, when that fails, with the names on disk (FS_CasePath) if they differ;
-other modes, FS_rename and FS_remove use the names on disk.
+other modes, FS_rename and FS_remove use the names on disk. FS_rename never replaces a file: it fails when a file of
+the new name exists, on every system (Sys_Rename).
 FS_CasePath changes path in place to the names on disk, as far as they exist, and says whether the whole path exists.
 On Windows only a basedir or cddir at its start takes that cvar's spelling, and it returns true.
 */
@@ -812,6 +970,15 @@ FILE	*FS_fopen (const char *path, const char *mode);
 int		FS_rename (const char *from, const char *to);
 int		FS_remove (const char *path);
 qboolean	FS_CasePath (char *path);
+
+#define	FS_HASH_BYTES	32
+typedef struct
+{
+	byte	b[FS_HASH_BYTES];
+} fs_hash_t;		// a SHA-256
+
+qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (fs_hash.c, cached); false: none, a module's asset, or it cannot be read
+qboolean	FS_DiskFileIs (const char *path, int length, const fs_hash_t *hash);	// the file at path on disk (as FS_fopen takes it) has this length and SHA-256 (main thread)
 
 
 /*
@@ -836,6 +1003,8 @@ MISC
 
 void		Com_BeginRedirect (int target, char *buffer, int buffersize, void (*flush));
 void		Com_EndRedirect (void);
+// Source-stable (DOWNSTREAM.md): prints text once, cut at 4095 characters; its level, colour and destination are not
+// promised. It may be a macro (KPLOG_AREA, below): a module neither takes its address nor defines KPLOG_AREA.
 void 		Com_Printf (char *fmt, ...) KP_PRINTF (1, 2);
 void 		Com_DPrintf (char *fmt, ...) KP_PRINTF (1, 2);
 void		Com_PrintfEx (int area, int level, int flags, char *fmt, ...) KP_PRINTF (4, 5);	// a print with its log area and level (kplog.h)
@@ -858,10 +1027,27 @@ extern sv_loadinfo_t	sv_loadinfo;
 // the perf area's window events (kpperf.c)
 extern int		perf_on;					// perf windows are being collected this frame
 extern double	perf_game_s, perf_ref_s;	// this frame's game / renderer seconds, added by sv_main.c / cl_main.c while perf_on
-void		Perf_Init (void);
+extern double	perf_send_p32_s, perf_send_kpnp_s;	// this frame's seconds sending to each protocol's clients, added by
+												// sv_send.c while perf_on
+extern double	perf_kpnp_tick_s;					// this frame's seconds storing the KPNP tick (one for all KPNP
+												// clients), added by sv_send.c while perf_on
+extern int		perf_p32_clients, perf_kpnp_clients;	// the most slots of each in one pass of SV_SendClientMessages in
+													// this frame: connecting clients and zombies included, and a
+													// client held back for its rate (each took time)
 void		Perf_Reset (void);				// a fresh window (cl_view.c after a map load)
-void		Perf_FrameStart (void);
+void		Perf_FrameStart (float window, float hitch_ms, const char *map);	// perf_window, perf_hitch_ms, the map
 void		Perf_FrameParts (double sv, double cl);
+
+// the engine parts of the downstream modules (kpmodule.c; kpmodule.h for what each call is for)
+void		KP_ModulesStartup (void);
+void		KP_ModulesShutdown (void);
+void		KP_ModulesDefaults (void);
+void		KP_ModulesRendererLoaded (void);
+void		KP_ModulesGameFolderChanged (void);
+void		KP_ModulesAssetSourcesChanged (void);
+void		KP_ModulesMapRegistering (void);
+int			KP_ModuleCalling (void);						// for upstream's extension points, not for modules
+void		KP_ModulesAddDetach (void (*remove) (int module));
 extern double	perf_real_ms, perf_clock_ms;	// cl_main.c, frames of a running game at the real clock: their time by the performance counter, and by the client's clock
 extern double	perf_cmd_real_ms, perf_cmd_ms;	// the same for the frames that send commands, and the time the commands cover
 void		Perf_Present (double ms);		// the screen's buffer swap is over (cl_scrn.c); ms: a performance counter time
@@ -887,6 +1073,7 @@ void 		Com_Quit (void);
 int			Com_ServerState (void);		// this should have just been a cvar...
 int			Com_VersionNumber (void);	// major * 100 + minor of KP_RELEASE: 122 for "1.22.x"
 const char	*Com_VersionString (void);	// the same as text: "1.22"
+const char	*Com_ReleaseText (void);		// KP_RELEASE, with a downstream build's version suffix (kpidentity.h)
 void		Com_SetServerState (int state);
 
 unsigned	Com_BlockChecksum (void *buffer, int length);
@@ -927,7 +1114,6 @@ void Qcommon_Init (int argc, char **argv);
 void Qcommon_Frame (int msec);
 void Qcommon_Shutdown (void);
 
-#define NUMVERTEXNORMALS	162
 extern	vec3_t	bytedirs[NUMVERTEXNORMALS];
 
 // this is in the client code, but can be used for debugging from server
@@ -953,10 +1139,10 @@ struct game_export_s;
 void	Sys_UnloadGame (void);
 struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
+// the extension entry point of the game library Sys_GetGameAPI loaded (game/kp_ext.h), NULL if it has none
+kp_set_game_extensions_t	Sys_GetGameExtensionEntry (void);
 
 char	*Sys_ConsoleInput (void);
-qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
-const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
 const char	*Sys_LogDir (void);		// the folder of the log file and of crash/
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
@@ -966,6 +1152,8 @@ void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception 
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
+qboolean	Sys_FileIsRegular (FILE *f);	// the open file is a file, not a folder or a device
+int		Sys_Rename (const char *from, const char *to);	// renames a file, as rename does, but fails when to exists (0: renamed)
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_RandomBytes (void *buffer, size_t size);	// fills buffer from the system's random source
 void	Sys_AllowTaskSwitch (void);	// Com_Error calls it: the player can switch away from the game again (Windows: Alt+Tab, even with win_allowalttab 0)
@@ -983,7 +1171,13 @@ CLIENT / SERVER SYSTEMS
 void CL_Init (void);
 void CL_WriteConfiguration (void);	// config.cfg of the game directory the game started with
 void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
+void CL_SourcesChange (void);		// before the asset sources change: the sounds stop and are freed (CL_GamedirChange calls it)
+const char *CL_SourcesProblem (void);	// why a reassembly of the asset sources is refused now, or NULL
+void CL_SourcesChanged (void);		// after the asset sources have changed: frees the images; a map in play is registered again
+int CL_ReloadSounds (void);		// after a reassembly: with a map in play every named sound loads again at once; the number loaded, -1 with no map in play
 void CL_Drop (void);
+qboolean CL_KpnpPlay (const char *path);	// plays a KPNP demo file (a game path, or a full local path); false, with its line, when it cannot start
+void CL_DrawingReset (void);	// after an error's jump: no frame is being drawn
 void CL_Shutdown (void);
 void CL_Frame (int msec);
 void CL_ReadPackets (void);
@@ -993,7 +1187,6 @@ void SCR_EndLoadingPlaque (void);
 void Key_Init (void);
 void CDAudio_Stop (void);
 extern	int	scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
-void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
 int CL_LogFields (char *buf, int size);		// the client's logfmt fields for the startup event
 qboolean CL_DownloadActive (void);		// cl_parse.c: a download is running (the frame loop is then not paced)
 float CL_FrameRateLimit (void);			// the frame rate the main loop paces at (sys_win.c); 0 = no limit
@@ -1022,9 +1215,11 @@ qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also u
 qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH]);	// the local server's table into the client's; false when no server runs
 
 // playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
+#define	DEMO_SPEED_MAX	16				// the fastest playback
 qboolean	SV_DemoPlaying (void);			// the server is playing a demo file
 float		SV_DemoSpeed (void);			// 1 normal, 0 stopped (1 when no demo plays)
 float		SV_DemoTimeScale (void);		// by what the main loop's time runs for it
+float		CL_DemoTimeScale (void);		// by what the main loop's time runs for a demo: a KPNP demo's in the client, else the server's (SV_DemoTimeScale)
 void		SV_DemoSetSpeed (float speed);
 void		SV_DemoStep (void);				// plays one message and stops
 qboolean	SV_DemoStopped (void);			// stopped, or about to step
@@ -1039,3 +1234,4 @@ void		SV_DemoRewindEnd (void);
 void		SV_DemoRestart (void);
 void		SV_SendClientMessages (void);
 
+#endif // QCOMMON_QCOMMON_H

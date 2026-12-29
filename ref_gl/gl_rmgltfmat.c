@@ -79,6 +79,12 @@ static int Gltf_ImageSource (const gltf_load_t *in, const cgltf_texture_view *tv
 			path[0] = 0;
 			return 0;
 		}
+		// a file that is not there is a slot without an image (the check reports it, from the same path)
+		if (ri.FS_LoadFile (path, NULL) <= 0)
+		{
+			path[0] = 0;
+			return 0;
+		}
 		return 1;
 	}
 	if (!im->buffer_view)

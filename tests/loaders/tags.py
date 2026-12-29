@@ -13,7 +13,7 @@
 # ruff: noqa: C901, PLR0912, PLR0915, PLR2004, PLR0917, E501, FBT001
 """tags.py: the feature tags of a file (vocabulary 1): `family.feature` or `family.feature=value`, sorted and unique, with
 every count that has an engine limit put in a bucket against that limit. The limits, the flag names and the version numbers
-are read from the engine's headers (ref_gl/qfiles.h, ref_gl/q_shared.h), never typed here. A tag describes a file; it never
+are read from the engine's headers (qcommon/qfiles.h, game/q_shared.h), never typed here. A tag describes a file; it never
 decides whether the file loads. Each file is read once through bounds-checked reads: a read that fails sets the file's
 `err` and the tag `x.damaged`, and the file still gets its tags (so a damaged case is described too)."""
 
@@ -27,7 +27,7 @@ from pathlib import Path
 VOCABULARY = 1
 TAG_LEN = 96  # the longest tag, with its end
 ROOT = Path(__file__).resolve().parents[2]
-HEADERS = ("ref_gl/qfiles.h", "ref_gl/q_shared.h")
+HEADERS = ("qcommon/qfiles.h", "game/q_shared.h")
 
 # ---- the engine's own numbers ----
 

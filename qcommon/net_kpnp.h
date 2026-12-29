@@ -1,0 +1,94 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * net_kpnp.h: what the server's and the client's KPNP shells (KP-RFC 0003) give libkpnp alike: its memory, its clock,
+ * addresses in its form, the datagrams it sends and the software text of the HELLO, and the log events both write. The
+ * random bytes are each shell's own. None of these calls ends the program or leaves by Com_Error: the library calls some
+ * of them. Needs qcommon.h first.
+ */
+#ifndef NET_KPNP_H
+#define NET_KPNP_H
+
+#include "kpnp/kpnp.h"
+#include "msg_kpnp.h"
+
+// the HELLO's software text: this project's release, also in a downstream build, which announces itself only by its
+// userinfo key (KP-RFC 0001, 8.3)
+#define	NETKPNP_SOFTWARE	"Kingpin " KP_RELEASE
+
+// the extension under which a server offers its movement module and a client fetches it (qcommon/movelevel.h)
+#define	NETKPNP_EXT_MOVECODE	"KP_DRAFT_MOVECODE_1"
+// the extension a client takes up when it runs movement modules that declare their movement types and a state record
+// (qcommon/kpmovecode.h); a server whose module declares them admits no other client
+#define	NETKPNP_EXT_MOVEMODES	"KP_DRAFT_MOVE_MODES_1"
+
+// the values of a HELLO both sides state as the defaults (4.5)
+#define	NETKPNP_MTU			1200
+#define	NETKPNP_WINDOW		65536
+#define	NETKPNP_ACK_DELAY_MS	25
+
+// the library's clock, in microseconds: moved on from curtime, which the frame loop sets, and never back. Reading the
+// system clock instead would move protocol 32's clock in mid-frame.
+typedef struct
+{
+	uint64_t	now;
+	int			last;		// curtime when now was last moved; set it to curtime before the clock is first read
+} netkpnp_clock_t;
+
+// whether the library has the interface the engine was built for (kpnp/version.h): the same version, and the same
+// revision or a later one; judged once, and the console says so the first time it is not
+qboolean Netkpnp_Usable (void);
+
+// the library's memory (malloc) and random bytes (fill)
+void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd);
+kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock);
+// moves the clock on to wake without waiting; false, and the clock as it was, when wake is never or not later than it
+qboolean Netkpnp_AdvanceTo (netkpnp_clock_t *clock, kpnp_time_us wake);
+int Netkpnp_SleepMs (netkpnp_clock_t *clock, kpnp_time_us wake, int msec);	// at most msec, less when wake is sooner
+
+qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out);			// false for an address the library does not take
+void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
+void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
+
+// the extensions a side offers in its HELLO (4.7), *count of them: wide movement (KP_MOVE_WIDE_DRAFT1,
+// game/kp_move_wide.h) always, NETKPNP_EXT_MOVECODE when movecode is true, and NETKPNP_EXT_MOVEMODES when modes is true
+// too
+const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, qboolean modes, size_t *count);
+// whether the peer's HELLO names the extension name as active on the connection
+qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name);
+
+// the diagnostics a connection met, "NAME=count" each, the names without their KPNP_DIAG_ prefix (the kpnp.closed
+// event's diag on both sides); what does not fit in size bytes is left out
+void Netkpnp_DiagText (const kpnp_conn_summary *sum, char *out, int size);
+
+// the log events both sides write alike. conn is the connection's identifier, the same number on both sides.
+// kpnp.open's limits, from the peer's HELLO: what the peer accepts (mtu, rate, window, max_message, ack_delay_ms), what
+// the client can hold (client: the HELLO's on the server, the client's own on the client), and the peer's software and
+// the extensions its HELLO named (a client's: those it offers; a server's: those in use)
+void Netkpnp_HelloText (const kpnp_ev_hello *hello, const kpnp_limits *client, char *out, int size);
+// how a connection ended: "reason=finished cause=peer by_peer=1", the reason and cause by name (5.6; one this engine does
+// not name by its number), and "-" for both when closed is NULL (a connection replaced by its peer's new request)
+void Netkpnp_EndText (const kpnp_ev_closed *closed, char *out, int size);
+// the end of a kpnp.closed event: the level's map, the connection's time and bytes from the summary, and the counts
+void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *level, const msgk_counts_t *n, char *out,
+	int size);
+// a level's kpnp.level event, once, when its LEVEL was sent or received: peer_key "client" with the client's name, or
+// "server" with the server's address
+void Netkpnp_LogLevel (uint32_t conn, const char *peer_key, const char *peer, msgk_level_log_t *level);
+// a diagnostic event of the library's, as the debug event kpnp.diag (the counts are in kpnp.closed)
+void Netkpnp_LogDiag (uint32_t conn, const kpnp_ev_diag *diag);
+int Netkpnp_Ms (double from, double to);	// milliseconds from one KPLog_Time to a later one; -1 when to is 0 (not reached)
+
+#endif

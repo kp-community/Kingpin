@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include <limits.h>
 
 /*
 =============================================================================
@@ -163,9 +164,11 @@ void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t 
 
 		if (newnum == oldnum)
 		{
-			// Kingpin: closeorigin is set unless net_origin_offset is off or this is a periodic full update
+			// Kingpin: closeorigin is set unless net_origin_offset is off or this is a periodic full update (each entity
+			// every 2 s, in a frame on a 100 ms boundary, which every client is sent)
 			int		closeorigin;
-			if (net_origin_offset->value != 0 && (sv.framenum + newnum) % 20 != 0)
+			if (net_origin_offset->value != 0
+				&& (sv.time % SV_BASE_MSEC != 0 || (sv.time / SV_BASE_MSEC + newnum) % 20 != 0))
 				closeorigin = 1;
 			else
 				closeorigin = 0;	// delta update from old position
@@ -459,10 +462,49 @@ Build a client frame structure
 =============================================================================
 */
 
-byte		fatpvs[65536/8];	// 32767 is MAX_MAP_LEAFS
+static byte		*fatpvs;			// the merged visibility row: the first part of the block SV_SizeFrameBuffers makes
+static byte		*frame_areabits;	// the frames' area bits: the rest of that block
+static int		frame_pvslongs;		// the row's length in four-byte words, as the block was sized
+static int		frame_areabytes;	// the area bits' length in bytes, as the block was sized
 
 #define	SV_MAX_FRAMELEN			(MAX_MSGLEN - 8)	// a server packet's header is two sequence numbers
 #define	SV_MIN_FRAME_ENTITIES	64					// an overflowing frame is trimmed down to this many entities
+
+/*
+==================
+SV_WriteAreaBits
+
+Writes the length byte and the area bits of a svc_frame: protocol 32 carries MAX_FRAME_AREABYTES at most
+==================
+*/
+static void SV_WriteAreaBits (sizebuf_t *msg, const client_frame_t *frame)
+{
+	int		bytes;
+
+	bytes = frame->areabytes > MAX_FRAME_AREABYTES ? MAX_FRAME_AREABYTES : frame->areabytes;
+	MSG_WriteByte (msg, bytes);
+	SZ_Write (msg, frame->areabits, bytes);
+}
+
+/*
+==================
+SV_DeltaBaseHeld
+
+The shared ring still holds the entity states of the frame a client would be sent a delta from: no more states were put
+in it since that frame began than it holds. The ring position wraps, so the states are counted (svs.entities_made).
+When it does not, the console says so once a connection (a client can bring it about by acknowledging a frame it was
+never sent).
+==================
+*/
+static qboolean SV_DeltaBaseHeld (client_t *client, const client_frame_t *old)
+{
+	if (svs.entities_made - old->entities_made <= (unsigned)svs.num_client_entities)
+		return true;
+	if (!client->base_lost_told)
+		Com_Printf ("delta base for %s was overwritten: a full frame instead\n", client->name);
+	client->base_lost_told = true;
+	return false;
+}
 
 /*
 ==================
@@ -473,20 +515,23 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 {
 	client_frame_t		*frame, *oldframe;
 	int					lastframe;
+	int					framenum = SV_CLIENT_FRAME (client);	// counted at the client's update rate
 	byte				head[MAX_MSGLEN];
 	int					headsize;
 
-//Com_Printf ("%i -> %i\n", client->lastframe, sv.framenum);
+//Com_Printf ("%i -> %i\n", client->lastframe, framenum);
 	// this is the frame we are creating
-	frame = &client->frames[sv.framenum & UPDATE_MASK];
+	frame = &client->frames[framenum & UPDATE_MASK];
 
 	if (client->lastframe <= 0)
 	{	// client is asking for a retransmit
 		oldframe = NULL;
 		lastframe = -1;
 	}
-	else if (sv.framenum - client->lastframe >= (UPDATE_BACKUP - 3) )
-	{	// client hasn't gotten a good message through in a long time
+	else if ((unsigned)(framenum - client->lastframe) >= (UPDATE_BACKUP - 3)
+		|| !SV_DeltaBaseHeld (client, &client->frames[client->lastframe & UPDATE_MASK]))
+	{	// client hasn't gotten a good message through in a long time (or acknowledged a frame not sent yet),
+		// or the ring no longer holds its delta base
 //		Com_Printf ("%s: Delta request from out-of-date packet.\n", client->name);
 		oldframe = NULL;
 		lastframe = -1;
@@ -498,14 +543,12 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	}
 
 	MSG_WriteByte (msg, svc_frame);
-	MSG_WriteLong (msg, sv.framenum);
+	MSG_WriteLong (msg, framenum);
 	MSG_WriteLong (msg, lastframe);	// what we are delta'ing from
 	MSG_WriteByte (msg, client->surpressCount);	// rate dropped packets
 	client->surpressCount = 0;
 
-	// send over the areabits
-	MSG_WriteByte (msg, frame->areabytes);
-	SZ_Write (msg, frame->areabits, frame->areabytes);
+	SV_WriteAreaBits (msg, frame);
 
 	// delta encode the playerstate
 	SV_WritePlayerstateToClient (oldframe, frame, msg);
@@ -533,7 +576,96 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	// the datagram is dropped, not the frame
 	if (msg->cursize + client->datagram.cursize > msg->maxsize)
 		client->datagram.overflowed = true;
-}	// 32767 is MAX_MAP_LEAFS
+}
+
+// no frame keeps a slot of a block that is gone
+static void SV_ClearFrameAreaBits (void)
+{
+	client_t	*cl;
+	int			i;
+
+	for (cl = svs.clients; cl < svs.clients + (int)maxclients->value; cl++)
+		for (i = 0; i < UPDATE_BACKUP; i++)
+		{
+			cl->frames[i].areabits = NULL;
+			cl->frames[i].areabytes = 0;
+		}
+}
+
+/*
+============
+SV_FreeFrameBuffers
+
+Frees the block SV_SizeFrameBuffers made; no frame keeps a slot of it
+============
+*/
+void SV_FreeFrameBuffers (void)
+{
+	free (fatpvs);
+	fatpvs = frame_areabits = NULL;
+	frame_pvslongs = frame_areabytes = 0;
+	SV_ClearFrameAreaBits ();
+}
+
+/*
+============
+SV_SizeFrameBuffers
+
+Sizes the frames' area bits and the merged visibility row from the loaded map
+============
+*/
+void SV_SizeFrameBuffers (void)
+{
+	byte		*block;
+	uint64_t	total;
+	int			words, bytes;
+
+	SV_FreeFrameBuffers ();
+
+	words = (CM_NumClusters () + 31) >> 5;
+	bytes = (CM_NumAreas () + 7) >> 3;
+	total = (uint64_t)words * 4 + (uint64_t)(int)maxclients->value * UPDATE_BACKUP * bytes;
+	if (total > INT_MAX || !(block = malloc ((size_t)total)))
+		Com_Error (ERR_DROP, "not enough memory for map %s", sv.name);
+
+	fatpvs = block;
+	frame_areabits = block + words * 4;
+	frame_pvslongs = words;
+	frame_areabytes = bytes;
+	if (bytes > MAX_FRAME_AREABYTES)
+		KPLOG (LA_MAP, LL_DEBUG, "map.areabits", "map=%s bytes=%d frame=%d", KPLog_Q (sv.name), bytes,
+			MAX_FRAME_AREABYTES);
+}
+
+/*
+============
+SV_CheckFrameSizes
+
+A client load of another map replaces the collision map, so the sizes the block was made for are checked
+============
+*/
+static void SV_CheckFrameSizes (void)
+{
+	if ((CM_NumClusters () + 31) >> 5 > frame_pvslongs || (CM_NumAreas () + 7) >> 3 > frame_areabytes)
+		Com_Error (ERR_DROP, "SV_CheckFrameSizes: the collision map is not the map the frame buffers were sized for");
+}
+
+/*
+============
+SV_FrameAreaBits
+
+Points the frame at its client's slot in the block and writes the visible areas of clientarea there
+============
+*/
+static void SV_FrameAreaBits (client_t *client, client_frame_t *frame, int clientarea)
+{
+	size_t	slot;
+
+	SV_CheckFrameSizes ();
+	slot = (size_t)(client - svs.clients) * UPDATE_BACKUP + (size_t)(frame - client->frames);
+	frame->areabits = frame_areabits + slot * (size_t)frame_areabytes;
+	frame->areabytes = CM_WriteAreaBits (frame->areabits, clientarea);
+}
 
 /*
 ============
@@ -560,6 +692,7 @@ void SV_FatPVS (vec3_t org)
 	count = CM_BoxLeafnums (mins, maxs, leafs, 64, NULL);
 	if (count < 1)
 		Com_Error (ERR_FATAL, "SV_FatPVS: count < 1");
+	SV_CheckFrameSizes ();
 	longs = (CM_NumClusters()+31)>>5;
 
 	// convert leafs to clusters
@@ -584,6 +717,152 @@ void SV_FatPVS (vec3_t org)
 
 /*
 =============
+SV_FrameEvent
+
+The event an entity is sent with in a client's frame: the greater of its event in this server frame and the one the client
+kept from the server frames it was not sent (SV_KeepEvents)
+=============
+*/
+static int SV_FrameEvent (const client_t *client, int e, const edict_t *ent)
+{
+	if (e >= MAX_EDICTS || ent->s.event > client->events[e])
+		return ent->s.event;
+	return client->events[e];
+}
+
+// where a client's view is from: the eye, its area and the clusters its PHS holds (SV_ClientView)
+typedef struct
+{
+	edict_t	*clent;
+	vec3_t	org;
+	int		area;
+	byte	*phs;
+} sv_view_t;
+
+/*
+=============
+SV_FramePlayerPos
+
+The frame's player position and velocity in 32 bits (the wide position the game library gave the client, else the
+player state's own), and the eye the client sees from
+=============
+*/
+static void SV_FramePlayerPos (const client_t *client, client_frame_t *frame, vec3_t org)
+{
+	int		i;
+
+	if (!SV_MoveWidePos ((int)(client - svs.clients), &frame->pmw))
+		PM_WidenState (&frame->ps.pmove, &frame->pmw);
+	for (i=0 ; i<3 ; i++)
+		org[i] = frame->pmw.origin[i]*0.125 + frame->ps.viewoffset[i];
+}
+
+/*
+=============
+SV_ClientView
+
+The client's view for this frame: the frame's player state and area bits, and the merged PVS (fatpvs) of its eye
+=============
+*/
+static void SV_ClientView (client_t *client, client_frame_t *frame, sv_view_t *v)
+{
+	int		leafnum;
+
+	v->clent = client->edict;
+
+	// grab the current player_state_t, and the eye for the client's PVS
+	frame->ps = v->clent->client->ps;
+	SV_FramePlayerPos (client, frame, v->org);
+
+	leafnum = CM_PointLeafnum (v->org);
+	v->area = CM_LeafArea (leafnum);
+
+	// calculate the visible areas
+	SV_FrameAreaBits (client, frame, v->area);
+
+	SV_FatPVS (v->org);
+	v->phs = CM_ClusterPHS (CM_LeafCluster (leafnum));
+}
+
+/*
+=============
+SV_EntityShown
+
+Whether the client's view shows the entity, with the event it is sent with (which alone can make it shown)
+=============
+*/
+static qboolean SV_EntityShown (const sv_view_t *v, const edict_t *ent, int event)
+{
+	int		i, l;
+	byte	*bitvector;
+
+	// ignore ents without visible models
+	if (ent->svflags & SVF_NOCLIENT)
+		return false;
+
+	// ignore ents without visible models unless they have an effect
+	if (!ent->s.num_parts && !ent->s.modelindex && !ent->s.effects && !ent->s.sound && !event)
+		return false;
+
+	// ignore if not touching a PV leaf
+	if (ent == v->clent)
+		return true;
+
+	// check area
+	if (!CM_AreasConnected (v->area, ent->areanum))
+	{	// doors can legally straddle two areas, so
+		// we may need to check another one
+		if (!ent->areanum2
+			|| !CM_AreasConnected (v->area, ent->areanum2))
+			return false;		// blocked by a door
+	}
+
+	// beams check the PHS, everything else the PVS
+	// FIXME: if an ent has a model and a sound, but isn't
+	// in the PVS, only the PHS, clear the model
+	if (ent->s.renderfx & RF_BEAM)
+		bitvector = v->phs;
+	else
+		bitvector = fatpvs;
+
+	if (ent->num_clusters == -1)
+	{	// too many leafs for individual check, go by headnode
+		if (!CM_HeadnodeVisible (ent->headnode, bitvector))
+			return false;
+	}
+	else
+	{	// check individual leafs
+		for (i=0 ; i < ent->num_clusters ; i++)
+		{
+			l = ent->clusternums[i];
+			if (bitvector[l >> 3] & (1 << (l&7) ))
+				break;
+		}
+		if (i == ent->num_clusters)
+			return false;		// not visible
+	}
+
+	if (!(ent->s.renderfx & RF_BEAM) && !ent->s.modelindex && !ent->s.num_parts)
+	{	// don't send sounds if they will be attenuated away
+		vec3_t	delta;
+		float	len;
+
+		VectorSubtract (v->org, ent->s.origin, delta);
+		len = VectorLength (delta);
+		if (len > 400)
+			return false;
+	}
+	return true;
+}
+
+// kpded2's GMF_CLIENTNOENTS: the game asked for no entities for this client (a spectator not allowed to watch)
+static qboolean SV_NoEntities (const edict_t *clent)
+{
+	return (svs.game_features & GMF_CLIENTNOENTS) && SV_GCLIENT_EXT (clent)->noents;
+}
+
+/*
+=============
 SV_BuildClientFrame
 
 Decides which entities are going to be visible to the client, and
@@ -592,132 +871,46 @@ copies off the playerstat and areabits.
 */
 void SV_BuildClientFrame (client_t *client)
 {
-	int		e, i;
-	vec3_t	org;
+	int		e, event;
 	edict_t	*ent;
-	edict_t	*clent;
 	client_frame_t	*frame;
 	entity_state_t	*state;
-	int		l;
-	int		clientarea, clientcluster;
-	int		leafnum;
-	byte	*clientphs;
-	byte	*bitvector;
+	sv_view_t	view;
 
-	clent = client->edict;
-	if (!clent->client)
+	if (!client->edict->client)
 		return;		// not in game yet
 
-#if 0
-	numprojs = 0; // no projectiles yet
-#endif
-
 	// this is the frame we are creating
-	frame = &client->frames[sv.framenum & UPDATE_MASK];
+	frame = &client->frames[SV_CLIENT_FRAME (client) & UPDATE_MASK];
 
 	frame->senttime = svs.realtime; // save it for ping calc later
 
-	// find the client's PVS
-	for (i=0 ; i<3 ; i++)
-		org[i] = clent->client->ps.pmove.origin[i]*0.125 + clent->client->ps.viewoffset[i];
-
-	leafnum = CM_PointLeafnum (org);
-	clientarea = CM_LeafArea (leafnum);
-	clientcluster = CM_LeafCluster (leafnum);
-
-	// calculate the visible areas
-	frame->areabytes = CM_WriteAreaBits (frame->areabits, clientarea);
-
-	// grab the current player_state_t
-	frame->ps = clent->client->ps;
-
-
-	SV_FatPVS (org);
-	clientphs = CM_ClusterPHS (clientcluster);
+	SV_ClientView (client, frame, &view);
 
 	// build up the list of visible entities
 	frame->num_entities = 0;
 	frame->first_entity = svs.next_client_entities;
+	frame->entities_made = svs.entities_made;
 
-	// kpded2's GMF_CLIENTNOENTS: the game asked for no entities for this client (a spectator not allowed to watch)
-	if ((svs.game_features & GMF_CLIENTNOENTS) && SV_GCLIENT_EXT (clent)->noents)
+	if (SV_NoEntities (view.clent))
 		return;
 
 	for (e=1 ; e<ge->num_edicts ; e++)
 	{
 		ent = EDICT_NUM(e);
-
-		// ignore ents without visible models
-		if (ent->svflags & SVF_NOCLIENT)
+		event = SV_FrameEvent (client, e, ent);
+		if (!SV_EntityShown (&view, ent, event))
 			continue;
-
-		// ignore ents without visible models unless they have an effect
-		if (!ent->s.num_parts && !ent->s.modelindex && !ent->s.effects && !ent->s.sound
-			&& !ent->s.event)
-			continue;
-
-		// ignore if not touching a PV leaf
-		if (ent != clent)
-		{
-			// check area
-			if (!CM_AreasConnected (clientarea, ent->areanum))
-			{	// doors can legally straddle two areas, so
-				// we may need to check another one
-				if (!ent->areanum2
-					|| !CM_AreasConnected (clientarea, ent->areanum2))
-					continue;		// blocked by a door
-			}
-
-			// beams check the PHS, everything else the PVS
-			// FIXME: if an ent has a model and a sound, but isn't
-			// in the PVS, only the PHS, clear the model
-			if (ent->s.renderfx & RF_BEAM)
-				bitvector = clientphs;
-			else
-				bitvector = fatpvs;
-
-			if (ent->num_clusters == -1)
-			{	// too many leafs for individual check, go by headnode
-				if (!CM_HeadnodeVisible (ent->headnode, bitvector))
-					continue;
-			}
-			else
-			{	// check individual leafs
-				for (i=0 ; i < ent->num_clusters ; i++)
-				{
-					l = ent->clusternums[i];
-					if (bitvector[l >> 3] & (1 << (l&7) ))
-						break;
-				}
-				if (i == ent->num_clusters)
-					continue;		// not visible
-			}
-
-			if (!(ent->s.renderfx & RF_BEAM) && !ent->s.modelindex && !ent->s.num_parts)
-			{	// don't send sounds if they will be attenuated away
-				vec3_t	delta;
-				float	len;
-
-				VectorSubtract (org, ent->s.origin, delta);
-				len = VectorLength (delta);
-				if (len > 400)
-					continue;
-			}
-		}
-
-#if 0
-		if (SV_AddProjectileUpdate(ent))
-			continue; // added as a special projectile
-#endif
 
 		// add it to the circular client_entities array
-		state = &svs.client_entities[svs.next_client_entities%svs.num_client_entities];
+		state = &svs.client_entities[svs.next_client_entities];
 		if (ent->s.number != e)
 		{
 			Com_DPrintf ("FIXING ENT->S.NUMBER!!!\n");
 			ent->s.number = e;
 		}
 		*state = ent->s;
+		state->event = event;
 
 		// don't mark players missiles as solid
 		if (ent->owner == client->edict)
@@ -725,15 +918,88 @@ void SV_BuildClientFrame (client_t *client)
 
 		// kpded2's GMF_CLIENTPOV: the player this client looks through (eyecam chase) is sent without a model, so it is not in the
 		// way of the view; its sounds, effects and events stay. Not solid, so its name is not shown under the crosshair
-		if ((svs.game_features & GMF_CLIENTPOV) && e == SV_GCLIENT_EXT (clent)->pov + 1 && ent != clent)
+		if ((svs.game_features & GMF_CLIENTPOV) && e == SV_GCLIENT_EXT (view.clent)->pov + 1 && ent != view.clent)
 		{
 			state->modelindex = 0;
 			state->num_parts = 0;
 			state->solid = 0;
 		}
 
-		svs.next_client_entities++;
+		svs.next_client_entities = (svs.next_client_entities + 1) % svs.num_client_entities;
 		frame->num_entities++;
+	}
+	svs.entities_made += frame->num_entities;
+	memset (client->events, 0, sizeof(client->events));		// the kept events went out with this frame
+}
+
+/*
+=============
+SV_BuildClientView
+
+The entities SV_BuildClientFrame would put in the client's frame, by number only, in rising order and below limit
+(numbers holds limit); the frame gets the area bits and the player state. For a client whose entities' states are read from
+elsewhere (KPNP's tick rows): no state is copied and the frame keeps no entities. Returns the count.
+=============
+*/
+int SV_BuildClientView (client_t *client, client_frame_t *frame, int limit, int *numbers)
+{
+	int		e, count;
+	edict_t	*ent;
+	sv_view_t	view;
+
+	if (!client->edict->client)
+		return 0;		// not in game yet
+
+	SV_ClientView (client, frame, &view);
+	frame->num_entities = 0;
+	if (SV_NoEntities (view.clent))
+		return 0;
+
+	count = 0;
+	for (e=1 ; e<ge->num_edicts && e<limit ; e++)
+	{
+		ent = EDICT_NUM(e);
+		if (SV_EntityShown (&view, ent, SV_FrameEvent (client, e, ent)))
+			numbers[count++] = e;
+	}
+	memset (client->events, 0, sizeof(client->events));
+	return count;
+}
+
+/*
+==================
+SV_KeepEvents
+
+Each server frame, after the clients due were sent their frames and before the entities' events are cleared: a spawned
+client not due in this frame keeps the greatest event of each entity for its next frame
+==================
+*/
+void SV_KeepEvents (void)
+{
+	int			i, e, num_edicts;
+	client_t	*cl;
+	edict_t		*ent;
+
+	if (svs.frame_msec == SV_BASE_MSEC)
+		return;		// every client is sent every frame
+
+	num_edicts = ge->num_edicts < MAX_EDICTS ? ge->num_edicts : MAX_EDICTS;
+	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
+	{
+		if (cl->state != cs_spawned || SV_CLIENT_DUE (cl))
+			continue;
+		if ((svs.game_features & GMF_CLIENTNOENTS) && SV_GCLIENT_EXT (cl->edict)->noents)
+		{	// it is sent no entities: what it kept goes too
+			memset (cl->events, 0, sizeof(cl->events));
+			continue;
+		}
+
+		for (e=1 ; e<num_edicts ; e++)
+		{
+			ent = EDICT_NUM(e);
+			if (ent->inuse && ent->s.event > cl->events[e])
+				cl->events[e] = (byte)ent->s.event;
+		}
 	}
 }
 

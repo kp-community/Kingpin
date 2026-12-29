@@ -16,6 +16,7 @@ See the GNU General Public License for more details.
 // hashed by section into the digest. Linked into kphost, and built as a renderer library the engine loads
 // (tests/README.md, "The real engine")
 #include "../replay/refrec.h"
+#include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
 #include "host.h"
 #include "nullanim.h"
@@ -330,19 +331,39 @@ static void Entities (const refdef_t *fd)
 			ent_text.p + ent_start[order[i]]);
 }
 
+static const entity_t	*last_entities;		// the last RenderFrame's list and its length
+static int				last_num_entities;
+
+const entity_t *Null_SceneEntities (int *count)
+{
+	*count = last_num_entities;
+	return last_entities;
+}
+
 static void Null_RenderFrame (refdef_t *fd)
 {
 	rr_buf_t	*b;
 	int			i;
 
 	world_frames++;
+	last_entities = fd->entities;
+	last_num_entities = fd->num_entities;
 	b = &sections[SEC_REFDEF];
 	RR_Printf (b, "refdef");
 	RR_PutStruct (b, rr_refdef_fields, fd, HandleOf, NULL);
 	if (fd->areabits)
 	{
+		// with the host's areabytes cap the run is areabytes long (0: the original 32), and its length is printed
+		int		bytes = RR_AREABITS;
+
+		if (ri.caps & REFEX_HOST_AREABYTES)
+		{
+			RR_Printf (b, " areabytes=%d", fd->areabytes);
+			if (fd->areabytes)
+				bytes = fd->areabytes;
+		}
 		RR_Printf (b, " areabits=");
-		for (i = 0; i < RR_AREABITS; i++)
+		for (i = 0; i < bytes; i++)
 			RR_Printf (b, "%02x", fd->areabits[i]);
 	}
 	RR_Printf (b, "\n");
@@ -553,8 +574,16 @@ static void Null_AddFogBrush (void *pos, float f)
 	RR_Printf (&sections[SEC_CALLS], "AddFogBrush %.9g,%.9g,%.9g %.9g\n", v[0], v[1], v[2], f);
 }
 
+static float	scale_2d;
+
+float Null_Scale2D (void)
+{
+	return scale_2d;
+}
+
 static void Null_Set2DScale (float s)
 {
+	scale_2d = s;
 	RR_Printf (&sections[SEC_2D], "Set2DScale %.9g\n", s);
 }
 
@@ -570,6 +599,86 @@ static void Null_SetEntityAnims (const ranim_req_t *reqs, int count)
 	RR_Printf (&sections[SEC_ANIMS], "SetEntityAnims %d\n", count);
 	for (i = 0; i < count; i++)
 		StructLine (SEC_ANIMS, "anim", i, rr_anim_fields, &reqs[i], NULL);
+}
+
+// SetEntityPoses: the scene's poses, each piece, pose and reference as a line of its own fields
+static void Null_SetEntityPoses (const rposes_t *poses)
+{
+	int		i;
+
+	if (!poses || poses->size < (int)(offsetof (rposes_t, refs) + sizeof (poses->refs)))
+	{
+		RR_Printf (&sections[SEC_ANIMS], "SetEntityPoses none\n");
+		return;
+	}
+	RR_Printf (&sections[SEC_ANIMS], "SetEntityPoses %d %d %d\n", poses->num_pieces, poses->num_poses, poses->num_refs);
+	for (i = 0; i < poses->num_pieces; i++)
+		StructLine (SEC_ANIMS, "pp", i, rr_pose_piece_fields, &poses->pieces[i], NULL);
+	for (i = 0; i < poses->num_poses; i++)
+		StructLine (SEC_ANIMS, "pose", i, rr_pose_fields, &poses->poses[i], NULL);
+	for (i = 0; i < poses->num_refs; i++)
+		StructLine (SEC_ANIMS, "pref", i, rr_pose_ref_fields, &poses->refs[i], NULL);
+}
+
+// the one model the null renderer can pose: four points on two pieces, two frames, and one join of the pieces
+#define POSE_POINTS		4
+#define POSE_FRAMES		2
+
+static const float			pose_points[POSE_POINTS][3] = { { 0, 0, 0 }, { 8, 0, 0 }, { 0, 0, 8 }, { 8, 0, 8 } };
+static const signed char	pose_piece[POSE_POINTS] = { 0, 0, 1, 1 };
+static const rpose_join_t	pose_join = { 0, 1, 2, { 4, 0, 4 } };
+
+// the binding of a model's points (NULL clears it): kept when it is for this model and its points, else refused
+static int Null_SetModelPoseBinding (struct model_s *model, const rpose_binding_t *binding)
+{
+	int		i, kept;
+
+	if (!model)
+	{
+		RR_Printf (&sections[SEC_CALLS], "SetModelPoseBinding null\n");
+		return 0;
+	}
+	kept = !binding || (binding->size >= (int)(offsetof (rpose_binding_t, weights) + sizeof (binding->weights))
+		&& binding->handle == (unsigned)HandleOf (RR_MODEL, model) && binding->num_points == POSE_POINTS && binding->pieces
+		&& binding->weights);
+	RR_Printf (&sections[SEC_CALLS], "SetModelPoseBinding m%d", HandleOf (RR_MODEL, model));
+	if (binding && kept)
+		for (i = 0; i < POSE_POINTS; i++)
+			RR_Printf (&sections[SEC_CALLS], " %d,%d,%d,%d/%d,%d,%d,%d", binding->pieces[i][0], binding->pieces[i][1],
+				binding->pieces[i][2], binding->pieces[i][3], binding->weights[i][0], binding->weights[i][1],
+				binding->weights[i][2], binding->weights[i][3]);
+	else if (binding)
+		RR_Printf (&sections[SEC_CALLS], " handle %u points %d", binding->handle, binding->num_points);
+	RR_Printf (&sections[SEC_CALLS], " -> %d\n", kept);
+	return kept;
+}
+
+// the model as a frame shows it: the fixed model for any model of the host, and its join. A frame outside its two or a
+// backlerp outside 0 to 1 refuses; with models it cannot use give the points and no joins, as the renderer does
+static int Null_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out)
+{
+	int		ok;
+
+	ok = query && out && query->size >= (int)(offsetof (rpose_query_t, with) + sizeof (query->with))
+		&& out->size >= (int)(offsetof (rpose_points_t, joins) + sizeof (out->joins)) && query->model
+		&& query->frame >= 0 && query->frame < POSE_FRAMES && query->oldframe >= 0 && query->oldframe < POSE_FRAMES
+		&& query->backlerp >= 0 && query->backlerp <= 1;
+	RR_Printf (&sections[SEC_CALLS], "ModelPosePoints m%d", ok ? HandleOf (RR_MODEL, query->model) : 0);
+	if (ok)
+		RR_Printf (&sections[SEC_CALLS], " %d %d %.9g with %d", query->frame, query->oldframe, query->backlerp,
+			query->num_with);
+	RR_Printf (&sections[SEC_CALLS], " -> %d\n", ok);
+	if (!ok)
+		return 0;
+	out->handle = (unsigned)HandleOf (RR_MODEL, query->model);
+	out->num_points = POSE_POINTS;
+	out->points = pose_points;
+	out->piece = pose_piece;
+	out->num_pieces = 2;
+	out->num_frames = POSE_FRAMES;
+	out->num_joins = query->num_with < 0 || query->num_with > RPOSE_MAX_WITH || (query->num_with && !query->with) ? 0 : 1;
+	out->joins = out->num_joins ? &pose_join : NULL;
+	return 1;
 }
 
 static void Null_DrawCharColor (int x, int y, int num, const float *rgb)
@@ -588,6 +697,33 @@ static void Null_DrawPicColor (int x, int y, char *name, const float *rgba)
 {
 	RR_Printf (&sections[SEC_2D], "DrawPicColor %d %d %.9g,%.9g,%.9g,%.9g ", x, y, rgba[0], rgba[1], rgba[2], rgba[3]);
 	EndName (SEC_2D, name);
+}
+
+// "Draw2DQuads <name> <count> <flags>", then a "q2d <i> x,y s,t r,g,b,a" line for each vertex; verts NULL is null
+static void Null_Draw2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags)
+{
+	const r2dvert_t	*v;
+	int				i;
+
+	RR_Printf (&sections[SEC_2D], "Draw2DQuads ");
+	RR_PutString (&sections[SEC_2D], name);
+	RR_Printf (&sections[SEC_2D], " %d %u%s\n", count, flags, verts ? "" : " null");
+	for (i = 0; verts && i / 4 < count; i++)
+	{
+		v = &verts[i];
+		RR_Printf (&sections[SEC_2D], "q2d %d %.9g,%.9g %.9g,%.9g %.9g,%.9g,%.9g,%.9g\n", i, v->x, v->y, v->s, v->t,
+			v->rgba[0], v->rgba[1], v->rgba[2], v->rgba[3]);
+	}
+}
+
+// rgba NULL is null
+static void Null_DrawCharStyle (int x, int y, int num, const float *rgba, unsigned style)
+{
+	RR_Printf (&sections[SEC_2D], "DrawCharStyle %d %d %d ", x, y, num);
+	if (rgba)
+		RR_Printf (&sections[SEC_2D], "%.9g,%.9g,%.9g,%.9g %u\n", rgba[0], rgba[1], rgba[2], rgba[3], style);
+	else
+		RR_Printf (&sections[SEC_2D], "null %u\n", style);
 }
 
 static void Null_FillExports (refexport_t *re)
@@ -632,6 +768,11 @@ static void Null_FillExports (refexport_t *re)
 	re->LogFields = Null_LogFields;
 	re->DrawPicColor = Null_DrawPicColor;
 	re->FreeImages = Null_FreeImages;
+	re->Draw2DQuads = Null_Draw2DQuads;
+	re->DrawCharStyle = Null_DrawCharStyle;
+	re->SetEntityPoses = Null_SetEntityPoses;
+	re->SetModelPoseBinding = Null_SetModelPoseBinding;
+	re->ModelPosePoints = Null_ModelPosePoints;
 }
 
 // the extended interface's entry point (ref_ex.h), as the engine loads a renderer; kphost calls it too

@@ -14,16 +14,22 @@ See the GNU General Public License for more details.
 */
 // the stub game: a small game library written from game/game.h for the tests (no game's own code). Clients connect,
 // take a name and a skin from their userinfo, enter the game, move with the engine's Pmove and chat. On a map the game
-// sets a status bar. Without a scene, the map's first inline model turns and slides back and forth, so every server
-// frame changes something, the status bar's numbers change each frame and the game centre-prints every two seconds, so
-// the client draws its HUD. With a scene (tests/README.md, "The client scenes") nothing moves by itself: the scene's
-// sv lines say what the game does at which server frame of each map.
+// sets a status bar. Without a scene, the map's first inline model (when its entities name one) turns and slides back
+// and forth, so every server frame changes something, the status bar's numbers change each frame and the game
+// centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
+// nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
+// server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
+#include "../../game/kp_object_bounds.h"
+#include "../../game/kp_collision.h"
+#include "../../game/kp_file.h"
+#include "../../game/kp_move_wide.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
 #define TAG_LEVEL	766		// freed at each map
+#define MAX_BOUNDS	0x800	// the game's bounds array, as large as the server fills (Kingpin 1.21's size)
 #define CENTER_FRAMES	20		// a centre print every 20 server frames
 // the messages the game writes itself (qcommon/qcommon.h): the muzzle flashes, a temporary entity, the layout string,
 // the inventory's counts and text for the client's command buffer
@@ -44,22 +50,39 @@ static char statusbar[] =
 	"xl 8 yt 64 picn /pics/gen_icon.tga "
 	"if 14 xr -64 yt 40 num 3 14 endif";
 
+// a client as a game lays it out (game.h): ps and ping, which the engine reads, then the game-feature fields; the server
+// writes framerate under GMF_VARIABLE_FPS (and reads pov, team and noents only under bits the stub never sets)
 typedef struct
 {
-	struct gclient_s	base;		// what the engine reads: ps, ping
-	char				name[16];
+	player_state_t		ps;
+	int					ping;
+	gclient_features_t	features;
 } game_client_t;
+_Static_assert (offsetof (game_client_t, ping) == offsetof (struct gclient_s, ping), "ping where the engine reads it");
+_Static_assert (offsetof (game_client_t, features) == offsetof (struct gclient_s, ping) + sizeof (int),
+	"the game-feature fields straight after ping");
+// the hash files' trace lines hold the size the game allocates for its clients (gi TagMalloc)
+_Static_assert (sizeof(game_client_t) == sizeof(struct gclient_s) + 16,
+	"the traces hold the clients' size: gclient_s and 16 bytes");
 
 static game_import_t	gi;
 static game_export_t	ge;
-// what cmdlog told of each client (not in game_client_t: the engine's trace holds the size the game allocates for it)
+// what cmdlog told of each client, and each client's name (not in game_client_t: the engine's trace holds the size the
+// game allocates for it)
 static struct { short forward, side, up; byte buttons; } cmdlast[64];
+static char				names[64][16];
+static int				scene_features;	// the scene's `features N` line: the feature bits the game sets in its Init (0: none)
+static int				features;		// the feature bits the game set in g_features (Game_SetFeatures)
 static int				cmdlog;			// the scene's `cmdlog 1` line: the moves and impulses of the client's commands are told to it and team chat is marked
+static int				guns;			// the scene's `guns 1` line: a client's attack fires a shot (Game_Shoot)
+static byte				attacklast[64];	// each client's buttons at its last command, for guns
 static edict_t			*edicts;
 static game_client_t	*clients;
 static int				maxclients;
 static int				framenum;
-static int				numbounds;
+static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this map
+static void				*bounds[MAX_BOUNDS];
+static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
 static edict_t			*mover;
 static edict_t			*pm_passent;
 static int				ammo_icon;
@@ -67,6 +90,18 @@ static int				ammo_icon;
 static game_client_t *Client (edict_t *ent)
 {
 	return &clients[ent - edicts - 1];
+}
+
+static char *Name (edict_t *ent)
+{
+	return names[(ent - edicts) & 63];
+}
+
+// GMF_VARIABLE_FPS: `framerate ENT N`, the frames a second the server sends the client, as it wrote them
+static void PrintRate (edict_t *ent)
+{
+	if (features & GMF_VARIABLE_FPS)
+		(gi.dprintf) ("framerate %d %d\n", (int)(ent - edicts), Client (ent)->features.framerate);
 }
 
 // where a client starts: the origin and the move type
@@ -84,6 +119,317 @@ static void Place (edict_t *ent)
 /*
 ==============================================================================
 
+WIDE MOVEMENT
+
+The extension KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h), when the server offers it. A scene's wide line asks for the
+next level to be declared wide, with its bounds; on a wide level the clients move through the extension's Pmove, each
+with its wide state kept here, and a wideprobe line runs the extension's probe checklist. A classic level takes the
+classic path.
+
+==============================================================================
+*/
+
+static void Game_LogCommand (edict_t *ent, usercmd_t *ucmd);
+
+static const kp_move_wide_draft1_t	*wide;				// the server's table, or NULL
+static kp_move_wide_level_t			wide_bounds;		// the wide line's bounds
+static qboolean						wide_pending;		// a wide line asked for the next level
+static qboolean						level_wide;			// DeclareLevel answered OK for this level
+static kp_move_wide_state_t			wide_state[MAX_CLIENTS];	// each client's, on a wide level
+
+static int Wide_Slot (edict_t *ent)
+{
+	return (int)(ent - edicts) - 1;
+}
+
+// a trace record of the extension from the game's trace
+static void Wide_Record (const trace_t *tr, kp_move_wide_trace_t *out)
+{
+	int		i;
+
+	out->allsolid = tr->allsolid ? 1 : 0;
+	out->startsolid = tr->startsolid ? 1 : 0;
+	out->fraction = tr->fraction;
+	for (i = 0; i < 3; i++)
+	{
+		out->endpos[i] = tr->endpos[i];
+		out->normal[i] = tr->plane.normal[i];
+	}
+	out->dist = tr->plane.dist;
+	out->surface_flags = tr->surface ? tr->surface->flags : 0;
+	out->contents = tr->contents;
+	out->entity = tr->ent ? (int32_t)(tr->ent - edicts) : KP_MOVE_WIDE_NO_ENTITY;
+}
+
+// the world's callbacks: the game's trace (as Game_PmTrace, the moving client being user) and its point contents
+static void KP_EXT_CALL Wide_Trace (void *user, const float start[3], const float mins[3], const float maxs[3],
+	const float end[3], kp_move_wide_trace_t *out)
+{
+	trace_t	tr = gi.trace ((float *)start, (float *)mins, (float *)maxs, (float *)end, (edict_t *)user, MASK_PLAYERSOLID);
+
+	Wide_Record (&tr, out);
+}
+
+static int32_t KP_EXT_CALL Wide_Contents (void *user, const float point[3])
+{
+	return gi.pointcontents ((float *)point);
+}
+
+// the fields of the player state a wide library keeps in ps.pmove, into its wide state and back
+static void Wide_FromPs (kp_move_wide_state_t *w, const pmove_state_t *ps)
+{
+	int		i;
+
+	w->pm_type = ps->pm_type;
+	w->pm_flags = ps->pm_flags;
+	w->pm_time = ps->pm_time;
+	w->gravity = ps->gravity;
+	w->runscale = ps->runscale;
+	for (i = 0; i < 3; i++)
+		w->delta_angles[i] = ps->delta_angles[i];
+}
+
+static void Wide_ToPs (const kp_move_wide_state_t *w, pmove_state_t *ps)
+{
+	int		i;
+
+	ps->pm_type = (pmtype_t)w->pm_type;
+	ps->pm_flags = w->pm_flags;
+	ps->pm_time = w->pm_time;
+	ps->gravity = w->gravity;
+	for (i = 0; i < 3; i++)
+		ps->delta_angles[i] = w->delta_angles[i];
+}
+
+// a move's input: the client's wide state with the fields ps.pmove keeps, and the command
+static void Wide_Input (edict_t *ent, const usercmd_t *ucmd, kp_pmove_wide_t *pm)
+{
+	int		i;
+
+	memset (pm, 0, sizeof(*pm));
+	pm->s = wide_state[Wide_Slot (ent)];
+	Wide_FromPs (&pm->s, &ent->client->ps.pmove);
+	if (!ucmd)
+		return;
+	for (i = 0; i < 3; i++)
+		pm->cmd.angles[i] = ucmd->angles[i];
+	pm->cmd.forwardmove = ucmd->forwardmove;
+	pm->cmd.sidemove = ucmd->sidemove;
+	pm->cmd.upmove = ucmd->upmove;
+	pm->cmd.msec = ucmd->msec;
+	pm->cmd.buttons = ucmd->buttons;
+	pm->cmd.impulse = ucmd->impulse;
+	pm->cmd.lightlevel = ucmd->lightlevel;
+}
+
+// the client's wide position, given to the server: `wide setpos SLOT STATUS`
+static void Wide_SetPos (edict_t *ent)
+{
+	int		slot = Wide_Slot (ent);
+
+	(gi.dprintf) ("wide setpos %d %d\n", slot, (int)wide->SetPos (slot, &wide_state[slot].pos));
+}
+
+// a client enters a wide level: its wide state from its player state
+static void Wide_Begin (edict_t *ent)
+{
+	kp_move_wide_state_t	*w = &wide_state[Wide_Slot (ent)];
+	pmove_state_t			*ps = &ent->client->ps.pmove;
+	int						i;
+
+	memset (w, 0, sizeof(*w));
+	Wide_FromPs (w, ps);
+	for (i = 0; i < 3; i++)
+	{
+		w->pos.origin[i] = ps->origin[i];
+		w->pos.velocity[i] = ps->velocity[i];
+	}
+	Wide_SetPos (ent);
+}
+
+// the game put a client at its origin (teleport, ps origin): standing still there
+static void Wide_Place (edict_t *ent)
+{
+	kp_move_wide_state_t	*w = &wide_state[Wide_Slot (ent)];
+	int						i;
+
+	for (i = 0; i < 3; i++)
+	{
+		w->pos.origin[i] = (int32_t)(ent->s.origin[i] * 8);
+		w->pos.velocity[i] = 0;
+	}
+	Wide_SetPos (ent);
+}
+
+// a client's command on a wide level, as Game_ClientThink's classic move; a move the extension refuses leaves the
+// player where it was
+static void Wide_Think (edict_t *ent, usercmd_t *ucmd)
+{
+	gclient_t				*client = ent->client;
+	kp_pmove_wide_t			pm;
+	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
+	int						i, status;
+
+	Wide_Input (ent, ucmd, &pm);
+	status = wide->Pmove (Wide_Slot (ent), &pm, &move_world);
+	if (cmdlog)
+		Game_LogCommand (ent, ucmd);
+	if (status != KP_MOVE_WIDE_OK)
+		return;
+	wide_state[Wide_Slot (ent)] = pm.s;
+	Wide_ToPs (&pm.s, &client->ps.pmove);		// the client predicts from them
+	for (i = 0; i < 3; i++)
+	{
+		ent->s.origin[i] = pm.s.pos.origin[i] * 0.125f;
+		client->ps.viewangles[i] = pm.viewangles[i];
+	}
+	client->ps.viewoffset[2] = pm.viewheight;
+	gi.linkentity (ent);
+}
+
+// the wide line's declaration, at the end of SpawnEntities: a declaration with mins equal to maxs and one with a bound
+// out of range first, then the line's; `wide declare EQUAL RANGE STATUS`, the three answers
+static void Wide_Declare (void)
+{
+	kp_move_wide_level_t	bad;
+	int						equal, range, status;
+
+	if (!wide_pending)
+		return;
+	wide_pending = false;
+	if (!wide)
+	{
+		(gi.dprintf) ("wide declare: no table\n");
+		return;
+	}
+	bad = wide_bounds;
+	bad.maxs[0] = bad.mins[0];
+	equal = wide->DeclareLevel (&bad);
+	bad = wide_bounds;
+	bad.maxs[0] = KP_MOVE_WIDE_BOUND + 1;
+	range = wide->DeclareLevel (&bad);
+	status = wide->DeclareLevel (&wide_bounds);
+	level_wide = status == KP_MOVE_WIDE_OK;
+	(gi.dprintf) ("wide declare %d %d %d\n", equal, range, status);
+}
+
+// ---- the probe (wideprobe): `wideprobe CHECK STATUS ok`, or FAIL when the status is not the one the rules give ----
+
+static int						probe_inner;		// what a Pmove called from inside a Trace answered
+static kp_pmove_wide_t			probe_inner_pm;
+static kp_move_wide_world_t		probe_world;
+
+static void Probe_Line (const char *check, int status, int expect)
+{
+	(gi.dprintf) ("wideprobe %s %d %s\n", check, status, status == expect ? "ok" : "FAIL");
+}
+
+// a Trace that names an entity the server has not got
+static void KP_EXT_CALL Probe_FarTrace (void *user, const float start[3], const float mins[3], const float maxs[3],
+	const float end[3], kp_move_wide_trace_t *out)
+{
+	Wide_Trace (user, start, mins, maxs, end, out);
+	out->entity = 5000;
+}
+
+// a Trace that calls Pmove, once
+static void KP_EXT_CALL Probe_InsideTrace (void *user, const float start[3], const float mins[3], const float maxs[3],
+	const float end[3], kp_move_wide_trace_t *out)
+{
+	if (probe_inner < 0)
+		probe_inner = wide->Pmove (-1, &probe_inner_pm, &probe_world);
+	Wide_Trace (user, start, mins, maxs, end, out);
+}
+
+// the checks of a wide level's SetPos (the probe's client is ent, slot slot)
+static void Probe_SetPos (edict_t *ent, int slot)
+{
+	kp_move_wide_pos_t	pos;
+	int					empty;
+
+	memset (&pos, 0, sizeof(pos));
+	Probe_Line ("setpos_minus1", wide->SetPos (-1, &pos), KP_MOVE_WIDE_BAD_CLIENT);
+	Probe_Line ("setpos_maxclients", wide->SetPos (maxclients, &pos), KP_MOVE_WIDE_BAD_CLIENT);
+	for (empty = 0; empty < maxclients && edicts[empty + 1].inuse; empty++)
+		;
+	if (empty < maxclients)
+		Probe_Line ("setpos_empty", wide->SetPos (empty, &pos), KP_MOVE_WIDE_BAD_CLIENT);
+	else
+		(gi.dprintf) ("wideprobe setpos_empty skipped\n");
+	Probe_Line ("setpos_null", wide->SetPos (slot, NULL), KP_MOVE_WIDE_BAD_VALUE);
+	pos.origin[0] = 0x7fffffff;		// past any bound a level can declare
+	Probe_Line ("setpos_outside", wide->SetPos (slot, &pos), KP_MOVE_WIDE_OK);
+	Wide_SetPos (ent);				// its own position again
+}
+
+// the checks of a wide level's Pmove
+static void Probe_Pmove (edict_t *ent, int slot)
+{
+	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents }, bad;
+	kp_pmove_wide_t			pm;
+	int						status;
+
+	Wide_Input (ent, NULL, &pm);
+	Probe_Line ("pmove_null_pm", wide->Pmove (-1, NULL, &move_world), KP_MOVE_WIDE_BAD_VALUE);
+	Probe_Line ("pmove_null_world", wide->Pmove (-1, &pm, NULL), KP_MOVE_WIDE_BAD_VALUE);
+	bad = move_world;
+	bad.Trace = NULL;
+	Probe_Line ("pmove_null_trace", wide->Pmove (-1, &pm, &bad), KP_MOVE_WIDE_BAD_VALUE);
+	bad = move_world;
+	bad.PointContents = NULL;
+	Probe_Line ("pmove_null_contents", wide->Pmove (-1, &pm, &bad), KP_MOVE_WIDE_BAD_VALUE);
+	pm.s.pm_type = PM_FREEZE + 1;
+	Probe_Line ("pmove_pm_type", wide->Pmove (-1, &pm, &move_world), KP_MOVE_WIDE_BAD_VALUE);
+	Wide_Input (ent, NULL, &pm);
+	pm.s.pm_type = PM_NORMAL;		// a move that traces, whatever the player's own type
+	bad = move_world;
+	bad.Trace = Probe_FarTrace;
+	Probe_Line ("pmove_entity", wide->Pmove (-1, &pm, &bad), KP_MOVE_WIDE_BAD_VALUE);
+	Wide_Input (ent, NULL, &pm);
+	pm.s.pm_type = PM_NORMAL;
+	probe_inner_pm = pm;
+	probe_world = move_world;
+	probe_inner = -1;
+	bad.Trace = Probe_InsideTrace;
+	status = wide->Pmove (-1, &pm, &bad);
+	Probe_Line ("pmove_inside", probe_inner, KP_MOVE_WIDE_BAD_TIME);
+	Probe_Line ("pmove_outside", status, KP_MOVE_WIDE_OK);
+	Wide_Input (ent, NULL, &pm);
+	Probe_Line ("pmove_minus1", wide->Pmove (-1, &pm, &move_world), KP_MOVE_WIDE_OK);
+	Wide_Input (ent, NULL, &pm);
+	status = wide->Pmove (slot, &pm, &move_world);
+	Probe_Line ("pmove_slot", status, KP_MOVE_WIDE_OK);
+	if (status == KP_MOVE_WIDE_OK)
+		wide_state[slot] = pm.s;	// the slot's position is the move's
+}
+
+// the probe checklist of the extension's write-up, from a server frame, for the scene's player ent
+static void Wide_Probe (edict_t *ent)
+{
+	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
+	kp_pmove_wide_t			pm;
+	int						slot = Wide_Slot (ent);
+
+	if (!wide)
+	{
+		(gi.dprintf) ("wideprobe: no table\n");
+		return;
+	}
+	Probe_Line ("declare_time", wide->DeclareLevel (&wide_bounds), KP_MOVE_WIDE_BAD_TIME);
+	if (!level_wide)
+	{
+		Wide_Input (ent, NULL, &pm);
+		Probe_Line ("setpos_classic", wide->SetPos (slot, &wide_state[slot].pos), KP_MOVE_WIDE_NOT_WIDE);
+		Probe_Line ("pmove_classic", wide->Pmove (slot, &pm, &move_world), KP_MOVE_WIDE_NOT_WIDE);
+		return;
+	}
+	Probe_SetPos (ent, slot);
+	Probe_Pmove (ent, slot);
+}
+
+/*
+==============================================================================
+
 THE SCENE
 
 A scene is a text file the host hands over (Host_Scene). The game reads its sv lines, "sv <frame> <verb> <args>", and
@@ -94,10 +440,6 @@ line ends the map with a game error that names it.
 
 ==============================================================================
 */
-
-#define MAX_SCENE_LINES	1024
-#define MAX_SCENE_ARGS	16
-#define SCENE_LINE		256
 
 typedef struct
 {
@@ -111,7 +453,8 @@ typedef struct
 	int		number;			// its line number in the file
 } scene_line_t;
 
-static scene_line_t	scene_lines[MAX_SCENE_LINES];
+static scene_line_t	*scene_lines;
+static char		*scene_cut, **scene_argv;	// a copy of a line that Scene_Split cuts, and its words (Scene_Load sizes them)
 static int		scene_count, scene_next, scene_line;	// the lines, the next to run, the one running (for errors)
 static qboolean	scene_on;			// a scene is played (it may have no sv lines)
 static qboolean	scene_halted;		// a changemap ran: nothing more until the next map
@@ -124,7 +467,8 @@ static void Scene_Error (const char *what, const char *arg)
 	gi.error ("scene line %d: %s %s", scene_line, what, arg);
 }
 
-// splits a line into words; a quoted string is one word, without its quotes
+// splits a line into words; a quoted string is one word, without its quotes. A line of n characters has at most n / 2 + 1
+// words (a word and the blank after it, or a quoted empty word, take two)
 static int Scene_Split (char *s, char **argv)
 {
 	int		argc = 0;
@@ -136,8 +480,6 @@ static int Scene_Split (char *s, char **argv)
 			s++;
 		if (!*s || *s == '#')
 			return argc;
-		if (argc == MAX_SCENE_ARGS)
-			Scene_Error ("more words than", "16");
 		if (*s != '"')
 		{
 			argv[argc++] = s;
@@ -278,7 +620,7 @@ static float Scene_Range (const char *s, float lo, float hi)
 }
 
 // the configstrings a scene may set, by name and number: the level's name, the fog, the sky, the status bar, the
-// light styles and the general strings
+// light styles, the sounds and the general strings
 static const struct
 {
 	const char	*name;
@@ -293,6 +635,9 @@ static const struct
 	{ "sky", CS_SKY, 1 },
 	{ "statusbar", CS_STATUSBAR, 1 },
 	{ "light", CS_LIGHTS, MAX_LIGHTSTYLES },
+	{ "sound", CS_SOUNDS, MAX_SOUNDS },
+	{ "lightflare", CS_LIGHTFLARES, MAX_LIGHTFLARES },
+	{ "junior", CS_JUNIORS, MAX_JUNIOR_STRINGS },
 	{ "general", CS_GENERAL, MAX_GENERAL }
 };
 
@@ -313,21 +658,31 @@ static void Scene_Configstring (int argc, char **argv)
 	Scene_Error ("not a configstring a scene sets:", argv[3]);
 }
 
+// the vector a set line names: the origin, the old origin (for that frame: the next starts from the origin again) or
+// the angles; NULL for another field
+static float *Scene_VectorField (entity_state_t *s, const char *field)
+{
+	if (!strcmp (field, "origin"))
+		return s->origin;
+	if (!strcmp (field, "old_origin"))
+		return s->old_origin;
+	return strcmp (field, "angles") ? NULL : s->angles;
+}
+
 static void Scene_Set (int argc, char **argv)
 {
 	edict_t			*ent;
 	entity_state_t	*s;
 	const char		*field;
+	float			*v;
 
-	if (argc < 6)
+	if (argc < 5)
 		Scene_Error ("too few words for", "set");
 	ent = Scene_Entity (argv[3]);
 	s = &ent->s;
 	field = argv[4];
-	if (!strcmp (field, "origin") && argc == 8)
-		Scene_Vector (argv + 5, s->origin);
-	else if (!strcmp (field, "angles") && argc == 8)
-		Scene_Vector (argv + 5, s->angles);
+	if ((v = Scene_VectorField (s, field)) && argc == 8)
+		Scene_Vector (argv + 5, v);
 	else if (!strcmp (field, "model") && argc == 6)
 		s->modelindex = Scene_Model (argv[5]);
 	else if (!strcmp (field, "frame") && argc == 6)
@@ -335,10 +690,10 @@ static void Scene_Set (int argc, char **argv)
 	else if (!strcmp (field, "skin") && argc == 6)
 		s->skinnum = Scene_Int (argv[5], 0, 255);
 	else if (!strcmp (field, "effects") && argc == 6)
-		s->effects = Scene_Flags (argv[5], EF_ROTATE | EF_COLOR_SHELL | EF_ANIM01 | EF_ANIM23 | EF_ANIM_ALL
-			| EF_ANIM_ALLFAST);
+		s->effects = Scene_Flags (argv[5], EF_ROTATE | EF_POWERSCREEN | EF_COLOR_SHELL | EF_ANIM01 | EF_ANIM23
+			| EF_ANIM_ALL | EF_ANIM_ALLFAST);
 	else if (!strcmp (field, "renderfx") && argc == 6)
-		s->renderfx = Scene_Flags (argv[5], RF_MINLIGHT | RF_FULLBRIGHT | RF_TRANSLUCENT | RF_GLOW | RF_SHELL_RED
+		s->renderfx = Scene_Flags (argv[5], RF_MINLIGHT | RF_FULLBRIGHT | RF_TRANSLUCENT | RF_BEAM | RF_GLOW | RF_SHELL_RED
 			| RF_SHELL_GREEN | RF_SHELL_BLUE);
 	else if (!strcmp (field, "renderfx2") && argc == 6)
 		s->renderfx2 = Scene_Flags (argv[5], RF2_FLAMESHOOTER | RF2_PASSLIGHT | RF2_FLAMETHROWER);
@@ -346,6 +701,8 @@ static void Scene_Set (int argc, char **argv)
 		s->alpha = Scene_Float (argv[5]);
 	else if (!strcmp (field, "scale") && argc == 6)
 		s->scale = Scene_Float (argv[5]);
+	else if (!strcmp (field, "sound") && argc == 6)
+		s->sound = Scene_Sound (argv[5]);
 	else if (!strcmp (field, "part") && argc == 8)
 	{
 		int		i = Scene_Int (argv[5], 0, MAX_MODEL_PARTS - 1);
@@ -355,9 +712,42 @@ static void Scene_Set (int argc, char **argv)
 		if (s->num_parts < i + 1)
 			s->num_parts = i + 1;
 	}
+	else if (!strcmp (field, "lighting") && argc <= 5 + MAX_MODEL_DIR_LIGHTS)
+	{
+		int		i;
+
+		s->model_lighting.num_dir_lights = argc - 5;
+		for (i = 0; i < argc - 5; i++)
+			s->model_lighting.light_indexes[i] = Scene_Int (argv[5 + i], 0, 1022);
+	}
 	else
 		Scene_Error ("not a field set takes, or not its number of values:", field);
 	gi.linkentity (ent);
+}
+
+// puts a client at the origin of three words
+static void Scene_Origin (edict_t *ent, char **argv)
+{
+	int		i;
+
+	Scene_Vector (argv, ent->s.origin);
+	for (i = 0; i < 3; i++)
+		ent->client->ps.pmove.origin[i] = (short)(ent->s.origin[i] * 8);
+	if (level_wide)
+		Wide_Place (ent);
+	gi.linkentity (ent);
+}
+
+// a movement type: normal, spectator, freeze, or its number from 0 to 255 (from 16 on, a movement module's own)
+static pmtype_t Scene_PmType (const char *s)
+{
+	if (!strcmp (s, "normal"))
+		return PM_NORMAL;
+	if (!strcmp (s, "spectator"))
+		return PM_SPECTATOR;
+	if (!strcmp (s, "freeze"))
+		return PM_FREEZE;
+	return (pmtype_t)Scene_Int (s, 0, 255);
 }
 
 static void Scene_Ps (int argc, char **argv)
@@ -373,18 +763,9 @@ static void Scene_Ps (int argc, char **argv)
 	ps = &ent->client->ps;
 	field = argv[3];
 	if (!strcmp (field, "origin") && argc == 7)
-	{
-		Scene_Vector (argv + 4, ent->s.origin);
-		for (i = 0; i < 3; i++)
-			ps->pmove.origin[i] = (short)(ent->s.origin[i] * 8);
-		gi.linkentity (ent);
-	}
-	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "normal"))
-		ps->pmove.pm_type = PM_NORMAL;
-	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "spectator"))
-		ps->pmove.pm_type = PM_SPECTATOR;
-	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "freeze"))
-		ps->pmove.pm_type = PM_FREEZE;
+		Scene_Origin (ent, argv + 4);
+	else if (!strcmp (field, "pm_type") && argc == 5)
+		ps->pmove.pm_type = Scene_PmType (argv[4]);
 	else if (!strcmp (field, "pm_flags") && argc == 5)
 		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM);
 	else if (!strcmp (field, "gravity") && argc == 5)
@@ -414,6 +795,29 @@ static void Scene_Ps (int argc, char **argv)
 		ps->stats[Scene_Int (argv[4], 0, MAX_STATS - 1)] = (short)Scene_Int (argv[5], -32768, 32767);
 	else
 		Scene_Error ("not a field ps takes, or not its values:", field);
+}
+
+// wide MINX MINY MINZ MAXX MAXY MAXZ: the level that spawns next is declared wide with these bounds (units); wideprobe:
+// the extension's probe checklist for the player
+static void Scene_Wide (int argc, char **argv)
+{
+	int		i;
+
+	if (!strcmp (argv[2], "wideprobe"))
+	{
+		Scene_Need (argc, 0, argv[2]);
+		Wide_Probe (Scene_Player (argv[2]));
+		return;
+	}
+	if (strcmp (argv[2], "wide"))
+		Scene_Error ("not a verb:", argv[2]);
+	Scene_Need (argc, 6, "wide");
+	for (i = 0; i < 3; i++)
+	{
+		wide_bounds.mins[i] = Scene_Int (argv[3 + i], -0x7fffffff, 0x7fffffff);
+		wide_bounds.maxs[i] = Scene_Int (argv[6 + i], -0x7fffffff, 0x7fffffff);
+	}
+	wide_pending = true;
 }
 
 // the client's inventory: the items named, the others empty
@@ -474,6 +878,12 @@ static void Scene_TempEntity (int argc, char **argv)
 	Scene_Send (argv[3], origin, "tent");
 }
 
+// each coordinate within -bound to bound
+static qboolean Scene_InRange (const vec3_t v, double bound)
+{
+	return fabsf (v[0]) <= bound && fabsf (v[1]) <= bound && fabsf (v[2]) <= bound;
+}
+
 // a temporary entity of any layout: after the message number, one field for each letter of the layout, from the words
 // that follow (b byte, s short, p position (three words), d normal table index (a byte), a angle in degrees). The first
 // letter is a b, the type.
@@ -516,8 +926,8 @@ static void Scene_TEvent (int argc, char **argv)
 				Scene_Error ("the layout has more fields than words:", layout);
 			Scene_Vector (argv + word, v);
 			word += 3;
-			if (v[0] < -4095 || v[0] > 4095 || v[1] < -4095 || v[1] > 4095 || v[2] < -4095 || v[2] > 4095)
-				Scene_Error ("a position outside +-4095 in", layout);
+			if (!Scene_InRange (v, level_wide ? KP_MOVE_WIDE_BOUND : 4095))
+				Scene_Error ("a position outside the level's range in", layout);
 			gi.WritePosition (v);
 			if (!placed)
 				VectorCopy (v, origin);
@@ -567,7 +977,7 @@ static void Scene_Damage (int argc, char **argv)
 		return;
 	stats[STAT_HEALTH] = 0;
 	ent->client->ps.pmove.pm_type = PM_DEAD;
-	gi.bprintf (PRINT_MEDIUM, "%s was killed by %s\n", Client (ent)->name, Client (by)->name);
+	gi.bprintf (PRINT_MEDIUM, "%s was killed by %s\n", Name (ent), Name (by));
 	by->client->ps.stats[STAT_FRAGS]++;
 }
 
@@ -580,7 +990,312 @@ static void Scene_Respawn (int argc, char **argv)
 	Place (ent);
 	ent->client->ps.stats[STAT_HEALTH] = 100;
 	gi.linkentity (ent);
-	gi.bprintf (PRINT_MEDIUM, "%s respawned\n", Client (ent)->name);
+	gi.bprintf (PRINT_MEDIUM, "%s respawned\n", Name (ent));
+}
+
+// the server's object bounds extension (game/kp_object_bounds.h), or NULL
+static const kp_object_bounds_draft1_t *Scene_ObjectBounds (void)
+{
+	return get_extension ? get_extension (KP_OBJECT_BOUNDS_DRAFT1) : NULL;
+}
+
+// `bounds FILE...`: gi.GetObjectBounds on each MDX file, then `bounds FILE slots=A,B,... frames=X,Y,...`, the slots
+// it set in the part and the frame count the server's extension gives for each (`frames=-` without the extension)
+static void Scene_Bounds (int argc, char **argv)
+{
+	const kp_object_bounds_draft1_t	*ext = Scene_ObjectBounds ();
+	model_part_t	part;
+	char			slots[128], frames[128];
+	int				i, a;
+
+	if (argc < 4)
+		Scene_Error ("no file for", argv[2]);
+	for (a = 3; a < argc; a++)
+	{
+		memset (&part, 0, sizeof(part));
+		gi.GetObjectBounds (argv[a], &part);
+		slots[0] = frames[0] = 0;
+		for (i = 0; i < MAX_MODELPART_OBJECTS && part.object_bounds[i]; i++)
+		{
+			snprintf (slots + strlen (slots), sizeof(slots) - strlen (slots), "%s%d", i ? "," : "", part.object_bounds[i]);
+			if (ext)
+				snprintf (frames + strlen (frames), sizeof(frames) - strlen (frames), "%s%d", i ? "," : "",
+					(int)ext->FrameCount (part.object_bounds[i]));
+		}
+		(gi.dprintf) ("bounds %s slots=%s frames=%s\n", argv[a], i ? slots : "-", ext && i ? frames : "-");
+	}
+}
+
+// `boundsframes SLOT...`: `boundsframes SLOT=N ...`, the frame count the server's extension gives for each slot (`-`
+// without the extension)
+static void Scene_BoundsFrames (int argc, char **argv)
+{
+	const kp_object_bounds_draft1_t	*ext = Scene_ObjectBounds ();
+	char	text[256];
+	int		a, slot;
+
+	if (argc < 4)
+		Scene_Error ("no slot for", argv[2]);
+	snprintf (text, sizeof(text), "boundsframes");
+	for (a = 3; a < argc; a++)
+	{
+		slot = Scene_Int (argv[a], -0x10000, 0x10000);
+		if (ext)
+			snprintf (text + strlen (text), sizeof(text) - strlen (text), " %d=%d", slot, (int)ext->FrameCount (slot));
+		else
+			snprintf (text + strlen (text), sizeof(text) - strlen (text), " %d=-", slot);
+	}
+	(gi.dprintf) ("%s\n", text);
+}
+
+// the server's collision extension (game/kp_collision.h); a scene that uses it fails without it
+static const kp_collision_draft1_t *Scene_Collision (const char *verb)
+{
+	const kp_collision_draft1_t	*ext = get_extension ? get_extension (KP_COLLISION_DRAFT1) : NULL;
+
+	if (!ext)
+		Scene_Error ("no collision extension for", verb);
+	return ext;
+}
+
+// `shape ENT KIND X Y Z YAW *1` or `shape ENT KIND X Y Z YAW MINS MAXS`: the entity in use at the origin, turned by the
+// yaw, solid as KIND says (not, trigger, bbox or bsp), shaped by the map's inline model *1 or by the box, and linked
+static void Scene_Shape (int argc, char **argv)
+{
+	static const char *const	kinds[] = {"not", "trigger", "bbox", "bsp"};	// SOLID_NOT to SOLID_BSP
+	edict_t	*ent;
+	int		kind;
+
+	if (argc != 10 && argc != 15)
+		Scene_Error ("not the number of words for", argv[2]);
+	ent = Scene_Entity (argv[3]);
+	for (kind = 0; kind < 4 && strcmp (argv[4], kinds[kind]); kind++)
+		;
+	if (kind == 4)
+		Scene_Error ("not a solid:", argv[4]);
+	gi.unlinkentity (ent);
+	ent->inuse = true;
+	ent->svflags = 0;
+	ent->solid = (solid_t)kind;
+	Scene_Vector (argv + 5, ent->s.origin);
+	VectorSet (ent->s.angles, 0, Scene_Float (argv[8]), 0);
+	if (argc == 10)
+	{
+		if (strcmp (argv[9], "*1"))
+			Scene_Error ("not the inline model *1:", argv[9]);
+		gi.setmodel (ent, "*1");
+	}
+	else
+	{
+		ent->s.modelindex = 0;
+		Scene_Vector (argv + 9, ent->mins);
+		Scene_Vector (argv + 12, ent->maxs);
+	}
+	gi.linkentity (ent);
+}
+
+// a vector as a scene's line writes it: two decimals, and no "-0.00"
+static void Scene_FormatVector (char *out, size_t size, const float *v)
+{
+	float	r[3];
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		r[i] = fabsf (v[i]) < 0.005f ? 0 : v[i];
+	snprintf (out, size, "%.2f,%.2f,%.2f", r[0], r[1], r[2]);
+}
+
+// `traceent ENT MASK START END [HALF]`: the extension's TraceEntity of a point (or of a cube HALF units each way)
+// through entity ENT, then `traceent ENT mask=MASK status=S allsolid=A startsolid=B fraction=F endpos=X,Y,Z normal=X,Y,Z
+// contents=C entity=E surface=NAME/FLAGS/VALUE` (NAME - for none)
+static void Scene_TraceEntity (int argc, char **argv)
+{
+	const kp_collision_draft1_t	*c = Scene_Collision (argv[2]);
+	kp_trace_draft1_t	r;
+	vec3_t	start, end, mins, maxs;
+	char	endpos[64], normal[64];
+	int		entity, mask, status;
+	float	half;
+
+	if (argc != 11 && argc != 12)
+		Scene_Error ("not the number of words for", argv[2]);
+	entity = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	Scene_Vector (argv + 5, start);
+	Scene_Vector (argv + 8, end);
+	half = argc == 12 ? Scene_Float (argv[11]) : 0;
+	VectorSet (mins, -half, -half, -half);
+	VectorSet (maxs, half, half, half);
+	mask = Scene_Int (argv[4], -1, 0x7fffffff);
+	status = c->TraceEntity (start, argc == 12 ? mins : NULL, argc == 12 ? maxs : NULL, end, entity, mask, &r);
+	Scene_FormatVector (endpos, sizeof(endpos), r.endpos);
+	Scene_FormatVector (normal, sizeof(normal), r.plane_normal);
+	(gi.dprintf) ("traceent %d mask=%d status=%d allsolid=%d startsolid=%d fraction=%.3f endpos=%s normal=%s contents=%d entity=%d "
+		"surface=%s/%d/%d\n", entity, mask, status, (int)r.allsolid, (int)r.startsolid, r.fraction, endpos, normal,
+		(int)r.contents, (int)r.entity, r.surface_name[0] ? r.surface_name : "-", (int)r.surface_flags,
+		(int)r.surface_value);
+}
+
+// `trace MASK START END`: gi.trace of a point, then `trace mask=MASK fraction=F entity=E end=X,Y,Z` (END as given)
+static void Scene_Trace (int argc, char **argv)
+{
+	trace_t	tr;
+	vec3_t	start, end;
+	char	to[64];
+	int		mask;
+
+	Scene_Need (argc, 7, argv[2]);
+	mask = Scene_Int (argv[3], -1, 0x7fffffff);
+	Scene_Vector (argv + 4, start);
+	Scene_Vector (argv + 7, end);
+	tr = gi.trace (start, NULL, NULL, end, NULL, mask);
+	Scene_FormatVector (to, sizeof(to), end);
+	(gi.dprintf) ("trace mask=%d fraction=%.3f entity=%d end=%s\n", mask, tr.fraction, tr.ent ? (int)(tr.ent - edicts) : -1,
+		to);
+}
+
+// the result TraceEntity gives for an argument it refuses or an entity it skips: nothing hit, the sweep ended at end
+static qboolean Scene_ClearTrace (const kp_trace_draft1_t *r, const float *end)
+{
+	kp_trace_draft1_t	clear;
+
+	memset (&clear, 0, sizeof(clear));
+	clear.fraction = 1;
+	if (end)
+		VectorCopy (end, clear.endpos);
+	clear.entity = -1;
+	return !memcmp (r, &clear, sizeof(clear));
+}
+
+// `tracebad ENT`: TraceEntity through entity ENT with each argument it refuses, then `tracebad null_start=S null_end=S
+// null_out=S nan_start=S nan_end=S inf_mins=S inverted=S negative=S past=S clear=C nullbox=N overlap=O`: the statuses,
+// C 1 when every refusal left a clear trace, N 1 when NULL mins and maxs gave what a box of zeros gives, and O 1 when a
+// sweep that starts at the last result's endpos, with that result as out, gave what a sweep from a copy of it gives
+static void Scene_TraceBad (int argc, char **argv)
+{
+	const kp_collision_draft1_t	*c = Scene_Collision (argv[2]);
+	const float	start[3] = {300, 128, 48}, end[3] = {500, 128, 48}, near[3] = {350, 128, 48}, zero[3] = {0, 0, 0};
+	const float	mn[3] = {-1, -1, -1}, mx[3] = {1, 1, 1}, notfinite[3] = {300, NAN, 48}, infinite[3] = {-INFINITY, -1, -1};
+	kp_trace_draft1_t	r, z;
+	vec3_t	from;
+	int		s[9], entity, clear = 1, nullbox, overlap;
+
+	Scene_Need (argc, 1, argv[2]);
+	entity = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	s[0] = c->TraceEntity (NULL, NULL, NULL, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[1] = c->TraceEntity (start, NULL, NULL, NULL, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, NULL);
+	s[2] = c->TraceEntity (start, NULL, NULL, end, entity, MASK_ALL, NULL);
+	s[3] = c->TraceEntity (notfinite, NULL, NULL, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[4] = c->TraceEntity (start, NULL, NULL, notfinite, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, NULL);		// an end that is not finite is not copied
+	s[5] = c->TraceEntity (start, infinite, mx, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[6] = c->TraceEntity (start, mx, mn, end, entity, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[7] = c->TraceEntity (start, NULL, NULL, end, -1, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+	s[8] = c->TraceEntity (start, NULL, NULL, end, ge.num_edicts, MASK_ALL, &r);
+	clear &= Scene_ClearTrace (&r, end);
+
+	c->TraceEntity (start, NULL, NULL, end, entity, MASK_ALL, &r);
+	c->TraceEntity (start, zero, zero, end, entity, MASK_ALL, &z);
+	nullbox = !memcmp (&r, &z, sizeof(r));
+
+	c->TraceEntity (start, NULL, NULL, near, entity, MASK_ALL, &r);
+	VectorCopy (r.endpos, from);
+	c->TraceEntity (from, NULL, NULL, end, entity, MASK_ALL, &z);
+	c->TraceEntity (r.endpos, NULL, NULL, end, entity, MASK_ALL, &r);
+	overlap = !memcmp (&r, &z, sizeof(r)) && r.fraction < 1;
+
+	(gi.dprintf) ("tracebad null_start=%d null_end=%d null_out=%d nan_start=%d nan_end=%d inf_mins=%d inverted=%d "
+		"negative=%d past=%d clear=%d nullbox=%d overlap=%d\n", s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], clear,
+		nullbox, overlap);
+}
+
+// the server's file service (game/kp_file.h); a scene that uses it fails without it
+static const kp_file_draft1_t *Scene_FileService (const char *verb)
+{
+	const kp_file_draft1_t	*ext = get_extension ? get_extension (KP_FILE_DRAFT1) : NULL;
+
+	if (!ext)
+		Scene_Error ("no file service for", verb);
+	return ext;
+}
+
+// `fileload PATH...`: the file service's Load of each path, then `fileload [PATH] status=S size=N zero=Z text=T`: the
+// zero byte after the file's bytes (1 when it is there), and the first 24 bytes with '.' for one that is not printable
+// (- for no buffer); the buffer is freed again
+static void Scene_FileLoad (int argc, char **argv)
+{
+	const kp_file_draft1_t	*f = Scene_FileService (argv[2]);
+	char		text[32];
+	void		*data;
+	uint32_t	size, i;
+	int			a, status;
+
+	if (argc < 4)
+		Scene_Error ("no path for", argv[2]);
+	for (a = 3; a < argc; a++)
+	{
+		status = f->Load (argv[a], &data, &size);
+		snprintf (text, sizeof(text), "-");
+		for (i = 0; data && i < size && i < 24; i++)
+		{
+			const char	c = ((const char *)data)[i];
+
+			text[i] = c >= ' ' && c <= '~' ? c : '.';
+			text[i + 1] = 0;
+		}
+		(gi.dprintf) ("fileload [%s] status=%d size=%u zero=%d text=%s\n", argv[a], status, size,
+			data && !((const char *)data)[size], text);
+		f->Free (data);
+	}
+}
+
+// `filekeep PATH`: Load, and the buffer is kept: the server releases it when the game ends
+static void Scene_FileKeep (int argc, char **argv)
+{
+	void		*data;
+	uint32_t	size;
+
+	Scene_Need (argc, 1, argv[2]);
+	(gi.dprintf) ("filekeep [%s] status=%d\n", argv[3], Scene_FileService (argv[2])->Load (argv[3], &data, &size));
+}
+
+// `filesource PATH SIZE`: the file service's Source of the path into SIZE bytes (0 to 64) of a buffer of 'x's, then
+// `filesource [PATH] size=SIZE status=S name=NAME beyond=B` (NAME - for none; B 1 when no byte past SIZE was written)
+static void Scene_FileSource (int argc, char **argv)
+{
+	const kp_file_draft1_t	*f = Scene_FileService (argv[2]);
+	char	name[80];
+	int		size, status, beyond;
+
+	Scene_Need (argc, 2, argv[2]);
+	size = Scene_Int (argv[4], 0, 64);
+	memset (name, 'x', sizeof(name));
+	status = f->Source (argv[3], name, (uint32_t)size);
+	for (beyond = size; beyond < (int)sizeof(name) && name[beyond] == 'x'; beyond++)
+		;
+	(gi.dprintf) ("filesource [%s] size=%d status=%d name=%s beyond=%d\n", argv[3], size, status,
+		size && name[0] ? name : "-", beyond == (int)sizeof(name));
+}
+
+// `filebad`: Load and Source with each NULL argument, then `filebad load=S,S,S source=S,S`; Free of NULL and of a
+// pointer the service never gave
+static void Scene_FileBad (int argc, char **argv)
+{
+	const kp_file_draft1_t	*f = Scene_FileService (argv[2]);
+	char		name[64];
+	void		*data;
+	uint32_t	size;
+
+	Scene_Need (argc, 0, argv[2]);
+	f->Free (NULL);
+	f->Free (name);
+	(gi.dprintf) ("filebad load=%d,%d,%d source=%d,%d\n", f->Load (NULL, &data, &size), f->Load ("a.txt", NULL, &size),
+		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
 }
 
 // runs one sv line; false when it ends the map
@@ -712,6 +1427,35 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Need (argc, 1, verb);
 		cmdlog = Scene_Int (argv[3], 0, 1);
 	}
+	else if (!strcmp (verb, "guns"))
+	{
+		Scene_Need (argc, 1, verb);
+		guns = Scene_Int (argv[3], 0, 1);
+	}
+	else if (!strcmp (verb, "teleport"))
+	{
+		Scene_Need (argc, 3, verb);
+		ent = Scene_Player (verb);
+		Scene_Origin (ent, argv + 3);
+		ent->s.event = EV_PLAYER_TELEPORT;
+	}
+	else if (!strcmp (verb, "event"))
+	{
+		Scene_Need (argc, 2, verb);
+		ent = Scene_Entity (argv[3]);
+		ent->inuse = true;
+		ent->s.event = Scene_Int (argv[4], EV_ITEM_RESPAWN, EV_OTHER_TELEPORT);
+		gi.linkentity (ent);
+	}
+	else if (!strcmp (verb, "rates"))
+	{
+		int		i;
+
+		Scene_Need (argc, 0, verb);
+		for (i = 1; i <= maxclients; i++)
+			if (edicts[i].inuse)
+				PrintRate (&edicts[i]);
+	}
 	else if (!strcmp (verb, "idle"))
 	{
 		Scene_Need (argc, 0, verb);
@@ -719,11 +1463,56 @@ static qboolean Scene_Run (int argc, char **argv)
 	}
 	else if (!strcmp (verb, "ps"))
 		Scene_Ps (argc, argv);
+	else if (!strncmp (verb, "wide", 4))
+		Scene_Wide (argc, argv);
 	else if (!strcmp (verb, "portal"))
 	{
 		Scene_Need (argc, 2, verb);
 		gi.SetAreaPortalState (Scene_Int (argv[3], 1, 1), !strcmp (argv[4], "open"));
 	}
+	else if (!strcmp (verb, "bounds"))
+		Scene_Bounds (argc, argv);
+	else if (!strcmp (verb, "boundsframes"))
+		Scene_BoundsFrames (argc, argv);
+	else if (!strcmp (verb, "boundsclear"))
+	{
+		Scene_Need (argc, 0, verb);
+		gi.ClearObjectBoundsCached ();
+		numbounds = 0;
+	}
+	else if (!strcmp (verb, "shape"))
+		Scene_Shape (argc, argv);
+	else if (!strcmp (verb, "dead"))
+	{
+		Scene_Need (argc, 1, verb);
+		ent = Scene_Entity (argv[3]);
+		ent->svflags |= SVF_DEADMONSTER;
+		gi.linkentity (ent);
+	}
+	else if (!strcmp (verb, "solid"))
+	{	// the solid changes and the entity is not linked again, as a game may do
+		Scene_Need (argc, 2, verb);
+		Scene_Entity (argv[3])->solid = (solid_t)Scene_Int (argv[4], SOLID_NOT, SOLID_BSP);
+	}
+	else if (!strcmp (verb, "unlink"))
+	{
+		Scene_Need (argc, 1, verb);
+		gi.unlinkentity (Scene_Entity (argv[3]));
+	}
+	else if (!strcmp (verb, "traceent"))
+		Scene_TraceEntity (argc, argv);
+	else if (!strcmp (verb, "trace"))
+		Scene_Trace (argc, argv);
+	else if (!strcmp (verb, "tracebad"))
+		Scene_TraceBad (argc, argv);
+	else if (!strcmp (verb, "fileload"))
+		Scene_FileLoad (argc, argv);
+	else if (!strcmp (verb, "filekeep"))
+		Scene_FileKeep (argc, argv);
+	else if (!strcmp (verb, "filesource"))
+		Scene_FileSource (argc, argv);
+	else if (!strcmp (verb, "filebad"))
+		Scene_FileBad (argc, argv);
 	else if (!strcmp (verb, "changemap"))
 	{
 		Scene_Need (argc, 1, verb);
@@ -741,17 +1530,16 @@ static qboolean Scene_Run (int argc, char **argv)
 // runs the lines of the map up to this frame
 static void Scene_Frame (void)
 {
-	char	line[SCENE_LINE], *argv[MAX_SCENE_ARGS];
 	int		argc;
 
 	while (!scene_halted && scene_next < scene_count)
 	{
-		snprintf (line, sizeof(line), "%s", scene_lines[scene_next].text);
-		argc = Scene_Split (line, argv);
-		if (Scene_Int (argv[1], 0, 100000) > framenum)
+		strcpy (scene_cut, scene_lines[scene_next].text);
+		argc = Scene_Split (scene_cut, scene_argv);
+		if (Scene_Int (scene_argv[1], 0, 100000) > framenum)
 			return;
 		scene_line = scene_lines[scene_next++].number;
-		if (!Scene_Run (argc, argv))
+		if (!Scene_Run (argc, scene_argv))
 			scene_halted = true;
 	}
 }
@@ -783,17 +1571,26 @@ static void Scene_Move (void)
 static void Scene_Load (void)
 {
 	static char	*text;
-	const char	*scene = Host_Scene ();
-	char		*s, *end, line[SCENE_LINE], *argv[MAX_SCENE_ARGS];
-	int			n, frame, last = 0;
+	const char	*scene = Host_Scene (), *t;
+	char		*s, *end;
+	int			n, argc, frame, last = 0;
+	size_t		lines = 0, longest = 0, len;
 
 	if (text || !scene)
 		return;
 	scene_on = true;
 	if (!*scene)
 		return;		// nothing to keep (a game library's scene): the copy would outlive the library, which kphost unloads
+	for (t = scene; *t; t += len + (t[len] == '\n'), lines++)
+	{	// the lines and the longest, for the sizes of what keeps and splits them
+		len = strcspn (t, "\n");
+		longest = len > longest ? len : longest;
+	}
 	text = malloc (strlen (scene) + 1);
-	if (!text)
+	scene_lines = malloc (lines * sizeof(*scene_lines));
+	scene_cut = malloc (longest + 1);
+	scene_argv = malloc ((longest / 2 + 1) * sizeof(*scene_argv));
+	if (!text || !scene_lines || !scene_cut || !scene_argv)
 	{
 		gi.error ("scene: out of memory");
 		return;
@@ -810,18 +1607,25 @@ static void Scene_Load (void)
 		if (strncmp (s, "sv ", 3))
 			continue;
 		scene_line = n;
-		if (scene_count == MAX_SCENE_LINES || strlen (s) >= SCENE_LINE)
-			Scene_Error ("too many sv lines, or this one too long:", s);
-		snprintf (line, sizeof(line), "%s", s);
-		if (Scene_Split (line, argv) < 3)
+		strcpy (scene_cut, s);
+		argc = Scene_Split (scene_cut, scene_argv);
+		if (argc < 3)
 		{
 			Scene_Error ("no frame or no verb:", s);
 			continue;
 		}
-		frame = Scene_Int (argv[1], 0, 100000);
+		frame = Scene_Int (scene_argv[1], 0, 100000);
 		if (frame < last)
-			Scene_Error ("its frame is before the line above's:", argv[1]);
-		last = strcmp (argv[2], "changemap") ? frame : 0;
+			Scene_Error ("its frame is before the line above's:", scene_argv[1]);
+		if (!strcmp (scene_argv[2], "features"))
+		{	// read here, not at its frame: the game sets its features in its Init, before the map is spawned
+			Scene_Need (argc, 1, scene_argv[2]);
+			if (frame)
+				Scene_Error ("features is a line of frame 0:", scene_argv[1]);
+			scene_features = Scene_Flags (scene_argv[3], GMF_VARIABLE_FPS);
+			continue;
+		}
+		last = strcmp (scene_argv[2], "changemap") ? frame : 0;
 		scene_lines[scene_count].text = s;
 		scene_lines[scene_count++].number = n;
 	}
@@ -829,17 +1633,23 @@ static void Scene_Load (void)
 
 static void Game_ClientUserinfoChanged (edict_t *ent, char *userinfo)
 {
-	game_client_t	*cl = Client (ent);
-	char			skin[MAX_QPATH];
+	char	*name = Name (ent);
+	char	skin[MAX_QPATH];
 
-	snprintf (cl->name, sizeof(cl->name), "%s", Info_ValueForKey (userinfo, "name"));
-	snprintf (skin, sizeof(skin), "%s\\%s", cl->name, Info_ValueForKey (userinfo, "skin"));
+	snprintf (name, sizeof(names[0]), "%s", Info_ValueForKey (userinfo, "name"));
+	snprintf (skin, sizeof(skin), "%s\\%s", name, Info_ValueForKey (userinfo, "skin"));
 	gi.configstring (CS_PLAYERSKINS + (int)(ent - edicts) - 1, skin);
 }
 
 static qboolean Game_ClientConnect (edict_t *ent, char *userinfo)
 {
-	ent->client = &Client (ent)->base;
+	// a client named "refused" is refused, as a game refuses a banned player, with the reason in rejmsg (kpded2)
+	if (!strcmp (Info_ValueForKey (userinfo, "name"), "refused"))
+	{
+		Info_SetValueForKey (userinfo, "rejmsg", "refused by the stub game");
+		return false;
+	}
+	ent->client = (gclient_t *)Client (ent);
 	memset (Client (ent), 0, sizeof(game_client_t));
 	Game_ClientUserinfoChanged (ent, userinfo);
 	return true;
@@ -858,7 +1668,10 @@ static void Game_ClientBegin (edict_t *ent)
 	Place (ent);
 	client->ps.fov = 90;
 	gi.linkentity (ent);
-	gi.bprintf (PRINT_HIGH, "%s entered the game\n", Client (ent)->name);
+	gi.bprintf (PRINT_HIGH, "%s entered the game\n", Name (ent));
+	PrintRate (ent);
+	if (level_wide)
+		Wide_Begin (ent);
 }
 
 static void Game_ClientDisconnect (edict_t *ent)
@@ -895,12 +1708,44 @@ static void Game_LogCommand (edict_t *ent, usercmd_t *ucmd)
 		gi.cprintf (ent, PRINT_HIGH, "impulse %d\n", ucmd->impulse);
 }
 
+// guns: a point trace that players stop (MASK_SHOT) from the client's eye along its view, told on the console as
+// `shot SHOOTER HIT X Y Z` (HIT 0: the world or nothing; the end rounded)
+static void Game_Shoot (edict_t *ent)
+{
+	vec3_t	start, forward, end;
+	trace_t	tr;
+
+	VectorAdd (ent->s.origin, ent->client->ps.viewoffset, start);
+	AngleVectors (ent->client->ps.viewangles, forward, NULL, NULL);
+	VectorMA (start, 8192, forward, end);
+	tr = gi.trace (start, vec3_origin, vec3_origin, end, ent, MASK_SHOT);
+	// in parentheses: with _FORTIFY_SOURCE, glibc's <stdio.h> defines dprintf as a function-like macro
+	(gi.dprintf) ("shot %d %d %d %d %d\n", (int)(ent - edicts), tr.ent ? (int)(tr.ent - edicts) : 0,
+		(int)floorf (tr.endpos[0] + 0.5f), (int)floorf (tr.endpos[1] + 0.5f), (int)floorf (tr.endpos[2] + 0.5f));
+}
+
+// guns: a shot when the attack button goes down
+static void Game_Guns (edict_t *ent, usercmd_t *ucmd)
+{
+	int		n = (int)(ent - edicts) & 63;
+
+	if (guns && (ucmd->buttons & BUTTON_ATTACK) && !(attacklast[n] & BUTTON_ATTACK))
+		Game_Shoot (ent);
+	attacklast[n] = ucmd->buttons;
+}
+
 static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 {
 	gclient_t	*client = ent->client;
 	pmove_t		pm;
 	int			i;
 
+	if (level_wide)
+	{
+		Wide_Think (ent, ucmd);
+		Game_Guns (ent, ucmd);
+		return;
+	}
 	memset (&pm, 0, sizeof(pm));
 	pm.s = client->ps.pmove;
 	pm.cmd = *ucmd;
@@ -919,6 +1764,7 @@ static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 	}
 	client->ps.viewoffset[2] = pm.viewheight;
 	gi.linkentity (ent);
+	Game_Guns (ent, ucmd);
 }
 
 static void Game_ClientCommand (edict_t *ent)
@@ -927,12 +1773,18 @@ static void Game_ClientCommand (edict_t *ent)
 	int		i;
 
 	if (!strcmp (cmd, "say") || !strcmp (cmd, "say_team"))
-		gi.bprintf (PRINT_CHAT, "%s%s: %s\n", cmdlog && cmd[3] == '_' ? "(team) " : "", Client (ent)->name, gi.args ());
+		gi.bprintf (PRINT_CHAT, "%s%s: %s\n", cmdlog && cmd[3] == '_' ? "(team) " : "", Name (ent), gi.args ());
 	else if (!strcmp (cmd, "players"))
 	{
 		for (i = 1; i <= maxclients; i++)
 			if (edicts[i].inuse)
-				gi.cprintf (ent, PRINT_HIGH, "%d %s\n", i, Client (&edicts[i])->name);
+				gi.cprintf (ent, PRINT_HIGH, "%d %s\n", i, Name (&edicts[i]));
+	}
+	else if (!strcmp (cmd, "nudge"))
+	{	// the player 16 units up at once, a place no prediction foresees (tests/host/kpnpmove.py)
+		ent->client->ps.pmove.origin[2] += 16 * 8;
+		ent->s.origin[2] += 16;
+		gi.linkentity (ent);
 	}
 	else
 		gi.cprintf (ent, PRINT_HIGH, "Unknown command \"%s\"\n", cmd);
@@ -944,9 +1796,11 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	int		i;
 
 	gi.FreeTags (TAG_LEVEL);
+	numbounds = 0;		// the server's blocks were level memory
+	level_wide = false;		// every level starts classic
 	memset (edicts, 0, ge.max_edicts * sizeof(edict_t));
 	for (i = 0; i < maxclients; i++)
-		edicts[i + 1].client = &clients[i].base;
+		edicts[i + 1].client = (gclient_t *)&clients[i];
 	edicts[0].inuse = true;
 	edicts[0].solid = SOLID_BSP;
 	snprintf (text, sizeof(text), "%d", maxclients);
@@ -965,7 +1819,10 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	mover->inuse = true;
 	mover->s.number = maxclients + 1;
 	mover->solid = SOLID_BSP;
-	gi.setmodel (mover, "*1");
+	if (strstr (entities, "\"*1\""))
+		gi.setmodel (mover, "*1");
+	else
+		mover->solid = SOLID_NOT;		// a map with no inline model (the generated limit maps)
 	gi.linkentity (mover);
 	ge.num_edicts = maxclients + 2;
 
@@ -974,6 +1831,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	scene_player = 1;
 	if (scene_on)
 		Scene_Frame ();
+	Wide_Declare ();
 }
 
 // the stats the status bar draws: they count up or down each frame, the health past the 25 below which it blinks
@@ -1014,23 +1872,44 @@ static void Game_RunFrame (void)
 	gi.linkentity (mover);
 }
 
+// the feature bits of the scene's features line that the server offers in sv_features go into g_features; with none,
+// g_features stays as the server set it
+static void Game_SetFeatures (void)
+{
+	char	text[16];
+
+	features = scene_features;
+	if (features)
+		features &= (int)gi.cvar ("sv_features", "0", 0)->value;
+	if (!features)
+		return;
+	snprintf (text, sizeof(text), "%d", features);
+	gi.cvar_forceset ("g_features", text);
+}
+
 static void Game_Init (void)
 {
 	maxclients = (int)gi.cvar ("maxclients", "1", 0)->value;
+	Scene_Load ();
+	Game_SetFeatures ();
 	cmdlog = 0;
+	guns = 0;
+	memset (attacklast, 0, sizeof(attacklast));
 	ge.max_edicts = MAX_EDICTS;
 	ge.edict_size = sizeof(edict_t);
 	edicts = gi.TagMalloc (ge.max_edicts * sizeof(edict_t), TAG_GAME);
 	clients = gi.TagMalloc (maxclients * sizeof(game_client_t), TAG_GAME);
 	ge.edicts = edicts;
 	ge.num_edicts = maxclients + 1;
-	Scene_Load ();
 }
 
 static void Game_Shutdown (void)
 {
+	get_extension = NULL;
 	gi.FreeTags (TAG_LEVEL);
 	gi.FreeTags (TAG_GAME);
+	wide = NULL;			// the table is not used from here (KP-RFC 0002, Section 5)
+	level_wide = false;
 }
 
 static void Game_WriteGame (char *filename, qboolean autosave)
@@ -1053,12 +1932,19 @@ static int *Game_GetNumObjectBounds (void)
 
 static void *Game_GetObjectBoundsPointer (void)
 {
-	return NULL;
+	return bounds;
 }
 
 static int Game_GetNumJuniors (void)
 {
 	return 0;
+}
+
+// the stub game's SetGameExtensions: the host's for the stub game linked in (sys_unix.c), gamelib.c's for the library
+void KP_EXT_CALL Game_SetExtensions (kp_get_extension_t GetExtension)
+{
+	get_extension = GetExtension;
+	wide = GetExtension ? GetExtension (KP_MOVE_WIDE_DRAFT1) : NULL;
 }
 
 game_export_t *Game_GetAPI (game_import_t *import)

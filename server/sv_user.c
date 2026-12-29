@@ -20,7 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_user.c -- server code for moving users
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
 #include "server.h"
+#include "../qcommon/movelevel.h"
 
 edict_t	*sv_player;
 char	sv_demopath[MAX_OSPATH];
@@ -64,6 +66,64 @@ void SV_BeginDemoserver (void)
 
 /*
 ================
+SV_TellGameRate
+
+A game that follows sv_fps reads in gclient_s.framerate the frames a second this client is sent
+================
+*/
+static void SV_TellGameRate (client_t *cl)
+{
+	if ((svs.game_features & GMF_VARIABLE_FPS) && cl->edict && cl->edict->client)
+		SV_GCLIENT_EXT (cl->edict)->framerate = SV_CLIENT_FPS (cl);
+}
+
+/*
+================
+SV_TellServerRate
+
+Once a connection, when the game runs above 10 frames a second: a client that follows the rate commands is told the
+server's rate (it may then ask for more with "\x7Fp upd"), any other gets a note that it is sent 10 updates a second
+================
+*/
+static void SV_TellServerRate (client_t *cl)
+{
+	if (svs.frame_msec == SV_BASE_MSEC || cl->rate_told)
+		return;
+	if (cl->varfps)
+	{
+		MSG_WriteByte (&cl->netchan.message, svc_stufftext);
+		MSG_WriteString (&cl->netchan.message, va ("\x7fp fps %i\n", SV_SERVER_FPS));
+	}
+	else
+	{
+		SV_ClientPrintf (cl, PRINT_HIGH, "This server runs at %i frames a second: a client that supports it (Community "
+			"Kingpin, the community patch) is sent more than 10 updates a second.\n", SV_SERVER_FPS);
+	}
+	cl->rate_told = true;
+}
+
+/*
+================
+SV_ClientEdict
+
+A client of the game level gets its player entity, the one after the world
+for each slot
+================
+*/
+void SV_ClientEdict (client_t *cl)
+{
+	int			playernum;
+	edict_t		*ent;
+
+	playernum = cl - svs.clients;
+	ent = EDICT_NUM(playernum+1);
+	ent->s.number = playernum+1;
+	cl->edict = ent;
+	memset (&cl->lastcmd, 0, sizeof(cl->lastcmd));
+}
+
+/*
+================
 SV_New_f
 
 Sends the first message from the server to a connected client.
@@ -74,7 +134,6 @@ void SV_New_f (void)
 {
 	char		*gamedir;
 	int			playernum;
-	edict_t		*ent;
 
 	Com_DPrintf ("New() from %s\n", sv_client->name);
 
@@ -119,17 +178,14 @@ void SV_New_f (void)
 		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
 		MSG_WriteString (&sv_client->netchan.message, "\x7fp snp\n");
 	}
+	SV_TellServerRate (sv_client);
 
 	//
 	// game server
 	// 
 	if (sv.state == ss_game)
 	{
-		// set up the entity for the client
-		ent = EDICT_NUM(playernum+1);
-		ent->s.number = playernum+1;
-		sv_client->edict = ent;
-		memset (&sv_client->lastcmd, 0, sizeof(sv_client->lastcmd));
+		SV_ClientEdict (sv_client);
 
 		sv_client->spawn_stage = spawn_configstrings;
 		sv_client->spawn_next = 0;
@@ -541,10 +597,27 @@ void SV_Begin_f (void)
 		}
 	}
 
-	sv_client->state = cs_spawned;
+	SV_ClientBegin (sv_client);
+}
+
+/*
+==================
+SV_ClientBegin
+
+The client is spawned into the game
+==================
+*/
+void SV_ClientBegin (client_t *cl)
+{
+	sv_client = cl;
+	sv_player = cl->edict;
+	cl->state = cs_spawned;
 
 	// the file of a finished download stays loaded until here, for a chunk the client asks for again
-	SV_FreeDownload (sv_client);
+	SV_FreeDownload (cl);
+
+	memset (cl->events, 0, sizeof (cl->events));		// no kept event crosses a level change
+	SV_TellGameRate (cl);
 
 	// call the game begin function
 	ge->ClientBegin (sv_player);
@@ -612,14 +685,15 @@ void SV_NextDownloadChunk_f (void)
 
 /*
 ==================
-SV_NameInDir
+SV_LoadDownload
 
-True when the file name starts with the directory name (the whole of dir, "maps/" for instance).
+Loads the file of a download request (SV_FileSendable) into sv_client->download. False when there is nothing to send.
 ==================
 */
-static qboolean SV_NameInDir (const char *name, const char *dir)
+static qboolean SV_LoadDownload (char *name)
 {
-	return strncmp (name, dir, strlen (dir)) == 0;
+	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
+	return sv_client->download != NULL;
 }
 
 /*
@@ -642,15 +716,7 @@ void SV_BeginDownload5_f (void)
 	if (Cmd_Argc() > 3)
 		offset = atoi(Cmd_Argv(3));		// in KB
 
-	if (!FS_DownloadAllowed (name) || !allow_download->value
-		|| *name == '.'
-		|| *name == '/'
-		|| name[strlen(name)-1] == '/'
-		|| (SV_NameInDir (name, "players/") && !allow_download_players->value)
-		|| (SV_NameInDir (name, "models/") && !allow_download_models->value)
-		|| (SV_NameInDir (name, "sound/") && !allow_download_sounds->value)
-		|| (SV_NameInDir (name, "maps/") && !allow_download_maps->value)
-		|| !strstr (name, "/") )
+	if (!SV_FileSendable (name) || !SV_FileForVersion (name, sv_client->client_version))
 	{
 		MSG_WriteByte (&sv_client->netchan.message, 24 /* Kingpin svc_download */);
 		MSG_WriteShort (&sv_client->netchan.message, -1);
@@ -660,13 +726,11 @@ void SV_BeginDownload5_f (void)
 
 	SV_FreeDownload (sv_client);
 
-	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
 	sv_client->downloadid = kpval;
 
-	if (!sv_client->download
+	if (!SV_LoadDownload (name)
 		|| !sv_client->downloadsize
-		|| offset < 0 || offset > sv_client->downloadsize / 1024
-		|| (SV_NameInDir (name, "maps/") && file_from_pak))
+		|| offset < 0 || offset > sv_client->downloadsize / 1024)
 	{
 		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
 		SV_FreeDownload (sv_client);
@@ -735,25 +799,8 @@ void SV_BeginDownload_f(void)
 	if (Cmd_Argc() > 2)
 		offset = atoi(Cmd_Argv(2)); // downloaded offset
 
-	// hacked by zoid to allow more conrol over download
-	// first off, a name and type of file the game downloads (FS_DownloadAllowed), or global allow check
-	if (!FS_DownloadAllowed (name) || !allow_download->value
-		// leading dot is no good
-		|| *name == '.' 
-		// leading slash bad as well, must be in subdir
-		|| *name == '/'
-		|| name[strlen(name)-1] == '/'
-		// next up, skin check
-		|| (SV_NameInDir (name, "players/") && !allow_download_players->value)
-		// now models
-		|| (SV_NameInDir (name, "models/") && !allow_download_models->value)
-		// now sounds
-		|| (SV_NameInDir (name, "sound/") && !allow_download_sounds->value)
-		// now maps (note special case for maps, must not be in pak)
-		|| (SV_NameInDir (name, "maps/") && !allow_download_maps->value)
-		// MUST be in a subdirectory	
-		|| !strstr (name, "/") )	
-	{	// don't allow anything with .. path
+	if (!SV_FileSendable (name) || !SV_FileForVersion (name, sv_client->client_version))
+	{
 		MSG_WriteByte (&sv_client->netchan.message, svc_download);
 		MSG_WriteShort (&sv_client->netchan.message, -1);
 		MSG_WriteByte (&sv_client->netchan.message, 0);
@@ -763,13 +810,9 @@ void SV_BeginDownload_f(void)
 
 	SV_FreeDownload (sv_client);
 
-	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
 	sv_client->downloadcount = offset;
 
-	if (!sv_client->download
-		// special check for maps, if it came from a pak file, don't allow
-		// download  ZOID
-		|| (SV_NameInDir (name, "maps/") && file_from_pak)
+	if (!SV_LoadDownload (name)
 		// the resume offset must be inside the file
 		|| offset < 0 || offset > sv_client->downloadsize)
 	{
@@ -869,20 +912,71 @@ typedef struct
 {
 	char	*name;
 	void	(*func) (void);
+	qboolean	signon;		// protocol 32's sign-on and download: nothing over KPNP
 } ucmd_t;
 
 static void SV_Null_f (void)
 {
 }
 
+// "\x7Fp" from a patched client: "upd N" asks for N updates a second (0 or none: the server's rate), only while a game
+// runs above 10 frames a second (a demo, a picture or a cinematic runs at 10)
+static void SV_Patch_f (void)
+{
+	if (sv_client->varfps && svs.frame_msec != SV_BASE_MSEC && !strcmp (Cmd_Argv (1), "upd"))
+		SV_SetUpdateRate (sv_client, atoi (Cmd_Argv (2)));
+}
+
+// "sinfo": the server's frame rate and the client's update rate
+static void SV_ServerRates_f (void)
+{
+	SV_ClientPrintf (sv_client, PRINT_HIGH, "Server: %i frames a second (%i ms)\nYou: %i updates a second (%i ms)\n",
+		SV_SERVER_FPS, svs.frame_msec, SV_CLIENT_FPS (sv_client), SV_CLIENT_MSEC (sv_client));
+}
+
+/*
+==================
+SV_SetUpdateRate
+
+Sets a client's update rate to the highest the server offers up to want (10 below SV_FAST_RATE); a KPNP client's
+stays the server's
+==================
+*/
+void SV_SetUpdateRate (client_t *cl, int want)
+{
+	int		fps, r;
+
+	if (cl->kpnp.id)
+		return;		// a KPNP client follows its level's tick: every server frame
+	fps = SV_SERVER_FPS;
+	if (want <= 0 || want > fps)
+		want = fps;
+	if (cl->rate < SV_FAST_RATE)
+		want = 10;
+
+	// a multiple of 10 that divides the server's rate (10 always does)
+	r = want < 10 ? 10 : want - want % 10;
+	while (r > 10 && fps % r)
+		r -= 10;
+
+	cl->framediv = fps / r;
+	cl->oldacks = 0;
+	SV_TellGameRate (cl);
+	if (cl->varfps && cl->state >= cs_connected)
+	{
+		MSG_WriteByte (&cl->netchan.message, svc_stufftext);
+		MSG_WriteString (&cl->netchan.message, va ("\x7fp upd %i\n", r));
+	}
+}
+
 ucmd_t ucmds[] =
 {
 	// auto issued
-	{"new", SV_New_f},
-	{"configstrings", SV_Configstrings_f},
-	{"baselines", SV_Baselines_f},
-	{"begin", SV_Begin_f},
-	{"spawnack", SV_SpawnAck_f},
+	{"new", SV_New_f, true},
+	{"configstrings", SV_Configstrings_f, true},
+	{"baselines", SV_Baselines_f, true},
+	{"begin", SV_Begin_f, true},
+	{"spawnack", SV_SpawnAck_f, true},
 
 	{"nextserver", SV_Nextserver_f},
 
@@ -890,24 +984,36 @@ ucmd_t ucmds[] =
 
 	// issued by hand at client consoles	
 	{"info", SV_ShowServerinfo_f},
+	{"sinfo", SV_ServerRates_f},
 
 	// Kingpin chunked-download commands first, then the Quake II pair
-	{"download5", SV_BeginDownload5_f},
-	{"nextdl2", SV_NextDownloadChunk_f},
-	{"download2", SV_UpgradeRequired},
-	{"download3", SV_UpgradeRequired},
-	{"download4", SV_UpgradeRequired},
-	{"download", SV_BeginDownload_f},
-	{"nextdl", SV_NextDownload_f},
+	{"download5", SV_BeginDownload5_f, true},
+	{"nextdl2", SV_NextDownloadChunk_f, true},
+	{"download2", SV_UpgradeRequired, true},
+	{"download3", SV_UpgradeRequired, true},
+	{"download4", SV_UpgradeRequired, true},
+	{"download", SV_BeginDownload_f, true},
+	{"nextdl", SV_NextDownload_f, true},
 
-	// kpded2's client commands ("\x7Fp cmp / upd" from patched clients, "\x7Fc" / "\x7Fn" cvar answers): nothing to do here, and
-	// they are not handed to the game, which would take them for chat
-	{"\x7fp", SV_Null_f},
+	// kpded2's client commands ("\x7Fp" from patched clients: "upd" is handled, "cmp" and the rest ignored; "\x7Fc" / "\x7Fn"
+	// cvar answers: nothing to do here); none is handed to the game, which would take them for chat
+	{"\x7fp", SV_Patch_f},
 	{"\x7f" "c", SV_Null_f},
 	{"\x7fn", SV_Null_f},
 
 	{NULL, NULL}
 };
+
+// a protocol 32 sign-on or download command from a KPNP client, which signs on through KPNP and downloads nothing:
+// counted, not run
+static qboolean SV_IgnoredOverKpnp (const ucmd_t *u)
+{
+	if (!u->signon || !sv_client->kpnp.id)
+		return false;
+	sv_client->kpnp.counts.signon_ignored++;
+	Com_DPrintf ("%s's \"%s\" ignored: KPNP client\n", sv_client->name, u->name);
+	return true;
+}
 
 /*
 ==================
@@ -926,7 +1032,8 @@ void SV_ExecuteUserCommand (char *s)
 	for (u=ucmds ; u->name ; u++)
 		if (!strcmp (Cmd_Argv(0), u->name) )
 		{
-			u->func ();
+			if (!SV_IgnoredOverKpnp (u))
+				u->func ();
 			break;
 		}
 
@@ -959,9 +1066,65 @@ USER CMD EXECUTION
 
 
 
+/*
+==================
+SV_AckedTime
+
+The time of the frame a move acknowledges, for lag compensation, or -1 when it is not one the server still holds (or its
+time would not fit an int). The frame is numbered at the client's update rate. Only the window is checked, not that
+this client was sent that frame: a newer claim only shortens the rewind.
+==================
+*/
+static int SV_AckedTime (const client_t *cl, int lastframe)
+{
+	int		now, interval;
+
+	now = SV_CLIENT_FRAME (cl);
+	interval = SV_CLIENT_MSEC (cl);
+	if (lastframe > 0 && lastframe <= now && lastframe > now - UPDATE_BACKUP && lastframe <= INT_MAX / interval)
+		return lastframe * interval;
+	return -1;
+}
+
+#define	STALE_ACKS	20		// changes in a row to a frame older than the window that lower a client's update rate a step
+
+/*
+==================
+SV_AckFrame
+
+A move's acknowledged frame, numbered at the client's update rate, when it differs from the last one: a ping sample for
+a frame the server sent and still holds; a client faster than 10 a second whose acknowledged frame keeps falling behind
+the window (its deltas keep failing) is lowered one step. A number above the current frame (the numbering before a
+rate change, or a client that made it up) is stored and otherwise ignored.
+==================
+*/
+static void SV_AckFrame (client_t *cl, int lastframe)
+{
+	int		now;
+
+	if (lastframe == cl->lastframe)
+		return;
+	cl->lastframe = lastframe;
+	if (lastframe <= 0)
+		return;
+
+	now = SV_CLIENT_FRAME (cl);
+	if (lastframe <= now - UPDATE_BACKUP)
+	{
+		if (SV_CLIENT_MSEC (cl) < SV_BASE_MSEC && ++cl->oldacks >= STALE_ACKS)
+			SV_SetUpdateRate (cl, SV_CLIENT_FPS (cl) - 1);
+		return;
+	}
+	if (lastframe > now)
+		return;
+	cl->oldacks = 0;
+	cl->frame_latency[lastframe & (LATENCY_COUNTS-1)] = svs.realtime - cl->frames[lastframe & UPDATE_MASK].senttime;
+}
+
 void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 
 {
+	SV_AntilagThink (cl->edict, cmd->msec);
 	cl->commandMsec -= cmd->msec;
 
 	if (cl->commandMsec < 0 && sv_enforcetime->value )
@@ -970,12 +1133,42 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	pm_snap_nearest = cl->snapfix;
+	Movelevel_ServerPlayer (cl->snapfix, cl->movevalues, &cl->movestate);
 	ge->ClientThink (cl->edict, cmd);
-	pm_snap_nearest = false;
+	Movelevel_ServerPlayer (false, NULL, NULL);
+}
+
+int *SV_ClientMoveValues (int client)
+{
+	if (client < 0 || client >= maxclients->value || svs.clients[client].state < cs_connected)
+		return NULL;
+	return svs.clients[client].movevalues;
+}
+
+pmstate_t *SV_ClientMoveState (int client)
+{
+	if (client < 0 || client >= maxclients->value || svs.clients[client].state < cs_connected)
+		return NULL;
+	return &svs.clients[client].movestate;
 }
 
 
+
+/*
+==================
+SV_SetUserinfo
+
+The client's userinfo becomes s, cut to what the slot holds
+==================
+*/
+void SV_SetUserinfo (client_t *cl, const char *s, size_t len)
+{
+	if (len > sizeof(cl->userinfo) - 1)
+		len = sizeof(cl->userinfo) - 1;
+	memcpy (cl->userinfo, s, len);
+	cl->userinfo[len] = 0;
+	SV_UserinfoChanged (cl);
+}
 
 #define	MAX_STRINGCMDS	8
 /*
@@ -1030,8 +1223,8 @@ void SV_ExecuteClientMessage (client_t *cl)
 			break;
 
 		case clc_userinfo:
-			strncpy (cl->userinfo, MSG_ReadString (&net_message), sizeof(cl->userinfo)-1);
-			SV_UserinfoChanged (cl);
+			s = MSG_ReadString (&net_message);
+			SV_SetUserinfo (cl, s, strlen (s));
 			break;
 
 		case clc_move:
@@ -1042,13 +1235,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 			checksumIndex = net_message.readcount;
 			checksum = MSG_ReadByte (&net_message);
 			lastframe = MSG_ReadLong (&net_message);
-			if (lastframe != cl->lastframe) {
-				cl->lastframe = lastframe;
-				if (cl->lastframe > 0) {
-					cl->frame_latency[cl->lastframe&(LATENCY_COUNTS-1)] = 
-						svs.realtime - cl->frames[cl->lastframe & UPDATE_MASK].senttime;
-				}
-			}
+			SV_AckFrame (cl, lastframe);
 
 			memset (&nullcmd, 0, sizeof(nullcmd));
 			MSG_ReadDeltaUsercmd (&net_message, &nullcmd, &oldest);
@@ -1085,6 +1272,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 			if (!sv_paused->value)
 			{
 				net_drop = cl->netchan.dropped;
+				SV_AntilagAck (cl->edict, SV_AckedTime (cl, lastframe), SV_CLIENT_MSEC (cl));
 				if (net_drop < 20)
 				{
 

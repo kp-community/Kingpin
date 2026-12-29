@@ -15,6 +15,7 @@ See the GNU General Public License for more details.
 // the import table the host gives the renderer: each import answers from its recorded line, as the engine did
 #include <stdlib.h>
 #include "kpreplay.h"
+#include "../../qcommon/qfiles.h"
 #include "../../qcommon/sha256.h"
 
 #define MAX_SETS		256

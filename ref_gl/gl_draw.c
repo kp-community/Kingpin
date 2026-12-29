@@ -56,8 +56,8 @@ static void Draw_BeginBlend (void)
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-// draws glyph (0..255) of a 16x16-cell font as an 8x8 square at (left, top)
-static void Draw_FontCell (image_t *font, int left, int top, int glyph)
+// draws glyph (0..255) of a 16x16-cell font as an 8x8 square at (left, top), its top edge moved right by slant
+static void Draw_FontCell (image_t *font, int left, int top, int glyph, int slant)
 {
 	const float	cellSize = 0.0625f;
 	float		cellTop, cellLeft;
@@ -69,9 +69,9 @@ static void Draw_FontCell (image_t *font, int left, int top, int glyph)
 
 	qglBegin (GL_QUADS);
 	qglTexCoord2f (cellLeft, cellTop);
-	qglVertex2f (left, top);
+	qglVertex2f (left+slant, top);
 	qglTexCoord2f (cellLeft + cellSize, cellTop);
-	qglVertex2f (left+8, top);
+	qglVertex2f (left+slant+8, top);
 	qglTexCoord2f (cellLeft + cellSize, cellTop + cellSize);
 	qglVertex2f (left+8, top+8);
 	qglTexCoord2f (cellLeft, cellTop + cellSize);
@@ -188,7 +188,7 @@ void Draw_Char (int x, int y, int ch)
 		return;			// totally off screen
 
 	Draw_BeginBlend ();
-	Draw_FontCell (draw_chars, x, y, ch);
+	Draw_FontCell (draw_chars, x, y, ch, 0);
 	qglDisable (GL_BLEND);
 }
 
@@ -210,6 +210,30 @@ void Draw_CharColor (int x, int y, int ch, const float *tint)
 	Draw_Char (x, y, ch);
 	GL_TexEnv (GL_REPLACE);
 	qglColor3f (1, 1, 1);
+}
+
+/*
+================
+Draw_CharStyle
+
+Refexport slot 41: Draw_CharColor with an opacity (rgba[3]) and a style: R2D_CHAR_ITALIC slants the character, its top
+edge moved right by a quarter of its height. rgba NULL or a style bit not defined draws nothing.
+================
+*/
+void Draw_CharStyle (int x, int y, int ch, const float *rgba, unsigned style)
+{
+	if (!rgba || (style & ~R2D_CHAR_ITALIC))
+		return;
+
+	ch &= 255;
+	if ( (ch&127) == 32 || y <= -8 )
+		return;
+
+	Draw_BeginFade (rgba[3]);
+	qglColor4f (rgba[0], rgba[1], rgba[2], rgba[3]);
+	Draw_FontCell (draw_chars, x, y, ch, (style & R2D_CHAR_ITALIC) ? 2 : 0);
+	GL_TexEnv (GL_REPLACE);
+	Draw_EndFade ();
 }
 
 /*
@@ -296,7 +320,7 @@ void Draw_AltChar (int x, int y, int ch)
 		return;
 
 	Draw_BeginFade (1);
-	Draw_FontCell (font_alt, x, y, ch);
+	Draw_FontCell (font_alt, x, y, ch, 0);
 	Draw_EndFade ();
 }
 
@@ -311,7 +335,7 @@ void Draw_NoteChar (int x, int y, int ch)
 		return;
 
 	Draw_BeginBlend ();
-	Draw_FontCell (font_note, x, y, ch);
+	Draw_FontCell (font_note, x, y, ch, 0);
 	qglDisable (GL_BLEND);
 }
 
@@ -394,6 +418,73 @@ void Draw_PicColor (int x, int y, char *name, const float *rgba)
 	qglColor4f (rgba[0], rgba[1], rgba[2], rgba[3]);
 	Draw_PicQuad (tinted, x, y, image->width, image->height);
 	Draw_EndFade ();
+}
+
+/*
+================
+Draw_2DQuads
+
+Refexport slot 40: count quads of four vertices, blended (added with R2D_ADDITIVE), in one batch. Each is drawn as the
+triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. s and t run 0..1 across the picture;
+the picture is sampled clamped to its edges (outside 0..1 its edge texels), or repeated with R2D_REPEAT (outside 0..1
+the picture again), and its texture's own wrap mode is put back afterwards (a .props file or a glTF sampler may have
+set one; Draw_TileClear counts on repeat). Every picture has a texture of its own: no picture file goes into the scrap.
+NULL name draws the colours alone, and ignores R2D_REPEAT. A missing picture, verts NULL, count below 1 or a flag bit
+not defined draws nothing.
+================
+*/
+void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags)
+{
+	static const int	corners[6] = { 0, 1, 2, 0, 2, 3 };	// each quad's two triangles
+	image_t				*image = NULL;
+	const r2dvert_t		*quad, *end, *v;
+	GLint				wrap_s = 0, wrap_t = 0, wrap = (flags & R2D_REPEAT) ? GL_REPEAT : 0x812F /* GL_CLAMP_TO_EDGE */;
+	int					k;
+
+	if (!verts || count < 1 || (flags & ~(R2D_ADDITIVE | R2D_REPEAT)))
+		return;
+
+	if (name)
+	{
+		image = Draw_FindPic (name);
+		if (!image)
+			return;
+		GL_Bind (image->texnum);
+		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap_s);
+		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrap_t);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+	}
+	else
+		qglDisable (GL_TEXTURE_2D);
+
+	qglEnable (GL_BLEND);
+	qglBlendFunc (GL_SRC_ALPHA, (flags & R2D_ADDITIVE) ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+	GL_TexEnv (GL_MODULATE);
+	qglShadeModel (GL_SMOOTH);
+
+	qglBegin (GL_TRIANGLES);
+	for (quad = verts, end = verts + (size_t)count * 4; quad < end; quad += 4)
+		for (k = 0; k < 6; k++)
+		{
+			v = &quad[corners[k]];
+			qglColor4fv (v->rgba);
+			qglTexCoord2f (v->s, v->t);
+			qglVertex2f (v->x, v->y);
+		}
+	qglEnd ();
+
+	qglShadeModel (GL_FLAT);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	GL_TexEnv (GL_REPLACE);
+	Draw_EndFade ();
+	if (image)
+	{
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t);
+	}
+	else
+		qglEnable (GL_TEXTURE_2D);
 }
 
 void Draw_StretchPic (int x, int y, int width, int height, char *name)
