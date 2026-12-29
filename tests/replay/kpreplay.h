@@ -81,7 +81,6 @@ void		Rec_Mismatch (const char *fmt, ...) KP_PRINTF (1, 2);
 // imports.c
 extern jmp_buf	drop_jump;
 extern qboolean	in_call;
-extern int		vid_width, vid_height;
 
 void		Imp_OpenPaks (void);
 qboolean	Imp_CheckPaks (void);
@@ -89,6 +88,8 @@ void		Imp_Init (refimport_t *ri, const char *scratch);
 void		Imp_AddSet (const char *name, const char *value);
 void		Imp_WriteSets (rr_buf_t *b);
 const char	*Imp_Override (const char *name);
+const char	*Imp_Gamedir (void);
+qboolean	Imp_Screenshot (void);
 void		Imp_CvarEvent (const char *line);
 void		Imp_ClockAdvance (const char *line);
 unsigned	Imp_ClockTime (void);
@@ -122,7 +123,6 @@ void		Host_KeepFloatState (void);
 void		Host_SetFloatState (unsigned short cw, unsigned mxcsr);
 void		Host_RestoreFloatState (void);
 void		Host_UseGL (const char *library);
-unsigned char	*Host_ReadBack (int width, int height);
 qboolean	Host_FillMarker (void);
 void		Host_GLStrings (const char **renderer, const char **version);
 

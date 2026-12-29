@@ -148,7 +148,7 @@ CPU and its features that change the code llvmpipe compiles.
 |---|---|
 | `content DIR` | writes the generated game folder (`DIR\main`) |
 | `scenes OUTDIR` | writes the recordings (`OUTDIR\<scene>.refrec`, `.refrec.blob`, `.shots`) |
-| `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless] [--retail-game DIR --retail-hashes DIR [--data any]]` | plays the scenes and checks them |
+| `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless] [--gl-audit] [--gl-core] [--retail-game DIR --retail-hashes DIR [--data any]]` | plays the scenes and checks them |
 | `list [--names]` | the scenes, their expectations and what each sends (`--names`: name, expectation and data, `generated` or `retail`) |
 
 `play` exits with 0 when every scene passed or was skipped, 77 (CTest's `SKIP_RETURN_CODE`) when every one was skipped
@@ -166,6 +166,11 @@ python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%
 `--pictures` also writes the saved frames as `kpshot_<n>.tga` beside `shots.txt` (`<out>\<scene>`, by default
 `replay-out\<scene>`). `--set NAME VALUE` gives a cvar another value than the recording's. `--gl-driver` is the OpenGL
 library the renderer loads; its folder goes on `PATH` for the libraries beside it.
+
+A scene plays in `<out>\<scene>`. The renderer's files are written below it (`gamedir\scrnshot\kingpin000.tga`, the frame
+trace), and the renderer cuts a path at 127 characters, so a scene whose path would be longer plays in a folder with a short
+path under the temporary folder instead; with `--pictures` or `--bless` its folders are copied back to `<out>\<scene>`, and
+the others are removed when the scene has passed.
 
 The renderer's window stays hidden and takes no focus, so the tests can run while you work: `kpreplay` points the
 renderer's imports of `CreateWindowExA` (without `WS_VISIBLE`), `ShowWindow`, `SetForegroundWindow` and `SetFocus` at
@@ -192,13 +197,35 @@ kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] 
   images load when they are asked for. `--set r_async 1` plays a scene with the loader thread (`ent_skin_in_game` and
   `ent_skin_replacements` register skins once the map runs; their saved frame is the same either way).
   `--pictures`, `--gl-driver`, `--show-window`, `--guard` and `--data any` are as for `run.py play`.
+- A saved frame is taken by the renderer's own `screenshot` command, which `kpreplay` keeps when the renderer registers
+  it: `screenshot_format` is `tga`, `screenshot_quality` 0 and `screenshot_name` 0 whatever the recording holds, so the
+  command writes `<out>\gamedir\scrnshot\kingpin000.tga`. `kpreplay` hashes the picture in the file, deletes the file
+  (the command stops at 1,000 names) and, with `--pictures`, writes it as `kpshot_<n>.tga`. The frame is what the
+  command reads, so the command's own read is tested too.
 - `--mark-undrawn` fills the screen with magenta before each `BeginFrame` (the bless's third play, see "When a picture
-  changes"): a pixel the renderer does not draw in a frame shows magenta in it.
+  changes"): a pixel the renderer does not draw in a frame shows magenta in it. The colour mask, clear colour, draw
+  buffer and scissor test are put back as they were.
 - `<out>` also gets `replay.log` (what the renderer printed, the mismatches) and `gamedir\` (the renderer's
   `FS_Gamedir`).
 - Exit codes: 0 played as recorded, 1 a return value or a file differs from the recording's, 2 usage, 3 a fatal
   `Sys_Error`, 4 an `ERR_DROP` the recording does not have, 5 the renderer's `Init` failed, 6 a fault, 7 skipped (the
   game folder holds other data).
+
+## The GL checks build
+
+The renderer's test-only GL state checks are in a build of their own, never shipped: the CMake
+option `KP_GL_CHECKS` (OFF by default), set by the presets `win32-glchecks` and `linux-gcc-glchecks`; it defines
+`KP_GL_CHECKS` for `ref_gl` only. Its renderer logs `...gl checks build, context: core|compatibility` when it starts, and
+`run.py` refuses to run `--gl-audit` or `--gl-core` with a renderer that does not.
+
+- `play --gl-audit` plays the scenes as usual and fails one whose log has a `gl audit:` line (the renderer's state checks and
+  the report of a fixed-function call made outside a legacy bracket). Hashes are compared as usual.
+- `play --gl-core` plays them with `KP_GL_CORE=1`, which makes the window adapters ask for an OpenGL 3.3 core context with the
+  debug flag; every driver error is logged as `gl debug: type=error ...`. `replay/gl-core-clean.txt` lists the scenes that
+  draw with no GL error in it, one name a line: such a scene fails on a GL error or a play that does not end well; any other
+  scene is reported with its count of error lines and never fails. A clean picture scene's tiles that differ from its hash
+  file are reported too (`tiles changed: N of M`, and in all `gl core:` at the end of the run), also without failing: the core
+  profile's pictures are not blessed until the switch. Neither flag blesses.
 
 ## When a picture changes
 

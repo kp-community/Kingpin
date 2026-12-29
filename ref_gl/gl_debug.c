@@ -24,6 +24,10 @@ See the GNU General Public License for more details.
  *
  * A message that repeats (the same source, type, severity, id and text, every frame) is logged GLD_REPEATS times and then
  * counted only: the log says so once, and the totals go to the log when the renderer shuts down.
+ *
+ * The KP_GL_CHECKS build (test-only, CMakeLists.txt) also reads KP_GL_CORE: with it set to 1 the window adapters ask for an
+ * OpenGL 3.3 core debug context, every message is taken, and each error is also printed to the console as a "gl debug:" line,
+ * which tests/replay/run.py --gl-core counts.
  */
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
@@ -97,6 +101,33 @@ static const char *GLD_SeverityName (GLenum severity)
 	}
 	return "notification";
 }
+
+#ifdef KP_GL_CHECKS
+// the window adapters' request for a core debug context (glw_imp.c, glw_sdl.c)
+qboolean GLD_CoreRequested (void)
+{
+	const char	*value = getenv ("KP_GL_CORE");
+
+	return value && !strcmp (value, "1");
+}
+
+// the first line of the renderer's log in this build: run.py needs it to know the checks are in, and the context they got
+static void GLD_ChecksReport (void)
+{
+	GLint	mask = 0;
+
+	if (GLC_Version (3, 2))
+		qglGetIntegerv (0x9126 /* GL_CONTEXT_PROFILE_MASK */, &mask);
+	ri.Con_Printf (PRINT_ALL, "...gl checks build, context: %s\n", mask & 1 ? "core" : "compatibility");
+}
+
+// an error, a deprecated feature or undefined behaviour, as a console line
+static void GLD_ChecksPrint (GLenum type, GLenum severity, GLuint id, const char *text)
+{
+	if (type == 0x824C || type == 0x824D || type == 0x824E)
+		ri.Con_Printf (PRINT_ALL, "gl debug: type=%s severity=%s id=%u: %s\n", GLD_TypeName (type), GLD_SeverityName (severity), id, text);
+}
+#endif
 
 // the message's entry in the table of what has been seen; NULL when it is new and the table is full
 static gld_key_t *GLD_Find (GLenum source, GLenum type, GLuint id, GLenum severity, unsigned hash)
@@ -173,6 +204,9 @@ static void APIENTRY GLD_Message (GLenum source, GLenum type, GLuint id, GLenum 
 		return;
 	}
 
+#ifdef KP_GL_CHECKS
+	GLD_ChecksPrint (type, severity, id, text);
+#endif
 	level = severity == GLD_SEVERITY_HIGH ? LL_ERROR : severity == GLD_SEVERITY_MEDIUM ? LL_WARN : LL_INFO;
 	RLOG (LA_VIDEO, level, "gl.debug", "source=%s type=%s severity=%s id=%u msg=%s", GLD_SourceName (source), GLD_TypeName (type),
 		GLD_SeverityName (severity), id, KPLOG_RQ (text));
@@ -180,6 +214,18 @@ static void APIENTRY GLD_Message (GLenum source, GLenum type, GLuint id, GLenum 
 	if (k && k->count == GLD_REPEATS)
 		RLOG (LA_VIDEO, LL_INFO, "gl.debug.limit", "source=%s type=%s severity=%s id=%u note=\"logged %d times, the repeats are only counted\"",
 			GLD_SourceName (source), GLD_TypeName (type), GLD_SeverityName (severity), id, GLD_REPEATS);
+}
+
+// 0: off; 1 or 2 as gl_debug says; in the checks build with a core context requested, 2 (every message)
+static int GLD_RequestedLevel (void)
+{
+	int	level = !gl_debug || gl_debug->value <= 0 ? 0 : gl_debug->value >= 2 ? 2 : 1;
+
+#ifdef KP_GL_CHECKS
+	if (GLD_CoreRequested ())
+		level = 2;
+#endif
+	return level;
 }
 
 /*
@@ -192,11 +238,16 @@ void GLD_Init (void)
 {
 	const char	*name = NULL;
 	qboolean	khr;
+	int			level;
 
 	gld_level = 0;
 	gld_output = false;
 	gld_nkeys = gld_total = gld_logged = gld_suppressed = gld_ignored = gld_overflow = 0;
-	if (!gl_debug || gl_debug->value <= 0)
+#ifdef KP_GL_CHECKS
+	GLD_ChecksReport ();
+#endif
+	level = GLD_RequestedLevel ();
+	if (!level)
 		return;
 
 	khr = GLC_Version (4, 3) || GLC_Extension ("GL_KHR_debug");
@@ -212,7 +263,7 @@ void GLD_Init (void)
 		return;
 	}
 
-	gld_level = gl_debug->value >= 2 ? 2 : 1;
+	gld_level = level;
 	qglDebugMessageCallback (GLD_Message, NULL);
 	if (khr)
 	{

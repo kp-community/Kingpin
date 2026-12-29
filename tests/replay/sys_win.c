@@ -309,16 +309,17 @@ void Host_RestoreFloatState (void)
 }
 #endif
 
-// ---- the frame, read back through the OpenGL library the renderer loaded ----
+// ---- the OpenGL library the renderer loaded ----
 
-typedef void			(APIENTRY *pixelstorei_t) (GLenum, GLint);
 typedef void			(APIENTRY *glenum_t) (GLenum);
-typedef void			(APIENTRY *readpixels_t) (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
+typedef GLboolean		(APIENTRY *isenabled_t) (GLenum);
 typedef const GLubyte	*(APIENTRY *getstring_t) (GLenum);
+typedef void			(APIENTRY *getbooleanv_t) (GLenum, GLboolean *);
+typedef void			(APIENTRY *getfloatv_t) (GLenum, GLfloat *);
+typedef void			(APIENTRY *getintegerv_t) (GLenum, GLint *);
 typedef void			(APIENTRY *glbitfield_t) (GLbitfield);
 typedef void			(APIENTRY *colormask_t) (GLboolean, GLboolean, GLboolean, GLboolean);
 typedef void			(APIENTRY *clearcolor_t) (GLclampf, GLclampf, GLclampf, GLclampf);
-typedef void			(APIENTRY *popattrib_t) (void);
 
 static const char	*gl_name = "opengl32";
 
@@ -335,45 +336,41 @@ static PROC GLProc (const char *name)
 	return gl_lib ? GetProcAddress (gl_lib, name) : NULL;
 }
 
-// the back buffer, width x height RGB pixels from the bottom-left corner
-unsigned char *Host_ReadBack (int width, int height)
-{
-	pixelstorei_t	pixelstorei = (pixelstorei_t)GLProc ("glPixelStorei");
-	glenum_t		readbuffer = (glenum_t)GLProc ("glReadBuffer");
-	readpixels_t	readpixels = (readpixels_t)GLProc ("glReadPixels");
-	unsigned char	*rgb;
-
-	if (!pixelstorei || !readbuffer || !readpixels)
-		return NULL;
-	rgb = malloc ((size_t)width * height * 3);
-	if (!rgb)
-		return NULL;
-	pixelstorei (GL_PACK_ALIGNMENT, 1);
-	readbuffer (GL_BACK);
-	readpixels (0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb);
-	return rgb;
-}
-
-// --mark-undrawn: the back buffer filled with magenta, the renderer's colour, scissor and draw buffer state kept
+// --mark-undrawn: the back buffer filled with magenta, the renderer's colour mask, clear colour, draw buffer and scissor
+// test as they were
 qboolean Host_FillMarker (void)
 {
-	glbitfield_t	pushattrib = (glbitfield_t)GLProc ("glPushAttrib");
-	popattrib_t		popattrib = (popattrib_t)GLProc ("glPopAttrib");
+	getbooleanv_t	getbooleanv = (getbooleanv_t)GLProc ("glGetBooleanv");
+	getfloatv_t		getfloatv = (getfloatv_t)GLProc ("glGetFloatv");
+	getintegerv_t	getintegerv = (getintegerv_t)GLProc ("glGetIntegerv");
+	isenabled_t		isenabled = (isenabled_t)GLProc ("glIsEnabled");
+	glenum_t		enable = (glenum_t)GLProc ("glEnable");
 	glenum_t		disable = (glenum_t)GLProc ("glDisable");
 	glenum_t		drawbuffer = (glenum_t)GLProc ("glDrawBuffer");
 	colormask_t		colormask = (colormask_t)GLProc ("glColorMask");
 	clearcolor_t	clearcolor = (clearcolor_t)GLProc ("glClearColor");
 	glbitfield_t	clear = (glbitfield_t)GLProc ("glClear");
+	GLboolean		mask[4], scissor;
+	GLfloat			color[4];
+	GLint			buffer;
 
-	if (!pushattrib || !popattrib || !disable || !drawbuffer || !colormask || !clearcolor || !clear)
+	if (!getbooleanv || !getfloatv || !getintegerv || !isenabled || !enable || !disable || !drawbuffer || !colormask
+		|| !clearcolor || !clear)
 		return false;
-	pushattrib (GL_COLOR_BUFFER_BIT | GL_SCISSOR_BIT);
+	getbooleanv (GL_COLOR_WRITEMASK, mask);
+	getfloatv (GL_COLOR_CLEAR_VALUE, color);
+	getintegerv (GL_DRAW_BUFFER, &buffer);
+	scissor = isenabled (GL_SCISSOR_TEST);
 	disable (GL_SCISSOR_TEST);
 	drawbuffer (GL_BACK);
 	colormask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	clearcolor (1, 0, 1, 1);
 	clear (GL_COLOR_BUFFER_BIT);
-	popattrib ();
+	clearcolor (color[0], color[1], color[2], color[3]);
+	colormask (mask[0], mask[1], mask[2], mask[3]);
+	drawbuffer ((GLenum)buffer);
+	if (scissor)
+		enable (GL_SCISSOR_TEST);
 	return true;
 }
 

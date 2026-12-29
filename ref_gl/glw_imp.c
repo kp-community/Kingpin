@@ -490,6 +490,47 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	return result;
 }
 
+#ifdef KP_GL_CHECKS
+#define WGL_CONTEXT_MAJOR_VERSION_ARB		0x2091
+#define WGL_CONTEXT_MINOR_VERSION_ARB		0x2092
+#define WGL_CONTEXT_FLAGS_ARB				0x2094
+#define WGL_CONTEXT_PROFILE_MASK_ARB		0x9126
+#define WGL_CONTEXT_DEBUG_BIT_ARB			0x0001
+#define WGL_CONTEXT_CORE_PROFILE_BIT_ARB	0x0001
+
+qboolean GLD_CoreRequested( void );		// gl_debug.c
+
+/*
+** GLimp_CreateCoreContext
+**
+** The checks build with KP_GL_CORE=1: an OpenGL 3.3 core debug context for dc. wglCreateContextAttribsARB needs a
+** context of the ordinary kind to be current, so one is made and dropped. NULL when the driver refuses.
+*/
+static HGLRC GLimp_CreateCoreContext( HDC dc )
+{
+	static const int attribs[] =
+	{
+		WGL_CONTEXT_MAJOR_VERSION_ARB, 3, WGL_CONTEXT_MINOR_VERSION_ARB, 3,
+		WGL_CONTEXT_FLAGS_ARB, WGL_CONTEXT_DEBUG_BIT_ARB,
+		WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB, 0
+	};
+	HGLRC ( WINAPI *pCreate )( HDC, HGLRC, const int * );
+	HGLRC ordinary, core = NULL;
+
+	if ( ( ordinary = qwglCreateContext( dc ) ) == NULL )
+		return NULL;
+	if ( qwglMakeCurrent( dc, ordinary ) )
+	{
+		pCreate = ( HGLRC (WINAPI *)( HDC, HGLRC, const int * ) ) qwglGetProcAddress( "wglCreateContextAttribsARB" );
+		if ( pCreate )
+			core = pCreate( dc, NULL, attribs );
+		qwglMakeCurrent( NULL, NULL );
+	}
+	qwglDeleteContext( ordinary );
+	return core;
+}
+#endif
+
 static qboolean GLimp_InitGL (void)
 {
     PIXELFORMATDESCRIPTOR pfd = 
@@ -614,7 +655,13 @@ static qboolean GLimp_InitGL (void)
 	** startup the OpenGL subsystem by creating a context and making
 	** it current
 	*/
-	if ( ( glw_state.hGLRC = qwglCreateContext( glw_state.hDC ) ) == 0 )
+#ifdef KP_GL_CHECKS
+	if ( GLD_CoreRequested() )
+		glw_state.hGLRC = GLimp_CreateCoreContext( glw_state.hDC );
+	else
+#endif
+	glw_state.hGLRC = qwglCreateContext( glw_state.hDC );
+	if ( glw_state.hGLRC == 0 )
 	{
 		R_Printf (PRINT_ALL, "GLimp_Init() - qwglCreateContext failed\n");
 

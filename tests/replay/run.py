@@ -14,6 +14,7 @@
 """run.py: generates the replay scenes and their game folder, plays them with kpreplay and checks each scene."""
 
 import argparse
+import contextlib
 import csv
 import os
 import platform
@@ -70,7 +71,15 @@ COUNTERS = {
 # the renderer cuts a path at 127 characters, and the trace file's name with it
 TRACE_FILE = re.compile(r"kplag_ref(\.\w*)?")
 TRACE_PATH = Path("gamedir") / "kplag_ref.csv"
+# the renderer's screenshot command writes here (the renderer's paths are MAX_OSPATH, 128, characters); the longer path
+SHOT_PATH = Path("gamedir") / "scrnshot" / "kingpin000.tga"
 PATH_MAX = 120
+
+# the GL checks build (KP_GL_CHECKS, gl_debug.c and gl_core.h): the line it opens its log with, and what it reports
+CHECKS_LINE = "gl checks build, context: "
+AUDIT_LINE = re.compile(r"^.*\bgl audit:.*$", re.MULTILINE)
+GL_ERROR_LINE = re.compile(r"^.*\bgl debug: type=error \S.*$", re.MULTILINE)
+CLEAN_LIST = Path(__file__).with_name("gl-core-clean.txt")
 
 # IsProcessorFeaturePresent's numbers for the features llvmpipe compiles for
 CPU_FEATURES = {"SSE4.1": 37, "SSE4.2": 38, "AVX": 39, "AVX2": 40, "AVX-512F": 41}
@@ -130,6 +139,23 @@ def read_hashes(text: str) -> Hashes:
     return out
 
 
+def tiles_differing(x: Shot, y: Shot) -> int:
+    """the tiles of two shots of one size that differ"""
+    return sum(x.tile(k) != y.tile(k) for k in range(len(x.tiles) // 4))
+
+
+def changed_tiles(ref: Hashes, play: Hashes) -> tuple[int, int]:
+    """the tiles of the reference's frames that the play's differ in, and the tiles compared (a frame the play lacks or
+    has at another size counts whole)"""
+    changed = total = 0
+    for n, x in ref.shots.items():
+        count = len(x.tiles) // 4
+        y = play.shots.get(n)
+        total += count
+        changed += tiles_differing(x, y) if y and y.size == x.size else count
+    return changed, total
+
+
 def compare(ref: Hashes, play: Hashes) -> tuple[list[str], int]:
     """the play's frames against the reference's; returns the report lines and the number of failed frames"""
     lines, fails = [], 0
@@ -155,8 +181,7 @@ def compare(ref: Hashes, play: Hashes) -> tuple[list[str], int]:
             lines.append(f"frame {n}: {y.size}, the hash file's is {x.size}")
             fails += 1
         elif y.frame != x.frame:
-            tiles = sum(x.tile(k) != y.tile(k) for k in range(len(x.tiles) // 4))
-            lines.append(f"frame {n}: DIFFERENT: {tiles} of {len(x.tiles) // 4} tiles")
+            lines.append(f"frame {n}: DIFFERENT: {tiles_differing(x, y)} of {len(x.tiles) // 4} tiles")
             fails += 1
         else:
             lines.append(f"frame {n}: same (frame={x.frame})")
@@ -189,7 +214,11 @@ class Play:
     options: list[str]
     env: dict[str, str]
     twins: bool = False  # the retail game is the scratch copy whose pak1.pak holds the maps' QBSP twins
-    played: set[str] = field(default_factory=set)  # the scenes this run has played and passed, in play.out
+    played: dict[str, Path] = field(default_factory=dict)  # the scenes played and passed so far, in their folders
+    gl_audit: bool = False  # a "gl audit:" line in a scene's log fails it (a KP_GL_CHECKS renderer)
+    gl_core: bool = False  # the core run: GL errors counted, changed tiles reported (a KP_GL_CHECKS renderer)
+    clean: frozenset[str] = frozenset()  # the scenes that must draw with no GL error in the core run
+    tiles: dict[str, tuple[int, int]] = field(default_factory=dict)  # a clean scene's changed and compared tiles
 
 
 def kpreplay(play: Play, args: list[str], out: Path) -> tuple[int, str, str]:
@@ -381,7 +410,7 @@ def same_frames(play: Play, frames: Hashes, hashfile: Path, other: str) -> str:
     """what differs between a play's frames and those of the scene they must equal ("" when nothing): the frames of
     that scene's play in this run, else of its hash file"""
     if other in play.played:
-        text = read_text(play.out / other / "shots.txt")
+        text = read_text(play.played[other] / "shots.txt")
     else:
         text = read_text(hashfile.with_name(f"{other}.refhash"))
     ref = read_hashes(text).shots
@@ -406,7 +435,7 @@ def play_picture(
         return SKIP, "other game data", text
     if code != 0:
         return FAIL, f"exit {code}", text
-    why = refusals(log, spec.refuses) or scene_checks(spec, out, log)
+    why = checks_problem(play, log) or refusals(log, spec.refuses) or scene_checks(spec, out, log)
     if not why and spec.game == "retail":
         why = twins_pak_unread(play, log)
     if not why and spec.same_as:
@@ -426,6 +455,48 @@ def play_picture(
     return FAIL if fails else OK, f"{fails} differences" if fails else known.strip(), text + "\n".join(lines)
 
 
+def checks_problem(play: Play, log: str) -> str:
+    """what the GL checks runs find wrong in a scene's log ("" when nothing): a renderer that is not the checks
+    build, or its "gl audit:" lines"""
+    if not (play.gl_audit or play.gl_core):
+        return ""
+    if CHECKS_LINE not in log:
+        return f"no '{CHECKS_LINE.strip()}' line in the log (needs a KP_GL_CHECKS renderer)"
+    audit = AUDIT_LINE.findall(log)
+    return f"{len(audit)} audit lines, the first: {audit[0].strip()}" if play.gl_audit and audit else ""
+
+
+def core_report(play: Play, spec: SceneSpec, shots: Hashes, hashfile: Path) -> list[str]:
+    """a picture scene's changed tiles against its hash file, for the core run (kept in play.tiles for a clean scene)"""
+    ref = read_hashes(read_text(hashfile))
+    if not ref.shots:
+        return [f"no hash file {hashfile}"]
+    changed, total = changed_tiles(ref, shots)
+    if spec.name in play.clean:
+        play.tiles[spec.name] = (changed, total)
+    return [f"tiles changed: {changed} of {total}", *compare(ref, shots)[0]]
+
+
+def core_scene(play: Play, spec: SceneSpec, args: list[str], out: Path, hashfile: Path) -> tuple[str, str, str]:
+    """plays a scene in the core run: one in gl-core-clean.txt fails on a GL error or a play that does not end well, any
+    other is reported with its error count; changed tiles are reported, never failed"""
+    code, text, log = kpreplay(play, args, out)
+    if code == REPLAY_SKIPPED:
+        return SKIP, "other game data", text
+    errors = GL_ERROR_LINE.findall(log)
+    problems = [f"{len(errors)} GL errors"] if errors else []
+    if code != 0:
+        problems.append(f"exit {code}")
+    if f"{CHECKS_LINE}core" not in log:
+        problems.append(f"no '{CHECKS_LINE}core' line in the log (needs a KP_GL_CHECKS renderer)")
+    report: list[str] = []
+    if expectation(spec)[0] == "picture" and code == 0:
+        report = core_report(play, spec, read_hashes(read_text(out / "shots.txt")), hashfile)
+    status = FAIL if problems and spec.name in play.clean else OK
+    why = "; ".join(problems) or (report[0] if report else "")
+    return status, why, "\n".join([text, *errors[:5], *report])
+
+
 def saved_frames(play: Play, spec: SceneSpec) -> tuple[list[int], list[str]]:
     """the frames the scene saves and the kpreplay options that ask for them"""
     if isinstance(spec.shots, str):
@@ -439,17 +510,42 @@ def saved_frames(play: Play, spec: SceneSpec) -> tuple[list[int], list[str]]:
 
 
 def scene_out(play: Play, spec: SceneSpec) -> Path:
-    """the folder a scene plays in: its own under the run's, or, for a scene whose frame trace must be written and
-    whose path would be cut by the renderer, one with a short path in the temporary folder"""
+    """the folder a scene plays in: its own under the run's, or, where the renderer's files (the screenshot, the frame
+    trace) would have a path it cuts, one with a short path in the temporary folder"""
     out = play.out / spec.name
-    if not spec.counts or len(str(out / TRACE_PATH)) <= PATH_MAX:
+    if len(str(out / SHOT_PATH)) <= PATH_MAX:
         return out
-    return Path(tempfile.gettempdir()) / f"kpr{zlib.crc32(str(play.out).encode()):08x}" / spec.name
+    short = Path(tempfile.gettempdir()) / f"kpr{zlib.crc32(str(play.out).encode()):08x}"
+    if len(str(short / spec.name / SHOT_PATH)) <= PATH_MAX:
+        return short / spec.name
+    return short / f"{zlib.crc32(spec.name.encode()):08x}"
+
+
+def keep_relocated(play: Play, spec: SceneSpec) -> None:
+    """copies the folders of a scene played in a short path (and of its bless's other plays) to the run's folder, where
+    the pictures of a bless or of --pictures are looked for"""
+    out = scene_out(play, spec)
+    if out == play.out / spec.name or not (play.bless or "--pictures" in play.options):
+        return
+    for suffix in ("", ".play2", ".marked"):
+        src = out.with_name(out.name + suffix)
+        if src.is_dir():
+            shutil.copytree(src, play.out / (spec.name + suffix), dirs_exist_ok=True)
+
+
+def drop_relocated(play: Play) -> None:
+    """removes the short-path folders of the scenes that passed (a failed scene's stays to be looked at)"""
+    for name, out in play.played.items():
+        if out == play.out / name:
+            continue
+        for suffix in ("", ".play2", ".marked"):
+            shutil.rmtree(out.with_name(out.name + suffix), ignore_errors=True)
+        with contextlib.suppress(OSError):
+            out.parent.rmdir()  # not while another run still has a scene in it
 
 
 def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
     """plays a scene and checks its expectation; returns its status, why and the output"""
-    kind, text = expectation(spec)
     out = scene_out(play, spec)
     recording = play.scenes / f"{spec.name}.refrec"
     game, hashes = play.game, play.hashes
@@ -464,13 +560,22 @@ def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
         args.append("--guard")
     frames, frame_options = saved_frames(play, spec)
     args += frame_options
-    if kind == "picture":
+    if play.gl_core:
+        return core_scene(play, spec, args, out, hashes / f"{spec.name}.refhash")
+    if expectation(spec)[0] == "picture":
         return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames, spec=spec)
+    return play_other(play, spec, args, out)
 
+
+def play_other(play: Play, spec: SceneSpec, args: list[str], out: Path) -> tuple[str, str, str]:
+    """plays a scene that has no picture and checks its expectation; returns its status, why and the output"""
+    kind, text = expectation(spec)
     code, text_out, log = kpreplay(play, args, out)
     if code == REPLAY_SKIPPED:
         return SKIP, "other game data", text_out
     ok, why = code == 0, f"exit {code}"
+    if ok and (problem := checks_problem(play, log)):
+        ok, why = False, problem
     if kind == "refuse" and text not in log:
         ok, why = False, f"{why}; '{text}' not in the log"
     elif kind == "drop" and not ("(as recorded)" in text_out and text in text_out):
@@ -551,12 +656,32 @@ def twins_pak_unread(play: Play, log: str) -> str:
     return ""
 
 
-def cmd_play(a: argparse.Namespace) -> int:
-    only = set(a.only.split(",")) if a.only else None
+def read_clean() -> frozenset[str]:
+    """the scenes gl-core-clean.txt lists (one a line; # starts a comment), each of them a scene of the run"""
+    names = frozenset(x for x in (y.split("#")[0].strip() for y in read_text(CLEAN_LIST).splitlines()) if x)
+    unknown = names - {spec.name for spec in load()}
+    if unknown:
+        sys.exit(f"{CLEAN_LIST.name} names scenes that do not exist: {', '.join(sorted(unknown))}")
+    return names
+
+
+def core_summary(play: Play) -> str:
+    """the core run's tile report, for the scenes that are clean"""
+    changed = {name: c for name, (c, _) in play.tiles.items() if c}
+    return (
+        f"gl core: {len(play.tiles)} clean picture scenes, {len(changed)} with changed tiles "
+        f"({sum(changed.values())} of {sum(t for _, t in play.tiles.values())} tiles)"
+    )
+
+
+def new_play(a: argparse.Namespace) -> Play:
+    """what every play of the run shares, from the command line"""
     env = {**LLVMPIPE, **os.environ}
+    if a.gl_core:
+        env["KP_GL_CORE"] = "1"
     if a.gl_driver:
         env["PATH"] = str(Path(a.gl_driver).resolve().parent) + os.pathsep + env.get("PATH", "")
-    play = Play(
+    return Play(
         kpreplay=str(Path(a.kpreplay).resolve()),
         renderer=a.renderer,
         game=a.game,
@@ -569,7 +694,15 @@ def cmd_play(a: argparse.Namespace) -> int:
         options=kpreplay_options(a),
         env=env,
         twins=a.qbsp_twins,
+        gl_audit=a.gl_audit,
+        gl_core=a.gl_core,
+        clean=read_clean() if a.gl_core else frozenset(),
     )
+
+
+def cmd_play(a: argparse.Namespace) -> int:
+    only = set(a.only.split(",")) if a.only else None
+    play = new_play(a)
     print(f"cpu: {cpu()}", flush=True)
     results, t_all = [], time.time()
     for spec in load():
@@ -579,7 +712,8 @@ def cmd_play(a: argparse.Namespace) -> int:
         status, why, text_out = play_scene(play, spec)
         results.append(status)
         if status == OK:
-            play.played.add(spec.name)
+            play.played[spec.name] = scene_out(play, spec)
+        keep_relocated(play, spec)
         kind, text = expectation(spec)
         label = f"{kind} {text}" if text else kind
         print(f"{status:<4} {spec.group:<10} {spec.name:<38} {label:<22} {time.time() - t:5.2f} s  {why}", flush=True)
@@ -589,6 +723,9 @@ def cmd_play(a: argparse.Namespace) -> int:
     if only and not results:
         print(f"no scene named {a.only}")
         return 1
+    drop_relocated(play)
+    if a.gl_core:
+        print(core_summary(play))
     fails, skips = results.count(FAIL), results.count(SKIP)
     print(f"{len(results)} scenes, {fails} failed, {skips} skipped, {time.time() - t_all:.1f} s")
     if fails:
@@ -635,13 +772,22 @@ def main() -> int:
         help="play the retail scenes with each map replaced by its QBSP twin, in a scratch copy of --retail-game "
         "(the hashes are the same; implies --data any)",
     )
-    y.add_argument("--gl-audit", action="store_true", help="fail a scene on a GL audit line (a KP_GL_CHECKS build)")
-    y.add_argument("--gl-core", action="store_true", help="a core context; count its GL errors (KP_GL_CHECKS)")
+    y.add_argument(
+        "--gl-audit", action="store_true", help="fail a scene on a 'gl audit:' line (a KP_GL_CHECKS renderer)"
+    )
+    y.add_argument(
+        "--gl-core",
+        action="store_true",
+        help="the core run: an OpenGL 3.3 core context, GL errors counted, the clean scenes' changed tiles reported "
+        "(a KP_GL_CHECKS renderer; does not bless)",
+    )
     li = sub.add_parser("list", help="list the scenes")
     li.add_argument("--names", action="store_true", help="name, expectation and data only")
     a = p.parse_args()
     if a.cmd == "play" and a.retail_game and not a.retail_hashes:
         p.error("--retail-game needs --retail-hashes")
+    if a.cmd == "play" and a.bless and (a.gl_audit or a.gl_core):
+        p.error("--gl-audit and --gl-core do not bless")
     if a.cmd == "play" and a.qbsp_twins and not (a.retail_game and not a.bless):
         p.error("--qbsp-twins needs --retail-game, and does not bless")
     if a.cmd == "play" and a.qbsp_twins:
