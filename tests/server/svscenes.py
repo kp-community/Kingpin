@@ -1526,7 +1526,7 @@ def lag_shot(
     at seen. On a server at fps frames a second (options are the shooter's client options) every line of the game comes
     at its time at 10 (at), and attack counts for the 100 ms from LAG_FRAME's time, in which one press falls."""
     s = new(f, 8000)
-    sent = "one a frame" if fps == 10 or "fps" in options else "one every 100 ms"  # noqa: PLR2004
+    sent = "one a frame" if fps == 10 or "fps" in options or "kpnp" in options else "one every 100 ms"  # noqa: PLR2004
     s.doc += (
         f" The shooter and the target are frozen where the game puts them at frame {at(20, fps)}; the shooter presses"
         f" attack in one move a frame, and the game shoots at frame {at(LAG_FRAME, fps)}'s press only. The server's"
@@ -1924,6 +1924,41 @@ def kpnp_maxrate() -> Scenario:
     s.expect_conn(2, "kpnp.closed", "client=bot02", "cap_interval_us=100000 ")
     s.expect_gaps(1)
     s.expect_gaps(2)
+    return s
+
+
+@scenario
+def kpnp_antilag_hit() -> Scenario:
+    """The shot of antilag_hit by a KPNP shooter: the server puts the target back to the tick of the snapshot the
+    shooter held when it sent the command, and the shot hits."""
+    s = lag_shot(kpnp_antilag_hit, 200, options=("kpnp",))
+    s.set("sv_kpnp", "1")
+    s.expect_gaps(1)
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def kpnp_antilag_hit_40() -> Scenario:
+    """The shot of kpnp_antilag_hit on a server at 40 frames a second (sv_fps 40, a game that follows it), where the
+    KPNP shooter is sent a snapshot every tick, 25 ms apart: the server puts the target back for the shot, and it
+    hits."""
+    s = lag_shot(kpnp_antilag_hit_40, 200, fps=FAST, options=("kpnp",))
+    s.set("sv_kpnp", "1")
+    s.expect_gaps(1)
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def kpnp_antilag_cap_raised() -> Scenario:
+    """The shot of antilag_cap_raised by a KPNP shooter who sees the server 800 ms late, with the cap raised to 1000 ms
+    (sv_antilag 1000): the target left the line of fire some 600 ms before the shot, so only a rewind to the tick of
+    the snapshot the shooter held finds it there, and the shot hits."""
+    s = lag_shot(kpnp_antilag_cap_raised, 800, antilag="1000", options=("kpnp",))
+    s.set("sv_kpnp", "1")
+    s.expect_gaps(1)
+    s.expect_con("shot 1 2 ")
     return s
 
 

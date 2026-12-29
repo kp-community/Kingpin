@@ -12,9 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the units server/sv_kpnp.c gives a KPNP client, against the fake libkpnp of fakes_svkpnp.c: a unit's
-// kind (protocol 32's bytes, or GAMEDATA on a wide level), and the units held while the client's level is due, which
-// follow the level in their order and kinds, each a unit of its own, and never overflow the slot's buffer
+// unit tests of what server/sv_kpnp.c does for a KPNP client, against the fake libkpnp of fakes_svkpnp.c: the units of
+// game bytes it sends (their kind, and the ones held until the client's level is sent), and the snapshot time an INPUT
+// gives lag compensation
+#include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -42,6 +43,8 @@ static void setup (void)
 	fake_gamedata_size = 12;
 	fake_drops = 0;
 	fake_requests = 0;
+	fake_event_count = 0;
+	memset (&fake_ack, 0, sizeof(fake_ack));
 	memset (&net_from, 0, sizeof(net_from));
 	net_from.type = NA_LOOPBACK;
 	SV_KpnpWideLevel ();
@@ -214,6 +217,69 @@ static void test_local_only (void)
 	TEST_CHECK (fake_requests == 1);
 }
 
+// sends an INPUT that acknowledges the snapshot of the given tick while the server is at frame now, and returns the
+// time SV_AntilagAck was given, or -2 when it was not called. known is the event's acked_known
+static int acked_time (uint64_t tick, uint32_t known, int now)
+{
+	static usercmd_t	cmd;
+	kpnp_server_event	*ev = &fake_events[0];
+
+	memset (ev, 0, sizeof(*ev));
+	ev->kind = KPNP_SEV_INPUT;
+	ev->conn = kpnp_conn_id_of (cl->kpnp.id);
+	ev->u.input.cmd = kpnp_cmd_num_of (1);
+	ev->u.input.row.p = (const uint8_t *)&cmd;
+	ev->u.input.row.n = sizeof(cmd);
+	ev->acked = kpnp_snap_num_of (known ? 1 : 0);
+	ev->acked_tick = kpnp_tick_of (tick);
+	ev->acked_known = known;
+	fake_event_count = 1;
+	sv.framenum = now;
+	memset (&fake_ack, 0, sizeof(fake_ack));
+	SV_KpnpDatagram ();
+	return fake_ack.calls ? fake_ack.acked : -2;
+}
+
+// an INPUT gives lag compensation the time of the snapshot it acknowledges and the client's snapshot interval, both in
+// milliseconds: -1 for a snapshot the server cannot use; no call while the game is paused or the client is not in it
+static void test_input_acked (void)
+{
+	static edict_t	player;
+	const int		max_tick = INT_MAX / 25;	// the largest tick whose time fits an int, at 25 ms a tick
+
+	setup ();
+	cl->edict = &player;
+	cl->kpnp.level_due = false;
+	sv_paused = Cvar_Get ("paused", "0", 0);
+	svs.frame_msec = 25;
+	cl->kpnp.snap_own = 25000;		// the client asks for a snapshot every 25000 microseconds, one tick
+	TEST_CHECK (acked_time (390, 1, 400) == 390 * 25);
+	TEST_CHECK (fake_ack.interval == 25 && fake_ack.player == &player);
+	TEST_CHECK (acked_time (400, 1, 400) == 400 * 25);
+	TEST_CHECK (acked_time (385, 1, 400) == 385 * 25);
+	TEST_CHECK (acked_time (384, 1, 400) == -1);		// UPDATE_BACKUP ticks old: too old
+	TEST_CHECK (acked_time (401, 1, 400) == -1);
+	TEST_CHECK (acked_time (UINT64_MAX, 1, 400) == -1);
+	TEST_CHECK (acked_time (0, 1, 400) == -1);
+	TEST_CHECK (acked_time (390, 0, 400) == -1);
+	TEST_CHECK (acked_time ((uint64_t)max_tick, 1, max_tick + 5) == max_tick * 25);
+	TEST_CHECK (acked_time ((uint64_t)max_tick + 1, 1, max_tick + 5) == -1);
+
+	cl->kpnp.snap_own = 30000;		// rounds up to two ticks (50 ms): a snapshot under 2 * UPDATE_BACKUP ticks old is used
+	TEST_CHECK (acked_time (369, 1, 400) == 369 * 25 && fake_ack.interval == 50);
+	TEST_CHECK (acked_time (368, 1, 400) == -1);
+
+	cl->kpnp.snap_want = 4;			// the interval sv_maxrate gives the client: four ticks, 100 ms
+	TEST_CHECK (acked_time (337, 1, 400) == 337 * 25 && fake_ack.interval == 100);
+	TEST_CHECK (acked_time (336, 1, 400) == -1);
+
+	sv_paused->value = 1;
+	TEST_CHECK (acked_time (390, 1, 400) == -2);
+	sv_paused->value = 0;
+	cl->state = cs_connected;
+	TEST_CHECK (acked_time (390, 1, 400) == -2);
+}
+
 TEST_LIST = {
 	{ "unit_kinds", test_unit_kinds },
 	{ "held_kinds", test_held_kinds },
@@ -221,5 +287,6 @@ TEST_LIST = {
 	{ "held_edge", test_held_edge },
 	{ "held_too_big", test_held_too_big },
 	{ "local_only", test_local_only },
+	{ "input_acked", test_input_acked },
 	{ NULL, NULL }
 };
