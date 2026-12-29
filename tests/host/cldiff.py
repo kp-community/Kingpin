@@ -457,14 +457,13 @@ class Rule:
     reason: str
     used: int = 0
     within: float = 0.0  # a "within" rule's tolerance
-    modulus: float = 0.0  # its M, with "mod M": numbers M apart are the same
+    modulus: float = 0.0  # a "within N mod M" rule's M (0: no modulus)
 
     def matches(self, d: Diff) -> bool:
         return self.kind != "within" and self.kind in ("any", d.kind) and fnmatch.fnmatchcase(d.key, self.key)
 
     def holds(self, key: str, a: str | None, b: str | None) -> bool:
-        """a "within" rule: two values of its key with the same count of numbers, each pair no further apart than N
-        (modulo M, with "mod M")"""
+        """a "within" rule: two values of its key with the same count of numbers, each pair no further apart than N"""
         if self.kind != "within" or a is None or b is None or not fnmatch.fnmatchcase(key, self.key):
             return False
         va, vb = a.split(","), b.split(",")
@@ -701,7 +700,7 @@ RULE_KINDS = ("only-a", "only-b", "changed", "any", "within")
 
 
 def _tolerance(text: str) -> float | None:
-    """a "within" rule's N: a number, 0 or more"""
+    """a "within" rule's N or M: a number, 0 or more"""
     try:
         n = float(text)
     except ValueError:
@@ -726,7 +725,7 @@ def read_rules(path: Path) -> list[Rule]:
             if parts and parts[1].split(None, 1)[0] == "mod":
                 words = parts[1].split(None, 2)
                 modulus = _tolerance(words[1]) if len(words) == 3 else None  # noqa: PLR2004
-                modulus = modulus or None  # mod 0 means nothing
+                modulus = modulus or None  # mod 0 is refused
                 parts = [parts[0], words[2]] if len(words) == 3 else []  # noqa: PLR2004
         if (
             len(parts) != 2  # noqa: PLR2004

@@ -266,8 +266,8 @@ enum
 	MSGK_STATE (X, R, 62) \
 	MSGK_STATE (X, R, 63)
 
-// kp.entity, at the step protocol 32 sends it but for the angles, which have 16 bits (protocol 32's have 8); the origins
-// as differences from the record's start. alpha is not sent: protocol 32 does not send it either.
+// kp.entity: each field at the step protocol 32 sends it, except the angles, which have 16 bits instead of 8. The
+// origins are sent as differences from the record's start. alpha is not sent, as in protocol 32.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \
