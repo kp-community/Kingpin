@@ -300,8 +300,8 @@ static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
 	return true;
 }
 
-// checks the view rules of the declared modes: only KPM_VIEW_* bits, and a heading_word that is a float word of the
-// record with KPM_VIEW_CHASE_HEADING, 0 without it
+// checks the view rules of the declared modes: only KPM_VIEW_* bits, none on the engine's own movement types, and a
+// heading_word that is a float word of the record with KPM_VIEW_CHASE_HEADING, 0 without it
 static qboolean MC_DeclView (const kpm_decl_t *decl, char *why, int whysize)
 {
 	int		i, view, word;
@@ -312,9 +312,14 @@ static qboolean MC_DeclView (const kpm_decl_t *decl, char *why, int whysize)
 		word = decl->heading_word[i];
 		if (view & ~KPM_VIEW_ALL)
 			return MC_Fail (why, whysize, "the declaration's view[%d] is %d (not KPM_VIEW_* bits)", i, view);
+		if (view && decl->modes[i] < KPM_MODE_FIRST)
+			return MC_Fail (why, whysize,
+				"the declaration's view[%d] is %d for the engine's movement type %d (view rules only on %d to %d)",
+				i, view, decl->modes[i], KPM_MODE_FIRST, KPM_MODE_LAST);
 		if ((view & KPM_VIEW_CHASE_HEADING) && (word < 0 || word >= decl->state_floats))
-			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d: not one of its %d float words", i,
-				word, decl->state_floats);
+			return MC_Fail (why, whysize,
+				"the declaration's heading_word[%d] is %d: not a float word of the record (state_floats %d)",
+				i, word, decl->state_floats);
 		if (!(view & KPM_VIEW_CHASE_HEADING) && word)
 			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d, without a heading (0)", i, word);
 	}

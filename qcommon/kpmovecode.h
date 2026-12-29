@@ -110,8 +110,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    is not finite, the rule is dropped and the view's yaw is followed.
  *    Whatever its rules, a predicted mode's chase camera follows the predicted origin, and the player's own model is
  *    drawn there, turned to the predicted view's yaw when no heading is followed. A mode whose view is 0 is otherwise
- *    drawn as the engine draws a movement type of its number. The view rules are the client's alone: the server
- *    reads none of them.
+ *    drawn as the engine draws a movement type of its number. View rules are only for a module's own types
+ *    (KPM_MODE_FIRST to KPM_MODE_LAST): a mode of the engine's (0 to 9) keeps the engine's view, and declaring rules
+ *    on one is refused. The view rules are the client's alone: the server reads none of them.
  *    A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which ends at state_offset) has no
  *    view rules and is read as one whose rules are all 0; its modes' chase camera is still predicted. A Community
  *    Kingpin 1.23 engine refuses a declaration of sizeof (kpm_decl_t) bytes: a module that must also run there
@@ -120,9 +121,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * num_modes outside 1 to KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to
  * KPM_NUM_VALUES, a negative count or more than KPM_MAX_STATE words, or a record or declaration that does not lie
  * inside the memory, or a record that overlaps the kpm_io_t; and for each of the first num_modes modes, view rules with
- * a bit that is not a KPM_VIEW_* one, or a heading_word that is not a float word of the record (0 to state_floats - 1)
- * with KPM_VIEW_CHASE_HEADING, or not 0 without it. The entries after the first num_modes are not read. A step's
- * io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a module without a declaration).
+ * a bit that is not a KPM_VIEW_* one, view rules other than 0 on a mode of the engine's (0 to 9), or a heading_word
+ * that is not a float word of the record (0 to state_floats - 1) with KPM_VIEW_CHASE_HEADING, or not 0 without it.
+ * The entries after the first num_modes are not read. A step's io.out.s.pm_type may be 0 to 9 or one of the declared
+ * modes (0 to 9 for a module without a declaration).
  * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
  * 16 a command), which keeps it stable at any msec.
  *

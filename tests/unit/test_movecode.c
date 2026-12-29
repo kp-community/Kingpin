@@ -1275,12 +1275,18 @@ static void test_decl_refusals (void)
 		DECL_ONE (view[1], -1, "the declaration's view[1] is -1 (not KPM_VIEW_* bits)"),
 		DECL_ONE (view[1], KPM_VIEW_CHASE_HEADING, NULL),
 		DECL_TWO (view[1], KPM_VIEW_CHASE_HEADING, heading_word[1], 1,
-			"the declaration's heading_word[1] is 1: not one of its 1 float words"),
+			"the declaration's heading_word[1] is 1: not a float word of the record (state_floats 1)"),
 		DECL_TWO (view[0], KPM_VIEW_ALL, heading_word[0], -1,
-			"the declaration's heading_word[0] is -1: not one of its 1 float words"),
+			"the declaration's heading_word[0] is -1: not a float word of the record (state_floats 1)"),
 		DECL_TWO (view[0], KPM_VIEW_ROLL, heading_word[0], 1, "the declaration's heading_word[0] is 1, without a heading (0)"),
 		DECL_TWO (state_floats, 0, view[0], KPM_VIEW_CHASE_HEADING,
-			"the declaration's heading_word[0] is 0: not one of its 0 float words"),
+			"the declaration's heading_word[0] is 0: not a float word of the record (state_floats 0)"),
+		DECL_TWO (modes[0], PM_BIKE, view[0], KPM_VIEW_ROLL,
+			"the declaration's view[0] is 1 for the engine's movement type 4 (view rules only on 16 to 255)"),
+		DECL_TWO (modes[1], PM_NORMAL, view[1], KPM_VIEW_PITCH,
+			"the declaration's view[1] is 2 for the engine's movement type 0 (view rules only on 16 to 255)"),
+		DECL_TWO (modes[1], PM_FREEZE, view[1], KPM_VIEW_CHASE_HEADING,
+			"the declaration's view[1] is 4 for the engine's movement type 9 (view rules only on 16 to 255)"),
 		// two faults: the first in the header's order
 		DECL_TWO (size, 92, num_modes, 0, "the declaration's size is 92"),
 		DECL_TWO (state_offset, -4, view[0], 8, "the declaration's state record"),
@@ -1300,6 +1306,7 @@ static void test_decl_refusals (void)
 		DECL_ONE (state_offset, 1024 - 8, NULL),
 		DECL_TWO (state_floats, 0, state_ints, 0, NULL),
 		DECL_TWO (view[0], KPM_VIEW_ALL, view[1], KPM_VIEW_ROLL | KPM_VIEW_PITCH, NULL),
+		DECL_TWO (modes[0], PM_BIKE, view[1], KPM_VIEW_ROLL, NULL),	// rules on a module's type beside an engine type
 		DECL_TWO (num_modes, 1, view[1], 8, NULL),		// past num_modes: not read
 		DECL_TWO (num_modes, 1, heading_word[1], 5, NULL),
 		DECL_TWO (size, KPM_DECL_SIZE_1, view[0], 8, NULL),	// a 1.23 declaration: no view rules read

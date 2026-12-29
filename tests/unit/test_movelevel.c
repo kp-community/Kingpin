@@ -749,10 +749,10 @@ static void test_dispatch (void)
 }
 
 // the engine's own step gives vehicle angles for the hovercar on the ground and the bike only: every other type gets
-// 0, not what an earlier step of any player left in pm_vehicle_vec; the bike gets the angles Pmove set
+// 0, not what an earlier step of any player left in pm_vehicle_vec; those two get the angles Pmove set
 static void test_native_vehicle_vec (void)
 {
-	static const int	types[] = { PM_NORMAL, PM_HOVERCAR, PM_SPECTATOR, PM_DEAD, 20, PM_BIKE };
+	static const int	types[] = { PM_NORMAL, PM_HOVERCAR, PM_SPECTATOR, PM_DEAD, 20, PM_BIKE, PM_HOVERCAR_GROUND };
 	pmove_t				pm;
 	pmstep_t			step;
 	int					i;
@@ -765,7 +765,7 @@ static void test_native_vehicle_vec (void)
 		VectorSet (pm_vehicle_vec, 55, 0, -55);
 		Movelevel_Client (true) (&pm, &step, NULL);
 		TEST_CASE_ ("pm_type %d", types[i]);
-		if (types[i] == PM_BIKE)
+		if (types[i] == PM_BIKE || types[i] == PM_HOVERCAR_GROUND)
 			TEST_CHECK (VectorCompare (step.vehicle_vec, pm_vehicle_vec));
 		else
 			TEST_CHECK (step.vehicle_vec[0] == 0 && step.vehicle_vec[1] == 0 && step.vehicle_vec[2] == 0);
