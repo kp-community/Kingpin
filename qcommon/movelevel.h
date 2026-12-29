@@ -19,9 +19,10 @@ See the GNU General Public License for more details.
  * while one is loaded the game library's gi.Pmove runs it, and so does WidePmove (game/kp_move.h) on a wide level.
  * The client predicts with PM_Step, with a module it selected for the level, with the server's own module when it is
  * connected to the local server, or not at all. A module runs the movement types (pm_type) it declares; a step of any
- * other type is the engine's own, PM_Step (its vehicle angles 0 for a type whose ground probes set none). A step a
- * module fails holds the player in place, on both sides alike: Pmove's answer with no time passed (the box, view
- * height, ground and water where the player stands, the view angles from the command), the state and the command kept.
+ * other type is the engine's own, PM_Step (with vehicle angles of 0 for every type but the hovercar on the ground and
+ * the bike). A step a module fails holds the player in place, on both sides alike: Pmove's answer with no time passed
+ * (the box, view height, ground and water where the player stands, the view angles from the command), the state and
+ * the command kept.
  *
  * A player's movement state record (pmstate_t) belongs to the movement type whose step wrote it: before every step, on
  * both sides, a record of another type becomes zeros of the step's type (the owner rule).
@@ -133,9 +134,10 @@ void		Movelevel_ClientLocalRecords (int *values, int *state);
 // the step function the client predicts with: the engine's (PM_Step), a module's, or NULL, no prediction (predict, the
 // player's cl_predict, is off, or the level's movement is one this client cannot run)
 pmstepfn_t	Movelevel_Client (qboolean predict);
-// the client: whether the step it predicts with (Movelevel_Client (predict)) runs movement type pm_type in a module;
-// if so, that module's view rules for it (KPM_VIEW_* bits) in *view and the record's float word of its heading in
-// *heading_word (Movecode_View), else 0 and 0
+
+// the client: whether it predicts movement type pm_type with a module (predict is the player's cl_predict). If so,
+// *view gets the module's view rules for the type and *heading_word the float word of its heading (Movecode_View);
+// else both are 0
 qboolean	Movelevel_ClientModuleView (qboolean predict, int pm_type, int *view, int *heading_word);
 
 #endif

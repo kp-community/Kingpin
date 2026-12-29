@@ -748,8 +748,8 @@ static void test_dispatch (void)
 	Reset ();
 }
 
-// the engine's own step gives vehicle angles for the hovercar on the ground and the bike only: another movement type's
-// are 0, not the last ones Pmove's global holds (from any player's step); the bike's are Pmove's, as they were
+// the engine's own step gives vehicle angles for the hovercar on the ground and the bike only: every other type gets
+// 0, not what an earlier step of any player left in pm_vehicle_vec; the bike gets the angles Pmove set
 static void test_native_vehicle_vec (void)
 {
 	static const int	types[] = { PM_NORMAL, PM_HOVERCAR, PM_SPECTATOR, PM_DEAD, 20, PM_BIKE };
@@ -775,7 +775,7 @@ static void test_native_vehicle_vec (void)
 	Reset ();
 }
 
-// the view rules the client's prediction module declares for a mode it runs; none for a type the step of the engine
+// the view rules of the module the client predicts with, for a mode it runs; none for a type the engine's own step
 // runs, with prediction off, or once the module is let go
 static void test_client_view (void)
 {

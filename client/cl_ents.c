@@ -1944,50 +1944,50 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 	ent->model = cl.model_draw[modelindex];
 }
 
-// the local player's module view this frame (CL_ModuleView), taken by CL_AddEntities for the player's entity and
-// the view
+// what CL_ModuleView found for the local player this frame; CL_AddEntities sets it before the entities and the view
+// are built
 static struct
 {
-	qboolean	on;
-	int			rules;		// KPM_VIEW_* bits
-	float		heading;	// degrees, with KPM_VIEW_CHASE_HEADING
+	qboolean	on;			// the player's movement type is predicted with a module
+	int			rules;		// its view rules, KPM_VIEW_* bits; 0 when off
+	float		heading;	// the chase camera's heading in degrees, with KPM_VIEW_CHASE_HEADING
 } module_view;
 
 /*
 ===============
 CL_ModuleView
 
-Whether the local player's movement type runs in a movement module the client predicts it with
-(Movelevel_ClientModuleView), not in a demo nor with PMF_NO_PREDICTION: its view, the chase camera's too, is then drawn
-from the prediction. *view gets the module's view rules for the type (KPM_VIEW_*), and with KPM_VIEW_CHASE_HEADING
-*yaw the heading in the predicted record, in degrees; that rule is dropped while the record is another movement type's
+Whether the client predicts the local player's movement type with a movement module (never in a demo or with
+PMF_NO_PREDICTION); the view and the chase camera are then drawn from the prediction. *rules gets the module's
+KPM_VIEW_* bits for the type, and *heading the chase camera's heading in degrees, read from the predicted record.
 ===============
 */
-static qboolean CL_ModuleView (int *view, float *yaw)
+static qboolean CL_ModuleView (int *rules, float *heading)
 {
 	const player_state_t	*ps = &cl.frame.playerstate;
 	int		word;
-	float	heading;
+	float	radians;
 
-	*yaw = 0;
+	*heading = 0;
 	if (cl.attractloop || (ps->pmove.pm_flags & PMF_NO_PREDICTION)
-		|| !Movelevel_ClientModuleView (cl_predict->value != 0, ps->pmove.pm_type, view, &word))
+		|| !Movelevel_ClientModuleView (cl_predict->value != 0, ps->pmove.pm_type, rules, &word))
 	{
-		*view = 0;
+		*rules = 0;
 		return false;
 	}
-	if (*view & KPM_VIEW_CHASE_HEADING)
-	{	// a float word of the record (checked at load); with no step run the record is the snapshot's, from the server
-		memcpy (&heading, &cl.pred.state.words[word], sizeof(heading));
-		if (cl.pred.state.mode == ps->pmove.pm_type && isfinite (heading))
-			*yaw = heading * (180.0 / M_PI);
+	if (*rules & KPM_VIEW_CHASE_HEADING)
+	{	// the heading is a float word of the predicted record, in radians. The rule is dropped when the record
+		// belongs to another movement type or the word is not a finite number
+		memcpy (&radians, &cl.pred.state.words[word], sizeof(radians));
+		if (cl.pred.state.mode == ps->pmove.pm_type && isfinite (radians))
+			*heading = radians * (180.0 / M_PI);
 		else
-			*view &= ~KPM_VIEW_CHASE_HEADING;
+			*rules &= ~KPM_VIEW_CHASE_HEADING;
 	}
 	return true;
 }
 
-// the predicted origin as the view follows it (CL_CalcViewValues), the prediction's error eased out
+// the predicted origin with the last prediction miss eased out, as CL_CalcViewValues places the view
 static void CL_PredictedOrigin (vec3_t origin)
 {
 	float	backlerp = 1.0 - cl.lerpfrac;
@@ -2001,10 +2001,9 @@ static void CL_PredictedOrigin (vec3_t origin)
 ===============
 CL_PlaceOwnModuleModel
 
-A module's movement in the chase camera: the local player's model is drawn where the camera follows it, the predicted
-origin, and turned to the heading it follows (else the predicted view's yaw). With the view rules it is tilted as the
-first-person view is, by the predicted pitch and roll; every part drawn with the player takes these angles. A model's
-pitch turns as a view's (positive the nose down) and its roll the other way (positive the right side up)
+In the chase camera of a module's movement, draws the local player's model at the predicted origin, turned to the
+heading the camera follows (without one, to the predicted view's yaw). The pitch and roll rules tilt it by the
+predicted vehicle angles; a model's roll is positive with the right side up, the opposite of a view's.
 ===============
 */
 static void CL_PlaceOwnModuleModel (entity_t *ent)
@@ -2875,8 +2874,8 @@ static void CL_ViewDragAngles (void)
 	VectorCopy (cl.viewangles, cl.refdef.viewangles);
 }
 
-// a module's vehicle tilts the first-person view with its predicted pitch and roll (the view rules), the eye turned
-// about the origin; height is the eye's above it
+// tilts the first-person view by a module's predicted vehicle pitch and roll, as its view rules say, and swings the
+// eye about the player's origin; height is how far the eye is above the origin
 static void CL_ModuleViewTilt (float height)
 {
 	if (module_view.rules & KPM_VIEW_PITCH)
@@ -2911,8 +2910,8 @@ void CL_CalcViewValues (void)
 
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
-	// calculate the origin. The chase camera follows the predicted origin only in a module's movement: the engine's
-	// own keeps the original game's interpolated one
+	// calculate the origin. In the chase camera only a module's movement uses the predicted origin: the engine's own
+	// movement keeps the interpolated one, as the original game does
 	if (Movelevel_Client (cl_predict->value != 0) && !(ps->pmove.pm_flags & PMF_NO_PREDICTION)
 		&& (!(ps->pmove.pm_flags & PMF_CHASECAM) || module_view.on))
 	{	// use predicted values
@@ -3067,7 +3066,7 @@ void CL_CalcViewValues (void)
 			cl.refdef.vieworg[2] -= ps->viewoffset[2];
 			VectorMA (cl.refdef.vieworg, ps->viewoffset[2], cl.v_up, cl.refdef.vieworg);
 		}
-		else if ((module_view.rules & (KPM_VIEW_ROLL | KPM_VIEW_PITCH)) && !CL_ViewDragging ())
+		else if (module_view.rules & (KPM_VIEW_ROLL | KPM_VIEW_PITCH))
 			CL_ModuleViewTilt (ops->viewoffset[2] + lerp * (ps->viewoffset[2] - ops->viewoffset[2]));
 	}
 

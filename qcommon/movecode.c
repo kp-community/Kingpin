@@ -300,8 +300,8 @@ static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
 	return true;
 }
 
-// the view rules of the declaration's first num_modes modes: KPM_VIEW_* bits, and with KPM_VIEW_CHASE_HEADING a float
-// word of the record, else 0
+// checks the view rules of the declared modes: only KPM_VIEW_* bits, and a heading_word that is a float word of the
+// record with KPM_VIEW_CHASE_HEADING, 0 without it
 static qboolean MC_DeclView (const kpm_decl_t *decl, char *why, int whysize)
 {
 	int		i, view, word;
@@ -311,10 +311,10 @@ static qboolean MC_DeclView (const kpm_decl_t *decl, char *why, int whysize)
 		view = decl->view[i];
 		word = decl->heading_word[i];
 		if (view & ~KPM_VIEW_ALL)
-			return MC_Fail (why, whysize, "the declaration's view[%d] is %d (bits of %d)", i, view, KPM_VIEW_ALL);
+			return MC_Fail (why, whysize, "the declaration's view[%d] is %d (not KPM_VIEW_* bits)", i, view);
 		if ((view & KPM_VIEW_CHASE_HEADING) && (word < 0 || word >= decl->state_floats))
-			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d (a float word, 0 to %d)", i, word,
-				decl->state_floats - 1);
+			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d: not one of its %d float words", i,
+				word, decl->state_floats);
 		if (!(view & KPM_VIEW_CHASE_HEADING) && word)
 			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d, without a heading (0)", i, word);
 	}
@@ -330,9 +330,9 @@ static qboolean MC_DeclFits (const movecode_t *m, int32_t offset, int size, char
 		KPM_EXPORT_DECL_OFFSET, offset, size, m->memsize);
 }
 
-// the module's declaration (KPM_EXPORT_DECL_OFFSET), read from the first image where it lies inside the memory, then
-// checked whole in kpmovecode.h's order; a module without the export declares none. A declaration of KPM_DECL_SIZE_1
-// bytes is read as far as it goes, the view rules after it 0
+// reads the module's declaration from the first image, at the offset KPM_EXPORT_DECL_OFFSET gives, and checks it in
+// kpmovecode.h's order. A module without the export declares none; a declaration of KPM_DECL_SIZE_1 bytes has no view
+// rules, and they stay 0
 static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 {
 	int			function = Mcrt_Function (m->rt, KPM_EXPORT_DECL_OFFSET, 1);

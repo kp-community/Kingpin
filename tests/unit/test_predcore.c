@@ -858,9 +858,9 @@ static int state_step_was (const predin_t *in, int n, int mode)
 	return 1;
 }
 
-// the first step reads the snapshot's words, each next one the last one's output, the pending one the third's; the
-// record is not kept: a second prediction from the same input starts from the snapshot's words again. The record after
-// the last step is the prediction's (p.state), which the view reads
+// the first step reads the snapshot's words, each next one the last one's output, the pending one the third's.
+// p.state holds the record after the last step, for the view; the next prediction does not read it: from the same
+// input it starts from the snapshot's words again
 static void test_state_through_replay (void)
 {
 	predin_t		in = state_input (PM_NORMAL);

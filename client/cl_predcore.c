@@ -165,9 +165,9 @@ static void CL_KeepStep (prediction_t *p, int seq, const pmove_t *pm, const pmwi
 =================
 CL_Predict
 
-Predicts from the server's movement state in in (32-bit with in->wide, else 16-bit): runs the commands the server has
-not acknowledged, and the pending one, and writes the results to p. Besides in, it reads only what it wrote to p before.
-Returns false, leaving p as it was, when more than CMD_BACKUP commands are outstanding.
+Runs the commands the server has not acknowledged yet, and the pending one, from the snapshot's movement state
+(in->basew) and writes the results to p. Of p it reads only the origins and stair-step marks it wrote before.
+Returns false, p unchanged, when more than CMD_BACKUP commands are outstanding.
 =================
 */
 qboolean CL_Predict (const predin_t *in, prediction_t *p)

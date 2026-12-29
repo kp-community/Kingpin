@@ -96,22 +96,26 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    may set it at events (KP_DRAFT_MOVE_1, game/kp_move.h).
  *    Each player's record goes to that player's client with each snapshot (over KPNP, the player's state fields), and
  *    the client's prediction runs its commands from it, each step's record the next one's.
- *  - view rules (view[i] and heading_word[i], for modes[i]): how the client draws its own player's view while a step of
- *    that mode is the module's and is predicted (cl_predict on, the level's module selected, PMF_NO_PREDICTION clear,
- *    not a demo). KPM_VIEW_ROLL rolls the first-person view by the last predicted step's vehicle_vec[2], in degrees,
- *    positive the right side down; KPM_VIEW_PITCH pitches it by vehicle_vec[0], in degrees, positive the nose down (as
- *    a view's pitch: down); with either, the eye turns with them about the player's origin, as on the engine's
- *    vehicles. KPM_VIEW_CHASE_HEADING makes the chase camera (PMF_CHASECAM, which the game sets in pm_flags and a step
- *    keeps) look along a heading instead of the view's yaw: the predicted record's float word heading_word[i], in
- *    radians, as a yaw (anticlockwise seen from above, 0 along +x: SHORT2ANGLE's yaw times pi / 180), with the view's
- *    pitch; the player's own model is turned to it too. The rule is dropped (the view's yaw is followed) while the
- *    predicted record is another movement type's or that word is not finite. Whatever its rules, a predicted mode's
- *    chase camera follows the predicted origin, and the player's model is drawn there. A mode with no rules (0) is
- *    drawn by the rules of its number. The view rules are the client's alone: the server reads none of them.
- *    A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which ends at state_offset) has none:
- *    it is read as one whose view rules are all 0: its steps run as they did, and its modes' chase camera is predicted.
- *    A Community Kingpin 1.23 engine refuses a declaration of sizeof (kpm_decl_t) bytes: a module that must also run
- *    there declares KPM_DECL_SIZE_1 bytes, with no view rules.
+ *  - view rules (view[i] and heading_word[i], for modes[i]): how the client draws its own player while it predicts
+ *    that mode with the module (cl_predict on, the module selected for the level, PMF_NO_PREDICTION clear, not a
+ *    demo). The angles are the last predicted step's vehicle_vec, in degrees.
+ *    KPM_VIEW_ROLL rolls the first-person view by vehicle_vec[2], positive the right side down. KPM_VIEW_PITCH
+ *    pitches it by vehicle_vec[0], positive the nose down, as a view's pitch. With either, the eye turns with the
+ *    view about the player's origin, as on the engine's vehicles, and in the chase camera the player's own model is
+ *    tilted by the same angles.
+ *    KPM_VIEW_CHASE_HEADING makes the chase camera (PMF_CHASECAM, which the game sets in pm_flags and a step keeps)
+ *    look along a heading instead of the view's yaw, at the view's pitch, and turns the player's own model to it. The
+ *    heading is the predicted record's float word heading_word[i]: a yaw in radians (anticlockwise seen from above, 0
+ *    along +x: SHORT2ANGLE's yaw times pi / 180). While the predicted record is another movement type's or that word
+ *    is not finite, the rule is dropped and the view's yaw is followed.
+ *    Whatever its rules, a predicted mode's chase camera follows the predicted origin, and the player's own model is
+ *    drawn there, turned to the predicted view's yaw when no heading is followed. A mode whose view is 0 is otherwise
+ *    drawn as the engine draws a movement type of its number. The view rules are the client's alone: the server
+ *    reads none of them.
+ *    A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which ends at state_offset) has no
+ *    view rules and is read as one whose rules are all 0; its modes' chase camera is still predicted. A Community
+ *    Kingpin 1.23 engine refuses a declaration of sizeof (kpm_decl_t) bytes: a module that must also run there
+ *    declares KPM_DECL_SIZE_1 bytes, with no view rules.
  * Refused at load, with the module: a declaration whose size is neither KPM_DECL_SIZE_1 nor sizeof (kpm_decl_t),
  * num_modes outside 1 to KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to
  * KPM_NUM_VALUES, a negative count or more than KPM_MAX_STATE words, or a record or declaration that does not lie
@@ -122,8 +126,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
  * 16 a command), which keeps it stable at any msec.
  *
- * This is version 1 of the interface. It grows only by fields at the end of the declaration, which its size tells
- * apart: a declaration of KPM_DECL_SIZE_1 bytes is read as it always was.
+ * This is version 1 of the interface. It grows only by fields added at the end of the declaration, and the
+ * declaration's size says which fields it has: one of KPM_DECL_SIZE_1 bytes is read as one without the later fields.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -147,11 +151,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MODE_LAST		255
 #define KPM_MAX_MODES		16			// the movement types one module declares, at most
 #define KPM_MAX_STATE		64			// a state record's words, floats and integers together, at most
-#define KPM_DECL_SIZE_1		88			// a declaration without view rules (kpm_decl_t up to state_offset), as 1.23 has it
+#define KPM_DECL_SIZE_1		88			// a declaration without view rules: Community Kingpin 1.23's, to state_offset
 
 // a declared mode's view rules on the client (kpm_decl_t.view)
-#define KPM_VIEW_ROLL			1		// the first-person view rolls by vehicle_vec[2]
-#define KPM_VIEW_PITCH			2		// the first-person view pitches by vehicle_vec[0]
+#define KPM_VIEW_ROLL			1		// the view, and the model in the chase camera, roll by vehicle_vec[2]
+#define KPM_VIEW_PITCH			2		// the view, and the model in the chase camera, pitch by vehicle_vec[0]
 #define KPM_VIEW_CHASE_HEADING	4		// the chase camera looks along the record's float word heading_word
 #define KPM_VIEW_ALL			(KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_CHASE_HEADING)
 
@@ -250,8 +254,8 @@ typedef struct
 	int32_t		state_floats;			// the state record's first words: floats, each finite after every step
 	int32_t		state_ints;				// the words after them: any 32-bit value; floats and integers at most KPM_MAX_STATE
 	int32_t		state_offset;			// where in the memory the module keeps its state record (any when it has no words)
-	// view rules: only in a declaration of sizeof (kpm_decl_t) bytes (one of KPM_DECL_SIZE_1 bytes has them all 0)
-	int32_t		view[KPM_MAX_MODES];	// for modes[i]: KPM_VIEW_* bits; 0 = the rules of its number
+	// view rules: read only from a declaration of sizeof (kpm_decl_t) bytes; all 0 for one of KPM_DECL_SIZE_1 bytes
+	int32_t		view[KPM_MAX_MODES];	// for modes[i]: KPM_VIEW_* bits; 0 for none
 	int32_t		heading_word[KPM_MAX_MODES];	// for modes[i] with KPM_VIEW_CHASE_HEADING: the record's float word
 										// (0 to state_floats - 1) holding the heading, radians; else 0
 } kpm_decl_t;
