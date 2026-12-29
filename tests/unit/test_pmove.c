@@ -722,6 +722,42 @@ static void run_all (void)
 	out_add (&out, "%s", wide_section.text ? wide_section.text : "");
 }
 
+// runs a move with the 16-bit player state in open air several times and checks that the vertical velocity stops at
+// expect, the end of the 16-bit range, instead of wrapping. With solid, every position is blocked, so the origin must also stay where it
+// started. Returns 1 on a failure.
+static int check_velocity_saturates (const char *name, float vz, int gravity, qboolean solid, int commands, int expect)
+{
+	pmove_t		pm;
+	short		origin[3];
+	int			i, bad = 0;
+
+	memset (&pm, 0, sizeof(pm));
+	pm.s.pm_type = PM_NORMAL;
+	pm.s.origin[1] = (short)eighths (BAND(0) + 512);
+	pm.s.velocity[2] = (short)eighths (vz);
+	pm.s.gravity = (short)gravity;
+	VectorCopy (pm.s.origin, origin);
+	trace_solid = solid;
+	for (i = 0; i < commands; i++)
+	{
+		memset (&pm.cmd, 0, sizeof(pm.cmd));
+		pm.cmd.msec = 50;
+		pm.trace = world_trace;
+		pm.pointcontents = world_contents;
+		Pmove (&pm);
+		if (solid && memcmp (pm.s.origin, origin, sizeof(origin)))
+			bad = 1;
+	}
+	trace_solid = false;
+	if (pm.s.velocity[2] != expect)
+		bad = 1;
+	if (bad)
+		printf ("velocity_saturates %s: o=%i,%i,%i v=%i,%i,%i, expected v[2]=%i%s\n", name, pm.s.origin[0],
+			pm.s.origin[1], pm.s.origin[2], pm.s.velocity[0], pm.s.velocity[1], pm.s.velocity[2], expect,
+			solid ? " and the origin put back" : "");
+	return bad;
+}
+
 // runs fn repeat times and prints how long it took
 static void time_runs (void (*fn) (void), int repeat, int numcases, const char *how)
 {
@@ -814,6 +850,10 @@ int main (int argc, char **argv)
 		printf ("%i wide runs broke a rule\n", failures);
 		return 1;
 	}
+	// a rise, and a fall while stuck; the golden case cross_fall covers a free fall
+	if (check_velocity_saturates ("rise", 4000, -32000, false, 2, 32767)
+		+ check_velocity_saturates ("stuck_fall", 0, 32000, true, 4, -32768))
+		return 1;
 	if (bless)
 	{
 		f = fopen (golden, "wb");
