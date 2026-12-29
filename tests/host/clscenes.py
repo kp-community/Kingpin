@@ -5147,13 +5147,13 @@ SERVER_PICTURE = 1  # the server's stat 15: the game's icon (a different picture
 CL_PREDICT_OFF = 270  # the host frame at which cl_predict is turned off
 
 
-def meter_shape(stat: int, word: int, levels: int) -> int:
-    """KPM_STAT_PACK_SHAPE: the stat in bits 0 to 7, the record's float word in 8 to 15, the levels in 16 to 23"""
+def meter_source(stat: int, word: int, levels: int) -> int:
+    """KPM_STAT_PACK_SOURCE: the stat in bits 0 to 7, the record's float word in 8 to 15, the levels in 16 to 23"""
     return stat | word << 8 | levels << 16
 
 
-def meter_edges(limit: int, hold: int) -> int:
-    """KPM_STAT_PACK_EDGES: the limit in bits 0 to 15, the hold in 16 to 31, both thousandths of the word"""
+def meter_thresholds(limit: int, hold: int) -> int:
+    """KPM_STAT_PACK_THRESHOLDS: the limit in bits 0 to 15, the hold in 16 to 31, both thousandths of the word"""
     return limit | hold << 16
 
 
@@ -5162,8 +5162,8 @@ def with_meter(s: Scene) -> None:
     movement values (`ps value`, `ps valueimage`: the image index is the registered first picture's), the status bar
     that shows stat 15 and the server's own stat 15"""
     s.sv(0, "register", "images", METER_PICTURES)
-    s.sv(ENTER, "ps", "value", METER_VALUE, meter_shape(STAT_METER, METER_WORD, METER_LEVELS))
-    s.sv(ENTER, "ps", "value", METER_VALUE + 1, meter_edges(METER_LIMIT, METER_HOLD))
+    s.sv(ENTER, "ps", "value", METER_VALUE, meter_source(STAT_METER, METER_WORD, METER_LEVELS))
+    s.sv(ENTER, "ps", "value", METER_VALUE + 1, meter_thresholds(METER_LIMIT, METER_HOLD))
     s.sv(ENTER, "ps", "valueimage", METER_VALUE + 2, METER_FIRST)
     s.sv(ENTER, "cs", "statusbar", 0, f"xl 8 yt 40 pic {STAT_METER}")
     s.sv(ENTER, "ps", "stat", STAT_METER, SERVER_PICTURE)

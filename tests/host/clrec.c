@@ -503,7 +503,7 @@ void Clrec_Print (const char *text)
 void Clrec_Tick (void)
 {
 	const char	*ref = Null_FrameDigest ();
-	int			stat = KPM_STAT_INDEX (cl.predstat.rule[KPM_STAT_SHAPE]), value;
+	int			stat = KPM_STAT_INDEX (cl.predstat.rule[KPM_STAT_SOURCE]), value;
 
 	if (!out)
 		return;

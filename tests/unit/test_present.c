@@ -607,8 +607,8 @@ static void test_not_finite (void)
 #define S_FLOATS	27		// the declaration's float words of the record (the race bike's grip is word 26)
 #define S_IMAGES	1024	// the level's images, unless a row says otherwise
 
-#define SHAPE(stat, word, levels)	KPM_STAT_PACK_SHAPE (stat, word, levels)
-#define EDGES(limit, hold)			KPM_STAT_PACK_EDGES (limit, hold)
+#define SOURCE(stat, word, levels)	KPM_STAT_PACK_SOURCE (stat, word, levels)
+#define THRESHOLDS(limit, hold)			KPM_STAT_PACK_THRESHOLDS (limit, hold)
 
 // a module's mode whose presentation is the stat alone, with the predicted record the mode's
 static void reset_stat (void)
@@ -626,19 +626,19 @@ static void reset_stat (void)
 }
 
 // the three movement values, and the record's word that the first names set to the bits word
-static void set_stat (int32_t shape, int32_t edges, int32_t image, uint32_t word)
+static void set_stat (int32_t source, int32_t thresholds, int32_t image, uint32_t word)
 {
-	cl.frame.movevalues[V_STAT + KPM_STAT_SHAPE] = shape;
-	cl.frame.movevalues[V_STAT + KPM_STAT_EDGES] = edges;
+	cl.frame.movevalues[V_STAT + KPM_STAT_SOURCE] = source;
+	cl.frame.movevalues[V_STAT + KPM_STAT_THRESHOLDS] = thresholds;
 	cl.frame.movevalues[V_STAT + KPM_STAT_IMAGE] = image;
-	if (KPM_STAT_WORD (shape) < PM_STATE_WORDS)
-		memcpy (&cl.pred.state.words[KPM_STAT_WORD (shape)], &word, sizeof(word));
+	if (KPM_STAT_WORD (source) < PM_STATE_WORDS)
+		memcpy (&cl.pred.state.words[KPM_STAT_WORD (source)], &word, sizeof(word));
 }
 
 // one frame with the word's bits; the level it shows, -1 for the server's stat
 static int stat_frame (uint32_t word)
 {
-	memcpy (&cl.pred.state.words[KPM_STAT_WORD (cl.frame.movevalues[V_STAT + KPM_STAT_SHAPE])], &word, sizeof(word));
+	memcpy (&cl.pred.state.words[KPM_STAT_WORD (cl.frame.movevalues[V_STAT + KPM_STAT_SOURCE])], &word, sizeof(word));
 	CL_PresentStatFrame (&cl.predstat);
 	return cl.predstat.on ? cl.predstat.level : -1;
 }
@@ -646,12 +646,12 @@ static int stat_frame (uint32_t word)
 // the pack macros put each number in its bits, and the readers take them out
 static void test_stat_pack (void)
 {
-	int32_t	shape = KPM_STAT_PACK_SHAPE (31, 63, 64), edges = KPM_STAT_PACK_EDGES (1000, 15);
+	int32_t	source = KPM_STAT_PACK_SOURCE (31, 63, 64), thresholds = KPM_STAT_PACK_THRESHOLDS (1000, 15);
 
-	TEST_CHECK (shape == 0x00403F1F && edges == 0x000F03E8);
-	TEST_CHECK (KPM_STAT_INDEX (shape) == 31 && KPM_STAT_WORD (shape) == 63 && KPM_STAT_LEVELS (shape) == 64
-		&& KPM_STAT_RESERVED (shape) == 0);
-	TEST_CHECK (KPM_STAT_LIMIT (edges) == 1000 && KPM_STAT_HOLD (edges) == 15);
+	TEST_CHECK (source == 0x00403F1F && thresholds == 0x000F03E8);
+	TEST_CHECK (KPM_STAT_INDEX (source) == 31 && KPM_STAT_WORD (source) == 63 && KPM_STAT_LEVELS (source) == 64
+		&& KPM_STAT_RESERVED (source) == 0);
+	TEST_CHECK (KPM_STAT_LIMIT (thresholds) == 1000 && KPM_STAT_HOLD (thresholds) == 15);
 	TEST_CHECK (KPM_STAT_RESERVED (-1) == 255 && KPM_STAT_HOLD (-1) == 65535 && KPM_STAT_LIMIT (-1) == 65535);
 }
 
@@ -662,7 +662,7 @@ typedef struct
 {
 	uint32_t	word;
 	int			last;
-	int32_t		shape, edges, image;
+	int32_t		source, thresholds, image;
 	int			images;
 	int			level;
 } statrow_t;
@@ -697,103 +697,103 @@ typedef struct
 #define F_MINF		0xFF800000u
 #define F_NAN		0x7FC00000u
 
-#define L4			SHAPE (15, 12, 4)		// stat 15, word 12, 4 levels
-#define L10			SHAPE (15, 12, 10)
-#define L64			SHAPE (15, 12, 64)
-#define L1			SHAPE (15, 12, 1)
-#define BIKE		SHAPE (15, 26, 10)		// the race bike's grip, word 26
+#define L4			SOURCE (15, 12, 4)		// stat 15, word 12, 4 levels
+#define L10			SOURCE (15, 12, 10)
+#define L64			SOURCE (15, 12, 64)
+#define L1			SOURCE (15, 12, 1)
+#define BIKE		SOURCE (15, 26, 10)		// the race bike's grip, word 26
 
 static const statrow_t	stat_rows[] =
 {
 	// the mapping, 4 levels, no limit: floor (w * 4) held to 3, w held to 0 to 1; not a number or infinite: the
 	// server's stat
-	{ F_0, -1, L4, EDGES (0, 0), 100, 0, 0 },
-	{ F_N0, -1, L4, EDGES (0, 0), 100, 0, 0 },
-	{ F_MIN, -1, L4, EDGES (0, 0), 100, 0, 0 },
-	{ F_25_B, -1, L4, EDGES (0, 0), 100, 0, 0 },
-	{ F_25, -1, L4, EDGES (0, 0), 100, 0, 1 },
-	{ F_5_B, -1, L4, EDGES (0, 0), 100, 0, 1 },
-	{ F_5, -1, L4, EDGES (0, 0), 100, 0, 2 },
-	{ F_75, -1, L4, EDGES (0, 0), 100, 0, 3 },
-	{ F_1, -1, L4, EDGES (0, 0), 100, 0, 3 },
-	{ F_15, -1, L4, EDGES (0, 0), 100, 0, 3 },
-	{ F_M5, -1, L4, EDGES (0, 0), 100, 0, 0 },
-	{ F_INF, -1, L4, EDGES (0, 0), 100, 0, -1 },
-	{ F_MINF, -1, L4, EDGES (0, 0), 100, 0, -1 },
-	{ F_NAN, -1, L4, EDGES (0, 0), 100, 0, -1 },
-	{ F_1_64_B, -1, L64, EDGES (0, 0), 100, 0, 0 },
-	{ F_1_64, -1, L64, EDGES (0, 0), 100, 0, 1 },
-	{ F_1_B, -1, L64, EDGES (0, 0), 100, 0, 63 },
-	{ F_1, -1, L1, EDGES (0, 0), 100, 0, 0 },
+	{ F_0, -1, L4, THRESHOLDS (0, 0), 100, 0, 0 },
+	{ F_N0, -1, L4, THRESHOLDS (0, 0), 100, 0, 0 },
+	{ F_MIN, -1, L4, THRESHOLDS (0, 0), 100, 0, 0 },
+	{ F_25_B, -1, L4, THRESHOLDS (0, 0), 100, 0, 0 },
+	{ F_25, -1, L4, THRESHOLDS (0, 0), 100, 0, 1 },
+	{ F_5_B, -1, L4, THRESHOLDS (0, 0), 100, 0, 1 },
+	{ F_5, -1, L4, THRESHOLDS (0, 0), 100, 0, 2 },
+	{ F_75, -1, L4, THRESHOLDS (0, 0), 100, 0, 3 },
+	{ F_1, -1, L4, THRESHOLDS (0, 0), 100, 0, 3 },
+	{ F_15, -1, L4, THRESHOLDS (0, 0), 100, 0, 3 },
+	{ F_M5, -1, L4, THRESHOLDS (0, 0), 100, 0, 0 },
+	{ F_INF, -1, L4, THRESHOLDS (0, 0), 100, 0, -1 },
+	{ F_MINF, -1, L4, THRESHOLDS (0, 0), 100, 0, -1 },
+	{ F_NAN, -1, L4, THRESHOLDS (0, 0), 100, 0, -1 },
+	{ F_1_64_B, -1, L64, THRESHOLDS (0, 0), 100, 0, 0 },
+	{ F_1_64, -1, L64, THRESHOLDS (0, 0), 100, 0, 1 },
+	{ F_1_B, -1, L64, THRESHOLDS (0, 0), 100, 0, 63 },
+	{ F_1, -1, L1, THRESHOLDS (0, 0), 100, 0, 0 },
 	// the limit picture (level 4) from the limit: 0.75, 1 (the whole word), 1/1000; the race bike's 950
-	{ F_75_B, -1, L4, EDGES (750, 0), 100, 0, 2 },
-	{ F_75, -1, L4, EDGES (750, 0), 100, 0, 4 },
-	{ F_1, -1, L4, EDGES (750, 0), 100, 0, 4 },
-	{ F_2, -1, L4, EDGES (750, 0), 100, 0, 4 },
-	{ F_1_B, -1, L4, EDGES (1000, 0), 100, 0, 3 },
-	{ F_1, -1, L4, EDGES (1000, 0), 100, 0, 4 },
-	{ F_1_1024, -1, L4, EDGES (1, 0), 100, 0, 0 },
-	{ F_1_512, -1, L4, EDGES (1, 0), 100, 0, 4 },
-	{ F_95_B, -1, BIKE, EDGES (950, 15), 100, 0, 9 },
-	{ F_95, -1, BIKE, EDGES (950, 15), 100, 0, 10 },
-	{ F_5, -1, BIKE, EDGES (950, 15), 100, 0, 5 },
+	{ F_75_B, -1, L4, THRESHOLDS (750, 0), 100, 0, 2 },
+	{ F_75, -1, L4, THRESHOLDS (750, 0), 100, 0, 4 },
+	{ F_1, -1, L4, THRESHOLDS (750, 0), 100, 0, 4 },
+	{ F_2, -1, L4, THRESHOLDS (750, 0), 100, 0, 4 },
+	{ F_1_B, -1, L4, THRESHOLDS (1000, 0), 100, 0, 3 },
+	{ F_1, -1, L4, THRESHOLDS (1000, 0), 100, 0, 4 },
+	{ F_1_1024, -1, L4, THRESHOLDS (1, 0), 100, 0, 0 },
+	{ F_1_512, -1, L4, THRESHOLDS (1, 0), 100, 0, 4 },
+	{ F_95_B, -1, BIKE, THRESHOLDS (950, 15), 100, 0, 9 },
+	{ F_95, -1, BIKE, THRESHOLDS (950, 15), 100, 0, 10 },
+	{ F_5, -1, BIKE, THRESHOLDS (950, 15), 100, 0, 5 },
 	// the hold, 0.125 with 4 levels: a level below last only below last / 4 - 0.125; rising at once
-	{ F_375, 2, L4, EDGES (0, 125), 100, 0, 2 },
-	{ F_375_B, 2, L4, EDGES (0, 125), 100, 0, 1 },
-	{ F_25, 2, L4, EDGES (0, 125), 100, 0, 1 },
-	{ F_0, 2, L4, EDGES (0, 125), 100, 0, 0 },
-	{ F_M5, 2, L4, EDGES (0, 125), 100, 0, 0 },
-	{ F_NAN, 2, L4, EDGES (0, 125), 100, 0, -1 },
-	{ F_625, 3, L4, EDGES (0, 125), 100, 0, 3 },
-	{ F_625_B, 3, L4, EDGES (0, 125), 100, 0, 2 },
-	{ F_1, 3, L4, EDGES (0, 125), 100, 0, 3 },
-	{ F_75, 1, L4, EDGES (0, 125), 100, 0, 3 },
-	{ F_5_B, -1, L4, EDGES (0, 125), 100, 0, 1 },
-	{ F_5_B, 2, L4, EDGES (0, 0), 100, 0, 1 },		// no hold
-	{ F_5, 2, L4, EDGES (0, 0), 100, 0, 2 },
-	{ F_492, 5, L10, EDGES (0, 15), 100, 0, 5 },		// 0.015 with 10 levels: below 0.485
-	{ F_484, 5, L10, EDGES (0, 15), 100, 0, 4 },
+	{ F_375, 2, L4, THRESHOLDS (0, 125), 100, 0, 2 },
+	{ F_375_B, 2, L4, THRESHOLDS (0, 125), 100, 0, 1 },
+	{ F_25, 2, L4, THRESHOLDS (0, 125), 100, 0, 1 },
+	{ F_0, 2, L4, THRESHOLDS (0, 125), 100, 0, 0 },
+	{ F_M5, 2, L4, THRESHOLDS (0, 125), 100, 0, 0 },
+	{ F_NAN, 2, L4, THRESHOLDS (0, 125), 100, 0, -1 },
+	{ F_625, 3, L4, THRESHOLDS (0, 125), 100, 0, 3 },
+	{ F_625_B, 3, L4, THRESHOLDS (0, 125), 100, 0, 2 },
+	{ F_1, 3, L4, THRESHOLDS (0, 125), 100, 0, 3 },
+	{ F_75, 1, L4, THRESHOLDS (0, 125), 100, 0, 3 },
+	{ F_5_B, -1, L4, THRESHOLDS (0, 125), 100, 0, 1 },
+	{ F_5_B, 2, L4, THRESHOLDS (0, 0), 100, 0, 1 },		// no hold
+	{ F_5, 2, L4, THRESHOLDS (0, 0), 100, 0, 2 },
+	{ F_492, 5, L10, THRESHOLDS (0, 15), 100, 0, 5 },		// 0.015 with 10 levels: below 0.485
+	{ F_484, 5, L10, THRESHOLDS (0, 15), 100, 0, 4 },
 	// the hold from the limit picture: below 0.75 - 0.125; rising to it at once
-	{ F_75_B, 4, L4, EDGES (750, 125), 100, 0, 4 },
-	{ F_625, 4, L4, EDGES (750, 125), 100, 0, 4 },
-	{ F_625_B, 4, L4, EDGES (750, 125), 100, 0, 2 },
-	{ F_75, 2, L4, EDGES (750, 125), 100, 0, 4 },
-	{ F_75, 3, L4, EDGES (750, 125), 100, 0, 4 },
+	{ F_75_B, 4, L4, THRESHOLDS (750, 125), 100, 0, 4 },
+	{ F_625, 4, L4, THRESHOLDS (750, 125), 100, 0, 4 },
+	{ F_625_B, 4, L4, THRESHOLDS (750, 125), 100, 0, 2 },
+	{ F_75, 2, L4, THRESHOLDS (750, 125), 100, 0, 4 },
+	{ F_75, 3, L4, THRESHOLDS (750, 125), 100, 0, 4 },
 	// each number at both edges of its range (w 0.5)
-	{ F_5, -1, SHAPE (7, 12, 4), EDGES (0, 0), 100, 0, -1 },		// the stat: 8 to 31
-	{ F_5, -1, SHAPE (8, 12, 4), EDGES (0, 0), 100, 0, 2 },
-	{ F_5, -1, SHAPE (31, 12, 4), EDGES (0, 0), 100, 0, 2 },
-	{ F_5, -1, SHAPE (32, 12, 4), EDGES (0, 0), 100, 0, -1 },
-	{ F_5, -1, SHAPE (15, S_FLOATS - 1, 4), EDGES (0, 0), 100, 0, 2 },	// the word: below state_floats
-	{ F_5, -1, SHAPE (15, S_FLOATS, 4), EDGES (0, 0), 100, 0, -1 },
-	{ F_5, -1, SHAPE (15, 12, 0), EDGES (0, 0), 100, 0, -1 },		// the levels: 1 to 64
-	{ F_5, -1, SHAPE (15, 12, 1), EDGES (0, 0), 100, 0, 0 },
-	{ F_5, -1, SHAPE (15, 12, 64), EDGES (0, 0), 100, 0, 32 },
-	{ F_5, -1, SHAPE (15, 12, 65), EDGES (0, 0), 100, 0, -1 },
-	{ F_5, -1, L4 | 1 << 24, EDGES (0, 0), 100, 0, -1 },			// bits 24 to 31: 0
-	{ F_5, -1, -1, EDGES (0, 0), 100, 0, -1 },
-	{ F_5, -1, L4, EDGES (1000, 0), 100, 0, 2 },					// the limit: 0, or 1 to 1000
-	{ F_5, -1, L4, EDGES (1001, 0), 100, 0, -1 },
-	{ F_5, -1, L4, EDGES (65535, 0), 100, 0, -1 },
-	{ F_5, -1, SHAPE (15, 12, 27), EDGES (0, 37), 100, 0, 13 },		// the hold: hold * levels below 1000
-	{ F_5, -1, SHAPE (15, 12, 25), EDGES (0, 40), 100, 0, -1 },
-	{ F_5, -1, L1, EDGES (100, 99), 100, 0, 1 },					// and below the limit
-	{ F_5, -1, L1, EDGES (100, 100), 100, 0, -1 },
+	{ F_5, -1, SOURCE (7, 12, 4), THRESHOLDS (0, 0), 100, 0, -1 },		// the stat: 8 to 31
+	{ F_5, -1, SOURCE (8, 12, 4), THRESHOLDS (0, 0), 100, 0, 2 },
+	{ F_5, -1, SOURCE (31, 12, 4), THRESHOLDS (0, 0), 100, 0, 2 },
+	{ F_5, -1, SOURCE (32, 12, 4), THRESHOLDS (0, 0), 100, 0, -1 },
+	{ F_5, -1, SOURCE (15, S_FLOATS - 1, 4), THRESHOLDS (0, 0), 100, 0, 2 },	// the word: below state_floats
+	{ F_5, -1, SOURCE (15, S_FLOATS, 4), THRESHOLDS (0, 0), 100, 0, -1 },
+	{ F_5, -1, SOURCE (15, 12, 0), THRESHOLDS (0, 0), 100, 0, -1 },		// the levels: 1 to 64
+	{ F_5, -1, SOURCE (15, 12, 1), THRESHOLDS (0, 0), 100, 0, 0 },
+	{ F_5, -1, SOURCE (15, 12, 64), THRESHOLDS (0, 0), 100, 0, 32 },
+	{ F_5, -1, SOURCE (15, 12, 65), THRESHOLDS (0, 0), 100, 0, -1 },
+	{ F_5, -1, L4 | 1 << 24, THRESHOLDS (0, 0), 100, 0, -1 },			// bits 24 to 31: 0
+	{ F_5, -1, -1, THRESHOLDS (0, 0), 100, 0, -1 },
+	{ F_5, -1, L4, THRESHOLDS (1000, 0), 100, 0, 2 },					// the limit: 0, or 1 to 1000
+	{ F_5, -1, L4, THRESHOLDS (1001, 0), 100, 0, -1 },
+	{ F_5, -1, L4, THRESHOLDS (65535, 0), 100, 0, -1 },
+	{ F_5, -1, SOURCE (15, 12, 27), THRESHOLDS (0, 37), 100, 0, 13 },		// the hold: hold * levels below 1000
+	{ F_5, -1, SOURCE (15, 12, 25), THRESHOLDS (0, 40), 100, 0, -1 },
+	{ F_5, -1, L1, THRESHOLDS (100, 99), 100, 0, 1 },					// and below the limit
+	{ F_5, -1, L1, THRESHOLDS (100, 100), 100, 0, -1 },
 	{ F_5, -1, L4, (int32_t)0xFFFF0000u, 100, 0, -1 },			// hold 65535
-	{ F_5, -1, L4, EDGES (0, 0), 0, 0, -1 },						// the image: 1 or more
-	{ F_5, -1, L4, EDGES (0, 0), -1, 0, -1 },
-	{ F_5, -1, L4, EDGES (0, 0), INT32_MIN, 0, -1 },
-	{ F_5, -1, L4, EDGES (0, 0), 1, 0, 2 },
-	{ F_5, -1, L4, EDGES (0, 0), 96, 100, 2 },						// the top picture below the images
-	{ F_5, -1, L4, EDGES (0, 0), 97, 100, -1 },
-	{ F_5, -1, L4, EDGES (750, 0), 95, 100, 2 },					// a limit's picture is the top one
-	{ F_5, -1, L4, EDGES (750, 0), 96, 100, -1 },
-	{ F_5, -1, L1, EDGES (0, 0), 32767, 40000, 0 },					// and at most 32767
-	{ F_5, -1, L1, EDGES (0, 0), 32768, 40000, -1 },
-	{ F_5, -1, L1, EDGES (1000, 0), 32766, 40000, 0 },
-	{ F_5, -1, L1, EDGES (1000, 0), 32767, 40000, -1 },
-	{ F_5, -1, L1, EDGES (0, 0), 65537, 100000, -1 },				// not 1 in 16 bits
-	{ F_5, -1, L1, EDGES (0, 0), INT32_MAX, 100000, -1 },
+	{ F_5, -1, L4, THRESHOLDS (0, 0), 0, 0, -1 },						// the image: 1 or more
+	{ F_5, -1, L4, THRESHOLDS (0, 0), -1, 0, -1 },
+	{ F_5, -1, L4, THRESHOLDS (0, 0), INT32_MIN, 0, -1 },
+	{ F_5, -1, L4, THRESHOLDS (0, 0), 1, 0, 2 },
+	{ F_5, -1, L4, THRESHOLDS (0, 0), 96, 100, 2 },						// the top picture below the images
+	{ F_5, -1, L4, THRESHOLDS (0, 0), 97, 100, -1 },
+	{ F_5, -1, L4, THRESHOLDS (750, 0), 95, 100, 2 },					// a limit's picture is the top one
+	{ F_5, -1, L4, THRESHOLDS (750, 0), 96, 100, -1 },
+	{ F_5, -1, L1, THRESHOLDS (0, 0), 32767, 40000, 0 },					// and at most 32767
+	{ F_5, -1, L1, THRESHOLDS (0, 0), 32768, 40000, -1 },
+	{ F_5, -1, L1, THRESHOLDS (1000, 0), 32766, 40000, 0 },
+	{ F_5, -1, L1, THRESHOLDS (1000, 0), 32767, 40000, -1 },
+	{ F_5, -1, L1, THRESHOLDS (0, 0), 65537, 100000, -1 },				// not 1 in 16 bits
+	{ F_5, -1, L1, THRESHOLDS (0, 0), INT32_MAX, 100000, -1 },
 	{ F_5, -1, 0, 0, 0, 0, -1 },									// all 0: none
 };
 
@@ -814,7 +814,7 @@ static void test_stat_rule (void)
 
 		reset_stat ();
 		cl.num_images = row->images ? row->images : S_IMAGES;
-		set_stat (row->shape, row->edges, row->image, row->word);
+		set_stat (row->source, row->thresholds, row->image, row->word);
 		if (row->last >= 0)
 		{	// last frame's level from the same values
 			cl.predstat.on = true;
@@ -822,10 +822,10 @@ static void test_stat_rule (void)
 			memcpy (cl.predstat.rule, &cl.frame.movevalues[V_STAT], sizeof(cl.predstat.rule));
 		}
 		CL_PresentStatFrame (&cl.predstat);
-		index = KPM_STAT_INDEX (row->shape);
+		index = KPM_STAT_INDEX (row->source);
 		value = -12345;
 		TEST_CASE_ ("row %d: word %08x, last %d, values %08x %08x %d, images %d", i, (unsigned)row->word, row->last,
-			(unsigned)row->shape, (unsigned)row->edges, row->image, row->images);
+			(unsigned)row->source, (unsigned)row->thresholds, row->image, row->images);
 		if (row->level < 0)
 			TEST_CHECK (!cl.predstat.on && !CL_PresentStat (index, &value) && value == -12345);
 		else
@@ -841,27 +841,27 @@ static void test_stat_rule (void)
 // stat, drops it (the falling level is then taken at once)
 static void test_stat_hold (void)
 {
-	const int32_t	shape = SHAPE (15, 12, 4), edges = EDGES (0, 125);
+	const int32_t	source = SOURCE (15, 12, 4), thresholds = THRESHOLDS (0, 125);
 	const uint32_t	w4 = 0x3ECCCCCDu;		// 0.4: level 1, held at 2 (not below 0.375)
 	int				i;
 
 	for (i = 0; i < 5; i++)
 	{
 		reset_stat ();
-		set_stat (shape, edges, 100, F_5);
+		set_stat (source, thresholds, 100, F_5);
 		TEST_CHECK (stat_frame (F_5) == 2);
 		TEST_CHECK (stat_frame (w4) == 2);
 		TEST_CASE_ ("change %d", i);
 		switch (i)
 		{
 		case 0:		// the stat
-			set_stat (SHAPE (16, 12, 4), edges, 100, w4);
+			set_stat (SOURCE (16, 12, 4), thresholds, 100, w4);
 			break;
 		case 1:		// the hold
-			set_stat (shape, EDGES (0, 124), 100, w4);
+			set_stat (source, THRESHOLDS (0, 124), 100, w4);
 			break;
 		case 2:		// the image
-			set_stat (shape, edges, 101, w4);
+			set_stat (source, thresholds, 101, w4);
 			break;
 		case 3:		// a frame of the server's stat (a word that is not a number)
 			TEST_CHECK (stat_frame (F_NAN) == -1);
@@ -876,9 +876,9 @@ static void test_stat_hold (void)
 	}
 
 	reset_stat ();							// the same values again: kept
-	set_stat (shape, edges, 100, F_5);
+	set_stat (source, thresholds, 100, F_5);
 	TEST_CHECK (stat_frame (F_5) == 2);
-	set_stat (shape, edges, 100, w4);
+	set_stat (source, thresholds, 100, w4);
 	TEST_CHECK (stat_frame (w4) == 2 && stat_frame (w4) == 2);
 }
 
@@ -892,7 +892,7 @@ static void test_stat_off (void)
 	for (i = 0; i < 8; i++)
 	{
 		reset_stat ();
-		set_stat (SHAPE (15, 12, 4), EDGES (0, 0), 100, F_5);
+		set_stat (SOURCE (15, 12, 4), THRESHOLDS (0, 0), 100, F_5);
 		TEST_CHECK (stat_frame (F_5) == 2);
 		TEST_CASE_ ("case %d", i);
 		switch (i)
@@ -918,7 +918,7 @@ static void test_stat_other (void)
 	int		i, value;
 
 	reset_stat ();
-	set_stat (SHAPE (15, 12, 4), EDGES (0, 0), 100, F_75);
+	set_stat (SOURCE (15, 12, 4), THRESHOLDS (0, 0), 100, F_75);
 	TEST_CHECK (stat_frame (F_75) == 3);
 	for (i = 0; i < MAX_STATS; i++)
 	{
@@ -928,8 +928,8 @@ static void test_stat_other (void)
 	}
 }
 
-#undef SHAPE
-#undef EDGES
+#undef SOURCE
+#undef THRESHOLDS
 
 TEST_LIST = {
 	{ "none", test_none },

@@ -65,8 +65,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   3  the skid sound: a sound index the game sets; the module does not read it, the presentation's second voice plays it
  *   4  the handling preset, 0 to 1: 0 the vehicle's own, 1 a looser one (the grip times 0.7)
  *   5  the grip, thousandths of the one the preset gives: 100 to 3000 (0: the preset's)
- *   6 to 8  the bike's status-bar stat, which the game sets and the step does not read: its packed shape, its edges and
- *           the image index of its first picture (kpmovecode.h's KPM_STAT_SHAPE, KPM_STAT_EDGES and KPM_STAT_IMAGE)
+ *   6 to 8  the bike's status-bar stat, which the game sets and the step does not read: its packed source (the stat,
+ *           the record word and the levels), its packed thresholds (the limit and the hold) and the image index of its
+ *           first picture (kpmovecode.h's KPM_STAT_SOURCE, KPM_STAT_THRESHOLDS and KPM_STAT_IMAGE)
  *
  * The state record: 21 float words, then 3 integer words. A record of all zeros is a fresh start (the body's heading
  * from the view's yaw); every step sets KEPT, so a record a step wrote is never all zeros. The car leaves 12 and 13
