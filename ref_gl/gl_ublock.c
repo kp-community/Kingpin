@@ -124,15 +124,15 @@ static void Frame_TakeMatrices (void)
 	glf_dirty = true;
 }
 
-// the block is bound again on every call: a legacy bracket unbinds it
+// Uploads the block if anything in it changed since the last upload; GLF_FRAME_BINDING keeps the buffer GLF_Init gave it.
 void GLF_Commit (void)
 {
 	if (!glf_buffer)
 		return;
-	qglBindBufferBase (GLC_UNIFORM_BUFFER, GLF_FRAME_BINDING, glf_buffer);
 	Frame_TakeMatrices ();
 	if (!glf_dirty)
 		return;
+	qglBindBuffer (GLC_UNIFORM_BUFFER, glf_buffer);
 	qglBufferData (GLC_UNIFORM_BUFFER, sizeof (glf_frame), &glf_frame, GLC_DYNAMIC_DRAW);
 	glf_dirty = false;
 }

@@ -24,6 +24,8 @@ See the GNU General Public License for more details.
  * A GLM_ call makes the GL call the old code made, through the original entry point, and updates the stacks itself. The
  * qgl matrix entry points are wrapped once after QGL_Init, so the old code's calls update the stacks too and still go
  * to GL. Every call draws the queued quads first, so they are drawn with the matrices they were queued under.
+ * Old code's calls through the wrappers belong inside a legacy bracket; KP_GL_CHECKS builds report one that is not
+ * (GLV_LegacyCheck).
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -63,6 +65,7 @@ static int ModeTarget (void)
 
 static void APIENTRY w_MatrixMode (GLenum m)
 {
+	GLV_LegacyCheck ("glMatrixMode");
 	GLQ_Flush ();
 	glm_mode = m == GL_PROJECTION ? MODE_PROJECTION : m == GL_MODELVIEW ? MODE_MODELVIEW : MODE_OTHER;
 	o_MatrixMode (m);
@@ -70,6 +73,7 @@ static void APIENTRY w_MatrixMode (GLenum m)
 
 static void APIENTRY w_LoadIdentity (void)
 {
+	GLV_LegacyCheck ("glLoadIdentity");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Identity (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW);
@@ -78,6 +82,7 @@ static void APIENTRY w_LoadIdentity (void)
 
 static void APIENTRY w_LoadMatrixf (const GLfloat *a)
 {
+	GLV_LegacyCheck ("glLoadMatrixf");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Load (&glm, glm_mode == MODE_PROJECTION ? GLM_PROJECTION : GLM_VIEW, a);
@@ -89,6 +94,7 @@ static void APIENTRY w_LoadMatrixd (const GLdouble *a)
 	float	m[16];
 	int		i;
 
+	GLV_LegacyCheck ("glLoadMatrixd");
 	GLQ_Flush ();
 	for (i = 0; i < 16; i++)
 		m[i] = (float)a[i];
@@ -102,6 +108,7 @@ static void APIENTRY w_MultMatrixf (const GLfloat *a)
 	double	b[16];
 	int		i;
 
+	GLV_LegacyCheck ("glMultMatrixf");
 	GLQ_Flush ();
 	for (i = 0; i < 16; i++)
 		b[i] = a[i];
@@ -112,6 +119,7 @@ static void APIENTRY w_MultMatrixf (const GLfloat *a)
 
 static void APIENTRY w_MultMatrixd (const GLdouble *a)
 {
+	GLV_LegacyCheck ("glMultMatrixd");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Mul (&glm, ModeTarget (), a);
@@ -130,6 +138,7 @@ static void StackFull (void)
 
 static void APIENTRY w_PushMatrix (void)
 {
+	GLV_LegacyCheck ("glPushMatrix");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0 && !GLMC_Push (&glm, ModeTarget ()))
 		StackFull ();
@@ -138,6 +147,7 @@ static void APIENTRY w_PushMatrix (void)
 
 static void APIENTRY w_PopMatrix (void)
 {
+	GLV_LegacyCheck ("glPopMatrix");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Pop (&glm, ModeTarget ());
@@ -146,6 +156,7 @@ static void APIENTRY w_PopMatrix (void)
 
 static void APIENTRY w_Translatef (GLfloat x, GLfloat y, GLfloat z)
 {
+	GLV_LegacyCheck ("glTranslatef");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Translate (&glm, ModeTarget (), x, y, z);
@@ -154,6 +165,7 @@ static void APIENTRY w_Translatef (GLfloat x, GLfloat y, GLfloat z)
 
 static void APIENTRY w_Translated (GLdouble x, GLdouble y, GLdouble z)
 {
+	GLV_LegacyCheck ("glTranslated");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Translate (&glm, ModeTarget (), x, y, z);
@@ -162,6 +174,7 @@ static void APIENTRY w_Translated (GLdouble x, GLdouble y, GLdouble z)
 
 static void APIENTRY w_Rotatef (GLfloat a, GLfloat x, GLfloat y, GLfloat z)
 {
+	GLV_LegacyCheck ("glRotatef");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Rotate (&glm, ModeTarget (), a, x, y, z);
@@ -170,6 +183,7 @@ static void APIENTRY w_Rotatef (GLfloat a, GLfloat x, GLfloat y, GLfloat z)
 
 static void APIENTRY w_Rotated (GLdouble a, GLdouble x, GLdouble y, GLdouble z)
 {
+	GLV_LegacyCheck ("glRotated");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Rotate (&glm, ModeTarget (), a, x, y, z);
@@ -178,6 +192,7 @@ static void APIENTRY w_Rotated (GLdouble a, GLdouble x, GLdouble y, GLdouble z)
 
 static void APIENTRY w_Scalef (GLfloat x, GLfloat y, GLfloat z)
 {
+	GLV_LegacyCheck ("glScalef");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Scale (&glm, ModeTarget (), x, y, z);
@@ -186,6 +201,7 @@ static void APIENTRY w_Scalef (GLfloat x, GLfloat y, GLfloat z)
 
 static void APIENTRY w_Scaled (GLdouble x, GLdouble y, GLdouble z)
 {
+	GLV_LegacyCheck ("glScaled");
 	GLQ_Flush ();
 	if (ModeTarget () >= 0)
 		GLMC_Scale (&glm, ModeTarget (), x, y, z);
@@ -196,6 +212,7 @@ static void APIENTRY w_Frustum (GLdouble l, GLdouble r, GLdouble b, GLdouble t, 
 {
 	double	m[16];
 
+	GLV_LegacyCheck ("glFrustum");
 	GLQ_Flush ();
 	GLM_FrustumMatrix (m, l, r, b, t, n, f);
 	if (ModeTarget () >= 0)
@@ -207,6 +224,7 @@ static void APIENTRY w_Ortho (GLdouble l, GLdouble r, GLdouble b, GLdouble t, GL
 {
 	double	m[16];
 
+	GLV_LegacyCheck ("glOrtho");
 	GLQ_Flush ();
 	GLM_OrthoMatrix (m, l, r, b, t, n, f);
 	if (ModeTarget () >= 0)

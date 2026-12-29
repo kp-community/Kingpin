@@ -156,6 +156,16 @@ static int GLC_GetInt (GLenum pname, int fallback)
 
 #define LOAD(var, name)	do { *(void **) &(var) = QGL_GetProcAddress (name); if (!(var)) missing++; } while (0)
 
+// Clears the errors earlier calls left (a core context refuses glGetString (GL_EXTENSIONS)), so GLC_Init's own checks see
+// only their own. Bounded: a lost context may keep reporting.
+static void GLC_ClearErrors (void)
+{
+	int i;
+
+	for (i = 0; i < 16 && qglGetError () != GL_NO_ERROR; i++)
+		;
+}
+
 void GLC_Init (void)
 {
 	const char *ver, *glslver;
@@ -163,6 +173,7 @@ void GLC_Init (void)
 	int ver_num;
 
 	memset (&glcaps, 0, sizeof (glcaps));
+	GLC_ClearErrors ();
 
 	ver = (const char *) qglGetString (GL_VERSION);
 	GLC_ParseVersion (ver, &glcaps.version_major, &glcaps.version_minor);

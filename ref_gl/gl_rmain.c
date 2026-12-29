@@ -1900,6 +1900,13 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
 		return -1;
 	}
+	// a core context lists no GL_ARB_multitexture: texture units are plain OpenGL there
+	if ( GLC_CoreProfile () && !qglSelectTextureSGIS )
+	{
+		qglSelectTextureSGIS = qglActiveTexture;
+		gl_texture0 = 0x84C0;		// GL_TEXTURE0
+		gl_texture1 = 0x84C1;		// GL_TEXTURE1
+	}
 	GLF_Init ();
 	GLE_Init ();
 

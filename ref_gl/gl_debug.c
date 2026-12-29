@@ -103,7 +103,6 @@ static const char *GLD_SeverityName (GLenum severity)
 }
 
 #ifdef KP_GL_CHECKS
-// the window adapters' request for a core debug context (glw_imp.c, glw_sdl.c)
 qboolean GLD_CoreRequested (void)
 {
 	const char	*value = getenv ("KP_GL_CORE");
@@ -114,11 +113,7 @@ qboolean GLD_CoreRequested (void)
 // the first line of the renderer's log in this build: run.py needs it to know the checks are in, and the context they got
 static void GLD_ChecksReport (void)
 {
-	GLint	mask = 0;
-
-	if (GLC_Version (3, 2))
-		qglGetIntegerv (0x9126 /* GL_CONTEXT_PROFILE_MASK */, &mask);
-	ri.Con_Printf (PRINT_ALL, "...gl checks build, context: %s\n", mask & 1 ? "core" : "compatibility");
+	ri.Con_Printf (PRINT_ALL, "...gl checks build, context: %s\n", GLC_CoreProfile () ? "core" : "compatibility");
 }
 
 // an error, a deprecated feature or undefined behaviour, as a console line

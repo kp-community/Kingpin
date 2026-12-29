@@ -532,7 +532,7 @@ static void Audit_Target (const char *where)
 
 static void Audit_Matrix (const char *where, const char *state, GLenum pname, const float *cached)
 {
-	GLfloat m[16];
+	GLfloat m[16] = { 0 };
 	char    name[48];
 	int     i;
 
@@ -571,6 +571,8 @@ void GLV_Audit (const char *where)
 	Audit_Objects (where);
 	Audit_Textures (where);
 	Audit_Target (where);
+	if (GLC_CoreProfile ())		// a core context has no matrices and no client arrays to read
+		return;
 	Audit_Matrix (where, "the projection", GL_PROJECTION_MATRIX, GLM_Top (GLM_PROJECTION));
 	Audit_Matrix (where, "the modelview", GL_MODELVIEW_MATRIX, GLM_ModelView ());
 	Audit_ClientArrays (where);

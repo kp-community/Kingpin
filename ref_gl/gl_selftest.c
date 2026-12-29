@@ -18,9 +18,10 @@ See the GNU General Public License for more details.
  *
  * Exercises the layer once and prints PASS / FAIL per step. A GLSL 3.30 program that reads every member of the frame
  * block, kp_Model and kp_Fog is drawn over a 2 x 1 pixel corner of the framebuffer (which the next frame redraws) and
- * its two pixels are checked. The other triangles are drawn with the colour mask off. Everything else the test changes
- * is restored, then checked against what was saved: current program, array / element buffer bindings, generic attribute
- * enables, the legacy attribute state it pushed, and the error flag. Run between frames, from the console.
+ * its two pixels are checked; so are those of one textured quad drawn through the queue with a base program. The other
+ * triangles are drawn with the colour mask off. Everything else the test changes is restored, then checked against what
+ * was saved: current program, array / element buffer bindings, generic attribute enables, the legacy attribute state it
+ * pushed, and the error flag. Run between frames, from the console.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -119,7 +120,8 @@ static void Core_Restore (const stcorestate_t *s)
 	GLF_SetViewport (s->viewport[0], s->viewport[1], s->viewport[2], s->viewport[3]);
 }
 
-// sends the CPU's copy of what the block and kp_Model hold, and draws the covering triangle (the queue's job, later)
+// Sends the CPU's copies of the block's values and the model matrix as plain uniforms, then draws one triangle that covers
+// the viewport (GLV_Draw uploads the block and kp_Model).
 static void Core_Draw (glprog_t *prog, const glbuf_t *vbo)
 {
 	static const glvattr_t attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
@@ -135,8 +137,6 @@ static void Core_Draw (glprog_t *prog, const glbuf_t *vbo)
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_fog_color"), f->fog_color);
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_misc"), misc);
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_viewport"), f->viewport);
-	GLF_Commit ();
-	GLP_CommitModel ();
 	GLV_SetStream (&fmt, vbo, 0);
 	GLV_Draw (GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, NULL, 0);
 }
@@ -197,6 +197,11 @@ static void SelfTest_Core (void)
 	Step ("block: fog, time, padding, viewport", px[1] == 255);
 	Step ("kp_Model uploaded at the draw", px[2] == 255);
 	Step ("kp_Fog (GL_EXP)", Core_Near (px[4], want[0]) && Core_Near (px[5], want[1]) && Core_Near (px[6], want[2]));
+	GLM_Translate (GLM_MODEL, 4, 5, 6);
+	Core_Draw (&prog, &vbo);
+	memset (px, 0, sizeof (px));
+	qglReadPixels (0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	Step ("kp_Model uploaded again after it moved", px[2] == 255);
 	GLB_Free (&vbo);
 	GLP_Free (&prog);
 	GLV_LegacyBegin ("SelfTest_Core");
@@ -204,6 +209,71 @@ static void SelfTest_Core (void)
 	GLM_Pop (GLM_VIEW);
 	GLM_Pop (GLM_PROJECTION);
 	GLV_LegacyEnd ();
+	Core_Restore (&saved);
+}
+
+// one quad over the whole viewport: texture coordinates 0..1 across it, colour (1, 0.5, 1, 1)
+static void Quad_Write (glqvert_t *v)
+{
+	static const float corner[4][4] = { { -1, -1, 0, 0 }, { 1, -1, 1, 0 }, { 1, 1, 1, 1 }, { -1, 1, 0, 1 } };	// x, y, s, t
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		VectorSet (v[i].xyz, corner[i][0], corner[i][1], 0);
+		v[i].st[0] = corner[i][2];
+		v[i].st[1] = corner[i][3];
+		v[i].rgba[0] = v[i].rgba[2] = v[i].rgba[3] = 1;
+		v[i].rgba[1] = 0.5f;
+	}
+}
+
+// Draws one quad through the queue with the textured base program over the 2 x 1 corner. Each pixel must show its texel
+// of a 2 x 1 texture times the vertex colour, so texture coordinates, colours and GLE_Use all reach the draw.
+static void SelfTest_Quad (void)
+{
+	static const byte texels[8] = { 255, 255, 0, 255, 0, 255, 255, 255 };
+	static const float identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+	glqstate_t st;
+	glqvert_t *v;
+	stcorestate_t saved;
+	GLuint tex = 0;
+	byte px[8];
+
+	Core_Save (&saved);
+	qglGenTextures (1, &tex);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
+	GL_Bind (tex);
+	qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	GLM_Push (GLM_PROJECTION);
+	GLM_Push (GLM_VIEW);
+	GLM_Load (GLM_PROJECTION, identity);
+	GLM_Load (GLM_VIEW, identity);
+	GLF_SetViewport (0, 0, 2, 1);
+	qglDisable (GL_SCISSOR_TEST);
+	qglDisable (GL_CULL_FACE);
+	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	memset (&st, 0, sizeof (st));
+	st.texnum = tex;
+	st.env = GLE_TEXTURE;
+	st.blend_src = GL_ONE;
+	st.blend_dst = GL_ZERO;
+	st.depth_write = 1;
+	v = GLQ_Quads (&st, 1);
+	if (v)
+		Quad_Write (v);
+	GLQ_Flush ();
+	memset (px, 0, sizeof (px));
+	qglReadPixels (0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	Step ("GLQ_Quads, base program: texel * colour", v && Core_Near (px[0], 1) && Core_Near (px[1], 0.5f)
+		&& Core_Near (px[2], 0) && Core_Near (px[4], 0) && Core_Near (px[5], 0.5f) && Core_Near (px[6], 1));
+	GLM_Pop (GLM_VIEW);
+	GLM_Pop (GLM_PROJECTION);
+	qglDeleteTextures (1, &tex);
+	if (gl_state.currenttextures[0] == (int) tex)
+		gl_state.currenttextures[0] = -1;	// GL_Bind's cache must not keep a deleted name
 	Core_Restore (&saved);
 }
 
@@ -231,6 +301,7 @@ static void GL_SelfTest_f (void)
 	}
 	Step ("GPU path available (GL 3.3, GLSL 3.30)", 1);
 	SelfTest_Core ();
+	SelfTest_Quad ();
 	if (GLC_CoreProfile ())
 	{
 		ri.Con_Printf (PRINT_ALL, "gl_selftest: the GLSL 1.20 steps are skipped in a core profile context\n");

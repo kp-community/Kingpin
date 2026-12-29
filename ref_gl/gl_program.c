@@ -261,6 +261,13 @@ void GLP_Use (glprog_t *pr)
 {
 	unsigned id = pr ? pr->id : 0;
 
+	if (pr && !pr->glsl330 && !GLV_LegacyDepth ())	// a GLSL 1.20 program reads the driver's matrices and fog: old code
+	{
+		char entry[48];
+
+		Com_sprintf (entry, sizeof (entry), "GLP_Use (%s)", pr->name);
+		GLV_LegacyCheck (entry);
+	}
 	if (cur_program == id)
 		return;
 	qglUseProgram (id);

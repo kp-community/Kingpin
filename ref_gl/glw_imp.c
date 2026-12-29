@@ -498,7 +498,6 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 #define WGL_CONTEXT_DEBUG_BIT_ARB			0x0001
 #define WGL_CONTEXT_CORE_PROFILE_BIT_ARB	0x0001
 
-qboolean GLD_CoreRequested( void );		// gl_debug.c
 
 /*
 ** GLimp_CreateCoreContext
