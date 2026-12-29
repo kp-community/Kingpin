@@ -78,7 +78,7 @@ static unsigned char *ReadFile (const char *path, size_t *size)
 
 // the picture of an uncompressed, bottom-up true-colour TGA: its width and height, and where its rows start; NULL when
 // the file is anything else
-static const unsigned char *TGAPixels (const unsigned char *file, size_t size, int *w, int *h)
+static unsigned char *TGAPixels (unsigned char *file, size_t size, int *w, int *h)
 {
 	if (size < TGA_HEADER || file[2] != TGA_TRUECOLOR || file[16] != 24 || file[17] & TGA_TOP_LEFT || file[0])
 		return NULL;
@@ -106,8 +106,7 @@ void Shot_Take (int number)
 	char			path[MAX_PATH_TEXT];
 	size_t			size = 0, i;
 	int				w, h;
-	unsigned char	*file, *rgb;
-	const unsigned char	*bgr;
+	unsigned char	*file, *pixels, t;
 
 	if (!Imp_Screenshot ())
 	{
@@ -117,28 +116,21 @@ void Shot_Take (int number)
 	ShotPath (path, sizeof (path));
 	file = ReadFile (path, &size);
 	remove (path);
-	bgr = file ? TGAPixels (file, size, &w, &h) : NULL;
-	if (!bgr)
+	pixels = file ? TGAPixels (file, size, &w, &h) : NULL;
+	if (!pixels)
 	{
 		printf ("shot %d: no picture in %s\n", number, path);
 		free (file);
 		return;
 	}
-	rgb = malloc ((size_t)w * h * 3);
-	if (!rgb)
-	{
-		free (file);
-		return;
-	}
-	for (i = 0; i < (size_t)w * h * 3; i += 3)
-	{
-		rgb[i] = bgr[i + 2];
-		rgb[i + 1] = bgr[i + 1];
-		rgb[i + 2] = bgr[i];
-	}
-	HashLine (number, rgb, w, h);
 	if (opt.pictures)
 		KeepTGA (number, file, size);
-	free (rgb);
+	for (i = 0; i < (size_t)w * h * 3; i += 3)		// the TGA's BGR to the RGB the hash is of
+	{
+		t = pixels[i];
+		pixels[i] = pixels[i + 2];
+		pixels[i + 2] = t;
+	}
+	HashLine (number, pixels, w, h);
 	free (file);
 }

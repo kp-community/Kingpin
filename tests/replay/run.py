@@ -71,7 +71,8 @@ COUNTERS = {
 # the renderer cuts a path at 127 characters, and the trace file's name with it
 TRACE_FILE = re.compile(r"kplag_ref(\.\w*)?")
 TRACE_PATH = Path("gamedir") / "kplag_ref.csv"
-# the renderer's screenshot command writes here (the renderer's paths are MAX_OSPATH, 128, characters); the longer path
+# the screenshot command's file: the longest path the renderer writes in a scene's folder (its path buffers hold 127
+# characters)
 SHOT_PATH = Path("gamedir") / "scrnshot" / "kingpin000.tga"
 PATH_MAX = 120
 
@@ -492,7 +493,8 @@ def core_scene(play: Play, spec: SceneSpec, args: list[str], out: Path, hashfile
     report: list[str] = []
     if expectation(spec)[0] == "picture" and code == 0:
         report = core_report(play, spec, read_hashes(read_text(out / "shots.txt")), hashfile)
-    status = FAIL if problems and spec.name in play.clean else OK
+    no_core = f"{CHECKS_LINE}core" not in log
+    status = FAIL if no_core or (problems and spec.name in play.clean) else OK
     why = "; ".join(problems) or (report[0] if report else "")
     return status, why, "\n".join([text, *errors[:5], *report])
 
@@ -521,11 +523,11 @@ def scene_out(play: Play, spec: SceneSpec) -> Path:
     return short / f"{zlib.crc32(spec.name.encode()):08x}"
 
 
-def keep_relocated(play: Play, spec: SceneSpec) -> None:
+def keep_relocated(play: Play, spec: SceneSpec, status: str) -> None:
     """copies the folders of a scene played in a short path (and of its bless's other plays) to the run's folder, where
-    the pictures of a bless or of --pictures are looked for"""
+    a failed scene and the pictures of a bless or of --pictures are looked for"""
     out = scene_out(play, spec)
-    if out == play.out / spec.name or not (play.bless or "--pictures" in play.options):
+    if out.parent == play.out or not (status == FAIL or play.bless or "--pictures" in play.options):
         return
     for suffix in ("", ".play2", ".marked"):
         src = out.with_name(out.name + suffix)
@@ -533,10 +535,10 @@ def keep_relocated(play: Play, spec: SceneSpec) -> None:
             shutil.copytree(src, play.out / (spec.name + suffix), dirs_exist_ok=True)
 
 
-def drop_relocated(play: Play) -> None:
-    """removes the short-path folders of the scenes that passed (a failed scene's stays to be looked at)"""
-    for name, out in play.played.items():
-        if out == play.out / name:
+def drop_relocated(play: Play, outs: list[Path]) -> None:
+    """removes the short-path folders the scenes played in (keep_relocated has copied back what is looked at)"""
+    for out in outs:
+        if out.parent == play.out:
             continue
         for suffix in ("", ".play2", ".marked"):
             shutil.rmtree(out.with_name(out.name + suffix), ignore_errors=True)
@@ -704,7 +706,7 @@ def cmd_play(a: argparse.Namespace) -> int:
     only = set(a.only.split(",")) if a.only else None
     play = new_play(a)
     print(f"cpu: {cpu()}", flush=True)
-    results, t_all = [], time.time()
+    results, outs, t_all = [], [], time.time()
     for spec in load():
         if (only and spec.name not in only) or (a.qbsp_twins and spec.game != "retail"):
             continue
@@ -713,7 +715,8 @@ def cmd_play(a: argparse.Namespace) -> int:
         results.append(status)
         if status == OK:
             play.played[spec.name] = scene_out(play, spec)
-        keep_relocated(play, spec)
+        keep_relocated(play, spec, status)
+        outs.append(scene_out(play, spec))
         kind, text = expectation(spec)
         label = f"{kind} {text}" if text else kind
         print(f"{status:<4} {spec.group:<10} {spec.name:<38} {label:<22} {time.time() - t:5.2f} s  {why}", flush=True)
@@ -723,7 +726,7 @@ def cmd_play(a: argparse.Namespace) -> int:
     if only and not results:
         print(f"no scene named {a.only}")
         return 1
-    drop_relocated(play)
+    drop_relocated(play, outs)
     if a.gl_core:
         print(core_summary(play))
     fails, skips = results.count(FAIL), results.count(SKIP)
@@ -788,6 +791,8 @@ def main() -> int:
         p.error("--retail-game needs --retail-hashes")
     if a.cmd == "play" and a.bless and (a.gl_audit or a.gl_core):
         p.error("--gl-audit and --gl-core do not bless")
+    if a.cmd == "play" and a.gl_audit and a.gl_core:
+        p.error("--gl-audit and --gl-core are separate runs")
     if a.cmd == "play" and a.qbsp_twins and not (a.retail_game and not a.bless):
         p.error("--qbsp-twins needs --retail-game, and does not bless")
     if a.cmd == "play" and a.qbsp_twins:

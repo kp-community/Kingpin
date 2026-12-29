@@ -129,7 +129,8 @@ void     GLC_SelfTest_Register (void);			// used by GLC_Init / GLC_Shutdown (gl_
 void     GLC_SelfTest_Unregister (void);
 void     GLD_Init (void);						// gl_debug.c: the driver's debug messages to the log, when gl_debug asks for them (after GLC_Init)
 void     GLD_Shutdown (void);					// before the context goes: unhooks them and logs the totals
-qboolean GLD_CoreRequested (void);				// KP_GL_CHECKS builds: KP_GL_CORE=1 asks the window adapters for a core debug context
+qboolean GLD_CoreRequested (void);				// KP_GL_CHECKS builds: true when KP_GL_CORE=1 asks the window adapters for a core
+												// debug context
 
 /* ---- entry points (OpenGL 3.3 core names, loaded by GLC_Init; NULL when absent) -------------------------------- */
 

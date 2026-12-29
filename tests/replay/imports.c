@@ -68,7 +68,7 @@ const char *Imp_Override (const char *name)
 			return sets[i].value;
 	if (!_stricmp (name, "r_async"))
 		return "0";		// a frame must not depend on when the loader thread is done: images load when they are asked for
-	// the shot is the renderer's screenshot command's file: kingpin000.tga, not a JPEG or the map's name
+	// make the screenshot command write kingpin000.tga: a TGA, not a JPEG, not named after the map
 	if (!_stricmp (name, "screenshot_format"))
 		return "tga";
 	if (!_stricmp (name, "screenshot_quality") || !_stricmp (name, "screenshot_name"))

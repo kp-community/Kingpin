@@ -41,6 +41,7 @@ cvar_t	*gl_debug;
 #define GLD_SEVERITY_HIGH				0x9146
 #define GLD_SEVERITY_MEDIUM				0x9147
 #define GLD_SEVERITY_LOW				0x9148
+#define GLD_TYPE_ERROR					0x824C
 
 #define GLD_REPEATS		3		// times one message is logged
 #define GLD_MAX_KEYS	128		// different messages remembered; others after the first GLD_REPEATS of them are counted only
@@ -79,7 +80,7 @@ static const char *GLD_TypeName (GLenum type)
 {
 	switch (type)
 	{
-	case 0x824C: return "error";
+	case GLD_TYPE_ERROR: return "error";
 	case 0x824D: return "deprecated";
 	case 0x824E: return "undefined";
 	case 0x824F: return "portability";
@@ -110,16 +111,16 @@ qboolean GLD_CoreRequested (void)
 	return value && !strcmp (value, "1");
 }
 
-// the first line of the renderer's log in this build: run.py needs it to know the checks are in, and the context they got
+// tells run.py that this is the checks build and which context it got
 static void GLD_ChecksReport (void)
 {
 	ri.Con_Printf (PRINT_ALL, "...gl checks build, context: %s\n", GLC_CoreProfile () ? "core" : "compatibility");
 }
 
-// an error, a deprecated feature or undefined behaviour, as a console line
-static void GLD_ChecksPrint (GLenum type, GLenum severity, GLuint id, const char *text)
+// an error, as a console line that run.py counts
+static void GLD_PrintError (GLenum type, GLenum severity, GLuint id, const char *text)
 {
-	if (type == 0x824C || type == 0x824D || type == 0x824E)
+	if (type == GLD_TYPE_ERROR)
 		ri.Con_Printf (PRINT_ALL, "gl debug: type=%s severity=%s id=%u: %s\n", GLD_TypeName (type), GLD_SeverityName (severity), id, text);
 }
 #endif
@@ -185,6 +186,10 @@ static void APIENTRY GLD_Message (GLenum source, GLenum type, GLuint id, GLenum 
 	hash = GLD_Text (text, message, length);
 
 	k = GLD_Find (source, type, id, severity, hash);
+#ifdef KP_GL_CHECKS
+	if (!k || k->count < GLD_REPEATS)		// as often as the log takes it, and every one once the table is full
+		GLD_PrintError (type, severity, id, text);
+#endif
 	if (!k)
 	{	// the table is full: what is new is logged GLD_REPEATS times in all, then counted
 		if (++gld_overflow > GLD_REPEATS)
@@ -199,9 +204,6 @@ static void APIENTRY GLD_Message (GLenum source, GLenum type, GLuint id, GLenum 
 		return;
 	}
 
-#ifdef KP_GL_CHECKS
-	GLD_ChecksPrint (type, severity, id, text);
-#endif
 	level = severity == GLD_SEVERITY_HIGH ? LL_ERROR : severity == GLD_SEVERITY_MEDIUM ? LL_WARN : LL_INFO;
 	RLOG (LA_VIDEO, level, "gl.debug", "source=%s type=%s severity=%s id=%u msg=%s", GLD_SourceName (source), GLD_TypeName (type),
 		GLD_SeverityName (severity), id, KPLOG_RQ (text));
@@ -211,7 +213,7 @@ static void APIENTRY GLD_Message (GLenum source, GLenum type, GLuint id, GLenum 
 			GLD_SourceName (source), GLD_TypeName (type), GLD_SeverityName (severity), id, GLD_REPEATS);
 }
 
-// 0: off; 1 or 2 as gl_debug says; in the checks build with a core context requested, 2 (every message)
+// the message level: gl_debug's 0, 1 or 2; always 2 in a core run of the checks build
 static int GLD_RequestedLevel (void)
 {
 	int	level = !gl_debug || gl_debug->value <= 0 ? 0 : gl_debug->value >= 2 ? 2 : 1;
