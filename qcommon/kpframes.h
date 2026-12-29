@@ -12,10 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpframes.h: the parser of the model sidecar X.frames (kpframes.c), shared source that the renderer compiles.
-// It reads the animation declaration (state, states, blend, blendmode, layer, event, mute and use lines) and the range
-// lines, and answers two questions about a declaration. It does no I/O and allocates nothing: the caller gives it the
-// memory it works in and the reader of the files a `use` line names, and checks the sound names it returns.
+// kpframes.h: the parser of a model's X.frames file (kpframes.c), compiled into the renderer. It reads the animation
+// declaration and the range lines, and says which state holds a frame and which blend a transition uses. It does no I/O
+// and allocates nothing: the caller gives it memory and a reader for the files `use` lines name, and checks that the
+// sound names it returns exist.
 #ifndef KPFRAMES_H
 #define KPFRAMES_H
 
@@ -33,7 +33,7 @@ typedef struct
 	float	t0, t1;
 } frm_range_t;
 
-// reads the used file path into buf: its length (at most bufsize), or -1
+// reads the file a `use` line names into buf: its length (at most bufsize), or -1
 typedef int (*frm_read_t) (void *ctx, const char *path, char *buf, int bufsize);
 
 typedef struct
@@ -64,12 +64,12 @@ typedef struct frm_work_s frm_work_t;	// the parser's memory: FRM_WorkSize () by
 
 size_t		FRM_WorkSize (void);
 
-// 1: declared; 0: declares nothing (msg ""); -1: refused (msg). A name in sounds that does not exist is the caller's refusal,
-// and comes before a refusal of the parser, as the lines come in the text.
+// 1: declared; 0: declares nothing (msg ""); -1: refused (msg). The caller then checks that each name in sounds exists: a
+// missing one is the refusal even when the parser refused too, as the parser stopped on its line or a later one.
 int			FRM_Parse (frm_work_t *w, const frm_input_t *in, frm_sounds_t *sounds, char *msg, int msgsize);
 
-// after FRM_Parse returned 1: the declaration in one block of FRM_DefSize bytes from the caller (every byte written; max_samples
-// and eject are left 0 and "" for the caller to set)
+// after FRM_Parse returned 1: writes the declaration into one block of FRM_DefSize bytes from the caller. Every byte is
+// written; max_samples and eject are left 0 and "" for the caller to set.
 size_t		FRM_DefSize (const frm_work_t *w);
 ranim_def_t	*FRM_DefWrite (const frm_work_t *w, void *mem);
 
@@ -81,7 +81,7 @@ int			FRM_ParseRanges (const char *text, frm_range_t *ranges, int *count, char *
 
 // the declared state that holds frame, or -1 (def NULL: -1)
 int			FRM_StateOf (const ranim_def_t *def, int frame);
-// the blend line that applies from state from to state to: the most specific one, of equals the later; none: 0.1 s linear
+// the fade from state `from` to state `to`: the most specific blend line (the later one on a tie), or 0.1 s linear when none applies
 void		FRM_BlendFor (const ranim_def_t *def, int from, int to, float *seconds, int *curve);
 
 #endif	// KPFRAMES_H

@@ -12,9 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// the null renderer's animation declarations: a model's X.frames read by the renderer's own parser (ref_gl/gl_rmanim.c,
-// linked beside this file), on a model of no data. Compiled with the renderer's headers: gl_rmanim.c reads its files
-// through ri, a copy of the null renderer's imports.
+// the null renderer's animation declarations: a model's X.frames read through the renderer's ref_gl/gl_rmanim.c and the
+// parser it calls (qcommon/kpframes.c), linked beside this file, on a model of no data. Compiled with the renderer's headers:
+// gl_rmanim.c reads its files through ri, a copy of the null renderer's imports.
 #include "../../ref_gl/gl_local.h"
 #include "../../ref_gl/gl_rmodel.h"
 #include "nullanim.h"

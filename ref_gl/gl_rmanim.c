@@ -16,13 +16,13 @@ See the GNU General Public License for more details.
 /*
  * gl_rmanim.c: the renderer's half of the animation layer.
  *
- *   - RM_AnimParse: the shell round the sidecar parser (qcommon/kpframes.c): a model opts into the layer by declaring state / blend / layer lines in
- *     X.frames; the sound names the text gives are looked up here;
- *   - RM_AnimAttach: reads the sidecar of a model at load time into rm->anim (what refexport_t.ModelAnimDef hands the client);
- *   - the per-frame request table (refexport_t.SetEntityAnims) and the pose of a request (stage A1, below).
+ *   - RM_AnimParse: a model's animation declaration from its X.frames text, parsed by qcommon/kpframes.c, with a check that the
+ *     sounds it names exist;
+ *   - RM_AnimAttach: reads a model's X.frames at load time into rm->anim (what refexport_t.ModelAnimDef hands the client);
+ *   - the per-frame request table (refexport_t.SetEntityAnims) and the pose of a request (below).
  *
- * The loaders of the replacement models read the "range" lines of the same file (FRM_ParseRanges) and ignore the lines the declaration parser
- * reads; the declaration parser ignores "range" lines. A file with none of the new lines declares nothing: the model takes today's path.
+ * The replacement model loaders read the range lines of the same file (FRM_ParseRanges). A file without declaration lines declares
+ * nothing, and the model is animated by its frame numbers alone.
  */
 #include "gl_local.h"
 #include "gl_rmodel.h"
@@ -143,8 +143,8 @@ int RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int m
 	return 1;
 }
 
-// the first sound of the declaration that does not exist, worded as the refusal in msg: 1 when there is one (without a file system none is missing)
-static int Anim_FirstMissing (const frm_sounds_t *sounds, char *msg, int msgsize)
+// is a sound the text names missing: the first one's refusal goes in msg (without a file system none is missing)
+static int Anim_AnySoundMissing (const frm_sounds_t *sounds, char *msg, int msgsize)
 {
 	int		i;
 
@@ -157,8 +157,8 @@ static int Anim_FirstMissing (const frm_sounds_t *sounds, char *msg, int msgsize
 	return 0;
 }
 
-// the declaration of a sidecar's text (the parser is qcommon/kpframes.c, which does no I/O): the sounds it names are looked up here, in the
-// order of the lines, and the first missing one is the refusal; else the parser's own verdict stands. One block, released with free
+// the declaration of an X.frames text, parsed by qcommon/kpframes.c; the first sound it names that does not exist is the refusal.
+// One block, freed with free ().
 ranim_def_t *RM_AnimParse (const char *text, int num_frames, const char *frame_names, frm_read_t use, void *ctx, char *msg, int msgsize)
 {
 	frm_work_t		*w = (frm_work_t *)malloc (FRM_WorkSize ());
@@ -175,7 +175,7 @@ ranim_def_t *RM_AnimParse (const char *text, int num_frames, const char *frame_n
 		goto done;
 	}
 	r = FRM_Parse (w, &in, sounds, msg, msgsize);
-	if (Anim_FirstMissing (sounds, msg, msgsize) || r < 1)
+	if (Anim_AnySoundMissing (sounds, msg, msgsize) || r < 1)
 		goto done;
 	def = (ranim_def_t *)malloc (FRM_DefSize (w));
 	if (!def)

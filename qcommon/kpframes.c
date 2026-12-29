@@ -12,12 +12,11 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpframes.c: the parser of the model sidecar X.frames (kpframes.h), shared source that the renderer compiles.
+// kpframes.c: the parser of a model's X.frames file (kpframes.h), compiled into the renderer.
 //
-// A text is split into items (a line, or a ';' outside a '#' comment) of words. One keyword table gives each first word its
-// handler; the range reader skips the words of the table that are not `range`. The parser stops at its first error, as the
-// lines come, and records every sound name that passes the name rule at the place a file lookup would be due, so the caller
-// can look the names up in the same order.
+// The text is split into items (a line, or the part of a line before a ';' that is outside a '#' comment), and each item
+// into words. A keyword table gives each item's first word its handler. The parser stops at its first error, and records
+// the sound names in the order of the lines, so the caller can check that the files exist in that same order.
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -26,11 +25,11 @@ See the GNU General Public License for more details.
 #include "q_platform.h"
 #include "kpframes.h"
 
-#define FRM_LINE_MAX	512			// characters of an item that are kept
+#define FRM_MAX_LINE	512			// an item's buffer: its first 511 characters are kept
 #define FRM_MAX_WORDS	64
 #define FRM_MAX_DEPTH	4			// `use` lines nested in used files
 #define FRM_MIN_PERIOD	0.001f		// a free state's period, seconds: event times are stepped by it
-#define FRM_MSG_PART	160			// the part of a message after "LABEL line N: "
+#define FRM_MAX_REASON	160			// the REASON of a message "LABEL line N: REASON", with its terminator
 
 struct frm_work_s
 {
@@ -41,7 +40,7 @@ struct frm_work_s
 	ranim_mute_t		mutes[RANIM_MAX_MUTES];		int nm;
 	int					mute_line;					// the first mute line
 	int					nsound;						// sound events (a mute needs one; eject events do not count)
-	char				file[RANIM_MAX_SOUND];		// the file being parsed, as a `use` line named it ("" for the declaration's own text): where an eject event was written
+	char				file[RANIM_MAX_SOUND];		// the used file being read, as its `use` line names it ("" for the main text); an eject event records it
 	int					blendmode;
 	int					declared;					// some declaration line was seen
 	const frm_input_t	*in;
@@ -70,23 +69,23 @@ typedef struct
 	int				declares;	// the line is part of the animation declaration (a text with none declares nothing)
 } frm_keyword_t;
 
-static void Frm_Say (char *msg, int msgsize, const char *label, int lineno, const char *text)
+static void Frm_Say (char *msg, int msgsize, const char *label, int lineno, const char *reason)
 {
 	if (msgsize > 0)
-		snprintf (msg, msgsize, "%s line %i: %s", label, lineno, text);
+		snprintf (msg, msgsize, "%s line %i: %s", label, lineno, reason);
 }
 
 static int Frm_Fail (frm_work_t *w, const frm_line_t *l, const char *fmt, ...) KP_PRINTF (3, 4);
 
 static int Frm_Fail (frm_work_t *w, const frm_line_t *l, const char *fmt, ...)
 {
-	char	part[FRM_MSG_PART];
+	char	reason[FRM_MAX_REASON];
 	va_list	ap;
 
 	va_start (ap, fmt);
-	vsnprintf (part, sizeof(part), fmt, ap);
+	vsnprintf (reason, sizeof(reason), fmt, ap);
 	va_end (ap);
-	Frm_Say (w->msg, w->msgsize, l->label, l->lineno, part);
+	Frm_Say (w->msg, w->msgsize, l->label, l->lineno, reason);
 	return 0;
 }
 
@@ -177,8 +176,8 @@ static int Frm_StateList (const frm_work_t *w, const char *list, unsigned *mask,
 //=============================================================================
 // the items of a text
 
-// the next item of the text at *pp into line (FRM_LINE_MAX bytes: what is past them is dropped, silently), up to and past its end.
-// An item ends at a newline or at a ';' outside a '#' comment (a comment runs to the end of the line).
+// copies the next item of the text at *pp into line, keeping its first FRM_MAX_LINE - 1 characters, and moves *pp past the
+// item. An item ends at a newline, or at a ';' outside a '#' comment; the comment is cut off.
 static void Frm_CutItem (const char **pp, char *line)
 {
 	const char	*p = *pp;
@@ -189,7 +188,7 @@ static void Frm_CutItem (const char **pp, char *line)
 	{
 		if (*p == '#')
 			comment = 1;
-		if (n < FRM_LINE_MAX - 1)
+		if (n < FRM_MAX_LINE - 1)
 			line[n++] = *p;
 		p++;
 	}
@@ -234,13 +233,13 @@ static int Frm_NextItem (const char **pp, char *line, char **tok)
 //=============================================================================
 // sound names
 
-static int Frm_BadNameChar (unsigned char c)
+static int Frm_IsBadNameChar (unsigned char c)
 {
 	return c < 32 || c > 126 || c == '"' || c == '*' || c == '?' || c == '<' || c == '>' || c == '|';
 }
 
-// a sound name below sound/: relative, no "..", drive, '*', printable (a '#' never reaches here: it starts a comment), a .wav or .ogg name, under RANIM_MAX_SOUND characters
-static int Frm_SoundName (const char *s)
+// is s a .wav or .ogg name below sound/: relative, shorter than RANIM_MAX_SOUND, with no "..", drive or character a file name cannot hold
+static int Frm_IsSoundName (const char *s)
 {
 	const char	*p;
 	int			n = (int)strlen (s);
@@ -248,17 +247,17 @@ static int Frm_SoundName (const char *s)
 	if (n >= RANIM_MAX_SOUND || strstr (s, "..") || s[0] == '/' || s[0] == '\\' || strchr (s, ':'))
 		return 0;
 	for (p = s; *p; p++)
-		if (Frm_BadNameChar ((unsigned char)*p))
+		if (Frm_IsBadNameChar ((unsigned char)*p))
 			return 0;
 	return n > 4 && (!_stricmp (s + n - 4, ".wav") || !_stricmp (s + n - 4, ".ogg"));
 }
 
-// the name must pass the name rule; it is then recorded for the caller to look up
+// refuses a name that is not a sound name, and records a valid one for the caller to look up
 static int Frm_CheckSound (frm_work_t *w, const frm_line_t *l, const char *what, int mute, const char *s)
 {
 	frm_sound_t	*r;
 
-	if (!Frm_SoundName (s))
+	if (!Frm_IsSoundName (s))
 		return Frm_Fail (w, l, "%s: '%s' is not a sound name (a .wav or .ogg name below sound/, relative, no '..', drive, '*' or '#', under %i characters)",
 			what, s, RANIM_MAX_SOUND);
 	r = &w->sounds->list[w->sounds->count++];
@@ -271,10 +270,10 @@ static int Frm_CheckSound (frm_work_t *w, const frm_line_t *l, const char *what,
 
 void FRM_SoundMissing (const frm_sound_t *s, char *msg, int msgsize)
 {
-	char	part[FRM_MSG_PART];
+	char	reason[FRM_MAX_REASON];
 
-	snprintf (part, sizeof(part), "%s: sound/%s does not exist", s->mute ? "mute sound" : "event", s->name);
-	Frm_Say (msg, msgsize, s->label, s->line, part);
+	snprintf (reason, sizeof(reason), "%s: sound/%s does not exist", s->mute ? "mute sound" : "event", s->name);
+	Frm_Say (msg, msgsize, s->label, s->line, reason);
 }
 
 //=============================================================================
@@ -309,7 +308,7 @@ static int Frm_EventHead (frm_work_t *w, const frm_line_t *l, ranim_event_t *e)
 	return Frm_Fail (w, l, "expected 'event frame POS sound NAME [volume DB]' or 'event clip CLIP SECONDS sound NAME [volume DB]' (or 'eject' in place of the sound)");
 }
 
-// a casing leaves the ejection port; the numbers are in X.eject beside the file this line is written in (the caller checks it)
+// event ... eject: a casing leaves the ejection port. Its numbers are in the X.eject beside the file the line is in; the caller checks that file.
 static int Frm_EventEject (frm_work_t *w, const frm_line_t *l, ranim_event_t *e, int k)
 {
 	if (k + 1 < l->ntok)
@@ -417,11 +416,11 @@ static int Frm_LayerHead (frm_work_t *w, const frm_line_t *l)
 }
 
 // offset X Y Z | angles P Y R at word k
-static int Frm_LayerVector (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
+static int Frm_LayerVector (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer, int k)
 {
 	char	**tok = l->tok;
-	float	*dst = !_stricmp (tok[k], "offset") ? L->offset : L->angles;
-	float	limit = dst == L->offset ? 64.0f : 45.0f;
+	float	*dst = !_stricmp (tok[k], "offset") ? layer->offset : layer->angles;
+	float	limit = dst == layer->offset ? 64.0f : 45.0f;
 	int		c;
 
 	if (k + 3 >= l->ntok)
@@ -438,14 +437,14 @@ static int Frm_LayerVector (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L
 }
 
 // the offset and angles words from word 3 on: the index of the word after them, or 0 after a message
-static int Frm_LayerPlacement (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L)
+static int Frm_LayerPlacement (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer)
 {
 	char	**tok = l->tok;
 	int		k = 3;
 
 	while (k < l->ntok && (!_stricmp (tok[k], "offset") || !_stricmp (tok[k], "angles")))
 	{
-		if (!Frm_LayerVector (w, l, L, k))
+		if (!Frm_LayerVector (w, l, layer, k))
 			return 0;
 		k += 4;
 	}
@@ -455,23 +454,23 @@ static int Frm_LayerPlacement (frm_work_t *w, const frm_line_t *l, ranim_layer_t
 }
 
 // hold STATES at word k: the index of the next word, or 0
-static int Frm_LayerHold (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
+static int Frm_LayerHold (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer, int k)
 {
 	char	bad[64];
 
-	L->control = RANIM_HOLD;
-	L->in = L->out = 0.1f;
+	layer->control = RANIM_HOLD;
+	layer->in = layer->out = 0.1f;
 	if (k + 1 >= l->ntok)
 		return Frm_Fail (w, l, "layer '%s': hold needs a state list", l->tok[1]);
-	if (!Frm_StateList (w, l->tok[k + 1], L->statemask, bad, sizeof(bad)))
+	if (!Frm_StateList (w, l->tok[k + 1], layer->statemask, bad, sizeof(bad)))
 		return Frm_Fail (w, l, "layer '%s': unknown state '%s'", l->tok[1], bad);
 	return k + 2;
 }
 
 // frame N [N ...] at word k + 1: the index of the word after the numbers, or 0
-static int Frm_ShotFrames (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
+static int Frm_ShotFrames (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer, int k)
 {
-	L->trigger = RANIM_ON_FRAME;
+	layer->trigger = RANIM_ON_FRAME;
 	for (k += 2; k < l->ntok; k++)
 	{
 		long	v;
@@ -480,35 +479,35 @@ static int Frm_ShotFrames (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L,
 			break;
 		if (v < 0 || v >= w->in->num_frames)
 			return Frm_Fail (w, l, "layer '%s': frame %ld is outside the model's %i frames", l->tok[1], v, w->in->num_frames);
-		if (L->num_frames >= 8)
+		if (layer->num_frames >= 8)
 			return Frm_Fail (w, l, "layer '%s': at most 8 frame numbers", l->tok[1]);
-		L->frames[L->num_frames++] = (short)v;
+		layer->frames[layer->num_frames++] = (short)v;
 	}
-	if (!L->num_frames)
+	if (!layer->num_frames)
 		return Frm_Fail (w, l, "layer '%s': frame needs at least one number", l->tok[1]);
 	return k;
 }
 
 // shot TRIGGER at word k: the index of the next word, or 0
-static int Frm_LayerShot (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
+static int Frm_LayerShot (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer, int k)
 {
 	char	**tok = l->tok;
 	int		s;
 
-	L->control = RANIM_SHOT;
-	L->in = 0.02f;
-	L->out = 0.1f;
-	memset (L->statemask, 0xFF, sizeof(L->statemask));
+	layer->control = RANIM_SHOT;
+	layer->in = 0.02f;
+	layer->out = 0.1f;
+	memset (layer->statemask, 0xFF, sizeof(layer->statemask));
 	if (k + 1 >= l->ntok)
 		return Frm_Fail (w, l, "layer '%s': shot needs a trigger", tok[1]);
 	if (!_stricmp (tok[k + 1], "frame"))
-		return Frm_ShotFrames (w, l, L, k);
+		return Frm_ShotFrames (w, l, layer, k);
 	if (!_stricmp (tok[k + 1], "enter"))
 	{
 		if (k + 2 >= l->ntok || (s = Frm_FindState (w, tok[k + 2])) < 0)
 			return Frm_Fail (w, l, "layer '%s': enter needs a known state", tok[1]);
-		L->trigger = RANIM_ON_ENTER;
-		L->enter_state = s;
+		layer->trigger = RANIM_ON_ENTER;
+		layer->enter_state = s;
 		return k + 3;
 	}
 	if (!_stricmp (tok[k + 1], "muzzleflash"))
@@ -517,9 +516,9 @@ static int Frm_LayerShot (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, 
 }
 
 // in S | out S at word k
-static int Frm_LayerFade (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
+static int Frm_LayerFade (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer, int k)
 {
-	float	*dst = !_stricmp (l->tok[k], "in") ? &L->in : &L->out;
+	float	*dst = !_stricmp (l->tok[k], "in") ? &layer->in : &layer->out;
 
 	if (k + 1 >= l->ntok || !Frm_Seconds (l->tok[k + 1], 10, dst))
 		return Frm_Fail (w, l, "layer '%s': %s needs seconds between 0 and 10", l->tok[1], l->tok[k]);
@@ -527,7 +526,7 @@ static int Frm_LayerFade (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, 
 }
 
 // the option of a shot layer at word k, which is jitter J, max N or while STATES: the index of the next word, or 0 after a message
-static int Frm_ShotOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
+static int Frm_ShotOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer, int k)
 {
 	char	**tok = l->tok;
 	char	bad[64];
@@ -535,7 +534,7 @@ static int Frm_ShotOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L,
 
 	if (!_stricmp (tok[k], "jitter"))
 	{
-		if (k + 1 >= l->ntok || !Frm_Seconds (tok[k + 1], 1, &L->jitter))
+		if (k + 1 >= l->ntok || !Frm_Seconds (tok[k + 1], 1, &layer->jitter))
 			return Frm_Fail (w, l, "layer '%s': jitter needs a number between 0 and 1", tok[1]);
 		return k + 2;
 	}
@@ -543,30 +542,30 @@ static int Frm_ShotOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L,
 	{
 		if (k + 1 >= l->ntok || !Frm_Int (tok[k + 1], &v) || v < 1 || v > RANIM_MAX_INST)
 			return Frm_Fail (w, l, "layer '%s': max needs a number between 1 and %i", tok[1], RANIM_MAX_INST);
-		L->max_instances = (int)v;
+		layer->max_instances = (int)v;
 		return k + 2;
 	}
 	if (k + 1 >= l->ntok)
 		return Frm_Fail (w, l, "layer '%s': while needs a state list", tok[1]);
-	if (!Frm_StateList (w, tok[k + 1], L->statemask, bad, sizeof(bad)))
+	if (!Frm_StateList (w, tok[k + 1], layer->statemask, bad, sizeof(bad)))
 		return Frm_Fail (w, l, "layer '%s': unknown state '%s'", tok[1], bad);
 	return k + 2;
 }
 
 // the option at word k, for both controls: the index of the next word, or 0 after a message
-static int Frm_LayerOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
+static int Frm_LayerOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *layer, int k)
 {
-	int		cv = Frm_Curve (l->tok[k]);
+	int		curve = Frm_Curve (l->tok[k]);
 
-	if (cv >= 0)
+	if (curve >= 0)
 	{
-		L->curve = cv;
+		layer->curve = curve;
 		return k + 1;
 	}
 	if (!_stricmp (l->tok[k], "in") || !_stricmp (l->tok[k], "out"))
-		return Frm_LayerFade (w, l, L, k);
-	if (L->control == RANIM_SHOT && (!_stricmp (l->tok[k], "jitter") || !_stricmp (l->tok[k], "max") || !_stricmp (l->tok[k], "while")))
-		return Frm_ShotOption (w, l, L, k);
+		return Frm_LayerFade (w, l, layer, k);
+	if (layer->control == RANIM_SHOT && (!_stricmp (l->tok[k], "jitter") || !_stricmp (l->tok[k], "max") || !_stricmp (l->tok[k], "while")))
+		return Frm_ShotOption (w, l, layer, k);
 	return Frm_Fail (w, l, "layer '%s': unexpected '%s'", l->tok[1], l->tok[k]);
 }
 
@@ -574,30 +573,30 @@ static int Frm_LayerOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L
 //                                                 shot TRIGGER [in S] [out S] [jitter J] [max N] [while STATES] [linear|smooth]
 static int Frm_Layer (frm_work_t *w, const frm_line_t *l)
 {
-	ranim_layer_t	*L;
+	ranim_layer_t	*layer;
 	int				k;
 
 	if (!Frm_LayerHead (w, l))
 		return 0;
-	L = &w->layers[w->nl];
-	memset (L, 0, sizeof(*L));
-	strcpy (L->name, l->tok[1]);
-	L->payload = RANIM_RIGID;
-	L->max_instances = 4;
-	k = Frm_LayerPlacement (w, l, L);
+	layer = &w->layers[w->nl];
+	memset (layer, 0, sizeof(*layer));
+	strcpy (layer->name, l->tok[1]);
+	layer->payload = RANIM_RIGID;
+	layer->max_instances = 4;
+	k = Frm_LayerPlacement (w, l, layer);
 	if (!k)
 		return 0;
 	if (!_stricmp (l->tok[k], "hold"))
-		k = Frm_LayerHold (w, l, L, k);
+		k = Frm_LayerHold (w, l, layer, k);
 	else if (!_stricmp (l->tok[k], "shot"))
-		k = Frm_LayerShot (w, l, L, k);
+		k = Frm_LayerShot (w, l, layer, k);
 	else
 		return Frm_Fail (w, l, "layer '%s': expected 'hold' or 'shot', not '%s'", l->tok[1], l->tok[k]);
 	while (k && k < l->ntok)
-		k = Frm_LayerOption (w, l, L, k);
+		k = Frm_LayerOption (w, l, layer, k);
 	if (!k)
 		return 0;
-	if (L->control == RANIM_SHOT && L->in + L->out <= 0)
+	if (layer->control == RANIM_SHOT && layer->in + layer->out <= 0)
 		return Frm_Fail (w, l, "layer '%s': in + out must be above 0", l->tok[1]);
 	w->nl++;
 	return 1;
@@ -623,20 +622,20 @@ static int Frm_RunKey (const char *names, int f, char *key)
 // the end of the run of frames from f that are in no declared state and whose names have the key
 static int Frm_RunEnd (const frm_work_t *w, const char *key, int f)
 {
-	char	k2[17];
+	char	end_key[17];
 	int		end = f + 1;
 
 	while (end < w->in->num_frames && Frm_StateAt (w, end) < 0)
 	{
-		Frm_RunKey (w->in->frame_names, end, k2);
-		if (strcmp (k2, key))
+		Frm_RunKey (w->in->frame_names, end, end_key);
+		if (strcmp (end_key, key))
 			break;
 		end++;
 	}
 	return end;
 }
 
-static int Frm_BadStateChar (unsigned char c)
+static int Frm_IsBadStateChar (unsigned char c)
 {
 	return c == ',' || c == ' ' || c == '\t' || c == '#' || c == ';' || c == '*' || c < 32;
 }
@@ -652,7 +651,7 @@ static void Frm_CleanName (const char *key, char *name)
 	if (!name[0])
 		strcpy (name, "state");
 	for (i = 0; name[i]; i++)
-		if (Frm_BadStateChar ((unsigned char)name[i]))
+		if (Frm_IsBadStateChar ((unsigned char)name[i]))
 			name[i] = '_';
 }
 
@@ -672,10 +671,9 @@ static void Frm_AutoName (const frm_work_t *w, const char *key, char *name)
 	while (Frm_FindState (w, name) >= 0);
 }
 
-// states auto [loop]: one state per run of consecutive frames whose names agree once the trailing digits are taken off (stand01, stand02 ... -> "stand";
-// "amb_stand_000" -> "amb_stand"). Frames already in a declared state are left alone (the run is cut there), so explicit `state` lines written before
-// this line take precedence. `loop` marks all of them looping: harmless for the ones that never wrap (a death), and the wrap of the ones that do is
-// then a neighbour step, as the game's own looped animations are.
+// states auto [loop]: a state for each run of frames whose names match once their trailing digits are removed (stand01, stand02 -> "stand").
+// A frame already in a state ends a run, so `state` lines before this one take precedence. `loop` makes every new state loop; for one
+// that never wraps (a death), that changes nothing.
 static int Frm_AutoStates (frm_work_t *w, const frm_line_t *l, int loop)
 {
 	int		f = 0, made = 0;
@@ -809,11 +807,11 @@ static int Frm_Blend (frm_work_t *w, const frm_line_t *l)
 	end[1] = &b->to;
 	for (e = 0; e < 2; e++)
 	{
-		const char	*nm = l->tok[1 + e];
+		const char	*name = l->tok[1 + e];
 
-		s = !strcmp (nm, "*") ? RANIM_ANY : Frm_FindState (w, nm);
-		if (s < 0 && strcmp (nm, "*"))
-			return Frm_Fail (w, l, "blend: unknown state '%s'", nm);
+		s = !strcmp (name, "*") ? RANIM_ANY : Frm_FindState (w, name);
+		if (s < 0 && strcmp (name, "*"))
+			return Frm_Fail (w, l, "blend: unknown state '%s'", name);
 		*end[e] = (short)s;
 	}
 	if (!Frm_Seconds (l->tok[3], 10, &b->seconds))
@@ -874,7 +872,7 @@ static int Frm_Skin (frm_work_t *w, const frm_line_t *l)
 	return Frm_Fail (w, l, "the 'skin' line was removed (format version 1): write 'skin = embedded' (or 'skin = PATH', 'skin = engine') in the model's X.mdx.props");
 }
 
-// range lines are the skeletal loader's (FRM_ParseRanges)
+// range lines are read by FRM_ParseRanges
 static int Frm_SkipRange (frm_work_t *w, const frm_line_t *l)
 {
 	(void)w;
@@ -909,7 +907,7 @@ static const frm_keyword_t *Frm_Keyword (const char *word)
 static int Frm_ParseText (frm_work_t *w, const char *text, const char *label, int depth)
 {
 	const char			*p = text;
-	char				line[FRM_LINE_MAX], *tok[FRM_MAX_WORDS];
+	char				line[FRM_MAX_LINE], *tok[FRM_MAX_WORDS];
 	frm_line_t			l = {label, 0, depth, tok, 0};
 	const frm_keyword_t	*kw;
 
@@ -959,7 +957,7 @@ int FRM_Parse (frm_work_t *w, const frm_input_t *in, frm_sounds_t *sounds, char 
 		return 0;
 	if (w->nm && !w->nsound)
 	{
-		// a mute without events would make the sound go missing (the events are what replaces it)
+		// a mute with no sound event would only silence the model: the events are what replace the muted sound
 		frm_line_t	l = {"sidecar", w->mute_line, 0, NULL, 0};
 
 		Frm_Fail (w, &l, "'mute sound' needs at least one 'event' in the same declaration (the events replace the muted sound)");
@@ -1023,10 +1021,10 @@ ranim_def_t *FRM_DefWrite (const frm_work_t *w, void *mem)
 //=============================================================================
 // the range lines
 
-static int Frm_RangeFail (char *msg, int msgsize, int lineno, const char *what)
+static int Frm_RangeFail (char *msg, int msgsize, int lineno, const char *reason)
 {
 	if (msgsize > 0)
-		snprintf (msg, msgsize, "frame mapping line %i: %s", lineno, what);
+		snprintf (msg, msgsize, "frame mapping line %i: %s", lineno, reason);
 	return 0;
 }
 
@@ -1043,7 +1041,7 @@ static int Frm_RangeTime (const char *s, float *t)
 static int Frm_RangeLine (frm_range_t *m, const frm_line_t *l, char *msg, int msgsize)
 {
 	char	**tok = l->tok;
-	char	*end, part[FRM_MSG_PART];
+	char	*end, reason[FRM_MAX_REASON];
 	long	first, count;
 
 	first = strtol (tok[1], &end, 10);
@@ -1054,8 +1052,8 @@ static int Frm_RangeLine (frm_range_t *m, const frm_line_t *l, char *msg, int ms
 		return Frm_RangeFail (msg, msgsize, l->lineno, "a number is not valid");
 	if (first < 0 || count < 1 || first > RANIM_MAX_FRAMES || count > RANIM_MAX_FRAMES)
 	{
-		snprintf (part, sizeof(part), "frames %ld + %ld out of range", first, count);
-		return Frm_RangeFail (msg, msgsize, l->lineno, part);
+		snprintf (reason, sizeof(reason), "frames %ld + %ld out of range", first, count);
+		return Frm_RangeFail (msg, msgsize, l->lineno, reason);
 	}
 	m->first = (int)first;
 	m->count = (int)count;
@@ -1068,12 +1066,12 @@ static int Frm_RangeLine (frm_range_t *m, const frm_line_t *l, char *msg, int ms
 	return 1;
 }
 
-// the text of the mapping: lines (or ';'-separated items) "range FIRST COUNT CLIP START [END]", '#' starts a comment. Times in seconds;
-// END defaults to START + (COUNT - 1) / 10 (the game's frame rate); "-" also means the default.
+// range FIRST COUNT CLIP START [END], times in seconds: END defaults to START + (COUNT - 1) / 10, as the game runs 10 frames a
+// second, and "-" also means the default
 int FRM_ParseRanges (const char *text, frm_range_t *ranges, int *count, char *msg, int msgsize)
 {
 	const char			*p = text;
-	char				line[FRM_LINE_MAX], *tok[FRM_MAX_WORDS];
+	char				line[FRM_MAX_LINE], *tok[FRM_MAX_WORDS];
 	frm_line_t			l = {"", 0, 0, tok, 0};
 	const frm_keyword_t	*kw;
 

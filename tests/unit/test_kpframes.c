@@ -12,9 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the sidecar parser (qcommon/kpframes.c): the declaration's lines, the range lines and the two queries. The
-// expectations are written by hand from the format (kp-docs, Modding > Animation); a refusal is checked by its whole message.
-// The text a case parses is a heap copy of exactly its length, so a read past it is a sanitizer report.
+// unit tests of the X.frames parser (qcommon/kpframes.c): the declaration's lines, the range lines and the two queries. The
+// expected results are written by hand from the format (kp-docs, Modding > Animation), and a refusal is checked by its whole
+// message. Each case parses a heap copy of exactly the text's length, so the sanitizer catches a read past its end.
 //
 // id     class                           cases
 // FRM-01 declares nothing                declares_nothing
@@ -131,7 +131,7 @@ static int read_used (void *ctx, const char *path, char *buf, int bufsize)
 	return -1;
 }
 
-// frame names from a text of words, one name per word in a 16-byte slot (a longer word is cut: no terminator); the frame count
+// fills frame_names from a list of words, one 16-byte slot each (a longer word is cut and has no terminator): the frame count
 static int names (const char *list)
 {
 	int		n = 0;
@@ -319,7 +319,7 @@ static void test_items_and_comments (void)	// FRM-03
 	DECLARES (4, "state a 0 1 # note; foo");
 	STATES ("a:0+1");
 	REFUSED (4, "# first\nfoo", "sidecar line 2: unknown keyword 'foo'");
-	// a '#' past the 511th character of an item still starts a comment that holds a later ';'
+	// a '#' past the 511 characters that are kept still starts a comment, so a later ';' does not end the item
 	sprintf (cut, "%s; foo", pad);
 	REFUSED (4, cut, "sidecar line 2: unknown keyword 'foo'");
 	sprintf (cut, "%s#; foo", pad);
@@ -354,7 +354,7 @@ static void test_line_length (void)	// FRM-05
 	sprintf (text, "state a 0%s25", pad);					// "25" at 510 and 511: the number is cut to "2"
 	DECLARES (4, text);
 	STATES ("a:0+2");
-	sprintf (text, "state a 0%s2", pad);					// one character of a short number is the last that is kept
+	sprintf (text, "state a 0%s2", pad);					// "2" at 510, the last character that is kept
 	DECLARES (4, text);
 	STATES ("a:0+2");
 	free (pad);
@@ -391,7 +391,7 @@ static void test_byte_order_marks (void)	// FRM-06
 	REFUSED (4, "\xEFstate a 0 1", "sidecar line 1: unknown keyword '\xEFstate'");
 	REFUSED (4, "\xEF\xBB", "sidecar line 1: unknown keyword '\xEF\xBB'");
 	REFUSED (4, "\xEF\xBB\xBF\xEF\xBB\xBFstate a 0 1", "sidecar line 1: unknown keyword '\xEF\xBB\xBFstate'");
-	REFUSED (4, "\xFF\xFEs", "sidecar line 1: unknown keyword '\xFF\xFEs'");			// UTF-16: a zero byte ends the text after one character
+	REFUSED (4, "\xFF\xFEs", "sidecar line 1: unknown keyword '\xFF\xFEs'");			// UTF-16 marks are not skipped (the zero byte after a character ends the text)
 	REFUSED (4, "\xFE\xFFs", "sidecar line 1: unknown keyword '\xFE\xFFs'");
 	// not at the start of a used file
 	use_file ("u.frames", "\xEF\xBB\xBFstate a 0 1");
@@ -447,9 +447,6 @@ static void test_state_names (void)	// FRM-09
 	DECLARES (4, "state a* 0 1\nstate *a 1 1\nstate ** 2 1");
 	STATES ("a*:0+1 *a:1+1 **:2+1");
 	REFUSED (4, "state A 0 1\nstate a 1 1", "sidecar line 2: state 'a' is declared twice");
-	// the count of states is checked before the name
-	free (text);
-	text = repeat ("state s0 0 1\n", 1);
 	free (text);
 	text = (char *)malloc (129 * 24);
 	text[0] = 0;
@@ -459,6 +456,7 @@ static void test_state_names (void)	// FRM-09
 	TEST_CHECK (def->num_states == 128);
 	strcat (text, "state s128 128 1");
 	REFUSED (200, text, "sidecar line 129: more than 128 states");
+	// the count of states is checked before the name
 	strcpy (strrchr (text, '\n') + 1, "state * 128 1");
 	REFUSED (200, text, "sidecar line 129: more than 128 states");
 	free (name31);
@@ -491,7 +489,7 @@ static void test_state_numbers (void)	// FRM-10
 	DECLARES (5, "state a 3 2");
 	REFUSED (5, "state a 3 3", "sidecar line 1: state 'a': frames 3 + 3 do not fit the model's 5 frames");
 	REFUSED (0, "state a 0 1", "sidecar line 1: state 'a': frames 0 + 1 do not fit the model's 0 frames");
-	// a value past a long: the platform's long is in the message
+	// strtol gives the largest long for a number too large for one, and a long is 32 bits on Windows and 64 on Linux
 	if (sizeof(long) == 4)
 		REFUSED (5, "state a 99999999999 1", "sidecar line 1: state 'a': frames 2147483647 + 1 do not fit the model's 5 frames");
 	else
@@ -572,7 +570,7 @@ static void test_auto_runs (void)	// FRM-14
 	n = names ("");
 	REFUSED (n, "states auto", "sidecar line 1: 'states auto' found no frame names to group");
 	REFUSED (0, "states auto", "sidecar line 1: 'states auto' found no frame names to group");
-	n = names ("run01 run02 stand01 run03 run04");			// a base again later
+	n = names ("run01 run02 stand01 run03 run04");			// the same name after another run: a second state
 	DECLARES (n, "states auto");
 	STATES ("run:0+2 stand:2+1 run~2:3+2");
 	n = names ("run01 run02 stand01 run03 run04 run05 stand02 run06");
@@ -635,7 +633,7 @@ static void test_auto_limits (void)	// FRM-14
 	n = names (list);
 	DECLARES (n, "states auto");
 	TEST_CHECK (def->num_states == 128);
-	// the same base 129 times over: the unique names go up to ~129 (the one hundred and twenty-eighth is the last)
+	// two names taking turns, a frame each: 128 states, the last one named b~64
 	list[0] = 0;
 	for (i = 0; i < 128; i++)
 		strcat (list, i & 1 ? "b1 " : "a1 ");
@@ -854,7 +852,7 @@ static void test_layer_options (void)	// FRM-21
 	REFUSED (4, LAYER_TEXT "layer x rigid shot enter a max 9", "sidecar line 3: layer 'x': max needs a number between 1 and 8");
 	REFUSED (4, LAYER_TEXT "layer x rigid shot enter a max 2.5", "sidecar line 3: layer 'x': max needs a number between 1 and 8");
 	REFUSED (4, LAYER_TEXT "layer x rigid shot enter a max", "sidecar line 3: layer 'x': max needs a number between 1 and 8");
-	DECLARES (4, LAYER_TEXT "layer x rigid shot enter a while b");						// replaces the mask of all states
+	DECLARES (4, LAYER_TEXT "layer x rigid shot enter a while b");						// `while` replaces the default of every state
 	TEST_CHECK (layer (0)->statemask[0] == 2 && layer (0)->statemask[1] == 0);
 	REFUSED (4, LAYER_TEXT "layer x rigid shot enter a while", "sidecar line 3: layer 'x': while needs a state list");
 	REFUSED (4, LAYER_TEXT "layer x rigid shot enter a while zz", "sidecar line 3: layer 'x': unknown state 'zz'");
@@ -903,7 +901,7 @@ static void test_event_frame (void)	// FRM-23
 	TEST_CHECK (event (0)->pos == 0 && event (1)->pos == 2 && event (2)->pos == 2.5f && event (3)->pos == 4.999f && event (4)->pos == 0);
 	TEST_CHECK (event (0)->line == 1 && event (4)->line == 5 && event (0)->seconds == 0 && !event (0)->clip[0]);
 	DECLARES (5, "event frame 4.99999999 eject");
-	TEST_CHECK (event (0)->pos == 5.0f);												// it rounds to the model's frame count as a float, and is accepted
+	TEST_CHECK (event (0)->pos == 5.0f);												// below 5, so accepted; as a float it becomes 5
 	DECLARES (5, "event frame 0x1p1 eject");
 	TEST_CHECK (event (0)->pos == 2.0f);
 	REFUSED (5, "event frame 5 eject", "sidecar line 1: event frame: position 5 is outside the model's 5 frames (0 to below 5)");
@@ -963,7 +961,7 @@ static void test_event_tail (void)	// FRM-25
 	REFUSED (5, "event frame 0 sound a.wav volume 0 x", "sidecar line 1: event: unexpected 'x'");
 }
 
-// the message of a name that fails the rule: the part after "LABEL line N: " is cut at 159 bytes
+// the refusal of a name that is not a sound name; the reason after "LABEL line N: " is cut at 159 bytes
 static void not_a_sound (const char *name, char *want)
 {
 	char	part[400];
@@ -1058,7 +1056,7 @@ static void test_recorded_names (void)	// FRM-29
 	TEST_CHECK (!strcmp (snd.list[1].name, "b.wav") && !strcmp (snd.list[1].label, "u.frames") && snd.list[1].line == 1 && !snd.list[1].mute);
 	TEST_CHECK (!strcmp (snd.list[2].name, "c.wav") && !strcmp (snd.list[2].label, "u.frames") && snd.list[2].line == 2 && snd.list[2].mute);
 	TEST_CHECK (!strcmp (snd.list[3].name, "d.wav") && !strcmp (snd.list[3].label, "sidecar") && snd.list[3].line == 3 && snd.list[3].mute);
-	// a name on the line that fails afterwards is recorded; nothing after the failure is
+	// a name is recorded even when its line then fails; nothing after the failing line is
 	REFUSED (5, "event frame 0 sound a.wav volume 99\nevent frame 0 sound b.wav", "sidecar line 1: event: '99' is not a volume between -60 and 6 dB");
 	TEST_CHECK (snd.count == 1 && !strcmp (snd.list[0].name, "a.wav"));
 	REFUSED (5, "foo\nevent frame 0 sound a.wav", "sidecar line 1: unknown keyword 'foo'");
@@ -1093,7 +1091,7 @@ static void test_use_lines (void)	// FRM-31
 	REFUSED (5, "use a b", "sidecar line 1: expected 'use PATH'");
 	REFUSED (5, "use nope.frames", "sidecar line 1: cannot read 'nope.frames'");
 	TEST_CHECK (read_count == 1 && !strcmp (reads[0], "nope.frames"));
-	// the lines of a used file come where the line is
+	// the used file's lines take the place of the `use` line
 	DECLARES (5, "state a 0 1\nUSE u.frames\nstate c 2 1");
 	STATES ("a:0+1 u:1+1 c:2+1");
 	REFUSED (5, "state a 0 1\nuse u.frames\nstate u 2 1", "sidecar line 3: state 'u' is declared twice");
@@ -1211,7 +1209,7 @@ static void test_message_buffer (void)	// FRM-32
 }
 
 // the bytes of a name field after its terminator are all zero
-static int zero_after (const char *field, size_t size)
+static int only_zeros_after (const char *field, size_t size)
 {
 	size_t	i;
 
@@ -1227,7 +1225,7 @@ static void test_definition_block (void)	// FRM-33
 	size_t	size, at;
 
 	reset ();
-	memset (work, 0x5A, FRM_WorkSize ());													// a workspace that holds anything
+	memset (work, 0x5A, FRM_WorkSize ());													// a workspace full of leftover bytes
 	DECLARES (5, "state a 0 2 loop\nstate b 2 3 free 1\nblend a b 0.5\nblend * * 1 smooth\nblendmode linear\n"
 		"layer x rigid offset 1 2 3 hold a\nevent frame 0 sound a.wav volume -6\nmute sound m.wav");
 	size = sizeof(ranim_def_t) + 2 * sizeof(ranim_state_t) + 2 * sizeof(ranim_blend_t) + sizeof(ranim_layer_t) + sizeof(ranim_event_t) + sizeof(ranim_mute_t);
@@ -1235,8 +1233,8 @@ static void test_definition_block (void)	// FRM-33
 	TEST_CHECK (def->num_states == 2 && def->num_blends == 2 && def->num_layers == 1 && def->num_events == 1 && def->num_mutes == 1);
 	TEST_CHECK (def->max_samples == 0 && !def->eject[0] && def->blendmode == RANIM_BLEND_LINEAR && def->hash);
 	// the bytes after each name are zero
-	TEST_CHECK (zero_after (def->states[1].name, sizeof(def->states[1].name)) && zero_after (def->layers[0].name, sizeof(def->layers[0].name)));
-	TEST_CHECK (zero_after (def->events[0].sound, sizeof(def->events[0].sound)) && zero_after (def->mutes[0].sound, sizeof(def->mutes[0].sound)));
+	TEST_CHECK (only_zeros_after (def->states[1].name, sizeof(def->states[1].name)) && only_zeros_after (def->layers[0].name, sizeof(def->layers[0].name)));
+	TEST_CHECK (only_zeros_after (def->events[0].sound, sizeof(def->events[0].sound)) && only_zeros_after (def->mutes[0].sound, sizeof(def->mutes[0].sound)));
 	at = sizeof(ranim_def_t);
 	TEST_CHECK ((const char *)def->states == (const char *)def + at);
 	at += 2 * sizeof(ranim_state_t);
@@ -1261,7 +1259,7 @@ static void test_definition_block (void)	// FRM-33
 	free (b);
 }
 
-// the arrays of the declaration of text when the workspace held the byte fill before the parse (the caller frees them)
+// parses text over a workspace filled with the byte fill: a copy of the declaration's arrays (the caller frees it)
 static char *arrays_after (int fill, int nf, const char *text, size_t *size)
 {
 	char	*copy;
@@ -1274,8 +1272,8 @@ static char *arrays_after (int fill, int nf, const char *text, size_t *size)
 	return copy;
 }
 
-// every name field of the declaration, from a workspace that held anything: what follows the name is zero, and the
-// file of an eject event is the one it was written in
+// over a workspace full of leftover bytes, every name field is followed by zeros and each eject event names the file it
+// was written in
 static void test_definition_names (void)	// FRM-33
 {
 	static const char	*text = "state fire 5 3 loop\nstates auto\nlayer lean rigid hold fire\nevent frame 0 sound gen/a.wav\n"
@@ -1292,21 +1290,21 @@ static void test_definition_names (void)	// FRM-33
 	TEST_CHECK (size_a == size_b && !memcmp (a, b, size_a));
 	STATES ("fire:5+3,loop walk:0+2 idle:2+2 walk~2:4+1");
 	for (i = 0; i < def->num_states; i++)
-		TEST_CHECK_ (zero_after (def->states[i].name, sizeof(def->states[i].name)), "state %d", i);
-	TEST_CHECK (zero_after (def->layers[0].name, sizeof(def->layers[0].name)));
+		TEST_CHECK_ (only_zeros_after (def->states[i].name, sizeof(def->states[i].name)), "state %d", i);
+	TEST_CHECK (only_zeros_after (def->layers[0].name, sizeof(def->layers[0].name)));
 	TEST_CHECK (def->num_events == 5 && def->num_mutes == 1);
 	for (i = 0; i < def->num_events; i++)
 	{
-		TEST_CHECK_ (zero_after (event (i)->sound, sizeof(event (i)->sound)), "event %d sound", i);
-		TEST_CHECK_ (zero_after (event (i)->clip, sizeof(event (i)->clip)), "event %d clip", i);
-		TEST_CHECK_ (zero_after (event (i)->file, sizeof(event (i)->file)), "event %d file", i);
+		TEST_CHECK_ (only_zeros_after (event (i)->sound, sizeof(event (i)->sound)), "event %d sound", i);
+		TEST_CHECK_ (only_zeros_after (event (i)->clip, sizeof(event (i)->clip)), "event %d clip", i);
+		TEST_CHECK_ (only_zeros_after (event (i)->file, sizeof(event (i)->file)), "event %d file", i);
 	}
 	TEST_CHECK (!strcmp (event (1)->clip, "shoot") && !strcmp (event (1)->sound, "gen/b.wav"));
 	TEST_CHECK (!event (2)->file[0] && !strcmp (event (3)->file, "u.frames") && !event (4)->file[0]);
-	TEST_CHECK (zero_after (def->mutes[0].sound, sizeof(def->mutes[0].sound)) && !strcmp (def->mutes[0].sound, "gen/c.wav"));
+	TEST_CHECK (only_zeros_after (def->mutes[0].sound, sizeof(def->mutes[0].sound)) && !strcmp (def->mutes[0].sound, "gen/c.wav"));
 	free (a);
 	free (b);
-	// the line of the first mute line
+	// the mute line's number does not come from the leftover bytes
 	memset (work, 0x5A, FRM_WorkSize ());
 	REFUSED (5, "\n\nmute sound a.wav", "sidecar line 3: 'mute sound' needs at least one 'event' in the same declaration (the events replace the muted sound)");
 }
@@ -1438,7 +1436,7 @@ static void test_range_limits (void)	// FRM-35
 	free (more);
 }
 
-// the clip names of ranges written over memory that held anything: what follows the name is zero
+// ranges written over leftover bytes: each clip name is followed by zeros
 static void test_range_names (void)	// FRM-35
 {
 	static const char	*text = "range 0 1 a 0\nrange 1 2 ccccccccccccccccccccccccccccccccccccccc 0\nrange 3 1 bb 0";
@@ -1448,7 +1446,7 @@ static void test_range_names (void)	// FRM-35
 	memset (ranges, 0x5A, sizeof(ranges));
 	TEST_CHECK (FRM_ParseRanges (text, ranges, &range_count, msg, MSG_SIZE) == 1 && range_count == 3);
 	for (i = 0; i < range_count; i++)
-		TEST_CHECK_ (zero_after (ranges[i].clip, sizeof(ranges[i].clip)), "range %d", i);
+		TEST_CHECK_ (only_zeros_after (ranges[i].clip, sizeof(ranges[i].clip)), "range %d", i);
 	TEST_CHECK (!strcmp (ranges[2].clip, "bb") && strlen (ranges[1].clip) == 31);
 }
 
@@ -1484,7 +1482,7 @@ static void test_blend_for (void)	// FRM-36
 	FRM_BlendFor (def, 1, 0, &sec, &curve);
 	TEST_CHECK (sec == 0.3f);															// neither
 	FRM_BlendFor (def, -1, 1, &sec, &curve);
-	TEST_CHECK (sec == 0.5f);															// no state: only the lines whose from is any
+	TEST_CHECK (sec == 0.5f);															// from no state: only the lines from *
 	FRM_BlendFor (def, -1, 0, &sec, &curve);
 	TEST_CHECK (sec == 0.3f);
 	DECLARES (4, "state a 0 1\nblend * * 1\nblend * * 2 smooth");
@@ -1566,7 +1564,7 @@ static void check_events (int nf)
 		TEST_CHECK (memchr (def->mutes[i].sound, 0, sizeof(def->mutes[i].sound)));
 }
 
-// the declaration is within every limit and holds together
+// every count of the declaration is within its limit, and its frames and states are in range
 static void check_def (int nf)
 {
 	TEST_CHECK (def->num_states >= 0 && def->num_states <= RANIM_MAX_STATES && def->num_blends >= 0 && def->num_blends <= RANIM_MAX_BLENDS);
@@ -1579,7 +1577,7 @@ static void check_def (int nf)
 
 static unsigned	last_hash;
 
-// a text of any content: the same answer twice, and a declaration that holds together
+// parses any text twice: both runs must agree, and a declaration must pass check_def
 static void damaged_one (int nf, const char *text)
 {
 	char	first[MSG_SIZE];
@@ -1609,7 +1607,7 @@ static const char *valid_texts[] =
 
 #define EDIT_MAX	600
 
-// two characters of the text exchanged
+// swaps two characters of the text
 static void edit_swap (char *edit, int len)
 {
 	int		a = rng () % len, b = rng () % len;
@@ -1619,7 +1617,7 @@ static void edit_swap (char *edit, int len)
 	edit[b] = c;
 }
 
-// the first number from a random place on replaced by another
+// replaces the first number after a random place with another
 static void edit_number (char *edit)
 {
 	static const char	*numbers[] = {"-1", "0", "1", "1e9", "nan", "64", "65", "1024", "99999999999", "0.5", "x"};
@@ -1637,7 +1635,7 @@ static void edit_number (char *edit)
 	put_bytes (p, num, strlen (num));
 }
 
-// the text before a newline from a random place on repeated after it
+// repeats the text before the first newline after a random place, right after that newline
 static void edit_line (char *edit)
 {
 	char	*p = strchr (edit + rng () % strlen (edit), '\n');
@@ -1809,8 +1807,7 @@ static void test_auto_spaces (void)	// FRM-14
 	STATES ("a_b:0+2 x:2+1 y:3+1");														// a space inside becomes '_', trailing ones and underscores go
 }
 
-// the hash of a declaration as the parser first made it (recorded from the code this one replaced, one declaration each), and the one
-// text whose hash is 0 and is stored as 1
+// pinned hashes, one per declaration, so a change to how the hash is made is caught; the last text's hash is 0, stored as 1
 static void test_definition_hashes (void)	// FRM-33
 {
 	static const struct
