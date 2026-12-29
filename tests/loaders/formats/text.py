@@ -21,8 +21,8 @@ MAX_STRING_CHARS = 1024  # a line of text, and a line after the macros are expan
 MAX_STRING_TOKENS = 80  # the tokens of a line, the command's name too
 MAX_TOKEN_CHARS = 128  # a word of this many characters comes out empty; a quoted string is cut to one less
 BUFFER_SIZE_121 = 16384  # Kingpin 1.21's command buffer, which refused text that did not fit (the engine's grows)
-ALIAS_LOOP_COUNT = 1024  # the player's own text expands fewer aliases than this in one pass of the buffer
-ALIAS_LOOP_COUNT_REMOTE = 16  # text the connected server sent expands fewer aliases than this in one pass
+MAX_ALIAS_LOOP_COUNT = 1024  # alias expansions in one pass of the buffer: the player's text
+MAX_ALIAS_LOOP_COUNT_REMOTE = 16  # the same for text the connected server sent
 
 SAFE = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./$:=@+*-")
 

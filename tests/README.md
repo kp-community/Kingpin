@@ -696,7 +696,7 @@ Scenes that pin a fix:
 Scenes that pin a fix:
 
 - `stuff_alias_loop`: the server has the client define an alias that calls itself (in a downloaded pak's config, as a
-  scene's words cannot hold the quotes of its body) and run it: it runs 15 times, then `ALIAS_LOOP_COUNT`, and the
+  scene's words cannot hold the quotes of its body) and run it: it runs 16 times, then `ALIAS_LOOP_COUNT`, and the
   client goes on. The structured log counts the runs (one `print` line and a `log.repeats` line of 14).
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
@@ -1903,7 +1903,7 @@ the directory is not a whole number of entries, is the known difference `D-12`.
 does not hide the next command, a zero byte), the length of a line and of a file (1023 characters and 1024, the words of a
 line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
 characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limits on how often
-one runs in a pass of the command buffer: 1,024 for the player's text, and 16 for the server's, whose alias runs 15
+one runs in a pass of the command buffer: 1,024 for the player's text, and 16 for the server's, whose alias runs 16
 times and is then refused, `cfg.cmd.alias_loop_server`, without using up the player's budget in the same pass,
 `cfg.cmd.alias_loop_budgets`; nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
 downloaded pak, whose files run as the server's text, which may not use `unbind`, `map` and the other commands

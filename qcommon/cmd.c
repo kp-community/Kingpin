@@ -36,10 +36,10 @@ cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
 
-#define	ALIAS_LOOP_COUNT		1024	// the player's own text expands fewer aliases than this in one pass of the command buffer
-#define	ALIAS_LOOP_COUNT_REMOTE	16		// text the connected server sent this client expands fewer aliases than this in one pass
+#define	MAX_ALIAS_LOOP_COUNT		1024
+#define	MAX_ALIAS_LOOP_COUNT_REMOTE	16
 
-static void Cmd_ExecuteLine (char *text, int *aliases);
+static void Cmd_ExecuteLine (char *text, int *alias_counts);
 
 
 //=============================================================================
@@ -363,7 +363,7 @@ void Cbuf_Execute (void)
 	char	line[MAX_STRING_CHARS];
 	int		quotes;
 	qboolean	outer = cmd_from_server;
-	int		aliases[2] = { 0, 0 };		// alias expansions this pass: the player's text, the connected server's
+	int		alias_counts[2] = { 0, 0 };		// alias expansions this pass: the player's text, the connected server's
 
 	while (cmd_text.cursize)
 	{
@@ -419,7 +419,7 @@ void Cbuf_Execute (void)
 		}
 
 // execute the command line
-		Cmd_ExecuteLine (line, aliases);
+		Cmd_ExecuteLine (line, alias_counts);
 
 		if (cmd_wait)
 		{
@@ -1129,12 +1129,13 @@ qboolean Cmd_LocalOnly (char *name)
 ============
 Cmd_AliasAllowed
 
-Counts an alias expansion in aliases[remote]: false, with a message, once that text's limit is reached
+Counts an alias expansion in alias_counts[remote] (remote: text the connected server sent this client): false, with a message,
+once it passes that text's maximum
 ============
 */
-static qboolean Cmd_AliasAllowed (int *aliases, qboolean remote)
+static qboolean Cmd_AliasAllowed (int *alias_counts, qboolean remote)
 {
-	if (++aliases[remote] >= (remote ? ALIAS_LOOP_COUNT_REMOTE : ALIAS_LOOP_COUNT))
+	if (++alias_counts[remote] > (remote ? MAX_ALIAS_LOOP_COUNT_REMOTE : MAX_ALIAS_LOOP_COUNT))
 	{
 		Com_Printf ("ALIAS_LOOP_COUNT\n");
 		return false;
@@ -1146,11 +1147,11 @@ static qboolean Cmd_AliasAllowed (int *aliases, qboolean remote)
 ============
 Cmd_ExecuteLine
 
-Executes one parsed command line, counting alias expansions in aliases (the player's text, the connected server's)
+Executes one parsed command line, counting alias expansions in alias_counts (the player's text, the connected server's)
 FIXME: lookupnoadd the token to speed search?
 ============
 */
-static void Cmd_ExecuteLine (char *text, int *aliases)
+static void Cmd_ExecuteLine (char *text, int *alias_counts)
 {
 	cmd_function_t	*cmd;
 	cmdalias_t		*a;
@@ -1175,7 +1176,7 @@ static void Cmd_ExecuteLine (char *text, int *aliases)
 		if (*s && *s != '\"')
 		{
 			Com_sprintf (line, sizeof(line), "say %s", s);
-			Cmd_ExecuteLine (line, aliases);
+			Cmd_ExecuteLine (line, alias_counts);
 			return;
 		}
 	}
@@ -1187,7 +1188,7 @@ static void Cmd_ExecuteLine (char *text, int *aliases)
 		{
 			if (!cmd->function)
 			{	// forward to server command
-				Cmd_ExecuteLine (va("cmd %s", text), aliases);
+				Cmd_ExecuteLine (va("cmd %s", text), alias_counts);
 			}
 			else
 				cmd->function ();
@@ -1202,7 +1203,7 @@ static void Cmd_ExecuteLine (char *text, int *aliases)
 		{
 			qboolean	remote = a->from_server || cmd_from_server;		// what the server defined runs as server text
 
-			if (Cmd_AliasAllowed (aliases, remote))
+			if (Cmd_AliasAllowed (alias_counts, remote))
 				Cbuf_Insert (a->value, remote, false);
 			return;
 		}
@@ -1226,9 +1227,9 @@ pass counts the body's own expansions, so a count of this line alone is enough.
 */
 void	Cmd_ExecuteString (char *text)
 {
-	int		aliases[2] = { 0, 0 };
+	int		alias_counts[2] = { 0, 0 };
 
-	Cmd_ExecuteLine (text, aliases);
+	Cmd_ExecuteLine (text, alias_counts);
 }
 
 /*
