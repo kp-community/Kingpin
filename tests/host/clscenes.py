@@ -5473,12 +5473,12 @@ def kpnp_vehicle_aim() -> Scene:
 def kpnp_vehicle_camera_player() -> Scene:
     """The player's cam_dist and cam_zofs move the module's chase camera by their difference from their defaults (45
     and 30): on gen_ramp the bike rides up the ramp and over its crest onto the platform in the module's own chase
-    camera, as in kpnp_vehicle_camera, and 0.6 s into the ride the player sets cam_dist 90 and cam_zofs 45 (45 units
-    further back, 15 higher). The prints pin the camera's place (viewpos): past the crest, where kpnp_vehicle_camera's
-    camera is at (505 128 153), this one is 45 units further back and 15 higher; then twice with the bike stopped on
-    the platform, 80 frames apart (settled); and once more after the player sets the defaults back, 45 units nearer and
-    15 lower than at the stop. The prediction misses nothing. The twin is the local protocol 32 client, which draws the
-    module's camera with the same settings."""
+    camera, as in kpnp_vehicle_camera, and 0.6 s into the ride the player sets cam_dist 90 and cam_zofs 45. The prints
+    pin the camera's place (viewpos): past the crest, where kpnp_vehicle_camera's camera is at (505 128 153), this one
+    is 45 units further back and 15 higher; with the bike stopped at the wall, as the camera runs on and settles back
+    (80 frames apart); and after the player sets the defaults back, 44 units nearer and 15 lower than at the stop (the
+    places are cut to whole units). The prediction misses nothing. The twin is the local protocol 32 client, which
+    draws the module's camera with the same settings."""
     s = new_kpnp(kpnp_vehicle_camera_player, frames=700)
     s.map = MAP_RAMP
     with_vehicle(s)
@@ -5497,6 +5497,12 @@ def kpnp_vehicle_camera_player() -> Scene:
         (680, "viewpos"),
     ):
         s.cl(frame, command)
+    s.prints += [
+        "(460 128 168) : 0",
+        "(1138 128 163) : 0",
+        "(1131 128 163) : 0",
+        "(1175 128 148) : 0",
+    ]
     s.never.append("prediction miss")
     return s
 
