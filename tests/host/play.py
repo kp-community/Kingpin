@@ -108,12 +108,15 @@ def run_host(
     *,
     downloaded: dict[str, str] | None = None,
     home_files: dict[str, str | bytes] | None = None,
+    home_links: dict[str, str] | None = None,
 ) -> int:
     """runs kphost from the game folder (the engine's basedir), its output in out/console.log, with a new home folder
     (holding the demo, if one is given) in the system's temporary folder: the engine cuts its paths at 128
     characters, so a home folder in out would make what it finds depend on where out is. The home folder is moved to
     out/home after the run. downloaded: text files for a pak that arrived by download (marked as one, as the engine
     marks it). home_files: files written to the home folder's main folder (a map list, a model's .frames).
+    home_links: links made in the home folder's main folder (a path there -> the link's target); the copy into out/home
+    keeps them as links.
     The program's own name is "kphost" (the engine refuses longer arguments than 127
     characters, its first too)."""
     with tempfile.TemporaryDirectory(prefix="kphost-") as home:
@@ -121,7 +124,7 @@ def run_host(
         if demo:
             (main / "demos").mkdir(parents=True)
             shutil.copyfile(demo, main / "demos" / demo.name)
-        if home_files or downloaded:
+        if home_files or downloaded or home_links:
             main.mkdir(parents=True, exist_ok=True)
         for name, data in (home_files or {}).items():
             (main / name).parent.mkdir(parents=True, exist_ok=True)
@@ -129,6 +132,9 @@ def run_host(
                 (main / name).write_bytes(data)
             else:
                 (main / name).write_text(data)
+        for name, target in (home_links or {}).items():
+            (main / name).parent.mkdir(parents=True, exist_ok=True)
+            (main / name).symlink_to(target)
         if downloaded:
             (main / "pak1.pak").write_bytes(downloaded_pak(downloaded))
             (main / "pak1.pak.dl").write_text("downloaded\n")
@@ -142,7 +148,7 @@ def run_host(
                 check=False,
             )
         shutil.rmtree(out / "home", ignore_errors=True)
-        shutil.copytree(home, out / "home")
+        shutil.copytree(home, out / "home", symlinks=True)
         return p.returncode
 
 
@@ -565,7 +571,7 @@ def play_scene(
         args += ["+exec", KPNP_CFG]
     args += extra or []
     start = time.monotonic()
-    code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=files)
+    code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=files, home_links=sc.home_links)
     seconds = time.monotonic() - start
     written = play / "home" / ".kingpin" / "main" / "digest.txt"
     if written.is_file():
@@ -835,8 +841,17 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
     return "ok"
 
 
+def missing_link(name: str) -> bool:
+    """true, with a skip line, when a link the scene makes in its home folder has a target the system does not have"""
+    missing = [t for t in clscenes.SCENES[name]().home_links.values() if not Path(t).exists()]
+    if missing:
+        print(f"{name}: skip: the target of a link of its home folder, {missing[0]}, does not exist")
+    return bool(missing)
+
+
 def cmd_scenes(a: argparse.Namespace) -> int:
-    """checks the client scenes (all, or those of --only); with --explain, a failed one is explained at once"""
+    """checks the client scenes (all, or those of --only); with --explain, a failed one is explained at once. Exits
+    with 77 when every scene was skipped"""
     names = a.only.split(",") if a.only else list(clscenes.SCENES)
     unknown = [n for n in names if n not in clscenes.SCENES]
     if unknown:
@@ -845,18 +860,23 @@ def cmd_scenes(a: argparse.Namespace) -> int:
     a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
     out = Path(a.out)
     hashes = Hashes(Path(a.hashes), generated=True, bless=a.bless) if a.hashes else None
-    failed = []
+    failed, skipped = [], []
     for name in names:
         shutil.rmtree(out / name, ignore_errors=True)
-        if check_scene(a, name, out / name, hashes) == "fail":
+        result = "skip" if missing_link(name) else check_scene(a, name, out / name, hashes)
+        if result == "skip":
+            skipped.append(name)
+        elif result == "fail":
             failed.append(name)
             if a.explain and hashes and (hashes.folder / f"{name}.clhash").is_file():
                 explain_scene(a, name, out / "explain" / name)
     print(
-        f"{len(names) - len(failed)} of {len(names)} scenes passed"
+        f"{len(names) - len(failed) - len(skipped)} of {len(names)} scenes passed, {len(skipped)} skipped"
         + (f"; failed: {' '.join(failed)}" if failed else "")
     )
-    return 1 if failed else 0
+    if failed:
+        return 1
+    return ALL_SKIPPED if len(skipped) == len(names) else 0
 
 
 def cmd_twins(a: argparse.Namespace) -> int:

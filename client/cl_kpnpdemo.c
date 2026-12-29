@@ -63,7 +63,8 @@ static void CLD_RecordClose (const char *why)
 		return;
 	if (why)
 		Com_Printf ("KPNP: the recording ended: %s\n", why);
-	fclose (cld_rec.file);
+	if (fclose (cld_rec.file) && !why)
+		Com_Printf ("KPNP: the recording ended: the file could not be written\n");
 	KPLOG (LA_CLIENT, LL_INFO, "demo.record", "file=%s seconds=%.1f server_frames=%d bytes=%llu map=%s",
 		KPLog_Q (cld_rec.name), KPLog_Time () - cld_rec.t0, cld_rec.snapshots, (unsigned long long)cld_rec.bytes,
 		KPLog_Q (cl.configstrings[CS_MODELS+1]));
