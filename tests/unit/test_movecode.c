@@ -88,7 +88,8 @@ See the GNU General Public License for more details.
 //                    the local region and the presentation table: each refusal with its reason,     decl_refusals
 //                    in the header's order; sizes 88 and 240 open, 216 refused
 //                    each refusal of a presentation entry in the header's order (mode, flags,      decl_present
-//                    numbers, words and sounds, wheels, unused fields) and the boundaries that pass
+//                    numbers, words, sounds and the stat's values, wheels, unused fields) and the
+//                    boundaries that pass
 //                    the table inside the memory, a mode twice; each mode's entry through           decl_present_table
 //                    Movecode_View, a copy the module keeps; none for a mode without one
 //   Movecode_Run     the local words after a step that succeeds; none before, after a refused      run_local
@@ -2293,9 +2294,9 @@ static const struct
 	DECL_ONE (present_count, -1, "the declaration's present_count is -1 (0 to 2)"),
 	DECL_ONE (present_count, 3, "the declaration's present_count is 3 (0 to 2)"),
 	DECL_TWO (num_modes, 1, present_count, 2, "the declaration's present_count is 2 (0 to 1)"),
-	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 204"),
-	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 204"),
-	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 204"),
+	DECL_ONE (present_count, 1, "the declaration's present_size is 0, not 208"),
+	DECL_TWO (present_count, 2, present_size, 195, "the declaration's present_size is 195, not 208"),
+	DECL_TWO (present_count, 2, present_size, 196, "the declaration's present_size is 196, not 208"),
 	DECL_ONE (present_size, 5, NULL),						// no table: its size and place are not read
 	DECL_ONE (present_offset, -1, NULL),
 	// two faults: the first in the header's order
@@ -2622,11 +2623,12 @@ static void test_run_values_count (void)
 // ---- the local words and the presentation ----
 
 // the default declaration with a local region of 4 float words and 1 integer word at the counter's record (its float
-// word, its integer word read as a float, then the first image's zeros) and a table of count entries at
-// MOVEDECL_PRESENT
+// word, its integer word read as a float, then the first image's zeros), the three movement values a stat needs and a
+// table of count entries at MOVEDECL_PRESENT
 static void Test_PresentDecl (kpm_decl_t *decl, int count)
 {
 	Movedecl_Default (decl);
+	decl->num_values = KPM_STAT_VALUES;
 	decl->local_offset = MOVEDECL_STATE;
 	decl->local_floats = 4;
 	decl->local_ints = 1;
@@ -2635,7 +2637,7 @@ static void Test_PresentDecl (kpm_decl_t *decl, int count)
 	decl->present_size = sizeof(kpm_present_t);
 }
 
-// an entry for mode with every effect on and every number and word in range
+// an entry for mode with every effect on and every number and word in range (the stat's values from 0)
 static void Test_PresentFull (kpm_present_t *p, int mode)
 {
 	static const kpm_voice_t	voices[KPM_MAX_VOICES] = { { 0, 0, 1 }, { 1, 2, 3 }, { 2, 0, 0 }, { 0, 1, 1 } };
@@ -2707,10 +2709,10 @@ static const struct
 	PI (ALL, mode, 18, "the declaration's present[0].mode is 18, not a declared mode"),
 	PI (ALL, mode, PM_NORMAL, "the declaration's present[0].mode is 0, not a declared mode"),
 	PI (ALL, mode, 17, NULL),
-	PI (2048, mode, 16, "the declaration's present[0].flags is 2048 (bits of 2047)"),
-	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 2047)"),
+	PI (4096, mode, 16, "the declaration's present[0].flags is 4096 (bits of 4095)"),
+	PI (-1, mode, 16, "the declaration's present[0].flags is -1 (bits of 4095)"),
 	PI (ALL & ~KPM_PRESENT_CAMERA, mode, 16,
-		"the declaration's present[0].flags is 2046, with a shake, a look or an aim (1048) but no camera (1)"),
+		"the declaration's present[0].flags is 4094, with a shake, a look or an aim (1048) but no camera (1)"),
 	PI (KPM_PRESENT_LOOK, mode, 16,
 		"the declaration's present[0].flags is 16, with a shake, a look or an aim (1048) but no camera (1)"),
 	PI (KPM_PRESENT_AIM, mode, 16,
@@ -2777,9 +2779,13 @@ static const struct
 	PI (ALL, contact_word, 5, "the declaration's present[0].contact_word is 5 (an integer word"),
 	PI (ALL, voice[1].pitch_word, 4, "the declaration's present[0].voice[1].pitch_word is 4 (a float word"),
 	PI (ALL, voice[3].volume_word, -1, "the declaration's present[0].voice[3].volume_word is -1 (a float word"),
-	PI (ALL, voice[3].sound, 3, "the declaration's present[0].voice[3].sound is 3 (0 to 2)"),
-	PI (ALL, voice[0].sound, -1, "the declaration's present[0].voice[0].sound is -1 (0 to 2)"),
-	PI (ALL, voice[0].sound, 2, NULL),
+	PI (ALL, voice[3].sound, 4, "the declaration's present[0].voice[3].sound is 4 (0 to 3)"),
+	PI (ALL, voice[0].sound, -1, "the declaration's present[0].voice[0].sound is -1 (0 to 3)"),
+	PI (ALL, voice[0].sound, 3, NULL),
+	// the stat's values: the three from stat_value among the 3 declared
+	PI (ALL, stat_value, 1, "the declaration's present[0].stat_value is 1 (three values are needed, 0 to 0)"),
+	PI (ALL, stat_value, 2, "the declaration's present[0].stat_value is 2 (three values are needed, 0 to 0)"),
+	PI (ALL, stat_value, -1, "the declaration's present[0].stat_value is -1 (three values are needed, 0 to 0)"),
 	// the wheels
 	PI (ALL, num_wheels, 0, "the declaration's present[0].num_wheels is 0 (1 to 4)"),
 	PI (ALL, num_wheels, 5, "the declaration's present[0].num_wheels is 5 (1 to 4)"),
@@ -2803,12 +2809,14 @@ static const struct
 	PF (ALL, wheel[3][2], 1, "the declaration's present[0].wheel[3][2] is 1, past its wheels (0)"),
 	PI (ALL & ~KPM_PRESENT_LOOK, look, (int32_t)0x80000000,
 		"the declaration's present[0].look is -0, without its flag"),
+	PI (ALL & ~KPM_PRESENT_STAT, stat_value, 1, "the declaration's present[0].stat_value is 1, without its flag (0)"),
+	PI (ALL & ~KPM_PRESENT_STAT, stat_value, 0, NULL),
 	// two faults: the first in the header's order
 	PFI (ALL, course, 2, mode, 18, "the declaration's present[0].mode is 18"),
 	PFI (ALL, look, 50, yaw_rate_word, 9, "the declaration's present[0].look is 50"),
 	PFI (ALL, smoke_slip, 2, num_wheels, 0, "the declaration's present[0].smoke_slip is 2"),
 	PFI (ALL, speed[0], -1, contact_word, 0, "the declaration's present[0].speed[0] is -1"),
-	PFI (ALL & ~KPM_PRESENT_FOV, fov[0], 1, voice[2].sound, 3, "the declaration's present[0].voice[2].sound is 3"),
+	PFI (ALL & ~KPM_PRESENT_FOV, fov[0], 1, voice[2].sound, 4, "the declaration's present[0].voice[2].sound is 4"),
 	PFI (ALL & ~KPM_PRESENT_SHAKE, wheel[0][0], 5000, shake_word, 0,
 		"the declaration's present[0].wheel[0][0] is 5000"),
 };
@@ -2875,7 +2883,7 @@ static void test_decl_present_table (void)
 	decl.present_offset = 65536 - 2 * (int)sizeof(kpm_present_t) + 1;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why,
-		"the declaration's presentation of 2 entries at 65129 does not fit in the memory of 65536"), "%s", why);
+		"the declaration's presentation of 2 entries at 65121 does not fit in the memory of 65536"), "%s", why);
 	decl.present_offset = -4;
 	TEST_CHECK (!Test_OpenPresent (&decl, present, why, sizeof(why)));
 	TEST_CHECK_ (strstr (why, "of 2 entries at -4 does not fit") != NULL, "%s", why);
