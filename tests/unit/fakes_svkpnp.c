@@ -12,10 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// a fake libkpnp and the server services server/sv_kpnp.c calls, as test_svkpnp.c controls them. The library makes one
-// server object, answers a level with fake_level_result, keeps the game bytes it is given (fake_units), counts the
-// connect requests and datagrams it is given (fake_requests), hands out the events of fake_events in turn and has no
-// files; SV_AntilagAck keeps its last call (fake_ack); every other server service does nothing
+// a fake libkpnp and the server services server/sv_kpnp.c calls. test_svkpnp.c sets what the library answers and reads
+// what the fakes were given through the variables of fakes_svkpnp.h; every other service does nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -46,7 +44,7 @@ kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
 int				fake_event_count;
 fake_ack_t		fake_ack;
 
-static int		fake_event_next;	// the next of fake_events to hand out
+static int		fake_event_next;	// the index in fake_events of the next event to hand out
 
 static int		fake_server;		// what the server object points at
 
@@ -170,7 +168,7 @@ kpnp_result kpnp_server_datagram (kpnp_server *s, const kpnp_addr *from, kpnp_sp
 	(void)from;
 	(void)d;
 	(void)now;
-	return fake_event_count ? KPNP_OK : KPNP_E_STATE;		// taken when it brings the events of fake_events
+	return fake_event_count ? KPNP_OK : KPNP_E_STATE;		// a datagram is accepted only when the test has events waiting
 }
 
 kpnp_result kpnp_server_file_bytes (kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b)

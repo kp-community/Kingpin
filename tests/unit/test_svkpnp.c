@@ -12,10 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the units server/sv_kpnp.c gives a KPNP client, against the fake libkpnp of fakes_svkpnp.c: a unit's
-// kind (protocol 32's bytes, or GAMEDATA on a wide level), and the units held while the client's level is due, which
-// follow the level in their order and kinds, each a unit of its own, and never overflow the slot's buffer; and the
-// acknowledged snapshot of an INPUT, as lag compensation is given it
+// unit tests of what server/sv_kpnp.c does for a KPNP client, against the fake libkpnp of fakes_svkpnp.c: the units of
+// game bytes it sends (their kind, and the ones held until the client's level is sent), and the snapshot time an INPUT
+// gives lag compensation
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -218,8 +217,8 @@ static void test_local_only (void)
 	TEST_CHECK (fake_requests == 1);
 }
 
-// the time SV_AntilagAck is given for an INPUT whose command was taken from the snapshot of tick (acked_known known),
-// read as the server's frame now; -2 when it is not called
+// sends an INPUT that acknowledges the snapshot of the given tick while the server is at frame now, and returns the
+// time SV_AntilagAck was given, or -2 when it was not called. known is the event's acked_known
 static int acked_time (uint64_t tick, uint32_t known, int now)
 {
 	static usercmd_t	cmd;
@@ -241,38 +240,36 @@ static int acked_time (uint64_t tick, uint32_t known, int now)
 	return fake_ack.calls ? fake_ack.acked : -2;
 }
 
-// an INPUT gives lag compensation the time of the tick its command was taken from, as protocol 32's move gives its
-// acknowledged frame's (sv_user.c's SV_AckedTime), and the client's interval: none (-1) for a snapshot the library no
-// longer keeps, a tick 0, a tick after the newest or beyond the UPDATE_BACKUP snapshots at the client's interval, and
-// a time past an int; nothing while the game is paused or the client is not in it
+// an INPUT gives lag compensation the time of the snapshot it acknowledges and the client's snapshot interval, both in
+// milliseconds: -1 for a snapshot the server cannot use; no call while the game is paused or the client is not in it
 static void test_input_acked (void)
 {
 	static edict_t	player;
-	const int		last = INT_MAX / 25;		// the last tick whose time fits an int at 25 ms
+	const int		max_tick = INT_MAX / 25;	// the largest tick whose time fits an int, at 25 ms a tick
 
 	setup ();
 	cl->edict = &player;
 	cl->kpnp.level_due = false;
 	sv_paused = Cvar_Get ("paused", "0", 0);
 	svs.frame_msec = 25;
-	cl->kpnp.snap_own = 25000;		// a tick
+	cl->kpnp.snap_own = 25000;		// the client asks for a snapshot every 25000 microseconds, one tick
 	TEST_CHECK (acked_time (390, 1, 400) == 390 * 25);
 	TEST_CHECK (fake_ack.interval == 25 && fake_ack.player == &player);
 	TEST_CHECK (acked_time (400, 1, 400) == 400 * 25);
 	TEST_CHECK (acked_time (385, 1, 400) == 385 * 25);
-	TEST_CHECK (acked_time (384, 1, 400) == -1);		// UPDATE_BACKUP ticks back
+	TEST_CHECK (acked_time (384, 1, 400) == -1);		// UPDATE_BACKUP ticks old: too old
 	TEST_CHECK (acked_time (401, 1, 400) == -1);
 	TEST_CHECK (acked_time (UINT64_MAX, 1, 400) == -1);
 	TEST_CHECK (acked_time (0, 1, 400) == -1);
 	TEST_CHECK (acked_time (390, 0, 400) == -1);
-	TEST_CHECK (acked_time ((uint64_t)last, 1, last + 5) == last * 25);
-	TEST_CHECK (acked_time ((uint64_t)last + 1, 1, last + 5) == -1);
+	TEST_CHECK (acked_time ((uint64_t)max_tick, 1, max_tick + 5) == max_tick * 25);
+	TEST_CHECK (acked_time ((uint64_t)max_tick + 1, 1, max_tick + 5) == -1);
 
-	cl->kpnp.snap_own = 30000;		// rounded up to two ticks: 50 ms, a window of 32 ticks
+	cl->kpnp.snap_own = 30000;		// rounds up to two ticks (50 ms): a snapshot under 2 * UPDATE_BACKUP ticks old is used
 	TEST_CHECK (acked_time (369, 1, 400) == 369 * 25 && fake_ack.interval == 50);
 	TEST_CHECK (acked_time (368, 1, 400) == -1);
 
-	cl->kpnp.snap_want = 4;			// sv_maxrate's interval: 100 ms
+	cl->kpnp.snap_want = 4;			// the interval sv_maxrate gives the client: four ticks, 100 ms
 	TEST_CHECK (acked_time (337, 1, 400) == 337 * 25 && fake_ack.interval == 100);
 	TEST_CHECK (acked_time (336, 1, 400) == -1);
 

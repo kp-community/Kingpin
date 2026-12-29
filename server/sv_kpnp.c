@@ -561,21 +561,22 @@ static void SVK_Enter (kpnp_conn_id c)
 	SV_ClientBegin (cl);
 }
 
-// the time of the snapshot an INPUT's command was taken from, for lag compensation, as protocol 32's move gives it
-// (SV_AckedTime): -1 when the library no longer keeps that snapshot, its tick (a server frame) is 0, after the newest or
-// not one of the UPDATE_BACKUP snapshots at the client's interval (in ticks) up to the newest, or its time passes an int
-static int SVK_AckedTime (const kpnp_server_event *ev, uint32_t interval)
+// the server time in milliseconds of the snapshot the client held when it sent this INPUT, for lag compensation, or -1
+// when that snapshot is unknown, in the future or too old, as SV_AckedTime decides for protocol 32. A tick is one
+// server frame; interval_ticks is the client's snapshot interval
+static int SVK_AckedTime (const kpnp_server_event *ev, uint32_t interval_ticks)
 {
 	const uint64_t	tick = ev->acked_tick.v;
 	const uint64_t	now = (uint64_t)sv.framenum;
 
-	if (!ev->acked_known || tick == 0 || tick > now || now - tick >= (uint64_t)UPDATE_BACKUP * interval
+	if (!ev->acked_known || tick == 0 || tick > now || now - tick >= (uint64_t)UPDATE_BACKUP * interval_ticks
 		|| tick > (uint64_t)(INT_MAX / svs.frame_msec))
 		return -1;
 	return (int)tick * svs.frame_msec;
 }
 
-// one input row; the newest number is taken whether or not the row runs, as the library has refused the numbers below
+// runs one INPUT's command for its client, after telling lag compensation which snapshot the client held when it sent
+// it. The command's number is recorded even when the command is not run, as the library accepts no older one
 static void SVK_Input (const kpnp_server_event *ev)
 {
 	client_t	*cl = SVK_Slot (ev->conn);
@@ -594,10 +595,10 @@ static void SVK_Input (const kpnp_server_event *ev)
 	sv_player = cl->edict;
 	if (!sv_paused->value)
 	{
-		const uint32_t	interval = SVK_Interval (cl);
-		const int		msec = (int)interval * svs.frame_msec;
+		const uint32_t	interval_ticks = SVK_Interval (cl);
+		const int		interval_msec = (int)interval_ticks * svs.frame_msec;
 
-		SV_AntilagAck (cl->edict, SVK_AckedTime (ev, interval), msec);
+		SV_AntilagAck (cl->edict, SVK_AckedTime (ev, interval_ticks), interval_msec);
 		SV_ClientThink (cl, &cmd);
 		cl->kpnp.counts.applied++;
 	}

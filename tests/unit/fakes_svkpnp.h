@@ -30,10 +30,10 @@ typedef struct
 #define FAKE_MAX_UNITS	16
 #define FAKE_MAX_EVENTS	1
 
-// the last call of SV_AntilagAck
+// what the last call of SV_AntilagAck was given
 typedef struct
 {
-	int			calls;		// since the test cleared it
+	int			calls;		// the number of calls since the test cleared it
 	edict_t		*player;
 	int			acked, interval;
 } fake_ack_t;
