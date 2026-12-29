@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
  * gl_caps.c: capability detection and entry points of the shared GL layer (gl_core.h).
  *
  * Lands with no client: GLC_Init only detects and prints. It never refuses to run; a later client asks
- * GLC_OkForGpuPath () and decides (the hard GL 2.1 requirement is applied there, not here).
+ * GLC_OkForGpuPath () and decides (the OpenGL 3.3 requirement is applied there, not here).
  */
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
@@ -34,6 +34,11 @@ void   (APIENTRY *qglBufferSubData) (GLenum, glc_sizeiptr, glc_sizeiptr, const v
 void   (APIENTRY *qglGetBufferSubData) (GLenum, glc_sizeiptr, glc_sizeiptr, void *);
 GLboolean (APIENTRY *qglUnmapBuffer) (GLenum);
 void * (APIENTRY *qglMapBufferRange) (GLenum, glc_sizeiptr, glc_sizeiptr, GLbitfield);
+void   (APIENTRY *qglBindBufferBase) (GLenum, GLuint, GLuint);
+
+void   (APIENTRY *qglGenVertexArrays) (GLsizei, GLuint *);
+void   (APIENTRY *qglDeleteVertexArrays) (GLsizei, const GLuint *);
+void   (APIENTRY *qglBindVertexArray) (GLuint);
 
 GLuint (APIENTRY *qglCreateShader) (GLenum);
 void   (APIENTRY *qglShaderSource) (GLuint, GLsizei, const glc_char **, const GLint *);
@@ -55,12 +60,18 @@ void   (APIENTRY *qglUniform1f) (GLint, GLfloat);
 void   (APIENTRY *qglUniform1fv) (GLint, GLsizei, const GLfloat *);
 void   (APIENTRY *qglUniform3fv) (GLint, GLsizei, const GLfloat *);
 void   (APIENTRY *qglUniform4fv) (GLint, GLsizei, const GLfloat *);
+GLuint (APIENTRY *qglGetUniformBlockIndex) (GLuint, const glc_char *);
+void   (APIENTRY *qglUniformBlockBinding) (GLuint, GLuint, GLuint);
 void   (APIENTRY *qglUniformMatrix3x4fv) (GLint, GLsizei, GLboolean, const GLfloat *);
+void   (APIENTRY *qglUniformMatrix4fv) (GLint, GLsizei, GLboolean, const GLfloat *);
 
 void   (APIENTRY *qglEnableVertexAttribArray) (GLuint);
 void   (APIENTRY *qglDisableVertexAttribArray) (GLuint);
 void   (APIENTRY *qglVertexAttribPointer) (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
 void   (APIENTRY *qglGetVertexAttribiv) (GLuint, GLenum, GLint *);
+
+void   (APIENTRY *qglActiveTexture) (GLenum);
+void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);
 
 /* glGetStringi (GL 3.0): the extension list one name at a time, loaded by GLC_Init when the version has it */
 static const GLubyte * (APIENTRY *qglGetStringi) (GLenum, GLuint);
@@ -178,6 +189,11 @@ void GLC_Init (void)
 		LOAD (qglBufferSubData, "glBufferSubData");
 		LOAD (qglGetBufferSubData, "glGetBufferSubData");
 		LOAD (qglUnmapBuffer, "glUnmapBuffer");
+		LOAD (qglMapBufferRange, "glMapBufferRange");
+		LOAD (qglBindBufferBase, "glBindBufferBase");
+		LOAD (qglGenVertexArrays, "glGenVertexArrays");
+		LOAD (qglDeleteVertexArrays, "glDeleteVertexArrays");
+		LOAD (qglBindVertexArray, "glBindVertexArray");
 		LOAD (qglCreateShader, "glCreateShader");
 		LOAD (qglShaderSource, "glShaderSource");
 		LOAD (qglCompileShader, "glCompileShader");
@@ -198,11 +214,24 @@ void GLC_Init (void)
 		LOAD (qglUniform1fv, "glUniform1fv");
 		LOAD (qglUniform3fv, "glUniform3fv");
 		LOAD (qglUniform4fv, "glUniform4fv");
+		LOAD (qglGetUniformBlockIndex, "glGetUniformBlockIndex");
+		LOAD (qglUniformBlockBinding, "glUniformBlockBinding");
 		LOAD (qglUniformMatrix3x4fv, "glUniformMatrix3x4fv");
+		LOAD (qglUniformMatrix4fv, "glUniformMatrix4fv");
 		LOAD (qglEnableVertexAttribArray, "glEnableVertexAttribArray");
 		LOAD (qglDisableVertexAttribArray, "glDisableVertexAttribArray");
 		LOAD (qglVertexAttribPointer, "glVertexAttribPointer");
 		LOAD (qglGetVertexAttribiv, "glGetVertexAttribiv");
+		LOAD (qglActiveTexture, "glActiveTexture");
+		LOAD (qglGetIntegeri_v, "glGetIntegeri_v");
+	}
+	if (ver_num >= 32)
+	{
+		GLint mask = 0;
+
+		qglGetIntegerv (GLC_CONTEXT_PROFILE_MASK, &mask);
+		if (qglGetError () == GL_NO_ERROR)
+			glcaps.core_profile = (mask & GLC_CONTEXT_CORE_PROFILE_BIT) != 0;
 	}
 	glcaps.entry_points = glcaps.gl33 && missing == 0;
 	glcaps.gpu_ok = glcaps.gl33 && glcaps.glsl330 && glcaps.entry_points;
@@ -227,9 +256,6 @@ void GLC_Init (void)
 	glcaps.max_texture_units = GLC_GetInt (GLC_MAX_TEXTURE_UNITS, 0);
 	glcaps.max_texture_size = GLC_GetInt (GL_MAX_TEXTURE_SIZE, 0);
 
-	if (glcaps.entry_points)
-		*(void **) &qglMapBufferRange = QGL_GetProcAddress ("glMapBufferRange");
-
 	if (GLC_HaveExt ("GL_EXT_texture_filter_anisotropic"))
 	{
 		GLfloat a = 0;
@@ -239,9 +265,9 @@ void GLC_Init (void)
 			glcaps.max_anisotropy = a;
 	}
 
-	/* what the pbr program needs beyond the OpenGL 2.1 minimums (capability, not version): 6 texture image units (base colour,
+	/* what the pbr program needs beyond the OpenGL 3.3 minimums (capability, not version): 6 texture image units (base colour,
 	   environment, metallic-roughness, emissive, normal, occlusion), its fragment uniforms (PBR_FS_UNIFORM_COMPONENTS: 67 vec4 slots counted from
-	   rmg_pbr_fs_body, the fog snippet's included), 14 varying floats, the attribute slots of every GLA_* name. sRGB textures are core in 2.1 */
+	   rmg_pbr_fs_body, the fog snippet's included), 14 varying floats, the attribute slots of every GLA_* name. */
 	glcaps.pbr_ok = false;
 	glcaps.pbr_reason[0] = 0;
 	if (!glcaps.gpu_ok)
@@ -301,7 +327,7 @@ const char *GLC_RequirementText (void)
 {
 	static char text[160];
 
-	Com_sprintf (text, sizeof (text), "OpenGL 2.1 with GLSL 1.20 is required; driver reports OpenGL %d.%d, GLSL %d.%02d",
+	Com_sprintf (text, sizeof (text), "OpenGL 3.3 with GLSL 3.30 is required; driver reports OpenGL %d.%d, GLSL %d.%02d",
 		glcaps.version_major, glcaps.version_minor, glcaps.glsl_major, glcaps.glsl_minor);
 	return text;
 }
@@ -309,6 +335,7 @@ const char *GLC_RequirementText (void)
 void GLC_Print (void)
 {
 	R_Printf (PRINT_DEVELOPER, "GL_VERSION: %d.%d, GLSL %d.%02d\n", glcaps.version_major, glcaps.version_minor, glcaps.glsl_major, glcaps.glsl_minor);
+	R_Printf (PRINT_DEVELOPER, "GL profile: %s\n", glcaps.core_profile ? "core" : "compatibility");
 	// the startup / video.init event carries gpu_path and pbr (gl_logstats.c); only a missing GPU path is
 	// said on its own, as a warning
 	if (glcaps.gpu_ok)
