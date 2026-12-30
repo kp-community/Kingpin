@@ -31,11 +31,12 @@ def _pair(s: Scene, flags: int, text: str) -> None:
 def ent_door_after_warp(s: Scene) -> None:
     """the door (model *1) with a warped panel beside it, the panel its first face in the odd frames
     (gen_doorwarp_first) and its last in the even ones (gen_doorwarp_last). A face of the door must look the same
-    whether it is drawn before the panel or after it, so each pair of frames must be equal: 1-2 on two texture units,
-    textured and lit; 3-4 the door translucent; 5-6 translucent on one texture unit. Both frames of a pair are drawn at
-    the same time (dt), so the panel's warp is the same in both"""
+    whether it is drawn before the panel or after it, so each pair of frames must be equal: 1-2 textured and lit; 3-4
+    the door translucent; 5-6 translucent after gl_ext_multitexture 0, which no longer changes how the world is drawn
+    (it draws as 3-4, at a later time). Both frames of a pair are drawn at the same time (dt), so the panel's warp is
+    the same in both"""
     _pair(s, 0, "door textured and lit, warped panel beside it")
     _pair(s, RF_TRANSLUCENT, "door translucent, warped panel beside it")
     s.cvar("gl_ext_multitexture", "0")
     s.restart()
-    _pair(s, RF_TRANSLUCENT, "one texture unit: door translucent, warped panel beside it")
+    _pair(s, RF_TRANSLUCENT, "gl_ext_multitexture 0: door translucent, warped panel beside it")
