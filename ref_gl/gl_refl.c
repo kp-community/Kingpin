@@ -98,6 +98,7 @@ void REFL_DrawWindows (void)
 
 	PROF_COUNT (PROFC_REFL_SURFS, refl_count);
 
+	GLV_LegacyBegin ("REFL_DrawWindows");
 	GL_Bind (refl_window_image->texnum);
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
@@ -121,6 +122,7 @@ void REFL_DrawWindows (void)
 
 	qglDisable (GL_BLEND);
 	qglColor4f (1, 1, 1, 1);
+	GLV_LegacyEnd ();
 }
 
 

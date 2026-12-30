@@ -672,13 +672,26 @@ static void R_DrawBeams (void)
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+// a run of entities drawn with fixed function (fixed) shares one legacy bracket, closed before a brush model; *open says
+// whether the bracket is open
+static void R_EntityBracket (qboolean *open, qboolean fixed)
+{
+	if (*open == fixed)
+		return;
+	*open = fixed;
+	if (fixed)
+		GLV_LegacyBegin ("R_DrawEntitiesOnList");
+	else
+		GLV_LegacyEnd ();
+}
+
 /*
 =============
 R_DrawEntitiesOnList
 
-Opaque (and reflective) entities first with depth writes. The beams that are not opaque wait for R_DrawBeams; the models
-and sprites left over (translucent, blended) are only listed here, far to near: R_DrawAlphaSurfaces draws them between
-the translucent faces of the map by depth.
+Opaque (and reflective) entities first, with depth writes, each but a brush model inside a legacy bracket. The beams that
+are not opaque wait for R_DrawBeams; the translucent and blended models and sprites are only listed here, far to near,
+for R_DrawAlphaSurfaces to draw between the map's translucent faces.
 =============
 */
 void R_DrawEntitiesOnList (void)
@@ -687,6 +700,7 @@ void R_DrawEntitiesOnList (void)
 	entity_t	*ent;
 	r_transent_t	*te;
 	vec3_t		offset;
+	qboolean	bracket_open = false;
 
 	r_num_transents = 0;
 	if (!r_drawentities->value)
@@ -719,6 +733,7 @@ void R_DrawEntitiesOnList (void)
 		if (ent->flags & RF_BEAM)
 		{
 			ent->drawn = 1;
+			R_EntityBracket (&bracket_open, true);
 			R_DrawBeamEntity (ent);
 			continue;
 		}
@@ -727,6 +742,7 @@ void R_DrawEntitiesOnList (void)
 		if (!currentmodel)
 		{
 			ent->drawn = 1;
+			R_EntityBracket (&bracket_open, true);
 			R_DrawNullModel ();
 			continue;
 		}
@@ -734,12 +750,14 @@ void R_DrawEntitiesOnList (void)
 		{
 		case mod_alias:
 			ent->drawn = 1;
+			R_EntityBracket (&bracket_open, true);
 			if (ent->flags & RF_REFL_MAP)
 				R_DrawMeshModel (ent, 1);
 			R_DrawMeshModel (ent, 0);
 			break;
 		case mod_brush:
 			ent->drawn = 1;
+			R_EntityBracket (&bracket_open, false);
 			R_DrawBrushModel (ent);
 			break;
 		case mod_sprite:
@@ -762,6 +780,7 @@ void R_DrawEntitiesOnList (void)
 		// a host with a longer entity list than ours: the ones past the list are drawn now, in list order
 		if (r_num_transents == MAX_ENTITIES)
 		{
+			R_EntityBracket (&bracket_open, !ent->model || ((const model_t *)ent->model)->type != mod_brush);
 			R_DrawTranslucentEntity (ent);
 			continue;
 		}
@@ -781,6 +800,7 @@ void R_DrawEntitiesOnList (void)
 		te->dist = DotProduct (offset, offset);
 	}
 	qglDepthMask (1);		// back to writing
+	R_EntityBracket (&bracket_open, false);
 
 	// far to near
 	qsort (r_transents, r_num_transents, sizeof (r_transent_t), R_TransEntCompare);
@@ -1252,11 +1272,15 @@ static void R_CopyRefdef (const refdef_t *refdef)
 		r_newrefdef.areabytes = 0;
 }
 
+static void R_DrawViewEffects (void);
+static void R_PrintSpeeds (void);
+
 /*
 ================
 R_RenderView
 
-r_newrefdef must be set before the first call
+One 3D view: the world, its window reflections, the entities, then the view's effects. Each part draws its
+fixed-function code in its own legacy bracket.
 ================
 */
 void R_RenderView (refdef_t *refdef)
@@ -1321,7 +1345,9 @@ void R_RenderView (refdef_t *refdef)
 	LP_ApplyFrame ();
 	PROF_END (PROF_PUSHDLIGHTS);
 
+	GLV_LegacyBegin ("POST_Begin");
 	POST_Begin ();
+	GLV_LegacyEnd ();
 
 	PROF_BEGIN (PROF_SETUP);
 	PROF_BEGIN (PROF_SETUP_FRAME);
@@ -1353,6 +1379,15 @@ void R_RenderView (refdef_t *refdef)
 	PROF_BEGIN (PROF_ENTITIES);
 	R_DrawEntitiesOnList ();
 	PROF_END (PROF_ENTITIES);
+
+	R_DrawViewEffects ();
+	R_PrintSpeeds ();
+}
+
+// everything drawn after the entities, up to the post effects' composite, is fixed function: it shares one bracket
+static void R_DrawViewEffects (void)
+{
+	GLV_LegacyBegin ("R_DrawViewEffects");
 
 	PROF_BEGIN (PROF_DLIGHTS);
 	R_RenderDlights ();
@@ -1388,38 +1423,44 @@ void R_RenderView (refdef_t *refdef)
 
 	POST_End ();
 
-	if (r_speeds->value && r_detail_alpha->value > 0)
+	GLV_LegacyEnd ();
+}
+
+// r_speeds: the frame's counts and the frames per second (an average over 15 frames, refreshed every 16th), printed
+// when the line changes
+static void R_PrintSpeeds (void)
+{
+	static float	fps_sum, fps_avg;
+	static int		fps_count;
+	static char		last[128];		// the line printed last
+	char			line[128];
+
+	if (!(r_speeds->value && r_detail_alpha->value > 0))
+		return;
+
+	if (fps_count == 15)
 	{
-		// the fps is an average over 15 frames, refreshed every 16th
-		static float	fps_sum, fps_avg;
-		static int		fps_count;
-		static char		last[128];		// the line printed last: the same line is not printed again
-		char			line[128];
+		fps_avg = fps_sum / 15;
+		fps_sum = 0;
+		fps_count = 0;
+	}
+	else
+	{
+		fps_sum += framerate;
+		fps_count++;
+	}
 
-		if (fps_count == 15)
-		{
-			fps_avg = fps_sum / 15;
-			fps_sum = 0;
-			fps_count = 0;
-		}
-		else
-		{
-			fps_sum += framerate;
-			fps_count++;
-		}
-
-		Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
-			c_brush_polys,
-			c_alias_polys,
-			c_visible_textures,
-			c_visible_lightmaps,
-			SPR_Count (),
-			(int)fps_avg);
-		if (strcmp (line, last))
-		{
-			ri.Con_Printf (PRINT_ALL, "%s", line);
-			strcpy (last, line);
-		}
+	Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
+		c_brush_polys,
+		c_alias_polys,
+		c_visible_textures,
+		c_visible_lightmaps,
+		SPR_Count (),
+		(int)fps_avg);
+	if (strcmp (line, last))
+	{
+		ri.Con_Printf (PRINT_ALL, "%s", line);
+		strcpy (last, line);
 	}
 }
 
@@ -1516,10 +1557,9 @@ void R_SetLightLevel (void)
 
 void R_RenderFrame (refdef_t *refdef)
 {
-	GLV_LegacyBegin ("R_RenderFrame");
+	GLQ_Flush ();		// the quads queued before the view are drawn first
 	R_RenderView( refdef );
 	RM_PoseFrameEnd ();
-	GLV_LegacyEnd ();
 	PROF_BEGIN (PROF_LIGHTLEVEL_2D);
 	R_SetLightLevel ();
 	R_SetGL2D ();

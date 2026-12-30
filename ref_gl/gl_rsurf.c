@@ -1259,8 +1259,10 @@ void R_DrawInlineBModel (void)
 			}
 			else
 			{
+				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);
+				GLV_LegacyEnd ();
 			}
 		}
 	}
@@ -1269,15 +1271,14 @@ void R_DrawInlineBModel (void)
 	RW_Flush ();
 	R_FixedWorldEnd ();
 
-	// with r_alphalightmaps the lightmap pass also covers masked and translucent entities
-	if (r_alphalightmaps->value)
+	// the separate lightmap pass: with r_alphalightmaps, or without multitexture for an opaque entity
+	if (r_alphalightmaps->value || (!unlit && !(currententity->flags & RF_TRANSLUCENT) && !qglMTexCoord2fSGIS))
 	{
-		// the separate pass takes the second texture unit off first
+		GLV_LegacyBegin ("R_DrawInlineBModel");
 		GL_EnableMultitexture (false);
 		R_BlendLightmaps ();
+		GLV_LegacyEnd ();
 	}
-	else if (!unlit && !(currententity->flags & RF_TRANSLUCENT) && !qglMTexCoord2fSGIS)
-		R_BlendLightmaps ();
 
 	if (unlit || (currententity->flags & RF_TRANSLUCENT))
 		qglDisable (GL_BLEND);
@@ -1781,9 +1782,6 @@ void R_DrawWorld (void)
 	if (!r_drawworld->value)
 		return;
 
-	if (!R_FogOn ())
-		qglDisable (GL_FOG);
-
 	currentmodel = r_worldmodel;
 
 	VectorCopy (r_newrefdef.vieworg, modelorg);
@@ -1792,33 +1790,29 @@ void R_DrawWorld (void)
 
 	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 
-	qglColor3f (1, 1, 1);
 	LM_ClearChains ();
 	R_ClearSkyBox ();
 
 	if (qglMTexCoord2fSGIS)
 	{
-		GL_EnableMultitexture (!r_fullbright->value);
-
-		GL_SelectTexture (GL_TEXTURE0_SGIS);
-		GL_TexEnv (GL_REPLACE);
-		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		GL_TexEnv (R_LightmapTexEnv ());
-
 		RW_Begin ();
 		R_RecursiveWorldNode (r_worldmodel->nodes);
 		OVL_Draw ();
 		R_FixedWorldBegin (gl_lightmap->value != 0, 1);
 		RW_Flush ();
 		R_FixedWorldEnd ();
-		OVL_DrawRelief ();
-
-		GL_EnableMultitexture (false);
 	}
 	else
 	{
 		R_RecursiveWorldNode (r_worldmodel->nodes);
 	}
+
+	// the rest is fixed function: it starts from a white colour and unit 0 GL_REPLACE, as the world's draws left them
+	GLV_LegacyBegin ("R_DrawWorld");
+	qglColor3f (1, 1, 1);
+	GL_TexEnv (GL_REPLACE);
+
+	OVL_DrawRelief ();
 
 	// with multitexture these find little or nothing left to do
 	DrawTextureChains ();
@@ -1831,6 +1825,7 @@ void R_DrawWorld (void)
 		qglEnable (GL_FOG);
 
 	R_DrawTriangleOutlines ();
+	GLV_LegacyEnd ();
 }
 
 
