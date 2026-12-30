@@ -145,7 +145,7 @@ typedef struct
 	int				answered;		// curtime of the first accepting answer of the identifier: its HELLO is due within
 									// a time, which an answer repeated for a lost one does not restart
 	qboolean		hello;			// the client's HELLO has arrived (the library's CONNECTED)
-	qboolean		wide;			// its HELLO offered KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h): it can play a wide level
+	qboolean		wide;			// its HELLO offered NETKPNP_EXT_MOVEWIDE: it can play a wide level
 	qboolean		level_due;		// its level did not fit the connection yet: queued again after the next poll
 	uint32_t		max_entities;	// entity numbers the client can hold: its view is cut below this
 	uint64_t		input_applied;	// the number of the newest command taken from the client
@@ -249,8 +249,8 @@ typedef struct client_s
 
 	client_kpnp_t		kpnp;				// a KPNP client's connection; its netchan is never sent
 	client_p32_t		p32;				// what a protocol 32 client's connection carried
-	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_VALUES_1): zero with the slot
-	pmstate_t		movestate;			// the player's movement state record (KP_DRAFT_MOVE_STATE_1): zero with the slot
+	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_1): zero with the slot
+	pmstate_t		movestate;			// the player's movement state record (KP_DRAFT_MOVE_1): zero with the slot
 										// and at each level's start
 	movewatch_t		movewatch;			// the movement watch's state for the player (movewatch.h): zero with the slot,
 										// cleared but for its totals at each level's start
@@ -578,14 +578,17 @@ void SV_GameExtensionsInit (void);		// SetGameExtensions, after GetGameAPI and b
 void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NULL and extensions can register
 
 //
-// sv_movewide.c: wide movement, the extension KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h). Each client slot keeps the
-// last wide position and velocity the game library gave it, for the connection that held the slot then
+// sv_move.c: player movement for game libraries, the extension KP_DRAFT_MOVE_1 (game/kp_move.h)
+//
+void SV_MoveRegister (void);	// offers the extension; at start-up
+
+//
+// sv_movewide.c: the wide levels of KP_DRAFT_MOVE_1 (its wide calls are declared in sv_move.h). Each client slot keeps
+// the last wide position and velocity the game library gave it, for the connection that held the slot then
 // (client_t.connection): a slot given to another connection reads as none.
 //
-void SV_MoveWideRegister (void);			// at start-up (SV_Init): offers the extension
-// a level starts, and the library's SpawnEntities with it, the only time DeclareLevel is allowed: no declaration, no
-// slot's position kept, the re-entrance and world reset; can_serve: a wide level can be served now (server asks
-// sv_clients); DeclareLevel answers UNAVAILABLE without it
+// a level starts; WideDeclareLevel is allowed until SV_MoveWideSpawned. can_serve: a wide level can be served now,
+// else WideDeclareLevel answers UNAVAILABLE
 void SV_MoveWideBegin (qboolean can_serve);
 void SV_MoveWideSpawned (void);				// SpawnEntities has returned
 qboolean SV_MoveWideLevel (void);			// the game library declared wide movement for this level
@@ -598,13 +601,11 @@ void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
 void SV_ObjectBoundsRegister (void);	// offers KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h); at start-up
 void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c, game/kp_collision.h); at start-up
-void SV_MoveValuesRegister (void);	// offers KP_DRAFT_MOVE_VALUES_1 (sv_movevalues.c, game/kp_move_values.h); at start-up
 // slot client's movement values while it holds a connection the server accepted (cs_connected or later), else NULL
 // (sv_user.c)
 int *SV_ClientMoveValues (int client);
 // slot client's movement state record under SV_ClientMoveValues' rule, else NULL (sv_user.c)
 pmstate_t *SV_ClientMoveState (int client);
-void SV_MoveStateRegister (void);	// offers KP_DRAFT_MOVE_STATE_1 (sv_movestate.c, game/kp_move_state.h); at start-up
 // sv_gamefile.c: the file service of game libraries (game/kp_file.h)
 void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
 void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned

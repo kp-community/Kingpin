@@ -16,12 +16,12 @@ See the GNU General Public License for more details.
  * movelevel.h: which player movement each side runs, Pmove or a movement module (movecode.h).
  *
  * The server loads its module (sv_movement) once per game, with the game library, and lets it go with the game library;
- * while one is loaded the game library's gi.Pmove runs it, and so does the wide Pmove on a wide level. The client
- * predicts with PM_Step, with a module it selected for the level, with the server's own module when it is connected to
- * the local server, or not at all. A module runs the movement types (pm_type) it declares; a step of any other type is
- * the engine's own, PM_Step. A step a module fails holds the player in place, on both sides alike: Pmove's answer
- * with no time passed (the box, view height, ground and water where the player stands, the view angles from the
- * command), the state and the command kept.
+ * while one is loaded the game library's gi.Pmove runs it, and so does WidePmove (game/kp_move.h) on a wide level.
+ * The client predicts with PM_Step, with a module it selected for the level, with the server's own module when it is
+ * connected to the local server, or not at all. A module runs the movement types (pm_type) it declares; a step of any
+ * other type is the engine's own, PM_Step. A step a module fails holds the player in place, on both sides alike:
+ * Pmove's answer with no time passed (the box, view height, ground and water where the player stands, the view angles
+ * from the command), the state and the command kept.
  *
  * A player's movement state record (pmstate_t) belongs to the movement type whose step wrote it: before every step, on
  * both sides, a record of another type becomes zeros of the step's type (the owner rule).
@@ -35,7 +35,7 @@ See the GNU General Public License for more details.
 
 #define MOVELEVEL_PMOVE		"kp.pmove"		// the movement a level names: the engine's own
 #define MOVELEVEL_MODULE	"kp.movecode"	// a movement module, named by its SHA-256
-#define MOVELEVEL_PMOVE_WIDE	"kp.pmove.wide"	// the engine's own on 32-bit positions (game/kp_move_wide.h), named by
+#define MOVELEVEL_PMOVE_WIDE	"kp.pmove.wide"	// the engine's own on 32-bit positions (game/kp_move.h), named by
 										// KP_DRAFT_MOVE_WIDE_1; never selected here: the client predicts it as kp.pmove
 #define MOVELEVEL_MODULE_WIDE	"kp.movecode.wide"	// a movement module on 32-bit positions, named by its SHA-256; never
 										// selected here: the client predicts it as kp.movecode
@@ -63,7 +63,7 @@ void		Movelevel_ServerLocalRecords (const int *values, const int *state);
 // the game library's Pmove while the server's module is loaded
 void		Movelevel_Server (pmove_t *pm);
 
-// the server: one step for the wide Pmove (game/kp_move_wide.h): the module's while one is loaded, else PM_Step.
+// the server: one step of WidePmove (game/kp_move.h): the module's while one is loaded, else PM_Step.
 // state is the player's record (NULL: none); who is the player to watch (NULL: none)
 void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who);
 
@@ -77,6 +77,12 @@ int			Movelevel_ServerStateRefused (const int *words);
 // whether the server's module declares its movement types and state record (Movecode_Declares); false when the server
 // runs none
 qboolean	Movelevel_ServerDeclares (void);
+
+// whether a step of movement type pm_type runs in the server's module (Movecode_Runs); false when the server runs none
+qboolean	Movelevel_ServerRuns (int pm_type);
+
+// how many words of the server's module's state record are floats (Movecode_StateFloats); 0 when the server runs none
+int			Movelevel_ServerStateFloats (void);
 
 // the words a step of movement type pm_type would read from state (PM_STATE_WORDS of them): state's, or zeros when it
 // is another type's (the owner rule, which each step applies to the record itself); state is not changed

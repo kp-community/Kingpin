@@ -3094,6 +3094,42 @@ def kpnp_modes_door() -> Scenario:
     return s
 
 
+# what the stub game prints for `moverun` (tests/game/game.c) while the server runs the example vehicle module, which
+# declares 16 and 17: 1 for the types the module runs, 0 for the engine's, !2 (BAD_VALUE) for -1 and 256
+VEHICLE_RUNS = "-1=!2 0=0 9=0 10=0 15=0 16=1 17=1 18=0 255=0 256=!2"
+# what it prints for ModuleDeclares after that: BAD_VALUE (!2) with a NULL count, then the example module's 3 values,
+# 14 float words and 2 integer words
+VEHICLE_DECLARES = "null=!2 values=3 floats=14 ints=2"
+
+
+@scenario
+def kpnp_move_module() -> Scenario:
+    """A game asks which movement types the server's movement module runs and what it declares (KP_DRAFT_MOVE_1's
+    ModuleRuns and ModuleDeclares). The server runs the example vehicle module (sv_movement), which declares types 16
+    and 17, 3 values and a record of 14 float and 2 integer words. Inside SpawnEntities, before any player has joined,
+    the stub game's answers are: 16 and 17 run in the module, every other type from 0 to 255 is the engine's own
+    movement, -1 and 256 are refused, and the counts are those three. A KPNP client that offers both movement module
+    extensions joins, enters and moves; at frame 60 the answers are the same."""
+    s = new(kpnp_move_module, 7000)
+    module = modfile.vehicle_bytes()
+    s.set("sv_kpnp", "1")
+    s.set("sv_movement", VEHICLE_PATH)
+    s.content = {VEHICLE_PATH: module}
+    s.sv(0, "moverun")
+    s.client(500, 6500, options=("kpnp", "movecode", "modes", "lab", "files", "fetch=kpmove/")).move(MOVE_MSEC)
+    s.sv(60, "moverun")
+    s.expect_con(f"moverun frame=0 {VEHICLE_RUNS}")
+    s.expect_con(f"moverun frame=60 {VEHICLE_RUNS}")
+    s.expect_con(f"movedeclares frame=0 {VEHICLE_DECLARES}")
+    s.expect_con(f"movedeclares frame=60 {VEHICLE_DECLARES}")
+    s.expect_no_con("moverun", "no table")
+    s.expect_no_con("movedeclares", "no call")
+    files_left(s, 1)
+    s.expect_gaps(1)
+    s.expect(1, "spawned", 5000)
+    return s
+
+
 @scenario
 def wide_movecode() -> Scenario:
     """A movement module runs on a wide level: the server runs the test movement module (sv_movement) and the stub game
@@ -3119,7 +3155,7 @@ def wide_movecode() -> Scenario:
     return s
 
 
-# ---- wide movement (game/kp_move_wide.h): a level the stub game declares wide, played over KPNP only ----
+# ---- wide movement (game/kp_move.h): a level the stub game declares wide, played over KPNP only ----
 
 WIDE_MAP = "gen_wide"  # the corridor along x, from -40,000 to 40,000 (tests/replay/gen/bsp.py)
 WIDE_BOUNDS = (-40000, 0, 0, 40000, 256, 256)  # the region the stub game declares: the corridor

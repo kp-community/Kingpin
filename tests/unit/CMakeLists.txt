@@ -64,14 +64,14 @@ kp_unit_test(console)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
-kp_unit_test(svmovevalues ../../server/sv_movevalues.c)
 # the sections of the GameSpy query reply (test_svgamespy.c includes sv_gamespy.c, so no source is listed; on Windows its
 # sockets need ws2_32)
 kp_unit_test(svgamespy)
 if(WIN32)
 	target_link_libraries(test_svgamespy PRIVATE ws2_32)
 endif()
-# wide movement: the server's side of the extension (sv_movewide.c) with the engine's move, against fakes of the server
+# wide levels: the wide calls of the movement extension (sv_movewide.c) with the engine's move, against fakes of the
+# server
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 kp_unit_test(kppose ../../client/kppose.c)
@@ -87,11 +87,11 @@ kp_unit_test(movecode_tape ${_movecode})
 # the server's movement watch (its events' keys, the rate limit of the log's events), with a fake world and the fake log
 kp_unit_test(movewatch ../../qcommon/movewatch.c)
 kp_unit_test(movelevel ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
-# a player's movement state record for game libraries (sv_movestate.c) with the real movelevel and bridge; the example
-# vehicle module's tape (movecode_vehicle)
-kp_unit_test(svmovestate ../../server/sv_movestate.c ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
+# the movement extension for game libraries (sv_move.c) with the real movelevel and bridge; the example vehicle
+# module's tape (movecode_vehicle)
+kp_unit_test(svmove ../../server/sv_move.c ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 kp_unit_test(movecode_vehicle ${_movecode})
-foreach(_t movecode movecode_tape movelevel svmovestate movecode_vehicle)
+foreach(_t movecode movecode_tape movelevel svmove movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()
 # the test module's header is made from its sources: stale when they changed, rebuilt and compared where its clang is

@@ -658,6 +658,16 @@ void Movecode_Records (const movecode_t *m, int *values, int *words)
 
 /*
 =================
+Movecode_StateFloats
+=================
+*/
+int Movecode_StateFloats (const movecode_t *m)
+{
+	return m->decl.state_floats;
+}
+
+/*
+=================
 Movecode_Modes
 =================
 */
