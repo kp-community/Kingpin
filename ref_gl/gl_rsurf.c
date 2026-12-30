@@ -844,29 +844,6 @@ static float R_SurfaceColourAlpha (void)
 }
 
 /*
- * The world's draws (gl_rworld.c) are still fixed function until the world program draws them: each runs in a bracket
- * with the state it reads, the colour's alpha and both texture units on (unit 0 GL_REPLACE, unit 1 GL_MODULATE, or
- * GL_REPLACE for the page alone).
- */
-static void R_FixedWorldBegin (qboolean page_only, float colour_alpha)
-{
-	GLV_LegacyBegin ("R_FixedWorldBegin");
-	qglColor4f (1, 1, 1, colour_alpha);
-	GL_EnableMultitexture (true);
-	GL_SelectTexture (GL_TEXTURE1_SGIS);
-	GL_TexEnv (page_only ? GL_REPLACE : GL_MODULATE);
-	GL_SelectTexture (GL_TEXTURE0_SGIS);
-}
-
-// unit 1 off and the colour white again, then the bracket's end
-static void R_FixedWorldEnd (void)
-{
-	GL_EnableMultitexture (false);
-	qglColor4f (1, 1, 1, 1);
-	GLV_LegacyEnd ();
-}
-
-/*
 =================
 R_DrawInlineBModel
 =================
@@ -938,9 +915,7 @@ void R_DrawInlineBModel (void)
 		}
 	}
 
-	R_FixedWorldBegin (false, R_SurfaceColourAlpha ());
 	RW_Flush ();
-	R_FixedWorldEnd ();
 
 	if (unlit || (currententity->flags & RF_TRANSLUCENT))
 		qglDisable (GL_BLEND);
@@ -1115,9 +1090,7 @@ static void GL_RenderLightmappedPoly_ (msurface_t *surf, image_t *image)
 
 	if (!R_LitSurfaceReady (surf, image))
 		return;
-	R_FixedWorldBegin (page_only, colour_alpha);
 	RW_DrawSurface (surf, image, page_only, colour_alpha);
-	R_FixedWorldEnd ();
 	R_UnclampLitSurface (surf);
 }
 
@@ -1454,11 +1427,9 @@ void R_DrawWorld (void)
 	RW_Begin ();
 	R_RecursiveWorldNode (r_worldmodel->nodes);
 	OVL_Draw ();
-	R_FixedWorldBegin (gl_lightmap->value != 0, 1);
 	RW_Flush ();
-	R_FixedWorldEnd ();
 
-	// the rest is fixed function: it starts from a white colour and unit 0 GL_REPLACE, as the world's draws left them
+	// the rest is fixed function, from a white colour and unit 0 GL_REPLACE
 	GLV_LegacyBegin ("R_DrawWorld");
 	qglColor3f (1, 1, 1);
 	GL_TexEnv (GL_REPLACE);

@@ -96,21 +96,6 @@ static void REFL_DrawFixed (const msurface_t *surf, const float *st, float stren
 	GLV_LegacyEnd ();
 }
 
-// RW_DrawReflection draws with fixed function until the world program draws the reflections: its draws run in a bracket,
-// unit 0 modulating the reflection image by the colour
-static void REFL_FixedWorldBegin (void)
-{
-	GLV_LegacyBegin ("REFL_FixedWorldBegin");
-	GL_TexEnv (GL_MODULATE);
-}
-
-// the colour white again, then the bracket's end
-static void REFL_FixedWorldEnd (void)
-{
-	qglColor4f (1, 1, 1, 1);
-	GLV_LegacyEnd ();
-}
-
 /*
 ================
 REFL_DrawWindows
@@ -133,7 +118,6 @@ void REFL_DrawWindows (void)
 	GL_BindUnit (0, refl_window_image->texnum);
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
-	REFL_FixedWorldBegin ();
 
 	for (surfnum = 0; surfnum < refl_count; surfnum++)
 	{
@@ -152,7 +136,6 @@ void REFL_DrawWindows (void)
 			RW_DrawReflection (surf, REFL_SurfaceCoords (surf), strength);
 	}
 
-	REFL_FixedWorldEnd ();
 	qglDisable (GL_BLEND);
 }
 
