@@ -62,9 +62,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    boxes upright, by gi.trace's rules with the moving player's entity as the pass entity: it, what it owns and its
  *    owner are left out, and a dead body is in the way only when the mask has CONTENTS_DEADMONSTER. The game library's
  *    pm.trace is not asked for these sweeps, though the module's kp_trace calls still go to it; on a wide level
- *    (WidePmove, game/kp_move.h) these sweeps go to the engine's world too, as the client's kp_trace does. A step that is no
- *    player's command clips no entity box, but still the brush models. On the client, the snapshot's entities as its
- *    kp_trace sees them: its own player and every dead body left out, so a mask with CONTENTS_DEADMONSTER makes the
+ *    (WidePmove, game/kp_move.h) these sweeps go to the engine's world too, as the client's kp_trace does. A step that
+ *    is no player's command clips no entity box, but still the brush models. On the client, the snapshot's entities as
+ *    its kp_trace sees them: its own player and every dead body left out, so a mask with CONTENTS_DEADMONSTER makes the
  *    server's answer differ from the prediction's.
  *    Growth: a new ability is a new import. An engine without an import refuses a module that imports it: as a server
  *    it does not run the module, as a client it does not predict with it; over KPNP a server that has the import's gate
