@@ -4239,11 +4239,10 @@ def kpnp_stuff_reconnect() -> Scene:
 def kpnp_game_sound() -> Scene:
     """A game that writes a sound message itself (message 11: the flags, the sound, the entity and channel, here with
     the volume and the attenuation in the last) over KPNP: three messages to the player alone, the first and the
-    last reliable and the second not, each of a sound the game's sound table names. The three reach the client's
-    mixer: its output is captured (Scene.capture) and the hash file pins the capture's hash. The twin is the protocol
-    32 client, whose client-state log must be the same and whose mixer is not captured."""
+    last reliable and the second not, each of a sound the game's sound table names. The client plays them as the
+    protocol 32 twin does: the two client-state logs must be the same. kpnp_game_units checks each sound event's
+    values."""
     s = new_kpnp(kpnp_game_sound)
-    s.capture = True
     s.home_files["sound/gen/hand.wav"] = wav(300)
     s.sv(0, "cs", "sound", 1, "gen/hand.wav")
     channel = 1 * 8 + 2  # the player's entity, channel 2

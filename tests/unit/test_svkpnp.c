@@ -355,7 +355,7 @@ static void test_sound_held (void)
 	TEST_CHECK (cl->kpnp.counts.game_sounds == 1 && cl->kpnp.counts.units_unsent == 0);
 }
 
-// a sound the game wrote on a level beyond protocol 32 is read from its GAMEDATA items: a position past 4096 units is
+// a sound the game wrote on a wide level is read from its GAMEDATA items: a position past 4096 units is
 // carried as written; an item more than the sound's is not sent, and counted
 static void test_sound_gamedata (void)
 {
