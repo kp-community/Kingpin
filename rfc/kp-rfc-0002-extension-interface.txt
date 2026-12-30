@@ -353,11 +353,11 @@ Table of Contents
 
    draft:  The contract can still change.  The extension uses a draft
       name.  Until a release carries a draft name, its contract MAY
-      change in place.  A release is a tagged release or release
-      candidate of a provider, or of a client or server for a name
-      carried in KPNP HELLO; play-test builds are not releases.  From
-      then on a change to the contract takes a new draft number, and a
-      draft number is never reused.
+      change in place; from then on a change to the contract takes a
+      new draft number, and a draft number is never reused.  For this
+      rule a release is a tagged release or release candidate of a
+      provider, or of a client or server for a name carried in KPNP
+      HELLO; play-test builds are not releases.
       Appending to a growing table (Section 4.2) is not a change in
       this sense.  An addition that only its users observe MAY instead
       take a draft name of its own, leaving the first name's contract
@@ -889,11 +889,11 @@ Appendix B.  Open Issues
          "KP_DRAFT_MOVE_1", "KP_DRAFT_WIDE_TABLES_1",
          "KP_DRAFT_ENTITY_1", and the six names carried only in KPNP
          HELLO: "KP_DRAFT_MOVE_WIDE_1" and the five gates of the
-         movement modules, all drafts.  The policy
-         for names with the prefix "KP" asks for the defining document
-         and its conformance test in the same change, while Section 4.3
-         asks for a probe that passes on both the Community Kingpin
-         server and kpded2 only before a name becomes final.  The
+         movement modules, all drafts.  The policy for names with the
+         prefix "KP" asks for the defining document and its
+         conformance test in the same change, while Section 4.3 asks
+         for a probe that passes on both the Community Kingpin server
+         and kpded2 only before a name becomes final.  The
          proposed entry for "KP_DRAFT_MOVE_1": defining party Community
          Kingpin; maturity draft; provided by the server; a growing
          table (Section 4.2); defined by the project's write-up of the
@@ -1110,14 +1110,15 @@ Appendix C.  Change Log
    table, and offering both would keep two forms of the same calls in
    step for no user.
 
-   Draft -12 (2026-12-30): Section 4.3 defines a release as a tagged
-   release or release candidate of a provider, or of a client or
-   server for a name carried in KPNP HELLO; play-test builds are not
-   releases.  B.10 proposes "KP_DRAFT_ENTITY_1" (passed to
-   GetExtension only, a growing table), one table of the calls a
-   module makes about one of its entities.  It replaces three draft
-   names, "KP_DRAFT_ENTITY_DIRECTION_1", "KP_DRAFT_ENTITY_SHAPE_1" and
-   "KP_DRAFT_PART_LAYOUT_1", whose code had not merged, without
+   Draft -12 (2026-12-30): Section 4.3 narrows what counts as a
+   release, for the rule on changing a draft: a tagged release or
+   release candidate of a provider, or of a client or server for a
+   name carried in KPNP HELLO; play-test builds are not releases.
+   B.10 proposes "KP_DRAFT_ENTITY_1" (passed to GetExtension only, a
+   growing table), one table of the calls a module makes about one of
+   its entities.  It replaces three draft names,
+   "KP_DRAFT_ENTITY_DIRECTION_1", "KP_DRAFT_ENTITY_SHAPE_1" and
+   "KP_DRAFT_PART_LAYOUT_1", which no release carries, without
    offering them beside it, although Section 4.2 asks a provider to
    keep an older name while its users run: they are drafts with one
    known user, which migrates to the new table.
