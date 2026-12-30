@@ -30,7 +30,8 @@ head meets it. A crash is the module's own decision from a sweep's fraction and 
 step too high, meets a surface faster than 250 units a second into it (the impact speed, minus the velocity along the
 normal), the vehicle stops, its record's crash bit is set and it is held for a second; slower, its velocity is turned
 along the surface and the rest of that substep's travel is not made. The step's `mins` and `maxs` stay an upright box
-inside the turned one, which other entities see, so another player can stand in the turned body's corners:
+inside the turned one, which other entities and the stuck watch see, so another player can stand in the turned body's
+corners:
 
 | File | What |
 |---|---|
