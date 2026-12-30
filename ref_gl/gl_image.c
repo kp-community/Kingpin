@@ -29,6 +29,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/fmt_image.h"
 #include "gl_imgasync.h"
 
+int		image_names_changed;
+
 image_t		gltextures[MAX_GLTEXTURES];
 int			numgltextures;
 int			base_textureid;		// gltextures[i] = base_textureid+i
@@ -1355,7 +1357,6 @@ GL_LoadPic
 This is also used as an entry point for the generated r_notexture
 ================
 */
-int				images_named;
 static image_t	*gl_upload_into;		// the image the next GL_NewImage fills in, once (a pending one that has loaded), else a free one
 
 // the first unused slot of gltextures (numgltextures when all below it are used); -1 when there is no room
@@ -2351,14 +2352,18 @@ static void GL_UploadSetup (rm_propset_t *props, imagetype_t type, int spec)
 }
 
 // the image's own .props can make its texture repeat or clamp
+// binds the image and sets its wrap mode on both axes
+static void GL_SetWrap (const image_t *image, int wrap)
+{
+	GL_Bind (image->texnum);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+}
+
 static void GL_ImageWrap (image_t *image)
 {
 	if (image->props && RM_ImagePropsWrap ((rm_propset_t *)image->props))
-	{
-		GL_Bind (image->texnum);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
-	}
+		GL_SetWrap (image, GLC_CLAMP_TO_EDGE);
 }
 
 /*
@@ -2851,21 +2856,12 @@ static const char *GL_PixelsSlotRefusal (const char *key, image_t **remade)
 	return GL_FindFreeSlot () < 0 ? "MAX_GLTEXTURES images are loaded" : NULL;
 }
 
-// sets the wrap mode of the image's texture: repeat with RIMG_REPEAT, else clamp to the edge
-static void GL_PixelsWrap (const image_t *image, unsigned flags)
-{
-	int		wrap = flags & RIMG_REPEAT ? GL_REPEAT : GLC_CLAMP_TO_EDGE;
-
-	GL_Bind (image->texnum);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-}
-
 image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const unsigned char *rgba, unsigned flags)
 {
 	char		key[MAX_QPATH];
 	const char	*refusal;
 	image_t		*image = NULL;
+	size_t		bytes = 0;
 
 	refusal = GL_PixelsNameRefusal (name, key);
 	if (!refusal)
@@ -2876,8 +2872,9 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 	{
 		// the upload changes the pixels it is given, so it gets a copy. The copy is held in gl_load_res, which the next
 		// load frees if an error ends this upload
+		bytes = (size_t)width * height * 4;
 		GL_LoadRelease ();
-		gl_load_res.pixels = malloc ((size_t)width * height * 4);
+		gl_load_res.pixels = malloc (bytes);
 		if (!gl_load_res.pixels)
 			refusal = "no memory for a copy of the pixels";
 	}
@@ -2888,16 +2885,16 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 		return NULL;
 	}
 
-	memcpy (gl_load_res.pixels, rgba, (size_t)width * height * 4);
+	memcpy (gl_load_res.pixels, rgba, bytes);
 	if (image && image->tint)
 		GL_FreeImage (image->tint);		// the old picture's brightness copy
 	GL_UploadClear ();
 	gl_upload_into = image;
 	image = GL_LoadDecoded (key, gl_load_res.pixels, width, height, width, height, flags & RIMG_SKIN ? it_skin : it_pic);
 	GL_FreeResult (&gl_load_res);
-	GL_PixelsWrap (image, flags);
+	GL_SetWrap (image, flags & RIMG_REPEAT ? GL_REPEAT : GLC_CLAMP_TO_EDGE);
 	image->from_pixels = true;
-	images_named++;
+	image_names_changed++;
 	return image;
 }
 
@@ -2927,7 +2924,7 @@ void GL_FreeImages (void)
 		GL_FreeImage (image);
 	}
 	memset (scrap_allocated, 0, sizeof(scrap_allocated));
-	images_named++;
+	image_names_changed++;
 	R_ModulesAssetSourcesChanged ();	// the downstream modules drop what they held of the old folder's images
 }
 

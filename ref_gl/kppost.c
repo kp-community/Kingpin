@@ -24,15 +24,12 @@ _Static_assert (KP_POST_PARAMS == 8 && KP_POST_IMAGES == 4, "the pass prelude de
 
 // what kppost.h says a pass's text can use; the module's text follows it, its lines numbered from 1 in the driver's log
 
-// the smallest kppostpass_t the renderer can read: every member up to PassDrawing
-#define POST_PASS_SIZE	((int) (offsetof (kppostpass_t, PassDrawing) + sizeof (((kppostpass_t *) 0)->PassDrawing)))
-
 // one image of a pass: what its last lookup asked for and found, kept until something could change the answer
 typedef struct
 {
 	char		name[MAX_QPATH];		// the name looked up; empty: none yet
 	int			registration;			// registration_sequence at that lookup
-	int			named;					// images_named at that lookup
+	int			named;					// image_names_changed at that lookup
 	image_t		*image;					// what it found, or NULL
 	char		image_name[MAX_QPATH];	// image->name at that lookup; it differs once the image is freed or its slot reused
 } postimage_t;
@@ -76,11 +73,11 @@ static const char *PostPass_Problem (const kppostpass_t *pass, qboolean *named)
 	*named = false;
 	if (!pass)
 		return "none given";
-	if (pass->size < POST_PASS_SIZE)
+	if (pass->size < (int) REFEX_END (kppostpass_t, PassDrawing))
 		return "its size is below what KPPOSTPASS_INIT sets";
 	if (!pass->name || !pass->name[0])
 		return "it has no name";
-	if (strnlen (pass->name, KP_POST_NAME) == KP_POST_NAME)
+	if (!memchr (pass->name, 0, KP_POST_NAME))
 		return "its name is longer than KP_POST_NAME - 1 characters";
 	*named = true;
 	if (pass->stage != KP_POST_VIEW && pass->stage != KP_POST_SCREEN)
@@ -94,8 +91,6 @@ static const char *PostPass_Problem (const kppostpass_t *pass, qboolean *named)
 
 static void PostPass_Free (postpass_t *entry)
 {
-	if (!entry)
-		return;
 	GLP_Free (&entry->program);
 	free (entry->fragment);
 	free (entry);
@@ -147,16 +142,17 @@ int KP_PostPassAdd (const kppostpass_t *pass, void *user)
 	qboolean	named;
 	const char	*problem = PostPass_Problem (pass, &named);
 
-	if (problem && named)
-		R_Printf (PRINT_ALL, "post pass %s refused: %s\n", pass->name, problem);
-	else if (problem)
-		R_Printf (PRINT_ALL, "post pass refused: %s\n", problem);
 	if (problem)
-		return 0;
-	entry = PostPass_New (pass, user);
-	if (!entry || !PostPasses_Grow ())
 	{
-		PostPass_Free (entry);
+		if (named)
+			R_Printf (PRINT_ALL, "post pass %s refused: %s\n", pass->name, problem);
+		else
+			R_Printf (PRINT_ALL, "post pass refused: %s\n", problem);
+		return 0;
+	}
+	entry = PostPasses_Grow () ? PostPass_New (pass, user) : NULL;
+	if (!entry)
+	{
 		R_Printf (PRINT_ALL, "post pass %s refused: no memory for it\n", pass->name);
 		return 0;
 	}
@@ -258,7 +254,7 @@ static qboolean PostImage_Stale (const postimage_t *slot, const char *name)
 		return true;
 	if (slot->image)
 		return strcmp (slot->image->name, slot->image_name) != 0;
-	return slot->registration != registration_sequence || slot->named != images_named;
+	return slot->registration != registration_sequence || slot->named != image_names_changed;
 }
 
 // The image a slot's name gives, from the slot when nothing that could change the answer has happened since its last
@@ -268,14 +264,14 @@ static image_t *PostImage_Find (postimage_t *slot, const char *name, const char 
 {
 	char	lookup[MAX_QPATH];		// Draw_FindPic lower-cases its argument, and the module's text is const
 
-	if (!name || !name[0] || strnlen (name, MAX_QPATH) == MAX_QPATH)
+	if (!name || !name[0] || !memchr (name, 0, MAX_QPATH))
 		return NULL;
 	if (PostImage_Stale (slot, name))
 	{
 		Com_sprintf (slot->name, sizeof (slot->name), "%s", name);
 		Com_sprintf (lookup, sizeof (lookup), "%s", name);
 		slot->registration = registration_sequence;
-		slot->named = images_named;
+		slot->named = image_names_changed;
 		slot->image = Draw_FindPic (lookup);
 		if (slot->image && slot->image->scrap)
 		{
@@ -458,7 +454,7 @@ void KP_PostPassesRun (const kppostframe_t *frame)
 	if (!PostPasses_CutArea (frame, &area))
 		return;
 	if (area.stage == KP_POST_SCREEN)
-		area.time = (float)Sys_Seconds ();		// the renderer's clock, read only when a pass will see it
+		area.time = (float) Sys_Seconds ();		// the wall clock, read only when a screen pass exists
 	post_stage_running = true;
 	PostPasses_RunStage (&area);
 	post_stage_running = false;

@@ -228,9 +228,9 @@ static int POST_Frame (int samples)
 
 	if (post.srgb)
 	{
-		GL_BindUnit (2, (int) post.copy.texture);
-		qglTexParameteri (GL_TEXTURE_2D, GLC_TEXTURE_SRGB_DECODE_EXT, GLC_SKIP_DECODE_EXT);
 		GL_SelectUnit0 ();
+		GL_BindUnit (0, (int) post.copy.texture);
+		qglTexParameteri (GL_TEXTURE_2D, GLC_TEXTURE_SRGB_DECODE_EXT, GLC_SKIP_DECODE_EXT);
 	}
 	qglGenFramebuffers (1, &post.fbo);
 	qglGenRenderbuffers (1, &post.rb_depth);
@@ -253,7 +253,7 @@ static int POST_Frame (int samples)
 	qglFramebufferRenderbuffer (GLC_FRAMEBUFFER, GLC_DEPTH_STENCIL_ATTACHMENT, GLC_RENDERBUFFER, post.rb_depth);
 	qglBindRenderbuffer (GLC_RENDERBUFFER, 0);
 	if ((err = qglGetError ()) != GL_NO_ERROR)
-		return POST_Fail ("the offscreen frame could not be made (out of memory?)", err);
+		return POST_Fail ("the offscreen frame could not be made", err);
 	if (qglCheckFramebufferStatus (GLC_FRAMEBUFFER) != GLC_FRAMEBUFFER_COMPLETE)
 		return POST_Fail ("the offscreen frame is incomplete", 0);
 	GLT_Bind (GLC_FRAMEBUFFER, 0);
@@ -419,7 +419,7 @@ static void POST_EmisPolygon (const glpoly_t *p)
 			return;
 		if (!post.emis_verts)
 			post.emis_first = offset / POST_EMIS_VERTEX;
-		for (k = first; k < first + n; k++, v += 9)
+		for (k = first; k < first + n; k++, v += 3 * 3)
 		{
 			memcpy (v, p->verts[0], POST_EMIS_VERTEX);
 			memcpy (v + 3, p->verts[k], POST_EMIS_VERTEX);
@@ -460,10 +460,8 @@ static qboolean POST_EmisMake (void)
 	err = qglGetError ();
 	if (err == GL_NO_ERROR && qglCheckFramebufferStatus (GLC_FRAMEBUFFER) == GLC_FRAMEBUFFER_COMPLETE)
 		return true;
-	if (err != GL_NO_ERROR)
-		ri.Con_Printf (PRINT_ALL, "post effects: the emissive glow's depth could not be made (GL error 0x%x): bulbs glow by their display value only\n", err);
-	else
-		ri.Con_Printf (PRINT_ALL, "post effects: the emissive glow's depth could not be made: bulbs glow by their display value only\n");
+	ri.Con_Printf (PRINT_ALL, "post effects: the emissive glow's depth could not be made%s: bulbs glow by their display value only\n",
+		err != GL_NO_ERROR ? va (" (GL error 0x%x)", err) : "");
 	post.emis_failed = 1;
 	return false;
 }
@@ -481,8 +479,7 @@ static void POST_Emissive (GLuint src)
 
 	if (post.emissive <= 0 || post.emis_failed || !POST_EmisMake ())
 		return;
-	while (qglGetError () != GL_NO_ERROR)
-		;
+	GLC_ClearErrors ();
 	GLT_Bind (GLC_READ_FRAMEBUFFER, src);
 	GLT_Bind (GLC_DRAW_FRAMEBUFFER, post.copy.fbo);
 	qglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
@@ -660,13 +657,13 @@ static void POST_BloomChain (int n, float frac, const float *inv)
 	GLT_Bind (GLC_FRAMEBUFFER, post.level[1].fbo);
 	GLF_SetViewport (0, 0, post.level[1].width, post.level[1].height);
 	GLP_Use (&post.pre);
-	GLP_Set1fv (&post.pre, post.pre_inv, 2, inv);
+	GLP_Set2fv (&post.pre, post.pre_inv, inv);
 	v4[0] = (float)post.vx;
 	v4[1] = (float)post.vy;
-	GLP_Set1fv (&post.pre, post.pre_org, 2, v4);
+	GLP_Set2fv (&post.pre, post.pre_org, v4);
 	v4[0] = post.threshold;
 	v4[1] = POST_KNEE;
-	GLP_Set1fv (&post.pre, post.pre_thr, 2, v4);
+	GLP_Set2fv (&post.pre, post.pre_thr, v4);
 	GL_BindUnit (2, (int) post.copy.texture);
 	GLT_DrawFullScreen ();
 	POST_Emissive (post.mode == 1 ? post.fbo : 0);
@@ -679,7 +676,7 @@ static void POST_BloomChain (int n, float frac, const float *inv)
 		GLF_SetViewport (0, 0, post.level[i + 1].width, post.level[i + 1].height);
 		v4[0] = 1.0f / post.level[i].width;
 		v4[1] = 1.0f / post.level[i].height;
-		GLP_Set1fv (&post.down, post.down_inv, 2, v4);
+		GLP_Set2fv (&post.down, post.down_inv, v4);
 		GL_BindUnit (2, (int) post.level[i].texture);
 		GLT_DrawFullScreen ();
 	}
@@ -696,7 +693,7 @@ static void POST_BloomChain (int n, float frac, const float *inv)
 		GLF_SetViewport (0, 0, post.level[i].width, post.level[i].height);
 		v4[0] = 1.0f / post.level[i + 1].width;
 		v4[1] = 1.0f / post.level[i + 1].height;
-		GLP_Set1fv (&post.up, post.up_inv, 2, v4);
+		GLP_Set2fv (&post.up, post.up_inv, v4);
 		GLP_Set1f (&post.up, post.up_gain, i == n - 1 ? frac : 1.0f);
 		GL_BindUnit (2, (int) post.level[i + 1].texture);
 		GLT_DrawFullScreen ();
@@ -755,7 +752,7 @@ static void POST_Composite (void)
 	else if (post.bloom)
 	{
 		GLP_Use (&post.compb);
-		GLP_Set1fv (&post.compb, post.compb_inv, 2, inv);
+		GLP_Set2fv (&post.compb, post.compb_inv, inv);
 		GLP_Set4fv (&post.compb, post.compb_view, v4);
 		GLP_Set1f (&post.compb, post.compb_str, post.strength / wsum);
 		GL_BindUnit (3, (int) post.level[1].texture);
@@ -763,7 +760,7 @@ static void POST_Composite (void)
 	else
 	{
 		GLP_Use (&post.comp);
-		GLP_Set1fv (&post.comp, post.comp_inv, 2, inv);
+		GLP_Set2fv (&post.comp, post.comp_inv, inv);
 	}
 	if (post.mode == 1)
 	{

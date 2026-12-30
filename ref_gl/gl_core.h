@@ -348,9 +348,8 @@ void     GLT_Bind (GLenum which, unsigned fbo);		// GLC_FRAMEBUFFER, GLC_READ_FR
 														// window. Flushes the queue first when the draw framebuffer changes
 unsigned GLT_DrawBound (void);							// the draw framebuffer as GLT_Bind left it
 void     GLT_Copy (unsigned from, unsigned to, int x, int y, int width, int height);
-								// the colour of that rectangle, at the same place in both (so a multisampled window is
-								// resolved); flushes the queue first; the draw and read bindings are as they were after it.
-								// The scissor test must be off
+								// copies the rectangle's colour to the same place in the other framebuffer (a multisampled
+								// one is resolved); flushes the queue first and keeps both bindings. The scissor test must be off
 void     GLT_PlainState (void);	// flushes the queue, then depth test, blending, culling, scissor and the alpha test off,
 								// every colour channel written: the state of a full-screen draw that replaces the picture
 void     GLT_DrawFullScreen (void);	// draws two triangles covering the viewport with the bound program: clip-space x, y

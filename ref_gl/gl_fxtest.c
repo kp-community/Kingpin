@@ -85,8 +85,7 @@ static void FT_Begin (int inheritfunc)
 	int		i;
 
 	GLV_LegacyBegin ("FT_Begin");
-	while (qglGetError () != GL_NO_ERROR)
-		;
+	GLC_ClearErrors ();
 	memset (&r_newrefdef, 0, sizeof (r_newrefdef));
 	r_newrefdef.lightstyles = GL_NeutralStyles ();
 	VectorCopy (ft_vieworg, r_newrefdef.vieworg);

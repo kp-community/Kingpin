@@ -518,8 +518,7 @@ void FX_SoftCopy (void)
 	PROF_BEGIN (PROF_FXDEPTH);
 	check = w != fx_soft_w || h != fx_soft_h;		// GL errors are read only when the texture is made (a glGetError syncs the driver)
 	if (check)
-		while (qglGetError () != GL_NO_ERROR)
-			;
+		GLC_ClearErrors ();
 	if (check)
 	{
 		GL_SelectTexture (GL_TEXTURE0_SGIS);

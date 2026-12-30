@@ -1,10 +1,10 @@
 // level i -> i + 1: the 13-tap filter of Jimenez 2014 (Call of Duty: Advanced Warfare)
 uniform sampler2D s_tex2;
-uniform float u_inv[2];	// 1 / source size
+uniform vec2 u_inv;	// 1 / source size
 in vec2 v_uv;
 vec3 T (float x, float y)
 {
-	return texture (s_tex2, v_uv + vec2 (x, y) * vec2 (u_inv[0], u_inv[1])).rgb;
+	return texture (s_tex2, v_uv + vec2 (x, y) * u_inv).rgb;
 }
 void main ()
 {

@@ -141,8 +141,7 @@ static void SelfTest_FrameBlock (void)
 		view[i] = 2.0f - 0.125f * i;
 	}
 	State_Save (&saved);
-	while (qglGetError () != GL_NO_ERROR)
-		;
+	GLC_ClearErrors ();
 	built = GLP_Build330 (&prog, "selftest330", glsl_selftest_block_vert, glsl_selftest_block_frag, "");
 	Step ("GLP_Build330 (GLSL 3.30, block and kp_Fog)", built);
 	if (!built)
@@ -307,6 +306,17 @@ static void SelfTest_AlphaTest (void)
 
 // each pixel's texture coordinates as its red and green
 
+// the 2D texture GL has on a unit; the active unit is put back
+static int Unit_Texture (int unit)
+{
+	int active = GetI (GLC_ACTIVE_TEXTURE), name;
+
+	qglActiveTexture (GLC_TEXTURE0 + unit);
+	name = GetI (GL_TEXTURE_BINDING_2D);
+	qglActiveTexture (active);
+	return name;
+}
+
 // binds t for reading and drawing and clears it to rgba
 static void Target_Clear (const gltarget_t *t, const float *rgba)
 {
@@ -367,7 +377,7 @@ static void Target_DrawCoords (const gltarget_t *t)
 	byte px[ST_TARGET_SIZE * ST_TARGET_SIZE * 4];
 	int x, y, ok = 1;
 
-	if (!GLP_Build330 (&prog, "selftest_target", glsl_selftest_target_vert, glsl_selftest_target_frag, ""))
+	if (!GLP_Build330 (&prog, "selftest_target", glsl_selftest_target_vert, glsl_selftest_target_frag, NULL))
 	{
 		Step ("GLP_Build330 (full-screen program)", 0);
 		return;
@@ -414,8 +424,8 @@ static void SelfTest_Target (void)
 	{
 		Target_ClearAndCopy (&a, &b);
 		GL_BindUnit (5, (int) a.texture);
-		Step ("GL_BindUnit on unit 5", GetI (GLC_ACTIVE_TEXTURE) == GLC_TEXTURE0 + 5
-			&& GetI (GL_TEXTURE_BINDING_2D) == (int) a.texture);
+		Step ("GL_BindUnit on unit 5, the active unit kept", GetI (GLC_ACTIVE_TEXTURE) == GLC_TEXTURE0 + gl_state.currenttmu
+			&& Unit_Texture (5) == (int) a.texture);
 		Target_DrawCoords (&b);
 	}
 	a_texture = a.texture;
@@ -453,8 +463,7 @@ static void SelfTest_Legacy (void)
 	void *p;
 
 	GLV_LegacyBegin ("SelfTest_Legacy");
-	while (qglGetError () != GL_NO_ERROR)
-		;
+	GLC_ClearErrors ();
 	saved_prog = GetI (GLC_CURRENT_PROGRAM);
 	saved_arr = GetI (GLC_ARRAY_BUFFER_BINDING);
 	saved_elem = GetI (GLC_ELEMENT_ARRAY_BUFFER_BINDING);

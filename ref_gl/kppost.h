@@ -32,7 +32,7 @@ See the GNU General Public License for more details.
  *
  * Registration: a module adds its passes only in its refmodule_t calls (Startup, usually); one added anywhere else is
  * upstream's own. A pass added while a stage runs first runs at the next stage of its kind.
- * Names: PassDrawing is called during its stage, once for each pass; no other call of the point is named for a moment.
+ * Names: the point has one call, PassDrawing, made once for each pass each time the pass's stage runs.
  * Detach: KP_PostPassRemove with the handle KP_PostPassAdd returned, at any time on the main thread. Called inside
  * PassDrawing, it stops that pass's PassDrawing being called again, and a pass that already returned 1 in this stage is
  * still drawn this frame. Every pass still added is removed at the renderer's shutdown, after the renderer parts'
@@ -89,8 +89,8 @@ typedef struct
 	int		stage;							// KP_POST_VIEW or KP_POST_SCREEN
 	int		x, y, width, height;			// the area, in window pixels from the bottom left (kp_Area)
 	int		window_width, window_height;	// kp_PictureSize
-	float	time;							// seconds: the scene's time (refdef_t.time) at KP_POST_VIEW, the renderer's
-											// clock at KP_POST_SCREEN
+	float	time;							// seconds: the scene's time (refdef_t.time) at KP_POST_VIEW, the wall clock
+											// at KP_POST_SCREEN
 } kppostframe_t;
 
 // what a pass gives for this frame; the renderer zeroes it before each call
@@ -109,8 +109,8 @@ typedef struct
 	const char	*name;					// for messages, the module's prefix first: 1 to KP_POST_NAME - 1 characters
 	int			stage;					// KP_POST_VIEW or KP_POST_SCREEN
 	const char	*fragment;				// the pass's GLSL text (above)
-	// once a frame while the pass's stage runs: 1 (not 0) to draw the pass with values as filled, 0 to leave it out
-	// this frame
+	// once a frame while the pass's stage runs: nonzero to draw the pass with values as filled, 0 to leave it out this
+	// frame
 	int			(*PassDrawing) (void *user, const kppostframe_t *frame, kppostvalues_t *values);
 } kppostpass_t;
 
@@ -122,7 +122,7 @@ typedef struct
 int		KP_PostPassAdd (const kppostpass_t *pass, void *user);
 void	KP_PostPassRemove (int handle);			// a handle not given, or already removed, is ignored
 
-// upstream's own (the renderer)
+// the renderer's side; not for modules
 void	KP_PostPassesRun (const kppostframe_t *frame);	// runs the passes of frame->stage over frame's area
 void	KP_PostPassesClear (void);						// removes every pass and frees its program and the stages' targets;
 														// not from PassDrawing
