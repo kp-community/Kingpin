@@ -694,8 +694,8 @@ channel_t *S_PickChannel(int entnum, int entchannel)
 		return NULL;
 
 	ch = &channels[first_to_die];
-	// Kingpin: a channel whose sfx carries a pitch/scale float (sfx_t + 0x48, not 0 or 1) owns a
-	// private copy of the sound; free it with the channel
+	// Kingpin: a channel whose sfx has a pitch scale other than 0 or 1 plays its own copy (S_ScaleSfx);
+	// free that copy with the channel
 	if (ch->sfx && ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
 	{
 		Z_Free (ch->sfx->cache);
