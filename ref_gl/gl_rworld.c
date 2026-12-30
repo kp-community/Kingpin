@@ -68,6 +68,7 @@ typedef enum {
 	RW_PROG_PROPS,				// that with a texture's .props
 	RW_PROG_REFLECT,			// the sky's window reflection over a page variant's face
 	RW_PROG_REFLECT_STYLES,		// the same over a style variant's face
+	RW_PROG_OUTLINE,			// gl_showtris: the triangles' outlines in white
 	RW_PROGS
 } rwprog_t;
 
@@ -189,6 +190,7 @@ static const struct
 	{ "world_props", glsl_world_vert, glsl_world_frag, "#define WL_STYLES 1\n#define WL_PROPS 1\n" },
 	{ "world_reflect", glsl_world_reflect_vert, glsl_world_reflect_frag, "" },
 	{ "world_reflect_styles", glsl_world_reflect_vert, glsl_world_reflect_frag, "#define OVER_STYLES 1\n" },
+	{ "world_outline", glsl_world_vert, glsl_world_outline_frag, "" },
 };
 
 // builds every variant; a driver that cannot build one cannot draw the world, so the renderer does not start
@@ -1324,9 +1326,9 @@ static qboolean RW_Multisampled (void)
 	return samples > 1;
 }
 
-// the deferred surfaces drawn in the order deferred, and the list emptied. Every own-page rebuild comes first. The
-// page-0 rebuilds are gathered into rounds: one that would overwrite texels a draw of the round reads starts the next
-// round, and in a multisampled frame each starts one
+// the deferred surfaces drawn in the order deferred. Every own-page rebuild comes first. The page-0 rebuilds are
+// gathered into rounds: one that would overwrite texels a draw of the round reads starts the next round, and in a
+// multisampled frame each starts one
 static void RW_DrawDeferred (void)
 {
 	qboolean	multisampled;
@@ -1352,7 +1354,37 @@ static void RW_DrawDeferred (void)
 			RWL_Mark (&rw_round, rw_footprints[surf - rw_model->surfaces]);
 	}
 	RW_DrawRound (first, rw_ndeferred);
-	rw_ndeferred = 0;
+}
+
+// gl_showtris: surf's triangles as outlines
+static void RW_DrawOutline (const msurface_t *surf)
+{
+	if (surf->vbo_n <= 0)
+		return;
+	GLV_SetStream (&rw_format, &rw_vbo, 0);
+	GLV_Draw (GL_TRIANGLES, RW_SurfaceIndices (surf), GL_UNSIGNED_INT, &rw_polys, surf->vbo_first * 3 * (int)sizeof (unsigned));
+}
+
+// gl_showtris: the deferred surfaces, and with sets the buckets' surfaces, drawn again as white outlines over the
+// picture, in the page variants' index order
+static void RW_DrawOutlines (qboolean sets)
+{
+	const rw_set_t	*all[3] = { &rw_wl, &rw_wlp, &rw_old };
+	int				i, k;
+
+	if (!gl_showtris->value)
+		return;
+	GLP_Use (&rw_var[RW_PROG_OUTLINE].prog);
+	qglPolygonMode (GL_FRONT_AND_BACK, GL_LINE);
+	qglDisable (GL_DEPTH_TEST);
+	for (i = 0; i < rw_ndeferred; i++)
+		RW_DrawOutline (rw_deferred[i].surf);
+	for (k = 0; sets && k < 3; k++)
+		for (i = 0; i < all[k]->nitems; i++)
+			RW_DrawOutline (all[k]->items[i].surf);
+	qglEnable (GL_DEPTH_TEST);
+	qglPolygonMode (GL_FRONT_AND_BACK, GL_FILL);
+	RW_LegacyReset ();
 }
 
 // while a traversal is collected, surf joins the list (drawn and emptied first when it is full) with the alpha test
@@ -1364,7 +1396,11 @@ qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind)
 	if (!rw_active)
 		return false;
 	if (rw_ndeferred == rw_maxdeferred)
+	{
 		RW_DrawDeferred ();
+		RW_DrawOutlines (false);
+		rw_ndeferred = 0;
+	}
 	d = &rw_deferred[rw_ndeferred++];
 	d->surf = surf;
 	d->image = image;
@@ -1373,8 +1409,8 @@ qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind)
 	return true;
 }
 
-// draws the traversal's deferred surfaces, then its buckets; inside a legacy bracket it leaves what fixed-function code
-// expects, with unit 0 active
+// draws the traversal's deferred surfaces, then its buckets, then with gl_showtris their outlines; inside a legacy
+// bracket it leaves what fixed-function code expects, with unit 0 active
 void RW_Flush (void)
 {
 	if (rw_active)
@@ -1384,12 +1420,14 @@ void RW_Flush (void)
 		{
 			PROF_BEGIN (PROF_WLFLUSH);
 			RW_DrawBuckets (&rw_wl, RW_PROG_STYLES);
-			RW_Clear (&rw_wl);
 			RW_DrawBuckets (&rw_wlp, RW_PROG_PROPS);
-			RW_Clear (&rw_wlp);
 			PROF_END (PROF_WLFLUSH);
 		}
 		RW_DrawBuckets (&rw_old, RW_PROG_PAGE);
+		RW_DrawOutlines (true);
+		rw_ndeferred = 0;
+		RW_Clear (&rw_wl);
+		RW_Clear (&rw_wlp);
 		RW_Clear (&rw_old);
 		rw_active = 0;
 		wl_on = 0;
