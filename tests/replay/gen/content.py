@@ -171,7 +171,7 @@ def _world(root: Path) -> None:
 
 
 def _fence_props(root: Path) -> None:
-    """the texture set of gen_fences_props: the gen textures, the fence's with a .props that makes its alpha test
+    """the texture set of gen_fences_props: the gen textures, with a .props on fence.tga that makes its alpha test
     GL_GEQUAL 0.2 (the default is GL_GREATER at the texture's own cutoff)"""
     _textures(root, "genf", (0, 0, 0))
     write(root, "textures/genf/fence.tga.props", b"alpha = mask 0.2\n")

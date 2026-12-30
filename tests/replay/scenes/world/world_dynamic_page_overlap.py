@@ -11,29 +11,24 @@
 #
 # See the GNU General Public License for more details.
 
-from gen.formats import Point
 from gen.limits import OVERLAP
 from gen.scene import Colour, Light, Scene
-from gen.tiles import CELL, VIEW, depth
+from gen.tiles import VIEW, in_front
 from scenes.common import caption, room, scene
 
-RADIUS = 28.0  # a light 4 units in front of the wall reaches 24 units of it: its tile and half of each neighbour
+# a light 4 units in front of the wall reaches 24 units along it: its tile and the eight around it are rebuilt, about
+# half of each neighbour visibly lit
+RADIUS = 28.0
 RED, BLUE, GREEN, YELLOW, WHITE = (3, 0.4, 0.4), (0.4, 0.6, 3), (0.4, 3, 0.4), (3, 2.7, 0.3), (3, 3, 3)
-
-
-def at(row: float, col: float) -> Point:
-    """4 units in front of the middle of the cell at row, col of gen_t3_overlap's wall (a half column: between two)"""
-    cols, rows = OVERLAP
-    return (depth(cols) - 4, (cols / 2 - col - 0.5) * CELL, (rows / 2 - row - 0.5) * CELL)
 
 
 def lights(first: Colour, second: Colour) -> list[Light]:
     return [
-        (at(1, 1), first, RADIUS),  # page 1, the second row of tiles
-        (at(3, 1), second, RADIUS),  # page 2, at the same place
-        (at(1, 15), GREEN, RADIUS),  # page 1's last tile, along its top edge
-        (at(2, 0), YELLOW, RADIUS),  # page 2's first tile, at its corner
-        (at(4, 7.5), WHITE, RADIUS),  # narrow tiles: page 2's column on the left, page 3's row on the right
+        (in_front(OVERLAP, 1, 1, 4), first, RADIUS),  # page 1, the second row of tiles
+        (in_front(OVERLAP, 3, 1, 4), second, RADIUS),  # page 2, at the same place
+        (in_front(OVERLAP, 1, 15, 4), GREEN, RADIUS),  # page 1's last tile, along its top edge
+        (in_front(OVERLAP, 2, 0, 4), YELLOW, RADIUS),  # page 2's first tile, at its corner
+        (in_front(OVERLAP, 4, 7.5, 4), WHITE, RADIUS),  # narrow tiles: page 2's column, then page 3's row
     ]
 
 

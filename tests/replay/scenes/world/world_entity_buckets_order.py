@@ -13,16 +13,10 @@
 
 import math
 
-from gen.bsp import FAR_OFFSET
+from gen.bsp import far
 from gen.formats import Point
 from gen.scene import Entity, Light, Scene, View
 from scenes.common import RF2_SURF_ALPHA, RF_TRANSLUCENT, caption, room, scene
-
-
-def far(p: Point) -> Point:
-    """a point of the two rooms in gen_far, which has them moved by FAR_OFFSET"""
-    return (p[0] + FAR_OFFSET[0], p[1] + FAR_OFFSET[1], p[2] + FAR_OFFSET[2])
-
 
 VIEW: View = {"org": far((8, 128, 60)), "ang": (8, 0, 0)}  # room A, from its back wall to the doorway
 DOOR_MIDDLE = far((256, 128, 48))  # the middle of the map's door (inline model *1)
@@ -38,7 +32,7 @@ def turned(yaw: float, move: Point) -> Point:
 
 def doors(door: str) -> list[Entity]:
     return [
-        {"model": door},  # in place, lit
+        {"model": door},  # in place
         {"model": door, "origin": (-60, 80, 0)},  # on the left
         {"model": door, "origin": turned(20, (-60, -80, 0)), "angles": (0, 20, 0)},  # on the right, turned
         {"model": door, "origin": (-100, 0, 0), "flags": RF_TRANSLUCENT},  # in front of the one in place
@@ -47,20 +41,24 @@ def doors(door: str) -> list[Entity]:
 
 
 LIGHT: Light = (far((228, 128, 48)), (1.5, 0.4, 0.2), 120.0)  # red, 20 units in front of the door in place
+PLAIN = "five doors far from the origin; no fog"
 
 
-@scene("picture", [1, 2, 3])
+@scene("picture", [1, 2, 3, 4, 5], same=[(2, 5)])
 def world_entity_buckets_order(s: Scene) -> None:
     """five entities of one inline model, the map's door (six faces of one texture on one lightmap page), in gen_far:
     the two rooms 24,576 units along x, 16,384 against y and 4,096 up from the origin, so every coordinate is large.
-    The door in place with a red light on it; one on the left; one on the right turned 20 degrees about its middle; a
-    translucent one (RF_TRANSLUCENT; its texture has no alpha channel, so it blends at a quarter) in front of the door
-    in place; one with RF2_SURF_ALPHA, sunk halfway into the floor, in front of the one on the left. Frame 1: the
-    map's fog (on, density 0). Frame 2: real fog, grey-blue. Frame 3: no fog (gl_fog 0): on llvmpipe the fixed
-    function's fog of density 0 is not exactly no fog (a level apart in some pixels), so frames 1 and 3 differ"""
+    The door in place; one on the left; one on the right turned 20 degrees about its middle; a translucent one
+    (RF_TRANSLUCENT; its texture has no alpha channel, so it blends at a quarter) in front of the door in place; one
+    with RF2_SURF_ALPHA, sunk 56 of its 96 units into the floor, in front of the one on the left. Frame 1: the map's
+    first frame, every face drawn at once. Frame 2: the same again, the opaque doors' faces plain: one model under
+    three matrices. Frame 3: a red light on the door in place. Frame 4: real fog, grey-blue. Frame 5: no fog
+    (gl_fog 0), the picture of frame 2, whose fog has density 0"""
     (door,), _ = room(s, "gen_far", models=["*1"])
-    s.frame(VIEW, doors(door), dlights=[LIGHT], twod=caption("five doors far from the origin; fog of density 0"))
+    s.frame(VIEW, doors(door), twod=caption("five doors far from the origin; the map's first frame"))
+    s.frame(VIEW, doors(door), twod=caption(PLAIN))
+    s.frame(VIEW, doors(door), dlights=[LIGHT], twod=caption("five doors far from the origin; a red light"))
     s.x("SetEnvironmentMap 0.004 0.45,0.5,0.6 0 0,0,0")
-    s.frame(VIEW, doors(door), dlights=[LIGHT], twod=caption("five doors far from the origin; fog"))
+    s.frame(VIEW, doors(door), twod=caption("five doors far from the origin; fog"))
     s.cvar("gl_fog", "0")
-    s.frame(VIEW, doors(door), dlights=[LIGHT], twod=caption("five doors far from the origin; fog off"))
+    s.frame(VIEW, doors(door), twod=caption(PLAIN))

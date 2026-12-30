@@ -23,13 +23,13 @@ FOG = "SetEnvironmentMap 0.0006 0.55,0.6,0.7 0 0,0,0"  # grey-blue: half the col
 @scene("picture", [1, 2, 3], same=[(2, 3)])
 def world_fog_far(s: Scene) -> None:
     """real fog (density 0.0006, grey-blue) on gen_wide, the corridor 80,000 units long: the fog of each pixel follows
-    its distance from the eye, at coordinates up to 40,000; the sky is not fogged. Frame 1: along the corridor from
-    near its x = -40,000 end, the walls and the floor fading into the fog colour, a pillar at the right edge. Frame 2:
-    at x = 20,000, turned towards the pillars' wall: the next pillar about 500 units off, half fogged, the corridor
-    behind it fading. Frame 3: frame 2's view with the world shader (r_worldshader 1), the same picture as frame 2"""
+    its depth in front of the eye, at coordinates up to 40,000; the sky is not fogged. Frame 1: along the corridor
+    from near its x = -40,000 end, the walls and the floor fading into the fog colour, a pillar at the right edge.
+    Frame 2: at x = 20,000, turned towards the pillars' wall: the next pillar about 500 units off, a quarter fogged,
+    the corridor behind it fading; these faces are drawn for the first time, each at once. Frame 3: the same view,
+    the faces now from their buckets: the same picture"""
     room(s, "gen_wide")
     s.x(FOG)
     s.frame(NEAR_END, twod=caption("fog along the corridor from its end"))
     s.frame(MIDDLE, twod=caption("fog at x = 20,000, a pillar 500 units off"))
-    s.cvar("r_worldshader", "1")
     s.frame(MIDDLE, twod=caption("fog at x = 20,000, a pillar 500 units off"))

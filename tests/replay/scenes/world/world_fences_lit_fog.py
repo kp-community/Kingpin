@@ -15,7 +15,7 @@ from gen.scene import Light, Scene, View
 from scenes.common import caption, room, scene
 
 FENCES: View = {"org": (150, 208, 40), "ang": (0, 0, 0)}  # room A, close to the three fences in the shared wall
-LIGHT: Light = ((236, 196, 32), (1.0, 0.8, 0.2), 90.0)  # yellow, in front of the first two fences
+LIGHT: Light = ((236, 196, 32), (1.0, 0.8, 0.2), 90.0)  # yellow, 20 units in front of the fences
 FOG = "SetEnvironmentMap 0.006 0.6,0.5,0.4 0 0,0,0"  # brown, about half the colour at the fences
 
 
@@ -24,9 +24,9 @@ def world_fences_lit_fog(s: Scene) -> None:
     """the shared wall's three wire fences in fog, as view_fences sees them: the first one tile high, its texture
     clamped (SURF_CLAMP_T), and the middle one drawn with the opaque faces, the last one (a transparent border) with
     the translucent ones. Frames 1 and 2, gen_fences: the default alpha test (GL_GREATER at the texture's cutoff),
-    without and with a yellow light on the first two fences. Frames 3 and 4, gen_fences_props: the same fences with a
-    .props that makes the test GL_GEQUAL 0.2 (the wire's filtered edges kept: thicker wire), without and with the
-    light"""
+    without and with a yellow light in front of the fences. Frames 3 and 4, gen_fences_props: the first two fences'
+    texture has a .props that makes the test GL_GEQUAL 0.2 (the wire's filtered edges kept: thicker wire); the last
+    one's has none; without and with the light"""
     for name, what in (("gen_fences", "default alpha test"), ("gen_fences_props", "alpha test >= 0.2 (.props)")):
         room(s, name)
         s.x(FOG)

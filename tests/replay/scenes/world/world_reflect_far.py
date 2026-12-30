@@ -11,17 +11,10 @@
 #
 # See the GNU General Public License for more details.
 
-from gen.bsp import FAR_OFFSET
+from gen.bsp import far
 from gen.content import REFLECTION_SKY
-from gen.formats import Point
 from gen.scene import Light, Scene, View
 from scenes.common import EYE, caption, room, scene
-
-
-def far(p: Point) -> Point:
-    """a point of the two rooms in gen_far_refl, which has them moved by FAR_OFFSET"""
-    return (p[0] + FAR_OFFSET[0], p[1] + FAR_OFFSET[1], p[2] + FAR_OFFSET[2])
-
 
 VIEW: View = {**EYE, "org": far(EYE["org"])}
 LIGHT: Light = (far((236, 208, 48)), (0.4, 1.0, 0.4), 90.0)  # green, 20 units in front of the wall left of the doorway
@@ -32,9 +25,10 @@ def world_reflect_far(s: Scene) -> None:
     """the sky's window reflection (env/genreflwinrefl.tga, a yellow and blue checker) over gen_far_refl's shared wall,
     seen from room A: the two rooms 24,576 units along x, 16,384 against y and 4,096 up from the origin. The wall's
     faces on room A's side are opaque and reflect strongly (SURF_REFLECT_STRONG): the reflection is drawn over them at
-    their own depth; the window's pane is translucent and reflects too. Frame 1: the map's fog (on, density 0). Frame
-    2: real fog, grey-blue. Frame 3: no fog (gl_fog 0). Frame 4: no fog, a green light on the wall left of the
-    doorway, drawn from the dynamic page under its reflection"""
+    their own depth; the window's pane is translucent and reflects too. Frame 1: the map's fog (on, density 0), the
+    map's first frame, every face drawn at once. Frame 2: real fog, grey-blue. Frame 3: no fog (gl_fog 0), the faces
+    from their buckets, so it differs from frame 1 by a level in some pixels. Frame 4: no fog, a green light on the
+    wall left of the doorway, drawn from the dynamic page under its reflection"""
     room(s, "gen_far_refl", sky=REFLECTION_SKY)
     s.frame(VIEW, twod=caption("reflecting wall and window far from the origin; fog of density 0"))
     s.x("SetEnvironmentMap 0.004 0.45,0.5,0.6 0 0,0,0")

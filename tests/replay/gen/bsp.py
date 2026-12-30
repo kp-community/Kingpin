@@ -192,7 +192,9 @@ class Bsp:
     def shift(self, offset: Vec) -> None:
         """moves the whole map by offset: its vertices, planes and the bounds of its nodes, leaves and models. The
         texture axes stay, so an offset of whole multiples of 64 on each axis leaves every texture and lightmap as
-        it was. Done last, before pack (plane() no longer finds the planes it made)"""
+        it was. Done last, before pack (plane() no longer finds the planes it made); a zero offset changes nothing"""
+        if not any(offset):
+            return
 
         def moved(v: Vec) -> Point:
             return (v[0] + offset[0], v[1] + offset[1], v[2] + offset[2])
@@ -442,6 +444,11 @@ def _door(b: Bsp, tex: Callable[[str], str], light: RGB, kind: str, warp: str) -
 DOOR_BOX: tuple[Vec, Vec] = ((248, 96, 0), (264, 160, 96))  # the door's bounds (_door)
 ROOMS_BOX: tuple[Vec, Vec] = ((0, 0, 0), (512, 256, 128))  # both rooms
 FAR_OFFSET: Vec = (24576, -16384, 4096)  # the two rooms moved far from the origin (gen_far), within 16-bit bounds
+
+
+def far(p: Vec) -> Point:
+    """a point of the two rooms as it is in gen_far and gen_far_refl, which have them moved by FAR_OFFSET"""
+    return (p[0] + FAR_OFFSET[0], p[1] + FAR_OFFSET[1], p[2] + FAR_OFFSET[2])
 
 
 def _check_triggers(triggers: Sequence[tuple[Vec, Vec]]) -> None:

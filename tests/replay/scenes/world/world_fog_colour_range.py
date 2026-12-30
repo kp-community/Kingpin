@@ -11,22 +11,24 @@
 #
 # See the GNU General Public License for more details.
 
-from gen.scene import Scene
+from gen.scene import Light, Scene
 from scenes.common import EYE, caption, room, scene
 
 TEXT = "fog colour 1.6, -0.4, 0.5 or 1, 0, 0.5"
+LIGHT: Light = ((140, 128, 16), (0.4, 1.0, 0.4), 100.0)  # green, on the floor of room A in front of the view
 
 
 @scene("picture", [2, 3, 4, 5], same=[(2, 3), (4, 5)])
 def world_fog_colour_range(s: Scene) -> None:
     """the map's fog with a colour past 1 and below 0 is drawn with the colour clamped to 0..1, as GL clamps it: on
-    gen_dry (nothing in view moves with the time), pink fog of density 0.004. Frame 1 is not kept: the first
-    frame draws the floor's animated style from the dynamic page. Frame 2: the colour 1.6, -0.4, 0.5; frame 3: 1, 0,
-    0.5, the same picture. Frames 4 and 5: the same with the world shader (r_worldshader 1)"""
+    gen_dry (nothing in view moves with the time), pink fog of density 0.004. Frame 1 is not kept: a map's first frame
+    draws every face at once, a level apart in some pixels from the later frames. Frame 2: the colour 1.6, -0.4, 0.5;
+    frame 3: 1, 0, 0.5, the same picture. Frames 4 and 5: the same with the world shader (r_worldshader 1) and a green
+    light on the floor, which the shader draws"""
     room(s, "gen_dry")
     s.frame(EYE)
-    for shader in ("0", "1"):
+    for shader, lights in (("0", []), ("1", [LIGHT])):
         s.cvar("r_worldshader", shader)
         for colour in ("1.6,-0.4,0.5", "1,0,0.5"):
             s.x(f"SetEnvironmentMap 0.004 {colour} 0 0,0,0")
-            s.frame(EYE, twod=caption(f"{TEXT}; world shader {shader}"))
+            s.frame(EYE, dlights=lights, twod=caption(f"{TEXT}; world shader {shader}"))
