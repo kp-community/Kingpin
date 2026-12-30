@@ -1,0 +1,28 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+
+from gen import drawpaths, kindwall_scene
+from gen.scene import Scene
+from scenes.common import scene
+
+SETTING = "fog"
+PLAN = drawpaths.plan(SETTING)
+DIFFER, SAME = drawpaths.assertions(PLAN)
+COUNTS, LOGS = drawpaths.proof(SETTING, PLAN)
+
+
+@scene("picture", "marked", differ=DIFFER, same=SAME, counts=COUNTS, logs=LOGS)
+def drawpaths_fog(s: Scene) -> None:
+    """the draw-path map's shots with the map's fog (SetEnvironmentMap, density 0.004) on every drawer; after the
+    world's last shot, the same with gl_fog 0, which must differ"""
+    kindwall_scene.play(s, PLAN, drawpaths.MAP, drawpaths.SETTINGS[SETTING].fog)
