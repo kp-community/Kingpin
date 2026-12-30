@@ -390,6 +390,7 @@ void OVL_BuildPages (model_t *mod);
 void OVL_Finish (model_t *mod);
 void OVL_FreeModel (model_t *mod);
 int OVL_NumPages (model_t *mod);
+int OVL_DynamicPage (const msurface_t *surf);
 byte *OVL_SlotImage (int p, int k, int *w, int *h);
 void OVL_Frame (void);
 void OVL_Draw (void);

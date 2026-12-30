@@ -1429,18 +1429,19 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 		}
 	}
 
-	// dynamic lights or an animated style: built with the lights into the dynamic page at the surface's own place
+	// dynamic lights or an animated style: the lightmap is built with them at the surface's own place in a scratch page
+	// of its page's size and drawn at once. That is the dynamic page for a BSP face, OVL_DynamicPage's for an overlay face
 	if (had_dlights)
 		surf->dlightframe = r_framecount;
+	lm_page = (surf->flags & SURF_OVERLAY) ? OVL_DynamicPage (surf) : 0;
 
 	PROF_BEGIN (PROF_LMBUILD);
 	R_BuildLightMap (surf, block, lm_width * 4);
-	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (0));
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (lm_page));
 	qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 	PROF_END (PROF_LMBUILD);
 	PROF_COUNT (PROFC_LM_UPLOADS, 1);
 	PROF_COUNT (PROFC_LM_BYTES, lm_width * lm_height * 4);
-	lm_page = 0;
 
 	c_brush_polys++;
 	PROF_COUNT (PROFC_WORLD_IMMEDIATE, 1);
