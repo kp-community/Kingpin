@@ -189,7 +189,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Where every stored value lies within 16 bits it gives the classic move's result bit for bit. Positions are exact to
 // an eighth up to 2,097,152 units from the centre and coarser beyond; server and client compute the same, so prediction
 // agrees anywhere. runscale is carried through WidePmove unchanged; the client is sent ps.pmove's. Rounding to the
-// nearest eighth (kpded2's "snp") is the named client's own setting; with client -1 it is off.
+// nearest eighth (the connect word "snp") is the named client's own setting; with client -1 it is off.
 //
 // The world's callbacks. WidePmove calls move_world->Trace and move_world->PointContents as the classic move calls
 // pm.trace and pm.pointcontents, in the same order, with move_world->user. They run on the main thread, inside the
