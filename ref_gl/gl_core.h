@@ -57,7 +57,27 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_UNIFORM_BUFFER_OFFSET_ALIGNMENT	0x8A34
 #define GLC_VERTEX_ARRAY_BINDING		0x85B5
 #define GLC_DRAW_FRAMEBUFFER_BINDING	0x8CA6
+#define GLC_FRAMEBUFFER					0x8D40
+#define GLC_READ_FRAMEBUFFER			0x8CA8
+#define GLC_DRAW_FRAMEBUFFER			0x8CA9
+#define GLC_READ_FRAMEBUFFER_BINDING	0x8CAA
+#define GLC_RENDERBUFFER				0x8D41
+#define GLC_COLOR_ATTACHMENT0			0x8CE0
+#define GLC_DEPTH_ATTACHMENT			0x8D00
+#define GLC_DEPTH_STENCIL_ATTACHMENT	0x821A
+#define GLC_FRAMEBUFFER_COMPLETE		0x8CD5
+#define GLC_DEPTH_STENCIL				0x84F9
+#define GLC_UNSIGNED_INT_24_8			0x84FA
+#define GLC_DEPTH24_STENCIL8			0x88F0
+#define GLC_RGBA8						0x8058
+#define GLC_RGBA16F						0x881A
+#define GLC_HALF_FLOAT					0x140B
+#define GLC_MAX_SAMPLES					0x8D57
 #define GLC_SAMPLES						0x80A9		// the samples a pixel of the bound framebuffer has
+#define GLC_MAX_RENDERBUFFER_SIZE		0x84E8
+#define GLC_FRAMEBUFFER_SRGB			0x8DB9
+#define GLC_SAMPLE_POSITION				0x8E50
+#define GLC_FRAMEBUFFER_PROGRAMMABLE_SAMPLE_LOCATIONS	0x9342	/* ARB and NV_sample_locations: the same value */
 #define GLC_STREAM_DRAW					0x88E0
 #define GLC_STATIC_DRAW					0x88E4
 #define GLC_DYNAMIC_DRAW				0x88E8
@@ -117,6 +137,8 @@ typedef struct {
 	int      max_elements_vertices, max_elements_indices;
 	float    max_anisotropy;					// GL_EXT_texture_filter_anisotropic: GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 0 = absent
 	qboolean shader_fma;						// the driver lists GL_ARB_gpu_shader5, so programs can use fma (GLP_FmaDefines)
+	qboolean sample_locations;					// glFramebufferParameteri and glFramebufferSampleLocationsfv (ARB or NV) were loaded:
+												// GL 4.3 or ARB_framebuffer_no_attachments, and ARB or NV_sample_locations
 } glcaps_t;
 
 extern glcaps_t glcaps;
@@ -154,6 +176,24 @@ extern void * (APIENTRY *qglMapBufferRange) (GLenum target, glc_sizeiptr offset,
 extern void   (APIENTRY *qglGenVertexArrays) (GLsizei, GLuint *);
 extern void   (APIENTRY *qglDeleteVertexArrays) (GLsizei, const GLuint *);
 extern void   (APIENTRY *qglBindVertexArray) (GLuint);
+
+/* the framebuffer entry points: the first thirteen are part of the floor (a missing one refuses the driver, as every
+   entry point above); the last two only with sample_locations */
+extern void   (APIENTRY *qglGenFramebuffers) (GLsizei, GLuint *);
+extern void   (APIENTRY *qglDeleteFramebuffers) (GLsizei, const GLuint *);
+extern void   (APIENTRY *qglBindFramebuffer) (GLenum, GLuint);			// only GLT_Bind calls it
+extern void   (APIENTRY *qglFramebufferTexture2D) (GLenum, GLenum, GLenum, GLuint, GLint);
+extern void   (APIENTRY *qglFramebufferRenderbuffer) (GLenum, GLenum, GLenum, GLuint);
+extern GLenum (APIENTRY *qglCheckFramebufferStatus) (GLenum);
+extern void   (APIENTRY *qglBlitFramebuffer) (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+extern void   (APIENTRY *qglGenRenderbuffers) (GLsizei, GLuint *);
+extern void   (APIENTRY *qglDeleteRenderbuffers) (GLsizei, const GLuint *);
+extern void   (APIENTRY *qglBindRenderbuffer) (GLenum, GLuint);
+extern void   (APIENTRY *qglRenderbufferStorage) (GLenum, GLenum, GLsizei, GLsizei);
+extern void   (APIENTRY *qglRenderbufferStorageMultisample) (GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+extern void   (APIENTRY *qglGetMultisamplefv) (GLenum, GLuint, GLfloat *);
+extern void   (APIENTRY *qglFramebufferParameteri) (GLenum, GLenum, GLint);
+extern void   (APIENTRY *qglFramebufferSampleLocationsfv) (GLenum, GLuint, GLsizei, const GLfloat *);
 
 extern GLuint (APIENTRY *qglCreateShader) (GLenum type);
 extern void   (APIENTRY *qglShaderSource) (GLuint shader, GLsizei count, const glc_char **string, const GLint *length);
@@ -283,6 +323,34 @@ void  GLB_StreamCommit (glbuf_t *b);												// uploads what was allocated si
 void  GLB_Free (glbuf_t *b);
 void  GLB_FreeAll (void);															// vid_restart / shutdown
 void  GLB_ResetFrameStats (void);													// clears streamed_bytes and orphans
+
+/* ---- render targets (gl_target.c) ---------------------------------------------------------------------- */
+/*
+ * A render target is a colour texture and the framebuffer that draws into it. Every framebuffer binding in the renderer
+ * goes through GLT_Bind, so the layer knows the draw framebuffer (the audit compares GL's with it), and a change of it
+ * flushes the quad queue first.
+ */
+typedef struct {
+	unsigned	fbo;			// 0: none made
+	unsigned	texture;		// its colour texture
+	int			width, height;
+} gltarget_t;
+
+qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter);
+								// a colour texture clamped to its edges, and its framebuffer; false, with nothing made and
+								// the GL error cleared, when GL refuses (the caller says why)
+void     GLT_Free (gltarget_t *t);						// t zeroed; a zeroed t is ignored
+void     GLT_Bind (GLenum which, unsigned fbo);		// GLC_FRAMEBUFFER, GLC_READ_FRAMEBUFFER or GLC_DRAW_FRAMEBUFFER; 0 the
+														// window. Flushes the queue first when the draw framebuffer changes
+unsigned GLT_DrawBound (void);							// the draw framebuffer as GLT_Bind left it
+void     GLT_Copy (unsigned from, unsigned to, int x, int y, int width, int height);
+								// the colour of that rectangle, at the same place in both (so a multisampled window is
+								// resolved); flushes the queue first; the draw and read bindings are as they were after it
+void     GLT_PlainState (void);	// depth test, blending, culling, scissor and the alpha test off, every colour channel
+								// written: the state of a full-screen draw that replaces the picture
+void     GLT_DrawFullScreen (void);	// draws two triangles covering the viewport with the bound program: clip-space x, y
+									// in attribute 0, 0 to 1 from the bottom left in kp_TexCoord0
+void     GLT_Shutdown (void);		// frees the full-screen buffer; the window is bound
 
 /* ---- programs -------------------------------------------------------------------------------------------- */
 

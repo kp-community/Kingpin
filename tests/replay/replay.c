@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #define MAX_HANDLES		8192
 #define PALETTE_SIZE	768
 #define MAX_QUAD_VERTS	65536		// the most q2d lines one Draw2DQuads takes
+#define MAX_RGBA_SIDE	4096		// the widest and tallest RegisterImageRGBA whose rgba lines the replay reads
 
 typedef struct
 {
@@ -52,6 +53,8 @@ static particle_t		*ps, *wps;
 static lightpaint_t		*lps;
 static r2dvert_t		*quad_verts;	// the q2d lines read since the last Draw2DQuads
 static int				num_quad_verts;
+static byte				*rgba_pixels;	// the rgba lines read since the last RegisterImageRGBA, MAX_RGBA_SIDE * 4 bytes a row
+static int				rgba_rows, rgba_row_bytes;	// how many rows came, and the bytes of each
 static void				*ents_block;	// --guard: the entities' pages
 
 // the indexed data lines of the next call, grown as lines arrive: anim (SetEntityAnims), and pp, pose and pref
@@ -293,6 +296,33 @@ static void ReadQuadVert (const char *line)
 	quad_verts[i] = (r2dvert_t){ f[0], f[1], f[2], f[3], { f[4], f[5], f[6], f[7] } };
 }
 
+// "rgba <row> <hex>": a row of the next RegisterImageRGBA's pixels, from the top; every row the same length
+static void ReadRgbaRow (const char *line)
+{
+	char	*hex;
+	int		row = (int)strtol (line + 5, &hex, 10), bytes, k;
+
+	while (*hex == ' ')
+		hex++;
+	bytes = (int)strlen (hex) / 2;
+	if (row < 0 || row >= MAX_RGBA_SIDE || bytes > MAX_RGBA_SIDE * 4 || (rgba_rows && bytes != rgba_row_bytes))
+	{
+		printf ("line %d: rgba row %d of %d bytes does not fit the image\n", rec_line + 1, row, bytes);
+		return;
+	}
+	if (!rgba_pixels && !(rgba_pixels = malloc ((size_t)MAX_RGBA_SIDE * MAX_RGBA_SIDE * 4)))
+		return;
+	for (k = 0; k < bytes; k++)
+	{
+		char	h[3] = { hex[2 * k], hex[2 * k + 1], 0 };
+
+		rgba_pixels[(size_t)row * bytes + k] = (byte)strtoul (h, NULL, 16);
+	}
+	rgba_row_bytes = bytes;
+	if (row >= rgba_rows)
+		rgba_rows = row + 1;
+}
+
 static void ReadFrameData (const char *l)
 {
 	if (RR_StartsWith (l, "refdef "))
@@ -315,6 +345,8 @@ static void ReadFrameData (const char *l)
 		ReadListItem (l, rr_anim_fields, &anims);
 	else if (RR_StartsWith (l, "q2d "))
 		ReadQuadVert (l);
+	else if (RR_StartsWith (l, "rgba "))
+		ReadRgbaRow (l);
 	else if (RR_StartsWith (l, "pp "))
 		ReadListItem (l, rr_pose_piece_fields, &pose_pieces);
 	else if (RR_StartsWith (l, "pose "))
@@ -637,6 +669,23 @@ static void Draw2DQuads (const call_t *c)
 	num_quad_verts = 0;
 }
 
+// "RegisterImageRGBA <name> <width> <height> <flags> [null] -> <handle>" with the rgba lines read before it (null: rgba
+// NULL). A size the lines cannot hold is passed with no pixels behind it, for the renderer to refuse before reading
+static void RegisterImageRGBA (const call_t *c)
+{
+	static byte	none[4];
+	int			w = IArg (c, 3), h = IArg (c, 4);
+	const byte	*rgba = rgba_pixels ? rgba_pixels : none;
+
+	if (c->arrow > 6 && !Arg (c, 6))
+		rgba = NULL;
+	else if (w > 0 && h > 0 && w <= MAX_RGBA_SIDE && h <= MAX_RGBA_SIDE && (rgba_rows != h || rgba_row_bytes != w * 4))
+		Rec_Mismatch ("RegisterImageRGBA %d x %d: %d rgba lines of %d bytes", w, h, rgba_rows, rgba_row_bytes);
+	if (re.RegisterImageRGBA)
+		Register (RR_IMAGE, re.RegisterImageRGBA (Arg (c, 2), w, h, rgba, UArg (c, 5)), c);
+	rgba_rows = rgba_row_bytes = 0;
+}
+
 // ---- entity poses (rpose.h) ----
 
 #define MAX_POSED_MODELS	8
@@ -919,6 +968,8 @@ static qboolean PlayExtended (const call_t *c)
 	}
 	else if (!strcmp (c->name, "Draw2DQuads"))
 		Draw2DQuads (c);
+	else if (!strcmp (c->name, "RegisterImageRGBA"))
+		RegisterImageRGBA (c);
 	else if (!strcmp (c->name, "DrawCharStyle"))
 	{
 		if (re.DrawCharStyle)

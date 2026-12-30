@@ -40,6 +40,22 @@ void   (APIENTRY *qglGenVertexArrays) (GLsizei, GLuint *);
 void   (APIENTRY *qglDeleteVertexArrays) (GLsizei, const GLuint *);
 void   (APIENTRY *qglBindVertexArray) (GLuint);
 
+void   (APIENTRY *qglGenFramebuffers) (GLsizei, GLuint *);
+void   (APIENTRY *qglDeleteFramebuffers) (GLsizei, const GLuint *);
+void   (APIENTRY *qglBindFramebuffer) (GLenum, GLuint);
+void   (APIENTRY *qglFramebufferTexture2D) (GLenum, GLenum, GLenum, GLuint, GLint);
+void   (APIENTRY *qglFramebufferRenderbuffer) (GLenum, GLenum, GLenum, GLuint);
+GLenum (APIENTRY *qglCheckFramebufferStatus) (GLenum);
+void   (APIENTRY *qglBlitFramebuffer) (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+void   (APIENTRY *qglGenRenderbuffers) (GLsizei, GLuint *);
+void   (APIENTRY *qglDeleteRenderbuffers) (GLsizei, const GLuint *);
+void   (APIENTRY *qglBindRenderbuffer) (GLenum, GLuint);
+void   (APIENTRY *qglRenderbufferStorage) (GLenum, GLenum, GLsizei, GLsizei);
+void   (APIENTRY *qglRenderbufferStorageMultisample) (GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+void   (APIENTRY *qglGetMultisamplefv) (GLenum, GLuint, GLfloat *);
+void   (APIENTRY *qglFramebufferParameteri) (GLenum, GLenum, GLint);
+void   (APIENTRY *qglFramebufferSampleLocationsfv) (GLenum, GLuint, GLsizei, const GLfloat *);
+
 GLuint (APIENTRY *qglCreateShader) (GLenum);
 void   (APIENTRY *qglShaderSource) (GLuint, GLsizei, const glc_char **, const GLint *);
 void   (APIENTRY *qglCompileShader) (GLuint);
@@ -166,6 +182,38 @@ static void GLC_ClearErrors (void)
 		;
 }
 
+// Loads the framebuffer entry points OpenGL 3.3 makes core; returns how many are missing. The two that set sample
+// locations are loaded only when the version or the extensions have them (glcaps.sample_locations).
+static int GLC_LoadFramebufferEntryPoints (void)
+{
+	int		missing = 0;
+
+	LOAD (qglGenFramebuffers, "glGenFramebuffers");
+	LOAD (qglDeleteFramebuffers, "glDeleteFramebuffers");
+	LOAD (qglBindFramebuffer, "glBindFramebuffer");
+	LOAD (qglFramebufferTexture2D, "glFramebufferTexture2D");
+	LOAD (qglFramebufferRenderbuffer, "glFramebufferRenderbuffer");
+	LOAD (qglCheckFramebufferStatus, "glCheckFramebufferStatus");
+	LOAD (qglBlitFramebuffer, "glBlitFramebuffer");
+	LOAD (qglGenRenderbuffers, "glGenRenderbuffers");
+	LOAD (qglDeleteRenderbuffers, "glDeleteRenderbuffers");
+	LOAD (qglBindRenderbuffer, "glBindRenderbuffer");
+	LOAD (qglRenderbufferStorage, "glRenderbufferStorage");
+	LOAD (qglRenderbufferStorageMultisample, "glRenderbufferStorageMultisample");
+	LOAD (qglGetMultisamplefv, "glGetMultisamplefv");
+	qglFramebufferParameteri = NULL;
+	qglFramebufferSampleLocationsfv = NULL;
+	if (!GLC_Version (4, 3) && !GLC_Extension ("GL_ARB_framebuffer_no_attachments"))
+		return missing;
+	*(void **) &qglFramebufferParameteri = QGL_GetProcAddress ("glFramebufferParameteri");
+	if (GLC_Extension ("GL_ARB_sample_locations"))
+		*(void **) &qglFramebufferSampleLocationsfv = QGL_GetProcAddress ("glFramebufferSampleLocationsfvARB");
+	else if (GLC_Extension ("GL_NV_sample_locations"))
+		*(void **) &qglFramebufferSampleLocationsfv = QGL_GetProcAddress ("glFramebufferSampleLocationsfvNV");
+	glcaps.sample_locations = qglFramebufferParameteri && qglFramebufferSampleLocationsfv;
+	return missing;
+}
+
 // Loads the entry points OpenGL 3.3 makes core, by their core names; returns how many are missing.
 static int GLC_LoadEntryPoints (void)
 {
@@ -214,6 +262,7 @@ static int GLC_LoadEntryPoints (void)
 	LOAD (qglGetVertexAttribiv, "glGetVertexAttribiv");
 	LOAD (qglActiveTexture, "glActiveTexture");
 	LOAD (qglGetIntegeri_v, "glGetIntegeri_v");
+	missing += GLC_LoadFramebufferEntryPoints ();
 	return missing;
 }
 
@@ -297,6 +346,7 @@ void GLC_Shutdown (void)
 		GLV_Reset ();		// leaves no program bound and, outside a core context, no arrays or buffers
 		GLV_Shutdown ();
 		GLQ_Shutdown ();
+		GLT_Shutdown ();
 		GLF_Shutdown ();
 		GLP_FreeAll ();
 		// buffers a part of the renderer did not free itself

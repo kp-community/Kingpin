@@ -282,6 +282,23 @@ class Scene:
     def missing_skin(self, name: str) -> None:
         self.x(f"RegisterSkin {q(name)} -> 0")
 
+    def image_rgba(
+        self, name: str | None, width: int, height: int, rgba: bytes | None, flags: int = 0, *, made: bool = True
+    ) -> str:
+        """RegisterImageRGBA: an rgba line for each row of the pixels (width x height x 4 bytes, rows from the top),
+        then the call; name or rgba None is sent as NULL. made: the renderer returns an image (a new handle), or NULL"""
+        if rgba is not None:
+            row = width * 4
+            for k in range(len(rgba) // row if row > 0 else 0):
+                self.line(f"rgba {k} {rgba[k * row : (k + 1) * row].hex()}")
+        args = f"{q(name) if name is not None else 'null'} {width} {height} {flags}" + (" null" if rgba is None else "")
+        if not made:
+            self.x(f"RegisterImageRGBA {args} -> 0")
+            return "0"
+        self.handles += 1
+        self.x(f"RegisterImageRGBA {args} -> i{self.handles}")
+        return f"i{self.handles}"
+
     def model_skin(self, handle: str, name: str) -> None:
         self.x(f"RegisterModelSkin {handle} {q(name)}")
 

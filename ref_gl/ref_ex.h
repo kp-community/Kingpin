@@ -170,6 +170,10 @@ typedef struct
 // DrawCharStyle styles
 #define R2D_CHAR_ITALIC			0x00000001	// slanted: the character's top edge is moved right by a quarter of its height
 
+// RegisterImageRGBA flags
+#define RIMG_SKIN				0x00000001	// mipmapped and filtered as a model skin; otherwise as a 2D picture
+#define RIMG_REPEAT				0x00000002	// the image repeats beyond its edges; otherwise its edge texels
+
 typedef struct refexport_s
 {
 	int			size;				// set by the engine before the call (its sizeof); the renderer fills no byte past it
@@ -224,6 +228,13 @@ typedef struct refexport_s
 	// cannot use (or whose frames do not include frame and old frame) gives no joins, never a refusal of the points; there are
 	// no joins when a model is named twice or is the asked model, or when the points of the body's models together pass 32768
 	int		(*ModelPosePoints) (const rpose_query_t *query, rpose_points_t *out);
+	// Makes an image from pixels: rgba is width x height x 4 bytes, rows from the top; the renderer keeps none of it.
+	// name is the image's key (5 to MAX_QPATH - 1 characters, never opened as a file): RegisterSkin, DrawPic with "/"
+	// before it and a post pass find it as any image. Called again with the name, it remakes the image under the same
+	// handle. Freed by FreeImages; with RIMG_SKIN also by a registration that does not touch it. NULL, with one
+	// developer line, for a bad argument, the name of an image loaded from a file, a side above the renderer's limit
+	// (1024 is always accepted) or no room.
+	struct image_s	*(*RegisterImageRGBA) (const char *name, int width, int height, const unsigned char *rgba, unsigned flags);
 } refexport_t;
 
 typedef struct refimport_s

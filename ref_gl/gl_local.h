@@ -61,6 +61,7 @@ float	frand (void);				// 0 to 1
 #include "qgl.h"
 
 #include "ref_version.h"
+#include "kppost.h"		// the renderer's extension points: a module's renderer part includes them through this header
 
 // up / down
 #define	PITCH	0
@@ -131,6 +132,7 @@ typedef struct image_s
 	struct image_s	*tint;				// pictures: the cached brightness copy used by Draw_PicColor (freed with this image), or NULL
 	struct image_s	*tint_of;			// a brightness copy: the picture it was made from
 	qboolean	pending;				// r_async: the file is being loaded on the loader thread; texnum is the missing-texture picture's, width and height are the file's
+	qboolean	from_pixels;			// made by RegisterImageRGBA: called again with the name, it is made again in place
 } image_t;
 
 #define		MAX_GLTEXTURES	1024
@@ -437,12 +439,14 @@ msurface_t **OVL_AlphaSorted (int *n);		// the group back to front (handed over 
 int OVL_DrawAlpha (msurface_t *s);			// a water surface of the overlay in the translucent pass (lit); 0 = not one
 int OVL_Fog (float *color, float *density);	// the overlay's fog: 0 the map's own, 1 color / density, 2 off
 int OVL_Bloom (float *v);			// the overlay's asset.extras.kingpin.bloom over v (strength, threshold, radius); 0 none
-int OVL_DrawEmissive (void (*color) (const float *rgb));	// this frame's visible emissive overlay surfaces (the bloom's source)
+int OVL_DrawEmissive (void (*color) (const float *rgb), void (*polygon) (const glpoly_t *p));
+									// this frame's visible emissive overlay surfaces (the bloom's source): each
+									// material's colour, then its polygons
 // the post-frame pipeline (gl_post.c)
 #include "gl_clarity.h"
 void POST_Register (void);			// R_Register: cvars r_post, r_bloom, r_bloom_strength / _threshold / _radius
 void POST_Begin (void);				// R_RenderView, before the view is drawn: the offscreen frame bound when an effect needs it
-void POST_End (void);				// R_RenderView, after R_Flash: resolve, bloom, composite into the window
+void POST_End (void);				// R_RenderView, after R_Flash: the view's bloom and composite, then the modules' view passes
 void POST_Shutdown (void);			// R_Shutdown, context current
 unsigned int POST_SceneFramebuffer (void);	// the framebuffer the 3D view is drawn into (0: the window)
 void OVL_DrawRelief (void);					// the frame's relief surfaces (normal maps lit by the overlay's lamps), after RW_Flush
@@ -693,6 +697,8 @@ void	GL_ShutdownImages (void);
 
 void	GL_FreeUnusedImages (void);
 void	GL_FreeImages (void);	// refexport slot 39
+image_t	*GL_RegisterImageRGBA (const char *name, int width, int height, const unsigned char *rgba, unsigned flags);
+								// refexport_t.RegisterImageRGBA (ref_ex.h)
 extern cvar_t	*r_async;						// 1: images (but pictures) load on a thread, except while a map registers
 void	GL_ImageAsyncUpdate (void);				// R_BeginFrame: uploads what the loader thread has finished
 void	GL_ImageAsyncRegistering (qboolean on);	// images load at once while the renderer starts (R_Init) or a map registers
@@ -815,6 +821,7 @@ void	Draw_NoteChar (int x, int y, int ch);
 void	Draw_ScoreChar (int x, int y, int num, const float *color, float scale, float alpha);
 
 void	R_EndFrame (void);
+void	R_FinishPicture (void);	// draws what ends the frame's picture, once a frame: before its first read and the swap
 void	SPR_Spawn (int type, int flags, vec3_t origin, vec3_t dir, int extra, float life, float alpha_start, float alpha_end,
 			float fade_time, float width_start, float width_end, float height_start, float height_end);
 

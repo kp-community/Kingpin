@@ -4277,13 +4277,12 @@ int OVL_Fog (float *color, float *density)
 }
 
 /*
-OVL_DrawEmissive (gl_post.c): this frame's visible surfaces of emissive materials, each polygon drawn with glBegin; color is called
-with the material's glow (its display colour x the emission's magnitude) before its surfaces. Returns the number drawn. The caller has the view's
-matrices and its program bound.
+OVL_DrawEmissive (gl_post.c): this frame's visible surfaces of emissive materials. color is called with a material's glow (its display
+colour x the emission's magnitude) before its surfaces, polygon with each of their polygons. Returns the number of surfaces.
 */
-int OVL_DrawEmissive (void (*color) (const float *rgb))
+int OVL_DrawEmissive (void (*color) (const float *rgb), void (*polygon) (const glpoly_t *p))
 {
-	int			i, k, last = -1;
+	int			i, last = -1;
 	glpoly_t	*p;
 
 	if (!ovl.active || ovl.model != r_worldmodel || !ovl.eq)
@@ -4299,12 +4298,7 @@ int OVL_DrawEmissive (void (*color) (const float *rgb))
 			last = m;
 		}
 		for (p = s->polys; p; p = p->next)
-		{
-			qglBegin (GL_POLYGON);
-			for (k = 0; k < p->numverts; k++)
-				qglVertex3fv (p->verts[k]);
-			qglEnd ();
-		}
+			polygon (p);
 	}
 	return ovl.neq;
 }

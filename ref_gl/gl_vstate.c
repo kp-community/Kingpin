@@ -439,10 +439,9 @@ static void Audit_Target (const char *where)
 	float            depth_near = gldepthmin, depth_far = gldepthmax;
 	GLenum           src, dst;
 	int              i;
-	unsigned         frame = POST_SceneFramebuffer ();
 
-	Audit_Int (where, "the draw framebuffer", Audit_GetInt (GLC_DRAW_FRAMEBUFFER_BINDING), (int) frame);
-	if (!frame && !gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
+	Audit_Int (where, "the draw framebuffer", Audit_GetInt (GLC_DRAW_FRAMEBUFFER_BINDING), (int) GLT_DrawBound ());
+	if (!GLT_DrawBound () && !gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
 		Audit_Int (where, "the draw buffer", Audit_GetInt (GL_DRAW_BUFFER), GL_BACK);
 	GLS_BlendFunc (&src, &dst);
 	Audit_Int (where, "the blend source factor", Audit_GetInt (GLC_BLEND_SRC_RGB), (int) src);

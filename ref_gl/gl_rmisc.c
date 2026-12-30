@@ -235,7 +235,7 @@ void GL_ScreenShot_f (void)
 	if (!pixels)
 		return;
 
-	GLQ_Flush ();
+	R_FinishPicture ();
 	qglPixelStorei (GL_PACK_ALIGNMENT, 1);
 	qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
 

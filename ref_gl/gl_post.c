@@ -315,7 +315,7 @@ static int POST_Fail (const char *what, GLenum err)
 {
 	ri.Con_Printf (PRINT_ALL, "post effects: %s (GL error 0x%x): bloom off, the frame is drawn as before until vid_restart\n", what, err);
 	post.failed = 1;
-	pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
+	GLT_Bind (PGL_FRAMEBUFFER, 0);
 	POST_UnitsDone ();
 	POST_FreeScene ();
 	POST_FreeLevels ();
@@ -351,13 +351,13 @@ static int POST_Scene (void)
 		POST_TexParams (GL_NEAREST);
 		POST_UnitsDone ();
 		pglGenFramebuffers (1, &post.rfbo);
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.rfbo);
+		GLT_Bind (PGL_FRAMEBUFFER, post.rfbo);
 		pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.tex, 0);
 		if ((err = qglGetError ()) != GL_NO_ERROR)
 			return POST_Fail ("the copy of the view could not be made (out of memory?)", err);
 		if (pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
 			return POST_Fail ("the copy framebuffer is incomplete", 0);
-		pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
+		GLT_Bind (PGL_FRAMEBUFFER, 0);
 		post.w = vid.width;
 		post.h = vid.height;
 		post.samples = samples;
@@ -382,7 +382,7 @@ static int POST_Scene (void)
 	POST_UnitsDone ();
 	pglGenFramebuffers (1, &post.fbo);
 	pglGenRenderbuffers (1, &post.rb_depth);
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.fbo);
+	GLT_Bind (PGL_FRAMEBUFFER, post.fbo);
 	pglBindRenderbuffer (PGL_RENDERBUFFER, post.rb_depth);
 	if (samples)
 	{
@@ -399,10 +399,10 @@ static int POST_Scene (void)
 			GLfloat	loc[64];
 			int		k;
 
-			pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
+			GLT_Bind (PGL_FRAMEBUFFER, 0);
 			for (k = 0; k < samples; k++)
 				pglGetMultisamplefv (PGL_SAMPLE_LOCATION, k, loc + 2 * k);
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.fbo);
+			GLT_Bind (PGL_FRAMEBUFFER, post.fbo);
 			if (qglGetError () == GL_NO_ERROR)
 			{
 				pglFramebufferParameteri (PGL_FRAMEBUFFER, PGL_PROGRAMMABLE_LOCATIONS, GL_TRUE);
@@ -424,11 +424,11 @@ static int POST_Scene (void)
 		return POST_Fail ("the offscreen frame is incomplete", 0);
 	// the resolve target (multisampled), or the frame itself again (single-sampled: tex is its colour; rfbo then only marks "made")
 	pglGenFramebuffers (1, &post.rfbo);
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.rfbo);
+	GLT_Bind (PGL_FRAMEBUFFER, post.rfbo);
 	pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.tex, 0);
 	if (pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
 		return POST_Fail ("the resolve framebuffer is incomplete", 0);
-	pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
+	GLT_Bind (PGL_FRAMEBUFFER, 0);
 	post.w = vid.width;
 	post.h = vid.height;
 	post.samples = samples;
@@ -472,14 +472,14 @@ static int POST_Levels (int vw, int vh)
 			qglTexImage2D (GL_TEXTURE_2D, 0, PGL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 		POST_TexParams (GL_LINEAR);
 		pglGenFramebuffers (1, &post.bfbo[i]);
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[i]);
+		GLT_Bind (PGL_FRAMEBUFFER, post.bfbo[i]);
 		pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.btex[i], 0);
 		if (pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
 			return POST_Fail ("a bloom level framebuffer is incomplete", 0);
 		post.nlevels = i;
 	}
 	POST_UnitsDone ();
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.active ? post.fbo : 0);
+	GLT_Bind (PGL_FRAMEBUFFER, post.active ? post.fbo : 0);
 	if ((err = qglGetError ()) != GL_NO_ERROR)
 		return POST_Fail ("the bloom levels could not be made", err);
 	if (!post.nlevels)
@@ -569,6 +569,16 @@ static void POST_EmisColor (const float *rgb)
 	GLP_Set3fv (&post.emis, post.emis_col, c);
 }
 
+static void POST_EmisPolygon (const glpoly_t *p)
+{
+	int		k;
+
+	qglBegin (GL_POLYGON);
+	for (k = 0; k < p->numverts; k++)
+		qglVertex3fv (p->verts[k]);
+	qglEnd ();
+}
+
 /*
 The emissive source: the scene's depth copied (resolved) out of the frame it was drawn into, scaled to level 1, and the overlay's
 visible emissive surfaces drawn into level 1 on top of the thresholded scene, depth-tested, added. The bulb's glow then follows its emission
@@ -591,7 +601,7 @@ static void POST_Emissive (GLuint src)
 			pglGenRenderbuffers (1, &post.rdepth);
 			pglBindRenderbuffer (PGL_RENDERBUFFER, post.rdepth);
 			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, post.w, post.h);
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.rfbo);
+			GLT_Bind (PGL_FRAMEBUFFER, post.rfbo);
 			pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_ATTACHMENT, PGL_RENDERBUFFER, post.rdepth);
 		}
 		if (!post.bdepth)
@@ -599,7 +609,7 @@ static void POST_Emissive (GLuint src)
 			pglGenRenderbuffers (1, &post.bdepth);
 			pglBindRenderbuffer (PGL_RENDERBUFFER, post.bdepth);
 			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, post.bw[1], post.bh[1]);
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
+			GLT_Bind (PGL_FRAMEBUFFER, post.bfbo[1]);
 			pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_ATTACHMENT, PGL_RENDERBUFFER, post.bdepth);
 		}
 		pglBindRenderbuffer (PGL_RENDERBUFFER, 0);
@@ -613,20 +623,20 @@ static void POST_Emissive (GLuint src)
 	}
 	while (qglGetError () != GL_NO_ERROR)
 		;
-	pglBindFramebuffer (PGL_READ_FRAMEBUFFER, src);
-	pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.rfbo);
+	GLT_Bind (PGL_READ_FRAMEBUFFER, src);
+	GLT_Bind (PGL_DRAW_FRAMEBUFFER, post.rfbo);
 	pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-	pglBindFramebuffer (PGL_READ_FRAMEBUFFER, post.rfbo);
-	pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.bfbo[1]);
+	GLT_Bind (PGL_READ_FRAMEBUFFER, post.rfbo);
+	GLT_Bind (PGL_DRAW_FRAMEBUFFER, post.bfbo[1]);
 	pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, 0, 0, post.bw[1], post.bh[1], GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 	if ((err = qglGetError ()) != GL_NO_ERROR)
 	{
 		ri.Con_Printf (PRINT_ALL, "post effects: the scene's depth could not be copied (GL error 0x%x): bulbs glow by their display value only\n", err);
 		post.emis_failed = 1;
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
+		GLT_Bind (PGL_FRAMEBUFFER, post.bfbo[1]);
 		return;
 	}
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
+	GLT_Bind (PGL_FRAMEBUFFER, post.bfbo[1]);
 	R_SetupGL (r_farplane);					// the view's projection and modelview (R_Flash left 2D ones); its viewport is replaced
 	qglViewport (0, 0, post.bw[1], post.bh[1]);
 	qglGetBooleanv (GL_DEPTH_WRITEMASK, &dm);
@@ -641,7 +651,7 @@ static void POST_Emissive (GLuint src)
 	GLP_Use (&post.emis);
 	GLP_Set1f (&post.emis, post.emis_fogon, GLS_FogOn () ? 1.0f : 0.0f);
 	post_emis_scale = post.emissive;
-	OVL_DrawEmissive (POST_EmisColor);
+	OVL_DrawEmissive (POST_EmisColor, POST_EmisPolygon);
 	qglDisable (GL_BLEND);
 	qglDisable (GL_POLYGON_OFFSET_FILL);
 	qglDepthMask (dm);
@@ -736,7 +746,7 @@ void POST_Begin (void)
 	post.active = 1;
 	if (post.mode == 0)
 		return;					// the window stays the target
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.fbo);
+	GLT_Bind (PGL_FRAMEBUFFER, post.fbo);
 	// the window got R_Clear in R_BeginFrame (gl_ztrick is off here): the same for this frame
 	{
 		GLboolean	dm = GL_TRUE;
@@ -750,11 +760,9 @@ void POST_Begin (void)
 	}
 }
 
-/*
-POST_End (R_RenderView, after R_Flash): resolve, bloom, and the composite into the window's view rectangle. Leaves the window bound, no program, the
-blend function as it found it; R_SetGL2D follows.
-*/
-void POST_End (void)
+// resolve, bloom, and the composite into the window's view rectangle. Leaves the window bound, no program, the blend function
+// as it found it
+static void POST_Composite (void)
 {
 	GLenum	sb, db;
 	float	inv[2], v4[4];
@@ -769,14 +777,14 @@ void POST_End (void)
 	if (post.mode == 0)
 	{
 		// the view's rectangle out of the window (resolved when the window is multisampled)
-		pglBindFramebuffer (PGL_READ_FRAMEBUFFER, 0);
-		pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.rfbo);
+		GLT_Bind (PGL_READ_FRAMEBUFFER, 0);
+		GLT_Bind (PGL_DRAW_FRAMEBUFFER, post.rfbo);
 		pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 	}
 	else if (post.samples)
 	{
-		pglBindFramebuffer (PGL_READ_FRAMEBUFFER, post.fbo);
-		pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.rfbo);
+		GLT_Bind (PGL_READ_FRAMEBUFFER, post.fbo);
+		GLT_Bind (PGL_DRAW_FRAMEBUFFER, post.rfbo);
 		if (post.srgb)
 			qglEnable (PGL_FRAMEBUFFER_SRGB);
 		pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -811,7 +819,7 @@ void POST_End (void)
 			wsum = 1;
 
 		// 1: the prefilter, scene -> level 1
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
+		GLT_Bind (PGL_FRAMEBUFFER, post.bfbo[1]);
 		qglViewport (0, 0, post.bw[1], post.bh[1]);
 		GLP_Use (&post.pre);
 		GLP_Set1i (&post.pre, post.pre_src, 2);
@@ -831,7 +839,7 @@ void POST_End (void)
 		GLP_Set1i (&post.down, post.down_src, 2);
 		for (i = 1; i < n; i++)
 		{
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[i + 1]);
+			GLT_Bind (PGL_FRAMEBUFFER, post.bfbo[i + 1]);
 			qglViewport (0, 0, post.bw[i + 1], post.bh[i + 1]);
 			v4[0] = 1.0f / post.bw[i];
 			v4[1] = 1.0f / post.bh[i];
@@ -849,7 +857,7 @@ void POST_End (void)
 			GLP_Set1i (&post.up, post.up_src, 2);
 			for (i = n - 1; i >= 1; i--)
 			{
-				pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[i]);
+				GLT_Bind (PGL_FRAMEBUFFER, post.bfbo[i]);
 				qglViewport (0, 0, post.bw[i], post.bh[i]);
 				v4[0] = 1.0f / post.bw[i + 1];
 				v4[1] = 1.0f / post.bh[i + 1];
@@ -863,7 +871,7 @@ void POST_End (void)
 	}
 
 	// 4: the composite into the window's view rectangle
-	pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
+	GLT_Bind (PGL_FRAMEBUFFER, 0);
 	qglViewport (x0, y0, post.vwid, post.vhei);
 	v4[0] = (float)x0;
 	v4[1] = (float)y0;
@@ -912,11 +920,40 @@ void POST_End (void)
 	qglBlendFunc (sb, db);
 }
 
+// this view's area for the view passes; false for a scene without a world
+static qboolean POST_ViewFrame (kppostframe_t *view)
+{
+	if (!r_worldmodel || (r_newrefdef.rdflags & RDF_NOWORLDMODEL))
+		return false;
+	view->stage = KP_POST_VIEW;
+	view->x = r_newrefdef.x;
+	view->y = vid.height - r_newrefdef.y - r_newrefdef.height;
+	view->width = r_newrefdef.width;
+	view->height = r_newrefdef.height;
+	view->window_width = vid.width;
+	view->window_height = vid.height;
+	view->time = r_newrefdef.time;
+	return true;
+}
+
+/*
+POST_End (R_RenderView, after R_Flash): the view's own post effects, then the modules' view passes over it. R_SetGL2D follows.
+*/
+void POST_End (void)
+{
+	kppostframe_t	view;
+
+	POST_Composite ();
+	if (POST_ViewFrame (&view))
+		KP_PostPassesRun (&view);
+}
+
 /*
 POST_Shutdown (R_Shutdown, the context still current): the GL objects go; the programs are deleted by GLP_FreeAll (GLC_Shutdown), here forgotten.
 */
 void POST_Shutdown (void)
 {
+	KP_PostPassesClear ();
 	if (post.state > 0)
 	{
 		POST_FreeScene ();

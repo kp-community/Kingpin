@@ -470,16 +470,10 @@ static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4],
 
 /*
  * S8: the scene depth for soft effects. Once per frame, before the first effect path draws, when an effect of the install has `soft`:
- * glBlitFramebuffer of the view rectangle's depth from the window (multisampled or not) into a depth texture of an FBO. Needs GL 3.0 /
- * ARB_framebuffer_object; if the blit is refused (GL error), soft effects are drawn hard and the console says so once. While gl_ztrick
- * is set there is no copy and soft effects are drawn hard: eyez expects the depth range 0..1, which R_Clear then halves and reverses.
+ * glBlitFramebuffer of the view rectangle's depth from the window (multisampled or not) into a depth texture of an FBO. If the blit
+ * is refused (GL error), soft effects are drawn hard and the console says so once. While gl_ztrick is set there is no copy and soft
+ * effects are drawn hard: eyez expects the depth range 0..1, which R_Clear then halves and reverses.
  */
-static void	(APIENTRY *qglGenFramebuffers) (GLsizei, GLuint *);
-static void	(APIENTRY *qglBindFramebuffer) (GLenum, GLuint);
-static void	(APIENTRY *qglFramebufferTexture2D) (GLenum, GLenum, GLenum, GLuint, GLint);
-static GLenum (APIENTRY *qglCheckFramebufferStatus) (GLenum);
-static void	(APIENTRY *qglBlitFramebuffer) (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
-static void	(APIENTRY *qglDeleteFramebuffers) (GLsizei, const GLuint *);
 static int		fx_soft_state;			// 0 not tried, 1 ready, -1 not available
 static GLuint	fx_soft_fbo, fx_soft_tex;
 static int		fx_soft_w, fx_soft_h;
@@ -488,34 +482,8 @@ static int		fx_soft_valid;			// this frame's copy is usable
 static int		fx_soft_ztrick_said;
 static float	fx_soft_vp[4];
 
-#define FXGL_READ_FRAMEBUFFER	0x8CA8
-#define FXGL_DRAW_FRAMEBUFFER	0x8CA9
-#define FXGL_FRAMEBUFFER		0x8D40
-#define FXGL_DEPTH_ATTACHMENT	0x8D00
-#define FXGL_DEPTH_STENCIL		0x84F9
-#define FXGL_UNSIGNED_INT_24_8	0x84FA
-#define FXGL_DEPTH24_STENCIL8	0x88F0
-#define FXGL_FRAMEBUFFER_COMPLETE	0x8CD5
-
 static void FX_SoftInit (void)
 {
-	fx_soft_state = -1;
-	qglGenFramebuffers = NULL;
-	if (GLC_Version (3, 0) || GLC_Extension ("GL_ARB_framebuffer_object"))
-	{
-		*(void **)&qglGenFramebuffers = QGL_GetProcAddress ("glGenFramebuffers");
-		*(void **)&qglBindFramebuffer = QGL_GetProcAddress ("glBindFramebuffer");
-		*(void **)&qglFramebufferTexture2D = QGL_GetProcAddress ("glFramebufferTexture2D");
-		*(void **)&qglCheckFramebufferStatus = QGL_GetProcAddress ("glCheckFramebufferStatus");
-		*(void **)&qglBlitFramebuffer = QGL_GetProcAddress ("glBlitFramebuffer");
-		*(void **)&qglDeleteFramebuffers = QGL_GetProcAddress ("glDeleteFramebuffers");
-	}
-	if (!qglGenFramebuffers || !qglBindFramebuffer || !qglFramebufferTexture2D || !qglCheckFramebufferStatus || !qglBlitFramebuffer
-		|| !qglDeleteFramebuffers)
-	{
-		ri.Con_Printf (PRINT_ALL, "soft effects: no framebuffer objects (GL 3.0 / ARB_framebuffer_object): drawn hard\n");
-		return;
-	}
 	qglGenFramebuffers (1, &fx_soft_fbo);
 	qglGenTextures (1, &fx_soft_tex);
 	fx_soft_state = 1;
@@ -556,33 +524,33 @@ void FX_SoftCopy (void)
 	{
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 		qglBindTexture (GL_TEXTURE_2D, fx_soft_tex);
-		qglTexImage2D (GL_TEXTURE_2D, 0, FXGL_DEPTH24_STENCIL8, w, h, 0, FXGL_DEPTH_STENCIL, FXGL_UNSIGNED_INT_24_8, NULL);
+		qglTexImage2D (GL_TEXTURE_2D, 0, GLC_DEPTH24_STENCIL8, w, h, 0, GLC_DEPTH_STENCIL, GLC_UNSIGNED_INT_24_8, NULL);
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 		qglBindTexture (GL_TEXTURE_2D, gl_state.currenttextures[0]);
-		qglBindFramebuffer (FXGL_FRAMEBUFFER, fx_soft_fbo);
-		qglFramebufferTexture2D (FXGL_FRAMEBUFFER, FXGL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, fx_soft_tex, 0);
+		GLT_Bind (GLC_FRAMEBUFFER, fx_soft_fbo);
+		qglFramebufferTexture2D (GLC_FRAMEBUFFER, GLC_DEPTH_ATTACHMENT, GL_TEXTURE_2D, fx_soft_tex, 0);
 		qglDrawBuffer (GL_NONE);
 		qglReadBuffer (GL_NONE);
-		if (qglCheckFramebufferStatus (FXGL_FRAMEBUFFER) != FXGL_FRAMEBUFFER_COMPLETE)
+		if (qglCheckFramebufferStatus (GLC_FRAMEBUFFER) != GLC_FRAMEBUFFER_COMPLETE)
 		{
-			qglBindFramebuffer (FXGL_FRAMEBUFFER, POST_SceneFramebuffer ());
+			GLT_Bind (GLC_FRAMEBUFFER, POST_SceneFramebuffer ());
 			ri.Con_Printf (PRINT_ALL, "soft effects: the depth framebuffer is incomplete: drawn hard\n");
 			fx_soft_state = -1;
 			PROF_END (PROF_FXDEPTH);
 			return;
 		}
-		qglBindFramebuffer (FXGL_FRAMEBUFFER, POST_SceneFramebuffer ());
+		GLT_Bind (GLC_FRAMEBUFFER, POST_SceneFramebuffer ());
 		fx_soft_w = w;
 		fx_soft_h = h;
 	}
 	// the view may be drawn into the post pipeline's offscreen frame (POST_SceneFramebuffer); its depth is read there and it is bound back
-	qglBindFramebuffer (FXGL_READ_FRAMEBUFFER, POST_SceneFramebuffer ());
-	qglBindFramebuffer (FXGL_DRAW_FRAMEBUFFER, fx_soft_fbo);
+	GLT_Bind (GLC_READ_FRAMEBUFFER, POST_SceneFramebuffer ());
+	GLT_Bind (GLC_DRAW_FRAMEBUFFER, fx_soft_fbo);
 	qglBlitFramebuffer (x, y, x + w, y + h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-	qglBindFramebuffer (FXGL_FRAMEBUFFER, POST_SceneFramebuffer ());
+	GLT_Bind (GLC_FRAMEBUFFER, POST_SceneFramebuffer ());
 	if (!POST_SceneFramebuffer ())
 	{
 		qglDrawBuffer (GL_BACK);

@@ -2777,6 +2777,13 @@ void GL_FreeUnusedImages (void)
 }
 
 
+image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const unsigned char *rgba, unsigned flags)
+{
+	(void) name; (void) width; (void) height; (void) rgba; (void) flags;
+	return NULL;
+}
+
+
 /*
 ================
 GL_FreeImages
