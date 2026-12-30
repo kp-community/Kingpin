@@ -201,7 +201,7 @@ void GL_SelectTexture( GLenum texture )
 
 void GL_TexEnv( GLenum mode )
 {
-	static int lastmodes[2] = { -1, -1 };
+	static int lastmodes[GLP_TEXTURE_UNITS] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 
 	if ( mode != lastmodes[gl_state.currenttmu] )
 	{
@@ -217,11 +217,17 @@ void GL_SelectUnit0 (void)
 	gl_state.currenttmu = 0;
 }
 
-// After code that may have bound textures without GL_Bind: unit 0 active, and what units 0 and 1 hold is unknown.
+_Static_assert (sizeof (gl_state.currenttextures) / sizeof (gl_state.currenttextures[0]) == GLP_TEXTURE_UNITS,
+	"the texture cache has one entry for each unit");
+
+// After code that may have bound textures without GL_Bind: unit 0 active, and what every unit holds is unknown.
 void GL_ForgetBindings (void)
 {
+	int		unit;
+
 	GL_SelectUnit0 ();
-	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
+	for (unit = 0; unit < GLP_TEXTURE_UNITS; unit++)
+		gl_state.currenttextures[unit] = -1;
 }
 
 void GL_Bind (int texnum)
@@ -231,6 +237,20 @@ void GL_Bind (int texnum)
 	if ( gl_state.currenttextures[gl_state.currenttmu] == texnum)
 		return;
 	gl_state.currenttextures[gl_state.currenttmu] = texnum;
+	qglBindTexture (GL_TEXTURE_2D, texnum);
+}
+
+// Makes unit active and binds texnum there, both through the cache; the unit stays active.
+void GL_BindUnit (int unit, int texnum)
+{
+	if (unit != gl_state.currenttmu)
+	{
+		qglActiveTexture (GLC_TEXTURE0 + unit);
+		gl_state.currenttmu = unit;
+	}
+	if (gl_state.currenttextures[unit] == texnum)
+		return;
+	gl_state.currenttextures[unit] = texnum;
 	qglBindTexture (GL_TEXTURE_2D, texnum);
 }
 

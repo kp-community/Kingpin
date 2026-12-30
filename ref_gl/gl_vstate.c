@@ -291,8 +291,6 @@ static void Audit_NoBracket (void)
 #define AUDIT_MAX_LINES				4096	// distinct lines remembered; past that every line is written
 
 static unsigned audit_seen[AUDIT_MAX_LINES];	// hashes of the lines written so far (0: free slot)
-static int      remembered_units_known;
-static int      remembered_units[GLP_TEXTURE_UNITS];	// textures on units 2 and up when the last bracket closed
 
 static unsigned Audit_Hash (unsigned h, const char *s)
 {
@@ -410,8 +408,7 @@ static void Audit_ReadUnits (int *names)
 	qglActiveTexture (active);
 }
 
-// units 0 and 1 against GL_Bind's cache; the others have no cache, so each must hold what it held when the last bracket
-// closed, or nothing
+// every unit against the texture cache; a unit the cache does not know is skipped
 static void Audit_Textures (const char *where)
 {
 	int  names[GLP_TEXTURE_UNITS];
@@ -422,19 +419,11 @@ static void Audit_Textures (const char *where)
 	Audit_ReadUnits (names);
 	for (u = 0; u < GLP_TEXTURE_UNITS; u++)
 	{
-		int expected = u < 2 ? gl_state.currenttextures[u] : remembered_units[u];
-
-		if (expected < 0 || (u >= 2 && (!remembered_units_known || names[u] == 0)))
+		if (gl_state.currenttextures[u] < 0)
 			continue;
 		Com_sprintf (state, sizeof (state), "the texture on unit %i", u);
-		Audit_Int (where, state, names[u], expected);
+		Audit_Int (where, state, names[u], gl_state.currenttextures[u]);
 	}
-}
-
-static void Audit_RememberUnits (void)
-{
-	Audit_ReadUnits (remembered_units);
-	remembered_units_known = 1;
 }
 
 // Where the draw lands: the window's framebuffer, with the viewport, depth range and blend function the renderer set, the
@@ -598,13 +587,12 @@ void GLV_AuditInstall (void)
 	GLC_WRAP (ColorPointer); GLC_WRAP (NormalPointer); GLC_WRAP (TexEnvf); GLC_WRAP (TexEnvi);
 }
 
-// at the end of the outermost bracket: the textures on units 2 and up are remembered, then GL's state is checked
+// at the end of the outermost bracket, GL's state is checked
 static void Audit_BracketEnd (const char *where)
 {
 	char text[80];
 
 	Com_sprintf (text, sizeof (text), "end of %s", where);
-	Audit_RememberUnits ();
 	GLV_Audit (text);
 }
 
