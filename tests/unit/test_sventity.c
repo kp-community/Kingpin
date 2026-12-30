@@ -14,21 +14,24 @@ See the GNU General Public License for more details.
 */
 // unit tests of the table of the entity extension (server/sv_entity.c, game/kp_entity.h). The extension list is a
 // fake here: SV_RegisterExtension records each registration, and SV_ExtensionRequested answers a flag the test sets.
-// The calls are stand-ins that count their calls and keep their arguments (unit.sventdir tests the real ones).
+// The seven calls are stand-ins that count their calls and keep their arguments (unit.sventdir and unit.entshape test
+// the real ones).
 //
 // Partitions (function, partition, case):
 //
-//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; every call present         registered
-//                       a table cut short before a call: that call and the later ones absent;   cut_short
+//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; all seven calls present        registered
+//                       a size that ends inside call k or just before it (call k at k pointers,     cut_short
+//                       k = 1 to 7): the calls before k present, k and the later ones absent;
 //                       size 0 and -1: none
-//                       each member reaches its call with its arguments and returns its status  members
-//   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1     used
+//                       each of the seven members reaches its call with its arguments and returns   members
+//                       its status
+//   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1         used
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
 #include "../../server/sv_entity.h"
 
-#define COUNT(a)	((int)(sizeof(a) / sizeof((a)[0])))
+#define ENTITY_CALLS	7		// the table's calls, in its order
 
 static int				registrations;		// SV_RegisterExtension's calls, and the last one's arguments
 static const char		*registered_name;
@@ -36,12 +39,15 @@ static const void		*registered_table;
 static qboolean			requested;			// what SV_ExtensionRequested answers
 static const char		*requested_name;	// the name it was last asked for
 
-// the last stand-in called: which, and its arguments
+// the stand-ins' calls, and the last one's arguments
 static struct
 {
-	int		calls;
-	int32_t	entity;
-	float	yaw, pitch;
+	int					calls;
+	int32_t				entity, other, contentmask;
+	float				yaw, pitch, radius;
+	const float			*first, *second;	// mins and maxs, centre, end
+	int32_t				*touching;
+	kp_trace_draft1_t	*out;
 } called;
 
 void SV_RegisterExtension (const char *name, const void *table)
@@ -75,26 +81,45 @@ int32_t KP_EXT_CALL SV_DirectionClear (int32_t entity)
 
 int32_t KP_EXT_CALL SV_ShapeSetBox (int32_t entity, const float *mins, const float *maxs)
 {
+	called.calls++;
+	called.entity = entity;
+	called.first = mins;
+	called.second = maxs;
 	return 13;
 }
 
 int32_t KP_EXT_CALL SV_ShapeSetBall (int32_t entity, const float *centre, float radius)
 {
+	called.calls++;
+	called.entity = entity;
+	called.first = centre;
+	called.radius = radius;
 	return 14;
 }
 
 int32_t KP_EXT_CALL SV_ShapeClear (int32_t entity)
 {
+	called.calls++;
+	called.entity = entity;
 	return 15;
 }
 
 int32_t KP_EXT_CALL SV_ShapeTouching (int32_t entity, int32_t other, int32_t *touching)
 {
+	called.calls++;
+	called.entity = entity;
+	called.other = other;
+	called.touching = touching;
 	return 16;
 }
 
 int32_t KP_EXT_CALL SV_ShapeSweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out)
 {
+	called.calls++;
+	called.entity = entity;
+	called.first = end;
+	called.contentmask = contentmask;
+	called.out = out;
 	return 17;
 }
 
@@ -105,7 +130,33 @@ static const kp_entity_draft1_t *Table (void)
 	return registered_table;
 }
 
-// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and every call is there
+// which of the seven calls table has, in the table's order
+static void Has (const kp_entity_draft1_t *table, qboolean has[ENTITY_CALLS])
+{
+	has[0] = KP_ENTITY_HAS (table, DirectionSet);
+	has[1] = KP_ENTITY_HAS (table, DirectionClear);
+	has[2] = KP_ENTITY_HAS (table, ShapeSetBox);
+	has[3] = KP_ENTITY_HAS (table, ShapeSetBall);
+	has[4] = KP_ENTITY_HAS (table, ShapeClear);
+	has[5] = KP_ENTITY_HAS (table, ShapeTouching);
+	has[6] = KP_ENTITY_HAS (table, ShapeSweep);
+}
+
+// checks that table has the calls before call k (1 to 7) and none from it on
+static void HasBefore (const kp_entity_draft1_t *table, int k)
+{
+	qboolean	has[ENTITY_CALLS];
+	int			i;
+
+	Has (table, has);
+	for (i = 0; i < ENTITY_CALLS; i++)
+	{
+		TEST_CHECK (has[i] == (i + 1 < k));
+		TEST_MSG ("size %d: call %d", (int)table->size, i + 1);
+	}
+}
+
+// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and all seven calls are there
 static void test_registered (void)
 {
 	const kp_entity_draft1_t	*t;
@@ -118,48 +169,38 @@ static void test_registered (void)
 	TEST_CHECK (registrations == 1 && registered_name && !strcmp (registered_name, KP_ENTITY_DRAFT1));
 	TEST_ASSERT (t != NULL);
 	TEST_CHECK (t->size == (int32_t)sizeof(kp_entity_draft1_t));
-	TEST_CHECK (KP_ENTITY_HAS (t, DirectionSet) && t->DirectionSet);
-	TEST_CHECK (KP_ENTITY_HAS (t, DirectionClear) && t->DirectionClear);
+	HasBefore (t, ENTITY_CALLS + 1);
+	TEST_CHECK (t->DirectionSet && t->DirectionClear);
+	TEST_CHECK (t->ShapeSetBox && t->ShapeSetBall && t->ShapeClear && t->ShapeTouching && t->ShapeSweep);
 }
 
-// a call's place in the table: the offset of its first byte and of the byte after its last
-#define CUT_AT(member)	{ offsetof (kp_entity_draft1_t, member), \
-	offsetof (kp_entity_draft1_t, member) + sizeof(((kp_entity_draft1_t *)0)->member) }
-
-// a table whose size ends inside a call, or just before it, has every call before that one and none from it on
+// call k lies at k pointers from the table's start: a size that ends inside it, or just before it, has every call
+// before it and none from it on
 static void test_cut_short (void)
 {
-	static const struct
-	{
-		size_t	start, end;
-	} calls[] = { CUT_AT (DirectionSet), CUT_AT (DirectionClear) };
 	kp_entity_draft1_t	t = *Table ();
-	qboolean			has[COUNT (calls)];
-	int					cut, i;
+	int					k;
 
-	for (cut = 0; cut < COUNT (calls); cut++)
+	for (k = 1; k <= ENTITY_CALLS; k++)
 	{
-		t.size = (int32_t)calls[cut].end - 1;
-		has[0] = KP_ENTITY_HAS (&t, DirectionSet);
-		has[1] = KP_ENTITY_HAS (&t, DirectionClear);
-		for (i = 0; i < COUNT (calls); i++)
-		{
-			TEST_CHECK (has[i] == (i < cut));
-			TEST_MSG ("size %d: call %d", (int)t.size, i);
-		}
-		t.size = (int32_t)calls[cut].start;
-		TEST_CHECK (!KP_ENTITY_HAS (&t, DirectionClear) && KP_ENTITY_HAS (&t, DirectionSet) == (cut > 0));
+		t.size = (int32_t)((k + 1) * sizeof(void *)) - 1;
+		HasBefore (&t, k);
+		t.size = (int32_t)(k * sizeof(void *));
+		HasBefore (&t, k);
 	}
 	t.size = 0;
-	TEST_CHECK (!KP_ENTITY_HAS (&t, DirectionSet));
+	HasBefore (&t, 1);
 	t.size = -1;
-	TEST_CHECK (!KP_ENTITY_HAS (&t, DirectionSet));
+	HasBefore (&t, 1);
 }
 
 // each member of the table calls its own function (a stand-in here) once, with its arguments, and returns its status
 static void test_members (void)
 {
 	const kp_entity_draft1_t	*t = Table ();
+	const float					a[3] = { 1, 2, 3 }, b[3] = { 4, 5, 6 };
+	int32_t						touching;
+	kp_trace_draft1_t			out;
 
 	memset (&called, 0, sizeof(called));
 	TEST_CHECK (t->DirectionSet (3, 30.5f, -10) == 11);
@@ -167,6 +208,22 @@ static void test_members (void)
 	memset (&called, 0, sizeof(called));
 	TEST_CHECK (t->DirectionClear (4) == 12);
 	TEST_CHECK (called.calls == 1 && called.entity == 4);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->ShapeSetBox (5, a, b) == 13);
+	TEST_CHECK (called.calls == 1 && called.entity == 5 && called.first == a && called.second == b);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->ShapeSetBall (6, b, 2.5f) == 14);
+	TEST_CHECK (called.calls == 1 && called.entity == 6 && called.first == b && called.radius == 2.5f);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->ShapeClear (7) == 15);
+	TEST_CHECK (called.calls == 1 && called.entity == 7);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->ShapeTouching (8, 9, &touching) == 16);
+	TEST_CHECK (called.calls == 1 && called.entity == 8 && called.other == 9 && called.touching == &touching);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->ShapeSweep (10, a, MASK_SHOT, &out) == 17);
+	TEST_CHECK (called.calls == 1 && called.entity == 10 && called.first == a && called.contentmask == MASK_SHOT
+		&& called.out == &out);
 }
 
 // SV_EntityUsed answers whether the library has looked KP_DRAFT_ENTITY_1 up

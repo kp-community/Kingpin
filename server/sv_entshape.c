@@ -12,30 +12,15 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_entshape.c: an entity's own collision shape for game modules, the extension KP_DRAFT_ENTITY_SHAPE_1
-// (game/kp_entity_shape.h, whose comments are its rules).
-//
-// The table checks what the library passes in the header's order and hands checked values to the world (sv_world:
-// SV_SetEntityShape, SV_EntitiesTouch, SV_SweepEntity), which keeps each entity's shape and collides with it. The
-// library's entities are read through ge->edicts, as the collision extension reads them. Nothing here calls the error
-// routine: every failure is a status.
+// sv_entshape.c: the shape calls of KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their rules). Each call
+// checks its entity with SV_LibraryEntity (sv_ext.c), then its values in the header's order, and hands what passes to
+// the world (sv_world.c: SV_SetEntityShape, SV_EntitiesTouch, SV_SweepEntity), which keeps each entity's shape and
+// collides with it. Nothing is kept here.
 
 #include "server.h"
 #include "sv_entity.h"
 
 _Static_assert (KP_ENTITY_SHAPE_MAX == CM_ENTSHAPE_MAX, "the table's bound is the collision code's");
-
-// the entity the library may name: from 1 to its num_edicts - 1, below MAX_EDICTS, in use; NULL otherwise, and while
-// no game is running
-static edict_t *ES_Entity (int32_t entity)
-{
-	edict_t	*ent;
-
-	if (!SV_GameLoaded () || !ge->edicts || entity < 1 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
-		return NULL;
-	ent = EDICT_NUM (entity);
-	return ent->inuse ? ent : NULL;
-}
 
 // count lengths of in, each checked to be finite and within KP_ENTITY_SHAPE_MAX of 0, then rounded to the nearest
 // 1/8 of a unit, halves away from zero, into out; false when one fails, with out partly written
@@ -62,7 +47,7 @@ static void ES_Put (edict_t *ent, int32_t entity, const cmentshape_t *shape)
 
 int32_t KP_EXT_CALL SV_ShapeSetBox (int32_t entity, const float *mins, const float *maxs)
 {
-	edict_t			*ent = ES_Entity (entity);
+	edict_t			*ent = SV_LibraryEntity (entity);
 	cmentshape_t	shape;
 	int				i;
 
@@ -80,7 +65,7 @@ int32_t KP_EXT_CALL SV_ShapeSetBox (int32_t entity, const float *mins, const flo
 
 int32_t KP_EXT_CALL SV_ShapeSetBall (int32_t entity, const float *centre, float radius)
 {
-	edict_t			*ent = ES_Entity (entity);
+	edict_t			*ent = SV_LibraryEntity (entity);
 	cmentshape_t	shape;
 	vec3_t			c;
 	float			r;
@@ -105,7 +90,7 @@ int32_t KP_EXT_CALL SV_ShapeSetBall (int32_t entity, const float *centre, float 
 int32_t KP_EXT_CALL SV_ShapeClear (int32_t entity)
 {
 	static const cmentshape_t	none = { .kind = CM_ENTSHAPE_NONE };
-	edict_t						*ent = ES_Entity (entity);
+	edict_t						*ent = SV_LibraryEntity (entity);
 
 	if (!ent)
 		return KP_ENTITY_BAD_ENTITY;
@@ -115,7 +100,7 @@ int32_t KP_EXT_CALL SV_ShapeClear (int32_t entity)
 
 int32_t KP_EXT_CALL SV_ShapeTouching (int32_t entity, int32_t other, int32_t *touching)
 {
-	edict_t	*ent = ES_Entity (entity), *oth = ES_Entity (other);
+	edict_t	*ent = SV_LibraryEntity (entity), *oth = SV_LibraryEntity (other);
 
 	if (touching)
 		*touching = 0;
@@ -131,7 +116,7 @@ int32_t KP_EXT_CALL SV_ShapeTouching (int32_t entity, int32_t other, int32_t *to
 
 int32_t KP_EXT_CALL SV_ShapeSweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out)
 {
-	edict_t		*ent = ES_Entity (entity);
+	edict_t		*ent = SV_LibraryEntity (entity);
 	trace_t		trace;
 	vec3_t		e;
 	qboolean	end_ok = end && isfinite (end[0]) && isfinite (end[1]) && isfinite (end[2]);

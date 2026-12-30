@@ -12,22 +12,24 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the direction calls of the entity extension (server/sv_entdir.c, game/kp_entity.h), called directly
-// (unit.sventity tests the table that holds them). The game library is a fake here: ge points at a game of MAX_EDICTS
-// edicts (allocated to exactly that size, so that a read past it is one a sanitizer sees) whose num_edicts each test
-// sets, above MAX_EDICTS too.
+// unit tests of the direction calls of KP_DRAFT_ENTITY_1 (server/sv_entdir.c, game/kp_entity.h), called directly
+// (unit.sventity tests the table that holds them), with the server's own entity check (SV_LibraryEntity, sv_ext.c).
+// The game library is a fake: ge points at a game of MAX_EDICTS edicts (allocated to exactly that size, so that a read
+// past it is one a sanitizer sees) whose num_edicts each test sets, above MAX_EDICTS too.
 //
 // Partitions (function, partition, case):
 //
 //   SV_DirectionSet,             entity 0, -1, num_edicts, MAX_EDICTS with num_edicts above it,     statuses,
-//   SV_DirectionClear            an entity not in use, no game: BAD_ENTITY (before BAD_VALUE)       clear
+//   SV_DirectionClear            an entity not in use, no edicts, no game: BAD_ENTITY (before       clear
+//                                BAD_VALUE)
 //                                Set: NaN, +inf, -inf in either angle: BAD_VALUE; finite: OK
 //                                a refused Set keeps the direction the entity had                   refused_keeps
 //                                Set's angles kept from -180 to 180 (725, -190, 180, -180, 1e9)     angles
 //                                Clear of an entity with a direction and of one without             clear, count_kept
-//   SV_EntityDirection           -1, MAX_EDICTS: none; 0 and MAX_EDICTS - 1: by what was set         lookup_edges
+//   SV_EntityDirection           -1, MAX_EDICTS: none; 0 and MAX_EDICTS - 1: by what was set        lookup_edges
 //   SV_EntityDirectionBegin      every direction cleared                                            begin
 //   SV_EntityDirectionSweep      only an entity not in use loses its direction; nothing with none   sweep
+//                                no game: nothing                                                   statuses
 //                                with num_edicts above MAX_EDICTS, up to MAX_EDICTS - 1 only        sweep_cap
 #include "acutest.h"
 #include "fakes.h"
