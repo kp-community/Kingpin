@@ -89,7 +89,7 @@ static void State_Save (stsaved_t *s)
 	s->depth_test = qglIsEnabled (GL_DEPTH_TEST);
 	s->blend = qglIsEnabled (GL_BLEND);
 	s->cull = qglIsEnabled (GL_CULL_FACE);
-	s->alpha_test = qglIsEnabled (GL_ALPHA_TEST);
+	s->alpha_test = !GLC_IsCoreProfile () && qglIsEnabled (GL_ALPHA_TEST);	// a core context has no alpha test
 	s->program = GetI (GLC_CURRENT_PROGRAM);
 	qglGetBooleanv (GL_COLOR_WRITEMASK, mask);
 	memcpy (s->color_mask, mask, sizeof (s->color_mask));
@@ -113,7 +113,8 @@ static void State_Restore (const stsaved_t *s)
 	State_SetEnable (GL_DEPTH_TEST, s->depth_test);
 	State_SetEnable (GL_BLEND, s->blend);
 	State_SetEnable (GL_CULL_FACE, s->cull);
-	State_SetEnable (GL_ALPHA_TEST, s->alpha_test);
+	if (!GLC_IsCoreProfile ())
+		State_SetEnable (GL_ALPHA_TEST, s->alpha_test);
 	qglColorMask (s->color_mask[0], s->color_mask[1], s->color_mask[2], s->color_mask[3]);
 	GLF_SetFog (s->frame.fog_on != 0, s->frame.fog_color, s->frame.fog_density);
 	GLF_SetTime (s->frame.time);
@@ -184,7 +185,8 @@ static void SelfTest_FrameBlock (void)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_BLEND);
 	qglDisable (GL_CULL_FACE);
-	qglDisable (GL_ALPHA_TEST);
+	if (!GLC_IsCoreProfile ())
+		qglDisable (GL_ALPHA_TEST);
 	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	Block_Draw (&prog, &vbo);
 	memset (px, 0, sizeof (px));

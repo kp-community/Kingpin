@@ -1446,16 +1446,20 @@ void R_Set2DScale (float s)
 	GLM_Identity (GLM_VIEW);
 }
 
-// Puts GL's state back to what fixed-function code expects outside a 3D view.
+// Puts GL's state back to what fixed-function code expects outside a 3D view. A core context has no alpha test, current
+// colour or texture enables, so there only the depth test and blending are reset.
 static void R_ResetLegacyState (void)
 {
 	GLV_LegacyBegin ("R_ResetLegacyState");
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	qglDisable (GL_ALPHA_TEST);
-	qglColor4f (1,1,1,1);
-	GL_EnableMultitexture (false);
+	if (!GLC_IsCoreProfile ())
+	{
+		qglDisable (GL_ALPHA_TEST);
+		qglColor4f (1,1,1,1);
+		GL_EnableMultitexture (false);
+	}
 	GLV_LegacyEnd ();
 }
 

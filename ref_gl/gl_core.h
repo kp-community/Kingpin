@@ -189,10 +189,10 @@ extern void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);	// the aud
 /* ---- matrices (gl_matrix.c) --------------------------------------------------------------------------- */
 
 /*
- * Projection, view and model stacks (column-major floats). GL's own matrices are kept equal to them for the
- * fixed-function code: each GLM_ call also sets GL's matrix, and fixed-function code's qgl matrix calls reach
- * the stacks through GLM_Install's wrappers. GL's modelview is view * model: loading it sets the view and makes the
- * model the identity; translate, rotate, scale and multiply change the model; push and pop save and restore both. A
+ * Projection, view and model stacks (column-major floats). In a compatibility context GL's own matrices are kept equal
+ * to them for the fixed-function code: each GLM_ call also sets GL's matrix, and fixed-function code's qgl matrix calls
+ * reach the stacks through GLM_Install's wrappers. GL's modelview is view * model: loading it sets the view and makes
+ * the model the identity; translate, rotate, scale and multiply change the model; push and pop save and restore both. A
  * call that sets, pushes or pops a stack flushes the quad queue first and leaves its GL matrix mode selected.
  */
 
@@ -234,7 +234,8 @@ _Static_assert (offsetof (glframe_t, fog_color) == 192 && offsetof (glframe_t, f
 
 void             GLF_Init (void);		// after GLC_Init: the block's buffer, bound to GLF_FRAME_BINDING
 void             GLF_Shutdown (void);	// before GLC_Shutdown's GLB_FreeAll
-void             GLF_SetFog (qboolean on, const float *rgb, float density);	// also sets GL's fog, for fixed-function code
+void             GLF_SetFog (qboolean on, const float *rgb, float density);	// outside a core context also sets GL's fog,
+																			// for fixed-function code
 void             GLF_SetTime (float seconds);
 void             GLF_SetViewport (int x, int y, int width, int height);		// also calls glViewport
 void             GLF_Commit (void);	// uploads and binds a new copy of the block when a value, the projection or the
@@ -366,7 +367,8 @@ void GLV_Draw       (GLenum mode, int count, GLenum index_type, const glbuf_t *i
 																			// draws (ibo NULL: glDrawArrays from index_offset) from the layer's
 																			// vertex array or, inside a bracket, vertex array 0; a GLSL 3.30
 																			// program gets the frame block and kp_Model committed first
-void GLV_Reset      (void);													// no arrays, no buffers, no program
+void GLV_Reset      (void);													// no program; in a compatibility context also vertex array 0
+																			// with no arrays and no buffers
 void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array
 void GLV_Invalidate (void);													// forget what is bound (after code changed it behind our back)
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown

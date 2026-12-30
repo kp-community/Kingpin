@@ -228,11 +228,15 @@ void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, in
 		qglDrawArrays (mode, index_offset, count);
 }
 
-// vertex array 0 with no arrays and no buffers, and no program: the state fixed-function code expects
+// Vertex array 0 with no arrays and no buffers, and no program: the state fixed-function code expects. A core context
+// has no fixed-function code and does not let vertex array 0 be changed, so there only the program is unbound.
 void GLV_Reset (void)
 {
-	Bind_VertexArray (0);
-	Reset_Arrays (&legacy_va);
+	if (!GLC_IsCoreProfile ())
+	{
+		Bind_VertexArray (0);
+		Reset_Arrays (&legacy_va);
+	}
 	memset (want_on, 0, sizeof (want_on));
 	GLP_Use (NULL);
 }

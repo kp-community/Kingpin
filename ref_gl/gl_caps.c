@@ -265,7 +265,8 @@ void GLC_Init (void)
 		glcaps.max_elements_vertices = GLC_GetInt (GLC_MAX_ELEMENTS_VERTICES, 0);
 		glcaps.max_elements_indices = GLC_GetInt (GLC_MAX_ELEMENTS_INDICES, 0);
 	}
-	glcaps.max_texture_units = GLC_GetInt (GLC_MAX_TEXTURE_UNITS, 0);
+	if (!glcaps.core_profile)		// fixed-function texture units: a core context has none
+		glcaps.max_texture_units = GLC_GetInt (GLC_MAX_TEXTURE_UNITS, 0);
 	glcaps.max_texture_size = GLC_GetInt (GL_MAX_TEXTURE_SIZE, 0);
 
 	if (GLC_HaveExt ("GL_EXT_texture_filter_anisotropic"))

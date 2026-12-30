@@ -17,10 +17,11 @@ See the GNU General Public License for more details.
  * gl_ublock.c: the frame uniform block KpFrame of the shared GL layer (gl_core.h): the projection, view, fog, time and
  * viewport that every GLSL 3.30 program reads, bound to GLF_FRAME_BINDING.
  *
- * The setters store a value and set GL's own fog or viewport to match, for the fixed-function code. GLF_Commit copies the
- * projection and view from the matrix stacks and, when anything in the block changed, writes it to the next free place
- * of a stream ring (gl_buffer.c) and binds that range. Draws already issued keep reading their own copy, so the driver
- * need not wait for them. When the ring is full it starts again with a new store (gl_buffer.c).
+ * The setters store a value and, for the fixed-function code, set GL's own viewport, and its fog outside a core
+ * context, to match. GLF_Commit copies the projection and view from the matrix stacks and, when anything in the block
+ * changed, writes it to the next free place of a stream ring (gl_buffer.c) and binds that range. Draws already issued
+ * keep reading their own copy, so the driver need not wait for them. When the ring is full it starts again with a new
+ * store (gl_buffer.c).
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -52,21 +53,25 @@ void GLF_Shutdown (void)
 	GLB_Free (&glf_ring);
 }
 
-// GL_EXP fog of the given colour and density, or none
+// GL_EXP fog of the given colour and density, or none; in a compatibility context GL's own fog too
 void GLF_SetFog (qboolean on, const float *rgb, float density)
 {
 	GLQ_Flush ();
 	glf_dirty = true;
 	glf_frame.fog_on = on ? 1.0f : 0.0f;
+	if (on)
+	{
+		VectorCopy (rgb, glf_frame.fog_color);
+		glf_frame.fog_color[3] = 1;
+		glf_frame.fog_density = density;
+	}
+	if (GLC_IsCoreProfile ())
+		return;
 	if (!on)
 	{
 		qglDisable (GL_FOG);
 		return;
 	}
-	VectorCopy (rgb, glf_frame.fog_color);
-	glf_frame.fog_color[3] = 1;
-	glf_frame.fog_density = density;
-
 	qglEnable (GL_FOG);
 	qglFogi (GL_FOG_MODE, GL_EXP);
 	qglFogfv (GL_FOG_COLOR, glf_frame.fog_color);

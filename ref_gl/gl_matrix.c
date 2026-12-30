@@ -21,8 +21,9 @@ See the GNU General Public License for more details.
  * view times the model. The arithmetic and the stacks are gl_matcore.c's.
  *
  * A GLM_ call updates the stacks, then loads GL's matrix from them through the driver's entry point, so both hold the
- * same floats; GLM_Ortho, pushes and pops make the matching GL call instead. The qgl matrix entry points are wrapped
- * once after QGL_Init, so fixed-function code's calls update the stacks too and still go to GL.
+ * same floats; GLM_Ortho, pushes and pops make the matching GL call instead. A core context has no GL matrices: there
+ * only the stacks change. The qgl matrix entry points are wrapped once after QGL_Init, so fixed-function code's calls
+ * update the stacks too and still go to GL.
  * Every call draws the queued quads first, so they are drawn with the matrices they were queued under.
  * Fixed-function code's matrix calls belong inside a legacy bracket; KP_GL_CHECKS builds report one that is not
  * (GLV_LegacyCheck).
@@ -140,19 +141,19 @@ static void StackFull (void)
 	said = true;
 }
 
-// Pushes stack which and GL's matrix together; a push the full stack refuses is not made in GL either
+// Pushes stack which, and GL's matrix outside a core context; a push the full stack refuses is not made in GL either
 static void Push (int which)
 {
-	if (GLMC_Push (&glm, which))
-		o_PushMatrix ();
-	else
+	if (!GLMC_Push (&glm, which))
 		StackFull ();
+	else if (!GLC_IsCoreProfile ())
+		o_PushMatrix ();
 }
 
-// Pops stack which and GL's matrix together; the pop of a refused push pops neither
+// Pops stack which, and GL's matrix outside a core context; the pop of a refused push pops neither
 static void Pop (int which)
 {
-	if (GLMC_Pop (&glm, which))
+	if (GLMC_Pop (&glm, which) && !GLC_IsCoreProfile ())
 		o_PopMatrix ();
 }
 
@@ -259,22 +260,24 @@ void GLM_Reset (void)
 	glm_mode = MODE_MODELVIEW;
 }
 
-// Draws the queued quads, then selects GL's matrix mode for stack s if it is not already selected.
+// Draws the queued quads, then selects GL's matrix mode for stack s if it is not already selected; a core context has
+// no matrix mode.
 static void SelectStack (glmstack_t s)
 {
 	int		mode = s == GLM_PROJECTION ? MODE_PROJECTION : MODE_MODELVIEW;
 
 	GLQ_Flush ();
-	if (glm_mode == mode)
+	if (glm_mode == mode || GLC_IsCoreProfile ())
 		return;
 	glm_mode = mode;
 	o_MatrixMode (s == GLM_PROJECTION ? GL_PROJECTION : GL_MODELVIEW);
 }
 
-// Loads GL's matrix for stack s from the stacks: the projection, or view * model.
+// Loads GL's matrix for stack s from the stacks: the projection, or view * model. A core context has no matrix to load.
 static void LoadGL (glmstack_t s)
 {
-	o_LoadMatrixf (s == GLM_PROJECTION ? GLMC_Top (&glm, s) : GLMC_ModelView (&glm));
+	if (!GLC_IsCoreProfile ())
+		o_LoadMatrixf (s == GLM_PROJECTION ? GLMC_Top (&glm, s) : GLMC_ModelView (&glm));
 }
 
 void GLM_Load (glmstack_t s, const float *m)
@@ -338,7 +341,8 @@ void GLM_Ortho (float left, float right, float bottom, float top, float znear, f
 	SelectStack (GLM_PROJECTION);
 	GLM_OrthoMatrix (m, left, right, bottom, top, znear, zfar);
 	GLMC_Mul (&glm, GLM_PROJECTION, m);
-	o_Ortho (left, right, bottom, top, znear, zfar);
+	if (!GLC_IsCoreProfile ())
+		o_Ortho (left, right, bottom, top, znear, zfar);
 }
 
 const float *GLM_Top (glmstack_t s)
