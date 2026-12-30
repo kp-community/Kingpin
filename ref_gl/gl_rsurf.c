@@ -848,10 +848,17 @@ static void R_SortAlphaSurfaces (void)
 // the second texture unit (the lightmap) is on while lit translucent surfaces are drawn
 static qboolean	alpha_multitexture;
 
-// a translucent surface with a lightmap is drawn lit (texture x translucency x lightmap in one pass)
+// a translucent face with a lightmap is drawn lit, its lightmap in the same pass; with r_fullbright it is drawn unlit
 static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 {
-	return qglMTexCoord2fSGIS && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
+	return qglMTexCoord2fSGIS && !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
+}
+
+// how the second texture unit combines the lightmap with a lit face's texture: gl_saturatelighting adds it, otherwise
+// it multiplies the texture
+static GLenum R_LightmapTexEnv (void)
+{
+	return gl_saturatelighting->value ? GL_ADD : GL_MODULATE;
 }
 
 // the texture units for a lit translucent surface (lit) or an unlit one
@@ -867,7 +874,7 @@ static void R_AlphaMultitexture (qboolean lit)
 	if (lit)
 	{
 		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : GL_MODULATE);
+		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : R_LightmapTexEnv ());
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 	}
 }
@@ -1150,14 +1157,15 @@ static qboolean R_IsOpaqueFence (const msurface_t *surf, const image_t *image)
 	return R_IsFence (surf->texinfo) && image->has_alpha;
 }
 
-// both texture units on for a brush entity's lit faces: the texture, multiplied by the lightmap
+// the texture units for a brush entity's lit faces: the texture on the first, the lightmap on the second (off with
+// r_fullbright)
 static void R_BrushEntityMultitexture (void)
 {
-	GL_EnableMultitexture (true);
+	GL_EnableMultitexture (!r_fullbright->value);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	GL_TexEnv (GL_REPLACE);
 	GL_SelectTexture (GL_TEXTURE1_SGIS);
-	GL_TexEnv (GL_MODULATE);
+	GL_TexEnv (R_LightmapTexEnv ());
 }
 
 // sets the colour of an unlit or translucent brush entity's faces; an opaque one's faces do not read it
@@ -1199,10 +1207,7 @@ void R_DrawInlineBModel (void)
 	surf = &currentmodel->surfaces[currentmodel->firstmodelsurface];
 
 	if (currententity->flags & RF_TRANSLUCENT)
-	{
 		qglEnable (GL_BLEND);
-		GL_TexEnv (GL_MODULATE);
-	}
 
 	if (unlit)
 	{
@@ -1746,15 +1751,12 @@ void R_DrawWorld (void)
 
 	if (qglMTexCoord2fSGIS)
 	{
-		GL_EnableMultitexture (true);
+		GL_EnableMultitexture (!r_fullbright->value);
 
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 		GL_TexEnv (GL_REPLACE);
 		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		if (gl_lightmap->value)
-			GL_TexEnv (GL_REPLACE);
-		else
-			GL_TexEnv (GL_MODULATE);
+		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : R_LightmapTexEnv ());
 
 		RW_Begin ();
 		R_RecursiveWorldNode (r_worldmodel->nodes);

@@ -5633,8 +5633,8 @@ static void OVL_SetHidden (int on)
 }
 
 /*
-OVL_Frame: R_DrawWorld, before the traversal. The overlay is drawn only while the world lighting shader path is selected; with the CPU
-lightmap path (gl_dynamic 0, gl_lightmap, gl_saturatelighting, mono lightmaps) the hidden faces come back and the map draws as 1999.
+OVL_Frame: called by R_DrawWorld before the traversal. The overlay is drawn only on the world lighting shader path; while a setting
+turns that path off, the faces it hides are shown again and the map draws as in 1999.
 */
 void OVL_Frame (void)
 {
@@ -5653,7 +5653,7 @@ void OVL_Frame (void)
 	OVL_SetHidden (want);
 	if (!want)
 	{
-		R_Printf (PRINT_ALL, "map overlay: off while the CPU lightmap path is selected (gl_dynamic 0, gl_lightmap, gl_saturatelighting or gl_monolightmap): the map draws as 1999\n");
+		R_Printf (PRINT_ALL, "map overlay: off while a setting turns the world lighting shader off (gl_dynamic 0, gl_lightmap, gl_saturatelighting, r_fullbright or gl_monolightmap): the map draws as 1999\n");
 		ovl.off_said = 1;
 	}
 	else if (ovl.off_said)

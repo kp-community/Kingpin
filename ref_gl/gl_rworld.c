@@ -678,7 +678,7 @@ void RW_Build (model_t *m)
 // the shader path for this frame? (the original cvars that select other lightmap paths keep their meaning)
 static int WL_Mode (void)
 {
-	if (!wl_ready || gl_lightmap->value || gl_saturatelighting->value || gl_monolightmap->string[0] != '0' || !gl_dynamic->value)
+	if (!wl_ready || gl_lightmap->value || gl_saturatelighting->value || r_fullbright->value || gl_monolightmap->string[0] != '0' || !gl_dynamic->value)
 		return 0;
 	// chosen by the player, or needed by this map's overlay (which only draws on the shader path)
 	return (r_worldshader && r_worldshader->value) || (r_worldmodel && r_worldmodel->numovlsurfaces);
@@ -917,7 +917,7 @@ qboolean WL_Queue (msurface_t *surf, image_t *image)
 
 /* ==================================================================================================================== */
 
-// start collecting: callers that draw through GL_RenderLightmappedPoly with the usual texture environment (REPLACE, MODULATE)
+// start collecting: callers that draw through GL_RenderLightmappedPoly with the fixed-function units (not gl_lightmap)
 void RW_Begin (void)
 {
 	if (rw_vbo.id && qglMTexCoord2fSGIS && qglClientActiveTextureARB && !gl_lightmap->value && rw_surfaces == r_worldmodel->surfaces)
