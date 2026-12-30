@@ -31,7 +31,7 @@ static qboolean	s_alttab_disabled;
 ** - the Windows keys do nothing in fullscreen or while playing (they would drop out to the Start menu);
 ** - Alt+Tab and Alt+Enter are swallowed only while win_allowalttab is 0 (WIN_DisableAltTab).
 ** Windows passes every key press of the desktop through each such hook and waits for its program, so a busy game in
-** the background would hold up the keys of the game being played.
+** the background would delay the keys typed into every other program.
 ** The original registered Alt+Tab / Alt+Enter as hot keys (or the Win95 screen-saver trick) instead.
 */
 static HHOOK	s_kbhook;

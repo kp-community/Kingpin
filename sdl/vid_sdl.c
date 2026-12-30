@@ -446,7 +446,8 @@ static bool SDLCALL VID_MessageHook (void *userdata, MSG *msg)
 VID_PumpEvents
 
 The pending events: the window's own here, keys and mouse to IN_Event. Alt+Enter toggles fullscreen. While
-Key_Waiting the events stay queued, so a key's command runs before the events after it; the system is still served.
+Key_Waiting the events stay queued, so a key's command runs before the events after it; SDL still collects them, so
+the window stays responsive.
 ================
 */
 void VID_PumpEvents (void)
