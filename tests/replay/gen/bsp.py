@@ -493,12 +493,12 @@ def two_rooms(
     one tile high, the middle one two tiles; the last one's texture has a transparent border). lit False: no
     lighting lump, the faces keep their styles and offset 0 (a map compiled without lighting). padding: that many models
     with no faces before the door, which is then inline model *(1 + padding). brush_entity: the number of a padding
-    model that has the door's faces too, as a second brush entity beside the door (_entities). triggers: boxes (mins, maxs) inside the
-    rooms and clear of the door, each an inline model with no faces after the door, so the door stays *(1 + padding) and
-    the triggers are the next models, *2, *3, ... without padding; the head node of each leads to an empty leaf only
-    (nothing solid: only the bounds count); entities: text appended to the entity lump, where the caller's entities name
-    those models ("model" "*2"). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX directory of these lumps
-    (Bsp.pack)"""
+    model that has the door's faces too, as a second brush entity beside the door (_entities). triggers: boxes (mins,
+    maxs) inside the rooms and clear of the door, each an inline model with no faces after the door, so the door stays
+    *(1 + padding) and the triggers are the next models, *2, *3, ... without padding; the head node of each leads to an
+    empty leaf only (nothing solid: only the bounds count); entities: text appended to the entity lump, where the
+    caller's entities name those models ("model" "*2"). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX
+    directory of these lumps (Bsp.pack)"""
     _check_triggers(triggers)
     b = Bsp()
 
