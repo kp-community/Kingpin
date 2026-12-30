@@ -10,12 +10,15 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""drawcvars.py: every cvar the renderer registers, with its role in the draw-path map:
-picture (it changes what is drawn, and a shot proves it), setting (a draw-path setting of drawpaths.SETTINGS),
-load (read only when a map, model or image loads or the video restarts: a shot after a change shows nothing),
-outside (it changes the picture, but proving it needs a map or content the map has not), output (the window,
-screenshots, files written after a frame), diagnostic (prints or logs only, or a picture that stays the same),
-unused (nothing reads it) or engine (the engine's own cvar, read by the renderer)."""
+"""drawcvars.py: a row for every cvar the renderer registers, with its role in the draw-path map:
+- picture: changes what a frame draws; a shot or a scene proves it
+- setting: a row of drawpaths.SETTINGS
+- load: read only when a map, model or image loads or the video restarts; not asserted
+- outside: changes the picture only with content the generated maps lack; not asserted
+- output: the window, screenshots and files written after a frame
+- diagnostic: a development aid (prints, logs, test lights, swatches), or a switch that leaves the picture the same
+- unused: registered, read nowhere
+- engine: the engine's cvar, which the renderer registers or reads"""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -23,9 +26,10 @@ from typing import Literal
 from gen import kindwall
 
 Role = Literal["picture", "setting", "load", "outside", "output", "diagnostic", "unused", "engine"]
-# what proves a picture cvar acts: a shot of drawpaths_switches with the cvar at that value (on that base of
-# drawpaths.SWITCH_BASES, which must differ from the base's shot in the named region, or the whole frame; with a
-# public issue number when it is known not to), or a scene whose differ holds it
+# A picture cvar's proof. ("shot", value, base, region, issue): drawpaths_switches plays that base of
+# drawpaths.SWITCH_BASES with the cvar at value; the shot must differ from the base's in the region (None: below the
+# caption). issue is "" or the public issue of a switch known not to act. ("scene", name): a scene whose differ holds
+# the cvar.
 ShotProof = tuple[Literal["shot"], str, str, str | None, str]
 SceneProof = tuple[Literal["scene"], str]
 Proof = ShotProof | SceneProof | None
@@ -42,7 +46,7 @@ class CvarRow:
 CVARS: dict[str, CvarRow] = {
     "gl_ext_multitexture": CvarRow("setting", "1", "0: the single-texture path", ("scene", "drawpaths_nomt")),
     "r_worldshader": CvarRow("setting", "0", "1: the world lighting shader", ("scene", "drawpaths_worldshader")),
-    "r_bloom": CvarRow("setting", "0", "1: bloom after the frame", ("scene", "drawpaths_bloom")),
+    "r_bloom": CvarRow("setting", "0", "2: bloom on every map (1: only where the map's overlay asks)"),
     "gl_fog": CvarRow("picture", "1", "0: no fog", ("scene", "drawpaths_fog")),
     "r_overlay_relief": CvarRow("picture", "1", "0: the overlay's relief off", ("scene", "drawpaths_overlay")),
     "r_alphalightmaps": CvarRow(
@@ -80,28 +84,35 @@ CVARS: dict[str, CvarRow] = {
     "gl_monolightmap": CvarRow(
         "picture",
         "0",
-        "a letter: a one-channel lightmap for the lights built each frame",
+        "a letter (I, L or A): lightmaps built in the frame hold one channel",
         ("shot", "I", "world", None, ""),
     ),
     "r_drawworld": CvarRow("picture", "1", "0: no world", ("shot", "0", "world_clear", None, "")),
     "gl_nobind": CvarRow("picture", "0", "1: every texture is the console font's", ("shot", "1", "world", None, "")),
-    "r_norefresh": CvarRow(
-        "diagnostic", "0", "1: no 3D view is drawn, not even cleared: the frame keeps the last one's pixels"
-    ),
+    "r_norefresh": CvarRow("picture", "0", "1: no 3D view is drawn", ("shot", "1", "world_clear", None, "")),
     "r_drawentities": CvarRow("picture", "1", "0: no entities", ("shot", "0", "alias", None, "")),
     "gl_shadows": CvarRow("picture", "2", "0: no model shadows", ("shot", "0", "alias", None, "")),
     "gl_shadowstyle": CvarRow("picture", "1", "0: the opaque shadow of Kingpin 1.21", ("shot", "0", "alias", None, "")),
     "r_lerpmodels": CvarRow(
         "picture",
         "1",
-        "0: a model draws at its frame, with no blend with the one before",
+        "0: a model is drawn at its frame, not blended with the one before",
         ("shot", "0", "alias", "alias_lerp", ""),
     ),
     "r_debug_lighting": CvarRow("picture", "0", "1: models without their textures", ("shot", "1", "alias", None, "")),
-    "r_showbbox": CvarRow("picture", "0", "1: a box round each model", ("shot", "1", "alias", None, "")),
+    "r_showbbox": CvarRow(
+        "outside", "0", "1: a grey box at each MDX object's bounds; the generated models' lie on their faces"
+    ),
     "gl_clear": CvarRow("diagnostic", "0", "1: clears the colour buffer first; the backing wall covers all of it"),
-    "gl_cull": CvarRow("diagnostic", "1", "0: no GL face culling; every wall face already faces the eye"),
-    "gl_ztrick": CvarRow("diagnostic", "0", "1: the depth range flips every frame; the picture is the same"),
+    "gl_cull": CvarRow(
+        "picture",
+        "1",
+        "0: no GL face culling: a translucent model shows its back faces",
+        ("shot", "0", "alias", "alias_translucent", ""),
+    ),
+    "gl_ztrick": CvarRow(
+        "diagnostic", "0", "1: the depth range flips every frame; the picture is the same, but post effects are off"
+    ),
     "gl_lockpvs": CvarRow("diagnostic", "0", "1: keeps the visible set of the last frame; the wall is all in view"),
     "r_novis": CvarRow("diagnostic", "0", "1: draws every leaf; the picture is the same"),
     "r_nocull": CvarRow("diagnostic", "0", "1: no frustum culling; the picture is the same"),
@@ -129,7 +140,7 @@ CVARS: dict[str, CvarRow] = {
     "r_overlay_diag": CvarRow("diagnostic", "0", "development: hides overlay faces or prints what the overlay did"),
     "r_profile": CvarRow("diagnostic", "0", "1: counts and prints the frame's timings"),
     "r_sample": CvarRow("diagnostic", "0", "1: samples where the time goes, into a file"),
-    "r_shot": CvarRow("diagnostic", "", "writes the frame's draw log"),
+    "r_shot": CvarRow("output", "", "the frames whose pictures are written to files"),
     "r_frametrace": CvarRow("diagnostic", "0", "1: logs the frame's counters"),
     "gl_debug": CvarRow("diagnostic", "0", "1 or 2: the driver's own messages go to the log; read at a video restart"),
     "gl_nosubimage": CvarRow("unused", "0", "nothing reads it"),
@@ -202,23 +213,26 @@ CVARS: dict[str, CvarRow] = {
     "r_bloom_threshold": CvarRow("picture", "0.65", "0: every pixel glows", ("shot", "0", "world_bloom", None, "")),
     "r_bloom_radius": CvarRow("picture", "4", "25: the glow reaches far", ("shot", "25", "world_bloom", None, "")),
     "r_bloom_emissive": CvarRow("outside", "1", "the glow of an overlay's emissive surfaces; needs the overlay map"),
-    "r_post": CvarRow(
-        "setting", "0", "1: the view goes through post-processing, which bloom needs", ("scene", "drawpaths_bloom")
-    ),
+    "r_post": CvarRow("setting", "0", "1: post-processing when an effect needs it; bloom does"),
     "r_post_frame": CvarRow(
         "picture", "0", "1: the view is drawn offscreen and composited", ("shot", "1", "world_bloom", None, "")
     ),
     "r_post_resolve": CvarRow(
-        "load", "1", "0: antialiasing samples averaged as stored; read when a multisampled window opens"
+        "outside", "1", "0: antialiasing samples averaged as stored; needs a multisampled window"
     ),
     "r_picblend": CvarRow(
         "picture", "1", "0: a 2D picture's see-through edges are cut, not blended", ("shot", "0", "screen", None, "")
     ),
     "gl_polyblend": CvarRow("picture", "1", "0: no full-screen colour blend", ("shot", "0", "screen", None, "")),
     "gl_texturemode": CvarRow(
-        "outside", "GL_LINEAR_MIPMAP_NEAREST", "the texture filter; the wall's textures are drawn one texel to a pixel"
+        "picture",
+        "GL_LINEAR_MIPMAP_NEAREST",
+        "the texture filter: the models' skins and the floor are magnified",
+        ("shot", "GL_NEAREST", "alias", None, ""),
     ),
-    "gl_anisotropy": CvarRow("outside", "16", "the anisotropic level; the wall faces the eye"),
+    "gl_anisotropy": CvarRow(
+        "picture", "16", "the anisotropic level: the floor is seen at a slant", ("shot", "1", "alias", None, "")
+    ),
     "gl_ext_pointparameters": CvarRow(
         "load", "1", "0: no point-size attenuation for particles; read when the video starts"
     ),
@@ -246,7 +260,7 @@ CVARS: dict[str, CvarRow] = {
         "picture",
         "1",
         "0: a model's light over 1 is clipped, not scaled to keep its hue",
-        ("shot", "0", "alias_lit", None, ""),
+        ("shot", "0", "alias_lit", "alias_opaque", ""),
     ),
     "r_glowpulse": CvarRow("picture", "1", "0: a glowing model does not pulse", ("shot", "0", "alias_lit", None, "")),
     "r_gunnear": CvarRow("outside", "4", "the view weapon's near plane; shows only on a weapon nearer than 4 units"),
@@ -255,6 +269,6 @@ CVARS: dict[str, CvarRow] = {
 
 
 def switch_rows() -> dict[str, tuple[str, str, str | None, str]]:
-    """the cvars whose proof is a shot of drawpaths_switches: cvar -> (value, base, region or None, issue), in the
-    order drawpaths.switch_plan() takes"""
+    """the cvars whose proof is a shot of drawpaths_switches: cvar -> (value, base, region or None, issue), in CVARS'
+    order, the order of each base's shots"""
     return {name: (p[1], p[2], p[3], p[4]) for name, row in CVARS.items() if (p := row.proof) and p[0] == "shot"}

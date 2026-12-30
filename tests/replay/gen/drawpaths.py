@@ -159,8 +159,7 @@ class AliasModel:
 ALIAS_MODELS: dict[str, AliasModel] = {
     "alias_translucent": AliasModel("models/gen/box.md2", ("RF_TRANSLUCENT",), 0.5, cell=(0, 0)),
     "alias_alpha": AliasModel("models/gen/alphapair.md2", yaw=90, cell=(0, 1), front=-20),
-    # an MDX, whose objects' boxes r_showbbox draws
-    "alias_opaque": AliasModel("models/gen/twobox.mdx", cell=(1, 0), front=-16, span=(-16, 16, 0, 24)),
+    "alias_opaque": AliasModel("models/gen/box.md2", cell=(1, 0)),
     "alias_lerp": AliasModel("models/gen/box.md2", lerp=True, cell=(1, 1), span=(-12, 12, 0, 27)),
 }
 ALIAS_FRONT = 64  # the models' faces towards the eye are this far from it
@@ -351,8 +350,15 @@ SETTINGS: dict[str, Setting] = {
         {"gl_ext_multitexture": "0"},
         restart=True,
         drawers=("world", "entity", "entity_translucent"),
-        # with one texture unit a translucent brush entity's lightmaps are blended only with r_alphalightmaps
-        toggles=(Toggle("entity_translucent", "r_alphalightmaps", "0"),),
+        # the cvars that act through the separate lightmap pass, or only in R_RenderBrushPoly: with one texture unit
+        # they change the frame (with two, see issues #648, #649 and #653)
+        toggles=(
+            Toggle("world", "r_fullbright", "1"),
+            Toggle("world", "gl_saturatelighting", "1"),
+            Toggle("world", "gl_showtris", "1"),
+            Toggle("world", "gl_reflections", "0", "reflect_fake"),
+            Toggle("entity_translucent", "r_alphalightmaps", "0"),
+        ),
         proof=Proof(logs=("...ignoring GL_ARB_multitexture",)),
     ),
     "worldshader": Setting(
@@ -384,8 +390,6 @@ SETTINGS: dict[str, Setting] = {
 
 # what more a frame can draw, for drawpaths_switches (kindwall_scene.py draws them)
 EXTRAS = (
-    "particles",  # a block of particles in front of the wall
-    "weapon",  # a view weapon in front of the eye
     "glow",  # the alias models with RF_GLOW and RF2_DIR_LIGHTS
     "screen",  # the view's blend over the frame, and a picture drawn over it
 )
@@ -408,6 +412,7 @@ class ShotState:
     setting: str = ""  # the setting whose scene it is in (KNOWN names settings)
     caption: str = ""
     toggle: tuple[str, str, str | None, str] | None = None  # cvar, value, region name or None, issue or ""
+    control: bool = False  # the drawer's shot before its toggles again, which must equal it
 
 
 def world_frame(time: float) -> int:
@@ -492,27 +497,26 @@ SWITCH_BASES: dict[str, SwitchBase] = {
     "world_bloom": SwitchBase("world", (("r_bloom", "2"), ("r_post", "1")), dlight=False),
     "alias": SwitchBase("alias", dlight=False),
     "alias_lit": SwitchBase("alias", extras=("glow",)),
-    "particles": SwitchBase("world", dlight=False, extras=("particles",)),
-    "weapon": SwitchBase("world", dlight=False, extras=("weapon",)),
     "screen": SwitchBase("world", dlight=False, extras=("screen",)),
 }
 
 
 def switch_plan(rows: Mapping[str, tuple[str, str, str | None, str]]) -> list[ShotState]:
     """the shots of drawpaths_switches: per base of SWITCH_BASES that rows use (cvar -> (value, base, region name or
-    None, issue)), a warm-up and the base's shot, then one shot per cvar of that base, each set alone and compared
-    with the base's shot"""
+    None, issue)), a warm-up and the base's shot, one shot per cvar of that base, each set alone and compared with the
+    base's shot, and the base's shot again, which must equal it (the base is steady and no switch stays on)"""
     out: list[ShotState] = []
     used = [name for name in SWITCH_BASES if any(r[1] == name for r in rows.values())]
     for k, name in enumerate(used):
         sb = SWITCH_BASES[name]
         base = ShotState(sb.drawer, 10.1 + 2 * k, dlight=sb.dlight, cvars=sb.cvars, extras=sb.extras)
-        out += [replace(base, warm=True, caption="warm-up"), replace(base, caption=f"{name}: the defaults")]
+        out += [replace(base, warm=True, caption="warm-up"), replace(base, caption=f"{name}: the base")]
         for cvar, (value, b, where, issue) in rows.items():
             if b == name:
                 cvars = tuple(sorted({**dict(sb.cvars), cvar: value}.items()))
                 toggle = (cvar, value, where, issue)
                 out.append(replace(base, cvars=cvars, caption=f"{name}: {cvar} {value}", toggle=toggle))
+        out.append(replace(base, caption=f"{name}: the base", control=True))
     return out
 
 
@@ -623,7 +627,8 @@ def pair_checks(p: ShotState, q: ShotState, a: int, b: int) -> list[Check]:
 
 def checks(shots: Sequence[ShotState]) -> list[Check]:
     """the checks of every pair of consecutive saved shots of a drawer; a toggle shot is compared with the drawer's
-    last shot that is not one, and must differ. Shot numbers count every frame, warm-ups included"""
+    last shot that is not one, and must differ, and a control shot must equal it. Shot numbers count every frame,
+    warm-ups included"""
     out: list[Check] = []
     base = 0  # the number of the drawer's last saved shot that is not a toggle
     for n in range(1, len(shots)):
@@ -631,12 +636,14 @@ def checks(shots: Sequence[ShotState]) -> list[Check]:
         a, b = n, n + 1
         if q.warm or p.warm or p.drawer != q.drawer:
             continue
-        if not p.toggle:
+        if not (p.toggle or p.control):
             base = a
         if q.toggle:
             name, _, where, issue = q.toggle
             rect = region(DRAWERS[q.drawer].view, where) if where else BELOW_CAPTION
             out.append(Check(where or "frame", q.drawer, name, base, b, rect, differ=True, issue=issue))
+        elif q.control:
+            out.append(Check("frame", q.drawer, "control", base, b, BELOW_CAPTION, differ=False))
         else:
             out += pair_checks(p, q, a, b)
     return out

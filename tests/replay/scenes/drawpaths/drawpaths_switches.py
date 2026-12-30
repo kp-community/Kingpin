@@ -21,6 +21,7 @@ DIFFER, SAME = drawpaths.assertions(PLAN)
 
 @scene("picture", "marked", differ=DIFFER, same=SAME)
 def drawpaths_switches(s: Scene) -> None:
-    """the draw-path map's bases (the wall, the wall with bloom, the models, the lit models, the wall with a blend
-    and a 2D picture), each at the defaults and then with one cvar changed, which must differ from it"""
+    """each base of drawpaths.SWITCH_BASES that a cvar row uses (gen/drawcvars.py): the base's shot, then one shot
+    per cvar with that cvar alone changed, which must differ from the base's, then the base's shot again, which must
+    equal it"""
     kindwall_scene.play(s, PLAN, drawpaths.MAP)

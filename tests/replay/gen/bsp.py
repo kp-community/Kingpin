@@ -297,13 +297,13 @@ def bspx_directory(start: int, lumps: Sequence[tuple[bytes, bytes]]) -> bytes:
 Wall = tuple[int, float, bool, Sequence[int]]
 
 
-def chain(b: Bsp, walls: Sequence[Wall], leaf_of: int, box: tuple[Vec, Vec]) -> int:
+def chain(b: Bsp, walls: Sequence[Wall], inside: int, box: tuple[Vec, Vec]) -> int:
     """a chain of nodes, one per wall (axis, dist, room_on_front, face numbers), each with the solid leaf 0 on its
-    outside and the next node on its inside, the last one leading to leaf_of (a node, or -(leaf + 1)); box: their
+    outside and the next node on its inside, the last one leading to inside (a node, or -(leaf + 1)); box: their
     bounds. Returns the first node"""
     nodes = [b.node(ax, d, box[0], box[1], fs) for ax, d, _, fs in walls]
     for k, (_, _, front, _) in enumerate(walls):
-        nxt = nodes[k + 1] if k + 1 < len(nodes) else leaf_of
+        nxt = nodes[k + 1] if k + 1 < len(nodes) else inside
         b.nodes[nodes[k]].children = [nxt, -1] if front else [-1, nxt]
     return nodes[0]
 

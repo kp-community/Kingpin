@@ -25,4 +25,5 @@ COUNTS, LOGS = drawpaths.proof(SETTING, PLAN)
 def drawpaths_worldshader(s: Scene) -> None:
     """the draw-path map's shots with the world lighting shader (r_worldshader 1, set before the map): the world's
     panels and the board"""
-    kindwall_scene.play(s, PLAN, drawpaths.MAP)
+    setting = drawpaths.SETTINGS[SETTING]
+    kindwall_scene.play(s, PLAN, setting.map, setting.fog)

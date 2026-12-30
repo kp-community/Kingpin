@@ -24,6 +24,8 @@ COUNTS, LOGS = drawpaths.proof(SETTING, PLAN)
 @scene("picture", "marked", differ=DIFFER, same=SAME, counts=COUNTS, logs=LOGS)
 def drawpaths_nomt(s: Scene) -> None:
     """the draw-path map's shots on the single-texture path (gl_ext_multitexture 0, a restart before the map): the
-    world's panels, the board plain and translucent; after the translucent board's last shot, the same with
-    r_alphalightmaps 0, which must differ (its lightmaps are then not blended)"""
-    kindwall_scene.play(s, PLAN, drawpaths.MAP)
+    world's panels, the board plain and translucent; after the world's last shot the same with r_fullbright 1, with
+    gl_saturatelighting 1, with gl_showtris 1 and with gl_reflections 0, and after the translucent board's last the
+    same with r_alphalightmaps 0, each of which must differ"""
+    setting = drawpaths.SETTINGS[SETTING]
+    kindwall_scene.play(s, PLAN, setting.map, setting.fog)

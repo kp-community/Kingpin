@@ -25,4 +25,5 @@ COUNTS, LOGS = drawpaths.proof(SETTING, PLAN)
 def drawpaths_fog(s: Scene) -> None:
     """the draw-path map's shots with the map's fog (SetEnvironmentMap, density 0.004) on every drawer; after the
     world's last shot, the same with gl_fog 0, which must differ"""
-    kindwall_scene.play(s, PLAN, drawpaths.MAP, drawpaths.SETTINGS[SETTING].fog)
+    setting = drawpaths.SETTINGS[SETTING]
+    kindwall_scene.play(s, PLAN, setting.map, setting.fog)

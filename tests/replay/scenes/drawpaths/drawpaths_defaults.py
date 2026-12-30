@@ -27,4 +27,5 @@ def drawpaths_defaults(s: Scene) -> None:
     (inline model *1) plain, translucent and with RF2_SURF_ALPHA, and the alias models; each drawer's shots change one
     thing at a time (the animation's frame, the time, light style 1, a dynamic light per panel), and each panel must
     change or stay the same as drawpaths.assertions() says"""
-    kindwall_scene.play(s, PLAN, drawpaths.MAP)
+    setting = drawpaths.SETTINGS[SETTING]
+    kindwall_scene.play(s, PLAN, setting.map, setting.fog)

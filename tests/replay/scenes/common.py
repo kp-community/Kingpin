@@ -180,10 +180,11 @@ def grid(
 KPDM1_STREET: View = {"org": (-328, 1384, 302), "ang": (5, 0, 0)}  # kpdm1's player start: the street, looking east
 
 
-def map_end(s: Scene, sky: str) -> None:
-    """the end of a map's registration as the engine does it: the sky, the fog (none) and EndRegistration"""
+def map_end(s: Scene, sky: str, fog: str = "0 0,0,0 0 0,0,0") -> None:
+    """the end of a map's registration as the engine does it: the sky, the fog (SetEnvironmentMap's arguments; by
+    default none) and EndRegistration"""
     s.sky(sky)
-    s.x("SetEnvironmentMap 0 0,0,0 0 0,0,0")
+    s.x(f"SetEnvironmentMap {fog}")
     s.end()
 
 
