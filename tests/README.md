@@ -1463,10 +1463,11 @@ The runs; each one runs whatever the others found, and every failure is reported
 | many | (generated) 240 sounds are fetched; `kpnp.files` counts in `answers_waited=` the answers that waited for the library's room (a list of this size does not fill it, so the count is not checked) |
 | p32 | (generated, `cl_kpnp 0`) protocol 32: the map goes into the game folder; a model named as `.glb` that the client has no original of arrives with its `.frames` and `.eject`, an `.md3` with the images it names (a name without a type asked for as `.tga`); a `.glb` named for a model the client has is not asked for |
 
-The logs go to `--out`. A client whose next commands wait for something only its log shows (it is in the level, its
-connection closed) ends its script in `kpstep`, which runs `kpstep.cfg` once a frame; the test writes those commands into
-that file when the log shows it. The resume runs hold the fetch to `max_download_rate` (`kpnpcontent.RATE`, 25,000 bytes a
-second), so that it is still running when the client is stopped after two 16 KiB pieces of the map.
+The logs go to `--out`. Some commands must wait for something only the client's log shows (it is in the level, its
+connection closed). That client's script ends in `kpstep`, which runs `kpstep.cfg` once a frame, and the test writes the
+commands into that file when the log shows the event. The resume runs slow their first fetch with `max_download_rate`
+(`kpnpcontent.RATE`, 25,000 bytes a second), so that it is still running when the test stops the client, once 32 KiB of
+the map have arrived (two of the 16 KiB pieces a resumed fetch gives its held bytes back in).
 
 ## The KPNP demo and peer tests
 

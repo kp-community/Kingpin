@@ -82,11 +82,12 @@ DEMO = "kpnpmove"  # the recording's name: demos/kpnpmove.kpnp
 DEMO_EXT = "The demo uses an extension this client lacks."  # the line of the demo player's refusal of an extension
 REFUSED = "This level needs movement-module support: use a Community Kingpin client over KPNP with cl_movecode 1."
 CANNOT_RUN = "this client cannot run the level's movement module "  # the client's close, before the module's path
-# one flight there and back, about 2 seconds (in the waits of kpnpdl's WAITS aliases: 40 each way, then 30 at rest)
+# one flight there and back, about 2 seconds: 40 waits forward, 30 at rest, 40 back, 30 at rest (kpnpdl's WAITS aliases)
 WALK = "+forward\nw20\nw20\n-forward\nw20\nw5\nw5\n+back\nw20\nw20\n-back\nw20\nw5\nw5\n"
 WALK_FRAMES = 70  # the frames the walk takes at the least: half its waits (a frame can run more than one)
 NUDGE = f"echo {NUDGE_MARK}\ncmd nudge\nw20\nw20\nw20\n"  # the stub game's nudge: 16 units up, under the teleport bound
-# misses are shown from here on: 100 waits after the client entered the game, so that its placement is not one
+# the walk's first commands, 100 waits after the client entered the game: misses are shown from here on, so the
+# player's placement does not count as one
 WALK_START = f"w100\necho {WALK_MARK}\nset cl_showmiss 1\n"
 LEAVE = "disconnect\nw20\nquit\n"  # a client's last commands: it leaves the server and quits
 
@@ -178,8 +179,8 @@ def play(r: Run, name: str, root: Path, settings: tuple[str, ...], commands: str
 
 
 def kept_out(r: Run, name: str, root: Path, settings: tuple[str, ...]) -> Engine:
-    """a client in root that connects, is stopped once its connection is closed or refused, and never entered the
-    level"""
+    """a client in root that connects and is stopped once its connection is closed or refused; it must never have
+    entered the game"""
     c = r.start(name, root, (*settings, "s_initsound 0"), connect(r))
     ended = c.wait_for(lambda: bool(c.events("kpnp.closed")) or REFUSED in c.log(), WAIT)
     r.check(name, ended, "the client's connection was not closed or refused in time")
