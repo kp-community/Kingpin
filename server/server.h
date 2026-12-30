@@ -688,15 +688,13 @@ void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not i
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
-// sv_partlayout.c: the level's part layouts and each entity's layout number (game/kp_entity.h's layout calls)
-
+// sv_partlayout.c: the level's part layouts and each entity's layout number (the layout calls of game/kp_entity.h)
 // a level starts with no layout and no entity's number; LayoutDefine is allowed until SV_PartLayoutSpawned (a
 // SpawnEntities that ends in an error leaves it allowed until the next level starts)
 void SV_PartLayoutBegin (void);
 void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
 void SV_PartLayoutSweep (void);			// after the game's frame: an entity not in use has no number
-// the three below answer none outside the level whose SpawnEntities defined the layouts (before the next level's
-// starts too)
+// the three below answer for the running level only: none once the next level's server is set up, before its Begin
 // layout's groups and their count; NULL, with count 0, for a layout not defined, empty, or outside 1 to 255
 const partgroup_t *SV_PartLayout (int layout, int *count);
 int SV_PartLayoutEntries (void);		// KP_part_layouts' entries: the highest layout defined plus one; 0 for none

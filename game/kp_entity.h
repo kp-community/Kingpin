@@ -56,12 +56,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Terms. A good entity: a number from 1 to the library's num_edicts - 1, below MAX_EDICTS, whose entity is in use.
 //
-// Lifetime. A direction, a shape or a layout number lasts until the group's Clear (for the layout number, until
+// Lifetime. A direction, a shape or a layout number lasts until the library clears it (DirectionClear, ShapeClear,
 // LayoutSet (entity, 0)), until the entity is no longer in use at the end of a game frame (the server checks after the
 // library's RunFrame), or until a level starts or a saved game is loaded. Every level starts with none and nothing is
-// saved: after a load the library gives them again. The server checks only after the frames it runs as game frames,
-// not after the frames that settle a level as it starts or loads. So a library that frees an entity and uses its
-// number again before the next check clears or sets that number's direction, shape and layout number itself.
+// saved: after a load the library gives them again. The server checks only after the frames it runs as game frames, not
+// after the frames that settle a level as it starts or loads. So a library that frees an entity and uses its number
+// again before the next check clears or sets that number's direction, shape and layout number itself.
 //
 // KPNP fields. Each group below names fields the server sends to KPNP clients. The server declares them on each level
 // whose classes it declares after the library's first lookup of the name since the library was loaded (a lookup in a
@@ -330,8 +330,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // server closes no connection for it.
 // A game host can carry the extension: the calls take integers, floats and pointers to the library's own floats,
 // records (LayoutDefine's groups, at most 640 bytes) and result, and hand the library no pointer into server memory.
-// The host answers them by forwarding each call to the server; a host that forwards some groups and not others fills
-// the others with calls that answer UNAVAILABLE, and a host that forwards none gives NULL for the name.
+// The host answers them by forwarding each call to the server; a host that forwards some groups' calls and not others'
+// fills the others with calls that answer UNAVAILABLE, and a host that forwards none gives NULL for the name.
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); kp_collision.h for ShapeSweep's result record.
 // Conformance: the engine's unit tests unit.sventity (the table's name, size and every call's presence, and each
 // member reaching its call), unit.sventdir, unit.entshape and unit.svpartlayout (every status of the direction,
@@ -434,7 +434,7 @@ KP_ENTITY_CHECK (table_shape_sweep, offsetof (kp_entity_draft1_t, ShapeSweep) ==
 KP_ENTITY_CHECK (table_layout_define, offsetof (kp_entity_draft1_t, LayoutDefine) == 8 * sizeof(void *));
 KP_ENTITY_CHECK (table_layout_set, offsetof (kp_entity_draft1_t, LayoutSet) == 9 * sizeof(void *));
 
-// and of the layout group, 64 bytes on every platform
+// and of where the layout group's members lie: 64 bytes on every platform
 KP_ENTITY_CHECK (group_size, sizeof (kp_entity_layout_group_t) == 64);
 KP_ENTITY_CHECK (group_parts, offsetof (kp_entity_layout_group_t, parts) == 0);
 KP_ENTITY_CHECK (group_turn, offsetof (kp_entity_layout_group_t, turn) == 4);

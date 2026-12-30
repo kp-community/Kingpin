@@ -5399,12 +5399,13 @@ def kpnp_shape_hostile_kind() -> Scene:
 
 
 # ---- an entity's part layout over KPNP (game/kp_entity.h) ----
-# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), sets the level's layouts
-# with partlayout lines (sv 0 partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME, a group
-# appended to layout L) and gives an entity its layout number with elayout. The client lists the scene's entries of an
-# entity with host_parts N origin (tests/host/client.c): the part's number as KP_SceneEntity gives it (the entity's own
-# model -1, the attached money bag -3), its origin and angles in tenths and the frame it is drawn at. The generated data
-# has no player model, so a custom player (model 255) draws only its attached model and the server models in its parts.
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), defines the level's
+# layouts with partlayout lines (sv 0 partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME, a
+# group appended to layout L) and gives an entity its layout number with elayout. The client lists the scene's entries
+# of an entity with host_parts N origin (tests/host/client.c): the part's number as KP_SceneEntity gives it (the
+# entity's own model -1, the attached money bag -3), its origin and angles in tenths and the frame it is drawn at. The
+# generated data has no player model, so a custom player (model 255) draws only its attached model and the server models
+# in its parts.
 #
 # The expected lines come from the pose game/kp_entity.h defines ("The pose"), worked out below by Body.draw
 # from the same groups the scene lines send. For an entity drawn at origin O with angles A and the frame E of
@@ -5620,8 +5621,8 @@ def spawn_body(s: Scene, b: Body, model: str = BOX) -> None:
 
 
 def layout_lines(s: Scene, layouts: dict[int, tuple[Group, ...]]) -> None:
-    """the level's frame-0 lines that look the extension up (so that the level declares its table and field) and set
-    each layout's groups"""
+    """the level's frame-0 lines that look the extension up (so that the level declares the layouts' table and the
+    layout field) and define each layout"""
     s.sv(0, "enttable")
     for number, groups in layouts.items():
         for g in groups:

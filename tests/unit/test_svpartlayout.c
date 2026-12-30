@@ -38,7 +38,7 @@ See the GNU General Public License for more details.
 //                           a refused call (BAD_VALUE, NO_ROOM) keeps the layout as it was          refused_keeps
 //   SV_LayoutSet            BAD_ENTITY 0, -1, num_edicts, MAX_EDICTS with num_edicts above it,     entity_statuses
 //                           not in use, no game (before BAD_LAYOUT); BAD_LAYOUT 256, -1; OK 0 to
-//                           255, a layout not set, outside the window; a refused call keeps
+//                           255, a layout not defined, outside the window; a refused call keeps
 //   SV_PartLayoutEntries    none 0; layout 1: 2; 255: 256; the highest emptied lowers it           entries
 //   SV_PartLayoutBegin      every layout and number cleared                                        begin
 //   the level               sv cleared for the next level (serial 0): no layout, entries 0, no     next_level
@@ -353,7 +353,7 @@ static void test_values (void)
 	CheckLayout (KP_ENTITY_LAYOUT_MAX, g, 3);
 }
 
-// count 0 empties a layout, with groups or NULL; emptying one not set is OK too
+// count 0 empties a layout, with groups or NULL; emptying one not defined is OK too
 static void test_empty (void)
 {
 	kp_entity_layout_group_t	g = Group (1);
@@ -388,7 +388,8 @@ static void test_refused_keeps (void)
 	TEST_CHECK (SV_PartLayoutEntries () == 5);
 }
 
-// LayoutSet: the entity first, then the layout number; any number from 0 to 255, set or not, at any time of the level
+// LayoutSet: the entity first, then the layout number; any number from 0 to 255, defined or not, at any time of the
+// level
 static void test_entity_statuses (void)
 {
 	static const int	bad[] = { 0, -1, TEST_EDICTS, TEST_UNUSED, MAX_EDICTS, MAX_EDICTS + 1 };
@@ -407,7 +408,7 @@ static void test_entity_statuses (void)
 	TEST_CHECK (SV_LayoutSet (2, INT32_MIN) == KP_ENTITY_BAD_LAYOUT);
 	TEST_CHECK (SV_EntityPartLayout (2) == 0);
 	SV_PartLayoutSpawned ();
-	TEST_CHECK (SV_LayoutSet (2, KP_ENTITY_LAYOUT_MAX) == KP_ENTITY_OK);		// not set
+	TEST_CHECK (SV_LayoutSet (2, KP_ENTITY_LAYOUT_MAX) == KP_ENTITY_OK);		// not defined
 	TEST_CHECK (SV_EntityPartLayout (2) == KP_ENTITY_LAYOUT_MAX);
 	TEST_CHECK (SV_LayoutSet (2, 256) == KP_ENTITY_BAD_LAYOUT);
 	TEST_CHECK (SV_EntityPartLayout (2) == KP_ENTITY_LAYOUT_MAX);
