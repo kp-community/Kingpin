@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0002
-Category: Standards Track                                      Draft -11
+Category: Standards Track                                      Draft -12
 Updates: none                                              December 2026
 
 
@@ -353,11 +353,11 @@ Table of Contents
 
    draft:  The contract can still change.  The extension uses a draft
       name.  Until a release carries a draft name, its contract MAY
-      change in place.  A release is a published build, release
-      candidates included, of a provider, or of a client or server for
-      a name carried in KPNP HELLO.  From then on a change to the
-      contract takes a new draft number, and a draft number is never
-      reused.
+      change in place.  A release is a tagged release or release
+      candidate of a provider, or of a client or server for a name
+      carried in KPNP HELLO; play-test builds are not releases.  From
+      then on a change to the contract takes a new draft number, and a
+      draft number is never reused.
       Appending to a growing table (Section 4.2) is not a change in
       this sense.  An addition that only its users observe MAY instead
       take a draft name of its own, leaving the first name's contract
@@ -886,9 +886,10 @@ Appendix B.  Open Issues
 
    B.10. Registering a draft extension.  The registry of Section 10
          is created empty, and its first entries would be
-         "KP_DRAFT_MOVE_1", "KP_DRAFT_WIDE_TABLES_1", and the six names
-         carried only in KPNP HELLO: "KP_DRAFT_MOVE_WIDE_1" and the
-         five gates of the movement modules, all drafts.  The policy
+         "KP_DRAFT_MOVE_1", "KP_DRAFT_WIDE_TABLES_1",
+         "KP_DRAFT_ENTITY_1", and the six names carried only in KPNP
+         HELLO: "KP_DRAFT_MOVE_WIDE_1" and the five gates of the
+         movement modules, all drafts.  The policy
          for names with the prefix "KP" asks for the defining document
          and its conformance test in the same change, while Section 4.3
          asks for a probe that passes on both the Community Kingpin
@@ -921,7 +922,16 @@ Appendix B.  Open Issues
          stated limits and a part's wider model index has a field name
          of its own (KP-RFC 0003, Sections 7.5 and 16); conformance
          test, the test game's "tablesprobe" command.  The proposed
-         entries for the five gates of the movement modules,
+         entry for "KP_DRAFT_ENTITY_1": defining party Community
+         Kingpin; maturity draft; provided by the server; a growing
+         table (Section 4.2); defined by the project's write-up of the
+         extension and its header "game/kp_entity.h"; the date of the
+         merge; no successor; passed to GetExtension and not carried in
+         KPNP HELLO, because the KPNP field names it defines carry the
+         project's prefix (KP-RFC 0003, Section 4.7); conformance test,
+         the engine's unit test of the table and the test game's probe
+         lines, one for each group of calls.  The proposed entries for
+         the five gates of the movement modules,
          "KP_DRAFT_MOVECODE_1", "KP_DRAFT_MOVE_MODES_1",
          "KP_DRAFT_MOVE_ORIENTED_1", "KP_DRAFT_MOVE_PRESENT_1" and
          "KP_DRAFT_MOVE_SPHERE_1", one entry each: defining party
@@ -1099,3 +1109,15 @@ Appendix C.  Change Log
    run: they are drafts, their one known user migrates to the new
    table, and offering both would keep two forms of the same calls in
    step for no user.
+
+   Draft -12 (2026-12-30): Section 4.3 defines a release as a tagged
+   release or release candidate of a provider, or of a client or
+   server for a name carried in KPNP HELLO; play-test builds are not
+   releases.  B.10 proposes "KP_DRAFT_ENTITY_1" (passed to
+   GetExtension only, a growing table), one table of the calls a
+   module makes about one of its entities.  It replaces three draft
+   names, "KP_DRAFT_ENTITY_DIRECTION_1", "KP_DRAFT_ENTITY_SHAPE_1" and
+   "KP_DRAFT_PART_LAYOUT_1", whose code had not merged, without
+   offering them beside it, although Section 4.2 asks a provider to
+   keep an older name while its users run: they are drafts with one
+   known user, which migrates to the new table.
