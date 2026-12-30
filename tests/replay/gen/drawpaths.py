@@ -81,6 +81,10 @@ class Kind:
         return bool(self.flags & (SURF_ALPHA | SURF_TRANS33 | SURF_TRANS66)) or "blend" in self.props
 
 
+# the map's texinfo flags that ref_gl/gl_model.h defines rather than game/q_shared.h; the renderer's own face flags
+# there share q_shared.h's values, so the check matches flags by name
+RENDERER_TEXINFO_FLAGS = ("SURF_BAKED_LIGHT",)
+
 GLASS, WATER = "glass", "water"
 KINDS: dict[str, Kind] = {
     "lightmapped": Kind(0, "plain"),
@@ -334,7 +338,8 @@ class Setting:
     drawers: tuple[str, ...] = tuple(DRAWERS)  # the drawers it is played with
     toggles: tuple[Toggle, ...] = ()
     proof: Proof = Proof()
-    dlights: bool = True  # the drawers' shots end with a dynamic light on each panel
+    no_dlights: str = ""  # why its shots leave out the dynamic lights ("" when they do not)
+    left_out: str = ""  # why it is not played with the drawers it leaves out
 
 
 SETTINGS: dict[str, Setting] = {
@@ -350,6 +355,8 @@ SETTINGS: dict[str, Setting] = {
         {"gl_ext_multitexture": "0"},
         restart=True,
         drawers=("world", "entity", "entity_translucent"),
+        left_out="an RF2_SURF_ALPHA board takes the plain and translucent boards' single-texture branch; alias models "
+        "do not draw through the texture units the setting changes",
         # the cvars that act through the separate lightmap pass, or only in R_RenderBrushPoly: with one texture unit
         # they change the frame (with two, see issues #648, #649 and #653)
         toggles=(
@@ -365,6 +372,7 @@ SETTINGS: dict[str, Setting] = {
         "drawpaths_worldshader",
         {"r_worldshader": "1"},
         drawers=("world", "entity"),
+        left_out="the world shader takes no translucent or RF2_SURF_ALPHA brush entity, and no alias model",
         proof=Proof(logs=("world lighting: shader path",)),
     ),
     "overlay": Setting(
@@ -373,8 +381,8 @@ SETTINGS: dict[str, Setting] = {
         drawers=("world",),
         toggles=(Toggle("world", "r_overlay_relief", "0", "overlay"),),
         proof=Proof(counts=(("overlay", OVERLAY_SURFACES),), toggle="r_overlay_relief"),
-        # under more than four dynamic lights the overlay's surfaces are drawn mostly black (issue #652)
-        dlights=False,
+        no_dlights="under more than four dynamic lights the overlay's surfaces are drawn mostly black (issue #652)",
+        left_out="the overlay is the world's: the board and the models are drawn as at the defaults",
     ),
     "bloom": Setting(
         "drawpaths_bloom",
@@ -384,7 +392,8 @@ SETTINGS: dict[str, Setting] = {
         drawers=("world",),
         toggles=(Toggle("world", "r_bloom", "0"),),
         proof=Proof(toggle="r_bloom"),
-        dlights=False,  # a lit panel's glow spreads over its unlit neighbours
+        no_dlights="a lit panel's glow spreads over its unlit neighbours",
+        left_out="bloom acts on the finished frame, whatever drew it: the world's frame shows it",
     ),
 }
 
@@ -466,7 +475,9 @@ def plan(setting: str) -> list[ShotState]:
     cvars = tuple(sorted(st.cvars.items()))
     out: list[ShotState] = []
     for k, drawer in enumerate(st.drawers):
-        shots = [replace(s, setting=setting) for s in view_shots(drawer, 10.1 + 2 * k, cvars, dlights=st.dlights)]
+        shots = [
+            replace(s, setting=setting) for s in view_shots(drawer, 10.1 + 2 * k, cvars, dlights=not st.no_dlights)
+        ]
         if k == 0 and st.restart:
             shots[0] = replace(shots[0], restart=True)
         last = shots[-1]
@@ -769,6 +780,10 @@ def cells() -> list[Cell]:
             out.append(Cell(c.subject, c.drawer, name, c.change, status, c.issue or c.drawn, st.scene, (c.a, c.b)))
     for (kind, drawer), why in NOT_APPLICABLE.items():
         out.append(Cell(kind, drawer, "", "", "n/a", why, "", (0, 0)))
+    for name, st in SETTINGS.items():
+        out += [Cell("*", d, name, "*", "n/a", st.left_out, st.scene, (0, 0)) for d in DRAWERS if d not in st.drawers]
+        if st.no_dlights:
+            out += [Cell("*", d, name, "dlight", "n/a", st.no_dlights, st.scene, (0, 0)) for d in st.drawers]
     return out
 
 

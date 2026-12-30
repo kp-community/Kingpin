@@ -16,6 +16,7 @@ the drawpaths scenes (tests/README.md, "The draw-path map"): check fails on a fl
 not account for; table prints the map."""
 
 import argparse
+import inspect
 import re
 import sys
 from collections import Counter
@@ -25,17 +26,19 @@ from pathlib import Path
 import refsource
 from gen import drawcvars, drawpaths
 from refsource import Define, Registration, Site
-from scenes import SceneSpec, load
+from scenes import SceneSpec, differ_parts, load
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_FILE = "tests/replay/gen/drawpaths.py"
 CVARS_FILE = "tests/replay/gen/drawcvars.py"
 SWITCHES = "drawpaths_switches"
+GROUP = "drawpaths"  # the scenes' group folder
 ISSUE = re.compile(r"#\d+")
 EXAMPLES = 3  # how many differences of a kind a message shows
 
 Facts = Mapping[str, set[Site]]
 CvarFacts = Mapping[str, Sequence[Registration]]
+Roles = Mapping[str, tuple[str, str, str]]
 
 
 def where(sites: Collection[Site]) -> str:
@@ -49,97 +52,90 @@ def flag_value(define: Define) -> int | None:
         return None
 
 
-def covered_by_kinds(defs: Mapping[str, Define], kinds: Mapping[str, drawpaths.Kind]) -> set[str]:
-    """the flags some kind sets: a name of the map's own header, or of the renderer's when its value is no map flag's"""
-    shared = {flag_value(d) for d in defs.values() if d.header == refsource.HEADERS[0]}
+def kind_flags(defs: Mapping[str, Define], kinds: Mapping[str, drawpaths.Kind], texinfo: Collection[str]) -> set[str]:
+    """the names of the flags a kind sets: game/q_shared.h's, and the map's texinfo flags that ref_gl/gl_model.h
+    defines (texinfo); the renderer's own face flags share q_shared.h's values, so names decide"""
     out = set()
     for name, d in defs.items():
-        v = flag_value(d)
-        own = d.header == refsource.HEADERS[0] or v not in shared
-        if v and own and any(k.flags & v == v for k in kinds.values()):
+        value = flag_value(d)
+        texinfo_flag = d.header == refsource.HEADERS[0] or name in texinfo
+        if texinfo_flag and value and any(k.flags & value == value for k in kinds.values()):
             out.add(name)
     return out
 
 
-def check_surface_flags(
-    reads: Facts,
-    defs: Mapping[str, Define],
-    kinds: Mapping[str, drawpaths.Kind],
-    roles: Mapping[str, tuple[str, str, str]],
-) -> list[str]:
-    """every SURF_ flag the renderer reads is a kind's or has a role; every role's flag is still read"""
-    covered = covered_by_kinds(defs, kinds)
+def check_flags(reads: Facts, covered: Collection[str], roles: Roles, table: str, add_to: str) -> list[str]:
+    """every flag the renderer reads is covered (a kind's, a drawer's) or has a row of the roles table; every row's
+    flag is still read"""
     out = [
-        f"{flag}: read in {where(sites)} but set by no kind and in no FLAG_ROLES row; add a kind to KINDS or a row "
-        f"to FLAG_ROLES in {MAP_FILE}"
+        f"{flag}: read in {where(sites)} but in no {add_to} and no {table} row; add it to one in {MAP_FILE}"
         for flag, sites in sorted(reads.items())
         if flag not in covered and flag not in roles
     ]
     out += [
-        f"FLAG_ROLES row {f} is stale: no renderer file reads it; remove it in {MAP_FILE}"
-        for f in roles
-        if f not in reads
+        f"{table} row {f} is stale: no renderer file reads it; remove it in {MAP_FILE}" for f in roles if f not in reads
     ]
     return out
 
 
-def check_entity_flags(
-    reads: Facts, drawn: Mapping[str, list[str]], roles: Mapping[str, tuple[str, str, str]]
+def baseline(setting: drawpaths.Setting) -> bool:
+    """whether the setting changes nothing against the defaults"""
+    return not (setting.cvars or setting.toggles or setting.fog) and setting.map == drawpaths.MAP
+
+
+def check_setting_cvar(
+    name: str, cvar: str, values: tuple[str, str | None], registered: CvarFacts, rows: Mapping[str, drawcvars.CvarRow]
 ) -> list[str]:
-    """every RF_ / RF2_ flag the renderer reads is on a drawer or has a role; every role's flag is still read"""
-    out = [
-        f"{flag}: read in {where(sites)} but on no drawer or alias model and in no ENTITY_FLAG_ROLES row; add it to "
-        f"DRAWERS, ALIAS_MODELS or ENTITY_FLAG_ROLES in {MAP_FILE}"
-        for flag, sites in sorted(reads.items())
-        if flag not in drawn and flag not in roles
-    ]
-    out += [
-        f"ENTITY_FLAG_ROLES row {f} is stale: no renderer file reads it; remove it in {MAP_FILE}"
-        for f in roles
-        if f not in reads
-    ]
-    return out
-
-
-def baseline(st: drawpaths.Setting) -> bool:
-    return not (st.cvars or st.toggles or st.fog)
+    """one cvar a setting sets or toggles (values: the value, and the one it changes, None for the default): registered
+    with its row's default, and the value changes it"""
+    registrations, row = registered.get(cvar, []), rows.get(cvar)
+    if not registrations or row is None or any(r.default != row.default for r in registrations):
+        now = "gone" if not registrations else f"registered with {sorted({r.default for r in registrations})}"
+        had = f"its row has {row.default!r}" if row else "it has no row"
+        return [f"review the coverage map's setting {name}: cvar {cvar} is {now}, {had} ({CVARS_FILE})"]
+    value, before = values
+    if value == (row.default if before is None else before):
+        return [f"review the coverage map's setting {name}: cvar {cvar} at {value!r} changes nothing ({MAP_FILE})"]
+    return []
 
 
 def check_settings(
     settings: Mapping[str, drawpaths.Setting], registered: CvarFacts, rows: Mapping[str, drawcvars.CvarRow]
 ) -> list[str]:
-    """each cvar a setting sets or toggles is registered with the default its row has, and each setting but the
-    baseline has a proof"""
+    """each cvar a setting sets or toggles is registered with its row's default and set to another value, a cvar it
+    sets has the role setting, and each setting but the baseline has a proof"""
     out: list[str] = []
-    for name, st in settings.items():
-        for cvar in [*st.cvars, *(t.cvar for t in st.toggles)]:
-            regs, row = registered.get(cvar, []), rows.get(cvar)
-            if not regs or row is None or any(r.default != row.default for r in regs):
-                now = "gone" if not regs else f"registered with {sorted({r.default for r in regs})}"
-                had = f"its row has {row.default!r}" if row else "it has no row"
-                out.append(f"review the coverage map's setting {name}: cvar {cvar} is {now}, {had} ({CVARS_FILE})")
-        pr = st.proof
-        if not baseline(st) and not (pr.logs or pr.counts or pr.toggle):
+    for name, setting in settings.items():
+        changed: list[tuple[str, tuple[str, str | None]]] = [(c, (v, None)) for c, v in setting.cvars.items()]
+        changed += [(t.cvar, (t.value, setting.cvars.get(t.cvar))) for t in setting.toggles]
+        for cvar, values in changed:
+            out += check_setting_cvar(name, cvar, values, registered, rows)
+        out += [
+            f"setting {name} sets cvar {cvar}, whose role is {rows[cvar].role}; make it setting in {CVARS_FILE}"
+            for cvar in setting.cvars
+            if cvar in rows and rows[cvar].role != "setting"
+        ]
+        proof = setting.proof
+        if not baseline(setting) and not (proof.logs or proof.counts or proof.toggle):
             out.append(f"setting {name} has no proof (logs, counts or a toggle of a cvar) in {MAP_FILE}")
-        if pr.toggle and pr.toggle not in {t.cvar for t in st.toggles}:
-            out.append(f"setting {name}: proof.toggle {pr.toggle} is not the cvar of any of its toggles ({MAP_FILE})")
+        if proof.toggle and proof.toggle not in {t.cvar for t in setting.toggles}:
+            out.append(
+                f"setting {name}: proof.toggle {proof.toggle} is not the cvar of any of its toggles ({MAP_FILE})"
+            )
     return out
 
 
 def pair_diffs(label: str, expected: Sequence[Sequence[object]], actual: Sequence[Sequence[object]]) -> list[str]:
     """the pairs a scene lacks or adds against the ones the map gives it (counted, so a repeated pair shows too)"""
-    ce, ca = Counter(tuple(p) for p in expected), Counter(tuple(p) for p in actual)
-    missing, extra = list((ce - ca).elements()), list((ca - ce).elements())
+    counted_expected, counted_actual = Counter(tuple(p) for p in expected), Counter(tuple(p) for p in actual)
+    missing = list((counted_expected - counted_actual).elements())
+    extra = list((counted_actual - counted_expected).elements())
     out = []
     if missing:
         out.append(f"{label}: {len(missing)} missing, e.g. {missing[:EXAMPLES]}")
     if extra:
         out.append(f"{label}: {len(extra)} added, e.g. {extra[:EXAMPLES]}")
     return out
-
-
-def counts_of(spec: SceneSpec) -> dict[int, dict[str, int]]:
-    return {frame: dict(c) for frame, c in spec.counts.items()}
 
 
 def check_scene(
@@ -149,15 +145,17 @@ def check_scene(
     proof: tuple[dict[int, dict[str, int]], list[str]] | None,
 ) -> list[str]:
     """a drawpaths scene declares the differ, same (and counts and logs) the map gives it"""
+    fix = f"take them from drawpaths.assertions() and proof() in scenes/{GROUP}/{name}.py"
     if spec is None:
-        return [f"scene {name} is missing; add scenes/drawpaths/{name}.py, which takes its assertions from {MAP_FILE}"]
+        return [f"scene {name} is missing; add scenes/{GROUP}/{name}.py, which takes its assertions from {MAP_FILE}"]
     out = pair_diffs(f"scene {name} differ", expected[0], spec.differ)
     out += pair_diffs(f"scene {name} same", expected[1], spec.same)
-    if proof and counts_of(spec) != proof[0]:
-        out.append(f"scene {name} counts are {counts_of(spec)}, the map's are {proof[0]}")
+    counts = {frame: dict(c) for frame, c in spec.counts.items()}
+    if proof and counts != proof[0]:
+        out.append(f"scene {name} counts are {counts}, the map's are {proof[0]}")
     if proof and list(spec.logs) != proof[1]:
         out.append(f"scene {name} logs are {list(spec.logs)}, the map's are {proof[1]}")
-    return out
+    return [f"{line}; {fix}" for line in out]
 
 
 def check_scenes(
@@ -165,14 +163,20 @@ def check_scenes(
     settings: Mapping[str, drawpaths.Setting],
     switches: Mapping[str, tuple[str, str, str | None, str]],
 ) -> list[str]:
-    """the scene of each setting, and drawpaths_switches, declare what the map gives them"""
+    """the scene of each setting, and drawpaths_switches, declare what the map gives them; the group holds no other"""
     out: list[str] = []
-    for setting, st in settings.items():
-        shots = drawpaths.plan(setting)
+    for name, setting in settings.items():
+        shots = drawpaths.plan(name)
         expected = drawpaths.assertions(shots)
-        out += check_scene(specs.get(st.scene), st.scene, expected, drawpaths.proof(setting, shots))
-    expected = drawpaths.assertions(drawpaths.switch_plan(switches))
-    return out + check_scene(specs.get(SWITCHES), SWITCHES, expected, None)
+        out += check_scene(specs.get(setting.scene), setting.scene, expected, drawpaths.proof(name, shots))
+    out += check_scene(specs.get(SWITCHES), SWITCHES, drawpaths.assertions(drawpaths.switch_plan(switches)), None)
+    owned = {s.scene for s in settings.values()} | {SWITCHES}
+    out += [
+        f"scene {s.name} is in the {GROUP} group but is no setting's scene; add its setting in {MAP_FILE} or move it"
+        for s in specs.values()
+        if s.group == GROUP and s.name not in owned
+    ]
+    return out
 
 
 def scene_defined(root: Path, path: str, name: str, names: Collection[str]) -> bool:
@@ -187,25 +191,20 @@ def scene_defined(root: Path, path: str, name: str, names: Collection[str]) -> b
 
 
 def check_references(
-    root: Path,
-    names: Collection[str],
-    also: Mapping[str, tuple[str, str]],
-    *,
-    roles: Mapping[str, tuple[str, str, str]],
-    entity_roles: Mapping[str, tuple[str, str, str]],
-    owned: Collection[str],
+    root: Path, names: Collection[str], also: Mapping[str, tuple[str, str]], tables: Mapping[str, Roles]
 ) -> list[str]:
-    """every scene the map points to exists (the scenes in owned are the scene check's)"""
+    """every scene the map names exists (names: the replay scenes, and the drawpaths scenes, which check_scenes reports
+    when one is missing)"""
     out = [
         f"ALSO entry {what!r}: scene {scene} is not in {path}; fix or remove it in {MAP_FILE}"
         for what, (path, scene) in also.items()
         if not scene_defined(root, path, scene, names)
     ]
-    for table, rows in (("FLAG_ROLES", roles), ("ENTITY_FLAG_ROLES", entity_roles)):
+    for table, rows in tables.items():
         out += [
             f"{table} row {flag}: scene {row[2]} does not exist; name a scene of tests/replay/scenes in {MAP_FILE}"
             for flag, row in rows.items()
-            if row[2] and row[2] not in names and row[2] not in owned
+            if row[2] and row[2] not in names
         ]
     return out
 
@@ -215,7 +214,7 @@ def check_picks(found: Collection[Site], listed: Mapping[tuple[str, str], str]) 
     keys = {(s.file, s.function) for s in found}
     out = [
         f"a face's picture is taken without the animation in {file} {function}; add it to PICTURE_PICKS with the "
-        "reason, or draw through R_TextureAnimation"
+        f"reason, or draw through R_TextureAnimation ({MAP_FILE})"
         for file, function in sorted(keys - set(listed))
     ]
     out += [
@@ -227,28 +226,43 @@ def check_picks(found: Collection[Site], listed: Mapping[tuple[str, str], str]) 
 
 
 def check_cvar_row(
-    name: str, regs: Sequence[Registration], row: drawcvars.CvarRow | None, settings: Mapping[str, drawpaths.Setting]
+    name: str,
+    registrations: Sequence[Registration],
+    row: drawcvars.CvarRow | None,
+    settings: Mapping[str, drawpaths.Setting],
 ) -> list[str]:
-    """one registered cvar: it has a row, with the registered default and a role's requirements"""
-    files = ", ".join(sorted({r.file for r in regs}))
-    if len({r.default for r in regs}) > 1:
+    """one registered cvar: it has a row with the registered default, and a setting's cvar is named by a SETTINGS row"""
+    files = ", ".join(sorted({r.file for r in registrations}))
+    if len({r.default for r in registrations}) > 1:
         return [f"cvar {name} is registered with different defaults ({files}); make them one"]
     if row is None:
         return [f"cvar {name} ({files}) has no row in CVARS; give it a role in {CVARS_FILE}"]
     out = []
-    if row.default != regs[0].default:
+    if row.default != registrations[0].default:
         out.append(
-            f"cvar {name}: the row's default {row.default!r} is not the registered {regs[0].default!r} ({CVARS_FILE})"
+            f"cvar {name}: the row's default {row.default!r} is not the registered {registrations[0].default!r} "
+            f"({CVARS_FILE})"
         )
-    if row.role == "setting" and not any(name in st.cvars for st in settings.values()):
+    if row.role == "setting" and not any(name in s.cvars for s in settings.values()):
         out.append(
-            f"cvar {name} has role setting but no SETTINGS row names it; add one in {MAP_FILE} or change the role"
+            f"cvar {name} has role setting but no SETTINGS row sets it; add one in {MAP_FILE} or change the role"
         )
     return out
 
 
-def check_picture_proof(name: str, row: drawcvars.CvarRow, specs: Mapping[str, SceneSpec]) -> list[str]:
-    """a picture cvar has a proof: a shot of drawpaths_switches, or a scene whose differ is not empty"""
+def scene_names_cvar(spec: SceneSpec, cvar: str, settings: Mapping[str, drawpaths.Setting]) -> bool:
+    """whether the scene acts on the cvar: a setting's scene that sets or toggles it, or another whose source names
+    it"""
+    for setting in settings.values():
+        if setting.scene == spec.name:
+            return cvar in setting.cvars or cvar in {t.cvar for t in setting.toggles}
+    return f'"{cvar}"' in inspect.getsource(spec.build)
+
+
+def check_picture_proof(
+    name: str, row: drawcvars.CvarRow, specs: Mapping[str, SceneSpec], settings: Mapping[str, drawpaths.Setting]
+) -> list[str]:
+    """a picture cvar has a proof: a shot of drawpaths_switches, or a scene that acts on it and has a differ pair"""
     proof = row.proof
     if proof is None:
         return [f"cvar {name} has role picture and no proof; add a shot or a scene in {CVARS_FILE}"]
@@ -259,6 +273,8 @@ def check_picture_proof(name: str, row: drawcvars.CvarRow, specs: Mapping[str, S
         return [f"cvar {name}: its proof scene {proof[1]} is missing ({CVARS_FILE})"]
     if not spec.differ:
         return [f"cvar {name}: its proof scene {proof[1]} has no differ pair; add the pair to the scene"]
+    if not scene_names_cvar(spec, name, settings):
+        return [f"cvar {name}: its proof scene {proof[1]} does not set it; name a scene that does in {CVARS_FILE}"]
     return []
 
 
@@ -270,10 +286,10 @@ def check_cvars(
 ) -> list[str]:
     """every cvar the renderer registers has a row that matches it, with what its role needs; every row is registered"""
     out: list[str] = []
-    for name, regs in sorted(registered.items()):
-        out += check_cvar_row(name, regs, rows.get(name), settings)
+    for name, registrations in sorted(registered.items()):
+        out += check_cvar_row(name, registrations, rows.get(name), settings)
         if (row := rows.get(name)) and row.role == "picture":
-            out += check_picture_proof(name, row, specs)
+            out += check_picture_proof(name, row, specs, settings)
     out += [
         f"CVARS row {n} is stale: the renderer registers no such cvar; remove it in {CVARS_FILE}"
         for n in rows
@@ -283,23 +299,28 @@ def check_cvars(
 
 
 def check_issue(mark: str, place: str) -> list[str]:
+    if not mark or ISSUE.fullmatch(mark):
+        return []
     if mark == drawpaths.UNFILED:
-        return [f"issue mark not filed: {place}"]
-    if mark and not ISSUE.fullmatch(mark):
-        return [f"issue mark {mark!r} in {place} is not #<number>"]
-    return []
+        return [f"issue mark not filed: {place}; file the issue and put its number there"]
+    return [f"issue mark {mark!r} in {place} is not #<number>"]
 
 
-def check_issues(rows: Mapping[str, drawcvars.CvarRow], specs: Mapping[str, SceneSpec]) -> list[str]:
-    """every issue mark of a shot proof or of a drawpaths scene's differ is a filed issue number"""
+def check_issues(
+    rows: Mapping[str, drawcvars.CvarRow], known: Sequence[drawpaths.Known], specs: Mapping[str, SceneSpec]
+) -> list[str]:
+    """every issue mark, where it is written (a cvar's shot proof, a KNOWN row, a scene's differ pair outside the
+    drawpaths group, whose pairs come from those two), is a filed issue number"""
     out: list[str] = []
     for name, row in rows.items():
         if row.proof and row.proof[0] == "shot":
             out += check_issue(row.proof[4], f"cvar {name}'s shot proof in {CVARS_FILE}")
+    for k, entry in enumerate(known):
+        out += check_issue(entry.issue, f"KNOWN row {k} in {MAP_FILE}")
     for scene, spec in specs.items():
-        for pair in spec.differ:
-            if len(pair) == 4:  # noqa: PLR2004
-                out += check_issue(pair[3], f"scene {scene} differ pair {pair[:2]}")
+        if spec.group != GROUP:
+            for pair in spec.differ:
+                out += check_issue(differ_parts(pair)[3], f"scene {scene}'s differ pair {pair[:2]}")
     return out
 
 
@@ -307,28 +328,21 @@ def check_all(root: Path, specs: Sequence[SceneSpec]) -> list[str]:
     """every rule against the sources under root and the scenes"""
     by_name = {s.name: s for s in specs}
     registered = refsource.cvars(root)
-    rows = drawcvars.CVARS
-    settings = drawpaths.SETTINGS
-    owned = {st.scene for st in settings.values()} | {SWITCHES}
-    out = check_surface_flags(
-        refsource.flag_reads(root, "SURF_"), refsource.surf_flags(root), drawpaths.KINDS, drawpaths.FLAG_ROLES
-    )
-    out += check_entity_flags(
-        refsource.flag_reads(root, "RF"), drawpaths.drawn_entity_flags(), drawpaths.ENTITY_FLAG_ROLES
+    rows, settings = drawcvars.CVARS, drawpaths.SETTINGS
+    covered = kind_flags(refsource.surf_flags(root), drawpaths.KINDS, drawpaths.RENDERER_TEXINFO_FLAGS)
+    out = check_flags(refsource.flag_reads(root, "SURF_"), covered, drawpaths.FLAG_ROLES, "FLAG_ROLES", "kind")
+    drawn = drawpaths.drawn_entity_flags()
+    out += check_flags(
+        refsource.flag_reads(root, "RF"), drawn, drawpaths.ENTITY_FLAG_ROLES, "ENTITY_FLAG_ROLES", "drawer"
     )
     out += check_settings(settings, registered, rows)
     out += check_scenes(by_name, settings, drawcvars.switch_rows())
-    out += check_references(
-        root,
-        by_name,
-        drawpaths.ALSO,
-        roles=drawpaths.FLAG_ROLES,
-        entity_roles=drawpaths.ENTITY_FLAG_ROLES,
-        owned=owned,
-    )
+    names = set(by_name) | {s.scene for s in settings.values()} | {SWITCHES}
+    tables = {"FLAG_ROLES": drawpaths.FLAG_ROLES, "ENTITY_FLAG_ROLES": drawpaths.ENTITY_FLAG_ROLES}
+    out += check_references(root, names, drawpaths.ALSO, tables)
     out += check_picks(refsource.picture_picks(root), drawpaths.PICTURE_PICKS)
     out += check_cvars(registered, rows, settings, by_name)
-    return out + check_issues(rows, by_name)
+    return out + check_issues(rows, drawpaths.KNOWN, by_name)
 
 
 # ---- the table ----
@@ -345,10 +359,20 @@ def md_table(head: Sequence[str], rows: Sequence[Sequence[object]]) -> list[str]
 def summary(cells: Sequence[drawpaths.Cell]) -> list[str]:
     """the cell counts by status and by setting"""
     by_status = Counter(c.status for c in cells)
-    by_setting = Counter(c.setting for c in cells)
+    by_setting = Counter(c.setting or "(any)" for c in cells)
     out = ["## Summary", "", f"{len(cells)} cells: " + ", ".join(f"{n} {s}" for s, n in sorted(by_status.items())), ""]
     out += md_table(["setting", "cells"], sorted(by_setting.items()))
     return out
+
+
+def proof_text(proof: drawcvars.Proof) -> str:
+    """a cvar's proof as the table shows it"""
+    if proof is None:
+        return ""
+    if proof[0] == "scene":
+        return f"scene {proof[1]}"
+    _, value, base, region, issue = proof
+    return f"shot: {value} on {base}" + (f", {region}" if region else "") + (f" ({issue})" if issue else "")
 
 
 def table() -> str:
@@ -370,7 +394,8 @@ def table() -> str:
     out += md_table(["file", "function", "reason"], [(*k, v) for k, v in drawpaths.PICTURE_PICKS.items()])
     out += ["", "## Cvars", ""]
     out += md_table(
-        ["cvar", "role", "reason", "proof"], [(n, r.role, r.reason, r.proof or "") for n, r in drawcvars.CVARS.items()]
+        ["cvar", "role", "reason", "proof"],
+        [(n, r.role, r.reason, proof_text(r.proof)) for n, r in drawcvars.CVARS.items()],
     )
     return "\n".join(out) + "\n"
 
@@ -378,12 +403,11 @@ def table() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("command", choices=("check", "table"))
-    ap.add_argument("--root", type=Path, default=ROOT, help="the repository root")
     args = ap.parse_args()
     if args.command == "table":
         sys.stdout.write(table())
         return 0
-    failures = check_all(args.root, load())
+    failures = check_all(ROOT, load())
     for line in failures:
         print(line)
     if not failures:

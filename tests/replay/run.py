@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from gen import content
-from scenes import DifferPair, Rect, SceneSpec, build, load
+from scenes import Rect, SceneSpec, build, differ_parts, load
 
 if sys.platform == "win32":
     import ctypes
@@ -335,19 +335,6 @@ def shot_pair(shots: Hashes, a: int, b: int) -> tuple[Shot, Shot]:
         msg = f"shots {a} and {b} were not both played"
         raise ValueError(msg)
     return shots.shots[a], shots.shots[b]
-
-
-def differ_parts(pair: DifferPair) -> tuple[int, int, Rect | None, str]:
-    """a differ= pair's shots, region (None: the whole frame) and issue ("" unless it is a known failure)"""
-    match pair:
-        case (a, b):
-            return a, b, None, ""
-        case (a, b, rect):
-            return a, b, rect, ""
-        case (a, b, rect, issue):
-            return a, b, rect, issue
-    msg = f"not a differ pair: {pair}"
-    raise ValueError(msg)
 
 
 def known_marks(spec: SceneSpec) -> list[str]:

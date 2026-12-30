@@ -58,6 +58,19 @@ class SceneSpec:
     differ: Sequence[DifferPair] = ()
 
 
+def differ_parts(pair: DifferPair) -> tuple[int, int, Rect | None, str]:
+    """a differ= pair's shots, region (None: the whole frame) and issue ("" unless it is a known failure)"""
+    match pair:
+        case (a, b):
+            return a, b, None, ""
+        case (a, b, rect):
+            return a, b, rect, ""
+        case (a, b, rect, issue):
+            return a, b, rect, issue
+    msg = f"not a differ pair: {pair}"
+    raise ValueError(msg)
+
+
 SCENES: list[SceneSpec] = []  # filled by the @scene decorator
 
 

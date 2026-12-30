@@ -69,13 +69,9 @@ class TempTest(unittest.TestCase):
     def facts(self, **files: str) -> Path:
         return tree(self.root, **files)
 
-    def surface(self, roles: dict[str, tuple[str, str, str]] | None = None) -> list[str]:
-        return dc.check_surface_flags(
-            refsource.flag_reads(self.root, "SURF_"),
-            refsource.surf_flags(self.root),
-            drawpaths.KINDS,
-            roles or {},
-        )
+    def surface(self, roles: dict[str, tuple[str, str, str]] | None = None, texinfo: tuple[str, ...] = ()) -> list[str]:
+        covered = dc.kind_flags(refsource.surf_flags(self.root), drawpaths.KINDS, texinfo)
+        return dc.check_flags(refsource.flag_reads(self.root, "SURF_"), covered, roles or {}, "FLAG_ROLES", "kind")
 
 
 class SurfaceFlagTest(TempTest):
@@ -103,6 +99,12 @@ class SurfaceFlagTest(TempTest):
         assert "SURF_DRAWSKY" in self.surface()[0]  # its value is the sky kind's, but the renderer sets it itself
         assert self.surface({"SURF_DRAWSKY": ("internal", "why", "")}) == []
 
+    def test_a_renderer_header_texinfo_flag_by_name(self) -> None:
+        self.facts(a=FUNC % ("f", "SURF_BAKED"))
+        (self.root / "ref_gl/gl_model.h").write_text(MODEL_H + "#define SURF_BAKED 0x20\n")
+        assert "SURF_BAKED" in self.surface()[0]  # a kind sets 0x20 (trans66), but the name is not listed
+        assert self.surface(texinfo=("SURF_BAKED",)) == []
+
     def test_a_stale_role(self) -> None:
         self.facts(a=FUNC % ("f", "SURF_ALPHA"))
         found = self.surface({"SURF_OLD": ("internal", "why", "")})
@@ -113,9 +115,8 @@ class SurfaceFlagTest(TempTest):
 
 class EntityFlagTest(TempTest):
     def entity(self, roles: dict[str, tuple[str, str, str]]) -> list[str]:
-        return dc.check_entity_flags(
-            refsource.flag_reads(self.root, "RF"), {"RF_TRANSLUCENT": ["entity_translucent"]}, roles
-        )
+        reads = refsource.flag_reads(self.root, "RF")
+        return dc.check_flags(reads, {"RF_TRANSLUCENT"}, roles, "ENTITY_FLAG_ROLES", "drawer")
 
     def test_a_drawn_flag_needs_nothing(self) -> None:
         self.facts(a=FUNC % ("f", "RF_TRANSLUCENT"))
@@ -146,7 +147,7 @@ class SettingTest(TempTest):
         return dc.check_settings({"x": st}, refsource.cvars(self.root), rows)
 
     def test_a_default_that_holds(self) -> None:
-        toggle = drawpaths.Toggle("world", "r_bloom", "0")
+        toggle = drawpaths.Toggle("world", "r_bloom", "1")
         proof = drawpaths.Proof(toggle="r_bloom")
         assert self.settings(toggles=(toggle,), proof=proof) == []
 
@@ -171,6 +172,22 @@ class SettingTest(TempTest):
     def test_a_toggle_proof_names_a_toggle(self) -> None:
         found = self.settings(cvars={"r_bloom": "1"}, proof=drawpaths.Proof(toggle="r_bloom"))
         assert any("proof.toggle" in f for f in found)
+
+    def test_a_value_that_changes_nothing(self) -> None:
+        found = self.settings(cvars={"r_bloom": "0"}, proof=drawpaths.Proof(logs=("a",)))
+        assert found == [
+            "review the coverage map's setting x: cvar r_bloom at '0' changes nothing (" + dc.MAP_FILE + ")"
+        ]
+        toggle = drawpaths.Toggle("world", "r_bloom", "0")  # back to the default from the setting's 1: a change
+        assert self.settings(cvars={"r_bloom": "1"}, toggles=(toggle,), proof=drawpaths.Proof(toggle="r_bloom")) == []
+
+    def test_a_set_cvar_has_the_role_setting(self) -> None:
+        rows = {"r_bloom": row("picture", "0")}
+        st = drawpaths.Setting("drawpaths_x", {"r_bloom": "1"}, proof=drawpaths.Proof(logs=("a",)))
+        assert "make it setting" in dc.check_settings({"x": st}, refsource.cvars(self.root), rows)[0]
+
+    def test_another_map_needs_a_proof(self) -> None:
+        assert "no proof" in self.settings(map="gen_other")[0]
 
 
 class SceneTest(unittest.TestCase):
@@ -217,6 +234,11 @@ class SceneTest(unittest.TestCase):
         found = self.check([wrong, spec(dc.SWITCHES)])
         assert len(found) == 2  # noqa: PLR2004
 
+    def test_a_scene_of_no_setting(self) -> None:
+        found = self.check([self.declared("bloom"), spec(dc.SWITCHES), spec("drawpaths_stray")])
+        assert len(found) == 1
+        assert "drawpaths_stray" in found[0]
+
     def test_the_switches_scene(self) -> None:
         added = spec(dc.SWITCHES, same=[(1, 2)])
         found = self.check([self.declared("bloom"), added])
@@ -226,7 +248,8 @@ class SceneTest(unittest.TestCase):
 
 class ReferenceTest(TempTest):
     def refs(self, also: dict[str, tuple[str, str]], roles: dict[str, tuple[str, str, str]]) -> list[str]:
-        return dc.check_references(self.root, {"view_a"}, also, roles=roles, entity_roles={}, owned={"drawpaths_x"})
+        tables = {"FLAG_ROLES": roles, "ENTITY_FLAG_ROLES": {}}
+        return dc.check_references(self.root, {"view_a", "drawpaths_x"}, also, tables)
 
     def test_an_also_scene_gone(self) -> None:
         (self.root / "tests/host").mkdir(parents=True)
@@ -256,7 +279,7 @@ class PickTest(TempTest):
         found = self.picks({})
         expected = (
             "a face's picture is taken without the animation in a.c f; add it to PICTURE_PICKS with the reason, "
-            "or draw through R_TextureAnimation"
+            f"or draw through R_TextureAnimation ({dc.MAP_FILE})"
         )
         assert found == [expected]
         assert self.picks({self.SITE: "why"}) == []
@@ -323,7 +346,17 @@ class CvarTest(TempTest):
         rows = {"r_a": row("picture", proof=("scene", "drawpaths_s"))}
         assert "missing" in self.cvars(rows)[0]
         assert "no differ pair" in self.cvars(rows, {"drawpaths_s": spec("drawpaths_s")})[0]
-        assert self.cvars(rows, {"drawpaths_s": spec("drawpaths_s", differ=[(1, 2)])}) == []
+        assert "does not set it" in self.cvars(rows, {"drawpaths_s": spec("drawpaths_s", differ=[(1, 2)])})[0]
+        named = spec("view_x", differ=[(1, 2)], build=lambda s: s.cvar("r_a", "0"))
+        assert self.cvars({"r_a": row("picture", proof=("scene", "view_x"))}, {"view_x": named}) == []
+
+    def test_the_registration_forms(self) -> None:
+        self.facts(
+            a='static const struct { cvar_t **var; } r_cvars[] =\n{\n\t{ &r_a,\t"r_a",\t"1",\t0 },\n};\n',
+            b='void f(void)\n{\n\tx = ri.Cvar_Get ( "r_b" , "2", 0 );\n}\n',
+        )
+        found = refsource.cvars(self.root)
+        assert [(r.name, r.default) for r in [*found["r_a"], *found["r_b"]]] == [("r_a", "1"), ("r_b", "2")]
 
     def test_a_setting_needs_a_settings_row(self) -> None:
         self.facts(a=self.GET % ("r_set", "1"), b=self.GET % ("r_other", "1"))
@@ -336,24 +369,27 @@ class CvarTest(TempTest):
 class IssueTest(unittest.TestCase):
     def test_a_filed_mark(self) -> None:
         rows = {"r_a": row("picture", proof=("shot", "0", "world", None, "#123"))}
-        assert dc.check_issues(rows, {"drawpaths_a": spec("drawpaths_a", differ=[(1, 2, None, "#7")])}) == []
+        known = [drawpaths.Known("#5", ("lightmapped",), ("chain",))]
+        assert dc.check_issues(rows, known, {"view_a": spec("view_a", group="view", differ=[(1, 2, None, "#7")])}) == []
 
     def test_an_unfiled_mark(self) -> None:
         rows = {"r_a": row("picture", proof=("shot", "0", "world", None, drawpaths.UNFILED))}
-        found = dc.check_issues(rows, {})
-        assert len(found) == 1
+        found = dc.check_issues(rows, [drawpaths.Known(drawpaths.UNFILED, ("lightmapped",), ("chain",))], {})
+        assert len(found) == 2  # noqa: PLR2004
         assert found[0].startswith("issue mark not filed: ")
         assert "r_a" in found[0]
+        assert "KNOWN row 0" in found[1]
 
     def test_an_unfiled_mark_in_a_scene(self) -> None:
-        specs = {"drawpaths_a": spec("drawpaths_a", differ=[(1, 2, None, drawpaths.UNFILED)])}
-        found = dc.check_issues({}, specs)
+        mark = [(1, 2, None, drawpaths.UNFILED)]
+        found = dc.check_issues({}, [], {"view_a": spec("view_a", group="view", differ=mark)})
         assert len(found) == 1
-        assert "drawpaths_a" in found[0]
+        assert "view_a" in found[0]
+        assert dc.check_issues({}, [], {"drawpaths_a": spec("drawpaths_a", differ=mark)}) == []  # its KNOWN row says
 
     def test_a_malformed_mark(self) -> None:
-        specs = {"drawpaths_a": spec("drawpaths_a", differ=[(1, 2, None, "12")])}
-        assert "not #<number>" in dc.check_issues({}, specs)[0]
+        specs = {"view_a": spec("view_a", group="view", differ=[(1, 2, None, "12")])}
+        assert "not #<number>" in dc.check_issues({}, [], specs)[0]
 
 
 class MapTest(unittest.TestCase):
@@ -365,20 +401,23 @@ class MapTest(unittest.TestCase):
             if c.status != "asserted":
                 assert c.reason, c
 
+    def test_every_setting_drawer_and_subject_has_a_cell(self) -> None:
+        cells = drawpaths.cells()
+        for name, setting in drawpaths.SETTINGS.items():
+            for drawer, d in drawpaths.DRAWERS.items():
+                mine = [c for c in cells if c.setting == name and c.drawer == drawer]
+                assert mine, (name, drawer)
+                if drawer not in setting.drawers:
+                    continue
+                subjects = drawpaths.ALIAS_MODELS if drawpaths.VIEWS[d.view].surface == "alias" else drawpaths.KINDS
+                assert {c.subject for c in mine} >= set(subjects), (name, drawer)
+                lit = drawer in ("world", "entity") and not setting.no_dlights  # the drawers with a dynamic-light shot
+                assert any("dlight" in c.change for c in mine) or not lit, (name, drawer)
+
     def test_the_table_has_every_cell(self) -> None:
         text = dc.table()
-        assert text.count("\n| ") >= len(drawpaths.cells())
-
-    def test_the_real_tree_accounts_for_its_flags_and_picks(self) -> None:
-        reads = refsource.flag_reads(REPO, "SURF_")
-        defs = refsource.surf_flags(REPO)
-        assert dc.check_surface_flags(reads, defs, drawpaths.KINDS, drawpaths.FLAG_ROLES) == []
-        entity = refsource.flag_reads(REPO, "RF")
-        assert dc.check_entity_flags(entity, drawpaths.drawn_entity_flags(), drawpaths.ENTITY_FLAG_ROLES) == []
-        assert dc.check_picks(refsource.picture_picks(REPO), drawpaths.PICTURE_PICKS) == []
-
-    def test_the_real_settings_hold(self) -> None:
-        assert dc.check_settings(drawpaths.SETTINGS, refsource.cvars(REPO), drawcvars.CVARS) == []
+        section = text.split("## Cells")[1].split("## ")[0]
+        assert section.count("\n| ") - 2 == len(drawpaths.cells())
 
 
 if __name__ == "__main__":
