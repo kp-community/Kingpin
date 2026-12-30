@@ -75,7 +75,7 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     write(root, "default.cfg", b"set crosshair 1\n")
 
 
-def fence(*, border: bool) -> bytes:
+def fence(*, border: bool, wire_colour: formats.RGBA = (170, 175, 190, 255)) -> bytes:
     """a wire fence texture: a diagonal mesh of opaque wire on a transparent ground, with a frame of opaque texels
     around the edge, or (border) with the edge transparent all round"""
     size, frame, width = 64, 2, 3  # the texture's size, the frame's width and the wire's, in texels
@@ -85,7 +85,7 @@ def fence(*, border: bool) -> bytes:
             edge = min(x, y) < frame or max(x, y) >= size - frame
             wire = (x + y) % 16 < width or (x - y) % 16 < width
             opaque = wire and not edge if border else wire or edge
-            px.append((170, 175, 190, 255) if opaque else (60, 60, 60, 0))
+            px.append(wire_colour if opaque else (60, 60, 60, 0))
     return formats.tga(size, size, px)
 
 
@@ -103,6 +103,8 @@ def _textures(root: Path, ts: str, tint: RGB) -> None:
     write(root, f"textures/{ts}/glass.tga", texture(c(180, 220, 230), c(150, 200, 210), cell=32))
     write(root, f"textures/{ts}/fence.tga", fence(border=False))
     write(root, f"textures/{ts}/fenceb.tga", fence(border=True))
+    # the second picture of an animated fence (gen_fenceanim): red wire
+    write(root, f"textures/{ts}/fenceb2.tga", fence(border=True, wire_colour=(220, 40, 30, 255)))
     write(root, f"textures/{ts}/sky.tga", texture(c(100, 140, 220), c(100, 140, 220)))
     for k, suf in enumerate(("rt", "bk", "lf", "ft", "up", "dn")):
         sky = texture(c(60 + 25 * k, 110, 200 - 20 * k), c(90 + 25 * k, 140, 230 - 20 * k), cell=32)
@@ -115,10 +117,12 @@ DRY = {"sky": False, "water": False, "window": False}
 ROOMS: dict[str, dict[str, Any]] = {
     "gen_rooms": {"texset": "gen"},
     "gen_rooms2": {"texset": "gen2", "light": (120, 140, 190), "styles_a": (0, 255, 255, 255)},
-    "gen_glassdoor": {"texset": "gen", "glass_door": True},
+    "gen_glassdoor": {"texset": "gen", "door": "glass"},
     "gen_dry": {"texset": "gen", **DRY},
     "gen_panes": {"texset": "gen", "left": "panes"},
     "gen_fences": {"texset": "gen", "left": "fences"},
+    # gen_fences with a fence door; the fence texture with a transparent border is an animation of two pictures
+    "gen_fenceanim": {"texset": "gen", "left": "fences", "door": "fence", "animated": ("fenceb", "fenceb2")},
     "gen_unlit": {"texset": "gen", "lit": False},
     "gen_img": {"texset": "genimg"},
     # room A's floor with the styles 0, none, 0, 0 and with 0, none, none, none: the same lighting (one style, as every

@@ -38,6 +38,9 @@ vec3_t		forward;		// the view direction, set by R_DrawWorld and R_BlendLightmaps
 
 msurface_t	*r_alpha_surfaces;
 
+// the world as an entity at the view origin (R_DrawWorld): its frame, twice the time in seconds, cycles the map's animated textures
+entity_t	r_world_entity;
+
 /*
 The translucent faces of the frame are one chain (r_alpha_surfaces, sorted and drawn after the opaque ones). A face goes on it once a
 frame, for whoever has it first (the world, a map overlay, a brush entity): a second visit, from a second entity with the same inline
@@ -153,21 +156,15 @@ static void LM_InitBlock( void );
 static void LM_UploadBlock( qboolean dynamic );
 static qboolean LM_AllocBlock (int w, int h, int *x, int *y);
 
-/*
-===============
-R_TextureAnimation
-
-Returns the proper texture for a given time and base texture
-===============
-*/
-image_t *R_TextureAnimation (mtexinfo_t *tex)
+// the picture of the texture's animation for the frame of the entity it is drawn on
+image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent)
 {
 	int		c;
 
 	if (!tex->next)
 		return tex->image;
 
-	c = currententity->frame % tex->numframes;
+	c = ent->frame % tex->numframes;
 	if (c < 0)
 		c += tex->numframes;		// a frame number from the server can be negative
 	while (c)
@@ -528,7 +525,7 @@ void R_RenderBrushPoly (msurface_t *surf)
 
 	c_brush_polys++;
 
-	image = R_TextureAnimation (surf->texinfo);
+	image = R_TextureAnimation (surf->texinfo, currententity);
 	GL_Bind (image->texnum);
 
 	if (surf->flags & SURF_DRAWTURB)
@@ -1012,9 +1009,28 @@ void R_DrawAlphaSurfaces (void)
 	r_alpha_surfaces = NULL;
 }
 
+// a fence: a SURF_ALPHA texture whose alpha decides which of its texels are drawn
+static qboolean R_IsFence (const mtexinfo_t *ti)
+{
+	return (ti->flags & SURF_ALPHA) && ti->wmat->alpha == RMW_ALPHA_MASK;
+}
+
+// the picture for a face on the translucent chain. A fence animates with the frame of its brush entity, or of the
+// world when it has none, as in the opaque pass. Faces flagged trans33 or trans66, and blended faces, keep their
+// first picture, as in Quake II.
+static image_t *R_AlphaSurfaceImage (const msurface_t *surf)
+{
+	const mtexinfo_t	*ti = surf->texinfo;
+
+	if ((ti->flags & (SURF_TRANS33 | SURF_TRANS66)) || !R_IsFence (ti))
+		return ti->image;
+	return R_TextureAnimation (ti, surf->alpha_entity ? surf->alpha_entity : &r_world_entity);
+}
+
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
+	image_t			*image;
 	float			red, green, blue;
 	qboolean		alpha_tested, lit;
 
@@ -1026,11 +1042,12 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 		return;
 	}
 
+	image = R_AlphaSurfaceImage (surf);
 	lit = R_AlphaSurfaceIsLit (surf);
 	R_AlphaMultitexture (lit);
 	if (!lit)
 	{
-		GL_Bind (surf->texinfo->image->texnum);
+		GL_Bind (image->texnum);
 		c_brush_polys++;
 	}
 	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
@@ -1060,7 +1077,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 	if (surf->flags & SURF_DRAWTURB)
 		EmitWaterPolys (surf);
 	else if (lit)
-		GL_RenderLightmappedPoly_ (surf, surf->texinfo->image);
+		GL_RenderLightmappedPoly_ (surf, image);
 	else
 		DrawGLPoly (surf->polys);
 
@@ -1135,15 +1152,15 @@ static qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
 
 	if (ti->flags & (SURF_TRANS33 | SURF_TRANS66))
 		return true;
-	if ((ti->flags & SURF_ALPHA) && ti->wmat->alpha == RMW_ALPHA_MASK && (ti->image->alpha_border || !qglMTexCoord2fSGIS))
+	if (R_IsFence (ti) && (ti->image->alpha_border || !qglMTexCoord2fSGIS))
 		return true;
 	return ti->wmat->alpha == RMW_ALPHA_BLEND;
 }
 
-// a fence in the opaque pass: its texture's alpha decides which of its texels are drawn
+// a fence drawn in the opaque pass: the picture it is drawn with has transparent texels
 static qboolean R_IsOpaqueFence (const msurface_t *surf, const image_t *image)
 {
-	return (surf->texinfo->flags & SURF_ALPHA) && surf->texinfo->wmat->alpha == RMW_ALPHA_MASK && image->has_alpha;
+	return R_IsFence (surf->texinfo) && image->has_alpha;
 }
 
 /*
@@ -1259,7 +1276,7 @@ void R_DrawOverlaySurface (msurface_t *surf)
 
 static void GL_RenderLightmappedPoly( msurface_t *surf )
 {
-	image_t		*image = R_TextureAnimation (surf->texinfo);
+	image_t		*image = R_TextureAnimation (surf->texinfo, currententity);
 	qboolean	fence = R_IsOpaqueFence (surf, image);
 
 	PROF_BEGIN (PROF_LMPOLY);
@@ -1553,7 +1570,7 @@ static void R_WorldNodeSurfaces (mnode_t *node, int side_flag)
 		else
 		{
 			// on its (animated) texture's chain
-			image = R_TextureAnimation (surf->texinfo);
+			image = R_TextureAnimation (surf->texinfo, &r_world_entity);
 			surf->texturechain = image->texturechain;
 			image->texturechain = surf;
 		}
@@ -1688,20 +1705,17 @@ R_DrawWorld
 */
 void R_DrawWorld (void)
 {
-	static entity_t	ent;
-
 	R_ApplyHideFaces ();
 	OVL_Frame ();
 
 	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
 		return;
 
-	// a world "entity" at the view origin whose frame cycles the animated textures; currententity stays on it
-	// after the world
-	memset (&ent, 0, sizeof (ent));
-	ent.frame = (int)(r_newrefdef.time * 2);
-	VectorCopy (r_newrefdef.vieworg, ent.origin);
-	currententity = &ent;
+	// currententity is the world while the world is drawn, and stays on it afterwards
+	memset (&r_world_entity, 0, sizeof (r_world_entity));
+	r_world_entity.frame = (int)(r_newrefdef.time * 2);
+	VectorCopy (r_newrefdef.vieworg, r_world_entity.origin);
+	currententity = &r_world_entity;
 
 	if (!r_drawworld->value)
 		return;

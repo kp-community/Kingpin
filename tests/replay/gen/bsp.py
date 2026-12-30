@@ -29,6 +29,7 @@ ROOM_SIZE, ROOM_HEIGHT = 256, 128
 BSPX_NAMELEN = 24  # the name of a BSPX directory entry, zero-padded
 
 Styles = tuple[int, int, int, int]
+FACE_LIGHT: RGB = (160, 160, 160)  # a face's baked light unless it is given another
 
 
 @dataclass
@@ -49,6 +50,8 @@ class Bsp:
         self.surfedges: list[int] = []
         self.texinfo: list[tuple[Vec, Vec, int, int, str]] = []
         self.tex_index: dict[tuple[str, int, int, int, tuple[float, float]], int] = {}
+        # a texinfo's next picture in its animation; a texinfo not listed here is not animated
+        self.tex_next: dict[int, int] = {}
         self.faces: list[tuple[int, int, int, int, int, Sequence[int], int]] = []
         self.lighting = bytearray()
         self.nodes: list[Node] = []
@@ -82,6 +85,18 @@ class Bsp:
             self.tex_index[key] = len(self.texinfo)
             self.texinfo.append((tuple(c * scale[0] for c in s), tuple(c * scale[1] for c in t), flags, value, name))
         return self.tex_index[key]
+
+    def animate(self, names: Sequence[str]) -> None:
+        """make the texture names[0] an animation of all of names in order, the last leading back to the first. Each
+        texinfo of names[0] gets a texinfo for every later picture, with the same axes, flags, value and scale. An empty
+        names does nothing."""
+        if not names:
+            return
+        for (name, axis, flags, value, scale), first in list(self.tex_index.items()):
+            if name == names[0]:
+                chain = [first] + [self.tex(n, axis, flags, value, scale) for n in names[1:]]
+                for k, ti in enumerate(chain):
+                    self.tex_next[ti] = chain[(k + 1) % len(chain)]
 
     def polygon(
         self, axis: int, dist: float, side: int, corners: Sequence[Point], *, ti: int, styles: Styles, lightofs: int
@@ -121,7 +136,7 @@ class Bsp:
         *,
         flags: int = 0,
         styles: Styles = (0, STYLE_NONE, STYLE_NONE, STYLE_NONE),
-        light: RGB = (160, 160, 160),
+        light: RGB = FACE_LIGHT,
     ) -> int:
         """a rectangle on the plane coordinate[axis] = dist; rect = (u0, u1, v0, v1) over the two other axes in order;
         side 0: facing +axis, 1: facing -axis. Returns the face number."""
@@ -220,7 +235,8 @@ class Bsp:
             )
         lumps[4] = b"".join(records)
         lumps[5] = b"".join(
-            struct.pack("<8fii32si", *s, 0, *t, 0, f, v, n.encode(), -1) for s, t, f, v, n in self.texinfo
+            struct.pack("<8fii32si", *s, 0, *t, 0, f, v, n.encode(), self.tex_next.get(k, -1))
+            for k, (s, t, f, v, n) in enumerate(self.texinfo)
         )
         lumps[6] = b"".join(
             struct.pack(face_fmt, p, side, first, n, ti, *st, lo) for p, side, first, n, ti, st, lo in self.faces
@@ -357,21 +373,28 @@ def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int]
     return _chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
 
 
-def _door(b: Bsp, tex: Callable[[str], str], light: RGB, *, glass: bool) -> tuple[Vec, Vec, int, int]:
-    """inline model *1: the door (glass: translucent faces), its own small tree (a solid leaf with the door's brush
-    inside, an empty leaf outside, each node holding its plane's face, which is what a dynamic light marks); returns
-    its bounds, its first node and its face count"""
+# the door's kinds (two_rooms): the texture of its faces and their flags
+DOOR_KINDS: dict[str, tuple[str, int]] = {
+    "door": ("door", 0),
+    "glass": ("glass", SURF_TRANS33),
+    "fence": ("fenceb", SURF_ALPHA),
+}
+
+
+def _door(b: Bsp, tex: Callable[[str], str], light: RGB, kind: str) -> tuple[Vec, Vec, int, int]:
+    """inline model *1: the door, with the texture and flags of its kind (DOOR_KINDS); only the kind "door" takes the
+    map's light. It has its own small tree: a solid leaf with the door's brush inside, an empty leaf outside, and
+    each node holding its plane's face, which is what a dynamic light marks. Returns its bounds, its first node and
+    its face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
+    name, flags = DOOR_KINDS[kind]
+    face_light = light if kind == "door" else FACE_LIGHT
     door = []
     for axis in range(3):
         a_, b_ = [i for i in range(3) if i != axis]
         r = (d0[a_], d1[a_], d0[b_], d1[b_])
-        if glass:
-            door.append(b.face(axis, d0[axis], 1, r, tex("glass"), flags=SURF_TRANS33))
-            door.append(b.face(axis, d1[axis], 0, r, tex("glass"), flags=SURF_TRANS33))
-        else:
-            door.append(b.face(axis, d0[axis], 1, r, tex("door"), light=light))
-            door.append(b.face(axis, d1[axis], 0, r, tex("door"), light=light))
+        door.append(b.face(axis, d0[axis], 1, r, tex(name), flags=flags, light=face_light))
+        door.append(b.face(axis, d1[axis], 0, r, tex(name), flags=flags, light=face_light))
     outside = b.leaf(0, -1, 0, d0, d1, faces=[])
     solid = b.leaf(CONTENTS_SOLID, -1, 0, d0, d1, faces=[])
     b.leaf_brushes[solid] = [b.brush(d0, d1)]
@@ -422,7 +445,8 @@ def two_rooms(
     sky: bool = True,
     water: bool = True,
     window: bool = True,
-    glass_door: bool = False,
+    door: str = "door",
+    animated: Sequence[str] = (),
     left: str = "wall",
     lit: bool = True,
     qbsp: bool = False,
@@ -432,16 +456,17 @@ def two_rooms(
     bspx: Sequence[tuple[bytes, bytes]] = (),
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
-    (textures/<texset>/wall, floor, ceil, door, water, glass). left: what the shared wall is left of the doorway:
-    "wall", "panes" (two translucent panes: a plain one, and one with the map author's baked-light flag) or "fences"
-    (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
-    texture has a transparent border). lit False: no lighting lump, the faces keep their styles and offset 0 (a map
-    compiled without lighting). padding: that many models with no faces before the door, which is then inline model
-    *(1 + padding). triggers: boxes (mins, maxs) inside the rooms and clear of the door, each an inline model with no
-    faces after the door, so the door stays *(1 + padding) and the triggers are the next models, *2, *3, ... without
-    padding; the head node of each leads to an empty leaf only (nothing solid: only the bounds count); entities: text
-    appended to the entity lump, where the caller's entities name those models ("model" "*2"). qbsp: the file in the
-    QBSP map layout (Bsp.pack); bspx: a BSPX directory of these lumps
+    (textures/<texset>/wall, floor, ceil, door, water, glass). door: the door's kind (DOOR_KINDS: a door, glass, or a
+    fence with a transparent border). animated: texture names; faces with the first one animate through them all in
+    order (Bsp.animate). left: what the shared wall is left of the doorway: "wall", "panes" (two translucent panes: a
+    plain one, and one with the map author's baked-light flag) or "fences" (three alpha-tested fences: the first and the
+    last one tile high, the middle one two tiles; the last one's texture has a transparent border). lit False: no
+    lighting lump, the faces keep their styles and offset 0 (a map compiled without lighting). padding: that many models
+    with no faces before the door, which is then inline model *(1 + padding). triggers: boxes (mins, maxs) inside the
+    rooms and clear of the door, each an inline model with no faces after the door, so the door stays *(1 + padding) and
+    the triggers are the next models, *2, *3, ... without padding; the head node of each leads to an empty leaf only
+    (nothing solid: only the bounds count); entities: text appended to the entity lump, where the caller's entities name
+    those models ("model" "*2"). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX directory of these lumps
     (Bsp.pack)"""
     _check_triggers(triggers)
     b = Bsp()
@@ -489,7 +514,8 @@ def two_rooms(
     node_b = _room_b(b, tex, light, [f for f in root_faces if b.faces[f][1] == 0] + pane, sky=sky, water=water)
     b.nodes[root].children = [node_b, node_a]
     world_faces = len(b.faces)
-    d0, d1, door_node, door_faces = _door(b, tex, light, glass=glass_door)
+    d0, d1, door_node, door_faces = _door(b, tex, light, door)
+    b.animate([tex(n) for n in animated])
     trigger_models = _trigger_models(b, triggers, world_faces)
     # the floor under both rooms, in the world's solid leaf: what the engine's collision model stands things on
     b.leaf_brushes[solid] = [b.brush((0, 0, -16), (512, 256, 0))]

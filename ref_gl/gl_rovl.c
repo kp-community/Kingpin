@@ -4320,7 +4320,7 @@ int OVL_DrawAlpha (msurface_t *s)
 	if (!ovl.active || ovl.model != r_worldmodel || idx < 0 || idx >= ovl.nsurfs || !ovl.mats[ovl.info[idx].mat].water || !OVL_WaterProgram ())
 		return 0;
 	om = &ovl.mats[ovl.info[idx].mat];
-	image = R_TextureAnimation (s->texinfo);
+	image = R_TextureAnimation (s->texinfo, &r_world_entity);
 	color[0] = color[1] = color[2] = 1;
 	if (w->differs & RMW_D_RGB)
 		VectorCopy (w->rgb, color);
@@ -5111,7 +5111,7 @@ void OVL_DrawRelief (void)
 		rk->mat = ovl.info[rk->surf].mat;
 		rk->det = detail && ovl.mats[rk->mat].detail;
 		rk->rmap = ovl.mats[rk->mat].rmap;
-		rk->tex = ovl.mats[rk->mat].has_rspec ? R_TextureAnimation (s->texinfo)->texnum : 0;
+		rk->tex = ovl.mats[rk->mat].has_rspec ? R_TextureAnimation (s->texinfo, &r_world_entity)->texnum : 0;
 		rk->lm = ovl.mats[rk->mat].has_rspec ? s->lightmaptexturenum : 0;
 	}
 	qsort (ovl.rkeys, n, sizeof(ovl_rkey_t), OVL_RKeyCmp);
