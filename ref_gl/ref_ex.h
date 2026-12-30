@@ -174,6 +174,8 @@ typedef struct
 #define RIMG_SKIN				0x00000001	// mipmapped, filtered and brightened as a model skin's file (intensity,
 												// gl_picmip); otherwise as a 2D picture
 #define RIMG_REPEAT				0x00000002	// the image repeats beyond its edges; otherwise its edge texels
+#define RIMG_EXACT				0x00000004	// each texel is the pixel given: not brightened, and the image keeps its own
+												// size (gl_pow2, gl_picmip and gl_round_down do not apply)
 
 typedef struct refexport_s
 {
@@ -230,12 +232,12 @@ typedef struct refexport_s
 	// no joins when a model is named twice or is the asked model, or when the points of the body's models together pass 32768
 	int		(*ModelPosePoints) (const rpose_query_t *query, rpose_points_t *out);
 	// Makes an image from pixels: rgba is width x height x 4 bytes, rows from the top; the renderer keeps none of it.
-	// The pixels are colours: the texture brightness settings apply to them as to a file of the same kind.
+	// The pixels are colours, brightened by the texture settings as a file of the same kind is, unless RIMG_EXACT is set.
 	// name is the image's key (5 to MAX_QPATH - 1 characters, never opened as a file): RegisterSkin, DrawPic with "/"
 	// before it and a post pass find it as any image. Called again with the name, it remakes the image under the same
-	// handle. Freed by FreeImages; with RIMG_SKIN also by a registration that does not touch it. NULL, with one
-	// developer line, for a bad argument, the name of an image loaded from a file, a side above the renderer's limit
-	// (1024 is always accepted) or no room.
+	// handle, with the new size and flags. Freed by FreeImages; with RIMG_SKIN also by a registration that does not
+	// touch it. NULL, with one developer line, for a bad argument, the name of an image loaded from a file, a side above
+	// the renderer's limit (1024 is always accepted) or no room.
 	struct image_s	*(*RegisterImageRGBA) (const char *name, int width, int height, const unsigned char *rgba, unsigned flags);
 } refexport_t;
 

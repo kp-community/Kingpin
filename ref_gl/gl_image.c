@@ -66,6 +66,8 @@ static int gl_upload_cap = 256;
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
 static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
+static int gl_upload_exact;		// each texel is the pixel given (RIMG_EXACT): own size, 8 bits a channel, no alpha bleed;
+								// set with gl_upload_raw
 
 // the tables GL_LightScaleTexture runs over an image whose .props leaves `texture scale` auto, as the community patch picks them
 typedef enum
@@ -139,7 +141,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
-	gl_upload_npot = gl_upload_modern && gl_pow2 && !gl_pow2->value && glcaps.version_major >= 2;
+	gl_upload_npot = gl_upload_exact || (gl_upload_modern && gl_pow2 && !gl_pow2->value && glcaps.version_major >= 2);
 	return oldcap;
 }
 
@@ -993,7 +995,7 @@ static void GL_UploadSize (int width, int height, qboolean mipmap, int *outwidth
 	}
 
 	// let people sample down the world textures for speed
-	if (mipmap)
+	if (mipmap && !gl_upload_exact)
 	{
 		scaled_width >>= (int)gl_picmip->value;
 		scaled_height >>= (int)gl_picmip->value;
@@ -1176,7 +1178,8 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
-	GL_BleedAlpha (data, width, height, samples);
+	if (!gl_upload_exact)
+		GL_BleedAlpha (data, width, height, samples);
 
 	// specular test: an opaque world texture gets an alpha channel from its brightness
 	if (gl_test_specular && gl_test_specular->value && gl_upload_spec && samples == gl_solid_format)
@@ -1212,7 +1215,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 		mipmap = false;
 	}
 	else
-		GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples);
+		GL_UploadLevel (0, scaled, scaled_width, scaled_height, gl_upload_exact ? GL_RGBA8 : samples);
 
 	if (mipmap)
 	{
@@ -1226,7 +1229,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 			scaled_width = scaled_width > 1 ? scaled_width >> 1 : 1;
 			scaled_height = scaled_height > 1 ? scaled_height >> 1 : 1;
 			level++;
-			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples);
+			GL_UploadLevel (level, scaled, scaled_width, scaled_height, gl_upload_exact ? GL_RGBA8 : samples);
 		}
 	}
 
@@ -2313,7 +2316,7 @@ static void GL_UploadClear (void)
 	gl_upload_cap = 256;
 	gl_upload_clarity_scope = 0;
 	gl_upload_spec = 0;
-	gl_upload_decoded = gl_upload_hires = gl_upload_raw = 0;
+	gl_upload_decoded = gl_upload_hires = gl_upload_raw = gl_upload_exact = 0;
 }
 
 // The upload settings of an image, from its own .props, the texture clarity settings and the rule it was asked for with (spec:
@@ -2834,7 +2837,7 @@ static const char *GL_PixelsDataRefusal (int width, int height, const unsigned c
 		return "no pixels";
 	if (width < 1 || height < 1 || width > cap || height > cap)
 		return "the width or height is under 1 or over the largest texture";
-	if (flags & ~(unsigned)(RIMG_SKIN | RIMG_REPEAT))
+	if (flags & ~(unsigned)(RIMG_SKIN | RIMG_REPEAT | RIMG_EXACT))
 		return "an unknown flag";
 	return NULL;
 }
@@ -2889,8 +2892,10 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 	if (image && image->tint)
 		GL_FreeImage (image->tint);		// the old picture's brightness copy
 	GL_UploadClear ();
+	gl_upload_exact = gl_upload_raw = (flags & RIMG_EXACT) != 0;
 	gl_upload_into = image;
 	image = GL_LoadDecoded (key, gl_load_res.pixels, width, height, width, height, flags & RIMG_SKIN ? it_skin : it_pic);
+	GL_UploadClear ();
 	GL_FreeResult (&gl_load_res);
 	GL_SetWrap (image, flags & RIMG_REPEAT ? GL_REPEAT : GLC_CLAMP_TO_EDGE);
 	image->from_pixels = true;

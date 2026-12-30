@@ -51,7 +51,9 @@ See the GNU General Public License for more details.
  *   sampler2D kp_Image0 to kp_Image3         the images PassDrawing named, with their top row at t = 0 (read one
  *                                            upright over the area at vec2 (kp_AreaUV.x, 1.0 - kp_AreaUV.y)); an
  *                                            image it did not name, that is not found, or that is a picture from
- *                                            an 8-bit file smaller than 64 x 64, reads as black
+ *                                            an 8-bit file smaller than 64 x 64, reads as black. An image made with
+ *                                            RIMG_EXACT reads the values it was given; any other is brightened by
+ *                                            the texture settings
  *   out vec4 kp_FragColor       what the pass writes at this pixel, alpha included; nothing is blended
  * The picture is 8 bits a channel, values 0 to 1.
  * The text is GLSL 3.30 core, without a #version line: no compatibility built-ins (gl_FragColor, texture2D,

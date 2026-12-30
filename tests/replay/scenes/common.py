@@ -139,7 +139,7 @@ def quads(name: str | None, verts: Sequence[Vert2D], flags: int = 0) -> list[str
 
 
 # RegisterImageRGBA's flags (ref_ex.h)
-RIMG_SKIN, RIMG_REPEAT = 1, 2
+RIMG_SKIN, RIMG_REPEAT, RIMG_EXACT = 1, 2, 4
 
 
 def solid(w: int, h: int, rgba: bytes) -> bytes:
