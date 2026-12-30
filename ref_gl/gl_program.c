@@ -345,11 +345,11 @@ const char *GLP_FmaDefines (void)
 	return glcaps.shader_fma ? "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n" : "";
 }
 
-// Compiles one stage: the version line, the fma lines where the driver has it, the prelude for the context's profile,
-// the defines, then the source.
+// Compiles one stage: the version line, the fma lines where the driver has it, the prelude for the context's profile
+// (with kp_FixedTransform in a compatibility context's vertex stage), the defines, then the source.
 static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *src)
 {
-	const char *parts[7];
+	const char *parts[8];
 	qboolean core = GLC_IsCoreProfile ();
 
 	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
@@ -357,9 +357,10 @@ static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defi
 	parts[2] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
 	parts[3] = glsl_prelude_common;
 	parts[4] = core ? glsl_prelude_core : glsl_prelude_compat;
-	parts[5] = defines ? defines : "";
-	parts[6] = src;
-	return Prog_CompileParts (name, type, parts, 7);
+	parts[5] = !core && type == GLC_VERTEX_SHADER ? glsl_fixed_transform : "";
+	parts[6] = defines ? defines : "";
+	parts[7] = src;
+	return Prog_CompileParts (name, type, parts, 8);
 }
 
 // binds the frame block and sets the samplers s_tex0 .. s_tex7 to units 0 .. 7, leaving the bound program as it was

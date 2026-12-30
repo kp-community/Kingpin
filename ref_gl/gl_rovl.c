@@ -4738,7 +4738,7 @@ static int OVL_ReliefProgram (void)
 	attribs[11] = "a_tan";
 	attribs[12] = "a_l0";
 	attribs[13] = "a_l1";
-	Com_sprintf (vs, sizeof(vs), "%s%s", glsl_fog_vertex, glsl_overlay_relief_vert);
+	Com_sprintf (vs, sizeof(vs), "%s%s%s", glsl_fog_vertex, glsl_fixed_transform, glsl_overlay_relief_vert);
 	Com_sprintf (fs, sizeof(fs), "%s%s", glsl_fog_fragment, glsl_overlay_relief_frag);
 	ovl_relief_ok[OVL_RELIEF] = OVL_BuildRelief (OVL_RELIEF, vs, fs, attribs);
 	if (!ovl_relief_ok[OVL_RELIEF])
