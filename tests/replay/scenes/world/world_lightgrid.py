@@ -29,7 +29,7 @@ def _shot(s: Scene, handle: str, directional: str, text: str) -> None:
     s.frame(EYE, [_model(handle, MODEL)], twod=caption(text), shot=True)
 
 
-@scene("picture", "marked", same=[(3, 5)])
+@scene("picture", "marked", same=[(3, 5)], differ=[(1, 3, (0, 12, 640, 480)), (2, 4, (0, 12, 640, 480))])
 def world_lightgrid(s: Scene) -> None:
     """a model over room A's dark floor in the maps of a BSPX light grid (gen/bspxlight.py), the same dark two-room map
     with different grids: a grid bright at the model (a node over eight leaves), with r_directional_lighting 0 (the

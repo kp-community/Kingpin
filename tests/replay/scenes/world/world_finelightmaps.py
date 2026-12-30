@@ -72,6 +72,7 @@ def _light_and_paint(s: Scene, mapname: str, light: str, paint: str) -> None:
     "picture",
     "marked",
     same=[(3, 5), (4, 6), *((k, k + 6) for k in range(11, 17))],
+    differ=[(1, 3, (0, 12, 640, 480)), (2, 4, (0, 12, 640, 480))],
 )
 def world_finelightmaps(s: Scene) -> None:
     """fine lightmaps (BSPX DECOUPLED_LM) in a room of the maps of gen/bspxlight.py fine_maps(), two models standing on

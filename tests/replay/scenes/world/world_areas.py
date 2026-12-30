@@ -31,7 +31,12 @@ def bits(length: int) -> str:
     return run.hex()
 
 
-@scene("picture", [1, 2, 3], caps=REFEX_HOST_ENTITY_ANIM | REFEX_HOST_AREABYTES)
+@scene(
+    "picture",
+    [1, 2, 3],
+    caps=REFEX_HOST_ENTITY_ANIM | REFEX_HOST_AREABYTES,
+    differ=[(1, 3, (0, 12, 640, 480)), (2, 3, (0, 12, 640, 480))],
+)
 def world_areas(s: Scene) -> None:
     """gen_areas, 3,000 areas, from room 2,030 down the row of doorways (the walls nearer than the near plane are not
     drawn): every area drawn without area bits; with the 255 bytes a frame of protocol 32 carries and the eye's area

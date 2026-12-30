@@ -14,7 +14,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", "marked")
+@scene("picture", "marked", differ=[(1, 2, (0, 288, 640, 480))])
 def overlay_lightmaps(s: Scene) -> None:
     """a map with an overlay whose floor has two lightmap layers (light styles 0 and 1) and whose north wall has one
     (.hdr files in raw 1999 lightmap bytes): drawn with the switchable style at full, then off"""

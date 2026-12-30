@@ -15,7 +15,7 @@ from gen.scene import Scene, View
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2])
+@scene("picture", [1, 2], differ=[(1, 2, (0, 12, 640, 480))])
 def state_sky_fog(s: Scene) -> None:
     """SetSky to the second sky between frames, and the fog of SetEnvironmentMap"""
     room(s)

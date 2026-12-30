@@ -20,7 +20,7 @@ DOWN: View = {"org": (128, 128, 100), "ang": (70, 0, 0)}
 UP: View = {"org": (128, 128, 28), "ang": (-70, 0, 0)}
 
 
-@scene("picture", [1, 2])
+@scene("picture", [1, 2], differ=[(1, 2, (0, 12, 640, 480))])
 def world_polys(s: Scene) -> None:
     """gen_polys: the 200-edge warped floor (the water's turbulence over the face's subdivisions) seen from above,
     then the 200-edge sky ceiling seen from below"""

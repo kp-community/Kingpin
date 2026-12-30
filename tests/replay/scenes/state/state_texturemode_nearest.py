@@ -15,7 +15,7 @@ from gen.scene import Scene, View
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 3, 4])
+@scene("picture", [1, 2, 3, 4], differ=[(1, 2, (0, 12, 640, 480)), (1, 3, (0, 12, 640, 480))])
 def state_texturemode_nearest(s: Scene) -> None:
     """gl_texturemode changed between frames, with gl_anisotropy at its default (16): GL_LINEAR_MIPMAP_NEAREST (the
     default, anisotropic), GL_NEAREST and GL_NEAREST_MIPMAP_NEAREST (sharp texels, no anisotropy), then back to
