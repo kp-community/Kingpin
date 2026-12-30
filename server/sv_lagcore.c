@@ -163,8 +163,8 @@ int SV_LagShotTime (const lagclock_t *c, int now, int window, int cap)
 	return shot;
 }
 
-// the time in milliseconds of the frame a client acknowledged, or -1 when it is not one of the last window frames up
-// to now or its time does not fit an int. Frames are msec apart, and the first is frame 1
+// the time in milliseconds of the frame a client acknowledged, or -1 when that frame is after now, window frames or
+// more before now, or at a time that does not fit an int. Frames are msec apart, and the first is frame 1
 int SV_LagAckedTime (uint64_t frame, uint64_t now, uint64_t window, int msec)
 {
 	if (frame == 0 || frame > now || now - frame >= window || frame > (uint64_t)(INT_MAX / msec))

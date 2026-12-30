@@ -561,9 +561,9 @@ static void SVK_Enter (kpnp_conn_id c)
 	SV_ClientBegin (cl);
 }
 
-// the server time in milliseconds of the snapshot the client held when it sent this INPUT, for lag compensation: -1
-// when that snapshot is unknown, in the future, or UPDATE_BACKUP snapshot intervals old or more. A tick is one server
-// frame; interval_ticks is the client's snapshot interval
+// the server time in milliseconds of the snapshot the client held when it sent this INPUT, for lag compensation, or
+// -1 when that snapshot is unknown, in the future, or UPDATE_BACKUP snapshot intervals old or more. A tick is one
+// server frame; interval_ticks is the client's snapshot interval
 static int SVK_AckedTime (const kpnp_server_event *ev, uint32_t interval_ticks)
 {
 	if (!ev->acked_known)
