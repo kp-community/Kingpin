@@ -285,18 +285,28 @@ and holds each one to an assertion:
 
 - `KINDS`: every surface kind, each a panel on a wall of 24 (`gen_kinds`, made by `gen/kindwall.py`), still or animated
   through two pictures of different colours. A face's pictures follow the world's frame (twice the time) or its
-  entity's frame; Quake II's translucent faces keep their first picture.
+  entity's frame; Quake II's translucent faces keep their first picture, and `SURF_FLOWING` scrolls warped faces only.
 - `DRAWERS`: the world, the board (inline model `*1`, the same panels drawn as an entity: plain, `RF_TRANSLUCENT` and
   `RF2_SURF_ALPHA`) and four alias models (`ALIAS_MODELS`: opaque, translucent, alpha-tested, lerping) over a floor
   patch with light style 1.
 - `SETTINGS`: one factor against the defaults each (fog, `gl_ext_multitexture 0`, `r_worldshader 1`, a map overlay,
-  `r_bloom 1`), each with what proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that
-  must differ.
+  bloom), each with what proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must
+  differ. A setting says why it leaves out a drawer or the dynamic lights.
 - The scenes `drawpaths_<setting>` (`replay/scenes/drawpaths/`) play each drawer's shots: a warm-up, then one change at a
   time (the animation's frame, the time, light style 1, a dynamic light in front of each panel). `drawpaths.plan()`
   gives the shots and `drawpaths.assertions()` the `differ` and `same` of every panel between two shots: a panel must
-  change when what changed alters it, and must not otherwise. `drawpaths_switches` sets the renderer's picture cvars
-  (`gen/drawcvars.py`) one at a time.
+  change when what changed alters it, and must not otherwise.
+- `drawpaths_switches` proves the renderer's picture cvars (`gen/drawcvars.py`): on each base of `SWITCH_BASES` (the
+  wall, the wall cleared first, the wall with bloom, the alias models, the lit alias models, a screen blend and a 2D
+  picture), the base's shot, one shot per cvar set alone, which must differ from it, and the base's shot again, which
+  must equal it.
+- `KNOWN`, and a cvar row's issue: a failure with a public issue keeps its checks' pairs equal until it is fixed (see
+  "What each scene expects").
+
+Each cvar the renderer registers has a row in `gen/drawcvars.py` with one role: `picture` (it changes what a frame
+draws; a shot of `drawpaths_switches` or a scene that sets it proves it), `setting` (a row of `SETTINGS`), `load` (read
+only when a map, model or image loads or the video restarts; not asserted), `outside` (it changes the picture only with
+content the generated maps lack; not asserted), `output`, `diagnostic`, `unused` or `engine`.
 
 `python tests\replay\drawpaths_check.py check` (CTest `replay.drawpaths`) holds the map against the renderer's sources,
 read as text (`replay/refsource.py`), and fails when:
@@ -305,20 +315,25 @@ read as text (`replay/refsource.py`), and fails when:
 |---|---|
 | a `SURF_` flag that a `ref_gl/*.c` file reads is in no kind and no `FLAG_ROLES` row | add a kind to `KINDS`, or a row that says why no panel is needed and which scene draws it |
 | an `RF_` / `RF2_` flag that is read is in no drawer and no `ENTITY_FLAG_ROLES` row | the same, with `DRAWERS`, `ALIAS_MODELS` or `ENTITY_FLAG_ROLES` |
-| a cvar the renderer registers has no row in `drawcvars.CVARS`, or two of its registrations disagree | give it its role: `picture` (with its proof: a shot of `drawpaths_switches`, or a scene whose `differ` holds it), `setting`, `output`, `diagnostic` or `engine` |
-| a setting's default is no longer the renderer's ("review the coverage map's setting") | check that the setting still means what its scene draws, then update the row |
 | a face's picture is taken without the animation | add the function to `PICTURE_PICKS` with the reason, or draw through `R_TextureAnimation` |
+| a cvar the renderer registers has no row in `drawcvars.CVARS`, two of its registrations disagree, or its row's default is not the registered one | give it its role and the registered default |
+| a `picture` cvar has no proof, or its proof scene is missing, has no `differ` or does not set it | add a shot to `drawpaths_switches` or name the scene that sets it |
+| a `setting` cvar that no `SETTINGS` row sets, or a setting's cvar whose role is not `setting` | make the role and the table agree |
+| "review the coverage map's setting": a setting's cvar is gone, its default changed, or a value it sets changes nothing | check that the setting still means what its scene draws, then update the rows |
+| a setting without a proof, or whose `proof.toggle` is not one of its toggles | give it a log line, a counter or a toggle |
+| a `drawpaths_*` scene does not declare what `drawpaths.assertions()` and `drawpaths.proof()` give it, or is no setting's | make the scene take them, or add its setting |
+| an issue mark is not filed (`#?`) or not `#<number>` | file the issue and put its number in the row or in `KNOWN` |
 | a row names a flag, cvar, function or scene that is gone | remove the row |
-| a `drawpaths_*` scene does not declare what `drawpaths.assertions()` and `drawpaths.proof()` give it | make the scene take them |
 
-A composite define (`SURF_SEE_THROUGH`, `SURF_HIDDEN`, `RF_SHELL_MASK`) counts as a read of its members.
-`python tests\replay\drawpaths_check.py table` prints the map: each cell (panel or model, drawer, setting, change)
-with its scene, shots and status: asserted, drawn (its hash alone holds it, with the reason) or n/a.
-`replay/test_drawpaths.py` (CTest `replay.drawpaths_selftest`) tests the check's rules, and that every cell is
-asserted or has its reason.
+A composite define (`SURF_SEE_THROUGH`, `SURF_HIDDEN`, `RF_SHELL_MASK`) counts as a read of its members; a kind covers
+a flag by name (the map's texinfo flags that `ref_gl/gl_model.h` defines are listed in `RENDERER_TEXINFO_FLAGS`).
+`python tests\replay\drawpaths_check.py table` prints the map: each cell (subject, drawer, setting, change) with its
+scene, shots and status: asserted, known (with its issue), drawn (its hash alone holds it, with the reason) or n/a
+(with the reason); then the flag roles, the picture picks and the cvar rows. `replay/test_drawpaths.py` (CTest
+`replay.drawpaths_selftest`) tests the check's rules, and that every setting, drawer and subject has a cell or a reason.
 
-A new kind, drawer or setting changes the drawpaths scenes' frames: bless them (see "When a picture changes"). The map
-does not see a path chosen by something other than a flag, a cvar or a picture pick (a property of a picture, a
+A new kind, drawer, setting or switch changes the drawpaths scenes' frames: bless them (see "When a picture changes").
+The map does not see a path chosen by something other than a flag, a cvar or a picture pick (a property of a picture, a
 `.props` key, a model format), pairs of non-default settings, chains of more than two pictures, real drivers, or
 sprites, beams, particles and 2D, which have their own scenes.
 

@@ -24,6 +24,7 @@ from typing import Literal
 from gen.bsp import SURF_ALPHA, SURF_BAKED_LIGHT, SURF_SKY, SURF_TRANS33, SURF_TRANS66, SURF_WARP
 from gen.formats import Vec
 from scenes import DifferPair, Rect, SamePair
+from scenes.common import BELOW_CAPTION
 
 MAP = "gen_kinds"  # the wall of panels, the board and the alias models' floor patch
 MAP_OVERLAY = "gen_kinds_ovl"  # the same map with an overlay piece below the panels
@@ -43,7 +44,6 @@ ENTITY_FLAGS: dict[str, tuple[int, str]] = {
 
 WIDTH, HEIGHT, TILE = 640, 480, 32
 CAPTION_BOTTOM = 12  # the caption's band covers the top 12 rows of the frame (scenes.common.caption)
-BELOW_CAPTION: Rect = (0, TILE, WIDTH, HEIGHT)  # the whole frame but the tile row the caption is in
 MIN_TILES = 2  # a region holds at least this many whole tiles across and down
 SHRINK = 4  # a region is its panel's rectangle on the screen less this many pixels each side
 MARGIN = 8  # a panel's rectangle on the screen is its 2 x 2 tiles and this many pixels each side
