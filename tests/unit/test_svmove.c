@@ -363,12 +363,12 @@ static void test_declares_counts (void)
 	d.state_ints = 0;
 	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
 	FakeFS_Add ("move/c.wasm", data, length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm", NULL) == Movelevel_Server);
 	Declares (KP_MOVE_OK, 0, 3, 0);
 	Reset ();
 
 	FakeFS_Add ("move/m.wasm", move_wasm, MOVE_WASM_LENGTH, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm", NULL) == Movelevel_Server);
 	Declares (KP_MOVE_OK, KP_MOVE_VALUES_COUNT, 0, 0);
 	Reset ();
 }
