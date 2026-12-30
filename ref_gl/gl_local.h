@@ -443,7 +443,7 @@ void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
 // the surface drawing, lightmap and light paint code (gl_rsurf.c, gl_light.c, gl_lpaint.c)
 const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space of what is being drawn (the world shader's eye)
 qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bits show an area (refdef_t.areabits)
-image_t *R_TextureAnimation (mtexinfo_t *tex);
+image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent);	// gl_rsurf.c: the texture's picture for ent's frame (ent NULL: the world)
 int LM_NumPages (void);
 void LM_Shutdown (void);
 void LM_FreeMap (void);					// gl_rsurf.c: the map's page textures, style textures and world buffers are deleted
