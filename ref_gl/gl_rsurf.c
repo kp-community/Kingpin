@@ -910,14 +910,14 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->texinfo->flags & SURF_SKY)
 			{
-				// a sky face has no lightmap: its texture alone, at the entity's alpha, with unit 1 off
+				// a sky face on a brush entity is flat white, untextured and unlit, at the entity's alpha
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
-				GL_Bind (R_TextureAnimation (surf->texinfo, currententity)->texnum);
-				GL_TexEnv (GL_REPLACE);
+				qglDisable (GL_TEXTURE_2D);
 				qglColor4f (1, 1, 1, R_SurfaceColourAlpha ());
 				DrawGLPoly (surf->polys);
 				qglColor4f (1, 1, 1, 1);
+				qglEnable (GL_TEXTURE_2D);
 				GLV_LegacyEnd ();
 				c_brush_polys++;
 			}
