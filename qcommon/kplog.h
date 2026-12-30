@@ -62,6 +62,7 @@ typedef enum
 	LA_MODEL,		// model and image loaders (MD2, MDX, glTF, textures)
 	LA_MAP,			// map loading, map overlays, lighting
 	LA_PERF,		// timing and counters
+	LA_MOVE,		// the movement and prediction watches of both sides: move.*, pred.*
 	LA_NUM
 } logarea_t;
 
@@ -95,7 +96,11 @@ void		KPLog_Flush (void);
 // the settings, which the host (common.c) keeps in cvars
 #define LOG_LEVEL_DEFAULT		"info"				// log_level: what goes in the file
 #define LOG_KEEP_DEFAULT		"debug"				// log_keep: what the ring keeps
-#define CON_LOGLEVEL_DEFAULT	"info,perf=warn"	// con_loglevel: the perf windows only in the file and the ring
+#define CON_LOGLEVEL_DEFAULT	"info,perf=warn,move=warn"	// con_loglevel: perf and move only in the file and the ring
+#define LOG_MAX_MB_DEFAULT		1					// log_max_mb: the file's cap in MiB for records below a warning
+#define LOG_MAX_MB_MOST			1024				// log_max_mb: the largest value accepted
+#define KPLOG_RUN_MAX			64					// run_id: the longest identifier, in characters
+#define KPLOG_LINE_MAX			4096				// the longest text of a record, in bytes
 #define KPLOG_SECRETS			8					// the most secrets a configuration names
 #define KPLOG_MAX_PATH			1024				// the longest log file path, with its folder: a longer one is refused
 
@@ -118,6 +123,8 @@ typedef struct
 											// details in the file and crash reports; log.start writes it as given
 	const char	*secrets[KPLOG_SECRETS];	// texts written as *** there (the values of the password settings)
 	int			numsecrets;
+	const char	*run;						// the run's identifier ("": none)
+	int			max_mb;						// the file's cap in MiB (1 to LOG_MAX_MB_MOST)
 } kplog_config_t;
 
 // the log takes a copy of cfg and keeps no pointer into it. A bad or over-long levels spec is warned about once and that
@@ -139,6 +146,35 @@ void		KPLog_Header (const char *event, const char *fmt, ...) KP_PRINTF (2, 3);	/
 int			KPLog_FrameCount (void);
 unsigned	KPLog_Count (int level);				// records of that level made so far (an event's warnings=N: the difference)
 double		KPLog_Time (void);						// seconds since KPLog_Init
+int64_t		KPLog_WallMs (void);					// UTC milliseconds since 1970
+
+// a rate limit for one kind of event, on a clock the caller gives in milliseconds (it may wrap)
+typedef struct
+{
+	unsigned	next;		// the clock from which the next event is logged; 0: log the next one
+	int			skipped;	// events skipped since the last one logged
+} kplimit_t;
+
+// whether clock is before then, on a clock that wraps
+static inline int KPLog_Before (unsigned clock, unsigned then)
+{
+	return clock - then >= 0x80000000u;
+}
+
+// nonzero if this event should be logged (at most one per msec); *skipped is then the number skipped since the last
+// one logged. A zeroed kplimit_t logs the first event
+static inline int KPLog_Limit (kplimit_t *l, unsigned clock, unsigned msec, int *skipped)
+{
+	if (l->next && KPLog_Before (clock, l->next))
+	{
+		l->skipped++;
+		return 0;
+	}
+	*skipped = l->skipped;
+	l->skipped = 0;
+	l->next = clock + msec;
+	return 1;
+}
 
 // the ring, read by the console (records are numbered from 0; older ones fall out of the ring)
 typedef struct

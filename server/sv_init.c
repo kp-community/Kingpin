@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include "../qcommon/movelevel.h"
 
 // As in Quake II 3.19: svs and sv live here (plus the *Index scratch name).
 server_static_t	svs;				// persistant server info
@@ -225,24 +226,26 @@ void SV_CreateBaseline (void)
 /*
 =================
 SV_CheckForSavegame
+
+Returns how many times it called the game library's RunFrame
 =================
 */
-void SV_CheckForSavegame (void)
+static int SV_CheckForSavegame (void)
 {
 	char		name[MAX_OSPATH];
 	FILE		*f;
 	int			i;
 
 	if (sv_noreload->value)
-		return;
+		return 0;
 
 	if (Cvar_VariableValue ("deathmatch"))
-		return;
+		return 0;
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", FS_Gamedir(), sv.name);
 	f = FS_fopen (name, "rb");
 	if (!f)
-		return;		// no savegame
+		return 0;		// no savegame
 
 	fclose (f);
 
@@ -256,7 +259,9 @@ void SV_CheckForSavegame (void)
 		// level, so run it for ten seconds
 		for (i=0 ; i<10000/svs.frame_msec ; i++)
 			ge->RunFrame ();
+		return i;
 	}
+	return 0;
 }
 
 
@@ -349,12 +354,17 @@ static void SV_MulticastInit (void)
 ==================
 SV_SpawnEntities
 
-The game library spawns the level's entities. Before it, wide movement starts the level (a wide level can be served
-only for a game, when KPNP can serve it); during it, the library may declare the level wide
+Gives the level its number (sv_lev, which the game may read) and starts wide movement, then has the game spawn the
+level's entities; the game may declare the level wide while it does. A wide level can be served only for a game, when
+KPNP can serve it
 ==================
 */
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 {
+	static int	levels;		// the levels this process started
+
+	sv.lev = ++levels;
+	Cvar_FullSet ("sv_lev", va ("%d", sv.lev), CVAR_NOSET);
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();
@@ -379,7 +389,20 @@ static void SV_DecideLevel (server_state_t serverstate)
 	SV_SetLevelOpen (serverstate != ss_game || (CM_FitsOriginal () && !SV_MovementModule () && !wide));
 }
 
-// a client slot as a level starts: its player reconnects, and its movement state record starts afresh
+// logs move.level for the level just started; game_frames: the game library's RunFrame calls before server frame 1
+static void SV_LevelStarted (int game_frames)
+{
+	mllevel_t	level;
+
+	level.lev = sv.lev;
+	level.map = sv.name;
+	level.fps = SV_SERVER_FPS;
+	level.game_frame_offset = game_frames;
+	Movelevel_ServerLevel (&level);
+}
+
+// resets a client slot for a new level: its player reconnects, and its movement state, movement watch and mark limit
+// start again
 static void SV_SlotLevelStart (client_t *cl)
 {
 	if (cl->state > cs_connected)
@@ -388,12 +411,14 @@ static void SV_SlotLevelStart (client_t *cl)
 	cl->spawn_stage = spawn_none;
 	cl->spawn_sent = 0;
 	memset (&cl->movestate, 0, sizeof(cl->movestate));
+	Movewatch_Level (&cl->movewatch);
+	memset (&cl->mark_limit, 0, sizeof(cl->mark_limit));
 }
 
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
 {
 	unsigned	checksum;
-	int			airaccel;
+	int			airaccel, game_frames;
 	double		t1;
 
 	SV_LoadInfoBegin (server, serverstate, loadgame);
@@ -496,6 +521,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	// run two frames to allow everything to settle
 	ge->RunFrame ();
 	ge->RunFrame ();
+	game_frames = 2;
 
 	// all precaches are complete
 	sv.state = serverstate;
@@ -507,7 +533,8 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	SV_CreateBaseline ();
 
 	// check for a savegame
-	SV_CheckForSavegame ();
+	game_frames += SV_CheckForSavegame ();
+	SV_LevelStarted (game_frames);
 
 	// set serverinfo variable
 	Cvar_FullSet ("mapname", sv.name, CVAR_SERVERINFO | CVAR_NOSET);

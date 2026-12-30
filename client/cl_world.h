@@ -34,6 +34,8 @@ typedef struct
 	int		ignore;			// entity number left out; 0 = none
 } cl_clip_t;
 
+#define CL_WORLD_ENT	((struct edict_s *)1)	// a trace's ent when it stopped at the map
+
 trace_t	CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip);
 int		CL_WorldPointContents (const cl_world_t *w, vec3_t point);
 

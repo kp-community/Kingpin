@@ -45,6 +45,7 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
+	movewatch_player_t	who;			// the player whose command runs, for the movement watch; who.record NULL: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
 	struct
@@ -116,10 +117,44 @@ void Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words)
 	memcpy (words, copy.words, sizeof(copy.words));
 }
 
-// one step in m of the player whose record is state (NULL: none): a movement type the module does not run is PM_Step's;
-// the module steps a copy of the record, which becomes the record only when the step succeeds; a failed step holds the
-// player in place, and a line says so at the first failure and then each time the count doubles
-static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step, pmstate_t *state)
+/*
+==================
+Movelevel_Failed
+
+Counts a failed step in m; at the 1st, 2nd, 4th, 8th... failure it prints a line and logs move.fail. server: the step
+was the server's; who: its player (NULL: none, and the event has no player keys)
+==================
+*/
+static void Movelevel_Failed (mlmodule_t *m, const pmove_t *pm, const pmstep_t *step, const pmstate_t *state,
+	qboolean server, const movewatch_player_t *who, const char *why)
+{
+	char	keys[MOVEWATCH_KEYS] = "", mode[16] = "-";
+	vec3_t	pos;
+
+	m->failures++;
+	if (m->failures & (m->failures - 1))
+		return;
+	Com_PrintfArea (server ? LA_SERVER : LA_CLIENT, "Movement module: a step failed on the %s (%u so far), the player is "
+		"held in place for it: %s\n", server ? "server" : "client", m->failures, why);
+	if (state)
+		snprintf (mode, sizeof(mode), "%d", state->mode);
+	if (!server)
+	{
+		KPLOG (LA_MOVE, LL_INFO, "move.fail", "side=client srv_frame=%d failures=%u why=%s type=%d mode=%s", perf_srv_frame,
+			m->failures, KPLog_Q (why), pm->s.pm_type, mode);
+		return;
+	}
+	if (who && who->record)
+		Movewatch_Keys (who, keys, sizeof(keys));
+	Movewatch_Origin (pm, step, pos);
+	KPLOG (LA_MOVE, LL_INFO, "move.fail", "side=server%s%s failures=%u why=%s type=%d mode=%s pos=%.12g,%.12g,%.12g",
+		keys[0] ? " " : "", keys, m->failures, KPLog_Q (why), pm->s.pm_type, mode, pos[0], pos[1], pos[2]);
+}
+
+// runs one step in m and returns which kind ran. A movement type the module does not run goes to PM_Step. The module
+// steps a copy of state (NULL: none), kept only if the step succeeds; a failed step holds the player in place
+static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, qboolean server,
+	const movewatch_player_t *who)
 {
 	char		why[MOVELEVEL_WHY];
 	pmstate_t	stepped;
@@ -128,7 +163,7 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
 	{
 		PM_Step (pm, step);
-		return;
+		return MOVEWATCH_PMOVE;
 	}
 	if (state)
 		stepped = *state;
@@ -136,13 +171,29 @@ static void Movelevel_Run (mlmodule_t *m, int area, pmove_t *pm, pmstep_t *step,
 	{
 		if (state)
 			*state = stepped;
-		return;
+		return MOVEWATCH_MODULE;
 	}
 	Movelevel_Held (pm, step);
-	m->failures++;
-	if (!(m->failures & (m->failures - 1)))
-		Com_PrintfArea (area, "Movement module: a step failed on the %s (%u so far), the player is held in place for it: %s\n",
-			area == LA_SERVER ? "server" : "client", m->failures, why);
+	Movelevel_Failed (m, pm, step, state, server, who, why);
+	return MOVEWATCH_HELD;
+}
+
+// one server step of the player who (NULL or who->record NULL: none, not watched)
+static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
+{
+	movewatch_step_t	s;
+
+	if (!who || !who->record)
+	{
+		Movelevel_Run (&ml_server.m, pm, step, state, true, who);
+		return;
+	}
+	Movewatch_Before (&s, pm, step, state);
+	s.ran = Movelevel_Run (&ml_server.m, pm, step, state, true, who);
+	if (s.ran != MOVEWATCH_PMOVE)
+		s.traces = Movecode_Traces (ml_server.m.code);
+	Movelevel_ServerRecords (&s.values, &s.words);
+	Movewatch_After (who, &s);
 }
 
 static void Movelevel_Release (mlmodule_t *m)
@@ -191,7 +242,7 @@ static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 
 	if (load->bytes >= 0)
 		SHA256_DigestHex (load->hash, hex);
-	KPLOG (load->area, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
+	KPLOG (LA_MOVE, loaded ? LL_INFO : LL_WARN, "move.module", "side=%s source=%s bytes=%d sha256=%s result=%s reason=%s ms=%d",
 		load->side, KPLog_Q (load->source), load->bytes, hex, loaded ? "loaded" : "refused", KPLog_Q (load->why),
 		(int)((KPLog_Time () - load->start) * 1000.0 + 0.5));
 	if (load->area == LA_CLIENT)
@@ -274,12 +325,16 @@ void Movelevel_ServerStop (void)
 		FS_FreeFile (ml_server.file);
 	ml_server.file = NULL;
 	ml_server.length = 0;
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
 }
 
-void Movelevel_ServerPlayer (qboolean snap_nearest, const int *values, pmstate_t *state)
+void Movelevel_ServerPlayer (const movewatch_player_t *who, qboolean snap_nearest, const int *values, pmstate_t *state)
 {
+	if (who)
+		ml_server.who = *who;
+	else
+		memset (&ml_server.who, 0, sizeof(ml_server.who));
 	pm_snap_nearest = snap_nearest;
 	ml_server.values = values;
 	ml_server.state = state;
@@ -304,13 +359,13 @@ void Movelevel_Server (pmove_t *pm)
 	step.snap_nearest = pm_snap_nearest;
 	if (ml_server.values)
 		memcpy (step.values, ml_server.values, sizeof(step.values));
-	Movelevel_Run (&ml_server.m, LA_SERVER, pm, &step, ml_server.state);
+	Movelevel_ServerRun (pm, &step, ml_server.state, &ml_server.who);
 }
 
-void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
 {
 	if (ml_server.m.code)
-		Movelevel_Run (&ml_server.m, LA_SERVER, pm, step, state);
+		Movelevel_ServerRun (pm, step, state, who);
 	else
 		PM_Step (pm, step);
 }
@@ -350,6 +405,26 @@ const char *Movelevel_ServerMovement (const byte **id, int *idlen)
 	return MOVELEVEL_MODULE;
 }
 
+void Movelevel_ServerLevel (const mllevel_t *level)
+{
+	char		hex[SHA256_HEX] = "none", list[KPM_MAX_MODES * 12] = "-";
+	int			modes[KPM_MAX_MODES], count = 0, values = 0, words = 0, i, len = 0, idlen;
+	const byte	*id;
+	const char	*movement = Movelevel_ServerMovement (&id, &idlen);
+
+	if (ml_server.m.code)
+	{
+		SHA256_DigestHex (ml_server.hash, hex);
+		count = Movecode_Modes (ml_server.m.code, modes);
+		Movecode_Records (ml_server.m.code, &values, &words);
+	}
+	for (i = 0; i < count; i++)
+		len += snprintf (list + len, sizeof(list) - (size_t)len, "%s%d", i ? "," : "", modes[i]);
+	KPLOG (LA_MOVE, LL_INFO, "move.level", "lev=%d map=%s fps=%d game_frame_offset=%d movement=%s sha256=%s modes=%s "
+		"values=%d words=%d", level->lev, KPLog_Q (level->map), level->fps, level->game_frame_offset, movement, hex, list,
+		values, words);
+}
+
 const byte *Movelevel_ServerFile (int *length, const byte **hash)
 {
 	*length = ml_server.length;
@@ -363,6 +438,11 @@ static qboolean Movelevel_LocalModule (void)
 	return ml_client.local && ml_server.m.code != NULL;
 }
 
+qboolean Movelevel_ClientRunsModule (void)
+{
+	return Movelevel_LocalModule () || ml_client.m.code != NULL;
+}
+
 // the module the client's step runs: the server's on a local connection while it has one, else the level's
 static mlmodule_t *Movelevel_ClientModule (void)
 {
@@ -371,7 +451,7 @@ static mlmodule_t *Movelevel_ClientModule (void)
 
 static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
-	Movelevel_Run (Movelevel_ClientModule (), LA_CLIENT, pm, step, state);
+	Movelevel_Run (Movelevel_ClientModule (), pm, step, state, false, NULL);
 }
 
 void Movelevel_ClientLocal (qboolean local)

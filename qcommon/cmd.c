@@ -1107,7 +1107,7 @@ qboolean Cmd_LocalOnly (char *name)
 		// diagnostics
 		"r_fxdigest", "r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "r_crashtest", "r_bugreport", "r_shot", "r_framecap",
 		"r_sample", "r_frametrace", "r_lagdump", "cl_lagtrace", "cl_lagdump", "gl_selftest", "log_private", "log_level", "log_flush",
-		"log_keep", "crash",
+		"log_keep", "log_max_mb", "crash",
 		// environment and bindings
 		"setenv", "unbind", "unbindall",
 		// local games and text run later

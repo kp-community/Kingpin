@@ -696,6 +696,43 @@ static void test_nonfinite_world (void)
 	TEST_MSG ("%d steps refused, %d records with a word that is not finite", refused, bad);
 }
 
+static int	floor_traces;		// floor_trace's calls, through counted_trace
+
+static trace_t counted_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	floor_traces++;
+	return floor_trace (start, mins, maxs, end);
+}
+
+// a step's traces as the server's movement watch reads them (Movecode_Traces): every one of the step counted, none of the
+// step before, the last one and its end, and on the floor a stopped one on the floor's plane
+static void test_step_traces (void)
+{
+	const movecode_traces_t	*tr;
+	const float				*end;
+	tape_step_t				t;
+	movecode_t				*m;
+	int						i;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&t, MODE_BIKE);
+	t.pm.trace = counted_trace;
+	for (i = 0; i < 3; i++)
+	{
+		floor_traces = 0;
+		drive (m, &t, 1, 400, 0, true);
+		tr = Movecode_Traces (m);
+		TEST_CHECK (tr->traces > 0 && tr->traces == floor_traces);
+		end = tr->ends[(tr->traces - 1) % MOVECODE_ENDS];
+		TEST_CHECK (tr->last.endpos[0] == end[0] && tr->last.endpos[1] == end[1] && tr->last.endpos[2] == end[2]);
+		TEST_CHECK (tr->stopped && tr->stop.fraction < 1 && tr->stop.normal[2] == 1);
+		TEST_MSG ("step %d: %d traces, %d counted", i, tr->traces, floor_traces);
+	}
+	Movecode_Close (m);
+}
+
 TEST_LIST = {
 	{ "module_opens", test_module_opens },
 	{ "tape_digest", test_tape_digest },
@@ -704,5 +741,6 @@ TEST_LIST = {
 	{ "record_matters", test_record_matters },
 	{ "bike_leans", test_bike_leans },
 	{ "nonfinite_world", test_nonfinite_world },
+	{ "step_traces", test_step_traces },
 	{ NULL, NULL }
 };

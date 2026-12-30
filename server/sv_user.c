@@ -1015,6 +1015,82 @@ static qboolean SV_IgnoredOverKpnp (const ucmd_t *u)
 	return true;
 }
 
+// a mark's number: argument 1 if it is all digits and fits an int, else 0. *first is the argument its text starts at
+static int SV_MarkNumber (int *first)
+{
+	const char	*s = Cmd_Argv (1);
+	int			n = 0;
+
+	*first = 1;
+	if (!*s)
+		return 0;
+	for ( ; *s; s++)
+	{
+		if (*s < '0' || *s > '9' || n > (INT_MAX - (*s - '0')) / 10)
+			return 0;
+		n = n * 10 + (*s - '0');
+	}
+	*first = 2;
+	return n;
+}
+
+// appends c to a mark's text; returns false, appending nothing, if c is not printable ASCII, is '"', or the text is
+// full
+static qboolean SV_MarkPut (char *text, int *len, int c)
+{
+	if (c < ' ' || c > '~' || c == '"' || *len >= MARK_TEXT_MAX)
+		return false;
+	text[(*len)++] = (char)c;
+	return true;
+}
+
+// joins the arguments from first on, with spaces, into text (MARK_TEXT_MAX + 1 bytes); returns whether a character was
+// dropped
+static qboolean SV_MarkText (int first, char *text)
+{
+	const char	*s;
+	int			i, len = 0;
+	qboolean	cut = false;
+
+	for (i = first; i < Cmd_Argc (); i++)
+	{
+		if (i > first && !SV_MarkPut (text, &len, ' '))
+			cut = true;
+		for (s = Cmd_Argv (i); *s; s++)
+			if (!SV_MarkPut (text, &len, (unsigned char)*s))
+				cut = true;
+	}
+	text[len] = 0;
+	return cut;
+}
+
+/*
+==================
+SV_Mark
+
+A player's mark, a note that finds a moment in the logs. Logs it (at most once per MARK_LOG_MSEC for each slot) and
+rewrites the command as mark <n> "<text>" for the game
+==================
+*/
+static void SV_Mark (void)
+{
+	movewatch_player_t	who;
+	char		keys[MOVEWATCH_KEYS], text[MARK_TEXT_MAX + 1];
+	int			n, first, skipped;
+	qboolean	cut;
+
+	n = SV_MarkNumber (&first);
+	cut = SV_MarkText (first, text);
+	if (KPLog_Limit (&sv_client->mark_limit, svs.realtime, MARK_LOG_MSEC, &skipped))
+	{
+		SV_WatchWho (sv_client, &who);
+		KPLOG (LA_CORE, LL_INFO, "mark", "%s n=%d text=%s cut=%d pos=%.12g,%.12g,%.12g skipped=%d",
+			Movewatch_Keys (&who, keys, sizeof(keys)), n, KPLog_Q (text), cut, sv_player->s.origin[0],
+			sv_player->s.origin[1], sv_player->s.origin[2], skipped);
+	}
+	Cmd_TokenizeString (va ("mark %d \"%s\"", n, text), false);
+}
+
 /*
 ==================
 SV_ExecuteUserCommand
@@ -1051,7 +1127,11 @@ void SV_ExecuteUserCommand (char *s)
 	}
 
 	if (!u->name && sv.state == ss_game)
+	{
+		if (!Q_stricmp (Cmd_Argv (0), "mark"))
+			SV_Mark ();
 		ge->ClientCommand (sv_player);
+	}
 
 //	SV_EndRedirect ();
 }
@@ -1124,6 +1204,8 @@ static void SV_AckFrame (client_t *cl, int lastframe)
 void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 
 {
+	movewatch_player_t	who;
+
 	SV_AntilagThink (cl->edict, cmd->msec);
 	cl->commandMsec -= cmd->msec;
 
@@ -1133,9 +1215,77 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	Movelevel_ServerPlayer (cl->snapfix, cl->movevalues, &cl->movestate);
+	SV_WatchWho (cl, &who);
+	Movelevel_ServerPlayer (&who, cl->snapfix, cl->movevalues, &cl->movestate);
 	ge->ClientThink (cl->edict, cmd);
-	Movelevel_ServerPlayer (false, NULL, NULL);
+	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
+}
+
+// an entity's number for the movement watch: -1 for NULL, -2 if ent is not the start of one of the game's entities
+static int SV_WatchEntity (struct edict_s *ent)
+{
+	uintptr_t	addr = (uintptr_t)ent, base = (uintptr_t)ge->edicts, size = (uintptr_t)ge->edict_size;
+
+	if (!ent)
+		return -1;
+	if (!base || ge->edict_size <= 0 || ge->num_edicts <= 0 || addr < base || (addr - base) % size
+		|| (addr - base) / size >= (uintptr_t)ge->num_edicts)
+		return -2;
+	return (int)((addr - base) / size);
+}
+
+// an entity's model for the movement watch: "-" none, the model table's name, or "#N" for an index past it
+static void SV_WatchModel (int model, char *out, size_t size)
+{
+	const char	*name = model > 0 && model < MAX_MODELS ? sv.configstrings[CS_MODELS + model] : "";
+
+	if (!model)
+		name = "-";
+	if (name[0])
+		snprintf (out, size, "%s", name);
+	else
+		snprintf (out, size, "#%d", model);
+}
+
+// an entity's description for the movement watch, from the part of edict_t the game shares
+static void SV_WatchDescribe (struct edict_s *ent, movewatch_ent_t *out)
+{
+	int		number = SV_WatchEntity (ent);
+
+	memset (out, 0, sizeof(*out));
+	out->owner = -1;
+	out->player = -1;
+	if (number < 0)
+	{
+		out->model[0] = '-';
+		return;
+	}
+	SV_WatchModel (ent->s.modelindex, out->model, sizeof(out->model));
+	out->inuse = ent->inuse;
+	out->solid = (int)ent->solid;
+	VectorCopy (ent->s.origin, out->origin);
+	VectorCopy (ent->absmin, out->absmin);
+	VectorCopy (ent->absmax, out->absmax);
+	out->owner = SV_WatchEntity (ent->owner);
+	out->svflags = ent->svflags;
+	out->clipmask = ent->clipmask;
+	if (number >= 1 && number <= maxclients->value)
+		out->player = number - 1;
+}
+
+void SV_WatchWho (client_t *cl, movewatch_player_t *who)
+{
+	memset (who, 0, sizeof(*who));
+	who->record = &cl->movewatch;
+	who->slot = (int)(cl - svs.clients);
+	who->name = cl->name;
+	who->conn = cl->kpnp.id;
+	who->map = sv.name;
+	who->lev = sv.lev;
+	who->frame = sv.framenum;
+	who->frame_msec = svs.frame_msec;
+	who->entity = SV_WatchEntity;
+	who->describe = SV_WatchDescribe;
 }
 
 int *SV_ClientMoveValues (int client)

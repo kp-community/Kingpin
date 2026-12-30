@@ -738,6 +738,7 @@ LOCAL_ONLY = (
     ("link cfgs/ elsewhere/", "link", "cfgs/ elsewhere/"),
     ("nextserver", "nextserver", ""),
     ("log_file 1", "log_file", "1"),
+    ("log_max_mb 1024", "log_max_mb", "1024"),
     ("vid_ref gl", "vid_ref", "gl"),
     ("gl_driver cfgs_none", "gl_driver", "cfgs_none"),
     ("cl_animlog 1", "cl_animlog", "1"),
@@ -892,6 +893,16 @@ def source_cases() -> Iterator[Case]:
             printed=console(f"{command} can only be used locally: {shown}"),
             was="n/a",
         )
+    yield make(
+        "cfg.source.refused_set",
+        "CFG-05",
+        "set of a cvar only the player may set, in a downloaded pak's text: refused; the next line runs",
+        b"set log_max_mb 1024\nkprec next\n",
+        calls(server("next")),
+        mode="dl",
+        printed=console("log_max_mb can only be used locally: set log_max_mb 1024"),
+        was="n/a",
+    )
     yield make(
         "cfg.source.refused_from_the_server",
         "CFG-05",

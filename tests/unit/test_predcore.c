@@ -23,9 +23,16 @@ See the GNU General Public License for more details.
 //                  no step function, or prediction off: no step reads it                      no_move_no_state
 //   the type       a module's (PM_MODE_FIRST) runs the pending command and the frame's rest;  module_mode_pending
 //                  PM_BIKE neither
+//
+// Partitions of the last sent command's step (what, partition, case):
+//
+//   the kept step  commands ran: the last sent one's end, box, velocity, type, mode, ground  kept_step
+//                  and sequence; the pending command's step does not change it
+//                  no command ran (none outstanding, prediction off): left as it was        kept_step_none
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
+#include "../../client/cl_world.h"
 #include "../../client/cl_predcore.h"
 
 #define FLOOR_Z		192			// the origin of a standing player on the floor, in 1/8 units (24 world units)
@@ -65,7 +72,7 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 		tr.allsolid = tr.startsolid = true;
 		tr.fraction = 0;
 		VectorCopy (start, tr.endpos);
-		tr.ent = (struct edict_s *)1;
+		tr.ent = CL_WORLD_ENT;
 		return tr;
 	}
 	VectorCopy (start, last);
@@ -99,7 +106,7 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 			tr.plane.normal[2] = 0;
 			tr.plane.normal[0] = end[0] > start[0] ? -1.0f : 1.0f;
 		}
-		tr.ent = (struct edict_s *)1;
+		tr.ent = CL_WORLD_ENT;
 		return tr;
 	}
 	return tr;
@@ -191,7 +198,10 @@ static int same_pred (const prediction_t *a, const prediction_t *b)
 	return same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles) && same_vec (a->error, b->error)
 		&& a->step == b->step && a->step_time == b->step_time && same_vec (a->vehicle_vec, b->vehicle_vec)
 		&& !memcmp (a->origins, b->origins, sizeof(a->origins))
-		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq;
+		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq
+		&& a->sent.seq == b->sent.seq && same_vec (a->sent.origin, b->sent.origin) && same_vec (a->sent.mins, b->sent.mins)
+		&& same_vec (a->sent.maxs, b->sent.maxs) && same_vec (a->sent.velocity, b->sent.velocity)
+		&& a->sent.pm_type == b->sent.pm_type && a->sent.mode == b->sent.mode && a->sent.ground == b->sent.ground;
 }
 
 static int same_in (const predin_t *a, const predin_t *b)
@@ -606,6 +616,45 @@ static void test_pending_ignored_for_vehicles (void)
 	in.pending_msec = 50;
 	predict (&in, &b);
 	TEST_CHECK (same_pred (&a, &b));
+}
+
+// ---- the last sent command's step ----
+
+static void test_kept_step (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default (), pending = pred_default ();
+
+	commands (&in, 2, 400, 10);
+	TEST_CHECK (predict (&in, &p));
+	TEST_CHECK (p.sent.seq == 12);
+	TEST_CHECK (p.sent.origin[0] == p.origins[12][0] * 0.125f && p.sent.origin[1] == 0 && p.sent.origin[2] == 24);
+	TEST_CHECK (p.sent.origin[0] > 0 && p.sent.velocity[0] > 0 && p.sent.velocity[2] == 0);
+	TEST_CHECK (p.sent.mins[0] == -16 && p.sent.mins[2] == -24 && p.sent.maxs[0] == 16 && p.sent.maxs[2] == 48);
+	TEST_CHECK (p.sent.pm_type == PM_NORMAL && p.sent.mode == PM_NORMAL && p.sent.ground);
+
+	in.pending.forwardmove = 400;
+	in.pending.msec = 10;
+	in.pending_msec = 10;
+	TEST_CHECK (predict (&in, &pending));
+	TEST_CHECK (pending.origin[0] > p.origin[0]);
+	TEST_CHECK (pending.sent.seq == 12 && same_vec (pending.sent.origin, p.sent.origin)
+		&& same_vec (pending.sent.velocity, p.sent.velocity));
+}
+
+static void test_kept_step_none (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+
+	p.sent.seq = 5;
+	p.sent.origin[0] = 7;
+	TEST_CHECK (predict (&in, &p));			// every command acknowledged
+	TEST_CHECK (p.sent.seq == 5 && p.sent.origin[0] == 7);
+	commands (&in, 2, 400, 10);
+	in.move = NULL;							// prediction off
+	TEST_CHECK (predict (&in, &p));
+	TEST_CHECK (p.sent.seq == 5 && p.sent.origin[0] == 7);
 }
 
 static void test_move_frac (void)
@@ -1167,6 +1216,8 @@ TEST_LIST = {
 	{ "not_async_step_taken_twice", test_not_async_step_taken_twice },
 	{ "pending_command", test_pending_command },
 	{ "pending_ignored_for_vehicles", test_pending_ignored_for_vehicles },
+	{ "kept_step", test_kept_step },
+	{ "kept_step_none", test_kept_step_none },
 	{ "move_frac", test_move_frac },
 	{ "snap_nearest", test_snap_nearest },
 	{ "vehicle_vec", test_vehicle_vec },

@@ -49,12 +49,39 @@ void		Movecode_Close (movecode_t *m);
 // refused; why says which
 qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize);
 
+// one trace of a step, for the server's move.stuck event (movewatch.h)
+typedef struct
+{
+	vec3_t			start, end, mins, maxs;	// what was asked
+	vec3_t			endpos, normal;			// what it gave
+	float			fraction;
+	int				contents;
+	struct edict_s	*ent;
+} movecode_trace_t;
+
+#define MOVECODE_ENDS	16		// movecode_traces_t keeps the end positions of this many of a step's last traces
+
+// what a module's step traced, for the movement watch
+typedef struct
+{
+	int					traces, startsolid, allsolid;	// how many; how many started in a solid; how many stayed in one
+	qboolean			stopped;				// one stopped short: stop is the last of them
+	movecode_trace_t	last, stop;
+	vec3_t				ends[MOVECODE_ENDS];	// the end of trace n (counting from 1) is at (n - 1) % MOVECODE_ENDS
+} movecode_traces_t;
+
+// the traces of m's last Movecode_Run; valid until the next one
+const movecode_traces_t	*Movecode_Traces (const movecode_t *m);
+
 // whether a step of movement type pm_type runs in m: a type it declares, or any for a module that declares none
 qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
 
 // the movement values m reads (*values) and its state record's words (*words), as it declares them; KPM_NUM_VALUES and
 // 0 for a module that declares none
 void		Movecode_Records (const movecode_t *m, int *values, int *words);
+
+// copies the movement types m declares to modes (room for KPM_MAX_MODES, kpmovecode.h) and returns how many
+int			Movecode_Modes (const movecode_t *m, int *modes);
 
 // the first of words (PM_STATE_WORDS) that m declares a float and that is not a finite number; -1 for none
 int			Movecode_StateRefused (const movecode_t *m, const int *words);

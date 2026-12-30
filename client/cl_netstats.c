@@ -19,8 +19,9 @@ See the GNU General Public License for more details.
  * client's side: packets sent and received, the gaps between our commands, how much of the time cl_async held us at the
  * idle rate, the ack delay (a server frame received to the first command that acknowledges it: what the server adds to the
  * ping it computes for us, cl->ping, which the game DLL sees as client->ping and a mod's anti-lag may rewind by), the
- * netgraph's round trip, dropped incoming packets, prediction misses, and the fire presses with the time to the packet
- * that carried them. Each press is also a debug event, net.shot.
+ * netgraph's round trip, dropped incoming packets, prediction misses, the fire presses with the time to the packet that
+ * carried them, and the window's first and last server frames (to find it in the server's log). Each press is also a
+ * debug event, net.shot.
  *
  * The events are in the perf area, so like perf.window they go to the log file and the ring but not to the console at the
  * default con_loglevel. Collected while something wants perf at info; the cost is a few counters per packet.
@@ -50,6 +51,9 @@ static double	ack_frame_t;
 static int		shot_pending;
 static double	shot_t;
 static float	last_ack_ms, last_rtt_ms;
+
+// the first and last valid server frames of the window (-1: none yet)
+static int		srv_first = -1, srv_last = -1;
 
 int		cl_netstats_early;		// cl_main.c: this command goes out ahead of its schedule (cl_async's instant shot)
 
@@ -107,6 +111,7 @@ void CL_NetStats_Reset (void)
 	memset (&shots, 0, sizeof(shots));
 	ack_frame = -1;
 	shot_pending = 0;
+	srv_first = srv_last = -1;
 }
 
 static void CL_NetStats_Report (double now)
@@ -126,10 +131,10 @@ static void CL_NetStats_Report (double now)
 	KPLOG (LA_PERF, LL_INFO, "net.window", "seconds=%.1f sent_pps=%.1f recv_pps=%.1f cmd_gap_p50_ms=%.1f cmd_gap_max_ms=%.1f"
 		" idle_share=%.2f ack_delay_avg_ms=%.1f ack_delay_p50_ms=%.1f ack_delay_max_ms=%.1f rtt_avg_ms=%.1f rtt_jitter_ms=%.1f"
 		" rtt_max_ms=%.0f drops_in=%d pred_misses=%d pred_miss_max=%.1f shots=%d shot_send_p50_ms=%.1f shot_send_max_ms=%.1f"
-		" async=%d maxfps=%d server=%s map=%s",
+		" async=%d maxfps=%d srv_frame_first=%d srv_frame_last=%d server=%s map=%s",
 		secs, sent / secs, recvd / secs, gap_p50, gaps.max, idle_ms / (secs * 1000.0), S_Avg (&acks), ack_p50, acks.max,
 		S_Avg (&rtts), S_Dev (&rtts), rtts.max, drops_in, misses, miss_max * 0.125f, shots.count, shot_p50, shots.max,
-		(int)Cvar_VariableValue ("cl_async"), (int)Cvar_VariableValue ("cl_maxfps"),
+		(int)Cvar_VariableValue ("cl_async"), (int)Cvar_VariableValue ("cl_maxfps"), srv_first, srv_last,
 		KPLog_Q (NET_AdrToString (cls.netchan.remote_address)), KPLog_Q (mapname[0] ? mapname : "-"));
 }
 
@@ -175,13 +180,18 @@ void CL_NetStats_Received (void)
 	}
 }
 
-// a valid frame was parsed (cl_ents.c): the server times its ping from sending it to our first command that names it
+// a valid frame was parsed (cl_ents.c): remembers its number for the logs, and starts timing the ack delay (the server
+// measures our ping from this frame to our first command that names it)
 void CL_NetStats_ServerFrame (int serverframe)
 {
+	perf_srv_frame = serverframe;
 	if (!ns_on)
 		return;
 	ack_frame = serverframe;
 	ack_frame_t = KPLog_Time ();
+	if (srv_first < 0)
+		srv_first = serverframe;
+	srv_last = serverframe;
 }
 
 // a command went out (cl_input.c, after Netchan_Transmit); lastframe is the frame it acknowledges (-1: none)

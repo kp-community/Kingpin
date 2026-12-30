@@ -617,12 +617,14 @@ void SV_LogClosed (client_t *cl, const char *via)
 		return;		// (a zombie's was written as it was dropped)
 	KPLOG (LA_SERVER, LL_INFO, "client.closed", "protocol=32 slot=%d client=%s address=%s map=%s seconds=%.1f "
 		"bytes_sent=%llu bytes_received=%llu datagrams_sent=%u datagrams_received=%u frames_sent=%u frame_bytes_avg=%llu "
-		"frame_bytes_max=%d rate_suppressed=%u ping_ms=%d drops=%u send_ms=%.2f via=%s", (int)(cl - svs.clients),
+		"frame_bytes_max=%d rate_suppressed=%u ping_ms=%d drops=%u send_ms=%.2f move_stuck=%d move_stuck_ms=%d "
+		"move_held=%d via=%s", (int)(cl - svs.clients),
 		KPLog_Q (cl->name), KPLog_Q (NET_AdrToString (chan->remote_address)), KPLog_Q (sv.name[0] ? sv.name : "-"),
 		(svs.realtime - cl->lastconnect) / 1000.0, (unsigned long long)chan->bytes_sent,
 		(unsigned long long)chan->bytes_received, chan->datagrams_sent, chan->datagrams_received, p->frames_sent,
 		(unsigned long long)(p->frames_sent ? p->frame_bytes / p->frames_sent : 0), p->frame_bytes_max,
-		p->rate_suppressed, cl->ping, chan->drops, p->send_s * 1000.0, via);
+		p->rate_suppressed, cl->ping, chan->drops, p->send_s * 1000.0, cl->movewatch.total.episodes,
+		cl->movewatch.total.msec, cl->movewatch.total.held, via);
 }
 
 // what a protocol 32 client is sent this frame: the demo's or the cinematic's message, its frame, or its reliable data
