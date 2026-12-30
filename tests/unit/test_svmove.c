@@ -134,7 +134,7 @@ static void Start (const char *path, const int32_t *modes, int count, int varian
 	}
 	length = Movedecl_Make (data, &d, variant);
 	FakeFS_Add (path, data, length, false);
-	TEST_ASSERT (Movelevel_ServerStart (path) == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart (path, NULL) == Movelevel_Server);
 	fake_connected[0] = true;
 }
 
@@ -247,11 +247,11 @@ static void test_runs_no_module (void)
 	Runs (bad_types, COUNT (bad_types), KP_MOVE_NO_MODULE, 0);
 	TEST_CHECK (Table ()->ModuleRuns (16, NULL) == KP_MOVE_NO_MODULE);
 
-	TEST_CHECK (Movelevel_ServerStart ("") == Pmove);
+	TEST_CHECK (Movelevel_ServerStart ("", NULL) == Pmove);
 	Runs (types, COUNT (types), KP_MOVE_NO_MODULE, 0);
 
 	FakeFS_Add ("move/bad.wasm", not_a_module, (int)sizeof(not_a_module), false);
-	TEST_CHECK (Movelevel_ServerStart ("move/bad.wasm") == Pmove);
+	TEST_CHECK (Movelevel_ServerStart ("move/bad.wasm", NULL) == Pmove);
 	Runs (types, COUNT (types), KP_MOVE_NO_MODULE, 0);
 	Runs (bad_types, COUNT (bad_types), KP_MOVE_NO_MODULE, 0);
 	Reset ();
