@@ -228,8 +228,8 @@ OVERLAY_SURFACES = 2  # one rectangle, two triangles, each an overlay surface of
 
 # the kinds whose picture on the board is not defined, so the board has no panel of them; why, as the table shows it
 BOARD_UNDEFINED = {
-    "sky": "undefined: a sky face on a brush entity is drawn with whatever is left on the dynamic lightmap page "
-    "(issue #658)",
+    "sky": "a sky face on a brush entity is drawn flat white until it draws the sky (issue #665); "
+    "world_entity_sky_face pins the white",
 }
 
 
