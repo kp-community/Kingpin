@@ -71,7 +71,7 @@ class Kind:
     styles: tuple[int, ...] = (0,)  # its lightmap's styles
     # "": one picture; "moves": its two pictures follow the frame; "first": two pictures, and it keeps the first
     chain: Literal["", "moves", "first"] = ""
-    takes_dlight: bool = True  # a dynamic light changes it (with two texture units)
+    takes_dlight: bool = True  # a dynamic light changes it
     moves_with_time: bool = False  # the time changes it (warped faces)
 
     @property
@@ -81,11 +81,6 @@ class Kind:
     @property
     def styled(self) -> bool:
         return 1 in self.styles
-
-    @property
-    def see_through(self) -> bool:
-        """with one texture unit it is drawn in the translucent pass (fences too), where it takes no dynamic light"""
-        return bool(self.flags & (SURF_ALPHA | SURF_TRANS33 | SURF_TRANS66)) or "blend" in self.props
 
 
 # the map's texinfo flags that ref_gl/gl_model.h defines rather than game/q_shared.h; the renderer's own face flags
@@ -396,27 +391,6 @@ SETTINGS: dict[str, Setting] = {
         toggles=(Toggle("world", "gl_fog", "0"),),
         proof=SettingProof(toggle="gl_fog"),
     ),
-    "nomt": Setting(
-        "drawpaths_nomt",
-        {"gl_ext_multitexture": "0"},
-        restart=True,
-        drawers=("world", "entity", "entity_translucent"),
-        left_out="an RF2_SURF_ALPHA board takes the plain and translucent boards' single-texture branch; alias models "
-        "do not draw through the texture units the setting changes",
-        # the cvars that act through the separate lightmap pass, or only in R_RenderBrushPoly: with one texture unit
-        # they change the frame (with two, gl_reflections and gl_showtris do not: issues #648 and #649)
-        toggles=(
-            Toggle("world", "r_fullbright", "1"),
-            Toggle("world", "gl_saturatelighting", "1"),
-            Toggle("world", "gl_showtris", "1"),
-            Toggle("world", "gl_reflections", "0", "reflect_fake"),
-            Toggle("entity_translucent", "r_alphalightmaps", "0"),
-            # gl_lightmap draws a brush entity with its lightmaps alone, as it does with two units
-            Toggle("entity", "gl_lightmap", "1", "lightmapped"),
-            Toggle("entity_translucent", "gl_lightmap", "1", "lightmapped"),
-        ),
-        proof=SettingProof(logs=("...ignoring GL_ARB_multitexture",)),
-    ),
     "worldshader": Setting(
         "drawpaths_worldshader",
         {"r_worldshader": "1"},
@@ -643,11 +617,10 @@ def changes(p: ShotState, q: ShotState) -> list[str]:
     return out
 
 
-def kind_changes(kind: Kind, change: str, cvars: tuple[tuple[str, str], ...]) -> bool:
-    """whether that change alters the kind's picture with those cvars set"""
+def kind_changes(kind: Kind, change: str) -> bool:
+    """whether that change alters the kind's picture"""
     if change == "dlight":
-        one_unit = ("gl_ext_multitexture", "0") in cvars
-        return kind.takes_dlight and not (one_unit and kind.see_through)
+        return kind.takes_dlight
     return {"chain": kind.chain == "moves", "time": kind.moves_with_time, "style": kind.styled}.get(change, False)
 
 
@@ -671,7 +644,7 @@ def pair_checks(p: ShotState, q: ShotState, a: int, b: int) -> list[Check]:
             why = "the time moves the face whatever its chain does; the chain is asserted on the board"
             out.append(Check(subject, q.drawer, change, a, b, rect, differ=True, drawn=why))
         else:
-            moving = any(kind_changes(kind, c, q.cvars) for c in what)
+            moving = any(kind_changes(kind, c) for c in what)
             issue = known_issue(q, subject, what) if moving else ""
             out.append(Check(subject, q.drawer, change, a, b, rect, differ=moving, issue=issue))
     return out

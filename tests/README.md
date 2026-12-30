@@ -306,8 +306,8 @@ without `__init__.py`, one without a `@scene` function of its name, or one whose
 
 The renderer draws a face by one of several paths, chosen by its surface flags, by the entity that draws it and by
 settings: the opaque pass with two texture units, alpha-tested fences, the translucent chain, warped faces, the world
-shader, the single-texture path. A picture scene only pins what it draws. A path that no scene reaches is not tested,
-and a picture that should change between two shots, but does not, can still be blessed. The draw-path map
+shader. A picture scene only pins what it draws. A path that no scene reaches is not tested, and a picture that should
+change between two shots, but does not, can still be blessed. The draw-path map
 (`replay/gen/drawpaths.py`) names the paths and holds each one to an assertion:
 
 - `KINDS`: every surface kind, each a panel on a wall of 24 (`gen_kinds`, made by `gen/kindwall.py`), still or animated
@@ -316,9 +316,9 @@ and a picture that should change between two shots, but does not, can still be b
 - `DRAWERS`: the world, the board (inline model `*1`, the same panels drawn as an entity: plain, `RF_TRANSLUCENT` and
   `RF2_SURF_ALPHA`) and four alias models (`ALIAS_MODELS`: opaque, translucent, alpha-tested, lerping) over a floor
   patch with light style 1.
-- `SETTINGS`: one factor against the defaults each (fog, `gl_ext_multitexture 0`, `r_worldshader 1`, a map overlay,
-  bloom), each with what proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must
-  differ. A setting says why it leaves out a drawer or the dynamic lights.
+- `SETTINGS`: one factor against the defaults each (fog, `r_worldshader 1`, a map overlay, bloom), each with what
+  proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must differ. A setting says
+  why it leaves out a drawer or the dynamic lights.
 - The scenes `drawpaths_<setting>` (`replay/scenes/drawpaths/`) play each drawer's shots: a warm-up, then one change at a
   time (the animation's frame, the time, light style 1, a dynamic light in front of each panel). `drawpaths.plan()`
   gives the shots and `drawpaths.assertions()` the `differ` and `same` of every panel between two shots: a panel must
