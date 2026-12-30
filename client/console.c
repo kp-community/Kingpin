@@ -377,8 +377,8 @@ void Con_ClearNotify (void)
 ================
 Con_ClearNotifyKeepChat
 
-Clears the notify times of the ordinary lines only.  Chat lines (the high bit of the first character is set) keep theirs and
-fade out as usual, so loading a map or opening the console does not wipe the chat.
+Clears the notify times of the ordinary lines; chat lines (high bit set on the first character) keep theirs and fade out
+as usual. Map loads and centre prints use it.
 ================
 */
 void Con_ClearNotifyKeepChat (void)
