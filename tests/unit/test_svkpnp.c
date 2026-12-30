@@ -47,7 +47,7 @@ static void setup (void)
 	fake_requests = 0;
 	fake_event_count = 0;
 	fake_item_count = 0;
-	fake_out_count = 0;
+	fake_sent_event_count = 0;
 	fake_event_result = KPNP_OK;
 	memset (&fake_ack, 0, sizeof(fake_ack));
 	memset (&net_from, 0, sizeof(net_from));
@@ -267,12 +267,12 @@ static qboolean sent_sound (int i, int flags, qboolean reliable)
 {
 	msgk_sound_t	exp = read_sound (flags);
 
-	return i < fake_out_count && fake_out[i].cls == MSGK_SOUND && fake_out[i].reliable == reliable
-		&& sound_equal (&fake_out[i].sound, &exp);
+	return i < fake_sent_event_count && fake_sent_events[i].cls == MSGK_SOUND
+		&& fake_sent_events[i].reliable == reliable && sound_equal (&fake_sent_events[i].sound, &exp);
 }
 
 // a unit of one sound message the game wrote itself is one sound event with the values protocol 32's client reads, for
-// each flag alone and all together, reliable or not; no game bytes are sent, and the close line's counts say so
+// each flag alone and all together, reliable or not; no game bytes are sent, and the counts say so
 static void test_sound_unit (void)
 {
 	static const int	flags[] = { 0, SND_VOLUME, SND_ATTENUATION, SND_OFFSET, SND_OFFSET_NEG, SND_ENT, SND_POS,
@@ -287,7 +287,7 @@ static void test_sound_unit (void)
 		TEST_CASE_ ("flags %d", flags[i]);
 		reliable = !reliable;
 		SV_KpnpUnit (cl, sound_unit (flags[i]), reliable, NULL);
-		TEST_CHECK (fake_out_count == i + 1 && sent_sound (i, flags[i], reliable));
+		TEST_CHECK (fake_sent_event_count == i + 1 && sent_sound (i, flags[i], reliable));
 	}
 	TEST_CHECK (fake_unit_count == 0);
 	TEST_CHECK (cl->kpnp.counts.game_sounds == 8 && cl->kpnp.counts.sound_events == 8);
@@ -317,23 +317,23 @@ static void test_sound_unsent (void)
 	u->data[1] = SND_ENT;
 	MSG_WriteShort (u, 0x8000);
 	SV_KpnpUnit (cl, u, false, NULL);
-	TEST_CHECK (fake_out_count == 0 && fake_unit_count == 0 && !cl->kpnp.overflowed);
+	TEST_CHECK (fake_sent_event_count == 0 && fake_unit_count == 0 && !cl->kpnp.overflowed);
 	TEST_CHECK (cl->kpnp.counts.game_sounds_unsent == 4 && cl->kpnp.counts.game_sounds == 0);
 }
 
-// a sound unit the library does not take (its buffer is full) is not sent and counted, not counted as a game sound;
-// for a reliable one the client has lost a reliable message, as for game bytes
+// a sound unit the library refuses (its buffer is full) is counted as unsent, not as a game sound; a reliable one also
+// costs the client its place, as game bytes do
 static void test_sound_refused (void)
 {
 	setup ();
 	cl->kpnp.level_due = false;
 	fake_event_result = KPNP_E_BUFFER;
 	SV_KpnpUnit (cl, sound_unit (SND_ENT), false, NULL);
-	TEST_CHECK (fake_out_count == 1 && !cl->kpnp.overflowed);
+	TEST_CHECK (fake_sent_event_count == 1 && !cl->kpnp.overflowed);
 	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.game_sounds_unsent == 1);
 	TEST_CHECK (cl->kpnp.counts.sound_events == 0);
 	SV_KpnpUnit (cl, sound_unit (SND_ENT), true, NULL);
-	TEST_CHECK (fake_out_count == 2 && cl->kpnp.overflowed);
+	TEST_CHECK (fake_sent_event_count == 2 && cl->kpnp.overflowed);
 	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.game_sounds_unsent == 2);
 }
 
@@ -346,18 +346,18 @@ static void test_sound_held (void)
 	SV_KpnpUnit (cl, sound_unit (SND_ENT | SND_VOLUME), true, NULL);
 	SV_KpnpUnit (cl, sound_unit (SND_ENT), false, NULL);
 	SV_KpnpUnit (cl, unit (4, 'b', false), true, NULL);
-	TEST_CHECK (fake_out_count == 0 && fake_unit_count == 0);
+	TEST_CHECK (fake_sent_event_count == 0 && fake_unit_count == 0);
 
 	SV_KpnpFrame ();
 	TEST_CHECK (!cl->kpnp.level_due && cl->netchan.message.cursize == 0);
-	TEST_CHECK (fake_out_count == 1 && sent_sound (0, SND_ENT | SND_VOLUME, true));
+	TEST_CHECK (fake_sent_event_count == 1 && sent_sound (0, SND_ENT | SND_VOLUME, true));
 	TEST_CHECK (fake_unit_count == 2);
 	TEST_CHECK (given (0, KPNP_GB_LEGACY, 5, svc_print) && given (1, KPNP_GB_LEGACY, 4, svc_print));
 	TEST_CHECK (cl->kpnp.counts.game_sounds == 1 && cl->kpnp.counts.game_sounds_unsent == 0);
 }
 
 // a sound the game wrote on a wide level is read from its GAMEDATA items: a position past 4096 units is carried as
-// written; an item more than the sound's is not sent, and counted
+// written; a unit with an item after the sound's is not sent, and counted
 static void test_sound_gamedata (void)
 {
 	static const msgitem_t	items[] = {
@@ -371,20 +371,21 @@ static void test_sound_gamedata (void)
 	fake_item_count = 6;
 	fake_gamedata_size = 5;
 	SV_KpnpUnit (cl, unit (12, 'a', true), true, NULL);
-	TEST_CHECK (fake_out_count == 1 && fake_unit_count == 0);
-	TEST_CHECK (fake_out[0].sound.entity == 37 && fake_out[0].sound.channel == 4);
-	TEST_CHECK (fake_out[0].sound.index == TEST_SOUND_INDEX && fake_out[0].sound.flags == MSGK_SOUND_POSITIONED);
-	TEST_CHECK (fake_out[0].sound.origin[0] == 5000.5f && fake_out[0].sound.origin[1] == -6000);
-	TEST_CHECK (fake_out[0].sound.origin[2] == 1);
+	TEST_CHECK (fake_sent_event_count == 1 && fake_unit_count == 0);
+	TEST_CHECK (fake_sent_events[0].sound.entity == 37 && fake_sent_events[0].sound.channel == 4);
+	TEST_CHECK (fake_sent_events[0].sound.index == TEST_SOUND_INDEX);
+	TEST_CHECK (fake_sent_events[0].sound.flags == MSGK_SOUND_POSITIONED);
+	TEST_CHECK (fake_sent_events[0].sound.origin[0] == 5000.5f && fake_sent_events[0].sound.origin[1] == -6000);
+	TEST_CHECK (fake_sent_events[0].sound.origin[2] == 1);
 
 	fake_gamedata_size = 6;
 	SV_KpnpUnit (cl, unit (12, 'b', true), true, NULL);
-	TEST_CHECK (fake_out_count == 1 && fake_unit_count == 0);
+	TEST_CHECK (fake_sent_event_count == 1 && fake_unit_count == 0);
 	TEST_CHECK (cl->kpnp.counts.game_sounds == 1 && cl->kpnp.counts.game_sounds_unsent == 1);
 }
 
-// the units the server does not read are given as before: a configuration string message goes nowhere (the tables
-// carry them), and any other reaches the library unchanged, which judges it by its first byte (message 22 included)
+// units that do not start with a sound message: a configuration string message goes nowhere (the tables carry
+// them), and any other reaches the library unchanged, which judges it by its first byte (message 22 included)
 static void test_unit_others (void)
 {
 	sizebuf_t	*u;
@@ -394,7 +395,7 @@ static void test_unit_others (void)
 	u = unit (8, 'a', false);
 	u->data[0] = svc_configstring;
 	SV_KpnpUnit (cl, u, true, NULL);
-	TEST_CHECK (fake_unit_count == 0 && fake_out_count == 0);
+	TEST_CHECK (fake_unit_count == 0 && fake_sent_event_count == 0);
 
 	u = unit (8, 'b', false);
 	SV_KpnpUnit (cl, u, true, NULL);
@@ -403,7 +404,8 @@ static void test_unit_others (void)
 	u->data[0] = 22;
 	SV_KpnpUnit (cl, u, false, NULL);
 	TEST_CHECK (fake_unit_count == 2 && fake_units[1].data[0] == 22 && !memcmp (fake_units[1].data, u->data, 3));
-	TEST_CHECK (fake_out_count == 0 && cl->kpnp.counts.game_sounds_unsent == 0 && cl->kpnp.counts.game_sounds == 0);
+	TEST_CHECK (fake_sent_event_count == 0);
+	TEST_CHECK (cl->kpnp.counts.game_sounds_unsent == 0 && cl->kpnp.counts.game_sounds == 0);
 }
 
 // the object a wide level made for the local client (sv_kpnp 0) puts nothing of another machine's to the library: its

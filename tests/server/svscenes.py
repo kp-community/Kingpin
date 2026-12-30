@@ -3462,7 +3462,7 @@ class GameSound:
 
     def values(self) -> str:
         """the rest of that line: the position, and the volume and attenuation as protocol 32's client reads their
-        bytes (a 255th and a 64th; 1 when not written)"""
+        bytes (volume in 255ths, attenuation in 64ths; 1 when not written)"""
         x, y, z = self.position or (0, 0, 0)
         volume = self.volume / 255 if self.volume >= 0 else 1
         attenuation = self.attenuation / 64 if self.attenuation >= 0 else 1
@@ -3471,7 +3471,7 @@ class GameSound:
 
 # the sounds a client is sent: reliable, unreliable, and with the volume and attenuation
 GAME_SOUNDS = (GameSound("unicast_r", 1, 2), GameSound("unicast", 1, 3), GameSound("unicast_r", 1, 4, 128, 192))
-GAME_NEGATIVE = GameSound("unicast_r", -1, 0)  # a channel short of -8 (0xFFF8): entity -1, which no client takes
+GAME_NEGATIVE = GameSound("unicast_r", -1, 0)  # a channel short of -8 (0xFFF8): entity -1, which KPNP does not send
 GAME_WIDE_SOUND = GameSound("unicast_r", 1, 5, position=(20000, 128, 64))  # past protocol 32's 4,096
 
 
@@ -3490,18 +3490,18 @@ def game_units_play(s: Scenario) -> None:
 
 @scenario
 def kpnp_game_units() -> Scenario:
-    """A game writes messages itself to one KPNP client, field by field (game_units' lines): its sound messages, one in
-    a unit, reach that client as kp.sound events with the values protocol 32's client reads from the bytes, reliable
-    or not; a sound of a negative entity (a channel short of 0xFFF8) and a sound followed by a print in one unit are
-    not sent, and the server's close line counts them (game_sounds_unsent=2) beside the sounds (game_sounds); svc_nop
-    and message 22 go to the library, which refuses them (UNIT_REFUSED=2). Then the operator changes to a wide level
-    (gamemap), and a sound at x = 20,000, past protocol 32's 4,096, written as GAMEDATA, reaches the client with its
-    position whole. The second KPNP client is sent none of them. Both leave with their CLOSE."""
+    """A game writes messages itself to one KPNP client, field by field (game_units_play's lines): its sound messages,
+    one in a unit, reach that client as kp.sound events with the values protocol 32's client reads from the bytes,
+    reliable or not; a sound of a negative entity (a channel short of 0xFFF8) and a sound followed by a print in one
+    unit are not sent, and the server's close line counts them (game_sounds_unsent=2) beside the sounds (game_sounds);
+    svc_nop and message 22 go to the library, which refuses them (UNIT_REFUSED=2). Then the operator changes to a wide
+    level (gamemap), and a sound at x = 20,000, past protocol 32's 4,096, written as GAMEDATA, reaches the client with
+    its position whole. The second KPNP client is sent none of them. Both leave with their CLOSE."""
     s = new(kpnp_game_units, 13000)
     for _ in range(2):
         s.client(500, 12000, options=("kpnp", "wide")).move(MOVE_MSEC)
     game_units_play(s)
-    wide(s, 40)  # the next level's
+    wide(s, 40)  # the next level is wide
     s.op(4500, f"gamemap {WIDE_MAP}")
     s.sv(60, "cs", "sound", UNIT_SOUND, UNIT_SOUND_NAME)  # (frames 60 and later run on the wide level)
     s.sv(65, "player", 1)

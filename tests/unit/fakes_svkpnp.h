@@ -37,7 +37,7 @@ typedef struct
 
 #define FAKE_MAX_UNITS	16
 #define FAKE_MAX_EVENTS	1
-#define FAKE_MAX_OUT	8
+#define FAKE_MAX_SENT_EVENTS	8
 #define FAKE_MAX_ITEMS	16
 
 // what the last call of SV_AntilagAck was given
@@ -55,8 +55,8 @@ extern qboolean		fake_level_wide;			// what SV_LevelWide answers
 extern int			fake_gamedata_size;			// the bytes MSG_KpnpGameData writes for a usable log
 extern msgitem_t	fake_items[FAKE_MAX_ITEMS];	// the GAMEDATA items MSG_KpnpGameDataItem reads, one for each byte
 extern int			fake_item_count;
-extern fake_event_t	fake_out[FAKE_MAX_OUT];	// the events given, in order
-extern int			fake_out_count;
+extern fake_event_t	fake_sent_events[FAKE_MAX_SENT_EVENTS];	// the events kpnp_server_send_event was given, in order
+extern int			fake_sent_event_count;
 extern kpnp_result	fake_event_result;			// what kpnp_server_send_event answers
 extern int			fake_drops;					// the calls of SV_DropClient
 extern int			fake_requests;				// the connect requests and datagrams the library was given

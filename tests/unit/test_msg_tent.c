@@ -844,7 +844,8 @@ static void put_sound (wire_t *w, int flags, const msgk_sound_t *s, int sendchan
 	}
 }
 
-// the sound the server starts in the cases below: sound 9 of entity 37 on channel 2, at a point
+// the sound the server starts in the cases below: sound 9 at a point, with a volume, an attenuation and an offset;
+// SENT_CHANNEL is its entity (37) and channel (2)
 static msgk_sound_t sent_sound (void)
 {
 	msgk_sound_t	s;
@@ -862,7 +863,7 @@ static msgk_sound_t sent_sound (void)
 
 #define SENT_CHANNEL	((37 << 3) | 2)
 
-// what protocol 32's client read for the flags: the bytes written divided as it divides them, the defaults for the rest
+// what protocol 32's client reads from sent_sound written with these flags; a field the flags leave out has its default
 static msgk_sound_t read_sound (int flags)
 {
 	msgk_sound_t	s;
@@ -961,7 +962,8 @@ static void test_sound_channel_sign (void)
 	}
 }
 
-// a body cut at each byte: false, and nothing read from past its end (the cut bytes are a block of their own size)
+// a body cut short at every length reads as false. Each cut copy is a block of exactly its size, so a sanitizer build
+// reports a read past its end
 static void test_sound_cut (void)
 {
 	msgk_sound_t	sent = sent_sound (), got;

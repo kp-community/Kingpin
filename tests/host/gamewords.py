@@ -45,7 +45,7 @@ import clscenes
 import kpnpcontent as kc
 import kpnpdl
 
-SKIP = 77  # ctest's skip code: Windows, or an engine built without libkpnp
+SKIP = 77  # ctest's skip code: not Linux
 WAITS = 100  # the waits the stuffed text holds before it ends the client: frames in which the answers arrive
 END = "kptest_end"
 CHECK = "check name=["  # the start of the stub game's answer to a check word
@@ -67,7 +67,8 @@ def game_scene() -> clscenes.Scene:
 
 
 def present(text: str, output: str) -> bool:
-    """text is a line of the output, or the end of a line of the log, whole"""
+    """text stands whole in the output: it starts a line or follows a space, a quote or =, and a space, a quote or the
+    line's end follows it"""
     return re.search(r"(?m)(^|[\s\"=])" + re.escape(text) + r"(?=$|[\s\"])", output) is not None
 
 

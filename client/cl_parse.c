@@ -2396,8 +2396,9 @@ static qboolean CL_LegacyReadable (int cmd)
 	return true;
 }
 
-// a LEGACY unit's stuffed text (message 13): run as protocol 32 runs it, or, with words (a KPNP demo), handed to
-// words; LEGACY_DISCONNECT when words ends the play. kpded2's "\x7Fp" commands are skipped: kpded2 has no KPNP
+// a LEGACY unit's stuffed text (message 13). A live connection runs it as protocol 32 does, except kpded2's "\x7Fp"
+// commands, which are skipped (kpded2 has no KPNP). A KPNP demo gives it to words: LEGACY_DISCONNECT when words
+// ends the play. LEGACY_BAD for a string that runs past the unit
 static legacy_t CL_LegacyStuffText (qboolean (*words) (const char *text))
 {
 	char		*s = MSG_ReadString (&net_message);

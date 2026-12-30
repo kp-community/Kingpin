@@ -40,8 +40,8 @@ qboolean		fake_level_wide;
 int				fake_gamedata_size;
 msgitem_t		fake_items[FAKE_MAX_ITEMS];
 int				fake_item_count;
-fake_event_t	fake_out[FAKE_MAX_OUT];
-int				fake_out_count;
+fake_event_t	fake_sent_events[FAKE_MAX_SENT_EVENTS];
+int				fake_sent_event_count;
 kpnp_result		fake_event_result;
 int				fake_drops;
 int				fake_requests;
@@ -214,9 +214,9 @@ kpnp_result kpnp_server_send_event (kpnp_server *s, kpnp_conn_id c, const kpnp_e
 
 	(void)s;
 	(void)c;
-	if (fake_out_count == FAKE_MAX_OUT)
+	if (fake_sent_event_count == FAKE_MAX_SENT_EVENTS)
 		abort ();
-	f = &fake_out[fake_out_count++];
+	f = &fake_sent_events[fake_sent_event_count++];
 	memset (f, 0, sizeof(*f));
 	f->cls = e->cls.v;
 	f->reliable = e->reliable;
@@ -372,8 +372,8 @@ void Netkpnp_LogLevel (uint32_t conn, const char *peer_key, const char *peer, ms
 	(void)level;
 }
 
-// ---- GAMEDATA: fake_gamedata_size bytes of 'G' for a usable log, -1 when they do not fit; byte i of a unit is read as
-// fake_items[i] ----
+// ---- GAMEDATA: fake_gamedata_size bytes of 'G' for a usable log, -1 when they do not fit; a unit is read as the
+// items of fake_items, one for each byte ----
 
 int MSG_KpnpGameData (const msglog_t *log, byte *out, int size)
 {

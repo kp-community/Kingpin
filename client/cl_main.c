@@ -1003,8 +1003,8 @@ void CL_Disconnect_f (void)
 	Com_Error (ERR_DROP, "Disconnected from server");
 }
 
-// true on a KPNP connection or demo, which does not run protocol 32's sign-on words (changing, precache): KPNP
-// changes level and downloads with its own messages
+// true on a KPNP connection or demo, which changes level and downloads with its own messages: the caller, one of
+// protocol 32's sign-on words, then does not run (a debug line says so)
 static qboolean CL_KpnpSkipsSignon (void)
 {
 	if (!CL_KpnpActive ())

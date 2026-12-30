@@ -1139,7 +1139,8 @@ static qboolean Scene_InRange (const vec3_t v, double bound)
 	return fabsf (v[0]) <= bound && fabsf (v[1]) <= bound && fabsf (v[2]) <= bound;
 }
 
-// a position field of a layout: the three words at argv[word], within the level's range, written
+// writes a layout's position field from the three words at argv[word], which must be within the level's range, and
+// gives it in v
 static void Scene_MessagePos (int argc, char **argv, int word, const char *layout, vec3_t v)
 {
 	if (word + 3 > argc)
@@ -1150,9 +1151,9 @@ static void Scene_MessagePos (int argc, char **argv, int word, const char *layou
 	gi.WritePosition (v);
 }
 
-// a message of any layout (msg), or a temporary entity (te: first is SVC_TEMP_ENTITY, written before the layout; -1
-// writes nothing first): one field for each letter of the layout from the words that follow (b byte, s short, p
-// position (three words), d normal table index, a angle in degrees, z one word as a string); the first letter is a b
+// the te and msg verbs: a message written field by field, one field for each letter of the layout (tests/README.md)
+// from the words that follow. first is a message number written before the fields (te: SVC_TEMP_ENTITY), or -1
+// for none (msg, whose first field is the number)
 static void Scene_Message (int argc, char **argv, int first)
 {
 	const char	*layout;
@@ -2131,7 +2132,7 @@ static void Game_Mark (void)
 }
 
 // a client command's text as an answer shows it: every byte below 32, and byte 127, as '?'
-static void Game_Shown (const char *in, char *out, size_t size)
+static void Game_PrintableText (const char *in, char *out, size_t size)
 {
 	size_t	i;
 
@@ -2146,8 +2147,8 @@ static void Game_CheckWord (edict_t *ent)
 {
 	char	name[256], args[512];
 
-	Game_Shown (gi.argv (0), name, sizeof(name));
-	Game_Shown (gi.args (), args, sizeof(args));
+	Game_PrintableText (gi.argv (0), name, sizeof(name));
+	Game_PrintableText (gi.args (), args, sizeof(args));
 	gi.cprintf (ent, PRINT_HIGH, "check name=[%s] args=[%s]\n", name, args);
 }
 

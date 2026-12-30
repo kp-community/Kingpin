@@ -1020,8 +1020,8 @@ def stuff_alias_loop() -> Scene:
 
 
 def kpnp_refused_lines(s: Scene, held: str) -> None:
-    """the server sends the client `set cl_kpnp 7` and `cl_kpnp 7`, a value neither protocol's play holds: the client
-    refuses both by name and cl_kpnp keeps held, the value the play started with"""
+    """the server sends the client `set cl_kpnp 7` and `cl_kpnp 7` (7: a value no scene's client starts with): the
+    client refuses both by name and cl_kpnp keeps held, the value the play started with"""
     s.sv(ENTER, "stuff", "set cl_kpnp 7\n")
     s.sv(ENTER + 2, "stuff", "cl_kpnp 7\n")
     s.cl(150, "cl_kpnp")
@@ -4114,7 +4114,7 @@ GAME_WORDS = (
     "bindlist\n",
     "play gen/stuffed.wav\n",
     "unbind j\n",
-    "set kpsplit ",  # a command split over two messages: joined in one message, not across two (below)
+    "set kpsplit ",  # the first half of a command; the next word is the second half (GAME_SPLIT)
     "joined\n",
     "kpchecks $kpsplit\n",
     "kpcheckx $fov $sensitivity $m_pitch $m_yaw $gl_polyblend $cl_nodelta\n",

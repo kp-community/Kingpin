@@ -252,7 +252,7 @@ static qboolean SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean rel
 	}
 }
 
-// a buffer to read a unit with, as a client reads it: the MSG_Read calls take a GAMEDATA unit's items
+// sets msg up to read a unit as a client reads it: from its bytes, or, for a GAMEDATA unit, from its items
 static void SVK_UnitReader (sizebuf_t *msg, uint32_t kind, const byte *data, int size)
 {
 	SZ_Init (msg, (byte *)data, size);		// read, never written
@@ -260,9 +260,9 @@ static void SVK_UnitReader (sizebuf_t *msg, uint32_t kind, const byte *data, int
 	msg->item = kind == KPNP_GB_GAMEDATA ? MSG_KpnpGameDataItem : NULL;
 }
 
-// a game's own sound message, its number already read, sent as a sound event like the engine's own sounds. A unit
-// with more than the one message, an entity past MAX_EDICTS, or one the library refuses is counted and not sent:
-// KPNP carries no svc_sound unit
+// a game's own sound message, its number already read, sent as a sound event like the engine's own sounds. KPNP
+// carries no svc_sound unit, so a unit that is not exactly one sound message, names an entity of MAX_EDICTS or
+// more, or is refused by the library is counted and not sent
 static void SVK_SoundUnit (client_t *cl, sizebuf_t *msg, qboolean reliable)
 {
 	msgk_sound_t	s;
@@ -310,7 +310,7 @@ static void SVK_Hold (client_t *cl, uint32_t kind, const byte *data, int size, q
 	SZ_Write (held, (void *)data, size);
 }
 
-// the units SVK_Hold kept, each to the library with its kind; none for a client that has lost its place (it is dropped
+// the units SVK_Hold kept, each sent as SVK_Unit sends it; none for a client that has lost its place (it is dropped
 // at its next send)
 static void SVK_SendHeld (client_t *cl)
 {
@@ -1716,7 +1716,8 @@ void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const 
 	int			size;
 	uint32_t	kind;
 
-	if (!unit->cursize || unit->data[0] == svc_configstring)	// (the tables carry configuration strings)
+	// the engine's configuration strings reach KPNP clients through the tables; a game's own message of one is not sent
+	if (!unit->cursize || unit->data[0] == svc_configstring)
 		return;
 	if (sound)
 	{

@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
  * msg_tent.h: the temporary entity, muzzle flash (1, 2, 3) and sound messages read into structures of the messages' own
- * values, without building the effect or starting the sound; the client and the server read with these. Also the room
- * protocol 32's client gives a configuration string. Needs qcommon.h first.
+ * values, without building the effect or starting the sound (the server reads a game's own sound message with the
+ * same reader as the client). Also the room protocol 32's client gives a configuration string. Needs qcommon.h first.
  */
 #ifndef MSG_TENT_H
 #define MSG_TENT_H
