@@ -94,15 +94,17 @@ WAITS = (
 SCRIPT = "kpnpdl.cfg"  # each program's script, in its game folder
 # a script that ends in kpstep runs this file once a frame until Engine.then puts the next commands in it
 STEP = "kpstep.cfg"
+STEP_NEW = "kpstep.new"  # Engine.then writes the next commands here, then renames the file to STEP
 STEP_WAIT = "wait\nkpstep\n"
 # what the engine and the test write into a game folder of their own: the settings, the console log, the saves, the
-# script and its step file
-ENGINE_FILES = re.compile(r"^(config\.cfg|qconsole\.log|save/.*|" + re.escape(SCRIPT) + r"|kpstep\.(cfg|tmp))$")
+# script and its step files
+TEST_FILES = "|".join(re.escape(x) for x in (SCRIPT, STEP, STEP_NEW))
+ENGINE_FILES = re.compile(r"^(config\.cfg|qconsole\.log|save/.*|" + TEST_FILES + ")$")
 CLIENT = ("in_script 1", "cl_maxfps 60", "r_maxfps 60", "cd_nocd 1")
 KPNP = (*CLIENT, "cl_kpnp 1")  # a client of the KPNP runs; the p32 run's has cl_kpnp 0
 PLAY_RATE = 40000  # the rate a client states in play while its setting rate is at its default (cl_kpnp.c)
 LOW_RATE = 10000  # the rate the "again" run's client sets during play
-UNHELD = "max_download_rate 0"  # a later client in stop_part_way's folders: no held rate, whatever was archived
+UNHELD = "max_download_rate 0"  # a client fetches at full speed, whatever rate an earlier one saved in config.cfg
 FIELD = re.compile(r'(\w+)=("(?:[^"\\]|\\.)*"|\S*)')
 
 
@@ -213,11 +215,17 @@ class Engine:
             self.proc.stdin.flush()
 
     def then(self, commands: str) -> None:
-        """the commands a script waiting in kpstep runs next; the file is replaced whole, so the program never reads
-        half of it"""
-        tmp = self.root / "main" / "kpstep.tmp"
-        tmp.write_text(commands)
-        tmp.replace(self.root / "main" / STEP)
+        """gives a script waiting in kpstep its next commands. The step file is replaced whole, so the program never
+        reads half of it; Windows refuses the rename while the program has the file open, so it is tried again"""
+        new, step = self.root / "main" / STEP_NEW, self.root / "main" / STEP
+        new.write_text(commands)
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            with contextlib.suppress(PermissionError):
+                new.replace(step)
+                return
+            time.sleep(0.01)
+        new.replace(step)
 
     def stop(self) -> None:
         if self.proc.stdin:

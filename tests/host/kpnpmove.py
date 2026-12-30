@@ -86,9 +86,9 @@ CANNOT_RUN = "this client cannot run the level's movement module "  # the client
 WALK = "+forward\nw20\nw20\n-forward\nw20\nw5\nw5\n+back\nw20\nw20\n-back\nw20\nw5\nw5\n"
 WALK_FRAMES = 70  # the frames the walk takes at the least: half its waits (a frame can run more than one)
 NUDGE = f"echo {NUDGE_MARK}\ncmd nudge\nw20\nw20\nw20\n"  # the stub game's nudge: 16 units up, under the teleport bound
-# the walk once the client is in the level, 20 waits on, so that its placement is not counted as a miss
-WALK_START = f"w20\necho {WALK_MARK}\nset cl_showmiss 1\n"
-LEAVE = "disconnect\nw20\nquit\n"
+# misses are shown from here on: 100 waits after the client entered the game, so that its placement is not one
+WALK_START = f"w100\necho {WALK_MARK}\nset cl_showmiss 1\n"
+LEAVE = "disconnect\nw20\nquit\n"  # a client's last commands: it leaves the server and quits
 
 
 @dataclass
@@ -165,12 +165,12 @@ def files_line(c: Engine) -> str:
     return lines[-1] if lines else ""
 
 
-def play(r: Run, name: str, root: Path, settings: tuple[str, ...], then: str) -> Engine:
-    """a client in root that connects, runs then once it is in the level (then ends with LEAVE) and quits"""
+def play(r: Run, name: str, root: Path, settings: tuple[str, ...], commands: str) -> Engine:
+    """a client in root that connects and, once it has entered the game, runs commands (they end with LEAVE)"""
     c = r.start(name, root, (*settings, "s_initsound 0"), connect(r))
     if r.check(name, c.wait_for(lambda: ENTERED in c.log(), WAIT), "the client did not enter the game in time"):
-        c.then(then)
-    r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+        c.then(commands)
+        r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
     r.stop(c)
     closed = [fields(x) for x in c.events("kpnp.closed")]
     r.check(name, all(x.get("by_peer") != "1" for x in closed), f"the server closed the connection: {closed}")
