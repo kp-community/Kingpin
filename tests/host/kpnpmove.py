@@ -22,7 +22,9 @@ constants changed (modfile.variant), so that a client that predicts with Pmove m
 module does not. Then the engine program as a client with the null renderer, each run in new folders of its own (but
 "again"), on 127.0.0.1. The stub game's players are spectators: the walk is a flight back and forth, in which the
 changed constant shows; prediction misses are counted from the walk's start (cl_showmiss 1 then), so the player's
-placement is not one. The move.module events are read from each program's structured log (last-run.log).
+placement is not one. A client walks, records or leaves when its log shows it entered the game (kpnpdl's Engine.then);
+a client kept out is stopped once its connection is closed or refused. The move.module events are read from each
+program's structured log (last-run.log).
 
 The runs, in order (every one is run, and every failure reported):
   server     the server loads the module: its event with the module's SHA-256, and its console line
@@ -61,7 +63,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kpnpdl import CLIENT, KPNP, LEVEL_WAIT, LINUX, WAIT, Engine, fields, number, partial, writes
+from kpnpdl import CLIENT, KPNP, LEVEL_WAIT, LINUX, WAIT, Engine, entered, fields, number, partial, writes
 from play import free_port
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
@@ -72,19 +74,22 @@ MAP = "gen_rooms"  # a map of the generated content that protocol 32 clients can
 MODULE_PATH = "movecode/move.wasm"  # the server's module in its game folder, and its sv_movement
 EVENT = "move.module"  # a side's record of the module it loaded or refused
 MISS = "prediction miss on "  # cl_showmiss's line
-WALK_MARK = "kpnpmove: the walk begins"  # echoed once the client has had time to enter the level
+WALK_MARK = "kpnpmove: the walk begins"  # echoed as the walk begins, after the client entered the level
 NUDGE_MARK = "kpnpmove: the nudge"  # echoed after the walk, before the stub game moves the player unforeseen
-ENTER_WAIT = "w1000\n"  # the frames a client is given to connect, fetch and enter: about 17 seconds at cl_maxfps 60
 ENTERED = " entered the game"  # the stub game's print when a player begins
 NO_PREDICTION = "No movement prediction for this level: "
 DEMO = "kpnpmove"  # the recording's name: demos/kpnpmove.kpnp
 DEMO_EXT = "The demo uses an extension this client lacks."  # the line of the demo player's refusal of an extension
 REFUSED = "This level needs movement-module support: use a Community Kingpin client over KPNP with cl_movecode 1."
 CANNOT_RUN = "this client cannot run the level's movement module "  # the client's close, before the module's path
-# four flights there and back, about 9 seconds (in the frames of kpnpdl's WAITS aliases: 40 frames, then 30)
-WALK = "+forward\nw20\nw20\n-forward\nw20\nw5\nw5\n+back\nw20\nw20\n-back\nw20\nw5\nw5\n" * 4
-WALK_FRAMES = 4 * 70  # the frames the walk takes at the least: half its waits (a frame can run more than one)
+# one flight there and back, about 2 seconds: 40 waits forward, 30 at rest, 40 back, 30 at rest (kpnpdl's WAITS aliases)
+WALK = "+forward\nw20\nw20\n-forward\nw20\nw5\nw5\n+back\nw20\nw20\n-back\nw20\nw5\nw5\n"
+WALK_FRAMES = 70  # the frames the walk takes at the least: half its waits (a frame can run more than one)
 NUDGE = f"echo {NUDGE_MARK}\ncmd nudge\nw20\nw20\nw20\n"  # the stub game's nudge: 16 units up, under the teleport bound
+# the walk's first commands, 100 waits after the client entered the game: misses are shown from here on, so the
+# player's placement does not count as one
+WALK_START = f"w100\necho {WALK_MARK}\nset cl_showmiss 1\n"
+LEAVE = "disconnect\nw20\nquit\n"  # a client's last commands: it leaves the server and quits
 
 
 @dataclass
@@ -121,11 +126,9 @@ class Run:
         return writes(root) / "main" / rel
 
 
-def script(r: Run, *, walk: bool) -> str:
-    """a client's script: it connects, gives itself time to enter the level, shows its prediction misses from then on,
-    walks and is nudged (walk) and quits"""
-    enter = f"connect 127.0.0.1:{r.port}\n{ENTER_WAIT}echo {WALK_MARK}\nset cl_showmiss 1\n"
-    return enter + (WALK + NUDGE if walk else "") + "disconnect\nw20\nquit\n"
+def connect(r: Run) -> str:
+    """a client's script: it connects, then waits for the test's next commands (kpnpdl's Engine.then)"""
+    return f"connect 127.0.0.1:{r.port}\nkpstep\n"
 
 
 def mark_line(lines: list[str], mark: str) -> int | None:
@@ -164,25 +167,25 @@ def files_line(c: Engine) -> str:
 
 
 def play(r: Run, name: str, root: Path, settings: tuple[str, ...], commands: str) -> Engine:
-    """a client in root that runs commands (it connects, plays and quits); it must have entered the level before its
-    walk began"""
-    c = r.start(name, root, (*settings, "s_initsound 0"), commands)
-    r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+    """a client in root that connects and, once it has entered the game and has the level's snapshots, runs commands
+    (they end with LEAVE)"""
+    c = r.start(name, root, (*settings, "s_initsound 0"), connect(r))
+    in_level = c.wait_for(lambda: ENTERED in c.log() and entered(c), WAIT)
+    if r.check(name, in_level, "the client did not enter the game in time"):
+        c.then(commands)
+        r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
     r.stop(c)
-    lines = c.log().splitlines()
-    entered = next((i for i, x in enumerate(lines) if ENTERED in x), None)
-    mark = walk_start(lines)
-    ok = entered is not None and mark is not None and entered < mark
-    r.check(name, ok, "the client was not in the game when its walk began")
     closed = [fields(x) for x in c.events("kpnp.closed")]
     r.check(name, all(x.get("by_peer") != "1" for x in closed), f"the server closed the connection: {closed}")
     return c
 
 
 def kept_out(r: Run, name: str, root: Path, settings: tuple[str, ...]) -> Engine:
-    """a client in root that connects and quits, and must never have entered the level"""
-    c = r.start(name, root, (*settings, "s_initsound 0"), script(r, walk=False))
-    r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+    """a client in root that connects and is stopped once its connection is closed or refused; it must never have
+    entered the game"""
+    c = r.start(name, root, (*settings, "s_initsound 0"), connect(r))
+    ended = c.wait_for(lambda: bool(c.events("kpnp.closed")) or REFUSED in c.log(), WAIT)
+    r.check(name, ended, "the client's connection was not closed or refused in time")
     r.stop(c)
     r.check(name, ENTERED not in c.log(), "the client entered the game")
     return c
@@ -228,7 +231,7 @@ def run_fetch(r: Run, sha: str) -> Path:
     """the first connection fetches, selects and walks; returns its folders, which the next run uses"""
     run = "fetch"
     root = r.base / "client-fetch"
-    c = play(r, run, root, KPNP, script(r, walk=True))
+    c = play(r, run, root, KPNP, WALK_START + WALK + NUDGE + LEAVE)
     r.check(run, offered(c), f"the client's kpnp.open does not name {modfile.extension()}")
     line = files_line(c)
     r.check(run, number(line, "fetched") >= 1 and number(line, "failed") == 0, f"kpnp.files: {line!r}")
@@ -251,7 +254,7 @@ def run_again(r: Run, root: Path, sha: str) -> None:
     run = "again"
     stored = r.store(root)
     before = stored.stat().st_mtime_ns if stored.is_file() else -1
-    c = play(r, run, root, KPNP, script(r, walk=False))
+    c = play(r, run, root, KPNP, LEAVE)
     line = files_line(c)
     r.check(run, number(line, "fetched") == 0 and number(line, "failed") == 0, f"kpnp.files: {line!r}")
     after = stored.stat().st_mtime_ns if stored.is_file() else -2
@@ -278,7 +281,7 @@ def run_installed(r: Run, sha: str) -> None:
     installed = root / "main" / modfile.store_path(r.module)
     installed.parent.mkdir(parents=True)
     installed.write_bytes(r.module)
-    c = play(r, run, root, KPNP, script(r, walk=False))
+    c = play(r, run, root, KPNP, LEAVE)
     line = files_line(c)
     r.check(run, number(line, "fetched") >= 1, f"the module in the installed folder was held: {line!r}")
     stored = r.store(root)
@@ -317,11 +320,7 @@ def run_record(r: Run, sha: str) -> bytes | None:
     """a client with movement modules on fetches and selects the module and records its walk; the recording's bytes"""
     run = "record"
     root = r.base / "client-record"
-    commands = (
-        f"connect 127.0.0.1:{r.port}\n{ENTER_WAIT}echo {WALK_MARK}\nrecord {DEMO}\n{WALK}stop\nw20\n"
-        "disconnect\nw20\nquit\n"
-    )
-    c = play(r, run, root, KPNP, commands)
+    c = play(r, run, root, KPNP, f"record {DEMO}\n{WALK}stop\nw20\n{LEAVE}")
     selected(r, run, c, sha)
     recording = writes(root) / "main" / "demos" / f"{DEMO}.kpnp"
     ok = r.check(run, recording.is_file() and recording.stat().st_size > 0, f"no recording in {recording}")
@@ -336,9 +335,11 @@ def run_play(r: Run, data: bytes) -> bool:
     demos = writes(root) / "main" / "demos"
     demos.mkdir(parents=True)
     (demos / f"{DEMO}.kpnp").write_bytes(data)
-    script = f"demomap {DEMO}.kpnp\nw20\nset nextserver quit\nw1000\nw1000\nquit\n"
+    # a play that ends before nextserver is set (demomap clears it) does not quit: the test stops it
+    script = f"demomap {DEMO}.kpnp\nw20\nset nextserver quit\n"
     c = r.start(run, root, (*KPNP, "s_initsound 0"), script)
-    r.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+    ended = c.wait_for(lambda: c.proc.poll() is not None or bool(c.events("demo.play")), WAIT)
+    r.check(run, ended, "the demo's play did not end in time")
     r.stop(c)
     ends = [fields(x) for x in c.events("demo.play")]
     if [x.get("cause") for x in ends] == ["extension"] and DEMO_EXT in c.log():

@@ -152,7 +152,7 @@ add_test(NAME host.dedicated_console
 		--game-library $<TARGET_FILE:kpgame> --game "${_work}/game" --out "${_work}/out/dedicated" ${_ded_sanitizer})
 set_tests_properties(host.dedicated_console PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 180)
 # a level's files fetched over KPNP (kpnpdl.py): the engine program as a dedicated server with the stub game and as a
-# client with the null renderer, on generated content; no retail data. About three minutes in a release build; the
+# client with the null renderer, on generated content; no retail data. Under a minute in a release build; the
 # sanitizer builds take several times that
 if(KP_KPNP_DIR)
 	add_test(NAME host.kpnp_download
