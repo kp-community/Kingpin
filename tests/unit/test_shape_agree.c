@@ -257,13 +257,23 @@ static qboolean same_vec (const vec3_t a, const vec3_t b)
 	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 }
 
+// whether two radii have the same bits, compared as integers
+static qboolean same_radius (float a, float b)
+{
+	uint32_t	bits_a, bits_b;
+
+	memcpy (&bits_a, &a, sizeof(bits_a));
+	memcpy (&bits_b, &b, sizeof(bits_b));
+	return bits_a == bits_b;
+}
+
 // the shape the call was given is shape: the box's axes and bounds, or no box and the radius's bits
 static qboolean call_has_shape (const fake_shapecall_t *call, const cmshape_t *shape)
 {
 	int		i;
 
 	if (!shape->box)
-		return call->sphere && memcmp (&call->radius, &shape->radius, sizeof(float)) == 0;
+		return call->sphere && same_radius (call->radius, shape->radius);
 	if (call->sphere)
 		return false;
 	for (i = 0 ; i < 3 ; i++)
@@ -289,7 +299,7 @@ static qboolean calls_have_shape (const fake_shapecall_t *calls, int n, const cm
 static qboolean same_call (const fake_shapecall_t *a, const fake_shapecall_t *b)
 {
 	return a->transformed == b->transformed && a->headnode == b->headnode && a->mask == b->mask
-		&& a->sphere == b->sphere && memcmp (&a->radius, &b->radius, sizeof(float)) == 0
+		&& a->sphere == b->sphere && same_radius (a->radius, b->radius)
 		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles)
 		&& same_vec (a->start, b->start) && same_vec (a->end, b->end)
 		&& same_vec (a->box.axis[0], b->box.axis[0]) && same_vec (a->box.axis[1], b->box.axis[1])
