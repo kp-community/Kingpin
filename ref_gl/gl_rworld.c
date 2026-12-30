@@ -86,10 +86,18 @@ typedef enum {
 	RW_PROGS
 } rwprog_t;
 
+// how the page variants apply the lightmap page (u_page_mode)
+typedef enum {
+	RW_PAGE_TEXENV,				// as unit 1's texture environment: GL_MODULATE, or GL_REPLACE for the page alone
+	RW_PAGE_ADD,				// GL_ADD: the page added to the texture (gl_saturatelighting)
+	RW_PAGE_OFF					// unit 1 off: the texture alone (r_fullbright)
+} rwpagemode_t;
+
 typedef struct
 {
 	glprog_t		prog;
 	int				colour_alpha, strength;		// uniform handles: the page variants' u_colour_alpha, the reflection's u_strength
+	int				page_mode;					// the page variants' u_page_mode
 	int				ls, dl, dc;					// the style variants' style table and lights
 	int				rgb, env, eye;				// the .props variant's material and eye
 	int				uniform_frame;				// r_framecount the style table and lights were last uploaded for
@@ -233,6 +241,7 @@ void RW_InitPrograms (void)
 			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
 				"The driver's message is in the console log.", rw_progtext[i].name);
 		v->colour_alpha = GLP_Uniform (&v->prog, "u_colour_alpha");
+		v->page_mode = GLP_Uniform (&v->prog, "u_page_mode");
 		v->strength = GLP_Uniform (&v->prog, "u_strength");
 		v->ls = GLP_Uniform (&v->prog, "u_ls");
 		v->dl = GLP_Uniform (&v->prog, "u_dl");
@@ -1240,6 +1249,20 @@ static void WL_FrameUniforms (rwvariant_t *v)
 	GLP_Set4fvN (&v->prog, v->dc, MAX_DLIGHTS, dc);
 }
 
+// tells the page variant prog how to apply the page: r_fullbright leaves it out, gl_saturatelighting adds it to the
+// texture (the page alone of gl_lightmap is not added to anything)
+static void RW_SetPageMode (rwprog_t prog)
+{
+	rwvariant_t		*v = &rw_var[prog];
+	rwpagemode_t	mode = RW_PAGE_TEXENV;
+
+	if (r_fullbright->value)
+		mode = RW_PAGE_OFF;
+	else if (gl_saturatelighting->value && prog == RW_PROG_PAGE)
+		mode = RW_PAGE_ADD;
+	GLP_Set1i (&v->prog, v->page_mode, (int)mode);
+}
+
 // draws a set's buckets with the variant prog
 static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 {
@@ -1250,7 +1273,10 @@ static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 	GLP_Use (&v->prog);
 	// -1: keep the texture's alpha (1 when it has no alpha channel)
 	if (prog == RW_PROG_PAGE)
+	{
 		GLP_Set1f (&v->prog, v->colour_alpha, -1);
+		RW_SetPageMode (prog);
+	}
 	else
 		WL_FrameUniforms (v);
 	RW_DrawSet (S, prog);
@@ -1279,6 +1305,7 @@ static void RW_DrawPage (const msurface_t *surf, const image_t *image, rwprog_t 
 		return;
 	GLP_Use (&v->prog);
 	GLP_Set1f (&v->prog, v->colour_alpha, image->has_alpha ? -1.0f : colour_alpha);
+	RW_SetPageMode (prog);
 	if (alpha.func)
 		GLE_AlphaTest (&v->prog, alpha.func, alpha.ref);
 	RW_DrawPolys (surf);
