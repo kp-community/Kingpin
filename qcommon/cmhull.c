@@ -118,8 +118,9 @@ static void CMH_Square (cmhull_t *h, const float *plane)
 ==================
 CMH_Clip
 
-The part of the winding in (count points) behind the plane into out, which has room for room points; a point within
-CMH_EPSILON of the plane is on it and kept. The points written, or -1 when they do not fit.
+Clips the winding in (count points) to the part behind the plane and writes it to out, which holds up to room points.
+A point within CMH_EPSILON of the plane is on it and kept. Returns the number of points written, or -1 when they do
+not fit.
 ==================
 */
 static int CMH_Clip (const double *in, int count, const float *plane, double *out, int room)
@@ -155,7 +156,7 @@ static int CMH_Clip (const double *in, int count, const float *plane, double *ou
 	return n;
 }
 
-// p is one of the corners, merged with one within CMH_EPSILON along each axis; false when there is no room for it
+// adds p to the corners, unless one already lies within CMH_EPSILON of it along each axis; false when there is no room
 static qboolean CMH_AddCorner (cmhull_t *h, const double *p)
 {
 	int		i;
@@ -176,8 +177,8 @@ static qboolean CMH_AddCorner (cmhull_t *h, const double *p)
 	return true;
 }
 
-// true if any winding vertex lies outside the safe sphere (radius half - largest) contained by every initial square,
-// meaning the brush is open or too large
+// whether a point of the winding lies outside the ball every square holds (radius half - largest): the brush is open
+// or too large
 static qboolean CMH_Outside (const cmhull_t *h, const double *w, int count)
 {
 	int		i;

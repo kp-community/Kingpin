@@ -75,8 +75,8 @@ typedef struct
 	int			numdirs;
 } cmohull_t;
 
-// the direction of the edge p to q, when it is longer than CMH_EPSILON, merged with one parallel to it either way;
-// false when there is no room for it
+// adds the direction of the edge p to q, unless the edge is no longer than CMH_EPSILON or a direction parallel to it
+// (either way) is already held; false when there is no room
 static qboolean CMO_AddEdge (cmohull_t *h, const double *p, const double *q)
 {
 	int		i;
@@ -141,7 +141,8 @@ static void CMO_PlanePair (const cmohull_t *h, const double *n, cmhplane_t *out)
 	CMH_Plane (&h->hull, back, out + 1);
 }
 
-// the separating planes in their order: each box axis, then each box axis x edge direction, axis-major
+// writes the separating planes to out, +n then -n for each direction n: the box's three axes, then each axis crossed
+// with every edge direction, one axis after another. Returns how many
 static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, cmhplane_t *out)
 {
 	int		a, e, i, count = 0;

@@ -48,7 +48,7 @@ void		Movecode_Close (movecode_t *m);
 
 // one movement step in m, as PM_Step (pm, step) would take it: the module's memory is restored, pm's state and command,
 // step->snap_nearest, step->values and on a wide step the position and velocity in step->wide are given to it, its
-// traces and point contents are pm's, its oriented traces go to world (NULL: they trap), and what it writes is checked
+// traces and point contents are pm's, its shaped traces go to world (NULL: they trap), and what it writes is checked
 // (on a wide step against the 32-bit range) before anything of pm or step is written. false (pm and step left as they
 // were): the call trapped or what it wrote was refused; why says which
 qboolean	Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world,

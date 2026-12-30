@@ -31,7 +31,7 @@ See the GNU General Public License for more details.
 //       CMO_Low's along that axis, bit for bit
 //   CMO_Separate
 //     a cube (separate_cube): a box brush of 32: the 6 planes of the box's axes in order at 16, then 12 more, each a
-//       unit axis square to its box axis (axis-major), at 16
+//       unit axis square to its box axis (grouped by box axis), at 16
 //     a wedge with a slanted face (separate_wedge): cmw_wedge's five planes: 24 planes, every one through a corner
 //       with the wedge behind it; the slanted face's own plane among them
 //     bevel sides (separate_bevels): the wedge with the planes x = 128 and z = 96, which touch it along an edge

@@ -21,8 +21,7 @@ See the GNU General Public License for more details.
 
 #include "cmhull.h"
 
-// a box with axes of its own: the box's own axes in the frame it is traced in, unit length, at right angles, and the
-// box about its origin along them
+// a box with axes of its own, in the frame it is traced in
 typedef struct cmobox_s
 {
 	vec3_t	axis[3];		// the box's own axes in the frame: unit length, at right angles
@@ -39,8 +38,8 @@ typedef struct
 // body gets a copy of box and its bounds along the frame's axes, each from CMO_Low, so the bounds and the clip agree
 void	CMO_Body (const cmobox_t *box, cmobody_t *body);
 
-// the least normal . p over the box's corners p, from the box's origin: t[i] = normal . axis[i]; the pick is maxs[i]
-// where t[i] < 0, else mins[i]; the answer is DotProduct (pick, t), the box clip's own form taken in the box's frame
+// the least normal . p over the box's corners p, from the box's origin. The corner is picked in the box's frame as the
+// box clip picks its own, so for a box along the frame's axes the two give the same bits (the sign of a zero aside)
 float	CMO_Low (const cmobody_t *body, const vec3_t normal);
 
 // the doubles of scratch CMO_Separate needs for a brush of numsides sides
@@ -49,11 +48,9 @@ int		CMO_ScratchDoubles (int numsides);
 // the most planes CMO_Separate can write for a brush of numsides sides: 6 + 18 * numsides
 int		CMO_MaxPlanes (int numsides);
 
-// the planes that separate the box from a brush, written to out: planes holds numsides x (normal, dist), the brush
-// behind each; scratch holds CMO_ScratchDoubles (numsides) doubles and out CMO_MaxPlanes (numsides) planes. Returns the
-// planes written, in a fixed order (the box's axes, then each box axis x an edge direction, axis-major, each +n then
-// -n), or -1 when the brush's corners cannot be found (no volume, a corner at the edge of the range it searches, more
-// corners than 2 * numsides): the caller then clips by the brush's own planes alone
+// writes the planes that separate the box from a brush to out, in a fixed order, and returns how many. planes holds
+// numsides x (normal, dist), the brush behind each; scratch holds CMO_ScratchDoubles (numsides) doubles and out
+// CMO_MaxPlanes (numsides) planes. -1: the brush's corners cannot be found; the caller then clips by its own planes
 int		CMO_Separate (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmhplane_t *out);
 
 #endif

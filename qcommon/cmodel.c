@@ -109,9 +109,9 @@ static cmflood_t	*flood_stack;	// numareas entries: each area is on it at most o
 // the shaped traces' working memory, sized for the brush with the most sides in the map (the box hull's six at least)
 typedef struct
 {
-	float		*sides;			// the brush's planes: 4 floats a side (normal, dist), the input of CMO_Separate
-	double		*scratch;		// CMO_ScratchDoubles of them, which holds CMH_ScratchDoubles
-	cmhplane_t	*planes;		// CMO_MaxPlanes of them: the separating planes
+	float		*sides;			// the brush's planes: 4 floats a side (normal, dist), the input of the shapes' clips
+	double		*scratch;		// CMO_ScratchDoubles doubles, which is room for CMH_ScratchDoubles too
+	cmhplane_t	*planes;		// the oriented box's separating planes: room for CMO_MaxPlanes
 } cmshaperoom_t;
 
 static cmshaperoom_t	shape_room;
@@ -970,8 +970,8 @@ static qboolean CM_ClipHits (const cmclip_t *c, const trace_t *trace)
 ================
 CM_ClipEnd
 
-The end of a brush's clip: start solid (and all solid when the end is inside too) when the start is behind every
-plane; else, when it hits the brush (CM_ClipHits), the hit with the plane, surface and contents given
+Ends a brush's clip. The trace starts solid when the start is behind every plane (all solid when the end is too);
+otherwise a hit (CM_ClipHits) is recorded with the plane, surface and contents given.
 ================
 */
 static void CM_ClipEnd (const cmclip_t *c, trace_t *trace, const cplane_t *plane, csurface_t *surface, int contents)
@@ -1229,10 +1229,9 @@ static void CM_HullPlane (const cmhplane_t *p, cplane_t *out)
 ================
 CM_ClipOrientedToBrush
 
-The oriented box's sweep against a brush: by its own sides first, which never give less contact than the whole set, so
-the separating planes are clipped only when the sides give a hit nearer than the trace's or the start inside. A hit's
-plane is the brush side's, or the separating plane with the surface of the side the first pass entered last (none
-entered: the side the start is nearest to).
+Clips the oriented box's sweep against a brush. The brush's own sides come first; the separating planes can only take
+contact away, so they are clipped only when the sides give a hit nearer than the trace's or a start inside. A hit on a
+separating plane takes the surface of the side entered last (none entered: the side the start is nearest to).
 ================
 */
 static void CM_ClipOrientedToBrush (cbrush_t *brush)
@@ -1643,8 +1642,8 @@ void CM_RecursiveHullCheck (int num, float p1f, float p2f, vec3_t p1, vec3_t p2)
 ==================
 CM_TraceBegin
 
-The default answer (nothing hit) in trace_trace, the statistics, and the start, end and mask for the walk. False when no
-map is loaded: the default answer is the answer.
+Starts a trace: sets trace_trace to the default answer (nothing hit), counts the trace, and keeps the start, end and
+mask for the walk. False when no map is loaded: the default answer stands.
 ==================
 */
 static qboolean CM_TraceBegin (const vec3_t start, const vec3_t end, int brushmask)
@@ -1671,8 +1670,8 @@ static qboolean CM_TraceBegin (const vec3_t start, const vec3_t end, int brushma
 ==================
 CM_PositionTest
 
-A trace whose start is its end: the brushes of the first 1,024 leaves the box mins..maxs at start reaches, and one unit
-more, under the head node
+Answers a trace whose start is its end: tests the brushes of the leaves under headnode that the box mins..maxs at
+start, grown by one unit, reaches (the first 1,024 of them)
 ==================
 */
 static void CM_PositionTest (const vec3_t start, const vec3_t mins, const vec3_t maxs, int headnode)
@@ -1790,7 +1789,7 @@ static void CM_TurnIn (vec3_t v, const vec3_t forward, const vec3_t right, const
 	v[2] = DotProduct (temp, up);
 }
 
-// v turned back out of that frame into the world: the inverse of CM_TurnIn's rotation is its transpose
+// v turned out of a model's frame back into the world, by the transpose of CM_TurnIn's rotation (its inverse)
 static void CM_TurnOut (vec3_t v, const vec3_t forward, const vec3_t right, const vec3_t up)
 {
 	vec3_t	temp;

@@ -37,7 +37,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * it. The bike leans into a turn, toward the lean that turn needs at its speed, and its roll is the lean. The body is
  * swept as a box turned with the vehicle (its heading and the ground's pitch and roll) from the old position to the
  * new; where it hits something, its velocity is turned along the surface and the rest of that substep's travel is not
- * made. The box the step reports, which other entities see, is the largest upright one inside it. The box is lifted
+ * made. The box the step reports, which other entities see, is an upright one inside it. The box is lifted
  * CLEARANCE above the body's bottom, so that the wheels, which carry the body, meet a slope or a kerb before the box
  * does.
  *
@@ -212,7 +212,8 @@ static int unit_normal (const kpm_trace_t *t, double *n)
 	return 1;
 }
 
-// a sine and cosine of the angle (radians) made of unit length, so that the products of them are too
+// the sine and cosine of the angle (radians), scaled so that the pair is of unit length: the axes built from such
+// pairs then stay of unit length too
 static void unit_pair (double angle, double *sn, double *cs)
 {
 	double	len;
@@ -255,9 +256,8 @@ static double fit (double a, double c, double lo, double hi, double scale)
 	return scale;
 }
 
-// the largest upright box that lies inside the body turned to axis: the swept box scaled toward the origin, x and y by
-// one factor and z by another (the largest uniform scaling of each), z only as far as the pitch and roll need, x and y
-// as far as those and the yaw need
+// an upright box that lies inside the body turned to axis: the swept box shrunk toward the origin, first in z as far as
+// the pitch and roll need, then in x and y (by one factor) as far as those and the yaw need
 static void upright_box (const double axis[3][3], float *mins, float *maxs)
 {
 	double	sz = 1, sxy = 1;

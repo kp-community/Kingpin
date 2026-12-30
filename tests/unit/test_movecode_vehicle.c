@@ -881,7 +881,7 @@ static trace_t ramp_shape (const vec3_t start, const vec3_t end, const cmshape_t
 }
 
 // the bike at full throttle from rest on the flat, over the ramp's foot and its crest and on to the platform: it ends
-// at the platform's height, 24.25 above it (the body rides that far above the ground), and no sweep or ray of any step
+// at the platform's height, 24.25 above it (the body rides that far above the ground), and no sweep of any step
 // starts inside the solid
 static void test_bike_climbs (void)
 {
@@ -1117,9 +1117,9 @@ static void along (const vec3_t start, const vec3_t end, float f, vec3_t p)
 }
 
 // a shape swept from start to end: where its gap first goes below KPM_TRACE_STOP (it stops that far before a block, as
-// the engine's sweep stops before a brush), or below the start's when that is less (found by sampling, then halving), so
-// that a sweep from a surface along it or away is not stopped; one that starts inside a block stops at once, a start in
-// a solid
+// the engine's sweep stops before a brush), or below the start's when that is less (found by sampling, then halving),
+// so that a sweep from a surface along it or away is not stopped; one that starts inside a block stops at once, a start
+// in a solid
 static trace_t block_sweep (const vec3_t start, const vec3_t end, const cmshape_t *shape)
 {
 	trace_t	tr;

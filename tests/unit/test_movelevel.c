@@ -946,7 +946,7 @@ static void test_server_mover (void)
 	Reset ();
 }
 
-// gi.Pmove between Movelevel_ServerPlayer with a record and (-1, false, NULL, NULL) steps that record; one outside it
+// gi.Pmove between Movelevel_ServerPlayer with a record and (NULL, false, NULL, NULL) steps that record; one outside it
 // keeps nothing; a stop lets the binding go, so a step of the next game keeps nothing either
 static void test_binding_state (void)
 {

@@ -54,7 +54,7 @@ pmovefn_t	Movelevel_ServerStart (const char *path, pmshapefn_t trace_shape);
 void		Movelevel_ServerStop (void);
 
 // the server: sets the player whose command is about to run (SV_ClientThink, around the game's ClientThink): who it is
-// for the movement watch and for the module's shaped traces, which leave out its entity (copied), its rounding, its
+// (copied; the movement watch reads it, and the module's shaped traces leave out its entity), its rounding, its
 // movement values and its state record. Call it with (NULL, false, NULL, NULL) after the command: a step then reads
 // zeros, keeps nothing and is not watched, and its shaped traces clip no entity box
 void		Movelevel_ServerPlayer (const movewatch_player_t *who, qboolean snap_nearest, const int *values,

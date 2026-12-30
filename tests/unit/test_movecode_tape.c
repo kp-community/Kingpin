@@ -39,7 +39,8 @@ See the GNU General Public License for more details.
 // test_movecode_tape, copy the digest that tape_digest (or tape_oriented, tape_sphere) reports into BLESSED_DIGEST
 // (BLESSED_ORIENTED, BLESSED_SPHERE), run it again, and say in the commit why it changed. The reasons of refused steps
 // are hashed: rewording a kp_trace_oriented refusal reason in qcommon/movecode.c moves BLESSED_ORIENTED, and a
-// kp_trace_sphere one moves BLESSED_SPHERE. Both tapes are refused only for a coordinate or a radius, whose reasons hold no float.
+// kp_trace_sphere one moves BLESSED_SPHERE. Both tapes are refused only for a coordinate or a radius, whose reasons
+// hold no float.
 //
 // Partitions (what, partition, case):
 //
@@ -635,8 +636,8 @@ static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmsha
 
 // the probe module: kp_move copies the query words of its state record into a kpm_otrace_t at OPROBE_RECORD (the
 // answer's words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the
-// answer's words back
-// to the state record and writes the answer's ent as groundentity. It declares mode 0 and 37 integer words
+// answer's words back to the state record and writes the answer's ent as groundentity. It declares mode 0 and 37
+// integer words
 #define OPROBE_MOVE \
 	0x01, 0x01, I32, \
 	CONST0, 0x21, 0x00, \

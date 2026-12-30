@@ -68,8 +68,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    entities as its kp_trace sees them: its own player and every dead body left out, so a mask with
  *    CONTENTS_DEADMONSTER makes the server's answer differ from the prediction's.
  *    Growth: a new ability is a new import. An engine without an import refuses a module that imports it: as a server
- *    it does not run the module, as a client it does not predict with it; over KPNP a server that has the import's gate
- *    closes such a client at its HELLO first. A change to this record that a module can observe takes a new draft gate.
+ *    it does not run the module, as a client it does not predict with it. Over KPNP a client whose engine answers the
+ *    call lists the import's gate in its HELLO, and a server whose module imports the call closes, at HELLO, a remote
+ *    client that did not list it (reason 3, the gate named in the text); the client does not check the gate. A change
+ *    to this record that a module can observe takes a new draft gate.
  *  - KPM_IMPORT_TRACE_SPHERE: the engine sweeps a sphere through the world. The module fills the kpm_strace_t at offset
  *    in its memory (length is sizeof (kpm_strace_t)): where the sphere's centre goes from and to, its radius and the
  *    contents that stop it. These are checked in this order, each trapping the call before the world is asked ("within"

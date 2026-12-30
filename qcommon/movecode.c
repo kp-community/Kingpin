@@ -207,7 +207,7 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 	return 0;
 }
 
-// each axis is of unit length and each pair at right angles, within KPM_AXIS_TOLERANCE
+// whether each axis is of unit length and each pair is at right angles, within KPM_AXIS_TOLERANCE
 static qboolean MC_Axes (const float axis[3][3])
 {
 	int		i, j;
@@ -219,7 +219,8 @@ static qboolean MC_Axes (const float axis[3][3])
 	return true;
 }
 
-// the oriented trace's record checked whole, in the header's order; 0 and its start, end and box, or -1 and the reason
+// checks the oriented trace's record in kpmovecode.h's order: 0 with its start, end and box filled, or -1 with the
+// reason kept
 static int MC_OrientedRecord (movecode_t *m, const kpm_otrace_t *rec, vec3_t start, vec3_t end, cmobox_t *box)
 {
 	uint32_t	words[21];		// the record's floats as bits, up to mask
@@ -291,7 +292,7 @@ static void MC_RecordAnswer (movecode_t *m, const cmshape_t *shape, const vec3_t
 	memcpy (out, &rec, sizeof(rec));
 }
 
-// KPM_IMPORT_TRACE_ORIENTED: the checks run in the header's order, and only the record's out is written
+// KPM_IMPORT_TRACE_ORIENTED: the checks run in kpmovecode.h's order, and only the record's out is written
 static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
 {
 	movecode_t		*m = ctx;
@@ -311,7 +312,7 @@ static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, ui
 	return 0;
 }
 
-// KPM_IMPORT_TRACE_SPHERE: the checks run in the header's order, and only the record's out is written
+// KPM_IMPORT_TRACE_SPHERE: the checks run in kpmovecode.h's order, and only the record's out is written
 static int MC_TraceSphere (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
 {
 	movecode_t		*m = ctx;

@@ -66,11 +66,10 @@ See the GNU General Public License for more details.
  * nothing until MS milliseconds after the server's answer, so it is connected but has not said hello) and word=TEXT
  * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
- * library's client does not. The option movecode offers the two extensions a client built before the declaring
- * movement modules offers with movement modules on (Netkpnp_Extensions), with the option modes also
- * KP_DRAFT_MOVE_MODES_1, with the option oriented also KP_DRAFT_MOVE_ORIENTED_1 and with the option sphere also
- * KP_DRAFT_MOVE_SPHERE_1, which the engine's client offers
- * now; the option wide offers only the extension of wide movement, KP_DRAFT_MOVE_WIDE_1, which the engine's client
+ * library's client does not. The option movecode offers wide movement's and the movement modules' extensions
+ * (Netkpnp_Extensions); the options modes, oriented and sphere each add one (KP_DRAFT_MOVE_MODES_1,
+ * KP_DRAFT_MOVE_ORIENTED_1, KP_DRAFT_MOVE_SPHERE_1), and with all four it offers what the engine's client does with
+ * movement modules on; the option wide offers only wide movement's extension, KP_DRAFT_MOVE_WIDE_1, which that client
  * offers with them off, as a client that can play a wide level. The option lab states the limits of libkpnp's lab
  * clients (a rate of 1,000,000 bytes a second and at most 4 parts to a snapshot) in place of the engine's (25000 and
  * 32). The option stepbacks=N counts what the hold-back does to the entities the client sees, with the entities 1 to N
@@ -140,7 +139,7 @@ typedef struct
 	char		alter[SK_MATCH];	// it changes the server's file of the first entry whose path holds this
 	qboolean	damage;			// it damages a held part before it gives it back for a resume
 	qboolean	lab;			// it states the limits of libkpnp's lab clients, not the engine's
-	qboolean	movecode;		// it offers the extensions of the engine's client with movement modules on
+	qboolean	movecode;		// it offers the movement modules' extension, beside wide movement's
 	qboolean	modes;			// with movecode, it offers the declaring movement modules' extension too
 	qboolean	oriented;		// with movecode, it offers the oriented trace's extension too
 	qboolean	sphere;			// with movecode, it offers the sphere trace's extension too

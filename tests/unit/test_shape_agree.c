@@ -14,9 +14,9 @@ See the GNU General Public License for more details.
 */
 // unit tests that the two worlds of a movement module's shaped traces agree, for a turned box and for a sphere: the
 // server's (server/sv_world.c, SV_MoveShapeTrace) and the client's (client/cl_world.c, CL_WorldShapeTrace with the clip
-// CL_PMShapeTrace makes). One world is built twice, as server edicts linked into the server's area grid and as the snapshot of the same entities
-// (their entity states as the server linked them, so the packed boxes are the server's), and a query is made on each over
-// the collision model of fakes_cm.c, which records every call and answers from a table
+// CL_PMShapeTrace makes). One world is built twice, as server edicts linked into the server's area grid and as the
+// snapshot of the same entities (their entity states as the server linked them, so the packed boxes are the server's),
+// and a query is made on each over the collision model of fakes_cm.c, which records every call and answers from a table
 //
 // What the two sides share and this test therefore checks: the same set of collision calls (each entity once, the same
 // head node, origin, angles, shape, sweep and mask) and the same answer. What they do not share (kp_trace has the same
@@ -169,8 +169,9 @@ static void answer (int headnode, float fraction)
 		FakeCM_ShapeAnswer (headnode, fraction, CONTENTS_SOLID);
 }
 
-// the world of a query on both sides: the mover at x 0, the other player at 100, a box at 200, a box beside the line at 250, a
-// brush model turned 30 degrees at 300, the rest on the line of the sweep; the answers the fake gives for the map and for each of them
+// the world of a query on both sides: the mover at x 0, the other player at 100, a box at 200, a box beside the line at
+// 250, a brush model turned 30 degrees at 300, the rest on the line of the sweep; the answers the fake gives for the
+// map and for each of them
 static void build_world (const query_t *q)
 {
 	vec3_t	mins = {-16, -16, -24}, maxs = {16, 16, 32}, bmins = {-8, -8, -8}, bmaxs = {8, 8, 24}, smins = {-8, -8, -16};
@@ -378,7 +379,8 @@ static void test_agree_nearest (void)
 			TEST_CHECK (same_calls (server_calls, n, fake_shapecalls, fake_shapecall_count));
 			TEST_CHECK (same_answer (&ts, &tc));
 			TEST_MSG ("shape %d, query %d: server calls %d, client calls %d", s, i, n, fake_shapecall_count);
-			// the mover's entity is in both worlds and in neither's calls: the map, the other player, the two boxes and the model
+			// the mover's entity is in both worlds and in neither's calls: the map, the other player, the two boxes and
+			// the model
 			TEST_CHECK (n == 5);
 			TEST_CHECK (calls_have_shape (server_calls, n, shape_now) && calls_have_shape (fake_shapecalls, fake_shapecall_count, shape_now));
 			TEST_MSG ("shape %d, query %d", s, i);
@@ -405,7 +407,8 @@ static void test_agree_start_solid (void)
 
 			TEST_CHECK (same_answer (&ts, &tc));
 			TEST_CHECK (ts.startsolid && ts.allsolid == all && server_stopped_at (&ts) == E_BOX);
-			// a start in solid goes on through every entity; all in solid stops each side at the next one in its own order
+			// a start in solid goes on through every entity; all in solid stops each side at the next one in its own
+			// order
 			if (!all)
 				TEST_CHECK (same_calls (server_calls, n, fake_shapecalls, fake_shapecall_count));
 			TEST_MSG ("shape %d, allsolid %d: server calls %d, client calls %d", s, all, n, fake_shapecall_count);
@@ -489,9 +492,9 @@ static void test_server_top_slot_is_a_player (void)
 	}
 }
 
-// the server's grid asks the entities whose bounds meet the sweep's, grown by 1: for a sphere the bounds are the radius each
-// way. The box beside the line has its face at y 20 and its bounds at 19: a sphere of radius 17 reaches 18 (not asked), one
-// of 18 reaches 19 (asked)
+// the server's grid asks the entities whose bounds meet the sweep's, grown by 1: for a sphere the bounds are the radius
+// each way. The box beside the line has its face at y 20 and its bounds at 19: a sphere of radius 17 reaches 18 (not
+// asked), one of 18 reaches 19 (asked)
 static void test_server_sphere_bounds_are_the_radius (void)
 {
 	static const query_t	q = { 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 0.05f };
@@ -515,8 +518,9 @@ static void test_server_sphere_bounds_are_the_radius (void)
 	}
 }
 
-// a rider's head: a sphere well above the mover's own box asks neither side for that box (the server's grid does not meet
-// it, the client leaves the mover out), and meets the box of another player above it, which both sides name as the token
+// a rider's head: a sphere well above the mover's own box asks neither side for that box (the server's grid does not
+// meet it, the client leaves the mover out), and meets the box of another player above it, which both sides name as the
+// token
 static void test_head_above_the_movers_box (void)
 {
 	static const query_t	q = { 1, 1, 1, 1, 0, 400, 0, 1 };

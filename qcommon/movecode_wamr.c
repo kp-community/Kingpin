@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 // movecode_wamr.c: the WebAssembly runtime seam (movecode_rt.h) on WAMR's fast interpreter, the only engine file that
 // includes its headers
 //
-// The runtime is started at the first load (the system allocator, its log off, the three host calls registered for
+// The runtime is started at the first load (the system allocator, its log off, the four host calls registered for
 // every module) and stays started. A function handle is an index into the module's table of looked-up exports, which is
 // looked up again in each new instance, so handles stay good across Mcrt_Reset.
 #include "qcommon.h"

@@ -77,7 +77,7 @@ See the GNU General Public License for more details.
 //   Movecode_Run     a sphere trace: its record reaches the world as written (bits) with the         run_strace
 //                    world's mover and no box; only out is written; the answer's fields and token
 //                    the record's pair: at the memory's end and one byte past, a wrong length         run_strace_pair
-//                    the token budget shared by kp_trace, kp_trace_oriented's kind and kp_trace_sphere  run_strace_tokens
+//                    the token budget shared with kp_trace                                            run_strace_tokens
 //                    coordinates at their limits and past them, NaN and the infinities               run_strace_ranges
 //                    the radius: 0, -0.0 (the world is given +0) and KPM_MAX_EXTENT taken; the        run_strace_radius
 //                    next float past either end, negative values, NaN and the infinities refused
@@ -280,7 +280,8 @@ static const byte mod_fixed_sp[] = {
 	HEADER, TYPES_MIN, FUNCTIONS_MIN, MEMORY_ONE, SECTION (6, 0x01, I32, 0x00, CONST0, 0x0B),
 	SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x00, NAME_MOVE, 0x00, 0x01, NAME_SP, 0x03, 0x00), CODE_MIN };
 
-// the oriented trace: kp_trace_oriented alone, and all three host calls (functions 0 to 2; kp_io_offset 3, kp_move 4)
+// the oriented trace: kp_trace_oriented alone, and with kp_trace and kp_pointcontents (functions 0 to 2; kp_io_offset
+// 3, kp_move 4)
 static const byte mod_otrace_alone[] = {
 	HEADER, TYPES_OTRACE, IMPORTS_OTRACE, FUNCTIONS_OTRACE, MEMORY_ONE, EXPORTS_OTRACE,
 	SECTION (10, 0x02, BODY_IO, BODY_COPY) };
@@ -1735,7 +1736,8 @@ static qboolean Sphere_Step (movecode_t *m, const kpm_strace_t *rec, const sprob
 }
 
 // runs Sphere_Step and checks the outcome: with expect non-NULL, the step must fail with expect (without asking the
-// world on a single call) and leave pm and the state record unchanged; with expect NULL, it runs and asks p->calls times
+// world on a single call) and leave pm and the state record unchanged; with expect NULL, it runs and asks p->calls
+// times
 static void Sphere_Try (movecode_t *m, const kpm_strace_t *rec, const sprobe_t *p, const char *expect, sstep_t *s)
 {
 	pmove_t		before;
@@ -1842,8 +1844,8 @@ static void test_run_strace_pair (void)
 	Movecode_Close (m);
 }
 
-// the budget of tokens is shared by kp_trace and kp_trace_sphere (and by kp_trace_oriented through the same helper): the
-// last token is the sphere trace's, and one more traps
+// the budget of tokens is shared by kp_trace and kp_trace_sphere (and by kp_trace_oriented through the same helper):
+// the last token is the sphere trace's, and one more traps
 static void test_run_strace_tokens (void)
 {
 	static sstep_t	s;

@@ -565,10 +565,9 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 		curtime - cl->kpnp.answered, text);
 }
 
-// whether the client's HELLO lacks an extension the game's movement module needs (the gates below). text gets what the
-// client is closed with (4.7): the sentence of the first gate it fails, then the names of all it fails. The local
-// client runs the server's own module and needs none. With all four names the text is 208 of KPNP_CLOSE_TEXT_MAX's 255
-// bytes
+// whether the client's HELLO lacks an extension the game's movement module needs. text gets what the client is closed
+// with (4.7): the sentence of the first gate it fails, then the names of all it fails; with all four names it is 208 of
+// KPNP_CLOSE_TEXT_MAX's 255 bytes. The local client runs the server's own module and needs none
 static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello, char *text, int size)
 {
 	const struct

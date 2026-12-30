@@ -236,8 +236,8 @@ static inline void Movedecl_Default (kpm_decl_t *decl)
 //
 // A module that makes kp_trace_sphere calls from its state record (it declares mode 0 and SPROBE_WORDS integer
 // words at SPROBE_STATE), and keeps what it did in the same record. The words:
-//   0 the record's offset and 1 its length, as the call gets them; 2 how many kp_trace calls (a box from (0, 0, 64) down
-//   to (0, 0, -64)) come first, and 3 how many kp_trace_sphere calls with the pair; 4 to 11 the query (start, end,
+//   0 the record's offset and 1 its length, as the call gets them; 2 how many kp_trace calls (a box from (0, 0, 64)
+//   down to (0, 0, -64)) come first, and 3 how many kp_trace_sphere calls with the pair; 4 to 11 the query (start, end,
 //   radius, mask), copied to the record at SPROBE_RECORD (the pair need not name it) before the calls.
 // After the calls the 27 words of the record at SPROBE_RECORD (the kpm_strace_t and the four words after it) are copied
 // to words 4 to 30, and the out member's entity token is the step's groundentity. Its memory is zero outside the
