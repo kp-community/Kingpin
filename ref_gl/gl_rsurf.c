@@ -937,12 +937,14 @@ void R_DrawOverlaySurface (msurface_t *surf)
 		GL_RenderLightmappedPoly( surf );
 }
 
-// how many dynamic lights touch the surface, for the profiler
+// how many dynamic lights touch the surface, for the profiler (only when it is on)
 static void GL_CountDlights (const msurface_t *surf)
 {
 	unsigned	lightbits = surf->dlightbits;
 	int			count = 0;
 
+	if (!prof_enabled)
+		return;
 	// clear the lowest set bit until none is left
 	while (lightbits)
 	{
@@ -958,52 +960,55 @@ static void GL_CountDlights (const msurface_t *surf)
 		PROF_COUNT (PROFC_DLIT_9UP, 1);
 }
 
-// what a lit surface's lightmap needs before its draw (R_LightmapKind)
-typedef enum
+// true when surf was marked for a rebuild from the current styles; the mark is cleared and its cached style values are
+// forgotten
+static qboolean R_TakeRecache (msurface_t *surf)
 {
-	LM_TAKEN,			// a bucket took the surface, or it is not drawn
-	LM_PAGE,			// drawn from its own page as it is
-	LM_STYLE,			// rebuilt into its own page first (a switched or constant style)
-	LM_DYNAMIC,			// rebuilt with its dynamic lights into page 0 (or an animated style)
-	LM_STYLE_DYNAMIC	// both: its own page without its dynamic lights, then page 0 with them
-} lmkind_t;
+	int		slot;
+
+	if (!(surf->flags & SURF_RECACHE))
+		return false;
+	surf->flags &= ~SURF_RECACHE;
+	for (slot = 0; slot < MAXLIGHTMAPS && surf->styles[slot] != 255; slot++)
+		surf->cached_light[slot] = -99999.0;
+	return true;
+}
 
 /*
 ================
 R_LightmapKind
 
-What a lit surface needs this frame. A bucket may take it: the style variants, or the world's page buckets when its
-lightmap is used as it is. An overlay surface too large for the CPU lightmap is not drawn when its static page is not
-enough.
+What a lit surface needs this frame, in *kind; false when a bucket takes it or it is not drawn (an overlay surface too
+large for the CPU lightmap whose static page is not enough). A surface marked SURF_RECACHE loses the mark and its
+cached style values.
 ================
 */
-static lmkind_t R_LightmapKind (msurface_t *surf, image_t *image)
+static qboolean R_LightmapKind (msurface_t *surf, image_t *image, rwdefer_t *kind)
 {
 	qboolean	dlit = surf->dlightframe == r_framecount;
-	int			slot, style;
+	int			style;
 
 	if (WL_Queue (surf, image))
-		return LM_TAKEN;
+		return false;
 	if ((surf->flags & SURF_OVL_GPU) && (dlit || !RW_Plain (surf)))
-		return LM_TAKEN;
-	if (prof_enabled && dlit)
+		return false;
+	if (dlit)
 		GL_CountDlights (surf);
 	c_brush_polys++;
 
-	if (surf->flags & SURF_RECACHE)
+	if (R_TakeRecache (surf))
 	{
-		// rebuilt from the current styles
-		surf->flags &= ~SURF_RECACHE;
-		for (slot = 0; slot < MAXLIGHTMAPS && surf->styles[slot] != 255; slot++)
-			surf->cached_light[slot] = -99999.0;
-		return dlit ? LM_STYLE_DYNAMIC : LM_STYLE;
+		*kind = dlit ? RW_DEFER_STYLE_DYNAMIC : RW_DEFER_STYLE;
+		return true;
 	}
-
-	slot = R_ChangedStyleSlot (surf);
-	style = R_StyleAt (surf, slot);
+	style = R_StyleAt (surf, R_ChangedStyleSlot (surf));
 	if ((style == 255 && !dlit) || !gl_dynamic->value || !R_SurfaceHasLightmap (surf))
-		return RW_Add (surf, image, surf->lightmaptexturenum) ? LM_TAKEN : LM_PAGE;
-	return (style >= 32 || style == 0) && !dlit ? LM_STYLE : LM_DYNAMIC;
+	{
+		*kind = RW_DEFER_PAGE;
+		return !RW_Add (surf, image, surf->lightmaptexturenum);
+	}
+	*kind = (style >= 32 || style == 0) && !dlit ? RW_DEFER_STYLE : RW_DEFER_DYNAMIC;
+	return true;
 }
 
 // the page surf's lightmap is built in with its dynamic lights: page 0 for a BSP face, and for a map overlay face
@@ -1013,67 +1018,51 @@ static int R_DynamicPage (const msurface_t *surf)
 	return (surf->flags & SURF_OVERLAY) ? OVL_DynamicPage (surf) : 0;
 }
 
-// surf's lightmap built and uploaded at its place in its own page (with its style values cached) or in its dynamic
-// page; returns the page
-static int R_RebuildLightmap (msurface_t *surf, qboolean own_page)
+// surf's lightmap built and uploaded at its place: in its own page from its styles alone, with its dynamic lights left
+// out and its style values cached, or in its dynamic page with its dynamic lights; returns the page
+int R_RebuildLightmap (msurface_t *surf, qboolean own_page)
 {
 	int		lm_width = (surf->extents[0] >> 4) + 1, lm_height = (surf->extents[1] >> 4) + 1;
 	int		page = own_page ? surf->lightmaptexturenum : R_DynamicPage (surf);
+	int		dlight_frame = surf->dlightframe;
 	byte	*block = R_LightmapScratch (lm_width * lm_height);
 
 	PROF_BEGIN (PROF_LMBUILD);
+	if (own_page)
+		surf->dlightframe = 0;
 	R_BuildLightMap (surf, block, lm_width * 4);
+	surf->dlightframe = dlight_frame;
 	if (own_page)
 		R_SetCacheState (surf);
-	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (page));
-	qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
+	RW_UploadLightmap (surf, page, block);
 	PROF_END (PROF_LMBUILD);
-	PROF_COUNT (PROFC_LM_UPLOADS, 1);
-	PROF_COUNT (PROFC_LM_BYTES, lm_width * lm_height * 4);
 	if (own_page)
 		PROF_COUNT (PROFC_SURF_STYLE, 1);
 	return page;
 }
 
-// the page surf is drawn from, after the uploads its kind needs: its own page is rebuilt without its dynamic lights,
-// its dynamic page with them
-static int R_UploadLightmap (msurface_t *surf, lmkind_t kind)
+// the page surf is drawn from, after the uploads its kind needs
+static int R_UploadLightmap (msurface_t *surf, rwdefer_t kind)
 {
-	int		dlight_frame = surf->dlightframe;
-
-	if (kind == LM_PAGE)
-		return surf->lightmaptexturenum;
-	if (kind != LM_DYNAMIC)
-	{
-		surf->dlightframe = 0;
+	if (kind == RW_DEFER_STYLE || kind == RW_DEFER_STYLE_DYNAMIC)
 		R_RebuildLightmap (surf, true);
-		surf->dlightframe = dlight_frame;
-		if (kind == LM_STYLE)
-			return surf->lightmaptexturenum;
-	}
+	if (kind == RW_DEFER_PAGE || kind == RW_DEFER_STYLE)
+		return surf->lightmaptexturenum;
 	return R_RebuildLightmap (surf, false);
 }
 
-// a lit surface ready to draw: its lightmap uploaded as R_LightmapKind decides, its texture bound on unit 0 (clamped in t
-// for SURF_CLAMP_T) and its page on unit 1. False when a bucket took it or it is not drawn.
-static qboolean R_LitSurfaceReady (msurface_t *surf, image_t *image)
+// image on unit 0 (clamped in t for SURF_CLAMP_T) and lightmap page on unit 1, for a draw of surf one at a time
+void R_BindLitSurface (const msurface_t *surf, const image_t *image, int page)
 {
-	lmkind_t	kind = R_LightmapKind (surf, image);
-	int			lm_page;
-
-	if (kind == LM_TAKEN)
-		return false;
-	lm_page = R_UploadLightmap (surf, kind);
 	PROF_COUNT (PROFC_WORLD_IMMEDIATE, 1);
 	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
 	if (surf->flags & SURF_CLAMP_T)
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
-	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (lm_page));
-	return true;
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (page));
 }
 
 // the texture's wrap in t back to repeat after a SURF_CLAMP_T surface's draw
-static void R_UnclampLitSurface (const msurface_t *surf)
+void R_UnclampLitSurface (const msurface_t *surf)
 {
 	if (!(surf->flags & SURF_CLAMP_T))
 		return;
@@ -1081,16 +1070,26 @@ static void R_UnclampLitSurface (const msurface_t *surf)
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 }
 
-// a lit surface of the world, an overlay or a brush entity, drawn by the world's draw (the page alone for the world with
-// gl_lightmap) unless a bucket takes it
+// surf deferred to the traversal's end (RW_Defer), unless its dynamic lights go into a page of its own size (a map
+// overlay face's, R_DynamicPage): the deferred draws rebuild into page 0 only
+static qboolean R_Defer (msurface_t *surf, image_t *image, rwdefer_t kind)
+{
+	if ((kind == RW_DEFER_DYNAMIC || kind == RW_DEFER_STYLE_DYNAMIC) && R_DynamicPage (surf))
+		return false;
+	return RW_Defer (surf, image, kind);
+}
+
+// a lit surface of the world, an overlay or a brush entity: into a bucket or deferred to the traversal's end, or else
+// drawn at once by the world's draw (the page alone for the world with gl_lightmap)
 static void GL_RenderLightmappedPoly_ (msurface_t *surf, image_t *image)
 {
 	qboolean	page_only = currentmodel == r_worldmodel && gl_lightmap->value;
-	float		colour_alpha = R_SurfaceColourAlpha ();
+	rwdefer_t	kind;
 
-	if (!R_LitSurfaceReady (surf, image))
+	if (!R_LightmapKind (surf, image, &kind) || R_Defer (surf, image, kind))
 		return;
-	RW_DrawSurface (surf, image, page_only, colour_alpha);
+	R_BindLitSurface (surf, image, R_UploadLightmap (surf, kind));
+	RW_DrawSurface (surf, image, page_only, R_SurfaceColourAlpha ());
 	R_UnclampLitSurface (surf);
 }
 
@@ -1130,12 +1129,15 @@ static void R_DrawAlphaPassPolys (const msurface_t *surf)
 	}
 }
 
-// the alpha pass's lit surface with image: its lightmap made ready as the world's, drawn at once with the alpha pass's
-// colour and texture environments
+// the alpha pass's lit surface with image: its lightmap rebuilt and uploaded as the world's, drawn at once with the
+// alpha pass's colour and texture environments
 static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image)
 {
-	if (!R_LitSurfaceReady (surf, image))
+	rwdefer_t	kind;
+
+	if (!R_LightmapKind (surf, image, &kind))
 		return;
+	R_BindLitSurface (surf, image, R_UploadLightmap (surf, kind));
 	R_DrawAlphaPassPolys (surf);
 	R_UnclampLitSurface (surf);
 }

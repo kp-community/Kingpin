@@ -18,9 +18,10 @@ See the GNU General Public License for more details.
  *
  * At map load every polygon of every surface but sky and warped ones goes into one static vertex buffer (rw_vbo: the 7 floats
  * of glpoly_t, the four style numbers, the lightmap's two axes), and its triangles into one static index buffer (rw_polys).
- * While the world (or a brush entity) is traversed, a surface the buckets take goes into a bucket for its (texture, lightmap
- * page) pair, and the buckets are drawn at the end of the traversal (RW_Flush), one draw each. Any other lightmapped surface
- * is drawn at once (RW_DrawSurface).
+ * While the world (or an opaque brush entity) is traversed, a surface the buckets take goes into a bucket for its
+ * (texture, lightmap page) pair; any other lightmapped surface is deferred. At the end of the traversal (RW_Flush) the
+ * deferred surfaces are drawn one at a time in the order met, then the buckets, one draw each. Outside a traversal a
+ * surface is drawn at once (RW_DrawSurface).
  *
  * The programs:
  *  - the page variants, texture x lightmap page or the page alone (gl_lightmap 1), compute what the driver's fixed function
@@ -120,8 +121,26 @@ static int			rw_maxbuckets;		// the buckets of a set: one for each surface the b
 static unsigned		rw_hashshift, rw_hashmask;	// the sets' hash tables: 32 - the bits of a slot number, and the slots - 1
 static qboolean		rw_reported;		// a table of the map was found too small: reported once per map
 static int			wl_on;				// the style buckets collect this traversal
-static GLenum		rw_alpha_func;		// RW_AlphaTest's test (0: none) and reference
-static float		rw_alpha_ref;
+
+typedef struct
+{
+	GLenum		func;					// GL_GREATER or GL_GEQUAL; 0: none
+	float		ref;
+} rw_alphatest_t;
+
+static rw_alphatest_t	rw_alpha;		// RW_AlphaTest's, for the next RW_DrawSurface draws
+
+// a surface drawn at the end of the traversal (RW_Defer)
+typedef struct
+{
+	msurface_t		*surf;
+	const image_t	*image;				// its texture this frame
+	rwdefer_t		kind;
+	rw_alphatest_t	alpha;				// a fence's alpha test
+} rw_deferred_t;
+
+static rw_deferred_t	*rw_deferred;	// the traversal's deferred surfaces, in the order deferred
+static int				rw_ndeferred, rw_maxdeferred;	// one for each surface of the model at most
 
 /* ---- style pages state ---- */
 static int			wl_npages;
@@ -284,6 +303,9 @@ void RW_Free (void)
 	GLB_Free (&rw_st);
 	free (rw_light_idx);
 	rw_light_idx = NULL;
+	free (rw_deferred);
+	rw_deferred = NULL;
+	rw_ndeferred = rw_maxdeferred = 0;
 	WL_Free ();
 	RW_FreeSets ();
 	rw_surfaces = NULL;
@@ -637,6 +659,10 @@ void RW_Build (model_t *m)
 		RLOG (LA_MAP, LL_WARN, "world.buffer.none", "map=%s why=%s", KPLOG_RQ (m->name), KPLOG_RQ (why));
 		return;
 	}
+	rw_deferred = (rw_deferred_t *)malloc ((size_t)(m->numsurfaces + m->numovlsurfaces) * sizeof (rw_deferred_t));
+	if (!rw_deferred)
+		Mod_NoMemory ();		// the buffers go with the next RW_Free
+	rw_maxdeferred = m->numsurfaces + m->numovlsurfaces;
 	batchable = RW_FillBuffers (m, total, &bucket_verts);
 	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total))
 		|| !GLB_TryCreateStream (&rw_st, GLC_ARRAY_BUFFER, largest * 8 > RW_ST_BYTES ? largest * 8 : RW_ST_BYTES))
@@ -1123,11 +1149,115 @@ static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 	RW_DrawSet (S, v, prog);
 }
 
-// draws the traversal's buckets; inside a legacy bracket it leaves what fixed-function code expects, with unit 0 active
+/* ---- the world's draws, for draw_world -------------------------------------------------------------------------- */
+
+// surf's triangles from rw_polys with the page variant prog and the alpha test alpha, set on that variant for this draw
+// only (in a core context a program holds its own test)
+static void RW_DrawPage (const msurface_t *surf, const image_t *image, rwprog_t prog, float colour_alpha, rw_alphatest_t alpha)
+{
+	rwvariant_t	*v = &rw_var[prog];
+
+	if (surf->vbo_n <= 0 || !rw_vbo.id)
+		return;
+	GLP_Use (&v->prog);
+	GLP_Set1f (&v->prog, v->colour_alpha, image->has_alpha ? -1.0f : colour_alpha);
+	if (alpha.func)
+		GLE_AlphaTest (&v->prog, alpha.func, alpha.ref);
+	GLV_SetStream (&rw_format, &rw_vbo, 0);
+	GLV_Draw (GL_TRIANGLES, RW_SurfaceIndices (surf), GL_UNSIGNED_INT, &rw_polys, surf->vbo_first * 3 * (int)sizeof (unsigned));
+	if (alpha.func)
+		GLE_AlphaTest (&v->prog, 0, 0);
+	RW_LegacyReset ();
+}
+
+// surf with the page variant, or the page-only one, and the alpha test RW_AlphaTest set
+void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
+{
+	RW_DrawPage (surf, image, page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE, colour_alpha, rw_alpha);
+}
+
+// kept for the next RW_DrawSurface draws
+void RW_AlphaTest (GLenum func, float ref)
+{
+	rw_alpha.func = func;
+	rw_alpha.ref = ref;
+}
+
+// surf's lightmap block at its place in page, on unit 1
+void RW_UploadLightmap (const msurface_t *surf, int page, const byte *block)
+{
+	int		w = (surf->extents[0] >> 4) + 1, h = (surf->extents[1] >> 4) + 1;
+
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (page));
+	qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, w, h, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
+	PROF_COUNT (PROFC_LM_UPLOADS, 1);
+	PROF_COUNT (PROFC_LM_BYTES, w * h * 4);
+}
+
+// the kinds drawn from page 0, rebuilt there with their dynamic lights just before their draw
+static qboolean RW_FromDynamicPage (rwdefer_t kind)
+{
+	return kind == RW_DEFER_DYNAMIC || kind == RW_DEFER_STYLE_DYNAMIC;
+}
+
+// every deferred surface's own page rebuilt from its styles, before any deferred surface is drawn
+static void RW_RebuildStyles (void)
+{
+	int		i;
+
+	for (i = 0; i < rw_ndeferred; i++)
+		if (rw_deferred[i].kind == RW_DEFER_STYLE || rw_deferred[i].kind == RW_DEFER_STYLE_DYNAMIC)
+			R_RebuildLightmap (rw_deferred[i].surf, true);
+}
+
+// a deferred surface drawn with the page variant, from page 0 or its own page
+static void RW_DrawDeferredSurface (const rw_deferred_t *d)
+{
+	R_BindLitSurface (d->surf, d->image, RW_FromDynamicPage (d->kind) ? 0 : d->surf->lightmaptexturenum);
+	RW_DrawPage (d->surf, d->image, RW_PROG_PAGE, 1, d->alpha);
+	R_UnclampLitSurface (d->surf);
+}
+
+// the deferred surfaces drawn in the order deferred, and the list emptied
+static void RW_DrawDeferred (void)
+{
+	int		i;
+
+	RW_RebuildStyles ();
+	for (i = 0; i < rw_ndeferred; i++)
+	{
+		if (RW_FromDynamicPage (rw_deferred[i].kind))
+			R_RebuildLightmap (rw_deferred[i].surf, false);
+		RW_DrawDeferredSurface (&rw_deferred[i]);
+	}
+	rw_ndeferred = 0;
+}
+
+// while a traversal is collected, surf joins the list (drawn and emptied first when it is full) with the alpha test
+// RW_AlphaTest set; false otherwise
+qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind)
+{
+	rw_deferred_t	*d;
+
+	if (!rw_active)
+		return false;
+	if (rw_ndeferred == rw_maxdeferred)
+		RW_DrawDeferred ();
+	d = &rw_deferred[rw_ndeferred++];
+	d->surf = surf;
+	d->image = image;
+	d->kind = kind;
+	d->alpha = rw_alpha;
+	return true;
+}
+
+// draws the traversal's deferred surfaces, then its buckets; inside a legacy bracket it leaves what fixed-function code
+// expects, with unit 0 active
 void RW_Flush (void)
 {
 	if (rw_active)
 	{
+		RW_DrawDeferred ();
 		if (wl_on)
 		{
 			PROF_BEGIN (PROF_WLFLUSH);
@@ -1147,34 +1277,6 @@ void RW_Flush (void)
 		GLV_Reset ();
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 	}
-}
-
-/* ---- the world's draws, for draw_world -------------------------------------------------------------------------- */
-
-// surf's triangles from rw_polys with a page variant; the alpha test RW_AlphaTest asked for is set on that variant for
-// this draw only (in a core context a program holds its own test)
-void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
-{
-	rwvariant_t	*v = &rw_var[page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE];
-
-	if (surf->vbo_n <= 0 || !rw_vbo.id)
-		return;
-	GLP_Use (&v->prog);
-	GLP_Set1f (&v->prog, v->colour_alpha, image->has_alpha ? -1.0f : colour_alpha);
-	if (rw_alpha_func)
-		GLE_AlphaTest (&v->prog, rw_alpha_func, rw_alpha_ref);
-	GLV_SetStream (&rw_format, &rw_vbo, 0);
-	GLV_Draw (GL_TRIANGLES, RW_SurfaceIndices (surf), GL_UNSIGNED_INT, &rw_polys, surf->vbo_first * 3 * (int)sizeof (unsigned));
-	if (rw_alpha_func)
-		GLE_AlphaTest (&v->prog, 0, 0);
-	RW_LegacyReset ();
-}
-
-// kept for the next RW_DrawSurface draws
-void RW_AlphaTest (GLenum func, float ref)
-{
-	rw_alpha_func = func;
-	rw_alpha_ref = ref;
 }
 
 // surf's polygons from rw_vbo with st streamed beside them, in the position form of the variant that drew surf

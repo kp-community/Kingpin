@@ -395,6 +395,17 @@ void RW_DrawReflection (const msurface_t *surf, const float *st, float strength)
 		// function's polygon order, st two coordinates a vertex. The texture and blending are the caller's
 qboolean RW_DrawnByStyles (const msurface_t *surf);	// the style variants drew surf this frame: a pass over it uses
 													// kp_Transform, else kp_FixedTransform
+// what a lit surface's lightmap needs before its draw
+typedef enum {
+	RW_DEFER_PAGE,			// drawn from its own page as it is
+	RW_DEFER_STYLE,			// its lightmap rebuilt into its own page first (a switched or constant style)
+	RW_DEFER_DYNAMIC,		// its lightmap rebuilt with its dynamic lights into the dynamic page (page 0), then drawn
+	RW_DEFER_STYLE_DYNAMIC	// both: its own page refreshed without its lights, then page 0 with them (SURF_RECACHE, lit)
+} rwdefer_t;
+qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind);
+		// draws surf at the end of the traversal (RW_Flush), in the order deferred, with the alpha test RW_AlphaTest set;
+		// a full list is drawn and emptied first. False when no traversal is collected: the caller draws surf at once
+void RW_UploadLightmap (const msurface_t *surf, int page, const byte *block);	// surf's lightmap at its place in page
 
 // gl_rovl.c: map overlays
 void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info);
@@ -466,6 +477,12 @@ qboolean GL_LightmapFits (int w, int h);
 int GL_MaxLightmapSide (void);					// gl_rsurf.c: the largest power of two a lightmap page can be: the driver's largest texture rounded down, at least 128
 qboolean R_SurfaceHasLightmap (const msurface_t *surf);
 qboolean R_SurfaceIsTranslucent (const msurface_t *surf);	// gl_rsurf.c: the face is drawn by the alpha pass, not the opaque one
+int R_RebuildLightmap (msurface_t *surf, qboolean own_page);
+		// gl_rsurf.c: surf's lightmap built and uploaded at its place: in its own page from its styles alone (its style
+		// values cached), or in page 0 with its dynamic lights
+void R_BindLitSurface (const msurface_t *surf, const image_t *image, int page);
+		// gl_rsurf.c: image on unit 0 (clamped in t for SURF_CLAMP_T) and lightmap page on unit 1, for a draw of surf
+void R_UnclampLitSurface (const msurface_t *surf);	// gl_rsurf.c: after that draw, the texture's wrap in t back to repeat
 void GL_BeginBuildingLightmaps (model_t *m, int widest, int tallest);
 void LM_PageSize (int *w, int *h);				// gl_rsurf.c: the size of every lightmap page of the map, in luxels
 void GL_EndBuildingLightmaps (void);
