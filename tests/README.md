@@ -715,31 +715,31 @@ cl 140 +forward
   entry written and read back, a buffer too small; on a classic level `DeclareTables`'s `BAD_TIME` and the entries
   answering `NOT_WIDE`), `enttable` (the level looks up `KP_DRAFT_ENTITY_1`, the server's entity extension,
   `game/kp_entity.h`: a line of frame 0 runs as the map spawns, before the server declares the level, so the level
-  declares every group's fields, the direction's, the shape's and then the part layout's; on a later frame the table is there at once and
-  the fields come from the next level on; a level without the line has no table, and the verbs that call it print
-  `VERB: no table`), `dir ENT YAW PITCH` or `dir ENT clear` (the table's DirectionSet or DirectionClear of entity ENT, a
-  client or not, whose own checks decide; then a line `dir ENT STATUS`), `dirprobe ENT OTHER` (the direction calls'
-  probe checklist: one line `dirprobe CHECK STATUS ok` for each check in the order of their rules, `FAIL` in place of
-  `ok` when the status is not the one the rules give: DirectionSet of the world, of -1, of `num_edicts` and of the first
-  entity not in use, DirectionSet of ENT with a NaN or an infinity in either angle, then with 30 10 and with 725 -370
-  (ENT keeps 5 -10), DirectionClear of the entity not in use and of OTHER; ENT and OTHER are in use), `eshape ENT box
-  MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R` or `eshape ENT clear` (the table's ShapeSetBox,
-  ShapeSetBall or ShapeClear; a line `eshape ENT STATUS`), `touching A B` (ShapeTouching; a line
+  declares every group's fields, the direction's, the shape's and then the part layout's; on a later frame the table is
+  there at once and the fields come from the next level on; a level without the line has no table, and the verbs that
+  call it print `VERB: no table`), `dir ENT YAW PITCH` or `dir ENT clear` (the table's DirectionSet or DirectionClear of
+  entity ENT, a client or not, whose own checks decide; then a line `dir ENT STATUS`), `dirprobe ENT OTHER` (the
+  direction calls' probe checklist: one line `dirprobe CHECK STATUS ok` for each check in the order of their rules,
+  `FAIL` in place of `ok` when the status is not the one the rules give: DirectionSet of the world, of -1, of
+  `num_edicts` and of the first entity not in use, DirectionSet of ENT with a NaN or an infinity in either angle, then
+  with 30 10 and with 725 -370 (ENT keeps 5 -10), DirectionClear of the entity not in use and of OTHER; ENT and OTHER
+  are in use), `eshape ENT box MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R` or `eshape ENT clear` (the
+  table's ShapeSetBox, ShapeSetBall or ShapeClear; a line `eshape ENT STATUS`), `touching A B` (ShapeTouching; a line
   `touching A B STATUS VALUE`), `sweepent ENT EX EY EZ MASK` (ShapeSweep; a line `sweepent ENT mask=MASK status=S ...`
   in `traceent`'s form), `shapeprobe ENT OTHER BSP` (the shape calls' checklist: one line `shapeprobe CHECK STATUS ok`
   for each check in the order of the header's rules, `FAIL` in place of `ok` when the status or a refusal's output is
   not the one the rules give; ENT and OTHER are entities in use that are not SOLID_BSP, BSP a SOLID_BSP one; ENT ends
-  with no shape), `partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME` (a group appended
-  to the game's list of layout L, PARTS decimal or hexadecimal after `0x`, then LayoutDefine of the list; a line
+  with no shape), `partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME` (a group appended to
+  the game's list of layout L, PARTS decimal or hexadecimal after `0x`, then LayoutDefine of the list; a line
   `partlayout L STATUS`; a refused call leaves the list as it was; only within the map's spawn, so a frame-0 line) and
-  `partlayout L clear` (LayoutDefine of no groups; the list emptied), `elayout ENT L` (LayoutSet; a line
-  `elayout ENT STATUS`), `layoutprobe ENT` (frame 0, on a level whose lines set no layout before it: the layout calls'
-  checklist, one
+  `partlayout L clear` (LayoutDefine of no groups; the list emptied), `elayout ENT L` (LayoutSet; a line `elayout ENT
+  STATUS`), `layoutprobe ENT` (frame 0, on a level whose lines set no layout before it: the layout calls' checklist, one
   line `layoutprobe CHECK STATUS ok` per check in the order of the header's rules, `FAIL` otherwise; the room checks
   expect NO_ROOM where the level's tables leave too few entries, as wide tables declared at the bound by a `tables` line
   do; ENT, an entity in use, ends with no number and the level with no layout) and `layoutprobe ENT late` (a later
-  frame: LayoutDefine refused with BAD_TIME before its other checks, LayoutSet still OK), `trigger ENT` (from the next frame,
-  each player in the game against trigger ENT as a game finds its triggers' touches: `gi.BoxEdicts` of the player's
+  frame: LayoutDefine refused with BAD_TIME before its other checks, LayoutSet still OK), `trigger ENT` (from the next
+  frame, each player in the game against trigger ENT as a game finds its triggers' touches: `gi.BoxEdicts` of the
+  player's
   bounds, a line `touchbox T P` or `untouchbox T P` as the answer changes, then with the table ShapeTouching of the
   player and the trigger, `touch T P` or `untouch T P`; up to four triggers, reset at each level), `pangles P Y R` (the
   angles of the player's own entity, of the client the `player` line names), `changemap MAP`, `load NAME` (the command

@@ -2210,13 +2210,9 @@ static void Layoutprobe_Late (int ent)
 		set == KP_ENTITY_OK && entity_table->LayoutSet (ent, 0) == KP_ENTITY_OK);
 }
 
-// `layoutprobe ENT`, of frame 0 on a level whose lines set no layout before it: the layout calls' checklist, one line
-// for each check in the order of the header's rules (each call that must be refused changes nothing). LayoutDefine:
-// layouts 0, 256 and -1, and 0 with a NULL group and a count past the most (BAD_LAYOUT first); Layoutprobe_Values'
-// refusals; layout 255 (room: NO_ROOM when the level's tables leave fewer than 256 entries, as wide tables declared at
-// the bound do, else OK) and its emptying (empty); layout 1 (set_ok: NO_ROOM when they leave fewer than 2) and its
-// emptying (clear_ok); then Layoutprobe_Entity. `layoutprobe ENT late`: Layoutprobe_Late. ENT is an entity in use, and
-// ends with no layout number; the level ends with no layout. `layoutprobe: no table` when the level has no table
+// `layoutprobe ENT` (frame 0, before any layout is set): the layout calls' checklist, one line a check in the order of
+// the header's rules; ENT ends with no number and the level with no layout. `layoutprobe ENT late`: Layoutprobe_Late.
+// `layoutprobe: no table` without the table
 static void Scene_LayoutProbe (int argc, char **argv)
 {
 	kp_entity_layout_group_t	g;
