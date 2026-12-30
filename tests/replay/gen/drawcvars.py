@@ -10,18 +10,22 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""drawcvars.py: every cvar the renderer registers, with its role in the draw-path map: picture (it changes what is
-drawn, and a shot proves it), setting (a draw-path setting of drawpaths.SETTINGS), output (the window, screenshots,
-files written after a frame), diagnostic (prints or logs only) or engine (the engine's own cvar, read by the
-renderer)."""
+"""drawcvars.py: every cvar the renderer registers, with its role in the draw-path map:
+picture (it changes what is drawn, and a shot proves it), setting (a draw-path setting of drawpaths.SETTINGS),
+load (read only when a map, model or image loads or the video restarts: a shot after a change shows nothing),
+outside (it changes the picture, but proving it needs a map or content the map has not), output (the window,
+screenshots, files written after a frame), diagnostic (prints or logs only, or a picture that stays the same),
+unused (nothing reads it) or engine (the engine's own cvar, read by the renderer)."""
 
 from dataclasses import dataclass
 from typing import Literal
 
-Role = Literal["picture", "setting", "output", "diagnostic", "engine"]
-# what proves a picture cvar acts: a shot of drawpaths_switches with the cvar at that value (on that drawer, which must
-# differ from the drawer's shot at the defaults in the named region, or the whole frame; with a public issue number
-# when it is known not to), or a scene whose differ holds it
+from gen import kindwall
+
+Role = Literal["picture", "setting", "load", "outside", "output", "diagnostic", "unused", "engine"]
+# what proves a picture cvar acts: a shot of drawpaths_switches with the cvar at that value (on that base of
+# drawpaths.SWITCH_BASES, which must differ from the base's shot in the named region, or the whole frame; with a
+# public issue number when it is known not to), or a scene whose differ holds it
 ShotProof = tuple[Literal["shot"], str, str, str | None, str]
 SceneProof = tuple[Literal["scene"], str]
 Proof = ShotProof | SceneProof | None
@@ -101,7 +105,12 @@ CVARS: dict[str, CvarRow] = {
     "gl_lockpvs": CvarRow("diagnostic", "0", "1: keeps the visible set of the last frame; the wall is all in view"),
     "r_novis": CvarRow("diagnostic", "0", "1: draws every leaf; the picture is the same"),
     "r_nocull": CvarRow("diagnostic", "0", "1: no frustum culling; the picture is the same"),
-    "r_hidefaces": CvarRow("diagnostic", "", "face numbers: hides those world faces (a developer aid)"),
+    "r_hidefaces": CvarRow(
+        "picture",
+        "",
+        "face numbers: those world faces are not drawn",
+        ("shot", str(kindwall.panel_face("lightmapped")), "world", "lightmapped", ""),
+    ),
     "burn_enabled": CvarRow(
         "diagnostic", "0", "1: a colour swatch in the corner, for picking a light-paint colour (a developer aid)"
     ),
@@ -123,21 +132,21 @@ CVARS: dict[str, CvarRow] = {
     "r_shot": CvarRow("diagnostic", "", "writes the frame's draw log"),
     "r_frametrace": CvarRow("diagnostic", "0", "1: logs the frame's counters"),
     "gl_debug": CvarRow("diagnostic", "0", "1 or 2: the driver's own messages go to the log; read at a video restart"),
-    "gl_nosubimage": CvarRow("diagnostic", "0", "nothing reads it"),
-    "gl_vertex_arrays": CvarRow("diagnostic", "0", "nothing reads it"),
-    "gl_ext_swapinterval": CvarRow("diagnostic", "1", "nothing reads it; gl_swapinterval is the switch"),
-    "gl_ext_palettedtexture": CvarRow("diagnostic", "0", "nothing reads it"),
-    "gl_ext_compiled_vertex_array": CvarRow("diagnostic", "1", "nothing reads it"),
-    "gl_3dlabs_broken": CvarRow("diagnostic", "1", "nothing reads it"),
-    "gl_finish": CvarRow("diagnostic", "0", "nothing reads it"),
-    "gl_playermip": CvarRow("diagnostic", "0", "nothing reads it"),
-    "gl_skymip": CvarRow("diagnostic", "0", "nothing reads it"),
-    "gl_particle_size": CvarRow("diagnostic", "40", "nothing reads it"),
+    "gl_nosubimage": CvarRow("unused", "0", "nothing reads it"),
+    "gl_vertex_arrays": CvarRow("unused", "0", "nothing reads it"),
+    "gl_ext_swapinterval": CvarRow("unused", "1", "nothing reads it; gl_swapinterval is the switch"),
+    "gl_ext_palettedtexture": CvarRow("unused", "0", "nothing reads it"),
+    "gl_ext_compiled_vertex_array": CvarRow("unused", "1", "nothing reads it"),
+    "gl_3dlabs_broken": CvarRow("unused", "1", "nothing reads it"),
+    "gl_finish": CvarRow("unused", "0", "nothing reads it"),
+    "gl_playermip": CvarRow("unused", "0", "nothing reads it"),
+    "gl_skymip": CvarRow("unused", "0", "nothing reads it"),
+    "gl_particle_size": CvarRow("unused", "40", "nothing reads it"),
     "r_detail_alpha": CvarRow(
         "diagnostic", "0.2", "only the r_speeds print reads it: there is no detail texture on the world"
     ),
-    "r_detail_scale": CvarRow("diagnostic", "8.0", "nothing reads it"),
-    "r_detail_dist": CvarRow("diagnostic", "256", "nothing reads it"),
+    "r_detail_scale": CvarRow("unused", "8.0", "nothing reads it"),
+    "r_detail_dist": CvarRow("unused", "256", "nothing reads it"),
     "gl_mode": CvarRow("output", "3", "the video mode; a change restarts the video"),
     "gl_bitdepth": CvarRow("output", "0", "the window's colour depth, in a video restart"),
     "gl_multisample": CvarRow("output", "0", "the window's antialiasing samples, in a video restart"),
@@ -168,54 +177,81 @@ CVARS: dict[str, CvarRow] = {
     "hand": CvarRow("engine", "0", "the engine's weapon side: the view weapon is drawn on that side"),
     "sv_gravity": CvarRow("engine", "800", "the server's gravity, which the overlay's falling drops follow"),
     "flushmap": CvarRow("engine", "0", "the engine's map loader flushes the cache; the renderer only registers it"),
-    "r_gltf": CvarRow("picture", "1", "0: no glTF replacement for a model, at its load"),
-    "r_md3": CvarRow("picture", "1", "0: no MD3 replacement for a model, at its load"),
-    "r_dewobble": CvarRow("picture", "1", "0: no smoothing of a model's positions, at its load"),
-    "r_pbr": CvarRow("picture", "1", "0: pbr materials drawn as the original's, at a model's load"),
-    "r_painskins": CvarRow("picture", "1", "the pain skins a player model gets, at its load"),
-    "r_finelightmaps": CvarRow("picture", "1", "0: a map's 16-unit lightmaps, at the map's load"),
-    "r_hires": CvarRow("picture", "1", "0: no hires overlay of images and models, at their load"),
-    "gl_picmip": CvarRow("picture", "0", "images load at a smaller size, at their load"),
-    "gl_round_down": CvarRow("picture", "0", "1: images round down to a power of two, at their load"),
-    "gl_maxtexsize": CvarRow("picture", "256", "the largest side of a loaded image"),
-    "gl_pow2": CvarRow("picture", "0", "1: images rescale to a power of two, at a video restart"),
-    "gl_test_specular": CvarRow("picture", "0", "1 to 3: the map's textures get the specular flag, at the map's load"),
-    "gl_tex_clarity": CvarRow("picture", "0", "the strength of the local contrast of images, at their load"),
-    "gl_tex_clarity_radius": CvarRow("picture", "2", "the blur radius of the local contrast, at an image's load"),
+    "r_gltf": CvarRow("load", "1", "0: no glTF replacement for a model, at its load"),
+    "r_md3": CvarRow("load", "1", "0: no MD3 replacement for a model, at its load"),
+    "r_dewobble": CvarRow("load", "1", "0: no smoothing of a model's positions, at its load"),
+    "r_pbr": CvarRow("load", "1", "0: pbr materials drawn as the original's, at a model's load"),
+    "r_painskins": CvarRow("load", "1", "the pain skins a player model gets, at its load"),
+    "r_finelightmaps": CvarRow("load", "1", "0: a map's 16-unit lightmaps, at the map's load"),
+    "r_hires": CvarRow("load", "1", "0: no hires overlay of images and models, at their load"),
+    "gl_picmip": CvarRow("load", "0", "images load at a smaller size, at their load"),
+    "gl_round_down": CvarRow("load", "0", "1: images round down to a power of two, at their load"),
+    "gl_maxtexsize": CvarRow("load", "256", "the largest side of a loaded image"),
+    "gl_pow2": CvarRow("load", "0", "1: images rescale to a power of two, at a video restart"),
+    "gl_test_specular": CvarRow("load", "0", "1 to 3: the map's textures get the specular flag, at the map's load"),
+    "gl_tex_clarity": CvarRow("load", "0", "the strength of the local contrast of images, at their load"),
+    "gl_tex_clarity_radius": CvarRow("load", "2", "the blur radius of the local contrast, at an image's load"),
     "gl_tex_clarity_limit": CvarRow(
-        "picture", "0.06", "the contrast above which the boost is reduced, at an image's load"
+        "load", "0.06", "the contrast above which the boost is reduced, at an image's load"
     ),
-    "gl_tex_sharpen": CvarRow("picture", "0.5", "the strength of the light sharpen of images, at their load"),
-    "vid_gamma": CvarRow("picture", "1.0", "the gamma table the images take, at their load"),
-    "r_overlay_reliefmax": CvarRow("picture", "2048", "the largest side of a relief map, at the overlay's load"),
-    "r_overlay_detail": CvarRow("picture", "1", "0: no detail texture on an overlay (the overlay map)"),
-    "r_bloom_strength": CvarRow("picture", "1", "the bloom's share of bright light (with r_bloom 1)"),
-    "r_bloom_threshold": CvarRow("picture", "0.65", "the brightness above which a pixel glows (with r_bloom 1)"),
-    "r_bloom_radius": CvarRow("picture", "4", "the bloom's reach (with r_bloom 1)"),
-    "r_bloom_emissive": CvarRow("picture", "1", "the glow of an overlay's emissive surfaces (with r_bloom 1)"),
-    "r_post": CvarRow("picture", "0", "2: the view always goes through the post-processing frame"),
-    "r_post_frame": CvarRow("picture", "0", "1: the post-processing frame is offscreen"),
-    "r_post_resolve": CvarRow("picture", "1", "0: antialiasing samples averaged as stored, not in linear light"),
-    "r_picblend": CvarRow("picture", "1", "0: a 2D picture's see-through edges are cut, not blended"),
-    "gl_polyblend": CvarRow("picture", "1", "0: no full-screen colour blend (damage, pickup); the wall has none"),
-    "gl_texturemode": CvarRow("picture", "GL_LINEAR_MIPMAP_NEAREST", "the texture filter"),
-    "gl_anisotropy": CvarRow("picture", "16", "the anisotropic filtering level"),
-    "gl_ext_pointparameters": CvarRow("picture", "1", "0: particles are not size-attenuated points"),
-    "gl_particle_min_size": CvarRow("picture", "2", "the smallest a particle point gets"),
-    "gl_particle_max_size": CvarRow("picture", "40", "the largest a particle point gets"),
-    "gl_particle_att_a": CvarRow("picture", "0.01", "a particle point's size falloff with distance, the constant term"),
-    "gl_particle_att_b": CvarRow("picture", "0.0", "a particle point's size falloff with distance, the linear term"),
-    "gl_particle_att_c": CvarRow("picture", "0.01", "a particle point's size falloff with distance, the squared term"),
-    "r_directional_lighting": CvarRow("picture", "2", "0: no directional lighting on models that ask for it"),
-    "r_gunflashlight": CvarRow("picture", "1", "0: the muzzle flash does not light the weapon model"),
-    "r_lightkeephue": CvarRow("picture", "1", "0: a model's lights do not keep their hue"),
-    "r_glowpulse": CvarRow("picture", "1", "0: a glowing model does not pulse"),
-    "r_gunnear": CvarRow("picture", "4", "the near plane of the view weapon's draws"),
-    "r_sfx_pause": CvarRow("picture", "0", "1: effect emitters stop ageing"),
+    "gl_tex_sharpen": CvarRow("load", "0.5", "the strength of the light sharpen of images, at their load"),
+    "vid_gamma": CvarRow("load", "1.0", "the gamma table the images take, at their load"),
+    "r_overlay_reliefmax": CvarRow("load", "2048", "the largest side of a relief map, at the overlay's load"),
+    "r_overlay_detail": CvarRow("outside", "1", "0: no detail texture on an overlay; needs the overlay map"),
+    "r_bloom_strength": CvarRow("picture", "1", "0: no glow", ("shot", "0", "world_bloom", None, "")),
+    "r_bloom_threshold": CvarRow("picture", "0.65", "0: every pixel glows", ("shot", "0", "world_bloom", None, "")),
+    "r_bloom_radius": CvarRow("picture", "4", "25: the glow reaches far", ("shot", "25", "world_bloom", None, "")),
+    "r_bloom_emissive": CvarRow("outside", "1", "the glow of an overlay's emissive surfaces; needs the overlay map"),
+    "r_post": CvarRow(
+        "setting", "0", "1: the view goes through post-processing, which bloom needs", ("scene", "drawpaths_bloom")
+    ),
+    "r_post_frame": CvarRow(
+        "picture", "0", "1: the view is drawn offscreen and composited", ("shot", "1", "world_bloom", None, "")
+    ),
+    "r_post_resolve": CvarRow(
+        "load", "1", "0: antialiasing samples averaged as stored; read when a multisampled window opens"
+    ),
+    "r_picblend": CvarRow(
+        "picture", "1", "0: a 2D picture's see-through edges are cut, not blended", ("shot", "0", "screen", None, "")
+    ),
+    "gl_polyblend": CvarRow("picture", "1", "0: no full-screen colour blend", ("shot", "0", "screen", None, "")),
+    "gl_texturemode": CvarRow(
+        "outside", "GL_LINEAR_MIPMAP_NEAREST", "the texture filter; the wall's textures are drawn one texel to a pixel"
+    ),
+    "gl_anisotropy": CvarRow("outside", "16", "the anisotropic level; the wall faces the eye"),
+    "gl_ext_pointparameters": CvarRow(
+        "load", "1", "0: no point-size attenuation for particles; read when the video starts"
+    ),
+    "gl_particle_min_size": CvarRow("load", "2", "the smallest a particle point gets; set when the video starts"),
+    "gl_particle_max_size": CvarRow("load", "40", "the largest a particle point gets; set when the video starts"),
+    "gl_particle_att_a": CvarRow(
+        "load", "0.01", "a particle point's size falloff with distance, the constant term; set when the video starts"
+    ),
+    "gl_particle_att_b": CvarRow(
+        "load", "0.0", "a particle point's size falloff with distance, the linear term; set when the video starts"
+    ),
+    "gl_particle_att_c": CvarRow(
+        "load", "0.01", "a particle point's size falloff with distance, the squared term; set when the video starts"
+    ),
+    "r_directional_lighting": CvarRow(
+        "picture", "2", "0: no directional lighting on a model that asks for it", ("shot", "0", "alias_lit", None, "")
+    ),
+    "r_gunflashlight": CvarRow(
+        "outside", "1", "0: a light on the model's own point (the muzzle flash) does not light it; needs that light"
+    ),
+    "r_lightkeephue": CvarRow(
+        "picture",
+        "1",
+        "0: a model's light over 1 is clipped, not scaled to keep its hue",
+        ("shot", "0", "alias_lit", None, ""),
+    ),
+    "r_glowpulse": CvarRow("picture", "1", "0: a glowing model does not pulse", ("shot", "0", "alias_lit", None, "")),
+    "r_gunnear": CvarRow("outside", "4", "the view weapon's near plane; shows only on a weapon nearer than 4 units"),
+    "r_sfx_pause": CvarRow("outside", "0", "1: effect emitters stop ageing; needs a model with emitters"),
 }
 
 
 def switch_rows() -> dict[str, tuple[str, str, str | None, str]]:
-    """the cvars whose proof is a shot of drawpaths_switches: cvar -> (value, drawer, region or None, issue), in the
+    """the cvars whose proof is a shot of drawpaths_switches: cvar -> (value, base, region or None, issue), in the
     order drawpaths.switch_plan() takes"""
     return {name: (p[1], p[2], p[3], p[4]) for name, row in CVARS.items() if (p := row.proof) and p[0] == "shot"}
