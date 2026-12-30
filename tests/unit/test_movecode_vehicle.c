@@ -869,7 +869,6 @@ static trace_t ramp_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 
 	if (mins[0] || mins[1] || mins[2] || maxs[0] || maxs[1] || maxs[2])
 		ramp_boxes++;
-		ramp_boxes++;
 	upright (&box, &shape, mins, maxs);
 	return ramp_sweep (start, end, &shape);
 }
