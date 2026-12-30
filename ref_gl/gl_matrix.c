@@ -20,8 +20,9 @@ See the GNU General Public License for more details.
  * makes a threaded driver finish the work it has queued, a stall of up to 100 ms in R_SetupGL. GL's modelview is the
  * view times the model. The arithmetic and the stacks are gl_matcore.c's.
  *
- * A GLM_ call updates the stacks and makes the matching GL call through the driver's entry point. The qgl matrix entry
- * points are wrapped once after QGL_Init, so fixed-function code's calls update the stacks too and still go to GL.
+ * A GLM_ call updates the stacks, then loads GL's matrix from them through the driver's entry point, so both hold the
+ * same floats; GLM_Ortho, pushes and pops make the matching GL call instead. The qgl matrix entry points are wrapped
+ * once after QGL_Init, so fixed-function code's calls update the stacks too and still go to GL.
  * Every call draws the queued quads first, so they are drawn with the matrices they were queued under.
  * Fixed-function code's matrix calls belong inside a legacy bracket; KP_GL_CHECKS builds report one that is not
  * (GLV_LegacyCheck).
@@ -280,20 +281,14 @@ void GLM_Load (glmstack_t s, const float *m)
 {
 	SelectStack (s);
 	GLMC_Load (&glm, s, m);
-	if (s == GLM_MODEL)
-		LoadGL (s);
-	else
-		o_LoadMatrixf (m);
+	LoadGL (s);
 }
 
 void GLM_Identity (glmstack_t s)
 {
 	SelectStack (s);
 	GLMC_Identity (&glm, s);
-	if (s == GLM_MODEL)
-		LoadGL (s);
-	else
-		o_LoadIdentity ();
+	LoadGL (s);
 }
 
 void GLM_Push (glmstack_t s)
@@ -312,24 +307,23 @@ void GLM_Translate (glmstack_t s, float x, float y, float z)
 {
 	SelectStack (s);
 	GLMC_Translate (&glm, s, x, y, z);
-	o_Translatef (x, y, z);
+	LoadGL (s);
 }
 
 void GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z)
 {
 	SelectStack (s);
 	GLMC_Rotate (&glm, s, degrees, x, y, z);
-	o_Rotatef (degrees, x, y, z);
+	LoadGL (s);
 }
 
 void GLM_Scale (glmstack_t s, float x, float y, float z)
 {
 	SelectStack (s);
 	GLMC_Scale (&glm, s, x, y, z);
-	o_Scalef (x, y, z);
+	LoadGL (s);
 }
 
-// Loads the product instead of letting the driver multiply, so GL and the stacks hold the same floats.
 void GLM_MulTop (glmstack_t s, const double *b)
 {
 	SelectStack (s);

@@ -190,7 +190,7 @@ extern void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);	// the aud
 
 /*
  * Projection, view and model stacks (column-major floats). GL's own matrices are kept equal to them for the
- * fixed-function code: each GLM_ call also makes the matching GL call, and fixed-function code's qgl matrix calls reach
+ * fixed-function code: each GLM_ call also sets GL's matrix, and fixed-function code's qgl matrix calls reach
  * the stacks through GLM_Install's wrappers. GL's modelview is view * model: loading it sets the view and makes the
  * model the identity; translate, rotate, scale and multiply change the model; push and pop save and restore both. A
  * call that sets, pushes or pops a stack flushes the quad queue first and leaves its GL matrix mode selected.
@@ -202,11 +202,10 @@ void         GLM_Load (glmstack_t s, const float *m);		// the top of s = m (16 f
 void         GLM_Identity (glmstack_t s);
 void         GLM_Push (glmstack_t s);
 void         GLM_Pop (glmstack_t s);
-// GLM_Translate, GLM_Rotate, GLM_Scale and GLM_MulTop on GLM_VIEW are valid only while the model is the identity
 void         GLM_Translate (glmstack_t s, float x, float y, float z);
 void         GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z);
 void         GLM_Scale (glmstack_t s, float x, float y, float z);
-void         GLM_MulTop (glmstack_t s, const double *b);	// top = top * b, loaded with glLoadMatrixf (a frustum the scene built)
+void         GLM_MulTop (glmstack_t s, const double *b);	// top = top * b (a frustum the scene built)
 void         GLM_Ortho (float left, float right, float bottom, float top, float znear, float zfar);	// on the projection's top
 const float *GLM_Top (glmstack_t s);
 const float *GLM_ModelView (void);			// view * model
