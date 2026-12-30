@@ -49,8 +49,8 @@ typedef enum
 	PROF_ALIAS,			// R_DrawMeshModel, pass 0
 	PROF_ALIAS_PASS1,	// R_DrawMeshModel, pass 1 (the extra pass of an alpha-skin model)
 	PROF_BRUSHMODEL,	// R_DrawBrushModel (doors, lifts)
-	PROF_WATER,			// EmitWaterPolys
-	PROF_FLOWING,		// DrawGLFlowingPoly
+	PROF_WATER,			// EmitWaterPolys of other faces
+	PROF_FLOWING,		// EmitWaterPolys of a SURF_FLOWING face
 	PROF_LMPOLY,		// GL_RenderLightmappedPoly per surface (immediate world surfaces; includes the world shader hand-off)
 	PROF_IMGLOAD,		// GL_FindImage that loaded a new image (disk, decode, upload)
 	PROF_MODLOAD,		// Mod_ForName that loaded a new model
@@ -113,8 +113,8 @@ typedef enum
 	PROFC_ALIAS_PASS1,			// ... of them the extra pass of an alpha-skin model (double-drawn)
 	PROFC_BRUSH_MODELS,			// R_DrawBrushModel calls
 	PROFC_ALPHA_SURFS,			// surfaces drawn by R_DrawAlphaSurfaces
-	PROFC_WATER_POLYS,			// EmitWaterPolys calls
-	PROFC_FLOW_POLYS,			// DrawGLFlowingPoly calls
+	PROFC_WATER_POLYS,			// EmitWaterPolys calls for other faces
+	PROFC_FLOW_POLYS,			// EmitWaterPolys calls for SURF_FLOWING faces
 	PROFC_REFL_SURFS,			// reflective surfaces drawn by REFL_DrawWindows
 	PROFC_SPEC_SURFS,			// dlit surfaces with the specular flag (their dynamic lights are skipped)
 	PROFC_FLASHBLEND,			// R_RenderDlight calls (gl_flashblend coronas)
