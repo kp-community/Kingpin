@@ -205,7 +205,7 @@ qboolean Netchan_NeedReliable (const netchan_t *chan)
 }
 
 // the most bytes the next Netchan_Transmit can send as its unreliable part: a packet less its header and the reliable
-// data it puts first. Netchan_Transmit leaves out a larger unreliable part whole.
+// data that goes first. A larger unreliable part is not sent at all.
 int Netchan_UnreliableRoom (const netchan_t *chan)
 {
 	int		room;

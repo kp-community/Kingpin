@@ -39,7 +39,7 @@ MESSAGES FOR ONE CLIENT
 
 // adds an unreliable unit to those waiting for a protocol 32 client's next frame. A unit the datagram buffer has no
 // room for is left out; the ones already there stay.
-static void SV_DatagramUnit (client_t *cl, const sizebuf_t *unit)
+static void SV_AddDatagramUnit (client_t *cl, const sizebuf_t *unit)
 {
 	if (cl->datagram.cursize + unit->cursize > cl->datagram.maxsize)
 	{
@@ -47,16 +47,17 @@ static void SV_DatagramUnit (client_t *cl, const sizebuf_t *unit)
 		return;
 	}
 	SZ_Write (&cl->datagram, unit->data, unit->cursize);
-	if (cl->datagram_units < SV_DATAGRAM_UNITS)
-		cl->datagram_units++;
-	cl->datagram_ends[cl->datagram_units - 1] = (short)cl->datagram.cursize;	// past SV_DATAGRAM_UNITS the unit joins the last one
+	if (cl->num_datagram_units < MAX_DATAGRAM_UNITS)
+		cl->num_datagram_units++;
+	// past MAX_DATAGRAM_UNITS the unit joins the last one
+	cl->datagram_ends[cl->num_datagram_units - 1] = (short)cl->datagram.cursize;
 }
 
 // empties a protocol 32 client's datagram
 static void SV_ClearDatagram (client_t *cl)
 {
 	SZ_Clear (&cl->datagram);
-	cl->datagram_units = 0;
+	cl->num_datagram_units = 0;
 }
 
 /*
@@ -74,7 +75,7 @@ void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, cons
 	else if (reliable)
 		SZ_Write (&cl->netchan.message, unit->data, unit->cursize);
 	else
-		SV_DatagramUnit (cl, unit);
+		SV_AddDatagramUnit (cl, unit);
 }
 
 // a print for one client, in its reliable message
@@ -516,14 +517,14 @@ static void SV_LocalMoveRecords (const client_t *client)
 	Movelevel_ServerLocalRecords (client->movevalues, words);
 }
 
-// adds the units of a client's datagram to its frame, in order, each one that keeps the message within room bytes,
-// then empties the datagram. The units that do not fit are counted and left out.
+// writes the units of a client's datagram after its frame, in order, then empties the datagram. A unit that would
+// take the message past room bytes is counted and left out.
 static void SV_WriteUnits (client_t *client, sizebuf_t *msg, int room)
 {
 	int		i, start, length, left_out;
 
 	left_out = 0;
-	for (i = start = 0; i < client->datagram_units; start = client->datagram_ends[i++])
+	for (i = start = 0; i < client->num_datagram_units; start = client->datagram_ends[i++])
 	{
 		length = client->datagram_ends[i] - start;
 		if (msg->cursize + length <= room)
