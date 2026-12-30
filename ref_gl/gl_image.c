@@ -1355,6 +1355,7 @@ GL_LoadPic
 This is also used as an entry point for the generated r_notexture
 ================
 */
+int				images_named;
 static image_t	*gl_upload_into;		// the image the next GL_NewImage fills in, once (a pending one that has loaded), else a free one
 
 // the first unused slot of gltextures (numgltextures when all below it are used); -1 when there is no room
@@ -2896,6 +2897,7 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 	GL_FreeResult (&gl_load_res);
 	GL_PixelsWrap (image, flags);
 	image->from_pixels = true;
+	images_named++;
 	return image;
 }
 
@@ -2925,6 +2927,7 @@ void GL_FreeImages (void)
 		GL_FreeImage (image);
 	}
 	memset (scrap_allocated, 0, sizeof(scrap_allocated));
+	images_named++;
 	R_ModulesAssetSourcesChanged ();	// the downstream modules drop what they held of the old folder's images
 }
 

@@ -74,6 +74,7 @@ GLint  (APIENTRY *qglGetUniformLocation) (GLuint, const glc_char *);
 void   (APIENTRY *qglUniform1i) (GLint, GLint);
 void   (APIENTRY *qglUniform1f) (GLint, GLfloat);
 void   (APIENTRY *qglUniform1fv) (GLint, GLsizei, const GLfloat *);
+void   (APIENTRY *qglUniform2fv) (GLint, GLsizei, const GLfloat *);
 void   (APIENTRY *qglUniform3fv) (GLint, GLsizei, const GLfloat *);
 void   (APIENTRY *qglUniform4fv) (GLint, GLsizei, const GLfloat *);
 GLuint (APIENTRY *qglGetUniformBlockIndex) (GLuint, const glc_char *);
@@ -250,6 +251,7 @@ static int GLC_LoadEntryPoints (void)
 	LOAD (qglUniform1i, "glUniform1i");
 	LOAD (qglUniform1f, "glUniform1f");
 	LOAD (qglUniform1fv, "glUniform1fv");
+	LOAD (qglUniform2fv, "glUniform2fv");
 	LOAD (qglUniform3fv, "glUniform3fv");
 	LOAD (qglUniform4fv, "glUniform4fv");
 	LOAD (qglGetUniformBlockIndex, "glGetUniformBlockIndex");

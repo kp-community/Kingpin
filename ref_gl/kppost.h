@@ -30,7 +30,8 @@ See the GNU General Public License for more details.
  * work at the view (bloom, the screen blend) comes before the first view pass; upstream adds no pass of its own.
  *
  * Registration: from the module's refmodule_t calls (Startup, usually). KP_PostPassRemove takes a pass off at any time on
- * the main thread; called inside PassDrawing, it takes effect when the stage has run, and so does a pass added there.
+ * the main thread. Called inside PassDrawing, it stops that pass's PassDrawing being called again; a pass that already
+ * returned 1 in this stage is still drawn this frame, and a pass added there first runs at the next stage of its kind.
  * Every pass is removed at the renderer's shutdown, after the renderer parts' Shutdown calls, without a call to it: a
  * module adds its passes again in its next Startup.
  *
@@ -43,8 +44,10 @@ See the GNU General Public License for more details.
  *   uniform vec4 kp_Area        the area's x, y, width and height in window pixels, from the bottom left
  *   uniform vec2 kp_PictureSize the window's width and height in pixels: one texel of kp_Picture is 1 / kp_PictureSize
  *   uniform vec4 kp_Params[KP_POST_PARAMS]   the values PassDrawing gave
- *   sampler2D kp_Image0 to kp_Image3         the images PassDrawing named; an image it did not name, or that is not
- *                                            found, reads as black
+ *   sampler2D kp_Image0 to kp_Image3         the images PassDrawing named, with their top row at t = 0 (read one
+ *                                            upright over the area at vec2 (kp_AreaUV.x, 1.0 - kp_AreaUV.y)); an
+ *                                            image it did not name, that is not found, or that is a picture from
+ *                                            an 8-bit file smaller than 64 x 64, reads as black
  *   out vec4 kp_FragColor       what the pass writes at this pixel, alpha included; nothing is blended
  * The picture is 8 bits a channel, values 0 to 1.
  * The text is GLSL 3.30 core, without a #version line: no compatibility built-ins (gl_FragColor, texture2D,
@@ -88,7 +91,8 @@ typedef struct
 {
 	float		params[KP_POST_PARAMS][4];	// kp_Params
 	// kp_Image0 to kp_Image3: a picture name as DrawPic takes it ("/" before the name of a file or of an image made with
-	// RegisterImageRGBA); NULL: none. Read during the call only
+	// RegisterImageRGBA); NULL: none. The text need last only until PassDrawing returns: the renderer reads it then and
+	// keeps no pointer
 	const char	*images[KP_POST_IMAGES];
 } kppostvalues_t;
 
@@ -98,7 +102,8 @@ typedef struct
 	const char	*name;					// for messages, the module's prefix first: 1 to KP_POST_NAME - 1 characters
 	int			stage;					// KP_POST_VIEW or KP_POST_SCREEN
 	const char	*fragment;				// the pass's GLSL text (above)
-	// once a frame while the pass's stage runs: 1 to draw the pass with values as filled, 0 to leave it out this frame
+	// once a frame while the pass's stage runs: 1 (not 0) to draw the pass with values as filled, 0 to leave it out
+	// this frame
 	int			(*PassDrawing) (void *user, const kppostframe_t *frame, kppostvalues_t *values);
 } kppostpass_t;
 
@@ -112,6 +117,7 @@ void	KP_PostPassRemove (int handle);			// a handle not given, or already removed
 
 // upstream's own (the renderer)
 void	KP_PostPassesRun (const kppostframe_t *frame);	// runs the passes of frame->stage over frame's area
-void	KP_PostPassesClear (void);						// removes every pass and frees its program and the stages' targets
+void	KP_PostPassesClear (void);						// removes every pass and frees its program and the stages' targets;
+														// not from PassDrawing
 
 #endif

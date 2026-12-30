@@ -29,7 +29,7 @@ const char *glp_attrib_names[GLA_COUNT] = {
 
 int glp_stats_uniform_sets, glp_stats_uniform_skipped;
 
-enum { UT_1I = 1, UT_1F, UT_1FV, UT_3FV, UT_4FV, UT_M34 };
+enum { UT_1I = 1, UT_1F, UT_1FV, UT_2FV, UT_3FV, UT_4FV, UT_M34 };
 
 static unsigned *preg;
 static int       preg_count, preg_max;
@@ -256,6 +256,12 @@ void GLP_Set1fv (glprog_t *p, int h, int count, const float *v)
 {
 	if (Set_Prepare (p, h, UT_1FV, count, v, count))
 		qglUniform1fv (p->u[h].loc, count, v);
+}
+
+void GLP_Set2fv (glprog_t *p, int h, const float *v)
+{
+	if (Set_Prepare (p, h, UT_2FV, 1, v, 2))
+		qglUniform2fv (p->u[h].loc, 1, v);
 }
 
 void GLP_Set3fv (glprog_t *p, int h, const float *v)

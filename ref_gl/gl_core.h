@@ -114,6 +114,8 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_CLAMP_TO_EDGE				0x812F
 #define GLC_MIRRORED_REPEAT				0x8370
 #define GLC_SRGB8_ALPHA8				0x8C43
+#define GLC_TEXTURE_SRGB_DECODE_EXT		0x8A48			/* GL_EXT_texture_sRGB_decode */
+#define GLC_SKIP_DECODE_EXT				0x8A4A
 #define GLC_TEXTURE_MAX_ANISOTROPY		0x84FE			/* GL_EXT_texture_filter_anisotropic */
 #define GLC_MAX_TEXTURE_MAX_ANISOTROPY	0x84FF
 
@@ -215,6 +217,7 @@ extern void   (APIENTRY *qglUniformBlockBinding) (GLuint, GLuint, GLuint);
 extern void   (APIENTRY *qglUniform1i) (GLint loc, GLint v);
 extern void   (APIENTRY *qglUniform1f) (GLint loc, GLfloat v);
 extern void   (APIENTRY *qglUniform1fv) (GLint loc, GLsizei count, const GLfloat *v);
+extern void   (APIENTRY *qglUniform2fv) (GLint loc, GLsizei count, const GLfloat *v);
 extern void   (APIENTRY *qglUniform3fv) (GLint loc, GLsizei count, const GLfloat *v);
 extern void   (APIENTRY *qglUniform4fv) (GLint loc, GLsizei count, const GLfloat *v);
 extern void   (APIENTRY *qglUniformMatrix3x4fv) (GLint loc, GLsizei count, GLboolean transpose, const GLfloat *v);
@@ -402,6 +405,7 @@ int   GLP_Uniform (glprog_t *p, const char *name);		// handle resolved once afte
 void  GLP_Set1i (glprog_t *p, int h, int v);			// the Set calls make p current if it is not; handle -1 is ignored
 void  GLP_Set1f (glprog_t *p, int h, float v);
 void  GLP_Set1fv (glprog_t *p, int h, int count, const float *v);
+void  GLP_Set2fv (glprog_t *p, int h, const float *v);
 void  GLP_Set3fv (glprog_t *p, int h, const float *v);
 void  GLP_Set4fv (glprog_t *p, int h, const float *v);
 void  GLP_Set3fvN (glprog_t *p, int h, int count, const float *v);	// vec3 arrays

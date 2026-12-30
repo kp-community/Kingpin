@@ -14,3 +14,4 @@ vec4 kp_Sample (vec2 uv)
 	vec2 hi = (kp_Area.xy + kp_Area.zw - 0.5) / kp_PictureSize;
 	return texture (kp_Picture, clamp (uv, lo, hi));
 }
+#line 1

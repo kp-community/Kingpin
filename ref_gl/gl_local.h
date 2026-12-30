@@ -578,6 +578,8 @@ extern	unsigned	d_8to24table[256];
 extern	unsigned	r_rawpalette[256];		// the palette Draw_StretchRaw draws through (set by R_SetPalette)
 
 extern	int		registration_sequence;
+extern	int		images_named;			// counts the images made from pixels and every FreeImages: a name that found no
+										// image may find one since
 
 
 void V_AddBlend (float r, float g, float b, float a, float *v_blend);
