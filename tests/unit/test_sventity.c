@@ -12,16 +12,16 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the table of the entity extension (server/sv_entity.c, game/kp_entity.h). The extension list is a
-// fake here: SV_RegisterExtension records each registration, and SV_ExtensionRequested answers a flag the test sets.
-// The calls are stand-ins that count their calls and keep their arguments (unit.sventdir tests the real ones).
+// unit tests of the table of the entity extension (server/sv_entity.c, game/kp_entity.h). The extension list is a fake
+// here: SV_RegisterExtension records each registration, and SV_ExtensionRequested answers a flag the test sets. The
+// table's calls are stand-ins that count their calls and keep their arguments (unit.sventdir tests the real ones).
 //
 // Partitions (function, partition, case):
 //
-//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; both calls present             registered
+//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; every call present             registered
 //                       a size that ends inside call k or just before it (call k at k pointers,     cut_short
-//                       k = 1 to 2): the calls before k present, k and the later ones absent;
-//                       size 0 and -1: none
+//                       k = 1 to ENTITY_CALLS): the calls before k present, k and the later ones
+//                       absent; size 0 and -1: none
 //                       each member reaches its call with its arguments and returns its status      members
 //   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1         used
 #include "acutest.h"
@@ -88,7 +88,7 @@ static void Has (const kp_entity_draft1_t *table, qboolean has[ENTITY_CALLS])
 	has[1] = KP_ENTITY_HAS (table, DirectionClear);
 }
 
-// checks that table has the calls before call k (1 to 2) and none from it on
+// checks that table has the calls before call k (1 to ENTITY_CALLS) and none from it on
 static void HasBefore (const kp_entity_draft1_t *table, int k)
 {
 	qboolean	has[ENTITY_CALLS];
@@ -102,7 +102,7 @@ static void HasBefore (const kp_entity_draft1_t *table, int k)
 	}
 }
 
-// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and both calls are there
+// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and every call is there
 static void test_registered (void)
 {
 	const kp_entity_draft1_t	*t;
