@@ -76,10 +76,6 @@ const movecode_traces_t	*Movecode_Traces (const movecode_t *m);
 // whether a step of movement type pm_type runs in m: a type it declares, or any for a module that declares none
 qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
 
-// m's view rules for movement type pm_type (KPM_VIEW_* bits); *heading_word gets the record's float word that holds
-// the heading, with KPM_VIEW_CHASE_HEADING. Both are 0 for a type m does not declare or a declaration with no rules
-int			Movecode_View (const movecode_t *m, int pm_type, int *heading_word);
-
 // the movement values m reads (*values) and its state record's words (*words), as it declares them; KPM_NUM_VALUES and
 // 0 for a module that declares none
 void		Movecode_Records (const movecode_t *m, int *values, int *words);

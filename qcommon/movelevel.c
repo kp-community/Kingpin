@@ -554,13 +554,9 @@ pmstepfn_t Movelevel_Client (qboolean predict)
 	return ml_client.move;
 }
 
-qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, int *view, int *heading_word)
+qboolean Movelevel_ClientRuns (qboolean predict, int pm_type)
 {
 	const mlmodule_t	*m = Movelevel_ClientModule ();
 
-	*view = *heading_word = 0;
-	if (Movelevel_Client (predict) != Movelevel_ClientStep || !m->code || !Movecode_Runs (m->code, pm_type))
-		return false;
-	*view = Movecode_View (m->code, pm_type, heading_word);
-	return true;
+	return Movelevel_Client (predict) == Movelevel_ClientStep && m->code && Movecode_Runs (m->code, pm_type);
 }

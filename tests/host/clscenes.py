@@ -4538,9 +4538,8 @@ def kpnp_vehicle_bike() -> Scene:
 
 @scene
 def kpnp_vehicle_bike_chase() -> Scene:
-    """kpnp_vehicle_bike in the chase camera (PMF_CHASECAM): the camera follows the predicted origin and the bike's
-    heading, and the player's own model is drawn there, turned to the heading and tilted with the predicted pitch and
-    roll. The client's prediction misses nothing."""
+    """kpnp_vehicle_bike in the chase camera (PMF_CHASECAM): the camera follows the predicted origin, and the player's
+    own model is drawn there, turned to the predicted view's yaw. The client's prediction misses nothing."""
     s = vehicle_drive(kpnp_vehicle_bike_chase, PM_BIKE)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     return s

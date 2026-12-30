@@ -135,9 +135,7 @@ void		Movelevel_ClientLocalRecords (int *values, int *state);
 // player's cl_predict, is off, or the level's movement is one this client cannot run)
 pmstepfn_t	Movelevel_Client (qboolean predict);
 
-// the client: whether it predicts movement type pm_type with a module (predict is the player's cl_predict). If so,
-// *view gets the module's view rules for the type and *heading_word the float word of its heading (Movecode_View);
-// else both are 0
-qboolean	Movelevel_ClientModuleView (qboolean predict, int pm_type, int *view, int *heading_word);
+// the client: whether it predicts a step of movement type pm_type with a module (predict is the player's cl_predict)
+qboolean	Movelevel_ClientRuns (qboolean predict, int pm_type);
 
 #endif

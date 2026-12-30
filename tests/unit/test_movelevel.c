@@ -775,33 +775,26 @@ static void test_native_vehicle_vec (void)
 	Reset ();
 }
 
-// the view rules of the module the client predicts with, for a mode it runs; none for a type the engine's own step
-// runs, with prediction off, or once the module is let go
-static void test_client_view (void)
+// whether the client predicts a type with a module: a mode the module runs, while it predicts; not a type the engine's
+// own step runs, not with prediction off, and not once the module is let go
+static void test_client_runs (void)
 {
 	kpm_decl_t	d;
 	byte		data[MOVEDECL_MAX];
-	int			length, view = -1, word = -1;
+	int			length;
 
 	Reset ();
-	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
+	TEST_CHECK (!Movelevel_ClientRuns (true, PM_NORMAL));
 	Movedecl_Default (&d);
-	d.state_floats = 2;
-	d.state_ints = 0;
-	d.view[1] = KPM_VIEW_ALL;
-	d.heading_word[1] = 1;
 	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
 	FakeFS_Add ("move/d.wasm", data, length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
 	Movelevel_ClientLocal (true);
-	TEST_CHECK (Movelevel_ClientModuleView (true, 17, &view, &word) && view == KPM_VIEW_ALL && word == 1);
-	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &view, &word) && !view && !word);
-	view = word = -1;
-	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view, &word) && !view && !word);
-	view = word = -1;
-	TEST_CHECK (!Movelevel_ClientModuleView (false, 17, &view, &word) && !view && !word);
+	TEST_CHECK (Movelevel_ClientRuns (true, 16) && Movelevel_ClientRuns (true, 17));
+	TEST_CHECK (!Movelevel_ClientRuns (true, PM_NORMAL));
+	TEST_CHECK (!Movelevel_ClientRuns (false, 17));
 	Movelevel_ClientLocal (false);
-	TEST_CHECK (!Movelevel_ClientModuleView (true, 17, &view, &word));
+	TEST_CHECK (!Movelevel_ClientRuns (true, 17));
 	Reset ();
 }
 
@@ -1304,7 +1297,7 @@ TEST_LIST = {
 	{ "local_lets_go", test_local_lets_go },
 	{ "dispatch", test_dispatch },
 	{ "native_vehicle_vec", test_native_vehicle_vec },
-	{ "client_view", test_client_view },
+	{ "client_runs", test_client_runs },
 	{ "owner_rule", test_owner_rule },
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },

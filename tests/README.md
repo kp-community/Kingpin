@@ -925,7 +925,7 @@ twin, fails if its client-state log holds a wall-clock figure (a close line's or
 | `kpnp_vehicle_withheld` | the same drive on a second level on which the server declares none of the state words while its module keeps the record (`host_kpnp_nostate`): the client predicts from zeros and misses (no twin) |
 | `kpnp_wide_vehicle` | the car on gen_wide from x = 3,950 past 4,096 units (`kp.movecode.wide`): the prediction misses nothing and the last frame holds the position past 16 bits |
 | `kpnp_vehicle_bike` | as `kpnp_vehicle` on the module's bike (movement type 17), whose record holds its lean too |
-| `kpnp_vehicle_bike_chase` | as `kpnp_vehicle_bike` in the chase camera: the camera follows the predicted origin and the bike's heading, and the player's own model is drawn there, tilted with the predicted pitch and roll |
+| `kpnp_vehicle_bike_chase` | as `kpnp_vehicle_bike` in the chase camera: the camera follows the predicted origin, and the player's own model is drawn there, turned to the predicted view's yaw |
 
 The `kpnp_vehicle` scenes run the example vehicle module (`tests/movecode/vehicle/`, `modfile.vehicle_bytes()`): its
 file is a home file, `movecode/vehicle.wasm`, and `sv_movement` names it among the scene's `settings`, which the server

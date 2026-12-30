@@ -233,16 +233,15 @@ static qboolean MC_Call (movecode_t *m, int function, int32_t *result, char *why
 	return false;
 }
 
-// the index of movement type pm_type in the module's declared modes; -1 when it is not one (always, for a module
-// without a declaration)
-static int MC_ModeIndex (const movecode_t *m, int pm_type)
+// whether the module declares movement type pm_type (none, for a module without a declaration)
+static qboolean MC_Declared (const movecode_t *m, int pm_type)
 {
 	int		i;
 
 	for (i = 0 ; i < m->decl.num_modes ; i++)
 		if (m->decl.modes[i] == pm_type)
-			return i;
-	return -1;
+			return true;
+	return false;
 }
 
 static qboolean MC_Fail (char *why, int whysize, const char *fmt, ...) KP_PRINTF (3, 4);
@@ -300,48 +299,13 @@ static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
 	return true;
 }
 
-// the view rules and heading words of the declaration's first num_modes modes: each one that kpmovecode.h allows
-static qboolean MC_DeclView (const kpm_decl_t *decl, char *why, int whysize)
-{
-	int		i, view, word;
-
-	for (i = 0 ; i < decl->num_modes ; i++)
-	{
-		view = decl->view[i];
-		word = decl->heading_word[i];
-		if (view & ~KPM_VIEW_ALL)
-			return MC_Fail (why, whysize, "the declaration's view[%d] is %d (not KPM_VIEW_* bits)", i, view);
-		if (view && decl->modes[i] < KPM_MODE_FIRST)
-			return MC_Fail (why, whysize,
-				"the declaration's view[%d] is %d for the engine's movement type %d (view rules only on %d to %d)",
-				i, view, decl->modes[i], KPM_MODE_FIRST, KPM_MODE_LAST);
-		if ((view & KPM_VIEW_CHASE_HEADING) && (word < 0 || word >= decl->state_floats))
-			return MC_Fail (why, whysize,
-				"the declaration's heading_word[%d] is %d: not a float word of the record (state_floats %d)",
-				i, word, decl->state_floats);
-		if (!(view & KPM_VIEW_CHASE_HEADING) && word)
-			return MC_Fail (why, whysize, "the declaration's heading_word[%d] is %d, without a heading (0)", i, word);
-	}
-	return true;
-}
-
-// whether size bytes of the declaration at offset lie inside the memory
-static qboolean MC_DeclFits (const movecode_t *m, int32_t offset, int size, char *why, int whysize)
-{
-	if (offset >= 0 && (uint64_t)offset + (uint64_t)size <= m->memsize)
-		return true;
-	return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the declaration do not fit in the memory of %u",
-		KPM_EXPORT_DECL_OFFSET, offset, size, m->memsize);
-}
-
-// reads the module's declaration from the first image, at the offset KPM_EXPORT_DECL_OFFSET gives, and checks it in
-// kpmovecode.h's order. A module without the export declares none; a declaration of KPM_DECL_SIZE_1 bytes has no view
-// rules, and they stay 0
+// the module's declaration (KPM_EXPORT_DECL_OFFSET), read from the first image where it lies inside the memory, then
+// checked whole in kpmovecode.h's order; a module without the export declares none
 static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 {
 	int			function = Mcrt_Function (m->rt, KPM_EXPORT_DECL_OFFSET, 1);
 	kpm_decl_t	*d = &m->decl;
-	int32_t		offset, size;
+	int32_t		offset;
 
 	memset (d, 0, sizeof(*d));
 	d->num_values = KPM_NUM_VALUES;
@@ -351,14 +315,12 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 		return true;
 	if (!MC_Call (m, function, &offset, why, whysize))
 		return false;
-	if (!MC_DeclFits (m, offset, KPM_DECL_SIZE_1, why, whysize))
-		return false;
-	memcpy (&size, m->image + offset, sizeof(size));
-	if (size != KPM_DECL_SIZE_1 && size != (int32_t)sizeof(*d))
-		return MC_Fail (why, whysize, "the declaration's size is %d, not %d or %d", size, KPM_DECL_SIZE_1, (int)sizeof(*d));
-	if (!MC_DeclFits (m, offset, size, why, whysize))
-		return false;
-	memcpy (d, m->image + offset, (size_t)size);
+	if (offset < 0 || (uint64_t)offset + sizeof(*d) > m->memsize)
+		return MC_Fail (why, whysize, "%s gave %d: the %d bytes of the declaration do not fit in the memory of %u",
+			KPM_EXPORT_DECL_OFFSET, offset, (int)sizeof(*d), m->memsize);
+	memcpy (d, m->image + offset, sizeof(*d));
+	if (d->size != (int32_t)sizeof(*d))
+		return MC_Fail (why, whysize, "the declaration's size is %d, not %d", d->size, (int)sizeof(*d));
 	if (!MC_DeclRange ("num_modes", d->num_modes, 1, KPM_MAX_MODES, why, whysize) || !MC_DeclModes (d, why, whysize)
 		|| !MC_DeclRange ("num_values", d->num_values, 0, KPM_NUM_VALUES, why, whysize)
 		|| !MC_DeclRange ("state_floats", d->state_floats, 0, KPM_MAX_STATE, why, whysize)
@@ -368,7 +330,7 @@ static qboolean MC_Declare (movecode_t *m, char *why, int whysize)
 	if (m->words > KPM_MAX_STATE)
 		return MC_Fail (why, whysize, "the declaration's state_floats %d and state_ints %d are over %d words", d->state_floats,
 			d->state_ints, KPM_MAX_STATE);
-	return (!m->words || MC_DeclRecord (m, why, whysize)) && MC_DeclView (d, why, whysize);
+	return !m->words || MC_DeclRecord (m, why, whysize);
 }
 
 // the exports, the memory's first image, the place of the module's records and its declaration
@@ -575,7 +537,7 @@ static void MC_Out (const movecode_t *m, const kpm_out_t *out, pmove_t *pm, pmst
 // a movement type the step wrote: the engine's PM_NORMAL to PM_FREEZE, or one the module declares
 static qboolean MC_Mode (const movecode_t *m, int32_t pm_type, char *why, int whysize)
 {
-	if ((pm_type >= PM_NORMAL && pm_type <= PM_FREEZE) || MC_ModeIndex (m, pm_type) >= 0)
+	if ((pm_type >= PM_NORMAL && pm_type <= PM_FREEZE) || MC_Declared (m, pm_type))
 		return true;
 	return MC_Fail (why, whysize, "%s wrote s.pm_type %d: not PM_NORMAL to PM_FREEZE or a mode the module declares",
 		KPM_EXPORT_MOVE, pm_type);
@@ -680,25 +642,7 @@ Movecode_Runs
 */
 qboolean Movecode_Runs (const movecode_t *m, int pm_type)
 {
-	return !m->declares || MC_ModeIndex (m, pm_type) >= 0;
-}
-
-/*
-=================
-Movecode_View
-=================
-*/
-int Movecode_View (const movecode_t *m, int pm_type, int *heading_word)
-{
-	int		i = MC_ModeIndex (m, pm_type);
-
-	if (i < 0)
-	{
-		*heading_word = 0;
-		return 0;
-	}
-	*heading_word = m->decl.heading_word[i];
-	return m->decl.view[i];
+	return !m->declares || MC_Declared (m, pm_type);
 }
 
 /*
