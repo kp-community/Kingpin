@@ -135,6 +135,8 @@ typedef struct image_s
 
 #define		MAX_GLTEXTURES	1024
 
+#define	LM_DYNAMIC_PAGE		0	// the page a surface's lightmap is built into with its dynamic lights, for one draw
+
 //===================================================================
 
 typedef enum
@@ -396,12 +398,13 @@ qboolean RW_DrawnByStyles (const msurface_t *surf);	// the style variants drew s
 													// kp_Transform, else kp_FixedTransform (of the world; an
 													// entity's faces are not told apart)
 void RW_CountPage (int page);		// r_speeds' lmaps: a lightmap page bound for a world draw, counted once a frame
-// what a lit surface's lightmap needs before its draw
+// what a lit surface's lightmap needs before its draw: two bits, tested with kind & RW_DEFER_STYLE and
+// kind & RW_DEFER_DYNAMIC
 typedef enum {
-	RW_DEFER_PAGE,			// drawn from its own page as it is
-	RW_DEFER_STYLE,			// its lightmap rebuilt into its own page first (a switched or constant style)
-	RW_DEFER_DYNAMIC,		// its lightmap rebuilt with its dynamic lights into the dynamic page (page 0), then drawn
-	RW_DEFER_STYLE_DYNAMIC	// both: its own page refreshed without its lights, then page 0 with them (SURF_RECACHE, lit)
+	RW_DEFER_PAGE = 0,			// drawn from its own page as it is
+	RW_DEFER_STYLE = 1,			// its lightmap rebuilt into its own page first (a switched or constant style)
+	RW_DEFER_DYNAMIC = 2,		// its lightmap rebuilt with its dynamic lights into LM_DYNAMIC_PAGE, drawn from there
+	RW_DEFER_STYLE_DYNAMIC = 3	// both: a SURF_RECACHE surface with dynamic lights
 } rwdefer_t;
 qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind);
 		// draws surf at the end of the traversal (RW_Flush), in the order deferred, with the alpha test in force now

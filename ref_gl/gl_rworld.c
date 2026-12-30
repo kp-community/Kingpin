@@ -1312,26 +1312,20 @@ void RW_UploadLightmap (const msurface_t *surf, int page, const byte *block)
 	PROF_COUNT (PROFC_LM_BYTES, w * h * 4);
 }
 
-// the kinds drawn from page 0, rebuilt there with their dynamic lights just before their draw
-static qboolean RW_FromDynamicPage (rwdefer_t kind)
-{
-	return kind == RW_DEFER_DYNAMIC || kind == RW_DEFER_STYLE_DYNAMIC;
-}
-
 // every deferred surface's own page rebuilt from its styles, before any deferred surface is drawn
 static void RW_RebuildStyles (void)
 {
 	int		i;
 
 	for (i = 0; i < rw_ndeferred; i++)
-		if (rw_deferred[i].kind == RW_DEFER_STYLE || rw_deferred[i].kind == RW_DEFER_STYLE_DYNAMIC)
+		if (rw_deferred[i].kind & RW_DEFER_STYLE)
 			R_RebuildLightmap (rw_deferred[i].surf, true);
 }
 
 // a deferred surface drawn with the page variant, from page 0 or its own page
 static void RW_DrawDeferredSurface (const rw_deferred_t *d)
 {
-	R_BindLitSurface (d->surf, d->image, RW_FromDynamicPage (d->kind) ? 0 : d->surf->lightmaptexturenum);
+	R_BindLitSurface (d->surf, d->image, (d->kind & RW_DEFER_DYNAMIC) ? LM_DYNAMIC_PAGE : d->surf->lightmaptexturenum);
 	RW_DrawPage (d->surf, d->image, RW_PROG_PAGE, 1, d->alpha);
 	R_UnclampLitSurface (d->surf);
 }
@@ -1343,7 +1337,7 @@ static void RW_DrawRound (int first, int last)
 	int		i, rebuilds = 0;
 
 	for (i = first; i < last; i++)
-		if (RW_FromDynamicPage (rw_deferred[i].kind))
+		if (rw_deferred[i].kind & RW_DEFER_DYNAMIC)
 		{
 			R_RebuildLightmap (rw_deferred[i].surf, false);
 			rebuilds++;
@@ -1395,7 +1389,7 @@ static void RW_DrawDeferred (void)
 	for (i = 0; i < rw_ndeferred; i++)
 	{
 		const msurface_t	*surf = rw_deferred[i].surf;
-		qboolean			dynamic = RW_FromDynamicPage (rw_deferred[i].kind);
+		qboolean			dynamic = (rw_deferred[i].kind & RW_DEFER_DYNAMIC) != 0;
 
 		if (dynamic && i > first && (multisampled || RWR_Meets (&rw_round, RW_UploadRect (surf))))
 		{
@@ -1403,7 +1397,7 @@ static void RW_DrawDeferred (void)
 			RWR_Clear (&rw_round);
 			first = i;
 		}
-		if (dynamic || !surf->lightmaptexturenum)
+		if (dynamic || surf->lightmaptexturenum == LM_DYNAMIC_PAGE)
 			RWR_Mark (&rw_round, rw_footprints[surf - rw_model->surfaces]);
 	}
 	RW_DrawRound (first, rw_ndeferred);

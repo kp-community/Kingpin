@@ -3777,8 +3777,8 @@ int OVL_NumPages (model_t *mod)
 }
 
 /*
-OVL_DynamicPage: the page where an overlay face's lightmap is built with its dynamic lights. A face on a map page uses page 0. A face
-on an overlay page uses the page after the overlay's last one, which is remade here when the face's page has another size.
+OVL_DynamicPage: the page where an overlay face's lightmap is built with its dynamic lights. A face on a map page uses the dynamic
+page. A face on an overlay page uses the page after the overlay's last one, which is remade here when the face's page has another size.
 */
 int OVL_DynamicPage (const msurface_t *surf)
 {
@@ -3786,7 +3786,7 @@ int OVL_DynamicPage (const msurface_t *surf)
 	int					page = ovl.firstpage + ovl.npages;
 
 	if (surf->lightmaptexturenum < ovl.firstpage)
-		return 0;
+		return LM_DYNAMIC_PAGE;
 	pg = &ovl.pages[surf->lightmaptexturenum - ovl.firstpage];
 	if (pg->w != ovl.dynw || pg->h != ovl.dynh)
 	{

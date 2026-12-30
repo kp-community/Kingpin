@@ -1010,11 +1010,11 @@ static qboolean R_LightmapKind (msurface_t *surf, image_t *image, rwdefer_t *kin
 	return true;
 }
 
-// the page surf's lightmap is built in with its dynamic lights: page 0 for a BSP face, and for a map overlay face
-// OVL_DynamicPage's page of its own page's size
+// the page surf's lightmap is built in with its dynamic lights: the dynamic page for a BSP face, and for a map
+// overlay face OVL_DynamicPage's page, of the size of the face's own page
 static int R_DynamicPage (const msurface_t *surf)
 {
-	return (surf->flags & SURF_OVERLAY) ? OVL_DynamicPage (surf) : 0;
+	return (surf->flags & SURF_OVERLAY) ? OVL_DynamicPage (surf) : LM_DYNAMIC_PAGE;
 }
 
 // surf's lightmap built and uploaded at its place: in its own page from its styles alone, with its dynamic lights left
@@ -1043,9 +1043,9 @@ int R_RebuildLightmap (msurface_t *surf, qboolean own_page)
 // the page surf is drawn from, after the rebuilds its kind needs
 static int R_RebuildForKind (msurface_t *surf, rwdefer_t kind)
 {
-	if (kind == RW_DEFER_STYLE || kind == RW_DEFER_STYLE_DYNAMIC)
+	if (kind & RW_DEFER_STYLE)
 		R_RebuildLightmap (surf, true);
-	if (kind == RW_DEFER_PAGE || kind == RW_DEFER_STYLE)
+	if (!(kind & RW_DEFER_DYNAMIC))
 		return surf->lightmaptexturenum;
 	return R_RebuildLightmap (surf, false);
 }
@@ -1072,10 +1072,10 @@ void R_UnclampLitSurface (const msurface_t *surf)
 }
 
 // surf deferred to the traversal's end (RW_Defer), unless its dynamic lights go into a page of its own size (a map
-// overlay face's, R_DynamicPage): the deferred draws rebuild into page 0 only
+// overlay face's, R_DynamicPage): the deferred draws rebuild into the dynamic page only
 static qboolean R_Defer (msurface_t *surf, image_t *image, rwdefer_t kind)
 {
-	if ((kind == RW_DEFER_DYNAMIC || kind == RW_DEFER_STYLE_DYNAMIC) && R_DynamicPage (surf))
+	if ((kind & RW_DEFER_DYNAMIC) && R_DynamicPage (surf) != LM_DYNAMIC_PAGE)
 		return false;
 	return RW_Defer (surf, image, kind);
 }
