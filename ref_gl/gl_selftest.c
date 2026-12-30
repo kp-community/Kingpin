@@ -49,6 +49,7 @@ static int GetI (GLenum pname)
 
 static const glvattr_t st_pos_attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
 static const glvformat_t st_pos_format = { st_pos_attrs, 1, 12 };		// a position of three floats
+static const float st_cover[9] = { -1, -1, 0, 3, -1, 0, -1, 3, 0 };	// a triangle that covers the viewport
 
 typedef struct {
 	int		viewport[4], scissor_test, depth_test, blend, cull, alpha_test, program;
@@ -126,7 +127,6 @@ static int Pixel_Near (int got, float want)
 // moved off the identity, so a missed upload shows), and kp_Fog and kp_FixedFog give GL_EXP fog.
 static void SelfTest_FrameBlock (void)
 {
-	static const float tri[9] = { -1, -1, 0, 3, -1, 0, -1, 3, 0 };
 	static const float fog_color[3] = { 0.2f, 0.4f, 0.6f };
 	float projection[16], view[16], fog_factor, want[3];
 	glprog_t prog;
@@ -147,7 +147,7 @@ static void SelfTest_FrameBlock (void)
 	Step ("GLP_Build330 (GLSL 3.30, block and kp_Fog)", built);
 	if (!built)
 		return;
-	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, tri, sizeof (tri));
+	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, st_cover, sizeof (st_cover));
 	GLM_Push (GLM_PROJECTION);
 	GLM_Push (GLM_VIEW);
 	GLM_Load (GLM_PROJECTION, projection);
@@ -266,7 +266,6 @@ static void Alpha_Draw (glprog_t *prog, const glbuf_t *vbo, GLenum func, const f
 // not drawn with GL_GREATER and is drawn with GL_GEQUAL
 static void SelfTest_AlphaTest (void)
 {
-	static const float tri[9] = { -1, -1, 0, 3, -1, 0, -1, 3, 0 };
 	static const float green[4] = { 0, 1, 0, 1 }, red[4] = { 1, 0, 0, 0.5f };
 	glprog_t prog;
 	glbuf_t vbo;
@@ -281,7 +280,7 @@ static void SelfTest_AlphaTest (void)
 	Step ("GLP_Build330 (kp_AlphaTest)", built);
 	if (!built)
 		return;
-	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, tri, sizeof (tri));
+	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, st_cover, sizeof (st_cover));
 	GLF_SetViewport (0, 0, 1, 1);
 	qglDisable (GL_SCISSOR_TEST);
 	qglDisable (GL_DEPTH_TEST);

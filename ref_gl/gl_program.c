@@ -40,6 +40,10 @@ static glprog_t *cur_glprog;					// the glprog_t behind cur_program; NULL when t
 _Static_assert (GLA_POSITION == 0 && GLA_TEXCOORD0 == 4 && GLA_TEXCOORD1 == 5 && GLA_COLOR == 6,
 	"the prelude's attribute locations are the layer's attribute numbers");
 
+// the alpha functions in shaders/prelude_core.glsl
+_Static_assert (GLE_ALPHA_NONE == 0 && GLE_ALPHA_GREATER == 1 && GLE_ALPHA_GEQUAL == 2,
+	"kp_AlphaTest tests these numbers");
+
 static void Prog_Register (unsigned id)
 {
 	if (preg_count == preg_max)

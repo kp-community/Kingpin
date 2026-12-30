@@ -26,7 +26,7 @@ layout(location = 6) in vec4 kp_Color;
 layout(location = 0) out vec4 kp_FragColor;
 // fixed function's lookup: c is a coordinate read as a vec4 attribute (two floats sent, GL fills 0 and 1) and
 // passed on unchanged
-#define kp_FixedTexture(s, c) textureProj (s, c)
+vec4 kp_FixedTexture (sampler2D s, vec4 c) { return textureProj (s, c); }
 vec4 kp_Fog (vec4 c, float fogdepth)
 {
 	float f = clamp (exp (-kp_FogDensity * fogdepth), 0.0, 1.0);

@@ -9,7 +9,7 @@ vec4 kp_FixedTransform () { return kp_Transform (); }
 float kp_FixedFogDepth () { return kp_FogDepth (kp_Position); }
 #endif
 #ifdef KP_FRAGMENT
-uniform vec4 kp_AlphaFunc;	// x: 0 no test, 1 GL_GREATER, 2 GL_GEQUAL; y: the reference
+uniform vec4 kp_AlphaFunc;	// x: the function (gl_core.h's GLE_ALPHA_ numbers); y: the reference
 void kp_AlphaTest (float a)
 {
 	if ((kp_AlphaFunc.x == 1.0 && !(a > kp_AlphaFunc.y)) || (kp_AlphaFunc.x == 2.0 && !(a >= kp_AlphaFunc.y)))

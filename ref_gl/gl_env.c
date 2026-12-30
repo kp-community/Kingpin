@@ -65,7 +65,7 @@ void GLE_AlphaTest (glprog_t *p, GLenum func, float ref)
 
 		if (test)
 		{
-			alpha_func[0] = func == GL_GREATER ? 1.0f : 2.0f;
+			alpha_func[0] = func == GL_GREATER ? GLE_ALPHA_GREATER : GLE_ALPHA_GEQUAL;
 			alpha_func[1] = ref;
 		}
 		GLP_Set4fv (p, p->alpha_handle, alpha_func);

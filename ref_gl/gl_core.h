@@ -364,6 +364,7 @@ void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alp
  * which fixed-function code expects). In a core context p's kp_AlphaTest discards, and the setting belongs to p alone.
  */
 void GLE_AlphaTest (glprog_t *p, GLenum func, float ref);
+enum { GLE_ALPHA_NONE, GLE_ALPHA_GREATER, GLE_ALPHA_GEQUAL };	// a core program's kp_AlphaFunc.x: the test's function
 
 /* ---- vertex set-up, state cache and the legacy brackets (gl_vstate.c) --------------------------------------- */
 

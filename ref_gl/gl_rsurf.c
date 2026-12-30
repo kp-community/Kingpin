@@ -1057,7 +1057,7 @@ void R_BindLitSurface (const msurface_t *surf, const image_t *image, int page)
 	PROF_COUNT (PROFC_WORLD_IMMEDIATE, 1);
 	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
 	if (surf->flags & SURF_CLAMP_T)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (page));
 	RW_CountPage (page);
 }
@@ -1108,11 +1108,10 @@ static void GL_RenderLightmappedPoly( msurface_t *surf )
 	PROF_END (PROF_LMPOLY);
 }
 
-// the alpha pass's lit surface in immediate mode: the texture from floats 3-4, the lightmap from floats 5-6; every
-// polygon uses the first one's vertex count
+// the alpha pass's lit surface in immediate mode: the texture from floats 3-4, the lightmap from floats 5-6
 static void R_DrawAlphaPassPolys (const msurface_t *surf)
 {
-	int				vertnum, numverts = surf->polys->numverts;
+	int				vertnum;
 	const float		*vert;
 	const glpoly_t	*poly;
 
@@ -1120,7 +1119,7 @@ static void R_DrawAlphaPassPolys (const msurface_t *surf)
 	{
 		vert = poly->verts[0];
 		qglBegin (GL_POLYGON);
-		for (vertnum = 0; vertnum < numverts; vertnum++, vert += VERTEXSIZE)
+		for (vertnum = 0; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
 		{
 			qglMTexCoord2fSGIS (GL_TEXTURE0_SGIS, vert[3], vert[4]);
 			qglMTexCoord2fSGIS (GL_TEXTURE1_SGIS, vert[5], vert[6]);
