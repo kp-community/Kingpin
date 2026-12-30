@@ -282,8 +282,8 @@ static void test_input_acked (void)
 	TEST_CHECK (acked_time (390, 1, 400) == ACK_NOT_CALLED);
 }
 
-// a normal build's release is qcommon.h's (as the build reads it into kp_build.h), and the server gives libkpnp
-// "Kingpin " and that release as its HELLO's software text
+// a build that does not set KP_RELEASE has the release the build reads from qcommon.h into kp_build.h, and the server
+// gives libkpnp "Kingpin " and that release as its HELLO's software text
 static void test_software (void)
 {
 	setup ();

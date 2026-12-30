@@ -435,9 +435,9 @@ face that takes its fine lightmap reports the fine lightmap's offset, `texturemi
 on a clock that moves only when the host says so, so two runs are the same. It compiles the engine's own sources (the
 `KP_ENGINE_SOURCES` list of the top-level `CMakeLists.txt`) with its own system files in place of the platform's, and
 with a fixed release, `KP_TEST_RELEASE` (1.99.0, set in `tests/host/CMakeLists.txt`) in place of `qcommon/qcommon.h`'s,
-so that nothing it records (the version, the userinfo `ver`, the KPNP HELLO's software text) follows the real release. It builds on Linux (`linux-gcc`, `linux-clang`, `linux-asan`,
-`linux-tsan`), where all of its tests run, and on Windows (`win32-release`), where it plays the server scenarios (see
-"On Windows x86").
+so that nothing it records (the version, the userinfo `ver`, the KPNP HELLO's software text) follows the real release.
+It builds on Linux (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`), where all of its tests run, and on Windows
+(`win32-release`), where it plays the server scenarios (see "On Windows x86").
 
 | Path | What |
 |---|---|

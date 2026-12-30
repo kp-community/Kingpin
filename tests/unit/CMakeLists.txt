@@ -115,5 +115,5 @@ if(KP_KPNP_DIR)
 	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../server/sv_lagcore.c ../../qcommon/msg.c fakes_svkpnp.c)
 	target_include_directories(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_compile_definitions(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_COMPILE_DEFINITIONS>)
-	add_dependencies(test_svkpnp kp_buildid)		# kp_build.h: the release as qcommon.h has it
+	add_dependencies(test_svkpnp kp_buildid)		# kp_build.h holds the release the build reads from qcommon.h
 endif()
