@@ -119,8 +119,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *
  * io.in.values are the player's movement values, which the game library gives the module (KP_DRAFT_MOVE_1,
  * game/kp_move.h): the library sets them on events and on changes of state (a pickup, fuel running out), every step of
- * that player reads them, on the server and in the client's prediction alike, and the module changes them by no
- * means. A step that is no player's command (the game moves a bot or a monster) reads zeros.
+ * that player reads them, on the server and in the client's prediction alike, and the module changes them by no means.
+ * A step that is no player's command (the game moves a bot or a monster) reads zeros.
  *
  * The declaration. A module without KPM_EXPORT_DECL_OFFSET runs every step of every movement type, reads all
  * KPM_NUM_VALUES values and keeps no state. A module with it declares, in a kpm_decl_t:
