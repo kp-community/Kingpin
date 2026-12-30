@@ -21,9 +21,9 @@ See the GNU General Public License for more details.
  * generic attribute arrays with their pointers; the current program is gl_program.c's. Textures stay GL_Bind's.
  *
  * Two vertex arrays are used. Inside a legacy bracket it is vertex array 0, the default object, which fixed-function
- * code uses too. Outside every bracket it is the layer's own, made at the first draw there;
- * fixed-function code never runs in it. GLV_SetStream records what the next draw wants; GLV_Draw applies the
- * difference to the vertex array it draws from.
+ * code uses too. Outside every bracket it is the layer's own, made at the first draw there; fixed-function code never
+ * runs in it. GLV_SetStream records what the next draw wants; GLV_Draw applies the difference to the vertex array it
+ * draws from.
  *
  * The audit and the checks in front of the fixed-function entry points exist only in KP_GL_CHECKS builds.
  */
@@ -437,7 +437,8 @@ static void Audit_RememberUnits (void)
 	remembered_units_known = 1;
 }
 
-// the draw's target and blend function; the scissor, polygon offset and stencil tests must be off
+// Where the draw lands: the window's framebuffer, with the viewport, depth range and blend function the renderer set, the
+// whole colour mask, and the scissor, polygon offset and stencil tests off.
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };

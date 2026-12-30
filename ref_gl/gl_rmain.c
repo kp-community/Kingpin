@@ -1775,7 +1775,8 @@ qboolean R_SetMode (void)
 }
 
 
-// Starts the shared GL layer (gl_core.h). Ends with a fatal error when the driver is below OpenGL 3.3.
+// Starts the shared GL layer (gl_core.h). Ends with a fatal error when the driver is below OpenGL 3.3 or cannot build
+// the base programs.
 static void R_InitGLLayer (void)
 {
 	GLC_Init ();

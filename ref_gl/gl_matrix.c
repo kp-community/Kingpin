@@ -17,16 +17,19 @@ See the GNU General Public License for more details.
  * gl_matrix.c: the matrices of the shared GL layer (gl_core.h).
  *
  * The projection, view and model matrices are kept on the CPU, equal to GL's, instead of read back with glGet*: a glGet*
- * makes a threaded driver finish the work it has queued, a stall of up to 100 ms in R_SetupGL. GL's modelview is the
- * view times the model. The arithmetic and the stacks are gl_matcore.c's.
+ * makes a threaded driver finish the work it has queued, which stalls the frame. GL's modelview is the view times the
+ * model. The arithmetic and the stacks are gl_matcore.c's.
  *
- * A GLM_ call updates the stacks, then loads GL's matrix from them through the driver's entry point, so both hold the
- * same floats; GLM_Ortho, pushes and pops make the matching GL call instead. A core context has no GL matrices: there
- * only the stacks change. The qgl matrix entry points are wrapped once after QGL_Init, so fixed-function code's calls
- * update the stacks too and still go to GL.
- * Every call draws the queued quads first, so they are drawn with the matrices they were queued under.
- * Fixed-function code's matrix calls belong inside a legacy bracket; KP_GL_CHECKS builds report one that is not
+ * A GLM_ call that changes a matrix updates the stacks, then loads GL's matrix from them through the driver's entry
+ * point, so both hold the same floats; GLM_Ortho, pushes and pops make the matching GL call instead. A core context has
+ * no GL matrices: there only the stacks change.
+ *
+ * The qgl matrix entry points are wrapped once after QGL_Init, so fixed-function code's calls update the stacks too and
+ * still go to GL. Those calls belong inside a legacy bracket; KP_GL_CHECKS builds report one that is not
  * (GLV_LegacyCheck).
+ *
+ * Every call that changes a matrix draws the queued quads first, so they are drawn with the matrices they were queued
+ * under.
  */
 #include "gl_local.h"
 #include "gl_core.h"

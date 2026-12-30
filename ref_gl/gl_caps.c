@@ -250,7 +250,7 @@ void GLC_Init (void)
 
 	if (glcaps.entry_points)
 	{
-		/* limits (only queried where the enum is valid); a failed query gives OpenGL 3.3's minimum */
+		/* limits (only queried where the enum is valid); a failed query gives OpenGL 3.3's minimum, or 0 for the element limits */
 		glcaps.max_vertex_attribs = GLC_GetInt (GLC_MAX_VERTEX_ATTRIBS, 16);
 		glcaps.max_vertex_uniform_components = GLC_GetInt (GLC_MAX_VERTEX_UNIFORM_COMPONENTS, 1024);
 		{
@@ -293,7 +293,7 @@ void GLC_Shutdown (void)
 	GLC_SelfTest_Unregister ();
 	if (glcaps.entry_points)
 	{
-		GLV_Reset ();		// no program left bound, nor arrays or buffers outside a core context
+		GLV_Reset ();		// leaves no program bound and, outside a core context, no arrays or buffers
 		GLV_Shutdown ();
 		GLQ_Shutdown ();
 		GLF_Shutdown ();
@@ -333,7 +333,7 @@ void GLC_Print (void)
 {
 	R_Printf (PRINT_DEVELOPER, "GL_VERSION: %d.%d, GLSL %d.%02d\n", glcaps.version_major, glcaps.version_minor, glcaps.glsl_major, glcaps.glsl_minor);
 	R_Printf (PRINT_DEVELOPER, "GL profile: %s\n", glcaps.core_profile ? "core" : "compatibility");
-	// only a missing GPU path is said on its own, as a warning: R_Init then refuses to start
+	// a missing GPU path is a warning every player sees: R_Init then refuses to start
 	if (glcaps.gpu_ok)
 		R_Printf (PRINT_DEVELOPER, "GL layer: GPU path available\n");
 	else

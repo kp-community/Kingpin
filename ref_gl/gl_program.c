@@ -257,7 +257,7 @@ void GLP_Use (glprog_t *pr)
 
 #ifdef KP_GL_CHECKS
 	if (pr && !pr->glsl330)
-		GLV_LegacyCheck (va ("GLP_Use (%s)", pr->name));	// a GLSL 1.20 program is fixed-function code
+		GLV_LegacyCheck (va ("GLP_Use (%s)", pr->name));	// a GLSL 1.20 program reads fixed-function state, so it belongs in a bracket
 #endif
 	GLQ_Flush ();		// queued quads are drawn before this program's draws
 	cur_glprog = pr;

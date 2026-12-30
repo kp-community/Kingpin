@@ -276,8 +276,8 @@ static void SelfTest_Quad (void)
 	State_Restore (&saved);
 }
 
-// The GLSL 1.20 program, the buffers and the vertex layer on vertex array 0, inside a legacy bracket; the triangles are
-// drawn with the colour mask off, and the state is checked against what was saved.
+// Exercises a GLSL 1.20 program, the buffers and the vertex layer on vertex array 0, inside a legacy bracket. The
+// triangles are drawn with the colour mask off, and the state afterwards is checked against what was saved.
 static void SelfTest_Legacy (void)
 {
 	static const glvattr_t attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };

@@ -146,8 +146,7 @@ static void Apply_State (const glqstate_t *st)
 	qglDepthMask (st->depth_write ? GL_TRUE : GL_FALSE);
 }
 
-// back to what 2D code expects between draws: no blending and the usual blend function, no depth test, no alpha test,
-// depth writes on
+// Undoes what Apply_State set, so every flush leaves blending, the depth test and the alpha test off and depth writes on.
 static void Restore_State (const glqstate_t *st)
 {
 	if (st->blend_src != GL_ONE || st->blend_dst != GL_ZERO)

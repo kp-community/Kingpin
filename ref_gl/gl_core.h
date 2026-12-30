@@ -122,7 +122,7 @@ extern glcaps_t glcaps;
 void     GLC_Init (void);						// R_Init, after context creation and the extension block; repeats on vid_restart
 void     GLC_Shutdown (void);					// R_Shutdown, context still current: frees buffers and programs, drops entry points
 qboolean GLC_OkForGpuPath (void);				// glcaps.gpu_ok: R_Init refuses to start the renderer without it
-qboolean GLC_IsCoreProfile (void);			// glcaps.core_profile, read once in GLC_Init: picks the prelude's form
+qboolean GLC_IsCoreProfile (void);			// glcaps.core_profile: the context has no fixed-function GL (KP_GL_CHECKS builds can ask for one)
 void     GLC_Print (void);						// capabilities to the console
 const char *GLC_RequirementText (void);			// "OpenGL 3.3 with GLSL 3.30 is required; driver reports OpenGL a.b, GLSL c.d" (static buffer)
 // what gates an optional feature (never "the entry point is not NULL": some drivers return a stub for any name; qgl.h)
@@ -317,7 +317,7 @@ qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *f
  * frame block and s_tex0 .. s_tex7 to units 0 .. 7. On failure logs the driver's message with name and returns false.
  */
 qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
-void  GLP_CommitModel (void);							// called by GLV_Draw and GLQ_Flush: uploads the model matrix to the bound
+void  GLP_CommitModel (void);							// called by GLV_Draw: uploads the model matrix to the bound GLSL 3.30
 														// program if it changed since that program last had it
 const char *GLP_CurrentName (void);					// the name of the program the cache believes is bound ("none", "unknown")
 int   GLP_Uniform (glprog_t *p, const char *name);		// handle resolved once after link; -1 if optimised out
