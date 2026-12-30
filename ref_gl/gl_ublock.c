@@ -52,7 +52,7 @@ void GLF_Shutdown (void)
 	GLB_Free (&glf_ring);
 }
 
-// v clamped to 0..1, as GL clamps a fog colour; not a number fails both tests and gives 0
+// v clamped to 0..1, as GL clamps a fog colour; not a number gives 0
 static float Fog_Clamp (float v)
 {
 	if (!(v > 0))

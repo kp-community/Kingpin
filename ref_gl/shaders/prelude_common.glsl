@@ -1,8 +1,9 @@
 // The start of every GLSL 3.30 program in both profiles, after the version line and the stage's define (gl_program.c):
 // the frame block, kp_Model, the vertex inputs and the fragment's fog. prelude_core.glsl or prelude_compat.glsl follows,
-// by the context's profile. A program that replaces fixed-function draws uses the kp_Fixed functions, which compute what
-// the driver's fixed function computes; one converted from a GLSL 1.20 program keeps kp_Transform and kp_Fog. A pass
-// drawn over a face at equal depth uses the position function of the draw under it, so both compute the same depth.
+// by the context's profile. A program that replaces fixed-function draws uses the kp_Fixed functions: fused products, a
+// projective lookup and exp2 fog, the forms that keep those draws' pictures on llvmpipe. A program converted from a
+// GLSL 1.20 one keeps kp_Transform and kp_Fog. A pass drawn over a face at equal depth calls the position function of
+// the draw under it.
 layout(std140) uniform KpFrame {
 	mat4 kp_Projection;
 	mat4 kp_View;
@@ -20,11 +21,12 @@ invariant gl_Position;
 layout(location = 4) in vec2 kp_TexCoord0;
 layout(location = 5) in vec2 kp_TexCoord1;
 layout(location = 6) in vec4 kp_Color;
-#define kp_FixedCoord(st) vec4 (st, 0.0, 1.0)	// q is interpolated, as the fixed function does
 #endif
 #ifdef KP_FRAGMENT
 layout(location = 0) out vec4 kp_FragColor;
-#define kp_FixedTexture(s, c) textureProj (s, c)	// the fixed function's lookup of a kp_FixedCoord
+// fixed function's lookup: c is a coordinate read as a vec4 attribute (two floats sent, GL fills 0 and 1) and
+// passed on unchanged
+#define kp_FixedTexture(s, c) textureProj (s, c)
 vec4 kp_Fog (vec4 c, float fogdepth)
 {
 	float f = clamp (exp (-kp_FogDensity * fogdepth), 0.0, 1.0);
@@ -35,7 +37,7 @@ vec4 kp_FixedFog (vec4 c, float fogdepth)
 	if (kp_FogOn != 0.0)
 	{
 		float f = clamp (exp2 (-(fogdepth * kp_FogExp2)), 0.0, 1.0);
-#ifdef GL_ARB_gpu_shader5
+#ifdef KP_FMA
 		c.rgb = fma (c.rgb, vec3 (f), kp_FogColor.rgb * (1.0 - f));
 #else
 		c.rgb = c.rgb * f + kp_FogColor.rgb * (1.0 - f);

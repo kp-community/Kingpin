@@ -503,7 +503,8 @@ static void Audit_ClientArrays (const char *where)
 	qglClientActiveTextureARB (client);
 }
 
-// GL's fog switch, which fixed-function draws follow, against the frame block's, which programs follow
+// GL's fog switch against the frame block's, at a converted draw and at a bracket's edges: fixed-function draws
+// follow the first, programs the second
 static void Audit_Fog (const char *where)
 {
 	int  gl_on = GLS_FogOn () != 0;

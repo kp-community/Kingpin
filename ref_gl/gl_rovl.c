@@ -4686,19 +4686,13 @@ lights on the mapped normal, roughness alpha^2 + the Toksvig variance of the lin
 page encode (the colour = texture x the combined static page, back through sRGB and Reinhard, as the water's) times g, with (ONE, ONE).
 */
 
-// the defines of a relief program's form over a page variant's face: the fused product where the driver has fma
-static const char *OVL_ReliefFusedDefines (void)
-{
-	return GLC_Extension ("GL_ARB_gpu_shader5") ? "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n" : "";
-}
-
 // builds both forms of relief program kind and finds its uniforms; its samplers take units 0, 1 and 2 in their order
 static int OVL_BuildRelief (int kind, const char *vs, const char *fs, const char **attribs)
 {
 	static const char *const	names[OVL_RELIEF_KINDS] = { "overlay relief", "overlay relief detail", "overlay relief specular" };
 	static const char *const	defines[OVL_RELIEF_KINDS] = { "", "#define DETAIL\n", "#define SPEC\n" };
 	static const char *const	samplers[OVL_RELIEF_KINDS][3] = { { "u_nrm" }, { "u_nrm", "u_dcol", "u_dnrm" }, { "u_tex", "u_lm", "u_nrm" } };
-	char						name[32], defs[128];
+	char						name[48], defs[128];
 	int							form, unit;
 
 	for (form = 0; form < 2; form++)
@@ -4706,7 +4700,7 @@ static int OVL_BuildRelief (int kind, const char *vs, const char *fs, const char
 		ovl_relief_t	*r = &ovl_relief[kind][form];
 
 		Com_sprintf (name, sizeof(name), form ? "%s, styles" : "%s", names[kind]);
-		Com_sprintf (defs, sizeof(defs), "%s%s", form ? "#define OVER_STYLES 1\n" : OVL_ReliefFusedDefines (), defines[kind]);
+		Com_sprintf (defs, sizeof(defs), "%s%s", form ? "#define OVER_STYLES 1\n" : GLP_FmaDefines (), defines[kind]);
 		if (!GLP_Build (&r->prog, name, vs, fs, defs, attribs, 14))
 			return 0;
 		r->fogon = GLP_Uniform (&r->prog, "u_fogon");

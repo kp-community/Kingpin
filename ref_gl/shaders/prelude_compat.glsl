@@ -3,8 +3,8 @@
 #ifdef KP_VERTEX
 #define kp_Position (gl_Vertex.xyz)
 vec4 kp_Transform () { return ftransform (); }
-// kp_FixedTransform and kp_FixedFogDepth: the fixed function's products, fused where GL_ARB_gpu_shader5 gives fma
-#ifdef GL_ARB_gpu_shader5
+// kp_FixedTransform and kp_FixedFogDepth: the fixed function's products, fused where the driver has fma (KP_FMA)
+#ifdef KP_FMA
 vec4 kp_FixedTransform ()
 {
 	return fma (gl_ModelViewProjectionMatrix[3], vec4 (gl_Vertex.w), fma (gl_ModelViewProjectionMatrix[2], vec4 (gl_Vertex.z), fma (gl_ModelViewProjectionMatrix[1], vec4 (gl_Vertex.y), gl_ModelViewProjectionMatrix[0] * gl_Vertex.x)));

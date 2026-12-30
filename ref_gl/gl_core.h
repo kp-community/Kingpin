@@ -115,6 +115,7 @@ typedef struct {
 	int      max_texture_size;
 	int      max_elements_vertices, max_elements_indices;
 	float    max_anisotropy;					// GL_EXT_texture_filter_anisotropic: GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 0 = absent
+	qboolean shader_fma;						// the driver lists GL_ARB_gpu_shader5, so programs can use fma (GLP_FmaDefines)
 } glcaps_t;
 
 extern glcaps_t glcaps;
@@ -224,7 +225,7 @@ typedef struct {
 	float	fog_density;				// GL_EXP, as the original's fog
 	float	fog_on;						// 0 or 1
 	float	time;						// the scene's time in seconds (refdef_t.time)
-	float	fog_exp2;					// fog_density * log2 (e), rounded to float as the driver forms it for its fog
+	float	fog_exp2;					// fog_density * log2 (e), multiplied in double and rounded once: kp_FixedFog's exponent factor
 	float	viewport[4];				// x, y, width, height in pixels, GL's origin (bottom left)
 } glframe_t;							// block KpFrame
 
@@ -319,6 +320,8 @@ qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *f
  * returns false.
  */
 qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
+const char *GLP_FmaDefines (void);					// where the driver has fma (glcaps.shader_fma): the line that enables
+														// GL_ARB_gpu_shader5 and "#define KP_FMA 1", for a program's text to test; else ""
 void  GLP_CommitModel (void);							// called by GLV_Draw: uploads the model matrix to the bound GLSL 3.30
 														// program if it changed since that program last had it
 const char *GLP_CurrentName (void);					// the name of the program the cache believes is bound ("none", "unknown")

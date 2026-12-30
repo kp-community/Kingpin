@@ -340,15 +340,20 @@ void GLP_InvalidateCache (void)
 	cur_glprog = NULL;
 }
 
-// Compiles one stage: the version line, GL_ARB_gpu_shader5 enabled where the driver lists it (for fma), the prelude for
-// the context's profile, the defines, then the source.
+const char *GLP_FmaDefines (void)
+{
+	return glcaps.shader_fma ? "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n" : "";
+}
+
+// Compiles one stage: the version line, the fma lines where the driver has it, the prelude for the context's profile,
+// the defines, then the source.
 static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *src)
 {
 	const char *parts[7];
 	qboolean core = GLC_IsCoreProfile ();
 
 	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
-	parts[1] = GLC_Extension ("GL_ARB_gpu_shader5") ? "#extension GL_ARB_gpu_shader5 : enable\n" : "";
+	parts[1] = GLP_FmaDefines ();
 	parts[2] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
 	parts[3] = glsl_prelude_common;
 	parts[4] = core ? glsl_prelude_core : glsl_prelude_compat;

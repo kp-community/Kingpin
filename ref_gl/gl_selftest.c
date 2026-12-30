@@ -17,12 +17,12 @@ See the GNU General Public License for more details.
  * gl_selftest.c: development console command "gl_selftest" for the shared GL layer (gl_core.h).
  *
  * Exercises the layer once and prints PASS / FAIL per step. A GLSL 3.30 program that reads every member of the frame
- * block, kp_Model and kp_Fog is drawn over a 2 x 1 pixel corner of the framebuffer (which the next frame redraws) and
- * its two pixels are checked; so are those of one textured quad drawn through the queue with a base program, and one
- * pixel drawn with each alpha test of GLE_AlphaTest. The other triangles are drawn with the colour mask off. Everything
- * else the test changes is restored, then checked against what was saved: current program, array / element buffer
- * bindings, generic attribute enables, the legacy attribute state it pushed, and the error flag. Run between frames,
- * from the console.
+ * block, kp_Model, kp_Fog and kp_FixedFog is drawn over a 3 x 1 pixel corner of the framebuffer (which the next frame
+ * redraws) and its three pixels are checked; so are those of one textured quad drawn through the queue with a base
+ * program, and one pixel drawn with each alpha test of GLE_AlphaTest. The other triangles are drawn with the colour mask
+ * off. Everything else the test changes is restored, then checked against what was saved: current program, array /
+ * element buffer bindings, generic attribute enables, the legacy attribute state it pushed, and the error flag. Run
+ * between frames, from the console.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -122,8 +122,8 @@ static int Pixel_Near (int got, float want)
 	return fabs (got - want * 255.0f) <= 2.0f;
 }
 
-// Draws with a GLSL 3.30 program and checks two pixels: the block's members and kp_Model arrive as set (the model is moved
-// off the identity, so a missed upload shows), and kp_Fog gives GL_EXP fog.
+// Draws with a GLSL 3.30 program and checks three pixels: the block's members and kp_Model arrive as set (the model is
+// moved off the identity, so a missed upload shows), and kp_Fog and kp_FixedFog give GL_EXP fog.
 static void SelfTest_FrameBlock (void)
 {
 	static const float tri[9] = { -1, -1, 0, 3, -1, 0, -1, 3, 0 };
@@ -132,7 +132,7 @@ static void SelfTest_FrameBlock (void)
 	glprog_t prog;
 	glbuf_t vbo;
 	stsaved_t saved;
-	byte px[8];
+	byte px[12];
 	int i, built;
 
 	for (i = 0; i < 16; i++)
@@ -155,7 +155,7 @@ static void SelfTest_FrameBlock (void)
 	GLM_Translate (GLM_MODEL, 1, 2, 3);
 	GLF_SetFog (true, fog_color, 0.3f);
 	GLF_SetTime (12.5f);
-	GLF_SetViewport (0, 0, 2, 1);
+	GLF_SetViewport (0, 0, 3, 1);
 	qglDisable (GL_SCISSOR_TEST);
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_BLEND);
@@ -165,7 +165,7 @@ static void SelfTest_FrameBlock (void)
 	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	Block_Draw (&prog, &vbo);
 	memset (px, 0, sizeof (px));
-	qglReadPixels (0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	qglReadPixels (0, 0, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
 	fog_factor = expf (-0.3f * 2.0f);
 	want[0] = fog_color[0] + (1.0f - fog_color[0]) * fog_factor;
 	want[1] = fog_color[1] + (0.5f - fog_color[1]) * fog_factor;
@@ -174,6 +174,8 @@ static void SelfTest_FrameBlock (void)
 	Step ("block: fog, time, viewport", px[1] == 255);
 	Step ("kp_Model uploaded at the draw", px[2] == 255);
 	Step ("kp_Fog (GL_EXP)", Pixel_Near (px[4], want[0]) && Pixel_Near (px[5], want[1]) && Pixel_Near (px[6], want[2]));
+	Step ("kp_FixedFog (GL_EXP from fog_exp2)",
+		Pixel_Near (px[8], want[0]) && Pixel_Near (px[9], want[1]) && Pixel_Near (px[10], want[2]));
 	GLM_Translate (GLM_MODEL, 4, 5, 6);
 	Block_Draw (&prog, &vbo);
 	memset (px, 0, sizeof (px));
