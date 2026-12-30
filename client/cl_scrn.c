@@ -1041,12 +1041,6 @@ static inline int SCR_DrawArmorBar (int x, int y, int value, char *lt, char *hv,
 }
 
 
-/*
-================
-SCR_DrawLayout
-
-================
-*/
 #define	STAT_LAYOUTS		13
 
 //=======================================================
@@ -1318,29 +1312,36 @@ static float SCR_Clamp2DScale (float s)
 	return s;
 }
 
-/*
-hudsize follows the community patch (p12): 0 = original size, 10 = largest; the HUD's virtual screen height goes in
-equal steps from the screen height (0) down to 600 (10), so the largest HUD is height/600 times the original. Values
-above 10 act as 10; fractions are allowed. Measured on p12 at 1600x1200 and 3840x2160 (0 to 20), not taken from its
-code. Capped like the other 2D layers so the virtual screen stays >= 640x480. -1 = classic (see above), scale 1.
-Default 5, the patch's default, so a player coming from the patch sees the same HUD.
-*/
+/* the HUD's scale at a hudsize, as in the community patch: 0 is the original size and 10 or more the largest, the
+   screen's height / 600. Between them the virtual screen's height goes down in equal steps. */
+static float SCR_HudScaleAt (float size)
+{
+	float	virtual_height;
+
+	if (size > 10)
+		size = 10;
+	virtual_height = viddef.height - (viddef.height - 600) * size * 0.1f;
+	return SCR_Clamp2DScale (viddef.height / virtual_height);
+}
+
+/* the HUD's scale for the hudsize setting; 1 in classic (-1), on a screen up to 600 pixels high, and with a renderer
+   that cannot scale 2D */
 static float SCR_HudScale (void)
 {
-	float	n, vh, s;
-
 	if (!hudsize)
-		hudsize = Cvar_Get ("hudsize", "5", CVAR_ARCHIVE);
+		hudsize = Cvar_Get ("hudsize", va ("%d", HUDSIZE_DEFAULT), CVAR_ARCHIVE);
 	if (hudsize->value < 0 || viddef.height <= 600 || !re.Set2DScale)		// ref-ex: the original renderer cannot scale 2D
 		return 1;
+	return SCR_HudScaleAt (hudsize->value);
+}
 
-	n = hudsize->value;
-	if (n > 10)
-		n = 10;
-	vh = viddef.height - (viddef.height - 600) * n * 0.1f;
-	s = viddef.height / vh;
-
-	return SCR_Clamp2DScale (s);
+/* the scale of the panels a game sends (the layout and the inventory): the HUD's scale, except in classic, where
+   they take the default hudsize's scale so that their text grows with the screen */
+static float SCR_PanelScale (void)
+{
+	if (!SCR_HudClassic () || viddef.height <= 600 || !re.Set2DScale)
+		return SCR_HudScale ();
+	return SCR_HudScaleAt (HUDSIZE_DEFAULT);
 }
 
 /* menusize: 0 = automatic as the community patch (p12): screen height / 600, so the menu lines are 20 pixels apart at
@@ -1395,17 +1396,17 @@ float SCR_ConScale (void)
 	return SCR_ConAdvance () * (1.0f/8);
 }
 
-/* the scale of the HUD layer being drawn (1 outside SCR_HudBegin/End) */
+/* the 2D scale in effect while the HUD or the panels are drawn (1 at any other time) */
 static float	hud_scale_active = 1;
 float SCR_Active2DScale (void)
 {
 	return hud_scale_active;
 }
 
-static void SCR_HudBegin (void)
+/* until SCR_HudEnd, 2D is drawn s times larger, in a virtual screen (viddef) s times smaller. Does nothing at a
+   scale of 1 or less, or when a scale is already set. */
+static void SCR_ScaleBegin (float s)
 {
-	float	s = SCR_HudScale ();
-
 	if (s <= 1.0f || hud_active)
 		return;
 	hud_active = 1;
@@ -1414,6 +1415,11 @@ static void SCR_HudBegin (void)
 	re.Set2DScale (s);
 	viddef.width = (int)(hud_savedvid.width / s);
 	viddef.height = (int)(hud_savedvid.height / s);
+}
+
+static void SCR_HudBegin (void)
+{
+	SCR_ScaleBegin (SCR_HudScale ());
 }
 
 static void SCR_HudEnd (void)
@@ -2612,12 +2618,19 @@ static void SCR_DrawFPS (void)
 		SCR_DrawFPSText (text);
 }
 
-void SCR_DrawLayout (void)
+/* draws the panels a game sent, at the panels' scale: the layout while bit 0 of STAT_LAYOUTS is set, the inventory
+   while bit 1 is */
+static void SCR_DrawPanels (void)
 {
-	if (!cl.frame.playerstate.stats[STAT_LAYOUTS])
+	int		shown = cl.frame.playerstate.stats[STAT_LAYOUTS];
+
+	if (!(shown & 3))
 		return;
-	SCR_HudBegin ();
-	SCR_ExecuteLayoutString (cl.layout, (int)scr_hud->value);
+	SCR_ScaleBegin (SCR_PanelScale ());
+	if (shown & 1)
+		SCR_ExecuteLayoutString (cl.layout, (int)scr_hud->value);
+	if (shown & 2)
+		CL_DrawInventory ();
 	SCR_HudEnd ();
 }
 
@@ -2909,14 +2922,7 @@ void SCR_UpdateScreen (void)
 			SCR_HudDrawing (view, KP_HUDDRAWING_BEFORESTATUS);
 
 			SCR_DrawStats ();
-			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
-				SCR_DrawLayout ();
-			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 2)
-			{
-				SCR_HudBegin ();
-				CL_DrawInventory ();
-				SCR_HudEnd ();
-			}
+			SCR_DrawPanels ();
 			SCR_HudDrawing (view, KP_HUDDRAWING_AFTERSTATUS);
 
 			SCR_DrawNet ();

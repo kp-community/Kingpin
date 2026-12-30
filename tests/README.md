@@ -422,6 +422,8 @@ kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group NAME] [-
   `calls`), the first 8 hex digits of the SHA-256 of its text, `-` when it is empty. `+set null_trace NAME` writes the
   text itself. The entities are written by model, skin and text: the engine sorts them by model and skin with the C
   library's `qsort`, which leaves equal ones in an order of its own.
+- `+set null_width N`, `+set null_height N`: the null renderer's screen size, read when it starts (640x480 when unset; a
+  value outside 320 to 7680 by 240 to 4320 is reported and the default is used).
 - `--configstrings FILE`: the client's configstrings once it is active, one `cs <index> "<string>"` line each.
 - `--clrec FILE`: the client-state log.
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
@@ -801,7 +803,9 @@ log (`last-run.log`, which holds the `kpnp.level` and `kpnp.closed` events of bo
 times; `state_count`, regular expressions over the lines of the client-state log, each matched so many times;
 `every_frame`, a frame line for every server frame from the first; `once`, console lines that appear exactly once;
 `last_frame_text`, text the last frame line must hold; and `gap_ticks`, a stretch of at least that many ticks without a frame line, all in the game with entities drawn (a starved
-link). A KPNP scene's `settings` follow `KPNP_SERVER`'s on the command line and can replace them, and `p32_first`
+link). A scene's `start_settings` go on the command line after the scene profile (the null renderer's size, which it
+reads when it starts; `layout_classic_1080` and `layout_hud_1080` play at 1920x1080 with `hudsize -1` and 5). A KPNP
+scene's `settings` follow `KPNP_SERVER`'s on the command line and can replace them, and `p32_first`
 says that its client speaks protocol 32 before its first KPNP datagram (the netchan is checked only after it). `report_twin` shows a scene's differences from its twin without failing on them. Every play, of every scene and
 twin, fails if its client-state log holds a wall-clock figure (a close line's or a `perf.window`'s time, `play.py`'s
 `WALL_CLOCK`): the logs that are hashed hold none, and the same check runs on the server scenarios' `svrec.txt`.
