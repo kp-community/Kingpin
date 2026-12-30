@@ -23,7 +23,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * A movement module is one WebAssembly 1.0 file that the engine runs in place of its own player movement (Pmove), on the
  * server and in the client's prediction. The engine and the module exchange the fixed records below through the module's
  * memory: every field is a 32-bit little-endian value, and no pointer crosses. A module uses WebAssembly 1.0 instructions
- * only; an engine may refuse anything later. On a level the game declared wide (game/kp_move_wide.h) the player's
+ * only; an engine may refuse anything later. On a level the game declared wide (game/kp_move.h) the player's
  * position and velocity are 32-bit values (kpm_in_t.wide is 1); on any other level they are protocol 32's 16 bits.
  *
  * The module may import these two functions from KPM_IMPORT_MODULE (either, both or neither), with exactly these types;
@@ -67,10 +67,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * any of it: a value out of range (for the position and the velocity, the range of the step's width), a float that is
  * not finite or an entity token the call was not given refuses the whole step.
  *
- * io.in.values are the player's movement values, which the game library gives the module (KP_DRAFT_MOVE_VALUES_1,
- * game/kp_move_values.h): the library sets them on events and on changes of state (a pickup, fuel running out), every
- * step of that player reads them, on the server and in the client's prediction alike, and the module changes them by
- * no means. A step that is no player's command (the game moves a bot or a monster) reads zeros.
+ * io.in.values are the player's movement values, which the game library gives the module (KP_DRAFT_MOVE_1,
+ * game/kp_move.h): the library sets them on events and on changes of state (a pickup, fuel running out), every step of
+ * that player reads them, on the server and in the client's prediction alike, and the module changes them by no means. A step that is no player's command (the game moves a bot or a monster) reads zeros.
  *
  * The declaration. A module without KPM_EXPORT_DECL_OFFSET runs every step of every movement type, reads all
  * KPM_NUM_VALUES values and keeps no state. A module with it declares, in a kpm_decl_t:
@@ -93,7 +92,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    all-zero record as a fresh start. It is zeros too when the player's slot is given to a connection and at each
  *    level's start, and for a step that is no player's command. A refused step (a trap, a refused output or word)
  *    leaves the record as the step found it (zeros, when the record was another movement type's); the game library
- *    may set it at events (KP_DRAFT_MOVE_STATE_1, game/kp_move_state.h).
+ *    may set it at events (KP_DRAFT_MOVE_1, game/kp_move.h).
  *    Each player's record goes to that player's client with each snapshot (over KPNP, the player's state fields), and
  *    the client's prediction runs its commands from it, each step's record the next one's.
  * Refused at load, with the module: a declaration whose size is not sizeof (kpm_decl_t), num_modes outside 1 to

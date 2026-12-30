@@ -1582,8 +1582,7 @@ void SV_Init (void)
 	SV_DemoInit ();
 	SV_AntilagInit ();
 	SV_ObjectBoundsRegister ();
-	SV_MoveValuesRegister ();
-	SV_MoveStateRegister ();
+	SV_MoveRegister ();
 	SV_CollisionRegister ();
 	SV_GameFileRegister ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
@@ -1620,7 +1619,6 @@ void SV_Init (void)
 
 	sv_reconnect_limit = Cvar_Get ("sv_reconnect_limit", "3", CVAR_ARCHIVE);
 	SV_KpnpInit ();
-	SV_MoveWideRegister ();
 
 	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
 }

@@ -392,6 +392,11 @@ qboolean Movelevel_ServerDeclares (void)
 	return ml_server.m.code && Movecode_Declares (ml_server.m.code);
 }
 
+qboolean Movelevel_ServerRuns (int pm_type)
+{
+	return ml_server.m.code && Movecode_Runs (ml_server.m.code, pm_type);
+}
+
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)
 {
 	if (!ml_server.m.code)
