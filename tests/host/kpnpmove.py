@@ -63,7 +63,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kpnpdl import CLIENT, KPNP, LEVEL_WAIT, LINUX, WAIT, Engine, fields, number, partial, writes
+from kpnpdl import CLIENT, KPNP, LEVEL_WAIT, LINUX, WAIT, Engine, entered, fields, number, partial, writes
 from play import free_port
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
@@ -167,9 +167,11 @@ def files_line(c: Engine) -> str:
 
 
 def play(r: Run, name: str, root: Path, settings: tuple[str, ...], commands: str) -> Engine:
-    """a client in root that connects and, once it has entered the game, runs commands (they end with LEAVE)"""
+    """a client in root that connects and, once it has entered the game and has the level's snapshots, runs commands
+    (they end with LEAVE)"""
     c = r.start(name, root, (*settings, "s_initsound 0"), connect(r))
-    if r.check(name, c.wait_for(lambda: ENTERED in c.log(), WAIT), "the client did not enter the game in time"):
+    in_level = c.wait_for(lambda: ENTERED in c.log() and entered(c), WAIT)
+    if r.check(name, in_level, "the client did not enter the game in time"):
         c.then(commands)
         r.check(name, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
     r.stop(c)
@@ -333,9 +335,11 @@ def run_play(r: Run, data: bytes) -> bool:
     demos = writes(root) / "main" / "demos"
     demos.mkdir(parents=True)
     (demos / f"{DEMO}.kpnp").write_bytes(data)
-    script = f"demomap {DEMO}.kpnp\nw20\nset nextserver quit\nw1000\nw1000\nquit\n"
+    # a play that ends before nextserver is set (demomap clears it) does not quit: the test stops it
+    script = f"demomap {DEMO}.kpnp\nw20\nset nextserver quit\n"
     c = r.start(run, root, (*KPNP, "s_initsound 0"), script)
-    r.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client did not quit in time")
+    ended = c.wait_for(lambda: c.proc.poll() is not None or bool(c.events("demo.play")), WAIT)
+    r.check(run, ended, "the demo's play did not end in time")
     r.stop(c)
     ends = [fields(x) for x in c.events("demo.play")]
     if [x.get("cause") for x in ends] == ["extension"] and DEMO_EXT in c.log():

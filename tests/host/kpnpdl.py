@@ -100,7 +100,9 @@ STEP_WAIT = "wait\nkpstep\n"
 # script and its step files
 TEST_FILES = "|".join(re.escape(x) for x in (SCRIPT, STEP, STEP_NEW))
 ENGINE_FILES = re.compile(r"^(config\.cfg|qconsole\.log|save/.*|" + TEST_FILES + ")$")
-CLIENT = ("in_script 1", "cl_maxfps 60", "r_maxfps 60", "cd_nocd 1")
+# every client on a port the system picks, as players on their own machines are: on the client port the last client
+# used, a server ignores a connection for sv_reconnect_limit (3) seconds
+CLIENT = ("in_script 1", "cl_maxfps 60", "r_maxfps 60", "cd_nocd 1", "clientport 0")
 KPNP = (*CLIENT, "cl_kpnp 1")  # a client of the KPNP runs; the p32 run's has cl_kpnp 0
 PLAY_RATE = 40000  # the rate a client states in play while its setting rate is at its default (cl_kpnp.c)
 LOW_RATE = 10000  # the rate the "again" run's client sets during play
