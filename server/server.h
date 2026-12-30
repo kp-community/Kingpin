@@ -379,11 +379,8 @@ qboolean SV_LevelWide (void);			// whether the level that runs uses wide movemen
 qboolean SV_GameSpyInit (int queryport, char *ip);
 void SV_GameSpyFrame (void);
 void SV_GameSpyShutdown (void);
-void SV_GameSpyBasic (char *out);		// sv_main.c: the key/value text of the GameSpy query sections
-void SV_GameSpyInfo (char *out);
-void SV_GameSpyRules (char *out);
-void SV_GameSpyPlayers (char *out);
 extern	cvar_t	*public_server;			// sv_main.c
+char *SV_BrowserInfo (void);			// sv_main.c: the server info for browsers (status replies, GameSpy rules)
 
 extern char	index_name[MAX_QPATH];	// scratch copy of the name SV_ModelIndex/SoundIndex/ImageIndex lower-case
 int SV_FindIndex (char *name, int start, int max, qboolean create);

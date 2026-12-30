@@ -147,7 +147,7 @@ the server info for browsers (status replies, GameSpy rules): the serverinfo cva
 sv_uptime 1 the key "uptime" as kpded2 writes it ("3d 4h 12m", "4h 12m", "12m", "45s")
 ===============
 */
-static char *SV_BrowserInfo (void)
+char *SV_BrowserInfo (void)
 {
 	static char	info[MAX_INFO_STRING];
 	int			secs, mins, hours, days;
@@ -1710,88 +1710,4 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 	if (svs.demofile)
 		fclose (svs.demofile);
 	memset (&svs, 0, sizeof(svs));
-}
-
-/*
-==================
-SV_GameSpyBasic, SV_GameSpyInfo, SV_GameSpyRules, SV_GameSpyPlayers
-
-The sections of a GameSpy query reply (sv_gamespy.c), as backslash-separated keys and values
-==================
-*/
-void SV_GameSpyBasic (char *out)
-{
-	cvar_t	*location;
-
-	/* The default is "0", as in the original game. */
-	location = Cvar_Get ("location", "0", 0);
-	sprintf (out, "\\gamename\\%s\\gamever\\%s\\location\\%s", "kingpin", Com_VersionString (), location->string);
-}
-
-void SV_GameSpyInfo (char *out)
-{
-	int		i;
-	cvar_t	*cv;
-	int		numplayers;
-
-	{
-	client_t	*cl;
-	char	buf[200];
-
-		numplayers = 0;
-		cv = Cvar_Get ("hostname", "0", 0);
-		sprintf (buf, "\\hostname\\%s", cv->string);
-		strcat (out, buf);
-		cv = Cvar_Get ("port", "0", 0);
-		sprintf (buf, "\\hostport\\%d", atoi (cv->string));
-		strcat (out, buf);
-		cv = Cvar_Get ("mapname", "0", 0);
-		sprintf (buf, "\\mapname\\%s", cv->string);
-		strcat (out, buf);
-		cv = Cvar_Get ("gamename", "0", 0);
-		sprintf (buf, "\\gametype\\%s", cv->string);
-		strcat (out, buf);
-		for (i=0 ; i<maxclients->value ; i++)
-		{
-			cl = &svs.clients[i];
-			if (cl->state == cs_connected || cl->state == cs_spawned)
-				numplayers++;
-		}
-		sprintf (buf, "\\numplayers\\%d", numplayers);
-		strcat (out, buf);
-		sprintf (buf, "\\maxplayers\\%d", (int)maxclients->value);
-		strcat (out, buf);
-		sprintf (buf, "\\gamemode\\%s", "openplaying");
-		strcat (out, buf);
-	}
-}
-
-void SV_GameSpyRules (char *out)
-{
-	strcpy (out, SV_BrowserInfo ());
-}
-
-void SV_GameSpyPlayers (char *out)
-{
-	int			count;
-	int			i;
-
-	count = 0;
-	for (i=0 ; i<maxclients->value ; i++)
-	{
-		client_t	*cl;
-		char		player[192];
-
-		cl = &svs.clients[i];
-		if (cl->state == cs_connected || cl->state == cs_spawned)
-		{
-			Com_sprintf (player, sizeof(player), "\\player_%d\\%s\\frags_%d\\%d\\ping_%d\\%d\\deaths_%d\\%d",
-				count, cl->name, count, cl->edict->client->ps.stats[STAT_FRAGS], count, cl->ping, count, cl->edict->client->ps.stats[22]);
-			if (svs.game_features & GMF_CLIENTTEAM)		// kpded2: the game keeps the player's team in gclient_s (game/game.h)
-				Com_sprintf (player + strlen (player), sizeof(player) - (int)strlen (player), "\\team_%d\\%d",
-					count, SV_GCLIENT_EXT (cl->edict)->team);
-			strcat (out, player);
-			count++;
-		}
-	}
 }
