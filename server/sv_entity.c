@@ -26,7 +26,9 @@ static const kp_entity_draft1_t	sv_entity_table =
 	SV_ShapeSetBall,
 	SV_ShapeClear,
 	SV_ShapeTouching,
-	SV_ShapeSweep
+	SV_ShapeSweep,
+	SV_LayoutDefine,
+	SV_LayoutSet
 };
 
 /*

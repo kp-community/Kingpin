@@ -23,9 +23,8 @@ See the GNU General Public License for more details.
 // (game/kp_entity.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the direction
 // calls' probe checklist. Likewise its eshape, touching and sweepent lines make the shape calls, a shapeprobe line runs
 // their probe checklist, and a trigger line has the game test a trigger against each player every frame, as a game
-// finds its triggers' touches. An entlayout line looks up an entity's part layout (game/kp_part_layout.h), its
-// partlayout lines set the level's layouts, its elayout lines an entity's layout number, and a layoutprobe line runs
-// its probe checklist.
+// finds its triggers' touches. Its partlayout lines define the level's layouts, its elayout lines set an entity's
+// layout number, and a layoutprobe line runs the layout calls' probe checklist.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -35,7 +34,6 @@ See the GNU General Public License for more details.
 #include "../../game/kp_move_wide.h"
 #include "../../game/kp_wide_tables.h"
 #include "../../game/kp_entity.h"
-#include "../../game/kp_part_layout.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -1638,8 +1636,8 @@ static void Scene_EntityTable (int argc, char **argv)
 {
 	Scene_Need (argc, 0, argv[2]);
 	entity_table = get_extension ? get_extension (KP_ENTITY_DRAFT1) : NULL;
-	if (entity_table && !KP_ENTITY_HAS (entity_table, ShapeSweep))
-		entity_table = NULL;		// the game uses every call up to ShapeSweep
+	if (entity_table && !KP_ENTITY_HAS (entity_table, LayoutSet))
+		entity_table = NULL;		// the game uses every call up to LayoutSet
 }
 
 // true, after printing `VERB: no table`, when the level has no entity table (no enttable line, or a server without the
@@ -1931,38 +1929,18 @@ static void Scene_ShapeProbe (int argc, char **argv)
 
 PART LAYOUTS
 
-The extension KP_DRAFT_PART_LAYOUT_1 (game/kp_part_layout.h), when the server offers it. A scene's entlayout line looks
-it up for its level, as entdir does the direction; its partlayout lines build the game's groups of a layout and set them
-(SetLayout is allowed only while the map spawns: frame-0 lines), its elayout lines set an entity's layout number, and a
-layoutprobe line runs the extension's probe checklist.
+The layout calls of the entity table (game/kp_entity.h), on a level whose enttable line looked it up. A scene's
+partlayout lines build the game's groups of a layout and define them (LayoutDefine is allowed only while the map spawns:
+frame-0 lines), its elayout lines set an entity's layout number, and a layoutprobe line runs the layout calls' probe
+checklist.
 
 ==============================================================================
 */
 
-// the server's part layout table, from the level's entlayout line, or NULL
-static const kp_part_layout_draft1_t	*playout;
-// each layout's groups as the game holds them, with room for one past the most a layout has (a call that SetLayout
-// refuses), and their counts: emptied at each level
-static kp_part_group_draft1_t	layout_groups[KP_PART_LAYOUT_MAX + 1][KP_PART_LAYOUT_GROUPS + 1];
-static int						layout_counts[KP_PART_LAYOUT_MAX + 1];
-
-// `entlayout`: the level looks up the server's part layout (game/kp_part_layout.h), as entdir does the direction: on
-// frame 0, as the map spawns, so the level declares the layout's field. A level without the line has no table
-static void Scene_LayoutTable (int argc, char **argv)
-{
-	Scene_Need (argc, 0, argv[2]);
-	playout = get_extension ? get_extension (KP_PART_LAYOUT_DRAFT1) : NULL;
-}
-
-// `VERB: no table` when the level has no part layout table (no entlayout line, or the server does not offer it): true
-// then
-static qboolean Scene_NoLayoutTable (const char *verb)
-{
-	if (playout)
-		return false;
-	(gi.dprintf) ("%s: no table\n", verb);
-	return true;
-}
+// each layout's groups as the game holds them, with room for one past the most a layout has (a call that
+// LayoutDefine refuses), and their counts: emptied at each level
+static kp_entity_layout_group_t	layout_groups[KP_ENTITY_LAYOUT_MAX + 1][KP_ENTITY_LAYOUT_GROUPS + 1];
+static int						layout_counts[KP_ENTITY_LAYOUT_MAX + 1];
 
 // an unsigned 32-bit value: decimal, or hexadecimal after 0x
 static uint32_t Scene_Unsigned (const char *s)
@@ -1978,7 +1956,7 @@ static uint32_t Scene_Unsigned (const char *s)
 }
 
 // a group from the sixteen words of a layout line: PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME
-static void Layout_Group (char **w, kp_part_group_draft1_t *g)
+static void Layout_Group (char **w, kp_entity_layout_group_t *g)
 {
 	g->parts = Scene_Unsigned (w[0]);
 	g->turn = Scene_Unsigned (w[1]);
@@ -1995,39 +1973,39 @@ static void Layout_Group (char **w, kp_part_group_draft1_t *g)
 }
 
 // `partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME`: a group appended to the game's
-// list of layout L (PARTS decimal, or hexadecimal after 0x), then SetLayout (L, list, count); `partlayout L clear`:
-// SetLayout (L, NULL, 0), and the list emptied. Then `partlayout L STATUS`; a refused call leaves the list as it was.
-// `partlayout: no table` when the level has no table
+// list of layout L (PARTS decimal, or hexadecimal after 0x), then LayoutDefine (L, list, count); `partlayout L clear`:
+// LayoutDefine (L, NULL, 0), and the list emptied. Then `partlayout L STATUS`; a refused call leaves the list as it
+// was. `partlayout: no table` when the level has no table
 static void Scene_PartLayout (int argc, char **argv)
 {
 	int		layout, *count, status;
 
 	if (argc != 5 && argc != 20)
 		Scene_Error ("not the number of words for", argv[2]);
-	layout = Scene_Int (argv[3], 0, KP_PART_LAYOUT_MAX);
+	layout = Scene_Int (argv[3], 0, KP_ENTITY_LAYOUT_MAX);
 	if (argc == 5 && strcmp (argv[4], "clear"))
 		Scene_Error ("not a part layout:", argv[4]);
-	if (Scene_NoLayoutTable (argv[2]))
+	if (Scene_NoEntityTable (argv[2]))
 		return;
 	count = &layout_counts[layout];
 	if (argc == 5)
 	{
-		status = playout->SetLayout (layout, NULL, 0);
-		if (status == KP_PART_LAYOUT_OK)
+		status = entity_table->LayoutDefine (layout, NULL, 0);
+		if (status == KP_ENTITY_OK)
 			*count = 0;
 	}
 	else
 	{
 		Layout_Group (argv + 4, &layout_groups[layout][*count]);
-		status = playout->SetLayout (layout, layout_groups[layout], *count + 1);
-		if (status == KP_PART_LAYOUT_OK)
+		status = entity_table->LayoutDefine (layout, layout_groups[layout], *count + 1);
+		if (status == KP_ENTITY_OK)
 			(*count)++;
 	}
 	(gi.dprintf) ("partlayout %d %d\n", layout, status);
 }
 
-// `elayout ENT L`: the extension's SetEntity of entity ENT, a client or not (the extension's own checks decide whether
-// it may have a number), then `elayout ENT STATUS`; `elayout: no table` when the level has no table
+// `elayout ENT L`: LayoutSet of entity ENT, a client or not (the call's own checks decide whether it may have a
+// number), then `elayout ENT STATUS`; `elayout: no table` when the level has no table
 static void Scene_EntityLayout (int argc, char **argv)
 {
 	int		ent, layout;
@@ -2035,9 +2013,9 @@ static void Scene_EntityLayout (int argc, char **argv)
 	Scene_Need (argc, 2, argv[2]);
 	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
 	layout = Scene_Int (argv[4], -65536, 65536);
-	if (Scene_NoLayoutTable (argv[2]))
+	if (Scene_NoEntityTable (argv[2]))
 		return;
-	(gi.dprintf) ("elayout %d %d\n", ent, playout->SetEntity (ent, layout));
+	(gi.dprintf) ("elayout %d %d\n", ent, entity_table->LayoutSet (ent, layout));
 }
 
 // the same as Dirprobe_Line for a check of layoutprobe
@@ -2047,17 +2025,17 @@ static void Layoutprobe_Line (const char *check, int status, int expect)
 }
 
 // the probe's group: parts 0 and the model, turned by the direction within clamps, at fixed frame 1
-static void Layoutprobe_Group (kp_part_group_draft1_t *g)
+static void Layoutprobe_Group (kp_entity_layout_group_t *g)
 {
 	memset (g, 0, sizeof(*g));
-	g->parts = KP_PART_LAYOUT_PART (0) | KP_PART_LAYOUT_MODEL;
-	g->turn = KP_PART_LAYOUT_TURN_DIRECTION;
+	g->parts = KP_ENTITY_LAYOUT_PART (0) | KP_ENTITY_LAYOUT_MODEL;
+	g->turn = KP_ENTITY_LAYOUT_TURN_DIRECTION;
 	g->yaw_factor = g->pitch_factor = 1;
 	g->yaw_min = -60;
 	g->yaw_max = 60;
 	g->pitch_min = -45;
 	g->pitch_max = 45;
-	g->frame_rule = KP_PART_LAYOUT_FRAME_FIXED;
+	g->frame_rule = KP_ENTITY_LAYOUT_FRAME_FIXED;
 	g->frame = 1;
 }
 
@@ -2075,7 +2053,7 @@ static int Layoutprobe_Room (void)
 	return KP_WIDE_TABLES_MAX_ENTRIES - 1952 - 2 * info.models - info.sounds - info.images;
 }
 
-// the values SetLayout refuses with BAD_VALUE, a check each: a member of the probe's group set to a value its rules
+// the values LayoutDefine refuses with BAD_VALUE, a check each: a member of the probe's group set to a value its rules
 // refuse
 static const struct
 {
@@ -2084,14 +2062,14 @@ static const struct
 	float		value;
 } layoutprobe_reals[] =
 {
-	{ "factor_nan", offsetof (kp_part_group_draft1_t, yaw_factor), NAN },
-	{ "factor_past", offsetof (kp_part_group_draft1_t, pitch_factor), 16.5f },
-	{ "clamp_inf", offsetof (kp_part_group_draft1_t, yaw_min), -INFINITY },
-	{ "yaw_past", offsetof (kp_part_group_draft1_t, yaw_max), 181 },
-	{ "pitch_past", offsetof (kp_part_group_draft1_t, pitch_min), -91 },
-	{ "min_above_max", offsetof (kp_part_group_draft1_t, yaw_min), 61 },
-	{ "pivot_past", offsetof (kp_part_group_draft1_t, pivot) + 2 * sizeof(float), 4097 },
-	{ "offset_nan", offsetof (kp_part_group_draft1_t, offset), NAN }
+	{ "factor_nan", offsetof (kp_entity_layout_group_t, yaw_factor), NAN },
+	{ "factor_past", offsetof (kp_entity_layout_group_t, pitch_factor), 16.5f },
+	{ "clamp_inf", offsetof (kp_entity_layout_group_t, yaw_min), -INFINITY },
+	{ "yaw_past", offsetof (kp_entity_layout_group_t, yaw_max), 181 },
+	{ "pitch_past", offsetof (kp_entity_layout_group_t, pitch_min), -91 },
+	{ "min_above_max", offsetof (kp_entity_layout_group_t, yaw_min), 61 },
+	{ "pivot_past", offsetof (kp_entity_layout_group_t, pivot) + 2 * sizeof(float), 4097 },
+	{ "offset_nan", offsetof (kp_entity_layout_group_t, offset), NAN }
 };
 static const struct
 {
@@ -2100,91 +2078,92 @@ static const struct
 	uint32_t	value;
 } layoutprobe_words[] =
 {
-	{ "parts_zero", offsetof (kp_part_group_draft1_t, parts), 0 },
-	{ "parts_past", offsetof (kp_part_group_draft1_t, parts), 0x400 },
-	{ "turn_past", offsetof (kp_part_group_draft1_t, turn), 2 },
-	{ "frame_rule_past", offsetof (kp_part_group_draft1_t, frame_rule), 2 },
-	{ "frame_past", offsetof (kp_part_group_draft1_t, frame), 65536 }
+	{ "parts_zero", offsetof (kp_entity_layout_group_t, parts), 0 },
+	{ "parts_past", offsetof (kp_entity_layout_group_t, parts), 0x400 },
+	{ "turn_past", offsetof (kp_entity_layout_group_t, turn), 2 },
+	{ "frame_rule_past", offsetof (kp_entity_layout_group_t, frame_rule), 2 },
+	{ "frame_past", offsetof (kp_entity_layout_group_t, frame), 65536 }
 };
 
-// SetLayout's refusals of the count, the groups and their values, of layout KP_PART_LAYOUT_MAX (whose entries would
-// not fit a level at the bound: the values come before the room)
+// LayoutDefine's refusals of the count, the groups and their values, of layout KP_ENTITY_LAYOUT_MAX (whose entries
+// would not fit a level at the bound: the values come before the room)
 static void Layoutprobe_Values (void)
 {
-	kp_part_group_draft1_t	g[KP_PART_LAYOUT_GROUPS + 1];
-	size_t					i;
+	kp_entity_layout_group_t	g[KP_ENTITY_LAYOUT_GROUPS + 1];
+	size_t						i;
 
-	for (i = 0; i < KP_PART_LAYOUT_GROUPS + 1; i++)
+	for (i = 0; i < KP_ENTITY_LAYOUT_GROUPS + 1; i++)
 		Layoutprobe_Group (&g[i]);
-	Layoutprobe_Line ("count_past", playout->SetLayout (KP_PART_LAYOUT_MAX, g, KP_PART_LAYOUT_GROUPS + 1),
-		KP_PART_LAYOUT_BAD_VALUE);
-	Layoutprobe_Line ("count_negative", playout->SetLayout (KP_PART_LAYOUT_MAX, g, -1), KP_PART_LAYOUT_BAD_VALUE);
-	Layoutprobe_Line ("groups_null", playout->SetLayout (KP_PART_LAYOUT_MAX, NULL, 1), KP_PART_LAYOUT_BAD_VALUE);
-	g[1].parts = KP_PART_LAYOUT_PART (0);
-	Layoutprobe_Line ("parts_shared", playout->SetLayout (KP_PART_LAYOUT_MAX, g, 2), KP_PART_LAYOUT_BAD_VALUE);
+	Layoutprobe_Line ("count_past",
+		entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, KP_ENTITY_LAYOUT_GROUPS + 1), KP_ENTITY_BAD_VALUE);
+	Layoutprobe_Line ("count_negative", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, -1), KP_ENTITY_BAD_VALUE);
+	Layoutprobe_Line ("groups_null", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, NULL, 1), KP_ENTITY_BAD_VALUE);
+	g[1].parts = KP_ENTITY_LAYOUT_PART (0);
+	Layoutprobe_Line ("parts_shared", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, 2), KP_ENTITY_BAD_VALUE);
 	for (i = 0; i < sizeof(layoutprobe_words) / sizeof(layoutprobe_words[0]); i++)
 	{
 		Layoutprobe_Group (&g[0]);
 		memcpy ((byte *)&g[0] + layoutprobe_words[i].offset, &layoutprobe_words[i].value, sizeof(uint32_t));
-		Layoutprobe_Line (layoutprobe_words[i].check, playout->SetLayout (KP_PART_LAYOUT_MAX, g, 1),
-			KP_PART_LAYOUT_BAD_VALUE);
+		Layoutprobe_Line (layoutprobe_words[i].check, entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, 1),
+			KP_ENTITY_BAD_VALUE);
 	}
 	for (i = 0; i < sizeof(layoutprobe_reals) / sizeof(layoutprobe_reals[0]); i++)
 	{
 		Layoutprobe_Group (&g[0]);
 		memcpy ((byte *)&g[0] + layoutprobe_reals[i].offset, &layoutprobe_reals[i].value, sizeof(float));
-		Layoutprobe_Line (layoutprobe_reals[i].check, playout->SetLayout (KP_PART_LAYOUT_MAX, g, 1),
-			KP_PART_LAYOUT_BAD_VALUE);
+		Layoutprobe_Line (layoutprobe_reals[i].check, entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, 1),
+			KP_ENTITY_BAD_VALUE);
 	}
 }
 
-// SetEntity's checks: the entity first (the world, -1, num_edicts, one not in use, and the world with a bad layout),
+// LayoutSet's checks: the entity first (the world, -1, num_edicts, one not in use, and the world with a bad layout),
 // then the layout (256, -1), then a layout not set and none, OK
 static void Layoutprobe_Entity (int ent, int unused)
 {
-	Layoutprobe_Line ("entity_world", playout->SetEntity (0, 1), KP_PART_LAYOUT_BAD_ENTITY);
-	Layoutprobe_Line ("entity_negative", playout->SetEntity (-1, 1), KP_PART_LAYOUT_BAD_ENTITY);
-	Layoutprobe_Line ("entity_past", playout->SetEntity (ge.num_edicts, 1), KP_PART_LAYOUT_BAD_ENTITY);
-	Layoutprobe_Line ("entity_unused", playout->SetEntity (unused, 1), KP_PART_LAYOUT_BAD_ENTITY);
-	Layoutprobe_Line ("entity_first", playout->SetEntity (0, KP_PART_LAYOUT_MAX + 1), KP_PART_LAYOUT_BAD_ENTITY);
-	Layoutprobe_Line ("entity_layout_past", playout->SetEntity (ent, KP_PART_LAYOUT_MAX + 1),
-		KP_PART_LAYOUT_BAD_LAYOUT);
-	Layoutprobe_Line ("entity_layout_negative", playout->SetEntity (ent, -1), KP_PART_LAYOUT_BAD_LAYOUT);
-	Layoutprobe_Line ("entity_not_set", playout->SetEntity (ent, KP_PART_LAYOUT_MAX), KP_PART_LAYOUT_OK);
-	Layoutprobe_Line ("entity_none", playout->SetEntity (ent, 0), KP_PART_LAYOUT_OK);
+	Layoutprobe_Line ("entity_world", entity_table->LayoutSet (0, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_negative", entity_table->LayoutSet (-1, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_past", entity_table->LayoutSet (ge.num_edicts, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_unused", entity_table->LayoutSet (unused, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_first", entity_table->LayoutSet (0, KP_ENTITY_LAYOUT_MAX + 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_layout_past", entity_table->LayoutSet (ent, KP_ENTITY_LAYOUT_MAX + 1),
+		KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("entity_layout_negative", entity_table->LayoutSet (ent, -1), KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("entity_not_set", entity_table->LayoutSet (ent, KP_ENTITY_LAYOUT_MAX), KP_ENTITY_OK);
+	Layoutprobe_Line ("entity_none", entity_table->LayoutSet (ent, 0), KP_ENTITY_OK);
 }
 
-// `layoutprobe ENT late`, of a frame after 0: SetLayout refused with NOT_NOW, before its other checks (late,
-// late_first); SetEntity of ENT still answers OK, set and then removed (entity_late)
+// `layoutprobe ENT late`, of a frame after 0: LayoutDefine refused with BAD_TIME, before its other checks (late,
+// late_first); LayoutSet of ENT still answers OK, set and then removed (entity_late)
 static void Layoutprobe_Late (int ent)
 {
-	kp_part_group_draft1_t	g;
-	int						set;
+	kp_entity_layout_group_t	g;
+	int							set;
 
 	Layoutprobe_Group (&g);
-	Layoutprobe_Line ("late", playout->SetLayout (1, &g, 1), KP_PART_LAYOUT_NOT_NOW);
-	Layoutprobe_Line ("late_first", playout->SetLayout (0, NULL, KP_PART_LAYOUT_GROUPS + 1), KP_PART_LAYOUT_NOT_NOW);
-	set = playout->SetEntity (ent, 1);
+	Layoutprobe_Line ("late", entity_table->LayoutDefine (1, &g, 1), KP_ENTITY_BAD_TIME);
+	Layoutprobe_Line ("late_first", entity_table->LayoutDefine (0, NULL, KP_ENTITY_LAYOUT_GROUPS + 1),
+		KP_ENTITY_BAD_TIME);
+	set = entity_table->LayoutSet (ent, 1);
 	Probe_Result ("layoutprobe", "entity_late", set,
-		set == KP_PART_LAYOUT_OK && playout->SetEntity (ent, 0) == KP_PART_LAYOUT_OK);
+		set == KP_ENTITY_OK && entity_table->LayoutSet (ent, 0) == KP_ENTITY_OK);
 }
 
-// `layoutprobe ENT`, of frame 0 on a level whose lines set no layout before it: the extension's checklist, one line for
-// each check in the order of the header's rules (each call that must be refused changes nothing). SetLayout: layouts
-// 0, 256 and -1, and 0 with a NULL group and a count past the most (BAD_LAYOUT first); Layoutprobe_Values' refusals;
-// layout 255 (room: NO_ROOM when the level's tables leave fewer than 256 entries, as wide tables declared at the bound
-// do, else OK) and its emptying (empty); layout 1 (set_ok: NO_ROOM when they leave fewer than 2) and its emptying
-// (clear_ok); then Layoutprobe_Entity. `layoutprobe ENT late`: Layoutprobe_Late. ENT is an entity in use, and ends with
-// no layout number; the level ends with no layout. `layoutprobe: no table` when the level has no table
+// `layoutprobe ENT`, of frame 0 on a level whose lines set no layout before it: the layout calls' checklist, one line
+// for each check in the order of the header's rules (each call that must be refused changes nothing). LayoutDefine:
+// layouts 0, 256 and -1, and 0 with a NULL group and a count past the most (BAD_LAYOUT first); Layoutprobe_Values'
+// refusals; layout 255 (room: NO_ROOM when the level's tables leave fewer than 256 entries, as wide tables declared at
+// the bound do, else OK) and its emptying (empty); layout 1 (set_ok: NO_ROOM when they leave fewer than 2) and its
+// emptying (clear_ok); then Layoutprobe_Entity. `layoutprobe ENT late`: Layoutprobe_Late. ENT is an entity in use, and
+// ends with no layout number; the level ends with no layout. `layoutprobe: no table` when the level has no table
 static void Scene_LayoutProbe (int argc, char **argv)
 {
-	kp_part_group_draft1_t	g;
-	int						ent, room;
+	kp_entity_layout_group_t	g;
+	int							ent, room;
 
 	if (argc != 4 && (argc != 5 || strcmp (argv[4], "late")))
 		Scene_Error ("not the words for", argv[2]);
 	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
-	if (Scene_NoLayoutTable (argv[2]))
+	if (Scene_NoEntityTable (argv[2]))
 		return;
 	if (argc == 5)
 	{
@@ -2193,17 +2172,18 @@ static void Scene_LayoutProbe (int argc, char **argv)
 	}
 	Layoutprobe_Group (&g);
 	room = Layoutprobe_Room ();
-	Layoutprobe_Line ("layout_zero", playout->SetLayout (0, &g, 1), KP_PART_LAYOUT_BAD_LAYOUT);
-	Layoutprobe_Line ("layout_past", playout->SetLayout (KP_PART_LAYOUT_MAX + 1, &g, 1), KP_PART_LAYOUT_BAD_LAYOUT);
-	Layoutprobe_Line ("layout_negative", playout->SetLayout (-1, &g, 1), KP_PART_LAYOUT_BAD_LAYOUT);
-	Layoutprobe_Line ("layout_first", playout->SetLayout (0, NULL, KP_PART_LAYOUT_GROUPS + 1),
-		KP_PART_LAYOUT_BAD_LAYOUT);
+	Layoutprobe_Line ("layout_zero", entity_table->LayoutDefine (0, &g, 1), KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("layout_past", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX + 1, &g, 1),
+		KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("layout_negative", entity_table->LayoutDefine (-1, &g, 1), KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("layout_first", entity_table->LayoutDefine (0, NULL, KP_ENTITY_LAYOUT_GROUPS + 1),
+		KP_ENTITY_BAD_LAYOUT);
 	Layoutprobe_Values ();
-	Layoutprobe_Line ("room", playout->SetLayout (KP_PART_LAYOUT_MAX, &g, 1),
-		room > KP_PART_LAYOUT_MAX ? KP_PART_LAYOUT_OK : KP_PART_LAYOUT_NO_ROOM);
-	Layoutprobe_Line ("empty", playout->SetLayout (KP_PART_LAYOUT_MAX, NULL, 0), KP_PART_LAYOUT_OK);
-	Layoutprobe_Line ("set_ok", playout->SetLayout (1, &g, 1), room > 1 ? KP_PART_LAYOUT_OK : KP_PART_LAYOUT_NO_ROOM);
-	Layoutprobe_Line ("clear_ok", playout->SetLayout (1, NULL, 0), KP_PART_LAYOUT_OK);
+	Layoutprobe_Line ("room", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, &g, 1),
+		room > KP_ENTITY_LAYOUT_MAX ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Layoutprobe_Line ("empty", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, NULL, 0), KP_ENTITY_OK);
+	Layoutprobe_Line ("set_ok", entity_table->LayoutDefine (1, &g, 1), room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Layoutprobe_Line ("clear_ok", entity_table->LayoutDefine (1, NULL, 0), KP_ENTITY_OK);
 	Layoutprobe_Entity (ent, Scene_Unused (argv[2]));
 }
 
@@ -2573,7 +2553,6 @@ static const struct
 	{ "sweepent", Scene_SweepEntity },
 	{ "pangles", Scene_PlayerAngles },
 	{ "shapeprobe", Scene_ShapeProbe },
-	{ "entlayout", Scene_LayoutTable },
 	{ "partlayout", Scene_PartLayout },
 	{ "elayout", Scene_EntityLayout },
 	{ "layoutprobe", Scene_LayoutProbe },
@@ -2957,7 +2936,6 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	int		i;
 
 	entity_table = NULL;	// until the level's enttable line
-	playout = NULL;			// until the level's entlayout line
 	memset (layout_counts, 0, sizeof(layout_counts));
 	gi.FreeTags (TAG_LEVEL);
 	numbounds = 0;		// the server's blocks were level memory
@@ -3089,7 +3067,6 @@ static void Game_Shutdown (void)
 	wtab = NULL;
 	mvals = NULL;
 	entity_table = NULL;
-	playout = NULL;
 	level_wide = false;
 	level_tables = false;
 }

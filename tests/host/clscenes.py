@@ -5398,15 +5398,15 @@ def kpnp_shape_hostile_kind() -> Scene:
     return s
 
 
-# ---- an entity's part layout over KPNP (game/kp_part_layout.h) ----
-# The stub game looks the extension up from a scene line as the level spawns (sv 0 entlayout), sets the level's layouts
+# ---- an entity's part layout over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), sets the level's layouts
 # with partlayout lines (sv 0 partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME, a group
 # appended to layout L) and gives an entity its layout number with elayout. The client lists the scene's entries of an
 # entity with host_parts N origin (tests/host/client.c): the part's number as KP_SceneEntity gives it (the entity's own
 # model -1, the attached money bag -3), its origin and angles in tenths and the frame it is drawn at. The generated data
 # has no player model, so a custom player (model 255) draws only its attached model and the server models in its parts.
 #
-# The expected lines come from the pose game/kp_part_layout.h defines ("The pose"), worked out below by Body.draw
+# The expected lines come from the pose game/kp_entity.h defines ("The pose"), worked out below by Body.draw
 # from the same groups the scene lines send. For an entity drawn at origin O with angles A and the frame E of
 # AngleVectors (pitch, yaw, -roll) (x forward, y left, z up), scale 0 (the model neither grown nor lifted):
 # - the local turn of a group that turns by the direction: the direction's forward vector, along E's axes as (f, l, u):
@@ -5488,8 +5488,8 @@ def tenths(v: float) -> float:
 
 @dataclass(frozen=True)
 class Group:
-    """one group of a layout (kp_part_group_draft1_t): the parts it holds (a mask), how it turns, its pivot and offset,
-    and the frame its model parts and the entity's own model are drawn at (the entity's, or fixed)"""
+    """one group of a layout (kp_entity_layout_group_t): the parts it holds (a mask), how it turns, its pivot and
+    offset, and the frame its model parts and the entity's own model are drawn at (the entity's, or fixed)"""
 
     parts: int
     turn: int = 0  # 0 as the entity, 1 by the direction
@@ -5623,7 +5623,6 @@ def layout_lines(s: Scene, layouts: dict[int, tuple[Group, ...]]) -> None:
     """the level's frame-0 lines that look the extension up (so that the level declares its table and field) and set
     each layout's groups"""
     s.sv(0, "enttable")
-    s.sv(0, "entlayout")
     for number, groups in layouts.items():
         for g in groups:
             s.sv(0, "partlayout", number, *g.words())
@@ -5663,7 +5662,7 @@ def kpnp_part_layout() -> Scene:
     0; its layout holds the model (as the entity) and part 0 (turn by the direction, factors 1 and 1, pivot 8
     ahead). Entity 6 is a custom player like entity 4 whose layout holds part 7 alone (as the entity, fixed frame 1,
     offset 8 ahead and 4 down), so that its other parts and its money bag are drawn as the client draws a custom
-    player without a layout. The prints are the pose of game/kp_part_layout.h worked out by Body.draw above. Sampled
+    player without a layout. The prints are the pose of game/kp_entity.h worked out by Body.draw above. Sampled
     at host frames 70 (no direction: the groups that turn by it do not turn, so the parts of entity 4 sit at the
     entity's angles, 8 ahead and 4 down of the origin, parts 0 and 2 and the model at the entity's frame, 3 and 2,
     part 7 at frame 1 and the money bag at frame 0), 150 (the direction yaw 90, pitch 30 given at frame 12: entity

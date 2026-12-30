@@ -21,6 +21,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // One table holds every call a game library makes about one of its entities beyond the game interface:
 //   direction   a yaw and a pitch of the entity's own, sent to KPNP clients beside its angles
 //   shape       a collision shape of the entity's own, a box that turns with it or a ball, in place of its upright box
+//   layout      groups of an entity's parts, each drawn with its own turn, pivot, offset and frame
 //
 // The file is written to be copied into a game library's sources unchanged, with kp_ext.h and kp_collision.h beside
 // it (kp_collision.h only for the record ShapeSweep fills: a library need not use KP_DRAFT_COLLISION_1). Its comments
@@ -55,12 +56,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Terms. A good entity: a number from 1 to the library's num_edicts - 1, below MAX_EDICTS, whose entity is in use.
 //
-// Lifetime. A direction or a shape lasts until the group's Clear, until the entity is no longer in use at the end of
-// a game frame (the server checks after the library's RunFrame), or until a level starts or a saved game is loaded.
-// Every level starts with none and nothing is saved: after a load the library gives them again. The server checks
-// only after the frames it runs as game frames, not after the frames that settle a level as it starts or loads. So a
-// library that frees an entity and uses its number again before the next check clears or sets that number's
-// direction and shape itself.
+// Lifetime. A direction, a shape or a layout number lasts until the group's Clear (for the layout number, until
+// LayoutSet (entity, 0)), until the entity is no longer in use at the end of a game frame (the server checks after the
+// library's RunFrame), or until a level starts or a saved game is loaded. Every level starts with none and nothing is
+// saved: after a load the library gives them again. The server checks only after the frames it runs as game frames,
+// not after the frames that settle a level as it starts or loads. So a library that frees an entity and uses its
+// number again before the next check clears or sets that number's direction, shape and layout number itself.
 //
 // KPNP fields. Each group below names fields the server sends to KPNP clients. The server declares them on each level
 // whose classes it declares after the library's first lookup of the name since the library was loaded (a lookup in a
@@ -213,21 +214,130 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Without the calls: the library's entities collide as their boxes, it tests a trigger's box itself, and it moves its
 // entities with gi.trace.
 //
+// ---- Part layout ----
+//
+// A client draws every model of an entity at the entity's origin and angles, with the entity's frame. A library can
+// define, for each level, layouts that split an entity's parts into groups, each drawn with a turn, a pivot, an offset
+// and a frame of its own, and give an entity a layout's number; the server sends both to KPNP clients. A group that
+// turns by the direction turns by what DirectionSet gives; with no direction set it turns as the entity.
+//
+// What a layout is: layout L, from 1 to KP_ENTITY_LAYOUT_MAX, is a list of up to KP_ENTITY_LAYOUT_GROUPS groups. A
+// group names a set of the entity's parts (its mask: model parts 0 to 7, the entity's own model, the models drawn with
+// it by its flags) and says how they are drawn:
+//  - a turn: the entity's angles, or the entity's direction as seen from the entity's own frame, times a yaw and a
+//    pitch factor, each held within a clamp;
+//  - a pivot the group turns about and an offset it is moved by, both in the entity's frame;
+//  - a frame rule for its model parts and the entity's own model: the entity's frame, or a fixed frame.
+// Each entity carries a layout number, 0 for none.
+//
+// The contract: a client that draws by layouts draws each group with the pose below, in numbers, given the entity's
+// drawn origin, angles, scale and direction. What stays the client's own, described here for information only: how it
+// draws an entity without a layout and a model no group holds, the offset and pitch of the model RF2_MONEYBAG draws,
+// the frames of attached models, the effects it draws at a part, and the lighting.
+//
+// The entity's frame is the shape's (above): x forward, y left, z up. Lengths are in the model's units.
+//
+// The pose of a group, for an entity drawn at origin O, angles A, scale value s (0 to 2, 0 normal) and frame E (its
+// axes as above). A model is drawn grown by k = 1 + s and lifted by L = (0, 0, 24 s) in its own frame before it is
+// placed: a model point q lies at O + k E (q + L).
+//  - The local turn, a yaw y and a pitch p in degrees: (0, 0) for KP_ENTITY_LAYOUT_TURN_ENTITY, and for
+//    KP_ENTITY_LAYOUT_TURN_DIRECTION when the entity has no direction. Otherwise the direction's forward vector,
+//    AngleVectors (direction pitch, direction yaw, 0), taken along E's axes as (f, l, u):
+//    y = atan2 (l, f) and p = -atan2 (u, sqrt (f * f + l * l)), in degrees. When f * f + l * l is below 1e-6 (the
+//    direction along E's up axis), y is the yaw of the direction's line (its yaw, turned half a turn when its pitch is
+//    beyond 90 either way) less the entity's, taken to -180 to 180. For an entity with pitch and roll 0 this is y = the
+//    direction's yaw less the entity's, taken to -180 to 180, and p = the direction's pitch, after a direction pitched
+//    beyond 90 either way is taken as the same line (pitch 180 less it, or -180 less it, with the yaw turned half a
+//    turn). Then y = clamp (yaw_factor * y, yaw_min, yaw_max) and p = clamp (pitch_factor * p, pitch_min, pitch_max):
+//    a product past a clamp is held by it, never wrapped.
+//  - The group's frame G: the frame of the model angles (p, y, 0) taken in E (each of its axes' components applied to
+//    E's axes). The group's angles are G's model angles, their pitch from -90 to 90.
+//  - The group's origin: O + k (E (pivot + offset + L) - G (pivot + L)), so a point q of a model of the group lies at
+//    O + k (E (pivot + offset + L) + G (q - pivot)). With no turn (y and p both 0) the origin is O + k E offset and the
+//    angles are A exactly.
+//  - The frame, for the group's model parts and the entity's own model: KP_ENTITY_LAYOUT_FRAME_ENTITY draws the
+//    entity's frame, lerped and animated as the entity's; KP_ENTITY_LAYOUT_FRAME_FIXED draws frame, not lerped and not
+//    animated. A fixed frame the model does not have is drawn as such a frame sent by the server is. The attached
+//    models take the group's origin and angles and keep the client's own frames. A server model in a part of an entity
+//    whose model index is 255 is drawn with no animation request, whatever the rule.
+//  - Precision: a client draws the pose to float rounding; it is exact only where this text says so (no turn gives A).
+//    A pitch factor other than 1 can turn the group half a turn as the direction crosses E's up axis; the clamps are
+//    the remedy. An origin or angle of the pose that is not a finite number gives the entity's pose.
+// So a factor of 1 with open clamps points the group's forward axis along the direction for any tilt of the entity, and
+// the pivot stays where the entity's frame puts it whatever the turn.
+//
+// Which parts: a part is in at most one group of a layout. A model whose part no group holds is drawn as the client
+// draws it without a layout (the client's own; for an entity whose model index is not 255, at the entity's pose and
+// frame). The colour shell is drawn with the pose and frame rule of the model it covers.
+//
+// LayoutDefine (layout, groups, count): layout number layout holds the count groups at groups.
+//   BAD_TIME     the call is not made within the level's SpawnEntities (a loaded game's included)
+//   BAD_LAYOUT   layout not from 1 to KP_ENTITY_LAYOUT_MAX
+//   BAD_VALUE    count not from 0 to KP_ENTITY_LAYOUT_GROUPS; groups NULL with count above 0; a group's parts 0, with a
+//                bit outside KP_ENTITY_LAYOUT_ALL, or naming a part another group of the call names; turn or frame_rule
+//                above its largest value; a factor, clamp, pivot or offset value not a finite number; a factor outside
+//                -KP_ENTITY_LAYOUT_MAX_FACTOR to KP_ENTITY_LAYOUT_MAX_FACTOR; yaw_min or yaw_max outside -180 to 180,
+//                pitch_min or pitch_max outside -90 to 90, or a min above its max; a pivot or offset coordinate outside
+//                -KP_ENTITY_LAYOUT_MAX_LENGTH to KP_ENTITY_LAYOUT_MAX_LENGTH; frame above KP_ENTITY_LAYOUT_MAX_FRAME
+//                (whatever the frame rule)
+//   NO_ROOM      with this layout the level's KPNP tables would hold more than 65536 entries in all, or more than
+//                4194304 bytes of values at the time of the call (KP-RFC 0003, Section 4.5's defaults, which this
+//                engine's client states). The layouts' table takes one entry more than the highest layout defined and
+//                128 bytes a group; the other tables' entries are as kp_wide_tables.h counts them. Names registered
+//                after the call can still take the level past the bytes bound with the layouts; a layout that is then
+//                not sent is drawn by KPNP clients as none
+//   OK           the layout holds the groups as given, no value rounded; count 0 empties it, and is never refused for
+//                room
+// Once a layout is defined, a later DeclareTables (KP_DRAFT_WIDE_TABLES_1) in the same SpawnEntities counts the
+// layouts' table's entries too, and refuses tables that would take the level past the bound with them.
+// LayoutSet (entity, layout): the entity carries the layout number layout, at any time of the level.
+//   BAD_ENTITY   not a good entity
+//   BAD_LAYOUT   layout not from 0 to KP_ENTITY_LAYOUT_MAX
+//   OK           done; 0 removes the number. A number whose layout is not defined, or empty, is drawn as none
+//
+// The layouts last for the level. Every level, a loaded game's too, starts with none, and they can be defined only
+// during its SpawnEntities, so a loaded game's SpawnEntities defines them again; the library sets its entities' numbers
+// after it reads the level.
+//
+// The level table and the field (KP-RFC 0003):
+//  - The level table "KP_part_layouts": entries 0 to the highest layout defined, at most 256, each value at most 1280
+//    bytes. This server declares it on a level where a layout is defined, with as many entries as the highest needs.
+//    Entry L is layout L's text: for each group in order, sixteen words of eight lowercase hexadecimal digits, most
+//    significant first: parts, turn, yaw_factor, pitch_factor, yaw_min, yaw_max, pitch_min, pitch_max, pivot x, y, z,
+//    offset x, y, z, frame_rule, frame. An integer is the word's value, a real the IEEE 754 binary32 bits of its value.
+//    Entry 0 and every layout not defined are empty. A receiver takes an entry only when its length is a whole number
+//    of groups from 1 to 10, every byte is 0 to 9 or a to f, and the groups it holds obey LayoutDefine's rules; any
+//    other entry is "no layout" for the entities that name it, never a protocol error.
+//  - The field "KP_part_layout", in kp.entity: an integer from 0 to 255, the entity's layout number, 0 none; a value
+//    above 255 is one a receiver need not hold (KP-RFC 0003, Section 5.6). This server declares it as an unsigned
+//    integer of encoding 0 with no divisor, set or not. Baselines carry none.
+// An entity whose number's entry is empty, refused or not yet arrived is drawn as with no layout: neither side waits
+// for a TABLESET (KP-RFC 0003, Section 7.5). This engine's client binds a table of that name only when it has 256
+// entries or fewer, and only the first of that name in a level; it leaves any other unbound (no layouts in that level)
+// and closes no connection for it. The table's name fixes its text's form and meaning: a change to either takes a new
+// name. Protocol 32 clients and KPNP clients that do not read the table and the field draw each entity whole.
+//
+// Advice (not part of the contract): a library that sets the direction of an entity the player steers sets the
+// direction the player looks along in the world (the view with the tilt the view is drawn with), so that other clients
+// draw the entity as the player's own client does.
+//
+// Without the calls: the library's entities are drawn whole, every model at the entity's origin, angles and frame.
+//
 // ---- Other rules ----
 //
 // KPNP. The name "KP_DRAFT_ENTITY_1" is not listed in a KPNP HELLO: it is a game-interface extension that defines field
-// names under the project's prefix, and KPNP needs no extension for such names (KP-RFC 0003, Section 4.7). A server
-// closes no connection for it.
-// A game host can carry the extension: the calls take integers, floats and pointers to the library's own floats and
-// result, and hand the library no pointer into server memory. The host answers them by forwarding each call to the
-// server; a host that forwards some groups and not others fills the others with calls that answer UNAVAILABLE, and a
-// host that forwards none gives NULL for the name.
+// and table names under the project's prefix, and KPNP needs no extension for such names (KP-RFC 0003, Section 4.7). A
+// server closes no connection for it.
+// A game host can carry the extension: the calls take integers, floats and pointers to the library's own floats,
+// records (LayoutDefine's groups, at most 640 bytes) and result, and hand the library no pointer into server memory.
+// The host answers them by forwarding each call to the server; a host that forwards some groups and not others fills
+// the others with calls that answer UNAVAILABLE, and a host that forwards none gives NULL for the name.
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); kp_collision.h for ShapeSweep's result record.
 // Conformance: the engine's unit tests unit.sventity (the table's name, size and every call's presence, and each member
-// reaching its call), unit.sventdir (every status of the direction calls, in the order given) and unit.entshape (every
-// status of the shape calls, in the order given); the engine's test game (tests/game/game.c: its dirprobe and
-// shapeprobe lines make each call with each value it refuses), in the server scenarios kpnp_entity_direction and
-// entity_shape.
+// reaching its call), unit.sventdir, unit.entshape and unit.svpartlayout (every status of the direction, shape and
+// layout calls, in the order given); the engine's test game (tests/game/game.c: its dirprobe, shapeprobe and
+// layoutprobe lines make each call with each value it refuses), in the server scenarios kpnp_entity_direction,
+// entity_shape and part_layout.
 
 #ifndef KP_ENTITY_H
 #define KP_ENTITY_H
@@ -250,8 +360,43 @@ extern "C" {
 #define KP_ENTITY_BAD_VALUE			2	// a NULL pointer, or a value outside its range
 #define KP_ENTITY_BAD_SOLID			3	// ShapeTouching, ShapeSweep: the entity is SOLID_BSP
 #define KP_ENTITY_UNAVAILABLE		4	// the server does not serve the call
+#define KP_ENTITY_NO_ROOM			5	// LayoutDefine: the level's KPNP tables would pass their bounds
+#define KP_ENTITY_BAD_LAYOUT		6	// a layout number out of range
+#define KP_ENTITY_BAD_TIME			7	// LayoutDefine outside the level's SpawnEntities
 
 #define KP_ENTITY_SHAPE_MAX			4096	// each length of a shape within this of 0, in units
+
+#define KP_ENTITY_LAYOUT_MAX		255		// layouts 1 to 255; 0 is "none"
+#define KP_ENTITY_LAYOUT_GROUPS		10		// groups in a layout, at most
+#define KP_ENTITY_LAYOUT_MAX_FACTOR	16.0f	// a factor lies from -16 to 16
+#define KP_ENTITY_LAYOUT_MAX_LENGTH	4096.0f	// a pivot's or offset's coordinate lies from -4096 to 4096
+#define KP_ENTITY_LAYOUT_MAX_FRAME	65535u	// a fixed frame lies from 0 to 65535
+
+// the parts a group's mask names
+#define KP_ENTITY_LAYOUT_PART(n)	(1u << (n))	// model part n, 0 to 7 (for model index 255, part 3 is the weapon)
+#define KP_ENTITY_LAYOUT_MODEL		(1u << 8)	// the entity's own model (its model index, when it is not 255)
+#define KP_ENTITY_LAYOUT_ATTACHED	(1u << 9)	// the models the engine draws with the entity by its flags
+												// (RF2_MONEYBAG, EF_POWERSCREEN)
+#define KP_ENTITY_LAYOUT_ALL		0x3ffu
+
+#define KP_ENTITY_LAYOUT_TURN_ENTITY	0u	// the entity's angles
+#define KP_ENTITY_LAYOUT_TURN_DIRECTION	1u	// the entity's direction, by factors and clamps
+#define KP_ENTITY_LAYOUT_FRAME_ENTITY	0u	// the entity's frame, lerped as the entity's
+#define KP_ENTITY_LAYOUT_FRAME_FIXED	1u	// frame, not lerped
+
+// a group of a layout, as LayoutDefine reads it
+typedef struct kp_entity_layout_group_s
+{
+	uint32_t	parts;			// KP_ENTITY_LAYOUT_PART (n), _MODEL, _ATTACHED
+	uint32_t	turn;			// KP_ENTITY_LAYOUT_TURN_*
+	float		yaw_factor, pitch_factor;
+	float		yaw_min, yaw_max;		// degrees, -180 to 180
+	float		pitch_min, pitch_max;	// degrees, -90 to 90
+	float		pivot[3];		// in the entity's frame: x forward, y left, z up
+	float		offset[3];
+	uint32_t	frame_rule;		// KP_ENTITY_LAYOUT_FRAME_*
+	uint32_t	frame;			// KP_ENTITY_LAYOUT_FRAME_FIXED's frame
+} kp_entity_layout_group_t;
 
 // the table GetExtension (KP_ENTITY_DRAFT1) returns. New calls are added at the end only
 typedef struct kp_entity_draft1_s
@@ -267,6 +412,8 @@ typedef struct kp_entity_draft1_s
 	int32_t		(KP_EXT_CALL *ShapeTouching) (int32_t entity, int32_t other, int32_t *touching);
 	int32_t		(KP_EXT_CALL *ShapeSweep) (int32_t entity, const float *end, int32_t contentmask,
 					kp_trace_draft1_t *out);
+	int32_t		(KP_EXT_CALL *LayoutDefine) (int32_t layout, const kp_entity_layout_group_t *groups, int32_t count);
+	int32_t		(KP_EXT_CALL *LayoutSet) (int32_t entity, int32_t layout);
 } kp_entity_draft1_t;
 
 // whether the server's table (not NULL) has the call (a member's name): its pointer lies within the table's size
@@ -284,6 +431,23 @@ KP_ENTITY_CHECK (table_shape_set_ball, offsetof (kp_entity_draft1_t, ShapeSetBal
 KP_ENTITY_CHECK (table_shape_clear, offsetof (kp_entity_draft1_t, ShapeClear) == 5 * sizeof(void *));
 KP_ENTITY_CHECK (table_shape_touching, offsetof (kp_entity_draft1_t, ShapeTouching) == 6 * sizeof(void *));
 KP_ENTITY_CHECK (table_shape_sweep, offsetof (kp_entity_draft1_t, ShapeSweep) == 7 * sizeof(void *));
+KP_ENTITY_CHECK (table_layout_define, offsetof (kp_entity_draft1_t, LayoutDefine) == 8 * sizeof(void *));
+KP_ENTITY_CHECK (table_layout_set, offsetof (kp_entity_draft1_t, LayoutSet) == 9 * sizeof(void *));
+
+// and of the layout group, 64 bytes on every platform
+KP_ENTITY_CHECK (group_size, sizeof (kp_entity_layout_group_t) == 64);
+KP_ENTITY_CHECK (group_parts, offsetof (kp_entity_layout_group_t, parts) == 0);
+KP_ENTITY_CHECK (group_turn, offsetof (kp_entity_layout_group_t, turn) == 4);
+KP_ENTITY_CHECK (group_yaw_factor, offsetof (kp_entity_layout_group_t, yaw_factor) == 8);
+KP_ENTITY_CHECK (group_pitch_factor, offsetof (kp_entity_layout_group_t, pitch_factor) == 12);
+KP_ENTITY_CHECK (group_yaw_min, offsetof (kp_entity_layout_group_t, yaw_min) == 16);
+KP_ENTITY_CHECK (group_yaw_max, offsetof (kp_entity_layout_group_t, yaw_max) == 20);
+KP_ENTITY_CHECK (group_pitch_min, offsetof (kp_entity_layout_group_t, pitch_min) == 24);
+KP_ENTITY_CHECK (group_pitch_max, offsetof (kp_entity_layout_group_t, pitch_max) == 28);
+KP_ENTITY_CHECK (group_pivot, offsetof (kp_entity_layout_group_t, pivot) == 32);
+KP_ENTITY_CHECK (group_offset, offsetof (kp_entity_layout_group_t, offset) == 44);
+KP_ENTITY_CHECK (group_frame_rule, offsetof (kp_entity_layout_group_t, frame_rule) == 56);
+KP_ENTITY_CHECK (group_frame, offsetof (kp_entity_layout_group_t, frame) == 60);
 
 #ifdef __cplusplus
 }

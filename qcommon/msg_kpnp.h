@@ -138,7 +138,7 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them KP_part_layouts
-// (game/kp_part_layout.h), whose entries are the level's part layouts, not configuration strings: MSG_KpnpTables and
+// (game/kp_entity.h), whose entries are the level's part layouts, not configuration strings: MSG_KpnpTables and
 // MSG_KpnpTableOf do not give it.
 // the descriptions as the server declares them, the models, sounds, images and model skins at sizes[RT_MODELS ..
 // RT_MODELSKINS] entries (the model skins at the models'; NULL for protocol 32's sizes), then KP_part_layouts with

@@ -60,7 +60,7 @@ static const kpnp_table_desc msgk_table_descs[] = {MSGK_TABLES (MSGK_TABLE_DESC)
 
 #define	MSGK_NUM_TABLES	((int)MSGK_COUNT (msgk_tables))
 
-// KP_part_layouts (game/kp_part_layout.h): the level's part layouts, entry L layout L's text. It is no configuration
+// KP_part_layouts (game/kp_entity.h): the level's part layouts, entry L layout L's text. It is no configuration
 // string table (first -1), so it is not one of msgk_tables; a level declares it with the entries its layouts take
 static const msgk_table_t msgk_layout_table =
 	{MSGK_T_PART_LAYOUTS, "KP_part_layouts", -1, PL_TABLE_ENTRIES, PL_TEXT_MAX, 0};

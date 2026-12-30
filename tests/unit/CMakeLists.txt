@@ -108,8 +108,8 @@ kp_unit_test(sventity ../../server/sv_entity.c)
 kp_unit_test(sventdir ../../server/sv_entdir.c ../../server/sv_ext.c)
 # an entity's own shape for game libraries (sv_entshape.c): the calls' checks and statuses, with the registry
 kp_unit_test(entshape ../../server/sv_entshape.c ../../server/sv_collision.c ../../server/sv_ext.c)
-# an entity's part layout: the engine's record and its rules and text (partlayout.c), and the game library's table
-# (sv_partlayout.c) with the registry and a settable budget (fakes_partlayout.c)
+# an entity's part layout: the engine's record and its rules and text (partlayout.c), and the layout calls for game
+# libraries (sv_partlayout.c) with the extensions' entity check (sv_ext.c) and a settable budget (fakes_partlayout.c)
 kp_unit_test(partlayout ../../qcommon/partlayout.c)
 kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_ext.c ../../qcommon/partlayout.c
 	fakes_partlayout.c)

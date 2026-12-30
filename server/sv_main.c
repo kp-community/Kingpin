@@ -1607,7 +1607,6 @@ static void SV_RegisterExtensions (void)
 	SV_MoveWideRegister ();
 	SV_WideTablesRegister ();
 	SV_EntityRegister ();
-	SV_PartLayoutRegister ();
 }
 
 /*

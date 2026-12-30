@@ -422,7 +422,7 @@ typedef struct
 								// the entity was not lerped, as centity_t's prev)
 } centdir_t;
 extern	centdir_t	cl_entdirs[MAX_EDICTS];	// kept by CL_EntityLink; protocol 32 frames carry none
-// each entity's part layout number (game/kp_part_layout.h) in its last frame, 0 none: kept by CL_EntityLink (a change
+// each entity's part layout number (game/kp_entity.h) in its last frame, 0 none: kept by CL_EntityLink (a change
 // takes effect at once); protocol 32 frames carry none
 extern	byte		cl_entlayouts[MAX_EDICTS];
 
@@ -842,7 +842,7 @@ void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequenc
 void CL_KpnpConsole (const char *text);		// a console command to the server
 void CL_KpnpUserinfo (const char *info);
 void CL_KpnpDisconnect (void);				// closes the connection and the attempt
-// the level's part layout number layout (game/kp_part_layout.h) and its group count; NULL, with count 0, for 0, a
+// the level's part layout number layout (game/kp_entity.h) and its group count; NULL, with count 0, for 0, a
 // number outside 0 to 255, or one whose entry is empty, refused or not yet arrived (cl_kpnpstate.c; none without
 // libkpnp)
 const partgroup_t *CL_PartLayout (int layout, int *count);

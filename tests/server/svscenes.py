@@ -3966,6 +3966,7 @@ ENTITY_FIELD_FORMS = (
     ("KP_direction.set", "0.0.0"),
     ("KP_shape.kind", "0.0.0"),
     *((f"KP_shape.{name}", "0.1.8") for name in ("mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z")),
+    ("KP_part_layout", "0.0.0"),
 )
 ENTITY_FIELDS = " ".join(
     f"end-{len(ENTITY_FIELD_FORMS) - i}={name}:{form}" for i, (name, form) in enumerate(ENTITY_FIELD_FORMS)
@@ -4040,14 +4041,14 @@ def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, in
 
 @scenario
 def kpnp_entity_direction() -> Scenario:
-    """A KPNP client and a protocol 32 client play three levels. On the first the stub game has not looked up the
-    entity extension: the entity class has no field under the project's prefix, and its dir and dirprobe lines print
-    that there is no table. The second level's game looks the table up as the map spawns: the entity class ends with
-    the direction's fields, KP_direction.y, .x and .set, and then the shape's; every check of the probe answers as the
-    extension's rules say; the KPNP client is sent each direction the game sets (the probe's 725 reads 5 within one
-    16-bit step), its change and its clear, and an entity the game frees and spawns again in the next frame has none.
-    On the third level the fields are still declared and no entity keeps a direction. The protocol 32 client is sent
-    what kpnp_entity_direction_none sends it (the same wire hash)."""
+    """A KPNP client and a protocol 32 client play three levels. On the first the stub game has not looked up the entity
+    extension: the entity class has no field under the project's prefix, and its dir and dirprobe lines print that there
+    is no table. The second level's game looks the table up as the map spawns: the entity class ends with the
+    direction's fields, KP_direction.y, .x and .set, then the shape's and the part layout's; every check of the probe
+    answers as the extension's rules say; the KPNP client is sent each direction the game sets (the probe's 725 reads 5
+    within one 16-bit step), its change and its clear, and an entity the game frees and spawns again in the next frame
+    has none. On the third level the fields are still declared and no entity keeps a direction. The protocol 32 client
+    is sent what kpnp_entity_direction_none sends it (the same wire hash)."""
     s = new(kpnp_entity_direction, 14000)
     a, b, c = entity_direction_play(s, direction=True)
     s.expect_con("dir: no table")
@@ -4233,17 +4234,17 @@ def trace_line(end: str, said: str) -> str:
 
 @scenario
 def entity_shape() -> Scenario:
-    """A KPNP client plays three levels. On the first the stub game has not looked up the entity extension: the
-    entity class has no field under the project's prefix, its eshape, shapeprobe, touching and sweepent lines print
-    that there is no table, and the game's shots and its trigger test meet the entities' upright boxes. The second
-    level's game looks the table up as the map spawns: the entity class ends with the direction's fields and then the
-    shape's, KP_shape.kind, .mins and .maxs; every check of the probe answers as the extension's rules say; a box
-    turned by yaw 45 and roll 30 is hit by a shot that misses its upright box and missed by one that crosses it,
-    through gi.trace and TraceEntity alike; a ball is hit off its upright box; ShapeTouching and ShapeSweep answer for
-    shapes, boxes and a trigger of the map's model; gi.BoxEdicts finds a turned trigger by its turned bounds, and
+    """A KPNP client plays three levels. On the first the stub game has not looked up the entity extension: the entity
+    class has no field under the project's prefix, its eshape, shapeprobe, touching and sweepent lines print that there
+    is no table, and the game's shots and its trigger test meet the entities' upright boxes. The second level's game
+    looks the table up as the map spawns: the entity class ends with the direction's fields, then the shape's,
+    KP_shape.kind, .mins and .maxs, then the part layout's; every check of the probe answers as the extension's rules
+    say; a box turned by yaw 45 and roll 30 is hit by a shot that misses its upright box and missed by one that crosses
+    it, through gi.trace and TraceEntity alike; a ball is hit off its upright box; ShapeTouching and ShapeSweep answer
+    for shapes, boxes and a trigger of the map's model; gi.BoxEdicts finds a turned trigger by its turned bounds, and
     ShapeTouching decides whether the player is in it. The KPNP client is sent each shape the game sets on a solid box,
-    its change and its clear, none for a SOLID_NOT entity or a trigger, and none for an entity the game frees and
-    spawns again. On the third level the fields are still declared and no entity keeps a shape."""
+    its change and its clear, none for a SOLID_NOT entity or a trigger, and none for an entity the game frees and spawns
+    again. On the third level the fields are still declared and no entity keeps a shape."""
     s = new(entity_shape, 16500)
     entity_shape_play(s)
     # the first level: no table, upright boxes
@@ -4433,15 +4434,15 @@ def entity_shape_antilag_none() -> Scenario:
     return s
 
 
-# ---- an entity's part layout (game/kp_part_layout.h): KPNP clients are sent the level's layouts and each number ----
+# ---- an entity's part layout (game/kp_entity.h): KPNP clients are sent the level's layouts and each number ----
 
 # the stub game's layoutprobe checklist in the header's order, each check and the status it must answer on a level with
-# room for layouts (1 BAD_ENTITY, 2 BAD_LAYOUT, 3 BAD_VALUE, 4 NOT_NOW, 0 OK); on a level whose tables are at the
+# room for layouts (1 BAD_ENTITY, 6 BAD_LAYOUT, 2 BAD_VALUE, 7 BAD_TIME, 0 OK); on a level whose tables are at the
 # bound the room checks answer NO_ROOM (5) instead (LAYOUT_PROBE_FULL)
 LAYOUT_PROBE = (
-    *(f"{check} 2" for check in ("layout_zero", "layout_past", "layout_negative", "layout_first")),
+    *(f"{check} 6" for check in ("layout_zero", "layout_past", "layout_negative", "layout_first")),
     *(
-        f"{check} 3"
+        f"{check} 2"
         for check in (
             "count_past",
             "count_negative",
@@ -4467,14 +4468,13 @@ LAYOUT_PROBE = (
     "set_ok 0",
     "clear_ok 0",
     *(f"{check} 1" for check in ("entity_world", "entity_negative", "entity_past", "entity_unused", "entity_first")),
-    "entity_layout_past 2",
-    "entity_layout_negative 2",
+    "entity_layout_past 6",
+    "entity_layout_negative 6",
     "entity_not_set 0",
     "entity_none 0",
 )
 LAYOUT_PROBE_FULL = ("room 5", "set_ok 5")
-LAYOUT_PROBE_LATE = ("late 4", "late_first 4", "entity_late 0")
-LAYOUT_FIELDS = "end-1=KP_part_layout:0.0.0"
+LAYOUT_PROBE_LATE = ("late 7", "late_first 7", "entity_late 0")
 LAYOUT_TABLE = "table id=12 name=KP_part_layouts entries="  # the scripted KPNP client's line of the table's declaration
 TABLES_BOUND = (20000, 12000, 11584)  # wide tables whose entries in all are the bound, 65,536 (tables_max's)
 LA, LB, LC = range(MAXCLIENTS + 2, MAXCLIENTS + 5)  # the entities the part layout scenarios give numbers
@@ -4482,7 +4482,7 @@ LA, LB, LC = range(MAXCLIENTS + 2, MAXCLIENTS + 5)  # the entities the part layo
 
 @dataclass(frozen=True)
 class PartGroup:
-    """a group of a part layout (game/kp_part_layout.h), as a partlayout line gives it"""
+    """a group of a part layout (game/kp_entity.h), as a partlayout line gives it"""
 
     parts: int
     turn: int = 0
@@ -4578,13 +4578,13 @@ def part_layout_play(s: Scenario) -> None:
     def nxt(frame: int, *words: object) -> None:
         next_map(s, *words, frame=frame)
 
-    nxt(0, "entlayout")
+    nxt(0, "enttable")
     layout_world(nxt, 0)
     nxt(0, "layoutprobe", LA)
     nxt(15, "layoutprobe", LA, "late")
     nxt(20, "elayout", LB, 4)
     nxt(30, "changemap", MAP)
-    nxt(0, "entlayout")
+    nxt(0, "enttable")
     layout_world(nxt, 0)
     set_layout(nxt, 0, 1, LAYOUT_1)
     set_layout(nxt, 0, 3, LAYOUT_3)
@@ -4596,12 +4596,12 @@ def part_layout_play(s: Scenario) -> None:
     nxt(25, "remove", LA)
     nxt(26, "spawn", LA, BOX, 160, 64, 0)
     nxt(40, "changemap", MAP)
-    nxt(0, "entlayout")
+    nxt(0, "enttable")
     layout_world(nxt, 0)
     nxt(10, "elayout", LB, 1)
     nxt(20, "changemap", MAP)
     nxt(0, "tables", *TABLES_BOUND)
-    nxt(0, "entlayout")
+    nxt(0, "enttable")
     layout_world(nxt, 0)
     nxt(0, "layoutprobe", LA)
     set_layout(nxt, 0, 1, LAYOUT_1[:1])
@@ -4615,17 +4615,17 @@ def part_layout_play(s: Scenario) -> None:
 
 @scenario
 def part_layout() -> Scenario:
-    """A KPNP client plays five levels. On the first the stub game has not looked up the part layout extension: the
-    entity class has no field under the project's prefix, and its partlayout, elayout and layoutprobe lines print that
-    there is no table. The second level's game looks the table up as the map spawns and sets no layout: the entity
-    class ends with KP_part_layout, no KP_part_layouts table is declared, every check of the probe answers as the
-    extension's rules say (NOT_NOW from a later frame), and the client is sent a number the game gives an entity though
-    no layout is set. On the third the game sets layouts 1 (two groups) and 3 as the map spawns: the client is sent the
-    table with 4 entries and the two layouts' entries, bit for bit, and each number the game gives, changes and takes
-    away, the number of a layout the table leaves empty, and none for an entity the game frees and spawns again. The
-    fourth level sets no layout: no table, no entity keeps its number, and a number the game gives is sent. On the fifth
-    the game declares wide tables at the bound: SetLayout answers NO_ROOM (the probe's room checks too), and no table is
-    declared."""
+    """A KPNP client plays five levels. On the first the stub game has not looked up the entity extension: the entity
+    class has no field under the project's prefix, and its partlayout, elayout and layoutprobe lines print that there is
+    no table. The second level's game looks the table up as the map spawns and sets no layout: the entity class ends
+    with the extension's fields, KP_part_layout last, no KP_part_layouts table is declared, every check of the probe
+    answers as the extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game gives
+    an entity though no layout is set. On the third the game sets layouts 1 (two groups) and 3 as the map spawns: the
+    client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the game gives,
+    changes and takes away, the number of a layout the table leaves empty, and none for an entity the game frees and
+    spawns again. The fourth level sets no layout: no table, no entity keeps its number, and a number the game gives is
+    sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the probe's room checks
+    too), and no table is declared."""
     s = new(part_layout, 17000)
     part_layout_play(s)
     for verb in ("partlayout", "elayout", "layoutprobe"):
@@ -4639,7 +4639,7 @@ def part_layout() -> Scenario:
     s.expect_con("tables declare 0 " + " ".join(str(n) for n in TABLES_BOUND))
     s.expect_con("partlayout 1 5")  # NO_ROOM
     level = "level serial={} map=" + MAP + " open={}"
-    prefixed = f"class prefixed id=3 name=kp.entity {LAYOUT_FIELDS}"
+    prefixed = f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}"
     s.expect_kpnp_order(
         1,
         level.format(1, 1),
@@ -4691,7 +4691,7 @@ def part_layout_tables() -> Scenario:
     s = new(part_layout_tables, 6000)
     s.set("sv_kpnp", "1")
     s.client(500, 5000, options=("kpnp",)).move(MOVE_MSEC)
-    s.sv(0, "entlayout")
+    s.sv(0, "enttable")
     set_layout(s.sv, 0, 1, LAYOUT_1)
     s.sv(0, "declaretables", *TABLES_BOUND)
     s.sv(0, "declaretables", TABLES_BOUND[0] - 1, *TABLES_BOUND[1:])
@@ -4721,7 +4721,7 @@ def part_layout_load() -> Scenario:
     s.set("coop", "1")
     s.client(500, 2800, options=("kpnp",)).move(MOVE_MSEC)
     s.client(6000, 8500, options=("kpnp",)).move(MOVE_MSEC)
-    s.sv(0, "entlayout")
+    s.sv(0, "enttable")
     layout_world(s.sv, 0)
     set_layout(s.sv, 0, 1, LAYOUT_1)
     set_layout(s.sv, 0, 3, LAYOUT_3)
@@ -4733,7 +4733,7 @@ def part_layout_load() -> Scenario:
     def nxt(frame: int, *words: object) -> None:
         next_map(s, *words, frame=frame)
 
-    nxt(0, "entlayout")
+    nxt(0, "enttable")
     layout_world(nxt, 0)
     set_layout(nxt, 0, 2, LAYOUT_2)
     nxt(5, "elayout", LA, 2)
@@ -4741,7 +4741,7 @@ def part_layout_load() -> Scenario:
     s.expect_con("Loading game...")
     s.expect_kpnp_order(1, LAYOUT_TABLE + "4", layouts_line(1, LAYOUT_1), layouts_line(3, LAYOUT_3))
     s.expect_kpnp_order(1, layout_line(LA, 1), layout_line(LB, 3))
-    s.expect_kpnp(2, f"class prefixed id=3 name=kp.entity {LAYOUT_FIELDS}")
+    s.expect_kpnp(2, f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}")
     s.expect_kpnp_order(2, LAYOUT_TABLE + "3", layouts_line(2, LAYOUT_2))
     s.expect_kpnp_count(2, "layouts ", 1)
     s.expect_kpnp_count(2, "layout e=", 1)
@@ -4762,7 +4762,7 @@ def part_layout_p32_play(s: Scenario, *, kpnp: bool) -> None:
     s.set("sv_kpnp", "1" if kpnp else "0")
     s.client(500, options=("kpnp",) if kpnp else ()).move(MOVE_MSEC)
     s.client(3000).move(MOVE_MSEC)
-    s.sv(0, "entlayout")
+    s.sv(0, "enttable")
     layout_world(s.sv, 0)
     set_layout(s.sv, 0, 1, LAYOUT_1)
     set_layout(s.sv, 0, 3, LAYOUT_3)

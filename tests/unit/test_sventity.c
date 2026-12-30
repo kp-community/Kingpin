@@ -14,16 +14,16 @@ See the GNU General Public License for more details.
 */
 // unit tests of the table of the entity extension (server/sv_entity.c, game/kp_entity.h). The extension list is a
 // fake here: SV_RegisterExtension records each registration, and SV_ExtensionRequested answers a flag the test sets.
-// The seven calls are stand-ins that count their calls and keep their arguments (unit.sventdir and unit.entshape test
-// the real ones).
+// The nine calls are stand-ins that count their calls and keep their arguments (unit.sventdir, unit.entshape and
+// unit.svpartlayout test the real ones).
 //
 // Partitions (function, partition, case):
 //
-//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; all seven calls present        registered
+//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; all nine calls present         registered
 //                       a size that ends inside call k or just before it (call k at k pointers,     cut_short
-//                       k = 1 to 7): the calls before k present, k and the later ones absent;
+//                       k = 1 to 9): the calls before k present, k and the later ones absent;
 //                       size 0 and -1: none
-//                       each of the seven members reaches its call with its arguments and returns   members
+//                       each of the nine members reaches its call with its arguments and returns    members
 //                       its status
 //   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1         used
 #include "acutest.h"
@@ -31,7 +31,7 @@ See the GNU General Public License for more details.
 #include "../../server/server.h"
 #include "../../server/sv_entity.h"
 
-#define ENTITY_CALLS	7		// the number of calls in the table
+#define ENTITY_CALLS	9		// the number of calls in the table
 
 static int				registrations;		// SV_RegisterExtension's calls, and the last one's arguments
 static const char		*registered_name;
@@ -42,12 +42,14 @@ static const char		*requested_name;	// the name it was last asked for
 // the stand-ins' calls, and the last one's arguments
 static struct
 {
-	int					calls;
-	int32_t				entity, other, contentmask;
-	float				yaw, pitch, radius;
-	const float			*first, *second;	// first: mins, centre or end; second: maxs
-	int32_t				*touching;
-	kp_trace_draft1_t	*out;
+	int								calls;
+	int32_t							entity, other, contentmask;
+	float							yaw, pitch, radius;
+	const float						*first, *second;	// first: mins, centre or end; second: maxs
+	int32_t							*touching;
+	kp_trace_draft1_t				*out;
+	int32_t							layout, count;
+	const kp_entity_layout_group_t	*groups;
 } called;
 
 void SV_RegisterExtension (const char *name, const void *table)
@@ -123,6 +125,23 @@ int32_t KP_EXT_CALL SV_ShapeSweep (int32_t entity, const float *end, int32_t con
 	return 17;
 }
 
+int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_group_t *groups, int32_t count)
+{
+	called.calls++;
+	called.layout = layout;
+	called.groups = groups;
+	called.count = count;
+	return 18;
+}
+
+int32_t KP_EXT_CALL SV_LayoutSet (int32_t entity, int32_t layout)
+{
+	called.calls++;
+	called.entity = entity;
+	called.layout = layout;
+	return 19;
+}
+
 // the table SV_EntityRegister gives
 static const kp_entity_draft1_t *Table (void)
 {
@@ -130,7 +149,7 @@ static const kp_entity_draft1_t *Table (void)
 	return registered_table;
 }
 
-// which of the seven calls table has, in the table's order
+// which of the nine calls table has, in the table's order
 static void Has (const kp_entity_draft1_t *table, qboolean has[ENTITY_CALLS])
 {
 	has[0] = KP_ENTITY_HAS (table, DirectionSet);
@@ -140,9 +159,11 @@ static void Has (const kp_entity_draft1_t *table, qboolean has[ENTITY_CALLS])
 	has[4] = KP_ENTITY_HAS (table, ShapeClear);
 	has[5] = KP_ENTITY_HAS (table, ShapeTouching);
 	has[6] = KP_ENTITY_HAS (table, ShapeSweep);
+	has[7] = KP_ENTITY_HAS (table, LayoutDefine);
+	has[8] = KP_ENTITY_HAS (table, LayoutSet);
 }
 
-// checks that table has the calls before call k (1 to 7) and none from it on
+// checks that table has the calls before call k (1 to 9) and none from it on
 static void HasBefore (const kp_entity_draft1_t *table, int k)
 {
 	qboolean	has[ENTITY_CALLS];
@@ -156,7 +177,7 @@ static void HasBefore (const kp_entity_draft1_t *table, int k)
 	}
 }
 
-// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and all seven calls are there
+// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and all nine calls are there
 static void test_registered (void)
 {
 	const kp_entity_draft1_t	*t;
@@ -172,6 +193,7 @@ static void test_registered (void)
 	HasBefore (t, ENTITY_CALLS + 1);
 	TEST_CHECK (t->DirectionSet && t->DirectionClear);
 	TEST_CHECK (t->ShapeSetBox && t->ShapeSetBall && t->ShapeClear && t->ShapeTouching && t->ShapeSweep);
+	TEST_CHECK (t->LayoutDefine && t->LayoutSet);
 }
 
 // call k lies at k pointers from the table's start: a size that ends inside it, or just before it, has every call
@@ -201,6 +223,7 @@ static void test_members (void)
 	const float					a[3] = { 1, 2, 3 }, b[3] = { 4, 5, 6 };
 	int32_t						touching;
 	kp_trace_draft1_t			out;
+	kp_entity_layout_group_t	groups[2];
 
 	memset (&called, 0, sizeof(called));
 	TEST_CHECK (t->DirectionSet (3, 30.5f, -10) == 11);
@@ -224,6 +247,12 @@ static void test_members (void)
 	TEST_CHECK (t->ShapeSweep (10, a, MASK_SHOT, &out) == 17);
 	TEST_CHECK (called.calls == 1 && called.entity == 10 && called.first == a && called.contentmask == MASK_SHOT
 		&& called.out == &out);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->LayoutDefine (11, groups, 2) == 18);
+	TEST_CHECK (called.calls == 1 && called.layout == 11 && called.groups == groups && called.count == 2);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->LayoutSet (12, 13) == 19);
+	TEST_CHECK (called.calls == 1 && called.entity == 12 && called.layout == 13);
 }
 
 // SV_EntityUsed answers whether the library has looked KP_DRAFT_ENTITY_1 up
