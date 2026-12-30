@@ -159,8 +159,8 @@ static edict_t *MW_Entity (int32_t number)
 ===============
 MW_Trace
 
-pmove_t's trace during a WidePmove call: the library's Trace, its record as a trace_t (of the plane, only the normal
-and distance). A record the Trace leaves alone reads as nothing hit
+pmove_t's trace during a WidePmove call: calls the library's Trace and gives its record as a trace_t, whose plane has
+the normal and distance only. A record the Trace leaves alone reads as nothing hit
 ===============
 */
 static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
@@ -199,7 +199,7 @@ static trace_t MW_WatchTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end
 	return tr;
 }
 
-// pmove_t's pointcontents during a WidePmove call: the library's world's PointContents
+// pmove_t's pointcontents during a WidePmove call: the library's PointContents
 static int MW_PointContents (vec3_t point)
 {
 	return mw.world->PointContents (mw.world->user, point);
@@ -342,8 +342,8 @@ int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_pmove_wide_t *pm, const
 SV_MoveWideBegin
 
 A level starts, and the library's SpawnEntities with it, the only time WideDeclareLevel is allowed. Clears the last
-level's declaration, positions, call state and rounding (a server error can long-jump out of a world callback); the
-game's first level makes the slots, as many as maxclients
+level's declaration and positions, and the running-call mark and rounding a server error's long jump out of a world
+callback can leave set; the game's first level makes the slots, as many as maxclients
 ===============
 */
 void SV_MoveWideBegin (qboolean can_serve)

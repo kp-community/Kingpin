@@ -59,7 +59,7 @@ static const void		*registered_table;
 static qboolean			fake_connected[TEST_SLOTS];
 static int				fake_values[TEST_SLOTS][PM_NUM_VALUES];
 static pmstate_t		fake_state[TEST_SLOTS];
-static int				wide_calls[3];		// the calls of the stand-ins of the wide calls, in the table's order
+static int				wide_calls[3];		// how often each wide stand-in was called, in the table's order
 
 void SV_RegisterExtension (const char *name, const void *table)
 {
@@ -118,8 +118,8 @@ static void Reset (void)
 	memset (fake_state, 0, sizeof(fake_state));
 }
 
-// the declaring test module of variant at path, declaring the count movement types in modes (the default's when
-// modes is NULL), runs on the server (a new game), and slot 0 holds a connection
+// starts a game whose server runs the declaring test module (variant), added at path: it declares modes[0] to
+// modes[count - 1], or the default types when modes is NULL. Slot 0 holds a connection
 static void Start (const char *path, const int32_t *modes, int count, int variant)
 {
 	kpm_decl_t	d;
@@ -160,10 +160,11 @@ static void test_registered (void)
 	TEST_CHECK (KP_MOVE_HAS (t, WideSetPos) && t->WideSetPos && KP_MOVE_HAS (t, WidePmove) && t->WidePmove);
 }
 
-// a table whose size ends inside or just before a call has none of the calls from that one on, and every call before
+// a call's place in the table: the offset of its first byte and of the byte after its last
 #define CUT_AT(member)	{ offsetof (kp_move_draft1_t, member), \
 	offsetof (kp_move_draft1_t, member) + sizeof(((kp_move_draft1_t *)0)->member) }
 
+// a table whose size ends inside a call, or just before it, has every call before that one and none from it on
 static void test_cut_short (void)
 {
 	static const struct
@@ -200,7 +201,7 @@ static void test_cut_short (void)
 	TEST_CHECK (!KP_MOVE_HAS (&t, ModuleRuns));
 }
 
-// each wide member calls its own function of sv_movewide.c, once
+// each wide member of the table calls its own function (a stand-in here), once
 static void test_wide_members (void)
 {
 	const kp_move_draft1_t	*t = Table ();
@@ -219,7 +220,7 @@ static void test_wide_members (void)
 static const int32_t	bad_types[] = { -1, PM_MODE_LAST + 1, INT32_MIN, INT32_MAX };
 static const int32_t	modes_16_17[] = { 16, 17 };
 
-// ModuleRuns answers status for each of the count types and, when that is OK, *runs is runs
+// checks that ModuleRuns answers status for each of the count types: when OK it writes runs, otherwise nothing
 static void Runs (const int32_t *types, int count, int32_t status, int32_t runs)
 {
 	const kp_move_draft1_t	*t = Table ();
@@ -355,7 +356,8 @@ static void test_values_set_get (void)
 
 // ---- the state record ----
 
-#define WORD_ONE	0x3F800000		// 1.0f, 2.0f and 3.0f
+// the bits of the floats 1.0, 2.0 and 3.0
+#define WORD_ONE	0x3F800000
 #define WORD_TWO	0x40000000
 #define WORD_THREE	0x40400000
 
@@ -376,7 +378,8 @@ static int No_Contents (vec3_t point)
 	return 0;
 }
 
-// one command of slot 0 in mode pm_type, with movement value 0 value0: the game library's ClientThink and its Pmove
+// one command of slot 0's player, with movement type pm_type and value0 as its first movement value, run as the
+// server runs the game library's ClientThink and the gi.Pmove inside it
 static void Step (int pm_type, int value0)
 {
 	int		values[PM_NUM_VALUES];
@@ -395,7 +398,8 @@ static void Step (int pm_type, int value0)
 	TEST_CHECK (pm.viewheight == 7);
 }
 
-// a StateGet and a StateSet that must fail with status, leaving the slot, and what StateGet writes, as they were
+// StateGet and StateSet with these arguments must both answer status, and leave every slot's record and StateGet's
+// outputs as they were
 static void Refused (int status, int client, qboolean getmode, int setmode, qboolean words, int count)
 {
 	const kp_move_draft1_t	*t = Table ();
@@ -433,7 +437,7 @@ static void test_state_statuses (void)
 	Refused (KP_MOVE_BAD_CLIENT, -1, true, 16, true, 2);
 	Refused (KP_MOVE_BAD_CLIENT, TEST_SLOTS, true, 16, true, 2);
 	Refused (KP_MOVE_BAD_CLIENT, 1, true, 16, true, 2);
-	Refused (KP_MOVE_BAD_CLIENT, 1, false, -1, false, -1);		// before every value
+	Refused (KP_MOVE_BAD_CLIENT, 1, false, -1, false, -1);		// BAD_CLIENT comes before any BAD_VALUE
 	Refused (KP_MOVE_BAD_VALUE, 0, true, 16, true, -1);
 	Refused (KP_MOVE_BAD_VALUE, 0, true, 16, true, KP_MOVE_STATE_WORDS + 1);
 	Refused (KP_MOVE_BAD_VALUE, 0, true, 16, false, 1);

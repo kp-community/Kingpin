@@ -691,7 +691,7 @@ cl 140 +forward
   the next level the game spawns is declared wide with these bounds in units, a line of frame 0 declaring the map it
   belongs to; the game first makes two declarations the extension refuses, mins equal to maxs and a bound out of range,
   and prints `wide declare EQUAL RANGE STATUS`, the three answers; on a wide level the clients move through
-  `WidePmove`, `ClientBegin`, `teleport` and `ps origin` give the server the client's position with `WideSetPos`,
+  `WidePmove`; `ClientBegin`, `teleport` and `ps origin` give the server the client's position with `WideSetPos`,
   each printing `wide setpos SLOT STATUS`, and a move the extension refuses leaves the player where it was),
   `wideprobe` (the wide calls' probe checklist from a server frame, for the player: one line `wideprobe CHECK STATUS ok`
   for each check, `FAIL` in place of `ok` when the status is not the one the extension's rules give; on a classic level
