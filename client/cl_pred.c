@@ -25,7 +25,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 static predwatch_t	cl_predwatch;
 static int			cl_predwatch_epoch;		// the cls.epoch it was cleared for
-static int			cl_predwatch_count;		// the cl.servercount it was cleared for
 static int			cl_predwatch_seq;		// the command whose step it saw last
 
 // the prediction watch, or NULL while the client's movement is not a module; cleared first when a level or a connection
@@ -34,11 +33,10 @@ static predwatch_t *CL_PredWatch (void)
 {
 	if (!Movelevel_ClientRunsModule ())
 		return NULL;
-	if (cl_predwatch_epoch != cls.epoch || cl_predwatch_count != cl.servercount || cl.pred.sent.seq < cl_predwatch_seq)
+	if (cl_predwatch_epoch != cls.epoch)
 	{
 		CL_PredWatchClear (&cl_predwatch);
 		cl_predwatch_epoch = cls.epoch;
-		cl_predwatch_count = cl.servercount;
 		cl_predwatch_seq = 0;
 	}
 	return &cl_predwatch;

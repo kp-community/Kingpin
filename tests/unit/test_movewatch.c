@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 //                     within msec of the last logged: not logged, counted; at msec: logged     limit_window
 //                     with the count, which is then cleared
 //                     a clock that wraps past INT_MAX: still one per msec                      limit_wrap
+//                     clock + msec is exactly 0: still limited until then                      limit_wrap
 //   Movewatch_Keys    a KPNP client: slot, client, conn, lev, sv_frame and nothing else        keys_conn
 //                     a protocol 32 client (conn 0): no conn key                               keys_no_conn
 //                     a buffer too small: cut, terminated                                      keys_cut
