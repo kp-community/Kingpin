@@ -109,10 +109,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    along +x: SHORT2ANGLE's yaw times pi / 180). While the predicted record is another movement type's or that word
  *    is not finite, the rule is dropped and the view's yaw is followed.
  *    Whatever its rules, a predicted mode's chase camera follows the predicted origin, and the player's own model is
- *    drawn there, turned to the predicted view's yaw when no heading is followed. A mode whose view is 0 is otherwise
- *    drawn as the engine draws a movement type of its number. View rules are only for a module's own types
- *    (KPM_MODE_FIRST to KPM_MODE_LAST): a mode of the engine's (0 to 9) keeps the engine's view, and declaring rules
- *    on one is refused. The view rules are the client's alone: the server reads none of them.
+ *    drawn there, turned to the predicted view's yaw when no heading is followed; this holds for every type the
+ *    module runs, the engine's included (every type, for a module without a declaration). A mode whose view is 0 is
+ *    otherwise drawn as the engine draws a movement type of its number. View rules are only for a module's own types
+ *    (KPM_MODE_FIRST to KPM_MODE_LAST): a mode of the engine's (0 to 9) keeps the engine's roll, pitch and camera
+ *    heading, and declaring rules on one is refused. The view rules are the client's alone: the server reads none of
+ *    them.
  *    A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's kpm_decl_t, which ends at state_offset) has no
  *    view rules and is read as one whose rules are all 0; its modes' chase camera is still predicted. A Community
  *    Kingpin 1.23 engine refuses a declaration of sizeof (kpm_decl_t) bytes: a module that must also run there
@@ -128,8 +130,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
  * 16 a command), which keeps it stable at any msec.
  *
- * This is version 1 of the interface. It grows only by fields added at the end of the declaration, and the
- * declaration's size says which fields it has: one of KPM_DECL_SIZE_1 bytes is read as one without the later fields.
+ * This is version 1 of the interface, a draft: it can still change. A declaration's size says which fields it has: one
+ * of KPM_DECL_SIZE_1 bytes is read as one without the later fields.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
