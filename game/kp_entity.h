@@ -63,10 +63,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Init. The calls answer as below on any level; on a level that does not declare a group's fields, what its calls give
 // reaches no client. Which groups' fields a server declares, and in what order, is the server's choice (KP-RFC 0003,
 // Section 7.2): this server declares every group's, in the order of the groups below, after the entity class's other
-// fields (other extensions' fields may follow them). A receiver finds a field by its name, never by its place. The
-// field names are the version handle of their wire form: a change to a field takes a new name. KPNP demos carry the
-// fields; protocol 32 clients (Kingpin 1.21's among them) never see them. Using the extension does not make a level
-// beyond protocol 32: the level stays an open level (KP-RFC 0003, Sections 2 and 7.1).
+// fields (other extensions' fields may follow them). A receiver finds a field by its name, never by its place. A
+// field's name fixes what it means (KP-RFC 0003, Section 7.4): a change to a field's meaning takes a new name, and how
+// it is coded is its declaration's. KPNP demos carry the fields; protocol 32 clients (Kingpin 1.21's among them) never
+// see them. Using the extension never makes a level one beyond protocol 32 (KP-RFC 0003, Sections 2 and 7.1): a level
+// that is open without it is open with it.
 //
 // ---- Direction ----
 //

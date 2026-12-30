@@ -703,10 +703,10 @@ cl 140 +forward
   no table), `dir ENT YAW PITCH` or `dir ENT clear` (the extension's DirectionSet or DirectionClear of entity ENT, a
   client or not, whose own checks decide; then a line `dir ENT STATUS`, or `dir: no table`), `dirprobe ENT OTHER` (the
   direction calls' probe checklist: one line `dirprobe CHECK STATUS ok` for each check in the order of its rules,
-  `FAIL` in place of `ok` when the status is not the one the rules give: Set of the world, of -1, of `num_edicts` and
-  of the first entity not in use, Set of ENT with a NaN or an infinity in either angle, then with 30 10 and with 725
-  -370 (ENT keeps 5 -10), Clear of the entity not in use and of OTHER; ENT and OTHER are in use; `dirprobe: no table`
-  without the table), `changemap MAP`. A map whose entity string has a `gen_brush` entity (`"model" "*N"`) has a
+  `FAIL` in place of `ok` when the status is not the one the rules give: DirectionSet of the world, of -1, of
+  `num_edicts` and of the first entity not in use, DirectionSet of ENT with a NaN or an infinity in either angle, then
+  with 30 10 and with 725 -370 (ENT keeps 5 -10), DirectionClear of the entity not in use and of OTHER; ENT and OTHER
+  are in use; `dirprobe: no table` without the table), `changemap MAP`. A map whose entity string has a `gen_brush` entity (`"model" "*N"`) has a
   second brush entity, spawned beside the door on that inline model at its `origin`.
   Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a
   wrong one ends the map with a game error naming the line, and the scene fails. The game answers a client's `players`

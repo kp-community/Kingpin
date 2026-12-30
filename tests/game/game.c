@@ -1603,11 +1603,12 @@ static void Scene_EntityTable (int argc, char **argv)
 {
 	Scene_Need (argc, 0, argv[2]);
 	entity_table = get_extension ? get_extension (KP_ENTITY_DRAFT1) : NULL;
+	if (entity_table && !KP_ENTITY_HAS (entity_table, DirectionClear))
+		entity_table = NULL;		// the game uses every call up to DirectionClear
 }
 
-// `dir ENT YAW PITCH` or `dir ENT clear`: the direction extension's Set or Clear of entity ENT, a client or not (the
-// extension's own checks decide whether it may have one), then `dir ENT STATUS`; `dir: no table` when the level has no
-// table (no enttable line, or the server does not offer the extension)
+// `dir ENT YAW PITCH` or `dir ENT clear`: DirectionSet or DirectionClear of entity ENT, a client or not (the table's
+// own checks decide whether it may have one), then `dir ENT STATUS`; `dir: no table` when the level has no table
 static void Scene_Direction (int argc, char **argv)
 {
 	int		ent, status;
@@ -1646,8 +1647,8 @@ static void Dirprobe_Line (const char *check, int status, int expect)
 	Dirprobe_Result (check, status, status == expect);
 }
 
-// the same for Set of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's status is
-// the first call's)
+// the same for DirectionSet of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's
+// status is the first call's)
 static void Dirprobe_Values (const char *check, int ent, const float values[][2], int count)
 {
 	int			i, first = entity_table->DirectionSet (ent, values[0][0], values[0][1]);
@@ -1659,12 +1660,9 @@ static void Dirprobe_Values (const char *check, int ent, const float values[][2]
 	Dirprobe_Result (check, first, ok);
 }
 
-// `dirprobe ENT OTHER`: the direction extension's checklist, one line for each check in the order of its rules (each
-// call that must be refused changes nothing): Set of the world (set_world), of -1 (set_negative), of num_edicts
-// (set_past) and of the first entity not in use (set_unused); Set of ENT with a NaN in either angle (set_nan) and an
-// infinity of either sign in either angle (set_inf); Set of ENT with 30 10 (set_ok), then 725 -370 (set_big: ENT keeps
-// 5 -10); Clear of the entity not in use (clear_unused) and of OTHER (clear_ok). ENT and OTHER are entities in use;
-// `dirprobe: no table` when the level has no table
+// `dirprobe ENT OTHER`: the direction calls' checklist, one line for each check in the order of their rules (a refused
+// call changes nothing); ENT and OTHER are entities in use, and ENT keeps the direction 5 -10 of set_big; `dirprobe: no
+// table` when the level has no table
 static void Scene_DirectionProbe (int argc, char **argv)
 {
 	static const float	nans[2][2] = { { NAN, 0 }, { 0, NAN } };
