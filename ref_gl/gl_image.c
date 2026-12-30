@@ -64,10 +64,10 @@ static int gl_upload_cap = 256;
 // gl_upload_modern   this upload may exceed 256 (cap GL_DecodedCap): everything except an original-format 2D pic (it_pic) at its
 //                    original name. Stock pics exceed 256 (pics/conback.tga 640x480, logo.tga 512x512, ...) and keep retail's
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
-// gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
+// gl_upload_npot     upload at the image's own size: a modern upload with gl_pow2 0 on GL 2.0, or any RIMG_EXACT image
 static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
-static int gl_upload_exact;		// each texel is the pixel given (RIMG_EXACT): own size, 8 bits a channel, no alpha bleed;
-								// set with gl_upload_raw
+static int gl_upload_exact;		// RIMG_EXACT: the pixels are uploaded as given, at the image's own size. gl_upload_raw is
+								// set beside it, to leave out the brightening
 
 // the tables GL_LightScaleTexture runs over an image whose .props leaves `texture scale` auto, as the community patch picks them
 typedef enum

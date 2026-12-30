@@ -28,10 +28,10 @@ def steps(w: int, h: int) -> bytes:
 
 @scene("picture", [2])
 def image_rgba_exact(s: Scene) -> None:
-    """the same pixels made without and with RIMG_EXACT, with gl_pow2 1 and gl_picmip 1. Top: a 24 x 12 picture of grey
-    steps whose top left pixel is red with alpha 0, stretched; without the flag it is resized to 32 x 16 and its clear
-    pixel takes its neighbour's colour, with it every texel is the pixel given (the steps sharp, the clear corner red).
-    Below: two boxes with a 24 x 24 skin; without the flag it is brightened and halved as a skin file is, with it not"""
+    """the same pixels made without (left) and with RIMG_EXACT (right), with gl_pow2 1 and gl_picmip 1. Top: a 24 x 12
+    picture of grey steps whose top left pixel is red with alpha 0, stretched. Left, it is resized to 32 x 16 and the
+    clear pixel takes its neighbour's dark colour; right, the clear corner has a red edge. Below: two boxes with a
+    24 x 24 skin of four colours: the left one is brightened as a skin file is, the right one is not"""
     for name, value in (("gl_pow2", "1"), ("gl_picmip", "1")):
         s.cvar(name, value)
     s.restart()
