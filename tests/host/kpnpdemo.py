@@ -516,22 +516,17 @@ def check_fetched(a: argparse.Namespace, out: Path) -> bool:
             root = mode.client_root("client")
             play_script = f"demomap {FETCHED}.kpnp\nw5\n{NEXT_QUIT}\nw1000\n"
             redownload_script = f"demomap {FETCHED}.kpnp\nw100\nredownload\nw100\nquit\n"
-            record = setup.start(
-                "record",
-                root,
-                kpnpdl.KPNP,
-                setup.connect() + "w1000\n" * 2 + f"record {FETCHED}\n" + "w100\n" * 3 + "stop\nw20\nquit\n",
-                [],
-            )
-            ended = record.wait_for(lambda: record.proc.poll() is not None, FETCHED_WAIT)
+            # the client waits in kpstep, and is told to record once the log shows the level's snapshots
+            record = setup.start("record", root, kpnpdl.KPNP, setup.connect() + "kpstep\n", [])
+            in_level = record.wait_for(lambda: kpnpdl.entered(record), FETCHED_WAIT)
+            if in_level:
+                record.then(f"record {FETCHED}\n" + "w100\n" * 3 + "stop\nw20\nquit\n")
+            ended = in_level and record.wait_for(lambda: record.proc.poll() is not None, FETCHED_WAIT)
             setup.stop(record)
             made = [kpnpdl.fields(x) for x in record.events("demo.record")]
             mine = record.game() / rel
-            if not ended or not made or not kpnpdl.entered(record) or int(made[0]["bytes"]) < len(SIGNATURE):
-                return fail(
-                    FETCHED,
-                    f"the recording client: ended {ended}, recorded {made}, in the level {kpnpdl.entered(record)}",
-                )
+            if not ended or not made or int(made[0]["bytes"]) < len(SIGNATURE):
+                return fail(FETCHED, f"the recording client: ended {ended}, recorded {made}, in the level {in_level}")
             if not mine.is_file() or mine.read_bytes() != setup.server_files[rel]:
                 return fail(FETCHED, f"the server's map was not fetched into {mine.parent}")
             results: dict[str, Played] = {}
