@@ -303,6 +303,7 @@ typedef struct {
 	char     name[32];			// as given to the builder, for the log and the audit
 	qboolean glsl330;			// built by GLP_Build330; false: a GLSL 1.20 program of GLP_Build
 	int      model_loc;			// kp_Model's location, -1 when the program does not read it
+	int      alpha_handle;		// kp_AlphaFunc's handle (GLP_Uniform), -1 when the program does not read it
 	unsigned model_serial;		// GLM_Serial (GLM_MODEL) when kp_Model was last uploaded
 } glprog_t;
 
@@ -340,16 +341,22 @@ void  GLP_InvalidateCache (void);						// after state was changed behind the lay
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
 
-/* ---- base programs (gl_env.c): one source, a variant per combination of flags ------------------------------ */
+/* ---- base programs (gl_env.c): one source, a variant per texture environment ----------------------------- */
 
 #define GLE_TEXTURE		1	// unit 0's texture; without it the vertex colour alone
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
-#define GLE_ATEST		4	// alpha test: keeps alpha above the reference (the driver's test; a discard in a core context)
-#define GLE_VARIANTS	8
+#define GLE_VARIANTS	4	// the programs: one per combination of the flags above
+#define GLE_ATEST		4	// alpha test: keeps alpha above the reference; GLE_Use sets it, it selects no program
 
 void GLE_Init (void);						// R_Init, after GLF_Init: builds every variant; one that fails refuses to start the renderer
-void GLE_Use (int flags, float alpha_ref);	// binds the variant; in a compatibility context also sets the driver's alpha test,
-											// on every call (no cache: a bracket may have changed it)
+void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alpha test with GLE_AlphaTest, on every call
+											// (no cache: a bracket may have changed the driver's test)
+/*
+ * The alpha test of the next draws with p: func GL_GREATER or GL_GEQUAL against ref, or 0 for none. In a compatibility
+ * context it is the driver's (glAlphaFunc; with none, the test off and the function back to GL_GREATER 0.666, which
+ * fixed-function code expects); in a core context the program's kp_AlphaTest discards.
+ */
+void GLE_AlphaTest (glprog_t *p, GLenum func, float ref);
 // The vertex colour is clamped to 0..1 in the vertex stage, as fixed function clamps it.
 
 /* ---- vertex set-up, state cache and the legacy brackets (gl_vstate.c) --------------------------------------- */

@@ -162,6 +162,7 @@ static qboolean GLP_Build_ (glprog_t *p, const char *name, const char *vs, const
 	memset (p, 0, sizeof (*p));
 	Com_sprintf (p->name, sizeof (p->name), "%s", name);
 	p->model_loc = -1;
+	p->alpha_handle = -1;
 	v = Prog_Compile (name, GLC_VERTEX_SHADER, defines, vs);
 	f = v ? Prog_Compile (name, GLC_FRAGMENT_SHADER, defines, fs) : 0;
 	if (!v || !f)
@@ -382,6 +383,7 @@ static qboolean GLP_Build330_ (glprog_t *p, const char *name, const char *vs, co
 	memset (p, 0, sizeof (*p));
 	Com_sprintf (p->name, sizeof (p->name), "%s", name);
 	p->model_loc = -1;
+	p->alpha_handle = -1;
 	v = Prog_Compile330 (name, GLC_VERTEX_SHADER, defines, vs);
 	f = v ? Prog_Compile330 (name, GLC_FRAGMENT_SHADER, defines, fs) : 0;
 	if (!v || !f)
@@ -395,6 +397,7 @@ static qboolean GLP_Build330_ (glprog_t *p, const char *name, const char *vs, co
 		return false;
 	p->glsl330 = true;
 	p->model_loc = qglGetUniformLocation (p->id, "kp_Model");
+	p->alpha_handle = GLP_Uniform (p, "kp_AlphaFunc");
 	Prog_SetBindings (p);
 	return true;
 }

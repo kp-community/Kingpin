@@ -15,22 +15,19 @@ See the GNU General Public License for more details.
 
 /*
  * gl_env.c: the base programs of the shared GL layer (gl_core.h), which stand in for the fixed-function texture
- * environments and the alpha test: one source, a variant per combination of GLE_ flags, all built at start.
+ * environments and the alpha test: one source, a variant per texture environment, all built at start.
  */
 #include "gl_local.h"
 #include "gl_core.h"
 #include "ref_shaders.h"
 
 static glprog_t	gle_prog[GLE_VARIANTS];
-static int		gle_alpha_ref_handle[GLE_VARIANTS];	// u_alpharef's handle; -1 in a program without discard
 
 static void Env_Defines (int flags, char *defines, int size)
 {
-	Com_sprintf (defines, size, "%s%s%s%s",
+	Com_sprintf (defines, size, "%s%s",
 		(flags & GLE_TEXTURE) ? "#define GLE_TEXTURE 1\n" : "",
-		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "",
-		(flags & GLE_ATEST) ? "#define GLE_ATEST 1\n" : "",
-		GLC_IsCoreProfile () ? "#define GLE_DISCARD 1\n" : "");
+		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "");
 }
 
 void GLE_Init (void)
@@ -45,25 +42,37 @@ void GLE_Init (void)
 		if (!GLP_Build330 (&gle_prog[flags], name, glsl_base_vert, glsl_base_frag, defines))
 			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
 				"The driver's message is in the console log.", name);
-		gle_alpha_ref_handle[flags] = GLP_Uniform (&gle_prog[flags], "u_alpharef");
 	}
 }
 
 void GLE_Use (int flags, float alpha_ref)
 {
-	flags &= GLE_VARIANTS - 1;
-	GLP_Use (&gle_prog[flags]);
+	glprog_t *p = &gle_prog[flags & (GLE_VARIANTS - 1)];
+
+	GLP_Use (p);
+	GLE_AlphaTest (p, (flags & GLE_ATEST) ? GL_GREATER : 0, alpha_ref);
+}
+
+void GLE_AlphaTest (glprog_t *p, GLenum func, float ref)
+{
+	float alpha_func[4] = { 0, 0, 0, 0 };	// kp_AlphaFunc: the test (0 none, 1 GL_GREATER, 2 GL_GEQUAL) and its reference
+
 	if (GLC_IsCoreProfile ())
 	{
-		if (flags & GLE_ATEST)
-			GLP_Set1f (&gle_prog[flags], gle_alpha_ref_handle[flags], alpha_ref);
+		if (func == GL_GREATER || func == GL_GEQUAL)
+		{
+			alpha_func[0] = func == GL_GREATER ? 1.0f : 2.0f;
+			alpha_func[1] = ref;
+		}
+		GLP_Set4fv (p, p->alpha_handle, alpha_func);
 		return;
 	}
-	if (flags & GLE_ATEST)
+	if (!func)
 	{
-		qglEnable (GL_ALPHA_TEST);
-		qglAlphaFunc (GL_GREATER, alpha_ref);
-	}
-	else
 		qglDisable (GL_ALPHA_TEST);
+		qglAlphaFunc (GL_GREATER, 0.666f);	// the function fixed-function code expects (GL_SetDefaultState)
+		return;
+	}
+	qglEnable (GL_ALPHA_TEST);
+	qglAlphaFunc (func, ref);
 }
