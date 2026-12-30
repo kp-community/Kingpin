@@ -433,6 +433,7 @@ extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
 // it can be un-deltad from the original 
 #define	MAX_PARSE_ENTITIES	2048		// 1024 in the original game; 2048 as the community patch (v11): busy servers overran 1024 ("Delta parse_entities too old")
 extern	entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
+_Static_assert (MAX_PARSE_ENTITIES >= MAX_EDICTS, "a frame holding every entity fits the ring");
 
 //=============================================================================
 

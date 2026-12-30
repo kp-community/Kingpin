@@ -694,8 +694,8 @@ channel_t *S_PickChannel(int entnum, int entchannel)
 		return NULL;
 
 	ch = &channels[first_to_die];
-	// Kingpin: a channel whose sfx carries a pitch/scale float (sfx_t + 0x48, not 0 or 1) owns a
-	// private copy of the sound; free it with the channel
+	// Kingpin: a channel whose sfx has a pitch scale other than 0 or 1 plays its own copy (S_ScaleSfx);
+	// free that copy with the channel
 	if (ch->sfx && ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
 	{
 		Z_Free (ch->sfx->cache);
@@ -1208,7 +1208,7 @@ as the entities are sent to the client
 void S_AddLoopSounds (void)
 {
 	int			i, j;
-	int			sounds[MAX_EDICTS];
+	int			sounds[MAX_PARSE_ENTITIES];	// the sound of each entity state of the frame (at most MAX_PARSE_ENTITIES)
 	int			left, right, left_total, right_total;
 	channel_t	*ch;
 	sfx_t		*sfx;

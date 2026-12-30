@@ -1927,6 +1927,44 @@ def demo_write_error() -> Scene:
     return s
 
 
+def demo_file(messages: list[bytes]) -> bytes:
+    """a demo file: each server message after its length, then the length -1 that ends it"""
+    return b"".join(struct.pack("<i", len(m)) + m for m in messages) + struct.pack("<i", -1)
+
+
+@scene
+def demo_entity_count() -> Scene:
+    """A protocol 32 demo whose frames grow past the 2048 entity states a frame can hold: each frame after the first
+    is a delta from the one before, so it carries that frame's states over, and each adds 400 records of one entity
+    number, higher than the numbers before it. The sixth frame would hold 2400; the client refuses it when its 2049th
+    state arrives, and the server playing the demo stops."""
+    # the message, configstring and player state numbers of qcommon/qcommon.h and game/q_shared.h
+    svc_stufftext, svc_serverdata, svc_configstring, svc_playerinfo = 13, 14, 15, 19
+    svc_packetentities, svc_frame, cs_name, cs_models, ps_fov = 20, 22, 0, 32, 1 << 12
+    start = [
+        struct.pack("<BiiB", svc_serverdata, 32, 1, 1) + b"\0" + struct.pack("<h", 0) + b"count\0",
+        struct.pack("<Bh", svc_configstring, cs_name) + b"count\0",
+        struct.pack("<Bh", svc_configstring, cs_models + 1) + f"maps/{MAP}.bsp\0".encode(),
+        bytes([svc_stufftext]) + b"precache\n\0",
+    ]
+    # the player's state: a field of view, and no stats
+    player = struct.pack("<BhBi", svc_playerinfo, ps_fov, 90, 0)
+    frames = [
+        struct.pack("<Biibb", svc_frame, n, n - 1 if n > 1 else -1, 0, 0)
+        + player
+        + bytes([svc_packetentities])
+        + bytes([0, 10 + n]) * 400  # records with no fields: no bits, then the entity's number
+        + b"\0\0"  # the record of number 0 that ends them
+        for n in range(1, 7)
+    ]
+    s = new(demo_entity_count)
+    s.home_files["demos/count.dm2"] = demo_file(start + frames)
+    s.cl(30, "demomap count.dm2")
+    s.cl(150, "host_state")
+    s.prints += ["ERROR: CL_FrameState: more than 2048 entity states in a frame", "host_state client 1 server 0"]
+    return s
+
+
 # ---- the frame events (client/kpframe.c; host_frameevents: host/frameevents.c) ----
 
 

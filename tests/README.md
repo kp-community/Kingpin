@@ -748,7 +748,8 @@ cl 140 +forward
   arguments.
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
-Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
+The files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu, a
+demo the scene builds).
 `Scene.home_links` makes symbolic links there (a path under `main` -> the link's target). They stay links when the home
 folder is copied to the play's folder: a link's target is never read. A scene that links to a file the system does not
 have is skipped: `play.py` prints `skip: ...` for it, and exits with 77 (CTest's `SKIP_RETURN_CODE`) when it skipped
@@ -760,6 +761,9 @@ Scenes that each check one fix:
   fails. It records long enough for the C library to write its buffer to the file. The client then ends the recording
   with `The recording ended: <path> could not be written`, and the `stop` after it finds no recording. The line is
   checked in the structured log, because its path is the home folder's.
+- `demo_entity_count`: a protocol 32 demo the scene builds. Each frame carries over the entity states of the frame
+  before and adds 400 records of one entity number; the client refuses the sixth frame at its 2049th entity state
+  (`CL_FrameState: more than 2048 entity states in a frame`), and the demo stops.
 - `stuff_diagnostics_refused`: the server sends the 14 diagnostics that end the game or write report folders,
   screenshots and logs (`r_crashtest`, `r_bugreport`, `r_shot`, `r_framecap`, `r_sample`, `r_frametrace`, `r_lagdump`,
   `cl_lagtrace`, `cl_lagdump`, `gl_selftest`, `log_private`, `log_level`, `log_flush`, `log_keep`): each is refused by
