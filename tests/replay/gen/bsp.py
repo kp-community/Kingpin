@@ -297,8 +297,10 @@ def bspx_directory(start: int, lumps: Sequence[tuple[bytes, bytes]]) -> bytes:
 Wall = tuple[int, float, bool, Sequence[int]]
 
 
-def _chain(b: Bsp, walls: Sequence[Wall], leaf_of: int, box: tuple[Vec, Vec]) -> int:
-    """walls: [(axis, dist, room_on_front, face numbers)]; returns the first node"""
+def chain(b: Bsp, walls: Sequence[Wall], leaf_of: int, box: tuple[Vec, Vec]) -> int:
+    """a chain of nodes, one per wall (axis, dist, room_on_front, face numbers), each with the solid leaf 0 on its
+    outside and the next node on its inside, the last one leading to leaf_of (a node, or -(leaf + 1)); box: their
+    bounds. Returns the first node"""
     nodes = [b.node(ax, d, box[0], box[1], fs) for ax, d, _, fs in walls]
     for k, (_, _, front, _) in enumerate(walls):
         nxt = nodes[k + 1] if k + 1 < len(nodes) else leaf_of
@@ -325,7 +327,7 @@ def _room_a(b: Bsp, tex: Callable[[str], str], light: RGB, styles: Styles, share
         (1, 0, True, fa["y0"]),
         (1, w, False, fa["y1"]),
     ]
-    return _chain(b, walls, -(leaf_a + 1), ((0, 0, 0), (256, 256, 128)))
+    return chain(b, walls, -(leaf_a + 1), ((0, 0, 0), (256, 256, 128)))
 
 
 def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int], *, sky: bool, water: bool) -> int:
@@ -370,7 +372,7 @@ def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int]
         (1, 0, True, fb["y0"]),
         (1, w, False, fb["y1"]),
     ]
-    return _chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
+    return chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
 
 
 # the door's kinds (two_rooms): the texture of its faces and their flags
@@ -600,7 +602,7 @@ def _box_chain(b: Bsp, fa: dict[str, list[int]], x0: float, x1: float, target: i
     -(leaf + 1)); returns its first node"""
     dist = {"floor": 0, "ceil": ROOM_HEIGHT, "x0": x0, "x1": x1, "y0": 0, "y1": ROOM_SIZE}
     walls: list[Wall] = [(ROOM_WALLS[n][0], dist[n], ROOM_WALLS[n][1], fs) for n, fs in fa.items()]
-    return _chain(b, walls, target, ((x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT)))
+    return chain(b, walls, target, ((x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT)))
 
 
 def _new_map(x1: float) -> Bsp:

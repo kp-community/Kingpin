@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, limits, overlay, tiles
+from gen import bsp, bspxlight, formats, kindwall, limits, overlay, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -169,6 +169,8 @@ def _world(root: Path) -> None:
     _overlays(root)
     _images(root)
     _limits(root)
+    for rel, data in kindwall.files().items():
+        write(root, rel, data)
 
 
 def _limits(root: Path) -> None:

@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 
 from gen.formats import Vec
 from gen.scene import Entity, Scene, View, q, vec
-from scenes import SCENES, Api, Build, Counts, Expect, Game, SceneSpec, Shots
+from scenes import SCENES, Api, Build, Counts, DifferPair, Expect, Game, SamePair, SceneSpec, Shots
 
 RF_MINLIGHT, RF_WEAPONMODEL, RF_FULLBRIGHT, RF_DEPTHHACK, RF_TRANSLUCENT, RF_BEAM, RF_GLOW = 1, 4, 8, 16, 32, 128, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE, RF_DIMLIGHT = 1024, 2048, 4096, 1 << 16
@@ -37,18 +37,21 @@ def scene(
     refuses: str = "",
     counts: Counts | None = None,
     logs: Sequence[str] = (),
-    same: Sequence[tuple[int, int]] = (),
+    same: Sequence[SamePair] = (),
     same_as: str = "",
+    differ: Sequence[DifferPair] = (),
 ) -> Callable[[Build], Build]:
-    """shots: world frame numbers (counted from 1 after each BeginRegistration), or "marked": the frames
-    the scene marks (shot=True), counted over every EndFrame (kpreplay --count-all). The scene's group is the folder
-    its file is in, and its name is the file's. game: the data the scene draws (generated, or the Kingpin 1.21 data);
-    api: the entry point the engine connects through (GetRefAPIEx, or GetRefAPI as the original engine);
-    refuses: the refusal a picture scene expects, as its log says it (a picture scene whose log has a refusal it does
-    not name fails). counts: per world frame, the frame-trace counters the renderer must show (run.py's COUNTERS names
-    them); logs: lines the renderer's log must hold, in this order; same: pairs of shots whose pictures must be equal;
-    same_as: another picture scene, played before this one (by group, then name), whose frames this one's must equal,
-    size and picture (a play or bless whose frames differ from it fails)"""
+    """shots: world frame numbers (counted from 1 after each BeginRegistration), or "marked": the frames the scene marks
+    (shot=True), counted over every EndFrame (kpreplay --count-all). The scene's group is the folder its file is in, and
+    its name is the file's. game: the data the scene draws (generated, or the Kingpin 1.21 data); api: the entry point
+    the engine connects through (GetRefAPIEx, or GetRefAPI as the original engine); refuses: the refusal a picture scene
+    expects, as its log says it (a picture scene whose log has a refusal it does not name fails). counts: per world
+    frame, the frame-trace counters the renderer must show (run.py's COUNTERS names them); logs: lines the renderer's
+    log must hold, in this order; same: pairs of shots whose pictures must be equal, in the whole frame or in a region
+    (x0, y0, x1, y1 in pixels from the top left); differ: pairs of shots whose pictures must differ in the whole frame
+    or in a region, or, with a public issue number as a fourth item, pairs known to be equal until that issue is
+    fixed; same_as: another picture scene, played before this one (by group, then name), whose frames this one's must
+    equal, size and picture (a play or bless whose frames differ from it fails)"""
 
     def wrap(fn: Build) -> Build:
         match fn.__module__.split("."):
@@ -66,7 +69,23 @@ def scene(
         marked = shots if isinstance(shots, str) else list(shots)
         doc = (fn.__doc__ or "").strip()
         SCENES.append(
-            SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, doc, counts or {}, logs, same, same_as)
+            SceneSpec(
+                name,
+                group,
+                expect,
+                marked,
+                caps,
+                game,
+                api,
+                refuses,
+                fn,
+                doc,
+                counts or {},
+                logs,
+                same,
+                same_as,
+                differ,
+            )
         )
         return fn
 

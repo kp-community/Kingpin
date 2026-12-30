@@ -28,6 +28,13 @@ Game = Literal["generated", "retail", "effects"]
 Api = Literal["ex", "retail"]
 # per world frame (counted from 1 after each BeginRegistration), the renderer's frame-trace counters it must show
 Counts = Mapping[int, Mapping[str, int]]
+# a region of a shot in pixels from the top left: x0, y0, x1, y1 (the whole 32 x 32 tiles inside it are compared)
+Rect = tuple[int, int, int, int]
+# two shots (and a region of them, else the whole frame) whose pictures must be equal
+SamePair = tuple[int, int] | tuple[int, int, Rect]
+# two shots (and a region, else the whole frame) whose pictures must differ; with a public issue ("#123"), a known
+# failure: the pair is still equal, and the scene fails once it is not
+DifferPair = tuple[int, int] | tuple[int, int, Rect] | tuple[int, int, Rect | None, str]
 
 RETAIL_DATA = Path(__file__).parent / "retail" / "data.txt"  # the Kingpin 1.21 files the retail scenes read
 
@@ -46,8 +53,9 @@ class SceneSpec:
     doc: str
     counts: Counts = field(default_factory=dict)
     logs: Sequence[str] = ()
-    same: Sequence[tuple[int, int]] = ()
+    same: Sequence[SamePair] = ()
     same_as: str = ""  # a scene whose frames this one's must equal
+    differ: Sequence[DifferPair] = ()
 
 
 SCENES: list[SceneSpec] = []  # filled by the @scene decorator

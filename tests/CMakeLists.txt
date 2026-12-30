@@ -62,6 +62,11 @@ add_test(NAME replay.scenes COMMAND "${Python3_EXECUTABLE}" -B "${_run}" scenes 
 set_tests_properties(replay.content replay.scenes PROPERTIES FIXTURES_SETUP replay_data LABELS replay TIMEOUT 120)
 add_test(NAME replay.bsp COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/replay/test_bsp.py")
 set_tests_properties(replay.bsp PROPERTIES LABELS "replay;generated;selftest" TIMEOUT 60)
+# the draw-path map against the renderer's sources (tests/README.md, "The draw-path map"), and its own tests
+add_test(NAME replay.drawpaths COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/replay/drawpaths_check.py" check)
+add_test(NAME replay.drawpaths_selftest COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/replay/test_drawpaths.py")
+set_tests_properties(replay.drawpaths replay.drawpaths_selftest PROPERTIES LABELS "replay;generated;selftest" TIMEOUT 60
+	SKIP_RETURN_CODE 77)
 
 # one test per scene file; a scene file added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)

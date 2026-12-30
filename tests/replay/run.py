@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from gen import content
-from scenes import SceneSpec, build, load
+from scenes import DifferPair, Rect, SceneSpec, build, load
 
 if sys.platform == "win32":
     import ctypes
@@ -44,6 +44,7 @@ LLVMPIPE = {
 }
 
 TGA_HEADER = 18
+TILE = 32  # the side of a hash file's tiles, in pixels
 FLAT_SHARE = 0.98  # a frame with more of its pixels in one colour is not blessed (a broken picture)
 
 # what the renderer says when it does not use a file, or a line of one
@@ -292,21 +293,86 @@ def check_logs(spec: SceneSpec, log: str) -> str:
     return ""
 
 
-def check_same(spec: SceneSpec, shots: Hashes) -> str:
-    """the first pair of shots in same= whose pictures differ ("" when all are equal)"""
-    for a, b in spec.same:
-        if shots.shots[a].frame != shots.shots[b].frame:
-            return f"frames {a} and {b} differ, the scene expects them equal"
+def whole_tiles(size: str, rect: Rect | None) -> list[int]:
+    """the indexes in a shot's tiles string (rows from the bottom) of the whole tiles inside rect (x0, y0, x1, y1 in
+    pixels from the top left; None: the whole frame) of a shot of that size; ValueError for a rect outside the frame or
+    with no whole tile in it"""
+    w, h = (int(n) for n in size.split("x"))
+    x0, y0, x1, y1 = rect or (0, 0, w, h)
+    if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h):
+        msg = f"the region {rect} is not inside the {size} frame"
+        raise ValueError(msg)
+    cols = -(-w // TILE)
+    found = [
+        row * cols + col
+        for row in range(h // TILE)
+        for col in range(w // TILE)
+        if x0 <= col * TILE and (col + 1) * TILE <= x1 and y0 <= h - (row + 1) * TILE and h - row * TILE <= y1
+    ]
+    if not found:
+        msg = f"the region {rect} holds no whole {TILE} x {TILE} tile"
+        raise ValueError(msg)
+    return found
+
+
+def tiles_equal(a: Shot, b: Shot, rect: Rect | None) -> bool:
+    """whether two shots are equal in every whole tile of rect, or the whole frame (rect None)"""
+    if rect is None:
+        return (a.size, a.frame) == (b.size, b.frame)
+    tiles = whole_tiles(a.size, rect)
+    return a.size == b.size and all(a.tiles[4 * k : 4 * k + 4] == b.tiles[4 * k : 4 * k + 4] for k in tiles)
+
+
+def shot_pair(shots: Hashes, a: int, b: int) -> tuple[Shot, Shot]:
+    """shots a and b of a play; ValueError when one was not played"""
+    if a not in shots.shots or b not in shots.shots:
+        msg = f"shots {a} and {b} were not both played"
+        raise ValueError(msg)
+    return shots.shots[a], shots.shots[b]
+
+
+def differ_parts(pair: DifferPair) -> tuple[int, int, Rect | None, str]:
+    """a differ= pair's shots, region (None: the whole frame) and issue ("" unless it is a known failure)"""
+    match pair:
+        case (a, b):
+            return a, b, None, ""
+        case (a, b, rect):
+            return a, b, rect, ""
+        case (a, b, rect, issue):
+            return a, b, rect, issue
+    msg = f"not a differ pair: {pair}"
+    raise ValueError(msg)
+
+
+def check_shots(spec: SceneSpec, shots: Hashes) -> str:
+    """the first pair of the scene's same= that differs or of its differ= that is equal, or a known failure of differ=
+    that is now fixed ("" when all hold)"""
+    try:
+        for a, b, *rest in spec.same:
+            where = f" in {rest[0]}" if rest else ""
+            if not tiles_equal(*shot_pair(shots, a, b), rest[0] if rest else None):
+                return f"shots {a} and {b} differ{where}, the scene expects them equal"
+        for pair in spec.differ:
+            a, b, rect, issue = differ_parts(pair)
+            where = f" in {rect}" if rect else ""
+            equal = tiles_equal(*shot_pair(shots, a, b), rect)
+            if equal and not issue:
+                return f"shots {a} and {b} are equal{where}, the scene expects them to differ"
+            if issue and not equal:
+                return f"shots {a} and {b} differ{where}: fixed: remove the issue mark {issue}"
+    except ValueError as e:
+        return f"{spec.name}: {e}"
     return ""
 
 
 def scene_checks(spec: SceneSpec, out: Path, log: str) -> str:
-    """what is wrong with a played picture scene besides its hashes: counts, logs and equal frames ("" when nothing)"""
+    """what is wrong with a played picture scene besides its hashes: counts, logs, and shots that must be equal or
+    differ ("" when nothing)"""
     try:
         counts = check_counts(spec, out)
     except FileNotFoundError as e:
         return str(e)
-    return check_logs(spec, log) or counts or check_same(spec, read_hashes(read_text(out / "shots.txt")))
+    return check_logs(spec, log) or counts or check_shots(spec, read_hashes(read_text(out / "shots.txt")))
 
 
 def same_frames(play: Play, frames: Hashes, hashfile: Path, other: str) -> str:
