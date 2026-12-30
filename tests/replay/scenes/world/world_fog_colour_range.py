@@ -1,0 +1,32 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+
+from gen.scene import Scene
+from scenes.common import EYE, caption, room, scene
+
+TEXT = "fog colour 1.6, -0.4, 0.5 or 1, 0, 0.5"
+
+
+@scene("picture", [2, 3, 4, 5], same=[(2, 3), (4, 5)])
+def world_fog_colour_range(s: Scene) -> None:
+    """the map's fog with a colour past 1 and below 0 is drawn with the colour clamped to 0..1, as GL clamps it: on
+    gen_dry (nothing in view moves with the time), pink fog of density 0.004. Frame 1 is not kept: the first
+    frame draws the floor's animated style from the dynamic page. Frame 2: the colour 1.6, -0.4, 0.5; frame 3: 1, 0,
+    0.5, the same picture. Frames 4 and 5: the same with the world shader (r_worldshader 1)"""
+    room(s, "gen_dry")
+    s.frame(EYE)
+    for shader in ("0", "1"):
+        s.cvar("r_worldshader", shader)
+        for colour in ("1.6,-0.4,0.5", "1,0,0.5"):
+            s.x(f"SetEnvironmentMap 0.004 {colour} 0 0,0,0")
+            s.frame(EYE, twod=caption(f"{TEXT}; world shader {shader}"))
