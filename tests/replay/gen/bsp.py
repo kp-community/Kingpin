@@ -409,13 +409,13 @@ def _warp_panel(b: Bsp, tex: Callable[[str], str]) -> int:
 
 
 def _door(
-    b: Bsp, tex: Callable[[str], str], light: RGB, kind: str, warp: str, *, sky: bool = False
+    b: Bsp, tex: Callable[[str], str], light: RGB, kind: str, warp: str, *, sky: int = 0
 ) -> tuple[Vec, Vec, int, int]:
     """inline model *1: the door, with the texture and flags of its kind (DOOR_KINDS); only the kind "door" takes the
-    map's light. sky: its face towards -x is sky instead. It has its own small tree: a solid leaf with the door's brush
-    inside, an empty leaf outside, and each node holding its plane's face, which is what a dynamic light marks. warp
-    "first" or "last" adds a warped panel (_warp_panel) as the model's first or last face. Returns the door's bounds
-    (the panel lies outside them), its first node and the model's face count"""
+    map's light. sky: the flags of its face towards -x, which is then a sky face (0: no sky face). It has its own small
+    tree: a solid leaf with the door's brush inside, an empty leaf outside, and each node holding its plane's face,
+    which is what a dynamic light marks. warp "first" or "last" adds a warped panel (_warp_panel) as the model's first
+    or last face. Returns the door's bounds (the panel lies outside them), its first node and the model's face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
     name, flags = DOOR_KINDS[kind]
     face_light = light if kind == "door" else FACE_LIGHT
@@ -427,7 +427,7 @@ def _door(
         a_, b_ = [i for i in range(3) if i != axis]
         r = (d0[a_], d1[a_], d0[b_], d1[b_])
         if sky and axis == 0:
-            door.append(b.face(axis, d0[axis], 1, r, tex("sky"), flags=SURF_SKY))
+            door.append(b.face(axis, d0[axis], 1, r, tex("sky"), flags=sky))
         else:
             door.append(b.face(axis, d0[axis], 1, r, tex(name), flags=flags, light=face_light))
         door.append(b.face(axis, d1[axis], 0, r, tex(name), flags=flags, light=face_light))
@@ -809,11 +809,11 @@ def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
     return one_room(b, fa, sky=True, qbsp=qbsp)
 
 
-def sky_door_room(*, qbsp: bool = False) -> bytes:
+def sky_door_room(*, translucent: bool = False, qbsp: bool = False) -> bytes:
     """a gen_rooms-sized room with the door of two_rooms (inline model *1) against its x = 256 wall, the door's face
     towards the room sky (_door sky); the x = 0 wall is the map's first lit face, so its lightmap is at the corner of
-    the first lightmap page and a dynamic light on it is rebuilt into the corner of the dynamic page. qbsp: the QBSP map
-    layout"""
+    the first lightmap page and a dynamic light on it is rebuilt into the corner of the dynamic page. translucent: the
+    sky face is SURF_TRANS33 too (drawn in the alpha pass). qbsp: the QBSP map layout"""
     b = room_map()
     fa = {"x0": [b.face(0, 0, 0, (0, ROOM_SIZE, 0, ROOM_HEIGHT), "gen/wall", styles=LIT)]}
     fa |= _box_faces(b, 0, ROOM_SIZE, ends=(False, True), styles=LIT)
@@ -821,7 +821,9 @@ def sky_door_room(*, qbsp: bool = False) -> bytes:
     leaf = b.leaf(0, 0, 1, (0, 0, 0), (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT), faces=room)
     root = _box_chain(b, fa, 0, ROOM_SIZE, -(leaf + 1))
     world_faces = len(b.faces)
-    d0, d1, door_node, door_faces = _door(b, lambda n: f"gen/{n}", (160, 160, 160), "door", "", sky=True)
+    d0, d1, door_node, door_faces = _door(
+        b, lambda n: f"gen/{n}", (160, 160, 160), "door", "", sky=SURF_SKY | (SURF_TRANS33 if translucent else 0)
+    )
     b.models = [
         ((0, 0, 0), (ROOM_SIZE, ROOM_SIZE, ROOM_HEIGHT), (0, 0, 0), root, 0, world_faces),
         (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),

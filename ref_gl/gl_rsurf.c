@@ -746,6 +746,20 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 		return;
 	}
 
+	// a translucent sky face (only a brush entity's reaches the alpha pass) is flat white, untextured and unlit, at the
+	// face's alpha, as R_DrawInlineBModel draws an opaque one
+	if (surf->texinfo->flags & SURF_SKY)
+	{
+		R_AlphaMultitexture (false);
+		qglDisable (GL_TEXTURE_2D);
+		qglColor4f (1, 1, 1, mat->alpha == RMW_ALPHA_MASK ? 1 : mat->alpha_value);
+		DrawGLPoly (surf->polys);
+		qglEnable (GL_TEXTURE_2D);
+		c_brush_polys++;
+		PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+		return;
+	}
+
 	image = R_AlphaSurfaceImage (surf);
 	lit = R_AlphaSurfaceIsLit (surf);
 	R_AlphaMultitexture (lit);

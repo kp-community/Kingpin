@@ -149,7 +149,10 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     "gen_farwater": (bsp.far_water_room, 30000, True),
 }
 # maps of one scene each, written in the IBSP layout: the twin of each is its builder's QBSP form
-SCENE_MAPS: dict[str, Callable[..., bytes]] = {"gen_skydoor": bsp.sky_door_room}
+SCENE_MAPS: dict[str, Callable[..., bytes]] = {
+    "gen_skydoor": bsp.sky_door_room,
+    "gen_skydoor_t": partial(bsp.sky_door_room, translucent=True),
+}
 
 
 def _world(root: Path) -> None:
