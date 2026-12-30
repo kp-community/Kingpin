@@ -41,7 +41,7 @@ static int         glq_verts;			// the run's vertices, 0 when nothing is queued
 static glqvert_t  *glq_spread;			// the last GLQ_Quads block while it still holds four vertices a quad; NULL once spread
 static int         glq_spread_quads;
 
-qboolean GLQ_Empty (void)
+qboolean GLQ_IsEmpty (void)
 {
 	return !glq_verts;
 }
@@ -159,7 +159,7 @@ static void Restore_State (const glqstate_t *st)
 		qglDisable (GL_DEPTH_TEST);
 	if (!st->depth_write)
 		qglDepthMask (GL_TRUE);
-	if ((st->env & GLE_ATEST) && !GLC_CoreProfile ())
+	if ((st->env & GLE_ATEST) && !GLC_IsCoreProfile ())
 	{
 		qglDisable (GL_ALPHA_TEST);
 		qglAlphaFunc (GL_GREATER, 0.666f);	// the function fixed-function code expects (GL_SetDefaultState)
@@ -176,7 +176,8 @@ void GLQ_Flush (void)
 	Spread_Quads ();
 	GLB_StreamCommit (&glq_ring);
 	Apply_State (&glq_state);
-	// the pointers stay at the ring's start and the draw begins at the run's first vertex, so no flush re-points them
+	// the attribute pointers always name the ring's start, so GLV_Draw need not set them again; the draw starts at the
+	// run's first vertex
 	GLV_SetStream (&glq_format, &glq_ring, 0);
 	GLV_Draw (GL_TRIANGLES, verts, 0, NULL, glq_offset / (int) sizeof (glqvert_t));
 	Restore_State (&glq_state);

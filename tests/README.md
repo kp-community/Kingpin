@@ -222,10 +222,10 @@ option `KP_GL_CHECKS` (OFF by default), set by the presets `win32-glchecks` and 
   the report of a fixed-function call made outside a legacy bracket). Hashes are compared as usual.
 - `play --gl-core` plays them with `KP_GL_CORE=1`, which makes the window adapters ask for an OpenGL 3.3 core context with the
   debug flag; every driver error is logged as `gl debug: type=error ...`. `replay/gl-core-clean.txt` lists the scenes that
-  draw with no GL error in it, one name a line: such a scene fails on a GL error or a play that does not end well; any other
+  draw with no GL error in it, one name a line: such a scene fails on a GL error or when its play exits with an error; any other
   scene is reported with its count of error lines and never fails. A clean picture scene's tiles that differ from its hash
-  file are reported too (`tiles changed: N of M`, and in all `gl core:` at the end of the run), also without failing: the core
-  profile's pictures are not blessed until the switch. Neither flag blesses.
+  file are reported too (`tiles changed: N of M`, summed in the `gl core:` line at the end of the run), also without failing: the core
+  profile's pictures have no hash files of their own. Neither flag blesses.
 
 ## When a picture changes
 

@@ -61,7 +61,7 @@ static void Env_Defines (int flags, char *defines, int size)
 		(flags & GLE_TEXTURE) ? "#define GLE_TEXTURE 1\n" : "",
 		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "",
 		(flags & GLE_ATEST) ? "#define GLE_ATEST 1\n" : "",
-		GLC_CoreProfile () ? "#define GLE_DISCARD 1\n" : "");
+		GLC_IsCoreProfile () ? "#define GLE_DISCARD 1\n" : "");
 }
 
 void GLE_Init (void)
@@ -84,7 +84,7 @@ void GLE_Use (int flags, float alpha_ref)
 {
 	flags &= GLE_VARIANTS - 1;
 	GLP_Use (&gle_prog[flags]);
-	if (GLC_CoreProfile ())
+	if (GLC_IsCoreProfile ())
 	{
 		if (flags & GLE_ATEST)
 			GLP_Set1f (&gle_prog[flags], gle_alpha_ref_handle[flags], alpha_ref);

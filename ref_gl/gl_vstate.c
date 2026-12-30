@@ -20,8 +20,8 @@ See the GNU General Public License for more details.
  * Cached: the bound vertex array, the bound array buffer, and for each vertex array its element buffer and its enabled
  * generic attribute arrays with their pointers; the current program is gl_program.c's. Textures stay GL_Bind's.
  *
- * Two vertex arrays are used. Inside a legacy bracket it is vertex array 0, which the fixed-function code shares, so
- * old code always finds the default object. Outside every bracket it is the layer's own, made at the first draw there;
+ * Two vertex arrays are used. Inside a legacy bracket it is vertex array 0, the default object, which fixed-function
+ * code uses too. Outside every bracket it is the layer's own, made at the first draw there;
  * fixed-function code never runs in it. GLV_SetStream records what the next draw wants; GLV_Draw applies the
  * difference to the vertex array it draws from.
  *
@@ -282,9 +282,9 @@ static void Audit_NoBracket (void)
 
 #else
 
-#define AUDIT_SEEN				4096	// distinct lines remembered; past that every line is written
+#define AUDIT_MAX_LINES				4096	// distinct lines remembered; past that every line is written
 
-static unsigned audit_seen[AUDIT_SEEN];	// hashes of the lines written so far (0: free slot)
+static unsigned audit_seen[AUDIT_MAX_LINES];	// hashes of the lines written so far (0: free slot)
 static int      remembered_units_known;
 static int      remembered_units[GLP_TEXTURE_UNITS];	// textures on units 2 and up when the last bracket closed
 
@@ -303,7 +303,7 @@ static qboolean Audit_FirstTime (const char *where, const char *subject)
 
 	if (!h)
 		h = 1;
-	for (i = h % AUDIT_SEEN, n = 0; n < AUDIT_SEEN; i = (i + 1) % AUDIT_SEEN, n++)
+	for (i = h % AUDIT_MAX_LINES, n = 0; n < AUDIT_MAX_LINES; i = (i + 1) % AUDIT_MAX_LINES, n++)
 	{
 		if (audit_seen[i] == h)
 			return false;
@@ -439,7 +439,7 @@ static void Audit_Target (const char *where)
 	GLint            vp[4];
 	GLboolean        mask[4];
 	GLfloat          range[2];
-	float            dnear = gldepthmin, dfar = gldepthmax;
+	float            depth_near = gldepthmin, depth_far = gldepthmax;
 	GLenum           src, dst;
 	int              i;
 
@@ -455,14 +455,14 @@ static void Audit_Target (const char *where)
 	Audit_Int (where, "the scissor test", qglIsEnabled (GL_SCISSOR_TEST), GL_FALSE);
 	qglGetBooleanv (GL_COLOR_WRITEMASK, mask);
 	Audit_Int (where, "the colour mask", mask[0] && mask[1] && mask[2] && mask[3], GL_TRUE);
-	if (dnear == dfar)		// both 0 until the first 3D frame sets them: GL's default range
+	if (depth_near == depth_far)		// both 0 until the first 3D frame sets them: GL's default range
 	{
-		dnear = 0;
-		dfar = 1;
+		depth_near = 0;
+		depth_far = 1;
 	}
 	qglGetFloatv (GL_DEPTH_RANGE, range);
-	Audit_Float (where, "the depth range's near", range[0], dnear);
-	Audit_Float (where, "the depth range's far", range[1], dfar);
+	Audit_Float (where, "the depth range's near", range[0], depth_near);
+	Audit_Float (where, "the depth range's far", range[1], depth_far);
 	Audit_Int (where, "the polygon offset", qglIsEnabled (GL_POLYGON_OFFSET_FILL), GL_FALSE);
 	Audit_Int (where, "the stencil test", qglIsEnabled (GL_STENCIL_TEST), GL_FALSE);
 }
@@ -485,7 +485,7 @@ static void Audit_Matrix (const char *where, const char *state, GLenum pname, co
 	}
 }
 
-// the layer's vertex array has no fixed-function array on: that would mean old code ran in it
+// the layer's vertex array has no fixed-function array on: that would mean fixed-function code ran in it
 static void Audit_ClientArrays (const char *where)
 {
 	static const GLenum arrays[] = { GL_VERTEX_ARRAY, GL_NORMAL_ARRAY, GL_COLOR_ARRAY };
@@ -509,12 +509,12 @@ static void Audit_ClientArrays (const char *where)
 
 void GLV_Audit (const char *where)
 {
-	if (!GLQ_Empty ())
+	if (!GLQ_IsEmpty ())
 		Audit_Say (where, "the quad queue", "quads still queued at a draw");
 	Audit_Objects (where);
 	Audit_Textures (where);
 	Audit_Target (where);
-	if (GLC_CoreProfile ())		// a core context has no matrices and no client arrays to read
+	if (GLC_IsCoreProfile ())		// a core context has no matrices and no client arrays to read
 		return;
 	Audit_Matrix (where, "the projection", GL_PROJECTION_MATRIX, GLM_Top (GLM_PROJECTION));
 	Audit_Matrix (where, "the modelview", GL_MODELVIEW_MATRIX, GLM_ModelView ());

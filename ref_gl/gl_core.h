@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
 /*
  * gl_core.h: model-independent shared OpenGL layer. Include after gl_local.h.
  *
- *   gl_caps.c     capability detection and entry points: the OpenGL 3.3 floor
+ *   gl_caps.c     capability detection and entry points; OpenGL 3.3 is the minimum
  *   gl_matrix.c   projection, view and model matrices (their arithmetic: gl_matcore.c)
  *   gl_ublock.c   the frame uniform block KpFrame
  *   gl_program.c  program builds (GLSL 3.30 with the prelude, and the GLSL 1.20 ones not yet converted), cached uniforms
@@ -28,7 +28,7 @@ See the GNU General Public License for more details.
  *
  * Nothing in the layer knows models, entities or surfaces. Texture bindings stay owned by GL_Bind / GL_MBind.
  *
- * The context is still a compatibility one, so fixed-function code still runs, but only between GLV_LegacyBegin and
+ * The context is a compatibility one, so fixed-function code can run, but only between GLV_LegacyBegin and
  * GLV_LegacyEnd. A converted draw is a GLSL 3.30 program drawn through GLV_Draw or GLQ_Flush.
  */
 #ifndef GL_CORE_H
@@ -104,8 +104,8 @@ typedef struct {
 	qboolean gl33;								// GL >= 3.3
 	qboolean glsl330;							// GLSL >= 3.30
 	qboolean core_profile;						// the context is a core profile one (else compatibility)
-	qboolean entry_points;						// every entry point the floor needs was found
-	qboolean gpu_ok;							// gl33 && glsl330 && entry_points: the renderer's floor
+	qboolean entry_points;						// every entry point OpenGL 3.3 must provide was found
+	qboolean gpu_ok;							// gl33 && glsl330 && entry_points: what the renderer needs to start
 	int      max_vertex_attribs;				// >= 16
 	int      max_vertex_uniform_components;		// >= 1024
 	int      max_fragment_uniform_components;
@@ -122,7 +122,7 @@ extern glcaps_t glcaps;
 void     GLC_Init (void);						// R_Init, after context creation and the extension block; repeats on vid_restart
 void     GLC_Shutdown (void);					// R_Shutdown, context still current: frees buffers and programs, drops entry points
 qboolean GLC_OkForGpuPath (void);				// glcaps.gpu_ok: R_Init refuses to start the renderer without it
-qboolean GLC_CoreProfile (void);				// glcaps.core_profile, read once in GLC_Init: picks the prelude's form
+qboolean GLC_IsCoreProfile (void);			// glcaps.core_profile, read once in GLC_Init: picks the prelude's form
 void     GLC_Print (void);						// capabilities to the console
 const char *GLC_RequirementText (void);			// "OpenGL 3.3 with GLSL 3.30 is required; driver reports OpenGL a.b, GLSL c.d" (static buffer)
 // what gates an optional feature (never "the entry point is not NULL": some drivers return a stub for any name; qgl.h)
@@ -190,10 +190,10 @@ extern void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);	// the aud
 
 /*
  * Projection, view and model stacks (column-major floats). GL's own matrices are kept equal to them for the
- * fixed-function code: each GLM_ call makes the GL call the old code made, and the old code's qgl matrix calls reach the
- * stacks through GLM_Install's wrappers. GL's modelview is view * model: loading it sets the view and makes the model the
- * identity; translate, rotate, scale and multiply change the model; push and pop save and restore both. Every call
- * flushes the quad queue first and leaves its GL matrix mode selected.
+ * fixed-function code: each GLM_ call also makes the matching GL call, and fixed-function code's qgl matrix calls reach
+ * the stacks through GLM_Install's wrappers. GL's modelview is view * model: loading it sets the view and makes the
+ * model the identity; translate, rotate, scale and multiply change the model; push and pop save and restore both. A
+ * call that sets, pushes or pops a stack flushes the quad queue first and leaves its GL matrix mode selected.
  */
 
 void         GLM_Install (void);			// after QGL_Init: wraps the qgl matrix entry points
@@ -339,7 +339,7 @@ void  GLP_InvalidateCache (void);						// after state was changed behind the lay
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
 
-/* snippets shared by GLSL 1.20 shader sources (compatibility built-ins), until their programs are converted */
+/* snippets shared by the GLSL 1.20 shader sources (they use compatibility built-ins) */
 extern const char glp_snip_fog_vs[];	// declares "varying float v_fogz;" and "void fog_vertex (vec4 eye)" (eye-space distance for the fragment stage)
 extern const char glp_snip_fog_fs[];	// declares "varying float v_fogz;", "uniform float u_fogon" (0 / 1) and "vec4 fog_apply (vec4 c)": GL_EXP per fragment from gl_Fog.density, mixing gl_Fog.color (the legacy fog mode is not read)
 
@@ -347,7 +347,7 @@ extern const char glp_snip_fog_fs[];	// declares "varying float v_fogz;", "unifo
 
 #define GLE_TEXTURE		1	// unit 0's texture; without it the vertex colour alone
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
-#define GLE_ATEST		4	// alpha test GL_GREATER against the reference (the driver's; discard in a core context)
+#define GLE_ATEST		4	// alpha test: keeps alpha above the reference (the driver's test; a discard in a core context)
 #define GLE_VARIANTS	8
 
 void GLE_Init (void);						// R_Init, after GLF_Init: builds every variant; one that fails refuses to start the renderer
@@ -396,7 +396,7 @@ void GLV_AuditInstall (void);				// R_Init, after GLM_Install: in KP_GL_CHECKS b
 typedef struct {
 	float	xyz[3];
 	float	st[2];
-	float	rgba[4];		// float, as glColor4f gave the fixed-function path: bytes would round some colours
+	float	rgba[4];		// floats, as the callers give them: bytes would round some colours
 } glqvert_t;
 
 _Static_assert (sizeof (glqvert_t) == 36, "glqvert_t is 9 floats");
@@ -417,10 +417,10 @@ typedef struct {
  */
 glqvert_t *GLQ_Quads (const glqstate_t *st, int quads);
 glqvert_t *GLQ_Tris (const glqstate_t *st, int tris);	// tris * 3 vertices; the same rules, at most GLQ_MaxQuads () * 2
-void       GLQ_Flush (void);							// one draw per run of the same state; one test when the queue is empty.
+void       GLQ_Flush (void);							// draws the queued run with one draw call; returns at once when nothing is queued.
 														// Leaves blending, the depth test and the alpha test off and depth writes on.
 int        GLQ_MaxQuads (void);							// how many quads the ring holds
-qboolean   GLQ_Empty (void);							// nothing is queued (the audit checks it at every converted draw)
+qboolean   GLQ_IsEmpty (void);							// nothing is queued (the audit checks it at every converted draw)
 void       GLQ_Shutdown (void);							// GLC_Shutdown, before GLB_FreeAll: drops what is queued, frees the ring
 /*
  * Whoever changes what queued quads are drawn with (a matrix, the frame block, a texture's contents or parameters, the

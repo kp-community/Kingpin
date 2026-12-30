@@ -114,7 +114,7 @@ qboolean GLD_CoreRequested (void)
 // tells run.py that this is the checks build and which context it got
 static void GLD_ChecksReport (void)
 {
-	ri.Con_Printf (PRINT_ALL, "...gl checks build, context: %s\n", GLC_CoreProfile () ? "core" : "compatibility");
+	ri.Con_Printf (PRINT_ALL, "...gl checks build, context: %s\n", GLC_IsCoreProfile () ? "core" : "compatibility");
 }
 
 // an error, as a console line that run.py counts

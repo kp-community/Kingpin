@@ -427,7 +427,7 @@ static void GL_SelfTest_f (void)
 	ri.Con_Printf (PRINT_ALL, "gl_selftest: %s\n", GLC_RequirementText ());
 	SelfTest_FrameBlock ();
 	SelfTest_Quad ();
-	if (GLC_CoreProfile ())
+	if (GLC_IsCoreProfile ())
 		ri.Con_Printf (PRINT_ALL, "gl_selftest: the GLSL 1.20 steps are skipped in a core profile context\n");
 	else
 		SelfTest_Legacy ();

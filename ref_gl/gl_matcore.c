@@ -126,7 +126,8 @@ static float *Top (glmstate_t *st, glmstack_t which)
 	return st->stack[which][st->depth[DepthIndex (which)]];
 }
 
-static void Changed (glmstate_t *st, glmstack_t which)
+// Counts a change to a stack's top. The count skips 0xFFFFFFFF, so the serial (count + 1) is never 0.
+static void MarkChanged (glmstate_t *st, glmstack_t which)
 {
 	if (++st->count[which] == 0xFFFFFFFFu)
 		st->count[which] = 0;
@@ -145,7 +146,7 @@ void GLMC_Reset (glmstate_t *st)
 	for (i = 0; i < GLM_NUM_STACKS; i++)
 	{
 		SetIdentity (st->stack[i][0]);
-		Changed (st, i);
+		MarkChanged (st, i);
 	}
 	st->depth[0] = st->depth[1] = 0;
 	st->refused[0] = st->refused[1] = 0;
@@ -176,11 +177,11 @@ const float *GLMC_ModelView (glmstate_t *st)
 void GLMC_Load (glmstate_t *st, glmstack_t which, const float *m)
 {
 	memcpy (Top (st, which), m, 16 * sizeof (float));
-	Changed (st, which);
+	MarkChanged (st, which);
 	if (which == GLM_VIEW)
 	{
 		SetIdentity (Top (st, GLM_MODEL));
-		Changed (st, GLM_MODEL);
+		MarkChanged (st, GLM_MODEL);
 	}
 }
 
@@ -195,61 +196,61 @@ void GLMC_Identity (glmstate_t *st, glmstack_t which)
 void GLMC_Mul (glmstate_t *st, glmstack_t which, const double *b)
 {
 	GLM_Mul (Top (st, which), b);
-	Changed (st, which);
+	MarkChanged (st, which);
 }
 
 void GLMC_Translate (glmstate_t *st, glmstack_t which, double x, double y, double z)
 {
 	GLM_TranslateM (Top (st, which), x, y, z);
-	Changed (st, which);
+	MarkChanged (st, which);
 }
 
 void GLMC_Rotate (glmstate_t *st, glmstack_t which, double degrees, double x, double y, double z)
 {
 	GLM_RotateM (Top (st, which), degrees, x, y, z);
-	Changed (st, which);
+	MarkChanged (st, which);
 }
 
 void GLMC_Scale (glmstate_t *st, glmstack_t which, double x, double y, double z)
 {
 	GLM_ScaleM (Top (st, which), x, y, z);
-	Changed (st, which);
+	MarkChanged (st, which);
 }
 
 int GLMC_Push (glmstate_t *st, glmstack_t which)
 {
-	int		g = DepthIndex (which);
+	int		depth_index = DepthIndex (which);
 
-	if (st->depth[g] >= GLM_DEPTH - 1)
+	if (st->depth[depth_index] >= GLM_MAX_DEPTH - 1)
 	{
-		st->refused[g]++;
+		st->refused[depth_index]++;
 		return 0;
 	}
-	if (g == 0)
+	if (depth_index == 0)
 		memcpy (st->stack[GLM_PROJECTION][st->depth[0] + 1], Top (st, GLM_PROJECTION), 16 * sizeof (float));
 	else
 	{
 		memcpy (st->stack[GLM_VIEW][st->depth[1] + 1], Top (st, GLM_VIEW), 16 * sizeof (float));
 		memcpy (st->stack[GLM_MODEL][st->depth[1] + 1], Top (st, GLM_MODEL), 16 * sizeof (float));
 	}
-	st->depth[g]++;
+	st->depth[depth_index]++;
 	return 1;
 }
 
 int GLMC_Pop (glmstate_t *st, glmstack_t which)
 {
-	int		g = DepthIndex (which);
+	int		depth_index = DepthIndex (which);
 
-	if (st->refused[g] > 0)
+	if (st->refused[depth_index] > 0)
 	{
-		st->refused[g]--;
+		st->refused[depth_index]--;
 		return 0;
 	}
-	if (st->depth[g] <= 0)
+	if (st->depth[depth_index] <= 0)
 		return 0;
-	st->depth[g]--;
-	Changed (st, g == 0 ? GLM_PROJECTION : GLM_VIEW);
-	if (g == 1)
-		Changed (st, GLM_MODEL);
+	st->depth[depth_index]--;
+	MarkChanged (st, depth_index == 0 ? GLM_PROJECTION : GLM_VIEW);
+	if (depth_index == 1)
+		MarkChanged (st, GLM_MODEL);
 	return 1;
 }

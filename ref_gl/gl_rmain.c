@@ -1446,8 +1446,7 @@ void R_Set2DScale (float s)
 	GLM_Identity (GLM_VIEW);
 }
 
-// The fixed-function state the unconverted code counts on between 3D views: depth test, blending and alpha test off,
-// the usual blend function, a white colour, texture unit 1 off.
+// Puts GL's state back to what fixed-function code expects outside a 3D view.
 static void R_ResetLegacyState (void)
 {
 	GLV_LegacyBegin ("R_ResetLegacyState");
@@ -1772,8 +1771,7 @@ qboolean R_SetMode (void)
 }
 
 
-// The OpenGL 3.3 layer: its entry points, the driver's debug output, the frame block and the base programs. A driver
-// below the floor refuses to start the renderer.
+// Starts the shared GL layer (gl_core.h). Ends with a fatal error when the driver is below OpenGL 3.3.
 static void R_InitGLLayer (void)
 {
 	GLC_Init ();
@@ -1781,7 +1779,7 @@ static void R_InitGLLayer (void)
 	if ( !GLC_OkForGpuPath () )
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
 	// a core context does not list GL_ARB_multitexture; its texture units are selected with glActiveTexture
-	if ( GLC_CoreProfile () && !qglSelectTextureSGIS )
+	if ( GLC_IsCoreProfile () && !qglSelectTextureSGIS )
 	{
 		qglSelectTextureSGIS = qglActiveTexture;
 		gl_texture0 = GLC_TEXTURE0;

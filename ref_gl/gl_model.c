@@ -2763,7 +2763,7 @@ struct model_s *R_RegisterModel (char *name)
 	int			index;
 	dsprite_t	*spriteHeader;
 
-	GLV_LegacyBegin ("R_RegisterModel");		// a model's load warms its GLSL 1.20 programs with a dry draw
+	GLV_LegacyBegin ("R_RegisterModel");		// a model's load builds its GLSL 1.20 programs (RM_WarmModel)
 	model = Mod_ForName (name, false);
 	GLV_LegacyEnd ();
 	if (!model)

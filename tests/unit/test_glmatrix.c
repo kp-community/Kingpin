@@ -284,10 +284,10 @@ static void test_a_full_stack_refuses_a_push (void)
 	int		i, accepted = 0;
 
 	GLMC_Reset (&st);
-	for (i = 0; i < GLM_DEPTH + 4; i++)
+	for (i = 0; i < GLM_MAX_DEPTH + 4; i++)
 		accepted += GLMC_Push (&st, GLM_MODEL);
-	TEST_CHECK (accepted == GLM_DEPTH - 1);
-	for (i = 0; i < GLM_DEPTH + 4; i++)
+	TEST_CHECK (accepted == GLM_MAX_DEPTH - 1);
+	for (i = 0; i < GLM_MAX_DEPTH + 4; i++)
 		accepted -= GLMC_Pop (&st, GLM_VIEW);
 	TEST_CHECK (accepted == 0);
 }
@@ -301,16 +301,16 @@ static void test_the_pop_of_a_refused_push_pops_nothing (void)
 	GLMC_Reset (&st);
 	GLMC_Translate (&st, GLM_MODEL, 1, 2, 3);
 	memcpy (saved, GLMC_Top (&st, GLM_MODEL), sizeof (saved));
-	for (i = 0; i < GLM_DEPTH + 4; i++)
+	for (i = 0; i < GLM_MAX_DEPTH + 4; i++)
 	{
 		GLMC_Push (&st, GLM_MODEL);
 		GLMC_Translate (&st, GLM_MODEL, 1, 0, 0);
 	}
 	for (i = 0; i < 5; i++)
 		TEST_CHECK (GLMC_Pop (&st, GLM_MODEL) == 0);
-	for (i = 0; i < GLM_DEPTH - 1; i++)
+	for (i = 0; i < GLM_MAX_DEPTH - 1; i++)
 		popped += GLMC_Pop (&st, GLM_MODEL);
-	TEST_CHECK (popped == GLM_DEPTH - 1);
+	TEST_CHECK (popped == GLM_MAX_DEPTH - 1);
 	TEST_CHECK (same (GLMC_Top (&st, GLM_MODEL), saved));
 	TEST_CHECK (GLMC_Pop (&st, GLM_MODEL) == 0);
 }

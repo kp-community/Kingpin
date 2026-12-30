@@ -34,11 +34,11 @@ void GLM_OrthoMatrix (double *b, double l, double r, double bottom, double top, 
  * changes and is never 0.
  */
 typedef enum { GLM_PROJECTION, GLM_VIEW, GLM_MODEL, GLM_NUM_STACKS } glmstack_t;
-#define GLM_DEPTH	32		// entries per stack; a push past it is refused (one developer line) and its pop does nothing
+#define GLM_MAX_DEPTH	32		// entries a stack holds; a push onto a full stack is refused (one developer line) and its pop does nothing
 
 typedef struct
 {
-	float		stack[GLM_NUM_STACKS][GLM_DEPTH][16];
+	float		stack[GLM_NUM_STACKS][GLM_MAX_DEPTH][16];
 	int			depth[2];				// pushes outstanding: projection, modelview (view and model)
 	int			refused[2];				// pushes refused because the stack was full, not yet popped
 	unsigned	count[GLM_NUM_STACKS];	// changes made to each stack's top; a serial is count + 1

@@ -479,8 +479,8 @@ def core_report(play: Play, spec: SceneSpec, shots: Hashes, hashfile: Path) -> l
 
 
 def core_scene(play: Play, spec: SceneSpec, args: list[str], out: Path, hashfile: Path) -> tuple[str, str, str]:
-    """plays a scene in the core run: one in gl-core-clean.txt fails on a GL error or a play that does not end well, any
-    other is reported with its error count; changed tiles are reported, never failed"""
+    """plays a scene in the core run: one in gl-core-clean.txt fails on a GL error or when its play exits with an
+    error, any other is reported with its error count; changed tiles are reported, never failed"""
     code, text, log = kpreplay(play, args, out)
     if code == REPLAY_SKIPPED:
         return SKIP, "other game data", text
@@ -658,7 +658,7 @@ def twins_pak_unread(play: Play, log: str) -> str:
     return ""
 
 
-def read_clean() -> frozenset[str]:
+def read_clean_list() -> frozenset[str]:
     """the scenes gl-core-clean.txt lists (one a line; # starts a comment), each of them a scene of the run"""
     names = frozenset(x for x in (y.split("#")[0].strip() for y in read_text(CLEAN_LIST).splitlines()) if x)
     unknown = names - {spec.name for spec in load()}
@@ -698,7 +698,7 @@ def new_play(a: argparse.Namespace) -> Play:
         twins=a.qbsp_twins,
         gl_audit=a.gl_audit,
         gl_core=a.gl_core,
-        clean=read_clean() if a.gl_core else frozenset(),
+        clean=read_clean_list() if a.gl_core else frozenset(),
     )
 
 

@@ -396,7 +396,7 @@ void GLP_InvalidateCache (void)
 static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *src)
 {
 	const char *parts[6];
-	qboolean core = GLC_CoreProfile ();
+	qboolean core = GLC_IsCoreProfile ();
 
 	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
 	parts[1] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";

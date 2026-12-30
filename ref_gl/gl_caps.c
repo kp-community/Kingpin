@@ -156,8 +156,8 @@ static int GLC_GetInt (GLenum pname, int fallback)
 
 #define LOAD(var, name)	do { *(void **) &(var) = QGL_GetProcAddress (name); if (!(var)) missing++; } while (0)
 
-// Clears the errors earlier calls left (a core context refuses glGetString (GL_EXTENSIONS)), so GLC_Init's own checks see
-// only their own. Bounded: a lost context may keep reporting.
+// Clears the errors earlier calls left (a core context refuses glGetString (GL_EXTENSIONS)), so GLC_Init's checks see
+// only their own. Stops after 16, because a lost context reports an error for ever.
 static void GLC_ClearErrors (void)
 {
 	int i;
@@ -313,7 +313,7 @@ qboolean GLC_OkForGpuPath (void)
 	return glcaps.gpu_ok;
 }
 
-qboolean GLC_CoreProfile (void)
+qboolean GLC_IsCoreProfile (void)
 {
 	return glcaps.core_profile;
 }
