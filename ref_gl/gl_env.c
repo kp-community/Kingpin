@@ -23,6 +23,8 @@ See the GNU General Public License for more details.
 
 static glprog_t	gle_prog[GLE_VARIANTS];
 
+_Static_assert (!(GLE_ATEST & (GLE_VARIANTS - 1)), "GLE_ATEST is outside the bits that number a program");
+
 static void Env_Defines (int flags, char *defines, int size)
 {
 	Com_sprintf (defines, size, "%s%s",
@@ -55,11 +57,13 @@ void GLE_Use (int flags, float alpha_ref)
 
 void GLE_AlphaTest (glprog_t *p, GLenum func, float ref)
 {
-	float alpha_func[4] = { 0, 0, 0, 0 };	// kp_AlphaFunc: the test (0 none, 1 GL_GREATER, 2 GL_GEQUAL) and its reference
+	qboolean test = func == GL_GREATER || func == GL_GEQUAL;
 
 	if (GLC_IsCoreProfile ())
 	{
-		if (func == GL_GREATER || func == GL_GEQUAL)
+		float alpha_func[4] = { 0, 0, 0, 0 };	// kp_AlphaFunc's value (the prelude lists its parts)
+
+		if (test)
 		{
 			alpha_func[0] = func == GL_GREATER ? 1.0f : 2.0f;
 			alpha_func[1] = ref;
@@ -67,7 +71,7 @@ void GLE_AlphaTest (glprog_t *p, GLenum func, float ref)
 		GLP_Set4fv (p, p->alpha_handle, alpha_func);
 		return;
 	}
-	if (!func)
+	if (!test)
 	{
 		qglDisable (GL_ALPHA_TEST);
 		qglAlphaFunc (GL_GREATER, 0.666f);	// the function fixed-function code expects (GL_SetDefaultState)

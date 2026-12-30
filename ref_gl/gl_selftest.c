@@ -18,10 +18,11 @@ See the GNU General Public License for more details.
  *
  * Exercises the layer once and prints PASS / FAIL per step. A GLSL 3.30 program that reads every member of the frame
  * block, kp_Model and kp_Fog is drawn over a 2 x 1 pixel corner of the framebuffer (which the next frame redraws) and
- * its two pixels are checked; so are those of one textured quad drawn through the queue with a base program. The other
- * triangles are drawn with the colour mask off. Everything else the test changes is restored, then checked against what
- * was saved: current program, array / element buffer bindings, generic attribute enables, the legacy attribute state it
- * pushed, and the error flag. Run between frames, from the console.
+ * its two pixels are checked; so are those of one textured quad drawn through the queue with a base program, and one
+ * pixel drawn with each alpha test of GLE_AlphaTest. The other triangles are drawn with the colour mask off. Everything
+ * else the test changes is restored, then checked against what was saved: current program, array / element buffer
+ * bindings, generic attribute enables, the legacy attribute state it pushed, and the error flag. Run between frames,
+ * from the console.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -45,6 +46,9 @@ static int GetI (GLenum pname)
 }
 
 #define NSAVE 8
+
+static const glvattr_t st_pos_attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
+static const glvformat_t st_pos_format = { st_pos_attrs, 1, 12 };		// a position of three floats
 
 typedef struct {
 	int		viewport[4], scissor_test, depth_test, blend, cull, alpha_test, program;
@@ -98,8 +102,6 @@ static void State_Restore (const stsaved_t *s)
 // the viewport.
 static void Block_Draw (glprog_t *prog, const glbuf_t *vbo)
 {
-	static const glvattr_t attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
-	static const glvformat_t fmt = { attrs, 1, 12 };
 	const glframe_t *f = GLF_Frame ();
 	float misc[4] = { f->fog_density, f->fog_on, f->time, f->fog_exp2 };
 
@@ -111,7 +113,7 @@ static void Block_Draw (glprog_t *prog, const glbuf_t *vbo)
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_fog_color"), f->fog_color);
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_misc"), misc);
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_viewport"), f->viewport);
-	GLV_SetStream (&fmt, vbo, 0);
+	GLV_SetStream (&st_pos_format, vbo, 0);
 	GLV_Draw (GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, NULL, 0);
 }
 
@@ -245,6 +247,58 @@ static void SelfTest_Quad (void)
 	GLM_Pop (GLM_PROJECTION);
 	qglDeleteTextures (1, &tex);
 	GL_ForgetBindings ();		// GL_Bind's cache must not keep a deleted name
+	State_Restore (&saved);
+}
+
+// one triangle over the viewport in color, with the alpha test func against 0.5
+static void Alpha_Draw (glprog_t *prog, const glbuf_t *vbo, GLenum func, const float *color)
+{
+	GLP_Use (prog);
+	GLE_AlphaTest (prog, func, 0.5f);
+	GLP_Set4fv (prog, GLP_Uniform (prog, "t_color"), color);
+	GLV_SetStream (&st_pos_format, vbo, 0);
+	GLV_Draw (GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, NULL, 0);
+}
+
+// GLE_AlphaTest gives the same answer in either context: over a green pixel, red of alpha 0.5 tested against 0.5 is
+// not drawn with GL_GREATER and is drawn with GL_GEQUAL
+static void SelfTest_AlphaTest (void)
+{
+	static const float tri[9] = { -1, -1, 0, 3, -1, 0, -1, 3, 0 };
+	static const float green[4] = { 0, 1, 0, 1 }, red[4] = { 1, 0, 0, 0.5f };
+	glprog_t prog;
+	glbuf_t vbo;
+	stsaved_t saved;
+	byte px[4];
+	int built;
+
+	State_Save (&saved);
+	while (qglGetError () != GL_NO_ERROR)
+		;
+	built = GLP_Build330 (&prog, "selftest alpha", glsl_selftest_block_vert, glsl_selftest_alpha_frag, "");
+	Step ("GLP_Build330 (kp_AlphaTest)", built);
+	if (!built)
+		return;
+	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, tri, sizeof (tri));
+	GLF_SetViewport (0, 0, 1, 1);
+	qglDisable (GL_SCISSOR_TEST);
+	qglDisable (GL_DEPTH_TEST);
+	qglDisable (GL_BLEND);
+	qglDisable (GL_CULL_FACE);
+	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	Alpha_Draw (&prog, &vbo, 0, green);
+	Alpha_Draw (&prog, &vbo, GL_GREATER, red);
+	memset (px, 0, sizeof (px));
+	qglReadPixels (0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	Step ("GLE_AlphaTest GL_GREATER: alpha at the reference fails", px[0] == 0 && px[1] == 255);
+	Alpha_Draw (&prog, &vbo, GL_GEQUAL, red);
+	memset (px, 0, sizeof (px));
+	qglReadPixels (0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	Step ("GLE_AlphaTest GL_GEQUAL: alpha at the reference passes", px[0] == 255 && px[1] == 0);
+	GLE_AlphaTest (&prog, 0, 0);
+	GLB_Free (&vbo);
+	GLP_Free (&prog);
+	Step ("no GL error", qglGetError () == GL_NO_ERROR);
 	State_Restore (&saved);
 }
 
@@ -402,6 +456,7 @@ static void GL_SelfTest_f (void)
 	ri.Con_Printf (PRINT_ALL, "gl_selftest: %s\n", GLC_RequirementText ());
 	SelfTest_FrameBlock ();
 	SelfTest_Quad ();
+	SelfTest_AlphaTest ();
 	if (GLC_IsCoreProfile ())
 		ri.Con_Printf (PRINT_ALL, "gl_selftest: the GLSL 1.20 steps are skipped in a core profile context\n");
 	else

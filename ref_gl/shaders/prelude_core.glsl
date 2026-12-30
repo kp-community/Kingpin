@@ -1,6 +1,5 @@
 // A core context: the vertex transforms use the frame block's matrices and kp_Model, and kp_AlphaTest discards by
 // kp_AlphaFunc.
-#define KP_CORE 1
 #ifdef KP_VERTEX
 layout(location = 0) in vec3 kp_Position;
 vec4 kp_Transform () { return kp_ViewProjection * (kp_Model * vec4 (kp_Position, 1.0)); }

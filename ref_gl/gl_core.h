@@ -346,18 +346,18 @@ extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls i
 #define GLE_TEXTURE		1	// unit 0's texture; without it the vertex colour alone
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
 #define GLE_VARIANTS	4	// the programs: one per combination of the flags above
-#define GLE_ATEST		4	// alpha test: keeps alpha above the reference; GLE_Use sets it, it selects no program
+#define GLE_ATEST		4	// GLE_Use turns the alpha test on: keeps alpha above alpha_ref. Not part of a program's number
 
 void GLE_Init (void);						// R_Init, after GLF_Init: builds every variant; one that fails refuses to start the renderer
 void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alpha test with GLE_AlphaTest, on every call
 											// (no cache: a bracket may have changed the driver's test)
+// The vertex colour is clamped to 0..1 in the vertex stage, as fixed function clamps it.
 /*
- * The alpha test of the next draws with p: func GL_GREATER or GL_GEQUAL against ref, or 0 for none. In a compatibility
- * context it is the driver's (glAlphaFunc; with none, the test off and the function back to GL_GREATER 0.666, which
- * fixed-function code expects); in a core context the program's kp_AlphaTest discards.
+ * Sets the alpha test: func GL_GREATER or GL_GEQUAL against ref, or 0 for none. A compatibility context uses the
+ * driver's test, which every later draw sees: set none after the tested draws (that also puts back GL_GREATER 0.666,
+ * which fixed-function code expects). In a core context p's kp_AlphaTest discards, and the setting belongs to p alone.
  */
 void GLE_AlphaTest (glprog_t *p, GLenum func, float ref);
-// The vertex colour is clamped to 0..1 in the vertex stage, as fixed function clamps it.
 
 /* ---- vertex set-up, state cache and the legacy brackets (gl_vstate.c) --------------------------------------- */
 
