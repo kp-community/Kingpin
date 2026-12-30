@@ -59,6 +59,7 @@ typedef struct
 } rwvertex_t;
 
 #define RW_STRIDE		((int)sizeof (rwvertex_t))
+#define RW_ST_STRIDE	(2 * (int)sizeof (float))	// a vertex of the reflections' coordinate stream (rw_st)
 _Static_assert (sizeof (rwvertex_t) == 56, "a world vertex is 56 bytes");
 
 // the world's own vertex data, at locations no world program reads for anything else
@@ -133,6 +134,9 @@ static model_t		*rw_model;
 static int			rw_nverts;
 
 static rw_set_t		rw_page_set, rw_style_set, rw_props_set;	// the buckets of the page, style and .props variants
+// the three sets, in the order RW_Flush draws them
+static rw_set_t *const	rw_sets[] = { &rw_style_set, &rw_props_set, &rw_page_set };
+#define RW_SETS			((int)(sizeof (rw_sets) / sizeof (rw_sets[0])))
 
 typedef enum
 {
@@ -195,7 +199,7 @@ static const glvformat_t rw_light_format = { rw_light_attrs, 1, 4 };
 static const glvattr_t rw_pos_attrs[] = { { GLA_POSITION, 3, GL_FLOAT, 0, offsetof (rwvertex_t, pos) } };
 static const glvformat_t rw_pos_format = { rw_pos_attrs, 1, RW_STRIDE };
 static const glvattr_t rw_st_attrs[] = { { GLA_RW_TEX_ST, 2, GL_FLOAT, 0, 0 } };
-static const glvformat_t rw_st_format = { rw_st_attrs, 1, 2 * sizeof (float) };
+static const glvformat_t rw_st_format = { rw_st_attrs, 1, RW_ST_STRIDE };
 
 /* ====================================================================================================================
  * the programs (shaders/world*.glsl)
@@ -290,16 +294,15 @@ static void RW_Report (const char *table)
 
 static void RW_FreeSets (void)
 {
-	rw_set_t	*sets[3] = { &rw_page_set, &rw_style_set, &rw_props_set };
-	int			i;
+	int		i;
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < RW_SETS; i++)
 	{
-		free (sets[i]->buckets);
-		free (sets[i]->table);
-		sets[i]->buckets = NULL;
-		sets[i]->table = NULL;
-		sets[i]->nbuckets = 0;
+		free (rw_sets[i]->buckets);
+		free (rw_sets[i]->table);
+		rw_sets[i]->buckets = NULL;
+		rw_sets[i]->table = NULL;
+		rw_sets[i]->nbuckets = 0;
 	}
 	rw_maxbuckets = 0;
 }
@@ -308,8 +311,7 @@ static void RW_FreeSets (void)
 // as many slots
 static void RW_SizeSets (int count)
 {
-	rw_set_t	*sets[3] = { &rw_page_set, &rw_style_set, &rw_props_set };
-	int			i, bits = 1;
+	int		i, bits = 1;
 
 	if (count < 1)
 		count = 1;
@@ -318,11 +320,11 @@ static void RW_SizeSets (int count)
 	rw_maxbuckets = count;
 	rw_hashshift = 32 - bits;
 	rw_hashmask = (1u << bits) - 1;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < RW_SETS; i++)
 	{
-		sets[i]->buckets = (rw_bucket_t *)malloc ((size_t)count * sizeof (rw_bucket_t));
-		sets[i]->table = (int *)calloc ((size_t)rw_hashmask + 1, sizeof (int));
-		if (!sets[i]->buckets || !sets[i]->table)
+		rw_sets[i]->buckets = (rw_bucket_t *)malloc ((size_t)count * sizeof (rw_bucket_t));
+		rw_sets[i]->table = (int *)calloc ((size_t)rw_hashmask + 1, sizeof (int));
+		if (!rw_sets[i]->buckets || !rw_sets[i]->table)
 			Mod_NoMemory ();		// what is made so far goes with the next RW_Free
 	}
 }
@@ -363,15 +365,14 @@ void RW_FreeModel (model_t *m)
 
 void RW_Shutdown (void)
 {
-	rw_set_t	*sets[3] = { &rw_page_set, &rw_style_set, &rw_props_set };
-	int			i;
+	int		i;
 
 	RW_Free ();
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < RW_SETS; i++)
 	{
-		free (sets[i]->items);
-		sets[i]->items = NULL;
-		sets[i]->itemcap = sets[i]->nitems = 0;
+		free (rw_sets[i]->items);
+		rw_sets[i]->items = NULL;
+		rw_sets[i]->itemcap = rw_sets[i]->nitems = 0;
 	}
 	for (i = 0; i < RW_PROGS; i++)
 		GLP_Free (&rw_var[i].prog);
@@ -422,7 +423,7 @@ static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 			}
 		if (!create)
 		{
-			GL_MBind (GL_TEXTURE1_SGIS, (int)WL_SLOTTEX (s->lightmaptexturenum, k));
+			GL_MBind (GL_TEXTURE1_SGIS, WL_SLOTTEX (s->lightmaptexturenum, k));
 			qglTexSubImage2D (GL_TEXTURE_2D, 0, s->light_s, s->light_t, smax, tmax, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, tmp);
 			PROF_COUNT (PROFC_WL_LM_UPLOADS, 1);
 		}
@@ -439,7 +440,7 @@ void WL_SurfaceChanged (msurface_t *s)
 // a raw style page's texture on unit 1: style slot k of page p, w x h texels of px
 static void WL_SlotTexture (int p, int k, int w, int h, const byte *px)
 {
-	GL_MBind (GL_TEXTURE1_SGIS, (int)WL_SLOTTEX (p, k));
+	GL_MBind (GL_TEXTURE1_SGIS, WL_SLOTTEX (p, k));
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
@@ -762,7 +763,8 @@ void RW_Build (model_t *m)
 	RW_PrepareRounds (m, count);
 	batchable = RW_FillBuffers (m, count, total, &bucket_verts);
 	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total))
-		|| !GLB_TryCreateStream (&rw_st, GLC_ARRAY_BUFFER, largest * 8 > RW_ST_BYTES ? largest * 8 : RW_ST_BYTES))
+		|| !GLB_TryCreateStream (&rw_st, GLC_ARRAY_BUFFER,
+			largest * RW_ST_STRIDE > RW_ST_BYTES ? largest * RW_ST_STRIDE : RW_ST_BYTES))
 		Mod_NoMemory ();
 	GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
 	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
@@ -977,6 +979,23 @@ qboolean WL_Queue (msurface_t *surf, image_t *image)
 
 /* ==================================================================================================================== */
 
+// empties set S: its buckets, its items and the hash slots its buckets took
+static void RW_Clear (rw_set_t *S)
+{
+	int		b;
+
+	for (b = 0; b < S->nbuckets; b++)
+	{
+		unsigned	h = RW_Slot (S->buckets[b].texnum, S->buckets[b].lmtex);
+
+		while (S->table[h] != b + 1)
+			h = (h + 1) & rw_hashmask;
+		S->table[h] = 0;
+	}
+	S->nbuckets = 0;
+	S->nitems = 0;
+}
+
 // starts collecting a traversal. A brush entity's page buckets are drawn in rw_polys' triangle order and the world's as
 // fans: the order decides edge pixels on llvmpipe, and the test pictures were made with these
 static void RW_Collect (rwcollect_t active)
@@ -984,13 +1003,10 @@ static void RW_Collect (rwcollect_t active)
 	rw_active = active;
 	wl_on = WL_Mode ();
 	rw_ndeferred = 0;
-	rw_page_set.nitems = 0;
-	rw_page_set.nbuckets = 0;
+	RW_Clear (&rw_page_set);
+	RW_Clear (&rw_style_set);
+	RW_Clear (&rw_props_set);
 	rw_page_set.polygon_order = active == RW_COLLECT_ENTITY;
-	rw_style_set.nitems = 0;
-	rw_style_set.nbuckets = 0;
-	rw_props_set.nitems = 0;
-	rw_props_set.nbuckets = 0;
 }
 
 // collects the world traversal's surfaces (nothing with gl_lightmap: every surface is then drawn at once)
@@ -1006,23 +1022,6 @@ void RW_BeginEntity (void)
 	if (rw_vbo.id && rw_surfaces == r_worldmodel->surfaces && !rw_active
 		&& !(currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & RF2_SURF_ALPHA))
 		RW_Collect (RW_COLLECT_ENTITY);
-}
-
-// empties the table: the used slots are found through the buckets
-static void RW_Clear (rw_set_t *S)
-{
-	int		b;
-
-	for (b = 0; b < S->nbuckets; b++)
-	{
-		unsigned	h = RW_Slot (S->buckets[b].texnum, S->buckets[b].lmtex);
-
-		while (S->table[h] != b + 1)
-			h = (h + 1) & rw_hashmask;
-		S->table[h] = 0;
-	}
-	S->nbuckets = 0;
-	S->nitems = 0;
 }
 
 // takes the surface into its page bucket while a traversal is collected; false: the caller defers it or draws it
@@ -1147,9 +1146,9 @@ static void RW_BindBucket (const rw_bucket_t *b, rwprog_t prog)
 		GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (b->lmtex));
 		return;
 	}
-	GL_MBind (GL_TEXTURE1_SGIS, (int)WL_SLOTTEX (b->lmtex, 0));
+	GL_MBind (GL_TEXTURE1_SGIS, WL_SLOTTEX (b->lmtex, 0));
 	for (slot = 1; slot < 4; slot++)
-		GL_BindUnit (1 + slot, (int)WL_SLOTTEX (b->lmtex, slot));
+		GL_BindUnit (1 + slot, WL_SLOTTEX (b->lmtex, slot));
 }
 
 // writes the set's buckets as index streams and draws each with the bound variant prog
@@ -1414,8 +1413,7 @@ static void RW_DrawDeferred (void)
 // in the page variants' index order
 static void RW_DrawOutlines (qboolean sets)
 {
-	const rw_set_t	*all[3] = { &rw_style_set, &rw_props_set, &rw_page_set };
-	int				i, k;
+	int		i, k;
 
 	if (!gl_showtris->value)
 		return;
@@ -1424,9 +1422,9 @@ static void RW_DrawOutlines (qboolean sets)
 	qglDisable (GL_DEPTH_TEST);
 	for (i = 0; i < rw_ndeferred; i++)
 		RW_DrawPolys (rw_deferred[i].surf);
-	for (k = 0; sets && k < 3; k++)
-		for (i = 0; i < all[k]->nitems; i++)
-			RW_DrawPolys (all[k]->items[i].surf);
+	for (k = 0; sets && k < RW_SETS; k++)
+		for (i = 0; i < rw_sets[k]->nitems; i++)
+			RW_DrawPolys (rw_sets[k]->items[i].surf);
 	qglEnable (GL_DEPTH_TEST);
 	qglPolygonMode (GL_FRONT_AND_BACK, GL_FILL);
 	RW_LegacyReset ();
@@ -1494,10 +1492,10 @@ qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float stren
 
 	if (surf->vbo_n <= 0 || !rw_vbo.id || !count)
 		return false;
-	st_room = (float *)GLB_StreamAlloc (&rw_st, surf->vbo_n * 2 * (int)sizeof (float), 4, &st_off);
+	st_room = (float *)GLB_StreamAlloc (&rw_st, surf->vbo_n * RW_ST_STRIDE, 4, &st_off);
 	if (!st_room)
 		return false;
-	memcpy (st_room, st, (size_t)surf->vbo_n * 2 * sizeof (float));
+	memcpy (st_room, st, (size_t)surf->vbo_n * RW_ST_STRIDE);
 	GLB_StreamCommit (&rw_st);
 	idx = RW_Indices (count * (int)sizeof (unsigned), &idx_off);
 	if (!idx)
