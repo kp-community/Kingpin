@@ -27,10 +27,10 @@ LIGHT: Light = ((140, 128, 16), (0.4, 1.0, 0.4), 100.0)  # green, on the floor o
 def world_fog_colour_range(s: Scene) -> None:
     """the map's fog with a colour past 1 and below 0 is drawn with the colour clamped to 0..1, as GL clamps it: on
     gen_dry (nothing in view moves with the time), pink fog of density 0.004. Frame 1 is not kept: a map's first frame
-    draws every face at once, a level apart in some pixels from the later frames. Frame 2: the colour 1.6, -0.4, 0.5;
-    frame 3: 1, 0, 0.5, the same picture. Frames 4 and 5: the same with the world shader (r_worldshader 1) and a green
-    light on the floor, which the shader draws. Frame 6: a density of -0.004, which the renderer refuses with one line
-    in its log: the level is drawn without fog"""
+    draws every face one at a time, a level apart in some pixels from the later frames. Frame 2: the colour 1.6, -0.4,
+    0.5; frame 3: 1, 0, 0.5, the same picture. Frames 4 and 5: the same with the world shader (r_worldshader 1) and a
+    green light on the floor, which the shader draws. Frame 6: a density of -0.004, which the renderer refuses with one
+    line in its log: the level is drawn without fog"""
     room(s, "gen_dry")
     s.frame(EYE)
     for shader, lights in (("0", []), ("1", [LIGHT])):

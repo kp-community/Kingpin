@@ -349,8 +349,7 @@ const char *GLP_FmaDefines (void)
 	return glcaps.shader_fma ? "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n" : "";
 }
 
-// Compiles one stage: the version line, the fma lines where the driver has it, the prelude for the context's profile
-// (with kp_FixedTransform in a compatibility context's vertex stage), the defines, then the source.
+// Compiles one stage of a GLSL 3.30 program: the source behind the version line, the prelude and the defines.
 static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *src)
 {
 	const char *parts[8];

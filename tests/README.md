@@ -403,12 +403,12 @@ are each listed by one leaf, and which bars a frame shows is which leaves the ro
 makes visible.
 
 Things to know when reading a count: the first frame of a map in which a surface is drawn rebuilds its lightmap and
-draws it at once (a frame of `immediate` and `style`); on the world shader a surface whose style the shader has not
-brought up to date (the shader path never does) is taken by the shader every frame, so a map with an overlay, which
-forces the world shader, has no plain frame; a style changed on the page program (r_worldshader 0) rebuilds each
-tile's own part of its page (`uploads`) and draws it at once; when the index stream cannot hold a bucket the renderer
-draws nothing of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left undrawn
-show the clear colour, which a bless requires of every pixel.
+draws it one at a time (a frame of `immediate` and `style`); on the world shader a surface whose style the shader has
+not brought up to date (the shader path never does) is taken by the shader every frame, so a map with an overlay, which
+forces the world shader, has no plain frame; a style changed on the page program (r_worldshader 0) rebuilds each tile's
+own part of its page (`uploads`) and draws the tile one at a time; when the index stream cannot hold a bucket the
+renderer draws nothing of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left
+undrawn show the clear colour, which a bless requires of every pixel.
 
 The scene builder's `frame()` takes `areabytes` (the length the host gives, when it is not that of `areabits`) and
 `kp_ext` (the dynamic lights' `kp_ext`, in their order; a light without one has 0, as before). A map that the driver

@@ -170,9 +170,9 @@ typedef struct
 
 static rw_deferred_t	*rw_deferred;	// the traversal's deferred surfaces, in the order deferred
 static int				rw_ndeferred, rw_maxdeferred;	// the faces on the list and its room (the model's surface count)
-static rwrrect_t		*rw_footprints;	// for each surface of the model, the texels of page 0 its draw reads
+static rwrrect_t		*rw_footprints;	// for each surface of the model, the texels of the dynamic page its draw reads
 static unsigned			*rw_cells;		// the cells of rw_round
-static rwrround_t		rw_round;		// what the page-0 draws of the round being gathered read
+static rwrround_t		rw_round;		// what the draws of the round being gathered read from the dynamic page
 static int				rw_samples_frame = -1, rw_samples;	// the frame GL_SAMPLES was last read for, and its value
 static int				*rw_page_frame;	// for each lightmap page, the frame a world draw last bound it (c_visible_lightmaps)
 
@@ -696,7 +696,7 @@ static int RW_FillBuffers (model_t *m, int count, int total, int *bucket_verts)
 	return batchable;
 }
 
-// the texels of page 0 (pagew x pageh) surf's draw reads; the whole page when a coordinate is not a number
+// the texels of the dynamic page (pagew x pageh) surf's draw reads; the whole page when a coordinate is not a number
 static rwrrect_t RW_SurfaceFootprint (const msurface_t *surf, int pagew, int pageh)
 {
 	rwrcoords_t		c = { FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX };
@@ -719,8 +719,7 @@ static rwrrect_t RW_SurfaceFootprint (const msurface_t *surf, int pagew, int pag
 	return RWR_Footprint (c, pagew, pageh);
 }
 
-// what the rounds of the deferred draws need: the footprint in page 0 of each of the count surfaces of m, and a round's
-// cells
+// what the rounds of the deferred draws need: each surface's footprint in the dynamic page, and a round's cells
 static void RW_PrepareRounds (const model_t *m, int count)
 {
 	int		i, pagew, pageh, words;
@@ -1257,7 +1256,7 @@ static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 	RW_DrawSet (S, prog);
 }
 
-/* ---- the world's draws, for draw_world -------------------------------------------------------------------------- */
+/* ---- the world's draws, called from gl_rsurf.c, gl_refl.c and gl_rovl.c ----------------------------------------- */
 
 // surf's triangles from rw_polys with the bound program; nothing for a surface with no triangle there
 static void RW_DrawPolys (const msurface_t *surf)
@@ -1294,7 +1293,7 @@ void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page
 	RW_DrawPage (surf, image, page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE, colour_alpha, rw_alpha);
 }
 
-// kept for the faces drawn or deferred next
+// the alpha test of the faces drawn or deferred next; func 0: none
 void RW_AlphaTest (GLenum func, float ref)
 {
 	rw_alpha.func = func;
@@ -1322,7 +1321,7 @@ static void RW_RebuildStyles (void)
 			R_RebuildLightmap (rw_deferred[i].surf, true);
 }
 
-// a deferred surface drawn with the page variant, from page 0 or its own page
+// a deferred surface drawn with the page variant, from the dynamic page or its own page
 static void RW_DrawDeferredSurface (const rw_deferred_t *d)
 {
 	R_BindLitSurface (d->surf, d->image, (d->kind & RW_DEFER_DYNAMIC) ? LM_DYNAMIC_PAGE : d->surf->lightmaptexturenum);
@@ -1330,8 +1329,8 @@ static void RW_DrawDeferredSurface (const rw_deferred_t *d)
 	R_UnclampLitSurface (d->surf);
 }
 
-// deferred surfaces first .. last - 1: every page-0 rebuild of the round, then the draws in order; a round with a
-// page-0 rebuild is counted (r_frametrace)
+// deferred surfaces first .. last - 1: every rebuild into the dynamic page, then the draws in order; a round with
+// such a rebuild is counted (r_frametrace)
 static void RW_DrawRound (int first, int last)
 {
 	int		i, rebuilds = 0;
@@ -1348,7 +1347,7 @@ static void RW_DrawRound (int first, int last)
 		RW_DrawDeferredSurface (&rw_deferred[i]);
 }
 
-// where surf's lightmap goes in page 0
+// where surf's lightmap goes in the dynamic page
 static rwrrect_t RW_UploadRect (const msurface_t *surf)
 {
 	rwrrect_t	r = { surf->light_s, surf->light_t, surf->light_s + (surf->extents[0] >> 4) + 1,
@@ -1373,9 +1372,9 @@ static qboolean RW_Multisampled (void)
 	return rw_samples > 1;
 }
 
-// the deferred surfaces drawn in the order deferred. Every own-page rebuild comes first. The page-0 rebuilds are
-// gathered into rounds: one that would overwrite texels a draw of the round reads starts the next round, and in a
-// multisampled frame each starts one
+// draws the deferred surfaces in the order deferred. Every own-page rebuild comes first. The rebuilds into the
+// dynamic page are gathered into rounds: a rebuild that would overwrite texels an earlier draw of the round reads
+// starts a new round, and in a multisampled frame every rebuild does
 static void RW_DrawDeferred (void)
 {
 	qboolean	multisampled;
@@ -1403,8 +1402,8 @@ static void RW_DrawDeferred (void)
 	RW_DrawRound (first, rw_ndeferred);
 }
 
-// gl_showtris: the deferred surfaces (and, with sets, the buckets' surfaces) again as white outlines over the picture,
-// in the page variants' index order
+// gl_showtris: the deferred surfaces (and, with sets, the buckets' surfaces) again as white triangle outlines over
+// the picture, from rw_polys
 static void RW_DrawOutlines (qboolean sets)
 {
 	int		i, k;
@@ -1506,7 +1505,8 @@ qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float stren
 	return true;
 }
 
-// WL_Queue stamps a surface it takes with the frame; a surface never taken holds 0
+// true when the style variants drew surf this frame: WL_Queue stamps what it takes with the frame, and a surface
+// never taken holds 0
 qboolean RW_DrawnByStyles (const msurface_t *surf)
 {
 	return r_framecount != 0 && surf->styles_frame == r_framecount;

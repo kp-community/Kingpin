@@ -97,7 +97,7 @@ typedef enum
 	PROFC_SURF_STYLE,			// surfaces rebuilt because a lightstyle changed (no dlight)
 	PROFC_LM_UPLOADS,			// glTexSubImage2D of dynamic lightmap texels
 	PROFC_LM_BYTES,
-	PROFC_LM_ROUNDS,			// rounds of the world's deferred draws with an upload into the dynamic lightmap page (page 0)
+	PROFC_LM_ROUNDS,			// rounds of the world's deferred draws with an upload into the dynamic lightmap page
 	PROFC_WL_SURFS,				// surfaces drawn through the world shader
 	PROFC_WL_ENT_SURFS,			// ... of them surfaces of brush entities (doors, lifts)
 	// r_frametrace

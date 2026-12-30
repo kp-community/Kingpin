@@ -135,7 +135,8 @@ typedef struct image_s
 
 #define		MAX_GLTEXTURES	1024
 
-#define	LM_DYNAMIC_PAGE		0	// the page a surface's lightmap is built into with its dynamic lights, for one draw
+// the page a lightmap that holds for one draw is built into (dynamic lights, an animated style)
+#define	LM_DYNAMIC_PAGE		0
 
 //===================================================================
 
@@ -402,8 +403,10 @@ void RW_CountPage (int page);		// r_speeds' lmaps: a lightmap page bound for a w
 // kind & RW_DEFER_DYNAMIC
 typedef enum {
 	RW_DEFER_PAGE = 0,			// drawn from its own page as it is
-	RW_DEFER_STYLE = 1,			// its lightmap rebuilt into its own page first (a switched or constant style)
-	RW_DEFER_DYNAMIC = 2,		// its lightmap rebuilt with its dynamic lights into LM_DYNAMIC_PAGE, drawn from there
+	RW_DEFER_STYLE = 1,			// its lightmap rebuilt into its own page first (a changed switched or constant
+								// style, or SURF_RECACHE)
+	RW_DEFER_DYNAMIC = 2,		// its lightmap rebuilt into LM_DYNAMIC_PAGE and drawn from there (dynamic lights,
+								// or a changed animated style)
 	RW_DEFER_STYLE_DYNAMIC = 3	// both: a SURF_RECACHE surface with dynamic lights
 } rwdefer_t;
 qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind);
@@ -485,7 +488,8 @@ qboolean R_SurfaceHasLightmap (const msurface_t *surf);
 qboolean R_SurfaceIsTranslucent (const msurface_t *surf);	// gl_rsurf.c: the face is drawn by the alpha pass, not the opaque one
 int R_RebuildLightmap (msurface_t *surf, qboolean own_page);
 		// gl_rsurf.c: surf's lightmap built and uploaded at its place: in its own page from its styles alone (its style
-		// values cached), or in page 0 with its dynamic lights
+		// values cached), or in its dynamic page with its dynamic lights (a map overlay face's has its own page's
+		// size); returns the page
 void R_BindLitSurface (const msurface_t *surf, const image_t *image, int page);
 		// gl_rsurf.c: image on unit 0 (clamped in t for SURF_CLAMP_T) and lightmap page on unit 1, for a draw of surf;
 		// the page is counted for r_speeds

@@ -978,9 +978,9 @@ static qboolean R_TakeRecache (msurface_t *surf)
 ================
 R_LightmapKind
 
-What a lit surface needs this frame, in *kind; false when a bucket takes it or it is not drawn (an overlay surface too
-large for the CPU lightmap whose static page is not enough). A surface marked SURF_RECACHE loses the mark and its
-cached style values.
+What a lit surface needs this frame, in *kind; false when a bucket takes it, or when it cannot be drawn: an overlay
+surface without a CPU lightmap that is lit or has a changed style. A surface marked SURF_RECACHE loses the mark and
+its cached style values.
 ================
 */
 static qboolean R_LightmapKind (msurface_t *surf, image_t *image, rwdefer_t *kind)
@@ -1519,7 +1519,7 @@ int LM_NumPages( void )
 	return gl_lms.current_lightmap_texture;
 }
 
-// the page being filled made as a texture; the next page is filled from then on
+// uploads the page being filled as a texture and moves on to the next page
 static void LM_UploadBlock (void)
 {
 	int		texture = gl_lms.current_lightmap_texture;

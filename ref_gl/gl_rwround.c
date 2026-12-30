@@ -33,7 +33,8 @@ int RWR_CellWords (int width, int height)
 	return (RWR_Cells (width) * RWR_Cells (height) + 31) / 32;
 }
 
-// a page RWR_CellWords gives no words for has no cells: the round marks nothing and every upload meets it
+// an empty round over a page. A page too large for RWR_CellWords gets no cells: nothing is marked, and every upload
+// meets the round
 void RWR_Start (rwrround_t *r, unsigned *cells, int width, int height)
 {
 	r->words = RWR_CellWords (width, height);
