@@ -56,9 +56,9 @@ static struct
 								// local client
 } ml_server;
 
-// the engine's own step as a step function, for when no module runs the step: it reads and keeps no record. PM_Step
-// copies pm_vehicle_vec, which holds whatever any player's last vehicle step left, so the vehicle angles are cleared
-// for every type but the hovercar on the ground and the bike, the two that set them
+// the engine's own step as a step function; it reads and keeps no state record. Only the hovercar on the ground and
+// the bike set the vehicle angles: for any other type PM_Step copies what an earlier vehicle step left, so they are
+// cleared
 static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
 	PM_Step (pm, step);
@@ -155,8 +155,9 @@ static void Movelevel_Failed (mlmodule_t *m, const pmove_t *pm, const pmstep_t *
 		keys[0] ? " " : "", keys, m->failures, KPLog_Q (why), pm->s.pm_type, mode, pos[0], pos[1], pos[2]);
 }
 
-// runs one step in m and returns which kind ran. A movement type the module does not run goes to PM_Step. The module
-// steps a copy of state (NULL: none), kept only if the step succeeds; a failed step holds the player in place
+// runs one step in m and returns which kind ran. A movement type the module does not run gets the engine's own step.
+// The module steps a copy of state (NULL: none), kept only if the step succeeds; a failed step holds the player in
+// place
 static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, qboolean server,
 	const movewatch_player_t *who)
 {

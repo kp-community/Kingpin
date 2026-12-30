@@ -1967,9 +1967,9 @@ static void CL_PredictedOrigin (vec3_t origin)
 		origin[i] = cl.pred.origin[i] - backlerp * cl.pred.error[i];
 }
 
-// in the chase camera of a module's movement, puts the local player's model at the predicted origin, turned to the
-// predicted view's yaw
-static void CL_PlaceOwnModuleModel (entity_t *ent)
+// puts the local player's model at the predicted origin, turned to the predicted view's yaw: how the chase camera
+// shows it while a module predicts the movement
+static void CL_PlacePredictedModel (entity_t *ent)
 {
 	CL_PredictedOrigin (ent->origin);
 	VectorCopy (ent->origin, ent->oldorigin);
@@ -2161,7 +2161,7 @@ void CL_AddPacketEntities (frame_t *frame)
 		if (s1->number == cl.playernum+1)
 		{
 			if ((cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM) && module_predicted)
-				CL_PlaceOwnModuleModel (&ent);
+				CL_PlacePredictedModel (&ent);
 
 			if (!(s1->renderfx2 & RF2_FLAMETHROWER) && !flame_juncs2[s1->number])
 				view_flame_active = 0;

@@ -81,9 +81,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    module declares moves as the dead do). The client treats a mode from KPM_MODE_FIRST up as a plain player (free
  *    view angles, every step predicted); a module that declares 2 to 5 (the engine's vehicles) takes the client's rules
  *    of those numbers with them (a chase camera, the bike's yaw from the move keys, no step of the command not yet
- *    sent). While the client predicts a type the module runs (cl_predict on, the module selected for the level,
- *    PMF_NO_PREDICTION clear, not a demo), its chase camera follows the predicted origin, and the player's own model
- *    is drawn there, turned to the predicted view's yaw.
+ *    sent). While the client predicts a type with the module it predicts with (cl_predict on, PMF_NO_PREDICTION
+ *    clear, not a demo), 2 to 5 included, its chase camera follows the predicted origin and the player's own model is
+ *    drawn there, turned to the predicted view's yaw. That is how this client draws it, not something a module or a
+ *    server can rely on: a Community Kingpin 1.23 client draws the chase camera from the snapshots.
  *  - num_values: how many of io.in.values it reads (the first num_values; the others are zeros). Only those are sent
  *    to clients.
  *  - a state record: state_floats + state_ints 32-bit words at state_offset in its memory, the floats first. The engine
@@ -106,8 +107,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
  * 16 a command), which keeps it stable at any msec.
  *
- * This is version 1 of the interface until it ships in a release. Until then it is changed in place, and a module is
- * built again against the header of the engine it runs on; once released, a change is a new version, never an edit.
+ * This is version 1 of the interface, a draft: it can still change. A change a module can observe comes with a new
+ * KPNP draft name.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H

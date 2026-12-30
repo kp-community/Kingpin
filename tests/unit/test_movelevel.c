@@ -775,8 +775,8 @@ static void test_native_vehicle_vec (void)
 	Reset ();
 }
 
-// whether the client predicts a type with a module: a mode the module runs, while it predicts; not a type the engine's
-// own step runs, not with prediction off, and not once the module is let go
+// Movelevel_ClientRuns is true for the movement types the local server's module runs. It is false for a type left to
+// the engine's own step, with prediction off, and on a connection that is not local
 static void test_client_runs (void)
 {
 	kpm_decl_t	d;
