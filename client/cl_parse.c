@@ -1768,11 +1768,10 @@ struct image_s *CL_RegisterConfigImage (char *name)
 }
 
 /*
-The configstrings that name a file (the sky, the player models, and the entries of the model, sound and image tables) are looked up
-in the game folders by whatever registers them. True unless the name leaves them (FS_NameInGame; a sky and a sound, read under env/
-and sound/, may use ".." while the name stays inside: FS_NameInGameUnder). A leading '*' or '#' (an inline model, a sexed or
-full-path sound) and the '/' an image starts with are not part of the name; a player's configstring is the player's name, a backslash
-and the model and skins, and only that part is a name of files.
+The configstrings outside the resource tables that name a file (the sky and the player models) are looked up in the game
+folders by whatever registers them. True unless the name leaves them (FS_NameInGame; a sky, read under env/, may use ".."
+while the name stays inside: FS_NameInGameUnder). A player's configstring is the player's name, a backslash and the model
+and skins, and only that part is a name of files.
 */
 static qboolean CL_ConfigNameInGame (int i)
 {
@@ -1792,7 +1791,9 @@ static qboolean CL_ConfigNameInGame (int i)
 	return FS_NameInGame (s);
 }
 
-// the same for an entry of the model, sound or image table (the model skins are not names of files)
+// true unless an entry of the model, sound or image table names a file outside the game folders (a sound, read under
+// sound/, may use ".." while the name stays inside). A leading '*' or '#' (an inline model, a sexed or full-path sound)
+// and the '/' an image starts with are not part of the name; the model skins are not names of files
 static qboolean CL_TableNameInGame (restable_t t, const char *s)
 {
 	if (t == RT_MODELSKINS)
@@ -1811,7 +1812,7 @@ static qboolean CL_SoundsRegister (void)
 	return cl.refresh_prepped || cl.sound_prepped;
 }
 
-// the table and the entry a configuration string of protocol 32's ranges is; false for any other string
+// finds the resource table and the entry that configuration string i is; false when it is in none of their ranges
 static qboolean CL_ConfigEntry (int i, restable_t *t, int *index)
 {
 	int		tab;
@@ -1848,7 +1849,7 @@ static void CL_ImageEntry (int index, char *name)
 		cl.image_precache[index] = CL_RegisterConfigImage (name);
 }
 
-// skinlen is the length of the skin added at the end of the model's list; the skin is registered with the model
+// registers the skin added at the end of model index's skin list; skinlen is that skin's length
 static void CL_SkinEntry (int index, int skinlen)
 {
 	const char	*list = CL_TableName (RT_MODELSKINS, index);

@@ -3645,7 +3645,7 @@ def tables_unavailable_classic() -> Scenario:
 def tables_undeclared() -> Scenario:
     """The game changes from gen_rooms to a map of 301 models, where it registers a model and declares no wide tables:
     the level ends with an error that says the game does not declare wide tables, as that model is registered (not the
-    old overflow); a client that joins when the operator starts the first map again is let in."""
+    index overflow error); a client that joins when the operator starts the first map again is let in."""
     s = new(tables_undeclared, 9000)
     walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3900)
     s.client(7000).move(MOVE_MSEC)

@@ -288,7 +288,7 @@ static void Show (char *out, size_t size, const void *text, size_t len)
 	out[n] = 0;
 }
 
-// the level's models and sounds it holds, none (when a level begins, and when it ends)
+// frees the client's marks for the level's models and sounds (when a level begins, and when it ends)
 static void FreeHeld (skc_t *k)
 {
 	free (k->models);
@@ -521,7 +521,7 @@ static void CloseWith (skc_t *k, unsigned reason, const char *text)
 	k->closing = true;
 }
 
-// the entries of kp.models or kp.sounds the client keeps a mark for, as many as the table the level declared holds
+// allocates the client's marks for kp.models or kp.sounds: one for each entry of the table the level declared
 static void HoldTable (skc_t *k, const msgk_table_t *table, uint64_t entries)
 {
 	byte		**held;

@@ -1146,8 +1146,8 @@ static const char **SVK_LevelNames (svf_level_t *level)
 	return block;
 }
 
-// a level of no names, for a list that holds the download list's, the map's textures and the fixed files only
-// (SV_FilesBuild then lets go of the list it made before)
+// a level with no names: SV_FilesBuild then lists only the download list's files, the map's textures and the fixed
+// files (and lets go of the list it made before)
 static void SVK_NoNames (svf_level_t *level)
 {
 	static const char *const	none[2] = { "", "" };

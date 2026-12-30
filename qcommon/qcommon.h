@@ -1115,14 +1115,15 @@ typedef enum
 
 int			RT_ClassicFirst (restable_t t);		// CS_MODELS, CS_SOUNDS, CS_IMAGES, CS_MODELSKINS
 int			RT_ClassicSize (restable_t t);		// MAX_MODELS, MAX_SOUNDS, MAX_IMAGES, MAX_MODELS
-// the level's KPNP table entries in all at these sizes of the four tables (sizes[RT_MODELS] .. sizes[RT_IMAGES]; the
-// model skins have the models'): MAX_CONFIGSTRINGS plus each table's entries past its classic size
+// how many KPNP table entries a level has in all when its model, sound and image tables have sizes[RT_MODELS] ..
+// sizes[RT_IMAGES] entries (the model skins have the models'): MAX_CONFIGSTRINGS plus each table's entries past its
+// classic size
 int64_t		RT_LevelEntries (const int sizes[RT_NUM]);
 // the model index of brush model "*i" on a map of brush_models: i + 1, and one more from "*254" on when they do not fit a
 // classic model table (index 255 is the reserved one)
 int			RT_BrushIndex (int brush_models, int i);
-// whether a walk of table t that stops at its first empty entry goes on at index: the entry has a name, or it is the
-// reserved model index (empty on a level with wide tables, which go on past it)
+// true when a walk of table t that stops at its first empty entry goes on past index: the entry has a name, or it is
+// the reserved model index (always empty on a level with wide tables, whose entries go on after it)
 qboolean	RT_WalkOn (restable_t t, int index, const char *name);
 
 unsigned	Com_BlockChecksum (void *buffer, int length);

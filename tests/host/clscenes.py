@@ -4432,7 +4432,7 @@ def kpnp_wide_single() -> Scene:
 # entities after the client slots, and a second brush entity (gen_brush, on *254) follows it.
 
 MAP_MODELS300 = "gen_models300"
-TABLES = (1000, 600, 400)  # the models, sounds and pictures a wide level declares
+TABLES = (1000, 600, 400)  # the models, sounds and pictures a level with wide tables declares
 MODEL_400, MODEL_500 = "models/gen/many/c097.md2", "models/gen/many/c197.md2"
 SOUND_450 = "gen/many/w449.wav"
 TABLES_FIRST = KPNP_FIRST + 1  # the first entity number past the door and the second brush entity (two client slots)
@@ -4462,8 +4462,8 @@ def new_tables(f: Callable[[], Scene], frames: int = FRAMES) -> Scene:
 
 
 def tables_entities(s: Scene, k: int) -> None:
-    """what a wide level shows: an entity whose model is 400, one whose part is model 500, a sound of index 450, and an
-    ammo icon of index 300 on the status bar"""
+    """what a level with wide tables shows: an entity whose model is 400, one whose part is model 500, a sound of index
+    450, and an ammo icon of index 300 on the status bar"""
     s.sv(0, "spawn", k, MODEL_400, 160, 96, 0)
     s.sv(0, "spawn", k + 1, BOX, 220, 96, 0)
     s.sv(ENTER, "set", k + 1, "part", 0, MODEL_500, 0)

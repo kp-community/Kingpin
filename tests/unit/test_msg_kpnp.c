@@ -26,8 +26,8 @@ See the GNU General Public License for more details.
 //   libkpnp           main's classes and the bindings taken                                    library_takes
 //                     the classes with parts.wide and the tables at wide sizes taken           library_takes_wide
 //   MSG_KpnpClasses   a classic level's entity and player text; wideparts: parts.wide in the   entity_text, wide_classes
-//                     place of parts, the rest as it was
-//   MSG_KpnpTableDescs  classic sizes (and NULL) as main; sizes past them; sizes below; at     table_descs
+//                     place of parts, the rest as on a classic level
+//   MSG_KpnpTableDescs  classic sizes, given or NULL; sizes past them; sizes below; at         table_descs
 //                     the bound; the entries' sum is RT_LevelEntries                            table_descs_sum
 //   part runs         a wide run's bytes; an index of 0, 127, 128, 300, INT_MAX; the longest     wide_parts_bytes, wide_rows
 //                     run; refused: a sixth varint byte, a value above INT_MAX, one not in     wide_refusals
@@ -774,8 +774,8 @@ static int64_t desc_sum (const kpnp_table_desc *desc, size_t n)
 	return sum;
 }
 
-// the descriptions at protocol 32's sizes, given or left out, are main's; at sizes past them only the four tables change,
-// each to its size; a size below protocol 32's is protocol 32's
+// the descriptions at protocol 32's sizes are the same given or left out (NULL); at sizes past them only the resource
+// tables change, each to its size; a size below protocol 32's is protocol 32's
 static void test_table_descs (void)
 {
 	static kpnp_table_desc	classic[16];
@@ -997,7 +997,7 @@ static void test_entity_text (void)
 	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 }
 
-// the entity and player classes of a level with wide tables declare parts.wide where parts was, with its own greatest
+// the entity and player classes of a level with wide tables declare parts.wide in the place of parts, with its own greatest
 // length, and are otherwise the classic classes' text (each result is read before the next call, which rebuilds it)
 static void test_wide_classes (void)
 {

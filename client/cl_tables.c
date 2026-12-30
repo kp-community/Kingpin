@@ -42,11 +42,11 @@ static tab_block_t	tab_block[TB_NUM] = {
 	{NULL, 0, sizeof(struct image_s *)}
 };
 
-// the names past the classic range, by table (entries past the classic size)
+// each table's names past the classic range, and how many of them are allocated
 static char		(*tab_names[RT_NUM])[MAX_QPATH];
 static int		tab_names_cap[RT_NUM];
 
-// the block at n entries (the new tail zeroed); false and unchanged when the memory cannot be had
+// resizes a block to n entries and zeroes the new ones; false, with the block unchanged, when there is no memory
 static qboolean CL_BlockResize (tab_block_t *b, int n)
 {
 	void	*mem;
@@ -63,7 +63,7 @@ static qboolean CL_BlockResize (tab_block_t *b, int n)
 	return true;
 }
 
-// the blocks at n entries each, for the models, sounds or images; the names of the table follow
+// resizes every block of table t (models, sounds or images) to n entries; false when one of them could not grow
 static qboolean CL_BlocksResize (restable_t t, int n)
 {
 	int		first = t == RT_MODELS ? TB_MODEL_DRAW : t == RT_SOUNDS ? TB_SOUND : TB_IMAGE;
@@ -76,7 +76,7 @@ static qboolean CL_BlocksResize (restable_t t, int n)
 	return true;
 }
 
-// the names of table t at n entries past the classic range
+// resizes table t's names to n entries past the classic range (0 frees them); false when there is no memory
 static qboolean CL_NamesResize (restable_t t, int n)
 {
 	char	(*mem)[MAX_QPATH];
@@ -100,7 +100,7 @@ static qboolean CL_NamesResize (restable_t t, int n)
 	return true;
 }
 
-// cl's count of entries of table t (one of the four)
+// cl's count of the entries of table t
 static int *CL_TableCount (restable_t t)
 {
 	switch (t)
@@ -112,7 +112,7 @@ static int *CL_TableCount (restable_t t)
 	}
 }
 
-// cl's members on the blocks, wherever a resize has left them
+// points cl's members at the blocks, which a resize may have moved
 static void CL_TablesPoint (void)
 {
 	cl.model_draw = tab_block[TB_MODEL_DRAW].mem;
@@ -122,7 +122,7 @@ static void CL_TablesPoint (void)
 	cl.image_precache = tab_block[TB_IMAGE].mem;
 }
 
-// the blocks at protocol 32's sizes, zeroed, and cl's members on them
+// puts every table back at protocol 32's size, with every entry zero
 static void CL_TablesClassic (void)
 {
 	int		t, i;

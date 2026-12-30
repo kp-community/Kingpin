@@ -851,15 +851,15 @@ char *CL_TableSlot (restable_t t, int index);
 void CL_TableUpdate (restable_t t, int index, int skinlen);
 void CL_TablesInit (void);						// at client start (CL_Init): the classic sizes; fatal when it fails
 void CL_TablesReset (void);						// in CL_ClearState, after the memset: the classic sizes, zeroed
-// a KPNP TABLE of one of the four, before the level loads: false (the table as it was) when the memory cannot be had or the
-// level is loaded already
+// grows table t to entries for a KPNP level's TABLE (a table never shrinks); false, with the table unchanged, when there
+// is no memory or the level is loaded already
 qboolean CL_TablesGrow (restable_t t, int entries);
-int CL_TableSize (restable_t t);					// the entries of one of the four now (cl.num_models, ...)
+int CL_TableSize (restable_t t);					// how many entries table t has (cl.num_models, ...)
 // the level's tables are in use (the refresh or the sounds are prepared): a growth would move blocks registrations
 // point into, so none is made
 qboolean CL_TablesLoaded (void);
-// an entry of a table set (any index; the classic range is the configuration string): stored, checked and registered as
-// CL_ConfigString does; skinlen as there
+// sets entry index of table t to value (in the classic range, the configuration string): stored, checked and registered
+// the way CL_ConfigString does it; skinlen as there
 void CL_TableEntry (restable_t t, int index, const char *value, int skinlen);
 // registers a skin of a model with the renderer, and its two picture variants ("p1", "p2")
 void CL_RegisterModelSkin (struct model_s *model, const char *skin);

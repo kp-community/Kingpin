@@ -479,8 +479,8 @@ int MSG_ModelLightingBits (const model_lighting_t *lighting)
 }
 
 
-// a part's model index past protocol 32's byte: an unsigned count in groups of seven bits, the low group first and a set
-// high bit on every group but the last, at most 5 bytes
+// writes v as a varint, for a part's model index that a byte cannot hold: seven bits to a byte, the low bits first, with
+// the high bit set on every byte but the last (at most 5 bytes)
 static void MSG_WriteVarint (sizebuf_t *msg, unsigned v)
 {
 	for ( ; v >= 0x80 ; v >>= 7)

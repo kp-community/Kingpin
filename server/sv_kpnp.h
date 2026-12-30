@@ -29,8 +29,7 @@ See the GNU General Public License for more details.
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl);
 // configstring index, set during the game, as its table entry; KPNP_EMPTY for a string of no table
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index);
-// entry index of table t, set during the game (the classic range is its configuration string), as its table entry; the one
-// setter by table and index
+// sends entry index of resource table t, set during the game, as its KPNP table entry (any index, the classic range too)
 kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index);
 // the world at sv.framenum as a tick, once a frame while a KPNP client is in the level
 kpnp_result SV_KpnpStoreTick (kpnp_server *svk);

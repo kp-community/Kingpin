@@ -429,8 +429,8 @@ static const char *CL_AnimModelName (int mi)
 	return mi > 0 && mi < cl.num_models ? CL_TableName (RT_MODELS, mi) : "-";
 }
 
-// what tells one model, weapon or skin from another for a tracker (a change resets it): a + 256 b + 65536 c while all three
-// are classic-sized, else a hash of the three with the top bit set, which no classic key has
+// a tracker's identity from three indexes (a change of it resets the tracker): a + 256 b + 65536 c while all three fit
+// protocol 32's tables, else a hash of the three with the top bit set, which no such sum has
 static int CL_AnimKey (int a, int b, int c)
 {
 	unsigned	h;

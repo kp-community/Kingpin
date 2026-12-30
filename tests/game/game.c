@@ -810,7 +810,7 @@ The extension KP_DRAFT_WIDE_TABLES_1 (game/kp_wide_tables.h), when the server of
 I` makes the game declare tables of M models, S sounds and I images for the map it belongs to, at the start of that map's
 SpawnEntities (before the game registers a name), after the declarations the extension refuses; `register` then names
 generated models, sounds and pictures, and a tablesprobe line runs the extension's probe checklist. A level without a
-tables line takes today's path.
+tables line declares nothing.
 
 ==============================================================================
 */
@@ -825,7 +825,7 @@ static qboolean				tables_asked;		// the level's lines ask for wide tables
 static qboolean				tables_pending;		// a tables line of a later frame asked for them for the next level
 static qboolean				level_tables;		// DeclareTables answered OK for this level
 
-// `tablesprobe CHECK STATUS ok`, or FAIL when the check did not answer as the rules give
+// prints `tablesprobe CHECK STATUS ok`, or FAIL in place of ok when the check did not answer as the extension's rules say
 static void Tables_Result (const char *check, int status, qboolean ok)
 {
 	(gi.dprintf) ("tablesprobe %s %d %s\n", check, status, ok ? "ok" : "FAIL");
@@ -880,8 +880,8 @@ static void Tables_Declare (void)
 			KP_WIDE_TABLES_BAD_VALUE);
 }
 
-// tables M S I: of frame 0, the declaration of its own map, made as it spawned (Tables_Ask); of a later frame, the one
-// of the next level that spawns with no tables line of its own (a save's, which the load spawns)
+// tables M S I. A frame-0 line was used when its map spawned (Tables_Ask) and does nothing here; a line of a later frame
+// is the declaration of the next level that spawns with no tables line of its own, such as the one a load spawns
 static void Scene_Tables (int argc, char **argv)
 {
 	Scene_Need (argc, 3, argv[2]);
@@ -893,8 +893,8 @@ static void Scene_Tables (int argc, char **argv)
 	tables_pending = true;
 }
 
-// whether a frame-0 line of the map about to spawn is a tables line, and its sizes: the lines from the next to run to the
-// end of the map's frame 0 (the next changemap or a later frame)
+// true, with the sizes in tables_size, when the map about to spawn has a frame-0 tables line: looks from the next line to
+// run up to the next changemap or the first line of a later frame
 static qboolean Tables_Ask (void)
 {
 	int		n, argc;
@@ -974,7 +974,7 @@ static void Tables_ProbeClassic (void)
 		info.models, info.sounds, info.images, info.brush_models);
 }
 
-// the probe checklist of the extension's write-up, from a server frame
+// the extension's probe checklist (game/kp_wide_tables.h, Conformance), run from a server frame
 static void Tables_Probe (void)
 {
 	if (!wtab)
@@ -2116,9 +2116,8 @@ static void Game_ClientCommand (edict_t *ent)
 		gi.cprintf (ent, PRINT_HIGH, "Unknown command \"%s\"\n", cmd);
 }
 
-// a brush entity the entity string names ("model" "*N"): the first, or with class the first of that classname: its model
-// name, and its "origin" key (left as it is when it has none); false when there is none. A map's own brush entities are
-// only the mover's: the stub game spawns no other of a retail map's
+// finds a brush entity in the entity string (one with "model" "*N"): the first, or with class the first of that
+// classname. Gives its model name and its "origin" key (origin is left as it is without one); false when there is none
 static qboolean Game_BrushEntity (const char *entities, const char *class, char *name, vec3_t origin)
 {
 	static const char	key[] = "\"model\" \"*";

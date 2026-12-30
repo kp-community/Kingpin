@@ -383,7 +383,8 @@ qboolean SV_LevelOpen (void);			// whether the level that runs is open to protoc
 void SV_SetLevelWide (qboolean movement, qboolean tables);
 qboolean SV_LevelWide (void);			// whether the level that runs uses wide movement (SV_SetLevelWide)
 const char *SV_BeyondWhy (void);		// "uses wide movement" or "uses wide tables": why a level beyond protocol 32 is one
-qboolean SV_LevelBeyondP32 (void);		// whether it uses wide movement or has wide tables: a level beyond protocol 32 (KP-RFC 0003)
+// the level that runs uses wide movement or has wide tables: a level beyond protocol 32 (KP-RFC 0003)
+qboolean SV_LevelBeyondP32 (void);
 void SV_LevelFree (void);				// frees what the level that ran holds (sv.models, the object bounds cache); before sv is cleared
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)
@@ -394,8 +395,8 @@ extern	cvar_t	*public_server;			// sv_main.c
 char *SV_BrowserInfo (void);			// sv_main.c: the server info for browsers (status replies, GameSpy rules)
 
 extern char	index_name[MAX_QPATH];	// scratch copy of the name SV_ModelIndex/SoundIndex/ImageIndex lower-case
-// the index of name in table t, from 1: the first entry with that name, else (create) the next free one, which it sets; 0 for
-// a name that is not there or none
+// the index of name in table t, from 1: the first entry with that name, else with create the next free one, which is set to
+// it; 0 for an empty name, and for a name that is not there without create
 int SV_FindIndex (char *name, restable_t t, qboolean create);
 int SV_ModelIndex (char *name);
 int SV_SkinIndex (int modelindex, char *name);	// Kingpin addition: the model's entry of the model skins holds its skin names
@@ -626,37 +627,36 @@ void SV_MoveWideShutdown (void);			// the game is shut down: the slots are freed
 // wide tables
 //
 void SV_WideTablesRegister (void);						// at start-up (SV_Init): offers the extension
-// a level starts (before its brush models are numbered): what the last level held is freed; can_serve: a level with wide
-// tables can be served (a game, and KPNP can serve it); brush_models: the map's. When they do not fit a classic table
-// the model table holds them at once (indexes 2 to 254 and 256 on), and DeclareTables is allowed until
-// SV_WideTablesSpawned. False when the memory for them cannot be had (the server ends the level)
+// a level starts, before its brush models are numbered: frees what the last level held and makes the model table large
+// enough for the map's brush_models, past a classic table when they do not fit one. can_serve: a level with wide tables
+// can be served (a game, and KPNP can serve it). False when there is no memory for the tables (the server ends the level)
 qboolean SV_WideTablesBegin (qboolean can_serve, int brush_models);
-void SV_WideTablesSpawned (void);						// SpawnEntities has returned
+void SV_WideTablesSpawned (void);						// SpawnEntities has returned: DeclareTables is refused from here
 qboolean SV_WideTablesLevel (void);						// the game declared wide tables for this level
 qboolean SV_WideTablesAsked (void);						// the loaded module has looked the extension up
-// the C library's realloc, for the level's tables and the object bounds cache (sv_game.c; a unit test fails it)
+// the C library's realloc, for the level's tables and the object bounds cache (sv_game.c; a unit test's own makes it fail)
 void *SV_LevelRealloc (void *block, size_t bytes);
-int SV_TableSize (restable_t t);						// the entries of a table now
-// whether index is an entry of table t: from 0 below its size, and on a level with wide tables (or brush models past a
-// classic table) not model index 255 (RT_PLAYER_MODEL), which such a level never holds
+int SV_TableSize (restable_t t);						// how many entries table t has
+// true when index is an entry of table t: from 0 to below its size, and not model index 255 (RT_PLAYER_MODEL) on a level
+// with wide tables or with brush models past a classic table, which never holds that index
 qboolean SV_TableHolds (restable_t t, int index);
-// any index: "" outside the table; on a level with wide tables also for model index 255 (RT_PLAYER_MODEL), which a level
-// without them holds as any other entry
+// the name of entry index of table t; "" for an index SV_TableHolds refuses
 const char *SV_TableName (restable_t t, int index);
 // the next index a new name takes in table t: the first empty one from 1 (on a level with wide tables not model index
 // 255); the table's size when it is full
-int SV_TableFree (restable_t t);
-// sets an entry (the configuration string in the classic range); sends it to every client unless the level loads. false,
-// with nothing changed, for an index outside the table, model index 255 on a level with wide tables, or a value of
-// MAX_QPATH bytes or more
+int SV_TableFreeIndex (restable_t t);
+// sets an entry (in the classic range, the configuration string) and sends it to every client unless the level is
+// loading. false, with nothing changed, for an index SV_TableHolds refuses or a value of MAX_QPATH bytes or more
 qboolean SV_TableSet (restable_t t, int index, const char *value);
-qboolean SV_TableFirstWarning (int index);			// true the first time this level it is asked of model index's skins
+// true the first time in a level it is called for this model: SV_SkinIndex's warning prints once
+qboolean SV_TableFirstWarning (int index);
 // table t is full: the level ends (ERR_DROP), with the words that say why (a map whose brush models fill a classic model table
 // and a game that declared nothing, or whose declaration was refused with UNAVAILABLE, are told so)
 void SV_TableFull (restable_t t);
 void SV_WideTablesWrite (FILE *f);						// the save trailer of a level with wide tables (nothing otherwise)
 // reads the trailer, growing the tables to the file's sizes as a second DeclareTables would; false (the save is refused)
-// when it cannot, or when the file has a trailer and the level has no wide tables
+// when it cannot, when the file has a trailer and the level has no wide tables, or when the save has a model at index 255
+// and the level has wide tables
 qboolean SV_WideTablesRead (FILE *f);
 void SV_WideTablesShutdown (void);						// the game is shut down: everything is freed
 

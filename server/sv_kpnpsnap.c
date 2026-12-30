@@ -67,7 +67,7 @@ static qboolean SVK_HasBaseline (const entity_state_t *s)
 	return s->modelindex || s->effects || s->sound;
 }
 
-// value as entry entry of table t (the table's length bound included: a longer string is refused)
+// sets one entry of table t to value; the library refuses a value longer than the table's length
 static kpnp_result SVK_SetValue (kpnp_server *svk, const msgk_table_t *t, int entry, const char *value)
 {
 	const char	*end = memchr (value, 0, (size_t)t->length + 1);	// a value over the table's length is given as one byte more
@@ -101,7 +101,7 @@ static const msgk_table_t *SVK_ResourceTable (restable_t t)
 	return NULL;
 }
 
-// the entries of the four resource tables past their classic sizes, which no configuration string holds
+// declares the resource tables' entries past their classic sizes, which no configuration string holds
 static kpnp_result SVK_DeclareWide (kpnp_server *svk, int *count)
 {
 	kpnp_result	r;
@@ -177,7 +177,7 @@ static void SVK_LogClasses (const kpnp_class_desc *classes, size_t num_classes)
 	}
 }
 
-// the four resource tables' sizes as the level has them
+// fills sizes with the entries each resource table of the level has
 static void SVK_TableSizes (int sizes[RT_NUM])
 {
 	int		t;

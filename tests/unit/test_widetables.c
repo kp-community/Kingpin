@@ -162,13 +162,13 @@ static void test_brush_held (void)
 	TEST_CHECK (!strcmp (SV_TableName (RT_MODELS, 256), "*254"));
 	TEST_CHECK (!strcmp (SV_TableName (RT_MODELS, 254), "*253"));
 	TEST_CHECK (!SV_TableName (RT_MODELS, 255)[0]);
-	TEST_CHECK (SV_TableFree (RT_MODELS) == 303);										// full
+	TEST_CHECK (SV_TableFreeIndex (RT_MODELS) == 303);								// full
 	TEST_CHECK (!SV_TableSet (RT_MODELS, 255, "x"));
 	TEST_CHECK (ext->DeclareTables (302, 384, 256) == KP_WIDE_TABLES_BAD_VALUE);
 	TEST_CHECK (ext->DeclareTables (303, 384, 256) == KP_WIDE_TABLES_OK);
-	TEST_CHECK (SV_TableFree (RT_MODELS) == 303);
+	TEST_CHECK (SV_TableFreeIndex (RT_MODELS) == 303);
 	TEST_CHECK (ext->DeclareTables (310, 384, 256) == KP_WIDE_TABLES_OK);
-	TEST_CHECK (SV_TableFree (RT_MODELS) == 303);
+	TEST_CHECK (SV_TableFreeIndex (RT_MODELS) == 303);
 	SV_WideTablesShutdown ();
 }
 
@@ -216,7 +216,7 @@ static void test_brush_254 (void)
 	TEST_CHECK (ext->DeclareTables (257, 384, 256) == KP_WIDE_TABLES_OK);
 	TEST_CHECK (!SV_TableName (RT_MODELS, 255)[0] && !strcmp (SV_TableName (RT_MODELS, 256), "*254"));
 	TEST_CHECK (sv.num_models == 257 && sv.models[255] == NULL && sv.models[256] == door);
-	TEST_CHECK (SV_TableFree (RT_MODELS) == 257);
+	TEST_CHECK (SV_TableFreeIndex (RT_MODELS) == 257);
 	SV_WideTablesShutdown ();
 }
 
@@ -233,16 +233,16 @@ static void test_reserved (void)
 		snprintf (name, sizeof(name), "models/m%d.md2", i);
 		TEST_ASSERT (SV_TableSet (RT_MODELS, i, name));
 	}
-	TEST_CHECK (SV_TableFree (RT_MODELS) == 255);										// no wide tables: 255 is next
+	TEST_CHECK (SV_TableFreeIndex (RT_MODELS) == 255);								// no wide tables: 255 is next
 	TEST_CHECK (SV_TableSet (RT_MODELS, 255, "models/last.md2"));
 	TEST_CHECK (!strcmp (SV_TableName (RT_MODELS, 255), "models/last.md2"));
-	TEST_CHECK (SV_TableFree (RT_MODELS) == 256);										// the table is full
+	TEST_CHECK (SV_TableFreeIndex (RT_MODELS) == 256);								// the table is full
 	TEST_CHECK (SV_TableSet (RT_MODELSKINS, 255, "skin"));
 
 	TEST_ASSERT (ext->DeclareTables (600, 384, 256) == KP_WIDE_TABLES_OK);
 	// the 255th name, registered before the declaration, is no longer an entry: its next index is past 255
 	TEST_CHECK (!sv.configstrings[CS_MODELS + 255][0] && !sv.configstrings[CS_MODELSKINS + 255][0]);
-	TEST_CHECK (SV_TableFree (RT_MODELS) == 256);										// 255 is stepped over
+	TEST_CHECK (SV_TableFreeIndex (RT_MODELS) == 256);								// 255 is stepped over
 	TEST_CHECK (SV_TableSet (RT_MODELS, 256, "models/first_wide.md2"));
 	TEST_CHECK (!SV_TableSet (RT_MODELS, 255, "x") && !SV_TableSet (RT_MODELSKINS, 255, "x"));
 	TEST_CHECK (!SV_TableName (RT_MODELS, 255)[0]);
@@ -325,7 +325,7 @@ static void test_first_warning (void)
 	SV_WideTablesShutdown ();
 }
 
-// a level with wide tables written and read back, into a level that declares the same
+// a temporary file for a trailer, holding fill when it is given
 static FILE *Trailer (const char *fill)
 {
 	FILE	*f = tmpfile ();
@@ -336,6 +336,7 @@ static FILE *Trailer (const char *fill)
 	return f;
 }
 
+// a level with wide tables written and read back, into a level that declares the same
 static void test_trailer_round_trip (void)
 {
 	FILE	*f;
@@ -382,7 +383,7 @@ static void test_trailer_refused (void)
 	TEST_ASSERT (ext->DeclareTables (300, 500, 300) == KP_WIDE_TABLES_OK);
 	sv.configstrings[CS_MODELSKINS + 255][0] = 'x';				// the reserved index's skins the file's strings held
 	f = Trailer (NULL);
-	TEST_CHECK (SV_WideTablesRead (f));							// no bytes: a save from before the level had wide tables
+	TEST_CHECK (SV_WideTablesRead (f));							// no bytes: a save of the level without wide tables
 	TEST_CHECK (!sv.configstrings[CS_MODELSKINS + 255][0]);
 	sv.configstrings[CS_MODELS + 255][0] = 'x';					// a model at the reserved index: refused
 	TEST_CHECK (!SV_WideTablesRead (f));

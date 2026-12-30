@@ -164,16 +164,16 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	return true;
 }
 
-// the entries a table of the level holds: the level's, for the four that can pass protocol 32's sizes
+// how many entries a table holds: the level's size for a resource table, its fixed count for any other
 static int KS_TableSize (const msgk_table_t *t)
 {
 	return t->rt ? CL_TableSize (t->rt) : t->count;
 }
 
 /*
-Whether the table can have entries entries: one of the four grows to them before the level loads, any other table
-holds what it did. A table that cannot hold them closes the connection: reason 7 (CANNOT_HOLD), but reason 1 for one of
-the four past the entries this client stated, or memory it could not have.
+True when the table can hold that many entries; a resource table is grown to them while the level has not loaded.
+Otherwise the connection is refused: with PROTOCOL for a resource table past KPNP_TABLE_ENTRIES or without the memory,
+with CANNOT_HOLD for any other table and for a resource table that would grow after the level loaded.
 */
 static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close_t *why)
 {
@@ -232,7 +232,7 @@ static int KS_SkinLength (const msgk_table_t *t, uint32_t index, const char *val
 	return (int)(len - have);
 }
 
-// an entry's value into the level, as CL_ConfigString takes the configuration string it is
+// stores an entry's value: a resource table's entry in its table, any other entry as its configuration string
 static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *value, size_t n, clk_close_t *why)
 {
 	const int	cs = t->first + (int)index;		// the entry's configuration string, in the classic range
@@ -245,15 +245,15 @@ static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the map has no brush model %s",
 			(unsigned)index, t->name, value);
 	if ((t->rt == RT_MODELS || t->rt == RT_MODELSKINS) && index == RT_PLAYER_MODEL && cl.num_models > MAX_MODELS)
-		return true;		// never an entry of a model table past protocol 32's: nothing is drawn from it
+		return true;		// index 255 means the player's own model: a model table past protocol 32's has no entry there
 	if (t->rt)
 		CL_TableEntry (t->rt, (int)index, value, KS_SkinLength (t, index, value));
-	else if (cs <= CS_STATUSBAR || cs >= CS_AIRACCEL)	// the status bar's tail: entry 7 holds it
+	else if (cs <= CS_STATUSBAR || cs >= CS_AIRACCEL)	// not the status bar's tail: entry CS_STATUSBAR holds the whole bar
 		CL_ConfigString (cs, value, 0);
 	return true;
 }
 
-// TABLE_SET: an entry as its configuration string, or past the classic range its place in the table
+// TABLE_SET: one entry of a table the level declared
 qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 {
 	const msgk_table_t	*t;
@@ -316,7 +316,7 @@ static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_eve
 	return r;
 }
 
-// whether a model index (an entity's, a part's or the gun's) and a sound index are inside the level's tables
+// true when the model (an entity's or the gun's), the sound and every part's model are inside the level's tables
 static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
 {
 	int		i;

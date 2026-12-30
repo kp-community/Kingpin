@@ -66,16 +66,16 @@ static int WT_Past (restable_t t, int size)
 	return size > RT_ClassicSize (t) ? size - RT_ClassicSize (t) : 0;
 }
 
-// model index 255 of the models and the model skins: reserved once the level has wide tables (or its brush models were
-// numbered past a classic table), when it is never an entry
+// true for index 255 of the models and the model skins once the level has wide tables, or brush models numbered past a
+// classic table: the index is then reserved, and never an entry
 static qboolean WT_Reserved (restable_t t, int index)
 {
 	return (t == RT_MODELS || t == RT_MODELSKINS) && index == RT_PLAYER_MODEL
 		&& (wt.declared || WT_Size (RT_MODELS) > MAX_MODELS);
 }
 
-// a block of to units, of which the first from are the old block's and the rest zero; NULL, with the old block kept, when
-// the memory cannot be had
+// resizes a block from `from` to `to` entries of unit bytes each and zeroes the new ones; NULL, with the block as it is,
+// when there is no memory
 static void *WT_Resize (void *block, size_t from, size_t to, size_t unit)
 {
 	byte	*p = SV_LevelRealloc (block, to * unit);
@@ -96,8 +96,8 @@ static void WT_Free (void)
 	wt.answer = -1;
 }
 
-// grows the tables to want[RT_MODELS .. RT_IMAGES] (the model skins to the models'), none below its size now. false, with
-// the sizes as they were, when the memory cannot be had or the level's entries would pass the bound
+// grows the tables to want[RT_MODELS .. RT_IMAGES] entries (the model skins to the models'); a table never shrinks. false,
+// with the sizes unchanged, when there is no memory or the level's entries would pass the bound
 static qboolean WT_Grow (const int want[RT_NUM])
 {
 	int		to[RT_NUM] = { 0 }, t;
@@ -133,9 +133,9 @@ static qboolean WT_Grow (const int want[RT_NUM])
 	return true;
 }
 
-// the first declaration empties index 255: on a map of exactly the last brush model a classic table holds, "*254" moves
-// to 256 (its name, its skins and its collision model, for which SV_InlineModels left room); any other name there was
-// the game's, and its next index of that name is past 255
+// empties model index 255 at the level's first declaration. On a map of exactly 254 brush models "*254" is there, and
+// moves to 256 with its skins and its collision model (SV_InlineModels left room for it). A name the game registered
+// there is dropped: the game's next lookup of that name gives an index past 255
 static void WT_EmptyReserved (void)
 {
 	if (wt.brush_models == RT_LAST_CLASSIC_BRUSH)
@@ -157,8 +157,8 @@ THE EXTENSION
 ==============================================================================
 */
 
-// the status of a declaration of want[RT_MODELS .. RT_IMAGES], in the order the header gives them after the time (which
-// the caller checks)
+// the status DeclareTables gives for want[RT_MODELS .. RT_IMAGES], tested in the header's order; the caller has tested
+// the time of the call
 static int WT_DeclareStatus (const int want[RT_NUM])
 {
 	int		t;
@@ -171,8 +171,8 @@ static int WT_DeclareStatus (const int want[RT_NUM])
 	return wt.can_serve ? KP_WIDE_TABLES_OK : KP_WIDE_TABLES_UNAVAILABLE;
 }
 
-// the declaration the status allowed: the tables grow and the level has wide tables. The memory it needs may fail, and then
-// nothing has changed
+// carries out a declaration WT_DeclareStatus allowed: the tables grow and the level has wide tables. UNAVAILABLE, with
+// nothing changed, when there is no memory
 static int WT_Declare (const int want[RT_NUM])
 {
 	if (!WT_Grow (want))
@@ -208,7 +208,7 @@ static int32_t KP_EXT_CALL WT_GetTables (kp_wide_tables_info_t *out)
 	return KP_WIDE_TABLES_OK;
 }
 
-// whether table is one of the four and index one of its entries (from 1); the reserved model index only when allowed
+// true when table is a resource table and index one of its entries, from 1; the reserved model index only with reserved_ok
 static qboolean WT_EntryValid (int32_t table, int32_t index, qboolean reserved_ok)
 {
 	if (table < RT_MODELS || table > RT_MODELSKINS || index < 1)
@@ -336,7 +336,7 @@ const char *SV_TableName (restable_t t, int index)
 	return wt.names[t][index - RT_ClassicSize (t)];
 }
 
-int SV_TableFree (restable_t t)
+int SV_TableFreeIndex (restable_t t)
 {
 	int		i;
 
@@ -421,8 +421,8 @@ void SV_WideTablesWrite (FILE *f)
 		}
 }
 
-// the four sizes of a trailer: a level's (each its classic size or more, the skins the models', the entries in all within
-// the bound)
+// reads a trailer's four sizes; false unless each is its classic size or more, the skins' is the models' and the entries
+// in all are within the bound
 static qboolean WT_ReadSizes (FILE *f, int sizes[RT_NUM])
 {
 	int		t;
@@ -433,8 +433,8 @@ static qboolean WT_ReadSizes (FILE *f, int sizes[RT_NUM])
 	return sizes[RT_MODELSKINS] == sizes[RT_MODELS] && RT_LevelEntries (sizes) <= KPNP_TABLE_ENTRIES;
 }
 
-// the trailer's entries, each cut at MAX_QPATH - 1 characters; the level's entries past the file's sizes are emptied, as
-// the file's configuration strings replace the classic range whole
+// reads the trailer's entries, each cut at MAX_QPATH - 1 characters, and empties the level's entries past the file's
+// sizes: the file replaces the wide entries whole, as its configuration strings replace the classic range
 static qboolean WT_ReadEntries (FILE *f, const int sizes[RT_NUM])
 {
 	char	entry[MAX_QPATH];
@@ -470,7 +470,7 @@ qboolean SV_WideTablesRead (FILE *f)
 		sv.configstrings[CS_MODELSKINS + RT_PLAYER_MODEL][0] = 0;
 	}
 	if (n == 0)
-		return true;		// a save written before the level had wide tables
+		return true;		// no trailer: the save is of the level without wide tables
 	// the level grows to the file's sizes, as a second declaration would
 	return n == sizeof(tag) && !memcmp (tag, WT_TRAILER_TAG, sizeof(tag)) && wt.declared
 		&& WT_ReadSizes (f, file) && WT_Grow (file) && WT_ReadEntries (f, file);

@@ -158,7 +158,7 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 
 	slot->refused = false;
 	memset (slot->index, 0, 0x20);
-	// the original game loops over every sub-object, but objectbounds_index and model_part->object_bounds hold
+	// the original game loops over every sub-object, but the cache's index and model_part->object_bounds hold
 	// MAX_MODELPART_OBJECTS (8) entries and the game's bounds array MAX_OBJECTBOUNDS; models/props/truck/1st.mdx and
 	// last.mdx have 25 sub-objects, which overflowed both. Keep the first 8 (the only ones the 8-bit part masks can
 	// address).
@@ -388,8 +388,8 @@ PF_Configstring
 
 ===============
 */
-// model index 255's strings on a level with wide tables, which are always empty: true (with a line for a value) when the
-// game's call sets nothing
+// true when index is one of model index 255's two strings and the level has wide tables: they stay empty, and the game is
+// warned when it tried to set a value
 static qboolean PF_ReservedString (int index, const char *val)
 {
 	if ((index != CS_MODELS + RT_PLAYER_MODEL && index != CS_MODELSKINS + RT_PLAYER_MODEL)

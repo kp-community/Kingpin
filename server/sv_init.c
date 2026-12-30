@@ -58,7 +58,7 @@ int SV_FindIndex (char *name, restable_t t, qboolean create)
 	if (!create)
 		return 0;
 
-	i = SV_TableFree (t);
+	i = SV_TableFreeIndex (t);
 	if (i >= size)
 		SV_TableFull (t);
 
@@ -151,8 +151,8 @@ int SV_ImageIndex (char *name)
 	return SV_FindIndex (SV_IndexName (name), RT_IMAGES, true);
 }
 
-// the model's skin list, which grew by a skin of len bytes, to every client: protocol 32's configuration string with the
-// new skin's length after it, and KPNP's entry
+// sends the model's skin list to every client after a skin of len bytes was added to it: protocol 32's configuration
+// string with the new skin's length after it, and KPNP's entry
 static void SV_SendSkins (int modelindex, int len)
 {
 	SZ_Clear (&sv.multicast);
@@ -408,7 +408,7 @@ static void SV_DecideLevel (server_state_t serverstate)
 	qboolean	wide = SV_MoveWideLevel (), tables = SV_WideTablesLevel ();
 
 	SV_CheckBrushModels ();
-	SV_SetLevelWide (wide, tables);	// reconnects the local protocol 32 player; SV_BeyondWhy's answer from here
+	SV_SetLevelWide (wide, tables);	// reconnects the local protocol 32 player; SV_BeyondWhy answers from here
 	if (wide || tables)
 		SV_KpnpWideLevel ();		// the server object for the local client
 	// then the remote protocol 32 players are dropped from a level that is not open
@@ -479,9 +479,9 @@ static void SV_InlineModels (server_state_t serverstate, struct cmodel_s *world)
 	if (!SV_WideTablesBegin (serverstate == ss_game && SV_KpnpServesWide (), brush))
 		Com_Error (ERR_DROP, "SV_SpawnServer: out of memory for the level's tables");
 	if (brush > RT_LAST_CLASSIC_BRUSH && !SV_WideTablesAsked ())
-		SV_TableFull (RT_MODELS);	// a module that has not asked for wide tables never spawns such a map, as before them
-	// one entry past the last brush model's index; from the last brush model a classic table holds on, one more: index
-	// 256, where "*254" is, or where a declaration of wide tables moves it
+		SV_TableFull (RT_MODELS);	// a module that never looked the extension up is not given such a map
+	// one entry past the last brush model's index, and one more on a map of 254 brush models or more, for index 256:
+	// "*254" is there, or moves there when the game declares wide tables
 	sv.num_models = brush + 2 + (brush >= RT_LAST_CLASSIC_BRUSH);
 	sv.models = calloc ((size_t)sv.num_models, sizeof(*sv.models));
 	if (!sv.models)

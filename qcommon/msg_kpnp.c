@@ -375,8 +375,8 @@ static kpnp_class_desc msgk_declared[MSGK_COUNT (msgk_classes)];
 static kpnp_field_desc msgk_entity_declared[MSGK_COUNT (msgk_entity_descs) - 1];
 static kpnp_field_desc msgk_player_declared[MSGK_COUNT (msgk_player_descs) - 1];
 
-// the first n fields of a list that has parts at index parts and parts.wide after it, without the one a level does not
-// declare: parts.wide in the place of parts, or parts alone. Returns how many it copied
+// copies the first n fields of list to out without the one of parts and parts.wide the level does not declare (parts
+// when wide, else parts.wide); parts is the index of the parts field, and parts.wide follows it. Returns how many it copied
 static size_t MSGK_PartsField (kpnp_field_desc *out, const kpnp_field_desc *list, size_t n, size_t parts, qboolean wide)
 {
 	size_t	skip = wide ? parts : parts + 1;
@@ -519,15 +519,15 @@ THE ROWS
 ==============================================================================
 */
 
-// the room of a part run's data: a parts field's, or a parts.wide field's
+// the most bytes a part run takes: a parts.wide field's when wide, else a parts field's
 static int MSGK_PartsRoom (qboolean wide)
 {
 	return wide ? MSGK_PARTS_WIDE_MAX : MSGK_PARTS_MAX;
 }
 
-// a part run (the data of a parts field, or of a parts.wide field when wide), its length returned: the count when there
-// is one (an entity's; protocol 32 sends none for the player), then the parts as protocol 32 writes them against empty
-// ones (MSG_WriteModelParts), with their model indexes as varints when wide. Empty for no count and no part.
+// writes a part run into data and returns its length, 0 for no count and no part: the count when there is one (an
+// entity's; protocol 32 sends none for the player), then the parts as MSG_WriteModelParts writes them against empty
+// ones. wide writes the run of a parts.wide field, with the model indexes as varints.
 static uint32_t MSGK_WriteParts (byte *data, qboolean wide, const int *count, const model_part_t *parts)
 {
 	static const model_part_t	empty[MAX_MODEL_PARTS];
@@ -564,7 +564,7 @@ static qboolean MSGK_ReadParts (uint32_t len, const byte *data, qboolean wide, i
 	return sb.readcount == sb.cursize && (!count || *count <= MAX_MODEL_PARTS);
 }
 
-// the rows' two runs: the one the level declares is staged, the other is empty
+// fills a row's two part runs: the one the level declares (parts.wide when wide) gets the parts, the other is left empty
 static void MSGK_StageParts (msgk_parts_t *run, msgk_wparts_t *wrun, qboolean wide, const int *count,
 	const model_part_t *parts)
 {

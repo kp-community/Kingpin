@@ -121,18 +121,17 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL).
-// the descriptions as the server declares them, the models, sounds, images and model skins at sizes[RT_MODELS ..
-// RT_MODELSKINS] entries (the model skins at the models'; NULL for protocol 32's sizes). Good until the next call
+// the descriptions as the server declares them. sizes[RT_MODELS], [RT_SOUNDS] and [RT_IMAGES] are the entries of those
+// tables (the model skins take the models'); NULL for protocol 32's sizes. Good until the next call
 const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
 const msgk_table_t *MSG_KpnpTables (int *count);
 const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of no table of this engine's
 
 // the rows of an entity and the player. wideparts stages the parts as a parts.wide run instead of a parts run. A part run
-// is empty for no parts and a light run for no lights. A reader is
-// false for a run that ends early, runs on after its end or holds more than MAX_MODEL_PARTS parts; it leaves the light
-// bits for CL_SetModelLighting, which needs the client's light table. A reader gives angles from -180 to 180, as
-// protocol 32's reads do.
+// is empty for no parts and a light run for no lights. A reader is false for a run that ends early, runs on after its
+// end or holds more than MAX_MODEL_PARTS parts; it leaves the light bits for CL_SetModelLighting, which needs the
+// client's light table. A reader gives angles from -180 to 180, as protocol 32's reads do.
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
 // The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's
