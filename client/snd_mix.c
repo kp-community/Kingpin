@@ -30,6 +30,8 @@ int 	*snd_p, snd_linear_count, snd_vol;
 short	*snd_out;
 
 #define	S_VOLUME_MAX	4		// the mixer treats a larger s_volume as this (the menu's slider stops at 1)
+#define	S_ECHO_COUNT_MAX	16			// the mixer treats a larger s_reverb_count as this (the default is 4, the client sets 1 to 3)
+#define	S_ECHO_DELAY_MAX	22050		// the mixer treats a larger s_reverb_delay as this many samples, 1 second at 22 kHz (the client sets 1000 to 2000)
 
 // value kept within 0..max; a value that is not a number gives 0
 static float S_Bounded (float value, float max)
@@ -198,6 +200,18 @@ static qboolean S_EchoChannel (const channel_t *ch)
 	return s_reverb_test->value && s_khz->value == 22 && ch->entnum == cl.playernum+1 && sc && !sc->stereo && sc->width == 2;
 }
 
+// how many times an echoing sound plays (the first is the sound itself), from 0 to S_ECHO_COUNT_MAX
+static int S_EchoCount (void)
+{
+	return (int)S_Bounded (s_reverb_count->value, S_ECHO_COUNT_MAX);
+}
+
+// the samples between one play of an echoing sound and the next, from 0 to S_ECHO_DELAY_MAX
+static int S_EchoDelay (void)
+{
+	return (int)S_Bounded (s_reverb_delay->value, S_ECHO_DELAY_MAX);
+}
+
 void S_PaintChannels(int endtime)
 {
 	int 	i;
@@ -205,8 +219,10 @@ void S_PaintChannels(int endtime)
 	channel_t *ch;
 	sfxcache_t	*sc;
 	int		ltime, count;
+	int		echo_tail;		// how long, in samples, an echoing channel is kept after its sound ends
 	playsound_t	*ps;
 
+	echo_tail = S_EchoCount () * S_EchoDelay ();
 	snd_vol = S_Bounded (s_volume->value, S_VOLUME_MAX)*256;
 	if (CL_DemoStopped ())
 		snd_vol = 0;		// a demo that is stopped is silent, a fast one quieter
@@ -286,8 +302,8 @@ void S_PaintChannels(int endtime)
 				// might be stopped by running out of data
 				if (S_EchoChannel (ch))
 				{
-					if ((int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end < count)
-						count = (int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end;
+					if (echo_tail - ltime + ch->end < count)
+						count = echo_tail - ltime + ch->end;
 				}
 				else if (ch->end - ltime < count)
 					count = ch->end - ltime;
@@ -325,7 +341,7 @@ void S_PaintChannels(int endtime)
 					{	// channel just stopped
 						if (S_EchoChannel (ch))
 						{
-							if (ltime >= (int)s_reverb_delay->value * (int)s_reverb_count->value + ch->end)
+							if (ltime >= echo_tail + ch->end)
 							{
 								if (ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
 								{
@@ -413,15 +429,17 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 	int leftvol, rightvol;
 	signed short *sfx;
 	portable_samplepair_t	*samp;
-	int i, j, aoff;
+	int i, j, aoff, echoes, delay;
 	float scale;
 
 	if (S_EchoChannel (ch))
 	{
+		echoes = S_EchoCount ();
+		delay = S_EchoDelay ();
 		scale = 1;
-		for (i=0 ; i<(int)s_reverb_count->value ; i++)
+		for (i=0 ; i<echoes ; i++)
 		{
-			aoff = (int)s_reverb_delay->value * i;
+			aoff = delay * i;
 			if (ch->pos >= aoff && ch->pos < ch->end + aoff)
 			{
 				leftvol = (int)(ch->leftvol*snd_vol * scale);
@@ -431,7 +449,7 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 
 				for (j=0 ; j<count ; j++, samp++)
 				{
-					if (ch->pos + j >= (int)s_reverb_delay->value * i + sc->length)
+					if (ch->pos + j >= aoff + sc->length)
 						break;
 					data = sfx[j];
 					left = S_ScaleSample (data, leftvol);

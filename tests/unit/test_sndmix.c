@@ -173,6 +173,48 @@ static void test_echo_held (void)
 	TEST_CHECK (echo_left (NAN) == 32767 * 1020);
 }
 
+// the first painted sample's left side when the listener's own one-sample sound (value 1) plays with s_reverb_count
+// count and s_reverb_delay delay, every play at full volume: 1020 for each play that lands on that sample
+static int echo_paint (float count, float delay)
+{
+	static const short	one = 1;
+
+	mix_open (4);
+	reverb_test.value = 1;
+	reverb_count.value = count;
+	reverb_delay.value = delay;
+	reverb_volscale.value = 1;
+	mix_play (PLAYER, 0, &one, 1);
+	return paintbuffer[0].left;
+}
+
+// s_reverb_count is kept within 0..16
+static void test_echo_count_held (void)
+{
+	TEST_CHECK (echo_paint (4, 0) == 4 * 1020);
+	TEST_CHECK (echo_paint (1000, 0) == 16 * 1020);
+	TEST_CHECK (echo_paint (-4, 0) == 0);
+	TEST_CHECK (echo_paint (NAN, 0) == 0);
+}
+
+// s_reverb_delay is kept within 0..22050 samples: a negative or NaN delay paints as no delay
+static void test_echo_delay_held (void)
+{
+	TEST_CHECK (echo_paint (2, -1000) == 2 * 1020);
+	TEST_CHECK (echo_paint (2, NAN) == 2 * 1020);
+	TEST_CHECK (echo_paint (3, 1e9f) == 1020);		// the later plays start long after this paint
+}
+
+// a delay above 22050 samples counts as 22050: with three plays the channel is kept 3 * 22050 samples after its sound ends
+static void test_echo_delay_max (void)
+{
+	echo_paint (3, 1e9f);							// the sound ends at sample 1
+	S_PaintChannels (3 * 22050);
+	TEST_CHECK (channels[0].sfx != NULL);
+	S_PaintChannels (1 + 3 * 22050);
+	TEST_CHECK (channels[0].sfx == NULL);
+}
+
 static void test_volume_held (void)
 {
 	int		at4[2], at0[2], left[2];
@@ -231,6 +273,9 @@ TEST_LIST = {
 	{ "from16_sign", test_from16_sign },
 	{ "stereo16_sign", test_stereo16_sign },
 	{ "echo_held", test_echo_held },
+	{ "echo_count_held", test_echo_count_held },
+	{ "echo_delay_held", test_echo_delay_held },
+	{ "echo_delay_max", test_echo_delay_max },
 	{ "volume_held", test_volume_held },
 	{ "scaletable_held", test_scaletable_held },
 	{ NULL, NULL }
