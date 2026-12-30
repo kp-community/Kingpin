@@ -31,7 +31,7 @@ PLAIN = "4200 tiles of one texture on two pages: two buckets, 4200 surfaces"
 )
 def world_buckets_items(s: Scene) -> None:
     """4,200 tiles in two buckets: a set holds the surfaces of its buckets in one list, 4,096 to start with, which grows
-    for the 4,097th, on the fixed-function path and on the world shader; two draws each"""
+    for the 4,097th, on the page program (r_worldshader 0) and on the world shader; two draws each"""
     room(s, "gen_t3_bkitems")
     s.frame(VIEW, twod=caption(PLAIN))
     s.frame(VIEW, twod=caption(PLAIN))

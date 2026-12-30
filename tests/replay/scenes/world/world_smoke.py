@@ -32,7 +32,7 @@ CAPTION = "8 x 8 tiles, top and bottom rows cut off: no tile beside its own colo
 def world_smoke(s: Scene) -> None:
     """a map of 64 tiles on two lightmap pages: the first frame of a map rebuilds every surface's lightmap (the light
     style it was built with is not the frame's), then plain surfaces are batched by (texture, page), on the
-    fixed-function path and on the world shader alike, so those two frames are the same"""
+    page program (r_worldshader 0) and on the world shader alike, so those two frames are the same"""
     room(s, "gen_t3_smoke")
     s.frame(VIEW, twod=caption(CAPTION))
     for shader in ("0", "1"):

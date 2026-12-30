@@ -35,8 +35,9 @@ STYLED = "style 32 at half"
 )
 def world_buckets_collide(s: Scene) -> None:
     """buckets of two textures whose numbers are 377 apart on each of 126 pages: the hash of (texture, page) puts a
-    bucket of one where a bucket of the other is, so the search for a bucket (in the fixed-function path's set and in
-    the world shader's) goes past buckets of another texture; 2,016 buckets, 2,016 draws, as without the collisions"""
+    bucket of one where a bucket of the other is, so the search for a bucket (in the set of the page program
+    (r_worldshader 0) and in the world shader's) goes past buckets of another texture; 2,016 buckets, 2,016 draws, as
+    without the collisions"""
     room(s, "gen_t3_bkcollide")
     s.frame(VIEW, twod=caption(PLAIN))
     s.frame(VIEW, twod=caption(PLAIN))

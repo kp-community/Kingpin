@@ -36,7 +36,7 @@ STYLED = "the same with style 32 at half"
 def world_pages_edges(s: Scene) -> None:
     """a lightmap as wide as a page takes (127 luxels, from its first column) and one as tall as a page (128, which has
     no place beside the wide one: the first column of page 2), beside 14 tiles: plain and with a changed style, on the
-    fixed-function path and on the world shader, each lightmap's texture coordinates reaching its own edge"""
+    page program (r_worldshader 0) and on the world shader, each lightmap's texture coordinates reaching its own edge"""
     room(s, "gen_t3_edges")
     s.frame(VIEW, twod=caption(PLAIN))
     s.frame(VIEW, twod=caption(PLAIN))

@@ -372,9 +372,9 @@ draws whole: the lightmap pages (126 to 130 pages in a map, and 300 with a model
 and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap 1.21's page takes; two lightmaps larger
 than its page and light block, on a page the map sizes, `world_lightmap_large`; a map overlay whose
 pages make 128 or 129), the buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
-fixed-function path, the world shader's two sets and a brush entity), the index stream (a bucket of more than 699,050
-triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the renderer decompresses
-and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
+page program (r_worldshader 0), the world shader's two sets and a brush entity), the index stream (a bucket of more
+than 699,050 triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the
+renderer decompresses and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
 1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
 `gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face;
 `gen_luxels_i` and `gen_luxels_o`, in the IBSP layout, one lit face of 31 x 28 luxels, one more than the original game's renderer holds, and one of 51 x 17, the most it holds;
@@ -405,10 +405,10 @@ makes visible.
 Things to know when reading a count: the first frame of a map in which a surface is drawn rebuilds its lightmap and
 draws it at once (a frame of `immediate` and `style`); on the world shader a surface whose style the shader has not
 brought up to date (the shader path never does) is taken by the shader every frame, so a map with an overlay, which
-forces the world shader, has no plain frame; a style changed on the fixed-function path rebuilds each tile's own part
-of its page (`uploads`) and draws it at once; when the index stream cannot hold a bucket the renderer draws nothing
-of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left undrawn show the clear
-colour, which a bless requires of every pixel.
+forces the world shader, has no plain frame; a style changed on the page program (r_worldshader 0) rebuilds each
+tile's own part of its page (`uploads`) and draws it at once; when the index stream cannot hold a bucket the renderer
+draws nothing of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left undrawn
+show the clear colour, which a bless requires of every pixel.
 
 The scene builder's `frame()` takes `areabytes` (the length the host gives, when it is not that of `areabits`) and
 `kp_ext` (the dynamic lights' `kp_ext`, in their order; a light without one has 0, as before). A map that the driver
@@ -445,7 +445,7 @@ their own, the other faces flat grey): `gen_finelm`, the wall's fine lightmap a 
 floor's red and blue halves of 8-unit luxels, on world axes as a compiler lays them out, over grey 16-unit lightmaps;
 `gen_finelm_none`, the same file without the lump; and the twins, `gen_finelm_twin_a` (16-unit lightmaps of a pattern,
 no lump) and `gen_finelm_twin_b` (grey 16-unit lightmaps and fine lightmaps of twin a's samples at 16 units a luxel on
-the texture's axes). Its 22 frames, each with a model on each half of the floor and each on the fixed-function path
+the texture's axes). Its 22 frames, each with a model on each half of the floor and each on the page program
 and on the world shader (`r_worldshader` 0 and 1): `gen_finelm` (the models take the colour under them: the light
 point reads the fine lightmap); `r_finelightmaps 0` and the map loaded again, all grey, which must give the frames of
 `gen_finelm_none` (`same=`, two pairs); `gen_finelm` with a dynamic light and with a light-paint stroke, which must lie
@@ -1863,13 +1863,14 @@ largest texture of the test's OpenGL) are named once, in `formats/bsp.py`. The c
 run on them.
 
 The `draw` loader draws a map: the renderer is started again (as `vid_restart` starts it) with the case's variables,
-which matters for those it reads only when it starts (`gl_ext_multitexture`), the map is loaded as the `map` loader
-loads it with its inline models registered, and one frame is drawn from above the floor (z = 0), looking down, with
-each inline model at the origin, every light style at full and no dynamic light. The result is `verdict=ok` when
-nothing refused the frame; after the case the renderer is started again with the variables restored. `cases/bsp_draw.py`
-draws an inline model with a lit face and a sky face, which has no lightmap, with multitexture and without: a sky face
-a lightmap page holds, one 2048 luxels wide whose T axis is out of range, and one wider and one taller than 1.21's page;
-and one with a lit face of 300 by 40 luxels, on lightmap pages of 512 by 128.
+which matters for those it reads only when it starts, the map is loaded as the `map` loader loads it with its inline
+models registered, and one frame is drawn from above the floor (z = 0), looking down, with each inline model at the
+origin, every light style at full and no dynamic light. The result is `verdict=ok` when nothing refused the frame; after
+the case the renderer is started again with the variables restored. `cases/bsp_draw.py` draws an inline model with a
+lit face and a sky face, which has no lightmap, with `gl_ext_multitexture` 1 and 0 (the variable no longer changes this
+renderer, so each pair draws the same; the pairs keep Kingpin 1.21's answers, which differed): a sky face a lightmap
+page holds, one 2048 luxels wide whose T axis is out of range, and one wider and one taller than 1.21's page; and one
+with a lit face of 300 by 40 luxels, on lightmap pages of 512 by 128.
 
 **The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
 

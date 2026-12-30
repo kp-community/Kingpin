@@ -812,8 +812,8 @@ static void Run_Map (const char *file)
 
 #define DRAW_MODELS		8		// the inline models a frame draws, at most
 
-// the renderer started again, as vid_restart starts it: what it reads only when it starts (gl_ext_multitexture) takes
-// the variables' values now
+// the renderer started again, as vid_restart starts it, so that what it reads only when it starts takes the case's
+// variables
 static void Restart (void)
 {
 	re.Shutdown ();

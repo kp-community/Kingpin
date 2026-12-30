@@ -34,8 +34,8 @@ ALL = "left to right: A, a 699051-triangle block, C, then backdrop"
 def world_ibo_cut(s: Scene) -> None:
     """a bucket of 699,051 triangles, 8,388,612 bytes of indices, more than the index stream's least size of 8 MB: the
     stream holds every surface's triangles at once (704,677 vertices of 2,805 surfaces, 699,067 triangles, 8,388,804
-    bytes), so that bucket is drawn alone and C after it: nine draws, on the fixed-function path and on the world
-    shader; a tile drawn at once (the changed style, the fixed-function path) is not batched. The frames clear to the
+    bytes), so that bucket is drawn alone and C after it: nine draws, on the page program (r_worldshader 0) and on the
+    world shader; a tile drawn at once (the changed style, on the page program) is not batched. The frames clear to the
     clear colour, so that anything not drawn would show it"""
     room(s, "gen_t3_ibo_cut")
     s.cvar("gl_clear", "1")

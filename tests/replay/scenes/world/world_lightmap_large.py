@@ -37,8 +37,8 @@ STYLED = "the same with style 32 at half"
 )
 def world_lightmap_large(s: Scene) -> None:
     """two lightmaps larger than 1.21's page and light block (200 x 40 and 40 x 200 luxels, each of four colours) on a
-    page of 256 x 256, beside 14 tiles: plain and with a changed style, on the fixed-function path and on the world
-    shader, then with a dynamic light on the wide tile on each path"""
+    page of 256 x 256, beside 14 tiles: plain and with a changed style, on the page program (r_worldshader 0) and on the
+    world shader, then with a dynamic light on the wide tile on each path"""
     room(s, "gen_t3_large")
     s.frame(VIEW, twod=caption(PLAIN))
     s.frame(VIEW, twod=caption(PLAIN))

@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  *
  * A map overlay is `maps/NAME.overlay.glb`. Its pieces become WORLD SURFACES (one pipeline for both): every surface is an
  * msurface_t stored after the BSP faces in the world model's surface array, with a texinfo, a plane, a glpoly_t of the engine's 7 floats per
- * vertex, lightmap styles and samples, so the world vertex buffer, the buckets, the world lighting shader, the fixed-function path with the
+ * vertex, lightmap styles and samples, so the world vertex buffer, the buckets, the world lighting shader, the page program (r_worldshader 0) with the
  * combined static lightmap page and the CPU lightmap paths (R_BuildLightMap, R_AddDynamicLights, lightpaint) take it as they take a BSP face.
  * A surface is one triangle of the file, except that the triangles of a piece that are a hidden face's whole polygon (vertex for vertex)
  * become one surface in the face's fan order (a "copy"). Surfaces are in no node or leaf list:
@@ -3937,7 +3937,7 @@ static int OVL_SeenThrough (model_t *mod, const ovl_sinfo_t *in, const int *cand
 The water program. The same terms as a lit world surface (texture x lightmap page, both in display space, as GL_RenderLightmappedPoly's
 texenv REPLACE x MODULATE and the world shader give it), times the world material's lighting rgb, the alpha the material's opacity times the
 texel's, then the fixed-function fog (the shared GL_EXP snippet). The lightmap is the surface's combined static page (R_BuildLightMap with the
-lightstyles of the load, as the fixed-function path uses for a plain surface): animated styles and dynamic lights do not change the water
+lightstyles of the load, as the page program (r_worldshader 0) uses for a plain surface): animated styles and dynamic lights do not change the water
 (assumed acceptable: the 1999 water takes neither). Flow scrolls s by u_flow.x tiles; warp is the 1999 water's turbulence (EmitWaterPolys:
 8 texels amplitude, 0.125 radians per texel, r_newrefdef.time), per fragment in the texture's own texels (u_warp: 8 / w, 8 / h, 0.125 w, 0.125 h;
 the 1999 code divides by 64 whatever the size, the same for its 64-texel water textures).
