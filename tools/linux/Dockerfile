@@ -18,9 +18,12 @@ RUN mkdir /tmp/sdl && tar -xzf /tmp/sdl.tar.gz -C /tmp/sdl --strip-components=1 
 	&& cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --strip
 
 COPY . /src
+# libkpnp at the release tag CI builds the engine with. package.sh passes it in as the build context named kpnp.
+COPY --from=kpnp . /kpnp
 WORKDIR /src
 ARG COMMIT
-RUN : "${COMMIT:?}" && cmake --preset linux-gcc -DCMAKE_C_COMPILER=$CC -DSDL3_ROOT=/opt/sdl3 \
+ARG KPNP_REF
+RUN : "${COMMIT:?}" "${KPNP_REF:?}" && cmake --preset linux-gcc -DKP_KPNP_DIR=/kpnp -DCMAKE_C_COMPILER=$CC -DSDL3_ROOT=/opt/sdl3 \
 		-DKP_BUILDID_OVERRIDE=$(echo $COMMIT | cut -c1-12) \
 	&& cmake --build --preset linux-gcc && cmake --install build/linux-gcc --prefix /package
 
@@ -43,6 +46,8 @@ RUN : "${SOURCE_URL:?}" "${SOURCE_DATE_EPOCH:?}" \
 		"The renderer is distributed under version 2 or later." "" \
 		"The complete corresponding source code of this release, the renderer included (ref_gl/), is available at:" \
 		"$SOURCE_URL" "WAMR's source is part of it (thirdparty/wamr/)." "" \
+		"The engine program includes libkpnp $KPNP_REF, the Kingpin Network Protocol library (GPL, version 2 or later):" \
+		"https://github.com/kp-community/kp-network-protocol/tree/$KPNP_REF" "" \
 		"libSDL3.so.0 is SDL $SDL3_VERSION (see SDL3-LICENSE.txt): https://github.com/libsdl-org/SDL" \
 		> /package/SOURCE.txt \
 	&& mkdir /out && cd /package && tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -c * \
