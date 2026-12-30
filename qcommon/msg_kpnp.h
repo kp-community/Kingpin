@@ -119,10 +119,9 @@ typedef struct
 // movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags: MSGK_DECLARE_WIDEPARTS
 // declares parts.wide in place of parts in both classes, for a level whose model table holds more than 256 entries;
 // MSGK_DECLARE_DIRECTION declares the entity's direction (KP_direction.y, .x and .set) after the entity class's other
-// fields, for a level whose game library looked up game/kp_entity.h; MSGK_DECLARE_SHAPE declares the entity's
-// shape (KP_shape.kind, .mins.x to .maxs.z) after them, for a level whose game library looked up
-// game/kp_entity_shape.h. A client binds every field always, and reads zeros where they are not declared. The classes
-// returned are good until the next call
+// fields, and MSGK_DECLARE_SHAPE its shape (KP_shape.kind, .mins.x to .maxs.z) after them: the two groups of
+// game/kp_entity.h, for a level whose game library looked it up. A client binds every field always, and reads zeros
+// where they are not declared. The classes returned are good until the next call
 struct kpnp_class_desc;
 struct kpnp_class_bind;
 struct kpnp_table_desc;
@@ -155,7 +154,7 @@ qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigne
 // otherwise false with angles 0
 void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
 qboolean MSG_KpnpRowDirection (const msgk_entity_t *row, float angles[2]);
-// an entity row's shape (game/kp_entity_shape.h; kind CM_ENTSHAPE_*, mins and maxs in the entity's frame):
+// an entity row's shape (game/kp_entity.h; kind CM_ENTSHAPE_*, mins and maxs in the entity's frame):
 // MSG_KpnpEntityRow stages none; the writer stages the kind and the lengths as given. The reader is true, with the
 // kind and the lengths, only for kind 1 or 2 with every length finite and within CM_ENTSHAPE_MAX of 0, each max above
 // its min by 1/8 or more and, for a ball (2), the three sides equal; otherwise false, with kind and lengths 0

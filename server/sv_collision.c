@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 // sv_collision.c: a sweep against one entity for game modules, the extension KP_DRAFT_COLLISION_1 (game/kp_collision.h).
 //
 // TraceEntity clips a box against one entity, named by its number, as SV_ClipMoveToEntities clips gi.trace against an
-// entity, with trigger volumes too and nothing left out; an entity with its own shape (game/kp_entity_shape.h) is that
+// entity, with trigger volumes too and nothing left out; an entity with its own shape (game/kp_entity.h) is that
 // shape. The arguments are checked before the entity or the map is read, and a SOLID_BSP entity with no inline model is
 // skipped (SV_TouchHullForEntity), so nothing here ends in a long jump out of the module's call. Called on the main
 // thread only.

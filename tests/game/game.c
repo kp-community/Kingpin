@@ -1603,18 +1603,26 @@ static void Scene_FileBad (int argc, char **argv)
 		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
 }
 
-// `enttable`: the level looks up the server's entity extension (game/kp_entity.h). On frame 0 the line runs as the map
-// spawns, before the server declares the level, so the level declares the extension's fields; on a later frame the
-// table is there at once and the fields from the next level on. A level without the line has no table
+// `enttable`: the level looks up KP_DRAFT_ENTITY_1 (game/kp_entity.h). On frame 0 the line runs as the map spawns, so
+// the level declares every group's fields; on a later frame the table is there at once and the fields come from the
+// next level on. A level without the line has no table
 static void Scene_EntityTable (int argc, char **argv)
 {
 	Scene_Need (argc, 0, argv[2]);
 	entity_table = get_extension ? get_extension (KP_ENTITY_DRAFT1) : NULL;
 }
 
-// `dir ENT YAW PITCH` or `dir ENT clear`: the direction extension's Set or Clear of entity ENT, a client or not (the
-// extension's own checks decide whether it may have one), then `dir ENT STATUS`; `dir: no table` when the level has no
-// table (no enttable line, or the server does not offer the extension)
+// `VERB: no table` when the level has no entity table (no enttable line, or the server does not offer it): true then
+static qboolean Scene_NoEntityTable (const char *verb)
+{
+	if (entity_table)
+		return false;
+	(gi.dprintf) ("%s: no table\n", verb);
+	return true;
+}
+
+// `dir ENT YAW PITCH` or `dir ENT clear`: DirectionSet or DirectionClear of entity ENT, a client or not (the table's
+// own checks decide whether it may have one), then `dir ENT STATUS`
 static void Scene_Direction (int argc, char **argv)
 {
 	int		ent, status;
@@ -1625,11 +1633,8 @@ static void Scene_Direction (int argc, char **argv)
 	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
 	if (argc == 5 && strcmp (argv[4], "clear"))
 		Scene_Error ("not a direction:", argv[4]);
-	if (!entity_table)
-	{
-		(gi.dprintf) ("dir: no table\n");
+	if (Scene_NoEntityTable (argv[2]))
 		return;
-	}
 	if (argc == 5)
 		status = entity_table->DirectionClear (ent);
 	else
@@ -1653,8 +1658,8 @@ static void Dirprobe_Line (const char *check, int status, int expect)
 	Probe_Result ("dirprobe", check, status, status == expect);
 }
 
-// the same for Set of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's status is
-// the first call's)
+// the same for DirectionSet of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's
+// status is the first call's)
 static void Dirprobe_Values (const char *check, int ent, const float values[][2], int count)
 {
 	int			i, first = entity_table->DirectionSet (ent, values[0][0], values[0][1]);
@@ -1678,12 +1683,8 @@ static int Scene_Unused (const char *verb)
 	return e;
 }
 
-// `dirprobe ENT OTHER`: the direction extension's checklist, one line for each check in the order of its rules (each
-// call that must be refused changes nothing): Set of the world (set_world), of -1 (set_negative), of num_edicts
-// (set_past) and of the first entity not in use (set_unused); Set of ENT with a NaN in either angle (set_nan) and an
-// infinity of either sign in either angle (set_inf); Set of ENT with 30 10 (set_ok), then 725 -370 (set_big: ENT keeps
-// 5 -10); Clear of the entity not in use (clear_unused) and of OTHER (clear_ok). ENT and OTHER are entities in use;
-// `dirprobe: no table` when the level has no table
+// `dirprobe ENT OTHER`: the direction calls' checklist, one line for each check in the order of their rules (a refused
+// call changes nothing); ENT and OTHER are entities in use, and ENT keeps the direction 5 -10 of set_big
 static void Scene_DirectionProbe (int argc, char **argv)
 {
 	static const float	nans[2][2] = { { NAN, 0 }, { 0, NAN } };
@@ -1693,11 +1694,8 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	Scene_Need (argc, 2, argv[2]);
 	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
 	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
-	if (!entity_table)
-	{
-		(gi.dprintf) ("dirprobe: no table\n");
+	if (Scene_NoEntityTable (argv[2]))
 		return;
-	}
 	unused = Scene_Unused (argv[2]);
 	Dirprobe_Line ("set_world", entity_table->DirectionSet (0, 0, 0), KP_ENTITY_BAD_ENTITY);
 	Dirprobe_Line ("set_negative", entity_table->DirectionSet (-1, 0, 0), KP_ENTITY_BAD_ENTITY);
@@ -1711,17 +1709,8 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	Dirprobe_Line ("clear_ok", entity_table->DirectionClear (other), KP_ENTITY_OK);
 }
 
-// `VERB: no table` when the level has no entity table (no enttable line, or the server does not offer it): true then
-static qboolean Scene_NoShapeTable (const char *verb)
-{
-	if (entity_table)
-		return false;
-	(gi.dprintf) ("%s: no table\n", verb);
-	return true;
-}
-
-// `eshape ENT box MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R` or `eshape ENT clear`: the shape table's
-// SetBox, SetBall or Clear of entity ENT (the table's own checks decide whether it may), then `eshape ENT STATUS`
+// `eshape ENT box MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R` or `eshape ENT clear`: ShapeSetBox,
+// ShapeSetBall or ShapeClear of entity ENT (the table's own checks decide whether it may), then `eshape ENT STATUS`
 static void Scene_EntityShape (int argc, char **argv)
 {
 	static const char *const	kinds[] = {"clear", "box", "ball"};	// the values after ENT: none, six, four
@@ -1746,7 +1735,7 @@ static void Scene_EntityShape (int argc, char **argv)
 		Scene_Vector (argv + 8, b);
 	else if (kind == 2)
 		b[0] = Scene_Float (argv[8]);
-	if (Scene_NoShapeTable (argv[2]))
+	if (Scene_NoEntityTable (argv[2]))
 		return;
 	if (kind == 1)
 		status = entity_table->ShapeSetBox (ent, a, b);
@@ -1757,7 +1746,7 @@ static void Scene_EntityShape (int argc, char **argv)
 	(gi.dprintf) ("eshape %d %d\n", ent, status);
 }
 
-// `touching A B`: the shape table's Touching of entities A and B, then `touching A B STATUS VALUE`
+// `touching A B`: ShapeTouching of entities A and B, then `touching A B STATUS VALUE`
 static void Scene_Touching (int argc, char **argv)
 {
 	int		a, b, status;
@@ -1766,14 +1755,14 @@ static void Scene_Touching (int argc, char **argv)
 	Scene_Need (argc, 2, argv[2]);
 	a = Scene_Int (argv[3], 0, ge.max_edicts - 1);
 	b = Scene_Int (argv[4], 0, ge.max_edicts - 1);
-	if (Scene_NoShapeTable (argv[2]))
+	if (Scene_NoEntityTable (argv[2]))
 		return;
 	status = entity_table->ShapeTouching (a, b, &touching);
 	(gi.dprintf) ("touching %d %d %d %d\n", a, b, status, (int)touching);
 }
 
-// `sweepent ENT EX EY EZ MASK`: the shape table's Sweep of entity ENT to the end, then its result (Scene_PrintTrace,
-// as `sweepent ENT mask=MASK status=S ...`)
+// `sweepent ENT EX EY EZ MASK`: ShapeSweep of entity ENT to the end, then its result (Scene_PrintTrace, as
+// `sweepent ENT mask=MASK status=S ...`)
 static void Scene_SweepEntity (int argc, char **argv)
 {
 	kp_trace_draft1_t	r;
@@ -1784,7 +1773,7 @@ static void Scene_SweepEntity (int argc, char **argv)
 	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
 	Scene_Vector (argv + 4, end);
 	mask = Scene_Int (argv[7], -1, 0x7fffffff);
-	if (Scene_NoShapeTable (argv[2]))
+	if (Scene_NoEntityTable (argv[2]))
 		return;
 	status = entity_table->ShapeSweep (ent, end, mask, &r);
 	Scene_PrintTrace ("sweepent", ent, mask, status, &r);
@@ -1810,8 +1799,8 @@ static void Shapeprobe_Line (const char *check, const int *s, int count, int exp
 	Probe_Result ("shapeprobe", check, s[0], out_ok);
 }
 
-// SetBox's, SetBall's and Clear's checks in the order of their statuses: numbers that are not entities the library may
-// name (with bad values too), refused values, then ENT given a box, then a ball, then cleared
+// ShapeSetBox's, ShapeSetBall's and ShapeClear's checks in the order of their statuses: numbers that are not entities
+// the library may name (with bad values too), refused values, then ENT given a box, then a ball, then cleared
 static void Shapeprobe_Set (int ent, int unused)
 {
 	const float	mn[3] = { -8, -8, -8 }, mx[3] = { 8, 8, 8 }, nan_v[3] = { 0, NAN, 0 }, inf_v[3] = { INFINITY, 8, 8 };
@@ -1854,10 +1843,8 @@ static void Shapeprobe_Set (int ent, int unused)
 	Shapeprobe_Line ("clear_ok", s, 1, KP_ENTITY_OK, true);
 }
 
-// Touching's and Sweep's checks in the order of their statuses: Touching of numbers that are not entities the library
-// may name and of ENT with itself (*touching 0 on each), with NULL, of the SOLID_BSP entity BSP, then of ENT and OTHER;
-// Sweep of an entity not in use, with NULL or not finite end or NULL out, of BSP (out a clear trace on each), then of
-// ENT to its own origin
+// ShapeTouching's and ShapeSweep's checks in the order of their statuses; a refused call must leave *touching 0 or out
+// a clear trace
 static void Shapeprobe_Query (int ent, int other, int bsp, int unused)
 {
 	const float			end[3] = { 1, 2, 3 }, nan_v[3] = { 0, NAN, 0 };
@@ -1890,9 +1877,9 @@ static void Shapeprobe_Query (int ent, int other, int bsp, int unused)
 	Shapeprobe_Line ("sweep_ok", s, 1, KP_ENTITY_OK, true);
 }
 
-// `shapeprobe ENT OTHER BSP`: the shape table's checklist, one line for each check in the order of the header's rules
-// (each call that must be refused changes nothing): ENT and OTHER are entities in use that are not SOLID_BSP, BSP a
-// SOLID_BSP one; ENT ends with no shape. `shapeprobe: no table` when the level has no table
+// `shapeprobe ENT OTHER BSP`: the shape calls' checklist, one line for each check in the order of the header's rules
+// (a refused call changes nothing); ENT and OTHER are entities in use that are not SOLID_BSP, BSP a SOLID_BSP one, and
+// ENT ends with no shape
 static void Scene_ShapeProbe (int argc, char **argv)
 {
 	int		ent, other, bsp, unused;
@@ -1901,7 +1888,7 @@ static void Scene_ShapeProbe (int argc, char **argv)
 	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
 	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
 	bsp = Scene_Int (argv[5], 1, ge.max_edicts - 1);
-	if (Scene_NoShapeTable (argv[2]))
+	if (Scene_NoEntityTable (argv[2]))
 		return;
 	unused = Scene_Unused (argv[2]);
 	Shapeprobe_Set (ent, unused);
@@ -1950,7 +1937,7 @@ static void Trigger_Say (const char *verb, int trigger, int player, int was, int
 }
 
 // each frame, each watched trigger against each player: gi.BoxEdicts of the player's bounds (`touchbox`), then, when it
-// finds the trigger and the level has the shape table, Touching of the player and the trigger (`touch`)
+// finds the trigger and the level has the entity table, ShapeTouching of the player and the trigger (`touch`)
 static void Scene_Triggers (void)
 {
 	int		w, p, now, t;

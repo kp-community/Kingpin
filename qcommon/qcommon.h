@@ -804,7 +804,7 @@ trace_t		CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *s
 trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode,
 						  int brushmask, const vec3_t origin, const vec3_t angles);
 
-// an entity's own shape (game/kp_entity_shape.h), in place of its upright box
+// an entity's own shape (game/kp_entity.h), in place of its upright box
 #define	CM_ENTSHAPE_NONE	0		// none: the entity's upright box, or its inline model
 #define	CM_ENTSHAPE_BOX		1		// a box along the entity's own axes, about its origin
 #define	CM_ENTSHAPE_BALL	2		// a ball: its centre the middle of mins..maxs, its radius half of maxs[0] - mins[0]
