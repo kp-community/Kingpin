@@ -1167,7 +1167,6 @@ static void R_DrawBrushModel_ (entity_t *ent)
 		return;
 
 	currententity = ent;
-	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 
 	// a rotated model is bounded by its radius around the origin
 	rotated = (ent->angles[0] || ent->angles[1] || ent->angles[2]);
@@ -1422,8 +1421,6 @@ void R_DrawWorld (void)
 
 	VectorCopy (r_newrefdef.vieworg, modelorg);
 	refl_count = 0;
-
-	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 
 	R_ClearSkyBox ();
 
