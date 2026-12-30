@@ -896,12 +896,12 @@ static void R_AlphaState (void)
 	GL_TexEnv( GL_MODULATE );
 }
 
-// the matrix of the world, or of a brush entity for its faces
+// the model matrix of the world (the identity), or of a brush entity for its faces
 static void R_AlphaSpace (entity_t *ent)
 {
 	if (ent == alpha_space)
 		return;
-	qglLoadMatrixf (r_world_matrix);
+	GLM_Identity (GLM_MODEL);
 	if (ent)
 		R_RotateForBrushEntity (ent);
 	alpha_space = ent;
@@ -952,10 +952,8 @@ void R_DrawAlphaSurfaces (void)
 
 	alpha_multitexture = false;
 
-	//
-	// go back to the world matrix
-	//
-    qglLoadMatrixf (r_world_matrix);
+	// the world's matrix: the view alone
+	GLM_Identity (GLM_MODEL);
 	alpha_space = NULL;
 	alpha_ents_left = r_num_transents;
 
