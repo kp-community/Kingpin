@@ -339,14 +339,14 @@ class IssueTest(unittest.TestCase):
         assert dc.check_issues(rows, {"drawpaths_a": spec("drawpaths_a", differ=[(1, 2, None, "#7")])}) == []
 
     def test_an_unfiled_mark(self) -> None:
-        rows = {"r_a": row("picture", proof=("shot", "0", "world", None, drawcvars.UNFILED))}
+        rows = {"r_a": row("picture", proof=("shot", "0", "world", None, drawpaths.UNFILED))}
         found = dc.check_issues(rows, {})
         assert len(found) == 1
         assert found[0].startswith("issue mark not filed: ")
         assert "r_a" in found[0]
 
     def test_an_unfiled_mark_in_a_scene(self) -> None:
-        specs = {"drawpaths_a": spec("drawpaths_a", differ=[(1, 2, None, drawcvars.UNFILED)])}
+        specs = {"drawpaths_a": spec("drawpaths_a", differ=[(1, 2, None, drawpaths.UNFILED)])}
         found = dc.check_issues({}, specs)
         assert len(found) == 1
         assert "drawpaths_a" in found[0]
@@ -361,7 +361,7 @@ class MapTest(unittest.TestCase):
         cells = drawpaths.cells()
         assert cells
         for c in cells:
-            assert c.status in ("asserted", "drawn", "n/a"), c
+            assert c.status in ("asserted", "known", "drawn", "n/a"), c
             if c.status != "asserted":
                 assert c.reason, c
 

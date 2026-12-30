@@ -283,7 +283,7 @@ def check_cvars(
 
 
 def check_issue(mark: str, place: str) -> list[str]:
-    if mark == drawcvars.UNFILED:
+    if mark == drawpaths.UNFILED:
         return [f"issue mark not filed: {place}"]
     if mark and not ISSUE.fullmatch(mark):
         return [f"issue mark {mark!r} in {place} is not #<number>"]

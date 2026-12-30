@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from gen import kindwall
+from gen.drawpaths import UNFILED
 
 Role = Literal["picture", "setting", "load", "outside", "output", "diagnostic", "unused", "engine"]
 # what proves a picture cvar acts: a shot of drawpaths_switches with the cvar at that value (on that base of
@@ -29,8 +30,6 @@ Role = Literal["picture", "setting", "load", "outside", "output", "diagnostic", 
 ShotProof = tuple[Literal["shot"], str, str, str | None, str]
 SceneProof = tuple[Literal["scene"], str]
 Proof = ShotProof | SceneProof | None
-
-UNFILED = "#?"  # an issue mark not filed yet: the draw-path check fails on it
 
 
 @dataclass(frozen=True)
@@ -75,9 +74,11 @@ CVARS: dict[str, CvarRow] = {
     "gl_flashblend": CvarRow(
         "picture", "0", "1: a dynamic light is a corona and does not light the world", ("shot", "1", "world", None, "")
     ),
-    "r_fullbright": CvarRow("picture", "0", "1: the world without its lightmaps", ("shot", "1", "world", None, "")),
+    "r_fullbright": CvarRow(
+        "picture", "0", "1: the world without its lightmaps", ("shot", "1", "world", None, UNFILED)
+    ),
     "gl_saturatelighting": CvarRow(
-        "picture", "0", "1: the lightmaps add to the textures", ("shot", "1", "world", None, "")
+        "picture", "0", "1: the lightmaps add to the textures", ("shot", "1", "world", None, UNFILED)
     ),
     "gl_monolightmap": CvarRow(
         "picture",
@@ -237,7 +238,10 @@ CVARS: dict[str, CvarRow] = {
         "picture", "2", "0: no directional lighting on a model that asks for it", ("shot", "0", "alias_lit", None, "")
     ),
     "r_gunflashlight": CvarRow(
-        "outside", "1", "0: a light on the model's own point (the muzzle flash) does not light it; needs that light"
+        "picture",
+        "1",
+        "0: a light on the model's own point (the muzzle flash) does not light it",
+        ("shot", "0", "alias_lit", "alias_opaque", ""),
     ),
     "r_lightkeephue": CvarRow(
         "picture",

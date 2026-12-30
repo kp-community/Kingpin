@@ -158,7 +158,8 @@ class AliasModel:
 ALIAS_MODELS: dict[str, AliasModel] = {
     "alias_translucent": AliasModel("models/gen/box.md2", ("RF_TRANSLUCENT",), 0.5, cell=(0, 0)),
     "alias_alpha": AliasModel("models/gen/alphapair.md2", yaw=90, cell=(0, 1), front=-20),
-    "alias_opaque": AliasModel("models/gen/box.md2", cell=(1, 0)),
+    # an MDX, whose objects' boxes r_showbbox draws
+    "alias_opaque": AliasModel("models/gen/twobox.mdx", cell=(1, 0), front=-16, span=(-16, 16, 0, 24)),
     "alias_lerp": AliasModel("models/gen/box.md2", lerp=True, cell=(1, 1), span=(-12, 12, 0, 27)),
 }
 ALIAS_FRONT = 64  # the models' faces towards the eye are this far from it
@@ -289,7 +290,9 @@ def dlights(view: str) -> list[tuple[Vec, Vec, float]]:
     v = VIEWS[view]
     fwd, _ = basis(v)
     if v.surface == "alias":
-        return [((0, v.org[1] + ALIAS_FRONT / 2, ALIAS_FLOOR), (1, 0.6, 0.3), 96.0)]
+        # at the opaque model's light point, which counts it as on the model (as a weapon's flash), bright enough to
+        # take the model's light past 1
+        return [(alias_origin("alias_opaque"), (1, 0.6, 0.3), 300.0)]
     return [
         (tuple(p.centre[k] - DLIGHT_FRONT * fwd[k] for k in range(3)), (1, 0.9, 0.7), DLIGHT_INTENSITY)
         for p in panels()
@@ -401,6 +404,7 @@ class ShotState:
     restart: bool = False  # the renderer restarts before it, with its cvars
     warm: bool = False  # a warm-up: not saved
     extras: tuple[str, ...] = ()  # what more it draws (EXTRAS)
+    setting: str = ""  # the setting whose scene it is in (KNOWN names settings)
     caption: str = ""
     toggle: tuple[str, str, str | None, str] | None = None  # cvar, value, region name or None, issue or ""
 
@@ -456,7 +460,7 @@ def plan(setting: str) -> list[ShotState]:
     cvars = tuple(sorted(st.cvars.items()))
     out: list[ShotState] = []
     for k, drawer in enumerate(st.drawers):
-        shots = view_shots(drawer, 10.1 + 2 * k, cvars, dlights=st.dlights)
+        shots = [replace(s, setting=setting) for s in view_shots(drawer, 10.1 + 2 * k, cvars, dlights=st.dlights)]
         if k == 0 and st.restart:
             shots[0] = replace(shots[0], restart=True)
         last = shots[-1]
@@ -509,6 +513,38 @@ def switch_plan(rows: Mapping[str, tuple[str, str, str | None, str]]) -> list[Sh
 
 
 # ---- what each pair of shots must show ----
+
+UNFILED = "#?"  # an issue mark not filed yet: the draw-path check fails on it
+
+
+@dataclass(frozen=True)
+class Known:
+    """a failure with an open issue: the checks it names must still fail (their pair stays equal) until it is fixed"""
+
+    issue: str
+    subjects: tuple[str, ...]
+    changes: tuple[str, ...]  # what changed between the pair ("chain", "time", ...)
+    drawers: tuple[str, ...] = tuple(DRAWERS)
+    settings: tuple[str, ...] = tuple(SETTINGS)
+
+
+# the board's animated opaque faces after its warped panel are drawn with their lightmap only (two texture units; on
+# the world shader only the fence, which the shader does not take)
+BOARD_AFTER_WARP = ("entity", "entity_translucent", "entity_surf_alpha")
+KNOWN: tuple[Known, ...] = (
+    Known(
+        UNFILED, ("lightmapped_anim", "fence_anim", "flowing_anim"), ("chain",), BOARD_AFTER_WARP, ("defaults", "fog")
+    ),
+    Known(UNFILED, ("fence_anim",), ("chain",), ("entity",), ("worldshader",)),
+)
+
+
+def known_issue(q: ShotState, subject: str, what: Sequence[str]) -> str:
+    """the issue of the known failure that names this check of shot q ("" when none does)"""
+    for k in KNOWN:
+        if q.setting in k.settings and q.drawer in k.drawers and subject in k.subjects and set(what) & set(k.changes):
+            return k.issue
+    return ""
 
 
 @dataclass(frozen=True)
@@ -576,7 +612,8 @@ def pair_checks(p: ShotState, q: ShotState, a: int, b: int) -> list[Check]:
             out.append(Check(subject, q.drawer, change, a, b, rect, differ=True, drawn=why))
         else:
             moving = any(kind_changes(kind, c, q.cvars) for c in what)
-            out.append(Check(subject, q.drawer, change, a, b, rect, differ=moving))
+            issue = known_issue(q, subject, what) if moving else ""
+            out.append(Check(subject, q.drawer, change, a, b, rect, differ=moving, issue=issue))
     return out
 
 

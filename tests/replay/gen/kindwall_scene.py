@@ -49,7 +49,8 @@ def entity_flags(names: Sequence[str]) -> Entity:
 WEAPON: Entity = {"origin": (30, -10, 300), "angles": (0, 200, 0)}  # the view weapon, in front of the wall's eye
 PARTICLES = [((200, y, z), 0xD0 + (y + z) % 16, 1.0) for y in range(-60, 61, 12) for z in range(260, 381, 12)]
 SCREEN_BLEND = (0.5, 0.2, 0.1, 0.3)
-SCREEN_PIC = 'DrawPic 32 400 "/pics/gen_panel.tga"'
+# a round picture stretched four times, so its edge has texels between clear and opaque
+SCREEN_PIC = 'DrawStretchPic 32 352 128 128 "/pics/gen_icon.tga"'
 
 
 def entities(state: ShotState, handles: Sequence[str]) -> list[Entity]:
