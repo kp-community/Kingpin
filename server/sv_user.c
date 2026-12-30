@@ -1232,13 +1232,11 @@ static int SV_WatchEntity (struct edict_s *ent)
 	return (int)((addr - base) / size);
 }
 
-// an entity's model for the movement watch: "-" none, the model table's name, or "#N" for an index past it
+// an entity's model for the movement watch: "-" none, the model table's name, or "#N" for an index with no name
 static void SV_WatchModel (int model, char *out, size_t size)
 {
-	const char	*name = model > 0 && model < MAX_MODELS ? sv.configstrings[CS_MODELS + model] : "";
+	const char	*name = model ? SV_TableName (RT_MODELS, model) : "-";
 
-	if (!model)
-		name = "-";
 	if (name[0])
 		snprintf (out, size, "%s", name);
 	else
