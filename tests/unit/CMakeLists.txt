@@ -65,6 +65,12 @@ kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
 kp_unit_test(svmovevalues ../../server/sv_movevalues.c)
+# the sections of the GameSpy query reply (test_svgamespy.c includes sv_gamespy.c, so no source is listed; on Windows its
+# sockets need ws2_32)
+kp_unit_test(svgamespy)
+if(WIN32)
+	target_link_libraries(test_svgamespy PRIVATE ws2_32)
+endif()
 # wide movement: the server's side of the extension (sv_movewide.c) with the engine's move, against fakes of the server
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)

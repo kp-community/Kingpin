@@ -255,20 +255,20 @@ static void SV_GameSpyInfo (char *out)
 
 	{
 	client_t	*cl;
-	char	buf[200];
+	char	buf[200];		// one \key\value pair
 
 		numplayers = 0;
 		cv = Cvar_Get ("hostname", "0", 0);
-		sprintf (buf, "\\hostname\\%s", cv->string);
+		Com_sprintf (buf, sizeof(buf), "\\hostname\\%s", cv->string);
 		strcat (out, buf);
 		cv = Cvar_Get ("port", "0", 0);
-		sprintf (buf, "\\hostport\\%d", atoi (cv->string));
+		Com_sprintf (buf, sizeof(buf), "\\hostport\\%d", atoi (cv->string));
 		strcat (out, buf);
 		cv = Cvar_Get ("mapname", "0", 0);
-		sprintf (buf, "\\mapname\\%s", cv->string);
+		Com_sprintf (buf, sizeof(buf), "\\mapname\\%s", cv->string);
 		strcat (out, buf);
 		cv = Cvar_Get ("gamename", "0", 0);
-		sprintf (buf, "\\gametype\\%s", cv->string);
+		Com_sprintf (buf, sizeof(buf), "\\gametype\\%s", cv->string);
 		strcat (out, buf);
 		for (i=0 ; i<maxclients->value ; i++)
 		{
@@ -276,11 +276,11 @@ static void SV_GameSpyInfo (char *out)
 			if (cl->state == cs_connected || cl->state == cs_spawned)
 				numplayers++;
 		}
-		sprintf (buf, "\\numplayers\\%d", numplayers);
+		Com_sprintf (buf, sizeof(buf), "\\numplayers\\%d", numplayers);
 		strcat (out, buf);
-		sprintf (buf, "\\maxplayers\\%d", (int)maxclients->value);
+		Com_sprintf (buf, sizeof(buf), "\\maxplayers\\%d", (int)maxclients->value);
 		strcat (out, buf);
-		sprintf (buf, "\\gamemode\\%s", "openplaying");
+		Com_sprintf (buf, sizeof(buf), "\\gamemode\\%s", "openplaying");
 		strcat (out, buf);
 	}
 }
