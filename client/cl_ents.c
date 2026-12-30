@@ -2001,7 +2001,7 @@ static void CL_PredictedOrigin (vec3_t origin)
 ===============
 CL_PlaceOwnModuleModel
 
-In the chase camera of a module's movement, draws the local player's model at the predicted origin, turned to the
+In the chase camera of a module's movement, puts the local player's model at the predicted origin, turned to the
 heading the camera follows (without one, to the predicted view's yaw). The pitch and roll rules tilt it by the
 predicted vehicle angles; a model's roll is positive with the right side up, the opposite of a view's.
 ===============
@@ -2012,9 +2012,9 @@ static void CL_PlaceOwnModuleModel (entity_t *ent)
 	VectorCopy (ent->origin, ent->oldorigin);
 	ent->angles[YAW] = (module_view.rules & KPM_VIEW_CHASE_HEADING) ? module_view.heading : cl.pred.angles[YAW];
 	if (module_view.rules & KPM_VIEW_PITCH)
-		ent->angles[PITCH] = cl.pred.view_vec[0];
+		ent->angles[PITCH] = cl.pred.step_vehicle_vec[0];
 	if (module_view.rules & KPM_VIEW_ROLL)
-		ent->angles[ROLL] = -cl.pred.view_vec[2];
+		ent->angles[ROLL] = -cl.pred.step_vehicle_vec[2];
 }
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
@@ -2879,9 +2879,9 @@ static void CL_ViewDragAngles (void)
 static void CL_ModuleViewTilt (float height)
 {
 	if (module_view.rules & KPM_VIEW_PITCH)
-		cl.refdef.viewangles[PITCH] += cl.pred.view_vec[0];
+		cl.refdef.viewangles[PITCH] += cl.pred.step_vehicle_vec[0];
 	if (module_view.rules & KPM_VIEW_ROLL)
-		cl.refdef.viewangles[ROLL] += cl.pred.view_vec[2];
+		cl.refdef.viewangles[ROLL] += cl.pred.step_vehicle_vec[2];
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 	cl.refdef.vieworg[2] -= height;
 	VectorMA (cl.refdef.vieworg, height, cl.v_up, cl.refdef.vieworg);

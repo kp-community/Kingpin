@@ -165,9 +165,9 @@ static void CL_KeepStep (prediction_t *p, int seq, const pmove_t *pm, const pmwi
 =================
 CL_Predict
 
-Runs the commands the server has not acknowledged yet, and the pending one, from the snapshot's movement state
-(in->basew) and writes the results to p. Of p it reads only the origins and stair-step marks it wrote before.
-Returns false, p unchanged, when more than CMD_BACKUP commands are outstanding.
+Runs the commands the server has not acknowledged yet, and the pending one, starting from the snapshot's movement
+state, and writes the results to p. Of p it reads only the origins and stair step sequences it wrote before.
+Returns false and leaves p as it was when more than CMD_BACKUP commands are outstanding.
 =================
 */
 qboolean CL_Predict (const predin_t *in, prediction_t *p)
@@ -230,7 +230,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 			p->vehicle_vec[1] = step.vehicle_vec[1];
 			p->vehicle_vec[2] = step.vehicle_vec[2];
 		}
-		VectorCopy (step.vehicle_vec, p->view_vec);
+		VectorCopy (step.vehicle_vec, p->step_vehicle_vec);
 	}
 	if (frame_ran)
 		CL_KeepStep (p, current - 1, &pm, &w, &state);
@@ -259,7 +259,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 
 		if (p->pending_step_seq != current && CL_StepSmooth (in, p, w.origin[2], oldz, &pm))
 			p->pending_step_seq = current;
-		VectorCopy (step.vehicle_vec, p->view_vec);
+		VectorCopy (step.vehicle_vec, p->step_vehicle_vec);
 	}
 	p->state = state;
 

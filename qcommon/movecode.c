@@ -300,8 +300,7 @@ static qboolean MC_DeclRecord (const movecode_t *m, char *why, int whysize)
 	return true;
 }
 
-// checks the view rules of the declared modes: only KPM_VIEW_* bits, none on the engine's own movement types, and a
-// heading_word that is a float word of the record with KPM_VIEW_CHASE_HEADING, 0 without it
+// the view rules and heading words of the declaration's first num_modes modes: each one that kpmovecode.h allows
 static qboolean MC_DeclView (const kpm_decl_t *decl, char *why, int whysize)
 {
 	int		i, view, word;

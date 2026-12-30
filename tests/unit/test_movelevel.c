@@ -748,8 +748,8 @@ static void test_dispatch (void)
 	Reset ();
 }
 
-// the engine's own step gives vehicle angles for the hovercar on the ground and the bike only: every other type gets
-// 0, not what an earlier step of any player left in pm_vehicle_vec; those two get the angles Pmove set
+// the engine's own step gives the hovercar on the ground and the bike the vehicle angles Pmove set. Every other type
+// gets 0, not the angles an earlier vehicle step left in pm_vehicle_vec
 static void test_native_vehicle_vec (void)
 {
 	static const int	types[] = { PM_NORMAL, PM_HOVERCAR, PM_SPECTATOR, PM_DEAD, 20, PM_BIKE, PM_HOVERCAR_GROUND };
