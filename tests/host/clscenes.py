@@ -92,6 +92,9 @@ class Scene:
     once: list[str] = field(default_factory=list)  # console lines that appear exactly once
     last_frame_text: str = ""  # text the last frame line of the client-state log must hold
     gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
+    # regular expression -> the number of the client-state log's lines that match it
+    state_count: dict[str, int] = field(default_factory=dict)
+    every_frame: bool = False  # the client-state log has a frame line for every server frame from its first on
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -635,6 +638,36 @@ def layout_bad_index() -> Scene:
     s.sv(ENTER + 12, "print", PRINT_HIGH, "after the layout")
     s.prints.append("after the layout")
     s.never.append("ERROR:")
+    return s
+
+
+@scene
+def datagram_room() -> Scene:
+    """Unreliable messages beside large frames. 100 entities glide and turn for ten frames from the entry, which makes
+    each of those frames large. In every frame from the entry the game sends the player three unreliable messages: a
+    layout of about 1,000 bytes, a print and an explosion. While the entities move there is no room for the layout, so
+    it is left out, and the print and the explosion are still sent. After they stop there is room for the layout,
+    except in the frame that also carries a reliable burst of about 420 bytes. Checks: the client has every frame and
+    every print, no layout from the moving frames and every later one but the burst frame's, and the server's close
+    line counts units left out."""
+    s = new(datagram_room, frames=400)
+    count, glide, last = 100, 10, ENTER + 25
+    for i in range(count):
+        s.sv(0, "spawn", FIRST + i, BOX, 90 + 12 * (i % 10), 50 + 14 * (i // 10), 0)
+        sign = 1 if i % 2 else -1
+        # a glide moves from the frame after its line: these move in the frames ENTER to ENTER + glide - 1
+        s.sv(ENTER - 1, "glide", FIRST + i, 0.5 * sign, 0.25 * -sign, 0, 0, 4 * sign, 0, glide)
+    for f in range(ENTER, last + 1):
+        tag = "g" if f < ENTER + glide else "a"
+        s.sv(f, "layout_u", f"xv 0 yv 0 string {tag}{f} " + "xv 0 yv 0 string x " * 52)
+        s.sv(f, "cprint_u", f"unreliable {f}\n")
+        s.sv(f, "tent", "unicast", 160, 100, 40)
+    s.sv(ENTER + 18, "flood", 1, 4, "r" * 100)
+    s.prints += [f"unreliable {f}" for f in range(ENTER, last + 1)]
+    s.state_count[r'^layout "xv 0 yv 0 string g'] = 0
+    s.state_count[r'^layout "xv 0 yv 0 string a'] = last - ENTER - glide  # all but the reliable burst's frame
+    s.every_frame = True
+    s.log += [r"ev=client\.closed protocol=32 .* units_left_out=[1-9]"]
     return s
 
 

@@ -612,12 +612,13 @@ cl 140 +forward
   `glide N DX DY DZ DPITCH DYAW DROLL
   FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
   `fogval2`, `sky`, `statusbar`, `light`, `sound`, `lightflare`, `junior`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
-  `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
+  `cprint_u TEXT` (an unreliable print, the text as given), `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to
+  client SLOT in one frame), `center TEXT`, `layout TEXT`, `layout_u TEXT` (the layout, unreliably),
   `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze|N` (N a movement type,
   0 to 255: from 16 on, a movement module's own), `pm_flags`, `gravity`,
   `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
   open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
-  that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent`, `te` or `mflash` address; 1
+  that `ps`, `cprint`, `cprint_u`, `center`, `layout`, `layout_u`, `inventory`, `stuff` and a unicast `tent`, `te` or `mflash` address; 1
   until it says otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME
   ATTENUATION`, `tent TARGET X Y Z` (an explosion; TARGET is `all`, `phs`, `pvs`, `all_r`, `phs_r`, `pvs_r`, `unicast`
   or `unicast_r`: the suffix `_r` is a reliable message), `te TARGET LAYOUT VALUE...` (any temporary entity: after the
@@ -797,8 +798,9 @@ Some scenes check more than the console and the frame lines (`Scene` in `clscene
 scene fills it): `log`, `log_never` and `log_count` are regular expressions over the events of the play's structured
 log (`last-run.log`, which holds the `kpnp.level` and `kpnp.closed` events of both sides: the client's close line starts
 `ev=kpnp.closed server=`, the server's `ev=kpnp.closed conn=... client=`), each matched, none matched, or matched so many
-times; `once`, console lines that appear exactly once; `last_frame_text`, text the last frame line must hold; and
-`gap_ticks`, a stretch of at least that many ticks without a frame line, all in the game with entities drawn (a starved
+times; `state_count`, regular expressions over the lines of the client-state log, each matched so many times;
+`every_frame`, a frame line for every server frame from the first; `once`, console lines that appear exactly once;
+`last_frame_text`, text the last frame line must hold; and `gap_ticks`, a stretch of at least that many ticks without a frame line, all in the game with entities drawn (a starved
 link). A KPNP scene's `settings` follow `KPNP_SERVER`'s on the command line and can replace them, and `p32_first`
 says that its client speaks protocol 32 before its first KPNP datagram (the netchan is checked only after it). `report_twin` shows a scene's differences from its twin without failing on them. Every play, of every scene and
 twin, fails if its client-state log holds a wall-clock figure (a close line's or a `perf.window`'s time, `play.py`'s
@@ -2054,7 +2056,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 |---|---|
 | `unit/acutest.h` | the test framework (not changed) |
 | `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the game library's extension entry point (`Sys_GetGameExtensionEntry` answers `fake_game_extension_entry`), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions |
-| `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
+| `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport; the room for the unreliable part in each state of the reliable data |
 | `unit/fake_tcp.h`, `unit/fake_tcp.c` | the platform's TCP and thread services as the tests control them (`Sys_Tcp*`, `Sys_ThreadStart`, `Sys_TickMs`): a scripted peer (data, a close or an error, each a given time after the step before), a clock that only the waits move, and threads that run at once, later or not at all; no socket, thread or real time. A use the engine must not make ends the program |
 | `unit/test_master.c` | the master server query (`client/cl_master.c`, with `client/cl_srvlist.c`) against the scripted peer: the exchange, the spec, every result of the connect, a missing or split greeting, the requests, the reply in chunks, closed, full, late and failed, the wrap of the clock and the thread |
 | `unit/test_srvlist.c` | the master's side of the list parser (`client/cl_srvlist.c`): the list reply, the challenge and its answer, the two requests, the master's host and port and the saved list; the expectations are written by hand |
