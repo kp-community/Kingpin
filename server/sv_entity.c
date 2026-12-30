@@ -12,8 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_entity.c: the one table of the entity extension KP_DRAFT_ENTITY_1 (game/kp_entity.h), which the files of its
-// groups of calls fill.
+// sv_entity.c: the table of the entity extension KP_DRAFT_ENTITY_1 (game/kp_entity.h) and its registration. The calls
+// in it are sv_entdir.c's.
 #include "server.h"
 #include "sv_entity.h"
 

@@ -31,7 +31,7 @@ See the GNU General Public License for more details.
 #include "../../server/server.h"
 #include "../../server/sv_entity.h"
 
-#define ENTITY_CALLS	7		// the table's calls, in its order
+#define ENTITY_CALLS	7		// the number of calls in the table
 
 static int				registrations;		// SV_RegisterExtension's calls, and the last one's arguments
 static const char		*registered_name;
@@ -45,7 +45,7 @@ static struct
 	int					calls;
 	int32_t				entity, other, contentmask;
 	float				yaw, pitch, radius;
-	const float			*first, *second;	// mins and maxs, centre, end
+	const float			*first, *second;	// first: mins, centre or end; second: maxs
 	int32_t				*touching;
 	kp_trace_draft1_t	*out;
 } called;
