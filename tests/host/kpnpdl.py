@@ -600,8 +600,7 @@ def run_differs(s: Setup, m: Mode) -> None:
     c = s.start("differs", root, (*KPNP, "s_initsound 0", "deathmatch 0"), script, [])
     # (the local game is a KPNP connection too: only the connections to the server count)
     if c.wait_for(lambda: bool(remote_events(c, "kpnp.closed"))):
-        c.then("redownload
-")
+        c.then("redownload\n")
     played = c.wait_for(lambda: any(fields(x).get("reached") == "snapshot" for x in remote_events(c, "kpnp.level")))
     s.check(run, played, "the client did not play the level after redownload")
     s.stop(c)
