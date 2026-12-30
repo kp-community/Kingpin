@@ -503,6 +503,19 @@ static void Audit_ClientArrays (const char *where)
 	qglClientActiveTextureARB (client);
 }
 
+// GL's fog switch, which fixed-function draws follow, against the frame block's, which programs follow
+static void Audit_Fog (const char *where)
+{
+	int  gl_on = GLS_FogOn () != 0;
+	int  block_on = GLF_Frame ()->fog_on != 0;
+	char text[80];
+
+	if (gl_on == block_on)
+		return;
+	Com_sprintf (text, sizeof (text), "fog is %s, the frame block says %s", gl_on ? "on" : "off", block_on ? "on" : "off");
+	Audit_Say (where, "fog", text);
+}
+
 void GLV_Audit (const char *where)
 {
 	if (!GLQ_IsEmpty ())
@@ -510,11 +523,12 @@ void GLV_Audit (const char *where)
 	Audit_Objects (where);
 	Audit_Textures (where);
 	Audit_Target (where);
-	if (GLC_IsCoreProfile ())		// a core context has no matrices and no client arrays to read
+	if (GLC_IsCoreProfile ())		// a core context has no matrices, client arrays or fog of its own to read
 		return;
 	Audit_Matrix (where, "the projection", GL_PROJECTION_MATRIX, GLM_Top (GLM_PROJECTION));
 	Audit_Matrix (where, "the modelview", GL_MODELVIEW_MATRIX, GLM_ModelView ());
 	Audit_ClientArrays (where);
+	Audit_Fog (where);
 }
 
 void GLV_LegacyCheck (const char *entry)

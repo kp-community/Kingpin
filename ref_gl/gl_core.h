@@ -224,7 +224,7 @@ typedef struct {
 	float	fog_density;				// GL_EXP, as the original's fog
 	float	fog_on;						// 0 or 1
 	float	time;						// the scene's time in seconds (refdef_t.time)
-	float	pad0;
+	float	fog_exp2;					// fog_density * log2 (e), rounded to float as the driver forms it for its fog
 	float	viewport[4];				// x, y, width, height in pixels, GL's origin (bottom left)
 } glframe_t;							// block KpFrame
 

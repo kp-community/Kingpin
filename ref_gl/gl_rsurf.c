@@ -169,7 +169,7 @@ void LM_Shutdown (void)
 
 // lightmapped drawing with both texture units; the image is the surface's texture (animated for the world)
 static void GL_RenderLightmappedPoly( msurface_t *surf );
-static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image );
+static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image, qboolean alpha_pass );
 
 static void LM_InitBlock( void );
 static void LM_UploadBlock( qboolean dynamic );
@@ -699,14 +699,21 @@ between it and the eye, so what is behind a window is drawn before the window; t
 */
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
 
-// the alpha test of a masked surface: GL_GEQUAL at the cutoff a texture's .props gives, else GL_GREATER at the default for
-// its texture (0.6, or 0.03 with a transparent border); off again, with the engine's default test (GL_GREATER 0.666)
+// the alpha test of a masked surface, against its material's alpha_value: GL_GEQUAL at the cutoff a texture's .props
+// gives, else GL_GREATER at the default for its texture (0.6, or 0.03 with a transparent border)
+static GLenum R_AlphaTestFunc (const rm_wmat_t *mat)
+{
+	return (mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER;
+}
+
+// the alpha pass's alpha test of a masked surface
 static void R_AlphaTestOn (const rm_wmat_t *mat)
 {
 	qglEnable (GL_ALPHA_TEST);
-	qglAlphaFunc ((mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER, mat->alpha_value);
+	qglAlphaFunc (R_AlphaTestFunc (mat), mat->alpha_value);
 }
 
+// the alpha test off, with the engine's default test (GL_GREATER 0.666) set again
 static void R_AlphaTestOff (void)
 {
 	qglDisable (GL_ALPHA_TEST);
@@ -1073,7 +1080,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 	if (surf->flags & SURF_DRAWTURB)
 		EmitWaterPolys (surf);
 	else if (lit)
-		GL_RenderLightmappedPoly_ (surf, image);
+		GL_RenderLightmappedPoly_ (surf, image, true);
 	else
 		DrawGLPoly (surf->polys);
 
@@ -1302,24 +1309,20 @@ static void GL_RenderLightmappedPoly( msurface_t *surf )
 
 	PROF_BEGIN (PROF_LMPOLY);
 	if (fence)
-		R_AlphaTestOn (surf->texinfo->wmat);
-	GL_RenderLightmappedPoly_ (surf, image);
+		RW_AlphaTest (R_AlphaTestFunc (surf->texinfo->wmat), surf->texinfo->wmat->alpha_value);
+	GL_RenderLightmappedPoly_ (surf, image, false);
 	if (fence)
-		R_AlphaTestOff ();
+		RW_AlphaTest (0, 0);
 	PROF_END (PROF_LMPOLY);
 }
 
-// both texture units: the texture from floats 3-4, the lightmap from floats 5-6; every polygon uses the first one's vertex count
-static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_page)
+// the alpha pass's lit surface: both texture units, the texture from floats 3-4, the lightmap from floats 5-6; every
+// polygon uses the first one's vertex count
+static void R_DrawAlphaPassPolys (const msurface_t *surf)
 {
-	int			vertnum, numverts = surf->polys->numverts;
-	float		*vert;
-	glpoly_t	*poly;
-
-	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
-	if (surf->flags & SURF_CLAMP_T)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
-	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (lm_page));
+	int				vertnum, numverts = surf->polys->numverts;
+	const float		*vert;
+	const glpoly_t	*poly;
 
 	for (poly = surf->polys; poly; poly = poly->chain)
 	{
@@ -1333,6 +1336,29 @@ static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_
 		}
 		qglEnd ();
 	}
+}
+
+// the current colour's alpha of a world or brush-entity draw: 0.25 for a translucent entity, unless drawn unlit
+static float R_SurfaceColourAlpha (void)
+{
+	if ((currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & RF2_SURF_ALPHA))
+		return 0.25f;
+	return 1;
+}
+
+// binds the texture and page lm_page and draws surf: the alpha pass's here, the world's and brush entities' with
+// RW_DrawSurface (the page alone for the world with gl_lightmap)
+static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_page, qboolean alpha_pass)
+{
+	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
+	if (surf->flags & SURF_CLAMP_T)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (lm_page));
+
+	if (alpha_pass)
+		R_DrawAlphaPassPolys (surf);
+	else
+		RW_DrawSurface (surf, image, currentmodel == r_worldmodel && gl_lightmap->value, R_SurfaceColourAlpha ());
 
 	// the texture's wrap goes back for the faces that tile it
 	if (surf->flags & SURF_CLAMP_T)
@@ -1363,7 +1389,7 @@ static void GL_CountDlights (const msurface_t *surf)
 		PROF_COUNT (PROFC_DLIT_9UP, 1);
 }
 
-static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
+static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image, qboolean alpha_pass )
 {
 	byte			*block;
 	int				slot, style, lm_width, lm_height;
@@ -1404,7 +1430,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 		if (RW_Add (surf, image, lm_page))
 			return;
 		PROF_COUNT (PROFC_WORLD_IMMEDIATE, 1);
-		GL_DrawMultitexturedPolys (surf, image, lm_page);
+		GL_DrawMultitexturedPolys (surf, image, lm_page, alpha_pass);
 		return;
 	}
 
@@ -1431,7 +1457,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 		{
 			c_brush_polys++;
 			PROF_COUNT (PROFC_WORLD_IMMEDIATE, 1);
-			GL_DrawMultitexturedPolys (surf, image, lm_page);
+			GL_DrawMultitexturedPolys (surf, image, lm_page, alpha_pass);
 			return;
 		}
 	}
@@ -1452,7 +1478,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 
 	c_brush_polys++;
 	PROF_COUNT (PROFC_WORLD_IMMEDIATE, 1);
-	GL_DrawMultitexturedPolys (surf, image, lm_page);
+	GL_DrawMultitexturedPolys (surf, image, lm_page, alpha_pass);
 }
 
 /*

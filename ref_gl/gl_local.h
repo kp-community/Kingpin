@@ -383,6 +383,18 @@ void WL_SurfaceChanged (msurface_t *s);
 qboolean RW_OverlayPathOn (void);
 qboolean RW_WorldShaderReady (void);
 qboolean RW_Plain (const msurface_t *surf);
+void RW_InitPrograms (void);		// R_Init, after GLE_Init: builds every world program variant; one that fails refuses to
+									// start the renderer, as GLE_Init does
+void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha);
+		// draws surf from the world's buffers in the fixed function's polygon order, with the page program (page_only: the
+		// page alone). colour_alpha: what unit 0's GL_REPLACE keeps when image has no alpha channel. The textures on
+		// units 0 and 1 and the alpha test are the caller's (GL_MBind, RW_AlphaTest)
+void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the next RW_DrawSurface draws (a fence's); func 0: none
+void RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
+		// the sky's window reflection over surf, which the world program drew: surf's polygons again in the fixed
+		// function's polygon order, st two coordinates a vertex. The texture and blending are the caller's
+qboolean RW_DrawnByStyles (const msurface_t *surf);	// the style variants drew surf this frame: a pass over it uses
+													// kp_Transform, else kp_FixedTransform
 
 // gl_rovl.c: map overlays
 void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info);
@@ -845,8 +857,6 @@ const char	*R_LogQ (const char *s);	// s quoted for a logfmt value when it needs
 typedef struct
 {
 	int		world_surfs, world_verts;			// gl_rworld.c: the world vertex buffer
-	int		lighting_cpu;						// 1: the CPU lightmap path (lighting_reason says why)
-	char	lighting_reason[96];
 	int		lightgrid;							// gl_model.c: the map's light grid used (1), ignored (-1), or none (0)
 	int		lightgrid_points;
 	char	lightgrid_reason[256];				// why it is ignored: as long as a map's refusal (RBSP_ERRORLEN, gl_bsp.h)

@@ -1920,6 +1920,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	}
 
 	R_InitGLLayer ();
+	RW_InitPrograms ();
 
 	GLV_LegacyBegin ("R_Init");
 	GL_SetDefaultState();

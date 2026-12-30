@@ -6,6 +6,8 @@ layout(location = 0) in vec3 kp_Position;
 vec4 kp_Transform () { return kp_ViewProjection * (kp_Model * vec4 (kp_Position, 1.0)); }
 vec4 kp_TransformPoint (vec3 p) { return kp_ViewProjection * (kp_Model * vec4 (p, 1.0)); }
 float kp_FogDepth (vec3 p) { return abs ((kp_View * (kp_Model * vec4 (p, 1.0))).z); }
+vec4 kp_FixedTransform () { return kp_Transform (); }
+float kp_FixedFogDepth () { return kp_FogDepth (kp_Position); }
 #endif
 #ifdef KP_FRAGMENT
 uniform vec4 kp_AlphaFunc;	// x: 0 no test, 1 GL_GREATER, 2 GL_GEQUAL; y: the reference

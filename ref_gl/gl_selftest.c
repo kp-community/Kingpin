@@ -101,7 +101,7 @@ static void Block_Draw (glprog_t *prog, const glbuf_t *vbo)
 	static const glvattr_t attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
 	static const glvformat_t fmt = { attrs, 1, 12 };
 	const glframe_t *f = GLF_Frame ();
-	float misc[4] = { f->fog_density, f->fog_on, f->time, f->pad0 };
+	float misc[4] = { f->fog_density, f->fog_on, f->time, f->fog_exp2 };
 
 	GLP_Use (prog);
 	qglUniformMatrix4fv (qglGetUniformLocation (prog->id, "t_projection"), 1, GL_FALSE, f->projection);
@@ -169,7 +169,7 @@ static void SelfTest_FrameBlock (void)
 	want[1] = fog_color[1] + (0.5f - fog_color[1]) * fog_factor;
 	want[2] = fog_color[2] + (0.25f - fog_color[2]) * fog_factor;
 	Step ("block: projection, view, projection * view", px[0] == 255);
-	Step ("block: fog, time, padding, viewport", px[1] == 255);
+	Step ("block: fog, time, viewport", px[1] == 255);
 	Step ("kp_Model uploaded at the draw", px[2] == 255);
 	Step ("kp_Fog (GL_EXP)", Pixel_Near (px[4], want[0]) && Pixel_Near (px[5], want[1]) && Pixel_Near (px[6], want[2]));
 	GLM_Translate (GLM_MODEL, 4, 5, 6);

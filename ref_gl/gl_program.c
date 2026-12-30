@@ -340,19 +340,21 @@ void GLP_InvalidateCache (void)
 	cur_glprog = NULL;
 }
 
-// Compiles one stage: the version line, the prelude for the context's profile, the defines, then the source.
+// Compiles one stage: the version line, GL_ARB_gpu_shader5 enabled where the driver lists it (for fma), the prelude for
+// the context's profile, the defines, then the source.
 static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *src)
 {
-	const char *parts[6];
+	const char *parts[7];
 	qboolean core = GLC_IsCoreProfile ();
 
 	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
-	parts[1] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
-	parts[2] = glsl_prelude_common;
-	parts[3] = core ? glsl_prelude_core : glsl_prelude_compat;
-	parts[4] = defines ? defines : "";
-	parts[5] = src;
-	return Prog_CompileParts (name, type, parts, 6);
+	parts[1] = GLC_Extension ("GL_ARB_gpu_shader5") ? "#extension GL_ARB_gpu_shader5 : enable\n" : "";
+	parts[2] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
+	parts[3] = glsl_prelude_common;
+	parts[4] = core ? glsl_prelude_core : glsl_prelude_compat;
+	parts[5] = defines ? defines : "";
+	parts[6] = src;
+	return Prog_CompileParts (name, type, parts, 7);
 }
 
 // binds the frame block and sets the samplers s_tex0 .. s_tex7 to units 0 .. 7, leaving the bound program as it was

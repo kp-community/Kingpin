@@ -89,9 +89,7 @@ int R_LogFields (int what, char *buf, int size)
 	else if (what == 1)
 	{
 		n = Append (buf, size, n, "world_surfs=%d world_verts=%d world_mb=%.2f", m->world_surfs, m->world_verts, m->world_verts * 28 / 1048576.0);
-		if (m->lighting_cpu)
-			n = Append (buf, size, n, " lighting=cpu lighting_reason=%s", KPLOG_RQ (m->lighting_reason));
-		else if (m->lightmap_pages)
+		if (m->lightmap_pages)
 			n = Append (buf, size, n, " lighting=shader lightmap_pages=%d", m->lightmap_pages);
 		n = AppendLightGrid (buf, size, n, m);
 		n = AppendFineLightmaps (buf, size, n, m);

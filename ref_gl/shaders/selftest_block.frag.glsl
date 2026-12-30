@@ -6,7 +6,7 @@ void main ()
 	if (gl_FragCoord.x < 1.0)
 	{
 		bool matrices = kp_Projection == t_projection && kp_View == t_view && kp_ViewProjection == t_view_projection;
-		bool values = kp_FogColor == t_fog_color && vec4 (kp_FogDensity, kp_FogOn, kp_Time, kp_Pad0) == t_misc
+		bool values = kp_FogColor == t_fog_color && vec4 (kp_FogDensity, kp_FogOn, kp_Time, kp_FogExp2) == t_misc
 			&& kp_Viewport == t_viewport;
 		kp_FragColor = vec4 (matrices ? 1.0 : 0.0, values ? 1.0 : 0.0, kp_Model == t_model ? 1.0 : 0.0, 1.0);
 	}

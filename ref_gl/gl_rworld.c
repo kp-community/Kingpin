@@ -384,8 +384,6 @@ static void WL_Prepare (model_t *m)
 	why = WL_Capability ();
 	if (why)
 	{
-		r_logstats.map.lighting_cpu = 1;	// gl_logstats.c
-		Com_sprintf (r_logstats.map.lighting_reason, sizeof(r_logstats.map.lighting_reason), "%s", why);
 		R_Printf (PRINT_ALL, "world lighting: CPU lightmap path (%s)\n", why);
 		return;
 	}
@@ -403,8 +401,6 @@ static void WL_Prepare (model_t *m)
 		sprintf (defs, "#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
 		if (!GLP_Build (&wl_prog, "world", vs, fs, defs, attribs, 14))
 		{
-			r_logstats.map.lighting_cpu = 1;	// gl_logstats.c
-			Com_sprintf (r_logstats.map.lighting_reason, sizeof(r_logstats.map.lighting_reason), "shader did not build");
 			R_Printf (PRINT_ALL, "world lighting: CPU lightmap path (shader did not build)\n");
 			return;
 		}
@@ -1150,4 +1146,72 @@ void RW_Flush (void)
 	RW_Clear (&rw_old);
 	rw_active = 0;
 	wl_on = 0;
+}
+
+/* ---- the world's draws, for draw_world -------------------------------------------------------------------------- */
+
+// builds nothing yet: every world draw is still fixed function
+void RW_InitPrograms (void)
+{
+}
+
+// surf's polygons in immediate mode, every polygon with the first one's vertex count; the caller's current colour and
+// texture environments already give colour_alpha and page_only
+void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
+{
+	int				vertnum, numverts = surf->polys->numverts;
+	const float		*vert;
+	const glpoly_t	*poly;
+
+	for (poly = surf->polys; poly; poly = poly->chain)
+	{
+		vert = poly->verts[0];
+		qglBegin (GL_POLYGON);
+		for (vertnum = 0; vertnum < numverts; vertnum++, vert += VERTEXSIZE)
+		{
+			qglMTexCoord2fSGIS (GL_TEXTURE0_SGIS, vert[3], vert[4]);
+			qglMTexCoord2fSGIS (GL_TEXTURE1_SGIS, vert[5], vert[6]);
+			qglVertex3fv (vert);
+		}
+		qglEnd ();
+	}
+}
+
+// the driver's alpha test; with none, off and back to GL_GREATER 0.666, which fixed-function code expects
+void RW_AlphaTest (GLenum func, float ref)
+{
+	if (!func)
+	{
+		qglDisable (GL_ALPHA_TEST);
+		qglAlphaFunc (GL_GREATER, 0.666f);
+		return;
+	}
+	qglEnable (GL_ALPHA_TEST);
+	qglAlphaFunc (func, ref);
+}
+
+// surf's polygons in immediate mode, coloured (1, 1, 1, strength)
+void RW_DrawReflection (const msurface_t *surf, const float *st, float strength)
+{
+	int				vertnum;
+	const float		*vert;
+	const glpoly_t	*poly;
+
+	for (poly = surf->polys; poly; poly = poly->chain)
+	{
+		qglColor4f (1, 1, 1, strength);
+		qglBegin (GL_POLYGON);
+		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE, st += 2)
+		{
+			qglTexCoord2f (st[0], st[1]);
+			qglVertex3fv (vert);
+		}
+		qglEnd ();
+	}
+}
+
+// false while no world program draws: every pass over a face is fixed function
+qboolean RW_DrawnByStyles (const msurface_t *surf)
+{
+	return false;
 }
