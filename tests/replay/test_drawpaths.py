@@ -140,22 +140,23 @@ class SettingTest(TempTest):
         super().setUp()
         self.facts(a='void f(void)\n{\n\tCvar_Get("r_bloom", "0", 0);\n}\n')
 
-    def settings(self, **fields: object) -> list[str]:
+    def settings(self, default: str = "0", **fields: object) -> list[str]:
         st = drawpaths.Setting("drawpaths_x", **fields)  # type: ignore[arg-type]
-        return dc.check_settings({"x": st}, refsource.cvars(self.root))
+        rows = {"r_bloom": row("setting", default), "r_gone": row("setting", "0")}
+        return dc.check_settings({"x": st}, refsource.cvars(self.root), rows)
 
     def test_a_default_that_holds(self) -> None:
         toggle = drawpaths.Toggle("world", "r_bloom", "0")
         proof = drawpaths.Proof(toggle="r_bloom")
-        assert self.settings(defaults={"r_bloom": "0"}, toggles=(toggle,), proof=proof) == []
+        assert self.settings(toggles=(toggle,), proof=proof) == []
 
     def test_a_changed_default(self) -> None:
-        found = self.settings(defaults={"r_bloom": "1"}, proof=drawpaths.Proof(logs=("a",)))
+        found = self.settings("1", cvars={"r_bloom": "0"}, proof=drawpaths.Proof(logs=("a",)))
         assert len(found) == 1
         assert "review the coverage map's setting x" in found[0]
 
     def test_a_removed_cvar(self) -> None:
-        found = self.settings(defaults={"r_gone": "0"}, proof=drawpaths.Proof(logs=("a",)))
+        found = self.settings(cvars={"r_gone": "1"}, proof=drawpaths.Proof(logs=("a",)))
         assert "review the coverage map's setting x" in found[0]
         assert "gone" in found[0]
 
@@ -280,7 +281,7 @@ class CvarTest(TempTest):
     GET = 'void f(void)\n{\n\tCvar_Get("%s", "%s", 0);\n}\n'
 
     def cvars(self, rows: dict[str, drawcvars.CvarRow], specs: dict[str, SceneSpec] | None = None) -> list[str]:
-        settings = {"s": drawpaths.Setting("drawpaths_s", defaults={"r_set": "1"})}
+        settings = {"s": drawpaths.Setting("drawpaths_s", {"r_set": "0"})}
         return dc.check_cvars(refsource.cvars(self.root), rows, settings, specs or {})
 
     def test_a_cvar_with_its_row(self) -> None:
@@ -377,7 +378,7 @@ class MapTest(unittest.TestCase):
         assert dc.check_picks(refsource.picture_picks(REPO), drawpaths.PICTURE_PICKS) == []
 
     def test_the_real_settings_hold(self) -> None:
-        assert dc.check_settings(drawpaths.SETTINGS, refsource.cvars(REPO)) == []
+        assert dc.check_settings(drawpaths.SETTINGS, refsource.cvars(REPO), drawcvars.CVARS) == []
 
 
 if __name__ == "__main__":

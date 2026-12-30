@@ -105,18 +105,19 @@ def baseline(st: drawpaths.Setting) -> bool:
     return not (st.cvars or st.toggles or st.fog)
 
 
-def check_settings(settings: Mapping[str, drawpaths.Setting], registered: CvarFacts) -> list[str]:
-    """each setting's cvar defaults are the renderer's, and each setting but the baseline has a proof"""
+def check_settings(
+    settings: Mapping[str, drawpaths.Setting], registered: CvarFacts, rows: Mapping[str, drawcvars.CvarRow]
+) -> list[str]:
+    """each cvar a setting sets or toggles is registered with the default its row has, and each setting but the
+    baseline has a proof"""
     out: list[str] = []
     for name, st in settings.items():
-        for cvar, default in st.defaults.items():
-            regs = registered.get(cvar, [])
-            if not regs or any(r.default != default for r in regs):
+        for cvar in [*st.cvars, *(t.cvar for t in st.toggles)]:
+            regs, row = registered.get(cvar, []), rows.get(cvar)
+            if not regs or row is None or any(r.default != row.default for r in regs):
                 now = "gone" if not regs else f"registered with {sorted({r.default for r in regs})}"
-                out.append(
-                    f"review the coverage map's setting {name}: cvar {cvar} is {now}, the map has {default!r} "
-                    f"({MAP_FILE})"
-                )
+                had = f"its row has {row.default!r}" if row else "it has no row"
+                out.append(f"review the coverage map's setting {name}: cvar {cvar} is {now}, {had} ({CVARS_FILE})")
         pr = st.proof
         if not baseline(st) and not (pr.logs or pr.counts or pr.toggle):
             out.append(f"setting {name} has no proof (logs, counts or a toggle of a cvar) in {MAP_FILE}")
@@ -239,7 +240,7 @@ def check_cvar_row(
         out.append(
             f"cvar {name}: the row's default {row.default!r} is not the registered {regs[0].default!r} ({CVARS_FILE})"
         )
-    if row.role == "setting" and not any(name in st.cvars or name in st.defaults for st in settings.values()):
+    if row.role == "setting" and not any(name in st.cvars for st in settings.values()):
         out.append(
             f"cvar {name} has role setting but no SETTINGS row names it; add one in {MAP_FILE} or change the role"
         )
@@ -315,7 +316,7 @@ def check_all(root: Path, specs: Sequence[SceneSpec]) -> list[str]:
     out += check_entity_flags(
         refsource.flag_reads(root, "RF"), drawpaths.drawn_entity_flags(), drawpaths.ENTITY_FLAG_ROLES
     )
-    out += check_settings(settings, registered)
+    out += check_settings(settings, registered, rows)
     out += check_scenes(by_name, settings, drawcvars.switch_rows())
     out += check_references(
         root,
@@ -355,9 +356,9 @@ def table() -> str:
     cells = drawpaths.cells()
     out = [*summary(cells), "", "## Cells", ""]
     out += md_table(
-        ["thing", "drawer", "setting", "change", "status", "reason", "scene", "shots"],
+        ["subject", "drawer", "setting", "change", "status", "reason", "scene", "shots"],
         [
-            (c.thing, c.drawer, c.setting, c.change, c.status, c.reason, c.scene, f"{c.shots[0]}-{c.shots[1]}")
+            (c.subject, c.drawer, c.setting, c.change, c.status, c.reason, c.scene, f"{c.shots[0]}-{c.shots[1]}")
             for c in cells
         ],
     )

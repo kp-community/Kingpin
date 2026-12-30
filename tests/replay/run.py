@@ -317,14 +317,20 @@ def whole_tiles(size: str, rect: Rect | None) -> list[int]:
 
 def tiles_equal(a: Shot, b: Shot, rect: Rect | None) -> bool:
     """whether two shots are equal in every whole tile of rect, or the whole frame (rect None)"""
+    if a.size != b.size:
+        msg = f"the shots are {a.size} and {b.size}: shots of different sizes cannot be compared"
+        raise ValueError(msg)
     if rect is None:
-        return (a.size, a.frame) == (b.size, b.frame)
+        return a.frame == b.frame
     tiles = whole_tiles(a.size, rect)
-    return a.size == b.size and all(a.tiles[4 * k : 4 * k + 4] == b.tiles[4 * k : 4 * k + 4] for k in tiles)
+    return all(a.tiles[4 * k : 4 * k + 4] == b.tiles[4 * k : 4 * k + 4] for k in tiles)
 
 
 def shot_pair(shots: Hashes, a: int, b: int) -> tuple[Shot, Shot]:
-    """shots a and b of a play; ValueError when one was not played"""
+    """shots a and b of a play; ValueError when one was not played, or when they are one shot"""
+    if a == b:
+        msg = f"shots {a} and {b} are one shot"
+        raise ValueError(msg)
     if a not in shots.shots or b not in shots.shots:
         msg = f"shots {a} and {b} were not both played"
         raise ValueError(msg)
@@ -344,9 +350,14 @@ def differ_parts(pair: DifferPair) -> tuple[int, int, Rect | None, str]:
     raise ValueError(msg)
 
 
+def known_marks(spec: SceneSpec) -> list[str]:
+    """the public issues of the scene's known failures (differ= pairs with an issue)"""
+    return sorted({issue for pair in spec.differ if (issue := differ_parts(pair)[3])})
+
+
 def check_shots(spec: SceneSpec, shots: Hashes) -> str:
-    """the first pair of the scene's same= that differs or of its differ= that is equal, or a known failure of differ=
-    that is now fixed ("" when all hold)"""
+    """what is wrong with the scene's same= and differ= pairs: the first same pair that differs, differ pair that is
+    equal, or known failure that is now fixed ("" when all hold)"""
     try:
         for a, b, *rest in spec.same:
             where = f" in {rest[0]}" if rest else ""
@@ -412,14 +423,15 @@ def play_picture(
         why = f"{'not blessed: ' if play.bless else ''}{why}" if why else ""
     if why:
         return FAIL, why, text
+    known = f"known: {', '.join(known_marks(spec))}" if known_marks(spec) else ""
     if play.bless:
         ok, why, report = bless(play, args, out, hashfile, frames)
-        return OK if ok else FAIL, why, text + report
+        return OK if ok else FAIL, f"{why} {known}".strip() if ok else why, text + report
     ref = read_text(hashfile)
     if not ref:
         return FAIL, f"no hash file {hashfile}", text
     lines, fails = compare(read_hashes(ref), read_hashes(read_text(out / "shots.txt")))
-    return FAIL if fails else OK, f"{fails} differences" if fails else "", text + "\n".join(lines)
+    return FAIL if fails else OK, f"{fails} differences" if fails else known, text + "\n".join(lines)
 
 
 def saved_frames(play: Play, spec: SceneSpec) -> tuple[list[int], list[str]]:

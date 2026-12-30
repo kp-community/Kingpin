@@ -46,19 +46,29 @@ def entity_flags(names: Sequence[str]) -> Entity:
     return {"flags": fields["flags"], "renderfx2": fields["renderfx2"]}
 
 
+WEAPON: Entity = {"origin": (30, -10, 300), "angles": (0, 200, 0)}  # the view weapon, in front of the wall's eye
+PARTICLES = [((200, y, z), 0xD0 + (y + z) % 16, 1.0) for y in range(-60, 61, 12) for z in range(260, 381, 12)]
+SCREEN_BLEND = (0.5, 0.2, 0.1, 0.3)
+SCREEN_PIC = 'DrawPic 32 400 "/pics/gen_panel.tga"'
+
+
 def entities(state: ShotState, handles: Sequence[str]) -> list[Entity]:
-    """what the shot's drawer sends: nothing for the world, the board, or the alias models"""
+    """what the shot sends: the board, or the alias models (with RF_GLOW and RF2_DIR_LIGHTS when it has the extra
+    glow), and the view weapon when it has the extra weapon"""
     surface = VIEWS[DRAWERS[state.drawer].view].surface
-    if surface == "board":
-        return [{"model": handles[0], "frame": state.frame, **entity_flags(DRAWERS[state.drawer].flags)}]
-    if surface != "alias":
-        return []
     out: list[Entity] = []
-    for (name, m), handle in zip(ALIAS_MODELS.items(), handles[1:], strict=True):
-        e: Entity = {"model": handle, "origin": drawpaths.alias_origin(name), "angles": (0, m.yaw, 0), "alpha": m.alpha}
-        if m.lerp:
-            e |= {"frame": 1, "oldframe": 0, "backlerp": state.backlerp}
-        out.append(e | entity_flags(m.flags))
+    if surface == "board":
+        out.append({"model": handles[0], "frame": state.frame, **entity_flags(DRAWERS[state.drawer].flags)})
+    elif surface == "alias":
+        glow = ("RF_GLOW", "RF2_DIR_LIGHTS") if "glow" in state.extras else ()
+        for (name, m), handle in zip(ALIAS_MODELS.items(), handles[1:], strict=True):
+            e: Entity = {"model": handle, "origin": drawpaths.alias_origin(name), "angles": (0, m.yaw, 0)}
+            e |= {"alpha": m.alpha, **entity_flags((*m.flags, *glow))}
+            if m.lerp:
+                e |= {"frame": 1, "oldframe": 0, "backlerp": state.backlerp}
+            out.append(e)
+    if "weapon" in state.extras:
+        out.append({"model": handles[1], **WEAPON, **entity_flags(("RF_WEAPONMODEL", "RF_DEPTHHACK", "RF_MINLIGHT"))})
     return out
 
 
@@ -86,14 +96,16 @@ def play(s: Scene, plan: Sequence[ShotState], mapname: str, fog: str = "") -> No
         set_cvars(s, cvars, dict(state.cvars))
         cvars = dict(state.cvars)
         v = VIEWS[DRAWERS[state.drawer].view]
-        view: View = {"org": v.org, "ang": (0, v.yaw, 0)}
+        screen = "screen" in state.extras
+        view: View = {"org": v.org, "ang": (0, v.yaw, 0), **({"blend": SCREEN_BLEND} if screen else {})}
         style = state.style
         s.frame(
             view,
             entities(state, handles),
             dlights=drawpaths.dlights(DRAWERS[state.drawer].view) if state.dlight else [],
+            particles=PARTICLES if "particles" in state.extras else [],
             styles={1: (style, style, style)} if style != 1 else {},
             dt=state.time - s.time,
-            twod=caption(state.caption),
+            twod=([SCREEN_PIC] if screen else []) + caption(state.caption),
             shot=not state.warm,
         )

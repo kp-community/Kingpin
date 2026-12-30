@@ -19,7 +19,7 @@ import struct
 from gen import drawpaths, formats, overlay
 from gen.bsp import CONTENTS_SOLID, Bsp, Wall, chain
 from gen.drawpaths import BACKING, KINDS, Panel
-from gen.formats import RGB, RGBA, Glb
+from gen.formats import RGB, RGBA, Glb, Json
 
 SKY = "kinds"  # the maps' sky (env/kinds*.tga) and its window reflection picture (env/kindswinrefl.tga)
 ROOM_Y, ROOM_Z = 448, 640  # the room runs y -448..448 and z 0..640; x from one backing wall to the other
@@ -124,6 +124,13 @@ def _room(b: Bsp) -> list[Wall]:
     ]
 
 
+def panel_face(kind: str) -> int:
+    """the number of the world's face of a kind's panel, in the map's face lump (what r_hidefaces names)"""
+    b = Bsp()
+    _room(b)
+    return len(b.faces) + list(KINDS).index(kind)
+
+
 def _sky_window() -> tuple[tuple[float, float], tuple[float, float]]:
     """the hole in the backing wall behind the world's sky panel (y and z ranges): the sky box is drawn behind every
     face, so a face behind the sky panel would hide it; the hole is inside the panel's outline as the eye sees it"""
@@ -174,7 +181,7 @@ def overlay_file(bsp_bytes: bytes) -> tuple[bytes, dict[str, bytes]]:
     x0, y0, x1, y1 = drawpaths.OVERLAY_RECT
     depth = drawpaths.OVERLAY_DEPTH
     corners = [drawpaths.unproject(view, x, y, depth) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-    extras = {"kingpin": {"lightmap": lightmap}}
+    extras: Json = {"kingpin": {"lightmap": lightmap}}
     overlay.quad(g, "relief", corners, (-1, 0, 0), wall, tile=64.0, lightmap=True, extras=extras)
     lamp = drawpaths.unproject(view, (x0 + x1) / 2, (y0 + y1) / 2, depth / 2)
     g.point_light("lamp", lamp, intensity=40000, rng=600)

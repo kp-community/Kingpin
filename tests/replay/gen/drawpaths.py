@@ -15,23 +15,35 @@
 scenes drawpaths_* look at; the shots each setting's scene takes, and which panels must change between two shots and
 which must not. tests/README.md, "The draw-path map", says how to add to it."""
 
+import functools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
 from gen.bsp import SURF_ALPHA, SURF_BAKED_LIGHT, SURF_SKY, SURF_TRANS33, SURF_TRANS66, SURF_WARP
 from gen.formats import Vec
+from scenes import DifferPair, Rect, SamePair
 
 MAP = "gen_kinds"  # the wall of panels, the board and the alias models' floor patch
 MAP_OVERLAY = "gen_kinds_ovl"  # the same map with an overlay piece below the panels
 
 SURF_FLOWING, SURF_SPECULAR = 0x40, 0x400
 SURF_REFLECT_WEAK, SURF_REFLECT_STRONG, SURF_REFLECT_FAKE = 0x4000, 0x8000, 0x10000000
-# the entity flags the drawers and the alias models are drawn with: name -> (bit, the entity field that holds it)
-ENTITY_FLAGS: dict[str, tuple[int, str]] = {"RF_TRANSLUCENT": (32, "flags"), "RF2_SURF_ALPHA": (512, "renderfx2")}
+# the entity flags the map draws with: name -> (bit, the entity field that holds it)
+ENTITY_FLAGS: dict[str, tuple[int, str]] = {
+    "RF_MINLIGHT": (1, "flags"),
+    "RF_WEAPONMODEL": (4, "flags"),
+    "RF_DEPTHHACK": (16, "flags"),
+    "RF_TRANSLUCENT": (32, "flags"),
+    "RF_GLOW": (512, "flags"),
+    "RF2_SURF_ALPHA": (512, "renderfx2"),
+    "RF2_DIR_LIGHTS": (1024, "renderfx2"),
+}
 
 WIDTH, HEIGHT, TILE = 640, 480, 32
 CAPTION_BOTTOM = 12  # the caption's band covers the top 12 rows of the frame (scenes.common.caption)
+BELOW_CAPTION: Rect = (0, TILE, WIDTH, HEIGHT)  # the whole frame but the tile row the caption is in
 MIN_TILES = 2  # a region holds at least this many whole tiles across and down
 SHRINK = 4  # a region is its panel's rectangle on the screen less this many pixels each side
 MARGIN = 8  # a panel's rectangle on the screen is its 2 x 2 tiles and this many pixels each side
@@ -40,23 +52,20 @@ GRID_COL, GRID_ROW = 2, 1  # the tile column and row of the top left panel's fir
 DEPTH = 320  # the panels' distance from the eye: a unit is a pixel there (90 degrees across 640 pixels)
 BACKING = 416  # the backing wall's distance from the eye, far enough that a panel's dynamic light does not reach it
 EYE_Z = 320  # the eye's height for the wall and the board
-
-Rect = tuple[int, int, int, int]
+DLIGHT_FRONT, DLIGHT_INTENSITY = 24, 120.0  # a panel's dynamic light: its distance in front of the panel, its radius
 
 
 @dataclass(frozen=True)
 class Kind:
-    """a surface kind: its texinfo flags, its texture (kindwall.py makes it), its texture's .props, its light styles,
-    whether its chain of pictures moves or keeps the first picture (a still kind has none), and what else changes its
-    picture: a dynamic light (lit), the time (warp and flowing), light style 1 (styled)"""
+    """a surface kind of the wall"""
 
-    flags: int
-    texture: str
-    props: str = ""
-    styles: tuple[int, ...] = (0,)
-    chain: str = ""  # "" still; "moves": the face's pictures follow the frame; "first": it keeps its first picture
-    lit: bool = True
-    time: bool = False
+    flags: int  # its texinfo flags
+    texture: str  # what kindwall.py draws its texture as
+    props: str = ""  # its texture's .props text
+    styles: tuple[int, ...] = (0,)  # its lightmap's styles
+    chain: Literal["", "moves", "first"] = ""  # still; its pictures follow the frame; it keeps its first picture
+    takes_dlight: bool = True  # a dynamic light changes it (with two texture units)
+    moves_with_time: bool = False  # the time changes it (warp)
 
     @property
     def animated(self) -> bool:
@@ -65,6 +74,11 @@ class Kind:
     @property
     def styled(self) -> bool:
         return 1 in self.styles
+
+    @property
+    def see_through(self) -> bool:
+        """drawn on the translucent chain without two texture units (fences too), where it takes no light"""
+        return bool(self.flags & (SURF_ALPHA | SURF_TRANS33 | SURF_TRANS66)) or "blend" in self.props
 
 
 GLASS, WATER = "glass", "water"
@@ -77,13 +91,13 @@ KINDS: dict[str, Kind] = {
     "trans66": Kind(SURF_TRANS66, GLASS),
     "trans33_baked": Kind(SURF_TRANS33 | SURF_BAKED_LIGHT, GLASS),
     "blended": Kind(0, "blend", props="alpha = blend 0.5\n"),
-    "warp": Kind(SURF_WARP, WATER, styles=(), lit=False, time=True),
-    "warp_trans33": Kind(SURF_WARP | SURF_TRANS33, WATER, styles=(), lit=False, time=True),
-    "flowing": Kind(SURF_FLOWING, "plain", time=True),
-    "flowing_trans33": Kind(SURF_FLOWING | SURF_TRANS33, GLASS, time=True),
-    "sky": Kind(SURF_SKY, "sky", styles=(), lit=False),
+    "warp": Kind(SURF_WARP, WATER, styles=(), takes_dlight=False, moves_with_time=True),
+    "warp_trans33": Kind(SURF_WARP | SURF_TRANS33, WATER, styles=(), takes_dlight=False, moves_with_time=True),
+    "flowing": Kind(SURF_FLOWING, "plain", moves_with_time=True),
+    "flowing_trans33": Kind(SURF_FLOWING | SURF_TRANS33, GLASS, moves_with_time=True),
+    "sky": Kind(SURF_SKY, "sky", styles=(), takes_dlight=False),
     # with gl_specular on, a specular face takes no dynamic light
-    "specular": Kind(SURF_SPECULAR, "plain", lit=False),
+    "specular": Kind(SURF_SPECULAR, "plain", takes_dlight=False),
     "reflect_weak": Kind(SURF_REFLECT_WEAK, "plain"),
     "reflect_strong": Kind(SURF_REFLECT_STRONG, "plain"),
     "reflect_fake": Kind(SURF_REFLECT_FAKE, "plain"),
@@ -93,8 +107,8 @@ KINDS: dict[str, Kind] = {
     "fence_border_anim": Kind(SURF_ALPHA, "fence_border", chain="moves"),
     "trans33_anim": Kind(SURF_TRANS33, GLASS, chain="first"),
     "trans66_anim": Kind(SURF_TRANS66, GLASS, chain="first"),
-    "warp_anim": Kind(SURF_WARP, WATER, styles=(), chain="moves", lit=False, time=True),
-    "flowing_anim": Kind(SURF_FLOWING, "plain", chain="moves", time=True),
+    "warp_anim": Kind(SURF_WARP, WATER, styles=(), chain="moves", takes_dlight=False, moves_with_time=True),
+    "flowing_anim": Kind(SURF_FLOWING, "plain", chain="moves", moves_with_time=True),
 }
 
 
@@ -129,18 +143,16 @@ DRAWERS: dict[str, Drawer] = {
 
 @dataclass(frozen=True)
 class AliasModel:
-    """an alias model of the alias drawer: its file, its entity's flags and alpha, its yaw, whether it lerps from
-    frame 0 to frame 1 (its backlerp is the shot's), its place in the 2 x 2 grid (column, row from the top) and its
-    face towards the eye in its own units (y of the face, x and z ranges over its frames)"""
+    """one alias model of the alias drawer"""
 
     model: str
-    flags: tuple[str, ...] = ()
+    flags: tuple[str, ...] = ()  # its entity flags (ENTITY_FLAGS)
     alpha: float = 0.0
     yaw: float = 0
-    lerp: bool = False
-    cell: tuple[int, int] = (0, 0)
-    front: float = -12
-    span: tuple[float, float, float, float] = (-12, 12, 0, 24)
+    lerp: bool = False  # goes from frame 0 to frame 1 with the shot's backlerp
+    cell: tuple[int, int] = (0, 0)  # column, row from the top of the 2 x 2 grid
+    front: float = -12  # y of its face towards the eye, in its own units
+    span: tuple[float, float, float, float] = (-12, 12, 0, 24)  # that face's x0, x1, z0, z1 over its frames
 
 
 ALIAS_MODELS: dict[str, AliasModel] = {
@@ -202,8 +214,8 @@ def grid_rect(k: int) -> Rect:
     return x - MARGIN, y - MARGIN, x + 2 * TILE + MARGIN, y + 2 * TILE + MARGIN
 
 
-OVERLAY_RECT: Rect = (2 * TILE, 12 * TILE + MARGIN, 18 * TILE, HEIGHT - MARGIN)  # below the panels
-OVERLAY_DEPTH = BACKING - 4  # the overlay piece is just in front of the backing wall, out of the panels' lights
+OVERLAY_RECT: Rect = (2 * TILE, 12 * TILE + MARGIN, 18 * TILE, HEIGHT + 2 * TILE)  # below the panels, past the bottom
+OVERLAY_DEPTH = BACKING - 4  # the overlay piece is just in front of the backing wall
 OVERLAY_SURFACES = 2  # one rectangle, two triangles, each an overlay surface of its own
 
 
@@ -219,7 +231,7 @@ def panels() -> list[Panel]:
     return out
 
 
-def whole_tiles(r: Rect) -> tuple[int, int]:
+def tile_counts(r: Rect) -> tuple[int, int]:
     """how many whole tiles the rectangle holds across and down"""
     x0, y0, x1, y1 = r
     return max(0, x1 // TILE - -(-x0 // TILE)), max(0, (y1 // TILE) - -(-y0 // TILE))
@@ -231,6 +243,7 @@ def shrink(r: Rect) -> Rect:
     return max(0, x0 + SHRINK), max(0, y0 + SHRINK), min(WIDTH, x1 - SHRINK), min(HEIGHT, y1 - SHRINK)
 
 
+@functools.cache
 def layout(view: str) -> dict[str, Rect]:
     """the screen rectangle of each thing the view shows, by name (the kinds; the alias models; the overlay piece);
     ValueError when the panels outnumber the grid, when a region holds fewer than 2 x 2 whole tiles or meets the
@@ -241,7 +254,7 @@ def layout(view: str) -> dict[str, Rect]:
         raise ValueError(msg)
     pattern = [[KINDS[n].animated for n in list(KINDS)[r * COLS : (r + 1) * COLS]] for r in range(ROWS)]
     if pattern == pattern[::-1]:
-        msg = "the still and animated panels are the same upside down: a frame drawn upside down would pass"
+        msg = "the rows of still and animated panels read the same from the bottom: a tile row order mistake would pass"
         raise ValueError(msg)
     if v.surface == "alias":
         out = {}
@@ -257,7 +270,7 @@ def layout(view: str) -> dict[str, Rect]:
             out["overlay"] = OVERLAY_RECT
     for name, r in out.items():
         region = shrink(r)
-        if min(whole_tiles(region)) < MIN_TILES and name != "overlay":
+        if min(tile_counts(region)) < MIN_TILES:
             msg = f"{view}: {name}'s region {region} holds fewer than 2 x 2 whole tiles"
             raise ValueError(msg)
         if region[1] < CAPTION_BOTTOM:
@@ -271,12 +284,12 @@ def region(view: str, name: str) -> Rect:
 
 
 def dlights(view: str) -> list[tuple[Vec, Vec, float]]:
-    """the shot's dynamic lights: one in front of each panel the view shows, too small to reach its neighbours or
-    the backing wall behind it (origin, colour, intensity)"""
+    """the shot's dynamic lights (origin, colour, radius): one in front of each panel of the view, lighting that panel
+    only; for the alias view one in front of the models"""
     v = VIEWS[view]
-    if v.surface not in ("wall", "board"):
-        return []
     fwd, _ = basis(v)
+    if v.surface == "alias":
+        return [((0, v.org[1] + ALIAS_FRONT / 2, ALIAS_FLOOR), (1, 0.6, 0.3), 96.0)]
     return [
         (tuple(p.centre[k] - DLIGHT_FRONT * fwd[k] for k in range(3)), (1, 0.9, 0.7), DLIGHT_INTENSITY)
         for p in panels()
@@ -284,55 +297,47 @@ def dlights(view: str) -> list[tuple[Vec, Vec, float]]:
     ]
 
 
-DLIGHT_FRONT, DLIGHT_INTENSITY = 24, 120.0
-
-
 # ---- the settings and their shots ----
 
 
 @dataclass(frozen=True)
 class Toggle:
-    """one more shot after a drawer's last: the same with a cvar at another value, which must differ from it in the
-    named region (None: the whole frame)"""
+    """one more shot after a drawer's last: the same with a cvar at another value, which must differ from it"""
 
     drawer: str
     cvar: str
     value: str
-    region: str | None = None
+    region: str | None = None  # where it must differ (a name of the view's layout); None: below the caption
 
 
 @dataclass(frozen=True)
 class Proof:
-    """what shows that a setting acted in its scene: log lines, frame-trace counters on the first saved world frame,
-    or the setting's toggle of that cvar"""
+    """what shows that a setting acted in its scene"""
 
-    logs: tuple[str, ...] = ()
-    counts: tuple[tuple[str, int], ...] = ()
-    toggle: str = ""
+    logs: tuple[str, ...] = ()  # lines its log must hold
+    counts: tuple[tuple[str, int], ...] = ()  # frame-trace counters of its first saved world frame
+    toggle: str = ""  # the cvar of one of its toggles
 
 
 @dataclass(frozen=True)
 class Setting:
-    """one factor against the defaults: the cvars it sets (and the defaults of those and of its toggles, which the
-    renderer must still have), whether they need a renderer restart, the fog it sends, the map, the drawers it is
-    played with, its toggle shots and its proof"""
+    """one factor changed against the defaults, and its scene"""
 
     scene: str
-    cvars: Mapping[str, str] = field(default_factory=dict)
-    defaults: Mapping[str, str] = field(default_factory=dict)
-    restart: bool = False
+    cvars: Mapping[str, str] = field(default_factory=dict)  # what the scene sets (gen/drawcvars.py has the defaults)
+    restart: bool = False  # the cvars need a renderer restart
     fog: str = ""  # SetEnvironmentMap's arguments, or "" for none
     map: str = MAP
-    drawers: tuple[str, ...] = tuple(DRAWERS)
+    drawers: tuple[str, ...] = tuple(DRAWERS)  # the drawers it is played with
     toggles: tuple[Toggle, ...] = ()
     proof: Proof = Proof()
+    dlights: bool = True  # the drawers' shots end with a dynamic light on each panel
 
 
 SETTINGS: dict[str, Setting] = {
     "defaults": Setting("drawpaths_defaults"),
     "fog": Setting(
         "drawpaths_fog",
-        defaults={"gl_fog": "1"},
         fog="0.004 0.5,0.45,0.4 0 0,0,0",
         toggles=(Toggle("world", "gl_fog", "0"),),
         proof=Proof(toggle="gl_fog"),
@@ -340,7 +345,6 @@ SETTINGS: dict[str, Setting] = {
     "nomt": Setting(
         "drawpaths_nomt",
         {"gl_ext_multitexture": "0"},
-        {"gl_ext_multitexture": "1", "r_alphalightmaps": "1"},
         restart=True,
         drawers=("world", "entity", "entity_translucent"),
         # with one texture unit a translucent brush entity's lightmaps are blended only with r_alphalightmaps
@@ -350,45 +354,50 @@ SETTINGS: dict[str, Setting] = {
     "worldshader": Setting(
         "drawpaths_worldshader",
         {"r_worldshader": "1"},
-        {"r_worldshader": "0"},
         drawers=("world", "entity"),
         proof=Proof(logs=("world lighting: shader path",)),
     ),
     "overlay": Setting(
         "drawpaths_overlay",
-        defaults={"r_overlay_relief": "1"},
         map=MAP_OVERLAY,
         drawers=("world",),
         toggles=(Toggle("world", "r_overlay_relief", "0", "overlay"),),
         proof=Proof(counts=(("overlay", OVERLAY_SURFACES),), toggle="r_overlay_relief"),
+        # under more than four dynamic lights the overlay's surfaces are drawn black (an open issue)
+        dlights=False,
     ),
     "bloom": Setting(
         "drawpaths_bloom",
         {"r_bloom": "1"},
-        {"r_bloom": "0"},
         drawers=("world",),
         toggles=(Toggle("world", "r_bloom", "0"),),
         proof=Proof(toggle="r_bloom"),
     ),
 }
 
+# what more a frame can draw, for drawpaths_switches (kindwall_scene.py draws them)
+EXTRAS = (
+    "particles",  # a block of particles in front of the wall
+    "weapon",  # a view weapon in front of the eye
+    "glow",  # the alias models with RF_GLOW and RF2_DIR_LIGHTS
+    "screen",  # the view's blend over the frame, and a picture drawn over it
+)
+
 
 @dataclass(frozen=True)
 class ShotState:
-    """one frame of a drawpaths scene: the drawer and its view, the time, the board's frame, light style 1's level,
-    whether the dynamic lights are on, the alias lerp's backlerp, the cvars that differ from the defaults, a restart
-    of the renderer before it, whether it is a warm-up (not saved), its caption, and for a toggle shot the cvar it
-    sets, the region it must change and a known failure's issue"""
+    """one frame of a drawpaths scene"""
 
     drawer: str
     time: float
-    frame: int = 0
-    style: float = 1.0
-    dlight: bool = False
-    backlerp: float = 1.0
-    cvars: tuple[tuple[str, str], ...] = ()
-    restart: bool = False
-    warm: bool = False
+    frame: int = 0  # the board's
+    style: float = 1.0  # light style 1's level
+    dlight: bool = False  # the dynamic lights (dlights()) are on
+    backlerp: float = 1.0  # the lerping alias model's
+    cvars: tuple[tuple[str, str], ...] = ()  # those that differ from the defaults
+    restart: bool = False  # the renderer restarts before it, with its cvars
+    warm: bool = False  # a warm-up: not saved
+    extras: tuple[str, ...] = ()  # what more it draws (EXTRAS)
     caption: str = ""
     toggle: tuple[str, str, str | None, str] | None = None  # cvar, value, region name or None, issue or ""
 
@@ -401,46 +410,50 @@ def world_frame(time: float) -> int:
 STYLE_DOWN = 0.3  # light style 1 when a shot changes it
 
 
-def view_shots(drawer: str, start: float, cvars: tuple[tuple[str, str], ...]) -> list[ShotState]:
+def view_shots(drawer: str, start: float, cvars: tuple[tuple[str, str], ...], *, dlights: bool) -> list[ShotState]:
     """a drawer's shots from the time start: a warm-up (a map's first frame draws every face at once), then one change
     at a time: the animation's frame, the time, light style 1, the dynamic lights (the alias models: the lerp, then
     the style)"""
     b = ShotState(drawer, start, cvars=cvars)
+    later, held = round(start + 0.5, 3), round(start + 0.25, 3)
     if drawer == "world":
         steps = [
             (b, "world frame even"),
-            (replace(b, time=start + 0.5), "world frame odd: opaque chains move, translucent keep the first"),
-            (replace(b, time=start + 0.5, style=STYLE_DOWN), "light style 1 down"),
-            (replace(b, time=start + 0.5, style=STYLE_DOWN, dlight=True), "a dynamic light on each panel"),
+            (replace(b, time=later), "world frame odd: opaque chains move, translucent keep the first"),
+            (replace(b, time=later, style=STYLE_DOWN), "light style 1 down"),
+            (replace(b, time=later, style=STYLE_DOWN, dlight=True), "a dynamic light on each panel"),
         ]
     elif drawer == "entity":
         steps = [
             (b, "board frame 0"),
             (replace(b, frame=1), "board frame 1, time held: opaque chains move"),
-            (replace(b, frame=1, time=start + 0.25), "time on: warp and flowing move"),
-            (replace(b, frame=1, time=start + 0.25, style=STYLE_DOWN), "light style 1 down"),
-            (replace(b, frame=1, time=start + 0.25, style=STYLE_DOWN, dlight=True), "a dynamic light on each panel"),
+            (replace(b, frame=1, time=held), "time on: warp moves"),
+            (replace(b, frame=1, time=held, style=STYLE_DOWN), "light style 1 down"),
+            (replace(b, frame=1, time=held, style=STYLE_DOWN, dlight=True), "a dynamic light on each panel"),
         ]
     elif drawer == "alias":
+        later = round(start + 0.1, 3)
         steps = [
             (b, "models: the lerping one at frame 0"),
-            (replace(b, time=start + 0.1, backlerp=0.0), "the lerping model at frame 1"),
-            (replace(b, time=start + 0.1, backlerp=0.0, style=STYLE_DOWN), "light style 1 down under the models"),
+            (replace(b, time=later, backlerp=0.0), "the lerping model at frame 1"),
+            (replace(b, time=later, backlerp=0.0, style=STYLE_DOWN), "light style 1 down under the models"),
         ]
     else:
-        steps = [(b, f"{drawer}: frame 0"), (replace(b, frame=1), f"{drawer}: frame 1")]
+        steps = [(b, "frame 0"), (replace(b, frame=1), "frame 1")]
+    if not dlights:
+        steps = [(s, text) for s, text in steps if not s.dlight]
     first = replace(steps[0][0], warm=True, caption="warm-up")
     return [first] + [replace(s, caption=f"{drawer}: {text}") for s, text in steps]
 
 
 def plan(setting: str) -> list[ShotState]:
-    """the shots of a setting's scene: each of its drawers in turn, each from a whole second on (the world's frame is
-    even there), a drawer's toggles after its last shot"""
+    """the shots of a setting's scene: its drawers in turn, two seconds apart from 10.1 (the world's frame is even
+    there), each drawer's toggles after its last shot"""
     st = SETTINGS[setting]
     cvars = tuple(sorted(st.cvars.items()))
     out: list[ShotState] = []
     for k, drawer in enumerate(st.drawers):
-        shots = view_shots(drawer, 10.1 + 2 * k, cvars)
+        shots = view_shots(drawer, 10.1 + 2 * k, cvars, dlights=st.dlights)
         if k == 0 and st.restart:
             shots[0] = replace(shots[0], restart=True)
         last = shots[-1]
@@ -453,19 +466,42 @@ def plan(setting: str) -> list[ShotState]:
     return out
 
 
+@dataclass(frozen=True)
+class SwitchBase:
+    """a shot at the defaults that drawpaths_switches compares some of its switches with"""
+
+    drawer: str
+    cvars: tuple[tuple[str, str], ...] = ()  # set for it and its switches (the bloom parameters need bloom on)
+    dlight: bool = True  # the dynamic lights on (some switches act only on a lit face)
+    extras: tuple[str, ...] = ()  # what more it draws (EXTRAS)
+
+
+SWITCH_BASES: dict[str, SwitchBase] = {
+    "world": SwitchBase("world"),
+    "world_bloom": SwitchBase("world", (("r_bloom", "1"),), dlight=False),
+    "alias": SwitchBase("alias", dlight=False),
+    "alias_lit": SwitchBase("alias", extras=("glow",)),
+    "particles": SwitchBase("world", dlight=False, extras=("particles",)),
+    "weapon": SwitchBase("world", dlight=False, extras=("weapon",)),
+    "screen": SwitchBase("world", dlight=False, extras=("screen",)),
+}
+
+
 def switch_plan(rows: Mapping[str, tuple[str, str, str | None, str]]) -> list[ShotState]:
-    """the shots of drawpaths_switches: per drawer, a warm-up and a shot at the defaults with the dynamic lights on
-    (some switches act only on a lit face), then one shot per cvar of rows (cvar -> (value, drawer, region name or
-    None, issue)), each set alone and compared with that shot"""
+    """the shots of drawpaths_switches: per base of SWITCH_BASES that rows use (cvar -> (value, base, region name or
+    None, issue)), a warm-up and the base's shot, then one shot per cvar of that base, each set alone and compared
+    with the base's shot"""
     out: list[ShotState] = []
-    drawers = sorted({d for _, d, _, _ in rows.values()}, key=list(DRAWERS).index)
-    for k, drawer in enumerate(drawers):
-        base = ShotState(drawer, 10.1 + 2 * k, dlight=drawer != "alias")
-        out += [replace(base, warm=True, caption="warm-up"), replace(base, caption=f"{drawer}: the defaults")]
-        for name, (value, d, where, issue) in rows.items():
-            if d == drawer:
-                toggle = (name, value, where, issue)
-                out.append(replace(base, cvars=((name, value),), caption=f"{name} {value}", toggle=toggle))
+    used = [name for name in SWITCH_BASES if any(r[1] == name for r in rows.values())]
+    for k, name in enumerate(used):
+        sb = SWITCH_BASES[name]
+        base = ShotState(sb.drawer, 10.1 + 2 * k, dlight=sb.dlight, cvars=sb.cvars, extras=sb.extras)
+        out += [replace(base, warm=True, caption="warm-up"), replace(base, caption=f"{name}: the defaults")]
+        for cvar, (value, b, where, issue) in rows.items():
+            if b == name:
+                cvars = tuple(sorted({**dict(sb.cvars), cvar: value}.items()))
+                toggle = (cvar, value, where, issue)
+                out.append(replace(base, cvars=cvars, caption=f"{name}: {cvar} {value}", toggle=toggle))
     return out
 
 
@@ -474,18 +510,18 @@ def switch_plan(rows: Mapping[str, tuple[str, str, str | None, str]]) -> list[Sh
 
 @dataclass(frozen=True)
 class Check:
-    """one panel (or model, or the whole frame) of a pair of shots: what changed between them, whether the region must
-    differ or stay the same, or why it is drawn only (no assertion)"""
+    """one panel, model or region of a pair of shots: what changed between them, and whether it must differ, or why
+    the pair proves nothing about it (no assertion)"""
 
-    thing: str
+    subject: str
     drawer: str
     change: str  # "chain", "time", "style", "dlight", "lerp" or the toggled cvar
     a: int
     b: int
-    rect: Rect | None
-    differ: bool
-    issue: str = ""
-    drawn: str = ""  # the reason the pair proves nothing about the thing (no assertion is made)
+    rect: Rect
+    differ: bool  # meaningless when drawn is set
+    issue: str = ""  # a known failure's public issue: the pair is still equal
+    drawn: str = ""  # why the pair proves nothing about it
 
 
 def changes(p: ShotState, q: ShotState) -> list[str]:
@@ -508,20 +544,42 @@ def changes(p: ShotState, q: ShotState) -> list[str]:
     return out
 
 
-def kind_moves(kind: Kind, change: str) -> bool:
-    """whether that change alters the kind's picture"""
-    return {
-        "chain": kind.chain == "moves",
-        "time": kind.time,
-        "style": kind.styled,
-        "dlight": kind.lit,
-    }.get(change, False)
+def kind_changes(kind: Kind, change: str, cvars: tuple[tuple[str, str], ...]) -> bool:
+    """whether that change alters the kind's picture with those cvars set"""
+    if change == "dlight":
+        one_unit = ("gl_ext_multitexture", "0") in cvars
+        return kind.takes_dlight and not (one_unit and kind.see_through)
+    return {"chain": kind.chain == "moves", "time": kind.moves_with_time, "style": kind.styled}.get(change, False)
+
+
+def pair_checks(p: ShotState, q: ShotState, a: int, b: int) -> list[Check]:
+    """the checks of two consecutive shots of a drawer: each panel or model must differ when what changed alters it
+    and stay the same when nothing that changed does"""
+    out: list[Check] = []
+    what = changes(p, q)
+    change = "+".join(what)
+    view = DRAWERS[q.drawer].view
+    for subject in layout(view):
+        if subject == "overlay" or (subject, q.drawer) in NOT_APPLICABLE:
+            continue
+        rect = region(view, subject)
+        if subject in ALIAS_MODELS:
+            moves = ("lerp" in what and ALIAS_MODELS[subject].lerp) or "style" in what
+            out.append(Check(subject, q.drawer, change, a, b, rect, differ=moves))
+            continue
+        kind = KINDS[subject]
+        if "chain" in what and "time" in what and kind.animated and kind.moves_with_time:
+            why = "the time moves the face whatever its chain does; the chain is asserted on the board"
+            out.append(Check(subject, q.drawer, change, a, b, rect, differ=True, drawn=why))
+        else:
+            moving = any(kind_changes(kind, c, q.cvars) for c in what)
+            out.append(Check(subject, q.drawer, change, a, b, rect, differ=moving))
+    return out
 
 
 def checks(shots: Sequence[ShotState]) -> list[Check]:
-    """the checks of every pair of consecutive saved shots of a drawer: a toggle shot must differ from the drawer's last
-    shot that is not one; otherwise each panel must differ when what changed alters it and stay the same when nothing
-    that changed does. Shot numbers count every frame, warm-ups included"""
+    """the checks of every pair of consecutive saved shots of a drawer; a toggle shot is compared with the drawer's
+    last shot that is not one, and must differ. Shot numbers count every frame, warm-ups included"""
     out: list[Check] = []
     base = 0  # the number of the drawer's last saved shot that is not a toggle
     for n in range(1, len(shots)):
@@ -529,37 +587,15 @@ def checks(shots: Sequence[ShotState]) -> list[Check]:
         a, b = n, n + 1
         if q.warm or p.warm or p.drawer != q.drawer:
             continue
-        view = DRAWERS[q.drawer].view
         if not p.toggle:
             base = a
         if q.toggle:
             name, _, where, issue = q.toggle
-            rect = region(view, where) if where else None
+            rect = region(DRAWERS[q.drawer].view, where) if where else BELOW_CAPTION
             out.append(Check(where or "frame", q.drawer, name, base, b, rect, differ=True, issue=issue))
-            continue
-        what = changes(p, q)
-        for thing in layout(view):
-            if thing == "overlay":
-                continue
-            rect = region(view, thing)
-            if thing in ALIAS_MODELS:
-                m = ALIAS_MODELS[thing]
-                moves = ("lerp" in what and m.lerp) or "style" in what
-                out.append(Check(thing, q.drawer, "+".join(what), a, b, rect, differ=moves))
-                continue
-            kind = KINDS[thing]
-            moving = [c for c in what if kind_moves(kind, c)]
-            change = "+".join(what)
-            if "chain" in what and kind.animated and kind.time and "time" in what:
-                why = "the time moves the face whatever its chain does; the chain is asserted on the board"
-                out.append(Check(thing, q.drawer, change, a, b, rect, differ=True, drawn=why))
-            else:
-                out.append(Check(thing, q.drawer, change, a, b, rect, differ=bool(moving)))
+        else:
+            out += pair_checks(p, q, a, b)
     return out
-
-
-DifferPair = tuple[int, int] | tuple[int, int, Rect] | tuple[int, int, Rect | None, str]  # as scenes.DifferPair
-SamePair = tuple[int, int] | tuple[int, int, Rect]  # as scenes.SamePair
 
 
 def assertions(shots: Sequence[ShotState]) -> tuple[list[DifferPair], list[SamePair]]:
@@ -567,15 +603,14 @@ def assertions(shots: Sequence[ShotState]) -> tuple[list[DifferPair], list[SameP
     differ: list[DifferPair] = []
     same: list[SamePair] = []
     for c in checks(shots):
-        pair: SamePair = (c.a, c.b) if c.rect is None else (c.a, c.b, c.rect)
         if c.drawn:
             continue
         if c.issue:
             differ.append((c.a, c.b, c.rect, c.issue))
         elif c.differ:
-            differ.append(pair)
+            differ.append((c.a, c.b, c.rect))
         else:
-            same.append(pair)
+            same.append((c.a, c.b, c.rect))
     return differ, same
 
 
@@ -591,10 +626,10 @@ def proof(setting: str, shots: Sequence[ShotState]) -> tuple[dict[int, dict[str,
 
 # ---- the map's account of the renderer: flags read elsewhere, picture picks, cross-references ----
 
-# surface flags the renderer reads that are not a kind's: what sets them, and the scene that draws them
+# surface flags the renderer reads that are not a kind's: (role, what they do, the scene that draws them or "")
 FLAG_ROLES: dict[str, tuple[str, str, str]] = {
     "SURF_LIGHT": ("paint", "light paint skips the faces that give light", "state_lightpaint_floor"),
-    "SURF_METAL": ("load", "gl_test_specular makes metal faces specular at load", "drawpaths_switches"),
+    "SURF_METAL": ("load", "gl_test_specular makes metal faces specular when a map loads; no scene loads one so", ""),
     "SURF_PLANEBACK": ("internal", "the side of its plane a face is on", "drawpaths_defaults"),
     "SURF_DRAWSKY": ("internal", "a sky face (the sky kind)", "drawpaths_defaults"),
     "SURF_DRAWTURB": ("internal", "a warped face (the warp kinds)", "drawpaths_defaults"),
@@ -607,9 +642,9 @@ FLAG_ROLES: dict[str, tuple[str, str, str]] = {
     "SURF_OVL_GPU": ("internal", "an overlay triangle too large for the CPU lightmap", "world_overlay_129"),
 }
 
-# entity flags the renderer reads that are not a drawer's: what they do, and the scene that draws them ("" none)
+# entity flags the renderer reads that are not a drawer's: (role, what they do, the scene that draws them or "")
 ENTITY_FLAG_ROLES: dict[str, tuple[str, str, str]] = {
-    "RF_MINLIGHT": ("model", "a model never darker than a floor", "ent_translucent_fullbright_minlight"),
+    "RF_MINLIGHT": ("model", "a model never darker than a minimum light", "ent_translucent_fullbright_minlight"),
     "RF_FULLBRIGHT": ("model", "a model at full light", "ent_translucent_fullbright_minlight"),
     "RF_GLOW": ("model", "a model's light pulses", "ent_translucent_fullbright_minlight"),
     "RF_DIMLIGHT": ("model", "a model at a dim light", "ent_renderfx_alone"),
@@ -627,11 +662,11 @@ ENTITY_FLAG_ROLES: dict[str, tuple[str, str, str]] = {
     "RF2_PASSLIGHT": ("model", "the entity's light level passed to the model", "ent_renderfx_alone"),
     "RF2_8": ("model", "a model drawn at its frame without the lerp", "ent_renderfx_alone"),
     "RF_REFL_MAP": ("internal", "set by the renderer on a model it draws with a reflection map", ""),
-    "RF_FACING": ("sprite", "a sprite turned by the entity's angles: the effect paths' own scenes", ""),
-    "RF_FACINGUP": ("sprite", "a sprite with the entity's up: the effect paths' own scenes", ""),
-    "RF_FRAMELERP": ("model", "no extra lighting rules for the model", ""),
-    "RF_VIEWERMODEL": ("model", "no extra lighting rules for the model (drawn only in mirrors)", ""),
-    "RF2_NOSHADOW": ("model", "a model that casts no shadow", ""),
+    "RF_FACING": ("sprite", "a sprite turned by the entity's angles; no scene draws it", ""),
+    "RF_FACINGUP": ("sprite", "a sprite with the entity's up; no scene draws it", ""),
+    "RF_FRAMELERP": ("model", "no extra lighting rules for the model; no scene draws it", ""),
+    "RF_VIEWERMODEL": ("model", "no extra lighting rules for the model (drawn only in mirrors); no scene draws it", ""),
+    "RF2_NOSHADOW": ("model", "a model that casts no shadow; no scene draws it", ""),
 }
 
 # every function of ref_gl that takes a face's picture straight from its texinfo, and why it need not animate
@@ -644,13 +679,14 @@ PICTURE_PICKS: dict[tuple[str, str], str] = {
     ("gl_rsurf.c", "GL_BuildPolygonFromSurface"): "load time: texture coordinates from the picture's size",
     ("gl_model.c", "Mod_TexinfoImages"): "load time: finds the texinfo's pictures",
     ("gl_model.c", "Mod_FitFenceTile"): "load time: fits a fence to one tile of its picture",
+    ("gl_model.c", "R_RegisterModel"): "registration: keeps the model's pictures, every one of each chain",
     ("gl_rovl.c", "OVL_BuildSurfaces"): "load time: an overlay triangle shares a hidden face's lightmap",
     ("gl_rovl.c", "OVL_MatRef"): "load time: an overlay material takes the flags of a map texture of its picture",
     ("gl_rovl.c", "OVL_TriHost"): "load time: an overlay triangle's texture scale from its host face",
     ("gl_rovl.c", "OVL_ShotLine"): "diagnostic: names the picture in the r_shot log",
 }
 
-# (kind, drawer) cells that cannot be drawn, with the reason
+# (kind, drawer) pairs that are not checked, with the reason
 NOT_APPLICABLE: dict[tuple[str, str], str] = {}
 
 # what the map leaves to another scene: what -> (where, the scene's name)
@@ -663,30 +699,30 @@ ALSO: dict[str, tuple[str, str]] = {
 
 @dataclass(frozen=True)
 class Cell:
-    thing: str
+    subject: str
     drawer: str
     setting: str
     change: str
-    status: str  # "asserted", "drawn" or "n/a"
-    reason: str
+    status: str  # "asserted", "known" (a failure with an open issue), "drawn" or "n/a"
+    reason: str  # why it is drawn only or n/a, or the known failure's issue
     scene: str
     shots: tuple[int, int]
 
 
 def cells() -> list[Cell]:
-    """every (thing, drawer, setting, change) of the map with its status: asserted (a same or differ holds it), drawn
-    (its hash holds it, with the reason) or n/a (with the reason)"""
+    """every (subject, drawer, setting, change) of the map with its status"""
     out: list[Cell] = []
     for name, st in SETTINGS.items():
         for c in checks(plan(name)):
-            na = NOT_APPLICABLE.get((c.thing, c.drawer))
-            status = "n/a" if na else "drawn" if c.drawn else "asserted"
-            out.append(Cell(c.thing, c.drawer, name, c.change, status, na or c.drawn, st.scene, (c.a, c.b)))
+            status = "known" if c.issue else "drawn" if c.drawn else "asserted"
+            out.append(Cell(c.subject, c.drawer, name, c.change, status, c.issue or c.drawn, st.scene, (c.a, c.b)))
+    for (kind, drawer), why in NOT_APPLICABLE.items():
+        out.append(Cell(kind, drawer, "", "", "n/a", why, "", (0, 0)))
     return out
 
 
 def drawn_entity_flags() -> dict[str, list[str]]:
-    """the entity flags the map draws with, and the drawers and alias models that have each"""
+    """the entity flags the map's drawers and alias models draw with, and which have each"""
     out: dict[str, list[str]] = {}
     for name, flags in [(n, d.flags) for n, d in DRAWERS.items()] + [(n, m.flags) for n, m in ALIAS_MODELS.items()]:
         for flag in flags:

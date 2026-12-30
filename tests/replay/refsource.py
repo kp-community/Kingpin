@@ -28,7 +28,8 @@ DEFINE = re.compile(r"^\s*#\s*define\s+(\w+)\b(?!\()[ \t]*(.*)$", re.MULTILINE)
 CVAR_GET = re.compile(r'Cvar_Get\s*\(\s*"([^"]*)"\s*,\s*"([^"]*)"')
 # a row of r_cvars: { &var, "name", "value", flags }
 CVAR_ROW = re.compile(r'\{\s*&\s*\w+\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"')
-TEXINFO_DECL = re.compile(r"\bmtexinfo_t\s*\*\s*(\w+)")
+TEXINFO_DECL = re.compile(r"\bmtexinfo_t\b([^;(){}]*)")  # an mtexinfo_t declaration's declarators
+POINTER = re.compile(r"\*\s*(\w+)")
 WRITE = re.compile(r"\s*=(?!=)")
 
 
@@ -53,22 +54,22 @@ class Registration:
     file: str
 
 
-def without_comments(text: str, *, strings: bool = True) -> str:
+def without_comments(text: str, *, keep_strings: bool = True) -> str:
     """the text with its comments taken out (a comment becomes a space, keeping the line count), and its string and
-    character literals emptied unless strings is True"""
+    character literals emptied unless keep_strings is True"""
 
-    def keep(m: re.Match[str]) -> str:
+    def replacement(m: re.Match[str]) -> str:
         t = m.group(0)
         if t.startswith("/"):
             return " " + "\n" * t.count("\n")
-        return t if strings else t[0] * 2
+        return t if keep_strings else t[0] * 2
 
-    return TOKEN.sub(keep, text)
+    return TOKEN.sub(replacement, text)
 
 
-def functions(text: str) -> list[tuple[str, str]]:
-    """the top-level brace blocks of a C file whose comments and strings are taken out, as (name, text from the end of
-    the one before through its closing brace): a function's name, or for an initializer the variable it sets"""
+def top_level_blocks(text: str) -> list[tuple[str, str]]:
+    """each top-level brace block of a C text without comments or strings, as (name, its text from the end of the block
+    before): a function, or the variable an initializer sets ("" for a struct or enum)"""
     out: list[tuple[str, str]] = []
     depth, start, opened = 0, 0, 0
     for k, c in enumerate(text):
@@ -80,7 +81,6 @@ def functions(text: str) -> list[tuple[str, str]]:
             depth -= 1
             if depth == 0:
                 head = text[start:opened]
-                head = head[max(head.rfind(";"), head.rfind("}")) + 1 :]
                 out.append((block_name(head), text[start : k + 1]))
                 start = k + 1
         elif c == ";" and depth == 0:
@@ -144,8 +144,8 @@ def flag_reads(root: Path, prefix: str) -> dict[str, set[Site]]:
     word = re.compile(rf"\b{pattern}\w+")
     reads: dict[str, set[Site]] = {}
     for path in files:
-        text = DEFINE.sub("", without_comments(path.read_text(errors="replace"), strings=False))
-        for name, body in functions(text):
+        text = DEFINE.sub("", without_comments(path.read_text(errors="replace"), keep_strings=False))
+        for name, body in top_level_blocks(text):
             for flag in expand(word.findall(body), known):
                 reads.setdefault(flag, set()).add(Site(path.name, name))
     return reads
@@ -164,13 +164,14 @@ def cvars(root: Path) -> dict[str, list[Registration]]:
 
 
 def picture_picks(root: Path) -> set[Site]:
-    """the functions that read a face's picture straight from its texinfo: texinfo->image, or X->image for an
-    mtexinfo_t *X the function declares (an assignment to it is not a read)"""
+    """the functions that read a face's picture straight from its texinfo: texinfo->image or texinfo[i].image, or the
+    same through any mtexinfo_t pointer the function declares (an assignment to it is not a read)"""
     sites: set[Site] = set()
     for path in sources(root):
-        for name, body in functions(without_comments(path.read_text(errors="replace"), strings=False)):
-            names = {"texinfo", *TEXINFO_DECL.findall(body)}
-            for m in re.finditer(rf"\b(?:{'|'.join(sorted(names))})\s*->\s*image\b", body):
+        for name, body in top_level_blocks(without_comments(path.read_text(errors="replace"), keep_strings=False)):
+            names = {"texinfo", *(p for decl in TEXINFO_DECL.findall(body) for p in POINTER.findall(decl))}
+            reads = rf"\b(?:{'|'.join(sorted(names))})\s*(?:\[[^\]]*\]\s*)?(?:->|\.)\s*image\b"
+            for m in re.finditer(reads, body):
                 if not WRITE.match(body, m.end()):
                     sites.add(Site(path.name, name))
     return sites
