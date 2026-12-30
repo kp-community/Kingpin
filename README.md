@@ -181,7 +181,7 @@ https://github.com/kp-community/kp-network-protocol; the engine is pinned to the
 `.github/workflows/build.yml` names, which CI checks out; `.github/workflows/release.yml` builds the installer's two
 engines with the same tag (its own `KPNP_REF`, kept equal). The option is empty by default, and the engine is then
 built without it. The library takes the engine's code generation flags, and builds with the compiler's default warnings.
-The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 2). At start-up it
+The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 3). At start-up it
 checks that the library has the same interface version and the same revision or a later one, and leaves KPNP off
 with a console line when it has not.
 
