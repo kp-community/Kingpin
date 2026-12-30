@@ -368,10 +368,13 @@ SETTINGS: dict[str, Setting] = {
     ),
     "bloom": Setting(
         "drawpaths_bloom",
-        {"r_bloom": "1"},
+        # r_post 1: post-processing when an effect needs it (0, the default, never); r_bloom 2: on every map (1 only
+        # where the map's overlay asks for it)
+        {"r_post": "1", "r_bloom": "2"},
         drawers=("world",),
         toggles=(Toggle("world", "r_bloom", "0"),),
         proof=Proof(toggle="r_bloom"),
+        dlights=False,  # a lit panel's glow spreads over its unlit neighbours
     ),
 }
 
@@ -478,7 +481,7 @@ class SwitchBase:
 
 SWITCH_BASES: dict[str, SwitchBase] = {
     "world": SwitchBase("world"),
-    "world_bloom": SwitchBase("world", (("r_bloom", "1"),), dlight=False),
+    "world_bloom": SwitchBase("world", (("r_bloom", "2"), ("r_post", "1")), dlight=False),
     "alias": SwitchBase("alias", dlight=False),
     "alias_lit": SwitchBase("alias", extras=("glow",)),
     "particles": SwitchBase("world", dlight=False, extras=("particles",)),

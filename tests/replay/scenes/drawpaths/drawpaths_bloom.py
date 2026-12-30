@@ -23,6 +23,6 @@ COUNTS, LOGS = drawpaths.proof(SETTING, PLAN)
 
 @scene("picture", "marked", differ=DIFFER, same=SAME, counts=COUNTS, logs=LOGS)
 def drawpaths_bloom(s: Scene) -> None:
-    """the draw-path map's world shots with bloom (r_bloom 1); after the last shot, the same with r_bloom 0, which must
-    differ"""
+    """the draw-path map's world shots with bloom on every map (r_post 1, r_bloom 2); after the last shot, the same
+    with r_bloom 0, which must differ"""
     kindwall_scene.play(s, PLAN, drawpaths.MAP)
