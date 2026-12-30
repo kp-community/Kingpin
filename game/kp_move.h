@@ -131,8 +131,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // reads zeros and keeps nothing. On a wide level the library names the player itself: WidePmove with client N uses
 // slot N's values and record, whenever it is called, and keeps the record only when it answers OK; with client -1 the
 // step reads zeros and keeps nothing. A step reads the values and the record as they are when it starts and writes the
-// record when it ends: from inside a step (the library's trace callback) a ValuesSet takes effect from the next step,
-// and a StateSet is lost unless the step fails.
+// record when it ends: from inside gi.Pmove's trace callback a ValuesSet takes effect from the next step, and a
+// StateSet is lost unless the step fails (WidePmove's callbacks may not call any extension table).
 //
 // What clients see of them. Slot N's values and record go to the client in slot N and to no other, with its player
 // state in each snapshot: over KPNP (KP-RFC 0003) as the player class's fields pm.values.0 and pm.state.0 onwards, as
@@ -193,12 +193,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // The world's callbacks. WidePmove calls move_world->Trace and move_world->PointContents as the classic move calls
 // pm.trace and pm.pointcontents, in the same order, with move_world->user. They run on the main thread, inside the
-// WidePmove call, and may call gi.trace and gi.pointcontents: no other import of the game interface and no call of this
-// table. WidePmove is not called from inside a callback of gi.Pmove either. A Trace reports what gi.trace reports:
-// entity 0 (the world) when nothing is hit. A callback reports no failure: a Trace that cannot answer fills its record
-// with fraction 1, endpos = end and entity KP_MOVE_WIDE_NO_ENTITY. A Trace fills every member of its record; the server
-// reads the plane through normal and dist and the surface through surface_flags only, and the move keeps the ground's
-// flags by value, so the record may be reused.
+// WidePmove call, and may call gi.trace and gi.pointcontents: no other import of the game interface and no call of any
+// extension table. WidePmove is not called from inside a callback of gi.Pmove either. Every pointer the server passes
+// to a callback (start, mins, maxs, end, out, point) belongs to the server and is valid during that callback only. A
+// Trace reports what gi.trace reports: entity 0 (the world) when nothing is hit. A callback reports no failure: a Trace
+// that cannot answer fills its record with fraction 1, endpos = end and entity KP_MOVE_WIDE_NO_ENTITY. A Trace fills
+// every member of its record; the server reads the plane through normal and dist and the surface through surface_flags
+// only, and the move keeps the ground's flags by value, so the record may be reused.
 //
 // The player state a wide library keeps. The library keeps its own copy of each player's wide state (and saves it in
 // its saves). After each WidePmove it copies pm_type, pm_flags, pm_time, gravity and delta_angles from the result into

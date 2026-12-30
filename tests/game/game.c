@@ -299,7 +299,7 @@ static void Wide_Declare (void)
 	if (!wide_pending)
 		return;
 	wide_pending = false;
-	if (!move_table)
+	if (!move_table || !KP_MOVE_HAS (move_table, WidePmove))
 	{
 		(gi.dprintf) ("wide declare: no table\n");
 		return;
@@ -413,7 +413,7 @@ static void Wide_Probe (edict_t *ent)
 	kp_pmove_wide_t			pm;
 	int						slot = Wide_Slot (ent);
 
-	if (!move_table)
+	if (!move_table || !KP_MOVE_HAS (move_table, WidePmove))
 	{
 		(gi.dprintf) ("wideprobe: no table\n");
 		return;
@@ -1312,7 +1312,7 @@ static void Scene_MoveRun (int argc, char **argv)
 	int					i;
 
 	Scene_Need (argc, 0, argv[2]);
-	if (!move_table)
+	if (!move_table || !KP_MOVE_HAS (move_table, ModuleRuns))
 	{
 		(gi.dprintf) ("moverun: no table\n");
 		return;
@@ -2016,8 +2016,6 @@ void KP_EXT_CALL Game_SetExtensions (kp_get_extension_t GetExtension)
 {
 	get_extension = GetExtension;
 	move_table = GetExtension ? GetExtension (KP_MOVE_DRAFT1) : NULL;
-	if (move_table && !KP_MOVE_HAS (move_table, WidePmove))
-		move_table = NULL;		// the game uses every call up to WidePmove
 }
 
 game_export_t *Game_GetAPI (game_import_t *import)
