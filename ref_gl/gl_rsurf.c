@@ -1173,6 +1173,15 @@ static void R_BrushEntityMultitexture (void)
 	GL_TexEnv (GL_MODULATE);
 }
 
+// sets the colour of an unlit or translucent brush entity's faces; an opaque one's faces do not read it
+static void R_BrushEntityColour (qboolean unlit)
+{
+	if (unlit)
+		qglColor4f (gl_state.inverse_intensity, gl_state.inverse_intensity, gl_state.inverse_intensity, 1);
+	else if (currententity->flags & RF_TRANSLUCENT)
+		qglColor4f (1, 1, 1, 0.25);
+}
+
 /*
 =================
 R_DrawInlineBModel
@@ -1205,7 +1214,6 @@ void R_DrawInlineBModel (void)
 	if (currententity->flags & RF_TRANSLUCENT)
 	{
 		qglEnable (GL_BLEND);
-		qglColor4f (1, 1, 1, 0.25);
 		GL_TexEnv (GL_MODULATE);
 	}
 
@@ -1214,8 +1222,9 @@ void R_DrawInlineBModel (void)
 		qglDisable (GL_BLEND);
 		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		qglEnable (GL_BLEND);
-		qglColor4f (gl_state.inverse_intensity, gl_state.inverse_intensity, gl_state.inverse_intensity, 1);
 	}
+
+	R_BrushEntityColour (unlit);
 
 	RW_BeginEntity ();
 
@@ -1235,20 +1244,23 @@ void R_DrawInlineBModel (void)
 			{
 				R_ChainAlphaSurface (surf, currententity);
 			}
-			else if (!qglMTexCoord2fSGIS)
-			{
-				R_RenderBrushPoly (surf);
-			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face has no lightmap: it is drawn with the second unit off, then both units are set up again
+				// a warped face has no lightmap and sets its own colour: it is drawn with the second unit off, then the
+				// entity's colour and units are set up again
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);
-				R_BrushEntityMultitexture ();
+				R_BrushEntityColour (unlit);
+				if (qglMTexCoord2fSGIS)
+					R_BrushEntityMultitexture ();
+			}
+			else if (qglMTexCoord2fSGIS)
+			{
+				GL_RenderLightmappedPoly (surf);
 			}
 			else
 			{
-				GL_RenderLightmappedPoly (surf);
+				R_RenderBrushPoly (surf);
 			}
 		}
 	}
