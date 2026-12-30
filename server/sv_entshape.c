@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
 // routine: every failure is a status.
 
 #include "server.h"
-#include "../game/kp_entity_shape.h"
+#include "sv_entity.h"
 
 _Static_assert (KP_ENTITY_SHAPE_MAX == CM_ENTSHAPE_MAX, "the table's bound is the collision code's");
 
@@ -60,25 +60,25 @@ static void ES_Put (edict_t *ent, int32_t entity, const cmentshape_t *shape)
 		SV_LinkEdict (ent);
 }
 
-static int32_t KP_EXT_CALL ES_SetBox (int32_t entity, const float *mins, const float *maxs)
+int32_t KP_EXT_CALL SV_ShapeSetBox (int32_t entity, const float *mins, const float *maxs)
 {
 	edict_t			*ent = ES_Entity (entity);
 	cmentshape_t	shape;
 	int				i;
 
 	if (!ent)
-		return KP_ENTITY_SHAPE_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	if (!mins || !maxs || !ES_Lengths (mins, 3, shape.mins) || !ES_Lengths (maxs, 3, shape.maxs))
-		return KP_ENTITY_SHAPE_BAD_VALUE;
+		return KP_ENTITY_BAD_VALUE;
 	for (i = 0; i < 3; i++)
 		if (shape.maxs[i] - shape.mins[i] < CM_ENTSHAPE_STEP)
-			return KP_ENTITY_SHAPE_BAD_VALUE;
+			return KP_ENTITY_BAD_VALUE;
 	shape.kind = CM_ENTSHAPE_BOX;
 	ES_Put (ent, entity, &shape);
-	return KP_ENTITY_SHAPE_OK;
+	return KP_ENTITY_OK;
 }
 
-static int32_t KP_EXT_CALL ES_SetBall (int32_t entity, const float *centre, float radius)
+int32_t KP_EXT_CALL SV_ShapeSetBall (int32_t entity, const float *centre, float radius)
 {
 	edict_t			*ent = ES_Entity (entity);
 	cmentshape_t	shape;
@@ -87,49 +87,49 @@ static int32_t KP_EXT_CALL ES_SetBall (int32_t entity, const float *centre, floa
 	int				i;
 
 	if (!ent)
-		return KP_ENTITY_SHAPE_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	if (!centre || !ES_Lengths (centre, 3, c) || !ES_Lengths (&radius, 1, &r) || r < CM_ENTSHAPE_STEP)
-		return KP_ENTITY_SHAPE_BAD_VALUE;
+		return KP_ENTITY_BAD_VALUE;
 	for (i = 0; i < 3; i++)
 	{
 		shape.mins[i] = c[i] - r;
 		shape.maxs[i] = c[i] + r;
 		if (shape.mins[i] < -KP_ENTITY_SHAPE_MAX || shape.maxs[i] > KP_ENTITY_SHAPE_MAX)
-			return KP_ENTITY_SHAPE_BAD_VALUE;
+			return KP_ENTITY_BAD_VALUE;
 	}
 	shape.kind = CM_ENTSHAPE_BALL;
 	ES_Put (ent, entity, &shape);
-	return KP_ENTITY_SHAPE_OK;
+	return KP_ENTITY_OK;
 }
 
-static int32_t KP_EXT_CALL ES_Clear (int32_t entity)
+int32_t KP_EXT_CALL SV_ShapeClear (int32_t entity)
 {
 	static const cmentshape_t	none = { .kind = CM_ENTSHAPE_NONE };
 	edict_t						*ent = ES_Entity (entity);
 
 	if (!ent)
-		return KP_ENTITY_SHAPE_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	ES_Put (ent, entity, &none);
-	return KP_ENTITY_SHAPE_OK;
+	return KP_ENTITY_OK;
 }
 
-static int32_t KP_EXT_CALL ES_Touching (int32_t entity, int32_t other, int32_t *touching)
+int32_t KP_EXT_CALL SV_ShapeTouching (int32_t entity, int32_t other, int32_t *touching)
 {
 	edict_t	*ent = ES_Entity (entity), *oth = ES_Entity (other);
 
 	if (touching)
 		*touching = 0;
 	if (!ent || !oth || other == entity)
-		return KP_ENTITY_SHAPE_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	if (!touching)
-		return KP_ENTITY_SHAPE_BAD_VALUE;
+		return KP_ENTITY_BAD_VALUE;
 	if (ent->solid == SOLID_BSP)
-		return KP_ENTITY_SHAPE_BAD_SOLID;
+		return KP_ENTITY_BAD_SOLID;
 	*touching = SV_EntitiesTouch (ent, oth) ? 1 : 0;
-	return KP_ENTITY_SHAPE_OK;
+	return KP_ENTITY_OK;
 }
 
-static int32_t KP_EXT_CALL ES_Sweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out)
+int32_t KP_EXT_CALL SV_ShapeSweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out)
 {
 	edict_t		*ent = ES_Entity (entity);
 	trace_t		trace;
@@ -140,29 +140,12 @@ static int32_t KP_EXT_CALL ES_Sweep (int32_t entity, const float *end, int32_t c
 	if (out)
 		SV_CollisionClear (out, e);
 	if (!ent)
-		return KP_ENTITY_SHAPE_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	if (!out || !end_ok)
-		return KP_ENTITY_SHAPE_BAD_VALUE;
+		return KP_ENTITY_BAD_VALUE;
 	if (ent->solid == SOLID_BSP)
-		return KP_ENTITY_SHAPE_BAD_SOLID;
+		return KP_ENTITY_BAD_SOLID;
 	trace = SV_SweepEntity (ent, e, contentmask);
 	SV_CollisionResult (out, &trace, ent->s.origin, trace.ent ? (int)NUM_FOR_EDICT (trace.ent) : 0);
-	return KP_ENTITY_SHAPE_OK;
-}
-
-static const kp_entity_shape_draft1_t	es_table = { ES_SetBox, ES_SetBall, ES_Clear, ES_Touching, ES_Sweep };
-
-/*
-===============
-SV_EntityShapeRegister
-===============
-*/
-void SV_EntityShapeRegister (void)
-{
-	SV_RegisterExtension (KP_ENTITY_SHAPE_DRAFT1, &es_table);
-}
-
-qboolean SV_EntityShapeUsed (void)
-{
-	return SV_ExtensionRequested (KP_ENTITY_SHAPE_DRAFT1);
+	return KP_ENTITY_OK;
 }

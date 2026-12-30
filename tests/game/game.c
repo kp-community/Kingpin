@@ -21,9 +21,9 @@ See the GNU General Public License for more details.
 // server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
 // wide tables (game/kp_wide_tables.h). A scene's enttable line looks up the server's entity extension
 // (game/kp_entity.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the direction
-// calls' probe checklist. Likewise an entshape line looks up an entity's own shape (game/kp_entity_shape.h), its
-// eshape, touching and sweepent lines call the table, a shapeprobe line runs its probe checklist, and a trigger line
-// has the game test a trigger against each player every frame, as a game finds its triggers' touches.
+// calls' probe checklist. Likewise its eshape, touching and sweepent lines call the shape calls, a shapeprobe line runs
+// their probe checklist, and a trigger line has the game test a trigger against each player every frame, as a game
+// finds its triggers' touches.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -33,7 +33,6 @@ See the GNU General Public License for more details.
 #include "../../game/kp_move_wide.h"
 #include "../../game/kp_wide_tables.h"
 #include "../../game/kp_entity.h"
-#include "../../game/kp_entity_shape.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -93,7 +92,6 @@ static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this ma
 static void				*bounds[MAX_BOUNDS];
 static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
 static const kp_entity_draft1_t	*entity_table;	// the server's entity table, from the level's enttable line, or NULL
-static const kp_entity_shape_draft1_t	*eshape;	// the server's shape table, from the level's entshape line, or NULL
 static edict_t			*mover;
 static edict_t			*pm_passent;
 static int				ammo_icon;
@@ -1713,18 +1711,10 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	Dirprobe_Line ("clear_ok", entity_table->DirectionClear (other), KP_ENTITY_OK);
 }
 
-// `entshape`: the level looks up the server's entity shape (game/kp_entity_shape.h), as enttable does the direction: on
-// frame 0, as the map spawns, so the level declares the shape's fields. A level without the line has no table
-static void Scene_ShapeTable (int argc, char **argv)
-{
-	Scene_Need (argc, 0, argv[2]);
-	eshape = get_extension ? get_extension (KP_ENTITY_SHAPE_DRAFT1) : NULL;
-}
-
-// `VERB: no table` when the level has no shape table (no entshape line, or the server does not offer it): true then
+// `VERB: no table` when the level has no entity table (no enttable line, or the server does not offer it): true then
 static qboolean Scene_NoShapeTable (const char *verb)
 {
-	if (eshape)
+	if (entity_table)
 		return false;
 	(gi.dprintf) ("%s: no table\n", verb);
 	return true;
@@ -1759,11 +1749,11 @@ static void Scene_EntityShape (int argc, char **argv)
 	if (Scene_NoShapeTable (argv[2]))
 		return;
 	if (kind == 1)
-		status = eshape->SetBox (ent, a, b);
+		status = entity_table->ShapeSetBox (ent, a, b);
 	else if (kind == 2)
-		status = eshape->SetBall (ent, a, b[0]);
+		status = entity_table->ShapeSetBall (ent, a, b[0]);
 	else
-		status = eshape->Clear (ent);
+		status = entity_table->ShapeClear (ent);
 	(gi.dprintf) ("eshape %d %d\n", ent, status);
 }
 
@@ -1778,7 +1768,7 @@ static void Scene_Touching (int argc, char **argv)
 	b = Scene_Int (argv[4], 0, ge.max_edicts - 1);
 	if (Scene_NoShapeTable (argv[2]))
 		return;
-	status = eshape->Touching (a, b, &touching);
+	status = entity_table->ShapeTouching (a, b, &touching);
 	(gi.dprintf) ("touching %d %d %d %d\n", a, b, status, (int)touching);
 }
 
@@ -1796,7 +1786,7 @@ static void Scene_SweepEntity (int argc, char **argv)
 	mask = Scene_Int (argv[7], -1, 0x7fffffff);
 	if (Scene_NoShapeTable (argv[2]))
 		return;
-	status = eshape->Sweep (ent, end, mask, &r);
+	status = entity_table->ShapeSweep (ent, end, mask, &r);
 	Scene_PrintTrace ("sweepent", ent, mask, status, &r);
 }
 
@@ -1829,39 +1819,39 @@ static void Shapeprobe_Set (int ent, int unused)
 	const float	thin[3] = { 8, -7.94f, 8 }, edge[3] = { 0, 4000, 0 };
 	int			s[6];
 
-	s[0] = eshape->SetBox (0, mn, mx);
-	s[1] = eshape->SetBox (-1, mn, mx);
-	s[2] = eshape->SetBox (ge.num_edicts, mn, mx);
-	s[3] = eshape->SetBox (unused, NULL, NULL);
-	Shapeprobe_Line ("setbox_entity", s, 4, KP_ENTITY_SHAPE_BAD_ENTITY, true);
-	s[0] = eshape->SetBox (ent, NULL, mx);
-	s[1] = eshape->SetBox (ent, mn, NULL);
-	s[2] = eshape->SetBox (ent, nan_v, mx);
-	s[3] = eshape->SetBox (ent, mn, inf_v);
-	s[4] = eshape->SetBox (ent, ninf_v, mx);
-	s[5] = eshape->SetBox (ent, past, mx);
-	Shapeprobe_Line ("setbox_value", s, 6, KP_ENTITY_SHAPE_BAD_VALUE, true);
-	s[0] = eshape->SetBox (ent, mn, flat);		// a max equal to its min
-	s[1] = eshape->SetBox (ent, mn, thin);		// 0.06 above it: equal once rounded
-	Shapeprobe_Line ("setbox_thin", s, 2, KP_ENTITY_SHAPE_BAD_VALUE, true);
-	s[0] = eshape->SetBox (ent, mn, mx);
-	Shapeprobe_Line ("setbox_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
-	s[0] = eshape->SetBall (unused, NULL, NAN);
-	s[1] = eshape->SetBall (0, mn, 4);
-	Shapeprobe_Line ("setball_entity", s, 2, KP_ENTITY_SHAPE_BAD_ENTITY, true);
-	s[0] = eshape->SetBall (ent, NULL, 4);
-	s[1] = eshape->SetBall (ent, nan_v, 4);
-	s[2] = eshape->SetBall (ent, mn, NAN);
-	s[3] = eshape->SetBall (ent, mn, 0.06f);	// rounds to 0
-	s[4] = eshape->SetBall (ent, edge, 100);	// its cube past the bound
-	Shapeprobe_Line ("setball_value", s, 5, KP_ENTITY_SHAPE_BAD_VALUE, true);
-	s[0] = eshape->SetBall (ent, mn, 4);
-	Shapeprobe_Line ("setball_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
-	s[0] = eshape->Clear (unused);
-	s[1] = eshape->Clear (ge.num_edicts);
-	Shapeprobe_Line ("clear_entity", s, 2, KP_ENTITY_SHAPE_BAD_ENTITY, true);
-	s[0] = eshape->Clear (ent);
-	Shapeprobe_Line ("clear_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
+	s[0] = entity_table->ShapeSetBox (0, mn, mx);
+	s[1] = entity_table->ShapeSetBox (-1, mn, mx);
+	s[2] = entity_table->ShapeSetBox (ge.num_edicts, mn, mx);
+	s[3] = entity_table->ShapeSetBox (unused, NULL, NULL);
+	Shapeprobe_Line ("setbox_entity", s, 4, KP_ENTITY_BAD_ENTITY, true);
+	s[0] = entity_table->ShapeSetBox (ent, NULL, mx);
+	s[1] = entity_table->ShapeSetBox (ent, mn, NULL);
+	s[2] = entity_table->ShapeSetBox (ent, nan_v, mx);
+	s[3] = entity_table->ShapeSetBox (ent, mn, inf_v);
+	s[4] = entity_table->ShapeSetBox (ent, ninf_v, mx);
+	s[5] = entity_table->ShapeSetBox (ent, past, mx);
+	Shapeprobe_Line ("setbox_value", s, 6, KP_ENTITY_BAD_VALUE, true);
+	s[0] = entity_table->ShapeSetBox (ent, mn, flat);		// a max equal to its min
+	s[1] = entity_table->ShapeSetBox (ent, mn, thin);		// 0.06 above it: equal once rounded
+	Shapeprobe_Line ("setbox_thin", s, 2, KP_ENTITY_BAD_VALUE, true);
+	s[0] = entity_table->ShapeSetBox (ent, mn, mx);
+	Shapeprobe_Line ("setbox_ok", s, 1, KP_ENTITY_OK, true);
+	s[0] = entity_table->ShapeSetBall (unused, NULL, NAN);
+	s[1] = entity_table->ShapeSetBall (0, mn, 4);
+	Shapeprobe_Line ("setball_entity", s, 2, KP_ENTITY_BAD_ENTITY, true);
+	s[0] = entity_table->ShapeSetBall (ent, NULL, 4);
+	s[1] = entity_table->ShapeSetBall (ent, nan_v, 4);
+	s[2] = entity_table->ShapeSetBall (ent, mn, NAN);
+	s[3] = entity_table->ShapeSetBall (ent, mn, 0.06f);	// rounds to 0
+	s[4] = entity_table->ShapeSetBall (ent, edge, 100);	// its cube past the bound
+	Shapeprobe_Line ("setball_value", s, 5, KP_ENTITY_BAD_VALUE, true);
+	s[0] = entity_table->ShapeSetBall (ent, mn, 4);
+	Shapeprobe_Line ("setball_ok", s, 1, KP_ENTITY_OK, true);
+	s[0] = entity_table->ShapeClear (unused);
+	s[1] = entity_table->ShapeClear (ge.num_edicts);
+	Shapeprobe_Line ("clear_entity", s, 2, KP_ENTITY_BAD_ENTITY, true);
+	s[0] = entity_table->ShapeClear (ent);
+	Shapeprobe_Line ("clear_ok", s, 1, KP_ENTITY_OK, true);
 }
 
 // Touching's and Sweep's checks in the order of their statuses: Touching of numbers that are not entities the library
@@ -1875,29 +1865,29 @@ static void Shapeprobe_Query (int ent, int other, int bsp, int unused)
 	int32_t				v[4] = { -1, -1, -1, -1 };
 	int					s[4];
 
-	s[0] = eshape->Touching (0, other, &v[0]);
-	s[1] = eshape->Touching (ent, unused, &v[1]);
-	s[2] = eshape->Touching (ent, ge.num_edicts, &v[2]);
-	s[3] = eshape->Touching (ent, ent, &v[3]);
-	Shapeprobe_Line ("touching_entity", s, 4, KP_ENTITY_SHAPE_BAD_ENTITY, !v[0] && !v[1] && !v[2] && !v[3]);
-	s[0] = eshape->Touching (ent, other, NULL);
-	Shapeprobe_Line ("touching_value", s, 1, KP_ENTITY_SHAPE_BAD_VALUE, true);
+	s[0] = entity_table->ShapeTouching (0, other, &v[0]);
+	s[1] = entity_table->ShapeTouching (ent, unused, &v[1]);
+	s[2] = entity_table->ShapeTouching (ent, ge.num_edicts, &v[2]);
+	s[3] = entity_table->ShapeTouching (ent, ent, &v[3]);
+	Shapeprobe_Line ("touching_entity", s, 4, KP_ENTITY_BAD_ENTITY, !v[0] && !v[1] && !v[2] && !v[3]);
+	s[0] = entity_table->ShapeTouching (ent, other, NULL);
+	Shapeprobe_Line ("touching_value", s, 1, KP_ENTITY_BAD_VALUE, true);
 	v[0] = -1;
-	s[0] = eshape->Touching (bsp, ent, &v[0]);
-	Shapeprobe_Line ("touching_solid", s, 1, KP_ENTITY_SHAPE_BAD_SOLID, !v[0]);
-	s[0] = eshape->Touching (ent, other, &v[0]);
-	Shapeprobe_Line ("touching_ok", s, 1, KP_ENTITY_SHAPE_OK, v[0] == 0 || v[0] == 1);
-	s[0] = eshape->Sweep (unused, end, MASK_ALL, &r[0]);
-	Shapeprobe_Line ("sweep_entity", s, 1, KP_ENTITY_SHAPE_BAD_ENTITY, Scene_ClearTrace (&r[0], end));
-	s[0] = eshape->Sweep (ent, NULL, MASK_ALL, &r[0]);
-	s[1] = eshape->Sweep (ent, nan_v, MASK_ALL, &r[1]);
-	s[2] = eshape->Sweep (ent, end, MASK_ALL, NULL);
-	Shapeprobe_Line ("sweep_value", s, 3, KP_ENTITY_SHAPE_BAD_VALUE,
+	s[0] = entity_table->ShapeTouching (bsp, ent, &v[0]);
+	Shapeprobe_Line ("touching_solid", s, 1, KP_ENTITY_BAD_SOLID, !v[0]);
+	s[0] = entity_table->ShapeTouching (ent, other, &v[0]);
+	Shapeprobe_Line ("touching_ok", s, 1, KP_ENTITY_OK, v[0] == 0 || v[0] == 1);
+	s[0] = entity_table->ShapeSweep (unused, end, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_entity", s, 1, KP_ENTITY_BAD_ENTITY, Scene_ClearTrace (&r[0], end));
+	s[0] = entity_table->ShapeSweep (ent, NULL, MASK_ALL, &r[0]);
+	s[1] = entity_table->ShapeSweep (ent, nan_v, MASK_ALL, &r[1]);
+	s[2] = entity_table->ShapeSweep (ent, end, MASK_ALL, NULL);
+	Shapeprobe_Line ("sweep_value", s, 3, KP_ENTITY_BAD_VALUE,
 		Scene_ClearTrace (&r[0], NULL) && Scene_ClearTrace (&r[1], NULL));
-	s[0] = eshape->Sweep (bsp, end, MASK_ALL, &r[0]);
-	Shapeprobe_Line ("sweep_solid", s, 1, KP_ENTITY_SHAPE_BAD_SOLID, Scene_ClearTrace (&r[0], end));
-	s[0] = eshape->Sweep (ent, edicts[ent].s.origin, MASK_ALL, &r[0]);
-	Shapeprobe_Line ("sweep_ok", s, 1, KP_ENTITY_SHAPE_OK, true);
+	s[0] = entity_table->ShapeSweep (bsp, end, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_solid", s, 1, KP_ENTITY_BAD_SOLID, Scene_ClearTrace (&r[0], end));
+	s[0] = entity_table->ShapeSweep (ent, edicts[ent].s.origin, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_ok", s, 1, KP_ENTITY_OK, true);
 }
 
 // `shapeprobe ENT OTHER BSP`: the shape table's checklist, one line for each check in the order of the header's rules
@@ -1974,7 +1964,7 @@ static void Scene_Triggers (void)
 			if (!edicts[p].inuse)
 				continue;
 			now = Trigger_InBox (&edicts[p], &edicts[t]);
-			if (now && eshape && eshape->Touching (p, t, &touching) == KP_ENTITY_SHAPE_OK && touching)
+			if (now && entity_table && entity_table->ShapeTouching (p, t, &touching) == KP_ENTITY_OK && touching)
 				now |= 2;
 			Trigger_Say ("touchbox", t, p, watched[w].in[p] & 1, now & 1);
 			Trigger_Say ("touch", t, p, watched[w].in[p] >> 1, now >> 1);
@@ -2278,7 +2268,6 @@ static const struct
 	{ "enttable", Scene_EntityTable },
 	{ "dir", Scene_Direction },
 	{ "dirprobe", Scene_DirectionProbe },
-	{ "entshape", Scene_ShapeTable },
 	{ "eshape", Scene_EntityShape },
 	{ "touching", Scene_Touching },
 	{ "sweepent", Scene_SweepEntity },
@@ -2662,7 +2651,6 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	int		i;
 
 	entity_table = NULL;	// until the level's enttable line
-	eshape = NULL;		// until the level's entshape line
 	gi.FreeTags (TAG_LEVEL);
 	numbounds = 0;		// the server's blocks were level memory
 	level_wide = false;		// every level starts classic
@@ -2793,7 +2781,6 @@ static void Game_Shutdown (void)
 	wtab = NULL;
 	mvals = NULL;
 	entity_table = NULL;
-	eshape = NULL;
 	level_wide = false;
 	level_tables = false;
 }

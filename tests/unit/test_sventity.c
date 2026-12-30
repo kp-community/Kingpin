@@ -73,6 +73,31 @@ int32_t KP_EXT_CALL SV_DirectionClear (int32_t entity)
 	return 12;
 }
 
+int32_t KP_EXT_CALL SV_ShapeSetBox (int32_t entity, const float *mins, const float *maxs)
+{
+	return 13;
+}
+
+int32_t KP_EXT_CALL SV_ShapeSetBall (int32_t entity, const float *centre, float radius)
+{
+	return 14;
+}
+
+int32_t KP_EXT_CALL SV_ShapeClear (int32_t entity)
+{
+	return 15;
+}
+
+int32_t KP_EXT_CALL SV_ShapeTouching (int32_t entity, int32_t other, int32_t *touching)
+{
+	return 16;
+}
+
+int32_t KP_EXT_CALL SV_ShapeSweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out)
+{
+	return 17;
+}
+
 // the table SV_EntityRegister gives
 static const kp_entity_draft1_t *Table (void)
 {

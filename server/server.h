@@ -601,6 +601,9 @@ void SV_GameExtensionsInit (void);		// SetGameExtensions, after GetGameAPI and b
 // whether the loaded module has looked the extension up: until it has, the extension changes nothing it sees
 qboolean SV_ExtensionRequested (const char *name);
 void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NULL and extensions can register
+// the edict of an entity number an extension's call names: from 1 to the library's num_edicts - 1, below MAX_EDICTS,
+// in use; NULL otherwise, and while no game is running
+edict_t *SV_LibraryEntity (int32_t entity);
 
 //
 // sv_movewide.c: wide movement, the extension KP_DRAFT_MOVE_WIDE_1 (game/kp_move_wide.h). Each client slot keeps the
@@ -680,10 +683,8 @@ void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not i
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
-// sv_entshape.c: an entity's own shape (game/kp_entity_shape.h); sv_collision.c: KP_DRAFT_COLLISION_1
+// sv_collision.c: KP_DRAFT_COLLISION_1, whose result record the shape calls (sv_entshape.c) fill as well
 struct kp_trace_draft1_s;
-void SV_EntityShapeRegister (void);		// offers KP_DRAFT_ENTITY_SHAPE_1; at start-up
-qboolean SV_EntityShapeUsed (void);		// the loaded game library has looked the extension up
 // a trace as the collision extensions' result, into out as SV_CollisionClear left it: entity the number to name when it
 // hit or started inside (-1: none)
 void SV_CollisionResult (struct kp_trace_draft1_s *out, const trace_t *trace, const vec3_t start, int entity);

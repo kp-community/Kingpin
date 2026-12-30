@@ -41,6 +41,11 @@ game_export_t			*ge;
 static game_export_t	test_ge;
 static edict_t			*test_edicts;		// MAX_EDICTS of them
 
+qboolean SV_GameLoaded (void)
+{
+	return ge != NULL;
+}
+
 // a game of num_edicts edicts, every one in use but TEST_UNUSED, with no direction
 static void Start (int num_edicts)
 {

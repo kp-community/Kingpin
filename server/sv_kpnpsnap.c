@@ -30,12 +30,9 @@ static int				svk_last_tick;
 
 // the level's classes declare parts.wide (a model table past protocol 32's): every row stages its parts that way
 static qboolean			svk_wideparts;
-// the level's entity class ends with the direction's fields (the game library looked the extension up): every row
-// stages its entity's direction
-static qboolean			svk_direction;
-// the level's entity class declares the shape's fields (the game library looked the extension up): every row stages
-// its entity's shape
-static qboolean			svk_shape;
+// the level's entity class declares the entity extension's fields (the game library looked it up): every row stages
+// its entity's direction and shape
+static qboolean			svk_entity;
 
 // what a result of the level has told the console so far: each is said once a level
 enum
@@ -193,14 +190,15 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 		sizes[t] = SV_TableSize ((restable_t)t);
 }
 
-// what the level's classes declare beyond protocol 32's fields, set for the rows of the level; the MSGK_DECLARE_* flags
+// what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags, kept for the level's rows:
+// parts.wide for a model table past protocol 32's, and every group of the entity extension's fields once the game
+// library has looked it up
 static int SVK_Options (const int sizes[RT_NUM])
 {
 	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
-	svk_direction = SV_EntityUsed ();
-	svk_shape = SV_EntityShapeUsed ();
-	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0) | (svk_direction ? MSGK_DECLARE_DIRECTION : 0)
-		| (svk_shape ? MSGK_DECLARE_SHAPE : 0);
+	svk_entity = SV_EntityUsed ();
+	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0)
+		| (svk_entity ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE : 0);
 }
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
@@ -278,10 +276,9 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	qboolean	set;
 
 	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
-	if (svk_shape)
-		SVK_StageShape (&svk_world[e], ent);
-	if (!svk_direction)
+	if (!svk_entity)
 		return;
+	SVK_StageShape (&svk_world[e], ent);
 	set = SV_EntityDirection (e, angles);
 	MSG_KpnpDirectionRow (&svk_world[e], set, angles);
 }

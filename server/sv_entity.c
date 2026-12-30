@@ -21,7 +21,12 @@ static const kp_entity_draft1_t	sv_entity_table =
 {
 	(int32_t)sizeof(kp_entity_draft1_t),
 	SV_DirectionSet,
-	SV_DirectionClear
+	SV_DirectionClear,
+	SV_ShapeSetBox,
+	SV_ShapeSetBall,
+	SV_ShapeClear,
+	SV_ShapeTouching,
+	SV_ShapeSweep
 };
 
 /*
