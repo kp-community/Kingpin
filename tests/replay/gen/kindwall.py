@@ -15,9 +15,10 @@ textures, .props, sky and overlay."""
 
 import colorsys
 import struct
+from collections.abc import Sequence
 
 from gen import drawpaths, formats, overlay
-from gen.bsp import CONTENTS_SOLID, Bsp, Wall, chain
+from gen.bsp import CONTENTS_SOLID, NO_LIGHT, Bsp, Styles, Wall, chain
 from gen.drawpaths import BACKING, KINDS, Panel
 from gen.formats import RGB, RGBA, Glb, Json
 
@@ -69,8 +70,7 @@ def wall_map() -> bytes:
     styles 0 and 1 under the alias models; one cluster, all faces lit"""
     b = Bsp()
     b.leaf(CONTENTS_SOLID, -1, 0, (0, 0, 0), (0, 0, 0), faces=[])
-    walls = _room(b)
-    world_panels = [_panel(b, p) for p in drawpaths.panels() if p.surface == "wall"]
+    walls, world_panels = _world_faces(b)
     nworld = len(b.faces)
     board = [_panel(b, p) for p in drawpaths.panels() if p.surface == "board"]
     _animate(b)
@@ -80,7 +80,7 @@ def wall_map() -> bytes:
     slab = b.leaf(0, 0, 1, (drawpaths.DEPTH, -ROOM_Y, 0), maxs, faces=every)
     # the walls' chain first, so that its first node is node 0, the root; its last leads to the panels' node
     root = chain(b, walls, len(b.nodes) + len(walls), (mins, maxs))
-    panel_node = b.node(0, drawpaths.DEPTH, mins, maxs, world_panels)
+    panel_node = b.node(0, drawpaths.DEPTH, mins, maxs, [f for k, f in world_panels.items() if k != "sky"])
     b.nodes[panel_node].children = [-(slab + 1), -(room + 1)]
     # the board: one node holding its faces, empty on both sides
     lo, hi = (-drawpaths.DEPTH - 1, -ROOM_Y, 0), (-drawpaths.DEPTH + 1, ROOM_Y, ROOM_Z)
@@ -94,27 +94,42 @@ def wall_map() -> bytes:
     return b.pack(ents, ONE_CLUSTER, [(0, 0), (0, 0)], [])
 
 
-def _room(b: Bsp) -> list[Wall]:
-    """the room's faces, each wall's on its own plane: the floor in five pieces (the styled patch and four round it),
-    the ceiling, the two backing walls and the side walls; returns the walls for the chain of nodes"""
+def _grid(
+    b: Bsp,
+    plane: tuple[int, float, int],
+    cuts: tuple[Sequence[float], Sequence[float]],
+    tex: str,
+    middle: tuple[str, int, Styles],
+) -> list[int]:
+    """a wall made of the 3 x 3 rectangles between cuts (four values over each of the plane's two other axes), so that
+    neighbours share whole edges (a T-junction leaves a crack of undrawn pixels); the middle one has its own texture,
+    flags and styles. Returns the faces row by row, the middle one at index 4"""
+    axis, dist, side = plane
+    us, vs = cuts
+    out = []
+    for j in range(3):
+        for i in range(3):
+            rect = (us[i], us[i + 1], vs[j], vs[j + 1])
+            name, flags, styles = middle if (i, j) == (1, 1) else (tex, 0, (0, 255, 255, 255))
+            out.append(b.face(axis, dist, side, rect, name, flags=flags, styles=styles))
+    return out
+
+
+def _room(b: Bsp) -> tuple[list[Wall], int]:
+    """the room's faces, each wall's on its own plane: the floor round the styled patch and the world's backing wall
+    round its sky panel each in 3 x 3 pieces, the ceiling, the board's backing wall and the side walls; returns the
+    walls for the chain of nodes, and the sky panel's face"""
     (px0, py0, _), (px1, py1, _) = drawpaths.STYLED_PATCH
-    floor = [
-        b.face(2, 0, 0, (px0, px1, py0, py1), "kinds/floor", styles=(0, 1, 255, 255)),
-        b.face(2, 0, 0, (-BACKING, px0, -ROOM_Y, ROOM_Y), "kinds/floor"),
-        b.face(2, 0, 0, (px1, BACKING, -ROOM_Y, ROOM_Y), "kinds/floor"),
-        b.face(2, 0, 0, (px0, px1, -ROOM_Y, py0), "kinds/floor"),
-        b.face(2, 0, 0, (px0, px1, py1, ROOM_Y), "kinds/floor"),
-    ]
+    floor_cuts = ((-BACKING, px0, px1, BACKING), (-ROOM_Y, py0, py1, ROOM_Y))
+    floor = _grid(b, (2, 0, 0), floor_cuts, "kinds/floor", ("kinds/floor", 0, (0, 1, 255, 255)))
     ceil = [b.face(2, ROOM_Z, 1, (-BACKING, BACKING, -ROOM_Y, ROOM_Y), "kinds/backing")]
     (y0, y1), (z0, z1) = _sky_window()
-    back = [
-        b.face(0, BACKING, 1, r, "kinds/backing")
-        for r in ((-ROOM_Y, y0, 0, ROOM_Z), (y1, ROOM_Y, 0, ROOM_Z), (y0, y1, 0, z0), (y0, y1, z1, ROOM_Z))
-    ]
+    back_cuts = ((-ROOM_Y, y0, y1, ROOM_Y), (0, z0, z1, ROOM_Z))
+    back = _grid(b, (0, BACKING, 1), back_cuts, "kinds/backing", (texname("sky"), KINDS["sky"].flags, NO_LIGHT))
     front = [b.face(0, -BACKING, 0, (-ROOM_Y, ROOM_Y, 0, ROOM_Z), "kinds/backing")]
     left = [b.face(1, -ROOM_Y, 0, (-BACKING, BACKING, 0, ROOM_Z), "kinds/side")]
     right = [b.face(1, ROOM_Y, 1, (-BACKING, BACKING, 0, ROOM_Z), "kinds/side")]
-    return [
+    walls: list[Wall] = [
         (2, 0, True, floor),
         (2, ROOM_Z, False, ceil),
         (0, -BACKING, True, front),
@@ -122,23 +137,28 @@ def _room(b: Bsp) -> list[Wall]:
         (1, -ROOM_Y, True, left),
         (1, ROOM_Y, False, right),
     ]
+    return walls, back[4]
+
+
+def _world_faces(b: Bsp) -> tuple[list[Wall], dict[str, int]]:
+    """the world's faces: the room's walls (for the chain of nodes) and each kind's panel, by kind"""
+    walls, sky = _room(b)
+    panels = {p.kind: _panel(b, p) for p in drawpaths.panels() if p.surface == "wall" and p.kind != "sky"}
+    return walls, panels | {"sky": sky}
 
 
 def panel_face(kind: str) -> int:
     """the number of the world's face of a kind's panel, in the map's face lump (what r_hidefaces names)"""
-    b = Bsp()
-    _room(b)
-    return len(b.faces) + list(KINDS).index(kind)
+    return _world_faces(Bsp())[1][kind]
 
 
 def _sky_window() -> tuple[tuple[float, float], tuple[float, float]]:
-    """the hole in the backing wall behind the world's sky panel (y and z ranges): the sky box is drawn behind every
-    face, so a face behind the sky panel would hide it; the hole is inside the panel's outline as the eye sees it"""
+    """the world's sky panel (y and z ranges): a face of the backing wall where the eye sees the sky's place on the
+    grid, since the sky box is drawn behind every face and a face behind a sky panel would hide it"""
     x0, y0, x1, y1 = drawpaths.grid_rect(list(KINDS).index("sky"))
-    inset = drawpaths.MARGIN // 2
     view = drawpaths.VIEWS["world"]
-    a = drawpaths.unproject(view, x0 + inset, y0 + inset, BACKING)
-    c = drawpaths.unproject(view, x1 - inset, y1 - inset, BACKING)
+    a = drawpaths.unproject(view, x0, y0, BACKING)
+    c = drawpaths.unproject(view, x1, y1, BACKING)
     return (min(a[1], c[1]), max(a[1], c[1])), (min(a[2], c[2]), max(a[2], c[2]))
 
 

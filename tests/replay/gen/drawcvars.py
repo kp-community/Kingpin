@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from typing import Literal
 
 from gen import kindwall
-from gen.drawpaths import UNFILED
 
 Role = Literal["picture", "setting", "load", "outside", "output", "diagnostic", "unused", "engine"]
 # what proves a picture cvar acts: a shot of drawpaths_switches with the cvar at that value (on that base of
@@ -56,13 +55,13 @@ CVARS: dict[str, CvarRow] = {
         "picture",
         "1",
         "0: no fake reflection on fake-reflection faces",
-        ("shot", "0", "world", "reflect_fake", UNFILED),
+        ("shot", "0", "world", "reflect_fake", "#648"),
     ),
     "gl_specular": CvarRow(
         "picture", "1", "0: a specular face takes dynamic light", ("shot", "0", "world", "specular", "")
     ),
     "gl_showtris": CvarRow(
-        "picture", "0", "1: the triangles' outlines over the frame", ("shot", "1", "world", None, UNFILED)
+        "picture", "0", "1: the triangles' outlines over the frame", ("shot", "1", "world", None, "#649")
     ),
     "gl_modulate": CvarRow(
         "picture", "1", "the lightmaps' and lights' brightness factor", ("shot", "2", "world", None, "")
@@ -74,11 +73,9 @@ CVARS: dict[str, CvarRow] = {
     "gl_flashblend": CvarRow(
         "picture", "0", "1: a dynamic light is a corona and does not light the world", ("shot", "1", "world", None, "")
     ),
-    "r_fullbright": CvarRow(
-        "picture", "0", "1: the world without its lightmaps", ("shot", "1", "world", None, UNFILED)
-    ),
+    "r_fullbright": CvarRow("picture", "0", "1: the world without its lightmaps", ("shot", "1", "world", None, "#653")),
     "gl_saturatelighting": CvarRow(
-        "picture", "0", "1: the lightmaps add to the textures", ("shot", "1", "world", None, UNFILED)
+        "picture", "0", "1: the lightmaps add to the textures", ("shot", "1", "world", None, "#653")
     ),
     "gl_monolightmap": CvarRow(
         "picture",
@@ -86,9 +83,11 @@ CVARS: dict[str, CvarRow] = {
         "a letter: a one-channel lightmap for the lights built each frame",
         ("shot", "I", "world", None, ""),
     ),
-    "r_drawworld": CvarRow("picture", "1", "0: no world", ("shot", "0", "world", None, "")),
+    "r_drawworld": CvarRow("picture", "1", "0: no world", ("shot", "0", "world_clear", None, "")),
     "gl_nobind": CvarRow("picture", "0", "1: every texture is the console font's", ("shot", "1", "world", None, "")),
-    "r_norefresh": CvarRow("picture", "0", "1: no 3D view is drawn", ("shot", "1", "world", None, "")),
+    "r_norefresh": CvarRow(
+        "diagnostic", "0", "1: no 3D view is drawn, not even cleared: the frame keeps the last one's pixels"
+    ),
     "r_drawentities": CvarRow("picture", "1", "0: no entities", ("shot", "0", "alias", None, "")),
     "gl_shadows": CvarRow("picture", "2", "0: no model shadows", ("shot", "0", "alias", None, "")),
     "gl_shadowstyle": CvarRow("picture", "1", "0: the opaque shadow of Kingpin 1.21", ("shot", "0", "alias", None, "")),

@@ -65,7 +65,7 @@ class Kind:
     styles: tuple[int, ...] = (0,)  # its lightmap's styles
     chain: Literal["", "moves", "first"] = ""  # still; its pictures follow the frame; it keeps its first picture
     takes_dlight: bool = True  # a dynamic light changes it (with two texture units)
-    moves_with_time: bool = False  # the time changes it (warp)
+    moves_with_time: bool = False  # the time changes it (warped faces)
 
     @property
     def animated(self) -> bool:
@@ -93,8 +93,9 @@ KINDS: dict[str, Kind] = {
     "blended": Kind(0, "blend", props="alpha = blend 0.5\n"),
     "warp": Kind(SURF_WARP, WATER, styles=(), takes_dlight=False, moves_with_time=True),
     "warp_trans33": Kind(SURF_WARP | SURF_TRANS33, WATER, styles=(), takes_dlight=False, moves_with_time=True),
-    "flowing": Kind(SURF_FLOWING, "plain", moves_with_time=True),
-    "flowing_trans33": Kind(SURF_FLOWING | SURF_TRANS33, GLASS, moves_with_time=True),
+    # SURF_FLOWING scrolls warped faces only: a lightmapped face with it is drawn still (issue #651)
+    "flowing": Kind(SURF_FLOWING, "plain"),
+    "warp_flowing": Kind(SURF_WARP | SURF_FLOWING, WATER, styles=(), takes_dlight=False, moves_with_time=True),
     "sky": Kind(SURF_SKY, "sky", styles=(), takes_dlight=False),
     # with gl_specular on, a specular face takes no dynamic light
     "specular": Kind(SURF_SPECULAR, "plain", takes_dlight=False),
@@ -108,7 +109,7 @@ KINDS: dict[str, Kind] = {
     "trans33_anim": Kind(SURF_TRANS33, GLASS, chain="first"),
     "trans66_anim": Kind(SURF_TRANS66, GLASS, chain="first"),
     "warp_anim": Kind(SURF_WARP, WATER, styles=(), chain="moves", takes_dlight=False, moves_with_time=True),
-    "flowing_anim": Kind(SURF_FLOWING, "plain", chain="moves", moves_with_time=True),
+    "flowing_anim": Kind(SURF_FLOWING, "plain", chain="moves"),
 }
 
 
@@ -366,7 +367,7 @@ SETTINGS: dict[str, Setting] = {
         drawers=("world",),
         toggles=(Toggle("world", "r_overlay_relief", "0", "overlay"),),
         proof=Proof(counts=(("overlay", OVERLAY_SURFACES),), toggle="r_overlay_relief"),
-        # under more than four dynamic lights the overlay's surfaces are drawn black (an open issue)
+        # under more than four dynamic lights the overlay's surfaces are drawn mostly black (issue #652)
         dlights=False,
     ),
     "bloom": Setting(
@@ -485,6 +486,9 @@ class SwitchBase:
 
 SWITCH_BASES: dict[str, SwitchBase] = {
     "world": SwitchBase("world"),
+    "world_clear": SwitchBase(
+        "world", (("gl_clear", "1"),)
+    ),  # a switch that leaves pixels undrawn shows the clear colour
     "world_bloom": SwitchBase("world", (("r_bloom", "2"), ("r_post", "1")), dlight=False),
     "alias": SwitchBase("alias", dlight=False),
     "alias_lit": SwitchBase("alias", extras=("glow",)),
@@ -533,9 +537,9 @@ class Known:
 BOARD_AFTER_WARP = ("entity", "entity_translucent", "entity_surf_alpha")
 KNOWN: tuple[Known, ...] = (
     Known(
-        UNFILED, ("lightmapped_anim", "fence_anim", "flowing_anim"), ("chain",), BOARD_AFTER_WARP, ("defaults", "fog")
+        "#650", ("lightmapped_anim", "fence_anim", "flowing_anim"), ("chain",), BOARD_AFTER_WARP, ("defaults", "fog")
     ),
-    Known(UNFILED, ("fence_anim",), ("chain",), ("entity",), ("worldshader",)),
+    Known("#650", ("fence_anim",), ("chain",), ("entity",), ("worldshader",)),
 )
 
 
