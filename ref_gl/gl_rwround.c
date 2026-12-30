@@ -13,66 +13,66 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 
-// gl_rwlist.c: the rounds of the world's deferred draws (gl_rwlist.h)
+// gl_rwround.c: the rounds of the world's deferred draws (gl_rwround.h)
 #include <math.h>
 #include <string.h>
-#include "gl_rwlist.h"
+#include "gl_rwround.h"
 
-#define RWL_MAX_SIDE	65536		// the widest or tallest page a round covers: larger than any texture a driver makes
+#define RWR_MAX_SIDE	65536		// the widest or tallest page a round covers: larger than any texture a driver makes
 
 // the cells a page of side texels has along that side
-static int RWL_Cells (int side)
+static int RWR_Cells (int side)
 {
-	return (side - 1) / RWL_CELL + 1;
+	return (side - 1) / RWR_CELL + 1;
 }
 
-int RWL_CellWords (int width, int height)
+int RWR_CellWords (int width, int height)
 {
-	if (width <= 0 || height <= 0 || width > RWL_MAX_SIDE || height > RWL_MAX_SIDE)
+	if (width <= 0 || height <= 0 || width > RWR_MAX_SIDE || height > RWR_MAX_SIDE)
 		return 0;
-	return (RWL_Cells (width) * RWL_Cells (height) + 31) / 32;
+	return (RWR_Cells (width) * RWR_Cells (height) + 31) / 32;
 }
 
-// a page RWL_CellWords gives no words for has no cells: the round marks nothing and every upload meets it
-void RWL_Start (rwlround_t *r, unsigned *cells, int width, int height)
+// a page RWR_CellWords gives no words for has no cells: the round marks nothing and every upload meets it
+void RWR_Start (rwrround_t *r, unsigned *cells, int width, int height)
 {
-	r->words = RWL_CellWords (width, height);
+	r->words = RWR_CellWords (width, height);
 	r->cells = r->words ? cells : NULL;
 	r->width = width;
 	r->height = height;
-	r->cols = r->cells ? RWL_Cells (width) : 0;
-	RWL_Clear (r);
+	r->cols = r->cells ? RWR_Cells (width) : 0;
+	RWR_Clear (r);
 }
 
-void RWL_Clear (rwlround_t *r)
+void RWR_Clear (rwrround_t *r)
 {
 	if (r->cells)
 		memset (r->cells, 0, (size_t)r->words * sizeof (unsigned));
 }
 
 // the cells rect covers once clamped to the page, as columns x0 .. x1 - 1 and rows y0 .. y1 - 1; 0 when it covers none
-static int RWL_CellRange (const rwlround_t *r, rwlrect_t rect, rwlrect_t *cells)
+static int RWR_CellRange (const rwrround_t *r, rwrrect_t rect, rwrrect_t *cells)
 {
 	int		x0 = rect.x0 > 0 ? rect.x0 : 0, y0 = rect.y0 > 0 ? rect.y0 : 0;
 	int		x1 = rect.x1 < r->width ? rect.x1 : r->width, y1 = rect.y1 < r->height ? rect.y1 : r->height;
 
 	if (x0 >= x1 || y0 >= y1)
 		return 0;
-	cells->x0 = x0 / RWL_CELL;
-	cells->y0 = y0 / RWL_CELL;
-	cells->x1 = (x1 - 1) / RWL_CELL + 1;
-	cells->y1 = (y1 - 1) / RWL_CELL + 1;
+	cells->x0 = x0 / RWR_CELL;
+	cells->y0 = y0 / RWR_CELL;
+	cells->x1 = (x1 - 1) / RWR_CELL + 1;
+	cells->y1 = (y1 - 1) / RWR_CELL + 1;
 	return 1;
 }
 
-int RWL_Meets (const rwlround_t *r, rwlrect_t upload)
+int RWR_Meets (const rwrround_t *r, rwrrect_t upload)
 {
-	rwlrect_t	c;
+	rwrrect_t	c;
 	int			x, y, i;
 
 	if (!r->cells)
 		return 1;
-	if (!RWL_CellRange (r, upload, &c))
+	if (!RWR_CellRange (r, upload, &c))
 		return 0;
 	for (y = c.y0; y < c.y1; y++)
 		for (x = c.x0; x < c.x1; x++)
@@ -84,12 +84,12 @@ int RWL_Meets (const rwlround_t *r, rwlrect_t upload)
 	return 0;
 }
 
-void RWL_Mark (rwlround_t *r, rwlrect_t footprint)
+void RWR_Mark (rwrround_t *r, rwrrect_t footprint)
 {
-	rwlrect_t	c;
+	rwrrect_t	c;
 	int			x, y, i;
 
-	if (!r->cells || !RWL_CellRange (r, footprint, &c))
+	if (!r->cells || !RWR_CellRange (r, footprint, &c))
 		return;
 	for (y = c.y0; y < c.y1; y++)
 		for (x = c.x0; x < c.x1; x++)
@@ -99,9 +99,9 @@ void RWL_Mark (rwlround_t *r, rwlrect_t footprint)
 		}
 }
 
-rwlrect_t RWL_Footprint (rwlcoords_t c, int width, int height)
+rwrrect_t RWR_Footprint (rwrcoords_t c, int width, int height)
 {
-	rwlrect_t	whole = { 0, 0, width, height }, f;
+	rwrrect_t	whole = { 0, 0, width, height }, f;
 
 	// written so that a coordinate that is not a number fails it
 	if (!(c.s0 >= 0 && c.s0 <= c.s1 && c.s1 <= 1 && c.t0 >= 0 && c.t0 <= c.t1 && c.t1 <= 1))

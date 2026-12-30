@@ -41,7 +41,7 @@ See the GNU General Public License for more details.
 #include "gl_core.h"
 #include "ref_shaders.h"
 #include "gl_prof.h"
-#include "gl_rwlist.h"
+#include "gl_rwround.h"
 
 #define RW_IBO_BYTES	(8 << 20)	// the index stream's least size
 #define RW_ST_BYTES		(64 << 10)	// the reflections' coordinate stream's least size
@@ -166,9 +166,9 @@ typedef struct
 
 static rw_deferred_t	*rw_deferred;	// the traversal's deferred surfaces, in the order deferred
 static int				rw_ndeferred, rw_maxdeferred;	// the faces on the list and its room (the model's surface count)
-static rwlrect_t		*rw_footprints;	// for each surface of the model, the texels of page 0 its draw reads
+static rwrrect_t		*rw_footprints;	// for each surface of the model, the texels of page 0 its draw reads
 static unsigned			*rw_cells;		// the cells of rw_round
-static rwlround_t		rw_round;		// what the page-0 draws of the round being gathered read
+static rwrround_t		rw_round;		// what the page-0 draws of the round being gathered read
 static int				rw_samples_frame = -1, rw_samples;	// the frame GL_SAMPLES was last read for, and its value
 static int				*rw_page_frame;	// for each lightmap page, the frame a world draw last bound it (c_visible_lightmaps)
 
@@ -696,10 +696,10 @@ static int RW_FillBuffers (model_t *m, int count, int total, int *bucket_verts)
 }
 
 // the texels of page 0 (pagew x pageh) surf's draw reads; the whole page when a coordinate is not a number
-static rwlrect_t RW_SurfaceFootprint (const msurface_t *surf, int pagew, int pageh)
+static rwrrect_t RW_SurfaceFootprint (const msurface_t *surf, int pagew, int pageh)
 {
-	rwlcoords_t		c = { FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX };
-	rwlrect_t		whole = { 0, 0, pagew, pageh };
+	rwrcoords_t		c = { FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX };
+	rwrrect_t		whole = { 0, 0, pagew, pageh };
 	const glpoly_t	*p;
 	int				v;
 
@@ -715,7 +715,7 @@ static rwlrect_t RW_SurfaceFootprint (const msurface_t *surf, int pagew, int pag
 			c.t0 = t < c.t0 ? t : c.t0;
 			c.t1 = t > c.t1 ? t : c.t1;
 		}
-	return RWL_Footprint (c, pagew, pageh);
+	return RWR_Footprint (c, pagew, pageh);
 }
 
 // what the rounds of the deferred draws need: the footprint in page 0 of each of the count surfaces of m, and a round's
@@ -725,14 +725,14 @@ static void RW_PrepareRounds (const model_t *m, int count)
 	int		i, pagew, pageh, words;
 
 	LM_PageSize (&pagew, &pageh);
-	words = RWL_CellWords (pagew, pageh);
-	rw_footprints = (rwlrect_t *)malloc ((size_t)count * sizeof (rwlrect_t));
+	words = RWR_CellWords (pagew, pageh);
+	rw_footprints = (rwrrect_t *)malloc ((size_t)count * sizeof (rwrrect_t));
 	rw_cells = words ? (unsigned *)malloc ((size_t)words * sizeof (unsigned)) : NULL;
 	if (!rw_footprints || (words && !rw_cells))
 		Mod_NoMemory ();		// the buffers go with the next RW_Free
 	for (i = 0; i < count; i++)
 		rw_footprints[i] = RW_SurfaceFootprint (&m->surfaces[i], pagew, pageh);
-	RWL_Start (&rw_round, rw_cells, pagew, pageh);
+	RWR_Start (&rw_round, rw_cells, pagew, pageh);
 }
 
 // the world's buffers for model m; with none the world is not drawn, and the map load says why
@@ -1356,9 +1356,9 @@ static void RW_DrawRound (int first, int last)
 }
 
 // where surf's lightmap goes in page 0
-static rwlrect_t RW_UploadRect (const msurface_t *surf)
+static rwrrect_t RW_UploadRect (const msurface_t *surf)
 {
-	rwlrect_t	r = { surf->light_s, surf->light_t, surf->light_s + (surf->extents[0] >> 4) + 1,
+	rwrrect_t	r = { surf->light_s, surf->light_t, surf->light_s + (surf->extents[0] >> 4) + 1,
 		surf->light_t + (surf->extents[1] >> 4) + 1 };
 
 	return r;
@@ -1392,20 +1392,20 @@ static void RW_DrawDeferred (void)
 		return;
 	multisampled = RW_Multisampled ();
 	RW_RebuildStyles ();
-	RWL_Clear (&rw_round);
+	RWR_Clear (&rw_round);
 	for (i = 0; i < rw_ndeferred; i++)
 	{
 		const msurface_t	*surf = rw_deferred[i].surf;
 		qboolean			dynamic = RW_FromDynamicPage (rw_deferred[i].kind);
 
-		if (dynamic && i > first && (multisampled || RWL_Meets (&rw_round, RW_UploadRect (surf))))
+		if (dynamic && i > first && (multisampled || RWR_Meets (&rw_round, RW_UploadRect (surf))))
 		{
 			RW_DrawRound (first, i);
-			RWL_Clear (&rw_round);
+			RWR_Clear (&rw_round);
 			first = i;
 		}
 		if (dynamic || !surf->lightmaptexturenum)
-			RWL_Mark (&rw_round, rw_footprints[surf - rw_model->surfaces]);
+			RWR_Mark (&rw_round, rw_footprints[surf - rw_model->surfaces]);
 	}
 	RW_DrawRound (first, rw_ndeferred);
 }
