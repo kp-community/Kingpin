@@ -31,7 +31,7 @@ must make no call and know none of their commands).
       Windows: the renderer played through the recorded video restart (the replay scene state_vid_restart): the
       renderer parts' start-up and MapRegistering (the scene registers a map), shutdown in reverse order, and both
       again; after each start, what the example's post passes did. The frame after the restart is shot and compared
-      with example.refhash (with --bless, written to it); a hash file with no frame is reported, not failed.
+      with example.refhash (with --bless, written to it).
 
 Every engine process runs with noudp 1 and ip 127.0.0.1."""
 
@@ -43,6 +43,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "host"))
@@ -537,9 +538,13 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
 
 
 def renderer(a: argparse.Namespace, modules: list[str]) -> int:
-    from run import LLVMPIPE  # noqa: PLC0415  (the replay suite's runner, Windows only here)
+    from run import LLVMPIPE, PATH_MAX, SHOT_PATH  # noqa: PLC0415  (the replay suite's runner, Windows only here)
 
     out = Path(a.out)
+    # the renderer cuts a long screenshot path, so a deep folder plays in a short one under the temporary folder, as
+    # the replay suite's runner does
+    if len(str(out / SHOT_PATH)) > PATH_MAX:
+        out = Path(tempfile.gettempdir()) / f"kpd{zlib.crc32(str(out).encode()):08x}"
     shutil.rmtree(out, ignore_errors=True)
     args = [
         a.kpreplay,
@@ -579,9 +584,8 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
 
 
 def picture(out: Path, modules: list[str], *, bless: bool) -> int:
-    """the shot with the example's passes against example.refhash, or with bless written to it; a build without
-    modules draws no pass, so its shot is not compared. A hash file with no frame is not blessed yet: reported, not
-    failed"""
+    """the shot with the example's passes against example.refhash, or written to it with bless; a build without
+    modules draws no pass, so its shot is not compared"""
     from run import compare as compare_shots  # noqa: PLC0415
     from run import read_hashes, read_text  # noqa: PLC0415
 
@@ -599,9 +603,6 @@ def picture(out: Path, modules: list[str], *, bless: bool) -> int:
         print(f"modules renderer: blessed {REFHASH.name} from {tga}")
         return 0
     ref = read_hashes(read_text(REFHASH))
-    if not ref.shots:
-        print(f"modules renderer: the picture is not blessed yet ({REFHASH.name} has no frame): see {tga}")
-        return 0
     lines, fails = compare_shots(ref, play)
     print(f"modules renderer: picture {'FAIL' if fails else 'ok'}: " + "; ".join(lines) + f" (see {tga})")
     return 1 if fails else 0

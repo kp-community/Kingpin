@@ -103,7 +103,8 @@ no other pass removed for its program) once for each start, and the restart scen
 restart) to match `example.refhash`: the view's colours swapped, the 2D caption not, and the screen pass over all of it.
 
 To bless the picture, look at the shot of a passing run (`kpshot_2.tga` in the test's output folder,
-`<build>/tests/downstream/out/renderer`), then run the test's command (`ctest -R downstream.renderer -N -V` prints it)
+`<build>/tests/downstream/out/renderer`, or a `kpd` folder under the temporary folder when that path is too long for the
+renderer's screenshot; the test's last line names the file), then run the test's command (`ctest -R downstream.renderer -N -V` prints it)
 with `--bless` added: it writes `example.refhash` when the calls and the pass lines hold. This bless plays the scene once
 and writes what it shot; it does not play it a second time to compare, as the replay suite's bless does.
 
