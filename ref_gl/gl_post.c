@@ -550,7 +550,8 @@ unsigned int POST_SceneFramebuffer (void)
 }
 
 /*
-POST_Begin (R_RenderView, before anything of the view is drawn): decides whether this view goes through the offscreen frame and binds it.
+POST_Begin (R_RenderView, before anything of the view is drawn): decides whether this view gets post effects and, with r_post_frame 1,
+binds the offscreen frame it is drawn into.
 */
 void POST_Begin (void)
 {
@@ -803,7 +804,8 @@ void POST_End (void)
 }
 
 /*
-POST_Shutdown (R_Shutdown, the context still current): the GL objects go; the programs are deleted by GLP_FreeAll (GLC_Shutdown), here forgotten.
+POST_Shutdown (R_Shutdown, the context still current): removes the modules' passes and frees the GL objects made here. The bloom
+programs are only forgotten: GLP_FreeAll (GLC_Shutdown) deletes them.
 */
 void POST_Shutdown (void)
 {

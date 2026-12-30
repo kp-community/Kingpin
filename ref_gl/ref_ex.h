@@ -173,7 +173,7 @@ typedef struct
 // RegisterImageRGBA flags
 #define RIMG_SKIN				0x00000001	// mipmapped, filtered and brightened as a model skin's file (intensity,
 												// gl_picmip); otherwise as a 2D picture
-#define RIMG_REPEAT				0x00000002	// the image repeats beyond its edges; otherwise its edge texels
+#define RIMG_REPEAT				0x00000002	// the image repeats beyond its edges; otherwise its edge texels continue
 #define RIMG_EXACT				0x00000004	// each texel is the pixel given: not brightened, and the image keeps its own
 												// size (gl_pow2, gl_picmip and gl_round_down do not apply)
 

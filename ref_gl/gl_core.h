@@ -354,7 +354,7 @@ void     GLT_PlainState (void);	// flushes the queue, then depth test, blending,
 								// every colour channel written: the state of a full-screen draw that replaces the picture
 void     GLT_DrawFullScreen (void);	// draws two triangles covering the viewport with the bound program: clip-space x, y
 									// in attribute 0, 0 to 1 from the bottom left in kp_TexCoord0
-void     GLT_Shutdown (void);		// frees the full-screen buffer; the window is bound
+void     GLT_Shutdown (void);		// frees the full-screen buffer and binds the window
 
 /* ---- programs -------------------------------------------------------------------------------------------- */
 

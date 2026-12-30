@@ -51,7 +51,8 @@ typedef struct
 	image_t		*images[KP_POST_IMAGES];	// this frame's kp_Image0 to kp_Image3
 } postpass_t;
 
-// Pointers, so that an entry stays where it is when the list grows: the program cache keeps a pointer to its glprog_t.
+// A list of pointers, so that an entry stays where it is when the list grows: while a pass's program is bound, the
+// program layer keeps a pointer to the entry's glprog_t.
 static postpass_t	**post_passes;		// in the order added
 static int			post_count, post_max;
 static int			post_next_handle = 1;
@@ -440,7 +441,7 @@ static void PostPasses_RunStage (const kppostframe_t *area)
 	if (PostTargets_Ready (area->window_width, area->window_height))
 		PostPasses_Draw (area, drawing);
 	else
-		GLP_Use (NULL);		// building a program leaves it bound
+		GLP_Use (NULL);		// a program built this frame is still bound from setting its samplers
 }
 
 void KP_PostPassesRun (const kppostframe_t *frame)

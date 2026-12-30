@@ -426,9 +426,8 @@ static void Audit_Textures (const char *where)
 	}
 }
 
-// Where the draw lands: the framebuffer the 3D view is drawn into (the window, or the post effects' offscreen frame), with
-// the viewport, depth range and blend function the renderer set, the whole colour mask, and the scissor, polygon offset
-// and stencil tests off.
+// Where the draw lands: the framebuffer GLT_Bind left bound, with the viewport, depth range and blend function the
+// renderer set, the whole colour mask, and the scissor, polygon offset and stencil tests off.
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };

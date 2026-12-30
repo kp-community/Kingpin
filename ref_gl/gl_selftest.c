@@ -341,8 +341,8 @@ static int Target_PixelIs (const byte *px, int x, int y, const float *rgba)
 	return Pixel_Near (p[0], rgba[0]) && Pixel_Near (p[1], rgba[1]) && Pixel_Near (p[2], rgba[2]) && Pixel_Near (p[3], rgba[3]);
 }
 
-// a cleared red and read back; b cleared blue, and a's middle 2 x 2 copied into it: red there, blue around it. Before
-// the copy b is bound for reading and a for drawing, so the copy must put both bindings back
+// Clears a to red and reads it back, clears b to blue and copies a's middle 2 x 2 into it: b must be red there and
+// blue around it. b is bound for reading and a for drawing before the copy, to check that the copy keeps both bindings.
 static void Target_ClearAndCopy (const gltarget_t *a, const gltarget_t *b)
 {
 	static const float red[4] = { 1, 0, 0, 1 }, blue[4] = { 0, 0, 1, 1 };
