@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <limits.h>
 #include "server.h"
+#include "sv_lagcore.h"
 #include "../qcommon/movelevel.h"
 
 edict_t	*sv_player;
@@ -1150,20 +1151,17 @@ USER CMD EXECUTION
 ==================
 SV_AckedTime
 
-The time of the frame a move acknowledges, for lag compensation, or -1 when it is not one the server still holds (or its
-time would not fit an int). The frame is numbered at the client's update rate. Only the window is checked, not that
-this client was sent that frame: a newer claim only shortens the rewind.
+The time in milliseconds of the frame a move acknowledges, for lag compensation, or -1 when the server no longer holds
+that frame. lastframe counts frames at the client's update rate. The server does not check that it sent this client
+that frame: a client that names a newer one only gets less rewind.
 ==================
 */
 static int SV_AckedTime (const client_t *cl, int lastframe)
 {
-	int		now, interval;
+	if (lastframe <= 0)
+		return -1;
 
-	now = SV_CLIENT_FRAME (cl);
-	interval = SV_CLIENT_MSEC (cl);
-	if (lastframe > 0 && lastframe <= now && lastframe > now - UPDATE_BACKUP && lastframe <= INT_MAX / interval)
-		return lastframe * interval;
-	return -1;
+	return SV_LagAckedTime ((uint64_t)lastframe, (uint64_t)SV_CLIENT_FRAME (cl), UPDATE_BACKUP, SV_CLIENT_MSEC (cl));
 }
 
 #define	STALE_ACKS	20		// changes in a row to a frame older than the window that lower a client's update rate a step
