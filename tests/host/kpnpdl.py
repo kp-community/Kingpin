@@ -52,7 +52,9 @@ The runs, in order (every one is run, and every failure reported, even after an 
             glTF file the server names for a model the client has is not asked for, nor its .frames; a model named
             directly as a glTF file is downloaded with its .frames and .eject, and an MD3 model with the two images it
             names (one named without a type, asked as a .tga)
-The logs of every program go to --out.
+A client whose next commands must wait for something only its log shows (it is in the level, its connection closed)
+ends its script in kpstep, and the test hands it those commands when the log shows it (Engine.then). The logs of every
+program go to --out.
 """
 
 import argparse
@@ -77,25 +79,30 @@ from gen import formats
 
 SKIP = 77  # ctest's skip code: no retail data
 WAIT = 120.0  # seconds a step may take (the retail map's fetch at the connection's rate takes about a minute)
-LEVEL_WAIT = 30.0  # seconds a server may take to start its level, and a fetch to reach a third of the map
+LEVEL_WAIT = 30.0  # seconds a server may take to start its level
 HUGE_WAIT = 300.0  # the same for the server that hashes the file of 1 GiB at its level's start (sanitizer builds too)
-RESUME_WAIT = 60.0  # seconds to start a client and hold a third of the map (the retail map: about 20 at the rate)
+RESUME_WAIT = 60.0  # seconds a client may take to start and hold the first RESUME_BYTES of the map at the held rate
+RESUME_BYTES = 2 * 16 * 1024  # two of the pieces a resumed fetch's held bytes are given back in (cl_kpnp.c)
 LINUX = sys.platform.startswith("linux")
 WAITS = (
     'alias w5 "wait;wait;wait;wait;wait"\n'
     'alias w20 "w5;w5;w5;w5"\n'
     'alias w100 "w20;w20;w20;w20;w20"\n'
     'alias w1000 "w100;w100;w100;w100;w100;w100;w100;w100;w100;w100"\n'
+    'alias kpstep "exec kpstep.cfg"\n'
 )
 SCRIPT = "kpnpdl.cfg"  # each program's script, in its game folder
-# what the engine writes into a game folder of its own: its settings, the console log, the saves, the script
-ENGINE_FILES = re.compile(r"^(config\.cfg|qconsole\.log|save/.*|" + re.escape(SCRIPT) + ")$")
+# a script that ends in kpstep runs this file once a frame until Engine.then puts the next commands in it
+STEP = "kpstep.cfg"
+STEP_WAIT = "wait\nkpstep\n"
+# what the engine and the test write into a game folder of their own: the settings, the console log, the saves, the
+# script and its step file
+ENGINE_FILES = re.compile(r"^(config\.cfg|qconsole\.log|save/.*|" + re.escape(SCRIPT) + r"|kpstep\.(cfg|tmp))$")
 CLIENT = ("in_script 1", "cl_maxfps 60", "r_maxfps 60", "cd_nocd 1")
 KPNP = (*CLIENT, "cl_kpnp 1")  # a client of the KPNP runs; the p32 run's has cl_kpnp 0
-HELD_FRAMES = 1500  # the frames a client of the "again" run plays the level before it disconnects (at cl_maxfps 60)
-HELD_SECONDS = HELD_FRAMES // 60
 PLAY_RATE = 40000  # the rate a client states in play while its setting rate is at its default (cl_kpnp.c)
 LOW_RATE = 10000  # the rate the "again" run's client sets during play
+UNHELD = "max_download_rate 0"  # a later client in stop_part_way's folders: no held rate, whatever was archived
 FIELD = re.compile(r'(\w+)=("(?:[^"\\]|\\.)*"|\S*)')
 
 
@@ -152,6 +159,7 @@ class Engine:
         self.logfile = self.home / ".kingpin" / "last-run.log" if LINUX else bindir / "last-run.log"
         self.writes = writes(root)
         (root / "main" / SCRIPT).write_text(WAITS + script)
+        (root / "main" / STEP).write_text(STEP_WAIT)
         self.logfile.unlink(missing_ok=True)  # an earlier program's in the same folders: never read as this one's
         args = [str(exe)]
         if a.game:
@@ -203,6 +211,13 @@ class Engine:
         if self.proc.stdin and self.proc.poll() is None:
             self.proc.stdin.write((line + "\n").encode())
             self.proc.stdin.flush()
+
+    def then(self, commands: str) -> None:
+        """the commands a script waiting in kpstep runs next; the file is replaced whole, so the program never reads
+        half of it"""
+        tmp = self.root / "main" / "kpstep.tmp"
+        tmp.write_text(commands)
+        tmp.replace(self.root / "main" / STEP)
 
     def stop(self) -> None:
         if self.proc.stdin:
@@ -431,11 +446,6 @@ def run_fetch(s: Setup, m: Mode, server: Engine) -> Engine:
     return c
 
 
-def held_script() -> str:
-    """the script lines that play HELD_FRAMES frames"""
-    return "w1000\n" * (HELD_FRAMES // 1000) + "w100\n" * (HELD_FRAMES % 1000 // 100)
-
-
 def opened(log: str, rel: str) -> bool:
     """an open line of the log names the file rel as the search found it in a game folder (".../main/<rel>")"""
     return any("FindFile: " in x and x.rstrip('"').endswith(f"/main/{rel}") for x in log.splitlines())
@@ -443,10 +453,11 @@ def opened(log: str, rel: str) -> bool:
 
 def run_again(s: Setup, m: Mode, first: Engine) -> None:
     """a second connection from the same folders fetches nothing and reads the map fetched and (generated) the
-    client's own sound; then a new program from those folders plays a local game on the same map: the map fetched"""
+    client's own sound, and states a rate set in the level; then a new program from those folders plays a local game
+    on the same map: the map fetched"""
     run = "again"
     root = first.root
-    script = s.connect() + held_script() + f"rate {LOW_RATE}\nw100\ndisconnect\n"
+    script = s.connect() + "kpstep\n"
     scene = [f"sv 0 model {s.model}", *([kc.cs_sound(1, kc.SOUND)] if m.generated else [])]
     # the open lines are debug lines; the sounds are loaded on the main thread (s_async 0), which prints theirs before
     # the level's map.load event
@@ -454,7 +465,9 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
     settings = (*KPNP, "log_level debug", "deathmatch 0", *sound)
     c = s.start("again", root, settings, script, scene)
     before = c.game_files()
-    s.check(run, c.wait_event("client.disconnect", WAIT + HELD_SECONDS), "the client did not disconnect in time")
+    if s.check(run, wait_level(c), "the client did not play the level, nor close, in time"):
+        c.then(f"rate {LOW_RATE}\nw20\ndisconnect\n")
+        s.check(run, c.wait_event("client.disconnect"), "the client did not disconnect in time")
     s.stop(c)
     line = files_line(c)
     held = number(line, "held_installed")
@@ -474,19 +487,18 @@ def run_again(s: Setup, m: Mode, first: Engine) -> None:
 
 
 def stop_part_way(s: Setup, run: str, name: str, root: Path) -> Path:
-    """a client that is stopped once a third of the map is in its partial file: the partial file. Its fetch is held to
-    the connection's rate (max_download_rate), so that it takes seconds: at the rate a fetch states by default the map
-    is in before a third of it could be seen. The setting is archived, so a later client in the same folders fetches at
-    that rate too"""
+    """a client stopped once RESUME_BYTES of the map are in its partial file: the partial file. Its fetch is held to
+    max_download_rate so that it is still running when the client stops (unheld, the whole map is in at once). The
+    setting is archived: a later client in the same folders sets UNHELD"""
     rel = f"maps/{s.map}.bsp"
     data = s.server_files[rel]
     c = s.start(name, root, (*KPNP, "s_initsound 0", f"max_download_rate {kc.RATE}"), s.connect(), [])
     part = partial(c.game() / rel)
 
-    def third() -> bool:
-        return part.is_file() and part.stat().st_size >= len(data) // 3
+    def started() -> bool:
+        return part.is_file() and part.stat().st_size >= RESUME_BYTES
 
-    s.check(run, c.wait_for(third, RESUME_WAIT), f"no partial map of {len(data) // 3} bytes or more as {part.name}")
+    s.check(run, c.wait_for(started, RESUME_WAIT), f"no partial map of {RESUME_BYTES} bytes or more as {part.name}")
     s.stop(c)
     held = part.stat().st_size if part.is_file() else 0
     s.check(run, 0 < held < len(data), f"the partial map holds {held} of {len(data)} bytes after the quit")
@@ -502,7 +514,7 @@ def run_resume(s: Setup, m: Mode) -> None:
     # only the fetch that ran has a partial file: an entry answered "fetch" makes none before its first bytes
     parts = sorted(p.name for p in writes(root).rglob("*.tmp"))
     s.check(run, parts == [part.name], f"the partial files are {parts}, not the map's alone")
-    c = s.start("resume2", root, (*KPNP, "s_initsound 0"), s.connect(), [])
+    c = s.start("resume2", root, (*KPNP, "s_initsound 0", UNHELD), s.connect(), [])
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
     line = files_line(c)
@@ -516,7 +528,7 @@ def fails_then_fetches(s: Setup, run: str, root: Path, part: Path, name: str) ->
     whole, the map is needed so the connection is closed, the partial file is removed, and the next connection fetches
     the map from its first byte"""
     rel = f"maps/{s.map}.bsp"
-    c = s.start(f"{name}2", root, (*KPNP, "s_initsound 0"), s.connect(), [])
+    c = s.start(f"{name}2", root, (*KPNP, "s_initsound 0", UNHELD), s.connect(), [])
     s.check(run, c.wait_event("kpnp.closed"), "the client with the partial map of other bytes was not closed")
     s.stop(c)
     closed = fields(c.events("kpnp.closed")[-1]) if c.events("kpnp.closed") else {}
@@ -525,7 +537,7 @@ def fails_then_fetches(s: Setup, run: str, root: Path, part: Path, name: str) ->
     s.check(run, not entered(c), "the client entered the level with a damaged map")
     s.check(run, not part.exists(), "the partial map of other bytes is still there")
     s.check(run, not (c.game() / rel).exists(), "the map of other bytes took the map's name")
-    c = s.start(f"{name}3", root, (*KPNP, "s_initsound 0"), s.connect(), [])
+    c = s.start(f"{name}3", root, (*KPNP, "s_initsound 0", UNHELD), s.connect(), [])
     s.check(run, wait_level(c), "the client did not play the level, nor close, in time")
     s.stop(c)
     line = files_line(c)
@@ -568,9 +580,11 @@ def run_differs(s: Setup, m: Mode) -> None:
     mine = writes(root) / "main" / rel  # where redownload moves it from: the folder the program writes to
     mine.parent.mkdir(parents=True, exist_ok=True)
     mine.write_bytes(s.own_map)
-    script = f"map {s.map}\n" + "w100\n" * 3 + s.connect() + "w1000\n" + "redownload\n"
+    script = f"map {s.map}\nw100\n" + s.connect() + "kpstep\n"  # the local game is in the level within 100 waits
     c = s.start("differs", root, (*KPNP, "s_initsound 0", "deathmatch 0"), script, [])
-    s.check(run, c.wait_for(lambda: entered(c), WAIT + 20), "the client did not play the level after redownload")
+    if c.wait_event("kpnp.closed"):
+        c.then("redownload\n")
+    s.check(run, c.wait_for(lambda: entered(c)), "the client did not play the level after redownload")
     s.stop(c)
     log = c.log()
     first_load, first_close = log.find(f" ev=map.load map={s.map} "), log.find(" ev=kpnp.closed ")
@@ -644,8 +658,9 @@ def hostile_own_map(s: Setup, m: Mode) -> None:
     mine = writes(root) / "main" / "maps" / f"{s.map}.bsp"
     mine.parent.mkdir(parents=True, exist_ok=True)
     mine.write_bytes(s.own_map)
-    script = s.connect() + "w100\n" * 6 + "redownload\n" + "w100\n" * 6 + "quit\n"
-    c = s.start("hostile3", root, (*KPNP, "s_initsound 0"), script, [])
+    c = s.start("hostile3", root, (*KPNP, "s_initsound 0"), s.connect() + "kpstep\n", [])
+    if c.wait_event("kpnp.closed"):
+        c.then("redownload\nw100\nquit\n")
     s.check(run, c.wait_for(lambda: c.proc.poll() is not None, WAIT), "the client with its own map did not quit")
     s.stop(c)
     closed = fields(c.events("kpnp.closed")[0]) if c.events("kpnp.closed") else {}
