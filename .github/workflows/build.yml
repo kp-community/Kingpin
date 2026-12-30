@@ -381,7 +381,7 @@ jobs:
           args = ["--driver-mode=cl", "--target=i686-pc-windows-msvc", "/DNDEBUG", "/DWIN32", "/D_WINDOWS",
                   "/D_CRT_SECURE_NO_WARNINGS", "/D_CRT_NONSTDC_NO_DEPRECATE", "/I.", "/I..",
                   "/I../build/win32-release/gen", "/I../build/win32-release/ref_gl/gen",
-                  "/I../../build/win32-release/tests/loaders/gen", "/I../../ref_gl"]
+                  "/I../../build/win32-release/gen", "/I../../build/win32-release/tests/loaders/gen", "/I../../ref_gl"]
           args += ["/I" + inc for inc in glob.glob(os.path.join(root, "deps", "SDL3-*", "include"))]
           args += ["/I" + os.path.join(root, "deps", "libkpnp", "include")]
           # WAMR's API (qcommon/movecode_wamr.c), with its export macro empty as cmake/wamr.cmake gives it
