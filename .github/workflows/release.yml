@@ -11,10 +11,6 @@ on:
 permissions:
   contents: write
 
-env:
-  # the libkpnp release the engine is built with: the same tag as build.yml's KPNP_REF
-  KPNP_REF: v0.3.1
-
 jobs:
   installer:
     name: Windows installer
@@ -33,6 +29,14 @@ jobs:
             throw "the SDL3 archive's SHA-256 is not the pinned one"
           }
           Expand-Archive $archive -DestinationPath deps
+
+      # read the libkpnp tag from build.yml's KPNP_REF, the one place it is set, into this job's KPNP_REF
+      - name: libkpnp tag
+        shell: pwsh
+        run: |
+          $line = Select-String -Path .github/workflows/build.yml -Pattern '^\s*KPNP_REF:\s*(\S+)'
+          if (-not $line) { throw 'KPNP_REF not found in .github/workflows/build.yml' }
+          "KPNP_REF=$($line.Matches[0].Groups[1].Value)" >> $env:GITHUB_ENV
 
       # as in build.yml: libkpnp at KPNP_REF, built into both engines (KP_KPNP_DIR, cmake/kpnp.cmake)
       - uses: actions/checkout@v4
