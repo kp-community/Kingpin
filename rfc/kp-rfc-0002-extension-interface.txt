@@ -357,11 +357,10 @@ Table of Contents
       new draft number, and a draft number is never reused.  For this
       rule a release is a tagged release or release candidate of a
       provider, or of a client or server for a name carried in KPNP
-      HELLO; play-test builds are not releases.
-      Appending to a growing table (Section 4.2) is not a change in
-      this sense.  An addition that only its users observe MAY instead
-      take a draft name of its own, leaving the first name's contract
-      as it was.
+      HELLO; play-test builds are not releases.  Appending to a
+      growing table (Section 4.2) is not a change in this sense.  An
+      addition that only its users observe MAY instead take a draft
+      name of its own, leaving the first name's contract as it was.
 
    final:  The contract is frozen under its final name.  An extension
       becomes final only when the conformance probe passes on both the
