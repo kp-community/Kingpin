@@ -19,6 +19,7 @@ from scenes.common import caption, room, scene
 @scene(
     "picture",
     [1, 2],
+    differ=[(1, 2, (192, 32, 640, 480))],
     counts={
         1: {"batched": 0, "immediate": 3, "style": 3},
         2: {"batched": 1, "draws": 1, "immediate": 0, "style": 0},

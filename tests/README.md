@@ -21,6 +21,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
 | `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py` and `visgrid.py` make the maps of the `world` group |
 | `replay/test_bsp.py` | the generator's trigger models (`two_rooms(triggers=, entities=)`) read back from the file (CTest `replay.bsp`, label `selftest`) |
+| `replay/drawpaths_check.py`, `replay/refsource.py`, `replay/test_drawpaths.py` | the draw-path map's check against the renderer's sources, and its tests (see "The draw-path map") |
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
 | `replay/scenes/__init__.py` | the runner's side: the scene list, `load()` (finds and imports every scene file) and `build()` |
 | `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
@@ -114,6 +115,10 @@ they show as skipped, as they do in CI, which has no game data.
 | survive | the scene plays to the end with exit code 0 (the picture is not compared) |
 | refuse | the renderer prints the documented refusal and the scene goes on |
 | drop | the renderer ends a call with the recorded `ERR_DROP` and the scene goes on |
+
+A picture scene can also name pairs of shots that must be equal (`same=`) or must differ (`differ=`), in the whole frame
+or in a region (see "Adding a scene"). They are checked before its hashes are compared or written, so a picture that
+should change and does not cannot be blessed: a failing `differ` refuses the bless.
 
 `kpreplay` also compares each return value with the recorded one: a difference fails the scene whatever it expects.
 The entity pose calls are the exception: what `ModelPosePoints` and `SetModelPoseBinding` give is the renderer's and is
@@ -229,7 +234,13 @@ A picture scene can also check what the renderer says about the frames, besides 
 VALUE}}` the renderer's frame-trace counters of a world frame (FRAME counts world frames from 1 after each
 `BeginRegistration`, as `shots` does; the names are `COUNTERS` in `run.py`: `batched`, `draws`, `immediate`, `style`,
 `uploads`, `shader`, `shader_entity`, `overlay`), `logs=[TEXT, ...]` lines that the replay log must hold, in this order,
-and `same=[(A, B), ...]` pairs of shots whose pictures must be equal. The counts are written in the scene as numbers
+`same=[(A, B), ...]` pairs of shots whose pictures must be equal, and `differ=[(A, B), ...]` pairs that must differ.
+Either takes a region as a third item, `(A, B, (x0, y0, x1, y1))` in pixels from the top left: `same` then holds when
+every whole 32 x 32 tile inside it is equal, `differ` when at least one is not. A region is for a frame in which
+something else moves; otherwise the pair compares whole frames. A `differ` pair with a public issue number as its fourth
+item, `(A, B, region or None, "#123")`, is a known failure: it passes while the two are equal, and fails with "fixed:
+remove the issue mark #123" once they differ. The tile hash is 16 bits, so a region `same` misses a real difference in
+one tile once in 65,536. The counts are written in the scene as numbers
 worked out from what the map holds and the rule of the renderer the scene is about, with the working in its docstring; a
 scene whose counts are not worked out says nothing about the renderer. A scene with `counts` makes the renderer write its
 frame trace (`r_frametrace`, set in the recording before the first frame, and it only reads); the renderer cuts a path at
@@ -263,6 +274,68 @@ scene's (its play in the same run, else its hash file).
 The next build picks the scene up (CMake configures again and makes its test); `ctest` alone does not. `run.py` refuses
 a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder
 without `__init__.py`, one without a `@scene` function of its name, or one whose name another scene has.
+
+## The draw-path map
+
+The renderer draws a face by one of several paths, chosen by its surface flags, by the entity that draws it and by
+settings: the opaque pass with two texture units, alpha-tested fences, the translucent chain, warped faces, the world
+shader, the single-texture path. A picture scene only pins what it draws. A path that no scene reaches is not tested,
+and a picture that should change between two shots, but does not, can still be blessed. The draw-path map
+(`replay/gen/drawpaths.py`) names the paths and holds each one to an assertion:
+
+- `KINDS`: every surface kind, each a panel on a wall of 24 (`gen_kinds`, made by `gen/kindwall.py`), still or animated
+  through two pictures of different colours. A face's pictures follow the world's frame (twice the time) or its
+  entity's frame; Quake II's translucent faces keep their first picture, and `SURF_FLOWING` scrolls warped faces only.
+- `DRAWERS`: the world, the board (inline model `*1`, the same panels drawn as an entity: plain, `RF_TRANSLUCENT` and
+  `RF2_SURF_ALPHA`) and four alias models (`ALIAS_MODELS`: opaque, translucent, alpha-tested, lerping) over a floor
+  patch with light style 1.
+- `SETTINGS`: one factor against the defaults each (fog, `gl_ext_multitexture 0`, `r_worldshader 1`, a map overlay,
+  bloom), each with what proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must
+  differ. A setting says why it leaves out a drawer or the dynamic lights.
+- The scenes `drawpaths_<setting>` (`replay/scenes/drawpaths/`) play each drawer's shots: a warm-up, then one change at a
+  time (the animation's frame, the time, light style 1, a dynamic light in front of each panel). `drawpaths.plan()`
+  gives the shots and `drawpaths.assertions()` the `differ` and `same` of every panel between two shots: a panel must
+  change when what changed alters it, and must not otherwise.
+- `drawpaths_switches` proves the renderer's picture cvars (`gen/drawcvars.py`). For each base of `SWITCH_BASES` (the
+  wall; the wall with the frame cleared first; the wall with bloom; the alias models; the lit alias models; the wall
+  under a screen blend and a 2D picture) it plays the base's shot, then one shot per cvar with that cvar alone changed,
+  which must differ from the base's, then the base's shot again, which must equal it.
+- `KNOWN`, and a cvar row's issue: a failure that has a public issue. Its pairs are expected to be equal until the issue
+  is fixed, and the scene fails once they differ (see "Adding a scene").
+
+Each cvar the renderer registers has a row in `gen/drawcvars.py` with one role: `picture` (it changes what a frame
+draws; a shot of `drawpaths_switches` or a scene that sets it proves it), `setting` (a row of `SETTINGS`), `load` (read
+only when a map, model or image loads or the video restarts; not asserted), `outside` (it changes the picture only with
+content the generated maps lack; not asserted), `output`, `diagnostic`, `unused` or `engine`.
+
+`python tests\replay\drawpaths_check.py check` (CTest `replay.drawpaths`) holds the map against the renderer's sources,
+read as text (`replay/refsource.py`), and fails when:
+
+| Failure | What to do |
+|---|---|
+| a `SURF_` flag that a `ref_gl/*.c` file reads is in no kind and no `FLAG_ROLES` row | add a kind to `KINDS`, or a row that says why no panel is needed and which scene draws it |
+| an `RF_` / `RF2_` flag that is read is in no drawer and no `ENTITY_FLAG_ROLES` row | the same, with `DRAWERS`, `ALIAS_MODELS` or `ENTITY_FLAG_ROLES` |
+| a face's picture is taken without the animation | add the function to `PICTURE_PICKS` with the reason, or draw through `R_TextureAnimation` |
+| a cvar the renderer registers has no row in `drawcvars.CVARS`, two of its registrations disagree, or its row's default is not the registered one | give it its role and the registered default |
+| a `picture` cvar has no proof, or its proof scene is missing, has no `differ` or does not set it | add a shot to `drawpaths_switches` or name the scene that sets it |
+| a `setting` cvar that no `SETTINGS` row sets, or a setting's cvar whose role is not `setting` | make the role and the table agree |
+| "review the draw-path map's setting": a setting's cvar is gone, its default changed, or a value it sets changes nothing | check that the setting still means what its scene draws, then update the rows |
+| a setting without a proof, or whose `proof.toggle` is not one of its toggles | give it a log line, a counter or a toggle |
+| a `drawpaths_*` scene does not declare what `drawpaths.assertions()` and `drawpaths.proof()` give it, or is no setting's | make the scene take them, or add its setting |
+| an issue mark is not filed (`#?`) or not `#<number>` | file the issue and put its number in the row or in `KNOWN` |
+| a row names a flag, cvar, function or scene that is gone | remove the row |
+
+A composite define (`SURF_SEE_THROUGH`, `SURF_HIDDEN`, `RF_SHELL_MASK`) counts as a read of its members; a kind covers
+a flag by name (the map's texinfo flags that `ref_gl/gl_model.h` defines are listed in `RENDERER_TEXINFO_FLAGS`).
+`python tests\replay\drawpaths_check.py table` prints the map: each cell (subject, drawer, setting, change) with its
+scene, shots and status: asserted, known (with its issue), drawn (its hash alone holds it, with the reason) or n/a
+(with the reason); then the flag roles, the picture picks and the cvar rows. `replay/test_drawpaths.py` (CTest
+`replay.drawpaths_selftest`) tests the check's rules, and that every setting, drawer and subject has a cell or a reason.
+
+A new kind, drawer, setting or switch changes the drawpaths scenes' frames: bless them (see "When a picture changes").
+The map does not see a path chosen by something other than a flag, a cvar or a picture pick (a property of a picture, a
+`.props` key, a model format), pairs of non-default settings, chains of more than two pictures, real drivers, or
+sprites, beams, particles and 2D, which have their own scenes.
 
 ## The world limits
 

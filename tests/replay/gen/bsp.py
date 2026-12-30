@@ -21,7 +21,9 @@ from dataclasses import dataclass
 from gen.formats import RGB, Point, Vec
 
 SURF_LIGHT, SURF_SKY, SURF_WARP, SURF_TRANS33, SURF_TRANS66 = 1, 4, 8, 0x10, 0x20
+SURF_FLOWING, SURF_SPECULAR = 0x40, 0x400
 SURF_ALPHA = 0x1000
+SURF_REFLECT_WEAK, SURF_REFLECT_STRONG, SURF_REFLECT_FAKE = 0x4000, 0x8000, 0x10000000
 SURF_BAKED_LIGHT = 0x10000  # the map author's flag: a translucent face keeps the light the map was compiled with
 CONTENTS_SOLID, CONTENTS_WATER = 1, 32
 STYLE_NONE = 255
@@ -297,11 +299,13 @@ def bspx_directory(start: int, lumps: Sequence[tuple[bytes, bytes]]) -> bytes:
 Wall = tuple[int, float, bool, Sequence[int]]
 
 
-def _chain(b: Bsp, walls: Sequence[Wall], leaf_of: int, box: tuple[Vec, Vec]) -> int:
-    """walls: [(axis, dist, room_on_front, face numbers)]; returns the first node"""
+def wall_chain(b: Bsp, walls: Sequence[Wall], inside: int, box: tuple[Vec, Vec]) -> int:
+    """a chain of nodes, one per wall (axis, dist, room_on_front, face numbers), each with the solid leaf 0 on its
+    outside and the next node on its inside, the last one leading to inside (a node, or -(leaf + 1)); box: their
+    bounds. Returns the first node"""
     nodes = [b.node(ax, d, box[0], box[1], fs) for ax, d, _, fs in walls]
     for k, (_, _, front, _) in enumerate(walls):
-        nxt = nodes[k + 1] if k + 1 < len(nodes) else leaf_of
+        nxt = nodes[k + 1] if k + 1 < len(nodes) else inside
         b.nodes[nodes[k]].children = [nxt, -1] if front else [-1, nxt]
     return nodes[0]
 
@@ -325,7 +329,7 @@ def _room_a(b: Bsp, tex: Callable[[str], str], light: RGB, styles: Styles, share
         (1, 0, True, fa["y0"]),
         (1, w, False, fa["y1"]),
     ]
-    return _chain(b, walls, -(leaf_a + 1), ((0, 0, 0), (256, 256, 128)))
+    return wall_chain(b, walls, -(leaf_a + 1), ((0, 0, 0), (256, 256, 128)))
 
 
 def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int], *, sky: bool, water: bool) -> int:
@@ -370,7 +374,7 @@ def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int]
         (1, 0, True, fb["y0"]),
         (1, w, False, fb["y1"]),
     ]
-    return _chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
+    return wall_chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
 
 
 # the door's kinds (two_rooms): the texture of its faces and their flags
@@ -600,7 +604,7 @@ def _box_chain(b: Bsp, fa: dict[str, list[int]], x0: float, x1: float, target: i
     -(leaf + 1)); returns its first node"""
     dist = {"floor": 0, "ceil": ROOM_HEIGHT, "x0": x0, "x1": x1, "y0": 0, "y1": ROOM_SIZE}
     walls: list[Wall] = [(ROOM_WALLS[n][0], dist[n], ROOM_WALLS[n][1], fs) for n, fs in fa.items()]
-    return _chain(b, walls, target, ((x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT)))
+    return wall_chain(b, walls, target, ((x0, 0, 0), (x1, ROOM_SIZE, ROOM_HEIGHT)))
 
 
 def _new_map(x1: float) -> Bsp:

@@ -14,7 +14,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", "marked")
+@scene("picture", "marked", differ=[(1, 2, (224, 256, 416, 352))])
 def models_hires_overlay(s: Scene) -> None:
     """a hires/ model drawn in place of its original with r_hires 1, then the original after r_hires 0 and a video
     restart; each value is set before the library loads, as the renderer reads r_hires when it starts"""

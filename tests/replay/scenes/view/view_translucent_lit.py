@@ -14,7 +14,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 3])
+@scene("picture", [1, 2, 3], differ=[(1, 2, (576, 32, 640, 192)), (1, 3, (416, 96, 512, 192))])
 def view_translucent_lit(s: Scene) -> None:
     """the window pane (translucent, with a lightmap): at the texture's own brightness, then lit by a dynamic light
     in room A, then with a red-yellow light painted on it"""

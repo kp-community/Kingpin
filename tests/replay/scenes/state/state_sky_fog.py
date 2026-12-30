@@ -12,10 +12,10 @@
 # See the GNU General Public License for more details.
 
 from gen.scene import Scene, View
-from scenes.common import EYE, caption, room, scene
+from scenes.common import BELOW_CAPTION, EYE, caption, room, scene
 
 
-@scene("picture", [1, 2])
+@scene("picture", [1, 2], differ=[(1, 2, BELOW_CAPTION)])
 def state_sky_fog(s: Scene) -> None:
     """SetSky to the second sky between frames, and the fog of SetEnvironmentMap"""
     room(s)

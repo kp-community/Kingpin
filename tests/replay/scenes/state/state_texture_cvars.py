@@ -11,10 +11,10 @@
 #
 # See the GNU General Public License for more details.
 from gen.scene import Scene, View
-from scenes.common import caption, room, scene
+from scenes.common import BELOW_CAPTION, caption, room, scene
 
 
-@scene("picture", "marked")
+@scene("picture", "marked", differ=[(1, 2, BELOW_CAPTION), (1, 3, BELOW_CAPTION)])
 def state_texture_cvars(s: Scene) -> None:
     """gl_texturemode GL_NEAREST between frames, then gl_picmip 2 at a video restart, on a near wall; the texture
     cvars are set and the library loaded again before the first frame, so the first textures are made with them"""

@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 
 from gen.formats import Vec
 from gen.scene import Entity, Scene, View, q, vec
-from scenes import SCENES, Api, Build, Counts, Expect, Game, SceneSpec, Shots
+from scenes import SCENES, TILE, Api, Build, Counts, DifferPair, Expect, Game, Rect, SamePair, SceneSpec, Shots
 
 RF_MINLIGHT, RF_WEAPONMODEL, RF_FULLBRIGHT, RF_DEPTHHACK, RF_TRANSLUCENT, RF_BEAM, RF_GLOW = 1, 4, 8, 16, 32, 128, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE, RF_DIMLIGHT = 1024, 2048, 4096, 1 << 16
@@ -25,6 +25,9 @@ RF2_MODULUS_FRAME, RF2_SURF_ALPHA, RF2_DIR_LIGHTS, RF2_PASSALPHA, RF2_PASSLIGHT 
 
 EYE: View = {"org": (40, 128, 56), "ang": (10, 0, 0)}  # room A, looking at the shared wall (doorway, window, room B)
 # seen from EYE, +y is to the left: a row of entities reads left to right as y falls
+CAPTION_HEIGHT = 12  # the caption's dark band, in pixels (caption())
+BELOW_CAPTION: Rect = (0, TILE, 640, 480)  # the whole frame but the top tile row, where the caption is
+NO_FOG = "0 0,0,0 0 0,0,0"  # SetEnvironmentMap's arguments for a map without fog
 
 
 def scene(
@@ -37,18 +40,13 @@ def scene(
     refuses: str = "",
     counts: Counts | None = None,
     logs: Sequence[str] = (),
-    same: Sequence[tuple[int, int]] = (),
+    same: Sequence[SamePair] = (),
     same_as: str = "",
+    differ: Sequence[DifferPair] = (),
 ) -> Callable[[Build], Build]:
-    """shots: world frame numbers (counted from 1 after each BeginRegistration), or "marked": the frames
-    the scene marks (shot=True), counted over every EndFrame (kpreplay --count-all). The scene's group is the folder
-    its file is in, and its name is the file's. game: the data the scene draws (generated, or the Kingpin 1.21 data);
-    api: the entry point the engine connects through (GetRefAPIEx, or GetRefAPI as the original engine);
-    refuses: the refusal a picture scene expects, as its log says it (a picture scene whose log has a refusal it does
-    not name fails). counts: per world frame, the frame-trace counters the renderer must show (run.py's COUNTERS names
-    them); logs: lines the renderer's log must hold, in this order; same: pairs of shots whose pictures must be equal;
-    same_as: another picture scene, played before this one (by group, then name), whose frames this one's must equal,
-    size and picture (a play or bless whose frames differ from it fails)"""
+    """registers the function as a scene: its name is its file's and its group the folder's. shots: world frame
+    numbers, or "marked" for the frames the scene marks (shot=True). tests/README.md, "Adding a scene", says what the
+    other arguments do"""
 
     def wrap(fn: Build) -> Build:
         match fn.__module__.split("."):
@@ -66,7 +64,23 @@ def scene(
         marked = shots if isinstance(shots, str) else list(shots)
         doc = (fn.__doc__ or "").strip()
         SCENES.append(
-            SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, doc, counts or {}, logs, same, same_as)
+            SceneSpec(
+                name,
+                group,
+                expect,
+                marked,
+                caps,
+                game,
+                api,
+                refuses,
+                fn,
+                doc,
+                counts or {},
+                logs,
+                same,
+                same_as,
+                differ,
+            )
         )
         return fn
 
@@ -128,7 +142,7 @@ def caption(text: str, *, bottom: bool = False) -> list[str]:
     """what to look for in the picture: the console font's characters centred on a dark band at the top of the screen
     (or at the bottom, for the 2D scenes), drawn after the view"""
     y = 466 if bottom else 2
-    return [f"DrawFillRGBAlpha 0 {y - 2} 640 12 0 0 0 0.6", *chars((640 - 8 * len(text)) // 2, y, text)]
+    return [f"DrawFillRGBAlpha 0 {y - 2} 640 {CAPTION_HEIGHT} 0 0 0 0.6", *chars((640 - 8 * len(text)) // 2, y, text)]
 
 
 def view_weapon(model: str) -> Entity:
@@ -161,10 +175,11 @@ def grid(
 KPDM1_STREET: View = {"org": (-328, 1384, 302), "ang": (5, 0, 0)}  # kpdm1's player start: the street, looking east
 
 
-def map_end(s: Scene, sky: str) -> None:
-    """the end of a map's registration as the engine does it: the sky, the fog (none) and EndRegistration"""
+def map_end(s: Scene, sky: str, fog: str = NO_FOG) -> None:
+    """the end of a map's registration as the engine does it: the sky, the fog (SetEnvironmentMap's arguments; by
+    default none) and EndRegistration"""
     s.sky(sky)
-    s.x("SetEnvironmentMap 0 0,0,0 0 0,0,0")
+    s.x(f"SetEnvironmentMap {fog}")
     s.end()
 
 

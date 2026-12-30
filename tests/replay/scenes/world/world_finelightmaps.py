@@ -15,7 +15,7 @@ from collections.abc import Sequence
 
 from gen.bspxlight import FINE_MODELS
 from gen.scene import Entity, Light, Lightpaint, Scene
-from scenes.common import EYE, RF2_DIR_LIGHTS, caption, room, scene
+from scenes.common import BELOW_CAPTION, EYE, RF2_DIR_LIGHTS, caption, room, scene
 
 TWOBOX = "models/gen/twobox.mdx"
 PATHS = (("0", "fixed-function path"), ("1", "world shader"))  # r_worldshader, and how a caption names it
@@ -72,6 +72,7 @@ def _light_and_paint(s: Scene, mapname: str, light: str, paint: str) -> None:
     "picture",
     "marked",
     same=[(3, 5), (4, 6), *((k, k + 6) for k in range(11, 17))],
+    differ=[(1, 3, BELOW_CAPTION), (2, 4, BELOW_CAPTION)],
 )
 def world_finelightmaps(s: Scene) -> None:
     """fine lightmaps (BSPX DECOUPLED_LM) in a room of the maps of gen/bspxlight.py fine_maps(), two models standing on

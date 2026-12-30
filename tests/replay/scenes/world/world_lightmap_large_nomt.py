@@ -18,7 +18,7 @@ HALF = {1: (0.5, 0.5, 0.5)}  # style 1, an animated style, at half
 LIGHT = ((20.0, 24.0, 24.0), (1.0, 0.5, 0.5), 45.0)  # in front of the wide tile, which is the top left cell
 
 
-@scene("picture", [1, 2, 3])
+@scene("picture", [1, 2, 3], differ=[(2, 3, (0, 32, 256, 224))])
 def world_lightmap_large_nomt(s: Scene) -> None:
     """the map of world_lightmap_large without multitexture: its lightmaps are blended from the page's chain; with an
     animated style changed every tile is built into the dynamic page, which is as large as the others (256 x 256), and

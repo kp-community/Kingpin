@@ -15,7 +15,7 @@ from gen.scene import IDENTITY, RPOSE_HANDLE, Entity, PoseRequest, Scene, turn
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2, 4])
+@scene("picture", [2, 4], differ=[(2, 4, (128, 256, 288, 352))])
 def pose_binding(s: Scene) -> None:
     """a round model posed with its second piece turned 40 degrees: unbound, all its points go with piece 0 and it
     stays as it is; then, after a binding with a stale handle and one with the wrong point count are refused (the

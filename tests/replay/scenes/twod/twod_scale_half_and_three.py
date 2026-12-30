@@ -14,8 +14,12 @@
 from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
+# the tiles of the panel and the letters at scale 1; elsewhere the frame changes between shots (the room's water, and
+# the caption at the bottom)
+PANEL = (0, 32, 128, 64)
 
-@scene("picture", [1, 2, 3])
+
+@scene("picture", [1, 2, 3], same=[(1, 3, PANEL)], differ=[(1, 2, PANEL)])
 def twod_scale_half_and_three(s: Scene) -> None:
     """Set2DScale 0.5 (drawn as 1), then 3, then nothing: the scale is back to 1 in the next frame"""
     room(s, pics=["/pics/gen_panel.tga"])

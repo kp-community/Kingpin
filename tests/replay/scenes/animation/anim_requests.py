@@ -15,7 +15,7 @@ from gen.scene import AnimRequest, Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2, 4])
+@scene("picture", [2, 4], differ=[(2, 4, (256, 256, 384, 384))])
 def anim_requests(s: Scene) -> None:
     """ModelAnimDef of anim.frames and two-sample requests on entity_t.anim (the idle and walk poses blended 75:25,
     then 25:75), between the two poses drawn as plain entities"""

@@ -13,7 +13,7 @@
 
 from gen.scene import Scene
 from gen.visgrid import eye
-from scenes.common import caption, room, scene
+from scenes.common import BELOW_CAPTION, caption, room, scene
 
 BARS = "bars Z A B C D, left to right"
 
@@ -34,6 +34,7 @@ BARS = "bars Z A B C D, left to right"
         10: {"batched": 5, "draws": 5, "immediate": 0, "style": 0},
     },
     logs=["world vertex buffer: 5 surfaces, 20 vertices"],
+    differ=[(1, 7, BELOW_CAPTION), (1, 8, BELOW_CAPTION)],
 )
 def world_vis_65536(s: Scene) -> None:
     """a map of 65,536 leaves and 65,536 clusters (rows of 8,192 bytes), the most a map has, and five bars that are

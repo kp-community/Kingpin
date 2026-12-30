@@ -34,7 +34,7 @@ def gamma_frame(s: Scene, text: str) -> None:
     s.frame(UP_TO_SKY, twod=twod, shot=True)
 
 
-@scene("picture", "marked")
+@scene("picture", "marked", same=[(1, 2)])
 def state_gamma_intensity(s: Scene) -> None:
     """vid_gamma 0.5 and intensity 2 at a video restart; then vid_gamma 0.25 and intensity 4, which the renderer
     limits to the same 0.5 and 2, so the second picture is the first"""

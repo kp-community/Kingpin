@@ -103,6 +103,20 @@ def checker(w: int, h: int, c0: RGB, c1: RGB, *, cell: int = 8, alpha: int = 255
     return [(*(c0 if ((x // cell) + (y // cell)) & 1 else c1), alpha) for y in range(h) for x in range(w)]
 
 
+def fence(*, border: bool, wire_colour: RGBA = (170, 175, 190, 255)) -> bytes:
+    """a wire fence texture: a diagonal mesh of opaque wire on a transparent ground, with a frame of opaque texels
+    around the edge, or (border) with the edge transparent all round"""
+    size, frame, width = 64, 2, 3  # the texture's size, the frame's width and the wire's, in texels
+    px = []
+    for y in range(size):
+        for x in range(size):
+            edge = min(x, y) < frame or max(x, y) >= size - frame
+            wire = (x + y) % 16 < width or (x - y) % 16 < width
+            opaque = wire and not edge if border else wire or edge
+            px.append(wire_colour if opaque else (60, 60, 60, 0))
+    return tga(size, size, px)
+
+
 # 5 x 7 glyphs for the captions: each row a 5-bit number, the leftmost column the highest bit
 GLYPHS = {
     "0": "0e 11 13 15 19 11 0e",

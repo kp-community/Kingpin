@@ -14,7 +14,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 3])
+@scene("picture", [1, 2, 3], differ=[(1, 2, (0, 64, 256, 192)), (1, 3, (64, 128, 288, 192))])
 def view_translucent_panes(s: Scene) -> None:
     """the shared wall's translucent panes, seen from room A: the window (right) and left of the doorway a plain pane,
     both lit from the texture's own brightness, and a pane with the map author's baked-light flag (lit from the map's

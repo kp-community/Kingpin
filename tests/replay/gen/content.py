@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, limits, overlay, tiles
+from gen import bsp, bspxlight, formats, kindwall, limits, overlay, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -75,20 +75,6 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     write(root, "default.cfg", b"set crosshair 1\n")
 
 
-def fence(*, border: bool, wire_colour: formats.RGBA = (170, 175, 190, 255)) -> bytes:
-    """a wire fence texture: a diagonal mesh of opaque wire on a transparent ground, with a frame of opaque texels
-    around the edge, or (border) with the edge transparent all round"""
-    size, frame, width = 64, 2, 3  # the texture's size, the frame's width and the wire's, in texels
-    px = []
-    for y in range(size):
-        for x in range(size):
-            edge = min(x, y) < frame or max(x, y) >= size - frame
-            wire = (x + y) % 16 < width or (x - y) % 16 < width
-            opaque = wire and not edge if border else wire or edge
-            px.append(wire_colour if opaque else (60, 60, 60, 0))
-    return formats.tga(size, size, px)
-
-
 def _textures(root: Path, ts: str, tint: RGB) -> None:
     """a texture set and its sky, the colours moved by tint"""
 
@@ -101,10 +87,10 @@ def _textures(root: Path, ts: str, tint: RGB) -> None:
     write(root, f"textures/{ts}/door.tga", texture(c(140, 90, 40), c(100, 60, 30), cell=4))
     write(root, f"textures/{ts}/water.tga", texture(c(40, 80, 160), c(60, 110, 190), cell=16))
     write(root, f"textures/{ts}/glass.tga", texture(c(180, 220, 230), c(150, 200, 210), cell=32))
-    write(root, f"textures/{ts}/fence.tga", fence(border=False))
-    write(root, f"textures/{ts}/fenceb.tga", fence(border=True))
+    write(root, f"textures/{ts}/fence.tga", formats.fence(border=False))
+    write(root, f"textures/{ts}/fenceb.tga", formats.fence(border=True))
     # the second picture of an animated fence (gen_fenceanim): red wire
-    write(root, f"textures/{ts}/fenceb2.tga", fence(border=True, wire_colour=(220, 40, 30, 255)))
+    write(root, f"textures/{ts}/fenceb2.tga", formats.fence(border=True, wire_colour=(220, 40, 30, 255)))
     write(root, f"textures/{ts}/sky.tga", texture(c(100, 140, 220), c(100, 140, 220)))
     for k, suf in enumerate(("rt", "bk", "lf", "ft", "up", "dn")):
         sky = texture(c(60 + 25 * k, 110, 200 - 20 * k), c(90 + 25 * k, 140, 230 - 20 * k), cell=32)
@@ -169,6 +155,8 @@ def _world(root: Path) -> None:
     _overlays(root)
     _images(root)
     _limits(root)
+    for rel, data in kindwall.files().items():
+        write(root, rel, data)
 
 
 def _limits(root: Path) -> None:
