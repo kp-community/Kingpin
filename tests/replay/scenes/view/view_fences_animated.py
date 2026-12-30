@@ -15,10 +15,16 @@ from gen.scene import Entity, Scene, View
 from scenes.common import caption, room, scene
 
 FENCES: View = {"org": (120, 176, 48), "ang": (0, 0, 0)}  # room A, facing the fence door and the shared wall's fences
-FENCE_AREA = (320, 64, 576, 192)  # where the door and the last fence are drawn
+DOOR = (352, 320, 544, 384)  # the door's lower part
+WALL_FENCE = (128, 192, 224, 256)  # the wall's last fence, above the band the water moves in
 
 
-@scene("picture", [1, 2, 3], differ=[(1, 2, FENCE_AREA), (2, 3, FENCE_AREA), (1, 3, FENCE_AREA)])
+@scene(
+    "picture",
+    [1, 2, 3],
+    same=[(1, 3, DOOR), (1, 2, WALL_FENCE)],
+    differ=[(1, 2, DOOR), (2, 3, DOOR), (2, 3, WALL_FENCE), (1, 3, WALL_FENCE)],
+)
 def view_fences_animated(s: Scene) -> None:
     """gen_fenceanim: the door (inline model *1) and the last fence of the shared wall have a transparent border, so
     they are drawn with the translucent faces. Their texture is an animation of two pictures: grey wire, then red wire.

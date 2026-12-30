@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2], differ=[(1, 2, (0, 12, 640, 480))])
+@scene("picture", [1, 2], differ=[(1, 2, (0, 448, 640, 480))])
 def limits_lists_full(s: Scene) -> None:
     """weather particles at 6000, light flares at 64 and lightpaints at 32 (the engine's caps of the Kingpin lists),
     with every light style at 2, then at 0"""

@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2])
+@scene("picture", [1, 2], differ=[(1, 2, (256, 96, 384, 192))])
 def view_areabits(s: Scene) -> None:
     """area visibility: only room A's area set (room B not drawn through the doorway), then no areabits (every area)"""
     room(s, pics=["/pics/gen_back.tga"])

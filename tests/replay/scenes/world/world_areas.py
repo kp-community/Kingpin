@@ -12,7 +12,7 @@
 # See the GNU General Public License for more details.
 
 from gen.scene import Scene, View
-from scenes.common import caption, room, scene
+from scenes.common import BELOW_CAPTION, caption, room, scene
 
 REFEX_HOST_ENTITY_ANIM, REFEX_HOST_AREABYTES = 1, 8
 
@@ -35,13 +35,15 @@ def bits(length: int) -> str:
     "picture",
     [1, 2, 3],
     caps=REFEX_HOST_ENTITY_ANIM | REFEX_HOST_AREABYTES,
-    differ=[(1, 3, (0, 12, 640, 480)), (2, 3, (0, 12, 640, 480))],
+    same=[(1, 2, BELOW_CAPTION)],
+    differ=[(1, 3, BELOW_CAPTION), (2, 3, BELOW_CAPTION)],
 )
 def world_areas(s: Scene) -> None:
     """gen_areas, 3,000 areas, from room 2,030 down the row of doorways (the walls nearer than the near plane are not
     drawn): every area drawn without area bits; with the 255 bytes a frame of protocol 32 carries and the eye's area
     alone set, the rooms 2,031 to 2,038 (areas 2,032 to 2,039) are culled and from room 2,039 (area 2,040, past the
-    run) on they are drawn; with the whole run of 376 bytes, every other room is culled"""
+    run) on they are drawn; with the whole run of 376 bytes, every other room is culled. The culled rooms 2,031 to 2,038
+    cannot show from this view, so the first two pictures are the same"""
     room(s, "gen_areas", pics=["/pics/gen_back.tga"])
     back = ['DrawStretchPic 0 0 640 480 "/pics/gen_back.tga"']
     s.frame(ROOM_2030, areabits=None, extra_calls=back, twod=caption("no area bits: every room"))

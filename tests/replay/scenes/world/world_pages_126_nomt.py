@@ -13,12 +13,12 @@
 
 from gen.scene import Scene
 from gen.tiles import VIEW
-from scenes.common import caption, room, scene
+from scenes.common import BELOW_CAPTION, caption, room, scene
 
 HALF = {1: (0.5, 0.5, 0.5)}  # style 1, an animated style, at half
 
 
-@scene("picture", [1, 2, 3, 4])
+@scene("picture", [1, 2, 3, 4], differ=[(2, 3, BELOW_CAPTION)])
 def world_pages_126_nomt(s: Scene) -> None:
     """the 4,032-tile map of 126 lightmap pages without multitexture: every tile's lightmap is blended from its page's
     chain (126 chains); with an animated style changed every tile is built into the dynamic page, which fills 126

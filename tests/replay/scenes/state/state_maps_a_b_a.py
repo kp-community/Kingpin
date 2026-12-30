@@ -14,12 +14,15 @@
 from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
+LEFT = (0, 32, 256, 480)  # either side of the model, clear of the caption
+RIGHT = (384, 32, 640, 480)
+
 
 @scene(
     "picture",
     "marked",
-    same=[(1, 3, (0, 12, 256, 480)), (1, 3, (384, 12, 640, 480))],
-    differ=[(1, 2, (0, 12, 640, 480))],
+    same=[(1, 3, LEFT), (1, 3, RIGHT)],
+    differ=[(1, 2, LEFT), (1, 2, RIGHT)],
 )
 def state_maps_a_b_a(s: Scene) -> None:
     """map A, map B, map A again: registration reuses and frees models and images across maps (each map one world

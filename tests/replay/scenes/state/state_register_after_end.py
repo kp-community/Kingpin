@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2])
+@scene("picture", [1, 2], differ=[(1, 2, (256, 288, 384, 352))])
 def state_register_after_end(s: Scene) -> None:
     """a model registered after EndRegistration and drawn in the next frame"""
     room(s)

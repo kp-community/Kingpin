@@ -17,7 +17,7 @@ from scenes.common import caption, room, scene
 FENCES: View = {"org": (150, 208, 40), "ang": (0, 0, 0)}  # room A, close to the three fences in the shared wall
 
 
-@scene("picture", [1, 2, 3])
+@scene("picture", [1, 2, 3], differ=[(1, 2, (0, 64, 480, 192)), (1, 3, (128, 192, 416, 320))])
 def view_fences(s: Scene) -> None:
     """the shared wall's three wire fences (alpha-tested, SURF_ALPHA), seen from room A: the first and the middle one
     with a frame of opaque texels, drawn with the opaque faces, the first one tile high (its texture clamped, no

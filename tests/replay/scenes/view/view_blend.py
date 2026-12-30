@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2])
+@scene("picture", [1, 2], differ=[(1, 2, (0, 448, 128, 480))])
 def view_blend(s: Scene) -> None:
     """a full-screen blend over the world view: red at 0.25, then blue at 0.75"""
     room(s)

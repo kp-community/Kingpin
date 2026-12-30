@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 3], differ=[(1, 2, (96, 192, 224, 320)), (2, 3, (96, 192, 224, 320))])
+@scene("picture", [1, 2, 3], differ=[(1, 2, (96, 224, 224, 256)), (2, 3, (96, 224, 224, 256))])
 def ent_lerp_scale(s: Scene) -> None:
     """frame interpolation (frame 0, halfway to frame 4, frame 4) at entity scales -0.5, 0 and 0.5"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])

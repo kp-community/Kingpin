@@ -12,10 +12,15 @@
 # See the GNU General Public License for more details.
 
 from gen.scene import Scene, View
-from scenes.common import EYE, caption, room, scene
+from scenes.common import BELOW_CAPTION, EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 3, 4], differ=[(1, 2, (0, 12, 640, 480)), (1, 3, (0, 12, 640, 480))])
+@scene(
+    "picture",
+    [1, 2, 3, 4],
+    same=[(1, 4, (0, 224, 640, 352))],
+    differ=[(1, 2, BELOW_CAPTION), (1, 3, BELOW_CAPTION)],
+)
 def state_texturemode_nearest(s: Scene) -> None:
     """gl_texturemode changed between frames, with gl_anisotropy at its default (16): GL_LINEAR_MIPMAP_NEAREST (the
     default, anisotropic), GL_NEAREST and GL_NEAREST_MIPMAP_NEAREST (sharp texels, no anisotropy), then back to

@@ -15,7 +15,7 @@ from gen.scene import Scene, View
 from scenes.common import EYE, caption, fov_y, room, scene
 
 
-@scene("picture", [1, 2, 3], differ=[(1, 2, (0, 352, 640, 480)), (2, 3, (0, 96, 640, 352))])
+@scene("picture", [1, 2, 3], differ=[(1, 2, (0, 32, 640, 96)), (1, 2, (0, 352, 640, 480)), (2, 3, (0, 96, 192, 352))])
 def state_lightstyles_animated(s: Scene) -> None:
     """light styles 0, 1 and 2 changed between frames: room A's walls use style 0, its floor 1 and its ceiling 2"""
     room(s)

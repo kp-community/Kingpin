@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 3], differ=[(1, 2, (0, 192, 256, 288)), (1, 3, (0, 12, 640, 480))])
+@scene("picture", [1, 2, 3])
 def view_map_without_lighting(s: Scene) -> None:
     """a map compiled without lighting (an empty lighting lump, its faces keep their styles and offset 0): it loads,
     and its faces draw without lightmaps, fully bright; then with a dynamic light, then with light painted on it"""

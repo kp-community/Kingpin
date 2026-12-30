@@ -15,7 +15,12 @@ from gen.scene import Lightpaint, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 6], differ=[(1, 2, (0, 12, 640, 480)), (2, 6, (192, 128, 384, 256))])
+@scene(
+    "picture",
+    [1, 2, 6],
+    same=[(2, 6, (384, 96, 448, 160))],
+    differ=[(1, 2, (192, 96, 288, 192)), (1, 2, (352, 96, 416, 192)), (2, 6, (192, 96, 288, 192))],
+)
 def state_lightpaint_floor(s: Scene) -> None:
     """light paint on the wall in front of room A: one patch darkens it five frames over and stays a quarter of the
     wall's own light, not black; a second patch beside it lights it (a patch is painted into the lightmap, so it
