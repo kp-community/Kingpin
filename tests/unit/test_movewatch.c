@@ -136,7 +136,7 @@ static trace_t World (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return t;
 }
 
-// the log on to level, a player in slot 2 of level 3 (Who), with a record of zeros and a wide step
+// sets the move area's log level and returns a player in slot 2 of level 3 (Who), with a zeroed record and a wide step
 static movewatch_player_t Start (int level)
 {
 	movewatch_player_t	who = Who (0xc0ffee);
@@ -165,8 +165,8 @@ static movewatch_player_t Start (int level)
 	return who;
 }
 
-// one step of the player in server frame frame from from to to (units), its velocity becoming vel; ran: which step,
-// with traces for the module's
+// one step of the player, in the given server frame, from position from to position to (units), ending with velocity
+// vel; ran: which step ran (a module's step has traces)
 static void Step (movewatch_player_t *who, int frame, const vec3_t from, const vec3_t to, const vec3_t vel,
 	movewatch_ran_t ran)
 {
@@ -388,8 +388,8 @@ static void test_stuck_foreign (void)
 	TEST_MSG ("%s", line);
 }
 
-// the widest move.stuck on the map map: the longest names, every number at its widest, the module's values and words all
-// declared, three entities in detail; its line in line
+// builds the widest move.stuck on a map named map (the longest names, every number at its widest, all the module's
+// values and words, three entities in detail) and copies its line to line
 static void Widest (const char *map, char *line, size_t size)
 {
 	movewatch_player_t			who = Start (LL_INFO);
@@ -462,8 +462,8 @@ static void test_stuck_budget (void)
 	TEST_MSG ("%d: %s", (int)strlen (line), line + strlen (line) - 200);
 }
 
-// a move.stuck longer than its line (a map name of 500 characters, as the log writes a long name whose every character it
-// escapes): cut at a field, which ends with cut=1, within the line
+// a move.stuck too long for its line (its map name is 500 characters, the length a long name reaches when the log
+// escapes every character): the text is cut at a field and ends with cut=1, within the line
 static void test_stuck_cut (void)
 {
 	char	map[501], line[4096];

@@ -468,8 +468,8 @@ void CL_ServerCommand (const char *text)
 CL_Mark_f
 
 mark [text]: writes a numbered note to the log (at most one per MARK_LOG_MSEC). In a running game it also sends every
-mark to the server as mark <n> "<text>". The text keeps printable ASCII only, '"' made '\'', up to MARK_TEXT_MAX
-characters.
+mark to the server as mark <n> "<text>". The text keeps its printable ASCII characters, up to MARK_TEXT_MAX of them,
+with each double quote changed to a single one.
 ===================
 */
 static void CL_Mark_f (void)

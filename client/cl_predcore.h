@@ -83,15 +83,16 @@ typedef struct
 	unsigned	step_time;			// when it was taken
 	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last step; written only for a hovercar on the ground or a bike
 
+	// the result of the last sent command's step (not the pending one's)
 	struct
 	{
-		int			seq;			// that command's sequence; 0: none ran
+		int			seq;			// the command's sequence number; 0: none ran
 		vec3_t		origin;			// where it ended, world units
 		vec3_t		mins, maxs;		// the box it left
 		vec3_t		velocity;		// world units a second
 		int			pm_type, mode;	// the movement type and the state record's mode it left
 		qboolean	ground;			// it ended on the ground
-	} sent;							// the result of the last sent command's step (not the pending one's)
+	} sent;
 
 	int			origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
 	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)

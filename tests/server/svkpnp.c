@@ -210,7 +210,7 @@ typedef struct
 	skopt_t			opt;
 	qboolean		entered, closing, garbled, started;
 	int				answered;			// when it was accepted
-	int				signon_next;		// the next of the commands the option signon or marks sends
+	int				expand_next;		// the next of the commands Expand sends for the option signon or marks
 	long			vis;				// the length of the last snapshot's area bits (-1: none in this level)
 	unsigned long long	sent, applied;		// the newest command given and the newest the server applied
 	short			stats[MAX_STATS];
@@ -1646,18 +1646,18 @@ static const char *const mark_commands[] =
 	"mark 23 " SK_TEN (SK_TEN ("abcdefghi ")), "MARK 24 capitals"
 };
 
-// an input file's console command that stands for commands no input file holds (what: the log line's word): the next
-// of them, until all have gone out; false: the library has no room, ask again
+// sends the commands that one console command of an input file stands for (commands no input file can hold), from the
+// next unsent one on; what is the word its log line starts with. Returns false if the library has no room: call again
 static qboolean Expand (skc_t *k, const char *what, const char *const *commands, int count)
 {
-	while (k->signon_next < count)
+	while (k->expand_next < count)
 	{
-		if (!Sent (k, what, kpnp_client_console (k->client, commands[k->signon_next])))
+		if (!Sent (k, what, kpnp_client_console (k->client, commands[k->expand_next])))
 			return false;
-		k->signon_next++;
+		k->expand_next++;
 	}
 	Logf (k, "%s sent=%d", what, count);
-	k->signon_next = 0;
+	k->expand_next = 0;
 	return true;
 }
 

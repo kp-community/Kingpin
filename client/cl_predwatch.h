@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  * Each kind is logged at most once per MOVEWATCH_LOG_MSEC; an episode whose start was skipped does not log its end.
  * It reads no client state: cl_pred.c fills a predcheck_t or a predstep_t and calls it.
  *
- * qcommon.h comes first: this header needs its types.
+ * Include qcommon.h before this header: it needs qcommon.h's types.
  */
 #ifndef CL_PREDWATCH_H
 #define CL_PREDWATCH_H
@@ -41,7 +41,7 @@ typedef struct
 typedef struct
 {
 	int			srv_frame, ack, realtime;
-	int			msec;					// its command's
+	int			msec;					// its command's time
 	vec3_t		at, mins, maxs, velocity;	// where the step ended, the box, the velocity
 	int			pm_type, mode;
 	qboolean	ground, asks;			// it ended on the ground; its command asks to move
@@ -55,12 +55,12 @@ typedef struct
 {
 	int			miss_episode;			// miss episodes opened
 	qboolean	miss_open;				// one is open
-	qboolean	miss_quiet;				// its pred.miss was not logged, nor is its pred.settled
+	qboolean	miss_quiet;				// the rate limit skipped its pred.miss, so its pred.settled is skipped too
 	int			misses, miss_max;		// its misses and the largest (len, 1/8 units)
 	int			first_frame, last_frame, first_time, last_time;	// its first and last miss: srv_frame and realtime
 	kplimit_t	miss_limit, reset_limit;
 	movewatch_stuck_t	stuck_why;		// why the open stuck episode started; MOVEWATCH_NOT_STUCK: none is open
-	qboolean	stuck_quiet;			// its move.stuck was not logged, nor is its move.free
+	qboolean	stuck_quiet;			// the rate limit skipped its move.stuck, so its move.free is skipped too
 	int			stuck_episode, stuck_steps, stuck_time;	// stuck episodes opened; the open one's steps, its start's realtime
 	vec3_t		stuck_at;				// where its first step ended
 	int			still_msec;				// command time the player has asked to move without moving

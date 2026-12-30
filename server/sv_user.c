@@ -1068,8 +1068,8 @@ static qboolean SV_MarkText (int first, char *text)
 ==================
 SV_Mark
 
-A player's mark, a note that finds a moment in the logs. Logs it (at most once per MARK_LOG_MSEC for each slot) and
-rewrites the command as mark <n> "<text>" for the game
+A player's mark: a note the player leaves so that a moment can be found in the logs. Logs it (at most once per
+MARK_LOG_MSEC for each slot) and rewrites the command as mark <n> "<text>" for the game
 ==================
 */
 static void SV_Mark (void)

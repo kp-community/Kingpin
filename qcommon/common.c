@@ -820,7 +820,7 @@ static qboolean Com_IsPasswordCvar (const char *name)
 	return Q_stristr (name, "password") != NULL;
 }
 
-// parses a whole number for log_max_mb; non-integer text or overflow returns 0 so KPLog_Configure warns
+// log_max_mb's text as a whole number; 0, which the log warns about, if the text is not one or does not fit an int
 static int Com_LogMaxMb (const char *s)
 {
 	char		*end;

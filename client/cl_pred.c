@@ -27,8 +27,8 @@ static predwatch_t	cl_predwatch;
 static int			cl_predwatch_epoch;		// the cls.epoch it was cleared for
 static int			cl_predwatch_seq;		// the command whose step it saw last
 
-// the prediction watch, or NULL while the client's movement is not a module; cleared first when a level or a connection
-// has started
+// returns the prediction watch, cleared first if the client's state was cleared since its last use; NULL while the
+// client does not predict with a module
 static predwatch_t *CL_PredWatch (void)
 {
 	if (!Movelevel_ClientRunsModule ())
@@ -42,7 +42,8 @@ static predwatch_t *CL_PredWatch (void)
 	return &cl_predwatch;
 }
 
-// gives the watch the result of a snapshot's check (predicted origin before CL_PredictCheck, delta and len)
+// gives the watch a snapshot's check: the position predicted for the acknowledged command, and CL_PredictCheck's delta
+// and len
 static void CL_WatchSnapshot (const int predicted[3], const int delta[3], int len)
 {
 	predwatch_t	*w;

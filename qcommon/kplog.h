@@ -98,7 +98,7 @@ void		KPLog_Flush (void);
 #define LOG_KEEP_DEFAULT		"debug"				// log_keep: what the ring keeps
 #define CON_LOGLEVEL_DEFAULT	"info,perf=warn,move=warn"	// con_loglevel: perf and move only in the file and the ring
 #define LOG_MAX_MB_DEFAULT		1					// log_max_mb: the file's cap in MiB for records below a warning
-#define LOG_MAX_MB_MOST			1024				// log_max_mb: the largest value accepted
+#define LOG_MAX_MB_MAX			1024				// log_max_mb: the largest value accepted
 #define KPLOG_RUN_MAX			64					// run_id: the longest identifier, in characters
 #define KPLOG_LINE_MAX			4096				// the longest text of a record, in bytes
 #define KPLOG_SECRETS			8					// the most secrets a configuration names
@@ -124,7 +124,7 @@ typedef struct
 	const char	*secrets[KPLOG_SECRETS];	// texts written as *** there (the values of the password settings)
 	int			numsecrets;
 	const char	*run;						// the run's identifier ("": none)
-	int			max_mb;						// the file's cap in MiB (1 to LOG_MAX_MB_MOST)
+	int			max_mb;						// the file's cap in MiB (1 to LOG_MAX_MB_MAX)
 } kplog_config_t;
 
 // the log takes a copy of cfg and keeps no pointer into it. A bad or over-long levels spec is warned about once and that
