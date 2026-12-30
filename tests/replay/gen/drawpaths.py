@@ -202,8 +202,8 @@ def grid_rect(k: int) -> Rect:
     return x - MARGIN, y - MARGIN, x + 2 * TILE + MARGIN, y + 2 * TILE + MARGIN
 
 
-OVERLAY_RECT: Rect = (2 * TILE, 12 * TILE + MARGIN, 18 * TILE, HEIGHT + 2 * TILE)  # below the panels, past the bottom
-OVERLAY_DEPTH = DEPTH - 4  # the overlay piece is just in front of the panels' plane
+OVERLAY_RECT: Rect = (2 * TILE, 12 * TILE + MARGIN, 18 * TILE, HEIGHT - MARGIN)  # below the panels
+OVERLAY_DEPTH = BACKING - 4  # the overlay piece is just in front of the backing wall, out of the panels' lights
 OVERLAY_SURFACES = 2  # one rectangle, two triangles, each an overlay surface of its own
 
 
