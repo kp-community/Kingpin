@@ -19,6 +19,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // kp_move_state.h: a player's movement state record, the extension "KP_DRAFT_MOVE_STATE_1" (KP-RFC 0002), provided by
 // the server.
 //
+// Community Kingpin 1.24 replaces this extension with KP_DRAFT_MOVE_1, a single extension for movement that later
+// releases add to. Wait for it before you start new work with this one.
+//
 // A server that runs a movement module (its operator's sv_movement; the module interface is qcommon/kpmovecode.h) runs
 // it in place of the engine's movement for the movement types (pm_type) the module declares, on the server and in each
 // client's prediction. A module may keep a state record: up to KP_MOVE_STATE_WORDS 32-bit words that its steps read and

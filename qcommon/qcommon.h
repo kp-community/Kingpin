@@ -32,7 +32,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // log; its major.minor (Com_VersionNumber) is the version cvar, the userinfo "ver" and the GameSpy gamever. It is set
 // here and nowhere else, except that the test host is built with its own, so that no test's hash follows this one.
 #ifndef KP_RELEASE
-#define	KP_RELEASE	"1.23.0"
+#define	KP_RELEASE	"1.23.1"
 #endif
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
