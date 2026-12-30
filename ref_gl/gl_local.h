@@ -377,7 +377,7 @@ void RW_Shutdown (void);
 void RW_Begin (void);
 qboolean RW_Add (msurface_t *surf, image_t *image, int lmtex);
 void RW_Flush (void);
-void RW_BeginEntity (void);		// brush entities through the world shader
+void RW_BeginEntity (void);		// an opaque brush entity's surfaces into buckets, drawn by its RW_Flush
 qboolean WL_Queue (msurface_t *surf, image_t *image);
 void WL_SurfaceChanged (msurface_t *s);
 qboolean RW_OverlayPathOn (void);

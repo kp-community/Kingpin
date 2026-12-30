@@ -99,6 +99,7 @@ typedef struct
 	rw_bucket_t	*buckets;			// rw_maxbuckets of them
 	int			nbuckets;
 	int			*table;				// rw_hashmask + 1 slots: bucket index + 1, 0 = empty
+	qboolean	polygon_order;		// triangles in rw_polys' order, as RW_DrawSurface draws them, not as fans from vertex 0
 } rw_set_t;
 
 static rwvariant_t	rw_var[RW_PROGS];
@@ -114,7 +115,7 @@ static model_t		*rw_model;
 static int			rw_nverts;
 
 static rw_set_t		rw_old, rw_wl, rw_wlp;	// page buckets, style buckets, and those whose texture's .props changed a value
-static int			rw_active;			// 1 = world traversal, 2 = brush entity (style buckets only)
+static int			rw_active;			// what the buckets collect: 1 = the world traversal, 2 = an opaque brush entity
 static int			rw_maxbuckets;		// the buckets of a set: one for each surface the buckets can take
 static unsigned		rw_hashshift, rw_hashmask;	// the sets' hash tables: 32 - the bits of a slot number, and the slots - 1
 static qboolean		rw_reported;		// a table of the map was found too small: reported once per map
@@ -856,37 +857,34 @@ qboolean WL_Queue (msurface_t *surf, image_t *image)
 
 /* ==================================================================================================================== */
 
+// the buckets start collecting for a traversal (active: rw_active's value); the page set of a brush entity keeps the
+// triangle order its surfaces had when they were drawn one at a time
+static void RW_Collect (int active)
+{
+	rw_active = active;
+	wl_on = WL_Mode ();
+	rw_old.nitems = 0;
+	rw_old.nbuckets = 0;
+	rw_old.polygon_order = active == 2;
+	rw_wl.nitems = 0;
+	rw_wl.nbuckets = 0;
+	rw_wlp.nitems = 0;
+	rw_wlp.nbuckets = 0;
+}
+
 // start collecting the world traversal's surfaces into buckets (none with gl_lightmap: every surface is drawn at once)
 void RW_Begin (void)
 {
 	if (rw_vbo.id && !gl_lightmap->value && rw_surfaces == r_worldmodel->surfaces)
-	{
-		rw_active = 1;
-		rw_old.nitems = 0;
-		rw_old.nbuckets = 0;
-		wl_on = WL_Mode ();
-		rw_wl.nitems = 0;
-		rw_wl.nbuckets = 0;
-		rw_wlp.nitems = 0;
-		rw_wlp.nbuckets = 0;
-	}
+		RW_Collect (1);
 }
 
-// a brush entity (door, lift): collected by the style buckets only (its other surfaces are drawn at once)
+// an opaque brush entity (door, lift): its surfaces go into buckets, drawn by RW_Flush with the entity's model matrix
 void RW_BeginEntity (void)
 {
 	if (rw_vbo.id && rw_surfaces == r_worldmodel->surfaces && !rw_active
-		&& !(currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & RF2_SURF_ALPHA) && WL_Mode ())
-	{
-		rw_active = 2;
-		wl_on = 1;
-		rw_old.nitems = 0;
-		rw_old.nbuckets = 0;
-		rw_wl.nitems = 0;
-		rw_wl.nbuckets = 0;
-		rw_wlp.nitems = 0;
-		rw_wlp.nbuckets = 0;
-	}
+		&& !(currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & RF2_SURF_ALPHA))
+		RW_Collect (2);
 }
 
 // empties the table: the used slots are found through the buckets
@@ -906,12 +904,13 @@ static void RW_Clear (rw_set_t *S)
 	S->nitems = 0;
 }
 
-// takes the surface into its page bucket; false: the caller draws it at once
+// takes the surface into its page bucket while the world or an opaque brush entity is collected; false: the caller draws
+// it at once
 qboolean RW_Add (msurface_t *surf, image_t *image, int lmtex)
 {
 	int		b;
 
-	if (rw_active != 1 || !RW_Batchable (surf))
+	if (!rw_active || !RW_Batchable (surf))
 		return false;
 	b = RW_Bucket (&rw_old, image->texnum, lmtex, surf->texinfo->wmat);
 	if (b < 0)
@@ -966,11 +965,25 @@ static unsigned *RW_Indices (int bytes, int *off)
 	return idx;
 }
 
-// the triangles of buckets first .. last - 1 at idx, as fans (0, j, j + 1) of their surfaces; each bucket's first index
-// is kept in it
+// a bucket surface's triangles at idx as a fan (0, j, j + 1) of its one polygon; returns the indices written
+static int RW_FanIndices (const msurface_t *s, unsigned *idx)
+{
+	int		j, k = 0;
+
+	for (j = 1; j < s->vbo_n - 1; j++)
+	{
+		idx[k++] = s->vbo_first;
+		idx[k++] = s->vbo_first + j;
+		idx[k++] = s->vbo_first + j + 1;
+	}
+	return k;
+}
+
+// the triangles of buckets first .. last - 1 at idx, as fans or, for a set in polygon order, as rw_polys has them;
+// each bucket's first index is kept in it
 static void RW_BucketIndices (rw_set_t *S, int first, int last, unsigned *idx)
 {
-	int		b, it, j, k = 0;
+	int		b, it, k = 0;
 
 	for (b = first; b < last; b++)
 	{
@@ -978,14 +991,14 @@ static void RW_BucketIndices (rw_set_t *S, int first, int last, unsigned *idx)
 		for (it = S->buckets[b].head; it >= 0; it = S->items[it].next)
 		{
 			const msurface_t	*s = S->items[it].surf;
-			int					base = s->vbo_first, n = s->vbo_n;
 
-			for (j = 1; j < n - 1; j++)
+			if (S->polygon_order)
 			{
-				idx[k++] = base;
-				idx[k++] = base + j;
-				idx[k++] = base + j + 1;
+				RW_PolygonIndices (s, (unsigned)s->vbo_first, idx + k);
+				k += RW_SurfaceIndices (s);
 			}
+			else
+				k += RW_FanIndices (s, idx + k);
 		}
 	}
 }
