@@ -81,7 +81,7 @@ def check_flags(reads: Facts, covered: Collection[str], roles: Roles, table: str
 
 
 def baseline(setting: drawpaths.Setting) -> bool:
-    """whether the setting's own shots are the defaults' (its toggles are shots of their own after them)"""
+    """whether the setting plays the scene at the defaults; its toggles only add shots after its own"""
     return not setting.cvars and setting.fog == NO_FOG and setting.map == drawpaths.MAP
 
 

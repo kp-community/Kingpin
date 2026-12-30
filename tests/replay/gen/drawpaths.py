@@ -411,7 +411,7 @@ SETTINGS: dict[str, Setting] = {
             Toggle("world", "gl_showtris", "1"),
             Toggle("world", "gl_reflections", "0", "reflect_fake"),
             Toggle("entity_translucent", "r_alphalightmaps", "0"),
-            # and gl_lightmap draws a brush entity with its lightmaps alone, as with two units
+            # gl_lightmap draws a brush entity with its lightmaps alone, as it does with two units
             Toggle("entity", "gl_lightmap", "1", "lightmapped"),
             Toggle("entity_translucent", "gl_lightmap", "1", "lightmapped"),
         ),
