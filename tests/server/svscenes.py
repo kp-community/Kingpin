@@ -3184,15 +3184,18 @@ def kpnp_move_module() -> Scenario:
     ModuleRuns and ModuleDeclares). The server runs the example vehicle module (sv_movement), which declares types 16
     and 17, 3 values and a record of 14 float and 2 integer words. Inside SpawnEntities, before any player has joined,
     the stub game's answers are: 16 and 17 run in the module, every other type from 0 to 255 is the engine's own
-    movement, -1 and 256 are refused, and the counts are those three. A KPNP client that offers both movement module
-    extensions joins, enters and moves; at frame 60 the answers are the same."""
+    movement, -1 and 256 are refused, and the counts are those three. A KPNP client that offers the extensions the
+    module needs (the movement modules', the declaring modules' and the oriented trace's) joins, enters and moves; at
+    frame 60 the answers are the same."""
     s = new(kpnp_move_module, 7000)
     module = modfile.vehicle_bytes()
     s.set("sv_kpnp", "1")
     s.set("sv_movement", VEHICLE_PATH)
     s.content = {VEHICLE_PATH: module}
     s.sv(0, "moverun")
-    s.client(500, 6500, options=("kpnp", "movecode", "modes", "lab", "files", "fetch=kpmove/")).move(MOVE_MSEC)
+    s.client(500, 6500, options=("kpnp", "movecode", "modes", "oriented", "lab", "files", "fetch=kpmove/")).move(
+        MOVE_MSEC
+    )
     s.sv(60, "moverun")
     s.expect_con(f"moverun frame=0 {VEHICLE_RUNS}")
     s.expect_con(f"moverun frame=60 {VEHICLE_RUNS}")

@@ -899,12 +899,18 @@ static void test_nonfinite_world (void)
 	TEST_MSG ("%d steps refused, %d records with a word that is not finite", refused, bad);
 }
 
-static int	floor_traces;		// floor_trace's calls, through counted_trace
+static int	floor_traces;		// floor_trace's and floor_oriented's calls, through counted_trace and counted_oriented
 
 static trace_t counted_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
 	floor_traces++;
 	return floor_trace (start, mins, maxs, end);
+}
+
+static trace_t counted_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+{
+	floor_traces++;
+	return floor_oriented (start, end, box, mask, mover);
 }
 
 // a step's traces as the server's movement watch reads them (Movecode_Traces): every one of the step counted, none of the
@@ -922,6 +928,7 @@ static void test_step_traces (void)
 	TEST_ASSERT (m != NULL);
 	on_floor (&t, MODE_BIKE);
 	t.pm.trace = counted_trace;
+	t.world.trace_oriented = counted_oriented;
 	for (i = 0; i < 3; i++)
 	{
 		floor_traces = 0;

@@ -659,6 +659,8 @@ static void test_input_acked (void)
 	sv_paused->value = 0;
 	cl->state = cs_connected;
 	TEST_CHECK (acked_time (390, 1, 400) == ACK_NOT_CALLED);
+}
+
 #define SENTENCE	"This server's movement module needs a newer Community Kingpin client."
 
 // the extensions a HELLO lists, by what a client offers: movement modules (and wide movement), the declaring modules, and

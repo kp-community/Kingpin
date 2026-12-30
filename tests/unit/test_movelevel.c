@@ -764,7 +764,7 @@ static void test_native_vehicle_vec (void)
 		pm = Player_In (types[i]);
 		memset (&step, 0, sizeof(step));
 		VectorSet (pm_vehicle_vec, 55, 0, -55);
-		Movelevel_Client (true) (&pm, &step, NULL);
+		Movelevel_Client (true) (&pm, &step, NULL, NULL);
 		TEST_CASE_ ("pm_type %d", types[i]);
 		if (types[i] == PM_BIKE || types[i] == PM_HOVERCAR_GROUND)
 			TEST_CHECK (VectorCompare (step.vehicle_vec, pm_vehicle_vec));
@@ -1305,7 +1305,7 @@ static void test_failed_events (void)
 	perf_srv_frame = 42;
 	pm = Player ();
 	memset (&step, 0, sizeof(step));
-	Movelevel_Client (true) (&pm, &step, NULL);
+	Movelevel_Client (true) (&pm, &step, NULL, NULL);
 	TEST_CHECK (strstr (fake_log, "move.fail side=client srv_frame=42 failures=1 why=\"") != NULL);
 	TEST_CHECK (strstr (fake_log, "\" type=0 mode=-") != NULL);
 
