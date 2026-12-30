@@ -247,6 +247,7 @@ static void test_members (void)
 	TEST_CHECK (t->ShapeSweep (10, a, MASK_SHOT, &out) == 17);
 	TEST_CHECK (called.calls == 1 && called.entity == 10 && called.first == a && called.contentmask == MASK_SHOT
 		&& called.out == &out);
+	memset (groups, 0, sizeof(groups));
 	memset (&called, 0, sizeof(called));
 	TEST_CHECK (t->LayoutDefine (11, groups, 2) == 18);
 	TEST_CHECK (called.calls == 1 && called.layout == 11 && called.groups == groups && called.count == 2);

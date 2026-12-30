@@ -688,16 +688,18 @@ void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not i
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
-// sv_partlayout.c: the level's part layouts and each entity's layout number (the layout calls of game/kp_entity.h)
-// a level starts: no layout, no entity's number, LayoutDefine allowed until SV_PartLayoutSpawned (SV_SpawnEntities,
-// before the library's; a SpawnEntities that ends in an error leaves it allowed until the next level's start)
+// sv_partlayout.c: the level's part layouts and each entity's layout number (game/kp_entity.h's layout calls)
+
+// a level starts with no layout and no entity's number; LayoutDefine is allowed until SV_PartLayoutSpawned (a
+// SpawnEntities that ends in an error leaves it allowed until the next level starts)
 void SV_PartLayoutBegin (void);
 void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
 void SV_PartLayoutSweep (void);			// after the game's frame: an entity not in use has no number
-// the three below answer none outside the level whose SpawnEntities set the layouts (before the next level's starts too)
-// layout's groups and their count; NULL, with count 0, for a layout not set, empty, or outside 1 to 255
+// the three below answer none outside the level whose SpawnEntities defined the layouts (before the next level's
+// starts too)
+// layout's groups and their count; NULL, with count 0, for a layout not defined, empty, or outside 1 to 255
 const partgroup_t *SV_PartLayout (int layout, int *count);
-int SV_PartLayoutEntries (void);		// KP_part_layouts' entries: the highest layout set plus one; 0 for none
+int SV_PartLayoutEntries (void);		// KP_part_layouts' entries: the highest layout defined plus one; 0 for none
 // entity number's layout number: 0 for none or a number outside 0 to MAX_EDICTS - 1
 int SV_EntityPartLayout (int number);
 // sv_collision.c: KP_DRAFT_COLLISION_1, whose result record the shape calls (sv_entshape.c) fill as well

@@ -145,7 +145,7 @@ static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
 	return SVK_DeclareWide (svk, count);
 }
 
-// each layout's entry of KP_part_layouts, its text; a layout whose text is empty is not set. An entry that cannot be
+// each layout's entry of KP_part_layouts, its text; a layout not defined has no entry set. An entry that cannot be
 // set is told once and leaves that layout's entities drawn as with none: the level is served without it
 static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 {
@@ -306,10 +306,10 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
 	if (!svk_entity)
 		return;
-	SVK_StageShape (&svk_world[e], ent);
-	svk_world[e].part_layout = (byte)SV_EntityPartLayout (e);
 	set = SV_EntityDirection (e, angles);
 	MSG_KpnpDirectionRow (&svk_world[e], set, angles);
+	SVK_StageShape (&svk_world[e], ent);
+	svk_world[e].part_layout = (byte)SV_EntityPartLayout (e);
 }
 
 // the rows and classes of the world: an entity with nothing to show is not in it

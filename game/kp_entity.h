@@ -310,7 +310,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    other entry is "no layout" for the entities that name it, never a protocol error.
 //  - The field "KP_part_layout", in kp.entity: an integer from 0 to 255, the entity's layout number, 0 none; a value
 //    above 255 is one a receiver need not hold (KP-RFC 0003, Section 5.6). This server declares it as an unsigned
-//    integer of encoding 0 with no divisor, set or not. Baselines carry none.
+//    integer of encoding 0 with no divisor, whether or not the level defines a layout. Baselines carry none.
 // An entity whose number's entry is empty, refused or not yet arrived is drawn as with no layout: neither side waits
 // for a TABLESET (KP-RFC 0003, Section 7.5). This engine's client binds a table of that name only when it has 256
 // entries or fewer, and only the first of that name in a level; it leaves any other unbound (no layouts in that level)
@@ -333,11 +333,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // The host answers them by forwarding each call to the server; a host that forwards some groups and not others fills
 // the others with calls that answer UNAVAILABLE, and a host that forwards none gives NULL for the name.
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); kp_collision.h for ShapeSweep's result record.
-// Conformance: the engine's unit tests unit.sventity (the table's name, size and every call's presence, and each member
-// reaching its call), unit.sventdir, unit.entshape and unit.svpartlayout (every status of the direction, shape and
-// layout calls, in the order given); the engine's test game (tests/game/game.c: its dirprobe, shapeprobe and
-// layoutprobe lines make each call with each value it refuses), in the server scenarios kpnp_entity_direction,
-// entity_shape and part_layout.
+// Conformance: the engine's unit tests unit.sventity (the table's name, size and every call's presence, and each
+// member reaching its call), unit.sventdir, unit.entshape and unit.svpartlayout (every status of the direction,
+// shape and layout calls, in the order given); unit.partlayout (the group rule and a layout's text); the engine's
+// test game (tests/game/game.c: its dirprobe, shapeprobe and layoutprobe lines make each call with each value it
+// refuses), in the server scenarios kpnp_entity_direction, entity_shape and part_layout.
 
 #ifndef KP_ENTITY_H
 #define KP_ENTITY_H
@@ -377,7 +377,7 @@ extern "C" {
 #define KP_ENTITY_LAYOUT_MODEL		(1u << 8)	// the entity's own model (its model index, when it is not 255)
 #define KP_ENTITY_LAYOUT_ATTACHED	(1u << 9)	// the models the engine draws with the entity by its flags
 												// (RF2_MONEYBAG, EF_POWERSCREEN)
-#define KP_ENTITY_LAYOUT_ALL		0x3ffu
+#define KP_ENTITY_LAYOUT_ALL		0x3ffu		// every part bit
 
 #define KP_ENTITY_LAYOUT_TURN_ENTITY	0u	// the entity's angles
 #define KP_ENTITY_LAYOUT_TURN_DIRECTION	1u	// the entity's direction, by factors and clamps

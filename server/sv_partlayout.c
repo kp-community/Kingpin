@@ -12,20 +12,16 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_partlayout.c: the layout calls of KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their rules), and the
-// layouts and layout numbers they give: the level's layouts by number, each group as the engine's record
-// (qcommon/partlayout.h, whose rule checks them), and each entity's layout number. SV_LibraryEntity (sv_ext.c) checks
-// LayoutSet's entity, and SV_TablesFit (sv_widetables.c) a layout's room in the level's KPNP tables. The KPNP
-// declaration reads the layouts (SV_PartLayout, SV_PartLayoutEntries) and each snapshot the numbers
-// (SV_EntityPartLayout); a level starts with none (SV_PartLayoutBegin), layouts are defined only until its
-// SpawnEntities returns (SV_PartLayoutSpawned), and after each of the library's frames an entity no longer in use loses
-// its number (SV_PartLayoutSweep).
+// sv_partlayout.c: the layout calls of KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their rules), and what
+// they give: the level's layouts by number (groups as qcommon/partlayout.h's record, checked by its rule) and each
+// entity's layout number. A level starts with none, layouts are defined only until its SpawnEntities returns, and an
+// entity no longer in use loses its number after the library's frame.
 
 #include "server.h"
 #include "sv_entity.h"
 
-// the engine's record and the extension's header give the same numbers; the part bits of the model and the attached models
-// and the real limits are compared by unit.svpartlayout
+// the engine's record and the extension's header give the same numbers; unit.svpartlayout compares the model and
+// attached-model part bits and the real limits
 _Static_assert (PL_MAX_LAYOUTS == KP_ENTITY_LAYOUT_MAX, "the layouts' numbers");
 _Static_assert (PL_MAX_GROUPS == KP_ENTITY_LAYOUT_GROUPS, "a layout's groups");
 _Static_assert (PL_MAX_FRAME == KP_ENTITY_LAYOUT_MAX_FRAME, "the fixed frames");
