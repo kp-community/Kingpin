@@ -528,12 +528,13 @@ def write_scene(name: str, folder: Path) -> Path:
 
 
 def scene_settings(sc: clscenes.Scene, *, twin: bool = False) -> tuple[str, ...]:
-    """the settings a scene is played with: the scene profile, and for a KPNP scene the server's (with the scene's own
-    after them) and the client's. The twin of a KPNP scene is played over protocol 32 with the same settings but
-    cl_kpnp 0."""
+    """the settings a scene is played with: the scene profile and the scene's start_settings (on the command line), and
+    for a KPNP scene the server's (with the scene's own after them) and the client's. The twin of a KPNP scene is
+    played over protocol 32 with the same settings but cl_kpnp 0."""
+    command_line = (*SCENE_PROFILE, *sc.start_settings)
     if not sc.kpnp:
-        return SCENE_PROFILE
-    return (*SCENE_PROFILE, *KPNP_SERVER, *sc.settings, f"cl_kpnp {0 if twin else 1}")
+        return command_line
+    return (*command_line, *KPNP_SERVER, *sc.settings, f"cl_kpnp {0 if twin else 1}")
 
 
 def scene_set(sc: clscenes.Scene) -> str:
@@ -560,13 +561,14 @@ def play_scene(
     args = ["--scene", str(scene.resolve()), "--clrec", str((play / "clrec.txt").resolve())]
     args += ["+set", "null_digest", "digest.txt"]
     settings = scene_settings(sc, twin=twin)
-    for setting in settings[: len(SCENE_PROFILE)]:
+    on_command_line = len(SCENE_PROFILE) + len(sc.start_settings)  # how many of the settings go on the command line
+    for setting in settings[:on_command_line]:
         args += ["+set", *setting.split()]
     if not sc.kpnp:
         args += ["+set", "cl_kpnp", "0"]  # the original protocol, which a client without the setting no longer asks for
     files: dict[str, str | bytes] = {**sc.home_files, **(home_files or {})}
     if sc.kpnp:
-        kpnp = (*settings[len(SCENE_PROFILE) :], f"perf_window {KPNP_PERF_WINDOW}")
+        kpnp = (*settings[on_command_line:], f"perf_window {KPNP_PERF_WINDOW}")
         files[KPNP_CFG] = "".join(f"set {setting}\n" for setting in kpnp)
         args += ["+exec", KPNP_CFG]
     args += extra or []

@@ -82,6 +82,8 @@ class Scene:
     kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
     twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
     settings: tuple[str, ...] = ()  # a KPNP scene's settings that replace or follow the server's (play.py KPNP_SERVER)
+    # settings given on the command line after the scene profile, for those read at start (the null renderer's size)
+    start_settings: tuple[str, ...] = ()
     p32_first: bool = False  # a KPNP scene whose client speaks protocol 32 on a level before the KPNP one
     report_twin: bool = False  # the twin's differences from the log are reported, not failed (its numbers are, always)
     # checks of the play's structured log (last-run.log, which holds the info events kpnp.level and kpnp.closed of both
@@ -669,6 +671,35 @@ def datagram_room() -> Scene:
     s.every_frame = True
     s.log += [r"ev=client\.closed protocol=32 .* units_left_out=[1-9]"]
     return s
+
+
+def layout_1080(f: Callable[[], Scene], hudsize: int) -> Scene:
+    """the scene the two 1920x1080 scenes share: at the given hudsize, a layout (two strings placed by xv and yv, and a
+    dt line) and the inventory are shown for some frames"""
+    s = new(f)
+    s.start_settings = ("null_width 1920", "null_height 1080", f"hudsize {hudsize}")
+    s.sv(ENTER, "layout", "xv 32 yv 16 string scene xv 32 yv 32 string2 second xv 0 yv 64 dt 999 0 dtline")
+    s.sv(ENTER, "inventory", 1, 5, 7, 1, 40, 250)
+    s.sv(ENTER + 1, "ps", "stat", STAT_LAYOUTS, 3)
+    s.sv(ENTER + 8, "ps", "stat", STAT_LAYOUTS, 1)
+    s.sv(ENTER + 12, "ps", "stat", STAT_LAYOUTS, 0)
+    return s
+
+
+@scene
+def layout_classic_1080() -> Scene:
+    """At 1920x1080 with hudsize -1 (classic), the layout and the inventory are drawn at the default HUD size's scale,
+    1080 / 840 (about 1.286), and placed in that scale's virtual screen of 1493x840 (xv counts from its centre). The
+    status bar is drawn as in the original game, at scale 1. In the null renderer's 2D section the scale is set before
+    the layout's characters and set back to 1 after the inventory."""
+    return layout_1080(layout_classic_1080, -1)
+
+
+@scene
+def layout_hud_1080() -> Scene:
+    """At 1920x1080 with hudsize 5, the default, the layout and the inventory are drawn at the HUD's own scale
+    (1080 / 840), with the status bar."""
+    return layout_1080(layout_hud_1080, 5)
 
 
 # ---- the player's state ----

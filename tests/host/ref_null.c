@@ -23,8 +23,6 @@ See the GNU General Public License for more details.
 
 #define MAX_HANDLES		4096
 #define DIGEST_HEX		8
-#define NULL_WIDTH		640
-#define NULL_HEIGHT		480
 
 struct model_s
 {
@@ -187,8 +185,19 @@ static FILE *OpenOutput (char *cvar)
 	return f;
 }
 
+// the screen's width or height from its setting. A value outside lo to hi is reported and the default is used.
+static int NullScreenSize (char *cvar, char *fallback, int lo, int hi)
+{
+	int		v = (int)ri.Cvar_Get (cvar, fallback, 0)->value;
+
+	if (v >= lo && v <= hi)
+		return v;
+	ri.Con_Printf (PRINT_ALL, "%s %d is not from %d to %d: %s is used\n", cvar, v, lo, hi, fallback);
+	return atoi (fallback);
+}
+
 // null_digest and null_trace name the files of the digest and the trace (none when empty); they are opened at the
-// first Init and stay open over a renderer restart
+// first Init and stay open over a renderer restart. null_width and null_height set the screen's size (640x480 when unset)
 static qboolean Null_Init (void *hinstance, void *wndproc)
 {
 	static qboolean	opened;
@@ -201,7 +210,7 @@ static qboolean Null_Init (void *hinstance, void *wndproc)
 		if (digest)
 			fprintf (digest, "refdigest 1\n");
 	}
-	ri.Vid_NewWindow (NULL_WIDTH, NULL_HEIGHT);
+	ri.Vid_NewWindow (NullScreenSize ("null_width", "640", 320, 7680), NullScreenSize ("null_height", "480", 240, 4320));
 	return true;
 }
 
