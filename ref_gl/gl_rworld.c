@@ -34,18 +34,21 @@ See the GNU General Public License for more details.
  *  - the sky's window reflection over a face, in the position form of the variant that drew the face.
  */
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
+#include <float.h>
 #include <limits.h>
 
 #include "gl_local.h"
 #include "gl_core.h"
 #include "ref_shaders.h"
 #include "gl_prof.h"
+#include "gl_rwlist.h"
 
 #define RW_IBO_BYTES	(8 << 20)	// the index stream's least size
 #define RW_ST_BYTES		(64 << 10)	// the reflections' coordinate stream's least size
 #define RW_STRIDE		56			// a vertex: 7 floats, 4 style bytes, the lightmap's two axes (2 x vec3)
 #define WL_MAXLIGHTS	4			// lights per surface the style variants light; a surface with more is drawn with its CPU lightmap
 #define WL_SLOTTEX(page, slot)	(wl_slottex[(page) * 4 + (slot)])	// the texture name of style slot `slot` (0 to 3) of lightmap page `page`
+#define RW_SAMPLES		0x80A9		// GL_SAMPLES: the samples a pixel of the bound framebuffer has
 
 // the world's own vertex data, at locations no world program reads for anything else
 #define GLA_LM_STYLES	GLA_JOINTS
@@ -141,6 +144,9 @@ typedef struct
 
 static rw_deferred_t	*rw_deferred;	// the traversal's deferred surfaces, in the order deferred
 static int				rw_ndeferred, rw_maxdeferred;	// one for each surface of the model at most
+static rwlrect_t		*rw_footprints;	// for each surface of the model, the texels of page 0 its draw reads
+static unsigned			*rw_cells;		// the cells of rw_round
+static rwlround_t		rw_round;		// what the page-0 draws of the round being gathered read
 
 /* ---- style pages state ---- */
 static int			wl_npages;
@@ -306,6 +312,11 @@ void RW_Free (void)
 	free (rw_deferred);
 	rw_deferred = NULL;
 	rw_ndeferred = rw_maxdeferred = 0;
+	free (rw_footprints);
+	rw_footprints = NULL;
+	free (rw_cells);
+	rw_cells = NULL;
+	rw_round.cells = NULL;
 	WL_Free ();
 	RW_FreeSets ();
 	rw_surfaces = NULL;
@@ -641,6 +652,45 @@ static int RW_FillBuffers (model_t *m, int total, int *bucket_verts)
 	return batchable;
 }
 
+// the texels of page 0 (pagew x pageh) surf's draw reads; the whole page when a coordinate is not a number
+static rwlrect_t RW_SurfaceFootprint (const msurface_t *surf, int pagew, int pageh)
+{
+	rwlcoords_t		c = { FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX };
+	rwlrect_t		whole = { 0, 0, pagew, pageh };
+	const glpoly_t	*p;
+	int				v;
+
+	for (p = surf->polys; p; p = p->chain)
+		for (v = 0; v < p->numverts; v++)
+		{
+			float	s = p->verts[v][5], t = p->verts[v][6];
+
+			if (isnan (s) || isnan (t))
+				return whole;
+			c.s0 = s < c.s0 ? s : c.s0;
+			c.s1 = s > c.s1 ? s : c.s1;
+			c.t0 = t < c.t0 ? t : c.t0;
+			c.t1 = t > c.t1 ? t : c.t1;
+		}
+	return RWL_Footprint (c, pagew, pageh);
+}
+
+// what the rounds of the deferred draws need: every surface's footprint in page 0, and a round's cells
+static void RW_PrepareRounds (const model_t *m)
+{
+	int		i, count = m->numsurfaces + m->numovlsurfaces, pagew, pageh, words;
+
+	LM_PageSize (&pagew, &pageh);
+	words = RWL_CellWords (pagew, pageh);
+	rw_footprints = (rwlrect_t *)malloc ((size_t)count * sizeof (rwlrect_t));
+	rw_cells = words ? (unsigned *)malloc ((size_t)words * sizeof (unsigned)) : NULL;
+	if (!rw_footprints || (words && !rw_cells))
+		Mod_NoMemory ();		// the buffers go with the next RW_Free
+	for (i = 0; i < count; i++)
+		rw_footprints[i] = RW_SurfaceFootprint (&m->surfaces[i], pagew, pageh);
+	RWL_Start (&rw_round, rw_cells, pagew, pageh);
+}
+
 // the world's buffers for model m; with none the world is not drawn, and the map load says why
 void RW_Build (model_t *m)
 {
@@ -663,6 +713,7 @@ void RW_Build (model_t *m)
 	if (!rw_deferred)
 		Mod_NoMemory ();		// the buffers go with the next RW_Free
 	rw_maxdeferred = m->numsurfaces + m->numovlsurfaces;
+	RW_PrepareRounds (m);
 	batchable = RW_FillBuffers (m, total, &bucket_verts);
 	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total))
 		|| !GLB_TryCreateStream (&rw_st, GLC_ARRAY_BUFFER, largest * 8 > RW_ST_BYTES ? largest * 8 : RW_ST_BYTES))
@@ -1218,18 +1269,65 @@ static void RW_DrawDeferredSurface (const rw_deferred_t *d)
 	R_UnclampLitSurface (d->surf);
 }
 
-// the deferred surfaces drawn in the order deferred, and the list emptied
-static void RW_DrawDeferred (void)
+// deferred surfaces first .. last - 1: every page-0 rebuild of the round, then the draws in order
+static void RW_DrawRound (int first, int last)
 {
 	int		i;
 
-	RW_RebuildStyles ();
-	for (i = 0; i < rw_ndeferred; i++)
-	{
+	for (i = first; i < last; i++)
 		if (RW_FromDynamicPage (rw_deferred[i].kind))
 			R_RebuildLightmap (rw_deferred[i].surf, false);
+	for (i = first; i < last; i++)
 		RW_DrawDeferredSurface (&rw_deferred[i]);
+}
+
+// where surf's lightmap goes in page 0
+static rwlrect_t RW_UploadRect (const msurface_t *surf)
+{
+	rwlrect_t	r = { surf->light_s, surf->light_t, surf->light_s + (surf->extents[0] >> 4) + 1,
+		surf->light_t + (surf->extents[1] >> 4) + 1 };
+
+	return r;
+}
+
+// true when the frame is multisampled: a pixel at a polygon's edge is then sampled at its centre, outside the polygon,
+// where the lookup can read past the draw's footprint
+static qboolean RW_Multisampled (void)
+{
+	GLint	samples = 0;
+
+	qglGetIntegerv (RW_SAMPLES, &samples);
+	return samples > 1;
+}
+
+// the deferred surfaces drawn in the order deferred, and the list emptied. Every own-page rebuild comes first. The
+// page-0 rebuilds are gathered into rounds: one that would overwrite texels a draw of the round reads starts the next
+// round, and in a multisampled frame each starts one
+static void RW_DrawDeferred (void)
+{
+	qboolean	multisampled;
+	int			i, first = 0;
+
+	if (!rw_ndeferred)
+		return;
+	multisampled = RW_Multisampled ();
+	RW_RebuildStyles ();
+	RWL_Clear (&rw_round);
+	for (i = 0; i < rw_ndeferred; i++)
+	{
+		const msurface_t	*surf = rw_deferred[i].surf;
+		qboolean			dynamic = RW_FromDynamicPage (rw_deferred[i].kind);
+
+		if (dynamic && i > first && (multisampled || RWL_Meets (&rw_round, RW_UploadRect (surf))))
+		{
+			RW_DrawRound (first, i);
+			RWL_Clear (&rw_round);
+			first = i;
+		}
+		if (dynamic || !surf->lightmaptexturenum)
+			RWL_Mark (&rw_round, rw_footprints[surf - rw_model->surfaces]);
 	}
+	RW_DrawRound (first, rw_ndeferred);
 	rw_ndeferred = 0;
 }
 
