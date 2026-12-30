@@ -1003,9 +1003,9 @@ void CL_Disconnect_f (void)
 	Com_Error (ERR_DROP, "Disconnected from server");
 }
 
-// true on a KPNP connection, where protocol 32's sign-on words (changing, precache) are not run: its level change and
-// downloads are KPNP's own
-static qboolean CL_SignonOnKpnp (void)
+// true on a KPNP connection or demo, which does not run protocol 32's sign-on words (changing, precache): KPNP
+// changes level and downloads with its own messages
+static qboolean CL_KpnpSkipsSignon (void)
 {
 	if (!CL_KpnpActive ())
 		return false;
@@ -1023,7 +1023,7 @@ drop to full console
 */
 void CL_Changing_f (void)
 {
-	if (CL_SignonOnKpnp ())
+	if (CL_KpnpSkipsSignon ())
 		return;
 
 	//ZOID
@@ -2522,7 +2522,7 @@ before allowing the client into the server
 */
 void CL_Precache_f (void)
 {
-	if (CL_SignonOnKpnp ())
+	if (CL_KpnpSkipsSignon ())
 		return;
 
 	//Yet another hack to let old demos work

@@ -650,8 +650,8 @@ static void KS_StuffPlay (kpnp_span args)
 			S_StartLocalSound (path.text);
 }
 
-// a KPNP demo's stuffed text (9.4): sounds are played, a command for the server is not sent (a demo has none), the rest
-// is not run
+// a KPNP demo's stuffed text (9.4): plays its sounds and runs nothing else (a demo has no server, so "cmd" is dropped
+// too); false when it ends the play (disconnect)
 qboolean CL_KpnpStuffText (const char *text)
 {
 	kpnp_stuffed_iter	it;

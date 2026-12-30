@@ -17,8 +17,7 @@
 
 Two engine programs on 127.0.0.1 for each run, started as kpnpdl.py --generated starts them: a dedicated server with the
 stub game library on the generated content, and a client with the null renderer as its renderer library (SDL's dummy
-video and audio drivers), which has the server's map and needs no file. Linux only: it exits 77 (skipped) on Windows,
-and with an engine program built without libkpnp.
+video and audio drivers), which has the server's map and needs no file. Linux only: it exits 77 (skipped) on Windows.
 
 The stub game stuffs the words of clscenes.game_text_words (the words of the scene kpnp_game_text) to the client from
 its ClientBegin, in one message (KP_GAME_SCENE: a real client's time of entry is not known, so no later server frame
@@ -50,7 +49,6 @@ SKIP = 77  # ctest's skip code: Windows, or an engine built without libkpnp
 WAITS = 100  # the waits the stuffed text holds before it ends the client: frames in which the answers arrive
 END = "kptest_end"
 CHECK = "check name=["  # the start of the stub game's answer to a check word
-KPNP_MARK = b"kpnp.level"  # text only an engine built with libkpnp holds (the event its client logs)
 
 
 @dataclass
@@ -133,11 +131,6 @@ def run_all(s: kpnpdl.Setup, m: kpnpdl.Generated) -> None:
     s.check("compare", first == second, f"the answers differ: KPNP {first}, protocol 32 {second}")
 
 
-def has_kpnp(kingpin: str) -> bool:
-    """the engine program holds the KPNP client (a build without libkpnp has none of its event names)"""
-    return KPNP_MARK in Path(kingpin).read_bytes()
-
-
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--generated", action="store_true", required=True, help="generated content (Linux)")
@@ -148,9 +141,6 @@ def main() -> int:
     a = p.parse_args()
     if not kpnpdl.LINUX:
         print("gamewords: Linux only: skipped")
-        return SKIP
-    if not has_kpnp(a.kingpin):
-        print("gamewords: the engine program has no KPNP client: skipped")
         return SKIP
     a.game, a.sdl = None, None
     out = Path(a.out)

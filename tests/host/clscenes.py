@@ -4097,7 +4097,8 @@ GAME_PRESETS = (  # the player's settings before the game's text: each is change
 )
 GAME_CFG = 'set kpran 1\nset kpcv ""\nset antilag "1"\n'
 GAME_BEGIN = "kpcheckb $kpver\n"  # stuffed from ClientBegin: before the client's first snapshot, on KPNP
-GAME_WORDS = (  # the messages of one pass, in order; seven are forwarded, all protocol 32's server runs of a packet
+# the messages of one pass, in order; seven are forwarded, the most protocol 32's server runs from one packet
+GAME_WORDS = (
     "kpcheckv $kpver\n",
     f"{DEL}kpchk $m_pitch $gl_clear $gl_polyblend\n",
     f"{DEL}p nosuchword\n",  # kpded2's patch word: never acted on, never forwarded

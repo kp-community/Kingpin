@@ -1150,10 +1150,9 @@ static void Scene_MessagePos (int argc, char **argv, int word, const char *layou
 	gi.WritePosition (v);
 }
 
-// a message of any layout (msg), or after the message number first a temporary entity of any layout (te: first is
-// SVC_TEMP_ENTITY; -1 for msg): one field for each letter of the layout, from the words that follow (b byte, s short,
-// p position (three words), d normal table index (a byte), a angle in degrees, z one word as a string). The first letter
-// is a b: the message's number, or the temporary entity's type.
+// a message of any layout (msg), or a temporary entity (te: first is SVC_TEMP_ENTITY, written before the layout; -1
+// writes nothing first): one field for each letter of the layout from the words that follow (b byte, s short, p
+// position (three words), d normal table index, a angle in degrees, z one word as a string); the first letter is a b
 static void Scene_Message (int argc, char **argv, int first)
 {
 	const char	*layout;

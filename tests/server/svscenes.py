@@ -1922,8 +1922,8 @@ def kpnp_maxrate() -> Scenario:
     states: on a server at 40 frames a second started with sv_maxrate 5000, client 1 states 40000 and client 2 states
     4000, and both are given 10 snapshots a second (a cap below 15000, as for protocol 32). When forty-eight turning
     entities appear, client 1's bytes pass the cap (each entity's three angles change in every snapshot), and it is
-    given 8 a second. The operator lifts the cap, and both are given their own interval again, a tick. Once client 2 has
-    left the operator sets sv_maxrate 100, which reads as 2500, the least a KPNP peer reads: client 1 is given 10
+    given 8 a second. The operator lifts the cap, and both are given their own interval again, a tick. Once client 2
+    has left the operator sets sv_maxrate 100, which reads as 2500, the least a KPNP peer reads: client 1 is given 10
     snapshots a second, and after a second whose bytes pass the cap, fewer."""
     s = fast_server(kpnp_maxrate, 9000)
     s.set("sv_kpnp", "1")
@@ -3493,8 +3493,8 @@ def kpnp_game_units() -> Scenario:
     """A game writes messages itself to one KPNP client, field by field (game_units' lines): its sound messages, one in
     a unit, reach that client as kp.sound events with the values protocol 32's client reads from the bytes, reliable
     or not; a sound of a negative entity (a channel short of 0xFFF8) and a sound followed by a print in one unit are
-    not sent, and the server's close line counts them (units_unsent=2) beside the sounds (game_sounds); svc_nop and
-    message 22 go to the library, which refuses them (UNIT_REFUSED=2). Then the operator changes to a wide level
+    not sent, and the server's close line counts them (game_sounds_unsent=2) beside the sounds (game_sounds); svc_nop
+    and message 22 go to the library, which refuses them (UNIT_REFUSED=2). Then the operator changes to a wide level
     (gamemap), and a sound at x = 20,000, past protocol 32's 4,096, written as GAMEDATA, reaches the client with its
     position whole. The second KPNP client is sent none of them. Both leave with their CLOSE."""
     s = new(kpnp_game_units, 13000)
@@ -3513,8 +3513,8 @@ def kpnp_game_units() -> Scenario:
     s.expect_kpnp_order(1, f"level serial=2 map={WIDE_MAP} open=0", GAME_WIDE_SOUND.event())
     s.expect_no_kpnp(1, "legacy msgs=12 print=after")
     s.expect_no_kpnp(2, "event sound ")
-    s.expect_log("kpnp.closed", "client=bot01", "game_sounds=4 units_unsent=2", "UNIT_REFUSED=2")
-    s.expect_log("kpnp.closed", "client=bot02", "game_sounds=0 units_unsent=0")
+    s.expect_log("kpnp.closed", "client=bot01", "game_sounds=4 game_sounds_unsent=2", "UNIT_REFUSED=2")
+    s.expect_log("kpnp.closed", "client=bot02", "game_sounds=0 game_sounds_unsent=0")
     s.expect_no_log("kpnp.closed", "client=bot02", "UNIT_REFUSED")
     for number in (1, 2):
         s.expect(number, "spawned", 4000)

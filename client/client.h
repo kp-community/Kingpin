@@ -828,10 +828,9 @@ int			CL_DemoPercent (void);			// how far into the file
 void		CL_DemoSetFrameMsec (int msec);	// a protocol 32 demo's server plays a message at that interval
 void		CL_DemoMark (int sequence);		// a protocol 32 demo's frames begin after that packet
 
-// a unit of protocol 32 messages: a LEGACY unit's bytes (item NULL), or a GAMEDATA unit's body with item the reader of
-// its items (MSG_KpnpGameDataItem), which every MSG_Read call then takes its value from; LEGACY_BAD also when the item
-// reader or a MSG_Read call refused an item. words: the reader of KP-RFC 0003 9.4's registered words, for a source whose
-// stuffed text is not console text (a KPNP demo; false ends the play); NULL: the text runs as protocol 32 runs it
+// parses a unit of protocol 32 messages: a LEGACY unit's bytes (item NULL) or a GAMEDATA unit's items (item
+// MSG_KpnpGameDataItem). words: NULL runs stuffed text as protocol 32 does; else a KPNP demo's reader of it (false
+// ends the play). LEGACY_BAD for a message it cannot read or an item refused
 legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
 	qboolean (*words) (const char *text));
 // the steps protocol 32's parse and KPNP's share, once the values are read

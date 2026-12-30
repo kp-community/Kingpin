@@ -291,7 +291,7 @@ static void test_sound_unit (void)
 	}
 	TEST_CHECK (fake_unit_count == 0);
 	TEST_CHECK (cl->kpnp.counts.game_sounds == 8 && cl->kpnp.counts.sound_events == 8);
-	TEST_CHECK (cl->kpnp.counts.units_unsent == 0 && !cl->kpnp.overflowed);
+	TEST_CHECK (cl->kpnp.counts.game_sounds_unsent == 0 && !cl->kpnp.overflowed);
 }
 
 // a sound unit that is cut short, has a byte after the sound, a print after it, or a channel short of 0x8000 or more (a
@@ -318,7 +318,7 @@ static void test_sound_unsent (void)
 	MSG_WriteShort (u, 0x8000);
 	SV_KpnpUnit (cl, u, false, NULL);
 	TEST_CHECK (fake_out_count == 0 && fake_unit_count == 0 && !cl->kpnp.overflowed);
-	TEST_CHECK (cl->kpnp.counts.units_unsent == 4 && cl->kpnp.counts.game_sounds == 0);
+	TEST_CHECK (cl->kpnp.counts.game_sounds_unsent == 4 && cl->kpnp.counts.game_sounds == 0);
 }
 
 // a sound unit the library does not take (its buffer is full) is not sent and counted, not counted as a game sound;
@@ -330,11 +330,11 @@ static void test_sound_refused (void)
 	fake_event_result = KPNP_E_BUFFER;
 	SV_KpnpUnit (cl, sound_unit (SND_ENT), false, NULL);
 	TEST_CHECK (fake_out_count == 1 && !cl->kpnp.overflowed);
-	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.units_unsent == 1);
+	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.game_sounds_unsent == 1);
 	TEST_CHECK (cl->kpnp.counts.sound_events == 0);
 	SV_KpnpUnit (cl, sound_unit (SND_ENT), true, NULL);
 	TEST_CHECK (fake_out_count == 2 && cl->kpnp.overflowed);
-	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.units_unsent == 2);
+	TEST_CHECK (cl->kpnp.counts.game_sounds == 0 && cl->kpnp.counts.game_sounds_unsent == 2);
 }
 
 // a reliable sound unit written while the client's level is due is held and carried as a sound event once the level
@@ -351,12 +351,13 @@ static void test_sound_held (void)
 	SV_KpnpFrame ();
 	TEST_CHECK (!cl->kpnp.level_due && cl->netchan.message.cursize == 0);
 	TEST_CHECK (fake_out_count == 1 && sent_sound (0, SND_ENT | SND_VOLUME, true));
-	TEST_CHECK (fake_unit_count == 2 && given (0, KPNP_GB_LEGACY, 5, svc_print) && given (1, KPNP_GB_LEGACY, 4, svc_print));
-	TEST_CHECK (cl->kpnp.counts.game_sounds == 1 && cl->kpnp.counts.units_unsent == 0);
+	TEST_CHECK (fake_unit_count == 2);
+	TEST_CHECK (given (0, KPNP_GB_LEGACY, 5, svc_print) && given (1, KPNP_GB_LEGACY, 4, svc_print));
+	TEST_CHECK (cl->kpnp.counts.game_sounds == 1 && cl->kpnp.counts.game_sounds_unsent == 0);
 }
 
-// a sound the game wrote on a wide level is read from its GAMEDATA items: a position past 4096 units is
-// carried as written; an item more than the sound's is not sent, and counted
+// a sound the game wrote on a wide level is read from its GAMEDATA items: a position past 4096 units is carried as
+// written; an item more than the sound's is not sent, and counted
 static void test_sound_gamedata (void)
 {
 	static const msgitem_t	items[] = {
@@ -379,7 +380,7 @@ static void test_sound_gamedata (void)
 	fake_gamedata_size = 6;
 	SV_KpnpUnit (cl, unit (12, 'b', true), true, NULL);
 	TEST_CHECK (fake_out_count == 1 && fake_unit_count == 0);
-	TEST_CHECK (cl->kpnp.counts.game_sounds == 1 && cl->kpnp.counts.units_unsent == 1);
+	TEST_CHECK (cl->kpnp.counts.game_sounds == 1 && cl->kpnp.counts.game_sounds_unsent == 1);
 }
 
 // the units the server does not read are given as before: a configuration string message goes nowhere (the tables
@@ -402,7 +403,7 @@ static void test_unit_others (void)
 	u->data[0] = 22;
 	SV_KpnpUnit (cl, u, false, NULL);
 	TEST_CHECK (fake_unit_count == 2 && fake_units[1].data[0] == 22 && !memcmp (fake_units[1].data, u->data, 3));
-	TEST_CHECK (fake_out_count == 0 && cl->kpnp.counts.units_unsent == 0 && cl->kpnp.counts.game_sounds == 0);
+	TEST_CHECK (fake_out_count == 0 && cl->kpnp.counts.game_sounds_unsent == 0 && cl->kpnp.counts.game_sounds == 0);
 }
 
 // the object a wide level made for the local client (sv_kpnp 0) puts nothing of another machine's to the library: its

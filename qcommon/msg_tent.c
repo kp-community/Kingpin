@@ -72,7 +72,6 @@ qboolean MSG_ReadMuzzleFlash (sizebuf_t *msg, mflash_t *mf)
 	return true;
 }
 
-// reads one sound message from its flags byte on. false: the message ends before its last field
 qboolean MSG_ReadSound (sizebuf_t *msg, msgk_sound_t *s)
 {
 	int		flags, channel;

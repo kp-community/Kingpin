@@ -19,9 +19,9 @@ See the GNU General Public License for more details.
  *   u <msec> [field=value...]              a move command lasting msec milliseconds (rrfields.h's usercmd_t names);
  *                                          the fields it does not name keep the last move's values
  *   cmd "<command>"                        a string command a player's client sends (say, players, kill, use, ...)
- *   gamecmd "<word> [args]"                a string command whose word is the game library's own, one the list of cmd
- *                                          does not hold (a name of lower case letters, digits and _): sent as a client's
- *                                          forwarded command, a typo in a cmd word stays refused
+ *   gamecmd "<word> [args]"                a string command whose word is the game library's own, one the list of
+ *                                          cmd does not hold (a name of lower case letters, digits and _): sent as a
+ *                                          client's forwarded command, a typo in a cmd word stays refused
  *   wait <msec>                            nothing is sent for msec milliseconds
  *   oob "<text>"                           a connectionless datagram (status, info, ping, ack, rcon)
  * A file whose first line is oob is a query client's: it holds oob and wait lines only and never connects; any other
@@ -104,7 +104,8 @@ static qboolean GameWord (const char *s)
 {
 	size_t	n = strcspn (s, " ");
 
-	return n && n < 32 && strspn (s, "abcdefghijklmnopqrstuvwxyz0123456789_") == n && !Listed (s, commands) && !Listed (s, signon);
+	return n && n < 32 && strspn (s, "abcdefghijklmnopqrstuvwxyz0123456789_") == n
+		&& !Listed (s, commands) && !Listed (s, signon);
 }
 
 // an info, cmd or gamecmd line's string; NULL when it is good, otherwise why not

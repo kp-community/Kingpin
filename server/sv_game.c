@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "server.h"
 #include "../game/kp_object_bounds.h"
 #include "../qcommon/movelevel.h"
+#include "../qcommon/msg_tent.h"
 
 game_export_t	*ge;
 
@@ -418,7 +419,7 @@ void PF_Configstring (int index, char *val)
 	max = MAX_QPATH;
 	if (index == CS_STATUSBAR)
 	{
-		max = (CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH;
+		max = MSG_ConfigstringRoom (CS_STATUSBAR);
 		if (len > SV_MAX_CONFIGSTRING)
 		{
 			Com_Printf ("WARNING: configstring %i of %i characters not set: a message holds at most %i\n", index, len,

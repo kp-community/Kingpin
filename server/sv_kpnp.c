@@ -225,7 +225,8 @@ static void SVK_GameBytes (client_t *cl, uint32_t kind, const byte *data, int si
 		cl->kpnp.overflowed = true;
 }
 
-// a sound as an event, under the rule of game bytes; true when the library took it
+// sends a sound event; true when the library took it. A reliable one it cannot take costs the client its place, as
+// game bytes do
 static qboolean SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliable)
 {
 	kpnp_event_out	ev;
@@ -251,7 +252,7 @@ static qboolean SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean rel
 	}
 }
 
-// a read-only buffer over a unit of a kind, as a client reads one: the MSG_Read calls take a GAMEDATA unit's items
+// a buffer to read a unit with, as a client reads it: the MSG_Read calls take a GAMEDATA unit's items
 static void SVK_UnitReader (sizebuf_t *msg, uint32_t kind, const byte *data, int size)
 {
 	SZ_Init (msg, (byte *)data, size);		// read, never written
@@ -259,17 +260,18 @@ static void SVK_UnitReader (sizebuf_t *msg, uint32_t kind, const byte *data, int
 	msg->item = kind == KPNP_GB_GAMEDATA ? MSG_KpnpGameDataItem : NULL;
 }
 
-// a unit of one sound message the game wrote itself, read past its number: a sound event, as the engine's own sound
-// is, when the message ends where the unit does and names an entity protocol 32's client takes; any other, and one the
-// library does not take, is not sent (KPNP carries no unit of this message)
+// a game's own sound message, its number already read, sent as a sound event like the engine's own sounds. A unit
+// with more than the one message, an entity past MAX_EDICTS, or one the library refuses is counted and not sent:
+// KPNP carries no svc_sound unit
 static void SVK_SoundUnit (client_t *cl, sizebuf_t *msg, qboolean reliable)
 {
 	msgk_sound_t	s;
 
-	if (MSG_ReadSound (msg, &s) && msg->readcount == msg->cursize && s.entity < MAX_EDICTS && SVK_Sound (cl, &s, reliable))
+	if (MSG_ReadSound (msg, &s) && msg->readcount == msg->cursize && s.entity < MAX_EDICTS
+		&& SVK_Sound (cl, &s, reliable))
 		cl->kpnp.counts.game_sounds++;
 	else
-		cl->kpnp.counts.units_unsent++;
+		cl->kpnp.counts.game_sounds_unsent++;
 }
 
 // a game unit for a client whose level is sent, by its first message: a sound as an event, any other as game bytes

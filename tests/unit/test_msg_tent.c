@@ -12,9 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the temporary entity, muzzle flash and sound decoders (qcommon/msg_tent.c, with qcommon/msg.c): every type the client takes is
-// written byte by byte as the message holds it and must come back as the values written, in the slots its layout names. The expected values
-// are written here by hand; nothing is read from the decoder's table. Also the room a configuration string has.
+// unit tests of the temporary entity, muzzle flash and sound decoders (qcommon/msg_tent.c, with qcommon/msg.c): every
+// type the client takes is written byte by byte as the message holds it and must come back as the values written, in
+// the slots its layout names. The expected values are written here by hand; nothing is read from the decoder's table.
+// Also the room a configuration string has.
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/msg_tent.h"

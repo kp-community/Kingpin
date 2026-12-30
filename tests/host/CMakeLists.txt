@@ -168,8 +168,9 @@ if(KP_KPNP_DIR)
 	# a game's stuffed text (gamewords.py): the engine program as a dedicated server with the stub game and as a client
 	# with the null renderer, over KPNP and over protocol 32, on generated content; the client must run the same words
 	add_test(NAME host.game_words
-		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/gamewords.py" --generated --kingpin $<TARGET_FILE:kingpin>
-			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --out "${_work}/out/gamewords")
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/gamewords.py" --generated
+			--kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame>
+			--out "${_work}/out/gamewords")
 	set_tests_properties(host.game_words PROPERTIES LABELS "host;generated" TIMEOUT 180 SKIP_RETURN_CODE 77)
 	# a KPNP demo recorded and played by the engine (kpnpdemo.py), on the generated content the replay tests write
 	add_test(NAME host.kpnp_demo

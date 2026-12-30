@@ -2396,9 +2396,8 @@ static qboolean CL_LegacyReadable (int cmd)
 	return true;
 }
 
-// a LEGACY unit's message 13: server text as protocol 32 runs it, or (words) a reading of KP-RFC 0003 9.4's registered
-// words; LEGACY_DISCONNECT when they end the play. kpded2's "\x7Fp " words are not console text on either protocol, and
-// kpded2 speaks no KPNP: they are not acted on here
+// a LEGACY unit's stuffed text (message 13): run as protocol 32 runs it, or, with words (a KPNP demo), handed to
+// words; LEGACY_DISCONNECT when words ends the play. kpded2's "\x7Fp" commands are skipped: kpded2 has no KPNP
 static legacy_t CL_LegacyStuffText (qboolean (*words) (const char *text))
 {
 	char		*s = MSG_ReadString (&net_message);
@@ -2420,10 +2419,10 @@ static legacy_t CL_LegacyStuffText (qboolean (*words) (const char *text))
 CL_ParseLegacy
 
 A KPNP connection's LEGACY unit (KP-RFC 0003, 9.2): protocol 32 messages of the
-numbers 9.2 lists, each read whole. words: NULL runs stuffed text as protocol
-32 runs it (a live connection); else stuffed text is not console text and goes
-to words (a demo). item: NULL for a LEGACY unit's bytes, else the reader of a
-GAMEDATA unit's items, which the MSG_Read calls take their values from.
+numbers 9.2 lists, each read whole. words: NULL on a live connection, whose
+stuffed text runs as protocol 32's does; on a KPNP demo, the reader of 9.4's
+words. item: NULL for a LEGACY unit's bytes, else the reader of a GAMEDATA
+unit's items, which the MSG_Read calls take their values from.
 =====================
 */
 legacy_t CL_ParseLegacy (const byte *data, int len, qboolean (*item) (sizebuf_t *msg, msgitem_t *out),
