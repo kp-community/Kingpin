@@ -7,7 +7,7 @@
 #   wix extension add -g WixToolset.UI.wixext/5.0.2
 # Usage, from the repository root:
 #   powershell -File installer\build-msi.ps1 [-X86 build\win32-release] [-X64 build\win64] [-Version 1.22.1]
-#       [-Out dist\community-kingpin.msi] [-SourceUrl URL] [-Kpnp v0.4.2]
+#       [-Out dist\community-kingpin.msi] [-SourceUrl URL] [-Kpnp v0.4.3]
 # -Version defaults to the numeric part of KP_RELEASE (qcommon/qcommon.h). Each build tree is staged with cmake --install,
 # with its .pdb files, in a folder beside -Out; the installer itself is community-kingpin.wxs. -Kpnp names the libkpnp tag
 # the engines were built with (KP_KPNP_DIR), for SOURCE.txt.
