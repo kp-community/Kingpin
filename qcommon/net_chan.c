@@ -184,7 +184,7 @@ qboolean Netchan_CanReliable (netchan_t *chan)
 }
 
 
-qboolean Netchan_NeedReliable (netchan_t *chan)
+qboolean Netchan_NeedReliable (const netchan_t *chan)
 {
 	qboolean	send_reliable;
 
@@ -204,6 +204,20 @@ qboolean Netchan_NeedReliable (netchan_t *chan)
 	return send_reliable;
 }
 
+// the most bytes the next Netchan_Transmit can send as its unreliable part: a packet less its header and the reliable
+// data it puts first. Netchan_Transmit leaves out a larger unreliable part whole.
+int Netchan_UnreliableRoom (const netchan_t *chan)
+{
+	int		room;
+
+	room = MAX_MSGLEN - 8;		// the two sequence numbers
+	if (chan->sock == NS_CLIENT)
+		room -= 2;				// the qport
+	if (Netchan_NeedReliable (chan))
+		room -= chan->reliable_length ? chan->reliable_length : chan->message.cursize;
+	return room;
+}
+
 /*
 ===============
 Netchan_Transmit
@@ -219,6 +233,7 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 	sizebuf_t	send;
 	byte		send_buf[MAX_MSGLEN];
 	qboolean	send_reliable;
+	int			room;
 	unsigned	w1, w2;
 
 // check for message overflow
@@ -231,6 +246,7 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 	}
 
 	send_reliable = Netchan_NeedReliable (chan);
+	room = Netchan_UnreliableRoom (chan);		// asked before the message moves into the reliable buffer below
 
 	if (!chan->reliable_length && chan->message.cursize)
 	{
@@ -268,7 +284,7 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 	}
 	
 // add the unreliable part if space is available
-	if (send.maxsize - send.cursize >= length)
+	if (length <= room)
 		SZ_Write (&send, data, length);
 
 // send the datagram

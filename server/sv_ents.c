@@ -572,10 +572,6 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 		SZ_Clear (msg);
 		SZ_Write (msg, head, headsize);
 	}
-
-	// the datagram is dropped, not the frame
-	if (msg->cursize + client->datagram.cursize > msg->maxsize)
-		client->datagram.overflowed = true;
 }
 
 // no frame keeps a slot of a block that is gone

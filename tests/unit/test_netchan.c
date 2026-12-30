@@ -721,6 +721,55 @@ static void test_unreliable_data_only_if_it_fits (void)
 	TEST_CHECK (pk.length == MAX_MSGLEN);
 }
 
+// the unreliable room in each state of the reliable data: none, waiting to go, in flight, due again
+static void test_unreliable_room (void)
+{
+	pair_t			p;
+	fake_packet_t	pk;
+	received_t		r;
+	int				reliable_bytes;
+
+	pair_open (&p);
+	TEST_CHECK (Netchan_UnreliableRoom (&p.sv) == MAX_MSGLEN - HEADER);
+	TEST_CHECK (Netchan_UnreliableRoom (&p.cl) == MAX_MSGLEN - HEADER - 2);	// the qport
+	queue_reliable (&p.sv, "reliable");
+	reliable_bytes = p.sv.message.cursize;
+	TEST_CHECK (Netchan_UnreliableRoom (&p.sv) == MAX_MSGLEN - HEADER - reliable_bytes);
+	(void)transmit_one (&p.sv, "");					// lost
+	TEST_CHECK (p.sv.reliable_length == reliable_bytes);
+	TEST_CHECK (Netchan_UnreliableRoom (&p.sv) == MAX_MSGLEN - HEADER);	// in flight, not due
+	queue_reliable (&p.sv, "next");					// not sent until the first is acknowledged
+	TEST_CHECK (Netchan_UnreliableRoom (&p.sv) == MAX_MSGLEN - HEADER);
+	pk = transmit_one (&p.sv, "");
+	TEST_CHECK (receive_packet (&p.cl, &pk, &r));
+	pk = transmit_one (&p.cl, "");					// acknowledges the second packet, which did not carry the reliable data
+	TEST_CHECK (receive_packet (&p.sv, &pk, &r));
+	TEST_CHECK (Netchan_NeedReliable (&p.sv));
+	TEST_CHECK (Netchan_UnreliableRoom (&p.sv) == MAX_MSGLEN - HEADER - reliable_bytes);
+}
+
+// Netchan_Transmit carries an unreliable part of exactly the room beside reliable data, and drops one a byte longer
+static void test_unreliable_room_is_what_transmit_sends (void)
+{
+	pair_t			p;
+	fake_packet_t	pk;
+	byte			filler[MAX_MSGLEN];
+	int				room;
+
+	memset (filler, 'r', sizeof(filler));
+	pair_open (&p);
+	queue_reliable (&p.sv, "reliable");
+	room = Netchan_UnreliableRoom (&p.sv);
+	Netchan_Transmit (&p.sv, room, filler);
+	take_sent (&pk);
+	TEST_CHECK (pk.length == MAX_MSGLEN);
+	pair_open (&p);
+	queue_reliable (&p.sv, "reliable");
+	Netchan_Transmit (&p.sv, room + 1, filler);
+	take_sent (&pk);
+	TEST_CHECK (pk.length == MAX_MSGLEN - room);	// the header and the reliable data alone
+}
+
 static void test_message_overflow_is_fatal (void)
 {
 	pair_t			p;
@@ -842,6 +891,8 @@ TEST_LIST = {
 	{ "qport_default_is_the_clock", test_qport_default_is_the_clock },
 	{ "reliable_buffer_limit", test_reliable_buffer_limit },
 	{ "unreliable_data_only_if_it_fits", test_unreliable_data_only_if_it_fits },
+	{ "unreliable_room", test_unreliable_room },
+	{ "unreliable_room_is_what_transmit_sends", test_unreliable_room_is_what_transmit_sends },
 	{ "message_overflow_is_fatal", test_message_overflow_is_fatal },
 	{ "single_message_bigger_than_the_buffer", test_single_message_bigger_than_the_buffer },
 	{ "out_of_band", test_out_of_band },
