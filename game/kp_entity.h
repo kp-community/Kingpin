@@ -55,12 +55,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Terms. A good entity: a number from 1 to the library's num_edicts - 1, below MAX_EDICTS, whose entity is in use.
 //
-// Lifetime. A direction or a shape lasts until the group's Clear, until the entity is no longer in use at the end of
-// a game frame (the server checks after the library's RunFrame), or until a level starts or a saved game is loaded.
-// Every level starts with none and nothing is saved: after a load the library gives them again. The server checks
-// only after the frames it runs as game frames, not after the frames that settle a level as it starts or loads. So a
-// library that frees an entity and uses its number again before the next check clears or sets that number's
-// direction and shape itself.
+// Lifetime. A direction or a shape lasts until the library clears it (DirectionClear, ShapeClear), until the entity is
+// no longer in use at the end of a game frame (the server checks after the library's RunFrame), or until a level starts
+// or a saved game is loaded. Every level starts with none and nothing is saved: after a load the library gives them
+// again. The server checks only after the frames it runs as game frames, not after the frames that settle a level as it
+// starts or loads. So a library that frees an entity and uses its number again before the next check clears or sets
+// that number's direction and shape itself.
 //
 // KPNP fields. Each group below names fields the server sends to KPNP clients. The server declares them on each level
 // whose classes it declares after the library's first lookup of the name since the library was loaded (a lookup in a
@@ -220,8 +220,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // closes no connection for it.
 // A game host can carry the extension: the calls take integers, floats and pointers to the library's own floats and
 // result, and hand the library no pointer into server memory. The host answers them by forwarding each call to the
-// server; a host that forwards some groups and not others fills the others with calls that answer UNAVAILABLE, and a
-// host that forwards none gives NULL for the name.
+// server; a host that forwards some groups' calls and not others' fills the others with calls that answer UNAVAILABLE,
+// and a host that forwards none gives NULL for the name.
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); kp_collision.h for ShapeSweep's result record.
 // Conformance: the engine's unit tests unit.sventity (the table's name, size and every call's presence, and each member
 // reaching its call), unit.sventdir (every status of the direction calls, in the order given) and unit.entshape (every
