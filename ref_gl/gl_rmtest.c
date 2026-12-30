@@ -376,7 +376,6 @@ static const tcfg_t cfgs[] =
 };
 
 static image_t		fakeskin[MAX_MD2SKINS + 2];
-static int			fakeskin_tex[MAX_MD2SKINS + 2];	// the fake skins' own texture names, deleted at the end (a case can point a fake skin at a real skin's texture)
 
 static unsigned Fnv (const unsigned *w, int n)
 {
@@ -1180,7 +1179,7 @@ static void Test_f (void)
 	for (i = 0; i < MAX_MD2SKINS + 2; i++)
 	{
 		memset (&fakeskin[i], 0, sizeof(fakeskin[i]));
-		fakeskin[i].texnum = fakeskin_tex[i] = GL_NewTexture ();
+		fakeskin[i].texnum = GL_NewTexture ();
 	}
 	RecFixView (1);
 	memset (testdl, 0, sizeof(testdl));
@@ -1357,7 +1356,10 @@ static void Test_f (void)
 	r_newrefdef.time = rec_saved_time;
 	RecFixView (0);
 	for (i = 0; i < MAX_MD2SKINS + 2; i++)
-		GL_DeleteTexture (fakeskin_tex[i]);
+	{
+		GL_DeleteTexture (fakeskin[i].texnum);
+		fakeskin[i].texnum = 0;
+	}
 	fprintf (log, "# %i models, %i cases, %i skipped\n", nmodels, ncase, nskip);
 	if (gltf_mode)
 		fprintf (log, "# gltf replacements: %i identical, %i near, %i different\n", gl_cases[0], gl_cases[1], gl_cases[2]);
