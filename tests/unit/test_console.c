@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
 #include "fakes.h"
 
 
-// the engine services console.c calls; the notify lines use none of them
+// empty stand-ins for what console.c needs from the engine; the notify lines use none of them
 client_state_t	cl;
 client_static_t	cls;
 viddef_t		viddef;
