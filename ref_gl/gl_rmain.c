@@ -2249,7 +2249,6 @@ void R_FinishPicture (void)
 	GLQ_Flush ();
 	screen.width = screen.window_width = vid.width;
 	screen.height = screen.window_height = vid.height;
-	screen.time = (float)Sys_Seconds ();
 	KP_PostPassesRun (&screen);
 }
 

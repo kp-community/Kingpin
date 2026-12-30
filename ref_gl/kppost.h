@@ -14,7 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
  * kppost.h: post passes (provisional). A module's renderer part adds passes: fragment programs the renderer draws over
- * the picture; each reads the picture so far and writes it again.
+ * the picture; each reads the picture so far and writes it again. The point belongs to the renderer's post-frame work
+ * (bloom and the screen blend).
  *
  * Stages: a pass runs in one of two.
  *   KP_POST_VIEW    over the view of a scene with a world, once the renderer has drawn it, its bloom and its screen
@@ -29,11 +30,13 @@ See the GNU General Public License for more details.
  * input. None can stop the others: a pass whose PassDrawing returns 0 is left out of that frame only. The renderer's own
  * work at the view (bloom, the screen blend) comes before the first view pass; upstream adds no pass of its own.
  *
- * Registration: from the module's refmodule_t calls (Startup, usually). KP_PostPassRemove takes a pass off at any time on
- * the main thread. Called inside PassDrawing, it stops that pass's PassDrawing being called again; a pass that already
- * returned 1 in this stage is still drawn this frame, and a pass added there first runs at the next stage of its kind.
- * Every pass is removed at the renderer's shutdown, after the renderer parts' Shutdown calls, without a call to it: a
- * module adds its passes again in its next Startup.
+ * Registration: a module adds its passes only in its refmodule_t calls (Startup, usually); one added anywhere else is
+ * upstream's own. A pass added while a stage runs first runs at the next stage of its kind.
+ * Names: PassDrawing is called during its stage, once for each pass; no other call of the point is named for a moment.
+ * Detach: KP_PostPassRemove with the handle KP_PostPassAdd returned, at any time on the main thread. Called inside
+ * PassDrawing, it stops that pass's PassDrawing being called again, and a pass that already returned 1 in this stage is
+ * still drawn this frame. Every pass still added is removed at the renderer's shutdown, after the renderer parts'
+ * Shutdown calls, without a call to it: a module adds its passes again in its next Startup.
  *
  * The program: the renderer compiles a pass's fragment text at the pass's first run, after its own text, which declares:
  *   sampler2D kp_Picture        the picture so far; only the area's pixels are valid
@@ -62,7 +65,11 @@ See the GNU General Public License for more details.
  * unchanged. frame and values are the renderer's, valid during the call. Nothing here comes from an untrusted party; a
  * module that sets values from what a server sent answers for them.
  * Cost when unused: one test of an empty list for each stage in each frame.
- * Absence: KP_HAVE_POST_PASSES is defined while post passes exist.
+ * Absence: KP_HAVE_POST_PASSES is defined while post passes exist. A module's renderer part reaches this header through
+ * ref_gl/gl_local.h and tests the macro there.
+ *
+ * Provisional: the declarations here can change with an entry in the change section of DOWNSTREAM.md and no transition
+ * period.
  */
 #ifndef KPPOST_H
 #define KPPOST_H

@@ -457,6 +457,8 @@ void KP_PostPassesRun (const kppostframe_t *frame)
 		return;
 	if (!PostPasses_CutArea (frame, &area))
 		return;
+	if (area.stage == KP_POST_SCREEN)
+		area.time = (float)Sys_Seconds ();		// the renderer's clock, read only when a pass will see it
 	post_stage_running = true;
 	PostPasses_RunStage (&area);
 	post_stage_running = false;

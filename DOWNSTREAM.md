@@ -258,12 +258,13 @@ game folders aside, before it connects again. `GameFolderChanged` does not follo
 register again. A file a download adds (over either protocol) brings no call.
 
 Provisional: post passes (`ref_gl/kppost.h`, `KP_HAVE_POST_PASSES`, reached through `ref_gl/gl_local.h`). The header is
-the contract (KP-RFC 0001 section 7.3). It adds to the agreement of 2026-12-29: a pass reads up to four images by name
-each frame (`kp_Image0` to `kp_Image3`, a name as `DrawPic` takes it; one not found reads as black); the stages' exact
-places (the view stage after the renderer's bloom and screen blend and before the 2D, not for a scene without a world or
-the inventory's and the menus' model views; the screen stage after everything the frame drew and before the picture is
-read for a screenshot, `r_shot`, the frame capture or a test picture, or shown); the pass's text is GLSL 3.30 core
-without a `#version` line; and a pass whose program does not build is removed at its first run with one line.
+the contract (KP-RFC 0001 section 7.3). The point belongs to the renderer's post-frame work (bloom and the screen
+blend). A module's renderer part adds GLSL 3.30 fragment programs (no `#version` line) in its `refmodule_t` calls. The
+view stage runs after the renderer's bloom and screen blend and before the 2D, not for a scene without a world nor for
+the inventory's and the menus' model views; the screen stage runs after everything the frame drew and before the
+picture is read for a screenshot, `r_shot`, the frame capture or a test picture, or shown. A pass gets eight vec4 values
+and up to four images by name each frame (`kp_Image0` to `kp_Image3`, a name as `DrawPic` takes it; one not found reads
+as black). A pass whose program does not build is removed at its first run with one line.
 
 The extended renderer table gains `RegisterImageRGBA` (`ref_gl/ref_ex.h`, appended after `ModelPosePoints`, frozen from
 the release that carries it), with its flags `RIMG_SKIN` and `RIMG_REPEAT`: an image made from pixels under a name,
