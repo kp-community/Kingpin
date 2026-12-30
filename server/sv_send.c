@@ -37,6 +37,29 @@ MESSAGES FOR ONE CLIENT
 =============================================================================
 */
 
+// adds an unreliable unit to those waiting for a protocol 32 client's next frame. A unit the datagram buffer has no
+// room for is left out; the ones already there stay.
+static void SV_AddDatagramUnit (client_t *cl, const sizebuf_t *unit)
+{
+	if (cl->datagram.cursize + unit->cursize > cl->datagram.maxsize)
+	{
+		cl->p32.units_left_out++;
+		return;
+	}
+	SZ_Write (&cl->datagram, unit->data, unit->cursize);
+	if (cl->num_datagram_units < MAX_DATAGRAM_UNITS)
+		cl->num_datagram_units++;
+	// past MAX_DATAGRAM_UNITS the unit joins the last one
+	cl->datagram_ends[cl->num_datagram_units - 1] = (short)cl->datagram.cursize;
+}
+
+// empties a protocol 32 client's datagram
+static void SV_ClearDatagram (client_t *cl)
+{
+	SZ_Clear (&cl->datagram);
+	cl->num_datagram_units = 0;
+}
+
 /*
 =================
 SV_ClientUnit
@@ -52,7 +75,7 @@ void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, cons
 	else if (reliable)
 		SZ_Write (&cl->netchan.message, unit->data, unit->cursize);
 	else
-		SZ_Write (&cl->datagram, unit->data, unit->cursize);
+		SV_AddDatagramUnit (cl, unit);
 }
 
 // a print for one client, in its reliable message
@@ -494,15 +517,42 @@ static void SV_LocalMoveRecords (const client_t *client)
 	Movelevel_ServerLocalRecords (client->movevalues, words);
 }
 
+// writes the units of a client's datagram after its frame, in order, then empties the datagram. A unit that would
+// take the message past room bytes is counted and left out.
+static void SV_WriteUnits (client_t *client, sizebuf_t *msg, int room)
+{
+	int		i, start, length, left_out;
+
+	left_out = 0;
+	for (i = start = 0; i < client->num_datagram_units; start = client->datagram_ends[i++])
+	{
+		length = client->datagram_ends[i] - start;
+		if (msg->cursize + length <= room)
+			SZ_Write (msg, client->datagram.data + start, length);
+		else
+			left_out++;
+	}
+	if (left_out)
+	{
+		client->p32.units_left_out += left_out;
+		Com_DPrintf ("%i unreliable units left out for %s: no room beside the frame\n", left_out, client->name);
+	}
+	SV_ClearDatagram (client);
+}
+
 /*
 =======================
 SV_SendClientDatagram
+
+Sends a protocol 32 client its frame, with the unreliable units that fit
+beside it
 =======================
 */
 qboolean SV_SendClientDatagram (client_t *client)
 {
 	byte		msg_buf[MAX_MSGLEN];
 	sizebuf_t	msg;
+	int			room;
 
 	SV_BuildClientFrame (client);
 
@@ -515,21 +565,17 @@ qboolean SV_SendClientDatagram (client_t *client)
 	if (NET_IsLocalAddress (client->netchan.remote_address))
 		SV_LocalMoveRecords (client);	// for the local client's prediction of this frame
 
-	// copy the accumulated multicast datagram
-	// for this client out to the message
-	// it is necessary for this to be after the WriteEntities
-	// so that entity references will be current
-	if (client->datagram.overflowed)
-		Com_Printf ("WARNING: datagram overflowed for %s\n", client->name);
-	else
-		SZ_Write (&msg, client->datagram.data, client->datagram.cursize);
-	SZ_Clear (&client->datagram);
-
 	if (msg.overflowed)
 	{	// must have room left for the packet header
 		Com_Printf ("WARNING: msg overflowed for %s\n", client->name);
 		SZ_Clear (&msg);
+		room = 0;		// no units without their frame
 	}
+	else
+		room = Netchan_UnreliableRoom (&client->netchan);
+
+	// the units after the frame, so that their entity references are current
+	SV_WriteUnits (client, &msg, room);
 
 	// send the datagram
 	Netchan_Transmit (&client->netchan, msg.cursize, msg.data);
@@ -617,13 +663,13 @@ void SV_LogClosed (client_t *cl, const char *via)
 		return;		// (a zombie's was written as it was dropped)
 	KPLOG (LA_SERVER, LL_INFO, "client.closed", "protocol=32 slot=%d client=%s address=%s map=%s seconds=%.1f "
 		"bytes_sent=%llu bytes_received=%llu datagrams_sent=%u datagrams_received=%u frames_sent=%u frame_bytes_avg=%llu "
-		"frame_bytes_max=%d rate_suppressed=%u ping_ms=%d drops=%u send_ms=%.2f move_stuck=%d move_stuck_ms=%d "
-		"move_held=%d via=%s", (int)(cl - svs.clients),
+		"frame_bytes_max=%d rate_suppressed=%u units_left_out=%u ping_ms=%d drops=%u send_ms=%.2f move_stuck=%d "
+		"move_stuck_ms=%d move_held=%d via=%s", (int)(cl - svs.clients),
 		KPLog_Q (cl->name), KPLog_Q (NET_AdrToString (chan->remote_address)), KPLog_Q (sv.name[0] ? sv.name : "-"),
 		(svs.realtime - cl->lastconnect) / 1000.0, (unsigned long long)chan->bytes_sent,
 		(unsigned long long)chan->bytes_received, chan->datagrams_sent, chan->datagrams_received, p->frames_sent,
 		(unsigned long long)(p->frames_sent ? p->frame_bytes / p->frames_sent : 0), p->frame_bytes_max,
-		p->rate_suppressed, cl->ping, chan->drops, p->send_s * 1000.0, cl->movewatch.total.episodes,
+		p->rate_suppressed, p->units_left_out, cl->ping, chan->drops, p->send_s * 1000.0, cl->movewatch.total.episodes,
 		cl->movewatch.total.msec, cl->movewatch.total.held, via);
 }
 
@@ -635,7 +681,7 @@ static void SV_SendClient32 (client_t *c, int msglen, byte *msgbuf)
 	if (c->netchan.message.overflowed)
 	{
 		SZ_Clear (&c->netchan.message);
-		SZ_Clear (&c->datagram);
+		SV_ClearDatagram (c);
 		SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", c->name);
 		SV_DropClient (c);
 	}

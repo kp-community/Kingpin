@@ -31,14 +31,14 @@ See the GNU General Public License for more details.
 #define TAG_LEVEL	766		// freed at each map
 #define MAX_BOUNDS	0x800	// the game's bounds array, as large as the server fills (Kingpin 1.21's size)
 #define CENTER_FRAMES	20		// a centre print every 20 server frames
-// the messages the game writes itself (qcommon/qcommon.h): the muzzle flashes, a temporary entity, the layout string,
-// the inventory's counts and text for the client's command buffer
+// the numbers of the messages the game writes itself (qcommon/qcommon.h)
 #define SVC_MUZZLEFLASH	1
 #define SVC_MUZZLEFLASH2	2
 #define SVC_MUZZLEFLASH3	3
 #define SVC_TEMP_ENTITY	4
 #define SVC_LAYOUT		5
 #define SVC_INVENTORY	6
+#define SVC_PRINT		12
 #define SVC_STUFFTEXT	13
 
 // the client's layout commands (client/cl_scrn.c): health and armour, ammunition with its icon (stat 2), cash, a
@@ -1375,12 +1375,20 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Need (argc, 1, verb);
 		gi.centerprintf (Scene_Player (verb), "%.200s", argv[3]);
 	}
-	else if (!strcmp (verb, "layout"))
+	else if (!strcmp (verb, "layout") || !strcmp (verb, "layout_u"))
 	{
 		Scene_Need (argc, 1, verb);
 		gi.WriteByte (SVC_LAYOUT);
 		gi.WriteString (argv[3]);
-		gi.unicast (Scene_Player (verb), true);
+		gi.unicast (Scene_Player (verb), !strcmp (verb, "layout"));		// layout_u: unreliable
+	}
+	else if (!strcmp (verb, "cprint_u"))
+	{
+		Scene_Need (argc, 1, verb);
+		gi.WriteByte (SVC_PRINT);
+		gi.WriteByte (PRINT_HIGH);
+		gi.WriteString (argv[3]);		// as given: the scene ends it with a new line
+		gi.unicast (Scene_Player (verb), false);
 	}
 	else if (!strcmp (verb, "inventory"))
 		Scene_Inventory (argc, argv);

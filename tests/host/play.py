@@ -15,6 +15,7 @@
 
 import argparse
 import hashlib
+import itertools
 import os
 import re
 import shutil
@@ -716,9 +717,25 @@ def gap_problem(gap_ticks: int, lines: list[str]) -> str:
     return ""
 
 
+def state_problem(sc: clscenes.Scene, play: Path) -> str:
+    """what a play's client-state log lacks of the scene's state_count and every_frame checks; "" when nothing (or the
+    scene has neither)"""
+    if not (sc.state_count or sc.every_frame):
+        return ""
+    lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
+    for pattern, count in sc.state_count.items():
+        n = sum(1 for x in lines if re.search(pattern, x))
+        if n != count:
+            return f"{n} lines of the client-state log match {pattern!r}, not {count}"
+    frames = [int(x.split()[1]) for x in lines if x.startswith("frame ")]
+    missing = next((a + 1 for a, b in itertools.pairwise(frames) if b != a + 1), None) if sc.every_frame else None
+    return f"the client-state log has no frame line for server frame {missing}" if missing is not None else ""
+
+
 def scene_checks_problem(sc: clscenes.Scene, play: Path) -> str:
-    """what a play lacks of the scene's log, once and frame-end checks; "" when nothing (or the scene has none)"""
-    return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play)
+    """what a play lacks of the scene's log, once, frame-end and client-state checks; "" when nothing (or the scene has
+    none)"""
+    return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play) or state_problem(sc, play)
 
 
 def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Path) -> bool:

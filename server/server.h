@@ -177,8 +177,11 @@ typedef struct
 									// the channel's header and any reliable data: bytes_sent is the wire's)
 	int				frame_bytes_max;
 	unsigned		rate_suppressed;	// frames not sent for its rate (SV_RateDrop)
+	unsigned		units_left_out;	// unreliable units not sent: no room beside the frame or in the datagram buffer
 	double			send_s;			// seconds spent sending to it (SV_SendClientMessages)
 } client_p32_t;
+
+#define	MAX_DATAGRAM_UNITS		64		// the most units of a datagram that can be left out one by one; later ones join the last
 
 #define	SV_VERSION_NEW_FORMATS	122		// the first client_version that loads the new model formats (Kingpin 1.21 sends 121)
 
@@ -208,10 +211,12 @@ typedef struct client_s
 	char			name[32];			// extracted from userinfo, high bits masked
 	int				messagelevel;		// for filtering printed messages
 
-	// The datagram is written to by sound calls, prints, temp ents, etc.
-	// It can be harmlessly overflowed.
+	// the unreliable units (sounds, prints, temporary entities) waiting for the client's next frame. Each is sent with
+	// that frame if there is room for it beside the frame, and is left out if not (SV_SendClientDatagram)
 	sizebuf_t		datagram;
 	byte			datagram_buf[MAX_MSGLEN];
+	short			datagram_ends[MAX_DATAGRAM_UNITS];	// where each unit in it ends
+	int				num_datagram_units;	// how many units it holds
 
 	client_frame_t	frames[UPDATE_BACKUP];	// updates can be delta'd from here
 
