@@ -18,6 +18,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 */
 // kp_move_wide.h: wide movement, the extension "KP_DRAFT_MOVE_WIDE_1" (KP-RFC 0002), provided by the server.
 //
+// Community Kingpin 1.24 replaces this extension with KP_DRAFT_MOVE_1, a single extension for movement that later
+// releases add to. Wait for it before you start new work with this one.
+//
 // A Kingpin game library keeps a player's position and velocity in pmove_state_t's 16-bit integers of eighths of a
 // unit (game/q_shared.h), so its players stay within 4,096 units of the map's centre and below 4,096 units a second;
 // protocol 32 carries the same 16 bits. Through this extension a library moves its players with 32-bit positions and

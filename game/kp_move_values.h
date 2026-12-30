@@ -19,6 +19,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // kp_move_values.h: a player's movement values, the extension "KP_DRAFT_MOVE_VALUES_1" (KP-RFC 0002), provided by the
 // server.
 //
+// Community Kingpin 1.24 replaces this extension with KP_DRAFT_MOVE_1, a single extension for movement that later
+// releases add to. Wait for it before you start new work with this one.
+//
 // A server that runs a movement module (its operator's sv_movement; the module interface is qcommon/kpmovecode.h) runs
 // it in place of the engine's movement (gi.Pmove, and on a wide level the Pmove of KP_DRAFT_MOVE_WIDE_1), on the server
 // and in each client's prediction. The module sees the player's movement state and command, and nothing of the game.
