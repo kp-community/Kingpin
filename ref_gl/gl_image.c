@@ -234,24 +234,19 @@ void GL_Bind (int texnum)
 {
 	if (gl_nobind->value && draw_chars)		// performance evaluation option
 		texnum = draw_chars->texnum;
-	if ( gl_state.currenttextures[gl_state.currenttmu] == texnum)
-		return;
-	gl_state.currenttextures[gl_state.currenttmu] = texnum;
-	qglBindTexture (GL_TEXTURE_2D, texnum);
+	GL_BindUnit (gl_state.currenttmu, texnum);
 }
 
-// Makes unit active and binds texnum there, both through the cache; the unit stays active.
 void GL_BindUnit (int unit, int texnum)
 {
-	if (unit != gl_state.currenttmu)
-	{
-		qglActiveTexture (GLC_TEXTURE0 + unit);
-		gl_state.currenttmu = unit;
-	}
 	if (gl_state.currenttextures[unit] == texnum)
 		return;
 	gl_state.currenttextures[unit] = texnum;
+	if (unit != gl_state.currenttmu)
+		qglActiveTexture (GLC_TEXTURE0 + unit);
 	qglBindTexture (GL_TEXTURE_2D, texnum);
+	if (unit != gl_state.currenttmu)
+		qglActiveTexture (GLC_TEXTURE0 + gl_state.currenttmu);
 }
 
 void GL_MBind( GLenum target, int texnum )

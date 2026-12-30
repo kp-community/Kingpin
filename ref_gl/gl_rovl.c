@@ -4686,16 +4686,6 @@ lights on the mapped normal, roughness alpha^2 + the Toksvig variance of the lin
 page encode (the colour = texture x the combined static page, back through sRGB and Reinhard, as the water's) times g, with (ONE, ONE).
 */
 
-// texnum on texture unit 2 for a relief program, through the texture cache; the unit GL_SelectTexture chose last stays
-// the active one
-static void OVL_ReliefBindUnit2 (int texnum)
-{
-	GLenum	active = gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS;
-
-	GL_BindUnit (2, texnum);
-	GL_SelectTexture (active);
-}
-
 // builds both forms of relief program kind and finds its uniforms; its samplers take units 0, 1 and 2 in their order
 static int OVL_BuildRelief (int kind, const char *vs, const char *fs, const char **attribs)
 {
@@ -4976,7 +4966,7 @@ void OVL_DrawRelief (void)
 			GLP_Set4fv (&r->prog, r->dtile, v4);
 			GL_MBind (GL_TEXTURE0_SGIS, rm->image->texnum);
 			GL_MBind (GL_TEXTURE1_SGIS, om->dcol >= 0 ? ovl.dcols[om->dcol].image->texnum : rm->image->texnum);
-			OVL_ReliefBindUnit2 (ovl.rmaps[om->dnrm >= 0 ? om->dnrm : r0->rmap].image->texnum);
+			GL_BindUnit (2, ovl.rmaps[om->dnrm >= 0 ? om->dnrm : r0->rmap].image->texnum);
 			qglDrawElements (GL_TRIANGLES, cnt, GL_UNSIGNED_INT, (const void *)(size_t)(off + k * 4));
 			PROF_COUNT (PROFC_WORLD_DRAWS, 1);
 			k += cnt;
@@ -5033,7 +5023,7 @@ void OVL_DrawRelief (void)
 				GLP_Set1f (&r->prog, r->rgh, a * a);
 				GL_MBind (GL_TEXTURE0_SGIS, r0->tex);
 				GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (r0->lm));
-				OVL_ReliefBindUnit2 (ovl.rmaps[r0->rmap].image->texnum);
+				GL_BindUnit (2, ovl.rmaps[r0->rmap].image->texnum);
 				qglDrawElements (GL_TRIANGLES, cnt, GL_UNSIGNED_INT, (const void *)(size_t)(off + k * 4));
 				PROF_COUNT (PROFC_WORLD_DRAWS, 1);
 			}
