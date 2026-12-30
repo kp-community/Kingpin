@@ -1438,8 +1438,9 @@ void SV_Frame (int msec)
 	SV_CalcPings ();
 
 	// Several frames can be due at once (a fast demo, or a game behind its time). Each is run and its messages sent. The
-	// local client (single player included, whichever protocol it plays) reads its messages before the next frame runs,
-	// so that they do not pile up in the loopback (it holds MAX_LOOPBACK datagrams each way). The time not yet played stays.
+	// local client (single player included, whichever protocol it plays) reads its messages before the next frame
+	// runs, so that they do not pile up in the loopback (it holds MAX_LOOPBACK datagrams each way). The time not yet
+	// played stays.
 	due = SV_GameFramesDue ();
 	realtime = svs.realtime;
 	for (i = 0; i < due; i++)
