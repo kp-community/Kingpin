@@ -854,7 +854,6 @@ extern	int		cl_dlranges[16][2], cl_numdlranges;	// the parts of the current serv
 void SCR_DrawFieldScaled (int x, int y, int color, int width, int value, float scale);	// SCR_DrawField with a float scale (DrawStretchPicAlpha)
 void SCR_ExecuteLayoutString (char *s, int hud);	// second arg is (int)scr_hud->value
 void SCR_DrawStats (void);		// layout = cl.configstrings[CS_STATUSBAR] when scr_hud is set
-void SCR_DrawLayout (void);		// layout = cl.layout when STAT_LAYOUTS is set
 int entitycmpfnc (const entity_t *a, const entity_t *b);	// the order the entities are drawn in (qsort)
 
 //

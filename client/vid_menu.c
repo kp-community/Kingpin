@@ -316,7 +316,7 @@ void VID_MenuInit( void )
 	s_vid_init.vsync = v < 0 ? 2 : v != 0;
 	s_vid_init.maxfps = Vid_NearestValue( s_maxfps_values, sizeof( s_maxfps_values ) / sizeof( s_maxfps_values[0] ), Cvar_Get( "r_maxfps", "120", CVAR_ARCHIVE )->value );
 	s_vid_init.showfps = Cvar_Get( "showfps", "0", CVAR_ARCHIVE )->value != 0;
-	s_vid_init.hudsize = Vid_NearestValue( s_hud_values, 8, Cvar_Get( "hudsize", "5", CVAR_ARCHIVE )->value );
+	s_vid_init.hudsize = Vid_NearestValue( s_hud_values, 8, Cvar_Get( "hudsize", va( "%d", HUDSIZE_DEFAULT ), CVAR_ARCHIVE )->value );
 	s_vid_init.aniso = Vid_NearestValue( s_aniso_values, 5, Cvar_Get( "gl_anisotropy", "16", CVAR_ARCHIVE )->value );
 	s_vid_init.msaa = Vid_NearestValue( s_msaa_values, 4, Cvar_Get( "gl_multisample", "0", CVAR_ARCHIVE )->value );
 	v = Cvar_Get( "r_directional_lighting", "2", CVAR_ARCHIVE )->value;

@@ -43,8 +43,9 @@ void SCR_DrawCrosshairIn (int x, int y, int width, int height, float scale2d);	/
 float SCR_MenuScale (void);			// the menus' 2D scale (menusize)
 int SCR_ConAdvance (void);			// the console's character advance in pixels (con_scale)
 float SCR_ConScale (void);			// the console's 2D scale (con_scale)
-float SCR_Active2DScale (void);		// the scale of the HUD layer being drawn (1 outside SCR_HudBegin / SCR_HudEnd)
+float SCR_Active2DScale (void);		// the 2D scale in effect while the HUD or the panels are drawn (1 at any other time)
 qboolean SCR_HudClassic (void);		// hudsize -1: the HUD is laid out as in the original game
+#define	HUDSIZE_DEFAULT	5			// hudsize's default, the community patch's
 void SCR_DrawCrosshairName (void);	// name of the player under the crosshair, team coloured
 
 void	SCR_RunConsole (void);
