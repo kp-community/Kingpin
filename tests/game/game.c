@@ -317,7 +317,7 @@ static void Wide_Declare (void)
 
 // ---- the probe (wideprobe): `wideprobe CHECK STATUS ok`, or FAIL when the status is not the one the rules give ----
 
-static int						probe_inner;		// what a Pmove called from inside a Trace answered
+static int						probe_inner;		// what a WidePmove called from inside a Trace answered
 static kp_pmove_wide_t			probe_inner_pm;
 static kp_move_wide_world_t		probe_world;
 
@@ -334,7 +334,7 @@ static void KP_EXT_CALL Probe_FarTrace (void *user, const float start[3], const 
 	out->entity = 5000;
 }
 
-// a Trace that calls Pmove, once
+// a Trace that calls WidePmove, once
 static void KP_EXT_CALL Probe_InsideTrace (void *user, const float start[3], const float mins[3], const float maxs[3],
 	const float end[3], kp_move_wide_trace_t *out)
 {
@@ -405,7 +405,8 @@ static void Probe_Pmove (edict_t *ent, int slot)
 		wide_state[slot] = pm.s;	// the slot's position is the move's
 }
 
-// every wide call with each value it refuses, from a server frame, for the scene's player ent
+// wideprobe: calls the wide calls with what each refuses and prints every status, from a server frame, for the scene's
+// player ent
 static void Wide_Probe (edict_t *ent)
 {
 	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
@@ -1978,7 +1979,7 @@ static void Game_Shutdown (void)
 	get_extension = NULL;
 	gi.FreeTags (TAG_LEVEL);
 	gi.FreeTags (TAG_GAME);
-	move = NULL;			// the table is not used from here (KP-RFC 0002, Section 5)
+	move_table = NULL;		// the table is not used from here (KP-RFC 0002, Section 5)
 	level_wide = false;
 }
 

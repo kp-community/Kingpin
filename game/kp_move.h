@@ -33,10 +33,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // uses no movement module's values, record or types. The table pointer is valid until the server begins to call the
 // library's Shutdown.
 //
-// How the table grows (a growing table, KP-RFC 0002 Section 4.2). The table begins with size, the number of bytes of it
-// the server fills. New calls are added at the end, under the same name; a call is never removed, moved or given other
-// arguments, statuses or meaning, and a record passed to a call never changes its layout (a call that needs another
-// record is a new call). So:
+// How the table grows (KP-RFC 0002, Section 4.2). The table begins with size, the number of bytes of it the server
+// fills. New calls are added at the end, under the same name; a call is never removed, moved or given other arguments,
+// statuses or meaning, and a record passed to a call never changes its layout (a call that needs another record is a
+// new call). So:
 //  - a call is there when KP_MOVE_HAS (table, Call) is true (table not NULL), and then its pointer is not NULL. Test
 //    once, after GetExtension, for each call the library uses; never read a call that is not there, and never compare
 //    size with a fixed number;
@@ -49,9 +49,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Every call is made on the main thread, from within a call the server made into the library (between Init and
 // Shutdown), never from SetGameExtensions. None long-jumps, calls the error routine or ends the process: every failure
-// is a status, and a failed call changes nothing (except WidePmove's BAD_VALUE after the move). Treat a status that is
-// not listed for a call (UNAVAILABLE, from a call the server does not serve, among them) as a failure that changed
-// nothing. Each call's statuses are tested in the order listed. A pointer given to a call is used during the call only.
+// is a status, and a failed call changes nothing (except WidePmove's BAD_VALUE after the move). Treat a status a call
+// does not list as a failure that changed nothing; UNAVAILABLE from a call the server does not serve is one such
+// status. Each call's statuses are tested in the order listed. A pointer given to a call is used during the call only.
 //
 // Terms. Client number: the slot number from 0 (the player's entity number minus 1). A good client: a number from 0
 // below the server's maxclients whose slot holds a connection the server has accepted (from the return of the library's
@@ -64,7 +64,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // and the engine's own movement for the others.
 //
 // ModuleRuns (pm_type, runs): *runs becomes 1 if a step of movement type pm_type runs in the module, and 0 if it is the
-// engine's own movement (the engine moves a type from 10 up as it moves PM_DEAD).
+// engine's own movement (for a type from 10 up the engine's movement ignores the player's forward, side and up moves,
+// as it does from PM_DEAD up).
 //   NO_MODULE    no module: every step is the engine's own movement
 //   BAD_VALUE    pm_type outside 0 to 255; runs NULL
 //   OK           *runs is the answer
@@ -89,10 +90,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_CLIENT   not a good client
 //   BAD_VALUE    values NULL
 //   OK           done
-// The module reads the first values it declares (all of them for a module that declares none); the others are kept but
-// no step reads them, and they are not sent. Set the values on events and on changes of state (a pickup, a spawn, fuel
-// running out), not on every command: a ValuesSet reaches the player's prediction with the next snapshot, and shows to
-// that player as one correction. A value other players should see belongs in an entity field or a stat.
+// The module reads as many values as it declares, counted from the first (all of them for a module that declares
+// none); the others are kept but no step reads them, and they are not sent. Set the values on events and on changes of
+// state (a pickup, a spawn, fuel running out), not on every command: a ValuesSet reaches the player's prediction with
+// the next snapshot, and shows to that player as one correction. A value other players should see belongs in an entity
+// field or a stat.
 // Without the calls: the library runs without the movement that needs values.
 //
 // ---- The state record ----
@@ -236,8 +238,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); KPNP for a wide level and for remote players of a module's level.
 // Conformance: the engine's unit tests unit.svmove (the table's size and every call's presence; every status of the
 // module, values and state calls, in the order given) and unit.movewide; the engine's test game (tests/game/game.c:
-// its wideprobe line calls every wide call with each refused value, its moverun line asks ModuleRuns inside
-// SpawnEntities and after a player has moved).
+// its wide and wideprobe lines call the wide calls with what each refuses, and its moverun line asks ModuleRuns, in
+// the server scenario kpnp_move_module inside SpawnEntities and after a player has moved).
 
 #ifndef KP_MOVE_H
 #define KP_MOVE_H
@@ -262,10 +264,10 @@ extern "C" {
 #define KP_MOVE_NOT_WIDE			5	// the level is not wide
 #define KP_MOVE_NO_MODULE			6	// the server runs no movement module in this game
 
-#define KP_MOVE_VALUES_COUNT		16			// a player's movement values
-#define KP_MOVE_STATE_WORDS			64			// a player's state record's words, at most
-#define KP_MOVE_WIDE_MAXTOUCH		32
-#define KP_MOVE_WIDE_NO_ENTITY		(-1)
+#define KP_MOVE_VALUES_COUNT		16			// the number of a player's movement values
+#define KP_MOVE_STATE_WORDS			64			// the most words a player's state record has
+#define KP_MOVE_WIDE_MAXTOUCH		32			// the size of kp_pmove_wide_t's touchents
+#define KP_MOVE_WIDE_NO_ENTITY		(-1)		// no entity: in a Trace's record and in groundentity
 #define KP_MOVE_WIDE_BOUND			268435455	// the largest magnitude of a declared bound, in units
 
 // a player's movement values; what each means is the library's and its module's
@@ -301,7 +303,7 @@ typedef struct kp_move_wide_state_s
 	uint8_t		pad;				// 0
 } kp_move_wide_state_t;
 
-// usercmd_t
+// a command: usercmd_t's members
 typedef struct kp_move_wide_cmd_s
 {
 	int16_t		angles[3];
@@ -374,7 +376,8 @@ typedef struct kp_move_draft1_s
 #define KP_MOVE_HAS(table, call) \
 	((table)->size >= (int32_t)(offsetof (kp_move_draft1_t, call) + sizeof ((table)->call)))
 
-// the layout on 32-bit and 64-bit platforms alike: size takes the room of one pointer, and each call one more
+// compile-time checks of the layout, which 32-bit and 64-bit platforms share but for the size of a pointer: in the
+// table, size takes the room of one pointer, and each call one more
 #define KP_MOVE_CHECK(name, cond)	typedef char kp_move_check_##name[(cond) ? 1 : -1]
 
 KP_MOVE_CHECK (values_size, sizeof(kp_move_values_t) == 64);

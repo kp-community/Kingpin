@@ -583,8 +583,8 @@ void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NU
 void SV_MoveRegister (void);	// offers the extension; at start-up
 
 //
-// sv_movewide.c: the wide levels of KP_DRAFT_MOVE_1 (its wide calls are in sv_move.h). Each client slot keeps the last
-// wide position and velocity the game library gave it, for the connection that held the slot then
+// sv_movewide.c: the wide levels of KP_DRAFT_MOVE_1 (its wide calls are declared in sv_move.h). Each client slot keeps
+// the last wide position and velocity the game library gave it, for the connection that held the slot then
 // (client_t.connection): a slot given to another connection reads as none.
 //
 // a level starts; WideDeclareLevel is allowed until SV_MoveWideSpawned. can_serve: a wide level can be served now,

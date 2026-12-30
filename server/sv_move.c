@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
 #include "sv_move.h"
 
 _Static_assert (KP_MOVE_VALUES_COUNT == PM_NUM_VALUES && KP_MOVE_STATE_WORDS == PM_STATE_WORDS
-	&& sizeof(int) == sizeof(int32_t), "the library's values and record words are a slot's");
+	&& sizeof(int) == sizeof(int32_t), "kp_move.h's value and word counts and sizes must match a slot's");
 
 // whether the server runs a movement module in this game
 static qboolean SV_MoveModuleLoaded (void)
