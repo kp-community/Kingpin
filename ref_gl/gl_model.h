@@ -178,7 +178,7 @@ typedef struct msurface_s
 	byte		*samples;		// [numstyles*surfsize]
 	float		(*lmvecs)[4];	// a fine lightmap's axes (DECOUPLED_LM: 16 x its record's rows); NULL: the texinfo's
 
-	// world vertex buffer: the polygon's first vertex and count (vbo_n 0 = not in the buffer)
+	// world vertex buffer: the first vertex of the surface's polygons and how many they have (vbo_n 0: not in the buffer)
 	int			vbo_first;
 	int			vbo_n;
 	int			styles_frame;		// the frame the style variants last took the surface (WL_Queue)

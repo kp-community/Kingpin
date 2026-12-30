@@ -25,12 +25,13 @@ See the GNU General Public License for more details.
 typedef struct { int x0, y0, x1, y1; } rwlrect_t;		// lightmap texels x0 <= x < x1, y0 <= y < y1
 typedef struct { float s0, t0, s1, t1; } rwlcoords_t;	// the least and greatest lightmap coordinates of a draw (0 .. 1)
 
-#define RWL_CELL	16		// texels a side of the cells a round marks: a test on cells is coarser, never wrong
+#define RWL_CELL	16		// texels a side of the cells a round marks; testing whole cells can end a round early, never late
 
 typedef struct
 {
 	unsigned	*cells;		// a bit a cell, row by row; room the caller owns (RWL_CellWords)
-	int			cols, rows, width, height;
+	int			words;		// the words of cells (0 without cells)
+	int			cols, width, height;	// cells in a row; the page's size in texels
 } rwlround_t;
 
 int       RWL_CellWords (int width, int height);	// the words of cells a round over a page of width x height texels needs

@@ -19,8 +19,9 @@ See the GNU General Public License for more details.
 #include "../../ref_gl/gl_rwlist.h"
 
 #define PAGE	128		// the lightmap pages' least size
+#define WIDE	256		// the width of a page twice as wide as it is tall
 
-static unsigned	cells[(PAGE / RWL_CELL) * (PAGE / RWL_CELL) / 32];
+static unsigned	cells[(WIDE / RWL_CELL) * (PAGE / RWL_CELL) / 32];
 
 static rwlrect_t rect (int x0, int y0, int x1, int y1)
 {
@@ -119,6 +120,18 @@ static void test_a_round_without_cells_meets_every_upload (void)
 	TEST_CHECK (RWL_Meets (&r, rect (500, 0, 501, 1)));
 }
 
+static void test_a_wide_page_keeps_columns_and_rows_apart (void)
+{
+	rwlround_t	r;
+	rwlcoords_t	c = { 200.5f / WIDE, 100.5f / PAGE, 210.5f / WIDE, 110.5f / PAGE };	// centres 200 .. 210 and 100 .. 110
+
+	RWL_Start (&r, cells, WIDE, PAGE);										// 16 x 8 cells
+	RWL_Mark (&r, rect (32, 80, 48, 96));									// column 2, row 5
+	TEST_CHECK (RWL_Meets (&r, rect (40, 90, 41, 91)));
+	TEST_CHECK (!RWL_Meets (&r, rect (80, 32, 96, 48)));					// column 5, row 2
+	TEST_CHECK (same_rect (RWL_Footprint (c, WIDE, PAGE), rect (199, 99, 213, 113)));
+}
+
 static void test_a_footprint_is_the_bilinear_reach_and_one_texel (void)
 {
 	// texel centres 10 .. 20 and 30 .. 33: a lookup at a centre reads that texel and the next one (at weight 0), so
@@ -175,6 +188,7 @@ TEST_LIST = {
 	{ "rectangles_are_clamped_to_the_page", test_rectangles_are_clamped_to_the_page },
 	{ "a_page_that_is_not_a_whole_number_of_cells", test_a_page_that_is_not_a_whole_number_of_cells },
 	{ "a_round_without_cells_meets_every_upload", test_a_round_without_cells_meets_every_upload },
+	{ "a_wide_page_keeps_columns_and_rows_apart", test_a_wide_page_keeps_columns_and_rows_apart },
 	{ "a_footprint_is_the_bilinear_reach_and_one_texel", test_a_footprint_is_the_bilinear_reach_and_one_texel },
 	{ "a_footprint_at_the_edge_is_the_whole_page", test_a_footprint_at_the_edge_is_the_whole_page },
 	{ "a_coordinate_outside_the_page_or_not_finite_gives_the_whole_page",

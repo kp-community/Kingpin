@@ -57,6 +57,7 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_UNIFORM_BUFFER_OFFSET_ALIGNMENT	0x8A34
 #define GLC_VERTEX_ARRAY_BINDING		0x85B5
 #define GLC_DRAW_FRAMEBUFFER_BINDING	0x8CA6
+#define GLC_SAMPLES						0x80A9		// the samples a pixel of the bound framebuffer has
 #define GLC_STREAM_DRAW					0x88E0
 #define GLC_STATIC_DRAW					0x88E4
 #define GLC_DYNAMIC_DRAW				0x88E8
@@ -273,6 +274,8 @@ typedef struct {
 extern glbstats_t glb_stats;
 
 void  GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size);	// GL_STATIC_DRAW, uploaded once
+void  GLB_CreateDynamic (glbuf_t *b, GLenum target, const void *data, int size);	// GL_DYNAMIC_DRAW: changed in place (GLB_Update)
+void  GLB_Update (glbuf_t *b, int offset, int bytes, const void *data);			// writes bytes of data into the buffer from offset
 qboolean GLB_TryCreateStream (glbuf_t *b, GLenum target, int size);				// GL_STREAM_DRAW ring; false (and none) without its memory
 void  GLB_CreateStream (glbuf_t *b, GLenum target, int size);						// GL_STREAM_DRAW ring; ends the game without its memory
 void *GLB_StreamAlloc  (glbuf_t *b, int bytes, int align, int *offset);			// CPU pointer + offset in the buffer; NULL if bytes > size

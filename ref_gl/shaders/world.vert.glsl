@@ -1,4 +1,4 @@
-layout(location = 9) in vec4 a_tex_st;	// GLA_LM_TEX_ST and GLA_LM_PAGE_ST: (s, t, 0, 1)
+layout(location = 9) in vec4 a_tex_st;	// GLA_RW_TEX_ST and GLA_RW_PAGE_ST: (s, t, 0, 1)
 layout(location = 10) in vec4 a_page_st;
 #ifdef WL_STYLES
 layout(location = 7) in vec4 a_styles;	// GLA_LM_STYLES: the surface's four style numbers (255 none, 254 fullbright, no data)

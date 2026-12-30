@@ -55,9 +55,8 @@ vec3 world_light ()	// the style pages' light and the dynamic lights, 0 .. 255 a
 }
 #else
 uniform sampler2D s_tex0, s_tex1;	// the texture and the lightmap page
-uniform float u_colour_alpha;	// the alpha GL_REPLACE keeps when the texture has no alpha channel; -1: it has one
 in vec4 v_t0, v_t1;
-in float v_colour_alpha;
+in float v_colour_alpha;	// the alpha GL_REPLACE keeps when the texture has no alpha channel; -1: it has one
 #endif
 void main ()
 {
@@ -107,7 +106,7 @@ void main ()
 #else
 	vec4 c = kp_FixedTexture (s_tex0, v_t0);	// unit 0, GL_REPLACE
 	vec4 page = kp_FixedTexture (s_tex1, v_t1);
-	if (u_colour_alpha >= 0.0)
+	if (v_colour_alpha >= 0.0)
 		c.a = v_colour_alpha;
 #ifdef WL_PAGE_ONLY
 	c.rgb = page.rgb;	// unit 1, GL_REPLACE: the page has no alpha channel, so the alpha stays

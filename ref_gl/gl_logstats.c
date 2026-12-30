@@ -88,7 +88,7 @@ int R_LogFields (int what, char *buf, int size)
 	}
 	else if (what == 1)
 	{
-		n = Append (buf, size, n, "world_surfs=%d world_verts=%d world_mb=%.2f", m->world_surfs, m->world_verts, m->world_verts * 28 / 1048576.0);
+		n = Append (buf, size, n, "world_surfs=%d world_verts=%d world_mb=%.2f", m->world_surfs, m->world_verts, m->world_bytes / 1048576.0);
 		if (m->lightmap_pages)
 			n = Append (buf, size, n, " lighting=shader lightmap_pages=%d", m->lightmap_pages);
 		n = AppendLightGrid (buf, size, n, m);

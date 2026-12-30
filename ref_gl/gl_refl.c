@@ -109,6 +109,7 @@ void REFL_DrawWindows (void)
 	int			surfnum;
 	msurface_t	*surf;
 	float		strength;
+	const float	*st;
 
 	if (!refl_window_image)
 		return;
@@ -130,10 +131,9 @@ void REFL_DrawWindows (void)
 		if (!surf->polys)
 			continue;
 
-		if (surf->vbo_n <= 0 || R_SurfaceIsTranslucent (surf))
-			REFL_DrawFixed (surf, REFL_SurfaceCoords (surf), strength);
-		else
-			RW_DrawReflection (surf, REFL_SurfaceCoords (surf), strength);
+		st = REFL_SurfaceCoords (surf);
+		if (R_SurfaceIsTranslucent (surf) || !RW_DrawReflection (surf, st, strength))
+			REFL_DrawFixed (surf, st, strength);
 	}
 
 	qglDisable (GL_BLEND);

@@ -77,16 +77,33 @@ static void Reg_Remove (unsigned id)
 	}
 }
 
-void GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size)
+// a buffer of size bytes from data, with the usage hint usage, registered as one that is not a stream
+static void Buf_Create (glbuf_t *b, GLenum target, const void *data, int size, GLenum usage)
 {
 	memset (b, 0, sizeof (*b));
 	b->target = target;
-	b->usage = GLC_STATIC_DRAW;
+	b->usage = usage;
 	b->size = size;
 	qglGenBuffers (1, &b->id);
 	GLV_BindBuffer (target, b->id);
-	qglBufferData (target, size, data, GLC_STATIC_DRAW);
+	qglBufferData (target, size, data, usage);
 	Reg_Add (b, 0);
+}
+
+void GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size)
+{
+	Buf_Create (b, target, data, size, GLC_STATIC_DRAW);
+}
+
+void GLB_CreateDynamic (glbuf_t *b, GLenum target, const void *data, int size)
+{
+	Buf_Create (b, target, data, size, GLC_DYNAMIC_DRAW);
+}
+
+void GLB_Update (glbuf_t *b, int offset, int bytes, const void *data)
+{
+	GLV_BindBuffer (b->target, b->id);
+	qglBufferSubData (b->target, offset, bytes, data);
 }
 
 qboolean GLB_TryCreateStream (glbuf_t *b, GLenum target, int size)

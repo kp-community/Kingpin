@@ -386,15 +386,17 @@ qboolean RW_Plain (const msurface_t *surf);
 void RW_InitPrograms (void);		// R_Init, after GLE_Init: builds every world program variant; one that fails refuses to
 									// start the renderer, as GLE_Init does
 void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha);
-		// draws surf from the world's buffers in the fixed function's polygon order, with the page program (page_only: the
-		// page alone). colour_alpha: what unit 0's GL_REPLACE keeps when image has no alpha channel. The textures on
-		// units 0 and 1 and the alpha test are the caller's (GL_MBind, RW_AlphaTest)
-void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the next RW_DrawSurface draws (a fence's); func 0: none
-void RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
-		// the sky's window reflection over surf, which the world program drew: surf's polygons again in the fixed
-		// function's polygon order, st two coordinates a vertex. The texture and blending are the caller's
+		// draws surf from the world's buffers in rw_polys' order, with the page program (page_only: the page alone).
+		// colour_alpha: what unit 0's GL_REPLACE keeps when image has no alpha channel. The textures on units 0 and 1
+		// and the alpha test are the caller's (GL_MBind, RW_AlphaTest)
+void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the faces drawn or deferred next (a fence's); func 0: none
+qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
+		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
+		// order, st two coordinates a vertex. The texture and blending are the caller's. False when the world's buffers
+		// do not hold surf (a sky or warped face): the caller draws it
 qboolean RW_DrawnByStyles (const msurface_t *surf);	// the style variants drew surf this frame: a pass over it uses
-													// kp_Transform, else kp_FixedTransform
+													// kp_Transform, else kp_FixedTransform (of the world; an
+													// entity's faces are not told apart)
 void RW_CountPage (int page);		// r_speeds' lmaps: a lightmap page bound for a world draw, counted once a frame
 // what a lit surface's lightmap needs before its draw
 typedef enum {
@@ -404,9 +406,11 @@ typedef enum {
 	RW_DEFER_STYLE_DYNAMIC	// both: its own page refreshed without its lights, then page 0 with them (SURF_RECACHE, lit)
 } rwdefer_t;
 qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind);
-		// draws surf at the end of the traversal (RW_Flush), in the order deferred, with the alpha test RW_AlphaTest set;
-		// a full list is drawn and emptied first. False when no traversal is collected: the caller draws surf at once
-void RW_UploadLightmap (const msurface_t *surf, int page, const byte *block);	// surf's lightmap at its place in page
+		// draws surf at the end of the traversal (RW_Flush), in the order deferred, with the alpha test in force now
+		// (RW_AlphaTest); a full list is drawn and emptied first. False when no traversal is collected: the caller
+		// draws surf at once
+void RW_UploadLightmap (const msurface_t *surf, int page, const byte *block);
+		// block, surf's lightmap, uploaded at surf's place in lightmap page 'page' (bound on unit 1)
 
 // gl_rovl.c: map overlays
 void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info);
@@ -482,7 +486,8 @@ int R_RebuildLightmap (msurface_t *surf, qboolean own_page);
 		// gl_rsurf.c: surf's lightmap built and uploaded at its place: in its own page from its styles alone (its style
 		// values cached), or in page 0 with its dynamic lights
 void R_BindLitSurface (const msurface_t *surf, const image_t *image, int page);
-		// gl_rsurf.c: image on unit 0 (clamped in t for SURF_CLAMP_T) and lightmap page on unit 1, for a draw of surf
+		// gl_rsurf.c: image on unit 0 (clamped in t for SURF_CLAMP_T) and lightmap page on unit 1, for a draw of surf;
+		// the page is counted for r_speeds
 void R_UnclampLitSurface (const msurface_t *surf);	// gl_rsurf.c: after that draw, the texture's wrap in t back to repeat
 void GL_BeginBuildingLightmaps (model_t *m, int widest, int tallest);
 void LM_PageSize (int *w, int *h);				// gl_rsurf.c: the size of every lightmap page of the map, in luxels
@@ -875,7 +880,9 @@ const char	*R_LogQ (const char *s);	// s quoted for a logfmt value when it needs
 // numbers are computed; the steps themselves print at debug.
 typedef struct
 {
-	int		world_surfs, world_verts;			// gl_rworld.c: the world vertex buffer
+	int		world_surfs;						// gl_rworld.c: the surfaces the buckets can take,
+	int		world_verts;						// the vertices of the world's vertex buffer,
+	double	world_bytes;						// and the bytes of all the world's buffers
 	int		lightgrid;							// gl_model.c: the map's light grid used (1), ignored (-1), or none (0)
 	int		lightgrid_points;
 	char	lightgrid_reason[256];				// why it is ignored: as long as a map's refusal (RBSP_ERRORLEN, gl_bsp.h)

@@ -33,21 +33,21 @@ int RWL_CellWords (int width, int height)
 	return (RWL_Cells (width) * RWL_Cells (height) + 31) / 32;
 }
 
-// cells NULL (RWL_CellWords gave 0): the round marks nothing, and every upload meets it
+// a page RWL_CellWords gives no words for has no cells: the round marks nothing and every upload meets it
 void RWL_Start (rwlround_t *r, unsigned *cells, int width, int height)
 {
-	r->cells = RWL_CellWords (width, height) ? cells : NULL;
+	r->words = RWL_CellWords (width, height);
+	r->cells = r->words ? cells : NULL;
 	r->width = width;
 	r->height = height;
 	r->cols = r->cells ? RWL_Cells (width) : 0;
-	r->rows = r->cells ? RWL_Cells (height) : 0;
 	RWL_Clear (r);
 }
 
 void RWL_Clear (rwlround_t *r)
 {
 	if (r->cells)
-		memset (r->cells, 0, (size_t)RWL_CellWords (r->width, r->height) * sizeof (unsigned));
+		memset (r->cells, 0, (size_t)r->words * sizeof (unsigned));
 }
 
 // the cells rect covers once clamped to the page, as columns x0 .. x1 - 1 and rows y0 .. y1 - 1; 0 when it covers none

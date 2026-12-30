@@ -1,4 +1,4 @@
-layout(location = 9) in vec4 a_tex_st;	// GLA_LM_TEX_ST: (s, t, 0, 1)
+layout(location = 9) in vec4 a_tex_st;	// GLA_RW_TEX_ST: (s, t, 0, 1)
 uniform float u_strength;
 out vec4 v_st;
 out vec4 v_colour;

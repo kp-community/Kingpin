@@ -1337,6 +1337,7 @@ void R_RenderView (refdef_t *refdef)
 	{
 		c_brush_polys = 0;
 		c_alias_polys = 0;
+		c_visible_lightmaps = 0;
 	}
 
 	PROF_BEGIN (PROF_PUSHDLIGHTS);
@@ -1449,10 +1450,11 @@ static void R_PrintSpeeds (void)
 		fps_count++;
 	}
 
-	Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i sprt %i fps\n",
+	Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
 		c_brush_polys,
 		c_alias_polys,
 		c_visible_textures,
+		c_visible_lightmaps,
 		SPR_Count (),
 		(int)fps_avg);
 	if (strcmp (line, last))
