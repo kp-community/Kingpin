@@ -7,6 +7,11 @@ name: Build
 # "CI"). Every job builds and tests the engine with libkpnp, the KPNP library, at the tag KPNP_REF; its "Example
 # downstream" build is without it, as the shipped builds are. The jobs name their compiler in a plain name, not from a
 # matrix: a job skipped on a pull request is listed under its name as written.
+#
+# Each quick compiler's tests are split between two jobs, which build the same tree side by side, so that each job of a
+# pull request takes under 5 minutes. ccache's objects are kept in the Actions cache from one run to the next.
+# timeout-minutes caps each job and its tests: a change that makes them slower fails there instead of slowing every
+# pull request (tests/README.md, "CI").
 on:
   pull_request:
   push:
@@ -29,20 +34,26 @@ env:
   # left out, so the example downstream's build takes every object of the job's first build that it would compile the same
   CCACHE_BASEDIR: ${{ github.workspace }}
   CCACHE_NOHASHDIR: 1
+  # the cache's size limit: a build tree's objects take about 40 MB, compressed; the least recently used go first
+  CCACHE_MAXSIZE: 500M
 
 jobs:
   # Each build job's env: PRESET (the CMake preset), TESTS (the ctest label selection), PRERELEASE (the pre-release tests'
-  # selection, empty for none), and on Windows VCARCH (vcvarsall's argument) and MESA (the Mesa build's folder)
+  # selection, empty for none), DOWNSTREAM (yes: the job builds and tests the example downstream too), and on Windows
+  # VCARCH (vcvarsall's argument) and MESA (the Mesa build's folder)
   windows:
     name: Windows (win32-release)
     runs-on: windows-2022
-    # every test (the pre-release ones on a release)
+    # a version tag or a run by hand also runs the pre-release tests, and has more time
+    timeout-minutes: &job-minutes ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 60 || 8 }}
+    # every test but the renderer's scenes, which windows-replay runs (the pre-release ones on a release)
     env:
       PRESET: win32-release
       VCARCH: x64_x86
       MESA: x86
-      TESTS: -LE prerelease
+      TESTS: -LE "replay|prerelease"
       PRERELEASE: -L prerelease
+      DOWNSTREAM: 'yes'
     steps: &windows-steps
       - uses: actions/checkout@v4
         with:
@@ -69,7 +80,8 @@ jobs:
           echo VSINSTALLDIR=%VSINSTALLDIR%>>"%GITHUB_ENV%"
           cl 2>&1 | findstr /c:"Version"
 
-      # ccache: the release archive, checked by its SHA-256, on the PATH after the compiler's
+      # ccache: the release archive, checked by its SHA-256, on the PATH after the compiler's; its objects in the runner's
+      # temporary folder
       - name: ccache
         shell: pwsh
         run: |
@@ -81,6 +93,17 @@ jobs:
           }
           Expand-Archive $archive -DestinationPath $env:RUNNER_TEMP
           "PATH=$env:RUNNER_TEMP\ccache-4.14.4-windows-x86_64;$env:PATH" | Add-Content $env:GITHUB_ENV
+          "CCACHE_DIR=$env:RUNNER_TEMP\ccache" | Add-Content $env:GITHUB_ENV
+
+      # the objects of the latest run of this pull request, or else of main, for this preset; saved again at the end
+      - &ccache-restore
+        name: ccache (restore)
+        id: ccache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ env.PRESET }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ env.PRESET }}-
 
       # The renderer tests' picture hashes were made on Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the pal1000/mesa-dist-win
       # build of that release, checked by its SHA-256 and kept in the cache.
@@ -130,10 +153,14 @@ jobs:
       - name: Build
         shell: cmd
         run: |
+          ccache --zero-stats || exit /b 1
           cmake --preset ${{ env.PRESET }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ env.MESA }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
-          cmake --build --preset ${{ env.PRESET }}
+          cmake --build --preset ${{ env.PRESET }} || exit /b 1
+          ccache --show-stats
 
-      - name: Renderer tests
+      # the tests' cap on a pull request or a push; the release jobs' tests are slower
+      - name: Tests
+        timeout-minutes: &test-minutes ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 60 || 4 }}
         shell: cmd
         run: ctest --test-dir build/${{ env.PRESET }} --output-on-failure --no-tests=error -j 4 ${{ env.TESTS }}
 
@@ -146,12 +173,38 @@ jobs:
       # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too. A full
       # build, whose unchanged objects come from ccache (its statistics show how many)
       - name: Example downstream
+        if: env.DOWNSTREAM
         shell: cmd
         run: |
           cmake --preset ${{ env.PRESET }} -B build/${{ env.PRESET }}-downstream -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ env.MESA }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
+          ccache --zero-stats || exit /b 1
           cmake --build build/${{ env.PRESET }}-downstream || exit /b 1
           ccache --show-stats
           ctest --test-dir build/${{ env.PRESET }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
+
+      # saved whether or not the tests passed (a fix pushed next compiles mostly the same files), by the job that builds
+      # both trees
+      - &ccache-save
+        name: ccache (save)
+        if: always() && env.DOWNSTREAM && steps.ccache-restore.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ env.PRESET }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # the renderer's scenes (label replay) on the build of the windows job, beside it
+  windows-replay:
+    name: Windows (win32-release, renderer scenes)
+    runs-on: windows-2022
+    timeout-minutes: *job-minutes
+    env:
+      PRESET: win32-release
+      VCARCH: x64_x86
+      MESA: x86
+      TESTS: -L replay -LE prerelease
+      PRERELEASE: ''
+      DOWNSTREAM: ''
+    steps: *windows-steps
 
   # the slow Windows compiler, on a release only: the steps of the windows job, on x64; the test scripts' own tests (label
   # selftest: Python only) run in win32-release
@@ -165,28 +218,37 @@ jobs:
       MESA: x64
       TESTS: -LE "selftest|prerelease"
       PRERELEASE: -L prerelease -LE selftest
+      DOWNSTREAM: 'yes'
     steps: *windows-steps
 
   linux:
     name: Linux (linux-gcc)
     runs-on: ubuntu-24.04
+    timeout-minutes: *job-minutes
     # the suites each job runs, by ctest label: the tests that can fail there for a reason of their own
-    # (tests/README.md, "CI", says why for each job); here every test (the pre-release ones on a release)
+    # (tests/README.md, "CI", says why for each job); here every test but the client scenes and the server scenarios,
+    # which linux-scenes runs (the pre-release ones on a release)
     env:
       PRESET: linux-gcc
-      TESTS: -LE prerelease
+      TESTS: -LE "scenes|scenarios|prerelease"
       PRERELEASE: -L prerelease
+      DOWNSTREAM: 'yes'
     steps: &linux-steps
-      # the whole history: a failed client scene or server scenario is explained against the commit that last changed
-      # its hash file
+      # the whole history where the client scenes and server scenarios run on linux-gcc: a failed one is explained
+      # against the commit that last changed its hash file
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ env.PRESET == 'linux-gcc' && '0' || '1' }}
+          fetch-depth: ${{ env.PRESET == 'linux-gcc' && !env.DOWNSTREAM && '0' || '1' }}
 
       - *libkpnp
 
+      # the runner image's package lists first, which are usually current enough; a fresh list only when they are not
       - name: Packages
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev ccache
+        run: |
+          sudo apt-get install -y ninja-build libgl-dev ccache || { sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev ccache; }
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+
+      - *ccache-restore
       # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built (without a display
       # backend: the Linux jobs compile and do not open windows) and kept in the cache
       - name: SDL3 (cache)
@@ -215,8 +277,10 @@ jobs:
 
       - name: Build
         run: |
+          ccache --zero-stats
           cmake --preset ${{ env.PRESET }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
           cmake --build --preset ${{ env.PRESET }}
+          ccache --show-stats
 
       # the sanitizers' runtimes need at most 28 bits of mmap randomisation (the runner's kernel may use more)
       - name: Sanitizer memory layout
@@ -228,6 +292,7 @@ jobs:
       # (on 127.0.0.1, each server on a port the system picks)
       - name: Tests
         id: tests
+        timeout-minutes: *test-minutes
         run: ctest --test-dir build/${{ env.PRESET }} --output-on-failure --no-tests=error -j 4 ${{ env.TESTS }}
 
       # the jobs whose selection holds loader tests
@@ -239,16 +304,20 @@ jobs:
       # (tests/downstream/README.md); without libkpnp, so that the engine's build without it is compiled too. A full
       # build, whose unchanged objects come from ccache (its statistics show how many)
       - name: Example downstream
+        if: env.DOWNSTREAM
         run: |
           cmake --preset ${{ env.PRESET }} -B build/${{ env.PRESET }}-downstream -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
+          ccache --zero-stats
           cmake --build build/${{ env.PRESET }}-downstream
           ccache --show-stats
           ctest --test-dir build/${{ env.PRESET }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
 
+      - *ccache-save
+
       # a client scene that failed: its field diff against kphost built at the commit of its hash file
       # (tests/README.md, "The client scenes"), in the log and as an artifact
       - name: Client scenes' field diffs
-        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc' && !env.DOWNSTREAM
         env:
           SDL3_ROOT: ${{ runner.temp }}/sdl3
           KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
@@ -257,7 +326,7 @@ jobs:
           --out build/linux-gcc/tests/host/out/explained --hashes tests/host/hashes/scenes --explain
 
       - name: Client scenes' field diffs (artifact)
-        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc' && !env.DOWNSTREAM
         uses: actions/upload-artifact@v4
         with:
           name: client-scene-field-diffs
@@ -267,7 +336,7 @@ jobs:
       # a server scenario that failed: its field diff against kphost built at the commit of its hash file
       # (tests/README.md, "The server scenarios"), in the log and as an artifact
       - name: Server scenarios' field diffs
-        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc' && !env.DOWNSTREAM
         env:
           SDL3_ROOT: ${{ runner.temp }}/sdl3
           KP_KPNP_DIR: ${{ github.workspace }}/deps/libkpnp
@@ -277,12 +346,24 @@ jobs:
           --hashes tests/server/hashes --explain
 
       - name: Server scenarios' field diffs (artifact)
-        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc'
+        if: failure() && steps.tests.outcome == 'failure' && env.PRESET == 'linux-gcc' && !env.DOWNSTREAM
         uses: actions/upload-artifact@v4
         with:
           name: server-scenario-field-diffs
           path: build/linux-gcc/tests/server/out/explained/explain/*.txt
           if-no-files-found: ignore
+
+  # the client scenes and the server scenarios (labels scenes and scenarios) on the build of the linux job, beside it
+  linux-scenes:
+    name: Linux (linux-gcc, scenes)
+    runs-on: ubuntu-24.04
+    timeout-minutes: *job-minutes
+    env:
+      PRESET: linux-gcc
+      TESTS: -L "scenes|scenarios" -LE prerelease
+      PRERELEASE: ''
+      DOWNSTREAM: ''
+    steps: *linux-steps
 
   # the slow Linux compilers, on a release only: the steps of the linux job
   # the engine as clang optimises it, uninstrumented (the client scenes' cc=clang hash lines); the loader tests run in
@@ -295,6 +376,7 @@ jobs:
       PRESET: linux-clang
       TESTS: -LE 'loader|worst|selftest'
       PRERELEASE: ''
+      DOWNSTREAM: 'yes'
     steps: *linux-steps
 
   # the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included
@@ -306,6 +388,7 @@ jobs:
       PRESET: linux-asan
       TESTS: -LE 'selftest|prerelease'
       PRERELEASE: -L prerelease -LE selftest
+      DOWNSTREAM: 'yes'
     steps: *linux-steps
 
   # the engine's threads run in the host's tests and the scenes; the loader tests run on one thread
@@ -317,6 +400,7 @@ jobs:
       PRESET: linux-tsan
       TESTS: -LE 'loader|worst|selftest'
       PRERELEASE: ''
+      DOWNSTREAM: 'yes'
     steps: *linux-steps
 
   # clang-tidy on the lines a pull request changes, beside the build jobs: the win32-release configure gives it the
