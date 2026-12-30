@@ -88,9 +88,10 @@ Table of Contents
    GetGameAPI.  Through it the server hands the module a lookup
    function, through which the module requests any number of
    extensions, each identified by a name string, without changing
-   either frozen table.  A name never changes meaning: a revision that
-   changes what a member does is a new name, and a table that its
-   document declares growing gains new members only at its end.
+   either frozen table.  Once a release carries a name, it never
+   changes meaning: a revision that changes what a member does is a
+   new name, and a table that its document declares growing gains new
+   members only at its end.
 
    Requests go one way only.  The module asks the server; the server
    never asks the module.  When the server needs something from the
@@ -306,26 +307,29 @@ Table of Contents
    A final name identifies one contract for ever.  The contract of an
    extension is its form: the layout of its table, the order and types
    of its members, its functions and callbacks with their arguments and
-   results, its constants, and the meaning of each of these.  A change
-   to a member of the contract (its type, its arguments, its results,
-   its constants or its meaning), and the removal or reordering of
-   members, requires a new name with a higher version.  GetExtension
-   takes no version argument.
+   results, its constants, and the meaning of each of these.  Except
+   as Section 4.3 allows for a draft, a change to a member of the
+   contract (its type, its arguments, its results, its constants or its
+   meaning), and the removal or reordering of members, requires a new
+   name with a higher version.  GetExtension takes no version argument.
 
    An extension's defining document MAY declare its table a growing
    table.  A growing table begins with a member named size, of type
    int32_t: the number of bytes of the table the provider fills.  Under
-   the same name a provider MAY append members to a growing table and
-   MUST NOT change it in any other way.  An appended member does not
-   change the contract of the members before it.  A member is present
-   when it lies wholly within size, and a function member that is
-   present is not NULL.  A provider that does not serve a present
-   function member supplies a function that reports failure as the
-   defining document says.  A user MUST NOT read a member that is not
-   present and MUST NOT require size to have a particular value.  The
-   defining document says, for each member or group of members, what a
-   user does without it.  A table not declared growing carries no size
-   field and does not change under its name.
+   the same name the party that defines the extension MAY append
+   members to a growing table, in its defining document, and MUST NOT
+   change the table in any other way.  An appended member does not
+   change the contract of the members before it.  A provider fills the
+   table as that document lays it out, up to the last member it knows,
+   and sets size to match.  A member is present when it lies wholly
+   within size, and a function member that is present is not NULL.  A
+   provider that does not serve a present function member supplies a
+   function that reports failure as the defining document says.  A
+   user MUST NOT read a member that is not present, and MUST NOT
+   compare size with a fixed value other than to test whether a member
+   is present.  The defining document says, for each member or group
+   of members, what a user does without it.  A table not declared
+   growing carries no size field and does not change under its name.
 
    What a provider does behind the contract is not part of it.  Under
    the same name a provider MAY correct a fault of its own in the
@@ -340,16 +344,20 @@ Table of Contents
    for the older name receives NULL once that name is withdrawn.
 
    A name, once registered, MUST NOT be reused for a different
-   contract, even after the extension is deprecated.
+   contract, even after the extension is deprecated; a draft name that
+   no release carries yet is the one exception (Section 4.3).
 
 4.3.  Maturity
 
    Every registered extension has one of three maturity states:
 
    draft:  The contract can still change.  The extension uses a draft
-      name.  Until a release of a provider carries a draft name, its
-      contract MAY change in place.  From then on a change to it takes
-      a new draft number, and a draft number is never reused.
+      name.  Until a release carries a draft name, its contract MAY
+      change in place.  A release is a published build, release
+      candidates included, of a provider, or of a client or server for
+      a name carried in KPNP HELLO.  From then on a change to the
+      contract takes a new draft number, and a draft number is never
+      reused.
       Appending to a growing table (Section 4.2) is not a change in
       this sense.  An addition that only its users observe MAY instead
       take a draft name of its own, leaving the first name's contract
@@ -359,7 +367,9 @@ Table of Contents
       becomes final only when the conformance probe passes on both the
       Community Kingpin server and kpded2 on a platform both support.
       The final name is not the draft name renamed; a module using the
-      draft keeps using the draft name until it is rebuilt.
+      draft keeps using the draft name until it is rebuilt.  A final
+      growing table still gains members at its end (Section 4.2);
+      nothing else of a final contract changes.
 
    deprecated:  The extension is still offered but a successor exists.
       The registry names the successor.
@@ -469,7 +479,7 @@ Table of Contents
       thread, who owns each pointer, and how long each pointer lives;
 
    o  whether its table is a growing table (Section 4.2), and what a
-      user does without each member;
+      user does without each member or group of members;
 
    o  what a user does when GetExtension returns NULL for it;
 
@@ -605,6 +615,7 @@ Table of Contents
    o  the maturity (Section 4.3);
    o  the document that defines it;
    o  the date it was added;
+   o  whether its table is a growing table (Section 4.2);
    o  the successor, if deprecated;
    o  where the name is used: passed to GetExtension, carried in KPNP
       HELLO [KPRFC3], or both; and for a name carried in HELLO, which
@@ -614,7 +625,7 @@ Table of Contents
    also holds names that are carried only in KPNP HELLO and never
    passed to GetExtension.  Such a name has the syntax of Section 4.1,
    a maturity state (Section 4.3), and, once registered, is never
-   reused for a different contract (Section 4.2).
+   reused for a different contract (Sections 4.2 and 4.3).
 
    Registration policies:
 
@@ -867,7 +878,11 @@ Appendix B.  Open Issues
          which is passed to GetExtension only.  "KP_DRAFT_MOVE_WIDE_1"
          stays a KPNP HELLO name, as clients of the first release with
          wide levels list it, and is no longer passed to GetExtension.
-         The table's name is therefore not a wire name.
+         The table's name is therefore not a wire name.  Its use as a
+         name passed to GetExtension is withdrawn (Section 4.2: a
+         module built for it receives NULL and takes its fallback);
+         what the name means in HELLO is unchanged, so this is not a
+         change under Section 4.3.
 
    B.10. Registering a draft extension.  The registry of Section 10
          is created empty, and its first entries would be
@@ -884,16 +899,17 @@ Appendix B.  Open Issues
          extension and its header "game/kp_move.h"; the date of the
          merge; no successor; passed to GetExtension and not carried in
          KPNP HELLO; conformance test, the engine's unit test of the
-         table and the test game's "wideprobe" and "moverun" commands.
+         table and the test game's "wideprobe" and "moverun" lines.
          The proposed entry for "KP_DRAFT_MOVE_WIDE_1": defining party
          Community Kingpin; maturity draft; defined by the header
          "game/kp_move.h" and the same write-up; the date of the merge;
          no successor; carried only in KPNP HELLO, with no block and no
-         bytes, and never passed to GetExtension; it is active on a
-         connection whose client can play a level that the module
-         declared wide through "KP_DRAFT_MOVE_1", and a server closes a
-         connection on which it is not active, with reason 3, before
-         such a level is sent to it (KP-RFC 0003, Section 4.7);
+         bytes, and never passed to GetExtension; a client lists it
+         when it can play a level that the module declared wide
+         through "KP_DRAFT_MOVE_1", the server lists it back, and a
+         server closes a connection on which it is not active, with
+         reason 3, before such a level is sent to it (KP-RFC 0003,
+         Section 4.7);
          conformance test, the server's wide-level tests, which close
          a client that lacks it.  The proposed entry for
          "KP_DRAFT_WIDE_TABLES_1": defining party Community Kingpin;
@@ -1054,14 +1070,20 @@ Appendix C.  Change Log
 
    Draft -11 (2026-12-30): growing tables.  Section 4.2 lets an
    extension's defining document declare its table growing: the table
-   begins with size, a provider appends members under the same name
-   and changes nothing else, a present function member is never NULL,
+   begins with size, its defining party appends members under the
+   same name and changes nothing else, a provider fills the members it
+   knows and sets size to match, a present function member is never
+   NULL,
    a member a provider does not serve reports failure, and a user
    reads only the members that are present.  Any other change still
    takes a new name.  Section 4.3 makes the rule for changing a draft
-   one rule: a draft's contract can change in place until a release of
-   a provider carries the name, and only under a new draft number
-   after that; appending to a growing table is not such a change.
+   one rule: a draft's contract can change in place until a release
+   carries the name (a release of a provider, or of a client or server
+   for a name carried in KPNP HELLO), and only under a new draft number
+   after that; appending to a growing table is not such a change, and
+   a final growing table still grows.  Section 4.2 lets a draft name
+   that no release carries change its contract, and Section 10 records
+   whether a table is growing.
    Section 6 no longer asks a growing table's header to assert its
    size, Section 7 asks a defining document whether its table grows
    and what a user does without each member, and Section 8.1 asks a
