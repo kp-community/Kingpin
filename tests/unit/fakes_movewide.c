@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 // the server services server/sv_movewide.c calls, as the tests control them: the memory of the zone, maxclients (set
 // by the test, from fakes.c's Cvar_Get), the client slots and the game's entities, and the server's step with no
-// movement module loaded, with the movement watch's test
+// movement module loaded, which traces a box for a watched player as the movement watch does
 #include <stdlib.h>
 #include "fakes.h"
 #include "../../server/server.h"

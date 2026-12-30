@@ -255,7 +255,7 @@ extern "C" {
 
 #define KP_MOVE_DRAFT1				"KP_DRAFT_MOVE_1"	// the name for GetExtension
 
-// the statuses every call answers
+// the calls' statuses
 #define KP_MOVE_OK					0
 #define KP_MOVE_BAD_CLIENT			1	// not a slot that holds a connection the server has accepted
 #define KP_MOVE_BAD_VALUE			2	// a NULL pointer, or a value outside its range

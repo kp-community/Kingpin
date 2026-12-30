@@ -342,8 +342,9 @@ int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_pmove_wide_t *pm, const
 SV_MoveWideBegin
 
 A level starts, and the library's SpawnEntities with it, the only time WideDeclareLevel is allowed. Clears the last
-level's declaration and positions, and the running-call mark and rounding a server error's long jump out of a world
-callback can leave set; the game's first level makes the slots, as many as maxclients
+level's declaration and positions. Also clears the mark of a running WidePmove and the client's rounding: a server
+error that long-jumps out of a world callback leaves both set. The game's first level makes the slots, as many as
+maxclients
 ===============
 */
 void SV_MoveWideBegin (qboolean can_serve)
