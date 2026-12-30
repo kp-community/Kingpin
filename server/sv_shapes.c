@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_shapes.c: each entity's own shape (game/kp_entity_shape.h), by entity number: the store, its lifetime and which
+// sv_shapes.c: each entity's own shape (game/kp_entity.h), by entity number: the store, its lifetime and which
 // entities collide as their shape. What collides with a shape is sv_world.c's.
 #include "server.h"
 

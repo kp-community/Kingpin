@@ -1606,8 +1606,7 @@ static void SV_RegisterExtensions (void)
 	SV_GameFileRegister ();
 	SV_MoveWideRegister ();
 	SV_WideTablesRegister ();
-	SV_EntityDirectionRegister ();
-	SV_EntityShapeRegister ();
+	SV_EntityRegister ();
 	SV_PartLayoutRegister ();
 }
 

@@ -276,11 +276,10 @@ enum
 
 // kp.entity, at the step protocol 32 sends it but for the angles, which have 16 bits (protocol 32's have 8), so that an
 // entity turning or leaning at speed is drawn smoothly; the origins as differences from the record's start. alpha is not
-// sent: protocol 32 does not send it either. Three groups follow the others, each declared only on a level whose game
-// library looked its extension up: the entity's direction (game/kp_entity_direction.h, three fields), then its shape
-// (game/kp_entity_shape.h, seven: the kind, then the lengths in eighths, exact), then its part layout number
-// (game/kp_part_layout.h, one). The order is the server's choice (7.2); last, every other field keeps its number
-// whichever groups a level declares (an order not measured).
+// sent: protocol 32 does not send it either. The entity extension's groups (game/kp_entity.h) come last, each declared
+// only on a level whose game library looked the extension up: the direction (three fields), then the shape (seven:
+// the kind, then the lengths in eighths, exact), then the part layout number (one). The order is the server's choice
+// (KP-RFC 0003, 7.2): with the groups last, every other field keeps its number whichever groups a level declares.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \

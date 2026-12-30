@@ -13,9 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * cl_dircore.h: an entity's direction (game/kp_entity_direction.h) as the scene draws it, without the client around it:
- * the direction between two frames and the pose of a part layout's group (game/kp_part_layout.h), by which a player's
- * own parts also turn.
+ * cl_dircore.h: an entity's direction (game/kp_entity.h) as the scene draws it, without the client around it: the
+ * direction between two frames and the pose of a part layout's group (game/kp_part_layout.h), by which a player's own
+ * parts also turn.
  *
  * The core has no engine state and calls no engine function; everything a pointer names is borrowed for the call.
  * Angles are in degrees. The share of the pitch a player's own parts turn by is this client's drawing, not the direction

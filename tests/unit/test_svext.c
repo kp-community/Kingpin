@@ -13,10 +13,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the server's side of the extension interface (server/sv_ext.c, KP-RFC 0002): the names the registry
-// takes and refuses, the call of a module's SetGameExtensions, and GetExtension's rules (an unknown name, a name with
-// no end within 64 bytes, the same pointer for the same name, no table after ShutdownGame). The module is written
-// here, and the fake Sys_GetGameExtensionEntry offers its entry point. SV_LibraryEntity, the entity check of the
-// extensions' calls, reads a fake game: ge points at MAX_EDICTS edicts whose num_edicts the test sets
+// takes and refuses, the call of a module's SetGameExtensions, GetExtension's rules (an unknown name, a name with no
+// end within 64 bytes, the same pointer for the same name, no table after ShutdownGame) and SV_LibraryEntity, the
+// entity check of the extensions' calls. The module is written here and the fake Sys_GetGameExtensionEntry offers its
+// entry point; the game is a fake too: ge points at MAX_EDICTS edicts whose num_edicts the test sets
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
@@ -243,7 +243,7 @@ static void test_library_entity (void)
 	TEST_CHECK (!SV_LibraryEntity (0) && !SV_LibraryEntity (-1) && !SV_LibraryEntity (8) && !SV_LibraryEntity (5));
 	game.num_edicts = MAX_EDICTS + 1;
 	TEST_CHECK (SV_LibraryEntity (MAX_EDICTS - 1) == &edicts[MAX_EDICTS - 1] && !SV_LibraryEntity (MAX_EDICTS));
-	game_running = false;		// a cinematic's no game
+	game_running = false;		// no game running, as during a cinematic
 	TEST_CHECK (!SV_LibraryEntity (1));
 	game_running = true;
 	game.edicts = NULL;
@@ -254,7 +254,6 @@ static void test_library_entity (void)
 }
 
 TEST_LIST = {
-	{ "library_entity", test_library_entity },
 	{ "names_valid", test_names_valid },
 	{ "names_invalid", test_names_invalid },
 	{ "name_length", test_name_length },
@@ -265,5 +264,6 @@ TEST_LIST = {
 	{ "no_entry_point", test_no_entry_point },
 	{ "lookups", test_lookups },
 	{ "reload", test_reload },
+	{ "library_entity", test_library_entity },
 	{ NULL, NULL }
 };
