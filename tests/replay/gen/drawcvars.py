@@ -86,11 +86,9 @@ CVARS: dict[str, CvarRow] = {
         "1: a dynamic light is a corona and does not light the world",
         SwitchShot("1", "world", None, ""),
     ),
-    "r_fullbright": CvarRow(
-        "picture", "0", "1: the world without its lightmaps", SwitchShot("1", "world", None, "#653")
-    ),
+    "r_fullbright": CvarRow("picture", "0", "1: the world without its lightmaps", SwitchShot("1", "world", None, "")),
     "gl_saturatelighting": CvarRow(
-        "picture", "0", "1: the lightmaps add to the textures", SwitchShot("1", "world", None, "#653")
+        "picture", "0", "1: the lightmaps add to the textures", SwitchShot("1", "world", None, "")
     ),
     "gl_monolightmap": CvarRow(
         "picture",

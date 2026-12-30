@@ -396,7 +396,7 @@ SETTINGS: dict[str, Setting] = {
         left_out="an RF2_SURF_ALPHA board takes the plain and translucent boards' single-texture branch; alias models "
         "do not draw through the texture units the setting changes",
         # the cvars that act through the separate lightmap pass, or only in R_RenderBrushPoly: with one texture unit
-        # they change the frame (with two, see issues #648, #649 and #653)
+        # they change the frame (with two, gl_reflections and gl_showtris do not: issues #648 and #649)
         toggles=(
             Toggle("world", "r_fullbright", "1"),
             Toggle("world", "gl_saturatelighting", "1"),
@@ -419,7 +419,6 @@ SETTINGS: dict[str, Setting] = {
         drawers=("world",),
         toggles=(Toggle("world", "r_overlay_relief", "0", "overlay"),),
         proof=SettingProof(counts=(("overlay", OVERLAY_SURFACES),), toggle="r_overlay_relief"),
-        no_dlights="under more than four dynamic lights the overlay's surfaces are drawn mostly black (issue #652)",
         left_out="the overlay is the world's: the board and the models are drawn as at the defaults",
     ),
     "bloom": Setting(
@@ -586,13 +585,7 @@ class Known:
     settings: tuple[str, ...] = tuple(SETTINGS)
 
 
-BOARD_DRAWERS = ("entity", "entity_translucent", "entity_surf_alpha")
-# issue #650: with two texture units, the board's animated opaque faces that come after its warped panel are drawn with
-# their lightmap only; with the world shader only the fence is, as the shader does not draw fences
-KNOWN: tuple[Known, ...] = (
-    Known("#650", ("lightmapped_anim", "fence_anim", "flowing_anim"), ("chain",), BOARD_DRAWERS, ("defaults", "fog")),
-    Known("#650", ("fence_anim",), ("chain",), ("entity",), ("worldshader",)),
-)
+KNOWN: tuple[Known, ...] = ()
 
 
 def known_issue(q: ShotState, subject: str, what: Sequence[str]) -> str:
