@@ -73,6 +73,8 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     # a small 8-bit picture framed by its edge texels: red edge, blue inside
     framed = [15 if x in (0, 7) or y in (0, 7) else 95 for y in range(8) for x in range(8)]
     write(root, "pics/gen_framed.pcx", formats.pcx(8, 8, framed, pal))
+    # the screen's fire overlay while burning: orange and yellow cells, so its random 0.8 window shows as it moves
+    write(root, "sprites/firescreen.tga", texture((230, 90, 20), (250, 210, 60), cell=8))
     write(root, "default.cfg", b"set crosshair 1\n")
 
 
