@@ -1478,7 +1478,7 @@ files blessed with its 64-bit build.
 |---|---|
 | `host.content` | the generated game folder |
 | `server.game_library` | `join_leave` against `kpgame.dll`, the x86 game library: every pull request |
-| `server.scenario.<name>` | every scenario, label `prerelease`: before a release (about a minute at `-j 4`); in a build with libkpnp also those scenarios and the `.sv_kpnp` plays |
+| `server.scenario.<name>` | every scenario, label `prerelease`: before a release (about a minute at `-j 4`); in a build with libkpnp also the scenarios that need it (see "The server scenarios" above) and the `.sv_kpnp` plays |
 | `server.twin` | in a build with libkpnp, labels `twin` and `prerelease` |
 | `server.local_twin` | in a build with libkpnp: every pull request |
 | `server.diff` | as on Linux |

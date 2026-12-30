@@ -181,8 +181,8 @@ qboolean SV_ExtensionRequested (const char *name)
 ===============
 SV_LibraryEntity
 
-The entity an extension's call names, by the rule the extensions' headers give: from 1 to the library's
-num_edicts - 1, below MAX_EDICTS and in use. NULL for any other number, and while no game is running.
+The edict of a good entity as game/kp_entity.h defines it ("Terms"), the check every entity call makes first;
+NULL for any other number, and while no game is running.
 ===============
 */
 edict_t *SV_LibraryEntity (int32_t entity)

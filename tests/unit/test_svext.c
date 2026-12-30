@@ -254,7 +254,6 @@ static void test_library_entity (void)
 }
 
 TEST_LIST = {
-	{ "library_entity", test_library_entity },
 	{ "names_valid", test_names_valid },
 	{ "names_invalid", test_names_invalid },
 	{ "name_length", test_name_length },
@@ -265,5 +264,6 @@ TEST_LIST = {
 	{ "no_entry_point", test_no_entry_point },
 	{ "lookups", test_lookups },
 	{ "reload", test_reload },
+	{ "library_entity", test_library_entity },
 	{ NULL, NULL }
 };

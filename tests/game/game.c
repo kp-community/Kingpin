@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
 // server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
 // wide tables (game/kp_wide_tables.h). A scene's enttable line looks up the server's entity extension
 // (game/kp_entity.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the direction
-// calls' probe checklist. Likewise its eshape, touching and sweepent lines call the shape calls, a shapeprobe line runs
+// calls' probe checklist. Likewise its eshape, touching and sweepent lines make the shape calls, a shapeprobe line runs
 // their probe checklist, and a trigger line has the game test a trigger against each player every frame, as a game
 // finds its triggers' touches.
 #include "../../game/q_shared.h"
@@ -1610,6 +1610,8 @@ static void Scene_EntityTable (int argc, char **argv)
 {
 	Scene_Need (argc, 0, argv[2]);
 	entity_table = get_extension ? get_extension (KP_ENTITY_DRAFT1) : NULL;
+	if (entity_table && !KP_ENTITY_HAS (entity_table, ShapeSweep))
+		entity_table = NULL;		// the game uses every call up to ShapeSweep
 }
 
 // true, after printing `VERB: no table`, when the level has no entity table (no enttable line, or a server without the

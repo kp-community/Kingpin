@@ -99,8 +99,8 @@ static const void *Lookup (const char *name)
 	return lookup (name);
 }
 
-// a load of the library: the two extensions registered once, the collision table looked up by a first load, and in
-// this one nothing looked up yet
+// a fresh load of the library, which has looked nothing up yet; the first call also registers the two extensions
+// and looks the collision table up in a load of its own
 static void Load (void)
 {
 	fake_game_extension_entry = SetGameExtensions;

@@ -3959,7 +3959,7 @@ DIR_PROBE = (
     "clear_ok 0",
 )
 # the entity class's fields under the project's prefix on a level whose game looked the entity table up, in the
-# server's order (the direction's, then the shape's), each with its declaration
+# server's order, each with its declaration
 ENTITY_FIELD_FORMS = (
     ("KP_direction.y", "0.3.16"),
     ("KP_direction.x", "0.3.16"),
