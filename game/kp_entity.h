@@ -94,8 +94,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // The entity's angles stay the library's: a library that sets a direction keeps in the entity's angles what the
 // entity's other parts should show. For a player whose model the library pitched by a share of its view, the direction
 // now carries the view, and the angles' pitch what the parts that do not follow the direction show. For an entity the
-// player steers or rides, the direction is the view in the world, the tilt of what the player rides included (the part
-// layout group says which tilt).
+// player steers or rides, the direction is the view in the world, the tilt of what the player rides included (the Part
+// layout group of calls below says which tilt).
 //
 // The fields, in kp.entity:
 //  - "KP_direction.y" and "KP_direction.x": the yaw and the pitch in degrees. This server declares them as angles of
@@ -324,9 +324,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // draws it. That is the view's yaw (the player's v_angle) and its pitch plus the pitch the view is tilted by: in a
 // movement module's mode whose view rules carry KPM_VIEW_PITCH (qcommon/kpmovecode.h), the step's vehicle_vec[0],
 // positive the nose down. The server does not hand the library vehicle_vec: the library reads the pitch where the
-// module keeps it (its state record, KP_DRAFT_MOVE_1) or works it out as the module does. A direction has no
-// roll: what the player rides is rolled by the entity's angles, and the view's kick (kick_angles) is in neither. This
-// engine's client turns its own player's entity by its predicted view so tilted, so a group of factor 1 points where
+// module keeps it (its state record, KP_DRAFT_MOVE_1) or works it out as the module does. A direction has no roll: what
+// the player rides is rolled by the entity's angles, and the view's kick (kick_angles) is in neither. This engine's
+// client turns its own player's entity by its predicted view, tilted the same way, so a group of factor 1 points where
 // the player looks on every client.
 //
 // Without the calls: the library's entities are drawn whole, every model at the entity's origin, angles and frame.

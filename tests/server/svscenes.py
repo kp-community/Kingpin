@@ -4037,9 +4037,9 @@ DIR_PROBE = (
 )
 # kp.entity ends with old_origin.x, .y and .z, its fresh fields, after the groups a level declares
 FRESH_FIELDS = 3
-# the entity class's fields under the project's prefix on a level whose game looked the entity table up, in the
+# the entity class's fields under the project's prefix on a level whose game looked the entity extension up, in the
 # server's order, each with its declaration
-ENTITY_FIELD_FORMS = (
+ENTITY_FIELD_DECLARATIONS = (
     ("KP_direction.y", "0.3.16"),
     ("KP_direction.x", "0.3.16"),
     ("KP_direction.set", "0.0.0"),
@@ -4048,8 +4048,8 @@ ENTITY_FIELD_FORMS = (
     ("KP_part_layout", "0.0.0"),
 )
 ENTITY_FIELDS = " ".join(
-    f"end-{FRESH_FIELDS + len(ENTITY_FIELD_FORMS) - i}={name}:{form}"
-    for i, (name, form) in enumerate(ENTITY_FIELD_FORMS)
+    f"end-{FRESH_FIELDS + len(ENTITY_FIELD_DECLARATIONS) - i}={name}:{declaration}"
+    for i, (name, declaration) in enumerate(ENTITY_FIELD_DECLARATIONS)
 )
 DIR_STEP = 360 / 65536  # an angle of 16 bits
 

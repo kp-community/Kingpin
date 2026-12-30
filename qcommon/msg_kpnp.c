@@ -279,11 +279,11 @@ enum
 // entity turning or leaning at speed is drawn smoothly; the origins and the frame as differences from the record's
 // start. alpha is not sent: protocol 32 does not send it either. The fields are ordered by how often a busy server's
 // entities change them, most often first: a record's head is as long as its highest changed field needs (7.2). The
-// entity extension's groups (game/kp_entity.h) follow the others, each declared only on a level whose game library
-// looked the extension up: the direction (three fields), then the shape (seven: the kind, then the lengths in eighths,
-// exact), then the part layout number (one); every field before them keeps its number whichever groups a level
-// declares. old_origin comes last, after the groups, and is fresh (8.2): it is sent only in a record that does not
-// start from the client's base (an entity new to the client or back in its view, and a beam whose row sv_kpnpsnap.c
+// entity extension's fields (game/kp_entity.h) follow the other fields in groups, each declared only on a level whose
+// game library looked the extension up: the direction (three fields), then the shape (seven: the kind, then the lengths
+// in eighths, exact), then the part layout number (one); every field before them keeps its number whichever groups a
+// level declares. old_origin comes last, after the groups, and is fresh (8.2): it is sent only in a record that does
+// not start from the client's base (an entity new to the client or back in its view, and a beam whose row sv_kpnpsnap.c
 // marks afresh), so it never lengthens the head of a record from the base. A client takes a staying entity's old origin
 // from its own frame before, a beam's from the record.
 #define MSGK_ENTITY_FIELDS(X, R) \
