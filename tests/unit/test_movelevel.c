@@ -1008,6 +1008,29 @@ static void test_server_records (void)
 	Reset ();
 }
 
+// which movement types the server's module runs: none without a module; every type for a module that declares none;
+// the declared ones for a module that declares (movedecl.h: 16 and 17); none again once the module is let go
+static void test_server_runs (void)
+{
+	testmodule_t	m = Module_Copy ();
+
+	Reset ();
+	TEST_CHECK (!Movelevel_ServerRuns (0) && !Movelevel_ServerRuns (16));
+
+	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm", NULL) == Movelevel_Server);
+	TEST_CHECK (Movelevel_ServerRuns (0) && Movelevel_ServerRuns (9) && Movelevel_ServerRuns (10));
+	TEST_CHECK (Movelevel_ServerRuns (16) && Movelevel_ServerRuns (PM_MODE_LAST));
+
+	Decl_Start (MOVEDECL_COUNTER);
+	TEST_CHECK (Movelevel_ServerRuns (16) && Movelevel_ServerRuns (17));
+	TEST_CHECK (!Movelevel_ServerRuns (0) && !Movelevel_ServerRuns (10) && !Movelevel_ServerRuns (18));
+
+	Movelevel_ServerStop ();
+	TEST_CHECK (!Movelevel_ServerRuns (16));
+	Reset ();
+}
+
 // ---- the stuck watch ----
 
 static byte		wall_entity;
@@ -1391,6 +1414,7 @@ TEST_LIST = {
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },
 	{ "server_records", test_server_records },
+	{ "server_runs", test_server_runs },
 	{ "watch_solid", test_watch_solid },
 	{ "watch_held", test_watch_held },
 	{ "watch_blocked", test_watch_blocked },
