@@ -12,16 +12,15 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the server's side of an entity's direction (server/sv_entdir.c, game/kp_entity_direction.h). The game
-// library is a fake here: ge points at a game of MAX_EDICTS edicts (allocated to exactly that size, so that a read
-// past it is one a sanitizer sees) whose num_edicts each test sets, above MAX_EDICTS too. The extension list is a fake
-// as well: SV_RegisterExtension keeps the table, and a lookup by name marks the extension requested.
+// unit tests of the direction calls of the entity extension (server/sv_entdir.c, game/kp_entity.h), called directly
+// (unit.sventity tests the table that holds them). The game library is a fake here: ge points at a game of MAX_EDICTS
+// edicts (allocated to exactly that size, so that a read past it is one a sanitizer sees) whose num_edicts each test
+// sets, above MAX_EDICTS too.
 //
 // Partitions (function, partition, case):
 //
-//   SV_EntityDirectionRegister   the name and both functions                                       registered
-//   Set, Clear                   entity 0, -1, num_edicts, MAX_EDICTS with num_edicts above it,     statuses,
-//                                an entity not in use, no game: BAD_ENTITY (before BAD_VALUE)       clear
+//   SV_DirectionSet,             entity 0, -1, num_edicts, MAX_EDICTS with num_edicts above it,     statuses,
+//   SV_DirectionClear            an entity not in use, no game: BAD_ENTITY (before BAD_VALUE)       clear
 //                                Set: NaN, +inf, -inf in either angle: BAD_VALUE; finite: OK
 //                                a refused Set keeps the direction the entity had                   refused_keeps
 //                                Set's angles kept from -180 to 180 (725, -190, 180, -180, 1e9)     angles
@@ -30,11 +29,10 @@ See the GNU General Public License for more details.
 //   SV_EntityDirectionBegin      every direction cleared                                            begin
 //   SV_EntityDirectionSweep      only an entity not in use loses its direction; nothing with none   sweep
 //                                with num_edicts above MAX_EDICTS, up to MAX_EDICTS - 1 only        sweep_cap
-//   SV_EntityDirectionUsed       false before a lookup of the name, true after                      used
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
-#include "../../game/kp_entity_direction.h"
+#include "../../server/sv_entity.h"
 
 #define TEST_EDICTS		8		// the fake game's num_edicts in most tests
 #define TEST_UNUSED		5		// an entity below it that is not in use
@@ -42,32 +40,9 @@ See the GNU General Public License for more details.
 game_export_t			*ge;
 static game_export_t	test_ge;
 static edict_t			*test_edicts;		// MAX_EDICTS of them
-static const char		*registered_name;	// what SV_EntityDirectionRegister registered
-static const void		*registered_table;
-static qboolean			looked_up;			// Lookup was asked for the registered name
 
-void SV_RegisterExtension (const char *name, const void *table)
-{
-	registered_name = name;
-	registered_table = table;
-}
-
-qboolean SV_ExtensionRequested (const char *name)
-{
-	return looked_up && registered_name && !strcmp (name, registered_name);
-}
-
-// the server's GetExtension, as a library calls it: the registered table for its name
-static const void *Lookup (const char *name)
-{
-	if (!registered_name || strcmp (name, registered_name))
-		return NULL;
-	looked_up = true;
-	return registered_table;
-}
-
-// a game of num_edicts edicts, every one in use but TEST_UNUSED, with no direction; the table
-static const kp_entity_direction_draft1_t *Start (int num_edicts)
+// a game of num_edicts edicts, every one in use but TEST_UNUSED, with no direction
+static void Start (int num_edicts)
 {
 	int		e;
 
@@ -83,10 +58,7 @@ static const kp_entity_direction_draft1_t *Start (int num_edicts)
 	test_ge.num_edicts = num_edicts;
 	test_ge.max_edicts = MAX_EDICTS;
 	ge = &test_ge;
-	looked_up = false;
 	SV_EntityDirectionBegin ();
-	SV_EntityDirectionRegister ();
-	return registered_table;
 }
 
 // entity's direction is (pitch, yaw), or none when set is false
@@ -100,49 +72,37 @@ static void Check (int entity, qboolean set, float pitch, float yaw)
 		angles[YAW], pitch, yaw);
 }
 
-// the extension is registered under its name, with both functions
-static void test_registered (void)
-{
-	const kp_entity_direction_draft1_t	*t;
-
-	registered_name = NULL;
-	registered_table = NULL;
-	t = Start (TEST_EDICTS);
-	TEST_CHECK (registered_name && !strcmp (registered_name, KP_ENTITY_DIRECTION_DRAFT1));
-	TEST_CHECK (t && t->Set && t->Clear);
-}
-
 // Set's statuses in the header's order: the entity first, then the angles; a refused call gives no direction
 static void test_statuses (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
 	static const int	bad[] = { 0, -1, TEST_EDICTS, TEST_UNUSED, MAX_EDICTS, MAX_EDICTS + 1 };
 	const float			inf = INFINITY;
 	size_t				i;
 
+	Start (TEST_EDICTS);
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
 	{
 		test_ge.num_edicts = bad[i] >= MAX_EDICTS ? MAX_EDICTS + 2 : TEST_EDICTS;
-		TEST_CHECK_ (t->Set (bad[i], 0, 0) == KP_ENTITY_DIRECTION_BAD_ENTITY, "entity %d", bad[i]);
-		TEST_CHECK_ (t->Set (bad[i], NAN, 0) == KP_ENTITY_DIRECTION_BAD_ENTITY, "entity %d with NaN", bad[i]);
+		TEST_CHECK_ (SV_DirectionSet (bad[i], 0, 0) == KP_ENTITY_BAD_ENTITY, "entity %d", bad[i]);
+		TEST_CHECK_ (SV_DirectionSet (bad[i], NAN, 0) == KP_ENTITY_BAD_ENTITY, "entity %d with NaN", bad[i]);
 	}
 	test_ge.num_edicts = TEST_EDICTS;
-	TEST_CHECK (t->Set (2, NAN, 0) == KP_ENTITY_DIRECTION_BAD_VALUE);
-	TEST_CHECK (t->Set (2, 0, NAN) == KP_ENTITY_DIRECTION_BAD_VALUE);
-	TEST_CHECK (t->Set (2, inf, 0) == KP_ENTITY_DIRECTION_BAD_VALUE);
-	TEST_CHECK (t->Set (2, 0, inf) == KP_ENTITY_DIRECTION_BAD_VALUE);
-	TEST_CHECK (t->Set (2, -inf, 0) == KP_ENTITY_DIRECTION_BAD_VALUE);
-	TEST_CHECK (t->Set (2, 0, -inf) == KP_ENTITY_DIRECTION_BAD_VALUE);
+	TEST_CHECK (SV_DirectionSet (2, NAN, 0) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_DirectionSet (2, 0, NAN) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_DirectionSet (2, inf, 0) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_DirectionSet (2, 0, inf) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_DirectionSet (2, -inf, 0) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_DirectionSet (2, 0, -inf) == KP_ENTITY_BAD_VALUE);
 	for (i = 0; i < TEST_EDICTS; i++)
 		Check ((int)i, false, 0, 0);
-	TEST_CHECK (t->Set (2, 30, 10) == KP_ENTITY_DIRECTION_OK);
+	TEST_CHECK (SV_DirectionSet (2, 30, 10) == KP_ENTITY_OK);
 	Check (2, true, 10, 30);
 	test_ge.edicts = NULL;		// no game running: no edicts
-	TEST_CHECK (t->Set (2, 0, 0) == KP_ENTITY_DIRECTION_BAD_ENTITY);
-	TEST_CHECK (t->Clear (2) == KP_ENTITY_DIRECTION_BAD_ENTITY);
+	TEST_CHECK (SV_DirectionSet (2, 0, 0) == KP_ENTITY_BAD_ENTITY);
+	TEST_CHECK (SV_DirectionClear (2) == KP_ENTITY_BAD_ENTITY);
 	ge = NULL;
-	TEST_CHECK (t->Set (2, 0, 0) == KP_ENTITY_DIRECTION_BAD_ENTITY);
-	TEST_CHECK (t->Clear (2) == KP_ENTITY_DIRECTION_BAD_ENTITY);
+	TEST_CHECK (SV_DirectionSet (2, 0, 0) == KP_ENTITY_BAD_ENTITY);
+	TEST_CHECK (SV_DirectionClear (2) == KP_ENTITY_BAD_ENTITY);
 	SV_EntityDirectionSweep ();
 	Check (2, true, 10, 30);
 }
@@ -150,48 +110,46 @@ static void test_statuses (void)
 // a refused Set leaves the entity's direction as it was
 static void test_refused_keeps (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
-
-	TEST_CHECK (t->Set (3, 45, -20) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Set (3, NAN, 5) == KP_ENTITY_DIRECTION_BAD_VALUE);
-	TEST_CHECK (t->Set (3, 5, INFINITY) == KP_ENTITY_DIRECTION_BAD_VALUE);
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_DirectionSet (3, 45, -20) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionSet (3, NAN, 5) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_DirectionSet (3, 5, INFINITY) == KP_ENTITY_BAD_VALUE);
 	Check (3, true, -20, 45);
 }
 
 // each angle is kept from -180 to 180: a whole number of turns changes nothing, 180 is kept as -180
 static void test_angles (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
-
-	TEST_CHECK (t->Set (2, 725, -190) == KP_ENTITY_DIRECTION_OK);
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_DirectionSet (2, 725, -190) == KP_ENTITY_OK);
 	Check (2, true, 170, 5);
-	TEST_CHECK (t->Set (2, 180, -180) == KP_ENTITY_DIRECTION_OK);
+	TEST_CHECK (SV_DirectionSet (2, 180, -180) == KP_ENTITY_OK);
 	Check (2, true, -180, -180);
-	TEST_CHECK (t->Set (2, 1e9f, -1e9f) == KP_ENTITY_DIRECTION_OK);		// 1e9 is 280 past a whole number of turns
+	TEST_CHECK (SV_DirectionSet (2, 1e9f, -1e9f) == KP_ENTITY_OK);		// 1e9 is 280 past a whole number of turns
 	Check (2, true, 80, -80);
-	TEST_CHECK (t->Set (2, -0.5f, 179.5f) == KP_ENTITY_DIRECTION_OK);
+	TEST_CHECK (SV_DirectionSet (2, -0.5f, 179.5f) == KP_ENTITY_OK);
 	Check (2, true, 179.5f, -0.5f);
 }
 
 // Clear's statuses, and an entity without a direction after it; Clear of one without a direction is OK
 static void test_clear (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
 	static const int	bad[] = { 0, -1, TEST_EDICTS, TEST_UNUSED, MAX_EDICTS };
 	size_t				i;
 
-	TEST_CHECK (t->Set (2, 30, 10) == KP_ENTITY_DIRECTION_OK);
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_DirectionSet (2, 30, 10) == KP_ENTITY_OK);
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
 	{
 		test_ge.num_edicts = bad[i] >= MAX_EDICTS ? MAX_EDICTS + 2 : TEST_EDICTS;
-		TEST_CHECK_ (t->Clear (bad[i]) == KP_ENTITY_DIRECTION_BAD_ENTITY, "entity %d", bad[i]);
+		TEST_CHECK_ (SV_DirectionClear (bad[i]) == KP_ENTITY_BAD_ENTITY, "entity %d", bad[i]);
 	}
 	test_ge.num_edicts = TEST_EDICTS;
 	Check (2, true, 10, 30);
-	TEST_CHECK (t->Clear (2) == KP_ENTITY_DIRECTION_OK);
+	TEST_CHECK (SV_DirectionClear (2) == KP_ENTITY_OK);
 	Check (2, false, 0, 0);
-	TEST_CHECK (t->Clear (2) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Clear (3) == KP_ENTITY_DIRECTION_OK);
+	TEST_CHECK (SV_DirectionClear (2) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionClear (3) == KP_ENTITY_OK);
 	Check (3, false, 0, 0);
 }
 
@@ -199,14 +157,13 @@ static void test_clear (void)
 // sweep still finds the entity that has one
 static void test_count_kept (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
-
-	TEST_CHECK (t->Set (2, 30, 10) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Set (2, 40, 10) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Set (3, 50, 10) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Clear (3) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Clear (3) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Clear (4) == KP_ENTITY_DIRECTION_OK);
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_DirectionSet (2, 30, 10) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionSet (2, 40, 10) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionSet (3, 50, 10) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionClear (3) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionClear (3) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionClear (4) == KP_ENTITY_OK);
 	test_edicts[2].inuse = false;
 	SV_EntityDirectionSweep ();
 	Check (2, false, 0, 0);
@@ -215,9 +172,8 @@ static void test_count_kept (void)
 // the snapshot's lookup: none outside 0 to MAX_EDICTS - 1, and the last entity's direction at the end of the range
 static void test_lookup_edges (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (MAX_EDICTS + 2);
-
-	TEST_CHECK (t->Set (MAX_EDICTS - 1, 90, 45) == KP_ENTITY_DIRECTION_OK);
+	Start (MAX_EDICTS + 2);
+	TEST_CHECK (SV_DirectionSet (MAX_EDICTS - 1, 90, 45) == KP_ENTITY_OK);
 	Check (-1, false, 0, 0);
 	Check (0, false, 0, 0);
 	Check (MAX_EDICTS - 1, true, 45, 90);
@@ -227,10 +183,9 @@ static void test_lookup_edges (void)
 // a level starts with no direction
 static void test_begin (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
-
-	TEST_CHECK (t->Set (1, 30, 10) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Set (TEST_EDICTS - 1, 30, 10) == KP_ENTITY_DIRECTION_OK);
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_DirectionSet (1, 30, 10) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionSet (TEST_EDICTS - 1, 30, 10) == KP_ENTITY_OK);
 	SV_EntityDirectionBegin ();
 	Check (1, false, 0, 0);
 	Check (TEST_EDICTS - 1, false, 0, 0);
@@ -242,13 +197,12 @@ static void test_begin (void)
 // after the library's frame, an entity not in use loses its direction and one in use keeps it; with none, nothing
 static void test_sweep (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (TEST_EDICTS);
-
+	Start (TEST_EDICTS);
 	SV_EntityDirectionSweep ();
 	Check (2, false, 0, 0);
-	TEST_CHECK (t->Set (2, 30, 10) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Set (3, 60, 20) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Set (TEST_EDICTS - 1, 90, 30) == KP_ENTITY_DIRECTION_OK);
+	TEST_CHECK (SV_DirectionSet (2, 30, 10) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionSet (3, 60, 20) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionSet (TEST_EDICTS - 1, 90, 30) == KP_ENTITY_OK);
 	test_edicts[3].inuse = false;
 	test_edicts[TEST_EDICTS - 1].inuse = false;
 	SV_EntityDirectionSweep ();
@@ -262,30 +216,17 @@ static void test_sweep (void)
 // with num_edicts above MAX_EDICTS the sweep reads the edicts up to MAX_EDICTS - 1 only (the fake game has no more)
 static void test_sweep_cap (void)
 {
-	const kp_entity_direction_draft1_t	*t = Start (MAX_EDICTS + 2);
-
-	TEST_CHECK (t->Set (MAX_EDICTS - 2, 30, 10) == KP_ENTITY_DIRECTION_OK);
-	TEST_CHECK (t->Set (MAX_EDICTS - 1, 30, 10) == KP_ENTITY_DIRECTION_OK);
+	Start (MAX_EDICTS + 2);
+	TEST_CHECK (SV_DirectionSet (MAX_EDICTS - 2, 30, 10) == KP_ENTITY_OK);
+	TEST_CHECK (SV_DirectionSet (MAX_EDICTS - 1, 30, 10) == KP_ENTITY_OK);
 	test_edicts[MAX_EDICTS - 1].inuse = false;
 	SV_EntityDirectionSweep ();
 	Check (MAX_EDICTS - 2, true, 10, 30);
 	Check (MAX_EDICTS - 1, false, 0, 0);
 }
 
-// the snapshot declares the fields once the library has looked the name up
-static void test_used (void)
-{
-	Start (TEST_EDICTS);
-	TEST_CHECK (!SV_EntityDirectionUsed ());
-	TEST_CHECK (Lookup ("KP_DRAFT_ENTITY_DIRECTION_2") == NULL);
-	TEST_CHECK (!SV_EntityDirectionUsed ());
-	TEST_CHECK (Lookup (KP_ENTITY_DIRECTION_DRAFT1) == registered_table);
-	TEST_CHECK (SV_EntityDirectionUsed ());
-}
-
 TEST_LIST =
 {
-	{ "registered", test_registered },
 	{ "statuses", test_statuses },
 	{ "refused_keeps", test_refused_keeps },
 	{ "angles", test_angles },
@@ -295,6 +236,5 @@ TEST_LIST =
 	{ "begin", test_begin },
 	{ "sweep", test_sweep },
 	{ "sweep_cap", test_sweep_cap },
-	{ "used", test_used },
 	{ NULL, NULL }
 };

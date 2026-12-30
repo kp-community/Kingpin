@@ -12,17 +12,13 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_entdir.c: an entity's direction for game libraries, the extension KP_DRAFT_ENTITY_DIRECTION_1
-// (game/kp_entity_direction.h, whose comments are its rules).
-//
-// The directions are kept here by entity number, each angle reduced to -180 to 180; the KPNP snapshot reads them
-// (SV_EntityDirection) on a level whose library has looked the extension up (SV_EntityDirectionUsed). A level starts
-// with none (SV_EntityDirectionBegin), and after each of the library's frames an entity it no longer uses loses its
-// own (SV_EntityDirectionSweep). The library's entities are read through ge->edicts, as the collision extension reads
-// them. Nothing here calls the error routine: every failure is a status.
+// sv_entdir.c: the direction calls of the entity extension KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are
+// their rules), and the directions they give, kept by entity number with each angle reduced to -180 to 180. The KPNP
+// snapshot reads them (SV_EntityDirection); a level starts with none (SV_EntityDirectionBegin), and after each of the
+// library's frames an entity it no longer uses loses its own (SV_EntityDirectionSweep). Every failure is a status.
 
 #include "server.h"
-#include "../game/kp_entity_direction.h"
+#include "sv_entity.h"
 
 typedef struct
 {
@@ -52,21 +48,21 @@ static float ED_Reduced (float angle)
 	return angle;
 }
 
-static int32_t KP_EXT_CALL ED_Set (int32_t entity, float yaw, float pitch)
+int32_t KP_EXT_CALL SV_DirectionSet (int32_t entity, float yaw, float pitch)
 {
 	svdir_t	*d;
 
 	if (!ED_Entity (entity))
-		return KP_ENTITY_DIRECTION_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	if (!isfinite (yaw) || !isfinite (pitch))
-		return KP_ENTITY_DIRECTION_BAD_VALUE;
+		return KP_ENTITY_BAD_VALUE;
 	d = &ed_dirs[entity];
 	if (!d->set)
 		ed_count++;
 	d->set = true;
 	d->angles[PITCH] = ED_Reduced (pitch);
 	d->angles[YAW] = ED_Reduced (yaw);
-	return KP_ENTITY_DIRECTION_OK;
+	return KP_ENTITY_OK;
 }
 
 static void ED_Drop (int entity)
@@ -77,24 +73,12 @@ static void ED_Drop (int entity)
 	ed_count--;
 }
 
-static int32_t KP_EXT_CALL ED_Clear (int32_t entity)
+int32_t KP_EXT_CALL SV_DirectionClear (int32_t entity)
 {
 	if (!ED_Entity (entity))
-		return KP_ENTITY_DIRECTION_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	ED_Drop (entity);
-	return KP_ENTITY_DIRECTION_OK;
-}
-
-static const kp_entity_direction_draft1_t	ed_table = { ED_Set, ED_Clear };
-
-/*
-===============
-SV_EntityDirectionRegister
-===============
-*/
-void SV_EntityDirectionRegister (void)
-{
-	SV_RegisterExtension (KP_ENTITY_DIRECTION_DRAFT1, &ed_table);
+	return KP_ENTITY_OK;
 }
 
 void SV_EntityDirectionBegin (void)
@@ -113,11 +97,6 @@ void SV_EntityDirectionSweep (void)
 	for (e = 1; e < end; e++)
 		if (ed_dirs[e].set && !EDICT_NUM (e)->inuse)
 			ED_Drop (e);
-}
-
-qboolean SV_EntityDirectionUsed (void)
-{
-	return SV_ExtensionRequested (KP_ENTITY_DIRECTION_DRAFT1);
 }
 
 qboolean SV_EntityDirection (int number, float angles[2])

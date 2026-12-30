@@ -19,9 +19,9 @@ See the GNU General Public License for more details.
 // centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
 // server offers wide movement (game/kp_move_wide.h), a scene can declare a level wide and probe the extension; likewise for
-// wide tables (game/kp_wide_tables.h). A scene's entdir line looks up the server's entity direction
-// (game/kp_entity_direction.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the
-// extension's probe checklist. Likewise an entshape line looks up an entity's own shape (game/kp_entity_shape.h), its
+// wide tables (game/kp_wide_tables.h). A scene's enttable line looks up the server's entity extension
+// (game/kp_entity.h) for its level, its dir lines set and clear directions, and a dirprobe line runs the direction
+// calls' probe checklist. Likewise an entshape line looks up an entity's own shape (game/kp_entity_shape.h), its
 // eshape, touching and sweepent lines call the table, a shapeprobe line runs its probe checklist, and a trigger line
 // has the game test a trigger against each player every frame, as a game finds its triggers' touches.
 #include "../../game/q_shared.h"
@@ -32,7 +32,7 @@ See the GNU General Public License for more details.
 #include "../../game/kp_move_values.h"
 #include "../../game/kp_move_wide.h"
 #include "../../game/kp_wide_tables.h"
-#include "../../game/kp_entity_direction.h"
+#include "../../game/kp_entity.h"
 #include "../../game/kp_entity_shape.h"
 #include "../host/host.h"
 
@@ -92,7 +92,7 @@ static int				framenum;
 static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this map
 static void				*bounds[MAX_BOUNDS];
 static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
-static const kp_entity_direction_draft1_t	*edir;	// the server's direction table, from the level's entdir line, or NULL
+static const kp_entity_draft1_t	*entity_table;	// the server's entity table, from the level's enttable line, or NULL
 static const kp_entity_shape_draft1_t	*eshape;	// the server's shape table, from the level's entshape line, or NULL
 static edict_t			*mover;
 static edict_t			*pm_passent;
@@ -1605,19 +1605,18 @@ static void Scene_FileBad (int argc, char **argv)
 		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
 }
 
-// `entdir`: the level looks up the server's entity direction (game/kp_entity_direction.h). On frame 0 the line runs as
-// the map spawns, before the server declares the level, so the level declares the direction's fields; on a later frame
-// the table is there at once and the fields from the next level on (the server declares them on each level that starts
-// after the first lookup). A level without the line has no table
-static void Scene_DirectionTable (int argc, char **argv)
+// `enttable`: the level looks up the server's entity extension (game/kp_entity.h). On frame 0 the line runs as the map
+// spawns, before the server declares the level, so the level declares the extension's fields; on a later frame the
+// table is there at once and the fields from the next level on. A level without the line has no table
+static void Scene_EntityTable (int argc, char **argv)
 {
 	Scene_Need (argc, 0, argv[2]);
-	edir = get_extension ? get_extension (KP_ENTITY_DIRECTION_DRAFT1) : NULL;
+	entity_table = get_extension ? get_extension (KP_ENTITY_DRAFT1) : NULL;
 }
 
 // `dir ENT YAW PITCH` or `dir ENT clear`: the direction extension's Set or Clear of entity ENT, a client or not (the
 // extension's own checks decide whether it may have one), then `dir ENT STATUS`; `dir: no table` when the level has no
-// table (no entdir line, or the server does not offer the extension)
+// table (no enttable line, or the server does not offer the extension)
 static void Scene_Direction (int argc, char **argv)
 {
 	int		ent, status;
@@ -1628,18 +1627,18 @@ static void Scene_Direction (int argc, char **argv)
 	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
 	if (argc == 5 && strcmp (argv[4], "clear"))
 		Scene_Error ("not a direction:", argv[4]);
-	if (!edir)
+	if (!entity_table)
 	{
 		(gi.dprintf) ("dir: no table\n");
 		return;
 	}
 	if (argc == 5)
-		status = edir->Clear (ent);
+		status = entity_table->DirectionClear (ent);
 	else
 	{
 		yaw = Scene_Float (argv[4]);
 		pitch = Scene_Float (argv[5]);
-		status = edir->Set (ent, yaw, pitch);
+		status = entity_table->DirectionSet (ent, yaw, pitch);
 	}
 	(gi.dprintf) ("dir %d %d\n", ent, status);
 }
@@ -1660,11 +1659,11 @@ static void Dirprobe_Line (const char *check, int status, int expect)
 // the first call's)
 static void Dirprobe_Values (const char *check, int ent, const float values[][2], int count)
 {
-	int			i, first = edir->Set (ent, values[0][0], values[0][1]);
-	qboolean	ok = first == KP_ENTITY_DIRECTION_BAD_VALUE;
+	int			i, first = entity_table->DirectionSet (ent, values[0][0], values[0][1]);
+	qboolean	ok = first == KP_ENTITY_BAD_VALUE;
 
 	for (i = 1; i < count; i++)
-		if (edir->Set (ent, values[i][0], values[i][1]) != KP_ENTITY_DIRECTION_BAD_VALUE)
+		if (entity_table->DirectionSet (ent, values[i][0], values[i][1]) != KP_ENTITY_BAD_VALUE)
 			ok = false;
 	Probe_Result ("dirprobe", check, first, ok);
 }
@@ -1696,25 +1695,25 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	Scene_Need (argc, 2, argv[2]);
 	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
 	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
-	if (!edir)
+	if (!entity_table)
 	{
 		(gi.dprintf) ("dirprobe: no table\n");
 		return;
 	}
 	unused = Scene_Unused (argv[2]);
-	Dirprobe_Line ("set_world", edir->Set (0, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
-	Dirprobe_Line ("set_negative", edir->Set (-1, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
-	Dirprobe_Line ("set_past", edir->Set (ge.num_edicts, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
-	Dirprobe_Line ("set_unused", edir->Set (unused, 0, 0), KP_ENTITY_DIRECTION_BAD_ENTITY);
+	Dirprobe_Line ("set_world", entity_table->DirectionSet (0, 0, 0), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("set_negative", entity_table->DirectionSet (-1, 0, 0), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("set_past", entity_table->DirectionSet (ge.num_edicts, 0, 0), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("set_unused", entity_table->DirectionSet (unused, 0, 0), KP_ENTITY_BAD_ENTITY);
 	Dirprobe_Values ("set_nan", ent, nans, 2);
 	Dirprobe_Values ("set_inf", ent, infs, 4);
-	Dirprobe_Line ("set_ok", edir->Set (ent, 30, 10), KP_ENTITY_DIRECTION_OK);
-	Dirprobe_Line ("set_big", edir->Set (ent, 725, -370), KP_ENTITY_DIRECTION_OK);
-	Dirprobe_Line ("clear_unused", edir->Clear (unused), KP_ENTITY_DIRECTION_BAD_ENTITY);
-	Dirprobe_Line ("clear_ok", edir->Clear (other), KP_ENTITY_DIRECTION_OK);
+	Dirprobe_Line ("set_ok", entity_table->DirectionSet (ent, 30, 10), KP_ENTITY_OK);
+	Dirprobe_Line ("set_big", entity_table->DirectionSet (ent, 725, -370), KP_ENTITY_OK);
+	Dirprobe_Line ("clear_unused", entity_table->DirectionClear (unused), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("clear_ok", entity_table->DirectionClear (other), KP_ENTITY_OK);
 }
 
-// `entshape`: the level looks up the server's entity shape (game/kp_entity_shape.h), as entdir does the direction: on
+// `entshape`: the level looks up the server's entity shape (game/kp_entity_shape.h), as enttable does the direction: on
 // frame 0, as the map spawns, so the level declares the shape's fields. A level without the line has no table
 static void Scene_ShapeTable (int argc, char **argv)
 {
@@ -2276,7 +2275,7 @@ static const struct
 	{ "filekeep", Scene_FileKeep },
 	{ "filesource", Scene_FileSource },
 	{ "filebad", Scene_FileBad },
-	{ "entdir", Scene_DirectionTable },
+	{ "enttable", Scene_EntityTable },
 	{ "dir", Scene_Direction },
 	{ "dirprobe", Scene_DirectionProbe },
 	{ "entshape", Scene_ShapeTable },
@@ -2662,7 +2661,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	char	text[16], name[MAX_QPATH];
 	int		i;
 
-	edir = NULL;		// until the level's entdir line
+	entity_table = NULL;	// until the level's enttable line
 	eshape = NULL;		// until the level's entshape line
 	gi.FreeTags (TAG_LEVEL);
 	numbounds = 0;		// the server's blocks were level memory
@@ -2793,7 +2792,7 @@ static void Game_Shutdown (void)
 	wide = NULL;			// the table is not used from here (KP-RFC 0002, Section 5)
 	wtab = NULL;
 	mvals = NULL;
-	edir = NULL;
+	entity_table = NULL;
 	eshape = NULL;
 	level_wide = false;
 	level_tables = false;

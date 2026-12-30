@@ -4976,8 +4976,8 @@ def kpnp_vehicle_camera() -> Scene:
     return s
 
 
-# ---- an entity's direction over KPNP (game/kp_entity_direction.h) ----
-# The stub game looks the extension up from a scene line as the level spawns (sv 0 entdir), so that the level declares
+# ---- an entity's direction over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), so that the level declares
 # the direction's fields, and sets a direction with its dir line. The client lists the scene's entries of an entity with
 # host_parts (tests/host/client.c). A custom player's own parts turn by the direction: its yaw, and a third of its
 # pitch; a part that holds a server model (7) keeps the entity's angles. The generated data has no player model, so
@@ -5005,7 +5005,7 @@ def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = 90, pitch: int 
     player (model 255) with a money bag and a server model in part 7, turned to 45 degrees; entity k + 1 is a plain
     model turned the same way. At server frame 12 both are given the direction yaw, pitch; with clear, entity k loses
     it at frame 18"""
-    s.sv(0, "entdir")
+    s.sv(0, "enttable")
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
     s.sv(0, "set", k, "model", 255)
     s.sv(0, "set", k, "angles", 0, 45, 0)

@@ -119,7 +119,7 @@ typedef struct
 // movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags: MSGK_DECLARE_WIDEPARTS
 // declares parts.wide in place of parts in both classes, for a level whose model table holds more than 256 entries;
 // MSGK_DECLARE_DIRECTION declares the entity's direction (KP_direction.y, .x and .set) after the entity class's other
-// fields, for a level whose game library looked up game/kp_entity_direction.h; MSGK_DECLARE_SHAPE declares the entity's
+// fields, for a level whose game library looked up game/kp_entity.h; MSGK_DECLARE_SHAPE declares the entity's
 // shape (KP_shape.kind, .mins.x to .maxs.z) after them, for a level whose game library looked up
 // game/kp_entity_shape.h. A client binds every field always, and reads zeros where they are not declared. The classes
 // returned are good until the next call

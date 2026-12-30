@@ -197,7 +197,7 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 static int SVK_Options (const int sizes[RT_NUM])
 {
 	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
-	svk_direction = SV_EntityDirectionUsed ();
+	svk_direction = SV_EntityUsed ();
 	svk_shape = SV_EntityShapeUsed ();
 	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0) | (svk_direction ? MSGK_DECLARE_DIRECTION : 0)
 		| (svk_shape ? MSGK_DECLARE_SHAPE : 0);
