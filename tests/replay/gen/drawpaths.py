@@ -231,11 +231,21 @@ OVERLAY_DEPTH = BACKING - 4  # the overlay piece is just in front of the backing
 OVERLAY_SURFACES = 2  # one rectangle, two triangles, each an overlay surface of its own
 
 
+# the kinds whose picture on the board is not defined, so the board has no panel of them; why, as the table shows it
+BOARD_UNDEFINED = {
+    "sky": "undefined: a sky face on a brush entity is drawn with whatever is left on the dynamic lightmap page "
+    "(issue #658)",
+}
+
+
 def panels() -> list[Panel]:
-    """every kind on the wall (the world) and on the board (inline model *1), each at its grid place"""
+    """every kind on the wall (the world) and on the board (inline model *1, but BOARD_UNDEFINED), each at its grid
+    place"""
     out = []
     for surface, view in (("wall", VIEWS["world"]), ("board", VIEWS["board"])):
         for k, name in enumerate(KINDS):
+            if surface == "board" and name in BOARD_UNDEFINED:
+                continue
             x0, y0, x1, y1 = grid_rect(k)
             corners = tuple(unproject(view, x, y, DEPTH) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
             centre = unproject(view, (x0 + x1) / 2, (y0 + y1) / 2, DEPTH)
@@ -645,7 +655,7 @@ def pair_checks(p: ShotState, q: ShotState, a: int, b: int) -> list[Check]:
     change = "+".join(what)
     view = DRAWERS[q.drawer].view
     for subject in layout(view):
-        if subject == "overlay":
+        if subject == "overlay" or (VIEWS[view].surface == "board" and subject in BOARD_UNDEFINED):
             continue
         rect = region(view, subject)
         if subject in ALIAS_MODELS:
@@ -812,6 +822,10 @@ def cells() -> list[Cell]:
             out.append(Cell(c.subject, c.drawer, name, c.change, status, c.issue or c.drawn, st.scene, (c.a, c.b)))
     for name, st in SETTINGS.items():
         out += [Cell("*", d, name, "*", "n/a", st.left_out, st.scene, (0, 0)) for d in DRAWERS if d not in st.drawers]
+        boards = [d for d in st.drawers if VIEWS[DRAWERS[d].view].surface == "board"]
+        out += [
+            Cell(k, d, name, "*", "n/a", why, st.scene, (0, 0)) for d in boards for k, why in BOARD_UNDEFINED.items()
+        ]
         if st.no_dlights:
             out += [Cell("*", d, name, "dlight", "n/a", st.no_dlights, st.scene, (0, 0)) for d in st.drawers]
     return out
