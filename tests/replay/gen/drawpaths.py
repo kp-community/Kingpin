@@ -502,9 +502,8 @@ class SwitchBase:
 
 SWITCH_BASES: dict[str, SwitchBase] = {
     "world": SwitchBase("world"),
-    "world_clear": SwitchBase(
-        "world", (("gl_clear", "1"),)
-    ),  # a switch that leaves pixels undrawn shows the clear colour
+    # a switch that leaves pixels undrawn shows the clear colour; the 2D picture keeps the frame from being one colour
+    "world_clear": SwitchBase("world", (("gl_clear", "1"),), extras=("screen",)),
     "world_bloom": SwitchBase("world", (("r_bloom", "2"), ("r_post", "1")), dlight=False),
     "alias": SwitchBase("alias", dlight=False),
     "alias_lit": SwitchBase("alias", extras=("glow",)),
