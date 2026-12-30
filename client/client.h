@@ -993,6 +993,11 @@ void CL_KeyInventory (int key);
 void CL_DrawInventory (void);
 
 //
+// qmenu.c
+//
+int CL_PatchGlyph (int c);		// the hi-res scoreboard font's glyph for c in the patch's menu and inventory text; 0: none
+
+//
 // cl_pred.c
 //
 void CL_PredictMovement (void);

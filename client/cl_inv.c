@@ -35,18 +35,23 @@ void CL_ParseInventory (void)
 }
 
 
-/*
-================
-Inv_DrawString
-================
-*/
+#define	INV_LINE_HEIGHT	12			// the community patch's line spacing, 1.5 times the original game's 8
+#define	INV_SPREAD_LINE	78			// the line the patch spreads the inventory's lines out from
+#define	INV_GLYPH_SCALE	0.6f		// DrawCharScoreboard's glyph is 22 units at scale 1: a capital about 8 high, as the patch's
+
+// one line of the inventory in the hi-res scoreboard font, as the community patch draws it: in capitals on an 8 unit
+// advance, a high-bit character (an item that is not selected) grey and the others near white
 void Inv_DrawString (int x, int y, char *string)
 {
-	while (*string)
+	static const float	bright[3] = { 0.88f, 0.88f, 0.88f };
+	static const float	grey[3] = { 0.59f, 0.59f, 0.59f };
+	int					glyph;
+
+	for ( ; *string; string++, x += 8)
 	{
-		re.DrawNewChar (x, y, *string);
-		x+=8;
-		string++;
+		glyph = CL_PatchGlyph ((unsigned char)*string);
+		if (glyph)		// a capital starts about a unit below the glyph's top
+			re.DrawCharScoreboard (x, y - 1, glyph, (*string & 128) ? grey : bright, INV_GLYPH_SCALE, 1.0f);
 	}
 }
 
@@ -97,16 +102,18 @@ void CL_DrawInventory (void)
 	if (top < 0)
 		top = 0;
 
+	// the original game's place, its lines spread 1.5 times as far apart about the one 78 units down, as the community
+	// patch draws them (measured at 480 and 600 units high)
 	x = (viddef.width-256)/2*2;
-	y = (viddef.height-240)/4;
+	y = INV_SPREAD_LINE + ((viddef.height-240)/4 - INV_SPREAD_LINE) * INV_LINE_HEIGHT / 8;
 
 	// repaint everything next frame
 	SCR_DirtyScreen ();
 
 	re.DrawStretchPic (0, 0, viddef.width, viddef.height, "/pics/backround.tga");
 	Inv_DrawString (x, y, "hotkey ### item");
-	Inv_DrawString (x, y+8, "------ --- ----");
-	y += 16;
+	Inv_DrawString (x, y + INV_LINE_HEIGHT, "------ --- ----");
+	y += 2 * INV_LINE_HEIGHT;
 	for (i=top ; i<num && i < top+DISPLAY_ITEMS ; i++)
 	{
 		item = index[i];
@@ -125,7 +132,7 @@ void CL_DrawInventory (void)
 		if (item != selected)
 			SetStringHighBit (string);
 		Inv_DrawString (x, y, string);
-		y += 8;
+		y += INV_LINE_HEIGHT;
 	}
 
 	CL_DrawInventoryPlayerModel ();

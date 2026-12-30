@@ -77,20 +77,29 @@ slider pieces keep the menu font.
 static const float	menu_text_bright[3] = { 0.95f, 0.95f, 0.95f };
 static const float	menu_text_grey[3] = { 0.68f, 0.68f, 0.68f };
 
-void Menu_DrawChar( int x, int y, int c )
+/* the glyph of the hi-res scoreboard font that the community patch draws for c in its menu and inventory: the capital
+   of a letter, as in the menu font, any other printable character as it is; 0 for one the font lacks */
+int CL_PatchGlyph( int c )
 {
 	int		glyph = c & 127;
 
-	x += M_VW() / 5;
 	if ( glyph >= 'a' && glyph <= 'z' )
-		glyph -= 'a' - 'A';		// capitals only, as the menu font
-	if ( glyph > ' ' && glyph < 127 )
+		glyph -= 'a' - 'A';
+	return ( glyph > ' ' && glyph < 127 ) ? glyph : 0;
+}
+
+void Menu_DrawChar( int x, int y, int c )
+{
+	int		glyph = CL_PatchGlyph( c );
+
+	x += M_VW() / 5;
+	if ( glyph )
 	{
 		// a capital starts 2 units below the glyph's top and sits right of its middle: moved up and left onto the cell
 		re.DrawCharScoreboard( x - 1, y - 2, glyph, ( c & 128 ) ? menu_text_bright : menu_text_grey, MENU_GLYPH_SCALE, 1.0f );
 		return;
 	}
-	if ( glyph != ' ' )
+	if ( ( c & 127 ) != ' ' )
 		re.DrawNewChar( x, y, c );
 }
 
