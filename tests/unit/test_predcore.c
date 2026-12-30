@@ -197,6 +197,7 @@ static int same_pred (const prediction_t *a, const prediction_t *b)
 {
 	return same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles) && same_vec (a->error, b->error)
 		&& a->step == b->step && a->step_time == b->step_time && same_vec (a->vehicle_vec, b->vehicle_vec)
+		&& same_vec (a->step_vehicle_vec, b->step_vehicle_vec)
 		&& !memcmp (a->origins, b->origins, sizeof(a->origins))
 		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq
 		&& a->sent.seq == b->sent.seq && same_vec (a->sent.origin, b->sent.origin) && same_vec (a->sent.mins, b->sent.mins)
@@ -794,6 +795,8 @@ static void test_step_function (void)
 		TEST_CHECK (p.origins[(in.ack + 3) & (CMD_BACKUP - 1)][0] == 3 * 64);
 		TEST_CHECK (k ? (p.vehicle_vec[0] == 3 && p.vehicle_vec[2] == -4) : p.vehicle_vec[0] == 0);
 		TEST_MSG ("case %d: %d steps, vehicle %g", k, rec.count, p.vehicle_vec[0]);
+		TEST_CHECK_ (p.step_vehicle_vec[0] == 3 && p.step_vehicle_vec[2] == -4, "case %d: step_vehicle_vec %g %g", k,
+			p.step_vehicle_vec[0], p.step_vehicle_vec[2]);
 	}
 }
 

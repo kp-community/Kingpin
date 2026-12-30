@@ -748,6 +748,56 @@ static void test_dispatch (void)
 	Reset ();
 }
 
+// the engine's own step gives the hovercar on the ground and the bike the vehicle angles Pmove set. Every other type
+// gets 0, not the angles an earlier vehicle step left in pm_vehicle_vec
+static void test_native_vehicle_vec (void)
+{
+	static const int	types[] = { PM_NORMAL, PM_HOVERCAR, PM_SPECTATOR, PM_DEAD, 20, PM_BIKE, PM_HOVERCAR_GROUND };
+	pmove_t				pm;
+	pmstep_t			step;
+	int					i;
+
+	Reset ();
+	for (i = 0; i < (int)(sizeof(types) / sizeof(types[0])); i++)
+	{
+		pm = Player_In (types[i]);
+		memset (&step, 0, sizeof(step));
+		VectorSet (pm_vehicle_vec, 55, 0, -55);
+		Movelevel_Client (true) (&pm, &step, NULL);
+		TEST_CASE_ ("pm_type %d", types[i]);
+		if (types[i] == PM_BIKE || types[i] == PM_HOVERCAR_GROUND)
+			TEST_CHECK (VectorCompare (step.vehicle_vec, pm_vehicle_vec));
+		else
+			TEST_CHECK (step.vehicle_vec[0] == 0 && step.vehicle_vec[1] == 0 && step.vehicle_vec[2] == 0);
+		TEST_MSG ("%g %g %g", step.vehicle_vec[0], step.vehicle_vec[1], step.vehicle_vec[2]);
+	}
+	VectorClear (pm_vehicle_vec);
+	Reset ();
+}
+
+// Movelevel_ClientRuns is true for the movement types the local server's module runs. It is false for a type left to
+// the engine's own step, with prediction off, and on a connection that is not local
+static void test_client_runs (void)
+{
+	kpm_decl_t	d;
+	byte		data[MOVEDECL_MAX];
+	int			length;
+
+	Reset ();
+	TEST_CHECK (!Movelevel_ClientRuns (true, PM_NORMAL));
+	Movedecl_Default (&d);
+	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
+	FakeFS_Add ("move/d.wasm", data, length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm") == Movelevel_Server);
+	Movelevel_ClientLocal (true);
+	TEST_CHECK (Movelevel_ClientRuns (true, 16) && Movelevel_ClientRuns (true, 17));
+	TEST_CHECK (!Movelevel_ClientRuns (true, PM_NORMAL));
+	TEST_CHECK (!Movelevel_ClientRuns (false, 17));
+	Movelevel_ClientLocal (false);
+	TEST_CHECK (!Movelevel_ClientRuns (true, 17));
+	Reset ();
+}
+
 // the owner rule: the words a step of a type reads are the record's for its own type, zeros for another, and the record
 // read is not changed; a step of mode 16 reads a mode 17 record as zeros, on the server and in the local client's
 // prediction, and its own mode's record as it is
@@ -1246,6 +1296,8 @@ TEST_LIST = {
 	{ "select_module", test_select_module },
 	{ "local_lets_go", test_local_lets_go },
 	{ "dispatch", test_dispatch },
+	{ "native_vehicle_vec", test_native_vehicle_vec },
+	{ "client_runs", test_client_runs },
 	{ "owner_rule", test_owner_rule },
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },

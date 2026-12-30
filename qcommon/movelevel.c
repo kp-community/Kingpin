@@ -56,10 +56,14 @@ static struct
 								// local client
 } ml_server;
 
-// the engine's own step as a step function: without a module no step reads or keeps a record
+// the engine's own step as a step function; it reads and keeps no state record. Only the hovercar on the ground and
+// the bike set the vehicle angles: for any other type PM_Step copies what an earlier vehicle step left, so they are
+// cleared
 static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state)
 {
 	PM_Step (pm, step);
+	if (pm->s.pm_type != PM_HOVERCAR_GROUND && pm->s.pm_type != PM_BIKE)
+		VectorClear (step->vehicle_vec);
 }
 
 static struct
@@ -151,8 +155,9 @@ static void Movelevel_Failed (mlmodule_t *m, const pmove_t *pm, const pmstep_t *
 		keys[0] ? " " : "", keys, m->failures, KPLog_Q (why), pm->s.pm_type, mode, pos[0], pos[1], pos[2]);
 }
 
-// runs one step in m and returns which kind ran. A movement type the module does not run goes to PM_Step. The module
-// steps a copy of state (NULL: none), kept only if the step succeeds; a failed step holds the player in place
+// runs one step in m and returns which kind ran. A movement type the module does not run gets the engine's own step.
+// The module steps a copy of state (NULL: none), kept only if the step succeeds; a failed step holds the player in
+// place
 static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, qboolean server,
 	const movewatch_player_t *who)
 {
@@ -162,7 +167,7 @@ static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step
 	Movelevel_StateFor (state, pm->s.pm_type);
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
 	{
-		PM_Step (pm, step);
+		Movelevel_Native (pm, step, state);
 		return MOVEWATCH_PMOVE;
 	}
 	if (state)
@@ -367,7 +372,7 @@ void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const 
 	if (ml_server.m.code)
 		Movelevel_ServerRun (pm, step, state, who);
 	else
-		PM_Step (pm, step);
+		Movelevel_Native (pm, step, state);
 }
 
 qboolean Movelevel_ServerRecords (int *values, int *words)
@@ -548,4 +553,11 @@ pmstepfn_t Movelevel_Client (qboolean predict)
 	if (Movelevel_LocalModule ())
 		return Movelevel_ClientStep;
 	return ml_client.move;
+}
+
+qboolean Movelevel_ClientRuns (qboolean predict, int pm_type)
+{
+	const mlmodule_t	*m = Movelevel_ClientModule ();
+
+	return Movelevel_Client (predict) == Movelevel_ClientStep && m->code && Movecode_Runs (m->code, pm_type);
 }

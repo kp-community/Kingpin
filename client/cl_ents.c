@@ -1943,6 +1943,39 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 	ent->model = cl.model_draw[modelindex];
 }
 
+// whether the client predicts the local player's movement with a module this frame (CL_ModulePredicts); CL_AddEntities
+// sets it before the entities and the view are built
+static qboolean	module_predicted;
+
+// whether the client predicts the local player's movement type with a movement module (never in a demo or with
+// PMF_NO_PREDICTION); the chase camera and the player's own model are then drawn from the prediction
+static qboolean CL_ModulePredicts (void)
+{
+	const player_state_t	*ps = &cl.frame.playerstate;
+
+	return !cl.attractloop && !(ps->pmove.pm_flags & PMF_NO_PREDICTION)
+		&& Movelevel_ClientRuns (cl_predict->value != 0, ps->pmove.pm_type);
+}
+
+// the predicted origin, with the last prediction miss eased out within the snapshot interval
+static void CL_PredictedOrigin (vec3_t origin)
+{
+	float	backlerp = 1.0 - cl.lerpfrac;
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+		origin[i] = cl.pred.origin[i] - backlerp * cl.pred.error[i];
+}
+
+// puts the local player's model at the predicted origin, turned to the predicted view's yaw: how the chase camera
+// shows it while a module predicts the movement
+static void CL_PlacePredictedModel (entity_t *ent)
+{
+	CL_PredictedOrigin (ent->origin);
+	VectorCopy (ent->origin, ent->oldorigin);
+	ent->angles[YAW] = cl.pred.angles[YAW];
+}
+
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
 
 /* a model of an animated entity: the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
@@ -2127,6 +2160,9 @@ void CL_AddPacketEntities (frame_t *frame)
 
 		if (s1->number == cl.playernum+1)
 		{
+			if ((cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM) && module_predicted)
+				CL_PlacePredictedModel (&ent);
+
 			if (!(s1->renderfx2 & RF2_FLAMETHROWER) && !flame_juncs2[s1->number])
 				view_flame_active = 0;
 			else
@@ -2807,7 +2843,7 @@ Sets cl.refdef view values
 void CL_CalcViewValues (void)
 {
 	int			i;
-	float		lerp, backlerp;
+	float		lerp;
 	player_state_t	*ps, *ops;
 	const pmwide_t	*oldw;
 	qboolean	teleported;
@@ -2820,18 +2856,16 @@ void CL_CalcViewValues (void)
 
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
-	// calculate the origin
-	if (Movelevel_Client (cl_predict->value != 0) && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
+	// calculate the origin. In the chase camera only a module's movement uses the predicted origin: the engine's own
+	// movement keeps the interpolated one, as the original game does
+	if (Movelevel_Client (cl_predict->value != 0) && !(ps->pmove.pm_flags & PMF_NO_PREDICTION)
+		&& (!(ps->pmove.pm_flags & PMF_CHASECAM) || module_predicted))
 	{	// use predicted values
 		unsigned	delta;
 
-		backlerp = 1.0 - cl.lerpfrac;		// the prediction error runs out within the interval
+		CL_PredictedOrigin (cl.refdef.vieworg);
 		for (i=0 ; i<3 ; i++)
-		{
-			cl.refdef.vieworg[i] = cl.pred.origin[i] + ops->viewoffset[i]
-				+ lerp * (ps->viewoffset[i] - ops->viewoffset[i])
-				- backlerp * cl.pred.error[i];
-		}
+			cl.refdef.vieworg[i] += ops->viewoffset[i] + lerp * (ps->viewoffset[i] - ops->viewoffset[i]);
 
 		// smooth out stair climbing
 		delta = cls.realtime - cl.pred.step_time;
@@ -3068,6 +3102,7 @@ void CL_AddEntities (void)
 //	CL_AddDLights ();
 //	CL_AddLightStyles ();
 
+	module_predicted = CL_ModulePredicts ();
 	V_SceneAssembling ();
 	CL_AddPacketEntities (&cl.frame);
 	CL_AddTEnts ();

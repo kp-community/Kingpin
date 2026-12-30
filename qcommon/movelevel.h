@@ -19,9 +19,10 @@ See the GNU General Public License for more details.
  * while one is loaded the game library's gi.Pmove runs it, and so does WidePmove (game/kp_move.h) on a wide level.
  * The client predicts with PM_Step, with a module it selected for the level, with the server's own module when it is
  * connected to the local server, or not at all. A module runs the movement types (pm_type) it declares; a step of any
- * other type is the engine's own, PM_Step. A step a module fails holds the player in place, on both sides alike:
- * Pmove's answer with no time passed (the box, view height, ground and water where the player stands, the view angles
- * from the command), the state and the command kept.
+ * other type is the engine's own, PM_Step (with vehicle angles of 0 for every type but the hovercar on the ground and
+ * the bike). A step a module fails holds the player in place, on both sides alike: Pmove's answer with no time passed
+ * (the box, view height, ground and water where the player stands, the view angles from the command), the state and
+ * the command kept.
  *
  * A player's movement state record (pmstate_t) belongs to the movement type whose step wrote it: before every step, on
  * both sides, a record of another type becomes zeros of the step's type (the owner rule).
@@ -63,7 +64,7 @@ void		Movelevel_ServerLocalRecords (const int *values, const int *state);
 // the game library's Pmove while the server's module is loaded
 void		Movelevel_Server (pmove_t *pm);
 
-// the server: one step of WidePmove (game/kp_move.h): the module's while one is loaded, else PM_Step.
+// the server: one step of WidePmove (game/kp_move.h): the module's while one is loaded, else the engine's own.
 // state is the player's record (NULL: none); who is the player to watch (NULL: none)
 void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who);
 
@@ -133,5 +134,8 @@ void		Movelevel_ClientLocalRecords (int *values, int *state);
 // the step function the client predicts with: the engine's (PM_Step), a module's, or NULL, no prediction (predict, the
 // player's cl_predict, is off, or the level's movement is one this client cannot run)
 pmstepfn_t	Movelevel_Client (qboolean predict);
+
+// the client: whether it predicts a step of movement type pm_type with a module (predict is the player's cl_predict)
+qboolean	Movelevel_ClientRuns (qboolean predict, int pm_type);
 
 #endif
