@@ -234,6 +234,28 @@ void GL_MBind( GLenum target, int texnum )
 	GL_Bind( texnum );
 }
 
+// a new texture name from glGenTextures
+int GL_NewTexture (void)
+{
+	GLuint	name = 0;
+
+	qglGenTextures (1, &name);
+	return (int)name;
+}
+
+// deletes a texture and forgets it in the bind cache: GL may give its name to the next new texture, which GL_Bind
+// would then take for already bound
+void GL_DeleteTexture (int texnum)
+{
+	GLuint	name = (GLuint)texnum;
+	int		unit;
+
+	for (unit = 0; unit < (int)(sizeof (gl_state.currenttextures) / sizeof (gl_state.currenttextures[0])); unit++)
+		if (gl_state.currenttextures[unit] == texnum)
+			gl_state.currenttextures[unit] = -1;
+	qglDeleteTextures (1, &name);
+}
+
 typedef struct
 {
 	char *name;
@@ -409,6 +431,7 @@ void GL_ImageList_f (void)
 int			scrap_allocated[MAX_SCRAPS][BLOCK_WIDTH];
 byte		scrap_texels[MAX_SCRAPS][BLOCK_WIDTH*BLOCK_HEIGHT];
 qboolean	scrap_dirty;
+static int	scrap_textures[MAX_SCRAPS];		// the scrap blocks' texture names
 
 // returns a texture number and the position inside it
 int Scrap_AllocBlock (int w, int h, int *x, int *y)
@@ -457,7 +480,7 @@ int	scrap_uploads;
 void Scrap_Upload (void)
 {
 	scrap_uploads++;
-	GL_Bind(TEXNUM_SCRAPS);
+	GL_Bind(scrap_textures[0]);
 	GL_Upload8 (scrap_texels[0], BLOCK_WIDTH, BLOCK_HEIGHT, false, false );
 	scrap_dirty = false;
 }
@@ -1377,7 +1400,7 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 			for (row = 0, srcindex = 0 ; row < height ; row++)
 				for (column = 0 ; column < width ; column++, srcindex++)
 					scrap_texels[block][(scrap_y + row) * BLOCK_WIDTH + scrap_x + column] = pic[srcindex];
-			image->texnum = TEXNUM_SCRAPS + block;
+			image->texnum = scrap_textures[block];
 			image->scrap = true;
 			image->has_alpha = true;
 			image->sl = (scrap_x + 0.01) / (float)BLOCK_WIDTH;
@@ -1389,7 +1412,7 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 	}
 
 	image->scrap = false;
-	image->texnum = TEXNUM_IMAGES + (image - gltextures);
+	image->texnum = GL_NewTexture ();
 	GL_Bind (image->texnum);
 
 	mipmap = type != it_pic && type != it_sky;
@@ -1423,7 +1446,7 @@ image_t *GL_LoadPicPalette (char *name, byte *pic, int width, int height, imaget
 		ri.Sys_Error (ERR_DROP, "Draw_LoadPicWithPalette: %s\n was loaded", name);
 
 	image->scrap = false;
-	image->texnum = TEXNUM_IMAGES + (image - gltextures);
+	image->texnum = GL_NewTexture ();
 	GL_Bind (image->texnum);
 
 	savedcap = GL_BeginUpload (image, width, height);
@@ -2137,7 +2160,7 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	image->width = w;
 	image->height = h;
 	image->type = it_skin;
-	image->texnum = TEXNUM_IMAGES + (image - gltextures);
+	image->texnum = GL_NewTexture ();
 	image->upload_width = uw;
 	image->upload_height = uh;
 	image->sl = image->tl = 0;
@@ -2665,7 +2688,8 @@ image_t *GL_TintBase (image_t *image)
 ================
 GL_FreeImage
 
-Deletes the texture and clears the slot
+Deletes the image's texture and clears the slot. A scrap picture's texture is the scrap's, and an image that has
+not loaded uses the missing-texture picture's: those two stay
 ================
 */
 static void GL_FreeImage (image_t *image)
@@ -2678,8 +2702,8 @@ static void GL_FreeImage (image_t *image)
 		GL_FreeImage (image->tint);
 		image->tint = NULL;
 	}
-	if (image == r_notexture || image->texnum != r_notexture->texnum)		// an image that did not load shows the missing-texture picture
-		qglDeleteTextures (1, (GLuint *)&image->texnum);
+	if ((image == r_notexture || image->texnum != r_notexture->texnum) && !image->scrap)
+		GL_DeleteTexture (image->texnum);
 	if (image->props)
 		free (image->props);
 	memset (image, 0, sizeof(*image));
@@ -2744,7 +2768,6 @@ void GL_FreeImages (void)
 		GL_FreeImage (image);
 	}
 	memset (scrap_allocated, 0, sizeof(scrap_allocated));
-	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 	R_ModulesAssetSourcesChanged ();	// the downstream modules drop what they held of the old folder's images
 }
 
@@ -2839,6 +2862,9 @@ void	GL_InitImages (void)
 	GL_BuildGammaTable (gammatable, g);
 	GL_BuildGammaTable (skytable, g + GAMMA_SKY_EXTRA);
 
+	for (i = 0; i < MAX_SCRAPS; i++)
+		scrap_textures[i] = GL_NewTexture ();
+
 	for (i=0 ; i<256 ; i++)
 	{
 		j = i*intensity->value;
@@ -2868,4 +2894,10 @@ void	GL_ShutdownImages (void)
 			continue;		// free image_t slot
 		GL_FreeImage (image);
 	}
+	for (i = 0; i < MAX_SCRAPS; i++)
+		if (scrap_textures[i])		// none when R_Init failed before GL_InitImages
+		{
+			GL_DeleteTexture (scrap_textures[i]);
+			scrap_textures[i] = 0;
+		}
 }

@@ -48,7 +48,7 @@ See the GNU General Public License for more details.
 #define WL_A_VEC0		12
 #define WL_A_VEC1		13
 #define WL_MAXLIGHTS	4			// lights per surface the shader evaluates; more: the fixed-function path with the CPU lightmap
-#define WL_SLOTTEX(page, slot)	((unsigned)(TEXNUM_STYLEPAGES + (page) * 4 + (slot)))	// a raw style page's texture name
+#define WL_SLOTTEX(page, slot)	(wl_slottex[(page) * 4 + (slot)])	// the texture name of style slot `slot` (0 to 3) of lightmap page `page`
 
 typedef struct
 {
@@ -92,6 +92,7 @@ static unsigned		wl_dvbo;			// per-vertex light indices (dynamic), 4 bytes per v
 static byte			*wl_dshadow;		// CPU copy of it
 static int			wl_npages;
 static int			wl_nbsppages;		// the BSP's pages; pages wl_nbsppages .. wl_npages - 1 belong to the map overlay
+static GLuint		*wl_slottex;		// the style pages' texture names, 4 per lightmap page
 static int			wl_ready;			// the shader path is usable for the loaded map
 static glprog_t		wl_prog;
 static int			wl_u_tex, wl_u_lm[4], wl_u_ls, wl_u_dl, wl_u_dc, wl_u_fogon;
@@ -125,15 +126,10 @@ static qboolean RW_Eligible (const msurface_t *s)
 
 static void WL_Free (void)
 {
-	int		p, k;
-
-	for (p = 1; p < wl_npages; p++)
-		for (k = 0; k < 4; k++)
-		{
-			unsigned	name = WL_SLOTTEX (p, k);
-
-			qglDeleteTextures (1, &name);
-		}
+	if (wl_slottex)
+		qglDeleteTextures (wl_npages * 4, wl_slottex);
+	free (wl_slottex);
+	wl_slottex = NULL;
 	wl_npages = 0;
 	wl_nbsppages = 0;
 	GLB_Free (&wl_vbo);
@@ -600,6 +596,10 @@ static void WL_Prepare (model_t *m)
 	// raw style pages (the map overlay's after the BSP's)
 	wl_nbsppages = LM_NumPages ();
 	wl_npages = wl_nbsppages + OVL_NumPages (m);
+	wl_slottex = (GLuint *)calloc ((size_t)wl_npages * 4, sizeof (GLuint));
+	if (!wl_slottex)
+		Mod_NoMemory ();		// the vertex buffers go with the next RW_Free
+	qglGenTextures (wl_npages * 4, wl_slottex);
 	GL_SelectTexture (GL_TEXTURE1_SGIS);
 	WL_BspPages (m);
 	WL_OverlayPages ();
@@ -1097,7 +1097,7 @@ static void RW_DrawSet (rw_set_t *S, int wl)
 			else
 			{
 				GL_MBind (GL_TEXTURE0_SGIS, S->buckets[b].texnum);
-				GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + S->buckets[b].lmtex);
+				GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (S->buckets[b].lmtex));
 			}
 			qglDrawElements (GL_TRIANGLES, S->buckets[b].nidx, GL_UNSIGNED_INT, (const void *)(size_t)(off + S->buckets[b].first * 4));
 			PROF_COUNT (PROFC_WORLD_DRAWS, 1);

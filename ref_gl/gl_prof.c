@@ -832,11 +832,11 @@ static void Shot_CheckFrame (refdef_t *fd)
  * ... one folder per capture; uncompressed, bottom-up), at most 32 frames. r_framecap_pics 0: hashes and differences without the picture
  * files; -1: the log only, no GPU copies, up to 20000 frames. RUN/framecap.log has per frame the time since the previous one (microseconds), the refdef time, the view, entity / dlight / particle counts, FNV-1a of the lightstyles
  * and of the picture, and how many pixels differ from the previous frame and where (bounding box). The cvar clears itself. Off (0) by
- * default: nothing is allocated or touched. Texture names come from a reserved range (the renderer numbers its own textures).
+ * default: nothing is allocated or touched.
  */
 #define FCAP_MAX		20000		// frames of a log-only capture (r_framecap_pics -1)
 #define FCAP_MAXPICS	32			// frames copied on the GPU: 32 x 33 MB at 3840x2160 (the 32-bit process's driver mappings end near 37)
-#define FCAP_TEXBASE	0x7f000000
+static GLuint	fcap_tex[FCAP_MAXPICS];	// the frames' texture names (0: none yet)
 static int		fcap_n, fcap_got, fcap_w, fcap_h, fcap_alloc;
 static int64_t	fcap_last;
 typedef struct
@@ -971,15 +971,15 @@ static void Fcap_Write (void)
 			n = getsub ? (fcap_h - y0s < FCAP_STRIP ? fcap_h - y0s : FCAP_STRIP) : fcap_h;
 			if (getsub)
 			{
-				getsub (FCAP_TEXBASE + i, 0, 0, y0s, 0, fcap_w, n, 1, GL_RGBA, GL_UNSIGNED_BYTE, strip, cur);
+				getsub (fcap_tex[i], 0, 0, y0s, 0, fcap_w, n, 1, GL_RGBA, GL_UNSIGNED_BYTE, strip, cur);
 				if (i)
-					getsub (FCAP_TEXBASE + i - 1, 0, 0, y0s, 0, fcap_w, n, 1, GL_RGBA, GL_UNSIGNED_BYTE, strip, prev);
+					getsub (fcap_tex[i - 1], 0, 0, y0s, 0, fcap_w, n, 1, GL_RGBA, GL_UNSIGNED_BYTE, strip, prev);
 			}
 			else
 			{
 				if (i)
 					memcpy (prev, cur, strip);
-				qglBindTexture (GL_TEXTURE_2D, FCAP_TEXBASE + i);
+				qglBindTexture (GL_TEXTURE_2D, fcap_tex[i]);
 				qglGetTexImage (GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, cur);
 			}
 			for (px = 0; px < fcap_w * n; px++)
@@ -1025,22 +1025,18 @@ done:
 	free (row);
 }
 
-static void Fcap_Free (void)
+// ends a capture without deleting its textures: for Prof_Shutdown, where they go with the GL context
+static void Fcap_Reset (void)
 {
-	int		i;
-	GLuint	t;
-
-	for (i = 0; i < fcap_alloc; i++)
-	{
-		t = FCAP_TEXBASE + i;
-		qglDeleteTextures (1, &t);
-	}
+	memset (fcap_tex, 0, sizeof (fcap_tex));
 	fcap_alloc = fcap_n = fcap_got = 0;
 }
 
-static void Fcap_Reset (void)
+// ends a capture and deletes its textures
+static void Fcap_Free (void)
 {
-	fcap_alloc = fcap_n = fcap_got = 0;
+	qglDeleteTextures (FCAP_MAXPICS, fcap_tex);		// glDeleteTextures ignores the 0 of a frame not captured yet
+	Fcap_Reset ();
 }
 
 // P_EndFrame, before the swap
@@ -1069,7 +1065,9 @@ static void Fcap_EndFrame (void)
 		qglSelectTextureSGIS (0x84C0);		// GL_TEXTURE0
 	}
 	qglGetIntegerv (GL_TEXTURE_BINDING_2D, &bound);
-	qglBindTexture (GL_TEXTURE_2D, FCAP_TEXBASE + fcap_got);
+	if (!fcap_tex[fcap_got])
+		qglGenTextures (1, &fcap_tex[fcap_got]);
+	qglBindTexture (GL_TEXTURE_2D, fcap_tex[fcap_got]);
 	if (fcap_got >= fcap_alloc)
 	{
 		qglGetError ();
