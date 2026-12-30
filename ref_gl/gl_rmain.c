@@ -672,10 +672,12 @@ static void R_DrawBeams (void)
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-// a run of entities drawn with fixed function (fixed) shares one legacy bracket, closed before a brush model; *open says
-// whether the bracket is open
-static void R_EntityBracket (qboolean *open, qboolean fixed)
+// one legacy bracket over each run of entities drawn with fixed function: opened before such an entity, closed before a
+// brush model and at the end of the list (ent NULL); *open says whether it is open
+static void R_EntityBracket (qboolean *open, const entity_t *ent)
 {
+	qboolean	fixed = ent && ((ent->flags & RF_BEAM) || !ent->model || ((const model_t *)ent->model)->type != mod_brush);
+
 	if (*open == fixed)
 		return;
 	*open = fixed;
@@ -730,10 +732,10 @@ void R_DrawEntitiesOnList (void)
 		if (ent->model && ((model_t *)ent->model)->type == mod_alias && RM_ModelBlends (ent->model))
 			continue;
 
+		R_EntityBracket (&bracket_open, ent);
 		if (ent->flags & RF_BEAM)
 		{
 			ent->drawn = 1;
-			R_EntityBracket (&bracket_open, true);
 			R_DrawBeamEntity (ent);
 			continue;
 		}
@@ -742,7 +744,6 @@ void R_DrawEntitiesOnList (void)
 		if (!currentmodel)
 		{
 			ent->drawn = 1;
-			R_EntityBracket (&bracket_open, true);
 			R_DrawNullModel ();
 			continue;
 		}
@@ -750,14 +751,12 @@ void R_DrawEntitiesOnList (void)
 		{
 		case mod_alias:
 			ent->drawn = 1;
-			R_EntityBracket (&bracket_open, true);
 			if (ent->flags & RF_REFL_MAP)
 				R_DrawMeshModel (ent, 1);
 			R_DrawMeshModel (ent, 0);
 			break;
 		case mod_brush:
 			ent->drawn = 1;
-			R_EntityBracket (&bracket_open, false);
 			R_DrawBrushModel (ent);
 			break;
 		case mod_sprite:
@@ -780,7 +779,7 @@ void R_DrawEntitiesOnList (void)
 		// a host with a longer entity list than ours: the ones past the list are drawn now, in list order
 		if (r_num_transents == MAX_ENTITIES)
 		{
-			R_EntityBracket (&bracket_open, !ent->model || ((const model_t *)ent->model)->type != mod_brush);
+			R_EntityBracket (&bracket_open, ent);
 			R_DrawTranslucentEntity (ent);
 			continue;
 		}
@@ -800,7 +799,7 @@ void R_DrawEntitiesOnList (void)
 		te->dist = DotProduct (offset, offset);
 	}
 	qglDepthMask (1);		// back to writing
-	R_EntityBracket (&bracket_open, false);
+	R_EntityBracket (&bracket_open, NULL);
 
 	// far to near
 	qsort (r_transents, r_num_transents, sizeof (r_transent_t), R_TransEntCompare);
