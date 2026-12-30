@@ -18,17 +18,18 @@ See the GNU General Public License for more details.
 //
 // Partitions (function, partition, case):
 //
-//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; every call present         registered
-//                       a table cut short before a call: that call and the later ones absent;   cut_short
+//   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; both calls present             registered
+//                       a size that ends inside call k or just before it (call k at k pointers,     cut_short
+//                       k = 1 to 2): the calls before k present, k and the later ones absent;
 //                       size 0 and -1: none
-//                       each member reaches its call with its arguments and returns its status  members
-//   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1     used
+//                       each member reaches its call with its arguments and returns its status      members
+//   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1         used
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
 #include "../../server/sv_entity.h"
 
-#define COUNT(a)	((int)(sizeof(a) / sizeof((a)[0])))
+#define ENTITY_CALLS	2		// the number of calls in the table
 
 static int				registrations;		// SV_RegisterExtension's calls, and the last one's arguments
 static const char		*registered_name;
@@ -36,7 +37,7 @@ static const void		*registered_table;
 static qboolean			requested;			// what SV_ExtensionRequested answers
 static const char		*requested_name;	// the name it was last asked for
 
-// the last stand-in called: which, and its arguments
+// the stand-ins' calls, and the last one's arguments
 static struct
 {
 	int		calls;
@@ -80,7 +81,28 @@ static const kp_entity_draft1_t *Table (void)
 	return registered_table;
 }
 
-// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and every call is there
+// which of the calls table has, in the table's order
+static void Has (const kp_entity_draft1_t *table, qboolean has[ENTITY_CALLS])
+{
+	has[0] = KP_ENTITY_HAS (table, DirectionSet);
+	has[1] = KP_ENTITY_HAS (table, DirectionClear);
+}
+
+// checks that table has the calls before call k (1 to 2) and none from it on
+static void HasBefore (const kp_entity_draft1_t *table, int k)
+{
+	qboolean	has[ENTITY_CALLS];
+	int			i;
+
+	Has (table, has);
+	for (i = 0; i < ENTITY_CALLS; i++)
+	{
+		TEST_CHECK (has[i] == (i + 1 < k));
+		TEST_MSG ("size %d: call %d", (int)table->size, i + 1);
+	}
+}
+
+// one name is registered, KP_DRAFT_ENTITY_1; size is the table's, and both calls are there
 static void test_registered (void)
 {
 	const kp_entity_draft1_t	*t;
@@ -93,42 +115,28 @@ static void test_registered (void)
 	TEST_CHECK (registrations == 1 && registered_name && !strcmp (registered_name, KP_ENTITY_DRAFT1));
 	TEST_ASSERT (t != NULL);
 	TEST_CHECK (t->size == (int32_t)sizeof(kp_entity_draft1_t));
-	TEST_CHECK (KP_ENTITY_HAS (t, DirectionSet) && t->DirectionSet);
-	TEST_CHECK (KP_ENTITY_HAS (t, DirectionClear) && t->DirectionClear);
+	HasBefore (t, ENTITY_CALLS + 1);
+	TEST_CHECK (t->DirectionSet && t->DirectionClear);
 }
 
-// a call's place in the table: the offset of its first byte and of the byte after its last
-#define CUT_AT(member)	{ offsetof (kp_entity_draft1_t, member), \
-	offsetof (kp_entity_draft1_t, member) + sizeof(((kp_entity_draft1_t *)0)->member) }
-
-// a table whose size ends inside a call, or just before it, has every call before that one and none from it on
+// call k lies at k pointers from the table's start: a size that ends inside it, or just before it, has every call
+// before it and none from it on
 static void test_cut_short (void)
 {
-	static const struct
-	{
-		size_t	start, end;
-	} calls[] = { CUT_AT (DirectionSet), CUT_AT (DirectionClear) };
 	kp_entity_draft1_t	t = *Table ();
-	qboolean			has[COUNT (calls)];
-	int					cut, i;
+	int					k;
 
-	for (cut = 0; cut < COUNT (calls); cut++)
+	for (k = 1; k <= ENTITY_CALLS; k++)
 	{
-		t.size = (int32_t)calls[cut].end - 1;
-		has[0] = KP_ENTITY_HAS (&t, DirectionSet);
-		has[1] = KP_ENTITY_HAS (&t, DirectionClear);
-		for (i = 0; i < COUNT (calls); i++)
-		{
-			TEST_CHECK (has[i] == (i < cut));
-			TEST_MSG ("size %d: call %d", (int)t.size, i);
-		}
-		t.size = (int32_t)calls[cut].start;
-		TEST_CHECK (!KP_ENTITY_HAS (&t, DirectionClear) && KP_ENTITY_HAS (&t, DirectionSet) == (cut > 0));
+		t.size = (int32_t)((k + 1) * sizeof(void *)) - 1;
+		HasBefore (&t, k);
+		t.size = (int32_t)(k * sizeof(void *));
+		HasBefore (&t, k);
 	}
 	t.size = 0;
-	TEST_CHECK (!KP_ENTITY_HAS (&t, DirectionSet));
+	HasBefore (&t, 1);
 	t.size = -1;
-	TEST_CHECK (!KP_ENTITY_HAS (&t, DirectionSet));
+	HasBefore (&t, 1);
 }
 
 // each member of the table calls its own function (a stand-in here) once, with its arguments, and returns its status
