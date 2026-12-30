@@ -163,6 +163,7 @@ def _world(root: Path) -> None:
         write(root, f"maps/{name}.bsp", builder(size, qbsp=qbsp))
     for name, data in bspxlight.maps().items():
         write(root, f"maps/{name}.bsp", data)
+    write(root, "maps/gen_skydoor.bsp", bsp.sky_door_room())
     _overlays(root)
     _images(root)
     _limits(root)
