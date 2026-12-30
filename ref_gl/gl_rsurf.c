@@ -73,7 +73,8 @@ typedef struct
 
 	msurface_t	**lightmap_surfaces;	// a chain of surfaces for each page
 	int			chains;				// pages lightmap_surfaces has room for: the map's and its overlay's at least
-	int			pages_made;			// the page textures that exist: pages 0 to pages_made - 1
+	int			*textures;			// each page's texture name, 0 while the page has no texture
+	int			texture_room;		// pages textures has room for
 
 	int			width, height;		// the size of every page of the map, in luxels
 	int			*allocated;			// width ints: the rows taken in each column of the page being filled
@@ -112,11 +113,27 @@ static void LM_ClearChains (void)
 		memset (gl_lms.lightmap_surfaces, 0, (size_t)gl_lms.chains * sizeof (msurface_t *));
 }
 
-// page now has a texture
-static void LM_PageMade (int page)
+// a lightmap page's texture name, 0 when the page has no texture
+int LM_Texture (int page)
 {
-	if (page >= gl_lms.pages_made)
-		gl_lms.pages_made = page + 1;
+	return page >= 0 && page < gl_lms.texture_room ? gl_lms.textures[page] : 0;
+}
+
+// binds a page's texture for an upload, making its name first if it has none
+static void LM_BindPage (int page)
+{
+	int		room = gl_lms.texture_room;
+
+	if (page >= room)
+	{
+		room = page + 1 > room * 2 ? page + 1 : room * 2;
+		gl_lms.textures = (int *)R_Realloc (gl_lms.textures, (size_t)room * sizeof (int), "LM_BindPage");
+		memset (gl_lms.textures + gl_lms.texture_room, 0, (size_t)(room - gl_lms.texture_room) * sizeof (int));
+		gl_lms.texture_room = room;
+	}
+	if (!gl_lms.textures[page])
+		gl_lms.textures[page] = GL_NewTexture ();
+	GL_Bind (gl_lms.textures[page]);
 }
 
 // the page buffer and its column table are freed
@@ -129,7 +146,7 @@ static void LM_FreePageBuffer (void)
 	gl_lms.width = gl_lms.height = 0;
 }
 
-// frees the pages' chains, the page buffer and the light block; the page textures go with the GL context
+// frees the lightmap state; the page textures go with the GL context
 void LM_Shutdown (void)
 {
 	LM_FreePageBuffer ();
@@ -137,7 +154,9 @@ void LM_Shutdown (void)
 	free (gl_lms.lightmap_surfaces);
 	gl_lms.lightmap_surfaces = NULL;
 	gl_lms.chains = 0;
-	gl_lms.pages_made = 0;
+	free (gl_lms.textures);
+	gl_lms.textures = NULL;
+	gl_lms.texture_room = 0;
 }
 
 /*
@@ -426,7 +445,7 @@ void R_BlendLightmaps (void)
 			continue;
 		if (currentmodel == r_worldmodel)
 			c_visible_lightmaps++;
-		GL_Bind (gl_state.lightmap_textures + page);
+		GL_Bind (LM_Texture (page));
 
 		for (surf = gl_lms.lightmap_surfaces[page]; surf; surf = surf->lightmapchain)
 			if (surf->polys)
@@ -437,7 +456,7 @@ void R_BlendLightmaps (void)
 	if (gl_dynamic->value)
 	{
 		LM_InitBlock ();
-		GL_Bind (gl_state.lightmap_textures + 0);
+		GL_Bind (LM_Texture (0));
 
 		if (currentmodel == r_worldmodel)
 			c_visible_lightmaps++;
@@ -594,7 +613,7 @@ void R_RenderBrushPoly (msurface_t *surf)
 		R_BuildLightMap (surf, block, lm_width * 4);
 		R_SetCacheState (surf);
 
-		GL_Bind (gl_state.lightmap_textures + surf->lightmaptexturenum);
+		GL_Bind (LM_Texture (surf->lightmaptexturenum));
 		qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 
 		if (!had_dlights)
@@ -1298,7 +1317,7 @@ static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_
 	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
 	if (surf->flags & SURF_CLAMP_T)
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
-	GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + lm_page);
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (lm_page));
 
 	for (poly = surf->polys; poly; poly = poly->chain)
 	{
@@ -1398,7 +1417,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 		PROF_BEGIN (PROF_LMBUILD);
 		R_BuildLightMap (surf, block, lm_width * 4);
 		R_SetCacheState (surf);
-		GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + surf->lightmaptexturenum);
+		GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (surf->lightmaptexturenum));
 		qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 		PROF_END (PROF_LMBUILD);
 		PROF_COUNT (PROFC_LM_UPLOADS, 1);
@@ -1421,7 +1440,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 
 	PROF_BEGIN (PROF_LMBUILD);
 	R_BuildLightMap (surf, block, lm_width * 4);
-	GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + 0);
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (0));
 	qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 	PROF_END (PROF_LMBUILD);
 	PROF_COUNT (PROFC_LM_UPLOADS, 1);
@@ -1861,7 +1880,7 @@ static void LM_UploadBlock( qboolean dynamic )
 		texture = gl_lms.current_lightmap_texture;
 	}
 
-	GL_Bind( gl_state.lightmap_textures + texture );
+	LM_BindPage (texture);
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
@@ -1893,7 +1912,6 @@ static void LM_UploadBlock( qboolean dynamic )
 					   GL_LIGHTMAP_FORMAT, 
 					   GL_LIGHTMAP_TYPE, 
 					   gl_lms.lightmap_buffer );
-		LM_PageMade (texture);
 		if (LM_OutOfVideoMemory ())
 			LM_NoVideoMemory ();
 		gl_lms.current_lightmap_texture++;
@@ -2168,9 +2186,6 @@ void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
 	// neutral styles while the lightmaps are built, so they are not rebuilt when first seen
 	r_newrefdef.lightstyles = GL_NeutralStyles ();
 
-	if (!gl_state.lightmap_textures)
-		gl_state.lightmap_textures = TEXNUM_LIGHTMAPS;
-
 	gl_lms.current_lightmap_texture = 1;
 
 	// the lightmaps' internal format follows gl_monolightmap
@@ -2192,7 +2207,7 @@ void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
 	}
 
 	// the dynamic lightmap page
-	GL_Bind (gl_state.lightmap_textures + 0);
+	LM_BindPage (0);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	blank_page = (byte *)calloc ((size_t)gl_lms.width * gl_lms.height, LIGHTMAP_BYTES);
@@ -2200,7 +2215,6 @@ void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
 		Mod_NoMemory ();
 	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, gl_lms.width, gl_lms.height, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, blank_page);
 	free (blank_page);
-	LM_PageMade (0);
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();
 }
@@ -2210,21 +2224,18 @@ void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
 GL_EndBuildingLightmaps
 =======================
 */
-// the textures of the pages past this map's (its BSP's and its overlay's), which an earlier, larger map made, are
-// deleted
+// deletes the texture of every lightmap page but the first `pages`: the ones an earlier, larger map left, or all of
+// them for 0
 static void LM_FreeUnusedPages (int pages)
 {
-	unsigned	name;
-	int			page;
+	int		page;
 
-	for (page = pages; page < gl_lms.pages_made; page++)
-	{
-		name = gl_state.lightmap_textures + page;
-		qglDeleteTextures (1, &name);
-	}
-	if (gl_lms.pages_made > pages)
-		gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;		// a deleted name may be the one bound
-	gl_lms.pages_made = pages;
+	for (page = pages; page < gl_lms.texture_room; page++)
+		if (gl_lms.textures[page])
+		{
+			GL_DeleteTexture (gl_lms.textures[page]);
+			gl_lms.textures[page] = 0;
+		}
 }
 
 void GL_EndBuildingLightmaps (void)
@@ -2240,11 +2251,10 @@ void GL_EndBuildingLightmaps (void)
 void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
 {
 	LM_GrowChains (page + 1);
-	GL_Bind( gl_state.lightmap_textures + page );
+	LM_BindPage (page);
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	qglTexImage2D( GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, bgra );
-	LM_PageMade (page);
 }
 
 // the error flags the driver holds are read (at most 32: a lost context can report one for ever): true when one of

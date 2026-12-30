@@ -133,16 +133,7 @@ typedef struct image_s
 	qboolean	pending;				// r_async: the file is being loaded on the loader thread; texnum is the missing-texture picture's, width and height are the file's
 } image_t;
 
-#define	TEXNUM_SCRAPS		1152
-#define	TEXNUM_IMAGES		1153
-
 #define		MAX_GLTEXTURES	1024
-
-// lightmap page n is TEXNUM_LIGHTMAPS + n, and the world shader's style slot k of page n TEXNUM_STYLEPAGES + n * 4 + k.
-// A map has no more pages than faces, and the faces' count stays under INT_MAX / sizeof (msurface_t) (under 2^25),
-// so the pages' names end below TEXNUM_STYLEPAGES and the slots' below 0x20000000: the ranges never meet
-#define	TEXNUM_LIGHTMAPS	(TEXNUM_IMAGES + MAX_GLTEXTURES)
-#define	TEXNUM_STYLEPAGES	0x10000000
 
 //===================================================================
 
@@ -333,6 +324,8 @@ extern	float	r_world_matrix[16];
 void R_TranslatePlayerSkin (int playernum);
 void GL_Bind (int texnum);
 void GL_MBind( GLenum target, int texnum );
+int GL_NewTexture (void);
+void GL_DeleteTexture (int texnum);
 void GL_TexEnv( GLenum value );
 image_t *GL_LoadEmbedded (char *name, const byte *data, int len);
 image_t *GL_LoadEmbeddedData (char *name, const byte *data, int len);
@@ -446,6 +439,7 @@ const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space 
 qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bits show an area (refdef_t.areabits)
 image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent);	// gl_rsurf.c: the texture's picture for ent's frame
 int LM_NumPages (void);
+int LM_Texture (int page);				// gl_rsurf.c: a lightmap page's texture name, 0 when the page has no texture
 void LM_Shutdown (void);
 void LM_FreeMap (void);					// gl_rsurf.c: the map's page textures, style textures and world buffers are deleted
 qboolean LM_OutOfVideoMemory (void);			// gl_rsurf.c: the driver ran out of memory for a texture since the last call
@@ -799,8 +793,6 @@ typedef struct
 	qboolean fullscreen;
 
 	int     prev_mode;
-
-	int lightmap_textures;
 
 	int	currenttextures[2];
 	int currenttmu;

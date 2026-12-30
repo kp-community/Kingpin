@@ -758,9 +758,7 @@ static void PxFreeSkins (void)
 	for (k = 0; k < PX_NSKINS; k++)
 		if (px_skin[k])
 		{
-			GLuint	t = px_skin[k]->texnum;
-
-			qglDeleteTextures (1, &t);
+			GL_DeleteTexture (px_skin[k]->texnum);
 			px_skin[k]->texnum = 0;
 			px_skin[k]->name[0] = 0;
 			px_skin[k] = NULL;
@@ -1181,7 +1179,7 @@ static void Test_f (void)
 	for (i = 0; i < MAX_MD2SKINS + 2; i++)
 	{
 		memset (&fakeskin[i], 0, sizeof(fakeskin[i]));
-		fakeskin[i].texnum = 60000 + i;
+		fakeskin[i].texnum = GL_NewTexture ();
 	}
 	RecFixView (1);
 	memset (testdl, 0, sizeof(testdl));
@@ -1357,6 +1355,11 @@ static void Test_f (void)
 	r_newrefdef.num_dlights = saved_ndl;
 	r_newrefdef.time = rec_saved_time;
 	RecFixView (0);
+	for (i = 0; i < MAX_MD2SKINS + 2; i++)
+	{
+		GL_DeleteTexture (fakeskin[i].texnum);
+		fakeskin[i].texnum = 0;
+	}
 	fprintf (log, "# %i models, %i cases, %i skipped\n", nmodels, ncase, nskip);
 	if (gltf_mode)
 		fprintf (log, "# gltf replacements: %i identical, %i near, %i different\n", gl_cases[0], gl_cases[1], gl_cases[2]);

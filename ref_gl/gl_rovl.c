@@ -4211,7 +4211,7 @@ static int OVL_DrawRipple (msurface_t *s, int idx, const ovl_mat_t *om, const im
 	GLP_Set4fvN (&ovl_rprog, ovl_ru_lcol, OVL_WLIGHTS, lcol);
 	GLP_Set4fvN (&ovl_rprog, ovl_ru_ldir, OVL_WLIGHTS, ldir);
 	GLP_Set1fv (&ovl_rprog, ovl_ru_loff, OVL_WLIGHTS, loff);
-	GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + s->lightmaptexturenum);
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (s->lightmaptexturenum));
 	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
 	// unit 2: outside the engine's two-unit cache (as gl_rmgpu.c's RMG_BindUnit)
 	qglSelectTextureSGIS (GL_TEXTURE0_SGIS + 2);
@@ -4343,7 +4343,7 @@ int OVL_DrawAlpha (msurface_t *s)
 	GLP_Set4fv (&ovl_wprog, ovl_wu_flow, flow);
 	GLP_Set4fv (&ovl_wprog, ovl_wu_warp, warp);
 	GLP_Set1f (&ovl_wprog, ovl_wu_fogon, GLS_FogOn () ? 1.0f : 0.0f);
-	GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + s->lightmaptexturenum);
+	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (s->lightmaptexturenum));
 	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
 	for (p = s->polys; p; p = p->chain)
 	{
@@ -5273,7 +5273,7 @@ void OVL_DrawRelief (void)
 				GLP_Set3fv (&ovl_sprog, ovl_su_spec, om->rspec);
 				GLP_Set1f (&ovl_sprog, ovl_su_rgh, a * a);
 				GL_MBind (GL_TEXTURE0_SGIS, r0->tex);
-				GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + r0->lm);
+				GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (r0->lm));
 				qglSelectTextureSGIS (GL_TEXTURE0_SGIS + 2);
 				qglBindTexture (GL_TEXTURE_2D, ovl.rmaps[r0->rmap].image->texnum);
 				qglSelectTextureSGIS (gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS);
