@@ -433,9 +433,11 @@ face that takes its fine lightmap reports the fine lightmap's offset, `texturemi
 
 `kphost` (in `host/`) is the engine's client and server in one program, with no window, no sound device and no network,
 on a clock that moves only when the host says so, so two runs are the same. It compiles the engine's own sources (the
-`KP_ENGINE_SOURCES` list of the top-level `CMakeLists.txt`) with its own system files in place of the platform's. It
-builds on Linux (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`), where all of its tests run, and on Windows
-(`win32-release`), where it plays the server scenarios (see "On Windows x86").
+`KP_ENGINE_SOURCES` list of the top-level `CMakeLists.txt`) with its own system files in place of the platform's, and
+with a fixed release, `KP_TEST_RELEASE` (1.99.0, set in `tests/host/CMakeLists.txt`) in place of `qcommon/qcommon.h`'s,
+so that nothing it records (the version, the userinfo `ver`, the KPNP HELLO's software text) follows the real release. It builds on Linux (`linux-gcc`, `linux-clang`, `linux-asan`,
+`linux-tsan`), where all of its tests run, and on Windows (`win32-release`), where it plays the server scenarios (see
+"On Windows x86").
 
 | Path | What |
 |---|---|
@@ -850,7 +852,7 @@ its protocol 32 twin, and the two logs are compared with `cldiff.py` and `host/k
 (A is the twin, B the KPNP play): the netchan's datagrams, KPNP's `kpkt` lines, the frame delta, the baselines, and
 three fields protocol 32 sends in coarser steps (the scale and an entity's angles within a step, the angles modulo 360;
 the view offset, which protocol 32's first frame also shows before the game's first think). Any other difference fails
-the scene. A `kpkt` line is a datagram line, in no state hash: its length follows the release text the connection's
+the scene. A `kpkt` line is a datagram line, in no state hash: its length follows the software text the connection's
 first datagram carries, so a release, a downstream build's name or a libkpnp pin that changes only sizes moves no hash.
 `play.py explain --scene kpnp_...` compares the KPNP play with the protocol 32 play of the build at the hash file's
 commit, so the rules above apply to its report too.
@@ -1334,7 +1336,7 @@ c 9
   the same in every play.
 - `version`: the version in the serverinfo, when it changes. Like the `host` line it is in no hash, so a release does
   not move the hash files; the diff reports it when it differs between the two logs, and `svplay.py` checks that it is
-  the version of the tree's `KP_RELEASE`. The `sv` line's serverinfo leaves it out.
+  the version of kphost's `KP_TEST_RELEASE`. The `sv` line's serverinfo leaves it out.
 - The state, after each wake in which a server frame ran, read from the server's own variables (`sv`, `svs`, the
   game's edicts); each line holds only what changed: `frame` the server frame, its time and the server's clock, `sv`
   the server's state, spawn count, map and serverinfo, `cs` a configstring (its own slot), `base` a baseline, `e` an
@@ -1372,7 +1374,7 @@ file demos/rigdemo.dm2 sha256=<16 hex>
 - `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
   says where it starts. It is the check that what the clients receive did not change. A datagram that holds the
   server's version text (a status reply) is hashed with `<version>` in its place, so a release or another platform does
-  not move it.
+  not move it; kphost's release is a fixed one (see "The headless test host").
 - `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames. A console line that holds the
   version text (the output of `serverinfo`) is hashed with `<version>` in its place, as a datagram is.
 - `file PATH sha256=`: one line for each `file` line of the scenario (a `serverrecord` scenario has one), the first 16

@@ -43,6 +43,7 @@ int				fake_requests;
 kpnp_server_event	fake_events[FAKE_MAX_EVENTS];
 int				fake_event_count;
 fake_ack_t		fake_ack;
+const char		*fake_software;
 
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
 
@@ -52,7 +53,7 @@ static int		fake_server;		// what the server object points at
 
 kpnp_result kpnp_server_create (const kpnp_server_config *cfg, kpnp_server **out)
 {
-	(void)cfg;
+	fake_software = cfg->software;
 	*out = (kpnp_server *)&fake_server;
 	return KPNP_OK;
 }

@@ -13,12 +13,13 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of what server/sv_kpnp.c does for a KPNP client, against the fake libkpnp of fakes_svkpnp.c: the units of
-// game bytes it sends (their kind, and the ones held until the client's level is sent), and the snapshot time an INPUT
-// gives lag compensation
+// game bytes it sends (their kind, and the ones held until the client's level is sent), the snapshot time an INPUT
+// gives lag compensation, and the software text of its HELLO
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_svkpnp.h"
+#include "kp_build.h"
 
 #define TEST_SLOTS		2
 #define ACK_NOT_CALLED	(-2)	// acked_time's answer when SV_AntilagAck was not called
@@ -281,6 +282,15 @@ static void test_input_acked (void)
 	TEST_CHECK (acked_time (390, 1, 400) == ACK_NOT_CALLED);
 }
 
+// a normal build's release is qcommon.h's (as the build reads it into kp_build.h), and the server gives libkpnp
+// "Kingpin " and that release as its HELLO's software text
+static void test_software (void)
+{
+	setup ();
+	TEST_CHECK (!strcmp (KP_RELEASE, KP_BUILD_RELEASE));
+	TEST_CHECK (fake_software && !strcmp (fake_software, "Kingpin " KP_BUILD_RELEASE));
+}
+
 TEST_LIST = {
 	{ "unit_kinds", test_unit_kinds },
 	{ "held_kinds", test_held_kinds },
@@ -289,5 +299,6 @@ TEST_LIST = {
 	{ "held_too_big", test_held_too_big },
 	{ "local_only", test_local_only },
 	{ "input_acked", test_input_acked },
+	{ "software", test_software },
 	{ NULL, NULL }
 };

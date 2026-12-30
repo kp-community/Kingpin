@@ -48,5 +48,6 @@ extern int			fake_requests;				// the connect requests and datagrams the library
 extern kpnp_server_event	fake_events[FAKE_MAX_EVENTS];	// what kpnp_server_next_event hands out, in order
 extern int			fake_event_count;			// set to 0 once they are all handed out
 extern fake_ack_t	fake_ack;
+extern const char	*fake_software;				// the software text kpnp_server_create was given
 
 #endif
