@@ -28,7 +28,8 @@ Game = Literal["generated", "retail", "effects"]
 Api = Literal["ex", "retail"]
 # per world frame (counted from 1 after each BeginRegistration), the renderer's frame-trace counters it must show
 Counts = Mapping[int, Mapping[str, int]]
-# a region of a shot in pixels from the top left: x0, y0, x1, y1 (the whole 32 x 32 tiles inside it are compared)
+TILE = 32  # the side of a shot's hashed tiles, in pixels
+# a region of a shot in pixels from the top left: x0, y0, x1, y1 (the whole tiles inside it are compared)
 Rect = tuple[int, int, int, int]
 # two shots (and a region of them, else the whole frame) whose pictures must be equal
 SamePair = tuple[int, int] | tuple[int, int, Rect]
@@ -56,6 +57,17 @@ class SceneSpec:
     same: Sequence[SamePair] = ()
     same_as: str = ""  # a scene whose frames this one's must equal
     differ: Sequence[DifferPair] = ()
+
+
+def same_parts(pair: SamePair) -> tuple[int, int, Rect | None]:
+    """a same= pair's shots and region (None: the whole frame)"""
+    match pair:
+        case (a, b):
+            return a, b, None
+        case (a, b, rect):
+            return a, b, rect
+    msg = f"not a same pair: {pair}"
+    raise ValueError(msg)
 
 
 def differ_parts(pair: DifferPair) -> tuple[int, int, Rect | None, str]:

@@ -24,91 +24,104 @@ from dataclasses import dataclass
 from typing import Literal
 
 from gen import kindwall
+from gen.drawpaths import SwitchShot
 
 Role = Literal["picture", "setting", "load", "outside", "output", "diagnostic", "unused", "engine"]
-# A picture cvar's proof. ("shot", value, base, region, issue): drawpaths_switches plays that base of
-# drawpaths.SWITCH_BASES with the cvar at value; the shot must differ from the base's in the region (None: below the
-# caption). issue is "" or the public issue of a switch known not to act. ("scene", name): a scene whose differ holds
-# the cvar.
-ShotProof = tuple[Literal["shot"], str, str, str | None, str]
-SceneProof = tuple[Literal["scene"], str]
-Proof = ShotProof | SceneProof | None
+
+
+# A picture cvar's proof: a SwitchShot (drawpaths_switches plays its base with the cvar at its value, and the shot
+# must differ from the base's), or a SceneProof.
+@dataclass(frozen=True)
+class SceneProof:
+    """a scene that sets the cvar and has a differ pair"""
+
+    scene: str
+
+
+CvarProof = SwitchShot | SceneProof | None
 
 
 @dataclass(frozen=True)
 class CvarRow:
     role: Role
     default: str
-    reason: str
-    proof: Proof = None
+    effect: str  # what the cvar's value does (or why it changes no frame here)
+    proof: CvarProof = None
 
 
 CVARS: dict[str, CvarRow] = {
-    "gl_ext_multitexture": CvarRow("setting", "1", "0: the single-texture path", ("scene", "drawpaths_nomt")),
-    "r_worldshader": CvarRow("setting", "0", "1: the world lighting shader", ("scene", "drawpaths_worldshader")),
+    "gl_ext_multitexture": CvarRow("setting", "1", "0: the single-texture path", SceneProof("drawpaths_nomt")),
+    "r_worldshader": CvarRow("setting", "0", "1: the world lighting shader", SceneProof("drawpaths_worldshader")),
     "r_bloom": CvarRow("setting", "0", "2: bloom on every map (1: only where the map's overlay asks)"),
-    "gl_fog": CvarRow("picture", "1", "0: no fog", ("scene", "drawpaths_fog")),
-    "r_overlay_relief": CvarRow("picture", "1", "0: the overlay's relief off", ("scene", "drawpaths_overlay")),
+    "gl_fog": CvarRow("picture", "1", "0: no fog", SceneProof("drawpaths_fog")),
+    "r_overlay_relief": CvarRow("picture", "1", "0: the overlay's relief off", SceneProof("drawpaths_overlay")),
     "r_alphalightmaps": CvarRow(
         "picture",
         "1",
         "0: a translucent brush entity's lightmaps are not blended on the single-texture path",
-        ("scene", "drawpaths_nomt"),
+        SceneProof("drawpaths_nomt"),
     ),
     "gl_reflections": CvarRow(
         "picture",
         "1",
         "0: no fake reflection on fake-reflection faces",
-        ("shot", "0", "world", "reflect_fake", "#648"),
+        SwitchShot("0", "world", "reflect_fake", "#648"),
     ),
     "gl_specular": CvarRow(
-        "picture", "1", "0: a specular face takes dynamic light", ("shot", "0", "world", "specular", "")
+        "picture", "1", "0: a specular face takes dynamic light", SwitchShot("0", "world", "specular", "")
     ),
     "gl_showtris": CvarRow(
-        "picture", "0", "1: the triangles' outlines over the frame", ("shot", "1", "world", None, "#649")
+        "picture", "0", "1: the triangles' outlines over the frame", SwitchShot("1", "world", None, "#649")
     ),
     "gl_modulate": CvarRow(
-        "picture", "1", "the lightmaps' and lights' brightness factor", ("shot", "2", "world", None, "")
+        "picture", "1", "the lightmaps' and lights' brightness factor", SwitchShot("2", "world", None, "")
     ),
-    "gl_dynamic": CvarRow("picture", "1", "0: no dynamic lights on the world", ("shot", "0", "world", None, "")),
+    "gl_dynamic": CvarRow("picture", "1", "0: no dynamic lights on the world", SwitchShot("0", "world", None, "")),
     "gl_lightmap": CvarRow(
-        "picture", "0", "1: the lightmaps alone, without the textures", ("shot", "1", "world", None, "")
+        "picture", "0", "1: the lightmaps alone, without the textures", SwitchShot("1", "world", None, "")
     ),
     "gl_flashblend": CvarRow(
-        "picture", "0", "1: a dynamic light is a corona and does not light the world", ("shot", "1", "world", None, "")
+        "picture",
+        "0",
+        "1: a dynamic light is a corona and does not light the world",
+        SwitchShot("1", "world", None, ""),
     ),
-    "r_fullbright": CvarRow("picture", "0", "1: the world without its lightmaps", ("shot", "1", "world", None, "#653")),
+    "r_fullbright": CvarRow(
+        "picture", "0", "1: the world without its lightmaps", SwitchShot("1", "world", None, "#653")
+    ),
     "gl_saturatelighting": CvarRow(
-        "picture", "0", "1: the lightmaps add to the textures", ("shot", "1", "world", None, "#653")
+        "picture", "0", "1: the lightmaps add to the textures", SwitchShot("1", "world", None, "#653")
     ),
     "gl_monolightmap": CvarRow(
         "picture",
         "0",
         "a letter (I, L or A): lightmaps built in the frame hold one channel",
-        ("shot", "I", "world", None, ""),
+        SwitchShot("I", "world", None, ""),
     ),
-    "r_drawworld": CvarRow("picture", "1", "0: no world", ("shot", "0", "world_clear", None, "")),
-    "gl_nobind": CvarRow("picture", "0", "1: every texture is the console font's", ("shot", "1", "world", None, "")),
-    "r_norefresh": CvarRow("picture", "0", "1: no 3D view is drawn", ("shot", "1", "world_clear", None, "")),
-    "r_drawentities": CvarRow("picture", "1", "0: no entities", ("shot", "0", "alias", None, "")),
-    "gl_shadows": CvarRow("picture", "2", "0: no model shadows", ("shot", "0", "alias", None, "")),
-    "gl_shadowstyle": CvarRow("picture", "1", "0: the opaque shadow of Kingpin 1.21", ("shot", "0", "alias", None, "")),
+    "r_drawworld": CvarRow("picture", "1", "0: no world", SwitchShot("0", "world_clear", None, "")),
+    "gl_nobind": CvarRow("picture", "0", "1: every texture is the console font's", SwitchShot("1", "world", None, "")),
+    "r_norefresh": CvarRow("picture", "0", "1: no 3D view is drawn", SwitchShot("1", "world_clear", None, "")),
+    "r_drawentities": CvarRow("picture", "1", "0: no entities", SwitchShot("0", "alias", None, "")),
+    "gl_shadows": CvarRow("picture", "2", "0: no model shadows", SwitchShot("0", "alias", None, "")),
+    "gl_shadowstyle": CvarRow(
+        "picture", "1", "0: the opaque shadow of Kingpin 1.21", SwitchShot("0", "alias", None, "")
+    ),
     "r_lerpmodels": CvarRow(
         "picture",
         "1",
         "0: a model is drawn at its frame, not blended with the one before",
-        ("shot", "0", "alias", "alias_lerp", ""),
+        SwitchShot("0", "alias", "alias_lerp", ""),
     ),
-    "r_debug_lighting": CvarRow("picture", "0", "1: models without their textures", ("shot", "1", "alias", None, "")),
+    "r_debug_lighting": CvarRow("picture", "0", "1: models without their textures", SwitchShot("1", "alias", None, "")),
     "r_showbbox": CvarRow(
-        "outside", "0", "1: a grey box at each MDX object's bounds; the generated models' lie on their faces"
+        "outside", "0", "1: a grey box at each MDX object's bounds; the wall's models are MD2 and have none"
     ),
     "gl_clear": CvarRow("diagnostic", "0", "1: clears the colour buffer first; the backing wall covers all of it"),
     "gl_cull": CvarRow(
         "picture",
         "1",
         "0: no GL face culling: a translucent model shows its back faces",
-        ("shot", "0", "alias", "alias_translucent", ""),
+        SwitchShot("0", "alias", "alias_translucent", ""),
     ),
     "gl_ztrick": CvarRow(
         "diagnostic", "0", "1: the depth range flips every frame; the picture is the same, but post effects are off"
@@ -120,7 +133,7 @@ CVARS: dict[str, CvarRow] = {
         "picture",
         "",
         "face numbers: those world faces are not drawn",
-        ("shot", str(kindwall.panel_face("lightmapped")), "world", "lightmapped", ""),
+        SwitchShot(str(kindwall.panel_face("lightmapped")), "world", "lightmapped", ""),
     ),
     "burn_enabled": CvarRow(
         "diagnostic", "0", "1: a colour swatch in the corner, for picking a light-paint colour (a developer aid)"
@@ -209,29 +222,29 @@ CVARS: dict[str, CvarRow] = {
     "vid_gamma": CvarRow("load", "1.0", "the gamma table the images take, at their load"),
     "r_overlay_reliefmax": CvarRow("load", "2048", "the largest side of a relief map, at the overlay's load"),
     "r_overlay_detail": CvarRow("outside", "1", "0: no detail texture on an overlay; needs the overlay map"),
-    "r_bloom_strength": CvarRow("picture", "1", "0: no glow", ("shot", "0", "world_bloom", None, "")),
-    "r_bloom_threshold": CvarRow("picture", "0.65", "0: every pixel glows", ("shot", "0", "world_bloom", None, "")),
-    "r_bloom_radius": CvarRow("picture", "4", "25: the glow reaches far", ("shot", "25", "world_bloom", None, "")),
+    "r_bloom_strength": CvarRow("picture", "1", "0: no glow", SwitchShot("0", "world_bloom", None, "")),
+    "r_bloom_threshold": CvarRow("picture", "0.65", "0: every pixel glows", SwitchShot("0", "world_bloom", None, "")),
+    "r_bloom_radius": CvarRow("picture", "4", "25: the glow reaches far", SwitchShot("25", "world_bloom", None, "")),
     "r_bloom_emissive": CvarRow("outside", "1", "the glow of an overlay's emissive surfaces; needs the overlay map"),
     "r_post": CvarRow("setting", "0", "1: post-processing when an effect needs it; bloom does"),
     "r_post_frame": CvarRow(
-        "picture", "0", "1: the view is drawn offscreen and composited", ("shot", "1", "world_bloom", None, "")
+        "picture", "0", "1: the view is drawn offscreen and composited", SwitchShot("1", "world_bloom", None, "")
     ),
     "r_post_resolve": CvarRow(
         "outside", "1", "0: antialiasing samples averaged as stored; needs a multisampled window"
     ),
     "r_picblend": CvarRow(
-        "picture", "1", "0: a 2D picture's see-through edges are cut, not blended", ("shot", "0", "screen", None, "")
+        "picture", "1", "0: a 2D picture's see-through edges are cut, not blended", SwitchShot("0", "screen", None, "")
     ),
-    "gl_polyblend": CvarRow("picture", "1", "0: no full-screen colour blend", ("shot", "0", "screen", None, "")),
+    "gl_polyblend": CvarRow("picture", "1", "0: no full-screen colour blend", SwitchShot("0", "screen", None, "")),
     "gl_texturemode": CvarRow(
         "picture",
         "GL_LINEAR_MIPMAP_NEAREST",
         "the texture filter: the models' skins and the floor are magnified",
-        ("shot", "GL_NEAREST", "alias", None, ""),
+        SwitchShot("GL_NEAREST", "alias", None, ""),
     ),
     "gl_anisotropy": CvarRow(
-        "picture", "16", "the anisotropic level: the floor is seen at a slant", ("shot", "1", "alias", None, "")
+        "picture", "16", "the anisotropic level: the floor is seen at a slant", SwitchShot("1", "alias", None, "")
     ),
     "gl_ext_pointparameters": CvarRow(
         "load", "1", "0: no point-size attenuation for particles; read when the video starts"
@@ -248,27 +261,27 @@ CVARS: dict[str, CvarRow] = {
         "load", "0.01", "a particle point's size falloff with distance, the squared term; set when the video starts"
     ),
     "r_directional_lighting": CvarRow(
-        "picture", "2", "0: no directional lighting on a model that asks for it", ("shot", "0", "alias_lit", None, "")
+        "picture", "2", "0: no directional lighting on a model that asks for it", SwitchShot("0", "alias_lit", None, "")
     ),
     "r_gunflashlight": CvarRow(
         "picture",
         "1",
         "0: a light on the model's own point (the muzzle flash) does not light it",
-        ("shot", "0", "alias_lit", "alias_opaque", ""),
+        SwitchShot("0", "alias_lit", "alias_opaque", ""),
     ),
     "r_lightkeephue": CvarRow(
         "picture",
         "1",
         "0: a model's light over 1 is clipped, not scaled to keep its hue",
-        ("shot", "0", "alias_lit", "alias_opaque", ""),
+        SwitchShot("0", "alias_lit", "alias_opaque", ""),
     ),
-    "r_glowpulse": CvarRow("picture", "1", "0: a glowing model does not pulse", ("shot", "0", "alias_lit", None, "")),
+    "r_glowpulse": CvarRow("picture", "1", "0: a glowing model does not pulse", SwitchShot("0", "alias_lit", None, "")),
     "r_gunnear": CvarRow("outside", "4", "the view weapon's near plane; shows only on a weapon nearer than 4 units"),
     "r_sfx_pause": CvarRow("outside", "0", "1: effect emitters stop ageing; needs a model with emitters"),
 }
 
 
-def switch_rows() -> dict[str, tuple[str, str, str | None, str]]:
-    """the cvars whose proof is a shot of drawpaths_switches: cvar -> (value, base, region or None, issue), in CVARS'
-    order, the order of each base's shots"""
-    return {name: (p[1], p[2], p[3], p[4]) for name, row in CVARS.items() if (p := row.proof) and p[0] == "shot"}
+def switch_rows() -> dict[str, SwitchShot]:
+    """the cvars whose proof is a shot of drawpaths_switches, and their shots, in CVARS' order (the order of each base's
+    shots)"""
+    return {name: row.proof for name, row in CVARS.items() if isinstance(row.proof, SwitchShot)}

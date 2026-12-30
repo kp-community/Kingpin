@@ -22,7 +22,8 @@ from pathlib import Path
 HEADERS = ("game/q_shared.h", "ref_gl/gl_model.h")  # where the surface flags are defined
 SOURCES = "ref_gl"  # the renderer's sources: every .c file of the folder
 
-# a comment, or a string or character literal (kept, so that a comment's text inside one is not taken as a comment)
+# a comment, or a string or character literal; literals are matched so that // or /* inside one is not taken as a
+# comment
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.DOTALL)
 DEFINE = re.compile(r"^\s*#\s*define\s+(\w+)\b(?!\()[ \t]*(.*)$", re.MULTILINE)
 CVAR_GET = re.compile(r'Cvar_Get\s*\(\s*"([^"]*)"\s*,\s*"([^"]*)"')
@@ -125,7 +126,7 @@ def expand(names: Sequence[str], known: dict[str, Define], seen: frozenset[str] 
         d = known.get(n)
         if d and d.members and n not in seen:
             out += expand(d.members, known, seen | {n})
-        elif n not in out:
+        else:
             out.append(n)
     return sorted(set(out))
 
@@ -135,10 +136,9 @@ def surf_flags(root: Path) -> dict[str, Define]:
     return defines(root, "SURF_", [root / h for h in HEADERS])
 
 
-def flag_reads(root: Path, prefix: str) -> dict[str, set[Site]]:
-    """every flag with the prefix ("SURF_" or "RF") that a renderer .c file names outside a #define, with the functions
-    that name it; a composite define stands for its members"""
-    pattern = r"RF2?_" if prefix == "RF" else prefix
+def flag_reads(root: Path, pattern: str) -> dict[str, set[Site]]:
+    """every flag whose name starts with the pattern (SURF_, or RF2?_ for the entity flags) that a renderer .c file
+    names outside a #define, with the functions that name it; a composite define stands for its members"""
     files = sources(root)
     known = defines(root, pattern, [root / h for h in HEADERS] + sorted((root / SOURCES).glob("*.h")) + files)
     word = re.compile(rf"\b{pattern}\w+")

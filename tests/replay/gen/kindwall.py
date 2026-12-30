@@ -14,18 +14,16 @@
 textures, .props, sky and overlay."""
 
 import colorsys
-import struct
 from collections.abc import Sequence
 
 from gen import drawpaths, formats, overlay
-from gen.bsp import CONTENTS_SOLID, NO_LIGHT, STYLE_NONE, Bsp, Styles, Wall, chain
+from gen.bsp import CONTENTS_SOLID, NO_LIGHT, ONE_CLUSTER, STYLE_NONE, Bsp, Styles, Wall, start_at, wall_chain
 from gen.drawpaths import BACKING, KINDS, Panel
 from gen.formats import RGB, Glb, Json
 
 SKY = "kinds"  # the maps' sky (env/kinds*.tga) and its window reflection picture (env/kindswinrefl.tga)
 ROOM_Y, ROOM_Z = 448, 640  # the room runs y -448..448 and z 0..640; x from one backing wall to the other
 OVERLAP = 16  # each wall runs this far past the walls it meets, so their seams show a wall, never nothing
-ONE_CLUSTER = struct.pack("<3i", 1, 12, 13) + bytes([1, 1])  # one cluster, which sees and hears itself
 
 
 def texname(kind: str, step: int = 0) -> str:
@@ -54,7 +52,7 @@ def texture(kind: str, step: int) -> bytes:
     return formats.tga(64, 64, formats.checker(64, 64, c, light, cell=8 if role != "water" else 16))
 
 
-def wall_map() -> bytes:
+def wall_map(*, qbsp: bool = False) -> bytes:
     """gen_kinds: a room with a backing wall at each end, the world's panels in front of the +x one and the board's
     (inline model *1) in front of the other, and the styled floor patch under the alias models; one cluster"""
     b = Bsp()
@@ -68,7 +66,7 @@ def wall_map() -> bytes:
     room = b.leaf(0, 0, 1, mins, (drawpaths.DEPTH, ROOM_Y, ROOM_Z), faces=every)
     slab = b.leaf(0, 0, 1, (drawpaths.DEPTH, -ROOM_Y, 0), maxs, faces=every)
     # the walls' chain first, so that its first node is node 0, the root; its last leads to the panels' node
-    root = chain(b, walls, len(b.nodes) + len(walls), (mins, maxs))
+    root = wall_chain(b, walls, len(b.nodes) + len(walls), (mins, maxs))
     panel_node = b.node(0, drawpaths.DEPTH, mins, maxs, [f for k, f in world_panels.items() if k != "sky"])
     if panel_node != len(walls):
         msg = "the walls' chain does not lead to the panels' node"
@@ -81,9 +79,9 @@ def wall_map() -> bytes:
     b.nodes[board_node].children = [-(outside + 1), -(outside + 1)]
     b.leaf_brushes[0] = [b.brush((-BACKING, -ROOM_Y, -16), (BACKING, ROOM_Y, 0))]
     b.models = [(mins, maxs, (0, 0, 0), root, 0, nworld), (lo, hi, (0, 0, 0), board_node, nworld, len(board))]
-    start = '{\n"classname" "info_player_start"\n"origin" "0 0 24"\n}\n'
-    ents = f'{{\n"classname" "worldspawn"\n"sky" "{SKY}"\n}}\n{{\n"classname" "func_wall"\n"model" "*1"\n}}\n' + start
-    return b.pack(ents, ONE_CLUSTER, [(0, 0), (0, 0)], [])
+    ents = f'{{\n"classname" "worldspawn"\n"sky" "{SKY}"\n}}\n{{\n"classname" "func_wall"\n"model" "*1"\n}}\n'
+    ents += start_at((0, 0, 24))
+    return b.pack(ents, ONE_CLUSTER, [(0, 0), (0, 0)], [], qbsp=qbsp)
 
 
 def _grid(
@@ -209,6 +207,13 @@ def overlay_file(bsp_bytes: bytes) -> tuple[bytes, dict[str, bytes]]:
     return overlay.pack(bsp_bytes, g), lightmaps
 
 
+def maps(*, qbsp: bool = False) -> dict[str, bytes]:
+    """the wall's maps by name: gen_kinds, and gen_kinds_ovl, the same map under the name its overlay is made for;
+    qbsp: in the QBSP map layout"""
+    data = wall_map(qbsp=qbsp)
+    return {drawpaths.MAP: data, drawpaths.MAP_OVERLAY: data}
+
+
 def files() -> dict[str, bytes]:
     """every file the wall needs, by its path under the game folder's main"""
     out: dict[str, bytes] = {}
@@ -229,10 +234,9 @@ def files() -> dict[str, bytes]:
     # the windows' reflection of the sky: a bright gradient, so a reflection shows on any face
     refl = [(200 - 2 * y, 210 - y, 255, 255) for y in range(64) for _ in range(64)]
     out[f"env/{SKY}winrefl.tga"] = formats.tga(64, 64, refl)
-    m = wall_map()
-    out[f"maps/{drawpaths.MAP}.bsp"] = m
-    out[f"maps/{drawpaths.MAP_OVERLAY}.bsp"] = m
-    glb, more = overlay_file(m)
+    for name, data in maps().items():
+        out[f"maps/{name}.bsp"] = data
+    glb, more = overlay_file(maps()[drawpaths.MAP_OVERLAY])
     out[f"maps/{drawpaths.MAP_OVERLAY}.overlay.glb"] = glb
     out.update(more)
     return out

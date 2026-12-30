@@ -23,8 +23,8 @@ COUNTS, LOGS = drawpaths.proof(SETTING, PLAN)
 
 @scene("picture", "marked", differ=DIFFER, same=SAME, counts=COUNTS, logs=LOGS)
 def drawpaths_overlay(s: Scene) -> None:
-    """the draw-path map's world shots but the dynamic lights, on gen_kinds_ovl, whose overlay adds a relief rectangle
-    below the panels (an overlay makes the world draw through the world shader); after the last shot, the same with
-    r_overlay_relief 0, which must change the rectangle"""
+    """the draw-path map's world shots without the dynamic-light shot, on gen_kinds_ovl, whose overlay adds a relief
+    rectangle below the panels (an overlay makes the world draw through the world shader); after the last shot, the
+    same with r_overlay_relief 0, which must change the rectangle"""
     setting = drawpaths.SETTINGS[SETTING]
     kindwall_scene.play(s, PLAN, setting.map, setting.fog)

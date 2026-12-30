@@ -36,7 +36,7 @@ TESTS = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of the replay tests
 
 from gen import bsp as gen_bsp  # noqa: E402
-from gen import bspxlight, content, formats  # noqa: E402
+from gen import bspxlight, content, formats, kindwall  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
 from loaders.cases import BESIDE, ERR_FATAL, Answers, Case, Drop, Ok, Query, Refuse  # noqa: E402
 from loaders.formats import alias, bsp, bspx, cmquery, pak, pcx, sidecar, sp2, tga  # noqa: E402
@@ -271,7 +271,8 @@ def check_generator_qbsp() -> list[str]:
     limit maps (gen_t3_*, gen/limits.py) are written in the IBSP layout only, so the generator has no QBSP form of
     either, and check_twins() checks their twins. The QBSP maps the generator writes (content.QBSP_ROOMS) are the
     twins of their two-room maps, and each map at the limits (content.LIMIT_MAPS) written in the IBSP layout has its
-    builder's QBSP form as its twin; check_bspx_maps() checks the maps of gen/bspxlight.py"""
+    builder's QBSP form as its twin; check_bspx_maps() checks the maps of gen/bspxlight.py, and check_kind_maps() those
+    of gen/kindwall.py"""
     problems = []
     maps = generated_maps()
     rooms = [maps[f"{name}.bsp"] for name in content.ROOMS]
@@ -285,7 +286,8 @@ def check_generator_qbsp() -> list[str]:
         if got != want:
             problems.append(f"{name}: it and the twin of {ibsp} differ at {first_difference(want, got)}")
     for name, data in maps.items():
-        known = data in rooms or Path(name).stem in {**content.QBSP_ROOMS, **content.LIMIT_MAPS, **bspxlight.maps()}
+        generated = {**content.QBSP_ROOMS, **content.LIMIT_MAPS, **bspxlight.maps(), **kindwall.maps()}
+        known = data in rooms or Path(name).stem in generated
         if not known and not name.startswith(("gen_bad_", "gen_t3_")):
             problems.append(f"{name}: the generator writes no QBSP form of it to compare with")
     return problems
@@ -306,6 +308,17 @@ def check_fine_lightmaps(name: str, data: bytes) -> list[str]:
     given = {i for i, rec in enumerate(records) if rec.offset != bspx.DLM_NONE}
     taken = set(b.fine_frames())
     return [] if taken == given else [f"{name}: the reference takes the fine lightmaps of faces {taken}, not {given}"]
+
+
+def check_kind_maps() -> list[str]:
+    """the draw-path map's maps (gen/kindwall.py): the twin of each is the generator's QBSP form of it"""
+    maps = generated_maps()
+    problems = []
+    for name, want in kindwall.maps(qbsp=True).items():
+        got = bsp.twin(maps[f"{name}.bsp"])
+        if got != want:
+            problems.append(f"{name}: widen() and the generator's QBSP file differ at {first_difference(want, got)}")
+    return problems
 
 
 def check_bspx_maps() -> list[str]:
@@ -670,6 +683,7 @@ def selftest(cases: Path | None) -> int:
             + check_twins(pool.map)
             + check_generator_qbsp()
             + check_bspx_maps()
+            + check_kind_maps()
             + check_builders()
             + check_qbsp_records()
             + check_codecs()

@@ -18,19 +18,16 @@ from collections.abc import Mapping, Sequence
 from gen import drawcvars, drawpaths, kindwall
 from gen.drawpaths import ALIAS_MODELS, DRAWERS, ENTITY_FLAGS, VIEWS, ShotState
 from gen.scene import Entity, Scene, View
-from scenes.common import caption, map_end
+from scenes.common import NO_FOG, caption, map_end
 
 
 def begin(s: Scene, mapname: str, fog: str) -> tuple[str, dict[str, str]]:
     """the map's registration as the engine does it: the board (inline model *1), the alias models, the sky and the
-    fog ("" for none); returns the board's handle and each alias model's by name"""
+    fog (SetEnvironmentMap's arguments); returns the board's handle and each alias model's by name"""
     s.begin(mapname)
     board = s.model("*1")
     models = {path: s.model(path) for path in dict.fromkeys(m.model for m in ALIAS_MODELS.values())}
-    if fog:
-        map_end(s, kindwall.SKY, fog)
-    else:
-        map_end(s, kindwall.SKY)
+    map_end(s, kindwall.SKY, fog)
     return board, {name: models[m.model] for name, m in ALIAS_MODELS.items()}
 
 
@@ -49,8 +46,8 @@ SCREEN_PIC = 'DrawStretchPic 32 352 128 128 "/pics/gen_icon.tga"'
 
 
 def entities(state: ShotState, board: str, models: Mapping[str, str]) -> list[Entity]:
-    """the shot's entities: none for the world, the board, or the alias models (with RF_GLOW and RF2_DIR_LIGHTS for
-    the extra glow)"""
+    """the shot's entities: the board, or the alias models (with RF_GLOW and RF2_DIR_LIGHTS for the extra glow), or
+    none for the world"""
     surface = VIEWS[DRAWERS[state.drawer].view].surface
     if surface == "board":
         return [{"model": board, "frame": state.frame, **entity_flags(DRAWERS[state.drawer].flags)}]
@@ -76,7 +73,7 @@ def set_cvars(s: Scene, before: dict[str, str], after: dict[str, str]) -> None:
             s.cvar(name, new)
 
 
-def play(s: Scene, plan: Sequence[ShotState], mapname: str, fog: str = "") -> None:
+def play(s: Scene, plan: Sequence[ShotState], mapname: str, fog: str = NO_FOG) -> None:
     """registers the map, then plays each shot as one frame, saved (marked) unless it is a warm-up; a shot with a
     restart sets its cvars, restarts the renderer and registers the map again"""
     cvars: dict[str, str] = {}

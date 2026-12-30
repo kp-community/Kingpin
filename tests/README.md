@@ -115,10 +115,10 @@ they show as skipped, as they do in CI, which has no game data.
 | survive | the scene plays to the end with exit code 0 (the picture is not compared) |
 | refuse | the renderer prints the documented refusal and the scene goes on |
 | drop | the renderer ends a call with the recorded `ERR_DROP` and the scene goes on |
-| differ (with picture) | the pairs of shots its `differ=` names are not equal (and those of `same=` are), in the whole frame or in a region |
 
-A picture scene's `same=` and `differ=` (see "Adding a scene") are checked before its hashes are compared or written: a
-failing `differ` refuses the bless, so a picture that should change and does not cannot be blessed as correct.
+A picture scene can also name pairs of shots that must be equal (`same=`) or must differ (`differ=`), in the whole frame
+or in a region (see "Adding a scene"). They are checked before its hashes are compared or written, so a picture that
+should change and does not cannot be blessed: a failing `differ` refuses the bless.
 
 `kpreplay` also compares each return value with the recorded one: a difference fails the scene whatever it expects.
 The entity pose calls are the exception: what `ModelPosePoints` and `SetModelPoseBinding` give is the renderer's and is
@@ -279,9 +279,9 @@ without `__init__.py`, one without a `@scene` function of its name, or one whose
 
 The renderer draws a face by one of several paths, chosen by its surface flags, by the entity that draws it and by
 settings: the opaque pass with two texture units, alpha-tested fences, the translucent chain, warped faces, the world
-shader, the single-texture path. A picture scene pins whatever it draws, so a path that no scene reaches, or a picture
-that should change and was blessed frozen, gets through. The draw-path map (`replay/gen/drawpaths.py`) names the paths
-and holds each one to an assertion:
+shader, the single-texture path. A picture scene only pins what it draws. A path that no scene reaches is not tested,
+and a picture that should change between two shots, but does not, can still be blessed. The draw-path map
+(`replay/gen/drawpaths.py`) names the paths and holds each one to an assertion:
 
 - `KINDS`: every surface kind, each a panel on a wall of 24 (`gen_kinds`, made by `gen/kindwall.py`), still or animated
   through two pictures of different colours. A face's pictures follow the world's frame (twice the time) or its
@@ -296,12 +296,12 @@ and holds each one to an assertion:
   time (the animation's frame, the time, light style 1, a dynamic light in front of each panel). `drawpaths.plan()`
   gives the shots and `drawpaths.assertions()` the `differ` and `same` of every panel between two shots: a panel must
   change when what changed alters it, and must not otherwise.
-- `drawpaths_switches` proves the renderer's picture cvars (`gen/drawcvars.py`): on each base of `SWITCH_BASES` (the
-  wall, the wall cleared first, the wall with bloom, the alias models, the lit alias models, a screen blend and a 2D
-  picture), the base's shot, one shot per cvar set alone, which must differ from it, and the base's shot again, which
-  must equal it.
-- `KNOWN`, and a cvar row's issue: a failure with a public issue keeps its checks' pairs equal until it is fixed (see
-  "What each scene expects").
+- `drawpaths_switches` proves the renderer's picture cvars (`gen/drawcvars.py`). For each base of `SWITCH_BASES` (the
+  wall; the wall with the frame cleared first; the wall with bloom; the alias models; the lit alias models; the wall
+  under a screen blend and a 2D picture) it plays the base's shot, then one shot per cvar with that cvar alone changed,
+  which must differ from the base's, then the base's shot again, which must equal it.
+- `KNOWN`, and a cvar row's issue: a failure that has a public issue. Its pairs are expected to be equal until the issue
+  is fixed, and the scene fails once they differ (see "Adding a scene").
 
 Each cvar the renderer registers has a row in `gen/drawcvars.py` with one role: `picture` (it changes what a frame
 draws; a shot of `drawpaths_switches` or a scene that sets it proves it), `setting` (a row of `SETTINGS`), `load` (read
@@ -319,7 +319,7 @@ read as text (`replay/refsource.py`), and fails when:
 | a cvar the renderer registers has no row in `drawcvars.CVARS`, two of its registrations disagree, or its row's default is not the registered one | give it its role and the registered default |
 | a `picture` cvar has no proof, or its proof scene is missing, has no `differ` or does not set it | add a shot to `drawpaths_switches` or name the scene that sets it |
 | a `setting` cvar that no `SETTINGS` row sets, or a setting's cvar whose role is not `setting` | make the role and the table agree |
-| "review the coverage map's setting": a setting's cvar is gone, its default changed, or a value it sets changes nothing | check that the setting still means what its scene draws, then update the rows |
+| "review the draw-path map's setting": a setting's cvar is gone, its default changed, or a value it sets changes nothing | check that the setting still means what its scene draws, then update the rows |
 | a setting without a proof, or whose `proof.toggle` is not one of its toggles | give it a log line, a counter or a toggle |
 | a `drawpaths_*` scene does not declare what `drawpaths.assertions()` and `drawpaths.proof()` give it, or is no setting's | make the scene take them, or add its setting |
 | an issue mark is not filed (`#?`) or not `#<number>` | file the issue and put its number in the row or in `KNOWN` |

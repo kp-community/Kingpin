@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from gen import content
-from scenes import Rect, SceneSpec, build, differ_parts, load
+from scenes import TILE, Rect, SceneSpec, build, differ_parts, load, same_parts
 
 if sys.platform == "win32":
     import ctypes
@@ -44,7 +44,6 @@ LLVMPIPE = {
 }
 
 TGA_HEADER = 18
-TILE = 32  # the side of a hash file's tiles, in pixels
 FLAT_SHARE = 0.98  # a frame with more of its pixels in one colour is not blessed (a broken picture)
 
 # what the renderer says when it does not use a file, or a line of one
@@ -105,6 +104,10 @@ class Shot:
     frame: str
     tiles: str
 
+    def tile(self, k: int) -> str:
+        """the k-th tile's hash (rows from the bottom)"""
+        return self.tiles[4 * k : 4 * k + 4]
+
 
 @dataclass
 class Hashes:
@@ -152,7 +155,7 @@ def compare(ref: Hashes, play: Hashes) -> tuple[list[str], int]:
             lines.append(f"frame {n}: {y.size}, the hash file's is {x.size}")
             fails += 1
         elif y.frame != x.frame:
-            tiles = sum(x.tiles[k : k + 4] != y.tiles[k : k + 4] for k in range(0, len(x.tiles), 4))
+            tiles = sum(x.tile(k) != y.tile(k) for k in range(len(x.tiles) // 4))
             lines.append(f"frame {n}: DIFFERENT: {tiles} of {len(x.tiles) // 4} tiles")
             fails += 1
         else:
@@ -323,7 +326,7 @@ def tiles_equal(a: Shot, b: Shot, rect: Rect | None) -> bool:
     if rect is None:
         return a.frame == b.frame
     tiles = whole_tiles(a.size, rect)
-    return all(a.tiles[4 * k : 4 * k + 4] == b.tiles[4 * k : 4 * k + 4] for k in tiles)
+    return all(a.tile(k) == b.tile(k) for k in tiles)
 
 
 def shot_pair(shots: Hashes, a: int, b: int) -> tuple[Shot, Shot]:
@@ -346,9 +349,10 @@ def check_shots(spec: SceneSpec, shots: Hashes) -> str:
     """what is wrong with the scene's same= and differ= pairs: the first same pair that differs, differ pair that is
     equal, or known failure that is now fixed ("" when all hold)"""
     try:
-        for a, b, *rest in spec.same:
-            where = f" in {rest[0]}" if rest else ""
-            if not tiles_equal(*shot_pair(shots, a, b), rest[0] if rest else None):
+        for same in spec.same:
+            a, b, rect = same_parts(same)
+            where = f" in {rect}" if rect else ""
+            if not tiles_equal(*shot_pair(shots, a, b), rect):
                 return f"shots {a} and {b} differ{where}, the scene expects them equal"
         for pair in spec.differ:
             a, b, rect, issue = differ_parts(pair)
@@ -410,15 +414,16 @@ def play_picture(
         why = f"{'not blessed: ' if play.bless else ''}{why}" if why else ""
     if why:
         return FAIL, why, text
-    known = f"known: {', '.join(known_marks(spec))}" if known_marks(spec) else ""
+    marks = known_marks(spec)
+    known = f" known: {', '.join(marks)}" if marks else ""
     if play.bless:
         ok, why, report = bless(play, args, out, hashfile, frames)
-        return OK if ok else FAIL, f"{why} {known}".strip() if ok else why, text + report
+        return (OK, why + known, text + report) if ok else (FAIL, why, text + report)
     ref = read_text(hashfile)
     if not ref:
         return FAIL, f"no hash file {hashfile}", text
     lines, fails = compare(read_hashes(ref), read_hashes(read_text(out / "shots.txt")))
-    return FAIL if fails else OK, f"{fails} differences" if fails else known, text + "\n".join(lines)
+    return FAIL if fails else OK, f"{fails} differences" if fails else known.strip(), text + "\n".join(lines)
 
 
 def saved_frames(play: Play, spec: SceneSpec) -> tuple[list[int], list[str]]:

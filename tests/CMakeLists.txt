@@ -84,7 +84,7 @@ foreach(_line IN LISTS _scenes)
 		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" play --kpreplay $<TARGET_FILE:kpreplay> --renderer $<TARGET_FILE:ref_gl>
 			--game "${_work}/game" --scenes "${_work}/scenes" --hashes "${_hashes}" --out "${_work}/out" --only ${_name} ${_gl} ${_retail})
 	set_tests_properties(replay.${_name} PROPERTIES FIXTURES_REQUIRED replay_data LABELS "replay;${_game}" TIMEOUT 120
-		)
+		SKIP_RETURN_CODE 77)
 	if(_kind STREQUAL "picture" AND NOT KP_MESA_DIR)
 		set_tests_properties(replay.${_name} PROPERTIES DISABLED TRUE)
 	endif()

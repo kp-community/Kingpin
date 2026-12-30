@@ -14,14 +14,9 @@
 from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
-# the panel's and the letters' tiles, clear of the tiles where the first frame differs from later ones (the caption
-# is at the bottom)
-PANEL = (
-    0,
-    32,
-    128,
-    64,
-)
+# the tiles of the panel and the letters at scale 1; elsewhere the frame changes between shots (the room's water, and
+# the caption at the bottom)
+PANEL = (0, 32, 128, 64)
 
 
 @scene("picture", [1, 2, 3], same=[(1, 3, PANEL)], differ=[(1, 2, PANEL)])
