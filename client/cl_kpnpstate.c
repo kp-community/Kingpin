@@ -23,7 +23,6 @@ events and the stuffed text of a KPNP demo's LEGACY units. A value that is out o
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
 #include "../qcommon/movelevel.h"
-#include "../game/kp_move_wide.h"
 
 #define	KS_SOUND_MAX_ATTN	64.0f	// the widest attenuation a sound event may carry
 #define	KS_SOUND_MAX_OFFSET	64.0f	// the widest offset it may carry, in seconds
@@ -121,8 +120,8 @@ static cl_move_t KS_Movement (const kpnp_client_event *ev)
 
 	if ((!strcmp (name, MOVELEVEL_PMOVE) && !id.n) || !strcmp (name, MOVELEVEL_MODULE))
 		return CL_MOVE_CLASSIC;
-	if ((!strcmp (name, MOVELEVEL_PMOVE_WIDE) && id.n == sizeof(KP_MOVE_WIDE_DRAFT1) - 1
-		&& !memcmp (id.p, KP_MOVE_WIDE_DRAFT1, id.n)) || !strcmp (name, MOVELEVEL_MODULE_WIDE))
+	if ((!strcmp (name, MOVELEVEL_PMOVE_WIDE) && id.n == sizeof(NETKPNP_EXT_MOVEWIDE) - 1
+		&& !memcmp (id.p, NETKPNP_EXT_MOVEWIDE, id.n)) || !strcmp (name, MOVELEVEL_MODULE_WIDE))
 		return CL_MOVE_WIDE;
 	return CL_MOVE_NONE;
 }

@@ -34,7 +34,6 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #include "../qcommon/movelevel.h"
 #include "../qcommon/kpmovecode.h"
 #include "kpnp/codec/negotiate.h"
-#include "../game/kp_move_wide.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
 #define	SVK_FILE_ROUNDS		8					// polls in one pass of the main loop while each gets bytes of a file asked for
@@ -335,7 +334,7 @@ static qboolean SVK_CloseWithoutWide (client_t *cl)
 {
 	if (!SV_LevelWide () || cl->kpnp.wide)
 		return false;
-	SVK_Close (cl, KPNP_CLOSE_EXTENSION, "this level needs " KP_MOVE_WIDE_DRAFT1);
+	SVK_Close (cl, KPNP_CLOSE_EXTENSION, "this level needs " NETKPNP_EXT_MOVEWIDE);
 	SV_DropClient (cl);
 	return true;
 }
@@ -628,7 +627,7 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 	if (!SVK_Admitted (cl, hello))
 		return;
 	cl->kpnp.hello = true;
-	cl->kpnp.wide = Netkpnp_HasExtension (hello, KP_MOVE_WIDE_DRAFT1);
+	cl->kpnp.wide = Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVEWIDE);
 	cl->kpnp.max_entities = hello->limits->max_entities < MAX_EDICTS ? hello->limits->max_entities : MAX_EDICTS;
 	cl->kpnp.rate_stated = hello->limits->rate.v;
 	cl->kpnp.snap_own = hello->limits->snap_interval.v;
@@ -1306,7 +1305,7 @@ static void SVK_Movement (kpnp_level_desc *level)
 	else
 	{
 		level->movement = MOVELEVEL_PMOVE_WIDE;
-		level->move_id = kpnp_span_of (KP_MOVE_WIDE_DRAFT1, sizeof(KP_MOVE_WIDE_DRAFT1) - 1);
+		level->move_id = kpnp_span_of (NETKPNP_EXT_MOVEWIDE, sizeof(NETKPNP_EXT_MOVEWIDE) - 1);
 	}
 }
 

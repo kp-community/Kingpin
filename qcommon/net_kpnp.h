@@ -32,6 +32,9 @@ _Static_assert (KPNP_VERSION_MAJOR > 0 || KPNP_VERSION_MINOR > 4
 // userinfo key (KP-RFC 0001, 8.3)
 #define	NETKPNP_SOFTWARE	"Kingpin " KP_RELEASE
 
+// the extension a client takes up when it can play a level the game library declared wide (game/kp_move.h); a wide
+// level admits no other client. Also the identity of the movement kp.pmove.wide (qcommon/movelevel.h)
+#define	NETKPNP_EXT_MOVEWIDE	"KP_DRAFT_MOVE_WIDE_1"
 // the extension under which a server offers its movement module and a client fetches it (qcommon/movelevel.h)
 #define	NETKPNP_EXT_MOVECODE	"KP_DRAFT_MOVECODE_1"
 // the extension a client takes up when it runs movement modules that declare their movement types and a state record
@@ -89,8 +92,8 @@ qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out);			// false for an address th
 void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
 void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
 
-// the extensions a side offers in its HELLO (4.7), *count of them, in this order: wide movement (KP_MOVE_WIDE_DRAFT1,
-// game/kp_move_wide.h) always, then each of the movement modules' whose NETKPNP_OFFER_* flags are set in offers. The
+// the extensions a side offers in its HELLO (4.7), *count of them, in this order: NETKPNP_EXT_MOVEWIDE always, then each
+// of the movement modules' whose NETKPNP_OFFER_* flags are set in offers. The
 // list stays as it is until the next call
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count);
 // whether the peer's HELLO names the extension name as active on the connection

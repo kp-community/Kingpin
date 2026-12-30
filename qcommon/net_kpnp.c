@@ -18,7 +18,6 @@ Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
 #include "net_kpnp.h"
-#include "../game/kp_move_wide.h"
 
 #define	NETKPNP_STEP_MAX_MS	1000	// the most one step of a KPNP clock counts: longer, the process was blocked
 
@@ -235,7 +234,7 @@ const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 		kpnp_ext_offer	offer;
 	} rows[] =
 	{
-		{ 0, { sizeof(kpnp_ext_offer), 0, KP_MOVE_WIDE_DRAFT1, { NULL, 0 } } },
+		{ 0, { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEWIDE, { NULL, 0 } } },
 		{ NETKPNP_OFFER_MOVECODE, { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } } },
 		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MODES,
 			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEMODES, { NULL, 0 } } },
