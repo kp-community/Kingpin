@@ -4458,7 +4458,7 @@ def shape_lag_shot(
     yaw: float = 90,
     shape: bool = True,
 ) -> Scenario:
-    """kpnp_antilag_hit's shot on a level whose game looked the entity table up; with shape, the target is turned by
+    """kpnp_antilag_hit's shot on a level whose game looked the entity extension up; with shape, the target is turned by
     SHAPE_ROLLED and given its own box (-16 -16 -24 to 16 16 48, its mins..maxs) as a shape from the frame the game
     freezes it: lying on its side, it covers x from 48 behind its origin to 24 ahead, z 16 each way"""
     s = lag_shot(f, 200, seen=seen, now=now, shooter=shooter, yaw=yaw, options=("kpnp",))
@@ -4507,7 +4507,7 @@ def entity_shape_antilag_inside() -> Scenario:
 
 @scenario
 def entity_shape_antilag_none() -> Scenario:
-    """kpnp_antilag_hit's shot on a level whose game looked the entity table up and gave the target no shape: the
+    """kpnp_antilag_hit's shot on a level whose game looked the entity extension up and gave the target no shape: the
     server puts the target back as it does without the table, and the shot hits as it does there."""
     s = shape_lag_shot(entity_shape_antilag_none, shape=False)
     s.expect_con("shot 1 2 ")
@@ -4622,7 +4622,7 @@ LAYOUT_3 = (
 )
 
 
-def set_layout(add: Callable[..., None], frame: int, layout: int, groups: tuple[PartGroup, ...]) -> None:
+def define_layout(add: Callable[..., None], frame: int, layout: int, groups: tuple[PartGroup, ...]) -> None:
     """the stub game's partlayout lines that give layout its groups, one a line, at frame"""
     for g in groups:
         add(frame, "partlayout", layout, *g.words())
@@ -4651,7 +4651,7 @@ def part_layout_play(s: Scenario) -> None:
     s.client(500, 16000, options=("kpnp",)).move(15500)
     layout_world(s.sv, 0)
     s.sv(0, "layoutprobe", LA)
-    set_layout(s.sv, 0, 1, LAYOUT_1[:1])
+    define_layout(s.sv, 0, 1, LAYOUT_1[:1])
     s.sv(10, "elayout", LA, 1)
     s.sv(30, "changemap", MAP)
 
@@ -4666,8 +4666,8 @@ def part_layout_play(s: Scenario) -> None:
     nxt(30, "changemap", MAP)
     nxt(0, "enttable")
     layout_world(nxt, 0)
-    set_layout(nxt, 0, 1, LAYOUT_1)
-    set_layout(nxt, 0, 3, LAYOUT_3)
+    define_layout(nxt, 0, 1, LAYOUT_1)
+    define_layout(nxt, 0, 3, LAYOUT_3)
     nxt(0, "elayout", LA, 1)
     nxt(0, "elayout", LB, 3)
     nxt(10, "elayout", LA, 3)
@@ -4684,7 +4684,7 @@ def part_layout_play(s: Scenario) -> None:
     nxt(0, "enttable")
     layout_world(nxt, 0)
     nxt(0, "layoutprobe", LA)
-    set_layout(nxt, 0, 1, LAYOUT_1[:1])
+    define_layout(nxt, 0, 1, LAYOUT_1[:1])
     nxt(10, "elayout", LB, 1)
     for t in (2500, 8500, 15000):
         s.expect(1, "spawned", t)
@@ -4697,15 +4697,15 @@ def part_layout_play(s: Scenario) -> None:
 def part_layout() -> Scenario:
     """A KPNP client plays five levels. On the first the stub game has not looked up the entity extension: the entity
     class has no field under the project's prefix, and its partlayout, elayout and layoutprobe lines print that there is
-    no table. The second level's game looks the table up as the map spawns and sets no layout: the entity class ends
+    no table. The second level's game looks the table up as the map spawns and defines no layout: the entity class ends
     with the extension's fields, KP_part_layout last, no KP_part_layouts table is declared, every check of the probe
     answers as the extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game gives
-    an entity though no layout is set. On the third the game sets layouts 1 (two groups) and 3 as the map spawns: the
-    client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the game gives,
-    changes and takes away, the number of a layout the table leaves empty, and none for an entity the game frees and
-    spawns again. The fourth level sets no layout: no table, no entity keeps its number, and a number the game gives is
-    sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the probe's room checks
-    too), and no table is declared."""
+    an entity though no layout is defined. On the third the game defines layouts 1 (two groups) and 3 as the map spawns:
+    the client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the game
+    gives, changes and takes away, the number of a layout the table leaves empty, and none for an entity the game frees
+    and spawns again. The fourth level defines no layout: no table, no entity keeps its number, and a number the game
+    gives is sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the probe's
+    room checks too), and no table is declared."""
     s = new(part_layout, 17000)
     part_layout_play(s)
     for verb in ("partlayout", "elayout", "layoutprobe"):
@@ -4764,15 +4764,15 @@ def part_layout() -> Scenario:
 
 @scenario
 def part_layout_tables() -> Scenario:
-    """The stub game sets layout 1 as the map spawns and then declares wide tables (declaretables) whose entries in all
-    are the bound, 65,536: with the layouts' table's 2 entries counted the declaration is refused (BAD_VALUE), and one
-    of a model fewer, which takes the level to the bound with them, is accepted. A KPNP client that states the default
-    limits is sent the level, the table of 2 entries and layout 1's entry, and enters it."""
+    """The stub game defines layout 1 as the map spawns and then declares wide tables (declaretables) whose entries in
+    all are the bound, 65,536: with the layouts' table's 2 entries counted the declaration is refused (BAD_VALUE), and
+    one of a model fewer, which takes the level to the bound with them, is accepted. A KPNP client that states the
+    default limits is sent the level, the table of 2 entries and layout 1's entry, and enters it."""
     s = new(part_layout_tables, 6000)
     s.set("sv_kpnp", "1")
     s.client(500, 5000, options=("kpnp",)).move(MOVE_MSEC)
     s.sv(0, "enttable")
-    set_layout(s.sv, 0, 1, LAYOUT_1)
+    define_layout(s.sv, 0, 1, LAYOUT_1)
     s.sv(0, "declaretables", *TABLES_BOUND)
     s.sv(0, "declaretables", TABLES_BOUND[0] - 1, *TABLES_BOUND[1:])
     layout_world(s.sv, 0)
@@ -4791,9 +4791,9 @@ def part_layout_tables() -> Scenario:
 
 @scenario
 def part_layout_load() -> Scenario:
-    """A coop game (a dedicated server saves only one) on a level whose game sets layouts 1 and 3 and gives two
-    entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save (load).
-    The loaded level starts with no layout and no number: its SpawnEntities sets layout 2 alone, and the game gives an
+    """A coop game (a dedicated server saves only one) on a level whose game defines layouts 1 and 3 and gives two
+    entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save (load). The
+    loaded level starts with no layout and no number: its SpawnEntities defines layout 2 alone, and the game gives an
     entity layout 2 after it has read the level. KPNP client 2, which joins the loaded level, is sent the field, the
     table of 3 entries with layout 2's entry alone, and the number."""
     s = new(part_layout_load, 9000)
@@ -4803,8 +4803,8 @@ def part_layout_load() -> Scenario:
     s.client(6000, 8500, options=("kpnp",)).move(MOVE_MSEC)
     s.sv(0, "enttable")
     layout_world(s.sv, 0)
-    set_layout(s.sv, 0, 1, LAYOUT_1)
-    set_layout(s.sv, 0, 3, LAYOUT_3)
+    define_layout(s.sv, 0, 1, LAYOUT_1)
+    define_layout(s.sv, 0, 3, LAYOUT_3)
     s.sv(0, "elayout", LA, 1)
     s.sv(0, "elayout", LB, 3)
     s.op(3000, "save pl1")
@@ -4815,7 +4815,7 @@ def part_layout_load() -> Scenario:
 
     nxt(0, "enttable")
     layout_world(nxt, 0)
-    set_layout(nxt, 0, 2, LAYOUT_2)
+    define_layout(nxt, 0, 2, LAYOUT_2)
     nxt(5, "elayout", LA, 2)
     s.expect_con("Saving game...")
     s.expect_con("Loading game...")
@@ -4836,16 +4836,16 @@ def part_layout_load() -> Scenario:
 
 
 def part_layout_p32_play(s: Scenario, *, kpnp: bool) -> None:
-    """part_layout_p32's play: client 1 (a KPNP client with kpnp, else a protocol 32 one) joins at half a second and
-    the protocol 32 client 2 at three seconds, when client 1 is in the game; the stub game sets layouts 1 and 3 as the
+    """part_layout_p32's play: client 1 (a KPNP client with kpnp, else a protocol 32 one) joins at half a second and the
+    protocol 32 client 2 at three seconds, when client 1 is in the game; the stub game defines layouts 1 and 3 as the
     map spawns, and gives, changes and takes away numbers while both play"""
     s.set("sv_kpnp", "1" if kpnp else "0")
     s.client(500, options=("kpnp",) if kpnp else ()).move(MOVE_MSEC)
     s.client(3000).move(MOVE_MSEC)
     s.sv(0, "enttable")
     layout_world(s.sv, 0)
-    set_layout(s.sv, 0, 1, LAYOUT_1)
-    set_layout(s.sv, 0, 3, LAYOUT_3)
+    define_layout(s.sv, 0, 1, LAYOUT_1)
+    define_layout(s.sv, 0, 3, LAYOUT_3)
     s.sv(45, "elayout", LA, 1)
     s.sv(45, "elayout", LB, 3)
     s.sv(50, "elayout", LA, 3)

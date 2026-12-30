@@ -2179,7 +2179,7 @@ static void Layoutprobe_Values (void)
 }
 
 // LayoutSet's checks: the entity first (the world, -1, num_edicts, one not in use, and the world with a bad layout),
-// then the layout (256, -1), then a layout not set and none, OK
+// then the layout (256, -1), then a layout not defined and none, OK
 static void Layoutprobe_Entity (int ent, int unused)
 {
 	Layoutprobe_Line ("entity_world", entity_table->LayoutSet (0, 1), KP_ENTITY_BAD_ENTITY);
@@ -2210,9 +2210,9 @@ static void Layoutprobe_Late (int ent)
 		set == KP_ENTITY_OK && entity_table->LayoutSet (ent, 0) == KP_ENTITY_OK);
 }
 
-// `layoutprobe ENT` (frame 0, before any layout is set): the layout calls' checklist, one line a check in the order of
-// the header's rules; ENT ends with no number and the level with no layout. `layoutprobe ENT late`: Layoutprobe_Late.
-// `layoutprobe: no table` without the table
+// `layoutprobe ENT` (frame 0, before any layout is defined): the layout calls' checklist, one line for each check in
+// the order of the header's rules; ENT ends with no number and the level with no layout. `layoutprobe ENT late`:
+// Layoutprobe_Late. `layoutprobe: no table` without the table
 static void Scene_LayoutProbe (int argc, char **argv)
 {
 	kp_entity_layout_group_t	g;
