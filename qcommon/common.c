@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "kptimescale.h"
 #include "kp_build.h"	// build\gen: the commit this build comes from
 #include "kpidentity.h"
+#include <limits.h>
 #include <setjmp.h>
 
 /* data defined in this file */
