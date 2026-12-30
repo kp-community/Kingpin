@@ -1271,8 +1271,86 @@ static void R_CopyRefdef (const refdef_t *refdef)
 		r_newrefdef.areabytes = 0;
 }
 
-static void R_DrawViewEffects (void);
-static void R_PrintSpeeds (void);
+// what is drawn after the entities, up to the post effects' composite, in one legacy bracket: fixed function, but for
+// a translucent brush entity's lit faces, which the world's draw resets after
+static void R_DrawViewEffects (void)
+{
+	GLV_LegacyBegin ("R_DrawViewEffects");
+
+	PROF_BEGIN (PROF_DLIGHTS);
+	R_RenderDlights ();
+	PROF_END (PROF_DLIGHTS);
+
+	PROF_BEGIN (PROF_ALPHA);
+	R_DrawAlphaSurfaces ();
+	PROF_END (PROF_ALPHA);
+
+	if (!(r_newrefdef.rdflags & RDF_NOWORLDMODELALPHA))
+	{
+		PROF_BEGIN (PROF_SFXSPRITES);
+		SPR_DrawAll ();
+		PROF_END (PROF_SFXSPRITES);
+
+		PROF_BEGIN (PROF_ALPHA);
+		R_DrawBeams ();
+		PROF_END (PROF_ALPHA);
+
+		PROF_BEGIN (PROF_PARTICLES);
+		R_DrawParticles ();
+		DRIP_Draw ();
+		PROF_END (PROF_PARTICLES);
+
+		PROF_BEGIN (PROF_MUZZLE);
+		R_DrawViewFlash ();
+		PROF_END (PROF_MUZZLE);
+	}
+
+	PROF_BEGIN (PROF_FLASH);
+	R_Flash ();
+	PROF_END (PROF_FLASH);
+
+	POST_End ();
+
+	GLV_LegacyEnd ();
+}
+
+// r_speeds: the frame's counts and the frames per second (an average over 15 frames, refreshed every 16th), printed
+// when the line changes
+static void R_PrintSpeeds (void)
+{
+	static float	fps_sum, fps_avg;
+	static int		fps_count;
+	static char		last[128];		// the line printed last
+	char			line[128];
+
+	if (!(r_speeds->value && r_detail_alpha->value > 0))
+		return;
+
+	if (fps_count == 15)
+	{
+		fps_avg = fps_sum / 15;
+		fps_sum = 0;
+		fps_count = 0;
+	}
+	else
+	{
+		fps_sum += framerate;
+		fps_count++;
+	}
+
+	Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
+		c_brush_polys,
+		c_alias_polys,
+		c_visible_textures,
+		c_visible_lightmaps,
+		SPR_Count (),
+		(int)fps_avg);
+	if (strcmp (line, last))
+	{
+		ri.Con_Printf (PRINT_ALL, "%s", line);
+		strcpy (last, line);
+	}
+}
 
 /*
 ================
@@ -1382,86 +1460,6 @@ void R_RenderView (refdef_t *refdef)
 
 	R_DrawViewEffects ();
 	R_PrintSpeeds ();
-}
-
-// everything drawn after the entities, up to the post effects' composite, is fixed function: it shares one bracket
-static void R_DrawViewEffects (void)
-{
-	GLV_LegacyBegin ("R_DrawViewEffects");
-
-	PROF_BEGIN (PROF_DLIGHTS);
-	R_RenderDlights ();
-	PROF_END (PROF_DLIGHTS);
-
-	PROF_BEGIN (PROF_ALPHA);
-	R_DrawAlphaSurfaces ();
-	PROF_END (PROF_ALPHA);
-
-	if (!(r_newrefdef.rdflags & RDF_NOWORLDMODELALPHA))
-	{
-		PROF_BEGIN (PROF_SFXSPRITES);
-		SPR_DrawAll ();
-		PROF_END (PROF_SFXSPRITES);
-
-		PROF_BEGIN (PROF_ALPHA);
-		R_DrawBeams ();
-		PROF_END (PROF_ALPHA);
-
-		PROF_BEGIN (PROF_PARTICLES);
-		R_DrawParticles ();
-		DRIP_Draw ();
-		PROF_END (PROF_PARTICLES);
-
-		PROF_BEGIN (PROF_MUZZLE);
-		R_DrawViewFlash ();
-		PROF_END (PROF_MUZZLE);
-	}
-
-	PROF_BEGIN (PROF_FLASH);
-	R_Flash ();
-	PROF_END (PROF_FLASH);
-
-	POST_End ();
-
-	GLV_LegacyEnd ();
-}
-
-// r_speeds: the frame's counts and the frames per second (an average over 15 frames, refreshed every 16th), printed
-// when the line changes
-static void R_PrintSpeeds (void)
-{
-	static float	fps_sum, fps_avg;
-	static int		fps_count;
-	static char		last[128];		// the line printed last
-	char			line[128];
-
-	if (!(r_speeds->value && r_detail_alpha->value > 0))
-		return;
-
-	if (fps_count == 15)
-	{
-		fps_avg = fps_sum / 15;
-		fps_sum = 0;
-		fps_count = 0;
-	}
-	else
-	{
-		fps_sum += framerate;
-		fps_count++;
-	}
-
-	Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
-		c_brush_polys,
-		c_alias_polys,
-		c_visible_textures,
-		c_visible_lightmaps,
-		SPR_Count (),
-		(int)fps_avg);
-	if (strcmp (line, last))
-	{
-		ri.Con_Printf (PRINT_ALL, "%s", line);
-		strcpy (last, line);
-	}
 }
 
 
@@ -1823,12 +1821,15 @@ static void R_InitGLLayer (void)
 	GLD_Init ();
 	if ( !GLC_OkForGpuPath () )
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
-	// a core context does not list GL_ARB_multitexture; its texture units are selected with glActiveTexture
-	if ( GLC_IsCoreProfile () && !qglSelectTextureSGIS )
+	// texture units are selected with glActiveTexture; the fixed-function draws' calls for a unit's coordinates and
+	// client arrays exist in a compatibility context only
+	qglSelectTextureSGIS = qglActiveTexture;
+	gl_texture0 = GLC_TEXTURE0;
+	gl_texture1 = GLC_TEXTURE0 + 1;
+	if ( !GLC_IsCoreProfile () )
 	{
-		qglSelectTextureSGIS = qglActiveTexture;
-		gl_texture0 = GLC_TEXTURE0;
-		gl_texture1 = GLC_TEXTURE0 + 1;
+		*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMultiTexCoord2f" );
+		*( void ** ) &qglClientActiveTextureARB = QGL_GetProcAddress( "glClientActiveTexture" );
 	}
 	GLF_Init ();
 	GLE_Init ();
@@ -1938,21 +1939,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...GL_EXT_point_parameters not found\n" );
 	}
 
-	// the world draws with two texture units whatever gl_ext_multitexture says
-	if ( GLC_NameInList( gl_config.extensions_string, "GL_ARB_multitexture" ) )
-	{
-		ri.Con_Printf( PRINT_ALL, "...using GL_ARB_multitexture\n" );
-		*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMultiTexCoord2fARB" );
-		*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glActiveTextureARB" );
-		*( void ** ) &qglClientActiveTextureARB = QGL_GetProcAddress( "glClientActiveTextureARB" );
-		gl_texture0 = GLC_TEXTURE0;
-		gl_texture1 = GLC_TEXTURE0 + 1;
-	}
-	else
-	{
-		ri.Con_Printf( PRINT_ALL, "...Multi-Texture support not found\n" );
-	}
-
 	R_InitGLLayer ();
 	RW_InitPrograms ();
 
@@ -2001,6 +1987,7 @@ void R_Shutdown (void)
 	RM_PoseShutdown ();
 	RW_Shutdown ();
 	LM_Shutdown ();
+	REFL_Shutdown ();
 	SPR_Shutdown ();
 
 	GLD_Shutdown ();

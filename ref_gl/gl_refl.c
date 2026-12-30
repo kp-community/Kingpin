@@ -22,6 +22,13 @@ int			refl_count;
 static float	*refl_st;
 static size_t	refl_st_floats;		// floats refl_st holds
 
+void REFL_Shutdown (void)
+{
+	free (refl_st);
+	refl_st = NULL;
+	refl_st_floats = 0;
+}
+
 // two texture coordinates for each vertex of surf's polygons, in order: the view direction mirrored on the surface's
 // plane, from an eye pushed off the plane near the viewer, so the reflection shifts as the viewer approaches
 static const float *REFL_SurfaceCoords (const msurface_t *surf)
@@ -71,19 +78,19 @@ static const float *REFL_SurfaceCoords (const msurface_t *surf)
 	return refl_st;
 }
 
-// the reflection in immediate mode, over a surface the world program does not draw: a sky or warped face, or one of the
-// alpha chain (the alpha pass draws it over the reflection, tested against the depth this writes)
+// the reflection in immediate mode, over a surface the world program does not draw: a sky or warped face, or one on
+// the alpha chain (the alpha pass draws it over the reflection, tested against the depth this writes)
 static void REFL_DrawFixed (const msurface_t *surf, const float *st, float strength)
 {
 	const glpoly_t	*poly;
 	const float		*vert;
 	int				vertnum;
 
-	GLV_LegacyBegin ("REFL_DrawWindows");
+	GLV_LegacyBegin ("REFL_DrawFixed");
 	GL_TexEnv (GL_MODULATE);
+	qglColor4f (1, 1, 1, strength);
 	for (poly = surf->polys; poly; poly = poly->chain)
 	{
-		qglColor4f (1, 1, 1, strength);
 		qglBegin (GL_POLYGON);
 		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE, st += 2)
 		{
@@ -147,9 +154,12 @@ image_t		*refl_window_image;
 // is refused with one line, and the level has no fog
 void __cdecl R_SetMapEnvironment(float density, vec3_t fogval, float density2, vec3_t fogval2)
 {
-	VectorCopy (fogval, map_fog_color);
-	map_fog_density = density;
-	if (!isfinite (density) || density < 0)
+	if (isfinite (density) && density >= 0)
+	{
+		VectorCopy (fogval, map_fog_color);
+		map_fog_density = density;
+	}
+	else
 	{
 		R_Printf (PRINT_ALL, "R_SetMapEnvironment: fog density %g is negative or not finite: the level is drawn without fog\n", density);
 		VectorClear (map_fog_color);

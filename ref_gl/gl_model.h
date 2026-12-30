@@ -115,7 +115,7 @@ typedef struct rm_wmat_s
 	struct image_s	*env_image;
 	float		env_strength;		// 0.4
 	float		refl_strength;		// window reflection: 0.1 (SURF_REFLECT_WEAK), 0.3 (SURF_REFLECT_STRONG), 0 none (doubled on the hardware renderers at draw)
-	int			refl_fake;			// SURF_REFLECT_FAKE (with gl_reflections: blended GL_ONE, GL_SRC_COLOR)
+	int			refl_fake;			// SURF_REFLECT_FAKE: parsed, but no draw reads it at present
 	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.6, 0.03 with a transparent border), TRANS33 / TRANS66 -> blend
 	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1
 	float		flow;				// flow speed, units per second: SURF_FLOWING -> 32 (64 units every 2 s), else 0
@@ -159,10 +159,8 @@ typedef struct msurface_s
 	int			extents[2];		// 16 x (its size in luxels - 1); a fine lightmap's (DECOUPLED_LM) where the face has one
 
 	int			light_s, light_t;	// gl lightmap coordinates
-	int			dlight_s, dlight_t; // gl lightmap coordinates for dynamic lightmaps
 	glpoly_t	*polys;				// multiple if warped
 	struct	msurface_s	*texturechain;
-	struct  msurface_s	*lightmapchain;
 	struct entity_s	*alpha_entity;		// on the translucent chain: the brush entity it belongs to (NULL = the world)
 	int			alpha_frame;		// the frame (r_framecount) a brush entity put it on the chain
 

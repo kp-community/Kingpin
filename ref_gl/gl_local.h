@@ -231,12 +231,10 @@ extern cvar_t	*r_directional_lighting;
 extern cvar_t	*r_gunflashlight;
 extern cvar_t	*r_lightkeephue;
 extern cvar_t	*r_glowpulse;
-extern cvar_t	*r_alphalightmaps;
 extern cvar_t	*r_picblend;
 extern cvar_t	*r_debug_lighting;
 extern cvar_t	*r_showbbox;
 extern cvar_t	*r_sfx_pause;
-extern cvar_t	*gl_reflections;
 extern cvar_t	*gl_test_specular;
 
 // textures
@@ -245,7 +243,6 @@ extern cvar_t	*r_detail_alpha;
 
 extern float	framerate;		// frames per second, from the last R_RenderView
 
-extern cvar_t	*gl_ext_multitexture;
 extern cvar_t	*gl_ext_pointparameters;
 extern cvar_t	*gl_ext_compiled_vertex_array;
 
@@ -600,6 +597,7 @@ void LP_ApplyFrame (void);
 void R_DrawNullModel (void);
 void R_DrawParticles (void);
 void REFL_DrawWindows (void);
+void REFL_Shutdown (void);		// R_Shutdown: frees the reflections' coordinate buffer
 void SPR_Init (void);
 void SPR_Shutdown (void);
 void SPR_DrawAll (void);

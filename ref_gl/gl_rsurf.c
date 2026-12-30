@@ -137,7 +137,6 @@ void LM_Shutdown (void)
 =============================================================
 */
 
-// a lit surface of the world, an overlay or a brush entity; one of the alpha pass
 static void GL_RenderLightmappedPoly( msurface_t *surf );
 static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image);
 
@@ -402,8 +401,8 @@ between it and the eye, so what is behind a window is drawn before the window; t
 */
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
 
-// the alpha test of a masked surface, against its material's alpha_value: GL_GEQUAL at the cutoff a texture's .props
-// gives, else GL_GREATER at the default for its texture (0.6, or 0.03 with a transparent border)
+// the alpha function of a masked surface: GL_GEQUAL when a texture's .props gives the cutoff, else GL_GREATER (the
+// cutoff itself is the material's alpha_value: the .props value, or 0.6, or 0.03 with a transparent border)
 static GLenum R_AlphaTestFunc (const rm_wmat_t *mat)
 {
 	return (mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER;
@@ -906,7 +905,7 @@ void R_DrawInlineBModel (void)
 			}
 			else
 			{
-				// a warped face: fixed function
+				// a warped face: fixed function, with unit 1 off (the entity may be drawn inside the alpha pass's bracket)
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);
@@ -1041,8 +1040,8 @@ int R_RebuildLightmap (msurface_t *surf, qboolean own_page)
 	return page;
 }
 
-// the page surf is drawn from, after the uploads its kind needs
-static int R_UploadLightmap (msurface_t *surf, rwdefer_t kind)
+// the page surf is drawn from, after the rebuilds its kind needs
+static int R_RebuildForKind (msurface_t *surf, rwdefer_t kind)
 {
 	if (kind == RW_DEFER_STYLE || kind == RW_DEFER_STYLE_DYNAMIC)
 		R_RebuildLightmap (surf, true);
@@ -1090,7 +1089,7 @@ static void GL_RenderLightmappedPoly_ (msurface_t *surf, image_t *image)
 
 	if (!R_LightmapKind (surf, image, &kind) || R_Defer (surf, image, kind))
 		return;
-	R_BindLitSurface (surf, image, R_UploadLightmap (surf, kind));
+	R_BindLitSurface (surf, image, R_RebuildForKind (surf, kind));
 	RW_DrawSurface (surf, image, page_only, R_SurfaceColourAlpha ());
 	R_UnclampLitSurface (surf);
 }
@@ -1139,7 +1138,7 @@ static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image)
 
 	if (!R_LightmapKind (surf, image, &kind))
 		return;
-	R_BindLitSurface (surf, image, R_UploadLightmap (surf, kind));
+	R_BindLitSurface (surf, image, R_RebuildForKind (surf, kind));
 	R_DrawAlphaPassPolys (surf);
 	R_UnclampLitSurface (surf);
 }
