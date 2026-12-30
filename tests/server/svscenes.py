@@ -3935,7 +3935,7 @@ def kpnp_mark_bytes() -> Scenario:
     return s
 
 
-# ---- an entity's direction (game/kp_entity_direction.h): KPNP clients are sent it on a level whose game asked ----
+# ---- an entity's direction (game/kp_entity.h): KPNP clients are sent it on a level whose game asked ----
 
 # the stub game's dirprobe checklist: each check and the status it must answer (1 BAD_ENTITY, 2 BAD_VALUE, 0 OK)
 DIR_PROBE = (
@@ -4004,7 +4004,7 @@ def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, in
         s.sv(25, "dirprobe", a, b)
     s.sv(30, "changemap", MAP)
     if direction:
-        next_map(s, "entdir")
+        next_map(s, "enttable")
     for frame, words in lines:
         if direction or words[0] not in ("dir", "dirprobe"):
             next_map(s, *words, frame=frame)

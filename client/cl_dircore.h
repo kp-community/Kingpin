@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * cl_dircore.h: an entity's direction (game/kp_entity_direction.h) as the scene draws it, without the client around it:
+ * cl_dircore.h: an entity's direction (game/kp_entity.h) as the scene draws it, without the client around it:
  * the direction between two frames, and the angles of a player's own parts by it.
  *
  * The core has no engine state and calls no engine function; everything a pointer names is borrowed for the call.
