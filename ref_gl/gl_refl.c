@@ -71,9 +71,9 @@ static const float *REFL_SurfaceCoords (const msurface_t *surf)
 	return refl_st;
 }
 
-// the reflection over a surface of the alpha chain, in immediate mode: the alpha pass draws the surface over it with
-// fixed function, tested against the depth this writes
-static void REFL_DrawUnderAlpha (const msurface_t *surf, const float *st, float strength)
+// the reflection in immediate mode, over a surface the world program does not draw: a sky or warped face, or one of the
+// alpha chain (the alpha pass draws it over the reflection, tested against the depth this writes)
+static void REFL_DrawFixed (const msurface_t *surf, const float *st, float strength)
 {
 	const glpoly_t	*poly;
 	const float		*vert;
@@ -116,7 +116,7 @@ static void REFL_FixedWorldEnd (void)
 REFL_DrawWindows
 
 The sky's window reflection, added over every reflective surface the last world walk collected: by the world's draw
-over a surface the world program drew, in immediate mode over one of the alpha chain.
+over a surface the world program drew (one in the world's buffer, not on the alpha chain), else in immediate mode.
 ================
 */
 void REFL_DrawWindows (void)
@@ -146,8 +146,8 @@ void REFL_DrawWindows (void)
 		if (!surf->polys)
 			continue;
 
-		if (R_SurfaceIsTranslucent (surf))
-			REFL_DrawUnderAlpha (surf, REFL_SurfaceCoords (surf), strength);
+		if (surf->vbo_n <= 0 || R_SurfaceIsTranslucent (surf))
+			REFL_DrawFixed (surf, REFL_SurfaceCoords (surf), strength);
 		else
 			RW_DrawReflection (surf, REFL_SurfaceCoords (surf), strength);
 	}
