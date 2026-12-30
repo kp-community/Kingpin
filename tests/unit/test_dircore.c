@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 // unit tests of an entity's direction as the scene draws it (client/cl_dircore.c). The header is included alone: it
 // compiles with nothing but game/q_shared.h and qcommon/partlayout.h, which it includes itself.
 //
-// A group's pose is checked against game/kp_part_layout.h's words, worked out here in doubles from rotation matrices in
+// A group's pose is checked against game/kp_entity.h's words, worked out here in doubles from rotation matrices in
 // the frame the renderer draws a model in:
 // a model is turned by its yaw about z, then by its pitch about y (a positive pitch puts the nose down), then by minus
 // its roll about x. Its columns are the model's forward, left and up axes in the world. The frame the scene draws a
@@ -130,7 +130,7 @@ static double Clamp (double v, double min, double max)
 	return v < min ? min : v > max ? max : v;
 }
 
-// the pose by game/kp_part_layout.h's words, in doubles: the group's frame and its shift
+// the pose by game/kp_entity.h's words, in doubles: the group's frame and its shift
 static void ReferencePose (const vec3_t angles, float scale, const float dir[2], const partgroup_t *g, mat3_t frame,
 	double shift[3])
 {

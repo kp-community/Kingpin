@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of an entity's part layout as the engine keeps it (qcommon/partlayout.c, game/kp_part_layout.h): the rule
+// unit tests of an entity's part layout as the engine keeps it (qcommon/partlayout.c, game/kp_entity.h): the rule
 // both sides check a layout's groups by, and the layout's text in a KPNP table entry. The header is included alone: it
 // compiles with nothing but game/q_shared.h.
 //

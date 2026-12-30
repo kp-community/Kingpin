@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * partlayout.h: an entity's part layout (game/kp_part_layout.h) as the engine keeps it, and its text in a KPNP table
+ * partlayout.h: an entity's part layout (game/kp_entity.h) as the engine keeps it, and its text in a KPNP table
  * entry. The server and the client check a layout's groups by the same rule here; the text is how the server sends a
  * layout and the client reads it back. Pure: no engine state, nothing allocated.
  */
@@ -58,9 +58,8 @@ typedef struct
 	partgroup_t	groups[PL_MAX_GROUPS];
 } partlayout_t;
 
-// whether count groups obey every rule of the extension's SetLayout (game/kp_part_layout.h's BAD_VALUE list but its
-// rules on count and a NULL groups, which the caller checks): false for a count outside 1 to PL_MAX_GROUPS too. groups
-// is not NULL
+// whether count groups obey every rule of LayoutDefine's BAD_VALUE list (game/kp_entity.h) but those on count and a
+// NULL groups, which the caller checks: false for a count outside 1 to PL_MAX_GROUPS too. groups is not NULL
 qboolean	PL_GroupsValid (const partgroup_t *groups, int count);
 // the layout's text into text (size bytes, ending 0): PL_GROUP_TEXT digits a group; its length, or 0 when it does not
 // fit. The groups are valid (PL_GroupsValid)

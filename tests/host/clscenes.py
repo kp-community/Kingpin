@@ -5430,13 +5430,13 @@ def kpnp_vehicle_camera() -> Scene:
     return s
 
 
-# ---- an entity's direction over KPNP (game/kp_entity_direction.h) ----
-# The stub game looks the extension up from a scene line as the level spawns (sv 0 entdir), so that the level declares
-# the direction's fields, and sets a direction with its dir line. The client lists the scene's entries of an entity with
-# host_parts (tests/host/client.c). A custom player's own parts turn by the direction: its yaw, and a third of its
-# pitch; a part that holds a server model (7) keeps the entity's angles. The generated data has no player model, so
-# the own parts draw nothing here; the money bag (RF2_MONEYBAG), an entry of its own (part -3) drawn at the own parts'
-# angles pitched 30 degrees more, shows them.
+# ---- an entity's direction over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), so that the level declares
+# every group's fields, the direction's among them, and sets a direction with its dir line. The client lists the scene's
+# entries of an entity with host_parts (tests/host/client.c). A custom player's own parts turn by the direction: its
+# yaw, and a third of its pitch; a part that holds a server model (7) keeps the entity's angles. The generated data has
+# no player model, so the own parts draw nothing here; the money bag (RF2_MONEYBAG), an entry of its own (part -3) drawn
+# at the own parts' angles pitched 30 degrees more, shows them.
 
 SERVER_ANGLES = "0.0,45.0,0.0"  # the entity's angles in the scenes below
 BAG = 30  # the money bag's pitch above the own parts'
@@ -5459,7 +5459,7 @@ def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = 90, pitch: int 
     player (model 255) with a money bag and a server model in part 7, turned to 45 degrees; entity k + 1 is a plain
     model turned the same way. At server frame 12 both are given the direction yaw, pitch; with clear, entity k loses
     it at frame 18"""
-    s.sv(0, "entdir")
+    s.sv(0, "enttable")
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
     s.sv(0, "set", k, "model", 255)
     s.sv(0, "set", k, "angles", 0, 45, 0)
@@ -5677,16 +5677,17 @@ def kpnp_vehicle_sphere() -> Scene:
     return s
 
 
-# ---- an entity's own shape over KPNP (game/kp_entity_shape.h) ----
-# The stub game looks the extension up from a scene line as the level spawns (sv 0 entshape), so that the level declares
-# the shape's fields, and gives an entity a shape with its eshape line. The entities are made with the stub game's shape
-# verb (a solid box: the upright box the entity collides as without a shape, and the one a protocol 32 client predicts
-# with), set with a model and angles, and then given the shape. The engine's own Pmove walks the player into them from
-# the room's west end, one trip for each lane: the player is put at x 48 and walks forward for 1.6 seconds (the end
-# wall of the room is at x 256). A turned or off-centre shape stops the player where the upright box would not, or lets
-# it by where the upright box would stop it. Every figure below is the shape's geometry worked out by hand (the player's
-# box is 32 wide and 72 high, its view 36 above its origin, which rests at z 24; a stop is a hair short of the face, and
-# the position is truncated to an eighth, so a face at 144 gives an origin of 127.875 and viewpos 127).
+# ---- an entity's own shape over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), so that the level declares
+# every group's fields, the shape's among them, and gives an entity a shape with its eshape line. The entities are made
+# with the stub game's shape verb (a solid box: the upright box the entity collides as without a shape, and the one a
+# protocol 32 client predicts with), set with a model and angles, and then given the shape. The engine's own Pmove walks
+# the player into them from the room's west end, one trip for each lane: the player is put at x 48 and walks forward for
+# 1.6 seconds (the end wall of the room is at x 256). A turned or off-centre shape stops the player where the upright
+# box would not, or lets it by where the upright box would stop it. Every figure below is the shape's geometry worked
+# out by hand (the player's box is 32 wide and 72 high, its view 36 above its origin, which rests at z 24; a stop is a
+# hair short of the face, and the position is truncated to an eighth, so a face at 144 gives an origin of 127.875 and
+# viewpos 127).
 
 SHAPE_TRIP = 24  # the server frames from the start of a trip to the next (a server frame is 10 host frames)
 SHAPE_START = 48  # the x the player is put at
@@ -5711,7 +5712,7 @@ def shape_level(s: Scene) -> None:
     - 6: a ball of radius 24 centred at 36, which the player's front meets at its extreme point
     - 7: a box 32 square turned 45 degrees about the vertical, whose upright box is 32 square: the player's corner
       slides along its face"""
-    s.sv(0, "entshape")
+    s.sv(0, "enttable")
     shape_entity(s, KPNP_FIRST, (160, 120, 84), TWOBOX, (-16, -16, 0, 16, 16, 24))
     s.sv(0, "set", KPNP_FIRST, "angles", 0, 0, 30.1)
     s.sv(0, "eshape", KPNP_FIRST, "box", -16, 0, 0, 16, 32, 24)
@@ -5813,7 +5814,7 @@ def kpnp_vehicle_shape() -> Scene:
     the end of its drive). No twin: protocol 32 sends the upright box."""
     s = new_kpnp(kpnp_vehicle_shape, frames=900, twin=False)
     with_vehicle(s)
-    s.sv(0, "entshape")
+    s.sv(0, "enttable")
     shape_entity(s, KPNP_FIRST, (236, 98, 92), TWOBOX, (-8, -8, 0, 8, 8, 24))
     s.sv(0, "set", KPNP_FIRST, "angles", 0, 0, 30)
     s.sv(0, "eshape", KPNP_FIRST, "box", -16, 0, 0, 16, 32, 24)
@@ -5823,7 +5824,7 @@ def kpnp_vehicle_shape() -> Scene:
         s.cl(frame, command)
     s.cl(350, "set cl_showmiss 0")  # the next placement is not a miss
     s.sv(40, "changemap", MAP)
-    s.sv(0, "entshape")  # (the second level's lines)
+    s.sv(0, "enttable")  # (the second level's lines)
     shape_entity(s, KPNP_FIRST, (230, 150, 56), TWOBOX, (-8, -8, -16, 8, 8, 16))
     s.sv(0, "set", KPNP_FIRST, "angles", 0, 30, 90)
     s.sv(0, "eshape", KPNP_FIRST, "box", -128, -16, 0, 128, 16, 16)
@@ -5842,7 +5843,7 @@ def shape_hostile(f: Callable[[], Scene], setting: int) -> Scene:
     shape is the same box (so that the server stops the player where the client's packed box does) at x 160"""
     s = new_kpnp(f, frames=560, twin=False)
     s.settings = (f"host_kpnp_shapereal {setting}",)
-    s.sv(0, "entshape")
+    s.sv(0, "enttable")
     shape_entity(s, KPNP_FIRST, (160, 60, 8), TWOBOX, (-24, -24, -8, 24, 24, 40))
     s.sv(0, "eshape", KPNP_FIRST, "box", -24, -24, -8, 24, 24, 40)
     return s
@@ -5888,15 +5889,15 @@ def kpnp_shape_hostile_kind() -> Scene:
     return s
 
 
-# ---- an entity's part layout over KPNP (game/kp_part_layout.h) ----
-# The stub game looks the extension up from a scene line as the level spawns (sv 0 entlayout), sets the level's layouts
+# ---- an entity's part layout over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), sets the level's layouts
 # with partlayout lines (sv 0 partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME, a group
 # appended to layout L) and gives an entity its layout number with elayout. The client lists the scene's entries of an
 # entity with host_parts N origin (tests/host/client.c): the part's number as KP_SceneEntity gives it (the entity's own
 # model -1, the attached money bag -3), its origin and angles in tenths and the frame it is drawn at. The generated data
 # has no player model, so a custom player (model 255) draws only its attached model and the server models in its parts.
 #
-# The expected lines come from the pose game/kp_part_layout.h defines ("The pose"), worked out below by Body.draw
+# The expected lines come from the pose game/kp_entity.h defines ("The pose"), worked out below by Body.draw
 # from the same groups the scene lines send. For an entity drawn at origin O with angles A and the frame E of
 # AngleVectors (pitch, yaw, -roll) (x forward, y left, z up), scale 0 (the model neither grown nor lifted):
 # - the local turn of a group that turns by the direction: the direction's forward vector, along E's axes as (f, l, u):
@@ -5978,8 +5979,8 @@ def tenths(v: float) -> float:
 
 @dataclass(frozen=True)
 class Group:
-    """one group of a layout (kp_part_group_draft1_t): the parts it holds (a mask), how it turns, its pivot and offset,
-    and the frame its model parts and the entity's own model are drawn at (the entity's, or fixed)"""
+    """one group of a layout (kp_entity_layout_group_t): the parts it holds (a mask), how it turns, its pivot and
+    offset, and the frame its model parts and the entity's own model are drawn at (the entity's, or fixed)"""
 
     parts: int
     turn: int = 0  # 0 as the entity, 1 by the direction
@@ -6112,8 +6113,7 @@ def spawn_body(s: Scene, b: Body, model: str = BOX) -> None:
 def layout_lines(s: Scene, layouts: dict[int, tuple[Group, ...]]) -> None:
     """the level's frame-0 lines that look the extension up (so that the level declares its table and field) and set
     each layout's groups"""
-    s.sv(0, "entdir")
-    s.sv(0, "entlayout")
+    s.sv(0, "enttable")
     for number, groups in layouts.items():
         for g in groups:
             s.sv(0, "partlayout", number, *g.words())
@@ -6153,7 +6153,7 @@ def kpnp_part_layout() -> Scene:
     0; its layout holds the model (as the entity) and part 0 (turn by the direction, factors 1 and 1, pivot 8
     ahead). Entity 6 is a custom player like entity 4 whose layout holds part 7 alone (as the entity, fixed frame 1,
     offset 8 ahead and 4 down), so that its other parts and its money bag are drawn as the client draws a custom
-    player without a layout. The prints are the pose of game/kp_part_layout.h worked out by Body.draw above. Sampled
+    player without a layout. The prints are the pose of game/kp_entity.h worked out by Body.draw above. Sampled
     at host frames 70 (no direction: the groups that turn by it do not turn, so the parts of entity 4 sit at the
     entity's angles, 8 ahead and 4 down of the origin, parts 0 and 2 and the model at the entity's frame, 3 and 2,
     part 7 at frame 1 and the money bag at frame 0), 150 (the direction yaw 90, pitch 30 given at frame 12: entity

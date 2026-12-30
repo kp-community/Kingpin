@@ -104,13 +104,15 @@ kp_unit_test(movelevel ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_mo
 # module's tape (movecode_vehicle)
 kp_unit_test(svmove ../../server/sv_move.c ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 kp_unit_test(movecode_vehicle ${_movecode})
-# an entity's direction for game libraries (sv_entdir.c): the table, its statuses, the level and the sweep, with the
+# the entity extension's table for game libraries (sv_entity.c): its name, size and members
+kp_unit_test(sventity ../../server/sv_entity.c)
+# an entity's direction for game libraries (sv_entdir.c): the calls' statuses, the level and the sweep, with the
 # extension registry and its entity check (sv_ext.c)
 kp_unit_test(sventdir ../../server/sv_entdir.c ../../server/sv_ext.c)
-# an entity's own shape for game libraries (sv_entshape.c): the table, its checks and statuses, with the registry
+# an entity's own shape for game libraries (sv_entshape.c): the calls' checks and statuses, with the registry
 kp_unit_test(entshape ../../server/sv_entshape.c ../../server/sv_collision.c ../../server/sv_ext.c)
-# an entity's part layout: the engine's record and its rules and text (partlayout.c), and the game library's table
-# (sv_partlayout.c) with the registry and a settable budget (fakes_partlayout.c)
+# an entity's part layout: the engine's record and its rules and text (partlayout.c), and the layout calls for game
+# libraries (sv_partlayout.c) with the extensions' entity check (sv_ext.c) and a settable budget (fakes_partlayout.c)
 kp_unit_test(partlayout ../../qcommon/partlayout.c)
 kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_ext.c ../../qcommon/partlayout.c
 	fakes_partlayout.c)

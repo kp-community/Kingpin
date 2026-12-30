@@ -43,9 +43,9 @@ See the GNU General Public License for more details.
  * the setting host_kpnp_shapereal 1 a level declared after it declares the shape's six lengths as reals, and each
  * snapshot of that level stages one of five shapes in turn in place of the entity's own: a box of 1e30, a box of 5000,
  * a ball whose cube has unequal sides, a box with no thickness on one axis and kind 9, which the client takes as no
- * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from a
- * float of the row that is not otherwise sent, and each snapshot stages 300 in it while the setting is 2, a value no
- * byte holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
+ * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from the
+ * row's alpha (a float KPNP does not send), and each snapshot stages 300 in it while the setting is 2, a value no byte
+ * holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
  * With --wrap=PL_LayoutText, the server's text of each part layout comes here, and is passed on as it is; with the
  * setting host_kpnp_layout (non-zero) a layout whose first group's fixed frame is 1 to 8 is sent as a text no client may
  * take, the kind of fault the frame names: 1 upper case digits, 2 a length of 127 bytes, 3 a factor that is not a number,
@@ -136,10 +136,10 @@ static const struct kpnp_class_desc *DirectionReals (const struct kpnp_class_des
 static qboolean	dir_real;		// the level's classes were declared with the direction as reals
 static int		shape_real;		// host_kpnp_shapereal when the level's classes were declared: 1 the lengths as reals, 2 the kind
 
-// KP_shape.kind read from a float of the row (the direction's pitch, which a level that declares no direction does not
-// send) in place of its byte
+// KP_shape.kind read from the row's alpha, a float KPNP does not send, in place of its byte (no entity of that scene
+// has an alpha)
 static const kpnp_field_bind	kind_real = {sizeof(kpnp_field_bind), KPNP_CT_F32, 0, "KP_shape.kind",
-	offsetof (msgk_entity_t, direction), 1, sizeof(float), 0, 0};
+	offsetof (msgk_entity_t, s.alpha), 1, sizeof(float), 0, 0};
 
 // the classes with the entity class's shape declared as reals (form 1, encoding 0): the six lengths, and with kind the
 // kind too, from the float of kind_real
@@ -250,7 +250,7 @@ void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, c
 	}
 	__real_MSG_KpnpShapeRow (row, kind, mins, maxs);
 	if (shape_real == 2)
-		row->direction[0] = setting == 2 ? 300 : (float)kind;
+		row->s.alpha = setting == 2 ? 300 : (float)kind;
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);

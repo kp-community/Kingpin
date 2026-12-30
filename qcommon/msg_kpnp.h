@@ -123,12 +123,11 @@ typedef struct
 // numvalues values (0 to PM_NUM_VALUES) and the first numstate words (0 to PM_STATE_WORDS), the counts the level's
 // movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags: MSGK_DECLARE_WIDEPARTS
 // declares parts.wide in place of parts in both classes, for a level whose model table holds more than 256 entries.
-// Each of the others declares a group of the entity's fields after the entity class's other fields, in this order,
-// for a level whose game library looked up the group's extension: MSGK_DECLARE_DIRECTION the entity's direction
-// (KP_direction.y, .x and .set, game/kp_entity_direction.h), MSGK_DECLARE_SHAPE its shape (KP_shape.kind, .mins.x to
-// .maxs.z, game/kp_entity_shape.h), MSGK_DECLARE_LAYOUT its part layout number (KP_part_layout,
-// game/kp_part_layout.h). A client binds every field always, and reads zeros where they are not declared. The classes
-// returned are good until the next call
+// Each of the others declares a group of KP_DRAFT_ENTITY_1's fields (game/kp_entity.h) after the entity class's other
+// fields, in this order, for a level whose game library looked the extension up: MSGK_DECLARE_DIRECTION the entity's
+// direction (KP_direction.y, .x and .set), MSGK_DECLARE_SHAPE its shape (KP_shape.kind, .mins.x to .maxs.z),
+// MSGK_DECLARE_LAYOUT its part layout number (KP_part_layout). A client binds every field always, and reads zeros where
+// they are not declared. The classes returned are good until the next call
 struct kpnp_class_desc;
 struct kpnp_class_bind;
 struct kpnp_table_desc;
@@ -139,7 +138,7 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them KP_part_layouts
-// (game/kp_part_layout.h), whose entries are the level's part layouts, not configuration strings: MSG_KpnpTables and
+// (game/kp_entity.h), whose entries are the level's part layouts, not configuration strings: MSG_KpnpTables and
 // MSG_KpnpTableOf do not give it.
 // the descriptions as the server declares them, the models, sounds, images and model skins at sizes[RT_MODELS ..
 // RT_MODELSKINS] entries (the model skins at the models'; NULL for protocol 32's sizes), then KP_part_layouts with
@@ -170,7 +169,7 @@ qboolean MSG_KpnpEntityAfresh (const entity_state_t *before, const entity_state_
 // otherwise false with angles 0
 void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
 qboolean MSG_KpnpRowDirection (const msgk_entity_t *row, float angles[2]);
-// an entity row's shape (game/kp_entity_shape.h; kind CM_ENTSHAPE_*, mins and maxs in the entity's frame):
+// an entity row's shape (game/kp_entity.h; kind CM_ENTSHAPE_*, mins and maxs in the entity's frame):
 // MSG_KpnpEntityRow stages none; the writer stages the kind and the lengths as given. The reader is true, with the
 // kind and the lengths, only for kind 1 or 2 with every length finite and within CM_ENTSHAPE_MAX of 0, each max above
 // its min by 1/8 or more and, for a ball (2), the three sides equal; otherwise false, with kind and lengths 0

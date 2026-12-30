@@ -679,33 +679,30 @@ void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c
 int *SV_ClientMoveValues (int client);
 // slot client's movement state record under SV_ClientMoveValues' rule, else NULL (sv_user.c)
 pmstate_t *SV_ClientMoveState (int client);
-// sv_entdir.c: an entity's direction (game/kp_entity_direction.h)
-void SV_EntityDirectionRegister (void);	// offers KP_DRAFT_ENTITY_DIRECTION_1; at start-up
+// sv_entity.c: a game library's entities (game/kp_entity.h)
+void SV_EntityRegister (void);			// offers KP_DRAFT_ENTITY_1; at start-up
+qboolean SV_EntityUsed (void);			// the loaded game library has looked the extension up
+// sv_entdir.c: an entity's direction (the direction calls of game/kp_entity.h)
 // a level starts: no entity has a direction (SV_SpawnEntities, before the library's)
 void SV_EntityDirectionBegin (void);
 void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not in use has no direction
-qboolean SV_EntityDirectionUsed (void);		// the loaded game library has looked the extension up
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
-// sv_entshape.c: an entity's own shape (game/kp_entity_shape.h); sv_collision.c: KP_DRAFT_COLLISION_1
-struct kp_trace_draft1_s;
-void SV_EntityShapeRegister (void);		// offers KP_DRAFT_ENTITY_SHAPE_1; at start-up
-qboolean SV_EntityShapeUsed (void);		// the loaded game library has looked the extension up
-// sv_partlayout.c: the level's part layouts and each entity's layout number (game/kp_part_layout.h)
-void SV_PartLayoutRegister (void);		// offers KP_DRAFT_PART_LAYOUT_1; at start-up
-// a level starts: no layout, no entity's number, SetLayout allowed until SV_PartLayoutSpawned (SV_SpawnEntities, before
-// the library's; a SpawnEntities that ends in an error leaves it allowed until the next level's start)
+// sv_partlayout.c: the level's part layouts and each entity's layout number (the layout calls of game/kp_entity.h)
+// a level starts: no layout, no entity's number, LayoutDefine allowed until SV_PartLayoutSpawned (SV_SpawnEntities,
+// before the library's; a SpawnEntities that ends in an error leaves it allowed until the next level's start)
 void SV_PartLayoutBegin (void);
-void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: SetLayout answers NOT_NOW
+void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
 void SV_PartLayoutSweep (void);			// after the game's frame: an entity not in use has no number
-qboolean SV_PartLayoutUsed (void);		// the loaded game library has looked the extension up
 // the three below answer none outside the level whose SpawnEntities set the layouts (before the next level's starts too)
 // layout's groups and their count; NULL, with count 0, for a layout not set, empty, or outside 1 to 255
 const partgroup_t *SV_PartLayout (int layout, int *count);
 int SV_PartLayoutEntries (void);		// KP_part_layouts' entries: the highest layout set plus one; 0 for none
 // entity number's layout number: 0 for none or a number outside 0 to MAX_EDICTS - 1
 int SV_EntityPartLayout (int number);
+// sv_collision.c: KP_DRAFT_COLLISION_1, whose result record the shape calls (sv_entshape.c) fill as well
+struct kp_trace_draft1_s;
 // a trace as the collision extensions' result, into out as SV_CollisionClear left it: entity the number to name when it
 // hit or started inside (-1: none)
 void SV_CollisionResult (struct kp_trace_draft1_s *out, const trace_t *trace, const vec3_t start, int entity);
@@ -781,7 +778,8 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 // the brush models
 trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
 
-// each entity's own shape (game/kp_entity_shape.h): the store (sv_shapes.c) and what collides with it (sv_world.c)
+// each entity's own shape (the shape calls of game/kp_entity.h): the store (sv_shapes.c) and what collides with it
+// (sv_world.c)
 void SV_EntityShapesClear (void);		// no entity has a shape (SV_ClearWorld: a level starts, a game is loaded)
 void SV_EntityShapeExpire (void);		// after the game's frame: an entity not in use has no shape
 void SV_SetEntityShape (int number, const cmentshape_t *shape);	// a checked record; kind NONE clears; no relink

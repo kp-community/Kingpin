@@ -12,37 +12,34 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_partlayout.c: an entity's part layout for game libraries, the extension KP_DRAFT_PART_LAYOUT_1
-// (game/kp_part_layout.h, whose comments are its rules).
-//
-// The level's layouts are kept here by number, each group as the engine's record (qcommon/partlayout.h, whose rule
-// checks them), and each entity's layout number by entity number; the KPNP declaration reads the layouts
-// (SV_PartLayout, SV_PartLayoutEntries) and each snapshot the numbers (SV_EntityPartLayout) on a level whose library
-// has looked the extension up (SV_PartLayoutUsed). A level starts with none (SV_PartLayoutBegin), layouts are set only
-// until its SpawnEntities returns (SV_PartLayoutSpawned), and after each of the library's frames an entity it no longer
-// uses loses its number (SV_PartLayoutSweep). The entity a call names is checked by SV_LibraryEntity (sv_ext.c), and a
-// layout's room in the level's KPNP tables by SV_TablesFit (sv_widetables.c). Nothing here calls the error routine:
-// every failure is a status.
+// sv_partlayout.c: the layout calls of KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their rules), and the
+// layouts and layout numbers they give: the level's layouts by number, each group as the engine's record
+// (qcommon/partlayout.h, whose rule checks them), and each entity's layout number. SV_LibraryEntity (sv_ext.c) checks
+// LayoutSet's entity, and SV_TablesFit (sv_widetables.c) a layout's room in the level's KPNP tables. The KPNP
+// declaration reads the layouts (SV_PartLayout, SV_PartLayoutEntries) and each snapshot the numbers
+// (SV_EntityPartLayout); a level starts with none (SV_PartLayoutBegin), layouts are defined only until its
+// SpawnEntities returns (SV_PartLayoutSpawned), and after each of the library's frames an entity no longer in use loses
+// its number (SV_PartLayoutSweep).
 
 #include "server.h"
-#include "../game/kp_part_layout.h"
+#include "sv_entity.h"
 
-// the engine's record and the table's header give the same numbers; the part bits of the model and the attached models
+// the engine's record and the extension's header give the same numbers; the part bits of the model and the attached models
 // and the real limits are compared by unit.svpartlayout
-_Static_assert (PL_MAX_LAYOUTS == KP_PART_LAYOUT_MAX, "the layouts' numbers");
-_Static_assert (PL_MAX_GROUPS == KP_PART_LAYOUT_GROUPS, "a layout's groups");
-_Static_assert (PL_MAX_FRAME == KP_PART_LAYOUT_MAX_FRAME, "the fixed frames");
-_Static_assert (PL_PART_ALL == KP_PART_LAYOUT_ALL, "the part bits");
-_Static_assert (PL_TURN_ENTITY == KP_PART_LAYOUT_TURN_ENTITY, "the entity's turn");
-_Static_assert (PL_TURN_DIRECTION == KP_PART_LAYOUT_TURN_DIRECTION, "the direction's turn");
-_Static_assert (PL_FRAME_ENTITY == KP_PART_LAYOUT_FRAME_ENTITY, "the entity's frame");
-_Static_assert (PL_FRAME_FIXED == KP_PART_LAYOUT_FRAME_FIXED, "a fixed frame");
+_Static_assert (PL_MAX_LAYOUTS == KP_ENTITY_LAYOUT_MAX, "the layouts' numbers");
+_Static_assert (PL_MAX_GROUPS == KP_ENTITY_LAYOUT_GROUPS, "a layout's groups");
+_Static_assert (PL_MAX_FRAME == KP_ENTITY_LAYOUT_MAX_FRAME, "the fixed frames");
+_Static_assert (PL_PART_ALL == KP_ENTITY_LAYOUT_ALL, "the part bits");
+_Static_assert (PL_TURN_ENTITY == KP_ENTITY_LAYOUT_TURN_ENTITY, "the entity's turn");
+_Static_assert (PL_TURN_DIRECTION == KP_ENTITY_LAYOUT_TURN_DIRECTION, "the direction's turn");
+_Static_assert (PL_FRAME_ENTITY == KP_ENTITY_LAYOUT_FRAME_ENTITY, "the entity's frame");
+_Static_assert (PL_FRAME_FIXED == KP_ENTITY_LAYOUT_FRAME_FIXED, "a fixed frame");
 
 static partlayout_t	pl_layouts[PL_TABLE_ENTRIES];	// by layout number; 0 is never set
 static byte			pl_entity[MAX_EDICTS];			// each entity's layout number, 0 for none
 static int			pl_carried;						// the entities whose number is not 0
 static int			pl_level;						// the serial (sv.lev) of the level they are kept for
-static qboolean		pl_spawning;					// SetLayout's window: the level's SpawnEntities
+static qboolean		pl_spawning;					// LayoutDefine's window: the level's SpawnEntities
 
 // whether what is kept is the running level's: from its SV_PartLayoutBegin until the next level's server is set up,
 // which clears sv (its serial 0 until that level's Begin). So the next level's tables, sized before its Begin, see no
@@ -70,7 +67,7 @@ static void PL_Need (int layout, int count, int64_t *entries, int64_t *bytes)
 }
 
 // a group as the library gave it, in the engine's record, field by field
-static void PL_GameGroup (const kp_part_group_draft1_t *in, partgroup_t *out)
+static void PL_GameGroup (const kp_entity_layout_group_t *in, partgroup_t *out)
 {
 	out->parts = in->parts;
 	out->turn = in->turn;
@@ -86,55 +83,43 @@ static void PL_GameGroup (const kp_part_group_draft1_t *in, partgroup_t *out)
 	out->frame = in->frame;
 }
 
-static int32_t KP_EXT_CALL PL_SetLayout (int32_t layout, const kp_part_group_draft1_t *groups, int32_t count)
+int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_group_t *groups, int32_t count)
 {
 	partgroup_t	in[PL_MAX_GROUPS];
 	int64_t		entries, bytes;
 	int			i;
 
 	if (!pl_spawning)
-		return KP_PART_LAYOUT_NOT_NOW;
+		return KP_ENTITY_BAD_TIME;
 	if (layout < 1 || layout > PL_MAX_LAYOUTS)
-		return KP_PART_LAYOUT_BAD_LAYOUT;
+		return KP_ENTITY_BAD_LAYOUT;
 	if (count < 0 || count > PL_MAX_GROUPS || (count > 0 && !groups))
-		return KP_PART_LAYOUT_BAD_VALUE;
+		return KP_ENTITY_BAD_VALUE;
 	if (count > 0)
 	{
 		for (i = 0; i < count; i++)
 			PL_GameGroup (&groups[i], &in[i]);
 		if (!PL_GroupsValid (in, count))
-			return KP_PART_LAYOUT_BAD_VALUE;
+			return KP_ENTITY_BAD_VALUE;
 		PL_Need (layout, count, &entries, &bytes);
 		if (!SV_TablesFit (NULL, entries, bytes))
-			return KP_PART_LAYOUT_NO_ROOM;
+			return KP_ENTITY_NO_ROOM;
 	}
 	memset (&pl_layouts[layout], 0, sizeof(pl_layouts[layout]));
 	memcpy (pl_layouts[layout].groups, in, (size_t)count * sizeof(in[0]));
 	pl_layouts[layout].count = count;
-	return KP_PART_LAYOUT_OK;
+	return KP_ENTITY_OK;
 }
 
-static int32_t KP_EXT_CALL PL_SetEntity (int32_t entity, int32_t layout)
+int32_t KP_EXT_CALL SV_LayoutSet (int32_t entity, int32_t layout)
 {
 	if (!SV_LibraryEntity (entity))
-		return KP_PART_LAYOUT_BAD_ENTITY;
+		return KP_ENTITY_BAD_ENTITY;
 	if (layout < 0 || layout > PL_MAX_LAYOUTS)
-		return KP_PART_LAYOUT_BAD_LAYOUT;
+		return KP_ENTITY_BAD_LAYOUT;
 	pl_carried += (layout != 0) - (pl_entity[entity] != 0);
 	pl_entity[entity] = (byte)layout;
-	return KP_PART_LAYOUT_OK;
-}
-
-static const kp_part_layout_draft1_t	pl_table = { PL_SetLayout, PL_SetEntity };
-
-/*
-===============
-SV_PartLayoutRegister
-===============
-*/
-void SV_PartLayoutRegister (void)
-{
-	SV_RegisterExtension (KP_PART_LAYOUT_DRAFT1, &pl_table);
+	return KP_ENTITY_OK;
 }
 
 // a SpawnEntities that ends in an error leaves the window open only until the next level's Begin
@@ -165,11 +150,6 @@ void SV_PartLayoutSweep (void)
 			pl_entity[e] = 0;
 			pl_carried--;
 		}
-}
-
-qboolean SV_PartLayoutUsed (void)
-{
-	return SV_ExtensionRequested (KP_PART_LAYOUT_DRAFT1);
 }
 
 const partgroup_t *SV_PartLayout (int layout, int *count)

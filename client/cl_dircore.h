@@ -13,13 +13,13 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * cl_dircore.h: an entity's direction (game/kp_entity_direction.h) as the scene draws it, without the client around it:
- * the direction between two frames and the pose of a part layout's group (game/kp_part_layout.h), by which a player's
- * own parts also turn.
+ * cl_dircore.h: an entity's direction and part layout (game/kp_entity.h) as the scene draws them, without the client
+ * around it: the direction between two frames and the pose of a part layout's group, by which a player's own parts
+ * also turn.
  *
  * The core has no engine state and calls no engine function; everything a pointer names is borrowed for the call.
- * Angles are in degrees. The share of the pitch a player's own parts turn by is this client's drawing, not the direction
- * extension's contract; a group's pose is the part layout extension's.
+ * Angles are in degrees. The share of the pitch a player's own parts turn by is this client's drawing, not the
+ * extension's contract; a group's pose is the extension's.
  */
 #ifndef CLIENT_CL_DIRCORE_H
 #define CLIENT_CL_DIRCORE_H
@@ -40,7 +40,7 @@ typedef struct
 // (LerpAngle); current's alone when prev has none. False, out untouched, when current has none
 qboolean	CL_DirLerp (const entdir_t *prev, const entdir_t *current, float frac, float out[2]);
 
-// a group's pose on its entity (game/kp_part_layout.h)
+// a group's pose on its entity (game/kp_entity.h)
 typedef struct
 {
 	vec3_t		shift;		// added to the entity's drawn origin and old origin
@@ -48,7 +48,7 @@ typedef struct
 	qboolean	turned;		// the group turns by a direction the entity has (also when that turn comes to none)
 } grouppose_t;
 // the pose of group on an entity drawn with angles and scale (the entity's scale value: 0 normal, the model grown by
-// 1 + scale and lifted 24 * scale) and direction dir ([PITCH], [YAW]; NULL: none), as game/kp_part_layout.h defines it:
+// 1 + scale and lifted 24 * scale) and direction dir ([PITCH], [YAW]; NULL: none), as game/kp_entity.h defines it:
 // shift is k (E (pivot + offset + L) - G (pivot + L)). Angles or a scale that are not finite, or a result that is not,
 // give the entity's pose (no shift, the angles as given, turned false)
 void		CL_DirGroupPose (const vec3_t angles, float scale, const float *dir, const partgroup_t *group,

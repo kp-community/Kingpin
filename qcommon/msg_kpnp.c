@@ -61,7 +61,7 @@ static const kpnp_table_desc msgk_table_descs[] = {MSGK_TABLES (MSGK_TABLE_DESC)
 
 #define	MSGK_NUM_TABLES	((int)MSGK_COUNT (msgk_tables))
 
-// KP_part_layouts (game/kp_part_layout.h): the level's part layouts, entry L layout L's text. It is no configuration
+// KP_part_layouts (game/kp_entity.h): the level's part layouts, entry L layout L's text. It is no configuration
 // string table (first -1), so it is not one of msgk_tables; a level declares it with the entries its layouts take
 static const msgk_table_t msgk_layout_table =
 	{MSGK_T_PART_LAYOUTS, "KP_part_layouts", -1, PL_TABLE_ENTRIES, PL_TEXT_MAX, 0};
@@ -278,14 +278,14 @@ enum
 // kp.entity, at the step protocol 32 sends it but for the angles, which have 16 bits (protocol 32's have 8), so that an
 // entity turning or leaning at speed is drawn smoothly; the origins and the frame as differences from the record's
 // start. alpha is not sent: protocol 32 does not send it either. The fields are ordered by how often a busy server's
-// entities change them, most often first: a record's head is as long as its highest changed field needs (7.2). Three
-// groups follow the others, each declared only on a level whose game library looked its extension up: the entity's
-// direction (game/kp_entity_direction.h, three fields), then its shape (game/kp_entity_shape.h, seven: the kind, then
-// the lengths in eighths, exact), then its part layout number (game/kp_part_layout.h, one); every field before them
-// keeps its number whichever groups a level declares. old_origin comes last, after the groups, and is fresh (8.2): it
-// is sent only in a record that does not start from the client's base (an entity new to the client or back in its
-// view, and a beam whose row sv_kpnpsnap.c marks afresh), so it never lengthens the head of a record from the base. A
-// client takes a staying entity's old origin from its own frame before, a beam's from the record.
+// entities change them, most often first: a record's head is as long as its highest changed field needs (7.2). The
+// entity extension's groups (game/kp_entity.h) follow the others, each declared only on a level whose game library
+// looked the extension up: the direction (three fields), then the shape (seven: the kind, then the lengths in eighths,
+// exact), then the part layout number (one); every field before them keeps its number whichever groups a level
+// declares. old_origin comes last, after the groups, and is fresh (8.2): it is sent only in a record that does not
+// start from the client's base (an entity new to the client or back in its view, and a beam whose row sv_kpnpsnap.c
+// marks afresh), so it never lengthens the head of a record from the base. A client takes a staying entity's old origin
+// from its own frame before, a beam's from the record.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_DELTA, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \

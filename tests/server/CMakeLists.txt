@@ -36,10 +36,12 @@ set_tests_properties(server.diff PROPERTIES LABELS "server;generated;selftest" T
 execute_process(COMMAND ${_svplay} scenario --names OUTPUT_VARIABLE _scenarios COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/svscenes.py")
 string(REPLACE "\n" ";" _scenarios "${_scenarios}")
-# the KPNP scenarios, those of wide movement and wide tables (a level only KPNP clients can play, or a server that cannot serve one
-# for want of KPNP) and those of an entity's part layout (KPNP clients' lines), need a build with libkpnp (cmake/kpnp.cmake)
+# the scenarios of KPNP, of wide movement and of wide tables, which set sv_kpnp themselves
+set(_kpnp_own "(kpnp|wide|tables)_")
+# the scenarios that need a build with libkpnp (cmake/kpnp.cmake): those above, those of an entity's own shape that
+# play a KPNP client (all but entity_shape_p32_off), and those of an entity's part layout (KPNP clients' lines)
 if(NOT KP_KPNP_DIR)
-	list(FILTER _scenarios EXCLUDE REGEX "^((kpnp|wide|tables)_|part_layout)")
+	list(FILTER _scenarios EXCLUDE REGEX "^(${_kpnp_own}|part_layout|entity_shape(_p32|_antilag.*)?$)")
 endif()
 foreach(_scenario IN LISTS _scenarios)
 	if(_scenario)
@@ -59,7 +61,7 @@ set(_kpnp_differ closed_level_refusal closed_level_by_areas closed_level_by_ligh
 	closed_level_change closed_level_change_quiet)
 if(KP_KPNP_DIR)
 	foreach(_scenario IN LISTS _scenarios)
-		if(_scenario AND NOT _scenario MATCHES "^((kpnp|wide|tables)_|entity_shape|part_layout)" AND NOT _scenario IN_LIST _kpnp_differ)
+		if(_scenario AND NOT _scenario MATCHES "^(${_kpnp_own}|entity_shape|part_layout)" AND NOT _scenario IN_LIST _kpnp_differ)
 			add_test(NAME server.scenario.${_scenario}.sv_kpnp
 				COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
 					--out "${CMAKE_CURRENT_BINARY_DIR}/out/scenarios_sv_kpnp" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
