@@ -16,10 +16,10 @@ See the GNU General Public License for more details.
 sv_kpnp.c: the server's side of KPNP, the Kingpin Network Protocol (KP-RFC 0003), through libkpnp. A KPNP client takes a
 client slot as a protocol 32 client does and passes the same tests to get it; its datagrams go to the library, which the
 server feeds with what arrives and polls for what to send. The slot's netchan is set up but never sent. Every game with
-a local client has a server object, whose player plays every level over KPNP through the in-memory loopback (KP-RFC 0003
-4.8). sv_kpnp decides only for other machines: with it 0 (the default) their datagrams never reach the library, and a
-dedicated server has no object; with it 1 a protocol 32 client gets the same bytes as before,
-and the server information gains the key "kpnp".
+a local client has a server object, and its player plays over KPNP through the in-memory loopback (KP-RFC 0003 4.8)
+unless the library refuses a level (SVK_LevelRefused). sv_kpnp decides only for other machines: with it 0 (the
+default) their datagrams never reach the library, and a dedicated server has no object; with it 1 a protocol 32 client
+gets the same bytes as before, and the server information gains the key "kpnp".
 A client that enters the level is spawned as a protocol 32 client is; its input rows and console commands run as
 protocol 32's do, and what the game sends it goes to the library as events and game bytes (SV_ClientUnit). Each frame
 the server stores the world as a tick and sends every client its snapshot (sv_kpnpsnap.c). A new level is sent on the
@@ -999,9 +999,9 @@ static void SVK_Limits (kpnp_limits *l)
 	l->max_manifest = SVK_MANIFEST_MAX;
 }
 
-// the server object, offering wide movement, and the movement modules' extension when the game runs a module;
-// false when it could not be made, with a console line
-static qboolean SVK_Create (void)
+// the server object, offering wide movement, and the movement modules' extension when the game runs a module; remote:
+// other machines may join. False when it could not be made, with a console line
+static qboolean SVK_Create (qboolean remote)
 {
 	kpnp_limits			limits;
 	kpnp_allocator		alloc;
@@ -1022,7 +1022,7 @@ static qboolean SVK_Create (void)
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] != 0, sv_movement->string[0] != 0, &cfg.ext_count);
 
-	Netkpnp_ClockStart (&svk_clock);
+	Netkpnp_ClockStart (&svk_clock, !remote);
 	svk_levels = 0;
 	svk_drain_max = 0;
 	svk_ended_dropped = 0;
@@ -1037,7 +1037,7 @@ void SV_KpnpStart (qboolean local)
 	const qboolean	remote = sv_kpnp->value && maxclients->value > 1;
 
 	svk_remote = false;
-	if ((remote || local) && Netkpnp_Usable () && SVK_Create ())
+	if ((remote || local) && Netkpnp_Usable () && SVK_Create (remote))
 		svk_remote = remote;
 }
 
@@ -1295,8 +1295,9 @@ static void SVK_Movement (kpnp_level_desc *level)
 	}
 }
 
-// whether the client can go on over protocol 32: the level is within protocol 32, and open or the client is local
-static qboolean SVK_P32CanTake (const client_t *cl)
+// whether the client can go on over protocol 32: never on a level beyond protocol 32; on any other level when the
+// level is open or the client is local
+static qboolean SVK_CanPlayP32 (const client_t *cl)
 {
 	return !SV_LevelBeyondP32 () && (SV_LevelOpen () || NET_IsLocalAddress (cl->netchan.remote_address));
 }
@@ -1306,7 +1307,7 @@ static qboolean SVK_P32CanTake (const client_t *cl)
 static void SVK_Restart (client_t *cl)
 {
 	SVK_CloseSlot (cl, KPNP_CLOSE_RESTART);
-	cl->awaiting = true;
+	cl->awaiting_reconnect = true;
 	cl->lastmessage = svs.realtime;
 }
 
@@ -1326,7 +1327,7 @@ static void SVK_LevelRefused (const char *game, const char *map, kpnp_result r)
 	{
 		if (!cl->kpnp.id)
 			continue;
-		if (SVK_P32CanTake (cl))
+		if (SVK_CanPlayP32 (cl))
 			SVK_Restart (cl);
 		else
 			SV_DropClient (cl);
@@ -1396,7 +1397,7 @@ qboolean SV_KpnpServesWide (void)
 
 void SV_KpnpWideLevel (void)
 {
-	if (!svk && !SVK_Create ())
+	if (!svk && !SVK_Create (false))
 		Com_Error (ERR_DROP, "This level %s, and KPNP could not be set up for the local client", SV_BeyondWhy ());
 	if (!dedicated->value && !svk_remote && maxclients->value > 1)
 		Com_Printf ("This level %s: only the host can join (KPNP is off for other machines).\n", SV_BeyondWhy ());
@@ -1651,9 +1652,9 @@ void SV_KpnpFrame (void)
 
 qboolean SV_KpnpDrop (client_t *cl)
 {
-	if (cl->awaiting)		// (its connection was closed at the restart)
+	if (cl->awaiting_reconnect)		// (its connection was closed at the restart)
 	{
-		cl->awaiting = false;
+		cl->awaiting_reconnect = false;
 		return true;
 	}
 	if (!cl->kpnp.id)

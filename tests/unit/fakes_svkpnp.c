@@ -271,8 +271,9 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 	memset (rnd, 0, sizeof(*rnd));
 }
 
-void Netkpnp_ClockStart (netkpnp_clock_t *clock)
+void Netkpnp_ClockStart (netkpnp_clock_t *clock, qboolean in_process)
 {
+	clock->in_process = in_process;
 	clock->last = 0;
 }
 

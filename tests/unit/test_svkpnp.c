@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 // unit tests of what server/sv_kpnp.c does for a KPNP client, against the fake libkpnp of fakes_svkpnp.c: the units of
 // game bytes it sends (their kind, and the ones held until the client's level is sent), the snapshot time an INPUT
-// gives lag compensation, the server object a game makes (SV_KpnpStart) by its local client, sv_kpnp and maxclients,
-// the level the library refuses, which restarts or drops each KPNP client, and the software text of its HELLO
+// gives lag compensation, whether SV_KpnpStart makes the server object (for each local client, sv_kpnp and maxclients),
+// a level the library refuses, which restarts or drops each KPNP client, and the software text of its HELLO
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -447,7 +447,7 @@ static qboolean has_object (void)
 	return fake_requests > before;
 }
 
-// SV_KpnpStart by local client, sv_kpnp and maxclients: whether it makes an object, and what SV_KpnpOn,
+// SV_KpnpStart for each local client, sv_kpnp and maxclients: whether it makes an object, and what SV_KpnpOn,
 // SV_KpnpServesWide and the server information then say
 static void test_start_matrix (void)
 {
@@ -488,8 +488,8 @@ static void test_start_matrix (void)
 	}
 }
 
-// a game's object with sv_kpnp 0 and a second slot: a remote connect request is answered as protocol 32's and never
-// reaches the library, nor does a remote datagram, on an open level too; a loopback request and datagram do
+// a game's object with sv_kpnp 0 and a second slot, on an open level: a remote connect request is answered as
+// protocol 32's and never reaches the library, nor does a remote datagram; a loopback request and datagram do
 static void test_start_remote (void)
 {
 	client_t			*other = &test_clients[1];
@@ -513,8 +513,7 @@ static void test_start_remote (void)
 	TEST_CHECK (fake_requests == 2);
 }
 
-// the level SV_KpnpLevel declares is refused by the fake library, with two KPNP clients in slots 0 (the local one) and
-// 1 (another machine); true when Com_Error raised an error
+// declares a level, which the fake library refuses; true when that raised an error (Com_Error). Call two_clients first
 static qboolean refuse_level (void)
 {
 	static game_export_t	game;
@@ -549,16 +548,16 @@ static void two_clients (void)
 	test_clients[1].netchan.remote_address.ip[0] = 10;
 }
 
-// a level the library refuses on an open level: every KPNP client is closed as a restart and kept, marked as awaiting
-// its reconnect with its time-out started again, none is dropped, and the object is gone; a later wide level makes it
-// again for the local client
+// the library refuses an open level: every KPNP client is closed as a restart and kept, marked as awaiting its
+// reconnect with its time-out started again; none is dropped, and the object is gone. A later wide level makes the
+// object again for the local client
 static void test_refused_open (void)
 {
 	two_clients ();
 	fake_level_wide = false;
 	TEST_CHECK (!refuse_level ());
 	TEST_CHECK (fake_close_count == 2 && fake_close_reason == KPNP_CLOSE_RESTART && fake_drops == 0);
-	TEST_CHECK (test_clients[0].awaiting && test_clients[1].awaiting);
+	TEST_CHECK (test_clients[0].awaiting_reconnect && test_clients[1].awaiting_reconnect);
 	TEST_CHECK (!test_clients[0].kpnp.id && !test_clients[1].kpnp.id);
 	TEST_CHECK (test_clients[0].state == cs_spawned && test_clients[1].state == cs_spawned);
 	TEST_CHECK (test_clients[0].lastmessage == svs.realtime && test_clients[1].lastmessage == svs.realtime);
@@ -568,29 +567,29 @@ static void test_refused_open (void)
 	TEST_CHECK (has_object ());
 }
 
-// on a level closed only by its map, protocol 32 takes back the local client alone: it is restarted and kept, the
-// other is dropped (and closed with the object's shutdown)
+// the library refuses a level closed only by its map: protocol 32 takes back the local client alone. It is restarted
+// and kept; the other is dropped (and closed with the object's shutdown)
 static void test_refused_map (void)
 {
 	two_clients ();
 	fake_level_wide = false;
 	fake_level_closed = true;
 	TEST_CHECK (!refuse_level ());
-	TEST_CHECK (test_clients[0].awaiting && !test_clients[0].kpnp.id && test_clients[0].state == cs_spawned);
-	TEST_CHECK (!test_clients[1].awaiting && test_clients[1].state == cs_zombie && fake_drops == 1);
+	TEST_CHECK (test_clients[0].awaiting_reconnect && !test_clients[0].kpnp.id && test_clients[0].state == cs_spawned);
+	TEST_CHECK (!test_clients[1].awaiting_reconnect && test_clients[1].state == cs_zombie && fake_drops == 1);
 	TEST_CHECK (fake_close_count == 2 && fake_close_reason == KPNP_CLOSE_FINISHED);
 	TEST_CHECK (!has_object ());
 }
 
-// on a level beyond protocol 32 it can take back no one: every client is dropped, the object is gone and the level ends
-// with an error that says why
+// the library refuses a level beyond protocol 32: protocol 32 can take no client, so every client is dropped, the
+// object is gone and the level ends with an error that says why
 static void test_refused_beyond (void)
 {
 	two_clients ();
 	fake_level_wide = true;
 	TEST_CHECK (refuse_level ());
 	TEST_CHECK (fake_error_code == ERR_DROP && strstr (fake_error_text, "uses wide movement"));
-	TEST_CHECK (fake_drops == 2 && !test_clients[0].awaiting && !test_clients[1].awaiting);
+	TEST_CHECK (fake_drops == 2 && !test_clients[0].awaiting_reconnect && !test_clients[1].awaiting_reconnect);
 	TEST_CHECK (test_clients[0].state == cs_zombie && test_clients[1].state == cs_zombie);
 	TEST_CHECK (!has_object ());
 }

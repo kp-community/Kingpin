@@ -151,6 +151,7 @@ static qboolean CLK_Create (void)
 	kpnp_random				rnd;
 	kpnp_proto_ver			version = kpnp_proto_ver_of (CLK_VERSION);
 	kpnp_result				r;
+	netadr_t				server;
 
 	if (!Netkpnp_Usable ())
 		return false;
@@ -182,7 +183,7 @@ static qboolean CLK_Create (void)
 		return false;
 	}
 	clk.rate = limits.rate.v;
-	Netkpnp_ClockStart (&clk.clock);
+	Netkpnp_ClockStart (&clk.clock, NET_StringToAdr (cls.servername, &server) && NET_IsLocalAddress (server));
 	return true;
 }
 

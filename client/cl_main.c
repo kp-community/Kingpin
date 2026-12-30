@@ -292,7 +292,8 @@ static qboolean CL_RecordKpnp (void)
 	{
 		Com_Printf ("recording to %s.\n", name);
 		Com_Printf ("This is a KPNP demo, which the original game cannot play.\n"
-			"For a .dm2: set cl_kpnp 0 (KPNP off, online too), then map, load or connect.\n");
+			"To record a .dm2 instead, set cl_kpnp 0, then start a map, load a save or connect again.\n"
+			"cl_kpnp 0 turns KPNP off for online games too.\n");
 	}
 	return true;
 }

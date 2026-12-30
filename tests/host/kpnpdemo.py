@@ -206,9 +206,9 @@ def max_tick(group: cldiff.Group) -> int:
 
 
 def aligned(live: cldiff.Log, demo: cldiff.Log, skip: int) -> tuple[cldiff.Log, cldiff.Log] | None:
-    """the two logs' frames from the demo's frame skip + 1 to its last. The live log's frames are found by the demo's first
-    frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked at.
-    None: no such frames"""
+    """the two logs' frames from the demo's frame skip + 1 to its last. The live log's frames are found by the demo's
+    first frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked
+    at. None: no such frames"""
     a = [g for g in live.groups if g.frame is not None]
     b = [g for g in demo.groups if g.frame is not None]
     key = [g.frame for g in b[:ALIGN]]
@@ -218,8 +218,8 @@ def aligned(live: cldiff.Log, demo: cldiff.Log, skip: int) -> tuple[cldiff.Log, 
     if start is None or len(a) - start < len(b):
         return None
     a = a[start : start + len(b)]
-    # the live log takes a level's declarations in over several frames, the demo's all at once: those frames are left
-    # out of both
+    # the demo's first skip frames are left out of both logs, and so are the frames after a change of level: the live
+    # log takes a level's declarations in over several frames, the demo's all at once
     drop = set(range(skip))
     for i in range(1, len(b)):
         if b[i].frame < b[i - 1].frame:  # type: ignore[operator]

@@ -397,7 +397,8 @@ static void SV_ReconnectLocal (void)
 	MSG_WriteByte (&msg, svc_reconnect);
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{
-		if (cl->state < cs_connected || cl->kpnp.id || cl->awaiting || !NET_IsLocalAddress (cl->netchan.remote_address))
+		if (cl->state < cs_connected || cl->kpnp.id || cl->awaiting_reconnect
+			|| !NET_IsLocalAddress (cl->netchan.remote_address))
 			continue;
 		if (svs.game_features & GMF_WANT_ALL_DISCONNECTS)
 			cl->edict->client->ping = -1;
@@ -1115,7 +1116,7 @@ void SV_ReadPackets (void)
 		// check for packets from connected clients
 		for (i=0, cl=svs.clients ; i<maxclients->value ; i++,cl++)
 		{
-			if (cl->state == cs_free || cl->kpnp.id || cl->awaiting)
+			if (cl->state == cs_free || cl->kpnp.id || cl->awaiting_reconnect)
 				continue;
 			if (!NET_CompareBaseAdr (net_from, cl->netchan.remote_address))
 				continue;
@@ -1691,12 +1692,12 @@ void SV_FinalMessage (char *message, qboolean reconnect)
 	// stagger the packets to crutch operating system limited buffers
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected && !cl->kpnp.id && !cl->awaiting)
+		if (cl->state >= cs_connected && !cl->kpnp.id && !cl->awaiting_reconnect)
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected && !cl->kpnp.id && !cl->awaiting)
+		if (cl->state >= cs_connected && !cl->kpnp.id && !cl->awaiting_reconnect)
 		{
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);

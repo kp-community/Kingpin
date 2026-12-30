@@ -196,13 +196,13 @@ def in_flight(events: list[twinstats.Event]) -> tuple[dict[str, int], list[str]]
     return {c: sent[c] - got[c] for c in sorted(set(sent) & set(got))}, sorted(set(sent) ^ set(got))
 
 
-def loss_problems(unsent: dict[str, int], one_sided: list[str]) -> list[str]:
+def loss_problems(unread: dict[str, int], one_sided: list[str]) -> list[str]:
     """the connections whose datagrams sent and received differ by more than IN_FLIGHT, or only one side logged
     (in_flight's answer)"""
     problems = [f"connection {c}: only one side logged its close" for c in one_sided]
     return problems + [
         f"connection {c}: {n} datagrams the client did not receive"
-        for c, n in unsent.items()
+        for c, n in unread.items()
         if not 0 <= n <= IN_FLIGHT
     ]
 
@@ -226,11 +226,11 @@ class Result:
         self.places, self.problems = read_log(out / "console.log") if (out / "console.log").is_file() else ({}, [])
         self.tail = read_tail(out / "digest.txt") if (out / "digest.txt").is_file() else ""
         events = twinstats.events_in(out)
-        unsent, one_sided = in_flight(events)
-        self.problems += loss_problems(unsent, one_sided)
+        unread, one_sided = in_flight(events)
+        self.problems += loss_problems(unread, one_sided)
         self.begins = begin_lines(events)
         self.connections = sum(1 for ev, k in events if ev == "kpnp.closed" and "client" in k)
-        self.unread = list(unsent.values())  # each connection's datagrams sent and not received
+        self.unread = list(unread.values())  # each connection's datagrams sent and not received
 
     def lines(self) -> list[str]:
         return [f"{self.name} place {k}={v}" for k, v in self.places.items()] + [f"{self.name} tail {self.tail}"]

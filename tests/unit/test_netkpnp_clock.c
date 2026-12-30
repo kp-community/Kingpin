@@ -34,6 +34,7 @@ See the GNU General Public License for more details.
 //   P13 Netkpnp_Now        fixedtime, a frame         com_fixed_ms 10 on: 10 ms, two clocks same fixed_frame
 //   P14 Netkpnp_Now        fixedtime on, then off     no jump at either change; real steps full  fixed_switch
 //   P15 Netkpnp_Now        fixedtime, a long frame    com_fixed_ms 5000 on: a second             fixed_long
+//   P16 Netkpnp_Now        fixedtime, remote peer     curtime 250 ms on, a frame: 250 ms         fixed_remote
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -55,7 +56,7 @@ static void setup (uint64_t now, int start)
 {
 	Fake_Reset ();
 	curtime = start;
-	Netkpnp_ClockStart (&test_clock);
+	Netkpnp_ClockStart (&test_clock, true);
 	test_clock.now = now;
 	test_start = test_clock.last;
 }
@@ -175,7 +176,7 @@ static void test_fixed_frame (void)
 	netkpnp_clock_t	other;
 
 	setup (0, 0);
-	Netkpnp_ClockStart (&other);
+	Netkpnp_ClockStart (&other, true);
 	other.now = 0;
 	fixedtime->value = 10;
 	com_fixed_ms += 10;
@@ -204,6 +205,20 @@ static void test_fixed_long (void)
 	TEST_CHECK (step (0) == SECOND_US);
 }
 
+// a clock with a peer on another machine counts real time under fixedtime too: KPNP's time-outs and pacing need it
+static void test_fixed_remote (void)
+{
+	netkpnp_clock_t	remote;
+
+	setup (0, 0);
+	Netkpnp_ClockStart (&remote, false);
+	remote.now = 0;
+	fixedtime->value = 10;
+	com_fixed_ms += 10;
+	curtime = 250;
+	TEST_CHECK (Netkpnp_Now (&remote).v == 250000);
+}
+
 TEST_LIST = {
 	{ "step_none", test_step_none },
 	{ "step_under", test_step_under },
@@ -220,5 +235,6 @@ TEST_LIST = {
 	{ "fixed_frame", test_fixed_frame },
 	{ "fixed_switch", test_fixed_switch },
 	{ "fixed_long", test_fixed_long },
+	{ "fixed_remote", test_fixed_remote },
 	{ NULL, NULL }
 };

@@ -48,7 +48,7 @@ cvar_t	*log_stats;
 cvar_t	*developer;
 cvar_t	*timescale;
 cvar_t	*fixedtime;
-unsigned	com_fixed_ms;		// the game time of the frames run under fixedtime
+unsigned	com_fixed_ms;		// the game time, in milliseconds, of all the frames run under fixedtime
 static cvar_t	*logfile_active;	// 1 = buffer log, 2 = flush after each print
 cvar_t	*showtrace;
 cvar_t	*dedicated;

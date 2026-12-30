@@ -174,13 +174,12 @@ def play(kind: str, side: str, a: argparse.Namespace) -> Path | None:
 
 
 def symbolised(log: cldiff.Log) -> cldiff.Log:
-    """the log with two things of a KPNP connection's datagrams as symbols: the connection's identifier (a random
-    value the library picks for each connection: in the server's answer and in the first five bytes of every datagram),
-    and the acknowledgement delay of the header (byte 13 of a datagram that has the acknowledgement fields), the
-    milliseconds the sender held back what it acknowledges. The library paces a remote connection to the rate its peer
-    states and a local one not at all (KP-RFC 0003 4.8): the last datagram of the connection's first burst leaves a
-    millisecond later for the remote client, so the acknowledgement delays that follow are a millisecond longer. The
-    bytes of every other field, and every datagram's length, are compared."""
+    """the log with two values of a KPNP connection's datagrams zeroed: the connection's identifier (in the server's
+    answer and in bytes 1 to 4 of every datagram) and the header's acknowledgement delay (byte ACK_DELAY). The bytes
+    of every other field, and every datagram's length, are compared."""
+    # The library picks the identifier at random for each connection. It paces a remote connection to the rate its
+    # peer states and a local one not at all (KP-RFC 0003 4.8): the last datagram of the first burst leaves a
+    # millisecond later for the remote client, so the acknowledgement delays that follow are a millisecond longer.
     wire = [x for g in log.groups for x in g.wire]
     cid = next((m[1] for x in wire if (m := CID.search(x))), "")
 

@@ -4871,8 +4871,8 @@ def kpnp_part_int_max() -> Scene:
 
 # ---- the local game over KPNP: single player and a listen server's host, whatever sv_kpnp says ----
 # The local player plays every level over KPNP through the in-memory loopback, from the game's first level; only a
-# cinematic (no game library runs) and a level the library refuses go back to protocol 32. No twin: the protocol 32
-# twin of these scenes is the local twin's (play.py localtwin).
+# cinematic (no game library runs) and a level the library refuses go back to protocol 32. These scenes have no
+# twin: the local twin (play.py localtwin) compares the two protocols in a local game on the classic scenes.
 
 CLOSED_TIMEOUT = r"ev=kpnp\.closed .*cause=timeout"  # a connection given up for silence
 # a mark at the place the player was put (64, 128): the client's line and the server's, and a mark anywhere else
@@ -5005,8 +5005,8 @@ def kpnp_local_stall() -> Scene:
 
 @scene
 def kpnp_local_demo() -> Scene:
-    """Single player: record writes a KPNP demo (demos/kld.kpnp) and says so, with the two lines that say the original
-    game cannot play it and how to get a .dm2; stop ends it. kpnpdemo.py records the scene again after that stop and
+    """Single player: record writes a KPNP demo (demos/kld.kpnp) and says so, with the lines that say the original game
+    cannot play it and how to record a .dm2; stop ends it. kpnpdemo.py records the scene again after that stop and
     plays the recording against the live play: a box glides and the player walks. Nothing is stuffed: a KPNP demo's
     playback does not run the server's stuffed text, so a stuffed setting would make it differ from the live play."""
     s = new_local(kpnp_local_demo, frames=400)
@@ -5019,7 +5019,8 @@ def kpnp_local_demo() -> Scene:
         s.cl(frame, command)
     s.prints += [
         "This is a KPNP demo, which the original game cannot play.",
-        "For a .dm2: set cl_kpnp 0 (KPNP off, online too), then map, load or connect.",
+        "To record a .dm2 instead, set cl_kpnp 0, then start a map, load a save or connect again.",
+        "cl_kpnp 0 turns KPNP off for online games too.",
     ]
     s.log += [r'ev=print msg="recording to \S*demos/kld\.kpnp\."', r"ev=demo\.record file=\S*kld\.kpnp"]
     return s

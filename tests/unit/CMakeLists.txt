@@ -124,7 +124,7 @@ if(KP_KPNP_DIR)
 	target_include_directories(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_compile_definitions(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_COMPILE_DEFINITIONS>)
 	add_dependencies(test_svkpnp kp_buildid)		# kp_build.h holds the release the build reads from qcommon.h
-	# KPNP's clock in the engine's own net_kpnp.c, which does not count the time the process was blocked
+	# the KPNP clock of qcommon/net_kpnp.c: a step counts at most a second, and under fixedtime the frames' game time
 	kp_unit_test(netkpnp_clock ../../qcommon/net_kpnp.c)
 	target_link_libraries(test_netkpnp_clock PRIVATE ${KP_KPNP_LIBRARIES})
 endif()
