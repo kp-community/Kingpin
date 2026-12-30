@@ -44,8 +44,7 @@ typedef struct
 	char		*fragment;				// the pass prelude and the module's text
 	int			(*PassDrawing) (void *user, const kppostframe_t *frame, kppostvalues_t *values);
 	void		*user;
-	glprog_t	program;				// built at the pass's first run
-	qboolean	built;
+	glprog_t	program;				// built at the pass's first run: id 0 until then
 	qboolean	removed;				// goes when the stage running now has run
 	qboolean	running;				// draws in the stage running now
 	int			u_area, u_window, u_params;
@@ -316,11 +315,10 @@ static qboolean PostPass_Build (postpass_t *pass)
 	char		sampler[16];
 	int			i;
 
-	if (pass->built)
+	if (program->id)
 		return true;
 	if (!GLP_Build330 (program, pass->name, glsl_post_pass_vert, pass->fragment, NULL))
 		return false;
-	pass->built = true;
 	pass->u_area = GLP_Uniform (program, "kp_Area");
 	pass->u_window = GLP_Uniform (program, "kp_PostWindow");
 	pass->u_params = GLP_Uniform (program, "kp_Params");
