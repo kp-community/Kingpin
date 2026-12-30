@@ -215,7 +215,8 @@ void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, in
 	if (!va->known)
 		Reset_Arrays (va);
 	Apply_Attribs (va);
-	GLF_Commit ();
+	if (GLP_CurrentIs330 ())
+		GLF_Commit ();
 	GLP_CommitModel ();
 	if (ibo)
 		GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, ibo->id);

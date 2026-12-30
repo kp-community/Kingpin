@@ -335,6 +335,7 @@ void  GLP_Free (glprog_t *p);
 void  GLP_FreeAll (void);
 void  GLP_UseId (unsigned id);						// restore an id from GLP_Current ((unsigned)-1 = 0)
 unsigned GLP_Current (void);							// program id the cache believes is bound (0 = none), (unsigned)-1 if unknown
+qboolean GLP_CurrentIs330 (void);						// the bound program was made by GLP_Build330, so it reads the frame block
 void  GLP_InvalidateCache (void);						// after state was changed behind the layer's back
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
@@ -363,9 +364,9 @@ typedef struct { const glvattr_t *attrs; int num_attrs; int stride; } glvformat_
 void GLV_BindBuffer (GLenum target, unsigned id);							// cached per target
 void GLV_SetStream  (const glvformat_t *fmt, const glbuf_t *vbo, int base_offset);	// records one stream of the next draw; several per draw (frame / oldframe / static)
 void GLV_Draw       (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, int index_offset);
-																			// draws (ibo NULL: glDrawArrays from index_offset) after committing
-																			// the frame block and kp_Model, from the layer's vertex array or,
-																			// inside a bracket, vertex array 0
+																			// draws (ibo NULL: glDrawArrays from index_offset) from the layer's
+																			// vertex array or, inside a bracket, vertex array 0; a GLSL 3.30
+																			// program gets the frame block and kp_Model committed first
 void GLV_Reset      (void);													// no arrays, no buffers, no program
 void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array
 void GLV_Invalidate (void);													// forget what is bound (after code changed it behind our back)

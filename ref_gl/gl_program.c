@@ -386,6 +386,11 @@ unsigned GLP_Current (void)
 	return cur_program;
 }
 
+qboolean GLP_CurrentIs330 (void)
+{
+	return cur_glprog && cur_glprog->glsl330;
+}
+
 void GLP_InvalidateCache (void)
 {
 	cur_program = (unsigned) -1;
