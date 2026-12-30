@@ -1,0 +1,353 @@
+cm.strace.point_trace_position_test 0 load ok checksum=1852309126
+cm.strace.point_trace_position_test 1 strace ss=1 as=1 fr=00000000 end=43a00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_position_test 2 strace ss=1 as=1 fr=00000000 end=43800000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_position_test 3 strace ss=0 as=0 fr=3f800000 end=437ff800,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_position_test 4 strace ss=0 as=0 fr=3f800000 end=c3a00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_position_test 5 strace ss=1 as=1 fr=00000000 end=c3a00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=80020 ent=0
+cm.strace.point_trace_position_test 6 strace ss=0 as=0 fr=3f800000 end=00000000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_position_test 7 strace ss=0 as=0 fr=3f800000 end=00000000,00000000,c42f0000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_position_test 8 strace ss=1 as=1 fr=00000000 end=00000000,00000000,c4070000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_point_sweep 0 load ok checksum=1852309126
+cm.strace.point_trace_point_sweep 1 strace ss=0 as=0 fr=3e7fe000 end=437ff800,41800000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_point_sweep 2 strace ss=0 as=0 fr=3e7fe000 end=437ff800,c2002000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_long_sweep 0 load ok checksum=1852309126
+cm.strace.point_trace_long_sweep 1 strace ss=0 as=0 fr=3ddff000 end=c3c00400,00000000,00000000 pn=bf800000,00000000,00000000 pd=43c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/w_nx" sf=0 sv=0 ct=80020 ent=0
+cm.strace.point_trace_long_sweep 2 strace ss=0 as=0 fr=3e87fc00 end=c3600800,00000000,00000000 pn=bf800000,00000000,00000000 pd=43600000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/l_nx" sf=0 sv=0 ct=20000001 ent=0
+cm.strace.point_trace_long_sweep 3 strace ss=0 as=0 fr=3f800000 end=41800000,42c80000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_empty_space 0 load ok checksum=1852309126
+cm.strace.point_trace_empty_space 1 strace ss=0 as=0 fr=3f800000 end=41800000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_empty_space 2 strace ss=0 as=0 fr=3f800000 end=c1000000,41000000,43c80000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_into_brush 0 load ok checksum=1852309126
+cm.strace.point_trace_into_brush 1 strace ss=0 as=0 fr=3effe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_out_of_brush 0 load ok checksum=1852309126
+cm.strace.point_trace_out_of_brush 1 strace ss=1 as=0 fr=3f800000 end=43e00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_inside_brush 0 load ok checksum=1852309126
+cm.strace.point_trace_inside_brush 1 strace ss=1 as=1 fr=3f800000 end=43aa0000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_start_inside_hit_other 0 load ok checksum=1852309126
+cm.strace.point_trace_start_inside_hit_other 1 strace ss=1 as=0 fr=3e2ff000 end=42fff000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/a_nx" sf=0 sv=0 ct=80 ent=0
+cm.strace.point_trace_void 0 load ok checksum=1852309126
+cm.strace.point_trace_void 1 strace ss=0 as=0 fr=3efff000 end=00000000,00000000,c4100200 pn=00000000,00000000,bf800000 pd=44100000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/fl_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_void 2 strace ss=0 as=0 fr=3efff000 end=c4100200,00000000,00000000 pn=bf800000,00000000,00000000 pd=44100000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/wnx_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_face_nx 0 load ok checksum=1852309126
+cm.strace.point_trace_face_nx 1 strace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_face_px 0 load ok checksum=1852309126
+cm.strace.point_trace_face_px 1 strace ss=0 as=0 fr=3e7fe000 end=43c00400,00000000,00000000 pn=3f800000,00000000,00000000 pd=43c00000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/s_px" sf=800000 sv=7 ct=1 ent=0
+cm.strace.point_trace_face_ny 0 load ok checksum=1852309126
+cm.strace.point_trace_face_ny 1 strace ss=0 as=0 fr=3efff000 end=43a00000,c2801000,00000000 pn=00000000,bf800000,00000000 pd=42800000 pt=1 ps=2 pr=0000:0:0:0000 sn="t2/s_ny" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_face_py 0 load ok checksum=1852309126
+cm.strace.point_trace_face_py 1 strace ss=0 as=0 fr=3efff000 end=43a00000,42801000,00000000 pn=00000000,3f800000,00000000 pd=42800000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/s_py" sf=400 sv=100 ct=1 ent=0
+cm.strace.point_trace_face_nz 0 load ok checksum=1852309126
+cm.strace.point_trace_face_nz 1 strace ss=0 as=0 fr=3efff000 end=43a00000,00000000,c2801000 pn=00000000,00000000,bf800000 pd=42800000 pt=2 ps=4 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_face_pz 0 load ok checksum=1852309126
+cm.strace.point_trace_face_pz 1 strace ss=0 as=0 fr=3efff000 end=43a00000,00000000,42801000 pn=00000000,00000000,3f800000 pd=42800000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/s_pz" sf=800400 sv=3 ct=1 ent=0
+cm.strace.point_trace_oblique 0 load ok checksum=1852309126
+cm.strace.point_trace_oblique 1 strace ss=0 as=0 fr=3e7fe000 end=437ff800,c2002000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_oblique 2 strace ss=0 as=0 fr=3e7fe000 end=437ff800,c1c02800,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_leaf_matches_brush_does_not 0 load ok checksum=1852309126
+cm.strace.point_trace_leaf_matches_brush_does_not 1 strace ss=0 as=0 fr=3f800000 end=43400000,43b00000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_leaf_matches_brush_does_not 2 strace ss=0 as=0 fr=3e7fe000 end=bd000000,43b00000,00000000 pn=bf800000,00000000,00000000 pd=00000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/q2_nx" sf=0 sv=0 ct=10000 ent=0
+cm.strace.point_trace_contents_bits 0 load ok checksum=1852309126
+cm.strace.point_trace_contents_bits 1 strace ss=0 as=0 fr=3d7f8000 end=c3600800,00000000,00000000 pn=bf800000,00000000,00000000 pd=43600000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/l_nx" sf=0 sv=0 ct=20000001 ent=0
+cm.strace.point_trace_contents_bits 2 strace ss=0 as=0 fr=3e7fe000 end=c3c00400,00000000,00000000 pn=bf800000,00000000,00000000 pd=43c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/w_nx" sf=0 sv=0 ct=80020 ent=0
+cm.strace.point_trace_contents_bits 3 strace ss=0 as=0 fr=3dffc000 end=41ffc000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c2000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/x_nx" sf=0 sv=0 ct=80000001 ent=0
+cm.strace.point_trace_masks 0 load ok checksum=1852309126
+cm.strace.point_trace_masks 1 strace ss=0 as=0 fr=3d7fe000 end=c3000800,00000000,00000000 pn=bf800000,00000000,00000000 pd=43000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/p_nx" sf=0 sv=0 ct=10000 ent=0
+cm.strace.point_trace_masks 2 strace ss=0 as=0 fr=3dfff000 end=c2801000,00000000,00000000 pn=bf800000,00000000,00000000 pd=42800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/m_nx" sf=0 sv=0 ct=20000 ent=0
+cm.strace.point_trace_masks 3 strace ss=0 as=0 fr=3e5ff800 end=41ffc000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c2000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/x_nx" sf=0 sv=0 ct=80000001 ent=0
+cm.strace.point_trace_masks 4 strace ss=0 as=0 fr=3e5ff800 end=41ffc000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c2000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/x_nx" sf=0 sv=0 ct=80000001 ent=0
+cm.strace.point_trace_masks 5 strace ss=0 as=0 fr=3e5ff800 end=41ffc000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c2000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/x_nx" sf=0 sv=0 ct=80000001 ent=0
+cm.strace.point_trace_masks 6 strace ss=0 as=0 fr=3d7fe000 end=c3000800,00000000,00000000 pn=bf800000,00000000,00000000 pd=43000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/p_nx" sf=0 sv=0 ct=10000 ent=0
+cm.strace.point_trace_masks 7 strace ss=0 as=0 fr=3ddff000 end=c3c00400,00000000,00000000 pn=bf800000,00000000,00000000 pd=43c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/w_nx" sf=0 sv=0 ct=80020 ent=0
+cm.strace.point_trace_masks 8 strace ss=0 as=0 fr=3f800000 end=44500000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_alpha 0 load ok checksum=1852309126
+cm.strace.point_trace_alpha 1 strace ss=0 as=0 fr=3f1bf800 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_alpha 2 strace ss=0 as=0 fr=3f1bf800 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_alpha 3 strace ss=0 as=0 fr=3ddfc000 end=42fff000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/a_nx" sf=0 sv=0 ct=80 ent=0
+cm.strace.point_trace_alpha 4 strace ss=0 as=0 fr=3ddfc000 end=42fff000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/a_nx" sf=0 sv=0 ct=80 ent=0
+cm.strace.point_trace_surfaces 0 load ok checksum=1852309126
+cm.strace.point_trace_surfaces 1 strace ss=0 as=0 fr=3e7fe000 end=43c00400,42000000,42000000 pn=3f800000,00000000,00000000 pd=43c00000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/s_px" sf=800000 sv=7 ct=1 ent=0
+cm.strace.point_trace_surfaces 2 strace ss=0 as=0 fr=3e7fe000 end=437ff800,c2000000,42000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_surfaces 3 strace ss=0 as=0 fr=3efff000 end=43900000,42801000,c1800000 pn=00000000,3f800000,00000000 pd=42800000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/s_py" sf=400 sv=100 ct=1 ent=0
+cm.strace.point_trace_surfaces 4 strace ss=0 as=0 fr=3efff000 end=43b00000,c1800000,42801000 pn=00000000,00000000,3f800000 pd=42800000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/s_pz" sf=800400 sv=3 ct=1 ent=0
+cm.strace.point_trace_surfaces 5 strace ss=0 as=0 fr=3efff000 end=43b00000,c1800000,c2801000 pn=00000000,00000000,bf800000 pd=42800000 pt=2 ps=4 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_surfaces 6 strace ss=0 as=0 fr=3e7fe000 end=c2002000,43200000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/n_nx_aaaaaaa" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_surfaces 7 strace ss=0 as=0 fr=3efff000 end=42002000,43200000,00000000 pn=3f800000,00000000,00000000 pd=42000000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/n_px_aaaaaaa" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_surfaces 8 strace ss=0 as=0 fr=3e7fe000 end=c1000000,42fff000,00000000 pn=00000000,bf800000,00000000 pd=c3000000 pt=1 ps=2 pr=0000:0:0:0000 sn="t2/n_ny_aaaaaaa" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_surfaces 9 strace ss=0 as=0 fr=3efff000 end=c1000000,43400800,00000000 pn=00000000,3f800000,00000000 pd=43400000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/n_py_aaaaaaa" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_head_world 0 load ok checksum=1852309126
+cm.strace.point_trace_head_world 1 strace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_head_world 2 strace ss=0 as=0 fr=3f800000 end=41800000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_head_model 0 load ok checksum=1852309126
+cm.strace.point_trace_head_model 1 strace ss=0 as=0 fr=3e7fe000 end=c2002000,00000000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_head_model 2 strace ss=0 as=0 fr=3e5fe000 end=00000000,41008000,00000000 pn=00000000,3f800000,00000000 pd=41000000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/d_py" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_head_model 3 strace ss=0 as=0 fr=3f800000 end=43200000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_head_model 4 strace ss=0 as=0 fr=3ebfe000 end=c1804000,00000000,00000000 pn=bf800000,00000000,00000000 pd=41800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/c_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_very_short 0 load ok checksum=1852309126
+cm.strace.point_trace_very_short 1 strace ss=0 as=0 fr=00000000 end=437ffc00,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_very_short 2 strace ss=0 as=0 fr=3f800000 end=43800000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_start_on_face 0 load ok checksum=1852309126
+cm.strace.point_trace_start_on_face 1 strace ss=1 as=1 fr=3f800000 end=43a00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_start_on_face 2 strace ss=1 as=0 fr=3f800000 end=43400000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_start_on_face 3 strace ss=1 as=1 fr=3f800000 end=43800000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_start_near_face 0 load ok checksum=1852309126
+cm.strace.point_trace_start_near_face 1 strace ss=0 as=0 fr=00000000 end=437ffc00,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_start_near_face 2 strace ss=0 as=0 fr=3a000000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_grazing 0 load ok checksum=1852309126
+cm.strace.point_trace_grazing 1 strace ss=1 as=1 fr=3f800000 end=43800000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_grazing 2 strace ss=0 as=0 fr=3f800000 end=437ffc00,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_grazing 3 strace ss=0 as=0 fr=3f800000 end=437f0000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_edge_corner 0 load ok checksum=1852309126
+cm.strace.point_trace_edge_corner 1 strace ss=0 as=0 fr=3effe000 end=437ff800,c2801000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_edge_corner 2 strace ss=0 as=0 fr=3effe000 end=437ff800,c2801000,c2801000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.point_trace_corner_miss 0 load ok checksum=1852309126
+cm.strace.point_trace_corner_miss 1 strace ss=0 as=0 fr=3f800000 end=43a00000,c3380000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_corner_miss_in_leaf 0 load ok checksum=1852309126
+cm.strace.point_trace_corner_miss_in_leaf 1 strace ss=0 as=0 fr=3effe000 end=41ffc000,43c00400,00000000 pn=00000000,3f800000,00000000 pd=43c00000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/q2_py" sf=0 sv=0 ct=10000 ent=0
+cm.strace.point_trace_node_planes 0 load ok checksum=1852309126
+cm.strace.point_trace_node_planes 1 strace ss=0 as=0 fr=3f800000 end=437a0000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_hit_at_zero 0 load ok checksum=1852309126
+cm.strace.point_trace_hit_at_zero 1 strace ss=0 as=0 fr=00000000 end=bc800000,43900000,00000000 pn=bf800000,00000000,00000000 pd=00000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/q1_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_hit_at_zero 2 strace ss=0 as=0 fr=00000000 end=42000000,43a00200,00000000 pn=00000000,3f800000,00000000 pd=43a00000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/q1_py" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_shallow_entry 0 load ok checksum=1852309126
+cm.strace.point_trace_shallow_entry 1 strace ss=0 as=0 fr=3f800000 end=43800100,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_shallow_entry 2 strace ss=0 as=0 fr=3f800000 end=437ffe00,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_shallow_entry 3 strace ss=1 as=1 fr=00000000 end=43800100,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_box_hull 0 load ok checksum=1852309126
+cm.strace.point_trace_box_hull 1 box head=116
+cm.strace.point_trace_box_hull 2 strace ss=0 as=0 fr=3ebfe000 end=c1804000,00000000,00000000 pn=bf800000,00000000,00000000 pd=41800000 pt=3 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.point_trace_box_hull 3 strace ss=0 as=0 fr=3ebfe000 end=41804000,00000000,00000000 pn=3f800000,00000000,00000000 pd=41800000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.point_trace_box_hull 4 strace ss=0 as=0 fr=3ebfe000 end=00000000,c1804000,00000000 pn=00000000,bf800000,00000000 pd=41800000 pt=4 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.point_trace_box_hull 5 strace ss=0 as=0 fr=3ebfe000 end=00000000,00000000,c1804000 pn=00000000,00000000,bf800000 pd=41800000 pt=5 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.point_trace_box_hull 6 strace ss=0 as=0 fr=3f800000 end=42800000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_trace_box_hull 7 strace ss=1 as=1 fr=00000000 end=00000000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.point_hb_head_node 0 load ok checksum=1852309126
+cm.strace.point_hb_head_node 1 box head=116
+cm.strace.point_hb_head_node 2 strace ss=0 as=0 fr=3e7fc000 end=c2002000,00000000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=3 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.point_trace_head_leaf 0 load ok checksum=1852309126
+cm.strace.point_trace_head_leaf 1 strace ss=0 as=0 fr=3ebfe000 end=c1804000,00000000,00000000 pn=bf800000,00000000,00000000 pd=41800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/c_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_head_leaf 2 strace ss=1 as=1 fr=00000000 end=00000000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_trace_head_leaf 3 strace ss=0 as=0 fr=3f800000 end=00000000,00000000,42200000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_bl_position_test_heads 0 load ok checksum=1852309126
+cm.strace.point_bl_position_test_heads 1 strace ss=1 as=1 fr=00000000 end=00000000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_bl_position_test_heads 2 strace ss=0 as=0 fr=3f800000 end=42c80000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.point_bl_position_test_heads 3 strace ss=1 as=1 fr=00000000 end=00000000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.point_bl_position_test_heads 4 strace ss=0 as=0 fr=3f800000 end=42c80000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.axial_faces 0 load ok checksum=1852309126
+cm.strace.axial_faces 1 trace ss=0 as=0 fr=3e3fe000 end=436ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.axial_faces 2 strace ss=0 as=0 fr=3e3fe000 end=436ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.axial_faces 3 trace ss=0 as=0 fr=3edfe000 end=43a00000,00000000,42901000 pn=00000000,00000000,3f800000 pd=42800000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/s_pz" sf=800400 sv=3 ct=1 ent=0
+cm.strace.axial_faces 4 strace ss=0 as=0 fr=3edfe000 end=43a00000,00000000,42901000 pn=00000000,00000000,3f800000 pd=42800000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/s_pz" sf=800400 sv=3 ct=1 ent=0
+cm.strace.axial_faces 5 trace ss=0 as=0 fr=3f27f000 end=43a00000,42981000,00000000 pn=00000000,3f800000,00000000 pd=42800000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/s_py" sf=400 sv=100 ct=1 ent=0
+cm.strace.axial_faces 6 strace ss=0 as=0 fr=3f27f000 end=43a00000,42981000,00000000 pn=00000000,3f800000,00000000 pd=42800000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/s_py" sf=400 sv=100 ct=1 ent=0
+cm.strace.axial_faces 7 trace ss=0 as=0 fr=3f2ff000 end=43a00000,00000000,c2901000 pn=00000000,00000000,bf800000 pd=42800000 pt=2 ps=4 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.axial_faces 8 strace ss=0 as=0 fr=3f2ff000 end=43a00000,00000000,c2901000 pn=00000000,00000000,bf800000 pd=42800000 pt=2 ps=4 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.axial_faces 9 trace ss=0 as=0 fr=00000000 end=43c40200,00000000,00000000 pn=3f800000,00000000,00000000 pd=43c00000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/s_px" sf=800000 sv=7 ct=1 ent=0
+cm.strace.axial_faces 10 strace ss=0 as=0 fr=00000000 end=43c40200,00000000,00000000 pn=3f800000,00000000,00000000 pd=43c00000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/s_px" sf=800000 sv=7 ct=1 ent=0
+cm.strace.slope_face 0 load ok checksum=1233600894
+cm.strace.slope_face 1 strace ss=0 as=0 fr=3ed6d70a end=42800000,00000000,42682800 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.strace.slope_face 2 strace ss=0 as=0 fr=3ea3a3d6 end=42800000,00000000,42881400 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.strace.ramp_crest 0 load ok checksum=1179139008
+cm.strace.ramp_crest 1 strace ss=0 as=0 fr=3f800000 end=431b299a,00000000,42fce666 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.ramp_crest 2 strace ss=0 as=0 fr=3f800000 end=43164000,00000000,43050000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.ramp_crest 3 strace ss=0 as=0 fr=3f181865 end=42f80000,00000000,42cdedb4 pn=beff00ff,00000000,3f5dfd43 pd=419bf5cb pt=5 ps=1 pr=0000:0:0:0000 sn="t2/pf_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.ramp_crest 4 strace ss=0 as=0 fr=3f0144cf end=42f80000,00000000,42df0c65 pn=be7f8040,00000000,3f77e732 pd=42741aab pt=5 ps=1 pr=0000:0:0:0000 sn="t2/pf_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r8 0 load ok checksum=3844567066
+cm.strace.step_edge_r8 1 strace ss=0 as=0 fr=3ef00473 end=4378023a,00000000,42033333 pn=bf7eba0e,00000000,3dcc00bf pd=c37b8a0b pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r8 2 strace ss=0 as=0 fr=3ef0abe5 end=437855f2,00000000,4209999a pn=bf744d5d,00000000,3e99009f pd=c36abd53 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r8 3 strace ss=0 as=0 fr=3ef2124c end=43790926,00000000,42100000 pn=bf5dfd43,00000000,3eff00ff pd=c34e0d33 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r8 4 strace ss=0 as=0 fr=3ef47c82 end=437a3e41,00000000,42166666 pn=bf378061,00000000,3f3280af pd=c321304b pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r8 5 strace ss=0 as=0 fr=3ef8e230 end=437c7118,00000000,421ccccd pn=bee2d71e,00000000,3f6580e7 pd=c2a976e4 pt=5 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r8 6 strace ss=0 as=0 fr=3eeff000 end=4377f800,00000000,41e00000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r8 0 load ok checksum=3844567066
+cm.strace.step_edge_yaw30_r8 1 strace ss=0 as=0 fr=3ef00476 end=43791450,447f0047,42033333 pn=bf5c9990,befeba0e,3dcc00bf pd=c435b76a pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r8 2 strace ss=0 as=0 fr=3ef0abe7 end=43795cd1,447f0abe,4209999a pn=bf539269,bef44d5d,3e99009f pd=c42ca746 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r8 3 strace ss=0 as=0 fr=3ef2124e end=4379f802,447f2125,42100000 pn=bf403f96,beddfd44,3eff00ff pd=c41b1283 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r8 4 strace ss=0 as=0 fr=3ef47c84 end=437b03b4,447f47c8,42166666 pn=bf1eeabd,beb78061,3f3280af pd=c3fbcdb4 pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r8 5 strace ss=0 as=0 fr=3ef8e232 end=437ceb22,447f8e23,421ccccd pn=bec47310,be62d71f,3f6580e7 pd=c3943045 pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r8 6 strace ss=0 as=0 fr=3eeff000 end=43790b74,447eff00,41e00000 pn=bf5db3d7,bf000000,00000000 pd=c4376cf6 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r8 0 load ok checksum=3844567066
+cm.strace.step_edge_yaw45_r8 1 strace ss=0 as=0 fr=3ef00478 end=437a596d,44ff4b2e,42033333 pn=bf341e79,bf341e79,3dcc00bf pd=c4ca3c48 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r8 2 strace ss=0 as=0 fr=3ef0abea end=437a94a0,44ff5294,4209999a pn=bf2cbf6c,bf2cbf6c,3e99009f pd=c4c12558 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r8 3 strace ss=0 as=0 fr=3ef21251 end=437b1357,44ff626b,42100000 pn=bf1cf85c,bf1cf85c,3eff00ff pd=c4ae9966 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r8 4 strace ss=0 as=0 fr=3ef47c86 end=437bede9,44ff7dbe,42166666 pn=bf01c151,bf01c151,3f3280af pd=c48f2f78 pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r8 5 strace ss=0 as=0 fr=3ef8e235 end=437d7be6,44ffaf7d,421ccccd pn=bea0667b,bea0667b,3f6580e7 pd=c42d4743 pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r8 6 strace ss=0 as=0 fr=3eeff009 end=437a5234,44ff4a47,41e00000 pn=bf3504f3,bf3504f3,00000000 pd=c4cba592 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r16 0 load ok checksum=3844567066
+cm.strace.step_edge_r16 1 strace ss=0 as=0 fr=3ee018fb end=43700c7e,00000000,42066666 pn=bf7eb8c8,00000000,3dcc668d pd=c37b872d pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r16 2 strace ss=0 as=0 fr=3ee1688f end=4370b448,00000000,42133333 pn=bf744166,00000000,3e994cf2 pd=c36aac96 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r16 3 strace ss=0 as=0 fr=3ee4370d end=43721b86,00000000,42200000 pn=bf5dd8ac,00000000,3eff8040 pd=c34de0a8 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r16 4 strace ss=0 as=0 fr=3ee90f5c end=437487ae,00000000,422ccccd pn=bf37298d,00000000,3f32d9c7 pd=c320ce54 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r16 5 strace ss=0 as=0 fr=3ef1e8a3 end=4378f452,00000000,4239999a pn=bee1054f,00000000,3f65f36e pd=c2a78873 pt=5 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_r16 6 strace ss=0 as=0 fr=3edff000 end=436ff800,00000000,41c00000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r16 0 load ok checksum=3844567066
+cm.strace.step_edge_yaw30_r16 1 strace ss=0 as=0 fr=3ee018fe end=43722f95,447e0190,42066666 pn=bf5c9876,befeb8c8,3dcc668d pd=c435b61b pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r16 2 strace ss=0 as=0 fr=3ee16891 end=4372c0e4,447e1689,42133333 pn=bf53880d,bef44167,3e994cf2 pd=c42c9d83 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r16 3 strace ss=0 as=0 fr=3ee4370f end=4373f802,447e4371,42200000 pn=bf401fe5,beddd8ac,3eff8040 pd=c41af64e pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r16 4 strace ss=0 as=0 fr=3ee90f5e end=43761114,447e90f6,422ccccd pn=bf1e9f8a,beb7298d,3f32d9c7 pd=c3fb4bb5 pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r16 5 strace ss=0 as=0 fr=3ef1e8a5 end=4379e5f8,447f1e8a,4239999a pn=bec2dfa9,be61054f,3f65f36e pd=c392db5b pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw30_r16 6 strace ss=0 as=0 fr=3edff000 end=43721dd5,447dff00,41c00000 pn=bf5db3d7,bf000000,00000000 pd=c4376cf6 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k30_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r16 0 load ok checksum=3844567066
+cm.strace.step_edge_yaw45_r16 1 strace ss=0 as=0 fr=3ee01900 end=4374b888,44fe9711,42066666 pn=bf341d92,bf341d92,3dcc668d pd=c4ca3b11 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r16 2 strace ss=0 as=0 fr=3ee16894 end=43752f2c,44fea5e6,42133333 pn=bf2cb6f7,bf2cb6f7,3e994cf2 pd=c4c11b3c pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r16 3 strace ss=0 as=0 fr=3ee43712 end=43762d33,44fec5a7,42200000 pn=bf1cde7c,bf1cde7c,3eff8040 pd=c4ae7b4b pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r16 4 strace ss=0 as=0 fr=3ee90f61 end=4377e3b7,44fefc77,422ccccd pn=bf0183eb,bf0183eb,3f32d9c7 pd=c48ee901 pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r16 5 strace ss=0 as=0 fr=3ef1e8a7 end=437b049c,44ff6094,4239999a pn=be9f1d1b,be9f1d1b,3f65f36e pd=c42bd123 pt=5 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_edge_yaw45_r16 6 strace ss=0 as=0 fr=3edff009 end=4374aa0c,44fe9542,41c00000 pn=bf3504f3,bf3504f3,00000000 pd=c4cba592 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k45_nu" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_corner 0 load ok checksum=3844567066
+cm.strace.step_corner 1 strace ss=0 as=0 fr=3ef25c97 end=43792e4c,c3030000,420c0000 pn=bf595d37,bebf40bf,3ebf40bf pd=c31d98fb pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.step_corner 2 strace ss=0 as=0 fr=3ee4cc07 end=43726604,c3060000,42180000 pn=bf59332c,bebfa030,3ebfa030 pd=c31d511d pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 0 load ok checksum=3844567066
+cm.strace.head_r8 1 strace ss=0 as=0 fr=3effc000 end=44feff00,00000000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 2 strace ss=0 as=0 fr=3effb5f4 end=44feff00,bc941800,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 3 strace ss=0 as=0 fr=3eff8000 end=44feff00,bd5db200,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 4 strace ss=0 as=0 fr=3effc000 end=45300000,00000000,441dfe00 pn=00000000,00000000,bf800000 pd=c4200000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/c_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 5 strace ss=0 as=0 fr=3f000010 end=447e424a,00000000,42b80000 pn=bf5dfd43,00000000,beff00ff pd=c469f14e pt=3 ps=5 pr=0000:0:0:0000 sn="t2/b_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 6 strace ss=0 as=0 fr=3f000008 end=44ff2125,c4010000,43800000 pn=bf5dfd43,beff00ff,00000000 pd=c4be1d23 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 7 strace ss=0 as=0 fr=3f800000 end=45018000,c4020400,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 8 strace ss=0 as=0 fr=3f255555 end=44feff00,41155554,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 9 strace ss=0 as=0 fr=3f800000 end=44feff80,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 10 trace ss=0 as=0 fr=3f800000 end=44feff80,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 11 strace ss=0 as=0 fr=3f800000 end=44fefe00,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 12 trace ss=0 as=0 fr=3f800000 end=44fefe00,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 13 strace ss=0 as=0 fr=3effc000 end=44beff00,00000000,43000000 pn=bf800000,00000000,00000000 pd=c4c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/t_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 14 strace ss=0 as=0 fr=3efff800 end=44feff00,00000000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 15 strace ss=0 as=0 fr=3efff6c8 end=44feff00,bc938000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 16 strace ss=0 as=0 fr=3efff000 end=44feff00,bd5da000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 17 strace ss=0 as=0 fr=3efff800 end=45300000,00000000,441dfe00 pn=00000000,00000000,bf800000 pd=c4200000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/c_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 18 strace ss=0 as=0 fr=3f000002 end=447e424a,00000000,42b80000 pn=bf5dfd43,00000000,beff00ff pd=c469f14e pt=3 ps=5 pr=0000:0:0:0000 sn="t2/b_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 19 strace ss=0 as=0 fr=3f000001 end=44ff2125,c4010000,43800000 pn=bf5dfd43,beff00ff,00000000 pd=c4be1d23 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 20 strace ss=0 as=0 fr=3f800000 end=450f8000,c4020400,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 21 strace ss=0 as=0 fr=3f255555 end=44feff00,42955554,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r8 22 strace ss=0 as=0 fr=3f800000 end=44feff80,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 23 trace ss=0 as=0 fr=3f800000 end=44feff80,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 24 strace ss=0 as=0 fr=3f800000 end=44fefe00,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 25 trace ss=0 as=0 fr=3f800000 end=44fefe00,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r8 26 strace ss=0 as=0 fr=3efff800 end=44beff00,00000000,43000000 pn=bf800000,00000000,00000000 pd=c4c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/t_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 0 load ok checksum=3844567066
+cm.strace.head_r12 1 strace ss=0 as=0 fr=3effc000 end=44fe7f00,00000000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 2 strace ss=0 as=0 fr=3effb5f4 end=44fe7f00,bc941800,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 3 strace ss=0 as=0 fr=3eff8000 end=44fe7f00,bd5db200,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 4 strace ss=0 as=0 fr=3effc000 end=45300000,00000000,441cfe00 pn=00000000,00000000,bf800000 pd=c4200000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/c_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 5 strace ss=0 as=0 fr=3efffff1 end=447d6496,00000000,42b40000 pn=bf5de4e5,00000000,beff55c7 pd=c469dcea pt=3 ps=5 pr=0000:0:0:0000 sn="t2/b_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 6 strace ss=0 as=0 fr=3effffd1 end=44feb24b,c4018000,43800000 pn=bf5de4e5,beff55c7,00000000 pd=c4bdfa2c pt=3 ps=3 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 7 strace ss=0 as=0 fr=3f800000 end=45014000,c4030400,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 8 strace ss=0 as=0 fr=3f255555 end=44fe7f00,41155554,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 9 strace ss=0 as=0 fr=3f800000 end=44fe7f80,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 10 trace ss=0 as=0 fr=3f800000 end=44fe7f80,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 11 strace ss=0 as=0 fr=3f800000 end=44fe7e00,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 12 trace ss=0 as=0 fr=3f800000 end=44fe7e00,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 13 strace ss=0 as=0 fr=3effc000 end=44be7f00,00000000,43000000 pn=bf800000,00000000,00000000 pd=c4c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/t_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 14 strace ss=0 as=0 fr=3efff800 end=44fe7f00,00000000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 15 strace ss=0 as=0 fr=3efff6c8 end=44fe7f00,bc938000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 16 strace ss=0 as=0 fr=3efff000 end=44fe7f00,bd5da000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 17 strace ss=0 as=0 fr=3efff800 end=45300000,00000000,441cfe00 pn=00000000,00000000,bf800000 pd=c4200000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/c_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 18 strace ss=0 as=0 fr=3efffffe end=447d6496,00000000,42b40000 pn=bf5de4e5,00000000,beff55c7 pd=c469dcea pt=3 ps=5 pr=0000:0:0:0000 sn="t2/b_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 19 strace ss=0 as=0 fr=3efffffa end=44feb24b,c4018000,43800000 pn=bf5de4e5,beff55c7,00000000 pd=c4bdfa2c pt=3 ps=3 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 20 strace ss=0 as=0 fr=3f800000 end=450f4000,c4030400,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 21 strace ss=0 as=0 fr=3f255555 end=44fe7f00,42955554,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r12 22 strace ss=0 as=0 fr=3f800000 end=44fe7f80,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 23 trace ss=0 as=0 fr=3f800000 end=44fe7f80,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 24 strace ss=0 as=0 fr=3f800000 end=44fe7e00,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 25 trace ss=0 as=0 fr=3f800000 end=44fe7e00,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r12 26 strace ss=0 as=0 fr=3efff800 end=44be7f00,00000000,43000000 pn=bf800000,00000000,00000000 pd=c4c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/t_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 0 load ok checksum=3844567066
+cm.strace.head_r16 1 strace ss=0 as=0 fr=3effc000 end=44fdff00,00000000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 2 strace ss=0 as=0 fr=3effb5f4 end=44fdff00,bc941800,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 3 strace ss=0 as=0 fr=3eff8000 end=44fdff00,bd5db200,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 4 strace ss=0 as=0 fr=3effc000 end=45300000,00000000,441bfe00 pn=00000000,00000000,bf800000 pd=c4200000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/c_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 5 strace ss=0 as=0 fr=3efffff4 end=447c86e2,00000000,42b00000 pn=bf5dd8ac,00000000,beff8040 pd=c469d2af pt=3 ps=5 pr=0000:0:0:0000 sn="t2/b_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 6 strace ss=0 as=0 fr=3f00000a end=44fe4371,c4020000,43800000 pn=bf5dd8ac,beff8040,00000000 pd=c4bde8a4 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 7 strace ss=0 as=0 fr=3f800000 end=45010000,c4040400,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 8 strace ss=0 as=0 fr=3f255555 end=44fdff00,41155554,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 9 strace ss=0 as=0 fr=3f800000 end=44fdff80,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 10 trace ss=0 as=0 fr=3f800000 end=44fdff80,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 11 strace ss=0 as=0 fr=3f800000 end=44fdfe00,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 12 trace ss=0 as=0 fr=3f800000 end=44fdfe00,42000000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 13 strace ss=0 as=0 fr=3effc000 end=44bdff00,00000000,43000000 pn=bf800000,00000000,00000000 pd=c4c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/t_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 14 strace ss=0 as=0 fr=3efff800 end=44fdff00,00000000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 15 strace ss=0 as=0 fr=3efff6c8 end=44fdff00,bc938000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 16 strace ss=0 as=0 fr=3efff000 end=44fdff00,bd5da000,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 17 strace ss=0 as=0 fr=3efff800 end=45300000,00000000,441bfe00 pn=00000000,00000000,bf800000 pd=c4200000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/c_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 18 strace ss=0 as=0 fr=3efffffe end=447c86e2,00000000,42b00000 pn=bf5dd8ac,00000000,beff8040 pd=c469d2af pt=3 ps=5 pr=0000:0:0:0000 sn="t2/b_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 19 strace ss=0 as=0 fr=3f000001 end=44fe4371,c4020000,43800000 pn=bf5dd8ac,beff8040,00000000 pd=c4bde8a4 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 20 strace ss=0 as=0 fr=3f800000 end=450f0000,c4040400,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 21 strace ss=0 as=0 fr=3f255555 end=44fdff00,42955554,43800000 pn=bf800000,00000000,00000000 pd=c5000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/h_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.head_r16 22 strace ss=0 as=0 fr=3f800000 end=44fdff80,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 23 trace ss=0 as=0 fr=3f800000 end=44fdff80,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 24 strace ss=0 as=0 fr=3f800000 end=44fdfe00,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 25 trace ss=0 as=0 fr=3f800000 end=44fdfe00,43800000,43800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.head_r16 26 strace ss=0 as=0 fr=3efff800 end=44bdff00,00000000,43000000 pn=bf800000,00000000,00000000 pd=c4c00000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/t_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r8 0 load ok checksum=3844567066
+cm.strace.chain_r8 1 strace ss=0 as=0 fr=3effe000 end=c4000000,00000000,41008000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/f1_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r8 2 strace ss=0 as=0 fr=3f800000 end=c2800000,00000000,41008000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r8 3 strace ss=0 as=0 fr=3f800000 end=43400000,00000000,41008000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r8 4 strace ss=0 as=0 fr=3edfe000 end=4377f800,00000000,41008000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r8 5 strace ss=0 as=0 fr=3f800000 end=4377f800,42c00000,41008000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r8 6 strace ss=0 as=0 fr=00000000 end=4377f800,42c00000,41008000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r8 7 strace ss=0 as=0 fr=3ef2124c end=43790926,00000000,42100000 pn=bf5dfd43,00000000,3eff00ff pd=c34e0d33 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r8 8 strace ss=0 as=0 fr=3f800000 end=43790926,42800000,42100000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r8 9 strace ss=0 as=0 fr=3f800000 end=43790926,00000000,42300000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r8 10 strace ss=0 as=0 fr=3f800000 end=43c80000,00000000,42300000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r16 0 load ok checksum=3844567066
+cm.strace.chain_r16 1 strace ss=0 as=0 fr=3effe000 end=c4000000,00000000,41804000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/f1_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r16 2 strace ss=0 as=0 fr=3f800000 end=c2800000,00000000,41804000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r16 3 strace ss=0 as=0 fr=3f800000 end=43400000,00000000,41804000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r16 4 strace ss=0 as=0 fr=3ebfe000 end=436ff800,00000000,41804000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r16 5 strace ss=0 as=0 fr=3f800000 end=436ff800,42c00000,41804000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r16 6 strace ss=0 as=0 fr=00000000 end=436ff800,42c00000,41804000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r16 7 strace ss=0 as=0 fr=3ee4370d end=43721b86,00000000,42200000 pn=bf5dd8ac,00000000,3eff8040 pd=c34de0a8 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.chain_r16 8 strace ss=0 as=0 fr=3f800000 end=43721b86,42800000,42200000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r16 9 strace ss=0 as=0 fr=3f800000 end=43721b86,00000000,42600000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.chain_r16 10 strace ss=0 as=0 fr=3f800000 end=43c80000,00000000,42600000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.seam 0 load ok checksum=3844567066
+cm.strace.seam 1 strace ss=0 as=0 fr=3f800000 end=42800000,00000000,41004000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.seam 2 strace ss=0 as=0 fr=3effe000 end=00000000,00000000,41008000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/f2_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.seam 3 strace ss=0 as=0 fr=3effe000 end=00000000,00000000,41804000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/f2_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.starts 0 load ok checksum=3844567066
+cm.strace.starts 1 strace ss=0 as=0 fr=00000000 end=4377fc00,00000000,41800000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.starts 2 strace ss=1 as=1 fr=3f800000 end=438c0000,00000000,41800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.starts 3 strace ss=1 as=0 fr=3f800000 end=43580000,00000000,41800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.starts 4 strace ss=1 as=1 fr=3f800000 end=43c80000,00000000,41800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.starts 5 strace ss=0 as=0 fr=3f800000 end=43480000,c3380000,42b00000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.starts 6 strace ss=0 as=0 fr=3de8a52e end=437b5cf8,c304a308,42128c21 pn=bf13cd3a,bf13cd3a,3f13cd3a pd=c25db3d7 pt=3 ps=3 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.under_moving_away 0 load ok checksum=3844567066
+cm.strace.under_moving_away 1 strace ss=0 as=0 fr=3f800000 end=447e8000,00000000,42200000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.under_moving_away 2 strace ss=0 as=0 fr=3f800000 end=44840000,00000000,42200000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.under_moving_away 3 strace ss=0 as=0 fr=00000000 end=44840000,00000000,42aff800 pn=00000000,00000000,bf800000 pd=c2c00000 pt=2 ps=4 pr=0000:0:0:0000 sn="t2/b_nz" sf=0 sv=0 ct=1 ent=0
+cm.strace.position_test 0 load ok checksum=3844567066
+cm.strace.position_test 1 strace ss=1 as=1 fr=00000000 end=437c0000,c3040000,42100000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.position_test 2 strace ss=0 as=0 fr=3f800000 end=437a0000,c3060000,42180000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.position_test 3 strace ss=1 as=1 fr=00000000 end=437a0000,00000000,41800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.position_test 4 strace ss=1 as=1 fr=00000000 end=43780000,00000000,41800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.strace.position_test 5 strace ss=0 as=0 fr=3f800000 end=4377f800,00000000,41800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.far 0 load ok checksum=3844567066
+cm.strace.far 1 strace ss=0 as=0 fr=3efffc00 end=c3fa1b58,c3fa1b58,41008000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/f1_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.far 2 strace ss=0 as=0 fr=3f800000 end=457a0000,c5796000,41008000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.far 3 strace ss=0 as=0 fr=3efffc00 end=c3fa1b58,c3fa1b58,41804000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/f1_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.far 4 strace ss=0 as=0 fr=3f800000 end=457a0000,c5796000,41804000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.radii 0 load ok checksum=3844567066
+cm.strace.radii 1 strace ss=0 as=0 fr=3effe800 end=437ff400,00000000,41800000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.radii 2 strace ss=0 as=0 fr=3effe856 end=437ff42b,00000000,42000800 pn=bf7c6b5e,00000000,3e2aaaab pd=c3771608 pt=3 ps=1 pr=0000:0:0:0000 sn="t2/k_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.radii 3 strace ss=0 as=0 fr=3effe000 end=c53b8000,c53b8000,45800040 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/f1_pz" sf=0 sv=0 ct=1 ent=0
+cm.strace.bevel 0 load ok checksum=1233600894
+cm.strace.bevel 1 strace ss=0 as=0 fr=3effe000 end=43080800,00000000,00000000 pn=3f800000,00000000,00000000 pd=43000000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/wb_px" sf=0 sv=0 ct=1 ent=0
+cm.strace.bevel 2 strace ss=0 as=0 fr=3effe000 end=43080800,00000000,00000000 pn=3f800000,00000000,00000000 pd=43000000 pt=0 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.strace.corner 0 load ok checksum=1852309126
+cm.strace.corner 1 strace ss=0 as=0 fr=3ece8a53 end=437b5cf8,c2894610,42894610 pn=bf13cd3a,bf13cd3a,3f13cd3a pd=c293cd3a pt=3 ps=3 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.strace.past_edge 0 load ok checksum=1852309126
+cm.strace.past_edge 1 strace ss=0 as=0 fr=3f800000 end=43e60000,428b5800,428b5800 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.masks 0 load ok checksum=1852309126
+cm.strace.masks 1 strace ss=0 as=0 fr=3cffc000 end=c3100800,00000000,00000000 pn=bf800000,00000000,00000000 pd=43000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/p_nx" sf=0 sv=0 ct=10000 ent=0
+cm.strace.masks 2 strace ss=0 as=0 fr=3e3ff800 end=417f8000,00000000,00000000 pn=bf800000,00000000,00000000 pd=c2000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/x_nx" sf=0 sv=0 ct=80000001 ent=0
+cm.strace.masks 3 strace ss=0 as=0 fr=3f800000 end=44540000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.box_hull 0 load ok checksum=1852309126
+cm.strace.box_hull 1 box head=116
+cm.strace.box_hull 2 strace ss=0 as=0 fr=3e9fe000 end=c1c04000,00000000,00000000 pn=bf800000,00000000,00000000 pd=41800000 pt=3 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.box_hull 3 strace ss=0 as=0 fr=3f2d73df end=c1a51842,c1a51842,c1a51842 pn=bf13cd3a,bf13cd3a,bf13cd3a pd=41ddb3d7 pt=3 ps=7 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.strace.door 0 load ok checksum=1852309126
+cm.strace.door 1 tstrace ss=0 as=0 fr=3e3fe000 end=43e7fc00,44000000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.door 2 tstrace ss=0 as=0 fr=3e3fe000 end=44000000,43e7fc00,00000000 pn=333bbd2e,bf800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.door 3 tstrace ss=0 as=0 fr=3e3fdffe end=43eb33ad,43f3fe00,00000000 pn=bf5db3d7,bf000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.strace.brush_without_sides 0 load ok checksum=869506104
+cm.strace.brush_without_sides 1 strace ss=0 as=0 fr=3f800000 end=43400000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.strace.brush_without_sides 2 strace ss=0 as=0 fr=3f800000 end=42000000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0

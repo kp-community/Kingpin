@@ -212,8 +212,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // that cannot answer fills its record with fraction 1, endpos = end and entity KP_MOVE_WIDE_NO_ENTITY. A Trace fills
 // every member of its record; the server reads the plane through normal and dist and the surface through surface_flags
 // only, and the move keeps the ground's flags by value, so the record may be reused. While the server runs a movement
-// module that imports kp_trace_oriented (qcommon/kpmovecode.h), that call's sweeps go to the engine's own world (the
-// map and the entities as gi.trace sees them), not to move_world->Trace.
+// module that imports kp_trace_oriented or kp_trace_sphere (qcommon/kpmovecode.h), those calls' sweeps go to the
+// engine's own world (the map and the entities as gi.trace sees them), not to move_world->Trace.
 //
 // The player state a wide library keeps. The library keeps its own copy of each player's wide state (and saves it in
 // its saves). After each WidePmove it copies pm_type, pm_flags, pm_time, gravity and delta_angles from the result into

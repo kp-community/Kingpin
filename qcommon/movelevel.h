@@ -45,18 +45,18 @@ typedef void (*pmovefn_t) (pmove_t *pm);
 
 // the server: loads the module at path (game-relative; empty: none) for the game being started, and returns what goes in
 // the game library's Pmove slot: Movelevel_Server when the module loaded, else Pmove. A module of the last game is let
-// go first. trace_oriented is the server's world for the module's oriented traces, kept while the module is (NULL: they
-// trap)
-pmovefn_t	Movelevel_ServerStart (const char *path, pmotracefn_t trace_oriented);
+// go first. trace_shape is the server's world for the module's shaped (oriented and sphere) traces, kept while the
+// module is (NULL: they trap)
+pmovefn_t	Movelevel_ServerStart (const char *path, pmshapefn_t trace_shape);
 
 // lets the server's module go (SV_ShutdownGameProgs: the game library is unloaded), and the player bound by
 // Movelevel_ServerPlayer with it: an error can long-jump out of the library's ClientThink, and the slots go with the game
 void		Movelevel_ServerStop (void);
 
 // the server: sets the player whose command is about to run (SV_ClientThink, around the game's ClientThink): who it is
-// for the movement watch and for the module's oriented traces, which leave out its entity (copied), its rounding, its
+// for the movement watch and for the module's shaped traces, which leave out its entity (copied), its rounding, its
 // movement values and its state record. Call it with (NULL, false, NULL, NULL) after the command: a step then reads
-// zeros, keeps nothing and is not watched, and its oriented traces clip no entity box
+// zeros, keeps nothing and is not watched, and its shaped traces clip no entity box
 void		Movelevel_ServerPlayer (const movewatch_player_t *who, qboolean snap_nearest, const int *values,
 	pmstate_t *state);
 
@@ -68,7 +68,7 @@ void		Movelevel_ServerLocalRecords (const int *values, const int *state);
 void		Movelevel_Server (pmove_t *pm);
 
 // the server: one step of WidePmove (game/kp_move.h): the module's while one is loaded, else the engine's own.
-// state is the player's record (NULL: none); who is the player to watch, whose entity the module's oriented traces
+// state is the player's record (NULL: none); who is the player to watch, whose entity the module's shaped traces
 // leave out (NULL: none)
 void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who);
 

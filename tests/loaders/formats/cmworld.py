@@ -22,11 +22,12 @@ sit under axial separator nodes between them. Every brush side has its own texin
 (`t2/s_nx`: brush `s`, its side facing -x), so the surface name of a hit says which face was hit. A box brush has its
 six sides in the order +x, -x, +y, -y, +z, -z."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from loaders.formats import bsp
-from loaders.formats.common import FormatError
+from loaders.formats.common import FormatError, f32
 
 SIDES = ("px", "nx", "py", "ny", "pz", "nz")  # the order of a box brush's sides
 SOLID, SURF_SPECULAR, SURF_METAL = bsp.CONTENTS_SOLID, bsp.SURF_SPECULAR, bsp.SURF_METAL
@@ -355,6 +356,59 @@ def gem() -> bsp.Bsp:
     sides = [Side(f"t2/g_{k}") for k in range(len(planes))]
     root = w.solid(BrushDef(planes, sides, SOLID))
     w.model(root, (-64, -64, -48), (64, 64, 48))
+    w.renumber(root)
+    return w.b
+
+
+def turned_step(yaw: float, at: tuple[float, float], tag: str) -> BrushDef:
+    """the step 256 long, 256 wide and 32 high whose -x face's middle is at `at` on the floor, turned by yaw degrees
+    about z: the planes -u, +u, -v, +v, +z, -z (u along its length, v across it), each normal and distance rounded to a
+    float as the map holds them"""
+    a = math.radians(yaw)
+    u, v = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+    across = u[0] * at[0] + u[1] * at[1]
+    side = v[0] * at[0] + v[1] * at[1]
+    flat = [
+        ((-u[0], -u[1]), -across),
+        ((u[0], u[1]), across + 256),
+        ((-v[0], -v[1]), -side + 128),
+        ((v[0], v[1]), side + 128),
+    ]
+    planes = [((f32(n[0]) + 0.0, f32(n[1]) + 0.0, 0.0), f32(d)) for n, d in flat]
+    planes += [((0.0, 0.0, 1.0), 32.0), ((0.0, 0.0, -1.0), 0.0)]
+    sides = [Side(f"t2/{tag}_{n}") for n in ("nu", "pu", "nv", "pv", "pz", "nz")]
+    return BrushDef(planes, sides, SOLID)
+
+
+def course() -> bsp.Bsp:
+    """cmw_course: a floor and the things a rolling or flying sphere meets, in a world with no walls. The floor is two
+    solid brushes, f1 x -4096..0 and f2 x 0..4096 (y -4096..4096, z -64..0), whose tops lie on the one plane z = 0 and
+    meet at the seam x = 0. On it, along x at y -128..128:
+      k  a step x 256..512, z 0..32: its top edge x = 256, z = 32 runs along y
+      b  a beam x 1024..1088, z 96..128, its underside 96 above the floor
+      t  a wall 1 unit thick, x 1536..1537, z 0..256
+      h  a wall x 2048..2112, y -512..512, z 0..512, whose outer corner x = 2048, y = -512 is an upright edge
+      c  a ceiling x 2560..3072, y -512..512, z 640..704
+    and the step k turned about z by 30 degrees (k30, its -x face's middle at x 256, y 1024) and by 45 degrees (k45, at
+    x 256, y 2048), each 256 long, 256 wide and 32 high (turned_step). Every box brush has its sides in a box brush's
+    order; each brush is a chain of its own planes, the floor below the plane z = 0, the brushes on it parted by the
+    planes y = 640 and y = 1600 and, in the row along x, x = 768, 1300, 1792 and 2336."""
+    w = World()
+    half = 4096.0
+    f1 = w.solid(box_brush((-half, -half, -64), (0, half, 0), SOLID, "f1"))
+    f2 = w.solid(box_brush((0, -half, -64), (half, half, 0), SOLID, "f2"))
+    k = w.solid(box_brush((256, -128, 0), (512, 128, 32), SOLID, "k"))
+    beam = w.solid(box_brush((1024, -128, 96), (1088, 128, 128), SOLID, "b"))
+    thin = w.solid(box_brush((1536, -128, 0), (1537, 128, 256), SOLID, "t"))
+    wall = w.solid(box_brush((2048, -512, 0), (2112, 512, 512), SOLID, "h"))
+    ceiling = w.solid(box_brush((2560, -512, 640), (3072, 512, 704), SOLID, "c"))
+    k30 = w.solid(turned_step(30, (256, 1024), "k30"))
+    k45 = w.solid(turned_step(45, (256, 2048), "k45"))
+    far = w.separator(0, 1792, w.separator(0, 2336, ceiling, wall), thin)
+    row = w.separator(0, 768, w.separator(0, 1300, far, beam), k)
+    above = w.separator(1, 640, w.separator(1, 1600, k45, k30), row)
+    root = w.separator(2, 0, above, w.separator(0, 0, f2, f1))
+    w.model(root, (-half, -half, -64), (half, half, 512))
     w.renumber(root)
     return w.b
 

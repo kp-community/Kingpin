@@ -500,7 +500,16 @@ qboolean Movelevel_ServerDeclares (void)
 
 qboolean Movelevel_ServerImports (const char *name)
 {
-	return fake_imports && !strcmp (fake_imports, name);
+	const char	*at = fake_imports;
+	size_t		n = strlen (name);
+
+	while (at && (at = strstr (at, name)) != NULL)
+	{
+		if ((at == fake_imports || at[-1] == ' ') && (at[n] == ' ' || !at[n]))
+			return true;
+		at += n;
+	}
+	return false;
 }
 
 void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)
@@ -545,7 +554,7 @@ void SV_DropClient (client_t *drop)
 
 void SV_ClosedLevelText (char *text, int size)
 {
-	Com_sprintf (text, size, "closed");
+	Com_sprintf (text, size, "%s", FAKE_CLOSED);
 }
 
 void SV_BroadcastPrintf (int level, char *fmt, ...)

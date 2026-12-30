@@ -434,7 +434,7 @@ typedef struct
 	trace_t		trace;
 	edict_t		*passedict;
 	int			contentmask;
-	const cmobox_t	*obox;		// the box with axes of its own that moves; NULL: mins, maxs
+	const cmshape_t	*shape;		// the shape that moves (a box with axes of its own or a sphere); NULL: mins, maxs
 	qboolean	no_boxes;		// clip the brush models only
 } moveclip_t;
 
@@ -530,13 +530,13 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 ====================
 SV_ClipToEntity
 
-The clip's box moved through one entity's hull: the box with axes of its own when the clip has one, else the box.
+Moves what the clip sweeps through one entity's hull: its shape when it has one, else its box.
 ====================
 */
 static trace_t SV_ClipToEntity (const moveclip_t *clip, edict_t *touch, int headnode, float *angles)
 {
-	if (clip->obox)
-		return CM_TransformedOrientedTrace (clip->start, clip->end, clip->obox, headnode, clip->contentmask,
+	if (clip->shape)
+		return CM_TransformedShapeTrace (clip->start, clip->end, clip->shape, headnode, clip->contentmask,
 			touch->s.origin, angles);
 	return CM_TransformedBoxTrace (clip->start, clip->end, clip->mins, clip->maxs, headnode, clip->contentmask,
 		touch->s.origin, angles);
@@ -688,21 +688,35 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 	return clip.trace;
 }
 
+// the shape's bounds along the world's axes about its origin: a box's from CMO_Body, a sphere's its radius each way
+static void SV_ShapeBounds (const cmshape_t *shape, vec3_t mins, vec3_t maxs)
+{
+	cmobody_t	body;
+
+	if (shape->box)
+	{
+		CMO_Body (shape->box, &body);
+		VectorCopy (body.bounds[0], mins);
+		VectorCopy (body.bounds[1], maxs);
+		return;
+	}
+	VectorSet (mins, -shape->radius, -shape->radius, -shape->radius);
+	VectorSet (maxs, shape->radius, shape->radius, shape->radius);
+}
+
 /*
 ==================
-SV_MoveOrientedTrace
+SV_MoveShapeTrace
 
-Moves the box with axes of its own through the map and the solid entities, under the rules of gi.trace: the entity of
-the player in slot mover is the pass entity (it and what it owns are not clipped, nor its owner). A mover outside the
-players' slots is no player's command: no entity box is clipped, the brush models still. The game library's pm.trace is
-not asked, and the other players are where they are now (no lag compensation).
+Sweeps the shape through the map and the solid entities as gi.trace does, with the entity of the player in slot mover
+as the pass entity. A mover outside the players' slots is no player: no entity box is clipped, the brush models still
+are. The game library's pm.trace is not asked, and the other players are where they are now (no lag compensation).
 ==================
 */
-trace_t SV_MoveOrientedTrace (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
 	moveclip_t	clip;
-	cmobody_t	body;
-	vec3_t		from, to;
+	vec3_t		from, to, mins, maxs;
 
 	VectorCopy (start, from);
 	VectorCopy (end, to);
@@ -710,7 +724,7 @@ trace_t SV_MoveOrientedTrace (const vec3_t start, const vec3_t end, const cmobox
 	memset (&clip, 0, sizeof (moveclip_t));
 
 	// clip to world
-	clip.trace = CM_OrientedBoxTrace (from, to, box, 0, mask);
+	clip.trace = CM_ShapeTrace (from, to, shape, 0, mask);
 	clip.trace.ent = ge->edicts;
 	if (clip.trace.fraction == 0)
 		return clip.trace;		// blocked by the world
@@ -718,14 +732,14 @@ trace_t SV_MoveOrientedTrace (const vec3_t start, const vec3_t end, const cmobox
 	clip.contentmask = mask;
 	clip.start = from;
 	clip.end = to;
-	clip.obox = box;
+	clip.shape = shape;
 	if (mover >= 0 && mover < maxclients->value)
 		clip.passedict = EDICT_NUM (mover + 1);
 	else
 		clip.no_boxes = true;
 
-	CMO_Body (box, &body);
-	SV_TraceBounds (from, body.bounds[0], body.bounds[1], to, clip.boxmins, clip.boxmaxs);
+	SV_ShapeBounds (shape, mins, maxs);
+	SV_TraceBounds (from, mins, maxs, to, clip.boxmins, clip.boxmaxs);
 	SV_ClipMoveToEntities (&clip);
 
 	return clip.trace;

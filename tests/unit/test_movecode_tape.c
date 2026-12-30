@@ -29,10 +29,17 @@ See the GNU General Public License for more details.
 // The world of its calls answers from a hash of the call's argument bits as the other does. Every step's result, its
 // reason when refused, the state record and the outputs are hashed.
 //
+// The sphere tape (kp_trace_sphere) runs the probe module of movedecl.h, which copies a query of 8 words from its state
+// record into a kpm_strace_t in its memory, calls the import and copies the record back, with integer loads and stores
+// only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every member, the
+// radius's ends and -0.0, masks, a position test) and then seeded random records, most of them valid. The world of its
+// calls answers from a hash of the call's argument bits (the shape's radius, and that it has no box, included).
+//
 // To bless (after a change of the module, of qcommon/pmove.c, of qcommon/movecode.c or of the tape): run
-// test_movecode_tape, copy the digest that tape_digest (or tape_oriented) reports into BLESSED_DIGEST
-// (BLESSED_ORIENTED), run it again, and say in the commit why it changed. The reasons of refused steps are hashed:
-// rewording a kp_trace_oriented refusal reason in qcommon/movecode.c moves BLESSED_ORIENTED.
+// test_movecode_tape, copy the digest that tape_digest (or tape_oriented, tape_sphere) reports into BLESSED_DIGEST
+// (BLESSED_ORIENTED, BLESSED_SPHERE), run it again, and say in the commit why it changed. The reasons of refused steps
+// are hashed: rewording a kp_trace_oriented refusal reason in qcommon/movecode.c moves BLESSED_ORIENTED, and a
+// kp_trace_sphere one moves BLESSED_SPHERE. Both tapes are refused only for a coordinate or a radius, whose reasons hold no float.
 //
 // Partitions (what, partition, case):
 //
@@ -46,6 +53,10 @@ See the GNU General Public License for more details.
 //   kp_trace_oriented  the oriented tape (edge records, then random ones) in a world of the same kind:
 //                      the blessed digest, with steps taken and refused                      tape_oriented
 //                      the oriented tape on a second instance and again: the same digest     tape_oriented_instance
+//   kp_trace_sphere    the sphere tape (edge records, then random ones) in a world of the same kind:
+//                      the blessed digest, with steps taken and refused; a refused step leaves   tape_sphere
+//                      the state record and the outputs as they were
+//                      the sphere tape on a second instance and again: the same digest           tape_sphere_instance
 #include <float.h>
 #include <math.h>
 
@@ -58,6 +69,7 @@ See the GNU General Public License for more details.
 
 #define BLESSED_DIGEST	"c25a6f2602d8e51ea417d7a54381e6e7f13350f99d2874d8c43a3ca3e15ed892"
 #define BLESSED_ORIENTED	"6fc136052e2251b282446963d0005c4db7dacd13834488fa4d3654a6160b4637"
+#define BLESSED_SPHERE	"1bc83d520880f2d4f7704762eeae1fba45d20c5ca914d43bfebef77178a0cb1d"
 
 #define EDGE_COUNT		33			// records of edge values, before the random ones
 #define TAPE_RANDOM		20000		// records from the generator
@@ -605,10 +617,11 @@ static uint64_t fold_word (uint64_t h, uint32_t v)
 	return mix64 (h ^ v) + 0x9E3779B97F4A7C15ULL;
 }
 
-static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
-	rng_t	r;
-	int		i;
+	const cmobox_t	*box = shape->box;
+	rng_t			r;
+	int				i;
 
 	r.s = fold_args (fold_args (0x4F5249454E54ULL, start, 3), end, 3);
 	r.s = fold_args (fold_args (r.s, box->mins, 3), box->maxs, 3);
@@ -875,7 +888,7 @@ static qboolean oriented_step (movecode_t *m, const oquery_t *q, int mover, oste
 {
 	pmworld_t	world;
 
-	world.trace_oriented = world_oriented;
+	world.trace_shape = world_oriented;
 	world.mover = mover;
 	memset (&s->state, 0, sizeof(s->state));
 	s->state.mode = PM_NORMAL;
@@ -884,8 +897,9 @@ static qboolean oriented_step (movecode_t *m, const oquery_t *q, int mover, oste
 	return Movecode_Run (m, &s->pm, &s->step, &s->state, &world, s->why, sizeof(s->why));
 }
 
-// the step's result, why when refused, the world's calls, the state record and the outputs, into the hash
-static void ohash_step (tape_hash_t *t, qboolean ok, const ostep_t *s)
+// the step's result, why when refused, the world's calls, the state record's first words and the outputs, into the
+// hash
+static void probe_hash_step (tape_hash_t *t, qboolean ok, const ostep_t *s, int words)
 {
 	int		i;
 
@@ -895,7 +909,7 @@ static void ohash_step (tape_hash_t *t, qboolean ok, const ostep_t *s)
 	put (t, (uint32_t)world_calls);
 	put (t, (uint32_t)world_chain);
 	put (t, (uint32_t)(world_chain >> 32));
-	for (i = 0; i < OSTATE_WORDS; i++)
+	for (i = 0; i < words; i++)
 		put (t, (uint32_t)s->state.words[i]);
 	put_outputs (t, &s->pm, &s->step);
 	flush (t);
@@ -951,7 +965,202 @@ static void run_oriented (movecode_t *m, int count, otape_result_t *res)
 			res->refused++;
 			res->changed += ostep_changed (&s, &q, before);
 		}
-		ohash_step (&t, ok, &s);
+		probe_hash_step (&t, ok, &s, OSTATE_WORDS);
+	}
+	SHA256_Hex (&t.sha, res->digest);
+}
+
+// ---- the sphere tape ----
+
+#define SQUERY_WORDS	8			// a query: start, end, the radius (7 floats' bits) and the mask
+#define SEDGE_MAX		128
+#define STAPE_RANDOM	20000
+#define STAPE_REPEAT	2000
+#define STAPE_SEED		0x6B70696E73706865ULL
+
+_Static_assert (SQUERY_WORDS * 4 == offsetof (kpm_strace_t, out)
+	&& SPROBE_QUERY + sizeof(kpm_strace_t) / 4 + SPROBE_AFTER == SPROBE_WORDS,
+	"the probe's state record holds a kpm_strace_t's words");
+
+// the world of the sphere traces: an answer from the argument bits, the shape's radius included
+static trace_t world_sphere (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	rng_t			r;
+
+	r.s = fold_args (fold_args (0x53504845524EULL, start, 3), end, 3);
+	r.s = fold_word (fold_word (r.s, shape->box ? 1u : 0u), bits_of (shape->radius));
+	r.s = fold_word (fold_word (r.s, (uint32_t)mask), (uint32_t)mover);
+	world_chain = mix64 (world_chain ^ r.s);
+	world_calls++;
+	return world_answer (&r, start, end);
+}
+
+typedef struct
+{
+	uint32_t	w[SQUERY_WORDS];
+} squery_t;
+
+// start (0, 0, 64), end (0, 0, -64), radius 16 and a mask
+static void squery_base (squery_t *q)
+{
+	static const float	values[7] = { 0, 0, 64, 0, 0, -64, 16 };
+	int					i;
+
+	for (i = 0; i < 7; i++)
+		q->w[i] = bits_of (values[i]);
+	q->w[7] = CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MONSTER;
+}
+
+typedef struct
+{
+	squery_t	q[SEDGE_MAX];
+	int			count;
+} sedges_t;
+
+static void sedge_add (sedges_t *e, const squery_t *q)
+{
+	TEST_ASSERT (e->count < SEDGE_MAX);
+	e->q[e->count++] = *q;
+}
+
+// base with word i set to bits
+static void sedge_bits (sedges_t *e, int i, uint32_t bits)
+{
+	squery_t	q;
+
+	squery_base (&q);
+	q.w[i] = bits;
+	sedge_add (e, &q);
+}
+
+// the edge queries: each limit and one float step past it, NaN and the infinities in every float, the radius's ends and
+// -0.0, the masks, a position test
+static void sedges_build (sedges_t *e)
+{
+	static const uint32_t	masks[] = { 0, 1, 0x80000000u, 0xFFFFFFFFu };
+	static const uint32_t	nonfinite[] = { 0x7FC00000u, 0x7F800001u, 0x7F800000u, 0xFF800000u };
+	static const float		radii[] = { 0, -0.0f, KPM_MAX_EXTENT, -KPM_MAX_EXTENT, 1e-30f, -1 };
+	squery_t				q;
+	int						i, j;
+
+	e->count = 0;
+	squery_base (&q);
+	sedge_add (e, &q);
+	for (i = 0; i < 6; i++)
+	{
+		sedge_bits (e, i, bits_of (KPM_MAX_COORD));
+		sedge_bits (e, i, bits_of (-KPM_MAX_COORD));
+		sedge_bits (e, i, bits_of (nextafterf (KPM_MAX_COORD, INFINITY)));
+		sedge_bits (e, i, bits_of (nextafterf (-KPM_MAX_COORD, -INFINITY)));
+	}
+	for (i = 0; i < 7; i++)
+		for (j = 0; j < 4; j++)
+			sedge_bits (e, i, nonfinite[j]);
+	for (i = 0; i < (int)(sizeof(radii) / sizeof(radii[0])); i++)
+		sedge_bits (e, 6, bits_of (radii[i]));
+	sedge_bits (e, 6, bits_of (nextafterf (KPM_MAX_EXTENT, INFINITY)));
+	sedge_bits (e, 6, bits_of (nextafterf (0, -1)));
+	for (i = 0; i < (int)(sizeof(masks) / sizeof(masks[0])); i++)
+		sedge_bits (e, 7, masks[i]);
+	squery_base (&q);
+	memcpy (&q.w[3], &q.w[0], 3 * sizeof(q.w[0]));
+	sedge_add (e, &q);							// start equal to end
+	q.w[6] = 0;
+	sedge_add (e, &q);							// and a point
+}
+
+// a seeded query: most are valid
+static void squery_random (rng_t *r, squery_t *q)
+{
+	int			i;
+
+	for (i = 0; i < 6; i++)
+		q->w[i] = rng_below (r, 128) ? make_bits (r, 100, 45) : (uint32_t)rng_next (r);
+	q->w[6] = make_bits (r, 100, 38) & 0x7FFFFFFFu;
+	if (rng_below (r, 50) == 0)
+		q->w[6] = rng_below (r, 2) ? 0 : 0x80000000u;
+	if (rng_below (r, 96) == 0)
+		q->w[6] |= 0x80000000u;
+	if (rng_below (r, 160) == 0)
+		q->w[6] = (uint32_t)rng_next (r);
+	if (rng_below (r, 16) == 0)
+		for (i = 0; i < 3; i++)
+			q->w[3 + i] = q->w[i];				// a position test
+	q->w[7] = (uint32_t)rng_next (r);
+}
+
+// ---- the sphere steps ----
+
+// the state record of query q: the record's place and size, no kp_trace calls, one sphere call, the query
+static void sstate_make (pmstate_t *state, const squery_t *q)
+{
+	memset (state, 0, sizeof(*state));
+	state->mode = PM_NORMAL;
+	state->words[0] = SPROBE_RECORD;
+	state->words[1] = sizeof(kpm_strace_t);
+	state->words[3] = 1;
+	memcpy (&state->words[SPROBE_QUERY], q->w, sizeof(q->w));
+}
+
+// the step of the probe with query q and the world's mover; s->state is what the module left
+static qboolean sphere_step (movecode_t *m, const squery_t *q, int mover, ostep_t *s)
+{
+	pmworld_t	world;
+
+	world.trace_shape = world_sphere;
+	world.mover = mover;
+	sstate_make (&s->state, q);
+	s->why[0] = 0;
+	return Movecode_Run (m, &s->pm, &s->step, &s->state, &world, s->why, sizeof(s->why));
+}
+
+// a refused step that changed the state record or an output
+static qboolean sstep_changed (const ostep_t *s, const squery_t *q, const char *before)
+{
+	pmstate_t	state;
+	char		after[SHA256_HEX];
+
+	outputs_digest (&s->pm, &s->step, after);
+	sstate_make (&state, q);
+	return strcmp (before, after) || memcmp (state.words, s->state.words, sizeof(state.words));
+}
+
+// the edge queries and then count random ones on m
+static void run_sphere (movecode_t *m, int count, otape_result_t *res)
+{
+	static sedges_t	edges;
+	static ostep_t	s;
+	tape_hash_t		t;
+	rng_t			r;
+	squery_t		q;
+	char			before[SHA256_HEX];
+	int				i;
+
+	memset (res, 0, sizeof(*res));
+	sedges_build (&edges);
+	SHA256_Init (&t.sha);
+	t.count = 0;
+	r.s = STAPE_SEED;
+	world_reset ();
+	for (i = 0; i < edges.count + count; i++)
+	{
+		qboolean	ok;
+
+		if (i < edges.count)
+			q = edges.q[i];
+		else
+			squery_random (&r, &q);
+		base_record (&s.pm, &s.step);
+		outputs_digest (&s.pm, &s.step, before);
+		ok = sphere_step (m, &q, i & 1 ? 5 : -1, &s);
+		if (ok)
+			res->accepted++;
+		else
+		{
+			res->refused++;
+			res->changed += sstep_changed (&s, &q, before);
+		}
+		probe_hash_step (&t, ok, &s, SPROBE_WORDS);
 	}
 	SHA256_Hex (&t.sha, res->digest);
 }
@@ -994,6 +1203,51 @@ static void test_tape_oriented_instance (void)
 	TEST_MSG ("first %s, second %s, again %s", first.digest, second.digest, again.digest);
 }
 
+// the sphere probe module, opened
+static movecode_t *open_sphere_probe (void)
+{
+	byte	data[SPROBE_MAX];
+	char	why[128];
+
+	return Movecode_Open (data, Sprobe_Make (data), why, sizeof(why));
+}
+
+// the sphere tape: the blessed digest; most steps are taken and many are refused, and a refused step changes nothing
+static void test_tape_sphere (void)
+{
+	otape_result_t	res;
+	movecode_t		*m;
+
+	Fake_Reset ();
+	m = open_sphere_probe ();
+	TEST_ASSERT (m != NULL);
+	run_sphere (m, STAPE_RANDOM, &res);
+	Movecode_Close (m);
+	TEST_CHECK (res.changed == 0);
+	TEST_CHECK (res.accepted > STAPE_RANDOM / 2 && res.refused > 100);
+	TEST_CHECK (!strcmp (res.digest, BLESSED_SPHERE));
+	TEST_MSG ("digest %s, %d steps taken, %d refused", res.digest, res.accepted, res.refused);
+}
+
+// the sphere tape on a second instance and again on the first: the same digest
+static void test_tape_sphere_instance (void)
+{
+	otape_result_t	first, second, again;
+	movecode_t		*a, *b;
+
+	Fake_Reset ();
+	a = open_sphere_probe ();
+	b = open_sphere_probe ();
+	TEST_ASSERT (a != NULL && b != NULL);
+	run_sphere (a, STAPE_REPEAT, &first);
+	run_sphere (b, STAPE_REPEAT, &second);
+	run_sphere (a, STAPE_REPEAT, &again);
+	Movecode_Close (a);
+	Movecode_Close (b);
+	TEST_CHECK (!strcmp (first.digest, second.digest) && !strcmp (first.digest, again.digest));
+	TEST_MSG ("first %s, second %s, again %s", first.digest, second.digest, again.digest);
+}
+
 TEST_LIST = {
 	{ "empty_refused", test_empty_refused },
 	{ "module_opens", test_module_opens },
@@ -1004,5 +1258,7 @@ TEST_LIST = {
 	{ "world_is_pure", test_world_is_pure },
 	{ "tape_oriented", test_tape_oriented },
 	{ "tape_oriented_instance", test_tape_oriented_instance },
+	{ "tape_sphere", test_tape_sphere },
+	{ "tape_sphere_instance", test_tape_sphere_instance },
 	{ NULL, NULL }
 };

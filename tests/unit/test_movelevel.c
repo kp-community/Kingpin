@@ -874,23 +874,24 @@ static void test_failed_step_record (void)
 
 static movewatch_player_t Who (movewatch_t *record);
 
-static int	oriented_calls, oriented_mover;	// Record_Oriented's calls, and the mover of the last
+static int	shape_calls, shape_mover;	// Record_Shape's calls, and the mover of the last
 
-// the server's world for oriented traces, recording the mover it is given; nothing is hit
-static trace_t Record_Oriented (const vec3_t start, const vec3_t end, const cmobox_t *box, int mask, int mover)
+// the server's world for shaped traces, recording the mover it is given; nothing is hit
+static trace_t Record_Shape (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
 {
 	trace_t	tr;
 
-	oriented_calls++;
-	oriented_mover = mover;
+	shape_calls++;
+	shape_mover = mover;
 	memset (&tr, 0, sizeof(tr));
 	tr.fraction = 1;
 	VectorCopy (end, tr.endpos);
 	return tr;
 }
 
-// one server step of the example vehicle's bike, whose body is swept by kp_trace_oriented: wide, the step of
-// WidePmove for the player who (NULL: none), else gi.Pmove's; the mover its oriented traces were given (-2: none traced)
+// one server step of the example vehicle's bike, whose body is swept by kp_trace_oriented and its wheels and head by
+// kp_trace_sphere: wide, the step of WidePmove for the player who (NULL: none), else gi.Pmove's; the mover its shaped
+// traces were given (-2: none traced)
 static int Bike_Mover (qboolean wide, const movewatch_player_t *who)
 {
 	pmove_t		pm = Player_In (17);
@@ -899,17 +900,17 @@ static int Bike_Mover (qboolean wide, const movewatch_player_t *who)
 
 	memset (&step, 0, sizeof(step));
 	memset (&state, 0, sizeof(state));
-	oriented_calls = 0;
-	oriented_mover = -2;
+	shape_calls = 0;
+	shape_mover = -2;
 	if (wide)
 		Movelevel_ServerStep (&pm, &step, &state, who);
 	else
 		Movelevel_Server (&pm);
-	return oriented_calls ? oriented_mover : -2;
+	return shape_calls ? shape_mover : -2;
 }
 
 // the server's world gets the slot of the player whose command runs (Movelevel_ServerPlayer), -1 outside a command, and
-// WidePmove's own player's slot; after a stop and a start with no world, the module's oriented trace traps
+// WidePmove's own player's slot; after a stop and a start with no world, the module's first shaped trace traps
 static void test_server_mover (void)
 {
 	movewatch_t			record;
@@ -919,7 +920,7 @@ static void test_server_mover (void)
 
 	Reset ();
 	FakeFS_Add ("move/v.wasm", vehicle_wasm, VEHICLE_WASM_LENGTH, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm", Record_Oriented) == Movelevel_Server);
+	TEST_ASSERT (Movelevel_ServerStart ("move/v.wasm", Record_Shape) == Movelevel_Server);
 	memset (&state, 0, sizeof(state));
 	memset (&record, 0, sizeof(record));
 	who.slot = 3;

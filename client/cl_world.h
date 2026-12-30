@@ -40,8 +40,8 @@ typedef struct
 trace_t	CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip);
 int		CL_WorldPointContents (const cl_world_t *w, vec3_t point);
 
-// as CL_WorldTrace, for a box with axes of its own (CM_OrientedBoxTrace)
-trace_t	CL_WorldOrientedTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmobox_t *box,
+// as CL_WorldTrace, for a shape: a box with axes of its own or a sphere (CM_ShapeTrace)
+trace_t	CL_WorldShapeTrace (const cl_world_t *w, const vec3_t start, const vec3_t end, const cmshape_t *shape,
 			const cl_clip_t *clip);
 
 // as CL_WorldTrace, but through the world's see-through brushes and the entities drawn with alpha surfaces (up to eight of them)

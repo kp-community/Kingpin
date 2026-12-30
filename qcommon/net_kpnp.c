@@ -236,8 +236,8 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 {
 	// no extension numbers anything (no block), and no offer carries bytes after the name; each is offered when every
-	// flag it needs is set, in this order: wide movement's always, then the movement modules', the declaring modules'
-	// and the oriented trace's
+	// flag it needs is set, in this order: wide movement's always, then the movement modules', the declaring modules',
+	// the oriented trace's and the sphere trace's
 	static const struct
 	{
 		int				needs;
@@ -249,7 +249,9 @@ const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MODES,
 			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEMODES, { NULL, 0 } } },
 		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_ORIENTED,
-			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEORIENTED, { NULL, 0 } } }
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEORIENTED, { NULL, 0 } } },
+		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_SPHERE,
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVESPHERE, { NULL, 0 } } }
 	};
 	static kpnp_ext_offer	list[sizeof(rows) / sizeof(rows[0])];
 	size_t					i;

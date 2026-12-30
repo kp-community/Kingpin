@@ -22,9 +22,11 @@ See the GNU General Public License for more details.
 //
 //   load FILE [cl=0|1] [flush=0|1]   CM_LoadMap; FILE is . (the case's map), - (the empty name), NULL or a name
 //   trace S E MINS MAXS head=H mask=M      CM_BoxTrace         ttrace: the same with org=O ang=A (CM_TransformedBoxTrace)
-//   otrace S E MINS MAXS A0 A1 A2 head=H mask=M    CM_OrientedBoxTrace, the box MINS..MAXS along its axes A0, A1 and
-//                                          A2, answered as a trace is; totrace: the same with org=O ang=A
-//                                          (CM_TransformedOrientedTrace)
+//   otrace S E MINS MAXS A0 A1 A2 head=H mask=M    CM_ShapeTrace, the box MINS..MAXS along its axes A0, A1 and A2,
+//                                          answered as a trace is; totrace: the same with org=O ang=A
+//                                          (CM_TransformedShapeTrace)
+//   strace S E R head=H mask=M             CM_ShapeTrace, the sphere of radius R, answered as a trace is; tstrace: the
+//                                          same with org=O ang=A (CM_TransformedShapeTrace)
 //   point P head=H                         CM_PointContents    tpoint: with org=O ang=A (CM_TransformedPointContents)
 //   leaf P                                 CM_PointLeafnum
 //   leafs MINS MAXS n=N top=1|0            CM_BoxLeafnums with room for N leaves, the world's head node or NULL as topnode
@@ -288,6 +290,7 @@ static void OrientedTrace (qboolean transformed)
 {
 	vec3_t		start, end, origin, angles;
 	cmobox_t	box;
+	cmshape_t	shape = { &box, 0 };
 	int			head, mask = KeyInt ("mask", 0), i;
 	trace_t		tr;
 
@@ -303,11 +306,35 @@ static void OrientedTrace (qboolean transformed)
 	if (transformed)
 	{
 		Placement (origin, angles);
-		tr = CM_TransformedOrientedTrace (start, end, &box, head, mask, origin, angles);
+		tr = CM_TransformedShapeTrace (start, end, &shape, head, mask, origin, angles);
 	}
 	else
-		tr = CM_OrientedBoxTrace (start, end, &box, head, mask);
+		tr = CM_ShapeTrace (start, end, &shape, head, mask);
 	TraceAnswer (transformed ? "totrace" : "otrace", &tr);
+}
+
+// the sphere of radius R (strace), through a model's place (tstrace)
+static void SphereTrace (qboolean transformed)
+{
+	vec3_t		start, end, origin, angles;
+	cmshape_t	shape = { NULL, 0 };
+	int			head, mask = KeyInt ("mask", 0);
+	trace_t		tr;
+
+	if (nwords < 4)
+		Fail ("a sphere trace needs S E R");
+	head = Head ();
+	ParseVec (words[1], start);
+	ParseVec (words[2], end);
+	shape.radius = ParseFloat (words[3]);
+	if (transformed)
+	{
+		Placement (origin, angles);
+		tr = CM_TransformedShapeTrace (start, end, &shape, head, mask, origin, angles);
+	}
+	else
+		tr = CM_ShapeTrace (start, end, &shape, head, mask);
+	TraceAnswer (transformed ? "tstrace" : "strace", &tr);
 }
 
 static void Point (qboolean transformed)
@@ -600,6 +627,8 @@ static void TraceQuery (void) { Trace (false); }
 static void TransformedTrace (void) { Trace (true); }
 static void OrientedQuery (void) { OrientedTrace (false); }
 static void TransformedOriented (void) { OrientedTrace (true); }
+static void SphereQuery (void) { SphereTrace (false); }
+static void TransformedSphere (void) { SphereTrace (true); }
 static void PointQuery (void) { Point (false); }
 static void TransformedPoint (void) { Point (true); }
 static void PvsQuery (void) { Visibility ("pvs"); }
@@ -616,7 +645,8 @@ static const struct
 	{"phs", PhsQuery}, {"rows", Rows}, {"cluster", LeafCluster}, {"area", LeafArea}, {"conn", Connected},
 	{"portal", SetPortal}, {"areabits", AreaBits}, {"hvis", HeadnodeVisible}, {"inline", Inline},
 	{"counts", Counts}, {"surfaces", Surfaces}, {"wportal", WritePortals}, {"rportal", ReadPortals}, {"cvar", SetCvar},
-	{"selfvis", SelfVisible}, {"otrace", OrientedQuery}, {"totrace", TransformedOriented},
+	{"selfvis", SelfVisible}, {"otrace", OrientedQuery}, {"totrace", TransformedOriented}, {"strace", SphereQuery},
+	{"tstrace", TransformedSphere},
 };
 
 // one query; an ERR_DROP leaves it through the abortframe of the caller

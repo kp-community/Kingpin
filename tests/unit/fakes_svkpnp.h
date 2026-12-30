@@ -48,6 +48,10 @@ typedef struct
 	int			acked, interval;
 } fake_ack_t;
 
+// the sentence SV_ClosedLevelText writes, as the engine's does on a KPNP server whose game runs a movement module
+#define FAKE_CLOSED	"This level needs movement-module support: use a Community Kingpin client over KPNP with " \
+						"cl_movecode 1."
+
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
 extern kpnp_result	fake_level_result;			// what kpnp_server_level answers
@@ -67,7 +71,8 @@ extern fake_ack_t	fake_ack;
 extern const char	*fake_software;				// the software text kpnp_server_create was given
 extern qboolean		fake_module;				// what SV_MovementModule answers: the game runs a movement module
 extern qboolean		fake_declares;				// what Movelevel_ServerDeclares answers
-extern const char	*fake_imports;				// the one import Movelevel_ServerImports answers true for, or NULL
+extern const char	*fake_imports;				// the imports Movelevel_ServerImports finds, space-separated, or NULL
+extern qboolean		fake_presents;				// what Movelevel_ServerPresents answers
 extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, NULL-terminated, or NULL for none
 extern int			fake_close_count;			// the calls of kpnp_server_close
 extern uint64_t		fake_close_reason;			// the reason of the last

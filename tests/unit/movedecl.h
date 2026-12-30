@@ -48,9 +48,11 @@ See the GNU General Public License for more details.
 #define NAME_ENV			0x03, 'e', 'n', 'v'
 #define NAME_TRACE			0x08, 'k', 'p', '_', 't', 'r', 'a', 'c', 'e'
 #define NAME_TRACE_ORIENTED	0x11, 'k', 'p', '_', 't', 'r', 'a', 'c', 'e', '_', 'o', 'r', 'i', 'e', 'n', 't', 'e', 'd'
+#define NAME_TRACE_SPHERE	0x0F, 'k', 'p', '_', 't', 'r', 'a', 'c', 'e', '_', 's', 'p', 'h', 'e', 'r', 'e'
 #define NAME_POINTCONTENTS	0x10, 'k', 'p', '_', 'p', 'o', 'i', 'n', 't', 'c', 'o', 'n', 't', 'e', 'n', 't', 's'
-// kp_trace_oriented's type, (i32 i32) -> ()
+// kp_trace_oriented's type, (i32 i32) -> (), which is kp_trace_sphere's too
 #define TYPE_TRACE_ORIENTED	0x60, 0x02, I32, I32, 0x00
+#define TYPE_TRACE_SPHERE	TYPE_TRACE_ORIENTED
 #define NAME_MEMORY			0x06, 'm', 'e', 'm', 'o', 'r', 'y'
 #define NAME_IO				0x0C, 'k', 'p', '_', 'i', 'o', '_', 'o', 'f', 'f', 's', 'e', 't'
 #define NAME_MOVE			0x07, 'k', 'p', '_', 'm', 'o', 'v', 'e'
@@ -228,6 +230,68 @@ static inline void Movedecl_Default (kpm_decl_t *decl)
 	decl->state_floats = 1;
 	decl->state_ints = 1;
 	decl->state_offset = MOVEDECL_STATE;
+}
+
+// ---- the sphere probe ----
+//
+// A module that makes kp_trace_sphere calls from its state record (it declares mode 0 and SPROBE_WORDS integer
+// words at SPROBE_STATE), and keeps what it did in the same record. The words:
+//   0 the record's offset and 1 its length, as the call gets them; 2 how many kp_trace calls (a box from (0, 0, 64) down
+//   to (0, 0, -64)) come first, and 3 how many kp_trace_sphere calls with the pair; 4 to 11 the query (start, end,
+//   radius, mask), copied to the record at SPROBE_RECORD (the pair need not name it) before the calls.
+// After the calls the 27 words of the record at SPROBE_RECORD (the kpm_strace_t and the four words after it) are copied
+// to words 4 to 30, and the out member's entity token is the step's groundentity. Its memory is zero outside the
+// declaration, so the answer's words are 0 before the first call.
+#define SPROBE_STATE	4096
+#define SPROBE_RECORD	8192
+#define SPROBE_TRACE	8448			// the 60 bytes the kp_trace calls write
+#define SPROBE_WORDS	31
+#define SPROBE_QUERY	4				// the first word of the query
+#define SPROBE_AFTER	4				// the words copied back after the record
+_Static_assert (offsetof (kpm_strace_t, out) == 32 && sizeof(kpm_strace_t) == 92 && offsetof (kpm_trace_t, ent) == 56
+	&& SPROBE_WORDS == SPROBE_QUERY + sizeof(kpm_strace_t) / 4 + SPROBE_AFTER, "the sphere probe's record");
+
+// an i32.const of n (below 2^20) in four bytes
+#define I32_CONST(n)	0x41, (byte)(0x80 | ((n) & 0x7F)), (byte)(0x80 | (((n) >> 7) & 0x7F)), (byte)(((n) >> 14) & 0x3F)
+
+// a loop that copies words from src to dest, the byte count (as an i32.const's operand bytes) given last
+#define SPROBE_COPY(src, dest, ...) 	CONST0, 0x21, 0x00, 	0x03, 0x40, 		0x20, 0x00, 0x20, 0x00, LOAD (LEB2 (src)), STORE (LEB2 (dest)), 		0x20, 0x00, 0x41, 0x04, 0x6A, 0x22, 0x00, 		0x41, __VA_ARGS__, 0x47, 0x0D, 0x00,				/* again while i != the byte count */ 	0x0B
+
+// a loop of the calls whose count is the state word at (offset), with local 1 counting
+#define SPROBE_CALLS(offset, ...) 	CONST0, 0x21, 0x01, 	0x02, 0x40, 0x03, 0x40, 		0x20, 0x01, CONST0, LOAD (LEB2 (offset)), 0x4E, 0x0D, 0x01,	/* leave when local 1 >= the count */ 		__VA_ARGS__, 		0x20, 0x01, 0x41, 0x01, 0x6A, 0x21, 0x01, 		0x0C, 0x00, 	0x0B, 0x0B
+
+#define SPROBE_MOVE 	0x01, 0x02, I32, 	SPROBE_COPY (SPROBE_STATE + 4 * SPROBE_QUERY, SPROBE_RECORD, 0x20), 	SPROBE_CALLS (SPROBE_STATE + 8, 		F32_0, F32_0, F32_64, F32_0, F32_0, F32_0, F32_0, F32_0, F32_0, F32_0, F32_0, F32_MINUS64, 		I32_CONST (SPROBE_TRACE), 0x41, 0x3C, 0x10, 0x00),		/* kp_trace (a box, the 60 bytes) */ 	SPROBE_CALLS (SPROBE_STATE + 12, 		CONST0, LOAD (LEB2 (SPROBE_STATE)), CONST0, LOAD (LEB2 (SPROBE_STATE + 4)), 0x10, 0x01), /* kp_trace_sphere */ 	SPROBE_COPY (SPROBE_RECORD, SPROBE_STATE + 4 * SPROBE_QUERY, 0xEC, 0x00), 	CONST0, CONST0, LOAD (LEB2 (SPROBE_RECORD + 88)), STORE (IO_OUT_GROUND), 	0x0B
+
+#define SPROBE_MAX		1024
+#define SPROBE_DATA_BYTES	(4 + (int)sizeof(kpm_decl_t))
+
+// the probe module into data (SPROBE_MAX bytes); its length
+static inline int Sprobe_Make (byte *data)
+{
+	static const byte	head[] = {
+		HEADER,
+		SECTION (1, 0x04, 0x60, 0x00, 0x00, 0x60, 0x00, 0x01, I32,
+			0x60, 0x0E, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, F32, I32, I32, 0x00, TYPE_TRACE_SPHERE),
+		SECTION (2, 0x02, NAME_ENV, NAME_TRACE, 0x00, 0x02, NAME_ENV, NAME_TRACE_SPHERE, 0x00, 0x03),
+		SECTION (3, 0x03, 0x01, 0x00, 0x01),
+		MEMORY_ONE,
+		SECTION (7, 0x04, NAME_MEMORY, 0x02, 0x00, NAME_IO, 0x00, 0x02, NAME_MOVE, 0x00, 0x03, NAME_DECL, 0x00, 0x04),
+		SECTION (10, 0x03, BODY_IO, BODY (SPROBE_MOVE), MOVEDECL_BODY_DECL),
+		11, LEB2 (1 + 7 + SPROBE_DATA_BYTES), 0x01, 0x00, 0x41, 0xFC, 0x0F, 0x0B, LEB2 (SPROBE_DATA_BYTES),
+	};
+	int32_t				at = MOVEDECL_DECL;
+	kpm_decl_t			decl;
+
+	memset (&decl, 0, sizeof(decl));
+	decl.size = sizeof(decl);
+	decl.num_modes = 1;
+	decl.modes[0] = 0;
+	decl.state_ints = SPROBE_WORDS;
+	decl.state_offset = SPROBE_STATE;
+	memcpy (data, head, sizeof(head));
+	memcpy (data + sizeof(head), &at, sizeof(at));
+	memcpy (data + sizeof(head) + sizeof(at), &decl, sizeof(decl));
+	return (int)(sizeof(head) + SPROBE_DATA_BYTES);
 }
 
 #endif

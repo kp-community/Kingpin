@@ -10,10 +10,10 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""cm_otrace_random.py: seeded random sweeps of turned boxes (CM_OrientedBoxTrace) through the room, the two wedges, the
-ramp, the box hull and the gem of formats/cmworld.py, each against formats/cmoracle.py's otrace, which finds each
-brush's corners from every three of its planes in double precision and clips the sweep by every plane that can separate
-the box from it. Each answer is within cm_trace2.py's tolerances of the oracle's: the same start solid, a fraction near
+"""cm_otrace_random.py: seeded random sweeps of turned boxes (CM_ShapeTrace) through the room, the two wedges, the ramp,
+the box hull and the gem of formats/cmworld.py, each against formats/cmoracle.py's otrace, which finds each brush's
+corners from every three of its planes in double precision and clips the sweep by every plane that can separate the box
+from it. Each answer is within cm_trace2.py's tolerances of the oracle's: the same start solid, a fraction near
 the oracle's (so never one above it by more than the tolerance: never less contact), the end point near it, and the
 normal near the oracle's where one plane is entered last by a clear margin. The boxes are turned by random pitch, yaw
 and roll (their axes the rows of the turn, as floats), their sizes and the sweeps' ends multiples of 1/8. A sweep the
