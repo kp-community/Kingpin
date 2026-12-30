@@ -418,7 +418,8 @@ static void EmitWaterPolys_ (msurface_t *fa)
 	float		scroll;
 	float		rdt = r_newrefdef.time;
 
-	// flow speed: SURF_FLOWING scrolls 64 units every 2 s (32 units per second, the derived value); a texture's .props sets another
+	// the texture's .props flow speed scrolls the face; without one, a SURF_FLOWING face scrolls 32 units a second. No
+	// other map face scrolls; the map overlay's water has its own flow (OVL_DrawAlpha)
 	if (fa->texinfo->wmat->differs & RMW_D_FLOW)
 	{
 		float	cyc = r_newrefdef.time * fa->texinfo->wmat->flow / 64.0f;
