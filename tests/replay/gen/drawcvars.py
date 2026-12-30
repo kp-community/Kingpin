@@ -55,7 +55,7 @@ CVARS: dict[str, CvarRow] = {
     "r_bloom": CvarRow("setting", "0", "2: bloom on every map (1: only where the map's overlay asks)"),
     "gl_fog": CvarRow("picture", "1", "0: no fog", SceneProof("drawpaths_fog")),
     "r_overlay_relief": CvarRow("picture", "1", "0: the overlay's relief off", SceneProof("drawpaths_overlay")),
-    "r_alphalightmaps": CvarRow("unused", "1", "nothing reads it: no separate lightmap pass is left to blend"),
+    "r_alphalightmaps": CvarRow("unused", "1", "nothing reads it: the renderer has no separate lightmap pass to blend"),
     "gl_reflections": CvarRow(
         "picture",
         "1",

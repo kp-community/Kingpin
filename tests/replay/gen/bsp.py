@@ -192,7 +192,7 @@ class Bsp:
     def shift(self, offset: Vec) -> None:
         """moves the whole map by offset: its vertices, planes and the bounds of its nodes, leaves and models. The
         texture axes stay, so an offset of whole multiples of 64 on each axis leaves every texture and lightmap as
-        it was. Done last, before pack (plane() no longer finds the planes it made); a zero offset changes nothing"""
+        it was. Done last, before pack (plane() does not find a moved plane); a zero offset changes nothing"""
         if not any(offset):
             return
 

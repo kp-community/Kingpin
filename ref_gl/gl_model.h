@@ -115,7 +115,7 @@ typedef struct rm_wmat_s
 	struct image_s	*env_image;
 	float		env_strength;		// 0.4
 	float		refl_strength;		// window reflection: 0.1 (SURF_REFLECT_WEAK), 0.3 (SURF_REFLECT_STRONG), 0 none (doubled on the hardware renderers at draw)
-	int			refl_fake;			// SURF_REFLECT_FAKE: parsed, but no draw reads it at present
+	int			refl_fake;			// SURF_REFLECT_FAKE: parsed; no draw reads it
 	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.6, 0.03 with a transparent border), TRANS33 / TRANS66 -> blend
 	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1
 	float		flow;				// flow speed, units per second: SURF_FLOWING -> 32 (64 units every 2 s), else 0

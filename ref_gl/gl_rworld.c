@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
 /*
  * gl_rworld.c: the world's vertex and index buffers, its programs, and the draws of its lightmapped surfaces.
  *
- * At map load every polygon of every surface but sky and warped ones goes into one static vertex buffer (rw_vbo: the 7 floats
+ * At map load every polygon of every surface but the warped ones goes into one static vertex buffer (rw_vbo: the 7 floats
  * of glpoly_t, the four style numbers, the lightmap's two axes), and its triangles into one static index buffer (rw_polys).
  * While the world (or an opaque brush entity) is traversed, a surface the buckets take goes into a bucket for its
  * (texture, lightmap page) pair; any other lightmapped surface is deferred. At the end of the traversal (RW_Flush) the
@@ -25,13 +25,14 @@ See the GNU General Public License for more details.
  *
  * The programs:
  *  - the page variants, texture x lightmap page or the page alone (gl_lightmap 1), compute what the driver's fixed function
- *    computes (the prelude's kp_Fixed functions), so they draw what fixed function drew;
+ *    computes (the prelude's kp_Fixed functions), so a face looks as fixed function draws it;
  *  - the style variants (r_worldshader 1, map overlays) keep the lightmap as up to four raw style pages (one texture per style
  *    slot, in the atlas layout of the combined page) and the lightstyle values as uniforms, so a style change needs no upload.
  *    They light dynamic lights per pixel with Kingpin's own formula (R_AddDynamicLights in gl_light.c: squared falloff,
  *    octagonal truncated in-plane distance in lightmap texture space, per-channel saturation at 255, negative lights
  *    multiplicative, hue-preserving rescale above 255). A second style variant adds a texture's .props;
- *  - the sky's window reflection over a face, in the position form of the variant that drew the face.
+ *  - the sky's window reflection over a face, in the position form of the variant that drew the face;
+ *  - the white triangle outlines of gl_showtris.
  */
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include <float.h>
@@ -48,7 +49,6 @@ See the GNU General Public License for more details.
 #define RW_POLY_SLOTS	3			// index slots a vertex in rw_polys and rw_ibo: room for every triangle of its polygon
 #define WL_MAXLIGHTS	4			// lights per surface the style variants light; a surface with more is drawn with its CPU lightmap
 #define WL_SLOTTEX(page, slot)	(wl_slottex[(page) * 4 + (slot)])	// the texture name of style slot `slot` (0 to 3) of lightmap page `page`
-#define RW_SAMPLES		0x80A9		// GL_SAMPLES: the samples a pixel of the bound framebuffer has
 
 // a vertex of rw_vbo
 typedef struct
@@ -1451,8 +1451,8 @@ static void RW_DrawOutlines (qboolean sets)
 	RW_LegacyReset ();
 }
 
-// while a traversal is collected, surf joins the list (drawn and emptied first when it is full) with the alpha test in
-// force now (RW_AlphaTest); false otherwise
+// while a traversal is collected, surf joins the list (drawn and emptied first when it is full) with the alpha test
+// RW_AlphaTest last set; false otherwise
 qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind)
 {
 	rw_deferred_t	*d;

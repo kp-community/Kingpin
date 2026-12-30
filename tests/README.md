@@ -1867,7 +1867,7 @@ which matters for those it reads only when it starts, the map is loaded as the `
 models registered, and one frame is drawn from above the floor (z = 0), looking down, with each inline model at the
 origin, every light style at full and no dynamic light. The result is `verdict=ok` when nothing refused the frame; after
 the case the renderer is started again with the variables restored. `cases/bsp_draw.py` draws an inline model with a
-lit face and a sky face, which has no lightmap, with `gl_ext_multitexture` 1 and 0 (the variable no longer changes this
+lit face and a sky face, which has no lightmap, with `gl_ext_multitexture` 1 and 0 (the variable does not change this
 renderer, so each pair draws the same; the pairs keep Kingpin 1.21's answers, which differed): a sky face a lightmap
 page holds, one 2048 luxels wide whose T axis is out of range, and one wider and one taller than 1.21's page; and one
 with a lit face of 300 by 40 luxels, on lightmap pages of 512 by 128.

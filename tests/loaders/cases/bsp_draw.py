@@ -11,7 +11,7 @@
 #
 # See the GNU General Public License for more details.
 """bsp_draw.py: a map drawn for one frame (kploader's "draw" loader), with its inline model in view, with
-gl_ext_multitexture 1 and 0. The variable no longer changes this renderer, so each _no_multitexture case draws what
+gl_ext_multitexture 1 and 0. The variable does not change this renderer, so each _no_multitexture case draws what
 its twin draws; the pairs keep Kingpin 1.21's answers (each case's "was"), which differed. The model has a lit face and
 a sky face, which has no lightmap: one a lightmap page could hold, one whose texture's T axis is out of the range the
 renderer gives extents in, so that its lightmap would be no luxel high and as wide as a face's extents can be, and one
@@ -99,7 +99,7 @@ def polygon_cases() -> Iterator[Case]:
 
 def large_cases() -> Iterator[Case]:
     """a lit face of 300 by 40 luxels, which 1.21 has no page for: the lightmap pages are 512 by 128. Drawn with
-    gl_ext_multitexture 1 and 0, which this renderer no longer tells apart"""
+    gl_ext_multitexture 1 and 0, which this renderer does not tell apart"""
     data = large_lit_map(300, 40).build()
     for label, value in (("multitexture", "1"), ("no_multitexture", "0")):
         yield Case(

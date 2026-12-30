@@ -916,7 +916,8 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face: fixed function, with unit 1 off (the entity may be drawn inside the alpha pass's bracket)
+				// a warped face: fixed function, with unit 1 off (the alpha pass, which draws a translucent entity, may
+				// have it on)
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);

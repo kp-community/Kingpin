@@ -41,8 +41,8 @@ int       RWR_Meets (const rwrround_t *r, rwrrect_t upload);	// 1 when upload, c
 void      RWR_Mark (rwrround_t *r, rwrrect_t footprint);		// the cells footprint covers, clamped to the page, marked
 
 // the texels a draw with coordinates c reads from a page of width x height texels: its bilinear reach and one more texel
-// each side; the whole page when that reaches the page's edge (the lookup wraps there), or a coordinate is outside the
-// page or not a finite number
+// each side; the whole page when that reaches past the page's edge (the lookup wraps there), or a coordinate is
+// outside the page or not a finite number
 rwrrect_t RWR_Footprint (rwrcoords_t c, int width, int height);
 
 #endif

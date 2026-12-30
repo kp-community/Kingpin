@@ -27,7 +27,7 @@ def world_fog_far(s: Scene) -> None:
     from near its x = -40,000 end, the walls and the floor fading into the fog colour, a pillar at the right edge.
     Frame 2: at x = 20,000, turned towards the pillars' wall: the next pillar about 500 units off, a quarter fogged,
     the corridor behind it fading; these faces are drawn for the first time, one at a time. Frame 3: the same view, the
-    faces now from their buckets: the same picture"""
+    faces from their buckets: the same picture"""
     room(s, "gen_wide")
     s.x(FOG)
     s.frame(NEAR_END, twod=caption("fog along the corridor from its end"))

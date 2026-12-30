@@ -394,7 +394,7 @@ void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the faces drawn
 qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
 		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
 		// order, st two coordinates a vertex. The texture and blending are the caller's. False when the world's buffers
-		// do not hold surf (a sky or warped face): the caller draws it
+		// do not hold surf (a warped face) or have no room for the draw: the caller draws it
 qboolean RW_DrawnByStyles (const msurface_t *surf);
 		// true when the style programs drew surf this frame: a pass over it then uses kp_Transform, else
 		// kp_FixedTransform. A brush model drawn by several entities counts as drawn if any of them was
@@ -410,8 +410,8 @@ typedef enum {
 	RW_DEFER_STYLE_DYNAMIC = 3	// both: a SURF_RECACHE surface with dynamic lights
 } rwdefer_t;
 qboolean RW_Defer (msurface_t *surf, image_t *image, rwdefer_t kind);
-		// draws surf at the end of the traversal (RW_Flush), in the order deferred, with the alpha test in force now
-		// (RW_AlphaTest); a full list is drawn and emptied first. False when no traversal is collected: the caller
+		// draws surf at the end of the traversal (RW_Flush), in the order deferred, with the alpha test RW_AlphaTest
+		// last set; a full list is drawn and emptied first. False when no traversal is collected: the caller
 		// draws surf at once
 void RW_UploadLightmap (const msurface_t *surf, int page, const byte *block);
 		// block, surf's lightmap, uploaded at surf's place in lightmap page 'page' (bound on unit 1)
