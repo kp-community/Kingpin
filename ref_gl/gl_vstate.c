@@ -426,8 +426,9 @@ static void Audit_Textures (const char *where)
 	}
 }
 
-// Where the draw lands: the window's framebuffer, with the viewport, depth range and blend function the renderer set, the
-// whole colour mask, and the scissor, polygon offset and stencil tests off.
+// Where the draw lands: the framebuffer the 3D view is drawn into (the window, or the post effects' offscreen frame), with
+// the viewport, depth range and blend function the renderer set, the whole colour mask, and the scissor, polygon offset
+// and stencil tests off.
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };
@@ -438,9 +439,10 @@ static void Audit_Target (const char *where)
 	float            depth_near = gldepthmin, depth_far = gldepthmax;
 	GLenum           src, dst;
 	int              i;
+	unsigned         frame = POST_SceneFramebuffer ();
 
-	Audit_Int (where, "the draw framebuffer", Audit_GetInt (GLC_DRAW_FRAMEBUFFER_BINDING), 0);
-	if (!gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
+	Audit_Int (where, "the draw framebuffer", Audit_GetInt (GLC_DRAW_FRAMEBUFFER_BINDING), (int) frame);
+	if (!frame && !gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
 		Audit_Int (where, "the draw buffer", Audit_GetInt (GL_DRAW_BUFFER), GL_BACK);
 	GLS_BlendFunc (&src, &dst);
 	Audit_Int (where, "the blend source factor", Audit_GetInt (GLC_BLEND_SRC_RGB), (int) src);
