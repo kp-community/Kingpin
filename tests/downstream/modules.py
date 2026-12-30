@@ -551,6 +551,7 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
         str(Path(a.scenes) / f"{RESTART_SCENE}.refrec"),
         "--game",
         a.game,
+        "--count-all",  # frames counted over every EndFrame: the count of world frames starts again at the restart
         "--frames",
         str(SHOT_FRAME),
         "--pictures",  # the shot is kept, to be looked at before a bless
