@@ -9,8 +9,8 @@
 #   powershell -File installer\build-msi.ps1 [-X86 build\win32-release] [-X64 build\win64] [-Version 1.22.1]
 #       [-Out dist\community-kingpin.msi] [-SourceUrl URL]
 # -Version defaults to the numeric part of KP_RELEASE (qcommon/qcommon.h). Each build tree is staged with cmake --install,
-# with its .pdb files, in a folder beside -Out; the installer itself is community-kingpin.wxs. When the x86 tree is built
-# with libkpnp (KP_KPNP_DIR), SOURCE.txt names it at the tag KPNP_REF in .github/workflows/build.yml.
+# with its .pdb files, in a folder beside -Out; the installer itself is community-kingpin.wxs. When the x86 tree was built
+# with libkpnp (KP_KPNP_DIR is set), SOURCE.txt names libkpnp and its tag, KPNP_REF in .github/workflows/build.yml.
 param(
 	[string]$X86 = 'build\win32-release',
 	[string]$X64 = 'build\win64',
@@ -60,11 +60,11 @@ $source = @(
 	"The complete corresponding source code: $SourceUrl, commit $commit. WAMR's source is part of it (thirdparty/wamr/)."
 )
 if (Select-String -Path (Join-Path (Get-FullPath $X86) 'CMakeCache.txt') -Pattern '^KP_KPNP_DIR:\w+=.' -Quiet) {
-	$ref = Select-String -Path (Join-Path $repo '.github\workflows\build.yml') -Pattern '^\s*KPNP_REF:\s*(\S+)'
-	if (-not $ref) { throw 'KPNP_REF not found in .github\workflows\build.yml' }
-	$kpnp = $ref.Matches[0].Groups[1].Value
-	$source += "The engine program includes libkpnp $kpnp, the Kingpin Network Protocol library (GPL, version 2 or later):",
-		"https://github.com/kp-community/kp-network-protocol/tree/$kpnp"
+	$line = Select-String -Path (Join-Path $repo '.github\workflows\build.yml') -Pattern '^\s*KPNP_REF:\s*(\S+)'
+	if (-not $line) { throw 'KPNP_REF not found in .github\workflows\build.yml' }
+	$kpnpRef = $line.Matches[0].Groups[1].Value
+	$source += "The engine program includes libkpnp $kpnpRef, the Kingpin Network Protocol library (GPL, version 2 or later):",
+		"https://github.com/kp-community/kp-network-protocol/tree/$kpnpRef"
 }
 Set-Content -Path (Join-Path $docs 'SOURCE.txt') -Encoding ascii -Value $source
 

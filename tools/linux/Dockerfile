@@ -18,7 +18,7 @@ RUN mkdir /tmp/sdl && tar -xzf /tmp/sdl.tar.gz -C /tmp/sdl --strip-components=1 
 	&& cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --strip
 
 COPY . /src
-# libkpnp, the KPNP library, at the release tag CI builds the engine with: package.sh gives it as the build context kpnp
+# libkpnp at the release tag CI builds the engine with. package.sh passes it in as the build context named kpnp.
 COPY --from=kpnp . /kpnp
 WORKDIR /src
 ARG COMMIT
