@@ -1312,9 +1312,8 @@ static float SCR_Clamp2DScale (float s)
 	return s;
 }
 
-/* the HUD's scale at a hudsize, as in the community patch: 0 is the original size and 10 the largest, height / 600.
-   Between them the virtual screen's height goes down in equal steps; sizes above 10 act as 10. Capped like the
-   other 2D layers. */
+/* the HUD's scale at a hudsize, as in the community patch: 0 is the original size and 10 or more the largest, the
+   screen's height / 600. Between them the virtual screen's height goes down in equal steps. */
 static float SCR_HudScaleAt (float size)
 {
 	float	virtual_height;

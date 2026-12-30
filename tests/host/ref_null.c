@@ -196,8 +196,8 @@ static int NullScreenSize (char *cvar, char *fallback, int lo, int hi)
 	return atoi (fallback);
 }
 
-// null_digest and null_trace name the files of the digest and the trace (none when empty); they are opened at the
-// first Init and stay open over a renderer restart. null_width and null_height set the screen's size (640x480 when unset)
+// starts the null renderer with a screen of null_width by null_height. The first start also opens the files that
+// null_digest and null_trace name (none when empty); they stay open over a renderer restart.
 static qboolean Null_Init (void *hinstance, void *wndproc)
 {
 	static qboolean	opened;

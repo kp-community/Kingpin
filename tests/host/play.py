@@ -561,14 +561,14 @@ def play_scene(
     args = ["--scene", str(scene.resolve()), "--clrec", str((play / "clrec.txt").resolve())]
     args += ["+set", "null_digest", "digest.txt"]
     settings = scene_settings(sc, twin=twin)
-    on_command_line = len(SCENE_PROFILE) + len(sc.start_settings)  # how many of the settings go on the command line
-    for setting in settings[:on_command_line]:
+    command_line_count = len(SCENE_PROFILE) + len(sc.start_settings)  # the first settings go on the command line
+    for setting in settings[:command_line_count]:
         args += ["+set", *setting.split()]
     if not sc.kpnp:
         args += ["+set", "cl_kpnp", "0"]  # the original protocol, which a client without the setting no longer asks for
     files: dict[str, str | bytes] = {**sc.home_files, **(home_files or {})}
     if sc.kpnp:
-        kpnp = (*settings[on_command_line:], f"perf_window {KPNP_PERF_WINDOW}")
+        kpnp = (*settings[command_line_count:], f"perf_window {KPNP_PERF_WINDOW}")
         files[KPNP_CFG] = "".join(f"set {setting}\n" for setting in kpnp)
         args += ["+exec", KPNP_CFG]
     args += extra or []
