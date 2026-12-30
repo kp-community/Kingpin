@@ -72,6 +72,7 @@ static game_export_t	ge;
 static struct { short forward, side, up; byte buttons; } cmdlast[64];
 static char				names[64][16];
 static int				scene_features;	// the scene's `features N` line: the feature bits the game sets in its Init (0: none)
+static int				scene_edicts;	// the scene's `edicts N` line: the entity limit the game sets in its first Init (0: MAX_EDICTS)
 static int				features;		// the feature bits the game set in g_features (Game_SetFeatures)
 static int				cmdlog;			// the scene's `cmdlog 1` line: the moves and impulses of the client's commands are told to it and team chat is marked
 static int				guns;			// the scene's `guns 1` line: a client's attack fires a shot (Game_Shoot)
@@ -1633,6 +1634,14 @@ static void Scene_Load (void)
 			scene_features = Scene_Flags (scene_argv[3], GMF_VARIABLE_FPS);
 			continue;
 		}
+		if (!strcmp (scene_argv[2], "edicts"))
+		{	// read here, not at its frame: the game sets its entity limit in its Init
+			Scene_Need (argc, 1, scene_argv[2]);
+			if (frame)
+				Scene_Error ("edicts is a line of frame 0:", scene_argv[1]);
+			scene_edicts = Scene_Int (scene_argv[3], 1, 0x10000);
+			continue;
+		}
 		last = strcmp (scene_argv[2], "changemap") ? frame : 0;
 		scene_lines[scene_count].text = s;
 		scene_lines[scene_count++].number = n;
@@ -1924,7 +1933,8 @@ static void Game_Init (void)
 	cmdlog = 0;
 	guns = 0;
 	memset (attacklast, 0, sizeof(attacklast));
-	ge.max_edicts = MAX_EDICTS;
+	ge.max_edicts = scene_edicts ? scene_edicts : MAX_EDICTS;
+	scene_edicts = 0;		// the game started again (by the operator's map) allows MAX_EDICTS
 	ge.edict_size = sizeof(edict_t);
 	edicts = gi.TagMalloc (ge.max_edicts * sizeof(edict_t), TAG_GAME);
 	clients = gi.TagMalloc (maxclients * sizeof(game_client_t), TAG_GAME);

@@ -1119,8 +1119,8 @@ qboolean Cmd_LocalOnly (char *name)
 		"log_keep", "log_max_mb", "crash",
 		// environment and bindings
 		"setenv", "unbind", "unbindall",
-		// local games and text run later
-		"map", "gamemap", "demomap", "nextserver",
+		// local games, the entity limit they start with, and text run later
+		"map", "gamemap", "demomap", "nextserver", "maxentities",
 		// the master list and rcon (rcon sends the player's password)
 		"cl_master", "rcon"
 	};

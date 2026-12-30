@@ -602,14 +602,8 @@ void SV_ShutdownGameProgs (void)
 ===============
 SV_InitGameProgs
 
-Init the game subsystem for a new map
-===============
-*/
-/*
-===============
-SV_InitGameProgs
-
-Init the game subsystem for a new map; nogame is for a cinematic, a demo or a picture, which need no game library
+Loads and starts the game library for a new map, refusing one that allows more than MAX_EDICTS entities; nogame is for
+a cinematic, a demo or a picture, which need no game library
 ===============
 */
 void SV_InitGameProgs (qboolean nogame)
@@ -698,6 +692,11 @@ void SV_InitGameProgs (qboolean nogame)
 
 	Cvar_ForceSet ("g_features", "0");
 	ge->Init ();
+
+	// refuse a game that allows more entities than the server's baseline table and the network protocol hold
+	if (ge->max_edicts > MAX_EDICTS)
+		Com_Error (ERR_DROP, "game allows %i entities, more than the protocol's %i (lower maxentities)",
+			ge->max_edicts, MAX_EDICTS);
 
 	// kpded2's game features (game/game.h): the game sets g_features in its Init to the bits it uses
 	svs.game_features = (int)g_features->value & SV_FEATURES;
