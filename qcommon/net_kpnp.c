@@ -18,7 +18,6 @@ Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
 #include "net_kpnp.h"
-#include "../game/kp_move_wide.h"
 
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
 
@@ -207,7 +206,7 @@ const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, qboolean modes, siz
 	// unless both are true
 	static const kpnp_ext_offer	offers[] =
 	{
-		{ sizeof(kpnp_ext_offer), 0, KP_MOVE_WIDE_DRAFT1, { NULL, 0 } },
+		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEWIDE, { NULL, 0 } },
 		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } },
 		{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEMODES, { NULL, 0 } }
 	};
