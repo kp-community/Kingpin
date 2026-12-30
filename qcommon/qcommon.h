@@ -1185,7 +1185,7 @@ void CL_SourcesChanged (void);		// after the asset sources have changed: frees t
 int CL_ReloadSounds (void);		// after a reassembly: with a map in play every named sound loads again at once; the number loaded, -1 with no map in play
 void CL_Drop (void);
 qboolean CL_KpnpPlay (const char *path);	// plays a KPNP demo file (a game path, or a full local path); false, with its line, when it cannot start
-void CL_DrawingReset (void);	// after an error's jump: no frame is being drawn
+void CL_DrawingReset (void);	// after an error's jump: no frame or HUD layer is being drawn
 void CL_Shutdown (void);
 void CL_Frame (int msec);
 void CL_ReadPackets (void);

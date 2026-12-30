@@ -612,6 +612,32 @@ def layout_inventory() -> Scene:
     return s
 
 
+@scene
+def layout_bad_index() -> Scene:
+    """A layout gives six index words out of range: leader, client and ctf name client 300, and anum and each of the two
+    words of stat_string in turn name stat 19, which holds -1. Nothing is drawn for a bad index (anum still draws its
+    count), and the string after each is drawn; the client stays in the game and prints what the server sends after the
+    layout."""
+    s = new(layout_bad_index)
+    s.sv(ENTER, "ps", "stat", 19, -1)  # no other part of the client reads stat 19
+    s.sv(
+        ENTER,
+        "layout",
+        "xv 0 yv 0 leader 300 xv 0 yv 8 string after_leader "
+        "client 0 16 0 300 0 0 0 xv 0 yv 24 string after_client "
+        "ctf 0 32 300 0 0 xv 0 yv 40 string after_ctf "
+        "anum 19 xv 0 yv 48 string after_anum "
+        "stat_string 19 17 xv 0 yv 56 string after_stat_string_configstring "
+        "stat_string 17 19 xv 0 yv 64 string after_stat_string_picture",
+    )
+    s.sv(ENTER + 1, "ps", "stat", STAT_LAYOUTS, 1)
+    s.sv(ENTER + 10, "ps", "stat", STAT_LAYOUTS, 0)
+    s.sv(ENTER + 12, "print", PRINT_HIGH, "after the layout")
+    s.prints.append("after the layout")
+    s.never.append("ERROR:")
+    return s
+
+
 # ---- the player's state ----
 
 
