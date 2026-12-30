@@ -1449,11 +1449,10 @@ static void R_PrintSpeeds (void)
 		fps_count++;
 	}
 
-	Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
+	Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i sprt %i fps\n",
 		c_brush_polys,
 		c_alias_polys,
 		c_visible_textures,
-		c_visible_lightmaps,
 		SPR_Count (),
 		(int)fps_avg);
 	if (strcmp (line, last))
@@ -1937,21 +1936,15 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...GL_EXT_point_parameters not found\n" );
 	}
 
+	// the world draws with two texture units whatever gl_ext_multitexture says
 	if ( GLC_NameInList( gl_config.extensions_string, "GL_ARB_multitexture" ) )
 	{
-		if ( gl_ext_multitexture->value )
-		{
-			ri.Con_Printf( PRINT_ALL, "...using GL_ARB_multitexture\n" );
-			*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMultiTexCoord2fARB" );
-			*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glActiveTextureARB" );
-			*( void ** ) &qglClientActiveTextureARB = QGL_GetProcAddress( "glClientActiveTextureARB" );
-			gl_texture0 = GLC_TEXTURE0;
-			gl_texture1 = GLC_TEXTURE0 + 1;
-		}
-		else
-		{
-			ri.Con_Printf( PRINT_ALL, "...ignoring GL_ARB_multitexture\n" );
-		}
+		ri.Con_Printf( PRINT_ALL, "...using GL_ARB_multitexture\n" );
+		*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMultiTexCoord2fARB" );
+		*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glActiveTextureARB" );
+		*( void ** ) &qglClientActiveTextureARB = QGL_GetProcAddress( "glClientActiveTextureARB" );
+		gl_texture0 = GLC_TEXTURE0;
+		gl_texture1 = GLC_TEXTURE0 + 1;
 	}
 	else
 	{
