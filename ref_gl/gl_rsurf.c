@@ -1163,6 +1163,16 @@ static qboolean R_IsOpaqueFence (const msurface_t *surf, const image_t *image)
 	return R_IsFence (surf->texinfo) && image->has_alpha;
 }
 
+// both texture units on for a brush entity's lit faces: the texture, multiplied by the lightmap
+static void R_BrushEntityMultitexture (void)
+{
+	GL_EnableMultitexture (true);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
+	GL_TexEnv (GL_REPLACE);
+	GL_SelectTexture (GL_TEXTURE1_SGIS);
+	GL_TexEnv (GL_MODULATE);
+}
+
 /*
 =================
 R_DrawInlineBModel
@@ -1225,15 +1235,20 @@ void R_DrawInlineBModel (void)
 			{
 				R_ChainAlphaSurface (surf, currententity);
 			}
-			else if (qglMTexCoord2fSGIS && !(surf->flags & SURF_DRAWTURB))
+			else if (!qglMTexCoord2fSGIS)
 			{
-				GL_RenderLightmappedPoly (surf);
+				R_RenderBrushPoly (surf);
+			}
+			else if (surf->flags & SURF_DRAWTURB)
+			{
+				// a warped face has no lightmap: it is drawn with the second unit off, then both units are set up again
+				GL_EnableMultitexture (false);
+				R_RenderBrushPoly (surf);
+				R_BrushEntityMultitexture ();
 			}
 			else
 			{
-				GL_EnableMultitexture (false);
-				R_RenderBrushPoly (surf);
-				GL_EnableMultitexture (true);
+				GL_RenderLightmappedPoly (surf);
 			}
 		}
 	}
@@ -1486,12 +1501,7 @@ static void R_DrawBrushModel_ (entity_t *ent)
 	qglPushMatrix ();
 	R_RotateForBrushEntity (ent);
 
-	GL_EnableMultitexture (true);
-	GL_SelectTexture (GL_TEXTURE0_SGIS);
-	GL_TexEnv (GL_REPLACE);
-	GL_SelectTexture (GL_TEXTURE1_SGIS);
-	GL_TexEnv (GL_MODULATE);
-
+	R_BrushEntityMultitexture ();
 	R_DrawInlineBModel ();
 	GL_EnableMultitexture (false);
 
