@@ -541,13 +541,16 @@ static int CL_FrameBlend (const frameblend_t *b, int last, float *frac)
 ==================
 CL_FrameState
 
-The next entity state of a frame, in the ring of parsed entities
+The next entity state of a frame, in the ring of parsed entities. A frame
+with more states than the ring holds is refused
 ==================
 */
 static entity_state_t *CL_FrameState (frame_t *frame)
 {
 	entity_state_t	*state;
 
+	if (frame->num_entities >= MAX_PARSE_ENTITIES)
+		Com_Error (ERR_DROP, "CL_FrameState: more than %i entity states in a frame", MAX_PARSE_ENTITIES);
 	state = &cl_parse_entities[cl.parse_entities & (MAX_PARSE_ENTITIES-1)];
 	cl.parse_entities++;
 	frame->num_entities++;

@@ -1208,7 +1208,7 @@ as the entities are sent to the client
 void S_AddLoopSounds (void)
 {
 	int			i, j;
-	int			sounds[MAX_EDICTS];
+	int			sounds[MAX_PARSE_ENTITIES];	// the sound of each entity state of the frame (at most MAX_PARSE_ENTITIES)
 	int			left, right, left_total, right_total;
 	channel_t	*ch;
 	sfx_t		*sfx;
