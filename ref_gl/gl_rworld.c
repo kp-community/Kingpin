@@ -402,7 +402,7 @@ static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 			}
 		if (!create)
 		{
-			GL_BindUnit (1, (int)WL_SLOTTEX (s->lightmaptexturenum, k));
+			GL_MBind (GL_TEXTURE1_SGIS, (int)WL_SLOTTEX (s->lightmaptexturenum, k));
 			qglTexSubImage2D (GL_TEXTURE_2D, 0, s->light_s, s->light_t, smax, tmax, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, tmp);
 			PROF_COUNT (PROFC_WL_LM_UPLOADS, 1);
 		}
@@ -419,7 +419,7 @@ void WL_SurfaceChanged (msurface_t *s)
 // a raw style page's texture on unit 1: style slot k of page p, w x h texels of px
 static void WL_SlotTexture (int p, int k, int w, int h, const byte *px)
 {
-	GL_BindUnit (1, (int)WL_SLOTTEX (p, k));
+	GL_MBind (GL_TEXTURE1_SGIS, (int)WL_SLOTTEX (p, k));
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);

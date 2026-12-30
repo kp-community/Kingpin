@@ -115,7 +115,7 @@ void REFL_DrawWindows (void)
 
 	PROF_COUNT (PROFC_REFL_SURFS, refl_count);
 
-	GL_BindUnit (0, refl_window_image->texnum);
+	GL_MBind (GL_TEXTURE0_SGIS, refl_window_image->texnum);
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
 
