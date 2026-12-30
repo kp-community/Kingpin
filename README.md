@@ -179,8 +179,9 @@ The configure option `KP_KPNP_DIR` names a checkout of libkpnp, the library of t
 (KP-RFC 0003), and builds it into the engine and the test host. libkpnp is published at
 https://github.com/kp-community/kp-network-protocol; the engine is pinned to the release tag that `KPNP_REF` in
 `.github/workflows/build.yml` names, which CI checks out; `.github/workflows/release.yml` builds the installer's two
-engines with the same tag (it reads the tag from `build.yml`). The option is empty by default, and the engine is then
-built without it. The library takes the engine's code generation flags, and builds with the compiler's default warnings.
+engines with the same tag (it reads the tag from `build.yml`), and `tools/linux/package.sh` builds the Linux package's
+engine with the same tag. The option is empty by default, and the engine is then built without it. The library takes the
+engine's code generation flags, and builds with the compiler's default warnings.
 The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 3). At start-up it
 checks that the library has the same interface version and the same revision or a later one, and leaves KPNP off
 with a console line when it has not.
@@ -213,9 +214,9 @@ release's commit.
 The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin_kpc64` and `ref_kpc64.so`, each with
 its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, `COPYING.GPL3`, `WAMR-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
 release and loads the window and sound systems only when they are used, so a dedicated server needs no X11 or sound
-libraries. `tools/linux/package.sh` builds it from the last commit into `dist/`, in a container (it needs Docker), and
-the same commit gives the same file. It runs on distributions with glibc 2.31 or later, which is most of them since
-2020.
+libraries. `tools/linux/package.sh` builds it from the last commit into `dist/`, in a container (it needs Docker), with
+libkpnp at the tag `KPNP_REF` names, and the same commit gives the same file. It runs on distributions with glibc 2.31
+or later, which is most of them since 2020.
 
 ## Layout
 
