@@ -668,6 +668,7 @@ def datagram_room() -> Scene:
     every print, no layout from the moving frames and every later one but the burst frame's, and the server's close
     line counts units left out."""
     s = new(datagram_room, frames=400)
+    s.localtwin = False  # protocol 32's room beside a frame: a KPNP connection sends what the frame leaves out
     count, glide, last = 100, 10, ENTER + 25
     for i in range(count):
         s.sv(0, "spawn", FIRST + i, BOX, 90 + 12 * (i % 10), 50 + 14 * (i // 10), 0)
@@ -1961,6 +1962,7 @@ def demo_write_error() -> Scene:
     measured on linux-gcc) and the C library's buffer is written out while it records: the client ends the recording
     with a line naming the file on the frame after the write that failed, and the stop finds no recording."""
     s = new(demo_write_error, frames=600)
+    s.localtwin = False  # records demos/full.dm2, a link to /dev/full: over KPNP record writes a .kpnp
     s.home_links["demos/full.dm2"] = "/dev/full"
     for n in range(60):
         s.sv(0, "spawn", FIRST + n, CUBE, 150 + 16 * (n % 6), 40 + 18 * (n // 6), 16)
@@ -2495,6 +2497,7 @@ def casings_pause_demo() -> Scene:
     demo's pause and is set back after it, and the casings must neither jump nor stand still then. developer is set
     so that the screen stays on through the demo's start and scenes are built."""
     s = new(casings_pause_demo, frames=640)
+    s.localtwin = False  # a demo recorded in the session: record writes a .kpnp over KPNP, and demomap plays a .dm2
     s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
     s.home_files[BOX_EJECT] = EJECT_FILE
     s.cl(20, "set cl_casingseed 7")
