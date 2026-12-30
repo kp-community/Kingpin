@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 
 int32_t KP_EXT_CALL SV_MoveWideDeclareLevel (const kp_move_wide_level_t *level);
 int32_t KP_EXT_CALL SV_MoveWideSetPos (int32_t client, const kp_move_wide_pos_t *pos);
-int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world);
+int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_move_wide_pmove_t *pm,
+	const kp_move_wide_world_t *move_world);
 
 #endif

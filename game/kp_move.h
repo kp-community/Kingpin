@@ -37,9 +37,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // fills. New calls are added at the end, under the same name; a call is never removed, moved or given other arguments,
 // statuses or meaning, and a record passed to a call never changes its layout (a call that needs another record is a
 // new call). So:
-//  - a call is there when KP_MOVE_HAS (table, Call) is true (table not NULL), and then its pointer is not NULL. Test
-//    once, after GetExtension, for each call the library uses; never read a call that is not there, and never compare
-//    size with a fixed number;
+//  - a call is there when KP_MOVE_HAS (table, Call) is true, and then its pointer is not NULL. It is false for a NULL
+//    table, so the library needs no NULL test of its own. Test once, after GetExtension, for each call the library
+//    uses; never read a call that is not there, and never compare size with a fixed number;
 //  - a server older than a call gives a shorter table: the library does without that call (each group below says how);
 //  - a server newer than the library gives a longer table: the library does not see the calls it was not built with;
 //  - a call the server does not serve (never did, or no longer) is still in the table and answers UNAVAILABLE: do as
@@ -74,6 +74,16 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // to Shutdown: ask at Init or in SpawnEntities, before any player moves. A new game (the map command, a saved game
 // loaded, a change of game folder) loads the library again, with the module sv_movement names then.
 // Without the call: the library learns what runs only from its players' steps.
+//
+// ModuleDeclares (num_values, state_floats, state_ints): *num_values becomes the number of movement values the module
+// reads, counted from the first (KP_MOVE_VALUES_COUNT for a module that declares none); *state_floats and *state_ints
+// become the float words and the integer words of its state record (0 and 0 for a module that declares no record).
+//   NO_MODULE    no module: no step reads a value or keeps a record
+//   BAD_VALUE    num_values, state_floats or state_ints NULL
+//   OK           the three counts are the answer
+// The counts are the same from Init to Shutdown, like ModuleRuns's answer. In the table the call comes after the wide
+// calls.
+// Without the call: the library knows the counts only from the module it was written for.
 //
 // ---- Values ----
 //
@@ -239,8 +249,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); KPNP for a wide level and for remote players of a module's level.
 // Conformance: the engine's unit tests unit.svmove (the table's size and every call's presence; every status of the
 // module, values and state calls, in the order given) and unit.movewide; the engine's test game (tests/game/game.c:
-// its wide and wideprobe lines call the wide calls with what each refuses, and its moverun line asks ModuleRuns, in
-// the server scenario kpnp_move_module inside SpawnEntities and after a player has moved).
+// its wide and wideprobe lines call the wide calls with what each refuses, and its moverun line asks ModuleRuns and
+// ModuleDeclares, in the server scenario kpnp_move_module inside SpawnEntities and after a player has moved).
 
 #ifndef KP_MOVE_H
 #define KP_MOVE_H
@@ -267,7 +277,7 @@ extern "C" {
 
 #define KP_MOVE_VALUES_COUNT		16			// the number of a player's movement values
 #define KP_MOVE_STATE_WORDS			64			// the most words a player's state record has
-#define KP_MOVE_WIDE_MAXTOUCH		32			// the size of kp_pmove_wide_t's touchents
+#define KP_MOVE_WIDE_MAXTOUCH		32			// the size of kp_move_wide_pmove_t's touchents
 #define KP_MOVE_WIDE_NO_ENTITY		(-1)		// no entity: in a Trace's record and in groundentity
 #define KP_MOVE_WIDE_BOUND			268435455	// the largest magnitude of a declared bound, in units
 
@@ -339,7 +349,7 @@ typedef struct kp_move_wide_world_s
 } kp_move_wide_world_t;
 
 // pmove_t with a wide state, entity numbers and no callbacks
-typedef struct kp_pmove_wide_s
+typedef struct kp_move_wide_pmove_s
 {
 	kp_move_wide_state_t	s;		// in and out
 	kp_move_wide_cmd_t		cmd;	// in
@@ -353,7 +363,7 @@ typedef struct kp_pmove_wide_s
 	int32_t		watertype, waterlevel;
 	int32_t		footsteptype;
 	int32_t		wall_collision;
-} kp_pmove_wide_t;
+} kp_move_wide_pmove_t;
 
 // the table GetExtension (KP_MOVE_DRAFT1) returns. New calls are added at the end only
 typedef struct kp_move_draft1_s
@@ -370,12 +380,16 @@ typedef struct kp_move_draft1_s
 
 	int32_t		(KP_EXT_CALL *WideDeclareLevel) (const kp_move_wide_level_t *level);
 	int32_t		(KP_EXT_CALL *WideSetPos) (int32_t client, const kp_move_wide_pos_t *pos);
-	int32_t		(KP_EXT_CALL *WidePmove) (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world);
+	int32_t		(KP_EXT_CALL *WidePmove) (int32_t client, kp_move_wide_pmove_t *pm,
+		const kp_move_wide_world_t *move_world);
+
+	int32_t		(KP_EXT_CALL *ModuleDeclares) (int32_t *num_values, int32_t *state_floats, int32_t *state_ints);
 } kp_move_draft1_t;
 
-// whether the server's table (not NULL) has the call (a member's name): its pointer lies within the table's size
+// whether the server's table has the call (a member's name): the table is not NULL and the call's pointer lies within
+// its size. The macro evaluates table twice
 #define KP_MOVE_HAS(table, call) \
-	((table)->size >= (int32_t)(offsetof (kp_move_draft1_t, call) + sizeof ((table)->call)))
+	(((table) != NULL) && ((table)->size >= (int32_t)(offsetof (kp_move_draft1_t, call) + sizeof ((table)->call))))
 
 // compile-time checks of the layout, which 32-bit and 64-bit platforms share but for the size of a pointer: in the
 // table, size takes the room of one pointer, and each call one more
@@ -414,20 +428,20 @@ KP_MOVE_CHECK (trace_entity, offsetof (kp_move_wide_trace_t, entity) == 48);
 KP_MOVE_CHECK (world_size, sizeof(kp_move_wide_world_t) == 3 * sizeof(void *));
 KP_MOVE_CHECK (world_trace, offsetof (kp_move_wide_world_t, Trace) == sizeof(void *));
 KP_MOVE_CHECK (world_contents, offsetof (kp_move_wide_world_t, PointContents) == 2 * sizeof(void *));
-KP_MOVE_CHECK (pmove_size, sizeof(kp_pmove_wide_t) == 252);
-KP_MOVE_CHECK (pmove_cmd, offsetof (kp_pmove_wide_t, cmd) == 40);
-KP_MOVE_CHECK (pmove_snapinitial, offsetof (kp_pmove_wide_t, snapinitial) == 56);
-KP_MOVE_CHECK (pmove_numtouch, offsetof (kp_pmove_wide_t, numtouch) == 60);
-KP_MOVE_CHECK (pmove_touchents, offsetof (kp_pmove_wide_t, touchents) == 64);
-KP_MOVE_CHECK (pmove_viewangles, offsetof (kp_pmove_wide_t, viewangles) == 192);
-KP_MOVE_CHECK (pmove_viewheight, offsetof (kp_pmove_wide_t, viewheight) == 204);
-KP_MOVE_CHECK (pmove_mins, offsetof (kp_pmove_wide_t, mins) == 208);
-KP_MOVE_CHECK (pmove_maxs, offsetof (kp_pmove_wide_t, maxs) == 220);
-KP_MOVE_CHECK (pmove_groundentity, offsetof (kp_pmove_wide_t, groundentity) == 232);
-KP_MOVE_CHECK (pmove_watertype, offsetof (kp_pmove_wide_t, watertype) == 236);
-KP_MOVE_CHECK (pmove_waterlevel, offsetof (kp_pmove_wide_t, waterlevel) == 240);
-KP_MOVE_CHECK (pmove_footsteptype, offsetof (kp_pmove_wide_t, footsteptype) == 244);
-KP_MOVE_CHECK (pmove_wall_collision, offsetof (kp_pmove_wide_t, wall_collision) == 248);
+KP_MOVE_CHECK (pmove_size, sizeof(kp_move_wide_pmove_t) == 252);
+KP_MOVE_CHECK (pmove_cmd, offsetof (kp_move_wide_pmove_t, cmd) == 40);
+KP_MOVE_CHECK (pmove_snapinitial, offsetof (kp_move_wide_pmove_t, snapinitial) == 56);
+KP_MOVE_CHECK (pmove_numtouch, offsetof (kp_move_wide_pmove_t, numtouch) == 60);
+KP_MOVE_CHECK (pmove_touchents, offsetof (kp_move_wide_pmove_t, touchents) == 64);
+KP_MOVE_CHECK (pmove_viewangles, offsetof (kp_move_wide_pmove_t, viewangles) == 192);
+KP_MOVE_CHECK (pmove_viewheight, offsetof (kp_move_wide_pmove_t, viewheight) == 204);
+KP_MOVE_CHECK (pmove_mins, offsetof (kp_move_wide_pmove_t, mins) == 208);
+KP_MOVE_CHECK (pmove_maxs, offsetof (kp_move_wide_pmove_t, maxs) == 220);
+KP_MOVE_CHECK (pmove_groundentity, offsetof (kp_move_wide_pmove_t, groundentity) == 232);
+KP_MOVE_CHECK (pmove_watertype, offsetof (kp_move_wide_pmove_t, watertype) == 236);
+KP_MOVE_CHECK (pmove_waterlevel, offsetof (kp_move_wide_pmove_t, waterlevel) == 240);
+KP_MOVE_CHECK (pmove_footsteptype, offsetof (kp_move_wide_pmove_t, footsteptype) == 244);
+KP_MOVE_CHECK (pmove_wall_collision, offsetof (kp_move_wide_pmove_t, wall_collision) == 248);
 KP_MOVE_CHECK (table_module_runs, offsetof (kp_move_draft1_t, ModuleRuns) == sizeof(void *));
 KP_MOVE_CHECK (table_values_set, offsetof (kp_move_draft1_t, ValuesSet) == 2 * sizeof(void *));
 KP_MOVE_CHECK (table_values_get, offsetof (kp_move_draft1_t, ValuesGet) == 3 * sizeof(void *));
@@ -436,6 +450,7 @@ KP_MOVE_CHECK (table_state_set, offsetof (kp_move_draft1_t, StateSet) == 5 * siz
 KP_MOVE_CHECK (table_wide_declare, offsetof (kp_move_draft1_t, WideDeclareLevel) == 6 * sizeof(void *));
 KP_MOVE_CHECK (table_wide_setpos, offsetof (kp_move_draft1_t, WideSetPos) == 7 * sizeof(void *));
 KP_MOVE_CHECK (table_wide_pmove, offsetof (kp_move_draft1_t, WidePmove) == 8 * sizeof(void *));
+KP_MOVE_CHECK (table_module_declares, offsetof (kp_move_draft1_t, ModuleDeclares) == 9 * sizeof(void *));
 
 #ifdef __cplusplus
 }

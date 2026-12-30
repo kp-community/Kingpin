@@ -80,6 +80,9 @@ qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
 // 0 for a module that declares none
 void		Movecode_Records (const movecode_t *m, int *values, int *words);
 
+// how many words of m's state record are floats (its first ones); 0 for a module that declares no record
+int			Movecode_StateFloats (const movecode_t *m);
+
 // copies the movement types m declares to modes (room for KPM_MAX_MODES, kpmovecode.h) and returns how many
 int			Movecode_Modes (const movecode_t *m, int *modes);
 

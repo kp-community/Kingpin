@@ -63,7 +63,7 @@ static void KP_EXT_CALL world_trace (void *user, const float start[3], const flo
 {
 	float			from, to, f;
 	int				i;
-	kp_pmove_wide_t	inner;
+	kp_move_wide_pmove_t	inner;
 
 	if (mins[2] == WATCH_BOTTOM)
 	{	// the watch's test, which the other checks leave out: clear, or with a bad entity
@@ -171,7 +171,7 @@ static void setup (qboolean can_serve, qboolean wide)
 }
 
 // a player standing on the floor at x (units), still
-static void stand (kp_pmove_wide_t *pm, int x)
+static void stand (kp_move_wide_pmove_t *pm, int x)
 {
 	memset (pm, 0, sizeof(*pm));
 	pm->s.pos.origin[0] = x * 8;
@@ -266,7 +266,7 @@ static void test_slot_connection (void)
 // WidePmove's statuses before the move, in their order; none calls the world or keeps a position
 static void test_pmove_refused (void)
 {
-	kp_pmove_wide_t			pm;
+	kp_move_wide_pmove_t	pm;
 	kp_move_wide_world_t	partial;
 	pmwide_t				w;
 
@@ -299,7 +299,7 @@ static void test_pmove_refused (void)
 // a move of a slot: through the library's world, the state and outputs given back, entities as numbers, the result kept
 static void test_pmove_slot (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 	pmwide_t		w;
 	int				i;
 	int				touched;
@@ -333,7 +333,7 @@ static void test_pmove_slot (void)
 // a move of no slot: done, and kept for none
 static void test_pmove_noslot (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 	pmwide_t		w;
 	int				i;
 
@@ -350,7 +350,7 @@ static void test_pmove_bad_entity (void)
 {
 	static const int32_t	bad[] = { 5000, TEST_EDICTS, -2 };
 	kp_move_wide_pos_t	pos = { { 4096, 1024, 192 }, { 0, 0, 0 } };
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 	pmwide_t		w;
 	size_t			i;
 
@@ -378,7 +378,7 @@ static void test_pmove_bad_entity (void)
 // watched
 static void test_pmove_watch (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 	pmwide_t		w;
 
 	setup (true, true);
@@ -395,7 +395,7 @@ static void test_pmove_watch (void)
 // a WidePmove from inside a world callback is refused, and the outer move goes on
 static void test_pmove_reentrant (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 
 	setup (true, true);
 	trace_mode = TRACE_REENTER;
@@ -408,7 +408,7 @@ static void test_pmove_reentrant (void)
 // a callback that never returns (a server error's long jump out of gi.trace): the next level's moves are not refused
 static void test_pmove_long_jump (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 
 	setup (true, true);
 	test_clients[0].snapfix = true;
@@ -434,7 +434,7 @@ static void test_pmove_long_jump (void)
 // rounding to the nearest eighth is the named client's own, off for -1, for the call only
 static void test_pmove_snap (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 
 	setup (true, true);
 	test_clients[0].snapfix = true;
@@ -458,7 +458,7 @@ static void test_pmove_snap (void)
 // record the Trace leaves alone (nothing hit: the player falls)
 static void test_pmove_world (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 
 	setup (true, true);
 	water_below = 100;
@@ -493,7 +493,7 @@ static void test_pmove_world (void)
 // holds the player still
 static void test_pmove_command (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 	int				i;
 
 	setup (true, true);
@@ -517,7 +517,7 @@ static void test_pmove_command (void)
 // a player standing past 16 bits stays where it is, in 32 bits (the wide move)
 static void test_pmove_far (void)
 {
-	kp_pmove_wide_t	pm;
+	kp_move_wide_pmove_t	pm;
 	pmwide_t		w;
 
 	setup (true, true);

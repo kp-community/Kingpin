@@ -206,7 +206,7 @@ static int MW_PointContents (vec3_t point)
 }
 
 // the statuses WidePmove tests before it moves, in their order; OK to move
-static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
+static int32_t MW_PmoveStatus (int32_t client, const kp_move_wide_pmove_t *pm, const kp_move_wide_world_t *move_world)
 {
 	if (!mw.wide)
 		return KP_MOVE_NOT_WIDE;
@@ -221,7 +221,7 @@ static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const 
 }
 
 // the engine's move set up from the library's: the state but its position and velocity (*w's), the command, the world
-static void MW_MoveIn (const kp_pmove_wide_t *in, pmove_t *p, pmwide_t *w)
+static void MW_MoveIn (const kp_move_wide_pmove_t *in, pmove_t *p, pmwide_t *w)
 {
 	memset (p, 0, sizeof(*p));
 	PM_SetType (&p->s, in->s.pm_type);
@@ -246,7 +246,7 @@ static void MW_MoveIn (const kp_pmove_wide_t *in, pmove_t *p, pmwide_t *w)
 }
 
 // the moved state and the outputs back into the library's move, entities as numbers
-static void MW_MoveOut (const pmove_t *p, const pmwide_t *w, kp_pmove_wide_t *out)
+static void MW_MoveOut (const pmove_t *p, const pmwide_t *w, kp_move_wide_pmove_t *out)
 {
 	int		i;
 
@@ -296,7 +296,7 @@ It uses the named client's rounding, movement values and a copy of its state rec
 and the movement watch sees the step. For client -1: no rounding, zero values, nothing kept or watched
 ===============
 */
-int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
+int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_move_wide_pmove_t *pm, const kp_move_wide_world_t *move_world)
 {
 	pmove_t		p;
 	pmwide_t	w;

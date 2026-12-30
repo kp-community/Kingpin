@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // sv_move.c: player movement for game libraries, the extension KP_DRAFT_MOVE_1 (game/kp_move.h, whose comments are its
-// rules). This file serves ModuleRuns and the values and state calls; the wide calls are in sv_movewide.c. Nothing here
-// calls the error routine: every failure is a status.
+// rules). This file serves ModuleRuns, ModuleDeclares and the values and state calls; the wide calls are in
+// sv_movewide.c. Nothing here calls the error routine: every failure is a status.
 #include "server.h"
 #include "../qcommon/movelevel.h"
 #include "sv_move.h"
@@ -49,6 +49,20 @@ static int32_t KP_EXT_CALL SV_MoveModuleRuns (int32_t pm_type, int32_t *runs)
 	if (pm_type < 0 || pm_type > PM_MODE_LAST || !runs)
 		return KP_MOVE_BAD_VALUE;
 	*runs = Movelevel_ServerRuns (pm_type);
+	return KP_MOVE_OK;
+}
+
+static int32_t KP_EXT_CALL SV_MoveModuleDeclares (int32_t *num_values, int32_t *state_floats, int32_t *state_ints)
+{
+	int		values, words;
+
+	if (!Movelevel_ServerRecords (&values, &words))
+		return KP_MOVE_NO_MODULE;
+	if (!num_values || !state_floats || !state_ints)
+		return KP_MOVE_BAD_VALUE;
+	*num_values = values;
+	*state_floats = Movelevel_ServerStateFloats ();
+	*state_ints = words - *state_floats;
 	return KP_MOVE_OK;
 }
 
@@ -119,7 +133,8 @@ static const kp_move_draft1_t	sv_move_table =
 	SV_MoveStateSet,
 	SV_MoveWideDeclareLevel,
 	SV_MoveWideSetPos,
-	SV_MoveWidePmove
+	SV_MoveWidePmove,
+	SV_MoveModuleDeclares
 };
 
 /*

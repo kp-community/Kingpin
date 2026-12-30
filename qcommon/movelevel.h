@@ -81,6 +81,9 @@ qboolean	Movelevel_ServerDeclares (void);
 // whether a step of movement type pm_type runs in the server's module (Movecode_Runs); false when the server runs none
 qboolean	Movelevel_ServerRuns (int pm_type);
 
+// how many words of the server's module's state record are floats (Movecode_StateFloats); 0 when the server runs none
+int			Movelevel_ServerStateFloats (void);
+
 // the words a step of movement type pm_type would read from state (PM_STATE_WORDS of them): state's, or zeros when it
 // is another type's (the owner rule, which each step applies to the record itself); state is not changed
 void		Movelevel_StateWords (const pmstate_t *state, int pm_type, int *words);

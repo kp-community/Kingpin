@@ -29,6 +29,8 @@ See the GNU General Public License for more details.
 //                          16 and 17: 1; 0, 9, 10, 15, 18 and 255: 0
 //                          a module that declares an engine type (0) runs it, not the others     runs_engine_type
 //                          a new game's module: the answers follow it, NO_MODULE in between      runs_module_change
+//   ModuleDeclares         no module: NO_MODULE; a NULL count: BAD_VALUE; a failure writes none  declares_statuses
+//                          the counts a module declares; 16, 0 and 0 for one that declares none  declares_counts
 //   ValuesSet, ValuesGet   no module, then client -1, maxclients, a slot with no connection,     values_statuses
 //                          then values NULL, in that order; a failure changes nothing
 //                          every value written and read back; other slots left                   values_set_get
@@ -49,6 +51,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/movelevel.h"
 #include "../../qcommon/kpmovecode.h"
 #include "movedecl.h"
+#include "../movecode/move_wasm.h"
 
 #define TEST_SLOTS	4
 #define COUNT(a)	((int)(sizeof(a) / sizeof((a)[0])))
@@ -94,7 +97,7 @@ int32_t KP_EXT_CALL SV_MoveWideSetPos (int32_t client, const kp_move_wide_pos_t 
 	return KP_MOVE_OK;
 }
 
-int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
+int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_move_wide_pmove_t *pm, const kp_move_wide_world_t *move_world)
 {
 	wide_calls[2]++;
 	return KP_MOVE_OK;
@@ -158,20 +161,22 @@ static void test_registered (void)
 	TEST_CHECK (KP_MOVE_HAS (t, StateGet) && t->StateGet && KP_MOVE_HAS (t, StateSet) && t->StateSet);
 	TEST_CHECK (KP_MOVE_HAS (t, WideDeclareLevel) && t->WideDeclareLevel);
 	TEST_CHECK (KP_MOVE_HAS (t, WideSetPos) && t->WideSetPos && KP_MOVE_HAS (t, WidePmove) && t->WidePmove);
+	TEST_CHECK (KP_MOVE_HAS (t, ModuleDeclares) && t->ModuleDeclares);
 }
 
 // a call's place in the table: the offset of its first byte and of the byte after its last
 #define CUT_AT(member)	{ offsetof (kp_move_draft1_t, member), \
 	offsetof (kp_move_draft1_t, member) + sizeof(((kp_move_draft1_t *)0)->member) }
 
-// a table whose size ends inside a call, or just before it, has every call before that one and none from it on
+// a table whose size ends inside a call, or just before it, has every call before that one and none from it on; a
+// NULL table has none
 static void test_cut_short (void)
 {
 	static const struct
 	{
 		size_t	start, end;
 	} calls[] = { CUT_AT (ModuleRuns), CUT_AT (ValuesSet), CUT_AT (ValuesGet), CUT_AT (StateGet), CUT_AT (StateSet),
-		CUT_AT (WideDeclareLevel), CUT_AT (WideSetPos), CUT_AT (WidePmove) };
+		CUT_AT (WideDeclareLevel), CUT_AT (WideSetPos), CUT_AT (WidePmove), CUT_AT (ModuleDeclares) };
 	kp_move_draft1_t	t = *Table ();
 	qboolean			has[COUNT (calls)];
 	int					cut, i;
@@ -187,18 +192,20 @@ static void test_cut_short (void)
 		has[5] = KP_MOVE_HAS (&t, WideDeclareLevel);
 		has[6] = KP_MOVE_HAS (&t, WideSetPos);
 		has[7] = KP_MOVE_HAS (&t, WidePmove);
+		has[8] = KP_MOVE_HAS (&t, ModuleDeclares);
 		for (i = 0; i < COUNT (calls); i++)
 		{
 			TEST_CHECK (has[i] == (i < cut));
 			TEST_MSG ("size %d: call %d", (int)t.size, i);
 		}
 		t.size = (int32_t)calls[cut].start;
-		TEST_CHECK (!KP_MOVE_HAS (&t, WidePmove) && KP_MOVE_HAS (&t, ModuleRuns) == (cut > 0));
+		TEST_CHECK (!KP_MOVE_HAS (&t, ModuleDeclares) && KP_MOVE_HAS (&t, ModuleRuns) == (cut > 0));
 	}
 	t.size = 0;
 	TEST_CHECK (!KP_MOVE_HAS (&t, ModuleRuns));
 	t.size = -1;
 	TEST_CHECK (!KP_MOVE_HAS (&t, ModuleRuns));
+	TEST_CHECK (!KP_MOVE_HAS ((const kp_move_draft1_t *)NULL, ModuleRuns));
 }
 
 // each wide member of the table calls its own function (a stand-in here), once
@@ -300,6 +307,69 @@ static void test_runs_module_change (void)
 	Start ("move/b.wasm", second, COUNT (second), MOVEDECL_COUNTER);
 	Runs (modes_16_17, COUNT (modes_16_17), KP_MOVE_OK, 0);
 	Runs (second, COUNT (second), KP_MOVE_OK, 1);
+	Reset ();
+}
+
+// ---- ModuleDeclares ----
+
+// checks ModuleDeclares's answer: status, and when OK the three counts; a failure writes none of them
+static void Declares (int32_t status, int32_t values, int32_t floats, int32_t ints)
+{
+	int32_t		got, v = -7, f = -7, i = -7;
+
+	got = Table ()->ModuleDeclares (&v, &f, &i);
+	if (status == KP_MOVE_OK)
+		TEST_CHECK (got == KP_MOVE_OK && v == values && f == floats && i == ints);
+	else
+		TEST_CHECK (got == status && v == -7 && f == -7 && i == -7);
+	TEST_MSG ("status %d: %d values, %d float and %d integer words", (int)got, (int)v, (int)f, (int)i);
+}
+
+// no module: NO_MODULE, NULL counts too; with a module, any NULL count: BAD_VALUE, and nothing written
+static void test_declares_statuses (void)
+{
+	const kp_move_draft1_t	*t = Table ();
+	int32_t					v = -7, f = -7, i = -7;
+
+	Reset ();
+	Declares (KP_MOVE_NO_MODULE, 0, 0, 0);
+	TEST_CHECK (t->ModuleDeclares (NULL, NULL, NULL) == KP_MOVE_NO_MODULE);
+	Start ("move/d.wasm", NULL, 0, MOVEDECL_COUNTER);
+	TEST_CHECK (t->ModuleDeclares (NULL, &f, &i) == KP_MOVE_BAD_VALUE);
+	TEST_CHECK (t->ModuleDeclares (&v, NULL, &i) == KP_MOVE_BAD_VALUE);
+	TEST_CHECK (t->ModuleDeclares (&v, &f, NULL) == KP_MOVE_BAD_VALUE);
+	TEST_CHECK (v == -7 && f == -7 && i == -7);
+	Movelevel_ServerStop ();
+	Declares (KP_MOVE_NO_MODULE, 0, 0, 0);
+	Reset ();
+}
+
+// the counts are the module's own: the test module's 2, 1 and 1, a module with other counts, and 16, 0 and 0 for the
+// reference module, which declares nothing
+static void test_declares_counts (void)
+{
+	kpm_decl_t	d;
+	byte		data[MOVEDECL_MAX];
+	int			length;
+
+	Reset ();
+	Start ("move/d.wasm", NULL, 0, MOVEDECL_COUNTER);
+	Declares (KP_MOVE_OK, 2, 1, 1);
+	Reset ();
+
+	Movedecl_Default (&d);
+	d.num_values = 0;
+	d.state_floats = 3;
+	d.state_ints = 0;
+	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
+	FakeFS_Add ("move/c.wasm", data, length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/c.wasm") == Movelevel_Server);
+	Declares (KP_MOVE_OK, 0, 3, 0);
+	Reset ();
+
+	FakeFS_Add ("move/m.wasm", move_wasm, MOVE_WASM_LENGTH, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm") == Movelevel_Server);
+	Declares (KP_MOVE_OK, KP_MOVE_VALUES_COUNT, 0, 0);
 	Reset ();
 }
 
@@ -536,6 +606,8 @@ TEST_LIST = {
 	{ "runs_declared", test_runs_declared },
 	{ "runs_engine_type", test_runs_engine_type },
 	{ "runs_module_change", test_runs_module_change },
+	{ "declares_statuses", test_declares_statuses },
+	{ "declares_counts", test_declares_counts },
 	{ "values_statuses", test_values_statuses },
 	{ "values_set_get", test_values_set_get },
 	{ "state_statuses", test_state_statuses },

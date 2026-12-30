@@ -204,7 +204,7 @@ static void Wide_ToPs (const kp_move_wide_state_t *w, pmove_state_t *ps)
 }
 
 // a move's input: the client's wide state with the fields ps.pmove keeps, and the command
-static void Wide_Input (edict_t *ent, const usercmd_t *ucmd, kp_pmove_wide_t *pm)
+static void Wide_Input (edict_t *ent, const usercmd_t *ucmd, kp_move_wide_pmove_t *pm)
 {
 	int		i;
 
@@ -268,7 +268,7 @@ static void Wide_Place (edict_t *ent)
 static void Wide_Think (edict_t *ent, usercmd_t *ucmd)
 {
 	gclient_t				*client = ent->client;
-	kp_pmove_wide_t			pm;
+	kp_move_wide_pmove_t	pm;
 	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
 	int						i, status;
 
@@ -299,7 +299,7 @@ static void Wide_Declare (void)
 	if (!wide_pending)
 		return;
 	wide_pending = false;
-	if (!move_table || !KP_MOVE_HAS (move_table, WidePmove))
+	if (!KP_MOVE_HAS (move_table, WidePmove))
 	{
 		(gi.dprintf) ("wide declare: no table\n");
 		return;
@@ -318,7 +318,7 @@ static void Wide_Declare (void)
 // ---- the probe (wideprobe): `wideprobe CHECK STATUS ok`, or FAIL when the status is not the one the rules give ----
 
 static int						probe_inner;		// what a WidePmove called from inside a Trace answered
-static kp_pmove_wide_t			probe_inner_pm;
+static kp_move_wide_pmove_t		probe_inner_pm;
 static kp_move_wide_world_t		probe_world;
 
 static void Probe_Line (const char *check, int status, int expect)
@@ -368,7 +368,7 @@ static void Probe_SetPos (edict_t *ent, int slot)
 static void Probe_Pmove (edict_t *ent, int slot)
 {
 	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents }, bad;
-	kp_pmove_wide_t			pm;
+	kp_move_wide_pmove_t	pm;
 	int						status;
 
 	Wide_Input (ent, NULL, &pm);
@@ -410,10 +410,10 @@ static void Probe_Pmove (edict_t *ent, int slot)
 static void Wide_Probe (edict_t *ent)
 {
 	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
-	kp_pmove_wide_t			pm;
+	kp_move_wide_pmove_t	pm;
 	int						slot = Wide_Slot (ent);
 
-	if (!move_table || !KP_MOVE_HAS (move_table, WidePmove))
+	if (!KP_MOVE_HAS (move_table, WidePmove))
 	{
 		(gi.dprintf) ("wideprobe: no table\n");
 		return;
@@ -1301,8 +1301,27 @@ static void Scene_FileBad (int argc, char **argv)
 		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
 }
 
+// prints `movedeclares frame=N null=!STATUS`, the status ModuleDeclares gives a NULL count, then the three counts it
+// answers, or `refused`
+static void Scene_MoveDeclares (void)
+{
+	int32_t		values = -1, floats = -1, ints = -1, refused;
+
+	if (!KP_MOVE_HAS (move_table, ModuleDeclares))
+	{
+		(gi.dprintf) ("movedeclares: no call\n");
+		return;
+	}
+	refused = move_table->ModuleDeclares (&values, NULL, &ints);
+	if (move_table->ModuleDeclares (&values, &floats, &ints) == KP_MOVE_OK)
+		(gi.dprintf) ("movedeclares frame=%d null=!%d values=%d floats=%d ints=%d\n", framenum, (int)refused,
+			(int)values, (int)floats, (int)ints);
+	else
+		(gi.dprintf) ("movedeclares frame=%d null=!%d refused\n", framenum, (int)refused);
+}
+
 // moverun: prints `moverun frame=N` and, for each type in the list, TYPE=1 when the server's module runs it, TYPE=0
-// when the engine does, or TYPE=!STATUS when ModuleRuns refuses
+// when the engine does, or TYPE=!STATUS when ModuleRuns refuses; then the movedeclares line
 static void Scene_MoveRun (int argc, char **argv)
 {
 	static const int	types[] = { -1, 0, 9, 10, 15, 16, 17, 18, 255, 256 };
@@ -1312,7 +1331,7 @@ static void Scene_MoveRun (int argc, char **argv)
 	int					i;
 
 	Scene_Need (argc, 0, argv[2]);
-	if (!move_table || !KP_MOVE_HAS (move_table, ModuleRuns))
+	if (!KP_MOVE_HAS (move_table, ModuleRuns))
 	{
 		(gi.dprintf) ("moverun: no table\n");
 		return;
@@ -1327,6 +1346,7 @@ static void Scene_MoveRun (int argc, char **argv)
 			used += (size_t)snprintf (line + used, sizeof(line) - used, " %d=!%d", types[i], (int)status);
 	}
 	(gi.dprintf) ("%s\n", line);
+	Scene_MoveDeclares ();
 }
 
 // runs one sv line; false when it ends the map
