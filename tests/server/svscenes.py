@@ -3958,7 +3958,7 @@ DIR_PROBE = (
     "clear_unused 1",
     "clear_ok 0",
 )
-DIR_FIELDS = "end-3=KP_direction.y:0.3.16 end-2=KP_direction.x:0.3.16 end-1=KP_direction.set:0.0.0"
+DIR_FIELDS = "end-10=KP_direction.y:0.3.16 end-9=KP_direction.x:0.3.16 end-8=KP_direction.set:0.0.0"
 DIR_STEP = 360 / 65536  # an angle of 16 bits
 
 
@@ -4030,13 +4030,13 @@ def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, in
 @scenario
 def kpnp_entity_direction() -> Scenario:
     """A KPNP client and a protocol 32 client play three levels. On the first the stub game has not looked up the
-    entity direction extension: the entity class has no field under the project's prefix, and its dir and dirprobe
-    lines print that there is no table. The second level's game looks the table up as the map spawns: the entity class
-    ends with KP_direction.y, .x and .set; every check of the probe answers as the extension's rules say; the KPNP
-    client is sent each direction the game sets (the probe's 725 reads 5 within one 16-bit step), its change and its
-    clear, and an entity the game frees and spawns again in the next frame has none. On the third level the fields are
-    still declared and no entity keeps a direction. The protocol 32 client is sent what kpnp_entity_direction_none sends
-    it (the same wire hash)."""
+    entity extension: the entity class has no field under the project's prefix, and its dir and dirprobe lines print
+    that there is no table. The second level's game looks the table up as the map spawns: the entity class ends with
+    the direction's fields, KP_direction.y, .x and .set, and then the shape's; every check of the probe answers as the
+    extension's rules say; the KPNP client is sent each direction the game sets (the probe's 725 reads 5 within one
+    16-bit step), its change and its clear, and an entity the game frees and spawns again in the next frame has none.
+    On the third level the fields are still declared and no entity keeps a direction. The protocol 32 client is sent
+    what kpnp_entity_direction_none sends it (the same wire hash)."""
     s = new(kpnp_entity_direction, 14000)
     a, b, c = entity_direction_play(s, direction=True)
     s.expect_con("dir: no table")
@@ -4045,7 +4045,7 @@ def kpnp_entity_direction() -> Scenario:
         s.expect_con(f"dirprobe {check} ok")
     s.expect_no_con("dirprobe", "FAIL")
     level = "level serial={} map=" + MAP + " open=1"
-    prefixed = f"class prefixed id=3 name=kp.entity {DIR_FIELDS}"
+    prefixed = f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}"
     s.expect_kpnp_order(1, level.format(1), level.format(2), prefixed, level.format(3), prefixed)
     s.expect_kpnp_count(1, "class prefixed ", 2)
     s.expect_kpnp_order(
@@ -4080,7 +4080,7 @@ def kpnp_entity_direction_none() -> Scenario:
     return s
 
 
-# ---- an entity's own shape (game/kp_entity_shape.h): collision as the shape, and KPNP clients sent it ----
+# ---- an entity's own shape (game/kp_entity.h): collision as the shape, and KPNP clients sent it ----
 
 # the stub game's shapeprobe checklist: each check and the status it must answer (1 BAD_ENTITY, 2 BAD_VALUE,
 # 3 BAD_SOLID, 0 OK)
@@ -4107,6 +4107,8 @@ SHAPE_FIELDS = " ".join(
     f"end-{7 - i}=KP_shape.{name}:{'0.0.0' if name == 'kind' else '0.1.8'}"
     for i, name in enumerate(("kind", "mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z"))
 )
+# the entity class's fields under the project's prefix on a level whose game looked the entity table up
+ENTITY_FIELDS = DIR_FIELDS + " " + SHAPE_FIELDS
 # the entities of the shaped levels (with MAXCLIENTS 4: the door is 5): E_BAR, a box turned by yaw 45 and roll 30;
 # E_BALL, a ball's entity; E_PLAIN, a box that never has a shape; E_NOTSOLID, a SOLID_NOT entity given a shape;
 # E_INLINE, a trigger of the door's model, with the small box E_PROBE inside it; and three shaped triggers: E_TRIG1 the
@@ -4181,7 +4183,7 @@ def entity_shape_play(s: Scenario) -> None:
     def nxt(frame: int, *words: object) -> None:
         next_map(s, *words, frame=frame)
 
-    nxt(0, "entshape")
+    nxt(0, "enttable")
     shape_world(nxt, 0, inline=True)
     nxt(5, "eshape", E_BAR, "box", *BAR_BOX)
     nxt(5, "eshape", E_BALL, "ball", 8, 0, 0, 16)  # the centre 8 forward of the origin: 400 48 64
@@ -4226,17 +4228,17 @@ def trace_line(end: str, said: str) -> str:
 
 @scenario
 def entity_shape() -> Scenario:
-    """A KPNP client plays three levels. On the first the stub game has not looked up the entity shape extension: the
+    """A KPNP client plays three levels. On the first the stub game has not looked up the entity extension: the
     entity class has no field under the project's prefix, its eshape, shapeprobe, touching and sweepent lines print
     that there is no table, and the game's shots and its trigger test meet the entities' upright boxes. The second
-    level's game looks the table up as the map spawns: the entity class ends with KP_shape.kind, .mins and .maxs; every
-    check of the probe answers as the extension's rules say; a box turned by yaw 45 and roll 30 is hit by a shot that
-    misses its upright box and missed by one that crosses it, through gi.trace and TraceEntity alike; a ball is hit
-    off its upright box; Touching and Sweep answer for shapes, boxes and a trigger of the map's model; gi.BoxEdicts
-    finds a turned trigger by its turned bounds, and Touching decides whether the player is in it. The KPNP client is
-    sent each shape the game sets on a solid box, its change and its clear, none for a SOLID_NOT entity or a trigger,
-    and none for an entity the game frees and spawns again. On the third level the fields are still declared and no
-    entity keeps a shape."""
+    level's game looks the table up as the map spawns: the entity class ends with the direction's fields and then the
+    shape's, KP_shape.kind, .mins and .maxs; every check of the probe answers as the extension's rules say; a box
+    turned by yaw 45 and roll 30 is hit by a shot that misses its upright box and missed by one that crosses it,
+    through gi.trace and TraceEntity alike; a ball is hit off its upright box; ShapeTouching and ShapeSweep answer for
+    shapes, boxes and a trigger of the map's model; gi.BoxEdicts finds a turned trigger by its turned bounds, and
+    ShapeTouching decides whether the player is in it. The KPNP client is sent each shape the game sets on a solid box,
+    its change and its clear, none for a SOLID_NOT entity or a trigger, and none for an entity the game frees and
+    spawns again. On the third level the fields are still declared and no entity keeps a shape."""
     s = new(entity_shape, 16500)
     entity_shape_play(s)
     # the first level: no table, upright boxes
@@ -4281,7 +4283,7 @@ def entity_shape() -> Scenario:
     s.expect_con(f"untouch {E_INLINE} 1")
     # what the KPNP client is sent
     level = "level serial={} map=" + MAP + " open=1"
-    prefixed = f"class prefixed id=3 name=kp.entity {SHAPE_FIELDS}"
+    prefixed = f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}"
     s.expect_kpnp_order(1, level.format(1), level.format(2), prefixed, level.format(3), prefixed)
     s.expect_kpnp_count(1, "class prefixed ", 2)
     s.expect_kpnp_order(
@@ -4312,7 +4314,7 @@ def shape_p32_play(s: Scenario, *, kpnp: bool) -> None:
     s.set("sv_kpnp", "1" if kpnp else "0")
     s.client(500, options=("kpnp",) if kpnp else ()).move(MOVE_MSEC)
     s.client(3000).move(MOVE_MSEC)
-    s.sv(0, "entshape")
+    s.sv(0, "enttable")
     shape_world(s.sv, 0, inline=True)
     s.sv(20, "player", 1)
     s.sv(20, "ps", "origin", *SHAPE_VIEW)
@@ -4370,12 +4372,12 @@ def shape_lag_shot(
     yaw: float = 90,
     shape: bool = True,
 ) -> Scenario:
-    """kpnp_antilag_hit's shot on a level whose game looked the shape table up; with shape, the target is turned by
+    """kpnp_antilag_hit's shot on a level whose game looked the entity table up; with shape, the target is turned by
     SHAPE_ROLLED and given its own box (-16 -16 -24 to 16 16 48, its mins..maxs) as a shape from the frame the game
     freezes it: lying on its side, it covers x from 48 behind its origin to 24 ahead, z 16 each way"""
     s = lag_shot(f, 200, seen=seen, now=now, shooter=shooter, yaw=yaw, options=("kpnp",))
     s.set("sv_kpnp", "1")
-    s.sv(0, "entshape")
+    s.sv(0, "enttable")
     if shape:
         s.sv(20, "player", 2)
         s.sv(20, "pangles", *SHAPE_ROLLED)
@@ -4419,8 +4421,8 @@ def entity_shape_antilag_inside() -> Scenario:
 
 @scenario
 def entity_shape_antilag_none() -> Scenario:
-    """kpnp_antilag_hit's shot on a level whose game looked the shape table up and gave the target no shape: the server
-    puts the target back as it does without the table, and the shot hits as it does there."""
+    """kpnp_antilag_hit's shot on a level whose game looked the entity table up and gave the target no shape: the
+    server puts the target back as it does without the table, and the shot hits as it does there."""
     s = shape_lag_shot(entity_shape_antilag_none, shape=False)
     s.expect_con("shot 1 2 ")
     return s
