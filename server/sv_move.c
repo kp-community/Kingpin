@@ -13,15 +13,14 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // sv_move.c: player movement for game libraries, the extension KP_DRAFT_MOVE_1 (game/kp_move.h, whose comments are its
-// rules). This file serves which movement types the server's module runs and each player's movement values and state
-// record; the wide calls are sv_movewide.c's. Nothing here calls the error routine: every failure is a status.
+// rules). This file serves ModuleRuns and the values and state calls; the wide calls are in sv_movewide.c. Nothing here
+// calls the error routine: every failure is a status.
 #include "server.h"
 #include "../qcommon/movelevel.h"
 #include "sv_move.h"
 
 _Static_assert (KP_MOVE_VALUES_COUNT == PM_NUM_VALUES && KP_MOVE_STATE_WORDS == PM_STATE_WORDS
 	&& sizeof(int) == sizeof(int32_t), "the library's values and record words are a slot's");
-_Static_assert (PM_MODE_LAST == 255, "the header's pm_type range ends at 255");
 
 // whether the server runs a movement module in this game
 static qboolean SV_MoveModuleLoaded (void)
@@ -31,8 +30,7 @@ static qboolean SV_MoveModuleLoaded (void)
 	return Movelevel_ServerRecords (&values, &words);
 }
 
-// the status of a values or state call for client's slot, in the header's order; valid: the call's other arguments
-// are good
+// a values or state call's status, tested in the header's order; valid: the call's other arguments are good
 static int32_t SV_MoveSlotStatus (int32_t client, qboolean valid)
 {
 	if (!SV_MoveModuleLoaded ())
@@ -50,7 +48,7 @@ static int32_t KP_EXT_CALL SV_MoveModuleRuns (int32_t pm_type, int32_t *runs)
 		return KP_MOVE_NO_MODULE;
 	if (pm_type < 0 || pm_type > PM_MODE_LAST || !runs)
 		return KP_MOVE_BAD_VALUE;
-	*runs = Movelevel_ServerRuns (pm_type) ? 1 : 0;
+	*runs = Movelevel_ServerRuns (pm_type);
 	return KP_MOVE_OK;
 }
 

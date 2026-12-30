@@ -65,9 +65,8 @@ void		Movelevel_ServerLocalRecords (const int *values, const int *state);
 // the game library's Pmove while the server's module is loaded
 void		Movelevel_Server (pmove_t *pm);
 
-// the server: one step of the movement it runs, the module while one is loaded, else PM_Step; for the wide Pmove
-// (game/kp_move.h), whose step names its rounding and moves its 32-bit position (step->wide), with state the
-// named player's record (NULL: none), watched for who (NULL: not watched) while a module is loaded
+// the server: one step of WidePmove (game/kp_move.h): the module's while one is loaded, else PM_Step.
+// state is the player's record (NULL: none); who is the player to watch (NULL: none)
 void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who);
 
 // the server module's movement values (*values) and state record's words (*words), as it declares them; false and 0,

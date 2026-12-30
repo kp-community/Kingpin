@@ -159,8 +159,8 @@ static edict_t *MW_Entity (int32_t number)
 ===============
 MW_Trace
 
-pmove_t's trace during a WidePmove call: the library's world's Trace, its record as a trace_t (the plane's normal and
-distance: the move reads nothing else of it). A record the Trace leaves alone reads as nothing hit
+pmove_t's trace during a WidePmove call: the library's Trace, its record as a trace_t (of the plane, only the normal
+and distance). A record the Trace leaves alone reads as nothing hit
 ===============
 */
 static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)

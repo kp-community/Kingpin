@@ -80,7 +80,8 @@ kp_unit_test(kpscreen ../../client/kpscreen.c)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
-# wide levels: the wide calls of the movement extension (sv_movewide.c) with the engine's move, against fakes of the server
+# wide levels: the wide calls of the movement extension (sv_movewide.c) with the engine's move, against fakes of the
+# server
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
 # wide resource tables: the server's side of the extension (sv_widetables.c) and the client's tables (cl_tables.c)
 kp_unit_test(widetables ../../server/sv_widetables.c ../../qcommon/restable.c fakes_widetables.c)
