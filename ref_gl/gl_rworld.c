@@ -147,6 +147,10 @@ static int				rw_ndeferred, rw_maxdeferred;	// one for each surface of the model
 static rwlrect_t		*rw_footprints;	// for each surface of the model, the texels of page 0 its draw reads
 static unsigned			*rw_cells;		// the cells of rw_round
 static rwlround_t		rw_round;		// what the page-0 draws of the round being gathered read
+static int				*rw_page_frame;	// for each lightmap page, the frame a world draw last bound it (c_visible_lightmaps)
+static int				rw_npages;
+
+int		c_visible_lightmaps;		// the lightmap pages the world's draws bound this frame (r_speeds)
 
 /* ---- style pages state ---- */
 static int			wl_npages;
@@ -317,6 +321,9 @@ void RW_Free (void)
 	free (rw_cells);
 	rw_cells = NULL;
 	rw_round.cells = NULL;
+	free (rw_page_frame);
+	rw_page_frame = NULL;
+	rw_npages = 0;
 	WL_Free ();
 	RW_FreeSets ();
 	rw_surfaces = NULL;
@@ -731,6 +738,10 @@ void RW_Build (model_t *m)
 	R_Printf (PRINT_DEVELOPER, "world vertex buffer: %d surfaces, %d vertices the buckets take; %d vertices, %.2f MB in all\n",
 		batchable, bucket_verts, total, total * (double)RW_STRIDE / 1048576.0);
 	WL_Prepare (m);
+	rw_page_frame = (int *)calloc ((size_t)wl_npages, sizeof (int));
+	if (!rw_page_frame)
+		Mod_NoMemory ();		// the buffers go with the next RW_Free
+	rw_npages = wl_npages;
 }
 
 // the style buckets for this frame? (the original cvars that select other lightmap paths keep their meaning)
@@ -949,9 +960,11 @@ static void RW_Collect (int active)
 	rw_wlp.nbuckets = 0;
 }
 
-// start collecting the world traversal's surfaces into buckets (none with gl_lightmap: every surface is drawn at once)
+// starts the frame's count of lightmap pages, and collects the world traversal's surfaces into buckets (none with
+// gl_lightmap: every surface is then drawn at once)
 void RW_Begin (void)
 {
+	c_visible_lightmaps = 0;
 	if (rw_vbo.id && !gl_lightmap->value && rw_surfaces == r_worldmodel->surfaces)
 		RW_Collect (1);
 }
@@ -1080,10 +1093,21 @@ static void RW_BucketIndices (rw_set_t *S, int first, int last, unsigned *idx)
 	}
 }
 
+// a lightmap page a world draw binds, counted once a frame in c_visible_lightmaps
+void RW_CountPage (int page)
+{
+	if (page < 0 || page >= rw_npages || rw_page_frame[page] == r_framecount)
+		return;
+	rw_page_frame[page] = r_framecount;
+	c_visible_lightmaps++;
+}
+
 // binds bucket b's textures for prog: its texture, and its lightmap page or that page's four style slots
 static void RW_BindBucket (const rw_bucket_t *b, rwprog_t prog)
 {
 	int		slot;
+
+	RW_CountPage (b->lmtex);
 
 	GL_MBind (GL_TEXTURE0_SGIS, b->texnum);
 	if (prog == RW_PROG_PAGE)

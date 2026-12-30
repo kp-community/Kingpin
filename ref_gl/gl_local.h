@@ -395,6 +395,7 @@ void RW_DrawReflection (const msurface_t *surf, const float *st, float strength)
 		// function's polygon order, st two coordinates a vertex. The texture and blending are the caller's
 qboolean RW_DrawnByStyles (const msurface_t *surf);	// the style variants drew surf this frame: a pass over it uses
 													// kp_Transform, else kp_FixedTransform
+void RW_CountPage (int page);		// r_speeds' lmaps: a lightmap page bound for a world draw, counted once a frame
 // what a lit surface's lightmap needs before its draw
 typedef enum {
 	RW_DEFER_PAGE,			// drawn from its own page as it is

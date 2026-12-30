@@ -1051,7 +1051,8 @@ static int R_UploadLightmap (msurface_t *surf, rwdefer_t kind)
 	return R_RebuildLightmap (surf, false);
 }
 
-// image on unit 0 (clamped in t for SURF_CLAMP_T) and lightmap page on unit 1, for a draw of surf one at a time
+// image on unit 0 (clamped in t for SURF_CLAMP_T) and lightmap page on unit 1, for a draw of surf one at a time; the
+// page is counted for r_speeds
 void R_BindLitSurface (const msurface_t *surf, const image_t *image, int page)
 {
 	PROF_COUNT (PROFC_WORLD_IMMEDIATE, 1);
@@ -1059,6 +1060,7 @@ void R_BindLitSurface (const msurface_t *surf, const image_t *image, int page)
 	if (surf->flags & SURF_CLAMP_T)
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
 	GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (page));
+	RW_CountPage (page);
 }
 
 // the texture's wrap in t back to repeat after a SURF_CLAMP_T surface's draw
