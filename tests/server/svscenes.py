@@ -3201,6 +3201,8 @@ def kpnp_move_module() -> Scenario:
     s.expect_con(f"moverun frame=0 {VEHICLE_RUNS}")
     s.expect_con(f"moverun frame=60 {VEHICLE_RUNS}")
     s.expect_no_con("moverun", "no table")
+    files_left(s, 1)
+    s.expect_gaps(1)
     s.expect(1, "spawned", 5000)
     return s
 
