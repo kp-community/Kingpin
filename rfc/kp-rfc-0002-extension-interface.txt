@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0002
-Category: Standards Track                                      Draft -06
+Category: Standards Track                                      Draft -12
 Updates: none                                              December 2026
 
 
@@ -19,7 +19,7 @@ Abstract
    Beyond that one call the module always initiates: the server calls
    into it beyond the 1.21 interface only through callbacks the module
    registered.  Modules that do not export the entry point, and servers
-   that do not look for it, behave exactly as Kingpin 1.21.
+   that do not look for it, see nothing this document adds.
 
 Status of This Memo
 
@@ -88,8 +88,10 @@ Table of Contents
    GetGameAPI.  Through it the server hands the module a lookup
    function, through which the module requests any number of
    extensions, each identified by a name string, without changing
-   either frozen table.  A name never changes meaning; a new revision
-   is a new name.
+   either frozen table.  Once a release carries a name, it never
+   changes meaning: a revision that changes what a member does is a
+   new name, and a table that its document declares growing gains new
+   members only at its end.
 
    Requests go one way only.  The module asks the server; the server
    never asks the module.  When the server needs something from the
@@ -120,7 +122,9 @@ Table of Contents
 
    Movement rules announced to clients, and anything else visible on
    the network, are outside this document.  Protocol 32 is not changed
-   by anything specified here.
+   by anything specified here.  An extension defined under this
+   document MAY be visible on the network, for example through KPNP
+   [KPRFC3]; its defining document specifies that (Section 7).
 
 2.  Terminology
 
@@ -300,11 +304,39 @@ Table of Contents
 
 4.2.  Meaning of a Name
 
-   A final name identifies one contract for ever.  Any change that an
-   existing user of the extension could observe, including appending a
-   member to its table, requires a new name with a higher version.
-   Extension tables therefore carry no size or version field of their
-   own, and GetExtension takes no version argument.
+   A final name identifies one contract for ever.  The contract of an
+   extension is its form: the layout of its table, the order and types
+   of its members, its functions and callbacks with their arguments and
+   results, its constants, and the meaning of each of these.  Except
+   as Section 4.3 allows for a draft, a change to a member of the
+   contract (its type, its arguments, its results, its constants or its
+   meaning), and the removal or reordering of members, requires a new
+   name with a higher version.  GetExtension takes no version argument.
+
+   An extension's defining document MAY declare its table a growing
+   table.  A growing table begins with a member named size, of type
+   int32_t: the number of bytes of the table the provider fills.  Under
+   the same name the party that defines the extension MAY append
+   members to a growing table, in its defining document, and MUST NOT
+   change the table in any other way.  An appended member does not
+   change the contract of the members before it.  A provider fills the
+   table as that document lays it out, up to the last member it knows,
+   and sets size to match.  A member is present when it lies wholly
+   within size, and a function member that is present is not NULL.  A
+   provider that does not serve a present function member supplies a
+   function that reports failure as the defining document says.  A
+   user MUST NOT read a member that is not present, and MUST NOT
+   compare size with a fixed value other than to test whether a member
+   is present.  The defining document says, for each member or group
+   of members, what a user does without it.  A table not declared
+   growing carries no size field and does not change under its name.
+
+   What a provider does behind the contract is not part of it.  Under
+   the same name a provider MAY correct a fault of its own in the
+   extension, and MAY check, limit, clean or refuse input from an
+   untrusted party before the module or the extension acts on it,
+   provided that a module written to the extension's defining document
+   still works.
 
    A provider MAY offer several versions of an extension at the same
    time, and SHOULD keep offering an older version for as long as
@@ -312,21 +344,31 @@ Table of Contents
    for the older name receives NULL once that name is withdrawn.
 
    A name, once registered, MUST NOT be reused for a different
-   contract, even after the extension is deprecated.
+   contract, even after the extension is deprecated; a draft name that
+   no release carries yet is the one exception (Section 4.3).
 
 4.3.  Maturity
 
    Every registered extension has one of three maturity states:
 
    draft:  The contract can still change.  The extension uses a draft
-      name.  A change to a draft takes a new draft number; a draft
-      number is never reused.
+      name.  Until a release carries a draft name, its contract MAY
+      change in place; from then on a change to the contract takes a
+      new draft number, and a draft number is never reused.  For this
+      rule a release is a tagged release or release candidate of a
+      provider, or of a client or server for a name carried in KPNP
+      HELLO; play-test builds are not releases.  Appending to a
+      growing table (Section 4.2) is not a change in this sense.  An
+      addition that only its users observe MAY instead take a draft
+      name of its own, leaving the first name's contract as it was.
 
    final:  The contract is frozen under its final name.  An extension
       becomes final only when the conformance probe passes on both the
       Community Kingpin server and kpded2 on a platform both support.
       The final name is not the draft name renamed; a module using the
-      draft keeps using the draft name until it is rebuilt.
+      draft keeps using the draft name until it is rebuilt.  A final
+      growing table still gains members at its end (Section 4.2);
+      nothing else of a final contract changes.
 
    deprecated:  The extension is still offered but a successor exists.
       The registry names the successor.
@@ -379,8 +421,9 @@ Table of Contents
       lifetime.  A callback is passed with a user pointer that the
       caller gives back unchanged.
 
-   o  The header defining a table asserts the size and member offsets
-      of that table on each supported platform.
+   o  The header defining a table asserts the member offsets of that
+      table, and its size unless it is a growing table, on each
+      supported platform.
 
    In Kingpin 1.21 the import gi.error does not return: with ERR_DROP
    it long-jumps out of the module back into the server's frame loop,
@@ -434,12 +477,20 @@ Table of Contents
    o  the table layout, and for each function: what it does, its
       thread, who owns each pointer, and how long each pointer lives;
 
+   o  whether its table is a growing table (Section 4.2), and what a
+      user does without each member or group of members;
+
    o  what a user does when GetExtension returns NULL for it;
 
    o  whether a game host can carry it (Section 8.3), and how any
       pointer or handle is provided to a hosted module;
 
    o  how the conformance probe tests it;
+
+   o  whether the name is also listed in the HELLO messages of KPNP
+      [KPRFC3], and if so what it means for the extension to be active
+      on a connection, and what a server does with a connection on
+      which it is not;
 
    o  any effect on behaviour that clients or other modules can
       observe, with the opt-in that enables it.
@@ -448,17 +499,26 @@ Table of Contents
 
 8.1.  Modules
 
-   Nothing in this document changes [GAMEAPI].  A module that does not
-   export SetGameExtensions is called exactly as Kingpin 1.21 calls it.
-   A server MUST NOT change any behaviour visible to such a module
-   because it supports this document.
+   Nothing in this document changes [GAMEAPI].  Supporting this
+   document changes nothing for a module that does not export
+   SetGameExtensions: a server MUST NOT call such a module differently,
+   or change any behaviour visible to it, because the server supports
+   this document or offers an extension.
+
+   This section limits the effects of this document only.  What else a
+   server does behind [GAMEAPI], for every module alike (a fault it
+   corrects, input from clients it checks or cleans, a command of its
+   own), is the server's affair and outside this document; for the
+   Community Kingpin server, [KPRFC1] Section 4.1 governs it.
 
    An aware module MUST work, without the extensions it would use, when
    loaded by a server that does not call SetGameExtensions.  Such
    servers include the Kingpin 1.21 server, existing kpded2 releases,
    and a server running the module hosted whose game host does not
-   carry this interface (Section 8.3).  For each extension it
-   uses, an aware module MUST have a fallback for a NULL result.
+   carry this interface (Section 8.3).  For each extension it uses, an
+   aware module MUST have a fallback for a NULL result, and for each
+   member it uses of a growing table, a fallback for the member not
+   being present (Section 4.2).
 
    An extension MUST NOT change the server's behaviour towards a module
    until the module has requested that extension.  Every call into a
@@ -538,7 +598,10 @@ Table of Contents
    read-only views where the module has no need to write.
 
    This document adds nothing to the network protocol, so it creates
-   no new surface reachable by clients or other hosts.
+   no new surface reachable by clients or other hosts.  An extension
+   that is also carried by KPNP creates a surface of its own, and the
+   document that defines it covers that surface in its own security
+   considerations (Section 7).
 
 10.  Registry Considerations
 
@@ -551,7 +614,17 @@ Table of Contents
    o  the maturity (Section 4.3);
    o  the document that defines it;
    o  the date it was added;
-   o  the successor, if deprecated.
+   o  whether its table is a growing table (Section 4.2);
+   o  the successor, if deprecated;
+   o  where the name is used: passed to GetExtension, carried in KPNP
+      HELLO [KPRFC3], or both; and for a name carried in HELLO, which
+      document says what that means.
+
+   KPNP registers its extension names here [KPRFC3], so the registry
+   also holds names that are carried only in KPNP HELLO and never
+   passed to GetExtension.  Such a name has the syntax of Section 4.1,
+   a maturity state (Section 4.3), and, once registered, is never
+   reused for a different contract (Sections 4.2 and 4.3).
 
    Registration policies:
 
@@ -594,6 +667,11 @@ Table of Contents
    [KPEXT]    Game module extension interface, as declared by the
               header "game/kp_ext.h" of the Community Kingpin source
               (MIT licence).
+
+   [KPRFC1]   "Building on the Engine: Promise Levels and Extension
+              Points for Downstream Projects", KP-RFC 0001.
+
+   [KPRFC3]   "Kingpin Network Protocol, Version 1", KP-RFC 0003.
 
 Appendix A.  Example
 
@@ -758,6 +836,11 @@ Appendix B.  Open Issues
          with them struct_size and spec_version.  The entry point
          never changes (Section 3.4); versions live only in extension
          names.
+         Resolved (2026-12-30): a size returns, per table, for the
+         tables whose defining documents declare them growing (Section
+         4.2): such a table gains members at its end under the same
+         name, and a module tests whether a member is present.  The
+         entry point still carries no size or version (Section 3.4).
 
    B.8.  Lookups after a decline.  Up to Draft -04 the document did
          not say what GetExtension answers once a module has declined
@@ -770,6 +853,106 @@ Appendix B.  Open Issues
          Resolved (2026-12-23): withdrawn.  Draft -06 has no decline
          and no table for the server to reject, so the question no
          longer arises.
+
+   B.9.  One name as an extension of the game interface and of KPNP.
+         The first extension to be defined under this document,
+         "KP_DRAFT_MOVE_WIDE_1", gives a module player
+         positions that protocol 32 cannot carry, so the server runs
+         such a level for KPNP clients only and needs to know that a
+         client understands the wider position.  Sections 1.2, 7 and
+         10 let one name be both the extension a module asks for and
+         the name a KPNP client lists in its HELLO [KPRFC3], with one
+         defining document for both.  Should one name serve both uses?
+         The options: one name and one contract, as written; or a
+         second name for the wire, with its own definition kept in
+         step with the first, and a statement of how a client that
+         offers it says that it understands the wider position.
+         KP-RFC 0003 has the same question.  Affects Sections 1.2, 7,
+         9 and 10.
+         Recommendation: one name while the extension is a draft,
+         because a second name is a second contract to keep in step;
+         look at it again when the extension becomes final.
+         Resolved (2026-12-30), for movement: two names.  The module
+         asks for "KP_DRAFT_MOVE_1", the one growing movement table,
+         which is passed to GetExtension only.  "KP_DRAFT_MOVE_WIDE_1"
+         stays a KPNP HELLO name, as clients of the first release with
+         wide levels list it, and is no longer passed to GetExtension.
+         The table's name is therefore not a wire name.  Its use as a
+         name passed to GetExtension is withdrawn (Section 4.2: a
+         module built for it receives NULL and takes its fallback);
+         what the name means in HELLO is unchanged, so this is not a
+         change under Section 4.3.
+
+   B.10. Registering a draft extension.  The registry of Section 10
+         is created empty, and its first entries would be
+         "KP_DRAFT_MOVE_1", "KP_DRAFT_WIDE_TABLES_1",
+         "KP_DRAFT_ENTITY_1", and the six names carried only in KPNP
+         HELLO: "KP_DRAFT_MOVE_WIDE_1" and the five gates of the
+         movement modules, all drafts.  The policy for names with the
+         prefix "KP" asks for the defining document and its
+         conformance test in the same change, while Section 4.3 asks
+         for a probe that passes on both the Community Kingpin server
+         and kpded2 only before a name becomes final.  The
+         proposed entry for "KP_DRAFT_MOVE_1": defining party Community
+         Kingpin; maturity draft; provided by the server; a growing
+         table (Section 4.2); defined by the project's write-up of the
+         extension and its header "game/kp_move.h"; the date of the
+         merge; no successor; passed to GetExtension and not carried in
+         KPNP HELLO; conformance test, the engine's unit test of the
+         table and the test game's "wideprobe" and "moverun" lines.
+         The proposed entry for "KP_DRAFT_MOVE_WIDE_1": defining party
+         Community Kingpin; maturity draft; defined by the header
+         "game/kp_move.h" and the same write-up; the date of the merge;
+         no successor; carried only in KPNP HELLO, with no block and no
+         bytes, and never passed to GetExtension; a client lists it
+         when it can play a level that the module declared wide
+         through "KP_DRAFT_MOVE_1", the server lists it back, and a
+         server closes a connection on which it is not active, with
+         reason 3, before such a level is sent to it (KP-RFC 0003,
+         Section 4.7);
+         conformance test, the server's wide-level tests, which close
+         a client that lacks it.  The proposed entry for
+         "KP_DRAFT_WIDE_TABLES_1": defining party Community Kingpin;
+         maturity draft; provided by the server; defined by the
+         project's write-up of the extension and its header
+         "game/kp_wide_tables.h"; the date of the merge; no successor;
+         passed to GetExtension and not carried in KPNP HELLO, because
+         a table's size is declared per level within the client's
+         stated limits and a part's wider model index has a field name
+         of its own (KP-RFC 0003, Sections 7.5 and 16); conformance
+         test, the test game's "tablesprobe" command.  The proposed
+         entry for "KP_DRAFT_ENTITY_1": defining party Community
+         Kingpin; maturity draft; provided by the server; a growing
+         table (Section 4.2); defined by the project's write-up of the
+         extension and its header "game/kp_entity.h"; the date of the
+         merge; no successor; passed to GetExtension and not carried in
+         KPNP HELLO, because the KPNP field and table names it defines
+         carry the project's prefix (KP-RFC 0003, Section 4.7);
+         conformance test, the engine's unit test of the table and the
+         test game's probe lines, one for each group of calls.  The
+         proposed entries for the five gates of the movement modules,
+         "KP_DRAFT_MOVECODE_1", "KP_DRAFT_MOVE_MODES_1",
+         "KP_DRAFT_MOVE_ORIENTED_1", "KP_DRAFT_MOVE_PRESENT_1" and
+         "KP_DRAFT_MOVE_SPHERE_1", one entry each: defining party
+         Community Kingpin; maturity draft; defined by the header
+         "qcommon/kpmovecode.h", which says what each gate covers; the
+         date of the merge; no successor; carried only in KPNP HELLO,
+         with no block and no bytes, and never passed to GetExtension;
+         a server whose movement module needs the gate closes, at its
+         HELLO, a remote client on which it is not active, with reason
+         3 (KP-RFC 0003, Section 4.7); conformance test, the server's
+         door tests, which close a client for each gate it lacks.
+         Should the draft names be registered, and is a probe on one
+         server their conformance test?  The options: register the
+         draft when the code that offers it merges, as proposed; or
+         register only final names, and leave drafts unregistered
+         until then.  The layout of the registry file is also still
+         to be chosen.  Affects Sections 4.3 and 10.
+         Recommendation: register each draft when its code merges,
+         with the one-server probe as its test, because a module
+         author and a maintainer of KPNP can then find what the name
+         means and where it is used while it is a draft, and the
+         two-server pass is what Section 4.3 asks of a final name.
 
 Appendix C.  Change Log
 
@@ -846,3 +1029,95 @@ Appendix C.  Change Log
    and keeps no compatibility path for it: a module built to Draft -05
    runs on its fallbacks, as it does on a Kingpin 1.21 server.  B.1,
    B.4 and B.7 are resolved again, and B.8 is withdrawn.
+
+   Draft -07 (2026-12-24): an extension that is also carried by KPNP
+   [KPRFC3].  Section 1.2 says that an extension defined under this
+   document can be visible on the network, as its defining document
+   specifies.  Section 7 asks a defining document whether its name is
+   also listed in KPNP HELLO, and if so what it means for it to be
+   active on a connection and what a server does with a connection on
+   which it is not.  Section 9 says that such an extension's document
+   covers the surface it adds.  Section 10 adds to each registry entry
+   whether the name is carried in KPNP HELLO.  [KPRFC3] is added to
+   the Informative References.  B.9 (one name as an extension of the
+   game interface and of KPNP) and B.10 (registering a draft
+   extension) are opened.
+
+   Draft -08 (2026-12-26): B.10 proposes a second draft name for the
+   registry of Section 10, "KP_DRAFT_WIDE_TABLES_1" (the extension
+   that gives a module resource tables larger than protocol 32's),
+   with its entry: provided by the server, not carried in KPNP HELLO,
+   conformance test "tablesprobe".  No other section changes.  The
+   text is a draft for the owner to approve.
+
+   Draft -09 (2026-12-27): Section 8.1 limits its requirement to the
+   effects of supporting this document, and says that what else a
+   server does behind [GAMEAPI] is governed for the Community Kingpin
+   server by [KPRFC1] Section 4.1, which is added to the Informative
+   References.  The Abstract says that modules and servers that do not
+   use the entry point see nothing this document adds.  Section 4.2
+   defines an extension's contract as its form and meanings, which only
+   a new name changes, and lets a provider correct a fault or check
+   untrusted input under the same name.
+
+   Draft -10 (2026-12-28): a registry entry of Section 10 says where
+   its name is used: passed to GetExtension, carried in KPNP HELLO, or
+   both.  The registry also holds names that only KPNP HELLO carries,
+   since KP-RFC 0003 registers its extension names here.  B.10
+   proposes entries for the five gates of the movement modules
+   ("KP_DRAFT_MOVECODE_1", "KP_DRAFT_MOVE_MODES_1",
+   "KP_DRAFT_MOVE_ORIENTED_1", "KP_DRAFT_MOVE_PRESENT_1" and
+   "KP_DRAFT_MOVE_SPHERE_1"), defined by the header
+   "qcommon/kpmovecode.h", carried only in KPNP HELLO and never passed
+   to GetExtension, with a client that lacks a gate the server's
+   movement module needs closed with reason 3; its two earlier
+   proposals say that their names are passed to GetExtension.
+   Section 4.3 adds the rule of KP-RFC 0003 Section 4.7 for draft
+   names: a draft name's contract changes only under a new draft
+   number, and an addition that only its users observe can take a
+   draft name of its own instead.
+
+   Draft -11 (2026-12-30): growing tables.  Section 4.2 lets an
+   extension's defining document declare its table growing: the table
+   begins with size, its defining party appends members under the
+   same name and changes nothing else, a provider fills the members it
+   knows and sets size to match, a present function member is never
+   NULL,
+   a member a provider does not serve reports failure, and a user
+   reads only the members that are present.  Any other change still
+   takes a new name.  Section 4.3 makes the rule for changing a draft
+   one rule: a draft's contract can change in place until a release
+   carries the name (a release of a provider, or of a client or server
+   for a name carried in KPNP HELLO), and only under a new draft number
+   after that; appending to a growing table is not such a change, and
+   a final growing table still grows.  Section 4.2 lets a draft name
+   that no release carries change its contract, and Section 10 records
+   whether a table is growing.
+   Section 6 no longer asks a growing table's header to assert its
+   size, Section 7 asks a defining document whether its table grows
+   and what a user does without each member, and Section 8.1 asks a
+   module for a fallback for each member it uses that is not present.
+   The Introduction follows.  B.7 and B.9 are resolved again for
+   movement, and B.10 proposes "KP_DRAFT_MOVE_1" (passed to
+   GetExtension only, a growing table) and "KP_DRAFT_MOVE_WIDE_1" as a
+   sixth name carried only in KPNP HELLO.  The movement extension
+   replaces the three draft names "KP_DRAFT_MOVE_STATE_1",
+   "KP_DRAFT_MOVE_VALUES_1" and "KP_DRAFT_MOVE_WIDE_1" (as a name
+   passed to GetExtension) without offering them beside it, although
+   Section 4.2 asks a provider to keep an older name while its users
+   run: they are drafts, their one known user migrates to the new
+   table, and offering both would keep two forms of the same calls in
+   step for no user.
+
+   Draft -12 (2026-12-30): Section 4.3 narrows what counts as a
+   release, for the rule on changing a draft: a tagged release or
+   release candidate of a provider, or of a client or server for a
+   name carried in KPNP HELLO; play-test builds are not releases.
+   B.10 proposes "KP_DRAFT_ENTITY_1" (passed to GetExtension only, a
+   growing table), one table of the calls a module makes about one of
+   its entities.  It replaces three draft names,
+   "KP_DRAFT_ENTITY_DIRECTION_1", "KP_DRAFT_ENTITY_SHAPE_1" and
+   "KP_DRAFT_PART_LAYOUT_1", which no release carries, without
+   offering them beside it, although Section 4.2 asks a provider to
+   keep an older name while its users run: they are drafts with one
+   known user, which migrates to the new table.
