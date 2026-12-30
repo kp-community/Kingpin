@@ -22,9 +22,9 @@ LIGHT: Light = ((150, 150, 40), (0.3, 0.6, 1.0), 120.0)  # blue, between the doo
 def world_lightmap_only(s: Scene) -> None:
     """gl_lightmap 1 on gen_fences: the world drawn as its lightmap pages alone; the two fences of the opaque faces
     still cut out by their texture's alpha, the third (a transparent border) drawn with the translucent faces; the
-    map's door moved into room A as a brush entity, drawn as its texture times its page (gl_lightmap changes the
-    world's faces only). Frame 1: no light. Frame 2: a blue light between the door and the fences, on the floor, the
-    left wall and the door, the lit faces drawn from the dynamic page"""
+    map's door moved into room A as a brush entity, drawn as its lightmap page alone too. Frame 1: no light. Frame 2: a
+    blue light between the door and the fences, on the floor, the left wall and the door, the lit faces drawn from the
+    dynamic page"""
     (door,), _ = room(s, "gen_fences", models=["*1"])
     s.cvar("gl_lightmap", "1")
     ents: list[Entity] = [{"model": door, "origin": (-80, 0, 0)}]

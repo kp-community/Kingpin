@@ -1025,9 +1025,10 @@ void RW_Begin (void)
 }
 
 // an opaque brush entity (door, lift): its surfaces go into buckets, drawn by RW_Flush with the entity's model matrix
+// (none with gl_lightmap: every surface is then drawn at once)
 void RW_BeginEntity (void)
 {
-	if (rw_vbo.id && rw_surfaces == r_worldmodel->surfaces && !rw_active
+	if (rw_vbo.id && !gl_lightmap->value && rw_surfaces == r_worldmodel->surfaces && !rw_active
 		&& !(currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & RF2_SURF_ALPHA))
 		RW_Collect (RW_COLLECT_ENTITY);
 }

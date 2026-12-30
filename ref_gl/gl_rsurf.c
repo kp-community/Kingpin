@@ -1109,16 +1109,15 @@ static qboolean R_Defer (msurface_t *surf, image_t *image, rwdefer_t kind)
 }
 
 // a lit surface of the world, an overlay or a brush entity: into a bucket or deferred to the traversal's end, or else
-// drawn at once by the world's draw (the page alone for the world with gl_lightmap)
+// drawn at once by the world's draw (the page alone with gl_lightmap)
 static void GL_RenderLightmappedPoly_ (msurface_t *surf, image_t *image)
 {
-	qboolean	page_only = currentmodel == r_worldmodel && gl_lightmap->value;
 	rwdefer_t	kind;
 
 	if (!R_LightmapKind (surf, image, &kind) || R_Defer (surf, image, kind))
 		return;
 	R_BindLitSurface (surf, image, R_RebuildForKind (surf, kind));
-	RW_DrawSurface (surf, image, page_only, R_SurfaceColourAlpha ());
+	RW_DrawSurface (surf, image, gl_lightmap->value != 0, R_SurfaceColourAlpha ());
 	R_UnclampLitSurface (surf);
 }
 
