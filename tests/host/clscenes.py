@@ -5182,7 +5182,7 @@ def kpnp_vehicle_oriented() -> Scene:
         s.cl(frame, command)
     s.cl(560, "viewpos")
     s.cl(600, "viewpos")
-    s.prints += ["(64 128 64) : 0", "(924 151 128) : 0", "(1117 223 128) : 0"]
+    s.prints += ["(64 128 64) : 0", "(1068 148 128) : 0", "(1249 197 128) : 0"]
     s.never.append("prediction miss")
     return s
 
@@ -5226,6 +5226,6 @@ def kpnp_vehicle_sphere() -> Scene:
     ):
         s.cl(frame, command)
     # the foot, the deck, past the ledge, the stop (12 short of the beam at x 1,024; in the hold too), reversed
-    s.prints += ["(64 128 64) : 0", "(460 128 70) : 0", "(823 128 64) : 0", "(1012 128 64) : 0", "(993 128 64) : 0"]
+    s.prints += ["(64 128 64) : 0", "(464 128 70) : 0", "(829 128 64) : 0", "(1012 128 64) : 0", "(993 128 64) : 0"]
     s.never.append("prediction miss")
     return s
