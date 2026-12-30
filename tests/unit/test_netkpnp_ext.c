@@ -18,7 +18,6 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/net_kpnp.h"
-#include "../../game/kp_move_wide.h"
 
 // the library's random port, which these tests never call
 void Sys_RandomBytes (void *buffer, size_t size)
@@ -43,7 +42,7 @@ static const char *offered (int offers)
 	return text;
 }
 
-#define WIDE	KP_MOVE_WIDE_DRAFT1
+#define WIDE	NETKPNP_EXT_MOVEWIDE
 #define CODE	NETKPNP_EXT_MOVECODE
 #define MODES	NETKPNP_EXT_MOVEMODES
 #define ORIENT	NETKPNP_EXT_MOVEORIENTED

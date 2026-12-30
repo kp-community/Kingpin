@@ -23,7 +23,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * A movement module is one WebAssembly 1.0 file that the engine runs in place of its own player movement (Pmove), on the
  * server and in the client's prediction. The engine and the module exchange the fixed records below through the module's
  * memory: every field is a 32-bit little-endian value, and no pointer crosses. A module uses WebAssembly 1.0 instructions
- * only; an engine may refuse anything later. On a level the game declared wide (game/kp_move_wide.h) the player's
+ * only; an engine may refuse anything later. On a level the game declared wide (game/kp_move.h) the player's
  * position and velocity are 32-bit values (kpm_in_t.wide is 1); on any other level they are protocol 32's 16 bits.
  *
  * The module may import these four functions from KPM_IMPORT_MODULE (any of them, all or none), with exactly these
@@ -63,7 +63,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    gi.trace collides with them, by gi.trace's rules with the moving player's entity as the pass entity: it, what it
  *    owns and its owner are left out, and a dead body is in the way only when the mask has CONTENTS_DEADMONSTER. The
  *    game library's pm.trace is not asked for these sweeps, though the module's kp_trace calls still go to it; on a
- *    wide level (game/kp_move_wide.h) these sweeps go to the engine's world too, as the client's kp_trace does. A step
+ *    wide level (game/kp_move.h) these sweeps go to the engine's world too, as the client's kp_trace does. A step
  *    that is no player's command clips no entity box, but still the brush models. On the client, the snapshot's
  *    entities as its kp_trace sees them: its own player and every dead body left out, so a mask with
  *    CONTENTS_DEADMONSTER makes the server's answer differ from the prediction's.
@@ -117,10 +117,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * any of it: a value out of range (for the position and the velocity, the range of the step's width), a float that is
  * not finite or an entity token the call was not given refuses the whole step.
  *
- * io.in.values are the player's movement values, which the game library gives the module (KP_DRAFT_MOVE_VALUES_1,
- * game/kp_move_values.h): the library sets them on events and on changes of state (a pickup, fuel running out), every
- * step of that player reads them, on the server and in the client's prediction alike, and the module changes them by
- * no means. A step that is no player's command (the game moves a bot or a monster) reads zeros.
+ * io.in.values are the player's movement values, which the game library gives the module (KP_DRAFT_MOVE_1,
+ * game/kp_move.h): the library sets them on events and on changes of state (a pickup, fuel running out), every step of
+ * that player reads them, on the server and in the client's prediction alike, and the module changes them by no
+ * means. A step that is no player's command (the game moves a bot or a monster) reads zeros.
  *
  * The declaration. A module without KPM_EXPORT_DECL_OFFSET runs every step of every movement type, reads all
  * KPM_NUM_VALUES values and keeps no state. A module with it declares, in a kpm_decl_t:
@@ -143,7 +143,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    all-zero record as a fresh start. It is zeros too when the player's slot is given to a connection and at each
  *    level's start, and for a step that is no player's command. A refused step (a trap, a refused output or word)
  *    leaves the record as the step found it (zeros, when the record was another movement type's); the game library
- *    may set it at events (KP_DRAFT_MOVE_STATE_1, game/kp_move_state.h).
+ *    may set it at events (KP_DRAFT_MOVE_1, game/kp_move.h).
  *    Each player's record goes to that player's client with each snapshot (over KPNP, the player's state fields), and
  *    the client's prediction runs its commands from it, each step's record the next one's.
  *  - view rules (view[i] and heading_word[i], for modes[i]): how the client draws its own player's view while a step of

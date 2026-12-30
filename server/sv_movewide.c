@@ -12,8 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_movewide.c: wide movement, the extension KP_DRAFT_MOVE_WIDE_1 that the server offers game libraries
-// (game/kp_move_wide.h, whose comments are its rules).
+// sv_movewide.c: wide levels, the wide calls of the movement extension KP_DRAFT_MOVE_1 (game/kp_move.h, whose comments
+// are their rules); sv_move.c puts them in the extension's table.
 //
 // A library declares a level wide during its SpawnEntities, and then moves its players with 32-bit positions and
 // velocities. Each client slot keeps the last wide position the library gave it, for the connection that held the slot
@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
 
 #include "server.h"
 #include "../qcommon/movelevel.h"
-#include "../game/kp_move_wide.h"
+#include "sv_move.h"
 
 // a client slot's wide position
 typedef struct
@@ -42,7 +42,7 @@ static struct
 	kp_move_wide_level_t	bounds;		// the declaration's bounds, which only its line reads
 	mw_slot_t				*slots;		// maxclients of them, for the game that runs; NULL until its first level
 	int						numslots;
-	qboolean				inside;		// a Pmove call runs: its world's callbacks may not call Pmove
+	qboolean				inside;		// a WidePmove call runs: its world's callbacks may not call WidePmove
 	const kp_move_wide_world_t	*world;	// that call's world
 	qboolean				bad_entity;	// that call's Trace gave an entity outside -1 to num_edicts - 1
 } mw;
@@ -56,30 +56,30 @@ _Static_assert (PM_MODE_FIRST == 16 && PM_MODE_LAST == 255, "the header's pm_typ
 
 /*
 ===============
-MW_DeclareLevel
+SV_MoveWideDeclareLevel
 ===============
 */
-static int32_t KP_EXT_CALL MW_DeclareLevel (const kp_move_wide_level_t *level)
+int32_t KP_EXT_CALL SV_MoveWideDeclareLevel (const kp_move_wide_level_t *level)
 {
 	int		i;
 
 	if (!mw.spawning)
-		return KP_MOVE_WIDE_BAD_TIME;
+		return KP_MOVE_BAD_TIME;
 	if (!level)
-		return KP_MOVE_WIDE_BAD_VALUE;
+		return KP_MOVE_BAD_VALUE;
 	for (i = 0; i < 3; i++)
 		if (level->mins[i] >= level->maxs[i] || level->mins[i] < -KP_MOVE_WIDE_BOUND
 			|| level->maxs[i] > KP_MOVE_WIDE_BOUND)
-			return KP_MOVE_WIDE_BAD_VALUE;
+			return KP_MOVE_BAD_VALUE;
 	if (!mw.can_serve)
-		return KP_MOVE_WIDE_UNAVAILABLE;
+		return KP_MOVE_UNAVAILABLE;
 
 	mw.wide = true;
 	mw.bounds = *level;
 	Com_DPrintf ("Wide movement: the level's players are expected from (%i %i %i) to (%i %i %i).\n",
 		(int)level->mins[0], (int)level->mins[1], (int)level->mins[2], (int)level->maxs[0], (int)level->maxs[1],
 		(int)level->maxs[2]);
-	return KP_MOVE_WIDE_OK;
+	return KP_MOVE_OK;
 }
 
 /*
@@ -120,25 +120,25 @@ static void MW_PosIn (const kp_move_wide_pos_t *pos, pmwide_t *w)
 
 /*
 ===============
-MW_SetPos
+SV_MoveWideSetPos
 ===============
 */
-static int32_t KP_EXT_CALL MW_SetPos (int32_t client, const kp_move_wide_pos_t *pos)
+int32_t KP_EXT_CALL SV_MoveWideSetPos (int32_t client, const kp_move_wide_pos_t *pos)
 {
 	mw_slot_t	*slot;
 	pmwide_t	w;
 
 	if (!mw.wide)
-		return KP_MOVE_WIDE_NOT_WIDE;
+		return KP_MOVE_NOT_WIDE;
 	slot = MW_Slot (client);
 	if (!slot)
-		return KP_MOVE_WIDE_BAD_CLIENT;
+		return KP_MOVE_BAD_CLIENT;
 	if (!pos)
-		return KP_MOVE_WIDE_BAD_VALUE;
+		return KP_MOVE_BAD_VALUE;
 
 	MW_PosIn (pos, &w);
 	MW_Keep (slot, client, &w);
-	return KP_MOVE_WIDE_OK;
+	return KP_MOVE_OK;
 }
 
 // the entity of a number a Trace gave: NULL for none, and for a number outside -1 to num_edicts - 1, which marks the
@@ -159,7 +159,7 @@ static edict_t *MW_Entity (int32_t number)
 ===============
 MW_Trace
 
-pmove_t's trace during a Pmove call: the library's world's Trace, its record as a trace_t (the plane's normal and
+pmove_t's trace during a WidePmove call: the library's world's Trace, its record as a trace_t (the plane's normal and
 distance: the move reads nothing else of it). A record the Trace leaves alone reads as nothing hit
 ===============
 */
@@ -199,25 +199,25 @@ static trace_t MW_WatchTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end
 	return tr;
 }
 
-// pmove_t's pointcontents during a Pmove call: the library's world's PointContents
+// pmove_t's pointcontents during a WidePmove call: the library's world's PointContents
 static int MW_PointContents (vec3_t point)
 {
 	return mw.world->PointContents (mw.world->user, point);
 }
 
-// the statuses Pmove tests before it moves, in their order; OK to move
+// the statuses WidePmove tests before it moves, in their order; OK to move
 static int32_t MW_PmoveStatus (int32_t client, const kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
 {
 	if (!mw.wide)
-		return KP_MOVE_WIDE_NOT_WIDE;
+		return KP_MOVE_NOT_WIDE;
 	if (mw.inside)
-		return KP_MOVE_WIDE_BAD_TIME;
+		return KP_MOVE_BAD_TIME;
 	if (client != -1 && !MW_Slot (client))
-		return KP_MOVE_WIDE_BAD_CLIENT;
+		return KP_MOVE_BAD_CLIENT;
 	if (!pm || !move_world || !move_world->Trace || !move_world->PointContents || pm->s.pm_type < PM_NORMAL
 		|| (pm->s.pm_type > PM_FREEZE && pm->s.pm_type < PM_MODE_FIRST) || pm->s.pm_type > PM_MODE_LAST)
-		return KP_MOVE_WIDE_BAD_VALUE;
-	return KP_MOVE_WIDE_OK;
+		return KP_MOVE_BAD_VALUE;
+	return KP_MOVE_OK;
 }
 
 // the engine's move set up from the library's: the state but its position and velocity (*w's), the command, the world
@@ -273,7 +273,7 @@ static void MW_MoveOut (const pmove_t *p, const pmwide_t *w, kp_pmove_wide_t *ou
 	out->wall_collision = p->wall_collision;
 }
 
-// the step of a Pmove for client (-1: none) on the position and velocity in *w: the client's rounding, its slot's
+// the step of a WidePmove for client (-1: none) on the position and velocity in *w: the client's rounding, its slot's
 // movement values and a copy of its slot's movement state record in *state (zeros for -1)
 static void MW_StepFor (int32_t client, pmstep_t *step, pmwide_t *w, pmstate_t *state)
 {
@@ -289,16 +289,14 @@ static void MW_StepFor (int32_t client, pmstep_t *step, pmwide_t *w, pmstate_t *
 
 /*
 ===============
-MW_Pmove
+SV_MoveWidePmove
 
-The server's move in 32 bits through the library's world: the engine's, or the server's movement module while one is
-loaded (movelevel.h). Rounding to the nearest eighth is the named client's own ("snp"), off for -1, for this call only,
-and so are the movement values the module reads (KP_DRAFT_MOVE_VALUES_1): the named slot's, zeros for -1. The step
-runs with a copy of the named slot's movement state record (KP_DRAFT_MOVE_STATE_1), kept only when the call answers OK;
-with -1 it reads zeros and keeps nothing. The named client's step is watched for a stuck player (movewatch.h)
+The server's move in 32 bits through the library's world: the engine's, or the server's module while one is loaded.
+It uses the named client's rounding, values and a copy of its record (kept only on OK) and watches the step for a stuck
+player (movewatch.h); client -1 gets none of these
 ===============
 */
-static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
+int32_t KP_EXT_CALL SV_MoveWidePmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
 {
 	pmove_t		p;
 	pmwide_t	w;
@@ -309,7 +307,7 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	int32_t		status;
 
 	status = MW_PmoveStatus (client, pm, move_world);
-	if (status != KP_MOVE_WIDE_OK)
+	if (status != KP_MOVE_OK)
 		return status;
 
 	MW_MoveIn (pm, &p, &w);
@@ -330,34 +328,22 @@ static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const 
 	MW_MoveOut (&p, &w, pm);
 
 	if (mw.bad_entity)
-		return KP_MOVE_WIDE_BAD_VALUE;
+		return KP_MOVE_BAD_VALUE;
 	if (client >= 0)
 	{
 		MW_Keep (&mw.slots[client], client, &w);
 		svs.clients[client].movestate = st;
 	}
-	return KP_MOVE_WIDE_OK;
-}
-
-static const kp_move_wide_draft1_t	mw_table = { MW_DeclareLevel, MW_SetPos, MW_Pmove };
-
-/*
-===============
-SV_MoveWideRegister
-===============
-*/
-void SV_MoveWideRegister (void)
-{
-	SV_RegisterExtension (KP_MOVE_WIDE_DRAFT1, &mw_table);
+	return KP_MOVE_OK;
 }
 
 /*
 ===============
 SV_MoveWideBegin
 
-A level starts, and the library's SpawnEntities with it, the only time DeclareLevel is allowed: nothing declared, no
-slot's position kept, no Pmove call running and no client's rounding set (a server error can long-jump out of a world
-callback). The slots are made at the game's first level, as many as maxclients
+A level starts, and the library's SpawnEntities with it, the only time WideDeclareLevel is allowed. Clears the last
+level's declaration, positions, call state and rounding (a server error can long-jump out of a world callback); the
+game's first level makes the slots, as many as maxclients
 ===============
 */
 void SV_MoveWideBegin (qboolean can_serve)

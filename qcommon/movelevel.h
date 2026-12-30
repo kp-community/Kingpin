@@ -35,7 +35,7 @@ See the GNU General Public License for more details.
 
 #define MOVELEVEL_PMOVE		"kp.pmove"		// the movement a level names: the engine's own
 #define MOVELEVEL_MODULE	"kp.movecode"	// a movement module, named by its SHA-256
-#define MOVELEVEL_PMOVE_WIDE	"kp.pmove.wide"	// the engine's own on 32-bit positions (game/kp_move_wide.h), named by
+#define MOVELEVEL_PMOVE_WIDE	"kp.pmove.wide"	// the engine's own on 32-bit positions (game/kp_move.h), named by
 										// KP_DRAFT_MOVE_WIDE_1; never selected here: the client predicts it as kp.pmove
 #define MOVELEVEL_MODULE_WIDE	"kp.movecode.wide"	// a movement module on 32-bit positions, named by its SHA-256; never
 										// selected here: the client predicts it as kp.movecode
@@ -66,7 +66,7 @@ void		Movelevel_ServerLocalRecords (const int *values, const int *state);
 void		Movelevel_Server (pmove_t *pm);
 
 // the server: one step of the movement it runs, the module while one is loaded, else PM_Step; for the wide Pmove
-// (game/kp_move_wide.h), whose step names its rounding and moves its 32-bit position (step->wide), with state the
+// (game/kp_move.h), whose step names its rounding and moves its 32-bit position (step->wide), with state the
 // named player's record (NULL: none), watched for who (NULL: not watched) while a module is loaded
 void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewho_t *who);
 
@@ -87,6 +87,9 @@ qboolean	Movelevel_ServerImports (const char *name);
 // whether a client needs KP_DRAFT_MOVE_PRESENT_1 to play the server's module (Movecode_Presents); false when the server
 // runs none
 qboolean	Movelevel_ServerPresents (void);
+
+// whether a step of movement type pm_type runs in the server's module (Movecode_Runs); false when the server runs none
+qboolean	Movelevel_ServerRuns (int pm_type);
 
 // the words a step of movement type pm_type would read from state (PM_STATE_WORDS of them): state's, or zeros when it
 // is another type's (the owner rule, which each step applies to the record itself); state is not changed

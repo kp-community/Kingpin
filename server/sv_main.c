@@ -1600,11 +1600,9 @@ void SV_UserinfoChanged (client_t *cl)
 static void SV_RegisterExtensions (void)
 {
 	SV_ObjectBoundsRegister ();
-	SV_MoveValuesRegister ();
-	SV_MoveStateRegister ();
+	SV_MoveRegister ();
 	SV_CollisionRegister ();
 	SV_GameFileRegister ();
-	SV_MoveWideRegister ();
 	SV_WideTablesRegister ();
 	SV_EntityDirectionRegister ();
 	SV_EntityShapeRegister ();

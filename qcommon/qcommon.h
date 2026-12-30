@@ -900,7 +900,7 @@ float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) 
 
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; PM_Step copies it to its pmstep_t
 
-#define	PM_NUM_VALUES	16	// a player's movement values (game/kp_move_values.h), which a movement module's step reads
+#define	PM_NUM_VALUES	16	// a player's movement values (game/kp_move.h), which a movement module's step reads
 #define	PM_MODE_FIRST	16		// movement types (pm_type) a movement module declares as its own: PM_MODE_FIRST to
 #define	PM_MODE_LAST	255		// PM_MODE_LAST (kpmovecode.h); 10 to 15 are the engine's
 #define	PM_STATE_WORDS	64		// a movement state record's words (kpmovecode.h's KPM_MAX_STATE)

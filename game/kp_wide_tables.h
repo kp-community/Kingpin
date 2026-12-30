@@ -42,7 +42,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // 32's ranges, KP_WIDE_TABLES_CLASSIC_MODELS (256), _SOUNDS (384), _IMAGES (256). Brush models: the map's inline
 // models, "*1" on, which the server numbers from 2 before the library's SpawnEntities (index 1 is the map). Level with
 // wide tables: a level whose library called DeclareTables with the answer OK during its SpawnEntities; any other level
-// is a level without wide tables (the term is this file's own: kp_move_wide.h's "wide level" is another thing, and a
+// is a level without wide tables (the term is this file's own: game/kp_move.h's "wide level" is another thing, and a
 // level can be both).
 //
 // The reserved model index. Protocol 32 gives model index 255 (KP_WIDE_TABLES_PLAYER_MODEL) to a player drawn with the

@@ -168,7 +168,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // draws it. That is the view's yaw (the player's v_angle) and its pitch plus the pitch the view is tilted by: in a
 // movement module's mode whose view rules carry KPM_VIEW_PITCH (qcommon/kpmovecode.h), the step's vehicle_vec[0],
 // positive the nose down. The server does not hand the library vehicle_vec: the library reads the pitch where the
-// module keeps it (its state record, KP_DRAFT_MOVE_STATE_1) or works it out as the module does. A direction has no
+// module keeps it (its state record, KP_DRAFT_MOVE_1) or works it out as the module does. A direction has no
 // roll: what the player rides is rolled by the entity's angles, and the view's kick (kick_angles) is in neither. This
 // engine's client turns its own player's entity by its predicted view so tilted, so a group of factor 1 points where
 // the player looks on every client.

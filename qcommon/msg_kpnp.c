@@ -114,10 +114,10 @@ enum
 	X (R, lightlevel, "lightlevel", KPNP_CT_U8, lightlevel, MSGK_UINT, 0, KPNP_FIELD_EXACT)
 
 #define	MSGK_STAT(X, R, n)	X (R, stats_##n, "stats." #n, KPNP_CT_I16, ps.stats[n], MSGK_SINT, 0, 0)
-// a movement value (game/kp_move_values.h): exact, as every movement state is (7.4); the player class's last fields
+// a movement value (game/kp_move.h): exact, as every movement state is (7.4); the player class's last fields
 #define	MSGK_VALUE(X, R, n)	X (R, values_##n, "pm.values." #n, KPNP_CT_I32, movevalues[n], MSGK_SINT, 0, \
 	KPNP_FIELD_EXACT)
-// a movement state word (game/kp_move_state.h): exact, any 32 bits; the player class's last fields, after the values
+// a movement state word (game/kp_move.h): exact, any 32 bits; the player class's last fields, after the values
 #define	MSGK_STATE(X, R, n)	X (R, state_##n, "pm.state." #n, KPNP_CT_I32, movestate[n], MSGK_SINT, 0, \
 	KPNP_FIELD_EXACT)
 

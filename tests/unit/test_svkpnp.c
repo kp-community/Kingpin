@@ -24,7 +24,6 @@ See the GNU General Public License for more details.
 #include "fakes_svkpnp.h"
 #include "../../qcommon/net_kpnp.h"
 #include "../../qcommon/kpmovecode.h"
-#include "../../game/kp_move_wide.h"
 
 #define TEST_SLOTS		2
 
@@ -594,15 +593,15 @@ static void test_refused_beyond (void)
 
 // the extensions a HELLO lists, by what a client offers: movement modules (and wide movement), the declaring modules, the
 // oriented trace, the presentation and the sphere trace
-static const char *const	hello_movecode[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NULL };
-static const char *const	hello_modes[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES, NULL };
-static const char *const	hello_all[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
+static const char *const	hello_movecode[] = { NETKPNP_EXT_MOVEWIDE, NETKPNP_EXT_MOVECODE, NULL };
+static const char *const	hello_modes[] = { NETKPNP_EXT_MOVEWIDE, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES, NULL };
+static const char *const	hello_all[] = { NETKPNP_EXT_MOVEWIDE, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
 							NETKPNP_EXT_MOVEORIENTED, NULL };
-static const char *const	hello_four[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
+static const char *const	hello_four[] = { NETKPNP_EXT_MOVEWIDE, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
 							NETKPNP_EXT_MOVEORIENTED, NETKPNP_EXT_MOVEPRESENT, NULL };
-static const char *const	hello_five[] = { KP_MOVE_WIDE_DRAFT1, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
+static const char *const	hello_five[] = { NETKPNP_EXT_MOVEWIDE, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVEMODES,
 							NETKPNP_EXT_MOVEORIENTED, NETKPNP_EXT_MOVEPRESENT, NETKPNP_EXT_MOVESPHERE, NULL };
-static const char *const	hello_wide[] = { KP_MOVE_WIDE_DRAFT1, NULL };
+static const char *const	hello_wide[] = { NETKPNP_EXT_MOVEWIDE, NULL };
 
 // slot 0 is a new connection whose HELLO lists ext, on a server whose game runs a movement module that declares its
 // movement types, with imports imports the calls it names (a space-separated list) and with presents declares more
