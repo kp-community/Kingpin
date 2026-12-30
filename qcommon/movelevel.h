@@ -63,7 +63,7 @@ void		Movelevel_ServerLocalRecords (const int *values, const int *state);
 // the game library's Pmove while the server's module is loaded
 void		Movelevel_Server (pmove_t *pm);
 
-// the server: one step for the wide Pmove (game/kp_move.h): the module's while one is loaded, else PM_Step.
+// the server: one step of WidePmove (game/kp_move.h): the module's while one is loaded, else PM_Step.
 // state is the player's record (NULL: none); who is the player to watch (NULL: none)
 void		Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who);
 

@@ -159,8 +159,8 @@ static edict_t *MW_Entity (int32_t number)
 ===============
 MW_Trace
 
-pmove_t's trace during a WidePmove call: the library's world's Trace, its record as a trace_t (the plane's normal and
-distance: the move reads nothing else of it). A record the Trace leaves alone reads as nothing hit
+pmove_t's trace during a WidePmove call: the library's Trace, its record as a trace_t (of the plane, only the normal
+and distance). A record the Trace leaves alone reads as nothing hit
 ===============
 */
 static trace_t MW_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
@@ -291,7 +291,7 @@ static void MW_StepFor (int32_t client, pmstep_t *step, pmwide_t *w, pmstate_t *
 ===============
 SV_MoveWidePmove
 
-The server's move in 32 bits through the library's world, run by the movement module while one is loaded (movelevel.h).
+The server's move in 32 bits through the library's world: the engine's, or the server's module while one is loaded.
 It uses the named client's rounding, movement values and a copy of its state record (kept only if the call answers OK),
 and the movement watch sees the step. For client -1: no rounding, zero values, nothing kept or watched
 ===============

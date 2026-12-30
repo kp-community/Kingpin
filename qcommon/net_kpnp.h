@@ -28,8 +28,8 @@ See the GNU General Public License for more details.
 // userinfo key (KP-RFC 0001, 8.3)
 #define	NETKPNP_SOFTWARE	"Kingpin " KP_RELEASE
 
-// the extension a client takes up when it can play a level the game library declared wide (game/kp_move.h); a wide
-// level admits no other client. Also the identity of the movement kp.pmove.wide (qcommon/movelevel.h)
+// the extension a client offers when it can play a wide level (game/kp_move.h), which admits no other client; also
+// the identity of the movement kp.pmove.wide (qcommon/movelevel.h)
 #define	NETKPNP_EXT_MOVEWIDE	"KP_DRAFT_MOVE_WIDE_1"
 // the extension under which a server offers its movement module and a client fetches it (qcommon/movelevel.h)
 #define	NETKPNP_EXT_MOVECODE	"KP_DRAFT_MOVECODE_1"

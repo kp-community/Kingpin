@@ -133,7 +133,7 @@ the classic path.
 
 static void Game_LogCommand (edict_t *ent, usercmd_t *ucmd);
 
-static const kp_move_draft1_t		*move;				// the server's movement table, or NULL
+static const kp_move_draft1_t		*move_table;		// the server's movement table, or NULL
 static kp_move_wide_level_t			wide_bounds;		// the wide line's bounds
 static qboolean						wide_pending;		// a wide line asked for the next level
 static qboolean						level_wide;			// WideDeclareLevel answered OK for this level
@@ -229,7 +229,7 @@ static void Wide_SetPos (edict_t *ent)
 {
 	int		slot = Wide_Slot (ent);
 
-	(gi.dprintf) ("wide setpos %d %d\n", slot, (int)move->WideSetPos (slot, &wide_state[slot].pos));
+	(gi.dprintf) ("wide setpos %d %d\n", slot, (int)move_table->WideSetPos (slot, &wide_state[slot].pos));
 }
 
 // a client enters a wide level: its wide state from its player state
@@ -273,7 +273,7 @@ static void Wide_Think (edict_t *ent, usercmd_t *ucmd)
 	int						i, status;
 
 	Wide_Input (ent, ucmd, &pm);
-	status = move->WidePmove (Wide_Slot (ent), &pm, &move_world);
+	status = move_table->WidePmove (Wide_Slot (ent), &pm, &move_world);
 	if (cmdlog)
 		Game_LogCommand (ent, ucmd);
 	if (status != KP_MOVE_OK)
@@ -299,18 +299,18 @@ static void Wide_Declare (void)
 	if (!wide_pending)
 		return;
 	wide_pending = false;
-	if (!move)
+	if (!move_table)
 	{
 		(gi.dprintf) ("wide declare: no table\n");
 		return;
 	}
 	bad = wide_bounds;
 	bad.maxs[0] = bad.mins[0];
-	equal = move->WideDeclareLevel (&bad);
+	equal = move_table->WideDeclareLevel (&bad);
 	bad = wide_bounds;
 	bad.maxs[0] = KP_MOVE_WIDE_BOUND + 1;
-	range = move->WideDeclareLevel (&bad);
-	status = move->WideDeclareLevel (&wide_bounds);
+	range = move_table->WideDeclareLevel (&bad);
+	status = move_table->WideDeclareLevel (&wide_bounds);
 	level_wide = status == KP_MOVE_OK;
 	(gi.dprintf) ("wide declare %d %d %d\n", equal, range, status);
 }
@@ -339,7 +339,7 @@ static void KP_EXT_CALL Probe_InsideTrace (void *user, const float start[3], con
 	const float end[3], kp_move_wide_trace_t *out)
 {
 	if (probe_inner < 0)
-		probe_inner = move->WidePmove (-1, &probe_inner_pm, &probe_world);
+		probe_inner = move_table->WidePmove (-1, &probe_inner_pm, &probe_world);
 	Wide_Trace (user, start, mins, maxs, end, out);
 }
 
@@ -350,17 +350,17 @@ static void Probe_SetPos (edict_t *ent, int slot)
 	int					empty;
 
 	memset (&pos, 0, sizeof(pos));
-	Probe_Line ("setpos_minus1", move->WideSetPos (-1, &pos), KP_MOVE_BAD_CLIENT);
-	Probe_Line ("setpos_maxclients", move->WideSetPos (maxclients, &pos), KP_MOVE_BAD_CLIENT);
+	Probe_Line ("setpos_minus1", move_table->WideSetPos (-1, &pos), KP_MOVE_BAD_CLIENT);
+	Probe_Line ("setpos_maxclients", move_table->WideSetPos (maxclients, &pos), KP_MOVE_BAD_CLIENT);
 	for (empty = 0; empty < maxclients && edicts[empty + 1].inuse; empty++)
 		;
 	if (empty < maxclients)
-		Probe_Line ("setpos_empty", move->WideSetPos (empty, &pos), KP_MOVE_BAD_CLIENT);
+		Probe_Line ("setpos_empty", move_table->WideSetPos (empty, &pos), KP_MOVE_BAD_CLIENT);
 	else
 		(gi.dprintf) ("wideprobe setpos_empty skipped\n");
-	Probe_Line ("setpos_null", move->WideSetPos (slot, NULL), KP_MOVE_BAD_VALUE);
+	Probe_Line ("setpos_null", move_table->WideSetPos (slot, NULL), KP_MOVE_BAD_VALUE);
 	pos.origin[0] = 0x7fffffff;		// past any bound a level can declare
-	Probe_Line ("setpos_outside", move->WideSetPos (slot, &pos), KP_MOVE_OK);
+	Probe_Line ("setpos_outside", move_table->WideSetPos (slot, &pos), KP_MOVE_OK);
 	Wide_SetPos (ent);				// its own position again
 }
 
@@ -372,57 +372,57 @@ static void Probe_Pmove (edict_t *ent, int slot)
 	int						status;
 
 	Wide_Input (ent, NULL, &pm);
-	Probe_Line ("pmove_null_pm", move->WidePmove (-1, NULL, &move_world), KP_MOVE_BAD_VALUE);
-	Probe_Line ("pmove_null_world", move->WidePmove (-1, &pm, NULL), KP_MOVE_BAD_VALUE);
+	Probe_Line ("pmove_null_pm", move_table->WidePmove (-1, NULL, &move_world), KP_MOVE_BAD_VALUE);
+	Probe_Line ("pmove_null_world", move_table->WidePmove (-1, &pm, NULL), KP_MOVE_BAD_VALUE);
 	bad = move_world;
 	bad.Trace = NULL;
-	Probe_Line ("pmove_null_trace", move->WidePmove (-1, &pm, &bad), KP_MOVE_BAD_VALUE);
+	Probe_Line ("pmove_null_trace", move_table->WidePmove (-1, &pm, &bad), KP_MOVE_BAD_VALUE);
 	bad = move_world;
 	bad.PointContents = NULL;
-	Probe_Line ("pmove_null_contents", move->WidePmove (-1, &pm, &bad), KP_MOVE_BAD_VALUE);
+	Probe_Line ("pmove_null_contents", move_table->WidePmove (-1, &pm, &bad), KP_MOVE_BAD_VALUE);
 	pm.s.pm_type = PM_FREEZE + 1;
-	Probe_Line ("pmove_pm_type", move->WidePmove (-1, &pm, &move_world), KP_MOVE_BAD_VALUE);
+	Probe_Line ("pmove_pm_type", move_table->WidePmove (-1, &pm, &move_world), KP_MOVE_BAD_VALUE);
 	Wide_Input (ent, NULL, &pm);
 	pm.s.pm_type = PM_NORMAL;		// a move that traces, whatever the player's own type
 	bad = move_world;
 	bad.Trace = Probe_FarTrace;
-	Probe_Line ("pmove_entity", move->WidePmove (-1, &pm, &bad), KP_MOVE_BAD_VALUE);
+	Probe_Line ("pmove_entity", move_table->WidePmove (-1, &pm, &bad), KP_MOVE_BAD_VALUE);
 	Wide_Input (ent, NULL, &pm);
 	pm.s.pm_type = PM_NORMAL;
 	probe_inner_pm = pm;
 	probe_world = move_world;
 	probe_inner = -1;
 	bad.Trace = Probe_InsideTrace;
-	status = move->WidePmove (-1, &pm, &bad);
+	status = move_table->WidePmove (-1, &pm, &bad);
 	Probe_Line ("pmove_inside", probe_inner, KP_MOVE_BAD_TIME);
 	Probe_Line ("pmove_outside", status, KP_MOVE_OK);
 	Wide_Input (ent, NULL, &pm);
-	Probe_Line ("pmove_minus1", move->WidePmove (-1, &pm, &move_world), KP_MOVE_OK);
+	Probe_Line ("pmove_minus1", move_table->WidePmove (-1, &pm, &move_world), KP_MOVE_OK);
 	Wide_Input (ent, NULL, &pm);
-	status = move->WidePmove (slot, &pm, &move_world);
+	status = move_table->WidePmove (slot, &pm, &move_world);
 	Probe_Line ("pmove_slot", status, KP_MOVE_OK);
 	if (status == KP_MOVE_OK)
 		wide_state[slot] = pm.s;	// the slot's position is the move's
 }
 
-// the wide calls' probe checklist of the extension's write-up, from a server frame, for the scene's player ent
+// every wide call with each value it refuses, from a server frame, for the scene's player ent
 static void Wide_Probe (edict_t *ent)
 {
 	kp_move_wide_world_t	move_world = { ent, Wide_Trace, Wide_Contents };
 	kp_pmove_wide_t			pm;
 	int						slot = Wide_Slot (ent);
 
-	if (!move)
+	if (!move_table)
 	{
 		(gi.dprintf) ("wideprobe: no table\n");
 		return;
 	}
-	Probe_Line ("declare_time", move->WideDeclareLevel (&wide_bounds), KP_MOVE_BAD_TIME);
+	Probe_Line ("declare_time", move_table->WideDeclareLevel (&wide_bounds), KP_MOVE_BAD_TIME);
 	if (!level_wide)
 	{
 		Wide_Input (ent, NULL, &pm);
-		Probe_Line ("setpos_classic", move->WideSetPos (slot, &wide_state[slot].pos), KP_MOVE_NOT_WIDE);
-		Probe_Line ("pmove_classic", move->WidePmove (slot, &pm, &move_world), KP_MOVE_NOT_WIDE);
+		Probe_Line ("setpos_classic", move_table->WideSetPos (slot, &wide_state[slot].pos), KP_MOVE_NOT_WIDE);
+		Probe_Line ("pmove_classic", move_table->WidePmove (slot, &pm, &move_world), KP_MOVE_NOT_WIDE);
 		return;
 	}
 	Probe_SetPos (ent, slot);
@@ -1300,8 +1300,8 @@ static void Scene_FileBad (int argc, char **argv)
 		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
 }
 
-// moverun: `moverun frame=N` and, for each type of a fixed list, TYPE=RUNS (ModuleRuns' answer, 1 or 0) or TYPE=!STATUS
-// when ModuleRuns refuses
+// moverun: prints `moverun frame=N` and, for each type in the list, TYPE=1 when the server's module runs it, TYPE=0
+// when the engine does, or TYPE=!STATUS when ModuleRuns refuses
 static void Scene_MoveRun (int argc, char **argv)
 {
 	static const int	types[] = { -1, 0, 9, 10, 15, 16, 17, 18, 255, 256 };
@@ -1311,7 +1311,7 @@ static void Scene_MoveRun (int argc, char **argv)
 	int					i;
 
 	Scene_Need (argc, 0, argv[2]);
-	if (!move)
+	if (!move_table)
 	{
 		(gi.dprintf) ("moverun: no table\n");
 		return;
@@ -1319,8 +1319,7 @@ static void Scene_MoveRun (int argc, char **argv)
 	used = (size_t)snprintf (line, sizeof(line), "moverun frame=%d", framenum);
 	for (i = 0; i < (int)(sizeof(types) / sizeof(types[0])) && used < sizeof(line); i++)
 	{
-		runs = 0;
-		status = move->ModuleRuns (types[i], &runs);
+		status = move_table->ModuleRuns (types[i], &runs);
 		if (status == KP_MOVE_OK)
 			used += (size_t)snprintf (line + used, sizeof(line) - used, " %d=%d", types[i], (int)runs);
 		else
@@ -2015,9 +2014,9 @@ static int Game_GetNumJuniors (void)
 void KP_EXT_CALL Game_SetExtensions (kp_get_extension_t GetExtension)
 {
 	get_extension = GetExtension;
-	move = GetExtension ? GetExtension (KP_MOVE_DRAFT1) : NULL;
-	if (move && !KP_MOVE_HAS (move, WidePmove))
-		move = NULL;		// a table that stops before WidePmove, its last call, lacks calls the game makes
+	move_table = GetExtension ? GetExtension (KP_MOVE_DRAFT1) : NULL;
+	if (move_table && !KP_MOVE_HAS (move_table, WidePmove))
+		move_table = NULL;		// the game uses every call up to WidePmove
 }
 
 game_export_t *Game_GetAPI (game_import_t *import)

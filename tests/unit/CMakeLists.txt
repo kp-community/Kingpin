@@ -70,7 +70,8 @@ kp_unit_test(svgamespy)
 if(WIN32)
 	target_link_libraries(test_svgamespy PRIVATE ws2_32)
 endif()
-# wide levels: the wide calls of the movement extension (sv_movewide.c) with the engine's move, against fakes of the server
+# wide levels: the wide calls of the movement extension (sv_movewide.c) with the engine's move, against fakes of the
+# server
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 kp_unit_test(kppose ../../client/kppose.c)

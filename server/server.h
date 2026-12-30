@@ -587,8 +587,8 @@ void SV_MoveRegister (void);	// offers the extension; at start-up
 // wide position and velocity the game library gave it, for the connection that held the slot then
 // (client_t.connection): a slot given to another connection reads as none.
 //
-// a level starts, and the library's SpawnEntities with it, the only time WideDeclareLevel is allowed; can_serve: a wide
-// level can be served now (the server asks sv_clients), else WideDeclareLevel answers UNAVAILABLE
+// a level starts; WideDeclareLevel is allowed until SV_MoveWideSpawned. can_serve: a wide level can be served now,
+// else WideDeclareLevel answers UNAVAILABLE
 void SV_MoveWideBegin (qboolean can_serve);
 void SV_MoveWideSpawned (void);				// SpawnEntities has returned
 qboolean SV_MoveWideLevel (void);			// the game library declared wide movement for this level

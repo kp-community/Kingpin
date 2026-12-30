@@ -135,9 +135,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // What clients see of them. Slot N's values and record go to the client in slot N and to no other, with its player
 // state in each snapshot: over KPNP (KP-RFC 0003) as the player class's fields pm.values.0 and pm.state.0 onwards, as
 // many as the module declares; to the listen server's own protocol 32 client within the process. A snapshot carries
-// the record as its movement type finds it (zeros when it is another type's); StateGet's answer is the last step's or
-// StateSet's whatever was sent. The client's prediction runs the commands it sent since the snapshot from those values
-// and that record, as the server ran them. A KPNP demo carries both as it carries the player state.
+// the record as its movement type finds it (zeros when it is another type's); StateGet answers what the last step or
+// StateSet left, whatever a snapshot carried. The client's prediction runs the commands it sent since the snapshot
+// from those values and that record, as the server ran them. A KPNP demo carries both as it carries the player state.
 //
 // Trust. On a client the values and the record come from the server and are given only to the module, which runs in
 // the engine's sandbox; a word that breaks the module's rules only makes the step fail. On the server, StateSet refuses
@@ -154,9 +154,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_TIME     not while the server's call of the library's SpawnEntities runs
 //   BAD_VALUE    level NULL; or for an axis mins not below maxs, or either outside -KP_MOVE_WIDE_BOUND to
 //                KP_MOVE_WIDE_BOUND
-//   UNAVAILABLE  the server cannot serve a wide level now: a server built without KPNP, a dedicated server whose sv_kpnp
-//                is 0 (no one could join), and any level that is not a game (a cinematic, a demo, a picture). A listen
-//                server or single player always can
+//   UNAVAILABLE  the server cannot serve a wide level now: a server built without KPNP, a dedicated server whose
+//                sv_kpnp is 0 (no one could join), and any level that is not a game (a cinematic, a demo, a picture).
+//                A listen server or single player always can
 //   OK           the level is wide; a second call during the same SpawnEntities replaces the first
 // The server checks the bounds' range, keeps them and prints them in one developer line; no position is tested against
 // them. Every level starts classic: a library declares again in each SpawnEntities, a saved game's level included.
@@ -253,7 +253,7 @@ extern "C" {
 
 #define KP_MOVE_DRAFT1				"KP_DRAFT_MOVE_1"	// the name for GetExtension
 
-// statuses, of every call
+// the statuses every call answers
 #define KP_MOVE_OK					0
 #define KP_MOVE_BAD_CLIENT			1	// not a slot that holds a connection the server has accepted
 #define KP_MOVE_BAD_VALUE			2	// a NULL pointer, or a value outside its range
@@ -424,7 +424,7 @@ KP_MOVE_CHECK (pmove_watertype, offsetof (kp_pmove_wide_t, watertype) == 236);
 KP_MOVE_CHECK (pmove_waterlevel, offsetof (kp_pmove_wide_t, waterlevel) == 240);
 KP_MOVE_CHECK (pmove_footsteptype, offsetof (kp_pmove_wide_t, footsteptype) == 244);
 KP_MOVE_CHECK (pmove_wall_collision, offsetof (kp_pmove_wide_t, wall_collision) == 248);
-KP_MOVE_CHECK (table_calls, offsetof (kp_move_draft1_t, ModuleRuns) == sizeof(void *));
+KP_MOVE_CHECK (table_module_runs, offsetof (kp_move_draft1_t, ModuleRuns) == sizeof(void *));
 KP_MOVE_CHECK (table_values_set, offsetof (kp_move_draft1_t, ValuesSet) == 2 * sizeof(void *));
 KP_MOVE_CHECK (table_values_get, offsetof (kp_move_draft1_t, ValuesGet) == 3 * sizeof(void *));
 KP_MOVE_CHECK (table_state_get, offsetof (kp_move_draft1_t, StateGet) == 4 * sizeof(void *));
