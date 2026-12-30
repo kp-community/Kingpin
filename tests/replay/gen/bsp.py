@@ -189,6 +189,21 @@ class Bsp:
         self.nodes.append(Node(self.plane(axis, dist), [0, 0], mins, maxs, faces))
         return len(self.nodes) - 1
 
+    def shift(self, offset: Vec) -> None:
+        """moves the whole map by offset: its vertices, planes and the bounds of its nodes, leaves and models. The
+        texture axes stay, so an offset of whole multiples of 64 on each axis leaves every texture and lightmap as
+        it was. Done last, before pack (plane() no longer finds the planes it made)"""
+
+        def moved(v: Vec) -> Point:
+            return (v[0] + offset[0], v[1] + offset[1], v[2] + offset[2])
+
+        self.verts = [moved(v) for v in self.verts]
+        self.planes = [(n, d + n[t] * offset[t], t) for n, d, t in self.planes]
+        for node in self.nodes:
+            node.mins, node.maxs = moved(node.mins), moved(node.maxs)
+        self.leafs = [(c, cl, ar, moved(mn), moved(mx), ff, nf) for c, cl, ar, mn, mx, ff, nf in self.leafs]
+        self.models = [(moved(mn), moved(mx), org, head, ff, nf) for mn, mx, org, head, ff, nf in self.models]
+
     # ---- the file ----
     def pack(
         self,
@@ -426,6 +441,7 @@ def _door(b: Bsp, tex: Callable[[str], str], light: RGB, kind: str, warp: str) -
 
 DOOR_BOX: tuple[Vec, Vec] = ((248, 96, 0), (264, 160, 96))  # the door's bounds (_door)
 ROOMS_BOX: tuple[Vec, Vec] = ((0, 0, 0), (512, 256, 128))  # both rooms
+FAR_OFFSET: Vec = (24576, -16384, 4096)  # the two rooms moved far from the origin (gen_far), within 16-bit bounds
 
 
 def _check_triggers(triggers: Sequence[tuple[Vec, Vec]]) -> None:
@@ -483,6 +499,8 @@ def two_rooms(
     triggers: Sequence[tuple[Vec, Vec]] = (),
     entities: str = "",
     bspx: Sequence[tuple[bytes, bytes]] = (),
+    reflect: bool = False,
+    offset: Vec = (0, 0, 0),
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass). door: the door's kind (DOOR_KINDS: a door, glass, or a
@@ -498,7 +516,8 @@ def two_rooms(
     *(1 + padding) and the triggers are the next models, *2, *3, ... without padding; the head node of each leads to an
     empty leaf only (nothing solid: only the bounds count); entities: text appended to the entity lump, where the
     caller's entities name those models ("model" "*2"). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX
-    directory of these lumps (Bsp.pack)"""
+    directory of these lumps (Bsp.pack). reflect: the shared wall's faces on room A's side and the window's pane reflect
+    the sky (SURF_REFLECT_STRONG). offset: the whole map moved by it (Bsp.shift: whole multiples of 64)"""
     _check_triggers(triggers)
     b = Bsp()
 
@@ -511,14 +530,15 @@ def two_rooms(
     pieces += {"wall": [(160, 256, 0, 96)], "panes": [], "fences": [(160, 192, 64, 96), (224, 256, 64, 96)]}[left]
     pieces += [(16, 64, 0, 48)] if window else [(16, 64, 0, 96)]
     root_faces = []
+    mirror = SURF_REFLECT_STRONG if reflect else 0
     for r in pieces:
-        root_faces.append(b.face(0, 256, 1, r, tex("wall"), light=light))
+        root_faces.append(b.face(0, 256, 1, r, tex("wall"), flags=mirror, light=light))
         root_faces.append(b.face(0, 256, 0, r, tex("wall"), light=light))
     pane = []
     if window:
         pane = [
-            b.face(0, 256, 1, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33),
-            b.face(0, 256, 0, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33),
+            b.face(0, 256, 1, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33 | mirror),
+            b.face(0, 256, 0, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33 | mirror),
         ]
         root_faces += pane
     # translucent panes: a plain one (y 160..208) and a baked-light one (y 208..256), both sides of each; fences: three
@@ -567,6 +587,7 @@ def two_rooms(
     if not lit:
         b.lighting.clear()
         b.faces = [(p, side, first, n, ti, st, min(0, lo)) for p, side, first, n, ti, st, lo in b.faces]
+    b.shift(offset)
     return b.pack(ents, vis, areas, portals, qbsp=qbsp, bspx=bspx)
 
 

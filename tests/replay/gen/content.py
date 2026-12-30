@@ -123,6 +123,11 @@ ROOMS: dict[str, dict[str, Any]] = {
     # draw the same
     "gen_doorwarp_first": {"texset": "gen", "door_warp": "first", **DRY},
     "gen_doorwarp_last": {"texset": "gen", "door_warp": "last", **DRY},
+    # the two rooms far from the origin, and with faces that reflect the sky
+    "gen_far": {"texset": "gen", "offset": bsp.FAR_OFFSET},
+    "gen_far_refl": {"texset": "gen", "reflect": True, "offset": bsp.FAR_OFFSET},
+    # the fences of textures whose .props sets the alpha test's cutoff (_fence_props)
+    "gen_fences_props": {"texset": "genf", "left": "fences"},
 }
 # the two-room maps in the QBSP map layout: each one's name, and the map of ROOMS whose QBSP twin it is
 QBSP_ROOMS: dict[str, str] = {"gen_rooms_q": "gen_rooms"}
@@ -148,6 +153,8 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
 def _world(root: Path) -> None:
     _textures(root, "gen", (0, 0, 0))
     _textures(root, "gen2", (60, -20, -40))
+    _fence_props(root)
+    _reflection_sky(root)
     for name, kwargs in ROOMS.items():
         write(root, f"maps/{name}.bsp", bsp.two_rooms(**kwargs))
     for name, ibsp in QBSP_ROOMS.items():
@@ -161,6 +168,23 @@ def _world(root: Path) -> None:
     _limits(root)
     for rel, data in kindwall.files().items():
         write(root, rel, data)
+
+
+def _fence_props(root: Path) -> None:
+    """the texture set of gen_fences_props: the gen textures, the fence's with a .props that makes its alpha test
+    GL_GEQUAL 0.2 (the default is GL_GREATER at the texture's own cutoff)"""
+    _textures(root, "genf", (0, 0, 0))
+    write(root, "textures/genf/fence.tga.props", b"alpha = mask 0.2\n")
+
+
+REFLECTION_SKY = "genrefl"  # a sky with a window reflection image (env/genreflwinrefl.tga)
+
+
+def _reflection_sky(root: Path) -> None:
+    """the gen textures and sky under another name, with the window reflection image its windows show: a checker of
+    yellow and blue"""
+    _textures(root, REFLECTION_SKY, (0, 0, 0))
+    write(root, f"env/{REFLECTION_SKY}winrefl.tga", texture((250, 220, 90), (40, 160, 230)))
 
 
 def _limits(root: Path) -> None:
