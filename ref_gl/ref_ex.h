@@ -296,7 +296,7 @@ ASSERT_SIZE_32_64 (player_state_t, 768, 840);
 ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
 ASSERT_SIZE_32_64 (cvar_t, 28, 48);
 
-// where Kingpin 1.21 has the fields it adds to the Quake II data (ref.h)
+// where the fields of ref.h's structures lie, on 32-bit builds (as in Kingpin 1.21) and on 64-bit ones
 ASSERT_OFFSET_32_64 (entity_t, flags, 68, 80);
 ASSERT_OFFSET_32_64 (entity_t, renderfx2, 72, 84);
 ASSERT_OFFSET_32_64 (entity_t, invisible_objects, 76, 88);
@@ -314,6 +314,8 @@ ASSERT_OFFSET_32_64 (refdef_t, num_lightpaints, 120, 168);
 ASSERT_OFFSET_32_64 (refdef_t, lightpaints, 124, 176);
 ASSERT_OFFSET_32_64 (refdef_t, gun_fov_y, 128, 184);
 ASSERT_OFFSET_32_64 (dlight_t, kp_ext, 28, 28);
+ASSERT_OFFSET_32_64 (particle_t, color, 12, 12);
+ASSERT_OFFSET_32_64 (particle_t, alpha, 16, 16);
 ASSERT_OFFSET_32_64 (particle_t, kp_type, 20, 20);
 ASSERT_OFFSET_32_64 (particle_t, kp_extra, 24, 24);
 ASSERT_OFFSET_32_64 (lightpaint_t, origin, 4, 4);

@@ -52,8 +52,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define SHELL_WHITE_COLOR	0xD7
 
-// Quake II's entity_t with Kingpin's fields from renderfx2 on. The 1.21 renderer reads this layout; the asserts in
-// ref_ex.h hold it.
+// Quake II's entity_t with Kingpin's fields from renderfx2 on; ref_ex.h asserts its Kingpin 1.21 layout.
 typedef struct entity_s
 {
 	struct model_s		*model;			// opaque type outside refresh
@@ -85,7 +84,7 @@ typedef struct entity_s
 
 	int				renderfx2;				// RF2_* (game/q_shared.h); the renderer tests them
 	byte			invisible_objects;		// bit flags of MDX sub-objects NOT to draw (model_part_t.invisible_objects)
-	byte			skinnum_parts[MAX_MODELPART_OBJECTS];	// per-object skins of the model part
+	byte			skinnum_parts[MAX_MODELPART_OBJECTS];	// per-object skins of the model part (model_part_t.skinnum)
 	byte			has_parts;				// 1 when built from a model_part_t; the renderer tests it before the shadow test
 	unsigned short	anim;					// 1-based handle of this frame's animation request (ranim.h), or RPOSE_HANDLE + its pose reference (rpose.h); 0 = none
 	model_lighting_t	model_lighting;		// directional model lights (entity_state_t.model_lighting)
@@ -93,7 +92,7 @@ typedef struct entity_s
 	int				drawn;					// renderer scratch: already drawn in the opaque pass; the second pass draws the rest
 } entity_t;
 
-// Quake II's dlight_t with Kingpin's kp_ext after it. The 1.21 renderer reads this layout; the asserts in ref_ex.h hold it.
+// Quake II's dlight_t with Kingpin's kp_ext after it; ref_ex.h asserts its Kingpin 1.21 layout.
 typedef struct
 {
 	vec3_t	origin;
@@ -104,8 +103,7 @@ typedef struct
 	float	kp_ext[4];
 } dlight_t;
 
-// Quake II's particle_t with two Kingpin fields after it. The 1.21 renderer reads this layout; the asserts in ref_ex.h
-// hold it.
+// Quake II's particle_t with two Kingpin fields after it; ref_ex.h asserts its Kingpin 1.21 layout.
 typedef struct
 {
 	vec3_t	origin;
@@ -115,8 +113,8 @@ typedef struct
 	int		kp_extra;		// spawn time, milliseconds
 } particle_t;
 
-// an element of refdef_t's light paint list: paints light into the surfaces around a point. The 1.21 renderer reads
-// this layout; the asserts in ref_ex.h hold it.
+// an element of refdef_t's light paint list: paints light into the surfaces around a point. ref_ex.h asserts its
+// Kingpin 1.21 layout.
 typedef struct
 {
 	int		kp_unused0;
@@ -131,8 +129,8 @@ typedef struct
 	float		white;			// highest of rgb
 } lightstyle_t;
 
-// Quake II's refdef_t with Kingpin's three (count, list) pairs after it, which V_RenderView fills. The 1.21 renderer
-// copies and reads it up to gun_fov_y; the asserts in ref_ex.h hold this layout.
+// Quake II's refdef_t with Kingpin's three (count, list) pairs after it, which V_RenderView fills. The original renderer
+// copies and reads it up to gun_fov_y; ref_ex.h asserts its Kingpin 1.21 layout.
 typedef struct
 {
 	int			x, y, width, height;	// in virtual screen coordinates
@@ -159,10 +157,10 @@ typedef struct
 	int			num_weather_particles;
 	particle_t	*weather_particles;		// at most 6000 (V_AddParticle2), drawn by the renderer's weather pass
 	int			num_flare_dlights;
-	dlight_t	*flare_dlights;			// at most 64: one for each visible light flare (origin the trace's hit, colour
-										// (1,1,1), intensity 64), for specular lighting
+	dlight_t	*flare_dlights;			// at most 64: one for each light flare in the view's PVS (white, intensity 64),
+										// for the original renderer's specular lighting; this renderer does not read them
 	int			num_lightpaints;
-	lightpaint_t	*lightpaints;		// at most 32 (V_AddLightPaint), for R_MarkLightpaintSurfaces
+	lightpaint_t	*lightpaints;		// at most 32 (V_AddLightPaint), read by LP_ApplyFrame
 	float		gun_fov_y;			// vertical fov of the view weapon's own projection (0 = use fov_y)
 	int			areabytes;			// bytes of areabits: read only with REFEX_HOST_AREABYTES
 } refdef_t;
