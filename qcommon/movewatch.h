@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
  *          player's recent path) after each logged stuck, set and crash.
  * Each watched step costs one position test. The players' documentation lists the events' keys (problem reports).
  *
- * qcommon.h comes first: this header needs its types.
+ * Include qcommon.h before this header: it needs qcommon.h's types.
  */
 #ifndef MOVEWATCH_H
 #define MOVEWATCH_H
@@ -166,8 +166,8 @@ qboolean	Movewatch_Ends (movewatch_stuck_t open, movewatch_stuck_t why, qboolean
 // why's name in the log: "solid", "held" or "blocked"
 const char	*Movewatch_StuckName (movewatch_stuck_t why);
 
-// writes the keys that start each of who's events, joining them to the other logs, into buf and returns buf;
-// MOVEWATCH_KEYS bytes always fit
+// writes into buf the keys that start each of who's events, which match the event to the other logs' lines, and returns
+// buf; a buffer of MOVEWATCH_KEYS bytes is always large enough
 const char	*Movewatch_Keys (const movewatch_player_t *who, char *buf, size_t size);
 
 #endif

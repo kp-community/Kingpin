@@ -495,8 +495,8 @@ static float Watch_HSpeed (const vec3_t v)
 	return sqrtf (v[0] * v[0] + v[1] * v[1]);
 }
 
-// stores step s as this server frame's trail entry, while move.trail can be written. On a record's first step every
-// entry gets a frame number its place can never hold, so the trail starts empty
+// stores step s as this server frame's trail entry, if move.trail is being logged. On a record's first step it first
+// marks every entry empty, by giving each a frame number that its place in the trail cannot hold
 static void Watch_TrailAdd (const movewatch_player_t *who, const movewatch_step_t *s, const watchafter_t *a)
 {
 	movewatch_t	*w = who->record;

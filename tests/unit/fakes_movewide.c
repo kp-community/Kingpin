@@ -52,8 +52,8 @@ void Z_Free (void *ptr)
 static movewatch_player_t	fake_who_copy;
 const movewatch_player_t	*fake_who;			// the player the last Movelevel_ServerStep was given (a copy; NULL: none)
 
-// the server runs no movement module: its step is the engine's; a player watched gets a position test as the stuck
-// watch's, through who's trace, where the step ended, of a box whose bottom is at FAKE_WATCH_BOTTOM
+// the server runs no movement module, so its step is the engine's. For a watched player it then tests a box where the
+// step ended, through who's trace as the movement watch does; the box's bottom is at FAKE_WATCH_BOTTOM
 void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
 {
 	vec3_t	origin, mins = { -16, -16, FAKE_WATCH_BOTTOM }, maxs = { 16, 16, 32 };

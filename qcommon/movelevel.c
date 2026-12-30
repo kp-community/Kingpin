@@ -178,7 +178,7 @@ static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step
 	return MOVEWATCH_HELD;
 }
 
-// one server step of the player who (NULL or who->record NULL: none, not watched)
+// runs one server step and shows it to the movement watch if who names a watched player (who and who->record not NULL)
 static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
 {
 	movewatch_step_t	s;

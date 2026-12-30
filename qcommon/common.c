@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "kptimescale.h"
 #include "kp_build.h"	// build\gen: the commit this build comes from
 #include "kpidentity.h"
+#include <limits.h>
 #include <setjmp.h>
 
 /* data defined in this file */
@@ -820,6 +821,20 @@ static qboolean Com_IsPasswordCvar (const char *name)
 	return Q_stristr (name, "password") != NULL;
 }
 
+// log_max_mb's text as a whole number; 0, which the log warns about, if the text is not one or does not fit an int
+static int Com_LogMaxMb (const char *s)
+{
+	char		*end;
+	long long	v;
+
+	if (!s[0] || (s[0] != '-' && (s[0] < '0' || s[0] > '9')))
+		return 0;
+	v = strtoll (s, &end, 10);
+	if (*end || v < INT_MIN || v > INT_MAX)
+		return 0;
+	return (int)v;
+}
+
 static void Com_LogConfigure (void)
 {
 	kplog_config_t	cfg;
@@ -835,7 +850,7 @@ static void Com_LogConfigure (void)
 	cfg.flush = log_flush->value != 0;
 	cfg.privacy = log_private->string;
 	cfg.run = run_id->string;
-	cfg.max_mb = atoi (log_max_mb->string);
+	cfg.max_mb = Com_LogMaxMb (log_max_mb->string);
 	for (var = cvar_vars ; var && cfg.numsecrets < KPLOG_SECRETS ; var = var->next)
 		if (Com_IsPasswordCvar (var->name))
 			cfg.secrets[cfg.numsecrets++] = var->string;

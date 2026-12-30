@@ -21,8 +21,8 @@ See the GNU General Public License for more details.
  *
  * The log file (last-run.log by default) is in the folder the host names (Sys_LogDir, beside crash/). It holds one run:
  * the file of the run before is kept as last-run.prev.log, and the new one says how that run ended (log.prev).
- * It takes records below a warning up to log_max_mb MiB (then one log.full line), warnings for 3 MiB more, and errors
- * always; log.end says how many records that kept out.
+ * The file takes records below a warning until it holds log_max_mb MiB (it then writes one log.full line), warnings for
+ * 3 MiB more, and errors always; log.end says how many records were left out.
  *
  * The log knows nothing of cvars: the host (common.c) keeps its settings and gives them here (KPLog_Configure).
  */
@@ -1238,7 +1238,7 @@ static void TakePrivacy (const kplog_config_t *cfg)
 		CopyText (priv_secret[i], sizeof(priv_secret[i]), cfg->secrets[i] ? cfg->secrets[i] : "");
 }
 
-// whether run is a run's identifier: 1 to KPLOG_RUN_MAX of A-Z a-z 0-9 . _ -
+// whether run is a valid run identifier: 1 to KPLOG_RUN_MAX characters, each a letter, a digit, '.', '_' or '-'
 static int RunValid (const char *run)
 {
 	size_t	len = strspn (run, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-");
@@ -1251,7 +1251,7 @@ static int RunValid (const char *run)
 static int GivenRunAndCap (const kplog_config_t *cfg)
 {
 	const char	*run = cfg->run ? cfg->run : "";
-	int			valid = RunValid (run), max_mb = cfg->max_mb, bad_mb = max_mb < 1 || max_mb > LOG_MAX_MB_MOST;
+	int			valid = RunValid (run), max_mb = cfg->max_mb, bad_mb = max_mb < 1 || max_mb > LOG_MAX_MB_MAX;
 
 	if (TextChanged (run_given, sizeof(run_given), run) && run[0] && !valid)
 		Com_Printf ("WARNING: run_id \"%s\": expected 1 to %d letters, digits, '.', '_' or '-'; the log writes run=-\n", run,
@@ -1259,7 +1259,7 @@ static int GivenRunAndCap (const kplog_config_t *cfg)
 	CopyText (run_given, sizeof(run_given), run);
 	CopyText (log_run, sizeof(log_run), valid ? run : "-");
 	if (bad_mb && max_mb != max_mb_given)
-		Com_Printf ("WARNING: log_max_mb %d: expected a whole number from 1 to %d; using %d\n", max_mb, LOG_MAX_MB_MOST,
+		Com_Printf ("WARNING: log_max_mb %d: expected a whole number from 1 to %d; using %d\n", max_mb, LOG_MAX_MB_MAX,
 			LOG_MAX_MB_DEFAULT);
 	max_mb_given = max_mb;
 	return bad_mb ? LOG_MAX_MB_DEFAULT : max_mb;
@@ -1277,7 +1277,7 @@ void KPLog_Configure (const kplog_config_t *cfg)
 	max_mb = GivenRunAndCap (cfg);
 
 	KPLog_OsLock ();
-	file_cap = max_mb << 20;		// at once: a cap raised above what the file holds writes log.full again at the new one
+	file_cap = max_mb << 20;		// applies at once; a file now under the cap can write log.full again
 	if (file_size < file_cap)
 		file_full = 0;
 	if (memcmp (lv_con, levels[LS_CONSOLE], LA_NUM))

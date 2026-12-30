@@ -291,10 +291,9 @@ static void MW_StepFor (int32_t client, pmstep_t *step, pmwide_t *w, pmstate_t *
 ===============
 MW_Pmove
 
-The server's move in 32 bits through the library's world: the engine's, or the server's movement module while one is
-loaded (movelevel.h). For this call it uses the named client's rounding, movement values and a copy of its state
-record (kept only when the call answers OK), and watches the step (movewatch.h). For client -1: no rounding, zeros,
-nothing kept or watched
+The server's move in 32 bits through the library's world, run by the movement module while one is loaded (movelevel.h).
+It uses the named client's rounding, movement values and a copy of its state record (kept only if the call answers OK),
+and the movement watch sees the step. For client -1: no rounding, zero values, nothing kept or watched
 ===============
 */
 static int32_t KP_EXT_CALL MW_Pmove (int32_t client, kp_pmove_wide_t *pm, const kp_move_wide_world_t *move_world)
