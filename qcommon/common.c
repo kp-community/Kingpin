@@ -1024,7 +1024,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 	{
 		Cbuf_Abort ();
 		FS_SourcesReset ();	// no asset source lookup or assembly is running
-		CL_DrawingReset ();	// no frame is being drawn
+		CL_DrawingReset ();	// no frame or HUD layer is being drawn
 		return;			// an ERR_DROP was thrown
 	}
 

@@ -693,6 +693,10 @@ Scenes that each check one fix:
   the client prints `ALIAS_LOOP_COUNT`, and it goes on. The alias is defined in a downloaded pak's config, because a
   scene's words cannot hold the quotes of its body. The structured log counts the runs: one `print` line and a
   `log.repeats` line of 15.
+- `layout_bad_index`: the server's layout gives `leader`, `client`, `ctf`, `anum` and each of the two words of
+  `stat_string` an index out of range (client 300, or a stat that holds -1). Nothing is drawn for a bad index (`anum`
+  still draws its count), and the `string` after each is drawn; the client stays in the game and prints what the server
+  sends after the layout.
 
 Scenes that pin a fix:
 

@@ -1287,12 +1287,6 @@ static qboolean SCR_LayoutStat (int index, int *value)
 }
 
 /*
-================
-SCR_ExecuteLayoutString
-
-================
-*/
-/*
 ==============
 HUD layout
 
@@ -1513,11 +1507,9 @@ static int HudPY (int v, int move)
 }
 
 /*
-Kingpin's layout interpreter (second argument is (int)scr_hud->value).
-Quake II's command set minus pic/pnum/rnum/anum-as-icon, plus Kingpin's own HUD commands: xm/ym, leader, ds, dmstr, teampic,
-teams, tscore, bagcash, client, ctf, picn, picnote, num, hnum, frags, cnum, hire, talk, anum, wanum, stat_string (reused as the
-weapon icon + clip count), cstring/string/cstring2/string2, if/endif.  Positions are authored for 640x480 and scaled by
-sx = width/640, sy = height/480.  A few coordinates are approximate (marked).
+Draws a layout program (the server's layout or the status bar): Quake II's layout language with Kingpin's own commands.
+Positions are given for a 640x480 screen; hud is scr_hud's value. An index out of range (a client, a picture or a
+configstring) draws nothing for it; the rest of the program still draws.
 */
 void SCR_ExecuteLayoutString (char *s, int hud)
 {
@@ -1693,7 +1685,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			token = COM_Parse (&s);
 			index = atoi (token);
 			if (index >= MAX_CLIENTS || index < 0)
-				Com_Error (ERR_DROP, "client >= MAX_CLIENTS");
+				continue;
 			ci = &cl.clientinfo[index];
 			if (!ci->model[0])
 				ci = &cl.baseclientinfo;
@@ -1858,7 +1850,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			token = COM_Parse (&s);
 			index = atoi (token);
 			if (index >= MAX_CLIENTS || index < 0)
-				Com_Error (ERR_DROP, "client >= MAX_CLIENTS");
+				continue;
 			ci = &cl.clientinfo[index];
 			if (!ci->model[0])
 				ci = &cl.baseclientinfo;
@@ -1889,7 +1881,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			token = COM_Parse (&s);
 			index = atoi (token);
 			if (index >= MAX_CLIENTS || index < 0)
-				Com_Error (ERR_DROP, "client >= MAX_CLIENTS");
+				continue;
 			ci = &cl.clientinfo[index];
 			token = COM_Parse (&s);
 			a = atoi (token);	// score
@@ -2407,7 +2399,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			if (!SCR_LayoutStat (atoi (token), &index))
 				continue;
 			if (index < 0 || index >= MAX_IMAGES)
-				Com_Error (ERR_DROP, "Pic index out of range");
+				continue;
 			{
 				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);		// patch: ammo icon 11 left, 8 up
 				re.DrawStretchPicAlpha (HudPX(606, -11), HudPY(438, -8), (int)(w * 0.75), (int)(h * 0.75), cl.configstrings[CS_IMAGES+index], 0.75f);
@@ -2444,12 +2436,12 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			int		w, h;
 			token = COM_Parse (&s);
 			if (!SCR_LayoutStat (atoi (token), &index) || index < 0 || index >= MAX_CONFIGSTRINGS)
-				Com_Error (ERR_DROP, "Bad stat_string index");
+				continue;
 			token = COM_Parse (&s);
 			if (!SCR_LayoutStat (atoi (token), &index))
 				continue;
 			if (index < 0 || index >= MAX_IMAGES)
-				Com_Error (ERR_DROP, "Pic index out of range");
+				continue;
 			re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
 			alpha = cl.frame.playerstate.stats[0x11] * 0.00392156862745098;
 			value = cl.frame.playerstate.stats[STAT_CASH_PICKUP];
@@ -2778,10 +2770,12 @@ int SCR_Drawing (void)
 	return scr_draw_depth > 0;
 }
 
-// after an error's jump: no frame is being drawn
+// after an error's jump: no frame is being drawn, and the HUD layer the error interrupted is ended, so the screen
+// size and the 2D scale are the real ones again
 void CL_DrawingReset (void)
 {
 	scr_draw_depth = 0;
+	SCR_HudEnd ();
 }
 
 /*
