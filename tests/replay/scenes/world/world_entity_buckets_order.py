@@ -51,8 +51,8 @@ def world_entity_buckets_order(s: Scene) -> None:
     The door in place; one on the left; one on the right turned 20 degrees about its middle; a translucent one
     (RF_TRANSLUCENT; its texture has no alpha channel, so it blends at a quarter) in front of the door in place; one
     with RF2_SURF_ALPHA, sunk 56 of its 96 units into the floor, in front of the one on the left. Frame 1: the map's
-    first frame, every face drawn at once. Frame 2: the same again, the opaque doors' faces plain: one model under
-    three matrices. Frame 3: a red light on the door in place. Frame 4: real fog, grey-blue. Frame 5: no fog
+    first frame, every face rebuilt and drawn one at a time. Frame 2: the opaque doors' faces plain, in buckets: one
+    model under three matrices. Frame 3: a red light on the door in place. Frame 4: real fog, grey-blue. Frame 5: no fog
     (gl_fog 0), the picture of frame 2, whose fog has density 0"""
     (door,), _ = room(s, "gen_far", models=["*1"])
     s.frame(VIEW, doors(door), twod=caption("five doors far from the origin; the map's first frame"))

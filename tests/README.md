@@ -370,7 +370,7 @@ The scenes of the group `world` put the renderer's world tables at, and past, th
 renderer once had, and pin what it does there; the tables are now sized from the map, so each of those maps loads and
 draws whole: the lightmap pages (126 to 130 pages in a map, and 300 with a model and a picture registered after the map
 and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap 1.21's page takes; two lightmaps larger
-than its page and light block, on a page the map sizes, `world_lightmap_large` and `world_lightmap_large_nomt`; a map overlay whose
+than its page and light block, on a page the map sizes, `world_lightmap_large`; a map overlay whose
 pages make 128 or 129), the buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
 fixed-function path, the world shader's two sets and a brush entity), the index stream (a bucket of more than 699,050
 triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the renderer decompresses
