@@ -18,39 +18,31 @@ or (at your option) any later version. See LICENSE.
 msurface_t	*refl_list[MAX_REFL_LIST];
 int			refl_count;
 
-// the coordinates of one surface's vertices, two a vertex (REFL_SurfaceCoords): grown to the largest surface drawn,
-// freed at a map change (R_SetMapEnvironment)
+// REFL_SurfaceCoords' result: two coordinates a vertex, grown to the largest surface drawn
 static float	*refl_st;
 static size_t	refl_st_floats;		// floats refl_st holds
 
-// refl_st, grown to hold the coordinates of every vertex of surf's polygons
-static float *REFL_CoordRoom (const msurface_t *surf)
+// two texture coordinates for each vertex of surf's polygons, in order: the view direction mirrored on the surface's
+// plane, from an eye pushed off the plane near the viewer, so the reflection shifts as the viewer approaches
+static const float *REFL_SurfaceCoords (const msurface_t *surf)
 {
 	const glpoly_t	*poly;
+	const float		*vert;
+	float			*normal = surf->plane->normal, eye_push, dist, along_normal, *st;
+	vec3_t			eye, view_dir, refl_dir;
 	size_t			floats = 0;
+	int				vertnum;
 
 	for (poly = surf->polys; poly; poly = poly->chain)
 		if (poly->numverts > 0)
 			floats += 2 * (size_t) poly->numverts;
 	if (floats > refl_st_floats)
 	{
-		refl_st = (float *) R_Realloc (refl_st, floats * sizeof (float), "REFL_CoordRoom");
+		refl_st = (float *) R_Realloc (refl_st, floats * sizeof (float), "REFL_SurfaceCoords");
 		refl_st_floats = floats;
 	}
-	return refl_st;
-}
 
-// st: two texture coordinates for each vertex of surf's polygons, in order: the view direction mirrored on the surface's
-// plane, seen from an eye pushed off the plane near the viewer, so the reflection shifts as it approaches
-static void REFL_SurfaceCoords (const msurface_t *surf, float *st)
-{
-	const glpoly_t	*poly;
-	const float		*vert;
-	float			*normal = surf->plane->normal, eye_push, dist, along_normal;
-	vec3_t			eye, view_dir, refl_dir;
-	int				vertnum;
-
-	for (poly = surf->polys; poly; poly = poly->chain)
+	for (poly = surf->polys, st = refl_st; poly; poly = poly->chain)
 	{
 		eye_push = 0;
 		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
@@ -76,33 +68,72 @@ static void REFL_SurfaceCoords (const msurface_t *surf, float *st)
 			st[1] = 0.5 - refl_dir[0] * 0.5;
 		}
 	}
+	return refl_st;
+}
+
+// the reflection over a surface of the alpha chain, in immediate mode: the alpha pass draws the surface over it with
+// fixed function, tested against the depth this writes
+static void REFL_DrawUnderAlpha (const msurface_t *surf, const float *st, float strength)
+{
+	const glpoly_t	*poly;
+	const float		*vert;
+	int				vertnum;
+
+	GLV_LegacyBegin ("REFL_DrawWindows");
+	GL_TexEnv (GL_MODULATE);
+	for (poly = surf->polys; poly; poly = poly->chain)
+	{
+		qglColor4f (1, 1, 1, strength);
+		qglBegin (GL_POLYGON);
+		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE, st += 2)
+		{
+			qglTexCoord2f (st[0], st[1]);
+			qglVertex3fv (vert);
+		}
+		qglEnd ();
+	}
+	qglColor4f (1, 1, 1, 1);
+	GLV_LegacyEnd ();
+}
+
+// RW_DrawReflection draws with fixed function until the world program draws the reflections: its draws run in a bracket,
+// unit 0 modulating the reflection image by the colour
+static void REFL_FixedWorldBegin (void)
+{
+	GLV_LegacyBegin ("REFL_FixedWorldBegin");
+	GL_TexEnv (GL_MODULATE);
+}
+
+// the colour white again, then the bracket's end
+static void REFL_FixedWorldEnd (void)
+{
+	qglColor4f (1, 1, 1, 1);
+	GLV_LegacyEnd ();
 }
 
 /*
 ================
 REFL_DrawWindows
 
-Adds the sky's window reflection over every reflective surface collected
-by the last world walk. The texture coordinates come from the view
-direction mirrored on the surface plane.
+The sky's window reflection, added over every reflective surface the last world walk collected: by the world's draw
+over a surface the world program drew, in immediate mode over one of the alpha chain.
 ================
 */
 void REFL_DrawWindows (void)
 {
 	int			surfnum;
 	msurface_t	*surf;
-	float		strength, *st;
+	float		strength;
 
 	if (!refl_window_image)
 		return;
 
 	PROF_COUNT (PROFC_REFL_SURFS, refl_count);
 
-	GLV_LegacyBegin ("REFL_DrawWindows");
-	GL_Bind (refl_window_image->texnum);
+	GL_BindUnit (0, refl_window_image->texnum);
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
-	GL_TexEnv (GL_MODULATE);
+	REFL_FixedWorldBegin ();
 
 	for (surfnum = 0; surfnum < refl_count; surfnum++)
 	{
@@ -115,22 +146,22 @@ void REFL_DrawWindows (void)
 		if (!surf->polys)
 			continue;
 
-		st = REFL_CoordRoom (surf);
-		REFL_SurfaceCoords (surf, st);
-		RW_DrawReflection (surf, st, strength);
+		if (R_SurfaceIsTranslucent (surf))
+			REFL_DrawUnderAlpha (surf, REFL_SurfaceCoords (surf), strength);
+		else
+			RW_DrawReflection (surf, REFL_SurfaceCoords (surf), strength);
 	}
 
+	REFL_FixedWorldEnd ();
 	qglDisable (GL_BLEND);
-	qglColor4f (1, 1, 1, 1);
-	GLV_LegacyEnd ();
 }
 
 
 // the sky's window reflection image (env/<sky>winrefl.tga), drawn by REFL_DrawWindows
 image_t		*refl_window_image;
 
-// the level's fog and the images of the reflection and fire effects; a density that is negative or not finite is
-// refused, with one line, and the level has no fog. The reflections' coordinate buffer is let go.
+// the level's fog and the images of the reflection and fire effects; a fog density that is negative or not finite
+// is refused with one line, and the level has no fog
 void __cdecl R_SetMapEnvironment(float density, vec3_t fogval, float density2, vec3_t fogval2)
 {
 	VectorCopy (fogval, map_fog_color);
@@ -141,9 +172,6 @@ void __cdecl R_SetMapEnvironment(float density, vec3_t fogval, float density2, v
 		VectorClear (map_fog_color);
 		map_fog_density = 0;
 	}
-	free (refl_st);
-	refl_st = NULL;
-	refl_st_floats = 0;
 
 	env_refl_image = GL_FindImage ("textures/reflmap.tga", it_skin);
 	env_spec_image = GL_FindImage ("textures/specular.tga", it_skin);

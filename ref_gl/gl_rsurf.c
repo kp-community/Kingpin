@@ -1146,7 +1146,7 @@ void DrawTextureChains (void)
 
 // goes on the translucent chain rather than being drawn now: translucent and blended faces, and fences whose image has a
 // transparent border (they do not tile: drawn in order with the rest), or that cannot be lit in the opaque pass
-static qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
+qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
 {
 	const mtexinfo_t	*ti = surf->texinfo;
 
