@@ -82,10 +82,10 @@ typedef struct entity_s
 	struct image_s	*skin;			// NULL for inline skin
 	int		flags;
 
-	int				renderfx2;				// RF2_* (game/q_shared.h); the renderer tests them
+	int				renderfx2;				// RF2_* (game/q_shared.h)
 	byte			invisible_objects;		// bit flags of MDX sub-objects NOT to draw (model_part_t.invisible_objects)
 	byte			skinnum_parts[MAX_MODELPART_OBJECTS];	// per-object skins of the model part (model_part_t.skinnum)
-	byte			has_parts;				// 1 when built from a model_part_t; the renderer tests it before the shadow test
+	byte			has_parts;				// 1 when built from a model_part_t: each sub-object takes its skin from skinnum_parts
 	unsigned short	anim;					// 1-based handle of this frame's animation request (ranim.h), or RPOSE_HANDLE + its pose reference (rpose.h); 0 = none
 	model_lighting_t	model_lighting;		// directional model lights (entity_state_t.model_lighting)
 	float			scale;					// 0.0 .. 2.0, 0 drawn as 1 (entity_state_t.scale)
@@ -129,8 +129,7 @@ typedef struct
 	float		white;			// highest of rgb
 } lightstyle_t;
 
-// Quake II's refdef_t with Kingpin's three (count, list) pairs after it, which V_RenderView fills. The original renderer
-// copies and reads it up to gun_fov_y; ref_ex.h asserts its Kingpin 1.21 layout.
+// The Kingpin 1.21 renderer reads this layout as far as gun_fov_y; the asserts in ref_ex.h hold it.
 typedef struct
 {
 	int			x, y, width, height;	// in virtual screen coordinates
