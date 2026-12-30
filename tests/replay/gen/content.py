@@ -129,6 +129,10 @@ ROOMS: dict[str, dict[str, Any]] = {
     # reader takes the styles up to the first unused one), so the two maps draw the same
     "gen_stylegap": {"texset": "gen", "styles_a": (0, 255, 0, 0), **DRY},
     "gen_stylegap_one": {"texset": "gen", "styles_a": (0, 255, 255, 255), **DRY},
+    # the door with a warped panel as its first face and as its last: the same faces in another order, so the two maps
+    # draw the same
+    "gen_doorwarp_first": {"texset": "gen", "door_warp": "first", **DRY},
+    "gen_doorwarp_last": {"texset": "gen", "door_warp": "last", **DRY},
 }
 # the two-room maps in the QBSP map layout: each one's name, and the map of ROOMS whose QBSP twin it is
 QBSP_ROOMS: dict[str, str] = {"gen_rooms_q": "gen_rooms"}
