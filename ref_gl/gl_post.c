@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
  * gl_post.c: the view's own post effects (bloom). The 3D view is drawn into the window and copied out (r_post_frame 0), or
  * drawn into an offscreen frame with the window's sample count (r_post_frame 1); the bloom is made from that copy and added in
  * the window's view rectangle before the 2D. Off (r_post 0, no effect asks for it, or a GL object could not be made): the view
- * is drawn as before, untouched.
+ * is drawn into the window and nothing here touches it.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -41,7 +41,7 @@ static float	pv_post = 1, pv_frame = 0, pv_resolve = 1, pv_bloom = 1, pv_strengt
 static struct
 {
 	int		probed;					// the driver's limits and the sRGB decode test were read
-	int		failed;					// creation or a program failed: today's path until vid_restart (said once)
+	int		failed;					// creation or a program failed: the view is drawn without post effects until vid_restart (said once)
 	int		ztrick_said;
 	int		skip_decode;			// EXT_texture_sRGB_decode: an sRGB texture can be read as its stored bytes
 	int		srgb;					// the scene is resolved gamma-correctly (sRGB storage, resolved with FRAMEBUFFER_SRGB)
@@ -74,7 +74,7 @@ static struct
 	glprog_t	emis;
 	int		emis_col;
 	// this frame
-	int		active;					// the view is being drawn into fbo
+	int		active;					// this view gets post effects: it is copied out of the window, or drawn into fbo
 	int		bloom;					// and gets bloom
 	float	strength, threshold, radius, emissive;
 	int		vx, vy, vwid, vhei;		// the view rectangle in window pixels (GL: origin bottom left)
@@ -297,7 +297,7 @@ static int POST_Scene (void)
 	post.mode = (int)pv_frame;
 	if (post.mode == 1)
 		return POST_Frame (samples);
-	// r_post_frame 0: the view stays in the window, drawn exactly as before; its rectangle is copied (resolved) into the copy for
+	// r_post_frame 0: the view stays in the window, drawn as it is without post effects; its rectangle is copied (resolved) into the copy for
 	// the bloom, and the glow is added onto the window
 	R_Printf (PRINT_DEVELOPER, "post effects: the view is drawn into the window (%d x %d%s) and copied out for the bloom, %.1f MB\n", post.w, post.h,
 		samples ? ", multisampled" : "", (double)post.w * post.h * 4 / (1024.0 * 1024.0));
@@ -635,7 +635,8 @@ static int POST_BloomDepth (float *deepest_weight)
 	float	reach = post.radius * 0.01f * post.vhei, lv;
 	int		n;
 
-	// the reach in pixels of the view height, N = log2 (reach) - 1, the deepest level weighted by the fraction
+	// reach is the glow's reach in pixels; it uses log2 (reach) - 1 levels, and the part past a whole number is the deepest
+	// level's weight
 	lv = (float)(log (reach > 2 ? reach : 2) / log (2.0)) - 1;
 	if (lv < 1)
 		lv = 1;
@@ -646,9 +647,9 @@ static int POST_BloomDepth (float *deepest_weight)
 	return n;
 }
 
-// Fills level 1 with the glow: the thresholded view and the emissive surfaces, spread down n levels and added back up.
-// inv is 1 / the copy's size.
-static void POST_BloomChain (int n, float frac, const float *inv)
+// Fills level 1 with the glow: the thresholded view and the emissive surfaces, spread down n levels and added back up,
+// the deepest level times deepest_weight. inv is 1 / the copy's size.
+static void POST_BloomChain (int n, float deepest_weight, const float *inv)
 {
 	float	v4[4];
 	int		i;
@@ -694,7 +695,7 @@ static void POST_BloomChain (int n, float frac, const float *inv)
 		v4[0] = 1.0f / post.level[i + 1].width;
 		v4[1] = 1.0f / post.level[i + 1].height;
 		GLP_Set2fv (&post.up, post.up_inv, v4);
-		GLP_Set1f (&post.up, post.up_gain, i == n - 1 ? frac : 1.0f);
+		GLP_Set1f (&post.up, post.up_gain, i == n - 1 ? deepest_weight : 1.0f);
 		GL_BindUnit (2, (int) post.level[i + 1].texture);
 		GLT_DrawFullScreen ();
 	}
@@ -708,7 +709,7 @@ static void POST_Composite (void)
 	GLenum	sb, db;
 	float	inv[2], v4[4];
 	int		n, x0, y0;
-	float	frac, wsum = 1;
+	float	deepest_weight, wsum = 1;
 
 	if (!post.active)
 		return;
@@ -722,12 +723,12 @@ static void POST_Composite (void)
 	inv[1] = 1.0f / post.h;
 	if (post.bloom)
 	{
-		n = POST_BloomDepth (&frac);
-		wsum = (n - 1) + frac;
-		POST_BloomChain (n, frac, inv);
+		n = POST_BloomDepth (&deepest_weight);
+		wsum = (n - 1) + deepest_weight;
+		POST_BloomChain (n, deepest_weight, inv);
 	}
 
-	// 4: the composite into the window's view rectangle
+	// the composite into the window's view rectangle
 	GLT_Bind (GLC_FRAMEBUFFER, 0);
 	GLF_SetViewport (x0, y0, post.vwid, post.vhei);
 	v4[0] = (float)x0;

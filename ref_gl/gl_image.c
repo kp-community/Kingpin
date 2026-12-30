@@ -2351,7 +2351,6 @@ static void GL_UploadSetup (rm_propset_t *props, imagetype_t type, int spec)
 		gl_upload_clarity_scope = 1;
 }
 
-// the image's own .props can make its texture repeat or clamp
 // binds the image and sets its wrap mode on both axes
 static void GL_SetWrap (const image_t *image, int wrap)
 {
@@ -2360,6 +2359,7 @@ static void GL_SetWrap (const image_t *image, int wrap)
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
 }
 
+// clamps the image's texture to its edges when its own .props ask for it
 static void GL_ImageWrap (image_t *image)
 {
 	if (image->props && RM_ImagePropsWrap ((rm_propset_t *)image->props))

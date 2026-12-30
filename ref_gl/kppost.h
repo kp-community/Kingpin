@@ -30,15 +30,16 @@ See the GNU General Public License for more details.
  * input. None can stop the others: a pass whose PassDrawing returns 0 is left out of that frame only. The renderer's own
  * work at the view (bloom, the screen blend) comes before the first view pass; upstream adds no pass of its own.
  *
- * Registration: a module adds its passes only in its refmodule_t calls (Startup, usually); one added anywhere else is
- * upstream's own. A pass added while a stage runs first runs at the next stage of its kind.
+ * Registration: KP_PostPassAdd, with the struct begun by KPPOSTPASS_INIT, only in the module's refmodule_t calls
+ * (Startup, usually). A pass added while a stage runs first runs at the next stage of its kind.
  * Names: the point has one call, PassDrawing, made once for each pass each time the pass's stage runs.
  * Detach: KP_PostPassRemove with the handle KP_PostPassAdd returned, at any time on the main thread. Called inside
- * PassDrawing, it stops that pass's PassDrawing being called again, and a pass that already returned 1 in this stage is
+ * PassDrawing, it stops that pass's PassDrawing being called again, and a pass that already returned nonzero in this stage is
  * still drawn this frame. Every pass still added is removed at the renderer's shutdown, after the renderer parts'
  * Shutdown calls, without a call to it: a module adds its passes again in its next Startup.
  *
- * The program: the renderer compiles a pass's fragment text at the pass's first run, after its own text, which declares:
+ * The program: at a pass's first run the renderer compiles the pass's fragment text with its own text in front, which
+ * declares:
  *   sampler2D kp_Picture        the picture so far; only the area's pixels are valid
  *   vec4 kp_Sample (vec2 uv)    kp_Picture at uv, with uv kept inside the area, so a filtered read never takes a pixel
  *                               from outside it
@@ -109,8 +110,8 @@ typedef struct
 	const char	*name;					// for messages, the module's prefix first: 1 to KP_POST_NAME - 1 characters
 	int			stage;					// KP_POST_VIEW or KP_POST_SCREEN
 	const char	*fragment;				// the pass's GLSL text (above)
-	// once a frame while the pass's stage runs: nonzero to draw the pass with values as filled, 0 to leave it out this
-	// frame
+	// called each time the pass's stage runs: nonzero to draw the pass with values as filled, 0 to leave it out this
+	// time
 	int			(*PassDrawing) (void *user, const kppostframe_t *frame, kppostvalues_t *values);
 } kppostpass_t;
 

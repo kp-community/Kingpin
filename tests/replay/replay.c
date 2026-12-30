@@ -677,8 +677,8 @@ static void Draw2DQuads (const call_t *c)
 }
 
 // "RegisterImageRGBA <name> <width> <height> <flags> [null] -> <handle>" with the rgba lines read before it (null: rgba
-// NULL). A call whose lines do not hold its size is made only when it was refused (-> 0), with no pixels behind it: the
-// renderer must refuse it before reading
+// NULL). When the lines do not make up width x height pixels, a call recorded as refused (-> 0) is made with a 4-byte
+// stand-in, which the renderer must refuse before reading; any other is a mismatch and is not made
 static void RegisterImageRGBA (const call_t *c)
 {
 	static byte	none[4];

@@ -54,7 +54,7 @@ static const char	EXAMPLE_BrokenText[] =
 // whether each pass was asked to draw since the renderer started: the first time prints a line
 static qboolean	EXAMPLE_TintAsked, EXAMPLE_FrameAsked;
 
-// user is the pass's flag
+// user points at the pass's Asked flag
 static int EXAMPLE_TintDrawing (void *user, const kppostframe_t *frame, kppostvalues_t *values)
 {
 	qboolean	*asked = user;

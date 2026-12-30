@@ -180,7 +180,7 @@ extern void   (APIENTRY *qglGenVertexArrays) (GLsizei, GLuint *);
 extern void   (APIENTRY *qglDeleteVertexArrays) (GLsizei, const GLuint *);
 extern void   (APIENTRY *qglBindVertexArray) (GLuint);
 
-/* framebuffers: part of the floor, except the last two, which are NULL without glcaps.sample_locations */
+/* framebuffers: always loaded (OpenGL 3.3 has them), except the last two, which are NULL without glcaps.sample_locations */
 extern void   (APIENTRY *qglGenFramebuffers) (GLsizei, GLuint *);
 extern void   (APIENTRY *qglDeleteFramebuffers) (GLsizei, const GLuint *);
 extern void   (APIENTRY *qglBindFramebuffer) (GLenum, GLuint);			// only gl_target.c calls it

@@ -29,7 +29,7 @@ typedef struct
 {
 	char		name[MAX_QPATH];		// the name looked up; empty: none yet
 	int			registration;			// registration_sequence at that lookup
-	int			named;					// image_names_changed at that lookup
+	int			names_changed;			// image_names_changed at that lookup
 	image_t		*image;					// what it found, or NULL
 	char		image_name[MAX_QPATH];	// image->name at that lookup; it differs once the image is freed or its slot reused
 } postimage_t;
@@ -44,7 +44,7 @@ typedef struct
 	void		*user;
 	glprog_t	program;				// built at the pass's first run: id 0 until then
 	qboolean	removed;				// taken off; freed when the running stage ends
-	qboolean	drawing;				// PassDrawing returned 1 in the running stage
+	qboolean	drawing;				// PassDrawing returned nonzero in the running stage
 	int			u_area, u_picture_size, u_params;
 	float		params[KP_POST_PARAMS][4];	// this frame's kp_Params
 	postimage_t	image_slots[KP_POST_IMAGES];
@@ -96,7 +96,7 @@ static void PostPass_Free (postpass_t *entry)
 	free (entry);
 }
 
-// A new entry for a checked pass, with its text joined; NULL without the memory.
+// A new entry for a checked pass, its text joined to the prelude; NULL when there is no memory.
 static postpass_t *PostPass_New (const kppostpass_t *pass, void *user)
 {
 	size_t		prelude = sizeof (glsl_post_pass_prelude) - 1, text = strlen (pass->fragment);
@@ -119,7 +119,7 @@ static postpass_t *PostPass_New (const kppostpass_t *pass, void *user)
 	return entry;
 }
 
-// Room for one more entry in the list; false without the memory.
+// Room for one more entry in the list; false when there is no memory.
 static qboolean PostPasses_Grow (void)
 {
 	postpass_t	**grown;
@@ -205,7 +205,7 @@ void KP_PostPassesClear (void)
 	free (post_passes);
 	post_passes = NULL;
 	post_count = post_max = 0;
-	post_stage_running = false;		// an error that left a stage leaves the flag set
+	post_stage_running = false;		// an engine error raised during a stage jumps out of it with the flag still set
 	GLT_Free (&post_targets[0]);
 	GLT_Free (&post_targets[1]);
 	post_refused_width = post_refused_height = 0;
@@ -254,7 +254,7 @@ static qboolean PostImage_Stale (const postimage_t *slot, const char *name)
 		return true;
 	if (slot->image)
 		return strcmp (slot->image->name, slot->image_name) != 0;
-	return slot->registration != registration_sequence || slot->named != image_names_changed;
+	return slot->registration != registration_sequence || slot->names_changed != image_names_changed;
 }
 
 // The image a slot's name gives, from the slot when nothing that could change the answer has happened since its last
@@ -271,7 +271,7 @@ static image_t *PostImage_Find (postimage_t *slot, const char *name, const char 
 		Com_sprintf (slot->name, sizeof (slot->name), "%s", name);
 		Com_sprintf (lookup, sizeof (lookup), "%s", name);
 		slot->registration = registration_sequence;
-		slot->named = image_names_changed;
+		slot->names_changed = image_names_changed;
 		slot->image = Draw_FindPic (lookup);
 		if (slot->image && slot->image->scrap)
 		{
@@ -288,7 +288,7 @@ static image_t *PostImage_Find (postimage_t *slot, const char *name, const char 
 }
 
 // Asks each pass of the stage whether it draws this frame, and keeps its values and the images it names as the call
-// returns. A pass added meanwhile first runs in the next frame. Returns how many draw.
+// returns. A pass added meanwhile first runs at the next stage of its kind. Returns how many draw.
 static int PostPasses_Ask (const kppostframe_t *area)
 {
 	int				count = post_count, drawing = 0, i, k;
@@ -379,7 +379,7 @@ static qboolean PostTargets_Ready (int width, int height)
 	return false;
 }
 
-// One pass over the area, reading picture; the framebuffer it draws into is bound.
+// Draws one pass over the area, reading picture. The caller has bound the framebuffer it draws into.
 static void PostPass_Draw (postpass_t *pass, const gltarget_t *picture, const kppostframe_t *area)
 {
 	glprog_t	*program = &pass->program;
