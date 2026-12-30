@@ -390,12 +390,13 @@ static void EXAMPLE_Shutdown (void)
 #endif
 }
 
-// a 2 by 1 picture made from pixels, through the renderer's slot when it offers one (within re.size and not NULL)
+// makes a 2 by 1 picture from pixels where the renderer offers the slot (within re.size, not NULL), and says what
+// happened
 static void EXAMPLE_ImageMake (void)
 {
 	static const unsigned char	pixels[2 * 4] = { 255, 0, 0, 255, 0, 0, 255, 255 };
 
-	if (re.size < (int)REFEX_END (refexport_t, RegisterImageRGBA) || !re.RegisterImageRGBA)
+	if (re.size < (int)(offsetof (refexport_t, RegisterImageRGBA) + sizeof (re.RegisterImageRGBA)) || !re.RegisterImageRGBA)
 	{
 		Com_Printf ("downstream: example image not offered\n");
 		return;

@@ -15,8 +15,9 @@ See the GNU General Public License for more details.
 /*
  * example_r_main.c: the renderer part of the example module. Each call prints a "downstream:" line through the
  * renderer's import table, which the tests read for the order of the calls. At start-up it adds post passes: one that
- * swaps red and blue over the view, one that frames the whole window and multiplies the rest by a picture of the game's,
- * one whose text does not compile (the renderer removes it), and three the renderer refuses.
+ * swaps red and blue over the view, one that darkens the window's edge and multiplies the rest by one of the game's
+ * pictures, one whose text does not compile (the renderer removes it), one it removes itself at once, and three the
+ * renderer refuses.
  */
 #include "ref_gl/gl_local.h"
 #include "qcommon/kpmodule.h"
@@ -50,25 +51,37 @@ static const char	EXAMPLE_BrokenText[] =
 	"\tkp_FragColor = example_no_such_value;\n"
 	"}\n";
 
-// whether each pass has drawn since the renderer started: its first draw prints a line
-static qboolean	EXAMPLE_TintDrawn, EXAMPLE_FrameDrawn;
+// whether each pass was asked to draw since the renderer started: the first time prints a line
+static qboolean	EXAMPLE_TintAsked, EXAMPLE_FrameAsked;
 
+// user is the pass's flag
 static int EXAMPLE_TintDrawing (void *user, const kppostframe_t *frame, kppostvalues_t *values)
 {
-	if (!EXAMPLE_TintDrawn)
+	qboolean	*asked = user;
+
+	if (!*asked)
 		ri.Con_Printf (PRINT_ALL, "downstream: example r_pass view\n");
-	EXAMPLE_TintDrawn = true;
+	*asked = true;
 	return 1;
 }
 
 static int EXAMPLE_FrameDrawing (void *user, const kppostframe_t *frame, kppostvalues_t *values)
 {
+	qboolean	*asked = user;
+
 	values->params[0][0] = 0.5f;
 	values->images[0] = EXAMPLE_FRAME_IMAGE;
-	if (!EXAMPLE_FrameDrawn)
+	if (!*asked)
 		ri.Con_Printf (PRINT_ALL, "downstream: example r_pass screen\n");
-	EXAMPLE_FrameDrawn = true;
+	*asked = true;
 	return 1;
+}
+
+// a pass removed as soon as it is added: it must never be asked
+static int EXAMPLE_RemovedDrawing (void *user, const kppostframe_t *frame, kppostvalues_t *values)
+{
+	ri.Con_Printf (PRINT_ALL, "downstream: example r_pass removed pass ran\n");
+	return 0;
 }
 
 // asks to be drawn, so that the renderer builds its program, which fails
@@ -83,6 +96,9 @@ static const kppostpass_t	EXAMPLE_TintPass = { KPPOSTPASS_INIT, .name = "example
 static const kppostpass_t	EXAMPLE_FramePass = { KPPOSTPASS_INIT, .name = "example_frame", .stage = KP_POST_SCREEN,
 	.fragment = EXAMPLE_FrameText, .PassDrawing = EXAMPLE_FrameDrawing };
 
+static const kppostpass_t	EXAMPLE_RemovedPass = { KPPOSTPASS_INIT, .name = "example_removed", .stage = KP_POST_VIEW,
+	.fragment = EXAMPLE_TintText, .PassDrawing = EXAMPLE_RemovedDrawing };
+
 static const kppostpass_t	EXAMPLE_BrokenPass = { KPPOSTPASS_INIT, .name = "example_broken", .stage = KP_POST_SCREEN,
 	.fragment = EXAMPLE_BrokenText, .PassDrawing = EXAMPLE_BrokenDrawing };
 
@@ -93,14 +109,16 @@ static const kppostpass_t	EXAMPLE_NoStagePass = { KPPOSTPASS_INIT, .name = "exam
 static const kppostpass_t	EXAMPLE_NoDrawingPass = { KPPOSTPASS_INIT, .name = "example_nodrawing", .stage = KP_POST_VIEW,
 	.fragment = EXAMPLE_TintText };
 
-// adds the module's three passes, then three the renderer must refuse, and says how many it refused
+// adds the module's passes (one removed again at once), then three the renderer must refuse, and says how many it
+// refused
 static void EXAMPLE_PostPassesAdd (void)
 {
 	int		refused;
 
-	EXAMPLE_TintDrawn = EXAMPLE_FrameDrawn = false;
-	KP_PostPassAdd (&EXAMPLE_TintPass, NULL);
-	KP_PostPassAdd (&EXAMPLE_FramePass, NULL);
+	EXAMPLE_TintAsked = EXAMPLE_FrameAsked = false;
+	KP_PostPassAdd (&EXAMPLE_TintPass, &EXAMPLE_TintAsked);
+	KP_PostPassAdd (&EXAMPLE_FramePass, &EXAMPLE_FrameAsked);
+	KP_PostPassRemove (KP_PostPassAdd (&EXAMPLE_RemovedPass, NULL));
 	KP_PostPassAdd (&EXAMPLE_BrokenPass, NULL);
 	refused = !KP_PostPassAdd (NULL, NULL);
 	refused += !KP_PostPassAdd (&EXAMPLE_NoStagePass, NULL);

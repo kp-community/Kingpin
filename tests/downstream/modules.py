@@ -70,9 +70,11 @@ POST = "example r_pass "  # the renderer part's lines about its post passes: not
 # what the renderer part says after each start of the renderer: its three refused passes, then the first draw of its
 # view pass and of its screen pass, in the order a frame runs the two stages
 POST_START = ["refused 3", "view", "screen"]
-# upstream's line for the renderer part's pass whose program does not build, once for each start of the renderer
-BROKEN_REMOVED = "post pass example_broken: its program did not build; removed"
-SHOT_FRAME = 2  # the restart scene's frame after the video restart, where the passes added again draw
+# upstream's line for a pass whose program does not build: only the renderer part's broken pass, once for each start
+NOT_BUILT = re.compile(r"post pass (\S+): its program did not build; removed")
+# upstream's line for each pass it refuses: the renderer part's three, once for each start
+PASS_REFUSED = re.compile(r"post pass (\S+ )?refused: ")
+SHOT_FRAME = 2  # the restart scene's frame after the video restart: the passes added at the second start draw in it
 REFHASH = Path(__file__).resolve().parent / "example.refhash"  # that frame's hash, with the example's passes
 # what the example does in a map registration: a binding for the model as the renderer says it is, which is kept, and
 # one for another handle, which is refused (its scene calls are a link check: the demo builds no scene)
@@ -146,36 +148,39 @@ def calls(lines: list[str]) -> list[str]:
     return [c for c in tagged(lines) if not c.startswith((REFUSED, POSE, IMAGE, POST))]
 
 
-def told(lines: list[str], prefix: str) -> list[str]:
+def said(lines: list[str], prefix: str) -> list[str]:
     """the module's lines that begin with prefix, in order, without it"""
     return [c[len(prefix) :] for c in tagged(lines) if c.startswith(prefix)]
 
 
 def image_problem(lines: list[str], *, gl: bool) -> str | None:
-    """None when the first module said after each of its RendererLoaded calls that the real renderer made its picture,
-    or that the null renderer does not offer the slot; a build without modules says nothing"""
+    """None when the first module printed, once for each of its RendererLoaded calls, that its picture was made (the
+    real renderer) or that the slot is not offered (the null renderer)"""
     loads = calls(lines).count("example renderer")
     want = ["made" if gl else "not offered"] * loads
-    got = told(lines, IMAGE)
+    got = said(lines, IMAGE)
     return None if got == want else f"image lines: want {' | '.join(want)}, got {' | '.join(got)}"
 
 
 def pass_problem(lines: list[str]) -> str | None:
-    """None when the renderer part said what its post passes did after each start of the renderer, and upstream
-    removed its broken pass once each time; a build without modules says nothing"""
+    """None when the renderer part printed its post pass lines once for each start of the renderer, upstream refused
+    its three bad passes each time, and the only pass upstream removed each time is the broken one"""
     starts = calls(lines).count("example r_startup")
     want = POST_START * starts
-    got = told(lines, POST)
+    got = said(lines, POST)
     if got != want:
         return f"post pass lines: want {' | '.join(want)}, got {' | '.join(got)}"
-    removed = sum(BROKEN_REMOVED in line for line in lines)
-    return None if removed == starts else f"the line {BROKEN_REMOVED!r} is printed {removed} times, not {starts}"
+    removed = [m.group(1) for line in lines if (m := NOT_BUILT.search(line))]
+    if removed != ["example_broken"] * starts:
+        return f"passes removed for their program: want example_broken x {starts}, got {' | '.join(removed)}"
+    refused = sum(bool(PASS_REFUSED.search(line)) for line in lines)
+    return None if refused == 3 * starts else f"{refused} refused-pass lines, not {3 * starts}"
 
 
 def pose_problem(lines: list[str], modules: list[str]) -> str | None:
     """None when the example module's lines about the entity pose data are those of a map registered once (its binding
     kept, a stale one refused); a build without modules prints none"""
-    got = told(lines, POSE)
+    got = said(lines, POSE)
     if not modules:
         return None if not got else "a build without modules printed " + " | ".join(got)
     if got != POSE_MAP:
@@ -185,7 +190,7 @@ def pose_problem(lines: list[str], modules: list[str]) -> str | None:
 
 def refusals(lines: list[str]) -> list[str]:
     """the places the first module asked for a reassembly from, each with what the call returned, in order"""
-    return told(lines, REFUSED)
+    return said(lines, REFUSED)
 
 
 def refusal_problem(lines: list[str], places: list[str]) -> str | None:
@@ -580,6 +585,8 @@ def picture(out: Path, modules: list[str], *, bless: bool) -> int:
     from run import read_hashes, read_text  # noqa: PLC0415
 
     if not modules:
+        if bless:
+            print("modules renderer: nothing to bless: the build has no modules")
         return 0
     shots = read_text(out / "shots.txt")
     play, tga = read_hashes(shots), out / f"kpshot_{SHOT_FRAME}.tga"
