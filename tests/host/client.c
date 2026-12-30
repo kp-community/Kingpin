@@ -112,6 +112,60 @@ static void Host_Char_f (void)
 	}
 }
 
+// the events host_input queued, handed to the client by Sys_SendKeyEvents
+typedef struct
+{
+	int			key;		// the key, or 0 for text
+	qboolean	down;
+	char		text;		// the character typed (key is 0)
+	unsigned	time;
+} hostinput_t;
+static hostinput_t	host_inputs[64];
+static int			host_input_count, host_input_next;
+
+// host_input EVENT...: queues a burst of events, as the system layer has them after a stall; their times are 10 ms
+// apart and the last is now. KEY+ and KEY- press and release a key (a character or a key's name); =C types the
+// character C. Sys_SendKeyEvents hands them over in order and holds them while Key_Waiting, as the SDL pump does.
+static void Host_Input_f (void)
+{
+	int			i, n = Cmd_Argc () - 1;
+	char		name[32], *arg;
+	size_t		len;
+	hostinput_t	*in;
+
+	host_input_count = host_input_next = 0;
+	if (n > (int)(sizeof(host_inputs) / sizeof(host_inputs[0])))
+	{
+		Com_Printf ("host_input: more than %d events\n", (int)(sizeof(host_inputs) / sizeof(host_inputs[0])));
+		return;
+	}
+	for (i = 1; i <= n; i++)
+	{
+		arg = Cmd_Argv (i);
+		len = strlen (arg);
+		in = &host_inputs[host_input_count];
+		memset (in, 0, sizeof(*in));
+		in->time = (unsigned)host_time - 10 * (n - i);
+		if (arg[0] == '=' && arg[1])
+			in->text = arg[1];
+		else if (len >= 2 && len < sizeof(name) && (arg[len - 1] == '+' || arg[len - 1] == '-'))
+		{
+			memcpy (name, arg, len - 1);
+			name[len - 1] = 0;
+			in->key = Host_KeyNum (name);
+			in->down = arg[len - 1] == '+';
+			if (!in->key)
+				continue;
+		}
+		else
+		{
+			Com_Printf ("host_input: %s is not KEY+, KEY- or =C\n", arg);
+			continue;
+		}
+		host_input_count++;
+	}
+}
+
 // host_charcode N: the character with the code N is typed (one a command line cannot hold, such as the double quote)
 static void Host_CharCode_f (void)
 {
@@ -287,6 +341,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_keydown", Host_KeyDown_f);
 	Cmd_AddCommand ("host_keyup", Host_KeyUp_f);
 	Cmd_AddCommand ("host_char", Host_Char_f);
+	Cmd_AddCommand ("host_input", Host_Input_f);
 	Cmd_AddCommand ("host_numlock", Host_NumLock_f);
 	Cmd_AddCommand ("host_charcode", Host_CharCode_f);
 	Cmd_AddCommand ("host_conhas", Host_ConHas_f);
@@ -356,7 +411,17 @@ qboolean VID_ParseSize (const char *s, int *width, int *height)
 
 void Sys_SendKeyEvents (void)
 {
+	const hostinput_t	*in;
+
 	sys_frame_time = (unsigned)host_time;
+	while (!Key_Waiting () && host_input_next < host_input_count)
+	{
+		in = &host_inputs[host_input_next++];
+		if (in->key)
+			Key_Event (in->key, in->down, in->time);
+		else
+			Key_Char ((byte)in->text);
+	}
 }
 
 void Sys_AppActivate (void)

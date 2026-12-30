@@ -445,7 +445,9 @@ static bool SDLCALL VID_MessageHook (void *userdata, MSG *msg)
 ================
 VID_PumpEvents
 
-Every pending event: the window's own here, keys and mouse to IN_Event. Alt+Enter toggles fullscreen.
+The pending events: the window's own here, keys and mouse to IN_Event. Alt+Enter toggles fullscreen. While
+Key_Waiting the events stay queued, so a key's command runs before the events after it; SDL still collects them, so
+the window stays responsive.
 ================
 */
 void VID_PumpEvents (void)
@@ -454,8 +456,13 @@ void VID_PumpEvents (void)
 
 	if (!vid_started)
 		return;
+	if (Key_Waiting ())
+	{
+		SDL_PumpEvents ();
+		return;
+	}
 
-	while (SDL_PollEvent (&e))
+	while (!Key_Waiting () && SDL_PollEvent (&e))
 	{
 		perf_msgs++;
 		if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST)
@@ -828,7 +835,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("vid_restart", VID_Restart_f);
 
 #ifdef _WIN32
-	WIN_FocusInit ();		/* win_allowalttab, vid_front, vid_winstate, minimize; the keyboard hook */
+	WIN_FocusInit ();		/* win_allowalttab, vid_front, vid_winstate, minimize */
 	SDL_SetWindowsMessageHook (VID_MessageHook, NULL);
 #endif
 
