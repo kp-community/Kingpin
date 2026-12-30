@@ -39,7 +39,7 @@ vec3_t		forward;		// the view direction, set by R_DrawWorld and R_BlendLightmaps
 msurface_t	*r_alpha_surfaces;
 
 // the world as an entity at the view origin (R_DrawWorld): its frame, twice the time in seconds, cycles the map's animated textures
-static entity_t	r_world_entity;
+entity_t	r_world_entity;
 
 /*
 The translucent faces of the frame are one chain (r_alpha_surfaces, sorted and drawn after the opaque ones). A face goes on it once a
@@ -156,7 +156,7 @@ static void LM_InitBlock( void );
 static void LM_UploadBlock( qboolean dynamic );
 static qboolean LM_AllocBlock (int w, int h, int *x, int *y);
 
-// the picture of the texture's animation for the frame of the entity it is drawn on (NULL: the world)
+// the picture of the texture's animation for the frame of the entity it is drawn on
 image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent)
 {
 	int		c;
@@ -164,7 +164,7 @@ image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent)
 	if (!tex->next)
 		return tex->image;
 
-	c = (ent ? ent : &r_world_entity)->frame % tex->numframes;
+	c = ent->frame % tex->numframes;
 	if (c < 0)
 		c += tex->numframes;		// a frame number from the server can be negative
 	while (c)
@@ -1015,15 +1015,16 @@ static qboolean R_IsFence (const mtexinfo_t *ti)
 	return (ti->flags & SURF_ALPHA) && ti->wmat->alpha == RMW_ALPHA_MASK;
 }
 
-// the picture for a face on the translucent chain. A fence animates with its own entity's frame, as it does in the
-// opaque pass. Faces flagged trans33 or trans66, and blended faces, keep their first picture, as in Quake II.
+// the picture for a face on the translucent chain. A fence animates with the frame of its brush entity, or of the
+// world when it has none, as in the opaque pass. Faces flagged trans33 or trans66, and blended faces, keep their
+// first picture, as in Quake II.
 static image_t *R_AlphaSurfaceImage (const msurface_t *surf)
 {
 	const mtexinfo_t	*ti = surf->texinfo;
 
 	if ((ti->flags & (SURF_TRANS33 | SURF_TRANS66)) || !R_IsFence (ti))
 		return ti->image;
-	return R_TextureAnimation (ti, surf->alpha_entity);
+	return R_TextureAnimation (ti, surf->alpha_entity ? surf->alpha_entity : &r_world_entity);
 }
 
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
@@ -1569,7 +1570,7 @@ static void R_WorldNodeSurfaces (mnode_t *node, int side_flag)
 		else
 		{
 			// on its (animated) texture's chain
-			image = R_TextureAnimation (surf->texinfo, NULL);
+			image = R_TextureAnimation (surf->texinfo, &r_world_entity);
 			surf->texturechain = image->texturechain;
 			image->texturechain = surf;
 		}
