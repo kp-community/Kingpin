@@ -17,11 +17,11 @@ See the GNU General Public License for more details.
  * gl_ublock.c: the frame uniform block KpFrame of the shared GL layer (gl_core.h): the projection, view, fog, time and
  * viewport that every GLSL 3.30 program reads, bound to GLF_FRAME_BINDING.
  *
- * The setters store a value and, for the fixed-function code, set GL's own viewport, and its fog outside a core
- * context, to match. GLF_Commit copies the projection and view from the matrix stacks and, when anything in the block
- * changed, writes it to the next free place of a stream ring (gl_buffer.c) and binds that range. Draws already issued
- * keep reading their own copy, so the driver need not wait for them. When the ring is full it starts again with a new
- * store (gl_buffer.c).
+ * The setters store a value and set GL's own viewport to match; outside a core context the fog setter sets GL's fog
+ * too, for the fixed-function code. GLF_Commit copies the projection and view from the matrix stacks and, when anything
+ * in the block changed, writes it to the next free place of a stream ring (gl_buffer.c) and binds that range. Draws
+ * already issued keep reading their own copy, so the driver need not wait for them. When the ring is full it starts
+ * again with a new store (gl_buffer.c).
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -53,7 +53,8 @@ void GLF_Shutdown (void)
 	GLB_Free (&glf_ring);
 }
 
-// GL_EXP fog of the given colour and density, or none; in a compatibility context GL's own fog too
+// Stores GL_EXP fog of the given colour and density, or none, in the frame block; outside a core context it sets
+// GL's own fog to match.
 void GLF_SetFog (qboolean on, const float *rgb, float density)
 {
 	GLQ_Flush ();

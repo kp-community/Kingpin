@@ -215,7 +215,7 @@ void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, in
 	if (!va->known)
 		Reset_Arrays (va);
 	Apply_Attribs (va);
-	if (GLP_CurrentIs330 ())
+	if (GLP_CurrentIs330 ())	// only GLSL 3.30 programs read the frame block
 		GLF_Commit ();
 	GLP_CommitModel ();
 	if (ibo)
@@ -228,8 +228,9 @@ void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, in
 		qglDrawArrays (mode, index_offset, count);
 }
 
-// Vertex array 0 with no arrays and no buffers, and no program: the state fixed-function code expects. A core context
-// has no fixed-function code and does not let vertex array 0 be changed, so there only the program is unbound.
+// Unbinds the program and drops the streams recorded for the next draw. In a compatibility context it also binds
+// vertex array 0 with no arrays and no buffers, the state fixed-function code expects; a core context does not let
+// vertex array 0 be used.
 void GLV_Reset (void)
 {
 	if (!GLC_IsCoreProfile ())

@@ -234,8 +234,7 @@ _Static_assert (offsetof (glframe_t, fog_color) == 192 && offsetof (glframe_t, f
 
 void             GLF_Init (void);		// after GLC_Init: the block's buffer, bound to GLF_FRAME_BINDING
 void             GLF_Shutdown (void);	// before GLC_Shutdown's GLB_FreeAll
-void             GLF_SetFog (qboolean on, const float *rgb, float density);	// outside a core context also sets GL's fog,
-																			// for fixed-function code
+void             GLF_SetFog (qboolean on, const float *rgb, float density);	// also GL's fog, outside a core context
 void             GLF_SetTime (float seconds);
 void             GLF_SetViewport (int x, int y, int width, int height);		// also calls glViewport
 void             GLF_Commit (void);	// uploads and binds a new copy of the block when a value, the projection or the
@@ -335,7 +334,7 @@ void  GLP_Free (glprog_t *p);
 void  GLP_FreeAll (void);
 void  GLP_UseId (unsigned id);						// restore an id from GLP_Current ((unsigned)-1 = 0)
 unsigned GLP_Current (void);							// program id the cache believes is bound (0 = none), (unsigned)-1 if unknown
-qboolean GLP_CurrentIs330 (void);						// the bound program was made by GLP_Build330, so it reads the frame block
+qboolean GLP_CurrentIs330 (void);						// the bound program is a GLSL 3.30 one (GLP_Build330)
 void  GLP_InvalidateCache (void);						// after state was changed behind the layer's back
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
@@ -368,7 +367,7 @@ void GLV_Draw       (GLenum mode, int count, GLenum index_type, const glbuf_t *i
 																			// vertex array or, inside a bracket, vertex array 0; a GLSL 3.30
 																			// program gets the frame block and kp_Model committed first
 void GLV_Reset      (void);													// no program; in a compatibility context also vertex array 0
-																			// with no arrays and no buffers
+																			// with no arrays and no buffers bound
 void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array
 void GLV_Invalidate (void);													// forget what is bound (after code changed it behind our back)
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown

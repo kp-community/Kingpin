@@ -89,7 +89,8 @@ static void State_Save (stsaved_t *s)
 	s->depth_test = qglIsEnabled (GL_DEPTH_TEST);
 	s->blend = qglIsEnabled (GL_BLEND);
 	s->cull = qglIsEnabled (GL_CULL_FACE);
-	s->alpha_test = !GLC_IsCoreProfile () && qglIsEnabled (GL_ALPHA_TEST);	// a core context has no alpha test
+	// a core context has no alpha test
+	s->alpha_test = !GLC_IsCoreProfile () && qglIsEnabled (GL_ALPHA_TEST);
 	s->program = GetI (GLC_CURRENT_PROGRAM);
 	qglGetBooleanv (GL_COLOR_WRITEMASK, mask);
 	memcpy (s->color_mask, mask, sizeof (s->color_mask));

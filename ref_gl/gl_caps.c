@@ -265,7 +265,7 @@ void GLC_Init (void)
 		glcaps.max_elements_vertices = GLC_GetInt (GLC_MAX_ELEMENTS_VERTICES, 0);
 		glcaps.max_elements_indices = GLC_GetInt (GLC_MAX_ELEMENTS_INDICES, 0);
 	}
-	if (!glcaps.core_profile)		// fixed-function texture units: a core context has none
+	if (!glcaps.core_profile)		// a core context has no fixed-function texture units to count
 		glcaps.max_texture_units = GLC_GetInt (GLC_MAX_TEXTURE_UNITS, 0);
 	glcaps.max_texture_size = GLC_GetInt (GL_MAX_TEXTURE_SIZE, 0);
 
@@ -293,7 +293,7 @@ void GLC_Shutdown (void)
 	GLC_SelfTest_Unregister ();
 	if (glcaps.entry_points)
 	{
-		GLV_Reset ();		// leave the context without arrays, buffers or a program
+		GLV_Reset ();		// no program left bound, nor arrays or buffers outside a core context
 		GLV_Shutdown ();
 		GLQ_Shutdown ();
 		GLF_Shutdown ();

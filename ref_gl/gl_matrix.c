@@ -260,8 +260,8 @@ void GLM_Reset (void)
 	glm_mode = MODE_MODELVIEW;
 }
 
-// Draws the queued quads, then selects GL's matrix mode for stack s if it is not already selected; a core context has
-// no matrix mode.
+// Draws the queued quads, then selects GL's matrix mode for stack s if it is not already selected. A core context has
+// no matrix mode to select.
 static void SelectStack (glmstack_t s)
 {
 	int		mode = s == GLM_PROJECTION ? MODE_PROJECTION : MODE_MODELVIEW;
