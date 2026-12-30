@@ -19,7 +19,7 @@ Compiled only in a build with libkpnp.
 #include "qcommon.h"
 #include "net_kpnp.h"
 
-#define	NETKPNP_STEP_MAX_MS	1000	// the most one step of a KPNP clock counts: longer, the process was blocked
+#define	NETKPNP_STEP_MAX_MS	1000	// the most one step of a KPNP clock counts; a longer step means the process was blocked
 
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
 
@@ -83,8 +83,8 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 	rnd->fill = Netkpnp_Fill;
 }
 
-// The milliseconds KPNP's clocks count: real time (curtime), or under fixedtime the game time of the frames run, so
-// that a local game's sign-on takes the same frames whatever the machine's load. Continuous across a change of fixedtime.
+// The milliseconds KPNP's clocks count: real time, or under fixedtime the frames' game time, so that a local game's
+// sign-on takes the same frames however busy the machine is. Turning fixedtime on or off makes no jump.
 static unsigned Netkpnp_ClockMs (void)
 {
 	static unsigned	ms, cur_last, fixed_last;
@@ -100,9 +100,9 @@ void Netkpnp_ClockStart (netkpnp_clock_t *clock)
 	clock->last = Netkpnp_ClockMs ();
 }
 
-// The time the process was blocked (a long map load, a debugger) is not a peer's silence, and is not counted past
-// NETKPNP_STEP_MAX_MS: else a stall of KPNP's silence limit would end a game whose peers are all in this process. While
-// the loop runs, both sides read their clock at least once a frame, so a peer's real silence still counts in full.
+// One step counts at most NETKPNP_STEP_MAX_MS. A longer step means the process was blocked (a long map load, a
+// debugger), which is not silence from the peer and must not time out a game whose peers are all in this process.
+// The frame loop reads the clock every frame, so a peer's real silence still counts in full.
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 {
 	const unsigned	ms = Netkpnp_ClockMs (), step = ms - clock->last;

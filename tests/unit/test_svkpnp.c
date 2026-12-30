@@ -31,8 +31,8 @@ static msglog_t		test_log;
 static msgitem_t	test_items[8];
 static byte			test_data[MAX_MSGLEN];
 
-// a wide level, the server's object of a game with a local client (sv_kpnp 0), and slot 0 a KPNP client whose level is
-// due
+// a wide level, the server's object of a game with a local client (sv_kpnp 0), and slot 0 a KPNP client whose level
+// is due
 static void setup (void)
 {
 	Fake_Reset ();
@@ -447,10 +447,8 @@ static qboolean has_object (void)
 	return fake_requests > before;
 }
 
-// the objects SV_KpnpStart makes, by local, sv_kpnp and maxclients (a game without a local client is a dedicated
-// server's here): one for the local client of a game, one for other machines of a server with sv_kpnp 1 and more than
-// one slot, none for a dedicated server with sv_kpnp 0; the server information names KPNP only when other machines may
-// join; a wide level is served by a game with a local client and by a server other machines may join over KPNP
+// SV_KpnpStart by local client, sv_kpnp and maxclients: whether it makes an object, and what SV_KpnpOn,
+// SV_KpnpServesWide and the server information then say
 static void test_start_matrix (void)
 {
 	static const struct

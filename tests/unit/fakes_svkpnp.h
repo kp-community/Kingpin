@@ -66,6 +66,6 @@ extern int			fake_event_count;			// set to 0 once they are all handed out
 extern fake_ack_t	fake_ack;
 extern const char	*fake_software;				// the software text kpnp_server_create was given
 extern int			fake_close_count;			// the calls of kpnp_server_close
-extern uint64_t		fake_close_reason;			// the reason of the last
+extern uint64_t		fake_close_reason;			// the reason of the last call
 
 #endif

@@ -526,8 +526,8 @@ static void StartEngine (void)
 		Assets_AddCommands ();		// the client's renderer adds them in a scene; a server has none (host_assets, host_reassemble, host_look)
 }
 
-// host_stall MS: the next frame's clock is MS milliseconds later than msec would make it, as a process blocked that long
-// (in a map load, in a debugger) finds when it runs again; the frame itself still runs msec of game time
+// host_stall MS: the next frame's clock is MS milliseconds later than msec alone would make it, as for a process
+// blocked that long (a map load, a debugger); the frame still runs msec of game time
 static void Host_Stall_f (void)
 {
 	int		ms;

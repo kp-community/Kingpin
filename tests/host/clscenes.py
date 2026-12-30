@@ -4947,8 +4947,8 @@ def kpnp_local_single() -> Scene:
 @scene
 def kpnp_local_listen() -> Scene:
     """A listen server for two (deathmatch 1) with sv_kpnp 0, so KPNP off for other machines: the host's player plays
-    over KPNP all the same, from the first level, while a box glides (the key's absence from the server information is
-    the unit test start_matrix's). The console does not say that only the host can join, which it says on a level beyond
+    over KPNP all the same, from the first level, while a box glides (unit.svkpnp's start_matrix checks that the server
+    information has no kpnp key). The console does not say that only the host can join, which it says on a level beyond
     protocol 32 alone."""
     s = new_local(kpnp_local_listen, settings=("sv_kpnp 0",))
     s.sv(0, "spawn", KPNP_FIRST, BOX, 160, 96, 0)
@@ -4964,7 +4964,7 @@ def kpnp_local_refused() -> Scene:
     """Single player: the library refuses the second level's declaration (host_kpnp_widen, a setting of the host, gives
     kp.lightstyles one entry more than any client can state, from the server's next level on). The server says KPNP is
     off for that level and closes the client's connection as a restart, keeping its slot for it: the client's next
-    accept is protocol 32's, and it plays no protocol 32 datagram before it; the one slot of the game is its own again
+    accept is protocol 32's, and it takes no protocol 32 datagram before it; the one slot of the game is its own again
     (the game hears ClientConnect again with no ClientDisconnect: nothing drops the slot), and the player plays
     gen_rooms2 over protocol 32 and is in the game at the end."""
     s = new_local(kpnp_local_refused, frames=400)
@@ -5008,7 +5008,7 @@ def kpnp_local_demo() -> Scene:
     """Single player: record writes a KPNP demo (demos/kld.kpnp) and says so, with the two lines that say the original
     game cannot play it and how to get a .dm2; stop ends it. kpnpdemo.py records the scene again after that stop and
     plays the recording against the live play: a box glides and the player walks. Nothing is stuffed: a KPNP demo's
-    play runs only play of a server's text, so a stuffed setting would make its play differ from the live one."""
+    playback does not run the server's stuffed text, so a stuffed setting would make it differ from the live play."""
     s = new_local(kpnp_local_demo, frames=400)
     s.sv(0, "spawn", FIRST, BOX, 160, 96, 0)
     s.sv(5, "glide", FIRST, 0, 4, 0, 0, 0, 0, 30)

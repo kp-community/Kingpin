@@ -256,8 +256,8 @@ typedef struct client_s
 	byte			events[MAX_EDICTS];	// the greatest event of each entity in the server frames since its last frame (SV_KeepEvents)
 
 	client_kpnp_t		kpnp;				// a KPNP client's connection; its netchan is never sent
-	qboolean		awaiting;			// the slot's KPNP connection was closed as a restart and its client is to connect
-										// again: nothing is sent to it or read for it meanwhile
+	qboolean		awaiting;			// its KPNP connection was restarted: nothing is sent to or read for the slot
+										// until its client connects again
 	client_p32_t		p32;				// what a protocol 32 client's connection carried
 	int				movevalues[PM_NUM_VALUES];	// the player's movement values (KP_DRAFT_MOVE_1): zero with the slot
 	pmstate_t		movestate;			// the player's movement state record (KP_DRAFT_MOVE_1): zero with the slot
@@ -523,10 +523,10 @@ int SV_FilesBuild (const svf_level_t *level, const char (*dl)[MAX_QPATH], int nd
 	size_t body_max, int *left_out);
 const sv_file_t *SV_FileOf (unsigned entry);	// an entry of the list SV_FilesBuild made last, or NULL
 
-// sv_kpnp.c: KPNP, the Kingpin Network Protocol (KP-RFC 0003), with sv_kpnp 1; sv_kpnp_null.c in a build without libkpnp
+// sv_kpnp.c: KPNP, the Kingpin Network Protocol (KP-RFC 0003); sv_kpnp_null.c in a build without libkpnp
 void SV_KpnpInit (void);
-// a new game: the server object, for the game's local client (local: not a dedicated server, not a cinematic, demo or
-// picture) and, with sv_kpnp 1 on a multiplayer server, for other machines too (SV_KpnpOn)
+// a new game: makes the server object when the game has a local client, or when other machines may join over KPNP
+// (sv_kpnp 1, maxclients above 1: SV_KpnpOn)
 void SV_KpnpStart (qboolean local);
 void SV_KpnpShutdown (qboolean reconnect);		// closes every KPNP connection and frees the server object
 // a game level has spawned: declares it (the game folder, empty for the base game; the map; its title; the length of a
