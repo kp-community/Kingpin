@@ -1612,7 +1612,8 @@ static void Scene_EntityTable (int argc, char **argv)
 	entity_table = get_extension ? get_extension (KP_ENTITY_DRAFT1) : NULL;
 }
 
-// `VERB: no table` when the level has no entity table (no enttable line, or the server does not offer it): true then
+// true, after printing `VERB: no table`, when the level has no entity table (no enttable line, or a server without the
+// extension)
 static qboolean Scene_NoEntityTable (const char *verb)
 {
 	if (entity_table)
@@ -1843,8 +1844,8 @@ static void Shapeprobe_Set (int ent, int unused)
 	Shapeprobe_Line ("clear_ok", s, 1, KP_ENTITY_OK, true);
 }
 
-// ShapeTouching's and ShapeSweep's checks in the order of their statuses; a refused call must leave *touching 0 or out
-// a clear trace
+// ShapeTouching's and ShapeSweep's checks in the order of their statuses; a refused ShapeTouching must leave
+// *touching 0, a refused ShapeSweep must leave out a clear trace
 static void Shapeprobe_Query (int ent, int other, int bsp, int unused)
 {
 	const float			end[3] = { 1, 2, 3 }, nan_v[3] = { 0, NAN, 0 };

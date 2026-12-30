@@ -20,8 +20,8 @@ See the GNU General Public License for more details.
 // Partitions (function, partition, case):
 //
 //   SV_DirectionSet,             entity 0, -1, num_edicts, MAX_EDICTS with num_edicts above it,     statuses,
-//   SV_DirectionClear            an entity not in use, no edicts, no game: BAD_ENTITY (before       clear
-//                                BAD_VALUE)
+//   SV_DirectionClear            an entity not in use, a game not running, no edicts, no game:      clear
+//                                BAD_ENTITY (before BAD_VALUE)
 //                                Set: NaN, +inf, -inf in either angle: BAD_VALUE; finite: OK
 //                                a refused Set keeps the direction the entity had                   refused_keeps
 //                                Set's angles kept from -180 to 180 (725, -190, 180, -180, 1e9)     angles
@@ -42,7 +42,7 @@ See the GNU General Public License for more details.
 game_export_t			*ge;
 static game_export_t	test_ge;
 static edict_t			*test_edicts;		// MAX_EDICTS of them
-static qboolean			test_running;		// SV_GameLoaded
+static qboolean			test_running;		// the game is running: what SV_GameLoaded answers while ge is set
 
 qboolean SV_GameLoaded (void)
 {

@@ -3958,7 +3958,18 @@ DIR_PROBE = (
     "clear_unused 1",
     "clear_ok 0",
 )
-DIR_FIELDS = "end-10=KP_direction.y:0.3.16 end-9=KP_direction.x:0.3.16 end-8=KP_direction.set:0.0.0"
+# the entity class's fields under the project's prefix on a level whose game looked the entity table up, in the
+# server's order (the direction's, then the shape's), each with its declaration
+ENTITY_FIELD_FORMS = (
+    ("KP_direction.y", "0.3.16"),
+    ("KP_direction.x", "0.3.16"),
+    ("KP_direction.set", "0.0.0"),
+    ("KP_shape.kind", "0.0.0"),
+    *((f"KP_shape.{name}", "0.1.8") for name in ("mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z")),
+)
+ENTITY_FIELDS = " ".join(
+    f"end-{len(ENTITY_FIELD_FORMS) - i}={name}:{form}" for i, (name, form) in enumerate(ENTITY_FIELD_FORMS)
+)
 DIR_STEP = 360 / 65536  # an angle of 16 bits
 
 
@@ -4103,12 +4114,6 @@ SHAPE_PROBE = (
     "sweep_solid 3",
     "sweep_ok 0",
 )
-SHAPE_FIELDS = " ".join(
-    f"end-{7 - i}=KP_shape.{name}:{'0.0.0' if name == 'kind' else '0.1.8'}"
-    for i, name in enumerate(("kind", "mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z"))
-)
-# the entity class's fields under the project's prefix on a level whose game looked the entity table up
-ENTITY_FIELDS = DIR_FIELDS + " " + SHAPE_FIELDS
 # the entities of the shaped levels (with MAXCLIENTS 4: the door is 5): E_BAR, a box turned by yaw 45 and roll 30;
 # E_BALL, a ball's entity; E_PLAIN, a box that never has a shape; E_NOTSOLID, a SOLID_NOT entity given a shape;
 # E_INLINE, a trigger of the door's model, with the small box E_PROBE inside it; and three shaped triggers: E_TRIG1 the

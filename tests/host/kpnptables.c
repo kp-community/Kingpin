@@ -40,8 +40,8 @@ See the GNU General Public License for more details.
  * snapshot of that level stages one of five shapes in turn in place of the entity's own: a box of 1e30, a box of 5000,
  * a ball whose cube has unequal sides, a box with no thickness on one axis and kind 9, which the client takes as no
  * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from the
- * direction's pitch (which the scene sets for no entity), and each snapshot stages 300 in it while the setting is 2, a
- * value no byte holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
+ * row's alpha (a float KPNP does not send), and each snapshot stages 300 in it while the setting is 2, a value no byte
+ * holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
@@ -126,10 +126,10 @@ static const struct kpnp_class_desc *DirectionReals (const struct kpnp_class_des
 static qboolean	dir_real;		// the level's classes were declared with the direction as reals
 static int		shape_real;		// host_kpnp_shapereal when the level's classes were declared: 1 the lengths as reals, 2 the kind
 
-// KP_shape.kind read from the direction's pitch in place of its byte (no entity of that scene has a direction, so the
-// client ignores the pitch)
+// KP_shape.kind read from the row's alpha, a float KPNP does not send, in place of its byte (no entity of that scene
+// has an alpha)
 static const kpnp_field_bind	kind_real = {sizeof(kpnp_field_bind), KPNP_CT_F32, 0, "KP_shape.kind",
-	offsetof (msgk_entity_t, direction), 1, sizeof(float), 0, 0};
+	offsetof (msgk_entity_t, s.alpha), 1, sizeof(float), 0, 0};
 
 // the classes with the entity class's shape declared as reals (form 1, encoding 0): the six lengths, and with kind the
 // kind too, from the float of kind_real
@@ -199,23 +199,18 @@ void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboo
 void __real_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
 void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
 
-// the server's staging of an entity's direction: hostile angles on a level declared with host_kpnp_dirreal; on one
-// declared with host_kpnp_shapereal 2 the pitch keeps the kind the shape's staging put there for kind_real
 void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2])
 {
 	static const float	hostile[3] = { 1e30f, 400, -400 };
-	const float			kind = row->direction[0];
 	float				bad[2];
 
-	if (dir_real)
+	if (!dir_real)
 	{
-		bad[0] = bad[1] = hostile[sv.framenum % 3];
-		__real_MSG_KpnpDirectionRow (row, true, bad);
+		__real_MSG_KpnpDirectionRow (row, set, angles);
 		return;
 	}
-	__real_MSG_KpnpDirectionRow (row, set, angles);
-	if (shape_real == 2)
-		row->direction[0] = kind;
+	bad[0] = bad[1] = hostile[sv.framenum % 3];
+	__real_MSG_KpnpDirectionRow (row, true, bad);
 }
 
 void __real_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
@@ -245,7 +240,7 @@ void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, c
 	}
 	__real_MSG_KpnpShapeRow (row, kind, mins, maxs);
 	if (shape_real == 2)
-		row->direction[0] = setting == 2 ? 300 : (float)kind;
+		row->s.alpha = setting == 2 ? 300 : (float)kind;
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);

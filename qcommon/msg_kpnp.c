@@ -269,7 +269,7 @@ enum
 
 // kp.entity, at the step protocol 32 sends it but for the angles, which have 16 bits (protocol 32's have 8), so that an
 // entity turning or leaning at speed is drawn smoothly; the origins as differences from the record's start. alpha is not
-// sent: protocol 32 does not send it either. Two groups of the entity extension (game/kp_entity.h) follow the others,
+// sent: protocol 32 does not send it either. The entity extension's groups (game/kp_entity.h) follow the others,
 // declared only on a level whose game library looked it up: the entity's direction (three fields), then its shape
 // (seven: the kind, then the lengths in eighths, exact). The order is the server's choice (7.2); last, every other
 // field keeps its number whichever groups a level declares (an order not measured).
