@@ -223,6 +223,7 @@ static struct
 	ovl_page_t		pages[OVL_MAXPAGES];
 	int				npages;
 	int				firstpage;		// engine page number of overlay page 0
+	int				dynw, dynh;		// the size OVL_DynamicPage last gave its page (0: not made)
 	int				*hide;			// per piece lists
 	int				nhide;
 	int				*hideset;		// the union, each id once
@@ -3770,6 +3771,28 @@ void OVL_BuildPages (model_t *mod)
 int OVL_NumPages (model_t *mod)
 {
 	return ovl.model && ovl.model == mod && mod->numovlsurfaces ? ovl.npages : 0;
+}
+
+/*
+OVL_DynamicPage: the page where an overlay face's lightmap is built with its dynamic lights. A face on a map page uses page 0. A face
+on an overlay page uses the page after the overlay's last one, which is remade here when the face's page has another size.
+*/
+int OVL_DynamicPage (const msurface_t *surf)
+{
+	const ovl_page_t	*pg;
+	int					page = ovl.firstpage + ovl.npages;
+
+	if (surf->lightmaptexturenum < ovl.firstpage)
+		return 0;
+	pg = &ovl.pages[surf->lightmaptexturenum - ovl.firstpage];
+	if (pg->w != ovl.dynw || pg->h != ovl.dynh)
+	{
+		GL_SelectTexture (GL_TEXTURE1_SGIS);		// the lightmap unit, which the caller binds next
+		LM_UploadOverlayPage (page, pg->w, pg->h, NULL);
+		ovl.dynw = pg->w;
+		ovl.dynh = pg->h;
+	}
+	return page;
 }
 
 // the raw style-slot image of overlay page p, slot k, as BGRA8 (GL_LIGHTMAP_FORMAT; malloc'd; the caller frees), NULL: an empty slot
