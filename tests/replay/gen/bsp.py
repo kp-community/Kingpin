@@ -809,10 +809,11 @@ def polygon_room(edges: int, *, qbsp: bool = False) -> bytes:
     return one_room(b, fa, sky=True, qbsp=qbsp)
 
 
-def sky_door_room() -> bytes:
+def sky_door_room(*, qbsp: bool = False) -> bytes:
     """a gen_rooms-sized room with the door of two_rooms (inline model *1) against its x = 256 wall, the door's face
     towards the room sky (_door sky); the x = 0 wall is the map's first lit face, so its lightmap is at the corner of
-    the first lightmap page and a dynamic light on it is rebuilt into the corner of the dynamic page"""
+    the first lightmap page and a dynamic light on it is rebuilt into the corner of the dynamic page. qbsp: the QBSP map
+    layout"""
     b = room_map()
     fa = {"x0": [b.face(0, 0, 0, (0, ROOM_SIZE, 0, ROOM_HEIGHT), "gen/wall", styles=LIT)]}
     fa |= _box_faces(b, 0, ROOM_SIZE, ends=(False, True), styles=LIT)
@@ -826,7 +827,7 @@ def sky_door_room() -> bytes:
         (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),
     ]
     ents = '{\n"classname" "worldspawn"\n}\n{\n"classname" "func_door"\n"model" "*1"\n}\n' + START
-    return b.pack(ents, ONE_CLUSTER, [(0, 0), (0, 0)], [])
+    return b.pack(ents, ONE_CLUSTER, [(0, 0), (0, 0)], [], qbsp=qbsp)
 
 
 def far_water_room(x0: int, *, qbsp: bool = True) -> bytes:

@@ -148,6 +148,8 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     # a room with a water floor at x = 30,000, past the 16,384 units the warped faces' range has at least
     "gen_farwater": (bsp.far_water_room, 30000, True),
 }
+# maps of one scene each, written in the IBSP layout: the twin of each is its builder's QBSP form
+SCENE_MAPS: dict[str, Callable[..., bytes]] = {"gen_skydoor": bsp.sky_door_room}
 
 
 def _world(root: Path) -> None:
@@ -163,7 +165,8 @@ def _world(root: Path) -> None:
         write(root, f"maps/{name}.bsp", builder(size, qbsp=qbsp))
     for name, data in bspxlight.maps().items():
         write(root, f"maps/{name}.bsp", data)
-    write(root, "maps/gen_skydoor.bsp", bsp.sky_door_room())
+    for name, builder in SCENE_MAPS.items():
+        write(root, f"maps/{name}.bsp", builder())
     _overlays(root)
     _images(root)
     _limits(root)

@@ -99,7 +99,7 @@ class ShiftTest(unittest.TestCase):
             assert b[4] == a[4]
             assert b[3] == a[3] + sum(n * o for n, o in zip(a[:3], FAR_OFFSET, strict=True))
         for a, b in zip(models(plain), models(moved), strict=True):
-            assert b[0:6] == tuple(v + o for v, o in zip(a[0:6], FAR_OFFSET * 2, strict=True))
+            assert b[0:6] == tuple(v + o for v, o in zip(a[0:6], (*FAR_OFFSET, *FAR_OFFSET), strict=True))
             assert b[6:] == a[6:]  # the origin, the head node and the faces stay
 
     def test_zero(self) -> None:
