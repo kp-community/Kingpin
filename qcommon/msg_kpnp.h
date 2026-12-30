@@ -170,8 +170,7 @@ typedef struct
 	uint64_t	units;			// game-byte units the library took, or received
 	uint64_t	sound_events;	// kp.sound events the library took, or received
 	uint64_t	game_sounds;	// the server: units of a game's own sound message the library took as kp.sound events
-	uint64_t	game_entries;	// the server: units of a game's own configuration string message sent as this client's entry
-	uint64_t	units_unsent;	// the server: units of a game's own sound or configuration string message not sent
+	uint64_t	units_unsent;	// the server: units of a game's own sound message not sent
 	uint64_t	table_sets;		// table entries set once the level was sent, or received after READY
 	uint64_t	snaps_missed;	// the client: snapshot numbers it never read (made, but expired, lost or incomplete)
 	uint64_t	signon_ignored;	// the server: protocol 32 sign-on and download commands ignored

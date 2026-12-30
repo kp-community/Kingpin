@@ -3513,8 +3513,8 @@ def kpnp_game_units() -> Scenario:
     s.expect_kpnp_order(1, f"level serial=2 map={WIDE_MAP} open=0", GAME_WIDE_SOUND.event())
     s.expect_no_kpnp(1, "legacy msgs=12 print=after")
     s.expect_no_kpnp(2, "event sound ")
-    s.expect_log("kpnp.closed", "client=bot01", "game_sounds=4 game_entries=0 units_unsent=2", "UNIT_REFUSED=2")
-    s.expect_log("kpnp.closed", "client=bot02", "game_sounds=0 game_entries=0 units_unsent=0")
+    s.expect_log("kpnp.closed", "client=bot01", "game_sounds=4 units_unsent=2", "UNIT_REFUSED=2")
+    s.expect_log("kpnp.closed", "client=bot02", "game_sounds=0 units_unsent=0")
     s.expect_no_log("kpnp.closed", "client=bot02", "UNIT_REFUSED")
     for number in (1, 2):
         s.expect(number, "spawned", 4000)
