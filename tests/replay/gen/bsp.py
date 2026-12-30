@@ -382,9 +382,9 @@ DOOR_KINDS: dict[str, tuple[str, int]] = {
 
 
 def _warp_panel(b: Bsp, tex: Callable[[str], str]) -> int:
-    """a small warped water panel 8 units in front of the door's face towards room A; no node of the door's tree
-    holds it"""
-    return b.face(0, 240, 1, (112, 144, 40, 72), tex("water"), flags=SURF_WARP)
+    """a small warped water panel beside the door, 16 units in front of the shared wall and facing room A; no node of
+    the door's tree holds it"""
+    return b.face(0, 240, 1, (40, 64, 40, 72), tex("water"), flags=SURF_WARP)
 
 
 def _door(b: Bsp, tex: Callable[[str], str], light: RGB, kind: str, warp: str) -> tuple[Vec, Vec, int, int]:
@@ -470,8 +470,8 @@ def two_rooms(
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass). door: the door's kind (DOOR_KINDS: a door, glass, or a
-    fence with a transparent border). door_warp "first" or "last": the door has a warped panel in front of it as its
-    first or its last face (_door). animated: texture names; faces with the first one animate through them all in order
+    fence with a transparent border). door_warp "first" or "last": the door has a warped panel beside it as its first or
+    its last face (_door). animated: texture names; faces with the first one animate through them all in order
     (Bsp.animate). left: what the shared wall is left of the doorway: "wall", "panes" (two translucent panes: a plain
     one, and one with the map author's baked-light flag) or "fences" (three alpha-tested fences: the first and the last
     one tile high, the middle one two tiles; the last one's texture has a transparent border). lit False: no
