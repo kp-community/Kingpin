@@ -33,9 +33,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // uses no movement module's values, record or types. The table pointer is valid until the server begins to call the
 // library's Shutdown.
 //
-// How the table grows. The table begins with size, the number of bytes of it the server fills. New calls are added at
-// the end, under the same name; a call is never removed, moved or given other arguments, statuses or meaning, and a
-// record passed to a call never changes its layout (a call that needs another record is a new call). So:
+// How the table grows (a growing table, KP-RFC 0002 Section 4.2). The table begins with size, the number of bytes of it
+// the server fills. New calls are added at the end, under the same name; a call is never removed, moved or given other
+// arguments, statuses or meaning, and a record passed to a call never changes its layout (a call that needs another
+// record is a new call). So:
 //  - a call is there when KP_MOVE_HAS (table, Call) is true (table not NULL), and then its pointer is not NULL. Test
 //    once, after GetExtension, for each call the library uses; never read a call that is not there, and never compare
 //    size with a fixed number;
@@ -49,8 +50,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Every call is made on the main thread, from within a call the server made into the library (between Init and
 // Shutdown), never from SetGameExtensions. None long-jumps, calls the error routine or ends the process: every failure
 // is a status, and a failed call changes nothing (except WidePmove's BAD_VALUE after the move). Treat a status that is
-// not listed for a call as a failure that changed nothing. Each call's statuses are tested in the order listed. A
-// pointer given to a call is used during the call only.
+// not listed for a call (UNAVAILABLE, from a call the server does not serve, among them) as a failure that changed
+// nothing. Each call's statuses are tested in the order listed. A pointer given to a call is used during the call only.
 //
 // Terms. Client number: the slot number from 0 (the player's entity number minus 1). A good client: a number from 0
 // below the server's maxclients whose slot holds a connection the server has accepted (from the return of the library's
