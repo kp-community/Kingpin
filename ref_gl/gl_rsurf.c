@@ -900,17 +900,30 @@ void R_DrawInlineBModel (void)
 			{
 				R_ChainAlphaSurface (surf, currententity);
 			}
-			else if (!(surf->flags & SURF_DRAWTURB))
-			{
-				GL_RenderLightmappedPoly (surf);
-			}
-			else
+			else if (surf->flags & SURF_DRAWTURB)
 			{
 				// a warped face: fixed function, with unit 1 off (the entity may be drawn inside the alpha pass's bracket)
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);
 				GLV_LegacyEnd ();
+			}
+			else if (surf->texinfo->flags & SURF_SKY)
+			{
+				// a sky face has no lightmap: its texture alone, at the entity's alpha, with unit 1 off
+				GLV_LegacyBegin ("R_DrawInlineBModel");
+				GL_EnableMultitexture (false);
+				GL_Bind (R_TextureAnimation (surf->texinfo, currententity)->texnum);
+				GL_TexEnv (GL_REPLACE);
+				qglColor4f (1, 1, 1, R_SurfaceColourAlpha ());
+				DrawGLPoly (surf->polys);
+				qglColor4f (1, 1, 1, 1);
+				GLV_LegacyEnd ();
+				c_brush_polys++;
+			}
+			else
+			{
+				GL_RenderLightmappedPoly (surf);
 			}
 		}
 	}
