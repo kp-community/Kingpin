@@ -1027,6 +1027,8 @@ expect 1 spawned at 1500
   frames a second the server wrote in its `gclient_s.framerate`) and for each client at a `rates` line. Its clients'
   `gclient_s` hold kpded2's fields after `ping` (pov, team, noents, framerate), 16 bytes after `gclient_s`, the size
   the blessed traces hold.
+- The stub game sets its entity limit (`max_edicts`) in its first `Init` from the scenario's line `sv 0 edicts N`
+  (`MAX_EDICTS`, 2048, without one, and when the game starts again).
 - `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, `expect N repeated "TEXT"`: more
@@ -1150,6 +1152,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `antilag_cap_raised` | the same shot with `sv_antilag 1000`: the server reaches back the whole 800 ms and it hits |
 | `antilag_teleport` | the shot of `antilag_hit`, but the target teleports out of the line of fire: no shot reaches back past a teleport, and it misses |
 | `antilag_inside` | the shooter stands inside the target's box as he sees it, not its box now, and fires away from it: the target stays where it is now for the shot, which misses |
+| `edicts_over_limit` | the stub game allows one entity more than `MAX_EDICTS` (`edicts 2049`): the server refuses the game when it loads, with the error that names both numbers; the operator starts the map again, the game allows `MAX_EDICTS` this time, and a client joins |
 | `closed_level_refusal` | a protocol 32 client asks for a level on `gen_rooms_q`, a map the original game cannot load: after its challenge it is refused with the print that names the map, and the console says that no client can join |
 | `closed_level_by_areas` | the same on `gen_areas_i`, a map of the original layout with 301 areas |
 | `closed_level_by_lightmap` | the same on `gen_luxels_i`, a map of the original layout with a lit face of 31 by 28 luxels (868, one more than the original game's renderer takes) |

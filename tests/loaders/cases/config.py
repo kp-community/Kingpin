@@ -743,6 +743,7 @@ LOCAL_ONLY = (
     ("gl_driver cfgs_none", "gl_driver", "cfgs_none"),
     ("cl_animlog 1", "cl_animlog", "1"),
     ("s_capture 1", "s_capture", "1"),
+    ("maxentities 4096", "maxentities", "4096"),
 )
 
 

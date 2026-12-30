@@ -549,6 +549,20 @@ def map_change() -> Scenario:
 
 
 @scenario
+def edicts_over_limit() -> Scenario:
+    """The stub game allows one entity more than MAX_EDICTS, the most the server keeps a baseline for, when it first
+    starts. The server refuses the game when it loads, with an error that names both numbers. The operator starts the
+    map again, the game allows MAX_EDICTS this time, and a client joins it."""
+    s = new(edicts_over_limit, 4000)
+    s.sv(0, "edicts", 2049)
+    s.op(500, f"map {MAP}")
+    s.client(1500).move(MOVE_MSEC)
+    s.expect_con("game allows 2049 entities, more than the protocol's 2048 (lower maxentities)")
+    s.expect(1, "spawned", 2500)
+    return s
+
+
+@scenario
 def closed_level_refusal() -> Scenario:
     """A client with the protocol of Kingpin 1.21 asks for a level of the QBSP map layout, one the original game
     cannot load. The server refuses it after its challenge with the print that names the map, and it has no
