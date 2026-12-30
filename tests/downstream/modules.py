@@ -27,9 +27,11 @@ must make no call and know none of their commands).
       renderer is the real one on that OpenGL library (Mesa's llvmpipe): its parts' calls come in too, and with them
       the order between the two programs' calls (KP-RFC 0001 section 8.2).
   modules.py renderer --kpreplay EXE --renderer DLL --scenes DIR --game DIR --out DIR [--gl-driver DLL] [--modules a,b]
+                     [--bless]
       Windows: the renderer played through the recorded video restart (the replay scene state_vid_restart): the
       renderer parts' start-up and MapRegistering (the scene registers a map), shutdown in reverse order, and both
-      again.
+      again; after each start, what the example's post passes did. The frame after the restart is shot and compared
+      with example.refhash (with --bless, written to it); a hash file with no frame is reported, not failed.
 
 Every engine process runs with noudp 1 and ip 127.0.0.1."""
 
@@ -63,6 +65,15 @@ REASSEMBLE = "example_reassemble"  # the first module's command: KP_AssetSources
 REFUSE = "example_refuse"  # the first module's command: asks for a reassembly once from each place it names
 REFUSED = "example refused "  # the module's line for a reassembly it asked for from one of those places
 POSE = "example pose "  # the module's lines about the entity pose data: not calls
+IMAGE = "example image "  # the module's line about the picture it makes from pixels at each renderer load: not a call
+POST = "example r_pass "  # the renderer part's lines about its post passes: not calls
+# what the renderer part says after each start of the renderer: its three refused passes, then the first draw of its
+# view pass and of its screen pass, in the order a frame runs the two stages
+POST_START = ["refused 3", "view", "screen"]
+# upstream's line for the renderer part's pass whose program does not build, once for each start of the renderer
+BROKEN_REMOVED = "post pass example_broken: its program did not build; removed"
+SHOT_FRAME = 2  # the restart scene's frame after the video restart, where the passes added again draw
+REFHASH = Path(__file__).resolve().parent / "example.refhash"  # that frame's hash, with the example's passes
 # what the example does in a map registration: a binding for the model as the renderer says it is, which is kept, and
 # one for another handle, which is refused (its scene calls are a link check: the demo builds no scene)
 POSE_MAP = ["binding 1", "stale 0"]
@@ -131,14 +142,40 @@ def tagged(lines: list[str]) -> list[str]:
 
 
 def calls(lines: list[str]) -> list[str]:
-    """the recorded calls, in order (the module's lines about the reassemblies it was refused are not calls)"""
-    return [c for c in tagged(lines) if not c.startswith((REFUSED, POSE))]
+    """the recorded calls, in order (the module's lines about what a call did are not calls)"""
+    return [c for c in tagged(lines) if not c.startswith((REFUSED, POSE, IMAGE, POST))]
+
+
+def told(lines: list[str], prefix: str) -> list[str]:
+    """the module's lines that begin with prefix, in order, without it"""
+    return [c[len(prefix) :] for c in tagged(lines) if c.startswith(prefix)]
+
+
+def image_problem(lines: list[str], *, gl: bool) -> str | None:
+    """None when the first module said after each of its RendererLoaded calls that the real renderer made its picture,
+    or that the null renderer does not offer the slot; a build without modules says nothing"""
+    loads = calls(lines).count("example renderer")
+    want = ["made" if gl else "not offered"] * loads
+    got = told(lines, IMAGE)
+    return None if got == want else f"image lines: want {' | '.join(want)}, got {' | '.join(got)}"
+
+
+def pass_problem(lines: list[str]) -> str | None:
+    """None when the renderer part said what its post passes did after each start of the renderer, and upstream
+    removed its broken pass once each time; a build without modules says nothing"""
+    starts = calls(lines).count("example r_startup")
+    want = POST_START * starts
+    got = told(lines, POST)
+    if got != want:
+        return f"post pass lines: want {' | '.join(want)}, got {' | '.join(got)}"
+    removed = sum(BROKEN_REMOVED in line for line in lines)
+    return None if removed == starts else f"the line {BROKEN_REMOVED!r} is printed {removed} times, not {starts}"
 
 
 def pose_problem(lines: list[str], modules: list[str]) -> str | None:
     """None when the example module's lines about the entity pose data are those of a map registered once (its binding
     kept, a stale one refused); a build without modules prints none"""
-    got = [c[len(POSE) :] for c in tagged(lines) if c.startswith(POSE)]
+    got = told(lines, POSE)
     if not modules:
         return None if not got else "a build without modules printed " + " | ".join(got)
     if got != POSE_MAP:
@@ -148,7 +185,7 @@ def pose_problem(lines: list[str], modules: list[str]) -> str | None:
 
 def refusals(lines: list[str]) -> list[str]:
     """the places the first module asked for a reassembly from, each with what the call returned, in order"""
-    return [c[len(REFUSED) :] for c in tagged(lines) if c.startswith(REFUSED)]
+    return told(lines, REFUSED)
 
 
 def refusal_problem(lines: list[str], places: list[str]) -> str | None:
@@ -452,6 +489,7 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         frame_problem(log_lines, modules)
         or layer_problem(log_lines, modules)
         or pose_problem(lines, modules)
+        or image_problem(lines, gl=gl)
         or refusal_problem(lines, places)
         or sources_problem(log_lines, modules, ENGINE_SOURCES)
     )
@@ -508,6 +546,9 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
         str(Path(a.scenes) / f"{RESTART_SCENE}.refrec"),
         "--game",
         a.game,
+        "--frames",
+        str(SHOT_FRAME),
+        "--pictures",  # the shot is kept, to be looked at before a bless
     ]
     env = {**LLVMPIPE, **os.environ}  # Mesa as the replay suite runs it: llvmpipe, never a hardware driver
     if a.gl_driver:
@@ -522,7 +563,40 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
     # the recording registers a map after each start
     starts = [*each(modules, "r_startup"), *each(modules, "r_mapregistering")]
     want = [*starts, *each(modules, "r_shutdown", reverse=True), *starts]
-    return compare("renderer", calls(lines), want, log)
+    if compare("renderer", calls(lines), want, log):
+        return 1
+    problem = pass_problem(lines)
+    if problem:
+        print(f"modules renderer: FAIL: {problem} (see {log})")
+        return 1
+    return picture(out, modules, bless=a.bless)
+
+
+def picture(out: Path, modules: list[str], *, bless: bool) -> int:
+    """the shot with the example's passes against example.refhash, or with bless written to it; a build without
+    modules draws no pass, so its shot is not compared. A hash file with no frame is not blessed yet: reported, not
+    failed"""
+    from run import compare as compare_shots  # noqa: PLC0415
+    from run import read_hashes, read_text  # noqa: PLC0415
+
+    if not modules:
+        return 0
+    shots = read_text(out / "shots.txt")
+    play, tga = read_hashes(shots), out / f"kpshot_{SHOT_FRAME}.tga"
+    if sorted(play.shots) != [SHOT_FRAME]:
+        print(f"modules renderer: FAIL: frames {sorted(play.shots)} shot, not {SHOT_FRAME} (see {out})")
+        return 1
+    if bless:
+        REFHASH.write_text("refhash 1\n" + shots, newline="\n")
+        print(f"modules renderer: blessed {REFHASH.name} from {tga}")
+        return 0
+    ref = read_hashes(read_text(REFHASH))
+    if not ref.shots:
+        print(f"modules renderer: the picture is not blessed yet ({REFHASH.name} has no frame): see {tga}")
+        return 0
+    lines, fails = compare_shots(ref, play)
+    print(f"modules renderer: picture {'FAIL' if fails else 'ok'}: " + "; ".join(lines) + f" (see {tga})")
+    return 1 if fails else 0
 
 
 def main() -> int:
@@ -537,6 +611,7 @@ def main() -> int:
     p.add_argument("--game", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--modules", default="", help="the build's modules, in order, comma-separated")
+    p.add_argument("--bless", action="store_true", help="renderer: write example.refhash from this run's shot")
     a = p.parse_args()
     Path(a.out).mkdir(parents=True, exist_ok=True)
     modules = [m for m in a.modules.split(",") if m]

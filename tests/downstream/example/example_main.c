@@ -33,7 +33,8 @@ See the GNU General Public License for more details.
  * (the line says 0 when the folder is as it was). With entity pose data it also poses an entry of its own in
  * SceneAssembled with a one-piece pose and sends one pose that must be refused, and in MapRegistering asks the renderer for
  * a model as a frame shows it and gives it a binding of each point to its own piece, and a binding for another handle,
- * which must be refused: each prints one "downstream: example pose" line.
+ * which must be refused: each prints one "downstream: example pose" line. Each time a renderer is loaded, the module
+ * makes a picture from pixels with re.RegisterImageRGBA where the renderer offers that slot, and says whether it did.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -389,9 +390,26 @@ static void EXAMPLE_Shutdown (void)
 #endif
 }
 
+// a 2 by 1 picture made from pixels, through the renderer's slot when it offers one (within re.size and not NULL)
+static void EXAMPLE_ImageMake (void)
+{
+	static const unsigned char	pixels[2 * 4] = { 255, 0, 0, 255, 0, 0, 255, 255 };
+
+	if (re.size < (int)REFEX_END (refexport_t, RegisterImageRGBA) || !re.RegisterImageRGBA)
+	{
+		Com_Printf ("downstream: example image not offered\n");
+		return;
+	}
+	if (!re.RegisterImageRGBA ("example/made.tga", 2, 1, pixels, 0))
+		Com_Printf ("downstream: example image refused\n");
+	else
+		Com_Printf ("downstream: example image made\n");
+}
+
 static void EXAMPLE_RendererLoaded (void)
 {
 	Com_Printf ("downstream: example renderer\n");
+	EXAMPLE_ImageMake ();
 }
 
 static void EXAMPLE_GameFolderChanged (void)

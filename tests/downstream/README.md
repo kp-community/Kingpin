@@ -29,7 +29,7 @@ that no call is made and the example's command is unknown. A build with other mo
 | `downstream.dedicated` | Linux | a dedicated server: `Startup` in list order, the module's command from `default.cfg`, `AssetSourcesChanged` and `GameFolderChanged` (in that order), the command again, `Shutdown` in reverse order; the example's name and version suffix on the start-up line; the player's `config.cfg` wins over the module's defaults file; the asset sources' `AssetSourcesAssembling` calls (below) |
 | `downstream.engine` | Windows | the engine with the host's null renderer: `RendererLoaded` after the renderer's first load and after `vid_restart` (the second module leaves that call out), the command, the defaults file's value with no `config.cfg`, `MapRegistering` when a demo of one map (written by `modules.py`, on the replay tests' content) registers that map, `AssetSourcesChanged`, `GameFolderChanged`, `Shutdown`; the calls read from `qconsole.log`, which opens after start-up, upstream's developer lines from `last-run.log`; the asset sources' scripts, images and calls (below) |
 | `downstream.engine_gl` | Windows, `KP_MESA_DIR` | the same run with the real renderer on Mesa: the renderer parts' calls among the engine parts', and the two orders of KP-RFC 0001 section 8.2: the engine parts' `MapRegistering` before the renderer parts', the renderer parts' `AssetSourcesChanged` (from the images freed at the game-folder change) before the engine parts' `AssetSourcesChanged`, and that before `GameFolderChanged` |
-| `downstream.renderer` | Windows, `KP_MESA_DIR` | the renderer played through the replay scene `state_vid_restart`: the renderer parts' `Startup`, `MapRegistering` (the scene registers a map), `Shutdown` in reverse order, and both again |
+| `downstream.renderer` | Windows, `KP_MESA_DIR` | the renderer played through the replay scene `state_vid_restart`: the renderer parts' `Startup`, `MapRegistering` (the scene registers a map), `Shutdown` in reverse order, and both again; the first module's post passes (below) after each start, and the frame after the restart against `example.refhash` |
 
 Both engine parts also register asset sources in `Startup` (`qcommon/kpassets.h`). The first module's `AssetSourcesAssembling` inserts two
 memory sources at the front of the list. One supplies `example_hello.cfg` (a script that echoes a `downstream:` line and runs the module's
@@ -90,6 +90,26 @@ command `example_layer own` (or `system`, `game`, each of the first two also wit
 panel of what it receives, and `example_layer 0` or Escape pops it; the Options menu's line "example layer" pushes it over
 the menu, and Customize Controls binds keys to "example zoom", whose commands print a line when they run. `example_layer` is
 the module's own command and refuses when the server's text runs it (`Cmd_FromServer ()`); nothing runs until it is used.
+
+The first module's renderer part adds post passes (`ref_gl/kppost.h`) in `Startup`: `example_tint`, a view pass that swaps
+red and blue; `example_frame`, a screen pass that darkens the pixels within 4 of the window's edge by half (its first value)
+and multiplies the others by `pics/gen_panel.tga`, an image of the replay tests' content it names; `example_broken`, a
+screen pass whose text does not compile; and three passes the renderer refuses (none, an unknown stage, no `PassDrawing`).
+After each start of the renderer it prints `downstream: example r_pass refused 3`, and `r_pass view` and `r_pass screen` the
+first time each pass draws. `downstream.renderer` requires those lines after each start, upstream's line `post pass
+example_broken: its program did not build; removed` once for each start, and the restart scene's second frame (after the
+video restart) to match `example.refhash`: the view's colours swapped, the 2D caption not, and the screen pass over all
+of it. While that file has no frame the picture is reported as not blessed yet, and the test does not fail on it.
+
+To bless the picture, look at the shot of a passing run (`kpshot_2.tga` in the test's output folder,
+`<build>/tests/downstream/out/renderer`), then run the test's command (`ctest -R downstream.renderer -N -V` prints it)
+with `--bless` added: it writes `example.refhash` when the calls and the pass lines hold.
+
+Each time a renderer is loaded, the first module's engine part makes a 2 by 1 picture from pixels with
+`re.RegisterImageRGBA` ("example/made.tga") where the renderer offers the slot (within `re.size`, not NULL), and prints
+`downstream: example image made`, `image refused` when the slot returns NULL, or `image not offered`.
+`downstream.engine_gl` requires `made` after each `RendererLoaded`, and `downstream.engine` `not offered`: the null
+renderer does not offer the slot.
 
 The renderer parts and the client's calls are not run on Linux: `kpreplay` is Windows only, and the Linux test is a
 dedicated server. Without `KP_MESA_DIR` the renderer parts' `AssetSourcesChanged` and the order between the two
