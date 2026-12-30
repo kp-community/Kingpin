@@ -400,7 +400,7 @@ static void Step (int pm_type, int value0)
 
 // StateGet and StateSet with these arguments must both answer status, and leave every slot's record and StateGet's
 // outputs as they were
-static void Refused (int status, int client, qboolean getmode, int setmode, qboolean words, int count)
+static void Refused (int status, int client, qboolean pass_mode, int setmode, qboolean pass_words, int count)
 {
 	const kp_move_draft1_t	*t = Table ();
 	int32_t		buf[KP_MOVE_STATE_WORDS + 1], mode = -7;
@@ -410,9 +410,9 @@ static void Refused (int status, int client, qboolean getmode, int setmode, qboo
 	memcpy (before, fake_state, sizeof(before));
 	for (i = 0; i < KP_MOVE_STATE_WORDS + 1; i++)
 		buf[i] = -7;
-	TEST_CHECK (t->StateGet (client, getmode ? &mode : NULL, words ? buf : NULL, count) == status);
+	TEST_CHECK (t->StateGet (client, pass_mode ? &mode : NULL, pass_words ? buf : NULL, count) == status);
 	TEST_CHECK (mode == -7 && buf[0] == -7 && buf[KP_MOVE_STATE_WORDS] == -7);
-	TEST_CHECK (t->StateSet (client, setmode, words ? buf : NULL, count) == status);
+	TEST_CHECK (t->StateSet (client, setmode, pass_words ? buf : NULL, count) == status);
 	TEST_CHECK (!memcmp (before, fake_state, sizeof(before)));
 	TEST_MSG ("status %d: client %d, count %d", status, client, count);
 }

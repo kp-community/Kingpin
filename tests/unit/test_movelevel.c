@@ -223,7 +223,7 @@ static qboolean Is_Native (pmstepfn_t move)
 	return Same_Step (&a, &b) && !memcmp (&state, &before, sizeof(state));
 }
 
-// the server's step for the wide Pmove of a player it does not watch, as a step function
+// the server's step for WidePmove of a player it does not watch, as a step function
 static void Server_Step (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	Movelevel_ServerStep (pm, step, state, NULL);
@@ -428,7 +428,7 @@ static void test_failed_step (void)
 
 // ---- a wide step ----
 
-// the server's step for the wide Pmove: PM_Step without a module, the module's with one, on the 32-bit position and
+// the server's step for WidePmove: PM_Step without a module, the module's with one, on the 32-bit position and
 // velocity; a failed one holds them as they were
 static void test_wide_step (void)
 {
