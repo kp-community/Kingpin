@@ -760,7 +760,8 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 // the brush models
 trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
 
-// each entity's own shape (game/kp_entity_shape.h): the store (sv_shapes.c) and what collides with it (sv_world.c)
+// each entity's own shape (the shape calls of game/kp_entity.h): the store (sv_shapes.c) and what collides with it
+// (sv_world.c)
 void SV_EntityShapesClear (void);		// no entity has a shape (SV_ClearWorld: a level starts, a game is loaded)
 void SV_EntityShapeExpire (void);		// after the game's frame: an entity not in use has no shape
 void SV_SetEntityShape (int number, const cmentshape_t *shape);	// a checked record; kind NONE clears; no relink

@@ -42,10 +42,11 @@ See the GNU General Public License for more details.
 game_export_t			*ge;
 static game_export_t	test_ge;
 static edict_t			*test_edicts;		// MAX_EDICTS of them
+static qboolean			test_running;		// SV_GameLoaded
 
 qboolean SV_GameLoaded (void)
 {
-	return ge != NULL;
+	return ge && test_running;
 }
 
 // a game of num_edicts edicts, every one in use but TEST_UNUSED, with no direction
@@ -65,6 +66,7 @@ static void Start (int num_edicts)
 	test_ge.num_edicts = num_edicts;
 	test_ge.max_edicts = MAX_EDICTS;
 	ge = &test_ge;
+	test_running = true;
 	SV_EntityDirectionBegin ();
 }
 
@@ -104,7 +106,11 @@ static void test_statuses (void)
 		Check ((int)i, false, 0, 0);
 	TEST_CHECK (SV_DirectionSet (2, 30, 10) == KP_ENTITY_OK);
 	Check (2, true, 10, 30);
-	test_ge.edicts = NULL;		// no game running: no edicts
+	test_running = false;		// no game running, as during a cinematic
+	TEST_CHECK (SV_DirectionSet (2, 0, 0) == KP_ENTITY_BAD_ENTITY);
+	TEST_CHECK (SV_DirectionClear (2) == KP_ENTITY_BAD_ENTITY);
+	test_running = true;
+	test_ge.edicts = NULL;		// a game without edicts
 	TEST_CHECK (SV_DirectionSet (2, 0, 0) == KP_ENTITY_BAD_ENTITY);
 	TEST_CHECK (SV_DirectionClear (2) == KP_ENTITY_BAD_ENTITY);
 	ge = NULL;

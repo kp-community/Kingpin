@@ -36,10 +36,10 @@ set_tests_properties(server.diff PROPERTIES LABELS "server;generated;selftest" T
 execute_process(COMMAND ${_svplay} scenario --names OUTPUT_VARIABLE _scenarios COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/svscenes.py")
 string(REPLACE "\n" ";" _scenarios "${_scenarios}")
-# the KPNP scenarios, and those of wide movement and wide tables (a level only KPNP clients can play, or a server that cannot serve one
-# for want of KPNP), need a build with libkpnp (cmake/kpnp.cmake)
+# the KPNP scenarios, those of wide movement and wide tables (a level only KPNP clients can play, or a server that cannot serve one
+# for want of KPNP) and those of an entity's own shape that play a KPNP client need a build with libkpnp (cmake/kpnp.cmake)
 if(NOT KP_KPNP_DIR)
-	list(FILTER _scenarios EXCLUDE REGEX "^(kpnp|wide|tables)_")
+	list(FILTER _scenarios EXCLUDE REGEX "^((kpnp|wide|tables)_|entity_shape(_p32|_antilag.*)?$)")
 endif()
 foreach(_scenario IN LISTS _scenarios)
 	if(_scenario)
