@@ -186,7 +186,7 @@ double	refclock;			// seconds, full precision
 int		refclock_game;		// refclock is the game time
 float	framerate;			// frames per second
 image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tga)
-static qboolean	r_picture_finished = true;	// the frame's picture is complete: nothing more is drawn into it before the swap
+static qboolean	r_picture_finished = true;	// R_FinishPicture has run for this frame; true between frames too
 
 // gl_fog (the user's switch) and the map overlay's fog key ("off" turns the fog off while that map is loaded)
 qboolean R_FogOn (void)
@@ -1851,10 +1851,10 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	{
 		r_turbsin[index] *= 0.5;
 	}
+	r_picture_finished = true;		// no frame is open: a screenshot now reads the picture as it is
 
 	// the problem reports first, so a failure further on is recorded
 	CR_Start ();
-	r_picture_finished = true;		// a screenshot before the first frame draws nothing into a picture outside a frame
 	ri.Con_Printf (PRINT_ALL, "ref_gl: %s\n", CR_BuildString ());
 
 	Draw_GetPalette ();
@@ -2238,7 +2238,7 @@ GetRefAPI
 
 void R_FinishPicture (void)
 {
-	kppostframe_t	screen = { KP_POST_SCREEN };
+	kppostframe_t	screen = { .stage = KP_POST_SCREEN };
 
 	if (r_picture_finished)
 		return;
@@ -2256,6 +2256,7 @@ void R_FinishPicture (void)
 void R_EndFrame (void)
 {
 	R_FinishPicture ();
+	GLQ_Flush ();		// what was drawn after the picture was finished, or outside a frame
 	glimp->EndFrame ();
 }
 

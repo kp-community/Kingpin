@@ -22,7 +22,7 @@ See the GNU General Public License for more details.
 #define MAX_HANDLES		8192
 #define PALETTE_SIZE	768
 #define MAX_QUAD_VERTS	65536		// the most q2d lines one Draw2DQuads takes
-#define MAX_RGBA_SIDE	4096		// the widest and tallest RegisterImageRGBA whose rgba lines the replay reads
+#define MAX_RGBA_SIDE	4096		// the widest and tallest image an rgba line can belong to
 
 typedef struct
 {
@@ -53,7 +53,7 @@ static particle_t		*ps, *wps;
 static lightpaint_t		*lps;
 static r2dvert_t		*quad_verts;	// the q2d lines read since the last Draw2DQuads
 static int				num_quad_verts;
-static byte				*rgba_pixels;	// the rgba lines read since the last RegisterImageRGBA, MAX_RGBA_SIDE * 4 bytes a row
+static byte				*rgba_pixels;	// the rgba lines read since the last RegisterImageRGBA, row after row
 static int				rgba_rows, rgba_row_bytes;	// how many rows came, and the bytes of each
 static void				*ents_block;	// --guard: the entities' pages
 
@@ -310,8 +310,16 @@ static void ReadRgbaRow (const char *line)
 		printf ("line %d: rgba row %d of %d bytes does not fit the image\n", rec_line + 1, row, bytes);
 		return;
 	}
-	if (!rgba_pixels && !(rgba_pixels = malloc ((size_t)MAX_RGBA_SIDE * MAX_RGBA_SIDE * 4)))
-		return;
+	if (row >= rgba_rows)
+	{
+		byte	*grown = realloc (rgba_pixels, (size_t)(row + 1) * bytes);
+
+		if (!grown)
+			return;
+		rgba_pixels = grown;
+		memset (rgba_pixels + (size_t)rgba_rows * bytes, 0, (size_t)(row + 1 - rgba_rows) * bytes);
+		rgba_rows = row + 1;
+	}
 	for (k = 0; k < bytes; k++)
 	{
 		char	h[3] = { hex[2 * k], hex[2 * k + 1], 0 };
@@ -319,8 +327,6 @@ static void ReadRgbaRow (const char *line)
 		rgba_pixels[(size_t)row * bytes + k] = (byte)strtoul (h, NULL, 16);
 	}
 	rgba_row_bytes = bytes;
-	if (row >= rgba_rows)
-		rgba_rows = row + 1;
 }
 
 static void ReadFrameData (const char *l)
@@ -359,21 +365,22 @@ static void ReadFrameData (const char *l)
 
 static void Register (rr_type_t type, void *p, const call_t *c)
 {
-	int	h;
+	const char	*name = Arg (c, 2) ? Arg (c, 2) : "null";
+	int			h;
 
 	if (!c->result || !strcmp (c->result, "error"))
 		return;
 	if (!strcmp (c->result, "0"))
 	{
 		if (p)
-			Rec_Mismatch ("%s \"%s\": a handle, recorded NULL", c->name, Arg (c, 2));
+			Rec_Mismatch ("%s \"%s\": a handle, recorded NULL", c->name, name);
 		return;
 	}
 	h = atoi (c->result + 1);
 	if (h > 0 && h < MAX_HANDLES)
 		(type == RR_MODEL ? models : images)[h] = p;
 	if (!p)
-		Rec_Mismatch ("%s \"%s\": NULL, recorded %s", c->name, Arg (c, 2), c->result);
+		Rec_Mismatch ("%s \"%s\": NULL, recorded %s", c->name, name, c->result);
 }
 
 static void Init (const call_t *c)
@@ -670,17 +677,25 @@ static void Draw2DQuads (const call_t *c)
 }
 
 // "RegisterImageRGBA <name> <width> <height> <flags> [null] -> <handle>" with the rgba lines read before it (null: rgba
-// NULL). A size the lines cannot hold is passed with no pixels behind it, for the renderer to refuse before reading
+// NULL). A call whose lines do not hold its size is made only when it was refused (-> 0), with no pixels behind it: the
+// renderer must refuse it before reading
 static void RegisterImageRGBA (const call_t *c)
 {
 	static byte	none[4];
 	int			w = IArg (c, 3), h = IArg (c, 4);
-	const byte	*rgba = rgba_pixels ? rgba_pixels : none;
+	const byte	*rgba = rgba_pixels;
+	qboolean	held = w > 0 && h > 0 && rgba_rows == h && rgba_row_bytes == w * 4;
 
 	if (c->arrow > 6 && !Arg (c, 6))
 		rgba = NULL;
-	else if (w > 0 && h > 0 && w <= MAX_RGBA_SIDE && h <= MAX_RGBA_SIDE && (rgba_rows != h || rgba_row_bytes != w * 4))
+	else if (!held && c->result && !strcmp (c->result, "0"))
+		rgba = none;
+	else if (!held)
+	{
 		Rec_Mismatch ("RegisterImageRGBA %d x %d: %d rgba lines of %d bytes", w, h, rgba_rows, rgba_row_bytes);
+		rgba_rows = rgba_row_bytes = 0;
+		return;
+	}
 	if (re.RegisterImageRGBA)
 		Register (RR_IMAGE, re.RegisterImageRGBA (Arg (c, 2), w, h, rgba, UArg (c, 5)), c);
 	rgba_rows = rgba_row_bytes = 0;

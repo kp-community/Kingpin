@@ -19,8 +19,8 @@ See the GNU General Public License for more details.
  * Stages: a pass runs in one of two.
  *   KP_POST_VIEW    over the view of a scene with a world, once the renderer has drawn it, its bloom and its screen
  *                   blend (the tints for damage, water and fire) included, before anything is drawn in two dimensions.
- *                   Not for a scene drawn without a world (RDF_NOWORLDMODEL: the player model in the menus). The area
- *                   is the view's rectangle, cut to the window.
+ *                   Not for a scene drawn without a world (RDF_NOWORLDMODEL, RDF_NOWORLDMODELALPHA: the player model in
+ *                   the menus, the models of the inventory). The area is the view's rectangle, cut to the window.
  *   KP_POST_SCREEN  over the whole window once a frame, after everything the frame drew (the view, the HUD, the menus,
  *                   the console, a cinematic), before the picture is read for a screenshot or shown.
  * Neither stage runs while the renderer draws in stereo or into the front buffer.

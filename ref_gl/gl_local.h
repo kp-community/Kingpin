@@ -61,7 +61,7 @@ float	frand (void);				// 0 to 1
 #include "qgl.h"
 
 #include "ref_version.h"
-#include "kppost.h"		// the renderer's extension points: a module's renderer part includes them through this header
+#include "kppost.h"		// post passes: a module's renderer part gets them through this header
 
 // up / down
 #define	PITCH	0
@@ -132,7 +132,7 @@ typedef struct image_s
 	struct image_s	*tint;				// pictures: the cached brightness copy used by Draw_PicColor (freed with this image), or NULL
 	struct image_s	*tint_of;			// a brightness copy: the picture it was made from
 	qboolean	pending;				// r_async: the file is being loaded on the loader thread; texnum is the missing-texture picture's, width and height are the file's
-	qboolean	from_pixels;			// made by RegisterImageRGBA: called again with the name, it is made again in place
+	qboolean	from_pixels;			// made by RegisterImageRGBA, not loaded from a file: the same name may be made again
 } image_t;
 
 #define		MAX_GLTEXTURES	1024
@@ -847,7 +847,7 @@ typedef struct
 
 	int     prev_mode;
 
-	int	currenttextures[8];	// the texture on each unit as GL_Bind and GL_BindUnit left it (GLP_TEXTURE_UNITS); -1: unknown
+	int	currenttextures[8];	// the texture bound on each unit (one for each of GLP_TEXTURE_UNITS); -1: unknown
 	int currenttmu;
 
 	float camera_separation;

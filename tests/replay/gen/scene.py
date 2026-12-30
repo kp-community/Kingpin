@@ -289,6 +289,9 @@ class Scene:
         then the call; name or rgba None is sent as NULL. made: the renderer returns an image (a new handle), or NULL"""
         if rgba is not None:
             row = width * 4
+            if rgba and len(rgba) != row * height:
+                msg = f"image_rgba {name}: {len(rgba)} bytes of pixels for {width} x {height}"
+                raise ValueError(msg)
             for k in range(len(rgba) // row if row > 0 else 0):
                 self.line(f"rgba {k} {rgba[k * row : (k + 1) * row].hex()}")
         args = f"{q(name) if name is not None else 'null'} {width} {height} {flags}" + (" null" if rgba is None else "")

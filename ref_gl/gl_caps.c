@@ -172,9 +172,9 @@ static int GLC_GetInt (GLenum pname, int fallback)
 
 #define LOAD(var, name)	do { *(void **) &(var) = QGL_GetProcAddress (name); if (!(var)) missing++; } while (0)
 
-// Clears the errors earlier calls left (a core context refuses glGetString (GL_EXTENSIONS)), so GLC_Init's checks see
-// only their own. Stops after 16, because a lost context reports an error for ever.
-static void GLC_ClearErrors (void)
+// Clears the errors earlier calls left, so the checks that follow see only their own. Stops after 16, because a lost
+// context reports an error for ever.
+void GLC_ClearErrors (void)
 {
 	int i;
 
@@ -208,7 +208,7 @@ static int GLC_LoadFramebufferEntryPoints (void)
 	*(void **) &qglFramebufferParameteri = QGL_GetProcAddress ("glFramebufferParameteri");
 	if (GLC_Extension ("GL_ARB_sample_locations"))
 		*(void **) &qglFramebufferSampleLocationsfv = QGL_GetProcAddress ("glFramebufferSampleLocationsfvARB");
-	else if (GLC_Extension ("GL_NV_sample_locations"))
+	if (!qglFramebufferSampleLocationsfv && GLC_Extension ("GL_NV_sample_locations"))
 		*(void **) &qglFramebufferSampleLocationsfv = QGL_GetProcAddress ("glFramebufferSampleLocationsfvNV");
 	glcaps.sample_locations = qglFramebufferParameteri && qglFramebufferSampleLocationsfv;
 	return missing;

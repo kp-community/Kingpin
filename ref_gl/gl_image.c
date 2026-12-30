@@ -1358,7 +1358,7 @@ This is also used as an entry point for the generated r_notexture
 static image_t	*gl_upload_into;		// the image the next GL_NewImage fills in, once (a pending one that has loaded), else a free one
 
 // the first unused slot of gltextures (numgltextures when all below it are used); -1 when there is no room
-static int GL_FreeSlot (void)
+static int GL_FindFreeSlot (void)
 {
 	int		slot;
 
@@ -1368,8 +1368,20 @@ static int GL_FreeSlot (void)
 	return numgltextures < MAX_GLTEXTURES ? numgltextures : -1;
 }
 
-// the image a new upload fills in (gl_upload_into, else a free slot), named and typed; caller is the function named in
-// an error
+// a free slot of gltextures, counted in numgltextures; ends the game when there is none
+static int GL_TakeSlot (void)
+{
+	int		slot = GL_FindFreeSlot ();
+
+	if (slot < 0)
+		ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
+	if (slot == numgltextures)
+		numgltextures++;
+	return slot;
+}
+
+// names and types the image a new upload fills in: gl_upload_into when it is set, else a free slot.
+// caller is the function name an error message gives
 static image_t *GL_NewImage (char *caller, char *name, int width, int height, imagetype_t type)
 {
 	image_t	*image;
@@ -1381,13 +1393,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 		gl_upload_into = NULL;
 	}
 	else
-	{
-		slot = GL_FreeSlot ();
-		if (slot < 0)
-			ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
-		if (slot == numgltextures)
-			numgltextures++;
-	}
+		slot = GL_TakeSlot ();
 	image = &gltextures[slot];
 
 	if (strlen (name) >= sizeof(image->name))
@@ -2185,17 +2191,7 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 		}
 	}
 
-	// a free image_t (as GL_LoadPic)
-	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
-		if (!image->texnum)
-			break;
-	if (i == numgltextures)
-	{
-		if (numgltextures == MAX_GLTEXTURES)
-			ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
-		numgltextures++;
-	}
-	image = &gltextures[i];
+	image = &gltextures[GL_TakeSlot ()];
 	memset (image, 0, sizeof(*image));
 	strcpy (image->name, name);
 	image->registration_sequence = registration_sequence;
@@ -2372,6 +2368,19 @@ Finds or loads the given image
 ===============
 */
 static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec);
+
+// the image stored under the lower-case name (a pbr upload of the same file is a different image), or NULL
+static image_t *GL_ImageNamed (const char *name)
+{
+	image_t	*image;
+	int		slot;
+
+	for (slot = 0, image = gltextures ; slot < numgltextures ; slot++, image++)
+		if (!image->pbr && !strcmp (name, image->name))
+			return image;
+	return NULL;
+}
+
 static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, int spec, rm_propset_t *props);
 static image_t *GL_FindImageSpec (char *name, imagetype_t type, int spec)
 {
@@ -2414,7 +2423,7 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec)
 {
 	image_t			*image;
 	gl_imgjob_t		*job;
-	int				slot, namelen;
+	int				namelen;
 
 	if (!name)
 		return NULL;
@@ -2428,14 +2437,11 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec)
 	// images are registered under the lower-case name
 	kp_strlwr (name);
 
-	// look for it (a pbr upload of the same file is a different image)
-	for (slot = 0, image = gltextures ; slot < numgltextures ; slot++, image++)
+	image = GL_ImageNamed (name);
+	if (image)
 	{
-		if (!image->pbr && !strcmp (name, image->name))
-		{
-			image->registration_sequence = registration_sequence;
-			return image;
-		}
+		image->registration_sequence = registration_sequence;
+		return image;
 	}
 
 	GL_LoadRelease ();
@@ -2795,7 +2801,7 @@ allocated or uploaded, and a bad one is refused with one developer line
 ================
 */
 
-// Why the name cannot key an image (NULL when it can); key gets it lower-cased, as GL_FindImage keys images
+// the reason the name cannot be an image's name, or NULL. key receives the name in lower case, as images are stored
 static const char *GL_PixelsNameRefusal (const char *name, char *key)
 {
 	const char	*end;
@@ -2812,40 +2818,39 @@ static const char *GL_PixelsNameRefusal (const char *name, char *key)
 	return NULL;
 }
 
-// Why the pixels cannot be uploaded (NULL when they can): a side past GL_DecodedCap would end the game in the upload
-static const char *GL_PixelsSizeRefusal (int width, int height, const unsigned char *rgba, unsigned flags)
+// the reason the pixels, the size or the flags are refused, or NULL. A side above GL_DecodedCap is refused here
+// because the upload would end the game with an error
+static const char *GL_PixelsDataRefusal (int width, int height, const unsigned char *rgba, unsigned flags)
 {
 	int		cap = GL_DecodedCap ();
 
 	if (!rgba)
 		return "no pixels";
 	if (width < 1 || height < 1 || width > cap || height > cap)
-		return "a side is outside 1 to the largest texture";
+		return "the width or height is under 1 or over the largest texture";
 	if (flags & ~(unsigned)(RIMG_SKIN | RIMG_REPEAT))
 		return "an unknown flag";
 	return NULL;
 }
 
-// Why no image can take the name key (NULL when one can). *remade gets the image made from pixels that already has
-// the name, to be made again in place; NULL means a new image
+// the reason no image can take the name, or NULL. *remade is set to the image made from pixels that already has
+// the name, which is made again in place, or to NULL for a new image
 static const char *GL_PixelsSlotRefusal (const char *key, image_t **remade)
 {
-	image_t	*image;
-	int		i;
+	image_t	*image = GL_ImageNamed (key);
 
 	*remade = NULL;
-	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
-		if (!image->pbr && !strcmp (key, image->name))
-		{
-			if (!image->from_pixels)
-				return "an image loaded from a file has the name";
-			*remade = image;
-			return NULL;
-		}
-	return GL_FreeSlot () < 0 ? "MAX_GLTEXTURES images are loaded" : NULL;
+	if (image && !image->from_pixels)
+		return "an image loaded from a file has the name";
+	if (image)
+	{
+		*remade = image;
+		return NULL;
+	}
+	return GL_FindFreeSlot () < 0 ? "MAX_GLTEXTURES images are loaded" : NULL;
 }
 
-// the wrap mode the caller asked for on the image's texture: repeated, else its edge texels
+// sets the wrap mode of the image's texture: repeat with RIMG_REPEAT, else clamp to the edge
 static void GL_PixelsWrap (const image_t *image, unsigned flags)
 {
 	int		wrap = flags & RIMG_REPEAT ? GL_REPEAT : GLC_CLAMP_TO_EDGE;
@@ -2863,13 +2868,13 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 
 	refusal = GL_PixelsNameRefusal (name, key);
 	if (!refusal)
-		refusal = GL_PixelsSizeRefusal (width, height, rgba, flags);
+		refusal = GL_PixelsDataRefusal (width, height, rgba, flags);
 	if (!refusal)
 		refusal = GL_PixelsSlotRefusal (key, &image);
 	if (!refusal)
 	{
-		// the upload writes into the pixels it is given, so it gets a copy, kept where a file's pixels are kept while
-		// they load: an error in the upload leaves it for the next load to free
+		// the upload changes the pixels it is given, so it gets a copy. The copy is held in gl_load_res, which the next
+		// load frees if an error ends this upload
 		GL_LoadRelease ();
 		gl_load_res.pixels = malloc ((size_t)width * height * 4);
 		if (!gl_load_res.pixels)
@@ -2885,6 +2890,7 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 	memcpy (gl_load_res.pixels, rgba, (size_t)width * height * 4);
 	if (image && image->tint)
 		GL_FreeImage (image->tint);		// the old picture's brightness copy
+	GL_UploadClear ();
 	gl_upload_into = image;
 	image = GL_LoadDecoded (key, gl_load_res.pixels, width, height, width, height, flags & RIMG_SKIN ? it_skin : it_pic);
 	GL_FreeResult (&gl_load_res);

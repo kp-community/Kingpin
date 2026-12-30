@@ -12,16 +12,11 @@
 # See the GNU General Public License for more details.
 
 from gen.scene import Scene
-from scenes.common import EYE, caption, room, scene
+from scenes.common import EYE, RIMG_REPEAT, caption, quarters, room, scene
 
-RIMG_REPEAT = 2
 CLAMPED, REPEATED = "/scene/clamped.tga", "/scene/repeated.tga"
-
-
-def quarters(n: int) -> bytes:
-    """n x n pixels in four squares: red top left, green top right, blue bottom left, white bottom right"""
-    colours = (b"\xe0\x20\x20\xff", b"\x20\xc0\x20\xff", b"\x20\x40\xe0\xff", b"\xff\xff\xff\xff")
-    return b"".join(colours[(y * 2 // n) * 2 + x * 2 // n] for y in range(n) for x in range(n))
+# red top left, green top right, blue bottom left, white bottom right
+COLOURS = (b"\xe0\x20\x20\xff", b"\x20\xc0\x20\xff", b"\x20\x40\xe0\xff", b"\xff\xff\xff\xff")
 
 
 @scene("picture", [1])
@@ -31,7 +26,7 @@ def image_rgba_repeat(s: Scene) -> None:
     box on the left starts at the screen's corner: one copy of the picture, then its edge texels stretched to the
     right (green, white) and downwards (blue, white). The box on the right repeats the picture across it"""
     room(s)
-    s.image_rgba(CLAMPED[1:], 16, 16, quarters(16))
-    s.image_rgba(REPEATED[1:], 16, 16, quarters(16), RIMG_REPEAT)
+    s.image_rgba(CLAMPED[1:], 16, 16, quarters(16, COLOURS))
+    s.image_rgba(REPEATED[1:], 16, 16, quarters(16, COLOURS), RIMG_REPEAT)
     calls = [f'DrawTileClear 0 0 288 192 "{CLAMPED}"', f'DrawTileClear 320 0 320 192 "{REPEATED}"']
     s.frame(EYE, twod=[*calls, *caption("left: edges (no flag); right: RIMG_REPEAT", bottom=True)])

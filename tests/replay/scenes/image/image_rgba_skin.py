@@ -12,23 +12,19 @@
 # See the GNU General Public License for more details.
 
 from gen.scene import Entity, Scene
-from scenes.common import EYE, caption, room, scene
+from scenes.common import EYE, RIMG_SKIN, caption, quarters, room, scene
 
-RIMG_SKIN = 1
-
-
-def quarters(n: int) -> bytes:
-    """n x n pixels in four squares: orange top left, purple top right, cyan bottom left, white bottom right"""
-    colours = (b"\xf0\x80\x10\xff", b"\x80\x20\xc0\xff", b"\x10\xc0\xd0\xff", b"\xff\xff\xff\xff")
-    return b"".join(colours[(y * 2 // n) * 2 + x * 2 // n] for y in range(n) for x in range(n))
+# orange top left, purple top right, cyan bottom left, white bottom right
+COLOURS = (b"\xf0\x80\x10\xff", b"\x80\x20\xc0\xff", b"\x10\xc0\xd0\xff", b"\xff\xff\xff\xff")
 
 
 @scene("picture", [2])
 def image_rgba_skin(s: Scene) -> None:
-    """a 32 x 32 skin made from pixels with RIMG_SKIN (mipmapped, filtered as a model skin), set as the skin of the
-    box on the left; the box on the right has its own skin from its file"""
+    """a 32 x 32 skin made from pixels with RIMG_SKIN: mipmapped, filtered and brightened as a skin file (intensity
+    makes the orange quarter yellow where the light is full), set as the skin of the box on the left; the box on the
+    right has its own skin from its file"""
     (box,), _ = room(s, models=["models/gen/box.md2"])
-    skin = s.image_rgba("scene/skin.tga", 32, 32, quarters(32), RIMG_SKIN)
+    skin = s.image_rgba("scene/skin.tga", 32, 32, quarters(32, COLOURS), RIMG_SKIN)
     e: list[Entity] = [
         {"model": box, "origin": (180, 150, 0), "skin": skin},
         {"model": box, "origin": (180, 100, 0)},

@@ -469,7 +469,7 @@ static int		fx_prog_built[4], fx_prog_ok[4];
 static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4], fx_prog_vp[4], fx_prog_soft[4], fx_prog_far[4];
 
 /*
- * S8: the scene depth for soft effects. Once per frame, before the first effect path draws, when an effect of the install has `soft`:
+ * The scene depth for soft effects. Once per frame, before the first effect path draws, when an effect of the install has `soft`:
  * glBlitFramebuffer of the view rectangle's depth from the window (multisampled or not) into a depth texture of an FBO. If the blit
  * is refused (GL error), soft effects are drawn hard and the console says so once. While gl_ztrick is set there is no copy and soft
  * effects are drawn hard: eyez expects the depth range 0..1, which R_Clear then halves and reverses.

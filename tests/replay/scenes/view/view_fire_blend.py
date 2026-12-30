@@ -18,7 +18,8 @@ from scenes.common import EYE, caption, scene
 @scene("picture", [1, 2])
 def view_fire_blend(s: Scene) -> None:
     """a burning blend (1, 0.6, 0.1, 0.3) draws the fire overlay (sprites/firescreen.tga, which SetEnvironmentMap
-    loads) over the view in place of the tint, its window of the picture moved at random each frame"""
+    loads) over the view in place of the tint, its window of the picture moved at random each frame: the pictures hold
+    while nothing drawn before the overlay in the scene takes another random number"""
     s.begin("gen_rooms")
     s.sky("gen")
     s.x("SetEnvironmentMap 0 0,0,0 0 0,0,0")

@@ -12,14 +12,9 @@
 # See the GNU General Public License for more details.
 
 from gen.scene import Scene
-from scenes.common import EYE, caption, room, scene
+from scenes.common import EYE, RIMG_SKIN, caption, room, scene, solid
 
-RIMG_SKIN = 1
 SKIN, PIC = "/scene/reg_skin.tga", "/scene/reg_pic.tga"
-
-
-def solid(w: int, h: int, rgba: bytes) -> bytes:
-    return rgba * (w * h)
 
 
 @scene("picture", "marked")

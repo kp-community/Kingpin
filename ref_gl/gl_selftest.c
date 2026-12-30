@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
  * redraws) and its three pixels are checked; so are those of one textured quad drawn through the queue with a base
  * program, and one pixel drawn with each alpha test of GLE_AlphaTest. The other triangles are drawn with the colour mask
  * off. Everything else the test changes is restored, then checked against what was saved: current program, array /
- * element buffer bindings, generic attribute enables, the legacy attribute state it pushed, and the error flag. Run
+ * element buffer bindings, generic attribute enables, the legacy attribute state it pushed, and the error flag. Two 4 x 4 render targets are made, cleared, copied and drawn into, then freed. Run
  * between frames, from the console.
  */
 #include "gl_local.h"
@@ -303,7 +303,7 @@ static void SelfTest_AlphaTest (void)
 	State_Restore (&saved);
 }
 
-#define ST_TARGET	4		// the test targets' width and height
+#define ST_TARGET_SIZE	4		// the test targets' width and height
 
 // each pixel's texture coordinates as its red and green
 
@@ -315,42 +315,46 @@ static void Target_Clear (const gltarget_t *t, const float *rgba)
 	qglClear (GL_COLOR_BUFFER_BIT);
 }
 
+// reads t's pixels into px; t stays bound for reading
 static void Target_Read (const gltarget_t *t, byte *px)
 {
 	GLT_Bind (GLC_READ_FRAMEBUFFER, t->fbo);
-	memset (px, 0, ST_TARGET * ST_TARGET * 4);
-	qglReadPixels (0, 0, ST_TARGET, ST_TARGET, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	memset (px, 0, ST_TARGET_SIZE * ST_TARGET_SIZE * 4);
+	qglReadPixels (0, 0, ST_TARGET_SIZE, ST_TARGET_SIZE, GL_RGBA, GL_UNSIGNED_BYTE, px);
 }
 
 // whether the pixel at x, y of a target read back is near rgba
 static int Target_PixelIs (const byte *px, int x, int y, const float *rgba)
 {
-	const byte *p = px + 4 * (y * ST_TARGET + x);
+	const byte *p = px + 4 * (y * ST_TARGET_SIZE + x);
 
 	return Pixel_Near (p[0], rgba[0]) && Pixel_Near (p[1], rgba[1]) && Pixel_Near (p[2], rgba[2]) && Pixel_Near (p[3], rgba[3]);
 }
 
-// a cleared red and read back; b cleared blue, and a's middle 2 x 2 copied into it: red there, blue around it
+// a cleared red and read back; b cleared blue, and a's middle 2 x 2 copied into it: red there, blue around it. Before
+// the copy b is bound for reading and a for drawing, so the copy must put both bindings back
 static void Target_ClearAndCopy (const gltarget_t *a, const gltarget_t *b)
 {
 	static const float red[4] = { 1, 0, 0, 1 }, blue[4] = { 0, 0, 1, 1 };
-	byte px[ST_TARGET * ST_TARGET * 4];
+	byte px[ST_TARGET_SIZE * ST_TARGET_SIZE * 4];
 	int x, y, cleared = 1, copied = 1;
 
 	GLT_PlainState ();
 	Target_Clear (a, red);
 	Target_Read (a, px);
-	for (y = 0; y < ST_TARGET; y++)
-		for (x = 0; x < ST_TARGET; x++)
+	for (y = 0; y < ST_TARGET_SIZE; y++)
+		for (x = 0; x < ST_TARGET_SIZE; x++)
 			cleared &= Target_PixelIs (px, x, y, red);
 	Step ("a target cleared and read back", cleared);
 	Target_Clear (b, blue);
+	GLT_Bind (GLC_READ_FRAMEBUFFER, b->fbo);
+	GLT_Bind (GLC_DRAW_FRAMEBUFFER, a->fbo);
 	GLT_Copy (a->fbo, b->fbo, 1, 1, 2, 2);
 	Step ("GLT_Copy: the bindings as they were", GetI (GLC_READ_FRAMEBUFFER_BINDING) == (int) b->fbo
-		&& GetI (GLC_DRAW_FRAMEBUFFER_BINDING) == (int) b->fbo);
+		&& GetI (GLC_DRAW_FRAMEBUFFER_BINDING) == (int) a->fbo && GLT_DrawBound () == a->fbo);
 	Target_Read (b, px);
-	for (y = 0; y < ST_TARGET; y++)
-		for (x = 0; x < ST_TARGET; x++)
+	for (y = 0; y < ST_TARGET_SIZE; y++)
+		for (x = 0; x < ST_TARGET_SIZE; x++)
 			copied &= Target_PixelIs (px, x, y, x >= 1 && x < 3 && y >= 1 && y < 3 ? red : blue);
 	Step ("GLT_Copy: the rectangle, at the same place", copied);
 }
@@ -360,7 +364,7 @@ static void Target_ClearAndCopy (const gltarget_t *a, const gltarget_t *b)
 static void Target_DrawCoords (const gltarget_t *t)
 {
 	glprog_t prog;
-	byte px[ST_TARGET * ST_TARGET * 4];
+	byte px[ST_TARGET_SIZE * ST_TARGET_SIZE * 4];
 	int x, y, ok = 1;
 
 	if (!GLP_Build330 (&prog, "selftest_target", glsl_selftest_target_vert, glsl_selftest_target_frag, ""))
@@ -369,17 +373,18 @@ static void Target_DrawCoords (const gltarget_t *t)
 		return;
 	}
 	GLT_Bind (GLC_FRAMEBUFFER, t->fbo);
-	GLF_SetViewport (0, 0, ST_TARGET, ST_TARGET);
+	GLF_SetViewport (0, 0, ST_TARGET_SIZE, ST_TARGET_SIZE);
 	GLT_PlainState ();
 	GLP_Use (&prog);
+	Step ("drawn outside a legacy bracket", GLV_LegacyDepth () == 0);
 	GLT_DrawFullScreen ();
 	Step ("GLT_DrawBound is GL's draw framebuffer", GLT_DrawBound () == t->fbo
 		&& GetI (GLC_DRAW_FRAMEBUFFER_BINDING) == (int) t->fbo);
 	Target_Read (t, px);
-	for (y = 0; y < ST_TARGET; y++)
-		for (x = 0; x < ST_TARGET; x++)
+	for (y = 0; y < ST_TARGET_SIZE; y++)
+		for (x = 0; x < ST_TARGET_SIZE; x++)
 		{
-			const float st[4] = { (x + 0.5f) / ST_TARGET, (y + 0.5f) / ST_TARGET, 0, 1 };
+			const float st[4] = { (x + 0.5f) / ST_TARGET_SIZE, (y + 0.5f) / ST_TARGET_SIZE, 0, 1 };
 
 			ok &= Target_PixelIs (px, x, y, st);
 		}
@@ -396,32 +401,37 @@ static void SelfTest_Target (void)
 	float clear[4];
 	int made, draw = GetI (GLC_DRAW_FRAMEBUFFER_BINDING), read = GetI (GLC_READ_FRAMEBUFFER_BINDING);
 	int unit5 = gl_state.currenttextures[5];
+	unsigned a_texture;
 
 	State_Save (&saved);
 	qglGetFloatv (GL_COLOR_CLEAR_VALUE, clear);
-	Step ("GLT_Make refuses a target 0 pixels wide", !GLT_Make (&a, 0, ST_TARGET, GLC_RGBA8, GL_NEAREST) && !a.fbo);
-	made = GLT_Make (&a, ST_TARGET, ST_TARGET, GLC_RGBA8, GL_NEAREST);
-	made = GLT_Make (&b, ST_TARGET, ST_TARGET, GLC_RGBA8, GL_NEAREST) && made;
+	Step ("GLT_Make refuses a target 0 pixels wide", !GLT_Make (&a, 0, ST_TARGET_SIZE, GLC_RGBA8, GL_NEAREST) && !a.fbo);
+	made = GLT_Make (&a, ST_TARGET_SIZE, ST_TARGET_SIZE, GLC_RGBA8, GL_NEAREST);
+	made = GLT_Make (&b, ST_TARGET_SIZE, ST_TARGET_SIZE, GLC_RGBA8, GL_NEAREST) && made;
 	Step ("GLT_Make (4 x 4 GLC_RGBA8), bindings kept", made && GetI (GLC_DRAW_FRAMEBUFFER_BINDING) == draw
 		&& GetI (GLC_READ_FRAMEBUFFER_BINDING) == read && GLT_DrawBound () == (unsigned) draw);
 	if (made)
 	{
 		Target_ClearAndCopy (&a, &b);
-		Target_DrawCoords (&b);
 		GL_BindUnit (5, (int) a.texture);
 		Step ("GL_BindUnit on unit 5", GetI (GLC_ACTIVE_TEXTURE) == GLC_TEXTURE0 + 5
 			&& GetI (GL_TEXTURE_BINDING_2D) == (int) a.texture);
+		Target_DrawCoords (&b);
 	}
+	a_texture = a.texture;
 	GLT_Free (&a);
 	GLT_Free (&b);
+	Step ("freed: the window bound, unit 5 forgotten", !a.fbo && !b.fbo && GLT_DrawBound () == 0
+		&& GetI (GLC_DRAW_FRAMEBUFFER_BINDING) == 0 && GetI (GLC_READ_FRAMEBUFFER_BINDING) == 0
+		&& (!a_texture || gl_state.currenttextures[5] != (int) a_texture));
+	GLT_Bind (GLC_READ_FRAMEBUFFER, (unsigned) read);
+	GLT_Bind (GLC_DRAW_FRAMEBUFFER, (unsigned) draw);
 	if (unit5 >= 0)
 		GL_BindUnit (5, unit5);
 	GL_SelectUnit0 ();
 	qglClearColor (clear[0], clear[1], clear[2], clear[3]);
 	State_Restore (&saved);
-	Step ("freed: the window bound, unit 0 active", !a.fbo && !b.fbo && GLT_DrawBound () == 0
-		&& GetI (GLC_DRAW_FRAMEBUFFER_BINDING) == 0 && GetI (GLC_READ_FRAMEBUFFER_BINDING) == 0
-		&& GetI (GLC_ACTIVE_TEXTURE) == GLC_TEXTURE0);
+	Step ("unit 0 active", GetI (GLC_ACTIVE_TEXTURE) == GLC_TEXTURE0);
 	Step ("no GL error", qglGetError () == GL_NO_ERROR);
 }
 

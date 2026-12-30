@@ -137,8 +137,8 @@ typedef struct {
 	int      max_elements_vertices, max_elements_indices;
 	float    max_anisotropy;					// GL_EXT_texture_filter_anisotropic: GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 0 = absent
 	qboolean shader_fma;						// the driver lists GL_ARB_gpu_shader5, so programs can use fma (GLP_FmaDefines)
-	qboolean sample_locations;					// glFramebufferParameteri and glFramebufferSampleLocationsfv (ARB or NV) were loaded:
-												// GL 4.3 or ARB_framebuffer_no_attachments, and ARB or NV_sample_locations
+	qboolean sample_locations;					// a framebuffer's sample positions can be set: qglFramebufferParameteri and
+												// qglFramebufferSampleLocationsfv are loaded
 } glcaps_t;
 
 extern glcaps_t glcaps;
@@ -148,6 +148,7 @@ void     GLC_Shutdown (void);					// R_Shutdown, context still current: frees bu
 qboolean GLC_OkForGpuPath (void);				// glcaps.gpu_ok: R_Init refuses to start the renderer without it
 qboolean GLC_IsCoreProfile (void);			// glcaps.core_profile: the context has no fixed-function GL (KP_GL_CHECKS builds can ask for one)
 void     GLC_Print (void);						// capabilities to the console
+void     GLC_ClearErrors (void);				// clears pending GL errors (at most 16: a lost context reports one for ever)
 const char *GLC_RequirementText (void);			// "OpenGL 3.3 with GLSL 3.30 is required; driver reports OpenGL a.b, GLSL c.d" (static buffer)
 // what gates an optional feature (never "the entry point is not NULL": some drivers return a stub for any name; qgl.h)
 qboolean GLC_Version (int major, int minor);		// the context is OpenGL major.minor or later (false before GLC_Init)
@@ -177,11 +178,10 @@ extern void   (APIENTRY *qglGenVertexArrays) (GLsizei, GLuint *);
 extern void   (APIENTRY *qglDeleteVertexArrays) (GLsizei, const GLuint *);
 extern void   (APIENTRY *qglBindVertexArray) (GLuint);
 
-/* the framebuffer entry points: the first thirteen are part of the floor (a missing one refuses the driver, as every
-   entry point above); the last two only with sample_locations */
+/* framebuffers: part of the floor, except the last two, which are NULL without glcaps.sample_locations */
 extern void   (APIENTRY *qglGenFramebuffers) (GLsizei, GLuint *);
 extern void   (APIENTRY *qglDeleteFramebuffers) (GLsizei, const GLuint *);
-extern void   (APIENTRY *qglBindFramebuffer) (GLenum, GLuint);			// only GLT_Bind calls it
+extern void   (APIENTRY *qglBindFramebuffer) (GLenum, GLuint);			// only gl_target.c calls it
 extern void   (APIENTRY *qglFramebufferTexture2D) (GLenum, GLenum, GLenum, GLuint, GLint);
 extern void   (APIENTRY *qglFramebufferRenderbuffer) (GLenum, GLenum, GLenum, GLuint);
 extern GLenum (APIENTRY *qglCheckFramebufferStatus) (GLenum);
@@ -338,16 +338,18 @@ typedef struct {
 
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter);
 								// a colour texture clamped to its edges, and its framebuffer; false, with nothing made and
-								// the GL error cleared, when GL refuses (the caller says why)
+								// the GL error cleared, when GL refuses (the caller says why). Texture unit 0 is left
+								// active, holding what it held
 void     GLT_Free (gltarget_t *t);						// t zeroed; a zeroed t is ignored
 void     GLT_Bind (GLenum which, unsigned fbo);		// GLC_FRAMEBUFFER, GLC_READ_FRAMEBUFFER or GLC_DRAW_FRAMEBUFFER; 0 the
 														// window. Flushes the queue first when the draw framebuffer changes
 unsigned GLT_DrawBound (void);							// the draw framebuffer as GLT_Bind left it
 void     GLT_Copy (unsigned from, unsigned to, int x, int y, int width, int height);
 								// the colour of that rectangle, at the same place in both (so a multisampled window is
-								// resolved); flushes the queue first; the draw and read bindings are as they were after it
-void     GLT_PlainState (void);	// depth test, blending, culling, scissor and the alpha test off, every colour channel
-								// written: the state of a full-screen draw that replaces the picture
+								// resolved); flushes the queue first; the draw and read bindings are as they were after it.
+								// The scissor test must be off
+void     GLT_PlainState (void);	// flushes the queue, then depth test, blending, culling, scissor and the alpha test off,
+								// every colour channel written: the state of a full-screen draw that replaces the picture
 void     GLT_DrawFullScreen (void);	// draws two triangles covering the viewport with the bound program: clip-space x, y
 									// in attribute 0, 0 to 1 from the bottom left in kp_TexCoord0
 void     GLT_Shutdown (void);		// frees the full-screen buffer; the window is bound

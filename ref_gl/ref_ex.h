@@ -171,7 +171,8 @@ typedef struct
 #define R2D_CHAR_ITALIC			0x00000001	// slanted: the character's top edge is moved right by a quarter of its height
 
 // RegisterImageRGBA flags
-#define RIMG_SKIN				0x00000001	// mipmapped and filtered as a model skin; otherwise as a 2D picture
+#define RIMG_SKIN				0x00000001	// mipmapped, filtered and brightened as a model skin's file (intensity,
+												// gl_picmip); otherwise as a 2D picture
 #define RIMG_REPEAT				0x00000002	// the image repeats beyond its edges; otherwise its edge texels
 
 typedef struct refexport_s
@@ -229,6 +230,7 @@ typedef struct refexport_s
 	// no joins when a model is named twice or is the asked model, or when the points of the body's models together pass 32768
 	int		(*ModelPosePoints) (const rpose_query_t *query, rpose_points_t *out);
 	// Makes an image from pixels: rgba is width x height x 4 bytes, rows from the top; the renderer keeps none of it.
+	// The pixels are colours: the texture brightness settings apply to them as to a file of the same kind.
 	// name is the image's key (5 to MAX_QPATH - 1 characters, never opened as a file): RegisterSkin, DrawPic with "/"
 	// before it and a post pass find it as any image. Called again with the name, it remakes the image under the same
 	// handle. Freed by FreeImages; with RIMG_SKIN also by a registration that does not touch it. NULL, with one

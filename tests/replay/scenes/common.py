@@ -138,6 +138,20 @@ def quads(name: str | None, verts: Sequence[Vert2D], flags: int = 0) -> list[str
     return [*lines, f"Draw2DQuads {q(name) if name else 'null'} {len(verts) // 4} {flags}"]
 
 
+# RegisterImageRGBA's flags (ref_ex.h)
+RIMG_SKIN, RIMG_REPEAT = 1, 2
+
+
+def solid(w: int, h: int, rgba: bytes) -> bytes:
+    """w x h pixels of one colour, for RegisterImageRGBA"""
+    return rgba * (w * h)
+
+
+def quarters(n: int, colours: Sequence[bytes]) -> bytes:
+    """n x n pixels in four squares of the four colours: top left, top right, bottom left, bottom right"""
+    return b"".join(colours[(y * 2 // n) * 2 + x * 2 // n] for y in range(n) for x in range(n))
+
+
 def caption(text: str, *, bottom: bool = False) -> list[str]:
     """what to look for in the picture: the console font's characters centred on a dark band at the top of the screen
     (or at the bottom, for the 2D scenes), drawn after the view"""

@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_target.c: render targets (a colour texture and the framebuffer that draws into it), the one framebuffer binding,
+ * gl_target.c: render targets (a colour texture and the framebuffer that draws into it), the framebuffer binding cache,
  * the copy between framebuffers and the full-screen draw (gl_core.h, "render targets").
  */
 #include "gl_local.h"
@@ -40,14 +40,7 @@ static const glvformat_t glt_screen_format = {
 	glt_screen_attrs, sizeof (glt_screen_attrs) / sizeof (glt_screen_attrs[0]), sizeof (glt_screen_verts[0])
 };
 
-static void GLT_ClearErrors (void)
-{
-	while (qglGetError () != GL_NO_ERROR)
-		;
-}
-
-// The target's texture, uninitialised, bound on unit 0 while it is set up; unit 0 then holds what it held before and
-// stays active.
+// Makes t's texture, its pixels not set. Texture unit 0 is left active and holds the texture it held before.
 static void GLT_MakeTexture (gltarget_t *t, GLenum internal_format, GLenum filter)
 {
 	GLenum	type = internal_format == GLC_RGBA16F ? GLC_HALF_FLOAT : GL_UNSIGNED_BYTE;
@@ -65,18 +58,16 @@ static void GLT_MakeTexture (gltarget_t *t, GLenum internal_format, GLenum filte
 	GL_BindUnit (0, before);
 }
 
-// Whatever t held is overwritten, as GLB_CreateStatic does with its buffer: free a made target first.
+// t need not be zeroed. A target already made in t is not freed: free it first.
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter)
 {
 	unsigned	draw = glt_draw;
 	qboolean	complete;
 
-	if (!t)
-		return false;
 	memset (t, 0, sizeof (*t));
 	if (width < 1 || height < 1)
 		return false;
-	GLT_ClearErrors ();			// an earlier error must not be taken for this one
+	GLC_ClearErrors ();			// an earlier error must not be taken for this one
 	t->width = width;
 	t->height = height;
 	GLT_MakeTexture (t, internal_format, filter);
@@ -88,18 +79,17 @@ qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format,
 	if (qglGetError () == GL_NO_ERROR && complete)
 		return true;
 	GLT_Free (t);
-	GLT_ClearErrors ();
+	GLC_ClearErrors ();
 	return false;
 }
 
 void GLT_Free (gltarget_t *t)
 {
-	if (!t || (!t->fbo && !t->texture))
+	if (!t->fbo && !t->texture)
 		return;
+	GLQ_Flush ();		// queued quads may draw into the target or sample its texture
 	if (t->fbo)
 	{
-		if (glt_draw == t->fbo)
-			GLQ_Flush ();		// what is queued was meant for this target
 		qglDeleteFramebuffers (1, &t->fbo);
 		// GL binds the window in place of a deleted framebuffer
 		if (glt_draw == t->fbo)
@@ -112,20 +102,20 @@ void GLT_Free (gltarget_t *t)
 	memset (t, 0, sizeof (*t));
 }
 
-// A target other than the three is ignored, as is a bind that changes nothing.
+// Does nothing when the binding is already fbo, or when which is not one of the three framebuffer targets.
 void GLT_Bind (GLenum which, unsigned fbo)
 {
-	qboolean	read = which == GLC_FRAMEBUFFER || which == GLC_READ_FRAMEBUFFER;
-	qboolean	draw = which == GLC_FRAMEBUFFER || which == GLC_DRAW_FRAMEBUFFER;
+	qboolean	sets_read = which == GLC_FRAMEBUFFER || which == GLC_READ_FRAMEBUFFER;
+	qboolean	sets_draw = which == GLC_FRAMEBUFFER || which == GLC_DRAW_FRAMEBUFFER;
 
-	if ((!read || glt_read == fbo) && (!draw || glt_draw == fbo))
+	if ((!sets_read || glt_read == fbo) && (!sets_draw || glt_draw == fbo))
 		return;
-	if (draw && glt_draw != fbo)
+	if (sets_draw && glt_draw != fbo)
 		GLQ_Flush ();
 	qglBindFramebuffer (which, fbo);
-	if (read)
+	if (sets_read)
 		glt_read = fbo;
-	if (draw)
+	if (sets_draw)
 		glt_draw = fbo;
 }
 
@@ -148,9 +138,10 @@ void GLT_Copy (unsigned from, unsigned to, int x, int y, int width, int height)
 	GLT_Bind (GLC_DRAW_FRAMEBUFFER, draw);
 }
 
-// The enables go straight to GL: no cache in the layer keeps them.
+// Nothing in the layer caches these enables, so they are set in GL each time.
 void GLT_PlainState (void)
 {
+	GLQ_Flush ();
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_BLEND);
 	qglDisable (GL_CULL_FACE);
@@ -168,7 +159,7 @@ void GLT_DrawFullScreen (void)
 	GLV_Draw (GL_TRIANGLES, 6, 0, NULL, 0);
 }
 
-// Binds the window directly, not through GLT_Bind, so GL and the binding cache agree whatever the cache held.
+// Binds the window without asking the cache, which may still name a framebuffer deleted elsewhere.
 void GLT_Shutdown (void)
 {
 	GLB_Free (&glt_screen);

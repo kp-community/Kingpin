@@ -569,6 +569,7 @@ static void POST_EmisColor (const float *rgb)
 	GLP_Set3fv (&post.emis, post.emis_col, c);
 }
 
+// one polygon of an emissive surface, with the program and colour POST_EmisColor set
 static void POST_EmisPolygon (const glpoly_t *p)
 {
 	int		k;
@@ -923,7 +924,7 @@ static void POST_Composite (void)
 // this view's area for the view passes; false for a scene without a world
 static qboolean POST_ViewFrame (kppostframe_t *view)
 {
-	if (!r_worldmodel || (r_newrefdef.rdflags & RDF_NOWORLDMODEL))
+	if (!r_worldmodel || (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA)))
 		return false;
 	view->stage = KP_POST_VIEW;
 	view->x = r_newrefdef.x;

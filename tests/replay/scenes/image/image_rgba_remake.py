@@ -17,7 +17,7 @@ from scenes.common import EYE, caption, room, scene
 NAME = "/scene/remade.tga"
 
 
-def checker(w: int, h: int, a: bytes, b: bytes, cell: int) -> bytes:
+def checker_bytes(w: int, h: int, a: bytes, b: bytes, cell: int) -> bytes:
     """w x h pixels in squares of cell pixels, a at the top left"""
     return b"".join(a if (x // cell + y // cell) % 2 == 0 else b for y in range(h) for x in range(w))
 
@@ -35,7 +35,7 @@ def image_rgba_remake(s: Scene) -> None:
     stripes, and DrawPicColor (the picture's brightness tinted green: dark and light green) shows stripes, not the
     checker, as its copy is made again"""
     (box,), _ = room(s, models=["models/gen/box.md2"])
-    first = s.image_rgba(NAME[1:], 32, 32, checker(32, 32, b"\x90\x10\x10\xff", b"\xff\xff\xff\xff", 8))
+    first = s.image_rgba(NAME[1:], 32, 32, checker_bytes(32, 32, b"\x90\x10\x10\xff", b"\xff\xff\xff\xff", 8))
     ents: list[Entity] = [{"model": box, "origin": (180, 128, 0), "skin": first}]
     draws = [
         f'DrawPic 20 20 "{NAME}"',
