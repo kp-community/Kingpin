@@ -93,8 +93,12 @@ list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 add_executable(kphost
 	main.c client.c frameevents.c screenlayers.c posetest.c clrec.c net_queue.c ref_null.c ${_null_anim} snd_null.c sys_host.c ${_host_sys} ../game/game.c ../replay/refrec.c
 	../replay/rrfields.c ../server/svrec.c ../server/gitrace.c ../loaders/engine.c ../loaders/assets.c ../loaders/cmapcase.c ../loaders/cmquery.c ../loaders/manifest.c ../loaders/sound.c ${_engine})
-# compiled as the engine is: its definitions, its generated headers and hidden symbols
-target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+# kphost's release, in place of qcommon/qcommon.h's, so that nothing kphost records follows the real release. It has
+# the form of a real one because a game library may read the userinfo "ver" (major * 100 + minor).
+# tests/server/svplay.py reads it from this line
+set(KP_TEST_RELEASE "1.99.0")
+# compiled as the engine is: its definitions (with that release), its generated headers and hidden symbols
+target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS> KP_RELEASE="${KP_TEST_RELEASE}")
 target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
 add_dependencies(kphost kp_buildid)
 # the WebAssembly runtime of the movement modules, as in the engine

@@ -49,8 +49,9 @@ CID = re.compile(r"^client_connect .*\bcid=([0-9a-f]{8})\b")  # a KPNP accepting
 
 
 def release_version() -> str:
-    """the version cvar's first word for this tree's KP_RELEASE (qcommon/qcommon.h): 1.23 for 1.23.0"""
-    m = re.search(r'#define\s+KP_RELEASE\s+"(\d+)\.(\d+)', (play.REPO / "qcommon" / "qcommon.h").read_text())
+    """the version cvar's first word for the release kphost is built with (KP_TEST_RELEASE, tests/host/CMakeLists.txt):
+    1.99 for 1.99.0"""
+    m = re.search(r'set\(KP_TEST_RELEASE "(\d+)\.(\d+)', (play.REPO / "tests" / "host" / "CMakeLists.txt").read_text())
     return f"{int(m[1])}.{int(m[2]):02d}" if m else "?"
 
 
