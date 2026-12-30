@@ -3958,9 +3958,9 @@ DIR_PROBE = (
     "clear_unused 1",
     "clear_ok 0",
 )
-# the entity class's fields under the project's prefix on a level whose game looked the entity table up, in the
+# the entity class's fields under the project's prefix on a level whose game looked the entity extension up, in the
 # server's order, each with its declaration
-ENTITY_FIELD_FORMS = (
+ENTITY_FIELD_DECLARATIONS = (
     ("KP_direction.y", "0.3.16"),
     ("KP_direction.x", "0.3.16"),
     ("KP_direction.set", "0.0.0"),
@@ -3969,7 +3969,8 @@ ENTITY_FIELD_FORMS = (
     ("KP_part_layout", "0.0.0"),
 )
 ENTITY_FIELDS = " ".join(
-    f"end-{len(ENTITY_FIELD_FORMS) - i}={name}:{form}" for i, (name, form) in enumerate(ENTITY_FIELD_FORMS)
+    f"end-{len(ENTITY_FIELD_DECLARATIONS) - i}={name}:{declaration}"
+    for i, (name, declaration) in enumerate(ENTITY_FIELD_DECLARATIONS)
 )
 DIR_STEP = 360 / 65536  # an angle of 16 bits
 
@@ -4378,7 +4379,7 @@ def shape_lag_shot(
     yaw: float = 90,
     shape: bool = True,
 ) -> Scenario:
-    """kpnp_antilag_hit's shot on a level whose game looked the entity table up; with shape, the target is turned by
+    """kpnp_antilag_hit's shot on a level whose game looked the entity extension up; with shape, the target is turned by
     SHAPE_ROLLED and given its own box (-16 -16 -24 to 16 16 48, its mins..maxs) as a shape from the frame the game
     freezes it: lying on its side, it covers x from 48 behind its origin to 24 ahead, z 16 each way"""
     s = lag_shot(f, 200, seen=seen, now=now, shooter=shooter, yaw=yaw, options=("kpnp",))
@@ -4427,7 +4428,7 @@ def entity_shape_antilag_inside() -> Scenario:
 
 @scenario
 def entity_shape_antilag_none() -> Scenario:
-    """kpnp_antilag_hit's shot on a level whose game looked the entity table up and gave the target no shape: the
+    """kpnp_antilag_hit's shot on a level whose game looked the entity extension up and gave the target no shape: the
     server puts the target back as it does without the table, and the shot hits as it does there."""
     s = shape_lag_shot(entity_shape_antilag_none, shape=False)
     s.expect_con("shot 1 2 ")

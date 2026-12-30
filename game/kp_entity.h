@@ -34,8 +34,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // How the table grows (KP-RFC 0002, Section 4.2). The table begins with size, the number of bytes of it the server
 // fills. New calls are added at the end, under the same name; a call is never removed, moved or given other arguments,
-// statuses or meaning, and a record a call reads or fills never changes its layout (a call that needs another record
-// is a new call). So:
+// statuses or meaning, and a record a call reads or fills never changes its size or where its members lie (a call that
+// needs another record is a new call). So:
 //  - a call is there when KP_ENTITY_HAS (table, Call) is true (table not NULL), and then its pointer is not NULL. Test
 //    once, after GetExtension, for each call the library uses; never read a call that is not there, and never compare
 //    size with a fixed number;
@@ -63,17 +63,17 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // after the frames that settle a level as it starts or loads. So a library that frees an entity and uses its number
 // again before the next check clears or sets that number's direction, shape and layout number itself.
 //
-// KPNP fields. Each group below names fields the server sends to KPNP clients. The server declares them on each level
-// whose classes it declares after the library's first lookup of the name since the library was loaded (a lookup in a
-// level's SpawnEntities counts for that level), so a library that uses the extension asks in SetGameExtensions or
-// Init. The calls answer as below on any level; on a level that does not declare a group's fields, what its calls give
-// reaches no client. Which groups' fields a server declares, and in what order, is the server's choice (KP-RFC 0003,
-// Section 7.2): this server declares every group's, in the order of the groups below, after the entity class's other
-// fields (other extensions' fields may follow them). A receiver finds a field by its name, never by its place. A
-// field's name fixes what it means (KP-RFC 0003, Section 7.4): a change to a field's meaning takes a new name, and how
-// it is coded is its declaration's. KPNP demos carry the fields; protocol 32 clients (Kingpin 1.21's among them) never
-// see them. Using the extension never makes a level one beyond protocol 32 (KP-RFC 0003, Sections 2 and 7.1): a level
-// that is open without it is open with it.
+// KPNP fields. Each group below names fields the server sends to KPNP clients. The server declares them on a level only
+// when the library has looked the extension's name up before the server declares that level's classes: at any time
+// since the library was loaded, the level's own SpawnEntities included. So a library that uses the extension asks in
+// SetGameExtensions or Init. The calls answer as below on any level; on a level that does not declare a group's fields,
+// what its calls give reaches no client. Which groups' fields a server declares, and in what order, is the server's
+// choice (KP-RFC 0003, Section 7.2): this server declares every group's, in the order of the groups below, after the
+// entity class's other fields (other extensions' fields may follow them). A receiver finds a field by its name, never
+// by its place. A field's name fixes what it means (KP-RFC 0003, Section 7.4): a change to a field's meaning takes a
+// new name, and a field's declaration says how it is coded. KPNP demos carry the fields; protocol 32 clients (Kingpin
+// 1.21's among them) never see them. Using the extension never makes a level one beyond protocol 32 (KP-RFC 0003,
+// Sections 2 and 7.1): a level that is open without it is open with it.
 //
 // ---- Direction ----
 //
@@ -420,8 +420,8 @@ typedef struct kp_entity_draft1_s
 #define KP_ENTITY_HAS(table, call) \
 	((table)->size >= (int32_t)(offsetof (kp_entity_draft1_t, call) + sizeof ((table)->call)))
 
-// compile-time checks of the layout, which 32-bit and 64-bit platforms share but for the size of a pointer: size takes
-// the room of one pointer, and each call one more
+// compile-time checks of where the table's members lie, the same on 32-bit and 64-bit platforms but for the size of a
+// pointer: size takes the room of one pointer, and each call one more
 #define KP_ENTITY_CHECK(name, cond)	typedef char kp_entity_check_##name[(cond) ? 1 : -1]
 
 KP_ENTITY_CHECK (table_direction_set, offsetof (kp_entity_draft1_t, DirectionSet) == sizeof(void *));

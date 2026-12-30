@@ -181,8 +181,8 @@ qboolean SV_ExtensionRequested (const char *name)
 ===============
 SV_LibraryEntity
 
-The edict of a good entity as game/kp_entity.h defines it ("Terms"), the check every entity call makes first;
-NULL for any other number, and while no game is running.
+The edict of entity when it is a good entity as game/kp_entity.h defines one ("Terms"), else NULL (also while no game
+is running). Each call of the entity extension that names an entity checks it with this first.
 ===============
 */
 edict_t *SV_LibraryEntity (int32_t entity)
