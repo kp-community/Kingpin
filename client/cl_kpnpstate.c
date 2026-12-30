@@ -117,8 +117,8 @@ static cl_move_t KS_Movement (const kpnp_client_event *ev)
 
 	if ((!strcmp (name, MOVELEVEL_PMOVE) && !id.n) || !strcmp (name, MOVELEVEL_MODULE))
 		return CL_MOVE_CLASSIC;
-	if ((!strcmp (name, MOVELEVEL_PMOVE_WIDE) && id.n == sizeof(NETKPNP_EXT_MOVEWIDE) - 1
-		&& !memcmp (id.p, NETKPNP_EXT_MOVEWIDE, id.n)) || !strcmp (name, MOVELEVEL_MODULE_WIDE))
+	if ((!strcmp (name, MOVELEVEL_PMOVE_WIDE) && id.n == sizeof(NETKPNP_EXT_MOVE_WIDE) - 1
+		&& !memcmp (id.p, NETKPNP_EXT_MOVE_WIDE, id.n)) || !strcmp (name, MOVELEVEL_MODULE_WIDE))
 		return CL_MOVE_WIDE;
 	return CL_MOVE_NONE;
 }

@@ -30,27 +30,27 @@ See the GNU General Public License for more details.
 
 // the extension a client must offer to play a wide level (game/kp_move.h); also the identity of the movement
 // kp.pmove.wide (qcommon/movelevel.h)
-#define	NETKPNP_EXT_MOVEWIDE	"KP_DRAFT_MOVE_WIDE_1"
+#define	NETKPNP_EXT_MOVE_WIDE	"KP_DRAFT_MOVE_WIDE_1"
 // the extension under which a server offers its movement module and a client fetches it (qcommon/movelevel.h)
 #define	NETKPNP_EXT_MOVECODE	"KP_DRAFT_MOVECODE_1"
 // the extension a client takes up when it runs movement modules that declare their movement types and a state record
 // (qcommon/kpmovecode.h); a server whose module declares them admits no other remote client
-#define	NETKPNP_EXT_MOVEMODES	"KP_DRAFT_MOVE_MODES_1"
+#define	NETKPNP_EXT_MOVE_MODES	"KP_DRAFT_MOVE_MODES_1"
 // the extension a client takes up when its engine answers a movement module's kp_trace_oriented (qcommon/kpmovecode.h);
 // a server whose module imports that call admits no other remote client
-#define	NETKPNP_EXT_MOVEORIENTED	"KP_DRAFT_MOVE_ORIENTED_1"
+#define	NETKPNP_EXT_MOVE_ORIENTED	"KP_DRAFT_MOVE_ORIENTED_1"
 // the extension a client takes up when its engine answers a movement module's kp_trace_sphere (qcommon/kpmovecode.h); a
 // server whose module imports that call admits no other remote client
-#define	NETKPNP_EXT_MOVESPHERE	"KP_DRAFT_MOVE_SPHERE_1"
+#define	NETKPNP_EXT_MOVE_SPHERE	"KP_DRAFT_MOVE_SPHERE_1"
 
 // the offers Netkpnp_Extensions takes, as flags
-#define	NETKPNP_OFFER_MOVECODE	1		// NETKPNP_EXT_MOVECODE
-#define	NETKPNP_OFFER_MODES		2		// NETKPNP_EXT_MOVEMODES, with NETKPNP_OFFER_MOVECODE
-#define	NETKPNP_OFFER_ORIENTED	4		// NETKPNP_EXT_MOVEORIENTED, with NETKPNP_OFFER_MOVECODE
-#define	NETKPNP_OFFER_SPHERE	8		// NETKPNP_EXT_MOVESPHERE, with NETKPNP_OFFER_MOVECODE
+#define	NETKPNP_OFFER_MOVECODE		1		// NETKPNP_EXT_MOVECODE
+#define	NETKPNP_OFFER_MOVE_MODES	2		// NETKPNP_EXT_MOVE_MODES, with NETKPNP_OFFER_MOVECODE
+#define	NETKPNP_OFFER_MOVE_ORIENTED	4		// NETKPNP_EXT_MOVE_ORIENTED, with NETKPNP_OFFER_MOVECODE
+#define	NETKPNP_OFFER_MOVE_SPHERE	8		// NETKPNP_EXT_MOVE_SPHERE, with NETKPNP_OFFER_MOVECODE
 // every offer of the movement modules this engine answers
-#define	NETKPNP_OFFER_MOVEMENT	(NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MODES | NETKPNP_OFFER_ORIENTED \
-	| NETKPNP_OFFER_SPHERE)
+#define	NETKPNP_OFFER_MOVE_ALL	(NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_MODES | NETKPNP_OFFER_MOVE_ORIENTED \
+	| NETKPNP_OFFER_MOVE_SPHERE)
 
 // the values of a HELLO both sides state as the defaults (4.5)
 #define	NETKPNP_MTU			1200
@@ -83,7 +83,7 @@ qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out);			// false for an address th
 void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
 void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
 
-// the extensions a side offers in its HELLO (4.7), *count of them, in this order: NETKPNP_EXT_MOVEWIDE always, then
+// the extensions a side offers in its HELLO (4.7), *count of them, in this order: NETKPNP_EXT_MOVE_WIDE always, then
 // each of the movement modules' whose NETKPNP_OFFER_* flags are set in offers. The list is good until the next call
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count);
 // whether the peer's HELLO names the extension name as active on the connection

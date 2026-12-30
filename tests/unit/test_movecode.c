@@ -1136,8 +1136,8 @@ static void test_run_argument_range (void)
 // The module's data is two copies of one record, built by Otrace_Module.
 #define OTRACE_AT		2048			// where the module's record is, unless a test moves it
 #define OTRACE_COPY		8192			// the copy of the record kept as it was
-#define OTRACE_QUERY	88				// offsetof (kpm_otrace_t, out)
-#define OTRACE_LEFT		65388			// the last place a record fits: 65536 - sizeof (kpm_otrace_t)
+#define OTRACE_QUERY	88				// offsetof (kpm_trace_oriented_t, out)
+#define OTRACE_LEFT		65388			// the last place a record fits: 65536 - sizeof (kpm_trace_oriented_t)
 
 // local 3 += the k-th word after the record at OTRACE_AT differs from the copy's
 #define OTRACE_AFTER(k) \
@@ -1180,11 +1180,12 @@ static const byte mod_otrace_head[] = {
 		CONST0, 0x20, 0x03, STORE (IO_OUT_WATERTYPE),
 		0x0B)) };
 
-_Static_assert (OTRACE_QUERY == offsetof (kpm_otrace_t, out) && OTRACE_LEFT + sizeof(kpm_otrace_t) == 65536,
+_Static_assert (OTRACE_QUERY == offsetof (kpm_trace_oriented_t, out)
+	&& OTRACE_LEFT + sizeof(kpm_trace_oriented_t) == 65536,
 	"the oriented trace test module's record");
 
 // the module with rec in its memory at at, and its copy at OTRACE_COPY, into data; the module's length
-static int Otrace_Module (byte *data, const kpm_otrace_t *rec, uint32_t at)
+static int Otrace_Module (byte *data, const kpm_trace_oriented_t *rec, uint32_t at)
 {
 	const uint32_t	places[2] = { at, OTRACE_COPY };
 	byte			*p = data + sizeof(mod_otrace_head);
@@ -1212,7 +1213,7 @@ static int Otrace_Module (byte *data, const kpm_otrace_t *rec, uint32_t at)
 }
 
 // the module with rec at at; the test stops when it does not open
-static movecode_t *Otrace_Open (const kpm_otrace_t *rec, uint32_t at)
+static movecode_t *Otrace_Open (const kpm_trace_oriented_t *rec, uint32_t at)
 {
 	byte		data[2048];
 	char		why[256] = "";
@@ -1223,13 +1224,13 @@ static movecode_t *Otrace_Open (const kpm_otrace_t *rec, uint32_t at)
 }
 
 // word i of the record's floats (start, end, mins, maxs, axes: 0 to 20) set to f
-static void Otrace_Set (kpm_otrace_t *rec, int i, float f)
+static void Otrace_Set (kpm_trace_oriented_t *rec, int i, float f)
 {
 	memcpy ((byte *)rec + 4 * i, &f, sizeof(f));
 }
 
 // a valid record: a box from (0, 0, 64) to (0, 0, -64), mins -16 -16 -24, maxs 16 16 32, the upright axes
-static void Otrace_Base (kpm_otrace_t *rec)
+static void Otrace_Base (kpm_trace_oriented_t *rec)
 {
 	static const float	values[21] = { 0, 0, 64, 0, 0, -64, -16, -16, -24, 16, 16, 32, 1, 0, 0, 0, 1, 0, 0, 0, 1 };
 	int					i;
@@ -1293,7 +1294,7 @@ static const pmworld_t	otw_world = { World_Oriented, 7 };
 
 // rec at at and the command pm: run in otw_world with the world fresh. expect NULL: the step runs and the world is
 // asked once; else it is refused with a reason that has expect, and the world is not asked
-static void Otrace_Try (const kpm_otrace_t *rec, uint32_t at, pmove_t *pm, const char *expect)
+static void Otrace_Try (const kpm_trace_oriented_t *rec, uint32_t at, pmove_t *pm, const char *expect)
 {
 	movecode_t	*m = Otrace_Open (rec, at);
 
@@ -1312,7 +1313,7 @@ static void Otrace_Try (const kpm_otrace_t *rec, uint32_t at, pmove_t *pm, const
 }
 
 // the same with the record in its usual place, of its size, and no trace before it
-static void Otrace_Plain (const kpm_otrace_t *rec, const char *expect)
+static void Otrace_Plain (const kpm_trace_oriented_t *rec, const char *expect)
 {
 	pmove_t		pm;
 
@@ -1340,9 +1341,9 @@ static qboolean Otrace_SameBits (const float *a, const float *b, int n)
 // world's, and its entity is a token the step can use as the ground
 static void test_run_otrace (void)
 {
-	kpm_otrace_t	rec;
-	movecode_t		*m;
-	pmove_t			pm;
+	kpm_trace_oriented_t	rec;
+	movecode_t				*m;
+	pmove_t					pm;
 
 	Otrace_Base (&rec);
 	rec.start[0] = 1.5f;
@@ -1397,18 +1398,18 @@ static void test_run_otrace (void)
 static void test_run_otrace_pair (void)
 {
 	static const struct { uint32_t offset; int length; const char *expect; } cases[] = {
-		{ OTRACE_AT, sizeof(kpm_otrace_t), NULL },
-		{ OTRACE_LEFT, sizeof(kpm_otrace_t), NULL },			// the last record that fits
-		{ OTRACE_LEFT + 1, sizeof(kpm_otrace_t), "kp_trace_oriented: a record of 148 bytes at 65389" },
-		{ 0xFFFFFFF0u, sizeof(kpm_otrace_t), "kp_trace_oriented: a record of " },	// wraps in 32 bits
-		{ 65536, sizeof(kpm_otrace_t), "kp_trace_oriented: a record of " },
-		{ OTRACE_AT, sizeof(kpm_otrace_t) - 1, "kp_trace_oriented: a record of 147 bytes at 2048" },
-		{ OTRACE_AT, sizeof(kpm_otrace_t) + 1, "kp_trace_oriented: a record of 149 bytes at 2048" },
+		{ OTRACE_AT, sizeof(kpm_trace_oriented_t), NULL },
+		{ OTRACE_LEFT, sizeof(kpm_trace_oriented_t), NULL },			// the last record that fits
+		{ OTRACE_LEFT + 1, sizeof(kpm_trace_oriented_t), "kp_trace_oriented: a record of 148 bytes at 65389" },
+		{ 0xFFFFFFF0u, sizeof(kpm_trace_oriented_t), "kp_trace_oriented: a record of " },	// wraps in 32 bits
+		{ 65536, sizeof(kpm_trace_oriented_t), "kp_trace_oriented: a record of " },
+		{ OTRACE_AT, sizeof(kpm_trace_oriented_t) - 1, "kp_trace_oriented: a record of 147 bytes at 2048" },
+		{ OTRACE_AT, sizeof(kpm_trace_oriented_t) + 1, "kp_trace_oriented: a record of 149 bytes at 2048" },
 		{ OTRACE_AT, 0, "kp_trace_oriented: a record of 0 bytes" },
 	};
-	kpm_otrace_t	rec;
-	pmove_t			pm;
-	int				i;
+	kpm_trace_oriented_t	rec;
+	pmove_t					pm;
+	int						i;
 
 	Otrace_Base (&rec);
 	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
@@ -1422,8 +1423,8 @@ static void test_run_otrace_pair (void)
 // the budget of tokens is shared with kp_trace: the last token is the oriented trace's, and one more traps
 static void test_run_otrace_tokens (void)
 {
-	kpm_otrace_t	rec;
-	pmove_t			pm;
+	kpm_trace_oriented_t	rec;
+	pmove_t					pm;
 
 	Otrace_Base (&rec);
 	Otrace_Pmove (&pm, OTRACE_AT, sizeof(rec), KPM_MAX_TOKENS - 1);
@@ -1447,7 +1448,7 @@ static const char *Otrace_Reason (int word)
 // a record with word i set to value: the step runs, or is refused with expect
 static void Otrace_Word (int i, float value, const char *expect)
 {
-	kpm_otrace_t	rec;
+	kpm_trace_oriented_t	rec;
 
 	Otrace_Base (&rec);
 	Otrace_Set (&rec, i, value);
@@ -1480,7 +1481,8 @@ static void test_run_otrace_ranges (void)
 
 // a step with the fault pair (a record with two faults, a pair, a number of traces before it, a world) is refused with
 // expect, the earlier check's reason, and the world is not asked
-static void Otrace_Fault (const kpm_otrace_t *rec, int length, int traces, const pmworld_t *world, const char *expect)
+static void Otrace_Fault (const kpm_trace_oriented_t *rec, int length, int traces, const pmworld_t *world,
+	const char *expect)
 {
 	movecode_t	*m = Otrace_Open (rec, OTRACE_AT);
 	pmove_t		pm;
@@ -1495,8 +1497,8 @@ static void Otrace_Fault (const kpm_otrace_t *rec, int length, int traces, const
 // two faults at once: the check that comes first in the header's order gives the reason
 static void test_run_otrace_check_order (void)
 {
-	const int		whole = sizeof(kpm_otrace_t);
-	kpm_otrace_t	rec;
+	const int				whole = sizeof(kpm_trace_oriented_t);
+	kpm_trace_oriented_t	rec;
 
 	Otrace_Base (&rec);
 	TEST_CASE ("no world and a wrong length");
@@ -1536,8 +1538,8 @@ static void test_run_otrace_check_order (void)
 // each min may equal its max, and is refused one float step above it
 static void test_run_otrace_order (void)
 {
-	kpm_otrace_t	rec;
-	int				i;
+	kpm_trace_oriented_t	rec;
+	int						i;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -1555,9 +1557,9 @@ static void test_run_otrace_order (void)
 // are accepted to KPM_AXIS_TOLERANCE and refused past it; a left-handed set is taken
 static void test_run_otrace_axes (void)
 {
-	const float		tol = KPM_AXIS_TOLERANCE;
-	const float		scale = 1.0f + 1.0f / 8192;		// its square is 1 + tol, less a rounding
-	kpm_otrace_t	rec;
+	const float				tol = KPM_AXIS_TOLERANCE;
+	const float				scale = 1.0f + 1.0f / 8192;		// its square is 1 + tol, less a rounding
+	kpm_trace_oriented_t	rec;
 
 	Otrace_Word (12, 2, REASON_AXES);
 	Otrace_Word (12, -2, REASON_AXES);
@@ -1598,9 +1600,9 @@ static void test_run_otrace_axes (void)
 // the world's answer a hit still runs
 static void test_run_otrace_mask (void)
 {
-	static const int	masks[] = { 0, -1, INT_MIN, 1 };
-	kpm_otrace_t		rec;
-	int					i;
+	static const int		masks[] = { 0, -1, INT_MIN, 1 };
+	kpm_trace_oriented_t	rec;
+	int						i;
 
 	for (i = 0; i < (int)(sizeof(masks) / sizeof(masks[0])); i++)
 	{
@@ -1615,7 +1617,7 @@ static void test_run_otrace_mask (void)
 static void test_run_otrace_no_world (void)
 {
 	static const pmworld_t	nocallback = { NULL, 3 };
-	kpm_otrace_t			rec;
+	kpm_trace_oriented_t	rec;
 	movecode_t				*m;
 	pmove_t					pm;
 
@@ -1661,7 +1663,7 @@ static movecode_t *Sphere_Open (void)
 }
 
 // a valid query: a sphere of radius 16 from (0, 0, 64) to (0, 0, -64)
-static void Sphere_Base (kpm_strace_t *rec)
+static void Sphere_Base (kpm_trace_sphere_t *rec)
 {
 	memset (rec, 0, sizeof(*rec));
 	rec->start[2] = 64;
@@ -1671,7 +1673,7 @@ static void Sphere_Base (kpm_strace_t *rec)
 }
 
 // word i of the record's floats (start, end, radius: 0 to 6) set to f
-static void Sphere_Set (kpm_strace_t *rec, int i, float f)
+static void Sphere_Set (kpm_trace_sphere_t *rec, int i, float f)
 {
 	memcpy ((byte *)rec + 4 * i, &f, sizeof(f));
 }
@@ -1720,7 +1722,7 @@ typedef struct
 } sprobe_t;
 
 // a step of the probe with rec and probe parameters p, the world fresh; returns the step's result
-static qboolean Sphere_Step (movecode_t *m, const kpm_strace_t *rec, const sprobe_t *p, sstep_t *s)
+static qboolean Sphere_Step (movecode_t *m, const kpm_trace_sphere_t *rec, const sprobe_t *p, sstep_t *s)
 {
 	memset (&sw, 0, sizeof(sw));
 	memset (&s->state, 0, sizeof(s->state));
@@ -1728,7 +1730,7 @@ static qboolean Sphere_Step (movecode_t *m, const kpm_strace_t *rec, const sprob
 	s->state.words[1] = (int)p->length;
 	s->state.words[2] = p->traces;
 	s->state.words[3] = p->calls;
-	memcpy (&s->state.words[SPROBE_QUERY], rec, offsetof (kpm_strace_t, out));
+	memcpy (&s->state.words[SPROBE_QUERY], rec, offsetof (kpm_trace_sphere_t, out));
 	Test_Pmove (&s->pm);
 	memset (&s->step, 0, sizeof(s->step));
 	s->why[0] = 0;
@@ -1738,7 +1740,7 @@ static qboolean Sphere_Step (movecode_t *m, const kpm_strace_t *rec, const sprob
 // runs Sphere_Step and checks the outcome: with expect non-NULL, the step must fail with expect (without asking the
 // world on a single call) and leave pm and the state record unchanged; with expect NULL, it runs and asks p->calls
 // times
-static void Sphere_Try (movecode_t *m, const kpm_strace_t *rec, const sprobe_t *p, const char *expect, sstep_t *s)
+static void Sphere_Try (movecode_t *m, const kpm_trace_sphere_t *rec, const sprobe_t *p, const char *expect, sstep_t *s)
 {
 	pmove_t		before;
 	pmstate_t	state;
@@ -1762,12 +1764,12 @@ static void Sphere_Try (movecode_t *m, const kpm_strace_t *rec, const sprobe_t *
 	state.words[1] = (int)p->length;
 	state.words[2] = p->traces;
 	state.words[3] = p->calls;
-	memcpy (&state.words[SPROBE_QUERY], rec, offsetof (kpm_strace_t, out));
+	memcpy (&state.words[SPROBE_QUERY], rec, offsetof (kpm_trace_sphere_t, out));
 	TEST_CHECK (!memcmp (state.words, s->state.words, sizeof(state.words)));
 }
 
 // the usual place and size, one call, no kp_trace before; the world sw_world
-static void Sphere_Plain (movecode_t *m, const kpm_strace_t *rec, const char *expect)
+static void Sphere_Plain (movecode_t *m, const kpm_trace_sphere_t *rec, const char *expect)
 {
 	static sstep_t	s;
 	const sprobe_t	p = { SPROBE_RECORD, sizeof(*rec), 0, 1, &sw_world };
@@ -1776,7 +1778,7 @@ static void Sphere_Plain (movecode_t *m, const kpm_strace_t *rec, const char *ex
 }
 
 // the record the module held after the step: the query, the answer and the four words after it
-static void Sphere_Held (const sstep_t *s, kpm_strace_t *rec, int *after)
+static void Sphere_Held (const sstep_t *s, kpm_trace_sphere_t *rec, int *after)
 {
 	memcpy (rec, &s->state.words[SPROBE_QUERY], sizeof(*rec));
 	memcpy (after, &s->state.words[SPROBE_QUERY + sizeof(*rec) / 4], SPROBE_AFTER * sizeof(*after));
@@ -1786,11 +1788,11 @@ static void Sphere_Held (const sstep_t *s, kpm_strace_t *rec, int *after)
 // the answer is the world's and its entity is a token the step can use as the ground
 static void test_run_strace (void)
 {
-	static sstep_t	s;
-	kpm_strace_t	rec, held;
-	movecode_t		*m = Sphere_Open ();
-	uint32_t		bits;
-	int				after[SPROBE_AFTER], i;
+	static sstep_t		s;
+	kpm_trace_sphere_t	rec, held;
+	movecode_t			*m = Sphere_Open ();
+	uint32_t			bits;
+	int					after[SPROBE_AFTER], i;
 
 	Sphere_Base (&rec);
 	rec.start[0] = 1.5f;
@@ -1803,7 +1805,7 @@ static void test_run_strace (void)
 	TEST_CHECK_ (sw.box == NULL && sw.radius == bits, "box %p, radius bits %08x", (const void *)sw.box, sw.radius);
 	TEST_CHECK_ (sw.mask == -1 && sw.mover == 7, "mask %d, mover %d", sw.mask, sw.mover);
 	Sphere_Held (&s, &held, after);
-	TEST_CHECK (!memcmp (&held, &rec, offsetof (kpm_strace_t, out)));
+	TEST_CHECK (!memcmp (&held, &rec, offsetof (kpm_trace_sphere_t, out)));
 	for (i = 0; i < SPROBE_AFTER; i++)
 		TEST_CHECK_ (after[i] == 0, "word %d after the record is %d", i, after[i]);
 	TEST_CHECK_ (held.out.fraction == 0.25f && held.out.endpos[2] == 3 && held.out.normal[2] == 1 && held.out.dist == 32,
@@ -1821,19 +1823,20 @@ static void test_run_strace (void)
 static void test_run_strace_pair (void)
 {
 	static const struct { uint32_t offset; uint32_t length; const char *expect; } cases[] = {
-		{ SPROBE_RECORD, sizeof(kpm_strace_t), NULL },
-		{ 65536 - sizeof(kpm_strace_t), sizeof(kpm_strace_t), NULL },			// the last record that fits
-		{ 65536 - sizeof(kpm_strace_t) + 1, sizeof(kpm_strace_t), "kp_trace_sphere: a record of 92 bytes at 65445" },
-		{ 0xFFFFFFF0u, sizeof(kpm_strace_t), "kp_trace_sphere: a record of " },	// wraps in 32 bits
-		{ 65536, sizeof(kpm_strace_t), "kp_trace_sphere: a record of " },
-		{ SPROBE_RECORD, sizeof(kpm_strace_t) - 1, "kp_trace_sphere: a record of 91 bytes at 8192" },
-		{ SPROBE_RECORD, sizeof(kpm_strace_t) + 1, "kp_trace_sphere: a record of 93 bytes at 8192" },
+		{ SPROBE_RECORD, sizeof(kpm_trace_sphere_t), NULL },
+		{ 65536 - sizeof(kpm_trace_sphere_t), sizeof(kpm_trace_sphere_t), NULL },	// the last record that fits
+		{ 65536 - sizeof(kpm_trace_sphere_t) + 1, sizeof(kpm_trace_sphere_t),
+			"kp_trace_sphere: a record of 92 bytes at 65445" },
+		{ 0xFFFFFFF0u, sizeof(kpm_trace_sphere_t), "kp_trace_sphere: a record of " },	// wraps in 32 bits
+		{ 65536, sizeof(kpm_trace_sphere_t), "kp_trace_sphere: a record of " },
+		{ SPROBE_RECORD, sizeof(kpm_trace_sphere_t) - 1, "kp_trace_sphere: a record of 91 bytes at 8192" },
+		{ SPROBE_RECORD, sizeof(kpm_trace_sphere_t) + 1, "kp_trace_sphere: a record of 93 bytes at 8192" },
 		{ SPROBE_RECORD, 0, "kp_trace_sphere: a record of 0 bytes" },
 	};
-	static sstep_t	s;
-	kpm_strace_t	rec;
-	movecode_t		*m = Sphere_Open ();
-	int				i;
+	static sstep_t		s;
+	kpm_trace_sphere_t	rec;
+	movecode_t			*m = Sphere_Open ();
+	int					i;
 
 	Sphere_Base (&rec);
 	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
@@ -1848,10 +1851,10 @@ static void test_run_strace_pair (void)
 // the last token is the sphere trace's, and one more traps
 static void test_run_strace_tokens (void)
 {
-	static sstep_t	s;
-	kpm_strace_t	rec;
-	movecode_t		*m = Sphere_Open ();
-	const char		*used = "kp_trace_sphere: the step's 4096 entity tokens are used up";
+	static sstep_t		s;
+	kpm_trace_sphere_t	rec;
+	movecode_t			*m = Sphere_Open ();
+	const char			*used = "kp_trace_sphere: the step's 4096 entity tokens are used up";
 
 	Sphere_Base (&rec);
 	TEST_CASE ("only sphere traces, the budget");
@@ -1877,7 +1880,7 @@ static void test_run_strace_tokens (void)
 // a record with word i set to value: the step runs, or is refused with expect
 static void Sphere_Word (movecode_t *m, int i, float value, const char *expect)
 {
-	kpm_strace_t	rec;
+	kpm_trace_sphere_t	rec;
 
 	Sphere_Base (&rec);
 	Sphere_Set (&rec, i, value);
@@ -1912,10 +1915,10 @@ static void test_run_strace_ranges (void)
 // the radius is from 0 to KPM_MAX_EXTENT inclusive, and a radius of -0.0 reaches the world as +0
 static void test_run_strace_radius (void)
 {
-	static sstep_t	s;
-	kpm_strace_t	rec;
-	movecode_t		*m = Sphere_Open ();
-	uint32_t		bits;
+	static sstep_t		s;
+	kpm_trace_sphere_t	rec;
+	movecode_t			*m = Sphere_Open ();
+	uint32_t			bits;
 
 	Sphere_Word (m, 6, 0, NULL);
 	TEST_CHECK (sw.box == NULL && sw.radius == 0);
@@ -1940,7 +1943,7 @@ static void test_run_strace_radius (void)
 static void test_run_strace_mask (void)
 {
 	static const int	masks[] = { 0, -1, INT_MIN, 1 };
-	kpm_strace_t		rec;
+	kpm_trace_sphere_t	rec;
 	movecode_t			*m = Sphere_Open ();
 	int					i;
 
@@ -1957,10 +1960,10 @@ static void test_run_strace_mask (void)
 // two faults at once: the check that comes first in the header's order gives the reason
 static void test_run_strace_check_order (void)
 {
-	static sstep_t	s;
-	const uint32_t	whole = sizeof(kpm_strace_t);
-	kpm_strace_t	rec;
-	movecode_t		*m = Sphere_Open ();
+	static sstep_t		s;
+	const uint32_t		whole = sizeof(kpm_trace_sphere_t);
+	kpm_trace_sphere_t	rec;
+	movecode_t			*m = Sphere_Open ();
 
 	Sphere_Base (&rec);
 	TEST_CASE ("no world and a wrong length");
@@ -1988,7 +1991,7 @@ static void test_run_strace_no_world (void)
 {
 	static const pmworld_t	nocallback = { NULL, 3 };
 	static sstep_t			s;
-	kpm_strace_t			rec;
+	kpm_trace_sphere_t		rec;
 	movecode_t				*m = Sphere_Open ();
 
 	Sphere_Base (&rec);

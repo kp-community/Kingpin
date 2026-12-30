@@ -153,7 +153,7 @@ typedef struct
 	int				answered;		// curtime of the first accepting answer of the identifier: its HELLO is due within
 									// a time, which an answer repeated for a lost one does not restart
 	qboolean		hello;			// the client's HELLO has arrived (the library's CONNECTED)
-	qboolean		wide;			// its HELLO offered NETKPNP_EXT_MOVEWIDE: it can play a wide level
+	qboolean		wide;			// its HELLO offered NETKPNP_EXT_MOVE_WIDE: it can play a wide level
 	qboolean		level_due;		// its level did not fit the connection yet: queued again after the next poll
 	uint32_t		max_entities;	// entity numbers the client can hold: its view is cut below this
 	uint64_t		input_applied;	// the number of the newest command taken from the client

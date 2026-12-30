@@ -168,7 +168,7 @@ static qboolean CLK_Create (void)
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.versions = &version;
 	cfg.version_count = 1;
-	cfg.ext = Netkpnp_Extensions (cl_movecode->value != 0 ? NETKPNP_OFFER_MOVEMENT : 0, &cfg.ext_count);
+	cfg.ext = Netkpnp_Extensions (cl_movecode->value != 0 ? NETKPNP_OFFER_MOVE_ALL : 0, &cfg.ext_count);
 
 	r = kpnp_client_create (&cfg, &clk.client);
 	if (r == KPNP_OK)

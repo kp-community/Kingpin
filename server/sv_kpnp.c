@@ -343,7 +343,7 @@ static qboolean SVK_CloseWithoutWide (client_t *cl)
 {
 	if (!SV_LevelWide () || cl->kpnp.wide)
 		return false;
-	SVK_Close (cl, KPNP_CLOSE_EXTENSION, "this level needs " NETKPNP_EXT_MOVEWIDE);
+	SVK_Close (cl, KPNP_CLOSE_EXTENSION, "this level needs " NETKPNP_EXT_MOVE_WIDE);
 	SV_DropClient (cl);
 	return true;
 }
@@ -577,9 +577,9 @@ static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *h
 	} gates[] =
 	{
 		{ true, NETKPNP_EXT_MOVECODE },
-		{ Movelevel_ServerDeclares (), NETKPNP_EXT_MOVEMODES },
-		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_ORIENTED), NETKPNP_EXT_MOVEORIENTED },
-		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_SPHERE), NETKPNP_EXT_MOVESPHERE }
+		{ Movelevel_ServerDeclares (), NETKPNP_EXT_MOVE_MODES },
+		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_ORIENTED), NETKPNP_EXT_MOVE_ORIENTED },
+		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_SPHERE), NETKPNP_EXT_MOVE_SPHERE }
 	};
 	char	names[KPNP_CLOSE_TEXT_MAX + 1] = "";
 	int		i, count = 0;
@@ -630,7 +630,7 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 	if (!SVK_Admitted (cl, hello))
 		return;
 	cl->kpnp.hello = true;
-	cl->kpnp.wide = Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVEWIDE);
+	cl->kpnp.wide = Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVE_WIDE);
 	cl->kpnp.max_entities = hello->limits->max_entities < MAX_EDICTS ? hello->limits->max_entities : MAX_EDICTS;
 	cl->kpnp.rate_stated = hello->limits->rate.v;
 	cl->kpnp.snap_own = hello->limits->snap_interval.v;
@@ -1038,7 +1038,7 @@ static qboolean SVK_Create (qboolean remote)
 	cfg.max_connections = (size_t)maxclients->value;
 	cfg.max_pending = (size_t)maxclients->value;
 	cfg.software = NETKPNP_SOFTWARE;
-	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] ? NETKPNP_OFFER_MOVEMENT : 0, &cfg.ext_count);
+	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] ? NETKPNP_OFFER_MOVE_ALL : 0, &cfg.ext_count);
 
 	Netkpnp_ClockStart (&svk_clock, !remote);
 	svk_levels = 0;
@@ -1309,7 +1309,7 @@ static void SVK_Movement (kpnp_level_desc *level)
 	else
 	{
 		level->movement = MOVELEVEL_PMOVE_WIDE;
-		level->move_id = kpnp_span_of (NETKPNP_EXT_MOVEWIDE, sizeof(NETKPNP_EXT_MOVEWIDE) - 1);
+		level->move_id = kpnp_span_of (NETKPNP_EXT_MOVE_WIDE, sizeof(NETKPNP_EXT_MOVE_WIDE) - 1);
 	}
 }
 

@@ -239,8 +239,8 @@ static inline void Movedecl_Default (kpm_decl_t *decl)
 //   0 the record's offset and 1 its length, as the call gets them; 2 how many kp_trace calls (a box from (0, 0, 64)
 //   down to (0, 0, -64)) come first, and 3 how many kp_trace_sphere calls with the pair; 4 to 11 the query (start, end,
 //   radius, mask), copied to the record at SPROBE_RECORD (the pair need not name it) before the calls.
-// After the calls the 27 words of the record at SPROBE_RECORD (the kpm_strace_t and the four words after it) are copied
-// to words 4 to 30, and the out member's entity token is the step's groundentity. Its memory is zero outside the
+// After the calls the 27 words of the record at SPROBE_RECORD (the kpm_trace_sphere_t and the four words after it) are
+// copied to words 4 to 30, and the out member's entity token is the step's groundentity. Its memory is zero outside the
 // declaration, so the answer's words are 0 before the first call.
 #define SPROBE_STATE	4096
 #define SPROBE_RECORD	8192
@@ -248,8 +248,9 @@ static inline void Movedecl_Default (kpm_decl_t *decl)
 #define SPROBE_WORDS	31
 #define SPROBE_QUERY	4				// the first word of the query
 #define SPROBE_AFTER	4				// the words copied back after the record
-_Static_assert (offsetof (kpm_strace_t, out) == 32 && sizeof(kpm_strace_t) == 92 && offsetof (kpm_trace_t, ent) == 56
-	&& SPROBE_WORDS == SPROBE_QUERY + sizeof(kpm_strace_t) / 4 + SPROBE_AFTER, "the sphere probe's record");
+_Static_assert (offsetof (kpm_trace_sphere_t, out) == 32 && sizeof(kpm_trace_sphere_t) == 92
+	&& offsetof (kpm_trace_t, ent) == 56
+	&& SPROBE_WORDS == SPROBE_QUERY + sizeof(kpm_trace_sphere_t) / 4 + SPROBE_AFTER, "the sphere probe's record");
 
 // an i32.const of n (below 2^20) in four bytes
 #define I32_CONST(n)	0x41, (byte)(0x80 | ((n) & 0x7F)), (byte)(0x80 | (((n) >> 7) & 0x7F)), (byte)(((n) >> 14) & 0x3F)

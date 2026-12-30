@@ -457,8 +457,8 @@ static qboolean Create (int number)
 	cfg.version_count = 1;
 	if (k->opt.movecode || k->opt.wide)
 		cfg.ext = Netkpnp_Extensions ((k->opt.movecode ? NETKPNP_OFFER_MOVECODE : 0)
-			| (k->opt.modes ? NETKPNP_OFFER_MODES : 0) | (k->opt.oriented ? NETKPNP_OFFER_ORIENTED : 0)
-			| (k->opt.sphere ? NETKPNP_OFFER_SPHERE : 0), &cfg.ext_count);
+			| (k->opt.modes ? NETKPNP_OFFER_MOVE_MODES : 0) | (k->opt.oriented ? NETKPNP_OFFER_MOVE_ORIENTED : 0)
+			| (k->opt.sphere ? NETKPNP_OFFER_MOVE_SPHERE : 0), &cfg.ext_count);
 	if (kpnp_client_create (&cfg, &k->client) != KPNP_OK)
 		return false;
 	binds = MSG_KpnpBinds (&count);

@@ -22,18 +22,18 @@ See the GNU General Public License for more details.
 // returns is built from bits and is finite.
 //
 // The oriented tape (kp_trace_oriented) has a probe module of its own, which copies a query of 22 words from its state
-// record into a kpm_otrace_t in its memory, calls the import and copies the answer's 15 words back, with integer loads
-// and stores only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every
-// member, the tolerance's edges, a left-handed set, mins above maxs, masks) and then seeded random records, most of
-// them valid.
+// record into a kpm_trace_oriented_t in its memory, calls the import and copies the answer's 15 words back, with
+// integer loads and stores only. Its tape is edge records (each limit and one float step past it, NaN and the
+// infinities in every member, the tolerance's edges, a left-handed set, mins above maxs, masks) and then seeded random
+// records, most of them valid.
 // The world of its calls answers from a hash of the call's argument bits as the other does. Every step's result, its
 // reason when refused, the state record and the outputs are hashed.
 //
 // The sphere tape (kp_trace_sphere) runs the probe module of movedecl.h, which copies a query of 8 words from its state
-// record into a kpm_strace_t in its memory, calls the import and copies the record back, with integer loads and stores
-// only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every member, the
-// radius's ends and -0.0, masks, a position test) and then seeded random records, most of them valid. The world of its
-// calls answers from a hash of the call's argument bits (the shape's radius, and that it has no box, included).
+// record into a kpm_trace_sphere_t in its memory, calls the import and copies the record back, with integer loads and
+// stores only. Its tape is edge records (each limit and one float step past it, NaN and the infinities in every member,
+// the radius's ends and -0.0, masks, a position test) and then seeded random records, most of them valid. The world of
+// its calls answers from a hash of the call's argument bits (the shape's radius, and that it has no box, included).
 //
 // To bless (after a change of the module, of qcommon/pmove.c, of qcommon/movecode.c or of the tape): run
 // test_movecode_tape, copy the digest that tape_digest (or tape_oriented, tape_sphere) reports into BLESSED_DIGEST
@@ -603,14 +603,15 @@ static void test_world_is_pure (void)
 #define OANSWER_WORDS	15			// the answer: a kpm_trace_t
 #define OSTATE_WORDS	(OQUERY_WORDS + OANSWER_WORDS)
 #define OPROBE_STATE	4096		// where the probe keeps its state record
-#define OPROBE_RECORD	8192		// the kpm_otrace_t the probe builds
+#define OPROBE_RECORD	8192		// the kpm_trace_oriented_t the probe builds
 #define OEDGE_MAX		256
 #define OTAPE_RANDOM	20000
 #define OTAPE_REPEAT	2000
 #define OTAPE_SEED		0x6B70696E6F726965ULL
 
-_Static_assert (OQUERY_WORDS * 4 == offsetof (kpm_otrace_t, out) && OSTATE_WORDS * 4 == sizeof(kpm_otrace_t)
-	&& OANSWER_WORDS * 4 == sizeof(kpm_trace_t), "the probe's state record is a kpm_otrace_t's words");
+_Static_assert (OQUERY_WORDS * 4 == offsetof (kpm_trace_oriented_t, out)
+	&& OSTATE_WORDS * 4 == sizeof(kpm_trace_oriented_t)
+	&& OANSWER_WORDS * 4 == sizeof(kpm_trace_t), "the probe's state record is a kpm_trace_oriented_t's words");
 
 // the world of the oriented traces: an answer from the argument bits, as the world of the other host calls
 static uint64_t fold_word (uint64_t h, uint32_t v)
@@ -634,8 +635,8 @@ static trace_t world_oriented (const vec3_t start, const vec3_t end, const cmsha
 	return world_answer (&r, start, end);
 }
 
-// the probe module: kp_move copies the query words of its state record into a kpm_otrace_t at OPROBE_RECORD (the
-// answer's words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the
+// the probe module: kp_move copies the query words of its state record into a kpm_trace_oriented_t at OPROBE_RECORD
+// (the answer's words there are 0 from the module's first memory image), calls kp_trace_oriented with it, copies the
 // answer's words back to the state record and writes the answer's ent as groundentity. It declares mode 0 and 37
 // integer words
 #define OPROBE_MOVE \
@@ -979,9 +980,9 @@ static void run_oriented (movecode_t *m, int count, otape_result_t *res)
 #define STAPE_REPEAT	2000
 #define STAPE_SEED		0x6B70696E73706865ULL
 
-_Static_assert (SQUERY_WORDS * 4 == offsetof (kpm_strace_t, out)
-	&& SPROBE_QUERY + sizeof(kpm_strace_t) / 4 + SPROBE_AFTER == SPROBE_WORDS,
-	"the probe's state record holds a kpm_strace_t's words");
+_Static_assert (SQUERY_WORDS * 4 == offsetof (kpm_trace_sphere_t, out)
+	&& SPROBE_QUERY + sizeof(kpm_trace_sphere_t) / 4 + SPROBE_AFTER == SPROBE_WORDS,
+	"the probe's state record holds a kpm_trace_sphere_t's words");
 
 // the world of the sphere traces: an answer from the argument bits, the shape's radius included
 static trace_t world_sphere (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
@@ -1098,7 +1099,7 @@ static void sstate_make (pmstate_t *state, const squery_t *q)
 	memset (state, 0, sizeof(*state));
 	state->mode = PM_NORMAL;
 	state->words[0] = SPROBE_RECORD;
-	state->words[1] = sizeof(kpm_strace_t);
+	state->words[1] = sizeof(kpm_trace_sphere_t);
 	state->words[3] = 1;
 	memcpy (&state->words[SPROBE_QUERY], q->w, sizeof(q->w));
 }

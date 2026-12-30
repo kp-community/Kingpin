@@ -161,10 +161,10 @@ typedef struct
 	int			gear, contact, groundentity, wall;
 } sim_t;
 
-static kpm_io_t		io;
-static record_t		rec;
-static kpm_otrace_t	otrace;
-static kpm_strace_t	wheels[4], head;	// the wheels' sweeps and the bike rider's head's
+static kpm_io_t				io;
+static record_t				rec;
+static kpm_trace_oriented_t	otrace;
+static kpm_trace_sphere_t	wheels[4], head;	// the wheels' sweeps and the bike rider's head's
 // the box that is swept, and from which the step's upright box is made: the body's, lifted by CLEARANCE
 static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
@@ -473,7 +473,7 @@ static void sweep (const vehicle_t *v, sim_t *s, double dt)
 }
 
 // a sphere swept through the world from start to end, stopped by what stops the body; the answer is st->out
-static void trace_sphere (kpm_strace_t *st, const double *start, const double *end, double radius)
+static void trace_sphere (kpm_trace_sphere_t *st, const double *start, const double *end, double radius)
 {
 	int		i;
 

@@ -221,12 +221,13 @@ static qboolean MC_Axes (const float axis[3][3])
 
 // checks the oriented trace's record in kpmovecode.h's order: 0 with its start, end and box filled, or -1 with the
 // reason kept
-static int MC_OrientedRecord (movecode_t *m, const kpm_otrace_t *rec, vec3_t start, vec3_t end, cmobox_t *box)
+static int MC_OrientedRecord (movecode_t *m, const kpm_trace_oriented_t *rec, vec3_t start, vec3_t end, cmobox_t *box)
 {
 	uint32_t	words[21];		// the record's floats as bits, up to mask
 	int			i;
 
-	_Static_assert (offsetof (kpm_otrace_t, mask) == sizeof(words), "the record's floats are the words before mask");
+	_Static_assert (offsetof (kpm_trace_oriented_t, mask) == sizeof(words),
+		"the record's floats are the words before mask");
 	memcpy (words, rec, sizeof(words));
 
 	if (!MC_Floats (words, start, 3, KPM_MAX_COORD) || !MC_Floats (words + 3, end, 3, KPM_MAX_COORD))
@@ -295,11 +296,11 @@ static void MC_RecordAnswer (movecode_t *m, const cmshape_t *shape, const vec3_t
 // KPM_IMPORT_TRACE_ORIENTED: the checks run in kpmovecode.h's order, and only the record's out is written
 static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
 {
-	movecode_t		*m = ctx;
-	kpm_otrace_t	rec;
-	cmobox_t		box = { 0 };
-	cmshape_t		shape = { &box, 0 };
-	vec3_t			start, end;
+	movecode_t				*m = ctx;
+	kpm_trace_oriented_t	rec;
+	cmobox_t				box = { 0 };
+	cmshape_t				shape = { &box, 0 };
+	vec3_t					start, end;
 
 	if (MC_RecordBegin (m, KPM_IMPORT_TRACE_ORIENTED, "oriented", sizeof(rec), args, memsize))
 		return -1;
@@ -308,20 +309,21 @@ static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, ui
 	if (MC_OrientedRecord (m, &rec, start, end, &box))
 		return -1;
 
-	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_otrace_t, out));
+	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_trace_oriented_t, out));
 	return 0;
 }
 
 // KPM_IMPORT_TRACE_SPHERE: the checks run in kpmovecode.h's order, and only the record's out is written
 static int MC_TraceSphere (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
 {
-	movecode_t		*m = ctx;
-	kpm_strace_t	rec;
-	cmshape_t		shape = { NULL, 0 };
-	uint32_t		words[7];		// the record's floats as bits, up to mask
-	vec3_t			start, end;
+	movecode_t			*m = ctx;
+	kpm_trace_sphere_t	rec;
+	cmshape_t			shape = { NULL, 0 };
+	uint32_t			words[7];		// the record's floats as bits, up to mask
+	vec3_t				start, end;
 
-	_Static_assert (offsetof (kpm_strace_t, mask) == sizeof(words), "the record's floats are the words before mask");
+	_Static_assert (offsetof (kpm_trace_sphere_t, mask) == sizeof(words),
+		"the record's floats are the words before mask");
 	if (MC_RecordBegin (m, KPM_IMPORT_TRACE_SPHERE, "sphere", sizeof(rec), args, memsize))
 		return -1;
 
@@ -336,7 +338,7 @@ static int MC_TraceSphere (void *ctx, const uint32_t args[2], byte *memory, uint
 	if (shape.radius == 0)
 		shape.radius = 0;		// -0.0 as +0
 
-	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_strace_t, out));
+	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_trace_sphere_t, out));
 	return 0;
 }
 

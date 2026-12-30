@@ -243,14 +243,14 @@ const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 		kpnp_ext_offer	offer;
 	} rows[] =
 	{
-		{ 0, { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEWIDE, { NULL, 0 } } },
+		{ 0, { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_WIDE, { NULL, 0 } } },
 		{ NETKPNP_OFFER_MOVECODE, { sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVECODE, { NULL, 0 } } },
-		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MODES,
-			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEMODES, { NULL, 0 } } },
-		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_ORIENTED,
-			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVEORIENTED, { NULL, 0 } } },
-		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_SPHERE,
-			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVESPHERE, { NULL, 0 } } }
+		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_MODES,
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_MODES, { NULL, 0 } } },
+		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_ORIENTED,
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_ORIENTED, { NULL, 0 } } },
+		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_SPHERE,
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_SPHERE, { NULL, 0 } } }
 	};
 	static kpnp_ext_offer	list[sizeof(rows) / sizeof(rows[0])];
 	size_t					i;

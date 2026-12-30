@@ -42,17 +42,17 @@ static const char *offered (int offers)
 	return text;
 }
 
-#define WIDE	NETKPNP_EXT_MOVEWIDE
+#define WIDE	NETKPNP_EXT_MOVE_WIDE
 #define CODE	NETKPNP_EXT_MOVECODE
-#define MODES	NETKPNP_EXT_MOVEMODES
-#define ORIENT	NETKPNP_EXT_MOVEORIENTED
-#define SPHERE	NETKPNP_EXT_MOVESPHERE
+#define MODES	NETKPNP_EXT_MOVE_MODES
+#define ORIENT	NETKPNP_EXT_MOVE_ORIENTED
+#define SPHERE	NETKPNP_EXT_MOVE_SPHERE
 
 // every combination of the four flags: the names in the order of the flags, each flag's only with the movement modules'
 static void test_offers (void)
 {
-	const int	flags[4] = { NETKPNP_OFFER_MOVECODE, NETKPNP_OFFER_MODES, NETKPNP_OFFER_ORIENTED,
-					NETKPNP_OFFER_SPHERE };
+	const int	flags[4] = { NETKPNP_OFFER_MOVECODE, NETKPNP_OFFER_MOVE_MODES, NETKPNP_OFFER_MOVE_ORIENTED,
+					NETKPNP_OFFER_MOVE_SPHERE };
 	const char	*const names[4] = { CODE, MODES, ORIENT, SPHERE };
 	int			offers, i;
 
@@ -73,8 +73,8 @@ static void test_offers (void)
 	TEST_CHECK (flags[0] == 1 && flags[1] == 2 && flags[2] == 4 && flags[3] == 8);
 	TEST_CHECK (!strcmp (offered (flags[0] | flags[3]), WIDE " " CODE " " SPHERE));
 	TEST_CHECK (!strcmp (offered (flags[1] | flags[2] | flags[3]), WIDE));
-	TEST_CHECK (NETKPNP_OFFER_MOVEMENT == (flags[0] | flags[1] | flags[2] | flags[3]));
-	TEST_CHECK (!strcmp (offered (NETKPNP_OFFER_MOVEMENT), WIDE " " CODE " " MODES " " ORIENT " " SPHERE));
+	TEST_CHECK (NETKPNP_OFFER_MOVE_ALL == (flags[0] | flags[1] | flags[2] | flags[3]));
+	TEST_CHECK (!strcmp (offered (NETKPNP_OFFER_MOVE_ALL), WIDE " " CODE " " MODES " " ORIENT " " SPHERE));
 }
 
 TEST_LIST = {
