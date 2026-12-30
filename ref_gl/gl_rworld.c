@@ -566,13 +566,13 @@ static int RW_IndexBytes (int verts)
 	return bytes > RW_IBO_BYTES ? bytes : RW_IBO_BYTES;
 }
 
-// how many vertices surf has in the buffer: those of all its polygons, or 0 for sky and warped surfaces
+// how many vertices surf has in the buffer: those of all its polygons, or 0 for warped surfaces
 static int RW_SurfaceVertices (const msurface_t *surf)
 {
 	const glpoly_t	*p;
 	int				n = 0;
 
-	if (surf->flags & (SURF_DRAWSKY | SURF_DRAWTURB))
+	if (surf->flags & SURF_DRAWTURB)
 		return 0;
 	for (p = surf->polys; p; p = p->chain)
 		if (p->numverts > 0)
