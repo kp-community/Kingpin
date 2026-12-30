@@ -179,7 +179,7 @@ typedef struct msurface_s
 	// world vertex buffer: the first vertex of the surface's polygons and how many they have (vbo_n 0: not in the buffer)
 	int			vbo_first;
 	int			vbo_n;
-	int			styles_frame;		// the frame the style variants last took the surface (WL_Queue)
+	int			styles_frame;		// the frame the style programs last drew the surface in (set by WL_Queue)
 } msurface_t;
 
 // The axes of a surface's lightmap: a world point's position on them less texturemins, divided by 16, is its luxel

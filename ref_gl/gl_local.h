@@ -386,17 +386,17 @@ qboolean RW_Plain (const msurface_t *surf);
 void RW_InitPrograms (void);		// R_Init, after GLE_Init: builds every world program variant; one that fails refuses to
 									// start the renderer, as GLE_Init does
 void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha);
-		// draws surf from the world's buffers in rw_polys' order, with the page program (page_only: the page alone).
-		// colour_alpha: what unit 0's GL_REPLACE keeps when image has no alpha channel. The textures on units 0 and 1
-		// and the alpha test are the caller's (GL_MBind, RW_AlphaTest)
+		// draws surf from the world's buffers with the page program (page_only: the lightmap page alone).
+		// colour_alpha: the alpha of a texture without an alpha channel. The caller binds units 0 and 1 and sets the
+		// alpha test (RW_AlphaTest)
 void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the faces drawn or deferred next (a fence's); func 0: none
 qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
 		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
 		// order, st two coordinates a vertex. The texture and blending are the caller's. False when the world's buffers
 		// do not hold surf (a sky or warped face): the caller draws it
-qboolean RW_DrawnByStyles (const msurface_t *surf);	// the style variants drew surf this frame: a pass over it uses
-													// kp_Transform, else kp_FixedTransform (of the world; an
-													// entity's faces are not told apart)
+qboolean RW_DrawnByStyles (const msurface_t *surf);
+		// true when the style programs drew surf this frame: a pass over it then uses kp_Transform, else
+		// kp_FixedTransform. A brush model drawn by several entities counts as drawn if any of them was
 void RW_CountPage (int page);		// r_speeds' lmaps: a lightmap page bound for a world draw, counted once a frame
 // what a lit surface's lightmap needs before its draw: two bits, tested with kind & RW_DEFER_STYLE and
 // kind & RW_DEFER_DYNAMIC

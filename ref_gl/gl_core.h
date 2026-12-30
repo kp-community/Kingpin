@@ -352,7 +352,7 @@ extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls i
 #define GLE_TEXTURE		1	// unit 0's texture; without it the vertex colour alone
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
 #define GLE_VARIANTS	4	// the programs: one per combination of the flags above
-#define GLE_ATEST		4	// GLE_Use turns the alpha test on: keeps alpha above alpha_ref. Not part of a program's number
+#define GLE_ATEST		4	// GLE_Use's alpha test: keeps alpha above alpha_ref. It does not select a program
 
 void GLE_Init (void);						// R_Init, after GLF_Init: builds every variant; one that fails refuses to start the renderer
 void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alpha test with GLE_AlphaTest, on every call

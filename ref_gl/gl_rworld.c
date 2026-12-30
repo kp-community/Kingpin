@@ -1039,8 +1039,8 @@ qboolean RW_Add (msurface_t *surf, image_t *image, int lmtex)
 	return true;
 }
 
-// inside a legacy bracket the fixed-function code drawn next expects no program, vertex array 0 and no arrays or
-// buffers: they are reset there, and true is returned
+// inside a legacy bracket, puts back what fixed-function code expects (no program, vertex array 0, no arrays or
+// buffers); true when it did
 static qboolean RW_LegacyReset (void)
 {
 	if (GLV_LegacyDepth () <= 0)
@@ -1249,7 +1249,7 @@ static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 	if (!S->nbuckets)
 		return;
 	GLP_Use (&v->prog);
-	// -1: the texture's own alpha, which is 1 without an alpha channel, as the world's opaque colour
+	// -1: keep the texture's alpha (1 when it has no alpha channel)
 	if (prog == RW_PROG_PAGE)
 		GLP_Set1f (&v->prog, v->colour_alpha, -1);
 	else

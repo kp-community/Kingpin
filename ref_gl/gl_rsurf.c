@@ -307,7 +307,8 @@ void R_RenderBrushPoly (msurface_t *surf)
 ================
 R_RotateForBrushEntity
 
-Brush entity ent's own space on the model matrix: R_RotateForEntity's turns, with pitch and roll the other way round.
+Puts brush entity ent's placement on the model matrix: R_RotateForEntity's turns, with pitch and roll the other
+way round.
 ================
 */
 void R_RotateForBrushEntity (entity_t *ent)

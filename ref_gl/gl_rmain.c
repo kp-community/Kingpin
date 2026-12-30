@@ -1271,8 +1271,9 @@ static void R_CopyRefdef (const refdef_t *refdef)
 		r_newrefdef.areabytes = 0;
 }
 
-// what is drawn after the entities, up to the post effects' composite, in one legacy bracket: fixed function, but for
-// a translucent brush entity's lit faces, which the world's draw resets after
+// everything drawn after the entities, up to the post effects' composite, in one legacy bracket. It is all fixed
+// function except a translucent brush entity's lit faces, after which the world's draw puts the fixed-function state
+// back
 static void R_DrawViewEffects (void)
 {
 	GLV_LegacyBegin ("R_DrawViewEffects");
