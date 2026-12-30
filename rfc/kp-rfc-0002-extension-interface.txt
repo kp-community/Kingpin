@@ -926,11 +926,11 @@ Appendix B.  Open Issues
          table (Section 4.2); defined by the project's write-up of the
          extension and its header "game/kp_entity.h"; the date of the
          merge; no successor; passed to GetExtension and not carried in
-         KPNP HELLO, because the KPNP field names it defines carry the
-         project's prefix (KP-RFC 0003, Section 4.7); conformance test,
-         the engine's unit test of the table and the test game's probe
-         lines, one for each group of calls.  The proposed entries for
-         the five gates of the movement modules,
+         KPNP HELLO, because the KPNP field and table names it defines
+         carry the project's prefix (KP-RFC 0003, Section 4.7);
+         conformance test, the engine's unit test of the table and the
+         test game's probe lines, one for each group of calls.  The
+         proposed entries for the five gates of the movement modules,
          "KP_DRAFT_MOVECODE_1", "KP_DRAFT_MOVE_MODES_1",
          "KP_DRAFT_MOVE_ORIENTED_1", "KP_DRAFT_MOVE_PRESENT_1" and
          "KP_DRAFT_MOVE_SPHERE_1", one entry each: defining party
