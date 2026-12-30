@@ -5042,6 +5042,7 @@ void OVL_DrawRelief (void)
 	qglDisableClientState (GL_TEXTURE_COORD_ARRAY);
 	qglDisableClientState (GL_VERTEX_ARRAY);
 	GLP_Use (NULL);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);		// the binds above leave unit 1 active
 	GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
 	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
 	qglBlendFunc (bsrc, bdst);
