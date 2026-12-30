@@ -76,6 +76,7 @@ See the GNU General Public License for more details.
 #include <time.h>
 #ifndef _WIN32
 #include <dirent.h>
+#include <limits.h>
 #include <unistd.h>
 #endif
 #include "../../client/client.h"
@@ -624,7 +625,7 @@ static int FileHeld (const char *path)
 		return 1;
 	return rename (moved, path) != 0;
 #else
-	char	link[MAX_OSPATH], fd[320], *real = realpath (path, NULL);
+	char	link[PATH_MAX], fd[320], *real = realpath (path, NULL);
 	DIR		*d = opendir ("/proc/self/fd");
 	struct dirent	*e;
 	int		held = 0;
