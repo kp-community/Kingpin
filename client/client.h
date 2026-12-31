@@ -932,6 +932,8 @@ typedef struct cspark_s
 	vec3_t	oldorg;
 } cspark_t;
 extern cspark_t	cl_sparks[MAX_SPARKS];		// the spark pool (cl_cin.c defines it): filled by CL_SpawnSpark, walked by CL_UpdateSparks, cleared with the particle lists
+qboolean CL_SmokePuff (const vec3_t org, const vec3_t vel);	// one particle of smoke; false: the pool is empty
+qboolean CL_DustPuff (const vec3_t org, const vec3_t vel);	// one particle of dust; false: the pool is empty
 cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b);	// fills the first free element of cl_sparks, returns it or NULL
 void CL_AddParticles2 (void);			// Kingpin second particle list pass
 void CL_SetEntityModel (entity_t *ent, int modelindex);	// lazy model + skin registration for an entity_t

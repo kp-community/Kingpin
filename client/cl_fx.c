@@ -691,6 +691,65 @@ void CL_ParticleEffect3 (vec3_t org, vec3_t dir, int color, int count)
 	}
 }
 
+#define PUFF_SMOKE_COLOR	6		// a grey of the palette
+#define PUFF_SMOKE_ALPHA	0.6f
+#define PUFF_SMOKE_LIFE		1.2f	// seconds it takes to fade
+#define PUFF_SMOKE_GRAVITY	-0.5f	// it rises at half the rate a particle falls
+#define PUFF_DUST_COLOR		0x50	// the brown of the impact and splash puffs
+#define PUFF_DUST_ALPHA		1.0f
+#define PUFF_DUST_LIFE		0.65f
+#define PUFF_DUST_GRAVITY	1.0f
+
+// starts a free particle at org moving at vel, which fades from alpha to nothing in life seconds. gravity scales its
+// fall (below 0: it rises). false when the pool is empty
+static qboolean CL_Puff (const vec3_t org, const vec3_t vel, int color, float alpha, float life, float gravity)
+{
+	cparticle_t	*p;
+
+	if (!free_particles)
+		return false;
+	p = free_particles;
+	free_particles = p->next;
+	p->next = active_particles;
+	active_particles = p;
+
+	p->time = cl.time;
+	p->color = color;
+	VectorCopy (org, p->org);
+	VectorCopy (vel, p->vel);
+	p->accel[0] = p->accel[1] = 0;
+	p->accel[2] = -PARTICLE_GRAVITY * gravity;
+	p->alpha = alpha;
+	p->alphavel = -alpha / life;
+	return true;
+}
+
+/*
+===============
+CL_SmokePuff
+
+One particle of smoke at org moving at vel, which rises a little and fades. false when the pool is empty.
+Nothing here is random, so the same calls draw the same smoke.
+===============
+*/
+qboolean CL_SmokePuff (const vec3_t org, const vec3_t vel)
+{
+	return CL_Puff (org, vel, PUFF_SMOKE_COLOR, PUFF_SMOKE_ALPHA, PUFF_SMOKE_LIFE, PUFF_SMOKE_GRAVITY);
+}
+
+/*
+===============
+CL_DustPuff
+
+One particle of dust at org moving at vel, which falls back and fades as an impact's puff does. false when the pool
+is empty. Nothing here is random either.
+===============
+*/
+qboolean CL_DustPuff (const vec3_t org, const vec3_t vel)
+{
+	return CL_Puff (org, vel, PUFF_DUST_COLOR, PUFF_DUST_ALPHA, PUFF_DUST_LIFE, PUFF_DUST_GRAVITY);
+}
+
 cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b)
 {
 	cspark_t	*p;

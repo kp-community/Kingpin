@@ -3054,6 +3054,8 @@ Emits all entities, particles, and lights to the refresh
 */
 void CL_AddEntities (void)
 {
+	vec3_t	origin;
+
 	if (cls.state != ca_active)
 		return;
 
@@ -3135,6 +3137,8 @@ void CL_AddEntities (void)
 	CL_AddDLights ();
 	CL_AddLightStyles ();
 	CL_CalcViewValues ();
+	CL_PredictedOrigin (origin);
+	CL_ModuleEffects (&module_view.present, origin);
 }
 
 

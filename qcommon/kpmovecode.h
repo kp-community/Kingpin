@@ -171,10 +171,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's, which ends at state_offset) has neither. A 1.23
  * engine refuses a longer one, so a module that must also run there declares KPM_DECL_SIZE_1 bytes.
  *
- * Tables. Every table (the presentation's entries, a camera, a curve's points) is named by a kpm_span_t: where it lies
- * in the memory's first image (a multiple of 4), how many entries it has, and the size of one entry, which is sizeof
- * the entry in this header. A table with no entries may lie anywhere. The engine reads each table where it lies and
- * puts no limit of its own on a count. Two spans may name the same bytes; the sizes of all the tables a declaration
+ * Tables. Every table (the presentation's entries, a camera, effects, a curve's points) is named by a kpm_span_t: where
+ * it lies in the memory's first image (a multiple of 4), how many entries it has, and the size of one entry, which is
+ * sizeof the entry in this header. A table with no entries may lie anywhere. The engine reads each table where it lies
+ * and puts no limit of its own on a count. Two spans may name the same bytes; the sizes of all the tables a declaration
  * names, added up (a table named twice counts twice), are at most the memory's size.
  *
  * Signals. A kpm_signal_t names a number the client reads each frame:
@@ -186,7 +186,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * Words are the last predicted step's, and are read only while that step's movement type is the frame's. An integer
  * word reads as its number. When a signal cannot be read or is not finite, what reads it is off for that frame: the
  * added field of view, or the camera's course, look-ahead or shake. When it is the camera's distance, height or a rate,
- * the whole camera is off and the engine's own chase camera draws.
+ * the whole camera is off and the engine's own chase camera draws. When it is an effect's, that effect is off.
  *
  * Curves. A kpm_curve_t turns a signal into a value through its points (kpm_point_t), whose x never falls. Below the
  * first x the value is the first y; above the last x, the last y; between two points, on the straight line between
@@ -206,6 +206,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    renderer draws.
  *  - camera: at most one kpm_camera_t, the mode's chase camera while the game sets PMF_CHASECAM. With none, the
  *    engine's own chase camera (cam_dist, cam_zofs, cam_speed) follows the predicted origin.
+ *  - effects: kpm_effect_t, each emitted at a point of the player's body.
  * The player's cam_motion scales the camera's roll, look-ahead and shake, and the added field of view.
  *
  * The camera (kpm_camera_t). Its pivot is the predicted view origin. Its yaw follows, at rotation_rate, a direction
@@ -220,9 +221,17 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * to shake units on each axis about shake_hz times a second. A trace from the pivot keeps the eye out of the map's
  * walls. The motion is the same at any frame rate.
  *
+ * Effects (kpm_effect_t). Each is emitted at point: forward, left and up of the body, which turns with the heading and
+ * with the view flags' pitch and roll. It emits rate times a second while bit gate_bit of the integer signal gate is
+ * set; with no gate (KPM_SIGNAL_NONE), always. KPM_EFFECT_SMOKE is a puff of smoke that rises and fades;
+ * KPM_EFFECT_DUST a puff of dust that falls back and fades. Nothing about an emission is random: the puffs follow a
+ * fixed sequence. What is left of an emission at the end of a frame counts in the next while the effect goes on
+ * emitting, and a frame emits at most as many puffs as the client has particles.
+ *
  * Refused at load, with the module, at the first check that fails; the engine's log names its KPM_PRESENT_* status (the
  * list below). The order is: the local words, the presentation table, then each entry in turn: its mode, its view, its
- * fov, its camera's span, and the camera's fields in the order of kpm_camera_t. A number "within" a limit may equal it.
+ * fov, its camera's span, the camera's fields in the order of kpm_camera_t, its effects' span, and each effect's
+ * fields in the order of kpm_effect_t. A number "within" a limit may equal it.
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes and every table, entry size,
  * flag, status and range below. Until a release carries it, it is edited in place, and every entry size is this
@@ -286,6 +295,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_VIEW_HEADING		4		// the chase camera and the player's model face vehicle_vec[1]
 #define KPM_VIEW_ALL			(KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING)
 
+// what an effect emits (kpm_effect_t.effect)
+#define KPM_EFFECT_SMOKE		1		// a puff of smoke
+#define KPM_EFFECT_DUST			2		// a puff of dust
+
 // why the engine refuses a module's presentation at load (its log names the status); a status added later takes the
 // next number
 #define KPM_PRESENT_OK			0
@@ -295,12 +308,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 										// modes, or the tables together larger than the memory
 #define KPM_PRESENT_BAD_MODE	3		// an entry's mode is not declared, or is in an earlier entry
 #define KPM_PRESENT_BAD_VIEW	4		// a view bit not in KPM_VIEW_ALL, or one on a mode of the engine's
-#define KPM_PRESENT_BAD_SIGNAL	5		// an unknown source, or an index outside its source
+#define KPM_PRESENT_BAD_SIGNAL	5		// an unknown source, an index outside its source, or a source that is not an
+										// integer word where one is needed (an effect's gate)
 #define KPM_PRESENT_BAD_CURVE	6		// a point not finite, an x that falls, a y outside the field's range, an input
 										// with fewer than two points or none with two or more, or no points where the
 										// field needs some
 #define KPM_PRESENT_BAD_NUMBER	7		// a number field not finite, or outside its range
 #define KPM_PRESENT_NOT_ZERO	8		// a field the entry does not use is not 0 (all bits 0)
+#define KPM_PRESENT_BAD_EFFECT	9		// an unknown effect, or a gate_bit outside 0 to 31 (0 without a gate)
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -454,6 +469,16 @@ typedef struct
 	float		shake_hz;		// about how many times a second the eye shakes: above 0 with a shake; else 0
 } kpm_camera_t;
 
+// an effect emitted at a point of the body (kpm_present_t.effects)
+typedef struct
+{
+	int32_t		effect;			// KPM_EFFECT_*
+	float		point[3];		// forward, left and up from the origin, units: each within KPM_MAX_EXTENT of 0
+	kpm_signal_t	gate;		// an integer word, or KPM_SIGNAL_NONE: always
+	int32_t		gate_bit;		// 0 to 31: the bit of gate that must be set; 0 without a gate
+	kpm_curve_t	rate;			// emissions a second: from 0; needs points
+} kpm_effect_t;
+
 // how the client presents its own player in one declared mode (kpm_decl_t.present)
 typedef struct
 {
@@ -461,6 +486,7 @@ typedef struct
 	int32_t		view;			// KPM_VIEW_* bits
 	kpm_curve_t	fov;			// degrees added to the field of view, any view: within 180 of 0; no points: none
 	kpm_span_t	camera;			// 0 or 1 kpm_camera_t
+	kpm_span_t	effects;		// kpm_effect_t
 } kpm_present_t;
 
 // what a module declares, at KPM_EXPORT_DECL_OFFSET in its first memory image
@@ -495,7 +521,8 @@ _Static_assert (sizeof (kpm_signal_t) == 8, "kpm_signal_t is 8 bytes");
 _Static_assert (sizeof (kpm_point_t) == 8, "kpm_point_t is 8 bytes");
 _Static_assert (sizeof (kpm_curve_t) == 20, "kpm_curve_t is 20 bytes");
 _Static_assert (sizeof (kpm_camera_t) == 148, "kpm_camera_t is 148 bytes");
-_Static_assert (sizeof (kpm_present_t) == 40, "kpm_present_t is 40 bytes");
+_Static_assert (sizeof (kpm_effect_t) == 48, "kpm_effect_t is 48 bytes");
+_Static_assert (sizeof (kpm_present_t) == 52, "kpm_present_t is 52 bytes");
 _Static_assert (sizeof (kpm_decl_t) == 112, "kpm_decl_t is 112 bytes");
 _Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, local_offset),
 	"a 1.23 declaration ends where the local words begin");

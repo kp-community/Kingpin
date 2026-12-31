@@ -144,6 +144,22 @@ qboolean CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float fall
 	return true;
 }
 
+qboolean CL_PresentEffect (const clpresent_t *p, int i, cleffect_t *out)
+{
+	const kpm_effect_t	*e = &p->effects[i];
+	double				gate;
+
+	memset (out, 0, sizeof(*out));
+	if (e->gate.source != KPM_SIGNAL_NONE
+		&& (!CL_PresentSignal (p, &e->gate, &gate) || !(((uint32_t)(int32_t)gate >> e->gate_bit) & 1)))
+		return false;
+	if (!CL_PresentCurve (p, &e->rate, 0, &out->rate))
+		return false;
+	out->effect = e->effect;
+	VectorCopy (e->point, out->point);
+	return true;
+}
+
 /*
 ===============
 CL_ModulePresent
@@ -168,5 +184,10 @@ qboolean CL_ModulePresent (clpresent_t *p)
 		p->heading = cl.pred.step_vehicle_vec[1];
 	if (e->camera.count)
 		p->camera = (const kpm_camera_t *)(p->module.image + e->camera.offset);
+	if (e->effects.count)
+	{
+		p->effects = (const kpm_effect_t *)(p->module.image + e->effects.offset);
+		p->num_effects = e->effects.count;
+	}
 	return true;
 }
