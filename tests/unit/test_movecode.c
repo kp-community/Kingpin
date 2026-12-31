@@ -57,6 +57,25 @@ See the GNU General Public License for more details.
 //                    NaN and the infinities in a float word refused, in an integer word kept      run_state_nonfinite
 //                    pm_type out: a declared mode passes, 12 and an undeclared 20 refused         run_mode_out
 //                    only the declared count of values reaches in.values                          run_values_count
+//   Movecode_Open    the declaration's size: 88 and 112 in the memory whole, at its end and one     decl_size_edges
+//                    byte short of it; 0, 89, 111, 113 and below 0 refused
+//                    a declaration with a presentation opens; Movecode_Presents                    present_base
+//                    each refusal of the presentation with its status and text: local words (a      present_refusals
+//                    negative count, outside the memory and at its edge, none anywhere), every
+//                    span (count, offset, size, memory, an empty one anywhere, shared bytes),
+//                    modes, view bits, signals (source, index in each source's count), curves
+//                    (needed, input for the count, finite, x never falling, equal x), numbers
+//                    (roll, shake_hz with and without a shake), and the first of two faults
+//                    each curve's y at both ends of its range, one float outside it, not a number  present_ranges
+//                    the camera's roll and shake_hz at their edges                                 present_numbers
+//                    the tables added up (a table named twice twice): the memory's size and one   present_sum
+//                    point more
+//                    a 1.23 declaration (88 bytes) with garbage after it is not read; 112 bytes    present_presents
+//                    and no declaration (Movecode_Presents)
+//   Movecode_View    a declared type's entry by mode, the image and the counts; nothing for any    present_view
+//                    other type or a module with no declaration; the image is not written
+//   Movecode_Local   the words a succeeded step left; none before a step, after a refused step,     present_local
+//                    for a module with none, or with no declaration
 //   Movecode_Check   kp_trace_oriented alone, and with the other two: accepted; of the wrong type    check_valid
 //                    ((i32 i32) -> i32, (f32 f32 f32) -> (), () -> i32) or twice: refused             check_refusals
 //   Movecode_Run     an oriented trace: its record reaches the world as written (bits) with the      run_otrace
@@ -85,6 +104,7 @@ See the GNU General Public License for more details.
 //                    each pair of faults refused with the earlier check's reason                      run_strace_check_order
 //                    no world, or a world with no callback: the call traps, pm and step kept          run_strace_no_world
 //   Movecode_Open    kp_io_offset calls kp_trace_sphere: outside a step                               open_strace_io
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <setjmp.h>
@@ -2249,8 +2269,8 @@ static void test_decl_refusals (void)
 	} cases[] = {
 		DECL_AT (-1, "kp_decl_offset gave -1: the 88 bytes of the declaration do not fit in the memory of 65536"),
 		DECL_AT (65536 - 87, "kp_decl_offset gave 65449: the 88 bytes of the declaration do not fit in the memory of 65536"),
-		DECL_AT (65536 - 88, "the declaration's size is 0, not 88"),
-		DECL_ONE (size, 92, "the declaration's size is 92, not 88"),
+		DECL_AT (65536 - 88, "the declaration's size is 0, not 88 or 112"),
+		DECL_ONE (size, 92, "the declaration's size is 92, not 88 or 112"),
 		DECL_ONE (num_modes, 0, "the declaration's num_modes is 0 (1 to 16)"),
 		DECL_ONE (num_modes, 17, "the declaration's num_modes is 17 (1 to 16)"),
 		DECL_ONE (modes[0], 10, "the declaration's modes[0] is 10 (0 to 9, or 16 to 255)"),
@@ -2335,7 +2355,7 @@ static void test_decl_refusals (void)
 	TEST_CHECK (!Test_OpenDecl (&decl, MOVEDECL_DECL, MOVEDECL_DECL_HOST, why, sizeof(why)));
 	TEST_CHECK_ (!strcmp (why, "kp_pointcontents called outside a step"), "%s", why);
 	TEST_CHECK (!Movecode_Open (mod_decl_io, sizeof(mod_decl_io), why, sizeof(why)));
-	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88"), "%s", why);
+	TEST_CHECK_ (!strcmp (why, "the declaration's size is 0, not 88 or 112"), "%s", why);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
@@ -2535,6 +2555,834 @@ static void test_run_values_count (void)
 	}
 }
 
+// ---- the presentation (qcommon/kpmovecode.h) ----
+
+// the places, from MOVEDECL_TABLES, of the tables Pres_Base writes
+#define T_E0		0			// present[0]: mode 16, a field of view curve and the camera
+#define T_E1		40			// present[1]: mode 17, nothing else
+#define T_CAM		80			// the camera (148 bytes)
+#define P_DIST		228			// one point each, for the camera's seven curves and a field of view
+#define P_HEIGHT	236
+#define P_ROTATE	244
+#define P_POSITION	252
+#define P_COURSE	260
+#define P_LOOK		268
+#define P_SHAKE		276
+#define P_FOV1		284
+#define S3			292			// three points, x 0, 50 and 100, y 0.5: the field of view's, with the speed as its input
+#define T_END		316			// the tables' bytes
+#define PT(rel)		(MOVEDECL_TABLES + (rel))
+
+// a declaration with a presentation and its tables
+typedef struct
+{
+	kpm_decl_t	decl;
+	byte		tables[MOVEDECL_TABLES_MAX];
+} pres_t;
+
+static void Pres_Span (kpm_span_t *span, int rel, int count, int size)
+{
+	span->offset = PT (rel);
+	span->count = count;
+	span->size = size;
+}
+
+// curve c: the signal, and count points at rel
+static void Pres_Curve (kpm_curve_t *c, int source, int index, int rel, int count)
+{
+	c->input.source = source;
+	c->input.index = index;
+	Pres_Span (&c->points, rel, count, sizeof(kpm_point_t));
+}
+
+static kpm_point_t *Pres_Points (pres_t *p, int rel)
+{
+	return (kpm_point_t *)(p->tables + rel);
+}
+
+static kpm_present_t *Pres_Entry (pres_t *p, int rel)
+{
+	return (kpm_present_t *)(p->tables + rel);
+}
+
+// two entries (modes 16 and 17); the first has a field of view of three points over the speed and a camera, each of
+// whose seven curves has one point (distance 100, height 20, rotation rate 5, position rate 6, course 0.5, look-ahead 10,
+// shake 2), roll 0.5 and shake_hz 8. The declaration has 2 float and 3 integer local words at MOVEDECL_STATE, over the
+// counter's record. Every check passes
+static void Pres_Base (pres_t *p)
+{
+	kpm_present_t	*e = Pres_Entry (p, T_E0);
+	kpm_camera_t	*c = (kpm_camera_t *)(p->tables + T_CAM);
+	int				i;
+
+	memset (p, 0, sizeof(*p));
+	Movedecl_Default (&p->decl);
+	p->decl.local_offset = MOVEDECL_STATE;
+	p->decl.local_floats = 2;
+	p->decl.local_ints = 3;
+	Pres_Span (&p->decl.present, T_E0, 2, sizeof(kpm_present_t));
+	e[0].mode = 16;
+	Pres_Curve (&e[0].fov, KPM_SIGNAL_SPEED, 0, S3, 3);
+	Pres_Span (&e[0].camera, T_CAM, 1, sizeof(kpm_camera_t));
+	e[1].mode = 17;
+	Pres_Curve (&c->distance, KPM_SIGNAL_NONE, 0, P_DIST, 1);
+	Pres_Curve (&c->height, KPM_SIGNAL_NONE, 0, P_HEIGHT, 1);
+	Pres_Curve (&c->rotation_rate, KPM_SIGNAL_NONE, 0, P_ROTATE, 1);
+	Pres_Curve (&c->position_rate, KPM_SIGNAL_NONE, 0, P_POSITION, 1);
+	Pres_Curve (&c->course, KPM_SIGNAL_NONE, 0, P_COURSE, 1);
+	Pres_Curve (&c->look_ahead, KPM_SIGNAL_NONE, 0, P_LOOK, 1);
+	Pres_Curve (&c->shake, KPM_SIGNAL_NONE, 0, P_SHAKE, 1);
+	c->roll = 0.5f;
+	c->shake_hz = 8;
+	Pres_Points (p, P_DIST)->y = 100;
+	Pres_Points (p, P_HEIGHT)->y = 20;
+	Pres_Points (p, P_ROTATE)->y = 5;
+	Pres_Points (p, P_POSITION)->y = 6;
+	Pres_Points (p, P_COURSE)->y = 0.5f;
+	Pres_Points (p, P_LOOK)->y = 10;
+	Pres_Points (p, P_SHAKE)->y = 2;
+	Pres_Points (p, P_FOV1)->y = 1;
+	for (i = 0; i < 3; i++)
+	{
+		Pres_Points (p, S3 + 8 * i)->x = 50.0f * i;
+		Pres_Points (p, S3 + 8 * i)->y = 0.5f;
+	}
+}
+
+// the declaring module with p's declaration and tables and kp_move's variant; NULL: why says why
+static movecode_t *Pres_OpenWith (const pres_t *p, int variant, char *why, int whysize)
+{
+	byte	data[MOVEDECL_TABLES_BUF];
+	int		length = Movedecl_MakeTables (data, &p->decl, variant, p->tables, T_END);
+
+	return Movecode_Open (data, length, why, whysize);
+}
+
+static movecode_t *Pres_Open (const pres_t *p, char *why, int whysize)
+{
+	return Pres_OpenWith (p, MOVEDECL_COUNTER, why, whysize);
+}
+
+// a change of Pres_Base: a 32-bit value (an integer, or a float's bits) at an offset of the declaration ('d') or of the
+// tables ('t': an integer, 'f': a float); where 0 ends a list
+typedef struct
+{
+	char		where;
+	size_t		at;
+	int32_t		bits;
+	float		f;
+} poke_t;
+
+#define DK(field, v)	{ 'd', offsetof (kpm_decl_t, field), (int32_t)(v), 0 }
+#define TI(at, v)		{ 't', (at), (int32_t)(v), 0 }
+#define TF(at, v)		{ 'f', (at), 0, (v) }
+
+static void Pres_Poke (pres_t *p, const poke_t *k)
+{
+	byte	*base = k->where == 'd' ? (byte *)&p->decl : p->tables;
+
+	if (k->where == 'f')
+		memcpy (base + k->at, &k->f, sizeof(k->f));
+	else
+		memcpy (base + k->at, &k->bits, sizeof(k->bits));
+}
+
+// where a field lies in the tables, from the entry, the camera and the curve
+#define FOV				(T_E0 + offsetof (kpm_present_t, fov))
+#define E0F(f)			(T_E0 + offsetof (kpm_present_t, f))
+#define E1F(f)			(T_E1 + offsetof (kpm_present_t, f))
+#define CAMC(f)			(T_CAM + offsetof (kpm_camera_t, f))
+#define SRC(c)			((c) + offsetof (kpm_curve_t, input.source))
+#define IDX(c)			((c) + offsetof (kpm_curve_t, input.index))
+#define POFF(c)			((c) + offsetof (kpm_curve_t, points.offset))
+#define PCNT(c)			((c) + offsetof (kpm_curve_t, points.count))
+#define PSIZ(c)			((c) + offsetof (kpm_curve_t, points.size))
+
+// the reasons, which start with the status's name
+#define BL	"KPM_PRESENT_BAD_LOCAL: "
+#define BT	"KPM_PRESENT_BAD_TABLE: "
+#define BM	"KPM_PRESENT_BAD_MODE: "
+#define BV	"KPM_PRESENT_BAD_VIEW: "
+#define BS	"KPM_PRESENT_BAD_SIGNAL: "
+#define BC	"KPM_PRESENT_BAD_CURVE: "
+#define BN	"KPM_PRESENT_BAD_NUMBER: "
+#define NZ	"KPM_PRESENT_NOT_ZERO: "
+
+// the field of view's curve given a signal's source and index
+#define SIGNAL(name, source, index, why)	{ name, { TI (SRC (FOV), source), TI (IDX (FOV), index) }, why }
+#define FOV_INPUT	"present[0].fov.input"
+#define CAM0		"present[0].camera[0]"
+
+// each refusal of the presentation with its status and reason, the first check that fails when two do, and the values
+// at the edges that pass (why NULL: the module opens)
+static void test_present_refusals (void)
+{
+	static const struct
+	{
+		const char	*what;
+		poke_t		pokes[5];
+		const char	*why;
+	} cases[] = {
+		// the local words
+		{ "local_floats -1", { DK (local_floats, -1) }, BL "local_floats -1 or local_ints 3 is below 0" },
+		{ "local_ints -1", { DK (local_ints, -1) }, BL "local_floats 2 or local_ints -1 is below 0" },
+		{ "both below 0", { DK (local_floats, -2), DK (local_ints, -3) }, BL "local_floats -2 or local_ints -3 is below 0" },
+		{ "words at -4", { DK (local_offset, -4) }, BL "the 5 local words at -4 do not fit in the memory of 65536" },
+		{ "words one past the end", { DK (local_offset, 65536 - 20 + 4) },
+			BL "the 5 local words at 65520 do not fit in the memory of 65536" },
+		{ "words at the end", { DK (local_offset, 65536 - 20) }, NULL },
+		{ "two counts past the range of one", { DK (local_floats, INT32_MAX), DK (local_ints, INT32_MAX),
+			DK (local_offset, 0) }, BL "the 4294967294 local words at 0 do not fit in the memory of 65536" },
+		{ "as many words as the memory has", { DK (local_floats, 16384), DK (local_ints, 0), DK (local_offset, 0) }, NULL },
+		{ "one word more", { DK (local_floats, 16384), DK (local_ints, 1), DK (local_offset, 0) },
+			BL "the 16385 local words at 0 do not fit in the memory of 65536" },
+		{ "no words, offset -1", { DK (local_floats, 0), DK (local_ints, 0), DK (local_offset, -1) }, NULL },
+		{ "no words, the lowest offset", { DK (local_floats, 0), DK (local_ints, 0), DK (local_offset, INT32_MIN) }, NULL },
+
+		// the declaration's span of entries
+		{ "present.count -1", { DK (present.count, -1) }, BT "present.count is -1 (0 to 2)" },
+		{ "present.count 3", { DK (present.count, 3) }, BT "present.count is 3 (0 to 2)" },
+		{ "present.count 1", { DK (present.count, 1) }, NULL },
+		{ "present.count 0, any offset and size", { DK (present.count, 0), DK (present.offset, 3), DK (present.size, 7) },
+			NULL },
+		{ "present.offset 2 past a multiple of 4", { DK (present.offset, PT (T_E0) + 2) },
+			BT "present.offset is 4098, not a multiple of 4" },
+		{ "present.size 36", { DK (present.size, 36) }, BT "present.size is 36, not 40" },
+		{ "present.size 44", { DK (present.size, 44) }, BT "present.size is 44, not 40" },
+		{ "present at -4", { DK (present.offset, -4) },
+			BT "present of 2 entries at -4 does not fit in the memory of 65536" },
+		{ "present one past the end", { DK (present.offset, 65536 - 80 + 4) },
+			BT "present of 2 entries at 65460 does not fit in the memory of 65536" },
+		{ "present at the end", { DK (present.offset, 65536 - 80) }, BM "present[0].mode is 0, not a declared mode" },
+
+		// an entry's camera span
+		{ "camera.count 2", { TI (E0F (camera.count), 2) }, BT "present[0].camera.count is 2 (0 to 1)" },
+		{ "camera.count -1", { TI (E0F (camera.count), -1) }, BT "present[0].camera.count is -1 (0 to 1)" },
+		{ "camera.count 0, any offset and size", { TI (E0F (camera.count), 0), TI (E0F (camera.offset), 1),
+			TI (E0F (camera.size), 2) }, NULL },
+		{ "camera.offset 1 past a multiple of 4", { TI (E0F (camera.offset), PT (T_CAM) + 1) },
+			BT "present[0].camera.offset is 4177, not a multiple of 4" },
+		{ "camera.size 144", { TI (E0F (camera.size), 144) }, BT "present[0].camera.size is 144, not 148" },
+		{ "camera at -4", { TI (E0F (camera.offset), -4) },
+			BT "present[0].camera of 1 entries at -4 does not fit in the memory of 65536" },
+		{ "camera one past the end", { TI (E0F (camera.offset), 65536 - 148 + 4) },
+			BT "present[0].camera of 1 entries at 65392 does not fit in the memory of 65536" },
+		{ "camera at the end", { TI (E0F (camera.offset), 65536 - 148) },
+			BC CAM0 ".distance has no points, which it needs" },
+		{ "entry 1's camera.count 2", { TI (E1F (camera.count), 2) }, BT "present[1].camera.count is 2 (0 to 1)" },
+		{ "two entries share a camera", { TI (E1F (camera.offset), PT (T_CAM)), TI (E1F (camera.count), 1),
+			TI (E1F (camera.size), 148) }, NULL },
+
+		// a curve's span of points
+		{ "points.count -1", { TI (PCNT (FOV), -1) },
+			BT "present[0].fov.points.count is -1 (0 to 2147483647)" },
+		{ "points.offset 2 past a multiple of 4", { TI (POFF (FOV), PT (S3) + 2) },
+			BT "present[0].fov.points.offset is 4390, not a multiple of 4" },
+		{ "points.size 4", { TI (PSIZ (FOV), 4) }, BT "present[0].fov.points.size is 4, not 8" },
+		{ "points one past the end", { TI (POFF (FOV), 65536 - 24 + 4) },
+			BT "present[0].fov.points of 3 entries at 65516 does not fit in the memory of 65536" },
+		{ "points at the end", { TI (POFF (FOV), 65536 - 24) }, NULL },
+		{ "points.count 2147483647", { TI (PCNT (FOV), INT32_MAX) },
+			BT "present[0].fov.points of 2147483647 entries at 4388 does not fit in the memory of 65536" },
+		{ "no points, any offset, size and no input", { TI (PCNT (FOV), 0), TI (SRC (FOV), 0), TI (POFF (FOV), 1),
+			TI (PSIZ (FOV), 3) }, NULL },
+		{ "a camera curve's points at -4", { TI (POFF (CAMC (distance)), -4) },
+			BT CAM0 ".distance.points of 1 entries at -4 does not fit in the memory of 65536" },
+		{ "a camera curve's points 2 past a multiple of 4", { TI (POFF (CAMC (distance)), PT (P_DIST) + 2) },
+			BT CAM0 ".distance.points.offset is 4326, not a multiple of 4" },
+		{ "two curves share their points", { TI (POFF (CAMC (height)), PT (P_DIST)) }, NULL },
+
+		// the entries' modes
+		{ "mode 18, not declared", { TI (E1F (mode), 18) }, BM "present[1].mode is 18, not a declared mode" },
+		{ "mode 0, not declared", { TI (E0F (mode), 0) }, BM "present[0].mode is 0, not a declared mode" },
+		{ "mode -1", { TI (E0F (mode), -1) }, BM "present[0].mode is -1, not a declared mode" },
+		{ "mode 16 twice", { TI (E1F (mode), 16) }, BM "present[1].mode is 16, as present[0].mode is" },
+		{ "the modes in the other order", { TI (E0F (mode), 17), TI (E1F (mode), 16) }, NULL },
+
+		// the view bits
+		{ "view 8", { TI (E0F (view), 8) }, BV "present[0].view is 8 (bits of 7)" },
+		{ "view 16", { TI (E0F (view), 16) }, BV "present[0].view is 16 (bits of 7)" },
+		{ "view -1", { TI (E0F (view), -1) }, BV "present[0].view is -1 (bits of 7)" },
+		{ "view 1", { TI (E0F (view), KPM_VIEW_ROLL) }, NULL },
+		{ "view 2", { TI (E0F (view), KPM_VIEW_PITCH) }, NULL },
+		{ "view 4", { TI (E0F (view), KPM_VIEW_HEADING) }, NULL },
+		{ "view 7 on mode 16", { TI (E0F (view), KPM_VIEW_ALL) }, NULL },
+		{ "view 1 on mode 0", { DK (modes[1], 0), TI (E1F (mode), 0), TI (E1F (view), 1) },
+			BV "present[1].view is 1 on mode 0, one of the engine's" },
+		{ "view 4 on mode 9", { DK (modes[1], 9), TI (E1F (mode), 9), TI (E1F (view), 4) },
+			BV "present[1].view is 4 on mode 9, one of the engine's" },
+		{ "view 9 on mode 0: the bits first", { DK (modes[1], 0), TI (E1F (mode), 0), TI (E1F (view), 9) },
+			BV "present[1].view is 9 (bits of 7)" },
+		{ "no view on mode 0", { DK (modes[1], 0), TI (E1F (mode), 0) }, NULL },
+		{ "no view on mode 9", { DK (modes[1], 9), TI (E1F (mode), 9) }, NULL },
+		{ "view 7 on mode 255", { DK (modes[1], 255), TI (E1F (mode), 255), TI (E1F (view), 7) }, NULL },
+
+		// the signal of the field of view's curve: its source, and its index within the source's count (2 local floats,
+		// 3 local integers, 1 float and 1 integer word in the record, 2 speeds, 3 angles)
+		SIGNAL ("source 7", 7, 0, BS FOV_INPUT ".source is 7 (0 to 6)"),
+		SIGNAL ("source -1", -1, 0, BS FOV_INPUT ".source is -1 (0 to 6)"),
+		SIGNAL ("local 1", KPM_SIGNAL_LOCAL, 1, NULL),
+		SIGNAL ("local 2", KPM_SIGNAL_LOCAL, 2, BS FOV_INPUT ".index is 2 (0 to 1 for source 1)"),
+		SIGNAL ("local -1", KPM_SIGNAL_LOCAL, -1, BS FOV_INPUT ".index is -1 (0 to 1 for source 1)"),
+		SIGNAL ("local integer 2", KPM_SIGNAL_LOCAL_INT, 2, NULL),
+		SIGNAL ("local integer 3", KPM_SIGNAL_LOCAL_INT, 3, BS FOV_INPUT ".index is 3 (0 to 2 for source 2)"),
+		SIGNAL ("record 0", KPM_SIGNAL_RECORD, 0, NULL),
+		SIGNAL ("record 1", KPM_SIGNAL_RECORD, 1, BS FOV_INPUT ".index is 1 (0 to 0 for source 3)"),
+		SIGNAL ("record integer 0", KPM_SIGNAL_RECORD_INT, 0, NULL),
+		SIGNAL ("record integer 1", KPM_SIGNAL_RECORD_INT, 1, BS FOV_INPUT ".index is 1 (0 to 0 for source 4)"),
+		SIGNAL ("speed 1", KPM_SIGNAL_SPEED, 1, NULL),
+		SIGNAL ("speed 2", KPM_SIGNAL_SPEED, 2, BS FOV_INPUT ".index is 2 (0 to 1 for source 5)"),
+		SIGNAL ("angle 2", KPM_SIGNAL_ANGLE, 2, NULL),
+		SIGNAL ("angle 3", KPM_SIGNAL_ANGLE, 3, BS FOV_INPUT ".index is 3 (0 to 2 for source 6)"),
+		SIGNAL ("angle -1", KPM_SIGNAL_ANGLE, -1, BS FOV_INPUT ".index is -1 (0 to 2 for source 6)"),
+		{ "no local floats, local 0", { DK (local_floats, 0), TI (SRC (FOV), KPM_SIGNAL_LOCAL), TI (IDX (FOV), 0) },
+			BS FOV_INPUT ".index is 0 (0 to -1 for source 1)" },
+
+		// a curve's points and its input
+		{ "distance has no points", { TI (PCNT (CAMC (distance)), 0) },
+			BC CAM0 ".distance has no points, which it needs" },
+		{ "height has no points", { TI (PCNT (CAMC (height)), 0) }, BC CAM0 ".height has no points, which it needs" },
+		{ "rotation_rate has no points", { TI (PCNT (CAMC (rotation_rate)), 0) },
+			BC CAM0 ".rotation_rate has no points, which it needs" },
+		{ "position_rate has no points", { TI (PCNT (CAMC (position_rate)), 0) },
+			BC CAM0 ".position_rate has no points, which it needs" },
+		{ "course has no points", { TI (PCNT (CAMC (course)), 0) }, NULL },
+		{ "look_ahead has no points", { TI (PCNT (CAMC (look_ahead)), 0) }, NULL },
+		{ "shake has no points, nor shake_hz", { TI (PCNT (CAMC (shake)), 0), TF (CAMC (shake_hz), 0) }, NULL },
+		{ "1 point with an input", { TI (SRC (CAMC (distance)), 1) },
+			BC CAM0 ".distance has 1 points and an input (source 1, index 0)" },
+		{ "1 point with an index and no source", { TI (IDX (CAMC (distance)), 2) },
+			BC CAM0 ".distance has 1 points and an input (source 0, index 2)" },
+		{ "0 points with an input", { TI (PCNT (CAMC (course)), 0), TI (SRC (CAMC (course)), 5) },
+			BC CAM0 ".course has 0 points and an input (source 5, index 0)" },
+		{ "0 points with an index and no source", { TI (PCNT (CAMC (course)), 0), TI (IDX (CAMC (course)), 4) },
+			BC CAM0 ".course has 0 points and an input (source 0, index 4)" },
+		{ "2 points with no input", { TI (POFF (CAMC (distance)), PT (S3)), TI (PCNT (CAMC (distance)), 2) },
+			BC CAM0 ".distance has 2 points and no input" },
+		{ "3 points with an index and no source", { TI (POFF (CAMC (distance)), PT (S3)),
+			TI (PCNT (CAMC (distance)), 3), TI (IDX (CAMC (distance)), 1) },
+			BC CAM0 ".distance has 3 points and no input" },
+		{ "2 points with an input", { TI (POFF (CAMC (distance)), PT (S3)), TI (PCNT (CAMC (distance)), 2),
+			TI (SRC (CAMC (distance)), KPM_SIGNAL_SPEED) }, NULL },
+		{ "the field of view with no input", { TI (SRC (FOV), 0) }, BC "present[0].fov has 3 points and no input" },
+		{ "the field of view, 1 point with an input", { TI (PCNT (FOV), 1) },
+			BC "present[0].fov has 1 points and an input (source 5, index 0)" },
+
+		// a curve's points: finite, x never falling, y in the field's range
+		{ "point 0's x is NaN", { TF (S3, NAN) }, BC "present[0].fov's point 0 is not finite" },
+		{ "point 0's y is infinite", { TF (S3 + 4, INFINITY) }, BC "present[0].fov's point 0 is not finite" },
+		{ "point 1's x is -infinite", { TF (S3 + 8, -INFINITY) }, BC "present[0].fov's point 1 is not finite" },
+		{ "point 2's y is NaN", { TF (S3 + 20, NAN) }, BC "present[0].fov's point 2 is not finite" },
+		{ "x falls at point 1", { TF (S3 + 8, -1) }, BC "present[0].fov's point 1 has x -1, below point 0's 0" },
+		{ "x falls at point 2", { TF (S3 + 16, 49) }, BC "present[0].fov's point 2 has x 49, below point 1's 50" },
+		{ "x equal at points 0 and 1", { TF (S3 + 8, 0) }, NULL },
+		{ "x equal at all three", { TF (S3 + 8, 0), TF (S3 + 16, 0) }, NULL },
+		{ "x below 0 and rising", { TF (S3, -100), TF (S3 + 8, -50), TF (S3 + 16, 0) }, NULL },
+		{ "y 181", { TF (S3 + 4, 181) }, BC "present[0].fov's point 0 has y 181 (-180, at most 180)" },
+		{ "y -181", { TF (S3 + 12, -181) }, BC "present[0].fov's point 1 has y -181 (-180, at most 180)" },
+		{ "y 180 and -180", { TF (S3 + 4, 180), TF (S3 + 12, -180) }, NULL },
+		{ "point 0's y before point 1's x", { TF (S3 + 4, 181), TF (S3 + 8, -1) },
+			BC "present[0].fov's point 0 has y 181" },
+		{ "point 1's x before its y", { TF (S3 + 8, -1), TF (S3 + 12, 181) }, BC "present[0].fov's point 1 has x -1" },
+
+		// the camera's numbers
+		{ "roll 0", { TF (CAMC (roll), 0) }, NULL },
+		{ "roll -0", { TF (CAMC (roll), -0.0f) }, NULL },
+		{ "roll 1", { TF (CAMC (roll), 1) }, NULL },
+		{ "roll 1.5", { TF (CAMC (roll), 1.5f) }, BN CAM0 ".roll is 1.5 (0, at most 1)" },
+		{ "roll -0.5", { TF (CAMC (roll), -0.5f) }, BN CAM0 ".roll is -0.5 (0, at most 1)" },
+		{ "roll NaN", { TF (CAMC (roll), NAN) }, BN CAM0 ".roll is not finite" },
+		{ "roll infinite", { TF (CAMC (roll), INFINITY) }, BN CAM0 ".roll is not finite" },
+		{ "shake_hz 0 with a shake", { TF (CAMC (shake_hz), 0) }, BN CAM0 ".shake_hz is 0 (above 0, at most " },
+		{ "shake_hz -1 with a shake", { TF (CAMC (shake_hz), -1) }, BN CAM0 ".shake_hz is -1 (above 0, at most " },
+		{ "shake_hz -0 with a shake", { TF (CAMC (shake_hz), -0.0f) }, BN CAM0 ".shake_hz is -0 (above 0, at most " },
+		{ "shake_hz NaN with a shake", { TF (CAMC (shake_hz), NAN) }, BN CAM0 ".shake_hz is not finite" },
+		{ "shake_hz infinite with a shake", { TF (CAMC (shake_hz), INFINITY) }, BN CAM0 ".shake_hz is not finite" },
+		{ "shake_hz FLT_MAX with a shake", { TF (CAMC (shake_hz), FLT_MAX) }, NULL },
+		{ "shake_hz FLT_MIN with a shake", { TF (CAMC (shake_hz), FLT_MIN) }, NULL },
+		{ "shake_hz without a shake", { TI (PCNT (CAMC (shake)), 0) },
+			NZ CAM0 ".shake_hz is 8, without shake (0)" },
+		{ "shake_hz -0 without a shake", { TI (PCNT (CAMC (shake)), 0), TF (CAMC (shake_hz), -0.0f) },
+			NZ CAM0 ".shake_hz is -0, without shake (0)" },
+		{ "shake_hz NaN without a shake", { TI (PCNT (CAMC (shake)), 0), TF (CAMC (shake_hz), NAN) },
+			NZ CAM0 ".shake_hz is " },
+
+		// two faults: the first in the header's order
+		{ "the state record before the local words", { DK (state_offset, -4), DK (local_floats, -1) },
+			"the declaration's state record of 2 words at -4 does not fit" },
+		{ "the local words before the table", { DK (local_floats, -1), DK (present.count, 3) }, BL "local_floats -1" },
+		{ "the mode before the view", { TI (E1F (mode), 18), TI (E1F (view), 8) }, BM "present[1].mode is 18" },
+		{ "the view before the field of view", { TI (E0F (view), 8), TI (SRC (FOV), 7) }, BV "present[0].view is 8" },
+		{ "the field of view before the camera span", { TI (SRC (FOV), 7), TI (E0F (camera.count), 2) },
+			BS FOV_INPUT ".source is 7" },
+		{ "the camera span before its curves", { TI (E0F (camera.count), 2), TI (PCNT (CAMC (distance)), 0) },
+			BT "present[0].camera.count is 2" },
+		{ "a curve's points before its input", { TI (POFF (CAMC (distance)), -4), TI (SRC (CAMC (distance)), 1) },
+			BT CAM0 ".distance.points of 1" },
+		{ "the curves in order", { TI (PCNT (CAMC (height)), 0), TI (PCNT (CAMC (distance)), 0) },
+			BC CAM0 ".distance has no points" },
+		{ "a curve before a number", { TI (PCNT (CAMC (distance)), 0), TF (CAMC (roll), 2) },
+			BC CAM0 ".distance has no points" },
+		{ "the roll before shake_hz", { TF (CAMC (roll), 2), TF (CAMC (shake_hz), 0) }, BN CAM0 ".roll is 2" },
+		{ "entry 0 before entry 1", { TI (E1F (mode), 18), TI (E0F (view), 8) }, BV "present[0].view is 8" },
+	};
+	pres_t		pres;
+	char		why[256];
+	movecode_t	*m;
+	int			blocks = fake_zone_blocks, i, j;
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Pres_Base (&pres);
+		for (j = 0; j < 5 && cases[i].pokes[j].where; j++)
+			Pres_Poke (&pres, &cases[i].pokes[j]);
+		why[0] = 0;
+		m = Pres_Open (&pres, why, sizeof(why));
+		TEST_CASE (cases[i].what);
+		if (!cases[i].why)
+			TEST_CHECK_ (m != NULL, "opens: %s", why);
+		else
+		{
+			TEST_CHECK (m == NULL);
+			TEST_CHECK_ (!strncmp (why, cases[i].why, strlen (cases[i].why)), "reason \"%s\", not \"%s\"", why,
+				cases[i].why);
+		}
+		Movecode_Close (m);
+	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the unchanged Pres_Base opens, with a presentation
+static void test_present_base (void)
+{
+	pres_t		pres;
+	char		why[256] = "";
+	movecode_t	*m;
+
+	Pres_Base (&pres);
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (Movecode_Declares (m) && Movecode_Presents (m));
+	Movecode_Close (m);
+}
+
+// whether the module opens with the curve at curve in the tables one point at table with y
+static qboolean Pres_YOpens (size_t curve, int table, float y, char *why, int whysize)
+{
+	pres_t		pres;
+	movecode_t	*m;
+
+	Pres_Base (&pres);
+	Pres_Curve ((kpm_curve_t *)(pres.tables + curve), KPM_SIGNAL_NONE, 0, table, 1);
+	Pres_Points (&pres, table)->y = y;
+	why[0] = 0;
+	m = Pres_Open (&pres, why, whysize);
+	Movecode_Close (m);
+	return m != NULL;
+}
+
+// the range of each curve's y: both ends in (a field with no lowest value takes any number above 0 and not 0), the next
+// float outside, and a number that is not finite out; a refusal names the curve's point 0
+static void test_present_ranges (void)
+{
+	static const struct
+	{
+		const char	*name;
+		size_t		curve;
+		int			table;
+		float		min, max;
+		qboolean	above;		// the range starts above min
+	} fields[] = {
+		{ "present[0].camera[0].distance", CAMC (distance), P_DIST, 0, KPM_MAX_COORD, false },
+		{ "present[0].camera[0].height", CAMC (height), P_HEIGHT, -KPM_MAX_COORD, KPM_MAX_COORD, false },
+		{ "present[0].camera[0].rotation_rate", CAMC (rotation_rate), P_ROTATE, 0, FLT_MAX, true },
+		{ "present[0].camera[0].position_rate", CAMC (position_rate), P_POSITION, 0, FLT_MAX, true },
+		{ "present[0].camera[0].course", CAMC (course), P_COURSE, 0, 1, false },
+		{ "present[0].camera[0].look_ahead", CAMC (look_ahead), P_LOOK, -180, 180, false },
+		{ "present[0].camera[0].shake", CAMC (shake), P_SHAKE, 0, KPM_MAX_EXTENT, false },
+		{ "present[0].fov", FOV, P_FOV1, -180, 180, false },
+	};
+	const float	bad[] = { NAN, INFINITY, -INFINITY };
+	char		why[256], refusal[128];
+	int			i, j;
+
+	for (i = 0; i < (int)(sizeof(fields) / sizeof(fields[0])); i++)
+	{
+		const size_t	curve = fields[i].curve;
+		const int		table = fields[i].table;
+		const float		min = fields[i].min, max = fields[i].max;
+
+		TEST_CASE (fields[i].name);
+		snprintf (refusal, sizeof(refusal), BC "%s's point 0 ", fields[i].name);
+		TEST_CHECK_ (Pres_YOpens (curve, table, max, why, sizeof(why)), "the top: %s", why);
+		TEST_CHECK (!Pres_YOpens (curve, table, nextafterf (max, INFINITY), why, sizeof(why)));
+		TEST_CHECK_ (!strncmp (why, refusal, strlen (refusal)), "above the top: %s", why);
+		if (fields[i].above)
+		{
+			TEST_CHECK (!Pres_YOpens (curve, table, 0, why, sizeof(why)));
+			TEST_CHECK_ (!strncmp (why, refusal, strlen (refusal)), "0: %s", why);
+			TEST_CHECK_ (Pres_YOpens (curve, table, nextafterf (0, 1), why, sizeof(why)), "the least above 0: %s", why);
+			TEST_CHECK_ (Pres_YOpens (curve, table, 1, why, sizeof(why)), "1: %s", why);
+			TEST_CHECK (!Pres_YOpens (curve, table, -1, why, sizeof(why)));
+		}
+		else
+		{
+			TEST_CHECK_ (Pres_YOpens (curve, table, min, why, sizeof(why)), "the bottom: %s", why);
+			TEST_CHECK (!Pres_YOpens (curve, table, nextafterf (min, -INFINITY), why, sizeof(why)));
+			TEST_CHECK_ (!strncmp (why, refusal, strlen (refusal)), "below the bottom: %s", why);
+		}
+		for (j = 0; j < 3; j++)
+		{
+			TEST_CHECK (!Pres_YOpens (curve, table, bad[j], why, sizeof(why)));
+			TEST_CHECK_ (!strncmp (why, refusal, strlen (refusal)), "not finite: %s", why);
+		}
+	}
+}
+
+// the camera's numbers at their edges: roll from 0 to 1; shake_hz above 0 with a shake, 0 without one
+static void test_present_numbers (void)
+{
+	const size_t	roll = CAMC (roll), hz = CAMC (shake_hz), shake = PCNT (CAMC (shake));
+	pres_t			pres;
+	char			why[256];
+	movecode_t		*m;
+	int				i;
+	const struct
+	{
+		const char	*what;
+		size_t		at;
+		float		v;
+		int32_t		shake;		// the shake curve's points
+		qboolean	opens;
+	} cases[] = {
+		{ "roll 1", roll, 1, 1, true },
+		{ "roll above 1", roll, nextafterf (1, 2), 1, false },
+		{ "roll 0", roll, 0, 1, true },
+		{ "roll below 0", roll, nextafterf (0, -1), 1, false },
+		{ "shake_hz above 0", hz, nextafterf (0, 1), 1, true },
+		{ "shake_hz 0 with a shake", hz, 0, 1, false },
+		{ "shake_hz below 0", hz, nextafterf (0, -1), 1, false },
+		{ "shake_hz above 0, no shake", hz, nextafterf (0, 1), 0, false },
+		{ "shake_hz 0, no shake", hz, 0, 0, true },
+	};
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Pres_Base (&pres);
+		memcpy (pres.tables + cases[i].at, &cases[i].v, sizeof(float));
+		memcpy (pres.tables + shake, &cases[i].shake, sizeof(int32_t));
+		why[0] = 0;
+		m = Pres_Open (&pres, why, sizeof(why));
+		TEST_CASE (cases[i].what);
+		TEST_CHECK_ ((m != NULL) == cases[i].opens, "%s", why);
+		Movecode_Close (m);
+	}
+}
+
+// the tables a declaration names, added up with a table named twice counted twice, may be as large as the memory and no
+// larger: two entries over one camera, each with a field of view of points over zeros
+static void test_present_sum (void)
+{
+	// named: the two entries 80, then for each its field of view's points, the camera 148 and its 7 curves' 56 bytes
+	const int	rest = (65536 - 80 - 2 * (148 + 7 * 8)) / 8;
+	const char	*const expect[3] = { NULL,
+		BT "present[1].fov.points makes the tables named 65544 bytes, more than the memory of 65536",
+		BT "present[1].fov.points makes the tables named 65820 bytes, more than the memory of 65536" };
+	pres_t		pres;
+	char		why[256];
+	movecode_t	*m;
+	int			i, blocks = fake_zone_blocks;
+
+	for (i = 0; i < 3; i++)
+	{
+		Pres_Base (&pres);
+		Pres_Curve (&Pres_Entry (&pres, T_E0)->fov, KPM_SIGNAL_SPEED, 0, 0, i == 2 ? 4096 : 4000);
+		Pres_Entry (&pres, T_E0)->fov.points.offset = 8192;
+		Pres_Curve (&Pres_Entry (&pres, T_E1)->fov, KPM_SIGNAL_SPEED, 0, 0, i == 2 ? 4096 : rest - 4000 + i);
+		Pres_Entry (&pres, T_E1)->fov.points.offset = 8192;
+		Pres_Span (&Pres_Entry (&pres, T_E1)->camera, T_CAM, 1, sizeof(kpm_camera_t));
+		why[0] = 0;
+		m = Pres_Open (&pres, why, sizeof(why));
+		TEST_CASE_ ("%d", i);
+		if (!expect[i])
+			TEST_CHECK_ (m != NULL, "opens: %s", why);
+		else
+		{
+			TEST_CHECK (m == NULL);
+			TEST_CHECK_ (!strncmp (why, expect[i], strlen (expect[i])), "reason \"%s\", not \"%s\"", why, expect[i]);
+		}
+		Movecode_Close (m);
+	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the declaration's size is 88 (a 1.23 declaration, which ends where the local words begin) or 112; a declaration must
+// lie in the memory whole
+static void test_decl_size_edges (void)
+{
+	static const struct
+	{
+		const char	*what;
+		int			size;			// the size the declaration states
+		int			bytes;			// the bytes of the declaration the memory has, at at
+		int			at;
+		qboolean	presents;		// a declaration that opens: Movecode_Presents
+		const char	*why;			// NULL: it opens
+	} cases[] = {
+		{ "88 bytes at the end of the memory", 88, 88, 65536 - 88, false, NULL },
+		{ "112 bytes at the end of the memory", 112, 112, 65536 - 112, true, NULL },
+		{ "112 bytes in 100 of room", 112, 4, 65536 - 100, false,
+			"kp_decl_offset gave 65436: the 112 bytes of the declaration do not fit in the memory of 65536" },
+		{ "size 89", 89, 4, 65536 - 100, false, "the declaration's size is 89, not 88 or 112" },
+		{ "size 111", 111, 4, 65536 - 200, false, "the declaration's size is 111, not 88 or 112" },
+		{ "size 113", 113, 4, 65536 - 200, false, "the declaration's size is 113, not 88 or 112" },
+		{ "size 0", 0, 4, 65536 - 200, false, "the declaration's size is 0, not 88 or 112" },
+		{ "size -88", -88, 4, 65536 - 200, false, "the declaration's size is -88, not 88 or 112" },
+	};
+	kpm_decl_t	decl;
+	byte		data[MOVEDECL_TABLES_BUF], bytes[sizeof(kpm_decl_t)];
+	char		why[256];
+	movecode_t	*m;
+	int			i, length, blocks = fake_zone_blocks;
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		Movedecl_Default (&decl);
+		decl.size = cases[i].size;
+		memcpy (bytes, &decl, sizeof(bytes));
+		length = Movedecl_MakeTablesAt (data, &decl, cases[i].at, MOVEDECL_COUNTER, cases[i].at, bytes, cases[i].bytes);
+		why[0] = 0;
+		m = Movecode_Open (data, length, why, sizeof(why));
+		TEST_CASE (cases[i].what);
+		if (!cases[i].why)
+		{
+			TEST_CHECK_ (m != NULL, "opens: %s", why);
+			if (m)
+				TEST_CHECK (Movecode_Presents (m) == cases[i].presents);
+		}
+		else
+		{
+			TEST_CHECK (m == NULL);
+			TEST_CHECK_ (!strcmp (why, cases[i].why), "reason \"%s\", not \"%s\"", why, cases[i].why);
+		}
+		Movecode_Close (m);
+	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// a declaration of 88 bytes is read as far as it goes: what lies after it, whatever it is, is not read, and the module
+// has no local words and no presentation; one of 112 bytes presents; a module with no declaration does not
+static void test_present_presents (void)
+{
+	pres_t			pres;
+	char			why[256] = "";
+	movecode_t		*m;
+	movecode_view_t	view;
+	pmove_t			pm;
+	pmstate_t		state;
+	int				blocks = fake_zone_blocks;
+
+	Pres_Base (&pres);
+	pres.decl.size = KPM_DECL_SIZE_1;
+	pres.decl.local_floats = -5;				// garbage after the 88th byte
+	pres.decl.local_ints = 1000000;
+	pres.decl.local_offset = -1;
+	pres.decl.present.count = 99;
+	pres.decl.present.offset = 3;
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (Movecode_Declares (m) && !Movecode_Presents (m));
+	Movecode_View (m, 16, &view);
+	TEST_CHECK (view.image && !view.present && view.state_floats == 1 && view.state_ints == 1
+		&& view.local_floats == 0 && view.local_ints == 0);
+	Test_Pmove (&pm);
+	Test_State (&state);
+	TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+	TEST_CHECK (Movecode_Local (m) == NULL);
+	Movecode_Close (m);
+
+	Pres_Base (&pres);
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (Movecode_Presents (m));
+	Movecode_Close (m);
+
+	m = OPEN (mod_poke);						// no declaration
+	TEST_CHECK (!Movecode_Declares (m) && !Movecode_Presents (m));
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// Movecode_View: a declared type's entry, the image it lies in and the signals' counts; all 0 for a type the module does
+// not declare; an entry is found by its mode, not its place
+static void test_present_view (void)
+{
+	static const int	undeclared[] = { PM_NORMAL, PM_FREEZE, 15, 18, 255, -1 };
+	pres_t				pres;
+	char				why[256] = "";
+	movecode_t			*m;
+	movecode_view_t		view, none;
+	const kpm_camera_t	*camera;
+	const kpm_point_t	*point;
+	const byte			*image;
+	byte				copy[T_END];
+	pmove_t				pm;
+	pmstate_t			state;
+	int					i, blocks = fake_zone_blocks;
+
+	memset (&none, 0, sizeof(none));
+	Pres_Base (&pres);
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+
+	Movecode_View (m, 16, &view);
+	TEST_ASSERT (view.present != NULL && view.image != NULL);
+	TEST_CHECK ((const byte *)view.present == view.image + PT (T_E0) && view.present->mode == 16);
+	TEST_CHECK (view.state_floats == 1 && view.state_ints == 1 && view.local_floats == 2 && view.local_ints == 3);
+	TEST_CHECK (view.present->camera.count == 1 && view.present->fov.points.count == 3);
+	camera = (const kpm_camera_t *)(view.image + view.present->camera.offset);
+	point = (const kpm_point_t *)(view.image + camera->distance.points.offset);
+	TEST_CHECK (camera->roll == 0.5f && camera->shake_hz == 8 && point->x == 0 && point->y == 100);
+
+	Movecode_View (m, 17, &view);
+	TEST_CHECK (view.present != NULL && (const byte *)view.present == view.image + PT (T_E1) && view.present->mode == 17);
+	TEST_CHECK (view.present->camera.count == 0 && view.local_floats == 2);
+
+	for (i = 0; i < (int)(sizeof(undeclared) / sizeof(undeclared[0])); i++)
+	{
+		memset (&view, 0xFF, sizeof(view));
+		Movecode_View (m, undeclared[i], &view);
+		TEST_CASE_ ("type %d", undeclared[i]);
+		TEST_CHECK (!memcmp (&view, &none, sizeof(view)));
+	}
+
+	// the image is never written: after a step the tables are as they were
+	Movecode_View (m, 16, &view);
+	image = view.image;
+	memcpy (copy, view.image + MOVEDECL_TABLES, T_END);
+	Test_Pmove (&pm);
+	Test_State (&state);
+	TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+	Movecode_View (m, 16, &view);
+	TEST_CHECK (view.image == image && !memcmp (copy, view.image + MOVEDECL_TABLES, T_END));
+	Movecode_Close (m);
+
+	// a declared mode with no entry still has its counts, and no entry
+	Pres_Base (&pres);
+	pres.decl.present.count = 1;
+	Pres_Entry (&pres, T_E0)->mode = 17;
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	Movecode_View (m, 16, &view);
+	TEST_CHECK (view.present == NULL && view.image != NULL && view.state_floats == 1 && view.local_ints == 3);
+	Movecode_View (m, 17, &view);
+	TEST_CHECK (view.present != NULL && view.present->mode == 17 && view.present->camera.count == 1);
+	Movecode_Close (m);
+
+	// the entries in the other order
+	Pres_Base (&pres);
+	Pres_Entry (&pres, T_E0)->mode = 17;
+	Pres_Entry (&pres, T_E1)->mode = 16;
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	Movecode_View (m, 16, &view);
+	TEST_CHECK (view.present != NULL && (const byte *)view.present == view.image + PT (T_E1));
+	Movecode_View (m, 17, &view);
+	TEST_CHECK (view.present != NULL && (const byte *)view.present == view.image + PT (T_E0));
+	Movecode_Close (m);
+
+	// no entries at all
+	Pres_Base (&pres);
+	pres.decl.present.count = 0;
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	Movecode_View (m, 16, &view);
+	TEST_CHECK (view.present == NULL && view.image != NULL && view.local_floats == 2);
+	Movecode_Close (m);
+
+	// a module with no declaration declares no type
+	m = OPEN (mod_poke);
+	Movecode_View (m, PM_NORMAL, &view);
+	TEST_CHECK (!memcmp (&view, &none, sizeof(view)));
+	Movecode_View (m, 16, &view);
+	TEST_CHECK (!memcmp (&view, &none, sizeof(view)));
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// Movecode_Local: the words the last step left, only when it succeeded and the module declares some. Here they lie over
+// the counter's record (float word 0, integer word 1, then three words of 0)
+static void test_present_local (void)
+{
+	pres_t					pres;
+	char					why[256] = "";
+	movecode_t				*m;
+	const movecode_local_t	*local;
+	pmove_t					pm;
+	pmstate_t				state;
+	int						blocks = fake_zone_blocks;
+
+	// a module whose step's movement type is cmd.upmove: 16 and 17 pass, 12 is refused
+	Pres_Base (&pres);
+	m = Pres_OpenWith (&pres, MOVEDECL_PMTYPE, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (Movecode_Local (m) == NULL);							// no step yet
+
+	Test_Pmove (&pm);
+	pm.cmd.upmove = 16;
+	Test_State (&state);												// 2.0 and 40
+	TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+	local = Movecode_Local (m);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (local->floats == 2 && local->ints == 3);
+	TEST_CHECK_ (local->words[0] == 0x40400000 && local->words[1] == 46 && !local->words[2] && !local->words[3]
+		&& !local->words[4], "words %#x %d %d %d %d", local->words[0], local->words[1], local->words[2], local->words[3],
+		local->words[4]);
+
+	Test_Pmove (&pm);													// the next step: 3.0 and 46 become 4.0 and 52
+	pm.cmd.upmove = 17;
+	TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+	local = Movecode_Local (m);
+	TEST_CHECK (local != NULL && local->words[0] == 0x40800000 && local->words[1] == 52);
+
+	Test_Pmove (&pm);													// a refused step leaves none
+	pm.cmd.upmove = 12;
+	TEST_CHECK (!Test_StepState (m, &pm, &state, why, sizeof(why)));
+	TEST_CHECK (Movecode_Local (m) == NULL);
+
+	Test_Pmove (&pm);													// the next that succeeds has them again
+	pm.cmd.upmove = 16;
+	TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+	TEST_CHECK (Movecode_Local (m) != NULL);
+	Movecode_Close (m);
+
+	// a step with no record: the counter's words from zero, as the step left them
+	Pres_Base (&pres);
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	Test_Pmove (&pm);
+	TEST_CHECK_ (Test_StepState (m, &pm, NULL, why, sizeof(why)), "%s", why);
+	local = Movecode_Local (m);
+	TEST_CHECK (local != NULL && local->words[0] == 0x3F800000 && local->words[1] == 6);
+	Movecode_Close (m);
+
+	// a module that declares no local words has none after a step, and nor has one with no declaration
+	m = Test_OpenDefault (MOVEDECL_COUNTER);
+	TEST_ASSERT (m != NULL);
+	Test_Pmove (&pm);
+	Test_State (&state);
+	TEST_CHECK_ (Test_StepState (m, &pm, &state, why, sizeof(why)), "%s", why);
+	TEST_CHECK (Movecode_Local (m) == NULL);
+	Movecode_Close (m);
+
+	m = OPEN (mod_poke);
+	Test_Pmove (&pm);
+	TEST_CHECK (Test_Run (m, &pm));
+	TEST_CHECK (Movecode_Local (m) == NULL);
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
 TEST_LIST = {
 	{ "store_path", test_store_path },
 	{ "check_valid", test_check_valid },
@@ -2587,5 +3435,14 @@ TEST_LIST = {
 	{ "run_state_nonfinite", test_run_state_nonfinite },
 	{ "run_mode_out", test_run_mode_out },
 	{ "run_values_count", test_run_values_count },
+	{ "decl_size_edges", test_decl_size_edges },
+	{ "present_base", test_present_base },
+	{ "present_refusals", test_present_refusals },
+	{ "present_ranges", test_present_ranges },
+	{ "present_numbers", test_present_numbers },
+	{ "present_sum", test_present_sum },
+	{ "present_presents", test_present_presents },
+	{ "present_view", test_present_view },
+	{ "present_local", test_present_local },
 	{ NULL, NULL }
 };

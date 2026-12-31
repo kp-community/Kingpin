@@ -29,7 +29,11 @@ See the GNU General Public License for more details.
 //
 // Partitions (what, partition, case):
 //
-//   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 17 words  module_opens
+//   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 18 words  module_opens
+//   Movecode_View  the presentation: the car's camera as curves over the speed, the local yaw rate
+//                  and shake, its field of view; the bike's view flags and no camera                 presentation
+//   Movecode_Local the car's local words: its yaw rate in degrees a second and the record's shake   local_words
+//                  the bike's vehicle_vec[1]: its heading in degrees, the record's                  bike_heading
 //   Movecode_Run   the tape on a new instance           the blessed digest, no step refused               tape_digest
 //                  a step's sweeps                      the body's oriented; the wheels' and the head's spheres, one
 //                                                       each a body sweep                                  step_traces
@@ -63,12 +67,14 @@ See the GNU General Public License for more details.
 #define MODE_CAR		16
 #define MODE_BIKE		17
 #define NUM_VALUES		3			// the values the module declares
-#define NUM_WORDS		17			// its record's words: 15 floats, 2 integers
-#define NUM_FLOATS		15
+#define NUM_WORDS		18			// its record's words: 16 floats, 2 integers
+#define NUM_FLOATS		16
 #define WORD_VELREM		4			// the record's words: the velocity's remainder (3), the position's (3)
 #define WORD_POSREM		7
 #define WORD_LEAN		12			// the bike's lean, radians, to the right
-#define WORD_CONTACT	16			// the wheels' contact bits, KEPT, CRASHED
+#define WORD_YAWRATE	1			// the body's yaw rate, radians a second
+#define WORD_SHAKE		15			// the camera's shake, units
+#define WORD_CONTACT	17			// the wheels' contact bits, KEPT, CRASHED
 #define CRASHED			0x200		// word WORD_CONTACT: a crash holds the bike
 #define EDGE_COUNT		24			// records of edge values, before the random ones
 #define TAPE_RANDOM		20000		// records from the generator
@@ -744,6 +750,130 @@ static void test_bike_leans (void)
 	TEST_MSG ("lean %.3f (roll %.1f) turning, %.4f straight on", turning, roll, straight);
 }
 
+// ---- the presentation ----
+
+// the curve c of the car's camera as the module declares it: its input, and its count points, which it returns
+static const kpm_point_t *curve_is (const movecode_view_t *view, const kpm_curve_t *c, int source, int index, int count)
+{
+	TEST_CHECK (c->input.source == source && c->input.index == index);
+	TEST_CHECK (c->points.count == count && c->points.size == (int)sizeof(kpm_point_t));
+	return (const kpm_point_t *)(view->image + c->points.offset);
+}
+
+// the points of curve c are the count pairs (x, y) of pairs, to a thousandth
+static void points_are (const movecode_view_t *view, const kpm_curve_t *c, int source, int index, const float *pairs,
+	int count)
+{
+	const kpm_point_t	*points = curve_is (view, c, source, index, count);
+	int					i;
+
+	for (i = 0; i < count && points; i++)
+	{
+		TEST_CHECK (fabsf (points[i].x - pairs[2 * i]) < 1e-3f && fabsf (points[i].y - pairs[2 * i + 1]) < 1e-3f);
+		TEST_MSG ("point %d is (%g, %g), not (%g, %g)", i, points[i].x, points[i].y, pairs[2 * i], pairs[2 * i + 1]);
+	}
+}
+
+// the module's presentation through Movecode_View: the car has a camera, whose distance, height and rates and whose
+// field of view are curves over the speed between 200 and 1200 units a second, whose course fades in up to 200, whose
+// look is over the local yaw rate and whose shake is the local shake word; the bike has view flags and no camera
+static void test_presentation (void)
+{
+	static const float	distance[] = { 200, 100, 1200, 150 }, height[] = { 200, 24, 1200, 32 };
+	static const float	rotation[] = { 200, 5, 1200, 8 }, position[] = { 200, 7, 1200, 12 };
+	static const float	fov[] = { 200, 0, 1200, 10 }, course[] = { 0, 0, 200, 0.6f };
+	static const float	look[] = { -11.25f * (180 / (float)M_PI), -45, 11.25f * (180 / (float)M_PI), 45 };
+	static const float	shake[] = { 0, 0, 32, 32 };
+	const kpm_camera_t	*camera;
+	movecode_view_t		view;
+	movecode_t			*m;
+	int					blocks;
+
+	Fake_Reset ();
+	FakeFS_Reset ();
+	blocks = fake_zone_blocks;
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	TEST_CHECK (Movecode_Presents (m));
+
+	Movecode_View (m, MODE_CAR, &view);
+	TEST_ASSERT (view.present != NULL);
+	TEST_CHECK (view.state_floats == NUM_FLOATS && view.state_ints == NUM_WORDS - NUM_FLOATS);
+	TEST_CHECK (view.local_floats == 2 && view.local_ints == 0);
+	TEST_CHECK (view.present->mode == MODE_CAR && view.present->view == 0);
+	points_are (&view, &view.present->fov, KPM_SIGNAL_SPEED, 0, fov, 2);
+	TEST_ASSERT (view.present->camera.count == 1 && view.present->camera.size == (int)sizeof(kpm_camera_t));
+	camera = (const kpm_camera_t *)(view.image + view.present->camera.offset);
+	points_are (&view, &camera->distance, KPM_SIGNAL_SPEED, 0, distance, 2);
+	points_are (&view, &camera->height, KPM_SIGNAL_SPEED, 0, height, 2);
+	points_are (&view, &camera->rotation_rate, KPM_SIGNAL_SPEED, 0, rotation, 2);
+	points_are (&view, &camera->position_rate, KPM_SIGNAL_SPEED, 0, position, 2);
+	points_are (&view, &camera->course, KPM_SIGNAL_SPEED, 0, course, 2);
+	points_are (&view, &camera->look_ahead, KPM_SIGNAL_LOCAL, 0, look, 2);
+	points_are (&view, &camera->shake, KPM_SIGNAL_LOCAL, 1, shake, 2);
+	TEST_CHECK (camera->roll == 0 && camera->shake_hz == 7);
+
+	Movecode_View (m, MODE_BIKE, &view);
+	TEST_ASSERT (view.present != NULL);
+	TEST_CHECK (view.present->mode == MODE_BIKE && view.present->view == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING));
+	TEST_CHECK (view.present->camera.count == 0 && view.present->fov.points.count == 0);
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the car's local words after a step: its yaw rate in degrees a second and the record's shake word; none after none
+static void test_local_words (void)
+{
+	const movecode_local_t	*local;
+	tape_step_t				t;
+	movecode_t				*m;
+	int						i;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	TEST_CHECK (Movecode_Local (m) == NULL);
+	on_floor (&t, MODE_CAR);
+	for (i = 0; i < 120; i++)
+	{
+		t.pm.cmd.forwardmove = 400;
+		t.pm.cmd.sidemove = (short)(i < 80 ? 0 : 400);			// straight on, then turning
+		TEST_CHECK (step (m, &t));
+	}
+	local = Movecode_Local (m);
+	TEST_ASSERT (local != NULL && local->floats == 2 && local->ints == 0);
+	TEST_CHECK_ (fabsf (from_bits ((uint32_t)local->words[0]) - word_float (&t.state, WORD_YAWRATE) * (180 / (float)M_PI))
+		< 1e-3f, "yaw rate %g degrees a second, the record's %g radians", from_bits ((uint32_t)local->words[0]),
+		word_float (&t.state, WORD_YAWRATE));
+	TEST_CHECK (fabsf (from_bits ((uint32_t)local->words[0])) > 1);		// it is turning
+	TEST_CHECK (local->words[1] == t.state.words[WORD_SHAKE]);
+	Movecode_Close (m);
+}
+
+// the bike's vehicle_vec[1] is its heading in degrees: the record's heading word, which a fresh start takes from the
+// view's yaw
+static void test_bike_heading (void)
+{
+	tape_step_t	t;
+	movecode_t	*m;
+	float		degrees;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&t, MODE_BIKE);
+	t.pm.cmd.angles[YAW] = ANGLE2SHORT (90.0f);
+	drive (m, &t, 1, 0, 0, false);
+	degrees = word_float (&t.state, 0) * (180 / (float)M_PI);
+	TEST_CHECK_ (fabsf (t.step.vehicle_vec[1] - degrees) < 1e-3f, "vehicle_vec[1] %g, the heading word %g degrees",
+		t.step.vehicle_vec[1], degrees);
+	TEST_CHECK_ (fabsf (t.step.vehicle_vec[1] - 90) < 1, "heading %g degrees", t.step.vehicle_vec[1]);
+	drive (m, &t, 40, 400, 0, true);
+	degrees = word_float (&t.state, 0) * (180 / (float)M_PI);
+	TEST_CHECK (fabsf (t.step.vehicle_vec[1] - degrees) < 1e-3f);
+	Movecode_Close (m);
+}
+
 // ---- a ramp: solid below z = 0, and below the slope z = (x - RAMP_X0) / 4 up to the platform at RAMP_TOP ----
 
 // the shape's lowest reach along the unit n: a box's support of its corners, from mins, maxs and axes; a sphere's
@@ -1406,6 +1536,9 @@ static void test_head_crash (void)
 
 TEST_LIST = {
 	{ "module_opens", test_module_opens },
+	{ "presentation", test_presentation },
+	{ "local_words", test_local_words },
+	{ "bike_heading", test_bike_heading },
 	{ "tape_digest", test_tape_digest },
 	{ "tape_same_instance", test_tape_same_instance },
 	{ "three_cars", test_three_cars },

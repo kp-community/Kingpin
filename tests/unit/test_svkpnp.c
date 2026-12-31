@@ -664,7 +664,7 @@ static void test_input_acked (void)
 #define SENTENCE	"This server's movement module needs a newer Community Kingpin client."
 
 // the extensions a HELLO lists, by what a client offers: movement modules (and wide movement), the declaring
-// modules, the oriented trace and the sphere trace
+// modules, the oriented trace, the sphere trace and the presentation
 static const char *const	hello_movecode[] = { NETKPNP_EXT_MOVE_WIDE, NETKPNP_EXT_MOVECODE, NULL };
 static const char *const	hello_modes[] = { NETKPNP_EXT_MOVE_WIDE, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVE_MODES,
 							NULL };
@@ -672,16 +672,21 @@ static const char *const	hello_all[] = { NETKPNP_EXT_MOVE_WIDE, NETKPNP_EXT_MOVE
 							NETKPNP_EXT_MOVE_ORIENTED, NULL };
 static const char *const	hello_sphere[] = { NETKPNP_EXT_MOVE_WIDE, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVE_MODES,
 							NETKPNP_EXT_MOVE_ORIENTED, NETKPNP_EXT_MOVE_SPHERE, NULL };
+static const char *const	hello_present[] = { NETKPNP_EXT_MOVE_WIDE, NETKPNP_EXT_MOVECODE, NETKPNP_EXT_MOVE_MODES,
+							NETKPNP_EXT_MOVE_ORIENTED, NETKPNP_EXT_MOVE_SPHERE, NETKPNP_EXT_MOVE_PRESENT, NULL };
 static const char *const	hello_wide[] = { NETKPNP_EXT_MOVE_WIDE, NULL };
 
 // slot 0 is a new connection whose HELLO lists ext, on a server whose game runs a movement module that declares its
-// movement types and imports the calls imports names (a space-separated list); the HELLO is taken
-static void hello_imports (const char *const *ext, qboolean declares, const char *imports, qboolean local)
+// movement types (declares), presents its player (presents) and imports the calls imports names (a space-separated
+// list); the HELLO is taken
+static void hello_full (const char *const *ext, qboolean declares, qboolean presents, const char *imports,
+	qboolean local)
 {
 	setup ();
 	fake_module = true;
 	svs.frame_msec = 25;
 	fake_declares = declares;
+	fake_presents = presents;
 	fake_imports = imports;
 	fake_hello_ext = ext;
 	cl->kpnp.hello = false;
@@ -689,6 +694,12 @@ static void hello_imports (const char *const *ext, qboolean declares, const char
 	cl->netchan.remote_address.type = local ? NA_LOOPBACK : NA_IP;
 	Fake_Connected (1);
 	SV_KpnpFrame ();
+}
+
+// the same, for a module that does not present its player
+static void hello_imports (const char *const *ext, qboolean declares, const char *imports, qboolean local)
+{
+	hello_full (ext, declares, false, imports, local);
 }
 
 // the same, for a module that imports the oriented trace or nothing
@@ -798,34 +809,67 @@ static void test_door_sphere (void)
 	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVE_SPHERE ")"));
 }
 
-// every gate, in the order MOVECODE, MODES, ORIENTED, SPHERE, in the text of a client that lacks them all: the longest
-// text a client can be closed with, pinned byte for byte. It is 208 of KPNP_CLOSE_TEXT_MAX's 255 bytes with the
+// every gate, in the order MOVECODE, MODES, ORIENTED, SPHERE, PRESENT, in the text of a client that lacks them all: the
+// longest text a client can be closed with, pinned byte for byte. It is 233 of KPNP_CLOSE_TEXT_MAX's 255 bytes with the
 // sentence of the closed level
 static void test_door_all (void)
 {
+	const char	*imports = KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE;
 	const char	*all = FAKE_CLOSED " (extensions KP_DRAFT_MOVECODE_1, KP_DRAFT_MOVE_MODES_1, KP_DRAFT_MOVE_ORIENTED_1, "
-		"KP_DRAFT_MOVE_SPHERE_1)";
+		"KP_DRAFT_MOVE_SPHERE_1, KP_DRAFT_MOVE_PRESENT_1)";
 
-	hello_imports (hello_wide, true, KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE, false);
+	hello_full (hello_wide, true, true, imports, false);
 	TEST_CHECK (refused (all));
-	TEST_CHECK (strlen (fake_close_text) == 208);
-	TEST_CHECK (strlen (all) == 208 && 208 <= KPNP_CLOSE_TEXT_MAX);
+	TEST_CHECK (strlen (fake_close_text) == 233);
+	TEST_CHECK (strlen (all) == 233 && 233 <= KPNP_CLOSE_TEXT_MAX);
 
-	hello_imports (hello_movecode, true, KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE, false);
+	hello_full (hello_movecode, true, true, imports, false);
 	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVE_MODES ", " NETKPNP_EXT_MOVE_ORIENTED ", "
-		NETKPNP_EXT_MOVE_SPHERE ")"));
+		NETKPNP_EXT_MOVE_SPHERE ", " NETKPNP_EXT_MOVE_PRESENT ")"));
 
-	hello_imports (hello_modes, true, KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE, false);
-	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVE_ORIENTED ", " NETKPNP_EXT_MOVE_SPHERE ")"));
+	hello_full (hello_modes, true, true, imports, false);
+	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVE_ORIENTED ", " NETKPNP_EXT_MOVE_SPHERE ", "
+		NETKPNP_EXT_MOVE_PRESENT ")"));
 
-	hello_imports (hello_all, true, KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE, false);
-	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVE_SPHERE ")"));
+	hello_full (hello_all, true, true, imports, false);
+	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVE_SPHERE ", " NETKPNP_EXT_MOVE_PRESENT ")"));
 
-	hello_imports (hello_wide, false, KPM_IMPORT_TRACE_SPHERE, false);
+	hello_full (hello_sphere, true, true, imports, false);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVE_PRESENT ")"));
+
+	hello_full (hello_present, true, true, imports, false);
+	TEST_CHECK (admitted ());
+
+	hello_full (hello_wide, false, false, KPM_IMPORT_TRACE_SPHERE, false);
 	TEST_CHECK (refused (FAKE_CLOSED " (extensions " NETKPNP_EXT_MOVECODE ", " NETKPNP_EXT_MOVE_SPHERE ")"));
 
-	hello_imports (hello_wide, true, KPM_IMPORT_TRACE_ORIENTED " " KPM_IMPORT_TRACE_SPHERE, true);
+	hello_full (hello_wide, true, true, imports, true);
 	TEST_CHECK (admitted ());
+}
+
+// a module that presents its player admits a remote client only when its HELLO lists the presentation's extension, and
+// the local client without it; one that does not present admits the older client
+static void test_door_present (void)
+{
+	hello_full (hello_sphere, true, true, NULL, false);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVE_PRESENT ")"));
+	TEST_CHECK (cl->state == cs_zombie);
+
+	hello_full (hello_present, true, true, NULL, false);
+	TEST_CHECK (admitted ());
+
+	hello_full (hello_sphere, true, true, NULL, true);
+	TEST_CHECK (admitted ());
+
+	hello_full (hello_sphere, true, false, NULL, false);
+	TEST_CHECK (admitted ());
+
+	// a client lacking the presentation's gate and another is told of both
+	hello_full (hello_modes, true, true, KPM_IMPORT_TRACE_SPHERE, false);
+	TEST_CHECK (refused (SENTENCE " (extensions " NETKPNP_EXT_MOVE_SPHERE ", " NETKPNP_EXT_MOVE_PRESENT ")"));
+
+	hello_full (hello_movecode, false, true, NULL, false);
+	TEST_CHECK (refused (SENTENCE " (extension " NETKPNP_EXT_MOVE_PRESENT ")"));
 }
 
 TEST_LIST = {
@@ -852,5 +896,6 @@ TEST_LIST = {
 	{ "door_order", test_door_order },
 	{ "door_sphere", test_door_sphere },
 	{ "door_all", test_door_all },
+	{ "door_present", test_door_present },
 	{ NULL, NULL }
 };

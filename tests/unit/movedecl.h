@@ -23,7 +23,8 @@ See the GNU General Public License for more details.
  *   out.s = in.s (pm_type included), out.viewheight = 7, float word 0 += 1.0, integer word 1 += 1 + in.values[0], and
  *   out.watertype = integer word 1 (any value is a watertype, so a test sees the word it read).
  * Its first memory image holds 10.0 and 1000 in those two words, which a step never reads: the engine writes the record
- * there before each step.
+ * there before each step. A declaration of sizeof (kpm_decl_t) bytes may also name tables (a presentation) in the first
+ * image: Movedecl_MakeTables puts the bytes of the test's tables at MOVEDECL_TABLES.
  *
  * qcommon.h (or what a test includes for its types) comes first.
  */
@@ -126,6 +127,9 @@ _Static_assert (offsetof (kpm_io_t, in.wide) == 1128 - 1024 && offsetof (kpm_io_
 // ---- the declaring module ----
 
 #define MOVEDECL_MAX		1024		// the module's bytes, at most
+#define MOVEDECL_TABLES		4096		// where Movedecl_MakeTables puts the tables of a presentation
+#define MOVEDECL_TABLES_MAX	1024		// their bytes, at most
+#define MOVEDECL_TABLES_BUF	(MOVEDECL_MAX + MOVEDECL_TABLES_MAX + 16)	// a buffer for a module with tables
 #define MOVEDECL_DECL		2048		// where kp_decl_offset says the declaration is (Movedecl_Make)
 #define MOVEDECL_STATE		3072		// where the counter keeps its float word, and its integer word after it
 
@@ -178,9 +182,8 @@ enum
 	0x00, 0x41, 0x80, 0x18, 0x0B, 0x08, 0x00, 0x00, 0x20, 0x41, 0xE8, 0x03, 0x00, 0x00,	/* at 3072: 10.0, 1000 */ \
 	0x00, 0x41, 0xFC, 0x0F, 0x0B, (byte)MOVEDECL_DATA_BYTES								/* at 2044: the answer and decl */
 
-// the declaring module with decl, kp_decl_offset answering at (the declaration's bytes stay at MOVEDECL_DECL), and
-// kp_move's variant, into data (MOVEDECL_MAX bytes); the module's length
-static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t at, int variant)
+// the module's head and code, with the variant's kp_move, into data; its length
+static inline int Movedecl_Code (byte *data, int variant)
 {
 	static const byte	head[] = { MOVEDECL_HEAD };
 	static const byte	counter[] = { MOVEDECL_CODE (MOVEDECL_BODY_DECL, 0x0B) };
@@ -198,18 +201,62 @@ static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t a
 		{ counter, sizeof(counter) }, { notfinite, sizeof(notfinite) }, { pmtype, sizeof(pmtype) }, { trap, sizeof(trap) },
 		{ values, sizeof(values) }, { declhost, sizeof(declhost) },
 	};
-	static const byte	datahead[] = { MOVEDECL_DATA };
-	int					n;
 
 	memcpy (data, head, sizeof(head));
-	n = sizeof(head);
-	memcpy (data + n, code[variant].code, code[variant].length);
-	n += code[variant].length;
+	memcpy (data + sizeof(head), code[variant].code, code[variant].length);
+	return (int)sizeof(head) + code[variant].length;
+}
+
+// the declaring module with decl, kp_decl_offset answering at (the declaration's bytes stay at MOVEDECL_DECL), and
+// kp_move's variant, into data (MOVEDECL_MAX bytes); the module's length
+static inline int Movedecl_MakeAt (byte *data, const kpm_decl_t *decl, int32_t at, int variant)
+{
+	static const byte	datahead[] = { MOVEDECL_DATA };
+	int					n = Movedecl_Code (data, variant);
+
 	memcpy (data + n, datahead, sizeof(datahead));
 	n += sizeof(datahead);
 	memcpy (data + n, &at, sizeof(at));
 	memcpy (data + n + sizeof(at), decl, sizeof(*decl));
 	return n + MOVEDECL_DATA_BYTES;
+}
+
+// the declaring module of Movedecl_MakeAt with a third data segment of length bytes of tables at tables_at (below
+// 2^20, and inside the memory) in the first image, kp_decl_offset answering at; into data (MOVEDECL_TABLES_BUF bytes)
+static inline int Movedecl_MakeTablesAt (byte *data, const kpm_decl_t *decl, int32_t at, int variant, int32_t tables_at,
+	const void *tables, int length)
+{
+	static const byte	datahead[] = { MOVEDECL_DATA };
+	int					size = 1 + 14 + 6 + MOVEDECL_DATA_BYTES + 8 + length;
+	int					n = Movedecl_Code (data, variant);
+	byte				*p;
+
+	memcpy (data + n, datahead, sizeof(datahead));
+	p = data + n;
+	p[1] = (byte)((size & 0x7F) | 0x80);	// the section's size and its three segments
+	p[2] = (byte)(size >> 7);
+	p[3] = 0x03;
+	n += sizeof(datahead);
+	memcpy (data + n, &at, sizeof(at));
+	memcpy (data + n + sizeof(at), decl, sizeof(*decl));
+	n += MOVEDECL_DATA_BYTES;
+	p = data + n;
+	p[0] = 0x00;
+	p[1] = 0x41;
+	p[2] = (byte)(0x80 | (tables_at & 0x7F));
+	p[3] = (byte)(0x80 | ((tables_at >> 7) & 0x7F));
+	p[4] = (byte)((tables_at >> 14) & 0x3F);
+	p[5] = 0x0B;
+	p[6] = (byte)((length & 0x7F) | 0x80);
+	p[7] = (byte)(length >> 7);
+	memcpy (p + 8, tables, (size_t)length);
+	return n + 8 + length;
+}
+
+// the same with kp_decl_offset answering MOVEDECL_DECL and the tables at MOVEDECL_TABLES
+static inline int Movedecl_MakeTables (byte *data, const kpm_decl_t *decl, int variant, const void *tables, int length)
+{
+	return Movedecl_MakeTablesAt (data, decl, MOVEDECL_DECL, variant, MOVEDECL_TABLES, tables, length);
 }
 
 // the same with kp_decl_offset answering MOVEDECL_DECL

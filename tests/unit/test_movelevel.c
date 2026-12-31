@@ -776,27 +776,199 @@ static void test_native_vehicle_vec (void)
 	Reset ();
 }
 
-// Movelevel_ClientRuns is true for the movement types the local server's module runs. It is false for a type left to
-// the engine's own step, with prediction off, and on a connection that is not local
-static void test_client_runs (void)
+// the declaring test module (movedecl.h) with a presentation of one entry (mode 17, a view of roll) and local words over
+// its record, a float and an integer, on the server
+static void Present_Start (int variant)
 {
-	kpm_decl_t	d;
-	byte		data[MOVEDECL_MAX];
-	int			length;
+	kpm_decl_t		d;
+	kpm_present_t	entry;
+	byte			data[MOVEDECL_TABLES_BUF];
+	int				length;
+
+	Movedecl_Default (&d);
+	d.local_offset = MOVEDECL_STATE;
+	d.local_floats = 1;
+	d.local_ints = 1;
+	d.present.offset = MOVEDECL_TABLES;
+	d.present.count = 1;
+	d.present.size = sizeof(entry);
+	memset (&entry, 0, sizeof(entry));
+	entry.mode = 17;
+	entry.view = KPM_VIEW_ROLL;
+	length = Movedecl_MakeTables (data, &d, variant, &entry, sizeof(entry));
+	FakeFS_Add ("move/d.wasm", data, length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
+}
+
+// Movelevel_ClientModuleView is true for the movement types the local server's module runs, with the module's view of
+// the type (its presentation entry if it has one, the image and the counts). It is false, with the view all 0, for a type
+// left to the engine's own step, with prediction off, and on a connection that is not local; a level's module with no
+// declaration runs every type and has no view
+static void test_client_module_view (void)
+{
+	testmodule_t	m = Module_Copy ();
+	movecode_view_t	view, none;
+	char			path[MAX_QPATH], why[128];
+
+	memset (&none, 0, sizeof(none));
+	Reset ();
+	memset (&view, 0xFF, sizeof(view));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view) && !memcmp (&view, &none, sizeof(view)));
+	Present_Start (MOVEDECL_COUNTER);
+	Movelevel_ClientLocal (true);
+
+	memset (&view, 0xFF, sizeof(view));
+	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &view));
+	TEST_CHECK (view.present == NULL && view.image != NULL);
+	TEST_CHECK (view.state_floats == 1 && view.state_ints == 1 && view.local_floats == 1 && view.local_ints == 1);
+
+	memset (&view, 0xFF, sizeof(view));
+	TEST_CHECK (Movelevel_ClientModuleView (true, 17, &view));
+	TEST_ASSERT (view.present != NULL && view.image != NULL);
+	TEST_CHECK ((const byte *)view.present == view.image + MOVEDECL_TABLES);
+	TEST_CHECK (view.present->mode == 17 && view.present->view == KPM_VIEW_ROLL);
+	TEST_CHECK (view.local_floats == 1 && view.local_ints == 1);
+
+	memset (&view, 0xFF, sizeof(view));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, PM_NORMAL, &view) && !memcmp (&view, &none, sizeof(view)));
+	memset (&view, 0xFF, sizeof(view));
+	TEST_CHECK (!Movelevel_ClientModuleView (true, 18, &view) && !memcmp (&view, &none, sizeof(view)));
+	memset (&view, 0xFF, sizeof(view));
+	TEST_CHECK (!Movelevel_ClientModuleView (false, 17, &view) && !memcmp (&view, &none, sizeof(view)));
+	memset (&view, 0xFF, sizeof(view));
+	Movelevel_ClientLocal (false);
+	TEST_CHECK (!Movelevel_ClientModuleView (true, 17, &view) && !memcmp (&view, &none, sizeof(view)));
+
+	Movelevel_ServerStop ();
+	Movecode_StorePath (m.hash, path, sizeof(path));
+	FakeFS_Add (path, m.data, m.length, true);
+	TEST_ASSERT (Movelevel_ClientSelect (MOVELEVEL_MODULE, m.hash, SHA256_BYTES, true, why, sizeof(why)));
+	memset (&view, 0xFF, sizeof(view));
+	TEST_CHECK (Movelevel_ClientModuleView (true, PM_NORMAL, &view) && !memcmp (&view, &none, sizeof(view)));
+	TEST_CHECK (Movelevel_ClientModuleView (true, 16, &view) && !memcmp (&view, &none, sizeof(view)));
+	TEST_CHECK (!Movelevel_ClientModuleView (false, 16, &view));
+	Reset ();
+}
+
+// Movelevel_ServerPresents: the server's module has a declaration longer than 88 bytes (so a remote client needs the
+// presentation's extension); not without a module, with a declaration of 88 bytes, or with none
+static void test_server_presents (void)
+{
+	testmodule_t	m = Module_Copy ();
+	kpm_decl_t		d;
+	byte			data[MOVEDECL_MAX];
+	int				length;
 
 	Reset ();
-	TEST_CHECK (!Movelevel_ClientRuns (true, PM_NORMAL));
+	TEST_CHECK (!Movelevel_ServerPresents ());
+	Decl_Start (MOVEDECL_COUNTER);
+	TEST_CHECK (Movelevel_ServerPresents ());
+	Movelevel_ServerStop ();
+	TEST_CHECK (!Movelevel_ServerPresents ());
+
 	Movedecl_Default (&d);
+	d.size = KPM_DECL_SIZE_1;
 	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
 	FakeFS_Add ("move/d.wasm", data, length, false);
 	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
-	Movelevel_ClientLocal (true);
-	TEST_CHECK (Movelevel_ClientRuns (true, 16) && Movelevel_ClientRuns (true, 17));
-	TEST_CHECK (!Movelevel_ClientRuns (true, PM_NORMAL));
-	TEST_CHECK (!Movelevel_ClientRuns (false, 17));
-	Movelevel_ClientLocal (false);
-	TEST_CHECK (!Movelevel_ClientRuns (true, 17));
+	TEST_CHECK (Movelevel_ServerDeclares () && !Movelevel_ServerPresents ());
+	Movelevel_ServerStop ();
+
+	FakeFS_Add ("move/m.wasm", m.data, m.length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/m.wasm", NULL) == Movelevel_Server);
+	TEST_CHECK (!Movelevel_ServerDeclares () && !Movelevel_ServerPresents ());
 	Reset ();
+}
+
+// Movelevel_ClientLocalWords: the words of the client's last step (a copy: the server's steps run the same module on a
+// local connection), with that step's movement type; none before a step, after a step the engine ran, after a refused
+// step, once the level's movement is selected again or the client is cleared, and when the client runs no module
+static void test_client_local_words (void)
+{
+	const movecode_local_t	*local;
+	pmstepfn_t				client;
+	pmove_t					pm;
+	pmstep_t				step;
+	pmstate_t				state;
+	char					why[128];
+	int						mode = -1;
+
+	Reset ();
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) == NULL);			// no module
+	Present_Start (MOVEDECL_COUNTER);
+	Movelevel_ClientLocal (true);
+	client = Movelevel_Client (true);
+	TEST_ASSERT (client != NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) == NULL);			// no step yet
+
+	pm = Player_In (16);
+	memset (&step, 0, sizeof(step));
+	state = Record (16, WORD_TWO, 40);
+	client (&pm, &step, &state, NULL);
+	local = Movelevel_ClientLocalWords (&mode);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (mode == 16 && local->floats == 1 && local->ints == 1);
+	TEST_CHECK_ (local->words[0] == WORD_THREE && local->words[1] == 41, "words %#x %d", local->words[0], local->words[1]);
+
+	pm = Player_In (17);												// the next step's type, and its words
+	state = Record (17, WORD_ONE, 5);
+	client (&pm, &step, &state, NULL);
+	local = Movelevel_ClientLocalWords (&mode);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (mode == 17 && local->words[0] == WORD_TWO && local->words[1] == 6);
+
+	pm = Player_In (16);												// a server step does not change the client's copy
+	state = Record (16, WORD_THREE, 100);
+	Server_Step (&pm, &step, &state, NULL);
+	local = Movelevel_ClientLocalWords (&mode);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK (mode == 17 && local->words[0] == WORD_TWO && local->words[1] == 6);
+
+	pm = Player_In (PM_NORMAL);											// a step the engine ran leaves none
+	client (&pm, &step, &state, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) == NULL);
+
+	pm = Player_In (16);
+	state = Record (16, WORD_TWO, 40);
+	client (&pm, &step, &state, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) != NULL);
+	TEST_CHECK (Movelevel_ClientSelect (MOVELEVEL_PMOVE, NULL, 0, true, why, sizeof(why)));
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) == NULL);			// selecting the level's movement again
+	client = Movelevel_Client (true);
+	pm = Player_In (16);
+	client (&pm, &step, &state, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) != NULL);
+
+	Movelevel_ClientLocal (false);										// a connection that is not local runs no module
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) == NULL);
+	Movelevel_ClientLocal (true);
+	Movelevel_ClientClear ();
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) == NULL);
+	Reset ();
+	TEST_CHECK (fake_zone_blocks == 0);
+
+	// a module whose step's movement type is cmd.upmove: 16 is taken, 12 refused
+	Present_Start (MOVEDECL_PMTYPE);
+	Movelevel_ClientLocal (true);
+	client = Movelevel_Client (true);
+	pm = Player_In (16);
+	pm.cmd.upmove = 16;
+	client (&pm, &step, NULL, NULL);
+	local = Movelevel_ClientLocalWords (&mode);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK_ (mode == 16 && local->words[0] == WORD_ONE && local->words[1] == 1, "words %#x %d", local->words[0],
+		local->words[1]);
+	pm = Player_In (16);
+	pm.cmd.upmove = 12;
+	client (&pm, &step, NULL, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) == NULL);			// refused: none
+	TEST_CHECK (strstr (fake_log, "a step failed on the client") != NULL);
+	pm = Player_In (16);
+	pm.cmd.upmove = 16;
+	client (&pm, &step, NULL, NULL);
+	TEST_CHECK (Movelevel_ClientLocalWords (&mode) != NULL);			// and the next step that succeeds has them
+	Reset ();
+	TEST_CHECK (fake_zone_blocks == 0);
 }
 
 // the owner rule: the words a step of a type reads are the record's for its own type, zeros for another, and the record
@@ -1372,7 +1544,9 @@ TEST_LIST = {
 	{ "local_lets_go", test_local_lets_go },
 	{ "dispatch", test_dispatch },
 	{ "native_vehicle_vec", test_native_vehicle_vec },
-	{ "client_runs", test_client_runs },
+	{ "client_module_view", test_client_module_view },
+	{ "server_presents", test_server_presents },
+	{ "client_local_words", test_client_local_words },
 	{ "owner_rule", test_owner_rule },
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },

@@ -57,6 +57,7 @@ char			fake_close_text[MAX_STRING_CHARS];
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
 qboolean		fake_module;
 qboolean		fake_declares;
+qboolean		fake_presents;
 const char		*fake_imports;
 const char		*const *fake_hello_ext;
 
@@ -67,6 +68,7 @@ void FakeSv_Reset (void)
 {
 	fake_module = false;
 	fake_declares = false;
+	fake_presents = false;
 	fake_imports = NULL;
 	fake_hello_ext = NULL;
 	fake_close_count = 0;
@@ -496,6 +498,11 @@ const byte *Movelevel_ServerFile (int *length, const byte **hash)
 qboolean Movelevel_ServerDeclares (void)
 {
 	return fake_declares;
+}
+
+qboolean Movelevel_ServerPresents (void)
+{
+	return fake_presents;
 }
 
 qboolean Movelevel_ServerImports (const char *name)

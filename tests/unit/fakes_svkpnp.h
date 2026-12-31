@@ -71,6 +71,7 @@ extern fake_ack_t	fake_ack;
 extern const char	*fake_software;				// the software text kpnp_server_create was given
 extern qboolean		fake_module;				// what SV_MovementModule answers: the game runs a movement module
 extern qboolean		fake_declares;				// what Movelevel_ServerDeclares answers
+extern qboolean		fake_presents;				// what Movelevel_ServerPresents answers
 extern const char	*fake_imports;				// the imports Movelevel_ServerImports finds, space-separated, or NULL
 extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, NULL-terminated, or NULL for none
 extern int			fake_close_count;			// the calls of kpnp_server_close
