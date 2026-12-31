@@ -67,12 +67,23 @@ static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state, con
 		VectorClear (step->vehicle_vec);
 }
 
+// the local words of a step the client predicted (Movelevel_ClientLocalWords)
+typedef struct
+{
+	qboolean			valid;		// the last step ran in the module, succeeded and left local words
+	int					mode;		// the movement type it ran
+	movecode_local_t	local;		// a copy of them; words is allocated for the largest count seen
+	int					room;		// the words local.words has room for
+} mllocal_t;
+
 static struct
 {
 	mlmodule_t	m;				// the module the level named
 	pmstepfn_t	move;			// what the client predicts with when it does not run the server's module
 	qboolean	local;			// the connection is to the local server
-} ml_client = { { NULL, 0 }, Movelevel_Native, false };
+	mllocal_t	kept;			// the local words of the client's last step: a copy, since on a local connection the
+								// server's steps run the same module
+} ml_client = { { NULL, 0 }, Movelevel_Native, false, { 0 } };
 
 /*
 ==================
@@ -416,6 +427,11 @@ qboolean Movelevel_ServerImports (const char *name)
 	return ml_server.m.code && Movecode_Imports (ml_server.m.code, name);
 }
 
+qboolean Movelevel_ServerPresents (void)
+{
+	return ml_server.m.code && Movecode_Presents (ml_server.m.code);
+}
+
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)
 {
 	if (!ml_server.m.code)
@@ -473,9 +489,38 @@ static mlmodule_t *Movelevel_ClientModule (void)
 	return Movelevel_LocalModule () ? &ml_server.m : &ml_client.m;
 }
 
+// keeps a copy of local, the local words of a client step of movement type mode (NULL: the step left none)
+static void Movelevel_KeepLocal (const movecode_local_t *local, int mode)
+{
+	mllocal_t	*kept = &ml_client.kept;
+	int			count;
+
+	kept->valid = local != NULL;
+	kept->mode = mode;
+	if (!local)
+		return;
+	count = local->floats + local->ints;
+	if (count > kept->room)
+	{
+		if (kept->local.words)
+			Z_Free (kept->local.words);
+		kept->local.words = Z_Malloc (count * (int)sizeof(int32_t));
+		kept->room = count;
+	}
+	kept->local.floats = local->floats;
+	kept->local.ints = local->ints;
+	memcpy (kept->local.words, local->words, (size_t)count * sizeof(int32_t));
+}
+
 static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
-	Movelevel_Run (Movelevel_ClientModule (), pm, step, state, false, NULL, world);
+	mlmodule_t	*m = Movelevel_ClientModule ();
+	int			mode = pm->s.pm_type;
+
+	if (Movelevel_Run (m, pm, step, state, false, NULL, world) == MOVEWATCH_MODULE)
+		Movelevel_KeepLocal (Movecode_Local (m->code), mode);
+	else
+		Movelevel_KeepLocal (NULL, mode);
 }
 
 void Movelevel_ClientLocal (qboolean local)
@@ -528,6 +573,7 @@ qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
+	ml_client.kept.valid = false;
 	if ((!strcmp (movement, MOVELEVEL_PMOVE) && !idlen) || Movelevel_LocalModule ())
 		return true;
 	ml_client.move = NULL;
@@ -553,6 +599,9 @@ void Movelevel_ClientClear (void)
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
 	ml_client.local = false;
+	if (ml_client.kept.local.words)
+		Z_Free (ml_client.kept.local.words);
+	memset (&ml_client.kept, 0, sizeof(ml_client.kept));
 }
 
 pmstepfn_t Movelevel_Client (qboolean predict)
@@ -564,9 +613,19 @@ pmstepfn_t Movelevel_Client (qboolean predict)
 	return ml_client.move;
 }
 
-qboolean Movelevel_ClientRuns (qboolean predict, int pm_type)
+qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_view_t *view)
 {
 	const mlmodule_t	*m = Movelevel_ClientModule ();
 
-	return Movelevel_Client (predict) == Movelevel_ClientStep && m->code && Movecode_Runs (m->code, pm_type);
+	memset (view, 0, sizeof(*view));
+	if (Movelevel_Client (predict) != Movelevel_ClientStep || !m->code || !Movecode_Runs (m->code, pm_type))
+		return false;
+	Movecode_View (m->code, pm_type, view);
+	return true;
+}
+
+const movecode_local_t *Movelevel_ClientLocalWords (int *mode)
+{
+	*mode = ml_client.kept.mode;
+	return ml_client.kept.valid && Movelevel_ClientModule ()->code ? &ml_client.kept.local : NULL;
 }

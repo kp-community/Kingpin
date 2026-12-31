@@ -566,7 +566,7 @@ static void SVK_LogOpen (const client_t *cl, const kpnp_ev_hello *hello)
 }
 
 // whether the client's HELLO lacks an extension the game's movement module needs. text gets what the client is closed
-// with (4.7): the sentence of the first gate it fails, then the names of all it fails; with all four names it is 208 of
+// with (4.7): the sentence of the first gate it fails, then the names of all it fails; with all five names it is 233 of
 // KPNP_CLOSE_TEXT_MAX's 255 bytes. The local client runs the server's own module and needs none
 static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *hello, char *text, int size)
 {
@@ -579,7 +579,8 @@ static qboolean SVK_MissingExtension (const client_t *cl, const kpnp_ev_hello *h
 		{ true, NETKPNP_EXT_MOVECODE },
 		{ Movelevel_ServerDeclares (), NETKPNP_EXT_MOVE_MODES },
 		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_ORIENTED), NETKPNP_EXT_MOVE_ORIENTED },
-		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_SPHERE), NETKPNP_EXT_MOVE_SPHERE }
+		{ Movelevel_ServerImports (KPM_IMPORT_TRACE_SPHERE), NETKPNP_EXT_MOVE_SPHERE },
+		{ Movelevel_ServerPresents (), NETKPNP_EXT_MOVE_PRESENT }
 	};
 	char	names[KPNP_CLOSE_TEXT_MAX + 1] = "";
 	int		i, count = 0;

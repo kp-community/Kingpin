@@ -26,6 +26,7 @@ See the GNU General Public License for more details.
 #define MOVECODE_H
 
 #include "sha256.h"
+#include "kpmovecode.h"
 
 #define MOVECODE_STORE_ID	24		// the bytes of a module's SHA-256 its stored file's name carries, in hex
 
@@ -80,6 +81,33 @@ const movecode_traces_t	*Movecode_Traces (const movecode_t *m);
 
 // whether a step of movement type pm_type runs in m: a type it declares, or any for a module that declares none
 qboolean	Movecode_Runs (const movecode_t *m, int pm_type);
+
+// how the client presents a movement type of a module (kpmovecode.h's presentation): the type's entry and the counts
+// its signals are checked against. Every span of the entry was checked at load and lies in image, which m keeps, never
+// written, until Movecode_Close
+typedef struct
+{
+	const kpm_present_t	*present;		// NULL: none (a type m does not declare, or one with no entry)
+	const byte			*image;			// the memory's first image, where the entry's spans lie
+	int					state_floats, state_ints;	// the state record's words
+	int					local_floats, local_ints;	// the local words
+} movecode_view_t;
+
+// a step's local words (kpmovecode.h), as the engine copied them out
+typedef struct
+{
+	int			floats, ints;			// the declaration's counts
+	int32_t		*words;					// floats + ints words, raw bits, the floats first
+} movecode_local_t;
+
+// m's presentation of movement type pm_type into *view; all 0 and NULL for a type it does not declare
+void		Movecode_View (const movecode_t *m, int pm_type, movecode_view_t *view);
+
+// the local words of m's last step, when it succeeded and the module declares any; NULL: none
+const movecode_local_t	*Movecode_Local (const movecode_t *m);
+
+// whether m's declaration is longer than KPM_DECL_SIZE_1, so a client needs KP_DRAFT_MOVE_PRESENT_1 to play it
+qboolean	Movecode_Presents (const movecode_t *m);
 
 // the movement values m reads (*values) and its state record's words (*words), as it declares them; KPM_NUM_VALUES and
 // 0 for a module that declares none

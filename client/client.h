@@ -373,6 +373,9 @@ extern	cvar_t	*cl_rearviewmirror;	// Kingpin: V_Init, Cvar_Get("cl_rearviewmirro
 extern	cvar_t	*hand;
 extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
 extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
+// 0 to 1: scales a module camera's roll, look-ahead and shake, and a module's added field of view
+extern	cvar_t	*cam_motion;
+extern	vec3_t	cam_hull_mins, cam_hull_maxs;	// the box the chase camera's eye is traced with
 extern	cvar_t	*hudtalk, *hudguys;
 extern	cvar_t	*r_sfx_pause, *r_lightflares;
 extern	cvar_t	*cl_fireworks, *cl_bloodtime;
@@ -426,6 +429,7 @@ extern	float		cl_clock_err;		// ms the clock is ahead of the newest snapshot's i
 extern	int			cl_lag_clamp;		// cl.time was clamped to the snapshot this frame (-1 low, 1 high)
 extern	int			cl_async_on;		// this frame took the cl_async path
 extern	int			cl_pending_msec;	// the time the pending command covers; 0 = none
+extern	float		cl_pred_ms;			// ms the prediction newly covers in this frame; 0: it did not run
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
 
 extern	int			precache_check;		// download/precache state machine (CL_RequestNextDownload, CL_Precache_f)
@@ -1025,7 +1029,7 @@ void CL_DrawInventory (void);
 //
 // cl_pred.c
 //
-void CL_PredictMovement (void);
+qboolean CL_PredictMovement (void);
 void CL_WorldView (cl_world_t *w);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
 trace_t CL_PMShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);

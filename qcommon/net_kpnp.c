@@ -250,7 +250,9 @@ const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_ORIENTED,
 			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_ORIENTED, { NULL, 0 } } },
 		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_SPHERE,
-			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_SPHERE, { NULL, 0 } } }
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_SPHERE, { NULL, 0 } } },
+		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_PRESENT,
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_PRESENT, { NULL, 0 } } }
 	};
 	static kpnp_ext_offer	list[sizeof(rows) / sizeof(rows[0])];
 	size_t					i;

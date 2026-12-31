@@ -67,13 +67,13 @@ See the GNU General Public License for more details.
  * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
  * library's client does not. The option movecode offers wide movement's and the movement modules' extensions
- * (Netkpnp_Extensions); the options modes, oriented and sphere each add one (KP_DRAFT_MOVE_MODES_1,
- * KP_DRAFT_MOVE_ORIENTED_1, KP_DRAFT_MOVE_SPHERE_1), and with all four it offers what the engine's client does with
- * movement modules on; the option wide offers only wide movement's extension, KP_DRAFT_MOVE_WIDE_1, which that client
- * offers with them off, as a client that can play a wide level. The option lab states the limits of libkpnp's lab
- * clients (a rate of 1,000,000 bytes a second and at most 4 parts to a snapshot) in place of the engine's (25000 and
- * 32). The option stepbacks=N counts what the hold-back does to the entities the client sees, with the entities 1 to N
- * the players:
+ * (Netkpnp_Extensions); the options modes, oriented, sphere and present each add one (KP_DRAFT_MOVE_MODES_1,
+ * KP_DRAFT_MOVE_ORIENTED_1, KP_DRAFT_MOVE_SPHERE_1, KP_DRAFT_MOVE_PRESENT_1), and with all five it offers what the
+ * engine's client does with movement modules on; the option wide offers only wide movement's extension,
+ * KP_DRAFT_MOVE_WIDE_1, which that client offers with them off, as a client that can play a wide level. The option lab
+ * states the limits of libkpnp's lab clients (a rate of 1,000,000 bytes a second and at most 4 parts to a snapshot) in
+ * place of the engine's (25000 and 32). The option stepbacks=N counts what the hold-back does to the entities the
+ * client sees, with the entities 1 to N the players:
  *
  *   stepback e= dist= snaps= player= at=        an entity a snapshot showed with the row its base had, after the
  *                                               snapshot before showed it with another: on screen it jumps back by dist
@@ -143,6 +143,7 @@ typedef struct
 	qboolean	modes;			// with movecode, it offers the declaring movement modules' extension too
 	qboolean	oriented;		// with movecode, it offers the oriented trace's extension too
 	qboolean	sphere;			// with movecode, it offers the sphere trace's extension too
+	qboolean	present;		// with movecode, it offers the presentation's extension too
 	qboolean	wide;			// it offers only the extension of wide movement, KP_DRAFT_MOVE_WIDE_1
 	int			players;		// it counts step-backs and gaps (the option stepbacks=N), the entities 1 to this the players
 } skopt_t;
@@ -385,6 +386,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->oriented = true;
 	else if (!strcmp (option, "sphere"))
 		o->sphere = true;
+	else if (!strcmp (option, "present"))
+		o->present = true;
 	else if (!strcmp (option, "wide"))
 		o->wide = true;
 	else if (!strncmp (option, "stepbacks=", 10) && Count (option + 10, SK_ENTITIES, &v))
@@ -458,7 +461,8 @@ static qboolean Create (int number)
 	if (k->opt.movecode || k->opt.wide)
 		cfg.ext = Netkpnp_Extensions ((k->opt.movecode ? NETKPNP_OFFER_MOVECODE : 0)
 			| (k->opt.modes ? NETKPNP_OFFER_MOVE_MODES : 0) | (k->opt.oriented ? NETKPNP_OFFER_MOVE_ORIENTED : 0)
-			| (k->opt.sphere ? NETKPNP_OFFER_MOVE_SPHERE : 0), &cfg.ext_count);
+			| (k->opt.sphere ? NETKPNP_OFFER_MOVE_SPHERE : 0) | (k->opt.present ? NETKPNP_OFFER_MOVE_PRESENT : 0),
+			&cfg.ext_count);
 	if (kpnp_client_create (&cfg, &k->client) != KPNP_OK)
 		return false;
 	binds = MSG_KpnpBinds (&count);

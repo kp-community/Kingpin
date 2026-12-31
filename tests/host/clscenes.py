@@ -5144,8 +5144,10 @@ def kpnp_vehicle_bike() -> Scene:
 
 @scene
 def kpnp_vehicle_bike_chase() -> Scene:
-    """kpnp_vehicle_bike in the chase camera (PMF_CHASECAM): the camera follows the predicted origin, and the player's
-    own model is drawn there, turned to the predicted view's yaw. The client's prediction misses nothing."""
+    """kpnp_vehicle_bike in the chase camera (PMF_CHASECAM): the bike's entry has no camera of its own, so the engine's
+    chase camera follows the predicted origin, along the bike's heading (its view flags' KPM_VIEW_HEADING: the step's
+    vehicle_vec[1]), and the player's own model is drawn there, turned to that heading and tilted by the predicted pitch
+    and roll. The client's prediction misses nothing."""
     s = vehicle_drive(kpnp_vehicle_bike_chase, PM_BIKE)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     return s
@@ -5164,7 +5166,8 @@ def kpnp_vehicle_oriented() -> Scene:
     entities and the map). The prediction misses nothing: cl_showmiss is on after the placement, as in
     kpnp_vehicle, and no line of it may appear. The twin is the local protocol 32 client, which predicts with the
     module and its oriented sweeps too. The prints pin where the view is (viewpos): on the floor at the start, on the
-    platform past the crest in the turn, and at the wall twice, 40 frames apart, where the bike has stopped; on the
+    platform past the crest in the turn (the view rolled and pitched with the bike, its view flags), and at the wall
+    twice, 40 frames apart, where the bike has stopped; on the
     platform the view is 64 units higher, the platform's height."""
     s = new_kpnp(kpnp_vehicle_oriented, frames=620)
     s.map = MAP_RAMP
@@ -5182,9 +5185,55 @@ def kpnp_vehicle_oriented() -> Scene:
         s.cl(frame, command)
     s.cl(560, "viewpos")
     s.cl(600, "viewpos")
-    s.prints += ["(64 128 64) : 0", "(1068 148 128) : 0", "(1249 197 128) : 0"]
+    s.prints += ["(64 128 64) : 0", "(1068 161 125) : 0", "(1249 197 128) : 0"]
     s.never.append("prediction miss")
     return s
+
+
+@scene
+def kpnp_vehicle_camera() -> Scene:
+    """The example vehicle module's car in the module's own chase camera (its presentation's camera: distance, height
+    and both rates by speed, the course faded in with the speed, the look into a turn over the yaw rate, the shake of a
+    landing, and the field of view by speed): on gen_ramp the car drives up the ramp and over its crest onto the
+    platform, then turns to the left through a bend toward the wall, as in kpnp_vehicle_oriented, with the chase
+    camera set from the start (PMF_CHASECAM). The camera is in every frame line's view. The prints pin the camera's
+    place (viewpos) behind the car on the floor, on the ramp, past the crest, in the bend, and stopped. The prediction
+    misses nothing. The twin is the local protocol 32 client, which predicts with the module too."""
+    s = new_kpnp(kpnp_vehicle_camera, frames=620)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in (
+        (140, "+forward"),
+        (200, "viewpos"),
+        (260, "viewpos"),
+        (320, "viewpos"),
+        (360, "+moveleft"),
+        (400, "viewpos"),
+        (470, "-moveleft"),
+        (500, "-forward"),
+        (520, "viewpos"),
+        (600, "viewpos"),
+    ):
+        s.cl(frame, command)
+    s.prints += CAMERA_PRINTS
+    s.never.append("prediction miss")
+    return s
+
+
+# kpnp_vehicle_camera's viewpos prints, in order: behind the car on the floor, rising with the speed, on the ramp, in
+# the bend (turned 6 degrees after the car), and at the wall twice, 80 frames apart, where the eye settles behind the
+# stopped car
+CAMERA_PRINTS = [
+    "(8 128 85) : 0",
+    "(114 128 88) : 0",
+    "(293 128 125) : 0",
+    "(606 143 154) : 6",
+    "(767 220 152) : 1",
+    "(766 223 152) : 0",
+]
 
 
 # a floor, a kerb 6 units high across the path at x 320, a deck 6 high from x 400 to a ledge at 720, a beam across the

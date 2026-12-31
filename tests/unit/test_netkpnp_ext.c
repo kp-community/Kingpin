@@ -47,34 +47,36 @@ static const char *offered (int offers)
 #define MODES	NETKPNP_EXT_MOVE_MODES
 #define ORIENT	NETKPNP_EXT_MOVE_ORIENTED
 #define SPHERE	NETKPNP_EXT_MOVE_SPHERE
+#define PRESENT	NETKPNP_EXT_MOVE_PRESENT
 
-// every combination of the four flags: the names in the order of the flags, each flag's only with the movement modules'
+// every combination of the five flags: the names in the order of the flags, each flag's only with the movement modules'
 static void test_offers (void)
 {
-	const int	flags[4] = { NETKPNP_OFFER_MOVECODE, NETKPNP_OFFER_MOVE_MODES, NETKPNP_OFFER_MOVE_ORIENTED,
-					NETKPNP_OFFER_MOVE_SPHERE };
-	const char	*const names[4] = { CODE, MODES, ORIENT, SPHERE };
+	const int	flags[5] = { NETKPNP_OFFER_MOVECODE, NETKPNP_OFFER_MOVE_MODES, NETKPNP_OFFER_MOVE_ORIENTED,
+					NETKPNP_OFFER_MOVE_SPHERE, NETKPNP_OFFER_MOVE_PRESENT };
+	const char	*const names[5] = { CODE, MODES, ORIENT, SPHERE, PRESENT };
 	int			offers, i;
 
-	for (offers = 0; offers < 16; offers++)
+	for (offers = 0; offers < 32; offers++)
 	{
 		char	want[256] = WIDE;
 		int		mask = 0;
 
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < 5; i++)
 			mask |= (offers & (1 << i)) ? flags[i] : 0;
 		if (offers & 1)
-			for (i = 0; i < 4; i++)
+			for (i = 0; i < 5; i++)
 				if (offers & (1 << i))
 					strcat (strcat (want, " "), names[i]);
 		TEST_CHECK (!strcmp (offered (mask), want));
 		TEST_MSG ("offers %d: %s, want %s", offers, offered (mask), want);
 	}
-	TEST_CHECK (flags[0] == 1 && flags[1] == 2 && flags[2] == 4 && flags[3] == 8);
+	TEST_CHECK (flags[0] == 1 && flags[1] == 2 && flags[2] == 4 && flags[3] == 8 && flags[4] == 16);
 	TEST_CHECK (!strcmp (offered (flags[0] | flags[3]), WIDE " " CODE " " SPHERE));
-	TEST_CHECK (!strcmp (offered (flags[1] | flags[2] | flags[3]), WIDE));
-	TEST_CHECK (NETKPNP_OFFER_MOVE_ALL == (flags[0] | flags[1] | flags[2] | flags[3]));
-	TEST_CHECK (!strcmp (offered (NETKPNP_OFFER_MOVE_ALL), WIDE " " CODE " " MODES " " ORIENT " " SPHERE));
+	TEST_CHECK (!strcmp (offered (flags[0] | flags[4]), WIDE " " CODE " " PRESENT));
+	TEST_CHECK (!strcmp (offered (flags[1] | flags[2] | flags[3] | flags[4]), WIDE));
+	TEST_CHECK (NETKPNP_OFFER_MOVE_ALL == (flags[0] | flags[1] | flags[2] | flags[3] | flags[4]));
+	TEST_CHECK (!strcmp (offered (NETKPNP_OFFER_MOVE_ALL), WIDE " " CODE " " MODES " " ORIENT " " SPHERE " " PRESENT));
 }
 
 TEST_LIST = {

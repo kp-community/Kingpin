@@ -1,0 +1,605 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// unit tests of the frame's presentation of the client's own player in a movement module's mode (client/cl_present.c),
+// with a fake movelevel: the module's view and local words are what the test sets, the tables are bytes in a test image
+//
+// Partitions (what, partition, case):
+//
+//   CL_ModulePresent  not a module's type, a demo, PMF_NO_PREDICTION, cl_predict 0: false, all 0       present_none
+//                     a type of the module with no entry: true, no view and no camera                  present_no_entry
+//                     the heading: the predicted view's yaw, or vehicle_vec[1] with KPM_VIEW_HEADING;
+//                     the view bits                                                                    present_heading
+//                     the velocity: the last sent command's prediction while one ran, else the frame's present_velocity
+//                     the camera: resolved from the entry's span, or none                              present_camera
+//   CL_CurveAt        below the first x, above the last, between two points (exact), at a point's x    curve_at_edges
+//                     shared x: the later point's y holds from that x                                  curve_at_shared
+//                     one segment, and every segment of nine points (the binary search)                curve_at_segments
+//                     held between the two points' y, however the line rounds; the largest finite y    curve_at_held
+//   CL_PresentCurve   no points: the fallback; one point: its y                                        curve_few_points
+//                     two or more points at each source: local float and integer words, record float
+//                     and integer words, speed 0 and 1, angle 0 to 2                                   curve_sources
+//                     local words of another movement type, none, an index past the copy's counts      curve_local_unreadable
+//                     a record of another movement type, an index past the declared words              curve_record_unreadable
+//                     a signal that is not a number or infinite; an unknown source                     curve_not_finite
+#include <float.h>
+#include <math.h>
+#include <string.h>
+
+#include "acutest.h"
+#include "fakes.h"
+#include "../../client/client.h"
+#include "../../qcommon/movelevel.h"
+#include "../../client/cl_present.h"
+
+client_state_t	cl;
+cvar_t			*cl_predict;
+
+#define MODE	16			// the movement type the fake module runs
+
+static cvar_t			fake_predict;		// cl_predict
+static movecode_view_t	fake_view;			// what Movelevel_ClientModuleView gives for MODE
+static qboolean			fake_runs;			// the client predicts MODE with a module
+static int				fake_view_calls;	// the calls of Movelevel_ClientModuleView
+static qboolean			fake_view_predict;	// the predict argument of the last
+static int				fake_view_type;		// the movement type argument of the last
+static movecode_local_t	fake_local;			// the local words of the last step
+static qboolean			fake_has_local;
+static int				fake_local_mode;	// the movement type that step ran
+static int32_t			fake_words[8];
+
+// ---- the movelevel cl_present.c calls ----
+
+qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_view_t *view)
+{
+	fake_view_calls++;
+	fake_view_predict = predict;
+	fake_view_type = pm_type;
+	memset (view, 0, sizeof(*view));
+	if (!predict || !fake_runs || pm_type != MODE)
+		return false;
+	*view = fake_view;
+	return true;
+}
+
+const movecode_local_t *Movelevel_ClientLocalWords (int *mode)
+{
+	*mode = fake_local_mode;
+	return fake_has_local ? &fake_local : NULL;
+}
+
+// ---- the module's tables: bytes of one image, where the entries and curves lie ----
+
+#define IMAGE_SIZE		1024
+#define OFF_ENTRY		0			// a kpm_present_t
+#define OFF_CAMERA		64			// a kpm_camera_t
+#define OFF_POINTS		256			// the points of the curves under test
+
+static union { byte bytes[IMAGE_SIZE]; double aligned; } store;	// the image, aligned for the records in it
+#define IMAGE			(store.bytes)
+static kpm_present_t	*entry = (kpm_present_t *)store.bytes;
+
+// a movement type MODE of the client, predicted with the fake module, which has one entry, and no local words
+static void reset (void)
+{
+	memset (&cl, 0, sizeof(cl));
+	memset (IMAGE, 0, IMAGE_SIZE);
+	memset (&fake_view, 0, sizeof(fake_view));
+	memset (&fake_local, 0, sizeof(fake_local));
+	memset (fake_words, 0, sizeof(fake_words));
+	fake_runs = true;
+	fake_view_calls = 0;
+	fake_has_local = false;
+	fake_local_mode = MODE;
+	fake_predict.value = 1.0f;
+	cl_predict = &fake_predict;
+	PM_SetType (&cl.frame.playerstate.pmove, MODE);
+	entry->mode = MODE;
+	fake_view.present = entry;
+	fake_view.image = IMAGE;
+	fake_view.state_floats = 2;
+	fake_view.state_ints = 1;
+	cl.pred.state.mode = MODE;
+}
+
+static void set_float (void *where, float f)
+{
+	memcpy (where, &f, sizeof(f));
+}
+
+// copies points to OFF_POINTS in the image and returns the curve of them over the signal (source, index)
+static kpm_curve_t curve_of (int source, int index, const kpm_point_t *points, int count)
+{
+	kpm_curve_t	c;
+
+	memcpy (IMAGE + OFF_POINTS, points, count * sizeof(*points));
+	memset (&c, 0, sizeof(c));
+	c.input.source = source;
+	c.input.index = index;
+	c.points.offset = OFF_POINTS;
+	c.points.count = count;
+	c.points.size = sizeof(kpm_point_t);
+	return c;
+}
+
+static clpresent_t present_of (void)
+{
+	clpresent_t	p;
+
+	memset (&p, 0, sizeof(p));
+	p.module = fake_view;
+	return p;
+}
+
+// ---- CL_ModulePresent ----
+
+// not the module's type, a demo, PMF_NO_PREDICTION or cl_predict 0: false, and every member 0
+static void test_present_none (void)
+{
+	clpresent_t	p;
+
+	reset ();
+	memset (&p, 0xFF, sizeof(p));
+	TEST_CHECK (CL_ModulePresent (&p));
+	TEST_CHECK (fake_view_predict && fake_view_type == MODE);
+
+	memset (&p, 0xFF, sizeof(p));
+	fake_runs = false;
+	TEST_CHECK (!CL_ModulePresent (&p));
+	TEST_CHECK (!p.module.present && !p.module.image && !p.view && p.heading == 0 && !p.camera && p.velocity[0] == 0
+		&& p.velocity[1] == 0 && p.velocity[2] == 0);
+
+	reset ();
+	PM_SetType (&cl.frame.playerstate.pmove, MODE + 1);					// a type that is not the module's
+	memset (&p, 0xFF, sizeof(p));
+	TEST_CHECK (!CL_ModulePresent (&p) && !p.view && !p.camera && !p.module.present);
+	TEST_CHECK (fake_view_type == MODE + 1);
+
+	reset ();
+	cl.attractloop = true;
+	memset (&p, 0xFF, sizeof(p));
+	TEST_CHECK (!CL_ModulePresent (&p) && !p.view && !p.camera && !p.module.present && p.heading == 0);
+
+	reset ();
+	cl.frame.playerstate.pmove.pm_flags = PMF_NO_PREDICTION;
+	memset (&p, 0xFF, sizeof(p));
+	TEST_CHECK (!CL_ModulePresent (&p) && !p.view && !p.camera && !p.module.present);
+
+	reset ();
+	fake_predict.value = 0;
+	memset (&p, 0xFF, sizeof(p));
+	TEST_CHECK (!CL_ModulePresent (&p) && !p.view && !p.camera && !p.module.present);
+	TEST_CHECK (fake_view_calls == 1 && !fake_view_predict);			// the movelevel is told cl_predict is off
+	fake_predict.value = 2;												// any other value is on
+	TEST_CHECK (CL_ModulePresent (&p) && fake_view_predict);
+}
+
+// a movement type of the module with no entry: presented as the client's own, with no view bits and no camera
+static void test_present_no_entry (void)
+{
+	clpresent_t	p;
+
+	reset ();
+	fake_view.present = NULL;
+	cl.pred.angles[YAW] = 33;
+	cl.pred.step_vehicle_vec[1] = 77;
+	TEST_CHECK (CL_ModulePresent (&p));
+	TEST_CHECK (p.module.present == NULL && p.module.image == IMAGE && p.view == 0 && p.camera == NULL);
+	TEST_CHECK (p.heading == 33 && p.module.state_floats == 2 && p.module.state_ints == 1);
+}
+
+// the heading is the predicted view's yaw, or vehicle_vec[1] of the last step with KPM_VIEW_HEADING; the view bits are
+// the entry's
+static void test_present_heading (void)
+{
+	static const int	views[] = { 0, KPM_VIEW_ROLL, KPM_VIEW_PITCH, KPM_VIEW_ROLL | KPM_VIEW_PITCH, KPM_VIEW_HEADING,
+							KPM_VIEW_ALL };
+	clpresent_t			p;
+	int					i;
+
+	for (i = 0; i < (int)(sizeof(views) / sizeof(views[0])); i++)
+	{
+		reset ();
+		entry->view = views[i];
+		cl.pred.angles[YAW] = 33;
+		cl.pred.step_vehicle_vec[1] = 77;
+		TEST_CASE_ ("view %d", views[i]);
+		TEST_CHECK (CL_ModulePresent (&p));
+		TEST_CHECK (p.view == views[i] && p.module.present == entry);
+		TEST_CHECK_ (p.heading == ((views[i] & KPM_VIEW_HEADING) ? 77 : 33), "heading %g", p.heading);
+	}
+}
+
+// the velocity is the last sent command's prediction while one ran, else the frame's (in eighths)
+static void test_present_velocity (void)
+{
+	clpresent_t	p;
+
+	reset ();
+	cl.frame.pmw.velocity[0] = 800;
+	cl.frame.pmw.velocity[1] = -16;
+	cl.frame.pmw.velocity[2] = -8;
+	TEST_CHECK (CL_ModulePresent (&p) && p.velocity[0] == 100 && p.velocity[1] == -2 && p.velocity[2] == -1);
+
+	cl.pred.sent.seq = 5;
+	cl.pred.sent.velocity[0] = 0;
+	cl.pred.sent.velocity[1] = 250;
+	cl.pred.sent.velocity[2] = -3;
+	TEST_CHECK (CL_ModulePresent (&p) && p.velocity[0] == 0 && p.velocity[1] == 250 && p.velocity[2] == -3);
+
+	cl.pred.sent.seq = 0;												// none ran: the frame's again
+	TEST_CHECK (CL_ModulePresent (&p) && p.velocity[0] == 100);
+}
+
+// the camera is the entry's one kpm_camera_t where its span puts it in the image, or none
+static void test_present_camera (void)
+{
+	clpresent_t	p;
+
+	reset ();
+	entry->camera.offset = OFF_CAMERA;
+	entry->camera.count = 1;
+	entry->camera.size = sizeof(kpm_camera_t);
+	TEST_CHECK (CL_ModulePresent (&p));
+	TEST_CHECK (p.camera == (const kpm_camera_t *)(IMAGE + OFF_CAMERA));
+
+	entry->camera.offset = OFF_CAMERA + 4;
+	TEST_CHECK (CL_ModulePresent (&p) && p.camera == (const kpm_camera_t *)(IMAGE + OFF_CAMERA + 4));
+
+	entry->camera.count = 0;
+	entry->camera.offset = 12345;										// any offset with no entry
+	TEST_CHECK (CL_ModulePresent (&p) && p.camera == NULL);
+}
+
+// ---- CL_CurveAt ----
+
+// below the first x, above the last, in between on the line, at the points' own x
+static void test_curve_at_edges (void)
+{
+	static const kpm_point_t	pts[] = { { 10, 100 }, { 20, 300 }, { 30, 200 } };
+
+	TEST_CHECK (CL_CurveAt (pts, 3, 9.99) == 100);
+	TEST_CHECK (CL_CurveAt (pts, 3, -1e30) == 100);
+	TEST_CHECK (CL_CurveAt (pts, 3, -INFINITY) == 100);
+	TEST_CHECK (CL_CurveAt (pts, 3, 30) == 200);
+	TEST_CHECK (CL_CurveAt (pts, 3, 30.01) == 200);
+	TEST_CHECK (CL_CurveAt (pts, 3, 1e30) == 200);
+	TEST_CHECK (CL_CurveAt (pts, 3, INFINITY) == 200);
+	TEST_CHECK (CL_CurveAt (pts, 3, 10) == 100);
+	TEST_CHECK (CL_CurveAt (pts, 3, 20) == 300);
+	TEST_CHECK (CL_CurveAt (pts, 3, 12.5) == 150);						// a quarter of the way up
+	TEST_CHECK (CL_CurveAt (pts, 3, 15) == 200);
+	TEST_CHECK (CL_CurveAt (pts, 3, 17.5) == 250);
+	TEST_CHECK (CL_CurveAt (pts, 3, 25) == 250);						// and down
+	TEST_CHECK (CL_CurveAt (pts, 3, 27.5) == 225);
+	TEST_CHECK (CL_CurveAt (pts, 1, 5) == 100 && CL_CurveAt (pts, 1, 10) == 100 && CL_CurveAt (pts, 1, 50) == 100);
+}
+
+// two points with the same x: the later one's y holds from that x on, the earlier one's before it
+static void test_curve_at_shared (void)
+{
+	static const kpm_point_t	step[] = { { 0, 0 }, { 5, 10 }, { 5, 20 }, { 10, 30 } };
+	static const kpm_point_t	end[] = { { 0, 0 }, { 5, 10 }, { 5, 20 } };
+	static const kpm_point_t	start[] = { { 5, 10 }, { 5, 20 }, { 10, 30 } };
+	static const kpm_point_t	three[] = { { 0, 0 }, { 5, 10 }, { 5, 20 }, { 5, 30 }, { 10, 40 } };
+
+	TEST_CHECK (CL_CurveAt (step, 4, 5) == 20);
+	TEST_CHECK (fabsf (CL_CurveAt (step, 4, 4.99) - 9.98f) < 1e-3f);	// on the first line, up to 10
+	TEST_CHECK (fabsf (CL_CurveAt (step, 4, 5.01) - 20.02f) < 1e-3f);	// on the second, from 20
+	TEST_CHECK (CL_CurveAt (step, 4, 7.5) == 25);
+
+	TEST_CHECK (CL_CurveAt (end, 3, 5) == 20 && CL_CurveAt (end, 3, 6) == 20);
+	TEST_CHECK (fabsf (CL_CurveAt (end, 3, 4.99) - 9.98f) < 1e-3f);
+
+	TEST_CHECK (CL_CurveAt (start, 3, 4) == 10);						// below the first x: the first y
+	TEST_CHECK (CL_CurveAt (start, 3, 5) == 20);						// from it: the later
+	TEST_CHECK (CL_CurveAt (start, 3, 7.5) == 25);
+
+	TEST_CHECK (CL_CurveAt (three, 5, 5) == 30);						// the last of three at one x
+	TEST_CHECK (CL_CurveAt (three, 5, 7.5) == 35);
+}
+
+// two points, and every segment of nine (a binary search): at each point's x, and in the middle of each segment
+static void test_curve_at_segments (void)
+{
+	static const kpm_point_t	two[] = { { -4, 8 }, { 4, -8 } };
+	kpm_point_t					nine[9];
+	int							i;
+
+	TEST_CHECK (CL_CurveAt (two, 2, 0) == 0 && CL_CurveAt (two, 2, -2) == 4 && CL_CurveAt (two, 2, 2) == -4);
+	TEST_CHECK (CL_CurveAt (two, 2, -4) == 8 && CL_CurveAt (two, 2, 4) == -8);
+
+	for (i = 0; i < 9; i++)
+	{
+		nine[i].x = (float)i;
+		nine[i].y = (float)(10 * i * i);
+	}
+	for (i = 0; i < 9; i++)
+	{
+		TEST_CHECK_ (CL_CurveAt (nine, 9, i) == 10.0f * i * i, "at %d: %g", i, CL_CurveAt (nine, 9, i));
+		if (i < 8)
+			TEST_CHECK_ (CL_CurveAt (nine, 9, i + 0.5) == 10.0f * i * i + 10.0f * i + 5, "in segment %d: %g", i,
+				CL_CurveAt (nine, 9, i + 0.5));
+	}
+	for (i = 4; i <= 9; i++)											// the search over the first four to nine points
+		TEST_CHECK (CL_CurveAt (nine, i, 2.5) == 65);					// halfway from 40 to 90
+}
+
+// the value stays between the two points' y however the line rounds, and the line is computed in double: a
+// span of y larger than a float holds
+static void test_curve_at_held (void)
+{
+	static const kpm_point_t	rising[] = { { 0, 0.1f }, { 3, 0.7f } };
+	static const kpm_point_t	falling[] = { { 0, 0.7f }, { 3, 0.1f } };
+	static const kpm_point_t	wide[] = { { 0, -FLT_MAX }, { 1e-30f, FLT_MAX } };
+	static const kpm_point_t	narrow[] = { { 1, 16777216 }, { 1.0000001f, 16777218 } };
+	float						y, last;
+	int							k;
+
+	last = 0;
+	for (k = 0; k <= 1000; k++)
+	{
+		y = CL_CurveAt (rising, 2, 3.0 * k / 1000);
+		TEST_CHECK (y >= 0.1f && y <= 0.7f && y >= last);
+		last = y;
+		y = CL_CurveAt (falling, 2, 3.0 * k / 1000);
+		TEST_CHECK (y >= 0.1f && y <= 0.7f);
+	}
+	y = CL_CurveAt (wide, 2, 5e-31);
+	TEST_CHECK (isfinite (y) && y >= -FLT_MAX && y <= FLT_MAX && fabsf (y) < 1e32f);
+	TEST_MSG ("the middle of the widest span: %g", y);
+	TEST_CHECK (CL_CurveAt (wide, 2, wide[1].x) == FLT_MAX && CL_CurveAt (wide, 2, 0) == -FLT_MAX);
+	y = CL_CurveAt (narrow, 2, 1.00000005);
+	TEST_CHECK (y >= 16777216 && y <= 16777218);
+}
+
+// ---- CL_PresentCurve ----
+
+// no points: none and true; one point: its y, with no input
+static void test_curve_few_points (void)
+{
+	static const kpm_point_t	one[] = { { 3, 42 } };
+	clpresent_t					p;
+	kpm_curve_t					c;
+	float						v = 99;
+
+	reset ();
+	p = present_of ();
+	memset (&c, 0, sizeof(c));
+	c.points.offset = 12345;											// no points: any offset, never read
+	TEST_CHECK (CL_PresentCurve (&p, &c, 7, &v) && v == 7);
+	TEST_CHECK (CL_PresentCurve (&p, &c, 0, &v) && v == 0);
+
+	c = curve_of (KPM_SIGNAL_NONE, 0, one, 1);
+	v = 99;
+	TEST_CHECK (CL_PresentCurve (&p, &c, 7, &v) && v == 42);
+}
+
+// two or more points over each source: the signal read this frame, through the line
+static void test_curve_sources (void)
+{
+	static const kpm_point_t	line[] = { { 0, 0 }, { 10, 100 } };			// y is ten times x between 0 and 10
+	static const kpm_point_t	fine[] = { { 0, 0 }, { 100, 100 }, { 200, 100 } };
+	clpresent_t					p;
+	kpm_curve_t					c;
+	float						v;
+
+	reset ();
+	fake_has_local = true;
+	fake_local.floats = 2;
+	fake_local.ints = 1;
+	fake_local.words = fake_words;
+	set_float (&fake_words[0], 1.5f);
+	set_float (&fake_words[1], 2.5f);
+	fake_words[2] = 4;
+	p = present_of ();
+
+	c = curve_of (KPM_SIGNAL_LOCAL, 0, line, 2);						// a local float word
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 15);
+	c = curve_of (KPM_SIGNAL_LOCAL, 1, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 25);
+	c = curve_of (KPM_SIGNAL_LOCAL_INT, 0, line, 2);					// an integer word reads as its number
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 40);
+	fake_words[2] = -3;
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 0);			// below the first x: the first y
+	fake_words[2] = 100000;
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 100);			// above the last
+
+	// the record: floats then integers, while the record is the frame's movement type's
+	set_float (&cl.pred.state.words[0], 3.5f);
+	set_float (&cl.pred.state.words[1], 6);
+	cl.pred.state.words[2] = 8;
+	c = curve_of (KPM_SIGNAL_RECORD, 0, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 35);
+	c = curve_of (KPM_SIGNAL_RECORD, 1, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 60);
+	c = curve_of (KPM_SIGNAL_RECORD_INT, 0, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 80);
+
+	// the speed: horizontal (index 0), or in all three axes (index 1)
+	p.velocity[0] = 3;
+	p.velocity[1] = 4;
+	p.velocity[2] = 12;
+	c = curve_of (KPM_SIGNAL_SPEED, 0, fine, 3);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 5);
+	c = curve_of (KPM_SIGNAL_SPEED, 1, fine, 3);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 13);
+	p.velocity[2] = 0;
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 5);
+	p.velocity[0] = p.velocity[1] = p.velocity[2] = 0;
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 0);
+	p.velocity[0] = 1e30f;												// its square is past a float, and the speed is a number
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 100);
+
+	// the angles of the last step's vehicle_vec
+	cl.pred.step_vehicle_vec[0] = 2;
+	cl.pred.step_vehicle_vec[1] = 5;
+	cl.pred.step_vehicle_vec[2] = 7.5f;
+	c = curve_of (KPM_SIGNAL_ANGLE, 0, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 20);
+	c = curve_of (KPM_SIGNAL_ANGLE, 1, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 50);
+	c = curve_of (KPM_SIGNAL_ANGLE, 2, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 75);
+}
+
+// local words that are not the frame's: the last step ran another movement type, there are none (a refused step), or the
+// index is past the copy's counts: false, and the value is what the caller gave for none
+static void test_curve_local_unreadable (void)
+{
+	static const kpm_point_t	line[] = { { 0, 0 }, { 10, 100 } };
+	clpresent_t					p;
+	kpm_curve_t					c;
+	float						v;
+
+	reset ();
+	fake_has_local = true;
+	fake_local.floats = 2;
+	fake_local.ints = 1;
+	fake_local.words = fake_words;
+	set_float (&fake_words[0], 1.5f);
+	set_float (&fake_words[1], 2.5f);
+	fake_words[2] = 4;
+	p = present_of ();
+
+	c = curve_of (KPM_SIGNAL_LOCAL, 0, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 15);
+	fake_local_mode = MODE + 1;											// the last step was another type's
+	v = 99;
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v) && v == -1);
+	c = curve_of (KPM_SIGNAL_LOCAL_INT, 0, line, 2);
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
+	fake_local_mode = MODE;
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v));
+
+	fake_has_local = false;												// none at all
+	v = 99;
+	TEST_CHECK (!CL_PresentCurve (&p, &c, 5, &v) && v == 5);
+	c = curve_of (KPM_SIGNAL_LOCAL, 0, line, 2);
+	TEST_CHECK (!CL_PresentCurve (&p, &c, 5, &v) && v == 5);
+	fake_has_local = true;
+
+	c = curve_of (KPM_SIGNAL_LOCAL, 2, line, 2);						// the copy has 2 float words: 0 and 1
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
+	c = curve_of (KPM_SIGNAL_LOCAL, 1, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v));
+	c = curve_of (KPM_SIGNAL_LOCAL_INT, 1, line, 2);					// and 1 integer word
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
+	c = curve_of (KPM_SIGNAL_LOCAL_INT, 0, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v));
+	fake_local.floats = 0;												// a copy with no float words
+	c = curve_of (KPM_SIGNAL_LOCAL, 0, line, 2);
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
+}
+
+// the predicted record: false when it is another movement type's, or for an index past the declared words
+static void test_curve_record_unreadable (void)
+{
+	static const kpm_point_t	line[] = { { 0, 0 }, { 10, 100 } };
+	clpresent_t					p;
+	kpm_curve_t					c;
+	float						v;
+
+	reset ();
+	set_float (&cl.pred.state.words[0], 3.5f);
+	cl.pred.state.words[2] = 8;
+	p = present_of ();
+	c = curve_of (KPM_SIGNAL_RECORD, 0, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v) && v == 35);
+	cl.pred.state.mode = MODE + 1;										// a record of another type
+	v = 99;
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v) && v == -1);
+	c = curve_of (KPM_SIGNAL_RECORD_INT, 0, line, 2);
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
+	cl.pred.state.mode = MODE;
+	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v));
+
+	c = curve_of (KPM_SIGNAL_RECORD, 2, line, 2);						// 2 float words: 0 and 1
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
+	c = curve_of (KPM_SIGNAL_RECORD_INT, 1, line, 2);					// and 1 integer word
+	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
+}
+
+// a signal that is not a number or infinite turns the curve off (false); so does a record's or a local float word
+// that is not finite, and a source the engine does not know
+static void test_curve_not_finite (void)
+{
+	static const kpm_point_t	line[] = { { 0, 0 }, { 10, 100 } };
+	static const float			bad[] = { NAN, INFINITY, -INFINITY };
+	clpresent_t					p;
+	kpm_curve_t					c;
+	float						v;
+	int							i;
+
+	reset ();
+	fake_has_local = true;
+	fake_local.floats = 2;
+	fake_local.ints = 1;
+	fake_local.words = fake_words;
+	p = present_of ();
+	for (i = 0; i < 3; i++)
+	{
+		TEST_CASE_ ("%g", bad[i]);
+		set_float (&fake_words[0], bad[i]);
+		c = curve_of (KPM_SIGNAL_LOCAL, 0, line, 2);
+		v = 99;
+		TEST_CHECK (!CL_PresentCurve (&p, &c, 3, &v) && v == 3);
+
+		set_float (&cl.pred.state.words[1], bad[i]);
+		c = curve_of (KPM_SIGNAL_RECORD, 1, line, 2);
+		TEST_CHECK (!CL_PresentCurve (&p, &c, 3, &v) && v == 3);
+
+		cl.pred.step_vehicle_vec[2] = bad[i];
+		c = curve_of (KPM_SIGNAL_ANGLE, 2, line, 2);
+		TEST_CHECK (!CL_PresentCurve (&p, &c, 3, &v) && v == 3);
+
+		p.velocity[1] = bad[i];
+		c = curve_of (KPM_SIGNAL_SPEED, 0, line, 2);
+		TEST_CHECK (!CL_PresentCurve (&p, &c, 3, &v) && v == 3);
+		p.velocity[1] = 0;
+	}
+
+	// an integer word is always a number; a float word with the bits of an integer is not touched
+	c = curve_of (KPM_SIGNAL_LOCAL_INT, 0, line, 2);
+	fake_words[2] = 0x7FC00000;										// the bits of a NaN, as an integer: 2143289344
+	TEST_CHECK (CL_PresentCurve (&p, &c, 3, &v) && v == 100);
+	cl.pred.state.words[2] = (int)0xFF800000;
+	c = curve_of (KPM_SIGNAL_RECORD_INT, 0, line, 2);
+	TEST_CHECK (CL_PresentCurve (&p, &c, 3, &v) && v == 0);
+
+	// a source the engine does not know, or none with two points: off
+	c = curve_of (99, 0, line, 2);
+	v = 99;
+	TEST_CHECK (!CL_PresentCurve (&p, &c, 3, &v) && v == 3);
+	c = curve_of (KPM_SIGNAL_NONE, 0, line, 2);
+	TEST_CHECK (!CL_PresentCurve (&p, &c, 3, &v) && v == 3);
+}
+
+TEST_LIST = {
+	{ "present_none", test_present_none },
+	{ "present_no_entry", test_present_no_entry },
+	{ "present_heading", test_present_heading },
+	{ "present_velocity", test_present_velocity },
+	{ "present_camera", test_present_camera },
+	{ "curve_at_edges", test_curve_at_edges },
+	{ "curve_at_shared", test_curve_at_shared },
+	{ "curve_at_segments", test_curve_at_segments },
+	{ "curve_at_held", test_curve_at_held },
+	{ "curve_few_points", test_curve_few_points },
+	{ "curve_sources", test_curve_sources },
+	{ "curve_local_unreadable", test_curve_local_unreadable },
+	{ "curve_record_unreadable", test_curve_record_unreadable },
+	{ "curve_not_finite", test_curve_not_finite },
+	{ NULL, NULL }
+};

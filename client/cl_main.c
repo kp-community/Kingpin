@@ -36,6 +36,7 @@ char	parental_buf[32];
 cvar_t	*cam_dist;
 cvar_t	*cam_speed;
 cvar_t	*cam_zofs;
+cvar_t	*cam_motion;
 cvar_t	*cl_bloodtime;
 cvar_t	*cl_captions;
 cvar_t	*cl_fireworks;
@@ -2712,6 +2713,7 @@ void CL_InitLocal (void)
 	cam_zofs = Cvar_Get ("cam_zofs", "30", 0);
 	cam_speed = Cvar_Get ("cam_speed", "4", 0);
 	cam_dist = Cvar_Get ("cam_dist", "45", 0);
+	cam_motion = Cvar_Get ("cam_motion", "1", CVAR_ARCHIVE);
 	r_sfx_pause = Cvar_Get ("r_sfx_pause", "0", 0);
 	r_lightflares = Cvar_Get ("r_lightflares", "1", CVAR_ARCHIVE);
 	cl_fireworks = Cvar_Get ("cl_fireworks", "1", CVAR_ARCHIVE);
@@ -3458,6 +3460,7 @@ static qboolean CL_AsyncActive (void)
 // (cl_pred.c). Only in live play at the real clock: demo playback, fixedtime and timescale keep the view of the commands sent.
 int				cl_async_on;			// this frame took the cl_async path
 int				cl_pending_msec;		// the time the pending command covers; 0 = none
+float			cl_pred_ms;				// the time the prediction newly covers in this frame, ms; 0: it did not run
 
 static qboolean CL_SmoothActive (void)
 {
@@ -3569,6 +3572,9 @@ void CL_Frame (int msec)
 	double			rate_clock;		// the clock before this frame's time (the perf window's check)
 	int				rate_live, rate_pend = 0;
 	int			frame_ms;
+	// ms of the command sent in this frame (0: none), and of the pending command before this frame
+	int				sent_ms = 0, pending_ms;
+	float			frac_ms;				// cl_move_frac before this frame
 
 	if (dedicated->value)
 		return;
@@ -3640,6 +3646,8 @@ void CL_Frame (int msec)
 	IN_Frame ();
 
 	// decide the simulation time
+	pending_ms = cl_pending_msec;
+	frac_ms = cl_move_frac;
 	cls.frametime = extratime/1000.0;
 	rate_clock = cl.time + (double)cl_time_frac;
 	cl.time += extratime;
@@ -3772,6 +3780,7 @@ void CL_Frame (int msec)
 			if (cls.frametime > 0.2)
 				cls.frametime = 0.2;
 			CL_SendCommand ();
+			sent_ms = cl.cmd.msec;
 			sent_frame = cl.frame.serverframe;
 			cls.frametime = ft;
 			async_credit += async_ms - interval;
@@ -3797,6 +3806,7 @@ void CL_Frame (int msec)
 		async_ms = 0;
 		async_credit = 0;
 		CL_SendCommand ();
+		sent_ms = cl.cmd.msec;
 		if (rate_live)
 			perf_cmd_ms += cl.cmd.msec;
 		if (cl_lag_on)
@@ -3806,8 +3816,14 @@ void CL_Frame (int msec)
 		}
 	}
 
-	// predict all unacknowledged movements
-	CL_PredictMovement ();
+	// predict all unacknowledged movements. The time newly predicted is the sent command's, plus what the pending
+	// command and cl_move_frac gained in this frame
+	if (CL_PredictMovement ())
+		cl_pred_ms = sent_ms + (cl_pending_msec - pending_ms) + (cl_move_frac - frac_ms);
+	else
+		cl_pred_ms = 0;
+	if (cl_pred_ms < 0)
+		cl_pred_ms = 0;
 
 	if (s_reverb_test)
 		CL_UpdateReverb ();

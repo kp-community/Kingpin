@@ -3122,19 +3122,20 @@ VEHICLE_PATH = "movecode/vehicle.wasm"  # the example vehicle module (sv_movemen
 MODES_EXT = "KP_DRAFT_MOVE_MODES_1"  # the extension of a client that runs modules which declare their movement types
 ORIENTED_EXT = "KP_DRAFT_MOVE_ORIENTED_1"  # the extension of a client whose engine answers kp_trace_oriented
 SPHERE_EXT = "KP_DRAFT_MOVE_SPHERE_1"  # the extension of a client whose engine answers kp_trace_sphere
+PRESENT_EXT = "KP_DRAFT_MOVE_PRESENT_1"  # the extension of a client that presents a module's player
 MODES_REFUSED = "This server's movement module needs a newer Community Kingpin client."
 
 
 @scenario
 def kpnp_module_door() -> Scenario:
-    """The server runs the example vehicle module (sv_movement), which declares its movement types and a state record
-    and imports the oriented trace and the sphere trace. A KPNP client that offers the movement modules', the declaring
-    modules', the oriented trace's and the sphere trace's extensions has five extensions active, is sent the level with
-    the movement kp.movecode and the module's SHA-256, fetches the module, enters and is in the game. A client that
-    lacks the sphere trace's alone is closed at its HELLO with reason 3 and the sentence that says it needs a newer
-    client, naming that extension. A client that lacks more is told of each, in the order of the gates, and one that
-    offers none of the four is told of all of them, with the sentence of the first. Each is sent no level, answers no
-    file, does not enter and has no slot after."""
+    """The server runs the example vehicle module (sv_movement), which declares its movement types, a state record and
+    a presentation, and imports the oriented trace and the sphere trace. A KPNP client that offers the movement
+    modules', the declaring modules', the oriented trace's, the sphere trace's and the presentation's extensions has six
+    extensions active, is sent the level with the movement kp.movecode and the module's SHA-256, fetches the module,
+    enters and is in the game. A client that lacks the presentation's alone is closed at its HELLO with reason 3 and the
+    sentence that says it needs a newer client, naming that extension. A client that lacks more is told of each, in the
+    order of the gates, and one that offers none of the five is told of all of them, with the sentence of the first.
+    Each is sent no level, answers no file, does not enter and has no slot after."""
     s = new(kpnp_module_door, 7000)
     module = modfile.vehicle_bytes()
     sha = hashlib.sha256(module).hexdigest()
@@ -3143,12 +3144,15 @@ def kpnp_module_door() -> Scenario:
     s.set("sv_movement", VEHICLE_PATH)
     s.content = {VEHICLE_PATH: module}
     s.client(
-        500, 5500, options=("kpnp", "movecode", "modes", "oriented", "sphere", "lab", "files", "fetch=kpmove/")
+        500,
+        5500,
+        options=("kpnp", "movecode", "modes", "oriented", "sphere", "present", "lab", "files", "fetch=kpmove/"),
     ).move(MOVE_MSEC)
-    s.client(700, 5500, options=("kpnp", "movecode", "modes", "oriented", "files")).move(MOVE_MSEC)
-    s.client(900, 5500, options=("kpnp", "movecode", "modes", "files")).move(MOVE_MSEC)
-    s.client(1100, 5500, options=("kpnp", "movecode", "files")).move(MOVE_MSEC)
-    s.client(1300, 5500, options=("kpnp", "files")).move(MOVE_MSEC)
+    s.client(700, 5500, options=("kpnp", "movecode", "modes", "oriented", "sphere", "files")).move(MOVE_MSEC)
+    s.client(900, 5500, options=("kpnp", "movecode", "modes", "oriented", "files")).move(MOVE_MSEC)
+    s.client(1100, 5500, options=("kpnp", "movecode", "modes", "files")).move(MOVE_MSEC)
+    s.client(1300, 5500, options=("kpnp", "movecode", "files")).move(MOVE_MSEC)
+    s.client(1500, 5500, options=("kpnp", "files")).move(MOVE_MSEC)
     s.expect_con(f"Movement module {VEHICLE_PATH} loaded ({len(module)} bytes, SHA-256 {sha})")
     movement = f"movement name=kp.movecode id={sha}"
     s.expect_kpnp_order(
@@ -3157,11 +3161,12 @@ def kpnp_module_door() -> Scenario:
         f"ext name={MODES_EXT}",
         f"ext name={ORIENTED_EXT}",
         f"ext name={SPHERE_EXT}",
+        f"ext name={PRESENT_EXT}",
         "level serial=1",
         movement,
     )
     s.expect_kpnp(1, f"ext name={modfile.extension()}")
-    s.expect_kpnp_count(1, "ext name=", 5)
+    s.expect_kpnp_count(1, "ext name=", 6)
     s.expect_kpnp_order(
         1, f"file answer path={store} serial=1 entry=", f"{DONE}{store} bytes={len(module)} ", "entered serial=1"
     )
@@ -3169,13 +3174,16 @@ def kpnp_module_door() -> Scenario:
     s.expect_gaps(1)
     s.expect(1, "spawned", 5000)
     closed = "closed reason=3 cause=1 by_peer=1 text="
-    s.expect_kpnp(2, f"{closed}{MODES_REFUSED} (extension {SPHERE_EXT})")
-    s.expect_kpnp(3, f"{closed}{MODES_REFUSED} (extensions {ORIENTED_EXT}, {SPHERE_EXT})")
-    s.expect_kpnp(4, f"{closed}{MODES_REFUSED} (extensions {MODES_EXT}, {ORIENTED_EXT}, {SPHERE_EXT})")
+    s.expect_kpnp(2, f"{closed}{MODES_REFUSED} (extension {PRESENT_EXT})")
+    s.expect_kpnp(3, f"{closed}{MODES_REFUSED} (extensions {SPHERE_EXT}, {PRESENT_EXT})")
+    s.expect_kpnp(4, f"{closed}{MODES_REFUSED} (extensions {ORIENTED_EXT}, {SPHERE_EXT}, {PRESENT_EXT})")
+    s.expect_kpnp(5, f"{closed}{MODES_REFUSED} (extensions {MODES_EXT}, {ORIENTED_EXT}, {SPHERE_EXT}, {PRESENT_EXT})")
     s.expect_kpnp(
-        5, f"{closed}{MODULE_REFUSED} (extensions {modfile.extension()}, {MODES_EXT}, {ORIENTED_EXT}, {SPHERE_EXT})"
+        6,
+        f"{closed}{MODULE_REFUSED} (extensions {modfile.extension()}, {MODES_EXT}, {ORIENTED_EXT}, {SPHERE_EXT}, "
+        f"{PRESENT_EXT})",
     )
-    for number in (2, 3, 4, 5):
+    for number in (2, 3, 4, 5, 6):
         s.expect_no_kpnp(number, "level serial=")
         s.expect_no_kpnp(number, "file answer")
         s.expect_no_kpnp(number, "entered serial=")
@@ -3187,18 +3195,19 @@ def kpnp_module_door() -> Scenario:
 # declares 16 and 17: 1 for the types the module runs, 0 for the engine's, !2 (BAD_VALUE) for -1 and 256
 VEHICLE_RUNS = "-1=!2 0=0 9=0 10=0 15=0 16=1 17=1 18=0 255=0 256=!2"
 # what it prints for ModuleDeclares after that: BAD_VALUE (!2) with a NULL count, then the example module's 3 values,
-# 15 float words and 2 integer words
-VEHICLE_DECLARES = "null=!2 values=3 floats=15 ints=2"
+# 16 float words and 2 integer words
+VEHICLE_DECLARES = "null=!2 values=3 floats=16 ints=2"
 
 
 @scenario
 def kpnp_move_module() -> Scenario:
     """A game asks which movement types the server's movement module runs and what it declares (KP_DRAFT_MOVE_1's
     ModuleRuns and ModuleDeclares). The server runs the example vehicle module (sv_movement), which declares types 16
-    and 17, 3 values and a record of 15 float and 2 integer words. Inside SpawnEntities, before any player has joined,
+    and 17, 3 values and a record of 16 float and 2 integer words. Inside SpawnEntities, before any player has joined,
     the stub game's answers are: 16 and 17 run in the module, every other type from 0 to 255 is the engine's own
     movement, -1 and 256 are refused, and the counts are those three. A KPNP client that offers the extensions the
-    module needs (the movement modules', the declaring modules', the oriented trace's and the sphere trace's) joins,
+    module needs (the movement modules', the declaring modules', the oriented trace's, the sphere trace's and the
+    presentation's) joins,
     enters and moves; at frame 60 the answers are the same."""
     s = new(kpnp_move_module, 7000)
     module = modfile.vehicle_bytes()
@@ -3207,7 +3216,9 @@ def kpnp_move_module() -> Scenario:
     s.content = {VEHICLE_PATH: module}
     s.sv(0, "moverun")
     s.client(
-        500, 6500, options=("kpnp", "movecode", "modes", "oriented", "sphere", "lab", "files", "fetch=kpmove/")
+        500,
+        6500,
+        options=("kpnp", "movecode", "modes", "oriented", "sphere", "present", "lab", "files", "fetch=kpmove/"),
     ).move(MOVE_MSEC)
     s.sv(60, "moverun")
     s.expect_con(f"moverun frame=0 {VEHICLE_RUNS}")

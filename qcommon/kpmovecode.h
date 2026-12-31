@@ -151,13 +151,85 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *    may set it at events (KP_DRAFT_MOVE_1, game/kp_move.h).
  *    Each player's record goes to that player's client with each snapshot (over KPNP, the player's state fields), and
  *    the client's prediction runs its commands from it, each step's record the next one's.
- * Refused at load, with the module: a declaration whose size is not sizeof (kpm_decl_t), num_modes outside 1 to
- * KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to KPM_NUM_VALUES, a negative
- * count or more than KPM_MAX_STATE words, or a record or declaration that does not lie inside the memory, or a record
- * that overlaps the kpm_io_t. A step's io.out.s.pm_type may be 0 to 9 or one of the declared modes (0 to 9 for a
- * module without a declaration).
+ * Refused at load, with the module: a declaration whose size is neither KPM_DECL_SIZE_1 nor sizeof (kpm_decl_t),
+ * num_modes outside 1 to KPM_MAX_MODES, a mode outside the two ranges or declared twice, num_values outside 0 to
+ * KPM_NUM_VALUES, a negative count or more than KPM_MAX_STATE words, or a record or declaration that does not lie
+ * inside the memory, or a record that overlaps the kpm_io_t; then the presentation, below. A step's io.out.s.pm_type
+ * may be 0 to 9 or one of the declared modes (0 to 9 for a module without a declaration).
  * Advice, not checked: a module that integrates over a command's msec takes equal substeps of at most 16 ms (at most
  * 16 a command), which keeps it stable at any msec.
+ *
+ * The presentation (KP_DRAFT_MOVE_PRESENT_1). A declaration of sizeof (kpm_decl_t) bytes adds, after state_offset,
+ * what the client needs to present its own player. The server checks it at load and uses none of it; none of it
+ * changes a step.
+ *  - Local words: local_floats float words, then local_ints integer words, at local_offset in the module's memory. A
+ *    step writes them for the engine alone. After a step that succeeds the engine copies them out; after a refused step
+ *    there are none. They are never sent and are not part of the state record: a value that must reach a demo or a
+ *    spectator goes in the record as well.
+ *  - The presentation table (present): one kpm_present_t for each mode the client presents, in the memory's first
+ *    image.
+ * A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's, which ends at state_offset) has neither. A 1.23
+ * engine refuses a longer one, so a module that must also run there declares KPM_DECL_SIZE_1 bytes.
+ *
+ * Tables. Every table (the presentation's entries, a camera, a curve's points) is named by a kpm_span_t: where it lies
+ * in the memory's first image (a multiple of 4), how many entries it has, and the size of one entry, which is sizeof
+ * the entry in this header. A table with no entries may lie anywhere. The engine reads each table where it lies and
+ * puts no limit of its own on a count. Two spans may name the same bytes; the sizes of all the tables a declaration
+ * names, added up (a table named twice counts twice), are at most the memory's size.
+ *
+ * Signals. A kpm_signal_t names a number the client reads each frame:
+ *  - KPM_SIGNAL_LOCAL, KPM_SIGNAL_LOCAL_INT: a float or an integer local word (index counts the words of that kind);
+ *  - KPM_SIGNAL_RECORD, KPM_SIGNAL_RECORD_INT: a float or an integer word of the predicted state record;
+ *  - KPM_SIGNAL_SPEED: the predicted speed, units a second: index 0 the horizontal speed, 1 the speed in all three
+ *    axes;
+ *  - KPM_SIGNAL_ANGLE: vehicle_vec[index] of the last predicted step, degrees.
+ * Words are the last predicted step's, and are read only while that step's movement type is the frame's. An integer
+ * word reads as its number. When a signal cannot be read or is not finite, what reads it is off for that frame: the
+ * added field of view, or the camera's course, look-ahead or shake. When it is the camera's distance, height or a rate,
+ * the whole camera is off and the engine's own chase camera draws.
+ *
+ * Curves. A kpm_curve_t turns a signal into a value through its points (kpm_point_t), whose x never falls. Below the
+ * first x the value is the first y; above the last x, the last y; between two points, on the straight line between
+ * them. Where two points share an x, the later one's y holds from that x. A curve of fewer than two points reads no
+ * signal, and its input is KPM_SIGNAL_NONE: with no points the curve is unused (each field says what that means), and
+ * with one point its value is always that point's y.
+ *
+ * A presentation entry (kpm_present_t) applies to one declared mode, to the client's own player only, and only while
+ * the client predicts that mode with the module: cl_predict on, the module selected for the level, PMF_NO_PREDICTION
+ * clear, not a demo.
+ *  - view: KPM_VIEW_ROLL rolls the first-person view by vehicle_vec[2] (degrees, right side down), and KPM_VIEW_PITCH
+ *    pitches it by vehicle_vec[0] (degrees, nose down). The eye turns with them about the player's origin, and in the
+ *    chase camera the player's own model tilts the same way. KPM_VIEW_HEADING turns the chase camera and the player's
+ *    own model to vehicle_vec[1] (a yaw in degrees, anticlockwise seen from above, 0 along +x) instead of the view's
+ *    yaw. Each flag is refused on a mode of the engine's (0 to 9), which keeps the engine's own view.
+ *  - fov: degrees added to the field of view, in any view. No points: none. The client keeps the sum within what its
+ *    renderer draws.
+ *  - camera: at most one kpm_camera_t, the mode's chase camera while the game sets PMF_CHASECAM. With none, the
+ *    engine's own chase camera (cam_dist, cam_zofs, cam_speed) follows the predicted origin.
+ * The player's cam_motion scales the camera's roll, look-ahead and shake, and the added field of view.
+ *
+ * The camera (kpm_camera_t). Its pivot is the predicted view origin. Its yaw follows, at rotation_rate, a direction
+ * that course turns from the heading toward the direction of travel (the horizontal velocity's). With course 0 the yaw
+ * follows the heading. With course 1 it follows the direction of travel while the two are close; the turn is scaled by
+ * the cosine of the angle between them, down to none at a right angle and beyond, so a vehicle that slides sideways or
+ * reverses keeps the camera on its heading. At rest there is no direction of travel and the yaw follows the heading.
+ * course is a curve so that the turn can come in with speed (a curve over KPM_SIGNAL_SPEED). The eye sits distance
+ * behind and height above the pivot, and a critically damped spring moves it there at position_rate. The camera looks
+ * at a point ahead of the pivot along its yaw and the view's pitch. It rolls by roll times vehicle_vec[2], adds
+ * look_ahead degrees to its yaw (a curve over the vehicle's yaw rate makes it look into a turn), and shakes the eye up
+ * to shake units on each axis about shake_hz times a second. A trace from the pivot keeps the eye out of the map's
+ * walls. The motion is the same at any frame rate.
+ *
+ * Refused at load, with the module, at the first check that fails; the engine's log names its KPM_PRESENT_* status (the
+ * list below). The order is: the local words, the presentation table, then each entry in turn: its mode, its view, its
+ * fov, its camera's span, and the camera's fields in the order of kpm_camera_t. A number "within" a limit may equal it.
+ *
+ * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes and every table, entry size,
+ * flag, status and range below. Until a release carries it, it is edited in place, and every entry size is this
+ * header's. After a release, a change takes a new gate name and only adds: fields at the end of an entry, numbers at
+ * the end of a list. An engine then takes every entry size a release has carried, and reads a field an entry is too
+ * short to hold as 0. A server whose module declares more than KPM_DECL_SIZE_1 bytes closes, at its HELLO and with KPNP
+ * close reason 3 (a needed extension is not active), any remote client on which KP_DRAFT_MOVE_PRESENT_1 is not active.
  *
  * This is version 1 of the interface, a draft, carried under the KPNP draft gate KP_DRAFT_MOVECODE_1. Community Kingpin
  * 1.23 released it as a draft; a module built for 1.23 runs as it did. A change that a module or the other side can
@@ -165,9 +237,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * a new number of the base gate (KP_DRAFT_MOVECODE_2); for an addition that only the modules using it observe, a gate
  * of the addition's own, so that the base gate keeps its meaning and an older engine is told apart without renaming
  * the whole interface: KP_DRAFT_MOVE_MODES_1 for the declaration, KP_DRAFT_MOVE_ORIENTED_1 for
- * KPM_IMPORT_TRACE_ORIENTED and its record, KP_DRAFT_MOVE_SPHERE_1 for KPM_IMPORT_TRACE_SPHERE and its record. A
- * module that uses none of them runs on any engine that has KP_DRAFT_MOVECODE_1. While the interface is a draft, a new
- * ability comes as a new host call (an engine without it refuses the module at load).
+ * KPM_IMPORT_TRACE_ORIENTED and its record, KP_DRAFT_MOVE_SPHERE_1 for KPM_IMPORT_TRACE_SPHERE and its record,
+ * KP_DRAFT_MOVE_PRESENT_1 for a declaration longer than KPM_DECL_SIZE_1. A module that uses none of them runs on any
+ * engine that has KP_DRAFT_MOVECODE_1. While the interface is a draft, a new ability comes as a new host call (an
+ * engine without it refuses the module at load) or at the end of the declaration (the declaration's size says which
+ * additions it has). The server enforces these gates: at its HELLO it closes a remote client that lacks a gate its
+ * module needs. A client does not check that they are active; it plays what its server sends.
  */
 #ifndef KPMOVECODE_H
 #define KPMOVECODE_H
@@ -193,6 +268,39 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_MODES		16			// the movement types one module declares, at most
 #define KPM_MAX_STATE		64			// a state record's words, floats and integers together, at most
 #define KPM_AXIS_TOLERANCE	(1.0f / 4096)	// how far an oriented trace's axes may be from unit length and right angles
+#define KPM_DECL_SIZE_1		88			// a declaration without the presentation, as Community Kingpin 1.23 has it
+
+// where a signal comes from (kpm_signal_t.source)
+#define KPM_SIGNAL_NONE			0		// no signal
+#define KPM_SIGNAL_LOCAL		1		// a local float word: index 0 to local_floats - 1
+#define KPM_SIGNAL_LOCAL_INT	2		// a local integer word: index 0 to local_ints - 1
+#define KPM_SIGNAL_RECORD		3		// a float word of the predicted record: index 0 to state_floats - 1
+#define KPM_SIGNAL_RECORD_INT	4		// an integer word of the predicted record: index 0 to state_ints - 1
+#define KPM_SIGNAL_SPEED		5		// the predicted speed, units a second: index 0 horizontal, 1 in all axes
+#define KPM_SIGNAL_ANGLE		6		// the last predicted step's vehicle_vec[index], degrees: index 0 to 2
+
+// how a mode's view and the player's own model turn with vehicle_vec (kpm_present_t.view); each refused on a mode of
+// the engine's
+#define KPM_VIEW_ROLL			1		// the view, and the player's model in the chase camera, roll by vehicle_vec[2]
+#define KPM_VIEW_PITCH			2		// the view, and the player's model in the chase camera, pitch by vehicle_vec[0]
+#define KPM_VIEW_HEADING		4		// the chase camera and the player's model face vehicle_vec[1]
+#define KPM_VIEW_ALL			(KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING)
+
+// why the engine refuses a module's presentation at load (its log names the status); a status added later takes the
+// next number
+#define KPM_PRESENT_OK			0
+#define KPM_PRESENT_BAD_LOCAL	1		// local words: a negative count, or not inside the memory
+#define KPM_PRESENT_BAD_TABLE	2		// a span: a negative count, an offset not a multiple of 4, an entry size not this
+										// header's, not inside the memory, more than one camera, more entries than declared
+										// modes, or the tables together larger than the memory
+#define KPM_PRESENT_BAD_MODE	3		// an entry's mode is not declared, or is in an earlier entry
+#define KPM_PRESENT_BAD_VIEW	4		// a view bit not in KPM_VIEW_ALL, or one on a mode of the engine's
+#define KPM_PRESENT_BAD_SIGNAL	5		// an unknown source, or an index outside its source
+#define KPM_PRESENT_BAD_CURVE	6		// a point not finite, an x that falls, a y outside the field's range, an input
+										// with fewer than two points or none with two or more, or no points where the
+										// field needs some
+#define KPM_PRESENT_BAD_NUMBER	7		// a number field not finite, or outside its range
+#define KPM_PRESENT_NOT_ZERO	8		// a field the entry does not use is not 0 (all bits 0)
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -304,16 +412,72 @@ typedef struct
 	kpm_out_t	out;
 } kpm_io_t;
 
+// a table in the memory's first image
+typedef struct
+{
+	int32_t		offset;			// where it lies, a multiple of 4 (any when count is 0)
+	int32_t		count;			// how many entries: 0 or more
+	int32_t		size;			// one entry's bytes: sizeof the entry in this header (any when count is 0)
+} kpm_span_t;
+
+// a number the client reads each frame
+typedef struct
+{
+	int32_t		source;			// KPM_SIGNAL_*
+	int32_t		index;			// which word or component of the source; 0 for KPM_SIGNAL_NONE
+} kpm_signal_t;
+
+// one point of a curve
+typedef struct
+{
+	float		x, y;			// both finite
+} kpm_point_t;
+
+// a value that follows a signal through points
+typedef struct
+{
+	kpm_signal_t	input;		// the signal read as x; KPM_SIGNAL_NONE for a curve of 0 or 1 points
+	kpm_span_t		points;		// kpm_point_t, x never falling
+} kpm_curve_t;
+
+// a mode's chase camera (kpm_present_t.camera)
+typedef struct
+{
+	kpm_curve_t	distance;		// behind the pivot, units: 0 to KPM_MAX_COORD; needs points
+	kpm_curve_t	height;			// above the pivot, units: within KPM_MAX_COORD of 0; needs points
+	kpm_curve_t	rotation_rate;	// how fast the yaw follows its direction, per second: above 0; needs points
+	kpm_curve_t	position_rate;	// how fast the eye's spring settles, per second: above 0; needs points
+	kpm_curve_t	course;			// 0 (the heading) to 1 (the direction of travel): where the yaw turns to; no points: 0
+	kpm_curve_t	look_ahead;		// degrees added to the yaw, anticlockwise: within 180 of 0; no points: none
+	kpm_curve_t	shake;			// units the eye shakes on each axis: 0 to KPM_MAX_EXTENT; no points: none
+	float		roll;			// 0 to 1: the share of vehicle_vec[2] the camera rolls by
+	float		shake_hz;		// about how many times a second the eye shakes: above 0 with a shake; else 0
+} kpm_camera_t;
+
+// how the client presents its own player in one declared mode (kpm_decl_t.present)
+typedef struct
+{
+	int32_t		mode;			// one of the declaration's modes, each in one entry at most
+	int32_t		view;			// KPM_VIEW_* bits
+	kpm_curve_t	fov;			// degrees added to the field of view, any view: within 180 of 0; no points: none
+	kpm_span_t	camera;			// 0 or 1 kpm_camera_t
+} kpm_present_t;
+
 // what a module declares, at KPM_EXPORT_DECL_OFFSET in its first memory image
 typedef struct
 {
-	int32_t		size;					// sizeof (kpm_decl_t) in the header the module was built with
+	int32_t		size;					// KPM_DECL_SIZE_1, or sizeof (kpm_decl_t) in this header
 	int32_t		num_modes;				// 1 to KPM_MAX_MODES
 	int32_t		modes[KPM_MAX_MODES];	// the first num_modes: PM_NORMAL to PM_FREEZE, or KPM_MODE_FIRST to KPM_MODE_LAST
 	int32_t		num_values;				// 0 to KPM_NUM_VALUES: the movement values the module reads
 	int32_t		state_floats;			// the state record's first words: floats, each finite after every step
 	int32_t		state_ints;				// the words after them: any 32-bit value; floats and integers at most KPM_MAX_STATE
 	int32_t		state_offset;			// where in the memory the module keeps its state record (any when it has no words)
+	// the rest only in a declaration of sizeof (kpm_decl_t) bytes
+	int32_t		local_offset;			// where in the memory a step leaves its local words (any when it has none)
+	int32_t		local_floats;			// the local words: local_floats float words, then local_ints integer words
+	int32_t		local_ints;
+	kpm_span_t	present;				// kpm_present_t, at most one for each declared mode
 } kpm_decl_t;
 
 _Static_assert (sizeof (kpm_state_t) == 56, "kpm_state_t is 56 bytes");
@@ -326,6 +490,14 @@ _Static_assert (offsetof (kpm_trace_oriented_t, out) == 88, "kpm_trace_oriented_
 _Static_assert (sizeof (kpm_trace_sphere_t) == 92, "kpm_trace_sphere_t is 92 bytes");
 _Static_assert (offsetof (kpm_trace_sphere_t, out) == 32, "kpm_trace_sphere_t's answer starts at 32");
 _Static_assert (sizeof (kpm_io_t) == 432, "kpm_io_t is 432 bytes");
-_Static_assert (sizeof (kpm_decl_t) == 88, "kpm_decl_t is 88 bytes");
+_Static_assert (sizeof (kpm_span_t) == 12, "kpm_span_t is 12 bytes");
+_Static_assert (sizeof (kpm_signal_t) == 8, "kpm_signal_t is 8 bytes");
+_Static_assert (sizeof (kpm_point_t) == 8, "kpm_point_t is 8 bytes");
+_Static_assert (sizeof (kpm_curve_t) == 20, "kpm_curve_t is 20 bytes");
+_Static_assert (sizeof (kpm_camera_t) == 148, "kpm_camera_t is 148 bytes");
+_Static_assert (sizeof (kpm_present_t) == 40, "kpm_present_t is 40 bytes");
+_Static_assert (sizeof (kpm_decl_t) == 112, "kpm_decl_t is 112 bytes");
+_Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, local_offset),
+	"a 1.23 declaration ends where the local words begin");
 
 #endif
