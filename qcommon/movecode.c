@@ -30,6 +30,7 @@ _Static_assert (KPM_MAXTOUCH == MAXTOUCH, "a step's touch list is pmove_t's");
 _Static_assert (KPM_NUM_VALUES == PM_NUM_VALUES && sizeof(int) == sizeof(int32_t), "a step's values are pmstep_t's");
 _Static_assert (PM_MODE_FIRST == KPM_MODE_FIRST && PM_MODE_LAST == KPM_MODE_LAST && PM_STATE_WORDS == KPM_MAX_STATE,
 	"a module's modes and state record are qcommon.h's");
+_Static_assert (KPM_MAX_SOUND_NAME == MAX_QPATH, "a layer's sound name is as long as a level's sound name");
 
 #define MOVECODE_WHY	128		// why a host call was refused
 
@@ -659,7 +660,7 @@ static qboolean MC_CheckCurve (mcwalk_t *w, const char *name, const mcfield_t *f
 	snprintf (field, sizeof(field), "%s.input", name);
 	if (!MC_CheckSignal (w, field, &c->input, false))
 		return false;
-	for (i = 0 ; i < c->points.count ; i++)
+	for (i = 0 ; points && i < c->points.count ; i++)
 	{
 		if (!isfinite (points[i].x) || !isfinite (points[i].y))
 			return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s's point %d is not finite", name, i);
@@ -789,21 +790,75 @@ static qboolean MC_CheckEffects (mcwalk_t *w, const kpm_present_t *p, int i)
 	return true;
 }
 
-// layer l, named name: a known sound source, a movement value the module reads for KPM_SOUND_VALUE (else 0), and its
-// curves
+// sound name j of the list named list: ended by a 0 within KPM_MAX_SOUND_NAME bytes, not empty, every byte before the 0
+// from 33 to 126 and every byte after it 0
+static qboolean MC_CheckSoundName (mcwalk_t *w, const char *list, int j, const kpm_sound_t *sound)
+{
+	const byte	*name = (const byte *)sound->name;
+	const byte	*end = memchr (name, 0, KPM_MAX_SOUND_NAME);
+	int			length, k;
+
+	if (!end)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s[%d] is not ended within %d bytes", list, j,
+			KPM_MAX_SOUND_NAME);
+	length = (int)(end - name);
+	if (!length)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s[%d] is empty", list, j);
+	for (k = 0 ; k < length ; k++)
+		if (name[k] < 33 || name[k] > 126)
+			return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s[%d] has byte %d at %d (33 to 126 before its end)", list,
+				j, name[k], k);
+	for (k = length + 1 ; k < KPM_MAX_SOUND_NAME ; k++)
+		if (name[k])
+			return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s[%d] has byte %d at %d, after its end (0)", list, j,
+				name[k], k);
+	return true;
+}
+
+// layer l's names and pick, named name: with KPM_SOUND_NAMES at least one name, each well formed, and a pick that is
+// an integer word or none; else no names and no pick
+static qboolean MC_CheckLayerNames (mcwalk_t *w, const char *name, const kpm_layer_t *l)
+{
+	char				field[2 * MC_NAME_MAX];
+	const void			*table;
+	const kpm_sound_t	*names;
+	int					j;
+
+	if (l->sound != KPM_SOUND_NAMES)
+	{
+		if (l->names.count || l->pick.source || l->pick.index)
+			return MC_PresentFail (w, KPM_PRESENT_NOT_ZERO, "%s has names or a pick, without KPM_SOUND_NAMES", name);
+		return true;
+	}
+	snprintf (field, sizeof(field), "%s.names", name);
+	if (!MC_CheckSpan (w, field, &l->names, sizeof(kpm_sound_t), INT_MAX, &table))
+		return false;
+	if (!l->names.count)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s has no names", name);
+	names = table;
+	for (j = 0 ; names && j < l->names.count ; j++)
+		if (!MC_CheckSoundName (w, field, j, &names[j]))
+			return false;
+	snprintf (field, sizeof(field), "%s.pick", name);
+	return MC_CheckSignal (w, field, &l->pick, true);
+}
+
+// layer l, named name, in the order of kpm_layer_t: a known sound source, a movement value the module reads for
+// KPM_SOUND_VALUE (else 0), its curves, then its names and pick
 static qboolean MC_CheckLayer (mcwalk_t *w, const char *name, const kpm_layer_t *l)
 {
 	int		values = w->m->decl.num_values;
 
-	if (l->sound != KPM_SOUND_ENTITY && l->sound != KPM_SOUND_VALUE)
-		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s.sound is %d (%d or %d)", name, l->sound, KPM_SOUND_ENTITY,
-			KPM_SOUND_VALUE);
+	if (l->sound != KPM_SOUND_ENTITY && l->sound != KPM_SOUND_VALUE && l->sound != KPM_SOUND_NAMES)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s.sound is %d (%d to %d)", name, l->sound, KPM_SOUND_ENTITY,
+			KPM_SOUND_NAMES);
 	if (l->sound == KPM_SOUND_VALUE && (l->value < 0 || l->value >= values))
 		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s.value is %d (0 to %d)", name, l->value, values - 1);
 	if (l->sound != KPM_SOUND_VALUE && l->value)
 		return MC_PresentFail (w, KPM_PRESENT_NOT_ZERO, "%s.value is %d, without KPM_SOUND_VALUE (0)", name, l->value);
 	return MC_CheckFields (w, name, movecode_layer, (int)(sizeof(movecode_layer) / sizeof(movecode_layer[0])),
-		(const byte *)l);
+			(const byte *)l)
+		&& MC_CheckLayerNames (w, name, l);
 }
 
 // entry i's layers

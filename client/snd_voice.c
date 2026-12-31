@@ -30,9 +30,10 @@ See the GNU General Public License for more details.
  * S_AddLoopSounds leaves that loop out whether the layer is heard or not, so the layer's volume alone says how loud
  * the sound is. The cut-off (a layer's lowpass) is not played: this client has no filter for each voice.
  *
- * A layer's sound may change from one frame to the next (the entity's loop sound or the movement value changed). The
- * pool then starts the new sound at the same share of its loop as the old one had reached and cross-fades the two. The
- * pool mixes ahead (s_mixahead, 0.2 s by default): a change of pitch or volume is heard that much later.
+ * A layer's sound may change from one frame to the next (the entity's loop sound, the movement value or the pick of a
+ * name changed). The pool then starts the new sound at the same share of its loop as the old one had reached and
+ * cross-fades the two. The pool mixes ahead (s_mixahead, 0.2 s by default): a change of pitch or volume is heard that
+ * much later.
  */
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"

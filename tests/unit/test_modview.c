@@ -89,6 +89,19 @@ qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_vie
 	return false;
 }
 
+// the level's sound table, which cl_present.c searches for a layer's names: none of these tests has a layer of names
+int CL_TableSize (restable_t t)
+{
+	(void)t;
+	return 0;
+}
+
+const char *CL_TableName (restable_t t, int index)
+{
+	(void)t; (void)index;
+	return "";
+}
+
 const movecode_local_t *Movelevel_ClientLocalWords (int *mode)
 {
 	*mode = fake_local_mode;

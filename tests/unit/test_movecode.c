@@ -62,6 +62,11 @@ See the GNU General Public License for more details.
 //                    a declaration with a presentation opens; Movecode_Presents                    present_base
 //                    the same with the two effects the tests write opens                           present_effects_base
 //                    the same with the two layers the tests write opens                            present_layers_base
+//                    the layer's 108 bytes: the names' span at 88, the pick at 100, a name 64 bytes  present_layer_layout
+//                    the same with a layer of names (three names, no pick) opens                   present_names_base
+//                    each name's bytes: 1, 63 bytes pass, 64 with no end, an empty name, a byte
+//                    32 and 127 (and 0 to 31, 128 to 255) before the end, 33 and 126, a byte
+//                    that is not 0 after the end, at each of three names                           present_names
 //                    each refusal of the presentation with its status and text: local words (a      present_refusals
 //                    negative count, outside the memory and at its edge, none anywhere), every
 //                    span (count, offset, size, memory, an empty one anywhere, shared bytes),
@@ -70,18 +75,22 @@ See the GNU General Public License for more details.
 //                    (roll, shake_hz with and without a shake), the effects (their span, kind,
 //                    each point's edge, gate's source, index and integer word, gate_bit with and
 //                    without a gate, rate curve), the layers (their span, sound source, value
-//                    against num_values, curves' points and inputs), and the first of two faults
+//                    against num_values, curves' points and inputs, names (their span, no names,
+//                    names or pick without KPM_SOUND_NAMES, a shared table), the pick (integer
+//                    sources, indices, none)), and the first of two faults
 //                    each curve's y at both ends of its range, one float outside it, not a number  present_ranges
 //                    the camera's roll and shake_hz at their edges                                 present_numbers
 //                    the tables added up (a table named twice twice): the memory's size and one   present_sum
 //                    point more; the effects' and the layers' spans at the same two edges          present_effects_sum
 //                                                                                                  present_layers_sum
+//                    the names' tables in the sum: the room left by the named tables, one name more   present_names_sum
 //                    a 1.23 declaration (88 bytes) with garbage after it is not read; 112 bytes    present_presents
 //                    and no declaration (Movecode_Presents)
 //   Movecode_View    a declared type's entry by mode, the image and the counts; nothing for any    present_view
 //                    other type or a module with no declaration; the image is not written
 //                    an entry's effects as the tables hold them                                    present_effects_view
 //                    an entry's layers as the tables hold them                                     present_layers_view
+//                    a layer's names' table and pick as the tables hold them                      present_names_view
 //   Movecode_Local   the words a succeeded step left; none before a step, after a refused step,     present_local
 //                    for a module with none, or with no declaration
 //   Movecode_Check   kp_trace_oriented alone, and with the other two: accepted; of the wrong type    check_valid
@@ -2581,11 +2590,12 @@ static void test_run_values_count (void)
 #define T_FX		364			// two effects (96 bytes), which no entry names until a test says so (FXON)
 #define P_RATE0		460			// the first effect's rate: one point, y 10
 #define P_RATE1		468			// the second's: two points over the speed, (0, 0) and (100, 40)
-#define T_LAY		484			// two layers (176 bytes), which no entry names until a test says so (LAYON)
-#define P_LVOL0		660			// the first layer's volume: two points over local float 0, (0, 0.5) and (1, 1)
-#define P_LPITCH1	676			// the second's pitch: one point, y 1.5
-#define P_SPARE		684			// one point, for a curve a test moves (Pres_YOpens)
-#define T_END		692			// the tables' bytes
+#define T_LAY		484			// two layers (216 bytes), which no entry names until a test says so (LAYON)
+#define P_LVOL0		700			// the first layer's volume: two points over local float 0, (0, 0.5) and (1, 1)
+#define P_LPITCH1	716			// the second's pitch: one point, y 1.5
+#define P_SPARE		724			// one point, for a curve a test moves (Pres_YOpens)
+#define T_NAMES		732			// three sound names (192 bytes), which no layer has until a test says so (NAMON)
+#define T_END		924			// the tables' bytes
 #define PT(rel)		(MOVEDECL_TABLES + (rel))
 
 // a declaration with a presentation and its tables
@@ -2626,7 +2636,8 @@ static kpm_present_t *Pres_Entry (pres_t *p, int rel)
 // counter's record. The two effects at T_FX are written but named by no entry: the first is smoke at (10, -5, 2) while
 // bit 5 of local integer 1 is set, 10 a second; the second is dust at (-10, 5, -2), always, 0 to 40 a second over the
 // speed from 0 to 100. So are the two layers at T_LAY: the first plays the entity's loop sound, its volume from 0.5 to 1
-// over local float 0; the second plays the sound of movement value 1 at pitch 1.5. Every check passes
+// over local float 0; the second plays the sound of movement value 1 at pitch 1.5. T_NAMES holds "gen/a.wav",
+// "gen/b.wav" and "gen/c.wav", which no layer names. Every check passes
 static void Pres_Base (pres_t *p)
 {
 	kpm_present_t	*e = Pres_Entry (p, T_E0);
@@ -2688,6 +2699,9 @@ static void Pres_Base (pres_t *p)
 	ly[1].value = 1;
 	Pres_Curve (&ly[1].pitch, KPM_SIGNAL_NONE, 0, P_LPITCH1, 1);
 	Pres_Points (p, P_LPITCH1)->y = 1.5f;
+	strcpy ((char *)p->tables + T_NAMES, "gen/a.wav");
+	strcpy ((char *)p->tables + T_NAMES + KPM_MAX_SOUND_NAME, "gen/b.wav");
+	strcpy ((char *)p->tables + T_NAMES + 2 * KPM_MAX_SOUND_NAME, "gen/c.wav");
 }
 
 // the declaring module with p's declaration and tables and kp_move's variant; NULL: why says why
@@ -2770,6 +2784,13 @@ static void Pres_Poke (pres_t *p, const poke_t *k)
 #define LAYON		TI (E0F (layers.offset), PT (T_LAY)), TI (E0F (layers.count), 2), \
 					TI (E0F (layers.size), sizeof(kpm_layer_t))
 
+// the changes that make layer j play KPM_SOUND_NAMES over the three names at T_NAMES (no value, no pick), and layer 0 so
+#define NAMEL(j)	TI (LYB (j, sound), KPM_SOUND_NAMES), TI (LYB (j, names.offset), PT (T_NAMES)), \
+					TI (LYB (j, names.count), 3), TI (LYB (j, names.size), sizeof(kpm_sound_t))
+#define NAMON		LAYON, NAMEL (0)
+#define NM0			"present[0].layers[0].names"
+#define PK0			"present[0].layers[0].pick"
+
 // the first effect's point component c at v
 #define EPOINT(c, v, why)	{ "point[" #c "] " #v, { FXON, TF (FXB (0, point[c]), v) }, why }
 
@@ -2780,7 +2801,7 @@ static void test_present_refusals (void)
 	static const struct
 	{
 		const char	*what;
-		poke_t		pokes[8];
+		poke_t		pokes[14];
 		const char	*why;
 	} cases[] = {
 		// the local words
@@ -3099,14 +3120,15 @@ static void test_present_refusals (void)
 			TI (E0F (layers.size), 2) }, NULL },
 		{ "layers.offset 2 past a multiple of 4", { LAYON, TI (E0F (layers.offset), PT (T_LAY) + 2) },
 			BT "present[0].layers.offset is 4582, not a multiple of 4" },
-		{ "layers.size 84", { LAYON, TI (E0F (layers.size), 84) }, BT "present[0].layers.size is 84, not 88" },
-		{ "layers.size 92", { LAYON, TI (E0F (layers.size), 92) }, BT "present[0].layers.size is 92, not 88" },
+		{ "layers.size 88", { LAYON, TI (E0F (layers.size), 88) }, BT "present[0].layers.size is 88, not 108" },
+		{ "layers.size 104", { LAYON, TI (E0F (layers.size), 104) }, BT "present[0].layers.size is 104, not 108" },
+		{ "layers.size 112", { LAYON, TI (E0F (layers.size), 112) }, BT "present[0].layers.size is 112, not 108" },
 		{ "layers at -4", { LAYON, TI (E0F (layers.offset), -4) },
 			BT "present[0].layers of 2 entries at -4 does not fit in the memory of 65536" },
-		{ "layers one past the end", { LAYON, TI (E0F (layers.offset), 65536 - 176 + 4) },
-			BT "present[0].layers of 2 entries at 65364 does not fit in the memory of 65536" },
-		{ "layers at the end", { LAYON, TI (E0F (layers.offset), 65536 - 176) },
-			BD LY0 ".sound is 0 (1 or 2)" },
+		{ "layers one past the end", { LAYON, TI (E0F (layers.offset), 65536 - 216 + 4) },
+			BT "present[0].layers of 2 entries at 65324 does not fit in the memory of 65536" },
+		{ "layers at the end", { LAYON, TI (E0F (layers.offset), 65536 - 216) },
+			BD LY0 ".sound is 0 (1 to 3)" },
 		{ "layers.count 2147483647", { LAYON, TI (E0F (layers.count), INT32_MAX) },
 			BT "present[0].layers of 2147483647 entries at 4580 does not fit in the memory of 65536" },
 		{ "entry 1's layers.count -1", { LAYON, TI (E1F (layers.count), -1) },
@@ -3115,10 +3137,10 @@ static void test_present_refusals (void)
 			TI (E1F (layers.size), sizeof(kpm_layer_t)) }, NULL },
 
 		// a layer's sound source, and the movement value it names (2 values: 0 and 1)
-		{ "sound 0", { LAYON, TI (LYB (0, sound), 0) }, BD LY0 ".sound is 0 (1 or 2)" },
-		{ "sound 3", { LAYON, TI (LYB (0, sound), 3) }, BD LY0 ".sound is 3 (1 or 2)" },
-		{ "sound -1", { LAYON, TI (LYB (0, sound), -1) }, BD LY0 ".sound is -1 (1 or 2)" },
-		{ "sound 3 in the second", { LAYON, TI (LYB (1, sound), 3) }, BD LY1 ".sound is 3 (1 or 2)" },
+		{ "sound 0", { LAYON, TI (LYB (0, sound), 0) }, BD LY0 ".sound is 0 (1 to 3)" },
+		{ "sound 4", { LAYON, TI (LYB (0, sound), 4) }, BD LY0 ".sound is 4 (1 to 3)" },
+		{ "sound -1", { LAYON, TI (LYB (0, sound), -1) }, BD LY0 ".sound is -1 (1 to 3)" },
+		{ "sound 4 in the second", { LAYON, TI (LYB (1, sound), 4) }, BD LY1 ".sound is 4 (1 to 3)" },
 		{ "the value sound first, the entity's second", { LAYON, TI (LYB (0, sound), KPM_SOUND_VALUE),
 			TI (LYB (0, value), 1), TI (LYB (1, sound), KPM_SOUND_ENTITY), TI (LYB (1, value), 0) }, NULL },
 		{ "value 0", { LAYON, TI (LYB (1, value), 0) }, NULL },
@@ -3138,8 +3160,8 @@ static void test_present_refusals (void)
 			NZ LY0 ".value is 1, without KPM_SOUND_VALUE (0)" },
 		{ "the entity's sound with value -1", { LAYON, TI (LYB (0, value), -1) },
 			NZ LY0 ".value is -1, without KPM_SOUND_VALUE (0)" },
-		{ "a bad sound with a value: the sound first", { LAYON, TI (LYB (0, sound), 3), TI (LYB (0, value), 5) },
-			BD LY0 ".sound is 3" },
+		{ "a bad sound with a value: the sound first", { LAYON, TI (LYB (0, sound), 4), TI (LYB (0, value), 5) },
+			BD LY0 ".sound is 4" },
 
 		// a layer's curves: points optional, an input for two points or more; the range of each y is present_ranges'
 		{ "volume's points gone, its input kept", { LAYON, TI (PCNT (LYB (0, volume)), 0) },
@@ -3164,6 +3186,88 @@ static void test_present_refusals (void)
 			BC LY0 ".volume's point 1 has x -1, below point 0's 0" },
 		{ "a layer's pitch point not finite", { LAYON, TF (P_LPITCH1 + 4, NAN) },
 			BC LY1 ".pitch's point 0 is not finite" },
+
+		// a layer of names: its table (span), the names' bytes are test_present_names', and its pick
+		{ "names, no pick: the first name", { NAMON }, NULL },
+		{ "names.count 1", { NAMON, TI (LYB (0, names.count), 1) }, NULL },
+		{ "names.count 2", { NAMON, TI (LYB (0, names.count), 2) }, NULL },
+		{ "names.count 0", { NAMON, TI (LYB (0, names.count), 0) }, BD LY0 " has no names" },
+		{ "names.count 0, any offset and size", { NAMON, TI (LYB (0, names.count), 0), TI (LYB (0, names.offset), 1),
+			TI (LYB (0, names.size), 2) }, BD LY0 " has no names" },
+		{ "names.count -1", { NAMON, TI (LYB (0, names.count), -1) },
+			BT NM0 ".count is -1 (0 to 2147483647)" },
+		{ "names.count 2147483647", { NAMON, TI (LYB (0, names.count), INT32_MAX) },
+			BT NM0 " of 2147483647 entries at 4828 does not fit in the memory of 65536" },
+		{ "names.offset 2 past a multiple of 4", { NAMON, TI (LYB (0, names.offset), PT (T_NAMES) + 2) },
+			BT NM0 ".offset is 4830, not a multiple of 4" },
+		{ "names.size 60", { NAMON, TI (LYB (0, names.size), 60) }, BT NM0 ".size is 60, not 64" },
+		{ "names.size 68", { NAMON, TI (LYB (0, names.size), 68) }, BT NM0 ".size is 68, not 64" },
+		{ "names at -4", { NAMON, TI (LYB (0, names.offset), -4) },
+			BT NM0 " of 3 entries at -4 does not fit in the memory of 65536" },
+		{ "names one past the end", { NAMON, TI (LYB (0, names.offset), 65536 - 192 + 4) },
+			BT NM0 " of 3 entries at 65348 does not fit in the memory of 65536" },
+		{ "names at the end (zeros: empty names)", { NAMON, TI (LYB (0, names.offset), 65536 - 192) },
+			BD NM0 "[0] is empty" },
+		{ "two layers share the names", { NAMON, NAMEL (1), TI (LYB (1, value), 0) }, NULL },
+		{ "names with a value", { NAMON, TI (LYB (0, value), 1) },
+			NZ LY0 ".value is 1, without KPM_SOUND_VALUE (0)" },
+		{ "the names' sound with no names", { LAYON, TI (LYB (0, sound), KPM_SOUND_NAMES) },
+			BD LY0 " has no names" },
+		{ "pick local integer 0", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_LOCAL_INT) }, NULL },
+		{ "pick local integer 2, the last of 3", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_LOCAL_INT),
+			TI (LYB (0, pick.index), 2) }, NULL },
+		{ "pick local integer 3", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_LOCAL_INT),
+			TI (LYB (0, pick.index), 3) }, BS PK0 ".index is 3 (0 to 2 for source 2)" },
+		{ "pick local integer -1", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_LOCAL_INT),
+			TI (LYB (0, pick.index), -1) }, BS PK0 ".index is -1 (0 to 2 for source 2)" },
+		{ "pick record integer 0", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_RECORD_INT) }, NULL },
+		{ "pick record integer 1", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_RECORD_INT),
+			TI (LYB (0, pick.index), 1) }, BS PK0 ".index is 1 (0 to 0 for source 4)" },
+		{ "pick local float", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_LOCAL) },
+			BS PK0 ".source is 1, not an integer word (2 or 4)" },
+		{ "pick record float", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_RECORD) },
+			BS PK0 ".source is 3, not an integer word (2 or 4)" },
+		{ "pick speed", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_SPEED) },
+			BS PK0 ".source is 5, not an integer word (2 or 4)" },
+		{ "pick angle", { NAMON, TI (LYB (0, pick.source), KPM_SIGNAL_ANGLE) },
+			BS PK0 ".source is 6, not an integer word (2 or 4)" },
+		{ "pick source 7", { NAMON, TI (LYB (0, pick.source), 7) }, BS PK0 ".source is 7 (0 to 6)" },
+		{ "pick source -1", { NAMON, TI (LYB (0, pick.source), -1) }, BS PK0 ".source is -1 (0 to 6)" },
+		{ "pick with no source and an index", { NAMON, TI (LYB (0, pick.index), 1) },
+			NZ PK0 ".index is 1, with no source (0)" },
+		{ "the entity's sound with a pick", { LAYON, TI (LYB (0, pick.source), KPM_SIGNAL_LOCAL_INT) },
+			NZ LY0 " has names or a pick, without KPM_SOUND_NAMES" },
+		{ "the entity's sound with a pick index", { LAYON, TI (LYB (0, pick.index), 1) },
+			NZ LY0 " has names or a pick, without KPM_SOUND_NAMES" },
+		{ "the entity's sound with names", { LAYON, TI (LYB (0, names.count), 1) },
+			NZ LY0 " has names or a pick, without KPM_SOUND_NAMES" },
+		{ "a value's sound with names", { LAYON, TI (LYB (1, names.count), 3) },
+			NZ LY1 " has names or a pick, without KPM_SOUND_NAMES" },
+		{ "a value's sound with a pick", { LAYON, TI (LYB (1, pick.source), KPM_SIGNAL_LOCAL_INT) },
+			NZ LY1 " has names or a pick, without KPM_SOUND_NAMES" },
+		{ "no names: an empty table anywhere", { LAYON, TI (LYB (0, names.offset), 1), TI (LYB (0, names.size), 2) },
+			NULL },
+		{ "no names: the bytes at T_NAMES are not read", { LAYON, TI (T_NAMES, 0) }, NULL },
+
+		// two faults in a layer of names
+		{ "the value before the names", { NAMON, TI (LYB (0, value), 5), TI (LYB (0, names.count), 0) },
+			NZ LY0 ".value is 5" },
+		{ "the names' span before a name", { NAMON, TI (LYB (0, names.count), -1), TI (T_NAMES, 0) },
+			BT NM0 ".count is -1" },
+		{ "no names before the pick", { NAMON, TI (LYB (0, names.count), 0), TI (LYB (0, pick.source), 7) },
+			BD LY0 " has no names" },
+		{ "a name before the pick", { NAMON, TI (T_NAMES, 0), TI (LYB (0, pick.source), 7) },
+			BD NM0 "[0] is empty" },
+		{ "the volume before the pick", { NAMON, TI (LYB (0, pick.source), 7), TI (SRC (LYB (0, volume)), 7) },
+			BS LY0 ".volume.input.source is 7" },
+		{ "the volume before the names", { NAMON, TI (T_NAMES, 0), TI (SRC (LYB (0, volume)), 7) },
+			BS LY0 ".volume.input.source is 7" },
+		{ "the last curve before the names", { NAMON, TI (LYB (0, names.count), 0), TI (SRC (LYB (0, lowpass)), 7) },
+			BC LY0 ".lowpass has 0 points and an input" },
+		{ "the first name before the second", { NAMON, TI (T_NAMES + 64, 0), TI (T_NAMES + 128, 0) },
+			BD NM0 "[1] is empty" },
+		{ "layer 0's names before layer 1's", { NAMON, NAMEL (1), TI (LYB (1, value), 0), TI (T_NAMES, 0) },
+			BD NM0 "[0] is empty" },
 
 		// two faults: the first in the header's order
 		{ "the state record before the local words", { DK (state_offset, -4), DK (local_floats, -1) },
@@ -3213,7 +3317,7 @@ static void test_present_refusals (void)
 			BD LY0 ".sound is 0" },
 		{ "a layer's value before its curves", { LAYON, TI (LYB (1, value), 9), TI (PCNT (LYB (1, pitch)), 0) },
 			BD LY1 ".value is 9" },
-		{ "layer 0 before layer 1", { LAYON, TI (LYB (1, sound), 3), TI (LYB (0, value), 1) },
+		{ "layer 0 before layer 1", { LAYON, TI (LYB (1, sound), 4), TI (LYB (0, value), 1) },
 			NZ LY0 ".value is 1" },
 		{ "the volume before the gain", { LAYON, TI (SRC (LYB (1, gain)), 5), TI (SRC (LYB (1, volume)), 5) },
 			BC LY1 ".volume has 0 points and an input" },
@@ -3232,7 +3336,7 @@ static void test_present_refusals (void)
 	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
 	{
 		Pres_Base (&pres);
-		for (j = 0; j < 8 && cases[i].pokes[j].where; j++)
+		for (j = 0; j < 14 && cases[i].pokes[j].where; j++)
 			Pres_Poke (&pres, &cases[i].pokes[j]);
 		why[0] = 0;
 		m = Pres_Open (&pres, why, sizeof(why));
@@ -3511,7 +3615,7 @@ static void test_present_layers_sum (void)
 		TEST_CASE_ ("%d layers", room + i);
 		TEST_CHECK (m == NULL);
 		if (!i)
-			snprintf (expect, sizeof(expect), BD LY0 ".sound is 0 (1 or 2)");
+			snprintf (expect, sizeof(expect), BD LY0 ".sound is 0 (1 to 3)");
 		else
 			snprintf (expect, sizeof(expect),
 				BT "present[0].layers makes the tables named %d bytes, more than the memory of 65536",
@@ -3519,6 +3623,195 @@ static void test_present_layers_sum (void)
 		TEST_CHECK_ (!strncmp (why, expect, strlen (expect)), "reason \"%s\", not \"%s\"", why, expect);
 		Movecode_Close (m);
 	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the layer's 108 bytes: the curves, then the names' span and the pick; a name is 64 bytes
+static void test_present_layer_layout (void)
+{
+	TEST_CHECK (sizeof(kpm_layer_t) == 108 && sizeof(kpm_sound_t) == 64 && KPM_MAX_SOUND_NAME == 64);
+	TEST_CHECK (offsetof (kpm_layer_t, volume) == 8 && offsetof (kpm_layer_t, lowpass) == 68);
+	TEST_CHECK (offsetof (kpm_layer_t, names) == 88 && sizeof(((kpm_layer_t *)0)->names) == 12);
+	TEST_CHECK (offsetof (kpm_layer_t, pick) == 100 && sizeof(((kpm_layer_t *)0)->pick) == 8);
+	TEST_CHECK (KPM_SOUND_ENTITY == 1 && KPM_SOUND_VALUE == 2 && KPM_SOUND_NAMES == 3);
+}
+
+// the layers' names with a layer of names written as NAMON does: the module opens, and Pres_Base's own layers have none
+static void test_present_names_base (void)
+{
+	static const poke_t	on[] = { NAMON, { 0, 0, 0, 0 } };
+	pres_t				pres;
+	char				why[256] = "";
+	movecode_t			*m;
+	int					i;
+
+	Pres_Base (&pres);
+	for (i = 0; on[i].where; i++)
+		Pres_Poke (&pres, &on[i]);
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (Movecode_Presents (m));
+	Movecode_Close (m);
+
+	Pres_Base (&pres);
+	TEST_CHECK (!strcmp ((const char *)pres.tables + T_NAMES, "gen/a.wav")
+		&& !strcmp ((const char *)pres.tables + T_NAMES + 64, "gen/b.wav")
+		&& !strcmp ((const char *)pres.tables + T_NAMES + 128, "gen/c.wav"));
+}
+
+// each name's bytes: ended by 0 within 64 bytes, not empty, every byte before the end from 33 to 126 and every byte after
+// it 0. A name of 63 bytes passes and one of 64 with no 0 is refused, at each of the three names
+static void test_present_names (void)
+{
+	static const poke_t	on[] = { NAMON, { 0, 0, 0, 0 } };
+	static const struct
+	{
+		const char	*what;
+		int			j;			// the name
+		int			fill;		// its bytes: this many 'a' then 0s; -1: as written ("gen/a.wav" and the like)
+		int			at;			// then this byte (-1: none)
+		int			value;		// set to this
+		const char	*why;
+	} cases[] = {
+		{ "as written", 0, -1, -1, 0, NULL },
+		{ "1 byte", 0, 1, -1, 0, NULL },
+		{ "63 bytes", 0, 63, -1, 0, NULL },
+		{ "63 bytes in the second", 1, 63, -1, 0, NULL },
+		{ "63 bytes in the third", 2, 63, -1, 0, NULL },
+		{ "64 bytes and no end", 0, 64, -1, 0, BD NM0 "[0] is not ended within 64 bytes" },
+		{ "64 bytes and no end in the second", 1, 64, -1, 0, BD NM0 "[1] is not ended within 64 bytes" },
+		{ "64 bytes and no end in the third", 2, 64, -1, 0, BD NM0 "[2] is not ended within 64 bytes" },
+		{ "63 bytes, the last 'a'", 0, 63, 63, 'a', BD NM0 "[0] is not ended within 64 bytes" },
+		{ "empty", 0, 0, -1, 0, BD NM0 "[0] is empty" },
+		{ "empty second", 1, 0, -1, 0, BD NM0 "[1] is empty" },
+		{ "empty third", 2, 0, -1, 0, BD NM0 "[2] is empty" },
+		{ "byte 33", 0, -1, 3, 33, NULL },
+		{ "byte 126", 0, -1, 3, 126, NULL },
+		{ "byte 32 (space)", 0, -1, 3, 32, BD NM0 "[0] has byte 32 at 3 (33 to 126 before its end)" },
+		{ "byte 31", 0, -1, 3, 31, BD NM0 "[0] has byte 31 at 3 (33 to 126 before its end)" },
+		{ "byte 9 (tab)", 0, -1, 4, 9, BD NM0 "[0] has byte 9 at 4 (33 to 126 before its end)" },
+		{ "byte 1 first", 0, -1, 0, 1, BD NM0 "[0] has byte 1 at 0 (33 to 126 before its end)" },
+		{ "byte 127", 0, -1, 3, 127, BD NM0 "[0] has byte 127 at 3 (33 to 126 before its end)" },
+		{ "byte 128", 0, -1, 3, 128, BD NM0 "[0] has byte 128 at 3 (33 to 126 before its end)" },
+		{ "byte 255", 0, -1, 3, 255, BD NM0 "[0] has byte 255 at 3 (33 to 126 before its end)" },
+		{ "byte 32 last before the end", 0, 63, 62, 32, BD NM0 "[0] has byte 32 at 62 (33 to 126 before its end)" },
+		{ "byte 32 in the second", 1, -1, 3, 32, BD NM0 "[1] has byte 32 at 3 (33 to 126 before its end)" },
+		{ "byte 127 in the third", 2, -1, 3, 127, BD NM0 "[2] has byte 127 at 3 (33 to 126 before its end)" },
+		{ "ended early, bytes after", 0, -1, 3, 0, BD NM0 "[0] has byte 97 at 4, after its end (0)" },
+		{ "a byte after the end", 0, 3, 4, 'b', BD NM0 "[0] has byte 98 at 4, after its end (0)" },
+		{ "the last byte after the end", 0, 3, 63, 1, BD NM0 "[0] has byte 1 at 63, after its end (0)" },
+		{ "byte 255 after the end", 1, 3, 10, 255, BD NM0 "[1] has byte 255 at 10, after its end (0)" },
+		{ "3 bytes and 0s", 0, 3, 3, 0, NULL },
+	};
+	pres_t		pres;
+	char		why[256];
+	movecode_t	*m;
+	int			blocks = fake_zone_blocks, i, j;
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		byte	*name;
+
+		Pres_Base (&pres);
+		for (j = 0; on[j].where; j++)
+			Pres_Poke (&pres, &on[j]);
+		name = pres.tables + T_NAMES + cases[i].j * KPM_MAX_SOUND_NAME;
+		if (cases[i].fill >= 0)
+		{
+			memset (name, 0, KPM_MAX_SOUND_NAME);
+			memset (name, 'a', (size_t)cases[i].fill);
+		}
+		if (cases[i].at >= 0)
+			name[cases[i].at] = (byte)cases[i].value;
+		why[0] = 0;
+		m = Pres_Open (&pres, why, sizeof(why));
+		TEST_CASE (cases[i].what);
+		if (!cases[i].why)
+			TEST_CHECK_ (m != NULL, "opens: %s", why);
+		else
+		{
+			TEST_CHECK (m == NULL);
+			TEST_CHECK_ (!strncmp (why, cases[i].why, strlen (cases[i].why)), "reason \"%s\", not \"%s\"", why,
+				cases[i].why);
+		}
+		Movecode_Close (m);
+	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the names' table in the sum: a second layer's names, as many as fit with the tables named so far (layer 0's names too)
+// are read (the first is empty: refused as a name), one more is refused as a table
+static void test_present_names_sum (void)
+{
+	// named before layer 1's names: the entries 128, entry 0's field of view 24, its camera 148 and the camera's curves
+	// 56, its two layers, layer 0's volume's two points and its three names, and layer 1's pitch's one point
+	const int	before = 128 + 24 + 148 + 7 * 8 + 2 * (int)sizeof(kpm_layer_t) + 2 * 8 + 3 * KPM_MAX_SOUND_NAME + 8;
+	const int	room = (65536 - before) / KPM_MAX_SOUND_NAME;
+	pres_t		pres;
+	char		why[256], expect[200];
+	movecode_t	*m;
+	kpm_layer_t	*ly;
+	int			i, blocks = fake_zone_blocks;
+
+	for (i = 0; i < 2; i++)
+	{
+		Pres_Base (&pres);
+		Pres_Span (&Pres_Entry (&pres, T_E0)->layers, T_LAY, 2, sizeof(kpm_layer_t));
+		ly = (kpm_layer_t *)(pres.tables + T_LAY);
+		ly[0].sound = KPM_SOUND_NAMES;
+		Pres_Span (&ly[0].names, T_NAMES, 3, sizeof(kpm_sound_t));
+		ly[1].sound = KPM_SOUND_NAMES;
+		ly[1].value = 0;
+		Pres_Span (&ly[1].names, 0, room + i, sizeof(kpm_sound_t));
+		ly[1].names.offset = 0;
+		why[0] = 0;
+		m = Pres_Open (&pres, why, sizeof(why));
+		TEST_CASE_ ("%d names", room + i);
+		TEST_CHECK (m == NULL);
+		if (!i)
+			snprintf (expect, sizeof(expect), BD "present[0].layers[1].names[0] is empty");
+		else
+			snprintf (expect, sizeof(expect),
+				BT "present[0].layers[1].names makes the tables named %d bytes, more than the memory of 65536",
+				before + (room + 1) * KPM_MAX_SOUND_NAME);
+		TEST_CHECK_ (!strncmp (why, expect, strlen (expect)), "reason \"%s\", not \"%s\"", why, expect);
+		Movecode_Close (m);
+	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// Movecode_View of a layer of names: its names' table and pick where they lie in the image
+static void test_present_names_view (void)
+{
+	pres_t				pres;
+	char				why[256] = "";
+	movecode_t			*m;
+	movecode_view_t		view;
+	kpm_layer_t			*written = (kpm_layer_t *)(pres.tables + T_LAY);
+	const kpm_layer_t	*ly;
+	const kpm_sound_t	*names;
+	int					blocks = fake_zone_blocks;
+
+	Pres_Base (&pres);
+	Pres_Span (&Pres_Entry (&pres, T_E0)->layers, T_LAY, 2, sizeof(kpm_layer_t));
+	written[0].sound = KPM_SOUND_NAMES;
+	Pres_Span (&written[0].names, T_NAMES, 3, sizeof(kpm_sound_t));
+	written[0].pick.source = KPM_SIGNAL_LOCAL_INT;
+	written[0].pick.index = 2;
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+
+	Movecode_View (m, 16, &view);
+	TEST_ASSERT (view.present != NULL && view.present->layers.count == 2);
+	ly = (const kpm_layer_t *)(view.image + view.present->layers.offset);
+	TEST_CHECK (ly[0].sound == KPM_SOUND_NAMES && ly[0].names.count == 3 && ly[0].names.size == (int)sizeof(kpm_sound_t)
+		&& ly[0].names.offset == PT (T_NAMES));
+	TEST_CHECK (ly[0].pick.source == KPM_SIGNAL_LOCAL_INT && ly[0].pick.index == 2);
+	names = (const kpm_sound_t *)(view.image + ly[0].names.offset);
+	TEST_CHECK (!strcmp (names[0].name, "gen/a.wav") && !strcmp (names[1].name, "gen/b.wav")
+		&& !strcmp (names[2].name, "gen/c.wav"));
+	TEST_CHECK (ly[1].sound == KPM_SOUND_VALUE && ly[1].names.count == 0 && ly[1].pick.source == KPM_SIGNAL_NONE);
+	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
@@ -3929,16 +4222,21 @@ TEST_LIST = {
 	{ "present_base", test_present_base },
 	{ "present_effects_base", test_present_effects_base },
 	{ "present_layers_base", test_present_layers_base },
+	{ "present_layer_layout", test_present_layer_layout },
+	{ "present_names_base", test_present_names_base },
+	{ "present_names", test_present_names },
 	{ "present_refusals", test_present_refusals },
 	{ "present_ranges", test_present_ranges },
 	{ "present_numbers", test_present_numbers },
 	{ "present_sum", test_present_sum },
 	{ "present_effects_sum", test_present_effects_sum },
 	{ "present_layers_sum", test_present_layers_sum },
+	{ "present_names_sum", test_present_names_sum },
 	{ "present_presents", test_present_presents },
 	{ "present_view", test_present_view },
 	{ "present_effects_view", test_present_effects_view },
 	{ "present_layers_view", test_present_layers_view },
+	{ "present_names_view", test_present_names_view },
 	{ "present_local", test_present_local },
 	{ NULL, NULL }
 };

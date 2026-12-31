@@ -5119,6 +5119,54 @@ def kpnp_vehicle_voice() -> Scene:
     return s
 
 
+# the example car's engine recordings (vehicle.c): name, samples, rate, cue (a tone of 0.3 rad a sample)
+LAYER_TONES = (
+    ("on0", 2205, 11025, 551),  # 526 Hz, its loop starting past its first sample
+    ("on1", 3200, 16000, 0),  # 764 Hz
+    ("on2", 4410, 22050, 0),  # 1,053 Hz
+    ("off0", 1800, 8000, 0),  # 382 Hz
+    ("off1", 2400, 12000, 0),  # 573 Hz
+    ("off2", 3600, 18000, 0),  # 859 Hz
+)
+LAYER_LATE = 2  # the recording registered late: the third on load
+# the recordings in the order of their sound table entries, from 1, the late one last: the client loads a level's sounds
+# up to the first empty name, so the late one must leave no gap before the others
+LAYER_ORDER = (*(k for k in range(len(LAYER_TONES)) if k != LAYER_LATE), LAYER_LATE)
+LAYER_LATE_FRAME = 44  # the server frame of its configstring (about host frame 400)
+
+
+@scene
+def kpnp_vehicle_layers() -> Scene:
+    """The example car's engine in six named layers, heard through the client's mixer, whose output the play captures
+    (Scene.capture). Each layer plays the level's sound of its own name: three recorded on load (gen/on0 to gen/on2) and
+    three off load (gen/off0 to gen/off2), each a generated tone of its own pitch and length (526, 764 and 1,053 Hz on
+    load, 382, 573 and 859 Hz off load; on0's loop starts past its first sample). A layer's pitch follows the engine's
+    speed over its recording's, its volume is a triangle over the engine's speed that cross-fades it with its
+    neighbours, and its gain is the load (on load) or what is left of it (off load). The stub game registers five of
+    the sounds as the level starts (`cs sound`, sound indices 1 to 5) and the third on-load recording at server frame 44
+    (index 6), after the drive has reached its speed range: until then that layer is silent, then it is heard (the
+    developer line the client prints for the missing name is unit.present's to check). The player drives the car down
+    gen_wide's corridor: full throttle for eight seconds up through the gears (each gear's engine speed climbs through
+    the layers, and falls back at each change up), the throttle let go (the off-load layers take over as the car slows),
+    then the brake for 1.45 s, until the car all but stops and idles on the first off-load layer. The prediction misses
+    nothing. No twin: protocol 32 does not take a wide level. The capture's hash pins what the mixer made of the layers:
+    which played when, their pitch and their cross-fades."""
+    s = new_wide(kpnp_vehicle_layers, frames=1560)
+    s.capture = True
+    s.settings += ("cl_run 1",)  # +forward and +back at the module's full throttle and brake (forwardmove 400)
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, (-30000, 128, 40))
+    for index, k in enumerate(LAYER_ORDER, 1):
+        name, frames, rate, cue = LAYER_TONES[k]
+        s.home_files[f"sound/gen/{name}.wav"] = cued_wav(frames, rate, cue)
+        s.sv(LAYER_LATE_FRAME if k == LAYER_LATE else 0, "cs", "sound", index, f"gen/{name}.wav")
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in ((140, "+forward"), (940, "-forward"), (1240, "+back"), (1385, "-back")):
+        s.cl(frame, command)
+    s.never.append("prediction miss")
+    return s
+
+
 @scene
 def kpnp_vehicle_withheld() -> Scene:
     """The state record is what the prediction needs: the player drives in the car on the first level, then from the
