@@ -92,7 +92,7 @@ typedef enum
 	PROFC_WORLD_DRAWS,			// glDrawElements calls of that path
 	PROFC_WORLD_IMMEDIATE,		// lightmapped world surfaces drawn one at a time
 	PROFC_DLIGHTS,				// dlights in the frame (counted at R_PushDlights)
-	PROFC_SURF_DLIT,			// surfaces drawn with dlightframe == framecount (world + brush entities)
+	PROFC_SURF_DLIT,			// surfaces drawn with a dynamic light that they take (world + brush entities)
 	PROFC_DLIT_1, PROFC_DLIT_2, PROFC_DLIT_3, PROFC_DLIT_4, PROFC_DLIT_5_8, PROFC_DLIT_9UP,	// histogram of lights per dlit surface
 	PROFC_SURF_STYLE,			// surfaces rebuilt because a lightstyle changed (no dlight)
 	PROFC_LM_UPLOADS,			// glTexSubImage2D of dynamic lightmap texels
@@ -117,7 +117,7 @@ typedef enum
 	PROFC_WATER_POLYS,			// EmitWaterPolys calls for other faces
 	PROFC_FLOW_POLYS,			// EmitWaterPolys calls for SURF_FLOWING faces
 	PROFC_REFL_SURFS,			// reflective surfaces drawn by REFL_DrawWindows
-	PROFC_SPEC_SURFS,			// dlit surfaces with the specular flag (their dynamic lights are skipped)
+	PROFC_SPEC_SURFS,			// surfaces a dynamic light reaches that take none (specular, or .props dlight off)
 	PROFC_FLASHBLEND,			// R_RenderDlight calls (gl_flashblend coronas)
 	PROFC_POLYBLEND,			// full-screen blends drawn
 	PROFC_MUZZLE,				// muzzle flash quads drawn

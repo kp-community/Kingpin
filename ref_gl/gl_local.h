@@ -230,7 +230,7 @@ extern cvar_t	*gl_vertex_arrays;
 
 extern cvar_t	*gl_ext_swapinterval;
 extern cvar_t	*gl_ext_palettedtexture;
-qboolean	RW_NoDlights (const struct mtexinfo_s *ti);		// gl_rworld.c: the surface takes no dynamic lights
+qboolean	RW_TakesDlights (const struct mtexinfo_s *ti);	// gl_rworld.c: dynamic lights light the surface
 // model lighting, reflections and debugging
 extern cvar_t	*r_directional_lighting;
 extern cvar_t	*r_gunflashlight;
