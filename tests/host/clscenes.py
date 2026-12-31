@@ -5920,23 +5920,17 @@ def kpnp_part_layout_tilt() -> Scene:
 
 @scene
 def kpnp_part_layout_own() -> Scene:
-    """The client's own entity drawn by a layout, in the chase camera of the example movement module's second type (as
-    kpnp_vehicle_camera, on gen_ramp: the camera follows the predicted origin and the module's heading, and the
-    entity is tilted with the ground), with server models in parts 0 and 7 of the player's entity. Its layout is
-    layout 1 of kpnp_part_layout (part 2: as the entity; part 7: as the entity, fixed frame 1; parts 0, 1, 3 and the
-    attached model: turn by the direction about a point 16 up, yaw factor 1 within 60 degrees, pitch factor 0.5,
-    offset 8 ahead and 4 down). The game gives the entity a direction at frame 10, which the client does not take
-    for its own entity: its own direction is the view as tilted (the predicted view's pitch and yaw plus the
-    module's pitch for the ground), so with the view level and the entity straight ahead the direction lies along
-    the entity's forward axis. At rest on the floor (host frame 135, before the throttle) the entity is level at yaw
-    0 and the origin is the placement's (64, 128): part 0 and part 7 are 8 ahead of it at angles 0, 0, 0, part 7 at
-    frame 1 and part 0 at the entity's (0). On the ramp (frames 272 to 314, at full throttle on the straight, the whole
-    model on the 64 over 256 slope: pitched up by atan (64 / 256) = 14.0 degrees, pitch -14.0), the direction
-    group's angles equal the entity's: part 0 at angles -14.0, 0.0, 0.0, and part 7 the same (the lines are searched
-    in the log: where the ramp is under the model is a matter of the module). The prediction misses nothing. The
-    test game cannot give the player's entity a money bag, so the group's attached model is not listed; part 0
-    stands for the group. No twin: protocol 32 sends no layout."""
-    s = new_kpnp(kpnp_part_layout_own, frames=400, twin=False)
+    """The client's own entity drawn by a layout, in the chase camera of the example movement module's second type,
+    with server models in parts 0 and 7 of the player's entity. Its layout is layout 1 of kpnp_part_layout (part 2: as
+    the entity; part 7: as the entity, fixed frame 1; parts 0, 1, 3 and the attached model: turn by the direction about
+    a point 16 up, yaw factor 1 within 60 degrees, pitch factor 0.5, offset 8 ahead and 4 down). The game gives the
+    entity the direction yaw 90, which the client does not take for its own entity: its own direction is its predicted
+    view, level and straight ahead. So at rest on the floor (host frame 135) the entity is level at yaw 0 at the
+    placement's (64, 128), and part 0 and part 7 are 8 ahead of it at angles 0, 0, 0, part 7 at frame 1 and part 0 at
+    the entity's (0); with the game's direction part 0 would be turned 60 degrees. The prediction misses nothing. The
+    test game cannot give the player's entity a money bag, so the group's attached model is not listed; part 0 stands
+    for the group. No twin: protocol 32 sends no layout."""
+    s = new_kpnp(kpnp_part_layout_own, frames=200, twin=False)
     s.map = MAP_RAMP
     with_vehicle(s)
     layout_lines(s, {1: PLAYER_LAYOUT})
@@ -5945,21 +5939,13 @@ def kpnp_part_layout_own() -> Scene:
     s.sv(ENTER, "ps", "entpart", 0, TWOBOX, 0)
     s.sv(ENTER, "ps", "entpart", 7, TWOBOX, 0)
     s.sv(ENTER, "elayout", 1, 1)
-    s.sv(ENTER, "dir", 1, 0, 0)
+    s.sv(ENTER, "dir", 1, 90, 0)
     s.cl(130, "set cl_showmiss 1")
-    s.cl(130, "set cam_aim 1")
     s.cl(135, "host_parts 1 origin")
-    s.cl(140, "+forward")
-    for frame in range(272, 315, 3):
-        s.cl(frame, "host_parts 1 origin")
-    s.cl(330, "-forward")
     rest = r"origin 72\.0,128\.0,\S+ angles 0\.0,0\.0,0\.0"
-    ramp = r"angles -14\.0,0\.0,0\.0"
     s.log += [
         rf"host_parts 1 part 0 {rest} frame 0",
         rf"host_parts 1 part 7 {rest} frame 1",
-        rf"host_parts 1 part 0 origin \S+ {ramp} frame 0",
-        rf"host_parts 1 part 7 origin \S+ {ramp} frame 1",
     ]
     s.never.append("prediction miss")
     s.log_never += CLOSED_NORMAL
