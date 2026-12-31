@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
 #include "../qcommon/cmobox.h"
 
 #define DIR_RAD2DEG		(180.0f / (float)M_PI)
-#define DIR_LEVEL_EPSILON	1e-6f	// below this, the square of the forward axis's level length: the axis is vertical
+#define DIR_LEVEL_EPSILON	1e-6f	// the forward axis is vertical when the square of its level length is below this
 #define DIR_LIFT		24.0f	// the renderer lifts a model by this many units for each unit of its scale value
 
 qboolean CL_DirLerp (const entdir_t *prev, const entdir_t *current, float frac, float out[2])
@@ -29,7 +29,8 @@ qboolean CL_DirLerp (const entdir_t *prev, const entdir_t *current, float frac, 
 	if (!current->set)
 		return false;
 	for (i=PITCH ; i<=YAW ; i++)
-		out[i] = prev->set ? DirAngleReduced (LerpAngle (prev->angles[i], current->angles[i], frac)) : current->angles[i];
+		out[i] = prev->set ? DirAngleReduced (LerpAngle (prev->angles[i], current->angles[i], frac))
+			: current->angles[i];
 	return true;
 }
 
@@ -51,7 +52,7 @@ static void CL_DirModelAngles (vec3_t axes[3], vec3_t out)
 	out[ROLL] = atan2f (-axes[1][2], axes[2][2]) * DIR_RAD2DEG;
 }
 
-// out = v[0] axes[0] + v[1] axes[1] + v[2] axes[2]: v, given along axes, in the frame axes are given in
+// v is given along axes; out is the same vector in the frame the axes are written in
 static void CL_DirApply (vec3_t axes[3], const vec3_t v, vec3_t out)
 {
 	int		i;
@@ -84,8 +85,8 @@ static float CL_DirClamp (float v, float min, float max)
 	return v;
 }
 
-// the local turn by dir of a level entity (pitch and roll 0) at yaw, with no trigonometry: dir's line (a pitch beyond
-// 90 either way is the same line the other way round) against the entity's yaw. line_yaw: the line's own yaw
+// how far dir turns a group on a level entity (pitch and roll 0) facing yaw. A pitch beyond 90 either way is folded
+// back within 90, with the yaw turned half a turn; line_yaw gets the yaw after that fold
 static void CL_DirLevelTurn (float yaw, const float dir[2], float turn[2], float *line_yaw)
 {
 	turn[PITCH] = dir[PITCH];
@@ -98,8 +99,9 @@ static void CL_DirLevelTurn (float yaw, const float dir[2], float turn[2], float
 	turn[YAW] = DirAngleReduced (*line_yaw - yaw);
 }
 
-// the local turn by dir of an entity drawn along entity at yaw: dir's forward axis taken along the entity's axes. Along
-// its up axis, the yaw is that of dir's line (dir's yaw, turned half a turn for a pitch beyond 90) less the entity's
+// how far dir turns a group on a tilted entity: the pitch and yaw of dir's forward vector measured along the entity's
+// axes. When that vector lies along the entity's up axis the yaw is dir's own, folded as CL_DirLevelTurn folds it, less
+// the entity's
 static void CL_DirLocalTurn (vec3_t entity[3], float yaw, const float dir[2], float turn[2])
 {
 	vec3_t	view, forward;
@@ -118,9 +120,8 @@ static void CL_DirLocalTurn (vec3_t entity[3], float yaw, const float dir[2], fl
 		turn[YAW] = atan2f (l, f) * DIR_RAD2DEG;
 }
 
-// the group's local turn by dir on an entity drawn with angles along entity, by its factors and clamps: false for none,
-// else the group's angles in out. A level entity's angles need no trigonometry (entity is not read), and a factor of 1
-// with an open clamp takes the direction's own yaw
+// out is the group's model angles once dir has turned it, by the group's factors and within its clamps; false when it
+// does not turn. entity is the axes of angles, read only when the entity is tilted
 static qboolean CL_DirTurn (const vec3_t angles, vec3_t entity[3], const float dir[2], const partgroup_t *group,
 	vec3_t out)
 {
@@ -140,6 +141,7 @@ static qboolean CL_DirTurn (const vec3_t angles, vec3_t entity[3], const float d
 	if (level)
 	{
 		out[PITCH] = turn[PITCH];
+		// a group that follows the yaw fully takes the direction's own yaw, bit for bit
 		if (group->yaw_factor == 1 && group->yaw_min <= -180 && group->yaw_max >= 180)
 			out[YAW] = line_yaw;
 		else
@@ -155,8 +157,8 @@ static qboolean CL_DirTurn (const vec3_t angles, vec3_t entity[3], const float d
 	return true;
 }
 
-// the shift of a group drawn at angles on an entity drawn along entity with scale: k (E (pivot + offset + L) -
-// G (pivot + L)), G the frame of the group's angles
+// the shift of a group drawn at angles, as game/kp_entity.h gives it: k (E (pivot + offset + L) - G (pivot + L)), with
+// entity as E, the axes of angles as G, the renderer's lift as L and 1 + scale as k
 static void CL_DirShift (vec3_t entity[3], const vec3_t angles, float scale, const partgroup_t *group, vec3_t shift)
 {
 	vec3_t	about, moved, axes[3], back;
@@ -203,7 +205,7 @@ void CL_DirGroupPose (const vec3_t angles, float scale, const float *dir, const 
 	if (!CL_DirInputsFinite (angles, scale, turned ? dir : NULL))
 		return;
 	if (!turned && CL_DirZero (group->offset))
-		return;		// with no arithmetic
+		return;		// nothing turns or moves the group: the entity's pose
 	if (moves || angles[PITCH] != 0 || angles[ROLL] != 0)
 		CMO_EntityAxes (angles, entity);
 	if (turned && CL_DirTurn (angles, entity, dir, group, out->angles))

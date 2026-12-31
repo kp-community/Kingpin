@@ -757,8 +757,9 @@ static void test_box_trace_takes_the_box_branch (void)
 // each slot's own shape, the view's shapes when a case gives it
 static cmentshape_t	ent_shapes[RING];
 
-static const vec3_t	eshape_mins = {-32, -8, -12}, eshape_maxs = {32, 8, 20};		// a long, narrow box
-static const vec3_t	eball_mins = {-4, -12, -12}, eball_maxs = {20, 12, 12};		// a ball of radius 12 about (8, 0, 0)
+static const vec3_t	eshape_box_mins = {-32, -8, -12}, eshape_box_maxs = {32, 8, 20};		// a long, narrow box
+// a ball of radius 12 about (8, 0, 0)
+static const vec3_t	eshape_ball_mins = {-4, -12, -12}, eshape_ball_maxs = {20, 12, 12};
 
 // the entity in slot has its own shape of this kind and mins..maxs; the view gets the shapes
 static void ent_shape (cl_world_t *w, int slot, int kind, const vec3_t mins, const vec3_t maxs)
@@ -806,9 +807,9 @@ static qboolean is_upright (const fake_shapecall_t *call, const vec3_t mins, con
 	return same_vec (call->box.mins, mins) && same_vec (call->box.maxs, maxs);
 }
 
-// one target: a point and an upright box (CL_WorldTrace), the turned box and the sphere (CL_WorldShapeTrace) each make one
-// CM_EntityShapeTrace call with the mover, the entity's shape, origin and angles and the entities' mask, and the packed box
-// is never made; the answer is the entity's
+// one shaped target, met by each mover: a point and an upright box (CL_WorldTrace), a turned box and a sphere
+// (CL_WorldShapeTrace). Each makes one CM_EntityShapeTrace call with the mover, the entity's shape, origin and angles
+// and the entities' mask; the entity's packed box is not built, and the answer is the entity's
 static void eshape_target (int kind, const vec3_t mins, const vec3_t maxs)
 {
 	cl_world_t	w;
@@ -850,12 +851,12 @@ static void eshape_target (int kind, const vec3_t mins, const vec3_t maxs)
 
 static void test_eshape_target_turned_box (void)
 {
-	eshape_target (CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+	eshape_target (CM_ENTSHAPE_BOX, eshape_box_mins, eshape_box_maxs);
 }
 
 static void test_eshape_target_ball (void)
 {
-	eshape_target (CM_ENTSHAPE_BALL, eball_mins, eball_maxs);
+	eshape_target (CM_ENTSHAPE_BALL, eshape_ball_mins, eshape_ball_maxs);
 }
 
 // a packed solid of 0 is never asked, shape or not; 31 is its inline model, turned by its angles, whatever its shape
@@ -869,7 +870,7 @@ static void test_eshape_ignored_by_solid (void)
 	ent_box (0, 5, 100, 16, 24, 40);
 	ents[0].solid = 0;
 	w = view (0, 1);
-	ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+	ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_box_mins, eshape_box_maxs);
 	t = trace_x (&w, &player_clip);
 	TEST_CHECK (t.fraction == 1 && t.ent == NULL && fake_shapecall_count == 0);
 
@@ -879,7 +880,7 @@ static void test_eshape_ignored_by_solid (void)
 		ent_model (0, 7, 50, 8, CONTENTS_SOLID);
 		ents[0].angles[1] = 90;
 		w = view (0, 1);
-		ent_shape (&w, 0, CM_ENTSHAPE_BALL, eball_mins, eball_maxs);
+		ent_shape (&w, 0, CM_ENTSHAPE_BALL, eshape_ball_mins, eshape_ball_maxs);
 		t = trace_x (&w, &player_clip);
 		TEST_CHECK (t.fraction == 0.21f && t.ent == (struct edict_s *)&ents[0] && fake_shapecall_count == 0);
 
@@ -909,7 +910,7 @@ static void test_eshape_angles_not_finite (void)
 			ent_box (0, 5, 100, 16, 24, 40);
 			ents[0].angles[axis] = bad[i];
 			w = view (0, 1);
-			ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
+			ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_box_mins, eshape_box_maxs);
 			FakeCM_EntityShapeAnswer (at, 0.1f, CONTENTS_MONSTER);
 			t = trace_x (&w, &player_clip);
 			TEST_CHECK (t.endpos[0] == 84 && t.ent == (struct edict_s *)&ents[0] && fake_shapecall_count == 0);
@@ -981,8 +982,8 @@ static void test_eshape_through_alpha (void)
 	ents[0].renderfx2 = RF2_SURF_ALPHA;
 	ent_box (1, 6, 120, 8, 24, 40);
 	w = view (0, 2);
-	ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_mins, eshape_maxs);
-	ent_shape (&w, 1, CM_ENTSHAPE_BALL, eball_mins, eball_maxs);
+	ent_shape (&w, 0, CM_ENTSHAPE_BOX, eshape_box_mins, eshape_box_maxs);
+	ent_shape (&w, 1, CM_ENTSHAPE_BALL, eshape_ball_mins, eshape_ball_maxs);
 	FakeCM_EntityShapeAnswer (at_alpha, 0.25f, CONTENTS_MONSTER);
 	FakeCM_EntityShapeAnswer (at_solid, 0.6f, CONTENTS_MONSTER);
 	t = trace_x (&w, &player_clip);

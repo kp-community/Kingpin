@@ -3781,9 +3781,8 @@ def tables(s: Scenario, sizes: tuple[int, int, int] = TABLES) -> None:
 
 
 def next_map(s: Scenario, *words: object, frame: int = 0) -> None:
-    """a line of the map after the one the scenario's changemap line ends, at its frame (0: as it spawns): the lines of
-    a map go in the order the game reads them, which the lines of a frame sort before, so a later map's lines are
-    given in the order of their frames"""
+    """a line for a map after the first, at its frame of that map (0: as the map spawns). These lines are written
+    after the first map's, in the order given: give them in the order the game reads them, map by map and by frame"""
     s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", str(frame), *(str(w) for w in words)])))
 
 
@@ -4066,7 +4065,7 @@ ENTITY_FIELDS = " ".join(
     f"end-{len(ENTITY_FIELD_DECLARATIONS) - i}={name}:{declaration}"
     for i, (name, declaration) in enumerate(ENTITY_FIELD_DECLARATIONS)
 )
-DIR_STEP = 360 / 65536  # an angle of 16 bits
+DIR_STEP = 360 / 65536  # one step of a 16-bit angle, in degrees
 
 
 def wire_angle(degrees: float) -> float:
@@ -4281,34 +4280,34 @@ def entity_shape_play(s: Scenario) -> None:
     shape_spots(s.sv, 30, SHAPE_SPOTS[:2] + SHAPE_SPOTS[3:])
     s.sv(50, "changemap", MAP)
 
-    def nxt(frame: int, *words: object) -> None:
+    def next_line(frame: int, *words: object) -> None:
         next_map(s, *words, frame=frame)
 
-    nxt(0, "enttable")
-    shape_world(nxt, 0, inline=True)
-    nxt(5, "eshape", E_BAR, "box", *BAR_BOX)
-    nxt(5, "eshape", E_BALL, "ball", 8, 0, 0, 16)  # the centre 8 forward of the origin: 400 48 64
-    nxt(5, "eshape", E_NOTSOLID, "box", -8, -8, -8, 8, 8, 8)
+    next_line(0, "enttable")
+    shape_world(next_line, 0, inline=True)
+    next_line(5, "eshape", E_BAR, "box", *BAR_BOX)
+    next_line(5, "eshape", E_BALL, "ball", 8, 0, 0, 16)  # the centre 8 forward of the origin: 400 48 64
+    next_line(5, "eshape", E_NOTSOLID, "box", -8, -8, -8, 8, 8, 8)
     for trigger, x, y in ((E_TRIG2, 64, 192), (E_TRIG3, 16, 244)):
-        shape_trigger(nxt, 5, trigger, x, y)
-        nxt(5, "eshape", trigger, "box", *TRIG_BOX)
-    nxt(5, "trigger", E_INLINE)
-    nxt(10, "shapeprobe", E_PLAIN, E_PROBE, s.door)
-    shape_queries(nxt, 12)
-    shape_spots(nxt, 30, SHAPE_SPOTS)
-    nxt(48, "ps", "origin", *SHAPE_VIEW)  # in sight of the shapes the game changes next
-    nxt(50, "eshape", E_BAR, "box", -40, -8, -8, 40, 8, 8)
-    nxt(55, "eshape", E_BAR, "clear")
-    nxt(60, "remove", E_BALL)
-    nxt(61, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
-    nxt(61, "set", E_BALL, "model", BALL)
-    nxt(65, "eshape", E_BALL, "ball", 0, 0, 0, 8)
-    nxt(70, "changemap", MAP)
-    nxt(0, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
-    nxt(0, "set", E_BALL, "model", BALL)
-    nxt(5, "eshape", E_BALL, "ball", 0, 0, 0, 8)
-    nxt(10, "player", 1)
-    nxt(10, "ps", "origin", *SHAPE_VIEW)
+        shape_trigger(next_line, 5, trigger, x, y)
+        next_line(5, "eshape", trigger, "box", *TRIG_BOX)
+    next_line(5, "trigger", E_INLINE)
+    next_line(10, "shapeprobe", E_PLAIN, E_PROBE, s.door)
+    shape_queries(next_line, 12)
+    shape_spots(next_line, 30, SHAPE_SPOTS)
+    next_line(48, "ps", "origin", *SHAPE_VIEW)  # in sight of the shapes the game changes next
+    next_line(50, "eshape", E_BAR, "box", -40, -8, -8, 40, 8, 8)
+    next_line(55, "eshape", E_BAR, "clear")
+    next_line(60, "remove", E_BALL)
+    next_line(61, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
+    next_line(61, "set", E_BALL, "model", BALL)
+    next_line(65, "eshape", E_BALL, "ball", 0, 0, 0, 8)
+    next_line(70, "changemap", MAP)
+    next_line(0, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
+    next_line(0, "set", E_BALL, "model", BALL)
+    next_line(5, "eshape", E_BALL, "ball", 0, 0, 0, 8)
+    next_line(10, "player", 1)
+    next_line(10, "ps", "origin", *SHAPE_VIEW)
     for t in (4000, 10000, 15000):
         s.expect(1, "spawned", t)
     s.expect_left(1, levels=True)
@@ -4571,7 +4570,7 @@ LAYOUT_PROBE = (
 LAYOUT_PROBE_FULL = ("room 5", "set_ok 5")
 LAYOUT_PROBE_LATE = ("late 7", "late_first 7", "entity_late 0")
 LAYOUT_TABLE = "table id=12 name=KP_part_layouts entries="  # the scripted KPNP client's line of the table's declaration
-TABLES_BOUND = (20000, 12000, 11584)  # wide tables whose entries in all are the bound, 65,536 (tables_max's)
+TABLES_BOUND = (20000, 12000, 11584)  # wide table sizes that take the level's entries in all to the bound, 65,536
 LA, LB, LC = range(MAXCLIENTS + 2, MAXCLIENTS + 5)  # the entities the part layout scenarios give numbers
 
 
@@ -4670,37 +4669,37 @@ def part_layout_play(s: Scenario) -> None:
     s.sv(10, "elayout", LA, 1)
     s.sv(30, "changemap", MAP)
 
-    def nxt(frame: int, *words: object) -> None:
+    def next_line(frame: int, *words: object) -> None:
         next_map(s, *words, frame=frame)
 
-    nxt(0, "enttable")
-    layout_world(nxt, 0)
-    nxt(0, "layoutprobe", LA)
-    nxt(15, "layoutprobe", LA, "late")
-    nxt(20, "elayout", LB, 4)
-    nxt(30, "changemap", MAP)
-    nxt(0, "enttable")
-    layout_world(nxt, 0)
-    define_layout(nxt, 0, 1, LAYOUT_1)
-    define_layout(nxt, 0, 3, LAYOUT_3)
-    nxt(0, "elayout", LA, 1)
-    nxt(0, "elayout", LB, 3)
-    nxt(10, "elayout", LA, 3)
-    nxt(15, "elayout", LB, 0)
-    nxt(20, "elayout", LC, 2)  # within the table, an empty entry
-    nxt(25, "remove", LA)
-    nxt(26, "spawn", LA, BOX, 160, 64, 0)
-    nxt(40, "changemap", MAP)
-    nxt(0, "enttable")
-    layout_world(nxt, 0)
-    nxt(10, "elayout", LB, 1)
-    nxt(20, "changemap", MAP)
-    nxt(0, "tables", *TABLES_BOUND)
-    nxt(0, "enttable")
-    layout_world(nxt, 0)
-    nxt(0, "layoutprobe", LA)
-    define_layout(nxt, 0, 1, LAYOUT_1[:1])
-    nxt(10, "elayout", LB, 1)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(0, "layoutprobe", LA)
+    next_line(15, "layoutprobe", LA, "late")
+    next_line(20, "elayout", LB, 4)
+    next_line(30, "changemap", MAP)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    define_layout(next_line, 0, 1, LAYOUT_1)
+    define_layout(next_line, 0, 3, LAYOUT_3)
+    next_line(0, "elayout", LA, 1)
+    next_line(0, "elayout", LB, 3)
+    next_line(10, "elayout", LA, 3)
+    next_line(15, "elayout", LB, 0)
+    next_line(20, "elayout", LC, 2)  # within the table, an empty entry
+    next_line(25, "remove", LA)
+    next_line(26, "spawn", LA, BOX, 160, 64, 0)
+    next_line(40, "changemap", MAP)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(10, "elayout", LB, 1)
+    next_line(20, "changemap", MAP)
+    next_line(0, "tables", *TABLES_BOUND)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(0, "layoutprobe", LA)
+    define_layout(next_line, 0, 1, LAYOUT_1[:1])
+    next_line(10, "elayout", LB, 1)
     for t in (2500, 8500, 15000):
         s.expect(1, "spawned", t)
     s.expect_left(1, levels=True)
@@ -4826,15 +4825,15 @@ def part_layout_load() -> Scenario:
     s.op(3000, "save pl1")
     s.sv(45, "load", "pl1")
 
-    def nxt(frame: int, *words: object) -> None:
+    def next_line(frame: int, *words: object) -> None:
         next_map(s, *words, frame=frame)
 
-    nxt(0, "enttable")
-    layout_world(nxt, 0)
-    define_layout(nxt, 0, 2, LAYOUT_2)
-    nxt(0, "dir", LB, 30, 10)
-    nxt(0, "elayout", LB, 3)
-    nxt(5, "elayout", LA, 2)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    define_layout(next_line, 0, 2, LAYOUT_2)
+    next_line(0, "dir", LB, 30, 10)
+    next_line(0, "elayout", LB, 3)
+    next_line(5, "elayout", LA, 2)
     s.expect_con("Saving game...")
     s.expect_con("Loading game...")
     s.expect_kpnp_order(1, LAYOUT_TABLE + "4", layouts_line(1, LAYOUT_1), layouts_line(3, LAYOUT_3))

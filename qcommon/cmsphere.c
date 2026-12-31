@@ -140,10 +140,9 @@ static void CMS_Face (cmsclipping_t *c, int side)
 ==================
 CMS_BallRoot
 
-Where a sweep enters a ball (or a cylinder, a ball across its line): the smaller root t of a t^2 + 2 b t + cc = 0, with
-a the travel's square, b the start's offset from the centre dotted with the travel and cc the offset's square less the
-reach's, as cc / (-b + sqrt (b^2 - a cc)). False when the sweep does not approach the centre (a or -b not above 0) or
-never comes within the reach
+Where a sweep enters a ball (or a cylinder, seen across its line): the smaller root t of a t^2 + 2 b t + cc = 0. a is
+the travel's square, b the start's offset from the centre dotted with the travel, cc the offset's square less the
+reach's. False when the sweep does not approach the centre (a or -b not above 0) or never comes within the reach.
 ==================
 */
 static qboolean CMS_BallRoot (double a, double b, double cc, double *t)

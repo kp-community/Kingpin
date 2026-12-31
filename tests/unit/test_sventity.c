@@ -302,7 +302,7 @@ static qboolean DroppedFromAll (int e, int count)
 // dropped from the three stores; nothing is read while the library has not looked the extension up, or has no edicts
 static void test_frame_end (void)
 {
-	edict_t	*edicts = calloc (MAX_EDICTS, sizeof(edict_t));	// exactly MAX_EDICTS: a read past it is one a sanitizer sees
+	edict_t	*edicts = calloc (MAX_EDICTS, sizeof(edict_t));	// exactly MAX_EDICTS: a sanitizer sees a read past them
 	int		e;
 
 	TEST_ASSERT (edicts != NULL);

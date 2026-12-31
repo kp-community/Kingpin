@@ -99,7 +99,7 @@ class Scene:
     log_count: dict[str, int] = field(default_factory=dict)  # regular expression -> the number of lines that match it
     once: list[str] = field(default_factory=list)  # console lines that appear exactly once
     last_frame_text: str = ""  # text the last frame line of the client-state log must hold
-    state: list[str] = field(default_factory=list)  # text some line of the client-state log must hold, each
+    state: list[str] = field(default_factory=list)  # texts, each of which some line of the client-state log must hold
     state_never: list[str] = field(default_factory=list)  # text no line of the client-state log may hold
     gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
     # regular expression -> the number of the client-state log's lines that match it
@@ -5199,14 +5199,14 @@ def kpnp_vehicle_oriented() -> Scene:
 # at the own parts' angles pitched 30 degrees more, shows them.
 
 SERVER_ANGLES = "0.0,45.0,0.0"  # the entity's angles in the scenes below
-BAG = 30  # the money bag's pitch above the own parts'
+BAG_PITCH = 30  # the money bag's pitch above the own parts', and the attached model's above its group's
 
 
 def parts_lines(entity: int, own: tuple[float, float], server: str = SERVER_ANGLES) -> list[str]:
     """what host_parts prints for a custom player's entity with a money bag: the bag at the own parts' angles own
-    (pitch, yaw) pitched BAG degrees more, part 7 (a server model) at the angles server, both at frame 0, then the
+    (pitch, yaw) pitched BAG_PITCH degrees more, part 7 (a server model) at the angles server, both at frame 0, then the
     end"""
-    bag = f"{own[0] + BAG:.1f},{own[1]:.1f},0.0"
+    bag = f"{own[0] + BAG_PITCH:.1f},{own[1]:.1f},0.0"
     return [
         f"host_parts {entity} part -3 angles {bag} frame 0",
         f"host_parts {entity} part 7 angles {server} frame 0",
@@ -5247,7 +5247,7 @@ def kpnp_direction() -> Scene:
     k = KPNP_FIRST
     s = new_kpnp(kpnp_direction, twin=False)
     direction_level(s, k, clear=True)
-    s.sv(12, "set", k, "angles", 0, 50, 0)  # with the direction, so that each sample's lines are its own
+    s.sv(12, "set", k, "angles", 0, 50, 0)  # with the direction, so that no two samples print the same lines
     turned = "0.0,50.0,0.0"
     plain = f"host_parts {k + 1} part -1 angles {SERVER_ANGLES} frame 0"
     samples = ((70, (0, 45), SERVER_ANGLES), (120, (10, 90), turned), (190, (0, 50), turned))
@@ -5283,8 +5283,8 @@ def kpnp_direction_hostile() -> Scene:
     for frame in (440, 460, 480, 500):
         s.cl(frame, f"host_parts {k}")
     s.prints += parts_lines(k, (0, 45))
-    # the bag had the server sent the game's direction (only if host_kpnp_dirreal did not take hold), and had the
-    # client taken 400 or -400 a turn away
+    # where the bag would be if the server sent the game's direction (host_kpnp_dirreal not in force), and if the client
+    # took 400 or -400 as 40 or -40 degrees
     s.never += [
         f"host_parts {k} part -3 angles 36.7,60.0",
         f"host_parts {k} part -3 angles 43.3,40.0",
@@ -5361,26 +5361,26 @@ def shape_entity(s: Scene, k: int, origin: tuple[int, int, int], model: str, upr
 
 
 def shape_level(s: Scene) -> None:
-    """the level of the shape scenes: the level looks the extension up, and four entities in the first room, each in
-    its own strip of y so that no lane passes another's:
-    - 4: a box turned about its forward axis, rolled 30.1 degrees (positive roll raises the right side, so the left side
-      is lowered), whose shape is off-centre, y 0 to 32 in its own frame, 84 above the floor; drawn as the two-box
-      model rolled the same way. Rolled, the box's left end comes down to 68: past the player's head (72) except in a
-      strip of y 20.8 to 30 left of the origin, which only the lowered end reaches. Unrolled, centred or rolled the
-      other way, no part of it comes below 84
-    - 5: a ball of radius 24 centred 94 above the floor: its lowest point is 70, and it reaches below the head (72) only
-      within 9.6 of its axis; its box (24 each way) reaches the head within the box's 24
-    - 6: a ball of radius 24 centred at 36, which the player's front meets at its extreme point
-    - 7: a box 32 square turned 45 degrees about the vertical, whose upright box is 32 square: the player's corner
-      slides along its face"""
+    """the level of the shape scenes: the level looks the extension up and has four shaped entities in the first room,
+    each in its own strip of y so that no lane passes another's"""
     s.sv(0, "enttable")
+    # 4: a box turned about its forward axis, rolled 30.1 degrees (positive roll raises the right side, so the left side
+    # is lowered), whose shape is off-centre, y 0 to 32 in its own frame, 84 above the floor; drawn as the two-box
+    # model rolled the same way. Rolled, the box's left end comes down to 68: past the player's head (72) except in a
+    # strip of y 20.8 to 30 left of the origin, which only the lowered end reaches. Unrolled, centred or rolled the
+    # other way, no part of it comes below 84
     shape_entity(s, KPNP_FIRST, (160, 120, 84), TWOBOX, (-16, -16, 0, 16, 16, 24))
     s.sv(0, "set", KPNP_FIRST, "angles", 0, 0, 30.1)
     s.sv(0, "eshape", KPNP_FIRST, "box", -16, 0, 0, 16, 32, 24)
+    # 5: a ball of radius 24 centred 94 above the floor: its lowest point is 70, and it reaches below the head (72) only
+    # within 9.6 of its axis; its box (24 each way) reaches the head within the box's 24
     shape_entity(s, KPNP_FIRST + 1, (160, 200, 94), BALL, (-24, -24, -24, 24, 24, 24))
     s.sv(0, "eshape", KPNP_FIRST + 1, "ball", 0, 0, 0, 24)
+    # 6: a ball of radius 24 centred at 36, which the player's front meets at its extreme point
     shape_entity(s, KPNP_FIRST + 2, (100, 188, 36), BALL, (-24, -24, -24, 24, 24, 24))
     s.sv(0, "eshape", KPNP_FIRST + 2, "ball", 0, 0, 0, 24)
+    # 7: a box 32 square turned 45 degrees about the vertical, whose upright box is 32 square: the player's corner
+    # slides along its face
     shape_entity(s, KPNP_FIRST + 3, (160, 52, 8), TWOBOX, (-16, -16, -8, 16, 16, 40))
     s.sv(0, "set", KPNP_FIRST + 3, "angles", 0, 45, 0)
     s.sv(0, "eshape", KPNP_FIRST + 3, "box", -16, -16, -8, 16, 16, 40)
@@ -5578,7 +5578,6 @@ Vec = tuple[float, float, float]
 Axes = tuple[Vec, Vec, Vec]  # forward, left, up
 PART_WHOLE, PART_BAG = -1, -3  # the part numbers host_parts prints for an entity's own model and its attached model
 BIT_MODEL, BIT_ATTACHED = 1 << 8, 1 << 9  # a group's part mask: the entity's own model, the attached models
-BAG_PITCH = 30  # the attached model's pitch above its group's
 PITCH_SHARE = 1 / 3  # the share of the direction's pitch the client's own drawing gives a custom player's parts
 LEVEL_EPSILON = 1e-6  # the square of a forward axis's level length below which the axis is vertical
 HALF_TURN, FULL_TURN = 180, 360
@@ -5648,17 +5647,17 @@ class Group:
     turn: int = 0  # 0 as the entity, 1 by the direction
     yaw_factor: float = 1.0
     pitch_factor: float = 1.0
-    yaw: tuple[float, float] = (-180.0, 180.0)
-    pitch: tuple[float, float] = (-90.0, 90.0)
+    yaw_clamp: tuple[float, float] = (-180.0, 180.0)
+    pitch_clamp: tuple[float, float] = (-90.0, 90.0)
     pivot: Vec = (0.0, 0.0, 0.0)
     offset: Vec = (0.0, 0.0, 0.0)
-    fixed: int | None = None
+    fixed_frame: int | None = None
 
     def words(self) -> list[object]:
         """the words of a partlayout line after the layout's number"""
-        rule = 0 if self.fixed is None else 1
-        return [self.parts, self.turn, self.yaw_factor, self.pitch_factor, *self.yaw, *self.pitch, *self.pivot,
-                *self.offset, rule, self.fixed or 0]  # fmt: skip
+        rule = 0 if self.fixed_frame is None else 1
+        return [self.parts, self.turn, self.yaw_factor, self.pitch_factor, *self.yaw_clamp, *self.pitch_clamp,
+                *self.pivot, *self.offset, rule, self.fixed_frame or 0]  # fmt: skip
 
 
 # the client's own drawing of a custom player's attached model, as a group
@@ -5683,8 +5682,8 @@ def group_pose(origin: Vec, angles: Vec, direction: tuple[float, float] | None, 
         level = f * f + left * left
         y = math.degrees(math.atan2(left, f)) if level >= LEVEL_EPSILON else wrap180(direction[1] - angles[1])
         p = -math.degrees(math.atan2(u, math.sqrt(level)))
-        y = min(max(g.yaw_factor * y, g.yaw[0]), g.yaw[1])
-        p = min(max(g.pitch_factor * p, g.pitch[0]), g.pitch[1])
+        y = min(max(g.yaw_factor * y, g.yaw_clamp[0]), g.yaw_clamp[1])
+        p = min(max(g.pitch_factor * p, g.pitch_clamp[0]), g.pitch_clamp[1])
     if y == 0 and p == 0:
         return Pose(vadd(origin, combine(e, g.offset)), angles, turned)
     turn = model_axes((p, y, 0.0))
@@ -5744,7 +5743,7 @@ class Body:
         if g is None:
             return Entry(part, self.origin, self.angles, 0 if self.custom else self.frame)
         pose = group_pose(self.origin, self.angles, self.direction, g)
-        return Entry(part, pose.origin, pose.angles, self.frame if g.fixed is None else g.fixed)
+        return Entry(part, pose.origin, pose.angles, self.frame if g.fixed_frame is None else g.fixed_frame)
 
     def draw(self) -> list[Entry]:
         """the entity's entries in the scene's order"""
@@ -5794,12 +5793,12 @@ def sample(s: Scene, frame: int, *bodies: Body, origin: bool = True) -> None:
 OFFSET = (8.0, 0.0, -4.0)
 PLAYER_LAYOUT = (
     Group(1 << 2, offset=OFFSET),
-    Group(1 << 7, offset=OFFSET, fixed=1),
+    Group(1 << 7, offset=OFFSET, fixed_frame=1),
     # parts 0, 1, 3 and the attached models
-    Group(0x20B, turn=1, pitch_factor=0.5, yaw=(-60.0, 60.0), pivot=(0.0, 0.0, 16.0), offset=OFFSET),
+    Group(0x20B, turn=1, pitch_factor=0.5, yaw_clamp=(-60.0, 60.0), pivot=(0.0, 0.0, 16.0), offset=OFFSET),
 )
 PLAIN_LAYOUT = (Group(BIT_MODEL), Group(1 << 0, turn=1, pivot=(8.0, 0.0, 0.0)))
-SEVEN_LAYOUT = (Group(1 << 7, offset=OFFSET, fixed=1),)
+SEVEN_LAYOUT = (Group(1 << 7, offset=OFFSET, fixed_frame=1),)
 CUSTOM_PARTS = (0, 2, 7)  # the custom players' parts that hold a server model
 
 
@@ -5979,11 +5978,11 @@ def kpnp_part_layout_hostile() -> Scene:
         layout is number is drawn by it"""
         return tuple(
             Body(k + i, (70 + 16 * i, 40, 0), (0, 45, 0), custom=True, bag=True, parts=(7,), direction=(30, 90),
-                 layout=(Group(1 << 7, offset=OFFSET, fixed=i + 1),) if i + 1 == number else ())
+                 layout=(Group(1 << 7, offset=OFFSET, fixed_frame=i + 1),) if i + 1 == number else ())
             for i in range(9)
         )  # fmt: skip
 
-    layouts: dict[int, tuple[Group, ...]] = {n: (Group(1 << 7, offset=OFFSET, fixed=n),) for n in range(1, 10)}
+    layouts: dict[int, tuple[Group, ...]] = {n: (Group(1 << 7, offset=OFFSET, fixed_frame=n),) for n in range(1, 10)}
     s = new_kpnp(kpnp_part_layout_hostile, frames=560, twin=False)
     s.settings = ("host_kpnp_layout 1",)
     layout_lines(s, layouts)

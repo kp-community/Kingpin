@@ -19,12 +19,10 @@ See the GNU General Public License for more details.
 // centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
 // server offers its movement extension (game/kp_move.h), a scene can declare a level wide, probe the wide calls and
-// ask which movement types the server's module runs; likewise for wide tables (game/kp_tables.h). A scene's enttable
-// line looks up the server's entity extension (game/kp_entity.h) for its level, its dir lines set and clear directions,
-// and a dirprobe line runs the direction calls' probe checklist. Likewise its eshape, touching and sweepent lines make
-// the shape calls, a shapeprobe line runs their probe checklist, and a trigger line has the game test a trigger against
-// each player every frame, as a game finds its triggers' touches. Its partlayout lines define the level's layouts, its
-// elayout lines set an entity's layout number, and a layoutprobe line runs the layout calls' probe checklist.
+// ask which movement types the server's module runs; likewise for wide tables (game/kp_tables.h).
+// A scene's enttable line looks up the server's entity extension (game/kp_entity.h) for its level. Its dir, eshape,
+// touching, sweepent, trigger, partlayout and elayout lines then make the extension's calls, and its dirprobe,
+// shapeprobe and layoutprobe lines run the probe checklists of the direction, shape and layout calls.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -880,8 +878,8 @@ static void Tables_Refused (const int size[3])
 		KP_TABLES_BAD_VALUE);
 }
 
-// a declaration of size[0] models, size[1] sounds and size[2] images, as a line `WHAT STATUS M S I` (`WHAT: no table`
-// without the table): the refused ones, this one, and when it is accepted a second with fewer models
+// declares size[0] models, size[1] sounds and size[2] images and prints `WHAT STATUS M S I` (`WHAT: no table` without
+// the table). The declarations the extension refuses run before it, and a second with fewer models after it is accepted
 static void Tables_DeclareSizes (const char *what, const int size[3])
 {
 	int		status;
@@ -920,8 +918,8 @@ static void Scene_Tables (int argc, char **argv)
 	tables_pending = true;
 }
 
-// declaretables M S I: of frame 0, the level's declaration (Tables_DeclareSizes) at its place among the map's frame-0
-// lines, after what the lines above it set (`declaretables STATUS M S I`)
+// `declaretables M S I`, a frame-0 line: declares the level's tables where the line stands, after the frame-0 lines
+// above it have run, and prints `declaretables STATUS M S I`
 static void Scene_DeclareTables (int argc, char **argv)
 {
 	int		size[3];
@@ -1701,14 +1699,14 @@ static void Probe_Result (const char *verb, const char *check, int status, qbool
 	(gi.dprintf) ("%s %s %d %s\n", verb, check, status, ok ? "ok" : "FAIL");
 }
 
-// the same for a check of dirprobe whose status must be expect
+// a dirprobe line for a check whose status must be expect
 static void Dirprobe_Line (const char *check, int status, int expect)
 {
 	Probe_Result ("dirprobe", check, status, status == expect);
 }
 
-// the same for DirectionSet of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's
-// status is the first call's)
+// a dirprobe line for DirectionSet of ent with each yaw and pitch of values: ok when every call answers BAD_VALUE (the
+// line's status is the first call's)
 static void Dirprobe_Values (const char *check, int ent, const float values[][2], int count)
 {
 	int			i, first = entity_table->DirectionSet (ent, values[0][0], values[0][1]);
@@ -1721,7 +1719,7 @@ static void Dirprobe_Values (const char *check, int ent, const float values[][2]
 }
 
 // the first entity below num_edicts that is not in use, for a probe's refusals; the probe of verb fails without one
-static int Scene_Unused (const char *verb)
+static int Scene_UnusedEntity (const char *verb)
 {
 	int		e;
 
@@ -1745,7 +1743,7 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
 	if (Scene_NoEntityTable (argv[2]))
 		return;
-	unused = Scene_Unused (argv[2]);
+	unused = Scene_UnusedEntity (argv[2]);
 	Dirprobe_Line ("set_world", entity_table->DirectionSet (0, 0, 0), KP_ENTITY_BAD_ENTITY);
 	Dirprobe_Line ("set_negative", entity_table->DirectionSet (-1, 0, 0), KP_ENTITY_BAD_ENTITY);
 	Dirprobe_Line ("set_past", entity_table->DirectionSet (ge.num_edicts, 0, 0), KP_ENTITY_BAD_ENTITY);
@@ -1762,9 +1760,9 @@ static void Scene_DirectionProbe (int argc, char **argv)
 // ShapeSetBall or ShapeClear of entity ENT (the table's own checks decide whether it may), then `eshape ENT STATUS`
 static void Scene_EntityShape (int argc, char **argv)
 {
-	static const char *const	kinds[] = {"clear", "box", "ball"};	// the values after ENT: none, six, four
-	static const int			words[] = {2, 8, 6};
-	vec3_t	a = {0, 0, 0}, b = {0, 0, 0};
+	static const char *const	kinds[] = {"clear", "box", "ball"};
+	static const int			words[] = {2, 8, 6};	// the words after the verb: ENT, the kind, its values
+	vec3_t	a = {0, 0, 0}, b = {0, 0, 0};	// a box's mins and maxs; a ball's centre and, in b[0], its radius
 	int		ent, kind, status;
 
 	if (argc < 5)
@@ -1836,8 +1834,8 @@ static void Scene_PlayerAngles (int argc, char **argv)
 	Scene_Vector (argv + 3, Scene_Player (argv[2])->s.angles);
 }
 
-// `shapeprobe CHECK STATUS ok`, or FAIL: the count calls of one check, whose statuses s must each be expect and whose
-// outputs answered as the rules give (out_ok); the line's status is the first call's
+// a shapeprobe line for one check of count calls: ok when every status in s is expect and out_ok says their outputs
+// were right; the line's status is the first call's
 static void Shapeprobe_Line (const char *check, const int *s, int count, int expect, qboolean out_ok)
 {
 	int		i;
@@ -1892,8 +1890,8 @@ static void Shapeprobe_Set (int ent, int unused)
 	Shapeprobe_Line ("clear_ok", s, 1, KP_ENTITY_OK, true);
 }
 
-// ShapeTouching's and ShapeSweep's checks in the order of their statuses; a refused ShapeTouching must leave
-// *touching 0, a refused ShapeSweep must leave out a clear trace
+// ShapeTouching's and ShapeSweep's checks in the order of their statuses. A refused ShapeTouching must set *touching to
+// 0, and a refused ShapeSweep must set its result to a trace that hit nothing
 static void Shapeprobe_Query (int ent, int other, int bsp, int unused)
 {
 	const float			end[3] = { 1, 2, 3 }, nan_v[3] = { 0, NAN, 0 };
@@ -1939,7 +1937,7 @@ static void Scene_ShapeProbe (int argc, char **argv)
 	bsp = Scene_Int (argv[5], 1, ge.max_edicts - 1);
 	if (Scene_NoEntityTable (argv[2]))
 		return;
-	unused = Scene_Unused (argv[2]);
+	unused = Scene_UnusedEntity (argv[2]);
 	Shapeprobe_Set (ent, unused);
 	Shapeprobe_Query (ent, other, bsp, unused);
 }
@@ -1992,10 +1990,9 @@ static void Layout_Group (char **w, kp_entity_layout_group_t *g)
 	g->frame = Scene_Unsigned (w[15]);
 }
 
-// `partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME`: a group appended to the game's
-// list of layout L (PARTS decimal, or hexadecimal after 0x), then LayoutDefine (L, list, count); `partlayout L clear`:
-// LayoutDefine (L, NULL, 0), and the list emptied. Then `partlayout L STATUS`; a refused call leaves the list as it
-// was. `partlayout: no table` when the level has no table
+// `partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME` appends a group to the game's list
+// of layout L and calls LayoutDefine with the list; `partlayout L clear` defines L with no groups. Both print
+// `partlayout L STATUS` (`partlayout: no table` without the table), and a refused call leaves the list as it was
 static void Scene_PartLayout (int argc, char **argv)
 {
 	int		layout, *count, status;
@@ -2038,7 +2035,7 @@ static void Scene_EntityLayout (int argc, char **argv)
 	(gi.dprintf) ("elayout %d %d\n", ent, entity_table->LayoutSet (ent, layout));
 }
 
-// the same as Dirprobe_Line for a check of layoutprobe
+// a layoutprobe line for a check whose status must be expect
 static void Layoutprobe_Line (const char *check, int status, int expect)
 {
 	Probe_Result ("layoutprobe", check, status, status == expect);
@@ -2105,8 +2102,8 @@ static const struct
 	{ "frame_past", offsetof (kp_entity_layout_group_t, frame), 65536 }
 };
 
-// LayoutDefine's refusals of the count, the groups and their values, of layout KP_ENTITY_LAYOUT_MAX (whose entries
-// would not fit a level at the bound: the values come before the room)
+// LayoutDefine's refusals of a bad count, bad groups and bad values. They use layout KP_ENTITY_LAYOUT_MAX, which has no
+// room on a level at the bound, to show that the values are checked before the room
 static void Layoutprobe_Values (void)
 {
 	kp_entity_layout_group_t	g[KP_ENTITY_LAYOUT_GROUPS + 1];
@@ -2136,8 +2133,8 @@ static void Layoutprobe_Values (void)
 	}
 }
 
-// LayoutSet's checks: the entity first (the world, -1, num_edicts, one not in use, and the world with a bad layout),
-// then the layout (256, -1), then a layout not defined and none, OK
+// LayoutSet's checks in the order of its rules: the entity before the layout, then a layout that is not defined, and
+// none
 static void Layoutprobe_Entity (int ent, int unused)
 {
 	Layoutprobe_Line ("entity_world", entity_table->LayoutSet (0, 1), KP_ENTITY_BAD_ENTITY);
@@ -2200,7 +2197,7 @@ static void Scene_LayoutProbe (int argc, char **argv)
 	Layoutprobe_Line ("empty", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, NULL, 0), KP_ENTITY_OK);
 	Layoutprobe_Line ("set_ok", entity_table->LayoutDefine (1, &g, 1), room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
 	Layoutprobe_Line ("clear_ok", entity_table->LayoutDefine (1, NULL, 0), KP_ENTITY_OK);
-	Layoutprobe_Entity (ent, Scene_Unused (argv[2]));
+	Layoutprobe_Entity (ent, Scene_UnusedEntity (argv[2]));
 }
 
 #define MAX_WATCHED		4

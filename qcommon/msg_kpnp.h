@@ -121,13 +121,11 @@ typedef struct
 // the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c).
 // The player class's last fields are the movement values and then the movement state words; it declares the first
 // numvalues values (0 to PM_NUM_VALUES) and the first numstate words (0 to PM_STATE_WORDS), the counts the level's
-// movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags: MSGK_DECLARE_WIDEPARTS
-// declares parts.wide in place of parts in both classes, for a level whose model table holds more than 256 entries.
-// Each of the others declares a group of KP_DRAFT_ENTITY_1's fields (game/kp_entity.h) after the entity class's other
-// fields, in this order, for a level whose game library looked the extension up: MSGK_DECLARE_DIRECTION the entity's
-// direction (KP_direction.y, .x and .set), MSGK_DECLARE_SHAPE its shape (KP_shape.kind, .mins.x to .maxs.z),
-// MSGK_DECLARE_LAYOUT its part layout number (KP_part_layout). A client binds every field always, and reads zeros where
-// they are not declared. The classes returned are good until the next call
+// movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags. MSGK_DECLARE_WIDEPARTS is
+// for a level whose model table holds more than 256 entries, and applies to both classes. Each of the others adds a
+// group of KP_DRAFT_ENTITY_1's fields (game/kp_entity.h) after the entity class's other fields, direction, then shape,
+// then layout, for a level whose game library looked the extension up. A client binds every field always, and reads
+// zeros where they are not declared. The classes returned are good until the next call
 struct kpnp_class_desc;
 struct kpnp_class_bind;
 struct kpnp_table_desc;
@@ -157,16 +155,14 @@ const msgk_table_t *MSG_KpnpTableNamed (const char *name);
 // client's light table. A reader gives angles from -180 to 180, as protocol 32's reads do.
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
-// an entity row's direction: MSG_KpnpEntityRow stages none; the writer stages the angles ([PITCH] and [YAW], in
-// degrees) as given and bit 0 of the set field from set. The reader is true, with both angles from -180 to 180, only
-// when bit 0 of the set field is on (the other bits are ignored) and both angles are finite and within -360 to 360;
-// otherwise false with angles 0
+// an entity row's direction ([PITCH] and [YAW], degrees), which MSG_KpnpEntityRow leaves unset. The reader is true,
+// with both angles taken to -180 to 180, when bit 0 of the set field is on and both angles are finite and within -360
+// to 360; otherwise false with angles 0
 void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
 qboolean MSG_KpnpRowDirection (const msgk_entity_t *row, float angles[2]);
-// an entity row's shape (game/kp_entity.h; kind CM_ENTSHAPE_*, mins and maxs in the entity's frame):
-// MSG_KpnpEntityRow stages none; the writer stages the kind and the lengths as given. The reader is true, with the
-// kind and the lengths, only for kind 1 or 2 with every length finite and within CM_ENTSHAPE_MAX of 0, each max above
-// its min by 1/8 or more and, for a ball (2), the three sides equal; otherwise false, with kind and lengths 0
+// an entity row's shape (kind CM_ENTSHAPE_*, mins and maxs in the entity's frame), which MSG_KpnpEntityRow leaves
+// unset. The reader is true only for a box or a ball with every length finite and within CM_ENTSHAPE_MAX of 0, each max
+// above its min by 1/8 or more and a ball's three sides equal; otherwise false, with kind and lengths 0
 void MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
 qboolean MSG_KpnpRowShape (const msgk_entity_t *row, int *kind, vec3_t mins, vec3_t maxs);
 // The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's

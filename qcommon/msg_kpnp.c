@@ -276,10 +276,9 @@ enum
 
 // kp.entity: each field at the step protocol 32 sends it, except the angles, which have 16 bits instead of 8. The
 // origins are sent as differences from the record's start. alpha is not sent, as in protocol 32. The entity
-// extension's fields (game/kp_entity.h) follow the other fields in groups, each declared only on a level whose game
-// library looked the extension up: the direction (three fields), then the shape (seven: the kind, then the lengths in
-// eighths, exact), then the part layout number (one). With the groups last, every other field keeps its number
-// whichever groups a level declares.
+// extension's groups of fields (game/kp_entity.h: direction, shape, part layout) come last, each declared only on a
+// level whose game library looked the extension up, so every other field keeps its number whichever groups a level
+// declares.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \
@@ -437,8 +436,8 @@ static size_t MSGK_PartsField (kpnp_field_desc *out, const kpnp_field_desc *list
 	return n - 1;
 }
 
-// the entity's fields a level declares into msgk_entity_declared: the fields before the groups, with one of parts and
-// parts.wide, then each group declare names. Returns how many
+// builds msgk_entity_declared, the entity's fields a level declares: the fields before the groups, with one of parts
+// and parts.wide, then each group whose flag is in declare. Returns how many
 static size_t MSGK_EntityDeclared (int declare)
 {
 	size_t	n, g;

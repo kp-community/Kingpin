@@ -371,10 +371,9 @@ static void SV_MulticastInit (void)
 ==================
 SV_SpawnEntities
 
-Gives the level its number (sv_lev, which the game may read) and starts wide movement, entity direction and part
-layout, then has the game spawn the level's entities; the game may declare the level wide and set its part layouts
-while it does, which the level's KPNP declaration then reads. A wide level can be served only for a game, when KPNP
-can serve it
+Numbers the level (sv_lev, which the game may read), starts its wide movement, directions and part layouts, and has the
+game spawn its entities; meanwhile the game may declare the level wide and define its part layouts. A wide level can
+be served only for a game, when KPNP can serve it
 ==================
 */
 static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)

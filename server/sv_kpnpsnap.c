@@ -32,7 +32,7 @@ static int				svk_last_tick;
 static qboolean			svk_wideparts;
 // the level's entity class declares the entity extension's fields (the game library looked it up): every row stages
 // its entity's direction, shape and layout number
-static qboolean			svk_entity;
+static qboolean			svk_entity_fields;
 
 // what a result of the level has told the console so far: each is said once a level
 enum
@@ -145,8 +145,8 @@ static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
 	return SVK_DeclareWide (svk, count);
 }
 
-// each layout's entry of KP_part_layouts, its text; a layout not defined has no entry set. An entry that cannot be
-// set is told once and leaves that layout's entities drawn as with none: the level is served without it
+// sets each defined layout's entry of KP_part_layouts to its text, and counts those set in count. An entry that cannot
+// be set is reported once: its layout's entities are drawn as with none, and the level is still served
 static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 {
 	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_part_layouts");
@@ -218,12 +218,12 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 // what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags, kept for the level's rows:
 // parts.wide for a model table past protocol 32's, and every group of the entity extension's fields once the game
 // library has looked it up
-static int SVK_Options (const int sizes[RT_NUM])
+static int SVK_DeclareFlags (const int sizes[RT_NUM])
 {
 	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
-	svk_entity = SV_EntityUsed ();
+	svk_entity_fields = SV_EntityUsed ();
 	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0)
-		| (svk_entity ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT : 0);
+		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT : 0);
 }
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
@@ -245,7 +245,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	SVK_TableSizes (sizes);
 	tables = MSG_KpnpTableDescs (sizes, SV_PartLayoutEntries (), &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
-	classes = MSG_KpnpClasses (numvalues, numstate, SVK_Options (sizes), &num_classes);
+	classes = MSG_KpnpClasses (numvalues, numstate, SVK_DeclareFlags (sizes), &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
@@ -286,8 +286,8 @@ kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 	return r;
 }
 
-// entity e's shape on a level that declares it: the one it collides as, only while its packed solid is a box (0 is
-// not solid, 31 a brush model), so the client collides with what the server does; kind 0 otherwise
+// ent's shape into its row, on a level that declares it: the shape it collides as, and only while its packed solid is a
+// box (0 is not solid, 31 a brush model), so the client collides with what the server does. Otherwise kind stays 0
 static void SVK_StageShape (msgk_entity_t *row, const edict_t *ent)
 {
 	const cmentshape_t	*shape = SV_EntityShape (ent);
@@ -304,7 +304,7 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	qboolean	set;
 
 	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
-	if (!svk_entity)
+	if (!svk_entity_fields)
 		return;
 	set = SV_EntityDirection (e, angles);
 	MSG_KpnpDirectionRow (&svk_world[e], set, angles);

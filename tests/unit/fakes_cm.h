@@ -27,13 +27,13 @@ extern int		fake_slab_contents;
 // the last box CM_HeadnodeForBox was given
 extern vec3_t	fake_box_mins, fake_box_maxs;
 
-// the shaped traces (CM_ShapeTrace, CM_TransformedShapeTrace, CM_EntityShapeTrace) record each call and answer from a
-// table of the head nodes the test gave an answer for, and for CM_EntityShapeTrace of the entities' origins: any other
-// is a miss. The map is head node 0
+// the shaped traces (CM_ShapeTrace, CM_TransformedShapeTrace, CM_EntityShapeTrace) record each call. A trace hits only
+// where the test gave an answer: for its head node (the map is head node 0), or for CM_EntityShapeTrace for the
+// origin of its entity
 #define FAKE_MAX_SHAPECALLS	32
 typedef struct
 {
-	qboolean	transformed;		// CM_TransformedShapeTrace or CM_EntityShapeTrace (origin and angles are its)
+	qboolean	transformed;		// the call gave origin and angles (CM_TransformedShapeTrace, CM_EntityShapeTrace)
 	int			headnode;			// -1 for CM_EntityShapeTrace
 	cmentshape_t	entity;			// CM_EntityShapeTrace: the entity's shape; kind CM_ENTSHAPE_NONE for the others
 	vec3_t		origin, angles;

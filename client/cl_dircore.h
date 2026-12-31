@@ -43,10 +43,9 @@ typedef struct
 	vec3_t		angles;		// the group's model angles
 	qboolean	turned;		// the group turns by a direction the entity has (also when that turn comes to none)
 } grouppose_t;
-// the pose of group on an entity drawn with angles and scale (the entity's scale value: 0 normal, the model grown by
-// 1 + scale and lifted 24 * scale) and direction dir ([PITCH], [YAW]; NULL: none), as game/kp_entity.h defines it:
-// shift is k (E (pivot + offset + L) - G (pivot + L)). Angles or a scale that are not finite, or a result that is not,
-// give the entity's pose (no shift, the angles as given, turned false)
+// the pose of group on an entity drawn with angles, scale (the entity's scale value) and direction dir ([PITCH], [YAW];
+// NULL: none), as game/kp_entity.h defines it. Angles, a scale or a result that are not finite give the entity's own
+// pose: no shift, the angles as given, turned false
 void		CL_DirGroupPose (const vec3_t angles, float scale, const float *dir, const partgroup_t *group,
 	grouppose_t *out);
 

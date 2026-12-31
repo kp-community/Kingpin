@@ -33,7 +33,7 @@ See the GNU General Public License for more details.
 //                     four declarations (none, direction, shape, both) in that order
 //   libkpnp           the classes with the direction taken; a row's direction over a           library_takes_wide,
 //                     connection; the bindings without the direction's and the shape's fields  direction_wire,
-//                     (1.23.0's) reading a level that declares either or both read the rows of  direction_old_client
+//                     (1.23.0's) reading a level that declares either or both read the rows of  old_client_same_rows
 //                     a level that declares neither
 //                     a row's shape over a connection, with the shape alone and with both       shape_wire
 //                     the kind declared as a real: taken with its fraction dropped (2.0, 2.9   shape_kind_real
@@ -53,7 +53,7 @@ See the GNU General Public License for more details.
 //   MSG_KpnpClasses   MSGK_DECLARE_LAYOUT: KP_part_layout last, alone and after each of the    layout_classes
 //                     other groups and parts.wide; without it as before
 //   libkpnp           the tables with KP_part_layouts and the field taken; a row's layout      layout_wire
-//                     number over a connection (255, and 0 for none); 1.23.0's bindings        direction_old_client
+//                     number over a connection (255, and 0 for none); 1.23.0's bindings        old_client_same_rows
 //                     reading a level that declares it read the same rows
 //   MSG_KpnpEntityRow  stages layout number 0                                                  layout_wire
 //   part runs         a wide run's bytes; an index of 0, 127, 128, 300, INT_MAX; the longest     wide_parts_bytes, wide_rows
@@ -140,10 +140,9 @@ static size_t wide_parts_bind (const kpnp_class_bind *bind)
 	return i;
 }
 
-// the server's description of each class is the client's binding of it: the same name, kind and row, and each field
-// description points at the binding of the same place, with no name twice. A client binds parts.wide beside parts and
-// a level declares one of them: a classic level's classes leave parts.wide out. The classes here declare the entity's
-// direction, shape and part layout number, which a client binds always
+// the server's description of each class is the client's binding of it: the same name, kind and row, each field
+// pointing at the binding of the same place, no name twice. A level declares one of parts and parts.wide; the classes
+// here also declare the entity extension's fields, which a client binds always
 static void test_fields_match (void)
 {
 	const kpnp_class_desc	*desc;
@@ -616,8 +615,8 @@ static void wire_carry (kpnp_server *server, kpnp_client *client, const wire_t *
 		kpnp_client_datagram (client, kpnp_span_of (buf, out.len), now);
 }
 
-// the server's events: once connected the client is sent the level; once it has entered, a snapshot of a tick with
-// no entity but the player, whose row is player, and wire_entity's, until one is made
+// the server's events: once connected the client is sent the level; once it has entered, the server makes snapshots
+// until one succeeds, each holding the player's row (player) and, when wire_entity is set, that entity's row
 static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t *player)
 {
 	static msgk_entity_t	rows[WIRE_ENTITY + 1];
@@ -771,7 +770,7 @@ static void test_library_takes_state (void)
 	}
 }
 
-// one turn of the 16 bits an angle of encoding 3 is sent in
+// the step between two values of an angle of encoding 3, which is sent in 16 bits
 #define	ANGLE_STEP	(360.0f / 65536)
 
 #define	DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
@@ -859,7 +858,7 @@ static void test_direction_wire (void)
 // a client that binds no direction, shape or layout field (1.23.0's bindings) takes a level that declares the
 // direction, the shape, the layout number or all three (KP_part_layouts with it), and reads the same rows from it as
 // from a level that declares none
-static void test_direction_old_client (void)
+static void test_old_client_same_rows (void)
 {
 	static const int		declare[] = {MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
 		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE, MSGK_DECLARE_LAYOUT,
@@ -1553,10 +1552,9 @@ static void test_row_angles (void)
 	TEST_CHECK (pback.viewangles[0] == -180 && pback.viewangles[1] == -0.5f && pback.viewangles[2] == 90);
 }
 
-// with MSGK_DECLARE_DIRECTION the entity class ends with the direction's three fields, KP_direction.y and .x angles of
-// encoding 3 at 16 bits and KP_direction.set an unsigned integer, each the client's binding of it; the rest, and the
-// other classes, are as without it. Without it the entity's fields are the client's bindings field for field, but
-// parts.wide and the direction's (each result is read before the next call, which rebuilds it)
+// with MSGK_DECLARE_DIRECTION the entity class ends with KP_direction.y and .x (angles of encoding 3 at 16 bits) and
+// KP_direction.set (an unsigned integer), each bound to the client's field; the other fields and classes do not change.
+// Without it the entity's fields are the client's bindings in order, less parts or parts.wide and the three groups
 static void test_direction_classes (void)
 {
 	static const char		suffix[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
@@ -1575,6 +1573,7 @@ static void test_direction_classes (void)
 		TEST_CASE_ ("declare %d", declare[k]);
 		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, declare[k], &num);
 		TEST_ASSERT (num == 4);
+		// kept as text: the next MSG_KpnpClasses call rebuilds desc
 		for (c = 0; c < num; c++)
 			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
 		n = desc[2].field_count;
@@ -1685,10 +1684,9 @@ static void test_row_direction (void)
 	}
 }
 
-// the entity class with each of the four declarations: neither group (the fields before them, as a level declared them
-// before the groups), the direction alone (its three fields last, as before the shape), the shape alone (its seven
-// last), and both (the direction's, then the shape's); KP_shape.kind an unsigned integer bound to a byte, each length
-// a signed integer at divisor 8 bound to its float; the other classes as without them
+// the entity class under each mix of MSGK_DECLARE_DIRECTION and MSGK_DECLARE_SHAPE: the direction's three fields come
+// first, then the shape's seven (KP_shape.kind an unsigned integer bound to a byte, each length a signed integer at
+// divisor 8 bound to its float); the fields before them and the other classes do not change
 static void test_shape_classes (void)
 {
 	static const char		dir[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
@@ -2279,7 +2277,7 @@ TEST_LIST =
 	{ "row_stride", test_row_stride },
 	{ "library_takes_state", test_library_takes_state },
 	{ "direction_wire", test_direction_wire },
-	{ "direction_old_client", test_direction_old_client },
+	{ "old_client_same_rows", test_old_client_same_rows },
 	{ "shape_wire", test_shape_wire },
 	{ "shape_kind_real", test_shape_kind_real },
 	{ "layout_wire", test_layout_wire },

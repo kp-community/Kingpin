@@ -372,8 +372,8 @@ static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
 	return true;
 }
 
-// entity number is in this snapshot: true when it was in the last; counts takes a gap: it was in the snapshot before
-// the last, not in the last
+// marks entity number as in this snapshot; true when it was in the last one too. An entity that is back after missing
+// exactly one snapshot is counted in counts->gaps
 static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
 {
 	const qboolean	continued = ks_seen[number] == ks_snap_no - 1;
@@ -383,7 +383,8 @@ static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
 	return continued;
 }
 
-// a row's direction, shape and part layout number, each none when the row has none or one no reader takes
+// a row's direction, shape and part layout number; one the row does not carry, or whose value its reader refuses, is
+// none
 static void KS_EntityExtras (const msgk_entity_t *row, entextras_t *extras)
 {
 	extras->dir.set = MSG_KpnpRowDirection (row, extras->dir.angles);

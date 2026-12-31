@@ -92,8 +92,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   OK           done
 //
 // The entity's angles stay the library's: a library that sets a direction keeps in the entity's angles what the
-// entity's other parts should show. For a player whose model the library pitched by a share of its view, the direction
-// now carries the view, and the angles' pitch what the parts that do not follow the direction show. For an entity the
+// entity's other parts should show. A library that pitches a player's model by a share of its view puts the view in the
+// direction, and keeps in the angles' pitch what the parts that do not follow the direction show. For an entity the
 // player steers or rides, the direction is the view in the world (the end of the Part layout group of calls below says
 // which).
 //
@@ -130,13 +130,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // after changing its angles, as after moving it). A freed entity is never linked, so a shape it keeps until the
 // server's check collides with nothing.
 //
-// Which entities it applies to. As a target (hit by a trace, the other entity of ShapeTouching, TraceEntity's
-// entity), an entity collides as its shape when it has one, its solid is SOLID_BBOX or SOLID_TRIGGER and its angles
-// are finite; a trigger's shape replaces its inline model as well as its box. Otherwise it collides as before: as its
-// box, or as its inline model for a SOLID_BSP entity and for a SOLID_TRIGGER entity whose model index names one. As a
-// mover (ShapeSweep, the first entity of ShapeTouching) an entity is its shape when it has one and its angles are
-// finite, else its box; a SOLID_BSP mover is refused. A shape kept on a SOLID_NOT or SOLID_BSP entity is held, unused
-// as a target, and applies again when the solid does; a SOLID_NOT mover is still swept as its shape.
+// Which entities it applies to. As a target (hit by a trace, the other entity of ShapeTouching, TraceEntity's entity),
+// an entity collides as its shape when it has one, its solid is SOLID_BBOX or SOLID_TRIGGER and its angles are finite;
+// a trigger's shape replaces its inline model as well as its box. Otherwise it collides as an entity without a shape
+// does: as its box, or as its inline model for a SOLID_BSP entity and for a SOLID_TRIGGER entity whose model index
+// names one. As a mover (ShapeSweep, the first entity of ShapeTouching) an entity is its shape when it has one and its
+// angles are finite, else its box; a SOLID_BSP mover is refused. A shape kept on a SOLID_NOT or SOLID_BSP entity is
+// held, unused as a target, and applies again when the solid does; a SOLID_NOT mover is still swept as its shape.
 //
 // ShapeSetBox (entity, mins, maxs): the entity's shape becomes the box mins to maxs (three floats each) in its frame.
 //   BAD_ENTITY   not a good entity
@@ -178,18 +178,21 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // surface_value 0.
 //
 // What changes for the library that asked, and only for the entities it gave a shape (KP-RFC 0002, Sections 7 and
-// 8.1): gi.trace and gi.pointcontents meet the shape; the entity's absmin and absmax are the turned shape's bounds, so
-// gi.BoxEdicts finds it by them; the lag-compensated shot (sv_antilag) moves each player back with its angles and its
-// shape; movement modules' traces (qcommon/kpmovecode.h) meet the shape on the server and in a KPNP client's
-// prediction; and KP_DRAFT_COLLISION_1's TraceEntity (kp_collision.h): an entity with a shape that is SOLID_BBOX or
-// SOLID_TRIGGER with finite angles is swept as that shape, turned in the frame above, with contents CONTENTS_MONSTER
-// and an empty surface name; a trigger's shape replaces its inline model; the result's fields are TraceEntity's, its
-// plane normal the shape's surface where the box met it. Every other entity is as kp_collision.h says. What does not
-// change: mins, maxs, size and s.solid (protocol 32's packed box comes from mins and maxs), the shape of the library's
-// own movers unless it uses ShapeSweep, and what protocol 32 clients predict. Protocol 32 clients and KPNP clients that
-// do not read the fields below predict the entity's upright box, as they predict a turned brush model, and the server's
-// answers correct them where the two differ. Advice: keep mins and maxs the shape's bounds at rest, for gi.trace's
-// movers and for the clients that predict the box.
+// 8.1):
+//  - gi.trace and gi.pointcontents meet the shape;
+//  - the entity's absmin and absmax are the turned shape's bounds, so gi.BoxEdicts finds it by them;
+//  - the lag-compensated shot (sv_antilag) moves each player back with its angles and its shape;
+//  - movement modules' traces (qcommon/kpmovecode.h) meet the shape on the server and in a KPNP client's prediction;
+//  - KP_DRAFT_COLLISION_1's TraceEntity (kp_collision.h) sweeps an entity with a shape that is SOLID_BBOX or
+//    SOLID_TRIGGER with finite angles as that shape, turned in the frame above, with contents CONTENTS_MONSTER and an
+//    empty surface name. A trigger's shape replaces its inline model. The result's fields are TraceEntity's, its plane
+//    normal the shape's surface where the box met it. Every other entity is as kp_collision.h says.
+// What does not change: mins, maxs, size and s.solid (protocol 32's packed box comes from mins and maxs), the shape of
+// the library's own movers unless it uses ShapeSweep, and what protocol 32 clients predict. Protocol 32 clients and
+// KPNP clients that do not read the fields below predict the entity's upright box, as they predict a turned brush
+// model, and the server's answers correct them where the two differ.
+// Advice: keep mins and maxs the shape's bounds at rest, for gi.trace's movers and for the clients that predict the
+// box.
 //
 // The fields, in kp.entity:
 //  - "KP_shape.kind": an integer: 1 a box, 2 a ball; any other value a receiver holds means no shape. This server
@@ -197,21 +200,23 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //  - "KP_shape.mins.x", "KP_shape.mins.y", "KP_shape.mins.z", "KP_shape.maxs.x", "KP_shape.maxs.y", "KP_shape.maxs.z":
 //    the box in units, in the entity's frame; a ball as the cube about it (its centre the cube's middle, its radius
 //    half a side). This server declares them as signed integers of encoding 1 with divisor 8, so they arrive exact.
-// This server sends a shape only for an entity that collides as it and whose s.solid is a packed box (neither 0 nor
-// 31), and kind 0 for every other; baselines carry none. A receiver holds the kind in a byte: a declaration of the
-// kind, or a value of it, that a byte cannot hold (an angle, a byte run, a value outside 0 to 255) is one a receiver
-// need not hold (KP-RFC 0003, Section 5.6), and this engine's client closes the connection for it with reason 7 (cannot
-// hold), never as a protocol error. Declared as a real, the kind is taken with its fraction dropped (toward zero: 2.0
-// and 2.9 are a ball, 1.5 a box) while that whole number lies from 0 to 255; one that is not a finite number reads as
-// 0, no shape. This engine's client takes a length declared as an integer (form 0, encoding 0, 1 or 2, any divisor) or
-// as a real not marked exact, as a real; any other declaration of a length (marked exact, an angle, an index or entity,
-// a byte run) is one it cannot hold, and it closes the connection for it with reason 7. Every value it takes that is
-// not a valid shape is "no shape" for that entity in that frame, never a protocol error: a kind other than 1 or 2, a
-// length that is not finite or lies outside -4096 to 4096, a max not above its min by 1/8 or more, a ball's cube whose
-// three sides differ. The shape is turned by the entity's angles as the class carries them; this server sends them in
-// 16 bits, at most 0.0055 degrees from its own, which moves a point of the shape by about 0.1 unit for each 1000 units
-// it lies from the entity's origin. A KPNP client that reads the fields collides its prediction and its other traces
-// with the shape.
+// What this server sends: a shape only for an entity that collides as it and whose s.solid is a packed box (neither 0
+// nor 31), and kind 0 for every other; baselines carry none. The shape is turned by the entity's angles as the class
+// carries them; this server sends them in 16 bits, at most 0.0055 degrees from its own, which moves a point of the
+// shape by about 0.1 unit for each 1000 units it lies from the entity's origin.
+// What a receiver holds:
+//  - the kind, in a byte: a declaration of the kind, or a value of it, that a byte cannot hold (an angle, a byte run, a
+//    value outside 0 to 255) is one a receiver need not hold (KP-RFC 0003, Section 5.6), and this engine's client
+//    closes the connection for it with reason 7 (cannot hold), never as a protocol error. Declared as a real, the kind
+//    is taken with its fraction dropped (toward zero: 2.0 and 2.9 are a ball, 1.5 a box) while that whole number lies
+//    from 0 to 255; one that is not a finite number reads as 0, no shape.
+//  - a length: this engine's client takes one declared as an integer (form 0, encoding 0, 1 or 2, any divisor), or as
+//    a real not marked exact, as a real; any other declaration of a length (marked exact, an angle, an index or
+//    entity, a byte run) is one it cannot hold, and it closes the connection for it with reason 7.
+// Every value this engine's client takes that is not a valid shape is "no shape" for that entity in that frame, never
+// a protocol error: a kind other than 1 or 2, a length that is not finite or lies outside -4096 to 4096, a max not
+// above its min by 1/8 or more, a ball's cube whose three sides differ.
+// A KPNP client that reads the fields collides its prediction and its other traces with the shape.
 //
 // Without the calls: the library's entities collide as their boxes, it tests a trigger's box itself, and it moves its
 // entities with gi.trace.
@@ -259,9 +264,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    angles are A exactly.
 //  - The frame, for the group's model parts and the entity's own model: KP_ENTITY_LAYOUT_FRAME_ENTITY draws the
 //    entity's frame, lerped and animated as the entity's; KP_ENTITY_LAYOUT_FRAME_FIXED draws frame, not lerped and not
-//    animated. A fixed frame the model does not have is drawn as such a frame sent by the server is. The attached
-//    models take the group's origin and angles and keep the client's own frames. A server model in a part of an entity
-//    whose model index is 255 is drawn with no animation request, whatever the rule.
+//    animated. A fixed frame the model does not have is drawn as the client draws any frame number the model lacks. The
+//    attached models take the group's origin and angles and keep the client's own frames. A server model in a part of
+//    an entity whose model index is 255 is drawn with no animation request, whatever the rule.
 //  - Precision: a client draws the pose to float rounding; it is exact only where this text says so (no turn gives A).
 //    A pitch factor other than 1 can turn the group half a turn as the direction crosses E's up axis; the clamps are
 //    the remedy. An origin or angle of the pose that is not a finite number gives the entity's pose.

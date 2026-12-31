@@ -2044,7 +2044,8 @@ trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const c
 	return CM_PlacedShapeTrace (start, end, shape, brushmask, &model);
 }
 
-// an entity's shape placed at origin in CMO_EntityAxes' frame for angles (CM_TurnIn's right is minus its left)
+// frame is CMO_EntityAxes' frame for angles at origin, its right as CM_TurnIn takes it (minus the frame's left). The
+// caller sets headnode
 static void CM_EntityFrame (const vec3_t origin, const vec3_t angles, cmplaced_t *frame)
 {
 	vec3_t	axis[3];
@@ -2085,9 +2086,9 @@ void		CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t off
 ==================
 CM_EntityReach
 
-Whether a sweep can reach an entity's shape, by bounds alone (no trigonometry): the box from start to end grown by the
-swept shape's bounds along the world's axes (a box's CMO_Body bounds, a sphere's radius) and one unit, against the ball
-about the entity's origin through the farthest corner of its mins..maxs, which holds the shape however it is turned
+Whether a sweep can come near an entity's shape, from bounds alone. However it is turned, the shape lies inside the
+ball about the entity's origin through the farthest corner of mins..maxs. The sweep lies inside the box from start to
+end grown by the swept shape's bounds along the world's axes and one unit. False when the two are apart.
 ==================
 */
 static qboolean CM_EntityReach (const vec3_t start, const vec3_t end, const cmshape_t *shape,
@@ -2130,9 +2131,9 @@ typedef struct
 ==================
 CM_BallFromBox
 
-A box swept against a ball: the same contact seen from the box, the ball's centre swept the other way (from centre -
-start to centre - end) by the sphere trace in the box's frame against the box's hull, the normal turned back and
-reversed (the mask is the entity's contents: CM_EntityShapeTrace has checked the trace's)
+A box swept against a ball, solved the other way round: the ball's centre is swept as a sphere from centre - start to
+centre - end against the box's hull in the box's frame, and the normal is turned back and reversed. The mask is the
+entity's contents: CM_EntityShapeTrace has already checked the trace's mask.
 ==================
 */
 static trace_t CM_BallFromBox (const vec3_t start, const vec3_t end, const cmobox_t *box, const cmball_t *ball)
@@ -2168,14 +2169,14 @@ static trace_t CM_BallFromBox (const vec3_t start, const vec3_t end, const cmobo
 ==================
 CM_BallClip
 
-A sphere of the radius (0: a point) swept against a ball by CMS_ClipBall, the radii summed, answered as the box trace
-answers a brush's clip (CM_ClipEnd), or its position test when start equals end
+A sphere of radius (0: a point) swept against a ball: CMS_ClipBall with the two radii summed. The answer is filled as
+the box trace fills a brush's (CM_ClipEnd); when start equals end it says only whether the sphere is inside the ball.
 ==================
 */
 static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, const cmball_t *ball)
 {
 	cmsweep_t	sweep;
-	cmsclip_t	round;
+	cmsclip_t	ball_clip;
 	cmclip_t	c = clip_none;
 	cplane_t	plane = { { 0 } };
 
@@ -2186,11 +2187,11 @@ static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, 
 	VectorCopy (end, sweep.end);
 	sweep.radius = ball->radius + radius;
 	sweep.stop = DIST_EPSILON;
-	CMS_ClipBall (&sweep, ball->centre, &round);
+	CMS_ClipBall (&sweep, ball->centre, &ball_clip);
 
 	if (start[0] == end[0] && start[1] == end[1] && start[2] == end[2])
 	{
-		if (!round.startout)
+		if (!ball_clip.startout)
 		{
 			trace_trace.startsolid = trace_trace.allsolid = true;
 			trace_trace.fraction = 0;
@@ -2199,13 +2200,13 @@ static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, 
 		return trace_trace;
 	}
 
-	c.startout = round.startout;
-	c.getout = round.getout;
-	if (round.hit)
+	c.startout = ball_clip.startout;
+	c.getout = ball_clip.getout;
+	if (ball_clip.hit)
 	{
 		c.enter = 0;
-		c.enterfrac = round.fraction;
-		CM_HullPlane (&round.plane, &plane);
+		c.enterfrac = ball_clip.fraction;
+		CM_HullPlane (&ball_clip.plane, &plane);
 		plane.dist = DotProduct (plane.normal, ball->middle) + ball->radius;
 	}
 	CM_ClipEnd (&c, &trace_trace, &plane, &nullsurface.c, CONTENTS_MONSTER);
@@ -2216,9 +2217,8 @@ static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, 
 ==================
 CM_EntityShapeSweep
 
-The sweep of CM_EntityShapeTrace once the shape can be met. A box is the box hull of mins..maxs placed in the entity's
-frame (CM_PlacedShapeTrace, which CM_TransformedShapeTrace also sweeps by, but with a box hull upright); a ball's centre
-is the middle of its cube and its radius half the cube's side. A hit's plane dist is from the entity's origin.
+The sweep of CM_EntityShapeTrace once the shape can be met. A box is the box hull of mins..maxs turned to the entity's
+frame; a ball is CM_EntityBall's. A hit's plane dist is from the entity's origin.
 ==================
 */
 static trace_t CM_EntityShapeSweep (const vec3_t start, const vec3_t end, const cmshape_t *shape,

@@ -313,7 +313,7 @@ static qboolean calls_have_shape (const fake_shapecall_t *calls, int n, const cm
 	return true;
 }
 
-static qboolean same_entity (const cmentshape_t *a, const cmentshape_t *b)
+static qboolean same_entity_shape (const cmentshape_t *a, const cmentshape_t *b)
 {
 	return a->kind == b->kind && same_vec (a->mins, b->mins) && same_vec (a->maxs, b->maxs);
 }
@@ -321,7 +321,7 @@ static qboolean same_entity (const cmentshape_t *a, const cmentshape_t *b)
 static qboolean same_call (const fake_shapecall_t *a, const fake_shapecall_t *b)
 {
 	return a->transformed == b->transformed && a->headnode == b->headnode && a->mask == b->mask
-		&& same_entity (&a->entity, &b->entity)
+		&& same_entity_shape (&a->entity, &b->entity)
 		&& a->sphere == b->sphere && same_radius (a->radius, b->radius)
 		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles)
 		&& same_vec (a->start, b->start) && same_vec (a->end, b->end)
@@ -659,8 +659,8 @@ static void check_agree (const trace_t *ts, const trace_t *tc, const fake_shapec
 	TEST_CHECK (ts->startsolid == (which == ESHAPE_INSIDE));
 }
 
-// a point and an upright box: gi.trace (SV_Trace) and the client's CL_WorldTrace, with the mover's entity left out; the
-// shape's mover is the box made upright, and the other entities are clipped as boxes on both sides
+// a point and an upright box: gi.trace (SV_Trace) against the client's CL_WorldTrace, the mover's own entity left out.
+// Each side makes one CM_EntityShapeTrace call, with the mover as an upright box; the other entities are boxes
 static void test_eshape_agree_upright (void)
 {
 	static const query_t	q = { 1, 1, 1, 1, 0, 400, 0, 1 };

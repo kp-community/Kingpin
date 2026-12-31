@@ -263,14 +263,14 @@ static qboolean SV_AntilagSameShape (const cmentshape_t *a, const cmentshape_t *
 
 /*
 ==================
-SV_AntilagShapeSkip
+SV_AntilagSkip
 
 Whether the shot leaves the player where he is: it starts inside the body of record box, or that body is the one he
 has now. When the record or the player has a shape, the start is tested against the shape exactly and the angles and
 the shape are compared too; otherwise the start is tested against the box's bounds.
 ==================
 */
-static qboolean SV_AntilagShapeSkip (edict_t *ent, lagbox_t *box, const vec3_t start)
+static qboolean SV_AntilagSkip (edict_t *ent, lagbox_t *box, const vec3_t start)
 {
 	const cmentshape_t	*now;
 	qboolean			shaped;
@@ -298,7 +298,7 @@ static qboolean SV_AntilagMove (antilag_t *lag, edict_t *ent, const vec3_t start
 		lag->unlinked = true;
 		return true;
 	}
-	if (SV_AntilagShapeSkip (ent, &box, start))
+	if (SV_AntilagSkip (ent, &box, start))
 		return false;
 	SV_AntilagTake (ent, SV_AntilagNow (), &lag->now);
 	SV_AntilagPut (ent, &box);

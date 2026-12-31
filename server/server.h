@@ -791,8 +791,9 @@ extern const cmshape_t	sv_point;	// a shape of no size, for a position test agai
 // (sv_world.c)
 void SV_EntityShapesClear (void);		// no entity has a shape (SV_ClearWorld: a level starts, a game is loaded)
 void SV_EntityShapeDrop (int number);	// entity number (0 to MAX_EDICTS - 1) has no shape
-void SV_SetEntityShape (int number, const cmentshape_t *shape);	// a checked record; kind NONE clears; no relink
-// the stored record (kind NONE for none, and outside 0 to MAX_EDICTS - 1)
+// stores a record the caller has checked (kind NONE: the entity has no shape); the entity is not linked again
+void SV_SetEntityShape (int number, const cmentshape_t *shape);
+// entity number's stored record; kind NONE when it has none or number is outside 0 to MAX_EDICTS - 1
 const cmentshape_t *SV_EntityShapeRecord (int number);
 // what ent collides as when hit: its shape when it has one, is SOLID_BBOX or SOLID_TRIGGER and its angles are finite;
 // NULL for its box or model

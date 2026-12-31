@@ -23,7 +23,7 @@ See the GNU General Public License for more details.
 #include "../../game/kp_ext.h"
 
 game_export_t			*ge;
-static qboolean			game_running;		// SV_GameLoaded
+static qboolean			game_running;		// what SV_GameLoaded answers while ge is set
 
 qboolean SV_GameLoaded (void)
 {
@@ -223,7 +223,8 @@ static void test_reload (void)
 	TEST_CHECK (module_get (registered) != NULL);
 }
 
-// an entity a call may name: from 1 to num_edicts - 1, below MAX_EDICTS, in use, while a game runs; its edict
+// SV_LibraryEntity gives the edict of an entity a call may name (1 to num_edicts - 1, below MAX_EDICTS, in use, while
+// a game runs) and NULL for any other
 static void test_library_entity (void)
 {
 	static game_export_t	game;

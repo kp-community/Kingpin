@@ -230,8 +230,8 @@ static const badmember_t	bad_members[] =
 	{ offsetof (kp_entity_layout_group_t, frame), false, 0, 65536 }
 };
 
-// BAD_VALUE: the count, NULL groups, and each member's rule, in the first group and in the last of ten (so every member
-// reaches the rule as the library gave it); parts two groups name; all before the budget is asked
+// BAD_VALUE for a bad count, NULL groups, a member its rule refuses (in the first group and in the last of ten) and a
+// part two groups name; the budget is not asked for any of them
 static void test_bad_value (void)
 {
 	kp_entity_layout_group_t	g[KP_ENTITY_LAYOUT_GROUPS + 1];
@@ -267,8 +267,8 @@ static void test_bad_value (void)
 	CheckLayout (1, g, KP_ENTITY_LAYOUT_GROUPS);
 }
 
-// the budget, last: asked with the resource tables as they are (sizes NULL), the layouts' table's entries and bytes
-// with this layout in place of what it held
+// NO_ROOM is checked last. The budget is asked with sizes NULL (the resource tables as they are) and with the layouts'
+// table as this call would leave it: its entries, and its bytes with this layout in place of what the number held
 static void test_no_room (void)
 {
 	kp_entity_layout_group_t	g[2] = { Group (1), Group (2) };

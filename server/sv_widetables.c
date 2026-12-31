@@ -300,8 +300,8 @@ qboolean SV_WideTablesAsked (void)
 	return SV_ExtensionRequested (KP_TABLES_DRAFT1);
 }
 
-// the bytes of every table value the level holds now: each configuration string (the status bar's run on through the
-// strings after it) and each entry past the classic sizes
+// the bytes of every table value the level holds now: each configuration string (one that fills its slot, as the
+// status bar's do, counts MAX_QPATH) and each entry past the classic sizes
 static int64_t WT_ValueBytes (void)
 {
 	const char	*end;

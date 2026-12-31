@@ -100,17 +100,17 @@ int32_t KP_EXT_CALL SV_ShapeClear (int32_t entity)
 
 int32_t KP_EXT_CALL SV_ShapeTouching (int32_t entity, int32_t other, int32_t *touching)
 {
-	edict_t	*ent = SV_LibraryEntity (entity), *oth = SV_LibraryEntity (other);
+	edict_t	*ent = SV_LibraryEntity (entity), *other_ent = SV_LibraryEntity (other);
 
 	if (touching)
 		*touching = 0;
-	if (!ent || !oth || other == entity)
+	if (!ent || !other_ent || other == entity)
 		return KP_ENTITY_BAD_ENTITY;
 	if (!touching)
 		return KP_ENTITY_BAD_VALUE;
 	if (ent->solid == SOLID_BSP)
 		return KP_ENTITY_BAD_SOLID;
-	*touching = SV_EntitiesTouch (ent, oth) ? 1 : 0;
+	*touching = SV_EntitiesTouch (ent, other_ent) ? 1 : 0;
 	return KP_ENTITY_OK;
 }
 

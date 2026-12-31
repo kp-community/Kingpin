@@ -561,7 +561,7 @@ static entity_state_t *CL_FrameState (frame_t *frame, const cmentshape_t *shape)
 	return state;
 }
 
-// some data changes will force no lerping
+// whether the entity's new state cannot be lerped to from the one it has: another model, a jump, a teleport
 static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state)
 {
 	return state->modelindex != ent->current.modelindex
@@ -1988,7 +1988,7 @@ static struct
 	const partgroup_t	*groups;				// the entity's part layout: count groups, 0 none
 	int					count;
 	grouppose_t			poses[PL_MAX_GROUPS];	// each group's pose
-	qboolean			custom;					// a custom player: its own models no group holds take own
+	qboolean			custom;					// a custom player: its own models that no group holds are drawn at own
 	grouppose_t			own;					// the client's own turn of a custom player's own models
 	int					shell_part;				// the scene part of the last model CL_AddLaidOut submitted
 	qboolean			empty;					// nothing is laid out: every model at the entity's pose
@@ -2025,12 +2025,9 @@ static int CL_PartGroup (int part)
 ===============
 CL_PartPose
 
-out is ent laid out as scene part part (CL_PartDrawBegin): moved by its group's shift (the old origin with it) and
-turned to its angles; a model part or the entity's own model also takes the group's frame rule, an attached model
-keeps its frames, and the shell takes the pose and the frame rule of the model it covers. A part no group holds is
-drawn as without a layout: by site, a server model in a custom player's part at the entity's pose and its first frame
-(the entity's frame numbers are its player model's, which a server model need not have), a custom player's own
-models at the client's own turn, any other model at the entity's pose.
+out is ent laid out as scene part part (CL_PartDrawBegin): moved and turned to its group's pose, with the group's frame
+rule unless it is an attached model. A part no group holds keeps the entity's pose, or takes the client's own turn on a
+custom player; a server model in a custom player's part (site PART_SITE_SERVER) is drawn at its first frame.
 ===============
 */
 static void CL_PartPose (const entity_t *ent, int part, int site, entity_t *out)
@@ -2040,7 +2037,7 @@ static void CL_PartPose (const entity_t *ent, int part, int site, entity_t *out)
 
 	*out = *ent;
 	if (part == KP_SCENE_PART_SHELL)
-		part = cl_partdraw.shell_part;
+		part = cl_partdraw.shell_part;	// the shell is laid out as the model it covers
 	g = CL_PartGroup (part);
 	if (g >= 0)
 	{
@@ -2053,7 +2050,7 @@ static void CL_PartPose (const entity_t *ent, int part, int site, entity_t *out)
 		}
 	}
 	else if (site == PART_SITE_SERVER)
-	{
+	{	// the entity's frame numbers are its player model's, which a server model need not have
 		out->frame = out->oldframe = 0;
 		out->backlerp = 0;
 	}
@@ -2158,23 +2155,22 @@ static unsigned CL_AddPlayerModel (entity_t *ent, const entity_state_t *s1, int 
 ===============
 CL_AddMoneyBag
 
-RAFAEL: the money bag some players carry on their back (RF2_MONEYBAG), drawn from ent laid out as an attached model
-(CL_PartPose), at its first frame and pitched 30 degrees more: its offset turns with that pose's angles when they
-turned by the direction, else with the entity's angles (s1->angles). ent is left for the models drawn after it with
-the entity's frame and skin number.
+RAFAEL: the money bag some players carry on their back (RF2_MONEYBAG): ent laid out as an attached model (CL_PartPose),
+at its first frame, pitched 30 degrees more and set back by an offset. The offset turns with the pose's angles when the
+direction turned them, else with the entity's. ent is left with the entity's frame and skin number.
 ===============
 */
 static void CL_AddMoneyBag (entity_t *ent, const entity_state_t *s1)
 {
 	entity_t	bag;
-	const float	*by = s1->angles;
+	const float	*offset_angles = s1->angles;
 	vec3_t		turn, f, rt, u, v;
 	int			g = CL_PartGroup (KP_SCENE_PART_ATTACHED);
 
 	CL_PartPose (ent, KP_SCENE_PART_ATTACHED, PART_SITE_OWN, &bag);
 	if (g >= 0 ? cl_partdraw.poses[g].turned : cl_partdraw.custom && cl_partdraw.own.turned)
-		by = bag.angles;
-	VectorCopy (by, turn);
+		offset_angles = bag.angles;
+	VectorCopy (offset_angles, turn);
 	bag.model = cl_mod_money;
 	bag.skinnum = 0;
 	bag.frame = 0;
@@ -2191,8 +2187,8 @@ static void CL_AddMoneyBag (entity_t *ent, const entity_state_t *s1)
 	ent->frame = s1->frame;
 	ent->skinnum = s1->skinnum;
 	if (cl_partdraw.empty)
-	{	// nothing is laid out: the origin and the pitch are left with the bag's offset and its 30 degrees added and
-		// taken away again, which does not always give the same bits back
+	{	// nothing is laid out: ent's origin and pitch take the bag's offset and its 30 degrees added and subtracted
+		// again, as the original game draws the bag, so the models drawn after it are placed with the same rounding
 		VectorSubtract (bag.origin, v, ent->origin);
 		VectorSubtract (bag.oldorigin, v, ent->oldorigin);
 		ent->angles[0] = bag.angles[0] - 30;

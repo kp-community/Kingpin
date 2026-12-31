@@ -60,10 +60,10 @@ typedef struct
 } partlayout_t;
 
 // whether count groups obey LayoutDefine's rules for its groups (game/kp_entity.h); false for a count outside 1 to
-// PL_MAX_GROUPS. groups is not NULL: the caller checks that, and LayoutDefine's count 0
+// PL_MAX_GROUPS. The caller checks that groups is not NULL, and handles LayoutDefine's count 0 itself
 qboolean	PL_GroupsValid (const partgroup_t *groups, int count);
-// the layout's text into text (size bytes, ending 0): PL_GROUP_TEXT digits a group; its length, or 0 when it does not
-// fit. The groups are valid (PL_GroupsValid)
+// writes the layout's text into text (size bytes, ending 0), PL_GROUP_TEXT digits a group. Returns its length, or 0
+// when it does not fit. The caller passes groups that PL_GroupsValid accepts
 int			PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
 // the groups of a text of n bytes: their count (1 to PL_MAX_GROUPS), or 0 for any text that is not a valid layout's
 // (the empty text included); groups is written only when it answers above 0

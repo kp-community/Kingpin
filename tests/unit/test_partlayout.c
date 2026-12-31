@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 // unit tests of an entity's part layout as the engine keeps it (qcommon/partlayout.c, game/kp_entity.h): the rule
 // both sides check a layout's groups by, and the layout's text in a KPNP table entry. The header is included alone: it
-// compiles with nothing but game/q_shared.h.
+// compiles with nothing but the headers it includes itself.
 //
 // Partitions (function, partition, case):
 //
@@ -63,7 +63,7 @@ static void Open (partgroup_t *g)
 	g->pitch_max = 90;
 }
 
-static qboolean One (const partgroup_t *g)
+static qboolean ValidAlone (const partgroup_t *g)
 {
 	return PL_GroupsValid (g, 1);
 }
@@ -92,19 +92,19 @@ static void test_masks (void)
 	int			bit;
 
 	Open (&g);
-	TEST_CHECK (One (&g));
+	TEST_CHECK (ValidAlone (&g));
 	g.parts = 0;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	g.parts = 1u << PL_PART_BITS;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	g.parts = PL_PART_ALL | 1u << PL_PART_BITS;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	g.parts = 1u << 31;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	for (bit = 0; bit < PL_PART_BITS; bit++)
 	{
 		g.parts = 1u << bit;
-		TEST_CHECK_ (One (&g), "bit %d", bit);
+		TEST_CHECK_ (ValidAlone (&g), "bit %d", bit);
 	}
 	TEST_CHECK (PL_PART_MODEL == 1u << 8 && PL_PART_ATTACHED == 1u << 9 && PL_PART_ALL == 0x3ffu);
 }
@@ -133,27 +133,27 @@ static void test_unsigned (void)
 
 	Open (&g);
 	g.turn = PL_TURN_ENTITY;
-	TEST_CHECK (One (&g));
+	TEST_CHECK (ValidAlone (&g));
 	g.turn = 2;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	g.turn = UINT_MAX;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	Open (&g);
 	g.frame_rule = PL_FRAME_FIXED;
-	TEST_CHECK (One (&g));
+	TEST_CHECK (ValidAlone (&g));
 	g.frame_rule = 2;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	g.frame_rule = UINT_MAX;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	Open (&g);
 	g.frame = PL_MAX_FRAME;
-	TEST_CHECK (One (&g));
+	TEST_CHECK (ValidAlone (&g));
 	g.frame = PL_MAX_FRAME + 1;
-	TEST_CHECK (!One (&g));			// with the entity's frame rule too
+	TEST_CHECK (!ValidAlone (&g));			// with the entity's frame rule too
 	g.frame_rule = PL_FRAME_FIXED;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	g.frame = UINT_MAX;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 }
 
 // each real of a group, where it lies in the record, and its range
@@ -185,7 +185,7 @@ static qboolean RealTaken (size_t r, float v)
 
 	Open (&g);
 	memcpy ((byte *)&g + reals[r].offset, &v, sizeof(v));
-	return One (&g);
+	return ValidAlone (&g);
 }
 
 // both ends taken (an open clamp's min at its max, or its max at its min, is a clamp of no width), one float past
@@ -211,13 +211,13 @@ static void test_clamps (void)
 	Open (&g);
 	g.yaw_min = g.yaw_max = 30;
 	g.pitch_min = g.pitch_max = -10;
-	TEST_CHECK (One (&g));
+	TEST_CHECK (ValidAlone (&g));
 	g.yaw_min = nextafterf (30, INFINITY);
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 	Open (&g);
 	g.pitch_min = 10;
 	g.pitch_max = -10;
-	TEST_CHECK (!One (&g));
+	TEST_CHECK (!ValidAlone (&g));
 }
 
 // ---- the text ----
@@ -275,7 +275,7 @@ static void test_text_known (void)
 	VectorSet (g.offset, 8, 0, -4);
 	g.frame_rule = PL_FRAME_FIXED;
 	g.frame = 65534;
-	TEST_ASSERT (One (&g));
+	TEST_ASSERT (ValidAlone (&g));
 	TEST_CHECK (PL_LayoutText (&g, 1, text, sizeof(text)) == PL_GROUP_TEXT);
 	TEST_CHECK (!memcmp (text, want, sizeof(want)));
 	TEST_MSG ("text %s", text);
@@ -285,7 +285,7 @@ static void test_text_known (void)
 
 static uint32_t	rng_state;
 
-static uint32_t Next (void)
+static uint32_t NextRandom (void)
 {
 	rng_state ^= rng_state << 13;
 	rng_state ^= rng_state >> 17;
@@ -293,20 +293,20 @@ static uint32_t Next (void)
 	return rng_state;
 }
 
-// a real from -bound to bound by its bits: one in four from the edge values (both zeros, the smallest and largest denormals, the ends), the
-// rest any bits that lie in the range
+// a real from -bound to bound, picked by its bits: one time in four an edge value (either zero, the smallest or
+// largest denormal of either sign, either end of the range), else any bits that give a value in the range
 static float RandomReal (float bound)
 {
 	static const uint32_t	tiny[] = { 0x00000000, 0x80000000, 0x00000001, 0x80000001, 0x007fffff, 0x807fffff };
 	const float				edges[] = { Bits (tiny[0]), Bits (tiny[1]), Bits (tiny[2]), Bits (tiny[3]),
 								Bits (tiny[4]), Bits (tiny[5]), -bound, bound };
-	uint32_t				pick = Next ();
+	uint32_t				pick = NextRandom ();
 	float					v;
 
 	if (pick % 4 == 0)
 		return edges[(pick >> 2) % (sizeof(edges) / sizeof(edges[0]))];
 	do
-		v = Bits (Next ());
+		v = Bits (NextRandom ());
 	while (!isfinite (v) || v < -bound || v > bound);
 	return v;
 }
@@ -327,10 +327,10 @@ static void RandomLayout (partgroup_t *groups, int count)
 	int		i, j, t;
 
 	for (i = 0; i < PL_PART_BITS; i++)
-		owner[i] = i < count ? i : (int)(Next () % (uint32_t)(count + 1)) - 1;	// -1: in no group
+		owner[i] = i < count ? i : (int)(NextRandom () % (uint32_t)(count + 1)) - 1;	// -1: in no group
 	for (i = PL_PART_BITS - 1; i > 0; i--)
 	{
-		j = (int)(Next () % (uint32_t)(i + 1));
+		j = (int)(NextRandom () % (uint32_t)(i + 1));
 		t = owner[i];
 		owner[i] = owner[j];
 		owner[j] = t;
@@ -341,7 +341,7 @@ static void RandomLayout (partgroup_t *groups, int count)
 		for (j = 0; j < PL_PART_BITS; j++)
 			if (owner[j] == i)
 				groups[i].parts |= 1u << j;
-		groups[i].turn = Next () % 2;
+		groups[i].turn = NextRandom () % 2;
 		groups[i].yaw_factor = RandomReal (PL_MAX_FACTOR);
 		groups[i].pitch_factor = RandomReal (PL_MAX_FACTOR);
 		RandomClamp (&groups[i].yaw_min, &groups[i].yaw_max, 180);
@@ -351,8 +351,8 @@ static void RandomLayout (partgroup_t *groups, int count)
 			groups[i].pivot[j] = RandomReal (PL_MAX_LENGTH);
 			groups[i].offset[j] = RandomReal (PL_MAX_LENGTH);
 		}
-		groups[i].frame_rule = Next () % 2;
-		groups[i].frame = Next () % (PL_MAX_FRAME + 1);
+		groups[i].frame_rule = NextRandom () % 2;
+		groups[i].frame = NextRandom () % (PL_MAX_FRAME + 1);
 	}
 }
 
@@ -390,7 +390,7 @@ static void test_round_trip (void)
 	}
 }
 
-// count groups, the first parts 0 to count - 1 one each, the rest open
+// count groups: group i holds part i alone and is otherwise open
 static void Simple (partgroup_t *groups, int count)
 {
 	int		i;
@@ -424,32 +424,32 @@ static void test_text_short (void)
 }
 
 // a layout's text, set aside to change a byte or a word of, and the groups the parser must leave alone
-static char			ptext[PL_TEXT_MAX + PL_GROUP_TEXT + 1];
-static partgroup_t	pgroups[PL_MAX_GROUPS];
+static char			parse_text[PL_TEXT_MAX + PL_GROUP_TEXT + 1];
+static partgroup_t	parse_groups[PL_MAX_GROUPS];
 
-// ptext of count simple groups and its length
+// parse_text of count simple groups and its length
 static int SimpleText (int count)
 {
 	partgroup_t	groups[PL_MAX_GROUPS];
 
 	Simple (groups, count);
-	return PL_LayoutText (groups, count, ptext, sizeof(ptext));
+	return PL_LayoutText (groups, count, parse_text, sizeof(parse_text));
 }
 
-// PL_ParseLayout of n bytes of ptext refused, groups untouched
+// PL_ParseLayout of n bytes of parse_text refused, groups untouched
 static qboolean Refused (size_t n)
 {
 	partgroup_t	before[PL_MAX_GROUPS];
 
-	memset (pgroups, 0x5a, sizeof(pgroups));
-	memcpy (before, pgroups, sizeof(before));
-	return !PL_ParseLayout (ptext, n, pgroups) && SameBits (before, pgroups, PL_MAX_GROUPS);
+	memset (parse_groups, 0x5a, sizeof(parse_groups));
+	memcpy (before, parse_groups, sizeof(before));
+	return !PL_ParseLayout (parse_text, n, parse_groups) && SameBits (before, parse_groups, PL_MAX_GROUPS);
 }
 
-// group g's word w of ptext set to word
+// group g's word w of parse_text set to word
 static void SetWord (int g, int w, uint32_t word)
 {
-	char	*out = ptext + g * PL_GROUP_TEXT + w * WORD_TEXT;
+	char	*out = parse_text + g * PL_GROUP_TEXT + w * WORD_TEXT;
 	int		i;
 
 	for (i = WORD_TEXT - 1; i >= 0; i--, word >>= 4)
@@ -463,26 +463,27 @@ static void test_parse_lengths (void)
 	int			n;
 
 	n = SimpleText (2);
-	TEST_CHECK (PL_ParseLayout (ptext, (size_t)n, pgroups) == 2);
+	TEST_CHECK (PL_ParseLayout (parse_text, (size_t)n, parse_groups) == 2);
 	TEST_CHECK (Refused (0));
 	TEST_CHECK (Refused (PL_GROUP_TEXT - 1));
 	TEST_CHECK (Refused (PL_GROUP_TEXT + 1));
-	TEST_CHECK (PL_ParseLayout (ptext, PL_GROUP_TEXT, pgroups) == 1);	// the first n bytes only
+	TEST_CHECK (PL_ParseLayout (parse_text, PL_GROUP_TEXT, parse_groups) == 1);	// the first n bytes only
 
 	// eleven groups' text, each group valid alone
 	Simple (groups, PL_MAX_GROUPS);
 	groups[PL_MAX_GROUPS] = groups[0];
-	TEST_ASSERT (PL_LayoutText (groups, PL_MAX_GROUPS, ptext, sizeof(ptext)) == PL_TEXT_MAX);
-	TEST_ASSERT (PL_LayoutText (groups + PL_MAX_GROUPS, 1, ptext + PL_TEXT_MAX, PL_GROUP_TEXT + 1) == PL_GROUP_TEXT);
-	TEST_CHECK (PL_ParseLayout (ptext, PL_TEXT_MAX, pgroups) == PL_MAX_GROUPS);
+	TEST_ASSERT (PL_LayoutText (groups, PL_MAX_GROUPS, parse_text, sizeof(parse_text)) == PL_TEXT_MAX);
+	TEST_ASSERT (PL_LayoutText (groups + PL_MAX_GROUPS, 1, parse_text + PL_TEXT_MAX, PL_GROUP_TEXT + 1)
+		== PL_GROUP_TEXT);
+	TEST_CHECK (PL_ParseLayout (parse_text, PL_TEXT_MAX, parse_groups) == PL_MAX_GROUPS);
 	TEST_CHECK (Refused (PL_TEXT_MAX + PL_GROUP_TEXT));
 
 	// a text with no 0 after it, in a block of its own size
 	n = SimpleText (1);
 	exact = malloc ((size_t)n);
 	TEST_ASSERT (exact != NULL);
-	memcpy (exact, ptext, (size_t)n);
-	TEST_CHECK (PL_ParseLayout (exact, (size_t)n, pgroups) == 1);
+	memcpy (exact, parse_text, (size_t)n);
+	TEST_CHECK (PL_ParseLayout (exact, (size_t)n, parse_groups) == 1);
 	free (exact);
 }
 
@@ -496,11 +497,11 @@ static void test_parse_bytes (void)
 	{
 		n = SimpleText (2);
 		SetWord (1, 15, 0xa);		// the second group's frame, its last digit 'a'
-		TEST_ASSERT (PL_ParseLayout (ptext, (size_t)n, pgroups) == 2);
-		ptext[n - 1] = bad[b];
+		TEST_ASSERT (PL_ParseLayout (parse_text, (size_t)n, parse_groups) == 2);
+		parse_text[n - 1] = bad[b];
 		TEST_CHECK_ (Refused ((size_t)n), "byte 0x%02x last", (unsigned char)bad[b]);
 		SimpleText (2);
-		ptext[3] = bad[b];			// a '0' of the first group's parts
+		parse_text[3] = bad[b];			// a '0' of the first group's parts
 		TEST_CHECK_ (Refused ((size_t)n), "byte 0x%02x fourth", (unsigned char)bad[b]);
 	}
 }
@@ -541,7 +542,7 @@ static void test_parse_unsigned (void)
 	{
 		n = SimpleText (2);
 		SetWord (1, cases[c].w, cases[c].good);
-		TEST_CHECK_ (PL_ParseLayout (ptext, (size_t)n, pgroups) == 2, "word %d, %u", cases[c].w,
+		TEST_CHECK_ (PL_ParseLayout (parse_text, (size_t)n, parse_groups) == 2, "word %d, %u", cases[c].w,
 			(unsigned)cases[c].good);
 		SetWord (1, cases[c].w, cases[c].bad);
 		TEST_CHECK_ (Refused ((size_t)n), "word %d, %u", cases[c].w, (unsigned)cases[c].bad);
@@ -560,7 +561,7 @@ static void test_parse_rules (void)
 	SetWord (1, 0, 1u << PL_PART_BITS);
 	TEST_CHECK (Refused ((size_t)n));
 	SetWord (1, 0, PL_PART_ATTACHED);
-	TEST_CHECK (PL_ParseLayout (ptext, (size_t)n, pgroups) == 2);
+	TEST_CHECK (PL_ParseLayout (parse_text, (size_t)n, parse_groups) == 2);
 
 	SimpleText (2);
 	SetWord (1, 2, 0x41880000);		// a yaw factor of 17
@@ -570,7 +571,7 @@ static void test_parse_rules (void)
 	SetWord (1, 5, 0x00000000);
 	TEST_CHECK (Refused ((size_t)n));
 	SetWord (1, 5, 0x41200000);		// a max of 10 too
-	TEST_CHECK (PL_ParseLayout (ptext, (size_t)n, pgroups) == 2);
+	TEST_CHECK (PL_ParseLayout (parse_text, (size_t)n, parse_groups) == 2);
 }
 
 TEST_LIST = {

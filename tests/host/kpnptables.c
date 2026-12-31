@@ -130,7 +130,7 @@ static const struct kpnp_class_desc *DirectionReals (const struct kpnp_class_des
 }
 
 static qboolean	dir_real;		// the level's classes were declared with the direction as reals
-static int		shape_real;		// host_kpnp_shapereal when the level's classes were declared: 1 the lengths as reals, 2 the kind
+static int		shape_real;		// host_kpnp_shapereal when the level's classes were declared
 
 // KP_shape.kind read from the row's alpha, a float KPNP does not send, in place of its byte (no entity of that scene
 // has an alpha)
@@ -294,14 +294,15 @@ kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_row
 int __real_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
 int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
 
-// the words of a group's text, as PL_LayoutText writes them (eight digits each)
+// a group's text as PL_LayoutText writes it, eight digits a word: LT_WORD is word n's offset, the five names after it
+// are word numbers
 #define	LT_WORD(n)			((n) * 8)
 #define	LT_TURN				1
 #define	LT_YAW_FACTOR		2
 #define	LT_YAW_MIN			4
 #define	LT_YAW_MAX			5
 #define	LT_FRAME_RULE		14
-#define	LT_HOSTILE_KINDS	8
+#define	LT_HOSTILE_KINDS	8		// the faults host_kpnp_layout makes, one for each fixed frame from 1
 
 // word n of the text becomes the eight digits of value
 static void LayoutWord (char *text, int n, const char *value)
@@ -309,8 +310,7 @@ static void LayoutWord (char *text, int n, const char *value)
 	memcpy (text + LT_WORD (n), value, 8);
 }
 
-// the text of a layout of one group (length bytes in text, which has room for size) as hostile kind makes it; its
-// length
+// makes the layout text (length bytes, in a buffer of size bytes) faulty in the way kind names; returns its new length
 static int LayoutHostile (char *text, int length, size_t size, int kind)
 {
 	int		i;

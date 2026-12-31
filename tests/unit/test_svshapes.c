@@ -21,11 +21,11 @@ See the GNU General Public License for more details.
 //
 //   the store            set, kind none clears, numbers outside the store, clear all           store_set_and_clear
 //   Drop                 the entity's shape lost, the others' kept; one without a shape: none  store_drop
-//   the target rule      SOLID_BBOX, SOLID_TRIGGER: the shape; SOLID_BSP, SOLID_NOT, not in use,   target_rule
+//   when a shape applies SOLID_BBOX, SOLID_TRIGGER: the shape; SOLID_BSP, SOLID_NOT, not in use,   shape_applies
 //                        an angle NaN or infinite: none, the record kept
-//   linking              every solid kind without a shape: the base's abs box and packed solid    link_without_shapes
+//   linking              every solid kind without a shape: its box's abs box and packed solid      link_without_shapes
 //                        a shape: its bounds (BBOX, TRIGGER); held unused (BSP, NOT, NaN angle)    link_with_shape
-//   clipping             without shapes: the base's calls (a box unturned, a brush model turned)  clip_without_shapes
+//   clipping             without shapes: the hull's calls (a box unturned, a brush model turned)   clip_without_shapes
 //                        a shape: CM_EntityShapeTrace with the sphere, the box upright, the point  clip_with_shapes
 //   point contents       without a shape the hull's; a shape: a position test of the point         point_contents
 //   the touch hull       a trigger's inline model or box, others SV_HullForEntity's (unchanged)    touch_hull
@@ -33,7 +33,7 @@ See the GNU General Public License for more details.
 //                        trigger; a shaped mover (box, ball) and a shaped other                    touching_shapes
 //   Sweep                no shape and NaN angles: SV_Trace's answer; a box: its axes, the pass      sweep
 //                        entity and its own; a ball: from its centre, endpos back to the origin
-//   lag compensation     no shapes: as the base (a turned player is not moved, a start inside the  antilag_without_shapes
+//   lag compensation     no shapes: by the box (a turned player is not moved, a start inside the antilag_without_shapes
 //                        box is not rewound); a shape: a changed angle or shape alone moves him,    antilag_with_shapes
 //                        put back with angles and shape, the hit carried by the offset; the start
 //                        tested exactly against the rewound shape, both ways                       antilag_start_inside
@@ -265,7 +265,7 @@ static void test_store_drop (void)
 	TEST_CHECK (SV_EntityShape (ent) == NULL);
 }
 
-static void test_target_rule (void)
+static void test_shape_applies (void)
 {
 	static const solid_t	solids[] = {SOLID_NOT, SOLID_TRIGGER, SOLID_BBOX, SOLID_BSP};
 	static const qboolean	shaped[] = {false, true, true, false};
@@ -307,7 +307,7 @@ static void test_target_rule (void)
 
 // ---- linking ----
 
-// the abs box and the packed solid SV_LinkEdict gave every solid kind before shapes, written out
+// without a shape SV_LinkEdict gives each solid kind the abs box and packed solid written out here
 static void test_link_without_shapes (void)
 {
 	static const struct
@@ -746,7 +746,7 @@ static edict_t *antilag_world (const pose_t *then, const pose_t *now)
 	return target;
 }
 
-// the shooter's shot from start along x to 300; moved: the target was moved for it (linked again twice)
+// the shooter's shot from (x, y, 0) along x to x 300; moved is set when the target was rewound for it (linked twice)
 static trace_t shoot (float x, float y, qboolean *moved)
 {
 	vec3_t	start = {0, 0, 0}, end = {300, 0, 0};
@@ -913,7 +913,7 @@ TEST_LIST =
 	{ "record_outside", test_record_outside },
 	{ "store_set_and_clear", test_store_set_and_clear },
 	{ "store_drop", test_store_drop },
-	{ "target_rule", test_target_rule },
+	{ "shape_applies", test_shape_applies },
 	{ "link_without_shapes", test_link_without_shapes },
 	{ "link_with_shape", test_link_with_shape },
 	{ "clip_without_shapes", test_clip_without_shapes },

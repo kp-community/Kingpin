@@ -832,11 +832,9 @@ static inline qboolean CM_EntityShapeApplies (const cmentshape_t *entity, const 
 	return entity->kind != CM_ENTSHAPE_NONE && isfinite (angles[0]) && isfinite (angles[1]) && isfinite (angles[2]);
 }
 
-// the shape swept from start to end (a box or a radius of no size is a point) against an entity's own shape (BOX or
-// BALL) at origin, turned by angles (CMO_EntityAxes): CM_ShapeTrace's answer for it, contents CONTENTS_MONSTER (nothing
-// when brushmask lacks it), the plane the entity's surface where the shape meets it (dist from origin, as an entity
-// box's; its type and sign bits set as a map plane's are, so a turned face's or a ball's normal is non-axial), a
-// position test when start equals end
+// CM_ShapeTrace's answer for the shape swept from start to end against an entity's own shape (BOX or BALL) at origin,
+// turned by angles (CMO_EntityAxes). Its contents are CONTENTS_MONSTER, so a brushmask without that bit hits nothing.
+// The plane is the entity's surface at the contact: dist from origin, type and sign bits as a map plane's
 trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
 						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask);
 // a ball shape turned by angles: offset is its centre (the middle of mins..maxs) from the entity's origin, radius half

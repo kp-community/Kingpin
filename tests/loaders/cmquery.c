@@ -341,8 +341,8 @@ static void SphereTrace (qboolean transformed)
 	TraceAnswer (transformed ? "tstrace" : "strace", &tr);
 }
 
-// the mover's words of an entity trace (point, box MINS MAXS, obox MINS MAXS A0 A1 A2, sphere R) into shape (a box's
-// into box): how many words it takes
+// reads an entity trace's mover (point, box MINS MAXS, obox MINS MAXS A0 A1 A2 or sphere R) from w into shape, a box's
+// geometry into box; returns the number of words read
 static int Mover (char **w, int n, cmshape_t *shape, cmobox_t *box)
 {
 	vec3_t	mins, maxs;

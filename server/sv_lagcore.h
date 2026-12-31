@@ -30,7 +30,7 @@ typedef struct
 	int				time;			// sv.time of the frame; 0: none (empty, or a break: no shot reaches back past it)
 	vec3_t			origin, mins, maxs;
 	vec3_t			angles;			// the entity's angles (lerped the short way round)
-	cmentshape_t	shape;			// its shape (the earlier record's between two)
+	cmentshape_t	shape;			// its shape; between two records, the earlier one's
 } lagbox_t;
 
 typedef struct

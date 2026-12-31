@@ -259,8 +259,8 @@ def f32v(v: Vec) -> tuple[float, float, float]:
 
 
 def toward(s: Shape, local: Vec, out: Vec, *, back: float = 80, past: float = 4) -> tuple[Vec, Vec]:
-    """a sweep at the shape's point local (in its frame) from back units out along the frame's direction out to past
-    units beyond it, in floats"""
+    """a sweep aimed at the shape's point local (in its frame): it starts back units from the point along the frame's
+    direction out and ends past units beyond the point, both ends rounded to floats"""
     p = s.at(local)
     d = oracle.unit(s.to_world(out)) or (1.0, 0.0, 0.0)
     return f32v([p[k] + back * d[k] for k in range(3)]), f32v([p[k] - past * d[k] for k in range(3)])

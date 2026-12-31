@@ -38,8 +38,7 @@ static qboolean PL_ClampValid (float min, float max, float bound)
 	return PL_Within (min, bound) && PL_Within (max, bound) && min <= max;
 }
 
-// one group's values, its mask apart: the turn, the frame rule and the frame at or below their largest, the factors,
-// clamps, pivot and offset finite and within their bounds
+// whether one group's values other than its mask lie within LayoutDefine's ranges (game/kp_entity.h)
 static qboolean PL_GroupValues (const partgroup_t *g)
 {
 	int		i;

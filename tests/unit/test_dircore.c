@@ -128,7 +128,7 @@ static double Clamp (double v, double min, double max)
 	return v < min ? min : v > max ? max : v;
 }
 
-// the pose by game/kp_entity.h's words, in doubles: the group's frame and its shift
+// the pose by the rules of game/kp_entity.h, in doubles: the group's frame and its shift
 static void ReferencePose (const vec3_t angles, float scale, const float dir[2], const partgroup_t *g, mat3_t frame,
 	double shift[3])
 {
@@ -142,8 +142,9 @@ static void ReferencePose (const vec3_t angles, float scale, const float dir[2],
 	{
 		ModelFrame (dir[PITCH], dir[YAW], 0, local);
 		Column (local, 0, d);
+		// the direction along the entity's axes
 		for (i=0 ; i<3 ; i++)
-			e[i] = entity[0][i] * d[0] + entity[1][i] * d[1] + entity[2][i] * d[2];	// d along E's axes
+			e[i] = entity[0][i] * d[0] + entity[1][i] * d[1] + entity[2][i] * d[2];
 		p = -atan2 (e[2], sqrt (e[0] * e[0] + e[1] * e[1])) * 180 / M_PI;
 		if (e[0] * e[0] + e[1] * e[1] < 1e-6)
 			y = Wrap ((double)dir[YAW] - angles[YAW]);
@@ -247,9 +248,9 @@ static void test_lerp_through_180 (void)
 	TEST_MSG ("yaw %g", out[YAW]);
 }
 
-// A player's own models as the client turned them about the entity's own up axis (by the direction's yaw less the
-// entity's), then about the turned right axis (by CL_DIR_PITCH_SHARE of the direction's pitch): the angles' bits for a
-// level entity (pitch and roll 0) and a direction pitched from -90 to 90, which the client's own turn gives exactly
+// the angles the client's own turn must give, bit for bit, for a level entity (pitch and roll 0) and a direction
+// pitched from -90 to 90: a player's own models turned about the entity's up axis by the direction's yaw less the
+// entity's, then about the turned right axis by CL_DIR_PITCH_SHARE of the direction's pitch
 static const struct
 {
 	vec3_t		angles;
@@ -331,8 +332,8 @@ static void test_own_turn (void)
 		CheckPose (own_turn_frame_rows[i].angles, 0, own_turn_frame_rows[i].dir, &own, 1e-4);
 }
 
-// no turn (the entity's angles, or the direction's with no direction): the angles bit for bit, a shift of k E offset,
-// exactly zero with no offset; turned is false
+// no turn (a group at the entity's angles, or turned by a direction the entity lacks): the entity's angles bit for
+// bit and turned false; the shift is the offset in the entity's frame times 1 + scale, exactly zero with no offset
 static void test_no_turn (void)
 {
 	static const vec3_t	tilts[] = {{0, 0, 0}, {-0.0f, 370, 0}, {20, 40, 30}, {-89.5f, -170, 179}};
@@ -478,8 +479,8 @@ static void test_factors_and_clamps (void)
 	TEST_CHECK (SameBits (pose.angles, angles, 3) && pose.turned);
 }
 
-// the pivot's drawn point, O + k E (pivot + offset + L), does not move as the group turns: at scale 0 (k 1) and 0.5
-// (k 1.5, lift 12), on level and tilted entities
+// the pivot's drawn point does not move as the group turns (in game/kp_entity.h's letters it stays at
+// O + k E (pivot + offset + L)): at scale 0 (k 1) and 0.5 (k 1.5, lift 12), on level and tilted entities
 static void test_pivot (void)
 {
 	static const vec3_t	tilts[] = {{0, 30, 0}, {20, -40, 30}, {-60, 100, -10}};
@@ -506,7 +507,7 @@ static void test_pivot (void)
 					about[i] = g.pivot[i] + (i == 2 ? 24.0 * scales[s] : 0);
 					moved[i] = about[i] + g.offset[i];
 				}
-				Apply (group, about, a);	// the renderer draws the pivot at O + shift + k G (pivot + L)
+				Apply (group, about, a);	// game/kp_entity.h: the pivot is drawn at O + shift + k G (pivot + L)
 				Apply (entity, moved, b);
 				for (i=0 ; i<3 ; i++)
 					TEST_CHECK_ (fabs (pose.shift[i] + k * a[i] - k * b[i]) < 1e-3, "tilt %d scale %g dir %d: [%d]", t,

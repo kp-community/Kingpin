@@ -57,7 +57,7 @@ See the GNU General Public License for more details.
 game_export_t			*ge;
 static game_export_t	test_ge;
 static edict_t			*test_edicts;		// MAX_EDICTS of them
-static qboolean			test_running;		// SV_GameLoaded
+static qboolean			test_running;		// what SV_GameLoaded answers while ge is set
 static link_t			test_link;			// what a linked entity's area.prev points at
 
 static kp_get_extension_t		lookup;				// the server's GetExtension, as the library got it
@@ -273,8 +273,8 @@ static qboolean IsClear (const kp_trace_draft1_t *r, const float *end)
 	return SameResult (r, &clear);
 }
 
-// SetBox of entity 2 with box (mins, then maxs): its status
-static int Box (const float box[6])
+// SV_ShapeSetBox of entity 2 with box (mins, then maxs): its status
+static int SetBox2 (const float box[6])
 {
 	set_calls = 0;
 	return SV_ShapeSetBox (2, box, box + 3);
@@ -295,50 +295,50 @@ static void CheckKept (const float box[6])
 static void test_entities (void)
 {
 	static const int	bad[] = { 0, -1, TEST_EDICTS, TEST_UNUSED, MAX_EDICTS, MAX_EDICTS + 1 };
-	const float			v[3] = { -1, -1, -1 }, w[3] = { 1, 1, 1 };
+	const float			shape_mins[3] = { -1, -1, -1 }, shape_maxs[3] = { 1, 1, 1 };
 	size_t				i;
 
 	Start (TEST_EDICTS);
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
 	{
 		test_ge.num_edicts = bad[i] >= MAX_EDICTS ? MAX_EDICTS + 2 : TEST_EDICTS;
-		TEST_CHECK_ (SV_ShapeSetBox (bad[i], v, w) == KP_ENTITY_BAD_ENTITY, "SetBox %d", bad[i]);
+		TEST_CHECK_ (SV_ShapeSetBox (bad[i], shape_mins, shape_maxs) == KP_ENTITY_BAD_ENTITY, "SetBox %d", bad[i]);
 		TEST_CHECK_ (SV_ShapeSetBox (bad[i], NULL, NULL) == KP_ENTITY_BAD_ENTITY, "SetBox %d, NULL", bad[i]);
-		TEST_CHECK_ (SV_ShapeSetBall (bad[i], v, 4) == KP_ENTITY_BAD_ENTITY, "SetBall %d", bad[i]);
-		TEST_CHECK_ (SV_ShapeSetBall (bad[i], v, NAN) == KP_ENTITY_BAD_ENTITY, "SetBall %d, NaN", bad[i]);
+		TEST_CHECK_ (SV_ShapeSetBall (bad[i], shape_mins, 4) == KP_ENTITY_BAD_ENTITY, "SetBall %d", bad[i]);
+		TEST_CHECK_ (SV_ShapeSetBall (bad[i], shape_mins, NAN) == KP_ENTITY_BAD_ENTITY, "SetBall %d, NaN", bad[i]);
 		TEST_CHECK_ (SV_ShapeClear (bad[i]) == KP_ENTITY_BAD_ENTITY, "Clear %d", bad[i]);
 	}
 	test_ge.num_edicts = TEST_EDICTS;
 	test_ge.edicts = NULL;
-	TEST_CHECK (SV_ShapeSetBox (2, v, w) == KP_ENTITY_BAD_ENTITY);
+	TEST_CHECK (SV_ShapeSetBox (2, shape_mins, shape_maxs) == KP_ENTITY_BAD_ENTITY);
 	test_ge.edicts = test_edicts;
 	test_running = false;		// no game running, as during a cinematic
 	TEST_CHECK (SV_ShapeClear (2) == KP_ENTITY_BAD_ENTITY);
 	ge = NULL;
-	TEST_CHECK (SV_ShapeSetBall (2, v, 4) == KP_ENTITY_BAD_ENTITY);
+	TEST_CHECK (SV_ShapeSetBall (2, shape_mins, 4) == KP_ENTITY_BAD_ENTITY);
 	TEST_CHECK (set_calls == 0 && link_calls == 0);
 	ge = &test_ge;
 	test_running = true;
-	TEST_CHECK (SV_ShapeSetBox (TEST_EDICTS - 1, v, w) == KP_ENTITY_OK);		// the last one
-	TEST_CHECK (SV_ShapeSetBox (TEST_BSP, v, w) == KP_ENTITY_OK);			// held for SOLID_BSP too
+	TEST_CHECK (SV_ShapeSetBox (TEST_EDICTS - 1, shape_mins, shape_maxs) == KP_ENTITY_OK);		// the last one
+	TEST_CHECK (SV_ShapeSetBox (TEST_BSP, shape_mins, shape_maxs) == KP_ENTITY_OK);			// held for SOLID_BSP too
 }
 
 // a box's values: NULL, not finite or past the bound is BAD_VALUE, and nothing is stored
 static void test_box_values (void)
 {
-	const float	v[3] = { -1, -1, -1 }, w[3] = { 1, 1, 1 };
+	const float	shape_mins[3] = { -1, -1, -1 }, shape_maxs[3] = { 1, 1, 1 };
 
 	Start (TEST_EDICTS);
-	TEST_CHECK (SV_ShapeSetBox (2, NULL, w) == KP_ENTITY_BAD_VALUE);
-	TEST_CHECK (SV_ShapeSetBox (2, v, NULL) == KP_ENTITY_BAD_VALUE);
-	TEST_CHECK (Box (BOX (NAN, 0, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);
-	TEST_CHECK (Box (BOX (0, 0, 0, 1, 1, NAN)) == KP_ENTITY_BAD_VALUE);
-	TEST_CHECK (Box (BOX (-INFINITY, 0, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);
-	TEST_CHECK (Box (BOX (0, 0, 0, 1, INFINITY, 1)) == KP_ENTITY_BAD_VALUE);
-	TEST_CHECK (Box (BOX (0, -4096.01f, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);
-	TEST_CHECK (Box (BOX (0, 0, 0, 1, 1, 1e30f)) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetBox (2, NULL, shape_maxs) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetBox (2, shape_mins, NULL) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SetBox2 (BOX (NAN, 0, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0, 1, 1, NAN)) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SetBox2 (BOX (-INFINITY, 0, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0, 1, INFINITY, 1)) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SetBox2 (BOX (0, -4096.01f, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0, 1, 1, 1e30f)) == KP_ENTITY_BAD_VALUE);
 	TEST_CHECK (set_calls == 0 && link_calls == 0);
-	TEST_CHECK (Box (BOX (-4096, -4096, -4096, 4096, 4096, 4096)) == KP_ENTITY_OK);
+	TEST_CHECK (SetBox2 (BOX (-4096, -4096, -4096, 4096, 4096, 4096)) == KP_ENTITY_OK);
 	CheckKept (BOX (-4096, -4096, -4096, 4096, 4096, 4096));
 }
 
@@ -346,13 +346,13 @@ static void test_box_values (void)
 static void test_rounding (void)
 {
 	Start (TEST_EDICTS);
-	TEST_CHECK (Box (BOX (0.06f, 0.07f, -0.07f, 1, 1, 1)) == KP_ENTITY_OK);
+	TEST_CHECK (SetBox2 (BOX (0.06f, 0.07f, -0.07f, 1, 1, 1)) == KP_ENTITY_OK);
 	CheckKept (BOX (0, 0.125f, -0.125f, 1, 1, 1));
-	TEST_CHECK (Box (BOX (0.0625f, -0.0625f, -3.9375f, 1, 1, 1)) == KP_ENTITY_OK);
+	TEST_CHECK (SetBox2 (BOX (0.0625f, -0.0625f, -3.9375f, 1, 1, 1)) == KP_ENTITY_OK);
 	CheckKept (BOX (0.125f, -0.125f, -4, 1, 1, 1));
-	TEST_CHECK (Box (BOX (-4095.97f, 0, 0, 4095.97f, 1, 1)) == KP_ENTITY_OK);	// kept: rounds to the bound
+	TEST_CHECK (SetBox2 (BOX (-4095.97f, 0, 0, 4095.97f, 1, 1)) == KP_ENTITY_OK);	// kept: rounds to the bound
 	CheckKept (BOX (-4096, 0, 0, 4096, 1, 1));
-	TEST_CHECK (Box (BOX (0, 0, 0, 4096.01f, 1, 1)) == KP_ENTITY_BAD_VALUE);	// refused before rounding
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0, 4096.01f, 1, 1)) == KP_ENTITY_BAD_VALUE);	// refused before rounding
 	TEST_CHECK (set_calls == 0);
 }
 
@@ -360,12 +360,12 @@ static void test_rounding (void)
 static void test_thickness (void)
 {
 	Start (TEST_EDICTS);
-	TEST_CHECK (Box (BOX (0, 0, 0, 1, 0, 1)) == KP_ENTITY_BAD_VALUE);			// equal
-	TEST_CHECK (Box (BOX (0, 0, 0, 1, 1, 0.06f)) == KP_ENTITY_BAD_VALUE);		// 0.06 above: rounds to equal
-	TEST_CHECK (Box (BOX (2, 0, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);			// below
-	TEST_CHECK (Box (BOX (0, 0, 0.94f, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);		// 0.94 rounds to 1, equal
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0, 1, 0, 1)) == KP_ENTITY_BAD_VALUE);			// equal
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0, 1, 1, 0.06f)) == KP_ENTITY_BAD_VALUE);		// 0.06 above: rounds to equal
+	TEST_CHECK (SetBox2 (BOX (2, 0, 0, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);			// below
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0.94f, 1, 1, 1)) == KP_ENTITY_BAD_VALUE);		// 0.94 rounds to 1, equal
 	TEST_CHECK (set_calls == 0);
-	TEST_CHECK (Box (BOX (0, 0, 0, 0.125f, 1, 1)) == KP_ENTITY_OK);			// 0.125 above: kept
+	TEST_CHECK (SetBox2 (BOX (0, 0, 0, 0.125f, 1, 1)) == KP_ENTITY_OK);			// 0.125 above: kept
 	CheckKept (BOX (0, 0, 0, 0.125f, 1, 1));
 }
 
@@ -397,18 +397,18 @@ static void test_ball (void)
 // an accepted shape is stored, then a linked entity is linked again (once); an entity that is not linked is not
 static void test_relink (void)
 {
-	const float	v[3] = { -1, -1, -1 }, w[3] = { 1, 1, 1 };
+	const float	shape_mins[3] = { -1, -1, -1 }, shape_maxs[3] = { 1, 1, 1 };
 
 	Start (TEST_EDICTS);
-	TEST_CHECK (SV_ShapeSetBox (2, v, w) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetBox (2, shape_mins, shape_maxs) == KP_ENTITY_OK);
 	TEST_CHECK (link_calls == 1 && link_ent == &test_edicts[2]);
-	TEST_CHECK (SV_ShapeSetBall (3, v, 2) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetBall (3, shape_mins, 2) == KP_ENTITY_OK);
 	TEST_CHECK (link_calls == 2 && link_ent == &test_edicts[3]);
 	TEST_CHECK (SV_ShapeClear (2) == KP_ENTITY_OK);
 	TEST_CHECK (link_calls == 3 && set_number == 2 && set_shape.kind == CM_ENTSHAPE_NONE);
 	test_edicts[4].area.prev = NULL;
-	TEST_CHECK (SV_ShapeSetBox (4, v, w) == KP_ENTITY_OK);
-	TEST_CHECK (SV_ShapeSetBall (4, v, 2) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetBox (4, shape_mins, shape_maxs) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetBall (4, shape_mins, 2) == KP_ENTITY_OK);
 	TEST_CHECK (SV_ShapeClear (4) == KP_ENTITY_OK);
 	TEST_CHECK (link_calls == 3 && set_calls == 6 && set_number == 4);
 }
@@ -417,29 +417,30 @@ static void test_relink (void)
 // for the two entities
 static void test_touching (void)
 {
-	int32_t	v;
+	int32_t	touching;
 
 	Start (TEST_EDICTS);
-	v = 7;
-	TEST_CHECK (SV_ShapeTouching (0, 2, &v) == KP_ENTITY_BAD_ENTITY && v == 0);
-	v = 7;
-	TEST_CHECK (SV_ShapeTouching (2, TEST_UNUSED, &v) == KP_ENTITY_BAD_ENTITY && v == 0);
-	v = 7;
-	TEST_CHECK (SV_ShapeTouching (2, TEST_EDICTS, &v) == KP_ENTITY_BAD_ENTITY && v == 0);
-	v = 7;
-	TEST_CHECK (SV_ShapeTouching (2, 2, &v) == KP_ENTITY_BAD_ENTITY && v == 0);
+	touching = 7;
+	TEST_CHECK (SV_ShapeTouching (0, 2, &touching) == KP_ENTITY_BAD_ENTITY && touching == 0);
+	touching = 7;
+	TEST_CHECK (SV_ShapeTouching (2, TEST_UNUSED, &touching) == KP_ENTITY_BAD_ENTITY && touching == 0);
+	touching = 7;
+	TEST_CHECK (SV_ShapeTouching (2, TEST_EDICTS, &touching) == KP_ENTITY_BAD_ENTITY && touching == 0);
+	touching = 7;
+	TEST_CHECK (SV_ShapeTouching (2, 2, &touching) == KP_ENTITY_BAD_ENTITY && touching == 0);
 	TEST_CHECK (SV_ShapeTouching (2, 2, NULL) == KP_ENTITY_BAD_ENTITY);
 	TEST_CHECK (SV_ShapeTouching (2, 3, NULL) == KP_ENTITY_BAD_VALUE);
 	TEST_CHECK (SV_ShapeTouching (TEST_BSP, 3, NULL) == KP_ENTITY_BAD_VALUE);
-	v = 7;
-	TEST_CHECK (SV_ShapeTouching (TEST_BSP, 3, &v) == KP_ENTITY_BAD_SOLID && v == 0);
+	touching = 7;
+	TEST_CHECK (SV_ShapeTouching (TEST_BSP, 3, &touching) == KP_ENTITY_BAD_SOLID && touching == 0);
 	TEST_CHECK (touch_ent == NULL);
 	touch_answer = true;
-	TEST_CHECK (SV_ShapeTouching (3, TEST_BSP, &v) == KP_ENTITY_OK && v == 1);	// a SOLID_BSP other is allowed
+	// a SOLID_BSP other is allowed
+	TEST_CHECK (SV_ShapeTouching (3, TEST_BSP, &touching) == KP_ENTITY_OK && touching == 1);
 	TEST_CHECK (touch_ent == &test_edicts[3] && touch_other == &test_edicts[TEST_BSP]);
 	touch_answer = false;
-	v = 7;
-	TEST_CHECK (SV_ShapeTouching (2, 4, &v) == KP_ENTITY_OK && v == 0);
+	touching = 7;
+	TEST_CHECK (SV_ShapeTouching (2, 4, &touching) == KP_ENTITY_OK && touching == 0);
 	TEST_CHECK (touch_ent == &test_edicts[2] && touch_other == &test_edicts[4]);
 }
 
@@ -575,7 +576,7 @@ static void TraceUnshaped (kp_trace_draft1_t *r)
 // after the library looked KP_DRAFT_ENTITY_1 up, and while another entity has a shape
 static void test_trace_unshaped (void)
 {
-	const float			v[3] = { -8, -8, -8 }, w[3] = { 8, 8, 8 };
+	const float			shape_mins[3] = { -8, -8, -8 }, shape_maxs[3] = { 8, 8, 8 };
 	kp_trace_draft1_t	before, after, expect;
 
 	Start (TEST_EDICTS);
@@ -595,11 +596,11 @@ static void test_trace_unshaped (void)
 
 	TEST_CHECK (!SV_ExtensionRequested (KP_ENTITY_DRAFT1));
 	TEST_CHECK (Lookup (KP_ENTITY_DRAFT1) == &entity_table && SV_ExtensionRequested (KP_ENTITY_DRAFT1));
-	TEST_CHECK (SV_ShapeSetBox (2, v, w) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetBox (2, shape_mins, shape_maxs) == KP_ENTITY_OK);
 	TraceUnshaped (&after);
 	TEST_CHECK (SameResult (&before, &after));
 
-	TEST_CHECK (SV_ShapeSetBox (3, v, w) == KP_ENTITY_OK);	// a shape, cleared again
+	TEST_CHECK (SV_ShapeSetBox (3, shape_mins, shape_maxs) == KP_ENTITY_OK);	// a shape, cleared again
 	TEST_CHECK (SV_ShapeClear (3) == KP_ENTITY_OK);
 	TraceUnshaped (&after);
 	TEST_CHECK (SameResult (&before, &after));
@@ -613,12 +614,12 @@ static void test_trace_unshaped (void)
 static void test_trace_shaped (void)
 {
 	const float			start[3] = { 10, 20, 30 }, end[3] = { 400, 20, 30 }, mins[3] = { -1, -2, -3 };
-	const float			maxs[3] = { 4, 5, 6 }, v[3] = { -32, -8, -8 }, w[3] = { 32, 8, 8 };
+	const float			maxs[3] = { 4, 5, 6 }, shape_mins[3] = { -32, -8, -8 }, shape_maxs[3] = { 32, 8, 8 };
 	kp_trace_draft1_t	r;
 
 	Start (TEST_EDICTS);
 	VectorSet (test_edicts[3].s.angles, 10, 45, 30);
-	TEST_CHECK (SV_ShapeSetBox (3, v, w) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetBox (3, shape_mins, shape_maxs) == KP_ENTITY_OK);
 	trace_answer.fraction = 0.25f;
 	VectorSet (trace_answer.plane.normal, -0.5f, -0.5f, 0.7071f);
 	trace_answer.contents = CONTENTS_MONSTER;
@@ -639,11 +640,12 @@ static void test_trace_shaped (void)
 // is not linked are skipped, a shape or not
 static void test_trace_skipped (void)
 {
-	const float			start[3] = { 10, 20, 30 }, end[3] = { 400, 20, 30 }, v[3] = { -32, -8, -8 }, w[3] = { 32, 8, 8 };
+	const float			start[3] = { 10, 20, 30 }, end[3] = { 400, 20, 30 };
+	const float			shape_mins[3] = { -32, -8, -8 }, shape_maxs[3] = { 32, 8, 8 };
 	kp_trace_draft1_t	r;
 
 	Start (TEST_EDICTS);
-	TEST_CHECK (SV_ShapeSetBox (3, v, w) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetBox (3, shape_mins, shape_maxs) == KP_ENTITY_OK);
 	VectorSet (test_edicts[TEST_BSP].s.angles, 0, 90, 0);
 	TEST_CHECK (Collision ()->TraceEntity (start, NULL, NULL, end, TEST_BSP, MASK_ALL, &r) == KP_COLLISION_TRACED);
 	TEST_CHECK (box_calls == 1 && Same (trace_angles, test_edicts[TEST_BSP].s.angles));

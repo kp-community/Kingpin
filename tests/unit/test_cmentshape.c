@@ -90,7 +90,7 @@ void FS_Read (void *buffer, int len, FILE *f)
 }
 
 #define EPS			(1.0 / 32)	// how far before the surface the engine stops a sweep
-#define MARGIN		0.25		// the oracle's answer is clear: a start, a miss this far from contact
+#define MARGIN		0.25		// the oracle's answer counts only when a start or a miss is this far from contact
 #define STEPS		256			// the oracle's samples along a sweep
 #define ALL_MASK	(-1)
 
@@ -158,7 +158,7 @@ static float rand_range (float lo, float hi)
 	return lo + (hi - lo) * (float)((rng_state >> 8) / 16777216.0);
 }
 
-// a length on the grid of 1/8 shapes are stored on
+// v rounded to the nearest 1/8 unit, the grid a shape's lengths are stored on
 static float eighth (float v)
 {
 	return floorf (v * 8 + 0.5f) / 8;
@@ -218,7 +218,8 @@ static void drawn_axes (const vec3_t angles, double axis[3][3])
 
 // ---- the oracle's shapes ----
 
-// a box in the world (a point or a sphere: half 0 and radius) or a ball (radius, is_ball)
+// the oracle's shape, in double (the d of the names): a box in the world (a point or a sphere: half 0 and radius) or a
+// ball (radius, is_ball)
 typedef struct
 {
 	double		axis[3][3];
@@ -228,7 +229,7 @@ typedef struct
 	qboolean	is_ball;
 } dshape_t;
 
-// an entity's shape as the oracle sees it: the drawn frame, the middle turned out of it
+// an entity's shape as the oracle sees it: its axes as the model is drawn, and its centre turned by them into the world
 static void oracle_entity (const cmentshape_t *e, const vec3_t origin, const vec3_t angles, dshape_t *out)
 {
 	double	mid[3];
@@ -386,7 +387,7 @@ static double box_separation (const dshape_t *a, const dshape_t *b)
 	return best;
 }
 
-// the gap between the mover at the place p of its origin and the entity's shape: below 0 they overlap
+// the gap between the mover with its origin at p and the entity's shape: below 0 they overlap
 static double gap (const mover_t *m, const dshape_t *target, const double *p)
 {
 	dshape_t	at = m->d;
@@ -758,7 +759,7 @@ static void entity_ball (cmentshape_t *e, float radius)
 	VectorSet (e->maxs, radius, radius, radius);
 }
 
-// a sweep from 100 units out along dir to 10 units past the point p of the shape (the world's place)
+// a sweep from 100 units out along dir to 10 units past p, a point of the shape given in the world
 static trace_t toward (const cmshape_t *mover, const cmentshape_t *e, const vec3_t angles, const double *p,
 						const double *dir)
 {
@@ -1081,8 +1082,8 @@ static void test_angles_zero_against_box_trace (void)
 #define TIMED_ENTITIES	64
 #define TIMED_SWEEPS	1000
 
-// today's cost of the same entities as upright boxes (each its box hull, then the box trace through it), for a point
-// and a box that miss them all
+// the cost of the same entities without shapes, as upright boxes (each its box hull, then the box trace through it),
+// for a point and a box that miss them all
 static void timing_box_hull (vec3_t origin[TIMED_ENTITIES])
 {
 	vec3_t	start, end, zero = { 0, 0, 0 }, emins = { -16, -16, -24 }, emaxs = { 16, 16, 32 };
@@ -1110,7 +1111,7 @@ static void timing_box_hull (vec3_t origin[TIMED_ENTITIES])
 			}
 		}
 		took = seconds () - t0;
-		printf ("  %-12s %d upright boxes by their box hulls (today's): sweeps missing all %.1f ns an entity (%.2f us "
+		printf ("  %-12s %d upright boxes by their box hulls (no shape): sweeps missing all %.1f ns an entity (%.2f us "
 			"a sweep)\n", box ? "upright box" : "point", TIMED_ENTITIES, took * 1e9 / (TIMED_SWEEPS * TIMED_ENTITIES),
 			took * 1e6 / TIMED_SWEEPS);
 	}

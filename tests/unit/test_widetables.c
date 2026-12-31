@@ -131,9 +131,8 @@ static void test_declare_sum (void)
 	SV_WideTablesShutdown ();
 }
 
-// the level's KPNP tables fit: the entries at the given sizes, or the level's own, plus the layouts' within the bound,
-// one past it not; the bytes of every value set now (a configuration string, the status bar's run through the strings
-// after it, an entry past the classic sizes) plus the layouts' within the bound, one past it not
+// SV_TablesFit adds the layouts' entries to the tables' (at the given sizes, or the level's own) and the layouts' bytes
+// to those of every value set now; each sum may reach its bound and not pass it
 static void test_tables_fit (void)
 {
 	static const int	bound[RT_NUM] = { 0, 20000, 12000, 11584, 20000 };

@@ -301,8 +301,8 @@ static qboolean PartLayout (int n)
 	return true;
 }
 
-// the line of entity n of the frame (its parse slot's state s and shape): the fields, the direction, the shape and the
-// part layout number that changed since they were last written; written when something did, or with always
+// the line of entity n of the frame (s and shape are its parse slot's): the fields, direction, shape and part layout
+// number that changed since they were last written. Nothing is written when none changed, unless always is set
 static void EntityLine (int n, const entity_state_t *s, const cmentshape_t *shape, qboolean always)
 {
 	size_t		start = buf.len;

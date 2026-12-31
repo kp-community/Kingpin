@@ -164,7 +164,8 @@ void SV_UnlinkEdict (edict_t *ent)
 ===============
 SV_EntityAbsBounds
 
-The abs box: the bounds of the entity's shape when it collides as one, a turned SOLID_BSP model's reach, else its box
+Sets ent's absmin and absmax: the bounds of its shape when it collides as one, a turned SOLID_BSP model's reach, else
+its box; each a unit wider
 ===============
 */
 static void SV_EntityAbsBounds (edict_t *ent)
@@ -566,23 +567,23 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 ====================
 SV_ClipToEntity
 
-Moves what the clip sweeps through one entity: against its own shape when it collides as one (the clip's shape, or
-its box made upright); else through its hull, turned by its angles when it is SOLID_BSP, as the clip's shape or box.
+Sweeps the clip's shape, or its box, against one entity: against the entity's own shape when it collides as one, else
+through its hull, turned by its angles when it is SOLID_BSP.
 ====================
 */
 static trace_t SV_ClipToEntity (const moveclip_t *clip, edict_t *touch, int headnode)
 {
-	const cmentshape_t	*entity;
+	const cmentshape_t	*own;
 	cmobox_t			box;
 	cmshape_t			upright = { &box, 0 };
 	float				*angles;
 
-	entity = SV_EntityShape (touch);
-	if (entity)
+	own = SV_EntityShape (touch);
+	if (own)
 	{
 		if (!clip->shape)
 			CMO_Upright (&box, clip->mins, clip->maxs);
-		return CM_EntityShapeTrace (clip->start, clip->end, clip->shape ? clip->shape : &upright, entity,
+		return CM_EntityShapeTrace (clip->start, clip->end, clip->shape ? clip->shape : &upright, own,
 			touch->s.origin, touch->s.angles, clip->contentmask);
 	}
 	angles = touch->s.angles;
@@ -828,9 +829,9 @@ qboolean SV_TouchHullForEntity (edict_t *ent, int *headnode)
 ==================
 SV_MoverShape
 
-ent's volume as a mover (Touching's first entity, Sweep): its shape when it has one and its angles are finite, a box
-along its own axes in box, or a sphere about the ball's centre, which offset takes from the origin (zeros for a box);
-NULL for its box, upright
+ent's volume as a mover (ShapeTouching's first entity, ShapeSweep); NULL when it moves as its upright box, having no
+shape or angles that are not finite. A box shape is returned with its own axes in box; a ball as a sphere, with offset
+the ball's centre from ent's origin (zeros for a box).
 ==================
 */
 static const cmshape_t *SV_MoverShape (const edict_t *ent, cmshape_t *shape, cmobox_t *box, vec3_t offset)

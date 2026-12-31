@@ -335,7 +335,7 @@ static int	parts_count;
 static int	parts_handle;			// the scene registration, made by the first host_parts
 
 // an angle in degrees as the scene lines print it: -180 to 180 in tenths, never "-0.0"
-static float PartsAngle (float a)
+static float Parts_Angle (float a)
 {
 	a = fmodf (a, 360);
 	if (a > 180)
@@ -346,7 +346,7 @@ static float PartsAngle (float a)
 }
 
 // a length as the scene lines print it: in tenths, never "-0.0"
-static float PartsLength (float v)
+static float Parts_Length (float v)
 {
 	return floorf (v * 10 + 0.5f) / 10;
 }
@@ -365,10 +365,10 @@ static void Parts_List (int number, qboolean origin)
 		if (!ent || info.kind != KP_SCENE_SERVER || info.number != number)
 			continue;
 		if (origin)
-			snprintf (where, sizeof(where), " origin %.1f,%.1f,%.1f", PartsLength (ent->origin[0]),
-				PartsLength (ent->origin[1]), PartsLength (ent->origin[2]));
+			snprintf (where, sizeof(where), " origin %.1f,%.1f,%.1f", Parts_Length (ent->origin[0]),
+				Parts_Length (ent->origin[1]), Parts_Length (ent->origin[2]));
 		Com_Printf ("host_parts %d part %d%s angles %.1f,%.1f,%.1f frame %d\n", number, info.part, where,
-			PartsAngle (ent->angles[0]), PartsAngle (ent->angles[1]), PartsAngle (ent->angles[2]), ent->frame);
+			Parts_Angle (ent->angles[0]), Parts_Angle (ent->angles[1]), Parts_Angle (ent->angles[2]), ent->frame);
 	}
 	Com_Printf ("host_parts %d end\n", number);
 }
@@ -384,11 +384,9 @@ static void Parts_SceneAssembled (void *user, const kpframe_t *frame)
 
 static const kpframeevents_t	parts_events = { KPFRAMEEVENTS_INIT, .SceneAssembled = Parts_SceneAssembled };
 
-// host_parts N: at the next scene, one line for each entry of the server entity N (its parts, in the scene's order, and
-// what the client draws with it), "host_parts N part P angles A,B,C frame F" with P the part's number as
-// KP_SceneEntity gives it, then "host_parts N end"; up to eight entities a scene, in the order asked. host_parts N
-// origin: the same lines with " origin X,Y,Z" (the entry's origin, in tenths) after the part's number. It registers in
-// the modules' table, since a scene records where its entries came from only for a module's registration
+// host_parts N [origin]: at the next scene, prints one line for each scene entry of server entity N, in the scene's
+// order, then "host_parts N end" (tests/README.md gives the lines' form); up to eight entities a scene. It registers in
+// the modules' table because a scene records where an entry came from only for a module's registration
 static void Host_Parts_f (void)
 {
 	int			number = atoi (Cmd_Argv (1));
