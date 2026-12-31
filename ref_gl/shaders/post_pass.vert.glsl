@@ -1,3 +1,5 @@
+// The vertex stage of every post pass (kppost.c): the full-screen triangles, with each fragment's place in the picture
+// (kp_UV) and in the pass's area (kp_AreaUV). The two uniforms are post_pass_prelude.glsl's too.
 uniform vec4 kp_Area;
 uniform vec2 kp_PictureSize;
 out vec2 kp_UV;

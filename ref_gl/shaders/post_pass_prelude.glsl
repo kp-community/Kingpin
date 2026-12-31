@@ -1,3 +1,6 @@
+// What kppost.h says a post pass's fragment text can use (kppost.c puts it in front of that text). The uniforms
+// kp_Area and kp_PictureSize are the ones post_pass.vert.glsl reads. #line 1 numbers the module's lines from 1 in the
+// driver's log.
 uniform vec4 kp_Area;
 uniform vec2 kp_PictureSize;
 uniform vec4 kp_Params[8];

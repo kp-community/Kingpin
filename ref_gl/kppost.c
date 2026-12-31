@@ -22,8 +22,6 @@ See the GNU General Public License for more details.
 
 _Static_assert (KP_POST_PARAMS == 8 && KP_POST_IMAGES == 4, "the pass prelude declares kp_Params[8] and kp_Image0 to 3");
 
-// what kppost.h says a pass's text can use; the module's text follows it, its lines numbered from 1 in the driver's log
-
 // one image of a pass: what its last lookup asked for and found, kept until something could change the answer
 typedef struct
 {
