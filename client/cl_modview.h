@@ -1,0 +1,34 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * cl_modview.h: the scene's side of a movement module's presentation (cl_present.h): the mode's chase camera and its
+ * field of view. The camera's motion is cl_camcore.c's; this is the shell around it, which evaluates the module's
+ * curves at the frame's signals and traces the camera's eye against the map.
+ *
+ * client.h and cl_present.h come first: this header needs their types.
+ */
+#ifndef CL_MODVIEW_H
+#define CL_MODVIEW_H
+
+// the module's chase camera of p's mode: sets cl.refdef's view origin and angles, and cl.v_forward, v_right and v_up,
+// from the view origin CL_CalcViewValues set (ps: the frame's player). false (nothing set) when the mode has no camera
+// or a signal its camera reads cannot be read this frame
+qboolean	CL_ModuleChase (const clpresent_t *p, const player_state_t *ps);
+
+// the field of view fov with the mode's own added (kpm_present_t.fov), held within what the renderer draws; fov as it
+// is without one
+float		CL_ModuleFov (const clpresent_t *p, float fov);
+
+#endif

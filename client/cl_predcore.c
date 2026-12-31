@@ -261,6 +261,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 			p->pending_step_seq = current;
 		VectorCopy (step.vehicle_vec, p->step_vehicle_vec);
 	}
+	p->state = state;
 
 
 	// copy results out for rendering

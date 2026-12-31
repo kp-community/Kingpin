@@ -1,0 +1,56 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * cl_present.h: how the client presents its own player this frame while the player's movement type runs in a movement
+ * module it predicts with (qcommon/kpmovecode.h's presentation).
+ *
+ * CL_ModulePresent is the one query: the scene (the player's model, the chase camera, the field of view) reads the
+ * frame's presentation from it. It is true only while the module's step is predicted: cl_predict on, the level's
+ * module selected (or the local server's), PMF_NO_PREDICTION clear, not a demo. The entry and its tables were checked
+ * when the module was loaded; what is read each frame is a signal (CL_PresentCurve), and a signal that cannot be read
+ * or is not finite turns off what reads it for the frame.
+ *
+ * client.h comes first: this header needs its types.
+ */
+#ifndef CL_PRESENT_H
+#define CL_PRESENT_H
+
+#include "../qcommon/movecode.h"
+
+// the frame's presentation of the client's own player
+typedef struct
+{
+	movecode_view_t		module;			// the mode's entry (module.present; NULL: none) and its signals' counts
+	int					view;			// the entry's KPM_VIEW_* bits
+	float				heading;		// the yaw the chase camera and the own model face, degrees: vehicle_vec[1] with
+										// KPM_VIEW_HEADING, else the predicted view's yaw
+	vec3_t				velocity;		// units a second
+	const kpm_camera_t	*camera;		// the mode's camera; NULL: none
+} clpresent_t;
+
+// whether the client's own player is presented by a module this frame (see above); p gets the presentation, all 0
+// and NULL when false
+qboolean	CL_ModulePresent (clpresent_t *p);
+
+// the value of curve c of p's entry this frame: with no points none, with one its y, else its points at its signal.
+// false (and *value none) when the signal cannot be read or is not finite
+qboolean	CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float none, float *value);
+
+// the value of the count points (x never falling) at x: the first y below the first x, the last y above the last x,
+// on the straight line between two points in between, and at a shared x the later point's y; computed in double and
+// held between the two points' y
+float		CL_CurveAt (const kpm_point_t *points, int count, double x);
+
+#endif

@@ -84,6 +84,7 @@ typedef struct
 	unsigned	step_time;			// when it was taken
 	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last step; written only for a hovercar on the ground or a bike
 	vec3_t		step_vehicle_vec;	// the last step's vehicle angles, whatever its movement type
+	pmstate_t	state;				// the movement state record after the last step (the snapshot's when none ran)
 
 	// the result of the last sent command's step (not the pending one's)
 	struct
