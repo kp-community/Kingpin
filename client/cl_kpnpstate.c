@@ -43,9 +43,29 @@ static partlayout_t	ks_layouts[PL_TABLE_ENTRIES];
 // MSGK_T_PART_LAYOUTS: only the first of a name is considered
 static qboolean		ks_extra_seen[MSGK_T_LIGHTS - MSGK_T_PART_LAYOUTS + 1];
 
+// the level's light numbers: each one's lights, from KP_lights' entries (count 0: none)
+static struct
+{
+	kplight_t	*lights;
+	int			count;
+}					ks_lights[KL_TABLE_ENTRIES];
+
+// light number number has no lights
+static void KS_LightsDrop (int number)
+{
+	if (ks_lights[number].lights)
+		Z_Free (ks_lights[number].lights);
+	ks_lights[number].lights = NULL;
+	ks_lights[number].count = 0;
+}
+
 // the level's light numbers have no lights
 static void KS_LightsClear (void)
 {
+	int		i;
+
+	for (i = 0; i < KL_TABLE_ENTRIES; i++)
+		KS_LightsDrop (i);
 }
 
 // a snapshot read whole: its entities and their rows (the library fills the rows it holds), and the player; the
@@ -301,9 +321,20 @@ static void KS_SetLayout (uint32_t index, kpnp_span value)
 	ks_layouts[index].count = PL_ParseLayout ((const char *)value.p, value.n, ks_layouts[index].groups);
 }
 
-// parses entry index of KP_lights into that light number's lights
+// parses entry index of KP_lights into that light number's lights, in place of those it held; an entry KL_ParseText
+// refuses, or an empty one, leaves the number with none
 static void KS_SetLights (uint32_t index, kpnp_span value)
 {
+	const char	*text = (const char *)value.p;
+	int			count = KL_ParseText (text, value.n, NULL, 0);
+
+	KS_LightsDrop ((int)index);
+	if (count <= 0 || (size_t)count > (size_t)INT_MAX / sizeof(kplight_t))
+		return;
+	ks_lights[index].lights = Z_Malloc (count * (int)sizeof(kplight_t));
+	ks_lights[index].count = KL_ParseText (text, value.n, ks_lights[index].lights, count);
+	if (!ks_lights[index].count)
+		KS_LightsDrop ((int)index);
 }
 
 // an entry of one of the entity extension's tables, parsed as a layout's groups or a light number's lights. No entry
@@ -357,8 +388,13 @@ const partgroup_t *CL_PartLayout (int layout, int *count)
 
 const kplight_t *CL_LightNumber (int number, int *count)
 {
-	*count = 0;
-	return NULL;
+	if (number < 1 || number > KL_MAX_NUMBER || !ks_lights[number].count)
+	{
+		*count = 0;
+		return NULL;
+	}
+	*count = ks_lights[number].count;
+	return ks_lights[number].lights;
 }
 
 /*
