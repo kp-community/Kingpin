@@ -470,7 +470,6 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int 
 {
 	const kpnp_field_desc	*values = &msgk_player_descs[MSGK_F_player_values_0];
 	const kpnp_field_desc	*state = &msgk_player_descs[MSGK_F_player_state_0];
-	qboolean				wideparts = (declare & MSGK_DECLARE_WIDEPARTS) != 0;
 	size_t					n, ne, i;
 
 	numvalues = numvalues < 0 ? 0 : numvalues > PM_NUM_VALUES ? PM_NUM_VALUES : numvalues;
