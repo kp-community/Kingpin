@@ -6123,7 +6123,6 @@ def kpnp_entity_light() -> Scene:
     s.sv(ENTER + 26, "spawn", k + 2, CUBE, 180, 200, 8)
     s.sv(ENTER + 26, "lightset", k + 2, 1)
     s.sv(ENTER + 32, "remove", k + 2)
-    s.prints += ["lightdef 0", "lightset 0"]
     s.log_never += CLOSED_NORMAL
     return s
 
