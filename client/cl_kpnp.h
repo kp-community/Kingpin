@@ -44,10 +44,16 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why);	// TAB
 // check reads it. counts takes the rows read, the time reading took, and a snapshot the library no longer held.
 qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
 	clk_close_t *why);
-qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why);		// EVENT: a sound (kp.sound) is started
+// EVENT: a sound (kp.sound) is started, or the server's HUD elements change (game/kp_hud.h); counts takes the sounds
+// and the HUD records kept
+qboolean CL_KpnpEvent (const kpnp_client_event *ev, msgk_counts_t *counts, clk_close_t *why);
 // a KPNP demo's stuffed text (KP-RFC 0003, 9.4): plays its sounds and runs nothing else (a demo has no server);
 // false when it ends the play (disconnect)
 qboolean CL_KpnpStuffText (const char *text);
+// a class the level declared that the library bound to one of this engine's rows
+void CL_KpnpClassSeen (const char *name, kpnp_class_id id);
+// records whether KP_DRAFT_HUD_1 is active on the connection, from its CONNECTED event
+void CL_KpnpSetHudActive (qboolean active);
 
 /*
 cl_kpnpdemo.c: the files of KPNP demos. A recording's bytes are taken from the connection's client and written; a demo's

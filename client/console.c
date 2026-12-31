@@ -91,8 +91,9 @@ static void Con_DrawGlyph (int x, int y, int c, const float *color, float scale,
 	re.DrawCharScoreboard (x, y, c, color, scale, alpha);
 }
 
-// up to len characters of s in the scoreboard font, one every advance pixels
-void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color, qboolean capitals)
+// up to len characters of s in the scoreboard font, one every advance pixels, at the opacity alpha
+void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color,
+	qboolean capitals, float alpha)
 {
 	int		i, c;
 
@@ -101,29 +102,29 @@ void Con_DrawText (int x, int y, const char *s, int len, int advance, float scal
 		c = s[i] & 127;
 		if (capitals && c >= 'a' && c <= 'z')
 			c -= 'a' - 'A';
-		Con_DrawGlyph (x, y, c, color, scale, 1.0f);
+		Con_DrawGlyph (x, y, c, color, scale, alpha);
 	}
 }
 
 // a console or notify line of con.linewidth characters
 static void Con_DrawLine (int y, const char *text, const float *color)
 {
-	Con_DrawText (CON_ADVANCE, y, text, con.linewidth, CON_ADVANCE, CON_GLYPH_SCALE, color, false);
+	Con_DrawText (CON_ADVANCE, y, text, con.linewidth, CON_ADVANCE, CON_GLYPH_SCALE, color, false, 1.0f);
 }
 
 void DrawString (int x, int y, char *s)
 {
-	Con_DrawText (x, y, s, (int)strlen (s), CON_ADVANCE, CON_STRING_SCALE, CON_COLOR_TEXT, true);
+	Con_DrawText (x, y, s, (int)strlen (s), CON_ADVANCE, CON_STRING_SCALE, CON_COLOR_TEXT, true, 1.0f);
 }
 
 void DrawAltString (int x, int y, char *s)
 {
-	Con_DrawText (x, y, s, (int)strlen (s), CON_ADVANCE, CON_STRING_SCALE, CON_COLOR_ALT, true);
+	Con_DrawText (x, y, s, (int)strlen (s), CON_ADVANCE, CON_STRING_SCALE, CON_COLOR_ALT, true, 1.0f);
 }
 
 void DrawStringScoreboard (int x, int y, char *s, const float *color)
 {
-	Con_DrawText (x, y, s, (int)strlen (s), 10, 1.0f, color, false);
+	Con_DrawText (x, y, s, (int)strlen (s), 10, 1.0f, color, false, 1.0f);
 }
 
 
@@ -1211,7 +1212,7 @@ void Con_DrawNotify (void)
 		con_notify_color[1] = 1;
 		con_notify_color[2] = 1;
 		skip = (int)strlen (prompt) + 1;
-		Con_DrawText (7, y, prompt, skip, adv - 1, glyph, con_notify_color, false);
+		Con_DrawText (7, y, prompt, skip, adv - 1, glyph, con_notify_color, false, 1.0f);
 		x0 = 7 + skip * (adv - 1);
 
 		// the line scrolls sideways to keep the cursor in view; the cursor is an underscore over the character it is on

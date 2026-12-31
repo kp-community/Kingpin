@@ -393,9 +393,9 @@ def _prefix(tag: str, args: list[str]) -> str:
 
 
 class State:
-    """the state as the log rebuilds it: configstrings, baselines, layout and inventory, the frame, the player state,
-    the entities of the frame (each with the fields it was last written with); in a server log also the server's own
-    state and each client's player state and record"""
+    """the state as the log rebuilds it: configstrings, baselines, layout and inventory, the HUD elements and their
+    slots, the frame, the player state, the entities of the frame (each with the fields it was last written with); in
+    a server log also the server's own state and each client's player state and record"""
 
     def __init__(self) -> None:
         self.values: dict[str, str] = {}  # "cs 33", "base 12.origin", "ps.fov", "frame.delta", "cl 2.rate"...
@@ -413,11 +413,23 @@ class State:
             self.in_frame.discard(int(args[0]))
         elif tag in ("cs", "layout"):
             self.values[" ".join([tag, *args[:-1]])] = args[-1]
+        elif tag in ("hud", "hudslot", "hudgone"):
+            self.apply_hud(tag, args)
         elif tag in ("base", "frame", "ps", "inv", "cl", "sv"):
             if tag == "frame":
                 self.values["frame.number"] = args[0]
             for k, v in fields(args).items():
                 self.values[_prefix(tag, args) + k] = v
+
+    def apply_hud(self, tag: str, args: list[str]) -> None:
+        """a HUD element's or a slot's fields, or an element gone with its slots"""
+        if tag == "hudgone":
+            for k in [k for k in self.values if k.startswith((f"hud {args[0]}.", f"hudslot {args[0]} "))]:
+                del self.values[k]
+            return
+        head = " ".join([tag, *(a for a in args if "=" not in a)])  # "hud 7", "hudslot 7 2"
+        for k, v in fields(args).items():
+            self.values[f"{head}.{k}"] = v
 
     def snapshot(self) -> dict[str, str]:
         """every value, with the entities of the frame"""

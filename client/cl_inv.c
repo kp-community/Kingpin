@@ -47,7 +47,7 @@ static const float	inv_text_grey[3] = { 0.59f, 0.59f, 0.59f };
 static void Inv_DrawString (int x, int y, const char *string, const float *color)
 {
 	// a capital starts about a unit below the glyph's top
-	Con_DrawText (x, y - 1, string, (int)strlen (string), 8, INV_GLYPH_SCALE, color, true);
+	Con_DrawText (x, y - 1, string, (int)strlen (string), 8, INV_GLYPH_SCALE, color, true, 1.0f);
 }
 
 /*

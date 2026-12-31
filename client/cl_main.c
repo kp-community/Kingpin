@@ -860,6 +860,7 @@ void CL_ClearState (void)
 	cl_num_juniors = 0;
 
 // wipe the entire cl structure
+	HUD_Free (&cl.hud);
 	memset (&cl, 0, sizeof(cl));
 	perf_srv_frame = 0;
 	CL_TablesReset ();

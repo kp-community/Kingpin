@@ -271,7 +271,7 @@ void SCR_DrawCenterString (void)
 				break;
 		x = (viddef.width - l*10)/2;
 		SCR_AddDirtyPoint (x, y);
-		Con_DrawText (x, y, start, l, 10, 1.0f, CON_COLOR_ALT, false);
+		Con_DrawText (x, y, start, l, 10, 1.0f, CON_COLOR_ALT, false, 1.0f);
 		SCR_AddDirtyPoint (x + l*10, y+18);
 			
 		y += 18;
@@ -808,7 +808,7 @@ void DrawHUDString (char *string, int x, int y, int centerwidth, int xor)
 }
 
 
-/* draws a multi-line string, optionally centred in width, each character xor-ed with color (called by SCR_ExecuteLayoutString) */
+/* draws a multi-line string, optionally centred in width, each character xor-ed with color (called by SCR_RunLayout) */
 void SCR_DrawStringLines (char *s, int x, int y, int width, int color)
 {
 	int		margin;
@@ -1059,7 +1059,7 @@ static void SCR_RenderHudModel (refdef_t *refdef)
 		re.Set2DScale (s);
 }
 
-/* draws a rotating model, half translucent (solid in the classic HUD), into a rectangle (layout "model"-style element, called by SCR_ExecuteLayoutString) */
+/* draws a rotating model, half translucent (solid in the classic HUD), into a rectangle (layout "model"-style element, called by SCR_RunLayout) */
 void SCR_DrawLayoutModel (int x, int y, struct model_s *model, int width, int height)
 {
 	refdef_t	refdef;
@@ -1528,14 +1528,51 @@ static char *SCR_ImageName (int index)
 	return (char *)CL_TableName (RT_IMAGES, index);
 }
 
+// after STAT_HIDE_HUD clears, layout programs stay hidden for this many more calls of SCR_ExecuteLayoutString
+static int		hud_skip = 0;
+
 /*
-Draws a layout program (the server's layout or the status bar): Quake II's layout language with Kingpin's own commands.
-Positions are given for a 640x480 screen; hud is scr_hud's value. An index out of range (a client, a picture or a
-configstring) draws nothing for it; the rest of the program still draws.
+Whether layout programs draw this frame: only in a loaded level, not while STAT_HIDE_HUD is set (the end picture
+excepted), and not for the few calls after it clears. With countdown the call also starts or counts down that wait.
 */
+static qboolean SCR_LayoutGate (qboolean countdown)
+{
+	if (cls.state != ca_active || !cl.refresh_prepped)
+		return false;
+	if (cl.frame.playerstate.stats[STAT_HIDE_HUD] && !cl.frame.playerstate.stats[STAT_ENDPIC])
+	{
+		if (countdown)
+			hud_skip = 8;
+		return false;
+	}
+	if (hud_skip)
+	{
+		if (countdown)
+			hud_skip--;
+		return false;
+	}
+	return true;
+}
+
+// whether the status bar shows this frame: scr_hud is on and layout programs draw
+static qboolean SCR_HudShown (void)
+{
+	return scr_hud->value && SCR_LayoutGate (false);
+}
+
+// runs the status bar's or the layout's program when layout programs draw this frame; hud is scr_hud's value
 void SCR_ExecuteLayoutString (char *s, int hud)
 {
-	static int		hud_skip = 0;
+	if (s[0] && SCR_LayoutGate (true))
+		SCR_RunLayout (s, hud);
+}
+
+/*
+Runs a layout program, Quake II's layout language with Kingpin's own commands, positioned for a 640x480 screen. A
+command with an index out of range (a client, a picture or a configstring) is skipped; the rest still draws.
+*/
+void SCR_RunLayout (char *s, int hud)
+{
 	static cvar_t	*maxclients = 0;
 	static int		zero_offsets[6] = {0};
 	int		x, y;
@@ -1557,25 +1594,8 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 	sx = (float)viddef.width * 0.0015625f;
 	sy = (float)viddef.height * 0.0020833334f;
 
-	if (cls.state != ca_active || !cl.refresh_prepped)
-		return;
-
-	if (!s[0])
-		return;
-
 	if (!maxclients && Com_ServerState ())
 		maxclients = Cvar_Get ("maxclients", "0", 0);
-
-	if (cl.frame.playerstate.stats[STAT_HIDE_HUD] && !cl.frame.playerstate.stats[STAT_ENDPIC])
-	{
-		hud_skip = 8;
-		return;
-	}
-	if (hud_skip)
-	{
-		hud_skip--;
-		return;
-	}
 
 	x = 0;
 	y = 0;
@@ -2653,6 +2673,16 @@ static void SCR_DrawPanels (void)
 	}
 }
 
+// draws the game's elements (cl.hud) at the status bar's scale, while the status bar shows
+static void SCR_DrawGameHud (void)
+{
+	if (!cl.hud.numelems || !SCR_HudShown ())
+		return;
+	SCR_HudBegin ();
+	SCR_DrawHudLayer (&cl.hud, viddef.width, viddef.height);
+	SCR_HudEnd ();
+}
+
 /*
 ==================
 SCR_SkinTeamChar
@@ -2942,6 +2972,7 @@ void SCR_UpdateScreen (void)
 
 			SCR_DrawStats ();
 			SCR_DrawPanels ();
+			SCR_DrawGameHud ();
 			SCR_HudDrawing (view, KP_HUDDRAWING_AFTERSTATUS);
 
 			SCR_DrawNet ();

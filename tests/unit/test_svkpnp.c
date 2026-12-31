@@ -12,12 +12,14 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of what server/sv_kpnp.c does for a KPNP client, against the fake libkpnp of fakes_svkpnp.c: the units of
-// game bytes it sends (their kind, and the ones held until the client's level is sent), the snapshot time an INPUT
-// gives lag compensation, whether SV_KpnpStart makes the server object (for each local client, sv_kpnp and maxclients),
-// a level the library refuses, which restarts or drops each KPNP client, whether a level's file list is made (only
-// when other machines may join), the software text of its HELLO, and the door a remote client's HELLO goes through
-// when the game runs a movement module
+// unit tests of what server/sv_kpnp.c and server/sv_kpnphud.c do for a KPNP client, against the fake libkpnp of
+// fakes_svkpnp.c and the real HUD set (qcommon/hudset.c): the units of game bytes it sends (their kind, and the ones
+// held until the client's level is sent), the snapshot time an INPUT gives lag compensation, whether SV_KpnpStart
+// makes the server object (for each local client, sv_kpnp and maxclients), a level the library refuses, which restarts
+// or drops each KPNP client, whether a level's file list is made (only when other machines may join), the software text
+// of its HELLO, the door a remote client's HELLO goes through when the game runs a movement module, and the client's
+// HUD elements: its room from the HELLO, which offers and levels give it a set, its set's lifetime, and the events that
+// carry its changes within half its rate and a burst of at most 2048 bytes
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -881,6 +883,416 @@ static void test_door_all (void)
 	TEST_CHECK (admitted ());
 }
 
+/*
+==============================================================================
+
+the HUD elements (sv_kpnphud.c)
+
+==============================================================================
+*/
+
+// client 0 is a KPNP client in a classic level that declared the HUD classes, offering a room for every kind and
+// source, with nothing in its set; the library takes every event
+static void hud_setup (void)
+{
+	static const hudroom_t	room = {0x7e, 0x7, 256, 4096, 65536};
+
+	setup ();
+	fake_level_wide = false;
+	cl->kpnp.level_due = false;
+	cl->kpnp.level.hud = true;
+	cl->kpnp.hudroom = room;
+	cl->kpnp.rate_stated = 25000;
+	strcpy (cl->name, "hudplayer");
+	svs.frame_msec = 25;
+	sv.framenum = 40;
+	fake_begin_result = KPNP_OK;
+	fake_event_result = KPNP_OK;
+	fake_sent_event_count = 0;
+	memset (&fake_hello_room, 0, sizeof(fake_hello_room));
+	fake_hello_room_read = false;
+	fake_hello_hud = false;
+	SV_KpnpHudShutdown ();
+}
+
+// begins a level that declares the HUD classes or not; it is sent to every client that has said hello
+static void hud_level (qboolean declared)
+{
+	static game_export_t	game;
+
+	game.max_edicts = 8;
+	ge = &game;
+	fake_declare_hud = declared;
+	SV_KpnpLevel ("", "hudmap", "a HUD level", 25);
+}
+
+// sets element id of the set to a plain element of that kind
+static void hud_set (hudset_t *set, int32_t id, int kind, int32_t x)
+{
+	kp_hud_element_t	e;
+
+	memset (&e, 0, sizeof(e));
+	e.size = sizeof(e);
+	e.kind = kind;
+	e.x = x;
+	e.text_scale = 16;
+	TEST_CHECK (HUD_SetElement (set, id, &e) == KP_HUD_OK);
+}
+
+// marks every change of the set sent, as though the client had been sent them
+static void hud_mark_sent (hudset_t *set)
+{
+	hudchange_t	c;
+
+	while (HUD_NextChange (set, &c))
+		HUD_ChangeSent (set, &c);
+}
+
+// whether the set has a change not yet sent
+static qboolean hud_pending (const hudset_t *set)
+{
+	hudchange_t	c;
+
+	return HUD_NextChange (set, &c);
+}
+
+// client 0's set as the game's calls find it: element 3 sent, then removed, and element 1 (TEXT) set with "abc" in
+// its slot 0 and the number 7 in its slot 1. Not yet sent: the removal of 3, element 1, its two slots
+static hudset_t *hud_filled (void)
+{
+	hudset_t	*set;
+	int			status;
+
+	set = SV_ClientHudSet (0, &status);
+	TEST_ASSERT (set != NULL);
+	hud_set (set, 3, KP_HUD_KIND_TEXT, 0);
+	hud_mark_sent (set);
+	TEST_CHECK (HUD_Remove (set, 3) == KP_HUD_OK);
+	hud_set (set, 1, KP_HUD_KIND_TEXT, 0);
+	TEST_CHECK (HUD_SetSlot (set, 1, 0, KP_HUD_SOURCE_NUMBER, 0, "abc", 3) == KP_HUD_OK);
+	TEST_CHECK (HUD_SetSlot (set, 1, 1, KP_HUD_SOURCE_NUMBER, 7, NULL, 0) == KP_HUD_OK);
+	return set;
+}
+
+// event i the library took is of class cls for id, with kind (an element) or slot and text length (a slot)
+static int hud_sent (int i, uint32_t cls, uint32_t id, uint32_t kind, uint32_t slot, uint32_t len)
+{
+	const fake_event_t	*e = &fake_sent_events[i];
+
+	return i < fake_sent_event_count && e->cls == cls && e->id == id && e->kind == kind && e->slot == slot
+		&& e->len == len && e->reliable && e->tick == (uint64_t)sv.framenum;
+}
+
+// a client's HELLO: the room its offer reads as is kept; an offer that does not read whole leaves a zero room, a
+// developer line, and a client that draws no elements. A HELLO on a level that did not declare the HUD classes draws
+// nothing either
+static void test_hud_hello (void)
+{
+	static kpnp_limits	limits;
+	kpnp_server_event	*ev = &fake_events[0];
+	int					status;
+
+	hud_setup ();
+	memset (&cl->kpnp.hudroom, 0, sizeof(cl->kpnp.hudroom));
+	cl->kpnp.hello = false;
+	hud_level (true);
+	cl->state = cs_connected;
+	cl->netchan.remote_address.type = NA_LOOPBACK;
+	memset (&limits, 0, sizeof(limits));
+	limits.rate = kpnp_rate_of (25000);
+	memset (ev, 0, sizeof(*ev));
+	ev->kind = KPNP_SEV_CONNECTED;
+	ev->conn = kpnp_conn_id_of (cl->kpnp.id);
+	ev->u.connected.limits = &limits;
+
+	fake_hello_room.kinds = 1u << KP_HUD_KIND_TEXT;
+	fake_hello_room.sources = 1u << KP_HUD_SOURCE_NUMBER;
+	fake_hello_room.elements = 3;
+	fake_hello_room_read = true;
+	fake_event_count = 1;
+	SV_KpnpDatagram ();
+	TEST_CHECK (cl->kpnp.hello && !memcmp (&cl->kpnp.hudroom, &fake_hello_room, sizeof(fake_hello_room)));
+	TEST_CHECK (SV_ClientHudSet (0, &status) && status == KP_HUD_OK);
+
+	fake_hello_room_read = false;
+	fake_hello_hud = true;
+	fake_event_count = 1;
+	fake_log[0] = 0;
+	SV_KpnpDatagram ();
+	TEST_CHECK (cl->kpnp.hudroom.kinds == 0 && cl->kpnp.hudroom.elements == 0);
+	TEST_CHECK (strstr (fake_log, "hudplayer's KP_DRAFT_HUD_1 offer is malformed; it draws no elements") != NULL);
+	TEST_CHECK (!SV_ClientHudSet (0, &status) && status == KP_HUD_NOT_SHOWN);
+
+	cl->kpnp.hello = false;
+	hud_level (false);
+	fake_hello_room_read = true;
+	fake_event_count = 1;
+	SV_KpnpDatagram ();
+	TEST_CHECK (cl->kpnp.hello && cl->kpnp.hudroom.kinds == fake_hello_room.kinds && !cl->kpnp.level.hud);
+	TEST_CHECK (!SV_ClientHudSet (0, &status) && status == KP_HUD_NOT_SHOWN);
+	ge = NULL;
+}
+
+// a client takes what its level declared when the level is sent to it: at a level change, or once a level that waited
+// for room goes out. While its level has no HUD classes, or none is sent yet, it draws nothing
+static void test_hud_level_declared (void)
+{
+	int		status;
+
+	hud_setup ();
+	hud_level (false);
+	TEST_CHECK (!cl->kpnp.level_due && !cl->kpnp.level.hud);
+	TEST_CHECK (!SV_ClientHudSet (0, &status) && status == KP_HUD_NOT_SHOWN);
+	hud_level (true);
+	TEST_CHECK (!cl->kpnp.level_due && cl->kpnp.level.hud);
+	TEST_CHECK (SV_ClientHudSet (0, &status) && status == KP_HUD_OK);
+
+	fake_level_result = KPNP_E_BUFFER;
+	hud_level (true);
+	TEST_CHECK (cl->kpnp.level_due && !SV_ClientHudSet (0, &status) && status == KP_HUD_NOT_SHOWN);
+	fake_level_result = KPNP_OK;
+	SV_KpnpFrame ();
+	TEST_CHECK (!cl->kpnp.level_due && SV_ClientHudSet (0, &status) && status == KP_HUD_OK);
+	ge = NULL;
+}
+
+// BAD_CLIENT for a client number outside 0 to maxclients - 1 or with no accepted connection; NOT_SHOWN for a
+// protocol 32 client, a KPNP client whose offer draws nothing, and one whose level has no HUD classes; else the set,
+// with the client's room
+static void test_hud_clients (void)
+{
+	static const hudroom_t	draw_nothing[] =
+	{
+		{0, 1, 10, 10, 10},				// no room offered
+		{0x01, 1, 10, 10, 10},			// a kind bit of no kind
+		{0x80, 1, 10, 10, 10},			// a kind past the header's
+		{0x7e, 0x6, 10, 10, 10}			// every kind, but not source NUMBER
+	};
+	client_t	*other = &test_clients[1];
+	hudset_t	*set;
+	size_t		i;
+	int			status;
+
+	hud_setup ();
+	TEST_CHECK (!SV_ClientHudSet (-1, &status) && status == KP_HUD_BAD_CLIENT);
+	TEST_CHECK (!SV_ClientHudSet (TEST_SLOTS, &status) && status == KP_HUD_BAD_CLIENT);
+	TEST_CHECK (!SV_ClientHudSet (1, &status) && status == KP_HUD_BAD_CLIENT);		// a free slot
+	other->state = cs_zombie;
+	TEST_CHECK (!SV_ClientHudSet (1, &status) && status == KP_HUD_BAD_CLIENT);
+	other->state = cs_connected;
+	TEST_CHECK (!SV_ClientHudSet (1, &status) && status == KP_HUD_NOT_SHOWN);		// protocol 32
+	other->kpnp.id = 2;
+	for (i = 0; i < sizeof(draw_nothing) / sizeof(draw_nothing[0]); i++)
+	{
+		TEST_CASE_ ("offer %d", (int)i);
+		other->kpnp.hudroom = draw_nothing[i];
+		TEST_CHECK (!SV_ClientHudSet (1, &status) && status == KP_HUD_NOT_SHOWN);
+		SV_KpnpHudFlush (NULL, other);
+		TEST_CHECK (fake_sent_event_count == 0);
+	}
+	TEST_CASE_ (NULL);
+	other->kpnp.hudroom.kinds = 1u << KP_HUD_KIND_TEXT;
+	other->kpnp.hudroom.sources = 1u << KP_HUD_SOURCE_NUMBER;
+	other->kpnp.hudroom.text = 99;
+	TEST_CHECK (!SV_ClientHudSet (1, &status) && status == KP_HUD_NOT_SHOWN);		// its level has no HUD classes
+	other->kpnp.level.hud = true;
+	set = SV_ClientHudSet (1, &status);
+	TEST_ASSERT (set && status == KP_HUD_OK);
+	TEST_CHECK (set->track && set->room.kinds == other->kpnp.hudroom.kinds && set->room.text == 99);
+	hud_set (set, 5, KP_HUD_KIND_TEXT, 0);
+	TEST_CHECK (SV_ClientHudSet (1, &status) == set && HUD_Find (set, 5));		// made once
+}
+
+// a set made for another connection or another level is emptied by the first call that finds it, the flush's
+// included, so the new one is never sent what the old one had not sent
+static void test_hud_current (void)
+{
+	hudset_t	*set;
+	int			status;
+
+	hud_setup ();
+	set = hud_filled ();
+	cl->kpnp.id = 9;		// a new connection in the slot
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 0 && set->numelems == 0 && !hud_pending (set));
+
+	hud_filled ();
+	cl->kpnp.level.serial = 2;		// a new level
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 0 && set->numelems == 0 && !hud_pending (set));
+
+	hud_filled ();
+	cl->kpnp.level.serial = 3;
+	TEST_CHECK (SV_ClientHudSet (0, &status) == set && set->numelems == 0 && !hud_pending (set));
+}
+
+// the changes go in the set's order, each a reliable event of this frame: a removal as an element of kind 0, an
+// element, its slots; each one the library took is counted, and none marks the client overflowed or drops it
+static void test_hud_flush (void)
+{
+	hudset_t	*set;
+
+	hud_setup ();
+	set = hud_filled ();
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 4 && cl->kpnp.counts.hud_records == 4 && !hud_pending (set));
+	TEST_CHECK (hud_sent (0, MSGK_HUD_ELEMENT, 3, 0, 0, 0));
+	TEST_CHECK (hud_sent (1, MSGK_HUD_ELEMENT, 1, KP_HUD_KIND_TEXT, 0, 0));
+	TEST_CHECK (hud_sent (2, MSGK_HUD_CONTENT, 1, 0, 0, 3));
+	TEST_CHECK (hud_sent (3, MSGK_HUD_CONTENT, 1, 0, 1, 0));
+	TEST_CHECK (!cl->kpnp.overflowed && fake_drops == 0 && cl->kpnp.counts.hud_unsent == 0);
+}
+
+// a sent element set to another kind: its removal (kind 0) goes first, then the new element
+static void test_hud_flush_kind (void)
+{
+	hudset_t	*set;
+	int			status;
+
+	hud_setup ();
+	set = SV_ClientHudSet (0, &status);
+	TEST_ASSERT (set != NULL);
+	hud_set (set, 1, KP_HUD_KIND_TEXT, 0);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 1 && hud_sent (0, MSGK_HUD_ELEMENT, 1, KP_HUD_KIND_TEXT, 0, 0));
+	fake_sent_event_count = 0;
+	hud_set (set, 1, KP_HUD_KIND_TABLE, 0);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 2 && hud_sent (0, MSGK_HUD_ELEMENT, 1, 0, 0, 0)
+		&& hud_sent (1, MSGK_HUD_ELEMENT, 1, KP_HUD_KIND_TABLE, 0, 0));
+	TEST_CHECK (!hud_pending (set) && cl->kpnp.counts.hud_records == 3);
+}
+
+// a change the library cannot take now (a full stream) waits: the next frame goes on from it
+static void test_hud_flush_waits (void)
+{
+	static const kpnp_result	now[] = {KPNP_E_BUFFER, KPNP_E_NOMEM, KPNP_E_STATE};
+	hudset_t					*set;
+	hudchange_t					c;
+	size_t						i;
+
+	for (i = 0; i < sizeof(now) / sizeof(now[0]); i++)
+	{
+		TEST_CASE (kpnp_result_name (now[i]));
+		hud_setup ();
+		set = hud_filled ();
+		fake_event_result = now[i];
+		SV_KpnpHudFlush (NULL, cl);
+		TEST_CHECK (fake_sent_event_count == 1 && HUD_NextChange (set, &c) && c.what == HUD_SEND_REMOVE && c.id == 3);
+		fake_sent_event_count = 0;		// (the refused record)
+		fake_event_result = KPNP_OK;
+		SV_KpnpHudFlush (NULL, cl);
+		TEST_CHECK (fake_sent_event_count == 4 && hud_sent (0, MSGK_HUD_ELEMENT, 3, 0, 0, 0));
+		TEST_CHECK (!cl->kpnp.overflowed && cl->kpnp.counts.hud_unsent == 0);
+	}
+}
+
+// any other result stops the client's elements for the level with one line: what is left, and what the game sets
+// after, counts as unsent; the next level sends again
+static void test_hud_flush_stops (void)
+{
+	hudset_t	*set;
+
+	hud_setup ();
+	set = hud_filled ();
+	fake_event_result = KPNP_E_INVALID;
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (strstr (fake_log, "KPNP: hudplayer's HUD elements stop for this level (KPNP_E_INVALID)") != NULL);
+	TEST_CHECK (cl->kpnp.counts.hud_unsent == 4 && cl->kpnp.counts.hud_records == 0 && !hud_pending (set));
+
+	fake_log[0] = 0;
+	fake_sent_event_count = 0;		// (the refused record)
+	fake_event_result = KPNP_OK;
+	hud_set (set, 1, KP_HUD_KIND_TEXT, 5);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 0 && cl->kpnp.counts.hud_unsent == 5 && !fake_log[0] && !hud_pending (set));
+
+	cl->kpnp.level.serial = 7;
+	hud_filled ();
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 4 && cl->kpnp.counts.hud_records == 4);
+	TEST_CHECK (!cl->kpnp.overflowed && fake_drops == 0);
+}
+
+// sets count elements with ids from first up; each is one change with no text, 64 bytes of the budget
+static void hud_elements (hudset_t *set, int32_t first, int count)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		hud_set (set, first + i, KP_HUD_KIND_TEXT, 0);
+}
+
+// within half the stated rate. At 2500 bytes a second and 25 ms a frame the budget gains 31 bytes a frame and a record
+// with no text costs 64, so one goes every other frame. An idle client's budget stops at 1250, enough for 20 records
+static void test_hud_flush_rate (void)
+{
+	hudset_t	*set;
+	int			i;
+
+	hud_setup ();
+	cl->kpnp.rate_stated = 2500;
+	set = SV_ClientHudSet (0, &i);
+	TEST_ASSERT (set != NULL);
+	hud_elements (set, 0, 4);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 1);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 1);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 2);
+
+	for (i = 0; i < 200; i++)
+		SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK (fake_sent_event_count == 4 && !hud_pending (set));
+	fake_sent_event_count = 0;
+	hud_elements (set, 10, 40);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK_ (fake_sent_event_count == 20, "%d sent", fake_sent_event_count);
+	TEST_CHECK (!cl->kpnp.overflowed && fake_drops == 0);
+}
+
+// sv_maxrate caps a remote client's budget as it caps its snapshots: a client stating 25000 bytes a second under a cap
+// of 2500 is sent at the capped rate's pace, one record every other frame
+static void test_hud_flush_maxrate (void)
+{
+	hudset_t	*set;
+	int			i;
+
+	hud_setup ();
+	cl->netchan.remote_address.type = NA_IP;
+	SV_KpnpMaxRate (2500);
+	set = SV_ClientHudSet (0, &i);
+	TEST_ASSERT (set != NULL);
+	hud_elements (set, 0, 4);
+	SV_KpnpHudFlush (NULL, cl);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK_ (fake_sent_event_count == 1, "%d sent", fake_sent_event_count);
+	SV_KpnpMaxRate (0);
+	cl->netchan.remote_address.type = NA_LOOPBACK;
+}
+
+// a high rate carries no more than 2048 bytes into a frame: at 1,000,000 bytes a second the budget would gain 12,500 a
+// frame, but stops at 2048, so 100 records of 64 bytes go 32 a frame
+static void test_hud_flush_burst (void)
+{
+	hudset_t	*set;
+	int			i;
+
+	hud_setup ();
+	cl->kpnp.rate_stated = 1000000;
+	set = SV_ClientHudSet (0, &i);
+	TEST_ASSERT (set != NULL);
+	for (i = 0; i < 4; i++)
+		SV_KpnpHudFlush (NULL, cl);		// idle frames
+	hud_elements (set, 0, 100);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK_ (fake_sent_event_count == 32, "%d sent", fake_sent_event_count);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK_ (fake_sent_event_count == 64, "%d sent", fake_sent_event_count);
+	TEST_CHECK (!cl->kpnp.overflowed && fake_drops == 0);
+}
+
 TEST_LIST = {
 	{ "unit_kinds", test_unit_kinds },
 	{ "held_kinds", test_held_kinds },
@@ -906,5 +1318,16 @@ TEST_LIST = {
 	{ "door_order", test_door_order },
 	{ "door_sphere", test_door_sphere },
 	{ "door_all", test_door_all },
+	{ "hud_hello", test_hud_hello },
+	{ "hud_level_declared", test_hud_level_declared },
+	{ "hud_clients", test_hud_clients },
+	{ "hud_current", test_hud_current },
+	{ "hud_flush", test_hud_flush },
+	{ "hud_flush_kind", test_hud_flush_kind },
+	{ "hud_flush_waits", test_hud_flush_waits },
+	{ "hud_flush_stops", test_hud_flush_stops },
+	{ "hud_flush_rate", test_hud_flush_rate },
+	{ "hud_flush_burst", test_hud_flush_burst },
+	{ "hud_flush_maxrate", test_hud_flush_maxrate },
 	{ NULL, NULL }
 };

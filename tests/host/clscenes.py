@@ -51,11 +51,12 @@ BOX, TWOBOX, CUBE, BALL, ANIM = (
 
 
 def quoted(s: str) -> str:
-    """a word of a scene line: quoted when it is empty or holds a space, a tab, a # or a new line (written as \\n)"""
-    if '"' in s:
-        msg = f"a scene word cannot hold a double quote: {s}"
+    """a word of a scene line: quoted when it is empty or holds a space, a tab, a #, a double quote (written as \\")
+    or a new line (written as \\n); a backslash is refused, since the stub game would read it as one of those"""
+    if "\\" in s:
+        msg = f"a scene word cannot hold a backslash: {s}"
         raise ValueError(msg)
-    s = s.replace("\n", "\\n")
+    s = s.replace('"', '\\"').replace("\n", "\\n")
     return f'"{s}"' if not s or any(c in s for c in " \t#\\") else s
 
 
@@ -6032,4 +6033,226 @@ def kpnp_part_layout_hostile() -> Scene:
     sample(s, 500, own)
     s.prints.append("KPNP: KP_part_layouts of 300 entries is not used: the level has no part layouts here")
     s.log_never += CLOSED_NORMAL
+    return s
+
+
+# ---- a game's HUD elements (game/kp_hud.h) ----
+# The stub game looks the extension up on a level's hudtable line (frame 0), and each hud verb prints its words, a text
+# as its length, then the status the call answered (tests/README.md, the stub game's verbs). hud() writes a verb's line
+# with the print it must make exactly once, so that every print belongs to one call: a scene in which two calls would
+# print the same line is refused as it is written. The KPNP scenes have no twin: a protocol 32 client draws no
+# elements, which hud_p32 shows.
+
+HUD_OK, HUD_NOT_SHOWN, HUD_BAD_CLIENT, HUD_BAD_VALUE, HUD_NO_ELEMENT, HUD_NO_ROOM = range(6)
+HUD_TEXT, HUD_TABLE, HUD_LAYOUT = 1, 2, 3
+HUD_TOP_LEFT, HUD_TOP_RIGHT, HUD_BOTTOM_LEFT = 0, 2, 6
+HUD_ALIGN_LEFT, HUD_ALIGN_CENTRE, HUD_ALIGN_RIGHT = 0, 1, 2
+HUD_HIDE_LAYOUT = 0x02
+HUD_SOURCE_NUMBER = 0
+HUD_TEXT_MAX = 1023  # the bytes of a slot's text
+HUD_ELEMENTS, HUD_TEXT_ROOM = 256, 256 * 1024  # the room the engine's client offers (qcommon/hudset.h)
+STAT_HIDE_HUD = 30
+PLAYER = 0  # the player's client number
+WHITE, GREEN, YELLOW = 0xFFFFFFFF, 0x40FF40FF, 0xFFE040FF
+
+
+def hud(s: Scene, frame: int, verb: str, *words: object, status: int | None) -> None:
+    """the stub game's hud verb at frame, and the line it must print exactly once: the words, a hudtext's text as its
+    length, then status (None: the level has no table, and the line ends with -)"""
+    s.sv(frame, verb, *words)
+    shown = [str(w) for w in words]
+    if verb == "hudtext":
+        shown[3] = str(len(shown[3]))  # the text, as its length
+    line = " ".join([verb, *shown, "-" if status is None else str(status)])
+    if line in s.once:
+        msg = f"two calls of the scene would print the same line: {line}"
+        raise ValueError(msg)
+    s.once.append(line)
+
+
+def element(
+    kind: int,
+    anchor: int,
+    box: tuple[int, int, int, int],
+    *,
+    colour: int = WHITE,
+    align: int = HUD_ALIGN_LEFT,
+    flags: int = 0,
+    columns: tuple[tuple[int, int], ...] = (),
+) -> tuple[object, ...]:
+    """the words of hudset after the client number and the id: an element placed by its box (x, y, width, height) at
+    depth 0, in the font's own size, with no picture, and a table's columns as (stop, alignment)"""
+    return (kind, anchor, *box, 0, f"0x{colour:08x}", align, 16, flags, 0, *(f"{c}:{a}" for c, a in columns))
+
+
+def colour_number(colour: int) -> int:
+    """a colour 0xRRGGBBAA as Value's signed number"""
+    return colour - (1 << 32) if colour >= 1 << 31 else colour
+
+
+def new_hud(f: Callable[[], Scene], frames: int) -> Scene:
+    """a KPNP scene whose level looks the HUD extension up. The client must stay on its one connection to the end: it
+    closes the connection for a record it cannot hold."""
+    s = new_kpnp(f, frames, twin=False)
+    s.sv(0, "hudtable")
+    s.log_never += [*CLOSED_NORMAL, r"hud_unsent=[1-9]"]
+    s.log_count[CLIENT_CLOSED] = 1
+    return s
+
+
+@scene
+def kpnp_hud_text() -> Scene:
+    """A game's HUD elements over KPNP (hudtable): hudshown answers OK; a TEXT element at the top right, its lines
+    right-aligned, with three lines set as the player enters, the second changed later, the first emptied and the
+    third given a colour; it is drawn in every frame while no layout or inventory shows, and over the scoreboard's
+    layout while that shows. A second element with HIDE_LAYOUT is hidden while the layout shows. Both are removed at
+    the end, and a second removal answers NO_ELEMENT. The client-state log's hud lines follow each change."""
+    e = ENTER
+    s = new_hud(kpnp_hud_text, frames=400)
+    hud(s, e, "hudshown", PLAYER, HUD_TEXT, status=HUD_OK)
+    panel = element(HUD_TEXT, HUD_TOP_RIGHT, (-8, 8, 240, 54), align=HUD_ALIGN_RIGHT)
+    hud(s, e, "hudset", PLAYER, 1, *panel, status=HUD_OK)
+    for n, line in enumerate(("first line", "second line", "third line")):
+        hud(s, e, "hudtext", PLAYER, 1, n, line, status=HUD_OK)
+    hidden = element(HUD_TEXT, HUD_BOTTOM_LEFT, (8, -48, 320, 18), flags=HUD_HIDE_LAYOUT)
+    hud(s, e, "hudset", PLAYER, 2, *hidden, status=HUD_OK)
+    hud(s, e, "hudtext", PLAYER, 2, 0, "hidden while the scoreboard shows", status=HUD_OK)
+    hud(s, e + 3, "hudtext", PLAYER, 1, 1, "the second line, changed", status=HUD_OK)
+    hud(s, e + 5, "hudtext", PLAYER, 1, 0, "", status=HUD_OK)
+    hud(s, e + 7, "hudvalue", PLAYER, 1, 2, HUD_SOURCE_NUMBER, colour_number(GREEN), status=HUD_OK)
+    s.sv(e + 9, "layout", "xv 32 yv 16 string scoreboard xv 32 yv 32 string second_row")
+    s.sv(e + 9, "ps", "stat", STAT_LAYOUTS, 1)
+    s.sv(e + 14, "ps", "stat", STAT_LAYOUTS, 0)
+    hud(s, e + 17, "hudremove", PLAYER, 1, status=HUD_OK)
+    hud(s, e + 17, "hudremove", PLAYER, 2, status=HUD_OK)
+    hud(s, e + 18, "hudremove", PLAYER, 1, status=HUD_NO_ELEMENT)
+    return s
+
+
+def standings_row(position: int, name: str, laps: int, tenths: int) -> str:
+    """a row of the standings: position, name, laps and time, separated by tabs"""
+    return f"{position}\t{name}\t{laps}/5\t{tenths // 600}:{tenths // 10 % 60:02d}.{tenths % 10}"
+
+
+@scene
+def kpnp_hud_table() -> Scene:
+    """A TABLE element over KPNP as a race's standings: eight rows of position, name, laps and time at four column
+    stops, the time right-aligned at its stop and the laps centred, the viewer's row (unnamed) coloured. Its rows
+    change one at a time: Kiera passes Bram, then the viewer passes Fabian and the colour moves with the viewer's row.
+    Each cell is drawn at its column's stop. At the end hudclear removes the table (the log's hudgone 1)."""
+    e = ENTER
+    s = new_hud(kpnp_hud_table, frames=400)
+    columns = ((0, HUD_ALIGN_LEFT), (24, HUD_ALIGN_LEFT), (190, HUD_ALIGN_CENTRE), (296, HUD_ALIGN_RIGHT))
+    hud(s, e, "hudset", PLAYER, 1, *element(HUD_TABLE, HUD_TOP_LEFT, (8, 40, 300, 144), columns=columns), status=HUD_OK)
+    # of different lengths, so a changed row's line differs from the one before (a text prints as its length)
+    names = ["Jo", "Ana", "Bram", "Kiera", "Fabian", "unnamed", "Augustin", "Maximilia"]
+    for row, name in enumerate(names):
+        hud(s, e, "hudtext", PLAYER, 1, row, standings_row(row + 1, name, 3, 623 + 17 * row), status=HUD_OK)
+    hud(s, e, "hudvalue", PLAYER, 1, 5, HUD_SOURCE_NUMBER, colour_number(YELLOW), status=HUD_OK)
+    for frame, row, name in ((e + 3, 2, "Kiera"), (e + 4, 3, "Bram"), (e + 7, 4, "unnamed"), (e + 8, 5, "Fabian")):
+        hud(s, frame, "hudtext", PLAYER, 1, row, standings_row(row + 1, name, 4, 1220 + 9 * row), status=HUD_OK)
+    hud(s, e + 8, "hudvalue", PLAYER, 1, 4, HUD_SOURCE_NUMBER, colour_number(YELLOW), status=HUD_OK)
+    hud(s, e + 8, "hudvalue", PLAYER, 1, 5, HUD_SOURCE_NUMBER, 0, status=HUD_OK)
+    hud(s, e + 12, "hudclear", PLAYER, status=HUD_OK)
+    return s
+
+
+@scene
+def kpnp_hud_layout() -> Scene:
+    """A LAYOUT element of three slots over KPNP, each run as a program of its own: the first draws, its tokens
+    separated by new lines and its cstring holding a line break (both kept); the second has an open quote, which takes
+    the rest of its program, so nothing after it is drawn while the third still draws; the third starts with client 0
+    0 0 300 0 0 0, whose index is out of range: the command is skipped, the rest of that program draws and the client
+    stays in the game. STAT_HIDE_HUD hides the layer, as it hides the status bar, for some frames."""
+    e = ENTER
+    s = new_hud(kpnp_hud_layout, frames=400)
+    hud(s, e, "hudset", PLAYER, 1, *element(HUD_LAYOUT, HUD_TOP_LEFT, (0, 0, 0, 0)), status=HUD_OK)
+    programs = (
+        'xv\n8\nyv\n120\nstring\nfirst_program\nxv\n8\nyv\n132\ncstring\n"a line\nbroken"',
+        'xv 8 yv 160 string before_the_quote "xv 8 yv 172 string swallowed',
+        "client 0 0 0 300 0 0 0 xv 8 yv 184 string after_the_skip",
+    )
+    for n, program in enumerate(programs):
+        hud(s, e, "hudtext", PLAYER, 1, n, program, status=HUD_OK)
+    s.sv(e + 5, "ps", "stat", STAT_HIDE_HUD, 1)
+    s.sv(e + 9, "ps", "stat", STAT_HIDE_HUD, 0)
+    s.never.append("ERROR:")
+    return s
+
+
+@scene
+def kpnp_hud_level() -> Scene:
+    """A game's HUD elements across a level change over KPNP: a panel is set, then the game fills 20 elements of 1,000
+    bytes (22,560 bytes of records) one frame before the map changes. The server sends at half the client's rate of
+    40,000 bytes a second (2,000 bytes a frame at 10 frames a second) and at most 2,048 bytes at once, so most of the
+    fill is unsent at the change. On the new level the client's set is empty until the game sets the panel again, and
+    the server's copy is empty too: a text for the old panel answers NO_ELEMENT, and nothing of the old level's arrives
+    on the new one. The records left unsent at the change are dropped with the old set, not counted as unsent."""
+    e = ENTER
+    s = new_hud(kpnp_hud_level, frames=600)
+    hud(s, e, "hudshown", PLAYER, HUD_TEXT, status=HUD_OK)
+    hud(s, e, "hudset", PLAYER, 100, *element(HUD_TEXT, HUD_TOP_RIGHT, (-8, 8, 200, 18)), status=HUD_OK)
+    hud(s, e, "hudtext", PLAYER, 100, 0, "the first level", status=HUD_OK)
+    hud(s, e + 2, "hudfill", PLAYER, 20, 1000, status=HUD_OK)
+    s.sv(e + 3, "changemap", "gen_rooms2")
+    s.sv(0, "hudtable")  # (the second level's lines)
+    hud(s, e + 5, "hudtext", PLAYER, 100, 0, "a stale panel", status=HUD_NO_ELEMENT)
+    hud(s, e + 5, "hudset", PLAYER, 100, *element(HUD_TEXT, HUD_TOP_RIGHT, (-8, 24, 200, 18)), status=HUD_OK)
+    hud(s, e + 5, "hudtext", PLAYER, 100, 0, "the second level", status=HUD_OK)
+    s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 2  # the two levels, on one connection
+    # the server's close line: the records the library took (about 30 of the 44 set), none counted unsent
+    s.log.append(r"ev=kpnp\.closed conn=\S+ client=.* hud_records=\d\d hud_unsent=0 ")
+    return s
+
+
+@scene
+def kpnp_hud_room() -> Scene:
+    """The client's room over KPNP: the game fills the 256 elements the client holds, each with 1,023 bytes of text,
+    and the 257th answers NO_ROOM; a text that fills the client's 262,144 bytes to the last is OK and one byte more
+    answers NO_ROOM. Two elements are removed: in the same frame another still answers NO_ROOM (the client holds them
+    until their removal is sent), and on the next frame the 257th is OK."""
+    e = ENTER
+    s = new_hud(kpnp_hud_room, frames=400)
+    extra = element(HUD_TEXT, HUD_TOP_LEFT, (8, 8, 0, 0))
+    left = HUD_TEXT_ROOM - HUD_ELEMENTS * HUD_TEXT_MAX  # the text room the fill leaves: 256 bytes
+    hud(s, e, "hudshown", PLAYER, HUD_TEXT, status=HUD_OK)
+    hud(s, e, "hudfill", PLAYER, HUD_ELEMENTS, HUD_TEXT_MAX, status=HUD_OK)
+    hud(s, e + 1, "hudset", PLAYER, HUD_ELEMENTS, *extra, status=HUD_NO_ROOM)
+    hud(s, e + 1, "hudtext", PLAYER, 7, 1, "x" * left, status=HUD_OK)
+    hud(s, e + 2, "hudtext", PLAYER, 7, 1, "y" * (left + 1), status=HUD_NO_ROOM)
+    hud(s, e + 3, "hudremove", PLAYER, 0, status=HUD_OK)
+    hud(s, e + 3, "hudremove", PLAYER, 1, status=HUD_OK)
+    hud(s, e + 3, "hudset", PLAYER, HUD_ELEMENTS + 1, *extra, status=HUD_NO_ROOM)
+    hud(s, e + 4, "hudset", PLAYER, HUD_ELEMENTS, *extra, status=HUD_OK)
+    return s
+
+
+@scene
+def kpnp_hud_scale() -> Scene:
+    """The HUD layer's size and the player's switch over KPNP, at 1920x1080: a TEXT element at the top right is drawn
+    at the status bar's scale, 1080 / 840 at hudsize 5 (the default), and at scale 1 after hudsize 0; hudsize 5 draws it
+    larger again, then scr_hud 0 hides it with the status bar and 2 draws both again."""
+    e = ENTER
+    s = new_hud(kpnp_hud_scale, frames=400)
+    s.start_settings = ("null_width 1920", "null_height 1080", "hudsize 5")
+    panel = element(HUD_TEXT, HUD_TOP_RIGHT, (-8, 8, 200, 18), align=HUD_ALIGN_RIGHT)
+    hud(s, e, "hudset", PLAYER, 1, *panel, status=HUD_OK)
+    hud(s, e, "hudtext", PLAYER, 1, 0, "the layer", status=HUD_OK)
+    s.cl(170, "set hudsize 0")
+    s.cl(200, "set hudsize 5")
+    s.cl(230, "set scr_hud 0")
+    s.cl(260, "set scr_hud 2")
+    return s
+
+
+@scene
+def hud_p32() -> Scene:
+    """A game's HUD elements over protocol 32 (hudtable): hudshown, hudset, hudtext and hudclear answer NOT_SHOWN,
+    nothing is drawn, and the client-state log has no hud line."""
+    s = new(hud_p32)
+    s.sv(0, "hudtable")
+    hud(s, ENTER, "hudshown", PLAYER, HUD_TEXT, status=HUD_NOT_SHOWN)
+    hud(s, ENTER, "hudset", PLAYER, 1, *element(HUD_TEXT, HUD_TOP_RIGHT, (-8, 8, 200, 18)), status=HUD_NOT_SHOWN)
+    hud(s, ENTER, "hudtext", PLAYER, 1, 0, "never drawn", status=HUD_NOT_SHOWN)
+    hud(s, ENTER, "hudclear", PLAYER, status=HUD_NOT_SHOWN)
     return s

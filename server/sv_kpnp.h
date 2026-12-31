@@ -23,9 +23,9 @@ See the GNU General Public License for more details.
 #include "server.h"
 #include "../qcommon/net_kpnp.h"
 
-// a level just begun (kpnp_server_level_begin): its tables, its classes (with the players' movement values and state
-// words that the game's movement module declares, from movelevel), every configstring set so far, the baselines; what
-// was declared is counted in decl
+// declares a level just begun (kpnp_server_level_begin): its tables, its classes (the movement module's values and
+// state words, and the two HUD classes when the game looked KP_DRAFT_HUD_1 up), every configstring set so far and the
+// baselines; decl records what was declared
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl);
 // configstring index, set during the game, as its table entry (a write of the status bar's slots 8 to 28 sends entry 7,
 // the whole status bar, again); KPNP_EMPTY for a string of no table
@@ -36,5 +36,10 @@ kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index);
 kpnp_result SV_KpnpStoreTick (kpnp_server *svk);
 // cl's view of the newest tick, when one is due: KPNP_EMPTY when none is
 kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl);
+// the bytes a second cl may be sent: the rate it states, or sv_maxrate when that is lower (no cap over the loopback)
+uint64_t SV_KpnpRate (const client_t *cl);
+// sv_kpnphud.c: sends cl the HUD changes it has not been sent yet, as events, within its budget
+void SV_KpnpHudFlush (kpnp_server *svk, client_t *cl);
+void SV_KpnpHudShutdown (void);		// frees every client's HUD set
 
 #endif
