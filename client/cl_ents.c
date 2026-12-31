@@ -2384,7 +2384,7 @@ static struct
 } cl_ownlights;
 
 // the client's own entity s1, drawn as ent and not shown in first person: kept when it carries lights, which
-// CL_OwnLightsAdd adds once the view is known
+// CL_AddViewLights adds once the view is known
 static void CL_OwnLightsKeep (const entity_state_t *s1, const entity_t *ent)
 {
 	if (!cl_entlights[s1->number])
@@ -2393,18 +2393,21 @@ static void CL_OwnLightsKeep (const entity_state_t *s1, const entity_t *ent)
 	cl_ownlights.ent = *ent;
 }
 
-// the lights of the client's own entity kept by CL_OwnLightsKeep, from this scene's view (CL_CalcViewValues has set it)
-static void CL_OwnLightsAdd (void)
+// the lights that need this scene's view (CL_CalcViewValues has set it): those of the client's own entity kept by
+// CL_OwnLightsKeep, then the map's, which the view's PVS culls
+static void CL_AddViewLights (void)
 {
 	float	view[6], *angles = view + 3;
 
-	if (!cl_ownlights.s1)
-		return;
-	VectorCopy (cl.refdef.vieworg, view);
-	VectorCopy (cl.refdef.viewangles, angles);
-	CL_PartDrawBegin (cl_ownlights.s1, &cl_ownlights.ent);
-	CL_EntityLightsAdd (cl_ownlights.s1, &cl_ownlights.ent, view);
-	cl_ownlights.s1 = NULL;
+	if (cl_ownlights.s1)
+	{
+		VectorCopy (cl.refdef.vieworg, view);
+		VectorCopy (cl.refdef.viewangles, angles);
+		CL_PartDrawBegin (cl_ownlights.s1, &cl_ownlights.ent);
+		CL_EntityLightsAdd (cl_ownlights.s1, &cl_ownlights.ent, view);
+		cl_ownlights.s1 = NULL;
+	}
+	CL_AddMapLights ();
 }
 
 /*
@@ -3452,8 +3455,7 @@ void CL_AddEntities (void)
 	CL_AddDLights ();
 	CL_AddLightStyles ();
 	CL_CalcViewValues ();
-	CL_OwnLightsAdd ();
-	CL_AddMapLights ();
+	CL_AddViewLights ();
 }
 
 
