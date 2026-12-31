@@ -28,6 +28,10 @@ See the GNU General Public License for more details.
 //                   positions, against an integer reference (the exact position by 128-bit
 //                   multiplication and division made of 64-bit parts): start <= exact < start +
 //                   (to_length - to_loop), and the start always inside [to_loop, to_length)         phase_large
+//   S_HoldPlace     place 0, half and the top share (0xFFFFFFFF); loop start 0 and inside; loops
+//                   of 1 sample and of a power of 2                                                  place_edges
+//                   lengths up to 2^31 - 1 with the top share: the product does not pass 2^63, so
+//                   the position stays in [loop, length) samples; a hand-worked product             place_large
 //
 // The pool that uses these (snd_setplay.c) needs the engine and is not tested here.
 #include "acutest.h"
@@ -217,6 +221,55 @@ static void test_phase_large (void)
 		}
 }
 
+static void test_place_edges (void)
+{
+	// the loop's start at place 0, whatever the loop and length
+	TEST_CHECK (S_HoldPlace (0, 0, 100) == 0);
+	TEST_CHECK (S_HoldPlace (0, 20, 120) == SAMPLE (20));
+	TEST_CHECK (S_HoldPlace (0, 99, 100) == SAMPLE (99));
+	// half the loop: loop start 0, and a loop that starts inside the sound
+	TEST_CHECK (S_HoldPlace (0x80000000u, 0, 100) == SAMPLE (50));
+	TEST_CHECK (S_HoldPlace (0x80000000u, 20, 120) == SAMPLE (70));
+	TEST_CHECK (S_HoldPlace (0x40000000u, 0, 64) == SAMPLE (16));
+	TEST_CHECK (S_HoldPlace (0x80000000u, 0, 64) == SAMPLE (32));
+	// the top share: one step of the share short of the loop's end
+	TEST_CHECK (S_HoldPlace (0xFFFFFFFFu, 0, 100) == 0xFFFFFFFFULL * 100);
+	TEST_CHECK (S_HoldPlace (0xFFFFFFFFu, 20, 120) == SAMPLE (20) + 0xFFFFFFFFULL * 100);
+	TEST_CHECK (S_HoldPlace (0xFFFFFFFFu, 0, 100) < SAMPLE (100));
+	TEST_CHECK (S_HoldPlace (0xFFFFFFFFu, 20, 120) < SAMPLE (120));
+	// a loop of 1 sample: the position stays within that sample
+	TEST_CHECK (S_HoldPlace (0, 99, 100) == SAMPLE (99));
+	TEST_CHECK (S_HoldPlace (0x80000000u, 99, 100) == SAMPLE (99) + 0x80000000ULL);
+	TEST_CHECK (S_HoldPlace (0xFFFFFFFFu, 99, 100) == SAMPLE (99) + 0xFFFFFFFFULL);
+	TEST_CHECK (S_HoldPlace (0x12345678u, 0, 1) == 0x12345678ULL);
+	// a share of a power of 2's length is a shift
+	TEST_CHECK (S_HoldPlace (0x12345678u, 0, 1 << 10) == 0x12345678ULL << 10);
+	TEST_CHECK (S_HoldPlace (0x12345678u, 8, 8 + (1 << 10)) == SAMPLE (8) + (0x12345678ULL << 10));
+}
+
+static void test_place_large (void)
+{
+	static const int	lengths[] = { 1 << 24, (1 << 24) - 7, 1 << 30, (1 << 30) - 3, 0x7FFFFFFF };
+	static const int	loops[] = { 0, 1, 12345 };
+	static const unsigned	places[] = { 0, 1, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFEu, 0xFFFFFFFFu };
+	int					a, b, c;
+
+	// the top share of the longest sound by hand: 0xFFFFFFFF * 0x7FFFFFFF
+	TEST_CHECK (S_HoldPlace (0xFFFFFFFFu, 0, 0x7FFFFFFF) == 0x7FFFFFFE80000001ULL);
+	TEST_CHECK (S_HoldPlace (0xFFFFFFFFu, 0x7FFFFFFE, 0x7FFFFFFF) == SAMPLE (0x7FFFFFFE) + 0xFFFFFFFFULL);
+
+	// the position lies in [loop, length) samples, so no product wrapped
+	for (a = 0; a < (int)(sizeof(lengths) / sizeof(lengths[0])); a++)
+		for (b = 0; b < (int)(sizeof(loops) / sizeof(loops[0])); b++)
+			for (c = 0; c < (int)(sizeof(places) / sizeof(places[0])); c++)
+			{
+				unsigned long long	at = S_HoldPlace (places[c], loops[b], lengths[a]);
+
+				TEST_CHECK (at >= SAMPLE (loops[b]) && at < SAMPLE (lengths[a]));
+				TEST_MSG ("place %#x, loop %d of %d: %llu", places[c], loops[b], lengths[a], at);
+			}
+}
+
 TEST_LIST = {
 	{ "action_table", test_action_table },
 	{ "loop_edges", test_loop_edges },
@@ -224,5 +277,7 @@ TEST_LIST = {
 	{ "phase_one_sample", test_phase_one_sample },
 	{ "phase_same", test_phase_same },
 	{ "phase_large", test_phase_large },
+	{ "place_edges", test_place_edges },
+	{ "place_large", test_place_large },
 	{ NULL, NULL }
 };
