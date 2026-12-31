@@ -4683,6 +4683,7 @@ def part_layout_play(s: Scenario) -> None:
     define_layout(next_line, 0, 1, LAYOUT_1)
     define_layout(next_line, 0, 3, LAYOUT_3)
     next_line(0, "elayout", LA, 1)
+    next_line(0, "elayout", LB, 3)
     next_line(10, "elayout", LA, 3)
     next_line(15, "elayout", LB, 0)
     next_line(20, "elayout", LC, 2)  # within the table, an empty entry
@@ -4829,7 +4830,6 @@ def part_layout_load() -> Scenario:
     next_line(0, "enttable")
     layout_world(next_line, 0)
     define_layout(next_line, 0, 2, LAYOUT_2)
-    next_line(0, "elayout", LB, 3)
     next_line(5, "elayout", LA, 2)
     s.expect_con("Saving game...")
     s.expect_con("Loading game...")
