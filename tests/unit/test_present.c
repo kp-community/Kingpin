@@ -52,9 +52,20 @@ See the GNU General Public License for more details.
 //                     the player's entity while it is in the frame and a layer plays its loop
 //                     sound, whichever layer, heard or off; none with value layers only, no layers,
 //                     the entity out of the frame or the player number out of range                    loop_entity
+//   CL_PresentLayer   KPM_SOUND_NAMES: the first name without a pick; the entity not read              names_first
+//   (names)           each pick value, from a local and a record integer word; the first and last name  names_pick
+//                     a pick below 0 or at the count and past, one name only                           names_pick_outside
+//                     a pick that cannot be read: another type's words, none, an index past the counts  names_pick_unreadable
+//                     the name found in the level's sound table (the first entry above 0, not entry 0)  names_found
+//                     not found: false, reported once, looked for again only in a later server frame;
+//                     found once the level registers it; an entry that no longer holds the name        names_missing
+//                     a new level (servercount) looks again, with the cache of the last level's        names_new_level
+//                     two names in one cache slot: each still the right sound; each name looked for
+//                     once while it holds the slot                                                     names_shared_slot
 #include <float.h>
 #include <limits.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "acutest.h"
@@ -79,6 +90,10 @@ static movecode_local_t	fake_local;			// the local words of the last step
 static qboolean			fake_has_local;
 static int				fake_local_mode;	// the movement type that step ran
 static int32_t			fake_words[8];
+static const char		*fake_sounds[16];	// the level's sound table: entry 0, then what the level registered
+static int				fake_sound_count;	// its size, entry 0 included
+static int				fake_size_calls;	// the calls of CL_TableSize: one for each look through the table
+static int				fake_level;			// the servercount of the current level, new for each test
 
 // ---- the movelevel cl_present.c calls ----
 
@@ -100,15 +115,31 @@ const movecode_local_t *Movelevel_ClientLocalWords (int *mode)
 	return fake_has_local ? &fake_local : NULL;
 }
 
+// ---- the level's sound table cl_present.c searches for a layer's name ----
+
+int CL_TableSize (restable_t t)
+{
+	fake_size_calls++;
+	return t == RT_SOUNDS ? fake_sound_count : 0;
+}
+
+const char *CL_TableName (restable_t t, int index)
+{
+	if (t != RT_SOUNDS || index < 0 || index >= fake_sound_count)
+		abort ();
+	return fake_sounds[index];
+}
+
 // ---- the module's tables: bytes of one image, where the entries and curves lie ----
 
-#define IMAGE_SIZE		1024
+#define IMAGE_SIZE		1536
 #define OFF_ENTRY		0			// a kpm_present_t
 #define OFF_CAMERA		64			// a kpm_camera_t
 #define OFF_POINTS		256			// the points of the curves under test
 #define OFF_EFFECTS		512			// the entry's kpm_effect_t table
-#define OFF_LAYERS		704			// the entry's kpm_layer_t table (two layers, 176 bytes)
-#define OFF_LCURVES		880			// the points of a layer's four curves, 32 bytes each
+#define OFF_LAYERS		704			// the entry's kpm_layer_t table (two layers, 216 bytes)
+#define OFF_LCURVES		928			// the points of a layer's four curves, 32 bytes each
+#define OFF_NAMES		1088		// the names of a layer of names (up to four kpm_sound_t)
 
 static union { byte bytes[IMAGE_SIZE]; double aligned; } store;	// the image, aligned for the records in it
 #define IMAGE			(store.bytes)
@@ -123,6 +154,11 @@ static void reset (void)
 	memset (&fake_view, 0, sizeof(fake_view));
 	memset (&fake_local, 0, sizeof(fake_local));
 	memset (fake_words, 0, sizeof(fake_words));
+	memset (fake_sounds, 0, sizeof(fake_sounds));
+	fake_sound_count = 0;
+	fake_size_calls = 0;
+	fake_log[0] = 0;
+	cl.servercount = ++fake_level;				// the names' cache is keyed by the level
 	fake_runs = true;
 	fake_view_calls = 0;
 	fake_has_local = false;
@@ -1254,6 +1290,335 @@ static void test_loop_entity (void)
 	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
 }
 
+// ---- CL_PresentLayer: a layer of names ----
+
+// the level's sound table: entry 0 (empty), then the names given
+static void level_has (const char *const *names, int count)
+{
+	int		i;
+
+	fake_sounds[0] = "";
+	for (i = 0; i < count; i++)
+		fake_sounds[i + 1] = names[i];
+	fake_sound_count = count + 1;
+}
+#define LEVEL(...)	do { static const char *const level_[] = { __VA_ARGS__ }; \
+						level_has (level_, (int)(sizeof(level_) / sizeof(level_[0]))); } while (0)
+
+// how many times text occurs in the log
+static int log_count (const char *text)
+{
+	int			n = 0;
+	const char	*at = fake_log;
+
+	while ((at = strstr (at, text)) != NULL)
+	{
+		n++;
+		at += strlen (text);
+	}
+	return n;
+}
+
+// layer 0 of layers_present plays the first count names of "gen/a.wav", "gen/b.wav", "gen/c.wav" and "gen/d.wav" (in
+// the image at OFF_NAMES), picked by pick (a signal, or none)
+static clpresent_t names_present (kpm_layer_t **layers, int count, kpm_signal_t pick)
+{
+	clpresent_t			p = layers_present (layers);
+	kpm_sound_t			*names = (kpm_sound_t *)(IMAGE + OFF_NAMES);
+	static const char	*const text[4] = { "gen/a.wav", "gen/b.wav", "gen/c.wav", "gen/d.wav" };
+	int					i;
+
+	for (i = 0; i < count; i++)
+		strcpy (names[i].name, text[i]);
+	(*layers)[0].sound = KPM_SOUND_NAMES;
+	(*layers)[0].names.offset = OFF_NAMES;
+	(*layers)[0].names.count = count;
+	(*layers)[0].names.size = sizeof(kpm_sound_t);
+	(*layers)[0].pick = pick;
+	return p;
+}
+
+static kpm_signal_t signal_of (int source, int index)
+{
+	kpm_signal_t	s;
+
+	s.source = source;
+	s.index = index;
+	return s;
+}
+
+// with no pick the first name plays, as the level's sound of that name; the player's entity is not read, and the
+// layer's curves apply
+static void test_names_first (void)
+{
+	static const kpm_point_t	half = { 0, 0.5f };
+	kpm_layer_t					*ly;
+	clpresent_t					p;
+	cllayer_t					out;
+
+	reset ();
+	p = names_present (&ly, 3, signal_of (KPM_SIGNAL_NONE, 0));
+	LEVEL ("x.wav", "gen/a.wav", "gen/b.wav", "gen/c.wav");
+	entity_plays (12);
+	ly[0].volume = layer_curve (0, KPM_SIGNAL_NONE, 0, &half, 1);
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out));
+	TEST_CHECK (out.sound == 2 && out.volume == 0.5f);
+
+	cl_entities[PLAYERNUM + 1].serverframe = 0;							// the entity's frame does not matter
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2 && out.entity == 0);
+
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));			// one name
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
+}
+
+// the pick's value (a local or a record integer word) chooses the name, from the first to the last
+static void test_names_pick (void)
+{
+	static const int	sources[2] = { KPM_SIGNAL_LOCAL_INT, KPM_SIGNAL_RECORD_INT };
+	kpm_layer_t			*ly;
+	clpresent_t			p;
+	cllayer_t			out;
+	int					s, i;
+
+	for (s = 0; s < 2; s++)
+	{
+		reset ();
+		p = names_present (&ly, 3, signal_of (sources[s], 0));
+		LEVEL ("gen/c.wav", "gen/a.wav", "gen/b.wav");				// c at 1, a at 2, b at 3
+		local_bits (0);
+		for (i = 0; i < 3; i++)
+		{
+			fake_words[2] = i;
+			cl.pred.state.words[2] = i;
+			memset (&out, 0xFF, sizeof(out));
+			TEST_CASE_ ("%s pick %d", s ? "record" : "local", i);
+			TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == (i == 0 ? 2 : i == 1 ? 3 : 1) && out.entity == 0);
+		}
+		TEST_CHECK (fake_size_calls == 3);									// each name looked for once, then kept
+		for (i = 0; i < 3; i++)
+		{
+			fake_words[2] = i;
+			cl.pred.state.words[2] = i;
+			TEST_CHECK (CL_PresentLayer (&p, 0, &out));
+		}
+		TEST_CHECK (fake_size_calls == 3);
+	}
+}
+
+// a pick below 0 or at the number of names and past is silent: false and all 0, with one name or several
+static void test_names_pick_outside (void)
+{
+	static const int	picks[] = { -1, 3, 4, 100, INT_MIN, INT_MAX };
+	cllayer_t			zero, out;
+	kpm_layer_t			*ly;
+	clpresent_t			p;
+	int					i;
+
+	reset ();
+	memset (&zero, 0, sizeof(zero));
+	p = names_present (&ly, 3, signal_of (KPM_SIGNAL_LOCAL_INT, 0));
+	LEVEL ("gen/a.wav", "gen/b.wav", "gen/c.wav");
+	local_bits (0);
+	for (i = 0; i < (int)(sizeof(picks) / sizeof(picks[0])); i++)
+	{
+		fake_words[2] = picks[i];
+		memset (&out, 0xFF, sizeof(out));
+		TEST_CASE_ ("pick %d", picks[i]);
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	}
+	fake_words[2] = 2;													// the last name
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 3);
+
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_LOCAL_INT, 0));
+	fake_words[2] = 1;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	fake_words[2] = 0;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 1);
+}
+
+// a pick that cannot be read (another movement type's words or record, none, an index past the counts) is silent
+static void test_names_pick_unreadable (void)
+{
+	cllayer_t		zero, out;
+	kpm_layer_t		*ly;
+	clpresent_t		p;
+
+	reset ();
+	memset (&zero, 0, sizeof(zero));
+	LEVEL ("gen/a.wav", "gen/b.wav");
+	p = names_present (&ly, 2, signal_of (KPM_SIGNAL_LOCAL_INT, 0));
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));	// no local words
+	local_bits (1);
+	fake_words[2] = 1;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
+	fake_local_mode = MODE + 1;											// another movement type's
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	fake_local_mode = MODE;
+	ly[0].pick.index = 1;												// the copy has one integer word
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	ly[0].pick.index = -1;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+
+	ly[0].pick = signal_of (KPM_SIGNAL_RECORD_INT, 0);
+	cl.pred.state.words[2] = 1;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
+	cl.pred.state.mode = MODE + 1;										// a record of another movement type
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	cl.pred.state.mode = MODE;
+	ly[0].pick.index = 1;												// past the declared integer words
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+}
+
+// the sound is the first entry of the level's table, above 0, that has the name; entry 0 is not looked at, and a
+// longer name or a prefix is another name
+static void test_names_found (void)
+{
+	kpm_layer_t		*ly;
+	clpresent_t		p;
+	cllayer_t		out;
+
+	reset ();
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
+	LEVEL ("gen/a.wav", "gen/a.wav");
+	fake_sounds[0] = "gen/a.wav";										// entry 0 is no sound
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 1);
+
+	reset ();
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
+	LEVEL ("gen/a.wav2", "gen/a", "gen/A.wav", "gen/a.wav");
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 4);
+
+	reset ();
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
+	fake_sounds[0] = "gen/a.wav";										// an empty level: the table has entry 0 only
+	fake_sound_count = 1;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+}
+
+// a name the level does not have is silent and reported once; it is looked for again once a server frame, so a sound
+// registered later is found; an entry that no longer holds the name is looked for again
+static void test_names_missing (void)
+{
+	static const char	text[] = "layer sound gen/a.wav: the level has no such sound";
+	cllayer_t			zero, out;
+	kpm_layer_t			*ly;
+	clpresent_t			p;
+	int					i;
+
+	reset ();
+	memset (&zero, 0, sizeof(zero));
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
+	LEVEL ("gen/b.wav");
+	cl.frame.serverframe = 10;
+	for (i = 0; i < 3; i++)
+	{
+		memset (&out, 0xFF, sizeof(out));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	}
+	TEST_CHECK (fake_size_calls == 1 && log_count (text) == 1);			// looked for once, reported once
+	TEST_MSG ("%s", fake_log);
+
+	LEVEL ("gen/b.wav", "gen/a.wav");									// registered in the same frame: not looked for yet
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && fake_size_calls == 1);
+
+	cl.frame.serverframe = 11;											// the next frame looks again
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2 && fake_size_calls == 2);
+	TEST_CHECK (log_count (text) == 1);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2 && fake_size_calls == 2);	// found: kept
+
+	reset ();
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
+	LEVEL ("gen/b.wav");
+	cl.frame.serverframe = 20;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	cl.frame.serverframe = 21;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	cl.frame.serverframe = 22;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	TEST_CHECK (fake_size_calls == 3 && log_count (text) == 1);
+	TEST_MSG ("%s", fake_log);
+
+	reset ();															// found, then the entry holds another name
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
+	LEVEL ("gen/b.wav", "gen/a.wav");
+	cl.frame.serverframe = 30;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
+	LEVEL ("gen/b.wav", "gen/c.wav", "gen/a.wav");
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 3);		// looked for again at once
+	LEVEL ("gen/b.wav", "gen/c.wav", "gen/d.wav");
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));						// gone: silent
+	TEST_CHECK (log_count (text) == 1);
+}
+
+// a new level (another servercount) looks again, even in the same server frame, and does not use the last level's
+// index or its missing mark
+static void test_names_new_level (void)
+{
+	kpm_layer_t		*ly;
+	clpresent_t		p;
+	cllayer_t		out;
+
+	reset ();
+	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
+	LEVEL ("gen/a.wav");
+	cl.frame.serverframe = 5;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 1);
+	cl.servercount++;
+	LEVEL ("x.wav", "y.wav", "gen/a.wav");
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 3);
+
+	cl.servercount++;													// a level without the sound
+	LEVEL ("x.wav");
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	cl.servercount++;													// the next has it, in the same frame
+	LEVEL ("gen/a.wav");
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 1);
+}
+
+// two names whose addresses are 4096 bytes apart share a cache slot: each layer still plays the sound of its own name
+static void test_names_shared_slot (void)
+{
+	static union { byte bytes[4096 + 64]; double aligned; } big;
+	static kpm_layer_t	layers[2];
+	kpm_sound_t			*first = (kpm_sound_t *)big.bytes, *second = (kpm_sound_t *)(big.bytes + 4096);
+	clpresent_t			p;
+	cllayer_t			out;
+	int					i;
+
+	reset ();
+	memset (big.bytes, 0, sizeof(big.bytes));
+	memset (layers, 0, sizeof(layers));
+	strcpy (first->name, "gen/a.wav");
+	strcpy (second->name, "gen/b.wav");
+	for (i = 0; i < 2; i++)
+	{
+		layers[i].sound = KPM_SOUND_NAMES;
+		layers[i].names.offset = i ? 4096 : 0;
+		layers[i].names.count = 1;
+		layers[i].names.size = sizeof(kpm_sound_t);
+	}
+	p = present_of ();
+	p.module.image = big.bytes;
+	p.layers = layers;
+	p.num_layers = 2;
+	LEVEL ("gen/b.wav", "gen/a.wav");
+	for (i = 0; i < 4; i++)
+	{
+		TEST_CASE_ ("round %d", i);
+		TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
+		TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 1);
+	}
+	i = fake_size_calls;
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && CL_PresentLayer (&p, 1, &out) && out.sound == 1);
+	TEST_CHECK (fake_size_calls == i);									// while it holds the slot a name is kept
+}
+
 TEST_LIST = {
 	{ "present_none", test_present_none },
 	{ "present_no_entry", test_present_no_entry },
@@ -1282,5 +1647,13 @@ TEST_LIST = {
 	{ "layer_pitch_lowpass", test_layer_pitch_lowpass },
 	{ "layer_unreadable", test_layer_unreadable },
 	{ "loop_entity", test_loop_entity },
+	{ "names_first", test_names_first },
+	{ "names_pick", test_names_pick },
+	{ "names_pick_outside", test_names_pick_outside },
+	{ "names_pick_unreadable", test_names_pick_unreadable },
+	{ "names_found", test_names_found },
+	{ "names_missing", test_names_missing },
+	{ "names_new_level", test_names_new_level },
+	{ "names_shared_slot", test_names_shared_slot },
 	{ NULL, NULL }
 };

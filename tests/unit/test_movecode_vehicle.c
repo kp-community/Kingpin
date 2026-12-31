@@ -34,13 +34,19 @@ See the GNU General Public License for more details.
 //                  and the record's shake, its field of view; the bike's view flags and no camera    presentation
 //                  the wheels' effects: the car's four smoke, the bike's two dust, each at its wheel,
 //                  gated by its contact bit, at a rate over the slip word                            presentation
-//                  the layers of both modes: the engine on the entity's loop sound, its pitch
-//                  over the record's engine speed and its volume over the throttle; the skid on
+//                  the car's seven layers: six engine recordings by name (on and off load, at
+//                  2000, 4000 and 6000 revolutions), each with its pitch and volume over the
+//                  record's engine speed and its gain over the load word, no pick; and the skid on
 //                  movement value 3's sound, its volume over the slip and its pitch over the speed     presentation
+//                  the bike's two layers: the engine on the entity's loop sound, its pitch over
+//                  the record's engine speed and its volume over the throttle, and the same skid       presentation
 //   Movecode_Local the car's local words: its yaw rate in degrees a second, its slip (0 straight on,
-//                  more in a turn, 0 in the air), its throttle and its contact bits                  local_words
+//                  more in a turn, 0 in the air), its throttle, its load and its contact bits        local_words
 //                  the throttle: the forward command over full, either way, held from 0 to 1,
 //                  in both modes                                                                       local_throttle
+//                  the load: the throttle while the command drives the way the gear points
+//                  (standing, ahead, in reverse), 0 braking, coasting and the other way; the
+//                  rule over a sweep of commands and gears in both modes                              local_load
 //                  the bike's vehicle_vec[1]: its heading in degrees, the record's                  bike_heading
 //   Movecode_Run   the tape on a new instance           the blessed digest, no step refused               tape_digest
 //                  a step's sweeps                      the body's oriented; the wheels' and the head's spheres, one
@@ -82,6 +88,7 @@ See the GNU General Public License for more details.
 #define WORD_LEAN		12			// the bike's lean, radians, to the right
 #define WORD_YAWRATE	1			// the body's yaw rate, radians a second
 #define WORD_SHAKE		15			// the camera's shake, units
+#define WORD_GEAR		16			// the gear: -1 reverse, 1 to 5
 #define WORD_CONTACT	17			// the wheels' contact bits, KEPT, CRASHED
 #define CRASHED			0x200		// word WORD_CONTACT: a crash holds the bike
 #define EDGE_COUNT		24			// records of edge values, before the random ones
@@ -806,14 +813,25 @@ static void effects_are (const movecode_view_t *view, int count, int kind, const
 	}
 }
 
-// the entry's two layers, the same in both modes: the engine plays the entity's loop sound, its pitch over the record's
-// word 10 (the engine's speed) from 0.25 at 750 to 4 at 12000 and its volume over the throttle (local float 2) from 0.6 to
-// 1; the skid plays movement value 3's sound, its volume over the slip (local float 1) from 0 to 1 and its pitch over the
-// speed from 0.8 at 0 to 1.2 at 1200. The curves the layers leave empty have no points
-static void layers_are (const movecode_view_t *view)
+// the skid layer, the last of both modes' layers: it plays movement value 3's sound, its volume over the slip (local
+// float 1) from 0 to 1 and its pitch over the speed from 0.8 at 0 to 1.2 at 1200, and has no names or other curves
+static void skid_is (const movecode_view_t *view, const kpm_layer_t *l)
+{
+	static const float	skid_volume[] = { 0, 0, 1, 1 }, skid_pitch[] = { 0, 0.8f, 1200, 1.2f };
+
+	TEST_CASE ("the skid");
+	TEST_CHECK (l->sound == KPM_SOUND_VALUE && l->value == 3);
+	points_are (view, &l->volume, KPM_SIGNAL_LOCAL, 1, skid_volume, 2);
+	points_are (view, &l->pitch, KPM_SIGNAL_SPEED, 0, skid_pitch, 2);
+	TEST_CHECK (l->gain.points.count == 0 && l->lowpass.points.count == 0);
+	TEST_CHECK (l->names.count == 0 && l->pick.source == KPM_SIGNAL_NONE && l->pick.index == 0);
+}
+
+// the bike's two layers: the engine plays the entity's loop sound, its pitch over the record's word 10 (the engine's
+// speed) from 0.25 at 750 to 4 at 12000 and its volume over the throttle (local float 2) from 0.6 to 1; then the skid
+static void bike_layers_are (const movecode_view_t *view)
 {
 	static const float	engine_pitch[] = { 750, 0.25f, 12000, 4 }, engine_volume[] = { 0, 0.6f, 1, 1 };
-	static const float	skid_volume[] = { 0, 0, 1, 1 }, skid_pitch[] = { 0, 0.8f, 1200, 1.2f };
 	const kpm_layer_t	*l;
 
 	TEST_ASSERT (view->present->layers.count == 2 && view->present->layers.size == (int)sizeof(kpm_layer_t));
@@ -823,11 +841,45 @@ static void layers_are (const movecode_view_t *view)
 	points_are (view, &l[0].volume, KPM_SIGNAL_LOCAL, 2, engine_volume, 2);
 	points_are (view, &l[0].pitch, KPM_SIGNAL_RECORD, 10, engine_pitch, 2);
 	TEST_CHECK (l[0].gain.points.count == 0 && l[0].lowpass.points.count == 0);
-	TEST_CASE ("the skid");
-	TEST_CHECK (l[1].sound == KPM_SOUND_VALUE && l[1].value == 3);
-	points_are (view, &l[1].volume, KPM_SIGNAL_LOCAL, 1, skid_volume, 2);
-	points_are (view, &l[1].pitch, KPM_SIGNAL_SPEED, 0, skid_pitch, 2);
-	TEST_CHECK (l[1].gain.points.count == 0 && l[1].lowpass.points.count == 0);
+	TEST_CHECK (l[0].names.count == 0 && l[0].pick.source == KPM_SIGNAL_NONE && l[0].pick.index == 0);
+	skid_is (view, &l[1]);
+}
+
+// the car's seven layers: six engine recordings by name, on load (gen/on0.wav to on2.wav, at 2000, 4000 and 6000
+// revolutions a minute) then off load (gen/off0.wav to off2.wav), then the skid. Each recording has no pick (the one name),
+// plays at the engine's speed (record float 10) over its revolutions, from 0.25 to 4, is loudest at its own speed and gone
+// at its neighbours' (a triangle over the engine's speed), and its gain is the load (local float 3): on load as the load,
+// off load as what is left of it
+static void car_layers_are (const movecode_view_t *view)
+{
+	static const char	*const text[6] = { "gen/on0.wav", "gen/on1.wav", "gen/on2.wav", "gen/off0.wav", "gen/off1.wav",
+							"gen/off2.wav" };
+	static const float	pitch[3][4] = { { 500, 0.25f, 8000, 4 }, { 1000, 0.25f, 16000, 4 }, { 1500, 0.25f, 24000, 4 } };
+	static const float	volume0[] = { 2000, 1, 4000, 0 }, volume1[] = { 2000, 0, 4000, 1, 6000, 0 },
+						volume2[] = { 4000, 0, 6000, 1 };
+	static const float	on_load[] = { 0, 0, 1, 1 }, off_load[] = { 0, 1, 1, 0 };
+	const float *const	volume[3] = { volume0, volume1, volume2 };
+	const int			points[3] = { 2, 3, 2 };
+	const kpm_layer_t	*l;
+	const kpm_sound_t	*names;
+	int					i;
+
+	TEST_ASSERT (view->present->layers.count == 7 && view->present->layers.size == (int)sizeof(kpm_layer_t));
+	l = (const kpm_layer_t *)(view->image + view->present->layers.offset);
+	for (i = 0; i < 6; i++)
+	{
+		TEST_CASE_ ("recording %d, %s", i, text[i]);
+		TEST_CHECK (l[i].sound == KPM_SOUND_NAMES && l[i].value == 0);
+		TEST_ASSERT (l[i].names.count == 1 && l[i].names.size == (int)sizeof(kpm_sound_t));
+		names = (const kpm_sound_t *)(view->image + l[i].names.offset);
+		TEST_CHECK_ (!strcmp (names[0].name, text[i]), "the name is %s", names[0].name);
+		TEST_CHECK (l[i].pick.source == KPM_SIGNAL_NONE && l[i].pick.index == 0);
+		points_are (view, &l[i].pitch, KPM_SIGNAL_RECORD, 10, pitch[i % 3], 2);
+		points_are (view, &l[i].volume, KPM_SIGNAL_RECORD, 10, volume[i % 3], points[i % 3]);
+		points_are (view, &l[i].gain, KPM_SIGNAL_LOCAL, 3, i < 3 ? on_load : off_load, 2);
+		TEST_CHECK (l[i].lowpass.points.count == 0);
+	}
+	skid_is (view, &l[6]);
 }
 
 // the module's presentation through Movecode_View: the car has a camera, whose distance, height and rates and whose
@@ -857,7 +909,7 @@ static void test_presentation (void)
 	Movecode_View (m, MODE_CAR, &view);
 	TEST_ASSERT (view.present != NULL);
 	TEST_CHECK (view.state_floats == NUM_FLOATS && view.state_ints == NUM_WORDS - NUM_FLOATS);
-	TEST_CHECK (view.local_floats == 3 && view.local_ints == 1);
+	TEST_CHECK (view.local_floats == 4 && view.local_ints == 1);
 	TEST_CHECK (view.present->mode == MODE_CAR && view.present->view == 0);
 	points_are (&view, &view.present->fov, KPM_SIGNAL_SPEED, 0, fov, 2);
 	TEST_ASSERT (view.present->camera.count == 1 && view.present->camera.size == (int)sizeof(kpm_camera_t));
@@ -871,15 +923,15 @@ static void test_presentation (void)
 	points_are (&view, &camera->shake, KPM_SIGNAL_RECORD, WORD_SHAKE, shake, 2);
 	TEST_CHECK (camera->roll == 0 && camera->shake_hz == 7);
 	effects_are (&view, 4, KPM_EFFECT_SMOKE, car_wheels);
-	layers_are (&view);
+	car_layers_are (&view);
 
 	Movecode_View (m, MODE_BIKE, &view);
 	TEST_ASSERT (view.present != NULL);
 	TEST_CHECK (view.present->mode == MODE_BIKE && view.present->view == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING));
 	TEST_CHECK (view.present->camera.count == 0 && view.present->fov.points.count == 0);
 	effects_are (&view, 2, KPM_EFFECT_DUST, bike_wheels);
-	layers_are (&view);
-	TEST_CHECK (view.local_floats == 3 && view.local_ints == 1);
+	bike_layers_are (&view);
+	TEST_CHECK (view.local_floats == 4 && view.local_ints == 1);
 	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
@@ -912,7 +964,7 @@ static void test_local_words (void)
 		}
 	}
 	local = Movecode_Local (m);
-	TEST_ASSERT (local != NULL && local->floats == 3 && local->ints == 1);
+	TEST_ASSERT (local != NULL && local->floats == 4 && local->ints == 1);
 	TEST_CHECK_ (fabsf (from_bits ((uint32_t)local->words[0]) - word_float (&t.state, WORD_YAWRATE) * (180 / (float)M_PI))
 		< 1e-3f, "yaw rate %g degrees a second, the record's %g radians", from_bits ((uint32_t)local->words[0]),
 		word_float (&t.state, WORD_YAWRATE));
@@ -921,8 +973,9 @@ static void test_local_words (void)
 	TEST_CHECK_ (from_bits ((uint32_t)local->words[1]) > straight && from_bits ((uint32_t)local->words[1]) <= 1,
 		"the slip in the turn: %g", from_bits ((uint32_t)local->words[1]));
 	TEST_CHECK (from_bits ((uint32_t)local->words[2]) == 1);			// the command was full forward
-	TEST_CHECK_ (local->words[3] != 0 && local->words[3] == (t.state.words[WORD_CONTACT] & 15),
-		"contact %d, the record's %d", local->words[3], t.state.words[WORD_CONTACT] & 15);
+	TEST_CHECK (from_bits ((uint32_t)local->words[3]) == 1);			// full forward at the gear's way: all of it is load
+	TEST_CHECK_ (local->words[4] != 0 && local->words[4] == (t.state.words[WORD_CONTACT] & 15),
+		"contact %d, the record's %d", local->words[4], t.state.words[WORD_CONTACT] & 15);
 
 	// well above the floor: no wheel touches it, the slip is 0
 	base_record (&t, MODE_CAR);
@@ -932,8 +985,8 @@ static void test_local_words (void)
 	TEST_CHECK (step (m, &t));
 	local = Movecode_Local (m);
 	TEST_ASSERT (local != NULL);
-	TEST_CHECK_ (local->words[1] == 0 && local->words[3] == 0, "slip bits %#x, contact %d", local->words[1],
-		local->words[3]);
+	TEST_CHECK_ (local->words[1] == 0 && local->words[4] == 0, "slip bits %#x, contact %d", local->words[1],
+		local->words[4]);
 	Movecode_Close (m);
 
 	// the bike has two wheels: bits 0 and 1
@@ -946,9 +999,9 @@ static void test_local_words (void)
 		TEST_CHECK (step (m, &t));
 	}
 	local = Movecode_Local (m);
-	TEST_ASSERT (local != NULL && local->floats == 3 && local->ints == 1);
-	TEST_CHECK_ (local->words[3] != 0 && !(local->words[3] & ~3)
-		&& local->words[3] == (t.state.words[WORD_CONTACT] & 15), "contact %d, the record's %d", local->words[3],
+	TEST_ASSERT (local != NULL && local->floats == 4 && local->ints == 1);
+	TEST_CHECK_ (local->words[4] != 0 && !(local->words[4] & ~3)
+		&& local->words[4] == (t.state.words[WORD_CONTACT] & 15), "contact %d, the record's %d", local->words[4],
 		t.state.words[WORD_CONTACT] & 15);
 	Movecode_Close (m);
 }
@@ -987,6 +1040,97 @@ static void test_local_throttle (void)
 			TEST_ASSERT (local != NULL);
 			TEST_CHECK_ (from_bits ((uint32_t)local->words[2]) == cases[i].expect, "throttle %g, not %g",
 				from_bits ((uint32_t)local->words[2]), cases[i].expect);
+		}
+	}
+	Movecode_Close (m);
+}
+
+// the load local word is the throttle while the command drives the way the gear points (full forward standing and
+// ahead), and 0 braking (a reverse command while moving ahead), with no command and, in reverse, with a forward one; the
+// rule holds over commands and gears in both modes
+static void test_local_load (void)
+{
+	static const int		forwards[] = { 400, 200, 1, 0, -1, -200, -400 };
+	static const int		modes[2] = { MODE_CAR, MODE_BIKE };
+	const movecode_local_t	*local;
+	tape_step_t				t;
+	movecode_t				*m;
+	float					throttle, load;
+	int						i, k, n, ahead, gear;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	for (k = 0; k < 2; k++)
+	{
+		on_floor (&t, modes[k]);
+		t.pm.cmd.forwardmove = 400;
+		TEST_CASE_ ("mode %d at rest, full forward", modes[k]);
+		TEST_CHECK (step (m, &t));
+		local = Movecode_Local (m);
+		TEST_ASSERT (local != NULL);
+		TEST_CHECK (t.state.words[WORD_GEAR] == 1 && from_bits ((uint32_t)local->words[3]) == 1);
+
+		for (n = 0; n < 80; n++)											// ahead, with the throttle held
+			TEST_CHECK (step (m, &t));
+		TEST_CHECK_ (speed_of (&t) > 4, "speed %g", speed_of (&t));
+		local = Movecode_Local (m);
+		TEST_CHECK (from_bits ((uint32_t)local->words[3]) == 1);
+
+		t.pm.cmd.forwardmove = -400;										// braking: the throttle, and no load
+		TEST_CHECK (step (m, &t));
+		local = Movecode_Local (m);
+		TEST_CHECK (t.state.words[WORD_GEAR] > 0);
+		TEST_CHECK (from_bits ((uint32_t)local->words[2]) == 1 && from_bits ((uint32_t)local->words[3]) == 0);
+		t.pm.cmd.forwardmove = -100;
+		TEST_CHECK (step (m, &t));
+		local = Movecode_Local (m);
+		TEST_CHECK (from_bits ((uint32_t)local->words[2]) == 0.25f && from_bits ((uint32_t)local->words[3]) == 0);
+		t.pm.cmd.forwardmove = 0;											// coasting
+		TEST_CHECK (step (m, &t));
+		local = Movecode_Local (m);
+		TEST_CHECK (from_bits ((uint32_t)local->words[2]) == 0 && from_bits ((uint32_t)local->words[3]) == 0);
+		t.pm.cmd.forwardmove = 100;											// a quarter of the throttle, all of it load
+		TEST_CHECK (step (m, &t));
+		local = Movecode_Local (m);
+		TEST_CHECK (from_bits ((uint32_t)local->words[3]) == 0.25f);
+
+		on_floor (&t, modes[k]);											// from rest in reverse: the reverse gear drives
+		t.pm.cmd.forwardmove = -400;
+		TEST_CHECK (step (m, &t));
+		local = Movecode_Local (m);
+		TEST_CHECK_ (t.state.words[WORD_GEAR] == -1 && from_bits ((uint32_t)local->words[3]) == 1, "gear %d, load %g",
+			t.state.words[WORD_GEAR], from_bits ((uint32_t)local->words[3]));
+		t.pm.cmd.forwardmove = 200;											// forward: load only if the gear has turned
+		TEST_CHECK (step (m, &t));
+		local = Movecode_Local (m);
+		TEST_CHECK_ (from_bits ((uint32_t)local->words[3]) == (t.state.words[WORD_GEAR] > 0 ? 0.5f : 0), "gear %d, load %g",
+			t.state.words[WORD_GEAR], from_bits ((uint32_t)local->words[3]));
+	}
+
+	for (k = 0; k < 2; k++)													// the rule, over commands from a car at speed and at rest
+	{
+		for (n = 0; n < 2; n++)
+		{
+			for (i = 0; i < (int)(sizeof(forwards) / sizeof(forwards[0])); i++)
+			{
+				on_floor (&t, modes[k]);
+				for (ahead = 0; n && ahead < 80; ahead++)
+				{
+					t.pm.cmd.forwardmove = 400;
+					TEST_CHECK (step (m, &t));
+				}
+				t.pm.cmd.forwardmove = (short)forwards[i];
+				TEST_CASE_ ("mode %d, %s, forward %d", modes[k], n ? "moving" : "at rest", forwards[i]);
+				TEST_CHECK (step (m, &t));
+				local = Movecode_Local (m);
+				TEST_ASSERT (local != NULL);
+				gear = t.state.words[WORD_GEAR];
+				throttle = from_bits ((uint32_t)local->words[2]);
+				load = from_bits ((uint32_t)local->words[3]);
+				TEST_CHECK_ (load == (forwards[i] * gear > 0 ? throttle : 0), "load %g with throttle %g, gear %d", load,
+					throttle, gear);
+			}
 		}
 	}
 	Movecode_Close (m);
@@ -1681,6 +1825,7 @@ TEST_LIST = {
 	{ "presentation", test_presentation },
 	{ "local_words", test_local_words },
 	{ "local_throttle", test_local_throttle },
+	{ "local_load", test_local_load },
 	{ "bike_heading", test_bike_heading },
 	{ "tape_digest", test_tape_digest },
 	{ "tape_same_instance", test_tape_same_instance },
