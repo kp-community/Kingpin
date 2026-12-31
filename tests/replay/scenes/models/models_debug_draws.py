@@ -13,16 +13,15 @@ from gen.scene import IDENTITY, RPOSE_HANDLE, Entity, PoseRequest, Scene, View, 
 from scenes.common import EYE, RF_TRANSLUCENT, caption, room, scene
 from scenes.models.models_gltf_features import FOG
 
-POOL: tuple[tuple[float, float, float], ...] = ((400, 170, 8), (400, 90, 8))  # in room B, under the overlay's water
-
 
 @scene("picture", [2, 4, 6, 8, 10, 12, 14])
 def models_debug_draws(s: Scene) -> None:
-    """r_showbbox 1 over a model of two objects drawn opaque, translucent and posed; the null model (the marker of a
-    model that does not exist) opaque and translucent; models listed right after a brush entity and right after a null
-    model; r_debug_lighting 1; a null model and a translucent model with boxes under the water of a map overlay (drawn
-    between its translucent surfaces); and the null model with boxes in fog"""
-    door, two, skin, metal, glass = room(
+    """r_showbbox 1 over a model of two objects drawn opaque with its top object hidden, translucent and posed; the
+    null model (the marker of a model that does not exist) opaque and translucent; models listed right after a brush
+    entity and right after a null model; r_debug_lighting 1; a reflective model near the eye and far from it (its sight
+    line per vertex, then per entity); a null model and a translucent model with boxes under the water of a map overlay
+    (drawn between its translucent surfaces); and the null model with boxes in fog"""
+    door, two, bar, metal, pair = room(
         s,
         "gen_ovl_rw",
         models=[
@@ -39,19 +38,21 @@ def models_debug_draws(s: Scene) -> None:
 
     s.cvar("r_showbbox", "1")
     boxes: list[Entity] = [
-        {"model": two, "origin": (180, 170, 0), "frame": 2},
+        {"model": two, "origin": (180, 170, 0), "frame": 2, "invisible_objects": 2},
         {"model": two, "origin": (180, 120, 0), "frame": 2, **half},
-        {"model": two, "origin": (180, 70, 0), "anim": RPOSE_HANDLE},
+        {"model": two, "origin": (180, 70, 0), "frame": 2, "anim": RPOSE_HANDLE},
     ]
     for _ in range(2):
-        s.frame(EYE, boxes, poses=(poses, [(0, 0)]), twod=caption("boxes: opaque | translucent | posed"))
+        s.frame(
+            EYE, boxes, poses=(poses, [(0, 0)]), twod=caption("boxes: opaque, top object hidden | translucent | posed")
+        )
     s.cvar("r_showbbox", "0")
     marks: list[Entity] = [
         {"model": missing, "origin": (180, 150, 20)},
         {"model": missing, "origin": (180, 90, 20), **half},
     ]
     for _ in range(2):
-        s.frame(EYE, marks, twod=caption("null model: opaque | translucent"))
+        s.frame(EYE, marks, twod=caption("null model: opaque | in the translucent pass (it does not fade)"))
     order: list[Entity] = [
         {"model": door, "origin": (0, 0, 0)},
         {"model": two, "origin": (150, 190, 0)},
@@ -59,27 +60,27 @@ def models_debug_draws(s: Scene) -> None:
         {"model": two, "origin": (150, 90, 0)},
     ]
     for _ in range(2):
-        s.frame(EYE, order, twod=caption("a model after a brush entity | a null model | a model after it"))
+        s.frame(EYE, order, twod=caption("after a brush entity: a model | a null model | a model"))
     s.cvar("r_debug_lighting", "1")
     flat: list[Entity] = [
         {"model": two, "origin": (180, 180, 0)},
-        {"model": skin, "origin": (180, 130, 0), "frame": 1},
+        {"model": bar, "origin": (180, 130, 0), "frame": 1},
         {"model": metal, "origin": (180, 80, 0), "angles": (0, 30, 0)},
     ]
     for _ in range(2):
-        s.frame(EYE, flat, twod=caption("r_debug_lighting 1"))
+        s.frame(EYE, flat, twod=caption("r_debug_lighting 1: models without their textures"))
     s.cvar("r_debug_lighting", "0")
-    far: View = {"org": (8, 128, 56), "ang": (10, 0, 0)}
+    back: View = {"org": (8, 128, 56), "ang": (10, 0, 0)}
     reflective: list[Entity] = [
-        {"model": glass, "origin": (100, 170, 16), "angles": (0, 25, 0)},
-        {"model": glass, "origin": (235, 90, 16), "angles": (0, 25, 0)},
+        {"model": pair, "origin": (100, 170, 16), "angles": (0, 25, 0)},
+        {"model": pair, "origin": (235, 90, 16), "angles": (0, 25, 0)},
     ]
     for _ in range(2):
-        s.frame(far, reflective, twod=caption("reflective model: sight line per vertex (near) | per entity (far)"))
+        s.frame(back, reflective, twod=caption("reflective model: sight line per vertex (near) | per entity (far)"))
     s.cvar("r_showbbox", "1")
-    water: list[Entity] = [
-        {"model": missing, "origin": POOL[0], **half},
-        {"model": two, "origin": (POOL[1][0], POOL[1][1], 0), **half},
+    water: list[Entity] = [  # in room B, under the overlay's water
+        {"model": missing, "origin": (400, 170, 8), **half},
+        {"model": two, "origin": (400, 90, 0), **half},
     ]
     for _ in range(2):
         s.frame(
@@ -91,8 +92,8 @@ def models_debug_draws(s: Scene) -> None:
     fog: list[Entity] = [
         {"model": missing, "origin": (200, 190, 20)},
         {"model": missing, "origin": (200, 150, 20), **half},
-        {"model": two, "origin": (200, 100, 0)},
+        {"model": two, "origin": (200, 100, 0), "invisible_objects": 2},
         {"model": two, "origin": (200, 40, 0), **half},
     ]
     for _ in range(2):
-        s.frame(EYE, fog, twod=caption("null model and boxes in fog"))
+        s.frame(EYE, fog, twod=caption("in fog: null model, opaque | translucent; boxes, top hidden | translucent"))

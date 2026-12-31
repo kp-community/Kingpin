@@ -18,6 +18,7 @@ MODELS = [
     "models/gen/feat_panel.mdx",
     "models/gen/feat_mask1.mdx",
     "models/gen/feat_mask2.mdx",
+    "models/gen/feat_mask_same.mdx",
     "models/gen/feat_metal.mdx",
     "models/gen/feat_pbr_packed.mdx",
     "models/gen/feat_pbr_own.mdx",
@@ -26,6 +27,7 @@ MODELS = [
     "models/gen/feat_morph.mdx",
     "models/gen/feat_dlight.mdx",
 ]
+# the fog of state_sky_fog: brown, density 0.004
 FOG = "SetEnvironmentMap 0.004 0.5,0.4,0.3 0.002 0.3,0.3,0.4"
 
 
@@ -48,33 +50,33 @@ def two_lights(model: str, origin: tuple[float, float, float], **fields: object)
 def models_gltf_features(s: Scene) -> None:
     """glTF replacements, each frame drawn twice and the second one saved: a skinned model in its two poses and half
     way between; a double-sided panel with a texture transform and emission, from the front, the back and turned; an
-    alpha mask with one cutoff and a model of two masked materials with two; a metal-roughness image with a
-    specular highlight and an environment image; pbr with a normal map and occlusion packed with the metallic-roughness
-    image, in an image of its own, and on a skinned model; a request of three frames on an MDX model and on a pbr morph
-    model; the models under two directional lights and a dynamic light, with a ball lit per vertex by the dynamic
-    light; and in fog"""
-    skin, panel, mask1, mask2, metal, packed, own, skin_pbr, walker, morph, ball = room(s, models=MODELS)[0]
+    alpha mask with one material, with two materials of different cutoffs and with two of the same cutoff; a
+    metal-roughness image with a specular highlight and an environment image; pbr with a normal map and occlusion
+    packed with the metallic-roughness image, in an image of its own, and on a skinned model; a request of three
+    frames on an MDX model and on a pbr morph model; the models under two directional lights and a dynamic light, with
+    a ball lit per vertex by the dynamic light; and the same in fog"""
+    bar, panel, mask1, mask2, mask_same, metal, packed, own, bar_pbr, anim, morph, ball = room(s, models=MODELS)[0]
     light: Light = ((130, 100, 70), (1.0, 0.9, 0.8), 220.0)
     blend: list[AnimRequest] = [
         {"samples": [(1.0, 0, 8, 1, 0.5), (4.0, 0, 8, 1, 0.3), (6.0, 0, 8, 1, 0.2)]},
         {"samples": [(0.0, 0, 4, 1, 0.5), (1.0, 0, 4, 1, 0.3), (3.0, 0, 4, 1, 0.2)]},
     ]
-    everything: list[Entity] = [
-        two_lights(skin, (190, 220, 0), frame=1),
+    together: list[Entity] = [
+        two_lights(bar, (190, 220, 0), frame=1),
         two_lights(panel, (190, 185, 0), angles=(0, 150, 0)),
         two_lights(mask2, (190, 150, 0), angles=(0, 40, 0)),
         two_lights(metal, (190, 115, 0), angles=(0, 30, 0)),
         two_lights(packed, (190, 80, 0), angles=(0, 30, 0)),
         {"model": ball, "origin": (190, 45, 0)},
     ]
-    cases: list[tuple[str, list[Entity], list[Light], list[AnimRequest] | None]] = [
+    cases: list[tuple[str, list[Entity], list[Light], list[AnimRequest] | None, bool]] = [
         (
             "skinned: pose 0 | pose 1 | half way",
             [
-                {"model": skin, "origin": (180, 170, 0), "angles": (0, 30, 0)},
-                {"model": skin, "origin": (180, 128, 0), "angles": (0, 30, 0), "frame": 1},
+                {"model": bar, "origin": (180, 170, 0), "angles": (0, 30, 0)},
+                {"model": bar, "origin": (180, 128, 0), "angles": (0, 30, 0), "frame": 1},
                 {
-                    "model": skin,
+                    "model": bar,
                     "origin": (180, 86, 0),
                     "angles": (0, 30, 0),
                     "frame": 1,
@@ -84,6 +86,7 @@ def models_gltf_features(s: Scene) -> None:
             ],
             [],
             None,
+            False,
         ),
         (
             "double sided, transform, emission: front | back | turned",
@@ -94,15 +97,18 @@ def models_gltf_features(s: Scene) -> None:
             ],
             [],
             None,
+            False,
         ),
         (
-            "alpha mask: one cutoff 0.5 | two materials, cutoffs 0.25 and 0.75",
+            "alpha mask: one material | two, cutoffs 0.25 and 0.75 | two, both 0.5",
             [
-                {"model": mask1, "origin": (150, 160, 0), "angles": (0, 40, 0)},
-                {"model": mask2, "origin": (150, 90, 0), "angles": (0, 40, 0)},
+                {"model": mask1, "origin": (150, 180, 0), "angles": (0, 40, 0)},
+                {"model": mask2, "origin": (150, 128, 0), "angles": (0, 40, 0)},
+                {"model": mask_same, "origin": (150, 76, 0), "angles": (0, 40, 0)},
             ],
             [],
             None,
+            False,
         ),
         (
             "metal-roughness image: highlight and environment",
@@ -112,31 +118,34 @@ def models_gltf_features(s: Scene) -> None:
             ],
             [],
             None,
+            False,
         ),
         (
-            "pbr, normal map: occlusion in the metal image | its own | skinned",
+            "pbr, normal map: occlusion in the metal-roughness image | in its own | skinned",
             [
                 {"model": packed, "origin": (180, 180, 0), "angles": (0, 30, 0)},
                 {"model": own, "origin": (180, 130, 0), "angles": (0, 30, 0)},
-                {"model": skin_pbr, "origin": (180, 80, 0), "angles": (0, 30, 0), "frame": 1},
+                {"model": bar_pbr, "origin": (180, 80, 0), "angles": (0, 30, 0), "frame": 1},
             ],
             [],
             None,
+            False,
         ),
         (
             "three frames blended: an mdx model | a pbr glTF morph model",
             [
-                {"model": walker, "origin": (180, 150, 0), "angles": (0, 90, 0), "anim": 1},
+                {"model": anim, "origin": (180, 150, 0), "angles": (0, 90, 0), "anim": 1},
                 {"model": morph, "origin": (180, 90, 0), "angles": (0, 30, 0), "anim": 2},
             ],
             [],
             blend,
+            False,
         ),
-        ("two directional lights and a dynamic light", everything, [light], None),
-        ("the same in fog", everything, [], None),
+        ("two directional lights and a dynamic light", together, [light], None, False),
+        ("the same in fog", together, [light], None, True),
     ]
-    for text, ents, dlights, anims in cases:
-        if text == "the same in fog":
+    for text, ents, dlights, anims, fog in cases:
+        if fog:
             s.x(FOG)
         for _ in range(2):
             s.frame(EYE, ents, dlights=dlights, anims=anims, twod=caption(text))

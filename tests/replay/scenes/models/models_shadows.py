@@ -33,10 +33,11 @@ STYLES = ((1, "blended"), (0, "opaque"))
     differ=[(2, 8, BELOW_CAPTION), (4, 10, BELOW_CAPTION), (6, 12, BELOW_CAPTION)],
 )
 def models_shadows(s: Scene) -> None:
-    """each of the two shadow styles (gl_shadowstyle 1 blended, 0 opaque) with shadows on: a model with a colour shell
-    (a shell entity casts no shadow, the model entity beside it does); a depth-hack model that is not a weapon; and a
-    skinned model with the MD2 shadow, the MDX shadow and the MDX shadow under directional lighting"""
-    shell, two, skin_md2, skin = room(
+    """each of the two shadow styles (gl_shadowstyle 1 blended, 0 opaque) with shadows on: a model alone, a colour shell
+    alone (opaque, then translucent) and a model inside a shell (a shell entity casts no shadow, the model entity beside
+    it does); a depth-hack model that is not a weapon behind a plain model; and a skinned model with the MD2 shadow,
+    the MDX shadow and the MDX shadow under directional lighting"""
+    shell, two, bar_md2, bar = room(
         s,
         models=[
             "models/gen/feat_shell.mdx",
@@ -68,18 +69,21 @@ def models_shadows(s: Scene) -> None:
         ]
         for _ in range(2):
             s.frame(
-                EYE, ents, twod=caption(f"{name}: a shell entity casts no shadow; the shadow is the model entity's")
+                EYE,
+                ents,
+                twod=caption(f"{name}: model | shell | faded | model in shell | half way; only models cast"),
             )
         hack: list[Entity] = [
+            lit(two, (120, 160, 12), (110, 120, 90)),
             lit(two, (170, 170, 12), (110, 120, 90), flags=RF_DEPTHHACK),
-            lit(two, (170, 100, 12), (110, 120, 90)),
+        ]
+        hack_text = f"{name}: a depth-hack model shows through the one in front; its shadow does not"
+        for _ in range(2):
+            s.frame(EYE, hack, twod=caption(hack_text))
+        bars: list[Entity] = [
+            lit(bar_md2, (170, 190, 12), (110, 150, 90), frame=1),
+            lit(bar, (170, 130, 12), (110, 150, 90), frame=1),
+            lit(bar, (170, 70, 12), (110, 150, 90), frame=1, renderfx2=RF2_DIR_LIGHTS),
         ]
         for _ in range(2):
-            s.frame(EYE, hack, twod=caption(f"{name} shadows: a depth-hack model | a plain one"))
-        skins: list[Entity] = [
-            lit(skin_md2, (170, 190, 12), (110, 150, 90), frame=1),
-            lit(skin, (170, 130, 12), (110, 150, 90), frame=1),
-            lit(skin, (170, 70, 12), (110, 150, 90), frame=1, renderfx2=RF2_DIR_LIGHTS),
-        ]
-        for _ in range(2):
-            s.frame(EYE, skins, twod=caption(f"{name} shadows, skinned: md2 | mdx | mdx, directional"))
+            s.frame(EYE, bars, twod=caption(f"{name} shadows, skinned: md2 | mdx | mdx, directional"))
