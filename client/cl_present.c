@@ -160,20 +160,19 @@ qboolean CL_PresentEffect (const clpresent_t *p, int i, cleffect_t *out)
 	return true;
 }
 
-#define CL_NAME_CACHE	64		// the layer names whose place in the level's sound table the client keeps (a name that
-								// falls out is looked up again)
+#define CL_NAME_CACHE	64		// how many layer sound names the client remembers the place of; a name another one
+								// pushes out is looked up again
 
-// where a layer's sound name is in the level's sound table: index above 0, found there; -1, not found in server frame
-// frame; 0, not looked for in this level yet
+// where each remembered layer sound name is in the level's sound table
 static struct
 {
-	const kpm_sound_t	*name;
-	int					servercount;
-	int					index;
-	int					frame;
+	const kpm_sound_t	*name;			// the name, in the module's first image
+	int					servercount;	// the level it was looked for in
+	int					index;			// its entry in the table; -1: the table did not have it; 0: not looked for yet
+	int					frame;			// the server frame it was last looked for in
 } cl_names[CL_NAME_CACHE];
 
-// the index in the level's sound table whose name is name, 0 for none
+// the first entry of the level's sound table named name; 0: none
 static int CL_PresentFindSound (const char *name)
 {
 	int		i, count = CL_TableSize (RT_SOUNDS);
@@ -184,9 +183,8 @@ static int CL_PresentFindSound (const char *name)
 	return 0;
 }
 
-// the index in the level's sound table of the layer sound name (a name in the module's first image), 0 when the level
-// has none of that name. A missing name is reported once and looked for again once a server frame, so a sound the
-// level registers later is found
+// the level's sound table entry of a layer's sound name; 0: the level has no such sound. A missing name is reported
+// once, then looked for again once a server frame, so a sound the level registers later is found
 static int CL_PresentNameSound (const kpm_sound_t *name)
 {
 	int		index, slot = (int)(((uintptr_t)name / sizeof(*name)) % CL_NAME_CACHE);
@@ -210,7 +208,8 @@ static int CL_PresentNameSound (const kpm_sound_t *name)
 	return index;
 }
 
-// the sound of layer l's names its pick chooses (none: the first), 0 when the pick cannot be read or is outside them
+// the sound of the name layer l's pick chooses, the first name with no pick; 0: the pick cannot be read or is outside
+// the names, or the level has no such sound
 static int CL_PresentPick (const clpresent_t *p, const kpm_layer_t *l)
 {
 	const kpm_sound_t	*names = (const kpm_sound_t *)(p->module.image + l->names.offset);

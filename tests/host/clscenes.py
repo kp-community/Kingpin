@@ -5129,8 +5129,8 @@ LAYER_TONES = (
     ("off2", 3600, 18000, 0),  # 859 Hz
 )
 LAYER_LATE = 2  # the recording registered late: the third on load
-# the sound table indices from 1, the late recording last: a level's sounds are loaded up to the first empty name, as a
-# game library's gi.soundindex leaves none
+# the recordings in the order of their sound table entries, from 1, the late one last: the client loads a level's sounds
+# up to the first empty name, so the late one must leave no gap before the others
 LAYER_ORDER = (*(k for k in range(len(LAYER_TONES)) if k != LAYER_LATE), LAYER_LATE)
 LAYER_LATE_FRAME = 44  # the server frame of its configstring (about host frame 400)
 

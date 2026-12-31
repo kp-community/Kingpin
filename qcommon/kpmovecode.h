@@ -234,9 +234,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *  - KPM_SOUND_ENTITY: the player entity's own loop sound, which the game sets. While the frame's entry has such a
  *    layer, the client does not also play that sound as the entity's loop, whether the layer is heard or not;
  *  - KPM_SOUND_VALUE: the sound whose index the game set in movement value value;
- *  - KPM_SOUND_NAMES: one of names, chosen by the integer signal pick (from 0; KPM_SIGNAL_NONE: the first; one
- *    outside the list is silent for the frame). A name is a sound as the game registers it (gi.soundindex's name),
- *    only ever compared with the level's sound table: never opened as a file, never sent.
+ *  - KPM_SOUND_NAMES: one of names, chosen by the integer signal pick: 0 is the first name, and so is no pick
+ *    (KPM_SIGNAL_NONE). A pick outside the list is silent for that frame. A name is a sound as the game registers it
+ *    (gi.soundindex's name). The client only compares it with the level's sound table: it never opens a file by it
+ *    and never sends it.
  * Its volume is volume times gain (two curves, so that it can follow two signals; no points: 1), held to 1, and it
  * plays at pitch times its recorded rate (no points: 1), which the client holds to what its mixer plays. lowpass is a
  * low-pass cut-off in hertz (no points: none), which the client holds to what its filter plays. A client without a
@@ -509,7 +510,8 @@ typedef struct
 	kpm_curve_t	rate;			// emissions a second: from 0; needs points
 } kpm_effect_t;
 
-// one name of a layer's sound list: a sound as the game registers it (gi.soundindex's name), ended by 0
+// one name of a layer's sound list: a sound as the game registers it (gi.soundindex's name), in bytes 33 to 126, then
+// 0 to the end
 typedef struct
 {
 	char		name[KPM_MAX_SOUND_NAME];

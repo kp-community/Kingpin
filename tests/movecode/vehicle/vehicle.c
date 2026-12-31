@@ -81,7 +81,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   0       yaw rate, degrees a second, to the left
  *   1       slip, 0 (grips) to 1 (slides), from the larger of the axles' slip angles; 0 in the air
  *   2       throttle, 0 to 1, either way
- *   3       load, 0 to 1: the throttle when it drives the way the gear points, else 0 (a brake)
+ *   3       load, 0 to 1: the throttle while it drives the way the gear points, else 0
  *   4       (integer) the wheels that touch the ground, as record word 17's low bits
  *
  * The presentation (its tables are at the end of the declarations): the car's chase camera, which turns a little toward
@@ -89,12 +89,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * view growing with speed; the bike's view rolls with its lean and pitches with the ground, and the engine's chase
  * camera follows its heading (vehicle_vec[1], in degrees). The curves over speed blend between 200 and 1200 units a
  * second. Each wheel that touches the ground and slips gives off smoke (the car's) or dust (the bike's), more the more
- * it slips. Two layers play: the engine, on the rider's entity loop sound, its pitch the engine's speed (record word
- * 10) over 3000 revolutions a minute and its volume rising with the throttle; and the skid, on the sound of movement
- * value 3, as loud as the slip and pitched up with the speed. The car's engine is three recordings on load and three
- * off load instead, each a layer with a name of its own: each plays at the engine's speed over its recording's, its
- * volume a triangle that cross-fades it with its neighbours by the engine's speed, the ones on load as loud as the load
- * and the ones off load as what is left of it.
+ * it slips. The bike plays two layers: the engine, on the rider's entity loop sound, its pitch the engine's speed
+ * (record word 10) over 3000 revolutions a minute and its volume rising with the throttle; and the skid, on the sound
+ * of movement value 3, as loud as the slip and pitched up with the speed. The car plays the same skid, and its engine
+ * is six recordings, three on load and three off load, each a layer with one name. A recording plays at the engine's
+ * speed over its own, and a triangle over the engine's speed cross-fades it with its neighbours. The ones on load are
+ * as loud as the load, the ones off load as what is left of it.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -262,14 +262,15 @@ static const kpm_effect_t	bike_dust[] =
 #define VALUE_SKID_SOUND	3			// the movement value of the skid's sound
 #define RECORD_ENGINE		10			// the record's word of the engine's speed
 
-// the engine: its pitch the engine's speed over 3000 revolutions a minute, 0.25 to 4, and its volume 0.6 to 1 by the
-// throttle; the skid: as loud as the slip, pitched 0.8 to 1.2 by the speed
+// the bike's engine: its pitch the engine's speed over 3000 revolutions a minute, 0.25 to 4, and its volume 0.6 to 1
+// by the throttle; the skid: as loud as the slip, pitched 0.8 to 1.2 by the speed
 static const kpm_point_t	engine_pitch[] = { { 750, 0.25f }, { 12000, 4 } };
 static const kpm_point_t	engine_volume[] = { { 0, 0.6f }, { 1, 1 } };
 static const kpm_point_t	skid_volume[] = { { 0, 0 }, { 1, 1 } };
 static const kpm_point_t	skid_pitch[] = { { 0, 0.8f }, { 1200, 1.2f } };
 
-#define SKID_LAYER	{ .sound = KPM_SOUND_VALUE, .value = VALUE_SKID_SOUND, 	.volume = CURVE (KPM_SIGNAL_LOCAL, LW_SLIP, skid_volume), .pitch = OVER_SPEED (skid_pitch) }
+#define SKID_LAYER	{ .sound = KPM_SOUND_VALUE, .value = VALUE_SKID_SOUND, \
+	.volume = CURVE (KPM_SIGNAL_LOCAL, LW_SLIP, skid_volume), .pitch = OVER_SPEED (skid_pitch) }
 
 // the bike's engine, on the rider's entity loop sound, and the skid
 static const kpm_layer_t	bike_layers[] =
@@ -279,12 +280,13 @@ static const kpm_layer_t	bike_layers[] =
 	SKID_LAYER
 };
 
-// the car's engine recordings, as the game registers them: on load at 2000, 4000 and 6000 revolutions a minute, then off
-// load at the same speeds
+// the car's engine recordings, as the game registers them: on load at 2000, 4000 and 6000 revolutions a minute, then
+// off load at the same speeds
 static const kpm_sound_t	on0[] = { { "gen/on0.wav" } }, on1[] = { { "gen/on1.wav" } }, on2[] = { { "gen/on2.wav" } };
-static const kpm_sound_t	off0[] = { { "gen/off0.wav" } }, off1[] = { { "gen/off1.wav" } }, off2[] = { { "gen/off2.wav" } };
+static const kpm_sound_t	off0[] = { { "gen/off0.wav" } }, off1[] = { { "gen/off1.wav" } },
+							off2[] = { { "gen/off2.wav" } };
 
-// a recording at rpm plays at the engine's speed over rpm, 0.25 to 4
+// a recording plays at the engine's speed over the speed it was made at, 0.25 to 4
 static const kpm_point_t	pitch2000[] = { { 500, 0.25f }, { 8000, 4 } };
 static const kpm_point_t	pitch4000[] = { { 1000, 0.25f }, { 16000, 4 } };
 static const kpm_point_t	pitch6000[] = { { 1500, 0.25f }, { 24000, 4 } };
@@ -297,7 +299,9 @@ static const kpm_point_t	on_load[] = { { 0, 0 }, { 1, 1 } };
 static const kpm_point_t	off_load[] = { { 0, 1 }, { 1, 0 } };
 
 // a recording's layer: its name, its pitch and volume over the engine's speed, its gain over the load
-#define ENGINE_LAYER(name, by_speed, loudness, by_load)	{ .sound = KPM_SOUND_NAMES, .names = SPAN (name), 	.pitch = CURVE (KPM_SIGNAL_RECORD, RECORD_ENGINE, by_speed), 	.volume = CURVE (KPM_SIGNAL_RECORD, RECORD_ENGINE, loudness), .gain = CURVE (KPM_SIGNAL_LOCAL, LW_LOAD, by_load) }
+#define ENGINE_LAYER(name, by_speed, loudness, by_load)	{ .sound = KPM_SOUND_NAMES, .names = SPAN (name), \
+	.pitch = CURVE (KPM_SIGNAL_RECORD, RECORD_ENGINE, by_speed), \
+	.volume = CURVE (KPM_SIGNAL_RECORD, RECORD_ENGINE, loudness), .gain = CURVE (KPM_SIGNAL_LOCAL, LW_LOAD, by_load) }
 
 static const kpm_layer_t	car_layers[] =
 {
