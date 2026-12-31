@@ -4923,11 +4923,14 @@ def kpnp_part_int_max() -> Scene:
 def kpnp_part_past_declared() -> Scene:
     """A part's model index inside the client's model table but past the entries the level declares for kp.models: the
     second level declares kp.models with 200 entries (host_kpnp_widen) and gives part 0 of every entity row the model
-    index 220: the client holds a part to the declared entries, not to its own table, and refuses the snapshot with
-    reason 1 and a line."""
+    index 220. The player is given the box model as it enters, since the server sends no row whose own model is past
+    the declared entries. The client holds a part to the declared entries, not to its own table, and refuses the
+    snapshot with reason 1 and a line."""
     s = new(kpnp_part_past_declared)
     s.cl(5, 'set host_kpnp_widen "kp.models 200"')
-    return part_past_table(s, 220)
+    part_past_table(s, 220)
+    s.sv(3, "set", 1, "model", BOX)  # (the second level's line)
+    return s
 
 
 # ---- the local game over KPNP: single player and a listen server's host, whatever sv_kpnp says ----

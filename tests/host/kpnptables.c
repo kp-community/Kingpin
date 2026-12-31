@@ -199,19 +199,27 @@ const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstat
 qboolean __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
 qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
 
-// with host_kpnp_part, the row is staged as on a wide level whose model table holds every index, so that the index
-// reaches the client as it is
+// with host_kpnp_part, the row is staged as on a wide level whose model table holds every index, and its parts.wide
+// run is written here with part 0's model index as it is, so that any index reaches the client, INT_MAX too
 qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM])
 {
+	static const model_part_t	empty[MAX_MODEL_PARTS];
 	const char		*part = Cvar_VariableString ("host_kpnp_part");
 	entity_state_t	hostile = *s;
 	int				every[RT_NUM] = { [RT_MODELS] = INT_MAX, [RT_SOUNDS] = INT_MAX, [RT_IMAGES] = INT_MAX,
 		[RT_MODELSKINS] = INT_MAX };
+	qboolean		changed;
+	sizebuf_t		sb;
 
 	if (!part[0])
 		return __real_MSG_KpnpEntityRow (row, s, sizes);
 	hostile.model_parts[0].modelindex = atoi (part);
-	return __real_MSG_KpnpEntityRow (row, &hostile, every);
+	changed = __real_MSG_KpnpEntityRow (row, &hostile, every);
+	SZ_Init (&sb, row->wparts.data, sizeof(row->wparts.data));
+	MSG_WriteByte (&sb, hostile.num_parts);
+	MSG_WriteModelParts (&sb, empty, hostile.model_parts, true);
+	row->wparts.len = (uint32_t)sb.cursize;
+	return changed;
 }
 
 void __real_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
