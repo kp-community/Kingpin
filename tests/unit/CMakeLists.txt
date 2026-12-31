@@ -77,6 +77,8 @@ kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_mov
 kp_unit_test(widetables ../../server/sv_widetables.c ../../qcommon/restable.c fakes_widetables.c)
 kp_unit_test(cltables ../../client/cl_tables.c ../../qcommon/restable.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
+# the stock channels' allocation (S_PickChannel)
+kp_unit_test(snddma ../../client/snd_dma.c)
 kp_unit_test(kppose ../../client/kppose.c)
 kp_unit_test(sndmix ../../client/snd_mix.c)
 
