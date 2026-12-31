@@ -23,8 +23,8 @@ See the GNU General Public License for more details.
 #define CL_MODVIEW_H
 
 // the module's chase camera of p's mode: sets cl.refdef's view origin and angles, and cl.v_forward, v_right and v_up,
-// from the view origin CL_CalcViewValues set (ps: the frame's player). false (nothing set) when the mode has no camera
-// or a signal its camera reads cannot be read this frame
+// from the view origin CL_CalcViewValues set (ps: the frame's player), and traces the aim line CL_ModuleAimMark marks.
+// false (nothing set) when the mode has no camera or a signal its camera reads cannot be read this frame
 qboolean	CL_ModuleChase (const clpresent_t *p, const player_state_t *ps);
 
 // fov plus the degrees p's mode adds (kpm_present_t.fov), kept within what the renderer draws; fov unchanged when the
@@ -38,5 +38,9 @@ void		CL_ModuleEffects (const clpresent_t *p, const vec3_t origin);
 
 // when the level's state is cleared (CL_ClearState): the camera starts afresh and what the effects are due is let go
 void		CL_ModuleViewClear (void);
+
+// from V_RenderView when it rebuilds the view, after V_AdjustFov: cl.aim, the crosshair's place while the module's
+// chase camera draws (marked false otherwise). A paused frame keeps the last one, as it keeps the view
+void		CL_ModuleAimMark (void);
 
 #endif

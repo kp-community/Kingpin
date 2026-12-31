@@ -52,6 +52,7 @@ centity_t		cl_entities[MAX_EDICTS];		// cl_present.c reads the player entity's l
 client_static_t	cls;
 cvar_t			*cl_predict;
 cvar_t			*cam_motion;
+cvar_t			*cam_aim;
 vec3_t			cam_hull_mins, cam_hull_maxs;
 float			cl_pred_ms;
 
@@ -79,6 +80,30 @@ trace_t CM_BoxTrace (vec3_t start, vec3_t end, vec3_t mins, vec3_t maxs, int hea
 
 	(void)start; (void)end; (void)mins; (void)maxs; (void)headnode; (void)brushmask;
 	memset (&tr, 0, sizeof(tr));
+	return tr;
+}
+
+// the aim line's world (the chase camera's, which these tests do not draw)
+void CL_WorldView (cl_world_t *w)
+{
+	memset (w, 0, sizeof(*w));
+}
+
+void CL_EntityDrawnOrigin (const centity_t *cent, int renderfx, vec3_t origin)
+{
+	(void)renderfx;
+	VectorCopy (cent->current.origin, origin);
+}
+
+trace_t CL_WorldTraceThroughAlpha (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end,
+	const cl_clip_t *clip)
+{
+	trace_t	tr;
+
+	(void)w; (void)start; (void)mins; (void)maxs; (void)clip;
+	memset (&tr, 0, sizeof(tr));
+	tr.fraction = 1;
+	VectorCopy (end, tr.endpos);
 	return tr;
 }
 

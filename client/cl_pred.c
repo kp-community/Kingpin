@@ -219,6 +219,7 @@ void CL_WorldView (cl_world_t *w)
 	w->count = cl.frame.num_entities;
 	w->models = cl.model_clip;
 	w->num_models = cl.num_models;
+	w->origins = NULL;
 }
 
 /*

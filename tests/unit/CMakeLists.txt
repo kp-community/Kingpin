@@ -62,6 +62,8 @@ kp_unit_test(camcore ../../client/cl_camcore.c)
 kp_unit_test(present ../../client/cl_present.c)
 # the effects of that presentation each frame, with fake particle calls
 kp_unit_test(modview ../../client/cl_modview.c ../../client/cl_present.c ../../client/cl_camcore.c fakes_fs.c)
+# the chase camera's turn to the aim and its projection to the screen
+kp_unit_test(camaim ../../client/cl_camcore.c)
 # the held voices' rule and the position a changed sound starts at
 kp_unit_test(sndhold ../../client/snd_hold.c)
 # a movement module's layers in the sound: which are held, on which slot, at what place, with fake presentation and pool
