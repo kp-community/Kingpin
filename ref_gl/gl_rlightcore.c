@@ -14,18 +14,97 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_rlightcore.c: the checks of the scene's lights (gl_rlightcore.h). For now no light passes.
+ * gl_rlightcore.c: the checks of the scene's lights (gl_rlightcore.h).
  */
+#include <math.h>
+#include <stddef.h>
 #include "gl_rlightcore.h"
+
+#define RL_AXIS_TOLERANCE	0.001f
+#define RL_MAX_RECORD_BYTES	2147483648.0	// 2^31
+
+// whether v lies from low to high (false for NaN)
+static int RL_InRange (float v, float low, float high)
+{
+	return v >= low && v <= high;
+}
+
+static int RL_AllInRange (const float *v, int count, float low, float high)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		if (!RL_InRange (v[i], low, high))
+			return 0;
+	return 1;
+}
 
 rl_reason_t RL_Check (const rlights_t *set)
 {
+	int		i;
+
+	if (set->size < (int)(offsetof (rlights_t, keys) + sizeof (set->keys)))
+		return RL_SET_SIZE;
+	if (set->light_size < (int)(offsetof (rlight_t, flare_origin) + sizeof (((rlight_t *)0)->flare_origin)))
+		return RL_SET_LIGHT_SIZE;
+	if (set->count < 0 || set->num_keys < 0)
+		return RL_SET_COUNT;
+	if ((double)set->count * (double)set->light_size > RL_MAX_RECORD_BYTES)
+		return RL_SET_BYTES;
+	if ((set->count > 0 && !set->lights) || (set->num_keys > 0 && !set->keys))
+		return RL_SET_NULL;
+	for (i = 0; i < set->num_keys; i++)
+		if (set->keys[i] < 0)
+			return RL_SET_KEY;
 	return RL_OK;
+}
+
+// a spot's axes: each of unit length and at right angles to the other, within RL_AXIS_TOLERANCE
+static int RL_AxesValid (const float *forward, const float *up)
+{
+	float	fl = forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2];
+	float	ul = up[0] * up[0] + up[1] * up[1] + up[2] * up[2];
+	float	dot = forward[0] * up[0] + forward[1] * up[1] + forward[2] * up[2];
+
+	if (!RL_AllInRange (forward, 3, -1.0f, 1.0f) || !RL_AllInRange (up, 3, -1.0f, 1.0f))
+		return 0;
+	return fabsf (sqrtf (fl) - 1.0f) <= RL_AXIS_TOLERANCE && fabsf (sqrtf (ul) - 1.0f) <= RL_AXIS_TOLERANCE
+		&& fabsf (dot) <= RL_AXIS_TOLERANCE;
+}
+
+// the numbers every light has, and a spot's cone
+static int RL_NumbersValid (const rlight_t *light)
+{
+	if (!RL_AllInRange (light->origin, 3, -RLIGHT_MAX_COORD, RLIGHT_MAX_COORD)
+		|| !RL_AllInRange (light->color, 3, 0.0f, RLIGHT_MAX_COLOR)
+		|| !RL_InRange (light->range, 1.0f, RLIGHT_MAX_RANGE)
+		|| !RL_InRange (light->nearclip, 0.0f, light->range)
+		|| !RL_InRange (light->beam, 0.0f, RLIGHT_MAX_BEAM)
+		|| !RL_InRange (light->flare, 0.0f, RLIGHT_MAX_FLARE))
+		return 0;
+	if (light->kind == RLIGHT_SPOT)
+		return RL_InRange (light->cone, 1.0f, RLIGHT_MAX_CONE) && RL_InRange (light->cone_inner, 0.0f, light->cone);
+	return 1;
 }
 
 int RL_LightValid (const rlight_t *light, rl_reason_t *reason)
 {
+	rl_reason_t		why = RL_OK;
+
+	if (light->kind != RLIGHT_POINT && light->kind != RLIGHT_SPOT)
+		why = RL_LIGHT_KIND;
+	else if (light->flags & ~(unsigned)RLIGHT_SHADOWS)
+		why = RL_LIGHT_KIND;
+	else if (!RL_NumbersValid (light))
+		why = RL_LIGHT_NUMBER;
+	else if (light->kind == RLIGHT_SPOT && !RL_AxesValid (light->forward, light->up))
+		why = RL_LIGHT_AXES;
+	else if (light->holder < 0)
+		why = RL_LIGHT_HOLDER;
+	else if (light->flare > 0.0f && (!RL_InRange (light->flare_size, 1.0f, RLIGHT_MAX_FLARE_SIZE)
+		|| !RL_AllInRange (light->flare_origin, 3, -RLIGHT_MAX_COORD, RLIGHT_MAX_COORD)))
+		why = RL_LIGHT_FLARE;
 	if (reason)
-		*reason = RL_LIGHT_KIND;
-	return 0;
+		*reason = why;
+	return why == RL_OK;
 }
