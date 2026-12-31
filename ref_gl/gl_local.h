@@ -333,6 +333,7 @@ void GL_MBind( GLenum target, int texnum );
 int GL_NewTexture (void);
 void GL_DeleteTexture (int texnum);
 void GL_TexEnv( GLenum value );
+void GL_TexSwizzle (const GLint rgba[4]);	// sets the bound texture's GL_TEXTURE_SWIZZLE_RGBA
 image_t *GL_LoadEmbedded (char *name, const byte *data, int len);
 image_t *GL_LoadEmbeddedData (char *name, const byte *data, int len);
 // an embedded glTF image with its material's options. data NULL: a 4 x 4 image of the colour mul (the factor-only base colour)
@@ -392,6 +393,23 @@ void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page
 		// draws surf from the world's buffers with the page program (page_only: the lightmap page alone).
 		// colour_alpha: the alpha of a texture without an alpha channel. The caller binds units 0 and 1 and sets the
 		// alpha test (RW_AlphaTest)
+// how RW_DrawFace draws a face
+typedef enum {
+	RW_FACE_LIT,		// its texture times the colour, then its lightmap page as the world applies it (gl_lightmap,
+						// gl_saturatelighting)
+	RW_FACE_UNLIT,		// its texture times the colour
+	RW_FACE_FLAT		// the colour alone, untextured
+} rwfacekind_t;
+typedef struct
+{
+	rwfacekind_t	kind;
+	float			colour[4];		// RW_DrawFace clamps each part to 0..1; not a number gives 0
+	GLenum			alpha_func;		// GL_GREATER or GL_GEQUAL; 0: no alpha test
+	float			alpha_ref;		// what alpha_func compares the face's alpha with
+} rwface_t;
+void RW_DrawFace (const msurface_t *surf, const rwface_t *face);
+		// draws surf from the world's buffers as face says. The caller binds its texture on unit 0 and, for
+		// RW_FACE_LIT, its lightmap page on unit 1. Draws nothing for a surface the buffers do not hold
 void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the faces drawn or deferred next (a fence's); func 0: none
 qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
 		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
@@ -473,7 +491,7 @@ int OVL_DownHit (const float *p, float maxdown, float *z, int *water, int *surf,
 int OVL_SurfaceLight (int idx, const float *p, float *color);	// gl_rovl.c: the light of overlay surface idx at p (as RecursiveLightPoint)
 qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does not turn fog off
 void R_DrawOverlaySurface (msurface_t *surf);
-void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
+void LM_PageImage (int page, int w, int h, const byte *bgra);	// gl_rsurf.c: a lightmap page's texture in the pages' format (bgra NULL: texels undefined)
 // the surface drawing, lightmap and light paint code (gl_rsurf.c, gl_light.c, gl_lpaint.c)
 const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space of what is being drawn (the world shader's eye)
 qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bits show an area (refdef_t.areabits)
@@ -481,6 +499,8 @@ image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent);	// gl_
 int LM_NumPages (void);
 int LM_Texture (int page);				// gl_rsurf.c: a lightmap page's texture name, 0 when the page has no texture
 int LM_MonoLightmap (void);				// gl_rsurf.c: gl_monolightmap's first letter, upper-cased, as read when the map's lightmaps were built
+qboolean LM_PageHasAlpha (void);		// gl_rsurf.c: the lightmap pages' format has an alpha channel (gl_monolightmap A, C, I)
+qboolean LM_PageIsIntensity (void);		// gl_rsurf.c: the lightmap pages are intensity pages (gl_monolightmap I)
 void LM_Shutdown (void);
 void LM_FreeMap (void);					// gl_rsurf.c: the map's page textures, style textures and world buffers are deleted
 qboolean LM_OutOfVideoMemory (void);			// gl_rsurf.c: the driver ran out of memory for a texture since the last call
@@ -490,7 +510,6 @@ void GL_CreateSurfaceLightmap (msurface_t *surf);
 qboolean GL_LightmapFits (int w, int h);
 int GL_MaxLightmapSide (void);					// gl_rsurf.c: the largest power of two a lightmap page can be: the driver's largest texture rounded down, at least 128
 qboolean R_SurfaceHasLightmap (const msurface_t *surf);
-qboolean R_SurfaceIsTranslucent (const msurface_t *surf);	// gl_rsurf.c: the face is drawn by the alpha pass, not the opaque one
 int R_RebuildLightmap (msurface_t *surf, qboolean own_page);
 		// gl_rsurf.c: surf's lightmap built and uploaded at its place: in its own page from its styles alone (its style
 		// values cached), or in its dynamic page with its dynamic lights (a map overlay face's has its own page's

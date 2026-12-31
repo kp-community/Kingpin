@@ -3764,7 +3764,7 @@ void OVL_BuildPages (model_t *mod)
 		for (i = 0; i < ovl.nsurfs; i++)
 			if (ovl.surfs[i].lightmaptexturenum == ovl.firstpage + p)
 				OVL_Combine (&ovl.surfs[i], buf, pg->w);
-		LM_UploadOverlayPage (ovl.firstpage + p, pg->w, pg->h, buf);
+		LM_PageImage (ovl.firstpage + p, pg->w, pg->h, buf);
 		free (buf);
 		if (LM_OutOfVideoMemory ())
 			LM_NoVideoMemory ();
@@ -3791,7 +3791,7 @@ int OVL_DynamicPage (const msurface_t *surf)
 	if (pg->w != ovl.dynw || pg->h != ovl.dynh)
 	{
 		GL_SelectTexture (GL_TEXTURE1_SGIS);		// the lightmap unit, which the caller binds next
-		LM_UploadOverlayPage (page, pg->w, pg->h, NULL);
+		LM_PageImage (page, pg->w, pg->h, NULL);
 		ovl.dynw = pg->w;
 		ovl.dynh = pg->h;
 	}

@@ -86,10 +86,9 @@ CVARS: dict[str, CvarRow] = {
         "picture", "0", "1: the lightmaps add to the textures", SwitchShot("1", "world", None, "")
     ),
     "gl_monolightmap": CvarRow(
-        "picture",
+        "setting",
         "0",
-        "L or I: one-channel lightmap pages; A or C: four-channel; upper or lower case; read when the map loads",
-        SceneProof("world_monolightmap_case"),
+        "L or I: lightmap pages of one channel; A or C: pages of four channels; upper or lower case; read at map load",
     ),
     "r_drawworld": CvarRow("picture", "1", "0: no world", SwitchShot("0", "world_clear", None, "")),
     "gl_nobind": CvarRow("picture", "0", "1: every texture is the console font's", SwitchShot("1", "world", None, "")),

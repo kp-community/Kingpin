@@ -34,6 +34,12 @@ Styles = tuple[int, int, int, int]
 FACE_LIGHT: RGB = (160, 160, 160)  # a face's baked light unless it is given another
 
 
+def four_styles(styles: Sequence[int]) -> Styles:
+    """a face's four light styles: those given, then none"""
+    st = (*styles, *[STYLE_NONE] * (4 - len(styles)))
+    return st[0], st[1], st[2], st[3]
+
+
 @dataclass
 class Node:
     plane: int
@@ -327,6 +333,27 @@ def wall_chain(b: Bsp, walls: Sequence[Wall], inside: int, box: tuple[Vec, Vec])
     return nodes[0]
 
 
+def grid_wall(
+    b: Bsp,
+    plane: tuple[int, float, int],
+    cuts: tuple[Sequence[float], Sequence[float]],
+    tex: str,
+    middle: tuple[str, int, Styles],
+) -> list[int]:
+    """a wall made of the 3 x 3 rectangles between cuts (four values over each of the plane's two other axes), so that
+    neighbours share whole edges (a T-junction leaves a crack of undrawn pixels); the middle one has its own texture,
+    flags and styles. Returns the faces row by row, the middle one at index 4"""
+    axis, dist, side = plane
+    us, vs = cuts
+    out = []
+    for j in range(3):
+        for i in range(3):
+            rect = (us[i], us[i + 1], vs[j], vs[j + 1])
+            name, flags, styles = middle if (i, j) == (1, 1) else (tex, 0, (0, 255, 255, 255))
+            out.append(b.face(axis, dist, side, rect, name, flags=flags, styles=styles))
+    return out
+
+
 def _room_a(b: Bsp, tex: Callable[[str], str], light: RGB, styles: Styles, shared: Sequence[int]) -> int:
     """room A's faces, its leaf and its chain of nodes; shared: the faces on the root node room A sees"""
     w, h = ROOM_SIZE, ROOM_HEIGHT
@@ -413,9 +440,8 @@ def _door(
 ) -> tuple[Vec, Vec, int, int]:
     """inline model *1: the door, with the texture and flags of its kind (DOOR_KINDS); only the kind "door" takes the
     map's light. sky: the flags of its face towards -x, which is then a sky face (0: no sky face). It has its own small
-    tree: a solid leaf with the door's brush inside, an empty leaf outside, and each node holding its plane's face,
-    which is what a dynamic light marks. warp "first" or "last" adds a warped panel (_warp_panel) as the model's first
-    or last face. Returns the door's bounds (the panel lies outside them), its first node and the model's face count"""
+    tree (box_tree). warp "first" or "last" adds a warped panel (_warp_panel) as the model's first or last face.
+    Returns the door's bounds (the panel lies outside them), its first node and the model's face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
     name, flags = DOOR_KINDS[kind]
     face_light = light if kind == "door" else FACE_LIGHT
@@ -431,19 +457,29 @@ def _door(
         else:
             door.append(b.face(axis, d0[axis], 1, r, tex(name), flags=flags, light=face_light))
         door.append(b.face(axis, d1[axis], 0, r, tex(name), flags=flags, light=face_light))
-    outside = b.leaf(0, -1, 0, d0, d1, faces=[])
-    solid = b.leaf(CONTENTS_SOLID, -1, 0, d0, d1, faces=[])
-    b.leaf_brushes[solid] = [b.brush(d0, d1)]
-    dn = [
-        b.node(axis, d, d0, d1, [door[2 * axis + k]]) for axis in range(3) for k, d in enumerate((d0[axis], d1[axis]))
-    ]
-    for k, n in enumerate(dn):
-        inner_front = k % 2 == 0
-        nxt = dn[k + 1] if k + 1 < len(dn) else -(solid + 1)
-        b.nodes[n].children = [nxt, -(outside + 1)] if inner_front else [-(outside + 1), nxt]
+    first_node = box_tree(b, d0, d1, door)
     if warp == "last":
         _warp_panel(b, tex)
-    return d0, d1, dn[0], len(b.faces) - first_face
+    return d0, d1, first_node, len(b.faces) - first_face
+
+
+def box_tree(b: Bsp, mins: Vec, maxs: Vec, faces: Sequence[int]) -> int:
+    """the tree of an inline model that is a box from mins to maxs: a solid leaf with the box's brush inside, an empty
+    leaf outside, and one node for each of the caller's six faces (in the order -x, +x, -y, +y, -z, +z). A dynamic
+    light marks the face its node holds. Returns the first node"""
+    outside = b.leaf(0, -1, 0, mins, maxs, faces=[])
+    solid = b.leaf(CONTENTS_SOLID, -1, 0, mins, maxs, faces=[])
+    b.leaf_brushes[solid] = [b.brush(mins, maxs)]
+    nodes = [
+        b.node(axis, d, mins, maxs, [faces[2 * axis + k]])
+        for axis in range(3)
+        for k, d in enumerate((mins[axis], maxs[axis]))
+    ]
+    for k, n in enumerate(nodes):
+        inner_front = k % 2 == 0
+        nxt = nodes[k + 1] if k + 1 < len(nodes) else -(solid + 1)
+        b.nodes[n].children = [nxt, -(outside + 1)] if inner_front else [-(outside + 1), nxt]
+    return nodes[0]
 
 
 DOOR_BOX: tuple[Vec, Vec] = ((248, 96, 0), (264, 160, 96))  # the door's bounds (_door)

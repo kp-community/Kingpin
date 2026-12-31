@@ -1,5 +1,5 @@
 # The renderer's GLSL sources (ref_gl/shaders/*.glsl), built into one header of C strings: ref_shaders.h.
-# File NAME.glsl becomes "static const char glsl_NAME[]", its dots made underscores (world.frag.glsl: glsl_world_frag).
+# File NAME.glsl becomes "static const char glsl_NAME[]", its dots made underscores (base.frag.glsl: glsl_base_frag).
 # The string is the file without its // comments: a comment and the spaces before it are left out, and so is a line
 # that held only a comment. A file can explain itself and none of that text reaches the driver.
 #   kp_shaders_target(<target> <header> <files>...): a target that keeps <header> up to date (it runs this file as a

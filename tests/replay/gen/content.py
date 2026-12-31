@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, kerb, kindwall, limits, overlay, ramp, tiles
+from gen import bsp, bspxlight, formats, glassroom, kerb, kindwall, limits, overlay, ramp, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -151,10 +151,11 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     # a room with a water floor at x = 30,000, past the 16,384 units the warped faces' range has at least
     "gen_farwater": (bsp.far_water_room, 30000, True),
 }
-# maps of one scene each, written in the IBSP layout: the twin of each is its builder's QBSP form
+# maps made for one or two scenes, written in the IBSP layout: the twin of each is its builder's QBSP form
 SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_skydoor": bsp.sky_door_room,
     "gen_skydoor_t": partial(bsp.sky_door_room, translucent=True),
+    glassroom.MAP: glassroom.glass_map,
 }
 
 
@@ -181,6 +182,8 @@ def _world(root: Path) -> None:
     _images(root)
     _limits(root)
     for rel, data in kindwall.files().items():
+        write(root, rel, data)
+    for rel, data in glassroom.files().items():
         write(root, rel, data)
 
 

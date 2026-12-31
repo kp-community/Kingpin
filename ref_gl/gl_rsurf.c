@@ -67,6 +67,8 @@ typedef struct
 {
 	int internal_format;
 	int	monolightmap;		// gl_monolightmap's first letter, upper-cased, read when the map loads: the pages' format and the texels follow it
+	GLint		swizzle[4];			// how the pages' texels are read (GL_TEXTURE_SWIZZLE_RGBA)
+	qboolean	page_has_alpha;		// the pages' format has an alpha channel (LM_PageHasAlpha)
 	int	current_lightmap_texture;
 
 	int			*textures;			// each page's texture name, 0 while the page has no texture
@@ -99,6 +101,18 @@ int LM_MonoLightmap (void)
 	return gl_lms.monolightmap;
 }
 
+// the lightmap pages' format has an alpha channel
+qboolean LM_PageHasAlpha (void)
+{
+	return gl_lms.page_has_alpha;
+}
+
+// the lightmap pages are intensity pages: one channel read as the colour and as the alpha (gl_monolightmap I)
+qboolean LM_PageIsIntensity (void)
+{
+	return gl_lms.internal_format == GLC_R8 && gl_lms.page_has_alpha;
+}
+
 // binds a page's texture for an upload, making its name first if it has none
 static void LM_BindPage (int page)
 {
@@ -114,6 +128,52 @@ static void LM_BindPage (int page)
 	if (!gl_lms.textures[page])
 		gl_lms.textures[page] = GL_NewTexture ();
 	GL_Bind (gl_lms.textures[page]);
+}
+
+// a lightmap page format gl_monolightmap can choose. A one-channel page holds its value in red, and the swizzle reads
+// it as luminance or intensity
+typedef struct
+{
+	char		letter;
+	GLint		internal_format;
+	GLint		swizzle[4];
+	qboolean	has_alpha;
+	const char	*description;	// the format in words, printed on the developer console
+} lmformat_t;
+
+// by the first letter of gl_monolightmap, upper-cased; any other value takes the last row
+static const lmformat_t lm_formats[] = {
+	{ 'A', GL_RGBA8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, true, "four channels" },
+	{ 'C', GL_RGBA8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, true, "four channels" },
+	{ 'I', GLC_R8, { GL_RED, GL_RED, GL_RED, GL_RED }, true, "one channel read as intensity" },
+	{ 'L', GLC_R8, { GL_RED, GL_RED, GL_RED, GL_ONE }, false, "one channel read as luminance" },
+	{ 0, GL_RGB8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, false, "three channels" },
+};
+
+// chooses the pages' format for the map about to be built from gl_monolightmap's first letter, upper-cased and kept
+// for the texels (LM_MonoLightmap), and names it on the developer console
+static void LM_SetPageFormat (void)
+{
+	const lmformat_t	*f = lm_formats;
+
+	gl_lms.monolightmap = toupper ((unsigned char)gl_monolightmap->string[0]);
+	while (f->letter && f->letter != gl_lms.monolightmap)
+		f++;
+	gl_lms.internal_format = f->internal_format;
+	memcpy (gl_lms.swizzle, f->swizzle, sizeof (gl_lms.swizzle));
+	gl_lms.page_has_alpha = f->has_alpha;
+	R_Printf (PRINT_DEVELOPER, "lightmap pages: gl_monolightmap %s, %s\n", gl_monolightmap->string, f->description);
+}
+
+// a lightmap page's texture made from w by h luxels in the pages' format, linearly filtered (bgra NULL: its texels
+// undefined)
+void LM_PageImage (int page, int w, int h, const byte *bgra)
+{
+	LM_BindPage (page);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, bgra);
+	GL_TexSwizzle (gl_lms.swizzle);
 }
 
 // the page buffer and its column table are freed
@@ -145,7 +205,7 @@ void LM_Shutdown (void)
 */
 
 static void GL_RenderLightmappedPoly( msurface_t *surf );
-static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image);
+static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image, const rwface_t *face);
 
 // the picture of the texture's animation for the frame of the entity it is drawn on
 image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent)
@@ -394,19 +454,6 @@ static void R_BrushEntityToWorld (const entity_t *ent, const vec3_t point, vec3_
 	VectorMA (out, local[2], brush_basis.up, out);
 }
 
-/*
-================
-R_DrawAlphaSurfaces
-
-Draw water surfaces and windows, and the translucent entities between them.
-The BSP tree is waled front to back, so unwinding the chain
-of alpha_surfaces will draw back to front, giving proper ordering.
-
-The faces of brush entities are moved into that order first (R_SortAlphaSurfaces) and drawn with their entity's matrix.
-An entity of the translucent list (R_DrawEntitiesOnList, far to near) is drawn before the first face that is
-between it and the eye, so what is behind a window is drawn before the window; the entities no face hides come last.
-================
-*/
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
 
 // the alpha function of a masked surface: GL_GEQUAL when a texture's .props gives the cutoff, else GL_GREATER (the
@@ -416,11 +463,11 @@ static GLenum R_AlphaTestFunc (const rm_wmat_t *mat)
 	return (mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER;
 }
 
-// the alpha pass's alpha test of a masked surface
-static void R_AlphaTestOn (const rm_wmat_t *mat)
+// fixed function's alpha test of a face the alpha pass draws warped
+static void R_AlphaTestOn (const rwface_t *face)
 {
 	qglEnable (GL_ALPHA_TEST);
-	qglAlphaFunc (R_AlphaTestFunc (mat), mat->alpha_value);
+	qglAlphaFunc (face->alpha_func, face->alpha_ref);
 }
 
 // the alpha test off, with the engine's default test (GL_GREATER 0.666) set again
@@ -562,49 +609,18 @@ static void R_SortAlphaSurfaces (void)
 	}
 }
 
-// the second texture unit (the lightmap) is on while lit translucent surfaces are drawn
-static qboolean	alpha_multitexture;
-
-// a translucent face with a lightmap is drawn lit, its lightmap in the same pass; with r_fullbright it is drawn unlit
+// a translucent face is drawn lit when it has a lightmap, is not a map overlay face and r_fullbright is off
 static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 {
-	return qglMTexCoord2fSGIS && !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
+	return !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
 }
 
-// how the second texture unit combines the lightmap with a lit face's texture: gl_lightmap shows the lightmap alone,
-// gl_saturatelighting adds it, otherwise it multiplies the texture
-static GLenum R_LightmapTexEnv (void)
-{
-	if (gl_lightmap->value)
-		return GL_REPLACE;
-	return gl_saturatelighting->value ? GL_ADD : GL_MODULATE;
-}
-
-// the texture units for a lit translucent surface (lit) or an unlit one
-static void R_AlphaMultitexture (qboolean lit)
-{
-	if (lit == alpha_multitexture)
-		return;
-	alpha_multitexture = lit;
-	GL_EnableMultitexture (lit);
-	// the first unit modulates the texture with the translucency in the vertex colour
-	GL_SelectTexture (GL_TEXTURE0_SGIS);
-	GL_TexEnv (GL_MODULATE);
-	if (lit)
-	{
-		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		GL_TexEnv (R_LightmapTexEnv ());
-		GL_SelectTexture (GL_TEXTURE0_SGIS);
-	}
-}
-
+// blending on, with the alpha pass's blend function
 static void R_AlphaState (void)
 {
 	qglDisable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
 	qglEnable (GL_BLEND);
-	GL_TexEnv( GL_MODULATE );
 }
 
 // the model matrix of the world (the identity), or of a brush entity for its faces
@@ -632,7 +648,9 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	msurface_t	*chained = r_alpha_surfaces, *s;
 
 	R_AlphaSpace (NULL);
-	R_AlphaMultitexture (false);
+	// make unit 0 active for the entity's fixed-function draw. A lit face drawn before it leaves unit 1 active, and
+	// inside the overlay group's bracket the entity's own bracket does not reset the unit
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	qglDepthMask (0);
 	R_DrawTranslucentEntity (te->ent);
 	te->ent = NULL;
@@ -655,13 +673,20 @@ static void R_DrawEntitiesBehind (const msurface_t *surf, int depthmask, float i
 			R_DrawAlphaEntity (&r_transents[i], depthmask, intensity);
 }
 
+/*
+================
+R_DrawAlphaSurfaces
+
+The translucent faces back to front, with brush entities' faces sorted in among them (R_SortAlphaSurfaces). Each
+translucent entity is drawn before the first face that hides it from the eye, and the rest last. Only the map
+overlay's group and the pieces still drawn with fixed function run in legacy brackets.
+================
+*/
 void R_DrawAlphaSurfaces (void)
 {
 	msurface_t	*s, **group;
 	float		intens;
 	int			i, n;
-
-	alpha_multitexture = false;
 
 	// the world's matrix: the view alone
 	GLM_Identity (GLM_MODEL);
@@ -684,6 +709,7 @@ void R_DrawAlphaSurfaces (void)
 	{
 		glpoly_t	*p;
 
+		GLV_LegacyBegin ("R_DrawAlphaSurfaces");
 		qglDepthMask (0);
 		for (i = 0; i < n; i++)
 		{
@@ -697,6 +723,7 @@ void R_DrawAlphaSurfaces (void)
 			for (p = group[i]->polys; p; p = p->chain)
 				DrawGLPoly (p);
 		qglColorMask (1, 1, 1, 1);
+		GLV_LegacyEnd ();
 	}
 
 	for (s=r_alpha_surfaces ; s ; s=s->texturechain)
@@ -712,9 +739,6 @@ void R_DrawAlphaSurfaces (void)
 	R_AlphaSpace (NULL);
 	r_num_transents = 0;
 
-	R_AlphaMultitexture (false);
-	GL_TexEnv( GL_REPLACE );
-	qglColor4f (1,1,1,1);
 	qglDisable (GL_BLEND);
 
 	r_alpha_surfaces = NULL;
@@ -738,76 +762,103 @@ static image_t *R_AlphaSurfaceImage (const msurface_t *surf)
 	return R_TextureAnimation (ti, surf->alpha_entity ? surf->alpha_entity : &r_world_entity);
 }
 
+// the map overlay's own draw of its water, lit, in a legacy bracket; false when the overlay leaves the face to the
+// alpha pass
+static qboolean R_DrawAlphaOverlay (msurface_t *surf)
+{
+	qboolean	drawn;
+
+	GLV_LegacyBegin ("R_DrawAlphaOverlay");
+	drawn = OVL_DrawAlpha (surf) != 0;
+	GLV_LegacyEnd ();
+	if (drawn)
+		c_brush_polys++;
+	return drawn;
+}
+
+// a brush entity's sky face: flat white at the alpha given, untextured and unlit
+static void R_DrawFlatSky (const msurface_t *surf, float alpha)
+{
+	rwface_t	face = { RW_FACE_FLAT, { 1, 1, 1, alpha }, 0, 0 };
+
+	RW_DrawFace (surf, &face);
+	c_brush_polys++;
+}
+
+// fills *face for a textured face of the alpha pass. An unlit face's colour is scaled by intensity (a lit face's
+// lightmap already holds that scale). A masked face is alpha-tested at full opacity; any other takes the material's alpha
+static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rwface_t *face)
+{
+	float	scale = lit ? 1.0f : intensity;
+	int		i;
+
+	face->kind = lit ? RW_FACE_LIT : RW_FACE_UNLIT;
+	for (i = 0; i < 3; i++)
+		face->colour[i] = (mat->differs & RMW_D_RGB) ? scale * mat->rgb[i] : scale;
+	face->colour[3] = mat->alpha_value;
+	face->alpha_func = 0;
+	face->alpha_ref = 0;
+	if (mat->alpha == RMW_ALPHA_MASK)
+	{
+		face->colour[3] = 1;
+		face->alpha_func = R_AlphaTestFunc (mat);
+		face->alpha_ref = mat->alpha_value;
+	}
+}
+
+// a warped face with fixed function, in a bracket of its own. Unit 1 goes off and unit 0 is made active first: inside the
+// overlay group's bracket nothing else does that
+static void R_DrawAlphaWarped (msurface_t *surf, const image_t *image, const rwface_t *face)
+{
+	GLV_LegacyBegin ("R_DrawAlphaWarped");
+	GL_EnableMultitexture (false);
+	GL_Bind (image->texnum);
+	GL_TexEnv (GL_MODULATE);
+	qglColor4fv (face->colour);
+	if (face->alpha_func)
+		R_AlphaTestOn (face);
+	EmitWaterPolys (surf);
+	if (face->alpha_func)
+		R_AlphaTestOff ();
+	GLV_LegacyEnd ();
+}
+
+// one translucent face, drawn by the path its kind needs; intensity scales an unlit face's colour
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
 	image_t			*image;
-	float			red, green, blue;
-	qboolean		alpha_tested, lit;
+	rwface_t		face;
+	qboolean		lit;
 
-	// the map overlay draws its own water, lit
-	if ((surf->flags & SURF_OVERLAY) && OVL_DrawAlpha (surf))
-	{
-		c_brush_polys++;
-		PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+	if ((surf->flags & SURF_OVERLAY) && R_DrawAlphaOverlay (surf))
 		return;
-	}
 
-	// a translucent sky face (only a brush entity's reaches the alpha pass) is flat white, untextured and unlit, at the
-	// face's alpha, as R_DrawInlineBModel draws an opaque one
+	// only a brush entity's sky face reaches the alpha pass
 	if (surf->texinfo->flags & SURF_SKY)
 	{
-		R_AlphaMultitexture (false);
-		qglDisable (GL_TEXTURE_2D);
-		qglColor4f (1, 1, 1, mat->alpha == RMW_ALPHA_MASK ? 1 : mat->alpha_value);
-		DrawGLPoly (surf->polys);
-		qglEnable (GL_TEXTURE_2D);
-		c_brush_polys++;
-		PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+		R_DrawFlatSky (surf, mat->alpha == RMW_ALPHA_MASK ? 1 : mat->alpha_value);
 		return;
 	}
 
 	image = R_AlphaSurfaceImage (surf);
 	lit = R_AlphaSurfaceIsLit (surf);
-	R_AlphaMultitexture (lit);
+	R_AlphaFace (mat, lit, intensity, &face);
+	if (face.alpha_func)
+		R_AlphaState ();
 	if (!lit)
-	{
-		GL_Bind (image->texnum);
-		c_brush_polys++;
-	}
-	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
-
-	// the brightness a lit surface's texture is scaled back by is in its lightmap
-	red = green = blue = lit ? 1.0f : intensity;
-	if (mat->differs & RMW_D_RGB)
-	{
-		red *= mat->rgb[0];
-		green *= mat->rgb[1];
-		blue *= mat->rgb[2];
-	}
-
-	// masked textures are alpha-tested at full opacity; the others blend with the texture's alpha
-	alpha_tested = (mat->alpha == RMW_ALPHA_MASK);
-	if (alpha_tested)
-	{
-		qglDisable (GL_BLEND);
-		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		qglEnable (GL_BLEND);
-		qglColor4f (red, green, blue, 1);
-		R_AlphaTestOn (mat);
-	}
-	else
-		qglColor4f (red, green, blue, mat->alpha_value);
+		c_brush_polys++;		// a lit face is counted with its lightmap (R_LightmapKind)
 
 	if (surf->flags & SURF_DRAWTURB)
-		EmitWaterPolys (surf);
+		R_DrawAlphaWarped (surf, image, &face);
 	else if (lit)
-		R_DrawAlphaPassLit (surf, image);
+		R_DrawAlphaPassLit (surf, image, &face);
 	else
-		DrawGLPoly (surf->polys);
-
-	if (alpha_tested)
-		R_AlphaTestOff ();
+	{
+		GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
+		RW_DrawFace (surf, &face);
+	}
 }
 
 /*
@@ -839,7 +890,7 @@ void DrawTextureChains (void)
 
 // goes on the translucent chain rather than being drawn now: translucent and blended faces, and fences whose image has a
 // transparent border (they do not tile: drawn in order with the rest)
-qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
+static qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
 {
 	const mtexinfo_t	*ti = surf->texinfo;
 
@@ -923,8 +974,8 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face: fixed function, with unit 1 off (the alpha pass, which draws a translucent entity, may
-				// have it on)
+				// a warped face: fixed function, with unit 1 off and unit 0 active. A lit face drawn before it leaves unit 1
+				// active, and inside another bracket this one does not reset the unit
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);
@@ -932,16 +983,7 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->texinfo->flags & SURF_SKY)
 			{
-				// a sky face on a brush entity is flat white, untextured and unlit, at the entity's alpha
-				GLV_LegacyBegin ("R_DrawInlineBModel");
-				GL_EnableMultitexture (false);
-				qglDisable (GL_TEXTURE_2D);
-				qglColor4f (1, 1, 1, R_SurfaceColourAlpha ());
-				DrawGLPoly (surf->polys);
-				qglColor4f (1, 1, 1, 1);
-				qglEnable (GL_TEXTURE_2D);
-				GLV_LegacyEnd ();
-				c_brush_polys++;
+				R_DrawFlatSky (surf, R_SurfaceColourAlpha ());
 			}
 			else
 			{
@@ -1147,37 +1189,15 @@ static void GL_RenderLightmappedPoly( msurface_t *surf )
 	PROF_END (PROF_LMPOLY);
 }
 
-// the alpha pass's lit surface in immediate mode: the texture from floats 3-4, the lightmap from floats 5-6
-static void R_DrawAlphaPassPolys (const msurface_t *surf)
-{
-	int				vertnum;
-	const float		*vert;
-	const glpoly_t	*poly;
-
-	for (poly = surf->polys; poly; poly = poly->chain)
-	{
-		vert = poly->verts[0];
-		qglBegin (GL_POLYGON);
-		for (vertnum = 0; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
-		{
-			qglMTexCoord2fSGIS (GL_TEXTURE0_SGIS, vert[3], vert[4]);
-			qglMTexCoord2fSGIS (GL_TEXTURE1_SGIS, vert[5], vert[6]);
-			qglVertex3fv (vert);
-		}
-		qglEnd ();
-	}
-}
-
-// the alpha pass's lit surface with image: its lightmap rebuilt and uploaded as the world's, drawn at once with the
-// alpha pass's colour and texture environments
-static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image)
+// the alpha pass's lit face with image: its lightmap rebuilt and uploaded as the world's, then drawn at once as face says
+static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image, const rwface_t *face)
 {
 	rwdefer_t	kind;
 
 	if (!R_LightmapKind (surf, image, &kind))
 		return;
 	R_BindLitSurface (surf, image, R_RebuildForKind (surf, kind));
-	R_DrawAlphaPassPolys (surf);
+	RW_DrawFace (surf, face);
 	R_UnclampLitSurface (surf);
 }
 
@@ -1560,19 +1580,7 @@ int LM_NumPages( void )
 // uploads the page being filled as a texture and moves on to the next page
 static void LM_UploadBlock (void)
 {
-	int		texture = gl_lms.current_lightmap_texture;
-
-	LM_BindPage (texture);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexImage2D( GL_TEXTURE_2D,
-				   0,
-				   gl_lms.internal_format,
-				   gl_lms.width, gl_lms.height,
-				   0,
-				   GL_LIGHTMAP_FORMAT,
-				   GL_LIGHTMAP_TYPE,
-				   gl_lms.lightmap_buffer );
+	LM_PageImage (gl_lms.current_lightmap_texture, gl_lms.width, gl_lms.height, gl_lms.lightmap_buffer);
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();
 	gl_lms.current_lightmap_texture++;
@@ -1846,34 +1854,13 @@ void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
 	r_newrefdef.lightstyles = GL_NeutralStyles ();
 
 	gl_lms.current_lightmap_texture = 1;
-
-	// the pages' format follows gl_monolightmap's first letter, upper or lower case
-	gl_lms.monolightmap = toupper ((unsigned char)gl_monolightmap->string[0]);
-	switch (gl_lms.monolightmap)
-	{
-	case 'A':
-	case 'C':
-		gl_lms.internal_format = 4;
-		break;
-	case 'I':
-		gl_lms.internal_format = GL_INTENSITY8;
-		break;
-	case 'L':
-		gl_lms.internal_format = GL_LUMINANCE8;
-		break;
-	default:
-		gl_lms.internal_format = 3;
-		break;
-	}
+	LM_SetPageFormat ();
 
 	// the dynamic lightmap page
-	LM_BindPage (0);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	blank_page = (byte *)calloc ((size_t)gl_lms.width * gl_lms.height, LIGHTMAP_BYTES);
 	if (!blank_page)
 		Mod_NoMemory ();
-	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, gl_lms.width, gl_lms.height, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, blank_page);
+	LM_PageImage (0, gl_lms.width, gl_lms.height, blank_page);
 	free (blank_page);
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();
@@ -1905,15 +1892,6 @@ void GL_EndBuildingLightmaps (void)
 	LM_FreeUnusedPages (LM_NumPages () + OVL_NumPages (currentmodel));
 	GL_EnableMultitexture( false );
 	RW_Build (currentmodel);
-}
-
-// the combined static texture of a map overlay's lightmap page, made as LM_UploadBlock makes a BSP page
-void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
-{
-	LM_BindPage (page);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexImage2D( GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, bgra );
 }
 
 // the error flags the driver holds are read (at most 32: a lost context can report one for ever): true when one of

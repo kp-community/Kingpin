@@ -14,10 +14,19 @@
 textures, .props, sky and overlay."""
 
 import colorsys
-from collections.abc import Sequence
 
 from gen import drawpaths, formats, overlay
-from gen.bsp import CONTENTS_SOLID, NO_LIGHT, ONE_CLUSTER, STYLE_NONE, Bsp, Styles, Wall, start_at, wall_chain
+from gen.bsp import (
+    CONTENTS_SOLID,
+    NO_LIGHT,
+    ONE_CLUSTER,
+    Bsp,
+    Wall,
+    four_styles,
+    grid_wall,
+    start_at,
+    wall_chain,
+)
 from gen.drawpaths import BACKING, KINDS, Panel
 from gen.formats import RGB, Glb, Json
 
@@ -84,27 +93,6 @@ def wall_map(*, qbsp: bool = False) -> bytes:
     return b.pack(ents, ONE_CLUSTER, [(0, 0), (0, 0)], [], qbsp=qbsp)
 
 
-def _grid(
-    b: Bsp,
-    plane: tuple[int, float, int],
-    cuts: tuple[Sequence[float], Sequence[float]],
-    tex: str,
-    middle: tuple[str, int, Styles],
-) -> list[int]:
-    """a wall made of the 3 x 3 rectangles between cuts (four values over each of the plane's two other axes), so that
-    neighbours share whole edges (a T-junction leaves a crack of undrawn pixels); the middle one has its own texture,
-    flags and styles. Returns the faces row by row, the middle one at index 4"""
-    axis, dist, side = plane
-    us, vs = cuts
-    out = []
-    for j in range(3):
-        for i in range(3):
-            rect = (us[i], us[i + 1], vs[j], vs[j + 1])
-            name, flags, styles = middle if (i, j) == (1, 1) else (tex, 0, (0, 255, 255, 255))
-            out.append(b.face(axis, dist, side, rect, name, flags=flags, styles=styles))
-    return out
-
-
 def _room(b: Bsp) -> tuple[list[Wall], int]:
     """the room's faces, each wall's on its own plane: the floor round the styled patch and the world's backing wall
     round its sky panel each in 3 x 3 pieces, the ceiling, the board's backing wall and the side walls; returns the
@@ -119,11 +107,11 @@ def _room(b: Bsp) -> tuple[list[Wall], int]:
         ROOM_Z,
     )
     floor_cuts = ((x0, px0, px1, x1), (y0, py0, py1, y1))
-    floor = _grid(b, (2, 0, 0), floor_cuts, "kinds/floor", ("kinds/floor", 0, (0, 1, 255, 255)))
+    floor = grid_wall(b, (2, 0, 0), floor_cuts, "kinds/floor", ("kinds/floor", 0, (0, 1, 255, 255)))
     ceil = [b.face(2, ROOM_Z, 1, (x0, x1, y0, y1), "kinds/backing")]
     (sy0, sy1), (sz0, sz1) = _sky_window()
     back_cuts = ((y0, sy0, sy1, y1), (z0, sz0, sz1, z1 + OVERLAP))
-    back = _grid(b, (0, BACKING, 1), back_cuts, "kinds/backing", (texname("sky"), KINDS["sky"].flags, NO_LIGHT))
+    back = grid_wall(b, (0, BACKING, 1), back_cuts, "kinds/backing", (texname("sky"), KINDS["sky"].flags, NO_LIGHT))
     front = [b.face(0, -BACKING, 0, (y0, y1, z0, z1 + OVERLAP), "kinds/backing")]
     left = [b.face(1, -ROOM_Y, 0, (x0, x1, z0, z1 + OVERLAP), "kinds/side")]
     right = [b.face(1, ROOM_Y, 1, (x0, x1, z0, z1 + OVERLAP), "kinds/side")]
@@ -166,10 +154,14 @@ def _panel(b: Bsp, p: Panel) -> int:
     ys = sorted({c[1] for c in p.corners})
     zs = sorted({c[2] for c in p.corners})
     side = 1 if p.surface == "wall" else 0
-    st = (*kind.styles, *[STYLE_NONE] * (4 - len(kind.styles)))
-    styles: Styles = (st[0], st[1], st[2], st[3])
     return b.face(
-        0, p.corners[0][0], side, (ys[0], ys[-1], zs[0], zs[-1]), texname(p.kind), flags=kind.flags, styles=styles
+        0,
+        p.corners[0][0],
+        side,
+        (ys[0], ys[-1], zs[0], zs[-1]),
+        texname(p.kind),
+        flags=kind.flags,
+        styles=four_styles(kind.styles),
     )
 
 

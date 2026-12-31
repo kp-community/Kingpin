@@ -53,8 +53,8 @@ WIDTH, HEIGHT = 640, 480
 MIN_TILES = 2  # a region holds at least this many whole tiles across and down
 SHRINK = 4  # a region is its panel's rectangle on the screen less this many pixels each side
 MARGIN = 8  # a panel's rectangle on the screen is its 2 x 2 tiles and this many pixels each side
-COLS, ROWS = 6, 4  # the panel grid: each panel on 2 x 2 tiles, with a tile between panels
-GRID_COL, GRID_ROW = 2, 1  # the tile column and row of the top left panel's first tile
+COLS, ROWS = 7, 4  # the panel grid: each panel on 2 x 2 tiles, with a tile between panels
+GRID_COL, GRID_ROW = 0, 1  # the tile column and row of the top left panel's first tile
 DEPTH = 320  # the panels' distance from the eye: a unit is a pixel there (90 degrees across 640 pixels)
 BACKING = 416  # the backing wall's distance from the eye, far enough that a panel's dynamic light does not reach it
 EYE_Z = 320  # the eye's height for the wall and the board
@@ -108,6 +108,10 @@ KINDS: dict[str, Kind] = {
     "reflect_weak": Kind(SURF_REFLECT_WEAK, "plain"),
     "reflect_strong": Kind(SURF_REFLECT_STRONG, "plain"),
     "reflect_fake": Kind(SURF_REFLECT_FAKE, "plain"),
+    # faces of the translucent chain that reflect: the window reflection is drawn first, and the face over it at the
+    # same depth. On the board they draw no reflection: only the world walk lists the faces that reflect
+    "trans33_reflect": Kind(SURF_TRANS33 | SURF_REFLECT_STRONG, GLASS),
+    "fence_border_reflect": Kind(SURF_ALPHA | SURF_REFLECT_WEAK, "fence_border"),
     # animated: two pictures of distinct colours; Quake II's translucent faces keep their first picture
     "lightmapped_anim": Kind(0, "plain", chain="moves"),
     "fence_anim": Kind(SURF_ALPHA, "fence", chain="moves"),
@@ -416,6 +420,14 @@ SETTINGS: dict[str, Setting] = {
         proof=SettingProof(toggle="r_bloom"),
         no_dlights="a lit panel's glow spreads over its unlit neighbours",
         left_out="bloom acts on the finished frame, whatever drew it: the world's frame shows it",
+    ),
+    "monolightmap": Setting(
+        "drawpaths_monolightmap",
+        # L: lightmap pages of one channel, read as luminance. The pages take their format when a map loads, so the
+        # renderer is restarted with the cvar set before the map is registered
+        {"gl_monolightmap": "L"},
+        restart=True,
+        proof=SettingProof(logs=("lightmap pages: gl_monolightmap L, one channel read as luminance",)),
     ),
 }
 

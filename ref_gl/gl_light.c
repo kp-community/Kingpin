@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_light.c
 
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_prof.h"
 #include "gl_bspx.h"
 
@@ -86,6 +87,7 @@ void R_RenderDlights (void)
 	if (!gl_flashblend->value)
 		return;
 
+	GLV_LegacyBegin ("R_RenderDlights");
 	r_dlightframecount = r_framecount + 1;	// because the count hasn't
 											//  advanced yet for this frame
 	qglDepthMask (0);
@@ -103,6 +105,7 @@ void R_RenderDlights (void)
 	qglEnable (GL_TEXTURE_2D);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	qglDepthMask (1);
+	GLV_LegacyEnd ();
 }
 
 

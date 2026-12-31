@@ -17,15 +17,20 @@ See the GNU General Public License for more details.
  * gl_rworld.c: the world's vertex and index buffers, its programs, and the draws of its lightmapped surfaces.
  *
  * At map load every polygon of every surface but the warped ones goes into one static vertex buffer (rw_vbo: the 7 floats
- * of glpoly_t, the four style numbers, the lightmap's two axes), and its triangles into one static index buffer (rw_polys).
+ * of glpoly_t, the four style numbers, the lightmap's two axes), and its triangles into two static index buffers: rw_polys
+ * with every polygon's triangles in the order RW_DrawSurface draws them, and rw_fans with each surface the buckets can
+ * take as one fan.
  * While the world (or an opaque brush entity) is traversed, a surface the buckets take goes into a bucket for its
  * (texture, lightmap page) pair; any other lightmapped surface is deferred. At the end of the traversal (RW_Flush) the
- * deferred surfaces are drawn one at a time in the order met, then the buckets, one draw each. Outside a traversal a
- * surface is drawn at once (RW_DrawSurface).
+ * deferred surfaces are drawn one at a time in the order met, then the buckets, each in one draw call that takes its
+ * surfaces' triangles from rw_polys or rw_fans. A surface the traversal does not collect is drawn at once: by
+ * RW_DrawSurface, or by RW_DrawFace for the alpha pass's faces and a brush entity's sky face.
  *
  * The programs:
  *  - the page variants, texture x lightmap page or the page alone (gl_lightmap 1), compute what the driver's fixed function
  *    computes (the prelude's kp_Fixed functions), so a face looks as fixed function draws it;
+ *  - the flat variant draws a face in one colour, untextured (a brush entity's sky face), with the page variants' vertex
+ *    stage;
  *  - the style variants (r_worldshader 1, map overlays) keep the lightmap as up to four raw style pages (one texture per style
  *    slot, in the atlas layout of the combined page) and the lightstyle values as uniforms, so a style change needs no upload.
  *    They light dynamic lights per pixel with Kingpin's own formula (R_AddDynamicLights in gl_light.c: squared falloff,
@@ -44,9 +49,9 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_rwround.h"
 
-#define RW_IBO_BYTES	(8 << 20)	// the index stream's least size
+#define RW_IBO_BYTES	(64 << 10)	// the reflections' index stream's least size
 #define RW_ST_BYTES		(64 << 10)	// the reflections' coordinate stream's least size
-#define RW_POLY_SLOTS	3			// index slots a vertex in rw_polys and rw_ibo: room for every triangle of its polygon
+#define RW_POLY_SLOTS	3			// index slots a vertex in rw_polys and rw_fans: room for every triangle of its polygon
 #define WL_MAXLIGHTS	4			// lights per surface the style variants light; a surface with more is drawn with its CPU lightmap
 #define WL_SLOTTEX(page, slot)	(wl_slottex[(page) * 4 + (slot)])	// the texture name of style slot `slot` (0 to 3) of lightmap page `page`
 
@@ -78,6 +83,7 @@ _Static_assert (GLA_LM_STYLES == 7 && GLA_LM_LIGHTS == 8 && GLA_LM_AXIS_S == 2 &
 typedef enum {
 	RW_PROG_PAGE,				// texture x lightmap page: the default look
 	RW_PROG_PAGE_ONLY,			// the page alone (gl_lightmap 1)
+	RW_PROG_FLAT,				// a face in one colour, untextured (a brush entity's sky face)
 	RW_PROG_STYLES,				// the style pages with per-pixel dynamic lights
 	RW_PROG_PROPS,				// the style variant with a texture's .props
 	RW_PROG_REFLECT,			// the sky's window reflection over a page variant's face
@@ -90,14 +96,15 @@ typedef enum {
 typedef enum {
 	RW_PAGE_TEXENV,				// as unit 1's texture environment: GL_MODULATE, or GL_REPLACE for the page alone
 	RW_PAGE_ADD,				// GL_ADD: the page added to the texture (gl_saturatelighting)
+	RW_PAGE_ADD_INTENSITY,		// GL_ADD on an intensity page (gl_monolightmap I): the page's alpha is added too
 	RW_PAGE_OFF					// unit 1 off: the texture alone (r_fullbright)
 } rwpagemode_t;
 
 typedef struct
 {
 	glprog_t		prog;
-	int				colour_alpha, strength;		// uniform handles: the page variants' u_colour_alpha, the reflection's u_strength
-	int				page_mode;					// the page variants' u_page_mode
+	int				colour, strength;			// uniform handles: the page and flat variants' u_colour, the reflection's u_strength
+	int				page_mode, page_has_alpha;	// the page variants' u_page_mode, the page-only one's u_page_has_alpha
 	int				ls, dl, dc;					// the style variants' style table and lights
 	int				rgb, env, eye;				// the .props variant's material and eye
 	int				uniform_frame;				// r_framecount the style table and lights were last uploaded for
@@ -114,8 +121,6 @@ typedef struct
 {
 	int			texnum, lmtex;
 	int			head, tail;
-	int			nidx;				// indices of the bucket
-	int			first;				// first index in the group's stream
 	const rm_wmat_t	*wm;			// the PROPS set: the material of the bucket's first surface (one texture, one .props)
 } rw_bucket_t;
 
@@ -133,9 +138,10 @@ static rwvariant_t	rw_var[RW_PROGS];
 
 static glbuf_t		rw_vbo;				// every vertex of the world's polygons (rwvertex_t)
 static glbuf_t		rw_polys;			// their triangles: RW_POLY_SLOTS index slots a vertex, a surface's from vbo_first's
+static glbuf_t		rw_fans;			// the same slots: each surface the buckets can take as a fan from its first vertex, zeros for the rest
 static glbuf_t		rw_lights;			// four dynamic light indices a vertex, for the style variants (WL_Queue)
 static byte			*rw_light_idx;		// what rw_lights holds
-static glbuf_t		rw_ibo;				// the buckets' and the reflections' index stream
+static glbuf_t		rw_ibo;				// the reflections' index stream
 static glbuf_t		rw_st;				// the reflections' texture coordinates
 static const void	*rw_surfaces;		// the model's surface array the buffers were built for
 static model_t		*rw_model;
@@ -145,6 +151,11 @@ static rw_set_t		rw_page_set, rw_style_set, rw_props_set;	// the buckets of the 
 // the three sets, in the order RW_Flush draws them
 static rw_set_t *const	rw_sets[] = { &rw_style_set, &rw_props_set, &rw_page_set };
 #define RW_SETS			((int)(sizeof (rw_sets) / sizeof (rw_sets[0])))
+
+// the runs of the bucket being drawn, a surface each (RW_BucketRuns): their index counts and byte offsets
+static GLsizei		*rw_run_counts;
+static const void	**rw_run_offsets;
+static int			rw_maxruns;			// runs the two arrays have room for: as many as the largest set has items, so any bucket fits
 
 typedef enum
 {
@@ -166,6 +177,15 @@ typedef struct
 } rw_alphatest_t;
 
 static rw_alphatest_t	rw_alpha;		// the test last given to RW_AlphaTest: for the faces drawn or deferred next
+
+// how RW_DrawPage draws a surface
+typedef struct
+{
+	rwprog_t		prog;			// a page variant, or RW_PROG_FLAT
+	rwpagemode_t	page_mode;
+	float			colour[4];		// u_colour, each part 0..1
+	rw_alphatest_t	alpha;
+} rwpagedraw_t;
 
 // a surface drawn at the end of the traversal (RW_Defer)
 typedef struct
@@ -217,13 +237,14 @@ static const struct
 {
 	const char	*name, *vs, *fs, *defines;
 } rw_progtext[RW_PROGS] = {
-	{ "world", glsl_world_vert, glsl_world_frag, "" },
-	{ "world_lmonly", glsl_world_vert, glsl_world_frag, "#define WL_PAGE_ONLY 1\n" },
-	{ "world_styles", glsl_world_vert, glsl_world_frag, "#define WL_STYLES 1\n" },
-	{ "world_props", glsl_world_vert, glsl_world_frag, "#define WL_STYLES 1\n#define WL_PROPS 1\n" },
+	{ "world", glsl_world_page_vert, glsl_world_page_frag, "" },
+	{ "world_lmonly", glsl_world_page_vert, glsl_world_page_frag, "#define WL_PAGE_ONLY 1\n" },
+	{ "world_flat", glsl_world_page_vert, glsl_world_flat_frag, "" },
+	{ "world_styles", glsl_world_styles_vert, glsl_world_styles_frag, "" },
+	{ "world_props", glsl_world_styles_vert, glsl_world_styles_frag, "#define WL_PROPS 1\n" },
 	{ "world_reflect", glsl_world_reflect_vert, glsl_world_reflect_frag, "" },
 	{ "world_reflect_styles", glsl_world_reflect_vert, glsl_world_reflect_frag, "#define OVER_STYLES 1\n" },
-	{ "world_outline", glsl_world_vert, glsl_world_outline_frag, "" },
+	{ "world_outline", glsl_world_page_vert, glsl_world_outline_frag, "" },
 };
 
 // builds every variant; a driver that cannot build one cannot draw the world, so the renderer does not start
@@ -240,8 +261,9 @@ void RW_InitPrograms (void)
 		if (!GLP_Build330 (&v->prog, rw_progtext[i].name, rw_progtext[i].vs, rw_progtext[i].fs, defines))
 			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
 				"The driver's message is in the console log.", rw_progtext[i].name);
-		v->colour_alpha = GLP_Uniform (&v->prog, "u_colour_alpha");
+		v->colour = GLP_Uniform (&v->prog, "u_colour");
 		v->page_mode = GLP_Uniform (&v->prog, "u_page_mode");
+		v->page_has_alpha = GLP_Uniform (&v->prog, "u_page_has_alpha");
 		v->strength = GLP_Uniform (&v->prog, "u_strength");
 		v->ls = GLP_Uniform (&v->prog, "u_ls");
 		v->dl = GLP_Uniform (&v->prog, "u_dl");
@@ -293,7 +315,7 @@ static void WL_Free (void)
 }
 
 // a table of the map is too small for what a frame gives it: logged once per map (a surface no bucket takes is drawn
-// one at a time; what does not fit the index stream is not drawn)
+// one at a time; a reflection that does not fit the index stream is not drawn)
 static void RW_Report (const char *table)
 {
 	if (rw_reported)
@@ -343,6 +365,7 @@ void RW_Free (void)
 {
 	GLB_Free (&rw_vbo);
 	GLB_Free (&rw_polys);
+	GLB_Free (&rw_fans);
 	GLB_Free (&rw_lights);
 	GLB_Free (&rw_ibo);
 	GLB_Free (&rw_st);
@@ -384,6 +407,11 @@ void RW_Shutdown (void)
 		rw_sets[i]->items = NULL;
 		rw_sets[i]->itemcap = rw_sets[i]->nitems = 0;
 	}
+	free (rw_run_counts);
+	free (rw_run_offsets);
+	rw_run_counts = NULL;
+	rw_run_offsets = NULL;
+	rw_maxruns = 0;
 	for (i = 0; i < RW_PROGS; i++)
 		GLP_Free (&rw_var[i].prog);
 }
@@ -566,9 +594,8 @@ static void WL_Prepare (model_t *m)
  * the buffers
  * ==================================================================================================================== */
 
-// the index stream's size for verts vertices: RW_POLY_SLOTS indices a vertex are room for every triangle of the map at
-// once (a polygon of n vertices has n - 2 triangles), so any bucket and any reflection fit. RW_Build refuses more
-// vertices than the vertex buffer holds in an int (RW_STRIDE bytes each), so the bytes are under 460 million
+// the size of the reflections' index stream when the map's largest surface has verts vertices: room for all its
+// triangles, RW_IBO_BYTES at least. RW_CountVertices limits a map's vertices, so the bytes fit an int
 static int RW_IndexBytes (int verts)
 {
 	int		bytes = verts * RW_POLY_SLOTS * (int)sizeof (unsigned);
@@ -642,6 +669,19 @@ static void RW_PolygonIndices (const msurface_t *surf, unsigned first, unsigned 
 	}
 }
 
+// surf's triangles at idx as a fan (0, j, j + 1): a surface the buckets take has one polygon
+static void RW_FanIndices (const msurface_t *surf, unsigned *idx)
+{
+	int		j, k = 0;
+
+	for (j = 1; j < surf->vbo_n - 1; j++)
+	{
+		idx[k++] = surf->vbo_first;
+		idx[k++] = surf->vbo_first + j;
+		idx[k++] = surf->vbo_first + j + 1;
+	}
+}
+
 // surf's vertices at o: the polygon's 7 floats, the style numbers (254 first: fullbright, no light data), the
 // lightmap's axes
 static void RW_Vertices (const msurface_t *surf, rwvertex_t *o)
@@ -668,18 +708,22 @@ static void RW_Vertices (const msurface_t *surf, rwvertex_t *o)
 		}
 }
 
-// every one of the count surfaces' vertices and triangles (a surface's from slot RW_POLY_SLOTS * vbo_first) into the
-// static buffers; returns how many surfaces the buckets can take, and their vertices in bucket_verts
+// fills the static buffers from m's count surfaces: each surface's vertices, its triangles from slot RW_POLY_SLOTS *
+// vbo_first, and in rw_fans a fan for each surface the buckets can take. Returns how many surfaces those are, and
+// their vertices in bucket_verts
 static int RW_FillBuffers (model_t *m, int count, int total, int *bucket_verts)
 {
+	int			index_bytes = total * RW_POLY_SLOTS * (int)sizeof (unsigned);	// rw_polys' and rw_fans' size
 	rwvertex_t	*vb = (rwvertex_t *)malloc ((size_t)total * sizeof (rwvertex_t));
-	unsigned	*ib = (unsigned *)calloc ((size_t)total * RW_POLY_SLOTS, sizeof (unsigned));
+	unsigned	*ib = (unsigned *)calloc (1, (size_t)index_bytes);
+	unsigned	*fans = (unsigned *)calloc (1, (size_t)index_bytes);
 	int			i, first = 0, batchable = 0;
 
-	if (!vb || !ib)
+	if (!vb || !ib || !fans)
 	{
 		free (vb);
 		free (ib);
+		free (fans);
 		Mod_NoMemory ();
 	}
 	*bucket_verts = 0;
@@ -692,17 +736,20 @@ static int RW_FillBuffers (model_t *m, int count, int total, int *bucket_verts)
 		if (s->vbo_n <= 0)
 			continue;
 		RW_Vertices (s, vb + first);
-		RW_PolygonIndices (s, (unsigned)first, ib + (size_t)first * RW_POLY_SLOTS);
+		RW_PolygonIndices (s, (unsigned)s->vbo_first, ib + (size_t)s->vbo_first * RW_POLY_SLOTS);
 		first += s->vbo_n;
 		if (!RW_Batchable (s))
 			continue;
+		RW_FanIndices (s, fans + (size_t)s->vbo_first * RW_POLY_SLOTS);
 		batchable++;
 		*bucket_verts += s->vbo_n;
 	}
 	GLB_CreateStatic (&rw_vbo, GLC_ARRAY_BUFFER, vb, total * RW_STRIDE);
-	GLB_CreateStatic (&rw_polys, GLC_ELEMENT_ARRAY_BUFFER, ib, total * RW_POLY_SLOTS * (int)sizeof (unsigned));
+	GLB_CreateStatic (&rw_polys, GLC_ELEMENT_ARRAY_BUFFER, ib, index_bytes);
+	GLB_CreateStatic (&rw_fans, GLC_ELEMENT_ARRAY_BUFFER, fans, index_bytes);
 	free (vb);
 	free (ib);
+	free (fans);
 	return batchable;
 }
 
@@ -771,7 +818,7 @@ void RW_Build (model_t *m)
 	rw_maxdeferred = count;
 	RW_PrepareRounds (m, count);
 	batchable = RW_FillBuffers (m, count, total, &bucket_verts);
-	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total))
+	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (largest))
 		|| !GLB_TryCreateStream (&rw_st, GLC_ARRAY_BUFFER,
 			largest * RW_ST_STRIDE > RW_ST_BYTES ? largest * RW_ST_STRIDE : RW_ST_BYTES))
 		Mod_NoMemory ();
@@ -784,7 +831,7 @@ void RW_Build (model_t *m)
 	rw_model = m;
 	rw_nverts = total;
 	WL_LightIndices ();
-	bytes = (double)rw_vbo.size + rw_polys.size + rw_lights.size + rw_ibo.size + rw_st.size;
+	bytes = (double)rw_vbo.size + rw_polys.size + rw_fans.size + rw_lights.size + rw_ibo.size + rw_st.size;
 	r_logstats.map.world_surfs = batchable;	// gl_logstats.c
 	r_logstats.map.world_verts = total;
 	r_logstats.map.world_bytes = bytes;
@@ -907,7 +954,6 @@ static int RW_Bucket (rw_set_t *set, int texnum, int lmtex, const rm_wmat_t *wm)
 	set->buckets[b].texnum = texnum;
 	set->buckets[b].lmtex = lmtex;
 	set->buckets[b].head = set->buckets[b].tail = -1;
-	set->buckets[b].nidx = 0;
 	set->buckets[b].wm = wm;
 	set->table[slot] = b + 1;
 	return b;
@@ -929,7 +975,6 @@ static void RW_Append (rw_set_t *set, int b, msurface_t *surf)
 		set->buckets[b].head = set->nitems;
 	set->buckets[b].tail = set->nitems;
 	set->nitems++;
-	set->buckets[b].nidx += (surf->vbo_n - 2) * 3;
 }
 
 // takes the surface into a style bucket and stamps it with the frame (RW_DrawnByStyles); false: the caller draws it with
@@ -1087,7 +1132,7 @@ static qboolean WL_BucketProps (rwvariant_t *v, const rm_wmat_t *w)
 	return true;
 }
 
-// room for bytes of indices in the stream, or NULL when it has none (reported)
+// room for bytes of indices in the reflections' stream, or NULL when it has none (reported)
 static unsigned *RW_Indices (int bytes, int *off)
 {
 	unsigned	*idx = (unsigned *)GLB_StreamAlloc (&rw_ibo, bytes, 4, off);
@@ -1097,42 +1142,30 @@ static unsigned *RW_Indices (int bytes, int *off)
 	return idx;
 }
 
-// a bucket surface's triangles at idx as a fan (0, j, j + 1) of its one polygon; returns the indices written
-static int RW_FanIndices (const msurface_t *s, unsigned *idx)
+// bucket's surfaces as runs for GLV_MultiDraw, a run a surface in the bucket's order; they hold until the next call.
+// A run fits rw_polys and rw_fans alike: a surface's triangles start at the same slot in both
+static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
 {
-	int		j, k = 0;
+	glvruns_t	runs;
+	int			it, n = 0;
 
-	for (j = 1; j < s->vbo_n - 1; j++)
+	if (S->itemcap > rw_maxruns)
 	{
-		idx[k++] = s->vbo_first;
-		idx[k++] = s->vbo_first + j;
-		idx[k++] = s->vbo_first + j + 1;
+		rw_maxruns = S->itemcap;
+		rw_run_counts = (GLsizei *)R_Realloc (rw_run_counts, (size_t)rw_maxruns * sizeof (GLsizei), "RW_BucketRuns");
+		rw_run_offsets = (const void **)R_Realloc (rw_run_offsets, (size_t)rw_maxruns * sizeof (void *), "RW_BucketRuns");
 	}
-	return k;
-}
-
-// the triangles of buckets first .. last - 1 at idx, as fans or, for a set in polygon order, as rw_polys has them;
-// each bucket's first index is kept in it
-static void RW_BucketIndices (rw_set_t *S, int first, int last, unsigned *idx)
-{
-	int		b, it, k = 0;
-
-	for (b = first; b < last; b++)
+	for (it = bucket->head; it >= 0; it = S->items[it].next, n++)
 	{
-		S->buckets[b].first = k;
-		for (it = S->buckets[b].head; it >= 0; it = S->items[it].next)
-		{
-			const msurface_t	*s = S->items[it].surf;
+		const msurface_t	*s = S->items[it].surf;
 
-			if (S->polygon_order)
-			{
-				RW_PolygonIndices (s, (unsigned)s->vbo_first, idx + k);
-				k += RW_IndexCount (s);
-			}
-			else
-				k += RW_FanIndices (s, idx + k);
-		}
+		rw_run_counts[n] = RW_IndexCount (s);
+		rw_run_offsets[n] = (const void *)((size_t)s->vbo_first * RW_POLY_SLOTS * sizeof (unsigned));
 	}
+	runs.counts = rw_run_counts;
+	runs.offsets = rw_run_offsets;
+	runs.num_runs = n;
+	return runs;
 }
 
 void RW_CountPage (int page)
@@ -1161,43 +1194,29 @@ static void RW_BindBucket (const rw_bucket_t *b, rwprog_t prog)
 		GL_BindUnit (1 + slot, WL_SLOTTEX (b->lmtex, slot));
 }
 
-// writes the set's buckets as index streams and draws each with the bound variant prog
-static void RW_DrawSet (rw_set_t *S, rwprog_t prog)
+// draws the set's buckets with the bound variant prog, one draw call each: from rw_polys for a set in polygon order,
+// else from rw_fans
+static void RW_DrawSet (const rw_set_t *S, rwprog_t prog)
 {
-	rwvariant_t	*v = &rw_var[prog];
-	int			b, group_first, off;
+	rwvariant_t		*v = &rw_var[prog];
+	const glbuf_t	*index_buffer = S->polygon_order ? &rw_polys : &rw_fans;
+	int				b;
 
-	for (group_first = 0; group_first < S->nbuckets; )
+	for (b = 0; b < S->nbuckets; b++)
 	{
-		int			group_last = group_first, bytes = 0;
-		unsigned	*idx;
+		glvruns_t	runs = RW_BucketRuns (S, &S->buckets[b]);
+		qboolean	tested = false;
 
-		// as many buckets as fit the stream buffer in one allocation
-		while (group_last < S->nbuckets && bytes + S->buckets[group_last].nidx * 4 <= rw_ibo.size / 2)
-			bytes += S->buckets[group_last++].nidx * 4;
-		if (group_last == group_first)
-			group_last++, bytes = S->buckets[group_first].nidx * 4;		// one bucket alone: larger than half the buffer
-		idx = RW_Indices (bytes, &off);
-		if (!idx)
-			break;
-		RW_BucketIndices (S, group_first, group_last, idx);
-		GLB_StreamCommit (&rw_ibo);
-		for (b = group_first; b < group_last; b++)
-		{
-			qboolean	tested = false;
-
-			RW_BindBucket (&S->buckets[b], prog);
-			if (prog == RW_PROG_PROPS)
-				tested = WL_BucketProps (v, S->buckets[b].wm);
-			GLV_SetStream (&rw_format, &rw_vbo, 0);
-			if (prog != RW_PROG_PAGE)
-				GLV_SetStream (&rw_light_format, &rw_lights, 0);
-			GLV_Draw (GL_TRIANGLES, S->buckets[b].nidx, GL_UNSIGNED_INT, &rw_ibo, off + S->buckets[b].first * 4);
-			PROF_COUNT (PROFC_WORLD_DRAWS, 1);
-			if (tested)
-				GLE_AlphaTest (&v->prog, 0, 0);
-		}
-		group_first = group_last;
+		RW_BindBucket (&S->buckets[b], prog);
+		if (prog == RW_PROG_PROPS)
+			tested = WL_BucketProps (v, S->buckets[b].wm);
+		GLV_SetStream (&rw_format, &rw_vbo, 0);
+		if (prog != RW_PROG_PAGE)
+			GLV_SetStream (&rw_light_format, &rw_lights, 0);
+		GLV_MultiDraw (GL_TRIANGLES, GL_UNSIGNED_INT, index_buffer, &runs);
+		PROF_COUNT (PROFC_WORLD_DRAWS, 1);
+		if (tested)
+			GLE_AlphaTest (&v->prog, 0, 0);
 	}
 }
 
@@ -1251,33 +1270,30 @@ static void WL_FrameUniforms (rwvariant_t *v)
 	GLP_Set4fvN (&v->prog, v->dc, MAX_DLIGHTS, dc);
 }
 
-// tells the page variant prog how to apply the page: r_fullbright leaves it out, gl_saturatelighting adds it to the
-// texture (the page alone of gl_lightmap is not added to anything)
-static void RW_SetPageMode (rwprog_t prog)
+// how the page variant prog applies the page: r_fullbright leaves it out, gl_saturatelighting adds it to the texture
+// (not in the page-only variant, which shows the page alone)
+static rwpagemode_t RW_PageMode (rwprog_t prog)
 {
-	rwvariant_t		*v = &rw_var[prog];
-	rwpagemode_t	mode = RW_PAGE_TEXENV;
-
 	if (r_fullbright->value)
-		mode = RW_PAGE_OFF;
-	else if (gl_saturatelighting->value && prog == RW_PROG_PAGE)
-		mode = RW_PAGE_ADD;
-	GLP_Set1i (&v->prog, v->page_mode, (int)mode);
+		return RW_PAGE_OFF;
+	if (gl_saturatelighting->value && prog == RW_PROG_PAGE)
+		return LM_PageIsIntensity () ? RW_PAGE_ADD_INTENSITY : RW_PAGE_ADD;
+	return RW_PAGE_TEXENV;
 }
 
-// draws a set's buckets with the variant prog
+// draws a set's buckets with the variant prog; the page variant's colour is white, so a texture is drawn as it is
 static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 {
-	rwvariant_t	*v = &rw_var[prog];
+	static const float	white[4] = { 1, 1, 1, 1 };
+	rwvariant_t			*v = &rw_var[prog];
 
 	if (!S->nbuckets)
 		return;
 	GLP_Use (&v->prog);
-	// -1: keep the texture's alpha (1 when it has no alpha channel)
 	if (prog == RW_PROG_PAGE)
 	{
-		GLP_Set1f (&v->prog, v->colour_alpha, -1);
-		RW_SetPageMode (prog);
+		GLP_Set4fv (&v->prog, v->colour, white);
+		GLP_Set1i (&v->prog, v->page_mode, (int)RW_PageMode (prog));
 	}
 	else
 		WL_FrameUniforms (v);
@@ -1297,29 +1313,60 @@ static void RW_DrawPolys (const msurface_t *surf)
 	GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_polys, surf->vbo_first * RW_POLY_SLOTS * (int)sizeof (unsigned));
 }
 
-// surf's triangles with the page variant prog and the alpha test alpha, set on that variant for this draw only (in a
-// core context a program holds its own test)
-static void RW_DrawPage (const msurface_t *surf, const image_t *image, rwprog_t prog, float colour_alpha, rw_alphatest_t alpha)
+// surf's triangles as draw says. Its alpha test is set on the variant for this draw only (in a core context a program
+// holds its own test)
+static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *draw)
 {
-	rwvariant_t	*v = &rw_var[prog];
+	rwvariant_t	*v = &rw_var[draw->prog];
 
 	if (surf->vbo_n <= 0 || !rw_vbo.id)
 		return;
 	GLP_Use (&v->prog);
-	GLP_Set1f (&v->prog, v->colour_alpha, image->has_alpha ? -1.0f : colour_alpha);
-	RW_SetPageMode (prog);
-	if (alpha.func)
-		GLE_AlphaTest (&v->prog, alpha.func, alpha.ref);
+	GLP_Set4fv (&v->prog, v->colour, draw->colour);
+	GLP_Set1i (&v->prog, v->page_mode, (int)draw->page_mode);
+	GLP_Set1i (&v->prog, v->page_has_alpha, LM_PageHasAlpha ());
+	if (draw->alpha.func)
+		GLE_AlphaTest (&v->prog, draw->alpha.func, draw->alpha.ref);
 	RW_DrawPolys (surf);
-	if (alpha.func)
+	if (draw->alpha.func)
 		GLE_AlphaTest (&v->prog, 0, 0);
 	RW_LegacyReset ();
 }
 
-// surf with the page variant, or the page-only one, and the alpha test last given to RW_AlphaTest
+// surf with the page variant, or the page-only one, and the alpha test last given to RW_AlphaTest. Like fixed function's
+// GL_REPLACE, it keeps the texture's alpha, or colour_alpha for a texture without an alpha channel
 void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
 {
-	RW_DrawPage (surf, image, page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE, colour_alpha, rw_alpha);
+	rwprog_t		prog = page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
+	rwpagedraw_t	draw = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, { rw_alpha.func, rw_alpha.ref } };
+
+	if (!image->has_alpha)
+		draw.colour[3] = colour_alpha;
+	RW_DrawPage (surf, &draw);
+}
+
+// a colour part as fixed function clamps the current colour: 0..1, and 0 for a value that is not a number
+static float RW_ClampColour (float c)
+{
+	return !(c > 0) ? 0.0f : c > 1 ? 1.0f : c;
+}
+
+// surf from the world's buffers with the program face->kind asks for and face's colour, clamped
+void RW_DrawFace (const msurface_t *surf, const rwface_t *face)
+{
+	rwpagedraw_t	draw = { RW_PROG_PAGE, RW_PAGE_OFF, { 0, 0, 0, 0 }, { face->alpha_func, face->alpha_ref } };
+	int				i;
+
+	if (face->kind == RW_FACE_LIT)
+	{
+		draw.prog = gl_lightmap->value ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
+		draw.page_mode = RW_PageMode (draw.prog);
+	}
+	else if (face->kind == RW_FACE_FLAT)
+		draw.prog = RW_PROG_FLAT;
+	for (i = 0; i < 4; i++)
+		draw.colour[i] = RW_ClampColour (face->colour[i]);
+	RW_DrawPage (surf, &draw);
 }
 
 // the alpha test of the faces drawn or deferred next; func 0: none
@@ -1353,8 +1400,10 @@ static void RW_RebuildStyles (void)
 // a deferred surface drawn with the page variant, from the dynamic page or its own page
 static void RW_DrawDeferredSurface (const rw_deferred_t *d)
 {
+	rwpagedraw_t	draw = { RW_PROG_PAGE, RW_PageMode (RW_PROG_PAGE), { 1, 1, 1, 1 }, { d->alpha.func, d->alpha.ref } };
+
 	R_BindLitSurface (d->surf, d->image, (d->kind & RW_DEFER_DYNAMIC) ? LM_DYNAMIC_PAGE : d->surf->lightmaptexturenum);
-	RW_DrawPage (d->surf, d->image, RW_PROG_PAGE, 1, d->alpha);
+	RW_DrawPage (d->surf, &draw);
 	R_UnclampLitSurface (d->surf);
 }
 

@@ -196,12 +196,19 @@ PROGRAMS = (
     Program(
         "world",
         330,
-        "world.vert",
-        "world.frag",
+        "world_page.vert",
+        "world_page.frag",
         fog=False,
-        variants=world_variants(
-            "", defines("WL_PAGE_ONLY 1"), defines("WL_STYLES 1"), defines("WL_STYLES 1", "WL_PROPS 1")
-        ),
+        variants=world_variants("", defines("WL_PAGE_ONLY 1")),
+    ),
+    Program("world_flat", 330, "world_page.vert", "world_flat.frag", fog=False, variants=world_variants("")),
+    Program(
+        "world_styles",
+        330,
+        "world_styles.vert",
+        "world_styles.frag",
+        fog=False,
+        variants=world_variants("", defines("WL_PROPS 1")),
     ),
     Program(
         "world_reflect",
@@ -211,7 +218,7 @@ PROGRAMS = (
         fog=False,
         variants=world_variants("", defines("OVER_STYLES 1")),
     ),
-    Program("world_outline", 330, "world.vert", "world_outline.frag", fog=False, variants=world_variants("")),
+    Program("world_outline", 330, "world_page.vert", "world_outline.frag", fog=False, variants=world_variants("")),
     Program("selftest", 120, "selftest.vert", "selftest.frag", fog=False, variants=(defines("SELFTEST 1"),)),
     Program("selftest330", 330, "selftest_block.vert", "selftest_block.frag", fog=False, variants=("",)),
     Program("selftest_alpha", 330, "selftest_block.vert", "selftest_alpha.frag", fog=False, variants=("",)),

@@ -37,8 +37,8 @@ LIGHT: Light = (
     "picture",
     [2, 3],
     # with the light, one lit panel it reaches leaves its bucket and is rebuilt into the dynamic page; the specular face
-    # stays in its bucket (when it leaves too: 28 batched, 12 one at a time, 7 uploads)
-    counts={2: {"batched": 30, "immediate": 10, "uploads": 0}, 3: {"batched": 29, "immediate": 11, "uploads": 6}},
+    # stays in its bucket (if it left too, one fewer surface would be batched and one more drawn one at a time)
+    counts={2: {"batched": 30, "immediate": 12, "uploads": 0}, 3: {"batched": 29, "immediate": 13, "uploads": 4}},
     same=[(2, 3, drawpaths.region("world", "specular"))],
 )
 def world_specular_dlight(s: Scene) -> None:

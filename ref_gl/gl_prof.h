@@ -89,7 +89,7 @@ typedef enum
 	PROFC_SPRITES_DRAWN,		// past the frustum cull
 	PROFC_BATCH_FLUSHES,
 	PROFC_WORLD_BATCHED,		// lightmapped world surfaces drawn through the world vertex buffer
-	PROFC_WORLD_DRAWS,			// glDrawElements calls of that path
+	PROFC_WORLD_DRAWS,			// draw calls of that path
 	PROFC_WORLD_IMMEDIATE,		// lightmapped world surfaces drawn one at a time
 	PROFC_DLIGHTS,				// dlights in the frame (counted at R_PushDlights)
 	PROFC_SURF_DLIT,			// surfaces drawn with a dynamic light that they take (world + brush entities)
