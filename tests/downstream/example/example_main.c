@@ -35,6 +35,8 @@ See the GNU General Public License for more details.
  * a model as a frame shows it and gives it a binding of each point to its own piece, and a binding for another handle,
  * which must be refused: each prints one "downstream: example pose" line. Each time a renderer is loaded, the module
  * makes a picture from pixels with re.RegisterImageRGBA where the renderer offers that slot, and says whether it did.
+ * In SceneAssembled it also adds a light of its own at the view and dims the first light a server entity carries, and
+ * says once that it added its light ("downstream: example light added").
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -332,7 +334,39 @@ static void EXAMPLE_FrameDrawn (void *user, const kpframe_t *frame)
 {
 }
 
-// a link check: the three calls that read and hide the scene's entries compile and link for a module
+// a white point light at the view joins the scene, and the first light a server entity carries is dimmed by half;
+// the line is printed once
+static void EXAMPLE_LightScene (const kpframe_t *frame)
+{
+	static int		told;
+	kpscenelight_t	info = { KPSCENELIGHT_INIT };
+	rlight_t		light = { .kind = RLIGHT_POINT, .forward = {1, 0, 0}, .up = {0, 0, 1}, .color = {1, 1, 1},
+		.range = 200, .cone = 60, .flare_size = 1 };
+	rlight_t		*server;
+	int				i, added;
+
+	VectorCopy (frame->vieworg, light.origin);
+	VectorCopy (frame->vieworg, light.flare_origin);
+	added = KP_SceneAddLight (&light);
+	for (i = 0; i < KP_SceneLightCount (); i++)
+	{
+		server = KP_SceneLight (i, &info);
+		if (server && info.kind == KP_SCENE_LIGHT_SERVER)
+		{
+			VectorScale (server->color, 0.5f, server->color);
+			break;
+		}
+	}
+	KP_SceneLightHide (-1);		// no such light: ignored
+	if (added && !told)
+	{
+		told = 1;
+		Com_Printf ("downstream: example light added\n");
+	}
+}
+
+// a link check: the three calls that read and hide the scene's entries compile and link for a module; then the
+// module's light
 static void EXAMPLE_SceneAssembled (void *user, const kpframe_t *frame)
 {
 	kpsceneentity_t	info = { KPSCENEENTITY_INIT };
@@ -341,6 +375,7 @@ static void EXAMPLE_SceneAssembled (void *user, const kpframe_t *frame)
 	for (i = 0; i < KP_SceneEntityCount (); i++)
 		KP_SceneEntity (i, &info);
 	KP_SceneEntityHide (-1);	// no such entry: ignored
+	EXAMPLE_LightScene (frame);
 #ifdef KP_HAVE_ENTITY_POSE_DATA
 	EXAMPLE_PoseScene ();
 #endif
