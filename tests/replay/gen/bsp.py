@@ -1147,12 +1147,37 @@ def warpsky_all(*, qbsp: bool = False) -> bytes:
     return plate_map(mins, maxs, plates, qbsp=qbsp)
 
 
-WARPSKY_OVERLAY_WATER = 96  # the height of the overlay's water piece in gen_warpsky_ovl
+WARPSKY_OVERLAY_WATER = 96  # the height of the overlay's water piece in gen_warpsky_ovl and gen_warpsky_ovl2
+WARPSKY_OVERLAY_UPPER = 144  # the height of the still water piece over the water in gen_warpsky_ovl2
 
 
 def warpsky_overlay_room(*, qbsp: bool = False) -> bytes:
-    """gen_warpsky_ovl: a plain room with two brush entities, *1 a slab whose top is a trans66 warped face and *2 one
-    whose top is a plain warped face; the scene puts them under the overlay's water piece (z = WARPSKY_OVERLAY_WATER)"""
+    """gen_warpsky_ovl and gen_warpsky_ovl2: a plain room with two brush entities, *1 a slab whose top is a trans66
+    warped face and *2 one whose top is a plain warped face; the scenes put them about the overlay's water piece
+    (z = WARPSKY_OVERLAY_WATER)"""
     mins, maxs = (0, 0, 0), (512, 512, 192)
     slabs = [_slab(72, ("warpsky/flow", SURF_WARP | SURF_TRANS66)), _slab(72, ("warpsky/flow", SURF_WARP))]
     return plate_map(mins, maxs, _plain_hall(mins, maxs), boxes=slabs, qbsp=qbsp)
+
+
+# ---- the map of the water reflection scene (world_water_reflect) ----
+
+REFLWATER_OPAQUE, REFLWATER_TRANS = "gen/reflwater_opaque", "gen/reflwater_trans"  # their .props set a reflection
+REFLWATER_BOX: Box = ((-24, -24, 0), (24, 24, 48), [("gen/door", 0)] * 6)  # gen_waterrefl's *1: an opaque box
+
+
+def water_reflect_hall(*, qbsp: bool = False) -> bytes:
+    """gen_waterrefl: a hall with two bays of water whose textures' .props make them reflect the sky: an opaque bay
+    (y 40..296) 16 units over the floor, and a trans33 bay (y 360..616) 64 units over the floor with a face on its top
+    and one on its underside. Each is 400 x 256 with its edges off the 64-unit grid, so the renderer cuts it into 7 x 5
+    pieces of unequal size. Beside them, a plain pool that does not reflect. *1 is an opaque box (REFLWATER_BOX)"""
+    mins, maxs = (0, 0, 0), (768, 768, 256)
+    opaque, trans = (100, 500, 40, 296), (100, 500, 360, 616)
+    plates = _plain_hall(mins, maxs)
+    plates += [
+        Plate(2, 16, 0, opaque, REFLWATER_OPAQUE, SURF_WARP),
+        Plate(2, 64, 0, trans, REFLWATER_TRANS, SURF_WARP | SURF_TRANS33),
+        Plate(2, 64, 1, trans, REFLWATER_TRANS, SURF_WARP | SURF_TRANS33),
+        _square((620, 168), 96, 16, "gen/water", SURF_WARP),
+    ]
+    return plate_map(mins, maxs, plates, boxes=[REFLWATER_BOX], qbsp=qbsp)

@@ -401,7 +401,9 @@ fully bright and the same (a lightmap's combined light stops at 2^24). `gen_warp
 `gen_warpsky_far`, `gen_warpsky_all` and `gen_warpsky_ovl` (`plate_map`: one room whose faces are axial plates, on its
 walls or free inside it) are `world_warp_sky`'s: water with `.props`, a reflecting warped floor, translucent warped
 faces, moved brush entities with warped tops, the sky box from inside, water far from the origin in fog, a room of
-warped faces only, and translucent brush entities under an overlay's water.
+warped faces only, and translucent brush entities under an overlay's water. `world_overlay_entity_order` puts
+translucent entities about the same overlay water, across the edge between its two triangles, and `gen_warpsky_ovl2`
+(the same room, its overlay with a still water layer over half of the water) holds one between the two layers.
 
 `gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
 each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a

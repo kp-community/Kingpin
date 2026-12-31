@@ -29,18 +29,48 @@ void REFL_Shutdown (void)
 	refl_st_floats = 0;
 }
 
-// two texture coordinates for each vertex of surf's polygons, in order: the view direction mirrored on the surface's
-// plane, from an eye pushed off the plane near the viewer, so the reflection shifts as the viewer approaches
+// the polygon after poly that surf's reflection covers: a warped surface's pieces are linked by next, other polygons
+// by chain
+static const glpoly_t *REFL_NextPolygon (const msurface_t *surf, const glpoly_t *poly)
+{
+	return (surf->flags & SURF_DRAWTURB) ? poly->next : poly->chain;
+}
+
+// sets eye to the point the reflection of surf's polygons from first up to end (not included) is seen from: the view
+// origin pushed off surf's plane, further the nearer their nearest vertex is
+static void REFL_Eye (const msurface_t *surf, const glpoly_t *first, const glpoly_t *end, vec3_t eye)
+{
+	const glpoly_t	*poly;
+	const float		*vert;
+	float			eye_push = 0, dist;
+	vec3_t			view_dir;
+	int				vertnum;
+
+	for (poly = first; poly != end; poly = REFL_NextPolygon (surf, poly))
+		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
+		{
+			VectorSubtract (vert, r_newrefdef.vieworg, view_dir);
+			dist = VectorLength (view_dir);
+			if (dist < 2048 && (2048 - dist) * 0.1 > eye_push)
+				eye_push = (2048 - dist) * 0.1;
+		}
+	VectorMA (r_newrefdef.vieworg, (surf->flags & SURF_PLANEBACK) ? -eye_push : eye_push, surf->plane->normal, eye);
+}
+
+// two texture coordinates for each vertex of the polygons surf's reflection covers, in order: the view direction
+// mirrored on the surface's plane, from an eye pushed off the plane near the viewer, so the reflection shifts as the
+// viewer approaches. A warped surface's pieces share one eye, so the reflection runs on across their edges
 static const float *REFL_SurfaceCoords (const msurface_t *surf)
 {
 	const glpoly_t	*poly;
 	const float		*vert;
-	float			*normal = surf->plane->normal, eye_push, dist, along_normal, *st;
+	float			*normal = surf->plane->normal, along_normal, *st;
 	vec3_t			eye, view_dir, refl_dir;
 	size_t			floats = 0;
 	int				vertnum;
+	qboolean		warped = (surf->flags & SURF_DRAWTURB) != 0;
 
-	for (poly = surf->polys; poly; poly = poly->chain)
+	for (poly = surf->polys; poly; poly = REFL_NextPolygon (surf, poly))
 		if (poly->numverts > 0)
 			floats += 2 * (size_t) poly->numverts;
 	if (floats > refl_st_floats)
@@ -49,21 +79,12 @@ static const float *REFL_SurfaceCoords (const msurface_t *surf)
 		refl_st_floats = floats;
 	}
 
-	for (poly = surf->polys, st = refl_st; poly; poly = poly->chain)
+	if (warped)
+		REFL_Eye (surf, surf->polys, NULL, eye);
+	for (poly = surf->polys, st = refl_st; poly; poly = REFL_NextPolygon (surf, poly))
 	{
-		eye_push = 0;
-		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
-		{
-			VectorSubtract (vert, r_newrefdef.vieworg, view_dir);
-			dist = VectorLength (view_dir);
-			if (dist < 2048 && (2048 - dist) * 0.1 > eye_push)
-				eye_push = (2048 - dist) * 0.1;
-		}
-		if (surf->flags & SURF_PLANEBACK)
-			VectorMA (r_newrefdef.vieworg, -eye_push, normal, eye);
-		else
-			VectorMA (r_newrefdef.vieworg, eye_push, normal, eye);
-
+		if (!warped)
+			REFL_Eye (surf, poly, poly->chain, eye);
 		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE, st += 2)
 		{
 			VectorSubtract (vert, eye, view_dir);

@@ -4200,6 +4200,17 @@ msurface_t **OVL_AlphaSorted (int *n)
 	return ovl.asorted;
 }
 
+// R_DrawAlphaSurfaces: how many surfaces of the sorted group (n surfaces), from 'first' on, are at the same distance
+// from the eye as 'first'. Valid from OVL_AlphaSorted until the next frame's queue
+int OVL_AlphaSameDistance (int first, int n)
+{
+	int		i, q = ovl.akey[first].q;
+
+	for (i = first + 1; i < n && ovl.akey[i].q == q; i++)
+		;
+	return i - first;
+}
+
 /*
 OVL_DrawAlpha: R_DrawAlphaSurfaces, for an overlay surface of the translucent group (sorted by OVL_AlphaSorted, drawn before the
 map's translucent faces of the view, without depth writes). 0 = not drawn here (the 1999 alpha draw takes it).
