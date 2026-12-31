@@ -27,9 +27,10 @@ _Static_assert (!(GLE_ATEST & (GLE_VARIANTS - 1)), "GLE_ATEST is outside the bit
 
 static void Env_Defines (int flags, char *defines, int size)
 {
-	Com_sprintf (defines, size, "%s%s",
+	Com_sprintf (defines, size, "%s%s%s",
 		(flags & GLE_TEXTURE) ? "#define GLE_TEXTURE 1\n" : "",
-		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "");
+		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "",
+		(flags & GLE_FOG) ? "#define GLE_FOG 1\n" : "");
 }
 
 void GLE_Init (void)

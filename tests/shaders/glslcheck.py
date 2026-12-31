@@ -75,7 +75,8 @@ def defines(*names: str) -> str:
 def base_variants() -> tuple[str, ...]:
     """gl_env.c's Env_Defines for each GLE_ combination."""
     return tuple(
-        defines(*(n for bit, n in ((1, "GLE_TEXTURE 1"), (2, "GLE_REPLACE 1")) if flags & bit)) for flags in range(4)
+        defines(*(n for bit, n in ((1, "GLE_TEXTURE 1"), (2, "GLE_REPLACE 1"), (4, "GLE_FOG 1")) if flags & bit))
+        for flags in range(8)
     )
 
 
