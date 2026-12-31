@@ -559,10 +559,10 @@ static void test_place_unheld (void)
 	frame ();
 	TEST_CHECK (holds[0].place == quarters (4));
 
-	// a pitch of 0 moves nowhere either
+	// a pitch of 0 plays, and moves the place, at the mixer's lowest, a quarter of the rate
 	fake_now[0].pitch = 0;
 	frame ();
-	TEST_CHECK (holds[0].place == quarters (4));
+	TEST_CHECK (holds[0].place == quarters (4) + QUARTER / 4);
 	finish ();
 }
 
