@@ -2337,13 +2337,14 @@ no file at run time.
 `shaders/glslcheck.py` compiles and links every program with
 [glslangValidator](https://github.com/KhronosGroup/glslang): each stage put together as `ref_gl/gl_program.c` does it,
 for each variant in its table (the `#define` lines the program's builder passes) and, for a GLSL 3.30 program, in both
-the compatibility and the core profile. The model program has too many combinations to build them all, so its table is a
-set in which every two options that can go together do at least once. Any message from glslang fails the check. So does
-a fragment input that the vertex stage does not write with the same type and interpolation, compared on the preprocessed
-stages (a self-test at the start of each run shows the comparison catches a mismatched pair, and says whether glslang's
-own link step does). So does a name that a shader tests with `#ifdef` or `defined ()` when no variant in its program's
-table defines it, or every variant does: a program that gains a `#define` gets it in the table here too. A file in
-`ref_gl/shaders/` that no program in the table uses also fails. The check needs no build:
+the compatibility and the core profile, each with and without the lines a driver with `fma` gets. The model program has
+too many combinations to build them all, so its table is a set in which every two options that can go together do at
+least once. Any message from glslang fails the check. So does a fragment input that the vertex stage does not write with
+the same type and interpolation, compared on the preprocessed stages (a self-test at the start of each run shows the
+comparison catches a mismatched pair, and says whether glslang's own link step does). So does a name that a file tests
+with `#ifdef` or `defined ()` when no variant of the programs that use the file defines it, or every variant does: a
+program that gains a `#define` gets it in the table here too. A file in `ref_gl/shaders/` that no program in the table
+uses also fails. The check needs no build:
 
 ```
 python3 tests/shaders/glslcheck.py                                 # glslangValidator on the PATH
