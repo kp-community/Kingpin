@@ -1166,6 +1166,7 @@ static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
 	}
 	runs.counts = rw_run_counts;
 	runs.offsets = rw_run_offsets;
+	runs.firsts = NULL;
 	runs.num_runs = n;
 	return runs;
 }
