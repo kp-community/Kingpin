@@ -1466,20 +1466,16 @@ void R_DrawWorld (void)
 	OVL_Draw ();
 	RW_Flush ();
 
-	// the rest is fixed function, from a white colour and unit 0 GL_REPLACE
+	// the relief and the warped faces in a legacy bracket, from a white colour and unit 0 GL_REPLACE
 	GLV_LegacyBegin ("R_DrawWorld");
 	qglColor3f (1, 1, 1);
 	GL_TexEnv (GL_REPLACE);
 
 	OVL_DrawRelief ();
 	DrawTextureChains ();
-
-	// the sky box is never fogged
-	qglDisable (GL_FOG);
-	R_DrawSkyBox ();
-	if (R_FogOn ())
-		qglEnable (GL_FOG);
 	GLV_LegacyEnd ();
+
+	R_DrawSkyBox ();
 }
 
 

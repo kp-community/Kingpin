@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // gl_warp.c -- sky and water polygons
 
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_prof.h"
 #include <limits.h>
 
@@ -724,9 +725,10 @@ void R_ClearSkyBox (void)
 
 static float	sky_size;		// the sky box's half width for the map drawn (R_SkySize)
 
-void MakeSkyVec (float s, float t, int axis)
+// the sky box's vertex at (s, t) on face axis into out, its texture coordinates kept off the picture's edge texels
+static void MakeSkyVec (float s, float t, int axis, rwframevertex_t *out)
 {
-	vec3_t		v, b;
+	vec3_t		b;
 	int			j, k;
 
 	b[0] = s*sky_size;
@@ -737,9 +739,9 @@ void MakeSkyVec (float s, float t, int axis)
 	{
 		k = st_to_vec[axis][j];
 		if (k < 0)
-			v[j] = -b[-k - 1];
+			out->xyz[j] = -b[-k - 1];
 		else
-			v[j] = b[k - 1];
+			out->xyz[j] = b[k - 1];
 	}
 
 	// avoid bilerp seam
@@ -756,23 +758,21 @@ void MakeSkyVec (float s, float t, int axis)
 		t = sky_max;
 
 	t = 1.0 - t;
-	qglTexCoord2f (s, t);
-	qglVertex3fv (v);
+	out->st[0] = s;
+	out->st[1] = t;
 }
 
-/*
-==============
-R_DrawSkyBox
-==============
-*/
 int	skytexorder[6] = {0,2,1,3,4,5};
+
+// the part of each sky box face that sky polygons reached this frame, around the eye, from the frame stream
 void R_DrawSkyBox (void)
 {
-	int		face;
+	int				face, offset;
+	rwframevertex_t	*quad;
 
 	sky_size = R_SkySize ();
-	qglPushMatrix ();
-	qglTranslatef (r_origin[0], r_origin[1], r_origin[2]);
+	GLM_Push (GLM_MODEL);
+	GLM_Translate (GLM_MODEL, r_origin[0], r_origin[1], r_origin[2]);
 
 	for (face = 0; face < 6; face++)
 	{
@@ -780,17 +780,18 @@ void R_DrawSkyBox (void)
 		if (skymins[0][face] >= skymaxs[0][face] || skymins[1][face] >= skymaxs[1][face])
 			continue;
 
-		GL_Bind (sky_images[skytexorder[face]]->texnum);
-
-		qglBegin (GL_QUADS);
-		MakeSkyVec (skymins[0][face], skymins[1][face], face);
-		MakeSkyVec (skymins[0][face], skymaxs[1][face], face);
-		MakeSkyVec (skymaxs[0][face], skymaxs[1][face], face);
-		MakeSkyVec (skymaxs[0][face], skymins[1][face], face);
-		qglEnd ();
+		quad = RW_FrameVertices (4, &offset);
+		if (!quad)
+			break;
+		MakeSkyVec (skymins[0][face], skymins[1][face], face, &quad[0]);
+		MakeSkyVec (skymins[0][face], skymaxs[1][face], face, &quad[1]);
+		MakeSkyVec (skymaxs[0][face], skymaxs[1][face], face, &quad[2]);
+		MakeSkyVec (skymaxs[0][face], skymins[1][face], face, &quad[3]);
+		GL_MBind (GL_TEXTURE0_SGIS, sky_images[skytexorder[face]]->texnum);
+		RW_DrawSkyFace (offset);
 	}
 
-	qglPopMatrix ();
+	GLM_Pop (GLM_MODEL);
 }
 
 
