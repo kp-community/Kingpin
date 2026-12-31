@@ -162,6 +162,7 @@ SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_warpsky_far": bsp.warpsky_far,
     "gen_warpsky_all": bsp.warpsky_all,
     WARPSKY_OVERLAY_MAP: bsp.warpsky_overlay_room,
+    "gen_waterrefl": bsp.water_reflect_hall,
 }
 
 
@@ -192,6 +193,7 @@ def _world(root: Path) -> None:
     for rel, data in glassroom.files().items():
         write(root, rel, data)
     _warp_sky(root)
+    _water_reflect(root)
 
 
 def _fence_props(root: Path) -> None:
@@ -225,6 +227,15 @@ def _warp_sky(root: Path) -> None:
     z, lo, hi = bsp.WARPSKY_OVERLAY_WATER, 128, 384
     overlay.quad(g, "water", [(lo, lo, z), (hi, lo, z), (hi, hi, z), (lo, hi, z)], (0, 0, 1), material, tile=128.0)
     write(root, f"maps/{WARPSKY_OVERLAY_MAP}.overlay.glb", overlay.pack(SCENE_MAPS[WARPSKY_OVERLAY_MAP](), g))
+
+
+def _water_reflect(root: Path) -> None:
+    """the two water textures of gen_waterrefl, each with a .props that gives it the window reflection of
+    SURF_REFLECT_STRONG, as a mod would"""
+    colours = {bsp.REFLWATER_OPAQUE: ((30, 90, 120), (20, 60, 90)), bsp.REFLWATER_TRANS: ((40, 140, 90), (20, 90, 60))}
+    for name, (base, alt) in colours.items():
+        write(root, f"textures/{name}.tga", texture(base, alt, cell=16))
+        write(root, f"textures/{name}.tga.props", b"reflection strength = 0.3\n")
 
 
 REFLECTION_SKY = "genrefl"  # a sky with a window reflection image (env/genreflwinrefl.tga)
