@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 /*
  * hudset.h: one player's HUD elements (game/kp_hud.h) as the engine keeps them: the server's copy of what a game set
  * for a client, and the client's store of what the server sent. Both sides judge an element and count a client's room
- * by the same code here. Pure: no engine state and no KPNP library. The set owns its elements, their slots and their
+ * by the same code here. It uses no engine state and no KPNP library. The set owns its elements, their slots and their
  * text (malloc, realloc, free); whoever holds a set frees it with HUD_Free.
  */
 #ifndef QCOMMON_HUDSET_H
@@ -31,8 +31,9 @@ typedef struct
 	uint32_t	kinds, sources, elements, slots, text;
 } hudroom_t;
 
-// every kind game/kp_hud.h defines
+// every kind and every value source game/kp_hud.h defines
 #define	HUD_ALL_KINDS		((1u << (KP_HUD_KIND_NUMBER + 1)) - (1u << KP_HUD_KIND_TEXT))
+#define	HUD_ALL_SOURCES		((1u << KP_HUD_SOURCE_NUMBER) | (1u << KP_HUD_SOURCE_STAT) | (1u << KP_HUD_SOURCE_CLOCK))
 
 // what this engine's client offers
 #define	HUD_CLIENT_KINDS	((1u << KP_HUD_KIND_TEXT) | (1u << KP_HUD_KIND_TABLE) | (1u << KP_HUD_KIND_LAYOUT))
@@ -40,6 +41,7 @@ typedef struct
 #define	HUD_CLIENT_ELEMENTS	256
 #define	HUD_CLIENT_SLOTS	4096
 #define	HUD_CLIENT_TEXT		(256 * 1024)
+#define	HUD_CLIENT_ROOM		{HUD_CLIENT_KINDS, HUD_CLIENT_SOURCES, HUD_CLIENT_ELEMENTS, HUD_CLIENT_SLOTS, HUD_CLIENT_TEXT}
 
 typedef struct hudslot_s
 {
@@ -83,8 +85,8 @@ typedef struct
 
 void HUD_Init (hudset_t *set, const hudroom_t *room, qboolean track);	// an empty set with that room; frees nothing
 void HUD_Free (hudset_t *set);		// frees all the set holds; it is left empty, with no room
-// KP_HUD_OK when an element obeys Set's rules (all but its size field), else KP_HUD_BAD_VALUE; images is the size of
-// the level's image table
+// KP_HUD_OK when an element obeys Set's rules, else KP_HUD_BAD_VALUE; images is the size of the level's image table.
+// It judges neither the size nor the flags: the caller drops the flag bits game/kp_hud.h does not define
 int HUD_ElementRule (const kp_hud_element_t *e, int images);
 // KP_HUD_OK when that slot of an element of that kind may hold text (has_text) and a number read through source
 // (has_number, with the number itself for STAT's range); else KP_HUD_BAD_VALUE

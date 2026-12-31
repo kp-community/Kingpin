@@ -2613,7 +2613,7 @@ static kp_hud_element_t hud_element (qboolean low)
 	e.colour = low ? 0 : 0xffffffffu;
 	e.align = low ? KP_HUD_ALIGN_LEFT : KP_HUD_ALIGN_RIGHT;
 	e.text_scale = low ? KP_HUD_TEXT_SCALE_MIN : KP_HUD_TEXT_SCALE_MAX;
-	e.flags = low ? 0 : KP_HUD_FLAGS;
+	e.flags = low ? 0 : KP_HUD_FLAGS_ALL;
 	e.picture = low ? 0 : MAX_IMAGES - 1;
 	for (i = 0; i < KP_HUD_COLUMNS; i++)
 	{
@@ -2835,7 +2835,7 @@ static void test_hud_counts_text (void)
 	msgk_level_log_t	level;
 	msgk_counts_t		counts;
 	char				text[1024];
-	const char			*tail = "read_us=0 hud=7 hud_unsent=2 stepbacks=0 gaps=0 cut_entities=0";
+	const char			*tail = "read_us=0 hud_records=7 hud_unsent=2 stepbacks=0 gaps=0 cut_entities=0";
 
 	memset (&st, 0, sizeof(st));
 	memset (&sum, 0, sizeof(sum));

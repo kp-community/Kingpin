@@ -1533,21 +1533,21 @@ static int		hud_skip = 0;
 
 /*
 Whether layout programs draw this frame: only in a loaded level, not while STAT_HIDE_HUD is set (the end picture
-excepted), and not for the few calls after it clears. With count the call also sets or counts down that wait.
+excepted), and not for the few calls after it clears. With countdown the call also starts or counts down that wait.
 */
-static qboolean SCR_LayoutGate (qboolean count)
+static qboolean SCR_LayoutGate (qboolean countdown)
 {
 	if (cls.state != ca_active || !cl.refresh_prepped)
 		return false;
 	if (cl.frame.playerstate.stats[STAT_HIDE_HUD] && !cl.frame.playerstate.stats[STAT_ENDPIC])
 	{
-		if (count)
+		if (countdown)
 			hud_skip = 8;
 		return false;
 	}
 	if (hud_skip)
 	{
-		if (count)
+		if (countdown)
 			hud_skip--;
 		return false;
 	}

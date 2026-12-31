@@ -237,14 +237,14 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 // the bytes after KP_HUD_DRAFT1 in this engine's client's HELLO: its room as five varints (game/kp_hud.h)
 static kpnp_span Netkpnp_HudOffer (void)
 {
-	static const uint64_t	room[] = {HUD_CLIENT_KINDS, HUD_CLIENT_SOURCES, HUD_CLIENT_ELEMENTS, HUD_CLIENT_SLOTS,
-		HUD_CLIENT_TEXT};
-	static uint8_t			bytes[sizeof(room) / sizeof(room[0]) * 10];	// (a varint takes at most ten bytes)
+	static const hudroom_t	room = HUD_CLIENT_ROOM;
+	const uint32_t			field[] = {room.kinds, room.sources, room.elements, room.slots, room.text};
+	static uint8_t			bytes[sizeof(field) / sizeof(field[0]) * 10];	// (a varint takes at most ten bytes)
 	size_t					i, n, at = 0;
 
-	for (i = 0; i < sizeof(room) / sizeof(room[0]); i++)
+	for (i = 0; i < sizeof(field) / sizeof(field[0]); i++)
 	{
-		if (kpnp_varint_encode (room[i], kpnp_mspan_of (bytes + at, sizeof(bytes) - at), &n) != KPNP_OK)
+		if (kpnp_varint_encode (field[i], kpnp_mspan_of (bytes + at, sizeof(bytes) - at), &n) != KPNP_OK)
 			return kpnp_span_of (NULL, 0);
 		at += n;
 	}
@@ -393,7 +393,7 @@ void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *l
 	Com_sprintf (out, size, "map=%s seconds=%.1f bytes_sent=%llu bytes_received=%llu commands=%llu applied=%llu "
 		"units=%llu sound_events=%llu game_sounds=%llu game_sounds_unsent=%llu table_sets=%llu "
 		"paced_ms=%llu window_stalled_ms=%llu signon_ignored=%llu snaps_gone=%llu rows_read=%llu read_us=%llu "
-		"hud=%llu hud_unsent=%llu stepbacks=%llu gaps=%llu cut_entities=%llu",
+		"hud_records=%llu hud_unsent=%llu stepbacks=%llu gaps=%llu cut_entities=%llu",
 		KPLog_Q (level->map[0] ? level->map : "-"), st->age.v / 1000000.0, (unsigned long long)st->bytes_sent,
 		(unsigned long long)st->bytes_received, (unsigned long long)n->commands, (unsigned long long)n->applied,
 		(unsigned long long)n->units, (unsigned long long)n->sound_events, (unsigned long long)n->game_sounds,

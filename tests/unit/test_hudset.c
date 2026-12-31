@@ -171,12 +171,8 @@ static void test_element_fields (void)
 	TEST_CHECK (HUD_ElementRule (&e, T_IMAGES) == KP_HUD_BAD_VALUE);
 
 	e = T_Element (KP_HUD_KIND_TEXT);
-	e.flags = KP_HUD_FLAGS;
+	e.flags = 0xffffffffu;		// (the callers drop the bits the header does not define)
 	TEST_CHECK (HUD_ElementRule (&e, T_IMAGES) == KP_HUD_OK);
-	e.flags = 0x80u;
-	TEST_CHECK (HUD_ElementRule (&e, T_IMAGES) == KP_HUD_BAD_VALUE);
-	e.flags = 0x80000000u;
-	TEST_CHECK (HUD_ElementRule (&e, T_IMAGES) == KP_HUD_BAD_VALUE);
 
 	for (k = 0; k < KP_HUD_COLUMNS; k++)
 	{

@@ -67,15 +67,6 @@ static qboolean SV_SoundValuesGood (const kp_sound_t *s)
 		&& SV_SoundInRange (s->dry, 0, KP_SOUND_DRY_MAX);
 }
 
-// the bytes of a library's record Start reads: as far as both its size and the server's record reach, cut back to a
-// whole member (each member added after the first size is one 4-byte value)
-static uint32_t SV_SoundReadSize (uint32_t size)
-{
-	uint32_t	n = size < sizeof(kp_sound_t) ? size : (uint32_t)sizeof(kp_sound_t);
-
-	return n - n % (uint32_t)sizeof(int32_t);
-}
-
 // Start: the record's whole members within both sizes, checked in the header's order, then sent as gi.sound sends a
 // sound, with the additions, when the frame has room for it
 static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
@@ -86,7 +77,7 @@ static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
 	if (!sound || sound->size < KP_SOUND_SIZE_MIN)
 		return KP_SOUND_BAD_VALUE;
 	memset (&s, 0, sizeof(s));
-	memcpy (&s, sound, SV_SoundReadSize ((uint32_t)sound->size));	// size is at least KP_SOUND_SIZE_MIN here
+	memcpy (&s, sound, SV_RecordBytes (sound->size, sizeof(s)));	// size is at least KP_SOUND_SIZE_MIN here
 	if (!SV_SoundEntityGood (s.entity))
 		return KP_SOUND_BAD_ENTITY;
 	if (!SV_SoundValuesGood (&s))

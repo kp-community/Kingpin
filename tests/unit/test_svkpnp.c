@@ -1252,6 +1252,26 @@ static void test_hud_flush_rate (void)
 	TEST_CHECK (!cl->kpnp.overflowed && fake_drops == 0);
 }
 
+// sv_maxrate caps a remote client's budget as it caps its snapshots: a client stating 25000 bytes a second under a cap
+// of 2500 is sent at the capped rate's pace, one record every other frame
+static void test_hud_flush_maxrate (void)
+{
+	hudset_t	*set;
+	int			i;
+
+	hud_setup ();
+	cl->netchan.remote_address.type = NA_IP;
+	SV_KpnpMaxRate (2500);
+	set = SV_ClientHudSet (0, &i);
+	TEST_ASSERT (set != NULL);
+	hud_elements (set, 0, 4);
+	SV_KpnpHudFlush (NULL, cl);
+	SV_KpnpHudFlush (NULL, cl);
+	TEST_CHECK_ (fake_sent_event_count == 1, "%d sent", fake_sent_event_count);
+	SV_KpnpMaxRate (0);
+	cl->netchan.remote_address.type = NA_LOOPBACK;
+}
+
 // a high rate carries no more than 2048 bytes into a frame: at 1,000,000 bytes a second the budget would gain 12,500 a
 // frame, but stops at 2048, so 100 records of 64 bytes go 32 a frame
 static void test_hud_flush_burst (void)
@@ -1308,5 +1328,6 @@ TEST_LIST = {
 	{ "hud_flush_stops", test_hud_flush_stops },
 	{ "hud_flush_rate", test_hud_flush_rate },
 	{ "hud_flush_burst", test_hud_flush_burst },
+	{ "hud_flush_maxrate", test_hud_flush_maxrate },
 	{ NULL, NULL }
 };

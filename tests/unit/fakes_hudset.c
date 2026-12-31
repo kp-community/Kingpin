@@ -38,8 +38,8 @@ void Fake_HudReset (void)
 	memset (&sv, 0, sizeof(sv));
 	fake_hud_client = KP_HUD_OK;
 	memset (&fake_hud_set, 0, sizeof(fake_hud_set));
-	fake_hud_set.room.kinds = 0x7e;
-	fake_hud_set.room.sources = 0x7;
+	fake_hud_set.room.kinds = HUD_ALL_KINDS;
+	fake_hud_set.room.sources = HUD_ALL_SOURCES;
 	fake_hud_element = NULL;
 	fake_hud_element_rule = KP_HUD_OK;
 	fake_hud_images = -1;

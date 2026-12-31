@@ -36,6 +36,8 @@ kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index);
 kpnp_result SV_KpnpStoreTick (kpnp_server *svk);
 // cl's view of the newest tick, when one is due: KPNP_EMPTY when none is
 kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl);
+// the bytes a second cl may be sent: the rate it states, or sv_maxrate's cap when that is lower (none over the loopback)
+uint64_t SV_KpnpRate (const client_t *cl);
 // sv_kpnphud.c: sends cl the HUD changes it has not been sent yet, as events, within its budget
 void SV_KpnpHudFlush (kpnp_server *svk, client_t *cl);
 void SV_KpnpHudShutdown (void);		// frees every client's HUD set

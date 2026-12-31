@@ -15,8 +15,8 @@ See the GNU General Public License for more details.
 // sv_kpnphud.c: each KPNP client's HUD set (game/kp_hud.h), and the sending of its changes as events.
 //
 // A set is for one connection and one level. The first call that finds a set made for another connection or level
-// empties it, so a new client or level starts with no elements. Changes go out once a frame, within half the rate the
-// client stated, so the reliable stream is never filled ahead of the game's own messages. Nothing here marks a client
+// empties it, so a new client or level starts with no elements. Changes go out once a frame, within half the client's
+// rate (sv_maxrate caps it), so the reliable stream is never filled ahead of the game's own messages. Nothing here marks a client
 // overflowed or drops it.
 
 #include "sv_kpnp.h"
@@ -31,7 +31,7 @@ typedef struct
 	uint32_t	conn;		// the connection the set is for
 	uint64_t	serial;		// the level the set is for
 	int64_t		budget;		// the bytes the next changes may take; below 0 when the last took more than was left
-	qboolean	stopped;	// the library refused a change: nothing more is sent this level
+	qboolean	stopped;	// libkpnp refused a change: nothing more is sent this level
 } svkhud_t;
 
 static svkhud_t	svkh[MAX_CLIENTS];
@@ -106,19 +106,20 @@ static kpnp_result SVKH_Send (kpnp_server *svk, const client_t *cl, const hudset
 	return kpnp_server_send_event (svk, kpnp_conn_id_of (cl->kpnp.id), &ev);
 }
 
-// sends the client's changes in the set's order while the budget lasts. A change the library cannot take now waits
-// for the next frame; any other refusal stops the client's elements for the level, and what is left counts as unsent
+// sends the client's changes in the set's order while the budget lasts. A change libkpnp cannot take now waits for the
+// next frame; any other refusal stops the client's elements for this level, and the rest are counted as unsent
 void SV_KpnpHudFlush (kpnp_server *svk, client_t *cl)
 {
 	svkhud_t		*h;
 	hudchange_t		c;
+	const uint64_t	rate = SV_KpnpRate (cl);
 	int64_t			share, cap, cost;
 	kpnp_result		r;
 
 	if (!SVKH_Draws (&cl->kpnp.hudroom))
 		return;
 	h = SVKH_Current ((int)(cl - svs.clients), cl);
-	share = cl->kpnp.rate_stated / 2 < INT32_MAX ? (int64_t)(cl->kpnp.rate_stated / 2) : INT32_MAX;
+	share = rate / 2 < INT32_MAX ? (int64_t)(rate / 2) : INT32_MAX;
 	cap = share < SVKH_BURST ? share : SVKH_BURST;
 	h->budget += share * svs.frame_msec / 1000;
 	if (h->budget > cap)

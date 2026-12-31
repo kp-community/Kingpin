@@ -2575,8 +2575,8 @@ def kpnp_hud_flow() -> Scenario:
     s.expect_no_kpnp(2, element)
     s.expect_no_kpnp(2, content)
     s.expect_no_con("overflowed")
-    s.expect_log("kpnp.closed", "client=bot01", f"hud={2 * FLOW_FILL} hud_unsent=0 stepbacks=")
-    s.expect_log("kpnp.closed", "client=bot02", "hud=0 hud_unsent=0 stepbacks=")
+    s.expect_log("kpnp.closed", "client=bot01", f"hud_records={2 * FLOW_FILL} hud_unsent=0 stepbacks=")
+    s.expect_log("kpnp.closed", "client=bot02", "hud_records=0 hud_unsent=0 stepbacks=")
     return s
 
 

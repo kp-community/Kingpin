@@ -407,6 +407,13 @@ static uint64_t SVK_Cap (const client_t *cl)
 	return cl->netchan.remote_address.type == NA_LOOPBACK ? 0 : svk_maxrate;
 }
 
+uint64_t SV_KpnpRate (const client_t *cl)
+{
+	const uint64_t	cap = SVK_Cap (cl);
+
+	return cap && cap < cl->kpnp.rate_stated ? cap : cl->kpnp.rate_stated;
+}
+
 // the interval a client is sent its snapshots at now, in ticks
 static uint32_t SVK_Interval (const client_t *cl)
 {
@@ -440,7 +447,7 @@ static void SVK_SendInterval (client_t *cl)
 static void SVK_CapInterval (client_t *cl, uint64_t ticks, uint64_t sent)
 {
 	const uint64_t	cap = SVK_Cap (cl);
-	const uint64_t	rate = cl->kpnp.rate_stated < cap ? cl->kpnp.rate_stated : cap;
+	const uint64_t	rate = SV_KpnpRate (cl);
 	const uint32_t	base = SVK_Ticks (SV_BASE_MSEC * 1000);		// 10 snapshots a second
 	uint32_t		lo = SVK_Ticks (cl->kpnp.snap_own), hi;
 

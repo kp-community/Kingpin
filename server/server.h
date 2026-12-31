@@ -694,10 +694,20 @@ void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c
 void SV_SoundRegister (void);		// offers KP_DRAFT_SOUND_1 (sv_sound.c, game/kp_sound.h); at start-up
 qboolean SV_SoundUsed (void);		// the library has looked KP_DRAFT_SOUND_1 up: a level declares its KPNP fields
 void SV_HudRegister (void);			// offers KP_DRAFT_HUD_1 (sv_hud.c, game/kp_hud.h); at start-up
-qboolean SV_HudUsed (void);			// the loaded module looked KP_DRAFT_HUD_1 up: its levels declare the HUD classes
+qboolean SV_HudUsed (void);			// the library has looked KP_DRAFT_HUD_1 up: a level declares the HUD classes
 // slot client's HUD set (sv_kpnphud.c), or NULL with *status KP_HUD_BAD_CLIENT (no connection the server accepted in
 // the slot) or KP_HUD_NOT_SHOWN (a client that draws no elements, or a level that did not declare the HUD classes)
 hudset_t *SV_ClientHudSet (int client, int *status);
+
+// the bytes of a game library's growing record (KP-RFC 0002, Section 4.2) the server reads: as far as both its size and
+// the server's own record reach, cut back to a whole member (each member added after a record's first size is 4 bytes)
+static inline size_t SV_RecordBytes (int32_t size, size_t own)
+{
+	const size_t	n = (size_t)size < own ? (size_t)size : own;
+
+	return n - n % sizeof(int32_t);
+}
+
 // slot client's movement values while it holds a connection the server accepted (cs_connected or later), else NULL
 // (sv_user.c)
 int *SV_ClientMoveValues (int client);

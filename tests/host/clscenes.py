@@ -6201,7 +6201,7 @@ def kpnp_hud_level() -> Scene:
     hud(s, e + 5, "hudtext", PLAYER, 100, 0, "the second level", status=HUD_OK)
     s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 2  # the two levels, on one connection
     # the server's close line: the records the library took (about 30 of the 44 set), none counted unsent
-    s.log.append(r"ev=kpnp\.closed conn=\S+ client=.* hud=\d\d hud_unsent=0 ")
+    s.log.append(r"ev=kpnp\.closed conn=\S+ client=.* hud_records=\d\d hud_unsent=0 ")
     return s
 
 

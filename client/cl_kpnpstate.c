@@ -69,13 +69,12 @@ static qboolean		ks_sound_noted;		// a sound's KP_sound values left out have bee
 
 // the level's number for each class whose events this client reads, by this engine's class number (MSGK_*); 0 for a
 // class the level has not declared
-static uint32_t		ks_class_ids[MSGK_HUD_CONTENT + 1];
+static uint32_t		ks_class_ids[MSGK_CLASS_MAX + 1];
 
 // whether KP_DRAFT_HUD_1 is active on the connection; the room this client offers in its HELLO, and the empty room of a
 // connection without the extension
 static qboolean			ks_hud_active;
-static const hudroom_t	ks_hud_room = {HUD_CLIENT_KINDS, HUD_CLIENT_SOURCES, HUD_CLIENT_ELEMENTS, HUD_CLIENT_SLOTS,
-	HUD_CLIENT_TEXT};
+static const hudroom_t	ks_hud_room = HUD_CLIENT_ROOM;
 static const hudroom_t	ks_no_room;
 
 // the tick of each of the last snapshots by its number, to find a snapshot's base among the frames held; the tick of the
@@ -749,7 +748,7 @@ static qboolean KS_HudElementEvent (const kpnp_client_event *ev, clk_close_t *wh
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD element %u: a value past 2147483647",
 			(unsigned)row.id);
 
-	e.flags &= KP_HUD_FLAGS;	// bits this client does not know are ignored
+	e.flags &= KP_HUD_FLAGS_ALL;	// bits this client does not know are ignored
 	status = e.kind ? HUD_ElementRule (&e, cl.num_images) : KP_HUD_OK;
 	if (status == KP_HUD_OK)
 		status = HUD_SetElement (&cl.hud, id, &e);

@@ -53,9 +53,9 @@ static int32_t KP_EXT_CALL SVH_Set (int32_t client, int32_t id, const kp_hud_ele
 	if (id < 0 || !element || element->size < KP_HUD_ELEMENT_SIZE_MIN)
 		return KP_HUD_BAD_VALUE;
 	memset (&e, 0, sizeof(e));
-	memcpy (&e, element, (size_t)element->size < sizeof(e) ? (size_t)element->size : sizeof(e));
+	memcpy (&e, element, SV_RecordBytes (element->size, sizeof(e)));	// size is at least KP_HUD_ELEMENT_SIZE_MIN here
 	e.size = (int32_t)sizeof(e);
-	e.flags &= KP_HUD_FLAGS;
+	e.flags &= KP_HUD_FLAGS_ALL;
 	if (HUD_ElementRule (&e, SV_TableSize (RT_IMAGES)) != KP_HUD_OK)
 		return KP_HUD_BAD_VALUE;
 	return set ? HUD_SetElement (set, id, &e) : status;

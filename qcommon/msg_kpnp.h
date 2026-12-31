@@ -133,6 +133,7 @@ typedef struct
 #define	MSGK_SOUND		4		// kp.sound: an msgk_sound_t
 #define	MSGK_HUD_ELEMENT	5	// KP_hud_element: an msgk_hudelem_t
 #define	MSGK_HUD_CONTENT	6	// KP_hud_content: an msgk_hudcontent_t
+#define	MSGK_CLASS_MAX		MSGK_HUD_CONTENT	// the highest class number
 
 // a configuration string table: the strings first to first + count - 1, each at most length bytes. KP_part_layouts,
 // which holds no configuration string, has first -1 and its count entries
@@ -149,7 +150,7 @@ typedef struct
 #define	MSGK_DECLARE_SHAPE		4	// MSG_KpnpClasses: the entity class declares the shape's seven fields
 #define	MSGK_DECLARE_LAYOUT		8	// MSG_KpnpClasses: the entity class declares KP_part_layout
 #define	MSGK_DECLARE_SOUND		16	// MSG_KpnpClasses: the sound class declares its four KP_sound fields
-#define	MSGK_DECLARE_HUD		64	// MSG_KpnpClasses: the two HUD classes are declared too
+#define	MSGK_DECLARE_HUD		64	// MSG_KpnpClasses: the two HUD classes are declared too (32 is held for lights)
 
 #define	MSGK_T_PART_LAYOUTS		12	// KP_part_layouts' number (not a configuration string table)
 

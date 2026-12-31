@@ -1546,9 +1546,10 @@ CTest's `server.local_twin` (`server/svlocaltwin.py`, labels `server` and `gener
 
 The engine's structured log (`last-run.log`) holds, besides the events named above:
 
-- `kpnp.closed`, each side's close line. Before its last counts it has `hud=N hud_unsent=N`: the HUD element and slot
-  records the server's library took, or the client kept, and the server's changes left unsent when a client's elements
-  stopped for a level (0 on the client's line). Its counts end with `stepbacks=N gaps=N cut_entities=N`, always printed:
+- `kpnp.closed`, each side's close line. Before its last counts it has `hud_records=N hud_unsent=N`: the HUD element and
+  slot records the server's library took, or the client kept, and the server's changes left unsent when a client's
+  elements stopped for a level (0 on the client's line). Its counts end with `stepbacks=N gaps=N cut_entities=N`, always
+  printed:
   `stepbacks` is the client's count of entities a snapshot showed at its base's origin after a newer snapshot showed them
   elsewhere, leaving out an entity that was held back and catches up to a newer base, and counted only while the frames it
   needs are still held (0 on the server's line); `gaps` the client's count of entities a snapshot showed that the snapshot

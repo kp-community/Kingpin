@@ -12,15 +12,12 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// hudset.c: one player's HUD elements, their rules and their room. The rules are the comments of game/kp_hud.h.
-// Pure: no engine state. The set owns what it allocates: its element array, each element's slots and each slot's text.
+// hudset.c: one player's HUD elements, their rules and their room (qcommon/hudset.h).
 
 #include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "hudset.h"
-
-#define	HS_ALL_SOURCES	((1u << KP_HUD_SOURCE_NUMBER) | (1u << KP_HUD_SOURCE_STAT) | (1u << KP_HUD_SOURCE_CLOCK))
 
 // the fields of an element that must lie in one range, and that range
 static const struct
@@ -52,8 +49,8 @@ static const struct
 	[KP_HUD_KIND_TABLE] = { KP_HUD_SLOTS, true, 1u << KP_HUD_SOURCE_NUMBER },
 	[KP_HUD_KIND_LAYOUT] = { KP_HUD_SLOTS, true, 0 },
 	[KP_HUD_KIND_PICTURE] = { 0, false, 0 },
-	[KP_HUD_KIND_BAR] = { 3, false, HS_ALL_SOURCES },
-	[KP_HUD_KIND_NUMBER] = { 1, false, HS_ALL_SOURCES }
+	[KP_HUD_KIND_BAR] = { 3, false, HUD_ALL_SOURCES },
+	[KP_HUD_KIND_NUMBER] = { 1, false, HUD_ALL_SOURCES }
 };
 
 // what an element costs against the room besides itself: its slots and their text bytes
@@ -101,7 +98,7 @@ int HUD_ElementRule (const kp_hud_element_t *e, int images)
 		if (v < hs_ranges[i].lo || v > hs_ranges[i].hi)
 			return KP_HUD_BAD_VALUE;
 	}
-	if ((e->flags & ~KP_HUD_FLAGS) || !HS_PictureValid (e->kind, e->picture, images))
+	if (!HS_PictureValid (e->kind, e->picture, images))
 		return KP_HUD_BAD_VALUE;
 	for (k = 0; k < KP_HUD_COLUMNS; k++)
 	{

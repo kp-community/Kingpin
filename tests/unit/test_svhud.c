@@ -182,8 +182,8 @@ static void test_set (void)
 	TEST_CHECK (fake_hud_calls == 0);
 
 	fake_hud_element_rule = KP_HUD_OK;
-	e.flags = KP_HUD_FLAGS | 0x80u;		// (a flag this server does not know: dropped)
-	TEST_CHECK (t->Set (0, INT32_MAX, &e) == KP_HUD_OK && fake_hud_last.element.flags == KP_HUD_FLAGS);
+	e.flags = KP_HUD_FLAGS_ALL | 0x80u;		// (a flag this server does not know: dropped)
+	TEST_CHECK (t->Set (0, INT32_MAX, &e) == KP_HUD_OK && fake_hud_last.element.flags == KP_HUD_FLAGS_ALL);
 	e.flags = 0;
 	TEST_CHECK (t->Set (0, INT32_MAX, &e) == KP_HUD_OK);
 	TEST_CHECK (fake_hud_calls == 2 && !strcmp (fake_hud_last.name, "element") && fake_hud_last.id == INT32_MAX);
