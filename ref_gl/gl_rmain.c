@@ -461,8 +461,8 @@ static int R_TransEntCompare (const void *a, const void *b)
 =============
 R_DrawTranslucentEntity
 
-One entity that waits for the translucent pass (not a beam): a model, a sprite or the null model. Draws without depth writes
-when the caller has turned them off.
+One entity that waits for the translucent pass (not a beam): a model, a sprite or the null model, without depth writes
+when the caller has turned them off. All but a brush model are drawn with fixed function, in a legacy bracket.
 =============
 */
 void R_DrawTranslucentEntity (entity_t *ent)
@@ -471,26 +471,21 @@ void R_DrawTranslucentEntity (entity_t *ent)
 	ent->drawn = 1;
 
 	currentmodel = ent->model;
-	if (!currentmodel)
+	if (currentmodel && currentmodel->type == mod_brush)
 	{
-		R_DrawNullModel ();
+		R_DrawBrushModel (ent);
 		return;
 	}
-	switch (currentmodel->type)
-	{
-	case mod_alias:
+	GLV_LegacyBegin ("R_DrawTranslucentEntity");
+	if (!currentmodel)
+		R_DrawNullModel ();
+	else if (currentmodel->type == mod_alias)
 		R_DrawMeshModel (ent, 0);
-		break;
-	case mod_brush:
-		R_DrawBrushModel (ent);
-		break;
-	case mod_sprite:
+	else if (currentmodel->type == mod_sprite)
 		R_DrawSpriteModel (ent);
-		break;
-	default:
+	else
 		ri.Sys_Error (ERR_DROP, "Bad modeltype");
-		break;
-	}
+	GLV_LegacyEnd ();
 }
 
 /*
@@ -1272,20 +1267,23 @@ static void R_CopyRefdef (const refdef_t *refdef)
 		r_newrefdef.areabytes = 0;
 }
 
-// everything drawn after the entities, up to the post effects' composite, in one legacy bracket. It is all fixed
-// function except a translucent brush entity's lit faces, after which the world's draw puts the fixed-function state
-// back
+// everything drawn after the entities, up to the post effects' composite. The dynamic-light blobs and the effects are
+// fixed function, each part in a legacy bracket; the alpha pass between them brackets its own fixed-function pieces
 static void R_DrawViewEffects (void)
 {
-	GLV_LegacyBegin ("R_DrawViewEffects");
-
+	GLV_LegacyBegin ("R_RenderDlights");
 	PROF_BEGIN (PROF_DLIGHTS);
 	R_RenderDlights ();
 	PROF_END (PROF_DLIGHTS);
+	GLV_LegacyEnd ();
 
 	PROF_BEGIN (PROF_ALPHA);
 	R_DrawAlphaSurfaces ();
 	PROF_END (PROF_ALPHA);
+
+	GLV_LegacyBegin ("R_DrawViewEffects");
+	GL_TexEnv (GL_REPLACE);		// the effects start from unit 0's GL_REPLACE and a white colour
+	qglColor4f (1, 1, 1, 1);
 
 	if (!(r_newrefdef.rdflags & RDF_NOWORLDMODELALPHA))
 	{

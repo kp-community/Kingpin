@@ -405,13 +405,11 @@ static void R_BrushEntityToWorld (const entity_t *ent, const vec3_t point, vec3_
 ================
 R_DrawAlphaSurfaces
 
-Draw water surfaces and windows, and the translucent entities between them.
-The BSP tree is waled front to back, so unwinding the chain
-of alpha_surfaces will draw back to front, giving proper ordering.
-
-The faces of brush entities are moved into that order first (R_SortAlphaSurfaces) and drawn with their entity's matrix.
-An entity of the translucent list (R_DrawEntitiesOnList, far to near) is drawn before the first face that is
-between it and the eye, so what is behind a window is drawn before the window; the entities no face hides come last.
+The translucent faces back to front (the world walk, front to back, puts each at the head of the chain), with the
+translucent entities between them. The faces of brush entities are sorted in first (R_SortAlphaSurfaces) and drawn
+with their entity's matrix. An entity of the translucent list (R_DrawEntitiesOnList, far to near) is drawn before the
+first face that hides it from the eye; the entities no face hides come last. Only the map overlay's group and the
+fixed-function pieces are drawn in legacy brackets.
 ================
 */
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
@@ -575,13 +573,12 @@ static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 	return !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
 }
 
+// the alpha pass's blend, set again after anything that may change it
 static void R_AlphaState (void)
 {
 	qglDisable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
 	qglEnable (GL_BLEND);
-	GL_TexEnv( GL_MODULATE );
 }
 
 // the model matrix of the world (the identity), or of a brush entity for its faces
@@ -659,6 +656,7 @@ void R_DrawAlphaSurfaces (void)
 	{
 		glpoly_t	*p;
 
+		GLV_LegacyBegin ("R_DrawAlphaSurfaces");
 		qglDepthMask (0);
 		for (i = 0; i < n; i++)
 		{
@@ -672,6 +670,7 @@ void R_DrawAlphaSurfaces (void)
 			for (p = group[i]->polys; p; p = p->chain)
 				DrawGLPoly (p);
 		qglColorMask (1, 1, 1, 1);
+		GLV_LegacyEnd ();
 	}
 
 	for (s=r_alpha_surfaces ; s ; s=s->texturechain)
@@ -687,9 +686,6 @@ void R_DrawAlphaSurfaces (void)
 	R_AlphaSpace (NULL);
 	r_num_transents = 0;
 
-	GL_SelectTexture (GL_TEXTURE0_SGIS);
-	GL_TexEnv( GL_REPLACE );
-	qglColor4f (1,1,1,1);
 	qglDisable (GL_BLEND);
 
 	r_alpha_surfaces = NULL;
