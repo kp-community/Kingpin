@@ -993,8 +993,8 @@ class Plate:
     flags: int = 0
 
 
-# a box model's faces in box_tree's order (-x, +x, -y, +y, -z, +z): each one's texture and flags
 ModelRecord = tuple[Vec, Vec, Vec, int, int, int]  # an inline model's bounds, origin, head node, first face, face count
+# a box model's faces in box_tree's order (-x, +x, -y, +y, -z, +z): each one's texture and flags
 BoxFaces = Sequence[tuple[str, int]]
 Box = tuple[Vec, Vec, BoxFaces]  # an inline box model: its bounds and its faces
 PLATE_STEP = 256  # the side of the squares a lit wall is cut into, so that each lightmap stays small
