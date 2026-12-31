@@ -183,10 +183,10 @@ static double *CL_ModuleCarry (const kpm_effect_t *effects, int count)
 	return modview_carry.due;
 }
 
-// emits effect e this frame at its point, turned by axis. *due grows by the rate times the frame's time, held to the
+// emits effect e this frame at its point from origin, turned by axis. *due grows by the rate times the frame's time, held to the
 // particle pool's size; each whole emission is one puff, and what is left counts in the next frame. A pool that runs
 // out drops what is due
-static void CL_ModuleEmit (const cleffect_t *e, vec3_t axis[3], double *due)
+static void CL_ModuleEmit (const cleffect_t *e, const vec3_t origin, vec3_t axis[3], double *due)
 {
 	const modview_puff_t	*puff;
 	vec3_t					org, pos;
@@ -197,7 +197,7 @@ static void CL_ModuleEmit (const cleffect_t *e, vec3_t axis[3], double *due)
 	if (*due > MAX_PARTICLES)
 		*due = MAX_PARTICLES;
 	for (j = 0; j < 3; j++)
-		org[j] = cl.pred.origin[j] + axis[0][j] * e->point[0] - axis[1][j] * e->point[1] + axis[2][j] * e->point[2];
+		org[j] = origin[j] + axis[0][j] * e->point[0] - axis[1][j] * e->point[1] + axis[2][j] * e->point[2];
 	for (n = (int)*due; n > 0; n--)
 	{
 		puff = &modview_puffs[modview_carry.next++ % (sizeof(modview_puffs) / sizeof(modview_puffs[0]))];
@@ -217,7 +217,7 @@ static void CL_ModuleEmit (const cleffect_t *e, vec3_t axis[3], double *due)
 CL_ModuleEffects
 ===============
 */
-void CL_ModuleEffects (const clpresent_t *p)
+void CL_ModuleEffects (const clpresent_t *p, const vec3_t origin)
 {
 	cleffect_t	e;
 	vec3_t		angles, axis[3];
@@ -235,7 +235,7 @@ void CL_ModuleEffects (const clpresent_t *p)
 	for (i = 0; i < p->num_effects; i++)
 	{
 		if (CL_PresentEffect (p, i, &e) && e.rate > 0)
-			CL_ModuleEmit (&e, axis, &due[i]);
+			CL_ModuleEmit (&e, origin, axis, &due[i]);
 		else
 			due[i] = 0;
 	}

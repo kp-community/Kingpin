@@ -204,7 +204,7 @@ static int frame (void)
 {
 	int		before = numpuffs;
 
-	CL_ModuleEffects (&pres);
+	CL_ModuleEffects (&pres, cl.pred.origin);
 	return numpuffs - before;
 }
 
@@ -446,7 +446,7 @@ static void test_effects_none (void)
 	reset ();
 	memset (&none, 0, sizeof(none));
 	blocks = fake_zone_blocks;
-	CL_ModuleEffects (&none);
+	CL_ModuleEffects (&none, cl.pred.origin);
 	pres.num_effects = 0;
 	pres.effects = NULL;
 	TEST_CHECK (frame () == 0 && numpuffs == 0);
@@ -458,7 +458,7 @@ static void test_effects_none (void)
 	// the block of a presentation that goes away is let go
 	pres.num_effects = 1;
 	TEST_CHECK (frame () == 1 && fake_zone_blocks == blocks + 1);
-	CL_ModuleEffects (&none);
+	CL_ModuleEffects (&none, cl.pred.origin);
 	TEST_CHECK (fake_zone_blocks == blocks && numpuffs == 1);
 	TEST_CHECK_ (frame () == 1, "the dropped half came back");
 	CL_ModuleViewClear ();

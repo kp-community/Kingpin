@@ -31,9 +31,10 @@ qboolean	CL_ModuleChase (const clpresent_t *p, const player_state_t *ps);
 // mode adds none
 float		CL_ModuleFov (const clpresent_t *p, float fov);
 
-// once a frame, from CL_AddEntities: emits the effects of the frame's presentation p. What an effect is due beyond its
-// whole puffs counts in the next frame. A p with no effects (all 0 while no module presents) lets that go
-void		CL_ModuleEffects (const clpresent_t *p);
+// once a frame, from CL_AddEntities: emits the effects of the frame's presentation p about the player's drawn origin.
+// What an effect is due beyond its whole puffs counts in the next frame. A p with no effects (all 0 while no module
+// presents) lets that go
+void		CL_ModuleEffects (const clpresent_t *p, const vec3_t origin);
 
 // when the level's state is cleared (CL_ClearState): the camera starts afresh and what the effects are due is let go
 void		CL_ModuleViewClear (void);
