@@ -477,8 +477,8 @@ the defaults and with one change each (a dynamic light, light style 32 off, `gl_
 `r_fullbright 1`, real fog; each pane must differ), with translucent models in front of and behind a pane and `*1`
 translucent and turned. `world_monolightmap_pages` draws the room with each `gl_monolightmap` format (`0`, `L`, `I`,
 `A`, `C`, the renderer restarted for each) and `*2` translucent in front of the sky window: as it is, with a dynamic
-light, with light style 32 off and with `gl_lightmap 1` (`*2` left out); format `A`, whose pages read black, also with
-`gl_lightmap 1` and `*2`. `retail_gun_dlight` lights kpdm1's view weapon (the tommy gun, `RF2_DIR_LIGHTS`,
+light, with light style 32 off, with `gl_lightmap 1` and with `gl_saturatelighting 1` (`*2` left out of both: main's
+renderer draws its alpha differently there); format `A`, whose pages read black, also with `gl_lightmap 1` and `*2`. `retail_gun_dlight` lights kpdm1's view weapon (the tommy gun, `RF2_DIR_LIGHTS`,
 `r_directional_lighting 1`) with a warm dynamic light on its right, then on its left.
 
 ## The headless test host

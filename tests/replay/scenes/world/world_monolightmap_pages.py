@@ -29,6 +29,7 @@ SHOTS = {
     "dlight": ": a light",
     "style": ": style 32 off",
     "lightmap": ": gl_lightmap 1, no box",
+    "saturate": ": gl_saturatelighting 1, no box",
     "lightmap_box": ": gl_lightmap 1, the box",
 }
 PLAN = [(fmt, shot) for fmt in FORMATS for shot in SHOTS if shot != "lightmap_box" or fmt == "A"]
@@ -40,14 +41,16 @@ def number(fmt: str, shot: str) -> int:
 
 
 def assertions() -> list[DifferPair]:
-    """every format but A (its pages are black whatever the light) must change with the dynamic light, with the style
-    and with gl_lightmap 1; the warm wall panel must look different on L's pages and on format 0's"""
+    """every format but A (its pages are black whatever the light) must change with the dynamic light, with the style,
+    with gl_lightmap 1 and with gl_saturatelighting 1; the warm wall panel must look different on L's pages and on
+    format 0's"""
     out: list[DifferPair] = []
     for fmt in FORMATS:
         if fmt != "A":
             out.append((number(fmt, "plain"), number(fmt, "dlight"), glassroom.screen_rect("dynamic")))
             out.append((number(fmt, "plain"), number(fmt, "style"), glassroom.screen_rect("switched")))
             out.append((number(fmt, "plain"), number(fmt, "lightmap"), BELOW_CAPTION))
+            out.append((number(fmt, "plain"), number(fmt, "saturate"), BELOW_CAPTION))
     out.append((number("0", "plain"), number("L", "plain"), glassroom.screen_rect("wall")))
     return out
 
@@ -59,14 +62,18 @@ def world_monolightmap_pages(s: Scene) -> None:
     format when the map loads. The opaque panels are lit by a warm light: four of them each with a texture of its own,
     one with a dynamic light in front of it (the dynamic page) and one with light style 32 (its own page); above them
     the lit panes; and the plain box *2 (RF_TRANSLUCENT) in front of the sky window. Each format: a warm-up, then as it
-    is, the dynamic light, light style 32 off and gl_lightmap 1 without the box; format A also gl_lightmap 1 with the
-    box. Format A's pages are black (its texels hold the light in alpha only, for a blend this renderer does not do), so
-    no pair of its frames is compared: their hashes alone hold them"""
+    is, the dynamic light, light style 32 off, gl_lightmap 1 and gl_saturatelighting 1 (the page added to the texture,
+    whose alpha an intensity page adds to the face's), each without the box; format A also gl_lightmap 1 with the box.
+    Format A's pages are black (its texels hold the light in alpha only, for a blend this renderer does not do), so no
+    pair of its frames is compared: their hashes alone hold them"""
     ents: list[Entity] = []
     for fmt, shot in PLAN:
         lightmap = "1" if shot.startswith("lightmap") else "0"
         if s.cvars.get("gl_lightmap", "0") != lightmap:
             s.cvar("gl_lightmap", lightmap)
+        saturate = "1" if shot == "saturate" else "0"
+        if s.cvars.get("gl_saturatelighting", "0") != saturate:
+            s.cvar("gl_saturatelighting", saturate)
         if shot == "warm-up":
             if fmt != "0":
                 s.cvar("gl_monolightmap", fmt)
@@ -75,7 +82,7 @@ def world_monolightmap_pages(s: Scene) -> None:
             ents = [{"model": box, "origin": glassroom.point_at(480, 336), "flags": RF_TRANSLUCENT}]
         s.frame(
             VIEW,
-            [] if shot == "lightmap" else ents,
+            [] if shot in ("lightmap", "saturate") else ents,
             dlights=[LIGHT] if shot == "dlight" else [],
             styles={glassroom.SWITCHED: (0.0, 0.0, 0.0)} if shot == "style" else {},
             twod=caption(f"gl_monolightmap {fmt}{SHOTS[shot]}"),

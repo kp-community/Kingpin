@@ -107,6 +107,12 @@ qboolean LM_PageHasAlpha (void)
 	return gl_lms.page_has_alpha;
 }
 
+// the lightmap pages are intensity pages: one channel read as the colour and as the alpha (gl_monolightmap I)
+qboolean LM_PageIsIntensity (void)
+{
+	return gl_lms.internal_format == GLC_R8 && gl_lms.page_has_alpha;
+}
+
 // binds a page's texture for an upload, making its name first if it has none
 static void LM_BindPage (int page)
 {

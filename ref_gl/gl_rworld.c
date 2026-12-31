@@ -93,6 +93,7 @@ typedef enum {
 typedef enum {
 	RW_PAGE_TEXENV,				// as unit 1's texture environment: GL_MODULATE, or GL_REPLACE for the page alone
 	RW_PAGE_ADD,				// GL_ADD: the page added to the texture (gl_saturatelighting)
+	RW_PAGE_ADD_INTENSITY,		// GL_ADD on an intensity page (gl_monolightmap I): the page's alpha is added too
 	RW_PAGE_OFF					// unit 1 off: the texture alone (r_fullbright)
 } rwpagemode_t;
 
@@ -1272,7 +1273,7 @@ static rwpagemode_t RW_PageMode (rwprog_t prog)
 	if (r_fullbright->value)
 		return RW_PAGE_OFF;
 	if (gl_saturatelighting->value && prog == RW_PROG_PAGE)
-		return RW_PAGE_ADD;
+		return LM_PageIsIntensity () ? RW_PAGE_ADD_INTENSITY : RW_PAGE_ADD;
 	return RW_PAGE_TEXENV;
 }
 
