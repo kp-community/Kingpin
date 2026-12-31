@@ -476,11 +476,12 @@ textures, a panel for a dynamic light and one with light style 32). The far wall
 a glass box whose face towards -x is a translucent sky face; `*2` is a plain lit box. `world_alpha_reflect` draws the
 reflecting faces at the defaults and with one change each: a dynamic light, light style 32 off, `gl_lightmap 1`,
 `gl_saturatelighting 1`, `r_fullbright 1` (each pane must differ) and real fog (the frame must differ), with translucent
-models in front of and behind a pane and `*1` translucent and turned. `world_monolightmap_pages` draws the room with
-each `gl_monolightmap` format (`0`, `L`, `I`, `A`, `C`, the renderer restarted before each but the first) and `*2`
-translucent in front of the sky window: as it is, with a dynamic light, with light style 32 off, with `gl_lightmap 1`
-and with `gl_saturatelighting 1` (`*2` left out of both); format `A`, whose pages read black, also with `gl_lightmap 1`
-and `*2`, and format `I` with `gl_saturatelighting 1` and `*2`.
+models in front of and behind a pane and `*1` translucent and turned. `world_reflect_behind` puts `*2` behind the
+trans33 pane, behind the fence and beside the panes: the window reflection must not hide what is behind a pane.
+`world_monolightmap_pages` draws the room with each `gl_monolightmap` format (`0`, `L`, `I`, `A`, `C`, the renderer
+restarted before each but the first) and `*2` translucent in front of the sky window: as it is, with a dynamic light,
+with light style 32 off, with `gl_lightmap 1` and with `gl_saturatelighting 1` (`*2` left out of both); format `A`,
+whose pages read black, also with `gl_lightmap 1` and `*2`, and format `I` with `gl_saturatelighting 1` and `*2`.
 
 ## The headless test host
 
