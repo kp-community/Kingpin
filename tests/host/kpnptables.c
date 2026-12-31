@@ -49,6 +49,7 @@ See the GNU General Public License for more details.
  * kpnp_part_layout_hostile); any other layout keeps its text.
  */
 #include <ctype.h>
+#include <limits.h>
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
 #include "../../qcommon/msg_kpnp.h"
@@ -91,15 +92,18 @@ int __wrap_CM_NumAreas (void)
 	return areas > 0 ? areas : __real_CM_NumAreas ();
 }
 
-void __real_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
-void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
+qboolean __real_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw,
+	const int sizes[RT_NUM]);
+qboolean __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw,
+	const int sizes[RT_NUM]);
 
-void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts)
+qboolean __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw,
+	const int sizes[RT_NUM])
 {
 	pmwide_t	far = *pmw;
 
 	far.origin[0] += (int)Cvar_VariableValue ("host_kpnp_far");
-	__real_MSG_KpnpPlayerRow (row, ps, &far, wideparts);
+	return __real_MSG_KpnpPlayerRow (row, ps, &far, sizes);
 }
 
 const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
@@ -188,21 +192,22 @@ const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstat
 	return classes;
 }
 
-void __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
-void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
+qboolean __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
+qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
 
-void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts)
+// with host_kpnp_part, the row is staged as on a wide level whose model table holds every index, so that the index
+// reaches the client as it is
+qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM])
 {
 	const char		*part = Cvar_VariableString ("host_kpnp_part");
 	entity_state_t	hostile = *s;
+	int				every[RT_NUM] = { [RT_MODELS] = INT_MAX, [RT_SOUNDS] = INT_MAX, [RT_IMAGES] = INT_MAX,
+		[RT_MODELSKINS] = INT_MAX };
 
 	if (!part[0])
-	{
-		__real_MSG_KpnpEntityRow (row, s, wideparts);
-		return;
-	}
+		return __real_MSG_KpnpEntityRow (row, s, sizes);
 	hostile.model_parts[0].modelindex = atoi (part);
-	__real_MSG_KpnpEntityRow (row, &hostile, true);
+	return __real_MSG_KpnpEntityRow (row, &hostile, every);
 }
 
 void __real_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);

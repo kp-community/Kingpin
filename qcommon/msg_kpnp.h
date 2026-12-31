@@ -160,11 +160,14 @@ int MSG_KpnpEntryOf (int cs);
 // the table of that name, the entity extension's included; NULL for a name of no table of this engine's
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);
 
-// the rows of an entity and the player. wideparts stages the parts as a parts.wide run instead of a parts run. A part run
-// is empty for no parts and a light run for no lights. A reader is false for a run that ends early or runs on after its
-// end; an entity's part count is any byte, read back as it is. A reader leaves the light bits for CL_SetModelLighting,
-// which needs the client's light table, and gives angles from -180 to 180, as protocol 32's reads do.
-void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
+// the rows of an entity and the player, for a level whose resource tables have sizes entries (NULL: protocol 32's). A
+// level with more than MAX_MODELS models has its parts staged as a parts.wide run instead of a parts run. A model or a
+// sound index outside its table is staged as 0 (none), and a writer then answers true; a narrow level's parts go as
+// protocol 32 writes them, which always name one of its entries. A part run is empty for no parts and a light run for no
+// lights. A reader is false for a run that ends early or runs on after its end; an entity's part count is any byte,
+// read back as it is. A reader leaves the light bits for CL_SetModelLighting, which needs the client's light table, and
+// gives angles from -180 to 180, as protocol 32's reads do.
+qboolean MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
 // whether each of the MAX_MODEL_PARTS parts names a model the level has: index 0 (none), or one below models, the
 // entries the level declared for kp.models
@@ -181,7 +184,7 @@ void MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const ve
 qboolean MSG_KpnpRowShape (const msgk_entity_t *row, int *kind, vec3_t mins, vec3_t maxs);
 // The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's
 // reader gives them in pmw, and in ps cut to their low 16 bits.
-void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
+qboolean MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, const int sizes[RT_NUM]);
 qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw);
 
 // GAMEDATA (KP-RFC 0003, Section 9.3). A logged unit as GAMEDATA items: the bytes written to out (at most size); -1 when

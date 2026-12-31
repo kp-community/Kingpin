@@ -28,8 +28,8 @@ static kpnp_entity		svk_visible[MAX_EDICTS];	// a client's view, while its snaps
 // the frame number of the newest tick stored in this level, -1 for none
 static int				svk_last_tick;
 
-// the level's classes declare parts.wide (a model table past protocol 32's): every row stages its parts that way
-static qboolean			svk_wideparts;
+// the entries of the level's resource tables, which every row's indexes are staged within
+static int				svk_sizes[RT_NUM];
 // the level's entity class declares the entity extension's fields (the game library looked it up): every row stages
 // its entity's direction, shape, layout number and light number
 static qboolean			svk_entity_fields;
@@ -45,7 +45,8 @@ enum
 	SVK_TOLD_SNAP_BUG = 32,
 	SVK_TOLD_STRING = 64,
 	SVK_TOLD_LAYOUT = 128,
-	SVK_TOLD_LIGHT = 256
+	SVK_TOLD_LIGHT = 256,
+	SVK_TOLD_INDEX = 512
 };
 static unsigned			svk_told;
 
@@ -56,6 +57,14 @@ static qboolean SVK_FirstTime (unsigned what)
 		return false;
 	svk_told |= what;
 	return true;
+}
+
+// says once a level that who (an entity, a player) named a model or a sound outside the level's tables
+static void SVK_IndexStaged (const char *who)
+{
+	if (SVK_FirstTime (SVK_TOLD_INDEX))
+		Com_Printf ("KPNP: %s names a model or a sound outside the level's tables: KPNP clients are sent none in its "
+			"place\n", who);
 }
 
 // what SV_BuildClientFrame sends of an entity before it looks at a viewer
@@ -192,7 +201,8 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 	{
 		if (!SVK_HasBaseline (&sv.baselines[e]))
 			continue;
-		MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_wideparts);
+		if (MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_sizes))
+			SVK_IndexStaged (va ("entity %d", e));
 		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
 		if (r != KPNP_OK)
 			return r;
@@ -228,14 +238,13 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 		sizes[t] = SV_TableSize ((restable_t)t);
 }
 
-// what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags, kept for the level's rows:
-// parts.wide for a model table past protocol 32's, and every group of the entity extension's fields once the game
-// library has looked it up
+// what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags: parts.wide for a model table
+// past protocol 32's, and every group of the entity extension's fields once the game library has looked it up (kept
+// for the level's rows)
 static int SVK_DeclareFlags (const int sizes[RT_NUM])
 {
-	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
 	svk_entity_fields = SV_EntityUsed ();
-	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0)
+	return (sizes[RT_MODELS] > MAX_MODELS ? MSGK_DECLARE_WIDEPARTS : 0)
 		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT
 			: 0);
 }
@@ -245,7 +254,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
-	int						numvalues, numstate, sizes[RT_NUM];
+	int						numvalues, numstate;
 	msgk_extra_tables_t		extra = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest ()};
 	kpnp_result				r;
 
@@ -257,10 +266,10 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		return KPNP_E_LIMIT;
 
 	// the tables first: the classes' index fields name them (7.2)
-	SVK_TableSizes (sizes);
-	tables = MSG_KpnpTableDescs (sizes, &extra, &num_tables);
+	SVK_TableSizes (svk_sizes);
+	tables = MSG_KpnpTableDescs (svk_sizes, &extra, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
-	classes = MSG_KpnpClasses (numvalues, numstate, SVK_DeclareFlags (sizes), &num_classes);
+	classes = MSG_KpnpClasses (numvalues, numstate, SVK_DeclareFlags (svk_sizes), &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
@@ -318,7 +327,8 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	float		angles[2];
 	qboolean	set;
 
-	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
+	if (MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_sizes))
+		SVK_IndexStaged (va ("entity %d", e));
 	if (!svk_entity_fields)
 		return;
 	set = SV_EntityDirection (e, angles);
@@ -432,7 +442,8 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 // input_applied is (the words as the frame's movement type reads them); the slot is read, never written
 static void SVK_PlayerRow (const client_t *cl, const client_frame_t *frame, msgk_player_t *player)
 {
-	MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_wideparts);
+	if (MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_sizes))
+		SVK_IndexStaged (va ("the player %s", cl->name));
 	memcpy (player->movevalues, cl->movevalues, sizeof(player->movevalues));
 	Movelevel_StateWords (&cl->movestate, frame->ps.pmove.pm_type, player->movestate);
 }
