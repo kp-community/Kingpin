@@ -45,7 +45,7 @@ jobs:
     name: Windows (win32-release)
     runs-on: windows-2022
     # a version tag or a run by hand also runs the pre-release tests, and has more time
-    timeout-minutes: &job-minutes ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 60 || 8 }}
+    timeout-minutes: &job-minutes ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 60 || 10 }}
     # every test but the renderer's scenes, which windows-replay runs (the pre-release ones on a release)
     env:
       PRESET: win32-release

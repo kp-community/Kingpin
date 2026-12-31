@@ -2269,8 +2269,9 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 ## CI
 
-Pull requests and pushes to `main` run one quick compiler per platform: the `win32-release` and `linux-gcc` jobs of
-`.github/workflows/build.yml`, and the `Python (tests)` job. The slow compilers, `win64`, `linux-clang`, `linux-asan`
+Pull requests and pushes to `main` run one quick compiler per platform, `win32-release` and `linux-gcc`, each in two
+jobs of `.github/workflows/build.yml` that build the same tree side by side and share its tests between them, and the
+`Python (tests)` job. The slow compilers, `win64`, `linux-clang`, `linux-asan`
 and `linux-tsan` (a job each, with the same steps as `windows` or `linux`), run only on a version tag (`v*`, a release)
 and on a run started by hand (`workflow_dispatch`, to try a release candidate first). The `Runs` column of the table
 below says which. Before a release, run the Build workflow by hand on the candidate. Each job is named after its
@@ -2297,9 +2298,11 @@ own, "Pre-release tests", in the jobs that run the loader tests.
 
 | Job | Runs | ctest | Pre-release tests | Why |
 |---|---|---|---|---|
-| `win32-release` | always | `-LE prerelease` | `-L prerelease` | the renderer tests on the shipped build, the loaders on x86, the server scenarios on x86 (`server.game_library`; every scenario in the pre-release tests) |
+| `win32-release` | always | `-LE "replay\|prerelease"` | `-L prerelease` | the loaders on x86, the server scenarios on x86 (`server.game_library`; every scenario in the pre-release tests), and the example downstream |
+| `win32-release, renderer scenes` | always | `-L replay -LE prerelease` | | the renderer tests on the shipped build |
 | `win64` | release | `-LE "selftest\|prerelease"` | `-L prerelease -LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
-| `linux-gcc` | always | `-LE prerelease` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
+| `linux-gcc` | always | `-LE "scenes\|scenarios\|prerelease"` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests and the `selftest` tests, and the example downstream |
+| `linux-gcc, scenes` | always | `-L "scenes\|scenarios" -LE prerelease` | | the reference for the client scenes and the server scenarios |
 | `linux-clang` | release | `-LE 'loader\|worst\|selftest'` | | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
 | `linux-asan` | release | `-LE 'selftest\|prerelease'` | `-L prerelease -LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
 | `linux-tsan` | release | `-LE 'loader\|worst\|selftest'` | | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
@@ -2320,14 +2323,26 @@ of these servers (and the relay) is on a port the system picks, free when the te
 from two build folders, do not meet.
 
 The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. When a test
-fails in `linux-gcc`, the job plays the client scenes again with `--explain` (it checks out the whole history for that)
-and attaches the field diffs of the failed ones as the artifact `client-scene-field-diffs`, and does the same for the
-server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs the three Python checks on Linux.
+fails in `linux-gcc, scenes`, the job plays the client scenes again with `--explain` (it checks out the whole history
+for that) and attaches the field diffs of the failed ones as the artifact `client-scene-field-diffs`, and does the same
+for the server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs the three Python checks on
+Linux.
 
-Every Windows and Linux job then configures a second build tree, `build/<preset>-downstream`, with the example
-downstream built in (`-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second`), builds it with
-warnings as errors and runs `ctest -L downstream` there: the modules' calls on that compiler and platform
-(`downstream/README.md`). Both builds compile through [ccache](https://ccache.dev/) (the Linux package; on Windows
-the release archive, checked by its SHA-256), within the job only: the second build takes from it every object the
-first compiled from the same preprocessed source and options, and compiles the rest (the modules' files and the files
-that differ without libkpnp or with the modules' list of calls). Its statistics follow the second build in the log.
+Every Windows and Linux job but the two that run only scenes then configures a second build tree,
+`build/<preset>-downstream`, with the example downstream built in
+(`-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second`), builds it with warnings as errors and
+runs `ctest -L downstream` there: the modules' calls on that compiler and platform (`downstream/README.md`). Both builds
+compile through [ccache](https://ccache.dev/) (the Linux package; on Windows the release archive, checked by its
+SHA-256): the second build takes from it every object the first compiled from the same preprocessed source and options,
+and compiles the rest (the modules' files and the files that differ without libkpnp or with the modules' list of
+calls). Its statistics follow each build in the log. The objects are kept in the Actions cache from one run to the next
+(`ccache-<preset>-<run>`): a job starts from those of the latest run of its pull request, or else of `main`, so most of
+its compiling is taken from there; on Windows the link, which generates the code (`/LTCG`), is not. The job that builds
+both trees saves them, whether or not its tests passed.
+
+Each job of a pull request or a push to `main` takes under 5 minutes. Its `Tests` step is capped (`timeout-minutes`)
+at 4, and the job at 10, which leaves room for a run that finds no objects in the cache (a new compiler on the runner
+image) on one of the slower runners; a version tag or a run by hand has 60 for both, for the pre-release tests and the
+slow compilers. The tests are bound by the runner's four cores, not by waits: `ctest -j 8` takes as long as `-j 4`. A
+change that makes the tests slower than the cap fails there; before then, move tests between the two jobs of a
+compiler, or give a slow test of a rare regression the label `prerelease`.
