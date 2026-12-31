@@ -114,12 +114,12 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_CLAMP_TO_EDGE				0x812F
 #define GLC_MIRRORED_REPEAT				0x8370
 #define GLC_SRGB8_ALPHA8				0x8C43
+#define GLC_R8							0x8229
+#define GLC_TEXTURE_SWIZZLE_RGBA		0x8E46
 #define GLC_TEXTURE_SRGB_DECODE_EXT		0x8A48			/* GL_EXT_texture_sRGB_decode */
 #define GLC_SKIP_DECODE_EXT				0x8A4A
 #define GLC_TEXTURE_MAX_ANISOTROPY		0x84FE			/* GL_EXT_texture_filter_anisotropic */
 #define GLC_MAX_TEXTURE_MAX_ANISOTROPY	0x84FF
-#define GLC_R8							0x8229
-#define GLC_TEXTURE_SWIZZLE_RGBA		0x8E46
 
 /* ---- capabilities --------------------------------------------------------------------------------------- */
 

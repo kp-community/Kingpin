@@ -26,8 +26,8 @@ See the GNU General Public License for more details.
  * The programs:
  *  - the page variants, texture x lightmap page or the page alone (gl_lightmap 1), compute what the driver's fixed function
  *    computes (the prelude's kp_Fixed functions), so a face looks as fixed function draws it;
- *  - the flat variant draws a face in one colour, untextured (a brush entity's sky face), in the page variants' position
- *    form;
+ *  - the flat variant draws a face in one colour, untextured (a brush entity's sky face), with the page variants' vertex
+ *    stage;
  *  - the style variants (r_worldshader 1, map overlays) keep the lightmap as up to four raw style pages (one texture per style
  *    slot, in the atlas layout of the combined page) and the lightstyle values as uniforms, so a style change needs no upload.
  *    They light dynamic lights per pixel with Kingpin's own formula (R_AddDynamicLights in gl_light.c: squared falloff,
@@ -1266,7 +1266,7 @@ static void WL_FrameUniforms (rwvariant_t *v)
 }
 
 // how the page variant prog applies the page: r_fullbright leaves it out, gl_saturatelighting adds it to the texture
-// (the page alone of gl_lightmap is not added to anything)
+// (not in the page-only variant, which shows the page alone)
 static rwpagemode_t RW_PageMode (rwprog_t prog)
 {
 	if (r_fullbright->value)
@@ -1308,36 +1308,36 @@ static void RW_DrawPolys (const msurface_t *surf)
 	GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_polys, surf->vbo_first * RW_POLY_SLOTS * (int)sizeof (unsigned));
 }
 
-// surf's triangles as d says; d's alpha test is set on its variant for this draw only (in a core context a program
+// surf's triangles as draw says. Its alpha test is set on the variant for this draw only (in a core context a program
 // holds its own test)
-static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *d)
+static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *draw)
 {
-	rwvariant_t	*v = &rw_var[d->prog];
+	rwvariant_t	*v = &rw_var[draw->prog];
 
 	if (surf->vbo_n <= 0 || !rw_vbo.id)
 		return;
 	GLP_Use (&v->prog);
-	GLP_Set4fv (&v->prog, v->colour, d->colour);
-	GLP_Set1i (&v->prog, v->page_mode, (int)d->page_mode);
+	GLP_Set4fv (&v->prog, v->colour, draw->colour);
+	GLP_Set1i (&v->prog, v->page_mode, (int)draw->page_mode);
 	GLP_Set1i (&v->prog, v->page_has_alpha, LM_PageHasAlpha ());
-	if (d->alpha.func)
-		GLE_AlphaTest (&v->prog, d->alpha.func, d->alpha.ref);
+	if (draw->alpha.func)
+		GLE_AlphaTest (&v->prog, draw->alpha.func, draw->alpha.ref);
 	RW_DrawPolys (surf);
-	if (d->alpha.func)
+	if (draw->alpha.func)
 		GLE_AlphaTest (&v->prog, 0, 0);
 	RW_LegacyReset ();
 }
 
-// surf with the page variant, or the page-only one, and the alpha test last given to RW_AlphaTest. As fixed function's
+// surf with the page variant, or the page-only one, and the alpha test last given to RW_AlphaTest. Like fixed function's
 // GL_REPLACE, it keeps the texture's alpha, or colour_alpha for a texture without an alpha channel
 void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
 {
 	rwprog_t		prog = page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
-	rwpagedraw_t	d = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, { rw_alpha.func, rw_alpha.ref } };
+	rwpagedraw_t	draw = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, { rw_alpha.func, rw_alpha.ref } };
 
 	if (!image->has_alpha)
-		d.colour[3] = colour_alpha;
-	RW_DrawPage (surf, &d);
+		draw.colour[3] = colour_alpha;
+	RW_DrawPage (surf, &draw);
 }
 
 // a colour part as fixed function clamps the current colour: 0..1, and 0 for a value that is not a number
@@ -1349,19 +1349,19 @@ static float RW_ClampColour (float c)
 // surf from the world's buffers with the program face->kind asks for and face's colour, clamped
 void RW_DrawFace (const msurface_t *surf, const rwface_t *face)
 {
-	rwpagedraw_t	d = { RW_PROG_PAGE, RW_PAGE_OFF, { 0, 0, 0, 0 }, { face->alpha_func, face->alpha_ref } };
+	rwpagedraw_t	draw = { RW_PROG_PAGE, RW_PAGE_OFF, { 0, 0, 0, 0 }, { face->alpha_func, face->alpha_ref } };
 	int				i;
 
 	if (face->kind == RW_FACE_LIT)
 	{
-		d.prog = gl_lightmap->value ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
-		d.page_mode = RW_PageMode (d.prog);
+		draw.prog = gl_lightmap->value ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
+		draw.page_mode = RW_PageMode (draw.prog);
 	}
 	else if (face->kind == RW_FACE_FLAT)
-		d.prog = RW_PROG_FLAT;
+		draw.prog = RW_PROG_FLAT;
 	for (i = 0; i < 4; i++)
-		d.colour[i] = RW_ClampColour (face->colour[i]);
-	RW_DrawPage (surf, &d);
+		draw.colour[i] = RW_ClampColour (face->colour[i]);
+	RW_DrawPage (surf, &draw);
 }
 
 // the alpha test of the faces drawn or deferred next; func 0: none
