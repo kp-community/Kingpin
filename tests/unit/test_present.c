@@ -148,13 +148,16 @@ static kpm_present_t	*entry = (kpm_present_t *)store.bytes;
 // a movement type MODE of the client, predicted with the fake module, which has one entry, and no local words
 static void reset (void)
 {
+	int		i;
+
 	memset (&cl, 0, sizeof(cl));
 	memset (cl_entities, 0, sizeof(cl_entities));
 	memset (IMAGE, 0, IMAGE_SIZE);
 	memset (&fake_view, 0, sizeof(fake_view));
 	memset (&fake_local, 0, sizeof(fake_local));
 	memset (fake_words, 0, sizeof(fake_words));
-	memset (fake_sounds, 0, sizeof(fake_sounds));
+	for (i = 0; i < (int)(sizeof(fake_sounds) / sizeof(fake_sounds[0])); i++)
+		fake_sounds[i] = NULL;
 	fake_sound_count = 0;
 	fake_size_calls = 0;
 	fake_log[0] = 0;
@@ -1410,13 +1413,12 @@ static void test_names_pick (void)
 static void test_names_pick_outside (void)
 {
 	static const int	picks[] = { -1, 3, 4, 100, INT_MIN, INT_MAX };
-	cllayer_t			zero, out;
+	cllayer_tout;
 	kpm_layer_t			*ly;
 	clpresent_t			p;
 	int					i;
 
 	reset ();
-	memset (&zero, 0, sizeof(zero));
 	p = names_present (&ly, 3, signal_of (KPM_SIGNAL_LOCAL_INT, 0));
 	LEVEL ("gen/a.wav", "gen/b.wav", "gen/c.wav");
 	local_bits (0);
@@ -1425,7 +1427,7 @@ static void test_names_pick_outside (void)
 		fake_words[2] = picks[i];
 		memset (&out, 0xFF, sizeof(out));
 		TEST_CASE_ ("pick %d", picks[i]);
-		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 	}
 	fake_words[2] = 2;													// the last name
 	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 3);
@@ -1440,26 +1442,25 @@ static void test_names_pick_outside (void)
 // a pick that cannot be read (another movement type's words or record, none, an index past the counts) is silent
 static void test_names_pick_unreadable (void)
 {
-	cllayer_t		zero, out;
+	cllayer_tout;
 	kpm_layer_t		*ly;
 	clpresent_t		p;
 
 	reset ();
-	memset (&zero, 0, sizeof(zero));
 	LEVEL ("gen/a.wav", "gen/b.wav");
 	p = names_present (&ly, 2, signal_of (KPM_SIGNAL_LOCAL_INT, 0));
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));	// no local words
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));	// no local words
 	local_bits (1);
 	fake_words[2] = 1;
 	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
 	fake_local_mode = MODE + 1;											// another movement type's
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 	fake_local_mode = MODE;
 	ly[0].pick.index = 1;												// the copy has one integer word
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 	ly[0].pick.index = -1;
 	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
 
@@ -1468,11 +1469,11 @@ static void test_names_pick_unreadable (void)
 	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
 	cl.pred.state.mode = MODE + 1;										// a record of another movement type
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 	cl.pred.state.mode = MODE;
 	ly[0].pick.index = 1;												// past the declared integer words
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 }
 
 // the sound is the first entry of the level's table, above 0, that has the name; entry 0 is not looked at, and a
@@ -1506,20 +1507,19 @@ static void test_names_found (void)
 static void test_names_missing (void)
 {
 	static const char	text[] = "layer sound gen/a.wav: the level has no such sound";
-	cllayer_t			zero, out;
+	cllayer_tout;
 	kpm_layer_t			*ly;
 	clpresent_t			p;
 	int					i;
 
 	reset ();
-	memset (&zero, 0, sizeof(zero));
 	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));
 	LEVEL ("gen/b.wav");
 	cl.frame.serverframe = 10;
 	for (i = 0; i < 3; i++)
 	{
 		memset (&out, 0xFF, sizeof(out));
-		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 	}
 	TEST_CHECK (fake_size_calls == 1 && log_count (text) == 1);			// looked for once, reported once
 	TEST_MSG ("%s", fake_log);

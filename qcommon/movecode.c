@@ -660,7 +660,7 @@ static qboolean MC_CheckCurve (mcwalk_t *w, const char *name, const mcfield_t *f
 	snprintf (field, sizeof(field), "%s.input", name);
 	if (!MC_CheckSignal (w, field, &c->input, false))
 		return false;
-	for (i = 0 ; i < c->points.count ; i++)
+	for (i = 0 ; points && i < c->points.count ; i++)
 	{
 		if (!isfinite (points[i].x) || !isfinite (points[i].y))
 			return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s's point %d is not finite", name, i);
