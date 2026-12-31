@@ -44,8 +44,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    and never compare size with a fixed number;
 //  - a server older than a call gives a shorter table: the library does without that call (each call says how);
 //  - a server newer than the library gives a longer table: the library does not see the calls it was not built with;
-//  - a call the server does not carry out is still in the table and answers NOT_SHOWN for every client, whatever its
-//    arguments: do as without the call, as for a client that does not draw elements.
+//  - a call the server does not serve (never did, or no longer) is still in the table and answers UNAVAILABLE: do as
+//    without the call.
 // A call added later must not change what a client that lists this name already reads. What it needs from a client is
 // announced in the client's offer (a new kind or source bit, or a varint after the fifth); what it sends goes under
 // class or field names of its own; for a client that does not announce it, the call answers NOT_SHOWN. Only a change
@@ -114,8 +114,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //            level.framenum. The server keeps the frame named, so passing the same target every frame changes
 //            nothing and sends nothing.
 //
-// The calls, each with its statuses in the order they are tested (a call this server does not carry out tests
-// nothing: see "How the table grows").
+// The calls, each with its statuses in the order they are tested (a call the server does not serve answers
+// UNAVAILABLE and tests nothing: see "How the table grows").
 //
 // Shown (client, kind): whether the client draws elements of that kind.
 //   BAD_CLIENT   client outside 0 to the server's maxclients - 1, or a client number with no connection the server
@@ -261,11 +261,12 @@ extern "C" {
 
 // the statuses the calls answer (each call lists its own)
 #define KP_HUD_OK			0
-#define KP_HUD_NOT_SHOWN	1	// the client does not draw it, or this server does not carry out the call
+#define KP_HUD_NOT_SHOWN	1	// the client does not draw it
 #define KP_HUD_BAD_CLIENT	2	// not a client number with a connection the server has accepted
 #define KP_HUD_BAD_VALUE	3	// an argument outside its rule
 #define KP_HUD_NO_ELEMENT	4	// no element of that id for the client
 #define KP_HUD_NO_ROOM		5	// the client's room would be used up
+#define KP_HUD_UNAVAILABLE	6	// the server does not serve the call
 
 // kinds; 0 is not a kind (on the wire it removes an element)
 #define KP_HUD_KIND_TEXT	1
