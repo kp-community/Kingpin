@@ -53,6 +53,10 @@ const char		*fake_software;
 int				fake_close_count;
 uint64_t		fake_close_reason;
 char			fake_close_text[MAX_STRING_CHARS];
+kpnp_result		fake_begin_result = KPNP_E_STATE;
+int				fake_manifest_calls;
+int				fake_files_builds;
+int				fake_files_clears;
 
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
 qboolean		fake_module;
@@ -237,7 +241,7 @@ kpnp_result kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d)
 {
 	(void)s;
 	(void)d;
-	return KPNP_E_STATE;
+	return fake_begin_result;
 }
 
 kpnp_result kpnp_server_manifest (kpnp_server *s, const kpnp_manifest_entry *e, size_t n)
@@ -245,7 +249,8 @@ kpnp_result kpnp_server_manifest (kpnp_server *s, const kpnp_manifest_entry *e, 
 	(void)s;
 	(void)e;
 	(void)n;
-	return KPNP_E_STATE;
+	fake_manifest_calls++;
+	return KPNP_OK;
 }
 
 kpnp_result kpnp_server_send_event (kpnp_server *s, kpnp_conn_id c, const kpnp_event_out *e)
@@ -446,7 +451,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	(void)svk;
 	(void)decl;
-	return KPNP_E_STATE;
+	return fake_begin_result;
 }
 
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
@@ -613,6 +618,7 @@ int SV_FilesBuild (const svf_level_t *level, const char (*dl)[MAX_QPATH], int nd
 	(void)out;
 	(void)max;
 	(void)body_max;
+	fake_files_builds++;
 	*left_out = 0;
 	return 0;
 }
@@ -633,6 +639,11 @@ const sv_file_t *SV_FileOf (unsigned entry)
 {
 	(void)entry;
 	return NULL;
+}
+
+void SV_FilesClear (void)
+{
+	fake_files_clears++;
 }
 
 qboolean SV_FileSendable (const char *name)

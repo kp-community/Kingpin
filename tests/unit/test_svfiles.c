@@ -397,6 +397,8 @@ static void test_build_order (void)
 	TEST_CHECK (out[0].needed && out[0].in_band);
 	TEST_CHECK (!out[3].needed && out[3].in_band && out[3].length == sizeof(images) && out[3].hash.b[0] == 11);
 	TEST_CHECK (SV_FileOf (13) == &out[13] && SV_FileOf (14) == NULL);
+	SV_FilesClear ();
+	TEST_CHECK (SV_FileOf (0) == NULL);
 }
 
 static void test_build_map (void)
