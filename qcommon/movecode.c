@@ -836,7 +836,7 @@ static qboolean MC_CheckLayerNames (mcwalk_t *w, const char *name, const kpm_lay
 	if (!l->names.count)
 		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s has no names", name);
 	names = table;
-	for (j = 0 ; j < l->names.count ; j++)
+	for (j = 0 ; names && j < l->names.count ; j++)
 		if (!MC_CheckSoundName (w, field, j, &names[j]))
 			return false;
 	snprintf (field, sizeof(field), "%s.pick", name);
