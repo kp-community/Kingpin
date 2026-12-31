@@ -53,17 +53,20 @@ if(WIN32)
 			--out "${CMAKE_CURRENT_BINARY_DIR}/out/crash")
 	set_tests_properties(host.crash_report PROPERTIES FIXTURES_REQUIRED replay_data LABELS "host;generated" TIMEOUT 300)
 	# saves, a level change and a load in the engine on the retail game (saveplay.py): the Kingpin 1.21 save (KP_SAVE121_DIR,
-	# made once by mksave121.py) is played too when it is there
+	# made once by mksave121.py) is played too when it is there. Its hashes are the local game's over KPNP, so it needs a
+	# build with libkpnp: without it the local game plays protocol 32, whose sign-on takes other frames
 	set(KP_SAVE121_DIR "" CACHE PATH "A save made by Kingpin 1.21 (mksave121.py): the save test loads it")
-	set(_orig)
-	if(KP_SAVE121_DIR)
-		set(_orig --original "${KP_SAVE121_DIR}")
+	if(KP_KPNP_DIR)
+		set(_orig)
+		if(KP_SAVE121_DIR)
+			set(_orig --original "${KP_SAVE121_DIR}")
+		endif()
+		add_test(NAME host.engine_saves
+			COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/saveplay.py" ${_engine_files} --game "${KP_GAME_DIR}"
+				--out "${_work}/out/saves"
+				--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail" ${_orig})
+		set_tests_properties(host.engine_saves PROPERTIES LABELS "host;retail" TIMEOUT 1800 SKIP_RETURN_CODE 77)
 	endif()
-	add_test(NAME host.engine_saves
-		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/saveplay.py" ${_engine_files} --game "${KP_GAME_DIR}"
-			--out "${_work}/out/saves"
-			--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail" ${_orig})
-	set_tests_properties(host.engine_saves PROPERTIES LABELS "host;retail" TIMEOUT 1800 SKIP_RETURN_CODE 77)
 	# kphost plays the server scenarios on Windows with the x86 build only (tests/README.md, "On Windows x86")
 	if(CMAKE_SIZEOF_VOID_P EQUAL 8)
 		return()
