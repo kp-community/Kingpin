@@ -824,13 +824,13 @@ static qboolean MC_CheckLayerNames (mcwalk_t *w, const char *name, const kpm_lay
 	const kpm_sound_t	*names;
 	int					j;
 
-	snprintf (field, sizeof(field), "%s.names", name);
 	if (l->sound != KPM_SOUND_NAMES)
 	{
 		if (l->names.count || l->pick.source || l->pick.index)
 			return MC_PresentFail (w, KPM_PRESENT_NOT_ZERO, "%s has names or a pick, without KPM_SOUND_NAMES", name);
 		return true;
 	}
+	snprintf (field, sizeof(field), "%s.names", name);
 	if (!MC_CheckSpan (w, field, &l->names, sizeof(kpm_sound_t), INT_MAX, &table))
 		return false;
 	if (!l->names.count)
@@ -840,11 +840,11 @@ static qboolean MC_CheckLayerNames (mcwalk_t *w, const char *name, const kpm_lay
 		if (!MC_CheckSoundName (w, field, j, &names[j]))
 			return false;
 	snprintf (field, sizeof(field), "%s.pick", name);
-	return MC_CheckSignal (w, field, &l->pick, l->pick.source != KPM_SIGNAL_NONE);
+	return MC_CheckSignal (w, field, &l->pick, true);
 }
 
-// layer l, named name: a known sound source, a movement value the module reads for KPM_SOUND_VALUE (else 0), its
-// names and pick, and its curves
+// layer l, named name, in the order of kpm_layer_t: a known sound source, a movement value the module reads for
+// KPM_SOUND_VALUE (else 0), its curves, then its names and pick
 static qboolean MC_CheckLayer (mcwalk_t *w, const char *name, const kpm_layer_t *l)
 {
 	int		values = w->m->decl.num_values;
@@ -856,9 +856,9 @@ static qboolean MC_CheckLayer (mcwalk_t *w, const char *name, const kpm_layer_t 
 		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s.value is %d (0 to %d)", name, l->value, values - 1);
 	if (l->sound != KPM_SOUND_VALUE && l->value)
 		return MC_PresentFail (w, KPM_PRESENT_NOT_ZERO, "%s.value is %d, without KPM_SOUND_VALUE (0)", name, l->value);
-	return MC_CheckLayerNames (w, name, l)
-		&& MC_CheckFields (w, name, movecode_layer, (int)(sizeof(movecode_layer) / sizeof(movecode_layer[0])),
-			(const byte *)l);
+	return MC_CheckFields (w, name, movecode_layer, (int)(sizeof(movecode_layer) / sizeof(movecode_layer[0])),
+			(const byte *)l)
+		&& MC_CheckLayerNames (w, name, l);
 }
 
 // entry i's layers

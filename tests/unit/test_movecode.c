@@ -75,9 +75,9 @@ See the GNU General Public License for more details.
 //                    (roll, shake_hz with and without a shake), the effects (their span, kind,
 //                    each point's edge, gate's source, index and integer word, gate_bit with and
 //                    without a gate, rate curve), the layers (their span, sound source, value
-//                    against num_values, names (their span, no names, names or pick without
-//                    KPM_SOUND_NAMES, a shared table), the pick (integer sources, indices, none),
-//                    curves' points and inputs), and the first of two faults
+//                    against num_values, curves' points and inputs, names (their span, no names,
+//                    names or pick without KPM_SOUND_NAMES, a shared table), the pick (integer
+//                    sources, indices, none)), and the first of two faults
 //                    each curve's y at both ends of its range, one float outside it, not a number  present_ranges
 //                    the camera's roll and shake_hz at their edges                                 present_numbers
 //                    the tables added up (a table named twice twice): the memory's size and one   present_sum
@@ -2785,7 +2785,8 @@ static void Pres_Poke (pres_t *p, const poke_t *k)
 					TI (E0F (layers.size), sizeof(kpm_layer_t))
 
 // the changes that make layer j play KPM_SOUND_NAMES over the three names at T_NAMES (no value, no pick), and layer 0 so
-#define NAMEL(j)	TI (LYB (j, sound), KPM_SOUND_NAMES), TI (LYB (j, names.offset), PT (T_NAMES)), 					TI (LYB (j, names.count), 3), TI (LYB (j, names.size), sizeof(kpm_sound_t))
+#define NAMEL(j)	TI (LYB (j, sound), KPM_SOUND_NAMES), TI (LYB (j, names.offset), PT (T_NAMES)), \
+					TI (LYB (j, names.count), 3), TI (LYB (j, names.size), sizeof(kpm_sound_t))
 #define NAMON		LAYON, NAMEL (0)
 #define NM0			"present[0].layers[0].names"
 #define PK0			"present[0].layers[0].pick"
@@ -3257,10 +3258,12 @@ static void test_present_refusals (void)
 			BD LY0 " has no names" },
 		{ "a name before the pick", { NAMON, TI (T_NAMES, 0), TI (LYB (0, pick.source), 7) },
 			BD NM0 "[0] is empty" },
-		{ "the pick before the volume", { NAMON, TI (LYB (0, pick.source), 7), TI (SRC (LYB (0, volume)), 7) },
-			BS PK0 ".source is 7" },
-		{ "the names before the volume", { NAMON, TI (T_NAMES, 0), TI (SRC (LYB (0, volume)), 7) },
-			BD NM0 "[0] is empty" },
+		{ "the volume before the pick", { NAMON, TI (LYB (0, pick.source), 7), TI (SRC (LYB (0, volume)), 7) },
+			BS LY0 ".volume.input.source is 7" },
+		{ "the volume before the names", { NAMON, TI (T_NAMES, 0), TI (SRC (LYB (0, volume)), 7) },
+			BS LY0 ".volume.input.source is 7" },
+		{ "the last curve before the names", { NAMON, TI (LYB (0, names.count), 0), TI (SRC (LYB (0, lowpass)), 7) },
+			BC LY0 ".lowpass has 0 points and an input" },
 		{ "the first name before the second", { NAMON, TI (T_NAMES + 64, 0), TI (T_NAMES + 128, 0) },
 			BD NM0 "[1] is empty" },
 		{ "layer 0's names before layer 1's", { NAMON, NAMEL (1), TI (LYB (1, value), 0), TI (T_NAMES, 0) },
@@ -3740,9 +3743,9 @@ static void test_present_names (void)
 // are read (the first is empty: refused as a name), one more is refused as a table
 static void test_present_names_sum (void)
 {
-	// named before layer 1's names: the entries 128, entry 0's field of view 24, its camera 148 and the camera's curves 56,
-	// its two layers, layer 0's three names and layer 0's volume's two points
-	const int	before = 128 + 24 + 148 + 7 * 8 + 2 * (int)sizeof(kpm_layer_t) + 3 * KPM_MAX_SOUND_NAME + 2 * 8;
+	// named before layer 1's names: the entries 128, entry 0's field of view 24, its camera 148 and the camera's curves
+	// 56, its two layers, layer 0's volume's two points and its three names, and layer 1's pitch's one point
+	const int	before = 128 + 24 + 148 + 7 * 8 + 2 * (int)sizeof(kpm_layer_t) + 2 * 8 + 3 * KPM_MAX_SOUND_NAME + 8;
 	const int	room = (65536 - before) / KPM_MAX_SOUND_NAME;
 	pres_t		pres;
 	char		why[256], expect[200];
