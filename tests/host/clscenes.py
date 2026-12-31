@@ -5313,16 +5313,18 @@ CAMERA_PRINTS = [
 @scene
 def kpnp_vehicle_aim() -> Scene:
     """The example vehicle module's car in its chase camera, which turns to the player's aim: it follows the view's yaw
-    at 12 a second while the player turns the view, and turns back behind the car 0.6 s after the player stops. The
-    crosshair is on, drawn where the aim line meets the world. cam_aim is 2 by default (the camera stays on the aim);
-    the scene sets 1. On gen_ramp the car drives up the ramp and along the platform toward
-    the wall, and the player turns the view to the right (+right) for a quarter of a second and stops, then turns it
-    much further to the right, past the car's side, and stops again. The prints pin the camera's place and the
-    crosshair's (viewpos's two lines): while the view turns (the camera short of the aim, the crosshair right of the
-    centre), soon after the stop (the camera on the aim, the crosshair near the centre), after the wait (the camera
-    back behind the car, the crosshair at the aim, off the centre), on the aim behind the car, and at the end, back
-    behind the car with no crosshair (the aim point behind the view). The prediction misses nothing. The twin is the
-    local protocol 32 client, which predicts with the module too."""
+    at 12 a second while the player turns the view, and 0.6 s after the player stops it turns back to the yaw it
+    follows otherwise (between the car's heading, the view's yaw for the car, and its direction of travel, by the
+    course). The crosshair is on, drawn where the aim line meets the world. cam_aim is 2 by default (the camera stays
+    on the aim); the scene sets 1. On gen_ramp the car drives up the ramp and along the platform to the wall, and the
+    player turns the view to the right (+right) for a quarter of a second and stops, then turns it much further to the
+    right, past the car's side, and stops again. The prints pin the camera's place and the crosshair's (viewpos's two
+    lines): while the view turns (the camera short of the aim, the crosshair right of the centre), soon after the stop
+    (the camera near the aim, the crosshair near the centre), after the wait (the camera turned back toward the
+    direction of travel, the crosshair off the centre), on the second aim, and at the end, with the car stopped at the
+    wall: with no speed the camera follows the heading, which is the aim, so it stays there with the crosshair at the
+    centre. The prediction misses nothing. The twin is the local protocol 32 client, which predicts with the module
+    too."""
     s = new_kpnp(kpnp_vehicle_aim, frames=700)
     s.map = MAP_RAMP
     with_vehicle(s)
@@ -5337,12 +5339,12 @@ def kpnp_vehicle_aim() -> Scene:
         (260, "+right"),
         (283, "viewpos"),  # turning: the camera short of the aim
         (285, "-right"),
-        (320, "viewpos"),  # 35 frames after the stop: the camera on the aim
-        (415, "viewpos"),  # 70 frames after the wait: the camera back behind the car
+        (320, "viewpos"),  # 35 frames after the stop: the camera near the aim
+        (415, "viewpos"),  # 70 frames after the wait: the camera turned back toward the travel
         (425, "+right"),
         (511, "-right"),
-        (560, "viewpos"),  # on the aim behind the car
-        (692, "viewpos"),  # back behind the car, the aim point behind the view
+        (560, "viewpos"),  # on the second aim
+        (692, "viewpos"),  # stopped at the wall: the heading is the aim
     ):
         s.cl(frame, command)
     s.prints.append('"cam_aim" is "2"')  # the default, before the scene sets 1
@@ -5351,8 +5353,21 @@ def kpnp_vehicle_aim() -> Scene:
     return s
 
 
-# kpnp_vehicle_aim's viewpos prints, in order (each a place and a crosshair line): blessed from a play
-AIM_PRINTS: list[str] = []
+# kpnp_vehicle_aim's viewpos prints, in order, each a place and a crosshair line: the aim is about 325 degrees after the
+# first turn and 205 after the second; the camera's yaw reaches it, turns back toward 0 with the car moving, and stays
+# on it once the car has stopped
+AIM_PRINTS = [
+    "(177 134 93) : 349",
+    "crosshair (395 220)",
+    "(306 174 125) : 330",
+    "crosshair (335 219)",
+    "(682 166 154) : 340",
+    "crosshair (378 219)",
+    "(1272 136 132) : 205",
+    "crosshair (323 228)",
+    "(1272 135 132) : 204",
+    "crosshair (320 228)",
+]
 
 
 # a floor, a kerb 6 units high across the path at x 320, a deck 6 high from x 400 to a ledge at 720, a beam across the
