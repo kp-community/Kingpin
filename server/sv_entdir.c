@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 // sv_entdir.c: the direction calls of KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their rules), and the
 // directions they give, kept by entity number with each angle reduced to -180 to 180. SV_LibraryEntity (sv_ext.c)
 // checks each call's entity. The KPNP snapshot reads the directions (SV_EntityDirection); a level starts with none
-// (SV_EntityDirectionBegin), and after each of the library's frames an entity no longer in use loses its own
+// (SV_EntityDirectionsClear), and after each of the library's frames an entity no longer in use loses its own
 // (SV_EntityDirectionSweep).
 
 #include "server.h"
@@ -74,7 +74,7 @@ int32_t KP_EXT_CALL SV_DirectionClear (int32_t entity)
 	return KP_ENTITY_OK;
 }
 
-void SV_EntityDirectionBegin (void)
+void SV_EntityDirectionsClear (void)
 {
 	memset (ed_dirs, 0, sizeof(ed_dirs));
 	ed_count = 0;

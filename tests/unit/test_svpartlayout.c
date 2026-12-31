@@ -41,6 +41,7 @@ See the GNU General Public License for more details.
 //                           255, a layout not defined, outside the window; a refused call keeps
 //   SV_PartLayoutEntries    none 0; layout 1: 2; 255: 256; the highest emptied lowers it           entries
 //   SV_PartLayoutBegin      every layout and number cleared                                        begin
+//   SV_PartLayoutNumbersClear every number cleared; layouts and the closed window kept             numbers_clear
 //   the level               sv cleared for the next level (serial 0): no layout, entries 0, no     next_level
 //                           number, until the next Begin
 //   SV_PartLayoutSweep      an entity not in use loses its number, one in use keeps it; the count   sweep
@@ -464,6 +465,25 @@ static void test_begin (void)
 	TEST_CHECK (SV_EntityPartLayout (1) == 0);
 }
 
+// the level's saved entities are read: every entity's number is cleared, and the layouts and the closed window stay
+static void test_numbers_clear (void)
+{
+	kp_entity_layout_group_t	g = Group (1);
+
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_LayoutDefine (3, &g, 1) == KP_ENTITY_OK);
+	TEST_CHECK (SV_LayoutSet (1, 3) == KP_ENTITY_OK);
+	TEST_CHECK (SV_LayoutSet (TEST_EDICTS - 1, 3) == KP_ENTITY_OK);
+	SV_PartLayoutSpawned ();
+	SV_PartLayoutNumbersClear ();
+	TEST_CHECK (SV_EntityPartLayout (1) == 0 && SV_EntityPartLayout (TEST_EDICTS - 1) == 0);
+	CheckLayout (3, &g, 1);
+	TEST_CHECK (SV_PartLayoutEntries () == 4);
+	TEST_CHECK (SV_LayoutDefine (2, &g, 1) == KP_ENTITY_BAD_TIME);
+	TEST_CHECK (SV_LayoutSet (1, 3) == KP_ENTITY_OK);
+	TEST_CHECK (SV_EntityPartLayout (1) == 3);
+}
+
 // once the next level's server is set up (sv cleared, its serial 0), before that level's Begin: the last level's
 // layouts and numbers are none, so the next level's tables are sized without them; its Begin starts anew
 static void test_next_level (void)
@@ -576,6 +596,7 @@ TEST_LIST =
 	{ "entity_statuses", test_entity_statuses },
 	{ "entries", test_entries },
 	{ "begin", test_begin },
+	{ "numbers_clear", test_numbers_clear },
 	{ "next_level", test_next_level },
 	{ "sweep", test_sweep },
 	{ "sweep_none", test_sweep_none },

@@ -2203,11 +2203,9 @@ static void CL_AddMoneyBag (entity_t *ent, const entity_state_t *s1)
 ===============
 CL_AddPlayerServerParts
 
-The parts of a custom player's entity (modelindex 255) that hold a server model (neither 0 nor 255) and that its own
-models and weapon did not draw (drawn: a bit for each part they drew), such as a server model a game puts in a free
-part. Each is drawn from player laid out as its part (CL_PartPose), with the part's skins and hidden objects (none
-under cl_parental_lock, as the player's own parts) and no animation request. The original game's players have no
-such part.
+On a KPNP connection, draws the parts of a custom player (modelindex 255) that hold a server model and that its own
+models and weapon did not draw (drawn has a bit for each part they drew). Each is player laid out as that part
+(CL_PartPose), with the part's skins and hidden objects and no animation request.
 ===============
 */
 static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_t *s1, unsigned drawn)
@@ -2215,6 +2213,8 @@ static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_
 	entity_t	ent = *player, posed;
 	int			j;
 
+	if (!CL_KpnpActive ())
+		return;		// over protocol 32 a custom player is drawn by its own models alone
 	ent.skin = NULL;
 	ent.skinnum = 0;
 	ent.anim = 0;
@@ -2240,10 +2240,9 @@ static qboolean CL_ViewAnglesPredicted (const player_state_t *ps)
 	return (ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop;
 }
 
-// the direction the scene draws entity number with this frame: cl_entdirs lerped by cl_lerp_move, or for the client's
-// own entity, while the view takes the predicted angles, the view as it is drawn: the yaw of cl.pred.angles and its
-// pitch with tilt (the pitch the chase camera tilts the entity by, 0 without it). False for none
-static qboolean CL_DrawnDirection (int number, float tilt, float angles[2])
+// the direction entity number is drawn with this frame, false for none: cl_entdirs lerped by cl_lerp_move. The client's
+// own entity, while the view takes the predicted angles, follows the view instead (cl.pred.angles)
+static qboolean CL_DrawnDirection (int number, float angles[2])
 {
 	const centdir_t	*d = &cl_entdirs[number];
 
@@ -2251,7 +2250,7 @@ static qboolean CL_DrawnDirection (int number, float tilt, float angles[2])
 		return false;
 	if (number == cl.playernum + 1 && CL_ViewAnglesPredicted (&cl.frame.playerstate))
 	{
-		angles[PITCH] = AngleDiff (0, cl.pred.angles[PITCH] + tilt);	// from -180 to 180
+		angles[PITCH] = AngleDiff (0, cl.pred.angles[PITCH]);	// from -180 to 180
 		angles[YAW] = cl.pred.angles[YAW];
 		return true;
 	}
@@ -2264,10 +2263,10 @@ CL_PartDrawBegin
 
 Lays out the models of entity s1, drawn as ent (its final angles and scale), before any of them is submitted: the
 pose of each group of its part layout (cl_entlayouts) and, for a custom player, the client's own turn of its own
-models, both by the direction CL_DrawnDirection gives with tilt. Nothing for a beam.
+models, both by the direction CL_DrawnDirection gives. Nothing for a beam.
 ===============
 */
-static void CL_PartDrawBegin (const entity_state_t *s1, const entity_t *ent, float tilt)
+static void CL_PartDrawBegin (const entity_state_t *s1, const entity_t *ent)
 {
 	float		dir[2];
 	const float	*drawn;
@@ -2283,7 +2282,7 @@ static void CL_PartDrawBegin (const entity_state_t *s1, const entity_t *ent, flo
 	cl_partdraw.custom = s1->modelindex == 255;
 	if (!cl_partdraw.count && !cl_partdraw.custom)
 		return;
-	drawn = CL_DrawnDirection (s1->number, tilt, dir) ? dir : NULL;
+	drawn = CL_DrawnDirection (s1->number, dir) ? dir : NULL;
 	for (i=0 ; i<cl_partdraw.count ; i++)
 		CL_DirGroupPose (ent->angles, ent->scale, drawn, &cl_partdraw.groups[i], &cl_partdraw.poses[i]);
 	if (cl_partdraw.custom)
@@ -2292,21 +2291,29 @@ static void CL_PartDrawBegin (const entity_state_t *s1, const entity_t *ent, flo
 }
 
 // the flames of an entity other than the client's own (RF2_FLAMETHROWER, RF2_FLAMESHOOTER), from ent laid out as model
-// part 3 (CL_PartPose)
-static void CL_AddEntityFlames (const entity_t *ent, entity_state_t *s1)
+// part 3 (CL_PartPose). A flame shooter is then drawn, and shoots, pitched 10 degrees down: ent is pitched and laid out
+// again after the thrower's flame, which is aimed without that pitch
+static void CL_AddEntityFlames (entity_t *ent, entity_state_t *s1)
 {
 	entity_t	posed;
 	vec3_t		start;
-	qboolean	second = (s1->renderfx2 & RF2_FLAMETHROWER) || flame_juncs2[s1->number];
-	qboolean	first = ((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT)) || flame_heads[s1->number];
+	qboolean	pitched = (s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT);
+	qboolean	thrower = (s1->renderfx2 & RF2_FLAMETHROWER) || flame_juncs2[s1->number];
+	qboolean	shooter = pitched || flame_heads[s1->number];
 
-	if (!second && !first)
-		return;
-	CL_PartPose (ent, 3, PART_SITE_OWN, &posed);
-	if (second)
-		CL_FlameThrowerEffects2 (&posed, s1, 0);
-	if (first)
+	if (thrower)
 	{
+		CL_PartPose (ent, 3, PART_SITE_OWN, &posed);
+		CL_FlameThrowerEffects2 (&posed, s1, 0);
+	}
+	if (pitched)
+	{
+		ent->angles[0] += 10;
+		CL_PartDrawBegin (s1, ent);
+	}
+	if (shooter)
+	{
+		CL_PartPose (ent, 3, PART_SITE_OWN, &posed);
 		if (!(s1->renderfx2 & RF2_FLAMESHOOTER_MOD))
 		{
 			VectorCopy (posed.origin, start);
@@ -2338,7 +2345,7 @@ void CL_AddPacketEntities (frame_t *frame)
 	int					autoanim;
 	unsigned int		effects, renderfx, renderfx2;
 	int					j, pm_type, ramp;
-	float				amp, sp, lim, acc, diff, nv, r, frac, tilt;
+	float				amp, sp, lim, acc, diff, nv, r, frac;
 	vec3_t				vel;
 	int pt1;
 	int					anim_handle;
@@ -2494,7 +2501,6 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 		}
 
-		tilt = 0;
 		if (s1->number == cl.playernum+1)
 		{
 			if ((cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM) && module_predicted)
@@ -2705,10 +2711,8 @@ void CL_AddPacketEntities (frame_t *frame)
 				continue;
 			}
 		}
-		else if ((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT))
-			ent.angles[0] += 10;		// a flame shooter is drawn, and shoots, pitched 10 degrees down
 
-		CL_PartDrawBegin (s1, &ent, tilt);
+		CL_PartDrawBegin (s1, &ent);
 		if (s1->number != cl.playernum+1)
 			CL_AddEntityFlames (&ent, s1);
 

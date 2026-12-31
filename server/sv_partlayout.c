@@ -133,6 +133,12 @@ void SV_PartLayoutSpawned (void)
 	pl_spawning = false;
 }
 
+void SV_PartLayoutNumbersClear (void)
+{
+	memset (pl_entity, 0, sizeof(pl_entity));
+	pl_carried = 0;
+}
+
 void SV_PartLayoutSweep (void)
 {
 	int		e, end;

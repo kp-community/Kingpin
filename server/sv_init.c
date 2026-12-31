@@ -265,6 +265,8 @@ static int SV_CheckForSavegame (void)
 	fclose (f);
 
 	SV_ClearWorld ();
+	SV_EntityDirectionsClear ();
+	SV_PartLayoutNumbersClear ();	// the layouts SpawnEntities defined stay
 
 	// get configstrings and areaportals
 	SV_ReadLevelFile ();
@@ -382,7 +384,7 @@ static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 	sv.lev = ++levels;
 	Cvar_FullSet ("sv_lev", va ("%d", sv.lev), CVAR_NOSET);
 	SV_MoveWideBegin (serverstate == ss_game && SV_KpnpServesWide ());
-	SV_EntityDirectionBegin ();
+	SV_EntityDirectionsClear ();
 	SV_PartLayoutBegin ();
 	ge->SpawnEntities (sv.name, CM_EntityString (), spawnpoint);
 	SV_MoveWideSpawned ();

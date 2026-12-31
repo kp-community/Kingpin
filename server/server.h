@@ -687,8 +687,8 @@ pmstate_t *SV_ClientMoveState (int client);
 void SV_EntityRegister (void);			// offers KP_DRAFT_ENTITY_1; at start-up
 qboolean SV_EntityUsed (void);			// the loaded game library has looked the extension up
 // sv_entdir.c: an entity's direction (the direction calls of game/kp_entity.h)
-// a level starts: no entity has a direction (SV_SpawnEntities, before the library's)
-void SV_EntityDirectionBegin (void);
+// no entity has a direction: a level starts (before the library's SpawnEntities) or its saved entities are read
+void SV_EntityDirectionsClear (void);
 void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not in use has no direction
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
@@ -698,6 +698,7 @@ qboolean SV_EntityDirection (int number, float angles[2]);
 // SpawnEntities that ends in an error leaves it allowed until the next level starts)
 void SV_PartLayoutBegin (void);
 void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
+void SV_PartLayoutNumbersClear (void);	// the level's saved entities are read: no entity has a number; layouts stay
 void SV_PartLayoutSweep (void);			// after the game's frame: an entity not in use has no number
 // the three below answer for the running level only: none once the next level's server is set up, before its Begin
 // layout's groups and their count; NULL, with count 0, for a layout not defined, empty, or outside 1 to 255

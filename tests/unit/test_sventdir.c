@@ -27,7 +27,7 @@ See the GNU General Public License for more details.
 //                                Set's angles kept from -180 to 180 (725, -190, 180, -180, 1e9)     angles
 //                                Clear of an entity with a direction and of one without             clear, count_kept
 //   SV_EntityDirection           -1, MAX_EDICTS: none; 0 and MAX_EDICTS - 1: by what was set        lookup_edges
-//   SV_EntityDirectionBegin      every direction cleared                                            begin
+//   SV_EntityDirectionsClear     every direction cleared                                            begin
 //   SV_EntityDirectionSweep      only an entity not in use loses its direction; nothing with none   sweep
 //                                no game: nothing                                                   statuses
 //                                with num_edicts above MAX_EDICTS, up to MAX_EDICTS - 1 only        sweep_cap
@@ -67,7 +67,7 @@ static void Start (int num_edicts)
 	test_ge.max_edicts = MAX_EDICTS;
 	ge = &test_ge;
 	test_running = true;
-	SV_EntityDirectionBegin ();
+	SV_EntityDirectionsClear ();
 }
 
 // entity's direction is (pitch, yaw), or none when set is false
@@ -199,7 +199,7 @@ static void test_begin (void)
 	Start (TEST_EDICTS);
 	TEST_CHECK (SV_DirectionSet (1, 30, 10) == KP_ENTITY_OK);
 	TEST_CHECK (SV_DirectionSet (TEST_EDICTS - 1, 30, 10) == KP_ENTITY_OK);
-	SV_EntityDirectionBegin ();
+	SV_EntityDirectionsClear ();
 	Check (1, false, 0, 0);
 	Check (TEST_EDICTS - 1, false, 0, 0);
 	test_edicts[1].inuse = false;
