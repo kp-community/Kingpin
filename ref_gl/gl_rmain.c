@@ -186,6 +186,7 @@ double	refclock;			// seconds, full precision
 int		refclock_game;		// refclock is the game time
 float	framerate;			// frames per second
 image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tga)
+static qboolean	r_picture_finished = true;	// R_FinishPicture has run for this frame; true between frames too
 
 // gl_fog (the user's switch) and the map overlay's fog key ("off" turns the fog off while that map is loaded)
 qboolean R_FogOn (void)
@@ -1850,6 +1851,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	{
 		r_turbsin[index] *= 0.5;
 	}
+	r_picture_finished = true;		// no frame is open: a screenshot now reads the picture as it is
 
 	// the problem reports first, so a failure further on is recorded
 	CR_Start ();
@@ -2022,6 +2024,7 @@ void R_BeginFrame (float camera_separation)
 {
 	GLV_LegacyReset ();
 	GLQ_Flush ();
+	r_picture_finished = false;
 	gl_state.camera_separation = camera_separation;
 
 	GL_ClarityCheckCvars ();
@@ -2233,13 +2236,26 @@ GetRefAPI
 @@@@@@@@@@@@@@@@@@@@@
 */
 
-void R_EndFrame (void)
+void R_FinishPicture (void)
 {
+	kppostframe_t	screen = { .stage = KP_POST_SCREEN };
+
+	if (r_picture_finished)
+		return;
+	r_picture_finished = true;
 	// the burn_pickcolor colour swatch, in the 2D state of the end of the frame
 	if (burn_enabled->value)
 		Draw_FillColor (10, 10, 50, 50, burn_r->value, burn_g->value, burn_b->value, 1);
-
 	GLQ_Flush ();
+	screen.width = screen.window_width = vid.width;
+	screen.height = screen.window_height = vid.height;
+	KP_PostPassesRun (&screen);
+}
+
+void R_EndFrame (void)
+{
+	R_FinishPicture ();
+	GLQ_Flush ();		// what was drawn after the picture was finished, or outside a frame
 	glimp->EndFrame ();
 }
 
@@ -2368,6 +2384,7 @@ static void R_FillExports (refexport_t *exports)
 	exports->SetEntityPoses = R_SetEntityPoses;
 	exports->SetModelPoseBinding = R_SetModelPoseBinding;
 	exports->ModelPosePoints = R_ModelPosePoints;
+	exports->RegisterImageRGBA = GL_RegisterImageRGBA;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));

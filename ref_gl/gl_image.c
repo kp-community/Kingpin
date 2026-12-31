@@ -29,6 +29,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/fmt_image.h"
 #include "gl_imgasync.h"
 
+int		image_names_changed;
+
 image_t		gltextures[MAX_GLTEXTURES];
 int			numgltextures;
 int			base_textureid;		// gltextures[i] = base_textureid+i
@@ -62,8 +64,10 @@ static int gl_upload_cap = 256;
 // gl_upload_modern   this upload may exceed 256 (cap GL_DecodedCap): everything except an original-format 2D pic (it_pic) at its
 //                    original name. Stock pics exceed 256 (pics/conback.tga 640x480, logo.tga 512x512, ...) and keep retail's
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
-// gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
+// gl_upload_npot     upload at the image's own size: a modern upload with gl_pow2 0 on GL 2.0, or any RIMG_EXACT image
 static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
+static int gl_upload_exact;		// RIMG_EXACT: the pixels are uploaded as given, at the image's own size. gl_upload_raw is
+								// set beside it, to leave out the brightening
 
 // the tables GL_LightScaleTexture runs over an image whose .props leaves `texture scale` auto, as the community patch picks them
 typedef enum
@@ -137,7 +141,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
-	gl_upload_npot = gl_upload_modern && gl_pow2 && !gl_pow2->value && glcaps.version_major >= 2;
+	gl_upload_npot = gl_upload_exact || (gl_upload_modern && gl_pow2 && !gl_pow2->value && glcaps.version_major >= 2);
 	return oldcap;
 }
 
@@ -265,12 +269,19 @@ void GL_MBind( GLenum target, int texnum )
 	GL_Bind( texnum );
 }
 
+#ifdef KP_GL_CHECKS
+static int	gl_textures_held;		// the textures GL_NewTexture made that GL_DeleteTexture has not deleted
+#endif
+
 // a new texture name from glGenTextures
 int GL_NewTexture (void)
 {
 	GLuint	name = 0;
 
 	qglGenTextures (1, &name);
+#ifdef KP_GL_CHECKS
+	gl_textures_held++;
+#endif
 	return (int)name;
 }
 
@@ -285,6 +296,28 @@ void GL_DeleteTexture (int texnum)
 		if (gl_state.currenttextures[unit] == texnum)
 			gl_state.currenttextures[unit] = -1;
 	qglDeleteTextures (1, &name);
+#ifdef KP_GL_CHECKS
+	gl_textures_held--;
+#endif
+}
+
+// KP_GL_CHECKS builds: prints a line when the count of textures held is not the count the caller expects
+static void GL_AuditTexturesHeld (const char *where, int expected)
+{
+#ifdef KP_GL_CHECKS
+	if (gl_textures_held != expected)
+		R_Printf (PRINT_ALL, "gl audit: %s: %d textures held, not %d\n", where, gl_textures_held, expected);
+#endif
+}
+
+// the count of textures held, for GL_AuditTexturesHeld; 0 in builds without KP_GL_CHECKS
+static int GL_TexturesHeld (void)
+{
+#ifdef KP_GL_CHECKS
+	return gl_textures_held;
+#else
+	return 0;
+#endif
 }
 
 typedef struct
@@ -343,15 +376,17 @@ static void GL_SetFilter (int min, int mag)
 	GL_SetAnisotropy ();
 }
 
-// the bound image's filters: its own fixed ones, else gl_texturemode; an image with one level only gets no mipmap filter
-// (a fixed one is of the NEAREST family, so GL_NEAREST; gl_texturemode's is its magnification filter without mipmaps)
+// Sets the bound image's filters: its own fixed ones, else gl_texturemode's. An image with one level gets the same
+// filter without mipmaps.
 static void GL_SetImageFilter (const image_t *image)
 {
 	int		min = image->filter_min ? image->filter_min : gl_filter_min;
 	int		mag = image->filter_mag ? image->filter_mag : gl_filter_max;
 
-	if (image->single_level)
-		min = image->filter_min ? GL_NEAREST : gl_filter_max;
+	if (image->single_level && !image->filter_min)
+		min = gl_filter_max;
+	else if (image->single_level && min != GL_LINEAR)
+		min = GL_NEAREST;
 	GL_SetFilter (min, mag);
 }
 
@@ -991,7 +1026,7 @@ static void GL_UploadSize (int width, int height, qboolean mipmap, int *outwidth
 	}
 
 	// let people sample down the world textures for speed
-	if (mipmap)
+	if (mipmap && !gl_upload_exact)
 	{
 		scaled_width >>= (int)gl_picmip->value;
 		scaled_height >>= (int)gl_picmip->value;
@@ -1169,12 +1204,13 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
 	byte		*heap, *texel;
-	int			scaled_width, scaled_height, samples, level, texelindex, texelcount, brightest;
+	int			scaled_width, scaled_height, samples, internal, level, texelindex, texelcount, brightest;
 
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
-	GL_BleedAlpha (data, width, height, samples);
+	if (!gl_upload_exact)
+		GL_BleedAlpha (data, width, height, samples);
 
 	// specular test: an opaque world texture gets an alpha channel from its brightness
 	if (gl_test_specular && gl_test_specular->value && gl_upload_spec && samples == gl_solid_format)
@@ -1203,6 +1239,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 
 	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
 
+	internal = gl_upload_exact ? GL_RGBA8 : samples;
 	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8)
 	{
 		// an alpha texture gets a single level
@@ -1210,7 +1247,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 		mipmap = false;
 	}
 	else
-		GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples);
+		GL_UploadLevel (0, scaled, scaled_width, scaled_height, internal);
 
 	if (mipmap)
 	{
@@ -1224,7 +1261,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 			scaled_width = scaled_width > 1 ? scaled_width >> 1 : 1;
 			scaled_height = scaled_height > 1 ? scaled_height >> 1 : 1;
 			level++;
-			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples);
+			GL_UploadLevel (level, scaled, scaled_width, scaled_height, internal);
 		}
 	}
 
@@ -1355,9 +1392,33 @@ GL_LoadPic
 This is also used as an entry point for the generated r_notexture
 ================
 */
-// a free image_t, named and typed for a new upload; caller is the function name used in the error
 static image_t	*gl_upload_into;		// the image the next GL_NewImage fills in, once (a pending one that has loaded), else a free one
 
+// the first unused slot of gltextures (numgltextures when all below it are used); -1 when there is no room
+static int GL_FindFreeSlot (void)
+{
+	int		slot;
+
+	for (slot = 0 ; slot < numgltextures ; slot++)
+		if (!gltextures[slot].texnum)
+			return slot;
+	return numgltextures < MAX_GLTEXTURES ? numgltextures : -1;
+}
+
+// a free slot of gltextures, counted in numgltextures; ends the game when there is none
+static int GL_TakeSlot (void)
+{
+	int		slot = GL_FindFreeSlot ();
+
+	if (slot < 0)
+		ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
+	if (slot == numgltextures)
+		numgltextures++;
+	return slot;
+}
+
+// names and types the image a new upload fills in: gl_upload_into when it is set, else a free slot.
+// caller is the function name an error message gives
 static image_t *GL_NewImage (char *caller, char *name, int width, int height, imagetype_t type)
 {
 	image_t	*image;
@@ -1369,17 +1430,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 		gl_upload_into = NULL;
 	}
 	else
-	{
-		for (slot = 0, image = gltextures ; slot < numgltextures ; slot++, image++)
-			if (!image->texnum)
-				break;
-		if (slot == numgltextures)
-		{
-			if (numgltextures == MAX_GLTEXTURES)
-				ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
-			numgltextures++;
-		}
-	}
+		slot = GL_TakeSlot ();
 	image = &gltextures[slot];
 
 	if (strlen (name) >= sizeof(image->name))
@@ -1392,6 +1443,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 	image->alpha_border = false;
 	image->pbr = 0;
 	image->hires = false;
+	image->from_pixels = false;
 	image->levels = 0;
 	image->lin_mean = 0;
 	image->width = width;
@@ -2176,17 +2228,7 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 		}
 	}
 
-	// a free image_t (as GL_LoadPic)
-	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
-		if (!image->texnum)
-			break;
-	if (i == numgltextures)
-	{
-		if (numgltextures == MAX_GLTEXTURES)
-			ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
-		numgltextures++;
-	}
-	image = &gltextures[i];
+	image = &gltextures[GL_TakeSlot ()];
 	memset (image, 0, sizeof(*image));
 	strcpy (image->name, name);
 	image->registration_sequence = registration_sequence;
@@ -2306,7 +2348,7 @@ static void GL_UploadClear (void)
 	gl_upload_cap = 256;
 	gl_upload_clarity_scope = 0;
 	gl_upload_spec = 0;
-	gl_upload_decoded = gl_upload_hires = gl_upload_raw = 0;
+	gl_upload_decoded = gl_upload_hires = gl_upload_raw = gl_upload_exact = 0;
 }
 
 // The upload settings of an image, from its own .props, the texture clarity settings and the rule it was asked for with (spec:
@@ -2344,15 +2386,19 @@ static void GL_UploadSetup (rm_propset_t *props, imagetype_t type, int spec)
 		gl_upload_clarity_scope = 1;
 }
 
-// the image's own .props can make its texture repeat or clamp
+// binds the image and sets its wrap mode on both axes
+static void GL_SetWrap (const image_t *image, int wrap)
+{
+	GL_Bind (image->texnum);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+}
+
+// clamps the image's texture to its edges when its own .props ask for it
 static void GL_ImageWrap (image_t *image)
 {
 	if (image->props && RM_ImagePropsWrap ((rm_propset_t *)image->props))
-	{
-		GL_Bind (image->texnum);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
-	}
+		GL_SetWrap (image, GLC_CLAMP_TO_EDGE);
 }
 
 /*
@@ -2363,6 +2409,19 @@ Finds or loads the given image
 ===============
 */
 static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec);
+
+// the image stored under the lower-case name (a pbr upload of the same file is a different image), or NULL
+static image_t *GL_ImageNamed (const char *name)
+{
+	image_t	*image;
+	int		slot;
+
+	for (slot = 0, image = gltextures ; slot < numgltextures ; slot++, image++)
+		if (!image->pbr && !strcmp (name, image->name))
+			return image;
+	return NULL;
+}
+
 static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, int spec, rm_propset_t *props);
 static image_t *GL_FindImageSpec (char *name, imagetype_t type, int spec)
 {
@@ -2405,7 +2464,7 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec)
 {
 	image_t			*image;
 	gl_imgjob_t		*job;
-	int				slot, namelen;
+	int				namelen;
 
 	if (!name)
 		return NULL;
@@ -2419,14 +2478,11 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec)
 	// images are registered under the lower-case name
 	kp_strlwr (name);
 
-	// look for it (a pbr upload of the same file is a different image)
-	for (slot = 0, image = gltextures ; slot < numgltextures ; slot++, image++)
+	image = GL_ImageNamed (name);
+	if (image)
 	{
-		if (!image->pbr && !strcmp (name, image->name))
-		{
-			image->registration_sequence = registration_sequence;
-			return image;
-		}
+		image->registration_sequence = registration_sequence;
+		return image;
 	}
 
 	GL_LoadRelease ();
@@ -2779,6 +2835,141 @@ void GL_FreeUnusedImages (void)
 
 /*
 ================
+GL_RegisterImageRGBA
+
+An image made from pixels a caller gives (refexport_t.RegisterImageRGBA): every argument is checked before anything is
+allocated or uploaded, and a bad one is refused with one developer line
+================
+*/
+
+// the reason the name cannot be an image's name, or NULL. key receives the name in lower case, as images are stored
+static const char *GL_PixelsNameRefusal (const char *name, char *key)
+{
+	const char	*end;
+
+	if (!name)
+		return "no name";
+	end = memchr (name, 0, MAX_QPATH);
+	if (!end)
+		return "the name is longer than MAX_QPATH - 1 characters";
+	if (end - name < 5)
+		return "the name is shorter than 5 characters";
+	memcpy (key, name, (size_t)(end - name) + 1);
+	kp_strlwr (key);
+	return NULL;
+}
+
+// the reason the pixels, the size or the flags are refused, or NULL. A side above GL_DecodedCap is refused here
+// because the upload would end the game with an error
+static const char *GL_PixelsDataRefusal (int width, int height, const unsigned char *rgba, unsigned flags)
+{
+	int		cap = GL_DecodedCap ();
+
+	if (!rgba)
+		return "no pixels";
+	if (width < 1 || height < 1 || width > cap || height > cap)
+		return "the width or height is under 1 or over the largest texture";
+	if (flags & ~(unsigned)(RIMG_SKIN | RIMG_REPEAT | RIMG_EXACT | RIMG_NEAREST))
+		return "an unknown flag";
+	return NULL;
+}
+
+// the reason no image can take the name, or NULL. *remade is set to the image made from pixels that already has
+// the name, which is made again in place, or to NULL for a new image
+static const char *GL_PixelsSlotRefusal (const char *key, image_t **remade)
+{
+	image_t	*image = GL_ImageNamed (key);
+
+	*remade = NULL;
+	if (image && !image->from_pixels)
+		return "an image loaded from a file has the name";
+	if (image)
+	{
+		*remade = image;
+		return NULL;
+	}
+	return GL_FindFreeSlot () < 0 ? "MAX_GLTEXTURES images are loaded" : NULL;
+}
+
+// Gives the bound image the fixed filter its flags ask for: nearest for RIMG_NEAREST, else linear for RIMG_EXACT.
+// Without either it keeps gl_texturemode's. A picture's filter is set directly, so it gets no anisotropy.
+static void GL_SetPixelsFilter (image_t *image, unsigned flags)
+{
+	if (flags & RIMG_NEAREST)
+	{
+		image->filter_min = image->single_level ? GL_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
+		image->filter_mag = GL_NEAREST;
+	}
+	else if (flags & RIMG_EXACT)
+	{
+		image->filter_min = image->single_level ? GL_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+		image->filter_mag = GL_LINEAR;
+	}
+	else
+		return;
+	if (image->type != it_pic)
+	{
+		GL_SetImageFilter (image);
+		return;
+	}
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, image->filter_min);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, image->filter_mag);
+}
+
+image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const unsigned char *rgba, unsigned flags)
+{
+	char		key[MAX_QPATH];
+	const char	*refusal;
+	image_t		*image = NULL;
+	size_t		bytes = 0;
+	int			old_texnum, held_before;
+
+	refusal = GL_PixelsNameRefusal (name, key);
+	if (!refusal)
+		refusal = GL_PixelsDataRefusal (width, height, rgba, flags);
+	if (!refusal)
+		refusal = GL_PixelsSlotRefusal (key, &image);
+	if (!refusal)
+	{
+		// the upload changes the pixels it is given, so it gets a copy. The copy is held in gl_load_res, which the next
+		// load frees if an error ends this upload
+		bytes = (size_t)width * height * 4;
+		GL_LoadRelease ();
+		gl_load_res.pixels = malloc (bytes);
+		if (!gl_load_res.pixels)
+			refusal = "no memory for a copy of the pixels";
+	}
+	if (refusal)
+	{
+		R_Printf (PRINT_DEVELOPER, "RegisterImageRGBA: %.*s (%i x %i) refused: %s\n", MAX_QPATH, name ? name : "NULL",
+			width, height, refusal);
+		return NULL;
+	}
+
+	memcpy (gl_load_res.pixels, rgba, bytes);
+	if (image && image->tint)
+		GL_FreeImage (image->tint);		// the old picture's brightness copy
+	old_texnum = image ? image->texnum : 0;
+	held_before = GL_TexturesHeld ();
+	GL_UploadClear ();
+	gl_upload_exact = gl_upload_raw = (flags & RIMG_EXACT) != 0;
+	gl_upload_into = image;
+	image = GL_LoadDecoded (key, gl_load_res.pixels, width, height, width, height, flags & RIMG_SKIN ? it_skin : it_pic);
+	if (old_texnum)
+		GL_DeleteTexture (old_texnum);	// GL_BeginUpload flushed queued quads; drop the remade image's old texture
+	GL_AuditTexturesHeld ("RegisterImageRGBA", old_texnum ? held_before : held_before + 1);
+	GL_UploadClear ();
+	GL_FreeResult (&gl_load_res);
+	GL_SetWrap (image, flags & RIMG_REPEAT ? GL_REPEAT : GLC_CLAMP_TO_EDGE);
+	GL_SetPixelsFilter (image, flags);
+	image->from_pixels = true;
+	image_names_changed++;
+	return image;
+}
+
+
+/*
+================
 GL_FreeImages
 
 Frees every image but the fonts and the renderer's own textures, so each loads again from the game directories when
@@ -2802,6 +2993,7 @@ void GL_FreeImages (void)
 		GL_FreeImage (image);
 	}
 	memset (scrap_allocated, 0, sizeof(scrap_allocated));
+	image_names_changed++;
 	R_ModulesAssetSourcesChanged ();	// the downstream modules drop what they held of the old folder's images
 }
 

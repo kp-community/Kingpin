@@ -48,6 +48,8 @@ INTERPOLATION = {"flat", "noperspective", "centroid"}
 # GL_ARB_gpu_shader5 only in part and has no fma before GLSL 4.00, so a macro of the same form stands in for fma and the
 # KP_FMA branches are still compiled.
 FMA = "#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n"
+# a post pass's own fragment text, which a module gives (kppost.h): here the least one, after the pass prelude
+MODULE_FRAGMENT = "void main ()\n{\n\tkp_FragColor = kp_Sample (kp_UV);\n}\n"
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class Program:
     fog: bool
     variants: tuple[str, ...]
     fixed: bool = False
+    text: str = ""
 
 
 def defines(*names: str) -> str:
@@ -163,19 +166,19 @@ PROGRAMS = (
         fog=True,
         variants=("", defines("TEX"), defines("SOFT"), defines("TEX", "SOFT")),
     ),
-    Program("post_bloom_prefilter", 120, "post.vert", "post_bloom_prefilter.frag", fog=False, variants=("",)),
-    Program("post_bloom_down", 120, "post.vert", "post_bloom_down.frag", fog=False, variants=("",)),
-    Program("post_bloom_up", 120, "post.vert", "post_bloom_up.frag", fog=False, variants=("",)),
+    Program("post_bloom_prefilter", 330, "post.vert", "post_bloom_prefilter.frag", fog=False, variants=("",)),
+    Program("post_bloom_down", 330, "post.vert", "post_bloom_down.frag", fog=False, variants=("",)),
+    Program("post_bloom_up", 330, "post.vert", "post_bloom_up.frag", fog=False, variants=("",)),
     Program(
         "post_composite",
-        120,
+        330,
         "post.vert",
         "post_composite.frag",
         fog=False,
         variants=("", defines("BLOOM"), defines("ADD")),
     ),
     Program(
-        "post_bloom_emissive", 120, "post_bloom_emissive.vert", "post_bloom_emissive.frag", fog=False, variants=("",)
+        "post_bloom_emissive", 330, "post_bloom_emissive.vert", "post_bloom_emissive.frag", fog=False, variants=("",)
     ),
     Program("model", 120, "model.vert", "model.frag", fog=True, variants=model_variants()),
     Program("model_pbr", 120, "model_pbr.vert", "model_pbr.frag", fog=True, variants=pbr_variants()),
@@ -212,6 +215,16 @@ PROGRAMS = (
     Program("selftest", 120, "selftest.vert", "selftest.frag", fog=False, variants=(defines("SELFTEST 1"),)),
     Program("selftest330", 330, "selftest_block.vert", "selftest_block.frag", fog=False, variants=("",)),
     Program("selftest_alpha", 330, "selftest_block.vert", "selftest_alpha.frag", fog=False, variants=("",)),
+    Program("selftest_target", 330, "selftest_target.vert", "selftest_target.frag", fog=False, variants=("",)),
+    Program(
+        "post_pass",
+        330,
+        "post_pass.vert",
+        "post_pass_prelude",
+        fog=False,
+        variants=("",),
+        text=MODULE_FRAGMENT,
+    ),
 )
 
 
@@ -223,6 +236,8 @@ def stage_text(program: Program, stage: str, profile: str, variant: str) -> str:
     """One stage's text as gl_program.c puts it together (Prog_Compile, Prog_Compile330); a GLSL 3.30 profile is compat
     or core, with "+fma" when the driver has fma."""
     source = read(program.vert if stage == "vert" else program.frag)
+    if stage != "vert":
+        source += program.text
     if program.fixed and stage == "vert":
         source = read("fixed_transform") + source
     if program.fog:

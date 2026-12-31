@@ -32,6 +32,8 @@ that carries the build entry.
 
 A module's engine part includes `client/client.h`, which includes the header of every point the engine offers, and tests the points' `KP_HAVE_` macros there; it does not include a point's header directly (KP-RFC 0001 section 4.4).
 
+A module's renderer part includes `ref_gl/gl_local.h`, which includes the header of every point the renderer offers, and tests the points' `KP_HAVE_` macros there in the same way.
+
 Each point, once offered, is listed here with its public header, whose comment is its contract (KP-RFC 0001 sections
 7.2 and 7.3), and its `KP_HAVE_` macro (section 4.4).
 
@@ -41,6 +43,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 | Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). A module can also add a line to the Options menu that pushes its layer, and a line to Customize Controls for one of its commands. |
 | Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine asks for the files it reads by name (`FS_LoadFile` and the other by-name lookups; not listings, the game library's search and reads, or links; streamed opens ask the list's folders and packs but not a module's own sources), and moves the list's entries, and has the list assembled again when something on its side changes: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
 | Entity pose data | `client/kppose.h` | `KP_HAVE_ENTITY_POSE_DATA` | A module supplies the pose of a model for scene entries during the scene events, in place of the pose from their animation frames; the renderer checks it against the model and draws the entries with it in every pass. The renderer's `ModelPosePoints` gives the model as a frame shows it, and also where its pieces join: pairs of pieces and the centre of their seam at the frame asked, within the model and with the other models of the body the caller names in `with`; a model it cannot use gives no joins. |
+| Post passes | `ref_gl/kppost.h` | `KP_HAVE_POST_PASSES` | A module's renderer part adds fragment programs the renderer draws over the picture: over the drawn view of a scene with a world (after its bloom and screen blend, before the 2D), or over the whole window once a frame (after everything the frame drew, before a screenshot reads it or it is shown). Each pass reads the picture so far and writes it again, with eight vec4 values and up to four images by name that it gives each frame, or sits the frame out. |
 
 ### Agreed, not yet offered
 
@@ -253,3 +256,20 @@ is gone: include `ref_gl/ref.h`. The renderer's `ref_gl/q_shared.h` and `ref_gl/
 Module calls, `AssetSourcesChanged` (both parts) now also comes when the player's `redownload` has moved a file of the
 game folders aside, before it connects again. `GameFolderChanged` does not follow it then, and no source is asked to
 register again. A file a download adds (over either protocol) brings no call.
+
+Provisional: post passes (`ref_gl/kppost.h`, `KP_HAVE_POST_PASSES`, reached through `ref_gl/gl_local.h`). The header is
+the contract (KP-RFC 0001 section 7.3). The point belongs to the renderer's post-frame work (bloom and the screen
+blend). A module's renderer part adds GLSL 3.30 fragment programs (no `#version` line) in its `refmodule_t` calls. The
+view stage runs after the renderer's bloom and screen blend and before the 2D, not for a scene drawn without a world (the
+inventory's and the menus' model views); the screen stage runs after everything the frame drew and before the
+picture is read for a screenshot, `r_shot`, the frame capture or a test picture, or shown. A pass gives eight vec4 values
+and up to four images by name each frame (`kp_Image0` to `kp_Image3`, a name as `DrawPic` takes it; one not found reads
+as black). A pass whose program does not build is removed at its first run with one line.
+
+The extended renderer table gains `RegisterImageRGBA` (`ref_gl/ref_ex.h`, appended after `ModelPosePoints`, frozen from
+the release that carries it), with its flags `RIMG_SKIN`, `RIMG_REPEAT`, `RIMG_EXACT` and `RIMG_NEAREST`: an image
+made from pixels under a name, found by `RegisterSkin`, `DrawPic` (with "/" before the name) and a post pass as any
+image, and made again in place under the same handle, with the new size and flags, when called again with the name.
+The pixels are brightened as a file of the same kind is, unless `RIMG_EXACT` is set: then each texel is the pixel
+given, at the image's own size, for colour tables, masks and noise a post pass reads. An `RIMG_EXACT` image is filtered
+linearly, and an `RIMG_NEAREST` image is not filtered (a sample is the nearest texel), whatever `gl_texturemode` is.

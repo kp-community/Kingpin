@@ -783,14 +783,6 @@ static rmg_pbrprog_t *RMG_PbrProgram (int key)
 	return p;
 }
 
-// texture unit u (2 and up: outside the engine's two-unit state cache, as the metallicRoughness and emissive textures of the retail program)
-static void RMG_BindUnit (int u, const image_t *img)
-{
-	qglSelectTextureSGIS (gl_texture0 + u);
-	qglBindTexture (GL_TEXTURE_2D, img->texnum);
-	qglSelectTextureSGIS (gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS);
-}
-
 static int RMG_BeginPbr (const rmg_draw_t *d)
 {
 	rmodel_t		*rm = d->rm;
@@ -842,18 +834,18 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 	GLP_Set4fv (&p->prog, p->envp, d->pbr_envp);
 	GLP_Set3fv (&p->prog, p->aside, d->pbr_aside);
 	GLP_Set3fvN (&p->prog, p->rot, 3, d->rot);
-	RMG_BindUnit (2, d->pbr_mr);
+	GL_BindUnit (2, d->pbr_mr->texnum);
 	if (d->pbr_emis)
-		RMG_BindUnit (3, d->pbr_emis);
+		GL_BindUnit (3, d->pbr_emis->texnum);
 	if (d->pbr_nmap)
-		RMG_BindUnit (4, d->pbr_nrm);
-	RMG_BindUnit (1, d->pbr_env);
+		GL_BindUnit (4, d->pbr_nrm->texnum);
+	GL_BindUnit (1, d->pbr_env->texnum);
 	if (d->pbr_occ)
 	{
 		GLP_Set3fvN (&p->prog, p->oxf, 2, d->pbr_xf[4]);
 		GLP_Set1i (&p->prog, p->occ, d->pbr_occ == d->pbr_mr ? 2 : 5);		// the same image as the metallic-roughness texture: its unit
 		if (d->pbr_occ != d->pbr_mr)
-			RMG_BindUnit (5, d->pbr_occ);
+			GL_BindUnit (5, d->pbr_occ->texnum);
 	}
 
 	rmg_cur.g = g;
@@ -959,10 +951,7 @@ int RMG_Begin (const rmg_draw_t *d)
 				GLP_Set3fv (&p->prog, p->shadeb, d->shade_b);
 			if (d->emis_tex)
 			{
-				// texture unit 3, outside the engine's two-unit state cache (as the metallicRoughness texture on unit 2)
-				qglSelectTextureSGIS (gl_texture0 + 3);
-				qglBindTexture (GL_TEXTURE_2D, d->emis_tex->texnum);
-				qglSelectTextureSGIS (gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS);
+				GL_BindUnit (3, d->emis_tex->texnum);
 			}
 		}
 		if (d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->spec || (d->props && d->dlights) || d->matx)
@@ -986,11 +975,8 @@ int RMG_Begin (const rmg_draw_t *d)
 			GLP_Set4fv (&p->prog, p->mat, d->spec_mat);
 			if (d->mr)
 			{
-				// texture unit 2 is outside the engine's two-unit state cache: bound here, unit 0 re-selected
 				GLP_Set1f (&p->prog, p->rf, d->mr_rough);
-				qglSelectTextureSGIS (gl_texture0 + 2);
-				qglBindTexture (GL_TEXTURE_2D, d->mr->texnum);
-				qglSelectTextureSGIS (gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS);
+				GL_BindUnit (2, d->mr->texnum);
 			}
 			if (d->spec == 2 && d->env)
 			{

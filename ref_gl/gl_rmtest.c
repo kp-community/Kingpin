@@ -806,8 +806,7 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	int			k;
 
 	GLV_LegacyBegin ("PxCase");
-	while (qglGetError () != GL_NO_ERROR)
-		;
+	GLC_ClearErrors ();
 	PxSetup3D (fog);
 	SetupEntity (&te, c, nframes);
 	currententity = &te;
@@ -1482,8 +1481,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 	float		sv_dir = r_directional_lighting->value, sv_sh = gl_shadows->value, sv_lerp = r_lerpmodels->value;
 
 	GLV_LegacyBegin ("PtTile");
-	while (qglGetError () != GL_NO_ERROR)
-		;
+	GLC_ClearErrors ();
 	ml_post_off = 1;
 	memset (&e, 0, sizeof(e));
 	VectorCopy (spot_org, e.origin);

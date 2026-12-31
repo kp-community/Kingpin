@@ -14,58 +14,24 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_post.c: the post-frame pipeline. The 3D view is drawn into an offscreen frame (RGBA8 + depth 24, multisampled as the window),
- * resolved into a texture, bloomed, and composited into the window's view rectangle before the 2D. Off (r_post 0, no capability, or no effect
- * asks for it): the view is drawn into the window as before, untouched.
+ * gl_post.c: the view's own post effects (bloom). The 3D view is drawn into the window and copied out (r_post_frame 0), or
+ * drawn into an offscreen frame with the window's sample count (r_post_frame 1); the bloom is made from that copy and added in
+ * the window's view rectangle before the 2D. Off (r_post 0, no effect asks for it, or a GL object could not be made): the view
+ * is drawn into the window and nothing here touches it.
  */
 #include "gl_local.h"
 #include "gl_core.h"
 #include "ref_shaders.h"
 #include "gl_glstate.h"
-#include "gl_prof.h"
-
-#define PGL_FRAMEBUFFER				0x8D40
-#define PGL_READ_FRAMEBUFFER		0x8CA8
-#define PGL_DRAW_FRAMEBUFFER		0x8CA9
-#define PGL_RENDERBUFFER			0x8D41
-#define PGL_COLOR_ATTACHMENT0		0x8CE0
-#define PGL_DEPTH_ATTACHMENT		0x8D00
-#define PGL_DEPTH_STENCIL_ATTACHMENT	0x821A
-#define PGL_FRAMEBUFFER_COMPLETE	0x8CD5
-#define PGL_DEPTH24_STENCIL8		0x88F0
-#define PGL_RGBA8					0x8058
-#define PGL_RGBA16F					0x881A
-#define PGL_HALF_FLOAT				0x140B
-#define PGL_MAX_SAMPLES				0x8D57
-#define PGL_SAMPLES					0x80A9
-#define PGL_MAX_RENDERBUFFER_SIZE	0x84E8
-#define PGL_FRAMEBUFFER_SRGB		0x8DB9
-#define PGL_TEXTURE_SRGB_DECODE		0x8A48
-#define PGL_SKIP_DECODE				0x8A4A
-#define PGL_SAMPLE_LOCATION			0x8E50		// = GL_SAMPLE_POSITION
-#define PGL_PROGRAMMABLE_LOCATIONS	0x9342		// GL_FRAMEBUFFER_PROGRAMMABLE_SAMPLE_LOCATIONS_ARB (_NV: the same value)
 
 #define POST_MAXLEVELS	8
 #define POST_KNEE		0.05f		// soft knee of the bloom threshold (display value): nothing below threshold - knee contributes
+#define POST_EMIS_BYTES	(256 * 1024)	// size of the emissive triangles' vertex stream
+#define POST_EMIS_VERTEX	((int) sizeof (vec3_t))	// bytes of one vertex: a position
+#define POST_EMIS_TRIS	(POST_EMIS_BYTES / (3 * POST_EMIS_VERTEX))	// the most triangles that fit in the stream
 
-static void		(APIENTRY *pglGenFramebuffers) (GLsizei, GLuint *);
-static void		(APIENTRY *pglDeleteFramebuffers) (GLsizei, const GLuint *);
-static void		(APIENTRY *pglBindFramebuffer) (GLenum, GLuint);
-static void		(APIENTRY *pglFramebufferTexture2D) (GLenum, GLenum, GLenum, GLuint, GLint);
-static void		(APIENTRY *pglFramebufferRenderbuffer) (GLenum, GLenum, GLenum, GLuint);
-static GLenum	(APIENTRY *pglCheckFramebufferStatus) (GLenum);
-static void		(APIENTRY *pglBlitFramebuffer) (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
-static void		(APIENTRY *pglGenRenderbuffers) (GLsizei, GLuint *);
-static void		(APIENTRY *pglDeleteRenderbuffers) (GLsizei, const GLuint *);
-static void		(APIENTRY *pglBindRenderbuffer) (GLenum, GLuint);
-static void		(APIENTRY *pglRenderbufferStorage) (GLenum, GLenum, GLsizei, GLsizei);
-static void		(APIENTRY *pglRenderbufferStorageMultisample) (GLenum, GLsizei, GLenum, GLsizei, GLsizei);
-static void		(APIENTRY *pglGetMultisamplefv) (GLenum, GLuint, GLfloat *);					// GL 3.2 (optional)
-static void		(APIENTRY *pglFramebufferParameteri) (GLenum, GLenum, GLint);				// GL 4.3 (optional)
-static void		(APIENTRY *pglFramebufferSampleLocationsfv) (GLenum, GLuint, GLsizei, const GLfloat *);	// ARB / NV_sample_locations (optional)
-
-static void POST_Unit (int unit, GLuint tex);
-static void POST_UnitsDone (void);
+static const glvattr_t		post_emis_attrs[] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
+static const glvformat_t	post_emis_format = { post_emis_attrs, 1, POST_EMIS_VERTEX };
 
 static cvar_t	*r_post, *r_post_frame, *r_post_resolve, *r_bloom, *r_bloom_strength, *r_bloom_threshold, *r_bloom_radius, *r_bloom_emissive;
 
@@ -74,40 +40,41 @@ static float	pv_post = 1, pv_frame = 0, pv_resolve = 1, pv_bloom = 1, pv_strengt
 
 static struct
 {
-	int		state;					// 0 not tried, 1 entry points found, -1 not available (said once)
-	int		failed;					// creation or a program failed: today's path until vid_restart (said once)
+	int		probed;					// the driver's limits and the sRGB decode test were read
+	int		failed;					// creation or a program failed: the view is drawn without post effects until vid_restart (said once)
 	int		ztrick_said;
-	int		half_float;				// RGBA16F bloom levels
 	int		skip_decode;			// EXT_texture_sRGB_decode: an sRGB texture can be read as its stored bytes
 	int		srgb;					// the scene is resolved gamma-correctly (sRGB storage, resolved with FRAMEBUFFER_SRGB)
 	int		located;				// the frame's sample locations were set to the window's (ARB / NV_sample_locations)
 	int		max_samples, max_rb;
 	// the scene (window-sized)
-	GLuint	fbo, rb_color, rb_depth;	// rb_color only when multisampled
-	GLuint	tex;					// the resolved (or directly drawn) scene, RGBA8, nearest
-	GLuint	rfbo;					// resolve target (multisampled only)
+	GLuint	fbo, rb_color, rb_depth;	// mode 1's frame; rb_color only when multisampled
+	gltarget_t	copy;				// the view as a texture: copied out of the window (mode 0), resolved out of fbo, or fbo's own
+										// colour when fbo is single-sampled
 	int		w, h, samples, resolve;
-	int		mode;					// 0: the view is drawn into the window and copied out (rfbo / tex); 1: drawn into fbo (r_post_frame)
+	int		mode;					// 0: the view is drawn into the window and copied out; 1: drawn into fbo (r_post_frame)
 	// bloom levels (view-sized)
-	GLuint	btex[POST_MAXLEVELS + 1], bfbo[POST_MAXLEVELS + 1];
-	int		bw[POST_MAXLEVELS + 1], bh[POST_MAXLEVELS + 1];
+	gltarget_t	level[POST_MAXLEVELS + 1];	// level[0] is not used
 	int		nlevels;				// levels allocated (1..POST_MAXLEVELS)
-	GLuint	rdepth, bdepth;			// the emissive source's depth: full size on rfbo, half on bfbo[1] (made when first needed)
-	int		emis_failed;
 	int		vw, vh;					// the view size they were made for
+	// the emissive source
+	GLuint	rdepth, bdepth;			// the scene's depth: full size on copy, half on level 1 (made when first needed)
+	int		emis_failed;
+	glbuf_t	emis_stream;			// the emissive surfaces' triangles (made at the first emissive frame)
+	int		emis_first, emis_verts;	// the triangles in it not drawn yet: the first vertex and how many vertices
 	// programs
 	int		prog_built, prog_ok;
 	glprog_t	pre, down, up, comp, compb, compa;
-	int		pre_src, pre_inv, pre_org, pre_thr;
-	int		down_src, down_inv;
-	int		up_src, up_inv, up_gain;
-	int		comp_scene, comp_inv;
-	int		compb_scene, compb_bloom, compb_inv, compb_view, compb_str;
-	int		compa_bloom, compa_view, compa_str;
+	int		pre_inv, pre_org, pre_thr;
+	int		down_inv;
+	int		up_inv, up_gain;
+	int		comp_inv;
+	int		compb_inv, compb_view, compb_str;
+	int		compa_view, compa_str;
 	glprog_t	emis;
-	int		emis_col, emis_fogon;
+	int		emis_col;
 	// this frame
-	int		active;					// the view is being drawn into fbo
+	int		active;					// this view gets post effects: it is copied out of the window, or drawn into fbo
 	int		bloom;					// and gets bloom
 	float	strength, threshold, radius, emissive;
 	int		vx, vy, vwid, vhei;		// the view rectangle in window pixels (GL: origin bottom left)
@@ -172,100 +139,38 @@ void POST_Register (void)
 GL objects
 =====================================================================================================================================
 */
-static int POST_Entry (void)
+// The driver's limits, and whether an sRGB texture can be read as its stored bytes, read once
+static void POST_Probe (void)
 {
-	if (post.state)
-		return post.state > 0;
-	post.state = -1;
-#define PLOAD(v, n)	(*(void **)&(v) = QGL_GetProcAddress (n))
-	// each group is fetched only when the version or the extension has it (a stub for an unknown name is not NULL; qgl.h)
-	pglGenFramebuffers = NULL;
-	if (GLC_Version (3, 0) || GLC_Extension ("GL_ARB_framebuffer_object"))
-	{
-		PLOAD (pglGenFramebuffers, "glGenFramebuffers");
-		PLOAD (pglDeleteFramebuffers, "glDeleteFramebuffers");
-		PLOAD (pglBindFramebuffer, "glBindFramebuffer");
-		PLOAD (pglFramebufferTexture2D, "glFramebufferTexture2D");
-		PLOAD (pglFramebufferRenderbuffer, "glFramebufferRenderbuffer");
-		PLOAD (pglCheckFramebufferStatus, "glCheckFramebufferStatus");
-		PLOAD (pglBlitFramebuffer, "glBlitFramebuffer");
-		PLOAD (pglGenRenderbuffers, "glGenRenderbuffers");
-		PLOAD (pglDeleteRenderbuffers, "glDeleteRenderbuffers");
-		PLOAD (pglBindRenderbuffer, "glBindRenderbuffer");
-		PLOAD (pglRenderbufferStorage, "glRenderbufferStorage");
-		PLOAD (pglRenderbufferStorageMultisample, "glRenderbufferStorageMultisample");
-	}
-	pglGetMultisamplefv = NULL;
-	if (GLC_Version (3, 2) || GLC_Extension ("GL_ARB_texture_multisample"))
-		PLOAD (pglGetMultisamplefv, "glGetMultisamplefv");
-	pglFramebufferParameteri = NULL;
-	if (GLC_Version (4, 3) || GLC_Extension ("GL_ARB_framebuffer_no_attachments"))
-		PLOAD (pglFramebufferParameteri, "glFramebufferParameteri");
-	pglFramebufferSampleLocationsfv = NULL;
-	if (GLC_Extension ("GL_ARB_sample_locations"))
-		PLOAD (pglFramebufferSampleLocationsfv, "glFramebufferSampleLocationsfvARB");
-	if (!pglFramebufferSampleLocationsfv && GLC_Extension ("GL_NV_sample_locations"))
-		PLOAD (pglFramebufferSampleLocationsfv, "glFramebufferSampleLocationsfvNV");
-#undef PLOAD
-	if (!pglGenFramebuffers || !pglDeleteFramebuffers || !pglBindFramebuffer || !pglFramebufferTexture2D || !pglFramebufferRenderbuffer
-		|| !pglCheckFramebufferStatus || !pglBlitFramebuffer || !pglGenRenderbuffers || !pglDeleteRenderbuffers || !pglBindRenderbuffer
-		|| !pglRenderbufferStorage || !pglRenderbufferStorageMultisample || !qglSelectTextureSGIS)
-	{
-		ri.Con_Printf (PRINT_ALL, "post effects: no framebuffer objects or no multitexture: bloom off, "
-			"the frame is drawn as before\n");
-		return 0;
-	}
-	{
-		GLint	v = 0;
+	GLint	v = 0;
 
-		while (qglGetError () != GL_NO_ERROR)
-			;
-		qglGetIntegerv (PGL_MAX_SAMPLES, &v);
-		post.max_samples = v > 0 ? v : 1;
-		v = 0;
-		qglGetIntegerv (PGL_MAX_RENDERBUFFER_SIZE, &v);
-		post.max_rb = v > 0 ? v : 4096;
-		while (qglGetError () != GL_NO_ERROR)
-			;
-	}
-	// EXT_texture_sRGB_decode: tried on a scratch texture (the extension string a 1999 game sees may be cut short by the driver)
-	{
-		GLuint	t = 0;
-		GLint	got = 0;
-
-		while (qglGetError () != GL_NO_ERROR)
-			;
-		qglGenTextures (1, &t);
-		POST_Unit (2, t);
-		qglTexParameteri (GL_TEXTURE_2D, PGL_TEXTURE_SRGB_DECODE, PGL_SKIP_DECODE);
-		qglGetTexParameteriv (GL_TEXTURE_2D, PGL_TEXTURE_SRGB_DECODE, &got);
-		post.skip_decode = qglGetError () == GL_NO_ERROR && got == PGL_SKIP_DECODE;
-		POST_UnitsDone ();
-		qglDeleteTextures (1, &t);
-	}
-	post.half_float = glcaps.version_major >= 3 || (GLC_Extension ("GL_ARB_texture_float")
-		&& GLC_Extension ("GL_ARB_half_float_pixel"));
-	if (!post.half_float)
-		ri.Con_Printf (PRINT_ALL, "post effects: no half-float textures: bloom levels are 8 bit (faint glow may band)\n");
-	post.state = 1;
-	return 1;
+	if (post.probed)
+		return;
+	post.probed = 1;
+	GLC_ClearErrors ();
+	qglGetIntegerv (GLC_MAX_SAMPLES, &v);
+	post.max_samples = v > 0 ? v : 1;
+	v = 0;
+	qglGetIntegerv (GLC_MAX_RENDERBUFFER_SIZE, &v);
+	post.max_rb = v > 0 ? v : 4096;
+	GLC_ClearErrors ();
+	post.skip_decode = GLC_Extension ("GL_EXT_texture_sRGB_decode");
 }
 
+// Binds the window first, so the binding cache does not keep the name of fbo, which is deleted here
 static void POST_FreeScene (void)
 {
+	GLT_Bind (GLC_FRAMEBUFFER, 0);
 	if (post.fbo)
-		pglDeleteFramebuffers (1, &post.fbo);
-	if (post.rfbo)
-		pglDeleteFramebuffers (1, &post.rfbo);
+		qglDeleteFramebuffers (1, &post.fbo);
 	if (post.rb_color)
-		pglDeleteRenderbuffers (1, &post.rb_color);
+		qglDeleteRenderbuffers (1, &post.rb_color);
 	if (post.rb_depth)
-		pglDeleteRenderbuffers (1, &post.rb_depth);
-	if (post.tex)
-		qglDeleteTextures (1, &post.tex);
+		qglDeleteRenderbuffers (1, &post.rb_depth);
+	GLT_Free (&post.copy);
 	if (post.rdepth)
-		pglDeleteRenderbuffers (1, &post.rdepth);
-	post.fbo = post.rfbo = post.rb_color = post.rb_depth = post.tex = post.rdepth = 0;
+		qglDeleteRenderbuffers (1, &post.rdepth);
+	post.fbo = post.rb_color = post.rb_depth = post.rdepth = 0;
 	post.w = post.h = post.samples = 0;
 }
 
@@ -274,165 +179,84 @@ static void POST_FreeLevels (void)
 	int		i;
 
 	for (i = 1; i <= POST_MAXLEVELS; i++)
-	{
-		if (post.bfbo[i])
-			pglDeleteFramebuffers (1, &post.bfbo[i]);
-		if (post.btex[i])
-			qglDeleteTextures (1, &post.btex[i]);
-		post.bfbo[i] = post.btex[i] = 0;
-		post.bw[i] = post.bh[i] = 0;
-	}
+		GLT_Free (&post.level[i]);
 	if (post.bdepth)
-		pglDeleteRenderbuffers (1, &post.bdepth);
+		qglDeleteRenderbuffers (1, &post.bdepth);
 	post.bdepth = 0;
 	post.nlevels = 0;
 	post.vw = post.vh = 0;
 }
 
-static void POST_TexParams (GLenum filter)
-{
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
-}
-
-// texture work on unit 2, outside the engine's two-unit cache (as gl_rovl.c's relief); back to the cached unit afterwards
-static void POST_Unit (int unit, GLuint tex)
-{
-	qglSelectTextureSGIS (GL_TEXTURE0_SGIS + unit);
-	qglBindTexture (GL_TEXTURE_2D, tex);
-}
-
-static void POST_UnitsDone (void)
-{
-	POST_Unit (3, 0);
-	POST_Unit (2, 0);
-	qglSelectTextureSGIS (gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS);
-}
-
 static int POST_Fail (const char *what, GLenum err)
 {
-	ri.Con_Printf (PRINT_ALL, "post effects: %s (GL error 0x%x): bloom off, the frame is drawn as before until vid_restart\n", what, err);
+	char	code[32] = "";
+
+	if (err != GL_NO_ERROR)
+		Com_sprintf (code, sizeof (code), " (GL error 0x%x)", err);
+	ri.Con_Printf (PRINT_ALL, "post effects: %s%s: bloom off, the frame is drawn as before until vid_restart\n", what, code);
 	post.failed = 1;
-	pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
-	POST_UnitsDone ();
 	POST_FreeScene ();
 	POST_FreeLevels ();
 	return 0;
 }
 
-// the window-sized scene frame, with the window's sample count
-static int POST_Scene (void)
+// The window's sample locations, read with the window bound, given to the frame: a renderbuffer's default pattern is the window's
+// mirrored in y (measured on an RTX 5070), so edges would be covered by other samples
+static void POST_SampleLocations (int samples)
 {
-	GLint	s = 0;
-	int		samples;
+	GLfloat	loc[64];
+	int		k;
+
+	if (!glcaps.sample_locations || samples > 32)
+		return;
+	GLT_Bind (GLC_FRAMEBUFFER, 0);
+	for (k = 0; k < samples; k++)
+		qglGetMultisamplefv (GLC_SAMPLE_POSITION, k, loc + 2 * k);
+	GLT_Bind (GLC_FRAMEBUFFER, post.fbo);
+	if (qglGetError () != GL_NO_ERROR)
+		return;
+	qglFramebufferParameteri (GLC_FRAMEBUFFER, GLC_FRAMEBUFFER_PROGRAMMABLE_SAMPLE_LOCATIONS, GL_TRUE);
+	qglFramebufferSampleLocationsfv (GLC_FRAMEBUFFER, 0, samples, loc);
+	post.located = qglGetError () == GL_NO_ERROR;
+}
+
+// The frame the view is drawn into with r_post_frame 1, with depth and stencil. Multisampled, it is resolved into copy;
+// single-sampled, copy's texture is its colour.
+static int POST_Frame (int samples)
+{
 	GLenum	err;
 
-	qglGetIntegerv (PGL_SAMPLES, &s);			// of the default framebuffer (bound): what gl_multisample really got
-	samples = s > 1 ? s : 0;
-	if (samples > post.max_samples)
-		samples = post.max_samples;
-	if (post.rfbo && post.w == vid.width && post.h == vid.height && post.samples == samples && post.mode == (int)pv_frame
-		&& (post.mode == 0 || post.resolve == (int)pv_resolve))
-		return 1;
-	POST_FreeScene ();
-	if (vid.width > post.max_rb || vid.height > post.max_rb)
-		return POST_Fail ("the window is larger than the largest framebuffer", 0);
-	if (pv_frame == 0)
-	{
-		// r_post_frame 0: the view stays in the window, drawn exactly as before; its rectangle is copied (resolved) into a texture
-		// for the bloom, and the glow is added onto the window
-		while (qglGetError () != GL_NO_ERROR)
-			;
-		qglGenTextures (1, &post.tex);
-		POST_Unit (2, post.tex);
-		qglTexImage2D (GL_TEXTURE_2D, 0, PGL_RGBA8, vid.width, vid.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-		POST_TexParams (GL_NEAREST);
-		POST_UnitsDone ();
-		pglGenFramebuffers (1, &post.rfbo);
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.rfbo);
-		pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.tex, 0);
-		if ((err = qglGetError ()) != GL_NO_ERROR)
-			return POST_Fail ("the copy of the view could not be made (out of memory?)", err);
-		if (pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
-			return POST_Fail ("the copy framebuffer is incomplete", 0);
-		pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
-		post.w = vid.width;
-		post.h = vid.height;
-		post.samples = samples;
-		post.mode = 0;
-		post.srgb = post.located = 0;
-		R_Printf (PRINT_DEVELOPER, "post effects: the view is drawn into the window (%d x %d%s) and copied out for the bloom, %.1f MB\n", post.w, post.h,
-			samples ? ", multisampled" : "", (double)post.w * post.h * 4 / (1024.0 * 1024.0));
-		return 1;
-	}
-	while (qglGetError () != GL_NO_ERROR)
-		;
-	qglGenTextures (1, &post.tex);
-	POST_Unit (2, post.tex);
-	// multisampled: stored as sRGB (written and blended as plain bytes: FRAMEBUFFER_SRGB stays off while the view is drawn) so the resolve can
-	// average in linear light, as the driver's resolve of the window does (NVIDIA's gamma-correct antialiasing, measured); read back
-	// as the stored bytes (sRGB decode skipped)
-	post.srgb = samples && post.skip_decode && pv_resolve == 1;
-	qglTexImage2D (GL_TEXTURE_2D, 0, post.srgb ? GLC_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-	POST_TexParams (GL_NEAREST);
 	if (post.srgb)
-		qglTexParameteri (GL_TEXTURE_2D, PGL_TEXTURE_SRGB_DECODE, PGL_SKIP_DECODE);
-	POST_UnitsDone ();
-	pglGenFramebuffers (1, &post.fbo);
-	pglGenRenderbuffers (1, &post.rb_depth);
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.fbo);
-	pglBindRenderbuffer (PGL_RENDERBUFFER, post.rb_depth);
+	{
+		GL_SelectUnit0 ();
+		GL_BindUnit (0, (int) post.copy.texture);
+		qglTexParameteri (GL_TEXTURE_2D, GLC_TEXTURE_SRGB_DECODE_EXT, GLC_SKIP_DECODE_EXT);
+	}
+	qglGenFramebuffers (1, &post.fbo);
+	qglGenRenderbuffers (1, &post.rb_depth);
+	GLT_Bind (GLC_FRAMEBUFFER, post.fbo);
+	qglBindRenderbuffer (GLC_RENDERBUFFER, post.rb_depth);
 	if (samples)
 	{
-		pglGenRenderbuffers (1, &post.rb_color);
-		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, PGL_DEPTH24_STENCIL8, vid.width, vid.height);
-		pglBindRenderbuffer (PGL_RENDERBUFFER, post.rb_color);
-		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, post.srgb ? GLC_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height);
-		pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, PGL_RENDERBUFFER, post.rb_color);
-		// the window's sample locations, read with the window bound, given to the frame: a renderbuffer's default pattern is the window's
-		// mirrored in y (measured on an RTX 5070), so edges would be covered by other samples
-		post.located = 0;
-		if (pglGetMultisamplefv && pglFramebufferParameteri && pglFramebufferSampleLocationsfv && samples <= 32)
-		{
-			GLfloat	loc[64];
-			int		k;
-
-			pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
-			for (k = 0; k < samples; k++)
-				pglGetMultisamplefv (PGL_SAMPLE_LOCATION, k, loc + 2 * k);
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.fbo);
-			if (qglGetError () == GL_NO_ERROR)
-			{
-				pglFramebufferParameteri (PGL_FRAMEBUFFER, PGL_PROGRAMMABLE_LOCATIONS, GL_TRUE);
-				pglFramebufferSampleLocationsfv (PGL_FRAMEBUFFER, 0, samples, loc);
-				post.located = qglGetError () == GL_NO_ERROR;
-			}
-		}
+		qglGenRenderbuffers (1, &post.rb_color);
+		qglRenderbufferStorageMultisample (GLC_RENDERBUFFER, samples, GLC_DEPTH24_STENCIL8, post.w, post.h);
+		qglBindRenderbuffer (GLC_RENDERBUFFER, post.rb_color);
+		qglRenderbufferStorageMultisample (GLC_RENDERBUFFER, samples, post.srgb ? GLC_SRGB8_ALPHA8 : GLC_RGBA8, post.w, post.h);
+		qglFramebufferRenderbuffer (GLC_FRAMEBUFFER, GLC_COLOR_ATTACHMENT0, GLC_RENDERBUFFER, post.rb_color);
+		POST_SampleLocations (samples);
 	}
 	else
 	{
-		pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, vid.width, vid.height);
-		pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.tex, 0);
+		qglRenderbufferStorage (GLC_RENDERBUFFER, GLC_DEPTH24_STENCIL8, post.w, post.h);
+		qglFramebufferTexture2D (GLC_FRAMEBUFFER, GLC_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.copy.texture, 0);
 	}
-	pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_STENCIL_ATTACHMENT, PGL_RENDERBUFFER, post.rb_depth);
-	pglBindRenderbuffer (PGL_RENDERBUFFER, 0);
+	qglFramebufferRenderbuffer (GLC_FRAMEBUFFER, GLC_DEPTH_STENCIL_ATTACHMENT, GLC_RENDERBUFFER, post.rb_depth);
+	qglBindRenderbuffer (GLC_RENDERBUFFER, 0);
 	if ((err = qglGetError ()) != GL_NO_ERROR)
-		return POST_Fail ("the offscreen frame could not be made (out of memory?)", err);
-	if (pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
+		return POST_Fail ("the offscreen frame could not be made", err);
+	if (qglCheckFramebufferStatus (GLC_FRAMEBUFFER) != GLC_FRAMEBUFFER_COMPLETE)
 		return POST_Fail ("the offscreen frame is incomplete", 0);
-	// the resolve target (multisampled), or the frame itself again (single-sampled: tex is its colour; rfbo then only marks "made")
-	pglGenFramebuffers (1, &post.rfbo);
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.rfbo);
-	pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.tex, 0);
-	if (pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
-		return POST_Fail ("the resolve framebuffer is incomplete", 0);
-	pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
-	post.w = vid.width;
-	post.h = vid.height;
-	post.samples = samples;
-	post.mode = 1;
+	GLT_Bind (GLC_FRAMEBUFFER, 0);
 	post.resolve = (int)pv_resolve;
 	R_Printf (PRINT_DEVELOPER, "post effects: offscreen frame %d x %d, %s, %.1f MB\n", post.w, post.h,
 		samples ? (post.srgb ? (post.located ? "multisampled as the window (its sample locations), resolved in linear light (gamma-correct)"
@@ -443,17 +267,51 @@ static int POST_Scene (void)
 	return 1;
 }
 
+// The window-sized copy of the view, and with r_post_frame 1 the frame it is drawn into, with the window's sample count
+static int POST_Scene (void)
+{
+	GLint	s = 0;
+	int		samples;
+
+	POST_Probe ();
+	qglGetIntegerv (GLC_SAMPLES, &s);			// of the default framebuffer (bound): what gl_multisample really got
+	samples = s > 1 ? s : 0;
+	if (samples > post.max_samples)
+		samples = post.max_samples;
+	if (post.copy.fbo && post.w == vid.width && post.h == vid.height && post.samples == samples && post.mode == (int)pv_frame
+		&& (post.mode == 0 || post.resolve == (int)pv_resolve))
+		return 1;
+	POST_FreeScene ();
+	if (vid.width > post.max_rb || vid.height > post.max_rb)
+		return POST_Fail ("the window is larger than the largest framebuffer", 0);
+	// a multisampled frame is stored as sRGB (written and blended as plain bytes: FRAMEBUFFER_SRGB stays off while the view is drawn)
+	// so the resolve can average in linear light, as the driver's resolve of the window does (NVIDIA's gamma-correct antialiasing,
+	// measured); read back as the stored bytes (sRGB decode skipped)
+	post.srgb = pv_frame == 1 && samples && post.skip_decode && pv_resolve == 1;
+	post.located = 0;
+	if (!GLT_Make (&post.copy, vid.width, vid.height, post.srgb ? GLC_SRGB8_ALPHA8 : GLC_RGBA8, GL_NEAREST))
+		return POST_Fail ("the copy of the view could not be made", 0);
+	post.w = vid.width;
+	post.h = vid.height;
+	post.samples = samples;
+	post.mode = (int)pv_frame;
+	if (post.mode == 1)
+		return POST_Frame (samples);
+	// r_post_frame 0: the view stays in the window, drawn as it is without post effects; its rectangle is copied (resolved) into the copy for
+	// the bloom, and the glow is added onto the window
+	R_Printf (PRINT_DEVELOPER, "post effects: the view is drawn into the window (%d x %d%s) and copied out for the bloom, %.1f MB\n", post.w, post.h,
+		samples ? ", multisampled" : "", (double)post.w * post.h * 4 / (1024.0 * 1024.0));
+	return 1;
+}
+
 // the bloom levels for a view of vw x vh: level 1 is half size, each next one half again, as many as POST_MAXLEVELS allows down to 2 pixels
 static int POST_Levels (int vw, int vh)
 {
 	int		i, w, h;
-	GLenum	err;
 
 	if (post.nlevels && post.vw == vw && post.vh == vh)
 		return 1;
 	POST_FreeLevels ();
-	while (qglGetError () != GL_NO_ERROR)
-		;
 	w = vw;
 	h = vh;
 	for (i = 1; i <= POST_MAXLEVELS; i++)
@@ -462,26 +320,10 @@ static int POST_Levels (int vw, int vh)
 		h /= 2;
 		if (w < 2 || h < 2)
 			break;
-		post.bw[i] = w;
-		post.bh[i] = h;
-		qglGenTextures (1, &post.btex[i]);
-		POST_Unit (2, post.btex[i]);
-		if (post.half_float)
-			qglTexImage2D (GL_TEXTURE_2D, 0, PGL_RGBA16F, w, h, 0, GL_RGBA, PGL_HALF_FLOAT, NULL);
-		else
-			qglTexImage2D (GL_TEXTURE_2D, 0, PGL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-		POST_TexParams (GL_LINEAR);
-		pglGenFramebuffers (1, &post.bfbo[i]);
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[i]);
-		pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.btex[i], 0);
-		if (pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
-			return POST_Fail ("a bloom level framebuffer is incomplete", 0);
+		if (!GLT_Make (&post.level[i], w, h, GLC_RGBA16F, GL_LINEAR))
+			return POST_Fail ("the bloom levels could not be made", 0);
 		post.nlevels = i;
 	}
-	POST_UnitsDone ();
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.active ? post.fbo : 0);
-	if ((err = qglGetError ()) != GL_NO_ERROR)
-		return POST_Fail ("the bloom levels could not be made", err);
 	if (!post.nlevels)
 		return 0;
 	post.vw = vw;
@@ -491,7 +333,9 @@ static int POST_Levels (int vw, int vh)
 
 /*
 =====================================================================================================================================
-Programs (GLSL 1.20, shaders/post*.glsl). Every pass draws one quad in clip space (no matrices); texel addresses come from gl_FragCoord.
+Programs (GLSL 3.30, after the layer's prelude; shaders/post*.glsl). The passes draw the full-screen triangles in clip space (no matrices), reading
+their source on unit 2 (s_tex2) and the bloom on unit 3 (s_tex3); texel addresses come from gl_FragCoord. The emissive one draws
+the overlay's surfaces in the view.
 =====================================================================================================================================
 */
 
@@ -500,55 +344,32 @@ static int POST_Programs (void)
 	if (post.prog_built)
 		return post.prog_ok;
 	post.prog_built = 1;
-	post.prog_ok = GLP_Build (&post.pre, "post_bloom_prefilter", glsl_post_vert, glsl_post_bloom_prefilter_frag, NULL, NULL, 0)
-		&& GLP_Build (&post.down, "post_bloom_down", glsl_post_vert, glsl_post_bloom_down_frag, NULL, NULL, 0)
-		&& GLP_Build (&post.up, "post_bloom_up", glsl_post_vert, glsl_post_bloom_up_frag, NULL, NULL, 0)
-		&& GLP_Build (&post.comp, "post_composite", glsl_post_vert, glsl_post_composite_frag, NULL, NULL, 0)
-		&& GLP_Build (&post.compb, "post_composite_bloom", glsl_post_vert, glsl_post_composite_frag, "#define BLOOM\n", NULL, 0)
-		&& GLP_Build (&post.compa, "post_bloom_add", glsl_post_vert, glsl_post_composite_frag, "#define ADD\n", NULL, 0)
-		&& GLP_Build (&post.emis, "post_bloom_emissive", glsl_post_bloom_emissive_vert, glsl_post_bloom_emissive_frag, NULL, NULL, 0);
+	post.prog_ok = GLP_Build330 (&post.pre, "post_bloom_prefilter", glsl_post_vert, glsl_post_bloom_prefilter_frag, NULL)
+		&& GLP_Build330 (&post.down, "post_bloom_down", glsl_post_vert, glsl_post_bloom_down_frag, NULL)
+		&& GLP_Build330 (&post.up, "post_bloom_up", glsl_post_vert, glsl_post_bloom_up_frag, NULL)
+		&& GLP_Build330 (&post.comp, "post_composite", glsl_post_vert, glsl_post_composite_frag, NULL)
+		&& GLP_Build330 (&post.compb, "post_composite_bloom", glsl_post_vert, glsl_post_composite_frag, "#define BLOOM\n")
+		&& GLP_Build330 (&post.compa, "post_bloom_add", glsl_post_vert, glsl_post_composite_frag, "#define ADD\n")
+		&& GLP_Build330 (&post.emis, "post_bloom_emissive", glsl_post_bloom_emissive_vert, glsl_post_bloom_emissive_frag, NULL);
 	if (!post.prog_ok)
 	{
 		ri.Con_Printf (PRINT_ALL, "post effects: a post program did not build (the log is above): bloom off, the frame is drawn as before\n");
 		return 0;
 	}
-	post.pre_src = GLP_Uniform (&post.pre, "u_src");
 	post.pre_inv = GLP_Uniform (&post.pre, "u_inv");
 	post.pre_org = GLP_Uniform (&post.pre, "u_org");
 	post.pre_thr = GLP_Uniform (&post.pre, "u_thr");
-	post.down_src = GLP_Uniform (&post.down, "u_src");
 	post.down_inv = GLP_Uniform (&post.down, "u_inv");
-	post.up_src = GLP_Uniform (&post.up, "u_src");
 	post.up_inv = GLP_Uniform (&post.up, "u_inv");
 	post.up_gain = GLP_Uniform (&post.up, "u_gain");
-	post.comp_scene = GLP_Uniform (&post.comp, "u_scene");
 	post.comp_inv = GLP_Uniform (&post.comp, "u_inv");
-	post.compb_scene = GLP_Uniform (&post.compb, "u_scene");
-	post.compb_bloom = GLP_Uniform (&post.compb, "u_bloom");
 	post.compb_inv = GLP_Uniform (&post.compb, "u_inv");
 	post.compb_view = GLP_Uniform (&post.compb, "u_view");
 	post.compb_str = GLP_Uniform (&post.compb, "u_str");
-	post.compa_bloom = GLP_Uniform (&post.compa, "u_bloom");
 	post.compa_view = GLP_Uniform (&post.compa, "u_view");
 	post.compa_str = GLP_Uniform (&post.compa, "u_str");
 	post.emis_col = GLP_Uniform (&post.emis, "u_col");
-	post.emis_fogon = GLP_Uniform (&post.emis, "u_fogon");
 	return 1;
-}
-
-static void POST_FullQuad (void)
-{
-	// clip space, so it covers the viewport whatever the matrices; texture (0,0) is the bottom left
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (0, 0);
-	qglVertex2f (-1, -1);
-	qglTexCoord2f (1, 0);
-	qglVertex2f (1, -1);
-	qglTexCoord2f (1, 1);
-	qglVertex2f (1, 1);
-	qglTexCoord2f (0, 1);
-	qglVertex2f (-1, 1);
-	qglEnd ();
 }
 
 /*
@@ -557,16 +378,92 @@ The frame
 =====================================================================================================================================
 */
 
-static float	post_emis_scale;
+// draws the emissive triangles streamed since the last draw
+static void POST_EmisDraw (void)
+{
+	if (!post.emis_verts)
+		return;
+	GLB_StreamCommit (&post.emis_stream);
+	GLV_SetStream (&post_emis_format, &post.emis_stream, 0);
+	GLV_Draw (GL_TRIANGLES, post.emis_verts, 0, NULL, post.emis_first);
+	post.emis_verts = 0;
+}
 
+// Sets the glow of the material whose polygons follow, after drawing the triangles streamed for the one before it
 static void POST_EmisColor (const float *rgb)
 {
 	float	c[3];
 
-	c[0] = rgb[0] * post_emis_scale;
-	c[1] = rgb[1] * post_emis_scale;
-	c[2] = rgb[2] * post_emis_scale;
+	POST_EmisDraw ();
+	c[0] = rgb[0] * post.emissive;
+	c[1] = rgb[1] * post.emissive;
+	c[2] = rgb[2] * post.emissive;
 	GLP_Set3fv (&post.emis, post.emis_col, c);
+}
+
+// Adds the polygon to the stream as the triangles (0, i, i + 1). Triangles waiting in the stream are drawn before it
+// starts again at its beginning; a polygon larger than the stream goes in several pieces.
+static void POST_EmisPolygon (const glpoly_t *p)
+{
+	int		first, left, n, k, offset, bytes;
+	float	*v;
+
+	for (first = 1, left = p->numverts - 2; left > 0; first += n, left -= n)
+	{
+		n = left < POST_EMIS_TRIS ? left : POST_EMIS_TRIS;
+		bytes = n * 3 * POST_EMIS_VERTEX;
+		if (post.emis_stream.head + bytes > post.emis_stream.size)
+			POST_EmisDraw ();
+		v = (float *) GLB_StreamAlloc (&post.emis_stream, bytes, POST_EMIS_VERTEX, &offset);
+		if (!v)
+			return;
+		if (!post.emis_verts)
+			post.emis_first = offset / POST_EMIS_VERTEX;
+		for (k = first; k < first + n; k++, v += 3 * 3)
+		{
+			memcpy (v, p->verts[0], POST_EMIS_VERTEX);
+			memcpy (v + 3, p->verts[k], POST_EMIS_VERTEX);
+			memcpy (v + 6, p->verts[k + 1], POST_EMIS_VERTEX);
+		}
+		post.emis_verts += n * 3;
+	}
+}
+
+// Makes the emissive pass's vertex stream and depth buffers (full size on copy, half size on level 1) if they are missing.
+// On failure prints one line, turns the emissive glow off and returns false.
+static qboolean POST_EmisMake (void)
+{
+	GLenum	err;
+
+	if (!post.emis_stream.id)
+		GLB_CreateStream (&post.emis_stream, GLC_ARRAY_BUFFER, POST_EMIS_BYTES);
+	if (post.rdepth && post.bdepth)
+		return true;
+	GLC_ClearErrors ();
+	if (!post.rdepth)
+	{
+		qglGenRenderbuffers (1, &post.rdepth);
+		qglBindRenderbuffer (GLC_RENDERBUFFER, post.rdepth);
+		qglRenderbufferStorage (GLC_RENDERBUFFER, GLC_DEPTH24_STENCIL8, post.w, post.h);
+		GLT_Bind (GLC_FRAMEBUFFER, post.copy.fbo);
+		qglFramebufferRenderbuffer (GLC_FRAMEBUFFER, GLC_DEPTH_ATTACHMENT, GLC_RENDERBUFFER, post.rdepth);
+	}
+	if (!post.bdepth)
+	{
+		qglGenRenderbuffers (1, &post.bdepth);
+		qglBindRenderbuffer (GLC_RENDERBUFFER, post.bdepth);
+		qglRenderbufferStorage (GLC_RENDERBUFFER, GLC_DEPTH24_STENCIL8, post.level[1].width, post.level[1].height);
+		GLT_Bind (GLC_FRAMEBUFFER, post.level[1].fbo);
+		qglFramebufferRenderbuffer (GLC_FRAMEBUFFER, GLC_DEPTH_ATTACHMENT, GLC_RENDERBUFFER, post.bdepth);
+	}
+	qglBindRenderbuffer (GLC_RENDERBUFFER, 0);
+	err = qglGetError ();
+	if (err == GL_NO_ERROR && qglCheckFramebufferStatus (GLC_FRAMEBUFFER) == GLC_FRAMEBUFFER_COMPLETE)
+		return true;
+	ri.Con_Printf (PRINT_ALL, "post effects: the emissive glow's depth could not be made%s: bulbs glow by their display value only\n",
+		err != GL_NO_ERROR ? va (" (GL error 0x%x)", err) : "");
+	post.emis_failed = 1;
+	return false;
 }
 
 /*
@@ -580,55 +477,25 @@ static void POST_Emissive (GLuint src)
 	GLboolean	dm = GL_TRUE;
 	int		x0 = post.vx, y0 = post.vy;
 
-	if (post.emissive <= 0 || post.emis_failed)
+	if (post.emissive <= 0 || post.emis_failed || !POST_EmisMake ())
 		return;
-	if (!post.rdepth || !post.bdepth)
-	{
-		while (qglGetError () != GL_NO_ERROR)
-			;
-		if (!post.rdepth)
-		{
-			pglGenRenderbuffers (1, &post.rdepth);
-			pglBindRenderbuffer (PGL_RENDERBUFFER, post.rdepth);
-			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, post.w, post.h);
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.rfbo);
-			pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_ATTACHMENT, PGL_RENDERBUFFER, post.rdepth);
-		}
-		if (!post.bdepth)
-		{
-			pglGenRenderbuffers (1, &post.bdepth);
-			pglBindRenderbuffer (PGL_RENDERBUFFER, post.bdepth);
-			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, post.bw[1], post.bh[1]);
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
-			pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_ATTACHMENT, PGL_RENDERBUFFER, post.bdepth);
-		}
-		pglBindRenderbuffer (PGL_RENDERBUFFER, 0);
-		err = qglGetError ();
-		if (err != GL_NO_ERROR || pglCheckFramebufferStatus (PGL_FRAMEBUFFER) != PGL_FRAMEBUFFER_COMPLETE)
-		{
-			ri.Con_Printf (PRINT_ALL, "post effects: the emissive glow's depth could not be made (GL error 0x%x): bulbs glow by their display value only\n", err);
-			post.emis_failed = 1;
-			return;
-		}
-	}
-	while (qglGetError () != GL_NO_ERROR)
-		;
-	pglBindFramebuffer (PGL_READ_FRAMEBUFFER, src);
-	pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.rfbo);
-	pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-	pglBindFramebuffer (PGL_READ_FRAMEBUFFER, post.rfbo);
-	pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.bfbo[1]);
-	pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, 0, 0, post.bw[1], post.bh[1], GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-	if ((err = qglGetError ()) != GL_NO_ERROR)
+	GLC_ClearErrors ();
+	GLT_Bind (GLC_READ_FRAMEBUFFER, src);
+	GLT_Bind (GLC_DRAW_FRAMEBUFFER, post.copy.fbo);
+	qglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+	GLT_Bind (GLC_READ_FRAMEBUFFER, post.copy.fbo);
+	GLT_Bind (GLC_DRAW_FRAMEBUFFER, post.level[1].fbo);
+	qglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, 0, 0, post.level[1].width, post.level[1].height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+	err = qglGetError ();
+	GLT_Bind (GLC_FRAMEBUFFER, post.level[1].fbo);
+	if (err != GL_NO_ERROR)
 	{
 		ri.Con_Printf (PRINT_ALL, "post effects: the scene's depth could not be copied (GL error 0x%x): bulbs glow by their display value only\n", err);
 		post.emis_failed = 1;
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
 		return;
 	}
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
 	R_SetupGL (r_farplane);					// the view's projection and modelview (R_Flash left 2D ones); its viewport is replaced
-	qglViewport (0, 0, post.bw[1], post.bh[1]);
+	GLF_SetViewport (0, 0, post.level[1].width, post.level[1].height);
 	qglGetBooleanv (GL_DEPTH_WRITEMASK, &dm);
 	qglDisable (GL_CULL_FACE);
 	qglEnable (GL_DEPTH_TEST);
@@ -639,14 +506,12 @@ static void POST_Emissive (GLuint src)
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_ONE, GL_ONE);
 	GLP_Use (&post.emis);
-	GLP_Set1f (&post.emis, post.emis_fogon, GLS_FogOn () ? 1.0f : 0.0f);
-	post_emis_scale = post.emissive;
-	OVL_DrawEmissive (POST_EmisColor);
+	OVL_DrawEmissive (POST_EmisColor, POST_EmisPolygon);
+	POST_EmisDraw ();
 	qglDisable (GL_BLEND);
 	qglDisable (GL_POLYGON_OFFSET_FILL);
 	qglDepthMask (dm);
 	qglDisable (GL_DEPTH_TEST);
-	qglMatrixMode (GL_MODELVIEW);
 }
 
 // what this frame's bloom is: r_bloom 2 the cvars, 1 the map's overlay (asset.extras.kingpin.bloom), 0 none
@@ -685,7 +550,8 @@ unsigned int POST_SceneFramebuffer (void)
 }
 
 /*
-POST_Begin (R_RenderView, before anything of the view is drawn): decides whether this view goes through the offscreen frame and binds it.
+POST_Begin (R_RenderView, before anything of the view is drawn): decides whether this view gets post effects and, with r_post_frame 1,
+binds the offscreen frame it is drawn into.
 */
 void POST_Begin (void)
 {
@@ -713,7 +579,7 @@ void POST_Begin (void)
 		post.bloom = 0;
 		return;
 	}
-	if (!POST_Entry () || !POST_Programs () || !POST_Scene ())
+	if (!POST_Programs () || !POST_Scene ())
 	{
 		post.bloom = 0;
 		return;
@@ -736,7 +602,7 @@ void POST_Begin (void)
 	post.active = 1;
 	if (post.mode == 0)
 		return;					// the window stays the target
-	pglBindFramebuffer (PGL_FRAMEBUFFER, post.fbo);
+	GLT_Bind (GLC_FRAMEBUFFER, post.fbo);
 	// the window got R_Clear in R_BeginFrame (gl_ztrick is off here): the same for this frame
 	{
 		GLboolean	dm = GL_TRUE;
@@ -750,121 +616,122 @@ void POST_Begin (void)
 	}
 }
 
-/*
-POST_End (R_RenderView, after R_Flash): resolve, bloom, and the composite into the window's view rectangle. Leaves the window bound, no program, the
-blend function as it found it; R_SetGL2D follows.
-*/
-void POST_End (void)
+// The view's rectangle copied out of the window, or resolved out of the multisampled frame; a single-sampled frame was drawn into
+// the copy itself
+static void POST_CopyView (void)
+{
+	if (post.mode == 1 && !post.samples)
+		return;
+	GLQ_Flush ();		// queued quads belong to the view, drawn before FRAMEBUFFER_SRGB changes how colours are written
+	if (post.srgb)
+		qglEnable (GLC_FRAMEBUFFER_SRGB);
+	GLT_Copy (post.mode == 0 ? 0 : post.fbo, post.copy.fbo, post.vx, post.vy, post.vwid, post.vhei);
+	if (post.srgb)
+		qglDisable (GLC_FRAMEBUFFER_SRGB);
+}
+
+// The number of bloom levels the glow's reach uses (1 to nlevels) and the weight of the deepest one
+static int POST_BloomDepth (float *deepest_weight)
+{
+	float	reach = post.radius * 0.01f * post.vhei, lv;
+	int		n;
+
+	// reach is the glow's reach in pixels; it uses log2 (reach) - 1 levels, and the part past a whole number is the deepest
+	// level's weight
+	lv = (float)(log (reach > 2 ? reach : 2) / log (2.0)) - 1;
+	if (lv < 1)
+		lv = 1;
+	if (lv > post.nlevels)
+		lv = (float)post.nlevels;
+	n = (int)ceil (lv);
+	*deepest_weight = lv - (n - 1);		// 1 when lv is a whole number
+	return n;
+}
+
+// Fills level 1 with the glow: the thresholded view and the emissive surfaces, spread down n levels and added back up,
+// the deepest level times deepest_weight. inv is 1 / the copy's size.
+static void POST_BloomChain (int n, float deepest_weight, const float *inv)
+{
+	float	v4[4];
+	int		i;
+
+	// 1: the prefilter, scene -> level 1
+	GLT_Bind (GLC_FRAMEBUFFER, post.level[1].fbo);
+	GLF_SetViewport (0, 0, post.level[1].width, post.level[1].height);
+	GLP_Use (&post.pre);
+	GLP_Set2fv (&post.pre, post.pre_inv, inv);
+	v4[0] = (float)post.vx;
+	v4[1] = (float)post.vy;
+	GLP_Set2fv (&post.pre, post.pre_org, v4);
+	v4[0] = post.threshold;
+	v4[1] = POST_KNEE;
+	GLP_Set2fv (&post.pre, post.pre_thr, v4);
+	GL_BindUnit (2, (int) post.copy.texture);
+	GLT_DrawFullScreen ();
+	POST_Emissive (post.mode == 1 ? post.fbo : 0);
+
+	// 2: down the chain
+	GLP_Use (&post.down);
+	for (i = 1; i < n; i++)
+	{
+		GLT_Bind (GLC_FRAMEBUFFER, post.level[i + 1].fbo);
+		GLF_SetViewport (0, 0, post.level[i + 1].width, post.level[i + 1].height);
+		v4[0] = 1.0f / post.level[i].width;
+		v4[1] = 1.0f / post.level[i].height;
+		GLP_Set2fv (&post.down, post.down_inv, v4);
+		GL_BindUnit (2, (int) post.level[i].texture);
+		GLT_DrawFullScreen ();
+	}
+
+	// 3: up the chain, each level added onto the one above (the deepest with its fractional weight)
+	if (n == 1)
+		return;
+	qglEnable (GL_BLEND);
+	qglBlendFunc (GL_ONE, GL_ONE);
+	GLP_Use (&post.up);
+	for (i = n - 1; i >= 1; i--)
+	{
+		GLT_Bind (GLC_FRAMEBUFFER, post.level[i].fbo);
+		GLF_SetViewport (0, 0, post.level[i].width, post.level[i].height);
+		v4[0] = 1.0f / post.level[i + 1].width;
+		v4[1] = 1.0f / post.level[i + 1].height;
+		GLP_Set2fv (&post.up, post.up_inv, v4);
+		GLP_Set1f (&post.up, post.up_gain, i == n - 1 ? deepest_weight : 1.0f);
+		GL_BindUnit (2, (int) post.level[i + 1].texture);
+		GLT_DrawFullScreen ();
+	}
+	qglDisable (GL_BLEND);
+}
+
+// resolve, bloom, and the composite into the window's view rectangle. Leaves the window bound, no program, texture unit 0 active,
+// the blend function as it found it
+static void POST_Composite (void)
 {
 	GLenum	sb, db;
 	float	inv[2], v4[4];
-	int		i, n, x0, y0;
-	float	reach, lv, frac, wsum = 1;
+	int		n, x0, y0;
+	float	deepest_weight, wsum = 1;
 
 	if (!post.active)
 		return;
 	post.active = 0;
 	x0 = post.vx;
 	y0 = post.vy;
-	if (post.mode == 0)
-	{
-		// the view's rectangle out of the window (resolved when the window is multisampled)
-		pglBindFramebuffer (PGL_READ_FRAMEBUFFER, 0);
-		pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.rfbo);
-		pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-	}
-	else if (post.samples)
-	{
-		pglBindFramebuffer (PGL_READ_FRAMEBUFFER, post.fbo);
-		pglBindFramebuffer (PGL_DRAW_FRAMEBUFFER, post.rfbo);
-		if (post.srgb)
-			qglEnable (PGL_FRAMEBUFFER_SRGB);
-		pglBlitFramebuffer (x0, y0, x0 + post.vwid, y0 + post.vhei, x0, y0, x0 + post.vwid, y0 + post.vhei, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		if (post.srgb)
-			qglDisable (PGL_FRAMEBUFFER_SRGB);
-	}
+	POST_CopyView ();
 	GLS_BlendFunc (&sb, &db);
-	qglDisable (GL_DEPTH_TEST);
-	qglDisable (GL_CULL_FACE);
-	qglDisable (GL_BLEND);
-	qglDisable (GL_ALPHA_TEST);
-	qglDisable (GL_SCISSOR_TEST);
-	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	GLT_PlainState ();
 	inv[0] = 1.0f / post.w;
 	inv[1] = 1.0f / post.h;
-
 	if (post.bloom)
 	{
-		// levels used: the reach in pixels of the view height, N = log2 (reach) - 1, the deepest weighted by the fraction
-		reach = post.radius * 0.01f * post.vhei;
-		lv = (float)(log (reach > 2 ? reach : 2) / log (2.0)) - 1;
-		if (lv < 1)
-			lv = 1;
-		if (lv > post.nlevels)
-			lv = (float)post.nlevels;
-		n = (int)ceil (lv);
-		frac = lv - (n - 1);			// weight of level n (1 when lv is a whole number)
-		if (n < 1)
-			n = 1;
-		wsum = (n - 1) + frac;
-		if (n == 1)
-			wsum = 1;
-
-		// 1: the prefilter, scene -> level 1
-		pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
-		qglViewport (0, 0, post.bw[1], post.bh[1]);
-		GLP_Use (&post.pre);
-		GLP_Set1i (&post.pre, post.pre_src, 2);
-		GLP_Set1fv (&post.pre, post.pre_inv, 2, inv);
-		v4[0] = (float)x0;
-		v4[1] = (float)y0;
-		GLP_Set1fv (&post.pre, post.pre_org, 2, v4);
-		v4[0] = post.threshold;
-		v4[1] = POST_KNEE;
-		GLP_Set1fv (&post.pre, post.pre_thr, 2, v4);
-		POST_Unit (2, post.tex);
-		POST_FullQuad ();
-		POST_Emissive (post.mode == 1 ? post.fbo : 0);
-
-		// 2: down the chain
-		GLP_Use (&post.down);
-		GLP_Set1i (&post.down, post.down_src, 2);
-		for (i = 1; i < n; i++)
-		{
-			pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[i + 1]);
-			qglViewport (0, 0, post.bw[i + 1], post.bh[i + 1]);
-			v4[0] = 1.0f / post.bw[i];
-			v4[1] = 1.0f / post.bh[i];
-			GLP_Set1fv (&post.down, post.down_inv, 2, v4);
-			POST_Unit (2, post.btex[i]);
-			POST_FullQuad ();
-		}
-
-		// 3: up the chain, each level added onto the one above (the deepest with its fractional weight)
-		if (n > 1)
-		{
-			qglEnable (GL_BLEND);
-			qglBlendFunc (GL_ONE, GL_ONE);
-			GLP_Use (&post.up);
-			GLP_Set1i (&post.up, post.up_src, 2);
-			for (i = n - 1; i >= 1; i--)
-			{
-				pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[i]);
-				qglViewport (0, 0, post.bw[i], post.bh[i]);
-				v4[0] = 1.0f / post.bw[i + 1];
-				v4[1] = 1.0f / post.bh[i + 1];
-				GLP_Set1fv (&post.up, post.up_inv, 2, v4);
-				GLP_Set1f (&post.up, post.up_gain, i == n - 1 ? frac : 1.0f);
-				POST_Unit (2, post.btex[i + 1]);
-				POST_FullQuad ();
-			}
-			qglDisable (GL_BLEND);
-		}
+		n = POST_BloomDepth (&deepest_weight);
+		wsum = (n - 1) + deepest_weight;
+		POST_BloomChain (n, deepest_weight, inv);
 	}
 
-	// 4: the composite into the window's view rectangle
-	pglBindFramebuffer (PGL_FRAMEBUFFER, 0);
-	qglViewport (x0, y0, post.vwid, post.vhei);
+	// the composite into the window's view rectangle
+	GLT_Bind (GLC_FRAMEBUFFER, 0);
+	GLF_SetViewport (x0, y0, post.vwid, post.vhei);
 	v4[0] = (float)x0;
 	v4[1] = (float)y0;
 	v4[2] = 1.0f / post.vwid;
@@ -877,50 +744,74 @@ void POST_End (void)
 			qglEnable (GL_BLEND);
 			qglBlendFunc (GL_ONE, GL_ONE);
 			GLP_Use (&post.compa);
-			GLP_Set1i (&post.compa, post.compa_bloom, 3);
 			GLP_Set4fv (&post.compa, post.compa_view, v4);
 			GLP_Set1f (&post.compa, post.compa_str, post.strength / wsum);
-			POST_Unit (3, post.btex[1]);
-			POST_FullQuad ();
+			GL_BindUnit (3, (int) post.level[1].texture);
+			GLT_DrawFullScreen ();
 			qglDisable (GL_BLEND);
 		}
 	}
 	else if (post.bloom)
 	{
 		GLP_Use (&post.compb);
-		GLP_Set1i (&post.compb, post.compb_scene, 2);
-		GLP_Set1i (&post.compb, post.compb_bloom, 3);
-		GLP_Set1fv (&post.compb, post.compb_inv, 2, inv);
+		GLP_Set2fv (&post.compb, post.compb_inv, inv);
 		GLP_Set4fv (&post.compb, post.compb_view, v4);
 		GLP_Set1f (&post.compb, post.compb_str, post.strength / wsum);
-		POST_Unit (3, post.btex[1]);
+		GL_BindUnit (3, (int) post.level[1].texture);
 	}
 	else
 	{
 		GLP_Use (&post.comp);
-		GLP_Set1i (&post.comp, post.comp_scene, 2);
-		GLP_Set1fv (&post.comp, post.comp_inv, 2, inv);
+		GLP_Set2fv (&post.comp, post.comp_inv, inv);
 	}
 	if (post.mode == 1)
 	{
-		POST_Unit (2, post.tex);
-		POST_FullQuad ();
+		GL_BindUnit (2, (int) post.copy.texture);
+		GLT_DrawFullScreen ();
 	}
 
 	GLP_Use (NULL);
-	POST_UnitsDone ();
+	GL_SelectUnit0 ();
 	qglBlendFunc (sb, db);
 }
 
+// this view's area for the view passes; false for a scene without a world
+static qboolean POST_ViewFrame (kppostframe_t *view)
+{
+	if (!r_worldmodel || (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA)))
+		return false;
+	view->stage = KP_POST_VIEW;
+	view->x = r_newrefdef.x;
+	view->y = vid.height - r_newrefdef.y - r_newrefdef.height;
+	view->width = r_newrefdef.width;
+	view->height = r_newrefdef.height;
+	view->window_width = vid.width;
+	view->window_height = vid.height;
+	view->time = r_newrefdef.time;
+	return true;
+}
+
 /*
-POST_Shutdown (R_Shutdown, the context still current): the GL objects go; the programs are deleted by GLP_FreeAll (GLC_Shutdown), here forgotten.
+POST_End (R_RenderView, after R_Flash): the view's own post effects, then the modules' view passes over it. R_SetGL2D follows.
+*/
+void POST_End (void)
+{
+	kppostframe_t	view;
+
+	POST_Composite ();
+	if (POST_ViewFrame (&view))
+		KP_PostPassesRun (&view);
+}
+
+/*
+POST_Shutdown (R_Shutdown, the context still current): removes the modules' passes and frees the GL objects made here. The bloom
+programs are only forgotten: GLP_FreeAll (GLC_Shutdown) deletes them.
 */
 void POST_Shutdown (void)
 {
-	if (post.state > 0)
-	{
-		POST_FreeScene ();
-		POST_FreeLevels ();
-	}
+	KP_PostPassesClear ();
+	POST_FreeScene ();
+	POST_FreeLevels ();
+	GLB_Free (&post.emis_stream);
 	memset (&post, 0, sizeof(post));
 }
