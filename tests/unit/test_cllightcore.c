@@ -101,11 +101,13 @@ static void Direction (cllightframe_t *frame, const float *direction)
 // puts frame in the view at view (origin [3] then angles [3]); NULL: not in the view
 static void View (cllightframe_t *frame, const float *view)
 {
+	const float	*angles = view ? view + 3 : NULL;
+
 	frame->in_view = view != NULL;
 	if (view)
 	{
 		VectorCopy (view, frame->view_origin);
-		VectorCopy (&view[3], frame->view_angles);
+		VectorCopy (angles, frame->view_angles);
 	}
 }
 

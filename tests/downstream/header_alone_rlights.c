@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
 int KP_HeaderAlone_rlights (void)
 {
 	rlight_t	light = { .kind = RLIGHT_SPOT, .flags = RLIGHT_SHADOWS, .range = RLIGHT_MAX_RANGE };
-	rlights_t	set = { sizeof (set), sizeof (rlight_t), 1, 0, &light, NULL };
+	rlights_t	set = { sizeof (set), sizeof (rlight_t), 1, 0, &light, 0 };
 
 	return set.size + set.count + (int)light.range + RLIGHTS_REFUSED + RLIGHTS_KEPT + RLIGHTS_DRAWN;
 }
