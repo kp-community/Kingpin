@@ -427,12 +427,7 @@ SETTINGS: dict[str, Setting] = {
         # renderer is restarted with the cvar set before the map is registered
         {"gl_monolightmap": "L"},
         restart=True,
-        # then gl_monolightmap A with no restart: a face whose lightmap the frame builds again gets A's texels, which
-        # the L pages show as black
-        toggles=(Toggle("world", "gl_monolightmap", "A"),),
-        proof=SettingProof(
-            logs=("lightmap pages: gl_monolightmap L, one channel read as luminance",), toggle="gl_monolightmap"
-        ),
+        proof=SettingProof(logs=("lightmap pages: gl_monolightmap L, one channel read as luminance",)),
     ),
 }
 

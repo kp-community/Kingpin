@@ -150,7 +150,8 @@ static const lmformat_t lm_formats[] = {
 	{ 0, GL_RGB8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, false, "three channels" },
 };
 
-// chooses the pages' format for the map about to be built from gl_monolightmap, and names it on the developer console
+// chooses the pages' format for the map about to be built from gl_monolightmap's first letter, upper-cased and kept
+// for the texels (LM_MonoLightmap), and names it on the developer console
 static void LM_SetPageFormat (void)
 {
 	const lmformat_t	*f = lm_formats;

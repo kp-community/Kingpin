@@ -25,7 +25,6 @@ COUNTS, LOGS = drawpaths.proof(SETTING, PLAN)
 def drawpaths_monolightmap(s: Scene) -> None:
     """the draw-path map with lightmap pages of one channel (gl_monolightmap L, set before the renderer restarts and
     loads the map, because the pages take their format when the map loads): every drawer's shots, and each lit panel
-    must still change with light style 1 and with its dynamic light; after the world's last shot, the same with
-    gl_monolightmap A, which must differ"""
+    must still change with light style 1 and with its dynamic light"""
     setting = drawpaths.SETTINGS[SETTING]
     kindwall_scene.play(s, PLAN, setting.map, setting.fog)
