@@ -35,7 +35,7 @@ See the GNU General Public License for more details.
  *                     (cgltf), check the map's SHA-256 and units, the keys, the hide lists (in range, model 0, not sky), read the
  *                     lightmaps (.hdr, raw 1999 byte units), build the triangles in game space.
  *   OVL_BuildSurfaces Mod_LoadFaces, after the BSP faces: materials (the BSP's image and world material for extras.kingpin.texture),
- *                     the surfaces.
+ *                     the surfaces, and one sort plane for each layer of blended surfaces (OVL_ShareSortPlanes).
  *   OVL_BuildPages    GL_EndBuildingLightmaps, after the last BSP page: the overlay pages get the page numbers after the BSP's; their
  *                     combined static textures are made by R_BuildLightMap from the surfaces' samples (the BSP's own code).
  *   WL_Prepare        (gl_rworld.c) uploads the raw style-slot textures of the overlay pages (OVL_SlotImage).
@@ -94,6 +94,7 @@ See the GNU General Public License for more details.
 #define OVL_CPU_TEXELS	867			// an overlay surface of more luxels is SURF_OVL_GPU: the world shader draws it, the CPU lightmap paths do not
 #define OVL_LEAF_EPS	1.0f		// the surface box is grown by this much before it is pushed down the BSP (a face on a node plane stays in its leaf)
 #define OVL_HIDE_NEAR	64.0f		// a surface seen through hidden faces takes the leaves of those within this many units of the nearest (estimated)
+#define OVL_ALPHA_STEPS	64			// the translucent order's steps per unit of distance
 
 
 typedef struct
@@ -204,6 +205,7 @@ typedef struct
 	int		alias;					// a copy whose lightmap is the host's, byte for byte: it uses the host's lightmap page (OVL_BuildSurfaces)
 	int		page;					// ovl_page_t index: the piece's page, or the white page for a surface of an unlit material
 	int		mat;					// ovl_mat_t index
+	const cplane_t	*sortplane;		// the plane the translucent order measures the eye's distance to: its own, or the one its layer of blended surfaces shares
 } ovl_sinfo_t;
 
 static struct
@@ -237,6 +239,7 @@ static struct
 	msurface_t		*surfarray;		// the whole (BSP + overlay) surface array, malloc'd: freed with the model
 	mtexinfo_t		*texinfos;
 	cplane_t		*planes;
+	cplane_t		*sortplanes;	// the planes fitted to the layers of blended surfaces (OVL_ShareSortPlanes); only the translucent order reads them
 	byte			*polys;			// the glpoly_t of the surfaces (variable size)
 	int				ncopies;		// surfaces that are a hidden face's polygon (merged triangles)
 	int				naliases;		// copies that draw from their face's lightmap page
@@ -308,7 +311,7 @@ static struct
 
 typedef struct ovl_akey_s
 {
-	int		q;						// the eye's distance to the surface's plane in 1/64 units (farther = drawn first)
+	int		q;						// the eye's distance to the surface's sort plane in steps of 1/OVL_ALPHA_STEPS unit (farther = drawn first)
 	int		idx;					// the surface's index: the file's order for coplanar layers (lower index drawn first)
 } ovl_akey_t;
 
@@ -738,6 +741,7 @@ static void OVL_Clear (void)
 	free (ovl.refs);
 	free (ovl.texinfos);
 	free (ovl.planes);
+	free (ovl.sortplanes);
 	free (ovl.polys);
 	free (ovl.samples);
 	free (ovl.wmats);
@@ -2864,7 +2868,7 @@ static void OVL_Gradient (const double e1[3], const double e2[3], const double n
 
 // the triangle (its centroid and front normal) lies on the given face:the face's plane within 1 unit of the centroid (the placement rule's "up to 1 unit
 // behind"), the normals within about 8 degrees, the centroid inside the face's polygon (a face without area holds nothing)
-static double OVL_TriArea (const float *a, const float *b, const float *c);
+static double OVL_PolyArea (const glpoly_t *p);
 
 static int OVL_PointOnFace (model_t *model, int faceIndex, const vec3_t centroid, const double triNormal[3])
 {
@@ -2940,11 +2944,7 @@ static int OVL_TriHost (model_t *mod, const ovl_tri_t *t, const double n[3])
 		}
 		if (corners == 3 && ncand < 8)
 		{
-			double	ar = 0;
-
-			for (v = 1; v < p->numverts - 1; v++)
-				ar += OVL_TriArea (p->verts[0], p->verts[v], p->verts[v + 1]);
-			if (ar > 1e-3)		// a face without area holds no triangle
+			if (OVL_PolyArea (p) > 1e-3)		// a face without area holds no triangle
 				cand[ncand++] = ovl.hide[pc->firsthide + h];
 		}
 	}
@@ -2990,12 +2990,8 @@ static int OVL_TriHost (model_t *mod, const ovl_tri_t *t, const double n[3])
 
 		for (k = 0; k < ncand; k++)
 		{
-			const glpoly_t	*p = mod->surfaces[cand[k]].polys;
-			double			ar = 0;
-			int				v;
+			double	ar = OVL_PolyArea (mod->surfaces[cand[k]].polys);
 
-			for (v = 1; v < p->numverts - 1; v++)
-				ar += OVL_TriArea (p->verts[0], p->verts[v], p->verts[v + 1]);
 			if (ar > besta)
 			{
 				besta = ar;
@@ -3038,6 +3034,17 @@ static double OVL_TriArea (const float *a, const float *b, const float *c)
 	x[1] = e1[2] * e2[0] - e1[0] * e2[2];
 	x[2] = e1[0] * e2[1] - e1[1] * e2[0];
 	return 0.5 * sqrt (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+}
+
+// the area of a polygon, as a fan of triangles from its first corner
+static double OVL_PolyArea (const glpoly_t *p)
+{
+	double	area = 0;
+	int		v;
+
+	for (v = 1; v < p->numverts - 1; v++)
+		area += OVL_TriArea (p->verts[0], p->verts[v], p->verts[v + 1]);
+	return area;
 }
 
 // the attributes (s, t, lightmap s, t) of a vertex at exactly this position, from triangles t0 .. t1 of the sorted list (or the piece's degenerate
@@ -3169,6 +3176,174 @@ static int OVL_MergeCopy (model_t *mod, const int *idx, int t0, int t1, float *d
 		memcpy (dv + k * 7 + 3, a, sizeof(a));
 	}
 	return hp->numverts;
+}
+
+// a blended surface while OVL_ShareSortPlanes puts the surfaces in layers
+typedef struct
+{
+	double	area;					// its polygon's area
+	int		surf;					// its index in ovl.surfs
+	int		layer;
+} ovl_blended_t;
+
+static int OVL_BlendedCmp (const void *a, const void *b)
+{
+	const ovl_blended_t	*x = (const ovl_blended_t *)a, *y = (const ovl_blended_t *)b;
+
+	if (x->area != y->area)
+		return x->area > y->area ? -1 : 1;		// largest first: a large polygon's plane is the most exact
+	return x->surf - y->surf;
+}
+
+// the index of the first plane that every corner of the polygon is within 1/OVL_ALPHA_STEPS unit of, or -1
+static int OVL_FirstPlaneHolding (const glpoly_t *p, const cplane_t *const *planes, int nplanes)
+{
+	int		i, v;
+
+	for (i = 0; i < nplanes; i++)
+	{
+		const cplane_t	*pl = planes[i];
+
+		for (v = 0; v < p->numverts; v++)
+			if (fabs ((double)pl->normal[0] * p->verts[v][0] + (double)pl->normal[1] * p->verts[v][1] + (double)pl->normal[2] * p->verts[v][2]
+				- pl->dist) > 1.0 / OVL_ALPHA_STEPS)
+				break;
+		if (v == p->numverts)
+			return i;
+	}
+	return -1;
+}
+
+// what OVL_FitPlanes adds up for one layer
+typedef struct
+{
+	int		ncorners;
+	double	mean[3];				// the corners' sum, then their mean
+	double	spread[3][3];			// the sums of the products of the corners' offsets from the mean
+} ovl_fit_t;
+
+// fit[i] is the plane nearest the corners of layer i's surfaces: least squares, measured along the axis given[i] faces most. A layer
+// whose corners do not span a plane keeps given[i]
+static void OVL_FitPlanes (const ovl_blended_t *blended, int n, const cplane_t *const *given, int nlayers, cplane_t *fit)
+{
+	ovl_fit_t	*f = (ovl_fit_t *)R_Calloc (nlayers, sizeof(ovl_fit_t), "OVL_FitPlanes");
+	int			i, j, k, v;
+
+	for (i = 0; i < n; i++)
+	{
+		const glpoly_t	*p = ovl.surfs[blended[i].surf].polys;
+		ovl_fit_t		*sums = &f[blended[i].layer];
+
+		for (v = 0; v < p->numverts; v++)
+			for (j = 0; j < 3; j++)
+				sums->mean[j] += p->verts[v][j];
+		sums->ncorners += p->numverts;
+	}
+	for (i = 0; i < nlayers; i++)
+		for (j = 0; j < 3 && f[i].ncorners > 0; j++)
+			f[i].mean[j] /= f[i].ncorners;
+	for (i = 0; i < n; i++)
+	{
+		const glpoly_t	*p = ovl.surfs[blended[i].surf].polys;
+		ovl_fit_t		*sums = &f[blended[i].layer];
+
+		for (v = 0; v < p->numverts; v++)
+			for (j = 0; j < 3; j++)
+				for (k = 0; k < 3; k++)
+					sums->spread[j][k] += (p->verts[v][j] - sums->mean[j]) * (p->verts[v][k] - sums->mean[k]);
+	}
+	for (i = 0; i < nlayers; i++)
+	{
+		const float		*g = given[i]->normal;
+		const double	(*c)[3] = (const double (*)[3])f[i].spread;
+		int				up = fabs (g[2]) >= fabs (g[0]) && fabs (g[2]) >= fabs (g[1]) ? 2 : fabs (g[1]) >= fabs (g[0]) ? 1 : 0;	// the axis the given plane faces most
+		int				a1 = (up + 1) % 3, a2 = (up + 2) % 3;																		// the other two
+		double			det = c[a1][a1] * c[a2][a2] - c[a1][a2] * c[a1][a2], normal[3], len;
+		cplane_t		*pl = &fit[i];
+
+		*pl = *given[i];
+		if (!(det > 1e-9 * c[a1][a1] * c[a2][a2]))
+			continue;		// the corners lie on or near one line: the fitted plane could turn freely about it
+		// the least-squares slopes of axis up along a1 and a2 give the normal (-slope along a1, -slope along a2, 1), turned to the side
+		// the given plane faces
+		normal[a1] = -(c[a1][up] * c[a2][a2] - c[a2][up] * c[a1][a2]) / det;
+		normal[a2] = -(c[a2][up] * c[a1][a1] - c[a1][up] * c[a1][a2]) / det;
+		normal[up] = 1;
+		len = (g[up] < 0 ? -1 : 1) * sqrt (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+		for (k = 0; k < 3; k++)
+			pl->normal[k] = (float)(normal[k] / len);
+		pl->dist = (float)((normal[0] * f[i].mean[0] + normal[1] * f[i].mean[1] + normal[2] * f[i].mean[2]) / len);
+		pl->type = fabs (pl->normal[0]) == 1 ? PLANE_X : fabs (pl->normal[1]) == 1 ? PLANE_Y : fabs (pl->normal[2]) == 1 ? PLANE_Z : PLANE_ANYZ;
+		pl->signbits = (byte)((pl->normal[0] < 0) | ((pl->normal[1] < 0) << 1) | ((pl->normal[2] < 0) << 2));
+	}
+	free (f);
+}
+
+// gives every overlay surface its sort plane. Blended surfaces within 1/OVL_ALPHA_STEPS unit of one plane share one, so the translucent
+// order gives them the same key from any eye; every other surface keeps its own plane
+static void OVL_ShareSortPlanes (void)
+{
+	ovl_blended_t	*blended;
+	const cplane_t	**founders, **holders;
+	cplane_t		*fitted;
+	int				*nmembers;
+	int				i, n = 0, nlayers = 0;
+
+	for (i = 0; i < ovl.nsurfs; i++)
+	{
+		ovl.info[i].sortplane = ovl.surfs[i].plane;
+		if (ovl.surfs[i].texinfo->wmat->alpha == RMW_ALPHA_BLEND)
+			n++;
+	}
+	if (n < 2)
+		return;
+	blended = (ovl_blended_t *)R_Malloc ((size_t)n * sizeof(ovl_blended_t), "OVL_ShareSortPlanes");
+	founders = (const cplane_t **)R_Malloc ((size_t)n * sizeof(cplane_t *), "OVL_ShareSortPlanes");
+	for (i = n = 0; i < ovl.nsurfs; i++)
+		if (ovl.surfs[i].texinfo->wmat->alpha == RMW_ALPHA_BLEND)
+		{
+			blended[n].area = OVL_PolyArea (ovl.surfs[i].polys);
+			blended[n++].surf = i;
+		}
+	qsort (blended, n, sizeof(ovl_blended_t), OVL_BlendedCmp);
+
+	// largest first, each surface joins the first layer whose plane holds it, or starts a layer with its own plane
+	for (i = 0; i < n; i++)
+	{
+		blended[i].layer = OVL_FirstPlaneHolding (ovl.surfs[blended[i].surf].polys, founders, nlayers);
+		if (blended[i].layer < 0)
+		{
+			founders[nlayers] = ovl.surfs[blended[i].surf].plane;
+			blended[i].layer = nlayers++;
+		}
+	}
+	// one small triangle's plane can be more than a step off the far end of a large sheet, which then splits into several layers. The
+	// plane fitted to a layer's corners holds the whole sheet, so each surface moves to the first fitted plane that holds it
+	fitted = (cplane_t *)R_Malloc ((size_t)nlayers * sizeof(cplane_t), "OVL_ShareSortPlanes");
+	holders = founders;
+	OVL_FitPlanes (blended, n, founders, nlayers, fitted);
+	for (i = 0; i < nlayers; i++)
+		holders[i] = &fitted[i];
+	for (i = 0; i < n; i++)
+	{
+		int		layer = OVL_FirstPlaneHolding (ovl.surfs[blended[i].surf].polys, holders, nlayers);
+
+		if (layer >= 0)
+			blended[i].layer = layer;
+	}
+	// a layer of two or more surfaces sorts by the plane fitted to all of them
+	ovl.sortplanes = (cplane_t *)R_Malloc ((size_t)nlayers * sizeof(cplane_t), "OVL_ShareSortPlanes");
+	OVL_FitPlanes (blended, n, holders, nlayers, ovl.sortplanes);
+	nmembers = (int *)R_Calloc (nlayers, sizeof(int), "OVL_ShareSortPlanes");
+	for (i = 0; i < n; i++)
+		nmembers[blended[i].layer]++;
+	for (i = 0; i < n; i++)
+		if (nmembers[blended[i].layer] > 1)
+			ovl.info[blended[i].surf].sortplane = &ovl.sortplanes[blended[i].layer];
+	free (nmembers);
+	free (fitted);
+	free (founders);
+	free (blended);
 }
 
 /*
@@ -3698,6 +3873,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		}
 	}
 	memcpy (ovl.samples + ovl.samplesize, ovl.samples, (size_t)ovl.samplesize);
+	OVL_ShareSortPlanes ();
 	free (polys);
 	free (dv);
 	free (dfr);
@@ -4173,10 +4349,9 @@ static int OVL_AlphaCmp (const void *a, const void *b)
 }
 
 /*
-OVL_AlphaSorted: R_DrawAlphaSurfaces. This frame's translucent group in drawing order: back to front by the eye's distance to each
-surface's plane (for stacked layers seen from above, the lower layer first; for horizontal surfaces below the eye this is the exact back-to-front
-order), surfaces within 1/64 unit of the same distance in the overlay's surface order (the file's order: the earlier drawn first, underneath).
-The group is handed over once (the queue is empty after this call; the array stays valid until the next frame's queue).
+OVL_AlphaSorted: R_DrawAlphaSurfaces. This frame's translucent group in drawing order: farthest first by the eye's distance to each surface's
+sort plane, in steps of 1/OVL_ALPHA_STEPS unit, and in the file's order within a step. The queue is empty after this call; the array stays
+valid until the next frame's queue.
 */
 msurface_t **OVL_AlphaSorted (int *n)
 {
@@ -4187,10 +4362,10 @@ msurface_t **OVL_AlphaSorted (int *n)
 		return NULL;
 	for (i = 0; i < ovl.naq; i++)
 	{
-		const msurface_t	*s = &ovl.surfs[ovl.akey[i].idx];
-		float				d = (float)fabs (DotProduct (r_origin, s->plane->normal) - s->plane->dist);
+		const cplane_t	*plane = ovl.info[ovl.akey[i].idx].sortplane;
+		float			d = (float)fabs (DotProduct (r_origin, plane->normal) - plane->dist);
 
-		ovl.akey[i].q = d < 1.0e7f ? (int)(d * 64.0f + 0.5f) : 0x7fffffff;
+		ovl.akey[i].q = d < 1.0e7f ? (int)(d * (float)OVL_ALPHA_STEPS + 0.5f) : 0x7fffffff;
 	}
 	qsort (ovl.akey, ovl.naq, sizeof(ovl_akey_t), OVL_AlphaCmp);
 	for (i = 0; i < ovl.naq; i++)
