@@ -532,6 +532,8 @@ class Glb:
         self.bin = bytearray()
         self.extensions: list[str] = []  # extensionsUsed
         self.lights: list[Json] = []  # KHR_lights_punctual
+        self.skins: list[Json] = []
+        self.animations: list[Json] = []
 
     def use(self, name: str) -> None:
         if name not in self.extensions:
@@ -580,6 +582,35 @@ class Glb:
             m["extras"] = extras
         self.materials.append(m)
         return len(self.materials) - 1
+
+    def tune_material(
+        self,
+        material: int,
+        *,
+        metallic: float | None = None,
+        mr: int | None = None,
+        occlusion: int | None = None,
+        double_sided: bool = False,
+        cutoff: float | None = None,
+        transform: Json | None = None,
+    ) -> None:
+        """more of a material: the metallic factor and the metallic-roughness texture, an occlusion texture, double
+        sides, the mask's cutoff, and KHR_texture_transform (offset, rotation, scale) on the base colour texture"""
+        m = self.materials[material]
+        pbr: Json = m["pbrMetallicRoughness"]  # type: ignore[assignment]
+        if metallic is not None:
+            pbr["metallicFactor"] = metallic
+        if mr is not None:
+            pbr["metallicRoughnessTexture"] = {"index": mr}
+        if occlusion is not None:
+            m["occlusionTexture"] = {"index": occlusion}
+        if double_sided:
+            m["doubleSided"] = True
+        if cutoff is not None:
+            m["alphaCutoff"] = cutoff
+        if transform:
+            pbr["baseColorTexture"]["extensions"] = {"KHR_texture_transform": transform}  # type: ignore[index]
+            self.use("KHR_texture_transform")
 
     def point_light(
         self,
@@ -637,8 +668,11 @@ class Glb:
         name: str = "m",
         extras: Json | None = None,
         uv1: Sequence[UV] | None = None,
+        joints: Sequence[Sequence[int]] | None = None,
+        weights: Sequence[Sequence[float]] | None = None,
     ) -> None:
-        """positions in glTF axes (x, y up, z): use from_game(); uv1: the second texture set (a lightmap's)"""
+        """positions in glTF axes (x, y up, z): use from_game(); uv1: the second texture set (a lightmap's); joints and
+        weights: JOINTS_0 and WEIGHTS_0, which make the node use skin 0"""
         p: Json = {
             "attributes": {
                 "POSITION": self.accessor(
@@ -657,10 +691,19 @@ class Glb:
         if uv1 is not None:
             uv1_data = b"".join(struct.pack("<2f", *v) for v in uv1)
             p["attributes"]["TEXCOORD_1"] = self.accessor(uv1_data, 5126, len(uv1), "VEC2")  # type: ignore[index]
+        if joints is not None and weights is not None:
+            p["attributes"]["JOINTS_0"] = self.accessor(  # type: ignore[index]
+                b"".join(struct.pack("<4B", *j) for j in joints), 5121, len(joints), "VEC4"
+            )
+            p["attributes"]["WEIGHTS_0"] = self.accessor(  # type: ignore[index]
+                b"".join(struct.pack("<4f", *w) for w in weights), 5126, len(weights), "VEC4"
+            )
         if material is not None:
             p["material"] = material
         self.meshes.append({"primitives": [p]})
         n: Json = {"name": name, "mesh": len(self.meshes) - 1}
+        if joints is not None:
+            n["skin"] = 0
         if extras:
             n["extras"] = extras
         self.nodes.append(n)
@@ -681,13 +724,14 @@ class Glb:
             idx += [base, base + 1, base + 2]
         self.mesh(pos, nrm, uvs, idx, material, name=name)
 
-    def pack(self, asset_extras: Json | None = None) -> bytes:
+    def pack(self, asset_extras: Json | None = None, roots: Sequence[int] | None = None) -> bytes:
+        """the file's bytes; roots: the nodes the scene holds, by default all of them (a skin's joints are children)"""
         while len(self.bin) % 4:
             self.bin.append(0)
         j: Json = {
             "asset": {"version": "2.0", **({"extras": asset_extras} if asset_extras else {})},
             "scene": 0,
-            "scenes": [{"nodes": list(range(len(self.nodes)))}],
+            "scenes": [{"nodes": list(range(len(self.nodes))) if roots is None else list(roots)}],
             "nodes": self.nodes,
             "meshes": self.meshes,
             "buffers": [{"byteLength": len(self.bin)}],
@@ -698,7 +742,13 @@ class Glb:
             j["extensionsUsed"] = self.extensions
         if self.lights:
             j["extensions"] = {"KHR_lights_punctual": {"lights": self.lights}}
-        for key, items in (("images", self.images), ("textures", self.textures), ("materials", self.materials)):
+        for key, items in (
+            ("images", self.images),
+            ("textures", self.textures),
+            ("materials", self.materials),
+            ("skins", self.skins),
+            ("animations", self.animations),
+        ):
             if items:
                 j[key] = items
         js = json.dumps(j, separators=(",", ":")).encode()
@@ -723,6 +773,84 @@ def glb_box(mn: Vec, mx: Vec, png_bytes: bytes, factor: Sequence[float] | None =
     g = Glb()
     g.box(mn, mx, g.material_png("box", png_bytes, factor))
     return g.pack()
+
+
+def add_panel(g: Glb, corners: Sequence[Vec], material: int, *, name: str = "panel") -> None:
+    """one rectangle of four game positions in order round its edge, facing the side they run counter-clockwise from"""
+    c = [from_game(p) for p in corners]
+    e1 = [c[1][k] - c[0][k] for k in range(3)]
+    e2 = [c[2][k] - c[0][k] for k in range(3)]
+    n = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+    length = math.sqrt(sum(v * v for v in n))
+    g.mesh(
+        c,
+        [tuple(v / length for v in n)] * 4,
+        [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)],
+        [0, 1, 2, 0, 2, 3],
+        material,
+        name=name,
+    )
+
+
+def add_alias_mesh(g: Glb, mesh: AliasMesh, material: int, *, name: str = "mesh") -> None:
+    """the triangles of an alias mesh at its first frame, with its vertex normals and texture corners, as a glTF mesh"""
+    pos: list[Vec] = []
+    nrm: list[Vec] = []
+    uvs: list[UV] = []
+    for _, idx, uv in mesh.tris:
+        for v, t in zip(reversed(idx), reversed(uv), strict=True):  # as Glb.box
+            pos.append(from_game(mesh.frames[0][v]))
+            nrm.append(from_game(mesh.normals[v]))
+            uvs.append(t)
+    g.mesh(pos, nrm, uvs, list(range(len(pos))), material, name=name)
+
+
+def add_morph_box(g: Glb, mn: Vec, mx: Vec, material: int, lifts: Sequence[float]) -> None:
+    """a box between two game positions with one morph target per game frame: frame k is the box raised lifts[k]"""
+    g.box(mn, mx, material)
+    prim: Json = g.meshes[-1]["primitives"][0]  # type: ignore[index]
+    count: int = g.accessors[prim["attributes"]["POSITION"]]["count"]  # type: ignore[index,assignment]
+    prim["targets"] = [
+        {"POSITION": g.accessor(struct.pack("<3f", 0.0, lift, 0.0) * count, 5126, count, "VEC3")} for lift in lifts
+    ]
+
+
+def add_skinned_bar(g: Glb, mn: Vec, mx: Vec, material: int, *, pivot_z: float, degrees: float) -> None:
+    """a box between two game positions cut at pivot_z into a lower part on joint 0 and an upper part on joint 1, with
+    the clip "bend" (1 second) that turns joint 1 around the game x axis by degrees. Call it once, before other nodes"""
+    pos: list[Vec] = []
+    nrm: list[Vec] = []
+    uvs: list[UV] = []
+    idx: list[int] = []
+    jts: list[Sequence[int]] = []
+    for joint, (lo, hi) in enumerate(((mn[2], pivot_z), (pivot_z, mx[2]))):
+        for n, pts, uv in box_faces((mn[0], mn[1], lo), (mx[0], mx[1], hi)):
+            base = len(pos)
+            for p, t in zip(reversed(pts), reversed(uv), strict=True):  # as Glb.box
+                pos.append(from_game(p))
+                nrm.append(from_game(n))
+                uvs.append(t)
+                jts.append((joint, 0, 0, 0))
+            idx += [base, base + 1, base + 2]
+    g.mesh(pos, nrm, uvs, idx, material, name="bar", joints=jts, weights=[(1.0, 0.0, 0.0, 0.0)] * len(pos))
+    # nodes 1 and 2 are the joints, the second a child of the first at the pivot
+    g.nodes.append({"name": "j0", "translation": [0.0, 0.0, 0.0], "children": [2]})
+    g.nodes.append({"name": "j1", "translation": [0.0, pivot_z, 0.0]})
+    ident = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    ibm = b"".join(struct.pack("<16f", *ident, 0.0, -dy, 0.0, 1.0) for dy in (0.0, pivot_z))
+    g.skins.append({"joints": [1, 2], "inverseBindMatrices": g.accessor(ibm, 5126, 2, "MAT4"), "skeleton": 1})
+    half = math.radians(degrees) / 2
+    times = g.accessor(struct.pack("<2f", 0.0, 1.0), 5126, 2, "SCALAR", mn=[0.0], mx=[1.0])
+    quats = g.accessor(
+        struct.pack("<8f", 0.0, 0.0, 0.0, 1.0, math.sin(half), 0.0, 0.0, math.cos(half)), 5126, 2, "VEC4"
+    )
+    g.animations.append(
+        {
+            "name": "bend",
+            "samplers": [{"input": times, "output": quats, "interpolation": "LINEAR"}],
+            "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}],
+        }
+    )
 
 
 # ---- sprite ----

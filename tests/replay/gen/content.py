@@ -444,6 +444,207 @@ def _props_models(root: Path, ball: formats.AliasMesh, box: formats.AliasMesh, s
     )
 
 
+EMBEDDED = "# generated\nskin = embedded\n"  # the glTF file's own picture, not the original's skin
+
+
+def _replacement(
+    root: Path, name: str, skin: bytes, mesh: formats.AliasMesh, glb: bytes, *, props: str = "", frames: str = ""
+) -> None:
+    """models/gen/NAME.mdx (the original: its geometry only gives the frame count and bounds), the glTF replacement
+    NAME.glb, and when given its .props and .frames"""
+    write(root, f"models/gen/{name}.tga", skin)
+    write(root, f"models/gen/{name}.mdx", formats.mdx(mesh, [f"models/gen/{name}.tga"]))
+    write(root, f"models/gen/{name}.glb", glb)
+    if props:
+        write(root, f"models/gen/{name}.mdx.props", props.encode())
+    if frames:
+        write(root, f"models/gen/{name}.frames", frames.encode())
+
+
+def _one_box(mn: formats.Vec, mx: formats.Vec, nframes: int) -> formats.AliasMesh:
+    """the original of a skinned model: one box, nframes identical frames"""
+    return formats.AliasMesh.boxes([(0, mn, mx)], [[(0, 0, 0)]] * nframes)
+
+
+def _skinned(root: Path, name: str, png: bytes, props: str = "") -> None:
+    """a skinned glTF replacement of a 2-frame model: frame 0 is the bind pose, frame 1 bends the top half 60 degrees"""
+    g = formats.Glb()
+    mat = g.material_png("bar", png)
+    g.tune_material(mat, metallic=0.0)
+    formats.add_skinned_bar(g, (-8, -8, 0), (8, 8, 48), mat, pivot_z=24, degrees=60)
+    mesh = _one_box((-8, -8, 0), (8, 8, 48), 2)
+    _replacement(
+        root,
+        name,
+        texture((200, 60, 60), (240, 220, 220)),
+        mesh,
+        g.pack(roots=[0, 1]),
+        props=EMBEDDED + props,
+        frames="range 0 2 bend 0 1\n",
+    )
+
+
+def _feature_skins(root: Path) -> None:
+    """the skinned models: plain (the MDX shadow style), with the MD2 shadow style, and with a pbr material"""
+    cells = formats.png(16, 16, formats.checker(16, 16, (230, 170, 40), (60, 90, 200), cell=4))
+    _skinned(root, "feat_skin", cells)
+    _skinned(root, "feat_skin_md2", cells, "shadow = md2\n")
+    # pbr with a normal map: the skinned program's tangents
+    g = formats.Glb()
+    mat = g.material_pbr(
+        "bar",
+        base=g.texture("base", cells),
+        normal=g.texture("normal", overlay.normal_png(64, overlay.bricks, strength=3.0)),
+        roughness=0.6,
+    )
+    g.tune_material(mat, metallic=0.0)
+    formats.add_skinned_bar(g, (-8, -8, 0), (8, 8, 48), mat, pivot_z=24, degrees=60)
+    _replacement(
+        root,
+        "feat_skin_pbr",
+        texture((60, 160, 90), (220, 240, 220)),
+        _one_box((-8, -8, 0), (8, 8, 48), 2),
+        g.pack(roots=[0, 1]),
+        props="# generated\nshading = pbr\nenv = none\n",
+        frames="range 0 2 bend 0 1\n",
+    )
+
+
+def _feature_materials(root: Path) -> None:
+    """glTF materials: a double-sided panel with a texture transform and emission, the alpha mask with one cutoff and
+    with two materials (the second double-sided), a metal-roughness texture with an environment image"""
+    skin = texture((200, 120, 60), (240, 230, 210))
+    cells = formats.png(32, 32, formats.checker(32, 32, (240, 200, 60), (50, 70, 190), cell=8))
+    panel = formats.Glb()
+    transform: formats.Json = {"offset": [0.25, 0.0], "rotation": 0.4, "scale": [1.5, 1.5]}
+    mat = panel.material_pbr(
+        "panel",
+        base=panel.texture("panel", cells),
+        emissive=(0.2, 0.1, 0.0),
+        strength=1.0,
+    )
+    panel.tune_material(mat, metallic=0.0, double_sided=True, transform=transform)
+    formats.add_panel(panel, [(0, 20, 0), (0, -20, 0), (0, -20, 40), (0, 20, 40)], mat)
+    _replacement(
+        root,
+        "feat_panel",
+        skin,
+        _one_box((-1, -20, 0), (1, 20, 40), 1),
+        panel.pack(roots=[0]),
+        props=EMBEDDED,
+    )
+    # an alpha ramp: opaque on the right, clear on the left
+    ramp = [(240, 150, 50, round(255 * x / 31)) for _ in range(32) for x in range(32)]
+    ramp_png = formats.png(32, 32, ramp)
+    for name, cutoffs in (("feat_mask1", (0.5,)), ("feat_mask2", (0.25, 0.75))):
+        g = formats.Glb()
+        for k, cutoff in enumerate(cutoffs):
+            m = g.material_pbr(f"mask{k}", base=g.texture(f"mask{k}", ramp_png), mode="MASK")
+            g.tune_material(m, metallic=0.0, cutoff=cutoff, double_sided=k == 1)  # a second program for the second run
+            y0 = -14 + 28 * k // len(cutoffs)
+            g.box((-12, y0, 0), (12, y0 + 28 // len(cutoffs), 32), m, name=f"box{k}")
+        _replacement(root, name, skin, _one_box((-12, -14, 0), (12, 14, 32), 1), g.pack(), props=EMBEDDED)
+    # a metal-roughness image (green: roughness, blue: metallic): rough dull cells and polished metal cells
+    mr = [(0, 60, 255, 255) if (x // 4 + y // 4) & 1 else (0, 170, 40, 255) for y in range(16) for x in range(16)]
+    g = formats.Glb()
+    m = g.material_pbr("metal", base=g.texture("base", cells), roughness=1.0)
+    g.tune_material(m, metallic=1.0, mr=g.texture("mr", formats.png(16, 16, mr)))
+    ball = formats.AliasMesh.sphere((0, 0, 16), 16, stacks=8, slices=12, nframes=1)
+    formats.add_alias_mesh(g, ball, m)
+    write(root, "models/gen/feat_env.tga", texture((250, 250, 255), (60, 90, 140), 32, 32, cell=8))
+    _replacement(
+        root,
+        "feat_metal",
+        skin,
+        ball,
+        g.pack(),
+        props=EMBEDDED + "env = models/gen/feat_env.tga\nenv strength = 0.7\n",
+    )
+
+
+def _feature_pbr(root: Path) -> None:
+    """pbr boxes with a normal map and occlusion: in the metallic-roughness image (red) and in an image of its own"""
+    cells = formats.png(16, 16, formats.checker(16, 16, (200, 200, 210), (90, 110, 150), cell=4))
+    normal = overlay.normal_png(64, overlay.bricks, strength=3.0)
+    orm = [(255 if (x // 8 + y // 8) & 1 else 70, 140, 30, 255) for y in range(16) for x in range(16)]
+    occ = [(255 if (x // 4 + y // 4) & 1 else 70, 0, 0, 255) for y in range(16) for x in range(16)]
+    mr = [(0, 140, 30, 255)] * 256
+    for name, packed in (("feat_pbr_packed", True), ("feat_pbr_own", False)):
+        g = formats.Glb()
+        base, nrm = g.texture("base", cells), g.texture("normal", normal)
+        if packed:
+            both = g.texture("orm", formats.png(16, 16, orm))
+            mat = g.material_pbr("pbr", base=base, normal=nrm, roughness=1.0)
+            g.tune_material(mat, metallic=1.0, mr=both, occlusion=both)
+        else:
+            mat = g.material_pbr("pbr", base=base, normal=nrm, roughness=1.0)
+            g.tune_material(
+                mat,
+                metallic=1.0,
+                mr=g.texture("mr", formats.png(16, 16, mr)),
+                occlusion=g.texture("occ", formats.png(16, 16, occ)),
+            )
+        g.box((-14, -14, 0), (14, 14, 28), mat)
+        _replacement(
+            root,
+            name,
+            texture((90, 110, 150), (220, 220, 240)),
+            _one_box((-14, -14, 0), (14, 14, 28), 1),
+            g.pack(),
+            props="# generated\nshading = pbr\nenv = none\n",
+        )
+
+
+def _feature_morph(root: Path) -> None:
+    """a pbr glTF replacement with a morph target per frame, and a ball whose .props sets per-vertex dynamic lights"""
+    lifts = [3.0 * k for k in range(4)]
+    g = formats.Glb()
+    mat = g.material_pbr(
+        "pbr",
+        base=g.texture("base", formats.png(16, 16, formats.checker(16, 16, (200, 90, 70), (230, 220, 210), cell=4))),
+        roughness=0.5,
+    )
+    g.tune_material(mat, metallic=0.0)
+    formats.add_morph_box(g, (-14, -14, 0), (14, 14, 28), mat, lifts)
+    original = formats.AliasMesh.boxes([(0, (-14, -14, 0), (14, 14, 28))], [[(0, 0, lift)] for lift in lifts])
+    _replacement(
+        root,
+        "feat_morph",
+        texture((200, 90, 70), (230, 220, 210)),
+        original,
+        g.pack(),
+        props="# generated\nshading = pbr\nenv = none\n",
+    )
+    ball = formats.AliasMesh.sphere((0, 0, 16), 16, stacks=8, slices=12, nframes=1)
+    write(root, "models/gen/feat_dlight.tga", texture((220, 220, 230), (120, 120, 150)))
+    write(root, "models/gen/feat_dlight.mdx", formats.mdx(ball, ["models/gen/feat_dlight.tga"]))
+    write(
+        root, "models/gen/feat_dlight.mdx.props", b"# generated: dynamic lights per vertex\ndlight response = vertex\n"
+    )
+
+
+def _feature_others(root: Path) -> None:
+    """the view weapon, a model whose .props sets a shell offset, and the rounded model of the shadow scenes"""
+    gun = formats.AliasMesh.boxes(
+        [(0, (0, -3, -4), (24, 3, 2)), (0, (-6, -2, -10), (2, 2, 0)), (0, (14, 3, 2), (18, 5, 5))],
+        [[(0, 0, 0)] * 3],
+    )
+    write(root, "models/gen/feat_gun.tga", texture((120, 120, 130), (200, 160, 60), cell=4))
+    write(root, "models/gen/feat_gun.mdx", formats.mdx(gun, ["models/gen/feat_gun.tga"]))
+    ball = formats.AliasMesh.sphere((0, 0, 16), 16, stacks=8, slices=12, nframes=2)
+    write(root, "models/gen/feat_shell.tga", texture((200, 160, 60), (240, 230, 200)))
+    write(root, "models/gen/feat_shell.mdx", formats.mdx(ball, ["models/gen/feat_shell.tga"]))
+    write(root, "models/gen/feat_shell.mdx.props", b"# generated: the shell grows by 10 units\nshell offset = 10\n")
+
+
+def _feature_models(root: Path) -> None:
+    _feature_skins(root)
+    _feature_materials(root)
+    _feature_pbr(root)
+    _feature_morph(root)
+    _feature_others(root)
+
+
 def _alpha_pair(root: Path) -> None:
     """two boxes one behind the other, the near one (-x) first in the file. The skin has opaque, half-opaque and
     transparent cells, like a prop with an alpha skin (a stack of pallets, a tree top). The same boxes go into the
@@ -613,6 +814,7 @@ def build(root: Path) -> None:
     _world(root)
     _models(root)
     _alpha_pair(root)
+    _feature_models(root)
     _replacements(root)
     _many(root)
     _damaged(root)
