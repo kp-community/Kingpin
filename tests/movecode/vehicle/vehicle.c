@@ -56,7 +56,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   1  weight, kilograms: 50 to 20000 (car 1200, bike 250)
  *   2  grip, thousandths of the weight on a wheel that it can push sideways: 100 to 3000 (car 1000, bike 1100)
  *
- * The state record: 15 float words, then 2 integer words. A record of all zeros is a fresh start (the body's heading
+ * The state record: 16 float words, then 2 integer words. A record of all zeros is a fresh start (the body's heading
  * from the view's yaw); every step sets KEPT, so a record a step wrote is never all zeros. The car leaves 12 and 13
  * at 0.
  *   0       heading: the body's yaw, radians, -pi to pi
@@ -68,11 +68,21 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   11      the front wheel's steering angle, radians, to the left
  *   12, 13  the bike's lean, radians, to the right, and its rate, radians a second
  *   14      the crash's hold left, seconds, 0 to CRASH_TIME
- *   15      (integer) gear: -1 reverse, 1 to 5
- *   16      (integer) bit i: wheel i (the car's front left, front right, rear left, rear right; the bike's front,
+ *   15      the camera's shake, units: set by a landing, gone in about a quarter of a second
+ *   16      (integer) gear: -1 reverse, 1 to 5
+ *   17      (integer) bit i: wheel i (the car's front left, front right, rear left, rear right; the bike's front,
  *           rear) touched the ground at the step's end; KEPT; CRASHED while a crash holds the vehicle
  * The stored position and velocity are the true ones rounded to the nearest eighth; the remainders are added back at
  * the next step (unless the game moved the player since), so slow acceleration and coasting survive the rounding.
+ *
+ * The local words, which the engine reads after each step for the client's presentation and never sends: 2 floats.
+ *   0       yaw rate, degrees a second, to the left
+ *   1       the camera's shake, units
+ *
+ * The presentation (its tables are at the end of the declarations): the car's chase camera, which follows its course
+ * a little, looks into a turn and shakes on a landing, with its distance, height, rates and field of view growing with
+ * speed; the bike's view rolls with its lean and pitches with the ground, and the engine's chase camera follows its
+ * heading (vehicle_vec[1], in degrees). The curves over speed blend between 200 and 1200 units a second.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -118,20 +128,24 @@ IMPORT(kp_trace_sphere) void kp_trace_sphere (int32_t offset, int32_t length);
 #define REVERSE_TOP		8.0			// metres a second in reverse gear
 #define ROLLING			0.015		// rolling resistance, a fraction of the load
 #define REMAINDER		0.0625		// a remainder, at most: half an eighth
+#define SHAKE_PER_SPEED	0.02		// the shake a landing gives, units for each unit a second of vertical speed lost
+#define SHAKE_LANDING	16.0		// a landing's shake, at most, units
+#define SHAKE_MAX		32.0		// the shake, at most, units
+#define SHAKE_DECAY		12.0		// the shake loses this fraction of itself each second (about a quarter of a second to go)
 
 typedef struct
 {
 	float		heading, yawrate, pitch, roll;
 	float		velrem[3], posrem[3];
 	float		engine, steer, lean, leanrate;
-	float		hold;
+	float		hold, shake;
 	int32_t		gear, contact;
 } record_t;
 
-#define RECORD_WORDS	17
-#define RECORD_FLOATS	15
+#define RECORD_WORDS	18
+#define RECORD_FLOATS	16
 
-_Static_assert (sizeof (record_t) == RECORD_WORDS * 4, "the record is 17 words");
+_Static_assert (sizeof (record_t) == RECORD_WORDS * 4, "the record is 18 words");
 _Static_assert (offsetof (record_t, gear) == RECORD_FLOATS * 4, "the record's floats come first");
 
 typedef struct
@@ -158,6 +172,7 @@ typedef struct
 	double		gravity;				// units a second squared
 	double		power, mass, grip;		// watts, kilograms, a fraction of the load
 	double		hold;					// the crash's hold left, seconds
+	double		shake;					// the camera's shake, units
 	int			gear, contact, groundentity, wall;
 } sim_t;
 
@@ -168,10 +183,57 @@ static kpm_trace_sphere_t	wheels[4], head;	// the wheels' sweeps and the bike ri
 // the box that is swept, and from which the step's upright box is made: the body's, lifted by CLEARANCE
 static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
+
+// the local words the step leaves for the engine
+enum
+{
+	LW_YAW_RATE, LW_SHAKE,
+	LW_FLOATS
+};
+
+static float	local[LW_FLOATS];
+
+// a table in the first image (kpmovecode.h's kpm_span_t), and a curve of the points table over a signal
+#define SPAN(table)			{ (int32_t)(uintptr_t)(table), sizeof (table) / sizeof ((table)[0]), sizeof ((table)[0]) }
+#define CURVE(source, index, points)	{ { source, index }, SPAN (points) }
+#define OVER_SPEED(points)	CURVE (KPM_SIGNAL_SPEED, 0, points)
+
+// the car's camera: each pair is its value at 200 and at 1200 units a second, and between them on a straight line
+static const kpm_point_t	car_distance[] = { { 200, 100 }, { 1200, 150 } };
+static const kpm_point_t	car_height[] = { { 200, 24 }, { 1200, 32 } };
+static const kpm_point_t	car_rotation[] = { { 200, 5 }, { 1200, 8 } };
+static const kpm_point_t	car_position[] = { { 200, 7 }, { 1200, 12 } };
+static const kpm_point_t	car_fov[] = { { 200, 0 }, { 1200, 10 } };
+// the course comes in with the speed up to 200 units a second, where the direction of travel is clear
+static const kpm_point_t	car_course[] = { { 0, 0 }, { 200, 0.6f } };
+// 4 degrees of look for each radian a second of yaw rate, at most 45
+static const kpm_point_t	car_look[] = { { -11.25 * (180 / V_PI), -45 }, { 11.25 * (180 / V_PI), 45 } };
+// the shake is the local word itself
+static const kpm_point_t	car_shake[] = { { 0, 0 }, { SHAKE_MAX, SHAKE_MAX } };
+
+static const kpm_camera_t	car_camera[] =
+{
+	{
+		.distance = OVER_SPEED (car_distance), .height = OVER_SPEED (car_height),
+		.rotation_rate = OVER_SPEED (car_rotation), .position_rate = OVER_SPEED (car_position),
+		.course = OVER_SPEED (car_course),
+		.look_ahead = CURVE (KPM_SIGNAL_LOCAL, LW_YAW_RATE, car_look),
+		.shake = CURVE (KPM_SIGNAL_LOCAL, LW_SHAKE, car_shake), .shake_hz = 7
+	}
+};
+
+// the presentation, one entry for each type
+static const kpm_present_t	present[] =
+{
+	{ .mode = MODE_CAR, .fov = OVER_SPEED (car_fov), .camera = SPAN (car_camera) },
+	{ .mode = MODE_BIKE, .view = KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING }
+};
+
 static const kpm_decl_t	decl =
 {
-	sizeof (kpm_decl_t), 2, { MODE_CAR, MODE_BIKE }, 3, RECORD_FLOATS, RECORD_WORDS - RECORD_FLOATS,
-	(int32_t)(uintptr_t)&rec
+	.size = sizeof (kpm_decl_t), .num_modes = 2, .modes = { MODE_CAR, MODE_BIKE }, .num_values = 3,
+	.state_floats = RECORD_FLOATS, .state_ints = RECORD_WORDS - RECORD_FLOATS, .state_offset = (int32_t)(uintptr_t)&rec,
+	.local_offset = (int32_t)(uintptr_t)local, .local_floats = LW_FLOATS, .present = SPAN (present)
 };
 static const double	gear_top[6] = { 0, 14, 26, 40, 58, 84 };	// metres a second at the redline in each gear
 
@@ -328,6 +390,7 @@ static void read_state (sim_t *s)
 	s->gear = fresh || rec.gear < -1 || rec.gear > 5 || !rec.gear ? 1 : rec.gear;
 	s->contact = rec.contact & 15;
 	s->hold = v_hold (rec.hold, 0, CRASH_TIME);
+	s->shake = v_hold (rec.shake, 0, SHAKE_MAX);
 	s->gravity = io.in.s.gravity;
 	s->groundentity = s->wall = 0;
 }
@@ -577,11 +640,13 @@ static void ground (const vehicle_t *v, sim_t *s)
 	s->vel[2] = s->grad[0] * s->vel[0] + s->grad[1] * s->vel[1];
 }
 
+// a step of dt seconds; a landing (the wheels touch after the air) shakes the camera by the vertical speed it loses
 static void substep (const vehicle_t *v, sim_t *s, double dt)
 {
-	double	k, start[3];
-	int		i;
+	double	k, start[3], fall;
+	int		i, airborne = !s->contact;
 
+	s->shake *= 1 - SHAKE_DECAY * dt;
 	if (s->hold > 0)
 	{	// a crash holds the vehicle where it stopped
 		s->hold -= dt;
@@ -599,10 +664,18 @@ static void substep (const vehicle_t *v, sim_t *s, double dt)
 	s->heading -= 2 * V_PI * v_floor ((s->heading + V_PI) / (2 * V_PI));
 	for (i = 0 ; i < 3 ; i++)
 		start[i] = s->pos[i];
+	fall = s->vel[2];
 	sweep (v, s, dt);
 	if (v->numwheels == 2)
 		head_sweep (s, start);
 	ground (v, s);
+	if (airborne && s->contact)
+	{
+		double	jolt = v_hold ((s->vel[2] - fall) * SHAKE_PER_SPEED, 0, SHAKE_LANDING);
+
+		if (jolt > s->shake)
+			s->shake = jolt;
+	}
 }
 
 // a true value as the stored eighths (held to the step's width), and what is left over
@@ -641,6 +714,7 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	out->groundentity = s->contact ? s->groundentity : 0;
 	out->wall_collision = s->wall;
 	out->vehicle_vec[0] = (float)s->pitch;
+	out->vehicle_vec[1] = (float)(v_hold (s->heading, -V_PI, V_PI) * (180 / V_PI));
 	out->vehicle_vec[2] = (float)s->roll;
 	rec.heading = (float)v_hold (s->heading, -V_PI, V_PI);
 	rec.yawrate = (float)s->yawrate;
@@ -651,8 +725,11 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	rec.lean = (float)v_hold (s->lean, -MAX_LEAN, MAX_LEAN);
 	rec.leanrate = (float)v_hold (s->leanrate, -100, 100);
 	rec.hold = (float)v_hold (s->hold, 0, CRASH_TIME);
+	rec.shake = (float)v_hold (s->shake, 0, SHAKE_MAX);
 	rec.gear = s->gear;
 	rec.contact = s->contact | KEPT | (s->hold > 0 ? CRASHED : 0);
+	local[LW_YAW_RATE] = (float)(s->yawrate * (180 / V_PI));
+	local[LW_SHAKE] = rec.shake;
 }
 
 EXPORT(kp_move) void kp_move (void)
