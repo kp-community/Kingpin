@@ -6114,7 +6114,7 @@ def kpnp_entity_light() -> Scene:
     then changes to number 2 and back to 1, entity 5 to none, and a third entity spawned with number 1 is removed. Each
     scene's lights are in the replay record. No twin: protocol 32 sends no lights."""
     k = KPNP_FIRST
-    s = new_kpnp(kpnp_entity_light, frames=300, twin=False)
+    s = new_kpnp(kpnp_entity_light, frames=500, twin=False)
     light_level(s, k)
     s.sv(ENTER + 2, "lightset", 1, 3)
     s.sv(ENTER + 10, "lightset", k, 2)
