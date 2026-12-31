@@ -304,8 +304,6 @@ static void SelfTest_AlphaTest (void)
 
 #define ST_TARGET_SIZE	4		// the test targets' width and height
 
-// each pixel's texture coordinates as its red and green
-
 // the 2D texture GL has on a unit; the active unit is put back
 static int Unit_Texture (int unit)
 {

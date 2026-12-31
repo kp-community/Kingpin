@@ -1173,7 +1173,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
 	byte		*heap, *texel;
-	int			scaled_width, scaled_height, samples, level, texelindex, texelcount, brightest;
+	int			scaled_width, scaled_height, samples, internal, level, texelindex, texelcount, brightest;
 
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
@@ -1208,6 +1208,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 
 	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
 
+	internal = gl_upload_exact ? GL_RGBA8 : samples;
 	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8)
 	{
 		// an alpha texture gets a single level
@@ -1215,7 +1216,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 		mipmap = false;
 	}
 	else
-		GL_UploadLevel (0, scaled, scaled_width, scaled_height, gl_upload_exact ? GL_RGBA8 : samples);
+		GL_UploadLevel (0, scaled, scaled_width, scaled_height, internal);
 
 	if (mipmap)
 	{
@@ -1229,7 +1230,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 			scaled_width = scaled_width > 1 ? scaled_width >> 1 : 1;
 			scaled_height = scaled_height > 1 ? scaled_height >> 1 : 1;
 			level++;
-			GL_UploadLevel (level, scaled, scaled_width, scaled_height, gl_upload_exact ? GL_RGBA8 : samples);
+			GL_UploadLevel (level, scaled, scaled_width, scaled_height, internal);
 		}
 	}
 
@@ -2865,6 +2866,7 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 	const char	*refusal;
 	image_t		*image = NULL;
 	size_t		bytes = 0;
+	int			old_texnum;
 
 	refusal = GL_PixelsNameRefusal (name, key);
 	if (!refusal)
@@ -2891,10 +2893,13 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 	memcpy (gl_load_res.pixels, rgba, bytes);
 	if (image && image->tint)
 		GL_FreeImage (image->tint);		// the old picture's brightness copy
+	old_texnum = image ? image->texnum : 0;
 	GL_UploadClear ();
 	gl_upload_exact = gl_upload_raw = (flags & RIMG_EXACT) != 0;
 	gl_upload_into = image;
 	image = GL_LoadDecoded (key, gl_load_res.pixels, width, height, width, height, flags & RIMG_SKIN ? it_skin : it_pic);
+	if (old_texnum)
+		GL_DeleteTexture (old_texnum);	// GL_BeginUpload flushed queued quads; drop the remade image's old texture
 	GL_UploadClear ();
 	GL_FreeResult (&gl_load_res);
 	GL_SetWrap (image, flags & RIMG_REPEAT ? GL_REPEAT : GLC_CLAMP_TO_EDGE);

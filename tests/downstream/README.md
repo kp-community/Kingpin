@@ -109,7 +109,7 @@ with `--bless` added: it writes `example.refhash` when the calls and the pass li
 and writes what it shot; it does not play it a second time to compare, as the replay suite's bless does.
 
 Each time a renderer is loaded, the first module's engine part makes a 2 by 1 picture from pixels with
-`re.RegisterImageRGBA` ("example/made.tga") where the renderer offers the slot (within `re.size`, not NULL), and prints
+`re.RegisterImageRGBA` ("example_rgba.tga") where the renderer offers the slot (within `re.size`, not NULL), and prints
 `downstream: example image made`, `image refused` when the slot returns NULL, or `image not offered`.
 `downstream.engine_gl` requires `made` after each `RendererLoaded`, and `downstream.engine` `not offered`: the null
 renderer does not offer the slot.

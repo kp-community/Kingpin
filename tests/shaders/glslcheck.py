@@ -50,7 +50,6 @@ INTERPOLATION = {"flat", "noperspective", "centroid"}
 FMA = "#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n"
 # a post pass's own fragment text, which a module gives (kppost.h): here the least one, after the pass prelude
 MODULE_FRAGMENT = "void main ()\n{\n\tkp_FragColor = kp_Sample (kp_UV);\n}\n"
-CORE_DEFINE = "GLE_DISCARD"  # gl_env.c's Env_Defines adds it to the base program in a core context
 
 
 @dataclass(frozen=True)

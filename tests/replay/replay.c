@@ -305,7 +305,7 @@ static void ReadRgbaRow (const char *line)
 	while (*hex == ' ')
 		hex++;
 	bytes = (int)strlen (hex) / 2;
-	if (row < 0 || row >= MAX_RGBA_SIDE || bytes > MAX_RGBA_SIDE * 4 || (rgba_rows && bytes != rgba_row_bytes))
+	if (row < 0 || row >= MAX_RGBA_SIDE || bytes < 1 || bytes > MAX_RGBA_SIDE * 4 || (rgba_rows && bytes != rgba_row_bytes))
 	{
 		printf ("line %d: rgba row %d of %d bytes does not fit the image\n", rec_line + 1, row, bytes);
 		return;

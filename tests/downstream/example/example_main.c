@@ -401,7 +401,7 @@ static void EXAMPLE_ImageMake (void)
 		Com_Printf ("downstream: example image not offered\n");
 		return;
 	}
-	if (!re.RegisterImageRGBA ("example/made.tga", 2, 1, pixels, 0))
+	if (!re.RegisterImageRGBA ("example_rgba.tga", 2, 1, pixels, 0))
 		Com_Printf ("downstream: example image refused\n");
 	else
 		Com_Printf ("downstream: example image made\n");
