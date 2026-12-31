@@ -467,8 +467,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // light only after n, and any other change takes a new name. Protocol 32 clients and KPNP clients that do not read the
 // table and the field draw no lights for the entities.
 //
-// Without the calls: the library's entities carry no lights. A map's own lights (the kp_light entities a client reads
-// from the map) are drawn either way.
+// Without the calls: the library's entities carry no lights. A map's own lights (its kp_light entities) are the
+// engine's: each client reads them from the map and draws them, whatever the library does. SpawnEntities is given them
+// in the map's entity text like any other entity. A library may read them but defines no lights for them, or they
+// would be drawn twice; it treats the classname as any other it has no spawn function for, and best frees the entity.
 //
 // ---- Other rules ----
 //

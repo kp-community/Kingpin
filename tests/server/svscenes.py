@@ -25,6 +25,8 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import svfiles
+from gen import bsp
+from gen import content as gencontent
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
 import modfile
@@ -5270,6 +5272,50 @@ def entity_light() -> Scenario:
     s.expect_kpnp_count(1, "lights ", 3)
     s.expect_kpnp_count(1, "light e=", 13)
     s.expect_no_kpnp(1, "closed reason=2")
+    return s
+
+
+LIGHT_TEXT_MAP = "gen_light_text"
+# kp_light entities after the generated rooms' own: between others, after a comment, with a TrenchBroom layer key and
+# with two classnames, and a block of another class whose targetname is kp_light
+LIGHT_TEXT_ENTITIES = (
+    '{ "classname" "kp_light" "origin" "96 128 96" "range" "256" }\n'
+    "// a lamp\n"
+    '{ "classname" "kp_light" "kind" "spot" "origin" "160 64 120" "_tb_layer" "1" }\n'
+    '{ "classname" "info_null" "targetname" "kp_light" "origin" "448 96 0" }\n'
+    '{ "classname" "func_wall" "classname" "kp_light" "origin" "64 64 64" }\n'
+)
+
+
+def entity_lump(data: bytes) -> bytes:
+    """a BSP file's entity lump (lump 0) up to its terminator: the text the server gives the game"""
+    offset, length = struct.unpack_from("<2i", data, 8)
+    return data[offset : offset + length].split(b"\0", 1)[0]
+
+
+def fnv1a(data: bytes) -> int:
+    """the 32-bit FNV-1a hash the stub game's spawntext line prints"""
+    h = 2166136261
+    for b in data:
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+@scenario
+def map_light_text() -> Scenario:
+    """The game gets a map's entity text as it is, kp_light entities included: on a map of the generated rooms with
+    kp_light entities among its own, the stub game's spawntext line prints the length and hash of the text SpawnEntities
+    was given, which are those of the map's entity lump."""
+    s = new(map_light_text, 1000)
+    data = bsp.two_rooms(**gencontent.ROOMS["gen_rooms"], entities=LIGHT_TEXT_ENTITIES)
+    lump = entity_lump(data)
+    if not lump.endswith(LIGHT_TEXT_ENTITIES.encode()):
+        msg = f"{LIGHT_TEXT_MAP}: the generated map's entities do not end with the kp_light blocks"
+        raise ValueError(msg)
+    s.map = LIGHT_TEXT_MAP
+    s.content = {f"maps/{LIGHT_TEXT_MAP}.bsp": data}
+    s.sv(5, "spawntext")
+    s.expect_con(f"spawntext {len(lump)} {fnv1a(lump):08x}")
     return s
 
 

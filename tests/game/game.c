@@ -23,7 +23,8 @@ See the GNU General Public License for more details.
 // A scene's enttable line looks up the server's entity extension (game/kp_entity.h) for its level. Its dir, eshape,
 // touching, sweepent, trigger, partlayout, elayout, lightdef and lightset lines then make the extension's calls, and its
 // dirprobe, shapeprobe, layoutprobe and lightprobe lines run the probe checklists of the direction, shape, layout and
-// light calls. Its soundext and soundprobe lines look up and call the server's sound extension (game/kp_sound.h).
+// light calls. Its soundext and soundprobe lines look up and call the server's sound extension (game/kp_sound.h), and
+// its spawntext line prints the length and hash of the entity text SpawnEntities was given.
 #include <limits.h>
 
 #include "../../game/q_shared.h"
@@ -93,6 +94,8 @@ static int				maxclients;
 static int				framenum;
 static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this map
 static void				*bounds[MAX_BOUNDS];
+static unsigned			spawn_text_length;	// the length of the entity text the level's SpawnEntities was given
+static unsigned			spawn_text_hash;	// and its 32-bit FNV-1a hash
 static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
 static const kp_entity_draft1_t	*entity_table;	// the server's entity table, from the level's enttable line, or NULL
 static edict_t			*mover;
@@ -2447,6 +2450,14 @@ static void Scene_LightProbe (int argc, char **argv)
 	Lightprobe_Entity (ent, Scene_UnusedEntity (argv[2]));
 }
 
+// `spawntext`: the length and FNV-1a hash of the entity text the level's SpawnEntities was given, as `spawntext LENGTH
+// HASH`, for a scenario to compare with the map's entity lump
+static void Scene_SpawnText (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	(gi.dprintf) ("spawntext %u %08x\n", spawn_text_length, spawn_text_hash);
+}
+
 #define MAX_WATCHED		4
 
 // the triggers the level's trigger lines watch: for each player, whether the last frame found the trigger in the
@@ -2835,6 +2846,7 @@ static const struct
 	{ "lightdef", Scene_LightDefine },
 	{ "lightset", Scene_LightSet },
 	{ "lightprobe", Scene_LightProbe },
+	{ "spawntext", Scene_SpawnText },
 	{ "trigger", Scene_Trigger },
 	{ "declaretables", Scene_DeclareTables },
 	{ "changemap", Scene_ChangeMap },
@@ -3219,8 +3231,13 @@ static void Game_SpawnBrush (edict_t *ent, const char *name)
 static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 {
 	char	text[16], name[MAX_QPATH];
+	const char	*c;
 	int		i;
 
+	spawn_text_hash = 2166136261u;
+	for (c = entities; *c; c++)
+		spawn_text_hash = (spawn_text_hash ^ (byte)*c) * 16777619u;
+	spawn_text_length = (unsigned)(c - entities);
 	entity_table = NULL;	// until the level's enttable line
 	memset (layout_counts, 0, sizeof(layout_counts));
 	gi.FreeTags (TAG_LEVEL);
