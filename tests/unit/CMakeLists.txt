@@ -60,6 +60,8 @@ kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
 # module's mode, with a fake movelevel
 kp_unit_test(camcore ../../client/cl_camcore.c)
 kp_unit_test(present ../../client/cl_present.c)
+# the effects of that presentation each frame, with fake particle calls
+kp_unit_test(modview ../../client/cl_modview.c ../../client/cl_present.c ../../client/cl_camcore.c fakes_fs.c)
 # the client's prediction watch, with a fake world and the fake log
 kp_unit_test(predwatch ../../client/cl_predwatch.c ../../qcommon/movewatch.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes
