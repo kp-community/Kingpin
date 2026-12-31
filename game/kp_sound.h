@@ -65,8 +65,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // fields steps over them and plays the sound without them. The name is not listed in a KPNP HELLO: the fields carry the
 // project's prefix and a receiver ignores names it does not know (KP-RFC 0003, Sections 4.7 and 7.4). This server
 // declares them after the event class's other fields, each as an unsigned integer of encoding 0 with no divisor; a
-// receiver finds a field by its name, never by its place. KPNP demos carry the fields. Using the extension never makes
-// a level one beyond protocol 32.
+// receiver finds a field by its name, never by its place. KPNP demos carry the fields. Using the extension never puts a
+// level beyond protocol 32.
 //
 // ---- Start ----
 //
@@ -109,8 +109,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    muffle it. Its distance still does.
 //  - KP_SOUND_SKIP_SILENCE: the client starts the sound at its first real audio, skipping the quiet its file begins
 //    with. For a sound that answers something a player did (a grunt, a click), where a quiet lead-in in the file only
-//    makes it late. The client finds the place from the file, once, when it loads the sound; where exactly is the
-//    client's own. This engine's client takes the first sample at least a sixteenth as loud as the file's loudest
+//    makes it late. The client finds the place from the file, once, when it loads the sound; the exact place is the
+//    client's to choose. This engine's client takes the first sample at least a sixteenth as loud as the file's loudest
 //    and starts 20 milliseconds before it; a quiet start longer than 250 milliseconds, or than half the file, is
 //    taken as meant and played whole. The flag does nothing for a sound with a loop, or with start_ms above 0:
 //    start_ms is the exact start. A delay (timeofs above 0) still delays the start.
@@ -138,8 +138,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // first, of the server's size and longer than it; every status of Start, in the order given; the record a KPNP
 // client's send is handed; the protocol 32 message the same as gi.sound's); unit.msg_kpnp (the four fields over a
 // connection on a level that declares them, and none on one that does not; an origin at KP_SOUND_ORIGIN_MAX exact; the
-// receiver's check of each field at the ends of its range); the test game's soundprobe line (tests/game/game.c) in the server scenario kpnp_sound_start; the client scene
-// kpnp_sound_bounds (a server that sends each field out of range: the client plays on).
+// receiver's check of each field at the ends of its range); the test game's soundprobe line (tests/game/game.c) in the
+// server scenario kpnp_sound_start; the client scene kpnp_sound_bounds (a server that sends each field out of range:
+// the client plays on).
 
 #ifndef KP_SOUND_H
 #define KP_SOUND_H

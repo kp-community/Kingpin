@@ -26,7 +26,7 @@ See the GNU General Public License for more details.
 #define SND_FRACTION_SCALE		(1.0f / 4294967296.0f)	// a position's fraction bits times this is 0 to 1
 #define SND_PITCH_TOP			1048576.0f				// the highest pitch a step is made from
 #define SND_PITCH_BOTTOM		(1.0f / 1048576.0f)		// the lowest pitch a step is made from
-#define SND_SVF_DAMPING			1.41421356f				// 1 / Q, for Q = 1 / sqrt 2: a flat pass band with no peak
+#define SND_FILTER_DAMPING			1.41421356f				// 1 / Q, for Q = 1 / sqrt 2: a flat pass band with no peak
 #define SND_FILTER_FLUSH		1e-15f					// a filter state nearer 0 than this is set to 0 (no denormals)
 #define SND_DOPPLER_SHARE		0.5f					// the most a speed toward the listener counts, as a share of the speed of sound
 #define SND_MS_PER_SECOND		1000
@@ -231,7 +231,7 @@ void SndDsp_FilterSample (snd_filter_t *f, float *left, float *right)
 
 	if (!f->active)
 		return;
-	a[0] = 1.0f / (1.0f + f->coef * (f->coef + SND_SVF_DAMPING));
+	a[0] = 1.0f / (1.0f + f->coef * (f->coef + SND_FILTER_DAMPING));
 	a[1] = f->coef * a[0];
 	a[2] = f->coef * a[1];
 	*left = SndDsp_FilterSide (f, 0, *left, a);
@@ -297,8 +297,8 @@ static float SndDsp_Between (float top, float low, float share)
 	return top * low / (low + share * (top - low));
 }
 
-// the lower of two cut-offs, 0 being none
-static float SndDsp_Lowest (float cutoff, float other)
+// the lower of two cut-offs; cutoff may be 0, for none yet
+static float SndDsp_Lower (float cutoff, float other)
 {
 	return cutoff == 0 || other < cutoff ? other : cutoff;
 }
@@ -320,24 +320,24 @@ void SndDsp_Acoustics (const snd_acoustics_t *in, float *cutoff, float *gain)
 	if (in->occlusion > 0)
 	{
 		share = SndDsp_Clamp (in->occlusion, 0, 1);
-		c = SndDsp_Lowest (c, SndDsp_Between (top, SND_WALL_CUTOFF, share));
+		c = SndDsp_Lower (c, SndDsp_Between (top, SND_WALL_CUTOFF, share));
 		g *= 1 + share * (SND_WALL_GAIN - 1);
 	}
 	if (!in->listener_underwater != !in->source_underwater)
 	{
-		c = SndDsp_Lowest (c, SND_WATER_CUTOFF);
+		c = SndDsp_Lower (c, SND_WATER_CUTOFF);
 		g *= SND_WATER_GAIN;
 	}
 	if (in->lowpass_hz > 0)
-		c = SndDsp_Lowest (c, (float)in->lowpass_hz);
+		c = SndDsp_Lower (c, (float)in->lowpass_hz);
 	if (c >= top)
 		c = 0;		// a cut-off the filter cannot reach is no filter
 	*cutoff = c;
 	*gain = g;
 }
 
-// a start past a looped sound's end, taken round its loop: whole lengths of the sound plus part samples. The
-// remainders are taken without that product, so no start overflows
+// the sample a start past a looped sound's end lands on, taken round its loop: the start is whole lengths of the
+// sound plus part samples. whole times length is never worked out, so no start overflows
 static int SndDsp_WrapLoop (int64_t whole, int64_t part, int length, int loopstart)
 {
 	int64_t	loop = length - loopstart;
@@ -388,7 +388,7 @@ static int SndDsp_Peak (const snd_samples_t *s, int64_t count)
 	return peak;
 }
 
-// the first sample at least a sixteenth as loud as the peak (count when there is none)
+// the first sample at least 1 / SND_ONSET_SHARE as loud as the peak (count when there is none)
 static int64_t SndDsp_FirstLoud (const snd_samples_t *s, int64_t count, int peak)
 {
 	int64_t	i;

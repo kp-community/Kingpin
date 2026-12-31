@@ -62,7 +62,7 @@ See the GNU General Public License for more details.
 //                     (PM_NUM_VALUES, PM_STATE_WORDS) and (3, 16) taken, and over a connection  library_takes_state
 //                     the client holds the player class and reads the declared values and
 //                     words of any bits, zeros for the rest
-//   kp.sound          without MSGK_DECLARE_SOUND: the class as before its KP_sound fields;    sound_fields
+//   kp.sound          without MSGK_DECLARE_SOUND: the class without its KP_sound fields;      sound_fields
 //                     with it: the four fields last, unsigned integers of form 0, bound to
 //                     32-bit members
 //                     a row with the four members over a connection: whole when declared,   sound_round_trip
@@ -1104,7 +1104,7 @@ static void test_layout_wire (void)
 	lib_declare = 0;
 	lib_layouts = 0;
 
-// kp.sound without MSGK_DECLARE_SOUND is the class as it was before its KP_sound fields; with it, the four fields
+// kp.sound without MSGK_DECLARE_SOUND is the class without its KP_sound fields; with it, the four fields
 // follow offset, each an unsigned integer of form 0 with no divisor, bound to a 32-bit member of the row
 static void test_sound_fields (void)
 {

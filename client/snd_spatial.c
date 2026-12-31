@@ -211,8 +211,8 @@ static qboolean S_RayBlocked (const cl_world_t *w, const vec3_t eye, const vec3_
 =================
 S_TraceVoice
 
-Traces a voice's occlusion and whether its source is in water. The centre ray goes first; the two side rays, level
-and square to it, only when it is blocked. Returns the rays cast
+Traces a voice's occlusion and whether its source is in water. The centre ray goes first; the two side rays, horizontal
+and at right angles to it, only when it is blocked. Returns the rays cast
 =================
 */
 static int S_TraceVoice (channel_t *ch, const snd_listener_t *listener)
@@ -249,8 +249,9 @@ static qboolean S_SpatialHeard (const channel_t *ch, const snd_listener_t *liste
 		&& (ch->leftvol >= SND_QUIET_VOL || ch->rightvol >= SND_QUIET_VOL);
 }
 
-// whether a voice's occlusion is traced: one the world changes, whose start did not ask to be left unoccluded
-static qboolean S_Traced (const channel_t *ch, const snd_listener_t *listener)
+// whether a voice's occlusion is traced at all: one the world changes, whose start
+// did not ask to be left unoccluded
+static qboolean S_WantsTrace (const channel_t *ch, const snd_listener_t *listener)
 {
 	return S_SpatialHeard (ch, listener) && !(ch->voice.start_flags & SND_START_UNOCCLUDED);
 }
@@ -280,22 +281,22 @@ static void S_SpatialFrame (const snd_listener_t *listener)
 	for (i = 0; i < s_traceq_count && s_rays_left >= SND_RAYS_PER_VOICE && S_SpatialEq (); i++)
 	{
 		ch = s_traceq[i].ch;
-		if (ch->sfx && S_Traced (ch, listener) && S_TraceWait (&ch->voice) >= SND_TRACE_MS)	// not traced since
+		if (ch->sfx && S_WantsTrace (ch, listener) && S_TraceWait (&ch->voice) >= SND_TRACE_MS)	// not traced since it was queued
 			s_rays_left -= S_TraceVoice (ch, listener);
 	}
 	s_traceq_count = 0;
 }
 
-// what the world does to a voice: its distance, and, unless its start asked to be left unoccluded, what lies
-// between it and the listener: the blocked share and the water at both ends, from its last trace. A voice never
-// traced is traced at once while the frame has the rays; any other waits for the next frame's start
+// fills in what SndDsp_Acoustics needs for a voice: its distance and, when its occlusion is traced, the blocked share
+// and the water at both ends from its last trace. A voice never traced is traced at once while the frame has rays
+// left; any other is queued for the next frame's start
 static void S_AcousticsInput (channel_t *ch, const snd_listener_t *listener, float distance, snd_acoustics_t *in)
 {
 	snd_voice_t	*v = &ch->voice;
 	int			wait_ms = S_TraceWait (v);
 
 	in->distance = distance;
-	if (!S_Traced (ch, listener))
+	if (!S_WantsTrace (ch, listener))
 		return;
 	if (!v->traced && s_rays_left >= SND_RAYS_PER_VOICE)
 		s_rays_left -= S_TraceVoice (ch, listener);

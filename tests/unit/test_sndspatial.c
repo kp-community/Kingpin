@@ -417,7 +417,7 @@ static void test_budget_order (void)
 		TEST_CHECK_ ((voices[i].voice.traced_ms == cls.realtime) == (i < 8), "voice %i", i);
 }
 
-// a queued voice is traced at the next frame's start only if it is still one the shell traces: not when its channel
+// a queued voice is traced at the next frame's start only if its occlusion is still traced: not when its channel
 // has been freed, taken by the listener's own sound or fallen quiet
 static void test_queue_drops_untraced (void)
 {
@@ -444,8 +444,8 @@ static void test_queue_drops_untraced (void)
 	}
 }
 
-// the side rays end SND_RAY_SPREAD (24) units to each side of the source, level and square to the line from the
-// listener; for a source straight above, along the listener's right
+// the side rays end SND_RAY_SPREAD (24) units to each side of the source, horizontal and at right angles to the line
+// from the listener; for a source straight above, along the listener's right
 static void test_side_rays (void)
 {
 	channel_t	*ch;

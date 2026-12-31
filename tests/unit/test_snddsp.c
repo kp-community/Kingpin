@@ -13,15 +13,15 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the core of each voice's processing (client/snd_dsp.c, snd_dsp.h), which needs nothing of the engine:
-// the read against the set pool's own read, the step, the filter, Doppler, the acoustics, the start position, the
+// the read against a reference read, the step, the filter, Doppler, the acoustics, the start position, the
 // onset, the neutral voice and the neutral answer to inputs that are not finite numbers.
 //
 // Partitions (SndDsp_ function, partition, representative input, case):
 //
-//   ReadMono/Stereo  8-bit, 16-bit, stereo, pitched           the set pool's numbers    read_*
+//   ReadMono/Stereo  8-bit, 16-bit, stereo, pitched           the reference's numbers   read_*
 //                    whole positions; past the end            the samples; 0            read_whole_and_past_end
 //                    across a loop's wrap; no loop            the loop's start; 0       read_loop_wrap
-//   Step             set pitches; 0, negative; past the top   the set pool's; 1; top    step
+//   Step             set pitches; 0, negative; past the top   the reference's; 1; top   step
 //                    a tiny pitch                             the bottom, not 0         step
 //   Filter*          a step in, 1 kHz, gain 1 and 0.5         settles on it times gain  filter_step_response
 //                    a block's ramp; a new target in it       reaches targets; stops it filter_ramp
@@ -63,37 +63,38 @@ See the GNU General Public License for more details.
 static short		words[SOUND_FRAMES * 2];
 static signed char	bytes[SOUND_FRAMES * 2];
 
-// the set pool's read, kept here as the reference the core's read must match to the integer
+// a second, plain read (Catmull-Rom over four samples, 0 outside the sound): the reference the core's read must
+// match to the integer
 typedef struct
 {
 	const void	*data;
 	int			width, length;
-} oldsound_t;
+} refsound_t;
 
-static int Old_SampleAt (const oldsound_t *sc, int stride, int c, long long i)
+static int Ref_SampleAt (const refsound_t *sc, int stride, int c, long long i)
 {
 	if (sc->width == 1)
 		return ((const signed char *)sc->data)[i * stride + c] * 256;
 	return ((const short *)sc->data)[i * stride + c];
 }
 
-static float Old_Interp (const oldsound_t *sc, int stride, int c, long long i, float t)
+static float Ref_Interp (const refsound_t *sc, int stride, int c, long long i, float t)
 {
 	int		len = sc->length;
-	float	xm1 = (i - 1 >= 0 && i - 1 < len) ? Old_SampleAt (sc, stride, c, i - 1) : 0;
-	float	x0 = (i >= 0 && i < len) ? Old_SampleAt (sc, stride, c, i) : 0;
-	float	x1 = (i + 1 < len) ? Old_SampleAt (sc, stride, c, i + 1) : 0;
-	float	x2 = (i + 2 < len) ? Old_SampleAt (sc, stride, c, i + 2) : 0;
+	float	xm1 = (i - 1 >= 0 && i - 1 < len) ? Ref_SampleAt (sc, stride, c, i - 1) : 0;
+	float	x0 = (i >= 0 && i < len) ? Ref_SampleAt (sc, stride, c, i) : 0;
+	float	x1 = (i + 1 < len) ? Ref_SampleAt (sc, stride, c, i + 1) : 0;
+	float	x2 = (i + 2 < len) ? Ref_SampleAt (sc, stride, c, i + 2) : 0;
 
 	return x0 + 0.5f * t * (x1 - xm1 + t * (2.0f * xm1 - 5.0f * x0 + 4.0f * x1 - x2 + t * (3.0f * (x0 - x1) + x2 - xm1)));
 }
 
-static int Old_Round (float f)
+static int Ref_Round (float f)
 {
 	return (int)floor (f + 0.5f);
 }
 
-static unsigned long long Old_Step (float pitch)
+static unsigned long long Ref_Step (float pitch)
 {
 	return (unsigned long long)((double)pitch * 4294967296.0 + 0.5);
 }
@@ -120,17 +121,17 @@ static void FillNoise (void)
 	bytes[101] = -128;
 }
 
-// every output sample of a sound at each pitch, while the position is inside the sound, against the old read
+// every output sample of a sound at each pitch, while the position is inside the sound, against the reference read
 static void CheckReadMono (const void *data, int width)
 {
-	oldsound_t			sc = {data, width, 4000};
+	refsound_t			sc = {data, width, 4000};
 	unsigned long long	pos;
 	int					p, bad = 0;
 
 	for (p = 0; p < (int)(sizeof(pitches) / sizeof(pitches[0])); p++)
-		for (pos = 0; (pos >> 32) < (unsigned long long)sc.length; pos += Old_Step (pitches[p]))
+		for (pos = 0; (pos >> 32) < (unsigned long long)sc.length; pos += Ref_Step (pitches[p]))
 		{
-			int	want = Old_Round (Old_Interp (&sc, 1, 0, (long long)(pos >> 32),
+			int	want = Ref_Round (Ref_Interp (&sc, 1, 0, (long long)(pos >> 32),
 				(float)(pos & 0xFFFFFFFFu) * (1.0f / 4294967296.0f)));
 
 			if (SndDsp_ReadMono (data, width, sc.length, -1, pos) != want && bad++ < 5)
@@ -156,19 +157,19 @@ static void test_read_mono16 (void)
 
 static void test_read_stereo16 (void)
 {
-	oldsound_t			sc = {words, 2, 4000};
+	refsound_t			sc = {words, 2, 4000};
 	unsigned long long	pos;
 	int					p, left, right, bad = 0;
 
 	Fake_Reset ();
 	FillNoise ();
 	for (p = 0; p < (int)(sizeof(pitches) / sizeof(pitches[0])); p++)
-		for (pos = 0; (pos >> 32) < (unsigned long long)sc.length; pos += Old_Step (pitches[p]))
+		for (pos = 0; (pos >> 32) < (unsigned long long)sc.length; pos += Ref_Step (pitches[p]))
 		{
 			long long	k = (long long)(pos >> 32);
 			float		t = (float)(pos & 0xFFFFFFFFu) * (1.0f / 4294967296.0f);
-			int			want_left = Old_Round (Old_Interp (&sc, 2, 0, k, t));
-			int			want_right = Old_Round (Old_Interp (&sc, 2, 1, k, t));
+			int			want_left = Ref_Round (Ref_Interp (&sc, 2, 0, k, t));
+			int			want_right = Ref_Round (Ref_Interp (&sc, 2, 1, k, t));
 
 			SndDsp_ReadStereo (words, sc.length, -1, pos, &left, &right);
 			if ((left != want_left || right != want_right) && bad++ < 5)
@@ -218,7 +219,7 @@ static void test_read_loop_wrap (void)
 	TEST_CHECK (left == 1000 && right == -1000);
 }
 
-// the step of a pitch is the set pool's; a pitch of 0 or below plays as recorded; a huge pitch is held at a top and a
+// the step of a pitch is the reference's; a pitch of 0 or below plays as recorded; a huge pitch is held at a top and a
 // tiny one at a bottom, so no step is 0
 static void test_step (void)
 {
@@ -227,7 +228,7 @@ static void test_step (void)
 	Fake_Reset ();
 	TEST_CHECK (SndDsp_Step (1) == SND_POS_ONE);
 	for (p = 0; p < (int)(sizeof(pitches) / sizeof(pitches[0])); p++)
-		TEST_CHECK_ (SndDsp_Step (pitches[p]) == Old_Step (pitches[p]), "pitch %g", pitches[p]);
+		TEST_CHECK_ (SndDsp_Step (pitches[p]) == Ref_Step (pitches[p]), "pitch %g", pitches[p]);
 	TEST_CHECK (SndDsp_Step (0) == SND_POS_ONE);
 	TEST_CHECK (SndDsp_Step (-2) == SND_POS_ONE);
 	TEST_CHECK (SndDsp_Step (1e30f) == SndDsp_Step (1e20f));

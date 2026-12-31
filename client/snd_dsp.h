@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
 
 #define SND_POS_ONE				((uint64_t)1 << 32)	// 1 in a 32.32 position or step
 
-// the core's tunables: starting values, settled by ear
+// the core's tunables
 #define SND_SPEED_OF_SOUND		13500.0f	// units a second: 343 m/s at a unit to the inch
 #define SND_DOPPLER_MIN			0.5f		// the lowest pitch Doppler gives
 #define SND_DOPPLER_MAX			2.0f		// the highest
@@ -74,7 +74,7 @@ typedef struct
 } snd_acoustics_t;
 
 // a voice's processing state, in every channel of both pools. A record of zeros is the neutral voice: it plays as
-// recorded, through the 1999 paints
+// recorded, through the 1999 paints (the integer paints of S_PaintChannelFrom8, From16 and FromStereo16)
 typedef struct
 {
 	// the read position: with pitched set, it runs in 32.32 fixed point at step per output sample
@@ -92,12 +92,12 @@ typedef struct
 	int					rel_len, rel_left;	// a release: a ramp from the gain to 0 over rel_len samples, rel_left to go
 	snd_filter_t		filter;
 	int					dry;			// the dry share being painted, 0 to 255
-	// what its start asked for (snd_start_t), kept for the shell
+	// what its start asked for (snd_start_t), kept for snd_spatial.c
 	int					start_lowpass_hz;
 	int					start_dry;
 	int					start_flags;	// SND_START_FIXED_PITCH, SND_START_UNOCCLUDED, SND_START_SKIP_SILENCE
-	snd_voicetargets_t	targets;		// this frame's, set by the shell
-	// the shell's occlusion traces
+	snd_voicetargets_t	targets;		// this frame's, set by S_SpatialTargets
+	// its occlusion traces (snd_spatial.c)
 	int					traced;			// 1: the voice has been traced at least once
 	int					traced_ms;		// the client time of its last trace
 	float				blocked;		// the share of its rays blocked, smoothed, 0 to 1
@@ -107,7 +107,8 @@ typedef struct
 // the 32.32 step of a pitch (1: as recorded), never 0
 uint64_t	SndDsp_Step (float pitch);
 // a mono sound's sample at a 32.32 position, as a 16-bit value (width 1: 8-bit samples, stored signed); 0 at or past
-// its end. loop is the sample a looped sound wraps to, where the read finds the samples after the last (-1: none, 0s)
+// its end. loop is the sample a looped sound wraps to: the samples after its last are read from there (-1: no loop,
+// and they read as 0)
 int			SndDsp_ReadMono (const void *data, int width, int length, int loop, uint64_t pos);
 // a 16-bit stereo sound's left and right samples at a 32.32 position, as SndDsp_ReadMono reads a mono one
 void		SndDsp_ReadStereo (const short *data, int length, int loop, uint64_t pos, int *left, int *right);

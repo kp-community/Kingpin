@@ -44,7 +44,7 @@ work: S_AsyncQueue starts it, and it ends when the queue is empty.
 
 typedef struct
 {
-	snd_start_t	start;			// the start as queued. The main thread's: the loader thread reads only name
+	snd_start_t	start;			// the start as queued; the loader thread never reads it, only name
 	char		name[MAX_QPATH];
 	qboolean	load;			// false: an earlier slot loads this sound
 	qboolean	refused;		// out: the load refused the file
@@ -117,10 +117,9 @@ void S_AsyncFatal (const char *msg)
 }
 
 /*
-A start whose sound is not loaded (S_StartSoundParams): queue it, all of it, for the loader thread. False: load it now,
-as ever (s_async is off, the client is not in the game, a capture is being made (it starts every sound at the same time
-on every run), or the sound was refused already). True: the sound is in the queue, or the queue was full and it is
-dropped.
+Queues a start whose sound is not loaded for the loader thread. Returns false when the caller must load the sound
+itself: s_async is off, the client is not in the game, a capture is being made (its starts must fall on the same
+samples every run), or the sound was refused already. Returns true when the start is queued, or dropped by a full queue.
 */
 qboolean S_AsyncQueue (const snd_start_t *start)
 {

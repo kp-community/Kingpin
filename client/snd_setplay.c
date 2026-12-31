@@ -104,8 +104,8 @@ static int		s_env_indoor, s_env_count;
 static vec3_t	s_env_last;
 static int		s_env_valid;
 
-// the environment 2048 units up from org: through the listener's world view (the map and the solid entities other than
-// the listener) when world is given, else through the map only
+// whether org is indoors or outdoors, by a trace 2048 units up: through the listener's world view (the map and the
+// solid entities other than the listener) when world is given, else through the map only
 static int S_SetEnvTrace (vec3_t org, const cl_world_t *world)
 {
 	vec3_t		end;
@@ -532,8 +532,7 @@ static int S_SetStartPos (const setplay_t *sp, const sfxcache_t *sc)
 	return ms > 0 ? SndDsp_StartPos (sc->length, sc->loopstart, sc->length, dma.speed, ms) : 0;
 }
 
-// a new voice's place in its sound (pos, heard from sample t on) and what its start added, with its first targets set
-// at once
+// puts a new voice at pos in its sound, heard from sample t on, with what its start added and its first targets
 static void S_SetVoiceStart (setvoice_t *v, const setplay_t *sp, const sfxcache_t *sc, int pos, int t)
 {
 	snd_voice_t	*voice = &v->ch.voice;
@@ -677,7 +676,7 @@ static int S_SetDrift (void)
 static void S_SetExpand (const snd_start_t *start, float scale, unsigned begin);
 static int	s_set_evtag;		// the event tag S_SetExpand gives its starts
 
-// a sound with a set started with nothing added, on sample begin: at origin, else (NULL) at its entity
+// starts a sound that has a set on sample begin, with nothing added: at origin, or at its entity when origin is NULL
 static void S_SetExpandPlain (vec3_t origin, int entnum, sfx_t *sfx, float fvol, unsigned begin)
 {
 	snd_start_t	start;

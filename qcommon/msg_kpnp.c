@@ -318,7 +318,7 @@ enum
 // kp.sound: protocol 32's sound message, its delays as one offset (16): the volume and the attenuation at protocol 32's
 // steps, the offset in 64000ths of a second (both its thousandths and Kingpin's sixty-fourths), all signed, since the
 // registered default of 1 is added to the volume and the attenuation sent. The KP_sound fields come last: a level that
-// does not declare them (MSGK_DECLARE_SOUND) declares the class as it was before them
+// does not declare them (MSGK_DECLARE_SOUND) declares the class without them
 #define MSGK_SOUND_FIELDS(X, R) \
 	X (R, entity, "entity", KPNP_CT_U32, entity, MSGK_ENTNUM, 0, 0) \
 	X (R, index, "index", KPNP_CT_U32, index, MSGK_INDEX, MSGK_T_SOUNDS, 0) \
@@ -426,7 +426,7 @@ static const struct
 	{ MSGK_DECLARE_LAYOUT, MSGK_F_entity_part_layout, MSGK_LAYOUT_FIELDS }
 };
 
-// the sound class's fields without its KP_sound fields, which are its last
+// how many fields the sound class has without its KP_sound fields, which are its last
 #define	MSGK_SOUND_BASE_FIELDS	((size_t)MSGK_F_sound_start_ms)
 _Static_assert (MSGK_F_sound_play_flags == MSGK_COUNT (msgk_sound_descs) - 1
 	&& MSGK_F_sound_start_ms == MSGK_F_sound_play_flags - 3, "the four KP_sound fields are the sound class's last");

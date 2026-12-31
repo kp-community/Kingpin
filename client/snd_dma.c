@@ -692,9 +692,9 @@ void S_FreeSounds (void)
 =================
 S_PickChannel
 
-The channel a new sound of (entnum, entchannel) takes, emptied: the one playing that entity's sound on that channel
-(channel 0 never replaces one), else the one nearest its end, but never the listener's own sound for another entity's
-(NULL when that leaves none). A private pitch copy (S_ScaleSfx) is freed with the sound it played
+Returns an emptied channel for a new sound: the one already playing on (entnum, entchannel), unless entchannel is 0,
+else the one with the least left to play. Another entity's sound never takes a channel that plays the listener's own;
+NULL when no channel can be taken
 =================
 */
 channel_t *S_PickChannel(int entnum, int entchannel)
@@ -1098,7 +1098,7 @@ positioned follows its entity; entity channel 0 never replaces a playing sound
 */
 void S_StartSoundParams (const snd_start_t *start)
 {
-	// a copy this function changes: the player model's own sound, a pitch copy, a delay of at least 0
+	// a copy, because the sound and the delay are changed below
 	snd_start_t	st = *start;
 	sfxcache_t	*sc;
 	int			vol;
@@ -1374,8 +1374,8 @@ static channel_t *S_KeptChannel (int entnum, const sfx_t *sfx)
 	return NULL;
 }
 
-// whether the frame's entity i may play its loop sound on a kept channel, and its distance: audible, not the listener's
-// own, and with s_doppler alone moving (one already kept stays kept while it is audible)
+// whether the frame's entity i may play its loop sound on a kept channel; *dist gets its distance. It must be audible
+// and not the listener's own. With s_spatial_eq off it must also be moving, unless it is kept already
 static qboolean S_KeptLoopCandidate (int i, int sound, float *dist)
 {
 	const entity_state_t	*ent = S_FrameEntity (i);
@@ -1421,8 +1421,8 @@ static int S_KeptLoopPicks (const int *sounds, int count, int *picks)
 	return n;
 }
 
-// one kept channel this frame: picked again, its entity's sound leaves the merge; displaced by a nearer entity, it
-// fades out while the merge takes the sound back; its entity gone or playing another sound, it is freed
+// decides what becomes of a kept channel this frame: it stays when its entity is picked again, fades out when nearer
+// entities took its place, and is freed when its entity no longer plays the sound
 static void S_KeptLoopCheck (channel_t *ch, int *sounds, int count, const int *picks, int npicks)
 {
 	int		i;
@@ -1448,7 +1448,7 @@ static void S_KeptLoopCheck (channel_t *ch, int *sounds, int count, const int *p
 	memset (ch, 0, sizeof(*ch));
 }
 
-// the frame's entity i plays its loop sound on a new kept channel, from where the merged sound is, with its first
+// starts a kept channel for the frame's entity i, at the place the merged sound has reached, and gives it its first
 // targets at once
 static void S_StartKeptLoop (int i, int *sounds)
 {
@@ -1470,16 +1470,17 @@ static void S_StartKeptLoop (int i, int *sounds)
 	sounds[i] = 0;
 }
 
-// a side's volume v, when the side's volumes of one loop sound sum to more than SND_LOOP_VOLUME_MAX: its share of that
+// scales a side's volume v down when one loop sound's volumes on that side sum to more than SND_LOOP_VOLUME_MAX, so
+// that together they come to it
 static int S_LoopShare (int v, int sum)
 {
 	return sum > SND_LOOP_VOLUME_MAX ? (int)((long long)v * SND_LOOP_VOLUME_MAX / sum) : v;
 }
 
 /*
-The kept loops playing sfx and its merged channel's volumes (*left and *right, 0 for none) stay within
-SND_LOOP_VOLUME_MAX a side together, as the merge alone keeps one sound: on a side that sums past it, each takes its
-share. *left and *right become the merged channel's share
+Keeps one loop sound within SND_LOOP_VOLUME_MAX a side, its kept loops and its merged channel counted together.
+*left and *right are the merged channel's volumes (0 when it has none) and come back scaled down; the kept loops'
+volumes are scaled down in place
 */
 static void S_LoopShares (const sfx_t *sfx, int *left, int *right)
 {
@@ -1512,7 +1513,7 @@ static qboolean S_LoopMerged (const sfx_t *sfx)
 	return false;
 }
 
-// the kept loops of a sound the merge does not play share its volume among themselves
+// a sound that only kept loops play is held to the same volume a side (S_LoopShares)
 static void S_KeptLoopsAlone (void)
 {
 	int		i, left, right;
@@ -1723,7 +1724,7 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 ============
 S_Update
 
-Called once each time through the main loop, with where the listener is
+Called once each time through the main loop, with the frame's listener
 ============
 */
 void S_Update (const snd_listener_t *listener)
