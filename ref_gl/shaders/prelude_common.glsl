@@ -32,17 +32,16 @@ vec4 kp_Fog (vec4 c, float fogdepth)
 	float f = clamp (exp (-kp_FogDensity * fogdepth), 0.0, 1.0);
 	return vec4 (mix (c.rgb, mix (kp_FogColor.rgb, c.rgb, f), kp_FogOn), c.a);
 }
+// kp_FixedFogBlend: the fixed function's blend of c and the fog colour, fused where the driver has fma (KP_FMA)
+#ifdef KP_FMA
+vec3 kp_FixedFogBlend (vec3 c, float f) { return fma (c, vec3 (f), kp_FogColor.rgb * (1.0 - f)); }
+#else
+vec3 kp_FixedFogBlend (vec3 c, float f) { return c * f + kp_FogColor.rgb * (1.0 - f); }
+#endif
 vec4 kp_FixedFog (vec4 c, float fogdepth)
 {
 	if (kp_FogOn != 0.0)
-	{
-		float f = clamp (exp2 (-(fogdepth * kp_FogExp2)), 0.0, 1.0);
-#ifdef KP_FMA
-		c.rgb = fma (c.rgb, vec3 (f), kp_FogColor.rgb * (1.0 - f));
-#else
-		c.rgb = c.rgb * f + kp_FogColor.rgb * (1.0 - f);
-#endif
-	}
+		c.rgb = kp_FixedFogBlend (c.rgb, clamp (exp2 (-(fogdepth * kp_FogExp2)), 0.0, 1.0));
 	return c;
 }
 #endif
