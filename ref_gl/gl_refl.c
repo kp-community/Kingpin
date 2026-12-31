@@ -125,6 +125,7 @@ void REFL_DrawWindows (void)
 	GL_MBind (GL_TEXTURE0_SGIS, refl_window_image->texnum);
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
+	qglDepthMask (0);		// writes no depth, so what is drawn later behind a see-through pane still shows
 
 	for (surfnum = 0; surfnum < refl_count; surfnum++)
 	{
@@ -142,6 +143,7 @@ void REFL_DrawWindows (void)
 			REFL_DrawFixed (surf, st, strength);
 	}
 
+	qglDepthMask (1);
 	qglDisable (GL_BLEND);
 }
 
