@@ -404,6 +404,10 @@ faces, moved brush entities with warped tops, the sky box from inside, water far
 warped faces only, and translucent brush entities under an overlay's water. `world_overlay_entity_order` puts
 translucent entities about the same overlay water, across the edge between its two triangles, and `gen_warpsky_ovl2`
 (the same room, its overlay with a still water layer over half of the water) holds one between the two layers.
+`world_overlay_sloped_water` puts a translucent slab under each of the two sloped water sheets of `gen_ovl_slope`'s
+overlay (`gen/ovlslope.py`). The overlay loader gives the sheets' triangles slightly different planes, and the overlay
+has a thin layer 1/8 unit over the first sheet. The generator computes the sort keys as the renderer does and refuses
+to make the content if a view would not show the fault it tests for.
 
 `gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
 each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a
