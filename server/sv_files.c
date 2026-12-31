@@ -365,3 +365,9 @@ const sv_file_t *SV_FileOf (unsigned entry)
 {
 	return entry < (unsigned)svf_num ? &svf_files[entry] : NULL;
 }
+
+void SV_FilesClear (void)
+{
+	svf_files = NULL;
+	svf_num = 0;
+}

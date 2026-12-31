@@ -1167,7 +1167,8 @@ static int SVK_ManifestEntries (int n)
 }
 
 // the level's kpnp.manifest event: what it declares, what it left out (a path a client refuses; a path too long, no
-// room, a file that cannot be read), and the time the list took to make, its files' hashes included
+// room, a file that cannot be read), the time the list took to make, its files' hashes included, and whether other
+// machines may join (remote=0: no list is made)
 static void SVK_LogManifest (int left_path, int left_out, double seconds)
 {
 	uint64_t	bytes = 0;
@@ -1181,8 +1182,8 @@ static void SVK_LogManifest (int left_path, int left_out, double seconds)
 		in_band += (svk_entries[i].flags & KPNP_MANIFEST_IN_BAND) != 0;
 	}
 	KPLOG (LA_NET, LL_INFO, "kpnp.manifest", "map=%s entries=%d bytes=%llu in_band=%d left_out_path=%d left_out=%d "
-		"hash_ms=%d", KPLog_Q (svk_decl.map), svk_num_entries, (unsigned long long)bytes, in_band, left_path, left_out,
-		(int)(seconds * 1000.0 + 0.5));
+		"hash_ms=%d remote=%d", KPLog_Q (svk_decl.map), svk_num_entries, (unsigned long long)bytes, in_band, left_path,
+		left_out, (int)(seconds * 1000.0 + 0.5), svk_remote ? 1 : 0);
 }
 
 // the server's movement module as an entry of its own, declared after the level's list and numbered on from it: under the
@@ -1254,22 +1255,16 @@ static void SVK_NoNames (svf_level_t *level)
 	level->sky = "";
 }
 
-// the level's file list (12.1), before the level is sent to any connection; a list the library refuses is a console
-// line, and the level has none. What a slot held of the level before is let go.
-static void SVK_Manifest (void)
+// the level's file list (12.1), with its files' hashes; a list the library refuses is a console line, and the level
+// has none
+static void SVK_FileList (void)
 {
 	double		t = KPLog_Time ();
-	int			i, n, left_out, left_path;
+	int			n, left_out, left_path;
 	kpnp_result	r;
 	svf_level_t	level;
 	const char	**names;
 
-	for (i = 0; i < maxclients->value; i++)
-		if (svs.clients[i].kpnp.id)
-		{
-			SVK_FileFree (&svs.clients[i]);
-			svs.clients[i].kpnp.fail_due = false;
-		}
 	names = SVK_LevelNames (&level);
 	if (!names)
 	{
@@ -1290,6 +1285,31 @@ static void SVK_Manifest (void)
 	else if (left_path + left_out)
 		Com_Printf ("KPNP: %d of the level's files are not in its list (developer 1 names them)\n", left_path + left_out);
 	SVK_LogManifest (left_path, left_out, t);
+}
+
+// the level's files for KPNP, before the level is sent to any connection: what a slot held of the level before is let
+// go, then the file list and the movement module's entry. A server only its own player can join (svk_remote, fixed for
+// the game) lists nothing: that player reads the server's own files, so their hashes would prove nothing (KP-RFC 0003
+// 4.8), and it runs the server's module itself.
+static void SVK_Manifest (void)
+{
+	int		i;
+
+	for (i = 0; i < maxclients->value; i++)
+		if (svs.clients[i].kpnp.id)
+		{
+			SVK_FileFree (&svs.clients[i]);
+			svs.clients[i].kpnp.fail_due = false;
+		}
+	svk_num_entries = 0;
+	svk_code_entry = -1;
+	if (!svk_remote)
+	{
+		SV_FilesClear ();
+		SVK_LogManifest (0, 0, 0);
+		return;
+	}
+	SVK_FileList ();
 	SVK_CodeEntry ();
 }
 

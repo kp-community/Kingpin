@@ -76,6 +76,9 @@ extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, 
 extern int			fake_close_count;			// the calls of kpnp_server_close
 extern uint64_t		fake_close_reason;			// the reason of the last
 extern char			fake_close_text[MAX_STRING_CHARS];	// its text
+extern kpnp_result	fake_begin_result;			// what kpnp_server_level_begin and SV_KpnpDeclare answer
+extern int			fake_manifest_calls;		// the calls of kpnp_server_manifest
+extern int			fake_files_builds;			// the calls of SV_FilesBuild
 
 void	FakeSv_Reset (void);					// the module, the HELLO's extensions, the close and the queued events: none
 void	Fake_Connected (uint32_t id);			// queues the library's CONNECTED event of connection id, taken at the next drain

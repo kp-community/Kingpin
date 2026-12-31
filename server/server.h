@@ -522,6 +522,7 @@ typedef struct
 int SV_FilesBuild (const svf_level_t *level, const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
 	size_t body_max, int *left_out);
 const sv_file_t *SV_FileOf (unsigned entry);	// an entry of the list SV_FilesBuild made last, or NULL
+void SV_FilesClear (void);					// forgets that list: SV_FileOf then has no entry
 
 // sv_kpnp.c: KPNP, the Kingpin Network Protocol (KP-RFC 0003); sv_kpnp_null.c in a build without libkpnp
 void SV_KpnpInit (void);

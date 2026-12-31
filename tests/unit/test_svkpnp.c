@@ -15,8 +15,9 @@ See the GNU General Public License for more details.
 // unit tests of what server/sv_kpnp.c does for a KPNP client, against the fake libkpnp of fakes_svkpnp.c: the units of
 // game bytes it sends (their kind, and the ones held until the client's level is sent), the snapshot time an INPUT
 // gives lag compensation, whether SV_KpnpStart makes the server object (for each local client, sv_kpnp and maxclients),
-// a level the library refuses, which restarts or drops each KPNP client, the software text of its HELLO, and the door
-// a remote client's HELLO goes through when the game runs a movement module
+// a level the library refuses, which restarts or drops each KPNP client, whether a level's file list is made (only
+// when other machines may join), the software text of its HELLO, and the door a remote client's HELLO goes through
+// when the game runs a movement module
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -58,6 +59,9 @@ static void setup (void)
 	fake_level_closed = false;
 	fake_close_count = 0;
 	fake_close_reason = 0;
+	fake_begin_result = KPNP_E_STATE;
+	fake_manifest_calls = 0;
+	fake_files_builds = 0;
 	memset (&fake_ack, 0, sizeof(fake_ack));
 	memset (&net_from, 0, sizeof(net_from));
 	net_from.type = NA_LOOPBACK;
@@ -532,6 +536,36 @@ static qboolean refuse_level (void)
 		return false;
 	}
 	return true;
+}
+
+// declares a level that the fake library takes
+static void declare_level (void)
+{
+	static game_export_t	game;
+
+	game.max_edicts = 64;
+	ge = &game;
+	fake_begin_result = KPNP_OK;
+	SV_KpnpLevel ("", "q2dm1", "a title", 25);
+}
+
+// a server only its own player can join (sv_kpnp 0) makes no file list for a level and declares none: its player reads
+// the server's own files. One other machines may join (sv_kpnp 1, two slots) makes the list and declares it.
+static void test_file_list (void)
+{
+	setup ();
+	declare_level ();
+	TEST_CHECK (fake_files_builds == 0 && fake_manifest_calls == 0);
+	TEST_MSG ("local only: %d builds, %d declarations", fake_files_builds, fake_manifest_calls);
+
+	setup ();
+	SV_KpnpShutdown (false);
+	Cvar_Get ("sv_kpnp", "0", 0)->value = 1;
+	SV_KpnpStart (true);
+	declare_level ();
+	TEST_CHECK (fake_files_builds == 1 && fake_manifest_calls == 1);
+	TEST_MSG ("remote: %d builds, %d declarations", fake_files_builds, fake_manifest_calls);
+	Cvar_Get ("sv_kpnp", "0", 0)->value = 0;
 }
 
 // slot 0 the local client and slot 1 another machine's, both KPNP clients of an object made with sv_kpnp 1
