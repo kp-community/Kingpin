@@ -171,11 +171,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's, which ends at state_offset) has neither. A 1.23
  * engine refuses a longer one, so a module that must also run there declares KPM_DECL_SIZE_1 bytes.
  *
- * Tables. Every table (the presentation's entries, a camera, effects, layers, a curve's points) is named by a
- * kpm_span_t: where it lies in the memory's first image (a multiple of 4), how many entries it has, and the size of one
- * entry, which is sizeof the entry in this header. A table with no entries may lie anywhere. The engine reads each
- * table where it lies and puts no limit of its own on a count. Two spans may name the same bytes; the sizes of all the
- * tables a declaration names, added up (a table named twice counts twice), are at most the memory's size.
+ * Tables. Every table (the presentation's entries, a camera, effects, layers, a curve's points, sound names) is named
+ * by a kpm_span_t: where it lies in the memory's first image (a multiple of 4), how many entries it has, and the size
+ * of one entry, which is sizeof the entry in this header. A table with no entries may lie anywhere. The engine reads
+ * each table where it lies and puts no limit of its own on a count. Two spans may name the same bytes; the sizes of all
+ * the tables a declaration names, added up (a table named twice counts twice), are at most the memory's size.
  *
  * Signals. A kpm_signal_t names a number the client reads each frame:
  *  - KPM_SIGNAL_LOCAL, KPM_SIGNAL_LOCAL_INT: a float or an integer local word (index counts the words of that kind);
@@ -233,7 +233,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * Layers (kpm_layer_t). Each plays one sound looped, not placed in the world:
  *  - KPM_SOUND_ENTITY: the player entity's own loop sound, which the game sets. While the frame's entry has such a
  *    layer, the client does not also play that sound as the entity's loop, whether the layer is heard or not;
- *  - KPM_SOUND_VALUE: the sound whose index the game set in movement value value.
+ *  - KPM_SOUND_VALUE: the sound whose index the game set in movement value value;
+ *  - KPM_SOUND_NAMES: one of names, chosen by the integer signal pick (from 0; KPM_SIGNAL_NONE: the first; one
+ *    outside the list is silent for the frame). A name is a sound as the game registers it (gi.soundindex's name),
+ *    only ever compared with the level's sound table: never opened as a file, never sent.
  * Its volume is volume times gain (two curves, so that it can follow two signals; no points: 1), held to 1, and it
  * plays at pitch times its recorded rate (no points: 1), which the client holds to what its mixer plays. lowpass is a
  * low-pass cut-off in hertz (no points: none), which the client holds to what its filter plays. A client without a
@@ -295,6 +298,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_MAX_STATE		64			// a state record's words, floats and integers together, at most
 #define KPM_AXIS_TOLERANCE	(1.0f / 4096)	// how far an oriented trace's axes may be from unit length and right angles
 #define KPM_DECL_SIZE_1		88			// a declaration without the presentation, as Community Kingpin 1.23 has it
+#define KPM_MAX_SOUND_NAME	64			// a sound name's bytes, its ending 0 included (MAX_QPATH, the protocol's)
 
 // where a signal comes from (kpm_signal_t.source)
 #define KPM_SIGNAL_NONE			0		// no signal
@@ -319,6 +323,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // where a layer's sound comes from (kpm_layer_t.sound)
 #define KPM_SOUND_ENTITY		1		// the player entity's own loop sound
 #define KPM_SOUND_VALUE			2		// the sound index in a movement value
+#define KPM_SOUND_NAMES			3		// one of the layer's names, picked by a signal
 
 // why the engine refuses a module's presentation at load (its log names the status); a status added later takes the
 // next number
@@ -330,14 +335,17 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_PRESENT_BAD_MODE	3		// an entry's mode is not declared, or is in an earlier entry
 #define KPM_PRESENT_BAD_VIEW	4		// a view bit not in KPM_VIEW_ALL, or one on a mode of the engine's
 #define KPM_PRESENT_BAD_SIGNAL	5		// an unknown source, an index outside its source, or a source that is not an
-										// integer word where one is needed (an effect's gate)
+										// integer word where one is needed (an effect's gate, a layer's pick)
 #define KPM_PRESENT_BAD_CURVE	6		// a point not finite, an x that falls, a y outside the field's range, an input
 										// with fewer than two points or none with two or more, or no points where the
 										// field needs some
 #define KPM_PRESENT_BAD_NUMBER	7		// a number field not finite, or outside its range
 #define KPM_PRESENT_NOT_ZERO	8		// a field the entry does not use is not 0 (all bits 0)
 #define KPM_PRESENT_BAD_EFFECT	9		// an unknown effect, or a gate_bit outside 0 to 31 (0 without a gate)
-#define KPM_PRESENT_BAD_SOUND	10		// an unknown sound source, or a value outside 0 to num_values - 1
+#define KPM_PRESENT_BAD_SOUND	10		// an unknown sound source, a value outside 0 to num_values - 1, no names with
+										// KPM_SOUND_NAMES, or a name that is empty, not ended by 0 within
+										// KPM_MAX_SOUND_NAME bytes, has a byte outside 33 to 126 before its end or one
+										// that is not 0 after it
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -501,6 +509,12 @@ typedef struct
 	kpm_curve_t	rate;			// emissions a second: from 0; needs points
 } kpm_effect_t;
 
+// one name of a layer's sound list: a sound as the game registers it (gi.soundindex's name), ended by 0
+typedef struct
+{
+	char		name[KPM_MAX_SOUND_NAME];
+} kpm_sound_t;
+
 // a looped sound (kpm_present_t.layers)
 typedef struct
 {
@@ -510,6 +524,8 @@ typedef struct
 	kpm_curve_t	gain;			// from 0, times the volume, for a second signal; no points: 1
 	kpm_curve_t	pitch;			// the rate it plays at, 1 as recorded: above 0; no points: 1
 	kpm_curve_t	lowpass;		// a low-pass cut-off, hertz: above 0; no points: no filter
+	kpm_span_t	names;			// KPM_SOUND_NAMES: kpm_sound_t, at least one; else none
+	kpm_signal_t	pick;		// KPM_SOUND_NAMES: an integer word, the name (from 0); KPM_SIGNAL_NONE: the first
 } kpm_layer_t;
 
 // how the client presents its own player in one declared mode (kpm_decl_t.present)
@@ -556,7 +572,8 @@ _Static_assert (sizeof (kpm_point_t) == 8, "kpm_point_t is 8 bytes");
 _Static_assert (sizeof (kpm_curve_t) == 20, "kpm_curve_t is 20 bytes");
 _Static_assert (sizeof (kpm_camera_t) == 148, "kpm_camera_t is 148 bytes");
 _Static_assert (sizeof (kpm_effect_t) == 48, "kpm_effect_t is 48 bytes");
-_Static_assert (sizeof (kpm_layer_t) == 88, "kpm_layer_t is 88 bytes");
+_Static_assert (sizeof (kpm_sound_t) == KPM_MAX_SOUND_NAME, "kpm_sound_t is one name");
+_Static_assert (sizeof (kpm_layer_t) == 108, "kpm_layer_t is 108 bytes");
 _Static_assert (sizeof (kpm_present_t) == 64, "kpm_present_t is 64 bytes");
 _Static_assert (sizeof (kpm_decl_t) == 112, "kpm_decl_t is 112 bytes");
 _Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, local_offset),
