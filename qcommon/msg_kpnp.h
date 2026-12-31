@@ -153,6 +153,7 @@ qboolean MSG_KpnpSoundAdditions (msgk_sound_t *s);
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them the entity extension's two
 // (game/kp_entity.h), KP_part_layouts and KP_lights, whose entries are the level's part layouts and lights, not
 // configuration strings: MSG_KpnpTables and MSG_KpnpTableOf do not give them.
+
 // what a level declares of the entity extension's tables: each with its entries, none when they are 0; light_length is
 // the longest value of KP_lights the level sets
 typedef struct

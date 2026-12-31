@@ -582,6 +582,14 @@ static void MSGK_SizedExtra (const msgk_table_t *table, int entries, int length,
 			(uint64_t)length, table->name};
 }
 
+// the entries table t has on a level of sizes (NULL: protocol 32's): never fewer than protocol 32's
+static int MSGK_TableEntries (const int sizes[RT_NUM], restable_t t)
+{
+	const int	classic = RT_ClassicSize (t);
+
+	return sizes && sizes[t] > classic ? sizes[t] : classic;
+}
+
 const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_tables_t *extra,
 	size_t *count)
 {
@@ -596,7 +604,8 @@ const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const
 	{
 		if (!msgk_tables[i].rt)
 			continue;
-		size = sizes[msgk_tables[i].rt == RT_MODELSKINS ? RT_MODELS : msgk_tables[i].rt];	// the skins have the models'
+		// the skins have the models' entries
+		size = MSGK_TableEntries (sizes, msgk_tables[i].rt == RT_MODELSKINS ? RT_MODELS : msgk_tables[i].rt);
 		if (size > msgk_tables[i].count)
 			msgk_table_sized[i].entries = (uint64_t)size;
 	}
@@ -726,7 +735,7 @@ static qboolean MSGK_IndexHeld (int index, int size)
 }
 
 // index when it names an entry of a table of size entries, else 0 (none) with *changed set
-static int MSGK_HeldIndex (int index, int size, qboolean *changed)
+static int MSGK_IndexOrNone (int index, int size, qboolean *changed)
 {
 	if (MSGK_IndexHeld (index, size))
 		return index;
@@ -734,9 +743,10 @@ static int MSGK_HeldIndex (int index, int size, qboolean *changed)
 	return 0;
 }
 
-// the parts as a level of models models stages them: on a wide level a part whose model is not in its table names none
-// (in copy); a narrow level's go as they are, since protocol 32's byte always names one of its entries
-static const model_part_t *MSGK_HeldParts (const model_part_t *parts, int models, model_part_t *copy, qboolean *changed)
+// parts as a level whose model table has models entries stages them. On a wide level a part whose model is
+// outside the table is given none (in copy, with *changed set); a narrow level's parts go as they are, since
+// protocol 32's byte always names an entry
+static const model_part_t *MSGK_PartsOrNone (const model_part_t *parts, int models, model_part_t *copy, qboolean *changed)
 {
 	int		i;
 
@@ -744,7 +754,7 @@ static const model_part_t *MSGK_HeldParts (const model_part_t *parts, int models
 		return parts;
 	memcpy (copy, parts, sizeof(model_part_t) * MAX_MODEL_PARTS);
 	for (i = 0; i < MAX_MODEL_PARTS; i++)
-		copy[i].modelindex = MSGK_HeldIndex (copy[i].modelindex, models, changed);
+		copy[i].modelindex = MSGK_IndexOrNone (copy[i].modelindex, models, changed);
 	return copy;
 }
 
@@ -803,15 +813,15 @@ static void MSGK_SignedAngles (vec3_t angles)
 
 qboolean MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM])
 {
-	const int		models = sizes ? sizes[RT_MODELS] : MAX_MODELS, sounds = sizes ? sizes[RT_SOUNDS] : MAX_SOUNDS;
+	const int		models = MSGK_TableEntries (sizes, RT_MODELS), sounds = MSGK_TableEntries (sizes, RT_SOUNDS);
 	model_part_t	held[MAX_MODEL_PARTS];
 	qboolean		changed = false;
 
 	row->s = *s;
-	row->s.modelindex = MSGK_HeldIndex (s->modelindex, models, &changed);
-	row->s.sound = MSGK_HeldIndex (s->sound, sounds, &changed);
+	row->s.modelindex = MSGK_IndexOrNone (s->modelindex, models, &changed);
+	row->s.sound = MSGK_IndexOrNone (s->sound, sounds, &changed);
 	MSGK_StageParts (&row->parts, &row->wparts, models > MAX_MODELS, &s->num_parts,
-		MSGK_HeldParts (s->model_parts, models, held, &changed));
+		MSGK_PartsOrNone (s->model_parts, models, held, &changed));
 	MSGK_WriteLighting (&row->lighting, &s->model_lighting);
 	row->direction[0] = row->direction[1] = 0;
 	row->direction_set = 0;
@@ -901,15 +911,15 @@ qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigne
 
 qboolean MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, const int sizes[RT_NUM])
 {
-	const int		models = sizes ? sizes[RT_MODELS] : MAX_MODELS;
+	const int		models = MSGK_TableEntries (sizes, RT_MODELS);
 	model_part_t	held[MAX_MODEL_PARTS];
 	qboolean		changed = false;
 
 	row->ps = *ps;
-	row->ps.gunindex = MSGK_HeldIndex (ps->gunindex, models, &changed);
+	row->ps.gunindex = MSGK_IndexOrNone (ps->gunindex, models, &changed);
 	row->pmw = *pmw;
 	MSGK_StageParts (&row->parts, &row->wparts, models > MAX_MODELS, NULL,
-		MSGK_HeldParts (ps->model_parts, models, held, &changed));
+		MSGK_PartsOrNone (ps->model_parts, models, held, &changed));
 	return changed;
 }
 

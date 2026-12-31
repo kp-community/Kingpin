@@ -2154,6 +2154,14 @@ static void test_index_held (void)
 	s.sound = MAX_SOUNDS;
 	TEST_CHECK (MSG_KpnpEntityRow (&row, &s, NULL));
 	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits) && back.sound == 0);
+
+	TEST_CASE ("sizes below protocol 32's");
+	memset (&s, 0, sizeof(s));
+	table_sizes (sizes, 10, 0, -5);
+	s.modelindex = 200;
+	s.sound = 300;
+	TEST_CHECK (!MSG_KpnpEntityRow (&row, &s, sizes));
+	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits) && back.modelindex == 200 && back.sound == 300);
 }
 
 // runs a reader refuses: cut short, a byte after the end, a light run of another length. A part count above
