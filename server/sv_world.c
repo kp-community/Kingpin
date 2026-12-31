@@ -474,7 +474,7 @@ int SV_PointContents (vec3_t p)
 // the inline model of the map an entity's model index names, or NULL (an index that names another model, or none)
 cmodel_t *SV_InlineModel (const edict_t *ent)
 {
-	return (unsigned)ent->s.modelindex < MAX_MODELS ? sv.models[ent->s.modelindex] : NULL;
+	return (unsigned)ent->s.modelindex < (unsigned)sv.num_models ? sv.models[ent->s.modelindex] : NULL;
 }
 
 /*

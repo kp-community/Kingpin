@@ -150,7 +150,7 @@ extern	qboolean	s_capturing;		// the mixer is being captured to a file
 void	S_CaptureWrite (portable_samplepair_t *pb, int count);	// S_PaintChannels: the block about to be transferred
 void	S_CaptureLogLine (const char *line);	// a set voice's start, in the capture log
 playsound_t	*S_AllocPlaysound (void);
-sfx_t	*S_FindNameTry (char *name);		// S_FindName for a set's names: NULL when the table is full
+sfx_t	*S_FindNameTry (char *name);		// S_FindName for a set's names: NULL when the table cannot grow
 // snd_mix.c
 extern	portable_samplepair_t	paintbuffer[];
 extern	int		snd_scaletable[32][256];
@@ -215,10 +215,10 @@ void S_Spatialize(channel_t *ch);
 // snd_music.c: Ogg Vorbis CD tracks into the raw-sample stream
 void S_MusicFill (int endtime);
 
-// snd_setplay.c: layered sound sets. MAX_SFX was 2 x MAX_SOUNDS (a set registers its layer files too)
-#define		MAX_SFX		(MAX_SOUNDS*4)
-extern sfx_t	known_sfx[MAX_SFX];		// snd_dma.c
+// the loaded sounds, in blocks that live for the process (snd_dma.c); main thread only. A set registers its layer
+// files too, so there can be more than the level's sounds
 extern int		num_sfx;
+sfx_t	*S_SfxAt (int i);			// 0 <= i < num_sfx
 extern int	s_registration_sequence;
 extern cvar_t	*s_sets;
 void	S_SetInit (void);

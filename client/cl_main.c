@@ -856,6 +856,7 @@ void CL_ClearState (void)
 // wipe the entire cl structure
 	memset (&cl, 0, sizeof(cl));
 	perf_srv_frame = 0;
+	CL_TablesReset ();
 	cls.epoch++;
 	memset (&cl_entities, 0, sizeof(cl_entities));
 	CL_AnimClear ();
@@ -3903,6 +3904,8 @@ void CL_Init (void)
 {
 	if (dedicated->value)
 		return;		// nothing running on the client
+
+	CL_TablesInit ();
 
 	// all archived variables will now be loaded
 

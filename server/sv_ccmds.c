@@ -295,6 +295,7 @@ void SV_WriteLevelFile (void)
 	}
 	fwrite (sv.configstrings, sizeof(sv.configstrings), 1, f);
 	CM_WritePortalState (f);
+	SV_WideTablesWrite (f);
 	fclose (f);
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", FS_Gamedir(), sv.name);
@@ -323,6 +324,11 @@ void SV_ReadLevelFile (void)
 	}
 	FS_Read (sv.configstrings, sizeof(sv.configstrings), f);
 	CM_ReadPortalState (f);
+	if (!SV_WideTablesRead (f))
+	{
+		fclose (f);
+		Com_Error (ERR_DROP, "save/current/%s.sv2 holds tables this level cannot hold", sv.name);
+	}
 	fclose (f);
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", FS_Gamedir(), sv.name);
@@ -548,20 +554,20 @@ static qboolean SV_MapCommandKpnp (char *map)
 
 /*
 ==================
-SV_ServerRecordEndWide
+SV_ServerRecordEndBeyond
 
-A server demo is written in the original network protocol, which cannot hold a wide level (SV_ServerRecord_f refuses
-to begin one there): a recording begun on a level before ends when a wide level starts
+A server demo is written in the original network protocol, which cannot hold a level beyond protocol 32
+(SV_ServerRecord_f refuses to begin one there): a recording begun on a level before ends when such a level starts
 ==================
 */
-static void SV_ServerRecordEndWide (void)
+static void SV_ServerRecordEndBeyond (void)
 {
-	if (!svs.demofile || !SV_LevelWide ())
+	if (!svs.demofile || !SV_LevelBeyondP32 ())
 		return;
 	fclose (svs.demofile);
 	svs.demofile = NULL;
-	Com_Printf ("This level uses wide movement: the server demo, written in the original network protocol, ends "
-		"here.\n");
+	Com_Printf ("This level %s: the server demo, written in the original network protocol, ends here.\n",
+		SV_BeyondWhy ());
 }
 
 /*
@@ -594,7 +600,7 @@ static void SV_MapCommand (qboolean attractloop, char *map)
 		map = name;
 	}
 	SV_Map (attractloop, map, false);
-	SV_ServerRecordEndWide ();
+	SV_ServerRecordEndBeyond ();
 }
 
 /*
@@ -1088,10 +1094,10 @@ void SV_ServerRecord_f (void)
 		return;
 	}
 
-	if (SV_LevelWide ())
+	if (SV_LevelBeyondP32 ())
 	{
-		Com_Printf ("This level uses wide movement: a server demo, written in the original network protocol, can't "
-			"hold it.\n");
+		Com_Printf ("This level %s: a server demo, written in the original network protocol, can't hold it.\n",
+			SV_BeyondWhy ());
 		return;
 	}
 
