@@ -952,7 +952,7 @@ static qboolean MC_DeclPresent (movecode_t *m, char *why, int whysize)
 		|| !MC_CheckSpan (&w, "present", &m->decl.present, sizeof(kpm_present_t), m->decl.num_modes, &table))
 		return false;
 	entries = table;
-	for (i = 0 ; i < m->decl.present.count ; i++)
+	for (i = 0 ; entries && i < m->decl.present.count ; i++)
 		if (!MC_CheckEntry (&w, entries, i))
 			return false;
 	m->present = entries;
