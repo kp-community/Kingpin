@@ -458,9 +458,10 @@ THE PRESENTATION
 static const char *const movecode_status[] =
 {
 	"KPM_PRESENT_OK", "KPM_PRESENT_BAD_LOCAL", "KPM_PRESENT_BAD_TABLE", "KPM_PRESENT_BAD_MODE", "KPM_PRESENT_BAD_VIEW",
-	"KPM_PRESENT_BAD_SIGNAL", "KPM_PRESENT_BAD_CURVE", "KPM_PRESENT_BAD_NUMBER", "KPM_PRESENT_NOT_ZERO"
+	"KPM_PRESENT_BAD_SIGNAL", "KPM_PRESENT_BAD_CURVE", "KPM_PRESENT_BAD_NUMBER", "KPM_PRESENT_NOT_ZERO",
+	"KPM_PRESENT_BAD_EFFECT"
 };
-_Static_assert (sizeof(movecode_status) / sizeof(movecode_status[0]) == KPM_PRESENT_NOT_ZERO + 1,
+_Static_assert (sizeof(movecode_status) / sizeof(movecode_status[0]) == KPM_PRESENT_BAD_EFFECT + 1,
 	"a name for each KPM_PRESENT_* status");
 
 // the longest name of an entry's field in a refusal, with its terminator; a longer name built
@@ -526,6 +527,14 @@ static const mcfield_t	movecode_camera[MCC_COUNT] =
 	[MCC_SHAKE_HZ] = { "shake_hz", offsetof (kpm_camera_t, shake_hz), MCF_NUMBER, 0, FLT_MAX, true, false, MCC_SHAKE },
 };
 
+static const mcfield_t	movecode_effect[] =
+{
+	{ "point[0]", offsetof (kpm_effect_t, point[0]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
+	{ "point[1]", offsetof (kpm_effect_t, point[1]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
+	{ "point[2]", offsetof (kpm_effect_t, point[2]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
+	{ "rate", offsetof (kpm_effect_t, rate), MCF_CURVE, 0, FLT_MAX, false, true, -1 },
+};
+
 static qboolean MC_PresentFail (mcwalk_t *w, int status, const char *fmt, ...) KP_PRINTF (3, 4);
 
 // refuses the presentation: writes the status's name and the reason to the walk's why; always false
@@ -582,8 +591,8 @@ static qboolean MC_CheckSpan (mcwalk_t *w, const char *name, const kpm_span_t *s
 	return true;
 }
 
-// signal, named name: a known source, and an index within it
-static qboolean MC_CheckSignal (mcwalk_t *w, const char *name, const kpm_signal_t *signal)
+// signal, named name: a known source, an index within it, and an integer word when integer is set (or none)
+static qboolean MC_CheckSignal (mcwalk_t *w, const char *name, const kpm_signal_t *signal, qboolean integer)
 {
 	const kpm_decl_t	*d = &w->m->decl;
 	int					count;
@@ -607,6 +616,9 @@ static qboolean MC_CheckSignal (mcwalk_t *w, const char *name, const kpm_signal_
 	if (signal->index < 0 || signal->index >= count)
 		return MC_PresentFail (w, KPM_PRESENT_BAD_SIGNAL, "%s.index is %d (0 to %d for source %d)", name, signal->index,
 			count - 1, signal->source);
+	if (integer && signal->source != KPM_SIGNAL_LOCAL_INT && signal->source != KPM_SIGNAL_RECORD_INT)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SIGNAL, "%s.source is %d, not an integer word (%d or %d)", name,
+			signal->source, KPM_SIGNAL_LOCAL_INT, KPM_SIGNAL_RECORD_INT);
 	return true;
 }
 
@@ -637,7 +649,7 @@ static qboolean MC_CheckCurve (mcwalk_t *w, const char *name, const mcfield_t *f
 	if (c->points.count >= 2 && c->input.source == KPM_SIGNAL_NONE)
 		return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s has %d points and no input", name, c->points.count);
 	snprintf (field, sizeof(field), "%s.input", name);
-	if (!MC_CheckSignal (w, field, &c->input))
+	if (!MC_CheckSignal (w, field, &c->input, false))
 		return false;
 	for (i = 0 ; i < c->points.count ; i++)
 	{
@@ -723,7 +735,48 @@ static qboolean MC_CheckMode (mcwalk_t *w, const kpm_present_t *entries, int i)
 	return true;
 }
 
-// entry i: its mode and view, its field of view and its camera
+// effect e, named name: a known kind, its point and rate, and its gate an integer word with a bit 0 to 31 (none: bit 0)
+static qboolean MC_CheckEffect (mcwalk_t *w, const char *name, const kpm_effect_t *e)
+{
+	char	field[MC_NAME_MAX];
+
+	if (e->effect != KPM_EFFECT_SMOKE && e->effect != KPM_EFFECT_DUST)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_EFFECT, "%s.effect is %d (%d or %d)", name, e->effect, KPM_EFFECT_SMOKE,
+			KPM_EFFECT_DUST);
+	if (!MC_CheckFields (w, name, movecode_effect, (int)(sizeof(movecode_effect) / sizeof(movecode_effect[0])),
+		(const byte *)e))
+		return false;
+	snprintf (field, sizeof(field), "%s.gate", name);
+	if (!MC_CheckSignal (w, field, &e->gate, e->gate.source != KPM_SIGNAL_NONE))
+		return false;
+	if (e->gate_bit < 0 || e->gate_bit > 31 || (e->gate.source == KPM_SIGNAL_NONE && e->gate_bit))
+		return MC_PresentFail (w, KPM_PRESENT_BAD_EFFECT, "%s.gate_bit is %d (0 to 31; 0 without a gate)", name,
+			e->gate_bit);
+	return true;
+}
+
+// entry i's effects
+static qboolean MC_CheckEffects (mcwalk_t *w, const kpm_present_t *p, int i)
+{
+	const void			*table;
+	const kpm_effect_t	*effects;
+	char				name[MC_NAME_MAX];
+	int					j;
+
+	snprintf (name, sizeof(name), "present[%d].effects", i);
+	if (!MC_CheckSpan (w, name, &p->effects, sizeof(kpm_effect_t), INT_MAX, &table))
+		return false;
+	effects = table;
+	for (j = 0 ; j < p->effects.count ; j++)
+	{
+		snprintf (name, sizeof(name), "present[%d].effects[%d]", i, j);
+		if (!MC_CheckEffect (w, name, &effects[j]))
+			return false;
+	}
+	return true;
+}
+
+// entry i: its mode and view, its field of view, its camera and its effects
 static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 {
 	static const mcfield_t	fov = { "fov", 0, MCF_CURVE, -180, 180, false, false, -1 };
@@ -740,7 +793,9 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 	if (!MC_CheckSpan (w, name, &p->camera, sizeof(kpm_camera_t), 1, &camera))
 		return false;
 	snprintf (name, sizeof(name), "present[%d].camera[0]", i);
-	return !camera || MC_CheckFields (w, name, movecode_camera, MCC_COUNT, camera);
+	if (camera && !MC_CheckFields (w, name, movecode_camera, MCC_COUNT, camera))
+		return false;
+	return MC_CheckEffects (w, p, i);
 }
 
 // the declared local words: counts from 0, inside the memory; m->local takes their counts and a place for a copy
