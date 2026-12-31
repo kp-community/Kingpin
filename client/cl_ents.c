@@ -24,7 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "../qcommon/movelevel.h"
 #include "cl_animcore.h"
-#include "cl_juniorcore.h"
+#include "cl_juniors.h"
 #include "cl_lightcore.h"
 
 /* Data of this file */
@@ -334,12 +334,14 @@ int CL_ParseEntityBits (unsigned *bits)
 CL_SetModelLighting
 
 An entity's lights from their bits on the wire (MSG_ModelLightingBits), taken
-from the junior lights the level has given
+from the junior lights. Over KPNP the list ends at a light the level has not
+given; protocol 32 reads any slot of the table, as the original game does
 ==================
 */
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits)
 {
-	CL_JuniorLighting (&s->model_lighting, lightbits, cl_junior_pool, cl_num_juniors);
+	CL_JuniorLighting (&s->model_lighting, lightbits, cl_junior_pool,
+		CL_KpnpActive () ? cl_num_juniors : MAX_JUNIOR_STRINGS);
 }
 
 /*

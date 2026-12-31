@@ -12,14 +12,14 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the level's junior lights (client/cl_juniorcore.c): how protocol 32 and KPNP number them, the lights an
-// entity's bits name, and the clear each level
+// unit tests of the level's junior lights (client/cl_juniors.c): a light stored at its slot, the lights an entity's
+// bits name, and the clear each level
 #include <string.h>
 
 #include "acutest.h"
 #include "fakes.h"
 #include "../../client/client.h"
-#include "../../client/cl_juniorcore.h"
+#include "../../client/cl_juniors.h"
 
 static kp_junior_t	pool[MAX_JUNIOR_STRINGS];
 static int			count;
@@ -56,28 +56,30 @@ static void CheckEmpty (int slot)
 		&& !light->color[2] && !light->intensity && !light->style, "slot %i is empty", slot);
 }
 
-// protocol 32: the lights take the slots in the order they arrive, whatever their entries
+// a light stored at the count takes the next slot, whatever came before
 static void test_arrival_order (void)
 {
 	Fresh ();
-	TEST_CHECK (CL_JuniorStore (pool, &count, 5, LightText (1), false));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 2, LightText (2), false));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 9, LightText (3), false));
+	TEST_CHECK (CL_JuniorStore (pool, &count, count, LightText (1)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, count, LightText (2)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, count, LightText (3)));
 	TEST_CHECK (count == 3);
 	CheckLight (0, 1);
 	CheckLight (1, 2);
 	CheckLight (2, 3);
 	CheckEmpty (3);
-	CheckEmpty (5);
 }
 
-// protocol 32: a light arriving at a full table is not stored
-static void test_arrival_full (void)
+// a slot outside the table is refused and nothing changes
+static void test_slot_outside (void)
 {
 	Fresh ();
 	count = MAX_JUNIOR_STRINGS;
-	TEST_CHECK (!CL_JuniorStore (pool, &count, 0, LightText (1), false));
+	TEST_CHECK (!CL_JuniorStore (pool, &count, MAX_JUNIOR_STRINGS, LightText (1)));
 	TEST_CHECK (count == MAX_JUNIOR_STRINGS);
+	count = 2;
+	TEST_CHECK (!CL_JuniorStore (pool, &count, -1, LightText (1)));
+	TEST_CHECK (count == 2);
 	CheckEmpty (0);
 	CheckEmpty (MAX_JUNIOR_STRINGS - 1);
 }
@@ -87,17 +89,17 @@ static void test_short_string (void)
 {
 	Fresh ();
 	memset (&pool[0], 0xff, sizeof(pool[0]));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 0, "1 2 3", false));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 0, "1 2 3"));
 	TEST_CHECK (pool[0].org[0] == 1.0f && pool[0].org[2] == 3.0f);
 	TEST_CHECK (pool[0].color[0] == 0 && pool[0].intensity == 0 && pool[0].style == 0);
 }
 
-// KPNP: an entry past a gap keeps its own index, and the count reaches it
+// a slot past a gap keeps its own place, and the count reaches it
 static void test_index_gap (void)
 {
 	Fresh ();
-	TEST_CHECK (CL_JuniorStore (pool, &count, 0, LightText (1), true));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 3, LightText (4), true));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 0, LightText (1)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 3, LightText (4)));
 	TEST_CHECK (count == 4);
 	CheckLight (0, 1);
 	CheckEmpty (1);
@@ -105,41 +107,41 @@ static void test_index_gap (void)
 	CheckLight (3, 4);
 }
 
-// KPNP: an entry set again replaces its light and moves no other; an earlier entry leaves the count as it is
+// a slot set again replaces its light and moves no other; an earlier slot leaves the count as it is
 static void test_index_set_twice (void)
 {
 	Fresh ();
-	TEST_CHECK (CL_JuniorStore (pool, &count, 0, LightText (1), true));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 1, LightText (2), true));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 2, LightText (3), true));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 1, LightText (7), true));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 0, LightText (1)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 1, LightText (2)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 2, LightText (3)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 1, LightText (7)));
 	TEST_CHECK (count == 3);
 	CheckLight (0, 1);
 	CheckLight (1, 7);
 	CheckLight (2, 3);
 }
 
-// KPNP: a cleared entry (an empty value) leaves an empty light in its slot and moves no other
+// a cleared entry (an empty value) leaves an empty light in its slot and moves no other
 static void test_index_cleared (void)
 {
 	Fresh ();
-	TEST_CHECK (CL_JuniorStore (pool, &count, 0, LightText (1), true));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 1, LightText (2), true));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 2, LightText (3), true));
-	TEST_CHECK (CL_JuniorStore (pool, &count, 1, "", true));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 0, LightText (1)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 1, LightText (2)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 2, LightText (3)));
+	TEST_CHECK (CL_JuniorStore (pool, &count, 1, ""));
 	TEST_CHECK (count == 3);
 	CheckLight (0, 1);
 	CheckEmpty (1);
 	CheckLight (2, 3);
 }
 
-// KPNP: the last entry is stored, and a full count does not refuse it
+// the last slot is stored, and a full count does not refuse it
 static void test_index_last (void)
 {
 	Fresh ();
-	TEST_CHECK (CL_JuniorStore (pool, &count, MAX_JUNIOR_STRINGS - 1, LightText (5), true));
+	TEST_CHECK (CL_JuniorStore (pool, &count, MAX_JUNIOR_STRINGS - 1, LightText (5)));
 	TEST_CHECK (count == MAX_JUNIOR_STRINGS);
-	TEST_CHECK (CL_JuniorStore (pool, &count, MAX_JUNIOR_STRINGS - 1, LightText (6), true));
+	TEST_CHECK (CL_JuniorStore (pool, &count, MAX_JUNIOR_STRINGS - 1, LightText (6)));
 	TEST_CHECK (count == MAX_JUNIOR_STRINGS);
 	CheckLight (MAX_JUNIOR_STRINGS - 1, 6);
 }
@@ -150,15 +152,15 @@ static unsigned LightBits (int a, int b, int c)
 	return (unsigned)a | (unsigned)b << 10 | (unsigned)c << 20;
 }
 
-// the bits name lights 1 up: each light's values come from its slot
+// each number in the bits is a slot + 1, and the light's values come from that slot
 static void test_lighting (void)
 {
 	model_lighting_t	ml;
 
 	Fresh ();
-	CL_JuniorStore (pool, &count, 0, LightText (1), true);
-	CL_JuniorStore (pool, &count, 2, LightText (3), true);
-	CL_JuniorStore (pool, &count, 4, LightText (5), true);
+	CL_JuniorStore (pool, &count, 0, LightText (1));
+	CL_JuniorStore (pool, &count, 2, LightText (3));
+	CL_JuniorStore (pool, &count, 4, LightText (5));
 	memset (&ml, 0, sizeof(ml));
 	CL_JuniorLighting (&ml, LightBits (5, 1, 3), pool, count);
 	TEST_CHECK (ml.num_dir_lights == 3);
@@ -168,25 +170,29 @@ static void test_lighting (void)
 	TEST_CHECK (ml.light_orgs[2][2] == 5.0f && ml.light_intensities[2] == 30.0f && ml.light_styles[2] == 3);
 }
 
-// the list ends at the first number 0, and at a light past the ones the level has given
+// the list ends at the first number 0, and at a light not below the count given
 static void test_lighting_ends (void)
 {
 	model_lighting_t	ml;
 
 	Fresh ();
-	CL_JuniorStore (pool, &count, 0, LightText (1), false);
-	CL_JuniorStore (pool, &count, 1, LightText (2), false);
-	pool[2].intensity = 99;		// a slot past the count: never read
+	CL_JuniorStore (pool, &count, 0, LightText (1));
+	CL_JuniorStore (pool, &count, 1, LightText (2));
+	pool[2].intensity = 99;
 
 	CL_JuniorLighting (&ml, LightBits (0, 1, 2), pool, count);
 	TEST_CHECK (ml.num_dir_lights == 0);
 	CL_JuniorLighting (&ml, LightBits (2, 0, 1), pool, count);
 	TEST_CHECK (ml.num_dir_lights == 1);
-	CL_JuniorLighting (&ml, LightBits (1, 3, 2), pool, count);
+	CL_JuniorLighting (&ml, LightBits (1, 3, 2), pool, count);		// light 3 is past the level's two: the list ends
 	TEST_CHECK (ml.num_dir_lights == 1);
+	CL_JuniorLighting (&ml, LightBits (1, 3, 2), pool, MAX_JUNIOR_STRINGS);	// protocol 32's count: slot 2 is read
+	TEST_CHECK (ml.num_dir_lights == 3 && ml.light_intensities[1] == 99);
 	CL_JuniorLighting (&ml, LightBits (2, 1, 3), pool, count);
 	TEST_CHECK (ml.num_dir_lights == 2);
 	CL_JuniorLighting (&ml, LightBits (1023, 1, 1), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 0);
+	CL_JuniorLighting (&ml, LightBits (MAX_JUNIOR_STRINGS + 1, 1, 1), pool, MAX_JUNIOR_STRINGS);	// past the table
 	TEST_CHECK (ml.num_dir_lights == 0);
 	CL_JuniorLighting (&ml, LightBits (1, 1, 1), pool, 0);
 	TEST_CHECK (ml.num_dir_lights == 0);
@@ -200,7 +206,7 @@ static void test_clear (void)
 
 	Fresh ();
 	for (i = 0; i < 4; i++)
-		CL_JuniorStore (pool, &count, i, LightText (i + 1), true);
+		CL_JuniorStore (pool, &count, i, LightText (i + 1));
 
 	CL_JuniorsClear (pool, &count);
 	TEST_CHECK (count == 0);
@@ -209,7 +215,7 @@ static void test_clear (void)
 	CL_JuniorLighting (&ml, LightBits (1, 2, 3), pool, count);
 	TEST_CHECK (ml.num_dir_lights == 0);
 
-	CL_JuniorStore (pool, &count, 2, LightText (7), true);
+	CL_JuniorStore (pool, &count, 2, LightText (7));
 	TEST_CHECK (count == 3);
 	CheckEmpty (1);
 	CheckLight (2, 7);
@@ -221,7 +227,7 @@ static void test_clear (void)
 
 TEST_LIST = {
 	{"arrival_order", test_arrival_order},
-	{"arrival_full", test_arrival_full},
+	{"slot_outside", test_slot_outside},
 	{"short_string", test_short_string},
 	{"index_gap", test_index_gap},
 	{"index_set_twice", test_index_set_twice},

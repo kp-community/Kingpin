@@ -12,9 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// cl_juniorcore.c: the level's junior lights (cl_juniorcore.h)
+// cl_juniors.c: the level's junior lights (cl_juniors.h)
 #include "client.h"
-#include "cl_juniorcore.h"
+#include "cl_juniors.h"
 
 void CL_JuniorsClear (kp_junior_t *pool, int *count)
 {
@@ -22,27 +22,23 @@ void CL_JuniorsClear (kp_junior_t *pool, int *count)
 	*count = 0;
 }
 
-qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int entry, const char *s, qboolean by_index)
+qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int slot, const char *s)
 {
 	kp_junior_t	*light;
-	int			k, intensity, style;
+	int			intensity, style;
 
-	if (by_index)
-		k = entry;
-	else if (*count < MAX_JUNIOR_STRINGS)
-		k = *count;
-	else
+	if (slot < 0 || slot >= MAX_JUNIOR_STRINGS)
 		return false;
 
-	light = &pool[k];
+	light = &pool[slot];
 	memset (light, 0, sizeof(*light));		// a short or empty string leaves the missing values 0
 	intensity = style = 0;
 	sscanf (s, "%f %f %f %f %f %f %i %i", &light->org[0], &light->org[1], &light->org[2], &light->color[0],
 		&light->color[1], &light->color[2], &intensity, &style);
 	light->intensity = (float)intensity;
 	light->style = (byte)style;
-	if (*count < k + 1)
-		*count = k + 1;
+	if (*count < slot + 1)
+		*count = slot + 1;
 	return true;
 }
 

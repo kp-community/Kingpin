@@ -13,24 +13,23 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * cl_juniorcore.h: the level's junior lights, the lights the server gives the models (the CS_JUNIORS strings), kept in a
- * table the caller owns: pool holds the lights, and the level's lights are the first count slots.
+ * cl_juniors.h: the level's junior lights, the lights the server gives the models (the CS_JUNIORS strings). The caller
+ * owns the table: pool has MAX_JUNIOR_STRINGS slots, and the level's lights are the first count of them.
  *
  * client.h comes first: this header needs its kp_junior_t.
  */
-#ifndef CL_JUNIORCORE_H
-#define CL_JUNIORCORE_H
+#ifndef CL_JUNIORS_H
+#define CL_JUNIORS_H
 
 // Empties the table, for a new level.
 void CL_JuniorsClear (kp_junior_t *pool, int *count);
 
-// Stores entry (0 to MAX_JUNIOR_STRINGS - 1) from its string s. Protocol 32 numbers the lights in the order they arrive;
-// KPNP (by_index) numbers each by its entry. false, with nothing stored, when a light arriving on protocol 32 finds the
-// table full.
-qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int entry, const char *s, qboolean by_index);
+// Reads the light in s into slot, and raises count to at least slot + 1. False, with nothing stored, when the table
+// has no such slot.
+qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int slot, const char *s);
 
 // Sets out to the lights that lightbits names (MSG_ModelLightingBits), each by its slot + 1. The list ends at the first
-// number that is 0 or past the level's lights.
+// number that is 0 or not below count.
 void CL_JuniorLighting (model_lighting_t *out, unsigned lightbits, const kp_junior_t *pool, int count);
 
 #endif

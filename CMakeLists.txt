@@ -99,7 +99,7 @@ set(KP_SDL_SOURCES sdl/in_sdl.c sdl/snd_sdl.c sdl/vid_sdl.c)
 set(KP_ENGINE_SOURCES
 	client/cdaudio.c client/cl_anim.c client/cl_animcore.c client/cl_casingcore.c client/cl_casings.c client/cl_cin.c
 	client/cl_demoplay.c client/cl_dircore.c client/cl_dlsched.c client/cl_ents.c client/cl_files.c client/cl_fx.c client/cl_inflate.c client/cl_input.c
-	client/cl_inv.c client/cl_juniorcore.c client/cl_light.c client/cl_lightcore.c client/cl_main.c client/cl_master.c client/cl_movecore.c client/cl_netstats.c client/cl_parse.c
+	client/cl_inv.c client/cl_juniors.c client/cl_light.c client/cl_lightcore.c client/cl_main.c client/cl_master.c client/cl_movecore.c client/cl_netstats.c client/cl_parse.c
 	client/cl_pred.c client/cl_predcore.c client/cl_predwatch.c client/cl_scrn.c client/cl_skins.c client/cl_srvlist.c client/cl_tables.c client/cl_tent.c client/cl_view.c client/cl_world.c
 	client/cl_xdl.c client/console.c client/in_main.c client/keys.c client/kpframe.c client/kppose.c client/kpscreen.c client/menu.c client/qmenu.c
 	client/snd_async.c client/snd_codec.c client/snd_dma.c client/snd_dsp.c client/snd_mem.c client/snd_mix.c client/snd_music.c

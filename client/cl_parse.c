@@ -25,7 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_xdl.h"
 #include "cl_sys.h"
 #include "cl_files.h"
-#include "cl_juniorcore.h"
+#include "cl_juniors.h"
 #include "../qcommon/dlnames.h"
 #include "../qcommon/msg_tent.h"
 
@@ -1945,7 +1945,9 @@ static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
 	{
-		if (!CL_JuniorStore (cl_junior_pool, &cl_num_juniors, i - CS_JUNIORS, s, CL_KpnpActive ()))
+		// protocol 32 numbers the junior lights in the order they arrive, KPNP by their entries
+		k = CL_KpnpActive () ? i - CS_JUNIORS : cl_num_juniors;
+		if (!CL_JuniorStore (cl_junior_pool, &cl_num_juniors, k, s))
 			Com_Printf ("WARNING: junior light configstring %i ignored, the table is full\n", i);
 	}
 }

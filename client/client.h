@@ -416,9 +416,9 @@ typedef struct
 	int				light;		// its light number, 0 none
 } entextras_t;
 
-// Kingpin client globals (CL_ClearState resets the first three)
+// Kingpin client globals (CL_ClearState empties the light flares and the junior lights)
 extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
-extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i")
+extern	int			cl_num_juniors;		// the level's junior lights: the first this many slots of cl_junior_pool (cl_juniors.h)
 
 // a light flare (cl_lightflare_pool, from the CS_LIGHTFLARES strings; cl_cin.c defines the pool)
 typedef struct

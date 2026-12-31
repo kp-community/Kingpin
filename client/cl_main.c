@@ -25,7 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_srvlist.h"
 #include "cl_dlsched.h"
 #include "cl_skins.h"
-#include "cl_juniorcore.h"
+#include "cl_juniors.h"
 #include "cl_files.h"
 #include "../qcommon/dlnames.h"
 #include "cl_xdl.h"
