@@ -3560,6 +3560,64 @@ static void CL_FrameDrawn (void)
 	KP_FrameEventsFire (KP_FRAMEDRAWN, &f, NULL);
 }
 
+/*
+=================
+CL_ListenerVelocity
+
+The view's velocity, for the sound's listener: its origin's change over at least SND_LISTENER_VEL_MS of client time,
+kept until the next measurement. Zero after a cut: a step longer than SND_TELEPORT_STEP in one frame, a new level, a
+pause, or a client that is not in the game
+=================
+*/
+static void CL_ListenerVelocity (vec3_t velocity)
+{
+	static vec3_t	from, last;		// the view's origin at the measurement's start, and in the last frame
+	static vec3_t	measured;		// the last measurement
+	static int		from_time;		// cl.time at the measurement's start
+	static int		level;			// cl.servercount then
+	vec3_t			step;
+
+	VectorSubtract (cl.refdef.vieworg, last, step);
+	VectorCopy (cl.refdef.vieworg, last);
+	if (cls.state != ca_active || cl_paused->value || cl.servercount != level || cl.time < from_time
+		|| VectorLength (step) > SND_TELEPORT_STEP)
+	{
+		VectorCopy (cl.refdef.vieworg, from);
+		VectorClear (measured);
+		from_time = cl.time;
+		level = cl.servercount;
+	}
+	else if (cl.time - from_time >= SND_LISTENER_VEL_MS)
+	{
+		VectorSubtract (cl.refdef.vieworg, from, step);
+		VectorScale (step, 1000.0f / (cl.time - from_time), measured);
+		VectorCopy (cl.refdef.vieworg, from);
+		from_time = cl.time;
+	}
+	VectorCopy (measured, velocity);
+}
+
+// the sound's listener for this frame (the view, its velocity, the world around it), then the sound's update
+static void CL_UpdateSound (void)
+{
+	snd_listener_t	listener;
+	cl_world_t		world;
+
+	VectorCopy (cl.refdef.vieworg, listener.origin);
+	VectorCopy (cl.v_forward, listener.forward);
+	VectorCopy (cl.v_right, listener.right);
+	VectorCopy (cl.v_up, listener.up);
+	CL_ListenerVelocity (listener.velocity);
+	listener.underwater = (cl.frame.playerstate.rdflags & RDF_UNDERWATER) != 0;
+	listener.world = NULL;
+	if (cls.state == ca_active)
+	{
+		CL_WorldView (&world);
+		listener.world = &world;
+	}
+	S_Update (&listener);
+}
+
 #define CL_DL_RENDER_MS		50		// while downloading: the screen is drawn every 50 ms (20 fps), the network every pass
 
 void CL_Frame (int msec)
@@ -3842,7 +3900,7 @@ void CL_Frame (int msec)
 
 	// update audio
 	CL_AnimEventsFrame ();
-	S_Update (cl.refdef.vieworg, cl.v_forward, cl.v_right, cl.v_up);
+	CL_UpdateSound ();
 	LAG_T (t_snd1);
 
 	S_MusicUpdate ();

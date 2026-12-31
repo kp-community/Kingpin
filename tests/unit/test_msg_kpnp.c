@@ -62,6 +62,11 @@ See the GNU General Public License for more details.
 //                     (PM_NUM_VALUES, PM_STATE_WORDS) and (3, 16) taken, and over a connection  library_takes_state
 //                     the client holds the player class and reads the declared values and
 //                     words of any bits, zeros for the rest
+//   kp.sound          without MSGK_DECLARE_SOUND: the class as before its KP_sound fields;    sound_fields
+//                     with it: the four fields last, unsigned integers of form 0, bound to
+//                     32-bit members
+//                     a row with the four members over a connection: whole when declared,   sound_round_trip
+//                     zeros when not; values past a byte and every bit of the flags
 #include <limits.h>
 #include <stddef.h>
 
@@ -142,7 +147,7 @@ static size_t wide_parts_bind (const kpnp_class_bind *bind)
 
 // the server's description of each class is the client's binding of it: the same name, kind and row, each field
 // pointing at the binding of the same place, no name twice. A level declares one of parts and parts.wide; the classes
-// here also declare the entity extension's fields, which a client binds always
+// here also declare the entity extension's and the sound extension's fields, which a client binds always
 static void test_fields_match (void)
 {
 	const kpnp_class_desc	*desc;
@@ -150,7 +155,7 @@ static void test_fields_match (void)
 	size_t					num_desc, num_bind, c, i, j, wide;
 
 	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
-		| MSGK_DECLARE_LAYOUT, &num_desc);
+		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_SOUND, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_CHECK (num_desc == 4 && num_bind == 4);
 	for (c = 0; c < num_desc && c < num_bind; c++)
@@ -546,7 +551,12 @@ typedef struct
 	msgk_player_t	row;
 	qboolean		entity_read;	// the snapshot held entity WIRE_ENTITY
 	msgk_entity_t	entity;
+	qboolean		sound_sent;		// the server sent wire_sound, after the snapshot
+	qboolean		heard;			// the client read a kp.sound event, into sound
+	msgk_sound_t	sound;
 } wire_t;
+
+static const msgk_sound_t	*wire_sound;	// the sound the server sends after the snapshot (NULL: none)
 
 static kpnp_time_us wire_time (int round)
 {
@@ -615,8 +625,24 @@ static void wire_carry (kpnp_server *server, kpnp_client *client, const wire_t *
 		kpnp_client_datagram (client, kpnp_span_of (buf, out.len), now);
 }
 
+// the server sends wire_sound as a reliable kp.sound event of the snapshot's tick
+static void wire_send_sound (kpnp_server *server, wire_t *wire)
+{
+	kpnp_event_out	ev;
+
+	memset (&ev, 0, sizeof(ev));
+	ev.size = sizeof(ev);
+	ev.cls = kpnp_class_id_of (MSGK_SOUND);
+	ev.tick = kpnp_tick_of (wire->tick);
+	ev.row = wire_sound;
+	ev.reliable = 1;
+	wire->sound_sent = kpnp_server_send_event (server, wire->conn, &ev) == KPNP_OK;
+	TEST_CHECK (wire->sound_sent);
+}
+
 // the server's events: once connected the client is sent the level; once it has entered, the server makes snapshots
-// until one succeeds, each holding the player's row (player) and, when wire_entity is set, that entity's row
+// until one succeeds, each holding the player's row (player) and, when wire_entity is set, that entity's row; then
+// wire_sound, when there is one
 static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t *player)
 {
 	static msgk_entity_t	rows[WIRE_ENTITY + 1];
@@ -635,6 +661,8 @@ static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t 
 		wire->entered |= ev.kind == KPNP_SEV_ENTER;
 		wire->closed |= ev.kind == KPNP_SEV_CLOSED;
 	}
+	if (wire->sent && wire_sound && !wire->sound_sent)
+		wire_send_sound (server, wire);
 	if (!wire->entered || wire->sent)
 		return;
 
@@ -684,6 +712,11 @@ static void wire_client (kpnp_client *client, wire_t *wire)
 		if (ev.kind == KPNP_CEV_READY)
 			TEST_CHECK (kpnp_client_enter (client, ev.u.ready.serial) == KPNP_OK);
 		wire->closed |= ev.kind == KPNP_CEV_CLOSED;
+		if (ev.kind == KPNP_CEV_EVENT && ev.u.event.cls.v == MSGK_SOUND && ev.u.event.row.n >= sizeof(wire->sound))
+		{
+			memcpy (&wire->sound, ev.u.event.row.p, sizeof(wire->sound));		// a row is not aligned
+			wire->heard = true;
+		}
 		if (ev.kind != KPNP_CEV_SNAPSHOT || wire->read)
 			continue;
 		memset (&out, 0, sizeof(out));
@@ -708,7 +741,7 @@ static void wire_client (kpnp_client *client, wire_t *wire)
 }
 
 // a server declaring numvalues values and numstate words and a client of the engine's bindings, joined: the client
-// holds the player class and reads the player's row; wire has what it read
+// holds the player class and reads the player's row, and hears wire_sound when there is one; wire has what it read
 static void wire_run (int numvalues, int numstate, const msgk_player_t *player, wire_t *wire)
 {
 	kpnp_server	*server;
@@ -721,7 +754,7 @@ static void wire_run (int numvalues, int numstate, const msgk_player_t *player, 
 	if (server && client)
 	{
 		TEST_CHECK (wire_connect (server, client, wire));
-		for (round = 1; round <= WIRE_ROUNDS && !wire->read && !wire->closed; round++)
+		for (round = 1; round <= WIRE_ROUNDS && !(wire->read && (!wire_sound || wire->heard)) && !wire->closed; round++)
 		{
 			wire_carry (server, client, wire, wire_time (round));
 			wire_server (server, wire, player);
@@ -1066,6 +1099,84 @@ static void test_layout_wire (void)
 	wire_entity = NULL;
 	lib_declare = 0;
 	lib_layouts = 0;
+
+// kp.sound without MSGK_DECLARE_SOUND is the class as it was before its KP_sound fields; with it, the four fields
+// follow offset, each an unsigned integer of form 0 with no divisor, bound to a 32-bit member of the row
+static void test_sound_fields (void)
+{
+	static const char		before[] =
+		"entity:0.5.0,index:0.4.2,channel:0.0.0,flags:0.0.0,origin.x:0.1.8,origin.y:0.1.8,origin.z:0.1.8,"
+		"volume:0.1.255,attenuation:0.1.64,offset:0.1.64000";
+	static const char		*const names[] = {"KP_sound.start", "KP_sound.lowpass", "KP_sound.dry", "KP_sound.flags"};
+	static const size_t		members[] = {offsetof (msgk_sound_t, start_ms), offsetof (msgk_sound_t, lowpass_hz),
+		offsetof (msgk_sound_t, dry), offsetof (msgk_sound_t, play_flags)};
+	static char				without[2048], with[2048];
+	const kpnp_class_desc	*desc;
+	const kpnp_field_desc	*f;
+	size_t					num, base, i;
+
+	desc = MSG_KpnpClasses (0, 0, MSGK_DECLARE_WIDEPARTS, &num);
+	TEST_ASSERT (num == 4 && desc[3].id.v == MSGK_SOUND);
+	MSG_KpnpClassText (&desc[3], without, sizeof(without));
+	TEST_CHECK_ (!strcmp (without, before), "%s", without);
+	base = desc[3].field_count;
+
+	desc = MSG_KpnpClasses (0, 0, MSGK_DECLARE_SOUND, &num);
+	TEST_ASSERT (num == 4 && desc[3].field_count == base + 4);
+	MSG_KpnpClassText (&desc[3], with, sizeof(with));
+	TEST_CHECK_ (!strncmp (with, before, strlen (before)), "%s", with);
+	for (i = 0; i < 4; i++)
+	{
+		f = &desc[3].fields[base + i];
+		TEST_CASE (names[i]);
+		TEST_CHECK (!strcmp (f->bind->name, names[i]));
+		TEST_CHECK (f->form == 0 && f->enc == 0 && f->param == 0 && !f->flags);
+		TEST_CHECK (f->bind->ctype == KPNP_CT_U32 && f->bind->offset == members[i] && f->bind->stride == 4);
+	}
+}
+
+// a sound row with the four KP_sound members, values past a byte and every bit of the flags among them, comes over a
+// connection whole on a level that declares them, and with zeros in their place on one that does not; the library
+// takes the class either way
+static void test_sound_round_trip (void)
+{
+	static msgk_player_t	player;
+	static player_state_t	ps;
+	static wire_t			wire;
+	msgk_sound_t			sound;
+	pmwide_t				pmw = {{0}};
+	int						k;
+
+	memset (&ps, 0, sizeof(ps));
+	ps.fov = 90;
+	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
+	memset (&sound, 0, sizeof(sound));
+	sound.index = 1;
+	sound.entity = WIRE_PLAYER;
+	sound.channel = 2;
+	sound.volume = 1;
+	sound.attenuation = 1;
+	sound.start_ms = 4000000000u;
+	sound.lowpass_hz = 2000;
+	sound.dry = 300;
+	sound.play_flags = 0xFFFFFFFFu;
+	for (k = 0; k < 2; k++)
+	{
+		TEST_CASE (k ? "declared" : "not declared");
+		lib_declare = k ? MSGK_DECLARE_SOUND : 0;
+		wire_sound = &sound;
+		wire_run (0, 0, &player, &wire);
+		TEST_CHECK (wire.sound_sent && wire.heard && !wire.closed);
+		TEST_CHECK (wire.sound.index == sound.index && wire.sound.entity == sound.entity
+			&& wire.sound.channel == sound.channel && wire.sound.volume == sound.volume
+			&& wire.sound.attenuation == sound.attenuation);
+		TEST_CHECK_ (wire.sound.start_ms == (k ? sound.start_ms : 0), "start %u", (unsigned)wire.sound.start_ms);
+		TEST_CHECK_ (wire.sound.lowpass_hz == (k ? sound.lowpass_hz : 0), "lowpass %u", (unsigned)wire.sound.lowpass_hz);
+		TEST_CHECK_ (wire.sound.dry == (k ? sound.dry : 0), "dry %u", (unsigned)wire.sound.dry);
+		TEST_CHECK_ (wire.sound.play_flags == (k ? sound.play_flags : 0), "flags %u", (unsigned)wire.sound.play_flags);
+	}
+	lib_declare = 0;
+	wire_sound = NULL;
 }
 
 /*
@@ -2281,6 +2392,8 @@ TEST_LIST =
 	{ "shape_wire", test_shape_wire },
 	{ "shape_kind_real", test_shape_kind_real },
 	{ "layout_wire", test_layout_wire },
+	{ "sound_fields", test_sound_fields },
+	{ "sound_round_trip", test_sound_round_trip },
 	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
 	{ "table_descs", test_table_descs },

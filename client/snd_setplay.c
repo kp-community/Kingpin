@@ -672,23 +672,26 @@ static int S_SetDrift (void)
 static void S_SetExpand (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, int vol, float attenuation, float scale, unsigned begin);
 static int	s_set_evtag;		// the event tag S_SetExpand gives its starts
 
-void S_SetTrigger (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs)
+void S_SetTrigger (const snd_start_t *start)
 {
-	int			vol, start;
+	vec3_t		origin;
+	int			vol, startsample;
 	unsigned	begin;
-	float		scale = 1.0f;
+	float		scale = 1.0f, timeofs = start->timeofs;
 
-	vol = fvol*255;
+	VectorCopy (start->origin, origin);
+	vol = start->volume*255;
 	if (timeofs < 0)
 		scale = -timeofs;		// Kingpin's pitch request (a negative timeofs) multiplies the set's pitch (at mix time, no private copy)
 	if (timeofs < 0)
 		timeofs = 0;
-	start = S_SetDrift ();
+	startsample = S_SetDrift ();
 	if (!timeofs)
 		begin = paintedtime;
 	else
-		begin = start + timeofs * dma.speed;
-	S_SetExpand (origin, entnum, entchannel, sfx, vol, attenuation, scale, begin);
+		begin = startsample + timeofs * dma.speed;
+	S_SetExpand (start->positioned ? origin : NULL, start->entnum, start->entchannel, start->sfx, vol, start->attenuation,
+		scale, begin);
 }
 
 /*

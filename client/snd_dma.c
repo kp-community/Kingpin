@@ -93,6 +93,7 @@ cvar_t		*s_reverb_volscale;
 cvar_t		*s_reverb_test;
 cvar_t		*s_reverb;			// 0: no reverb, 1: the echoes of s_reverb_test (Kingpin 1.21), 2 and up (the default): the room reverb (snd_reverb.c)
 cvar_t		*s_async;		// sounds load on a thread (snd_async.c), as the community patch
+cvar_t		*s_skip_silence;
 
 
 int		s_rawend;
@@ -356,6 +357,8 @@ void S_Init (void)
 		s_capture = Cvar_Get ("s_capture", "", 0);
 		s_async = Cvar_Get ("s_async", "1", 0);	// as the community patch (not saved): 0 = the loader thread is not used
 		s_models = Cvar_Get ("s_models", "1", CVAR_ARCHIVE);	// as the community patch's "custom model sounds"
+		s_skip_silence = Cvar_Get ("s_skip_silence", "0", CVAR_ARCHIVE);
+		S_SpatialInit ();				// s_doppler, s_spatial_eq
 		s_capture->modified = true;		// a +set s_capture on the command line starts with the first frame
 		S_SetInit ();					// sound sets (s_sets, the set voice pool)
 
@@ -1005,51 +1008,77 @@ struct sfx_s *S_RegisterSexedSound (entity_state_t *ent, char *base)
 ====================
 S_StartSound
 
-Validates the parms and ques the sound up
-if pos is NULL, the sound will be dynamically sourced from the entity
-Entchannel 0 will never override a playing sound
+Starts a sound with nothing added to it (S_StartSoundParams); with origin NULL it follows its entity
 ====================
 */
 void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs)
 {
+	snd_start_t	start;
+
+	memset (&start, 0, sizeof(start));
+	if (origin)
+	{
+		VectorCopy (origin, start.origin);
+		start.positioned = true;
+	}
+	start.entnum = entnum;
+	start.entchannel = entchannel;
+	start.sfx = sfx;
+	start.volume = fvol;
+	start.attenuation = attenuation;
+	start.timeofs = timeofs;
+	S_StartSoundParams (&start);
+}
+
+/*
+====================
+S_StartSoundParams
+
+Checks a start, loads its sound (or queues it for the loader thread) and queues it for the mixer. A start that is not
+positioned follows its entity; entity channel 0 never replaces a playing sound
+====================
+*/
+void S_StartSoundParams (const snd_start_t *start)
+{
+	snd_start_t	st = *start;		// as it goes on: a player model's own sound, a pitch copy, no delay below 0
 	sfxcache_t	*sc;
 	int			vol;
 	playsound_t	*ps, *sort;
-	int			start;
+	int			startsample;
 
 	if (!sound_started || CL_DemoGoingBack ())
 		return;			// (a demo that is wound back plays no sound)
 
-	if (!sfx)
+	if (!st.sfx)
 		return;
 
-	if (sfx->name[0] == '*')
+	if (st.sfx->name[0] == '*')
 	{
-		sfx = S_RegisterSexedSound(&cl_entities[entnum].current, sfx->name);
-		if (!sfx)
+		st.sfx = S_RegisterSexedSound(&cl_entities[st.entnum].current, st.sfx->name);
+		if (!st.sfx)
 			return;
 	}
 
 	// while the view weapon's model declares animation events, a sound it lists with `mute sound` is not played
 	// for the listener's own entity (the events replace it). No declaration: nothing is muted.
-	if (entnum == cl.playernum+1 && CL_AnimMuted (sfx->name))
+	if (st.entnum == cl.playernum+1 && CL_AnimMuted (st.sfx->name))
 		return;
 
 	// make sure the sound is loaded; s_async: S_Update starts it when the loader thread has it
-	if (!sfx->cache && S_AsyncQueue (origin, entnum, entchannel, sfx, fvol, attenuation, timeofs))
+	if (!st.sfx->cache && S_AsyncQueue (&st))
 		return;
-	sc = S_LoadSound (sfx);
+	sc = S_LoadSound (st.sfx);
 	if (!sc)
 		return;		// couldn't load the sound's data
 
 	// a sound with a set plays its layers (snd_setplay.c); every other sound takes the code below
-	if (sfx->kp_set)
+	if (st.sfx->kp_set)
 	{
-		S_SetTrigger (origin, entnum, entchannel, sfx, fvol, attenuation, timeofs);
+		S_SetTrigger (&st);
 		return;
 	}
 
-	vol = fvol*255;
+	vol = st.volume*255;
 
 	// make the playsound_t
 	ps = S_AllocPlaysound ();
@@ -1057,55 +1086,55 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 		return;
 
 	// Kingpin: pitch scale (a negative timeofs asks for -timeofs)
-	if (timeofs < 0)
-		ps->kp_scale = -timeofs;
+	if (st.timeofs < 0)
+		ps->kp_scale = -st.timeofs;
 	else
 		ps->kp_scale = 1.0f;
 
 	if (ps->kp_scale != 0 && ps->kp_scale != 1.0f)
-		sfx = S_ScaleSfx (sfx, ps->kp_scale);
+		st.sfx = S_ScaleSfx (st.sfx, ps->kp_scale);
 
-	if (timeofs < 0)
-		timeofs = 0;
+	if (st.timeofs < 0)
+		st.timeofs = 0;
 
 	// a brush model's sound follows the entity (CL_GetEntitySoundOrigin) rather than the sent origin
-	if (origin && !(entnum >= 1 && entnum < MAX_EDICTS
-		&& cl_entities[entnum].serverframe == cl.frame.serverframe
-		&& cl_entities[entnum].current.solid == 31))
+	if (st.positioned && !(st.entnum >= 1 && st.entnum < MAX_EDICTS
+		&& cl_entities[st.entnum].serverframe == cl.frame.serverframe
+		&& cl_entities[st.entnum].current.solid == 31))
 	{
-		VectorCopy (origin, ps->origin);
+		VectorCopy (st.origin, ps->origin);
 		ps->fixed_origin = true;
 	}
 	else
 		ps->fixed_origin = false;
 
-	ps->entnum = entnum;
-	ps->entchannel = entchannel;
-	ps->attenuation = attenuation;
+	ps->entnum = st.entnum;
+	ps->entchannel = st.entchannel;
+	ps->attenuation = st.attenuation;
 	ps->volume = vol;
-	ps->sfx = sfx;
+	ps->sfx = st.sfx;
 
 	// drift s_beginofs
-	start = (double)cl.frame.servertime * dma.speed * 0.001 + s_beginofs;
-	if (start < paintedtime)
+	startsample = (double)cl.frame.servertime * dma.speed * 0.001 + s_beginofs;
+	if (startsample < paintedtime)
 	{
-		start = paintedtime;
-		s_beginofs = start - ((double)cl.frame.servertime * dma.speed * 0.001);
+		startsample = paintedtime;
+		s_beginofs = startsample - ((double)cl.frame.servertime * dma.speed * 0.001);
 	}
-	else if (start > paintedtime + 0.3 * dma.speed)
+	else if (startsample > paintedtime + 0.3 * dma.speed)
 	{
-		start = paintedtime + 0.1 * dma.speed;
-		s_beginofs = start - ((double)cl.frame.servertime * dma.speed * 0.001);
+		startsample = paintedtime + 0.1 * dma.speed;
+		s_beginofs = startsample - ((double)cl.frame.servertime * dma.speed * 0.001);
 	}
 	else
 	{
 		s_beginofs-=10;
 	}
 
-	if (!timeofs)
+	if (!st.timeofs)
 		ps->begin = paintedtime;
 	else
-		ps->begin = start + timeofs * dma.speed;
+		ps->begin = startsample + st.timeofs * dma.speed;
 
 	// sort into the pending sound list
 	for (sort = s_pendingplays.next ; 
@@ -1430,10 +1459,10 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 ============
 S_Update
 
-Called once each time through the main loop
+Called once each time through the main loop, with where the listener is
 ============
 */
-void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
+void S_Update (const snd_listener_t *listener)
 {
 	int			i;
 	int			total;
@@ -1458,10 +1487,10 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	if (s_volume->modified)
 		S_InitScaletable ();
 
-	VectorCopy(origin, listener_origin);
-	VectorCopy(forward, listener_forward);
-	VectorCopy(right, listener_right);
-	VectorCopy(up, listener_up);
+	VectorCopy(listener->origin, listener_origin);
+	VectorCopy(listener->forward, listener_forward);
+	VectorCopy(listener->right, listener_right);
+	VectorCopy(listener->up, listener_up);
 
 	// update spatialization for dynamic sounds	
 	ch = channels;
@@ -1480,6 +1509,7 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 			memset (ch, 0, sizeof(*ch));
 			continue;
 		}
+		S_SpatialTargets (ch, listener);
 	}
 
 	S_SetUpdate ();		// the set voices

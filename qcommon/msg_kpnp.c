@@ -316,7 +316,8 @@ enum
 
 // kp.sound: protocol 32's sound message, its delays as one offset (16): the volume and the attenuation at protocol 32's
 // steps, the offset in 64000ths of a second (both its thousandths and Kingpin's sixty-fourths), all signed, since the
-// registered default of 1 is added to the volume and the attenuation sent
+// registered default of 1 is added to the volume and the attenuation sent. The KP_sound fields come last: a level that
+// does not declare them (MSGK_DECLARE_SOUND) declares the class as it was before them
 #define MSGK_SOUND_FIELDS(X, R) \
 	X (R, entity, "entity", KPNP_CT_U32, entity, MSGK_ENTNUM, 0, 0) \
 	X (R, index, "index", KPNP_CT_U32, index, MSGK_INDEX, MSGK_T_SOUNDS, 0) \
@@ -327,7 +328,11 @@ enum
 	X (R, origin_z, "origin.z", KPNP_CT_F32, origin[2], MSGK_SINT, 8, 0) \
 	X (R, volume, "volume", KPNP_CT_F32, volume, MSGK_SINT, 255, 0) \
 	X (R, attenuation, "attenuation", KPNP_CT_F32, attenuation, MSGK_SINT, 64, 0) \
-	X (R, offset, "offset", KPNP_CT_F32, offset, MSGK_SINT, 64000, 0)
+	X (R, offset, "offset", KPNP_CT_F32, offset, MSGK_SINT, 64000, 0) \
+	X (R, start_ms, "KP_sound.start", KPNP_CT_U32, start_ms, MSGK_UINT, 0, 0) \
+	X (R, lowpass_hz, "KP_sound.lowpass", KPNP_CT_U32, lowpass_hz, MSGK_UINT, 0, 0) \
+	X (R, dry, "KP_sound.dry", KPNP_CT_U32, dry, MSGK_UINT, 0, 0) \
+	X (R, play_flags, "KP_sound.flags", KPNP_CT_U32, play_flags, MSGK_UINT, 0, 0)
 
 // X (row, the class's number, kind, name)
 #define MSGK_CLASSES(X) \
@@ -420,6 +425,11 @@ static const struct
 	{ MSGK_DECLARE_LAYOUT, MSGK_F_entity_part_layout, MSGK_LAYOUT_FIELDS }
 };
 
+// the sound class's fields without its KP_sound fields, which are its last
+#define	MSGK_SOUND_BASE_FIELDS	((size_t)MSGK_F_sound_start_ms)
+_Static_assert (MSGK_F_sound_play_flags == MSGK_COUNT (msgk_sound_descs) - 1
+	&& MSGK_F_sound_start_ms == MSGK_F_sound_play_flags - 3, "the four KP_sound fields are the sound class's last");
+
 // the classes MSG_KpnpClasses built last, and their entity and player fields
 static kpnp_class_desc msgk_declared[MSGK_COUNT (msgk_classes)];
 static kpnp_field_desc msgk_entity_declared[MSGK_COUNT (msgk_entity_descs) - 1];
@@ -459,6 +469,7 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int 
 {
 	const kpnp_field_desc	*values = &msgk_player_descs[MSGK_F_player_values_0];
 	const kpnp_field_desc	*state = &msgk_player_descs[MSGK_F_player_state_0];
+	qboolean				wideparts = (declare & MSGK_DECLARE_WIDEPARTS) != 0;
 	size_t					n, ne, i;
 
 	numvalues = numvalues < 0 ? 0 : numvalues > PM_NUM_VALUES ? PM_NUM_VALUES : numvalues;
@@ -485,6 +496,8 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int 
 			msgk_declared[i].fields = msgk_entity_declared;
 			msgk_declared[i].field_count = ne;
 		}
+		else if (msgk_declared[i].fields == msgk_sound_descs && !(declare & MSGK_DECLARE_SOUND))
+			msgk_declared[i].field_count = MSGK_SOUND_BASE_FIELDS;
 	}
 	*count = MSGK_COUNT (msgk_declared);
 	return msgk_declared;

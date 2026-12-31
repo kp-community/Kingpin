@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // snd_loc.h -- private sound functions
 
 #include <limits.h>
+#include "snd_dsp.h"
 
 typedef struct
 {
@@ -50,6 +51,7 @@ typedef struct
 	int 		speed;			// not needed, because converted on load?
 	int 		width;
 	int 		stereo;
+	int			onset_ms;		// where its first real audio is (SndDsp_Onset), 0 when there is nothing to skip
 	byte		data[1];		// variable sized
 } sfxcache_t;
 
@@ -82,6 +84,10 @@ typedef struct playsound_s
 	unsigned	begin;			// begin on this sample
 	float		kp_scale;		// Kingpin: S_StartSound stores 1.0f, or -arg for entchannel 2 with arg < 0, here
 	int			evtag;			// the view-weapon event it belongs to (0: none), for S_CancelEvent
+	int			start_ms;		// what the start added (snd_start_t), each 0 for none
+	int			lowpass_hz;
+	int			dry;
+	int			flags;			// SND_START_ flags
 } playsound_t;
 
 typedef struct
@@ -110,6 +116,8 @@ typedef struct
 	int			master_vol;		// 0-255 master volume
 	qboolean	fixed_origin;	// use origin instead of fetching entnum's origin
 	qboolean	autosound;		// from an entity->sound, cleared each frame
+	snd_voice_t	voice;			// its processing (zeros: none)
+	qboolean	kept_loop;		// an entity's loop sound kept from frame to frame, unmerged
 } channel_t;
 
 typedef struct
@@ -173,6 +181,16 @@ sfx_t	*S_FindNameTry (char *name);		// S_FindName for a set's names: NULL when t
 extern	portable_samplepair_t	paintbuffer[];
 extern	int		snd_scaletable[32][256];
 extern	int		snd_vol;
+// paints a voice that is not neutral (SndDsp_Neutral) into count samples from paintbuffer[offset]
+void	S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset);
+
+// a sound cvar's value kept within 0..max; a value that is not a number gives 0
+static inline float S_Bounded (float value, float max)
+{
+	if (!(value > 0))
+		return 0;
+	return value > max ? max : value;
+}
 
 #define	MAX_RAW_SAMPLES	32768		// was 8192 (0.19 s at 44.1 kHz, less than s_mixahead); the music stream needs the mix-ahead
 extern	portable_samplepair_t	s_rawsamples[MAX_RAW_SAMPLES];
@@ -184,6 +202,14 @@ extern cvar_t	*s_show;
 extern cvar_t	*s_mixahead;
 extern cvar_t	*s_testsound;
 extern cvar_t	*s_async;
+extern cvar_t	*s_skip_silence;	// 1: every sound starts at its first real audio (snd_dma.c)
+
+// snd_spatial.c: each voice's targets once a frame, from the listener and the world: Doppler, occlusion, air and water
+extern cvar_t	*s_doppler;			// the Doppler factor, 0 to 4 (0: none)
+extern cvar_t	*s_spatial_eq;		// 1: occlusion, air absorption and water muffle sounds
+void	S_SpatialInit (void);
+void	S_SpatialTargets (channel_t *ch, const snd_listener_t *listener);
+#define	SND_KEPT_LOOPS		8		// the entity loop sounds kept unmerged at most (channel_t.kept_loop)
 
 // where a sound is loaded: NULL = on the main thread, else the sound loader thread (snd_async.c), which touches neither the
 // zone nor the console: its memory is malloc'ed, its files come from FS_LoadFileThread, and what it would print is kept here
@@ -205,7 +231,7 @@ int S_DeviceSpeed (void);		// the device rate s_khz asks for
 sfxcache_t *S_LoadSound (sfx_t *s);
 
 // snd_async.c: s_async, the loader thread. S_StartSound queues a sound that is not loaded yet; S_Update plays it once it is.
-qboolean	S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs);
+qboolean	S_AsyncQueue (const snd_start_t *start);
 void		S_AsyncUpdate (void);			// S_Update: starts the queued sounds the thread has loaded
 void		S_AsyncFlush (void);			// drops the queue and waits for the thread (stopsound, registration, shut-down)
 void		S_AsyncShutdown (void);			// lets go of the thread (shut-down)
@@ -243,7 +269,7 @@ void	S_SetInit (void);
 void	S_SetAttach (sfx_t *s);				// S_LoadSound: the sound's .props, once per registration
 void	S_SetDetach (sfx_t *s);
 void	S_SetRegistration (void);			// S_EndRegistration: every set is read again
-void	S_SetTrigger (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs);
+void	S_SetTrigger (const snd_start_t *start);
 void	S_SetStopAll (void);
 void	S_SetStockStart (int entnum, int entchannel);	// S_IssuePlaysound: a stock sound takes a slot
 int		S_SetBlockStart (int end);			// S_PaintChannels

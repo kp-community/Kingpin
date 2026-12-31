@@ -34,14 +34,6 @@ short	*snd_out;
 #define	S_ECHO_COUNT_MAX	16			// the mixer treats a larger s_reverb_count as this (the default is 4, the client sets 1 to 3)
 #define	S_ECHO_DELAY_MAX	22050		// the mixer treats a larger s_reverb_delay as this many samples, 1 second at 22 kHz (the client sets 1000 to 2000)
 
-// value kept within 0..max; a value that is not a number gives 0
-static float S_Bounded (float value, float max)
-{
-	if (!(value > 0))
-		return 0;
-	return value > max ? max : value;
-}
-
 // a sample scaled by vol, where 256 is full volume; the product is taken in 64 bits so that it cannot overflow
 static int S_ScaleSample (int data, int vol)
 {

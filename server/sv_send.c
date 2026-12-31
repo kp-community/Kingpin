@@ -400,13 +400,7 @@ static void SV_StartSoundMessage (sizebuf_t *msg, int flags, const msgk_sound_t 
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 					int soundindex, float volume,
 					float attenuation, float timeofs)
-{       
-	int			sendchan;
-    int			flags;
-    int			i;
-	int			ent;
-	vec3_t		origin_v;
-	qboolean	use_phs;
+{
 	msgk_sound_t	snd;
 
 	if (volume < 0 || volume > 1.0)
@@ -421,11 +415,41 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	if (timeofs < -3.5 || timeofs > 0.255)
 		Com_Error (ERR_FATAL, "SV_StartSound: timeofs = %f", timeofs);
 
+	memset (&snd, 0, sizeof(snd));
+	snd.index = soundindex;
+	snd.volume = volume;
+	snd.attenuation = attenuation;
+	snd.offset = timeofs;
+	if (origin)
+	{
+		snd.flags = MSGK_SOUND_POSITIONED;
+		VectorCopy (origin, snd.origin);
+	}
+	SV_SendSound (entity, channel, &snd);
+}
+
+/*
+==================
+SV_SendSound
+
+The second half of a sound's start: Kingpin's voice pitch, then the protocol 32 message and the KPNP event to the
+clients that hear it (server.h)
+==================
+*/
+void SV_SendSound (edict_t *entity, int channel, const msgk_sound_t *sound)
+{
+	int			sendchan;
+	int			flags;
+	int			i;
+	int			ent;
+	qboolean	use_phs;
+	msgk_sound_t	snd = *sound;
+
 	// Kingpin: voices are pitched by a negative time offset
 	if ((channel & 7) == 2 && entity->voice_pitch && entity->voice_pitch != 1.0)
-		timeofs = -entity->voice_pitch;
+		snd.offset = -entity->voice_pitch;
 	if ((channel & 7) == 2 && voice_test->value != 1.0)
-		timeofs = -voice_test->value;
+		snd.offset = -voice_test->value;
 
 	ent = NUM_FOR_EDICT(entity);
 
@@ -440,62 +464,55 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	sendchan = (ent<<3) | (channel&7);
 
 	flags = 0;
-	if (volume != DEFAULT_SOUND_PACKET_VOLUME)
+	if (snd.volume != DEFAULT_SOUND_PACKET_VOLUME)
 		flags |= SND_VOLUME;
-	if (attenuation != DEFAULT_SOUND_PACKET_ATTENUATION)
+	if (snd.attenuation != DEFAULT_SOUND_PACKET_ATTENUATION)
 		flags |= SND_ATTENUATION;
 
 	// the client doesn't know that bmodels have weird origins
 	// the origin can also be explicitly set
 	if ( (entity->svflags & SVF_NOCLIENT)
-		|| (entity->solid == SOLID_BSP) 
-		|| origin )
+		|| (entity->solid == SOLID_BSP)
+		|| (sound->flags & MSGK_SOUND_POSITIONED) )
 		flags |= SND_POS;
 
 	// always send the entity number for channel overrides
 	flags |= SND_ENT;
 
-	if (timeofs > 0)
+	if (snd.offset > 0)
 		flags |= SND_OFFSET;
-	else if (timeofs < 0)
+	else if (snd.offset < 0)
 		flags |= SND_OFFSET_NEG;
 
 	// use the entity origin unless it is a bmodel or explicitly specified
-	if (!origin)
+	if (!(sound->flags & MSGK_SOUND_POSITIONED))
 	{
-		origin = origin_v;
 		if (entity->solid == SOLID_BSP)
 		{
 			for (i=0 ; i<3 ; i++)
-				origin_v[i] = entity->s.origin[i]+0.5*(entity->mins[i]+entity->maxs[i]);
+				snd.origin[i] = entity->s.origin[i]+0.5*(entity->mins[i]+entity->maxs[i]);
 		}
 		else
 		{
-			VectorCopy (entity->s.origin, origin_v);
+			VectorCopy (entity->s.origin, snd.origin);
 		}
 	}
 
-	memset (&snd, 0, sizeof(snd));
-	snd.index = soundindex;
 	snd.entity = ent;
 	snd.channel = channel & 7;
 	snd.flags = (flags & SND_POS) ? MSGK_SOUND_POSITIONED : 0;
-	VectorCopy (origin, snd.origin);
-	snd.volume = volume;
-	snd.attenuation = attenuation;
-	snd.offset = timeofs;
 	SV_StartSoundMessage (&sv.multicast, flags, &snd, sendchan);
 
 	// if the sound doesn't attenuate,send it to everyone
 	// (global radio chatter, voiceovers, etc)
-	if (attenuation == ATTN_NONE)
+	if (snd.attenuation == ATTN_NONE)
 		use_phs = false;
 
 	if (channel & CHAN_RELIABLE)
-		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS_R : MULTICAST_ALL_R, &snd, false);
+		SV_MulticastSound (snd.origin, use_phs ? MULTICAST_PHS_R : MULTICAST_ALL_R, &snd, false);
 	else
-		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS : MULTICAST_ALL, &snd, false);
-}           
+		SV_MulticastSound (snd.origin, use_phs ? MULTICAST_PHS : MULTICAST_ALL, &snd, false);
+}
 
 
 /*

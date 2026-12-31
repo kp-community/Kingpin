@@ -53,7 +53,7 @@ void SNDDMA_Submit (void) { }
 void S_AsyncFatal (const char *msg) { }
 void S_AsyncFlush (void) { }
 qboolean S_AsyncIsLoader (void) { return false; }
-qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs) { return false; }
+qboolean S_AsyncQueue (const snd_start_t *start) { return false; }
 void S_AsyncShutdown (void) { }
 void S_AsyncUpdate (void) { }
 void S_EventClockSample (void) { }
@@ -68,8 +68,10 @@ void S_SetLoopNote (sfx_t *sfx) { }
 void S_SetRegistration (void) { }
 void S_SetStockStart (int entnum, int entchannel) { }
 void S_SetStopAll (void) { }
-void S_SetTrigger (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs) { }
+void S_SetTrigger (const snd_start_t *start) { }
 void S_SetUpdate (void) { }
+void S_SpatialInit (void) { }
+void S_SpatialTargets (channel_t *ch, const snd_listener_t *listener) { }
 void Z_Free (void *ptr) { }
 void (*snd_fatal) (const char *msg);
 

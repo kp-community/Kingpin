@@ -78,6 +78,8 @@ kp_unit_test(console)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
+# a game library's sounds: the server's side of the extension (sv_sound.c), against a fake registry
+kp_unit_test(svsound ../../server/sv_sound.c)
 # the sections of the GameSpy query reply (test_svgamespy.c includes sv_gamespy.c, so no source is listed; on Windows its
 # sockets need ws2_32)
 kp_unit_test(svgamespy)
@@ -95,6 +97,8 @@ kp_unit_test(lagcore ../../server/sv_lagcore.c)
 kp_unit_test(snddma ../../client/snd_dma.c)
 kp_unit_test(kppose ../../client/kppose.c)
 kp_unit_test(sndmix ../../client/snd_mix.c ../../client/snd_reverb.c fakes_cm.c)
+# the core of each voice's processing (snd_dsp.c), which needs nothing of the engine
+kp_unit_test(snddsp ../../client/snd_dsp.c)
 
 # the movement modules: the check, the bridge and the runtime seam with the runtime (fakes_fs.c: zone memory and files);
 # the determinism test (movecode_tape) runs a test module; movelevel picks the movement each side runs

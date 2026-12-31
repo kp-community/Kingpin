@@ -3580,6 +3580,133 @@ def game_units() -> Scenario:
     return s
 
 
+# ---- a game's sounds through KP_DRAFT_SOUND_1 (game/kp_sound.h) ----
+
+SOUND_RECORD = 60  # sizeof (kp_sound_t) as the stub game is built
+SOUND_SKIP_SILENCE = 4  # KP_SOUND_SKIP_SILENCE
+SOUND_OK, SOUND_BAD_ENTITY, SOUND_BAD_VALUE = 0, 1, 2  # Start's statuses
+SOUND_CLASS = "class id=4 name=kp.sound kind=3 fields="  # the KPNP client's line for kp.sound's declaration
+
+
+@dataclass(frozen=True)
+class SoundProbe:
+    """a soundprobe line of the stub game: KP_DRAFT_SOUND_1's Start with this record (entity None: the scenario's first
+    entity; sound a name, or a number for that index), and the status Start must answer"""
+
+    label: str
+    status: int
+    size: int = SOUND_RECORD
+    entity: int | None = None
+    channel: int = 3
+    sound: str = UNIT_SOUND_NAME
+    volume: float = 1
+    attenuation: float = 0  # heard everywhere, so that both clients are sent it
+    timeofs: float = 0
+    positioned: int = 0
+    origin: tuple[object, object, object] = (0, 0, 0)
+    flags: int = 0
+    start: int = 0
+    lowpass: int = 0
+    dry: int = 0
+
+    def line(self, s: Scenario) -> list[object]:
+        entity = s.first if self.entity is None else self.entity
+        return [
+            "soundprobe",
+            self.label,
+            self.size,
+            entity,
+            self.channel,
+            self.sound,
+            self.volume,
+            self.attenuation,
+            self.timeofs,
+            self.positioned,
+            *self.origin,
+            self.flags,
+            self.start,
+            self.lowpass,
+            self.dry,
+        ]
+
+
+# Start's refusals, in the header's order of its checks: a record shorter than the first size before a bad entity,
+# a bad entity before a bad value, then each value out of its range
+SOUND_REFUSALS = (
+    SoundProbe("size_short", SOUND_BAD_VALUE, size=SOUND_RECORD - 4),
+    SoundProbe("size_before_entity", SOUND_BAD_VALUE, size=SOUND_RECORD - 4, entity=1000),
+    SoundProbe("entity", SOUND_BAD_ENTITY, entity=1000),
+    SoundProbe("entity_negative", SOUND_BAD_ENTITY, entity=-1),
+    SoundProbe("entity_before_value", SOUND_BAD_ENTITY, entity=1000, volume=2),
+    SoundProbe("sound", SOUND_BAD_VALUE, sound="0"),
+    SoundProbe("channel", SOUND_BAD_VALUE, channel=32),
+    SoundProbe("volume", SOUND_BAD_VALUE, volume=1.5),
+    SoundProbe("attenuation", SOUND_BAD_VALUE, attenuation=4.5),
+    SoundProbe("timeofs_late", SOUND_BAD_VALUE, timeofs=0.3),
+    SoundProbe("timeofs_pitch", SOUND_BAD_VALUE, timeofs=-3.6),
+    SoundProbe("positioned", SOUND_BAD_VALUE, positioned=2),
+    SoundProbe("origin_nan", SOUND_BAD_VALUE, positioned=1, origin=("nan", 64, 24)),
+    SoundProbe("origin_far", SOUND_BAD_VALUE, positioned=1, origin=(300000000, 64, 24)),
+    SoundProbe("flag", SOUND_BAD_VALUE, flags=8),
+    SoundProbe("start", SOUND_BAD_VALUE, start=600001),
+    SoundProbe("start_negative", SOUND_BAD_VALUE, start=-1),
+    SoundProbe("lowpass_low", SOUND_BAD_VALUE, lowpass=49),
+    SoundProbe("lowpass_high", SOUND_BAD_VALUE, lowpass=20001),
+    SoundProbe("dry", SOUND_BAD_VALUE, dry=256),
+    SoundProbe("dry_negative", SOUND_BAD_VALUE, dry=-1),
+)
+
+
+def sound_added(label: str, channel: int, size: int = SOUND_RECORD) -> SoundProbe:
+    """a sound Start starts with every addition: 300 ms in, a low-pass at 2000 Hz, a dry share of 128, skip silence"""
+    return SoundProbe(
+        label, SOUND_OK, size=size, channel=channel, start=300, lowpass=2000, dry=128, flags=SOUND_SKIP_SILENCE
+    )
+
+
+# the sounds started: twice on the first level (the second with a record 4 bytes longer, whose tail the server
+# ignores), then again on the second level, which declares the fields
+SOUND_FIRST = (sound_added("added", 4), sound_added("longer", 4, SOUND_RECORD + 4))
+SOUND_SECOND = sound_added("declared", 5)
+
+
+@scenario
+def kpnp_sound_start() -> Scenario:
+    """A game's sounds through KP_DRAFT_SOUND_1 (the stub game's soundext and soundprobe lines), with a KPNP client and
+    a protocol 32 client in the game. The first level declares its classes before the game has looked the extension up,
+    so kp.sound is declared without its KP_sound fields (10 fields). The game then looks it up (soundext): Start answers
+    each refusal in the header's order, and starts two sounds with every addition, which reach the KPNP client without
+    them. The operator changes the level (gamemap): it declares kp.sound with the four fields (14), and a third such
+    sound reaches the KPNP client with start 300, lowpass 2000, dry 128 and play_flags 4 (skip silence). The protocol 32
+    client is sent each sound as gi.sound would send it (the hash file pins the bytes)."""
+    s = new(kpnp_sound_start, 12000)
+    s.set("sv_kpnp", "1")
+    s.client(500, 11500, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(700).move(MOVE_MSEC)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.sv(24, "soundext")
+    for frame, probe in enumerate((*SOUND_REFUSALS, *SOUND_FIRST), 25):
+        s.sv(frame, *probe.line(s))
+    s.op(5000, f"gamemap {MAP}")
+    s.sv(52, "spawn", s.first, BOX, 160, 64, 0)  # (frames 52 and later run on the second level)
+    s.sv(55, *SOUND_SECOND.line(s))
+    s.expect_con("soundext table=1 start=1")
+    for probe in (*SOUND_REFUSALS, *SOUND_FIRST, SOUND_SECOND):
+        s.expect_con(f"soundprobe {probe.label} status={probe.status}")
+    s.expect_kpnp_order(1, SOUND_CLASS + "10 ", "level serial=2 ", SOUND_CLASS + "14 ")
+    s.expect_kpnp_count(1, f"event sound entity={s.first} ", len(SOUND_FIRST) + 1)
+    s.expect_kpnp_holds(1, " channel=5 ")
+    s.expect_kpnp_holds(1, " offset=0.000 start=300 lowpass=2000 dry=128 play_flags=4")
+    s.expect(1, "spawned", 4500)
+    s.expect(2, "spawned", 4500)
+    s.expect(1, "spawned", 11000)
+    s.expect(2, "spawned", 11000)
+    s.expect_left(1, levels=True)
+    s.expect_clean(1)
+    s.expect_gaps(1)
+    return s
+
+
 @scenario
 def wide_serverrecord_change() -> Scenario:
     """The operator starts a server demo with a client in the game on an open level, then changes to a wide one

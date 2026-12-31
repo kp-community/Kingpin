@@ -46,7 +46,9 @@ See the GNU General Public License for more details.
  * setting host_kpnp_layout (non-zero) a layout whose first group's fixed frame is 1 to 8 is sent as a text no client may
  * take, the kind of fault the frame names: 1 upper case digits, 2 a length of 127 bytes, 3 a factor that is not a number,
  * 4 two groups that hold one part, 5 turn 2, 6 frame rule 2, 7 a factor of 17, 8 a minimum above its maximum (the scene
- * kpnp_part_layout_hostile); any other layout keeps its text.
+ * kpnp_part_layout_hostile); any other layout keeps its text. With --wrap=SV_KpnpUnit, the setting host_kpnp_sound
+ * "START LOWPASS DRY FLAGS" gives every sound event those KP_sound values, out of range as no honest server sends them
+ * (the scene kpnp_sound_bounds).
  */
 #include <ctype.h>
 #include "../../qcommon/qcommon.h"
@@ -359,4 +361,28 @@ int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size
 		|| groups[0].frame < 1 || groups[0].frame > LT_HOSTILE_KINDS)
 		return length;
 	return LayoutHostile (text, length, size, (int)groups[0].frame);
+}
+
+struct client_s;
+void __real_SV_KpnpUnit (struct client_s *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
+void __wrap_SV_KpnpUnit (struct client_s *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
+
+// with host_kpnp_sound "START LOWPASS DRY FLAGS", every sound event carries those four KP_sound values in place of its
+// own, out of range as no honest server sends them
+void __wrap_SV_KpnpUnit (struct client_s *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
+{
+	msgk_sound_t	hostile;
+	unsigned		start, lowpass, dry, flags;
+
+	if (!sound || sscanf (Cvar_VariableString ("host_kpnp_sound"), "%u %u %u %u", &start, &lowpass, &dry, &flags) != 4)
+	{
+		__real_SV_KpnpUnit (cl, unit, reliable, sound);
+		return;
+	}
+	hostile = *sound;
+	hostile.start_ms = start;
+	hostile.lowpass_hz = lowpass;
+	hostile.dry = dry;
+	hostile.play_flags = flags;
+	__real_SV_KpnpUnit (cl, unit, reliable, &hostile);
 }
